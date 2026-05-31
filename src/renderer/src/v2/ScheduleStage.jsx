@@ -583,7 +583,7 @@ function SchedulePreviewTable({ schedule, onRowEdit, methodPool = [] }) {
             <th style={thStyle}>周次</th>
             <th style={thStyle}>课次</th>
             <th style={thStyle}>授课章节</th>
-            <th style={{ ...thStyle, minWidth: 220 }}>教学内容</th>
+            <th style={{ ...thStyle, minWidth: 150 }}>教学内容</th>
             <th style={thStyle}>学时</th>
             <th style={thStyle}>授课方式</th>
             <th style={thStyle}>作业次数</th>
@@ -609,7 +609,8 @@ function SchedulePreviewTable({ schedule, onRowEdit, methodPool = [] }) {
                 ? <input type="number" value={r.hours ?? ''} onChange={(e) => onRowEdit(i, 'hours', e.target.value === '' ? null : Number(e.target.value))} style={{ ...cellNumInputStyle, color: '#2563eb', fontWeight: 600 }} />
                 : (r.hours ?? '—')}</td>
               {/* 2026-05-17 v4.2.0 Step 1.5：method 列可编辑 + AI 候选 popover */}
-              <td style={{ ...tdCenterStyle, position: 'relative', minWidth: 200 }}>
+              {/* v4.3.3 老师反馈（2026-05-31）：授课方式列收窄至约 8 个字符，消除横向滚动条 */}
+              <td style={{ ...tdCenterStyle, position: 'relative', minWidth: 104 }}>
                 {onRowEdit ? (
                   <div style={{ display: 'flex', gap: 4, alignItems: 'center', justifyContent: 'center' }}>
                     <input
@@ -617,10 +618,10 @@ function SchedulePreviewTable({ schedule, onRowEdit, methodPool = [] }) {
                       value={r.method || ''}
                       onChange={(e) => onRowEdit(i, 'method', e.target.value)}
                       style={{
-                        flex: 1, minWidth: 140, padding: '3px 6px', fontSize: 13,
+                        width: 88, flex: '0 0 auto', padding: '3px 6px', fontSize: 13,
                         border: '1px solid #cbd5e1', borderRadius: 3, background: '#fff',
                       }}
-                      placeholder="点 💡 看 AI 建议"
+                      placeholder="授课方式"
                     />
                     {(r._methodReasoning || (Array.isArray(r.methodAlternatives) && r.methodAlternatives.length > 0)) ? (
                       <button
@@ -769,4 +770,5 @@ const trEvenStyle = { background: '#FFFFFF' };
 const trOddStyle = { background: '#FAFBFC' };
 // v4.3.3 功能3：进度表单元格可编辑输入框样式
 const cellNumInputStyle = { width: 52, padding: '3px 4px', fontSize: 13, textAlign: 'center', border: '1px solid #cbd5e1', borderRadius: 3, background: '#fff' };
-const cellTextAreaStyle = { width: '100%', minWidth: 200, padding: '4px 6px', fontSize: 13, lineHeight: 1.5, border: '1px solid #cbd5e1', borderRadius: 3, background: '#fff', resize: 'vertical', fontFamily: 'inherit' };
+// v4.3.3 老师反馈（2026-05-31）：教学内容框收窄、默认 2 行高度（不撑高行），整表更紧凑不需横向滚动
+const cellTextAreaStyle = { width: '100%', minWidth: 130, height: 44, padding: '4px 6px', fontSize: 13, lineHeight: 1.5, border: '1px solid #cbd5e1', borderRadius: 3, background: '#fff', resize: 'vertical', fontFamily: 'inherit', boxSizing: 'border-box' };

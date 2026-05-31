@@ -2057,6 +2057,23 @@ test('报告底部保存按钮 · 无改动时显示"已保存"（不再灰着�
     '底部保存按钮文案未随 dirty 切换（顶部+底部应一致）');
 });
 
+// ── 【40】老师反馈 2026-05-31：节次下拉去重 + 进度表 UI 收窄 ──────────────────
+console.log('\n【40】老师反馈 · lessonList 节次去重 + 进度表授课方式/教学内容收窄');
+
+test('节次去重 · lessonListV2 按 lessonNumber+subNumber 去重，每节只留最新一份', () => {
+  const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'lesson.handlers.js'), 'utf8');
+  assert(/const byKey = new Map\(\)/.test(src), 'lessonListV2 未对节次做去重 Map');
+  assert(/const key = `\$\{Number\(a\.metadata\?\.lessonNumber\)[\s\S]{0,60}subNumber/.test(src),
+    'lessonListV2 去重键未按 lessonNumber+subNumber');
+  assert(/byKey\.set\(key, a\)/.test(src), 'lessonListV2 去重未保留每节一份');
+});
+
+test('进度表 UI · 授课方式收窄(~8字)、教学内容定高(2行)', () => {
+  const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'ScheduleStage.jsx'), 'utf8');
+  assert(/width: 88, flex: '0 0 auto'/.test(src), '授课方式输入框未收窄到约 8 个字符');
+  assert(/cellTextAreaStyle = \{[\s\S]{0,120}height: 44/.test(src), '教学内容框未设 2 行定高');
+});
+
 // ── 结果汇总 ─────────────────────────────────────────────────────────────
 console.log(`\n═══ 结果：${pass}/${pass + fail} 通过 ═══`);
 if (fail > 0) {

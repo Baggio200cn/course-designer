@@ -294,7 +294,7 @@ function register(ipcMain, getDeps) {
       const id = Number(notebookId);
       if (!Number.isFinite(id) || id <= 0) return { success: false, error: 'notebookId 无效' };
       const items = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId: id }) : [];
-      const lessons = items
+      const rawLessons = items
         .filter((a) => a.type === 'lecture_final' && a.stage === 'lecture')
         // 2026-05-15 v4.1.4 T1：多键排序，与 v2:listDesignLessons 对齐
         //   1) lessonNumber  2) subNumber  3) chapter  4) createdAt
@@ -309,6 +309,19 @@ function register(ipcMain, getDeps) {
           const tb = new Date(b.createdAt || 0).getTime() || 0;
           return ta - tb;
         });
+      // v4.3.3 老师反馈（2026-05-31）：同一节次可能有多份讲稿（重复生成）→ 下拉去重，
+      //   按 lessonNumber+subNumber 分组，每组只保留最新一份（updatedAt 最大），避免下拉出现重复节次。
+      const byKey = new Map();
+      for (const a of rawLessons) {
+        const key = `${Number(a.metadata?.lessonNumber) || 0}-${Number(a.metadata?.subNumber) || 0}`;
+        const prev = byKey.get(key);
+        const at = new Date(a.updatedAt || a.createdAt || 0).getTime() || 0;
+        const pat = prev ? (new Date(prev.updatedAt || prev.createdAt || 0).getTime() || 0) : -1;
+        if (!prev || at >= pat) byKey.set(key, a);
+      }
+      const lessons = Array.from(byKey.values()).sort((a, b) =>
+        ((Number(a.metadata?.lessonNumber) || 0) - (Number(b.metadata?.lessonNumber) || 0)) ||
+        ((Number(a.metadata?.subNumber) || 0) - (Number(b.metadata?.subNumber) || 0)));
       // 累计学时（已使用）
       const usedHours = lessons.reduce(
         (s, l) => s + (Number(l.metadata?.theoryHours) || 0) + (Number(l.metadata?.practiceHours) || 0),
