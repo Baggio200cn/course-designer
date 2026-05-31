@@ -216,9 +216,18 @@ function normalizeSchedule(parsed, ctx = {}) {
       const rawChapter = String(row?.chapter || '').trim();
       const existingSub = String(row?.chapterSub || '').trim();
       const existingDisplay = String(row?.chapterDisplay || '').trim();
-      const subMatch = rawChapter.match(/[（(]([^）)]+)[）)]\s*$/);
-      const chapterMain = rawChapter.replace(/[（(]([^）)]+)[）)]\s*$/, '').replace(/^第|章$/g, '').trim();
-      const chapterSub = existingSub || (subMatch ? subMatch[1].trim() : '');
+      // 老师反馈（2026-05-31 三轮 · B-LV-03）：AI 常把子标签用"·"接在章节号后（"三·渠道篇"），
+      //   旧逻辑只剥【括号】子标签，导致"三·渠道篇""三·线下…"成两个不同主章号 → 章节速览出现两个"三"。
+      //   修法：先剥括号子标签，再把"章节号 · 子标签"里的章节号单独抽出（仅当前缀是可识别章节号才拆，
+      //   避免把"门店陈列·实训"这种具名章节误拆）。
+      let _workChapter = rawChapter;
+      let _parsedSub = '';
+      const _parenMatch = _workChapter.match(/[（(]([^）)]+)[）)]\s*$/);
+      if (_parenMatch) { _parsedSub = _parenMatch[1].trim(); _workChapter = _workChapter.replace(/[（(][^）)]+[）)]\s*$/, '').trim(); }
+      const _sepMatch = _workChapter.match(/^([一二三四五六七八九十百零〇\d]{1,4}|导学|结业|总复习|期末|实训\d*|模块\d*|第[一二三四五六七八九十\d]+章?)\s*[·•・\-—]\s*(.+)$/);
+      if (_sepMatch) { if (!_parsedSub) _parsedSub = _sepMatch[2].trim(); _workChapter = _sepMatch[1].trim(); }
+      const chapterMain = _workChapter.replace(/^第/, '').replace(/章$/, '').trim();
+      const chapterSub = existingSub || _parsedSub;
       const chapterDisplay = existingDisplay
         || (chapterSub && !rawChapter.includes('（') && !rawChapter.includes('(')
             ? `${chapterMain}（${chapterSub}）`
@@ -241,6 +250,29 @@ function normalizeSchedule(parsed, ctx = {}) {
       };
     })
     .sort((a, b) => a.week - b.week || a.session - b.session);
+
+  // 老师反馈（2026-05-31 三轮 · B-LV-01/02）：空 chapter（显示"—"）/ 单字碎片（如"音"）回填——
+  //   章节是连续的，缺失行继承上一行的主章号（首行无上文则用"一"）。这是数据修复，不是编造章节内容。
+  let _chapterBackfilled = 0;
+  let _lastChapterMain = '';
+  for (const r of schedule) {
+    const cm = String(r.chapter || '').trim();
+    // 碎片判定：空 OR 单字且不是中文数字/阿拉伯数字（"音""导""学"这类截断）
+    const isFragment = !cm || (cm.length === 1 && !/^[一二三四五六七八九十零〇\d]$/.test(cm));
+    if (isFragment) {
+      const inherit = _lastChapterMain || '一';
+      r.chapter = inherit;
+      if (!String(r.chapterDisplay || '').trim() || String(r.chapterDisplay).trim().length <= 1) {
+        r.chapterDisplay = r.chapterSub ? `${inherit}（${r.chapterSub}）` : inherit;
+      }
+      _chapterBackfilled += 1;
+    } else {
+      _lastChapterMain = cm;
+    }
+  }
+  if (_chapterBackfilled > 0) {
+    console.warn(`[schedule.service] B-LV-01/02：回填 ${_chapterBackfilled} 行空/碎片章节（继承上一行主章号）`);
+  }
 
   // 2026-05-15 v4.1.4：若没有 hoursPerSession，从老数据回算 + 写回 header（选项 B：自动回塑）
   if (!hoursPerSession && schedule.length > 0 && Number(totalHours) > 0) {

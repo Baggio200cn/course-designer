@@ -2418,6 +2418,45 @@ test('源 · v2:lessonDelete 软删除 + lessonList/pick 过滤 deleted + preloa
   assert(/handleDeleteLesson/.test(ui) && /lessonDeleteV2/.test(ui), 'LectureStage 缺删除按钮/handler');
 });
 
+// ── 【50】老师反馈（2026-05-31 三轮 · 视频 9-Bug）：进度表章节列质量 B-LV-01/02/03 ──────
+console.log('\n【50】进度表章节列质量（B-LV-01 空/—、B-LV-02 单字碎片、B-LV-03 编号重复）');
+
+test('行为 · normalizeSchedule 修 B-LV-01/02/03（空回填 / 碎片回填 / "·"拆分去重）', () => {
+  const svc = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'schedule.service.js'));
+  const { normalizeSchedule } = svc._internal;
+  const out = normalizeSchedule({ header: { totalHours: 12, hoursPerSession: 2 }, schedule: [
+    { week: 1, session: 1, chapter: '音', content: '开学' },         // B-LV-02 单字碎片
+    { week: 1, session: 2, chapter: '导学', content: '课程导学' },
+    { week: 2, session: 3, chapter: '', content: '内容A' },           // B-LV-01 空
+    { week: 3, session: 4, chapter: '三·渠道篇', content: '渠道' },    // B-LV-03 "·"子标签
+    { week: 3, session: 5, chapter: '三·线下门店陈列', content: '线下' },
+    { week: 4, session: 6, chapter: '', content: '内容B' },
+  ] }, { hoursPerSession: 2, totalHours: 12 });
+  const chapters = out.schedule.map((r) => String(r.chapter || '').trim());
+  // B-LV-01：无空/破折号
+  assert(!chapters.some((c) => !c || c === '—' || c === '-'), `仍有空/破折号章节：${JSON.stringify(chapters)}`);
+  // B-LV-02：单字碎片"音"被回填
+  assert(!chapters.includes('音'), '单字碎片"音"未被回填');
+  // B-LV-03："三·渠道篇""三·线下…"归并为同一主章号"三"，distinct 里只一个"三"
+  const distinctThree = [...new Set(chapters)].filter((c) => c === '三');
+  assert(distinctThree.length === 1, `"三"应只出现一个主章号，实际 distinct=${JSON.stringify([...new Set(chapters)])}`);
+  // 两行"三·X"都归并到主章号"三"（章节速览不再出现两个"三"）
+  assert(out.schedule.find((r) => r.session === 4)?.chapter === '三'
+    && out.schedule.find((r) => r.session === 5)?.chapter === '三', '两行"三·X"未归并到主章号"三"');
+  // 子标签被抽到 chapterSub（不丢信息）
+  const subAt4 = out.schedule.find((r) => r.session === 4)?.chapterSub;
+  assert(subAt4 === '渠道篇', `"三·渠道篇"的子标签应抽到 chapterSub，实际 "${subAt4}"`);
+});
+
+test('源 · prompts/schedule.md 加章节列铁律(每行必填/只放编号/唯一) + 方法论主线 + 样例不留空', () => {
+  const md = fs.readFileSync(path.resolve(__dirname, '..', 'prompts', 'schedule.md'), 'utf8');
+  assert(/章节列铁律/.test(md) && /绝不留空/.test(md), 'prompt 缺"每行必填章节、绝不留空"铁律');
+  assert(/章节号全局唯一/.test(md), 'prompt 缺"章节号唯一、不重号"约束（B-LV-03）');
+  assert(/禁止单字碎片/.test(md), 'prompt 缺"禁止单字碎片"约束（B-LV-02）');
+  assert(/方法论主线/.test(md) && /至少 3 行/.test(md), 'prompt 缺"方法论主线贯穿"约束（B-LV-04）');
+  assert(!/\|\s*1\s*\|\s*1\s*\|\s*（无）/.test(md), '样例表仍有章节="（无）"（教坏 AI 留空）');
+});
+
 // ── 结果汇总 ─────────────────────────────────────────────────────────────
 console.log(`\n═══ 结果：${pass}/${pass + fail} 通过 ═══`);
 if (fail > 0) {
