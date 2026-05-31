@@ -2071,10 +2071,14 @@ test('节次去重 · lessonListV2 按 lessonNumber+subNumber 去重，每节只
   assert(/byKey\.set\(key, a\)/.test(src), 'lessonListV2 去重未保留每节一份');
 });
 
-test('进度表 UI · 授课方式收窄(~8字)、教学内容定高(2行)', () => {
+test('进度表 UI · 7 列定宽一屏显示(table-layout:fixed+colgroup)、教学内容定高(2行)', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'ScheduleStage.jsx'), 'utf8');
-  assert(/width: 88, flex: '0 0 auto'/.test(src), '授课方式输入框未收窄到约 8 个字符');
-  assert(/cellTextAreaStyle = \{[\s\S]{0,120}height: 44/.test(src), '教学内容框未设 2 行定高');
+  // 老师反馈（2026-05-31 二次）：周次→作业次数 7 列必须一屏显示、不许横向滚动 →
+  //   改为 table-layout:fixed + <colgroup> 比例定宽，内部输入框随列宽 100% 自适应（不再固定 px 撑溢出）。
+  assert(/tableLayout:\s*'fixed'/.test(src), '进度表未启用 table-layout:fixed（列宽不定会横向溢出）');
+  assert(/<colgroup>[\s\S]{0,400}作业次数/.test(src), '进度表缺 <colgroup> 比例定宽（7 列无法严格一屏分配）');
+  assert(!/width: 88, flex: '0 0 auto'/.test(src), '授课方式输入框仍是固定 88px（应随列宽 100% 自适应）');
+  assert(/cellTextAreaStyle = \{[\s\S]{0,140}height: 44/.test(src), '教学内容框未设 2 行定高');
 });
 
 // ── 【41】老师反馈 2026-05-31：测验/作业找PPT主题兜底（讲稿/PPT编号不一致）──────
@@ -2155,6 +2159,104 @@ test('codex#2 · 报告导出守卫判断保存成功（失败保 dirty + 中止
   // 导出守卫：保存失败中止导出
   assert(/const saved = await onSave\(\);\s*if \(!saved\)[\s\S]{0,80}return;/.test(rs),
     '导出守卫未在保存失败时中止导出（仍会导出旧版）');
+});
+
+// ── 【43】老师反馈（2026-05-31）：测验题量按「整节课总量」夹 3-5 题，不再每页出题膨胀到 30 ──────
+console.log('\n【43】老师反馈 · 测验题量「整节课总量」3-5 题（旧"每页×页数"会膨胀到 30 题）');
+
+test('行为 · resolveQuizCount：一次课(2课时) 出 4 题，且恒夹在 [3,5]（核心修复）', () => {
+  const { resolveQuizCount } = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'quiz.service.js'));
+  // 一次课 = 2 课时（theory 1 + practice 1 或 theory 2）
+  const r2 = resolveQuizCount({ theoryHours: 1, practiceHours: 1 }, {});
+  assert(r2.totalQuestions === 4, `2课时应出 4 题，实际 ${r2.totalQuestions}`);
+  // 缺学时兜底 = 一次课
+  const r0 = resolveQuizCount({}, {});
+  assert(r0.totalQuestions >= 3 && r0.totalQuestions <= 5, `缺学时兜底应在 [3,5]，实际 ${r0.totalQuestions}`);
+  // 即使一节排了很长学时，默认也不超过 5（杜绝 30 题超量）
+  const rBig = resolveQuizCount({ theoryHours: 8, practiceHours: 8 }, {});
+  assert(rBig.totalQuestions <= 5, `长学时默认题量也应 ≤5，实际 ${rBig.totalQuestions}`);
+});
+
+test('行为 · resolveQuizCount：旧 questionsPerPage:2 调用折算成总量(=4)，不再逐页×页数', () => {
+  const { resolveQuizCount } = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'quiz.service.js'));
+  // 旧 e2e/前端曾传 questionsPerPage:2 → 折算 ×2=4，夹 [3,5]，与 PPT 页数无关
+  const r = resolveQuizCount({ theoryHours: 1, practiceHours: 1 }, { questionsPerPage: 2 });
+  assert(r.totalQuestions === 4, `questionsPerPage:2 应折算成 4 题，实际 ${r.totalQuestions}`);
+  // 显式 totalQuestions 优先（老师/调用方说了算）
+  const rExplicit = resolveQuizCount({}, { totalQuestions: 5 });
+  assert(rExplicit.totalQuestions === 5, `显式 totalQuestions=5 应被采用，实际 ${rExplicit.totalQuestions}`);
+});
+
+test('源 · quiz.service 用 resolveQuizCount + prompt 说"整节课共"而非"每页出 X 道题"', () => {
+  const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'services', 'quiz.service.js'), 'utf8');
+  assert(/resolveQuizCount\(lessonMeta, options\)/.test(src), 'generateQuizFromPpt 未改用 resolveQuizCount');
+  assert(/整节课共出 \$\{totalQuestions\} 道题/.test(src), 'systemPrompt 未改成「整节课总量」措辞');
+  assert(!/每页出 \$\{questionsPerPage\} 道题/.test(src), '仍残留旧"每页出 X 道题"逐页膨胀措辞');
+  assert(!/pptPages\.length \* questionsPerPage/.test(src), '仍残留旧"页数 × 每页题数"总量公式');
+});
+
+test('行为 · 出题依据=老师正式讲稿核心内容（讲稿主依据排在 PPT 骨架之前）', () => {
+  const { buildQuizSourceContext } = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'quiz.service.js'));
+  const ctx = buildQuizSourceContext(
+    [{ pageNumber: 1, title: '门店陈列', keyContent: ['陈列三要素'] }],
+    '这是老师的正式讲课稿核心内容：门店陈列的三要素是动线、主题、节奏……'
+  );
+  const idxLecture = ctx.indexOf('出题主依据');
+  const idxPpt = ctx.indexOf('定位骨架');
+  assert(idxLecture >= 0, '未把【出题主依据】(正式讲稿) 放进出题素材');
+  assert(idxPpt >= 0, '未保留 PPT【定位骨架】段');
+  assert(idxLecture < idxPpt, '正式讲稿主依据必须排在 PPT 骨架之前（出题以讲稿为准）');
+  assert(/正式讲课稿/.test(ctx), '主依据段未标明"老师正式讲课稿"');
+  // prompt 第 1 条也必须声明以讲稿为主依据
+  const psrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'services', 'quiz.service.js'), 'utf8');
+  assert(/出题主依据是【老师正式讲课稿的核心内容】/.test(psrc), 'systemPrompt 未声明"以正式讲稿核心内容为出题主依据"');
+});
+
+test('源 · QuizStage 不再强制 questionsPerPage:2（改由 service 按学时算总量）', () => {
+  const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'QuizStage.jsx'), 'utf8');
+  assert(!/questionsPerPage:\s*2,\s*includeComprehensive:\s*true/.test(src),
+    'QuizStage 仍写死 questionsPerPage:2（会让 service 按旧模型膨胀）');
+});
+
+// ── 【44】老师反馈（2026-05-31）：测验导出「课堂互动 HTML」（讲台展示 + 学生自测，单文件可投影）──
+console.log('\n【44】老师反馈 · 测验「课堂互动 HTML」导出（讲台展示 + 学生自测，单文件无依赖）');
+
+test('行为 · buildQuizClassroomHtml 产出自包含双模式 HTML（题目内联 + script 闭合）', () => {
+  const { buildQuizClassroomHtml } = require(path.resolve(__dirname, '..', 'src', 'main', 'export', 'quiz-classroom-html.js'));
+  const html = buildQuizClassroomHtml({
+    courseName: '服装产品传播', lessonNumber: 8, topic: '门店陈列',
+    quizSet: { questions: [
+      { type: 'single', stem: '门店陈列的核心目标是？', options: [{ key: 'A', text: '美观' }, { key: 'B', text: '促进销售' }], correctAnswer: 'B', explanation: '出自正式讲稿', difficulty: 2, sourcePageNumber: 3 },
+      { type: 'judge', stem: '动线越长越好', correctAnswer: '错', explanation: '讲稿', difficulty: 3 },
+    ] },
+  });
+  assert(html.startsWith('<!DOCTYPE html>'), '不是完整 HTML 文档');
+  assert(html.includes('讲台展示') && html.includes('学生自测'), '缺两种模式切换按钮');
+  assert(html.includes('门店陈列的核心目标'), '题目未内联进 HTML');
+  assert(html.includes('空格=显示答案'), '缺讲台模式「空格揭晓答案」提示');
+  // 单一 <script> 对，避免内联 JS 把页面拆坏
+  assert((html.match(/<script/g) || []).length === 1 && (html.match(/<\/script>/g) || []).length === 1, 'script 标签未正确闭合（仅应 1 对）');
+});
+
+test('行为 · normalizeForHtml 过滤空题干 + 字段规范化', () => {
+  const { normalizeForHtml } = require(path.resolve(__dirname, '..', 'src', 'main', 'export', 'quiz-classroom-html.js'));
+  const out = normalizeForHtml({ questions: [
+    { type: 'single', stem: '有效题', correctAnswer: 'A', difficulty: 9 },   // difficulty 越界→夹到 5
+    { type: 'weird', stem: '', correctAnswer: '' },                          // 空题干→过滤
+  ] });
+  assert(out.length === 1, '空题干未过滤');
+  assert(out[0].difficulty === 5, 'difficulty 未夹到 [1,5]');
+  assert(out[0].type === 'single', 'type 规范化失败');
+});
+
+test('源 · quiz.handlers 注册 v2:quizExportClassroomHtml + preload 暴露 + QuizStage 有按钮', () => {
+  const h = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'quiz.handlers.js'), 'utf8');
+  assert(/ipcMain\.handle\('v2:quizExportClassroomHtml'/.test(h), 'quiz.handlers 未注册 v2:quizExportClassroomHtml');
+  assert(/require\('\.\.\/\.\.\/export\/quiz-classroom-html'\)/.test(h), 'quiz.handlers 未引入 quiz-classroom-html 导出模块');
+  const pre = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'preload', 'index.js'), 'utf8');
+  assert(/quizExportClassroomHtmlV2:.*v2:quizExportClassroomHtml/.test(pre), 'preload 未暴露 quizExportClassroomHtmlV2');
+  const ui = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'QuizStage.jsx'), 'utf8');
+  assert(/quizExportClassroomHtmlV2/.test(ui) && /导出课堂互动 HTML/.test(ui), 'QuizStage 缺「导出课堂互动 HTML」按钮');
 });
 
 // ── 结果汇总 ─────────────────────────────────────────────────────────────

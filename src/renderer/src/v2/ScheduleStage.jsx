@@ -578,12 +578,23 @@ function SchedulePreviewTable({ schedule, onRowEdit, methodPool = [] }) {
           : `⚠ 学时不守恒！${rows.length} 条课次合计 ${totalHoursFromRows} 学时，但表头总学时为 ${headerTotalHours} —— 可直接在表格"学时"列修改每行后点保存`}
       </div>
       <table style={tableStyle}>
+        {/* v4.3.3 老师反馈（2026-05-31）：7 列按比例定宽，table-layout:fixed 保证
+            周次→作业次数 全部一屏显示，永不触发横向滚动（之前固定 minWidth 撑溢出）。 */}
+        <colgroup>
+          <col style={{ width: '7%' }} />{/* 周次 */}
+          <col style={{ width: '7%' }} />{/* 课次 */}
+          <col style={{ width: '9%' }} />{/* 授课章节 */}
+          <col style={{ width: '35%' }} />{/* 教学内容 */}
+          <col style={{ width: '7%' }} />{/* 学时 */}
+          <col style={{ width: '26%' }} />{/* 授课方式 */}
+          <col style={{ width: '9%' }} />{/* 作业次数 */}
+        </colgroup>
         <thead>
           <tr>
             <th style={thStyle}>周次</th>
             <th style={thStyle}>课次</th>
             <th style={thStyle}>授课章节</th>
-            <th style={{ ...thStyle, minWidth: 150 }}>教学内容</th>
+            <th style={thStyle}>教学内容</th>
             <th style={thStyle}>学时</th>
             <th style={thStyle}>授课方式</th>
             <th style={thStyle}>作业次数</th>
@@ -600,7 +611,7 @@ function SchedulePreviewTable({ schedule, onRowEdit, methodPool = [] }) {
                 ? <input type="number" value={r.session ?? ''} onChange={(e) => onRowEdit(i, 'session', e.target.value === '' ? null : Number(e.target.value))} style={cellNumInputStyle} />
                 : (r.session ?? '—')}</td>
               <td style={tdCenterStyle}>{onRowEdit
-                ? <input type="text" value={r.chapter || ''} onChange={(e) => onRowEdit(i, 'chapter', e.target.value)} style={{ ...cellNumInputStyle, width: 70 }} placeholder="章节" />
+                ? <input type="text" value={r.chapter || ''} onChange={(e) => onRowEdit(i, 'chapter', e.target.value)} style={{ ...cellNumInputStyle, maxWidth: '100%' }} placeholder="章节" />
                 : (r.chapter || '—')}</td>
               <td style={tdStyle}>{onRowEdit
                 ? <textarea value={r.content || ''} onChange={(e) => onRowEdit(i, 'content', e.target.value)} rows={2} style={cellTextAreaStyle} placeholder="教学内容" />
@@ -610,7 +621,7 @@ function SchedulePreviewTable({ schedule, onRowEdit, methodPool = [] }) {
                 : (r.hours ?? '—')}</td>
               {/* 2026-05-17 v4.2.0 Step 1.5：method 列可编辑 + AI 候选 popover */}
               {/* v4.3.3 老师反馈（2026-05-31）：授课方式列收窄至约 8 个字符，消除横向滚动条 */}
-              <td style={{ ...tdCenterStyle, position: 'relative', minWidth: 104 }}>
+              <td style={{ ...tdCenterStyle, position: 'relative', whiteSpace: 'normal' }}>
                 {onRowEdit ? (
                   <div style={{ display: 'flex', gap: 4, alignItems: 'center', justifyContent: 'center' }}>
                     <input
@@ -618,8 +629,8 @@ function SchedulePreviewTable({ schedule, onRowEdit, methodPool = [] }) {
                       value={r.method || ''}
                       onChange={(e) => onRowEdit(i, 'method', e.target.value)}
                       style={{
-                        width: 88, flex: '0 0 auto', padding: '3px 6px', fontSize: 13,
-                        border: '1px solid #cbd5e1', borderRadius: 3, background: '#fff',
+                        flex: '1 1 auto', minWidth: 0, width: '100%', padding: '3px 6px', fontSize: 13,
+                        border: '1px solid #cbd5e1', borderRadius: 3, background: '#fff', boxSizing: 'border-box',
                       }}
                       placeholder="授课方式"
                     />
@@ -748,17 +759,20 @@ function SchedulePreviewTable({ schedule, onRowEdit, methodPool = [] }) {
 
 const tableStyle = {
   width: '100%',
+  tableLayout: 'fixed',   // v4.3.3：定宽布局，配合 <colgroup> 让 7 列严格按比例分配，不被内容撑溢出
   borderCollapse: 'collapse',
   fontSize: 13,
   fontFamily: 'Microsoft YaHei, sans-serif',
 };
 const thStyle = {
   background: '#D5E8F0',
-  padding: '8px 10px',
+  padding: '8px 6px',
   border: '1px solid #BBBBBB',
   fontWeight: 600,
   textAlign: 'center',
-  whiteSpace: 'nowrap',
+  // v4.3.3：定宽布局下表头允许换行（不再 nowrap），窄列也不会撑溢出或裁切
+  whiteSpace: 'normal',
+  wordBreak: 'break-word',
 };
 const tdStyle = {
   padding: '6px 10px',
@@ -769,6 +783,7 @@ const tdCenterStyle = { ...tdStyle, textAlign: 'center', whiteSpace: 'nowrap' };
 const trEvenStyle = { background: '#FFFFFF' };
 const trOddStyle = { background: '#FAFBFC' };
 // v4.3.3 功能3：进度表单元格可编辑输入框样式
-const cellNumInputStyle = { width: 52, padding: '3px 4px', fontSize: 13, textAlign: 'center', border: '1px solid #cbd5e1', borderRadius: 3, background: '#fff' };
-// v4.3.3 老师反馈（2026-05-31）：教学内容框收窄、默认 2 行高度（不撑高行），整表更紧凑不需横向滚动
-const cellTextAreaStyle = { width: '100%', minWidth: 130, height: 44, padding: '4px 6px', fontSize: 13, lineHeight: 1.5, border: '1px solid #cbd5e1', borderRadius: 3, background: '#fff', resize: 'vertical', fontFamily: 'inherit', boxSizing: 'border-box' };
+// v4.3.3 老师反馈（2026-05-31）：定宽布局下数字框宽度随列自适应（100% + border-box），不再用固定 px 撑溢出
+const cellNumInputStyle = { width: '100%', maxWidth: 60, padding: '3px 4px', fontSize: 13, textAlign: 'center', border: '1px solid #cbd5e1', borderRadius: 3, background: '#fff', boxSizing: 'border-box' };
+// v4.3.3 老师反馈（2026-05-31）：教学内容框随列宽 100% 自适应、默认 2 行高度（不撑高行），整表紧凑且永不横向滚动
+const cellTextAreaStyle = { width: '100%', minWidth: 0, height: 44, padding: '4px 6px', fontSize: 13, lineHeight: 1.5, border: '1px solid #cbd5e1', borderRadius: 3, background: '#fff', resize: 'vertical', fontFamily: 'inherit', boxSizing: 'border-box' };

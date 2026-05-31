@@ -38,7 +38,7 @@ export const STAGE_ASSISTANT = {
   },
   quiz: {
     teacher: '吕老师', role: '教学实施顾问', avatar: lyuAvatar,
-    intro: '我是负责教学实施的吕老师。「在线测验」阶段会基于 PPT 每页骨架 + 讲稿，每页出 1-2 道题 + 章节综合题，覆盖单选 / 多选 / 判断 / 填空 / 简答 5 种题型，导出可交互的 HTML 翻卡练习。',
+    intro: '我是负责教学实施的吕老师。「在线测验」阶段会基于 PPT 骨架 + 讲稿，整节课精选 3-5 道核心题（一次课 80 分钟题量精简，不逐页出题），题型在单选 / 多选 / 判断 / 填空 / 简答中灵活选用，导出可交互的 HTML 翻卡练习。',
   },
   homework: {
     teacher: '吕老师', role: '教学实施顾问', avatar: lyuAvatar,

@@ -2,8 +2,10 @@
  * quiz.service.js — Step 5 在线测验生成（v4.3.3）
  *
  * 设计原则（H14 反模板化）：
- *   - 题目数量来自 PPT 页数（每页 1-2 道题，章节末综合题 1-3 道）
- *   - 不硬编码"7 道题"等魔数
+ *   - 题量按本节学时定「整节课总量」（每 2 课时约 4 题，夹 [3,5]）——
+ *     v4.3.3 老师反馈（2026-05-31）：一次课 80 分钟(2 课时) 3~5 题足够，
+ *     旧"每页 1-2 题 × PPT 页数"会膨胀到 30 题，已废弃
+ *   - 不硬编码"7 道题"等魔数；题量随学时，可被 options.totalQuestions 覆盖
  *   - AI prompt 显式说"基于 PPT 每页讲述要点出题，不允许编造没在 PPT/讲稿出现的事实"
  *
  * 输入：
@@ -31,10 +33,25 @@
 'use strict';
 
 /**
- * 把 PPT pages 转成 AI 看的"出题素材"
+ * 把「正式讲稿核心内容 + PPT 骨架」转成 AI 看的"出题素材"
+ *
+ * v4.3.3 老师反馈（2026-05-31）：在线测验题「一定要根据老师正式讲课稿的核心内容来制定，
+ *   目的是精而不是多」。因此出题主依据 = 正式讲稿正文（放最前、给足篇幅）；
+ *   PPT 每页骨架降级为「定位用途」——只用于把题目标到第几页(sourcePageNumber)，
+ *   绝不为了"覆盖每一页"而硬凑题。
  */
 function buildQuizSourceContext(pptPages = [], lectureScript = '') {
-  const lines = ['═══ PPT 每页内容（用作出题依据，禁止编造未出现的事实）═══', ''];
+  const lines = [];
+  // ① 出题主依据：老师正式讲课稿核心内容（放最前 + 给足篇幅）
+  if (lectureScript) {
+    const excerpt = String(lectureScript).slice(0, 8000);
+    lines.push('═══【出题主依据】老师正式讲课稿正文（题目必须源自这里的核心内容，精选最关键知识点，宁精勿多）═══', '');
+    lines.push(excerpt, '');
+  } else {
+    lines.push('（⚠ 本节暂无正式讲稿，只能依据 PPT 骨架出题；出题应仍以课堂讲授的核心知识点为准，不要逐页硬凑）', '');
+  }
+  // ② 定位骨架：PPT 每页（只用于标 sourcePageNumber，不作"覆盖每页"的出题指标）
+  lines.push('═══【定位骨架】PPT 每页内容（仅用于把每题标到第几页 sourcePageNumber，不要为覆盖每页而出题）═══', '');
   pptPages.forEach((p) => {
     const keyContent = Array.isArray(p.keyContent)
       ? p.keyContent.filter(Boolean).join(' · ')
@@ -45,11 +62,6 @@ function buildQuizSourceContext(pptPages = [], lectureScript = '') {
     if (p.dataPoint) lines.push(`  数据：${String(p.dataPoint).slice(0, 100)}`);
     lines.push('');
   });
-  if (lectureScript) {
-    const excerpt = String(lectureScript).slice(0, 6000);
-    lines.push('═══ 讲稿正文（用作出题上下文）═══');
-    lines.push(excerpt);
-  }
   return lines.join('\n');
 }
 
@@ -72,16 +84,17 @@ async function generateQuizFromPpt({ aiClient, lessonMeta = {}, pptPages = [], l
     return { success: false, error: 'pptPages 为空，无法基于 PPT 骨架出题' };
   }
 
-  const questionsPerPage = Math.max(1, Math.min(3, options.questionsPerPage || 2));
-  const includeComprehensive = options.includeComprehensive !== false;
-  const expectedQuestionCount = pptPages.length * questionsPerPage + (includeComprehensive ? 3 : 0);
+  const { totalQuestions, includeComprehensive } = resolveQuizCount(lessonMeta, options);
+  const expectedQuestionCount = totalQuestions;
 
   const systemPrompt = [
     '你是职业教育课堂在线测验出题专家。',
     '出题原则（必须严格遵守）：',
-    `1. 基于提供的 ${pptPages.length} 页 PPT 内容，每页出 ${questionsPerPage} 道题（按 sourcePageNumber 标记来源页）。`,
-    includeComprehensive ? '2. 末尾再出 2-3 道综合题（跨多页知识点），sourcePageNumber 填 0 表示综合。' : '',
-    '3. 题型多样：单选 / 多选 / 判断 / 填空 / 简答（每种至少 1 道）。',
+    `1. 出题主依据是【老师正式讲课稿的核心内容】，从中精选最关键的知识点出题；PPT 骨架只用于把每题定位到第几页(sourcePageNumber)。整节课共出 ${totalQuestions} 道题——一次课只有 80 分钟(2 课时)，目的是"精"不是"多"，绝不要"每页都出题"。`,
+    includeComprehensive
+      ? `2. 这 ${totalQuestions} 道题里最多含 1 道跨页综合题（sourcePageNumber 填 0）；其余覆盖本节最重要的知识点即可，不必覆盖每一页。`
+      : `2. 题量很小，全部聚焦本节最核心的知识点，不必覆盖每一页。`,
+    '3. 题型可在 单选 / 多选 / 判断 / 填空 / 简答 中灵活选用，不要求每种都出（题量小，优先考最核心知识点）。',
     '4. ❌ 严禁编造 PPT 和讲稿里没出现的事实、数据、案例。',
     '5. ❌ 严禁出"广州纺校 / 周老师 / 23 级"等专属信息（除非 PPT 明确出现）。',
     '6. 难度 1-5：1 容易记忆，3 理解应用，5 综合分析。',
@@ -111,7 +124,7 @@ async function generateQuizFromPpt({ aiClient, lessonMeta = {}, pptPages = [], l
     lessonMeta.chapter ? `章节：${lessonMeta.chapter}` : '',
     '',
     `【出题要求】`,
-    `共 ${expectedQuestionCount} 道题（${pptPages.length} 页 × ${questionsPerPage} ${includeComprehensive ? '+ 3 综合' : ''}）`,
+    `整节课共 ${expectedQuestionCount} 道题（一次课精简题量，只考本节最核心知识点；不是每页都出题）`,
     '',
     buildQuizSourceContext(pptPages, lectureScript),
   ].filter(Boolean).join('\n');
@@ -189,7 +202,35 @@ async function generateQuizFromPpt({ aiClient, lessonMeta = {}, pptPages = [], l
   }
 }
 
+/**
+ * resolveQuizCount — 计算「整节课」测验题量（v4.3.3 老师反馈 2026-05-31）
+ *
+ * 背景：旧模型 "每页 1-2 题 × PPT 页数 + 2-3 综合题" 会让一次课出到 30 题，严重超量。
+ *   老师明确：一次课 80 分钟(2 课时) 3~5 题足够。改为按「本节学时」定总量，不随 PPT 页数膨胀。
+ *
+ * 规则：
+ *   - options.totalQuestions 显式给定 → 直接用（≥1，老师/调用方说了算）
+ *   - 否则按学时折算：每 2 课时约 perTwoPeriods 题（兼容旧 questionsPerPage：折算成 ×2），
+ *     默认每 2 课时 4 题；缺学时按一次课 2 课时兜底；最终夹在 [3, 5]，杜绝 30 题超量。
+ *   - includeComprehensive：题量 ≥4 才允许最多 1 道跨页综合题。
+ *
+ * @param {{theoryHours?:number, practiceHours?:number}} lessonMeta
+ * @param {{totalQuestions?:number, questionsPerPage?:number}} options
+ * @returns {{totalQuestions:number, includeComprehensive:boolean}}
+ */
+function resolveQuizCount(lessonMeta = {}, options = {}) {
+  const hours = (Number(lessonMeta.theoryHours) || 0) + (Number(lessonMeta.practiceHours) || 0);
+  const periods = hours > 0 ? hours : 2;             // 缺学时按一次课 2 课时兜底
+  const explicitTotal = Number(options.totalQuestions) > 0 ? Math.round(Number(options.totalQuestions)) : 0;
+  const perTwoPeriods = Number(options.questionsPerPage) > 0 ? Math.round(Number(options.questionsPerPage) * 2) : 4;
+  const totalQuestions = explicitTotal > 0
+    ? Math.max(1, explicitTotal)
+    : Math.max(3, Math.min(5, Math.round(periods / 2 * perTwoPeriods)));
+  return { totalQuestions, includeComprehensive: totalQuestions >= 4 };
+}
+
 module.exports = {
   generateQuizFromPpt,
   buildQuizSourceContext,
+  resolveQuizCount,
 };

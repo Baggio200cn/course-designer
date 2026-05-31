@@ -7,13 +7,17 @@
  *   v2:quizConfirm     —— 标 confirmed=true 解锁下游
  *   v2:quizList        —— 列出本笔记本所有 quiz_set
  *   v2:quizGet         —— 读取单个 quiz_set 详情
- *   v2:quizExportWord  —— 导出测验题为 Word（含答案版 + 学生版）
+ *   v2:quizExportClassroomHtml —— 导出「课堂互动 HTML」（讲台展示 + 学生自测，单文件无依赖，便于课堂投影）
  */
 
 'use strict';
 
+const path = require('path');
+const { dialog } = require('electron');
 const { generateQuizFromPpt } = require('../../services/quiz.service');
 const { resolveProviderConfig, createAiClientByConfig } = require('../../api/provider-config');
+// v4.3.3 老师反馈（2026-05-31）：在线测验导出「课堂互动 HTML」（讲台展示 + 学生自测，单文件无依赖）。
+const { exportQuizClassroomHtml } = require('../../export/quiz-classroom-html');
 // v4.3.3 修复（codex 审计 2026-05-30）：列表"已确认"复用统一规则（confirmed + status），不读裸字段。
 const { isArtifactConfirmed } = require('../../v2/contracts');
 
@@ -230,6 +234,68 @@ function register(ipcMain, getDeps) {
       return { success: true, data: { quiz: target } };
     } catch (e) {
       console.error('[v2:quizGet]', e);
+      return { success: false, error: e.message };
+    }
+  });
+
+  // ── 导出「课堂互动 HTML」（讲台展示 + 学生自测，单文件无依赖，便于课堂投影）──────
+  ipcMain.handle('v2:quizExportClassroomHtml', async (event, payload = {}) => {
+    const { db, mainWindow } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      const notebook = db.getNotebookById(notebookId);
+      if (!notebook) return { success: false, error: 'Notebook not found' };
+
+      const items = db.listArtifacts({ notebookId });
+      // 优先用显式 quizId；否则按节次取最新 quiz_set（与 list/generate 取数口径一致）
+      let quizArtifact = null;
+      if (Number(payload.quizId) > 0) {
+        quizArtifact = items.find((a) => Number(a.id) === Number(payload.quizId)) || null;
+      } else if (Number(payload.lessonNumber) > 0) {
+        quizArtifact = pickLatestByLesson(items, 'quiz_set', 'quiz', Number(payload.lessonNumber));
+      }
+      if (!quizArtifact) return { success: false, error: '未找到该节测验题集，请先生成并保存' };
+      const quizSet = quizArtifact.content || {};
+      const questions = Array.isArray(quizSet.questions) ? quizSet.questions : [];
+      if (questions.length === 0) return { success: false, error: '该节测验题集为空，无法导出' };
+
+      const lessonNumber = Number(quizArtifact.metadata?.lessonNumber) || Number(payload.lessonNumber) || '';
+      const topic = quizArtifact.metadata?.topic || '';
+      const picked = await dialog.showSaveDialog(mainWindow || null, {
+        title: '导出课堂互动测验 HTML',
+        defaultPath: `${notebook.name || '课程'}${lessonNumber ? '-第' + lessonNumber + '节' : ''}-课堂测验.html`,
+        filters: [{ name: 'HTML', extensions: ['html'] }],
+      });
+      if (picked.canceled || !picked.filePath) return { cancelled: true };
+      const outputPath = picked.filePath.endsWith('.html') ? picked.filePath : `${picked.filePath}.html`;
+
+      const result = exportQuizClassroomHtml({
+        quizSet,
+        meta: { courseName: notebook.name || '课程', lessonNumber, topic },
+        outputPath,
+      });
+
+      if (typeof db.createArtifact === 'function') {
+        db.createArtifact({
+          notebookId,
+          type: 'quiz_export_html',
+          stage: 'quiz',
+          title: `${notebook.name || '课程'}${lessonNumber ? ' 第' + lessonNumber + '节' : ''} 课堂互动测验 HTML`,
+          content: { filePath: outputPath, questionCount: result.questionCount },
+          format: 'html',
+          status: 'exported',
+          confirmed: true,
+          storagePath: outputPath,
+          previewText: path.basename(outputPath),
+          metadata: { lessonNumber: lessonNumber || 0, topic },
+          sourceArtifactIds: [quizArtifact.id],
+        });
+      }
+      return { success: true, data: { filePath: outputPath, questionCount: result.questionCount } };
+    } catch (e) {
+      console.error('[v2:quizExportClassroomHtml]', e);
       return { success: false, error: e.message };
     }
   });

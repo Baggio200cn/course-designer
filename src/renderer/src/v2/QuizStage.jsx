@@ -113,7 +113,9 @@ export default function QuizStage({ selectedNotebookId, api, assistantStatus, se
       const res = await api.quizGenerateV2({
         notebookId: selectedNotebookId,
         lessonNumber: selectedLesson.lessonNumber,
-        options: { questionsPerPage: 2, includeComprehensive: true },
+        // v4.3.3 老师反馈（2026-05-31）：一次课 80 分钟(2 课时) 3~5 题足够。
+        //   不再传 questionsPerPage（旧"每页出题"会膨胀到 30 题），由 service 按本节学时算「整节课总量」（夹 3-5 题）。
+        options: {},
       });
       if (!res?.success) {
         window.alert(`生成失败：${res?.error || '未知'}`);
@@ -186,6 +188,34 @@ export default function QuizStage({ selectedNotebookId, api, assistantStatus, se
     onStageDataChanged?.();
   };
 
+  // v4.3.3 老师反馈（2026-05-31）：导出「课堂互动 HTML」（讲台展示 + 学生自测，单文件可投影）
+  const [exportingHtml, setExportingHtml] = useState(false);
+  const handleExportClassroomHtml = async () => {
+    if (!selectedLesson) { window.alert('请先选择节课'); return; }
+    if (typeof api.quizExportClassroomHtmlV2 !== 'function') {
+      window.alert('❌ 导出接口未加载，请完整重启 Electron（preload 改动需重启）'); return;
+    }
+    setExportingHtml(true);
+    setAssistantStatus('正在导出课堂互动 HTML…');
+    try {
+      const res = await api.quizExportClassroomHtmlV2({
+        notebookId: selectedNotebookId,
+        lessonNumber: selectedLesson.lessonNumber,
+        quizId: quizId || undefined,
+      });
+      if (res?.cancelled) { setAssistantStatus('已取消导出'); return; }
+      if (!res?.success) { window.alert(`导出失败：${res?.error || '未知'}`); setAssistantStatus(`导出失败：${res?.error || '未知'}`); return; }
+      setAssistantStatus(`✅ 已导出课堂互动 HTML（${res.data?.questionCount || 0} 题）：${res.data?.filePath || ''}`);
+      if (window.confirm(`已导出课堂互动测验 HTML（${res.data?.questionCount || 0} 题）。\n用浏览器打开后按 F11 全屏即可课堂投影。\n\n现在就打开它吗？`)) {
+        if (res.data?.filePath && typeof api.openResource === 'function') api.openResource(res.data.filePath);
+      }
+    } catch (e) {
+      window.alert(`异常：${e.message}`);
+    } finally {
+      setExportingHtml(false);
+    }
+  };
+
   // 编辑单题
   const updateQuestion = (idx, patch) => {
     if (!quizSet) return;
@@ -219,7 +249,7 @@ export default function QuizStage({ selectedNotebookId, api, assistantStatus, se
         <div className="v2-panel">
           <div className="v2-panel-head">
             <h3>⑤ 在线测验</h3>
-            <span className="v2-hint">AI 基于该节 PPT 每页骨架 + 讲稿，每页出 1-2 题 + 综合题</span>
+            <span className="v2-hint">AI 基于该节 PPT 骨架 + 讲稿，整节课精选 3-5 道核心题（一次课 80 分钟题量精简，不逐页出题）</span>
           </div>
           <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginTop: 8 }}>
             <label style={{ fontSize: 13, color: '#475569' }}>选择节课：</label>
@@ -272,6 +302,14 @@ export default function QuizStage({ selectedNotebookId, api, assistantStatus, se
                 </button>
                 <button className="v2-btn v2-btn-secondary" onClick={handleConfirm} disabled={!quizId}>
                   ✓ 确认本节测验
+                </button>
+                <button
+                  className="v2-btn v2-btn-secondary"
+                  onClick={handleExportClassroomHtml}
+                  disabled={exportingHtml || !quizId}
+                  title="导出单文件 HTML：讲台展示（老师驱动·空格揭晓答案）+ 学生自测（点选项即时判分），课堂可 F11 投影。需先保存。"
+                >
+                  {exportingHtml ? '⏳ 导出中…' : '🖥 导出课堂互动 HTML'}
                 </button>
               </>
             ) : null}

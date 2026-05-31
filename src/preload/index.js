@@ -135,6 +135,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   quizConfirmV2: (payload) => ipcRenderer.invoke('v2:quizConfirm', payload),
   quizListV2: (notebookId) => ipcRenderer.invoke('v2:quizList', notebookId),
   quizGetV2: (payload) => ipcRenderer.invoke('v2:quizGet', payload),
+  // v4.3.3 老师反馈（2026-05-31）：导出课堂互动 HTML（讲台展示 + 学生自测）
+  quizExportClassroomHtmlV2: (payload) => ipcRenderer.invoke('v2:quizExportClassroomHtml', payload),
 
   // ═══ ⑥ 课后作业（v4.3.3 新增） ═══
   homeworkGenerateV2: (payload) => ipcRenderer.invoke('v2:homeworkGenerate', payload),
