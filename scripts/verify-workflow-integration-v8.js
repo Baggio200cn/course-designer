@@ -1439,16 +1439,17 @@ test('功能4 · StageAssistant 组件存在 + 3 张头像就位', () => {
   });
 });
 
-test('功能4 · 三角色映射正确（刘 1-4 / 吕 5-7 / 周 8）', () => {
+test('功能4 · 三角色映射（会议 2026-05-31 调整：1→刘 / 2·3·4→小周 / 5·6·7→吕 / 8→刘）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'StageAssistant.jsx'), 'utf8');
-  // 刘老师覆盖 schedule/design/ppt/lecture
-  ['schedule', 'design', 'ppt', 'lecture'].forEach((s) => {
-    assert(new RegExp(`${s}:[\\s\\S]{0,80}liuAvatar`).test(src), `${s} 未映射到刘老师`);
+  // 进度表 → 刘老师；教学设计/课件/讲稿 → 小周老师（暂用 zhouAvatar 占位）
+  assert(/schedule:[\s\S]{0,80}liuAvatar/.test(src), 'schedule 未映射到刘老师');
+  ['design', 'ppt', 'lecture'].forEach((s) => {
+    assert(new RegExp(`${s}:[\\s\\S]{0,80}zhouAvatar`).test(src), `${s} 未映射到小周老师(zhouAvatar)`);
   });
   ['quiz', 'homework', 'video'].forEach((s) => {
     assert(new RegExp(`${s}:[\\s\\S]{0,80}lyuAvatar`).test(src), `${s} 未映射到吕老师`);
   });
-  assert(/report:[\s\S]{0,80}zhouAvatar/.test(src), 'report 未映射到周老师');
+  assert(/report:[\s\S]{0,80}liuAvatar/.test(src), 'report 未映射到刘老师');
 });
 
 test('功能4 · V2App 阶段卡挂头像按钮 + 弹 StageAssistant', () => {
@@ -2103,6 +2104,20 @@ test('findPptForLesson 行为 · 节次号找不到时用本节讲稿主题兜�
   // 节次号能精确匹配时仍优先精确（不走兜底）
   const exact = findPptForLesson(items, 11);
   assert(exact && exact.id === 3, '节次号精确匹配应优先（第11节→id=3）');
+});
+
+test('阶段头像映射 · 1→刘 / 2·3·4→小周 / 5·6·7→吕 / 8→刘（会议 2026-05-31）', () => {
+  const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'StageAssistant.jsx'), 'utf8');
+  assert(/schedule: \{[\s\S]{0,80}teacher: '刘老师'[\s\S]{0,40}avatar: liuAvatar/.test(src), 'schedule(1) 应为刘老师/liu');
+  assert(/design: \{[\s\S]{0,80}teacher: '小周老师'[\s\S]{0,40}avatar: zhouAvatar/.test(src), 'design(2) 应为小周老师/zhou');
+  assert(/ppt: \{[\s\S]{0,80}teacher: '小周老师'[\s\S]{0,40}avatar: zhouAvatar/.test(src), 'ppt(3) 应为小周老师/zhou');
+  assert(/lecture: \{[\s\S]{0,80}teacher: '小周老师'[\s\S]{0,40}avatar: zhouAvatar/.test(src), 'lecture(4) 应为小周老师/zhou');
+  assert(/report: \{[\s\S]{0,80}teacher: '刘老师'[\s\S]{0,40}avatar: liuAvatar/.test(src), 'report(8) 应为刘老师/liu');
+});
+
+test('讲稿朗读 · 已移除"小周老师声音测试"（合成声）UI', () => {
+  const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'LectureReader.jsx'), 'utf8');
+  assert(!/🎙 小周老师声音测试/.test(src), '讲稿朗读仍保留小周老师声音测试 UI（会议要求暂移除）');
 });
 
 // ── 结果汇总 ─────────────────────────────────────────────────────────────
