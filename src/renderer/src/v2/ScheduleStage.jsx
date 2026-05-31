@@ -11,6 +11,8 @@
 import React, { useState } from 'react';
 import AssistantStatusAvatar from './AssistantStatusAvatar';
 import ArtifactPanel from './ArtifactPanel';
+// 老师反馈（2026-05-31）：进度表预览要像教学设计那样"完整文档式预览 + 可最大化"
+import { PreviewFullscreen, PreviewFullscreenToggle } from './PreviewFullscreen';
 
 export default function ScheduleStage({
   scheduleState,
@@ -75,8 +77,10 @@ export default function ScheduleStage({
   const expCount = (schedule?.experimentTopics || []).length;
 
   // 显示模式：预览(只读) / 编辑 / JSON（老师反馈 2026-05-31 二轮：默认要干净的"只读预览"，不是一进来全是输入框）
-  //   preview = 整洁只读表（颜值担当）；edit = 整行可编辑；json = 直接改 JSON
+  //   preview = 完整文档式只读预览（颜值担当）；edit = 整行可编辑；json = 直接改 JSON
   const [viewMode, setViewMode] = useState('preview');
+  // 老师反馈（2026-05-31 三轮）：预览可最大化（撑满窗口），像教学设计
+  const [previewFs, setPreviewFs] = useState(false);
 
   // 2026-05-15 v4.1.2：JSON 编辑模式的"就地反馈"——保存成功/失败右下角显示，避免老师看不到顶部状态条
   const [inlineFeedback, setInlineFeedback] = useState(null);  // {type: 'success'|'error'|'info', text: string}
@@ -297,21 +301,24 @@ export default function ScheduleStage({
                     className={`v2-btn v2-btn-xs ${viewMode === 'json' ? 'v2-btn-primary' : 'v2-btn-secondary'}`}
                     onClick={() => setViewMode('json')}
                   >JSON 编辑</button>
+                  {/* 老师反馈（2026-05-31 三轮）：预览可最大化（像教学设计） */}
+                  {viewMode === 'preview' ? (
+                    <PreviewFullscreenToggle isFullscreen={previewFs} onToggle={setPreviewFs} />
+                  ) : null}
                 </div>
               </div>
 
-              {/* B-LV-14（老师反馈：进度表是"颜值担当"）：只读预览顶部装饰横幅（国风渐变 + 气泡 + 关键指标） */}
+              {/* 老师反馈：进度表预览要像教学设计那样【完整文档式】——横幅 + 课程信息 + 教学目的 + 重点难点 + 教学方法 + 进度表 + 考核评价 */}
               {viewMode === 'preview' ? (
-                <SchedulePreviewBanner schedule={schedule} chapterGroups={chapterGroups} courseName={courseName} rows={rows} />
+                <SchedulePreviewDocument schedule={schedule} chapterGroups={chapterGroups} courseName={courseName} rows={rows} />
               ) : null}
 
-              {viewMode !== 'json' ? (
+              {viewMode === 'edit' ? (
                 <SchedulePreviewTable
                   schedule={schedule}
                   methodPool={schedule?.methods || []}
-                  readonly={viewMode === 'preview'}
-                  /* preview 模式不传 onRowEdit → 渲染整洁只读表；edit 模式才可编辑 */
-                  onRowEdit={viewMode !== 'edit' ? undefined : (rowIndex, field, value) => {
+                  /* edit 模式：整行可编辑（preview 由 SchedulePreviewDocument 渲染只读文档） */
+                  onRowEdit={(rowIndex, field, value) => {
                     // v4.3.3 Codex 审计R1（问题7）：数字列输入边界校验，
                     //   避免中间态/非法值变 NaN → JSON 序列化成 null 污染学时守恒。
                     let safeValue = value;
@@ -340,7 +347,7 @@ export default function ScheduleStage({
                     });
                   }}
                 />
-              ) : (
+              ) : viewMode === 'json' ? (
                 <>
                   {/* 2026-05-15：JSON 编辑模式原位操作栏 + 提示 */}
                   <div style={{
@@ -415,7 +422,7 @@ export default function ScheduleStage({
                     >👁 返回预览</button>
                   </div>
                 </>
-              )}
+              ) : null}
             </div>
           </>
         ) : (
@@ -532,6 +539,16 @@ export default function ScheduleStage({
           dt={dt}
         />
       </div>
+
+      {/* 老师反馈（2026-05-31 三轮）：进度表预览最大化覆盖层（像教学设计，撑满窗口 + 大字号） */}
+      {previewFs && schedule ? (
+        <PreviewFullscreen
+          title={`教学进度表预览 · ${courseName || header.courseName || '课程'}`}
+          onClose={() => setPreviewFs(false)}
+        >
+          <SchedulePreviewDocument schedule={schedule} chapterGroups={chapterGroups} courseName={courseName} rows={rows} />
+        </PreviewFullscreen>
+      ) : null}
     </section>
   );
 }
@@ -655,19 +672,18 @@ function SchedulePreviewTable({ schedule, onRowEdit, methodPool = [], readonly =
                       }}
                       placeholder="授课方式"
                     />
-                    {(r._methodReasoning || (Array.isArray(r.methodAlternatives) && r.methodAlternatives.length > 0)) ? (
-                      <button
-                        type="button"
-                        title="查看 AI 选择理由 + 候选组合"
-                        onClick={() => setPickerOpenRow(pickerOpenRow === i ? -1 : i)}
-                        style={{
-                          padding: '2px 6px', fontSize: 14, cursor: 'pointer',
-                          background: pickerOpenRow === i ? '#3b82f6' : '#dbeafe',
-                          color: pickerOpenRow === i ? '#fff' : '#1e40af',
-                          border: '1px solid #93c5fd', borderRadius: 3,
-                        }}
-                      >💡</button>
-                    ) : null}
+                    {/* 老师反馈（2026-05-31 三轮）：💡 始终可点——选取 / 增加 / 删除授课方式 */}
+                    <button
+                      type="button"
+                      title="选取 / 增加 / 删除授课方式"
+                      onClick={() => setPickerOpenRow(pickerOpenRow === i ? -1 : i)}
+                      style={{
+                        padding: '2px 6px', fontSize: 14, cursor: 'pointer',
+                        background: pickerOpenRow === i ? '#3b82f6' : '#dbeafe',
+                        color: pickerOpenRow === i ? '#fff' : '#1e40af',
+                        border: '1px solid #93c5fd', borderRadius: 3,
+                      }}
+                    >💡</button>
                     {pickerOpenRow === i ? (
                       <div style={{
                         position: 'absolute', right: 0, top: '110%', zIndex: 50,
@@ -675,6 +691,27 @@ function SchedulePreviewTable({ schedule, onRowEdit, methodPool = [], readonly =
                         background: '#fff', border: '1px solid #2563eb', borderRadius: 6,
                         boxShadow: '0 4px 12px rgba(0,0,0,0.15)', textAlign: 'left', fontSize: 12,
                       }}>
+                        {/* 老师反馈（2026-05-31 三轮）：当前已选授课方式——可逐个删除 */}
+                        <div style={{ marginBottom: 10 }}>
+                          <strong style={{ color: '#475569', fontSize: 11 }}>当前授课方式（点 ✕ 删除）</strong>
+                          <div style={{ marginTop: 4, display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                            {String(r.method || '').split(/[+、,，\s]+/).filter(Boolean).map((m, k) => (
+                              <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: '#dbeafe', color: '#1e40af', borderRadius: 12, padding: '2px 6px 2px 10px', fontSize: 11 }}>
+                                {m}
+                                <button
+                                  type="button"
+                                  title="删除此方式"
+                                  onClick={() => {
+                                    const parts = String(r.method || '').split(/[+、,，\s]+/).filter(Boolean).filter((x) => x !== m);
+                                    onRowEdit(i, 'method', parts.join('+'));
+                                  }}
+                                  style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#1e40af', fontWeight: 700, padding: '0 2px', lineHeight: 1 }}
+                                >✕</button>
+                              </span>
+                            ))}
+                            {!String(r.method || '').trim() ? <span style={{ color: '#9ca3af', fontSize: 11 }}>（暂无，下方"方法池"点击添加）</span> : null}
+                          </div>
+                        </div>
                         {r._methodReasoning ? (
                           <div style={{ marginBottom: 10, padding: 8, background: '#eff6ff', borderRadius: 4 }}>
                             <strong style={{ color: '#1e40af' }}>🤖 AI 选择理由</strong>
@@ -811,6 +848,100 @@ function SchedulePreviewBanner({ schedule, chapterGroups = [], courseName = '', 
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+/* 进度表"完整文档式"只读预览（老师反馈：要像教学设计一样的完整预览）：横幅 + 各结构化段落 + 进度表 + 考核评价 */
+function SchedSection({ title, children }) {
+  return (
+    <div style={{ marginBottom: 22 }}>
+      <h4 style={{ marginTop: 0, marginBottom: 10, color: '#374151', fontSize: 15, borderLeft: '3px solid #3b82f6', paddingLeft: 10 }}>{title}</h4>
+      {children}
+    </div>
+  );
+}
+
+function SchedBulletList({ items }) {
+  const list = (Array.isArray(items) ? items : []).filter(Boolean);
+  if (!list.length) return <p style={{ color: '#9ca3af', margin: 0 }}>—</p>;
+  return (
+    <ul style={{ margin: '4px 0 0 18px', padding: 0, lineHeight: 1.8 }}>
+      {list.map((t, i) => <li key={i}>{t}</li>)}
+    </ul>
+  );
+}
+
+function ScheduleTextView({ schedule, chapterGroups = [], courseName = '' }) {
+  const header = schedule?.header || {};
+  const evalApproach = schedule?.evaluation?.approach || '';
+  const infoFields = [
+    { label: '课程', value: header.courseName || courseName },
+    { label: '学校', value: header.school },
+    { label: '教学部', value: header.department },
+    { label: '教师', value: header.teacher },
+    { label: '班级', value: header.className },
+    { label: '学期', value: header.semester },
+    { label: '教材', value: header.textbook },
+  ];
+  const totalH = header.totalHours || 0;
+  return (
+    <div style={{ padding: 8, fontSize: 13, lineHeight: 1.7, color: '#374151' }}>
+      <SchedSection title="① 课程信息">
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '6px 18px' }}>
+          {infoFields.map((f, i) => (
+            <div key={i}><strong>{f.label}：</strong>{String(f.value || '').trim() || <span style={{ color: '#dc2626' }}>—（未填）</span>}</div>
+          ))}
+          <div><strong>学时：</strong>{totalH || '—'}（理论 {header.theoryHours || 0} + 实训 {header.practiceHours || 0} + 考核 {header.examHours || 0}）</div>
+          {header.hoursPerSession ? <div><strong>每次课学时：</strong>{header.hoursPerSession}</div> : null}
+        </div>
+      </SchedSection>
+
+      {schedule?.objective ? (
+        <SchedSection title="② 教学目的"><p style={{ margin: 0 }}>{schedule.objective}</p></SchedSection>
+      ) : null}
+
+      <SchedSection title="③ 教学重点与难点">
+        <p style={{ margin: '0 0 2px' }}><strong>教学重点：</strong></p>
+        <SchedBulletList items={schedule?.keyPoints} />
+        <p style={{ margin: '10px 0 2px' }}><strong>教学难点：</strong></p>
+        <SchedBulletList items={schedule?.difficulties} />
+      </SchedSection>
+
+      {(Array.isArray(schedule?.methods) && schedule.methods.length) || (Array.isArray(schedule?.experimentTopics) && schedule.experimentTopics.length) ? (
+        <SchedSection title="④ 教学方法与实训类目">
+          {Array.isArray(schedule?.methods) && schedule.methods.length ? (
+            <div style={{ marginBottom: 8 }}>
+              <strong>教学方法：</strong>
+              <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 6, marginLeft: 6 }}>
+                {schedule.methods.map((m, i) => (
+                  <span key={i} style={{ background: '#eef2ff', color: '#3730a3', borderRadius: 999, padding: '2px 12px', fontSize: 12 }}>{m}</span>
+                ))}
+              </span>
+            </div>
+          ) : null}
+          {Array.isArray(schedule?.experimentTopics) && schedule.experimentTopics.length ? (
+            <div><strong>实训类目：</strong>{schedule.experimentTopics.join(' · ')}</div>
+          ) : null}
+        </SchedSection>
+      ) : null}
+
+      <SchedSection title="⑤ 教学进度安排">
+        <SchedulePreviewTable schedule={schedule} methodPool={schedule?.methods || []} readonly />
+      </SchedSection>
+
+      {evalApproach && !(schedule?.evaluation?.components && schedule?.evaluation?.weights) ? (
+        <SchedSection title="⑥ 考核评价"><p style={{ margin: 0 }}>{evalApproach}</p></SchedSection>
+      ) : null}
+    </div>
+  );
+}
+
+function SchedulePreviewDocument({ schedule, chapterGroups = [], courseName = '', rows = [] }) {
+  return (
+    <div className="v2-preview-enhanced">
+      <SchedulePreviewBanner schedule={schedule} chapterGroups={chapterGroups} courseName={courseName} rows={rows} />
+      <ScheduleTextView schedule={schedule} chapterGroups={chapterGroups} courseName={courseName} />
     </div>
   );
 }

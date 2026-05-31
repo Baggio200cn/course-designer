@@ -2384,13 +2384,23 @@ test('源 · ScheduleStage 默认只读预览 + 预览/编辑/JSON 三态 + 仅�
   assert(/setViewMode\('preview'\)/.test(src) && /setViewMode\('edit'\)/.test(src) && /setViewMode\('json'\)/.test(src),
     '缺 预览/编辑/JSON 三态切换');
   // 关键：preview 模式不传 onRowEdit → 渲染只读表
-  assert(/onRowEdit=\{viewMode !== 'edit' \? undefined :/.test(src), '预览模式未禁用 onRowEdit（仍是可编辑输入框，丢失只读预览）');
+  // 预览由 SchedulePreviewDocument(只读) 渲染，可编辑表只在 edit 模式渲染
+  assert(/\{viewMode === 'edit' \? \(\s*<SchedulePreviewTable/.test(src), 'edit 模式才渲染可编辑表（preview 走只读文档）');
+  assert(/viewMode === 'preview' \? \(\s*<SchedulePreviewDocument/.test(src), 'preview 模式未走完整只读文档');
   // 只读"教学内容"2 行截断保整洁
   assert(/previewClampStyle/.test(src) && /WebkitLineClamp: 2/.test(src), '只读预览的教学内容未做 2 行截断（不整洁）');
   // B-LV-14：只读预览顶部装饰横幅（颜值担当）+ 章节色带
   assert(/SchedulePreviewBanner/.test(src) && /bannerStyle/.test(src) && /bubbleStyle/.test(src),
     '只读预览缺装饰横幅（气泡/指标）—— B-LV-14 颜值担当');
   assert(/CHAPTER_TINTS/.test(src) && /chapterTint\(r\.chapter\)/.test(src), '只读预览章节列未上色带分组');
+  // 老师反馈三轮：完整文档式预览（像教学设计）+ 可最大化
+  assert(/SchedulePreviewDocument/.test(src) && /function ScheduleTextView/.test(src), '进度表预览未做"完整文档式"(课程信息/目的/重点难点/方法/进度表)');
+  assert(/① 课程信息/.test(src) && /③ 教学重点与难点/.test(src) && /⑤ 教学进度安排/.test(src), '完整文档预览缺结构化分段');
+  assert(/PreviewFullscreen/.test(src) && /previewFs/.test(src), '进度表预览未支持最大化（像教学设计）');
+  // 编辑时授课方式可选/增/删
+  assert(/当前授课方式（点 ✕ 删除）/.test(src), '编辑时授课方式未做"可删除"chips');
+  assert(/方法池（点击添加）/.test(src), '编辑时授课方式未保留"方法池添加"');
+  assert(/选取 \/ 增加 \/ 删除授课方式/.test(src), '授课方式管理入口(💡)未常驻');
 });
 
 // ── 【49】老师反馈（2026-05-31 二轮）：课堂讲稿可删除（软删除）──────
