@@ -204,14 +204,17 @@ function register(ipcMain, getDeps) {
       } else if (Number(payload.lessonNumber) > 0) {
         hwArtifact = pickLatestByLessonAndType(items, Number(payload.lessonNumber), 'homework_set', 'homework');
       }
-      if (!hwArtifact) return { success: false, error: '未找到该节作业，请先生成并保存' };
-      const homeworkSet = hwArtifact.content || {};
+      // codex 第2轮复审（2026-05-31）：优先用前端传来的"当前在编内容"导出，绝不通过 Save 改源 artifact
+      //   （Save 会撤销确认）。无 content 时才回退 DB 已存内容。
+      const homeworkSet = (payload.content && Array.isArray(payload.content.tasks))
+        ? payload.content
+        : (hwArtifact?.content || {});
       if (!Array.isArray(homeworkSet.tasks) || homeworkSet.tasks.length === 0) {
-        return { success: false, error: '该节作业为空，无法导出' };
+        return { success: false, error: '未找到该节作业或作业为空，请先生成并保存' };
       }
 
-      const lessonNumber = Number(hwArtifact.metadata?.lessonNumber) || Number(payload.lessonNumber) || '';
-      const topic = hwArtifact.metadata?.topic || '';
+      const lessonNumber = Number(hwArtifact?.metadata?.lessonNumber) || Number(homeworkSet.metadata?.lessonNumber) || Number(payload.lessonNumber) || '';
+      const topic = hwArtifact?.metadata?.topic || homeworkSet.metadata?.topic || '';
       const verLabel = version === 'teacher' ? '教师版' : '学生版';
       const picked = await dialog.showSaveDialog(mainWindow || null, {
         title: `导出课后作业 Word（${verLabel}）`,
@@ -241,7 +244,7 @@ function register(ipcMain, getDeps) {
           storagePath: outputPath,
           previewText: path.basename(outputPath),
           metadata: { lessonNumber: lessonNumber || 0, topic, version },
-          sourceArtifactIds: [hwArtifact.id],
+          sourceArtifactIds: hwArtifact ? [hwArtifact.id] : [],
         });
       }
       return { success: true, data: { filePath: outputPath, version, taskCount: result.taskCount } };

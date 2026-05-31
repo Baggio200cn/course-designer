@@ -200,20 +200,16 @@ export default function QuizStage({ selectedNotebookId, api, assistantStatus, se
       window.alert('❌ 导出接口未加载，请完整重启 Electron（preload 改动需重启）'); return;
     }
     setExportingHtml(true);
-    setAssistantStatus('正在保存最新编辑并导出课堂互动 HTML…');
+    setAssistantStatus('正在导出课堂互动 HTML…');
     try {
-      // codex 复审（2026-05-31）：导出读的是 DB 里已保存内容，必须先把当前编辑落库，
-      //   否则老师改完题/答案/解析没点保存就导出，导出的仍是旧版本。存失败则中止导出。
-      let savedId = quizId;
-      if (quizSet) {
-        const ok = await autoSave(quizSet);
-        if (!ok) { window.alert('导出前自动保存失败，已中止导出。请先手动「💾 保存」后再导出。'); return; }
-        if (typeof ok === 'number') savedId = ok;
-      }
+      // codex 第2轮复审（2026-05-31）：不再"导出前 autoSave"——save 会把产物降回 draft/confirmed:false，
+      //   导致老师在已确认测验上点导出（甚至取消导出）也撤销确认、下游 dirty、报告解锁回退。
+      //   改为把"当前在编内容"直接传给导出 IPC，后端用它生成导出文件，绝不修改源 artifact。
       const res = await api.quizExportClassroomHtmlV2({
         notebookId: selectedNotebookId,
         lessonNumber: selectedLesson.lessonNumber,
-        quizId: savedId || undefined,
+        quizId: quizId || undefined,
+        content: quizSet || undefined,   // 传当前编辑内容（含未保存改动），导出即所见，且不动源 artifact
       });
       if (res?.cancelled) { setAssistantStatus('已取消导出'); return; }
       if (!res?.success) { window.alert(`导出失败：${res?.error || '未知'}`); setAssistantStatus(`导出失败：${res?.error || '未知'}`); return; }

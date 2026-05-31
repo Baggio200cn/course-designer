@@ -249,20 +249,23 @@ function register(ipcMain, getDeps) {
       if (!notebook) return { success: false, error: 'Notebook not found' };
 
       const items = db.listArtifacts({ notebookId });
-      // 优先用显式 quizId；否则按节次取最新 quiz_set（与 list/generate 取数口径一致）
+      // 优先用显式 quizId；否则按节次取最新 quiz_set（仅用于取元信息 + 血缘，不修改它）
       let quizArtifact = null;
       if (Number(payload.quizId) > 0) {
         quizArtifact = items.find((a) => Number(a.id) === Number(payload.quizId)) || null;
       } else if (Number(payload.lessonNumber) > 0) {
         quizArtifact = pickLatestByLesson(items, 'quiz_set', 'quiz', Number(payload.lessonNumber));
       }
-      if (!quizArtifact) return { success: false, error: '未找到该节测验题集，请先生成并保存' };
-      const quizSet = quizArtifact.content || {};
+      // codex 第2轮复审（2026-05-31）：优先用前端传来的"当前在编内容"导出，绝不通过 Save 改源 artifact
+      //   （Save 会撤销确认）。无 content 时才回退 DB 已存内容。
+      const quizSet = (payload.content && Array.isArray(payload.content.questions))
+        ? payload.content
+        : (quizArtifact?.content || {});
       const questions = Array.isArray(quizSet.questions) ? quizSet.questions : [];
-      if (questions.length === 0) return { success: false, error: '该节测验题集为空，无法导出' };
+      if (questions.length === 0) return { success: false, error: '未找到该节测验题集或题集为空，请先生成并保存' };
 
-      const lessonNumber = Number(quizArtifact.metadata?.lessonNumber) || Number(payload.lessonNumber) || '';
-      const topic = quizArtifact.metadata?.topic || '';
+      const lessonNumber = Number(quizArtifact?.metadata?.lessonNumber) || Number(quizSet.metadata?.lessonNumber) || Number(payload.lessonNumber) || '';
+      const topic = quizArtifact?.metadata?.topic || quizSet.metadata?.topic || '';
       const picked = await dialog.showSaveDialog(mainWindow || null, {
         title: '导出课堂互动测验 HTML',
         defaultPath: `${notebook.name || '课程'}${lessonNumber ? '-第' + lessonNumber + '节' : ''}-课堂测验.html`,
@@ -290,7 +293,7 @@ function register(ipcMain, getDeps) {
           storagePath: outputPath,
           previewText: path.basename(outputPath),
           metadata: { lessonNumber: lessonNumber || 0, topic },
-          sourceArtifactIds: [quizArtifact.id],
+          sourceArtifactIds: quizArtifact ? [quizArtifact.id] : [],
         });
       }
       return { success: true, data: { filePath: outputPath, questionCount: result.questionCount } };

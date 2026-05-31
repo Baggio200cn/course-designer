@@ -2268,14 +2268,15 @@ test('行为 · 判断题判分用 judgeNorm（Codex 复审：对/错 不再恒�
   assert(/isJudge \? \(judgeNorm\(key\) === correct\)/.test(html), '揭晓答案时 judge 选项标对错未用 judgeNorm');
 });
 
-test('行为 · 导出课堂HTML 前先存盘（Codex 复审：避免导出丢未保存编辑）', () => {
+test('行为 · 导出课堂HTML 传 content 直接导出、不 autoSave 改源 artifact（Codex2复审：避免撤销确认）', () => {
   const ui = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'QuizStage.jsx'), 'utf8');
-  // handleExportClassroomHtml 必须先 autoSave 再导出，存失败中止
-  assert(/const ok = await autoSave\(quizSet\);\s*if \(!ok\)[\s\S]{0,80}return;/.test(ui),
-    '导出前未先 autoSave + 失败中止（会导出旧版本）');
-  // autoSave 必须返回成功与否（boolean / quizId），供导出守卫判断
-  assert(/const autoSave = async[\s\S]{0,400}return false;/.test(ui), 'autoSave 未在失败时 return false');
-  assert(/return saveRes\.data\?\.quizId \|\| true;/.test(ui), 'autoSave 未在成功时返回 quizId/true');
+  // 导出必须把当前在编内容 content 传给 IPC（导出即所见，且不通过 Save 改源 artifact）
+  assert(/content: quizSet \|\| undefined/.test(ui), '导出未把当前内容 content 传给 IPC（仍可能导出旧版）');
+  // 导出路径不得再"先保存再导出"（Save 会把已确认产物降回 draft/confirmed:false）
+  assert(!/正在保存最新编辑并导出课堂互动 HTML/.test(ui), '导出仍走"先保存再导出"（会撤销已确认状态）');
+  // 后端必须优先用 payload.content 导出，不修改源 artifact
+  const h = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'quiz.handlers.js'), 'utf8');
+  assert(/payload\.content && Array\.isArray\(payload\.content\.questions\)/.test(h), 'quiz.handlers 未优先用 payload.content 导出');
 });
 
 // ── 【45】老师反馈（2026-05-31）：课后作业导出 Word（学生版 / 教师版含评分要点+参考资料）──────
@@ -2305,8 +2306,10 @@ test('源 · homework.handlers 注册 v2:homeworkExportWord + preload 暴露 + H
   assert(/homeworkExportWordV2:.*v2:homeworkExportWord/.test(pre), 'preload 未暴露 homeworkExportWordV2');
   const ui = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'HomeworkStage.jsx'), 'utf8');
   assert(/handleExportWord\('student'\)/.test(ui) && /handleExportWord\('teacher'\)/.test(ui), 'HomeworkStage 缺学生版/教师版导出按钮');
-  // 同测验：导出前先存盘，失败中止（codex 复审同类守卫）
-  assert(/const ok = await autoSave\(homeworkSet\);\s*if \(!ok\)[\s\S]{0,80}return;/.test(ui), '作业导出未做"先存盘失败中止"守卫');
+  // Codex2 复审：导出传 content 直接导出、不 autoSave 改源 artifact（避免撤销确认）
+  assert(/content: homeworkSet \|\| undefined/.test(ui), '作业导出未把当前内容 content 传给 IPC');
+  assert(!/正在保存最新编辑并导出作业 Word/.test(ui), '作业导出仍走"先保存再导出"（会撤销已确认状态）');
+  assert(/payload\.content && Array\.isArray\(payload\.content\.tasks\)/.test(h), 'homework.handlers 未优先用 payload.content 导出');
 });
 
 // ── 结果汇总 ─────────────────────────────────────────────────────────────

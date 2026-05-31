@@ -166,19 +166,17 @@ export default function HomeworkStage({ selectedNotebookId, api, assistantStatus
       window.alert('❌ 导出接口未加载，请完整重启 Electron（preload 改动需重启）'); return;
     }
     setExportingWord(true);
-    setAssistantStatus(`正在保存最新编辑并导出作业 Word（${version === 'teacher' ? '教师版' : '学生版'}）…`);
+    setAssistantStatus(`正在导出作业 Word（${version === 'teacher' ? '教师版' : '学生版'}）…`);
     try {
-      let savedId = homeworkId;
-      if (homeworkSet) {
-        const ok = await autoSave(homeworkSet);
-        if (!ok) { window.alert('导出前自动保存失败，已中止导出。请先手动「💾 保存」后再导出。'); return; }
-        if (typeof ok === 'number') savedId = ok;
-      }
+      // codex 第2轮复审（2026-05-31）：不再"导出前 autoSave"——save 会把产物降回 draft/confirmed:false，
+      //   导致老师在已确认作业上点导出（甚至取消导出）也撤销确认、报告解锁回退。
+      //   改为把"当前在编内容"直接传给导出 IPC，后端用它生成 Word，绝不修改源 artifact。
       const res = await api.homeworkExportWordV2({
         notebookId: selectedNotebookId,
         lessonNumber: selectedLesson.lessonNumber,
-        homeworkId: savedId || undefined,
+        homeworkId: homeworkId || undefined,
         version,
+        content: homeworkSet || undefined,   // 传当前编辑内容（含未保存改动），导出即所见，且不动源 artifact
       });
       if (res?.cancelled) { setAssistantStatus('已取消导出'); return; }
       if (!res?.success) { window.alert(`导出失败：${res?.error || '未知'}`); setAssistantStatus(`导出失败：${res?.error || '未知'}`); return; }
