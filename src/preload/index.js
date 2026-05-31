@@ -152,6 +152,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   lessonConfirmV2: (payload) => ipcRenderer.invoke('v2:lessonConfirm', payload),
   lessonRepairMetaFromTitleV2: (payload) => ipcRenderer.invoke('v2:lessonRepairMetaFromTitle', payload),
   lessonExportWordV2: (payload) => ipcRenderer.invoke('v2:lessonExportWord', payload),
+  // 老师反馈（2026-05-31 二轮）：删除一节讲稿（软删除）
+  lessonDeleteV2: (payload) => ipcRenderer.invoke('v2:lessonDelete', payload),
   // Lecture stage 通用（read/save/confirm/import）
   getLectureStageDataV2: (notebookId) => ipcRenderer.invoke('v2:getLectureStageData', notebookId),
   saveLectureStageV2: (payload) => ipcRenderer.invoke('v2:saveLectureStage', payload),

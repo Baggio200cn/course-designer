@@ -28,6 +28,70 @@ const SUPPORTED_EXTENSIONS = Object.freeze(['.txt', '.md', '.docx']);
 const MIN_SCRIPT_CHARS = 200;          // 太短的文件不认为是讲稿
 const MAX_SCRIPT_CHARS = 200 * 1000;   // 20 万字硬上限（避免恶意文件）
 
+// ─── 文件名节次/主题解析（v4.3.3 老师反馈 2026-05-31 · codex 复核）────────────
+//   老师真实素材文件名是"第7-10节·主题"，但 DOCX 正文首行仍是历史"第1-4节"。
+//   导入时必须以【文件名】的节次/主题为准（优先级最高），否则下拉节次错位到第1-4节。
+const _FILENAME_TOPIC_NOISE = new Set([
+  '未命名', '录屏测试', '测试', '正式稿', '讲稿', '课堂讲稿', '完整讲稿', '逐字稿',
+  'docx', 'doc', 'txt', 'md', 'v2', 'v1', '水墨风版', '思维导图实训', '导出',
+]);
+
+/**
+ * 从文件名解析 { lessonNumber, topic }。
+ *  - lessonNumber：匹配"第\s*N\s*节"（无则 null）
+ *  - topic：去掉"第N节"token + 括号备注 + 噪声段后，取最长的有意义段
+ *
+ * @param {string} filename - 文件名（可含或不含扩展名/路径）
+ * @returns {{ lessonNumber: number|null, topic: string }}
+ */
+function parseLessonMetaFromFilename(filename) {
+  const base = String(filename || '')
+    .replace(/^.*[\\/]/, '')          // 去路径
+    .replace(/\.[A-Za-z0-9]+$/, '');  // 去扩展名
+  const lnMatch = base.match(/第\s*(\d+)\s*节/);
+  const lessonNumber = lnMatch ? (Number(lnMatch[1]) || null) : null;
+  // 去掉"第N节"token 与括号备注，再按分隔符切段
+  const cleaned = base
+    .replace(/第\s*\d+\s*节/g, '·')
+    .replace(/[（(][^）)]*[）)]/g, ' ');
+  const segs = cleaned
+    .split(/[·\-_\s]+/)
+    .map((s) => s.trim())
+    .filter((s) => s && !_FILENAME_TOPIC_NOISE.has(s) && !/^\d+$/.test(s));
+  // 取最长的有意义段作为主题（通常是课程/本节主题）
+  const topic = segs.sort((a, b) => b.length - a.length)[0] || '';
+  return { lessonNumber, topic };
+}
+
+/**
+ * 从讲稿正文解析 { lessonNumber, topic }（老师反馈 2026-05-31 二轮：单节"第1节·未命名"无法出题）。
+ *  - 优先匹配"… 第N节 · {主题} · 课堂讲稿"标题行（最可靠，主题在节次和"课堂讲稿"之间）
+ *  - 退而匹配紧跟"第N节·"后的主题；"未命名"视为空
+ * 作为继 metadata / 文件名之后的兜底来源，确保每节讲稿都有节次+主题（topic 空才会显示"未命名"，
+ * 也才会让测验主题兜底匹配失效）。
+ *
+ * @param {string} script - 讲稿正文
+ * @returns {{ lessonNumber: number|null, topic: string }}
+ */
+function parseLessonMetaFromScript(script) {
+  const head = String(script || '').replace(/\r/g, '').slice(0, 1200);
+  let lessonNumber = null;
+  let topic = '';
+  // 优先："… 第N节 · {主题} · 课堂讲稿"
+  const m = head.match(/第\s*(\d+)\s*节\s*[·•・]\s*([^·•・\n]{2,40}?)\s*[·•・]\s*课堂讲稿/);
+  if (m) { lessonNumber = Number(m[1]) || null; topic = m[2].trim(); }
+  if (!lessonNumber) {
+    const mn = head.match(/第\s*(\d+)\s*节/);
+    if (mn) lessonNumber = Number(mn[1]) || null;
+  }
+  if (!topic) {
+    const mt = head.match(/第\s*\d+\s*节\s*[·•・]\s*([^·•・\n（()]{2,40})/);
+    if (mt) topic = mt[1].trim();
+  }
+  if (/^未命名$/.test(topic.trim())) topic = '';
+  return { lessonNumber, topic };
+}
+
 // ─── 文件解析 ────────────────────────────────────────
 /**
  * 读取并解析讲稿文件。
@@ -243,7 +307,8 @@ async function importLectureFromFile(payload, deps) {
     return { success: false, error: `confirmLectureStage 抛错：${e.message}`, stage: 'confirm' };
   }
 
-  // ⑤ 返回审计信息
+  // ⑤ 返回审计信息（含从文件名解析的节次/主题，供 handler 盖进 metadata）
+  const lessonMeta = parseLessonMetaFromFilename(path.basename(payload.filePath));
   return {
     success: true,
     data: confirmResult?.data || saveResult?.data || null,
@@ -254,6 +319,7 @@ async function importLectureFromFile(payload, deps) {
       conflictType: decision.conflictType,
       conflictResolution: decision.resolution,
       lockedByUser: true,                  // 导入即锁定，符合 Q3 决策
+      lessonMeta,                          // { lessonNumber, topic } 来自文件名（优先级最高）
     },
   };
 }
@@ -488,6 +554,8 @@ function selfCheck() {
 module.exports = {
   // 主 API
   parseLectureFile,
+  parseLessonMetaFromFilename,
+  parseLessonMetaFromScript,
   validateImportedScript,
   checkImportConflict,
   importLectureFromFile,

@@ -6,6 +6,9 @@ const {
 } = require('./quality');
 // Phase-6 M3.2：质量失败时用户强制接受裁决
 const { resolveConflict, CONFLICT_TYPE } = require('../agent/conflict-policy');
+// 老师反馈（2026-05-31 二轮）：从讲稿正文兜底解析"第N节·主题"，确保每节讲稿有节次+主题
+//   （否则单节显示"第1节·未命名"、测验主题兜底失效、无法出题）
+const { parseLessonMetaFromScript } = require('../services/lecture-importer.service');
 
 function createV2Runtime(deps = {}) {
   const {
@@ -440,6 +443,17 @@ function createV2Runtime(deps = {}) {
             reviewReasons: quality.reviewReasons,
             userInitiated  // Phase-6 M2.2
           });
+          // 老师反馈（2026-05-31 二轮）：从正文兜底解析"第N节·主题"写进 metadata，
+          //   保留已有更高优先级值（如导入文件名/生成时设的节次主题），只补空 → 杜绝"第1节·未命名"。
+          const _bodyMeta = parseLessonMetaFromScript(normalized.finalScript);
+          const _prevFinalMeta = (db.getLatestArtifact(notebookId, 'lecture_final', 'lecture')?.metadata) || {};
+          const _lectureMeta = {
+            ..._prevFinalMeta,
+            lessonNumber: Number(_prevFinalMeta.lessonNumber) > 0
+              ? Number(_prevFinalMeta.lessonNumber)
+              : (_bodyMeta.lessonNumber || Number(_prevFinalMeta.lessonNumber) || 0),
+            topic: String(_prevFinalMeta.topic || '').trim() || _bodyMeta.topic || '',
+          };
           const finalArtifact = upsertStageArtifact(notebookId, {
             refKey: 'lectureFinalId',
             type: 'lecture_final',
@@ -451,6 +465,7 @@ function createV2Runtime(deps = {}) {
               finalScript: normalized.finalScript
             },
             format: 'json',
+            metadata: _lectureMeta,
             status: quality.reviewNeeded ? 'review_needed' : (db.getLatestArtifact(notebookId, 'lecture_final', 'lecture') ? 'edited' : 'generated'),
             confirmed: false,
             previewText: String(normalized.finalScript || '').slice(0, 120),
@@ -531,6 +546,16 @@ function createV2Runtime(deps = {}) {
             reviewReasons: quality.reviewReasons,
             userInitiated  // Phase-6 M2.2
           });
+          // 老师反馈（2026-05-31 二轮）：confirm 也兜底节次/主题（保留已有高优先级值，只补空）
+          const _bodyMeta = parseLessonMetaFromScript(normalized.finalScript);
+          const _prevFinalMeta = (db.getLatestArtifact(notebookId, 'lecture_final', 'lecture')?.metadata) || {};
+          const _lectureMeta = {
+            ..._prevFinalMeta,
+            lessonNumber: Number(_prevFinalMeta.lessonNumber) > 0
+              ? Number(_prevFinalMeta.lessonNumber)
+              : (_bodyMeta.lessonNumber || Number(_prevFinalMeta.lessonNumber) || 0),
+            topic: String(_prevFinalMeta.topic || '').trim() || _bodyMeta.topic || '',
+          };
           const finalArtifact = upsertStageArtifact(notebookId, {
             refKey: 'lectureFinalId',
             type: 'lecture_final',
@@ -542,6 +567,7 @@ function createV2Runtime(deps = {}) {
               finalScript: normalized.finalScript
             },
             format: 'json',
+            metadata: _lectureMeta,
             status: 'confirmed',
             confirmed: true,
             previewText: String(normalized.finalScript || '').slice(0, 120),

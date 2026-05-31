@@ -41,8 +41,31 @@ function register(ipcMain, getDeps) {
   // 内部走 conflict-policy.CONTRACTS_VS_SKIP 裁决，绕过 lecture 生成阶段直接进 ppt
   ipcMain.handle('v2:importLectureArtifact', async (event, payload = {}) => {
     try {
-      const { v2Runtime } = getDeps();
-      return await importLectureFromFile(payload, { v2Runtime });
+      const { v2Runtime, db } = getDeps();
+      const result = await importLectureFromFile(payload, { v2Runtime });
+      // v4.3.3 老师反馈（2026-05-31 · codex 复核）：导入后把【文件名解析的节次/主题】盖进
+      //   最新 lecture_final 的 metadata（metadata.lessonNumber 是 getArtifactLessonNumber 最高优先级，
+      //   自然压过 DOCX 正文的历史节次）。否则文件名第7-10节会被识别成正文里的第1-4节，下拉错位。
+      const lm = result?.imported?.lessonMeta;
+      if (result?.success && db && lm && (lm.lessonNumber || lm.topic)) {
+        const notebookId = Number(payload.notebookId);
+        const latest = typeof db.getLatestArtifact === 'function'
+          ? db.getLatestArtifact(notebookId, 'lecture_final', 'lecture')
+          : null;
+        if (latest && typeof db.updateArtifact === 'function') {
+          const oldMeta = latest.metadata || {};
+          const merged = {
+            ...oldMeta,
+            // 文件名解析优先级最高（仅当解析出有效值才覆盖；解析不到则保留原值）
+            lessonNumber: Number(lm.lessonNumber) > 0 ? Number(lm.lessonNumber) : (Number(oldMeta.lessonNumber) || 0),
+            topic: String(lm.topic || '').trim() || String(oldMeta.topic || '').trim(),
+            source: 'v2:importLectureArtifact(filename)',
+          };
+          db.updateArtifact(latest.id, { metadata: merged });
+          result.imported.lessonMetaApplied = { lessonNumber: merged.lessonNumber, topic: merged.topic, artifactId: latest.id };
+        }
+      }
+      return result;
     } catch (e) {
       return { success: false, error: e.message };
     }

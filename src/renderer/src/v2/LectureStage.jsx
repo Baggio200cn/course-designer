@@ -94,6 +94,20 @@ export default function LectureStage({
   };
   useEffect(() => { refreshLessons(); }, [selectedNotebookId]);
 
+  // ── 删除一节讲稿（老师反馈 2026-05-31 二轮：只能新建不能删除）──────────────
+  const handleDeleteLesson = async (l, e) => {
+    if (e) e.stopPropagation();   // 不要触发外层"切到本节"
+    if (typeof api.lessonDeleteV2 !== 'function') {
+      window.alert('❌ 删除接口未加载，请完整重启 Electron（preload 改动需重启）'); return;
+    }
+    if (!window.confirm(`确定删除「第 ${l.lessonNumber} 节·${l.topic || '未命名'}」讲稿吗？\n删除后该节不再出现在列表与下游测验/作业里（可在数据恢复中找回）。`)) return;
+    const res = await api.lessonDeleteV2({ notebookId: selectedNotebookId, lessonId: l.id });
+    if (!res?.success) { window.alert(`删除失败：${res?.error || '未知'}`); return; }
+    if (currentLessonId === l.id) loadLesson(null);   // 删的是当前编辑节 → 回到新建态
+    await refreshLessons();
+    setAssistantStatus?.(`已删除第 ${l.lessonNumber} 节讲稿`);
+  };
+
   // ── D7：进 lecture 阶段时自动拉 PPT 列表 + 预填本节信息 ─────────────────────
   useEffect(() => {
     if (!selectedNotebookId) return;
@@ -746,20 +760,27 @@ export default function LectureStage({
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
             {lessons.map((l) => (
-              <button
-                key={l.id}
-                onClick={() => loadLesson(l.id)}
-                style={{
-                  padding: '6px 14px', borderRadius: 6, fontSize: 13, cursor: 'pointer',
-                  background: currentLessonId === l.id ? '#3b82f6' : (l.confirmed ? '#dcfce7' : '#f3f4f6'),
-                  color: currentLessonId === l.id ? 'white' : (l.confirmed ? '#166534' : '#374151'),
-                  border: currentLessonId === l.id ? 'none' : '1px solid #e5e7eb',
-                  fontWeight: currentLessonId === l.id ? 600 : 400,
-                }}
-                title={`${l.topic || '未命名'} · ${l.theoryHours + l.practiceHours} 学时`}
-              >
-                {l.confirmed ? '✓ ' : ''}第 {l.lessonNumber} 节
-              </button>
+              <span key={l.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                <button
+                  onClick={() => loadLesson(l.id)}
+                  style={{
+                    padding: '6px 14px', borderRadius: 6, fontSize: 13, cursor: 'pointer',
+                    background: currentLessonId === l.id ? '#3b82f6' : (l.confirmed ? '#dcfce7' : '#f3f4f6'),
+                    color: currentLessonId === l.id ? 'white' : (l.confirmed ? '#166534' : '#374151'),
+                    border: currentLessonId === l.id ? 'none' : '1px solid #e5e7eb',
+                    fontWeight: currentLessonId === l.id ? 600 : 400,
+                  }}
+                  title={`${l.topic || '未命名'} · ${l.theoryHours + l.practiceHours} 学时`}
+                >
+                  {l.confirmed ? '✓ ' : ''}第 {l.lessonNumber} 节
+                </button>
+                {/* 老师反馈（2026-05-31 二轮）：删除本节讲稿 */}
+                <button
+                  onClick={(e) => handleDeleteLesson(l, e)}
+                  title={`删除第 ${l.lessonNumber} 节讲稿`}
+                  style={{ padding: '4px 6px', borderRadius: 6, fontSize: 12, cursor: 'pointer', background: 'transparent', border: '1px solid #fca5a5', color: '#dc2626', lineHeight: 1 }}
+                >🗑</button>
+              </span>
             ))}
             <button
               onClick={() => loadLesson(null)}

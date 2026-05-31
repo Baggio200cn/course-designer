@@ -75,6 +75,22 @@ const fakeData = {
       content: { pages: [{ pageNumber: 1, title: 'A' }] },
       confirmed: true, status: 'confirmed',
     },
+    {
+      // migration 006：已导入讲稿，metadata.lessonNumber=1(正文历史值)，但文件名是第8节
+      id: 104, notebookId: 2, type: 'lecture_final', stage: 'lecture',
+      title: 'B-正式讲稿',
+      content: { finalScript: '正文写第1节...'.repeat(20), instruction: '导入自现有讲稿文件：服装快闪店与市集-第8节·快闪店运营策略.docx' },
+      metadata: { lessonNumber: 1 },
+      confirmed: true, status: 'confirmed',
+    },
+    {
+      // migration 007：非导入讲稿，metadata.topic 空，正文有"第9节·主题·课堂讲稿"
+      id: 105, notebookId: 2, type: 'lecture_final', stage: 'lecture',
+      title: 'B-正式讲稿',
+      content: { finalScript: '服装产品传播 · 第9节 · 三元聚焦从大观园到网红店 · 课堂讲稿\n模块1...'.repeat(10) },
+      metadata: {},
+      confirmed: true, status: 'confirmed',
+    },
   ],
   migrations: [],
   globalState: {},
@@ -149,6 +165,18 @@ test('所有 artifact 补齐 schemaVersion=1 + dirty=false (migration 003)', () 
     assert(a.schemaVersion === 1, `artifact ${a.id} schemaVersion 应 1，实际：${a.schemaVersion}`);
     assert(a.dirty === false, `artifact ${a.id} dirty 应 false，实际：${a.dirty}`);
   });
+});
+test('导入讲稿按文件名回填 lessonNumber/topic (migration 006)', () => {
+  // 老数据 metadata.lessonNumber=1（正文历史值），文件名是"第8节·快闪店运营策略" → 应被改为 8
+  const a = dbAfter.artifacts.find(a => a.id === 104);
+  assert(a.metadata.lessonNumber === 8, `第8节文件名应回填 lessonNumber=8，实际：${a.metadata.lessonNumber}`);
+  assert(String(a.metadata.topic || '').includes('快闪店'), `topic 应从文件名补齐，实际："${a.metadata.topic}"`);
+});
+test('非导入讲稿从正文回填 topic/lessonNumber (migration 007)', () => {
+  // metadata.topic 空、正文有"第9节·三元聚焦…·课堂讲稿" → 回填 lessonNumber=9 + topic
+  const a = dbAfter.artifacts.find(a => a.id === 105);
+  assert(a.metadata.lessonNumber === 9, `应从正文回填 lessonNumber=9，实际：${a.metadata.lessonNumber}`);
+  assert(String(a.metadata.topic || '').includes('三元聚焦'), `topic 应从正文补齐（不再"未命名"），实际："${a.metadata.topic}"`);
 });
 
 // ── 4. 幂等性：第二次跑全 skipped ─────────────────────────────────────

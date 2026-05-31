@@ -64,7 +64,8 @@ function getArtifactLessonNumber(a) {
  */
 function pickLatestArtifactByLesson(items, type, stage, lessonNumber) {
   const all = (Array.isArray(items) ? items : [])
-    .filter((a) => a && a.type === type && a.stage === stage)
+    // 老师反馈（2026-05-31 二轮）：软删除的 artifact 不被任何"按节挑最新"选中（讲稿/PPT 删除后不再被引用）
+    .filter((a) => a && a.type === type && a.stage === stage && a.status !== 'deleted')
     .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
   if (all.length === 0) return null;
   const target = Number(lessonNumber);

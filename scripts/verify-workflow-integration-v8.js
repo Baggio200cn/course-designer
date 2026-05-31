@@ -2312,6 +2312,112 @@ test('源 · homework.handlers 注册 v2:homeworkExportWord + preload 暴露 + H
   assert(/payload\.content && Array\.isArray\(payload\.content\.tasks\)/.test(h), 'homework.handlers 未优先用 payload.content 导出');
 });
 
+// ── 【46】老师反馈（2026-05-31 · codex 复核）：导入讲稿从文件名解析节次/主题（优先级最高）──────
+console.log('\n【46】导入讲稿 · 从文件名解析"第N节·主题"写入 metadata（修复节次下拉错位到第1-4节）');
+
+test('行为 · parseLessonMetaFromFilename 正确解析吕老师 4 个真实文件名格式', () => {
+  const { parseLessonMetaFromFilename } = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'lecture-importer.service.js'));
+  const cases = [
+    ['门店陈列传播核心逻辑-第7节·门店陈列传播核心逻辑链路构成与原理.docx', 7],
+    ['第8节·服装快闪店与市集.docx', 8],
+    ['三元聚焦——从大观园到网红店-第9节.docx', 9],
+    ['快闪店陈列设计方案 第10节 录屏测试.docx', 10],
+  ];
+  cases.forEach(([fn, expectLn]) => {
+    const r = parseLessonMetaFromFilename(fn);
+    assert(r.lessonNumber === expectLn, `${fn} 应解析为第${expectLn}节，实际 ${r.lessonNumber}`);
+    assert(r.topic && r.topic.length >= 2, `${fn} 应解析出主题，实际 "${r.topic}"`);
+  });
+  // 噪声段不应被当主题
+  const r3 = parseLessonMetaFromFilename('快闪店陈列设计方案 第10节 录屏测试.docx');
+  assert(r3.topic === '快闪店陈列设计方案', `主题应剔除"录屏测试"噪声，实际 "${r3.topic}"`);
+  // 无"第N节"→ lessonNumber=null（不瞎猜）
+  const none = parseLessonMetaFromFilename('随便一个讲稿.docx');
+  assert(none.lessonNumber === null, '无第N节应返回 null，不应猜测');
+});
+
+test('源 · 导入后用文件名节次/主题盖进 lecture_final metadata（优先级最高、压过正文）', () => {
+  const h = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'lecture.handlers.js'), 'utf8');
+  // 导入 handler 拿 db + 取 imported.lessonMeta + updateArtifact 盖 metadata
+  assert(/result\?\.imported\?\.lessonMeta/.test(h), '导入 handler 未读取文件名解析的 lessonMeta');
+  assert(/getLatestArtifact\(notebookId, 'lecture_final', 'lecture'\)/.test(h), '未定位最新 lecture_final 以盖 metadata');
+  assert(/db\.updateArtifact\(latest\.id, \{ metadata: merged \}\)/.test(h), '未把文件名节次/主题写回 metadata');
+  assert(/lessonNumber: Number\(lm\.lessonNumber\) > 0 \? Number\(lm\.lessonNumber\)/.test(h), '文件名 lessonNumber 未取最高优先级');
+  // 导入器导出解析器 + 返回 imported.lessonMeta
+  const imp = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'services', 'lecture-importer.service.js'), 'utf8');
+  assert(/parseLessonMetaFromFilename,/.test(imp), 'lecture-importer 未导出 parseLessonMetaFromFilename');
+  assert(/lessonMeta,\s*\/\/ \{ lessonNumber, topic \} 来自文件名/.test(imp), 'importLectureFromFile 未在结果里返回 lessonMeta');
+});
+
+// ── 【47】老师反馈（2026-05-31 二轮）：讲稿从正文兜底解析节次/主题，杜绝"第1节·未命名"无法出题 ──────
+console.log('\n【47】讲稿正文兜底节次/主题（修复单节"第1节·未命名"无法生成测验）');
+
+test('行为 · parseLessonMetaFromScript 从正文解析"第N节·主题·课堂讲稿"，未命名视为空', () => {
+  const { parseLessonMetaFromScript } = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'lecture-importer.service.js'));
+  const r1 = parseLessonMetaFromScript('服装产品传播 · 第8节 · 服装快闪店与市集 · 课堂讲稿\n模块1...');
+  assert(r1.lessonNumber === 8 && r1.topic === '服装快闪店与市集', `应解析第8节+主题，实际 ${JSON.stringify(r1)}`);
+  // 头部"第 1 节·未命名" + 正文真主题 → 取正文真主题（不取未命名）
+  const r2 = parseLessonMetaFromScript('第 1 节·未命名\n课程名称\nX\n# Y · 第1节 · 门店陈列核心逻辑 · 课堂讲稿');
+  assert(r2.lessonNumber === 1 && r2.topic === '门店陈列核心逻辑', `应取正文真主题，实际 ${JSON.stringify(r2)}`);
+  // 只有"未命名" → topic 为空（不瞎填）
+  const r3 = parseLessonMetaFromScript('第 1 节·未命名\n没有别的主题标记');
+  assert(r3.lessonNumber === 1 && r3.topic === '', `仅未命名应留空 topic，实际 ${JSON.stringify(r3)}`);
+});
+
+test('源 · runtime saveLectureStage/confirmLectureStage 给 lecture_final 写 metadata(节次+主题兜底)', () => {
+  const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'runtime.js'), 'utf8');
+  assert(/parseLessonMetaFromScript/.test(src), 'runtime 未引入正文兜底解析');
+  // save + confirm 两处都把合并后的 _lectureMeta 传给 lecture_final upsert
+  const occurrences = (src.match(/metadata: _lectureMeta,/g) || []).length;
+  assert(occurrences >= 2, `lecture_final upsert 应在 save+confirm 两处都传 metadata: _lectureMeta（实际 ${occurrences} 处）`);
+  // 保留已有高优先级 lessonNumber（只补空），不压掉导入文件名/生成时的节次
+  assert(/Number\(_prevFinalMeta\.lessonNumber\) > 0/.test(src), 'metadata 合并未保留已有 lessonNumber（会压掉文件名修复）');
+  assert(/String\(_prevFinalMeta\.topic \|\| ''\)\.trim\(\) \|\| _bodyMeta\.topic/.test(src), 'topic 合并未做"已有优先、正文补空"');
+});
+
+// ── 【48】老师反馈（2026-05-31 二轮）：进度表恢复"只读预览"（默认），编辑/JSON 分离 ──────
+console.log('\n【48】进度表预览/编辑分离（默认只读整洁预览，修复"只有编辑态没预览"）');
+
+test('源 · ScheduleStage 默认只读预览 + 预览/编辑/JSON 三态 + 仅编辑态传 onRowEdit', () => {
+  const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'ScheduleStage.jsx'), 'utf8');
+  assert(/useState\('preview'\)/.test(src), '进度表默认未设为只读 preview（老师要求不要一进来全是输入框）');
+  assert(/setViewMode\('preview'\)/.test(src) && /setViewMode\('edit'\)/.test(src) && /setViewMode\('json'\)/.test(src),
+    '缺 预览/编辑/JSON 三态切换');
+  // 关键：preview 模式不传 onRowEdit → 渲染只读表
+  assert(/onRowEdit=\{viewMode !== 'edit' \? undefined :/.test(src), '预览模式未禁用 onRowEdit（仍是可编辑输入框，丢失只读预览）');
+  // 只读"教学内容"2 行截断保整洁
+  assert(/previewClampStyle/.test(src) && /WebkitLineClamp: 2/.test(src), '只读预览的教学内容未做 2 行截断（不整洁）');
+});
+
+// ── 【49】老师反馈（2026-05-31 二轮）：课堂讲稿可删除（软删除）──────
+console.log('\n【49】课堂讲稿删除（软删除 + 列表/下游过滤）');
+
+test('行为 · pickLatestArtifactByLesson 排除 status=deleted（删除后不再被测验/作业选中）', () => {
+  const { pickLatestArtifactByLesson } = require(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'artifact-lesson.js'));
+  const items = [
+    { id: 1, type: 'lecture_final', stage: 'lecture', metadata: { lessonNumber: 3 }, status: 'deleted', updatedAt: '2026-05-31T10:00:00Z' },
+    { id: 2, type: 'lecture_final', stage: 'lecture', metadata: { lessonNumber: 3 }, status: 'confirmed', updatedAt: '2026-05-31T09:00:00Z' },
+  ];
+  const picked = pickLatestArtifactByLesson(items, 'lecture_final', 'lecture', 3);
+  assert(picked && picked.id === 2, `应跳过已删除(id1)选中 id2，实际 ${picked && picked.id}`);
+  // 只剩一个已删除 → 返回 null（不选已删除的）
+  const onlyDeleted = pickLatestArtifactByLesson([items[0]], 'lecture_final', 'lecture', 3);
+  assert(onlyDeleted === null, '仅剩已删除时不应被选中');
+});
+
+test('源 · v2:lessonDelete 软删除 + lessonList/pick 过滤 deleted + preload + UI 删除按钮', () => {
+  const h = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'lesson.handlers.js'), 'utf8');
+  assert(/ipcMain\.handle\('v2:lessonDelete'/.test(h), 'lesson.handlers 未注册 v2:lessonDelete');
+  assert(/updateArtifact\(lessonId, \{ status: 'deleted', confirmed: false \}\)/.test(h), '删除未做软删除(status=deleted)');
+  assert(/a\.status !== 'deleted'/.test(h), 'lessonListV2 未过滤已删除讲稿');
+  const al = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'artifact-lesson.js'), 'utf8');
+  assert(/a\.status !== 'deleted'/.test(al), 'pickLatestArtifactByLesson 未过滤已删除');
+  const pre = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'preload', 'index.js'), 'utf8');
+  assert(/lessonDeleteV2:.*v2:lessonDelete/.test(pre), 'preload 未暴露 lessonDeleteV2');
+  const ui = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'LectureStage.jsx'), 'utf8');
+  assert(/handleDeleteLesson/.test(ui) && /lessonDeleteV2/.test(ui), 'LectureStage 缺删除按钮/handler');
+});
+
 // ── 结果汇总 ─────────────────────────────────────────────────────────────
 console.log(`\n═══ 结果：${pass}/${pass + fail} 通过 ═══`);
 if (fail > 0) {

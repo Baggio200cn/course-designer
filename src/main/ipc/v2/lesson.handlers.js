@@ -297,7 +297,8 @@ function register(ipcMain, getDeps) {
       if (!Number.isFinite(id) || id <= 0) return { success: false, error: 'notebookId 无效' };
       const items = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId: id }) : [];
       const rawLessons = items
-        .filter((a) => a.type === 'lecture_final' && a.stage === 'lecture')
+        // 老师反馈（2026-05-31 二轮）：软删除的讲稿不进列表（status='deleted'）
+        .filter((a) => a.type === 'lecture_final' && a.stage === 'lecture' && a.status !== 'deleted')
         // 2026-05-15 v4.1.4 T1：多键排序，与 v2:listDesignLessons 对齐
         //   1) lessonNumber  2) subNumber  3) chapter  4) createdAt
         .sort((a, b) => {
@@ -363,6 +364,34 @@ function register(ipcMain, getDeps) {
       };
     } catch (e) {
       console.error('[v2:lessonList] 异常：', e);
+      return { success: false, error: e.message };
+    }
+  });
+
+  // ── 软删除一节讲稿（老师反馈 2026-05-31 二轮：课堂讲稿只能新建、不能删除）────────
+  //   软删除（status='deleted'，可由数据恢复找回），同时撤销确认、软删其 drafts 兄弟、重算解锁。
+  ipcMain.handle('v2:lessonDelete', async (event, payload = {}) => {
+    const { db, syncWorkflowStageAvailability } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      const lessonId = Number(payload.lessonId);
+      if (!Number.isFinite(lessonId) || lessonId <= 0) return { success: false, error: 'lessonId 无效' };
+      const items = db.listArtifacts(notebookId ? { notebookId } : {});
+      const target = items.find((a) => Number(a.id) === lessonId && a.type === 'lecture_final' && a.stage === 'lecture');
+      if (!target) return { success: false, error: '未找到该节讲稿' };
+      db.updateArtifact(lessonId, { status: 'deleted', confirmed: false });
+      // 软删其 lecture_drafts 兄弟（sourceArtifactIds 指向）
+      (Array.isArray(target.sourceArtifactIds) ? target.sourceArtifactIds : []).forEach((did) => {
+        const d = items.find((a) => Number(a.id) === Number(did) && a.type === 'lecture_drafts');
+        if (d) db.updateArtifact(Number(did), { status: 'deleted', confirmed: false });
+      });
+      if (typeof syncWorkflowStageAvailability === 'function' && Number(notebookId) > 0) {
+        try { syncWorkflowStageAvailability(Number(notebookId)); } catch (e) { /* 不阻断删除 */ }
+      }
+      return { success: true, data: { lessonId } };
+    } catch (e) {
+      console.error('[v2:lessonDelete] 异常：', e);
       return { success: false, error: e.message };
     }
   });

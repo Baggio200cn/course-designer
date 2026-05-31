@@ -74,8 +74,9 @@ export default function ScheduleStage({
   const chapters = chapterGroups.map((g) => g.key);
   const expCount = (schedule?.experimentTopics || []).length;
 
-  // 显示模式：表格预览 / JSON 编辑（默认表格预览，老师可切换）
-  const [viewMode, setViewMode] = useState('table');
+  // 显示模式：预览(只读) / 编辑 / JSON（老师反馈 2026-05-31 二轮：默认要干净的"只读预览"，不是一进来全是输入框）
+  //   preview = 整洁只读表（颜值担当）；edit = 整行可编辑；json = 直接改 JSON
+  const [viewMode, setViewMode] = useState('preview');
 
   // 2026-05-15 v4.1.2：JSON 编辑模式的"就地反馈"——保存成功/失败右下角显示，避免老师看不到顶部状态条
   const [inlineFeedback, setInlineFeedback] = useState(null);  // {type: 'success'|'error'|'info', text: string}
@@ -280,12 +281,18 @@ export default function ScheduleStage({
           <>
             <div className="v2-panel">
               <div className="v2-panel-head">
-                <h3>{viewMode === 'table' ? '进度表预览（可直接在表格内编辑各列，改完点上方"保存"）' : '进度表 JSON（编辑后点保存）'}</h3>
+                <h3>{viewMode === 'preview' ? '进度表预览（只读·整洁视图，点"编辑"可改）'
+                  : viewMode === 'edit' ? '进度表编辑（可直接在表格内编辑各列，改完点上方"保存"）'
+                  : '进度表 JSON（编辑后点保存）'}</h3>
                 <div className="v2-inline-actions">
                   <button
-                    className={`v2-btn v2-btn-xs ${viewMode === 'table' ? 'v2-btn-primary' : 'v2-btn-secondary'}`}
-                    onClick={() => setViewMode('table')}
-                  >表格预览</button>
+                    className={`v2-btn v2-btn-xs ${viewMode === 'preview' ? 'v2-btn-primary' : 'v2-btn-secondary'}`}
+                    onClick={() => setViewMode('preview')}
+                  >👁 预览</button>
+                  <button
+                    className={`v2-btn v2-btn-xs ${viewMode === 'edit' ? 'v2-btn-primary' : 'v2-btn-secondary'}`}
+                    onClick={() => setViewMode('edit')}
+                  >✏ 编辑</button>
                   <button
                     className={`v2-btn v2-btn-xs ${viewMode === 'json' ? 'v2-btn-primary' : 'v2-btn-secondary'}`}
                     onClick={() => setViewMode('json')}
@@ -293,12 +300,12 @@ export default function ScheduleStage({
                 </div>
               </div>
 
-              {viewMode === 'table' ? (
+              {viewMode !== 'json' ? (
                 <SchedulePreviewTable
                   schedule={schedule}
                   methodPool={schedule?.methods || []}
-                  /* 2026-05-17 v4.2.0 Step 1.5：表格内编辑 method 等字段，立即同步到 scheduleState */
-                  onRowEdit={(rowIndex, field, value) => {
+                  /* preview 模式不传 onRowEdit → 渲染整洁只读表；edit 模式才可编辑 */
+                  onRowEdit={viewMode !== 'edit' ? undefined : (rowIndex, field, value) => {
                     // v4.3.3 Codex 审计R1（问题7）：数字列输入边界校验，
                     //   避免中间态/非法值变 NaN → JSON 序列化成 null 污染学时守恒。
                     let safeValue = value;
@@ -396,10 +403,10 @@ export default function ScheduleStage({
                     >↺ 放弃修改</button>
                     <button
                       className="v2-btn v2-btn-secondary"
-                      onClick={() => setViewMode('table')}
+                      onClick={() => setViewMode('preview')}
                       disabled={saveBusy}
-                      title="切回表格预览（不影响 JSON 编辑内容）"
-                    >👁 返回表格预览</button>
+                      title="切回只读预览（不影响 JSON 编辑内容）"
+                    >👁 返回预览</button>
                   </div>
                 </>
               )}
@@ -615,7 +622,7 @@ function SchedulePreviewTable({ schedule, onRowEdit, methodPool = [] }) {
                 : (r.chapter || '—')}</td>
               <td style={tdStyle}>{onRowEdit
                 ? <textarea value={r.content || ''} onChange={(e) => onRowEdit(i, 'content', e.target.value)} rows={2} style={cellTextAreaStyle} placeholder="教学内容" />
-                : (r.content || '—')}</td>
+                : <div style={previewClampStyle} title={r.content || ''}>{r.content || '—'}</div>}</td>
               <td style={{ ...tdCenterStyle, fontWeight: 600, color: '#2563eb' }}>{onRowEdit
                 ? <input type="number" value={r.hours ?? ''} onChange={(e) => onRowEdit(i, 'hours', e.target.value === '' ? null : Number(e.target.value))} style={{ ...cellNumInputStyle, color: '#2563eb', fontWeight: 600 }} />
                 : (r.hours ?? '—')}</td>
@@ -787,3 +794,5 @@ const trOddStyle = { background: '#FAFBFC' };
 const cellNumInputStyle = { width: '100%', maxWidth: 60, padding: '3px 4px', fontSize: 13, textAlign: 'center', border: '1px solid #cbd5e1', borderRadius: 3, background: '#fff', boxSizing: 'border-box' };
 // v4.3.3 老师反馈（2026-05-31）：教学内容框随列宽 100% 自适应、默认 2 行高度（不撑高行），整表紧凑且永不横向滚动
 const cellTextAreaStyle = { width: '100%', minWidth: 0, height: 44, padding: '4px 6px', fontSize: 13, lineHeight: 1.5, border: '1px solid #cbd5e1', borderRadius: 3, background: '#fff', resize: 'vertical', fontFamily: 'inherit', boxSizing: 'border-box' };
+// v4.3.3 老师反馈（2026-05-31 二轮）：只读预览的"教学内容"最多显示 2 行，超出省略号（悬浮 title 看全文），整表整洁
+const previewClampStyle = { display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', lineHeight: 1.5, wordBreak: 'break-word' };
