@@ -186,23 +186,8 @@ export function LectureReader({ open, script, onClose, api }) {
               <div className="v2-reader-hint">朗读中 {progress.done + 1}/{chunks.length}</div>
             ) : null}
 
-            {/* 小周老师声音测试（声音复刻选段试听） */}
-            <div className="v2-reader-clone">
-              <div className="v2-reader-clone-title">🎙 小周老师声音测试</div>
-              <textarea
-                className="v2-reader-clone-text"
-                value={cloneText}
-                onChange={(e) => setCloneText(e.target.value)}
-                placeholder="可复制粘贴文本到这里（≤1000 字）"
-                rows={3}
-              />
-              <button
-                className="v2-reader-play"
-                style={{ marginTop: 8 }}
-                onClick={playCloneVoice}
-                disabled={cloneLoading}
-              >{cloneLoading ? '合成中…' : '▶ 用小周老师真声朗读'}</button>
-            </div>
+            {/* v4.3.3 会议决定（2026-05-31）：讲稿朗读暂用标准声音，移除"小周老师声音测试"（声音复刻）选项，
+                为后续"老师录制个人声音"功能预留空间。声音复刻后端基础设施（playCloneVoice / IPC）保留备用。 */}
 
             {error ? <div className="v2-reader-warn" style={{ marginTop: 10 }}>{error}</div> : null}
           </>

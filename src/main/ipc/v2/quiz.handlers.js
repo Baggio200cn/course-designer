@@ -35,6 +35,36 @@ function pickLatestLectureByLesson(items, lessonNumber) {
   return pickLatestArtifactByLesson(items, 'lecture_final', 'lecture', lessonNumber);
 }
 
+// v4.3.3 老师反馈（2026-05-31）：讲稿与 PPT 编号不一致兜底匹配。
+//   老师按自己素材编号导入讲稿（如第1-4节），PPT 却按进度表真实节次生成（如第10-13节），
+//   导致测验按 lessonNumber 找不到 PPT。这里在节次号匹配失败时，用本节讲稿主题去匹配同主题 PPT。
+function lessonTopicOf(a) {
+  return String(a?.metadata?.topic || a?.content?.lessonMeta?.topic || a?.content?.lessonContext?.topic || '').trim();
+}
+function normTopic(s) {
+  return String(s || '').replace(/[的之·、，,。：:\s（）()【】\[\]]/g, '').trim();
+}
+function topicsMatch(a, b) {
+  const na = normTopic(a), nb = normTopic(b);
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  // 取较短的一方做包含判断 + 至少 4 个字，避免短词误匹配
+  const [short, long] = na.length <= nb.length ? [na, nb] : [nb, na];
+  return short.length >= 4 && long.includes(short);
+}
+function findPptForLesson(items, lessonNumber) {
+  // ① 先按节次号精确找（原行为）
+  let ppt = pickLatestArtifactByLesson(items, 'ppt_outline', 'ppt', lessonNumber);
+  if (ppt) return ppt;
+  // ② 节次号找不到 → 用本节讲稿主题做兜底匹配同主题 PPT
+  const lecture = pickLatestArtifactByLesson(items, 'lecture_final', 'lecture', lessonNumber);
+  const topic = lessonTopicOf(lecture);
+  if (!topic) return null;
+  return items
+    .filter((a) => a.type === 'ppt_outline' && a.stage === 'ppt' && isArtifactConfirmed(a) && topicsMatch(lessonTopicOf(a), topic))
+    .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0] || null;
+}
+
 function register(ipcMain, getDeps) {
   function createAiClient(payload) {
     const { db } = getDeps();
@@ -53,12 +83,13 @@ function register(ipcMain, getDeps) {
       if (!Number.isFinite(lessonNumber) || lessonNumber <= 0) return { success: false, error: 'lessonNumber 无效' };
 
       const items = db.listArtifacts({ notebookId });
-      const pptArtifact = pickLatestPptByLesson(items, lessonNumber);
+      // v4.3.3 老师反馈（2026-05-31）：节次号找不到时按主题兜底（讲稿/PPT 编号不一致场景）
+      const pptArtifact = findPptForLesson(items, lessonNumber);
       if (!pptArtifact) {
         // v4.3.3 Bug1：区分"完全没 PPT"和"选错节"两种情况，给可执行提示
         const anyPpt = items.some((a) => a.type === 'ppt_outline' && a.stage === 'ppt');
         const error = anyPpt
-          ? `第 ${lessonNumber} 节没有对应的 PPT。已有其它节次的 PPT，请确认上方"选择节课"选对了节次；或回到"教学课件"阶段为第 ${lessonNumber} 节生成 PPT。`
+          ? `第 ${lessonNumber} 节没有对应的 PPT（按节次号和主题都没匹配到）。请确认上方"选择节课"选对了节次，或回到"教学课件"阶段为本节生成 PPT。`
           : `本笔记本尚未生成任何 PPT。请先回到"教学课件"阶段生成并确认 PPT，再来出题。`;
         return { success: false, error };
       }
@@ -205,4 +236,5 @@ function register(ipcMain, getDeps) {
 }
 
 // v4.3.3 Bug1：导出 pickLatestByLesson 供行为单测（验证节次匹配回退逻辑）
-module.exports = { register, pickLatestByLesson, pickLatestPptByLesson };
+// v4.3.3 老师反馈（2026-05-31）：导出主题兜底匹配供行为单测
+module.exports = { register, pickLatestByLesson, pickLatestPptByLesson, findPptForLesson, topicsMatch };

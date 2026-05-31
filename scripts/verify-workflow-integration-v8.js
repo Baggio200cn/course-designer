@@ -2074,6 +2074,37 @@ test('进度表 UI · 授课方式收窄(~8字)、教学内容定高(2行)', () 
   assert(/cellTextAreaStyle = \{[\s\S]{0,120}height: 44/.test(src), '教学内容框未设 2 行定高');
 });
 
+// ── 【41】老师反馈 2026-05-31：测验/作业找PPT主题兜底（讲稿/PPT编号不一致）──────
+console.log('\n【41】测验主题兜底 · 讲稿编号(第1节)与PPT编号(进度表第10节)不一致也能配上');
+
+test('topicsMatch · 归一化后包含匹配（去"的/·"等），短词不误匹配', () => {
+  const { topicsMatch } = require(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'quiz.handlers.js'));
+  assert(topicsMatch('门店陈列传播的核心逻辑', '门店陈列传播核心逻辑链路构成与原理') === true, '同主题（含"的"差异）应匹配');
+  assert(topicsMatch('服装快闪店与市集', '服装快闪店与市集陈列方案') === true, '前缀同主题应匹配');
+  assert(topicsMatch('快闪店', '门店陈列传播核心逻辑') === false, '不同主题不应匹配');
+  assert(topicsMatch('', '门店陈列') === false, '空主题不匹配');
+});
+
+test('findPptForLesson 行为 · 节次号找不到时用本节讲稿主题兜底匹配同主题PPT', () => {
+  const { findPptForLesson } = require(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'quiz.handlers.js'));
+  const items = [
+    // 讲稿：老师按自己素材编号导入为第1节
+    { id: 1, type: 'lecture_final', stage: 'lecture', confirmed: true, status: 'confirmed',
+      metadata: { lessonNumber: 1, topic: '门店陈列传播的核心逻辑' }, content: {} },
+    // PPT：按进度表真实节次生成为第10节（同主题，含"链路构成与原理"后缀）
+    { id: 2, type: 'ppt_outline', stage: 'ppt', confirmed: true, status: 'confirmed', updatedAt: '2026-05-31T10:00:00Z',
+      metadata: { lessonNumber: 10, topic: '门店陈列传播核心逻辑链路构成与原理' }, content: { pages: [{ title: 'p1' }] } },
+    // 另一节 PPT（不同主题，不应被选中）
+    { id: 3, type: 'ppt_outline', stage: 'ppt', confirmed: true, status: 'confirmed', updatedAt: '2026-05-31T11:00:00Z',
+      metadata: { lessonNumber: 11, topic: '服装快闪店与市集' }, content: { pages: [{ title: 'q1' }] } },
+  ];
+  const ppt = findPptForLesson(items, 1);
+  assert(ppt && ppt.id === 2, `第1节应主题兜底到第10节同主题PPT（id=2），实得 ${ppt && ppt.id}`);
+  // 节次号能精确匹配时仍优先精确（不走兜底）
+  const exact = findPptForLesson(items, 11);
+  assert(exact && exact.id === 3, '节次号精确匹配应优先（第11节→id=3）');
+});
+
 // ── 结果汇总 ─────────────────────────────────────────────────────────────
 console.log(`\n═══ 结果：${pass}/${pass + fail} 通过 ═══`);
 if (fail > 0) {

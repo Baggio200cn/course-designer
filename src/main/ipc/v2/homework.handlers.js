@@ -19,6 +19,8 @@ const { isArtifactConfirmed } = require('../../v2/contracts');
 //   课后作业找讲稿/PPT 同样改用统一多来源节次解析 + 鲁棒回退，
 //   不再只读 metadata.lessonNumber（否则 createArtifact 没存 metadata 时报"本节尚无讲稿"）。
 const { pickLatestArtifactByLesson } = require('../../v2/artifact-lesson');
+// v4.3.3 老师反馈（2026-05-31）：复用测验侧的"主题兜底找 PPT"，处理讲稿/PPT 编号不一致
+const { findPptForLesson } = require('./quiz.handlers');
 
 function pickLatestByLessonAndType(items, lessonNumber, type, stage) {
   return pickLatestArtifactByLesson(items, type, stage, lessonNumber);
@@ -45,7 +47,7 @@ function register(ipcMain, getDeps) {
       if (!lectureArtifact) {
         return { success: false, error: `本节（第 ${lessonNumber} 节）尚无讲稿 artifact，无法出作业` };
       }
-      const pptArtifact = pickLatestByLessonAndType(items, lessonNumber, 'ppt_outline', 'ppt');
+      const pptArtifact = findPptForLesson(items, lessonNumber);
       const pptPages = pptArtifact
         ? (Array.isArray(pptArtifact.content?.pages) ? pptArtifact.content.pages
           : Array.isArray(pptArtifact.content?.pptPages) ? pptArtifact.content.pptPages : [])
