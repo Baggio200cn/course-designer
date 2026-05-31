@@ -300,10 +300,16 @@ export default function ScheduleStage({
                 </div>
               </div>
 
+              {/* B-LV-14（老师反馈：进度表是"颜值担当"）：只读预览顶部装饰横幅（国风渐变 + 气泡 + 关键指标） */}
+              {viewMode === 'preview' ? (
+                <SchedulePreviewBanner schedule={schedule} chapterGroups={chapterGroups} courseName={courseName} rows={rows} />
+              ) : null}
+
               {viewMode !== 'json' ? (
                 <SchedulePreviewTable
                   schedule={schedule}
                   methodPool={schedule?.methods || []}
+                  readonly={viewMode === 'preview'}
                   /* preview 模式不传 onRowEdit → 渲染整洁只读表；edit 模式才可编辑 */
                   onRowEdit={viewMode !== 'edit' ? undefined : (rowIndex, field, value) => {
                     // v4.3.3 Codex 审计R1（问题7）：数字列输入边界校验，
@@ -542,9 +548,15 @@ export default function ScheduleStage({
  *   - 点 💡 弹出 popup 显示：① reasoning（AI 选这套的理由）② 3 个其它候选组合（点击即填入）
  *   - 编辑 input 后即时同步到上层 schedule.schedule[i].method（jsonText 也同步）
  */
-function SchedulePreviewTable({ schedule, onRowEdit, methodPool = [] }) {
+function SchedulePreviewTable({ schedule, onRowEdit, methodPool = [], readonly = false }) {
   const [pickerOpenRow, setPickerOpenRow] = useState(-1);
   const rows = schedule?.schedule || [];
+  // B-LV-14：只读预览给每个章节配一种淡色"色带"，肉眼一眼分清章节分组（颜值 + 可读性）
+  const distinctChapters = [...new Set(rows.map((r) => String(r.chapter || '').trim()).filter(Boolean))];
+  const chapterTint = (ch) => {
+    const i = distinctChapters.indexOf(String(ch || '').trim());
+    return i >= 0 ? CHAPTER_TINTS[i % CHAPTER_TINTS.length] : 'transparent';
+  };
   if (rows.length === 0) {
     // 2026-05-15 v4.1.2：进度表为空时给出明确原因 + 恢复指引
     const hasHeader = schedule?.header?.courseName || schedule?.header?.totalHours;
@@ -617,7 +629,9 @@ function SchedulePreviewTable({ schedule, onRowEdit, methodPool = [] }) {
               <td style={tdCenterStyle}>{onRowEdit
                 ? <input type="number" value={r.session ?? ''} onChange={(e) => onRowEdit(i, 'session', e.target.value === '' ? null : Number(e.target.value))} style={cellNumInputStyle} />
                 : (r.session ?? '—')}</td>
-              <td style={tdCenterStyle}>{onRowEdit
+              <td style={readonly
+                ? { ...tdCenterStyle, background: chapterTint(r.chapter), fontWeight: 700, color: '#1e3a5f' }
+                : tdCenterStyle}>{onRowEdit
                 ? <input type="text" value={r.chapter || ''} onChange={(e) => onRowEdit(i, 'chapter', e.target.value)} style={{ ...cellNumInputStyle, maxWidth: '100%' }} placeholder="章节" />
                 : (r.chapter || '—')}</td>
               <td style={tdStyle}>{onRowEdit
@@ -763,6 +777,50 @@ function SchedulePreviewTable({ schedule, onRowEdit, methodPool = [] }) {
     </div>
   );
 }
+
+/**
+ * SchedulePreviewBanner — B-LV-14（老师反馈：进度表是"颜值担当、第一眼体验"）
+ *   只读预览顶部的装饰横幅：国风水墨青渐变 + 柔光气泡 + 关键指标药丸（总学时/章节/次课/每次课学时）。
+ *   纯 CSS，无图片依赖。
+ */
+function SchedulePreviewBanner({ schedule, chapterGroups = [], courseName = '', rows = [] }) {
+  const header = schedule?.header || {};
+  const totalHours = header.totalHours || 0;
+  const weekCount = rows.length;
+  const hps = header.hoursPerSession || (weekCount > 0 && totalHours ? Math.round((totalHours / weekCount) * 10) / 10 : '');
+  const stats = [
+    { label: '总学时', value: totalHours || '—' },
+    { label: '章节', value: chapterGroups.length || '—' },
+    { label: '次课', value: weekCount || '—' },
+    { label: '每次课学时', value: hps || '—' },
+  ];
+  return (
+    <div style={bannerStyle}>
+      <span style={{ ...bubbleStyle, width: 130, height: 130, top: -46, right: 36, background: 'rgba(255,255,255,0.18)' }} />
+      <span style={{ ...bubbleStyle, width: 72, height: 72, bottom: -26, right: 170, background: 'rgba(255,255,255,0.12)' }} />
+      <span style={{ ...bubbleStyle, width: 52, height: 52, top: 18, left: 22, background: 'rgba(255,255,255,0.10)' }} />
+      <div style={{ position: 'relative', zIndex: 1 }}>
+        <div style={{ fontSize: 12, opacity: 0.85, letterSpacing: 3 }}>教学进度表 · 课程骨架</div>
+        <div style={{ fontSize: 22, fontWeight: 800, marginTop: 4 }}>{courseName || header.courseName || '课程'}</div>
+      </div>
+      <div style={{ position: 'relative', zIndex: 1, display: 'flex', gap: 10, marginTop: 14, flexWrap: 'wrap' }}>
+        {stats.map((s, i) => (
+          <div key={i} style={statPillStyle}>
+            <div style={{ fontSize: 20, fontWeight: 800, lineHeight: 1 }}>{s.value}</div>
+            <div style={{ fontSize: 11, opacity: 0.85, marginTop: 3 }}>{s.label}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// B-LV-14：装饰横幅 + 章节色带样式（国风水墨青系，柔和不刺眼）
+const bannerStyle = { position: 'relative', overflow: 'hidden', margin: '8px 0 14px', padding: '18px 22px', borderRadius: 14, color: '#fff', background: 'linear-gradient(120deg, #2b5876 0%, #4e7ba6 45%, #3a8891 100%)', boxShadow: '0 6px 20px rgba(43,88,118,0.25)' };
+const bubbleStyle = { position: 'absolute', borderRadius: '50%', filter: 'blur(1px)', pointerEvents: 'none' };
+const statPillStyle = { background: 'rgba(255,255,255,0.16)', border: '1px solid rgba(255,255,255,0.28)', borderRadius: 10, padding: '8px 16px', minWidth: 62, textAlign: 'center' };
+// 章节色带：7 种淡色循环（淡蓝/淡绿/淡橙/淡紫/淡青/淡黄/淡靛），只读预览给章节列上底色分组
+const CHAPTER_TINTS = ['#eaf3fb', '#eef7ee', '#fdf3ea', '#f5eef9', '#eaf8f8', '#fcf6e6', '#eef0fb'];
 
 const tableStyle = {
   width: '100%',

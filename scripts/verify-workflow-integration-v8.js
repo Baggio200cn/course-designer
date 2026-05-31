@@ -2387,6 +2387,10 @@ test('源 · ScheduleStage 默认只读预览 + 预览/编辑/JSON 三态 + 仅�
   assert(/onRowEdit=\{viewMode !== 'edit' \? undefined :/.test(src), '预览模式未禁用 onRowEdit（仍是可编辑输入框，丢失只读预览）');
   // 只读"教学内容"2 行截断保整洁
   assert(/previewClampStyle/.test(src) && /WebkitLineClamp: 2/.test(src), '只读预览的教学内容未做 2 行截断（不整洁）');
+  // B-LV-14：只读预览顶部装饰横幅（颜值担当）+ 章节色带
+  assert(/SchedulePreviewBanner/.test(src) && /bannerStyle/.test(src) && /bubbleStyle/.test(src),
+    '只读预览缺装饰横幅（气泡/指标）—— B-LV-14 颜值担当');
+  assert(/CHAPTER_TINTS/.test(src) && /chapterTint\(r\.chapter\)/.test(src), '只读预览章节列未上色带分组');
 });
 
 // ── 【49】老师反馈（2026-05-31 二轮）：课堂讲稿可删除（软删除）──────
