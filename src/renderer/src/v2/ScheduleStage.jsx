@@ -109,20 +109,17 @@ export default function ScheduleStage({
     if (autoMs > 0) setTimeout(() => setInlineFeedback(null), autoMs);
   };
 
-  // 包一层 handleSaveSchedule，加 busy 态 + 就地反馈
+  // 包一层 handleSaveSchedule，加 busy 态 + 就地反馈（顶部"保存"和 JSON"保存修改"共用）
+  //   老师反馈（2026-05-31）：编辑后点顶部"保存"看着没反应——因为成功反馈只在顶部"助手状态"里、
+  //   编辑时滚出视野。这里统一加：保存中态 + 按钮旁就地成功/失败反馈。
   const doSaveJson = async () => {
     if (saveBusy) return;
     setSaveBusy(true);
-    setInlineFeedback({ type: 'info', text: '⏳ 正在校验 JSON 并写回数据库…' });
+    setInlineFeedback({ type: 'info', text: '⏳ 正在校验并写回数据库…' });
     try {
-      const prevJsonText = scheduleState.jsonText || '';
       await handleSaveSchedule(scheduleState);
-      // 保存完成后，handleSaveSchedule 会更新 scheduleState.jsonText（normalize 后的）
-      // 我们在下一个 microtask 比较前后变化给反馈
       setTimeout(() => {
-        // 重新读最新的 jsonText（来自 props，可能已经被父组件更新）
-        // 注意：闭包里 scheduleState 是旧值，但 setInlineFeedback 是 setter，能正常工作
-        showInline('success', '✅ JSON 已保存（已通过学时守恒校验和字段规范化）');
+        showInline('success', '✅ 进度表已保存（已通过学时守恒校验和字段规范化）');
         setSaveBusy(false);
       }, 100);
     } catch (e) {
@@ -268,8 +265,9 @@ export default function ScheduleStage({
             >
               {schedule ? '🔄 重新生成进度表' : '✨ 生成进度表'}
             </button>
-            <button className="v2-btn v2-btn-secondary" onClick={() => handleSaveSchedule(scheduleState)} disabled={!schedule}>
-              💾 保存
+            {/* 老师反馈（2026-05-31）：顶部保存改用 doSaveJson（busy 态 + 按钮旁就地反馈），不再"看着没反应" */}
+            <button className="v2-btn v2-btn-secondary" onClick={doSaveJson} disabled={!schedule || saveBusy}>
+              {saveBusy ? '⏳ 保存中…' : '💾 保存'}
             </button>
             <button className="v2-btn v2-btn-secondary" onClick={handleConfirmSchedule} disabled={!scheduleState.artifactId}>
               {scheduleState.confirmed ? '✓ 已确认' : '✅ 确认（解锁教学设计）'}
@@ -278,6 +276,17 @@ export default function ScheduleStage({
               📄 导出 Word
             </button>
           </div>
+          {/* 就地保存反馈（成功/失败/保存中）——紧贴按钮，编辑时也能看到，不再"没反应" */}
+          {inlineFeedback ? (
+            <div style={{
+              marginTop: 8, padding: '8px 14px', borderRadius: 6, fontSize: 13, fontWeight: 600,
+              background: inlineFeedback.type === 'success' ? '#dcfce7' : inlineFeedback.type === 'error' ? '#fee2e2' : '#dbeafe',
+              border: `1px solid ${inlineFeedback.type === 'success' ? '#86efac' : inlineFeedback.type === 'error' ? '#fca5a5' : '#93c5fd'}`,
+              color: inlineFeedback.type === 'success' ? '#166534' : inlineFeedback.type === 'error' ? '#991b1b' : '#1e40af',
+            }}>
+              {inlineFeedback.text}
+            </div>
+          ) : null}
         </div>
 
         {/* ── 表格预览 / JSON 编辑切换 ── */}
