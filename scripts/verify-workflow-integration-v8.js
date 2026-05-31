@@ -2404,6 +2404,11 @@ test('源 · ScheduleStage 默认只读预览 + 预览/编辑/JSON 三态 + 仅�
   // 老师反馈（2026-05-31）：顶部"保存"要有可见反馈（编辑后点保存不再"没反应"）
   assert(/onClick=\{doSaveJson\} disabled=\{!schedule \|\| saveBusy\}/.test(src), '顶部保存未接 doSaveJson(busy+就地反馈)');
   assert(/就地保存反馈（成功\/失败\/保存中）/.test(src), '保存按钮旁缺就地反馈（编辑时反馈滚出视野→看着没反应）');
+  // 老师反馈（2026-05-31）：打开旧导出文件(已移动/删除)时给友好提示, 不弹 Windows 原生"找不到文件"框
+  const rh = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'resource.handlers.js'), 'utf8');
+  assert(/if \(!fs\.existsSync\(target\)\)/.test(rh), 'resource:open 未在 openPath 前检查文件存在（会弹原生找不到文件框）');
+  const ap = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'ArtifactPanel.jsx'), 'utf8');
+  assert(/const r = await onOpenFile\(item\.storagePath\)/.test(ap) && /打开失败/.test(ap), 'ArtifactPanel 打开文件未兜住失败并提示');
 });
 
 // ── 【49】老师反馈（2026-05-31 二轮）：课堂讲稿可删除（软删除）──────

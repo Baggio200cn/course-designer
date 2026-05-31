@@ -30,7 +30,16 @@ export default function ArtifactPanel({ artifacts, title, hint, onOpenFile, dt, 
             <span>{dt(item.updatedAt || item.createdAt)}</span>
             <div style={{ display: 'flex', gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
               {item.storagePath ? (
-                <button className="v2-btn v2-btn-xs" onClick={() => onOpenFile(item.storagePath)}>
+                <button
+                  className="v2-btn v2-btn-xs"
+                  onClick={async () => {
+                    // 老师反馈（2026-05-31）：旧导出文件被移动/删除时，弹友好提示而非 Windows 原生"找不到文件"框
+                    const r = await onOpenFile(item.storagePath);
+                    if (r && r.success === false) {
+                      window.alert(`打开失败：${r.error || '文件不存在（可能已移动或删除），请重新导出。'}`);
+                    }
+                  }}
+                >
                   📂 打开文件
                 </button>
               ) : null}

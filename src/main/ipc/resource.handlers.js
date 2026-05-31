@@ -164,6 +164,11 @@ function register(ipcMain, getDeps) {
         await shell.openExternal(target);
         return { success: true };
       }
+      // 老师反馈（2026-05-31）：旧导出记录指向的文件被移动/删除后，直接 openPath 会弹 Windows 原生
+      //   "找不到文件"框。先检查存在性，缺失时返回友好错误（由 UI 弹提示），不触发原生框。
+      if (!fs.existsSync(target)) {
+        return { success: false, error: `文件不存在（可能已被移动或删除）：\n${target}\n\n请回到对应阶段重新导出后再打开。`, code: 'ENOENT' };
+      }
       const result = await shell.openPath(target);
       if (result) return { success: false, error: result };
       return { success: true };
