@@ -128,8 +128,9 @@ export default function HomeworkStage({ selectedNotebookId, api, assistantStatus
   };
 
   // v4.3.3 codex 第3轮复审：idArg 显式控制 update/create（重新生成传 null 强制新建）。
+  // v4.3.3 codex 复审（2026-05-31）：返回保存成功与否，供"导出前先存盘"守卫判断（避免导出旧版）。
   const autoSave = async (hs, idArg = homeworkId) => {
-    if (!hs) return;
+    if (!hs) return false;
     try {
       const saveRes = await api.homeworkSaveV2({
         notebookId: selectedNotebookId,
@@ -148,9 +149,47 @@ export default function HomeworkStage({ selectedNotebookId, api, assistantStatus
         setAssistantStatus(`✅ 已自动保存（homework #${saveRes.data?.homeworkId}）`);
         // v4.3.3 codex 复审（2026-05-30）：保存=撤销确认，通知父级刷新阶段卡/报告/下游 dirty。
         onStageDataChanged?.();
+        return saveRes.data?.homeworkId || true;
       }
+      return false;
     } catch (e) {
       console.warn('[autoSave]', e);
+      return false;
+    }
+  };
+
+  // v4.3.3 老师反馈（2026-05-31）：导出作业 Word（学生版 / 教师版）。先存盘再导出，避免导出旧版。
+  const [exportingWord, setExportingWord] = useState(false);
+  const handleExportWord = async (version) => {
+    if (!selectedLesson) { window.alert('请先选择节课'); return; }
+    if (typeof api.homeworkExportWordV2 !== 'function') {
+      window.alert('❌ 导出接口未加载，请完整重启 Electron（preload 改动需重启）'); return;
+    }
+    setExportingWord(true);
+    setAssistantStatus(`正在保存最新编辑并导出作业 Word（${version === 'teacher' ? '教师版' : '学生版'}）…`);
+    try {
+      let savedId = homeworkId;
+      if (homeworkSet) {
+        const ok = await autoSave(homeworkSet);
+        if (!ok) { window.alert('导出前自动保存失败，已中止导出。请先手动「💾 保存」后再导出。'); return; }
+        if (typeof ok === 'number') savedId = ok;
+      }
+      const res = await api.homeworkExportWordV2({
+        notebookId: selectedNotebookId,
+        lessonNumber: selectedLesson.lessonNumber,
+        homeworkId: savedId || undefined,
+        version,
+      });
+      if (res?.cancelled) { setAssistantStatus('已取消导出'); return; }
+      if (!res?.success) { window.alert(`导出失败：${res?.error || '未知'}`); setAssistantStatus(`导出失败：${res?.error || '未知'}`); return; }
+      setAssistantStatus(`✅ 已导出作业 Word（${res.data?.version === 'teacher' ? '教师版' : '学生版'}·${res.data?.taskCount || 0} 项）：${res.data?.filePath || ''}`);
+      if (window.confirm(`已导出课后作业 Word（${res.data?.version === 'teacher' ? '教师版' : '学生版'}，${res.data?.taskCount || 0} 项）。\n现在就打开它吗？`)) {
+        if (res.data?.filePath && typeof api.openResource === 'function') api.openResource(res.data.filePath);
+      }
+    } catch (e) {
+      window.alert(`异常：${e.message}`);
+    } finally {
+      setExportingWord(false);
     }
   };
 
@@ -247,6 +286,18 @@ export default function HomeworkStage({ selectedNotebookId, api, assistantStatus
                 <button className="v2-btn v2-btn-secondary" onClick={handleConfirm} disabled={!homeworkId}>
                   ✓ 确认本节作业
                 </button>
+                <button
+                  className="v2-btn v2-btn-secondary"
+                  onClick={() => handleExportWord('student')}
+                  disabled={exportingWord || !homeworkId}
+                  title="导出学生版 Word：题目 + 说明 + 交付物 + 时长 + 知识点（不含评分细则）。需先保存。"
+                >{exportingWord ? '⏳ 导出中…' : '📄 导出 Word·学生版'}</button>
+                <button
+                  className="v2-btn v2-btn-secondary"
+                  onClick={() => handleExportWord('teacher')}
+                  disabled={exportingWord || !homeworkId}
+                  title="导出教师版 Word：在学生版基础上额外含【评分要点】+【参考资料】。需先保存。"
+                >{exportingWord ? '⏳ 导出中…' : '📄 导出 Word·教师版'}</button>
               </>
             ) : null}
           </div>
@@ -262,7 +313,7 @@ export default function HomeworkStage({ selectedNotebookId, api, assistantStatus
           <div className="v2-panel">
             <div className="v2-panel-head">
               <h3>📋 作业题集（共 {homeworkSet.tasks.length} 道 · 总耗时约 {Math.round(totalMinutes / 60 * 10) / 10} 小时）</h3>
-              <span className="v2-hint">老师可改标题 / 描述 / 评分要点；学生看到的版本通过「📄 导出 Word」生成</span>
+              <span className="v2-hint">老师可改标题 / 描述 / 评分要点；上方「📄 导出 Word·学生版/教师版」生成可打印发放的作业（教师版多含评分要点+参考资料）</span>
             </div>
             <div style={{ marginTop: 12 }}>
               {homeworkSet.tasks.map((t, idx) => (

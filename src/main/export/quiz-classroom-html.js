@@ -177,10 +177,21 @@ var state = {
 
 var $ = function (id) { return document.getElementById(id); };
 function letters(s){ return String(s||'').toUpperCase().replace(/[^A-Z]/g,'').split('').sort().join(''); }
+// 判断题专用归一化（Codex 审计 2026-05-31：letters() 会把"对/错"都滤成空串→恒判正确）
+// 把 对/正确/true/T/✓/是 → 'T'；错/错误/false/F/✗/否 → 'F'，其余原样大写比较
+function judgeNorm(s){
+  var t = String(s==null?'':s).trim().toUpperCase();
+  if (t==='对'||t==='正确'||t==='对的'||t==='TRUE'||t==='T'||t==='YES'||t==='Y'||t==='✓'||t==='√'||t==='是') return 'T';
+  if (t==='错'||t==='错误'||t==='错的'||t==='FALSE'||t==='F'||t==='NO'||t==='N'||t==='✗'||t==='×'||t==='否') return 'F';
+  return t;
+}
 
 // 判分（single/multiple/judge 自动；fill/short 由学生自评）
 function gradeAuto(q, picked){
-  if (q.type === 'single' || q.type === 'judge') {
+  if (q.type === 'judge') {
+    return judgeNorm(picked && picked[0]) === judgeNorm(q.correctAnswer);
+  }
+  if (q.type === 'single') {
     return letters(picked && picked[0]) === letters(q.correctAnswer);
   }
   if (q.type === 'multiple') {
@@ -295,12 +306,14 @@ function showAnswer(markOptions){
   box.classList.remove('hidden');
 
   if (markOptions !== false && (q.type === 'single' || q.type === 'multiple' || q.type === 'judge')) {
-    var correct = letters(q.correctAnswer);
+    var isJudge = q.type === 'judge';
+    var correct = isJudge ? judgeNorm(q.correctAnswer) : letters(q.correctAnswer);
     var picked = (state.picked[q.n] || []);
     var opts = $('card').querySelectorAll('.opt');
     Array.prototype.forEach.call(opts, function(el){
       var key = el.getAttribute('data-key');
-      var isCorrect = correct.indexOf(letters(key)) >= 0;
+      // 判断题按 judgeNorm 精确比对（不再走 A-Z 字母过滤，避免"对/错"都标正确）
+      var isCorrect = isJudge ? (judgeNorm(key) === correct) : (correct.indexOf(letters(key)) >= 0);
       el.classList.add('disabled');
       if (isCorrect) el.classList.add('correct');
       else if (picked.indexOf(key) >= 0) el.classList.add('wrong');

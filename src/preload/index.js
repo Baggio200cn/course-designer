@@ -144,6 +144,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   homeworkConfirmV2: (payload) => ipcRenderer.invoke('v2:homeworkConfirm', payload),
   homeworkListV2: (notebookId) => ipcRenderer.invoke('v2:homeworkList', notebookId),
   homeworkGetV2: (payload) => ipcRenderer.invoke('v2:homeworkGet', payload),
+  // v4.3.3 老师反馈（2026-05-31）：导出作业 Word（version: student 学生版 / teacher 教师版）
+  homeworkExportWordV2: (payload) => ipcRenderer.invoke('v2:homeworkExportWord', payload),
   lessonListV2: (notebookId) => ipcRenderer.invoke('v2:lessonList', notebookId),
   lessonGetV2: (payload) => ipcRenderer.invoke('v2:lessonGet', payload),
   lessonSaveV2: (payload) => ipcRenderer.invoke('v2:lessonSave', payload),

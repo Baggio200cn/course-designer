@@ -7,12 +7,17 @@
  *   v2:homeworkConfirm     —— 标 confirmed=true
  *   v2:homeworkList        —— 列出本笔记本所有 homework_set
  *   v2:homeworkGet         —— 读取单个详情
+ *   v2:homeworkExportWord  —— 导出作业 Word（version: student 学生版 / teacher 教师版含评分要点+参考资料）
  */
 
 'use strict';
 
+const path = require('path');
+const { dialog } = require('electron');
 const { generateHomeworkFromLecture } = require('../../services/homework.service');
 const { resolveProviderConfig, createAiClientByConfig } = require('../../api/provider-config');
+// v4.3.3 老师反馈（2026-05-31）：课后作业导出 Word（学生版 / 教师版）。
+const { exportHomeworkWord } = require('../../export/homework-word');
 // v4.3.3 修复（codex 审计 2026-05-30）：列表"已确认"复用统一规则（confirmed + status），不读裸字段。
 const { isArtifactConfirmed } = require('../../v2/contracts');
 // v4.3.3 Bug1 真根因修复（codex 审计 2026-05-29 · 问题4）：
@@ -177,6 +182,71 @@ function register(ipcMain, getDeps) {
       return { success: true, data: { homework: target } };
     } catch (e) {
       console.error('[v2:homeworkGet]', e);
+      return { success: false, error: e.message };
+    }
+  });
+
+  // ── 导出作业 Word（version: 'student' 学生版 / 'teacher' 教师版含评分要点+参考资料）──────
+  ipcMain.handle('v2:homeworkExportWord', async (event, payload = {}) => {
+    const { db, mainWindow } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      const notebook = db.getNotebookById(notebookId);
+      if (!notebook) return { success: false, error: 'Notebook not found' };
+      const version = payload.version === 'teacher' ? 'teacher' : 'student';
+
+      const items = db.listArtifacts({ notebookId });
+      let hwArtifact = null;
+      if (Number(payload.homeworkId) > 0) {
+        hwArtifact = items.find((a) => Number(a.id) === Number(payload.homeworkId)) || null;
+      } else if (Number(payload.lessonNumber) > 0) {
+        hwArtifact = pickLatestByLessonAndType(items, Number(payload.lessonNumber), 'homework_set', 'homework');
+      }
+      if (!hwArtifact) return { success: false, error: '未找到该节作业，请先生成并保存' };
+      const homeworkSet = hwArtifact.content || {};
+      if (!Array.isArray(homeworkSet.tasks) || homeworkSet.tasks.length === 0) {
+        return { success: false, error: '该节作业为空，无法导出' };
+      }
+
+      const lessonNumber = Number(hwArtifact.metadata?.lessonNumber) || Number(payload.lessonNumber) || '';
+      const topic = hwArtifact.metadata?.topic || '';
+      const verLabel = version === 'teacher' ? '教师版' : '学生版';
+      const picked = await dialog.showSaveDialog(mainWindow || null, {
+        title: `导出课后作业 Word（${verLabel}）`,
+        defaultPath: `${notebook.name || '课程'}${lessonNumber ? '-第' + lessonNumber + '节' : ''}-课后作业-${verLabel}.docx`,
+        filters: [{ name: 'Word', extensions: ['docx'] }],
+      });
+      if (picked.canceled || !picked.filePath) return { cancelled: true };
+      const outputPath = picked.filePath.endsWith('.docx') ? picked.filePath : `${picked.filePath}.docx`;
+
+      const result = await exportHomeworkWord({
+        homeworkSet,
+        meta: { courseName: notebook.name || '课程', lessonNumber, topic },
+        version,
+        outputPath,
+      });
+
+      if (typeof db.createArtifact === 'function') {
+        db.createArtifact({
+          notebookId,
+          type: 'homework_export_word',
+          stage: 'homework',
+          title: `${notebook.name || '课程'}${lessonNumber ? ' 第' + lessonNumber + '节' : ''} 课后作业 Word（${verLabel}）`,
+          content: { filePath: outputPath, version, taskCount: result.taskCount },
+          format: 'docx',
+          status: 'exported',
+          confirmed: true,
+          storagePath: outputPath,
+          previewText: path.basename(outputPath),
+          metadata: { lessonNumber: lessonNumber || 0, topic, version },
+          sourceArtifactIds: [hwArtifact.id],
+        });
+      }
+      return { success: true, data: { filePath: outputPath, version, taskCount: result.taskCount } };
+    } catch (e) {
+      console.error('[v2:homeworkExportWord]', e);
       return { success: false, error: e.message };
     }
   });

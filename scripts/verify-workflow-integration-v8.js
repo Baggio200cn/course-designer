@@ -2259,6 +2259,56 @@ test('源 · quiz.handlers 注册 v2:quizExportClassroomHtml + preload 暴露 + 
   assert(/quizExportClassroomHtmlV2/.test(ui) && /导出课堂互动 HTML/.test(ui), 'QuizStage 缺「导出课堂互动 HTML」按钮');
 });
 
+test('行为 · 判断题判分用 judgeNorm（Codex 复审：对/错 不再恒判正确）', () => {
+  const { buildQuizClassroomHtml } = require(path.resolve(__dirname, '..', 'src', 'main', 'export', 'quiz-classroom-html.js'));
+  const html = buildQuizClassroomHtml({ quizSet: { questions: [{ type: 'judge', stem: 'x', correctAnswer: '错', difficulty: 2 }] } });
+  // 生成的 HTML 内联 JS 必须含独立的判断题归一化，且 gradeAuto/标答都按 judge 分支走（不再纯 A-Z 过滤）
+  assert(/function judgeNorm\(/.test(html), 'HTML 缺判断题专用归一化 judgeNorm（letters() 会把对/错滤成空串恒判正确）');
+  assert(/if \(q\.type === 'judge'\)\s*\{\s*return judgeNorm/.test(html), 'gradeAuto 未对 judge 单独用 judgeNorm 判分');
+  assert(/isJudge \? \(judgeNorm\(key\) === correct\)/.test(html), '揭晓答案时 judge 选项标对错未用 judgeNorm');
+});
+
+test('行为 · 导出课堂HTML 前先存盘（Codex 复审：避免导出丢未保存编辑）', () => {
+  const ui = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'QuizStage.jsx'), 'utf8');
+  // handleExportClassroomHtml 必须先 autoSave 再导出，存失败中止
+  assert(/const ok = await autoSave\(quizSet\);\s*if \(!ok\)[\s\S]{0,80}return;/.test(ui),
+    '导出前未先 autoSave + 失败中止（会导出旧版本）');
+  // autoSave 必须返回成功与否（boolean / quizId），供导出守卫判断
+  assert(/const autoSave = async[\s\S]{0,400}return false;/.test(ui), 'autoSave 未在失败时 return false');
+  assert(/return saveRes\.data\?\.quizId \|\| true;/.test(ui), 'autoSave 未在成功时返回 quizId/true');
+});
+
+// ── 【45】老师反馈（2026-05-31）：课后作业导出 Word（学生版 / 教师版含评分要点+参考资料）──────
+console.log('\n【45】老师反馈 · 课后作业导出 Word（学生版 / 教师版）');
+
+test('行为 · 教师版比学生版多输出内容(评分要点+参考资料) + 空作业 throw 守卫', () => {
+  const { buildHomeworkWordChildren, assertHomeworkSchema } = require(path.resolve(__dirname, '..', 'src', 'main', 'export', 'homework-word.js'));
+  const hw = { metadata: { lessonNumber: 8 }, tasks: [
+    { type: 'practice', title: '设计陈列方案', description: '说明', deliverables: 'PPT', estimatedMinutes: 60,
+      knowledgePoints: ['陈列三要素'], evaluationCriteria: ['三要素齐全', '动线合理'], referenceMaterials: ['讲稿第二段'] },
+  ] };
+  const stu = buildHomeworkWordChildren(hw, { courseName: 'C', lessonNumber: 8 }, 'student');
+  const tea = buildHomeworkWordChildren(hw, { courseName: 'C', lessonNumber: 8 }, 'teacher');
+  assert(Array.isArray(stu) && Array.isArray(tea), '未返回 children 数组');
+  assert(tea.length > stu.length, '教师版未比学生版多输出（评分要点+参考资料）');
+  // 空作业必须抛错，不静默生成空 docx
+  let threw = false;
+  try { assertHomeworkSchema({ tasks: [] }); } catch (e) { threw = true; }
+  assert(threw, '空作业未触发 Schema 守卫 throw');
+});
+
+test('源 · homework.handlers 注册 v2:homeworkExportWord + preload 暴露 + HomeworkStage 双版本按钮', () => {
+  const h = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'homework.handlers.js'), 'utf8');
+  assert(/ipcMain\.handle\('v2:homeworkExportWord'/.test(h), 'homework.handlers 未注册 v2:homeworkExportWord');
+  assert(/require\('\.\.\/\.\.\/export\/homework-word'\)/.test(h), 'homework.handlers 未引入 homework-word 模块');
+  const pre = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'preload', 'index.js'), 'utf8');
+  assert(/homeworkExportWordV2:.*v2:homeworkExportWord/.test(pre), 'preload 未暴露 homeworkExportWordV2');
+  const ui = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'HomeworkStage.jsx'), 'utf8');
+  assert(/handleExportWord\('student'\)/.test(ui) && /handleExportWord\('teacher'\)/.test(ui), 'HomeworkStage 缺学生版/教师版导出按钮');
+  // 同测验：导出前先存盘，失败中止（codex 复审同类守卫）
+  assert(/const ok = await autoSave\(homeworkSet\);\s*if \(!ok\)[\s\S]{0,80}return;/.test(ui), '作业导出未做"先存盘失败中止"守卫');
+});
+
 // ── 结果汇总 ─────────────────────────────────────────────────────────────
 console.log(`\n═══ 结果：${pass}/${pass + fail} 通过 ═══`);
 if (fail > 0) {

@@ -139,8 +139,9 @@ export default function QuizStage({ selectedNotebookId, api, assistantStatus, se
   // 自动保存
   // v4.3.3 codex 第3轮复审：idArg 显式控制 update/create——重新生成传 null 强制新建，
   //   手动保存默认用当前 quizId（更新）。不再依赖 setQuizId 异步生效后的闭包值。
+  // v4.3.3 codex 复审（2026-05-31）：返回保存成功与否，供"导出前先存盘"守卫判断（避免导出旧版）。
   const autoSave = async (qs, idArg = quizId) => {
-    if (!qs) return;
+    if (!qs) return false;
     try {
       const saveRes = await api.quizSaveV2({
         notebookId: selectedNotebookId,
@@ -160,9 +161,12 @@ export default function QuizStage({ selectedNotebookId, api, assistantStatus, se
         // v4.3.3 codex 复审（2026-05-30）：保存=撤销确认，通知父级刷新阶段卡/报告解锁/下游 dirty，
         //   避免编辑已确认测验后卡片状态滞后。
         onStageDataChanged?.();
+        return saveRes.data?.quizId || true;
       }
+      return false;
     } catch (e) {
       console.warn('[autoSave]', e);
+      return false;
     }
   };
 
@@ -196,12 +200,20 @@ export default function QuizStage({ selectedNotebookId, api, assistantStatus, se
       window.alert('❌ 导出接口未加载，请完整重启 Electron（preload 改动需重启）'); return;
     }
     setExportingHtml(true);
-    setAssistantStatus('正在导出课堂互动 HTML…');
+    setAssistantStatus('正在保存最新编辑并导出课堂互动 HTML…');
     try {
+      // codex 复审（2026-05-31）：导出读的是 DB 里已保存内容，必须先把当前编辑落库，
+      //   否则老师改完题/答案/解析没点保存就导出，导出的仍是旧版本。存失败则中止导出。
+      let savedId = quizId;
+      if (quizSet) {
+        const ok = await autoSave(quizSet);
+        if (!ok) { window.alert('导出前自动保存失败，已中止导出。请先手动「💾 保存」后再导出。'); return; }
+        if (typeof ok === 'number') savedId = ok;
+      }
       const res = await api.quizExportClassroomHtmlV2({
         notebookId: selectedNotebookId,
         lessonNumber: selectedLesson.lessonNumber,
-        quizId: quizId || undefined,
+        quizId: savedId || undefined,
       });
       if (res?.cancelled) { setAssistantStatus('已取消导出'); return; }
       if (!res?.success) { window.alert(`导出失败：${res?.error || '未知'}`); setAssistantStatus(`导出失败：${res?.error || '未知'}`); return; }
