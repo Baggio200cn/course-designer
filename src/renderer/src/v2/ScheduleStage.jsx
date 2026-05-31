@@ -476,8 +476,20 @@ export default function ScheduleStage({
                     ))}
                     <p>
                       <strong>学时：</strong>
-                      {scheduleState.totalHours || header.totalHours || 72}
-                      （理论 {header.theoryHours || 32} + 实训 {header.practiceHours || 36} + 考核 {header.examHours || 4}）
+                      {/* 老师反馈(2026-06-01)：旧渲染 `考核 {examHours||4}` 把真实的"考核0"显示成"考核4"，
+                          导致"理论2+实训2+考核4=8≠4"。H14 禁止硬编码兜底(|| 4 / || 32 / || 36 / || 72)。
+                          修法：用真实值(|| 0)，且只显示 >0 的拆分项，拆分之和恒等总学时。 */}
+                      {(() => {
+                        const total = Number(scheduleState.totalHours || header.totalHours) || 0;
+                        const t = Number(header.theoryHours) || 0;
+                        const pr = Number(header.practiceHours) || 0;
+                        const ex = Number(header.examHours) || 0;
+                        const parts = [];
+                        if (t > 0) parts.push(`理论 ${t}`);
+                        if (pr > 0) parts.push(`实训 ${pr}`);
+                        if (ex > 0) parts.push(`考核 ${ex}`);
+                        return `${total}${parts.length ? `（${parts.join(' + ')}）` : ''}`;
+                      })()}
                     </p>
                     {/* 2026-05-15 v4.1.4：每次课学时 + 实际行数对账 */}
                     {header.hoursPerSession ? (
@@ -901,7 +913,17 @@ function ScheduleTextView({ schedule, chapterGroups = [], courseName = '' }) {
           {infoFields.map((f, i) => (
             <div key={i}><strong>{f.label}：</strong>{String(f.value || '').trim() || <span style={{ color: '#dc2626' }}>—（未填）</span>}</div>
           ))}
-          <div><strong>学时：</strong>{totalH || '—'}（理论 {header.theoryHours || 0} + 实训 {header.practiceHours || 0} + 考核 {header.examHours || 0}）</div>
+          {/* 老师反馈(2026-06-01)：只显示 >0 的拆分项，避免"考核 0"零项 + 防止显示之和≠总学时 */}
+          <div><strong>学时：</strong>{(() => {
+            const t = Number(header.theoryHours) || 0;
+            const pr = Number(header.practiceHours) || 0;
+            const ex = Number(header.examHours) || 0;
+            const parts = [];
+            if (t > 0) parts.push(`理论 ${t}`);
+            if (pr > 0) parts.push(`实训 ${pr}`);
+            if (ex > 0) parts.push(`考核 ${ex}`);
+            return `${totalH || '—'}${parts.length ? `（${parts.join(' + ')}）` : ''}`;
+          })()}</div>
           {header.hoursPerSession ? <div><strong>每次课学时：</strong>{header.hoursPerSession}</div> : null}
         </div>
       </SchedSection>

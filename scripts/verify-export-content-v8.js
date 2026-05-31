@@ -97,6 +97,13 @@ async function main() {
     assertContains(text, '讲授+案例', '授课方式');
     // 关键字段未落空
     assertNotContains(text, '[object Object]', '对象误 toString');
+    // 老师反馈(2026-06-01)：学时拆分渲染——examHours 未给(=0)时旧代码 `考核 ${examHours||4}` 会显示"考核 4"，
+    //   造成"理论2+实训2+考核4=8≠总4"。修后：只显示 >0 拆分项，不得出现"考核 4"，且理论/实训正常显示。
+    assertContains(text, '理论 2', '学时拆分含理论 2');
+    assertContains(text, '实训 2', '学时拆分含实训 2');
+    assertNotContains(text, '考核 4', 'examHours=0 不得被硬编码兜底显示成"考核 4"（H14）');
+    assertNotContains(text, '理论 32', 'theoryHours 不得被硬编码兜底显示成 32');
+    assertNotContains(text, '实训 36', 'practiceHours 不得被硬编码兜底显示成 36');
   });
 
   await test('schedule docx · 老字段 rows + lessonNumber 抛 schema 错（不生成空 docx）', async () => {

@@ -139,7 +139,20 @@ async function exportScheduleWord({ schedule, outputPath }) {
     ['授课班级', header.className || '—'],
     ['学期', header.semester || '—'],
     ['教材', header.textbook || '—'],
-    ['总学时', `${header.totalHours || 72}（理论 ${header.theoryHours || 32} + 实训 ${header.practiceHours || 36} + 考核 ${header.examHours || 4}）`],
+    // 老师反馈(2026-06-01)：旧渲染 `考核 ${examHours||4}` 把真实"考核0"显示成"考核4"，
+    //   出现"理论2+实训2+考核4=8≠4"。H14 禁止硬编码兜底(|| 4 / || 32 / || 36 / || 72)。
+    //   修法：用真实值(|| 0)，只拼 >0 的拆分项，拆分之和恒等总学时。
+    ['总学时', (() => {
+      const total = Number(header.totalHours) || 0;
+      const t = Number(header.theoryHours) || 0;
+      const pr = Number(header.practiceHours) || 0;
+      const ex = Number(header.examHours) || 0;
+      const parts = [];
+      if (t > 0) parts.push(`理论 ${t}`);
+      if (pr > 0) parts.push(`实训 ${pr}`);
+      if (ex > 0) parts.push(`考核 ${ex}`);
+      return `${total}${parts.length ? `（${parts.join(' + ')}）` : ''}`;
+    })()],
   ];
   const headerTable = new Table({
     width: { size: 9360, type: WidthType.DXA },
