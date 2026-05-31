@@ -2064,8 +2064,10 @@ console.log('\n【40】老师反馈 · lessonList 节次去重 + 进度表授课
 test('节次去重 · lessonListV2 按 lessonNumber+subNumber 去重，每节只留最新一份', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'lesson.handlers.js'), 'utf8');
   assert(/const byKey = new Map\(\)/.test(src), 'lessonListV2 未对节次做去重 Map');
-  assert(/const key = `\$\{Number\(a\.metadata\?\.lessonNumber\)[\s\S]{0,60}subNumber/.test(src),
-    'lessonListV2 去重键未按 lessonNumber+subNumber');
+  // codex 复审（2026-05-31）：去重键改走多来源节次解析(resolvedLn)+subNumber，
+  //   解析不到节次时用 id 保底（旧的 Number(a.metadata.lessonNumber) 直读会把导入讲稿全归 0-0 误删）。
+  assert(/const key = ln != null \? `\$\{ln\}-\$\{Number\(a\.metadata\?\.subNumber\) \|\| 0\}` : `id:\$\{a\.id\}`/.test(src),
+    'lessonListV2 去重键未按 resolvedLn+subNumber（且解析不到用 id 保底）');
   assert(/byKey\.set\(key, a\)/.test(src), 'lessonListV2 去重未保留每节一份');
 });
 
@@ -2118,6 +2120,41 @@ test('阶段头像映射 · 1→刘 / 2·3·4→小周 / 5·6·7→吕 / 8→刘
 test('讲稿朗读 · 已移除"小周老师声音测试"（合成声）UI', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'LectureReader.jsx'), 'utf8');
   assert(!/🎙 小周老师声音测试/.test(src), '讲稿朗读仍保留小周老师声音测试 UI（会议要求暂移除）');
+});
+
+// ── 【42】codex 复审（2026-05-31）：去重多来源解析 + 导出守卫判保存成功 ──────────
+console.log('\n【42】codex 复审 · 去重兼容导入讲稿(多来源节次) + 导出守卫判保存成功');
+
+test('codex#1 行为 · getArtifactLessonNumber 多来源解析（metadata 缺失时读 content）', () => {
+  const { getArtifactLessonNumber } = require(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'artifact-lesson.js'));
+  assert(Number(getArtifactLessonNumber({ metadata: { lessonNumber: 3 } })) === 3, '应读 metadata.lessonNumber');
+  assert(Number(getArtifactLessonNumber({ content: { lessonContext: { lessonNumber: 5 } } })) === 5, '应读 content.lessonContext.lessonNumber');
+  assert(Number(getArtifactLessonNumber({ content: { lessonMeta: { lessonNumber: 7 } } })) === 7, '应读 content.lessonMeta.lessonNumber');
+  const none = getArtifactLessonNumber({ content: { finalScript: '导入讲稿无节次' } });
+  assert(none == null || Number(none) === 0, '完全无节次（导入讲稿）应解析不到（不可强行归 0 合并）');
+});
+
+test('codex#1 · lessonListV2 去重用多来源解析 + 解析不到用 artifact id 保底（不误合并）', () => {
+  const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'lesson.handlers.js'), 'utf8');
+  assert(/getArtifactLessonNumber/.test(src), 'lessonListV2 未用 getArtifactLessonNumber 多来源解析');
+  assert(/const key = ln != null \? `\$\{ln\}-\$\{Number\(a\.metadata\?\.subNumber\) \|\| 0\}` : `id:\$\{a\.id\}`/.test(src),
+    '去重键未在解析不到节次时用 artifact id 保底（会把导入讲稿全归 0-0 误删）');
+});
+
+test('codex#2 · 报告导出守卫判断保存成功（失败保 dirty + 中止导出）', () => {
+  const rs = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'ReportStage.jsx'), 'utf8');
+  const app = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'V2App.jsx'), 'utf8');
+  // handleSaveReport 返回 boolean（失败 return false / 成功 return true）
+  assert(/const handleSaveReport = async[\s\S]{0,160}return false;/.test(app),
+    'handleSaveReport 未在早退/保存失败时 return false');
+  assert(/实施报告（含手填内容）已保存。'\);\s*return true;/.test(app),
+    'handleSaveReport 未在保存成功时 return true');
+  // onSave 只在成功时清 dirty 并返回 ok
+  assert(/const ok = await handleSaveReport\(reportState\);\s*if \(ok\) setDirty\(false\);\s*return ok;/.test(rs),
+    'onSave 仍无条件 setDirty(false)（保存失败也清 dirty）');
+  // 导出守卫：保存失败中止导出
+  assert(/const saved = await onSave\(\);\s*if \(!saved\)[\s\S]{0,80}return;/.test(rs),
+    '导出守卫未在保存失败时中止导出（仍会导出旧版）');
 });
 
 // ── 结果汇总 ─────────────────────────────────────────────────────────────

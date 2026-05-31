@@ -26,6 +26,8 @@ const { dialog } = require('electron');
 // P1.1（2026-05-17）：abc-generator 已删除，统一走新流程
 const { exportLectureWord } = require('../../export/word');
 const { resolveProviderConfig, createAiClientByConfig } = require('../../api/provider-config');
+// v4.3.3 codex 复审（2026-05-31）：去重/显示节次都用多来源解析，兼容导入讲稿（无 metadata.lessonNumber）
+const { getArtifactLessonNumber } = require('../../v2/artifact-lesson');
 // Phase-9（2026-05-10）：接入 B 方案阶段 1 的完整质量链路
 //   - generateWithRetry：3 次自动重试 + 质量反馈注入（formal.builder fragment 9/10：五段式 + 课时连贯）
 //   - reviewAndRevise：9 维度审核（含 referenceFusionDepth / fiveStepTransform / timelineConsistency）+ 自动修订
@@ -309,18 +311,25 @@ function register(ipcMain, getDeps) {
           const tb = new Date(b.createdAt || 0).getTime() || 0;
           return ta - tb;
         });
-      // v4.3.3 老师反馈（2026-05-31）：同一节次可能有多份讲稿（重复生成）→ 下拉去重，
-      //   按 lessonNumber+subNumber 分组，每组只保留最新一份（updatedAt 最大），避免下拉出现重复节次。
+      // v4.3.3 老师反馈（2026-05-31）：同一节次可能有多份讲稿（重复生成）→ 下拉去重，每组只保留最新一份。
+      // v4.3.3 codex 复审（2026-05-31）：节次号用 getArtifactLessonNumber 多来源解析（兼容导入讲稿无
+      //   metadata.lessonNumber、节次在 content.lessonMeta/lessonContext 的情况）；解析不到节次时**不合并**，
+      //   用 artifact id 保底（每条独立），避免把不同导入讲稿全归到 0-0 误删。
+      const resolvedLn = (a) => {
+        const ln = getArtifactLessonNumber(a);
+        return Number.isFinite(Number(ln)) && Number(ln) > 0 ? Number(ln) : null;
+      };
       const byKey = new Map();
       for (const a of rawLessons) {
-        const key = `${Number(a.metadata?.lessonNumber) || 0}-${Number(a.metadata?.subNumber) || 0}`;
+        const ln = resolvedLn(a);
+        const key = ln != null ? `${ln}-${Number(a.metadata?.subNumber) || 0}` : `id:${a.id}`;
         const prev = byKey.get(key);
         const at = new Date(a.updatedAt || a.createdAt || 0).getTime() || 0;
         const pat = prev ? (new Date(prev.updatedAt || prev.createdAt || 0).getTime() || 0) : -1;
         if (!prev || at >= pat) byKey.set(key, a);
       }
       const lessons = Array.from(byKey.values()).sort((a, b) =>
-        ((Number(a.metadata?.lessonNumber) || 0) - (Number(b.metadata?.lessonNumber) || 0)) ||
+        ((resolvedLn(a) || 0) - (resolvedLn(b) || 0)) ||
         ((Number(a.metadata?.subNumber) || 0) - (Number(b.metadata?.subNumber) || 0)));
       // 累计学时（已使用）
       const usedHours = lessons.reduce(
@@ -335,7 +344,8 @@ function register(ipcMain, getDeps) {
           notebookId: id,
           lessons: lessons.map((a) => ({
             id: a.id,
-            lessonNumber: a.metadata?.lessonNumber || 0,
+            // v4.3.3 codex 复审：节次号多来源解析（兼容导入讲稿），解析不到才回退 metadata
+            lessonNumber: resolvedLn(a) || a.metadata?.lessonNumber || 0,
             topic: a.metadata?.topic || '',
             chapter: a.metadata?.chapter || '',
             theoryHours: a.metadata?.theoryHours || 0,

@@ -84,11 +84,13 @@ export default function ReportStage({
   const updateReflection = (key, value) => updatePath(`reflectionAndImprovement.${key}`, textToArr(value));
 
   const onSave = async () => {
-    if (!report) return;
+    if (!report) return false;
     setSaving(true);
     try {
-      await handleSaveReport(reportState);
-      setDirty(false);
+      // v4.3.3 codex 复审（2026-05-31）：只在保存成功时清 dirty，并把成功与否返回给导出守卫。
+      const ok = await handleSaveReport(reportState);
+      if (ok) setDirty(false);
+      return ok;
     } finally { setSaving(false); }
   };
 
@@ -102,7 +104,9 @@ export default function ReportStage({
         '点"确定"先保存再导出（推荐）；点"取消"放弃本次导出。'
       );
       if (!ok) return;
-      await onSave();
+      // v4.3.3 codex 复审（2026-05-31）：保存失败则保持 dirty 并中止导出，绝不导出"上次保存版"。
+      const saved = await onSave();
+      if (!saved) { window.alert('保存失败，已中止导出。请检查后重试。'); return; }
     }
     setExportingFormat(format);
     try {

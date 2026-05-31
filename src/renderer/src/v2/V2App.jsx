@@ -3073,12 +3073,14 @@ export default function V2App() {
       await loadNotebookContext(selectedNotebookId);
     } finally { setBusyKey(''); }
   };
+  // v4.3.3 codex 复审（2026-05-31）：返回 boolean，保存失败时调用方可保 dirty + 中止导出。
   const handleSaveReport = async (state) => {
-    if (!selectedNotebookId || !state.report) return;
+    if (!selectedNotebookId || !state.report) return false;
     const res = await api.saveReportV2({ notebookId: selectedNotebookId, artifactId: state.artifactId, report: state.report });
-    if (!res?.success) { window.alert(`保存失败：${res?.error || '未知'}`); return; }
+    if (!res?.success) { window.alert(`保存失败：${res?.error || '未知'}`); return false; }
     setReportState((prev) => ({ ...prev, artifactId: res.data.artifactId }));
     setAssistantStatus('实施报告（含手填内容）已保存。');
+    return true;
   };
   const handleConfirmReport = async () => {
     if (!selectedNotebookId || !reportState.artifactId) return;
