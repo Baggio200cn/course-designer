@@ -2470,6 +2470,26 @@ test('行为 · normalizeSchedule 修 B-LV-01/02/03（空回填 / 碎片回填 /
   assert(subAt4 === '渠道篇', `"三·渠道篇"的子标签应抽到 chapterSub，实际 "${subAt4}"`);
 });
 
+test('行为 · normalizeSchedule 学时拆分恒等总学时（老师反馈 2026-06-01：理论28+实训44+考核4=76≠72）', () => {
+  const svc = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'schedule.service.js'));
+  const { normalizeSchedule } = svc._internal;
+  // AI 给的拆分 28+44+4=76 ≠ 总 72（不守恒）→ 必须从真实行派生，结果三者之和恒等总学时
+  const out = normalizeSchedule({
+    header: { totalHours: 72, theoryHours: 28, practiceHours: 44, examHours: 4, hoursPerSession: 2 },
+    schedule: [
+      { week: 1, session: 1, chapter: '一', content: '课程导入与理论讲授', hours: 2 },
+      { week: 2, session: 2, chapter: '二', content: '符号解析实训：单品报告', hours: 2, method: '任务驱动法+实操指导' },
+      { week: 3, session: 3, chapter: '三', content: '项目路演与互评点评', hours: 2 },
+    ],
+  }, { totalHours: 72, hoursPerSession: 2 });
+  const h = out.header;
+  assert(h.theoryHours + h.practiceHours + h.examHours === h.totalHours,
+    `学时拆分必须恒等总学时，实际 理论${h.theoryHours}+实训${h.practiceHours}+考核${h.examHours}=${h.theoryHours + h.practiceHours + h.examHours} ≠ ${h.totalHours}`);
+  // 派生应从真实行识别：实训行→实训学时，路演/互评行→考核学时
+  assert(h.practiceHours >= 2, `含"实训"行应计入实训学时，实际 ${h.practiceHours}`);
+  assert(h.examHours >= 2, `含"路演/互评"行应计入考核学时，实际 ${h.examHours}`);
+});
+
 test('源 · prompts/schedule.md 加章节列铁律(每行必填/只放编号/唯一) + 方法论主线 + 样例不留空', () => {
   const md = fs.readFileSync(path.resolve(__dirname, '..', 'prompts', 'schedule.md'), 'utf8');
   assert(/章节列铁律/.test(md) && /绝不留空/.test(md), 'prompt 缺"每行必填章节、绝不留空"铁律');

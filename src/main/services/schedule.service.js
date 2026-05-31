@@ -305,6 +305,28 @@ function normalizeSchedule(parsed, ctx = {}) {
     console.warn(`[schedule.service] 学时不守恒：AI 输出合计 ${computedTotalHours} ≠ 目标 ${targetTotalHours}，已按比例缩放`);
   }
 
+  // 老师反馈（2026-06-01）：进度表抬头"总学时 72（理论 28 + 实训 44 + 考核 4）"三者之和 76 ≠ 72。
+  //   根因：AI 给的 theory/practice/exam 各自独立、从不校验是否等于 totalHours，且常与真实行内容不符
+  //   （本例真实"实训/项目"行仅 28h，AI 却写 44）。
+  //   修法（H14 反编造）：当三者之和 ≠ 总学时时，丢弃 AI 拆分，从**真实 schedule 行**派生——
+  //     考核/实训学时按行内容关键词统计，理论 = 总 − 实训 − 考核，保证恒等总学时且贴合表格真实内容。
+  let reconTheory = theoryHours;
+  let reconPractice = practiceHours;
+  let reconExam = examHours;
+  const _breakdownSum = reconTheory + reconPractice + reconExam;
+  if (totalHours > 0 && Math.abs(_breakdownSum - totalHours) > 0.01) {
+    const _h = (r) => Number(r.hours) || 0;
+    const _txt = (r) => `${r?.content || ''} ${r?.method || ''} ${r?.chapterSub || ''} ${r?.chapter || ''}`;
+    const _isExam = (r) => /考核|考试|期末|结业|测评|答辩|路演|互评|验收|检测|成果评价/.test(_txt(r));
+    const _isPractice = (r) => !_isExam(r) && /实训|实操|实践|项目|实战|工作坊|制作|方案设计|物料|调研/.test(_txt(r));
+    const _examRows = schedule.filter(_isExam).reduce((s, r) => s + _h(r), 0);
+    const _practiceRows = schedule.filter(_isPractice).reduce((s, r) => s + _h(r), 0);
+    reconExam = Math.min(_examRows, totalHours);
+    reconPractice = Math.min(_practiceRows, totalHours - reconExam);
+    reconTheory = Math.max(0, totalHours - reconPractice - reconExam);
+    console.warn(`[schedule.service] 学时拆分 理论${theoryHours}/实训${practiceHours}/考核${examHours}（和=${_breakdownSum}）≠ 总学时 ${totalHours}，已按真实行派生为 理论${reconTheory}/实训${reconPractice}/考核${reconExam}（和=${reconTheory + reconPractice + reconExam}）`);
+  }
+
   // 2026-05-15 老师反馈 4.3 加固：反编造断言
   //   ↓ 问题：旧逻辑 `header.teacher || ctx.teacher` 在 AI 编造时（如返回"张静"）会优先 AI，
   //     掩盖老师真实输入。修法：**输入非空时强制覆盖 AI 输出**（assertion guard）。
@@ -349,9 +371,9 @@ function normalizeSchedule(parsed, ctx = {}) {
       className: finalClassName,
       textbook: finalTextbook,
       totalHours,
-      theoryHours,
-      practiceHours,
-      examHours,
+      theoryHours: reconTheory,                       // 2026-06-01：派生后保证 理论+实训+考核 === 总学时
+      practiceHours: reconPractice,
+      examHours: reconExam,
       hoursPerSession,                                // 2026-05-15 v4.1.4：每次课学时数
       minutesPerHour,                                 // T8 修复（2026-05-17）：1 学时 = N 分钟（老师按学校标准配）
     },
