@@ -2490,6 +2490,18 @@ test('行为 · normalizeSchedule 学时拆分恒等总学时（老师反馈 202
   assert(h.examHours >= 2, `含"路演/互评"行应计入考核学时，实际 ${h.examHours}`);
 });
 
+test('行为 · normalizeSchedule 顿号「、」章节拆分（老师反馈 2026-06-01：五、结业篇 文字穿出单元格）', () => {
+  const svc = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'schedule.service.js'));
+  const { normalizeSchedule } = svc._internal;
+  const out = normalizeSchedule({ header: { totalHours: 4, hoursPerSession: 2 }, schedule: [
+    { week: 17, session: 33, chapter: '五、结业篇', content: '服装传播职业伦理', hours: 2 },
+  ] }, { totalHours: 4, hoursPerSession: 2 });
+  const r = out.schedule[0];
+  // 顿号分隔的章节必须拆成主章号 + 子标签，避免"五、结业篇"整串塞进窄章节列穿出
+  assert(r.chapter === '五', `"五、结业篇"主章号应为"五"，实际"${r.chapter}"`);
+  assert(r.chapterSub === '结业篇', `"五、结业篇"子标签应为"结业篇"，实际"${r.chapterSub}"`);
+});
+
 test('源 · prompts/schedule.md 加章节列铁律(每行必填/只放编号/唯一) + 方法论主线 + 样例不留空', () => {
   const md = fs.readFileSync(path.resolve(__dirname, '..', 'prompts', 'schedule.md'), 'utf8');
   assert(/章节列铁律/.test(md) && /绝不留空/.test(md), 'prompt 缺"每行必填章节、绝不留空"铁律');

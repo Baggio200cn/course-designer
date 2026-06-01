@@ -224,7 +224,9 @@ function normalizeSchedule(parsed, ctx = {}) {
       let _parsedSub = '';
       const _parenMatch = _workChapter.match(/[（(]([^）)]+)[）)]\s*$/);
       if (_parenMatch) { _parsedSub = _parenMatch[1].trim(); _workChapter = _workChapter.replace(/[（(][^）)]+[）)]\s*$/, '').trim(); }
-      const _sepMatch = _workChapter.match(/^([一二三四五六七八九十百零〇\d]{1,4}|导学|结业|总复习|期末|实训\d*|模块\d*|第[一二三四五六七八九十\d]+章?)\s*[·•・\-—]\s*(.+)$/);
+      // 老师反馈(2026-06-01)：分隔符补「、」——"五、结业篇"这类用顿号的，旧正则不拆，
+      //   chapterMain 整个变成"五、结业篇"导致预览章节列文字穿出单元格。补 、 后拆成"五"+"结业篇"。
+      const _sepMatch = _workChapter.match(/^([一二三四五六七八九十百零〇\d]{1,4}|导学|结业|总复习|期末|实训\d*|模块\d*|第[一二三四五六七八九十\d]+章?)\s*[·•・、\-—]\s*(.+)$/);
       if (_sepMatch) { if (!_parsedSub) _parsedSub = _sepMatch[2].trim(); _workChapter = _sepMatch[1].trim(); }
       const chapterMain = _workChapter.replace(/^第/, '').replace(/章$/, '').trim();
       const chapterSub = existingSub || _parsedSub;

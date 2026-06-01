@@ -667,9 +667,11 @@ function SchedulePreviewTable({ schedule, onRowEdit, methodPool = [], readonly =
               <td style={tdCenterStyle}>{onRowEdit
                 ? <input type="number" value={r.session ?? ''} onChange={(e) => onRowEdit(i, 'session', e.target.value === '' ? null : Number(e.target.value))} style={cellNumInputStyle} />
                 : (r.session ?? '—')}</td>
+              {/* 老师反馈(2026-06-01)：章节列像"五、结业篇"这种长文字会穿出单元格盖住内容列。
+                  改为允许换行 + 裁切溢出(whiteSpace:normal + wordBreak + overflow:hidden)，字不再穿出。 */}
               <td style={readonly
-                ? { ...tdCenterStyle, background: chapterTint(r.chapter), fontWeight: 700, color: '#1e3a5f' }
-                : tdCenterStyle}>{onRowEdit
+                ? { ...tdCenterStyle, background: chapterTint(r.chapter), fontWeight: 700, color: '#1e3a5f', whiteSpace: 'normal', wordBreak: 'break-all', overflow: 'hidden' }
+                : { ...tdCenterStyle, whiteSpace: 'normal', wordBreak: 'break-all', overflow: 'hidden' }}>{onRowEdit
                 ? <input type="text" value={r.chapter || ''} onChange={(e) => onRowEdit(i, 'chapter', e.target.value)} style={{ ...cellNumInputStyle, maxWidth: '100%' }} placeholder="章节" />
                 : (r.chapter || '—')}</td>
               <td style={tdStyle}>{onRowEdit
