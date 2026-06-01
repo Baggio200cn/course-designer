@@ -2502,6 +2502,22 @@ test('行为 · normalizeSchedule 顿号「、」章节拆分（老师反馈 202
   assert(r.chapterSub === '结业篇', `"五、结业篇"子标签应为"结业篇"，实际"${r.chapterSub}"`);
 });
 
+test('行为 · 节课主题兜底从进度表取（老师反馈 2026-06-01：生成讲稿显示"第1节·未命名"）', () => {
+  const { _internal } = require(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'lesson.handlers.js'));
+  const { resolveTopicFromSchedule } = _internal;
+  const sched = { schedule: [
+    { week: 1, session: 1, content: '课程定位与5W传播模式入门' },
+    { week: 1, session: 2, content: '实训1：单品符号报告撰写' },
+  ] };
+  // 第1节 metadata.topic 为空 → 从进度表 session=1 的教学内容取主题
+  assert(resolveTopicFromSchedule(sched, 1) === '课程定位与5W传播模式入门', `第1节主题应取进度表内容，实际"${resolveTopicFromSchedule(sched, 1)}"`);
+  // "实训1：xxx" 前缀应被去掉
+  assert(resolveTopicFromSchedule(sched, 2) === '单品符号报告撰写', `"实训1："前缀应去掉，实际"${resolveTopicFromSchedule(sched, 2)}"`);
+  // 无进度表 / 越界 → 空字符串（不报错）
+  assert(resolveTopicFromSchedule(null, 1) === '', '无进度表应返回空');
+  assert(resolveTopicFromSchedule(sched, 99) === '', '越界节次应返回空');
+});
+
 test('源 · prompts/schedule.md 加章节列铁律(每行必填/只放编号/唯一) + 方法论主线 + 样例不留空', () => {
   const md = fs.readFileSync(path.resolve(__dirname, '..', 'prompts', 'schedule.md'), 'utf8');
   assert(/章节列铁律/.test(md) && /绝不留空/.test(md), 'prompt 缺"每行必填章节、绝不留空"铁律');

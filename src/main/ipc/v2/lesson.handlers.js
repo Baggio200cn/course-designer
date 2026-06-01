@@ -200,6 +200,27 @@ function pickConfirmedSchedule(items) {
     .filter((a) => a.type === 'schedule_table' && a.stage === 'schedule' && a.confirmed)
     .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0]?.content || null;
 }
+// 老师反馈(2026-06-01)：app 内生成的讲稿正文无"第N节·主题·课堂讲稿"标题，metadata.topic 解析为空
+//   → 下拉/测验显示"第N节·未命名"。兜底：从进度表对应节次的教学内容取主题（每节进度表都有 content，最可靠）。
+function pickLatestSchedule(items) {
+  const list = items.filter((a) => a.type === 'schedule_table' && a.stage === 'schedule')
+    .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
+  return (list.find((a) => a.confirmed) || list[0])?.content || null;
+}
+function resolveTopicFromSchedule(scheduleContent, lessonNumber) {
+  const ln = Number(lessonNumber) || 0;
+  if (!ln || !scheduleContent) return '';
+  const rows = Array.isArray(scheduleContent.schedule) ? scheduleContent.schedule : [];
+  if (!rows.length) return '';
+  const row = rows.find((r) => Number(r.session) === ln) || rows[ln - 1];
+  if (!row) return '';
+  // 取教学内容当主题，去掉"实训N：""第N节·"等前缀，截断到合理标题长度
+  let t = String(row.content || '').trim()
+    .replace(/^实训\s*\d*\s*[:：]\s*/, '')
+    .replace(/^第?\s*\d+\s*[节讲课]\s*[·:：]?\s*/, '')
+    .trim();
+  return t.slice(0, 30);
+}
 // D6.1 新增：取最新（可未 confirmed）的 ppt outline 作为讲稿的**主骨架**
 function pickLatestPptOutline(items) {
   return items
@@ -339,6 +360,8 @@ function register(ipcMain, getDeps) {
       );
       const notebook = db.getNotebookById(id);
       const totalHours = Number(notebook?.totalHours) || 0;   // T7
+      // 老师反馈(2026-06-01)：metadata.topic 空时从进度表对应节次取主题，杜绝"第N节·未命名"
+      const _schedContent = pickLatestSchedule(items);
       return {
         success: true,
         data: {
@@ -347,7 +370,7 @@ function register(ipcMain, getDeps) {
             id: a.id,
             // v4.3.3 codex 复审：节次号多来源解析（兼容导入讲稿），解析不到才回退 metadata
             lessonNumber: resolvedLn(a) || a.metadata?.lessonNumber || 0,
-            topic: a.metadata?.topic || '',
+            topic: String(a.metadata?.topic || '').trim() || resolveTopicFromSchedule(_schedContent, resolvedLn(a) || a.metadata?.lessonNumber) || '',
             chapter: a.metadata?.chapter || '',
             theoryHours: a.metadata?.theoryHours || 0,
             practiceHours: a.metadata?.practiceHours || 0,
@@ -1098,4 +1121,4 @@ function register(ipcMain, getDeps) {
   });
 }
 
-module.exports = { register };
+module.exports = { register, _internal: { resolveTopicFromSchedule, pickLatestSchedule } };

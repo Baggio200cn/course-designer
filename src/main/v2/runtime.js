@@ -10,6 +10,24 @@ const { resolveConflict, CONFLICT_TYPE } = require('../agent/conflict-policy');
 //   （否则单节显示"第1节·未命名"、测验主题兜底失效、无法出题）
 const { parseLessonMetaFromScript } = require('../services/lecture-importer.service');
 
+// 老师反馈(2026-06-01)：app 内生成的讲稿正文无"第N节·主题·课堂讲稿"标题 → parseLessonMetaFromScript 取不到主题
+//   → metadata.topic 空 → 下游显示"第N节·未命名"。兜底：从进度表对应节次的教学内容取主题（每节进度表都有 content）。
+function topicFromSchedule(db, notebookId, lessonNumber) {
+  try {
+    const ln = Number(lessonNumber) || 0;
+    if (!ln || !db || typeof db.getLatestArtifact !== 'function') return '';
+    const sched = db.getLatestArtifact(notebookId, 'schedule_table', 'schedule');
+    const rows = sched?.content?.schedule || [];
+    const row = rows.find((r) => Number(r.session) === ln) || rows[ln - 1];
+    if (!row) return '';
+    return String(row.content || '').trim()
+      .replace(/^实训\s*\d*\s*[:：]\s*/, '')
+      .replace(/^第?\s*\d+\s*[节讲课]\s*[·:：]?\s*/, '')
+      .trim()
+      .slice(0, 30);
+  } catch (_) { return ''; }
+}
+
 function createV2Runtime(deps = {}) {
   const {
     db,
@@ -447,12 +465,12 @@ function createV2Runtime(deps = {}) {
           //   保留已有更高优先级值（如导入文件名/生成时设的节次主题），只补空 → 杜绝"第1节·未命名"。
           const _bodyMeta = parseLessonMetaFromScript(normalized.finalScript);
           const _prevFinalMeta = (db.getLatestArtifact(notebookId, 'lecture_final', 'lecture')?.metadata) || {};
+          const _ln = Number(_prevFinalMeta.lessonNumber) > 0 ? Number(_prevFinalMeta.lessonNumber) : (_bodyMeta.lessonNumber || 0);
           const _lectureMeta = {
             ..._prevFinalMeta,
-            lessonNumber: Number(_prevFinalMeta.lessonNumber) > 0
-              ? Number(_prevFinalMeta.lessonNumber)
-              : (_bodyMeta.lessonNumber || Number(_prevFinalMeta.lessonNumber) || 0),
-            topic: String(_prevFinalMeta.topic || '').trim() || _bodyMeta.topic || '',
+            lessonNumber: _ln,
+            // 主题优先级：已有 metadata > 正文解析 > 进度表对应节次内容(兜底，杜绝"未命名")
+            topic: String(_prevFinalMeta.topic || '').trim() || _bodyMeta.topic || topicFromSchedule(db, notebookId, _ln) || '',
           };
           const finalArtifact = upsertStageArtifact(notebookId, {
             refKey: 'lectureFinalId',
@@ -549,12 +567,12 @@ function createV2Runtime(deps = {}) {
           // 老师反馈（2026-05-31 二轮）：confirm 也兜底节次/主题（保留已有高优先级值，只补空）
           const _bodyMeta = parseLessonMetaFromScript(normalized.finalScript);
           const _prevFinalMeta = (db.getLatestArtifact(notebookId, 'lecture_final', 'lecture')?.metadata) || {};
+          const _ln = Number(_prevFinalMeta.lessonNumber) > 0 ? Number(_prevFinalMeta.lessonNumber) : (_bodyMeta.lessonNumber || 0);
           const _lectureMeta = {
             ..._prevFinalMeta,
-            lessonNumber: Number(_prevFinalMeta.lessonNumber) > 0
-              ? Number(_prevFinalMeta.lessonNumber)
-              : (_bodyMeta.lessonNumber || Number(_prevFinalMeta.lessonNumber) || 0),
-            topic: String(_prevFinalMeta.topic || '').trim() || _bodyMeta.topic || '',
+            lessonNumber: _ln,
+            // 主题优先级：已有 metadata > 正文解析 > 进度表对应节次内容(兜底，杜绝"未命名")
+            topic: String(_prevFinalMeta.topic || '').trim() || _bodyMeta.topic || topicFromSchedule(db, notebookId, _ln) || '',
           };
           const finalArtifact = upsertStageArtifact(notebookId, {
             refKey: 'lectureFinalId',
