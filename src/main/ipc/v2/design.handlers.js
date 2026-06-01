@@ -15,6 +15,9 @@ const { dialog } = require('electron');
 const designSvc = require('../../services/design.service');
 const { resolveProviderConfig, createAiClientByConfig } = require('../../api/provider-config');
 const { exportDesignWord } = require('../../export/design-word');
+// 老师反馈(2026-06-01)：设计第一节默认 topic 空 → 列表"（未命名）"，老师只能从第2节开始。
+//   复用讲稿侧同一套"从进度表对应节次取主题"的兜底，让设计节课列表也能显示真主题。
+const { _internal: lessonTopicUtil } = require('./lesson.handlers');
 
 function register(ipcMain, getDeps) {
   // ── 生成 ───────────────────────────────────────────────────────────────
@@ -139,6 +142,8 @@ function register(ipcMain, getDeps) {
       if (!Number.isFinite(id) || id <= 0) return { success: false, error: 'notebookId 无效' };
 
       const items = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId: id }) : [];
+      // 老师反馈(2026-06-01)：topic 空时从进度表对应节次取主题（第一节也能有名字，不用从第2节开始）
+      const _schedContent = lessonTopicUtil.pickLatestSchedule(items);
       // 2026-05-15 P2-4：过滤掉软删除的节课（status='deleted'）
       const lessons = items
         .filter((a) => a.type === 'design_doc' && a.stage === 'design' && a.status !== 'deleted')
@@ -147,7 +152,9 @@ function register(ipcMain, getDeps) {
           lessonNumber: a.metadata?.lessonNumber || a.content?.lessonMeta?.lessonNumber || 1,
           // 2026-05-15 v4.1.4 T1：子序号（同 lessonNumber 拆分时的二级排序）
           subNumber: Number(a.metadata?.subNumber ?? a.content?.lessonMeta?.subNumber ?? 0) || 0,
-          topic: a.metadata?.lessonTopic || a.content?.lessonMeta?.topic || '（未命名）',
+          topic: a.metadata?.lessonTopic || a.content?.lessonMeta?.topic
+            || lessonTopicUtil.resolveTopicFromSchedule(_schedContent, a.metadata?.lessonNumber || a.content?.lessonMeta?.lessonNumber || 1)
+            || '（未命名）',
           chapter: a.metadata?.lessonChapter || a.content?.lessonMeta?.chapter || '',
           theoryHours: a.metadata?.theoryHours ?? a.content?.lessonMeta?.theoryHours ?? 0,
           practiceHours: a.metadata?.practiceHours ?? a.content?.lessonMeta?.practiceHours ?? 0,
