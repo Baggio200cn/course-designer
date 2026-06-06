@@ -545,8 +545,24 @@ async function generateOnePageDetail({
 
   // 吕老师视频0506 根治：内容图（mindmap/flowchart/compare/cards）→ 结构化数据走代码渲染。
   //   有效 diagram 时强制清空 imagePrompt（不走文生图），由 diagram-renderer 出清晰中文图。
-  const diagram = (parsed.diagram && typeof parsed.diagram === 'object') ? parsed.diagram : null;
-  const hasDiagram = isContentDiagram(diagram);
+  let diagram = (parsed.diagram && typeof parsed.diagram === 'object') ? parsed.diagram : null;
+  let hasDiagram = isContentDiagram(diagram);
+
+  // 簇A（2026-06 吕老师bug1）：文档/证书/表格/数据/分析类主题页 → seedream 会画一堆乱码假字。
+  //   一律不走文生图：若 AI 仍给了文档型 imagePrompt 且没 diagram，则把 keyContent 转成 cards
+  //   代码渲染（真实字体、零乱码）。证书/能力表/数据榜单等再也不会出乱码配图。
+  const DOC_SUBJECT_RE = /证书|奖状|表格|档案|名单|榜单|清单|量规|评分表|评估表|能力表|问卷|台账|文档|报表|数据|统计|分析|评估|图谱|量表|维度|档位|图表|柱状图|折线图|饼图|雷达图|思维导图|流程图|看板|界面截图|表单/;
+  const looksDocImage = !hasDiagram
+    && DOC_SUBJECT_RE.test(String(parsed.imagePrompt || '') + ' ' + String(page.title || ''));
+  if (looksDocImage && keyContent.length) {
+    diagram = {
+      diagramType: 'cards',
+      title: String(page.title || parsed.title || '').slice(0, 24),
+      cards: keyContent.slice(0, 6).map((k) => ({ title: String(k).slice(0, 20), points: [] })),
+    };
+    hasDiagram = isContentDiagram(diagram);
+    console.log(`[ppt-pipeline-v2] 簇A：P「${page.title}」文档型 imagePrompt → 转 cards 代码渲染（防乱码）`);
+  }
 
   return {
     pageType: String(page.pageType || parsed.pageType),

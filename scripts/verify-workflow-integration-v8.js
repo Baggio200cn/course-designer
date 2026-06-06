@@ -2544,6 +2544,18 @@ test('源 · PPT 配图提示词老师可编辑：不把规则烧进 imagePrompt
   assert(/forceRegenerate = \(page\.pageType === '封面'[\s\S]{0,90}_userScene\.length < 12/.test(app), '封面/路线图强制清空必须条件化(老师有自定义≥12字则不清空)');
 });
 
+test('源 · 簇A 文档型页强制代码渲染（吕老师bug1：证书/数据/表格类不走文生图防乱码）', () => {
+  const pp = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'script', 'ppt-pipeline-v2.js'), 'utf8');
+  assert(/DOC_SUBJECT_RE/.test(pp), 'ppt-pipeline-v2 应有文档型主题检测 DOC_SUBJECT_RE');
+  assert(/looksDocImage/.test(pp) && /diagramType:\s*'cards'/.test(pp), '文档型 imagePrompt 应转 cards 代码渲染');
+  // 行为：文档型主题命中、真实景不命中
+  const RE = /证书|奖状|表格|档案|名单|榜单|清单|量规|评分表|评估表|能力表|问卷|台账|文档|报表|数据|统计|分析|评估|图谱|量表|维度|档位|图表|柱状图|折线图|饼图|雷达图|思维导图|流程图|看板|界面截图|表单/;
+  assert(RE.test('个人能力评估表') && RE.test('投放渠道数据分析') && RE.test('能力图谱雷达图'), '文档/数据/图谱主题应命中');
+  assert(!RE.test('服装门店陈列实景暖光') && !RE.test('直播间安全隐患排查'), '真实景不应命中');
+  const md = fs.readFileSync(path.resolve(__dirname, '..', 'prompts', 'ppt-page-detail.md'), 'utf8');
+  assert(/文档型主题禁文生图/.test(md), 'ppt-page-detail.md 应有文档型禁文生图规则(源头预防)');
+});
+
 test('门禁 · 交付前质量门禁 verify-delivery-gate（英文key/列表/5段用时/学时一致）', () => {
   const gate = require(path.resolve(__dirname, 'verify-delivery-gate.js'));
   // 英文 key 泄漏被抓 + 中文不误报
