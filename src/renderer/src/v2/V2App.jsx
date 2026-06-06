@@ -486,9 +486,114 @@ function _renderGuizangContent(ctx, bgImg, page, template) {
   ctx.fillRect(PANEL_W - 110, 0, 110, H);
 }
 
+/** 按宽度折行（中文友好，逐字符测量） */
+function wrapByWidth(ctx, text, maxW) {
+  const chars = String(text || '').split('');
+  const lines = [];
+  let cur = '';
+  for (const ch of chars) {
+    const t = cur + ch;
+    if (ctx.measureText(t).width > maxW && cur) { lines.push(cur); cur = ch; }
+    else cur = t;
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
+
+/** 把背景图 cover 进指定矩形（带裁剪），用于杂志风右侧配图框 */
+function drawBgCoverRect(ctx, img, x, y, w, h) {
+  const bw = img.naturalWidth || img.width;
+  const bh = img.naturalHeight || img.height;
+  const sc = Math.max(w / bw, h / bh);
+  const dw = bw * sc, dh = bh * sc;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+  ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+  ctx.restore();
+}
+
+/**
+ * 杂志编排风渲染器（2026-06 老师需求：课件长成杂志/编辑设计风）
+ *   米底纸感 + 红黑撞色 + 粗衬线大标题 + 编号故事卡片 + 右侧框图 + 底部角色/页脚条。
+ *   配图作为"框内插图"（配合配图借鉴的暖调），文字全部由 Canvas 真实字体绘制（零乱码）。
+ */
+function _renderMagazineSlide(ctx, bgImg, page, template) {
+  const W = 1920, H = 1080;
+  const SERIF = '"SimSun","FangSong","STSong","Songti SC",serif';
+  const SANS  = '"PingFang SC","Microsoft YaHei","SimHei",sans-serif';
+  const MONO  = '"Consolas","Courier New","IBM Plex Mono",monospace';
+  const cream  = template?.background || '#F2ECE1';
+  const ink    = template?.textColor || '#1A1A1A';
+  const accent = template?.accentColor || '#C0392B';
+  const ink2   = '#5b5b5b';
+  const M = 96;
+  const isHero = ['封面', '模块页', '路线图', '课程导入'].includes(page.pageType);
+
+  // 1. 米底纸感 + 极淡斜纹
+  ctx.fillStyle = cream; ctx.fillRect(0, 0, W, H);
+  ctx.save(); ctx.globalAlpha = 0.025; ctx.strokeStyle = ink; ctx.lineWidth = 1;
+  for (let x = -H; x < W; x += 14) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + H, H); ctx.stroke(); }
+  ctx.restore();
+
+  // 2. 顶部红线 + small-caps kicker
+  const kicker = String(page.kicker || page.pageType || '');
+  ctx.fillStyle = accent; ctx.fillRect(M, M - 26, 360, 4);
+  if (kicker) { ctx.font = `700 18px ${MONO}`; ctx.fillStyle = accent; ctx.textBaseline = 'alphabetic'; ctx.fillText(kicker.toUpperCase().slice(0, 40), M, M - 36); }
+
+  // 3. 右侧配图框（黑边 + 角标 VISUAL）
+  const imgW = Math.round(W * 0.40), imgX = W - imgW - M, imgY = M + 8, imgH = isHero ? H - 2 * M - 8 : 560;
+  if (bgImg) { drawBgCoverRect(ctx, bgImg, imgX, imgY, imgW, imgH); ctx.strokeStyle = ink; ctx.lineWidth = 3; ctx.strokeRect(imgX, imgY, imgW, imgH);
+    ctx.fillStyle = '#111'; ctx.fillRect(imgX + imgW - 150, imgY, 150, 40); ctx.fillStyle = accent; ctx.font = `700 14px ${MONO}`; ctx.fillText('VISUAL', imgX + imgW - 134, imgY + 26); }
+  const colW = (bgImg ? imgX : W - M) - M - 56;
+
+  // 4. 粗衬线大标题（最多2行）
+  const title = String(page.title || '').trim();
+  let tSize = isHero ? 92 : 74;
+  ctx.fillStyle = ink; ctx.font = `900 ${tSize}px ${SERIF}`;
+  let tLines = wrapByWidth(ctx, title, colW);
+  while (tLines.length > 2 && tSize > 52) { tSize -= 6; ctx.font = `900 ${tSize}px ${SERIF}`; tLines = wrapByWidth(ctx, title, colW); }
+  tLines = tLines.slice(0, 2);
+  let ty = M + (isHero ? 150 : 120);
+  ctx.font = `900 ${tSize}px ${SERIF}`; ctx.fillStyle = ink;
+  tLines.forEach((l) => { ctx.fillText(l, M, ty); ty += tSize * 1.12; });
+
+  // 5. lead 摘要
+  const lead = String(page.summary || page.subtitle || '').trim();
+  if (lead) { ctx.font = `400 26px ${SANS}`; ctx.fillStyle = ink2; const ll = wrapByWidth(ctx, lead, colW).slice(0, 3); ty += 8; ll.forEach((l) => { ctx.fillText(l, M, ty); ty += 40; }); }
+
+  // 6. 黑色粗分隔
+  ty += 18; ctx.fillStyle = '#111'; ctx.fillRect(M, ty, colW, 5); ty += 40;
+
+  // 7. keyContent → 编号卡片
+  const pts = (Array.isArray(page.keyContent) ? page.keyContent : String(page.keyContent || '').split('\n'))
+    .map((s) => String(s).replace(/^[-\d.、。)\]】\s]+/, '').trim()).filter(Boolean).slice(0, isHero ? 3 : 4);
+  const cardGap = 18;
+  const availH = H - M - ty;
+  const cardH = Math.min(150, Math.floor((availH - cardGap * (pts.length - 1)) / Math.max(pts.length, 1)));
+  pts.forEach((pt, i) => {
+    const cy = ty + i * (cardH + cardGap);
+    ctx.fillStyle = '#EDE5D8'; ctx.fillRect(M, cy, colW, cardH);
+    ctx.fillStyle = accent; ctx.fillRect(M, cy, 6, cardH);
+    ctx.fillStyle = accent; ctx.font = `900 40px ${MONO}`; ctx.fillText(String(i + 1).padStart(2, '0'), M + 26, cy + 54);
+    const seg = pt.split(/[:：]/);
+    const head = seg.length > 1 ? seg[0].trim() : pt;
+    const desc = seg.length > 1 ? seg.slice(1).join('：').trim() : '';
+    ctx.fillStyle = ink; ctx.font = `700 28px ${SANS}`; ctx.fillText(cTrunc(head, 18), M + 96, cy + 44);
+    if (desc) { ctx.fillStyle = ink2; ctx.font = `400 20px ${SANS}`; wrapByWidth(ctx, desc, colW - 130).slice(0, 2).forEach((l, k) => ctx.fillText(l, M + 96, cy + 78 + k * 28)); }
+  });
+
+  // 8. 底部角色/页脚条
+  ctx.fillStyle = '#111'; ctx.fillRect(M, H - M + 30, W - 2 * M, 3);
+  ctx.fillStyle = '#111'; ctx.font = `700 18px ${MONO}`;
+  ctx.fillText(String(template?._footerLeft || page.kicker || '驭课').toUpperCase().slice(0, 46), M, H - M + 58);
+  if (page.pageNumber != null) { ctx.textAlign = 'right'; ctx.fillStyle = accent; ctx.font = `900 22px ${MONO}`; ctx.fillText(String(page.pageNumber).padStart(2, '0'), W - M, H - M + 58); ctx.textAlign = 'left'; }
+}
+
 /**
  * 合成单张 Slide 为 1920×1080 PNG
- * Guizang 模板走 Hero/Content 分支渲染；其余模板保持原底部渐变卡片布局（向后兼容）。
+ * magazine 模板走杂志编排渲染；Guizang 模板走 Hero/Content 分支；其余保持原底部渐变卡片布局（向后兼容）。
  */
 async function compositePageSlide(page, template, notebookId, api) {
   const imgSrc = page?.imagePath || page?.imageUrl;
@@ -506,6 +611,14 @@ async function compositePageSlide(page, template, notebookId, api) {
     canvas.width  = 1920;
     canvas.height = 1080;
     const ctx = canvas.getContext('2d');
+
+    // 3a. 杂志编排风：米底 + 红黑撞色 + 编号卡片 + 框图（2026-06 老师需求）
+    if (template?.variant === 'magazine') {
+      _renderMagazineSlide(ctx, bgImg, page, template);
+      const pngBase64 = canvas.toDataURL('image/png').replace(/^data:image\/png;base64,/, '');
+      const saveRes = await api.saveCompositeSlideV2({ notebookId, pageId: page.id, imageBase64: pngBase64 });
+      return saveRes?.success ? (saveRes.data?.compositePath || '') : '';
+    }
 
     // 3. Guizang 模板：分 Hero / Content 两种布局
     if (template?.variant === 'guizang') {

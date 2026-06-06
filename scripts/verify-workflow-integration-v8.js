@@ -2544,6 +2544,21 @@ test('源 · PPT 配图提示词老师可编辑：不把规则烧进 imagePrompt
   assert(/forceRegenerate = \(page\.pageType === '封面'[\s\S]{0,90}_userScene\.length < 12/.test(app), '封面/路线图强制清空必须条件化(老师有自定义≥12字则不清空)');
 });
 
+test('源 · 杂志编排风模板 magazine_editorial（米底/红黑/粗衬线/编号卡片）+ 渲染器 + 分发', () => {
+  for (const f of ['shared/v2-stage-helpers.js', 'renderer/src/v2/stage-helpers.js']) {
+    const t = fs.readFileSync(path.resolve(__dirname, '..', 'src', ...f.split('/')), 'utf8');
+    assert(/magazine_editorial\s*:/.test(t), `${f} 应含 magazine_editorial 模板`);
+    const m = t.match(/magazine_editorial\s*:\s*\{[\s\S]*?variant:\s*'magazine'/);
+    assert(m, `${f} magazine_editorial 应 variant:'magazine'`);
+  }
+  const app = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'V2App.jsx'), 'utf8');
+  assert(/function _renderMagazineSlide\s*\(/.test(app), 'V2App 应有 _renderMagazineSlide 渲染器');
+  // 分发分支：variant==='magazine' → 杂志渲染
+  assert(/template\?\.variant === 'magazine'[\s\S]{0,120}_renderMagazineSlide/.test(app), 'compositePageSlide 应对 magazine 变体分发到 _renderMagazineSlide');
+  // 编号卡片 + 红黑撞色 + 框图标志
+  assert(/编号/.test(app) && /VISUAL/.test(app), '杂志渲染器应含编号卡片 + VISUAL 框图角标');
+});
+
 test('行为 · 外部参考 AI 解读服务（reference-analyzer：3类 prompt + selfCheck + 白名单）', () => {
   const svc = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'reference-analyzer.service.js'));
   assert(typeof svc.analyzeReference === 'function', '应导出 analyzeReference');

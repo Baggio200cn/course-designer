@@ -18,6 +18,27 @@ const PPT_FIXED_IMAGE_MODEL = 'seedream';
 // ⚠️ imageStyle 只描述视觉渲染风格，不含内容域关键词，不含中文文字触发词
 // ─────────────────────────────────────────────────────────────────────────────
 const PPT_TEMPLATE_PRESETS = {
+  magazine_editorial: {
+    name: '杂志编排风',
+    variant: 'magazine',   // 走 _renderMagazineSlide：米底+红黑撞色+粗衬线大标题+编号卡片+框图
+    aesthetic: '米底纸感 + 红黑撞色 + 粗衬线大标题 + 编号故事卡片 + 右侧框图 + 底部角色条，编辑/杂志设计感，信息层级清晰，适合需要强排版结构的课程。',
+    // ── 色彩 token ──
+    background:      '#F2ECE1',    // 米底纸感
+    heroBackground:  '#1A1A1A',    // 封面深色块（杂志 thesis 黑块）
+    paperPanel:      '#EDE5D8',    // 编号卡片底色
+    ruleColor:       '#C0392B',    // 红色横线/编号
+    textColor:       '#1A1A1A',    // 黑墨标题
+    accentColor:     '#C0392B',    // 主强调：朱红
+    // ── 字体 token ──
+    titleFont: '"SimSun","FangSong","STSong","Songti SC",serif',
+    bodyFont:  '"PingFang SC","Microsoft YaHei",sans-serif',
+    metaFont:  '"Consolas","Courier New","IBM Plex Mono",monospace',
+    // ── 图像 prompt 风格（与杂志风一致：暖米低饱和复古印刷、哑光平涂，作框内插图）──
+    imageStyle: '暖米低饱和复古印刷色调，规整构图留白均匀，哑光平涂无多余光影，以物品/空间/陈列环境为主体，' +
+      '沉稳专业理性整洁氛围，无任何文字，无人物正面头像特写',
+    visual: '适合米底+红黑撞色、粗衬线大标题、编号故事卡片、右侧框图、底部角色/页脚条的杂志编排。'
+  },
+
   fashion_magazine: {
     name: '时尚杂志风',
     variant: 'guizang',
