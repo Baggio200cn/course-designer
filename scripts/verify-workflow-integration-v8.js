@@ -2544,6 +2544,17 @@ test('源 · PPT 配图提示词老师可编辑：不把规则烧进 imagePrompt
   assert(/forceRegenerate = \(page\.pageType === '封面'[\s\S]{0,90}_userScene\.length < 12/.test(app), '封面/路线图强制清空必须条件化(老师有自定义≥12字则不清空)');
 });
 
+test('源 · 簇B-4 批量编排核心 batch-runner（顺序+退避+续跑+失败清单+abort）', () => {
+  const br = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'batch-runner.js'), 'utf8');
+  assert(/function runBatchSequential/.test(br), '应提供 runBatchSequential 顺序编排');
+  assert(/isDone/.test(br) && /skipped/.test(br), '应支持断点续跑(isDone 跳过已完成)');
+  assert(/failed\.push/.test(br) && /lessonNumber.*error|error/.test(br), '失败应入 failed 清单');
+  assert(/baseBackoffMs|isRateLimit/.test(br), '限流应退避重试');
+  assert(/signal.*aborted|aborted = true/.test(br), '应支持 abort 中途停止');
+  assert(/defaultIsRateLimit/.test(br) && /request burst|System protection/.test(br), '应识别火山突发限流文案');
+  // 行为已通过 esbuild bundle 单测验证(5场景全过)，此处守源结构
+});
+
 test('源 · 簇B-2 报告按节子集（老师勾选 lessonNumbers → 逐节收齐组 lessonArtifacts[]）', () => {
   const rh = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'report.handlers.js'), 'utf8');
   assert(/payload\.lessonNumbers/.test(rh), 'report.handlers 应支持 payload.lessonNumbers 子集');
