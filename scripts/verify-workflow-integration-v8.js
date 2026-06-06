@@ -2544,6 +2544,21 @@ test('源 · PPT 配图提示词老师可编辑：不把规则烧进 imagePrompt
   assert(/forceRegenerate = \(page\.pageType === '封面'[\s\S]{0,90}_userScene\.length < 12/.test(app), '封面/路线图强制清空必须条件化(老师有自定义≥12字则不清空)');
 });
 
+test('源 · keyContent列表枚举符清洗（Codex审计④：1./2. 双重编号污染）', () => {
+  const pp = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'script', 'ppt-pipeline-v2.js'), 'utf8');
+  assert(/const stripEnum/.test(pp), 'ppt-pipeline-v2 应有 stripEnum 列表清洗');
+  assert(/绝不裸吃数字|避免误删/.test(pp), 'stripEnum 应注明不裸吃数字(保护 3类 这类)');
+  // 行为：数字+分隔符剥除、纯数字开头保留（用生产同款正则）
+  const stripEnum = (x) => {
+    const t = String(x);
+    const out = t.replace(/^[\s>]*(?:[•·▸◦\-—]\s*)?(?:\d{1,2}[.、)）]\s*)?/, '').trim();
+    return out || t.trim();
+  };
+  assert(stripEnum('1. 认知核心场景') === '认知核心场景', '应剥 1.');
+  assert(stripEnum('掌握3类传播内容') === '掌握3类传播内容', '不应吃中间数字');
+  assert(stripEnum('3类传播内容') === '3类传播内容', '开头数字+非分隔符必须保留');
+});
+
 test('行为 · 信息图英文schema key清洗（吕老师bug3：knowledge/skill/phaseN泄漏→中文）', () => {
   const ig = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'infographic-card.service.js'));
   assert(typeof ig.sanitizeInfographicHtml === 'function', '应导出 sanitizeInfographicHtml');

@@ -519,8 +519,16 @@ async function generateOnePageDetail({
 
   // 合并 + 兜底
   //   pageType/title/section 由阶段 1 决定，阶段 2 不允许改写——避免"谢谢"页被误改成其他类型
+  // Codex审计④（2026-06）：keyContent 常带 "1." / "2." / "• 3、" 行首枚举符 → 渲染层再加编号 = 双重编号污染。
+  //   单一卡点：解析层统一剥行首枚举符（数字./顿号/圆点/破折号），编号交给渲染器决定。
+  //   仅剥"项目符号"或"数字+分隔符(./、/))"，绝不裸吃数字（避免误删"3类传播"的 3）
+  const stripEnum = (s) => {
+    const t = String(s);
+    const out = t.replace(/^[\s>]*(?:[•·▸◦\-—]\s*)?(?:\d{1,2}[.、)）]\s*)?/, '').trim();
+    return out || t.trim();
+  };
   const keyContent = Array.isArray(parsed.keyContent)
-    ? parsed.keyContent.filter(Boolean).map((x) => String(x).slice(0, 30)).slice(0, 5)
+    ? parsed.keyContent.filter(Boolean).map((x) => stripEnum(x).slice(0, 30)).filter(Boolean).slice(0, 5)
     : [];
 
   // 2026-05-16 v4.1.4 Phase 2：layoutType / accentColor / themeMode 兜底
