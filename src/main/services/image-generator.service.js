@@ -95,6 +95,18 @@ function normalizeImageGenerationError(error, endpointId, model) {
   return error;
 }
 
+// 老师反馈(吕老师视频0506)：文生图（seedream）渲染中文必出乱码（思维导图/知识结构图里全是似字非字）。
+//   单一卡点：对每条出图 prompt 强制追加"纯画面·禁止任何文字"硬约束，并剥离 prompt 里"思维导图/图表/表格/标签"
+//   这类会诱导模型画字的词。知识内容由 PPT 真实文本框 / HTML 信息图承载，不烧进图。
+const NO_TEXT_DIRECTIVE = ' 。【硬性出图要求】画面为纯实景或纯插画，严禁出现任何文字、汉字、字母、数字、标签、表格、思维导图、流程图、信息图、图表、水印或 logo（strictly no text, no words, no Chinese characters, no letters, no numbers, no labels, no tables, no charts, no diagrams, no infographic, no mind map, no watermark, no logo）。';
+function enforceNoTextInImage(prompt) {
+  let p = String(prompt || '').trim();
+  // 剥离会诱导模型画文字的词，避免"画一张含 XX/YY 的思维导图"这类提示
+  p = p.replace(/思维导图|知识导图|知识结构图|结构图|流程图|信息图|关系图|架构图|柱状图|饼图|折线图|数据可视化|可视化图表|图表|表格|文字标注|文字标签|标题文字|讲解叠加|层级表/g, '相关教学场景实景');
+  if (/严禁出现任何文字|strictly no text/i.test(p)) return p; // 已含约束则不重复
+  return p + NO_TEXT_DIRECTIVE;
+}
+
 class ImageGeneratorService {
   constructor(db, appRef) {
     this.db = db;
@@ -175,7 +187,10 @@ class ImageGeneratorService {
       const normalizedSize = normalizeImageSize(size) || (sceneType === 'structured' ? '2048x2048' : '1792x1024');
       const body = {
         model: endpointId,
-        prompt: String(promptFinal || '').trim()
+        // 老师反馈(吕老师视频0506)：seedream 文生图无法正确渲染中文 → 思维导图/知识结构图里全是乱码假字。
+        //   根因：文生图模型是"画像素"不是"渲染字体"，中文必然乱码。
+        //   彻底修法（单一卡点）：所有 T2I 出图一律强制"纯画面、禁止任何文字"，文字内容交给 PPT 真实文本框 / HTML 渲染。
+        prompt: enforceNoTextInImage(String(promptFinal || '').trim())
       };
       if (normalizedSize) {
         body.size = normalizedSize;
@@ -230,5 +245,6 @@ class ImageGeneratorService {
 
 module.exports = {
   ImageGeneratorService,
-  normalizeImageSize
+  normalizeImageSize,
+  enforceNoTextInImage   // 老师反馈(吕老师视频0506)：导出供门禁断言"出图禁文字"
 };

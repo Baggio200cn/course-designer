@@ -2518,6 +2518,27 @@ test('行为 · 节课主题兜底从进度表取（老师反馈 2026-06-01：�
   assert(resolveTopicFromSchedule(sched, 99) === '', '越界节次应返回空');
 });
 
+test('行为 · 出图强制禁文字（吕老师视频0506：思维导图/图表里中文乱码根治）', () => {
+  const { enforceNoTextInImage } = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'image-generator.service.js'));
+  const r = enforceNoTextInImage('含门店陈列三大逻辑的思维导图，蓝色科技背景');
+  // 必须追加"禁止任何文字"硬约束
+  assert(/严禁出现任何文字|strictly no text/i.test(r), 'imagePrompt 必须追加"禁止文字"硬约束');
+  // 诱导画文字的词（思维导图/柱状图/图表…）必须从 prompt 主体剥离（不算负向约束段）
+  const head = r.split('【硬性出图要求】')[0];
+  assert(!/思维导图|柱状图|图表|结构图|流程图|数据可视化/.test(head), `诱导画文字的词必须从 prompt 主体剥离，实际主体："${head}"`);
+  // 幂等：已含约束不重复追加
+  const r2 = enforceNoTextInImage(r);
+  assert((r2.match(/严禁出现任何文字/g) || []).length === 1, '已含约束应幂等，不重复追加');
+});
+
+test('源 · prompts/ppt-page-detail.md imagePrompt 铁律：纯画面禁文字/图表（吕老师视频0506）', () => {
+  const md = fs.readFileSync(path.resolve(__dirname, '..', 'prompts', 'ppt-page-detail.md'), 'utf8');
+  assert(/纯实景|纯插画/.test(md) && /严禁[\s\S]{0,40}文字/.test(md), 'imagePrompt 缺"纯画面/禁止文字"铁律');
+  assert(/严禁词[\s\S]{0,120}思维导图/.test(md), '严禁词清单应含"思维导图"');
+  // 不得再教 AI 画图表/数据可视化（旧坏示例）
+  assert(!/就要画["「]?柱状图/.test(md), '不得再教 AI"标题是薪资分析就要画柱状图"（会出乱码）');
+});
+
 test('源 · prompts/schedule.md 加章节列铁律(每行必填/只放编号/唯一) + 方法论主线 + 样例不留空', () => {
   const md = fs.readFileSync(path.resolve(__dirname, '..', 'prompts', 'schedule.md'), 'utf8');
   assert(/章节列铁律/.test(md) && /绝不留空/.test(md), 'prompt 缺"每行必填章节、绝不留空"铁律');
