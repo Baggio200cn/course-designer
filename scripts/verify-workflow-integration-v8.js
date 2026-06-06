@@ -2544,6 +2544,24 @@ test('源 · PPT 配图提示词老师可编辑：不把规则烧进 imagePrompt
   assert(/forceRegenerate = \(page\.pageType === '封面'[\s\S]{0,90}_userScene\.length < 12/.test(app), '封面/路线图强制清空必须条件化(老师有自定义≥12字则不清空)');
 });
 
+test('门禁 · 交付前质量门禁 verify-delivery-gate（英文key/列表/5段用时/学时一致）', () => {
+  const gate = require(path.resolve(__dirname, 'verify-delivery-gate.js'));
+  // 英文 key 泄漏被抓 + 中文不误报
+  assert(gate.checkEnglishKeyLeak('<span>knowledge</span>', 'x').length > 0, '应抓英文key泄漏');
+  assert(gate.checkEnglishKeyLeak('<span>知识目标</span>', 'x').length === 0, '中文标签不应误报');
+  // 列表污染被抓 + "3类"不误报
+  assert(gate.checkListPollution(['1. 认知场景'], 'x').length > 0, '应抓列表枚举符');
+  assert(gate.checkListPollution(['掌握3类传播'], 'x').length === 0, '"3类"开头不应误报');
+  // 5段用时：80=2×40 通过，82错被抓
+  assert(gate.checkPhaseSum({ lessonMeta: { totalHours: 2 }, inClass: { phases: ['8', '20', '32', '12', '8'].map((d) => ({ duration: d })) } }, 'x').length === 0, '80分钟(2×40)应通过');
+  assert(gate.checkPhaseSum({ lessonMeta: { totalHours: 2 }, inClass: { phases: [{ duration: '8' }, { duration: '20' }, { duration: '82' }] } }, 'x').length > 0, '用时合计错应被抓');
+  // 学时跨产物不一致被抓
+  assert(gate.checkHoursConsistency({ design: { lessonMeta: { totalHours: 2 } }, pptMeta: { totalHours: 4 } }).length > 0, '学时不一致应被抓');
+  // checkBundle 聚合
+  const r = gate.checkBundle({ lessonLabel: 'L', pptPages: [{ pageNumber: 1, keyContent: ['1. 坏'] }] });
+  assert(r.pass === false && r.issues.length > 0, 'checkBundle 应聚合并判不通过');
+});
+
 test('源 · keyContent列表枚举符清洗（Codex审计④：1./2. 双重编号污染）', () => {
   const pp = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'script', 'ppt-pipeline-v2.js'), 'utf8');
   assert(/const stripEnum/.test(pp), 'ppt-pipeline-v2 应有 stripEnum 列表清洗');
