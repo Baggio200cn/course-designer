@@ -1697,19 +1697,30 @@ export default function PptStage({
   };
 
   // ── 渲染 ──
-  // 2026-05-15 v4.1.4：外部参考素材上传区
+  // 2026-06：外部参考素材「三步向导」—— 上传 → 助手解读+老师确认 → 按参考一键生成
+  //   核心新增（吕老师反馈）：上传参考后，助手先解读出可编辑 digest，老师确认后才注入生成。
+  //   - style      → 文本解读版式/详略/配色
+  //   - content    → 文本抽取可引用数据/案例
+  //   - imageStyle → 视觉解读配图画面风格（图片上传），确认后整门课配图统一借鉴
   const renderExternalReferences = () => {
     if (editMode) return null;   // 编辑单页时不显示
     const refs = pptState.externalReferences || [];
-    // D3 修复（2026-05-18）：purpose 直接参数传递，不走 state 中转
-    //   原 bug：setState 异步 + handler 闭包读旧 _addPurpose → 风格参考上传的 PPT 被归到内容素材
+    const courseNameForRef = pptState.lessonContext?.topic || pptState.courseName || '';
+
+    // 按 global index 更新某条 ref
+    const updateRefAt = (globalIdx, patch) => {
+      setPptState((prev) => ({
+        ...prev,
+        externalReferences: (prev.externalReferences || []).map((r, i) => (i === globalIdx ? { ...r, ...patch } : r)),
+      }));
+    };
     const onPasteAdd = (purposeArg) => {
       const text = (pptState._pasteRef || '').trim();
       if (!text) { window.alert('请先粘贴参考内容'); return; }
       const purpose = purposeArg || 'content';
       setPptState((prev) => ({
         ...prev,
-        externalReferences: [...(prev.externalReferences || []), { kind: 'text', content: text, purpose }],
+        externalReferences: [...(prev.externalReferences || []), { kind: 'text', content: text, purpose, status: 'pending' }],
         _pasteRef: '',
       }));
     };
@@ -1727,7 +1738,6 @@ export default function PptStage({
           if (!res?.success) { window.alert(`解析失败：${res?.error || '未知'}`); e.target.value = ''; return; }
           content = res.data?.text || '';
         } else if (ext === 'pptx') {
-          // v4.3.0 D3（2026-05-18）：放行 .pptx，提取每页文字结构供 AI 学风格
           if (typeof api.readPptxContent !== 'function') {
             window.alert('请重启 Electron 让 .pptx 解析功能生效'); e.target.value = ''; return;
           }
@@ -1744,13 +1754,33 @@ export default function PptStage({
           return;
         }
         if (content.length > 8000) content = content.slice(0, 8000) + '…（已截断 8000 字）';
-        const purpose = purposeArg || 'content';   // D3：风格 / 内容（直接参数传，不走 state 中转）
+        const purpose = purposeArg || 'content';
         setPptState((prev) => ({
           ...prev,
-          externalReferences: [...(prev.externalReferences || []), { kind: 'file', filename: file.name, content, purpose }],
+          externalReferences: [...(prev.externalReferences || []), { kind: 'file', filename: file.name, content, purpose, status: 'pending' }],
         }));
       } catch (err) {
         window.alert(`解析失败：${err.message}`);
+      }
+      e.target.value = '';
+    };
+    // 配图风格参考：上传图片 → base64
+    const onUploadImageRef = async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        if (!/^image\//.test(file.type)) { window.alert('配图风格参考请上传图片（.png/.jpg/.webp）'); e.target.value = ''; return; }
+        const buffer = await file.arrayBuffer();
+        const imageBase64 = btoa(new Uint8Array(buffer).reduce((d, b) => d + String.fromCharCode(b), ''));
+        const imageFormat = (file.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+        setPptState((prev) => ({
+          ...prev,
+          externalReferences: [...(prev.externalReferences || []), {
+            kind: 'image', filename: file.name, imageBase64, imageFormat, purpose: 'imageStyle', status: 'pending',
+          }],
+        }));
+      } catch (err) {
+        window.alert(`图片读取失败：${err.message}`);
       }
       e.target.value = '';
     };
@@ -1760,110 +1790,205 @@ export default function PptStage({
         externalReferences: (prev.externalReferences || []).filter((_, i) => i !== idx),
       }));
     };
-    // v4.3.0 D3（2026-05-18）：拆"风格参考"vs"内容素材"两栏
-    //   refs[i].purpose = 'style' | 'content'
-    //   - style：仅参考排版/详略/视觉，AI 不引用具体内容
-    //   - content：可被 AI 引用为案例/数据
+    // 🔍 让助手解读
+    const analyzeRef = async (globalIdx) => {
+      const r = (pptState.externalReferences || [])[globalIdx];
+      if (!r) return;
+      if (typeof api.analyzeReferenceV2 !== 'function') {
+        window.alert('请重启 Electron 让「助手解读」功能生效'); return;
+      }
+      updateRefAt(globalIdx, { status: 'analyzing', _err: '' });
+      try {
+        const res = await api.analyzeReferenceV2({
+          purpose: r.purpose,
+          content: r.content,
+          imageBase64: r.imageBase64,
+          imageFormat: r.imageFormat || 'png',
+          courseName: courseNameForRef,
+        });
+        if (!res?.success) {
+          updateRefAt(globalIdx, { status: 'pending', _err: res?.error || '解读失败' });
+          return;
+        }
+        const data = res.data || {};
+        updateRefAt(globalIdx, {
+          status: 'analyzed',
+          digest: data.digest || '',
+          imageStyleDirective: data.structured?.directive || '',
+          confirmed: false,
+          _err: '',
+        });
+      } catch (err) {
+        updateRefAt(globalIdx, { status: 'pending', _err: err.message });
+      }
+    };
+
     const styleRefs = refs.filter(r => (r.purpose || 'content') === 'style');
     const contentRefs = refs.filter(r => (r.purpose || 'content') === 'content');
-    const refTab = pptState._refTab || 'style';   // 默认显示风格栏
-    const currentPurpose = refTab === 'style' ? 'style' : 'content';
+    const imageRefs = refs.filter(r => r.purpose === 'imageStyle');
+    const refTab = pptState._refTab || 'style';
+    const currentPurpose = refTab;
+    const tabRefs = refTab === 'style' ? styleRefs : refTab === 'content' ? contentRefs : imageRefs;
+    const confirmedCount = refs.filter(r => r.confirmed).length;
+    const hasTarget = !!(pptState.targetDesignId || pptState.targetLessonId);
+
+    const tabMeta = {
+      style:      { color: '#1E40AF', bg: '#DBEAFE', line: '#2563EB', label: '🎨 风格参考', tip: '传一份你喜欢的示例 PPT / 设计案例，AI 学版面布局、文字详略、配色，但绝不抄文字内容' },
+      content:    { color: '#166534', bg: '#DCFCE7', line: '#15803D', label: '📊 内容素材', tip: '传行业数据 / 真实案例 / 学情资料，AI 可在 PPT 里引用其中真实数字、品牌、事实' },
+      imageStyle: { color: '#9A3412', bg: '#FFEDD5', line: '#EA580C', label: '🖼 配图风格', tip: '传一张你喜欢的参考图，助手读懂它的色调/构图/质感，整门课配图都向它看齐' },
+    };
 
     return (
       <div className="v2-panel" style={{ marginTop: 12 }}>
         <div className="v2-panel-head">
-          <h3>📚 外部参考素材（可选）</h3>
-          <span className="v2-hint">
-            <strong style={{ color: '#1E40AF' }}>风格参考</strong>：AI 学排版/详略/配色（不抄内容）  ·
-            <strong style={{ color: '#15803D' }}> 内容素材</strong>：AI 可引用其中数据/案例（会出现在 PPT）
-          </span>
+          <h3>📚 参考借鉴（推荐先用，让 AI 学你认可的风格与内容质量）</h3>
+          <span className="v2-hint">① 上传参考 → ② 助手解读 + 你确认 → ③ 按参考一键生成</span>
         </div>
+
+        {/* ── 步骤①②：上传 + 解读确认 ───────────────────────────── */}
+        <div style={{ fontSize: 12, fontWeight: 700, color: '#475569', margin: '2px 0 8px' }}>① 上传参考　②助手解读后你来确认</div>
+
         {/* tab 切换 */}
         <div style={{ display: 'flex', gap: 4, marginBottom: 10, borderBottom: '1px solid #E2E8F0' }}>
-          <button
-            onClick={() => setPptState(prev => ({ ...prev, _refTab: 'style' }))}
-            style={{
-              padding: '6px 14px',
-              background: refTab === 'style' ? '#DBEAFE' : 'transparent',
-              border: 'none', borderBottom: refTab === 'style' ? '2px solid #2563EB' : '2px solid transparent',
-              color: refTab === 'style' ? '#1E40AF' : '#64748B',
-              fontSize: 13, cursor: 'pointer', fontWeight: refTab === 'style' ? 600 : 400,
-            }}
-          >🎨 风格参考（{styleRefs.length}）</button>
-          <button
-            onClick={() => setPptState(prev => ({ ...prev, _refTab: 'content' }))}
-            style={{
-              padding: '6px 14px',
-              background: refTab === 'content' ? '#DCFCE7' : 'transparent',
-              border: 'none', borderBottom: refTab === 'content' ? '2px solid #15803D' : '2px solid transparent',
-              color: refTab === 'content' ? '#166534' : '#64748B',
-              fontSize: 13, cursor: 'pointer', fontWeight: refTab === 'content' ? 600 : 400,
-            }}
-          >📊 内容素材（{contentRefs.length}）</button>
+          {['style', 'content', 'imageStyle'].map((t) => (
+            <button
+              key={t}
+              onClick={() => setPptState(prev => ({ ...prev, _refTab: t }))}
+              style={{
+                padding: '6px 14px',
+                background: refTab === t ? tabMeta[t].bg : 'transparent',
+                border: 'none', borderBottom: refTab === t ? `2px solid ${tabMeta[t].line}` : '2px solid transparent',
+                color: refTab === t ? tabMeta[t].color : '#64748B',
+                fontSize: 13, cursor: 'pointer', fontWeight: refTab === t ? 600 : 400,
+              }}
+            >{tabMeta[t].label}（{(t === 'style' ? styleRefs : t === 'content' ? contentRefs : imageRefs).length}）</button>
+          ))}
         </div>
 
-        {/* 当前 tab 的提示 */}
-        <div style={{
-          padding: '6px 10px', marginBottom: 8, fontSize: 11,
-          background: refTab === 'style' ? '#EFF6FF' : '#F0FDF4',
-          color: refTab === 'style' ? '#1E40AF' : '#166534',
-          borderRadius: 4,
-        }}>
-          {refTab === 'style'
-            ? '💡 风格参考：传一份你喜欢的示例 PPT / 设计案例，AI 学习其版面布局、文字详略、配色搭配，但绝不抄文字内容到你的 PPT 里'
-            : '💡 内容素材：传课程相关数据 / 真实案例 / 行业报告 / 学情资料，AI 可在你的 PPT 里直接引用其中数字、品牌、事实'}
+        <div style={{ padding: '6px 10px', marginBottom: 8, fontSize: 11, background: tabMeta[refTab].bg, color: tabMeta[refTab].color, borderRadius: 4 }}>
+          💡 {tabMeta[refTab].tip}
         </div>
 
-        <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-          <div style={{ flex: '1 1 320px', minWidth: 280 }}>
-            <textarea
-              rows={3}
-              value={pptState._pasteRef || ''}
-              onChange={(e) => setPptState((prev) => ({ ...prev, _pasteRef: e.target.value }))}
-              placeholder={refTab === 'style'
-                ? '粘贴你欣赏的示例 PPT 大纲 / 教材排版样例...（仅做风格参考）'
-                : '粘贴行业数据 / 真实品牌案例 / 学情报告...（AI 可引用）'}
-              style={{ width: '100%', fontSize: 13 }}
-            />
-            <button className="v2-btn v2-btn-secondary v2-btn-xs" style={{ marginTop: 6 }} onClick={() => onPasteAdd(currentPurpose)}>
-              + 添加到{refTab === 'style' ? '风格参考' : '内容素材'}
-            </button>
-          </div>
-          <label className="v2-btn v2-btn-secondary" style={{ alignSelf: 'flex-start', cursor: 'pointer' }}>
-            📎 上传到{refTab === 'style' ? '风格' : '内容'}
-            <input
-              type="file"
-              accept=".docx,.pptx,.txt,.md,.csv,.json"
-              style={{ display: 'none' }}
-              onChange={(e) => onUploadRef(e, currentPurpose)}
-              title="支持 .pptx / .docx / .txt / .md / .csv / .json"
-            />
+        {/* 上传区：图片 tab 走图片上传，其余走文本/文件 */}
+        {refTab === 'imageStyle' ? (
+          <label className="v2-btn v2-btn-secondary" style={{ cursor: 'pointer' }}>
+            🖼 上传参考图（.png/.jpg/.webp）
+            <input type="file" accept="image/*" style={{ display: 'none' }} onChange={onUploadImageRef} />
           </label>
-        </div>
+        ) : (
+          <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+            <div style={{ flex: '1 1 320px', minWidth: 280 }}>
+              <textarea
+                rows={3}
+                value={pptState._pasteRef || ''}
+                onChange={(e) => setPptState((prev) => ({ ...prev, _pasteRef: e.target.value }))}
+                placeholder={refTab === 'style' ? '粘贴你欣赏的示例 PPT 大纲 / 教材排版样例…' : '粘贴行业数据 / 真实品牌案例 / 学情报告…'}
+                style={{ width: '100%', fontSize: 13 }}
+              />
+              <button className="v2-btn v2-btn-secondary v2-btn-xs" style={{ marginTop: 6 }} onClick={() => onPasteAdd(currentPurpose)}>
+                + 添加到{tabMeta[refTab].label}
+              </button>
+            </div>
+            <label className="v2-btn v2-btn-secondary" style={{ alignSelf: 'flex-start', cursor: 'pointer' }}>
+              📎 上传文件
+              <input type="file" accept=".docx,.pptx,.txt,.md,.csv,.json" style={{ display: 'none' }} onChange={(e) => onUploadRef(e, currentPurpose)} />
+            </label>
+          </div>
+        )}
 
-        {/* 列表 */}
-        {(refTab === 'style' ? styleRefs : contentRefs).length > 0 ? (
-          <div style={{ marginTop: 10 }}>
-            <strong style={{ fontSize: 12, color: '#374151' }}>
-              已加入{refTab === 'style' ? '风格参考' : '内容素材'}（{(refTab === 'style' ? styleRefs : contentRefs).length}）：
-            </strong>
-            <ul style={{ margin: '4px 0 0 16px', padding: 0, fontSize: 12 }}>
-              {refs.map((r, i) => {
-                if ((r.purpose || 'content') !== refTab) return null;
-                return (
-                  <li key={i} style={{ marginBottom: 2 }}>
-                    {r.kind === 'file' ? `📎 ${r.filename || '文件'}` : '📝 老师粘贴文本'}
-                    （{(r.content || '').length} 字）
-                    <button
-                      onClick={() => removeRef(i)}
-                      style={{ marginLeft: 8, background: 'transparent', border: 'none', color: '#dc2626', cursor: 'pointer', fontSize: 11 }}
-                    >× 删除</button>
-                  </li>
-                );
-              })}
-            </ul>
+        {/* 已加入列表 + 每条的解读/确认 */}
+        {tabRefs.length > 0 ? (
+          <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {refs.map((r, i) => {
+              if ((r.purpose || 'content') !== refTab) return null;
+              const statusBadge = r.confirmed
+                ? { t: '✓ 已确认采纳', c: '#166534', b: '#DCFCE7' }
+                : r.status === 'analyzing' ? { t: '🤖 解读中…', c: '#92400E', b: '#FEF3C7' }
+                : r.status === 'analyzed' ? { t: '待你确认', c: '#9A3412', b: '#FFEDD5' }
+                : { t: '待解读', c: '#64748B', b: '#F1F5F9' };
+              return (
+                <div key={i} style={{ border: '1px solid #E2E8F0', borderRadius: 8, padding: '10px 12px', background: '#FAFAFA' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: 12, color: '#374151', fontWeight: 600 }}>
+                      {r.kind === 'image' ? `🖼 ${r.filename || '参考图'}` : r.kind === 'file' ? `📎 ${r.filename || '文件'}` : '📝 粘贴文本'}
+                    </span>
+                    {r.kind !== 'image' ? <span style={{ fontSize: 11, color: '#94A3B8' }}>（{(r.content || '').length} 字）</span> : null}
+                    <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 10, color: statusBadge.c, background: statusBadge.b }}>{statusBadge.t}</span>
+                    <span style={{ flex: 1 }} />
+                    {!r.confirmed && r.status !== 'analyzing' ? (
+                      <button className="v2-btn v2-btn-xs" style={{ background: '#EFF6FF', color: '#1E40AF', border: '1px solid #93C5FD' }}
+                        onClick={() => analyzeRef(i)}>
+                        {r.status === 'analyzed' ? '🔄 重新解读' : '🔍 让助手解读'}
+                      </button>
+                    ) : null}
+                    <button onClick={() => removeRef(i)} style={{ background: 'transparent', border: 'none', color: '#dc2626', cursor: 'pointer', fontSize: 11 }}>× 删除</button>
+                  </div>
+
+                  {r.kind === 'image' ? (
+                    <img src={`data:image/${r.imageFormat || 'png'};base64,${r.imageBase64}`} alt="参考图"
+                      style={{ maxHeight: 120, marginTop: 8, borderRadius: 6, border: '1px solid #E2E8F0' }} />
+                  ) : null}
+
+                  {r._err ? <div style={{ marginTop: 6, fontSize: 11, color: '#dc2626' }}>⚠ {r._err}</div> : null}
+
+                  {/* 吕老师解读气泡（可编辑） */}
+                  {(r.status === 'analyzed' || r.confirmed) && typeof r.digest === 'string' ? (
+                    <div style={{ marginTop: 8, display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+                      <span style={{ fontSize: 20 }}>🧑‍🏫</span>
+                      <div style={{ flex: 1 }}>
+                        <div style={{ fontSize: 11, color: '#9A3412', marginBottom: 3 }}>吕老师解读（可直接改，改完点确认）：</div>
+                        <textarea
+                          rows={3}
+                          value={r.digest}
+                          disabled={r.confirmed}
+                          onChange={(e) => updateRefAt(i, { digest: e.target.value })}
+                          style={{ width: '100%', fontSize: 12.5, lineHeight: 1.6, background: r.confirmed ? '#F0FDF4' : '#FFFBEB', border: '1px solid #FDE68A', borderRadius: 6, padding: 8 }}
+                        />
+                        {r.purpose === 'imageStyle' && r.imageStyleDirective ? (
+                          <div style={{ fontSize: 11, color: '#9A3412', marginTop: 4 }}>出图风格指令：<code style={{ background: '#FFF7ED', padding: '1px 5px', borderRadius: 4 }}>{r.imageStyleDirective}</code></div>
+                        ) : null}
+                        <div style={{ marginTop: 6, display: 'flex', gap: 8 }}>
+                          {!r.confirmed ? (
+                            <button className="v2-btn v2-btn-xs" style={{ background: '#16A34A', color: '#fff', border: 'none' }}
+                              onClick={() => updateRefAt(i, { confirmed: true, status: 'confirmed' })}>✓ 确认采纳</button>
+                          ) : (
+                            <button className="v2-btn v2-btn-xs" style={{ background: '#FEF3C7', color: '#92400E', border: '1px solid #F59E0B' }}
+                              onClick={() => updateRefAt(i, { confirmed: false, status: 'analyzed' })}>✎ 重新编辑</button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
           </div>
         ) : null}
+
+        {/* ── 步骤③：按参考一键生成（合并入口，重点推荐） ─────────── */}
+        <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px dashed #CBD5E1' }}>
+          <div style={{ fontSize: 12, fontWeight: 700, color: '#475569', marginBottom: 6 }}>
+            ③ 按参考生成{confirmedCount > 0 ? <span style={{ color: '#16A34A', fontWeight: 400 }}>（已确认 {confirmedCount} 份参考，将注入生成）</span> : <span style={{ color: '#94A3B8', fontWeight: 400 }}>（也可不用参考直接生成）</span>}
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button className="v2-btn v2-btn-primary" disabled={busy || !hasTarget}
+              title={!hasTarget ? '请先在上方选择目标教学设计' : '按已确认的参考规划 PPT 页面'}
+              onClick={() => {
+                if (typeof handleGeneratePptPlan !== 'function') return;
+                // 防误触：已有页面时提示覆盖（与顶栏一致的安全保护）
+                if (Array.isArray(pages) && pages.length > 0
+                  && !window.confirm(`当前已有 ${pages.length} 页 PPT，重新规划会覆盖。\n${confirmedCount > 0 ? `将注入 ${confirmedCount} 份已确认参考。\n` : ''}确认继续？`)) return;
+                handleGeneratePptPlan();
+              }}>
+              ✨ AI 规划页面{confirmedCount > 0 ? '（含参考）' : ''}
+            </button>
+            <button className="v2-btn ppt-btn-green" disabled={batchProgress.running || busy || pages.length === 0}
+              title={pages.length === 0 ? '请先规划页面' : '按已确认的配图风格参考一键生成全部配图'}
+              onClick={handleBatchGenerateImages}>
+              {batchProgress.running ? `生成中 ${batchProgress.current}/${batchProgress.total}…` : `🖼 一键生成全部配图${imageRefs.some(r => r.confirmed) ? '（借鉴参考图风格）' : ''}`}
+            </button>
+          </div>
+        </div>
       </div>
     );
   };

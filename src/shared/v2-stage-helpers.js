@@ -528,8 +528,10 @@ function buildPptLockedPrompt({
   template,
   aspect,
   quality,
-  customRequirements
+  customRequirements,
+  globalImageStyle    // 2026-06：老师确认的「配图风格参考」directive，整门课统一注入（配图借鉴）
 }) {
+  const _globalStyle = String(globalImageStyle || '').trim();
   // ⚠️ 重要：本函数故意不把 page.title / page.summary 送入图像 prompt。
   // 将中文文字内容注入图像提示词会导致 Seedream 把文字烧进背景图。
   // 文字由 Canvas 程序化叠加层负责，图片只生成纯视觉背景。
@@ -546,8 +548,9 @@ function buildPptLockedPrompt({
 
   // ── guizang Hero 页分路由（与 buildPptPageImagePrompt 逻辑保持一致）───────
   // D2 续：仅当老师没实质自定义时才走深色纹理；自定义时让老师诉求生效（落到下方通用路径）
+  // 2026-06：老师确认了「配图风格参考」directive 时，不走深色纹理兜底（让借鉴的风格生效）
   if (safeTemplate.variant === 'guizang' && GUIZANG_HERO_TYPES.has(page.pageType)
-      && !_userHasMeaningfulCustom) {
+      && !_userHasMeaningfulCustom && !_globalStyle) {
     const textureDesc = GUIZANG_HERO_TEXTURE_MAP[safeTemplate.heroBackground]
       || '深色极简纹理背景，接近全黑，微弱光影层次，沉稳克制';
     return [
@@ -598,7 +601,10 @@ function buildPptLockedPrompt({
     mainScene,
     `专业领域视觉氛围：仅作参考，严禁渲染任何文字、数字或标签。`,
     `横版全幅构图（${aspect || '16:9'}），视觉主体居中或三分法，四周边缘保持简洁通透。`,
-    `视觉风格：${safeTemplate.imageStyle || '现代扁平化插图风格，色块分明，线条清晰'}。`,
+    // 2026-06：老师确认的「配图风格参考」优先于模板默认风格（整门课统一借鉴）
+    _globalStyle
+      ? `视觉风格（老师指定借鉴参考图）：${_globalStyle}。`
+      : `视觉风格：${safeTemplate.imageStyle || '现代扁平化插图风格，色块分明，线条清晰'}。`,
     `色彩方向：主色调以${colorCodeToNatural(safeTemplate.accentColor)}为强调色，与${colorCodeToNatural(safeTemplate.background)}色调协调。`,
     '',
     '【人物构图规则】①画面以环境/物品/场景为主体，人物面积不超过画面总面积的20%；②人物如出现，必须是东亚面孔（中国学生/教师/职业人员），严禁欧美白人；③严禁正面人物头像特写、半身证件照式构图；④人物须以远景或侧身背景配角形式出现。',

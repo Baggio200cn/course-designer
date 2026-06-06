@@ -45,6 +45,7 @@ const v2LessonHandlers = require('./v2/lesson.handlers');         // Phase-9 课
 const v2QuizHandlers = require('./v2/quiz.handlers');             // v4.3.3 Step 5 在线测验
 const v2HomeworkHandlers = require('./v2/homework.handlers');     // v4.3.3 Step 6 课后作业
 const v2SessionHandlers = require('./v2/session.handlers');       // 2026-05-16 v4.2.0 Phase A：会话上下文
+const v2ReferenceHandlers = require('./v2/reference.handlers');   // 2026-06：外部参考素材 AI 解读（人在环确认）
 const exportHandlers = require('./export.handlers');
 const resourceHandlers = require('./resource.handlers');
 const mediaHandlers = require('./media.handlers');
@@ -73,6 +74,7 @@ function registerAll(ipcMain, getDeps) {
   v2VideoHandlers.register(ipcMain, getDeps);     // ⑦ 视频 seedance 实调
   v2ReportHandlers.register(ipcMain, getDeps);    // ⑧ 教学实施报告
   v2SessionHandlers.register(ipcMain, getDeps);   // 会话上下文（跨 stage 实体绑定）
+  v2ReferenceHandlers.register(ipcMain, getDeps); // 外部参考素材 AI 解读（人在环确认）
   exportHandlers.register(ipcMain, getDeps);
   resourceHandlers.register(ipcMain, getDeps);
   mediaHandlers.register(ipcMain, getDeps);

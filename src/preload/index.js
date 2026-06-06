@@ -84,6 +84,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getScheduleDataV2: (notebookId) => ipcRenderer.invoke('v2:getScheduleData', notebookId),
   exportScheduleWordV2: (payload) => ipcRenderer.invoke('v2:exportScheduleWord', payload),
 
+  // ═══ 外部参考素材 AI 解读（人在环确认，2026-06）═══
+  analyzeReferenceV2: (payload) => ipcRenderer.invoke('v2:analyzeReference', payload),
+
   // ═══ ② 教学设计（按节）═══
   generateDesignV2: (payload) => ipcRenderer.invoke('v2:generateDesign', payload),
   saveDesignV2: (payload) => ipcRenderer.invoke('v2:saveDesign', payload),

@@ -911,7 +911,9 @@ function createV2Runtime(deps = {}) {
             template,
             aspect: page.imageAspect || '16:9',
             quality: page.imageQuality || 'low',
-            customRequirements: String(page.imagePrompt || '').trim()
+            customRequirements: String(page.imagePrompt || '').trim(),
+            // 2026-06：配图借鉴——老师确认的「配图风格参考」directive 整门课统一注入
+            globalImageStyle: String(payload.globalImageStyle || '').trim()
           });
           const variantHints = [
             '【候选A】构图变体：左侧主体 + 右侧留白。',

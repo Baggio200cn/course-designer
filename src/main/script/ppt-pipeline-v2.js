@@ -313,8 +313,15 @@ async function generateOutline({
   if (Array.isArray(externalReferences) && externalReferences.length > 0) {
     const refLines = externalReferences.map((r, i) => {
       const head = r.kind === 'file' ? `📎 文件：${r.filename || '参考材料'}` : '📝 老师粘贴的参考';
-      const snippet = String(r.content || '').slice(0, 1500);
-      return `【参考 ${i + 1}】${head}\n${snippet}`;
+      const purposeLabel = (r.purpose || 'content') === 'style'
+        ? '风格参考（学版式/详略/配色，绝不抄其文字内容）'
+        : '内容素材（可引用其中真实数据/案例）';
+      // 2026-06 人在环：老师确认过解读 → 优先用 digest（更可控、老师可见可改），否则回退原始内容
+      const confirmedDigest = String(r.digest || '').trim();
+      const body = confirmedDigest
+        ? `（老师已确认的解读结论，请据此对齐）${confirmedDigest}`
+        : String(r.content || '').slice(0, 1500);
+      return `【参考 ${i + 1} · ${purposeLabel}】${head}\n${body}`;
     }).join('\n\n');
     externalRefBlock = [
       '## 🎯 老师上传的外部参考 PPT/素材（重要——用来指导本次 PPT 的风格 + 内容方向）',

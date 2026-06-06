@@ -2181,7 +2181,9 @@ export default function V2App() {
         notebookId: selectedNotebookId,
         templateKey: pptState.templateKey,
         courseName: selectedNotebook?.name || '课程',
-        page: normalizedPage
+        page: normalizedPage,
+        // 2026-06 配图借鉴：老师确认的「配图风格参考」directive 整门课统一注入
+        globalImageStyle: (arr(pptStateRef.current?.externalReferences).find((r) => (r.purpose === 'imageStyle') && r.confirmed)?.imageStyleDirective) || ''
       });
       if (!response?.success) {
         window.alert(`生成候选图失败：${response?.error || '未知错误'}`);
@@ -2253,7 +2255,9 @@ export default function V2App() {
         notebookId: selectedNotebookId,
         templateKey: pptState.templateKey,
         courseName: selectedNotebook?.name || '课程',
-        page: normalizedPage
+        page: normalizedPage,
+        // 2026-06 配图借鉴：封面也注入老师确认的「配图风格参考」
+        globalImageStyle: (arr(pptStateRef.current?.externalReferences).find((r) => (r.purpose === 'imageStyle') && r.confirmed)?.imageStyleDirective) || ''
       });
       if (!response?.success) {
         window.alert(`封面配图失败：${response?.error || '未知错误'}`);
@@ -2344,7 +2348,9 @@ export default function V2App() {
           notebookId: selectedNotebookId,
           templateKey: pptState.templateKey,
           courseName: selectedNotebook?.name || '课程',
-          page: normalizedPage
+          page: normalizedPage,
+          // 2026-06 配图借鉴：批量配图统一注入老师确认的「配图风格参考」
+          globalImageStyle: (arr(pptStateRef.current?.externalReferences).find((r) => (r.purpose === 'imageStyle') && r.confirmed)?.imageStyleDirective) || ''
         });
         if (!response?.success) {
           console.warn(`[batch] P${page.pageNumber} 生成失败：${response?.error}`);

@@ -2544,6 +2544,48 @@ test('源 · PPT 配图提示词老师可编辑：不把规则烧进 imagePrompt
   assert(/forceRegenerate = \(page\.pageType === '封面'[\s\S]{0,90}_userScene\.length < 12/.test(app), '封面/路线图强制清空必须条件化(老师有自定义≥12字则不清空)');
 });
 
+test('行为 · 外部参考 AI 解读服务（reference-analyzer：3类 prompt + selfCheck + 白名单）', () => {
+  const svc = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'reference-analyzer.service.js'));
+  assert(typeof svc.analyzeReference === 'function', '应导出 analyzeReference');
+  const r = svc.selfCheck();
+  assert(r.passed === r.total && r.total >= 6, `reference-analyzer selfCheck 应全过，实际 ${r.passed}/${r.total}`);
+  // 3 个解读 prompt 必须存在（H5 在 prompts/）
+  for (const name of ['ppt-reference-style', 'ppt-reference-content', 'ppt-reference-image-style']) {
+    const p = fs.readFileSync(path.resolve(__dirname, '..', 'prompts', `${name}.md`), 'utf8');
+    assert(/digest/.test(p) && /JSON/i.test(p), `${name}.md 应要求输出 digest + JSON`);
+  }
+  // 内容素材 prompt 必须强调"数据忠于原文、禁编造"（真实性铁律）
+  const cm = fs.readFileSync(path.resolve(__dirname, '..', 'prompts', 'ppt-reference-content.md'), 'utf8');
+  assert(/严禁编造|忠于原文/.test(cm), '内容素材解读 prompt 应禁编造数据');
+});
+
+test('源 · v2:analyzeReference IPC 已注册 + preload 暴露 analyzeReferenceV2（人在环确认）', () => {
+  const h = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'reference.handlers.js'), 'utf8');
+  assert(/v2:analyzeReference/.test(h), 'reference.handlers 应注册 v2:analyzeReference');
+  const reg = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', '_registry.js'), 'utf8');
+  assert(/v2ReferenceHandlers\.register/.test(reg), '_registry 应注册 reference handlers（H2 子文件，非 index.js）');
+  const pre = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'preload', 'index.js'), 'utf8');
+  assert(/analyzeReferenceV2/.test(pre), 'preload 应暴露 analyzeReferenceV2');
+});
+
+test('行为 · 配图借鉴注入：buildPptLockedPrompt 支持 globalImageStyle（老师确认的参考图风格整门课生效）', () => {
+  const { buildPptLockedPrompt } = require(path.resolve(__dirname, '..', 'src', 'shared', 'v2-stage-helpers.js'));
+  const dir = '低饱和莫兰迪暖调，柔和自然光哑光质感';
+  const tmpl = { variant: 'guizang', imageStyle: '默认', heroBackground: 'dark' };
+  const withStyle = buildPptLockedPrompt({ courseName: 'X', page: { pageType: '封面' }, template: tmpl, aspect: '16:9', globalImageStyle: dir });
+  assert(withStyle.includes(dir), '老师确认的配图风格 directive 应注入 promptFinal');
+  assert(!withStyle.includes('深色极简纹理'), '有 globalImageStyle 时封面不应再走深色纹理兜底');
+  assert(/零文字铁律/.test(withStyle), '零文字铁律兜底仍须保留');
+  // runtime 生产路径已线程 globalImageStyle
+  const rt = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'runtime.js'), 'utf8');
+  assert(/globalImageStyle:\s*String\(payload\.globalImageStyle/.test(rt), 'runtime generatePptPageCandidates 应透传 payload.globalImageStyle');
+});
+
+test('源 · 规划 prompt 优先用老师确认的 digest（reference 人在环，非原始 8000 字）', () => {
+  const pp = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'script', 'ppt-pipeline-v2.js'), 'utf8');
+  assert(/老师已确认的解读结论|confirmedDigest/.test(pp), '规划 prompt 应优先注入老师确认的 digest');
+});
+
 test('源 · prompts/ppt-page-detail.md imagePrompt 铁律：纯画面禁文字/图表（吕老师视频0506）', () => {
   const md = fs.readFileSync(path.resolve(__dirname, '..', 'prompts', 'ppt-page-detail.md'), 'utf8');
   assert(/纯实景|纯插画/.test(md) && /严禁[\s\S]{0,40}文字/.test(md), 'imagePrompt 缺"纯画面/禁止文字"铁律');
