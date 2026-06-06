@@ -2544,6 +2544,17 @@ test('源 · PPT 配图提示词老师可编辑：不把规则烧进 imagePrompt
   assert(/forceRegenerate = \(page\.pageType === '封面'[\s\S]{0,90}_userScene\.length < 12/.test(app), '封面/路线图强制清空必须条件化(老师有自定义≥12字则不清空)');
 });
 
+test('源 · 簇B-2 报告按节子集（老师勾选 lessonNumbers → 逐节收齐组 lessonArtifacts[]）', () => {
+  const rh = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'report.handlers.js'), 'utf8');
+  assert(/payload\.lessonNumbers/.test(rh), 'report.handlers 应支持 payload.lessonNumbers 子集');
+  assert(/selectedLessonNumbers\.length >= 2/.test(rh), '多节子集应逐节收齐');
+  assert(/lessonArtifacts,/.test(rh), '应把 lessonArtifacts 传给 report.service 聚合');
+  // schedule 课级只取一次
+  assert(/schedule 课级，取一次|!scheduleData && u\.objs\.schedule/.test(rh), 'schedule 课级应只取一次');
+  // 向后兼容：单节/不传仍走原逻辑
+  assert(/单节 \/ 整门课（原逻辑）/.test(rh), '单节/整门课原逻辑应保留(向后兼容)');
+});
+
 test('行为 · 簇B-1 讲稿/视频按节取源（吕老师批量bug：36个PPT后下游不错位）', () => {
   const { pickLatestArtifactByLesson } = require(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'artifact-lesson.js'));
   const items = [

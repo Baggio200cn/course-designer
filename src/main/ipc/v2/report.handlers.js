@@ -53,19 +53,50 @@ function register(ipcMain, getDeps) {
       // schedule / design / ppt / lecture / quiz / homework / video
       // v4.3.3 Codex 审计第1轮（问题5）：payload.lessonNumber 传入 → 单节报告（按节过滤上游，防串课）；
       //   不传 → 整门课汇总（取最新 confirmed）。UI 默认传当前节 = 默认单节。
+      // 簇B-2（2026-06 吕老师批量）：老师勾选多节子集 → lessonNumbers 数组 → 逐节按节收上游
+      //   组 lessonArtifacts[] 交 report.service 聚合（多节合并报告）。不传/传1节 → 原单节/整门课逻辑。
+      const selectedLessonNumbers = Array.isArray(payload.lessonNumbers)
+        ? payload.lessonNumbers.map((n) => Number(n)).filter((n) => Number.isFinite(n) && n > 0)
+        : [];
+      let lessonArtifacts = null;
       const reportLessonNumber = Number(payload.lessonNumber) > 0 ? Number(payload.lessonNumber) : undefined;
-      const upstream = collectReportUpstream(db, notebookId, { lessonNumber: reportLessonNumber });
-      const { schedule: scheduleArt, design: designArt, ppt: pptArt, lecture: lectureArt,
-              quiz: quizArt, homework: homeworkArt, video: microVideoArt } = upstream.objs;
-      const scheduleData = scheduleArt?.content || null;
-      const designData = designArt?.content || null;
-      const pptData = pptArt?.content || null;
-      const lectureData = lectureArt?.content || null;
-      const quizData = quizArt?.content || null;
-      const homeworkData = homeworkArt?.content || null;
-      const microVideoData = microVideoArt?.content || null;
-      // 上游血缘 ID 列表（artifact-validator implementation_report 必检）
-      const upstreamArtifactIds = upstream.ids;
+
+      let scheduleData = null, designData = null, pptData = null, lectureData = null,
+          quizData = null, homeworkData = null, microVideoData = null;
+      let upstreamArtifactIds = [];
+
+      if (selectedLessonNumbers.length >= 2) {
+        // 多节子集：逐节按节收齐
+        const idSet = new Set();
+        lessonArtifacts = selectedLessonNumbers.map((ln) => {
+          const u = collectReportUpstream(db, notebookId, { lessonNumber: ln });
+          (u.ids || []).forEach((id) => idSet.add(id));
+          if (!scheduleData && u.objs.schedule?.content) scheduleData = u.objs.schedule.content; // schedule 课级，取一次
+          return {
+            lessonNumber: ln,
+            designData: u.objs.design?.content || null,
+            pptData: u.objs.ppt?.content || null,
+            lectureData: u.objs.lecture?.content || null,
+            quizData: u.objs.quiz?.content || null,
+            homeworkData: u.objs.homework?.content || null,
+            videoData: u.objs.video?.content || null,
+          };
+        });
+        upstreamArtifactIds = [...idSet];
+      } else {
+        // 单节 / 整门课（原逻辑）
+        const upstream = collectReportUpstream(db, notebookId, { lessonNumber: reportLessonNumber });
+        const { schedule: scheduleArt, design: designArt, ppt: pptArt, lecture: lectureArt,
+                quiz: quizArt, homework: homeworkArt, video: microVideoArt } = upstream.objs;
+        scheduleData = scheduleArt?.content || null;
+        designData = designArt?.content || null;
+        pptData = pptArt?.content || null;
+        lectureData = lectureArt?.content || null;
+        quizData = quizArt?.content || null;
+        homeworkData = homeworkArt?.content || null;
+        microVideoData = microVideoArt?.content || null;
+        upstreamArtifactIds = upstream.ids;
+      }
 
       const config = resolveProviderConfig({ payload, db });
       const aiClient = createAiClientByConfig(config);
@@ -96,6 +127,8 @@ function register(ipcMain, getDeps) {
         quizData,
         homeworkData,
         microVideoData,
+        // 簇B-2：多节子集 → lessonArtifacts[]（report.service 内部 aggregateLessonArtifacts 聚合）
+        lessonArtifacts,
         courseContext,
       });
 
