@@ -504,8 +504,14 @@ const STYLE_SPECS = {
 
 视觉签名（缺一不可）：
 - 每张卡有独立主题色描边或左侧色条（4px 实色）
-- 卡片右上角 / 左上角有装饰性"标签 chip"（如 12px 大写英文 + 小圆点）
-- 顶部右上角必须有"项目签名"小字（如 "PROJECT NAME / v1.0"）
+- 卡片右上角 / 左上角可有装饰性"编号 chip"（如 01 / 02 / 03 数字 + 小圆点）
+- 顶部右上角可有"版本签名"小字（如 "v1.0"）
+
+🚫【中文标签铁律——绝对执行】这是中文教学信息图：所有可见标签、栏目名、子项前缀**必须是中文**。
+   严禁出现任何英文字段名作为可见标签（如 knowledge/skill/emotion/quality/phase1-5/pre/in/post/
+   homework/case/instruction/task/dialogue/intent/teacherActivity/duration 等数据字段名）。
+   字段名只是数据分组语义，画面里一律用对应中文（知识目标/技能目标/素养目标/启·导入…/课前/课中/课后…）。
+   装饰性英文只允许纯风格词（如版本号 v1.0），禁止任何看起来像字段名/变量名的英文。
 
 反例（绝对禁止）：
 - ❌ 全部灰色 / 全部蓝色（失去专业层级感）
@@ -629,15 +635,49 @@ function sanitizeFileName(value) {
     .slice(0, 80);
 }
 
+// 2026-06 吕老师bug3：信息图漏出英文 schema key（knowledge/skill/phaseN/pre/in/homework…）当标签。
+//   根因：STYLE_SPEC 曾要求"装饰性大写英文 chip"，AI 用字段名样英文当标签 → 像 key 泄漏。
+//   单一卡点清洗：把作为"可见标签文本"出现的英文 schema key 一律换成中文（中文教学图不该有英文字段名）。
+const SCHEMA_KEY_ZH = {
+  knowledge: '知识目标', skill: '技能目标', emotion: '素养目标', quality: '素养目标',
+  keypoints: '教学重点', difficulties: '教学难点', keypointsanddifficulties: '重难点',
+  teachingmethods: '教学方法', teachingobjectives: '教学目标', method: '方法',
+  pre: '课前', preclass: '课前', inclass: '课中', post: '课后', postclass: '课后',
+  homework: '课后作业', assessment: '考核', evaluation: '考核', overallarrangement: '整体安排',
+  case: '案例', instruction: '讲解', task: '任务', dialogue: '互动', practice: '实操', summary: '小结',
+  intent: '设计意图', teacheractivity: '教师活动', studentactivity: '学生活动', duration: '时长',
+  phase1: '启·导入', phase2: '授·讲授', phase3: '创·实操', phase4: '展·反馈', phase5: '拓·总结',
+  phase: '环节', ideologicalelements: '思政元素', informatization: '信息化',
+};
+const SCHEMA_KEY_RE = new RegExp(
+  '\\b(' + Object.keys(SCHEMA_KEY_ZH).join('|') + ')\\b', 'gi'
+);
+function sanitizeInfographicHtml(html) {
+  let s = String(html || '');
+  if (!s) return s;
+  const map = (kRaw) => SCHEMA_KEY_ZH[String(kRaw).toLowerCase()] || '';
+  // 形态A：元素可见文本整体就是 key —— >knowledge< / > phase1 <
+  s = s.replace(/>(\s*)([A-Za-z][A-Za-z0-9]*)(\s*)</g, (m, a, key, b) => {
+    const zh = map(key);
+    return zh ? `>${a}${zh}${b}<` : m;
+  });
+  // 形态B：key 作前缀紧贴中文 —— "knowledge 掌握…" / "phase1 启-导入"
+  s = s.replace(/\b([A-Za-z][A-Za-z0-9]*)\b(\s*[：:\-]?\s*)(?=[一-鿿])/g, (m, key, sep) => {
+    const zh = map(key);
+    return zh ? `${zh}${sep}` : m;
+  });
+  return s;
+}
+
 function extractHtmlCode(text) {
   const raw = String(text || '').trim();
   if (!raw) return '';
   const fenced = raw.match(/```html\s*([\s\S]*?)```/i) || raw.match(/```\s*([\s\S]*?)```/i);
-  const html = fenced ? fenced[1].trim() : raw;
+  let html = fenced ? fenced[1].trim() : raw;
   if (!/<html[\s>]|<!doctype html/i.test(html)) {
-    return `<!doctype html><html><head><meta charset="utf-8"></head><body>${html}</body></html>`;
+    html = `<!doctype html><html><head><meta charset="utf-8"></head><body>${html}</body></html>`;
   }
-  return html;
+  return sanitizeInfographicHtml(html);   // 单一卡点：清洗英文 schema key 标签
 }
 
 function replaceVars(input, params) {
@@ -900,5 +940,8 @@ class InfographicCardService {
 }
 
 module.exports = {
-  InfographicCardService
+  InfographicCardService,
+  sanitizeInfographicHtml,          // 吕老师bug3：清洗英文 schema key 标签（门禁/测试复用）
+  SCHEMA_KEY_ZH,
+  _internal: { extractHtmlCode }
 };

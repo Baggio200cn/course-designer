@@ -2544,6 +2544,19 @@ test('源 · PPT 配图提示词老师可编辑：不把规则烧进 imagePrompt
   assert(/forceRegenerate = \(page\.pageType === '封面'[\s\S]{0,90}_userScene\.length < 12/.test(app), '封面/路线图强制清空必须条件化(老师有自定义≥12字则不清空)');
 });
 
+test('行为 · 信息图英文schema key清洗（吕老师bug3：knowledge/skill/phaseN泄漏→中文）', () => {
+  const ig = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'infographic-card.service.js'));
+  assert(typeof ig.sanitizeInfographicHtml === 'function', '应导出 sanitizeInfographicHtml');
+  const out = ig.sanitizeInfographicHtml('<span>knowledge</span><li>phase1 启-导入</li><div>quality</div>');
+  assert(!/(knowledge|skill|emotion|quality|phase[1-5]|homework|case|instruction|task|dialogue|intent)/i.test(out), '清洗后不应残留英文 schema key');
+  assert(/知识目标/.test(out) && /素养目标/.test(out), '英文 key 应换成中文标签');
+  assert(ig.sanitizeInfographicHtml('<span>v1.0</span>').includes('v1.0'), '版本号等非字段名英文应保留');
+  // extractHtmlCode 收口已接清洗
+  const code = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'services', 'infographic-card.service.js'), 'utf8');
+  assert(/return sanitizeInfographicHtml\(/.test(code), 'extractHtmlCode 应调用 sanitizeInfographicHtml 收口');
+  assert(/中文标签铁律/.test(code), 'STYLE_SPEC 应含中文标签铁律(禁英文字段名标签)');
+});
+
 test('源 · 配图中文图注（吕老师：配图有概要又怕乱码）→ AI 输出 imageCaption + Canvas 真字体叠加', () => {
   // AI 输出多了 imageCaption 字段
   const pd = fs.readFileSync(path.resolve(__dirname, '..', 'prompts', 'ppt-page-detail.md'), 'utf8');
