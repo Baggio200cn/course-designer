@@ -2544,6 +2544,16 @@ test('源 · PPT 配图提示词老师可编辑：不把规则烧进 imagePrompt
   assert(/forceRegenerate = \(page\.pageType === '封面'[\s\S]{0,90}_userScene\.length < 12/.test(app), '封面/路线图强制清空必须条件化(老师有自定义≥12字则不清空)');
 });
 
+test('行为 · 簇A-2 图片候选选优（Codex⑤：乱码否决+评分选优，替代选最后一张）', () => {
+  const sel = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'image-candidate-selector.service.js'));
+  const r = sel.selfCheck();
+  assert(r.passed === r.total && r.total >= 4, `selector selfCheck 应全过，实际 ${r.passed}/${r.total}`);
+  // runtime 已接入选优、不再无脑选最后一张
+  const rt = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'runtime.js'), 'utf8');
+  assert(/image-candidate-selector/.test(rt) && /selectBestCandidate/.test(rt), 'runtime 应接入候选选优');
+  assert(/visionSelect/.test(rt), 'runtime 应支持 visionSelect 开关(默认纯选择,开则Vision打分)');
+});
+
 test('源 · 簇A 文档型页强制代码渲染（吕老师bug1：证书/数据/表格类不走文生图防乱码）', () => {
   const pp = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'script', 'ppt-pipeline-v2.js'), 'utf8');
   assert(/DOC_SUBJECT_RE/.test(pp), 'ppt-pipeline-v2 应有文档型主题检测 DOC_SUBJECT_RE');

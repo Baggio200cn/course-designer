@@ -983,7 +983,24 @@ function createV2Runtime(deps = {}) {
             throw new Error(failed.join('；') || 'No image candidates generated');
           }
 
-          const selected = successResults[successResults.length - 1];
+          // 簇A-2（Codex审计⑤）：候选选优替代"选最后一张"。
+          //   默认：纯选择取构图A(第一张主构图)，零额外开销；
+          //   payload.visionSelect===true：Vision 给每候选打分(乱码/水印/相关性)选最优，乱码一票否决。
+          //   best-effort：任何失败都回退到原"最后一张"，绝不阻断生成。
+          let selected = successResults[successResults.length - 1];
+          try {
+            const candSelector = require('../services/image-candidate-selector.service');
+            let scores;
+            if (payload.visionSelect === true) {
+              const { ArkCourseClient } = require('../api/ark-course-client');
+              scores = await candSelector.garbleScoreCandidates(successResults, { db, ArkClient: ArkCourseClient, fs: require('fs') });
+            }
+            const pick = candSelector.selectBestCandidate(successResults, scores);
+            if (pick && pick.candidate) selected = pick.candidate;
+            if (pick && pick.allGarbled) console.warn(`[v2:ppt候选选优] ⚠ P${page.pageNumber || '?'} 全部候选疑似乱码，已选最优但建议人工复核/重试`);
+          } catch (e) {
+            console.warn('[v2:ppt候选选优] 选优失败，回退默认候选：', e.message);
+          }
           const outlineArtifact = resolveArtifactByRefOrLatest(notebookId, 'pptOutlineId', 'ppt_outline', 'ppt');
           const existing = findPptPageImageArtifact(notebookId, page.id);
           const imageArtifactPatch = {
