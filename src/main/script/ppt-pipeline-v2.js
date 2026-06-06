@@ -26,6 +26,8 @@
 
 const fs = require('fs');
 const path = require('path');
+// 吕老师视频0506 根治：内容图（思维导图/流程图/对比/卡片）走结构化数据→代码渲染，不走文生图
+const { isContentDiagram } = require('../services/diagram-renderer.service');
 
 const PROMPT_DIR = path.join(__dirname, '../../../prompts');
 
@@ -526,6 +528,11 @@ async function generateOnePageDetail({
     themeMode = defaultThemeModeFor(page.pageType, layoutType);
   }
 
+  // 吕老师视频0506 根治：内容图（mindmap/flowchart/compare/cards）→ 结构化数据走代码渲染。
+  //   有效 diagram 时强制清空 imagePrompt（不走文生图），由 diagram-renderer 出清晰中文图。
+  const diagram = (parsed.diagram && typeof parsed.diagram === 'object') ? parsed.diagram : null;
+  const hasDiagram = isContentDiagram(diagram);
+
   return {
     pageType: String(page.pageType || parsed.pageType),
     title: String(page.title || parsed.title).slice(0, 30),
@@ -535,7 +542,8 @@ async function generateOnePageDetail({
     dataPoint: String(parsed.dataPoint || '').slice(0, 80),
     caseExample: String(parsed.caseExample || '').slice(0, 100),
     interactionPrompt: String(parsed.interactionPrompt || '').slice(0, 80),
-    imagePrompt: String(parsed.imagePrompt || '').slice(0, 200),
+    imagePrompt: hasDiagram ? '' : String(parsed.imagePrompt || '').slice(0, 200),
+    diagram: hasDiagram ? diagram : null,
     needImage: parsed.needImage !== false,
     // 双字段并存：sourceSection 兼容旧渲染 / sourceDesignSection 新流程权威字段
     sourceSection: sourceDesignSection,

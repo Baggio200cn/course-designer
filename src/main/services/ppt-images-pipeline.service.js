@@ -64,10 +64,13 @@ function pickCoverPage(pages) {
       || null;
 }
 
+// 吕老师视频0506：内容图(diagram)走代码渲染，imagePrompt 为空但仍需"出图"(渲染)，筛选要带上
+const { isContentDiagram } = require('./diagram-renderer.service');
+
 function pickContentPages(pages, coverPage) {
   return pages.filter(p =>
     p && p.id && p.id !== coverPage?.id
-    && p.imagePrompt && String(p.imagePrompt).trim()
+    && ((p.imagePrompt && String(p.imagePrompt).trim()) || isContentDiagram(p.diagram))
   );
 }
 
@@ -416,10 +419,11 @@ async function runPptImagesPipeline(input, deps = {}) {
   const allPages = pptArtifact.content.pptPages;
   const emit = typeof deps.emit === 'function' ? deps.emit : () => {};
 
-  // 跳过：已有 imagePath 的页面 + 无 imagePrompt 的页面
+  // 跳过：已有 imagePath 的页面 + 无 imagePrompt 且无内容图的页面
+  //   吕老师视频0506：内容图(diagram)imagePrompt 为空但需代码渲染，必须纳入待出图
   const pendingPages = allPages.filter(p =>
     p && !(p.imagePath || p.imageUrl)
-    && p.imagePrompt && String(p.imagePrompt).trim()
+    && ((p.imagePrompt && String(p.imagePrompt).trim()) || isContentDiagram(p.diagram))
   );
 
   if (pendingPages.length === 0) {

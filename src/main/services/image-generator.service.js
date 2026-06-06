@@ -241,6 +241,55 @@ class ImageGeneratorService {
       createdAt: new Date().toISOString()
     };
   }
+
+  /**
+   * 内容图渲染（吕老师视频0506 根治）：结构化 diagram 数据 → 真实字体 HTML/SVG → PNG。
+   *   不调文生图，中文 100% 清晰、零乱码。返回结构与 generateImage 对齐，便于 PPT 管线统一消费。
+   * @param {Object} p { diagram, renderHtmlToPngBuffer(注入Electron离屏渲染), notebookId, taskId, sceneType }
+   */
+  async renderDiagram({ diagram, renderHtmlToPngBuffer, notebookId, taskId, sceneType = 'ppt' }) {
+    if (typeof renderHtmlToPngBuffer !== 'function') {
+      throw new Error('renderDiagram: 未注入 renderHtmlToPngBuffer（Electron 离屏渲染），无法渲染内容图');
+    }
+    const { buildDiagramHtml } = require('./diagram-renderer.service');
+    const html = buildDiagramHtml(diagram);
+    const pngBuffer = await renderHtmlToPngBuffer(html, 1280, 840);
+    const saved = await this.saveImageToDisk({
+      imageBase64: Buffer.from(pngBuffer).toString('base64'),
+      prompt: `[内容图] ${diagram?.title || diagram?.center || diagram?.diagramType || ''}`,
+      model: 'diagram-render',
+      sceneType
+    });
+    const resource = saved.filePath
+      ? (() => {
+        const stat = fs.statSync(saved.filePath);
+        return this.db.createResource({
+          notebookId: notebookId || null,
+          originalName: path.basename(saved.filePath),
+          name: path.basename(saved.filePath),
+          sourcePath: null,
+          storagePath: saved.filePath,
+          type: 'image',
+          size: stat.size,
+          tags: ['代码渲染', '内容图', String(diagram?.diagramType || 'diagram')],
+          stage: 'ppt',
+          category: '内容图'
+        });
+      })()
+      : null;
+    return {
+      taskId,
+      model: 'diagram-render',
+      sceneType,
+      promptFinal: `[内容图渲染:${diagram?.diagramType || 'diagram'}]`,
+      imagePath: saved.filePath || '',
+      imageUrl: null,
+      resourceId: resource?.id || null,
+      downloadError: saved.downloadError || null,
+      isDiagram: true,
+      createdAt: new Date().toISOString()
+    };
+  }
 }
 
 module.exports = {

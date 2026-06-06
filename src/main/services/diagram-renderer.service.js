@@ -1,0 +1,192 @@
+/**
+ * diagram-renderer.service.js — 内容图"结构化数据 → 真实字体 HTML/SVG"渲染器
+ *
+ * 背景（吕老师视频0506 根治）：文生图（seedream）画"图里带中文"的内容图（思维导图/流程图/
+ *   知识结构/信息图/对比表）必出乱码假字。根治方案：内容图不走文生图，改"结构化数据 → 代码渲染
+ *   （真实字体）→ 图片"。本模块只产出【自包含 HTML】（思维导图/流程图用内联 SVG），
+ *   再交给 app 的 renderHtmlToPngBuffer（Electron 离屏 Chromium 真实字体）渲成 PNG，中文 100% 清晰。
+ *
+ * 入口：buildDiagramHtml(diagram) -> string(完整 HTML 文档)
+ *   diagram = {
+ *     diagramType: 'mindmap' | 'flowchart' | 'hierarchy' | 'compare' | 'cards',
+ *     title?: string,
+ *     // mindmap / hierarchy：
+ *     center?: string, branches?: [{ label, children?: string[] }],
+ *     // flowchart：
+ *     steps?: [{ title, desc? }],
+ *     // compare：
+ *     columns?: [{ header, points: string[] }],
+ *     // cards：
+ *     cards?: [{ title, points: string[] }],
+ *     accentColor?: string
+ *   }
+ */
+'use strict';
+
+const FONT = '"Microsoft YaHei","PingFang SC","Source Han Sans SC",sans-serif';
+const PALETTE = ['#2b5876', '#3a8891', '#c0392b', '#8e44ad', '#16a085', '#d35400', '#2980b9'];
+
+function esc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+function clip(s, n) {
+  const t = String(s == null ? '' : s).trim();
+  return t.length > n ? t.slice(0, n - 1) + '…' : t;
+}
+function wrapText(s, perLine) {
+  // 按字符宽度软折行（中文按 perLine 字一行）
+  const t = String(s == null ? '' : s).trim();
+  const lines = [];
+  for (let i = 0; i < t.length; i += perLine) lines.push(t.slice(i, i + perLine));
+  return lines.length ? lines : [''];
+}
+
+function htmlDoc(bodyInner, accent) {
+  const a = /^#[0-9a-fA-F]{6}$/.test(String(accent || '')) ? accent : '#2b5876';
+  return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><style>
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{font-family:${FONT};background:#ffffff;color:#1f2937;width:1280px;padding:28px 32px;}
+  .dttl{font-size:26px;font-weight:800;color:${a};margin-bottom:6px;}
+  .dband{width:64px;height:4px;background:${a};border-radius:2px;margin-bottom:18px;}
+  </style></head><body>${bodyInner}</body></html>`;
+}
+
+/* ── 思维导图（横向，中心→分支→子节点，SVG 真实字体）── */
+function mindmapBody({ title, center, branches = [], accentColor }) {
+  const list = (Array.isArray(branches) ? branches : []).slice(0, 7);
+  const n = Math.max(1, list.length);
+  const bandH = 132;
+  const padTop = 24;
+  const H = padTop * 2 + n * bandH;
+  const W = 1216;
+  const cx0 = 24, cxW = 240, ccy = H / 2;          // 中心节点
+  const bx0 = 430, bxW = 240;                       // 分支节点
+  const chx0 = 720, chW = 470;                      // 子节点区
+
+  const parts = [];
+  parts.push(`<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" font-family='${FONT}'>`);
+  // 中心节点
+  const a = /^#[0-9a-fA-F]{6}$/.test(String(accentColor || '')) ? accentColor : PALETTE[0];
+  parts.push(`<rect x="${cx0}" y="${ccy - 46}" width="${cxW}" height="92" rx="14" fill="${a}"/>`);
+  wrapText(clip(center || title || '核心', 16), 8).slice(0, 2).forEach((ln, i, arr) => {
+    const yy = ccy + (i - (arr.length - 1) / 2) * 26 + 7;
+    parts.push(`<text x="${cx0 + cxW / 2}" y="${yy}" fill="#fff" font-size="20" font-weight="700" text-anchor="middle">${esc(ln)}</text>`);
+  });
+  // 分支 + 连线 + 子节点
+  list.forEach((b, i) => {
+    const color = PALETTE[i % PALETTE.length];
+    const by = padTop + i * bandH + bandH / 2;
+    // 连线：中心右缘 → 分支左缘（三次贝塞尔）
+    const x1 = cx0 + cxW, y1 = ccy, x2 = bx0, y2 = by;
+    const mx = (x1 + x2) / 2;
+    parts.push(`<path d="M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}" stroke="${color}" stroke-width="2.5" fill="none" opacity="0.7"/>`);
+    // 分支节点
+    parts.push(`<rect x="${bx0}" y="${by - 28}" width="${bxW}" height="56" rx="10" fill="#f8fafc" stroke="${color}" stroke-width="2"/>`);
+    parts.push(`<text x="${bx0 + 16}" y="${by + 7}" fill="${color}" font-size="18" font-weight="700">${esc(clip(b.label, 12))}</text>`);
+    // 子节点（竖排小条）
+    const kids = (Array.isArray(b.children) ? b.children : []).slice(0, 3);
+    const kh = 30, gap = 8;
+    const totalH = kids.length * kh + (kids.length - 1) * gap;
+    kids.forEach((c, j) => {
+      const ky = by - totalH / 2 + j * (kh + gap) + kh / 2;
+      // 短连线 分支右缘 → 子条左缘
+      parts.push(`<line x1="${bx0 + bxW}" y1="${by}" x2="${chx0}" y2="${ky}" stroke="${color}" stroke-width="1.5" opacity="0.5"/>`);
+      parts.push(`<rect x="${chx0}" y="${ky - kh / 2}" width="${chW}" height="${kh}" rx="7" fill="#fff" stroke="#cbd5e1" stroke-width="1"/>`);
+      parts.push(`<circle cx="${chx0 + 12}" cy="${ky}" r="3.5" fill="${color}"/>`);
+      parts.push(`<text x="${chx0 + 24}" y="${ky + 5}" fill="#334155" font-size="14.5">${esc(clip(c, 30))}</text>`);
+    });
+  });
+  parts.push(`</svg>`);
+  const ttl = title ? `<div class="dttl">${esc(clip(title, 30))}</div><div class="dband"></div>` : '';
+  return ttl + parts.join('');
+}
+
+/* ── 流程图（纵向步骤 + 箭头，SVG）── */
+function flowchartBody({ title, steps = [], accentColor }) {
+  const list = (Array.isArray(steps) ? steps : []).slice(0, 8);
+  const a = /^#[0-9a-fA-F]{6}$/.test(String(accentColor || '')) ? accentColor : PALETTE[1];
+  const boxW = 760, boxH = 76, gap = 34, x0 = (1216 - boxW) / 2;
+  const H = 24 + list.length * (boxH + gap);
+  const parts = [`<svg width="1216" height="${Math.max(120, H)}" viewBox="0 0 1216 ${Math.max(120, H)}" xmlns="http://www.w3.org/2000/svg" font-family='${FONT}'>`];
+  list.forEach((s, i) => {
+    const y = 12 + i * (boxH + gap);
+    parts.push(`<rect x="${x0}" y="${y}" width="${boxW}" height="${boxH}" rx="12" fill="#f8fafc" stroke="${a}" stroke-width="2"/>`);
+    parts.push(`<circle cx="${x0 + 34}" cy="${y + boxH / 2}" r="20" fill="${a}"/>`);
+    parts.push(`<text x="${x0 + 34}" y="${y + boxH / 2 + 7}" fill="#fff" font-size="20" font-weight="800" text-anchor="middle">${i + 1}</text>`);
+    parts.push(`<text x="${x0 + 70}" y="${y + (s.desc ? 30 : boxH / 2 + 7)}" fill="#0f172a" font-size="18" font-weight="700">${esc(clip(s.title || s, 26))}</text>`);
+    if (s.desc) parts.push(`<text x="${x0 + 70}" y="${y + 54}" fill="#64748b" font-size="14">${esc(clip(s.desc, 42))}</text>`);
+    if (i < list.length - 1) {
+      const ay = y + boxH, ay2 = y + boxH + gap;
+      parts.push(`<line x1="608" y1="${ay}" x2="608" y2="${ay2 - 6}" stroke="${a}" stroke-width="2.5"/>`);
+      parts.push(`<path d="M608,${ay2} l-6,-10 l12,0 z" fill="${a}"/>`);
+    }
+  });
+  parts.push(`</svg>`);
+  const ttl = title ? `<div class="dttl">${esc(clip(title, 30))}</div><div class="dband"></div>` : '';
+  return ttl + parts.join('');
+}
+
+/* ── 对比表（2-3 列，HTML）── */
+function compareBody({ title, columns = [], accentColor }) {
+  const cols = (Array.isArray(columns) ? columns : []).slice(0, 3);
+  const a = /^#[0-9a-fA-F]{6}$/.test(String(accentColor || '')) ? accentColor : PALETTE[0];
+  const colHtml = cols.map((c, i) => {
+    const color = PALETTE[i % PALETTE.length];
+    const pts = (Array.isArray(c.points) ? c.points : []).slice(0, 6)
+      .map((p) => `<li style="margin:7px 0;line-height:1.5;color:#334155;font-size:15px;">${esc(clip(p, 40))}</li>`).join('');
+    return `<div style="flex:1;border:2px solid ${color};border-radius:12px;overflow:hidden;">
+      <div style="background:${color};color:#fff;font-size:18px;font-weight:700;padding:12px 16px;text-align:center;">${esc(clip(c.header, 18))}</div>
+      <ul style="list-style:none;padding:14px 18px;">${pts}</ul></div>`;
+  }).join('');
+  const ttl = title ? `<div class="dttl">${esc(clip(title, 30))}</div><div class="dband"></div>` : '';
+  return `${ttl}<div style="display:flex;gap:18px;">${colHtml}</div>`;
+}
+
+/* ── 卡片网格（信息图风格，HTML）── */
+function cardsBody({ title, cards = [], accentColor }) {
+  const list = (Array.isArray(cards) ? cards : []).slice(0, 6);
+  const cardHtml = list.map((c, i) => {
+    const color = PALETTE[i % PALETTE.length];
+    const letter = String.fromCharCode(65 + i);
+    const pts = (Array.isArray(c.points) ? c.points : []).slice(0, 4)
+      .map((p) => `<li style="margin:5px 0;line-height:1.5;color:#334155;font-size:14px;">${esc(clip(p, 34))}</li>`).join('');
+    return `<div style="border:1px solid #e2e8f0;border-left:5px solid ${color};border-radius:10px;padding:14px 16px;background:#fff;">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
+        <span style="font-size:26px;font-weight:800;color:${color};">${letter}</span>
+        <span style="font-size:17px;font-weight:700;color:#0f172a;">${esc(clip(c.title, 16))}</span></div>
+      <ul style="list-style:none;padding-left:36px;">${pts}</ul></div>`;
+  }).join('');
+  const ttl = title ? `<div class="dttl">${esc(clip(title, 30))}</div><div class="dband"></div>` : '';
+  return `${ttl}<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">${cardHtml}</div>`;
+}
+
+const NORMALIZE_TYPE = { mindmap: 'mindmap', 'mind-map': 'mindmap', hierarchy: 'mindmap', tree: 'mindmap', flowchart: 'flowchart', flow: 'flowchart', process: 'flowchart', compare: 'compare', comparison: 'compare', cards: 'cards', card: 'cards', infographic: 'cards', grid: 'cards' };
+
+function buildDiagramHtml(diagram) {
+  const d = diagram && typeof diagram === 'object' ? diagram : {};
+  const type = NORMALIZE_TYPE[String(d.diagramType || '').toLowerCase()] || 'cards';
+  let body;
+  if (type === 'mindmap') body = mindmapBody(d);
+  else if (type === 'flowchart') body = flowchartBody(d);
+  else if (type === 'compare') body = compareBody(d);
+  else body = cardsBody(d);
+  return htmlDoc(body, d.accentColor);
+}
+
+/** 判断一个 page/diagram 是否为"内容图"（应走渲染器而非文生图）*/
+function isContentDiagram(diagram) {
+  if (!diagram || typeof diagram !== 'object') return false;
+  const t = NORMALIZE_TYPE[String(diagram.diagramType || '').toLowerCase()];
+  if (!t) return false;
+  // 必须有实际结构化数据，否则不算
+  return Boolean(
+    (Array.isArray(diagram.branches) && diagram.branches.length) ||
+    (Array.isArray(diagram.steps) && diagram.steps.length) ||
+    (Array.isArray(diagram.columns) && diagram.columns.length) ||
+    (Array.isArray(diagram.cards) && diagram.cards.length)
+  );
+}
+
+module.exports = { buildDiagramHtml, isContentDiagram, NORMALIZE_TYPE };

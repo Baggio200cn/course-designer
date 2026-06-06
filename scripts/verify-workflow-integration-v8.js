@@ -2537,6 +2537,24 @@ test('源 · prompts/ppt-page-detail.md imagePrompt 铁律：纯画面禁文字/
   assert(/严禁词[\s\S]{0,120}思维导图/.test(md), '严禁词清单应含"思维导图"');
   // 不得再教 AI 画图表/数据可视化（旧坏示例）
   assert(!/就要画["「]?柱状图/.test(md), '不得再教 AI"标题是薪资分析就要画柱状图"（会出乱码）');
+  // 新增：必须有内容图(diagram)输出 schema + 决策规则
+  assert(/diagramType/.test(md) && /mindmap/.test(md), 'imagePrompt schema 应含 diagram(diagramType/mindmap)结构化输出');
+});
+
+test('行为 · 内容图代码渲染（吕老师视频0506：思维导图/流程图真实字体零乱码）', () => {
+  const d = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'diagram-renderer.service.js'));
+  const html = d.buildDiagramHtml({ diagramType: 'mindmap', center: '门店陈列核心逻辑', branches: [{ label: '视觉吸引', children: ['黄金视线区'] }] });
+  // 真实中文文字进入 HTML（按真实字体渲染，物理上不可能乱码）
+  assert(/门店陈列核心逻辑/.test(html) && /视觉吸引/.test(html) && /黄金视线区/.test(html), '内容图 HTML 必须含真实中文文字');
+  assert(/<svg/.test(html), 'mindmap 应渲染为 SVG（真实字体），不是文生图');
+  // isContentDiagram 判定：有效内容图 → true；无数据/null → false（决定走渲染器还是文生图）
+  assert(d.isContentDiagram({ diagramType: 'flowchart', steps: [{ title: '步骤1' }] }) === true, '有效 flowchart 应判为内容图');
+  assert(d.isContentDiagram({ diagramType: null }) === false && d.isContentDiagram(null) === false, 'null/无数据不应判为内容图(应走文生图实景插图)');
+  // 流程图 / 对比 / 卡片 也能渲染（不抛错）
+  ['flowchart', 'compare', 'cards'].forEach((t) => {
+    const h = d.buildDiagramHtml({ diagramType: t, steps: [{ title: '步' }], columns: [{ header: 'A', points: ['x'] }], cards: [{ title: 'A', points: ['x'] }] });
+    assert(typeof h === 'string' && h.length > 100, `${t} 应能渲染出 HTML`);
+  });
 });
 
 test('源 · prompts/schedule.md 加章节列铁律(每行必填/只放编号/唯一) + 方法论主线 + 样例不留空', () => {

@@ -9,6 +9,8 @@ const { resolveConflict, CONFLICT_TYPE } = require('../agent/conflict-policy');
 // 老师反馈（2026-05-31 二轮）：从讲稿正文兜底解析"第N节·主题"，确保每节讲稿有节次+主题
 //   （否则单节显示"第1节·未命名"、测验主题兜底失效、无法出题）
 const { parseLessonMetaFromScript } = require('../services/lecture-importer.service');
+// 吕老师视频0506 根治：内容图（思维导图/流程图/对比/卡片）走结构化数据→代码渲染，不走文生图
+const { isContentDiagram } = require('../services/diagram-renderer.service');
 
 // 老师反馈(2026-06-01)：app 内生成的讲稿正文无"第N节·主题·课堂讲稿"标题 → parseLessonMetaFromScript 取不到主题
 //   → metadata.topic 空 → 下游显示"第N节·未命名"。兜底：从进度表对应节次的教学内容取主题（每节进度表都有 content）。
@@ -33,6 +35,7 @@ function createV2Runtime(deps = {}) {
     db,
     imageGeneratorService,
     imageVersionService,
+    renderHtmlToPngBuffer,   // 吕老师视频0506：内容图代码渲染（HTML/SVG→PNG）用，index.js 注入
     helpers = {},
     constants = {}
   } = deps;
@@ -918,7 +921,27 @@ function createV2Runtime(deps = {}) {
           const successResults = [];
           const failed = [];
 
-          for (let i = 0; i < variantHints.length; i += 1) {
+          // 吕老师视频0506 根治：内容图（有结构化 diagram 数据）→ 代码渲染清晰中文，跳过文生图（seedream）
+          if (isContentDiagram(page.diagram) && typeof imageGeneratorService.renderDiagram === 'function') {
+            try {
+              const rendered = await imageGeneratorService.renderDiagram({
+                diagram: page.diagram, renderHtmlToPngBuffer, notebookId, taskId, sceneType: 'ppt'
+              });
+              const version = imageVersionService.createImageVersion(rendered.taskId, rendered.promptFinal, {
+                model: rendered.model, sceneType: rendered.sceneType, imagePath: rendered.imagePath,
+                imageUrl: rendered.imageUrl, resourceId: rendered.resourceId, status: 'generated'
+              });
+              if (rendered.resourceId) {
+                try { db.addResourceTags(rendered.resourceId, [`课程:${courseName}`, `页面:P${page.pageNumber || ''}-${page.title || ''}`, `页型:${page.pageType || ''}`, '阶段:ppt', '用途:内容图(代码渲染)']); } catch {}
+              }
+              successResults.push({ ...rendered, version });
+            } catch (error) {
+              failed.push(`内容图渲染失败：${getErrorMessage(error)}`);
+            }
+          }
+
+          // 仅当不是内容图（无渲染结果）才走文生图候选（实景插图）
+          if (!successResults.length) for (let i = 0; i < variantHints.length; i += 1) {
             try {
               const generated = await imageGeneratorService.generateImage({
                 promptFinal: `${promptLocked}\n${variantHints[i]}`,
