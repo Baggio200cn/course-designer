@@ -38,9 +38,17 @@ function register(ipcMain, getDeps) {
       // 取上游 PPT artifact（已 confirmed）作为参考
       let pptOutline = null;
       const allArtifacts = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId }) : [];
-      const confirmedPpt = allArtifacts
-        .filter((a) => a.type === 'ppt_outline' && a.stage === 'ppt' && a.confirmed)
-        .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
+      // 簇B-1：传了 lessonNumber → 按本节取 PPT（批量多节不错位）；没传 → 保持取最新（向后兼容）
+      const _ln = Number(payload.lessonNumber) || Number(payload.lessonMeta && payload.lessonMeta.lessonNumber) || null;
+      let confirmedPpt;
+      if (_ln) {
+        const { pickLatestArtifactByLesson } = require('../../v2/artifact-lesson');
+        confirmedPpt = pickLatestArtifactByLesson(allArtifacts.filter((a) => a && a.confirmed), 'ppt_outline', 'ppt', _ln);
+      } else {
+        confirmedPpt = allArtifacts
+          .filter((a) => a.type === 'ppt_outline' && a.stage === 'ppt' && a.confirmed)
+          .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
+      }
       if (confirmedPpt?.content) pptOutline = confirmedPpt.content;
 
       const config = resolveProviderConfig({ payload, db });

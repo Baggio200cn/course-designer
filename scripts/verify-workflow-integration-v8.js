@@ -2544,6 +2544,27 @@ test('源 · PPT 配图提示词老师可编辑：不把规则烧进 imagePrompt
   assert(/forceRegenerate = \(page\.pageType === '封面'[\s\S]{0,90}_userScene\.length < 12/.test(app), '封面/路线图强制清空必须条件化(老师有自定义≥12字则不清空)');
 });
 
+test('行为 · 簇B-1 讲稿/视频按节取源（吕老师批量bug：36个PPT后下游不错位）', () => {
+  const { pickLatestArtifactByLesson } = require(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'artifact-lesson.js'));
+  const items = [
+    { type: 'ppt_outline', stage: 'ppt', metadata: { lessonNumber: 1 }, content: 'PPT-课1', updatedAt: '2026-06-01' },
+    { type: 'ppt_outline', stage: 'ppt', metadata: { lessonNumber: 2 }, content: 'PPT-课2', updatedAt: '2026-06-02' },
+    { type: 'ppt_outline', stage: 'ppt', metadata: { lessonNumber: 3 }, content: 'PPT-课3', updatedAt: '2026-06-03' },
+  ];
+  // 取第1节得课1（不是最新课3）—— 这是批量bug的根治
+  assert(pickLatestArtifactByLesson(items, 'ppt_outline', 'ppt', 1)?.content === 'PPT-课1', '按节取应得本节(课1)非最新(课3)');
+  assert(pickLatestArtifactByLesson(items, 'ppt_outline', 'ppt', 2)?.content === 'PPT-课2', '取第2节得课2');
+  // 向后兼容：无节次标注老数据 → 回退最新
+  const old = [{ type: 'ppt_outline', stage: 'ppt', content: '老PPT', updatedAt: '2026-05-01' }];
+  assert(pickLatestArtifactByLesson(old, 'ppt_outline', 'ppt', 1)?.content === '老PPT', '老数据无节次应回退最新(向后兼容)');
+  // 讲稿生成已改按节取源（不再 pickLatestPptOutline）
+  const lh = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'lesson.handlers.js'), 'utf8');
+  assert(/pickPptForLesson/.test(lh) && /pickDesignForLesson/.test(lh), '讲稿生成应按节取 design/ppt');
+  // 微课已支持按节取（传 lessonNumber 时）
+  const mv = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'micro-video.handlers.js'), 'utf8');
+  assert(/pickLatestArtifactByLesson/.test(mv), '微课应支持按节取 PPT');
+});
+
 test('行为 · 簇E checklist 专属页型 + 内容图嵌pptx链路（第1节安全清单/考核表代码渲染）', () => {
   const d = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'diagram-renderer.service.js'));
   // checklist 渲染真实中文 + 识别为内容图

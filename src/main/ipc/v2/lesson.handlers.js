@@ -27,7 +27,20 @@ const { dialog } = require('electron');
 const { exportLectureWord } = require('../../export/word');
 const { resolveProviderConfig, createAiClientByConfig } = require('../../api/provider-config');
 // v4.3.3 codex 复审（2026-05-31）：去重/显示节次都用多来源解析，兼容导入讲稿（无 metadata.lessonNumber）
-const { getArtifactLessonNumber } = require('../../v2/artifact-lesson');
+const { getArtifactLessonNumber, pickLatestArtifactByLesson } = require('../../v2/artifact-lesson');
+
+// 簇B-1（2026-06 吕老师批量bug）：讲稿生成的源 design/ppt **按本节取**，不再取最新。
+//   修法：复用 quiz/homework 已用的 pickLatestArtifactByLesson（含三级兜底：精确匹配→
+//   无任何节次标注则回退最新(向后兼容单节/老数据)→有标注但不匹配返回 null）。
+//   根治"批量做36个PPT后，讲稿只拿到最新一节PPT、课1-35讲稿错位"。
+function pickDesignForLesson(items, lessonNumber) {
+  const confirmedOnly = (Array.isArray(items) ? items : []).filter((a) => a && a.confirmed);
+  const a = pickLatestArtifactByLesson(confirmedOnly, 'design_doc', 'design', lessonNumber);
+  return a ? a.content : null;
+}
+function pickPptForLesson(items, lessonNumber) {
+  return pickLatestArtifactByLesson(items, 'ppt_outline', 'ppt', lessonNumber);
+}
 // Phase-9（2026-05-10）：接入 B 方案阶段 1 的完整质量链路
 //   - generateWithRetry：3 次自动重试 + 质量反馈注入（formal.builder fragment 9/10：五段式 + 课时连贯）
 //   - reviewAndRevise：9 维度审核（含 referenceFusionDepth / fiveStepTransform / timelineConsistency）+ 自动修订
@@ -621,10 +634,12 @@ function register(ipcMain, getDeps) {
       }
 
       const allArtifacts = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId }) : [];
-      const designData = pickConfirmedDesign(allArtifacts);
+      // 簇B-1：按本节取 design/ppt（不再取最新），支持批量做多节 PPT 后逐节生成讲稿不错位
+      const _ln = lessonMeta.lessonNumber;
+      const designData = pickDesignForLesson(allArtifacts, _ln) || pickConfirmedDesign(allArtifacts);
       const scheduleData = pickConfirmedSchedule(allArtifacts);
-      // D6.1（2026-05-18）：拉 PPT outline 作为讲稿主骨架（权重最高）
-      const pptOutline = pickLatestPptOutline(allArtifacts);
+      // D6.1（2026-05-18）：拉 PPT outline 作为讲稿主骨架（权重最高）。簇B-1：按本节取。
+      const pptOutline = pickPptForLesson(allArtifacts, _ln);
 
       const lessonHours = (Number(lessonMeta.theoryHours) || 0) + (Number(lessonMeta.practiceHours) || 0);
       if (lessonHours <= 0) {
@@ -795,7 +810,8 @@ function register(ipcMain, getDeps) {
       }
 
       const allArtifacts = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId }) : [];
-      const designData = pickConfirmedDesign(allArtifacts);
+      // 簇B-1：正式稿也按本节取 design（批量多节不错位）
+      const designData = pickDesignForLesson(allArtifacts, lessonMeta.lessonNumber) || pickConfirmedDesign(allArtifacts);
       const scheduleData = pickConfirmedSchedule(allArtifacts);
 
       const lessonHours = (Number(lessonMeta.theoryHours) || 0) + (Number(lessonMeta.practiceHours) || 0);
