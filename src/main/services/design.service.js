@@ -174,6 +174,32 @@ function normalizeDesign(parsed, ctx = {}) {
     };
   });
 
+  // 吕老师反馈(2026-06)：教学设计"逻辑闭环图"里 5 段环节用时加起来 ≠ 本节总时长（AI 各段独立估、不守恒）。
+  //   校正：解析 AI 各段用时(取区间中点)，按相对权重缩放到精确加总 = 本节总分钟数，末段吃余数保证恒等。
+  //   AI 没给有效数字时，用 5 段法标准百分比兜底(导入10/讲授25/实操40/反馈15/总结10)。
+  const _totalMin = Number(ctx.totalMin) || 0;
+  if (_totalMin > 0 && phases.length) {
+    const parseMin = (s) => {
+      const m = String(s || '').match(/(\d+)\s*[-~到至]?\s*(\d+)?/);
+      if (!m) return 0;
+      const a = Number(m[1]) || 0, b = Number(m[2]) || a;
+      return Math.round((a + b) / 2);
+    };
+    let raw = phases.map((p) => parseMin(p.duration));
+    let sumRaw = raw.reduce((s, x) => s + x, 0);
+    if (sumRaw <= 0) {
+      raw = [0.10, 0.25, 0.40, 0.15, 0.10].map((pct) => _totalMin * pct);
+      sumRaw = raw.reduce((s, x) => s + x, 0) || 1;
+    }
+    let acc = 0;
+    phases.forEach((p, i) => {
+      let m;
+      if (i === phases.length - 1) m = Math.max(1, _totalMin - acc);   // 末段吃余数 → 5 段精确加总 = 总分钟数
+      else { m = Math.max(1, Math.round(_totalMin * raw[i] / sumRaw)); acc += m; }
+      p.duration = `${m} 分钟`;
+    });
+  }
+
   const post = safe.postClass || {};
   const postClass = {
     homework: arr(post.homework, 6),
@@ -424,6 +450,8 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
     textbook: courseContext.textbook,
     // Phase-9.5：把节课元信息传给 normalize（无论 AI 是否输出，都以前端传入为准）
     lessonMeta,
+    // 吕老师反馈(2026-06)：逻辑闭环图"环节用时总数对不上"——把本节总分钟数传入，校正 5 段用时精确加总
+    totalMin,
   });
 
   // v4.3.3 Codex Round 10 P1.2：data.product 是新主路径 · design 保留作 legacy alias

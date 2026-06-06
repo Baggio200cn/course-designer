@@ -2557,6 +2557,22 @@ test('行为 · 内容图代码渲染（吕老师视频0506：思维导图/流�
   });
 });
 
+test('行为 · 教学设计 5 段环节用时精确加总到本节总时长（吕老师反馈：逻辑闭环图用时总数对不上）', () => {
+  const { _internal } = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'design.service.js'));
+  // AI 给的不守恒用时（18+45+80+30+20=193 ≠ 160），本节 4 学时 ×40 分钟 =160
+  const ai = { inClass: { phases: [
+    { phase: '启·导入新课', duration: '18 分钟' }, { phase: '授·知识讲授', duration: '40-50 分钟' },
+    { phase: '创·实操练习', duration: '80 分钟' }, { phase: '展·互查反馈', duration: '30 分钟' }, { phase: '拓·总结升华', duration: '20 分钟' }
+  ] } };
+  const r = _internal.normalizeDesign(ai, { totalMin: 160, lessonMeta: { totalHours: 4 } });
+  const sum = r.inClass.phases.reduce((s, p) => s + (parseInt(p.duration, 10) || 0), 0);
+  assert(sum === 160, `5 段环节用时必须精确加总到本节总时长 160，实际 ${sum}`);
+  assert(r.inClass.phases.every((p) => /^\d+ 分钟$/.test(p.duration)), '每段用时应为"N 分钟"整数');
+  // 无 totalMin 时不强改（保持 AI 原值，向后兼容）
+  const r2 = _internal.normalizeDesign(ai, {});
+  assert(r2.inClass.phases[0].duration === '18 分钟', '无 totalMin 上下文时不应强改用时');
+});
+
 test('源 · prompts/schedule.md 加章节列铁律(每行必填/只放编号/唯一) + 方法论主线 + 样例不留空', () => {
   const md = fs.readFileSync(path.resolve(__dirname, '..', 'prompts', 'schedule.md'), 'utf8');
   assert(/章节列铁律/.test(md) && /绝不留空/.test(md), 'prompt 缺"每行必填章节、绝不留空"铁律');
