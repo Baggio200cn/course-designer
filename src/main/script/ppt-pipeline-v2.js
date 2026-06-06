@@ -550,6 +550,9 @@ async function generateOnePageDetail({
     caseExample: String(parsed.caseExample || '').slice(0, 100),
     interactionPrompt: String(parsed.interactionPrompt || '').slice(0, 80),
     imagePrompt: hasDiagram ? '' : String(parsed.imagePrompt || '').slice(0, 200),
+    // 2026-06 吕老师：配图底部中文图注（概要解释配图主题）。由 Canvas 真实字体叠加 → 零乱码，
+    //   图片本身仍守零文字铁律。AI 没给则留空，由合成层兜底为页标题。
+    imageCaption: String(parsed.imageCaption || '').slice(0, 24),
     diagram: hasDiagram ? diagram : null,
     needImage: parsed.needImage !== false,
     // 双字段并存：sourceSection 兼容旧渲染 / sourceDesignSection 新流程权威字段

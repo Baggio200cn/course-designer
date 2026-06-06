@@ -2544,6 +2544,22 @@ test('源 · PPT 配图提示词老师可编辑：不把规则烧进 imagePrompt
   assert(/forceRegenerate = \(page\.pageType === '封面'[\s\S]{0,90}_userScene\.length < 12/.test(app), '封面/路线图强制清空必须条件化(老师有自定义≥12字则不清空)');
 });
 
+test('源 · 配图中文图注（吕老师：配图有概要又怕乱码）→ AI 输出 imageCaption + Canvas 真字体叠加', () => {
+  // AI 输出多了 imageCaption 字段
+  const pd = fs.readFileSync(path.resolve(__dirname, '..', 'prompts', 'ppt-page-detail.md'), 'utf8');
+  assert(/imageCaption/.test(pd), 'ppt-page-detail.md 应输出 imageCaption（配图图注概要）');
+  assert(/不是让你在图里画字|真实文字层|叠加/.test(pd), 'imageCaption 说明应强调"程序叠加真字体，非让模型画字"（防乱码认知）');
+  // pipeline 解析透传 imageCaption
+  const pp = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'script', 'ppt-pipeline-v2.js'), 'utf8');
+  assert(/imageCaption:\s*String\(parsed\.imageCaption/.test(pp), 'ppt-pipeline-v2 应解析透传 imageCaption');
+  // Canvas 真字体叠加（非 seedream 画字）
+  const app = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'V2App.jsx'), 'utf8');
+  assert(/function _drawImageCaptionBar\s*\(/.test(app), 'V2App 应有 _drawImageCaptionBar（Canvas 真字体图注条）');
+  // 至少在杂志风 + guizang content 两处调用
+  const calls = (app.match(/_drawImageCaptionBar\s*\(\s*ctx\s*,\s*page\.imageCaption/g) || []).length;
+  assert(calls >= 2, `_drawImageCaptionBar 应至少在 2 个渲染器中调用，实际 ${calls}`);
+});
+
 test('源 · 杂志编排风模板 magazine_editorial（米底/红黑/粗衬线/编号卡片）+ 渲染器 + 分发', () => {
   for (const f of ['shared/v2-stage-helpers.js', 'renderer/src/v2/stage-helpers.js']) {
     const t = fs.readFileSync(path.resolve(__dirname, '..', 'src', ...f.split('/')), 'utf8');

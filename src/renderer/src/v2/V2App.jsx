@@ -484,6 +484,11 @@ function _renderGuizangContent(ctx, bgImg, page, template) {
   edgeGrad.addColorStop(1, `rgba(${pr},${pg},${pb},0)`);
   ctx.fillStyle = edgeGrad;
   ctx.fillRect(PANEL_W - 110, 0, 110, H);
+
+  // 12. 配图底部中文图注（吕老师需求：真实字体叠加右侧照片底部，零乱码）
+  if (page.imageCaption) {
+    _drawImageCaptionBar(ctx, page.imageCaption, PANEL_W, 0, W - PANEL_W, H, template?.accentColor || '#E91E8C');
+  }
 }
 
 /** 按宽度折行（中文友好，逐字符测量） */
@@ -512,6 +517,34 @@ function drawBgCoverRect(ctx, img, x, y, w, h) {
   ctx.clip();
   ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
   ctx.restore();
+}
+
+/**
+ * 配图底部中文图注条（2026-06 吕老师：配图里有中文概要又怕乱码）。
+ *   在给定图片矩形底部叠加「半透明渐变 + 红竖条 + 真实字体白字」。
+ *   文字 100% 由 Canvas 真实字体绘制 → 物理零乱码；图片本身仍守零文字铁律。
+ */
+function _drawImageCaptionBar(ctx, text, x, y, w, h, accent) {
+  const cap = String(text || '').trim();
+  if (!cap) return;
+  const SANS = '"PingFang SC","Microsoft YaHei","SimHei",sans-serif';
+  const barH = 78;
+  const by = y + h - barH;
+  const g = ctx.createLinearGradient(0, by, 0, y + h);
+  g.addColorStop(0, 'rgba(0,0,0,0)');
+  g.addColorStop(1, 'rgba(0,0,0,0.82)');
+  ctx.fillStyle = g; ctx.fillRect(x, by, w, barH);
+  const [ar, ag, ab] = hexToRgbArr(accent || '#C0392B');
+  ctx.fillStyle = `rgb(${ar},${ag},${ab})`;
+  ctx.fillRect(x + 18, y + h - 50, 5, 30);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = `700 26px ${SANS}`;
+  ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 4;
+  let t = cap;
+  while (ctx.measureText(t).width > w - 56 && t.length > 1) t = t.slice(0, -1);
+  if (t !== cap) t = t.slice(0, -1) + '…';
+  ctx.fillText(t, x + 34, y + h - 28);
+  ctx.shadowBlur = 0;
 }
 
 /**
@@ -544,7 +577,10 @@ function _renderMagazineSlide(ctx, bgImg, page, template) {
 
   // 3. 右侧配图框（黑边 + 角标 VISUAL）
   const imgW = Math.round(W * 0.40), imgX = W - imgW - M, imgY = M + 8, imgH = isHero ? H - 2 * M - 8 : 560;
-  if (bgImg) { drawBgCoverRect(ctx, bgImg, imgX, imgY, imgW, imgH); ctx.strokeStyle = ink; ctx.lineWidth = 3; ctx.strokeRect(imgX, imgY, imgW, imgH);
+  if (bgImg) { drawBgCoverRect(ctx, bgImg, imgX, imgY, imgW, imgH);
+    // 配图底部中文图注（吕老师需求：真实字体叠加，零乱码）
+    _drawImageCaptionBar(ctx, page.imageCaption, imgX, imgY, imgW, imgH, accent);
+    ctx.strokeStyle = ink; ctx.lineWidth = 3; ctx.strokeRect(imgX, imgY, imgW, imgH);
     ctx.fillStyle = '#111'; ctx.fillRect(imgX + imgW - 150, imgY, 150, 40); ctx.fillStyle = accent; ctx.font = `700 14px ${MONO}`; ctx.fillText('VISUAL', imgX + imgW - 134, imgY + 26); }
   const colW = (bgImg ? imgX : W - M) - M - 56;
 
