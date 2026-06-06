@@ -28,6 +28,7 @@ import {
   buildPptPagesFromLecture,
   buildPptTextFramework,
   ensurePptImagePromptForPage,
+  stripBakedImageSafety,
   getPptPageTaskId,
   videoPrompt
 } from './stage-helpers';
@@ -2320,8 +2321,11 @@ export default function V2App() {
         // 2026-05-16 v4.1.4 问题 2 修复：封面/路线图强制重生 imagePrompt
         //   旧版"一键生成"对所有页直接复用已有 imagePrompt → 改了 spec 也不生效
         //   修法：对封面/路线图清空 imagePrompt，强制走新版 guizang hero spec
-        const forceRegenerate = (page.pageType === '封面' || page.pageType === '路线图');
-        const pageForPrompt = forceRegenerate ? { ...page, imagePrompt: '' } : page;
+        // 吕老师反馈(2026-06)：封面/路线图旧逻辑无条件清空 imagePrompt → 老师改了又被模板覆盖("一改又回来")。
+        //   修法：仅当老师【没有】实质自定义提示词时才强制重生；老师有自定义(剥离规则后≥12字)则尊重，不清空。
+        const _userScene = stripBakedImageSafety(String(page.imagePrompt || '').trim());
+        const forceRegenerate = (page.pageType === '封面' || page.pageType === '路线图') && _userScene.length < 12;
+        const pageForPrompt = forceRegenerate ? { ...page, imagePrompt: '' } : { ...page, imagePrompt: _userScene };
         const normalizedPage = ensurePptImagePromptForPage(
           pageForPrompt,
           {

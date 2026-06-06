@@ -2531,6 +2531,19 @@ test('行为 · 出图强制禁文字（吕老师视频0506：思维导图/图�
   assert((r2.match(/严禁出现任何文字/g) || []).length === 1, '已含约束应幂等，不重复追加');
 });
 
+test('源 · PPT 配图提示词老师可编辑：不把规则烧进 imagePrompt 字段 + 封面不无条件清空（吕老师反馈：提示词改不了一改又回来）', () => {
+  const sh = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'stage-helpers.js'), 'utf8');
+  assert(/export function stripBakedImageSafety/.test(sh), '应提供 stripBakedImageSafety 剥离烧入规则');
+  const fnMatch = sh.match(/export function ensurePptImagePromptForPage[\s\S]*?\n}/);
+  assert(fnMatch, 'ensurePptImagePromptForPage 应存在');
+  // 不再"调用"把安全规则烧进可编辑字段的 enhanceAiImagePromptWithSafety(注释提及不算)
+  assert(!/enhanceAiImagePromptWithSafety\s*\(/.test(fnMatch[0]), 'ensurePptImagePromptForPage 不应再调用 enhanceAiImagePromptWithSafety(把规则烧进字段)');
+  assert(/stripBakedImageSafety/.test(fnMatch[0]), 'ensurePptImagePromptForPage 应用 stripBakedImageSafety 还原纯场景');
+  const app = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'V2App.jsx'), 'utf8');
+  // 封面/路线图强制清空必须条件化（老师有自定义则尊重）
+  assert(/forceRegenerate = \(page\.pageType === '封面'[\s\S]{0,90}_userScene\.length < 12/.test(app), '封面/路线图强制清空必须条件化(老师有自定义≥12字则不清空)');
+});
+
 test('源 · prompts/ppt-page-detail.md imagePrompt 铁律：纯画面禁文字/图表（吕老师视频0506）', () => {
   const md = fs.readFileSync(path.resolve(__dirname, '..', 'prompts', 'ppt-page-detail.md'), 'utf8');
   assert(/纯实景|纯插画/.test(md) && /严禁[\s\S]{0,40}文字/.test(md), 'imagePrompt 缺"纯画面/禁止文字"铁律');

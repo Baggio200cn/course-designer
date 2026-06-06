@@ -664,26 +664,35 @@ export function enhanceAiImagePromptWithSafety(aiPrompt, { courseSubject, aspect
   ].join('\n');
 }
 
+// 吕老师反馈(2026-06)：把旧逻辑烧进 imagePrompt 的"【本页主体场景】+ 规则块"剥离，还原老师的纯场景描述。
+//   安全约束由服务端兜底，编辑字段只保留场景，老师改了即生效、不再"一改又回来"。
+export function stripBakedImageSafety(prompt) {
+  let s = String(prompt || '').trim();
+  if (!s) return '';
+  if (s.includes('【本页主体场景】')) {
+    const m = s.match(/【本页主体场景】([\s\S]*?)(?:\n\s*\n|\n【|$)/);
+    if (m && m[1]) return m[1].trim();
+  }
+  // 截到第一个规则块之前（兼容没有【本页主体场景】头但仍含规则块的旧数据）
+  s = s.replace(/\n?\s*【(?:课程主题|构图|视觉风格|色彩方向|人物构图规则|零文字铁律|风格禁区)[\s\S]*$/m, '').trim();
+  return s;
+}
+
 export function ensurePptImagePromptForPage(page, { courseName, template, imageAspect, imageQuality }) {
   if (!page || !page.needImage) return page;
-  // 2026-05-16 v4.1.4 Q2-①：AI stage 2 输出的 imagePrompt 不再被丢弃
-  //   只要 imagePrompt 长度 ≥ 15 字（说明是真实的 AI 输出，不是空 / 占位），
-  //   就走"叠加安全约束"路径，保留 AI 的页面级具体场景描述
-  const aiPrompt = String(page.imagePrompt || '').trim();
-  if (aiPrompt.length >= 15) {
-    return {
-      ...page,
-      imagePrompt: enhanceAiImagePromptWithSafety(aiPrompt, {
-        courseSubject: courseName,
-        aspect: page.imageAspect || imageAspect,
-        template,
-      }),
-    };
+  // 吕老师反馈(2026-06)：老师"提示词改不了，一改又回来"。
+  //   真根因：旧逻辑(enhanceAiImagePromptWithSafety)把"人物构图/零文字铁律/风格禁区"等规则
+  //   **烧进了可编辑的 imagePrompt 字段**——老师看到一堆【...】规则、每次生成又被重烧 → 以为改不了。
+  //   安全约束已由【服务端 buildPptLockedPrompt + enforceNoTextInImage】兜底，客户端不再重复烧入。
+  //   修法：保持 imagePrompt = 老师的【干净场景描述】；若字段里已含旧烧入块，剥离还原成纯场景。
+  const aiPrompt = stripBakedImageSafety(String(page.imagePrompt || '').trim());
+  if (aiPrompt.length >= 12) {
+    return { ...page, imagePrompt: aiPrompt };
   }
-  // imagePrompt 为空或过短，走原有 buildPptPageImagePrompt fallback
+  // imagePrompt 为空或过短，走 buildPptPageImagePrompt 生成初始场景（同样剥离规则块，保持字段干净）
   return {
     ...page,
-    imagePrompt: buildPptPageImagePrompt({
+    imagePrompt: stripBakedImageSafety(buildPptPageImagePrompt({
       // Phase-9 修正（2026-05-10）：不传文字 ≠ 不传主题。
       //   旧实现"故意不传 pageTitle / contentPreview"导致同一 pageType 的所有页面拿到完全相同的输入，
       //   AI 自然给出毫无差别的"通用风格背景图"。
@@ -697,7 +706,7 @@ export function ensurePptImagePromptForPage(page, { courseName, template, imageA
       aspect: page.imageAspect || imageAspect,
       quality: page.imageQuality || imageQuality,
       courseSubject: courseName,
-    })
+    }))
   };
 }
 
