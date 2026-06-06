@@ -2544,6 +2544,20 @@ test('源 · PPT 配图提示词老师可编辑：不把规则烧进 imagePrompt
   assert(/forceRegenerate = \(page\.pageType === '封面'[\s\S]{0,90}_userScene\.length < 12/.test(app), '封面/路线图强制清空必须条件化(老师有自定义≥12字则不清空)');
 });
 
+test('源 · 簇B-3 多节批量面板 BatchLessonPanel 接入 PPT 阶段', () => {
+  const panel = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'BatchLessonPanel.jsx'), 'utf8');
+  assert(/runBatchSequential/.test(panel), 'BatchLessonPanel 应用 batch-runner 编排');
+  assert(/重试失败的|只重试失败/.test(panel), '应支持只重试失败项');
+  assert(/停止批量|abort/.test(panel) || /stop/.test(panel), '应支持停止批量');
+  // PptStage 已 import + 渲染面板
+  const ps = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'PptStage.jsx'), 'utf8');
+  assert(/import BatchLessonPanel/.test(ps) && /<BatchLessonPanel/.test(ps), 'PptStage 应渲染 BatchLessonPanel');
+  assert(/onBatchGenerateLesson/.test(ps), 'PptStage 应接 onBatchGenerateLesson');
+  // V2App 提供单节生成函数（不弹窗，按节 designId 生成大纲+确认）
+  const app = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'V2App.jsx'), 'utf8');
+  assert(/handleBatchGeneratePptLesson/.test(app), 'V2App 应提供 handleBatchGeneratePptLesson');
+});
+
 test('源 · 簇B-4 批量编排核心 batch-runner（顺序+退避+续跑+失败清单+abort）', () => {
   const br = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'batch-runner.js'), 'utf8');
   assert(/function runBatchSequential/.test(br), '应提供 runBatchSequential 顺序编排');

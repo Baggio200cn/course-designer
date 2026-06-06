@@ -1,5 +1,6 @@
 import React from 'react';
 import AssistantStatusAvatar from './AssistantStatusAvatar';
+import BatchLessonPanel from './BatchLessonPanel';   // 簇B-3：多节批量面板
 import { buildPptTextFramework, PPT_TEMPLATE_PRESETS } from './stage-helpers';
 // v4.3.3 新版 · PPT 网格最大化预览（老师反馈：视觉预览不能撑满）
 import { PreviewFullscreen, PreviewFullscreenToggle } from './PreviewFullscreen';
@@ -454,6 +455,7 @@ export default function PptStage({
   handleExportPpt,
   handleGenerateCurrentPageCandidates,
   handleBatchGenerateImages,
+  onBatchGenerateLesson,           // 簇B-3：单节生成函数（V2App 提供），有则显示多节批量面板
   batchProgress,
   dt,
   api,
@@ -1993,11 +1995,24 @@ export default function PptStage({
     );
   };
 
+  // 簇B-3：多节批量面板 —— 有 ≥2 个已确认教学设计且 V2App 提供了单节生成函数时显示
+  const _batchLessons = (Array.isArray(pptState.confirmedDesigns) ? pptState.confirmedDesigns : [])
+    .map((d) => ({
+      lessonNumber: Number(d.lessonNumber) || 0,
+      topic: d.topic || '',
+      done: Array.isArray(pptState.confirmedPptLessonNumbers) && pptState.confirmedPptLessonNumbers.includes(Number(d.lessonNumber)),
+    }))
+    .filter((l) => l.lessonNumber > 0)
+    .sort((a, b) => a.lessonNumber - b.lessonNumber);
+
   return (
     <div className="ppt-stage-root">
       {renderTopBar()}
       {renderPipelineProgress()}
       {renderProgressBar()}
+      {!editMode && typeof onBatchGenerateLesson === 'function' && _batchLessons.length >= 2 ? (
+        <BatchLessonPanel stageLabel="PPT课件" lessons={_batchLessons} generateOne={onBatchGenerateLesson} busy={busy || batchProgress.running} />
+      ) : null}
       {renderExternalReferences()}
       {editMode ? renderEditor() : renderGrid()}
       {/* P6 删除（2026-05-18）：renderExerciseModal 整段下线，动态练习移到 Step 5 独立 stage */}

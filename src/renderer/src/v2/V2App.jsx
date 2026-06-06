@@ -2231,6 +2231,42 @@ export default function V2App() {
     }
   };
 
+  // 簇B-3/B-4：单节 PPT 生成（不弹窗，供 BatchLessonPanel 批量循环用）。
+  //   按 lessonNumber 找已确认教学设计 → 生成大纲 → 确认（让下游可按节取源）。
+  //   注：批量只做"大纲+确认"（轻、可靠）；配图用「一键生成全部配图」单独批量（重）。
+  const handleBatchGeneratePptLesson = async (lesson) => {
+    try {
+      const ln = Number(lesson?.lessonNumber);
+      const design = (pptStateRef.current.confirmedDesigns || []).find((d) => Number(d.lessonNumber) === ln);
+      if (!design) return { ok: false, error: `第${ln}节无已确认教学设计` };
+      const planRes = await api.generatePptPlanV2({
+        notebookId: selectedNotebookId,
+        designId: design.designId,
+        courseName: selectedNotebook?.name || '课程',
+        modules: editorData.modules,
+        prevPages: [],
+        imageAspect: '16:9',
+        imageQuality: pptStateRef.current.imageQuality || 'medium',
+        templateKey: pptStateRef.current.templateKey || 'magazine_editorial',
+        mainAccentColor: pptStateRef.current.mainAccentColor || '',
+        imageStylePreset: pptStateRef.current.imageStylePreset || 'flat',
+        externalReferences: pptStateRef.current.externalReferences || [],
+      });
+      if (!planRes?.success) return { ok: false, error: planRes?.error || '大纲生成失败' };
+      const pages = arr(planRes.data?.pages?.length ? planRes.data.pages : planRes.data?.pptPages);
+      const confirmRes = await api.confirmPptStageV2({
+        notebookId: selectedNotebookId,
+        pptPages: pages,
+        templateKey: pptStateRef.current.templateKey || 'magazine_editorial',
+        lessonContext: { lessonNumber: design.lessonNumber, topic: design.topic, totalHours: design.totalHours },
+      });
+      if (!confirmRes?.success) return { ok: false, error: confirmRes?.error || '确认失败' };
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  };
+
   const handleGeneratePptPlan = async () => {
     // 2026-05-16 v4.2.0 Phase A'-8：design-first 优先
     //   ① pptState.targetDesignId（v4.2.0 新选择器）→ 后端走 design-first pipeline
@@ -3967,6 +4003,7 @@ export default function V2App() {
                 styleAnchor={styleAnchor}
                 handleConfirmCoverStyle={handleConfirmCoverStyle}
                 handleBatchGenerateImages={handleBatchGenerateImages}
+                onBatchGenerateLesson={handleBatchGeneratePptLesson}
                 batchProgress={batchProgress}
                 artifacts={pptArtifacts}
                 dt={dt}
