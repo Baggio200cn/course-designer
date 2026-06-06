@@ -87,6 +87,12 @@ function _serializeDesignDigest(designContent = {}, lessonMeta = {}) {
   if (designContent.ideologicalElements?.length) {
     lines.push(`思政元素：${designContent.ideologicalElements.join('；')}`);
   }
+  // 簇D（Codex审计②）：注入权威事实块（学时/考核），讲稿不得自由编造这些数字
+  try {
+    const { extractLessonFacts, buildFactsPromptBlock } = require('../services/lesson-facts.service');
+    const block = buildFactsPromptBlock(extractLessonFacts({ ...designContent, lessonMeta: lm }));
+    if (block) lines.push('', block);
+  } catch { /* facts 模块不可用则跳过 */ }
   return lines.join('\n');
 }
 

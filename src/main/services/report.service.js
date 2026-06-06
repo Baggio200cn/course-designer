@@ -353,6 +353,12 @@ async function generate({
       `教学难点：${(designData.difficulties || []).join(' / ') || '（无）'}`,
       `教学方法数量：${tmCount}`,
     ].join('\n'));
+    // 簇D（Codex审计②）：权威事实块（学时/考核）—— 报告不得自由编造这些数字
+    try {
+      const { extractLessonFacts, buildFactsPromptBlock } = require('./lesson-facts.service');
+      const block = buildFactsPromptBlock(extractLessonFacts(designData));
+      if (block) hintBlocks.push(block);
+    } catch { /* skip */ }
   }
 
   if (scheduleData) {

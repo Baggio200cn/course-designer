@@ -2544,6 +2544,20 @@ test('源 · PPT 配图提示词老师可编辑：不把规则烧进 imagePrompt
   assert(/forceRegenerate = \(page\.pageType === '封面'[\s\S]{0,90}_userScene\.length < 12/.test(app), '封面/路线图强制清空必须条件化(老师有自定义≥12字则不清空)');
 });
 
+test('行为 · 簇D lessonFacts 单一事实源（Codex②：学时/考核跨产物不一致根治）', () => {
+  const lf = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'lesson-facts.service.js'));
+  const r = lf.selfCheck();
+  assert(r.passed === r.total && r.total >= 6, `lesson-facts selfCheck 应全过，实际 ${r.passed}/${r.total}`);
+  // facts 块含禁编造提示
+  const block = lf.buildFactsPromptBlock(lf.extractLessonFacts({ lessonMeta: { totalHours: 2 }, assessment: [{ item: '课堂', weight: 30 }] }));
+  assert(/严禁改动|禁止.*编造/.test(block), 'facts 块应含禁编造提示');
+  // 讲稿 + 报告 已引用 facts
+  const lec = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'script', 'lecture-from-ppt-generator.js'), 'utf8');
+  assert(/buildFactsPromptBlock/.test(lec), '讲稿生成应注入权威事实块');
+  const rep = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'services', 'report.service.js'), 'utf8');
+  assert(/buildFactsPromptBlock/.test(rep), '报告生成应注入权威事实块');
+});
+
 test('行为 · 簇A-2 图片候选选优（Codex⑤：乱码否决+评分选优，替代选最后一张）', () => {
   const sel = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'image-candidate-selector.service.js'));
   const r = sel.selfCheck();
