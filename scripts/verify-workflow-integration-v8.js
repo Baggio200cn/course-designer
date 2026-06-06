@@ -2544,6 +2544,21 @@ test('源 · PPT 配图提示词老师可编辑：不把规则烧进 imagePrompt
   assert(/forceRegenerate = \(page\.pageType === '封面'[\s\S]{0,90}_userScene\.length < 12/.test(app), '封面/路线图强制清空必须条件化(老师有自定义≥12字则不清空)');
 });
 
+test('行为 · 簇E checklist 专属页型 + 内容图嵌pptx链路（第1节安全清单/考核表代码渲染）', () => {
+  const d = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'diagram-renderer.service.js'));
+  // checklist 渲染真实中文 + 识别为内容图
+  const html = d.buildDiagramHtml({ diagramType: 'checklist', title: '实训室安全检查清单', items: ['用电前漏电检测', '锋利工具归位'] });
+  assert(/实训室安全检查清单/.test(html) && /漏电检测/.test(html), 'checklist 应渲染真实中文');
+  assert(d.isContentDiagram({ diagramType: 'checklist', items: ['a', 'b'] }) === true, 'checklist(有items)应识别为内容图');
+  assert(d.isContentDiagram({ diagramType: 'checklist', items: [] }) === false, '空items不算内容图');
+  assert(d.NORMALIZE_TYPE.timeline === 'flowchart', 'timeline 应归一到 flowchart(5段时间轴)');
+  // 内容图嵌pptx链路：runtime 渲染 diagram→imagePath，export 按 imagePath 全幅嵌入
+  const rt = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'runtime.js'), 'utf8');
+  assert(/renderDiagram/.test(rt) && /isContentDiagram\(page\.diagram\)/.test(rt), 'runtime 内容图页应走 renderDiagram');
+  const md = fs.readFileSync(path.resolve(__dirname, '..', 'prompts', 'ppt-page-detail.md'), 'utf8');
+  assert(/checklist/.test(md) && /items/.test(md), 'ppt-page-detail.md diagram schema 应含 checklist/items');
+});
+
 test('行为 · 簇D lessonFacts 单一事实源（Codex②：学时/考核跨产物不一致根治）', () => {
   const lf = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'lesson-facts.service.js'));
   const r = lf.selfCheck();

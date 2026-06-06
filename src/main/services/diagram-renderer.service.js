@@ -162,7 +162,23 @@ function cardsBody({ title, cards = [], accentColor }) {
   return `${ttl}<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">${cardHtml}</div>`;
 }
 
-const NORMALIZE_TYPE = { mindmap: 'mindmap', 'mind-map': 'mindmap', hierarchy: 'mindmap', tree: 'mindmap', flowchart: 'flowchart', flow: 'flowchart', process: 'flowchart', compare: 'compare', comparison: 'compare', cards: 'cards', card: 'cards', infographic: 'cards', grid: 'cards' };
+/* ── 检查清单（第1节专属：安全检查清单 / 考核要点清单，真实字体勾选项）── */
+function checklistBody({ title, items = [], accentColor }) {
+  const acc = accentColor || PALETTE[0];
+  const list = (Array.isArray(items) ? items : []).slice(0, 10).map((it) => {
+    const seg = String(it).split(/[:：]/);
+    const head = seg.length > 1 ? seg[0].trim() : String(it);
+    const desc = seg.length > 1 ? seg.slice(1).join('：').trim() : '';
+    return `<div style="display:flex;align-items:flex-start;gap:12px;padding:11px 14px;border:1px solid #e2e8f0;border-radius:8px;background:#fff;margin-bottom:9px;">
+      <span style="flex:none;width:22px;height:22px;border:2px solid ${acc};border-radius:5px;display:inline-block;margin-top:2px;"></span>
+      <div><div style="font-size:16px;font-weight:700;color:#0f172a;line-height:1.4;">${esc(clip(head, 26))}</div>
+      ${desc ? `<div style="font-size:13px;color:#475569;margin-top:3px;line-height:1.5;">${esc(clip(desc, 44))}</div>` : ''}</div></div>`;
+  }).join('');
+  const ttl = title ? `<div class="dttl">${esc(clip(title, 30))}</div><div class="dband"></div>` : '';
+  return `${ttl}<div>${list}</div>`;
+}
+
+const NORMALIZE_TYPE = { mindmap: 'mindmap', 'mind-map': 'mindmap', hierarchy: 'mindmap', tree: 'mindmap', flowchart: 'flowchart', flow: 'flowchart', process: 'flowchart', timeline: 'flowchart', compare: 'compare', comparison: 'compare', cards: 'cards', card: 'cards', infographic: 'cards', grid: 'cards', checklist: 'checklist', checkbox: 'checklist', list: 'checklist' };
 
 function buildDiagramHtml(diagram) {
   const d = diagram && typeof diagram === 'object' ? diagram : {};
@@ -171,6 +187,7 @@ function buildDiagramHtml(diagram) {
   if (type === 'mindmap') body = mindmapBody(d);
   else if (type === 'flowchart') body = flowchartBody(d);
   else if (type === 'compare') body = compareBody(d);
+  else if (type === 'checklist') body = checklistBody(d);
   else body = cardsBody(d);
   return htmlDoc(body, d.accentColor);
 }
@@ -185,7 +202,8 @@ function isContentDiagram(diagram) {
     (Array.isArray(diagram.branches) && diagram.branches.length) ||
     (Array.isArray(diagram.steps) && diagram.steps.length) ||
     (Array.isArray(diagram.columns) && diagram.columns.length) ||
-    (Array.isArray(diagram.cards) && diagram.cards.length)
+    (Array.isArray(diagram.cards) && diagram.cards.length) ||
+    (Array.isArray(diagram.items) && diagram.items.length)   // checklist 专属页型
   );
 }
 

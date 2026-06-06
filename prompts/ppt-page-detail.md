@@ -29,13 +29,14 @@
   "imagePrompt": "【仅"实景插图页"用】纯实景/插画配图提示词，严禁文字/图表（≥20字，主体+风格+构图）；内容图页 / 不需配图页一律留空字符串",
   "imageCaption": "配图底部图注：一句≤16字中文，概括这张配图画的是什么主题（如『门店黄金陈列区·动线规划』）。注意：这是给 PPT 程序叠加到图片下方的真实文字层，不是让你在图里画字。需配图页才填，否则空字符串",
   "diagram": {
-    "diagramType": "mindmap | flowchart | compare | cards | null（实景插图页 / 纯文字页填 null）",
+    "diagramType": "mindmap | flowchart | timeline | compare | cards | checklist | null（实景插图页 / 纯文字页填 null）",
     "title": "图标题（可空）",
     "center": "【mindmap】中心主题",
     "branches": [{"label": "分支名(≤12字)", "children": ["子要点(≤30字)", "..."]}],
-    "steps": [{"title": "【flowchart】步骤名(≤26字)", "desc": "可空(≤42字)"}],
+    "steps": [{"title": "【flowchart / timeline】步骤名(≤26字)", "desc": "可空(≤42字)"}],
     "columns": [{"header": "【compare】列标题(≤18字)", "points": ["要点(≤40字)"]}],
-    "cards": [{"title": "【cards】卡片标题(≤16字)", "points": ["要点(≤34字)"]}]
+    "cards": [{"title": "【cards】卡片标题(≤16字)", "points": ["要点(≤34字)"]}],
+    "items": ["【checklist】清单项(≤26字，可写'项:说明')——安全检查清单/考核要点清单/任务清单用此"]
   },
   "needImage": true,
   "sourceSection": "（与输入保持一致，v4.2.0 为 sourceDesignSection）",
