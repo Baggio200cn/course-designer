@@ -7,6 +7,8 @@ const { dispatchLayout: dispatchAiLayout } = require('./ppt-layouts');
 const toList = (arr) => (Array.isArray(arr) ? arr : []);
 
 const TEMPLATE_STYLE = {
+  // ── 杂志编排风（2026-06 老师需求：米底+红黑撞色+粗衬线，原生可编辑 pptx）──
+  magazine_editorial: { bg: 'F2ECE1', title: '1A1A1A', accent: 'C0392B', accentLight: 'EDE5D8', gradientEnd: 'EFE7DA', decorColor: 'C0392B', titleFont: 'SimSun', bodyFont: 'Microsoft YaHei' },
   // ── 5 套新模板（默认）──────────────────────────────────────────────────────
   fashion_magazine: { bg: 'FAFAF8', title: '1A1A1A', accent: 'E91E8C', accentLight: 'FCE4EC', gradientEnd: 'FFF0F5', decorColor: 'F48FB1', titleFont: 'PingFang SC', bodyFont: 'PingFang SC' },
   display_window:   { bg: '1C1C2E', title: 'F5F5F0', accent: 'D4AF37', accentLight: '4A3F1E', gradientEnd: '2A2A3E', decorColor: 'C9A227', titleFont: 'Microsoft YaHei', bodyFont: 'Microsoft YaHei' },
