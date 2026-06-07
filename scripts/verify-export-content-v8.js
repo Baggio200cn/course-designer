@@ -416,6 +416,16 @@ async function main() {
     require('../src/main/script/ppt-pipeline-v2.js');
   });
 
+  await test('主题配色C · 主色按本节主题选（安全蓝/国风朱红/档案青绿，不再固定粉）', async () => {
+    const { inferMainAccentColor } = require('../src/main/script/ppt-pipeline-v2.js');
+    const cn = '服装产品传播';
+    assert(inferMainAccentColor({ courseName: cn, lessonTopic: '开学安全教育与课程整体介绍' }) === '#1D4ED8', '安全课应沉稳蓝');
+    assert(inferMainAccentColor({ courseName: cn, lessonTopic: '服装产品传播起源与文化基因解读' }) === '#B91C2C', '国风文化课应朱红');
+    assert(inferMainAccentColor({ courseName: cn, lessonTopic: '个人学习档案建立与能力图谱' }) === '#0E7490', '档案能力课应青绿');
+    // 无 topic 时回退课程名（向后兼容不崩）
+    assert(/^#[0-9A-Fa-f]{6}$/.test(inferMainAccentColor({ courseName: cn })), '无 topic 应回退课程色');
+  });
+
   await test('配图重平衡A · 收窄代码渲染触发 + 无文字展示物铁律（理想课件对照）', async () => {
     const pl = fs.readFileSync(path.join(__dirname, '..', 'src/main/script/ppt-pipeline-v2.js'), 'utf8');
     // DOC_SUBJECT_RE 收窄：不再含"档案/数据/统计/分析/评估/图谱/维度"等概念词（否则场景页被错转代码卡片）

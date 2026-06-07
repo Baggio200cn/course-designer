@@ -416,7 +416,17 @@ async function generateOutline({
  *   医护/食品 → 健康绿 #10B981
  *   其它 → 深海蓝 #2E86DE（兜底）
  */
-function inferMainAccentColor({ courseName = '', courseContext = {} }) {
+function inferMainAccentColor({ courseName = '', courseContext = {}, lessonTopic = '' } = {}) {
+  // 2026-06-08（理想课件对照·C 主题配色）：先按【本节主题】选色——理想课件每节按内容主题配色
+  //   （安全课沉稳蓝 / 国风文化课朱红藏青 / 档案能力青绿），而不是整门课一个固定粉。
+  //   本节主题命中专属色则优先用；否则回退到整门课关键词。
+  const topic = String(lessonTopic || '').toLowerCase();
+  if (topic) {
+    if (/安全|警示|规范|防护|消防|事故|应急|隐患|预防|纪律/.test(topic)) return '#1D4ED8';   // 沉稳蓝（安全严肃）
+    if (/起源|文化|名著|符号|历史|传统|古典|诗词|经典|基因|演变|发展历程|文脉|国风|纹样|非遗/.test(topic)) return '#B91C2C'; // 朱红（国风文化）
+    if (/档案|能力|图谱|成长|规划|职业素养|自评|画像|维度|素养/.test(topic)) return '#0E7490';   // 青绿（成长档案）
+    if (/陈列|橱窗|视觉营销|搭配|色彩|造型|美学|时尚/.test(topic)) return '#DB2777';   // 时尚玫红（视觉陈列）
+  }
   const text = `${courseName} ${courseContext.softwareTools || ''} ${courseContext.industryScenarios || ''} ${courseContext.jobTargets || ''}`.toLowerCase();
   if (/光|电|机械|工程|自动化|材料|精密|制造/.test(text)) return '#2563EB';
   if (/服装|陈列|视觉|时尚|形象|美妆|造型/.test(text)) return '#E91E8C';
@@ -671,9 +681,10 @@ async function generatePptPlanV2(params) {
     console.log(`[ppt-pipeline-v2] 讲稿切片：${Object.keys(sectionSlices).length} 个章节命中`);
   }
 
-  // 2026-05-16 v4.1.4 Phase 2：整门课主色（用于普通页留空 accentColor 时兜底）
-  const mainAccentColor = inferMainAccentColor({ courseName, courseContext });
-  console.log(`[ppt-pipeline-v2] 推断整门课主色：${mainAccentColor}`);
+  // 2026-06-08（C 主题配色）：按【本节主题】选主色——安全课沉稳蓝/国风文化朱红/档案青绿…，
+  //   不再整门课一个固定粉。lessonMeta.topic 优先，回退课程名关键词。
+  const mainAccentColor = inferMainAccentColor({ courseName, courseContext, lessonTopic: lessonMeta?.topic || '' });
+  console.log(`[ppt-pipeline-v2] 本节主色：${mainAccentColor}（主题：${lessonMeta?.topic || courseName}）`);
 
   // ── 阶段 2：并发生成每页详情 ─────────────────────────────────────────
   console.log(`[ppt-pipeline-v2] 阶段 2：并发 ${concurrency} 路生成每页详情…`);
