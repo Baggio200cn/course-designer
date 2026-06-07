@@ -133,6 +133,90 @@ function register(ipcMain, getDeps) {
     }
   });
 
+  // ── 导入已有教学设计（忠实结构化，不生成）2026-06-07 ──────────────────────
+  //   老师手里已有做好的设计 docx/文本 → 忠实转结构化产物，缺字段留空老师补。
+  //   产物 type/stage/metadata 与 generateDesign 完全一致，下游无差异。
+  ipcMain.handle('v2:importDesign', async (event, payload = {}) => {
+    const { db, ensureNotebookWorkspaceState } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      const notebook = ensureNotebookWorkspaceState
+        ? ensureNotebookWorkspaceState(db.getNotebookById(notebookId))
+        : db.getNotebookById(notebookId);
+      if (!notebook) return { success: false, error: 'Notebook not found' };
+
+      const rawText = String(payload.rawText || '').trim();
+      if (rawText.length < 50) return { success: false, error: '教学设计正文过短（<50 字），请确认上传/粘贴内容完整' };
+
+      const config = resolveProviderConfig({ payload, db });
+      const aiClient = createAiClientByConfig(config);
+      if (!aiClient) return { success: false, error: '未配置有效的 AI 客户端' };
+
+      const courseContext = {
+        school: payload.school || notebook.school || '',
+        totalHours: Number(payload.totalHours || notebook.totalHours) || 0,
+        minutesPerHour: Number(payload.minutesPerHour || notebook.minutesPerHour) || 0,
+        hoursPerSession: Number(payload.hoursPerSession || notebook.hoursPerSession) || 0,
+        textbook: payload.textbook || notebook.textbook || notebook.teachingMaterials || '',
+        softwareTools: notebook.softwareTools || '',
+        jobTargets: notebook.jobTargets || '',
+        industryScenarios: notebook.industryScenarios || '',
+        learnerProfile: notebook.learnerProfile || '',
+        courseGoal: notebook.description || '',
+      };
+
+      const result = await designSvc.structureFromText({
+        aiClient,
+        courseName: payload.courseName || notebook.name || '课程',
+        rawText,
+        lessonMeta: payload.lessonMeta || {},
+        courseContext,
+      });
+      if (!result.success) return result;
+
+      const lm = result.data.design.lessonMeta || payload.lessonMeta || {};
+      const artifact = db.createArtifact({
+        notebookId,
+        type: 'design_doc',
+        stage: 'design',
+        title: `教学设计 · 第${lm.lessonNumber || 1}节「${lm.topic || '导入'}」（${lm.totalHours || '?'}学时）`,
+        content: result.data.design,
+        confirmed: false,
+        status: 'draft',
+        metadata: {
+          generatedBy: 'design.service.structureFromText',
+          phase: 'phase-9.5',
+          importedFromText: true,
+          lessonNumber: lm.lessonNumber,
+          lessonTopic: lm.topic,
+          lessonChapter: lm.chapter,
+          lessonTotalHours: lm.totalHours,
+          theoryHours: lm.theoryHours,
+          practiceHours: lm.practiceHours,
+          topic: lm.topic,
+          chapter: lm.chapter,
+          weekRange: lm.weekRange,
+        },
+      });
+
+      return {
+        success: true,
+        data: {
+          notebookId,
+          artifactId: artifact?.id,
+          design: result.data.design,
+          lessonMeta: lm,
+          missingFields: result.data.missingFields || [],
+        },
+      };
+    } catch (error) {
+      console.error('[v2:importDesign] 异常：', error);
+      return { success: false, error: error.message };
+    }
+  });
+
   // Phase-9.5：list 所有节课设计（前端 tab 导航用）
   ipcMain.handle('v2:listDesignLessons', async (event, notebookId) => {
     const { db } = getDeps();

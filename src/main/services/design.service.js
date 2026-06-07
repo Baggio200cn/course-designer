@@ -458,6 +458,73 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
   return { success: true, data: { product: design, design, raw: rawText } };
 }
 
+// ── 导入已有教学设计：忠实结构化（不是生成）────────────────────────────────
+//   老师反馈(2026-06-07)：手里已有做好的教学设计 docx/文本，从设计阶段无从下手——
+//   只能重填基础信息 + AI 生成。本函数让老师"导入已有设计"：把原文忠实转成结构化产物，
+//   不编造、缺字段留空（老师补）。复用 normalizeDesign 保证产物 shape 与 generate() 完全一致，
+//   下游 PPT/讲稿取数无差异。systemPrompt 走 prompts/design-import.md（H5）。
+async function structureFromText({ aiClient, courseName, rawText, lessonMeta = {}, courseContext = {}, notebook = null }) {
+  if (!aiClient || typeof aiClient.chatJson !== 'function') {
+    return { success: false, error: '未提供有效的 AI 客户端（缺少 chatJson 方法）' };
+  }
+  if (!courseName) {
+    return { success: false, error: '课程名（courseName）不能为空' };
+  }
+  const text = String(rawText || '').trim();
+  if (text.length < 50) {
+    return { success: false, error: '教学设计正文过短（<50 字），请确认上传/粘贴的内容完整' };
+  }
+
+  courseContext = resolveCourseContext({ notebook, courseContext });
+  const systemPrompt = loadPrompt('design-import');
+  const userPrompt = [
+    `## 课程名称\n${courseName}`,
+    lessonMeta.topic ? `\n## 本节主题（老师已指定，以此为准）\n${lessonMeta.topic}` : '',
+    lessonMeta.totalHours ? `本节学时：${lessonMeta.totalHours}` : '',
+    '\n## 老师已有的教学设计原文（忠实结构化，不要编造）\n',
+    text.slice(0, 12000),
+  ].filter(Boolean).join('\n');
+
+  let raw;
+  try {
+    raw = await aiClient.chatJson({ systemPrompt, userPrompt, temperature: 0.1, maxTokens: 6000 });
+  } catch (e) {
+    return { success: false, error: `AI 调用失败：${e.message}` };
+  }
+  let parsed;
+  try {
+    parsed = parseDesignJson(raw);
+  } catch (e) {
+    return { success: false, error: e.message, raw: String(raw || '').slice(0, 500) };
+  }
+
+  // 合并 lessonMeta：老师表单显式填的优先，其余用 AI 从原文提取的（忠实）
+  const aiMeta = parsed.lessonMeta || {};
+  const mergedMeta = {
+    ...aiMeta,
+    ...Object.fromEntries(Object.entries(lessonMeta).filter(([, v]) => v !== '' && v != null)),
+  };
+
+  // 时长校正：仅当有学时 + 学校 1 学时分钟数时才精确重分配；否则保留原文 duration（忠实优先）
+  const minutesPerHour = Number(courseContext.minutesPerHour) || 0;
+  const totalHoursNum = Number(mergedMeta.totalHours) || 0;
+  const totalMin = (minutesPerHour > 0 && totalHoursNum > 0) ? totalHoursNum * minutesPerHour : 0;
+
+  const design = normalizeDesign(parsed, { textbook: courseContext.textbook, lessonMeta: mergedMeta, totalMin });
+
+  // 标记导入来源 + 缺字段提示（供前端标红让老师补）
+  const missing = [];
+  if (!(design.ideologicalElements || []).filter(Boolean).length) missing.push('思政元素');
+  const comps = design.assessment?.components || [];
+  if (!comps.length || comps.every((c) => !Number(c.weight))) missing.push('考核权重');
+  if ((design.inClass?.phases || []).some((p) => !String(p.teacherActivity || '').trim())) missing.push('部分教学环节内容');
+
+  return {
+    success: true,
+    data: { product: design, design, raw, importedFromText: true, missingFields: missing },
+  };
+}
+
 // ── 自检 ────────────────────────────────────────────────────────────────────
 
 function selfCheck() {
@@ -592,6 +659,7 @@ function selfCheck() {
 
 module.exports = {
   generate,
+  structureFromText,   // 2026-06-07：导入老师已有教学设计（忠实结构化）
   selfCheck,
   REQUIRED_PHASES,
   validateLessonHours,    // Phase-9.5：供前端/handler 学时校验复用

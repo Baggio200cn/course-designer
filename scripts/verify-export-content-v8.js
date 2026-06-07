@@ -416,6 +416,22 @@ async function main() {
     require('../src/main/script/ppt-pipeline-v2.js');
   });
 
+  await test('导入已有设计 · prompt+service+IPC+preload 齐全 & 忠实结构化守卫（防回归）', async () => {
+    // prompts/design-import.md（H5）存在且是"忠实结构化"基调
+    const md = fs.readFileSync(path.join(__dirname, '..', 'prompts/design-import.md'), 'utf8');
+    assert(/忠实/.test(md) && /不得编造/.test(md) && /留空/.test(md), 'design-import.md 不是忠实结构化基调');
+    // design.service 导出 structureFromText + 短文本拒绝（不调 AI 即返回 error）
+    const svc = require('../src/main/services/design.service');
+    assert(typeof svc.structureFromText === 'function', 'design.service 未导出 structureFromText');
+    const short = await svc.structureFromText({ aiClient: { chatJson: async () => '{}' }, courseName: 'X', rawText: '太短' });
+    assert(short.success === false && /过短/.test(short.error), '短正文未被拒绝');
+    // IPC 注册 + preload 暴露
+    const dh = fs.readFileSync(path.join(__dirname, '..', 'src/main/ipc/v2/design.handlers.js'), 'utf8');
+    assert(/ipcMain\.handle\(['"]v2:importDesign['"]/.test(dh) && /structureFromText/.test(dh), 'design.handlers 未注册 v2:importDesign');
+    const pre = fs.readFileSync(path.join(__dirname, '..', 'src/preload/index.js'), 'utf8');
+    assert(/importDesignV2/.test(pre), 'preload 未暴露 importDesignV2');
+  });
+
   await test('P0-3 · 按节质量评估 IPC+preload+批量接线齐全（防回归）', async () => {
     const ph = fs.readFileSync(path.join(__dirname, '..', 'src/main/ipc/v2/ppt.handlers.js'), 'utf8');
     assert(/ipcMain\.handle\(['"]v2:assessPptPagesQuality['"]/.test(ph), '未注册 v2:assessPptPagesQuality');

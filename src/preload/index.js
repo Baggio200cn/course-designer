@@ -89,6 +89,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // ═══ ② 教学设计（按节）═══
   generateDesignV2: (payload) => ipcRenderer.invoke('v2:generateDesign', payload),
+  // 2026-06-07：导入老师已有教学设计（docx/粘贴正文 → 忠实结构化，不生成）
+  importDesignV2: (payload) => ipcRenderer.invoke('v2:importDesign', payload),
   saveDesignV2: (payload) => ipcRenderer.invoke('v2:saveDesign', payload),
   confirmDesignV2: (payload) => ipcRenderer.invoke('v2:confirmDesign', payload),
   getDesignDataV2: (notebookIdOrPayload) => ipcRenderer.invoke('v2:getDesignData', notebookIdOrPayload),
