@@ -19,6 +19,31 @@ const { exportDesignWord } = require('../../export/design-word');
 //   复用讲稿侧同一套"从进度表对应节次取主题"的兜底，让设计节课列表也能显示真主题。
 const { _internal: lessonTopicUtil } = require('./lesson.handlers');
 
+// ── 2026-06-07：教学设计去重不变式（修老师测试发现的"重复第1节"）──────────────
+//   症状：导入/生成的设计都标 L1；regenerate / 生成后再生成 → 同一节多份草稿堆叠。
+//   不变式：一个 notebook 下，每个 lessonNumber 最多 1 份"活跃且未确认"的 design_doc。
+//   - 导入：分配"最小未占用"节次（顺序导入 → 1/2/3，互不冲突）
+//   - 生成/保存：若该节已有未确认草稿 → 原地更新（不另建），已确认的不动（保护老师成果）
+function _activeDesigns(db, notebookId) {
+  const all = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId }) : [];
+  return all.filter((a) => a.type === 'design_doc' && a.stage === 'design' && a.status !== 'deleted');
+}
+function _lessonNoOf(a) {
+  return Number(a?.metadata?.lessonNumber ?? a?.content?.lessonMeta?.lessonNumber) || 0;
+}
+function _smallestUnusedLesson(db, notebookId) {
+  const used = new Set(_activeDesigns(db, notebookId).map(_lessonNoOf).filter((n) => n > 0));
+  let n = 1;
+  while (used.has(n)) n += 1;
+  return n;
+}
+// 找该节"可被覆盖"的未确认草稿（用于 upsert，避免重复）。已确认的返回 null（不覆盖）。
+function _findDraftDesignByLesson(db, notebookId, lessonNumber) {
+  const n = Number(lessonNumber) || 0;
+  if (n <= 0) return null;
+  return _activeDesigns(db, notebookId).find((a) => _lessonNoOf(a) === n && !a.confirmed) || null;
+}
+
 function register(ipcMain, getDeps) {
   // ── 生成 ───────────────────────────────────────────────────────────────
   ipcMain.handle('v2:generateDesign', async (event, payload = {}) => {
@@ -89,7 +114,9 @@ function register(ipcMain, getDeps) {
       }
 
       const lm = result.data.design.lessonMeta || lessonMeta;
-      const artifact = db.createArtifact({
+      // 去重不变式：该节已有未确认草稿 → 原地更新（不另建重复"第N节"）
+      const _draft = _findDraftDesignByLesson(db, notebookId, lm.lessonNumber);
+      const _artifactData = {
         notebookId,
         type: 'design_doc',
         stage: 'design',
@@ -116,7 +143,10 @@ function register(ipcMain, getDeps) {
           objectivesCount: result.data.design._stats?.objectivesCount,
           methodsCount: result.data.design._stats?.methodsCount,
         },
-      });
+      };
+      const artifact = (_draft && typeof db.updateArtifact === 'function')
+        ? db.updateArtifact(_draft.id, _artifactData)
+        : db.createArtifact(_artifactData);
 
       return {
         success: true,
@@ -167,16 +197,24 @@ function register(ipcMain, getDeps) {
         courseGoal: notebook.description || '',
       };
 
+      // 去重不变式：导入=新增一节，分配"最小未占用"节次（顺序导入 → 1/2/3，永不撞车）。
+      //   除非老师在表单显式指定了一个未被占用的节次，否则一律用最小未占用，避免全标"第1节"。
+      const _formNo = Number(payload.lessonMeta?.lessonNumber) || 0;
+      const _usedNos = new Set(_activeDesigns(db, notebookId).map(_lessonNoOf).filter((n) => n > 0));
+      const assignedLessonNumber = (_formNo > 0 && !_usedNos.has(_formNo)) ? _formNo : _smallestUnusedLesson(db, notebookId);
+
       const result = await designSvc.structureFromText({
         aiClient,
         courseName: payload.courseName || notebook.name || '课程',
         rawText,
-        lessonMeta: payload.lessonMeta || {},
+        // 节次用系统分配的（避免撞车）；topic/学时等让 AI 从本文档忠实提取（不被表单旧值污染）
+        lessonMeta: { lessonNumber: assignedLessonNumber },
         courseContext,
       });
       if (!result.success) return result;
 
       const lm = result.data.design.lessonMeta || payload.lessonMeta || {};
+      lm.lessonNumber = assignedLessonNumber;   // 以系统分配为准
       const artifact = db.createArtifact({
         notebookId,
         type: 'design_doc',
@@ -311,16 +349,28 @@ function register(ipcMain, getDeps) {
       if (artifactId && db.updateArtifact) {
         artifact = db.updateArtifact(artifactId, { content: design, status: 'draft' });
       } else {
-        artifact = db.createArtifact({
-          notebookId,
-          type: 'design_doc',
-          stage: 'design',
-          title: '教学设计（整门课）',
-          content: design,
-          confirmed: false,
-          status: 'draft',
-          metadata: { source: 'manual-save', phase: 'phase-9' },
-        });
+        // 去重不变式：未带 artifactId 的保存（如"生成信息图"前的自动落库），
+        //   若该节已有未确认草稿 → 原地更新，避免再造一份重复"第N节"（老师测试发现的 bug）。
+        const lnum = Number(design?.lessonMeta?.lessonNumber) || 0;
+        const draft = _findDraftDesignByLesson(db, notebookId, lnum);
+        if (draft && db.updateArtifact) {
+          artifact = db.updateArtifact(draft.id, { content: design, status: 'draft' });
+        } else {
+          artifact = db.createArtifact({
+            notebookId,
+            type: 'design_doc',
+            stage: 'design',
+            title: lnum ? `教学设计 · 第${lnum}节` : '教学设计（整门课）',
+            content: design,
+            confirmed: false,
+            status: 'draft',
+            metadata: {
+              source: 'manual-save', phase: 'phase-9',
+              lessonNumber: lnum || undefined,
+              lessonTopic: design?.lessonMeta?.topic, topic: design?.lessonMeta?.topic,
+            },
+          });
+        }
       }
 
       return {
@@ -586,4 +636,8 @@ function register(ipcMain, getDeps) {
   });
 }
 
-module.exports = { register };
+module.exports = {
+  register,
+  // 2026-06-07：导出去重不变式 helper 供回归测试
+  _internal: { _activeDesigns, _lessonNoOf, _smallestUnusedLesson, _findDraftDesignByLesson },
+};
