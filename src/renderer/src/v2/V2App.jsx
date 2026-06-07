@@ -2896,6 +2896,48 @@ export default function V2App() {
     } finally { setBusyKey(''); }
   };
 
+  // 2026-06-07：导入老师已有教学设计（docx/粘贴正文 → 忠实结构化，不生成）
+  //   解决"老师手里已有成品设计，从设计阶段无从下手"的工作流断层。
+  const handleImportDesign = async ({ rawText, lessonForm } = {}) => {
+    if (!selectedNotebookId) return { ok: false, error: '未选笔记本' };
+    const text = String(rawText || '').trim();
+    if (text.length < 50) { window.alert('教学设计正文过短（<50 字），请确认上传/粘贴内容完整'); return { ok: false }; }
+    const lm = lessonForm || designState.lessonForm || {};
+    setBusyKey('design:import');
+    setAssistantStatus('正在把老师已有教学设计忠实结构化（不编造）...');
+    try {
+      const res = await api.importDesignV2({
+        notebookId: selectedNotebookId,
+        courseName: selectedNotebook?.name || '',
+        rawText: text,
+        // 老师如已在表单填了主题/学时则优先；否则留空让 AI 从原文忠实提取
+        lessonMeta: {
+          topic: lm.topic || '',
+          chapter: lm.chapter || '',
+          weekRange: lm.weekRange || '',
+          theoryHours: lm.theoryHours,
+          practiceHours: lm.practiceHours,
+        },
+      });
+      if (!res?.success) { window.alert(`导入失败：${res?.error || '未知'}`); return { ok: false, error: res?.error }; }
+      const d = res.data.design;
+      await loadNotebookContext(selectedNotebookId);
+      setDesignState((prev) => ({
+        ...prev,
+        design: d,
+        jsonText: JSON.stringify(d, null, 2),
+        artifactId: res.data.artifactId,
+        confirmed: false,
+        lessonForm: { ...prev.lessonForm, ...(res.data.lessonMeta || {}) },
+      }));
+      const missing = res.data.missingFields || [];
+      setAssistantStatus(missing.length
+        ? `✅ 已导入并忠实结构化。⚠ 原文未含：${missing.join('、')}——已留空，请在下方补填后再确认。`
+        : `✅ 已导入并忠实结构化（${(d?.inClass?.phases || []).length} 段教学法）。请审核后确认。`);
+      return { ok: true, missingFields: missing };
+    } finally { setBusyKey(''); }
+  };
+
   // Phase-9.5：切换节课（按 design artifactId）
   const switchDesignLesson = async (artifactId) => {
     if (!selectedNotebookId || !artifactId) return;
@@ -4136,6 +4178,7 @@ export default function V2App() {
                 assistantStatus={assistantStatus}
                 busy={busy}
                 handleGenerateDesign={handleGenerateDesign}
+                handleImportDesign={handleImportDesign}
                 handleSaveDesign={handleSaveDesign}
                 handleConfirmDesign={handleConfirmDesign}
                 handleExportDesignWord={handleExportDesignWord}

@@ -430,6 +430,11 @@ async function main() {
     assert(/ipcMain\.handle\(['"]v2:importDesign['"]/.test(dh) && /structureFromText/.test(dh), 'design.handlers 未注册 v2:importDesign');
     const pre = fs.readFileSync(path.join(__dirname, '..', 'src/preload/index.js'), 'utf8');
     assert(/importDesignV2/.test(pre), 'preload 未暴露 importDesignV2');
+    // 前端接线：V2App handleImportDesign + 透传，DesignStage 导入面板
+    const app = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/v2/V2App.jsx'), 'utf8');
+    assert(/handleImportDesign/.test(app) && /importDesignV2/.test(app), 'V2App 未接 handleImportDesign');
+    const ds = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/v2/DesignStage.jsx'), 'utf8');
+    assert(/handleImportDesign/.test(ds) && /我已有教学设计/.test(ds), 'DesignStage 缺导入面板');
   });
 
   await test('P0-3 · 按节质量评估 IPC+preload+批量接线齐全（防回归）', async () => {

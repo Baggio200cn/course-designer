@@ -31,6 +31,7 @@ export default function DesignStage({
   assistantStatus,
   busy,
   handleGenerateDesign,
+  handleImportDesign,        // 2026-06-07：导入老师已有教学设计（docx/粘贴 → 忠实结构化）
   handleSaveDesign,
   handleConfirmDesign,
   handleExportDesignWord,
@@ -56,6 +57,40 @@ export default function DesignStage({
 }) {
   const design = designState.design || null;
   const [viewMode, setViewMode] = useState('text');  // text | edit | json
+  // 2026-06-07：导入已有教学设计（docx 上传 + 粘贴正文）
+  const [showImport, setShowImport] = useState(false);
+  const [importText, setImportText] = useState('');
+  const [importFileName, setImportFileName] = useState('');
+  const [importing, setImporting] = useState(false);
+  // docx/txt/md → 取正文填进 importText（docx 走已有 readDocxContent，成熟）
+  const onPickDesignFile = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImportFileName(file.name);
+    try {
+      const lower = file.name.toLowerCase();
+      if (lower.endsWith('.docx')) {
+        const buf = await file.arrayBuffer();
+        const base64 = btoa(new Uint8Array(buf).reduce((d, b) => d + String.fromCharCode(b), ''));
+        const res = await api.readDocxContent({ base64, filename: file.name });
+        if (!res?.success) { window.alert(`解析失败：${res?.error || '未知'}`); return; }
+        setImportText(String(res.data?.text || ''));
+      } else if (lower.endsWith('.txt') || lower.endsWith('.md')) {
+        setImportText(await file.text());
+      } else {
+        window.alert('仅支持 .docx / .txt / .md');
+      }
+    } finally { e.target.value = ''; }
+  };
+  const onImportDesign = async () => {
+    if (typeof handleImportDesign !== 'function') return;
+    if (importText.trim().length < 50) { window.alert('请先上传 docx 或粘贴教学设计正文（≥50 字）'); return; }
+    setImporting(true);
+    try {
+      const r = await handleImportDesign({ rawText: importText, lessonForm: designState.lessonForm });
+      if (r?.ok) { setShowImport(false); setImportText(''); setImportFileName(''); }
+    } finally { setImporting(false); }
+  };
   // v4.3.3 新版：预览最大化（老师反馈）
   const [previewFs, setPreviewFs] = useState(false);
   // 2026-05-15 P2-4：回收站状态
@@ -379,6 +414,45 @@ export default function DesignStage({
                   </tbody>
                 </table>
               )}
+            </div>
+          ) : null}
+        </div>
+
+        {/* ═══ 2026-06-07：导入老师已有教学设计（避免有成品还要重填重生成）═══ */}
+        <div className="v2-panel" style={{ background: '#fffbeb', border: '1px solid #fcd34d' }}>
+          <div className="v2-panel-head" style={{ cursor: 'pointer' }} onClick={() => setShowImport((v) => !v)}>
+            <h3>📥 我已有教学设计 · 直接导入</h3>
+            <span className="v2-hint">
+              已经做好了设计（docx/文字）？无需重填重生成——上传或粘贴，AI 只做<strong>忠实结构化</strong>（不编造），缺的字段留空你补。{showImport ? '（点此收起）' : '（点此展开）'}
+            </span>
+          </div>
+          {showImport ? (
+            <div style={{ marginTop: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <label className="v2-btn v2-btn-secondary" style={{ cursor: 'pointer', margin: 0 }}>
+                  上传 docx / txt / md
+                  <input type="file" accept=".docx,.txt,.md" style={{ display: 'none' }} onChange={onPickDesignFile} />
+                </label>
+                {importFileName ? <span className="v2-hint">已读取：{importFileName}（{importText.length} 字）</span> : <span className="v2-hint">或直接粘贴到下方文本框 ↓</span>}
+              </div>
+              <textarea
+                className="v2-code"
+                rows={8}
+                style={{ marginTop: 8, width: '100%' }}
+                value={importText}
+                onChange={(e) => { setImportText(e.target.value); if (importFileName) setImportFileName(''); }}
+                placeholder="把老师已有的教学设计正文粘贴到这里（≥50 字）。或上面上传 docx。&#10;系统会忠实转成结构化设计，不编造；老师没写的（如思政元素/考核权重）会留空标红让你补。"
+              />
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 8 }}>
+                <button
+                  className="v2-btn v2-btn-primary"
+                  onClick={onImportDesign}
+                  disabled={busy || importing || importText.trim().length < 50}
+                >
+                  {importing ? '正在忠实结构化…' : '📥 导入并结构化'}
+                </button>
+                <span className="v2-hint">导入后会生成本节设计产物（草稿态），审核无误再点确认进入下一阶段。</span>
+              </div>
             </div>
           ) : null}
         </div>
