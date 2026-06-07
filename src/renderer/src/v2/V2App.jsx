@@ -3251,6 +3251,45 @@ export default function V2App() {
     try { await navigator.clipboard.writeText(text); setAssistantStatus(`已复制 ${prompts.length} 条即梦提示词。`); }
     catch { window.alert('复制失败。'); }
   };
+  // 簇B-3（2026-06-07）：单节微课方案生成（按节取 PPT 不错位）+ 确认，供批量循环。
+  //   不走 microVideoState（避免污染老师当前编辑态），直接拿返回 artifactId 即时确认。
+  const handleBatchGenerateMicroVideoLesson = async (lesson) => {
+    try {
+      const ln = Number(lesson?.lessonNumber);
+      if (!(ln > 0)) return { ok: false, error: '无节次' };
+      const g = await api.generateMicroVideoV2({
+        notebookId: selectedNotebookId,
+        courseName: selectedNotebook?.name || '',
+        videoTopic: lesson.topic || '',
+        lessonNumber: ln,
+      });
+      if (!g?.success) return { ok: false, error: g?.error || '生成失败' };
+      const artifactId = g.data?.artifactId;
+      if (artifactId) {
+        const cf = await api.confirmMicroVideoV2({ notebookId: selectedNotebookId, artifactId });
+        if (!cf?.success) return { ok: false, error: cf?.error || '确认失败' };
+      }
+      await loadNotebookContext(selectedNotebookId);
+      return { ok: true };
+    } catch (e) { return { ok: false, error: e.message }; }
+  };
+  // 批量源 = 已确认教学设计（携带 lessonNumber/topic）；done 取已存在 video_prompt 产物的节次
+  const microVideoBatchLessons = useMemo(() => {
+    const designs = pptState.confirmedDesigns || [];
+    const doneSet = new Set(
+      (videoArtifacts || [])
+        .map((a) => Number(a?.metadata?.lessonNumber))
+        .filter((n) => n > 0)
+    );
+    return designs
+      .map((d) => ({
+        lessonNumber: Number(d.lessonNumber) || 0,
+        topic: d.topic || '',
+        done: doneSet.has(Number(d.lessonNumber)),
+      }))
+      .filter((l) => l.lessonNumber > 0)
+      .sort((a, b) => a.lessonNumber - b.lessonNumber);
+  }, [pptState.confirmedDesigns, videoArtifacts]);
 
   // C-4：教学实施报告
   const handleGenerateReport = async () => {
@@ -4055,6 +4094,8 @@ export default function V2App() {
                 api={api}
                 courseName={selectedNotebook?.name}
                 notebookId={selectedNotebookId}
+                batchLessons={microVideoBatchLessons}
+                onBatchGenerateLesson={handleBatchGenerateMicroVideoLesson}
               />
             ) : null}
 

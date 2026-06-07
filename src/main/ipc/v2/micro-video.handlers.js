@@ -85,6 +85,9 @@ function register(ipcMain, getDeps) {
         metadata: {
           generatedBy: 'micro-video.service',
           phase: 'phase-9',
+          // 簇B-3（2026-06-07）：批量按节生成时写入 lessonNumber，
+          //   供前端批量面板「done」判定 + 导出 Word 节次标注（-Ln）按节落地。
+          ...(_ln ? { lessonNumber: _ln } : {}),
           shotCount: result.data.microVideo._stats?.shotCount,
           totalDuration: result.data.microVideo._stats?.totalDurationFromShots,
           durationInRange: result.data.microVideo._stats?.durationInRange,

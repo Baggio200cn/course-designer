@@ -8,6 +8,7 @@
 import React from 'react';
 import AssistantStatusAvatar from './AssistantStatusAvatar';
 import ArtifactPanel from './ArtifactPanel';
+import BatchLessonPanel from './BatchLessonPanel';   // 簇B-3：多节批量面板
 
 export default function MicroVideoStage({
   microVideoState,
@@ -24,6 +25,8 @@ export default function MicroVideoStage({
   api,
   courseName,
   notebookId,
+  batchLessons = [],          // 簇B-3：[{lessonNumber, topic, done}]
+  onBatchGenerateLesson,      // 簇B-3：(lesson)=>Promise<{ok,error}>
 }) {
   const mv = microVideoState.microVideo || null;
   const storyboard = mv?.storyboard || [];
@@ -34,6 +37,9 @@ export default function MicroVideoStage({
   return (
     <section className="v2-stage-layout">
       <div className="v2-stage-center">
+        {Array.isArray(batchLessons) && batchLessons.length >= 2 && typeof onBatchGenerateLesson === 'function' ? (
+          <BatchLessonPanel stageLabel="微课视频" lessons={batchLessons} generateOne={onBatchGenerateLesson} busy={busy} />
+        ) : null}
         <div className="v2-panel">
           <div className="v2-panel-head">
             <h3>微课视频整套方案</h3>
