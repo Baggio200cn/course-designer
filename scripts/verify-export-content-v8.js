@@ -330,6 +330,27 @@ async function main() {
     assert(r.length === 1 && r[0].level === 'block' && r[0].code === 'placeholder-page', '占位页未被判 block');
   });
 
+  await test('门禁 · 空内容页判 block（真根因：导出期渲染成占位文案）', async () => {
+    const gate = require('./verify-delivery-gate');
+    // 真机验证发现：占位文案是 ppt.js 在 keyContent/summary 为空时硬编码兜底注入，
+    //   文本正则扫 JSON 扫不到 → 必须按"空内容页"拦。模拟限流兜底产生的空页：
+    const r = gate.checkEmptyContentPages([
+      { pageNumber: 2, pageType: 'content', title: '学习路径', keyContent: [], summary: '' },
+      { pageNumber: 4, pageType: 'content', title: '档案三要素', keyContent: ['基本信息', '成长记录'], summary: '' },
+      { pageNumber: 1, pageType: 'cover', title: '本节开篇', keyContent: [], summary: '' }, // 封面空内容豁免
+    ], 'L2');
+    assert(r.length === 1 && r[0].code === 'empty-content-page' && r[0].where.includes('P2'),
+      `空内容页拦截不对：${JSON.stringify(r)}`);
+  });
+
+  await test('门禁 · 有图表的页不算空（diagram 承载内容）', async () => {
+    const gate = require('./verify-delivery-gate');
+    const r = gate.checkEmptyContentPages([
+      { pageNumber: 5, pageType: 'content', title: '能力图谱', keyContent: [], summary: '', diagram: { diagramType: 'radar' } },
+    ], 'L2');
+    assert(r.length === 0, `有 diagram 的页被误判空：${JSON.stringify(r)}`);
+  });
+
   await test('门禁 · 正常内容页不误伤', async () => {
     const gate = require('./verify-delivery-gate');
     const r = gate.checkPptPagesForExport(

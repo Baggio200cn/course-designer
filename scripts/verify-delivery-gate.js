@@ -100,6 +100,32 @@ function checkPlaceholderPages(pages, where = '') {
   });
   return out;
 }
+// ⑤a' 空内容页（真机验证 2026-06-07 发现的真根因）：
+//   占位话术"本页围绕课堂目标进行结构化讲解"并不在页 JSON 里，而是 src/main/export/ppt.js
+//   在 keyContent/summary 为空时硬编码兜底注入（L126/L183/L481）。所以"占位"= 渲染期产物，
+//   文本正则扫 JSON 扫不到。真正要拦的是**空内容页**——它导出时必然渲染成占位。
+//   （课2 第2节限流兜底的 6 页 P1/2/3/5/7/9 即此类，旧门禁全部漏放。）
+function pageIsEmptyContent(p) {
+  const kc = Array.isArray(p?.keyContent) ? p.keyContent.filter((x) => String(x || '').trim()) : [];
+  const sm = String(p?.summary || '').trim();
+  // 有图表(diagram)或正文图(contentImage)的页不算空（它们靠图承载，不会渲染占位文案）
+  const hasDiagram = !!(p?.diagram && (p.diagram.diagramType || p.diagram.type));
+  return kc.length === 0 && !sm && !hasDiagram;
+}
+function checkEmptyContentPages(pages, where = '') {
+  const out = [];
+  asArray(pages).forEach((p, i) => {
+    const no = Number(p?.pageNumber) || i + 1;
+    const isStructural = ANCHOR_EXEMPT_RE.test(String(p?.pageType || '') + String(p?.title || ''));
+    if (isStructural) return;
+    if (pageIsEmptyContent(p)) {
+      out.push({ level: 'block', code: 'empty-content-page', where: `${where} P${no}`,
+        detail: `空内容页（keyContent+summary 皆空）→ 导出会被渲染成"围绕课堂目标组织内容讲解"占位文案，须重生成本页` });
+    }
+  });
+  return out;
+}
+
 /** ⑤b "核心提炼"白框版式占比过高（版式单调，教学结构薄）*/
 function checkLayoutMonotony(pages, where = '') {
   const arr = asArray(pages);
@@ -171,6 +197,7 @@ function checkPageAnchors(pages, where = '') {
 function checkPptPagesForExport(pages, lessonLabel = '') {
   return [
     ...checkPlaceholderPages(pages, lessonLabel),
+    ...checkEmptyContentPages(pages, lessonLabel),   // 真根因：空页→渲染期占位
     ...checkLayoutMonotony(pages, lessonLabel),
     ...checkCoverHasTopic(pages, lessonLabel),
     ...checkOverviewSections(pages, lessonLabel),
@@ -253,5 +280,5 @@ module.exports = {
   checkBundle, checkEnglishKeyLeak, checkListPollution, checkPhaseSum, checkHoursConsistency, SCHEMA_KEYS,
   // 簇P0-2（Codex 第2轮）：导出前 PPT 页内容质检
   checkPptPagesForExport, checkPlaceholderPages, checkLayoutMonotony,
-  checkCoverHasTopic, checkOverviewSections, checkPageAnchors, PLACEHOLDER_RE,
+  checkCoverHasTopic, checkOverviewSections, checkPageAnchors, checkEmptyContentPages, PLACEHOLDER_RE,
 };
