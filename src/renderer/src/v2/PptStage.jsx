@@ -1279,7 +1279,7 @@ export default function PptStage({
       return (
         <>
           {viewSwitch}
-          <div style={{ flex: 1, overflowY: 'auto', padding: 20, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12, alignContent: 'start' }}>
+          <div style={{ flex: 1, minHeight: 'min(70vh, 560px)', overflowY: 'auto', padding: 20, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12, alignContent: 'start' }}>
             {pages.map(page => {
               const hasImg = Boolean(page.imagePath || page.imageUrl);
               const keyPoints = Array.isArray(page.keyContent)
@@ -1335,7 +1335,7 @@ export default function PptStage({
       return (
         <>
           {viewSwitch}
-          <div style={{ flex: 1, overflowY: 'auto', padding: 20 }}>
+          <div style={{ flex: 1, minHeight: 'min(70vh, 560px)', overflowY: 'auto', padding: 20 }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
               <thead>
                 <tr style={{ background: '#F8FAFC', color: '#475569', fontSize: 11, fontWeight: 700 }}>

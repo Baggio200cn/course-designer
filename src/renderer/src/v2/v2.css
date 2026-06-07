@@ -2482,6 +2482,9 @@ textarea, input, select {
   display: flex;
   flex-direction: column;
   height: 100%;
+  /* 老师反馈(2026-06-07)：参考借鉴面板展开后，下方 flex:1 的页面网格被挤成 ~0 高，
+     看不到/拉不到已生成的 N 页。给根容器开纵向滚动，配合网格 minHeight，保证内容总能滚到。 */
+  overflow-y: auto;
   background: #F9FAFB;
 }
 
@@ -2602,6 +2605,8 @@ textarea, input, select {
 /* ── 网格总览（3列） ── */
 .ppt-grid {
   flex: 1;
+  /* 2026-06-07：防止被上方面板挤成 0 高（参考借鉴展开时）→ 配合 .ppt-stage-root 滚动 */
+  min-height: min(70vh, 560px);
   overflow-y: auto;
   padding: 20px;
   display: grid;
