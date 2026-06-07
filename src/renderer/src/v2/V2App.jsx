@@ -1526,6 +1526,8 @@ export default function V2App() {
         pptOutline: data.pptData?.pptOutline || '',
         pptPages: normalizedPages,
         selectedPageId: validSelectedId,
+        // 2026-06-07：批量完成痕迹——已确认 PPT 的节次（来自 DB，重启可见），批量面板据此显示 ✓done
+        confirmedPptLessonNumbers: Array.isArray(data.confirmedPptLessonNumbers) ? data.confirmedPptLessonNumbers : [],
       }));
       setPptArtifacts(arr(data.pptData?.artifacts));
     }

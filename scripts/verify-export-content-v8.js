@@ -416,6 +416,20 @@ async function main() {
     require('../src/main/script/ppt-pipeline-v2.js');
   });
 
+  await test('批量PPT按节持久化 · upsert按节键 + 完成节次回传前端（修"批量零痕迹"）', async () => {
+    const idx = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.js'), 'utf8');
+    assert(/options\.lessonNumber/.test(idx) && /perLessonTargetId/.test(idx),
+      'upsertStageArtifact 未加按节(lessonNumber)解析 → 批量多节会互相覆盖单一 ref');
+    const rt = fs.readFileSync(path.join(__dirname, '..', 'src/main/v2/runtime.js'), 'utf8');
+    assert(/confirmLessonNumber/.test(rt) && /lessonNumber:\s*confirmLessonNumber/.test(rt),
+      'confirmPptStage 未把 lessonNumber 传给 upsert');
+    assert(/confirmedPptLessonNumbers/.test(rt) && /metadata\?\.lessonNumber\)\s*>\s*0/.test(rt),
+      'getPptStageData 未汇出 confirmedPptLessonNumbers（批量完成痕迹）');
+    const app = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/v2/V2App.jsx'), 'utf8');
+    assert(/confirmedPptLessonNumbers:\s*Array\.isArray\(data\.confirmedPptLessonNumbers\)/.test(app),
+      'V2App 未把 confirmedPptLessonNumbers 灌进 pptState（批量面板看不到 ✓done）');
+  });
+
   await test('信息图宽度归一化 · 任意版式 PNG → 统一 1200px 宽（修"有时被裁"观感）', async () => {
     const { _internal } = require('../src/main/ipc/media.handlers');
     const { normalizeInfographicWidth, INFOGRAPHIC_OUTPUT_WIDTH } = _internal;

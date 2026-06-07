@@ -671,9 +671,20 @@ function createV2Runtime(deps = {}) {
           ? Math.max(1, pptData.perLessonStats?.confirmedHours || pptData.perLessonStats?.totalLessonHours || 1)
           : 0;
         const quality = validatePptStage(pptData, { requirePages: false, totalHours: effectiveHours });
+        // 2026-06-07：批量完成痕迹——从"已确认 + 带 lessonNumber 的 ppt_outline"汇出已完成节次清单，
+        //   供前端批量面板显示 ✓done（且来自 DB，重启后依然可见，修"批量跑完看不到痕迹"）。
+        let confirmedPptLessonNumbers = [];
+        try {
+          confirmedPptLessonNumbers = [...new Set((typeof db.listArtifacts === 'function'
+            ? db.listArtifacts({ notebookId: safeNotebookId, type: 'ppt_outline', stage: 'ppt' })
+            : [])
+            .filter((a) => a.confirmed && a.status !== 'deleted' && Number(a.metadata?.lessonNumber) > 0)
+            .map((a) => Number(a.metadata.lessonNumber)))].sort((x, y) => x - y);
+        } catch { confirmedPptLessonNumbers = []; }
+        const data = attachRuntimeMeta(bundle, safeNotebookId, 'ppt', quality);
         return {
           success: true,
-          data: attachRuntimeMeta(bundle, safeNotebookId, 'ppt', quality)
+          data: { ...data, confirmedPptLessonNumbers },
         };
       });
     },
@@ -700,11 +711,15 @@ function createV2Runtime(deps = {}) {
           const _theoryH = Number(_lcPayload.theoryHours) || 0;
           const _practiceH = Number(_lcPayload.practiceHours) || 0;
           const _totalH = Number(_lcPayload.totalHours) || (_theoryH + _practiceH);
+          const _saveLessonNo = Number(_lcPayload.lessonNumber) || 0;   // 2026-06-07：按节持久化
           const outlineArtifact = upsertStageArtifact(notebookId, {
             refKey: 'pptOutlineId',
+            lessonNumber: _saveLessonNo,
             type: 'ppt_outline',
             stage: 'ppt',
-            title: `${notebook.name || '课程'}-PPT页级框架`,
+            title: _saveLessonNo > 0
+              ? `${notebook.name || '课程'}-第${_saveLessonNo}节-PPT页级框架`
+              : `${notebook.name || '课程'}-PPT页级框架`,
             content: normalized,
             format: 'json',
             status: quality.reviewNeeded ? 'review_needed' : (db.getLatestArtifact(notebookId, 'ppt_outline', 'ppt') ? 'edited' : 'generated'),
@@ -794,6 +809,14 @@ function createV2Runtime(deps = {}) {
             const ph = Number(meta.lessonContext?.totalHours) || ((Number(meta.theoryHours) || 0) + (Number(meta.practiceHours) || 0));
             if (ph > 0) { lessonHours = ph; fallbackSource = `latest ppt_outline #${latest?.id}`; }
           }
+          // 2026-06-07：解析本节 lessonNumber（批量按节持久化用——避免多节 PPT 互相覆盖）
+          let confirmLessonNumber = Number(payload?.lessonContext?.lessonNumber) || 0;
+          if (confirmLessonNumber === 0) {
+            const session = typeof db.getSessionContext === 'function' ? db.getSessionContext(notebookId) : null;
+            const designId = session?.activeDesignArtifactId;
+            const designArt = designId && typeof db.getArtifactById === 'function' ? db.getArtifactById(designId) : null;
+            confirmLessonNumber = Number(designArt?.metadata?.lessonNumber) || 0;
+          }
           const validationTotalHours = lessonHours > 0
             ? lessonHours
             : (Number(notebook.totalHours) || 1);
@@ -817,14 +840,23 @@ function createV2Runtime(deps = {}) {
 
           const outlineArtifact = upsertStageArtifact(notebookId, {
             refKey: 'pptOutlineId',
+            // 2026-06-07：按节持久化——传 lessonNumber 后，每节得各自的 ppt_outline，
+            //   批量给 N 节生成不再互相覆盖（修"批量 3 个 PPT 零完成痕迹"）。
+            lessonNumber: confirmLessonNumber,
             type: 'ppt_outline',
             stage: 'ppt',
-            title: `${notebook.name || '课程'}-PPT页级框架`,
+            title: confirmLessonNumber > 0
+              ? `${notebook.name || '课程'}-第${confirmLessonNumber}节-PPT页级框架`
+              : `${notebook.name || '课程'}-PPT页级框架`,
             content: normalized,
             format: 'json',
             status: 'confirmed',
             confirmed: true,
             previewText: normalized.pptOutline.slice(0, 120),
+            // 携带本节元信息（学时/节次），供下游按节取源 + 重启后兜底
+            metadata: confirmLessonNumber > 0
+              ? { lessonNumber: confirmLessonNumber, lessonContext: payload?.lessonContext || { lessonNumber: confirmLessonNumber, totalHours: lessonHours } }
+              : undefined,
             quality,
             reviewReasons: quality.reviewReasons,
             userInitiated  // Phase-6 M2.2

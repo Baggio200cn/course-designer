@@ -729,8 +729,25 @@ function upsertStageArtifact(notebookId, options = {}) {
     patch.lockedByUser = true;
   }
 
+  // 2026-06-07：按节持久化（修批量 PPT 互相覆盖）——传 options.lessonNumber>0 时，
+  //   目标定位到"本 notebook 该节同类已有产物"，而不是单一 refKey（pptOutlineId 等每 notebook 一份）。
+  //   这样批量给 N 节生成各得各的 artifact，不再最后一节覆盖前面。不传 lessonNumber 的旧调用行为不变。
+  const lessonNo = Number(options.lessonNumber) || 0;
+  let perLessonTargetId = null;
+  if (lessonNo > 0) {
+    patch.metadata = { ...(patch.metadata || {}), lessonNumber: lessonNo };
+    try {
+      const existing = (typeof db.listArtifacts === 'function'
+        ? db.listArtifacts({ notebookId, type: options.type, stage: options.stage })
+        : [])
+        .filter((a) => a.status !== 'deleted' && Number(a.metadata?.lessonNumber) === lessonNo)
+        .sort((a, b) => Number(b.id) - Number(a.id))[0];
+      perLessonTargetId = existing?.id || null;
+    } catch { perLessonTargetId = null; }
+  }
+
   let artifact = null;
-  const refId = refKey ? workflow?.currentArtifactRefs?.[refKey] : null;
+  const refId = perLessonTargetId || (refKey ? workflow?.currentArtifactRefs?.[refKey] : null);
   if (refId) {
     try {
       artifact = updateTrackedArtifact(refId, patch);
