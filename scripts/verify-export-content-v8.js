@@ -416,6 +416,22 @@ async function main() {
     require('../src/main/script/ppt-pipeline-v2.js');
   });
 
+  await test('抠图模式B-基础 · 去背景服务进程隔离（不污染主进程 sharp）', async () => {
+    // 关键不变式：主进程代码绝不直接 require @imgly（它自带 sharp@0.32，会和主进程 sharp@0.34 冲突）。
+    const svcSrc = fs.readFileSync(path.join(__dirname, '..', 'src/main/services/cutout.service.js'), 'utf8');
+    assert(!/require\(['"]@imgly/.test(svcSrc), 'cutout.service 不得直接 require @imgly（必须走 child_process 隔离）');
+    assert(/child_process|spawn/.test(svcSrc), 'cutout.service 应通过 child_process 调隔离 worker');
+    assert(fs.existsSync(path.join(__dirname, '..', 'scripts/cutout-worker.cjs')), 'cutout-worker.cjs 缺失');
+    // 服务可 require（不触发 @imgly 加载）+ selfCheck 通过
+    const svc = require('../src/main/services/cutout.service.js');
+    const sc = svc.selfCheck();
+    assert(sc.passed === sc.total, `cutout selfCheck 未全过：${JSON.stringify(sc.checks)}`);
+    // 主进程 sharp@0.34 仍可出图（@imgly 入树后未破坏）
+    const sharp = require('sharp');
+    const out = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#fff' } }).png().toBuffer();
+    assert(out && out.length > 0, '主进程 sharp 被 @imgly 破坏了');
+  });
+
   await test('主题配色C · 主色按本节主题选（安全蓝/国风朱红/档案青绿，不再固定粉）', async () => {
     const { inferMainAccentColor } = require('../src/main/script/ppt-pipeline-v2.js');
     const cn = '服装产品传播';
