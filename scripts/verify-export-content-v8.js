@@ -320,6 +320,73 @@ async function main() {
     assert(/教师讲述/.test(clean) && /内容/.test(clean), '正文被误删');
   });
 
+  // ───────── 5. 导出前质检门禁（簇P0-2 · Codex 第2轮）─────────
+  console.log('\n【5】导出前质检门禁：占位/封面/概览/锚点 硬拦截（Codex 第2轮审计）');
+
+  await test('门禁 · 占位话术页判 block（"本页围绕课堂目标进行结构化讲解"）', async () => {
+    const gate = require('./verify-delivery-gate');
+    const r = gate.checkPlaceholderPages(
+      [{ pageNumber: 11, title: '能力图谱', summary: '本页围绕课堂目标进行结构化讲解' }], 'L2');
+    assert(r.length === 1 && r[0].level === 'block' && r[0].code === 'placeholder-page', '占位页未被判 block');
+  });
+
+  await test('门禁 · 正常内容页不误伤', async () => {
+    const gate = require('./verify-delivery-gate');
+    const r = gate.checkPptPagesForExport(
+      [{ pageNumber: 1, pageType: 'cover', title: '学习档案与能力图谱' },
+       { pageNumber: 2, pageType: 'content', title: '档案三要素', sourceDesignSection: 'phases.授-讲授', keyContent: ['基本信息', '成长记录', '能力证据'] }], 'L2');
+    assert(r.filter((x) => x.level === 'block').length === 0, `正常页被误判 block：${JSON.stringify(r)}`);
+  });
+
+  await test('门禁 · 封面缺主题 / 概览<4 判 block', async () => {
+    const gate = require('./verify-delivery-gate');
+    assert(gate.checkCoverHasTopic([{ pageType: 'cover', title: '' }]).some((x) => x.code === 'cover-no-topic'), '封面空标题未拦');
+    assert(gate.checkOverviewSections([{ pageType: 'overview', title: '目录', keyContent: ['A', 'B'] }]).some((x) => x.code === 'overview-too-few'), '概览<4 未拦');
+    assert(gate.checkOverviewSections([{ pageType: 'overview', title: '目录', keyContent: ['A', 'B', 'C', 'D'] }]).length === 0, '概览=4 误伤');
+  });
+
+  await test('门禁 · design-first 无锚点页 block；legacy 全无锚点降级 warn（迁移安全）', async () => {
+    const gate = require('./verify-delivery-gate');
+    const df = gate.checkPageAnchors([
+      { pageNumber: 1, pageType: 'cover', title: '封面' },
+      { pageNumber: 2, pageType: 'content', title: 'X', sourceDesignSection: 'phases.授-讲授' },
+      { pageNumber: 3, pageType: 'content', title: 'Y' }], 'L2');
+    assert(df.filter((x) => x.level === 'block').length === 1 && df.find((x) => x.level === 'block').where.includes('P3'), 'design-first 无锚点页未硬拦');
+    const legacy = gate.checkPageAnchors([{ pageNumber: 2, pageType: 'content', title: 'X' }, { pageNumber: 3, pageType: 'content', title: 'Y' }], 'L2');
+    assert(legacy.length === 2 && legacy.every((x) => x.level === 'warn'), 'legacy 笔记本被误硬拦（应降级 warn）');
+  });
+
+  // 注：门禁在 IPC 层（export.handlers.js ppt:exportCourse）并入 blockingIssues，
+  //   不碰 H1 的 publication-contracts.js。这里直接断言 IPC 层用的同一段逻辑。
+  await test('门禁 · 占位页 → blockingIssues 串（IPC 层合并逻辑）拦下导出', async () => {
+    const gate = require('./verify-delivery-gate');
+    const pages = [
+      { pageNumber: 1, pageType: 'cover', title: '学习档案与能力图谱' },
+      { pageNumber: 11, pageType: 'content', title: '能力图谱', summary: '本页围绕课堂目标进行结构化讲解', sourceDesignSection: 'phases.创-实操' },
+    ];
+    // 复刻 export.handlers.js 的合并：取 block 项 → 字符串
+    const gateBlocks = gate.checkPptPagesForExport(pages, 'PPT')
+      .filter((it) => it.level === 'block').map((it) => `[${it.where}] ${it.detail}`);
+    assert(gateBlocks.some((m) => /占位|结构化讲解/.test(m)), `占位页未进 blockingIssues：${JSON.stringify(gateBlocks)}`);
+  });
+
+  await test('门禁 · 干净 PPT 无 block 串（不误伤正常导出）', async () => {
+    const gate = require('./verify-delivery-gate');
+    const pages = [
+      { pageNumber: 1, pageType: 'cover', title: '开学安全教育第一课' },
+      { pageNumber: 2, pageType: 'content', title: '校园安全要点', sourceDesignSection: 'phases.授-讲授', keyContent: ['消防', '交通', '食品'] },
+      { pageNumber: 3, pageType: 'content', title: '应急演练', sourceDesignSection: 'phases.创-实操', keyContent: ['集合', '疏散', '清点'] },
+    ];
+    const gateBlocks = gate.checkPptPagesForExport(pages, 'PPT').filter((it) => it.level === 'block');
+    assert(gateBlocks.length === 0, `干净 PPT 被误拦：${JSON.stringify(gateBlocks)}`);
+  });
+
+  await test('门禁 · export.handlers.js 确实接入 deliveryGate（防回归：接线不被删）', async () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'src/main/ipc/export.handlers.js'), 'utf8');
+    assert(/require\(['"][^'"]*verify-delivery-gate['"]\)/.test(src), 'export.handlers.js 未 require verify-delivery-gate');
+    assert(/checkPptPagesForExport/.test(src) && /mergedBlockingIssues/.test(src), 'ppt:exportCourse 未把门禁并入 blockingIssues');
+  });
+
   // ───────── 结果汇总 ─────────
   console.log(`\n═══ 结果：${pass}/${pass + fail} 通过 ═══`);
 

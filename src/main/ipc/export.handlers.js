@@ -33,6 +33,9 @@ const { exportPblPack } = require('../export/pbl-pack');
 const { exportCoursePpt } = require('../export/ppt');
 const { exportKnowledgeCards } = require('../export/knowledge-cards');
 const { exportInteractiveKnowledgeCards } = require('../export/knowledge-cards-interactive');  // Phase-7.7 A3-C：互动测试卡片
+// 簇P0-2（Codex 第2轮 2026-06-07）：导出前 PPT 内容质检（占位/封面/概览/锚点）。
+//   在 IPC 层接入（不碰 H1 的 publication-contracts.js）：把 block 项并入 blockingIssues 硬拦导出。
+const deliveryGate = require('../../../scripts/verify-delivery-gate');
 
 // ── 本地工具函数（纯函数，可直接 require，无运行时状态依赖） ────────────────
 
@@ -269,12 +272,24 @@ function register(ipcMain, getDeps) {
     const notebookId = Number(payload.notebookId);
     if (!db) return { success: false, error: 'Database not initialized' };
     const publication = buildPptPublicationBundle(notebookId, payload);
+    // 簇P0-2：导出前内容质检——占位话术/封面缺主题/概览<4环节/版式单调/design-first 页无锚点。
+    //   block 项并入 blockingIssues → exportRuntime 拦下导出不写文件，错误串含问题页清单（UI 红字）。
+    //   方案=只标记不自动重生成（老师按节点重试）。best-effort：门禁异常绝不阻断导出。
+    let gateBlocks = [];
+    try {
+      gateBlocks = deliveryGate.checkPptPagesForExport(publication.pptPages, 'PPT')
+        .filter((it) => it.level === 'block')
+        .map((it) => `[${it.where}] ${it.detail}`);
+    } catch (e) {
+      console.warn('[ppt:exportCourse] 导出前质检门禁未运行：', e.message);
+    }
+    const mergedBlockingIssues = [...(publication.blockingIssues || []), ...gateBlocks];
     return exportRuntime.run({
       notebookId,
       stage: 'ppt',
       format: 'pptx',
       variant: 'course-ppt',
-      blockingIssues: publication.blockingIssues
+      blockingIssues: mergedBlockingIssues
     }, async () => {
       if (!db) throw new Error('Database not initialized');
       const { notebook } = publication;

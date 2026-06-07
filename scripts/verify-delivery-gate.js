@@ -18,6 +18,8 @@
 const fs = require('fs');
 const path = require('path');
 
+const asArray = (x) => (Array.isArray(x) ? x : []);
+
 // 复用信息图服务的 schema key 表
 let SCHEMA_KEYS = ['knowledge', 'skill', 'emotion', 'quality', 'phase1', 'phase2', 'phase3', 'phase4', 'phase5',
   'pre', 'post', 'homework', 'case', 'instruction', 'task', 'dialogue', 'intent', 'teacheractivity',
@@ -69,6 +71,113 @@ function checkHoursConsistency(bundle) {
     : [];
 }
 
+// ── ⑤ 占位话术页（Codex 第2轮审计：第2节"本页围绕课堂目标进行结构化讲解"泛化页）────
+//   根因：ppt-pipeline 缺 sourceDesignSection 时 prompt 字面"自由发挥" → AI 吐占位句。
+//   这些是"看起来像 PPT、实则空"的坏件，必须硬拦不让导出。
+const PLACEHOLDER_RE = new RegExp([
+  '本页围绕课堂目标',
+  '围绕课堂目标(进行|组织)?(结构化讲解|内容讲解|展开讲解)?',
+  '结构化讲解',
+  '组织内容讲解',
+  '围绕(本节|课堂)?(主题|目标)(进行|展开)?讲解',
+  '本页(内容|围绕).{0,8}(讲解|展开|组织)',
+].join('|'));
+/** 取一页所有可见文本（标题 + 概要 + keyContent 列表），用于占位检测 */
+function pageVisibleText(p) {
+  const parts = [p?.title, p?.summary];
+  const kc = Array.isArray(p?.keyContent) ? p.keyContent : [];
+  return [...parts, ...kc].map((x) => String(x || '')).join(' ');
+}
+/** ⑤a 单页占位话术 */
+function checkPlaceholderPages(pages, where = '') {
+  const out = [];
+  asArray(pages).forEach((p, i) => {
+    const no = Number(p?.pageNumber) || i + 1;
+    if (PLACEHOLDER_RE.test(pageVisibleText(p))) {
+      out.push({ level: 'block', code: 'placeholder-page', where: `${where} P${no}`,
+        detail: `占位/泛化话术页（如"围绕课堂目标进行结构化讲解"），内容空洞不可交付` });
+    }
+  });
+  return out;
+}
+/** ⑤b "核心提炼"白框版式占比过高（版式单调，教学结构薄）*/
+function checkLayoutMonotony(pages, where = '') {
+  const arr = asArray(pages);
+  if (arr.length < 5) return [];
+  const distill = arr.filter((p) => /核心提炼/.test(String(p?.pageType || '')) || /核心提炼/.test(String(p?.title || ''))).length;
+  const ratio = distill / arr.length;
+  return ratio > 0.5
+    ? [{ level: 'block', code: 'layout-monotony', where, detail: `${distill}/${arr.length} 页为"核心提炼"白框（占比 ${(ratio * 100).toFixed(0)}%>50%），版式单调，教学结构薄` }]
+    : [];
+}
+
+// ── ⑥ 封面缺具体主题 ────────────────────────────────────────────────────
+const GENERIC_TITLE_RE = /^(本节核心要点|课堂目标|课程封面|封面|标题页|未命名|课程标题|本课主题)?$/;
+function pickCoverPage(pages) {
+  const arr = asArray(pages);
+  return arr.find((p) => /cover|封面|标题/.test(String(p?.pageType || ''))) || arr[0] || null;
+}
+function checkCoverHasTopic(pages, where = '') {
+  const cover = pickCoverPage(pages);
+  if (!cover) return [];
+  const title = String(cover.title || '').trim();
+  if (!title || GENERIC_TITLE_RE.test(title)) {
+    return [{ level: 'block', code: 'cover-no-topic', where: `${where} 封面`, detail: `封面缺具体课程主题（当前="${title || '空'}"）` }];
+  }
+  return [];
+}
+
+// ── ⑦ 概览页教学环节 < 4 ────────────────────────────────────────────────
+function checkOverviewSections(pages, where = '') {
+  const overview = asArray(pages).find((p) => /overview|agenda|目录|概览|导航|纲要/.test(String(p?.pageType || '') + String(p?.title || '')));
+  if (!overview) return [];   // 无概览页 → 不强求（有的设计不放概览）
+  const n = Array.isArray(overview.keyContent) ? overview.keyContent.filter((x) => String(x || '').trim()).length : 0;
+  return n > 0 && n < 4
+    ? [{ level: 'block', code: 'overview-too-few', where: `${where} 概览`, detail: `概览页仅 ${n} 个教学环节（<4），结构过薄` }]
+    : [];
+}
+
+// ── ⑧ 页面无素材锚点（sourceDesignSection）────────────────────────────────
+//   H9 迁移安全：仅 design-first 笔记本（有任一页带锚点）才硬拦无锚点内容页；
+//   纯 legacy（全无锚点）降级为 warning，避免旧笔记本无法导出。
+const ANCHOR_EXEMPT_RE = /cover|封面|标题|ending|thanks|感谢|结束|目录|overview|agenda|概览|section|transition|过渡|章节封/;
+function checkPageAnchors(pages, where = '') {
+  const arr = asArray(pages);
+  if (!arr.length) return [];
+  const anyAnchored = arr.some((p) => String(p?.sourceDesignSection || p?.sourceSection || '').trim());
+  const out = [];
+  arr.forEach((p, i) => {
+    const no = Number(p?.pageNumber) || i + 1;
+    const isStructural = ANCHOR_EXEMPT_RE.test(String(p?.pageType || '') + String(p?.title || ''));
+    if (isStructural) return;
+    const hasAnchor = String(p?.sourceDesignSection || p?.sourceSection || '').trim();
+    if (!hasAnchor) {
+      out.push({
+        level: anyAnchored ? 'block' : 'warn',
+        code: 'page-no-anchor',
+        where: `${where} P${no}`,
+        detail: `内容页无教学设计锚点（sourceDesignSection），易自由编造` + (anyAnchored ? '' : '（legacy 笔记本，降级提醒）'),
+      });
+    }
+  });
+  return out;
+}
+
+/**
+ * 对一组 PPT 页做"导出前内容质检"（纯静态，不调 AI，符合 H3）。
+ * 供生产 publication-contract 在导出前调用 → 把 block 项灌进 blockingIssues 硬拦截。
+ * @returns {Array<{level,code,where,detail}>}
+ */
+function checkPptPagesForExport(pages, lessonLabel = '') {
+  return [
+    ...checkPlaceholderPages(pages, lessonLabel),
+    ...checkLayoutMonotony(pages, lessonLabel),
+    ...checkCoverHasTopic(pages, lessonLabel),
+    ...checkOverviewSections(pages, lessonLabel),
+    ...checkPageAnchors(pages, lessonLabel),
+  ];
+}
+
 /**
  * 对一个"节课产物 bundle"做全部确定性检查。
  * bundle: { design, pptPages, pptMeta, video, infographicHtmls:[...], lessonLabel }
@@ -82,6 +191,8 @@ function checkBundle(bundle) {
   (bundle.pptPages || []).forEach((p, i) => {
     issues.push(...checkListPollution(p.keyContent, `${L} PPT P${p.pageNumber || i + 1}`));
   });
+  // 簇P0-2（Codex 第2轮）：占位/封面/概览/锚点 导出前质检
+  issues.push(...checkPptPagesForExport(bundle.pptPages, `${L} PPT`));
   (bundle.infographicHtmls || []).forEach((h, i) => {
     issues.push(...checkEnglishKeyLeak(h, `${L} 信息图#${i + 1}`));
   });
@@ -138,4 +249,9 @@ if (require.main === module) {
   process.exit(1);
 }
 
-module.exports = { checkBundle, checkEnglishKeyLeak, checkListPollution, checkPhaseSum, checkHoursConsistency, SCHEMA_KEYS };
+module.exports = {
+  checkBundle, checkEnglishKeyLeak, checkListPollution, checkPhaseSum, checkHoursConsistency, SCHEMA_KEYS,
+  // 簇P0-2（Codex 第2轮）：导出前 PPT 页内容质检
+  checkPptPagesForExport, checkPlaceholderPages, checkLayoutMonotony,
+  checkCoverHasTopic, checkOverviewSections, checkPageAnchors, PLACEHOLDER_RE,
+};
