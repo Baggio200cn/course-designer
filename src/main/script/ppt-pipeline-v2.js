@@ -592,6 +592,21 @@ async function generateOnePageDetail({
     console.log(`[ppt-pipeline-v2] 簇A：P「${page.title}」文档型 imagePrompt → 转 cards 代码渲染（防乱码）`);
   }
 
+  // 配图重平衡B（2026-06-08·学理想课件 deck3）：单一实物主体页 → 抠图对象模式。
+  //   出图时画"单主体 + 纯净浅色背景"，生图后去背景→透明抠图，渲染层摆到主题底色面板上
+  //   （像服装陈列/古画陈列）。仅当本页配的是实景图(非diagram)且主体是可孤立实物时启用。
+  let finalImagePrompt = hasDiagram ? '' : String(parsed.imagePrompt || '').slice(0, 200);
+  const SINGLE_OBJECT_RE = /服装|服饰|裙|衣|裤|鞋|靴|帽|包|配饰|首饰|道具|工具|器材|产品|单品|样品|样衣|面料|配件|展品|文物|古画|画作|绣品|纹样|标本|模特|人偶|海报实物/;
+  let cutoutMode = false;
+  if (finalImagePrompt && !hasDiagram && SINGLE_OBJECT_RE.test(finalImagePrompt + ' ' + String(page.title || ''))) {
+    cutoutMode = true;
+    // 引导出图为"单主体 + 纯净浅色背景"，便于干净去背
+    if (!/纯净|纯色背景|浅灰背景|白色背景|studio|棚拍|抠图/.test(finalImagePrompt)) {
+      finalImagePrompt = `${finalImagePrompt}，单一主体居中、纯净浅灰背景、产品摄影棚柔光、主体边缘清晰`.slice(0, 200);
+    }
+    console.log(`[ppt-pipeline-v2] B：P「${page.title}」单实物主体 → 抠图对象模式（生图后去背景）`);
+  }
+
   return {
     pageType: String(page.pageType || parsed.pageType),
     title: String(page.title || parsed.title).slice(0, 30),
@@ -601,7 +616,9 @@ async function generateOnePageDetail({
     dataPoint: String(parsed.dataPoint || '').slice(0, 80),
     caseExample: String(parsed.caseExample || '').slice(0, 100),
     interactionPrompt: String(parsed.interactionPrompt || '').slice(0, 80),
-    imagePrompt: hasDiagram ? '' : String(parsed.imagePrompt || '').slice(0, 200),
+    imagePrompt: finalImagePrompt,
+    // 配图重平衡B：抠图对象模式标记（生图后去背景 + 渲染层摆主题底色面板）
+    cutoutMode,
     // 2026-06 吕老师：配图底部中文图注（概要解释配图主题）。由 Canvas 真实字体叠加 → 零乱码，
     //   图片本身仍守零文字铁律。AI 没给则留空，由合成层兜底为页标题。
     imageCaption: String(parsed.imageCaption || '').slice(0, 24),

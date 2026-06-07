@@ -216,6 +216,31 @@ function SlidePreview({ page, template, toLocalImgSrc, mainAccentColor }) {
     </>
   );
 
+  // ═══ 配图重平衡B：抠图对象模式 —— 透明抠图摆主题底色面板（学理想课件 deck3）═══
+  const cutoutSrc = page.cutoutImagePath;
+  if ((page.cutoutMode || cutoutSrc) && cutoutSrc) {
+    return (
+      <div style={{ ...baseCard, background: `linear-gradient(135deg, ${accent} 0%, ${accent}CC 100%)`, color: '#fff' }}>
+        <div style={{ position: 'absolute', left: 14, top: 16, right: '46%', display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ fontSize: 15, fontWeight: 800, lineHeight: 1.25, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{page.title || '本页主题'}</div>
+          <div style={{ width: 26, height: 2, background: 'rgba(255,255,255,0.7)' }} />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 2 }}>
+            {keyPoints.slice(0, 4).map((pt, i) => (
+              <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: 4, fontSize: 9.5, lineHeight: 1.35, color: 'rgba(255,255,255,0.92)' }}>
+                <span style={{ width: 5, height: 5, borderRadius: '50%', background: 'rgba(255,255,255,0.85)', flexShrink: 0, marginTop: 4 }} />
+                <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', display: '-webkit-box', WebkitLineClamp: 1, WebkitBoxOrient: 'vertical' }}>{String(pt).replace(/^[-\d.]+\s*/, '')}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div style={{ position: 'absolute', right: 8, top: 8, bottom: 8, width: '44%' }}>
+          <img src={toLocalImgSrc(cutoutSrc)} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain', filter: 'drop-shadow(0 6px 14px rgba(0,0,0,0.3))' }} />
+        </div>
+        {renderCornerBadges()}
+      </div>
+    );
+  }
+
   // ═══ Layout 1: hero —— 封面 / 谢谢 / 总结金句 ═══
   //   2026-05-16 v4.1.4：右侧"装饰色块"改成真实配图（如果有），实现 WYSIWYG
   if (layoutType === 'hero' || page.pageType === '封面' || page.pageType === '谢谢') {

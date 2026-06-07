@@ -895,6 +895,9 @@ function normalizePptPage(page = {}, index = 0) {
     imagePrompt: String(page.imagePrompt || ''),
     imagePath: String(page.imagePath || ''),
     imageUrl: String(page.imageUrl || ''),
+    // 配图重平衡B：抠图对象模式（透明抠图 + 主题底色面板）
+    cutoutMode: Boolean(page.cutoutMode),
+    cutoutImagePath: String(page.cutoutImagePath || ''),
     imageModel: String(page.imageModel || PPT_FIXED_IMAGE_MODEL),
     imageAspect: String(page.imageAspect || '16:9'),
     imageQuality: String(page.imageQuality || 'low'),

@@ -1033,6 +1033,19 @@ function createV2Runtime(deps = {}) {
           } catch (e) {
             console.warn('[v2:ppt候选选优] 选优失败，回退默认候选：', e.message);
           }
+          // 配图重平衡B（2026-06-08）：抠图对象页 → 生图后去背景，得透明抠图（渲染层摆主题底色面板）。
+          //   隔离进程跑(主进程不碰 @imgly)；best-effort：去背失败就用原图，绝不阻断生成。
+          let cutoutImagePath = '';
+          if (page.cutoutMode && selected.imagePath) {
+            try {
+              const path = require('path');
+              const cutoutSvc = require('../services/cutout.service');
+              const outPath = selected.imagePath.replace(/\.(png|jpe?g|webp)$/i, '') + '-cutout.png';
+              const r = await cutoutSvc.removeBackgroundToFile(selected.imagePath, outPath, { timeoutMs: 90000 });
+              if (r.ok) { cutoutImagePath = outPath; console.log(`[v2:ppt抠图] P${page.pageNumber || '?'} 去背景成功 → ${path.basename(outPath)}`); }
+              else { console.warn(`[v2:ppt抠图] P${page.pageNumber || '?'} 去背景失败(用原图)：${r.error}`); }
+            } catch (e) { console.warn('[v2:ppt抠图] 异常(用原图)：', e.message); }
+          }
           const outlineArtifact = resolveArtifactByRefOrLatest(notebookId, 'pptOutlineId', 'ppt_outline', 'ppt');
           const existing = findPptPageImageArtifact(notebookId, page.id);
           const imageArtifactPatch = {
@@ -1048,6 +1061,9 @@ function createV2Runtime(deps = {}) {
               imagePrompt: page.imagePrompt || '',
               imagePath: selected.imagePath || '',
               imageUrl: selected.imageUrl || '',
+              // 配图重平衡B：抠图对象模式——透明抠图路径（渲染层优先用它摆主题底色面板）
+              cutoutMode: Boolean(page.cutoutMode),
+              cutoutImagePath: cutoutImagePath || '',
               imageModel: selected.model || PPT_FIXED_IMAGE_MODEL,
               taskId,
               candidateCount: successResults.length,
@@ -1077,6 +1093,9 @@ function createV2Runtime(deps = {}) {
                   ...page,
                   imagePath: selected.imagePath || '',
                   imageUrl: selected.imageUrl || '',
+                  // 配图重平衡B：透明抠图路径回传给前端 → 持久化到 outline page → 渲染层摆主题底色面板
+                  cutoutMode: Boolean(page.cutoutMode),
+                  cutoutImagePath: cutoutImagePath || '',
                   imageModel: selected.model || PPT_FIXED_IMAGE_MODEL
                 },
                 versions: imageVersionService.listImageVersions(taskId),

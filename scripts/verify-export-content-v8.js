@@ -416,6 +416,32 @@ async function main() {
     require('../src/main/script/ppt-pipeline-v2.js');
   });
 
+  await test('抠图模式B-2 · 数据流(pipeline→runtime→page→渲染) + 双渲染器接线', async () => {
+    const pl = fs.readFileSync(path.join(__dirname, '..', 'src/main/script/ppt-pipeline-v2.js'), 'utf8');
+    assert(/cutoutMode/.test(pl) && /SINGLE_OBJECT_RE/.test(pl), 'pipeline 未做单实物→抠图检测');
+    const rt = fs.readFileSync(path.join(__dirname, '..', 'src/main/v2/runtime.js'), 'utf8');
+    assert(/cutout\.service/.test(rt) && /cutoutImagePath/.test(rt), 'runtime 未接抠图服务/未存 cutoutImagePath');
+    const idx = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.js'), 'utf8');
+    assert(/cutoutImagePath: String\(page\.cutoutImagePath/.test(idx), 'normalizePptPage 未保留 cutoutImagePath');
+    const app = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/v2/PptStage.jsx'), 'utf8');
+    assert(/cutoutSrc|cutoutImagePath/.test(app) && /抠图对象模式/.test(app), 'SlidePreview 缺抠图渲染分支');
+    // pptx 渲染器行为测试：cutout 页 → 用透明抠图 addImage
+    const layouts = require('../src/main/export/ppt-layouts.js');
+    const calls = { addImage: [], addText: 0, addShape: 0, bg: null };
+    const mockSlide = {
+      addText: () => { calls.addText++; }, addShape: () => { calls.addShape++; },
+      addImage: (o) => { calls.addImage.push(o); }, set background(v) { calls.bg = v; }, get background() { return calls.bg; },
+    };
+    // 用一张真实存在的 png 当抠图（前面 selfCheck 跑出来的）
+    const cutPng = path.join(__dirname, '..', '.vid-analysis/cutout-service-test.png');
+    if (fs.existsSync(cutPng)) {
+      const r = layouts.dispatchLayout(mockSlide, { title: '服装实物展示', cutoutMode: true, cutoutImagePath: cutPng, keyContent: ['要点一', '要点二'] }, { mainAccent: '#B91C2C', pageNumber: 1, totalPages: 5 });
+      assert(r.used === 'cutout', `cutout 页未走 cutout 渲染器(实际 ${r.used})`);
+      assert(calls.addImage.some((o) => String(o.path) === cutPng), 'cutout 渲染未用透明抠图 addImage');
+      assert(calls.bg && /^[0-9A-Fa-f]{6}$/.test(String(calls.bg.color)), 'cutout 页未铺主题底色');
+    }
+  });
+
   await test('抠图模式B-基础 · 去背景服务进程隔离（不污染主进程 sharp）', async () => {
     // 关键不变式：主进程代码绝不直接 require @imgly（它自带 sharp@0.32，会和主进程 sharp@0.34 冲突）。
     const svcSrc = fs.readFileSync(path.join(__dirname, '..', 'src/main/services/cutout.service.js'), 'utf8');

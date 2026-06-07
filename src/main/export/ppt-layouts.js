@@ -652,6 +652,43 @@ function renderBulletListLayout(slide, page, ctx) {
 }
 
 // ──────────────────────────────────────────────────────────────────────────
+// ──────────────────────────────────────────────────────────────────────────
+// LAYOUT 8: cutout —— 抠图对象（配图重平衡B·学理想课件 deck3）
+//   主题底色满铺 + 透明抠图(contain 完整展示) + 标题/要点反白压底色。
+// ──────────────────────────────────────────────────────────────────────────
+function renderCutoutLayout(slide, page, ctx) {
+  const theme = pickThemeColors(page, ctx.mainAccent);
+  const accentHex = String(theme.accent || '#2563EB').replace('#', '');
+  slide.background = { color: accentHex };   // 主题底色满铺
+  // 标题（白）
+  slide.addText(clean(page.title), {
+    x: 0.6, y: 0.6, w: SLIDE.w * 0.5, h: 1.1,
+    fontSize: 30, bold: true, color: 'FFFFFF', fontFace: DEFAULT_TITLE_FONT, align: 'left', valign: 'top',
+  });
+  slide.addShape('line', { x: 0.6, y: 1.75, w: 1.4, h: 0.02, line: { color: 'FFFFFF', width: 2 } });
+  if (page.subtitle) {
+    slide.addText(clean(page.subtitle), {
+      x: 0.6, y: 1.85, w: SLIDE.w * 0.5, h: 0.5,
+      fontSize: 14, italic: true, color: 'F1F5F9', fontFace: DEFAULT_BODY_FONT, align: 'left',
+    });
+  }
+  // 要点（白）
+  const bullets = safeBullets(page, 5);
+  const bx = 0.6, bw = SLIDE.w * 0.46, by = 2.6, bh = SLIDE.h - by - 0.6;
+  bullets.forEach((b, i) => {
+    const itemY = by + i * (bh / Math.max(bullets.length, 1));
+    const itemH = (bh / Math.max(bullets.length, 1)) - 0.1;
+    slide.addShape('ellipse', { x: bx, y: itemY + (itemH / 2) - 0.06, w: 0.12, h: 0.12, fill: { color: 'FFFFFF' }, line: { type: 'none' } });
+    slide.addText(shorten(b, 80), { x: bx + 0.28, y: itemY, w: bw - 0.28, h: itemH, fontSize: 15, color: 'FFFFFF', fontFace: DEFAULT_BODY_FONT, valign: 'middle', align: 'left' });
+  });
+  // 右：透明抠图（contain 完整展示，不裁切）
+  const cut = page.cutoutImagePath;
+  if (cut && require('fs').existsSync(String(cut))) {
+    const imgX = SLIDE.w * 0.52, imgW = SLIDE.w * 0.44, imgY = 0.5, imgH = SLIDE.h - 1.0;
+    slide.addImage({ path: String(cut), x: imgX, y: imgY, w: imgW, h: imgH, sizing: { type: 'contain', w: imgW, h: imgH } });
+  }
+}
+
 // 总分发函数 —— 按 page.layoutType 选择对应渲染器
 // ──────────────────────────────────────────────────────────────────────────
 const LAYOUT_RENDERERS = {
@@ -662,9 +699,15 @@ const LAYOUT_RENDERERS = {
   quote: renderQuoteLayout,
   table: renderTableLayout,
   'bullet-list': renderBulletListLayout,
+  cutout: renderCutoutLayout,
 };
 
 function dispatchLayout(slide, page, ctx) {
+  // 配图重平衡B：抠图对象页优先走 cutout 渲染（不论 layoutType），有透明抠图才用
+  if ((page?.cutoutMode || page?.cutoutImagePath) && page?.cutoutImagePath && require('fs').existsSync(String(page.cutoutImagePath))) {
+    try { renderCutoutLayout(slide, page, ctx); return { ok: true, used: 'cutout' }; }
+    catch (err) { console.warn(`[ppt-layouts] cutout 渲染失败：${err.message}，回落常规`); }
+  }
   const layout = String(page?.layoutType || '').toLowerCase().trim();
   const renderer = LAYOUT_RENDERERS[layout] || LAYOUT_RENDERERS['bullet-list'];
   try {
@@ -692,6 +735,7 @@ module.exports = {
   renderQuoteLayout,
   renderTableLayout,
   renderBulletListLayout,
+  renderCutoutLayout,
   // 工具
   pickThemeColors,
   pickAccent,
