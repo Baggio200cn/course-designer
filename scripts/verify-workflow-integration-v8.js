@@ -2644,12 +2644,13 @@ test('源 · 簇A 文档型页强制代码渲染（吕老师bug1：证书/数据
   const pp = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'script', 'ppt-pipeline-v2.js'), 'utf8');
   assert(/DOC_SUBJECT_RE/.test(pp), 'ppt-pipeline-v2 应有文档型主题检测 DOC_SUBJECT_RE');
   assert(/looksDocImage/.test(pp) && /diagramType:\s*'cards'/.test(pp), '文档型 imagePrompt 应转 cards 代码渲染');
-  // 行为：文档型主题命中、真实景不命中
-  const RE = /证书|奖状|表格|档案|名单|榜单|清单|量规|评分表|评估表|能力表|问卷|台账|文档|报表|数据|统计|分析|评估|图谱|量表|维度|档位|图表|柱状图|折线图|饼图|雷达图|思维导图|流程图|看板|界面截图|表单/;
-  assert(RE.test('个人能力评估表') && RE.test('投放渠道数据分析') && RE.test('能力图谱雷达图'), '文档/数据/图谱主题应命中');
-  assert(!RE.test('服装门店陈列实景暖光') && !RE.test('直播间安全隐患排查'), '真实景不应命中');
+  // 行为（2026-06-08 收窄·理想课件对照）：只有"画面本身就是表格/图表/单据"的页命中代码渲染；
+  //   概念/主题页(学习档案/数据分析/安全规范)不再被错误拦截 → 放行配【无文字实景AI图】恢复丰富度。
+  const RE = /证书|奖状|表彰|榜单|名单|表格|报表|台账|问卷|量规|评分表|评估表|能力表|清单|界面截图|表单|证件|单据|柱状图|折线图|饼图|雷达图|思维导图|流程图|看板|信息图|图表|二维码/;
+  assert(RE.test('个人能力评估表') && RE.test('考核评分表') && RE.test('能力图谱雷达图') && RE.test('成绩榜单'), '真·表格/图表/榜单主题应命中代码渲染');
+  assert(!RE.test('个人学习档案建立') && !RE.test('投放渠道数据分析') && !RE.test('安全规范要点') && !RE.test('服装门店陈列实景暖光'), '概念/主题/实景页不应命中（应放行配无文字AI图）');
   const md = fs.readFileSync(path.resolve(__dirname, '..', 'prompts', 'ppt-page-detail.md'), 'utf8');
-  assert(/文档型主题禁文生图/.test(md), 'ppt-page-detail.md 应有文档型禁文生图规则(源头预防)');
+  assert(/禁文生图/.test(md) && /向理想课件看齐/.test(md), 'ppt-page-detail.md 应有(收窄后)禁文生图规则 + 理想课件看齐指引');
 });
 
 test('门禁 · 交付前质量门禁 verify-delivery-gate（英文key/列表/5段用时/学时一致）', () => {

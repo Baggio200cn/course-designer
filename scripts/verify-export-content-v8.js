@@ -416,6 +416,24 @@ async function main() {
     require('../src/main/script/ppt-pipeline-v2.js');
   });
 
+  await test('配图重平衡A · 收窄代码渲染触发 + 无文字展示物铁律（理想课件对照）', async () => {
+    const pl = fs.readFileSync(path.join(__dirname, '..', 'src/main/script/ppt-pipeline-v2.js'), 'utf8');
+    // DOC_SUBJECT_RE 收窄：不再含"档案/数据/统计/分析/评估/图谱/维度"等概念词（否则场景页被错转代码卡片）
+    const m = pl.match(/const DOC_SUBJECT_RE = \/([^/]+)\//);
+    assert(m, '未找到 DOC_SUBJECT_RE');
+    const re = m[1];
+    ['档案', '数据', '统计', '分析', '维度', '档位', '量表'].forEach((w) => {
+      assert(!re.includes(w), `DOC_SUBJECT_RE 仍含概念词"${w}"（会把场景页错转代码卡片，破坏配图丰富度）`);
+    });
+    ['评分表', '柱状图', '雷达图', '流程图', '榜单', '表格'].forEach((w) => {
+      assert(re.includes(w), `DOC_SUBJECT_RE 丢了真数据词"${w}"（真表格/图表会漏放成乱码生图）`);
+    });
+    // prompt 新增"禁文字展示物当主体"铁律（修实训室配示牌乱码）
+    const md = fs.readFileSync(path.join(__dirname, '..', 'prompts/ppt-page-detail.md'), 'utf8');
+    assert(/示牌|展板|标识牌/.test(md) && /向理想课件看齐/.test(md),
+      'ppt-page-detail.md 缺"禁文字展示物当画面主体"铁律 + 理想课件看齐指引');
+  });
+
   await test('批量PPT按节持久化 · upsert按节键 + 完成节次回传前端（修"批量零痕迹"）', async () => {
     const idx = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.js'), 'utf8');
     assert(/options\.lessonNumber/.test(idx) && /perLessonTargetId/.test(idx),
