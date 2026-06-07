@@ -63,6 +63,29 @@ function register(ipcMain, getDeps) {
     return v2Runtime.confirmPptStage({ ...payload, _userInitiated: true });
   });
 
+  // 簇P0-3（Codex 第2轮 2026-06-07）：按节质量评估——批量流程用它把"占位/泛化/无锚点"
+  //   的节标记为"需重试"而非和合格节一起进成品。纯静态（不调 AI），单一真相源=交付门禁。
+  ipcMain.handle('v2:assessPptPagesQuality', async (event, payload = {}) => {
+    try {
+      const gate = require('../../../../scripts/verify-delivery-gate');
+      const pages = Array.isArray(payload.pages) ? payload.pages : [];
+      const label = payload.lessonNumber ? `第${payload.lessonNumber}节 PPT` : 'PPT';
+      const issues = gate.checkPptPagesForExport(pages, label);
+      const blocks = issues.filter((it) => it.level === 'block');
+      return {
+        success: true,
+        data: {
+          ok: blocks.length === 0,
+          blocks: blocks.map((b) => `[${b.where}] ${b.detail}`),
+          warns: issues.filter((it) => it.level === 'warn').map((w) => `[${w.where}] ${w.detail}`),
+        },
+      };
+    } catch (e) {
+      // best-effort：评估自身异常不应把好节误判为坏节
+      return { success: true, data: { ok: true, blocks: [], warns: [`质检未运行：${e.message}`] } };
+    }
+  });
+
   // 生成 PPT 页面候选内容（AI 调用，由 v2Runtime 管理重试和状态）
   ipcMain.handle('v2:generatePptPageCandidates', async (event, payload = {}) => {
     const { v2Runtime } = getDeps();

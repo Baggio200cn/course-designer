@@ -108,6 +108,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   savePptStageV2: (payload) => ipcRenderer.invoke('v2:savePptStage', payload),
   confirmPptStageV2: (payload) => ipcRenderer.invoke('v2:confirmPptStage', payload),
   generatePptPlanV2: (payload) => ipcRenderer.invoke('v2:generatePptPlan', payload),
+  // 簇P0-3（Codex 第2轮）：批量按节质量评估（占位/泛化/无锚点 → 标记需重试）
+  assessPptPagesQualityV2: (payload) => ipcRenderer.invoke('v2:assessPptPagesQuality', payload),
   // v4.3.0 D1+D2（2026-05-18）：PPT 视觉 token AI 推荐
   suggestPptDesignTokensV2: (payload) => ipcRenderer.invoke('v2:suggestPptDesignTokens', payload),
   generatePptPageCandidatesV2: (payload) => ipcRenderer.invoke('v2:generatePptPageCandidates', payload),

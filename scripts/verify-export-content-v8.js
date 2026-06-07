@@ -395,6 +395,18 @@ async function main() {
     require('../src/main/script/ppt-pipeline-v2.js');
   });
 
+  await test('P0-3 · 按节质量评估 IPC+preload+批量接线齐全（防回归）', async () => {
+    const ph = fs.readFileSync(path.join(__dirname, '..', 'src/main/ipc/v2/ppt.handlers.js'), 'utf8');
+    assert(/ipcMain\.handle\(['"]v2:assessPptPagesQuality['"]/.test(ph), '未注册 v2:assessPptPagesQuality');
+    assert(/checkPptPagesForExport/.test(ph), '质量评估 IPC 未调用交付门禁');
+    const pre = fs.readFileSync(path.join(__dirname, '..', 'src/preload/index.js'), 'utf8');
+    assert(/assessPptPagesQualityV2/.test(pre), 'preload 未暴露 assessPptPagesQualityV2');
+    const app = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/v2/V2App.jsx'), 'utf8');
+    assert(/assessPptPagesQualityV2/.test(app) && /质检未过需重试/.test(app), '批量 PPT 未接入按节质量隔离');
+    // IPC 里的 gate require 相对路径解析正确（从 src/main/ipc/v2 → 根/scripts）
+    require('../src/main/ipc/v2/../../../../scripts/verify-delivery-gate');
+  });
+
   // ───────── 结果汇总 ─────────
   console.log(`\n═══ 结果：${pass}/${pass + fail} 通过 ═══`);
 

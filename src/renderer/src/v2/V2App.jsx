@@ -2261,6 +2261,17 @@ export default function V2App() {
         lessonContext: { lessonNumber: design.lessonNumber, topic: design.topic, totalHours: design.totalHours },
       });
       if (!confirmRes?.success) return { ok: false, error: confirmRes?.error || '确认失败' };
+      // 簇P0-3（Codex 第2轮）：按节质量隔离——占位/泛化/无锚点的节判"需重试"，不算成功。
+      //   走真实交付门禁（IPC 单一真相源），best-effort：评估接口缺失/异常不误杀好节。
+      try {
+        if (typeof api.assessPptPagesQualityV2 === 'function') {
+          const qa = await api.assessPptPagesQualityV2({ pages, lessonNumber: ln });
+          const blocks = qa?.data?.blocks || [];
+          if (qa?.success && blocks.length) {
+            return { ok: false, error: `质检未过需重试：${blocks.slice(0, 2).join('；')}${blocks.length > 2 ? ` 等${blocks.length}项` : ''}` };
+          }
+        }
+      } catch (e) { /* 质检异常不阻断，留待导出门禁兜底 */ }
       return { ok: true };
     } catch (e) {
       return { ok: false, error: e.message };
