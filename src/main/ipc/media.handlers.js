@@ -23,7 +23,24 @@
 
 const path = require('path');
 const fs = require('fs');
+const sharp = require('sharp');   // 2026-06-07：信息图输出宽度归一化（统一 1200px）
 const { BrowserWindow } = require('electron');
+
+// 2026-06-07：信息图统一输出宽度。不同版式画布宽度不一（grid 1000 / 杂志 1200 / mindmap 1400），
+//   高 DPI 捕获后 PNG 像素宽更是 1350~1750 参差不齐 → 外部查看器里有的撑满有的被裁观感。
+//   方案：渲染按各版式原生宽度（不裁），再用 sharp 把 PNG 等比缩放到统一 1200px 宽。
+//   零布局风险（不动 mindmap 手调坐标），所有信息图出图宽度严格一致。
+const INFOGRAPHIC_OUTPUT_WIDTH = 1200;
+async function normalizeInfographicWidth(pngBuffer, targetWidth = INFOGRAPHIC_OUTPUT_WIDTH) {
+  try {
+    const meta = await sharp(pngBuffer).metadata();
+    if (!meta.width || meta.width === targetWidth) return pngBuffer;   // 已是目标宽度则跳过
+    return await sharp(pngBuffer).resize({ width: targetWidth }).png().toBuffer();
+  } catch (e) {
+    console.warn('[media-handlers] 信息图宽度归一化失败，用原图:', e.message);
+    return pngBuffer;   // best-effort：失败绝不阻断出图
+  }
+}
 const { PPT_FIXED_IMAGE_MODEL } = require('../../shared/v2-stage-helpers');
 const { generateDiagram } = require('../services/diagram.service');
 const { resolveProviderConfig, createAiClientByConfig } = require('../api/provider-config');
@@ -363,16 +380,22 @@ function register(ipcMain, getDeps) {
       // 2026-05-15 v4.1.4 bug fix：magazine_module/design_overview 画布是 1200×1900+，
       //   旧默认 1000×1400 让 AI 的 1200 宽 HTML 被缩放或区块内容溢出被裁。
       //   按 layout 选合适的默认尺寸（高度可被 capturePage 的 scrollHeight 撑开，但 width 必须够）。
+      // 各版式按其 prompt 声明的原生画布宽度捕获（width 必须 ≥ 画布宽，否则右侧被裁）。
+      //   2026-06-07：补全 mindmap(1400)/grid_cards(1000)——之前漏列落到 1000 默认是裁切隐患。
       const layoutDefaults = {
+        grid_cards: { w: 1000, h: 1500 },
+        mindmap: { w: 1400, h: 1750 },
         magazine_module: { w: 1200, h: 1900 },
         design_overview: { w: 1200, h: 2200 },
       };
-      const defaultSize = layoutDefaults[layout] || { w: 1000, h: 1400 };
-      const pngBuffer = await renderHtmlToPngBuffer(
+      const defaultSize = layoutDefaults[layout] || { w: 1200, h: 1700 };
+      let pngBuffer = await renderHtmlToPngBuffer(
         html,
         Number(payload.width) || defaultSize.w,
         Number(payload.height) || defaultSize.h
       );
+      // 统一输出宽度 → 1200px，所有版式出图宽窄一致（外部查看不再有的撑满有的被裁）
+      pngBuffer = await normalizeInfographicWidth(pngBuffer);
       const saved = infographicCardService.saveArtifacts({
         html,
         pngBuffer,
@@ -693,4 +716,8 @@ function register(ipcMain, getDeps) {
   });
 }
 
-module.exports = { register };
+module.exports = {
+  register,
+  // 2026-06-07：导出信息图宽度归一化供回归测试
+  _internal: { normalizeInfographicWidth, INFOGRAPHIC_OUTPUT_WIDTH },
+};

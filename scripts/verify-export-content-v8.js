@@ -416,6 +416,23 @@ async function main() {
     require('../src/main/script/ppt-pipeline-v2.js');
   });
 
+  await test('信息图宽度归一化 · 任意版式 PNG → 统一 1200px 宽（修"有时被裁"观感）', async () => {
+    const { _internal } = require('../src/main/ipc/media.handlers');
+    const { normalizeInfographicWidth, INFOGRAPHIC_OUTPUT_WIDTH } = _internal;
+    assert(INFOGRAPHIC_OUTPUT_WIDTH === 1200, '统一输出宽度应为 1200');
+    const sharp = require('sharp');
+    // 造两张不同宽度的测试 PNG（模拟 mindmap 1750 / 杂志 1500），都应被归一到 1200 宽
+    for (const w of [1750, 1500, 1000]) {
+      const src = await sharp({ create: { width: w, height: 800, channels: 3, background: '#fff' } }).png().toBuffer();
+      const out = await normalizeInfographicWidth(src);
+      const meta = await sharp(out).metadata();
+      assert(meta.width === 1200, `${w}px 宽未归一到 1200，实际 ${meta.width}`);
+    }
+    // layoutDefaults 已补 mindmap（不再落 1000 默认导致捕获裁切隐患）
+    const src = fs.readFileSync(path.join(__dirname, '..', 'src/main/ipc/media.handlers.js'), 'utf8');
+    assert(/mindmap:\s*\{\s*w:\s*1400/.test(src), 'layoutDefaults 未补 mindmap:1400');
+  });
+
   await test('设计去重不变式 · 一节最多一份未确认草稿（修"重复第1节"）', async () => {
     const { _internal } = require('../src/main/ipc/v2/design.handlers');
     const { _smallestUnusedLesson, _findDraftDesignByLesson, _activeDesigns } = _internal;
