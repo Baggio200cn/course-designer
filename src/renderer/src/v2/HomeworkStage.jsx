@@ -10,6 +10,7 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import AssistantStatusAvatar from './AssistantStatusAvatar';
+import BatchLessonPanel from './BatchLessonPanel';   // 簇B-3：多节批量面板
 
 const TYPE_LABEL = {
   reading: '📖 阅读延伸',
@@ -224,9 +225,35 @@ export default function HomeworkStage({ selectedNotebookId, api, assistantStatus
     [homeworkSet]
   );
 
+  // 簇B-3：单节生成（不弹窗，供批量循环）—— 按节出作业 + 保存
+  const generateOneHomework = async (lesson) => {
+    try {
+      const g = await api.homeworkGenerateV2({ notebookId: selectedNotebookId, lessonNumber: lesson.lessonNumber, options: { taskCount: 4 } });
+      if (!g?.success) return { ok: false, error: g?.error || '出作业失败' };
+      const hs = g.data?.homeworkSet;
+      if (!hs) return { ok: false, error: '无作业集' };
+      const sv = await api.homeworkSaveV2({
+        notebookId: selectedNotebookId,
+        metadata: { lessonNumber: lesson.lessonNumber, topic: lesson.topic, chapter: hs.metadata?.chapter || '' },
+        content: hs,
+      });
+      if (!sv?.success) return { ok: false, error: sv?.error || '保存失败' };
+      const list = await api.homeworkListV2(selectedNotebookId);
+      if (list?.success) setSavedHomeworks(list.data?.homeworks || []);
+      return { ok: true };
+    } catch (e) { return { ok: false, error: e.message }; }
+  };
+  const _batchLessons = (lessons || []).map((l) => ({
+    lessonNumber: Number(l.lessonNumber) || 0, topic: l.topic || '',
+    done: (savedHomeworks || []).some((h) => Number(h.lessonNumber) === Number(l.lessonNumber)),
+  })).filter((l) => l.lessonNumber > 0).sort((a, b) => a.lessonNumber - b.lessonNumber);
+
   return (
     <section className="v2-stage-layout" style={{ display: 'block', minHeight: 'calc(100vh - 200px)' }}>
       <div className="v2-stage-center" style={{ flex: '1 1 auto', minWidth: 0 }}>
+        {_batchLessons.length >= 2 ? (
+          <BatchLessonPanel stageLabel="课后作业" lessons={_batchLessons} generateOne={generateOneHomework} busy={busy || generating} />
+        ) : null}
         <div className="v2-panel">
           <div className="v2-panel-head">
             <h3>⑥ 课后作业</h3>
