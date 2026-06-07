@@ -14,6 +14,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import AssistantStatusAvatar from './AssistantStatusAvatar';
 import ArtifactPanel from './ArtifactPanel';
+import BatchLessonPanel from './BatchLessonPanel';   // 簇B-3：多节批量面板
 import LectureChatPanel from './LectureChatPanel';   // v4.3.0 D6.3
 // v4.3.3 新版 · 预览全屏（讲稿正式稿大屏阅读模式）
 import { PreviewFullscreen, PreviewFullscreenToggle } from './PreviewFullscreen';
@@ -748,10 +749,76 @@ export default function LectureStage({
     setAssistantStatus(`✅ 已导出：${res.data?.filePath || ''}`);
   };
 
+  // ── 簇B-3：单节讲稿生成（草稿→正式→保存→确认，全程不依赖 form state，供批量循环）──
+  const generateOneLecture = async (lesson) => {
+    const m = lesson._meta || {};
+    const lessonMeta = {
+      lessonNumber: lesson.lessonNumber,
+      topic: m.topic || lesson.topic || '',
+      chapter: m.chapter || '',
+      theoryHours: m.theoryHours || 0,
+      practiceHours: m.practiceHours || 0,
+      weekRange: m.weekRange || '',
+    };
+    try {
+      // ① 草稿
+      const d = await api.lessonGenerateDraftV2({ notebookId: selectedNotebookId, lessonMeta, referenceMaterials: [] });
+      if (!d?.success) return { ok: false, error: d?.error || '草稿生成失败' };
+      const draftScript = String(d.data?.draftScript || '');
+      if (draftScript.length < 200) return { ok: false, error: '草稿过短' };
+      // ② 正式稿（9 维质检）
+      const f = await api.lessonGenerateFormalV2({ notebookId: selectedNotebookId, lessonMeta, priorDraft: draftScript, referenceMaterials: [] });
+      if (!f?.success) return { ok: false, error: f?.error || '正式稿生成失败' };
+      const finalScript = String(f.data?.finalScript || '');
+      if (!finalScript) return { ok: false, error: '正式稿为空' };
+      // ③ 保存（已存在则更新该节，避免重复 artifact）
+      const sv = await api.lessonSaveV2({
+        notebookId: selectedNotebookId,
+        lessonId: lesson._existingId || undefined,
+        metadata: lessonMeta,
+        content: {
+          draftScript, finalScript,
+          drafts: { a: draftScript, b: '', c: '' }, selectedDraft: 'a',
+          referenceMaterials: [],
+          qualityMeta: f.data?.qualityMeta || null,
+        },
+      });
+      if (!sv?.success) return { ok: false, error: sv?.error || '保存失败' };
+      // ④ 确认（解锁下游测验/作业）
+      const cf = await api.lessonConfirmV2({ lessonId: sv.data?.lessonId || lesson._existingId });
+      if (!cf?.success) return { ok: false, error: cf?.error || '确认失败' };
+      await refreshLessons();
+      return { ok: true };
+    } catch (e) { return { ok: false, error: e.message }; }
+  };
+  // 批量源 = 已确认 PPT（携带 lessonMeta）；done 取已确认讲稿；按节去重（取最新 PPT）
+  const _batchLessons = (() => {
+    const byLesson = new Map();
+    for (const p of (pptOptions || [])) {
+      const m = p.lessonMeta || {};
+      const ln = Number(m.lessonNumber) || 0;
+      if (ln <= 0) continue;
+      const prev = byLesson.get(ln);
+      if (!prev || Number(p.id) > Number(prev.id)) byLesson.set(ln, p);
+    }
+    return [...byLesson.values()].map((p) => {
+      const m = p.lessonMeta || {};
+      const ln = Number(m.lessonNumber) || 0;
+      const existing = (lessons || []).find((l) => Number(l.lessonNumber) === ln);
+      return {
+        lessonNumber: ln, topic: m.topic || p.title || '', _meta: m,
+        _existingId: existing?.id || null, done: !!(existing && existing.confirmed),
+      };
+    }).sort((a, b) => a.lessonNumber - b.lessonNumber);
+  })();
+
   // ── 渲染 ─────────────────────────────────────────────────────
   return (
     <section className="v2-stage-layout" style={{ display: 'flex', flexDirection: 'row', alignItems: 'stretch', minHeight: 'calc(100vh - 200px)' }}>
       <div className="v2-stage-center" style={{ flex: '1 1 auto', minWidth: 0, overflow: 'auto' }}>
+        {_batchLessons.length >= 2 ? (
+          <BatchLessonPanel stageLabel="课堂讲稿" lessons={_batchLessons} generateOne={generateOneLecture} busy={busy} />
+        ) : null}
         {/* ① 顶部 tab 条 */}
         <div className="v2-panel">
           <div className="v2-panel-head">
