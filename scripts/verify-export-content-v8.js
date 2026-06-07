@@ -387,6 +387,14 @@ async function main() {
     assert(/checkPptPagesForExport/.test(src) && /mergedBlockingIssues/.test(src), 'ppt:exportCourse 未把门禁并入 blockingIssues');
   });
 
+  await test('P0-1 · ppt-pipeline 缺锚点不再"自由发挥" + 反占位铁律在 prompt 里（防回归）', async () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'src/main/script/ppt-pipeline-v2.js'), 'utf8');
+    assert(!/无明确字段锚点 → 自由发挥/.test(src), '旧"自由发挥"占位指令未移除（第2节占位页根因）');
+    assert(/反占位铁律/.test(src) && /禁止出现/.test(src), 'ppt-pipeline 缺反占位铁律');
+    // 文件仍可正常 require（语法没被改坏）
+    require('../src/main/script/ppt-pipeline-v2.js');
+  });
+
   // ───────── 结果汇总 ─────────
   console.log(`\n═══ 结果：${pass}/${pass + fail} 通过 ═══`);
 
