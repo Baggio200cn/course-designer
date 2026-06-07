@@ -10,6 +10,7 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import AssistantStatusAvatar from './AssistantStatusAvatar';
+import BatchLessonPanel from './BatchLessonPanel';   // 簇B-3：多节批量面板
 
 const TYPE_LABEL = {
   single: '单选',
@@ -250,9 +251,35 @@ export default function QuizStage({ selectedNotebookId, api, assistantStatus, se
     return stats;
   }, [quizSet]);
 
+  // 簇B-3：单节生成（不弹窗，供批量循环）—— 按节出题 + 保存
+  const generateOneQuiz = async (lesson) => {
+    try {
+      const g = await api.quizGenerateV2({ notebookId: selectedNotebookId, lessonNumber: lesson.lessonNumber, options: {} });
+      if (!g?.success) return { ok: false, error: g?.error || '出题失败' };
+      const qs = g.data?.quizSet;
+      if (!qs) return { ok: false, error: '无题集' };
+      const sv = await api.quizSaveV2({
+        notebookId: selectedNotebookId,
+        metadata: { lessonNumber: lesson.lessonNumber, topic: lesson.topic, chapter: qs.metadata?.chapter || '' },
+        content: qs,
+      });
+      if (!sv?.success) return { ok: false, error: sv?.error || '保存失败' };
+      const list = await api.quizListV2(selectedNotebookId);
+      if (list?.success) setSavedQuizzes(list.data?.quizzes || []);
+      return { ok: true };
+    } catch (e) { return { ok: false, error: e.message }; }
+  };
+  const _batchLessons = (lessons || []).map((l) => ({
+    lessonNumber: Number(l.lessonNumber) || 0, topic: l.topic || '',
+    done: (savedQuizzes || []).some((q) => Number(q.lessonNumber) === Number(l.lessonNumber)),
+  })).filter((l) => l.lessonNumber > 0).sort((a, b) => a.lessonNumber - b.lessonNumber);
+
   return (
     <section className="v2-stage-layout" style={{ display: 'block', minHeight: 'calc(100vh - 200px)' }}>
       <div className="v2-stage-center" style={{ flex: '1 1 auto', minWidth: 0 }}>
+        {_batchLessons.length >= 2 ? (
+          <BatchLessonPanel stageLabel="在线测验" lessons={_batchLessons} generateOne={generateOneQuiz} busy={busy || generating} />
+        ) : null}
         {/* ① 顶部：节课选择 */}
         <div className="v2-panel">
           <div className="v2-panel-head">
