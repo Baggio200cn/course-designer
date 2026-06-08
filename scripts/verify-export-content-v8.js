@@ -416,6 +416,18 @@ async function main() {
     require('../src/main/script/ppt-pipeline-v2.js');
   });
 
+  await test('批量UX · 单节完成可预览 + 全部完成提醒预览全部（防回归）', async () => {
+    const bp = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/v2/BatchLessonPanel.jsx'), 'utf8');
+    assert(/onPreviewLesson/.test(bp) && /onPreviewAll/.test(bp), 'BatchLessonPanel 未加预览回调 props');
+    assert(/liveDone/.test(bp) && /phase === 'done'/.test(bp), '未做边跑边亮✓的 liveDone 追踪');
+    assert(/批量完成/.test(bp) && /预览全部/.test(bp), '缺全部完成提醒横幅/预览全部按钮');
+    assert(/clickable.*onPreviewLesson|onClick=\{clickable/.test(bp), '完成节次未做成可点击预览');
+    const app = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/v2/V2App.jsx'), 'utf8');
+    assert(/handleBatchPreviewAll/.test(app) && /handleBatchPreviewLesson/.test(app) && /onBatchPreviewAll=\{handleBatchPreviewAll\}/.test(app), 'V2App 未接预览处理/未透传');
+    const ps = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/v2/PptStage.jsx'), 'utf8');
+    assert(/onPreviewLesson=\{onBatchPreviewLesson\}/.test(ps), 'PptStage 未把预览回调传给 BatchLessonPanel');
+  });
+
   await test('风格指纹D · 配图丰富度门禁（catch 一片代码卡片回归）', async () => {
     const g = require('./verify-delivery-gate');
     const poor = Array.from({ length: 12 }, (_, i) => ({ pageNumber: i + 1, pageType: 'content', title: '点' + i, imagePath: i === 0 ? '/a.png' : '' }));

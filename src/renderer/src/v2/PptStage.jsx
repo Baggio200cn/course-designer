@@ -481,6 +481,8 @@ export default function PptStage({
   handleGenerateCurrentPageCandidates,
   handleBatchGenerateImages,
   onBatchGenerateLesson,           // 簇B-3：单节生成函数（V2App 提供），有则显示多节批量面板
+  onBatchPreviewLesson,            // 2026-06-08：批量中单节完成→预览该节
+  onBatchPreviewAll,               // 2026-06-08：批量全部完成→预览全部
   batchProgress,
   dt,
   api,
@@ -2036,7 +2038,7 @@ export default function PptStage({
       {renderPipelineProgress()}
       {renderProgressBar()}
       {!editMode && typeof onBatchGenerateLesson === 'function' && _batchLessons.length >= 2 ? (
-        <BatchLessonPanel stageLabel="PPT课件" lessons={_batchLessons} generateOne={onBatchGenerateLesson} busy={busy || batchProgress.running} />
+        <BatchLessonPanel stageLabel="PPT课件" lessons={_batchLessons} generateOne={onBatchGenerateLesson} busy={busy || batchProgress.running} onPreviewLesson={onBatchPreviewLesson} onPreviewAll={onBatchPreviewAll} />
       ) : null}
       {renderExternalReferences()}
       {editMode ? renderEditor() : renderGrid()}

@@ -2280,6 +2280,24 @@ export default function V2App() {
     }
   };
 
+  // 2026-06-08：批量过程中/完成后预览——刷新 PPT 阶段数据让新生成的页显示出来。
+  //   单节预览：刷新 + 提示该节；预览全部：刷新 + 提示。下方网格随刷新出现结果。
+  const handleBatchPreviewLesson = async (lesson) => {
+    if (!selectedNotebookId) return;
+    try {
+      await loadNotebookContext(selectedNotebookId);
+      const ln = lesson?.lessonNumber;
+      setAssistantStatus(`👁 已刷新预览——第${ln || ''}节「${lesson?.topic || ''}」已生成，向下滚动到「视图」区即可查看该节页面。`);
+    } catch (e) { setAssistantStatus(`刷新预览失败：${e.message}`); }
+  };
+  const handleBatchPreviewAll = async () => {
+    if (!selectedNotebookId) return;
+    try {
+      await loadNotebookContext(selectedNotebookId);
+      setAssistantStatus('👁 已刷新——批量生成的全部页面已加载，向下滚动到「视图」区可逐页查看/进入精修。');
+    } catch (e) { setAssistantStatus(`刷新预览失败：${e.message}`); }
+  };
+
   const handleGeneratePptPlan = async () => {
     // 2026-05-16 v4.2.0 Phase A'-8：design-first 优先
     //   ① pptState.targetDesignId（v4.2.0 新选择器）→ 后端走 design-first pipeline
@@ -4098,6 +4116,8 @@ export default function V2App() {
                 handleConfirmCoverStyle={handleConfirmCoverStyle}
                 handleBatchGenerateImages={handleBatchGenerateImages}
                 onBatchGenerateLesson={handleBatchGeneratePptLesson}
+                onBatchPreviewLesson={handleBatchPreviewLesson}
+                onBatchPreviewAll={handleBatchPreviewAll}
                 batchProgress={batchProgress}
                 artifacts={pptArtifacts}
                 dt={dt}

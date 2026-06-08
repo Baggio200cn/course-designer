@@ -14,28 +14,34 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { runBatchSequential } from './batch-runner';
 
-export default function BatchLessonPanel({ stageLabel = '本阶段', lessons = [], generateOne, busy = false }) {
+export default function BatchLessonPanel({ stageLabel = '本阶段', lessons = [], generateOne, busy = false, onPreviewLesson, onPreviewAll }) {
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState(null);   // {phase, lessonNumber, index, total, attempt, waitMs, error, doneCount, failCount}
   const [result, setResult] = useState(null);       // {done, failed, skipped, aborted}
+  const [liveDone, setLiveDone] = useState([]);      // 本次批量已完成节次（边跑边亮✓，可点预览）
   const abortRef = useRef(null);
 
   const list = Array.isArray(lessons) ? lessons : [];
   const doneCount = useMemo(() => list.filter((l) => l.done).length, [list]);
   const pendingCount = list.length - doneCount;
+  const canPreview = typeof onPreviewLesson === 'function';
 
   const runBatch = async (onlyLessons) => {
     if (typeof generateOne !== 'function' || running) return;
     const target = Array.isArray(onlyLessons) && onlyLessons.length ? onlyLessons : list;
     abortRef.current = new AbortController();
-    setRunning(true); setResult(null); setProgress(null);
+    setRunning(true); setResult(null); setProgress(null); setLiveDone([]);
     try {
       const r = await runBatchSequential(
         target,
         generateOne,
         {
           isDone: (l) => !onlyLessons && !!l.done,   // 全量批量跳过已完成；"重试失败项"则不跳过
-          onProgress: (evt) => setProgress(evt),
+          onProgress: (evt) => {
+            setProgress(evt);
+            // 每节完成即亮✓（这节就能点击预览了，不用等全部跑完）
+            if (evt.phase === 'done') setLiveDone((prev) => (prev.includes(evt.lessonNumber) ? prev : [...prev, evt.lessonNumber]));
+          },
           baseBackoffMs: 20000,
           maxRetries: 3,
           signal: abortRef.current.signal,
@@ -58,22 +64,32 @@ export default function BatchLessonPanel({ stageLabel = '本阶段', lessons = [
         <span className="v2-hint">共 {list.length} 节 · ✓已完成 {doneCount} · ○待做 {pendingCount}（一键批量"先做完所有节再下一步"）</span>
       </div>
 
-      {/* 节次状态列表 */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+      {/* 节次状态列表（完成的可点击预览）*/}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 4 }}>
         {list.map((l) => {
           const failed = result && result.failed && result.failed.find((f) => f.lessonNumber === l.lessonNumber);
           const cur = progress && progress.lessonNumber === l.lessonNumber && running;
+          const isDone = l.done || liveDone.includes(l.lessonNumber);
           const st = failed ? { t: '✗', c: '#dc2626', b: '#FEE2E2' }
             : cur ? { t: '⏳', c: '#92400E', b: '#FEF3C7' }
-            : l.done ? { t: '✓', c: '#166534', b: '#DCFCE7' }
+            : isDone ? { t: '✓', c: '#166534', b: '#DCFCE7' }
             : { t: '○', c: '#64748B', b: '#F1F5F9' };
+          const clickable = isDone && canPreview;
           return (
-            <span key={l.lessonNumber} title={l.topic || ''} style={{ fontSize: 12, padding: '3px 8px', borderRadius: 6, color: st.c, background: st.b, border: `1px solid ${st.c}33` }}>
-              {st.t} 第{l.lessonNumber}节
+            <span
+              key={l.lessonNumber}
+              title={clickable ? `点击预览第${l.lessonNumber}节：${l.topic || ''}` : (l.topic || '')}
+              onClick={clickable ? () => onPreviewLesson(l) : undefined}
+              style={{ fontSize: 12, padding: '3px 8px', borderRadius: 6, color: st.c, background: st.b, border: `1px solid ${st.c}33`, cursor: clickable ? 'pointer' : 'default', textDecoration: clickable ? 'underline' : 'none' }}
+            >
+              {st.t} 第{l.lessonNumber}节{clickable ? ' 👁' : ''}
             </span>
           );
         })}
       </div>
+      {canPreview && (running || liveDone.length > 0) ? (
+        <div style={{ fontSize: 11, color: '#64748B', marginBottom: 10 }}>💡 每节完成即亮 ✓，点带 👁 的节次卡片可单独预览该节，不用等全部跑完</div>
+      ) : <div style={{ marginBottom: 6 }} />}
 
       {/* 进度条 */}
       {running && progress ? (
@@ -106,7 +122,16 @@ export default function BatchLessonPanel({ stageLabel = '本阶段', lessons = [
       {/* 结果汇总 + 失败清单 */}
       {result && !running ? (
         <div style={{ marginTop: 10, fontSize: 13 }}>
-          <div style={{ color: '#166534' }}>✅ 完成 {result.done.length} 节{result.skipped.length ? ` · 跳过已完成 ${result.skipped.length} 节` : ''}{result.aborted ? '（已手动停止）' : ''}</div>
+          {/* 全部完成提醒横幅 + 预览全部 */}
+          {result.done.length > 0 && !result.aborted && result.failed.length === 0 ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', background: '#ECFDF5', border: '1px solid #6EE7B7', borderRadius: 8, marginBottom: 8 }}>
+              <span style={{ fontSize: 15, fontWeight: 700, color: '#065F46' }}>🎉 批量完成！{stageLabel} 全部 {result.done.length} 节已生成</span>
+              {typeof onPreviewAll === 'function' ? (
+                <button className="v2-btn v2-btn-primary v2-btn-xs" style={{ marginLeft: 'auto' }} onClick={() => onPreviewAll()}>👁 预览全部</button>
+              ) : null}
+            </div>
+          ) : null}
+          <div style={{ color: '#166534' }}>✅ 完成 {result.done.length} 节{result.skipped.length ? ` · 跳过已完成 ${result.skipped.length} 节` : ''}{result.aborted ? '（已手动停止）' : ''}{canPreview && result.done.length ? ' · 点上方节次卡片 👁 预览单节' : ''}</div>
           {result.failed.length ? (
             <div style={{ marginTop: 6, padding: '8px 10px', background: '#FEF2F2', border: '1px solid #FCA5A5', borderRadius: 6 }}>
               <div style={{ color: '#991B1B', fontWeight: 600 }}>❌ 失败 {result.failed.length} 节（待重试）：</div>
