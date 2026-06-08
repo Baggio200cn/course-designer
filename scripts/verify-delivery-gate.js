@@ -189,6 +189,28 @@ function checkPageAnchors(pages, where = '') {
   return out;
 }
 
+// ── ⑨ 风格指纹（配图重平衡D·2026-06-08 理想课件对照）────────────────────────
+//   理想课件是"实拍/实景图密集型"（8-19图/16-18页≈50%+视觉）。我们曾过度代码渲染→
+//   一页一片白卡片(配图<7%)。本检查量化"配图丰富度"，过低则提醒（这正是本轮问题2的源头）。
+function _isVisualPage(p) {
+  return !!(String(p?.imagePath || p?.imageUrl || p?.cutoutImagePath || '').trim());
+}
+function checkStyleFingerprint(pages, where = '') {
+  const arr = asArray(pages);
+  // 只看"内容页"（排除封面/目录/感谢/章节过渡这类天然少图的结构页）
+  const contentPages = arr.filter((p) => !ANCHOR_EXEMPT_RE.test(String(p?.pageType || '') + String(p?.title || '')));
+  if (contentPages.length < 5) return [];   // 页太少不评
+  const visual = contentPages.filter(_isVisualPage).length;
+  const ratio = visual / contentPages.length;
+  const out = [];
+  // 阈值 0.2：内容页里实景配图低于 20% → 大概率退回"纯代码卡片"观感（理想课件≈50%）
+  if (ratio < 0.2) {
+    out.push({ level: 'warn', code: 'low-image-richness', where: `${where} 整套`,
+      detail: `配图过少：${contentPages.length} 个内容页仅 ${visual} 页有实景图（${(ratio * 100).toFixed(0)}%<20%）→ 可能退回纯代码卡片观感，建议给概念/场景页补无文字实景图（理想课件≈50%）` });
+  }
+  return out;
+}
+
 /**
  * 对一组 PPT 页做"导出前内容质检"（纯静态，不调 AI，符合 H3）。
  * 供生产 publication-contract 在导出前调用 → 把 block 项灌进 blockingIssues 硬拦截。
@@ -202,6 +224,7 @@ function checkPptPagesForExport(pages, lessonLabel = '') {
     ...checkCoverHasTopic(pages, lessonLabel),
     ...checkOverviewSections(pages, lessonLabel),
     ...checkPageAnchors(pages, lessonLabel),
+    ...checkStyleFingerprint(pages, lessonLabel),   // 配图重平衡D：配图丰富度风格指纹
   ];
 }
 
@@ -280,5 +303,5 @@ module.exports = {
   checkBundle, checkEnglishKeyLeak, checkListPollution, checkPhaseSum, checkHoursConsistency, SCHEMA_KEYS,
   // 簇P0-2（Codex 第2轮）：导出前 PPT 页内容质检
   checkPptPagesForExport, checkPlaceholderPages, checkLayoutMonotony,
-  checkCoverHasTopic, checkOverviewSections, checkPageAnchors, checkEmptyContentPages, PLACEHOLDER_RE,
+  checkCoverHasTopic, checkOverviewSections, checkPageAnchors, checkEmptyContentPages, checkStyleFingerprint, PLACEHOLDER_RE,
 };

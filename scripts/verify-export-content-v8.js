@@ -416,6 +416,20 @@ async function main() {
     require('../src/main/script/ppt-pipeline-v2.js');
   });
 
+  await test('风格指纹D · 配图丰富度门禁（catch 一片代码卡片回归）', async () => {
+    const g = require('./verify-delivery-gate');
+    const poor = Array.from({ length: 12 }, (_, i) => ({ pageNumber: i + 1, pageType: 'content', title: '点' + i, imagePath: i === 0 ? '/a.png' : '' }));
+    const r1 = g.checkStyleFingerprint(poor, 'L1');
+    assert(r1.length === 1 && r1[0].code === 'low-image-richness' && r1[0].level === 'warn', '配图过少未提醒');
+    const rich = Array.from({ length: 12 }, (_, i) => ({ pageNumber: i + 1, pageType: 'content', title: '页' + i, imagePath: i < 6 ? '/a.png' : '' }));
+    assert(g.checkStyleFingerprint(rich, 'L1').length === 0, '配图丰富被误报');
+    // cutout 也计入视觉
+    const cut = Array.from({ length: 10 }, (_, i) => ({ pageNumber: i + 1, pageType: 'content', title: '页' + i, cutoutImagePath: i < 1 ? '/c.png' : '' }));
+    assert(g.checkStyleFingerprint(cut, 'L1')[0]?.code === 'low-image-richness', 'cutout 路径未计入视觉/未触发');
+    // 接入 checkPptPagesForExport
+    assert(/checkStyleFingerprint/.test(fs.readFileSync(path.join(__dirname, 'verify-delivery-gate.js'), 'utf8').match(/function checkPptPagesForExport[\s\S]*?\n}/)[0]), '风格指纹未接入导出门禁');
+  });
+
   await test('抠图模式B-2 · 数据流(pipeline→runtime→page→渲染) + 双渲染器接线', async () => {
     const pl = fs.readFileSync(path.join(__dirname, '..', 'src/main/script/ppt-pipeline-v2.js'), 'utf8');
     assert(/cutoutMode/.test(pl) && /SINGLE_SUBJECT_RE/.test(pl) && /SCENE_RE/.test(pl), 'pipeline 未做单主体→抠图检测(含场景排除)');
