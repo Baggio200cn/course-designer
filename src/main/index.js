@@ -746,8 +746,13 @@ function upsertStageArtifact(notebookId, options = {}) {
     } catch { perLessonTargetId = null; }
   }
 
+  // 2026-06-08 修：传了 lessonNumber 时，按节解析为准——找到本节产物就更新，
+  //   找不到就【新建】（绝不回退到单一 refKey，否则会覆盖别节的产物，正是批量只活一节的根因）。
+  //   仅当未传 lessonNumber（旧调用）才用 refKey。
   let artifact = null;
-  const refId = perLessonTargetId || (refKey ? workflow?.currentArtifactRefs?.[refKey] : null);
+  const refId = lessonNo > 0
+    ? perLessonTargetId                                  // 按节：命中则更新，未命中=null→下面 create 新
+    : (refKey ? workflow?.currentArtifactRefs?.[refKey] : null);
   if (refId) {
     try {
       artifact = updateTrackedArtifact(refId, patch);

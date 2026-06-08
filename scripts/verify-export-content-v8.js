@@ -516,6 +516,10 @@ async function main() {
     const idx = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.js'), 'utf8');
     assert(/options\.lessonNumber/.test(idx) && /perLessonTargetId/.test(idx),
       'upsertStageArtifact 未加按节(lessonNumber)解析 → 批量多节会互相覆盖单一 ref');
+    // 关键修复(2026-06-08)：传 lessonNumber 且未命中本节产物时，必须 create 新，
+    //   绝不回退到单一 refKey（否则别节 confirm 会覆盖本节，正是"批量只活一节"的根因）。
+    assert(/lessonNo > 0\s*\n?\s*\?\s*perLessonTargetId/.test(idx),
+      'upsertStageArtifact 仍会在按节未命中时回退单一 ref（批量会互相覆盖）');
     const rt = fs.readFileSync(path.join(__dirname, '..', 'src/main/v2/runtime.js'), 'utf8');
     assert(/confirmLessonNumber/.test(rt) && /lessonNumber:\s*confirmLessonNumber/.test(rt),
       'confirmPptStage 未把 lessonNumber 传给 upsert');
