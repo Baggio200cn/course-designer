@@ -596,15 +596,20 @@ async function generateOnePageDetail({
   //   出图时画"单主体 + 纯净浅色背景"，生图后去背景→透明抠图，渲染层摆到主题底色面板上
   //   （像服装陈列/古画陈列）。仅当本页配的是实景图(非diagram)且主体是可孤立实物时启用。
   let finalImagePrompt = hasDiagram ? '' : String(parsed.imagePrompt || '').slice(0, 200);
-  const SINGLE_OBJECT_RE = /服装|服饰|裙|衣|裤|鞋|靴|帽|包|配饰|首饰|道具|工具|器材|产品|单品|样品|样衣|面料|配件|展品|文物|古画|画作|绣品|纹样|标本|模特|人偶|海报实物/;
+  // 配图重平衡B（2026-06-08 真机校准）：抠图只对"单一可孤立主体"页有效——多物体的全景/实景
+  //   场景图去背会残留杂物(像四宫格composite那样脏)。所以严格区分：
+  //   命中单主体词 且 不含场景群物词 才走抠图；否则就是普通实景图(走A)。
+  const SINGLE_SUBJECT_RE = /单品|样衣特写|一件[^，。]*(服|衣|裙|裤|鞋|包)|单一主体|主体特写|产品特写|实物特写|模特身着|人物肖像|一幅(古画|画作)|一件(展品|文物|绣品)/;
+  const SCENE_RE = /全景|实景|室内|场景|工作室|教室|课堂|实训室|现场|环境|空间|陈列室|车间|店内|桌面散落|整齐摆放|围坐|分组/;
   let cutoutMode = false;
-  if (finalImagePrompt && !hasDiagram && SINGLE_OBJECT_RE.test(finalImagePrompt + ' ' + String(page.title || ''))) {
+  if (finalImagePrompt && !hasDiagram
+      && SINGLE_SUBJECT_RE.test(finalImagePrompt + ' ' + String(page.title || ''))
+      && !SCENE_RE.test(finalImagePrompt)) {
     cutoutMode = true;
-    // 引导出图为"单主体 + 纯净浅色背景"，便于干净去背
     if (!/纯净|纯色背景|浅灰背景|白色背景|studio|棚拍|抠图/.test(finalImagePrompt)) {
       finalImagePrompt = `${finalImagePrompt}，单一主体居中、纯净浅灰背景、产品摄影棚柔光、主体边缘清晰`.slice(0, 200);
     }
-    console.log(`[ppt-pipeline-v2] B：P「${page.title}」单实物主体 → 抠图对象模式（生图后去背景）`);
+    console.log(`[ppt-pipeline-v2] B：P「${page.title}」单一主体 → 抠图对象模式（生图后去背景）`);
   }
 
   return {

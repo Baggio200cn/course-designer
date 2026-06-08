@@ -418,7 +418,7 @@ async function main() {
 
   await test('抠图模式B-2 · 数据流(pipeline→runtime→page→渲染) + 双渲染器接线', async () => {
     const pl = fs.readFileSync(path.join(__dirname, '..', 'src/main/script/ppt-pipeline-v2.js'), 'utf8');
-    assert(/cutoutMode/.test(pl) && /SINGLE_OBJECT_RE/.test(pl), 'pipeline 未做单实物→抠图检测');
+    assert(/cutoutMode/.test(pl) && /SINGLE_SUBJECT_RE/.test(pl) && /SCENE_RE/.test(pl), 'pipeline 未做单主体→抠图检测(含场景排除)');
     const rt = fs.readFileSync(path.join(__dirname, '..', 'src/main/v2/runtime.js'), 'utf8');
     assert(/cutout\.service/.test(rt) && /cutoutImagePath/.test(rt), 'runtime 未接抠图服务/未存 cutoutImagePath');
     const idx = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.js'), 'utf8');
