@@ -754,86 +754,19 @@ export default function PptStage({
             ← 返回总览
           </button>
         )}
-        {/* v4.3.0 D1 重设计（2026-05-18）：主色 AI 候选 chip
-            原"AI 主色徽章"只显示单一色，老师无法挑/换色 → 改为多候选 chip + 自定义 input */}
+        {/* 广纺织课件标准（2026-06-10）：统一 navy+cyan 全幅图风，老师不再挑色/挑配图风格。
+            依《理想课件风格规格书》——删原"整门课主色 chips + 配图风格下拉"，固定走广纺织标准。 */}
         <div
-          title="整门课主色：AI 根据课程性质推荐 3-5 个候选，老师可点 chip 切换 / 输入自定义 hex（H14 反编造：AI 推但不锁）"
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}
+          title="广纺织课件标准：统一深藏青 + 亮青配色、全幅实景图版式，对齐教研组合格课件，无需逐课挑色"
+          style={{
+            display: 'inline-flex', alignItems: 'center', gap: 6,
+            padding: '3px 10px', borderRadius: 5,
+            background: 'linear-gradient(90deg,#0F2A44,#15466E)', color: '#fff', fontSize: 12, fontWeight: 600,
+          }}
         >
-          <span style={{ fontSize: 12, color: '#475569', fontWeight: 600 }}>🎨 整门课主色</span>
-          {/* AI 候选 chips（最多 5 个）*/}
-          {Array.isArray(pptState.accentCandidates) && pptState.accentCandidates.length > 0 ? (
-            pptState.accentCandidates.map((c) => {
-              const isActive = (pptState.mainAccentColor || '').toUpperCase() === c.hex.toUpperCase();
-              return (
-                <button
-                  key={c.hex}
-                  onClick={() => setPptState(prev => ({ ...prev, mainAccentColor: c.hex }))}
-                  title={`${c.name}：${c.reason}`}
-                  style={{
-                    display: 'inline-flex', alignItems: 'center', gap: 4,
-                    padding: '3px 8px',
-                    background: isActive ? c.hex : '#fff',
-                    color: isActive ? '#fff' : c.hex,
-                    border: `1px solid ${c.hex}`,
-                    borderRadius: 4, fontSize: 11, cursor: 'pointer',
-                    fontWeight: isActive ? 700 : 400,
-                  }}
-                >
-                  <span style={{ width: 10, height: 10, borderRadius: '50%', background: c.hex, border: isActive ? '1px solid #fff' : 'none' }} />
-                  {c.name}
-                </button>
-              );
-            })
-          ) : (
-            <button
-              onClick={async () => {
-                if (typeof api.suggestPptDesignTokensV2 !== 'function') return;
-                const res = await api.suggestPptDesignTokensV2({ notebookId: pptState.notebookId });
-                if (res?.success) {
-                  setPptState(prev => ({
-                    ...prev,
-                    accentCandidates: res.data.accentCandidates,
-                    mainAccentColor: prev.mainAccentColor || res.data.recommendedAccent,
-                    imageStylePreset: prev.imageStylePreset || res.data.imageStylePreset,
-                    imageStyleReason: res.data.imageStyleReason,
-                    allImageStylePresets: res.data.allImageStylePresets,
-                  }));
-                }
-              }}
-              style={{ padding: '3px 8px', fontSize: 11, background: '#EFF6FF', color: '#1E40AF', border: '1px solid #93C5FD', borderRadius: 4, cursor: 'pointer' }}
-            >
-              ✨ AI 推荐主色
-            </button>
-          )}
-          {/* 自定义 hex 输入 */}
-          <input
-            type="color"
-            value={pptState.mainAccentColor || '#2E86DE'}
-            onChange={(e) => setPptState(prev => ({ ...prev, mainAccentColor: e.target.value.toUpperCase() }))}
-            style={{ width: 28, height: 22, padding: 0, border: '1px solid #CBD5E1', borderRadius: 3, cursor: 'pointer' }}
-            title="自定义主色（不在 AI 候选里时用）"
-          />
+          <span style={{ width: 11, height: 11, borderRadius: '50%', background: '#3BB4E5', border: '1px solid #fff' }} />
+          广纺织课件标准 · navy+cyan 全幅图
         </div>
-
-        {/* v4.3.0 D2（2026-05-18）：整门课配图风格 preset */}
-        {Array.isArray(pptState.allImageStylePresets) && pptState.allImageStylePresets.length > 0 ? (
-          <div
-            title={pptState.imageStyleReason ? `AI 推荐：${pptState.imageStyleReason}` : '整门课配图统一风格（影响下次「一键生成全部配图」）'}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
-          >
-            <span style={{ fontSize: 12, color: '#475569', fontWeight: 600 }}>🖼 配图风格</span>
-            <select
-              value={pptState.imageStylePreset || 'flat'}
-              onChange={(e) => setPptState(prev => ({ ...prev, imageStylePreset: e.target.value }))}
-              style={{ fontSize: 11, padding: '2px 4px', borderRadius: 4, border: '1px solid #CBD5E1', background: '#fff' }}
-            >
-              {pptState.allImageStylePresets.map(p => (
-                <option key={p.key} value={p.key}>{p.name}</option>
-              ))}
-            </select>
-          </div>
-        ) : null}
         {/* P6 增强（2026-05-18）：目标设计选择器
             老师反馈："如果在教学设计阶段做了多个，PPT 阶段是否能下拉选哪节生成"
             答：能。下面下拉显示所有已确认设计，老师挑哪节就生成哪节的 PPT */}

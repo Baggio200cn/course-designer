@@ -7,6 +7,11 @@ const { dispatchLayout: dispatchAiLayout } = require('./ppt-layouts');
 const toList = (arr) => (Array.isArray(arr) ? arr : []);
 
 const TEMPLATE_STYLE = {
+  // ── 广纺织课件标准（2026-06-10 默认）─────────────────────────────────────────
+  //   依据《理想课件风格规格书》实测：4 个合格课件跨课统一 navy+cyan 冷色 chrome，
+  //   靠全幅实景图承载主题。这里只固化"视觉风格"（配色/字体），不含任何教学参数（遵 H14）。
+  //   纯文本页深藏青底 + 亮青 accent + 白字；全幅图页文字白底叠深色遮罩。
+  gft_standard:     { bg: '0F2A44', title: 'FFFFFF', accent: '3BB4E5', accentLight: '15466E', gradientEnd: '1A1A2E', decorColor: '5BC5EE', titleFont: 'Microsoft YaHei', bodyFont: 'Microsoft YaHei', panel: '173A5C', sub: 'B8CBE0' },
   // ── 杂志编排风（2026-06 老师需求：米底+红黑撞色+粗衬线，原生可编辑 pptx）──
   magazine_editorial: { bg: 'F2ECE1', title: '1A1A1A', accent: 'C0392B', accentLight: 'EDE5D8', gradientEnd: 'EFE7DA', decorColor: 'C0392B', titleFont: 'SimSun', bodyFont: 'Microsoft YaHei' },
   // ── 5 套新模板（默认）──────────────────────────────────────────────────────
@@ -23,6 +28,20 @@ const TEMPLATE_STYLE = {
 };
 
 const SLIDE = { w: 13.333, h: 7.5 };
+
+// 广纺织 dark 主题（2026-06-10）：内容卡片底色按"页底色深浅"自适应。
+//   深底（gft_standard 等）→ 用比底色略亮的藏青实底卡片（白透明在深底上会糊成难看的浅灰大框）；
+//   浅底（老模板）→ 保留原"白色半透叠层"，行为不变。
+function isDarkHex(hex) {
+  const h = String(hex || '').replace('#', '');
+  if (h.length < 6) return false;
+  const r = parseInt(h.slice(0, 2), 16), g = parseInt(h.slice(2, 4), 16), b = parseInt(h.slice(4, 6), 16);
+  return (0.299 * r + 0.587 * g + 0.114 * b) < 110;
+}
+function cardFill(style, lightTransparency) {
+  if (isDarkHex(style && style.bg)) return { color: (style && style.panel) || '173A5C', transparency: 0 };
+  return { color: 'FFFFFF', transparency: lightTransparency };
+}
 
 const PAGE_GLYPH = {
   封面: '封',
@@ -842,7 +861,7 @@ function addBulletSection(slide, style, summary, rawPoints, x, y, w, h) {
     h,
     rectRadius: 0.08,
     line: { color: style.accent, transparency: 84, pt: 0.8 },
-    fill: { color: 'FFFFFF', transparency: 18 }
+    fill: cardFill(style, 18)
   });
   slide.addText('核心提炼', withTextBoxDefaults(style, {
     x: x + 0.2,
@@ -898,7 +917,7 @@ function addModuleCardSection(slide, style, page, x, y, w, h) {
     h,
     rectRadius: 0.08,
     line: { color: style.accent, transparency: 86, pt: 0.8 },
-    fill: { color: 'FFFFFF', transparency: 8 }
+    fill: cardFill(style, 8)
   });
   slide.addText('模块核心提炼', withTextBoxDefaults(style, {
     x: x + 0.18,
@@ -933,7 +952,7 @@ function addModuleCardSection(slide, style, page, x, y, w, h) {
       h: 0.88,
       rectRadius: 0.05,
       line: { color: style.accent, transparency: 78, pt: 0.7 },
-      fill: { color: 'FFFFFF', transparency: 2 }
+      fill: cardFill(style, 2)
     });
     slide.addShape('ellipse', {
       x: cx + 0.08,
@@ -1136,7 +1155,7 @@ function addRouteSlide(slide, style, page, pages) {
       h: 0.92,
       rectRadius: 0.06,
       line: { color: style.accent, transparency: 82, pt: 0.8 },
-      fill: { color: 'FFFFFF', transparency: 10 }
+      fill: cardFill(style, 10)
     });
     slide.addShape('ellipse', {
       x: x + 0.14,
@@ -1198,7 +1217,7 @@ function addCompareSection(slide, style, page, x, y, w, h) {
     h,
     rectRadius: 0.08,
     line: { color: style.accent, transparency: 84, pt: 0.8 },
-    fill: { color: 'FFFFFF', transparency: 10 }
+    fill: cardFill(style, 10)
   });
   const points = uniqueTexts(page.keyContent, 4);
   const leftTitle = points[0] || '关键概念';
@@ -1322,7 +1341,7 @@ function addClosingSlide(slide, style, page) {
     w: 12.0,
     h: 4.98,
     line: { color: style.accent, transparency: 84, pt: 0.8 },
-    fill: { color: 'FFFFFF', transparency: 4 }
+    fill: cardFill(style, 4)
   });
   slide.addShape('rect', {
     x: 0.78,
@@ -1529,13 +1548,21 @@ async function exportCoursePpt({
   styleOverride,
 }) {
   let style;
-  if (styleOverride && typeof styleOverride === 'object') {
-    // AI 给完整 style：用它，缺字段从 pro_minimalist 兜底（避免渲染崩溃）
-    style = { ...TEMPLATE_STYLE.pro_minimalist, ...styleOverride };
-    console.log(`[ppt.js] 使用 AI 自决 styleOverride · accent=${style.accent} bg=${style.bg} font=${style.titleFont}`);
+  // 广纺织课件标准（2026-06-10）：默认强制统一 navy+cyan，老师不再按节挑色。
+  //   仅当显式传入"非默认"的具体模板键 / styleOverride 时才尊重（向后兼容特殊导出）。
+  const LEGACY_DEFAULT_KEYS = new Set(['', 'pro_minimalist', 'gft_standard']);
+  const forceGft = !styleOverride && LEGACY_DEFAULT_KEYS.has(String(templateKey || ''));
+  if (forceGft) {
+    style = TEMPLATE_STYLE.gft_standard;
+    mainAccentColor = style.accent;   // 强制统一青色，忽略传入的 per-节 accent（不再按节发散）
+    console.log('[ppt.js] 广纺织课件标准 gft_standard（统一 navy+cyan，强制不按节挑色）');
+  } else if (styleOverride && typeof styleOverride === 'object') {
+    // AI 给完整 style：用它，缺字段从广纺织标准兜底（避免渲染崩溃）
+    style = { ...TEMPLATE_STYLE.gft_standard, ...styleOverride };
+    console.log(`[ppt.js] styleOverride · accent=${style.accent} bg=${style.bg}`);
   } else {
-    style = TEMPLATE_STYLE[templateKey] || TEMPLATE_STYLE.pro_minimalist;
-    console.log(`[ppt.js] 使用预定义 templateKey=${templateKey || 'pro_minimalist'}（向后兼容老路径）`);
+    style = TEMPLATE_STYLE[templateKey] || TEMPLATE_STYLE.gft_standard;
+    console.log(`[ppt.js] 显式 templateKey=${templateKey}`);
   }
   const moduleList = normalizeModuleList(framework, modules);
   const pageList = splitDensePages(polishPageList(normalizePageList(pptPages)));

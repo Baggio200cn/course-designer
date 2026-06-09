@@ -447,15 +447,12 @@ function defaultLayoutTypeFor(pageType, keyContentCount = 0) {
   const pt = String(pageType || '').trim();
   if (pt === '封面' || pt === '谢谢') return 'hero';
   if (pt === '总结收束') return 'hero';
-  if (pt === '课程导入' || pt === '模块导入') return 'image-bleed';
-  if (pt === '路线图' || pt === '操作步骤') return 'diagram-center';
-  if (pt === '验收标准') return 'table';
-  if (pt === '课堂练习') return 'quote';
-  if (pt === '动态练习') return 'bullet-list';
-  if (pt === '知识讲解' || pt === '案例展示') {
-    return keyContentCount >= 5 ? 'bullet-list' : 'two-column';
-  }
-  return 'bullet-list';
+  // 广纺织标准（2026-06-10）：对齐理想课件「≥75% 页全幅实景图 + 文字叠加」。
+  //   大部分内容页（导入/知识讲解/案例/练习）默认 image-bleed；
+  //   仅"密集数据 / 流程步骤"页保留纯文本版式（表格 / 流程图），约占 3-4 页。
+  if (pt === '验收标准') return 'table';                              // 评价标准/学时表等密集数据
+  if (pt === '路线图' || pt === '操作步骤') return 'diagram-center';   // 流程/步骤
+  return 'image-bleed';                                              // 其余一律全幅实景图
 }
 
 function defaultThemeModeFor(pageType, layoutType) {

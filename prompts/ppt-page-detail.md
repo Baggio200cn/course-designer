@@ -49,20 +49,26 @@
 
 ## 🎨 layoutType 决策表（必须按此映射，AI 不允许随意填）
 
+> **广纺织标准铁律（2026-06-10，对齐理想课件实测）**：合格课件 **≥75% 的页是「全幅实景图 + 文字叠加」(image-bleed)**。
+> 所以**大部分内容页（导入/知识讲解/案例/练习）默认 image-bleed**，并**必须给一条「无文字纯实景」imagePrompt**（画面禁止任何文字，文字交给 PPT 文本框叠加）。
+> **只有"密集数据 / 流程步骤"页**（评价标准表、学时表、操作流程）才用纯文本版式（table / diagram-center），约占 **3-4 页**，这些页 imagePrompt 留空走代码渲染。
+
 | pageType | 默认 layoutType | 例外情况 |
 |---|---|---|
 | 封面 | `hero` | — |
 | 谢谢 | `hero` | — |
 | 总结收束 | `hero` | 若是金句性收束→`quote` |
-| 课程导入 | `image-bleed` | 无 imagePrompt 时→`hero` |
-| 模块导入 | `image-bleed` | 无 imagePrompt 时→`two-column` |
+| 课程导入 | `image-bleed` | 无合适场景时→`hero` |
+| 模块导入 | `image-bleed` | — |
+| 知识讲解 | `image-bleed` | **仅当本页是密集数据/定义罗列（≥6 条要点或含多组数字）→`two-column`**；其余一律全幅实景图叠字 |
+| 案例展示 | `image-bleed` | — |
+| 课堂练习 | `image-bleed` | 纯步骤清单→`bullet-list` |
 | 路线图 | `diagram-center` | — |
-| 操作步骤 | `diagram-center` | 步骤 ≥ 6 步→`bullet-list` |
-| 知识讲解 | `two-column` | 知识点 ≥ 5 条→`bullet-list`；含强数据→`two-column`（右侧放数据卡） |
-| 案例展示 | `two-column` | — |
+| 操作步骤 | `diagram-center` | — |
 | 验收标准 | `table` | — |
-| 课堂练习 | `quote` | 含步骤→`bullet-list` |
 | 动态练习 | `bullet-list` | （特殊页，layoutType 仅供前端预览） |
+
+> **自检**：一节 16-20 页里，image-bleed/hero 应 ≥ 12 页（≥75%）；table+diagram-center+two-column 合计 ≤ 4 页。若文本版式页超过 4 页，回头把"其实能配场景图"的页改回 image-bleed。
 
 ## 🎨 accentColor 决策（重要）
 

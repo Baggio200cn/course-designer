@@ -202,11 +202,25 @@ function checkStyleFingerprint(pages, where = '') {
   if (contentPages.length < 5) return [];   // 页太少不评
   const visual = contentPages.filter(_isVisualPage).length;
   const ratio = visual / contentPages.length;
+  const textOnly = contentPages.length - visual;
   const out = [];
-  // 阈值 0.2：内容页里实景配图低于 20% → 大概率退回"纯代码卡片"观感（理想课件≈50%）
-  if (ratio < 0.2) {
+  // 广纺织标准（2026-06-10，对齐理想课件实测：理想 ≥75% 页全幅实景图 + 16-18 页 + 纯文本 3-4 页）。
+  //   门禁是"防回归地板"非"目标"——阈值设在能拦旧"一片代码卡片"问题(<20%图/11+文本/22+页)、
+  //   又不烦正常课（含实训/规范这类天然多考核-数据页的课）的水平。目标 75% 写在 prompt 里引导。
+  //   ① 全幅图占比 < 45% → 退回"代码卡片"观感（实训课天然多文本，放宽到 45%）
+  if (ratio < 0.45) {
     out.push({ level: 'warn', code: 'low-image-richness', where: `${where} 整套`,
-      detail: `配图过少：${contentPages.length} 个内容页仅 ${visual} 页有实景图（${(ratio * 100).toFixed(0)}%<20%）→ 可能退回纯代码卡片观感，建议给概念/场景页补无文字实景图（理想课件≈50%）` });
+      detail: `配图过少：${contentPages.length} 个内容页仅 ${visual} 页有实景图（${(ratio * 100).toFixed(0)}% < 45%，广纺织目标≥75%）→ 退回纯代码卡片观感，把概念/场景页改 image-bleed 补无文字实景图` });
+  }
+  // ② 纯文本页过多（理想课件每节 3-4 页，实训课放宽到 7）
+  if (textOnly > 7) {
+    out.push({ level: 'warn', code: 'too-many-text-pages', where: `${where} 整套`,
+      detail: `纯文本页 ${textOnly} 页 > 7（广纺织目标每节仅 3-4 页密集知识/数据用纯文本）→ 其余应转全幅实景图页` });
+  }
+  // ③ 页数注水（理想课件 4 学时 16-18 页；> 20 视为大纲拆太碎）
+  if (arr.length > 20) {
+    out.push({ level: 'warn', code: 'too-many-pages', where: `${where} 整套`,
+      detail: `总页数 ${arr.length} > 20（广纺织标准 16-18 页/4学时）→ 大纲拆太碎，合并偏空的文本页` });
   }
   return out;
 }

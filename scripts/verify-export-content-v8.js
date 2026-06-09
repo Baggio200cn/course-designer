@@ -448,9 +448,13 @@ async function main() {
     const g = require('./verify-delivery-gate');
     const poor = Array.from({ length: 12 }, (_, i) => ({ pageNumber: i + 1, pageType: 'content', title: '点' + i, imagePath: i === 0 ? '/a.png' : '' }));
     const r1 = g.checkStyleFingerprint(poor, 'L1');
-    assert(r1.length === 1 && r1[0].code === 'low-image-richness' && r1[0].level === 'warn', '配图过少未提醒');
-    const rich = Array.from({ length: 12 }, (_, i) => ({ pageNumber: i + 1, pageType: 'content', title: '页' + i, imagePath: i < 6 ? '/a.png' : '' }));
-    assert(g.checkStyleFingerprint(rich, 'L1').length === 0, '配图丰富被误报');
+    assert(r1.some(x => x.code === 'low-image-richness' && x.level === 'warn'), '配图过少未提醒');
+    // 广纺织标准（2026-06-10）：≥60% 全幅图 + 纯文本≤5 + 页数≤20 才算达标
+    const rich = Array.from({ length: 16 }, (_, i) => ({ pageNumber: i + 1, pageType: 'content', title: '页' + i, imagePath: i < 13 ? '/a.png' : '' }));
+    assert(g.checkStyleFingerprint(rich, 'L1').length === 0, '广纺织达标课件(81%图/16页)被误报');
+    // 新增防回归：页数注水(>20) 必告警
+    const bloated = Array.from({ length: 24 }, (_, i) => ({ pageNumber: i + 1, pageType: 'content', title: '页' + i, imagePath: i < 20 ? '/a.png' : '' }));
+    assert(g.checkStyleFingerprint(bloated, 'L1').some(x => x.code === 'too-many-pages'), '页数注水(>20)未告警');
     // cutout 也计入视觉
     const cut = Array.from({ length: 10 }, (_, i) => ({ pageNumber: i + 1, pageType: 'content', title: '页' + i, cutoutImagePath: i < 1 ? '/c.png' : '' }));
     assert(g.checkStyleFingerprint(cut, 'L1')[0]?.code === 'low-image-richness', 'cutout 路径未计入视觉/未触发');
