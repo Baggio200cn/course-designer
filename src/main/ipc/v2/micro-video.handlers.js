@@ -222,12 +222,20 @@ function register(ipcMain, getDeps) {
       const notebook = db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
 
-      // 取最新 video_prompt artifact（优先 confirmed，否则取 latest）
+      // 2026-06-10 吕老师：导出必须取【当前正在看的这一节】，不能抓"全局最新 confirmed"
+      //   （否则当前节是草稿、上一节已确认时，导出会停在上一节内容 → 被迫先确认才正确 → 重复生成）。
+      //   优先级：① 前端传的 artifactId（屏幕上这份，草稿也行）→ ② lessonNumber 取本节最新 →
+      //          ③ 兜底取全局最新（向后兼容，仅当前端没传定位信息时）。
       const items = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId }) : [];
       const videos = items
-        .filter((a) => a.type === 'video_prompt' && a.stage === 'video')
+        .filter((a) => a.type === 'video_prompt' && a.stage === 'video' && a.status !== 'deleted')
         .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
-      const target = videos.find((a) => a.confirmed) || videos[0];
+      const wantId = payload.artifactId ? Number(payload.artifactId) : null;
+      const wantLn = Number(payload.lessonNumber) || Number(payload.lessonMeta && payload.lessonMeta.lessonNumber) || null;
+      let target = null;
+      if (wantId) target = videos.find((a) => Number(a.id) === wantId) || null;
+      if (!target && wantLn) target = videos.find((a) => Number(a.metadata?.lessonNumber || a.content?.lessonNumber) === wantLn) || null;
+      if (!target) target = videos.find((a) => a.confirmed) || videos[0];   // 兜底（前端未定位时）
       if (!target || !target.content) {
         return { success: false, error: '尚未生成微课视频方案（video_prompt artifact 不存在）' };
       }

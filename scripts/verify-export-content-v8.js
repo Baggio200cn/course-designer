@@ -416,6 +416,22 @@ async function main() {
     require('../src/main/script/ppt-pipeline-v2.js');
   });
 
+  await test('导出取源 · 微课导出按当前节(artifactId/lessonNumber)而非全局最新confirmed（吕老师6-10）', async () => {
+    const mv = fs.readFileSync(path.join(__dirname, '..', 'src/main/ipc/v2/micro-video.handlers.js'), 'utf8');
+    // 导出 handler 必须优先用 payload.artifactId / lessonNumber 定位本节，不能只 find(confirmed)||videos[0]
+    const exp = mv.slice(mv.indexOf("exportMicroVideoWord'"));
+    assert(/wantId/.test(exp) && /payload\.artifactId/.test(exp), '微课导出未按 artifactId 定位当前节');
+    assert(/wantLn/.test(exp) && /lessonNumber/.test(exp), '微课导出未按 lessonNumber 兜底定位');
+    assert(/兜底（前端未定位时）/.test(exp), '全局最新confirmed 应降级为兜底，不是默认');
+    // 前端导出按钮传了 artifactId
+    const stage = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/v2/MicroVideoStage.jsx'), 'utf8');
+    assert(/exportMicroVideoWordV2\?\.\(\{[\s\S]*artifactId/.test(stage), 'MicroVideoStage 导出未传 artifactId');
+    // 讲稿导出本就按 lessonId（确认其仍在，作回归基线）
+    const lh = fs.readFileSync(path.join(__dirname, '..', 'src/main/ipc/v2/lesson.handlers.js'), 'utf8');
+    const le = lh.slice(lh.indexOf("lessonExportWord'"));
+    assert(/const lessonId = Number\(payload\.lessonId\)/.test(le), '讲稿导出应按 payload.lessonId 定位当前节');
+  });
+
   await test('批量UX · 单节完成可预览 + 全部完成提醒预览全部（防回归）', async () => {
     const bp = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/v2/BatchLessonPanel.jsx'), 'utf8');
     assert(/onPreviewLesson/.test(bp) && /onPreviewAll/.test(bp), 'BatchLessonPanel 未加预览回调 props');

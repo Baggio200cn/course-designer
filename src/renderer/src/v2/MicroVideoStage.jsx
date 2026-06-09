@@ -90,7 +90,13 @@ export default function MicroVideoStage({
               onClick={async () => {
                 if (!mv) return;
                 try {
-                  const res = await api.exportMicroVideoWordV2?.({ notebookId });
+                  // 2026-06-10：传当前 artifactId/节次 → 导出就是屏幕上这一节（即使还是草稿），
+                  //   不再被"全局最新confirmed"带回上一节。
+                  const res = await api.exportMicroVideoWordV2?.({
+                    notebookId,
+                    artifactId: microVideoState.artifactId || null,
+                    lessonNumber: mv?.lessonNumber || microVideoState.lessonForm?.lessonNumber || null,
+                  });
                   if (res?.success) {
                     alert(`✅ 已导出：\n${res.data?.filePath}`);
                   } else if (res?.cancelled) {
