@@ -49,12 +49,22 @@ function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').repla
 // 1. WORD (.docx)
 // ═══════════════════════════════════════════════════════════════
 
+// 2026-06-13：〔代填〕标记 → 该段渲染红字（AI 充当老师假设填写的内容，复查时一眼区分）。
+//   同时修真 bug：原 styledRun 没把 override.color 传给 TextRun → _assumedFill 红字从未生效。
+const ASSUME_MARK = '〔代填〕';
 function styledRun(text, override = {}) {
+  let t = String(text == null ? '' : text);
+  let color = override.color;
+  if (t.includes(ASSUME_MARK)) {
+    t = t.split(ASSUME_MARK).join('');
+    color = 'DC2626';
+  }
   return new TextRun({
-    text: String(text == null ? '' : text),
+    text: t,
     font: override.font || FONT.body.font,
     size: override.size || FONT.body.size,
     bold: override.bold || false,
+    color: color || undefined,
   });
 }
 function p(text, override = {}, alignment = AlignmentType.LEFT) {
