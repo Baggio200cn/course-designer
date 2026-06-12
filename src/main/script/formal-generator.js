@@ -440,7 +440,11 @@ function buildFormalPrompt({
     '',
     '<quality_requirements>',
     `<base_draft>当前已选：${selectedLabel}。A偏知识逻辑，B偏口播，C偏执行。正式稿必须继承已选方向。</base_draft>`,
-    `<duration>本课程共${hours}学时，总时长${hours * (Number(notebookContext?.minutesPerHour) || 45)}分钟（按 1 学时 = ${Number(notebookContext?.minutesPerHour) || 45} 分钟换算）。</duration>`,  // T8
+    // T8 + H14（2026-06-13 项目方拍板）：1学时分钟数由老师创建课程时自行选择（40/45/50…），
+    //   删 || 45 静默兜底——缺失时只写学时数，禁止 AI 自行假设分钟换算。
+    mph > 0
+      ? `<duration>本课程共${hours}学时，总时长${hours * mph}分钟（按 1 学时 = ${mph} 分钟换算，老师配置值）。</duration>`
+      : `<duration>本课程共${hours}学时。（未配置"每学时分钟数"，请勿自行假设换算，只按学时表述。）</duration>`,
     `<length>教师讲述 ${Math.round(2200 * hours)}-${Math.round(3000 * hours)} 字。每模块≥${perModuleNarMin}字，开场≥${Math.round(200 * hours)}字。</length>`,
     // Phase-7.7 E1（2026-04-30）：实操章节字数门槛降低 + 保留执行型节奏
     // 之前的 `<length>` 让所有模块字数门槛一致 → 实操章节为凑字数变成"老师啰嗦讲解"
