@@ -195,12 +195,19 @@ async function exportReportWord({ report, outputPath }) {
 
   // ⑧ 课堂教学实施成效（老师手填）
   children.push(p('八、课堂教学实施成效（老师课后填写）', FONT.sectionTitle));
+  // 2026-06-13（完整性检验需求）：report._assumedFill === true 时，八/九两段"老师手填"内容
+  //   按【AI 假设代填】渲染成红字（DC2626）——老师拿到完整版一眼能区分哪些是代填示例、需替换成真实情况。
+  const _assumed = report._assumedFill === true;
+  const FILL_FONT = _assumed ? { ...FONT.body, color: 'DC2626' } : FONT.body;
+  if (_assumed) {
+    children.push(p('（红字内容为 AI 假设代填示例，供检验报告完整性；正式提交前请老师替换为真实情况）', { ...FONT.body, color: 'DC2626', bold: true }));
+  }
   const outcomes = report.implementationOutcomes || {};
   Object.keys(OUTCOME_LABELS).forEach((k) => {
     const o = outcomes[k] || {};
     children.push(p(OUTCOME_LABELS[k], FONT.subTitle));
-    children.push(p(`达成情况：${o.achieved || '（未填）'}`, FONT.body));
-    children.push(p(`支持证据：${o.evidence || '（未填）'}`, FONT.body));
+    children.push(p(`达成情况：${o.achieved || '（未填）'}`, FILL_FONT));
+    children.push(p(`支持证据：${o.evidence || '（未填）'}`, FILL_FONT));
   });
 
   // ⑨ 反思与改进（老师手填）
@@ -210,9 +217,9 @@ async function exportReportWord({ report, outputPath }) {
     children.push(p(REFLECTION_LABELS[k], FONT.subTitle));
     const items = arr(refl[k]);
     if (items.length === 0) {
-      children.push(p('（未填）', FONT.body));
+      children.push(p('（未填）', FILL_FONT));
     } else {
-      items.forEach((item, i) => children.push(p(`  ${i + 1}. ${item}`, FONT.body)));
+      items.forEach((item, i) => children.push(p(`  ${i + 1}. ${item}`, FILL_FONT)));
     }
   });
 
