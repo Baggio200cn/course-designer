@@ -420,7 +420,13 @@ function createV2Runtime(deps = {}) {
         const effectiveHours = lectureData.perLessonMode
           ? Math.max(1, lectureData.perLessonStats?.confirmedHours || lectureData.perLessonStats?.totalLessonHours || 1)
           : Number(bundle.notebook?.totalHours) || 1;
-        const quality = validateLectureStage(lectureData, { requireFinal: false, totalHours: effectiveHours });
+        // 吕老师0609：per-lesson 模式传按节明细 → 字数按"每节自己的学时"校验并点名，
+        //   不再聚合报"28学时建议61600-84000字"巨数
+        const quality = validateLectureStage(lectureData, {
+          requireFinal: false,
+          totalHours: effectiveHours,
+          perLessonBreakdown: lectureData.perLessonMode ? (lectureData.perLessonStats?.lessonNarrationBreakdown || []) : []
+        });
         return {
           success: true,
           data: attachRuntimeMeta(bundle, safeNotebookId, 'lecture', quality)
@@ -1056,6 +1062,15 @@ function createV2Runtime(deps = {}) {
             content: {
               pageId: page.id,
               pageNumber: page.pageNumber,
+              // 2026-06-10 修配图断链：存节次（页 id 跨节会撞，读侧靠 节次+页号 回贴）。
+              //   优先读前端透传的原始 payload（page._lessonNumber 是 buildPptStageBundle 打的可靠节次标签）；
+              //   normalize 后的 page 会被剥掉 _lessonNumber，故这里读 payload.page；
+              //   outlineArtifact 用的是"latest"解析，跨节不可靠，放最后兜底。
+              lessonNumber: Number(payload?.lessonNumber)
+                || Number(payload?.page?._lessonNumber)
+                || Number(payload?.page?.lessonNumber)
+                || Number(outlineArtifact?.metadata?.lessonNumber)
+                || 0,
               title: page.title || '',
               summary: page.summary || '',
               imagePrompt: page.imagePrompt || '',

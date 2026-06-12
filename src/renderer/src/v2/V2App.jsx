@@ -1271,6 +1271,25 @@ export default function V2App() {
   });
   const pptStateRef = useRef(pptState);
   pptStateRef.current = pptState;
+  // 2026-06-10 按节视图：从教师日志"编辑第N节"跳来时，待 PPT 数据就绪后定位到该节（用 state 以便触发 effect）
+  const [pendingPptLesson, setPendingPptLesson] = useState(0);
+  // 待 PPT 数据就绪 → 用"顺序+lessonList页数累加偏移"定位到 pendingPptLesson 那一节
+  //   （首页 selectedPageId + viewLessonNumber）。不依赖 _lessonNumber 字段是否存活，免 race。
+  useEffect(() => {
+    if (!pendingPptLesson || pendingPptLesson <= 0) return;
+    const ll = Array.isArray(pptState.lessonList) ? pptState.lessonList : [];
+    const pgs = Array.isArray(pptState.pptPages) ? pptState.pptPages : [];
+    if (ll.length === 0 || pgs.length === 0) return;  // 数据没就绪 → 等 lessonList/pptPages 变化再触发
+    let s = 0, found = false;
+    for (const l of ll) {
+      if (Number(l.lessonNumber) === Number(pendingPptLesson)) { found = true; break; }
+      s += Number(l.pageCount) || 0;
+    }
+    setPendingPptLesson(0);  // 消费（即使没找到也清，避免反复触发）
+    if (found && s < pgs.length) {
+      setPptState((prev) => ({ ...prev, viewLessonNumber: Number(pendingPptLesson), selectedPageId: pgs[s]?.id || prev.selectedPageId }));
+    }
+  }, [pendingPptLesson, pptState.lessonList, pptState.pptPages]);
   const [pptArtifacts, setPptArtifacts] = useState([]);
   const [pptVersions, setPptVersions] = useState([]);
   const [videoState, setVideoState] = useState({ promptText: '', style: '专业稳重', engine: 'jimeng' });  // legacy
@@ -1526,6 +1545,8 @@ export default function V2App() {
         pptOutline: data.pptData?.pptOutline || '',
         pptPages: normalizedPages,
         selectedPageId: validSelectedId,
+        // 2026-06-10：按节视图——节次清单（供"当前:第N节▼"选择器 + 偏移定位）。定位由下方 useEffect 处理。
+        lessonList: Array.isArray(data.pptData?.lessonList) ? data.pptData.lessonList : [],
         // 2026-06-07：批量完成痕迹——已确认 PPT 的节次（来自 DB，重启可见），批量面板据此显示 ✓done
         confirmedPptLessonNumbers: Array.isArray(data.confirmedPptLessonNumbers) ? data.confirmedPptLessonNumbers : [],
       }));
@@ -3067,7 +3088,17 @@ export default function V2App() {
   const handleExportDesignWord = async () => {
     if (!selectedNotebookId) return;
     setAssistantStatus('正在导出教学设计 Word...');
-    const res = await api.exportDesignWordV2({ notebookId: selectedNotebookId });
+    // 吕老师0609：导出=屏幕上这份设计（优先老师正在编辑的 JSON，改了没点保存也照导；
+    //   再带 artifactId 让后端精确定位，不再盲取"列表第一份"）
+    let screenDesign = designState.design || null;
+    try {
+      if (designState.jsonText && designState.jsonText.trim()) screenDesign = JSON.parse(designState.jsonText);
+    } catch { /* JSON 没写完整时退回已保存对象 */ }
+    const res = await api.exportDesignWordV2({
+      notebookId: selectedNotebookId,
+      artifactId: designState.artifactId || null,
+      design: screenDesign,
+    });
     if (res?.cancelled) { setAssistantStatus('已取消导出。'); return; }
     if (!res?.success) { window.alert(`导出失败：${res?.error || '未知'}`); setAssistantStatus('导出失败'); return; }
     setAssistantStatus(`✅ 已导出：${res.data?.filePath || ''}`);
@@ -4795,11 +4826,13 @@ export default function V2App() {
         <MyWorkbench
           api={api}
           onClose={() => setShowWorkbench(false)}
-          onOpenNotebook={(notebookId, targetStage) => {
+          onOpenNotebook={(notebookId, targetStage, lessonNumber) => {
             // 2026-05-16 v4.2.0 Phase A：工作台跳转支持指定 stage
+            // 2026-06-10 按节视图：记下"待定位节次"（state→触发下方 effect 定位，即使 notebook 未变）
+            setPendingPptLesson((targetStage === 'ppt' && Number(lessonNumber) > 0) ? Number(lessonNumber) : 0);
             setSelectedNotebookId(notebookId);
             setShowWorkbench(false);
-            // 如果指定了 stage（来自历史 artifact 跳转）→ 切到该 stage
+            // 如果指定了 stage（来自历史 artifact 跳转）→ 切到该 stage（定位由下方 useEffect 处理，免 race）
             if (targetStage) {
               setTimeout(() => {
                 if (typeof selectStage === 'function') {

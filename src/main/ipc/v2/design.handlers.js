@@ -492,8 +492,14 @@ function register(ipcMain, getDeps) {
       if (!notebook) return { success: false, error: 'Notebook not found' };
 
       const items = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId: id }) : [];
-      const latest = items.find((a) => a.type === 'design_doc' && a.stage === 'design');
-      if (!latest || !latest.content) {
+      // 吕老师0609：导出=屏幕上这份。优先级：① 前端传的当前编辑内容（payload.design，
+      //   改了没点保存也照导）→ ② payload.artifactId 精确定位 → ③ 兜底取最新（向后兼容）。
+      const screenDesign = payload.design && typeof payload.design === 'object' && !Array.isArray(payload.design)
+        && Object.keys(payload.design).length > 0 ? payload.design : null;
+      const wantId = payload.artifactId ? Number(payload.artifactId) : null;
+      const designDocs = items.filter((a) => a.type === 'design_doc' && a.stage === 'design');
+      const latest = (wantId && designDocs.find((a) => Number(a.id) === wantId)) || designDocs[0] || null;
+      if (!screenDesign && (!latest || !latest.content)) {
         return { success: false, error: '尚未生成教学设计，无法导出' };
       }
       // 嵌入信息图：优先用老师标记的"最终版"（confirmed=true），否则用最新一张
@@ -514,7 +520,7 @@ function register(ipcMain, getDeps) {
       const outputPath = picked.filePath.endsWith('.docx') ? picked.filePath : `${picked.filePath}.docx`;
       await exportDesignWord({
         courseName: notebook.name || '课程',
-        design: latest.content,
+        design: screenDesign || latest.content,
         outputPath,
         infographicPath,
       });
@@ -531,7 +537,7 @@ function register(ipcMain, getDeps) {
           confirmed: true,
           storagePath: outputPath,
           previewText: path.basename(outputPath),
-          sourceArtifactIds: [latest.id],
+          sourceArtifactIds: latest?.id ? [latest.id] : [],
         });
       }
 

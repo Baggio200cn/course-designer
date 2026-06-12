@@ -110,6 +110,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   savePptStageV2: (payload) => ipcRenderer.invoke('v2:savePptStage', payload),
   confirmPptStageV2: (payload) => ipcRenderer.invoke('v2:confirmPptStage', payload),
   generatePptPlanV2: (payload) => ipcRenderer.invoke('v2:generatePptPlan', payload),
+  cancelGenerationV2: () => ipcRenderer.invoke('v2:cancelGeneration'),   // 秒停：砍掉在飞生成
   // 簇P0-3（Codex 第2轮）：批量按节质量评估（占位/泛化/无锚点 → 标记需重试）
   assessPptPagesQualityV2: (payload) => ipcRenderer.invoke('v2:assessPptPagesQuality', payload),
   // v4.3.0 D1+D2（2026-05-18）：PPT 视觉 token AI 推荐
@@ -211,6 +212,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // v4.3.3 P0-1：跨版本数据找回
   workbenchListRecoverable: () => ipcRenderer.invoke('workbench:listRecoverable'),
   workbenchRestoreArtifact: (payload) => ipcRenderer.invoke('workbench:restoreArtifact', payload),
+  // 日志枢纽 P1（2026-06-10）：按类型下载产物到桌面（弹保存框）
+  workbenchDownloadArtifact: (payload) => ipcRenderer.invoke('workbench:downloadArtifact', payload),
+  workbenchDownloadLessonPpt: (payload) => ipcRenderer.invoke('workbench:downloadLessonPpt', payload),
 
   // ═══ 参考素材：URL 抓取 + 多格式解析 ═══
   fetchUrlContent: (url) => ipcRenderer.invoke('system:fetchUrlContent', url),

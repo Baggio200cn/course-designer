@@ -132,7 +132,7 @@ async function exportScheduleWord({ schedule, outputPath }) {
 
   // ── ② 表头信息（2 列网格）──────────────────────────
   const headerInfo = [
-    ['学校', header.school || '广州纺校'],
+    ['学校', header.school || '—'],   // H14/T7：删'广州纺校'硬编码兜底（缺失显示占位横线）
     ['教学部', header.department || '—'],
     ['课程', header.courseName || '—'],
     ['任课教师', header.teacher || '—'],

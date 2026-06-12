@@ -28,6 +28,8 @@ const fs = require('fs');
 const path = require('path');
 // 吕老师视频0506 根治：内容图（思维导图/流程图/对比/卡片）走结构化数据→代码渲染，不走文生图
 const { isContentDiagram } = require('../services/diagram-renderer.service');
+// 秒停（2026-06-10）：取消时让 CANCELLED 穿透"每页失败走兜底"，中止整节生成
+const { isGenerationCancelled, makeCancelledError } = require('../api/request-utils');
 
 const PROMPT_DIR = path.join(__dirname, '../../../prompts');
 
@@ -685,6 +687,8 @@ async function generatePptPlanV2(params) {
     lectureSections, lectureSectionSummary,
     externalReferences,
   });
+  // 秒停：大纲阶段被取消 → 直接中止
+  if (isGenerationCancelled()) throw makeCancelledError();
   console.log(`[ppt-pipeline-v2] 大纲完成：${outline.pages.length} 页`);
   emit('outline-done', { totalPages: outline.pages.length });
 
@@ -714,6 +718,8 @@ async function generatePptPlanV2(params) {
     // v4.2.0：design-first 优先按 sourceDesignSection 取片，向下兼容 sourceSection
     const sliceKey = page.sourceDesignSection || page.sourceSection || '';
     const excerpt = sectionSlices[sliceKey] || '';
+    // 秒停：已取消则不再发起本页生成，快速失败（后面整体抛 CANCELLED 中止整节）
+    if (isGenerationCancelled()) throw makeCancelledError();
     try {
       const detail = await generateOnePageDetail({
         aiClient, page,
@@ -750,6 +756,8 @@ async function generatePptPlanV2(params) {
     }
   });
 
+  // 秒停：本节生成期间被取消 → 直接中止整节（不落任何兜底页，交由上层标记"已停止"）
+  if (isGenerationCancelled()) throw makeCancelledError();
   const pages = results.map((r) => r.ok ? r.value : r);
   // failedCount 由两部分组成：
   //   (a) withConcurrency 内部失败（极少，因为 generateOnePageDetail 自己 catch 了）

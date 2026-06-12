@@ -14,29 +14,37 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { runBatchSequential } from './batch-runner';
 
-export default function BatchLessonPanel({ stageLabel = '本阶段', lessons = [], generateOne, busy = false, onPreviewLesson, onPreviewAll }) {
+export default function BatchLessonPanel({ stageLabel = '本阶段', lessons = [], generateOne, busy = false, onPreviewLesson, onPreviewAll, api }) {
   const [running, setRunning] = useState(false);
+  const [stopping, setStopping] = useState(false);   // 点了停止、但当前节还在收尾
   const [progress, setProgress] = useState(null);   // {phase, lessonNumber, index, total, attempt, waitMs, error, doneCount, failCount}
   const [result, setResult] = useState(null);       // {done, failed, skipped, aborted}
   const [liveDone, setLiveDone] = useState([]);      // 本次批量已完成节次（边跑边亮✓，可点预览）
   const abortRef = useRef(null);
 
   const list = Array.isArray(lessons) ? lessons : [];
-  const doneCount = useMemo(() => list.filter((l) => l.done).length, [list]);
+  // 已完成 = 父组件标记(l.done) ∪ 本次会话刚做完(liveDone) —— 这样"继续"能正确跳过刚做完的节
+  const doneCount = useMemo(() => list.filter((l) => l.done || liveDone.includes(l.lessonNumber)).length, [list, liveDone]);
   const pendingCount = list.length - doneCount;
+  // 切换笔记本（节次集合变化）时清空会话记忆，防跨笔记本串号
+  const lessonsKey = list.map((l) => l.lessonNumber).join(',');
+  React.useEffect(() => { setLiveDone([]); setResult(null); }, [lessonsKey]);
   const canPreview = typeof onPreviewLesson === 'function';
 
-  const runBatch = async (onlyLessons) => {
+  const runBatch = async (onlyLessons, { resume = false } = {}) => {
     if (typeof generateOne !== 'function' || running) return;
     const target = Array.isArray(onlyLessons) && onlyLessons.length ? onlyLessons : list;
+    const doneSnapshot = liveDone.slice();   // 继续时用它跳过"上次已做完"的节
     abortRef.current = new AbortController();
-    setRunning(true); setResult(null); setProgress(null); setLiveDone([]);
+    setRunning(true); setResult(null); setProgress(null);
+    if (!resume) setLiveDone([]);   // 继续=保留已完成记忆；全新开始=清空重做
     try {
       const r = await runBatchSequential(
         target,
         generateOne,
         {
-          isDone: (l) => !onlyLessons && !!l.done,   // 全量批量跳过已完成；"重试失败项"则不跳过
+          // 全量批量跳过 父组件已完成(l.done)；"继续"额外跳过本次会话已做完(doneSnapshot)；"重试失败项"不跳过
+          isDone: (l) => !onlyLessons && (!!l.done || (resume && doneSnapshot.includes(l.lessonNumber))),
           onProgress: (evt) => {
             setProgress(evt);
             // 每节完成即亮✓（这节就能点击预览了，不用等全部跑完）
@@ -50,10 +58,18 @@ export default function BatchLessonPanel({ stageLabel = '本阶段', lessons = [
       setResult(r);
     } finally {
       setRunning(false);
+      setStopping(false);
     }
   };
 
-  const stop = () => { if (abortRef.current) abortRef.current.abort(); };
+  // 点停止：① 渲染端 abort（不再做后面的节）② 调后端 cancelGenerationV2 —— 真·秒停：
+  //   砍掉所有在飞 AI/出图 fetch + 开取消窗口，让"当前正在生成的这一节"立即中止（不再做完）。
+  const stop = () => {
+    if (stopping) return;
+    setStopping(true);
+    if (abortRef.current) abortRef.current.abort();
+    try { api?.cancelGenerationV2?.(); } catch { /* ignore */ }
+  };
 
   const pct = progress && progress.total ? Math.round(((progress.index + 1) / progress.total) * 100) : 0;
 
@@ -108,16 +124,41 @@ export default function BatchLessonPanel({ stageLabel = '本阶段', lessons = [
       {/* 操作按钮 */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {!running ? (
-          <button className="v2-btn v2-btn-primary" disabled={busy || list.length === 0}
-            onClick={() => runBatch(null)}>
-            🚀 一键批量{stageLabel}（{pendingCount} 节待做）
+          result?.aborted && pendingCount > 0 ? (
+            <>
+              <button className="v2-btn v2-btn-primary" style={{ background: '#16A34A', borderColor: '#16A34A' }}
+                disabled={busy} onClick={() => runBatch(null, { resume: true })}
+                title="从停止处接着做，已完成的节自动跳过、不重做">
+                ▶ 继续批量（接着做剩余 {pendingCount} 节·跳过已完成）
+              </button>
+              <button className="v2-btn" disabled={busy} onClick={() => runBatch(null)}
+                title="忽略本次会话的完成记忆，所有待做节从头重做">
+                🔄 重新开始
+              </button>
+            </>
+          ) : (
+            <button className="v2-btn v2-btn-primary" disabled={busy || list.length === 0}
+              onClick={() => runBatch(null)}>
+              🚀 一键批量{stageLabel}（{pendingCount} 节待做）
+            </button>
+          )
+        ) : stopping ? (
+          <button className="v2-btn" disabled
+            style={{ background: '#FEF3C7', color: '#92400E', border: '1px solid #F59E0B', cursor: 'not-allowed' }}>
+            ⏳ 正在停止…（已砍掉当前节，正在收尾）
           </button>
         ) : (
-          <button className="v2-btn" style={{ background: '#FEE2E2', color: '#991B1B', border: '1px solid #F87171' }} onClick={stop}>
+          <button className="v2-btn" style={{ background: '#FEE2E2', color: '#991B1B', border: '1px solid #F87171' }} onClick={stop}
+            title="秒停：立即砍掉当前正在生成的节 + 不再做后面的节">
             ⏹ 停止批量
           </button>
         )}
       </div>
+      {stopping ? (
+        <div style={{ marginTop: 6, fontSize: 12, color: '#92400E' }}>
+          已秒停 —— 当前正在生成的这一节已被中止（砍掉在飞 AI 请求），后面的节也不再继续。当前节不会落库为成品。
+        </div>
+      ) : null}
 
       {/* 结果汇总 + 失败清单 */}
       {result && !running ? (
@@ -131,7 +172,7 @@ export default function BatchLessonPanel({ stageLabel = '本阶段', lessons = [
               ) : null}
             </div>
           ) : null}
-          <div style={{ color: '#166534' }}>✅ 完成 {result.done.length} 节{result.skipped.length ? ` · 跳过已完成 ${result.skipped.length} 节` : ''}{result.aborted ? '（已手动停止）' : ''}{canPreview && result.done.length ? ' · 点上方节次卡片 👁 预览单节' : ''}</div>
+          <div style={{ color: '#166534' }}>✅ 完成 {result.done.length} 节{result.skipped.length ? ` · 跳过已完成 ${result.skipped.length} 节` : ''}{result.aborted ? '（已手动停止 —— 点上方 ▶ 继续批量 从停止处接着做，已完成的不重做）' : ''}{canPreview && result.done.length ? ' · 点上方节次卡片 👁 预览单节' : ''}</div>
           {result.failed.length ? (
             <div style={{ marginTop: 6, padding: '8px 10px', background: '#FEF2F2', border: '1px solid #FCA5A5', borderRadius: 6 }}>
               <div style={{ color: '#991B1B', fontWeight: 600 }}>❌ 失败 {result.failed.length} 节（待重试）：</div>

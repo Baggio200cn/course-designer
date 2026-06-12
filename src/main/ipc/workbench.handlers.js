@@ -71,6 +71,84 @@ function inferStageFromType(type) {
   return 'unknown';
 }
 
+// ── 教师日志枢纽 · 下载（2026-06-10 P1）──────────────────────────────────────
+//   把任意 artifact 按类型路由到对应导出器，导成真实成品文件（弹保存框选位置）。
+const { dialog } = require('electron');
+const fsx = require('fs');
+const { exportCoursePpt } = require('../export/ppt');
+const { exportDesignWord } = require('../export/design-word');
+const { exportScheduleWord } = require('../export/schedule-word');
+const { exportHomeworkWord } = require('../export/homework-word');
+const { exportMicroVideoWord } = require('../export/micro-video-word');
+const { exportLectureWord } = require('../export/word');
+const { exportReportWord } = require('../export/report-export');
+const { buildQuizMarkdown } = require('../export/quiz');
+const { attachPptPageImages } = require('../v2/ppt-page-image-resolver');
+
+// 各类型 → 成品扩展名 + 中文名（决定 save dialog 默认名 / 过滤器）
+const DL_META = {
+  ppt_outline:           { ext: 'pptx', label: 'PPT课件' },
+  design_doc:            { ext: 'docx', label: '教学设计' },
+  schedule_table:        { ext: 'docx', label: '教学进度表' },
+  lecture_final:         { ext: 'docx', label: '课堂讲稿' },
+  quiz_set:              { ext: 'md',   label: '在线测验' },
+  homework_set:          { ext: 'docx', label: '课后作业' },
+  video_prompt:          { ext: 'docx', label: '微课视频方案' },
+  implementation_report: { ext: 'docx', label: '教学实施报告' },
+};
+
+function dlDefaultName(artifact, notebook) {
+  const m = DL_META[artifact.type] || { ext: 'txt', label: artifact.type };
+  const ln = Number(artifact.metadata?.lessonNumber) || 0;
+  const course = String(notebook?.name || '课程').replace(/[\\/:*?"<>|]/g, '');
+  return `${course}${ln ? `-第${ln}节` : ''}-${m.label}.${m.ext}`;
+}
+
+// 把 artifact 导成成品文件（写到 outputPath）。各类型路由到现有导出器，复用不重写。
+async function exportArtifactToFile(artifact, notebook, outputPath, db = null) {
+  const c = artifact.content || {};
+  const meta = artifact.metadata || {};
+  const courseName = notebook?.name || '课程';
+  switch (artifact.type) {
+    case 'ppt_outline': {
+      let pages = Array.isArray(c.pages) ? c.pages : (Array.isArray(c.pptPages) ? c.pptPages : []);
+      if (!pages.length) throw new Error('该 PPT 无页面数据');
+      // 2026-06-10 修「下载无配图」：与预览一致——先补全 id/pageNumber（旧数据常为空），
+      //   再按 节次+页号/pageId 回贴独立 ppt_page_image，否则拿空主键匹配不到图。
+      if (db) {
+        pages = pages.map((p, i) => ({
+          ...p,
+          id: String(p.id || `ppt-page-${i + 1}`),
+          pageNumber: Number(p.pageNumber) || i + 1,
+        }));
+        pages = attachPptPageImages(db, Number(artifact.notebookId), pages, Number(meta.lessonNumber) || 0);
+      }
+      await exportCoursePpt({ notebook, framework: null, modules: [], pptPages: pages, outputPath });
+      return;
+    }
+    case 'design_doc':
+      await exportDesignWord({ courseName, design: c, outputPath }); return;
+    case 'schedule_table':
+      await exportScheduleWord({ schedule: c, outputPath }); return;
+    case 'homework_set':
+      await exportHomeworkWord({ homeworkSet: c, meta, version: 'student', outputPath }); return;
+    case 'video_prompt':
+      await exportMicroVideoWord({ microVideo: c, outputPath, courseName, lessonNumber: meta.lessonNumber, videoTopic: c.videoTopic }); return;
+    case 'lecture_final':
+      await exportLectureWord({ notebook, lectureTitle: artifact.title || courseName, lectureScript: String(c.finalScript || c.draftScript || ''), mergeReport: null, outputPath }); return;
+    case 'implementation_report':
+      await exportReportWord({ report: c, outputPath }); return;
+    case 'quiz_set': {
+      let md;
+      try { md = buildQuizMarkdown({ notebook, coursePipeline: { quizSet: c, quiz: c } }); }
+      catch { md = JSON.stringify(c, null, 2); }
+      fsx.writeFileSync(outputPath, String(md || ''), 'utf8'); return;
+    }
+    default:
+      throw new Error(`暂不支持下载该类型：${artifact.type}`);
+  }
+}
+
 function register(ipcMain, getDeps) {
   ipcMain.handle('workbench:getStats', async () => {
     try {
@@ -102,11 +180,11 @@ function register(ipcMain, getDeps) {
         const confirmedCount = Object.values(stageStatus).filter((s) => s.confirmed).length;
         const generatedCount = Object.values(stageStatus).filter((s) => s.generated).length;
 
-        // 历史 artifact 列表（最近 30 条 + 老师能"随时打开"）
+        // 历史 artifact 列表（含所有按节产物，供"文件视图"逐个预览/下载；上限 200 防超大课程爆量）
         const recentArtifacts = myArts
           .filter((a) => Boolean(TYPE_LABEL[a.type]))
           .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))
-          .slice(0, 30)
+          .slice(0, 200)
           .map((a) => ({
             id: a.id,
             type: a.type,
@@ -306,6 +384,62 @@ function register(ipcMain, getDeps) {
       };
     } catch (e) {
       console.error('[workbench:openHistoryArtifact]', e);
+      return { success: false, error: e.message };
+    }
+  });
+
+  // ── 教师日志枢纽 P1：下载单个产物（按类型导成成品 + 弹保存框选位置）──
+  ipcMain.handle('workbench:downloadArtifact', async (event, payload = {}) => {
+    try {
+      const { db, mainWindow } = getDeps();
+      const notebookId = Number(payload.notebookId);
+      const artifactId = Number(payload.artifactId);
+      const items = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId }) : [];
+      const artifact = items.find((a) => Number(a.id) === artifactId);
+      if (!artifact) return { success: false, error: '找不到该产物' };
+      const m = DL_META[artifact.type];
+      if (!m) return { success: false, error: `暂不支持下载该类型：${artifact.type}` };
+      const notebook = db.getNotebookById(notebookId);
+      const picked = await dialog.showSaveDialog(mainWindow || null, {
+        title: `下载${m.label}`,
+        defaultPath: dlDefaultName(artifact, notebook),
+        filters: [{ name: m.label, extensions: [m.ext] }],
+      });
+      if (picked.canceled || !picked.filePath) return { cancelled: true };
+      let outPath = picked.filePath;
+      if (!outPath.toLowerCase().endsWith('.' + m.ext)) outPath += '.' + m.ext;
+      await exportArtifactToFile(artifact, notebook, outPath, db);
+      return { success: true, data: { filePath: outPath } };
+    } catch (e) {
+      console.error('[workbench:downloadArtifact]', e);
+      return { success: false, error: e.message };
+    }
+  });
+
+  // ── 教师日志枢纽 P1：按节下载 PPT（补"逐节单独导出"缺口）──
+  ipcMain.handle('workbench:downloadLessonPpt', async (event, payload = {}) => {
+    try {
+      const { db, mainWindow } = getDeps();
+      const notebookId = Number(payload.notebookId);
+      const lessonNumber = Number(payload.lessonNumber);
+      const items = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId, type: 'ppt_outline', stage: 'ppt' }) : [];
+      const artifact = items
+        .filter((a) => a.status !== 'deleted' && Number(a.metadata?.lessonNumber) === lessonNumber)
+        .sort((a, b) => Number(b.id) - Number(a.id))[0];
+      if (!artifact) return { success: false, error: `第${lessonNumber}节暂无 PPT，无法下载` };
+      const notebook = db.getNotebookById(notebookId);
+      const picked = await dialog.showSaveDialog(mainWindow || null, {
+        title: `下载第${lessonNumber}节 PPT`,
+        defaultPath: dlDefaultName(artifact, notebook),
+        filters: [{ name: 'PowerPoint', extensions: ['pptx'] }],
+      });
+      if (picked.canceled || !picked.filePath) return { cancelled: true };
+      let outPath = picked.filePath;
+      if (!outPath.toLowerCase().endsWith('.pptx')) outPath += '.pptx';
+      await exportArtifactToFile(artifact, notebook, outPath, db);
+      return { success: true, data: { filePath: outPath } };
+    } catch (e) {
+      console.error('[workbench:downloadLessonPpt]', e);
       return { success: false, error: e.message };
     }
   });

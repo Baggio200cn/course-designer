@@ -49,7 +49,7 @@ function register(ipcMain, getDeps) {
       // 课程上下文：从 notebook 字段 + payload 合并
       const courseContext = {
         teacher: payload.teacher || notebook.teacher || '',
-        school: payload.school || notebook.school || '广州纺校',
+        school: payload.school || notebook.school || '',   // H14/T7：删'广州纺校'硬编码兜底（缺失留空，由老师补）
         department: payload.department || notebook.department || '',
         semester: payload.semester || notebook.semester || '',
         className: payload.className || notebook.className || notebook.audience || '',
@@ -134,7 +134,7 @@ function register(ipcMain, getDeps) {
         courseName: notebook?.name || schedule.header?.courseName || '课程',
         teacher: notebook?.teacher || '',
         className: notebook?.className || notebook?.audience || '',
-        school: notebook?.school || '广州纺校',
+        school: notebook?.school || '',   // H14/T7：删'广州纺校'硬编码兜底
         semester: notebook?.semester || '',
         department: notebook?.department || '',
         textbook: notebook?.textbook || notebook?.teachingMaterials || '',

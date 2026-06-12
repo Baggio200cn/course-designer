@@ -276,7 +276,28 @@ function validateLectureStage(lectureData = {}, options = {}) {
       else warnings.push(message);
       reviewReasons.push(`正式讲稿章节结构偏弱（${totalHours}学时建议≥${minHeadings}章节），建议人工确认开场、模块、练习、总结是否齐全。`);
     }
-    if (finalNarrationCharCount < minNarration) {
+    // 吕老师0609视频修复：多节聚合时不再报"28学时建议61600-84000字"这种老师看不懂的巨数。
+    //   传入 perLessonBreakdown=[{lessonNumber, hours, narrationChars}] 时 → 按节校验、点名哪一节偏少；
+    //   未传（单节生成/旧调用方）→ 维持原聚合口径，完全向后兼容。
+    const perLesson = Array.isArray(options.perLessonBreakdown) ? options.perLessonBreakdown.filter((l) => l && Number(l.hours) > 0) : [];
+    if (perLesson.length > 0) {
+      const shortLessons = perLesson
+        .map((l) => ({
+          ln: Number(l.lessonNumber) || 0,
+          hours: Number(l.hours),
+          chars: Number(l.narrationChars) || 0,
+          min: Math.round(2200 * Number(l.hours)),
+          max: Math.round(3000 * Number(l.hours))
+        }))
+        .filter((l) => l.chars < l.min);
+      if (shortLessons.length) {
+        const detail = shortLessons
+          .map((l) => `第${l.ln}节(${l.hours}学时)当前约${l.chars}字、建议${l.min}-${l.max}字`)
+          .join('；');
+        warnings.push(`部分节次讲稿口播偏少：${detail}`);
+        reviewReasons.push(`有 ${shortLessons.length} 节讲稿口播量偏少（${detail}），建议人工补充或重新生成对应节。`);
+      }
+    } else if (finalNarrationCharCount < minNarration) {
       // Phase-7.7 P0-A 修复（H10 / R6 精神）：字数严重不足升 error 触发 pauseAgent；轻微不足保持 warning
       // 严重阈值：< 70% minNarration（与 retry-loop.isAcceptable 同口径，保证两层校验一致）
       const severelyShort = finalNarrationCharCount < minNarration * 0.7;
@@ -544,5 +565,7 @@ function validateVideoStage(videoData = {}, options = {}) {
 module.exports = {
   validateLectureStage,
   validatePptStage,
-  validateVideoStage
+  validateVideoStage,
+  // 吕老师0609：供 buildLectureStageBundle 计算"每节口播字数"（按节校验明细用）
+  teacherNarrationCharCount
 };

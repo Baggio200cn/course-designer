@@ -184,7 +184,10 @@ class ImageGeneratorService {
 
     let response;
     try {
-      const normalizedSize = normalizeImageSize(size) || (sceneType === 'structured' ? '2048x2048' : '1792x1024');
+      // 2026-06-10 修「配图全失败」：端点模型升级到 doubao-seedream-4.5，要求 ≥3,686,400 像素。
+      //   旧兜底 1792x1024(=1,835,008) 低于下限 → InvalidParameter 全军覆没。
+      //   非结构化默认改 2560x1440(=3,686,400, 16:9, 已真机验证可出图)；结构化 2048x2048(=4,194,304) 本就达标。
+      const normalizedSize = normalizeImageSize(size) || (sceneType === 'structured' ? '2048x2048' : '2560x1440');
       const body = {
         model: endpointId,
         // 老师反馈(吕老师视频0506)：seedream 文生图无法正确渲染中文 → 思维导图/知识结构图里全是乱码假字。

@@ -236,13 +236,17 @@ function register(ipcMain, getDeps) {
       if (wantId) target = videos.find((a) => Number(a.id) === wantId) || null;
       if (!target && wantLn) target = videos.find((a) => Number(a.metadata?.lessonNumber || a.content?.lessonNumber) === wantLn) || null;
       if (!target) target = videos.find((a) => a.confirmed) || videos[0];   // 兜底（前端未定位时）
-      if (!target || !target.content) {
+      // 吕老师0609：前端可直接传屏幕上的方案（payload.microVideo）→ 导出即所见，
+      //   老师改了还没点"保存"也照样导出正确内容；DB artifact 仅作兜底与血缘登记。
+      const screenMv = payload.microVideo && typeof payload.microVideo === 'object' && !Array.isArray(payload.microVideo)
+        && Object.keys(payload.microVideo).length > 0 ? payload.microVideo : null;
+      if (!screenMv && (!target || !target.content)) {
         return { success: false, error: '尚未生成微课视频方案（video_prompt artifact 不存在）' };
       }
 
-      const microVideo = target.content;
+      const microVideo = screenMv || target.content;
       const videoTopic = microVideo.videoTopic || microVideo.courseTitle || '';
-      const lessonNumber = target.metadata?.lessonNumber || microVideo.lessonNumber || null;
+      const lessonNumber = target?.metadata?.lessonNumber || microVideo.lessonNumber || null;
 
       const defaultName = `${notebook.name || '课程'}-微课视频方案${lessonNumber ? `-L${lessonNumber}` : ''}.docx`;
       const picked = await dialog.showSaveDialog(mainWindow || null, {
@@ -280,7 +284,7 @@ function register(ipcMain, getDeps) {
           confirmed: true,
           storagePath: outputPath,
           previewText: path.basename(outputPath),
-          sourceArtifactIds: [target.id],
+          sourceArtifactIds: target?.id ? [target.id] : [],
         });
       }
       return { success: true, data: { filePath: outputPath } };

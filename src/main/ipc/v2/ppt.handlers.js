@@ -16,6 +16,7 @@ const path = require('path');
 const { generatePptPlan } = require('../../script/ppt-plan-generator');
 // 2026-05-15 问题二重构：双阶段 pipeline（大纲 → 逐页详情）
 const { generatePptPlanV2 } = require('../../script/ppt-pipeline-v2');
+const { cancelActiveGeneration } = require('../../api/request-utils');   // 秒停
 // v4.3.0 D1+D2（2026-05-18）：PPT 视觉 token AI 推荐
 const { suggestAccentColors, suggestImageStyle, IMAGE_STYLE_PRESETS } = require('../../services/ppt-design-tokens.service');
 // 2026-05-15 P2-3：动态练习 HTML 重建（老师编辑题目后）
@@ -46,6 +47,13 @@ function register(ipcMain, getDeps) {
     const config = resolveProviderConfig({ payload, db });
     return createAiClientByConfig(config);
   }
+
+  // 秒停（2026-06-10）：砍掉所有在飞 AI/出图 fetch + 开取消窗口 → 当前正在跑的节立即中止。
+  ipcMain.handle('v2:cancelGeneration', async () => {
+    const killed = cancelActiveGeneration();
+    console.log(`[v2:cancelGeneration] 已砍掉 ${killed} 个在飞请求 + 开取消窗口`);
+    return { success: true, killed };
+  });
 
   ipcMain.handle('v2:getPptStageData', async (event, notebookId) => {
     const { v2Runtime } = getDeps();

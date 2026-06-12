@@ -38,7 +38,7 @@ export default function MicroVideoStage({
     <section className="v2-stage-layout">
       <div className="v2-stage-center">
         {Array.isArray(batchLessons) && batchLessons.length >= 2 && typeof onBatchGenerateLesson === 'function' ? (
-          <BatchLessonPanel stageLabel="微课视频" lessons={batchLessons} generateOne={onBatchGenerateLesson} busy={busy} />
+          <BatchLessonPanel stageLabel="微课视频" lessons={batchLessons} generateOne={onBatchGenerateLesson} busy={busy} api={api} />
         ) : null}
         <div className="v2-panel">
           <div className="v2-panel-head">
@@ -96,6 +96,8 @@ export default function MicroVideoStage({
                     notebookId,
                     artifactId: microVideoState.artifactId || null,
                     lessonNumber: mv?.lessonNumber || microVideoState.lessonForm?.lessonNumber || null,
+                    // 吕老师0609：导出=屏幕上这份方案（改了没点保存也照导，不再"必须先保存/确认才对"）
+                    microVideo: mv,
                   });
                   if (res?.success) {
                     alert(`✅ 已导出：\n${res.data?.filePath}`);

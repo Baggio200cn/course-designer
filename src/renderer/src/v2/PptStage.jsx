@@ -501,6 +501,22 @@ export default function PptStage({
   shorten,
 }) {
   const pages   = Array.isArray(pptState.pptPages) ? pptState.pptPages : [];
+  // 2026-06-10 按节视图：多节合并时，可只看/只编"当前选中的那一节"。viewLessonNumber=null → 看全部。
+  //   用"顺序+每节页数累加偏移"定位（buildPptStageBundle 按节顺序聚合 lessonList），不依赖 _lessonNumber 字段是否存活。
+  const lessonList = Array.isArray(pptState.lessonList) ? pptState.lessonList : [];
+  const viewLessonNumber = pptState.viewLessonNumber || null;
+  const lessonRange = (ln) => {
+    let s = 0;
+    for (const l of lessonList) {
+      const cnt = Number(l.pageCount) || 0;
+      if (Number(l.lessonNumber) === Number(ln)) return [s, s + cnt];
+      s += cnt;
+    }
+    return null;
+  };
+  const _vr = (viewLessonNumber && lessonList.length > 1) ? lessonRange(viewLessonNumber) : null;
+  const visiblePages = _vr ? pages.slice(_vr[0], _vr[1]) : pages;
+  const setViewLesson = (ln) => setPptState((prev) => ({ ...prev, viewLessonNumber: ln || null }));
   const template = templates[pptState.templateKey] || currentTemplate || PPT_TEMPLATE_PRESETS.pro_minimalist;
   const accent   = template?.accentColor || '#2563EB';
 
@@ -523,31 +539,12 @@ export default function PptStage({
     return unsub;
   }, [api]);
 
-  // v4.3.0 D1+D2（2026-05-18）：进 PPT 阶段时自动调 AI 推主色 + 配图风格候选
-  //   仅当还没拿到 candidates 时调一次（避免每次切到 PPT 都重调，浪费 AI quota）
+  // 广纺织课件标准（2026-06-10）：固定统一 navy+cyan，不再进阶段拉 AI 候选色。
+  //   预览主色对齐导出强制色(亮青 #3BB4E5)，保证「应用内预览 == 导出 pptx」一致。
   React.useEffect(() => {
-    if (!pptState?.notebookId) return;
-    if (Array.isArray(pptState.accentCandidates) && pptState.accentCandidates.length > 0) return;
-    if (typeof api?.suggestPptDesignTokensV2 !== 'function') return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await api.suggestPptDesignTokensV2({ notebookId: pptState.notebookId });
-        if (cancelled) return;
-        if (res?.success && setPptState) {
-          setPptState(prev => ({
-            ...prev,
-            accentCandidates: res.data.accentCandidates,
-            mainAccentColor: prev.mainAccentColor || res.data.recommendedAccent,
-            imageStylePreset: prev.imageStylePreset || res.data.imageStylePreset,
-            imageStyleReason: res.data.imageStyleReason,
-            allImageStylePresets: res.data.allImageStylePresets,
-          }));
-        }
-      } catch (e) { console.warn('[PptStage] suggestPptDesignTokens failed:', e.message); }
-    })();
-    return () => { cancelled = true; };
-  }, [pptState?.notebookId]);
+    if (!setPptState) return;
+    setPptState(prev => (prev.mainAccentColor === '#3BB4E5' ? prev : { ...prev, mainAccentColor: '#3BB4E5' }));
+  }, []);
 
   // 2026-05-15 P2-3：动态练习预览/编辑
   const exercisePage = pages.find((p) => p.pageType === '动态练习');
@@ -894,15 +891,12 @@ export default function PptStage({
                 : tl ? `第 ${tl.lessonNumber} 节·${tl.topic || '?'}（${tl.totalHours} 学时）` : '⚠ 未选目标';
               const styleRefs = (pptState.externalReferences || []).filter(r => (r.purpose||'content')==='style').length;
               const contentRefs = (pptState.externalReferences || []).filter(r => (r.purpose||'content')==='content').length;
-              const accentName = (pptState.accentCandidates || []).find(c => c.hex === pptState.mainAccentColor)?.name || '自定义';
-              const styleLabel = (pptState.allImageStylePresets || []).find(p => p.key === pptState.imageStylePreset)?.name || pptState.imageStylePreset || 'flat';
               const hasExisting = Array.isArray(pages) && pages.length > 0;
               const confirmMsg = [
                 '即将 AI 规划 PPT，请确认参数：',
                 '',
                 `🎯 目标设计：${targetLabel}`,
-                `🎨 整门课主色：${pptState.mainAccentColor || '?'}（${accentName}）`,
-                `🖼 配图风格：${styleLabel}`,
+                `🎨 课件风格：广纺织标准（统一 navy+cyan 全幅实景图）`,
                 `📚 外部参考：风格 ${styleRefs} 份 / 内容 ${contentRefs} 份`,
                 `📷 配图质量：${pptState.imageQuality === 'high' ? '高（慢但精）' : pptState.imageQuality === 'low' ? '低（快但糙）' : '中（推荐）'}`,
                 '',
@@ -1226,7 +1220,25 @@ export default function PptStage({
             }}
           >{v.label}</button>
         ))}
-        <span style={{ marginLeft: 'auto', fontSize: 11, color: '#94A3B8' }}>共 {pages.length} 页 · 点击任一页进入精修</span>
+        {/* 2026-06-10 按节视图：多节合并时，选"只看哪一节" */}
+        {lessonList.length > 1 ? (
+          <span style={{ marginLeft: 16, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <span style={{ fontSize: 12, color: '#475569', fontWeight: 600 }}>📖 当前：</span>
+            <select
+              value={viewLessonNumber || 'all'}
+              onChange={(e) => setViewLesson(e.target.value === 'all' ? null : Number(e.target.value))}
+              style={{ fontSize: 12, padding: '3px 6px', borderRadius: 4, border: `1px solid ${accent}`, color: accent, fontWeight: 600, background: '#fff' }}
+            >
+              <option value="all">全部 {lessonList.length} 节</option>
+              {lessonList.map((l) => (
+                <option key={l.lessonNumber} value={l.lessonNumber}>第{l.lessonNumber}节{l.topic ? `·${String(l.topic).slice(0, 10)}` : ''}（{l.pageCount}页）</option>
+              ))}
+            </select>
+          </span>
+        ) : null}
+        <span style={{ marginLeft: 'auto', fontSize: 11, color: '#94A3B8' }}>
+          {viewLessonNumber ? `第${viewLessonNumber}节 ` : ''}共 {visiblePages.length} 页 · 点击任一页进入精修
+        </span>
         {/* v4.3.3 新版 · 最大化预览（视觉预览 / 信息卡片视图下都可触发） */}
         <span style={{ marginLeft: 8 }}>
           <PreviewFullscreenToggle isFullscreen={pptPreviewFs} onToggle={setPptPreviewFs} />
@@ -1240,7 +1252,7 @@ export default function PptStage({
         <>
           {viewSwitch}
           <div style={{ flex: 1, minHeight: 'min(70vh, 560px)', overflowY: 'auto', padding: 20, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12, alignContent: 'start' }}>
-            {pages.map(page => {
+            {visiblePages.map(page => {
               const hasImg = Boolean(page.imagePath || page.imageUrl);
               const keyPoints = Array.isArray(page.keyContent)
                 ? page.keyContent.filter(Boolean).slice(0, 5)
@@ -1308,7 +1320,7 @@ export default function PptStage({
                 </tr>
               </thead>
               <tbody>
-                {pages.map(page => {
+                {visiblePages.map(page => {
                   const hasImg = Boolean(page.imagePath || page.imageUrl);
                   const ptCount = Array.isArray(page.keyContent) ? page.keyContent.filter(Boolean).length : (page.keyContent || '').split('\n').filter(Boolean).length;
                   return (
@@ -1384,9 +1396,11 @@ export default function PptStage({
       setEditMode(false);
       return null;
     }
-    const pageIdx = pages.findIndex(p => p.id === currentPage.id);
-    const prevPage = pageIdx > 0 ? pages[pageIdx - 1] : null;
-    const nextPage = pageIdx < pages.length - 1 ? pages[pageIdx + 1] : null;
+    // 翻页锁进当前节：若处于按节视图，上一页/下一页只在本节内移动
+    const navPages = (_vr ? visiblePages : pages);
+    const pageIdx = navPages.findIndex(p => p.id === currentPage.id);
+    const prevPage = pageIdx > 0 ? navPages[pageIdx - 1] : null;
+    const nextPage = pageIdx >= 0 && pageIdx < navPages.length - 1 ? navPages[pageIdx + 1] : null;
 
     return (
       <div className="ppt-editor">
@@ -1408,7 +1422,7 @@ export default function PptStage({
                 disabled={!prevPage}
                 onClick={() => enterEdit(prevPage.id)}
               >← 上一页</button>
-              <span className="ppt-editor-nav-label">P{currentPage.pageNumber} / {pages.length}</span>
+              <span className="ppt-editor-nav-label">{_vr ? `第${viewLessonNumber}节 ` : ''}P{pageIdx >= 0 ? pageIdx + 1 : currentPage.pageNumber} / {navPages.length}</span>
               <button
                 className="v2-btn v2-btn-xs"
                 disabled={!nextPage}
@@ -1971,7 +1985,7 @@ export default function PptStage({
       {renderPipelineProgress()}
       {renderProgressBar()}
       {!editMode && typeof onBatchGenerateLesson === 'function' && _batchLessons.length >= 2 ? (
-        <BatchLessonPanel stageLabel="PPT课件" lessons={_batchLessons} generateOne={onBatchGenerateLesson} busy={busy || batchProgress.running} onPreviewLesson={onBatchPreviewLesson} onPreviewAll={onBatchPreviewAll} />
+        <BatchLessonPanel stageLabel="PPT课件" lessons={_batchLessons} generateOne={onBatchGenerateLesson} busy={busy || batchProgress.running} onPreviewLesson={onBatchPreviewLesson} onPreviewAll={onBatchPreviewAll} api={api} />
       ) : null}
       {renderExternalReferences()}
       {editMode ? renderEditor() : renderGrid()}

@@ -21,6 +21,8 @@ const { resolveProviderConfig, createAiClientByConfig } = require('./api/provide
 const { normalizeErrorMessage } = require('./api/request-utils');
 const { auditNotebookQuality } = require('./quality/audit');
 const { auditLectureStyle } = require('./quality/style-audit');
+// 吕老师0609：每节口播字数统计（与 quality.js 同口径，避免两套数数逻辑）
+const { teacherNarrationCharCount: qualityTeacherNarrationCharCount } = require('./v2/quality');
 // P1.1 删除（2026-05-17）：A/B/C 三稿生成体系下线
 // const { generateLectureABCDrafts } = require('./script/abc-generator');   // 已删
 const { generateFormalLectureScript } = require('./script/formal-generator');
@@ -58,6 +60,7 @@ const {
   buildPptPublicationContract
 } = require('./v2/publication-contracts');
 const { createV2Runtime } = require('./v2/runtime');
+const { attachPptPageImages } = require('./v2/ppt-page-image-resolver');
 
 const DEV_SERVER_URL = process.env.VITE_DEV_SERVER_URL || 'http://localhost:5173';
 protocol.registerSchemesAsPrivileged([
@@ -834,6 +837,13 @@ function buildLectureStageBundle(notebookId) {
       (s, a) => s + (Number(a.metadata?.theoryHours) || 0) + (Number(a.metadata?.practiceHours) || 0),
       0
     );
+    // 吕老师0609视频修复：按节口播字数明细——质检按"每节自己的学时"校验并点名，
+    //   不再聚合成"28学时建议61600-84000字"这种老师看不懂的巨数。
+    const lessonNarrationBreakdown = sortedLessons.map((a) => ({
+      lessonNumber: Number(a.metadata?.lessonNumber) || 0,
+      hours: (Number(a.metadata?.theoryHours) || 0) + (Number(a.metadata?.practiceHours) || 0),
+      narrationChars: qualityTeacherNarrationCharCount(String(a.content?.finalScript || a.content?.draftScript || ''))
+    }));
     const confirmedLessons = sortedLessons.filter((a) => a.confirmed === true);
     const confirmedHours = confirmedLessons.reduce(
       (s, a) => s + (Number(a.metadata?.theoryHours) || 0) + (Number(a.metadata?.practiceHours) || 0),
@@ -854,6 +864,8 @@ function buildLectureStageBundle(notebookId) {
         confirmedHours,
         sumScriptChars: concatScripts.length,
         notebookTotalHours: Number(base.notebook?.totalHours) || 0,
+        // 吕老师0609：按节口播字数明细（质检按节校验 + 点名哪节偏少）
+        lessonNarrationBreakdown,
       },
     };
   } else {
@@ -1026,9 +1038,18 @@ function buildPptStageBundle(notebookId) {
       .slice()
       .sort((a, b) => (Number(a.metadata?.lessonNumber) || 0) - (Number(b.metadata?.lessonNumber) || 0));
     const aggregatedPages = [];
+    const lessonList = [];   // 供前端"按节视图"选择器：[{lessonNumber, topic, pageCount}]
     sortedPpts.forEach((a) => {
-      const pages = Array.isArray(a.content?.pages) ? a.content.pages : (Array.isArray(a.content?.pptPages) ? a.content.pptPages : []);
-      pages.forEach((p, i) => aggregatedPages.push(normalizePptPage(p, aggregatedPages.length)));
+      const ln = Number(a.metadata?.lessonNumber) || 0;
+      const topic = a.metadata?.topic || a.metadata?.lessonTopic || '';
+      const rawPages = Array.isArray(a.content?.pages) ? a.content.pages : (Array.isArray(a.content?.pptPages) ? a.content.pptPages : []);
+      // 2026-06-10 修配图断链：必须先 normalize（补全 id/pageNumber，旧数据常为空），
+      //   再按 节次+页号/pageId 回贴独立 ppt_page_image —— 否则拿 undefined 主键匹配不到任何图。
+      const normalized = rawPages.map((p, i) => normalizePptPage(p, aggregatedPages.length + i));
+      const pages = attachPptPageImages(db, notebookId, normalized, ln);
+      // 每页打节次标签（_lessonNumber），前端按节过滤"只看/只编这一节"
+      pages.forEach((p) => aggregatedPages.push({ ...p, _lessonNumber: ln }));
+      lessonList.push({ lessonNumber: ln, topic, pageCount: pages.length });
     });
     const totalLessonHours = sortedPpts.reduce(
       (s, a) => s + (Number(a.metadata?.theoryHours) || 0) + (Number(a.metadata?.practiceHours) || 0),
@@ -1046,6 +1067,7 @@ function buildPptStageBundle(notebookId) {
       selectedPageId: aggregatedPages[0]?.id || '',
       artifacts: allPptArtifacts,
       perLessonMode: true,
+      lessonList,   // 2026-06-10：按节视图选择器数据源
       perLessonStats: {
         totalLessons: sortedPpts.length,
         confirmedLessons: confirmedPpts.length,
@@ -1060,7 +1082,12 @@ function buildPptStageBundle(notebookId) {
     const outlineArtifact = resolveArtifactByRefOrLatest(notebookId, 'pptOutlineId', 'ppt_outline', 'ppt');
     const outlineContent = asPlainObject(outlineArtifact?.content);
     const pptPages = Array.isArray(outlineContent.pptPages)
-      ? outlineContent.pptPages.map((item, index) => normalizePptPage(item, index))
+      ? attachPptPageImages(
+          db,
+          notebookId,
+          outlineContent.pptPages.map((item, index) => normalizePptPage(item, index)),
+          0
+        )
       : [];
     pptData = {
       templateKey: String(outlineContent.templateKey || 'pro_minimalist'),
