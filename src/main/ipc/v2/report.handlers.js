@@ -65,6 +65,10 @@ function register(ipcMain, getDeps) {
           quizData = null, homeworkData = null, microVideoData = null;
       let upstreamArtifactIds = [];
 
+      // 2026-06-13 修真 bug：多节分支没有定义 upstream，但 154 行 metadata 里引用 upstream.map
+      //   → 勾选 ≥2 节生成合并报告必崩 "upstream is not defined"（吕老师2节真测命中）。
+      //   统一先声明，两分支各自填充。
+      let upstreamTypeMap = null;
       if (selectedLessonNumbers.length >= 2) {
         // 多节子集：逐节按节收齐
         const idSet = new Set();
@@ -83,9 +87,11 @@ function register(ipcMain, getDeps) {
           };
         });
         upstreamArtifactIds = [...idSet];
+        upstreamTypeMap = { multiLesson: selectedLessonNumbers };
       } else {
         // 单节 / 整门课（原逻辑）
         const upstream = collectReportUpstream(db, notebookId, { lessonNumber: reportLessonNumber });
+        upstreamTypeMap = upstream.map;
         const { schedule: scheduleArt, design: designArt, ppt: pptArt, lecture: lectureArt,
                 quiz: quizArt, homework: homeworkArt, video: microVideoArt } = upstream.objs;
         scheduleData = scheduleArt?.content || null;
@@ -151,7 +157,7 @@ function register(ipcMain, getDeps) {
           upstreamSummary: result.data.report._stats?.upstreamSummary,
           // 留存详细血缘类型映射，便于未来诊断
           upstreamArtifactIds,
-          upstreamArtifactTypes: upstream.map,
+          upstreamArtifactTypes: upstreamTypeMap,
         },
       });
 
