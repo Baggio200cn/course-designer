@@ -68,7 +68,8 @@
       "prompts/**/*",
       "skills/**/*",
       "dist/renderer/**/*",
-      "node_modules/**/*"
+      "node_modules/**/*",
+      "scripts/verify-delivery-gate.js"
     ],
     "win": {
       "target": [
