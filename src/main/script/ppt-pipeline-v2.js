@@ -494,6 +494,8 @@ async function generateOnePageDetail({
   courseContext = {},
   mainAccentColor = '#2E86DE',
   escalationNote = '',     // 空心重试第二枪的升级指令（首轮为空）
+  lessonTopic = '',        // G7 生成侧修复（2026-07-04）：本讲主题——此前只有课程名，
+                           //   模型不知道本讲讲什么 → 总结页写成课程级泛化话术（L3 judge 两次抓到的漂移根因）
 }) {
   if (!aiClient || typeof aiClient.chatJson !== 'function') {
     throw new Error('未提供有效的 AI 客户端');
@@ -513,6 +515,9 @@ async function generateOnePageDetail({
   const userPrompt = [
     `## 课程信息`,
     `- 课程名：${courseName || '未命名课程'}`,
+    // G7 反漂移（2026-07-04）：本讲主题必须显式在场——否则模型只认课程名，
+    //   内容退化成整门课通用话术（"回顾服装产品传播核心要点"式漂移，L3 judge 两次实锤）
+    lessonTopic ? `- **本讲主题：${lessonTopic}**（本页所有内容必须扣住本讲；凡"放到本课程任何一节都成立"的泛化句一律禁止）` : '',
     `- 学时：${totalHours || 1}`,
     contextLines.length ? `- 上下文：${contextLines.join(' | ')}` : '',
     `- 整门课主 accentColor（mainAccentColor）：${mainAccentColor}`,
@@ -754,6 +759,7 @@ async function generatePptPlanV2(params) {
         sectionExcerpt: excerpt,
         courseName, totalHours, courseContext,
         mainAccentColor,
+        lessonTopic: String(lessonMeta?.topic || ''),   // G7 反漂移：每页都知道本讲讲什么
       });
       // rubric-ppt P2：产出后就地质检——空心页带升级指令重试 1 次，仍空心则标记 _hollow
       //   计入 failedCount（批量质量隔离标"需重试"，导出门禁 checkEchoPages 二道拦截）。
@@ -766,6 +772,7 @@ async function generatePptPlanV2(params) {
           courseName, totalHours, courseContext,
           mainAccentColor,
           escalationNote: HOLLOW_ESCALATION_NOTE,
+          lessonTopic: String(lessonMeta?.topic || ''),
         });
         if (isHollowDetail(page, detail)) {
           detail._hollow = true;
