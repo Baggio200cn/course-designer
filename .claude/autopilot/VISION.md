@@ -102,7 +102,7 @@ LLM judge 打"1-10 分"严重漂移、不可审计；但判"这条具体缺陷�
 
 | 阶段 | 卡文件 | 状态 |
 |---|---|---|
-| ③ 教学课件 ppt | [`rubric-ppt.md`](rubric-ppt.md) | ✅ **已校准**（2讲×2失败模式，老师12/12 vs AI 3-4/12）|
+| ③ 教学课件 ppt | [`rubric-ppt.md`](rubric-ppt.md) | ✅ 已校准 · **文本项已自动化**（2026-07-04：`prompts/l3-judge-ppt.md` + `src/main/services/l3-judge.service.js`，6 条语义项，校准 6/6——判过老师品质样本、判挂 a1、机器复现 G7 漂移；vision 项 P5/P11/P12 待二期）|
 | ① 教学进度表 schedule | — | ⬜ 待建 |
 | ② 教学设计 design | — | ⬜ 待建 |
 | ④ 课堂讲稿 lecture | — | ⬜ 待建（优先）|
