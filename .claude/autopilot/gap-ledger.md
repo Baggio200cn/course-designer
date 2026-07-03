@@ -36,9 +36,13 @@
   配图阶段没跑完时导出层退化成文字版式，空心逃逸
 - 靶点：导出前"diagram 渲染覆盖"检查（有 diagram 字段但无渲染产物 → 按空心处理）
 
-### G4 · harness 直调 exportCoursePpt 绕过门禁 ⬜
-- 0613 交付即此路径：`.vid-analysis/export-pptx.cjs` 等直调导出函数，gate 挂在 IPC 层没生效
-- 靶点：把 `checkPptPagesForExport` 下沉进 `exportCoursePpt` 入口（或 harness 强制过 gate）
+### G4 · harness 直调 exportCoursePpt 绕过门禁 ✅ 2026-07-03 第3轮
+- 0613 交付即此路径：教师日志下载（workbench.handlers L126）+ 全部 e2e/harness 脚本直调导出函数，gate 挂在 IPC 层没生效
+- **修复**：`checkPptPagesForExport` 下沉进 `exportCoursePpt` 入口（src/main/export/ppt.js）——
+  block 级问题抛 `DELIVERY_GATE_BLOCK` 带问题页清单；**遵 H10 无跳过开关**，IPC/日志下载/脚本全走同一道闸
+- **真实数据验证**：负样本 a2 被拦（5 处问题页清单可读）；正样本 20 页 + R2 新管线 13 页正常导出；
+  verify:gate 317/317 + mock e2e 全绿（IPC 主路原有门禁成为双保险，行为不变）
+- 注意：老师下载**旧的带空心页 PPT** 现在会报"门禁拦截+问题页清单"而不是拿到坏件——这是设计意图（逼重生成），若老师反馈"下载不了旧课件"即此机制生效
 
 ### G5 · 页数量纲（rubric-ppt 根因 C）⬜
 - a1=13 页 < 广纺织标准 16-18；prompt 已要求（#97）但无检查兜底

@@ -4,6 +4,12 @@ const PptxGenJS = require('pptxgenjs');
 // 2026-05-16 v4.1.4 Phase 2：AI 自主排版 layout 分发
 const { dispatchLayout: dispatchAiLayout } = require('./ppt-layouts');
 
+// G4（2026-07-03 gap-ledger）：交付门禁下沉到导出函数本体。
+//   0613 事故根因：门禁只挂在 IPC 层（export.handlers），而教师日志下载
+//   （workbench.handlers）和全部 e2e/harness 脚本直调 exportCoursePpt，空心页照样出成品。
+//   从此所有出 pptx 的路都过同一道闸；遵 H10 不提供任何跳过开关。
+const { checkPptPagesForExport } = require('../../../scripts/verify-delivery-gate');
+
 const toList = (arr) => (Array.isArray(arr) ? arr : []);
 
 const TEMPLATE_STYLE = {
@@ -1547,6 +1553,18 @@ async function exportCoursePpt({
   // 传了即覆盖 TEMPLATE_STYLE 查表，实现"删除预定义模板，AI 自主风格"
   styleOverride,
 }) {
+  // G4：导出前质检——block 级问题直接抛错，任何调用方（IPC/日志下载/脚本）都无法绕行。
+  //   错误信息带问题页清单，老师端/脚本端可读，指向"重新生成问题页"而非静默出坏件。
+  const gateBlocks = checkPptPagesForExport(toList(pptPages), '导出前质检')
+    .filter((it) => it.level === 'block');
+  if (gateBlocks.length) {
+    const brief = gateBlocks.map((it) => `[${it.where}] ${it.detail}`).join('；');
+    const err = new Error(`交付门禁拦截（${gateBlocks.length} 处问题页）：${brief.slice(0, 600)} —— 请重新生成问题页后再导出`);
+    err.code = 'DELIVERY_GATE_BLOCK';
+    err.gateIssues = gateBlocks;
+    throw err;
+  }
+
   let style;
   // 广纺织课件标准（2026-06-10）：默认强制统一 navy+cyan，老师不再按节挑色。
   //   仅当显式传入"非默认"的具体模板键 / styleOverride 时才尊重（向后兼容特殊导出）。
