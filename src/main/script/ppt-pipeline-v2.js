@@ -682,6 +682,7 @@ async function generatePptPlanV2(params) {
     lectureSectionSummary = '',
     courseContext = {},
     externalReferences = [],    // 2026-05-15 v4.1.4：老师上传的外部参考 PPT/素材
+    nextLessonTopic = '',       // G8（2026-07-04）：下一讲真实标题（handler 从 schedule/design 取；空=不注入）
     concurrency = 4,           // 第二阶段并发上限
     onProgress = null,          // 2026-05-15 P2-5：进度回调 (event) => void
   } = params;
@@ -739,7 +740,12 @@ async function generatePptPlanV2(params) {
   const results = await withConcurrency(outline.pages, concurrency, async (page, idx) => {
     // v4.2.0：design-first 优先按 sourceDesignSection 取片，向下兼容 sourceSection
     const sliceKey = page.sourceDesignSection || page.sourceSection || '';
-    const excerpt = sectionSlices[sliceKey] || '';
+    let excerpt = sectionSlices[sliceKey] || '';
+    // G8：总结收束页追加"下节预告"真实素材——prompt 只在素材里真有下节信息时才写预告，
+    //   这里喂的是 handler 从 schedule/design 取到的真标题（取不到 nextLessonTopic 为空=不注入）。
+    if (nextLessonTopic && String(page.pageType || '').includes('总结收束')) {
+      excerpt = `${excerpt}\n\n【下节预告素材（来自真实进度表/教学设计，可写入下节预告）】下一节主题：${nextLessonTopic}`;
+    }
     // 秒停：已取消则不再发起本页生成，快速失败（后面整体抛 CANCELLED 中止整节）
     if (isGenerationCancelled()) throw makeCancelledError();
     try {

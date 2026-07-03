@@ -29,6 +29,13 @@ const OUT = path.resolve(__dirname, '.r2-ppt-out');
   const topic = lm.topic || '';
   console.log(`design_doc 就绪 · 主题「${topic}」 学时 ${lm.totalHours}`);
 
+  // G8：仿 handler 取源——下一节 design_doc 的 lessonMeta.topic（本 notebook 无 schedule_table）
+  const nextDesign = arts.find((x) => String(x.notebookId) === String(NB) && x.type === 'design_doc'
+    && Number((x.metadata || {}).lessonNumber) === LESSON + 1);
+  const ndc = nextDesign ? (typeof nextDesign.content === 'string' ? JSON.parse(nextDesign.content) : nextDesign.content) : null;
+  const nextLessonTopic = String(ndc?.lessonMeta?.topic || '').trim();
+  console.log(`下节预告素材：${nextLessonTopic || '（无）'}`);
+
   const aiClient = new ArkCourseClient({ apiKey: API_KEY, endpointId: TEXT_EP });
   const t0 = Date.now();
   const r = await generatePptPlanV2({
@@ -38,6 +45,7 @@ const OUT = path.resolve(__dirname, '.r2-ppt-out');
     totalHours: lm.totalHours || 2,
     aiClient,
     courseContext: { minutesPerHour: 45 },
+    nextLessonTopic,
     concurrency: 4,
   });
   const pages = r.pages || [];
@@ -79,6 +87,13 @@ const OUT = path.resolve(__dirname, '.r2-ppt-out');
 
   // ⑤ 页数落 2 学时区间 12-14
   check('页数落 12-14（2学时）', pages.length >= 12 && pages.length <= 14, `${pages.length} 页`);
+
+  // ⑥ G8：下节预告写入总结页（喂了真素材"个人学习档案建立与能力图谱1.0绘制"，应出现主题词）
+  if (nextLessonTopic) {
+    const closingAll = [closing?.subtitle, ...(closing?.keyContent || []), closing?.speakerNotes].join('｜');
+    check('总结页含下节预告（真实下一讲标题）', /学习档案|能力图谱/.test(closingAll),
+      `收尾全文：${closingAll.slice(0, 80)}`);
+  }
 
   const fails = results.filter((x) => !x.ok).length;
   console.log(`\n═══ R2 真 API 验证：${results.length - fails}/${results.length} 通过 ═══`);
