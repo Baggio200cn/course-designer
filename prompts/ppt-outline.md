@@ -61,11 +61,13 @@ PPT 现在直接**基于教学设计（design_doc）**生成，不再基于讲�
 | 2 学时 | 12-14 页 |
 | 4 学时 | **16-18 页** |
 
+⚠ **区间是双向硬约束**：超上限=注水，**低于下限=没讲透，同样算失败**（2026-06 校准实测：2 学时只出 13 页，被判环节铺不满）。先按固定结构把 9 类页排满，再检查总数是否落区间。
+
 ## 固定结构
 
 每份 PPT 必须包含：
 
-1. **封面**（第 1 页）—— `sourceDesignSection: lessonMeta`，课程名 + 班级 + 学时
+1. **封面**（第 1 页）—— `sourceDesignSection: lessonMeta`，title 填课程名；**本讲主题（lessonMeta.topic）由第二阶段写入 subtitle，绝不能只有"第 N 节·X 学时"**（老师认可成品的封面都带本讲主题）
 2. **课程路线图**（第 2 页）—— `sourceDesignSection: phases.启-导入`，模块总览
 3. **教学目标展示**（第 3 页）—— `sourceDesignSection: teachingObjectives.knowledge`
 4. **重难点说明**（第 4 页左右）—— `sourceDesignSection: keyPoints` 或 `difficulties`
@@ -77,7 +79,10 @@ PPT 现在直接**基于教学设计（design_doc）**生成，不再基于讲�
    - 拓·总结：1 页（收束）
 6. **课堂练习**（1-2 页）—— `sourceDesignSection: assessment` 或 `phases.创-实操`
 7. **动态练习**（倒数第 2 页）—— `sourceDesignSection: assessment`
-8. **总结收束**（倒数第 1 页之前）—— `sourceDesignSection: phases.拓-总结`
+8. **总结与作业**（倒数第 2 页，pageType=总结收束）—— `sourceDesignSection: phases.拓-总结`
+   ⚠ **这一页是老师认可成品的标配收尾（2026-06 对照 4 份合格课件提炼），必须承载"收尾四件套"**：
+   ① 本节核心回顾 ② 课后作业（可执行）③ 素养/思政升华一句 ④ 下节预告（仅当设计素材里有下节信息时才写，**没有就不写，严禁编造**）。
+   title 用"总结与作业"或同义（如"课堂总结·课后任务"），不要只叫"总结"。
 9. **谢谢**（最后 1 页）—— `sourceDesignSection: lessonMeta`
 
 ## 强语义标题示例

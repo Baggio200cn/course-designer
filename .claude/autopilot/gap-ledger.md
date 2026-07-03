@@ -1,0 +1,60 @@
+# gap-ledger.md — 差距台账（自优化循环的跨轮记忆）
+
+> 父文件：[`VISION.md`](VISION.md) · 规则：每轮修 1 个根因；新发现的差距只登记不扩战线；
+> 连续 2 轮真实数据复现的才算"稳定缺陷"，一次性现象先挂"观察中"。
+
+## 状态图例
+✅ 已修复（附验证证据） · 🔨 修复中 · ⬜ 待修 · 👁 观察中（未确认稳定复现）
+
+---
+
+## 已修复
+
+### G1 · PPT 逐页内容空心（rubric-ppt 根因 A）✅ 2026-07-03 第1轮
+- **来源**：L3 评分卡校准（0613 真测 a1"一句话重复三遍" + a2"全图一句图注"）
+- **修复**：
+  - `scripts/verify-delivery-gate.js`：新增 `pageIsHollow` 谓词 + `checkEchoPages`（回声空心检测，AI 生图不豁免、代码 diagram 豁免）+ PLACEHOLDER_RE 加"反占位铁律"指令泄漏模式
+  - `src/main/script/ppt-pipeline-v2.js`：逐页详情产出后就地质检，空心→升级指令重试 1 次，仍空心标 `_hollow` 计入 failedCount（不静默交付）；与门禁共用同一把尺（单一真相源）
+- **校准证据**（真实 DB 数据）：负样本 a1 拦 2 处(empty P8/P12)、a2 拦 5 处(占位泄漏 P8 + empty P11 + 空心 P5/P9/P10)；正样本 4 套 86 页零误伤
+- **防回归**：verify:gate 4 套 317 条全绿（35+231+19+32）+ mock e2e 闭环过；export-content 两处 fixture 误伤靠**调检测器阈值**解决（互异关键词≥3 豁免），未改测试
+
+---
+
+### G2 · 封面/收尾模板桩（rubric-ppt 根因 B）✅ 2026-07-03 第2轮
+- **修复**：`prompts/ppt-outline.md`（封面本讲主题说明 + 总结与作业四件套 + 页数双向硬约束）；
+  `prompts/ppt-page-detail.md`（封面 subtitle=「主题·第N节·X学时」+ 总结收束四件套规则，**下节预告无素材严禁编造**）
+- **真 API 验证**（`scripts/e2e/verify-r2-ppt-real.js`，0613 第1节 design_doc 重跑，7/7 过）：
+  - R1 空心重试**真实触发 3 次（P5/P8/P10）且全部重试成功**，0 页 _hollow 残留，门禁 0 block
+  - 封面 subtitle="开学安全教育与课程整体介绍 · 第 1 节 · 2 学时"（修复前只有节次学时）
+  - 收尾 3 条：回顾+作业+素养（预告因素材无下节信息**正确留空未编造**）；13 页落 2 学时区间
+- 遗留：导出层 addCoverSlide 渲染本身不用改（subtitle 通道已通）
+
+## 待修（按优先级）
+
+### G3 · diagram 在 JSON 里 ≠ 真渲染出来了 ⬜
+- 0613 a1 P2(timeline)/P7(flowchart) 带 diagram 字段被门禁豁免，但渲染成品里**没有图**——
+  配图阶段没跑完时导出层退化成文字版式，空心逃逸
+- 靶点：导出前"diagram 渲染覆盖"检查（有 diagram 字段但无渲染产物 → 按空心处理）
+
+### G4 · harness 直调 exportCoursePpt 绕过门禁 ⬜
+- 0613 交付即此路径：`.vid-analysis/export-pptx.cjs` 等直调导出函数，gate 挂在 IPC 层没生效
+- 靶点：把 `checkPptPagesForExport` 下沉进 `exportCoursePpt` 入口（或 harness 强制过 gate）
+
+### G5 · 页数量纲（rubric-ppt 根因 C）⬜
+- a1=13 页 < 广纺织标准 16-18；prompt 已要求（#97）但无检查兜底
+- 靶点：门禁加页数 warn（16-18 之外提示，不 block——rubric P10 是"重要"级）
+
+## 观察中
+
+### G6 · prompt 指令原文泄漏进正文 👁→✅ 部分修复
+- 0613 a2 P8 keyContent=["遵守反占位铁律",…]——生成模型把 prompt 指令抄进内容
+- 第1轮已加正则拦截"反占位铁律"字样；**其它指令词是否也泄漏，待更多真实数据**
+
+### G7 · 收尾内容课程级漂移（R2 真 API 验证中观察到）👁
+- 修复后总结页内容合规但偏泛："回顾服装产品传播要点/案例分析作业/创新传播思维素养"——
+  是**课程级**话术，不够**本讲级**（安全课的收尾应该扣"安全"，对照老师版"安全是职业人必备素养"）
+- 静态门禁判不了这种锚定漂移（P4 语义级）→ **正是 L3 judge 要抓的**；等 L3 自动化落地后复查
+
+### G8 · 下节预告需要 pipeline 注入 nextLessonTopic ⬜
+- prompt 已守"无素材不编造"，但代价是预告永远缺席（P8 打折）
+- 靶点：handler 从 schedule_table/批量上下文取下一讲真实标题 → 注入 detail 阶段素材切片

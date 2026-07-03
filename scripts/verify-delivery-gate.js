@@ -81,6 +81,8 @@ const PLACEHOLDER_RE = new RegExp([
   '组织内容讲解',
   '围绕(本节|课堂)?(主题|目标)(进行|展开)?讲解',
   '本页(内容|围绕).{0,8}(讲解|展开|组织)',
+  // 2026-06-26 生产实锤（0613第2节P8 keyContent=["遵守反占位铁律",…]）：prompt 指令原文泄漏进正文
+  '反占位铁律',
 ].join('|'));
 /** 取一页所有可见文本（标题 + 概要 + keyContent 列表），用于占位检测 */
 function pageVisibleText(p) {
@@ -121,6 +123,62 @@ function checkEmptyContentPages(pages, where = '') {
     if (pageIsEmptyContent(p)) {
       out.push({ level: 'block', code: 'empty-content-page', where: `${where} P${no}`,
         detail: `空内容页（keyContent+summary 皆空）→ 导出会被渲染成"围绕课堂目标组织内容讲解"占位文案，须重生成本页` });
+    }
+  });
+  return out;
+}
+
+// ⑤a'' 回声空心页（L3 评分卡 rubric-ppt P2"双空心"· 2026-06-26 校准发现）：
+//   0613 真测第1节 P7：subtitle="36 分钟实操练习排查隐患"，keyContent=[同一句] →
+//   keyContent 非空（⑤a' 不触发）、也不含已知占位句式（⑤a 不触发）→ 双检漏放，
+//   导出渲染成"同一句话重复 3 遍 + 大片空白"。同理全图版：正文仅一句图注、
+//   被"有图不算空"豁免放行（图替代内容）。两种空心 = 同一缺陷：零信息增量。
+//   规则：非结构页，剥掉「标题/副标题回声 + <6字碎片 + 自我重复」后实质要点 <2 条 = 空心。
+//   AI 生图不豁免（装饰不是内容）；代码渲染 diagram 豁免（结构化数据本身就是内容）。
+function _normEcho(s) {
+  return String(s || '').toLowerCase().replace(/[\s，。、：:;；.·•\-—()（）「」『』*％%？?！!]/g, '');
+}
+/** 一页 keyContent 的回声剖析：strong=≥4字实质要点数，distinct=任意长度互异非回声条数 */
+function _echoProfile(p) {
+  const t = _normEcho(p?.title);
+  const st = _normEcho(p?.subtitle);
+  const seen = new Set();
+  let strong = 0, distinct = 0;
+  for (const raw of (Array.isArray(p?.keyContent) ? p.keyContent : [])) {
+    const k = _normEcho(raw);
+    if (k.length < 2) continue;                               // 空/单字噪声
+    if (t && (k.includes(t) || t.includes(k))) continue;      // 标题回声
+    if (st && (k.includes(st) || st.includes(k))) continue;   // 副标题回声
+    if (seen.has(k)) continue;                                // 自我重复
+    seen.add(k);
+    distinct++;
+    if (k.length >= 4) strong++;
+  }
+  return { strong, distinct };
+}
+/** 一页的"实质要点"数（≥4字、非回声、去重）*/
+function substantivePointCount(p) {
+  return _echoProfile(p).strong;
+}
+/** 空心判定（rubric-ppt P2）：实质要点<2 且 互异关键词<3。
+ *  「消防/交通/食品」3 条互异关键词 = cards 版式有效信号（不拦）；
+ *  「开启互查反馈交流」1 条改写副标题 = 零增量（拦）。 */
+function pageIsHollow(p) {
+  const c = _echoProfile(p);
+  return c.strong < 2 && c.distinct < 3;
+}
+function checkEchoPages(pages, where = '') {
+  const out = [];
+  asArray(pages).forEach((p, i) => {
+    const no = Number(p?.pageNumber) || i + 1;
+    const isStructural = ANCHOR_EXEMPT_RE.test(String(p?.pageType || '') + String(p?.title || ''));
+    if (isStructural) return;
+    const hasDiagram = !!(p?.diagram && (p.diagram.diagramType || p.diagram.type));
+    if (hasDiagram) return;                                   // 代码渲染结构图：内容在 diagram.data 里
+    if (pageIsEmptyContent(p)) return;                        // 全空页已由 ⑤a' 拦，不重复报
+    if (pageIsHollow(p)) {
+      out.push({ level: 'block', code: 'hollow-echo-page', where: `${where} P${no}`,
+        detail: `空心页（keyContent 剥掉标题回声/重复后实质要点<2条）→ 导出即"一句话重复+大片空白"或"图替代内容"，须重生成本页` });
     }
   });
   return out;
@@ -234,6 +292,7 @@ function checkPptPagesForExport(pages, lessonLabel = '') {
   return [
     ...checkPlaceholderPages(pages, lessonLabel),
     ...checkEmptyContentPages(pages, lessonLabel),   // 真根因：空页→渲染期占位
+    ...checkEchoPages(pages, lessonLabel),           // rubric-ppt P2 双空心：回声页/图替代内容
     ...checkLayoutMonotony(pages, lessonLabel),
     ...checkCoverHasTopic(pages, lessonLabel),
     ...checkOverviewSections(pages, lessonLabel),
@@ -318,4 +377,6 @@ module.exports = {
   // 簇P0-2（Codex 第2轮）：导出前 PPT 页内容质检
   checkPptPagesForExport, checkPlaceholderPages, checkLayoutMonotony,
   checkCoverHasTopic, checkOverviewSections, checkPageAnchors, checkEmptyContentPages, checkStyleFingerprint, PLACEHOLDER_RE,
+  // rubric-ppt P2 双空心（2026-06-26）：回声空心检测 + 空心谓词（pipeline 生成侧复用同一把尺）
+  checkEchoPages, substantivePointCount, pageIsHollow, ANCHOR_EXEMPT_RE,
 };

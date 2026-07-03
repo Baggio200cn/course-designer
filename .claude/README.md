@@ -20,6 +20,9 @@
     ├── code-style.md               ← 代码风格
     ├── trigger-stop.md             ← 必须停下来问用户的触发条件
     ├── prompt-registry-spec.md     ← Prompt Registry 规范
+    ├── autopilot/                  ← 自优化工具"宪法"（自测发现差距 → 修一处 → 自测 → 停）
+    │   ├── VISION.md               ← 质量宪法（三层裁判 / 五维 / 评分卡输出契约 / 校准纪律）
+    │   └── rubric-ppt.md           ← PPT 阶段 L3 评分卡 v0.2（已校准）
     ├── phases/
     │   ├── phase-5.md              ← Phase-5B/5C/5D 已完成
     │   ├── phase-6.md              ← Phase-6 M1/M2/M3 已完成

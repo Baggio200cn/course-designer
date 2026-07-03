@@ -28,6 +28,8 @@ const fs = require('fs');
 const path = require('path');
 // 吕老师视频0506 根治：内容图（思维导图/流程图/对比/卡片）走结构化数据→代码渲染，不走文生图
 const { isContentDiagram } = require('../services/diagram-renderer.service');
+// rubric-ppt P2 双空心（2026-06-26）：生成侧与门禁用同一把"空心"尺（单一真相源）
+const { pageIsHollow, ANCHOR_EXEMPT_RE } = require('../../../scripts/verify-delivery-gate');
 // 秒停（2026-06-10）：取消时让 CANCELLED 穿透"每页失败走兜底"，中止整节生成
 const { isGenerationCancelled, makeCancelledError } = require('../api/request-utils');
 
@@ -465,6 +467,24 @@ function defaultThemeModeFor(pageType, layoutType) {
   return 'light';
 }
 
+// rubric-ppt P2（2026-06-26）：空心判定——结构页（封面/概览/过渡/感谢）豁免，
+//   代码渲染 diagram 豁免（内容在 diagram.data），其余页实质要点 <2 = 空心。
+//   0613 真测两种失败模式：a1"一句话重复三遍"、a2"全图+一句图注"，都在这一判定下现形。
+function isHollowDetail(page, detail) {
+  const isStructural = ANCHOR_EXEMPT_RE.test(String(page?.pageType || '') + String(page?.title || ''));
+  if (isStructural) return false;
+  if (isContentDiagram(detail?.diagram)) return false;
+  return pageIsHollow(detail);
+}
+
+// 空心重试的升级指令（第二枪必须打实，否则标记 _hollow 进"需重试"隔离）
+const HOLLOW_ESCALATION_NOTE = [
+  `## ⚠️ 质检驳回重写（上一稿被判"空心页"：keyContent 只是标题/副标题的复述，信息增量为零）`,
+  `- keyContent 必须 ≥3 条互不重复的**具体**内容：知识点/操作步骤/数据/案例/注意事项，每条 10-28 字；`,
+  `- 禁止任何一条复述本页 title/subtitle 或与之近似；`,
+  `- 有素材切片时每条须能在切片中找到依据；全图氛围页也一样——图只管氛围，要点不能少。`,
+].join('\n');
+
 async function generateOnePageDetail({
   aiClient,
   page,                    // { pageType, title, sourceSection, sourceDesignSection }
@@ -473,6 +493,7 @@ async function generateOnePageDetail({
   totalHours,
   courseContext = {},
   mainAccentColor = '#2E86DE',
+  escalationNote = '',     // 空心重试第二枪的升级指令（首轮为空）
 }) {
   if (!aiClient || typeof aiClient.chatJson !== 'function') {
     throw new Error('未提供有效的 AI 客户端');
@@ -525,6 +546,7 @@ async function generateOnePageDetail({
     `- ❌ 禁止与本节 title/主题无关的内容（如安全课不得写"传播渠道/海报投放"，档案课不得写"陈列传播"）；`,
     `- ✅ keyContent 每条都要是落到本节主题的**具体知识点/操作步骤/案例**，不是泛泛的教学动作描述。`,
     '',
+    escalationNote,
     `请生成本页的完整 JSON 详情。其中 layoutType / accentColor / themeMode 三字段按 system prompt 的决策表填写：`,
     `  - layoutType：从 hero / two-column / image-bleed / diagram-center / quote / table / bullet-list 七选一`,
     `  - accentColor：普通教学页留空字符串（走主色 ${mainAccentColor}），仅 quote/警示/案例完成态等强调页才单独指定`,
@@ -721,12 +743,29 @@ async function generatePptPlanV2(params) {
     // 秒停：已取消则不再发起本页生成，快速失败（后面整体抛 CANCELLED 中止整节）
     if (isGenerationCancelled()) throw makeCancelledError();
     try {
-      const detail = await generateOnePageDetail({
+      let detail = await generateOnePageDetail({
         aiClient, page,
         sectionExcerpt: excerpt,
         courseName, totalHours, courseContext,
         mainAccentColor,
       });
+      // rubric-ppt P2：产出后就地质检——空心页带升级指令重试 1 次，仍空心则标记 _hollow
+      //   计入 failedCount（批量质量隔离标"需重试"，导出门禁 checkEchoPages 二道拦截）。
+      if (isHollowDetail(page, detail)) {
+        console.warn(`[ppt-pipeline-v2] 第 ${idx + 1} 页「${page.title}」空心（实质要点<2），升级指令重试 1 次`);
+        if (isGenerationCancelled()) throw makeCancelledError();
+        detail = await generateOnePageDetail({
+          aiClient, page,
+          sectionExcerpt: excerpt,
+          courseName, totalHours, courseContext,
+          mainAccentColor,
+          escalationNote: HOLLOW_ESCALATION_NOTE,
+        });
+        if (isHollowDetail(page, detail)) {
+          detail._hollow = true;
+          console.warn(`[ppt-pipeline-v2] 第 ${idx + 1} 页重试后仍空心，标记 _hollow（不静默交付）`);
+        }
+      }
       completedCount++;
       emit('detail-page-done', { current: completedCount, total: outline.pages.length, pageTitle: page.title });
       return detail;
@@ -759,10 +798,11 @@ async function generatePptPlanV2(params) {
   // 秒停：本节生成期间被取消 → 直接中止整节（不落任何兜底页，交由上层标记"已停止"）
   if (isGenerationCancelled()) throw makeCancelledError();
   const pages = results.map((r) => r.ok ? r.value : r);
-  // failedCount 由两部分组成：
+  // failedCount 由三部分组成：
   //   (a) withConcurrency 内部失败（极少，因为 generateOnePageDetail 自己 catch 了）
   //   (b) 返回值里带 _generateError 标记（兜底页）
-  const failedCount = results.filter((r) => !r.ok || r.value?._generateError).length;
+  //   (c) 返回值里带 _hollow 标记（空心页重试后仍空心，rubric-ppt P2）
+  const failedCount = results.filter((r) => !r.ok || r.value?._generateError || r.value?._hollow).length;
   console.log(`[ppt-pipeline-v2] 完成：${pages.length} 页（失败 ${failedCount} 页走兜底）`);
 
   // 合并 prevPages 的图片（若有，保留老师手工调整过的配图）
