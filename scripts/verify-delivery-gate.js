@@ -107,12 +107,22 @@ function checkPlaceholderPages(pages, where = '') {
 //   在 keyContent/summary 为空时硬编码兜底注入（L126/L183/L481）。所以"占位"= 渲染期产物，
 //   文本正则扫 JSON 扫不到。真正要拦的是**空内容页**——它导出时必然渲染成占位。
 //   （课2 第2节限流兜底的 6 页 P1/2/3/5/7/9 即此类，旧门禁全部漏放。）
+/** 页上是否已有真实渲染产物（配图/内容图阶段回贴的 imagePath/imageUrl——导出层只认这两个字段）*/
+function pageHasRenderedImage(p) {
+  return Boolean(String((p && p.imagePath) || '').trim() || String((p && p.imageUrl) || '').trim());
+}
+/** 页上是否声明了内容图（diagram JSON）*/
+function pageDeclaresDiagram(p) {
+  return !!(p?.diagram && (p.diagram.diagramType || p.diagram.type));
+}
 function pageIsEmptyContent(p) {
   const kc = Array.isArray(p?.keyContent) ? p.keyContent.filter((x) => String(x || '').trim()) : [];
   const sm = String(p?.summary || '').trim();
-  // 有图表(diagram)或正文图(contentImage)的页不算空（它们靠图承载，不会渲染占位文案）
-  const hasDiagram = !!(p?.diagram && (p.diagram.diagramType || p.diagram.type));
-  return kc.length === 0 && !sm && !hasDiagram;
+  // G3（2026-07-03）：diagram 豁免收紧为「已渲染的 diagram」——
+  //   0613 a1 P7：diagram=flowchart 但配图阶段没跑到它，导出退化成空心文字页，旧豁免直接放行。
+  //   JSON 里的 diagram 只是"内容计划"；导出时只有渲成了 imagePath 才真承载内容。
+  const hasUsableDiagram = pageDeclaresDiagram(p) && pageHasRenderedImage(p);
+  return kc.length === 0 && !sm && !hasUsableDiagram;
 }
 function checkEmptyContentPages(pages, where = '') {
   const out = [];
@@ -121,8 +131,13 @@ function checkEmptyContentPages(pages, where = '') {
     const isStructural = ANCHOR_EXEMPT_RE.test(String(p?.pageType || '') + String(p?.title || ''));
     if (isStructural) return;
     if (pageIsEmptyContent(p)) {
-      out.push({ level: 'block', code: 'empty-content-page', where: `${where} P${no}`,
-        detail: `空内容页（keyContent+summary 皆空）→ 导出会被渲染成"围绕课堂目标组织内容讲解"占位文案，须重生成本页` });
+      // G3：区分"真空页"和"声明了内容图但没渲染"——后者的修复动作是跑配图，不是重写文字
+      const dgUnrendered = pageDeclaresDiagram(p) && !pageHasRenderedImage(p);
+      out.push(dgUnrendered
+        ? { level: 'block', code: 'diagram-not-rendered', where: `${where} P${no}`,
+            detail: `内容图（${p.diagram.diagramType || p.diagram.type}）未渲染且正文为空 → 导出将退化成空心文字页，请先执行"一键生成配图"再导出` }
+        : { level: 'block', code: 'empty-content-page', where: `${where} P${no}`,
+            detail: `空内容页（keyContent+summary 皆空）→ 导出会被渲染成"围绕课堂目标组织内容讲解"占位文案，须重生成本页` });
     }
   });
   return out;
@@ -173,12 +188,17 @@ function checkEchoPages(pages, where = '') {
     const no = Number(p?.pageNumber) || i + 1;
     const isStructural = ANCHOR_EXEMPT_RE.test(String(p?.pageType || '') + String(p?.title || ''));
     if (isStructural) return;
-    const hasDiagram = !!(p?.diagram && (p.diagram.diagramType || p.diagram.type));
-    if (hasDiagram) return;                                   // 代码渲染结构图：内容在 diagram.data 里
+    // G3（2026-07-03）：diagram 豁免收紧——只有「已渲染」的内容图才算内容在图里；
+    //   0613 a1 P2：diagram=timeline 但没渲染、kc 只有 1 条回声，旧豁免直接放行成空心成品。
+    const hasDiagram = pageDeclaresDiagram(p);
+    if (hasDiagram && pageHasRenderedImage(p)) return;        // 已渲染的代码结构图：内容在图里
     if (pageIsEmptyContent(p)) return;                        // 全空页已由 ⑤a' 拦，不重复报
     if (pageIsHollow(p)) {
-      out.push({ level: 'block', code: 'hollow-echo-page', where: `${where} P${no}`,
-        detail: `空心页（keyContent 剥掉标题回声/重复后实质要点<2条）→ 导出即"一句话重复+大片空白"或"图替代内容"，须重生成本页` });
+      out.push(hasDiagram
+        ? { level: 'block', code: 'diagram-not-rendered', where: `${where} P${no}`,
+            detail: `内容图（${p.diagram.diagramType || p.diagram.type}）未渲染且正文空心（实质要点<2条）→ 请先执行"一键生成配图"再导出` }
+        : { level: 'block', code: 'hollow-echo-page', where: `${where} P${no}`,
+            detail: `空心页（keyContent 剥掉标题回声/重复后实质要点<2条）→ 导出即"一句话重复+大片空白"或"图替代内容"，须重生成本页` });
     }
   });
   return out;
@@ -379,4 +399,6 @@ module.exports = {
   checkCoverHasTopic, checkOverviewSections, checkPageAnchors, checkEmptyContentPages, checkStyleFingerprint, PLACEHOLDER_RE,
   // rubric-ppt P2 双空心（2026-06-26）：回声空心检测 + 空心谓词（pipeline 生成侧复用同一把尺）
   checkEchoPages, substantivePointCount, pageIsHollow, ANCHOR_EXEMPT_RE,
+  // G3（2026-07-03）：diagram 渲染覆盖判据
+  pageHasRenderedImage, pageDeclaresDiagram,
 };

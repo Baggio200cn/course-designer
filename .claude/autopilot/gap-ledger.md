@@ -31,10 +31,19 @@
 
 ## 待修（按优先级）
 
-### G3 · diagram 在 JSON 里 ≠ 真渲染出来了 ⬜
+### G3 · diagram 在 JSON 里 ≠ 真渲染出来了 ✅ 2026-07-04 第4轮
 - 0613 a1 P2(timeline)/P7(flowchart) 带 diagram 字段被门禁豁免，但渲染成品里**没有图**——
-  配图阶段没跑完时导出层退化成文字版式，空心逃逸
-- 靶点：导出前"diagram 渲染覆盖"检查（有 diagram 字段但无渲染产物 → 按空心处理）
+  配图阶段没跑完时导出层退化成文字版式，空心逃逸（当时唯一还开着的逃逸口）
+- **修复**（verify-delivery-gate.js）：diagram 豁免收紧为"**已渲染**的 diagram"——判据=页上有
+  `imagePath/imageUrl`（与导出层实际消费的字段严格对齐，不认 imageDataUri）。未渲染+正文空心 →
+  新 block 码 `diagram-not-rendered`，提示"先执行一键生成配图"（修复动作可执行，区别于重写文字）
+- **分层语义**：pipeline 生成侧豁免**保持不变**（生成时 diagram 未渲是合法内容计划）；
+  导出时（G4 已下沉的门禁）才要求渲染覆盖——文本 harness 的门禁断言同步排除该码
+- **验证**：a1 P2/P7 以 diagram-not-rendered 现形（负样本拦 4/7 处）；正样本 4 套零误伤；
+  教师日志真实路径导出 a1 被拦、消息含"先配图"提示；4 套 verify 317 条+mock e2e 全绿
+- **契约升级说明**：verify-export-content 原"有 diagram 就不算空"断言被真实证据推翻，
+  已升级为双面断言（未渲染拦/已渲染放）——这是契约演进，不是刷绿
+- **行为变化（老师可见）**：配图前导出带内容图的 PPT 会被拦并提示先配图——设计意图
 
 ### G4 · harness 直调 exportCoursePpt 绕过门禁 ✅ 2026-07-03 第3轮
 - 0613 交付即此路径：教师日志下载（workbench.handlers L126）+ 全部 e2e/harness 脚本直调导出函数，gate 挂在 IPC 层没生效

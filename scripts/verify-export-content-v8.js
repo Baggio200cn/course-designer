@@ -343,12 +343,22 @@ async function main() {
       `空内容页拦截不对：${JSON.stringify(r)}`);
   });
 
-  await test('门禁 · 有图表的页不算空（diagram 承载内容）', async () => {
+  // G3（2026-07-03）契约升级：旧断言"有 diagram 就不算空"被真实生产证据推翻——
+  //   0613 第1节 P7 带 diagram=flowchart 却从未渲染，导出成空心文字页照样交付。
+  //   新契约：diagram 只有**已渲染**（页上有 imagePath/imageUrl）才承载内容；
+  //   未渲染 + 正文空 → block（code=diagram-not-rendered，指向"先跑配图"）。
+  await test('门禁 · diagram 渲染覆盖（未渲染拦 / 已渲染放）', async () => {
     const gate = require('./verify-delivery-gate');
-    const r = gate.checkEmptyContentPages([
+    // ① 未渲染 + 正文空 → 必须拦，且给"先配图"的可执行提示
+    const r1 = gate.checkEmptyContentPages([
       { pageNumber: 5, pageType: 'content', title: '能力图谱', keyContent: [], summary: '', diagram: { diagramType: 'radar' } },
     ], 'L2');
-    assert(r.length === 0, `有 diagram 的页被误判空：${JSON.stringify(r)}`);
+    assert(r1.length === 1 && r1[0].code === 'diagram-not-rendered', `未渲染 diagram 空页未拦或 code 错：${JSON.stringify(r1)}`);
+    // ② 已渲染（有 imagePath）→ 内容在图里，不算空
+    const r2 = gate.checkEmptyContentPages([
+      { pageNumber: 5, pageType: 'content', title: '能力图谱', keyContent: [], summary: '', diagram: { diagramType: 'radar' }, imagePath: 'C:/x/diagram-5.png' },
+    ], 'L2');
+    assert(r2.length === 0, `已渲染 diagram 页被误判空：${JSON.stringify(r2)}`);
   });
 
   await test('门禁 · 正常内容页不误伤', async () => {

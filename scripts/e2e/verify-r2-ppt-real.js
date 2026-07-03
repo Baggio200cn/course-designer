@@ -50,8 +50,11 @@ const OUT = path.resolve(__dirname, '.r2-ppt-out');
   const check = (name, ok, detail) => { results.push({ name, ok, detail }); console.log(`${ok ? '✅' : '❌'} ${name}${detail ? ' · ' + detail : ''}`); };
 
   // ① 门禁零 block（空心/占位/回声全干净）
-  const blocks = gate.checkPptPagesForExport(pages, 'R2').filter((i) => i.level === 'block');
-  check('门禁 0 block（空心/占位/锚点/封面）', blocks.length === 0,
+  //   G3（2026-07-03）后 diagram-not-rendered 属预期：本 harness 只跑文本管线（配图阶段在后），
+  //   内容图此时必然未渲染——该项由导出前门禁（exportCoursePpt 入口）把关，不算文本质量缺陷。
+  const blocks = gate.checkPptPagesForExport(pages, 'R2')
+    .filter((i) => i.level === 'block' && i.code !== 'diagram-not-rendered');
+  check('门禁 0 block（空心/占位/锚点/封面·不含待配图项）', blocks.length === 0,
     blocks.length ? JSON.stringify(blocks.map((b) => `${b.code}@${b.where.split(' ').pop()}`)) : '全净');
 
   // ② 空心标记不静默（_hollow 页数 = 0 才算过；>0 说明重试后仍空心但已可见）
