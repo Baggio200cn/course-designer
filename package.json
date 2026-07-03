@@ -34,7 +34,6 @@
     "@vitejs/plugin-react": "^4.2.1",
     "electron": "^28.3.3",
     "electron-builder": "^24.9.1",
-    "sharp": "^0.34.5",
     "vite": "^5.0.10"
   },
   "dependencies": {
@@ -45,6 +44,7 @@
     "defuddle": "^0.18.1",
     "docx": "^8.5.0",
     "file-type": "^18.7.0",
+    "jszip": "^3.10.1",
     "lucide-react": "^0.309.0",
     "mammoth": "^1.6.0",
     "pdf-parse": "^2.4.5",
@@ -52,6 +52,7 @@
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-router-dom": "^6.21.1",
+    "sharp": "^0.34.5",
     "turndown": "^7.2.4"
   },
   "build": {
@@ -70,6 +71,14 @@
       "dist/renderer/**/*",
       "node_modules/**/*",
       "scripts/verify-delivery-gate.js"
+    ],
+    "asarUnpack": [
+      "**/*.node",
+      "**/node_modules/sharp/**",
+      "**/node_modules/@img/**",
+      "**/node_modules/@imgly/**",
+      "**/node_modules/@napi-rs/**",
+      "**/node_modules/onnxruntime-node/**"
     ],
     "win": {
       "target": [
