@@ -204,6 +204,22 @@ function checkEchoPages(pages, where = '') {
   return out;
 }
 
+// ⑤a''' 页数量纲（G5 · rubric-ppt P10"重要"级 → warn 不 block）
+//   区间来自 prompts/ppt-outline.md 广纺织标准表（1学时8-10 / 2学时12-14 / 4学时16-18）；
+//   不知道学时时用宽松全局界 [8,22]（<8 任何学时都没讲透；>22 prompt 明令"严禁拆成 22+ 页"）。
+//   0613 校准实测：2 学时只出 13 页时环节铺不满（P10 挂）——prompt 已双向约束，这里是检查兜底。
+const PAGE_COUNT_BRACKETS = { 1: [8, 10], 2: [12, 14], 4: [16, 18] };
+function checkPageCountSanity(pages, where = '', lessonHours = 0) {
+  const n = asArray(pages).length;
+  if (!n) return [];
+  const bracket = PAGE_COUNT_BRACKETS[Number(lessonHours)] || null;
+  const [lo, hi] = bracket || [8, 22];
+  if (n >= lo && n <= hi) return [];
+  const label = bracket ? `${lessonHours} 学时应 ${lo}-${hi} 页` : `任何学时都应在 ${lo}-${hi} 页内`;
+  return [{ level: 'warn', code: 'page-count-out-of-range', where,
+    detail: `总页数 ${n} 越界（${label}）：${n < lo ? '偏少=环节没铺满/没讲透' : '偏多=注水拆页'}，建议重生成大纲` }];
+}
+
 /** ⑤b "核心提炼"白框版式占比过高（版式单调，教学结构薄）*/
 function checkLayoutMonotony(pages, where = '') {
   const arr = asArray(pages);
@@ -308,11 +324,12 @@ function checkStyleFingerprint(pages, where = '') {
  * 供生产 publication-contract 在导出前调用 → 把 block 项灌进 blockingIssues 硬拦截。
  * @returns {Array<{level,code,where,detail}>}
  */
-function checkPptPagesForExport(pages, lessonLabel = '') {
+function checkPptPagesForExport(pages, lessonLabel = '', opts = {}) {
   return [
     ...checkPlaceholderPages(pages, lessonLabel),
     ...checkEmptyContentPages(pages, lessonLabel),   // 真根因：空页→渲染期占位
     ...checkEchoPages(pages, lessonLabel),           // rubric-ppt P2 双空心：回声页/图替代内容
+    ...checkPageCountSanity(pages, lessonLabel, Number(opts.lessonHours) || 0),  // G5：页数量纲（warn）
     ...checkLayoutMonotony(pages, lessonLabel),
     ...checkCoverHasTopic(pages, lessonLabel),
     ...checkOverviewSections(pages, lessonLabel),
@@ -401,4 +418,6 @@ module.exports = {
   checkEchoPages, substantivePointCount, pageIsHollow, ANCHOR_EXEMPT_RE,
   // G3（2026-07-03）：diagram 渲染覆盖判据
   pageHasRenderedImage, pageDeclaresDiagram,
+  // G5（2026-07-04）：页数量纲 warn
+  checkPageCountSanity,
 };
