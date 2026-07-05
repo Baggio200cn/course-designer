@@ -167,7 +167,13 @@ async function generateQuizFromPpt({ aiClient, lessonMeta = {}, pptPages = [], l
     // 规范化每道题
     const normalized = questions.map((q, idx) => ({
       id: String(q.id || `q${idx + 1}`),
-      sourcePageNumber: Number(q.sourcePageNumber) || 0,
+      // G10（2026-07-06 差距引擎首跑抓到）：越界页码不再照单入库——降级为 0（跨页综合题的既有语义），
+      //   杜绝老师端"来自第 X 页"死链；不编造有效页码。上面的 console.warn 保留（引擎收割用）。
+      sourcePageNumber: (() => {
+        const n = Number(q.sourcePageNumber) || 0;
+        if (n > 0 && validPageNumbers.size > 0 && !validPageNumbers.has(n)) return 0;
+        return n;
+      })(),
       type: ['single', 'multiple', 'judge', 'fill', 'short_answer'].includes(q.type) ? q.type : 'single',
       stem: String(q.stem || '').trim(),
       options: Array.isArray(q.options) ? q.options.map((o) => ({

@@ -76,17 +76,22 @@
 
 ## 观察中
 
-### G9 · minutesPerHour 管道断点（引擎首跑 2026-07-06 从服务日志抓到）👁
-- `[formal-generator] ⚠ buildExecutionTimeline 未收到 minutesPerHour，临时回退 45`——引擎明明传了
-  `courseContext.minutesPerHour=45`，说明讲稿链路某处没把它传到 buildExecutionTimeline（H14 残留，代码里自己也标了"需后续清"）
-- 靶点：lesson handler→formal-generator 的 minutesPerHour 透传
+### G9 · minutesPerHour 管道断点 ✅ 2026-07-06 第10轮
+- 根因：handler 传了（notebookContext.minutesPerHour ✓），断在 formal-generator **内部**——
+  `sanitizeFormalScript`（无 hours/mph 形参）→`canonicalizeLectureHeadings`、`buildFormalFromSelectedDraft`
+  （无 mph 形参）→`rebuildCanonicalLecture`、主流程 `countCanonicalSections`，三条链全漏传
+- 修复：formal-generator.js 内 mphCtx 一次取值 + 三条链全透传（老师配置 40/45/50 全链生效，无 45 兜底）
+- **验证**：引擎第 2 跑（真 API）该告警**消失**（首跑同段日志有 4+ 次；run-2 收割 findings 中 0 次）
 
-### G10 · quiz sourcePageNumber 越界只警不拦（引擎首跑抓到）👁
-- `[quiz.service] ⚠ 1 道题的 sourcePageNumber 不在 PPT 页范围内`——服务只 console.warn，
-  产物照常落库；题目引用不存在的 PPT 页 = 一致性缺陷（rubric ③一致性维度）
-- 靶点：quiz validator 加 sourcePageNumber 范围断言（L2），或服务侧修正/重试
-- ⚠ 引擎侧改进项：服务 console 告警未被引擎收割成 finding（这两条是我人工从日志里捞的）——
-  引擎 v2 可劫持 console.warn 归集
+### G10 · quiz sourcePageNumber 越界只警不拦 ✅ 代码收口 / 👁 真实触发待自然复现
+- 修复：quiz.service 规范化时越界页码**降级为 0（跨页综合题既有语义）**——不编造页码、不产死链；
+  console.warn 保留（引擎收割用）
+- 诚实边界：钳制是确定性代码，但引擎第 2 跑 AI 恰好全给有效页码，**钳制分支未被真实数据踩到**——
+  等夜跑自然复现越界样本后在 run json 里确认"有告警收割 + 产物页码=0"再画勾
+
+### 引擎 v2 · console 告警自动收割 ✅ 2026-07-06 第10轮
+- console.warn 劫持 → finding（stage 归属标记 + 数字/「标题」归一 slug，跨夜可配对触发稳定性规则）
+- 第 2 跑实证：2 条空心重试信号被自动收割且归属 ppt 阶段（首跑同类信号靠人肉捞）
 
 ### G6 · prompt 指令原文泄漏进正文 👁→✅ 部分修复
 - 0613 a2 P8 keyContent=["遵守反占位铁律",…]——生成模型把 prompt 指令抄进内容

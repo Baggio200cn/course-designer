@@ -48,6 +48,22 @@ const log = (s) => console.log(`[gap-engine] ${s}`);
 const addFinding = (stage, code, level, where, detail) =>
   findings.push({ stage, code, level, where: String(where || ''), detail: String(detail || '').slice(0, 200) });
 
+// ── 引擎 v2（2026-07-06）：console.warn 收割 ─────────────────────────
+//   首跑教训：G9/G10 两个真信号都躺在服务的 console.warn 里，靠人肉捞。
+//   劫持 warn → 自动转 finding；code 用"数字归一"slug（第N页/N道题 跨夜可比对 → 稳定性规则生效）。
+let currentStage = 'engine';
+(() => {
+  const raw = console.warn.bind(console);
+  console.warn = (...args) => {
+    try {
+      const msg = args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' ');
+      const slug = msg.replace(/「[^」]*」/g, '「·」').replace(/\d+/g, '#').replace(/\s+/g, ' ').trim().slice(0, 48);
+      addFinding(currentStage, `console:${slug}`, 'warn', '', msg.slice(0, 180));
+    } catch (_) { /* 收割失败不影响原始输出 */ }
+    raw(...args);
+  };
+})();
+
 function loadJson(p) { return JSON.parse(fs.readFileSync(p, 'utf8')); }
 function contentOf(a) { return typeof a.content === 'string' ? JSON.parse(a.content) : a.content; }
 
@@ -148,6 +164,7 @@ async function main() {
   log(`② design 锚就位（L1「${topic1}」/ L2「${nextTopic || '无'}」）`);
 
   // ── ③ppt：重生成 + L2 + L3（深检）─────────────────────────────
+  currentStage = 'ppt';
   let pages = [];
   try {
     const { generatePptPlanV2 } = R('src/main/script/ppt-pipeline-v2');
@@ -184,6 +201,7 @@ async function main() {
   } catch (e) { stageStatus.ppt = 'error'; addFinding('ppt', 'stage-error', 'block', '', e.message); log(`③ ppt 失败：${e.message}`); }
 
   // ── ④lecture：真实 handler 草稿→正式稿 ─────────────────────────
+  currentStage = 'lecture';
   let finalScript = '';
   try {
     const dRes = await H['v2:lessonGenerateDraft'](null, {
@@ -227,6 +245,7 @@ async function main() {
     }],
   ]) {
     try {
+      currentStage = stage;
       const info = await run();
       stageStatus[stage] = 'ok';
       log(`${stage} ${info}`);
@@ -234,6 +253,7 @@ async function main() {
   }
 
   // ── ⑧report ────────────────────────────────────────────────────
+  currentStage = 'report';
   try {
     // 报告解锁要求上游 confirmed：沙箱里统一补 confirm
     (db.listArtifacts({ notebookId: NB }) || []).forEach((a) => { if (!a.confirmed) db.updateArtifact(a.id, { confirmed: true }); });
@@ -245,6 +265,7 @@ async function main() {
   } catch (e) { stageStatus.report = 'error'; addFinding('report', 'stage-error', 'block', '', e.message); log(`⑧ report 失败：${e.message}`); }
 
   // ── L2 后置统一校验：验沙箱里真实落库的全部 artifact ─────────────
+  currentStage = 'engine';
   l2ValidateSandbox(db, NB);
 
   // ── 落盘 + 稳定性合并 + 自动台账 ─────────────────────────────────

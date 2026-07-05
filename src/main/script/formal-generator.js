@@ -646,7 +646,7 @@ function sanitizeTeacherNarrationLine(line = '', selectedKey = 'a') {
   return ensureSentence(text);
 }
 
-function sanitizeFormalScript(rawScript = '', courseName = '', selectedKey = 'a', modules = []) {
+function sanitizeFormalScript(rawScript = '', courseName = '', selectedKey = 'a', modules = [], totalHours = 1, minutesPerHour = 0) {
   const normalized = normalizeLectureMarkdown(String(rawScript || ''), {
     titleOverride: `${courseName || '课程'} 正式讲稿`
   });
@@ -765,19 +765,22 @@ function sanitizeFormalScript(rawScript = '', courseName = '', selectedKey = 'a'
     }
   }
 
+  // G9（2026-07-06 引擎首跑抓到）：补透传 totalHours/minutesPerHour，不再让 buildExecutionTimeline 回退 45
   return canonicalizeLectureHeadings(
     joined,
-    modules
+    modules,
+    totalHours,
+    minutesPerHour
   );
 }
 
-function buildFormalFromSelectedDraft(draftText = '', courseName = '', selectedKey = 'a', frameworkDirectives = {}, modules = [], totalHours = 1) {
+function buildFormalFromSelectedDraft(draftText = '', courseName = '', selectedKey = 'a', frameworkDirectives = {}, modules = [], totalHours = 1, minutesPerHour = 0) {
   const hours = Number(totalHours) || 1;
   const normalizedDraft = normalizeLectureMarkdown(String(draftText || ''), {
     titleOverride: `${courseName || '课程'} 正式讲稿`
   }).replace(/^#\s+.+$/m, `# ${courseName || '课程'} 正式讲稿`);
-  const sanitized = sanitizeFormalScript(normalizedDraft, courseName, selectedKey, modules);
-  const rebuilt = rebuildCanonicalLecture(sanitized, modules, hours);
+  const sanitized = sanitizeFormalScript(normalizedDraft, courseName, selectedKey, modules, hours, minutesPerHour);
+  const rebuilt = rebuildCanonicalLecture(sanitized, modules, hours, minutesPerHour);
   const injected = injectFrameworkDirectives(rebuilt, frameworkDirectives);
   return expandLectureNarration(injected, modules, detectCourseProfile({ courseName, modules }), Math.round(2200 * hours), Math.round(3000 * hours));
 }
@@ -1013,6 +1016,8 @@ async function generateFormalLectureScript({
 }) {
   const style = mergeTeacherSampleStyle(normalizeTeacherStyleRubric(styleRubricText));
   const normalizedModules = normalizeModules(modules);
+  // G9：minutesPerHour 全链一次取值（老师配置 40/45/50，不落任何硬编码兜底）
+  const mphCtx = Number(notebookContext?.minutesPerHour) || 0;
   const selectedKey = ['a', 'b', 'c'].includes(String(preferred || '').toLowerCase())
     ? String(preferred || '').toLowerCase()
     : 'a';
@@ -1021,7 +1026,7 @@ async function generateFormalLectureScript({
   const normalizedDrafts = normalizeDraftsForFormal(drafts, courseName);
   const selectedDraft = String(normalizedDrafts[selectedKey] || '').trim();
   const hours = Number(totalHours) || 1;
-  const fallbackScript = buildFormalFromSelectedDraft(selectedDraft, courseName, selectedKey, frameworkDirectives, normalizedModules, hours);
+  const fallbackScript = buildFormalFromSelectedDraft(selectedDraft, courseName, selectedKey, frameworkDirectives, normalizedModules, hours, mphCtx);
   const fallbackQuality = validateLectureStage({
     drafts: normalizedDrafts,
     selectedDraft: selectedKey,
@@ -1149,7 +1154,7 @@ async function generateFormalLectureScript({
 
       if (mergedScript) {
         console.log(`[formal-generator] mergedScript length=${mergedScript.length}, narration=${narrationCharCount(mergedScript)}`);
-        const script = buildFormalFromSelectedDraft(mergedScript, courseName, selectedKey, frameworkDirectives, normalizedModules, hours);
+        const script = buildFormalFromSelectedDraft(mergedScript, courseName, selectedKey, frameworkDirectives, normalizedModules, hours, mphCtx);
         if (script) {
           const minChars = Math.round(2200 * hours);
           const quality = validateLectureStage({
@@ -1158,7 +1163,7 @@ async function generateFormalLectureScript({
             finalScript: script
           }, { requireFinal: true, totalHours: hours });
           const narrationCount = quality.checks?.finalNarrationCharCount || 0;
-          const canonicalSections = countCanonicalSections(script, normalizedModules, hours);
+          const canonicalSections = countCanonicalSections(script, normalizedModules, hours, mphCtx);
           const expectedSectionCount = normalizedModules.length + 3;
           // 多段生成时放宽章节要求（可能有些模块合并了）
           const sectionThreshold = segmentCount > 1 ? Math.max(5, expectedSectionCount - 2) : expectedSectionCount;
