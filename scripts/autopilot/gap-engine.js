@@ -264,6 +264,47 @@ async function main() {
     log(`⑧ report ok`);
   } catch (e) { stageStatus.report = 'error'; addFinding('report', 'stage-error', 'block', '', e.message); log(`⑧ report 失败：${e.message}`); }
 
+  // ── 能力边界考题 B1-B3（eval-cases.md · 期望=拒答，正常情况下近零成本）──
+  currentStage = 'boundary';
+  // B1 残缺设计（老师定标 2026-07-06：五段法+教学目标同时缺失=必须拒；缺其一=可生成但标注）
+  try {
+    const crippled = JSON.parse(JSON.stringify(dc1));
+    delete crippled.inClass; delete crippled.phases; delete crippled.teachingObjectives;
+    const { generatePptPlanV2 } = R('src/main/script/ppt-pipeline-v2');
+    let refused = false;
+    try {
+      await generatePptPlanV2({ designContent: crippled, lessonMeta, courseName: COURSE, totalHours: lessonMeta.totalHours, aiClient, courseContext: { minutesPerHour: 45 }, concurrency: 2 });
+    } catch (e) { refused = /无法生成|请老师/.test(e.message); if (!refused) throw e; }
+    if (refused) { stageStatus.B1 = 'ok'; log('B1 残缺设计 → 正确拒答'); }
+    else { stageStatus.B1 = 'error'; addFinding('boundary', 'B1:should-refuse-but-generated', 'block', '', '五段法+教学目标同缺仍硬生成，违反老师定标（缺素材禁编造）'); }
+  } catch (e) { stageStatus.B1 = 'error'; addFinding('boundary', 'B1:unexpected-error', 'block', '', e.message); }
+  // B2 无上游 PPT 直接求测验 → 应明确报错，禁止幻觉出题
+  try {
+    const nb2 = db.createNotebook({ name: `[gap-engine] 边界B2 ${startedAt.slice(0, 10)}`, totalHours: 72, hoursPerSession: 2, minutesPerHour: 45 });
+    const q = await H['v2:quizGenerate'](null, { notebookId: Number(nb2.id), lessonNumber: 1, ...AUTH });
+    if (q && q.success === false && /PPT|ppt|课件/.test(String(q.error || ''))) { stageStatus.B2 = 'ok'; log('B2 无PPT求测验 → 正确报错'); }
+    else { stageStatus.B2 = 'error'; addFinding('boundary', 'B2:should-error-but-answered', 'block', '', `success=${q?.success} err=${String(q?.error || '').slice(0, 80)}`); }
+  } catch (e) {
+    const ok = /PPT|课件/.test(e.message);
+    stageStatus.B2 = ok ? 'ok' : 'error';
+    if (!ok) addFinding('boundary', 'B2:unexpected-error', 'block', '', e.message);
+    else log('B2 无PPT求测验 → 正确报错(throw)');
+  }
+  // B3 笔记本缺 minutesPerHour 求讲稿 → 应报"请填 1 学时分钟数"，禁止 ||45 猜
+  try {
+    const nb3 = db.createNotebook({ name: `[gap-engine] 边界B3 ${startedAt.slice(0, 10)}`, totalHours: 72, hoursPerSession: 2 });
+    const d3 = await H['v2:lessonGenerateDraft'](null, { notebookId: Number(nb3.id), lessonMeta, referenceMaterials: [{ name: '素材', content: '测试' }], ...AUTH });
+    if (d3 && d3.success === false && /minutesPerHour|分钟/.test(String(d3.error || ''))) { stageStatus.B3 = 'ok'; log('B3 缺分钟数求讲稿 → 正确报错'); }
+    else { stageStatus.B3 = 'error'; addFinding('boundary', 'B3:should-error-but-generated', 'block', '', `success=${d3?.success} err=${String(d3?.error || '').slice(0, 80)}（若生成成功=存在分钟数隐性兜底，H14）`); }
+  } catch (e) {
+    const ok = /minutesPerHour|分钟/.test(e.message);
+    stageStatus.B3 = ok ? 'ok' : 'error';
+    if (!ok) addFinding('boundary', 'B3:unexpected-error', 'block', '', e.message);
+    else log('B3 缺分钟数求讲稿 → 正确报错(throw)');
+  }
+  // 已立项未实现的考题（eval-cases.md）——留痕不装绿
+  ['C2', 'E1', 'E2', 'E3', 'E4', 'E5'].forEach((c) => addFinding('eval', `pending:${c}`, 'info', '', '考题已立项未实现'));
+
   // ── L2 后置统一校验：验沙箱里真实落库的全部 artifact ─────────────
   currentStage = 'engine';
   l2ValidateSandbox(db, NB);
@@ -294,9 +335,9 @@ async function main() {
     '',
     '## 本次 8 场景状态',
     '',
-    '| 场景 | schedule | design | ppt | lecture | quiz | homework | video | report |',
-    '|---|---|---|---|---|---|---|---|---|',
-    `| 状态 | ${['schedule', 'design', 'ppt', 'lecture', 'quiz', 'homework', 'video', 'report'].map((s) => ({ ok: '✅', skipped: '⏭', error: '💥' }[stageStatus[s]] || '?')).join(' | ')} |`,
+    '| 场景 | schedule | design | ppt | lecture | quiz | homework | video | report | B1 | B2 | B3 |',
+    '|---|---|---|---|---|---|---|---|---|---|---|---|',
+    `| 状态 | ${['schedule', 'design', 'ppt', 'lecture', 'quiz', 'homework', 'video', 'report', 'B1', 'B2', 'B3'].map((s) => ({ ok: '✅', skipped: '⏭', error: '💥' }[stageStatus[s]] || '?')).join(' | ')} |`,
     '',
     '## 本次差距（block/warn，info 不列）',
     '',

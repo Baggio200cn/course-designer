@@ -704,6 +704,22 @@ async function generatePptPlanV2(params) {
   const mode = hasDesign ? 'design-first' : 'lecture-fallback';
   console.log(`[ppt-pipeline-v2] 输入模式：${mode}（design=${hasDesign ? 'Y' : 'N'} / lecture=${lectureScript ? 'Y' : 'N'}）`);
 
+  // 能力边界 B1（2026-07-06 老师定标）：五段法 phases 与教学目标【同时缺失】= 必须拒，
+  //   显式报错让老师补素材，禁止编造教学内容硬出一套 PPT（H14 精神：缺就报，不许猜）。
+  //   只缺其一 = 可生成，console.warn 标注缺失（差距引擎收割；prompt 缺锚规则兜内容质量）。
+  if (hasDesign) {
+    const phasesObj = designContent.inClass?.phases ?? designContent.phases;
+    const noPhases = !phasesObj || (Array.isArray(phasesObj) ? phasesObj.length === 0 : Object.keys(phasesObj).length === 0);
+    const to = designContent.teachingObjectives || {};
+    const noObjectives = !String(to.knowledge || '').trim() && !String(to.skill || '').trim() && !String(to.emotion || '').trim()
+      && !(Array.isArray(to) && to.length);
+    if (noPhases && noObjectives) {
+      throw new Error('教学设计缺少「五段法教学环节」和「教学目标」，无法生成课件——请老师先补全教学设计（缺一不可编造）');
+    }
+    if (noPhases) console.warn('[ppt-pipeline-v2] ⚠ 教学设计缺五段法环节，已按现有素材生成（内容以目标/重难点为锚）');
+    if (noObjectives) console.warn('[ppt-pipeline-v2] ⚠ 教学设计缺教学目标，已按现有素材生成（内容以环节/重难点为锚）');
+  }
+
   // ── 阶段 1：生成大纲 ──────────────────────────────────────────────────
   emit('outline-start', { totalHours, mode });
   console.log(`[ppt-pipeline-v2] 阶段 1：生成 ${totalHours} 学时课程的 PPT 大纲…`);
