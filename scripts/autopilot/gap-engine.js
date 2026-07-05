@@ -1,0 +1,313 @@
+/* gap-engine.js — 差距引擎夜跑（自优化循环的"心跳"任务体）
+ *
+ * 宪法：.claude/autopilot/VISION.md ——
+ *   跑 8 阶段自测（真实 API）→ 收产物 → 过 L1/L2/L3 三层裁判 → 差距写台账
+ *
+ * 8 场景分层（v1 · 控制变量 + 经济性）：
+ *   ①schedule  无锚（0613 本无进度表）→ 记 skipped
+ *   ②design    固定锚（生产 DB 第1/2节 design_doc，只读复制）→ L2 validator
+ *   ③ppt       重生成（generatePptPlanV2 真 API）→ L2 门禁 + L3 judge（深检）
+ *   ④lecture   重生成（真实 handler 草稿→正式稿）→ L2 validator
+ *   ⑤quiz      重生成（真实 handler，从沙箱读 PPT+讲稿）→ L2 validator
+ *   ⑥homework  重生成（真实 handler）→ L2 validator
+ *   ⑦video     重生成（真实 handler）→ L2 validator
+ *   ⑧report    重生成（真实 handler）→ L2 validator
+ *
+ * 安全铁律：
+ *   - 生产 DB【只读】。所有写入发生在沙箱副本（AppData/autopilot-sandbox.json），每晚重建；
+ *   - 不出图（seedream 贵且慢；diagram-not-rendered 属预期，L2 排除该码）；
+ *   - 任一阶段崩溃 → 记 stage-error 差距，继续下一阶段（引擎自身不许崩）。
+ *
+ * 稳定性纪律（VISION：连续复现才算真差距）：
+ *   每次运行写 gap-runs/run-*.json；同 stage+code 在【本次+上次】都出现 → stable，
+ *   只出现一次 → observing。自动重生成 gap-ledger-auto.md（机器生成，人不要手改）。
+ *
+ * 用法：node scripts/autopilot/gap-engine.js        （心跳：schtasks 每晚 03:30 调用）
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const R = (p) => require(path.resolve(__dirname, '../../', p));
+
+const ROOT = path.resolve(__dirname, '../../');
+const USER_DATA = 'C:/Users/Zhaol/AppData/Roaming/驭课 Agent';
+const PROD_DB = path.join(USER_DATA, 'course-designer-data.json');
+const SANDBOX_DB = path.join(USER_DATA, 'autopilot-sandbox.json');
+const RUNS_DIR = path.join(ROOT, '.claude/autopilot/gap-runs');
+const AUTO_LEDGER = path.join(ROOT, '.claude/autopilot/gap-ledger-auto.md');
+
+const API_KEY = '3cfb5c8c-4c94-43f7-895d-ec89fdb228cc';
+const TEXT_EP = 'ep-20260429110329-cgh4p';
+const AUTH = { provider: 'ark', apiKey: API_KEY, endpointId: TEXT_EP, textEndpointId: TEXT_EP };
+const ANCHOR_NB = 1781286944209;   // 0613 吕老师真测：固定锚场景（老师认可的教学设计导入）
+const COURSE = '服装产品传播';
+
+const findings = [];   // {stage, code, level, where, detail}
+const stageStatus = {}; // {stage: 'ok'|'skipped'|'error'}
+const log = (s) => console.log(`[gap-engine] ${s}`);
+const addFinding = (stage, code, level, where, detail) =>
+  findings.push({ stage, code, level, where: String(where || ''), detail: String(detail || '').slice(0, 200) });
+
+function loadJson(p) { return JSON.parse(fs.readFileSync(p, 'utf8')); }
+function contentOf(a) { return typeof a.content === 'string' ? JSON.parse(a.content) : a.content; }
+
+/** 生产 DB 只读取锚（第 ln 节 design_doc） */
+function getAnchorDesign(prodArts, ln) {
+  return prodArts.find((x) => String(x.notebookId) === String(ANCHOR_NB) && x.type === 'design_doc'
+    && Number((x.metadata || {}).lessonNumber) === ln && x.status !== 'deleted');
+}
+
+/** 假 ipcMain：真实 handler 收进 H 表（与 lyu 真测 harness 同款，生产保真） */
+function loadHandlers(db) {
+  const H = {};
+  const fakeIpc = { handle: (name, fn) => { H[name] = fn; } };
+  const deps = { db, mainWindow: null, ensureNotebookWorkspaceState: (n) => n, syncWorkflowStageAvailability: () => {} };
+  for (const mod of ['design', 'lesson', 'quiz', 'homework', 'micro-video', 'report']) {
+    const m = R(`src/main/ipc/v2/${mod}.handlers.js`);
+    (m.register || m)(fakeIpc, () => deps);
+  }
+  return H;
+}
+
+// artifact 类型 → 阶段名（自动台账归类用）
+const TYPE_TO_STAGE = {
+  design_doc: 'design', ppt_outline: 'ppt', lecture_final: 'lecture',
+  quiz_set: 'quiz', homework_set: 'homework', video_prompt: 'video',
+  implementation_report: 'report', schedule_table: 'schedule',
+};
+
+/** L2：对沙箱里【真实落库】的 artifact 统一跑 validator（issues 是字符串数组；
+ *  必须验落库对象——schemaVersion/dirty 由 db 层补齐，验合成对象会天天误报） */
+function l2ValidateSandbox(db, notebookId) {
+  try {
+    const { validateArtifact } = R('src/main/services/artifact-validator.service');
+    const arts = (db.listArtifacts({ notebookId }) || []).filter((a) => a.status !== 'deleted');
+    arts.forEach((a) => {
+      const r = validateArtifact(a);
+      (r?.issues || []).forEach((msg) =>
+        addFinding(TYPE_TO_STAGE[a.type] || a.type, 'l2:validator', 'block', a.type, String(msg)));
+    });
+    log(`L2 validator：${arts.length} 个沙箱 artifact 校验完`);
+  } catch (e) {
+    addFinding('engine', 'l2-validator-error', 'warn', '', e.message);
+  }
+}
+
+async function main() {
+  const startedAt = new Date().toISOString();
+  log(`夜跑开始 ${startedAt}`);
+  fs.mkdirSync(RUNS_DIR, { recursive: true });
+
+  // ── 沙箱：复制生产 DB（生产只读，写全进沙箱）─────────────────────
+  fs.copyFileSync(PROD_DB, SANDBOX_DB);
+  const DatabaseManager = R('src/main/database/db-simple');
+  const db = new DatabaseManager();
+  db.dbPath = SANDBOX_DB;
+  const prodArts = loadJson(PROD_DB).artifacts || [];
+  const H = loadHandlers(db);
+  const { ArkCourseClient } = R('src/main/api/ark-course-client');
+  const aiClient = new ArkCourseClient({ apiKey: API_KEY, endpointId: TEXT_EP });
+
+  // 沙箱笔记本（每晚新建，参数镜像 0613 场景）
+  const nb = db.createNotebook({
+    name: `[gap-engine] ${COURSE} 夜跑 ${startedAt.slice(0, 10)}`,
+    teacher: '吕智嫔', school: '广州纺校', department: '服装系',
+    semester: '2025-2026学年 第二学期', className: '23陈列与展示设计',
+    totalHours: 72, hoursPerSession: 2, minutesPerHour: 45,
+    textbook: '', description: '差距引擎夜跑沙箱（自动生成，随时可删）',
+  });
+  const NB = Number(nb.id);
+
+  // ── ①schedule / ②design：固定锚 ────────────────────────────────
+  stageStatus.schedule = 'skipped';
+  addFinding('schedule', 'no-anchor', 'info', '', '0613 场景无进度表锚（导入设计跳过阶段①），schedule 生成未覆盖');
+
+  const d1 = getAnchorDesign(prodArts, 1);
+  const d2 = getAnchorDesign(prodArts, 2);
+  if (!d1) throw new Error('生产 DB 找不到第1节 design 锚，场景失效');
+  const dc1 = contentOf(d1);
+  const dc2 = d2 ? contentOf(d2) : null;
+  const topic1 = dc1.lessonMeta?.topic || '';
+  const nextTopic = String(dc2?.lessonMeta?.topic || '').trim();
+  const lessonMeta = {
+    lessonNumber: 1, topic: topic1,
+    totalHours: dc1.lessonMeta?.totalHours || 2,
+    theoryHours: dc1.lessonMeta?.theoryHours || 1, practiceHours: dc1.lessonMeta?.practiceHours || 1,
+  };
+  // 锚进沙箱（下游 handler 从 DB 找 design/ppt/lecture）
+  for (const [d, dc, ln] of [[d1, dc1, 1], [d2, dc2, 2]]) {
+    if (!d) continue;
+    db.createArtifact({
+      notebookId: NB, type: 'design_doc', stage: 'design',
+      title: d.title || `教学设计 第${ln}节`, content: dc, format: 'json',
+      status: 'generated', confirmed: true,
+      metadata: { lessonNumber: ln, topic: dc.lessonMeta?.topic || '' },
+    });
+  }
+  stageStatus.design = 'ok';
+  log(`② design 锚就位（L1「${topic1}」/ L2「${nextTopic || '无'}」）`);
+
+  // ── ③ppt：重生成 + L2 + L3（深检）─────────────────────────────
+  let pages = [];
+  try {
+    const { generatePptPlanV2 } = R('src/main/script/ppt-pipeline-v2');
+    const r = await generatePptPlanV2({
+      designContent: dc1, lessonMeta, courseName: COURSE,
+      totalHours: lessonMeta.totalHours, aiClient,
+      courseContext: { minutesPerHour: 45 }, nextLessonTopic: nextTopic, concurrency: 4,
+    });
+    pages = r.pages || [];
+    if (r.failedCount > 0) addFinding('ppt', 'pipeline-failed-pages', 'block', '', `${r.failedCount} 页兜底/空心`);
+    db.createArtifact({
+      notebookId: NB, type: 'ppt_outline', stage: 'ppt',
+      title: `PPT 第1节「${topic1}」`, content: { pages }, format: 'json',
+      status: 'generated', confirmed: true, metadata: { lessonNumber: 1, topic: topic1 },
+    });
+    // L2：门禁 + 页数。夜跑【不出图】（经济性），凡"以图为前提"的检查项都属预期告警，
+    //   排除之（否则天天刷成假 stable 噪声）：diagram-not-rendered / 配图丰富度指纹两项。
+    //   这些项由生产导出路径的门禁把关（那里图是必需品）。
+    const NO_IMAGE_EXPECTED = new Set(['diagram-not-rendered', 'low-image-richness', 'too-many-text-pages']);
+    const gate = R('scripts/verify-delivery-gate');
+    gate.checkPptPagesForExport(pages, '夜跑PPT', { lessonHours: lessonMeta.totalHours })
+      .filter((i) => !NO_IMAGE_EXPECTED.has(i.code))
+      .forEach((i) => addFinding('ppt', `l2:${i.code}`, i.level, i.where, i.detail));
+    // L3：语义 judge（独立质检员）
+    const { judgePptLesson } = R('src/main/services/l3-judge.service');
+    const j = await judgePptLesson({
+      aiClient, designContent: dc1, pages, lessonMeta, courseName: COURSE, nextLessonTopic: nextTopic,
+    });
+    j.items.filter((it) => !it.pass).forEach((it) =>
+      addFinding('ppt', `l3:${it.id}`, it.severity === '致命' ? 'block' : 'warn', '', `${it.evidence}｜修复方向:${it.fix_hint}`));
+    if (j.driftDetected) addFinding('ppt', 'l3:drift', 'block', '', '课程级漂移（G7 型）');
+    stageStatus.ppt = 'ok';
+    log(`③ ppt ${pages.length} 页 · L3 verdict=${j.lessonVerdict} drift=${j.driftDetected}`);
+  } catch (e) { stageStatus.ppt = 'error'; addFinding('ppt', 'stage-error', 'block', '', e.message); log(`③ ppt 失败：${e.message}`); }
+
+  // ── ④lecture：真实 handler 草稿→正式稿 ─────────────────────────
+  let finalScript = '';
+  try {
+    const dRes = await H['v2:lessonGenerateDraft'](null, {
+      notebookId: NB, lessonMeta,
+      referenceMaterials: [{ name: '第1节教学设计', content: JSON.stringify(dc1).slice(0, 6000) }], ...AUTH,
+    });
+    if (!dRes.success) throw new Error(dRes.error);
+    const draft = String(dRes.data?.draftScript || '').trim();
+    const fRes = await H['v2:lessonGenerateFormal'](null, { notebookId: NB, priorDraft: draft, lessonMeta, ...AUTH });
+    if (!fRes.success) throw new Error(fRes.error);
+    finalScript = String(fRes.data?.finalScript || fRes.data?.script || '').trim() || draft;
+    const has = (db.listArtifacts({ notebookId: NB }) || []).some((a) => a.type === 'lecture_final' && a.status !== 'deleted');
+    if (!has) db.createArtifact({
+      notebookId: NB, type: 'lecture_final', stage: 'lecture', title: `讲稿 第1节`,
+      content: { finalScript, lessonMeta }, format: 'markdown', status: 'generated', confirmed: true,
+      metadata: { lessonNumber: 1, topic: topic1 },
+    });
+    stageStatus.lecture = 'ok';
+    log(`④ lecture ${finalScript.length} 字`);
+  } catch (e) { stageStatus.lecture = 'error'; addFinding('lecture', 'stage-error', 'block', '', e.message); log(`④ lecture 失败：${e.message}`); }
+
+  // ── ⑤-⑦ quiz / homework / video（真实 handler，读沙箱产物）────────
+  for (const [stage, run] of [
+    ['quiz', async () => {
+      const q = await H['v2:quizGenerate'](null, { notebookId: NB, lessonNumber: 1, ...AUTH });
+      if (!q.success) throw new Error(q.error);
+      const quizSet = q.data?.quizSet || q.data?.quiz || q.data;
+      return `${(quizSet?.questions || quizSet?.items || []).length} 题`;
+    }],
+    ['homework', async () => {
+      const h = await H['v2:homeworkGenerate'](null, { notebookId: NB, lessonNumber: 1, ...AUTH });
+      if (!h.success) throw new Error(h.error);
+      const hw = h.data?.homeworkSet || h.data?.homework || h.data;
+      return 'ok';
+    }],
+    ['video', async () => {
+      const v = await H['v2:generateMicroVideo'](null, { notebookId: NB, courseName: COURSE, videoTopic: topic1, lessonNumber: 1, ...AUTH });
+      if (!v.success) throw new Error(v.error);
+      const mv = v.data?.microVideo || v.data;
+      return `${(mv?.storyboard || mv?.shots || []).length || '?'} 分镜`;
+    }],
+  ]) {
+    try {
+      const info = await run();
+      stageStatus[stage] = 'ok';
+      log(`${stage} ${info}`);
+    } catch (e) { stageStatus[stage] = 'error'; addFinding(stage, 'stage-error', 'block', '', e.message); log(`${stage} 失败：${e.message}`); }
+  }
+
+  // ── ⑧report ────────────────────────────────────────────────────
+  try {
+    // 报告解锁要求上游 confirmed：沙箱里统一补 confirm
+    (db.listArtifacts({ notebookId: NB }) || []).forEach((a) => { if (!a.confirmed) db.updateArtifact(a.id, { confirmed: true }); });
+    const r = await H['v2:generateReport'](null, { notebookId: NB, lessonNumbers: [1], selectedLessons: [1], ...AUTH });
+    if (!r.success) throw new Error(r.error);
+    const report = r.data?.report || r.data;
+    stageStatus.report = 'ok';
+    log(`⑧ report ok`);
+  } catch (e) { stageStatus.report = 'error'; addFinding('report', 'stage-error', 'block', '', e.message); log(`⑧ report 失败：${e.message}`); }
+
+  // ── L2 后置统一校验：验沙箱里真实落库的全部 artifact ─────────────
+  l2ValidateSandbox(db, NB);
+
+  // ── 落盘 + 稳定性合并 + 自动台账 ─────────────────────────────────
+  const run = { startedAt, finishedAt: new Date().toISOString(), stageStatus, findings };
+  const stamp = startedAt.replace(/[:.]/g, '-');
+  fs.writeFileSync(path.join(RUNS_DIR, `run-${stamp}.json`), JSON.stringify(run, null, 2));
+
+  const runFiles = fs.readdirSync(RUNS_DIR).filter((f) => f.startsWith('run-')).sort().slice(-14);
+  const history = runFiles.map((f) => loadJson(path.join(RUNS_DIR, f)));
+  const prev = history.length >= 2 ? history[history.length - 2] : null;
+  const keyOf = (f) => `${f.stage}|${f.code}`;
+  const prevKeys = new Set((prev?.findings || []).map(keyOf));
+  const merged = new Map();
+  findings.forEach((f) => {
+    const k = keyOf(f);
+    if (!merged.has(k)) merged.set(k, { ...f, stability: prevKeys.has(k) ? 'stable' : 'observing', count: 0 });
+    merged.get(k).count++;
+  });
+
+  const lines = [
+    '# gap-ledger-auto.md — 差距引擎夜跑·自动台账',
+    '',
+    '> **机器生成，请勿手改**（每晚由 `scripts/autopilot/gap-engine.js` 重写）。',
+    '> 人工分析与修复决策记在 [`gap-ledger.md`](gap-ledger.md)。',
+    `> 最近运行：${startedAt} · 历史 ${history.length} 次 · 稳定性规则：同 stage+code 连续 2 次运行出现 = stable`,
+    '',
+    '## 本次 8 场景状态',
+    '',
+    '| 场景 | schedule | design | ppt | lecture | quiz | homework | video | report |',
+    '|---|---|---|---|---|---|---|---|---|',
+    `| 状态 | ${['schedule', 'design', 'ppt', 'lecture', 'quiz', 'homework', 'video', 'report'].map((s) => ({ ok: '✅', skipped: '⏭', error: '💥' }[stageStatus[s]] || '?')).join(' | ')} |`,
+    '',
+    '## 本次差距（block/warn，info 不列）',
+    '',
+    '| 稳定性 | 场景 | code | 级别 | 详情 |',
+    '|---|---|---|---|---|',
+    ...[...merged.values()].filter((f) => f.level !== 'info')
+      .sort((a, b) => (a.stability === 'stable' ? -1 : 1) - (b.stability === 'stable' ? -1 : 1))
+      .map((f) => `| ${f.stability === 'stable' ? '🔴 stable' : '👁 observing'} | ${f.stage} | \`${f.code}\` | ${f.level} | ${f.where ? f.where + ' · ' : ''}${f.detail.replace(/\|/g, '/')} |`),
+    ...([...merged.values()].filter((f) => f.level !== 'info').length ? [] : ['| — | — | 无 | — | 本次三层裁判未发现 block/warn 差距 |']),
+    '',
+    '## 近期运行',
+    '',
+    ...history.slice(-7).reverse().map((h) => {
+      const n = (h.findings || []).filter((f) => f.level !== 'info').length;
+      return `- ${h.startedAt} · 差距 ${n} 条 · 场景 ${Object.values(h.stageStatus || {}).filter((s) => s === 'ok').length}/8 ok`;
+    }),
+    '',
+  ];
+  fs.writeFileSync(AUTO_LEDGER, lines.join('\n'), 'utf8');
+
+  const nBlock = findings.filter((f) => f.level === 'block').length;
+  log(`夜跑完成：block ${nBlock} · warn ${findings.filter((f) => f.level === 'warn').length} · 台账已更新 ${path.relative(ROOT, AUTO_LEDGER)}`);
+  process.exit(0);   // 引擎本身永远正常退出（差距在台账里，不用 exit code 传递）
+}
+
+main().catch((e) => {
+  // 引擎级失败也要留痕（比如生产 DB 不在 / API 全挂）
+  try {
+    fs.mkdirSync(RUNS_DIR, { recursive: true });
+    fs.writeFileSync(path.join(RUNS_DIR, `run-FAILED-${Date.now()}.json`),
+      JSON.stringify({ startedAt: new Date().toISOString(), engineError: e.message }, null, 2));
+  } catch (_) { /* 尽力而为 */ }
+  console.error('[gap-engine] 引擎级失败：', e.message);
+  process.exit(1);
+});

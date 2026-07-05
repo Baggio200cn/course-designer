@@ -61,3 +61,7 @@ UsersZhaolDesktop*
 # v4.3.3 测试运行临时目录
 .test-run-*/
 tmp_course_deck.pptx
+
+# 差距引擎夜跑：run 明细本地留存不进库（自动台账 gap-ledger-auto.md 进库）
+.claude/autopilot/gap-runs/run-*.json
+.claude/autopilot/gap-runs/nightly.log

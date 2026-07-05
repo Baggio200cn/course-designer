@@ -19,7 +19,8 @@
     "verify:delivery": "node scripts/verify-delivery-gate.js",
     "verify:gate": "node scripts/verify-contracts-v8.js && node scripts/verify-workflow-integration-v8.js && node scripts/verify-migrations-runner-v8.js && node scripts/verify-export-content-v8.js",
     "verify:all": "node scripts/verify-contracts-v8.js && node scripts/verify-workflow-integration-v8.js && node scripts/verify-migrations-runner-v8.js && node scripts/verify-export-content-v8.js && echo \"OK: A 类发布门禁全过\"",
-    "verify:release": "node scripts/verify-contracts-v8.js && node scripts/verify-workflow-integration-v8.js && node scripts/verify-migrations-runner-v8.js && node scripts/verify-export-content-v8.js && vite build && electron-builder"
+    "verify:release": "node scripts/verify-contracts-v8.js && node scripts/verify-workflow-integration-v8.js && node scripts/verify-migrations-runner-v8.js && node scripts/verify-export-content-v8.js && vite build && electron-builder",
+    "autopilot:nightly": "node scripts/autopilot/gap-engine.js"
   },
   "keywords": [
     "electron",

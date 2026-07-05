@@ -1,7 +1,11 @@
-# gap-ledger.md — 差距台账（自优化循环的跨轮记忆）
+# gap-ledger.md — 差距台账（自优化循环的跨轮记忆 · 人工分析层）
 
 > 父文件：[`VISION.md`](VISION.md) · 规则：每轮修 1 个根因；新发现的差距只登记不扩战线；
 > 连续 2 轮真实数据复现的才算"稳定缺陷"，一次性现象先挂"观察中"。
+>
+> **心跳（2026-07-06 R9 起）**：差距引擎每晚 03:30 自动跑 8 场景（Windows 任务 `YukeGapEngine`，
+> 手动触发 `npm run autopilot:nightly`）。机器发现 → [`gap-ledger-auto.md`](gap-ledger-auto.md)（自动生成勿手改）；
+> 人工确认后升级到本文件立项修复。run 明细在 `gap-runs/`（gitignore，本地留存）。
 
 ## 状态图例
 ✅ 已修复（附验证证据） · 🔨 修复中 · ⬜ 待修 · 👁 观察中（未确认稳定复现）
@@ -71,6 +75,18 @@
 - 靶点：门禁加页数 warn（16-18 之外提示，不 block——rubric P10 是"重要"级）
 
 ## 观察中
+
+### G9 · minutesPerHour 管道断点（引擎首跑 2026-07-06 从服务日志抓到）👁
+- `[formal-generator] ⚠ buildExecutionTimeline 未收到 minutesPerHour，临时回退 45`——引擎明明传了
+  `courseContext.minutesPerHour=45`，说明讲稿链路某处没把它传到 buildExecutionTimeline（H14 残留，代码里自己也标了"需后续清"）
+- 靶点：lesson handler→formal-generator 的 minutesPerHour 透传
+
+### G10 · quiz sourcePageNumber 越界只警不拦（引擎首跑抓到）👁
+- `[quiz.service] ⚠ 1 道题的 sourcePageNumber 不在 PPT 页范围内`——服务只 console.warn，
+  产物照常落库；题目引用不存在的 PPT 页 = 一致性缺陷（rubric ③一致性维度）
+- 靶点：quiz validator 加 sourcePageNumber 范围断言（L2），或服务侧修正/重试
+- ⚠ 引擎侧改进项：服务 console 告警未被引擎收割成 finding（这两条是我人工从日志里捞的）——
+  引擎 v2 可劫持 console.warn 归集
 
 ### G6 · prompt 指令原文泄漏进正文 👁→✅ 部分修复
 - 0613 a2 P8 keyContent=["遵守反占位铁律",…]——生成模型把 prompt 指令抄进内容
