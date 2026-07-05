@@ -358,6 +358,37 @@ async function main() {
   ];
   fs.writeFileSync(AUTO_LEDGER, lines.join('\n'), 'utf8');
 
+  // ── 每日晨报（中文叙事版，给人看的；机读明细在 gap-runs/*.json）─────
+  const nB = findings.filter((f) => f.level === 'block').length;
+  const stables = [...merged.values()].filter((f) => f.stability === 'stable' && f.level !== 'info');
+  const okN = Object.values(stageStatus).filter((s) => s === 'ok').length;
+  const prevN = prev ? (prev.findings || []).filter((f) => f.level !== 'info').length : null;
+  const nowN = [...merged.values()].filter((f) => f.level !== 'info').length;
+  fs.writeFileSync(path.join(ROOT, '.claude/autopilot/晨报-最新.md'), [
+    `# 驭课夜跑晨报 · ${startedAt.slice(0, 10)}`,
+    '',
+    `> 差距引擎 ${startedAt} 自动生成。审核方式：对 Claude 说"审核晨报"。`,
+    '',
+    `## 一句话结论`,
+    nB > 0
+      ? `⚠ 发现 ${nB} 条 block 级差距${stables.length ? `，其中 ${stables.length} 条已连续复现（🔴稳定缺陷，建议立项修复）` : '（首现，待明晚确认是否稳定）'}。`
+      : `✅ 无 block 级差距${nowN ? `（${nowN} 条 warn 观察中）` : '，全绿'}。`,
+    '',
+    `## 考试概况`,
+    `- 场景通过：${okN}/${Object.keys(stageStatus).length}（含边界题 B1-B3）`,
+    `- 差距总数：${nowN} 条${prevN !== null ? `（昨日 ${prevN} 条，${nowN > prevN ? '↑增加' : nowN < prevN ? '↓减少' : '持平'}）` : ''}`,
+    `- 待实现考题：C2/E1-E5（见 eval-cases.md）`,
+    '',
+    `## 🔴 稳定缺陷（连续复现，优先修）`,
+    ...(stables.length ? stables.map((f) => `- [${f.stage}] \`${f.code}\`：${f.detail.slice(0, 100)}`) : ['- 无']),
+    '',
+    `## 👁 观察中（首现，明晚复核）`,
+    ...[...merged.values()].filter((f) => f.stability === 'observing' && f.level !== 'info').map((f) => `- [${f.stage}] \`${f.code}\`：${f.detail.slice(0, 100)}`),
+    '',
+    `完整差距表见 [gap-ledger-auto.md](gap-ledger-auto.md) · run 明细在 gap-runs/`,
+    '',
+  ].join('\n'), 'utf8');
+
   const nBlock = findings.filter((f) => f.level === 'block').length;
   log(`夜跑完成：block ${nBlock} · warn ${findings.filter((f) => f.level === 'warn').length} · 台账已更新 ${path.relative(ROOT, AUTO_LEDGER)}`);
   process.exit(0);   // 引擎本身永远正常退出（差距在台账里，不用 exit code 传递）
