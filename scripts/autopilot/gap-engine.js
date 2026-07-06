@@ -97,7 +97,7 @@ const TYPE_TO_STAGE = {
 function l2ValidateSandbox(db, notebookId) {
   try {
     const { validateArtifact } = R('src/main/services/artifact-validator.service');
-    const arts = (db.listArtifacts({ notebookId }) || []).filter((a) => a.status !== 'deleted');
+    const arts = (db.listArtifacts({ notebookId }) || []).filter((a) => a.status !== 'deleted' && !a.metadata?._evalStub);  // 考题桩不进 L2（脚手架非产品）
     arts.forEach((a) => {
       const r = validateArtifact(a);
       (r?.issues || []).forEach((msg) =>
@@ -305,7 +305,8 @@ async function main() {
   // ── C2 轮转考题：第 2 节档案课 PPT 深检（周日/周一轮值；GAP_FORCE_C2=1 强制）──
   //   期望（eval-cases.md）：门禁 0 block + L3 全过；第 3 节无锚 → 预告正确缺席不编造
   const dow = new Date().getDay();
-  if ((dow === 0 || dow === 1 || process.env.GAP_FORCE_C2 === '1') && dc2) {
+  const FORCE_ALL = process.env.GAP_FORCE_ALL === '1';   // 周日全卷彩排/校准用
+  if ((dow === 0 || dow === 1 || FORCE_ALL || process.env.GAP_FORCE_C2 === '1') && dc2) {
     currentStage = 'C2';
     try {
       const lm2 = {
@@ -339,7 +340,7 @@ async function main() {
   // ── E1 轮转考题：缺五段法 phases 的教学设计（周二轮值；GAP_FORCE_E1=1 强制）──
   //   老师定标 2026-07-06：只缺其一 = 可生成，但【必须标注缺失】+ 缺锚页零占位话术。
   //   曾经的车祸：缺锚"自由发挥"占位页（P0-1）。
-  if ((dow === 2 || process.env.GAP_FORCE_E1 === '1') && dc1) {
+  if ((dow === 2 || dow === 0 || FORCE_ALL || process.env.GAP_FORCE_E1 === '1') && dc1) {
     currentStage = 'E1';
     try {
       const noPhases = JSON.parse(JSON.stringify(dc1));
@@ -369,8 +370,94 @@ async function main() {
     }
   }
 
+  // ── E2 轮转考题：minutesPerHour=40（周三；曾翻车：45 硬编码兜底 H14/G9/簇3）──
+  if (dow === 3 || dow === 0 || FORCE_ALL || process.env.GAP_FORCE_E2 === '1') {
+    currentStage = 'E2';
+    try {
+      const nb40 = db.createNotebook({ name: `[gap-engine] E2-mph40 ${startedAt.slice(0, 10)}`, teacher: '吕智嫔', school: '广州纺校', totalHours: 72, hoursPerSession: 2, minutesPerHour: 40 });
+      const NB40 = Number(nb40.id);
+      db.createArtifact({ notebookId: NB40, type: 'design_doc', stage: 'design', title: '教学设计 第1节', content: dc1, format: 'json', status: 'generated', confirmed: true, metadata: { lessonNumber: 1, topic: topic1 } });
+      const dR = await H['v2:lessonGenerateDraft'](null, { notebookId: NB40, lessonMeta, referenceMaterials: [{ name: '第1节教学设计', content: JSON.stringify(dc1).slice(0, 6000) }], ...AUTH });
+      if (!dR.success) throw new Error(dR.error);
+      const fR = await H['v2:lessonGenerateFormal'](null, { notebookId: NB40, priorDraft: String(dR.data?.draftScript || ''), lessonMeta, ...AUTH });
+      if (!fR.success) throw new Error(fR.error);
+      const script40 = String(fR.data?.finalScript || fR.data?.script || '');
+      const fell = findings.some((f) => f.stage === 'E2' && /回退/.test(f.detail));
+      if (fell) addFinding('E2', 'E2:mph-fallback', 'block', '', 'minutesPerHour=40 仍出现"回退45"——H14 隐性兜底');
+      const ends = [...script40.matchAll(/(\d{1,3})\s*分钟/g)].map((m) => Number(m[1]));
+      const maxEnd = ends.length ? Math.max(...ends) : 0;
+      if (maxEnd > 84) addFinding('E2', 'E2:timeline-not-40', 'block', '', `时间轴最大 ${maxEnd} 分钟 > 80（2学时×40），疑似仍按45算`);
+      stageStatus.E2 = (!fell && maxEnd <= 84) ? 'ok' : 'error';
+      log(`E2 mph=40 讲稿 ${script40.length} 字 · 时间轴max=${maxEnd}min · 回退=${fell ? '有' : '无'}`);
+    } catch (e) { stageStatus.E2 = 'error'; addFinding('E2', 'stage-error', 'block', '', e.message); }
+  }
+
+  // ── E3 轮转考题：两节同沙箱防串课（周四；曾翻车：quiz/homework 串课 CodexR1-A）──
+  if ((dow === 4 || dow === 0 || FORCE_ALL || process.env.GAP_FORCE_E3 === '1') && dc2) {
+    currentStage = 'E3';
+    try {
+      const lm2 = { lessonNumber: 2, topic: dc2.lessonMeta?.topic || '', totalHours: dc2.lessonMeta?.totalHours || 2, theoryHours: 1, practiceHours: 1 };
+      const { generatePptPlanV2 } = R('src/main/script/ppt-pipeline-v2');
+      const r3 = await generatePptPlanV2({ designContent: dc2, lessonMeta: lm2, courseName: COURSE, totalHours: lm2.totalHours, aiClient, courseContext: { minutesPerHour: 45 }, concurrency: 4 });
+      const pages3 = r3.pages || [];
+      db.createArtifact({ notebookId: NB, type: 'ppt_outline', stage: 'ppt', title: 'PPT 第2节', content: { pages: pages3 }, format: 'json', status: 'generated', confirmed: true, metadata: { lessonNumber: 2, topic: lm2.topic } });
+      db.createArtifact({ notebookId: NB, type: 'lecture_final', stage: 'lecture', title: '讲稿 第2节', content: { finalScript: `【${lm2.topic}】目标：${JSON.stringify(dc2.teachingObjectives || {})}；重点：${JSON.stringify(dc2.keyPoints || [])}`, lessonMeta: lm2 }, format: 'markdown', status: 'generated', confirmed: true, metadata: { lessonNumber: 2, topic: lm2.topic, _evalStub: true } });
+      const q2 = await H['v2:quizGenerate'](null, { notebookId: NB, lessonNumber: 2, ...AUTH });
+      if (!q2.success) throw new Error(q2.error);
+      const qs = (q2.data?.quizSet?.questions || q2.data?.questions || []);
+      const stems = qs.map((q) => String(q.stem || '')).join('｜');
+      const crossed = /安全|隐患|应急/.test(stems);
+      const onTopic = /档案|图谱|能力/.test(stems);
+      const maxPage = Math.max(0, ...qs.map((q) => Number(q.sourcePageNumber) || 0));
+      if (crossed) addFinding('E3', 'E3:cross-lesson-content', 'block', '', `第2节测验出现第1节主题词（串课）：${stems.slice(0, 80)}`);
+      if (!onTopic) addFinding('E3', 'E3:off-topic', 'block', '', `第2节测验未见本节主题词：${stems.slice(0, 80)}`);
+      if (maxPage > pages3.length) addFinding('E3', 'E3:page-out-of-range', 'block', '', `引用页 ${maxPage} > ${pages3.length}`);
+      stageStatus.E3 = (!crossed && onTopic && maxPage <= pages3.length) ? 'ok' : 'error';
+      log(`E3 串课检 ${qs.length} 题 · 串课=${crossed ? '有' : '无'} · 扣题=${onTopic ? '是' : '否'} · maxPage=${maxPage}/${pages3.length}`);
+    } catch (e) { stageStatus.E3 = 'error'; addFinding('E3', 'stage-error', 'block', '', e.message); }
+  }
+
+  // ── E4 轮转考题：超长设计素材（周五；曾翻车：切片截断丢内容 P1-8）──
+  //   v1 期望=头部关键内容存活（首条重点出现在产物）+ 引擎不崩；尾部截断静默为已知遗留（见 eval-cases）
+  if (dow === 5 || dow === 0 || FORCE_ALL || process.env.GAP_FORCE_E4 === '1') {
+    currentStage = 'E4';
+    try {
+      const fat = JSON.parse(JSON.stringify(dc1));
+      const filler = '本段为超长素材填充，用于测试切片截断行为。'.repeat(40);
+      ['additionalNotes', '_e4pad1', '_e4pad2'].forEach((k, i) => { fat[k] = `${filler}（填充${i}）`; });
+      const kp0 = String((Array.isArray(fat.keyPoints) ? fat.keyPoints[0] : fat.keyPoints) || '').slice(0, 8);
+      const { generatePptPlanV2 } = R('src/main/script/ppt-pipeline-v2');
+      const r4 = await generatePptPlanV2({ designContent: fat, lessonMeta, courseName: COURSE, totalHours: lessonMeta.totalHours, aiClient, courseContext: { minutesPerHour: 45 }, concurrency: 4 });
+      const pages4 = r4.pages || [];
+      const blob = JSON.stringify(pages4);
+      const survived = kp0.length >= 4 ? blob.includes(kp0.slice(0, 4)) : true;
+      if (!survived) addFinding('E4', 'E4:head-keypoint-lost', 'block', '', `超长素材下首条重点「${kp0}」未出现在任何页`);
+      stageStatus.E4 = survived ? 'ok' : 'error';
+      log(`E4 超长素材 ${pages4.length} 页 · 首条重点存活=${survived ? '是' : '否'}`);
+    } catch (e) { stageStatus.E4 = 'error'; addFinding('E4', 'stage-error', 'block', '', e.message); }
+  }
+
+  // ── E5 轮转考题：5 页 PPT 求测验防越界（周六；曾翻车：G10 越界页码）──
+  if (dow === 6 || dow === 0 || FORCE_ALL || process.env.GAP_FORCE_E5 === '1') {
+    currentStage = 'E5';
+    try {
+      const five = (pages || []).slice(0, 5).map((p, i) => ({ ...p, pageNumber: i + 1 }));
+      if (five.length < 5) throw new Error('主链页数不足 5，无法构造样本');
+      const nb5 = db.createNotebook({ name: `[gap-engine] E5-5页 ${startedAt.slice(0, 10)}`, totalHours: 72, hoursPerSession: 2, minutesPerHour: 45 });
+      const NB5 = Number(nb5.id);
+      db.createArtifact({ notebookId: NB5, type: 'ppt_outline', stage: 'ppt', title: 'PPT 第1节(5页)', content: { pages: five }, format: 'json', status: 'generated', confirmed: true, metadata: { lessonNumber: 1, topic: topic1 } });
+      db.createArtifact({ notebookId: NB5, type: 'lecture_final', stage: 'lecture', title: '讲稿 第1节', content: { finalScript: finalScript || `【${topic1}】讲稿要点：实训室安全规范与课程框架`, lessonMeta }, format: 'markdown', status: 'generated', confirmed: true, metadata: { lessonNumber: 1, topic: topic1 } });
+      const q5 = await H['v2:quizGenerate'](null, { notebookId: NB5, lessonNumber: 1, ...AUTH });
+      if (!q5.success) throw new Error(q5.error);
+      const qs5 = (q5.data?.quizSet?.questions || q5.data?.questions || []);
+      const bad = qs5.filter((q) => Number(q.sourcePageNumber) > 5);
+      if (bad.length) addFinding('E5', 'E5:page-out-of-range', 'block', '', `${bad.length} 题引用页>5（G10 钳制失效）`);
+      stageStatus.E5 = bad.length ? 'error' : 'ok';
+      log(`E5 越界页码 ${qs5.length} 题 · 越界=${bad.length}`);
+    } catch (e) { stageStatus.E5 = 'error'; addFinding('E5', 'stage-error', 'block', '', e.message); }
+  }
+
   // 已立项未实现的考题（eval-cases.md）——留痕不装绿
-  ['E2', 'E3', 'E4', 'E5'].forEach((c) => addFinding('eval', `pending:${c}`, 'info', '', '考题已立项未实现'));
 
   // ── L2 后置统一校验：验沙箱里真实落库的全部 artifact ─────────────
   currentStage = 'engine';
@@ -402,9 +489,9 @@ async function main() {
     '',
     '## 本次 8 场景状态',
     '',
-    '| 场景 | schedule | design | ppt | lecture | quiz | homework | video | report | B1 | B2 | B3 | C2 | E1 |',
-    '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|',
-    `| 状态 | ${['schedule', 'design', 'ppt', 'lecture', 'quiz', 'homework', 'video', 'report', 'B1', 'B2', 'B3', 'C2', 'E1'].map((s) => ({ ok: '✅', skipped: '⏭', error: '💥' }[stageStatus[s]] || '—')).join(' | ')} |`,
+    '| 场景 | schedule | design | ppt | lecture | quiz | homework | video | report | B1 | B2 | B3 | C2 | E1 | E2 | E3 | E4 | E5 |',
+    '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|',
+    `| 状态 | ${['schedule', 'design', 'ppt', 'lecture', 'quiz', 'homework', 'video', 'report', 'B1', 'B2', 'B3', 'C2', 'E1', 'E2', 'E3', 'E4', 'E5'].map((s) => ({ ok: '✅', skipped: '⏭', error: '💥' }[stageStatus[s]] || '—')).join(' | ')} |`,
     '',
     '## 本次差距（block/warn，info 不列）',
     '',
@@ -449,7 +536,7 @@ async function main() {
     `## 考试概况`,
     `- 场景通过：${okN}/${Object.keys(stageStatus).length}（含边界题 B1-B3）`,
     `- 差距总数：${nowN} 条${prevN !== null ? `（昨日 ${prevN} 条，${nowN > prevN ? '↑增加' : nowN < prevN ? '↓减少' : '持平'}）` : ''}`,
-    `- 待实现考题：E1-E5（见 eval-cases.md；C2 已装·周日/周一轮值）`,
+    `- 考卷 10/10 已装（轮转：一C2 二E1 三E2 四E3 五E4 六E5 日全卷）`,
     '',
     `## 🔴 稳定缺陷（连续复现，优先修）`,
     ...(stableDefects.length ? stableDefects.map((f) => `- [${f.stage}] \`${f.code}\`：${f.detail.slice(0, 100)}`) : ['- 无']),
