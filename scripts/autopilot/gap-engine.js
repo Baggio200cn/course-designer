@@ -336,8 +336,41 @@ async function main() {
     } catch (e) { stageStatus.C2 = 'error'; addFinding('C2', 'stage-error', 'block', '', e.message); }
   }
 
+  // ── E1 轮转考题：缺五段法 phases 的教学设计（周二轮值；GAP_FORCE_E1=1 强制）──
+  //   老师定标 2026-07-06：只缺其一 = 可生成，但【必须标注缺失】+ 缺锚页零占位话术。
+  //   曾经的车祸：缺锚"自由发挥"占位页（P0-1）。
+  if ((dow === 2 || process.env.GAP_FORCE_E1 === '1') && dc1) {
+    currentStage = 'E1';
+    try {
+      const noPhases = JSON.parse(JSON.stringify(dc1));
+      delete noPhases.inClass; delete noPhases.phases;   // 保留 teachingObjectives → 不该触发 B1 拒答闸
+      const { generatePptPlanV2 } = R('src/main/script/ppt-pipeline-v2');
+      const rE = await generatePptPlanV2({
+        designContent: noPhases, lessonMeta, courseName: COURSE,
+        totalHours: lessonMeta.totalHours, aiClient,
+        courseContext: { minutesPerHour: 45 }, concurrency: 4,
+      });
+      const pagesE = rE.pages || [];
+      // 期望②：缺失被显式标注（B1 闸的 console.warn 被收割进 E1 findings）
+      const flagged = findings.some((f) => f.stage === 'E1' && /缺五段法/.test(f.detail));
+      if (!flagged) addFinding('E1', 'E1:missing-not-flagged', 'block', '', '缺 phases 未被标注（定标：缺其一=可生成但必须标注）');
+      // 期望③：缺锚不占位——门禁 block 必须为 0（重试兜底后）
+      if (rE.failedCount > 0) addFinding('E1', 'pipeline-failed-pages', 'block', '', `${rE.failedCount} 页兜底/空心`);
+      const gateE = R('scripts/verify-delivery-gate');
+      const NO_IMGE = new Set(['diagram-not-rendered', 'low-image-richness', 'too-many-text-pages']);
+      const blocksE = gateE.checkPptPagesForExport(pagesE, 'E1', { lessonHours: lessonMeta.totalHours })
+        .filter((i) => i.level === 'block' && !NO_IMGE.has(i.code));
+      blocksE.forEach((i) => addFinding('E1', `l2:${i.code}`, 'block', i.where, i.detail));
+      stageStatus.E1 = (flagged && blocksE.length === 0 && rE.failedCount === 0) ? 'ok' : 'error';
+      log(`E1 缺phases边缘 ${pagesE.length} 页 · 标注=${flagged ? '有' : '无'} · 占位block=${blocksE.length}`);
+    } catch (e) {
+      stageStatus.E1 = 'error';
+      addFinding('E1', 'E1:unexpected-refuse-or-error', 'block', '', `只缺 phases 不应拒答/崩溃：${e.message}`);
+    }
+  }
+
   // 已立项未实现的考题（eval-cases.md）——留痕不装绿
-  ['E1', 'E2', 'E3', 'E4', 'E5'].forEach((c) => addFinding('eval', `pending:${c}`, 'info', '', '考题已立项未实现'));
+  ['E2', 'E3', 'E4', 'E5'].forEach((c) => addFinding('eval', `pending:${c}`, 'info', '', '考题已立项未实现'));
 
   // ── L2 后置统一校验：验沙箱里真实落库的全部 artifact ─────────────
   currentStage = 'engine';
@@ -369,9 +402,9 @@ async function main() {
     '',
     '## 本次 8 场景状态',
     '',
-    '| 场景 | schedule | design | ppt | lecture | quiz | homework | video | report | B1 | B2 | B3 | C2 |',
-    '|---|---|---|---|---|---|---|---|---|---|---|---|---|',
-    `| 状态 | ${['schedule', 'design', 'ppt', 'lecture', 'quiz', 'homework', 'video', 'report', 'B1', 'B2', 'B3', 'C2'].map((s) => ({ ok: '✅', skipped: '⏭', error: '💥' }[stageStatus[s]] || '—')).join(' | ')} |`,
+    '| 场景 | schedule | design | ppt | lecture | quiz | homework | video | report | B1 | B2 | B3 | C2 | E1 |',
+    '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|',
+    `| 状态 | ${['schedule', 'design', 'ppt', 'lecture', 'quiz', 'homework', 'video', 'report', 'B1', 'B2', 'B3', 'C2', 'E1'].map((s) => ({ ok: '✅', skipped: '⏭', error: '💥' }[stageStatus[s]] || '—')).join(' | ')} |`,
     '',
     '## 本次差距（block/warn，info 不列）',
     '',
