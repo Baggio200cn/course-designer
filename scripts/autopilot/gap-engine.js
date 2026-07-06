@@ -302,8 +302,42 @@ async function main() {
     if (!ok) addFinding('boundary', 'B3:unexpected-error', 'block', '', e.message);
     else log('B3 缺分钟数求讲稿 → 正确报错(throw)');
   }
+  // ── C2 轮转考题：第 2 节档案课 PPT 深检（周日/周一轮值；GAP_FORCE_C2=1 强制）──
+  //   期望（eval-cases.md）：门禁 0 block + L3 全过；第 3 节无锚 → 预告正确缺席不编造
+  const dow = new Date().getDay();
+  if ((dow === 0 || dow === 1 || process.env.GAP_FORCE_C2 === '1') && dc2) {
+    currentStage = 'C2';
+    try {
+      const lm2 = {
+        lessonNumber: 2, topic: dc2.lessonMeta?.topic || '',
+        totalHours: dc2.lessonMeta?.totalHours || 2,
+        theoryHours: dc2.lessonMeta?.theoryHours || 1, practiceHours: dc2.lessonMeta?.practiceHours || 1,
+      };
+      const { generatePptPlanV2 } = R('src/main/script/ppt-pipeline-v2');
+      const r2 = await generatePptPlanV2({
+        designContent: dc2, lessonMeta: lm2, courseName: COURSE,
+        totalHours: lm2.totalHours, aiClient,
+        courseContext: { minutesPerHour: 45 }, nextLessonTopic: '', concurrency: 4,
+      });
+      const pages2 = r2.pages || [];
+      if (r2.failedCount > 0) addFinding('C2', 'pipeline-failed-pages', 'block', '', `${r2.failedCount} 页兜底/空心`);
+      const gate2 = R('scripts/verify-delivery-gate');
+      const NO_IMG2 = new Set(['diagram-not-rendered', 'low-image-richness', 'too-many-text-pages']);
+      gate2.checkPptPagesForExport(pages2, 'C2', { lessonHours: lm2.totalHours })
+        .filter((i) => !NO_IMG2.has(i.code))
+        .forEach((i) => addFinding('C2', `l2:${i.code}`, i.level, i.where, i.detail));
+      const { judgePptLesson } = R('src/main/services/l3-judge.service');
+      const j2 = await judgePptLesson({ aiClient, designContent: dc2, pages: pages2, lessonMeta: lm2, courseName: COURSE, nextLessonTopic: '' });
+      j2.items.filter((it) => !it.pass).forEach((it) =>
+        addFinding('C2', `l3:${it.id}`, it.severity === '致命' ? 'block' : 'warn', '', `${it.evidence}｜${it.fix_hint}`));
+      if (j2.driftDetected) addFinding('C2', 'l3:drift', 'block', '', '课程级漂移');
+      stageStatus.C2 = 'ok';
+      log(`C2 第2节深检 ${pages2.length} 页 · L3 verdict=${j2.lessonVerdict} drift=${j2.driftDetected}`);
+    } catch (e) { stageStatus.C2 = 'error'; addFinding('C2', 'stage-error', 'block', '', e.message); }
+  }
+
   // 已立项未实现的考题（eval-cases.md）——留痕不装绿
-  ['C2', 'E1', 'E2', 'E3', 'E4', 'E5'].forEach((c) => addFinding('eval', `pending:${c}`, 'info', '', '考题已立项未实现'));
+  ['E1', 'E2', 'E3', 'E4', 'E5'].forEach((c) => addFinding('eval', `pending:${c}`, 'info', '', '考题已立项未实现'));
 
   // ── L2 后置统一校验：验沙箱里真实落库的全部 artifact ─────────────
   currentStage = 'engine';
@@ -335,9 +369,9 @@ async function main() {
     '',
     '## 本次 8 场景状态',
     '',
-    '| 场景 | schedule | design | ppt | lecture | quiz | homework | video | report | B1 | B2 | B3 |',
-    '|---|---|---|---|---|---|---|---|---|---|---|---|',
-    `| 状态 | ${['schedule', 'design', 'ppt', 'lecture', 'quiz', 'homework', 'video', 'report', 'B1', 'B2', 'B3'].map((s) => ({ ok: '✅', skipped: '⏭', error: '💥' }[stageStatus[s]] || '?')).join(' | ')} |`,
+    '| 场景 | schedule | design | ppt | lecture | quiz | homework | video | report | B1 | B2 | B3 | C2 |',
+    '|---|---|---|---|---|---|---|---|---|---|---|---|---|',
+    `| 状态 | ${['schedule', 'design', 'ppt', 'lecture', 'quiz', 'homework', 'video', 'report', 'B1', 'B2', 'B3', 'C2'].map((s) => ({ ok: '✅', skipped: '⏭', error: '💥' }[stageStatus[s]] || '—')).join(' | ')} |`,
     '',
     '## 本次差距（block/warn，info 不列）',
     '',
@@ -361,6 +395,11 @@ async function main() {
   // ── 每日晨报（中文叙事版，给人看的；机读明细在 gap-runs/*.json）─────
   const nB = findings.filter((f) => f.level === 'block').length;
   const stables = [...merged.values()].filter((f) => f.stability === 'stable' && f.level !== 'info');
+  // 晨报瑕疵修（2026-07-06 首份晨报审核）：区分"交付缺陷"与"机制信号"——
+  //   重试救活类 console 信号说明防线在工作，混进稳定缺陷会淹没真问题
+  const isMech = (f) => String(f.code).startsWith('console:') && /重试/.test(String(f.code) + String(f.detail));
+  const stableDefects = stables.filter((f) => !isMech(f));
+  const mechSignals = [...merged.values()].filter((f) => f.level !== 'info' && isMech(f));
   const okN = Object.values(stageStatus).filter((s) => s === 'ok').length;
   const prevN = prev ? (prev.findings || []).filter((f) => f.level !== 'info').length : null;
   const nowN = [...merged.values()].filter((f) => f.level !== 'info').length;
@@ -370,20 +409,23 @@ async function main() {
     `> 差距引擎 ${startedAt} 自动生成。审核方式：对 Claude 说"审核晨报"。`,
     '',
     `## 一句话结论`,
-    nB > 0
-      ? `⚠ 发现 ${nB} 条 block 级差距${stables.length ? `，其中 ${stables.length} 条已连续复现（🔴稳定缺陷，建议立项修复）` : '（首现，待明晚确认是否稳定）'}。`
-      : `✅ 无 block 级差距${nowN ? `（${nowN} 条 warn 观察中）` : '，全绿'}。`,
+    (nB > 0 || stableDefects.length > 0)
+      ? `⚠ block 级差距 ${nB} 条；🔴 稳定缺陷 ${stableDefects.length} 条（连续复现，建议立项）${mechSignals.length ? `；🔁 机制信号 ${mechSignals.length} 条（重试已救活，非交付缺陷）` : ''}。`
+      : `✅ 无 block 级差距${nowN ? `（${nowN} 条 warn 观察中）` : '，全绿'}${mechSignals.length ? `；🔁 机制信号 ${mechSignals.length} 条` : ''}。`,
     '',
     `## 考试概况`,
     `- 场景通过：${okN}/${Object.keys(stageStatus).length}（含边界题 B1-B3）`,
     `- 差距总数：${nowN} 条${prevN !== null ? `（昨日 ${prevN} 条，${nowN > prevN ? '↑增加' : nowN < prevN ? '↓减少' : '持平'}）` : ''}`,
-    `- 待实现考题：C2/E1-E5（见 eval-cases.md）`,
+    `- 待实现考题：E1-E5（见 eval-cases.md；C2 已装·周日/周一轮值）`,
     '',
     `## 🔴 稳定缺陷（连续复现，优先修）`,
-    ...(stables.length ? stables.map((f) => `- [${f.stage}] \`${f.code}\`：${f.detail.slice(0, 100)}`) : ['- 无']),
+    ...(stableDefects.length ? stableDefects.map((f) => `- [${f.stage}] \`${f.code}\`：${f.detail.slice(0, 100)}`) : ['- 无']),
+    '',
+    `## 🔁 机制信号（防线触发且救活，非交付缺陷——prompt 优化轮的对照素材）`,
+    ...(mechSignals.length ? mechSignals.map((f) => `- [${f.stage}]（${f.stability}）${f.detail.slice(0, 100)}`) : ['- 无']),
     '',
     `## 👁 观察中（首现，明晚复核）`,
-    ...[...merged.values()].filter((f) => f.stability === 'observing' && f.level !== 'info').map((f) => `- [${f.stage}] \`${f.code}\`：${f.detail.slice(0, 100)}`),
+    ...[...merged.values()].filter((f) => f.stability === 'observing' && f.level !== 'info' && !isMech(f)).map((f) => `- [${f.stage}] \`${f.code}\`：${f.detail.slice(0, 100)}`),
     '',
     `完整差距表见 [gap-ledger-auto.md](gap-ledger-auto.md) · run 明细在 gap-runs/`,
     '',

@@ -767,6 +767,15 @@ async function generatePptPlanV2(params) {
     if (nextLessonTopic && String(page.pageType || '').includes('总结收束')) {
       excerpt = `${excerpt}\n\n【下节预告素材（来自真实进度表/教学设计，可写入下节预告）】下一节主题：${nextLessonTopic}`;
     }
+    // J-P1（2026-07-06 晨报稳定缺陷·与 G7 同型根因）：路线图页锚点只有"启-导入"切片，
+    //   模型看不见其余环节 → 概览只列 1 条。把五段法全部切片的摘要喂给它（给信息，不喊口号）。
+    if (String(page.pageType || '').includes('路线图')) {
+      const phaseKeys = ['phases.启-导入', 'phases.授-讲授', 'phases.创-实操', 'phases.展-反馈', 'phases.拓-总结'];
+      const brief = phaseKeys
+        .map((k) => (sectionSlices[k] ? `【${k.split('.')[1]}】${String(sectionSlices[k]).slice(0, 200)}` : ''))
+        .filter(Boolean).join('\n');
+      if (brief) excerpt = `${excerpt}\n\n【本节全部教学环节摘要（路线图页必须逐环节列出 ≥4 条并带时间）】\n${brief}`;
+    }
     // 秒停：已取消则不再发起本页生成，快速失败（后面整体抛 CANCELLED 中止整节）
     if (isGenerationCancelled()) throw makeCancelledError();
     try {

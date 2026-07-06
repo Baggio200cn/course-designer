@@ -69,6 +69,7 @@ PPT 现在直接**基于教学设计（design_doc）**生成，不再基于讲�
 
 1. **封面**（第 1 页）—— `sourceDesignSection: lessonMeta`，title 填课程名；**本讲主题（lessonMeta.topic）由第二阶段写入 subtitle，绝不能只有"第 N 节·X 学时"**（老师认可成品的封面都带本讲主题）
 2. **课程路线图**（第 2 页）—— `sourceDesignSection: phases.启-导入`，模块总览
+   ⚠ 该页第二阶段将展开为**本节全部教学环节 ≥4 条**（导入/讲授/实操/总结），不是只写导入一条
 3. **教学目标展示**（第 3 页）—— `sourceDesignSection: teachingObjectives.knowledge`
 4. **重难点说明**（第 4 页左右）—— `sourceDesignSection: keyPoints` 或 `difficulties`
 5. **每个 5 段法环节**（合计约 9-11 页，控总页数 16-18）—— `sourceDesignSection: phases.X-X`
