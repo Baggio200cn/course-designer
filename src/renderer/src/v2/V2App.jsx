@@ -1161,34 +1161,75 @@ function frameworkToEditor(notebook, frameworkRecord, modules, schedule) {
   };
 }
 
+// v4.4.0 首页卡片墙：色块封面（按课程名哈希取品牌系色），v4.4.x 再升级为课件首页缩略图
+const YK_COVERS = [
+  'linear-gradient(135deg,#0F2A44,#1FA3DC)',
+  'linear-gradient(135deg,#173A5C,#5BC5EE)',
+  'linear-gradient(135deg,#1D4ED8,#38BDF8)',
+  'linear-gradient(135deg,#0E7490,#22D3EE)',
+  'linear-gradient(135deg,#3B4A6B,#7EA8D8)',
+  'linear-gradient(135deg,#155E75,#67E8F9)',
+];
+function ykCover(name) {
+  let h = 0;
+  const s = String(name || '');
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return YK_COVERS[h % YK_COVERS.length];
+}
+function ykProgress(nb) {
+  const idx = STAGES.findIndex((st) => st.key === (nb.currentStage || 'schedule'));
+  const done = idx < 0 ? 0 : idx;                       // 当前阶段=进行中，其前算已完成
+  return { done, total: STAGES.length, pct: Math.round((done / STAGES.length) * 100) };
+}
+
 function HomeView({ notebooks, onSelect, onCreateClick, onApiClick }) {
   return (
-    <main className="v2-home">
-      <section className="v2-home-hero">
-        {/* v4.3.3 新版 · 启动屏 hero logo */}
-        <img src={logoSrc} alt="驭课 Agent" className="v2-home-logo" draggable={false} />
-        <h2>驭课 Agent · 8 阶段工作流</h2>
-        <p>从教学进度表起步，依次完成 教学进度表 → 教学设计 → 教学课件 → 课堂讲稿 → 在线测验 → 课后作业 → 微课视频 → 教学实施报告（v4.3.3 新工作流）。</p>
+    <main className="yk-home">
+      <div className="yk-home-top">
+        <div className="brand">
+          <img src={logoSrc} alt="驭课 Agent" draggable={false} />
+          <h1>驭课 <span className="v2-title-agent">Agent</span> <span className="v2-title-version">v4.4.0</span></h1>
+        </div>
         <div className="v2-inline-actions">
-          <button className="v2-btn v2-btn-primary" onClick={onCreateClick}>新建教学进度表</button>
           <button className="v2-btn v2-btn-secondary" onClick={onApiClick}>API 配置</button>
+          <button className="v2-btn v2-btn-primary" onClick={onCreateClick}>＋ 新建课程</button>
         </div>
+      </div>
+      <section className="yk-home-hero">
+        <h2>我的课程</h2>
+        <p>每门课一张卡片 · 8 阶段进度一目了然 · 点击继续开发</p>
       </section>
-      <section className="v2-home-list">
-        <div className="v2-panel-head">
-          <h3>已有笔记本</h3>
-          <span className="v2-hint">{`共 ${notebooks.length} 个`}</span>
-        </div>
-        <div className="v2-home-notebooks">
-          {notebooks.length ? notebooks.map((item) => (
-            <button key={item.id} className="v2-notebook-card" onClick={() => onSelect(item.id)}>
-              <strong>{item.name}</strong>
-              <span>{`${item.totalHours || 0} 学时 · ${item.grade || '-'}`}</span>
-              <span>{dt(item.updatedAt || item.createdAt)}</span>
+      <div className="yk-wall">
+        <button className="yk-card yk-card-new" onClick={onCreateClick}>
+          <span className="plus">＋</span>
+          <span>新建教学进度表</span>
+          <span style={{ fontSize: 11 }}>从进度表 Word 或空白开始</span>
+        </button>
+        {notebooks.map((item) => {
+          const p = ykProgress(item);
+          const stageTitle = (STAGES.find((st) => st.key === (item.currentStage || 'schedule')) || STAGES[0]).title;
+          return (
+            <button key={item.id} className="yk-card" onClick={() => onSelect(item.id)}>
+              <div className="yk-cover" style={{ background: ykCover(item.name) }}>
+                {String(item.name || '课').replace(/[（(].*$/, '').slice(0, 2)}
+              </div>
+              <div className="yk-card-body">
+                <strong title={item.name}>{item.name}</strong>
+                <span className="yk-card-meta">{`${item.totalHours || 0} 学时${item.className ? ' · ' + item.className : (item.grade ? ' · ' + item.grade : '')}`}</span>
+                <div className="yk-progress">
+                  <div className="yk-progress-track"><div className="yk-progress-fill" style={{ width: `${Math.max(p.pct, 4)}%` }} /></div>
+                  <span className="yk-progress-text">{`${p.done}/${p.total} 阶段`}</span>
+                </div>
+                <div className="yk-card-foot">
+                  <span>{`进行到：${stageTitle} · ${dt(item.updatedAt || item.createdAt)}`}</span>
+                  <span className="go">继续 →</span>
+                </div>
+              </div>
             </button>
-          )) : <p className="v2-hint">当前还没有笔记本。</p>}
-        </div>
-      </section>
+          );
+        })}
+      </div>
+      {!notebooks.length && <p className="yk-empty-hint">还没有课程——点上方虚线卡片，上传教学进度表 Word 即可开始。</p>}
     </main>
   );
 }
@@ -3688,7 +3729,7 @@ export default function V2App() {
         {/* v4.3.3 新版 · logo（绿底金马·驭字）替换文字 title */}
         <div className="v2-brand">
           <img src={logoSrc} alt="驭课 Agent" className="v2-brand-logo" draggable={false} />
-          <h1>驭课 <span className="v2-title-agent">Agent</span> <span className="v2-title-version">v4.3.3</span></h1>
+          <h1>驭课 <span className="v2-title-agent">Agent</span> <span className="v2-title-version">v4.4.0</span></h1>
         </div>
         <div className="v2-topbar-actions">
           {/* Phase-7.7 A3：「教师日志」入口 */}

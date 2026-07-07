@@ -1,7 +1,7 @@
 {
   "name": "ai-course-designer",
-  "version": "4.3.3",
-  "description": "驭课 Agent v4.3.3 — 8 阶段工作流（schedule → design → ppt → lecture → quiz → homework → video → report）+ 在线测验/课后作业 AI 生成 + 跨版本数据找回 + 教师日志（前称我的工作台）",
+  "version": "4.4.0",
+  "description": "驭课 Agent v4.4.0 — 8 阶段工作流（schedule → design → ppt → lecture → quiz → homework → video → report）+ 在线测验/课后作业 AI 生成 + 跨版本数据找回 + 教师日志（前称我的工作台）",
   "main": "src/main/index.js",
   "scripts": {
     "dev": "node scripts/dev.js",
@@ -58,7 +58,7 @@
   },
   "build": {
     "appId": "com.newvision.course-designer",
-    "productName": "驭课 Agent v4.3.3",
+    "productName": "驭课 Agent v4.4.0",
     "directories": {
       "output": "dist"
     },
@@ -92,8 +92,8 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "驭课 Agent v4.3.3"
+      "shortcutName": "驭课 Agent v4.4.0"
     },
-    "artifactName": "驭课Agent-v4.3.3-setup.exe"
+    "artifactName": "驭课Agent-v4.4.0-setup.exe"
   }
 }
