@@ -355,6 +355,9 @@ async function main() {
       // 期望②：缺失被显式标注（B1 闸的 console.warn 被收割进 E1 findings）
       const flagged = findings.some((f) => f.stage === 'E1' && /缺五段法/.test(f.detail));
       if (!flagged) addFinding('E1', 'E1:missing-not-flagged', 'block', '', '缺 phases 未被标注（定标：缺其一=可生成但必须标注）');
+      // 首份晨报审核（2026-07-07）修假阳性：这条标注是考题【期望必须出现】的行为，
+      //   验证通过后降级为 info——期望内的信号不算缺陷，不许污染稳定缺陷栏
+      else findings.forEach((f) => { if (f.stage === 'E1' && /缺五段法/.test(f.detail)) f.level = 'info'; });
       // 期望③：缺锚不占位——门禁 block 必须为 0（重试兜底后）
       if (rE.failedCount > 0) addFinding('E1', 'pipeline-failed-pages', 'block', '', `${rE.failedCount} 页兜底/空心`);
       const gateE = R('scripts/verify-delivery-gate');
