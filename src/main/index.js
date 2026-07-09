@@ -1,4 +1,4 @@
-﻿const { app, BrowserWindow, ipcMain, dialog, shell, protocol, net } = require('electron');
+﻿const { app, BrowserWindow, Menu, ipcMain, dialog, shell, protocol, net } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -1348,12 +1348,17 @@ const normalizeScheduleInput = (schedule) => {
   });
 };
 function createWindow() {
+  // v4.5.1：隐藏原生英文菜单栏（File/Edit/View/Window/Help）——运营版改用 app 内中文「❓ 帮助」中心。
+  //   仍保留 F12 / Ctrl+Shift+I 开发者工具、Ctrl+R 刷新（供老师自查控制台报错）。
+  Menu.setApplicationMenu(null);
+
   mainWindow = new BrowserWindow({
-    title: '驭课 Agent v4.3.3',   // 2026-05-18 v4.3.3 八阶段 + Step 5/6 + 教师日志
+    title: '驭课 Agent v4.5.0',   // v4.5.0 运营版 UI（含开场屏 + 缰绳环标识 + app 内帮助中心）
     width: 1400,
     height: 900,
     minWidth: 1200,
     minHeight: 800,
+    autoHideMenuBar: true,       // 双保险：即便有菜单也默认隐藏
     icon: path.join(__dirname, '../../resources/icons/icon.png'),
     webPreferences: {
       nodeIntegration: false,
@@ -1371,6 +1376,19 @@ function createWindow() {
   } else {
     mainWindow.loadFile(path.join(__dirname, '../../dist/renderer/index.html'));
   }
+
+  // v4.5.1：菜单隐藏后，手动补回开发者工具 / 刷新快捷键（老师自查控制台报错用）。
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return;
+    const key = (input.key || '').toLowerCase();
+    if (key === 'f12' || (input.control && input.shift && key === 'i')) {
+      mainWindow.webContents.toggleDevTools();
+      event.preventDefault();
+    } else if (input.control && key === 'r') {
+      mainWindow.webContents.reload();
+      event.preventDefault();
+    }
+  });
 
   mainWindow.on('closed', () => {
     mainWindow = null;

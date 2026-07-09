@@ -18,6 +18,7 @@ import ReportStage from './ReportStage';
 import QuizStage from './QuizStage';
 import HomeworkStage from './HomeworkStage';
 import MyWorkbench from './MyWorkbench';                 // 教师日志
+import HelpPanel from './HelpPanel';                     // v4.5.1 帮助中心（替代原生英文菜单）
 import { SessionProvider } from './SessionContext';      // 2026-05-16 v4.2.0 Phase A
 import SessionBreadcrumb from './SessionBreadcrumb';     // 2026-05-16 v4.2.0 Phase A
 import {
@@ -1230,7 +1231,7 @@ function Splash({ onDone }) {
   );
 }
 
-function HomeView({ notebooks, onSelect, onCreateClick, onApiClick }) {
+function HomeView({ notebooks, onSelect, onCreateClick, onApiClick, onHelpClick }) {
   return (
     <main className="yk-home">
       <div className="yk-home-top">
@@ -1239,6 +1240,7 @@ function HomeView({ notebooks, onSelect, onCreateClick, onApiClick }) {
           <h1>驭课 <span className="v2-title-agent">Agent</span> <span className="v2-title-version">v4.5.0</span></h1>
         </div>
         <div className="v2-inline-actions">
+          <button className="v2-btn v2-btn-secondary" onClick={onHelpClick} title="使用指南 / API 配置指南 / 常见问题">❓ 帮助</button>
           <button className="v2-btn v2-btn-secondary" onClick={onApiClick}>API 配置</button>
           <button className="v2-btn v2-btn-primary" onClick={onCreateClick}>＋ 新建课程</button>
         </div>
@@ -1315,6 +1317,7 @@ export default function V2App() {
                                                                 // 每项 { url, message, kind: 'timeout'|'login_wall'|'render_error'|'content_too_short' }
   const [showApi, setShowApi] = useState(false);
   const [showWorkbench, setShowWorkbench] = useState(false);  // A3：教师日志显示开关
+  const [showHelp, setShowHelp] = useState(false);            // v4.5.1：app 内帮助中心
   // v4.3.3 Codex Round 4 #1：单一来源契约（IPC 拉 contracts.js 内容）
   const [stageContracts, setStageContracts] = useState(null);
   const [apiForm, setApiForm] = useState(API_FORM);
@@ -3788,6 +3791,7 @@ export default function V2App() {
           <h1>驭课 <span className="v2-title-agent">Agent</span> <span className="v2-title-version">v4.5.0</span></h1>
         </div>
         <div className="v2-topbar-actions">
+          <button className="v2-btn v2-btn-secondary" onClick={() => setShowHelp(true)} title="使用指南 / API 配置指南 / 常见问题">❓ 帮助</button>
           <button className="v2-btn v2-btn-secondary" onClick={() => setShowWorkbench(true)} title="跨课程统计：你已开发的所有课程进度概览 + 经验沉淀">📊 教师日志</button>
           <button className="v2-btn v2-btn-secondary" onClick={() => { loadApiForm(); setShowApi(true); }} title="配置 AI 模型 API Key（豆包 / Ark）">API 配置</button>
           <button className="v2-btn v2-btn-primary" onClick={() => setShowCreate(true)}>新建教学进度表</button>
@@ -3796,7 +3800,7 @@ export default function V2App() {
       )}
 
       {!selectedNotebookId ? (
-        <HomeView notebooks={notebooks} onSelect={setSelectedNotebookId} onCreateClick={() => setShowCreate(true)} onApiClick={() => { loadApiForm(); setShowApi(true); }} />
+        <HomeView notebooks={notebooks} onSelect={setSelectedNotebookId} onCreateClick={() => setShowCreate(true)} onApiClick={() => { loadApiForm(); setShowApi(true); }} onHelpClick={() => setShowHelp(true)} />
       ) : (
         <div className="v2-layout">
           <aside className="v2-sidebar">
@@ -4843,6 +4847,8 @@ export default function V2App() {
           </div>
         </div>
       ) : null}
+
+      {showHelp ? <HelpPanel onClose={() => setShowHelp(false)} /> : null}
 
       {showApi ? (
         <div className="v2-modal-mask">
