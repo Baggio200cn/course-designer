@@ -52,6 +52,8 @@ export function PreviewFullscreen({ title, onClose, children, extraHeader }) {
     <div className="v2-preview-fullscreen" role="dialog" aria-modal="true" aria-label={title || '预览'}>
       <div className="v2-preview-fs-header">
         <h3>
+          {/* v4.5.0 统一返回：左上角「← 返回」（等价 Esc） */}
+          <button type="button" className="yk-back" onClick={onClose} style={{ marginRight: 4 }}>← 返回</button>
           <span>🔍</span>
           <span>{title || '预览'}</span>
           <span className="v2-preview-fs-esc-hint">按 Esc 退出</span>

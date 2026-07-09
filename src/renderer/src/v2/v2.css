@@ -3566,3 +3566,68 @@ textarea, input, select {
 .yk-card-new:hover { border-color: var(--yk-cyan); color: var(--yk-cyan); background: var(--yk-cyan-soft); transform: none; }
 .yk-card-new .plus { font-size: 34px; line-height: 1; font-weight: 300; }
 .yk-empty-hint { max-width: 1180px; margin: 14px auto 0; padding: 0 28px; color: var(--yk-sub); font-size: 13px; }
+
+/* ═══════════════════════════════════════════════════════════════════
+   v4.5.0 品牌升级（2026-07-10）：开场屏 Splash + 首页环形进度 + hero 精修
+   Logo 方向 A（缰绳环+前进）已内联进 V2App.jsx 的 <YkLogo>
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* ── 开场屏 ─────────────────────────────────────────── */
+.yk-splash {
+  position: fixed; inset: 0; z-index: 9999; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
+  background: radial-gradient(120% 120% at 50% 32%, #123457 0%, #0B2036 62%, #081726 100%);
+  animation: yk-splash-in .4s ease;
+}
+.yk-splash.is-leaving { opacity: 0; transition: opacity .8s ease; pointer-events: none; }
+@keyframes yk-splash-in { from { opacity: 0 } to { opacity: 1 } }
+
+.yk-splash-mark .d1, .yk-splash-mark .d2 {
+  stroke-dasharray: var(--l); stroke-dashoffset: var(--l);
+  animation: yk-draw 1.4s ease forwards;
+}
+.yk-splash-mark .d2 { animation-delay: .5s; }
+.yk-splash-mark .sp { opacity: 0; transform-origin: 42px 46px; animation: yk-pop .5s ease forwards 1.6s; }
+@keyframes yk-draw { to { stroke-dashoffset: 0 } }
+@keyframes yk-pop { 0%{opacity:0;transform:scale(.2)} 60%{opacity:1;transform:scale(1.3)} 100%{opacity:1;transform:scale(1)} }
+
+.yk-splash-word { opacity: 0; transform: translateY(10px); animation: yk-rise .8s ease forwards 1.8s;
+  color: #fff; font-size: 36px; font-weight: 800; letter-spacing: 2px; }
+.yk-splash-word span { color: #5BC5EE; }
+.yk-splash-tag { opacity: 0; animation: yk-rise .8s ease forwards 2.4s;
+  color: #9db8d4; font-size: 13.5px; letter-spacing: 3px; }
+.yk-splash-bar { opacity: 0; animation: yk-rise .6s ease forwards 2.9s;
+  width: 200px; height: 3px; border-radius: 2px; background: #173A5C; overflow: hidden; }
+.yk-splash-bar i { display: block; height: 100%; width: 0;
+  background: linear-gradient(90deg, #1FA3DC, #5BC5EE); animation: yk-load 5.6s ease forwards 3s; }
+@keyframes yk-rise { to { opacity: 1; transform: translateY(0) } }
+@keyframes yk-load { to { width: 100% } }
+.yk-splash-skip { position: absolute; bottom: 26px; color: #57708c;
+  font-size: 11.5px; letter-spacing: 1px; opacity: 0; animation: yk-rise .6s ease forwards 3.4s; }
+
+/* 日常快版：动画整体加速，1.5s 内走完主视觉 */
+.yk-splash.is-quick .d1, .yk-splash.is-quick .d2 { animation-duration: .5s; }
+.yk-splash.is-quick .d2 { animation-delay: .15s; }
+.yk-splash.is-quick .sp { animation-delay: .55s; }
+.yk-splash.is-quick .yk-splash-word { animation-delay: .5s; }
+.yk-splash.is-quick .yk-splash-tag { animation-delay: .75s; }
+.yk-splash.is-quick .yk-splash-skip { display: none; }
+
+/* ── 首页 hero 精修 + 环形进度 ─────────────────────── */
+.yk-home-hero { background: linear-gradient(180deg, #eaf3fb 0%, #F3F5F8 100%); }
+.yk-cover { position: relative; }
+.yk-cover-glyph { position: relative; z-index: 1; }
+.yk-ring { position: absolute; right: 12px; bottom: -18px; width: 46px; height: 46px;
+  filter: drop-shadow(0 2px 4px rgba(15,42,68,.18)); }
+.yk-card-body { padding-top: 24px; }
+
+/* ── v4.5.0 统一返回按钮（二级页面左上角「← 返回」）─────────── */
+.yk-back {
+  display: inline-flex; align-items: center; gap: 5px;
+  background: #fff; border: 1px solid var(--yk-line); border-radius: 8px;
+  padding: 6px 13px; font-size: 13px; font-weight: 700; color: var(--yk-ink);
+  cursor: pointer; transition: border-color .12s, color .12s, background .12s;
+  white-space: nowrap;
+}
+.yk-back:hover { border-color: var(--yk-cyan); color: var(--yk-cyan); background: var(--yk-cyan-soft); }
+.yk-head-left { display: flex; align-items: center; gap: 12px; }

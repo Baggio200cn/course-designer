@@ -179,7 +179,7 @@ export default function SessionBreadcrumb({ notebook, currentStage, lessons = []
 
       {/* 右侧装饰 */}
       <span style={{ marginLeft: 'auto', fontSize: 10, color: '#94A3B8' }}>
-        v4.3.3 · 会话上下文
+        v4.5.0 · 会话上下文
       </span>
     </div>
   );

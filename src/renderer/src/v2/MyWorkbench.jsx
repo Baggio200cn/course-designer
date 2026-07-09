@@ -108,7 +108,8 @@ export default function MyWorkbench({ api, onClose, onOpenNotebook }) {
       // 关闭工作台，触发父组件打开对应 notebook + stage
       onClose?.();
       if (typeof onOpenNotebook === 'function') {
-        onOpenNotebook(notebookId, stage);
+        // 2026-06-10 按节视图：把节次带过去 → PPT 阶段自动只看/只编这一节
+        onOpenNotebook(notebookId, stage, Number(artifact.lessonNumber) || 0);
       }
     } finally {
       setJumpingArtifactId(null);
@@ -122,6 +123,22 @@ export default function MyWorkbench({ api, onClose, onOpenNotebook }) {
       api.openResource(storagePath);
     }
   };
+
+  // 日志枢纽 P1（2026-06-10）：下载产物到桌面（弹保存框，按类型导成成品）
+  const [downloadingId, setDownloadingId] = React.useState(null);
+  const handleDownloadArtifact = async (notebookId, art) => {
+    if (typeof api.workbenchDownloadArtifact !== 'function') { window.alert('请重启应用以启用下载功能'); return; }
+    setDownloadingId(art.id);
+    try {
+      const res = await api.workbenchDownloadArtifact({ notebookId, artifactId: art.id });
+      if (res?.success) window.alert(`✅ 已下载：\n${res.data?.filePath}`);
+      else if (res?.cancelled) { /* 用户取消 */ }
+      else window.alert(`❌ 下载失败：${res?.error || '未知错误'}`);
+    } catch (e) { window.alert(`❌ 下载失败：${e.message}`); }
+    finally { setDownloadingId(null); }
+  };
+  // 可下载的产物类型（与后端 DL_META 对齐）
+  const DOWNLOADABLE = new Set(['ppt_outline', 'design_doc', 'schedule_table', 'lecture_final', 'quiz_set', 'homework_set', 'video_prompt', 'implementation_report']);
 
   if (loading) {
     return (
@@ -271,9 +288,21 @@ export default function MyWorkbench({ api, onClose, onOpenNotebook }) {
         </span>
       </section>
 
-      {/* ③ 课程列表（可展开） */}
+      {/* ③ 主列表：筛某类型→平铺"文件视图"（逐个文件可预览/编辑/下载）；全部→课程卡片 */}
       <section style={{ flex: 1, overflowY: 'auto', padding: '12px 24px', background: '#F8FAFC' }}>
-        {filteredCourses.length === 0 ? (
+        {filterStage !== 'all' ? (
+          <FlatArtifactList
+            courses={filteredCourses}
+            filterStage={filterStage}
+            stageLabel={STAGE_LABELS[filterStage]?.label || filterStage}
+            downloadable={DOWNLOADABLE}
+            downloadingId={downloadingId}
+            jumpingArtifactId={jumpingArtifactId}
+            onDownload={(notebookId, art) => handleDownloadArtifact(notebookId, art)}
+            onJump={(notebookId, art) => handleJumpToArtifact(notebookId, art)}
+            onOpenFile={handleOpenFile}
+          />
+        ) : filteredCourses.length === 0 ? (
           <div style={{ textAlign: 'center', color: '#94A3B8', padding: 40 }}>没有匹配的课程</div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -288,6 +317,9 @@ export default function MyWorkbench({ api, onClose, onOpenNotebook }) {
                   onOpenNotebook?.(course.notebookId);
                 }}
                 onJumpToArtifact={(art) => handleJumpToArtifact(course.notebookId, art)}
+                onDownloadArtifact={(art) => handleDownloadArtifact(course.notebookId, art)}
+                downloadingId={downloadingId}
+                downloadable={DOWNLOADABLE}
                 onOpenFile={handleOpenFile}
                 jumpingArtifactId={jumpingArtifactId}
               />
@@ -318,7 +350,7 @@ export default function MyWorkbench({ api, onClose, onOpenNotebook }) {
 /* ─────────────────────────────────────────────
    课程卡片（可展开查看历史 artifact）
 ───────────────────────────────────────────── */
-function CourseCard({ course, expanded, onToggleExpand, onOpenNotebook, onJumpToArtifact, onOpenFile, jumpingArtifactId }) {
+function CourseCard({ course, expanded, onToggleExpand, onOpenNotebook, onJumpToArtifact, onOpenFile, jumpingArtifactId, onDownloadArtifact, downloadingId, downloadable }) {
   return (
     <div style={{
       background: '#fff', border: '1px solid #E2E8F0', borderRadius: 8,
@@ -395,6 +427,9 @@ function CourseCard({ course, expanded, onToggleExpand, onOpenNotebook, onJumpTo
                   onJump={() => onJumpToArtifact(art)}
                   onOpenFile={() => onOpenFile(art.storagePath)}
                   jumping={jumpingArtifactId === art.id}
+                  onDownload={() => onDownloadArtifact(art)}
+                  downloading={downloadingId === art.id}
+                  canDownload={downloadable && downloadable.has(art.type)}
                 />
               ))}
             </div>
@@ -406,9 +441,76 @@ function CourseCard({ course, expanded, onToggleExpand, onOpenNotebook, onJumpTo
 }
 
 /* ─────────────────────────────────────────────
+   文件视图：筛某类型时，跨课程平铺列出该类型所有产物
+   每个文件 → 🎯编辑（跳回 stage 加载到编辑器，可预览/改/保存）+ ⬇下载
+───────────────────────────────────────────── */
+function FlatArtifactList({ courses, filterStage, stageLabel, downloadable, downloadingId, jumpingArtifactId, onDownload, onJump, onOpenFile }) {
+  // 只展示该阶段的「主成品」（课件=完整PPT、设计=教学设计…），
+  //   过滤掉单页配图(ppt_page_image)/导出记录(ppt_export_file)/信息图等辅助产物 —— 老师只看可交付的完整文件。
+  const rows = [];
+  (courses || []).forEach((course) => {
+    (course.recentArtifacts || []).forEach((art) => {
+      if (art.stage === filterStage && downloadable && downloadable.has(art.type)) {
+        rows.push({ ...art, _notebookId: course.notebookId, _courseName: course.name });
+      }
+    });
+  });
+  rows.sort((a, b) => String(a._courseName || '').localeCompare(String(b._courseName || '')) || (Number(a.lessonNumber) || 0) - (Number(b.lessonNumber) || 0));
+  if (rows.length === 0) {
+    return <div style={{ textAlign: 'center', color: '#94A3B8', padding: 40 }}>暂无「{stageLabel}」类型的产物</div>;
+  }
+  const meta = STAGE_LABELS[filterStage] || { color: '#94A3B8', icon: '📄' };
+  return (
+    <div>
+      <div style={{ fontSize: 12, color: '#475569', marginBottom: 8, fontWeight: 600 }}>
+        📂 共 {rows.length} 个「{stageLabel}」文件 —— 每个可单独 🎯 编辑（预览/改/保存）/ ⬇ 下载
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        {rows.map((art) => (
+          <div key={art._notebookId + '-' + art.id} style={{
+            display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px',
+            background: '#fff', border: '1px solid #E2E8F0', borderRadius: 6, fontSize: 12,
+          }}>
+            <span style={{ fontSize: 16 }}>{meta.icon}</span>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ color: '#0F172A', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {art.title || '未命名'}
+                {art.lessonNumber ? <span style={{ color: meta.color, fontWeight: 700, marginLeft: 6 }}>· 第 {art.lessonNumber} 节</span> : null}
+                {art.confirmed ? <span style={{ color: '#16A34A', marginLeft: 6 }} title="已确认">✓</span> : null}
+              </div>
+              <div style={{ color: '#94A3B8', fontSize: 10, marginTop: 1 }}>
+                {art._courseName || ''} · {art.updatedAt ? new Date(art.updatedAt).toLocaleString('zh-CN', { hour12: false }).slice(0, 16) : ''}
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+              {downloadable && downloadable.has(art.type) ? (
+                <button className="v2-btn v2-btn-xs" disabled={downloadingId === art.id}
+                  onClick={() => onDownload(art._notebookId, art)}
+                  title="下载成品到电脑（弹保存框选位置）"
+                  style={{ fontSize: 11, background: '#DCFCE7', borderColor: '#16A34A', color: '#166534' }}
+                >{downloadingId === art.id ? '导出中…' : '⬇ 下载'}</button>
+              ) : null}
+              <button className="v2-btn v2-btn-xs" disabled={jumpingArtifactId === art.id}
+                onClick={() => onJump(art._notebookId, art)}
+                title="跳回该 stage 并加载这个文件到编辑器，可预览/编辑/保存"
+                style={{ fontSize: 11, background: '#DBEAFE', borderColor: '#3B82F6', color: '#1E40AF' }}
+              >{jumpingArtifactId === art.id ? '打开中…' : '🎯 编辑'}</button>
+              {art.storagePath ? (
+                <button className="v2-btn v2-btn-xs" onClick={() => onOpenFile(art.storagePath)}
+                  title={`系统打开：${art.storagePath}`} style={{ fontSize: 11 }}>📂 文件</button>
+              ) : null}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ─────────────────────────────────────────────
    单条 artifact 行
 ───────────────────────────────────────────── */
-function ArtifactRow({ art, onJump, onOpenFile, jumping }) {
+function ArtifactRow({ art, onJump, onOpenFile, jumping, onDownload, downloading, canDownload }) {
   const stageMeta = STAGE_LABELS[art.stage] || { color: '#94A3B8', icon: '📄' };
   return (
     <div style={{
@@ -429,6 +531,15 @@ function ArtifactRow({ art, onJump, onOpenFile, jumping }) {
         </div>
       </div>
       <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+        {canDownload ? (
+          <button
+            className="v2-btn v2-btn-xs"
+            onClick={onDownload}
+            disabled={downloading}
+            title="下载成品到电脑（弹保存框选位置）"
+            style={{ fontSize: 11, background: '#DCFCE7', borderColor: '#16A34A', color: '#166534' }}
+          >{downloading ? '导出中…' : '⬇ 下载'}</button>
+        ) : null}
         {art.storagePath ? (
           <button
             className="v2-btn v2-btn-xs"
@@ -467,7 +578,11 @@ function ModalShell({ title, onClose, children }) {
     <div style={overlayStyle}>
       <div style={panelStyle}>
         <header style={headerStyle}>
-          <h2 style={titleStyle}>{title}</h2>
+          {/* v4.5.0 统一返回：左上角「← 返回」 */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <button onClick={onClose} className="yk-back">← 返回</button>
+            <h2 style={titleStyle}>{title}</h2>
+          </div>
           <button onClick={onClose} style={closeBtnStyle}>✕ 关闭</button>
         </header>
         {children}

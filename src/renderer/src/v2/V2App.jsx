@@ -1182,13 +1182,61 @@ function ykProgress(nb) {
   return { done, total: STAGES.length, pct: Math.round((done / STAGES.length) * 100) };
 }
 
+// v4.5.0 品牌标识 A · 缰绳环 + 前进箭头（抽象·现代·可动画；语义：执缰驾驭课程 + 向前推进）
+function YkLogo({ size = 30, radius = 24, stroke = '#5BC5EE', badge = '#0F2A44' }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 100 100" aria-hidden="true">
+      {badge && <rect width="100" height="100" rx={radius} fill={badge} />}
+      <circle cx="42" cy="46" r="22" fill="none" stroke={stroke} strokeWidth="6.5" />
+      <path d="M58 60 L82 34 M82 34 L71 36 M82 34 L80 46" fill="none" stroke={stroke} strokeWidth="6.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+// v4.5.0 开场屏 · 分场景（首次安装/更新后 = 完整 10s；日常 = 1.8s 快版；随时点击跳过）
+const YK_APP_VER = 'v4.5.0';
+function Splash({ onDone }) {
+  const full = React.useMemo(() => {
+    try {
+      const seen = localStorage.getItem('yk:splashVer');
+      if (seen !== YK_APP_VER) { localStorage.setItem('yk:splashVer', YK_APP_VER); return true; }
+    } catch (_) { /* localStorage 不可用则按日常快版 */ }
+    return false;
+  }, []);
+  const [leaving, setLeaving] = React.useState(false);
+  React.useEffect(() => {
+    const dwell = full ? 9200 : 1500;
+    const t1 = setTimeout(() => setLeaving(true), dwell);
+    return () => clearTimeout(t1);
+  }, [full]);
+  React.useEffect(() => {
+    if (!leaving) return;
+    const t2 = setTimeout(onDone, 850);            // 等淡出动画结束再卸载
+    return () => clearTimeout(t2);
+  }, [leaving, onDone]);
+  return (
+    <div className={`yk-splash ${full ? 'is-full' : 'is-quick'} ${leaving ? 'is-leaving' : ''}`} onClick={() => setLeaving(true)}>
+      <svg className="yk-splash-mark" width="120" height="120" viewBox="0 0 100 100" aria-hidden="true">
+        <circle className="d1" cx="42" cy="46" r="26" fill="none" stroke="#5BC5EE" strokeWidth="5" strokeLinecap="round" style={{ '--l': 164 }} />
+        <path className="d2" d="M60 62 L86 30" fill="none" stroke="#5BC5EE" strokeWidth="5" strokeLinecap="round" style={{ '--l': 44 }} />
+        <path className="d2" d="M86 30 L74 32 M86 30 L84 42" fill="none" stroke="#5BC5EE" strokeWidth="5" strokeLinecap="round" style={{ '--l': 20 }} />
+        <circle className="sp" cx="42" cy="46" r="5" fill="#5BC5EE" />
+      </svg>
+      <div className="yk-splash-word">驭课 <span>Agent</span></div>
+      <div className="yk-splash-tag">AI 驱动 · 职业教育课程开发平台</div>
+      {full && <div className="yk-splash-bar"><i /></div>}
+      <span className="yk-splash-skip">点击任意处跳过</span>
+    </div>
+  );
+}
+
 function HomeView({ notebooks, onSelect, onCreateClick, onApiClick }) {
   return (
     <main className="yk-home">
       <div className="yk-home-top">
         <div className="brand">
-          <img src={logoSrc} alt="驭课 Agent" draggable={false} />
-          <h1>驭课 <span className="v2-title-agent">Agent</span> <span className="v2-title-version">v4.4.0</span></h1>
+          <YkLogo size={34} />
+          <h1>驭课 <span className="v2-title-agent">Agent</span> <span className="v2-title-version">v4.5.0</span></h1>
         </div>
         <div className="v2-inline-actions">
           <button className="v2-btn v2-btn-secondary" onClick={onApiClick}>API 配置</button>
@@ -1211,15 +1259,17 @@ function HomeView({ notebooks, onSelect, onCreateClick, onApiClick }) {
           return (
             <button key={item.id} className="yk-card" onClick={() => onSelect(item.id)}>
               <div className="yk-cover" style={{ background: ykCover(item.name) }}>
-                {String(item.name || '课').replace(/[（(].*$/, '').slice(0, 2)}
+                <span className="yk-cover-glyph">{String(item.name || '课').replace(/[（(].*$/, '').slice(0, 2)}</span>
+                <svg className="yk-ring" viewBox="0 0 36 36" aria-hidden="true">
+                  <circle cx="18" cy="18" r="15" fill="rgba(255,255,255,.16)" />
+                  <circle cx="18" cy="18" r="15" fill="none" stroke="#fff" strokeWidth="4" strokeLinecap="round"
+                    strokeDasharray={94} strokeDashoffset={94 - 94 * (p.done / p.total)} transform="rotate(-90 18 18)" />
+                  <text x="18" y="22" textAnchor="middle" fill="#fff" fontSize="11" fontWeight="700">{`${p.done}/${p.total}`}</text>
+                </svg>
               </div>
               <div className="yk-card-body">
                 <strong title={item.name}>{item.name}</strong>
                 <span className="yk-card-meta">{`${item.totalHours || 0} 学时${item.className ? ' · ' + item.className : (item.grade ? ' · ' + item.grade : '')}`}</span>
-                <div className="yk-progress">
-                  <div className="yk-progress-track"><div className="yk-progress-fill" style={{ width: `${Math.max(p.pct, 4)}%` }} /></div>
-                  <span className="yk-progress-text">{`${p.done}/${p.total} 阶段`}</span>
-                </div>
                 <div className="yk-card-foot">
                   <span>{`进行到：${stageTitle} · ${dt(item.updatedAt || item.createdAt)}`}</span>
                   <span className="go">继续 →</span>
@@ -1237,6 +1287,7 @@ function HomeView({ notebooks, onSelect, onCreateClick, onApiClick }) {
 export default function V2App() {
   const isDesktop = Boolean(api);
   const [notebooks, setNotebooks] = useState([]);
+  const [showSplash, setShowSplash] = useState(true);   // v4.5.0 开场屏（Splash 内部判首次/日常并自动落地）
   const [selectedNotebookId, setSelectedNotebookId] = useState(null);
   const [selectedNotebook, setSelectedNotebook] = useState(null);
   // Phase-9：默认起点从 'framework' 改为 'schedule'
@@ -3725,19 +3776,24 @@ export default function V2App() {
   return (
    <SessionProvider api={api} notebookId={selectedNotebookId}>
     <div className="v2-shell">
+      {/* v4.5.0 开场屏（分场景：首次/更新后 10s · 日常 1.8s · 可跳过） */}
+      {showSplash && <Splash onDone={() => setShowSplash(false)} />}
+      {/* v4.5.0：首页有自己的顶栏（yk-home-top），仅工作区显示 shell 顶栏——修 v4.4.0 双顶栏 */}
+      {selectedNotebookId && (
       <header className="v2-topbar">
-        {/* v4.3.3 新版 · logo（绿底金马·驭字）替换文字 title */}
         <div className="v2-brand">
-          <img src={logoSrc} alt="驭课 Agent" className="v2-brand-logo" draggable={false} />
-          <h1>驭课 <span className="v2-title-agent">Agent</span> <span className="v2-title-version">v4.4.0</span></h1>
+          {/* v4.5.0 统一返回：二级页面（工作区）左上角「← 返回」回到课程首页 */}
+          <button className="yk-back" onClick={() => setSelectedNotebookId(null)} title="返回我的课程首页">← 我的课程</button>
+          <YkLogo size={30} />
+          <h1>驭课 <span className="v2-title-agent">Agent</span> <span className="v2-title-version">v4.5.0</span></h1>
         </div>
         <div className="v2-topbar-actions">
-          {/* Phase-7.7 A3：「教师日志」入口 */}
           <button className="v2-btn v2-btn-secondary" onClick={() => setShowWorkbench(true)} title="跨课程统计：你已开发的所有课程进度概览 + 经验沉淀">📊 教师日志</button>
           <button className="v2-btn v2-btn-secondary" onClick={() => { loadApiForm(); setShowApi(true); }} title="配置 AI 模型 API Key（豆包 / Ark）">API 配置</button>
           <button className="v2-btn v2-btn-primary" onClick={() => setShowCreate(true)}>新建教学进度表</button>
         </div>
       </header>
+      )}
 
       {!selectedNotebookId ? (
         <HomeView notebooks={notebooks} onSelect={setSelectedNotebookId} onCreateClick={() => setShowCreate(true)} onApiClick={() => { loadApiForm(); setShowApi(true); }} />
@@ -4335,8 +4391,10 @@ export default function V2App() {
         <div className="v2-modal-mask">
           <div className="v2-modal">
             <div className="v2-panel-head">
-              <h3>新建教学进度表</h3>
-              <button className="v2-btn v2-btn-xs" onClick={() => setShowCreate(false)}>关闭</button>
+              <div className="yk-head-left">
+                <button className="yk-back" onClick={() => setShowCreate(false)}>← 返回</button>
+                <h3>新建教学进度表</h3>
+              </div>
             </div>
             <div className="v2-status-box">
               <span>说明</span>
@@ -4790,8 +4848,10 @@ export default function V2App() {
         <div className="v2-modal-mask">
           <div className="v2-modal">
             <div className="v2-panel-head">
-              <h3>API 配置</h3>
-              <button className="v2-btn v2-btn-xs" onClick={() => setShowApi(false)}>关闭</button>
+              <div className="yk-head-left">
+                <button className="yk-back" onClick={() => setShowApi(false)}>← 返回</button>
+                <h3>API 配置</h3>
+              </div>
             </div>
             <div className="v2-status-box">
               <span>填写说明</span>
