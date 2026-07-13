@@ -111,7 +111,9 @@ class DatabaseManager {
           ...this._defaultArkSettings(),
         }
       };
-      fs.writeFileSync(this.dbPath, JSON.stringify(initialData, null, 2), 'utf8');
+      // D8b 加固（2026-07-14）：existsSync 在文件被杀软/云盘瞬时锁住时可能误报"不存在"。
+      //   用 wx 独占创建：文件其实存在则抛 EEXIST（宁可启动报错，绝不覆盖老师的课程库）。
+      fs.writeFileSync(this.dbPath, JSON.stringify(initialData, null, 2), { encoding: 'utf8', flag: 'wx' });
     } else {
       const current = this._readData();
       let changed = false;

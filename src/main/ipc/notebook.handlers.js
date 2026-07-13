@@ -17,6 +17,19 @@
 const { generateResearchSuggestions } = require('../services/research.service');
 const { resolveProviderConfig, createAiClientByConfig } = require('../api/provider-config');
 
+// D8b 诊断日志（2026-07-14）：首页空列表这类"现场消失型"故障，事后全靠它定位。
+//   写 userData/boot-diagnostic.log（追加、带时间戳）；日志自身失败绝不影响主流程。
+function logBootDiagnostic(message) {
+  try {
+    const fs = require('fs');
+    const path = require('path');
+    const { app } = require('electron');
+    const file = path.join(app.getPath('userData'), 'boot-diagnostic.log');
+    fs.appendFileSync(file, `[${new Date().toISOString()}] ${message}\n`, 'utf8');
+    console.error('[boot-diagnostic]', message);
+  } catch { /* 诊断日志绝不反噬 */ }
+}
+
 /**
  * @param {Electron.IpcMain} ipcMain
  * @param {() => { db: object, ensureNotebookWorkspaceState: Function }} getDeps
@@ -47,23 +60,36 @@ function register(ipcMain, getDeps) {
       const { STAGE_ORDER, STAGE_PRIMARY_TYPE } = require('../v2/contracts');
       const isConfirmed = (a) => a && a.confirmed === true
         && ['confirmed', 'exported', 'review_needed'].includes(String(a.status || ''));
+      // D8b 加固（2026-07-14）：单门课的富化失败不允许拖垮整张列表。
+      //   ensureNotebookWorkspaceState 会在文档目录（本机常被重定向到云同步盘）上建目录，
+      //   云盘抖动 / 杀软扫描时会抛错——老师看到的必须是"课程都在"，而不是"还没有课程"。
+      //   逐课 try/catch 隔离；失败的课原样返回，并写 userData/boot-diagnostic.log 供事后定位。
       const notebooks = db.getAllNotebooks().map((nb) => {
-        const hydrated = ensureNotebookWorkspaceState(nb);
-        const arts = db.listArtifacts({ notebookId: hydrated.id }) || [];
-        // STAGE_ORDER 有序，filter 保序 → 已确认阶段列表的最后一个即"最远进度"。
-        const doneStages = STAGE_ORDER.filter((stage) => {
-          const primaryType = STAGE_PRIMARY_TYPE[stage];
-          return arts.some((a) => a.type === primaryType && isConfirmed(a));
-        });
-        // lastStageKey 供首页"进行到：X"用——取最远已确认阶段，避免回看早期阶段时倒退。
-        const lastStageKey = doneStages.length ? doneStages[doneStages.length - 1] : null;
-        return {
-          ...hydrated,
-          stageProgress: { done: doneStages.length, total: STAGE_ORDER.length, lastStageKey }
-        };
+        let hydrated = nb;
+        try {
+          hydrated = ensureNotebookWorkspaceState(nb) || nb;
+        } catch (e) {
+          logBootDiagnostic(`ensureNotebookWorkspaceState 失败 nb=${nb.id} ${nb.name || ''}: ${e.message}`);
+        }
+        let stageProgress = { done: 0, total: STAGE_ORDER.length, lastStageKey: null };
+        try {
+          const arts = db.listArtifacts({ notebookId: hydrated.id }) || [];
+          // STAGE_ORDER 有序，filter 保序 → 已确认阶段列表的最后一个即"最远进度"。
+          const doneStages = STAGE_ORDER.filter((stage) => {
+            const primaryType = STAGE_PRIMARY_TYPE[stage];
+            return arts.some((a) => a.type === primaryType && isConfirmed(a));
+          });
+          // lastStageKey 供首页"进行到：X"用——取最远已确认阶段，避免回看早期阶段时倒退。
+          const lastStageKey = doneStages.length ? doneStages[doneStages.length - 1] : null;
+          stageProgress = { done: doneStages.length, total: STAGE_ORDER.length, lastStageKey };
+        } catch (e) {
+          logBootDiagnostic(`stageProgress 计算失败 nb=${hydrated.id}: ${e.message}`);
+        }
+        return { ...hydrated, stageProgress };
       });
       return { success: true, data: notebooks };
     } catch (error) {
+      logBootDiagnostic(`notebook:getAll 整体失败: ${error.stack || error.message}`);
       return { success: false, error: error.message };
     }
   });
