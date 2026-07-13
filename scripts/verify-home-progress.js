@@ -42,6 +42,12 @@ const ykBlock = vs.slice(vs.indexOf('function ykProgress'), vs.indexOf('function
 if (/stageProgress/.test(ykBlock)) ok('ykProgress 优先读 nb.stageProgress');
 else bad('ykProgress 未读 stageProgress（又只看 currentStage 下标 = 老 bug）');
 
+// "进行到：X" 用最远已确认阶段（lastStageKey），非 currentStage（回看会倒退）
+if (/lastStageKey/.test(hs)) ok('后端 stageProgress 带 lastStageKey（最远已确认阶段）');
+else bad('后端缺 lastStageKey');
+if (/lastStageKey/.test(vs)) ok('前端「进行到」用 lastStageKey（不再随 currentStage 倒退）');
+else bad('前端「进行到」未用 lastStageKey');
+
 // ── 3. 计数规则行为断言（用真契约）────────────────────
 const { STAGE_ORDER, STAGE_PRIMARY_TYPE } = require('../src/main/v2/contracts');
 if (STAGE_ORDER.length === 8) ok('STAGE_ORDER = 8 阶段'); else bad('STAGE_ORDER 非 8 阶段');

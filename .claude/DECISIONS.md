@@ -29,12 +29,12 @@
 - **验证**：真库实测——机器视觉 0/8→**8/8**（全阶段已确认），另有"服装产品传播(端到端)"也从假 0/8→8/8；防回归 `verify-home-progress.js` 9/9 并入 gate。
 - **未动**："进行到：X 阶段"仍反映 currentStage（回看会变），属另一独立小项，本次不改。
 
-## 2026-07-14 · 挂账：单实例锁（下次做，用户拍板暂缓）
+## 2026-07-14 · 单实例锁 + 「进行到」文案（用户改主意，本轮一并做）
 
-- **隐患**：驭课**无单实例锁**（未调 `app.requestSingleInstanceLock()`）。多个实例并发时，各持内存 DB 快照，**最后退出的实例把自己的快照刷回 `course-designer-data.json`**——若那是个"空库/旧库"实例，就会盖掉好数据。
-- **本次亲历**：调试白屏时反复启动十几个实例（含 userData 被改名期间启动的空库实例），空库实例退出两次盖掉 7 课程好库；均有备份救回（GOOD7 / PRECLEAN）。
-- **对用户影响**：正常单窗口使用**不触发**；但老师手滑双击开两个窗口理论上会中招。
-- **决策**：用户拍板**暂缓，留到下次**。根治方案＝加单实例锁（第二个实例退出并聚焦已开窗口）。属与 disableHardwareAcceleration 同类的"亲历故障模式"防御。
+- **单实例锁（已做）**：`index.js` 加 `app.requestSingleInstanceLock()`——没抢到锁的第二个实例 `app.quit()` 并聚焦已开窗口；`app.whenReady()` 的初始化体用 `gotSingleInstanceLock` 守卫，第二个实例**绝不初始化 db**。
+  - 根因：db 是单个 JSON 文件，多实例各持内存快照，最后退出者刷盘——空库/旧库实例退出会盖掉好数据（本会话调试白屏时反复启动实例，两次盖掉 7 课程好库，均有 GOOD7/PRECLEAN 备份救回）。
+  - 实测：二次启动进程数不增（4→4），第二个实例秒退。防回归并入 `verify-boot-hardening`（6/6）。
+- **「进行到：X」文案（已做）**：旧取 currentStage → 回看早期阶段会倒退（8/8 的课点进第①阶段显示"进行到：教学进度表"）。改取**最远已确认阶段**（后端 `stageProgress.lastStageKey`，前端 fallback currentStage）。实测机器视觉 教学进度表→教学实施报告。
 - **备份位置**（万一）：`AppData/Roaming/驭课 Agent/course-designer-data.{GOOD7,PRECLEAN}-*.json`（各 ~10.6MB / 7-8 课程）。
 
 ## 2026-07-14 · v4.5.1 白屏根因 + 硬件加速防御（用户拍板加 disableHardwareAcceleration）

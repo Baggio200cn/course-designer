@@ -1264,7 +1264,11 @@ function HomeView({ notebooks, onSelect, onCreateClick, onApiClick, onHelpClick 
         </button>
         {notebooks.map((item) => {
           const p = ykProgress(item);
-          const stageTitle = (STAGES.find((st) => st.key === (item.currentStage || 'schedule')) || STAGES[0]).title;
+          // v4.5.1：「进行到」取最远的已确认阶段（后端 lastStageKey），而非 currentStage——
+          //   后者在回看早期阶段时会倒退（8/8 的课点进第①阶段会显示"进行到：教学进度表"）。
+          const progressKey = (item.stageProgress && item.stageProgress.lastStageKey)
+            || item.currentStage || 'schedule';
+          const stageTitle = (STAGES.find((st) => st.key === progressKey) || STAGES[0]).title;
           return (
             <button key={item.id} className="yk-card" onClick={() => onSelect(item.id)}>
               <div className="yk-cover" style={{ background: ykCover(item.name) }}>

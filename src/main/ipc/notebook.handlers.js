@@ -50,11 +50,17 @@ function register(ipcMain, getDeps) {
       const notebooks = db.getAllNotebooks().map((nb) => {
         const hydrated = ensureNotebookWorkspaceState(nb);
         const arts = db.listArtifacts({ notebookId: hydrated.id }) || [];
-        const done = STAGE_ORDER.filter((stage) => {
+        // STAGE_ORDER 有序，filter 保序 → 已确认阶段列表的最后一个即"最远进度"。
+        const doneStages = STAGE_ORDER.filter((stage) => {
           const primaryType = STAGE_PRIMARY_TYPE[stage];
           return arts.some((a) => a.type === primaryType && isConfirmed(a));
-        }).length;
-        return { ...hydrated, stageProgress: { done, total: STAGE_ORDER.length } };
+        });
+        // lastStageKey 供首页"进行到：X"用——取最远已确认阶段，避免回看早期阶段时倒退。
+        const lastStageKey = doneStages.length ? doneStages[doneStages.length - 1] : null;
+        return {
+          ...hydrated,
+          stageProgress: { done: doneStages.length, total: STAGE_ORDER.length, lastStageKey }
+        };
       });
       return { success: true, data: notebooks };
     } catch (error) {

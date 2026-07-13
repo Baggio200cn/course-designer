@@ -115,6 +115,23 @@ const logInfo = () => {};
 const logError = () => {};
 let mainWindow;
 
+// v4.5.1 单实例锁（2026-07-14）：防第二个实例并发写库把好数据盖成空/旧。
+//   根因：db 是单个 JSON 文件，多实例各持内存快照，最后退出者刷盘——空库/旧库实例
+//   退出时会盖掉好数据（本会话曾两次触发，有备份救回）。第二个实例直接退出并聚焦
+//   已开窗口；只有持锁实例才继续初始化（见下方 app.whenReady 守卫）。
+//   ⚠️ 必须在 app ready 之前请求锁；whenReady 的初始化体必须用 gotSingleInstanceLock 守卫。
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+}
+
 function inferInfocardStyle(courseName, topic, content) {
   const all = `${courseName} ${topic} ${content}`.toLowerCase();
   const styles = [];
@@ -1403,7 +1420,9 @@ function createWindow() {
     mainWindow = null;
   });
 }
-app.whenReady().then(() => {
+// v4.5.1：只有持单实例锁的实例才初始化（建窗 / 建 db / 跑迁移）——
+//   没抢到锁的第二个实例上面已 app.quit()，绝不能再跑 db 初始化，否则就是要防的并发写库。
+if (gotSingleInstanceLock) app.whenReady().then(() => {
   // v4.3.3 Codex Round 10 P0 修复（2026-05-19）：
   //   migration 必须在 db 实例化之后跑（原先这里 db 是 undefined → 全部跳过）
   //   实际执行点已挪到 db = new DatabaseManager() 之后（见下文 line ~1384）

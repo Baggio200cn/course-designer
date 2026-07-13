@@ -41,6 +41,19 @@ if (!fs.existsSync(MAIN)) {
     if (idxDisable < idxReady) ok('disableHardwareAcceleration() 在 whenReady() 之前（时机正确）');
     else bad('disableHardwareAcceleration() 在 whenReady() 之后！ready 后调用无效 = 静默失效');
   }
+
+  // ── 单实例锁（2026-07-14）：防第二个实例并发写库盖掉好数据 ──────────
+  const idxLock = src.indexOf('requestSingleInstanceLock()');
+  if (idxLock >= 0) ok('调用了 app.requestSingleInstanceLock()（单实例锁）');
+  else bad('缺 requestSingleInstanceLock（多实例会并发写库盖数据！见 DECISIONS.md 2026-07-14）');
+
+  if (/second-instance/.test(src)) ok("监听 'second-instance'（聚焦已开窗口）");
+  else bad("缺 'second-instance' 监听");
+
+  // whenReady 初始化体必须被 gotSingleInstanceLock 守卫，否则没抢到锁的实例仍会 init db → 并发写库
+  if (/if\s*\(\s*gotSingleInstanceLock\s*\)\s*app\.whenReady\(\)/.test(src))
+    ok('app.whenReady() 被 gotSingleInstanceLock 守卫（第二个实例不初始化 db）');
+  else bad('app.whenReady() 未被单实例锁守卫——第二个实例仍会初始化 db = 并发写库风险');
 }
 
 console.log(`═══ 结果：${pass}/${pass + fail} 通过 ═══`);
