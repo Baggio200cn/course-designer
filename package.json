@@ -17,6 +17,7 @@
     "verify:export-content": "node scripts/verify-export-content-v8.js",
     "verify:e2e:mock": "node scripts/e2e/run-e2e-v8.js --dry-run --out-dir=./scripts/e2e/.test-out --lessons=1",
     "verify:delivery": "node scripts/verify-delivery-gate.js",
+    "verify:hours": "node scripts/verify-schedule-hours-conservation.js",
     "verify:boot": "node scripts/verify-boot-hardening.js",
     "verify:home-progress": "node scripts/verify-home-progress.js",
     "verify:gate": "node scripts/verify-contracts-v8.js && node scripts/verify-workflow-integration-v8.js && node scripts/verify-migrations-runner-v8.js && node scripts/verify-export-content-v8.js && node scripts/verify-schedule-hours-conservation.js && node scripts/verify-boot-hardening.js && node scripts/verify-home-progress.js",

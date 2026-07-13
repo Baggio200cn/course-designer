@@ -2,8 +2,8 @@
 
 > **职业教育 8 阶段课程开发 Workflow Agent** — Electron + React + JSON DB + 火山引擎（豆包）API
 >
-> 当前版本：**v4.3.3**（Codex 审计第 1 轮收口 · 200/200 自动验证通过）
-> 最后更新：2026-05-30
+> 当前版本：**v4.5.1**（真机版本测试七缺陷全清 + 启动期硬化）
+> 最后更新：2026-07-14
 
 ---
 
@@ -13,15 +13,45 @@
 
 > 模型是不稳定组件，框架约束它——不依赖模型自律，用工程化手段保证输出质量。
 
-### 当前状态（2026-06-13）
+### 当前状态（2026-07-14）
 
 | 项 | 详情 |
 |---|---|
-| 版本 | **v4.3.3** · 六月增量（吕老师真测收口）|
+| 版本 | **v4.5.1** · 运营版 UI + 真机测试收口 + 启动期硬化 |
 | 工作流 | **8 阶段**（schedule → design → ppt → lecture → quiz → homework → video → report）|
-| 质量门禁 | **4 套 317 条断言全过**：合约 35 + 工作流集成 231 + 数据迁移 19 + 导出物语义 32 |
-| Codex 审计 | 19 轮治理收口（含真实交付物语义验收）|
-| 当前安装包 | `dist/驭课Agent-v4.3.3-setup.exe`（**2026-06-13 重打**，含六月全部修复，416MB）|
+| 质量门禁 | **7 套 348 条断言全过**：合约 35 + 工作流集成 231 + 数据迁移 21 + 导出物语义 32 + 学时守恒 12 + 启动硬化 6 + 首页进度 11 |
+| 三层验收 | L1 verify:gate（静态断言）+ L2 verify-delivery-gate（交付门禁）+ L3 AI-as-judge（语义评审）|
+| 夜跑自测 | 差距引擎每日 12:30 定时自考（10 道考卷轮转）+ 晨报 |
+| 当前安装包 | `dist/驭课Agent-v4.5.1-setup.exe`（**2026-07-14 打包**，334MB）|
+
+---
+
+## v4.5.1 增量（2026-07-10 ~ 07-14）
+
+### 真机版本测试（代吕老师 · 机器视觉第2章 10 学时 5 节 · 8 阶段全流程 + 录屏汇报）
+七缺陷 D1-D7 全清，均带防回归断言：
+- **D1(P0) 学时守恒拒存**：老师填的学时冲突时显式报错（含行明细），系统不再静默改数
+- D2 编辑模式数字列回显 · D3 编造守卫补学时拆分三字段 · D6 管线限流感知退避（30s/60s/120s）
+- D4 新建课程自动切工作区 · D5 空态直接粘贴导入 JSON（不消耗 AI 额度）· D7 markArtifactConfirmed 统一入口
+
+### 启动期硬化（真机故障复盘 → 工程化防御）
+- 🛡 **白屏防御**：`app.disableHardwareAcceleration()`——最大化崩渲染进程会写坏着色器缓存导致永久白屏（老旧核显易中招），禁 GPU 合成后无缓存可损坏
+- 🔒 **单实例锁**：`requestSingleInstanceLock()`——第二个实例秒退并聚焦已开窗口，根治"多实例并发写 JSON 库把好数据盖掉"
+- 📊 **首页进度环修复**：X/8 按"已确认主产物的阶段数"计（与详情阶段卡同判据），不再用 currentStage 下标（回看早期阶段会误归零）；「进行到」取最远已确认阶段
+
+### 帮助中心
+- ❓ app 内中文帮助面板（快速上手 / 8 阶段流程 / API 配置指南 / 常见问题 / 关于），替代原生英文菜单；保留 F12 / Ctrl+R 快捷键
+
+---
+
+## v4.4.0 ~ v4.5.0 增量（2026-06-20 ~ 07-09）
+
+- 🎨 **运营版 UI**：开场屏（首次完整版 / 日常快版）+ 缰绳环品牌标识 + 课程卡片墙首页
+- 🧪 **eval 考卷体系**：10 道考题（常规 C / 边缘 E / 拒答 B 三类）每日轮转，周日全卷收官考
+- 🌙 **差距引擎夜跑**：每日定时自测 → 差距台账 → 晨报（stable 缺陷连续复现自动立项）
+- 🎯 **提示词优化轮第一枪**：过渡·活动页族空心根治（全卷回归 hollow-retry 9→0）
+- 📄 **L3 AI-as-judge**：语义评审员上岗（校准 6/6），拦"格式对但内容空"
+- 🎤 **声音复刻**：火山 openspeech 接入，讲稿可用老师真声朗读
 
 ---
 
@@ -96,13 +126,11 @@
 
 ### 给老师（终端用户）
 
-直接看 [`驭课Agent-v4.3.3-安装指南.md`](https://github.com/Baggio200cn/course-designer/blob/main/驭课Agent-v4.3.3-安装指南.md)（与 setup.exe 同发布）。
+最关键 3 步（app 内「❓ 帮助」有完整中文指南）：
 
-最关键 3 步：
-
-1. **下载** `驭课Agent-v4.3.3-setup.exe` → 双击安装
-2. **配置 API**：顶栏 "API 配置" → 填火山引擎 Key（需 doubao-pro / seedream / doubao-vision 三类端点）
-3. **新建教学进度表** → 上传你的课程进度表 Word → 走 8 阶段
+1. **下载** `驭课Agent-v4.5.1-setup.exe` → 双击安装
+2. **配置 API**：顶栏 "API 配置" → 至少填火山引擎 Key + 文本类 Endpoint（图片/视频/声音复刻按需再填）
+3. **新建教学进度表** → 上传你的课程进度表 Word（或空白开始）→ 走 8 阶段
 
 ### 给开发者
 
@@ -114,7 +142,7 @@ npm install
 # 开发模式（vite + electron 一键启动）
 npm run dev
 
-# 生产构建（vite build → electron-builder → dist/驭课Agent-v4.3.3-setup.exe）
+# 生产构建（vite build → electron-builder → dist/驭课Agent-v4.5.1-setup.exe）
 npm run build
 
 # 完整发版门禁（gate + build，发版前跑这个）
@@ -123,14 +151,14 @@ npm run verify:release
 
 ---
 
-## 质量门禁（v4.3.3 · Round 19）
+## 质量门禁（v4.5.1）
 
 ### 验证脚本
 
-4 套自动验证（共 317 条断言）：
+7 套自动验证（共 348 条断言）：
 
 ```bash
-# 快速门禁（开发期、PR、CI 普通分支必跑）—— 跑全部 4 套
+# 快速门禁（开发期、PR、CI 普通分支必跑）—— 跑全部 7 套
 npm run verify:gate         # 全绿才允许发版
 
 # 发版门禁（发安装包前跑这个）—— gate + vite build + electron-builder
@@ -138,16 +166,20 @@ npm run verify:release      # 任一失败即 exit 1
 ```
 
 **职责分工**：
-- `verify:gate` = **快速门禁**（4 套验证全过）
+- `verify:gate` = **快速门禁**（7 套验证全过）
 - `verify:release` = **发版门禁**（gate + build，发安装包前跑）
+- `verify-delivery-gate` = **交付门禁**（L2 · 导出路径硬拦截空心页/占位话术/页数异常）
 
 拆开跑（CI 单步可见）：
 
 ```bash
 npm run verify:contracts        # 35/35 · 8 阶段 STAGE_ORDER / REQUIREMENTS / unlock 链合约自检
-npm run verify:integration      # 231/231 · 工作流集成 + 19 轮治理收口防回归
-npm run verify:migrations       # 19/19 · 4 个数据迁移行为验证（runner + 003 + 004）
-npm run verify:export-content   # 32/32 · 导出物级正文断言（Round 19 新增） ⭐
+npm run verify:integration      # 231/231 · 工作流集成 + 治理收口防回归
+npm run verify:migrations       # 21/21 · 数据迁移行为验证（runner + 迁移 + D7 confirm 语义）
+npm run verify:export-content   # 32/32 · 导出物级正文断言
+npm run verify:hours            # 12/12 · 学时守恒（D1 拒存 + D3 拆分派生）⭐ v4.5.1
+npm run verify:boot             # 6/6 · 启动硬化（白屏防御 + 单实例锁）⭐ v4.5.1
+npm run verify:home-progress    # 11/11 · 首页进度环判据 ⭐ v4.5.1
 npm run verify:e2e:mock         # mock 8 阶段闭环 + artifact validator strict 模式
 ```
 
@@ -156,9 +188,12 @@ npm run verify:e2e:mock         # mock 8 阶段闭环 + artifact validator stric
 | 套件 | 防什么 | 关键文件 |
 |---|---|---|
 | `verify:contracts` | 8 阶段链不被破坏 | `verify-contracts-v8.js` |
-| `verify:integration` | IPC / runtime / V2App / handler 集成不回归 | `verify-workflow-integration-v8.js`（23 组断言）|
+| `verify:integration` | IPC / runtime / V2App / handler 集成不回归 | `verify-workflow-integration-v8.js` |
 | `verify:migrations` | 跨版本升级数据不丢 | `verify-migrations-runner-v8.js` |
-| `verify:export-content` ⭐ | docx 正文真实含老师填的字段 | `verify-export-content-v8.js` |
+| `verify:export-content` | docx 正文真实含老师填的字段 | `verify-export-content-v8.js` |
+| `verify:hours` ⭐ | 老师填的学时被静默改动 | `verify-schedule-hours-conservation.js` |
+| `verify:boot` ⭐ | 白屏防御 / 单实例锁被误删 | `verify-boot-hardening.js` |
+| `verify:home-progress` ⭐ | 首页 X/8 环退回 currentStage 老判据 | `verify-home-progress.js` |
 | `verify:e2e:mock` | 8 阶段端到端能跑通 | `scripts/e2e/run-e2e-v8.js` |
 
 ---
@@ -169,20 +204,24 @@ npm run verify:e2e:mock         # mock 8 阶段闭环 + artifact validator stric
 course-designer/
 ├── README.md                              ← 你正在读
 ├── CLAUDE.md                              ← Claude Code 工作约束（H1-H14 硬约束）
-├── 驭课Agent-v4.3.3-安装指南.md           ← 给老师的安装说明
+├── 驭课Agent-v4.3.3-安装指南.md           ← 老师安装说明（新版指南见 app 内「❓ 帮助」）
 ├── package.json                           ← electron-builder 配置 + 5 个 verify 脚本
 ├── resources/
 │   └── icons/
 │       ├── icon.ico                       ← 多尺寸 ICO（含 16/24/32/48/64/128/256）
 │       └── icon.png                       ← 1024×1024 PNG（窗口/任务栏）
 ├── dist/
-│   └── 驭课Agent-v4.3.3-setup.exe         ← 一键安装程序（~240 MB）
+│   └── 驭课Agent-v4.5.1-setup.exe         ← 一键安装程序（~334 MB）
 ├── prompts/                               ← AI Prompt 文件（H5 必须在这）
 ├── scripts/
 │   ├── verify-contracts-v8.js
 │   ├── verify-workflow-integration-v8.js
 │   ├── verify-migrations-runner-v8.js
-│   ├── verify-export-content-v8.js        ← Round 19 新增 · 导出物级
+│   ├── verify-export-content-v8.js        ← 导出物级正文断言
+│   ├── verify-schedule-hours-conservation.js ← 学时守恒（D1/D3）⭐ v4.5.1
+│   ├── verify-boot-hardening.js           ← 白屏防御 + 单实例锁 ⭐ v4.5.1
+│   ├── verify-home-progress.js            ← 首页进度环判据 ⭐ v4.5.1
+│   ├── verify-delivery-gate.js            ← L2 交付门禁（拦空心页/占位话术）
 │   ├── e2e/
 │   │   └── run-e2e-v8.js                  ← mock 8 阶段闭环
 │   ├── icon/
@@ -279,7 +318,10 @@ course-designer/
 
 | 版本 | 日期 | 关键改动 |
 |---|---|---|
-| **v4.3.3 Codex审计R1** | 2026-05-30 | **Bug1 真根因** createArtifact 存 metadata + 统一多来源节次解析（quiz/homework/report 防串课）+ migration 005 回填 + 进度表输入边界 + 讲稿分段朗读 |
+| **v4.5.1** | 2026-07-14 | **真机版本测试 D1-D7 七缺陷全清**（学时守恒拒存 / 限流退避 / 空态导入等）+ 启动硬化（白屏防御 + 单实例锁）+ 首页进度环修复 + app 内帮助中心 |
+| v4.5.0 | 2026-07-09 | 提示词优化轮第一枪（空心页 9→0）+ 测试第一轮四判据收官 + 声音复刻 |
+| v4.4.0 | 2026-07-04 | 运营版 UI 一期（开场屏 + 缰绳环标识 + 卡片墙）+ 差距引擎夜跑 + eval 考卷 10/10 + L3 AI-as-judge |
+| v4.3.3 Codex审计R1 | 2026-05-30 | **Bug1 真根因** createArtifact 存 metadata + 统一多来源节次解析（quiz/homework/report 防串课）+ migration 005 回填 + 进度表输入边界 + 讲稿分段朗读 |
 | v4.3.3 老师反馈 | 2026-05-29 | Bug1 测验找 PPT 回退 + Bug2 报告解锁提示 + 功能3 进度表可编辑 + 功能4 卡通老师助手 + 功能5 讲稿朗读 |
 | v4.3.3 dcecca8 | 2026-05-20 | **Round 19 收口** · 导出物级语义验证 + report 5 段法字段保留 + micro-video 5 字段对齐 |
 | v4.3.3 f61216b | 2026-05-20 | **Round 18 · 端到端测试报告 4 项修复** · A web-extractor / B 微课 Word 导出 / C 三入口 schema 守卫 / D Vision 可观测 |
@@ -308,4 +350,4 @@ course-designer/
 ---
 
 > 📚 治理结构：[`CLAUDE.md`](CLAUDE.md) + [`.claude/README.md`](.claude/README.md)
-> 📦 当前安装包：[`dist/驭课Agent-v4.3.3-setup.exe`](dist/) · 240 MB · 2026-05-20
+> 📦 当前安装包：[`dist/驭课Agent-v4.5.1-setup.exe`](dist/) · 334 MB · 2026-07-14
