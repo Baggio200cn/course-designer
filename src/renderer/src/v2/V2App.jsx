@@ -1178,8 +1178,15 @@ function ykCover(name) {
   return YK_COVERS[h % YK_COVERS.length];
 }
 function ykProgress(nb) {
+  // v4.5.1 修复：优先用后端算好的 stageProgress（"已确认主产物的阶段数"，与详情阶段卡同判据）。
+  //   旧逻辑用 currentStage 下标当已完成数——回看早期阶段会把环误归零（8/8 的课点进第①阶段变 0/8），
+  //   仅作后端未提供时的 fallback。
+  const sp = nb && nb.stageProgress;
+  if (sp && Number.isFinite(sp.done) && Number.isFinite(sp.total) && sp.total > 0) {
+    return { done: sp.done, total: sp.total, pct: Math.round((sp.done / sp.total) * 100) };
+  }
   const idx = STAGES.findIndex((st) => st.key === (nb.currentStage || 'schedule'));
-  const done = idx < 0 ? 0 : idx;                       // 当前阶段=进行中，其前算已完成
+  const done = idx < 0 ? 0 : idx;                       // fallback：当前阶段=进行中，其前算已完成
   return { done, total: STAGES.length, pct: Math.round((done / STAGES.length) * 100) };
 }
 

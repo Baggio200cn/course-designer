@@ -1,0 +1,71 @@
+/**
+ * verify-home-progress.js — 首页卡片进度环防回归（v4.5.1 · 2026-07-14）
+ *
+ * 背景 bug：首页课程卡的 "X/8" 环旧用 currentStage 的下标当"已完成数"，
+ *   回看早期阶段会把环误归零——8 阶段全做完的课点进第①阶段就显示 0/8，
+ *   而详情阶段卡（按"已确认主产物"判定）却正确显示已完成。两套判据不一致。
+ * 修复：notebook:getAll 后端按"已确认主产物的阶段数"算 stageProgress，
+ *   前端 ykProgress 优先用它（currentStage 下标仅作 fallback）。
+ *
+ * 本脚本守两点：
+ *   1. 后端 handler 确实按 STAGE_PRIMARY_TYPE + confirmed 算 stageProgress（非 currentStage 下标）
+ *   2. 前端 ykProgress 优先读 nb.stageProgress
+ *   + 用真契约跑一遍计数规则（fixture），锁住语义。
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+
+let pass = 0, fail = 0;
+const ok = (m) => { pass++; console.log('  ✓ ' + m); };
+const bad = (m) => { fail++; console.log('  ✗ ' + m); };
+
+console.log('═══ verify-home-progress · 首页进度环防回归 ═══');
+
+// ── 1. 后端 handler 静态断言 ───────────────────────────
+const HANDLER = path.join(__dirname, '..', 'src', 'main', 'ipc', 'notebook.handlers.js');
+const hs = fs.readFileSync(HANDLER, 'utf8');
+const getAllBlock = hs.slice(hs.indexOf("'notebook:getAll'"), hs.indexOf("'notebook:getById'"));
+if (/stageProgress/.test(getAllBlock)) ok('notebook:getAll 返回 stageProgress');
+else bad('notebook:getAll 缺 stageProgress（首页进度环会退回老 bug）');
+if (/STAGE_PRIMARY_TYPE/.test(getAllBlock)) ok('stageProgress 用 STAGE_PRIMARY_TYPE 判主产物');
+else bad('stageProgress 未用 STAGE_PRIMARY_TYPE');
+if (/confirmed\s*===\s*true/.test(getAllBlock)) ok('按 confirmed===true 计已完成阶段');
+else bad('未按 confirmed 计已完成阶段');
+if (/listArtifacts/.test(getAllBlock)) ok('从 listArtifacts 拉真实 artifacts');
+else bad('未拉 artifacts');
+
+// ── 2. 前端 ykProgress 静态断言 ────────────────────────
+const V2 = path.join(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'V2App.jsx');
+const vs = fs.readFileSync(V2, 'utf8');
+const ykBlock = vs.slice(vs.indexOf('function ykProgress'), vs.indexOf('function ykProgress') + 700);
+if (/stageProgress/.test(ykBlock)) ok('ykProgress 优先读 nb.stageProgress');
+else bad('ykProgress 未读 stageProgress（又只看 currentStage 下标 = 老 bug）');
+
+// ── 3. 计数规则行为断言（用真契约）────────────────────
+const { STAGE_ORDER, STAGE_PRIMARY_TYPE } = require('../src/main/v2/contracts');
+if (STAGE_ORDER.length === 8) ok('STAGE_ORDER = 8 阶段'); else bad('STAGE_ORDER 非 8 阶段');
+const isConfirmed = (a) => a && a.confirmed === true
+  && ['confirmed', 'exported', 'review_needed'].includes(String(a.status || ''));
+const countDone = (arts) => STAGE_ORDER.filter((stage) =>
+  arts.some((a) => a.type === STAGE_PRIMARY_TYPE[stage] && isConfirmed(a))).length;
+
+// fixture A：schedule/design/report 三个主产物已确认 → 期望 3
+const fxA = [
+  { type: 'schedule_table', confirmed: true, status: 'confirmed' },
+  { type: 'design_doc', confirmed: true, status: 'exported' },
+  { type: 'implementation_report', confirmed: true, status: 'review_needed' },
+  { type: 'ppt_page_image', confirmed: false, status: 'draft' },   // 非主产物且未确认
+];
+if (countDone(fxA) === 3) ok('fixture A：3 个已确认主产物 → 3/8'); else bad('fixture A 计数错：' + countDone(fxA));
+
+// fixture B：主产物存在但未 confirmed → 期望 0（草稿不算完成）
+const fxB = [{ type: 'schedule_table', confirmed: false, status: 'draft' }];
+if (countDone(fxB) === 0) ok('fixture B：主产物未确认 → 0/8（草稿不算完成）'); else bad('fixture B 计数错：' + countDone(fxB));
+
+// fixture C：全 8 主产物已确认 → 期望 8（与 currentStage 无关）
+const fxC = STAGE_ORDER.map((s) => ({ type: STAGE_PRIMARY_TYPE[s], confirmed: true, status: 'confirmed' }));
+if (countDone(fxC) === 8) ok('fixture C：8 主产物全确认 → 8/8（不受 currentStage 影响）'); else bad('fixture C 计数错：' + countDone(fxC));
+
+console.log(`═══ 结果：${pass}/${pass + fail} 通过 ═══`);
+if (fail > 0) process.exit(1);

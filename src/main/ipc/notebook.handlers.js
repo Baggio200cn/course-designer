@@ -35,12 +35,27 @@ function register(ipcMain, getDeps) {
     }
   });
 
-  // 获取所有笔记本，自动补齐工作区路径
+  // 获取所有笔记本，自动补齐工作区路径 + 首页进度环用的 stageProgress
   ipcMain.handle('notebook:getAll', async () => {
     const { db, ensureNotebookWorkspaceState } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      const notebooks = db.getAllNotebooks().map((nb) => ensureNotebookWorkspaceState(nb));
+      // v4.5.1 首页卡片进度环修复（2026-07-14）：
+      //   旧前端 ykProgress 用 currentStage 下标当"已完成数"——回看早期阶段会把环误归零
+      //   （8 阶段全做完的课，点进第①阶段就显示 0/8）。这里按"已确认主产物的阶段数"算，
+      //   与详情阶段卡同一判据（STAGE_PRIMARY_TYPE + confirmed），单一来源＝contracts（只读）。
+      const { STAGE_ORDER, STAGE_PRIMARY_TYPE } = require('../v2/contracts');
+      const isConfirmed = (a) => a && a.confirmed === true
+        && ['confirmed', 'exported', 'review_needed'].includes(String(a.status || ''));
+      const notebooks = db.getAllNotebooks().map((nb) => {
+        const hydrated = ensureNotebookWorkspaceState(nb);
+        const arts = db.listArtifacts({ notebookId: hydrated.id }) || [];
+        const done = STAGE_ORDER.filter((stage) => {
+          const primaryType = STAGE_PRIMARY_TYPE[stage];
+          return arts.some((a) => a.type === primaryType && isConfirmed(a));
+        }).length;
+        return { ...hydrated, stageProgress: { done, total: STAGE_ORDER.length } };
+      });
       return { success: true, data: notebooks };
     } catch (error) {
       return { success: false, error: error.message };
