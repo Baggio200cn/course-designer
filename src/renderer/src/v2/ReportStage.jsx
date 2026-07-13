@@ -410,20 +410,26 @@ function ReportPreview({ report }) {
 
 /* ─────────────────────────────────────────────────────────
  * 编辑视图（含 AI 区编辑 + 老师手填）
+ *
+ * D9 修复（2026-07-14 老师真测）：SectionTitle / Field 原先定义在 ReportEditor
+ * 函数体内——每次按键重渲染都会生成"新组件类型"，React 视为不同元素而把输入框
+ * 整棵拆掉重建：焦点丢失、中文输入法组词被打断，表现为"AI 提炼区手改没反应"
+ * （下方八·手填区因未包 Field 而幸免，九·反思区同样中招）。
+ * 规则：小组件一律定义在模块级，禁止塞进父组件函数体内。
  * ───────────────────────────────────────────────────────── */
+const SectionTitle = ({ children }) => (
+  <h4 style={{ marginTop: 18, marginBottom: 10, fontSize: 14, color: '#374151', borderLeft: '3px solid #3b82f6', paddingLeft: 10 }}>{children}</h4>
+);
+const Field = ({ label, children, hint }) => (
+  <div style={{ marginBottom: 10 }}>
+    <label style={{ display: 'block', fontSize: 12, color: '#475569', fontWeight: 600, marginBottom: 4 }}>{label}{hint ? <span style={{ color: '#9ca3af', fontWeight: 'normal', marginLeft: 6 }}>{hint}</span> : null}</label>
+    {children}
+  </div>
+);
+
 function ReportEditor({ report, outcomes, reflection, updatePath, updateOutcome, updateReflection }) {
   const obj = report.teachingObjectives || {};
   const kd = report.keyPointsAndDifficulties || {};
-
-  const SectionTitle = ({ children }) => (
-    <h4 style={{ marginTop: 18, marginBottom: 10, fontSize: 14, color: '#374151', borderLeft: '3px solid #3b82f6', paddingLeft: 10 }}>{children}</h4>
-  );
-  const Field = ({ label, children, hint }) => (
-    <div style={{ marginBottom: 10 }}>
-      <label style={{ display: 'block', fontSize: 12, color: '#475569', fontWeight: 600, marginBottom: 4 }}>{label}{hint ? <span style={{ color: '#9ca3af', fontWeight: 'normal', marginLeft: 6 }}>{hint}</span> : null}</label>
-      {children}
-    </div>
-  );
 
   return (
     <div style={{ padding: 8 }}>
