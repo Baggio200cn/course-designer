@@ -48,6 +48,15 @@ else bad('后端缺 lastStageKey');
 if (/lastStageKey/.test(vs)) ok('前端「进行到」用 lastStageKey（不再随 currentStage 倒退）');
 else bad('前端「进行到」未用 lastStageKey');
 
+// ── 2.5 D8 启动竞态防回归（2026-07-14）──────────────────
+// loadNotebookList 必须带失败重试：渲染层赶在 handler/db 就绪前拉列表时，
+// 不允许一次失败就定格"还没有课程"（有课的库看起来像全丢）。
+const lnl = vs.slice(vs.indexOf('const loadNotebookList'), vs.indexOf('const loadNotebookList') + 1200);
+if (/for\s*\(let attempt/.test(lnl) && /getAllNotebooks/.test(lnl)) ok('loadNotebookList 带启动竞态重试循环（D8）');
+else bad('loadNotebookList 无重试——启动竞态会让首页误显示"还没有课程"（D8 回归！）');
+if (/catch/.test(lnl)) ok('loadNotebookList 捕获 invoke 拒绝（handler 未注册场景）');
+else bad('loadNotebookList 未捕获 invoke 拒绝');
+
 // ── 3. 计数规则行为断言（用真契约）────────────────────
 const { STAGE_ORDER, STAGE_PRIMARY_TYPE } = require('../src/main/v2/contracts');
 if (STAGE_ORDER.length === 8) ok('STAGE_ORDER = 8 阶段'); else bad('STAGE_ORDER 非 8 阶段');

@@ -1512,8 +1512,20 @@ export default function V2App() {
   };
 
   const loadNotebookList = async (preserveId = selectedNotebookId || Number(readLocalStorage(STORAGE_KEYS.selectedNotebookId)) || null) => {
-    const response = await api.getAllNotebooks();
-    const list = response?.success ? arr(response.data) : [];
+    // D8 修复（2026-07-14）：启动竞态——渲染层可能赶在主进程 handler/db 就绪前拉列表，
+    //   一旦失败首页就定格"还没有课程"（有课的库看起来像全丢了）。
+    //   改为：失败（invoke 拒绝 / success=false）一律短退避重试；
+    //   成功但为空也再确认 2 次（防"就绪前返回空"），连续为空才接受（真新用户不受影响）。
+    let list = [];
+    for (let attempt = 0; attempt < 15; attempt++) {   // 冷启动最多等 ~6s
+      let response = null;
+      try { response = await api.getAllNotebooks(); } catch { response = null; }
+      if (response?.success) {
+        list = arr(response.data);
+        if (list.length > 0 || attempt >= 2) break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
     setNotebooks(list);
     if (preserveId && list.some((item) => item.id === preserveId)) {
       setSelectedNotebookId(preserveId);
