@@ -437,6 +437,35 @@ export default function ScheduleStage({
         ) : (
           <div className="v2-panel">
             <p className="v2-hint">尚未生成。点上方"生成进度表"开始（需先在右上角"API 配置"里填好 Ark API Key）。</p>
+            {/* D5 修复（2026-07-13 v4.5.0 版本测试）：老师手里已有现成进度表 JSON 时，
+                不必先花 token 生成一份再覆盖——空态直接提供粘贴导入（走既有宽容解析+学时守恒校验保存链） */}
+            <details style={{ marginTop: 10 }}>
+              <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600, color: '#1e40af' }}>
+                📥 已有进度表 JSON？点此直接粘贴导入（不消耗 AI 额度）
+              </summary>
+              <textarea
+                value={scheduleState.jsonText || ''}
+                onChange={(e) => setScheduleState((prev) => ({ ...prev, jsonText: e.target.value }))}
+                rows={12}
+                placeholder='把完整进度表 JSON 粘到这里（{"header":{...},"schedule":[...]...}），点下方"导入并保存"'
+                style={{ width: '100%', marginTop: 8, padding: 10, fontSize: 12, fontFamily: 'Consolas, monospace', border: '1px solid #cbd5e1', borderRadius: 6, boxSizing: 'border-box' }}
+              />
+              <div className="v2-inline-actions" style={{ marginTop: 6 }}>
+                <button
+                  className="v2-btn v2-btn-primary"
+                  disabled={saveBusy || !(scheduleState.jsonText || '').trim()}
+                  onClick={doSaveJson}
+                  title="宽容解析（兼容外部 AI 字段名）→ 学时守恒校验 → 保存为进度表草稿"
+                >{saveBusy ? '⏳ 导入中…' : '📥 导入并保存'}</button>
+              </div>
+              {inlineFeedback ? (
+                <div style={{
+                  marginTop: 6, padding: '8px 12px', borderRadius: 6, fontSize: 13, fontWeight: 600,
+                  background: inlineFeedback.type === 'success' ? '#dcfce7' : inlineFeedback.type === 'error' ? '#fee2e2' : '#dbeafe',
+                  color: inlineFeedback.type === 'success' ? '#166534' : inlineFeedback.type === 'error' ? '#991b1b' : '#1e40af',
+                }}>{inlineFeedback.text}</div>
+              ) : null}
+            </details>
           </div>
         )}
       </div>
@@ -662,10 +691,10 @@ function SchedulePreviewTable({ schedule, onRowEdit, methodPool = [], readonly =
             <tr key={i} style={i % 2 === 0 ? trEvenStyle : trOddStyle}>
               {/* v4.3.3 功能3（老师反馈 2026-05-29）：周次/课次/章节/内容/学时 全部可直接表格内编辑（不再只能 JSON） */}
               <td style={tdCenterStyle}>{onRowEdit
-                ? <input type="number" value={r.week ?? ''} onChange={(e) => onRowEdit(i, 'week', e.target.value === '' ? null : Number(e.target.value))} style={cellNumInputStyle} />
+                ? <input type="number" className="yk-cell-num" value={r.week ?? ''} onChange={(e) => onRowEdit(i, 'week', e.target.value === '' ? null : Number(e.target.value))} style={cellNumInputStyle} />
                 : (r.week ?? '—')}</td>
               <td style={tdCenterStyle}>{onRowEdit
-                ? <input type="number" value={r.session ?? ''} onChange={(e) => onRowEdit(i, 'session', e.target.value === '' ? null : Number(e.target.value))} style={cellNumInputStyle} />
+                ? <input type="number" className="yk-cell-num" value={r.session ?? ''} onChange={(e) => onRowEdit(i, 'session', e.target.value === '' ? null : Number(e.target.value))} style={cellNumInputStyle} />
                 : (r.session ?? '—')}</td>
               {/* 老师反馈(2026-06-01)：章节列像"五、结业篇"这种长文字会穿出单元格盖住内容列。
                   改为允许换行 + 裁切溢出(whiteSpace:normal + wordBreak + overflow:hidden)，字不再穿出。 */}
@@ -678,7 +707,7 @@ function SchedulePreviewTable({ schedule, onRowEdit, methodPool = [], readonly =
                 ? <textarea value={r.content || ''} onChange={(e) => onRowEdit(i, 'content', e.target.value)} rows={2} style={cellTextAreaStyle} placeholder="教学内容" />
                 : <div style={previewClampStyle} title={r.content || ''}>{r.content || '—'}</div>}</td>
               <td style={{ ...tdCenterStyle, fontWeight: 600, color: '#2563eb' }}>{onRowEdit
-                ? <input type="number" value={r.hours ?? ''} onChange={(e) => onRowEdit(i, 'hours', e.target.value === '' ? null : Number(e.target.value))} style={{ ...cellNumInputStyle, color: '#2563eb', fontWeight: 600 }} />
+                ? <input type="number" className="yk-cell-num" value={r.hours ?? ''} onChange={(e) => onRowEdit(i, 'hours', e.target.value === '' ? null : Number(e.target.value))} style={{ ...cellNumInputStyle, color: '#2563eb', fontWeight: 600 }} />
                 : (r.hours ?? '—')}</td>
               {/* 2026-05-17 v4.2.0 Step 1.5：method 列可编辑 + AI 候选 popover */}
               {/* v4.3.3 老师反馈（2026-05-31）：授课方式列收窄至约 8 个字符，消除横向滚动条 */}
@@ -1013,7 +1042,9 @@ const trEvenStyle = { background: '#FFFFFF' };
 const trOddStyle = { background: '#FAFBFC' };
 // v4.3.3 功能3：进度表单元格可编辑输入框样式
 // v4.3.3 老师反馈（2026-05-31）：定宽布局下数字框宽度随列自适应（100% + border-box），不再用固定 px 撑溢出
-const cellNumInputStyle = { width: '100%', maxWidth: 60, padding: '3px 4px', fontSize: 13, textAlign: 'center', border: '1px solid #cbd5e1', borderRadius: 3, background: '#fff', boxSizing: 'border-box' };
+// D2 修复（2026-07-13 v4.5.0 版本测试）：周次/课次/学时列仅 7% 宽，number 输入框的 spinner
+//   把文字空间挤到 0，值"看着是空的"（数据其实在）。去 spinner（配 v2.css .yk-cell-num）+ 收紧内边距。
+const cellNumInputStyle = { width: '100%', maxWidth: 60, minWidth: 26, padding: '3px 2px', fontSize: 13, textAlign: 'center', border: '1px solid #cbd5e1', borderRadius: 3, background: '#fff', boxSizing: 'border-box', MozAppearance: 'textfield' };
 // v4.3.3 老师反馈（2026-05-31）：教学内容框随列宽 100% 自适应、默认 2 行高度（不撑高行），整表紧凑且永不横向滚动
 const cellTextAreaStyle = { width: '100%', minWidth: 0, height: 44, padding: '4px 6px', fontSize: 13, lineHeight: 1.5, border: '1px solid #cbd5e1', borderRadius: 3, background: '#fff', resize: 'vertical', fontFamily: 'inherit', boxSizing: 'border-box' };
 // v4.3.3 老师反馈（2026-05-31 二轮）：只读预览的"教学内容"最多显示 2 行，超出省略号（悬浮 title 看全文），整表整洁

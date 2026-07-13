@@ -87,10 +87,13 @@ function runCases() {
         { week: 2, content: 'B', method: '讲授' },
       ],
     }, { totalHours: 8 });
-    // 默认 4 → 合计 8 → 正好 → 不需要缩放
-    if (r.schedule[0].hours === 4 && r.schedule[1].hours === 4) {
-      pass('⑤ AI 无 hours 字段 → 默认 4 学时/行');
-    } else fail('⑤', JSON.stringify(r.schedule));
+    // 断言修正（2026-07-13 D1 顺手发现）：原断言"默认 4 学时/行"对应的 `|| 4` 兜底
+    //   已被 T7/H14 反硬编码删除，本条早已失效但脚本不在 gate 里没被发现。
+    //   现行为：无 hours 的行保持 0，由学时守恒兜底把差额吸收到末行——断言只锁"合计守恒"。
+    const sum5 = r.schedule.reduce((s, x) => s + (Number(x.hours) || 0), 0);
+    if (Math.abs(sum5 - 8) < 0.01) {
+      pass(`⑤ AI 无 hours 字段 → 不默认兜底（H14），守恒吸收后合计 ${sum5}`);
+    } else fail('⑤', JSON.stringify(r.schedule.map((x) => x.hours)));
   }
 
   // ⑥ 36 学时课程：合理行数
@@ -107,6 +110,100 @@ function runCases() {
     if (r.schedule.length === 18 && sum === 36) {
       pass('⑥ 36 学时 → 18 行 × 2 学时 = 36（精准守恒）');
     } else fail('⑥', `rows=${r.schedule.length} sum=${sum}`);
+  }
+
+  // ⑦⑧⑨ D1 防回归（2026-07-13 v4.5.0 版本测试）：老师手输路径 strictHours 学时冲突必须拒存
+  {
+    // ⑦ strict 模式：合计 11 ≠ 表头 10 → 必须 throw HOURS_CONFLICT（不许静默缩放）
+    let threw = null;
+    try {
+      normalizeSchedule({
+        header: { totalHours: 10 },
+        schedule: [
+          { week: 1, session: 1, content: 'A', hours: 2, method: '讲授' },
+          { week: 2, session: 2, content: 'B', hours: 2, method: '讲授' },
+          { week: 3, session: 3, content: 'C', hours: 3, method: '讲授' },
+          { week: 4, session: 4, content: 'D', hours: 2, method: '讲授' },
+          { week: 5, session: 5, content: 'E', hours: 2, method: '讲授' },
+        ],
+      }, { totalHours: 10, strictHours: true });
+    } catch (e) { threw = e; }
+    if (threw && threw.code === 'HOURS_CONFLICT' && /11/.test(threw.message) && /10/.test(threw.message)
+      && Array.isArray(threw.detail?.rowHours) && threw.detail.rowHours[2] === 3) {
+      pass('⑦ D1·strict 模式学时冲突 → 拒存（HOURS_CONFLICT，含行明细）');
+    } else fail('⑦', threw ? `${threw.code}/${threw.message}` : '未抛错（静默改数回归！）');
+  }
+  {
+    // ⑧ strict 模式：合计 = 表头 → 正常通过，学时原样保留
+    const r = normalizeSchedule({
+      header: { totalHours: 10 },
+      schedule: Array.from({ length: 5 }, (_, i) => ({
+        week: i + 1, session: i + 1, content: `L${i + 1}`, hours: 2, method: '讲授',
+      })),
+    }, { totalHours: 10, strictHours: true });
+    const hoursOk = r.schedule.every((x) => x.hours === 2);
+    if (r.schedule.length === 5 && hoursOk) pass('⑧ D1·strict 模式守恒达标 → 正常保存，学时原样');
+    else fail('⑧', JSON.stringify(r.schedule.map((x) => x.hours)));
+  }
+  {
+    // ⑨ 非 strict（AI 清洗路径）：冲突仍走缩放（老行为保留，不误伤生成链）
+    const r = normalizeSchedule({
+      header: { totalHours: 10 },
+      schedule: [
+        { week: 1, content: 'A', hours: 2, method: '讲授' },
+        { week: 2, content: 'B', hours: 2, method: '讲授' },
+        { week: 3, content: 'C', hours: 3, method: '讲授' },
+        { week: 4, content: 'D', hours: 2, method: '讲授' },
+        { week: 5, content: 'E', hours: 2, method: '讲授' },
+      ],
+    }, { totalHours: 10 });
+    const sum = r.schedule.reduce((s, x) => s + x.hours, 0);
+    if (Math.abs(sum - 10) < 0.01) pass('⑨ D1·AI 清洗路径（非 strict）→ 缩放行为保留');
+    else fail('⑨', `sum=${sum}`);
+  }
+  {
+    // ⑩ normalizeFromUserEdit 必须走 strict（防有人把 strictHours 从用户路径摘掉）
+    let threw = null;
+    try {
+      scheduleSvc.normalizeFromUserEdit({
+        header: { totalHours: 10 },
+        schedule: [
+          { week: 1, session: 1, content: 'A', hours: 5, method: '讲授' },
+          { week: 2, session: 2, content: 'B', hours: 6, method: '讲授' },
+        ],
+      }, { totalHours: 10 });
+    } catch (e) { threw = e; }
+    if (threw && threw.code === 'HOURS_CONFLICT') pass('⑩ D1·normalizeFromUserEdit 强制 strict（接线防拆）');
+    else fail('⑩', threw ? String(threw.message) : '未抛错');
+  }
+
+  {
+    // ⑪ D3 防回归：AI 路径编造拆分"理论4+实训4+考核2"（恰好=总学时10）→ 必须按真实行派生覆盖
+    //    行全为"理论讲授"→ 派生应为 理论10/实训0/考核0，且覆盖记入编造审计
+    const r = normalizeSchedule({
+      header: { totalHours: 10, theoryHours: 4, practiceHours: 4, examHours: 2 },
+      schedule: Array.from({ length: 5 }, (_, i) => ({
+        week: i + 1, session: i + 1, content: `理论内容 ${i + 1}`, hours: 2, method: '理论讲授',
+      })),
+    }, { totalHours: 10 });
+    const h = r.header;
+    const audited = (r._fabricationAudit?.corrections || []).some((c) => c.field === 'examHours');
+    if (h.theoryHours === 10 && h.practiceHours === 0 && h.examHours === 0 && audited) {
+      pass('⑪ D3·AI 编造拆分(4+4+2=10) → 按真实行派生(10/0/0) + 记入编造审计');
+    } else fail('⑪', `理论${h.theoryHours}/实训${h.practiceHours}/考核${h.examHours} audited=${audited}`);
+  }
+  {
+    // ⑫ D3 边界：strict（老师手输）路径拆分和=总学时 → 尊重老师拆分不派生
+    const r = normalizeSchedule({
+      header: { totalHours: 10, theoryHours: 5, practiceHours: 5, examHours: 0 },
+      schedule: Array.from({ length: 5 }, (_, i) => ({
+        week: i + 1, session: i + 1, content: `内容 ${i + 1}`, hours: 2, method: '理论讲授',
+      })),
+    }, { totalHours: 10, strictHours: true });
+    const h = r.header;
+    if (h.theoryHours === 5 && h.practiceHours === 5 && h.examHours === 0) {
+      pass('⑫ D3·老师手输拆分(5+5+0=10) → 原样尊重不派生');
+    } else fail('⑫', `理论${h.theoryHours}/实训${h.practiceHours}/考核${h.examHours}`);
   }
 
   const passed = cases.filter((c) => c.ok).length;

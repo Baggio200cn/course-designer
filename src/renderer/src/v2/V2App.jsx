@@ -2940,7 +2940,8 @@ export default function V2App() {
           `  3. 数字值不要加引号\n` +
           `  4. 数组/对象末项后不要留逗号`
         );
-        return;
+        // D1 配套修复（2026-07-13）：失败必须抛错——此前 return 后 doSaveJson 仍弹"✅ 已保存"（假成功）
+        throw new Error('JSON 格式错误，未保存');
       }
       payload = validate.data;
       if (validate.repaired) {
@@ -2955,7 +2956,12 @@ export default function V2App() {
       }
     }
     const res = await api.saveScheduleV2({ notebookId: selectedNotebookId, artifactId: state.artifactId, schedule: payload });
-    if (!res?.success) { window.alert(`保存失败：${res?.error || '未知'}`); return; }
+    if (!res?.success) {
+      // D1 修复（2026-07-13）：保存失败（含学时冲突拒存）必须抛错让 doSaveJson 显示红条；
+      //   此前 alert 后正常返回 → 上层照样弹"✅ 已保存"（假成功）。
+      setAssistantStatus(`❌ ${res?.error || '保存失败'}`);
+      throw new Error(res?.error || '保存失败');
+    }
     // 服务端会回写 normalize 后的 schedule，前端同步更新（防止老师误删字段后下游崩）
     const finalSchedule = res.data?.schedule || payload;
     // 合并 audit：validate 阶段的 + 服务端 normalize 阶段的
@@ -3677,8 +3683,14 @@ export default function V2App() {
     setShowCreate(false);
     setCreateForm(NOTEBOOK_FORM);
     setResearchResult(null);
-    const nextId = await loadNotebookList(response.data?.id);
-    if (nextId) setSelectedNotebookId(nextId);
+    // D4 修复（2026-07-13 v4.5.0 版本测试）：创建后工作区仍停留在上一门课。
+    //   双保险：id 强转 Number（防 string/number 严格比较落空）+ 显式重载上下文（幂等），
+    //   不再只依赖 selectedNotebookId 变更的 effect。
+    const nextId = await loadNotebookList(Number(response.data?.id) || null);
+    if (nextId) {
+      setSelectedNotebookId(nextId);
+      await loadNotebookContext(nextId);
+    }
   };
 
   // AI 课程研究建议：根据当前表单信息生成软件/岗位/课程标准等参考

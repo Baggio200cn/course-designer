@@ -3675,3 +3675,8 @@ textarea, input, select {
   background: var(--yk-cyan-soft); border: 1px solid #bfe3f4;
   border-radius: 9px; padding: 11px 14px; margin-top: 16px;
 }
+
+/* ── D2 修复（2026-07-13）：进度表编辑窄列数字框去 spinner，值不再被挤没 ── */
+.yk-cell-num::-webkit-outer-spin-button,
+.yk-cell-num::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.yk-cell-num { -moz-appearance: textfield; }

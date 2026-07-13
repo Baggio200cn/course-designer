@@ -582,6 +582,26 @@ class DatabaseManager {
   }
 
   // ──────────────────────────────────────────────────────
+  //  D7 修复（2026-07-13 v4.5.0 版本测试）：一步到位确认 helper
+  // ──────────────────────────────────────────────────────
+  /**
+   * 把 artifact 置为"契约认可的已确认态"。
+   *
+   * 背景：contracts.isArtifactConfirmed 要求 confirmed===true **且**
+   *   status∈{confirmed,exported,review_needed} 双字段同时满足。
+   *   外部集成方（批量脚本 / 未来 Web 版后端）只写 confirmed:true 而漏 status，
+   *   会得到"看似已确认但工作流不解锁"的不一致态（v4.5.0 版本测试 D7 实测踩中）。
+   *   统一走本 helper，双字段一次写齐。
+   */
+  markArtifactConfirmed(artifactId) {
+    return this.updateArtifact(artifactId, {
+      confirmed: true,
+      status: 'confirmed',
+      confirmedAt: new Date().toISOString(),
+    });
+  }
+
+  // ──────────────────────────────────────────────────────
   //  Phase-6 M2.1：用户保护锁（lockedByUser）helper
   // ──────────────────────────────────────────────────────
   /**

@@ -182,6 +182,10 @@ function register(ipcMain, getDeps) {
       };
     } catch (error) {
       console.error('[v2:saveSchedule] 异常：', error);
+      // D1 修复（2026-07-13）：学时冲突拒存——带结构化明细回前端（供标红对应行）
+      if (error.code === 'HOURS_CONFLICT') {
+        return { success: false, error: error.message, hoursConflict: error.detail };
+      }
       return { success: false, error: error.message };
     }
   });

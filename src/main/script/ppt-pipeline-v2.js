@@ -485,6 +485,35 @@ const HOLLOW_ESCALATION_NOTE = [
   `- 有素材切片时每条须能在切片中找到依据；全图氛围页也一样——图只管氛围，要点不能少。`,
 ].join('\n');
 
+// D6 修复（2026-07-13 v4.5.0 版本测试）：限流感知退避。
+//   批量场景持续调用会把限流窗口耗尽，此前页详情撞 burst 后立即走兜底空页——
+//   一个 L3 课件尾部 4 页连续兜底、被导出门禁两次拦截。改为：识别 burst 类错误时
+//   退避 30s×n 再试（至多 3 次），非限流错误不重试（保持快速失败）。退避期间响应秒停。
+const BURST_ERROR_RE = /burst|繁忙|slow down|rate limit|429|protection|系统已自动重试|TIMEOUT|超时/i;
+const BURST_BACKOFFS_MS = [30000, 60000, 120000];
+async function callWithBurstBackoff(fn, label) {
+  let lastErr = null;
+  for (let attempt = 0; attempt <= BURST_BACKOFFS_MS.length; attempt++) {
+    if (attempt > 0) {
+      const wait = BURST_BACKOFFS_MS[attempt - 1];
+      console.warn(`[ppt-pipeline-v2] ${label} 撞限流（${String(lastErr && lastErr.message).slice(0, 50)}），退避 ${wait / 1000}s 后第 ${attempt} 次重试`);
+      const step = 1000;
+      for (let waited = 0; waited < wait; waited += step) {
+        if (isGenerationCancelled()) throw makeCancelledError();
+        await new Promise((r) => setTimeout(r, step));
+      }
+    }
+    try {
+      return await fn();
+    } catch (e) {
+      if (e && e.code === 'GENERATION_CANCELLED') throw e;
+      if (!BURST_ERROR_RE.test(String(e && e.message))) throw e;   // 非限流错误：快速失败走原兜底
+      lastErr = e;
+    }
+  }
+  throw lastErr;
+}
+
 async function generateOnePageDetail({
   aiClient,
   page,                    // { pageType, title, sourceSection, sourceDesignSection }
@@ -779,26 +808,27 @@ async function generatePptPlanV2(params) {
     // 秒停：已取消则不再发起本页生成，快速失败（后面整体抛 CANCELLED 中止整节）
     if (isGenerationCancelled()) throw makeCancelledError();
     try {
-      let detail = await generateOnePageDetail({
+      // D6：撞限流不再立即兜底——退避重试（callWithBurstBackoff）
+      let detail = await callWithBurstBackoff(() => generateOnePageDetail({
         aiClient, page,
         sectionExcerpt: excerpt,
         courseName, totalHours, courseContext,
         mainAccentColor,
         lessonTopic: String(lessonMeta?.topic || ''),   // G7 反漂移：每页都知道本讲讲什么
-      });
+      }), `第 ${idx + 1} 页详情`);
       // rubric-ppt P2：产出后就地质检——空心页带升级指令重试 1 次，仍空心则标记 _hollow
       //   计入 failedCount（批量质量隔离标"需重试"，导出门禁 checkEchoPages 二道拦截）。
       if (isHollowDetail(page, detail)) {
         console.warn(`[ppt-pipeline-v2] 第 ${idx + 1} 页「${page.title}」空心（实质要点<2），升级指令重试 1 次`);
         if (isGenerationCancelled()) throw makeCancelledError();
-        detail = await generateOnePageDetail({
+        detail = await callWithBurstBackoff(() => generateOnePageDetail({
           aiClient, page,
           sectionExcerpt: excerpt,
           courseName, totalHours, courseContext,
           mainAccentColor,
           escalationNote: HOLLOW_ESCALATION_NOTE,
           lessonTopic: String(lessonMeta?.topic || ''),
-        });
+        }), `第 ${idx + 1} 页空心重试`);
         if (isHollowDetail(page, detail)) {
           detail._hollow = true;
           console.warn(`[ppt-pipeline-v2] 第 ${idx + 1} 页重试后仍空心，标记 _hollow（不静默交付）`);

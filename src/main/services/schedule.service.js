@@ -163,7 +163,8 @@ function tolerantParseSchedule(rawText) {
 function normalizeFromUserEdit(rawObj, ctx = {}) {
   // 2026-05-15 v4.1.3：先做 alias 归一化（防止外部 AI 命名）
   const aliasResult = aliasResolver.importWithAliases(rawObj || {});
-  const normalized = normalizeSchedule(aliasResult.data, ctx);
+  // D1 修复（2026-07-13）：老师手输/手改路径强制 strictHours——学时冲突显式报错，禁止静默缩放
+  const normalized = normalizeSchedule(aliasResult.data, { ...ctx, strictHours: true });
   // 把 import 审计也附在结果上
   if (aliasResult.aliasesUsed.length > 0 || aliasResult.warnings.length > 0) {
     normalized._importAudit = {
@@ -290,8 +291,25 @@ function normalizeSchedule(parsed, ctx = {}) {
   const computedTotalHours = schedule.reduce((s, r) => s + (Number(r.hours) || 0), 0);
   const targetTotalHours = Number(totalHours) || 0;
   const hoursMismatch = targetTotalHours > 0 && Math.abs(computedTotalHours - targetTotalHours) > 0.01;
+  if (hoursMismatch && schedule.length > 0 && ctx.strictHours) {
+    // D1 修复（2026-07-13 v4.5.0 版本测试）：老师手输/手改路径（saveSchedule→normalizeFromUserEdit）
+    //   学时冲突必须显式报错拒存——此前走下面的比例缩放，把老师填的 3 静默改成 2.5（违背 H14 精神）。
+    //   比例缩放只保留给 AI 生成输出的清洗路径（ctx.strictHours 未置位）。
+    const rowDesc = schedule.map((r, i) => `第${i + 1}行=${Number(r.hours) || 0}`).join('、');
+    const err = new Error(
+      `学时冲突：明细合计 ${computedTotalHours} 学时 ≠ 表头总学时 ${targetTotalHours}（${rowDesc}）。` +
+      `请修改对应行或表头后再保存——系统不会自动改你填的学时。`
+    );
+    err.code = 'HOURS_CONFLICT';
+    err.detail = {
+      computedTotalHours,
+      targetTotalHours,
+      rowHours: schedule.map((r) => Number(r.hours) || 0),
+    };
+    throw err;
+  }
   if (hoursMismatch && schedule.length > 0) {
-    // 学时不守恒——按比例缩放（保住总学时一致），并打 warning
+    // 学时不守恒——按比例缩放（保住总学时一致），并打 warning（仅 AI 输出清洗路径）
     const ratio = targetTotalHours / computedTotalHours;
     schedule = schedule.map((r) => ({
       ...r,
@@ -316,7 +334,13 @@ function normalizeSchedule(parsed, ctx = {}) {
   let reconPractice = practiceHours;
   let reconExam = examHours;
   const _breakdownSum = reconTheory + reconPractice + reconExam;
-  if (totalHours > 0 && Math.abs(_breakdownSum - totalHours) > 0.01) {
+  // D3 修复（2026-07-13 v4.5.0 版本测试）：AI 生成路径（非 strictHours）**一律**按真实行派生拆分——
+  //   此前只在"和≠总学时"才派生，AI 编 理论4+实训4+考核2（恰好=10）就漏过，考核凭空多 2 学时。
+  //   老师手输路径（strictHours，header 即老师输入）保留原兜底：和不等才派生。
+  const _splitCorrections = [];
+  const _mustDerive = totalHours > 0 && schedule.length > 0
+    && (!ctx.strictHours || Math.abs(_breakdownSum - totalHours) > 0.01);
+  if (_mustDerive) {
     const _h = (r) => Number(r.hours) || 0;
     const _txt = (r) => `${r?.content || ''} ${r?.method || ''} ${r?.chapterSub || ''} ${r?.chapter || ''}`;
     const _isExam = (r) => /考核|考试|期末|结业|测评|答辩|路演|互评|验收|检测|成果评价/.test(_txt(r));
@@ -326,7 +350,14 @@ function normalizeSchedule(parsed, ctx = {}) {
     reconExam = Math.min(_examRows, totalHours);
     reconPractice = Math.min(_practiceRows, totalHours - reconExam);
     reconTheory = Math.max(0, totalHours - reconPractice - reconExam);
-    console.warn(`[schedule.service] 学时拆分 理论${theoryHours}/实训${practiceHours}/考核${examHours}（和=${_breakdownSum}）≠ 总学时 ${totalHours}，已按真实行派生为 理论${reconTheory}/实训${reconPractice}/考核${reconExam}（和=${reconTheory + reconPractice + reconExam}）`);
+    // D3：AI 给的拆分与真实行派生不一致 → 记进编造审计（此前守卫对这三个字段无感知，报"0 处"）
+    [['theoryHours', theoryHours, reconTheory], ['practiceHours', practiceHours, reconPractice], ['examHours', examHours, reconExam]]
+      .forEach(([f, aiVal, derived]) => {
+        if (Math.abs(Number(aiVal) - derived) > 0.01) {
+          _splitCorrections.push({ field: f, aiValue: String(aiVal), correctedTo: String(derived) });
+        }
+      });
+    console.warn(`[schedule.service] 学时拆分 理论${theoryHours}/实训${practiceHours}/考核${examHours}（和=${_breakdownSum}）→ 按真实行派生为 理论${reconTheory}/实训${reconPractice}/考核${reconExam}（总学时 ${totalHours}）`);
   }
 
   // 2026-05-15 老师反馈 4.3 加固：反编造断言
@@ -334,7 +365,7 @@ function normalizeSchedule(parsed, ctx = {}) {
   //     掩盖老师真实输入。修法：**输入非空时强制覆盖 AI 输出**（assertion guard）。
   // 2026-05-15 P2-6 加固：把"AI 编了什么、被强制覆盖了什么"收集成 audit 数组返回，
   //   供前端绿色提示条显示"系统已修正 AI 编造的 X 字段"。
-  const fabricationCorrections = [];
+  const fabricationCorrections = [..._splitCorrections];   // D3：学时拆分覆盖并入编造审计
   const safeUserField = (fieldName, ctxVal, aiVal, fallback = '') => {
     const ctxClean = String(ctxVal || '').trim();
     const aiClean = String(aiVal || '').trim();
@@ -384,7 +415,7 @@ function normalizeSchedule(parsed, ctx = {}) {
       status: fabricationCorrections.length > 0 ? 'corrected' : 'no_corrections_needed',
       corrections: fabricationCorrections,
       count: fabricationCorrections.length,
-      checkedFields: ['courseName', 'teacher', 'school', 'department', 'semester', 'className', 'textbook'],
+      checkedFields: ['courseName', 'teacher', 'school', 'department', 'semester', 'className', 'textbook', 'theoryHours', 'practiceHours', 'examHours'],   // D3：拆分三字段纳入守卫
       auditedAt: new Date().toISOString(),
     },
     objective: String(safe.objective || '').trim(),

@@ -224,6 +224,34 @@ test('index.js 内联 migration scan 旧代码已移除', () => {
   assert(offending.length === 0, `index.js 仍含内联 migration 扫描代码：${offending.join(' | ')}`);
 });
 
+// ── 7. D7 防回归（2026-07-13 v4.5.0 版本测试）：confirmed 双字段语义 ─────────
+console.log('\n【7】D7·markArtifactConfirmed（confirmed 双字段一步写齐）');
+test('db.markArtifactConfirmed 一步写齐 confirmed+status', () => {
+  const DatabaseManager = require(path.resolve(__dirname, '..', 'src', 'main', 'database', 'db-simple.js'));
+  const db = new DatabaseManager();
+  const tmpDb7 = path.join(os.tmpdir(), `d7-confirm-test-${Date.now()}.json`);
+  fs.writeFileSync(tmpDb7, JSON.stringify({
+    notebooks: [{ id: 1, name: 'T' }],
+    artifacts: [{ id: 900, notebookId: 1, type: 'quiz_set', stage: 'quiz', content: {}, status: 'generated', confirmed: false }],
+    workflowStates: [],
+  }), 'utf8');
+  db.dbPath = tmpDb7;
+  assert(typeof db.markArtifactConfirmed === 'function', 'markArtifactConfirmed 不存在');
+  const a = db.markArtifactConfirmed(900);
+  assert(a.confirmed === true, 'confirmed 未置 true');
+  assert(a.status === 'confirmed', `status 应为 confirmed，实际 ${a.status}`);
+  try { fs.unlinkSync(tmpDb7); } catch (_) {}
+});
+test('契约语义防松动：confirmed=true 但 status=generated 不得视为已确认', () => {
+  const contracts = require(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'contracts.js'));
+  const unlocked = contracts.computeUnlockedStages([
+    { id: 1, type: 'schedule_table', stage: 'schedule', confirmed: true, status: 'confirmed' },
+    { id: 2, type: 'design_doc', stage: 'design', confirmed: true, status: 'generated' },
+  ]);
+  assert(unlocked.includes('design'), 'design 应解锁（schedule 已确认）');
+  assert(!unlocked.includes('ppt'), 'status=generated 不该被当成已确认（D7 双字段语义）');
+});
+
 // 清理临时文件
 try { fs.unlinkSync(tmpDb); } catch (_) {}
 
