@@ -314,6 +314,20 @@ export default function ReportStage({
 /* ─────────────────────────────────────────────────────────
  * 文字预览（只读，给老师快速浏览整体）
  * ───────────────────────────────────────────────────────── */
+// D9 同族清理（2026-07-14）：Section/List 原在 ReportPreview 函数体内定义。
+// 预览区只读、暂无输入框，尚未造成打字 bug，但同一反模式（每次渲染生成新组件类型
+// → 子树重挂载）——一并提升到模块级，与 SectionTitle/Field 同规矩。
+const Section = ({ title, children }) => (
+  <div style={{ marginBottom: 18 }}>
+    <h4 style={{ fontSize: 14, color: '#374151', borderLeft: '3px solid #3b82f6', paddingLeft: 10, marginBottom: 8 }}>{title}</h4>
+    <div style={{ paddingLeft: 13, fontSize: 13, lineHeight: 1.7, color: '#475569' }}>{children}</div>
+  </div>
+);
+const List = ({ items, ordered }) => arr(items).length === 0
+  ? <p style={{ color: '#9ca3af', fontStyle: 'italic' }}>（未填）</p>
+  : ordered ? <ol style={{ paddingLeft: 18 }}>{arr(items).map((x, i) => <li key={i}>{x}</li>)}</ol>
+            : <ul style={{ paddingLeft: 18 }}>{arr(items).map((x, i) => <li key={i}>{x}</li>)}</ul>;
+
 function ReportPreview({ report }) {
   const obj = report.teachingObjectives || {};
   const kd = report.keyPointsAndDifficulties || {};
@@ -321,17 +335,6 @@ function ReportPreview({ report }) {
   const info = report.informatization || {};
   const outcomes = report.implementationOutcomes || {};
   const refl = report.reflectionAndImprovement || {};
-
-  const Section = ({ title, children }) => (
-    <div style={{ marginBottom: 18 }}>
-      <h4 style={{ fontSize: 14, color: '#374151', borderLeft: '3px solid #3b82f6', paddingLeft: 10, marginBottom: 8 }}>{title}</h4>
-      <div style={{ paddingLeft: 13, fontSize: 13, lineHeight: 1.7, color: '#475569' }}>{children}</div>
-    </div>
-  );
-  const List = ({ items, ordered }) => arr(items).length === 0
-    ? <p style={{ color: '#9ca3af', fontStyle: 'italic' }}>（未填）</p>
-    : ordered ? <ol style={{ paddingLeft: 18 }}>{arr(items).map((x, i) => <li key={i}>{x}</li>)}</ol>
-              : <ul style={{ paddingLeft: 18 }}>{arr(items).map((x, i) => <li key={i}>{x}</li>)}</ul>;
 
   return (
     <div style={{ padding: 8 }}>
