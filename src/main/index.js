@@ -1,4 +1,13 @@
 ﻿const { app, BrowserWindow, Menu, ipcMain, dialog, shell, protocol, net } = require('electron');
+
+// v4.5.1 白屏防御（2026-07-14）：禁用 GPU 硬件合成。
+//   根因：窗口最大化时渲染进程崩溃 → Chromium 着色器/GPU 缓存被写坏 →
+//         之后每次启动 DOM 排版正常但合成器不上色，永久白屏，老师无自助恢复途径。
+//   职校常见老旧 Intel 核显 + 老驱动最易命中。本工具是文本/文档类，不吃 GPU 加速，
+//   关掉合成走软件光栅化 → 没有着色器缓存可损坏，代价可忽略。
+//   ⚠️ 必须在 app ready 之前调用，否则无效。禁止挪到 whenReady 里。
+app.disableHardwareAcceleration();
+
 const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
