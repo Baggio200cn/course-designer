@@ -1379,7 +1379,7 @@ function createWindow() {
   Menu.setApplicationMenu(null);
 
   mainWindow = new BrowserWindow({
-    title: '驭课 Agent v4.5.1',   // v4.5.0 运营版 UI（含开场屏 + 缰绳环标识 + app 内帮助中心）
+    title: '驭课 Agent v4.5.2',   // v4.5.0 运营版 UI（含开场屏 + 缰绳环标识 + app 内帮助中心）
     width: 1400,
     height: 900,
     minWidth: 1200,

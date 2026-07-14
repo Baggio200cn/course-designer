@@ -11,7 +11,7 @@
 'use strict';
 import React, { useState } from 'react';
 
-export const APP_VER = 'v4.5.1';
+export const APP_VER = 'v4.5.2';
 
 const TABS = [
   { key: 'start', icon: '🚀', label: '快速上手' },

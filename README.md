@@ -2,7 +2,7 @@
 
 > **职业教育 8 阶段课程开发 Workflow Agent** — Electron + React + JSON DB + 火山引擎（豆包）API
 >
-> 当前版本：**v4.5.1**（真机版本测试七缺陷全清 + 启动期硬化）
+> 当前版本：**v4.5.2**（v4.5.1 全部修复 + 老师首用四缺陷 D8/D8b/D9 收口）
 > 最后更新：2026-07-14
 
 ---
@@ -17,12 +17,12 @@
 
 | 项 | 详情 |
 |---|---|
-| 版本 | **v4.5.1** · 运营版 UI + 真机测试收口 + 启动期硬化 |
+| 版本 | **v4.5.2** · 运营版 UI + 真机测试收口 + 启动期硬化 + 首用缺陷收口 |
 | 工作流 | **8 阶段**（schedule → design → ppt → lecture → quiz → homework → video → report）|
 | 质量门禁 | **7 套 348 条断言全过**：合约 35 + 工作流集成 231 + 数据迁移 21 + 导出物语义 32 + 学时守恒 12 + 启动硬化 6 + 首页进度 11 |
 | 三层验收 | L1 verify:gate（静态断言）+ L2 verify-delivery-gate（交付门禁）+ L3 AI-as-judge（语义评审）|
 | 夜跑自测 | 差距引擎每日 12:30 定时自考（10 道考卷轮转）+ 晨报 |
-| 当前安装包 | `dist/驭课Agent-v4.5.1-setup.exe`（**2026-07-14 打包**，334MB）|
+| 当前安装包 | `dist/驭课Agent-v4.5.2-setup.exe`（**2026-07-14 打包**，334MB）|
 
 ---
 
@@ -128,7 +128,7 @@
 
 最关键 3 步（app 内「❓ 帮助」有完整中文指南）：
 
-1. **下载** `驭课Agent-v4.5.1-setup.exe` → 双击安装
+1. **下载** `驭课Agent-v4.5.2-setup.exe` → 双击安装
 2. **配置 API**：顶栏 "API 配置" → 至少填火山引擎 Key + 文本类 Endpoint（图片/视频/声音复刻按需再填）
 3. **新建教学进度表** → 上传你的课程进度表 Word（或空白开始）→ 走 8 阶段
 
@@ -142,7 +142,7 @@ npm install
 # 开发模式（vite + electron 一键启动）
 npm run dev
 
-# 生产构建（vite build → electron-builder → dist/驭课Agent-v4.5.1-setup.exe）
+# 生产构建（vite build → electron-builder → dist/驭课Agent-v4.5.2-setup.exe）
 npm run build
 
 # 完整发版门禁（gate + build，发版前跑这个）
@@ -211,7 +211,7 @@ course-designer/
 │       ├── icon.ico                       ← 多尺寸 ICO（含 16/24/32/48/64/128/256）
 │       └── icon.png                       ← 1024×1024 PNG（窗口/任务栏）
 ├── dist/
-│   └── 驭课Agent-v4.5.1-setup.exe         ← 一键安装程序（~334 MB）
+│   └── 驭课Agent-v4.5.2-setup.exe         ← 一键安装程序（~334 MB）
 ├── prompts/                               ← AI Prompt 文件（H5 必须在这）
 ├── scripts/
 │   ├── verify-contracts-v8.js
@@ -318,7 +318,8 @@ course-designer/
 
 | 版本 | 日期 | 关键改动 |
 |---|---|---|
-| **v4.5.1** | 2026-07-14 | **真机版本测试 D1-D7 七缺陷全清**（学时守恒拒存 / 限流退避 / 空态导入等）+ 启动硬化（白屏防御 + 单实例锁）+ 首页进度环修复 + app 内帮助中心 |
+| **v4.5.2** | 2026-07-14 | 老师首用四缺陷收口：D8 首页启动竞态重试 + D8b 单课隔离/wx 建库/诊断日志 + D9 报告编辑打字修复（全阶段编辑器真机探针 8/8）|
+| v4.5.1 | 2026-07-14 | **真机版本测试 D1-D7 七缺陷全清**（学时守恒拒存 / 限流退避 / 空态导入等）+ 启动硬化（白屏防御 + 单实例锁）+ 首页进度环修复 + app 内帮助中心 |
 | v4.5.0 | 2026-07-09 | 提示词优化轮第一枪（空心页 9→0）+ 测试第一轮四判据收官 + 声音复刻 |
 | v4.4.0 | 2026-07-04 | 运营版 UI 一期（开场屏 + 缰绳环标识 + 卡片墙）+ 差距引擎夜跑 + eval 考卷 10/10 + L3 AI-as-judge |
 | v4.3.3 Codex审计R1 | 2026-05-30 | **Bug1 真根因** createArtifact 存 metadata + 统一多来源节次解析（quiz/homework/report 防串课）+ migration 005 回填 + 进度表输入边界 + 讲稿分段朗读 |
@@ -350,4 +351,4 @@ course-designer/
 ---
 
 > 📚 治理结构：[`CLAUDE.md`](CLAUDE.md) + [`.claude/README.md`](.claude/README.md)
-> 📦 当前安装包：[`dist/驭课Agent-v4.5.1-setup.exe`](dist/) · 334 MB · 2026-07-14
+> 📦 当前安装包：[`dist/驭课Agent-v4.5.2-setup.exe`](dist/) · 334 MB · 2026-07-14
