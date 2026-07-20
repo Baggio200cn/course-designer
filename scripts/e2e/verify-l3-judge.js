@@ -14,6 +14,14 @@ const { judgePptLesson } = R('src/main/services/l3-judge.service');
 
 const API_KEY = '3cfb5c8c-4c94-43f7-895d-ec89fdb228cc';
 const TEXT_EP = 'ep-20260429110329-cgh4p';
+// 判官去亲缘（范式审查 P1）：校准必须打在"实际在用的评审端点"上——
+// 与 gap-engine 同一份配置；缺失 → 回落生成端点（同源，与历史行为一致）
+const JUDGE_EP = (() => {
+  try {
+    const v = fs.readFileSync(path.resolve(__dirname, '../../.claude/autopilot/judge-endpoint.txt'), 'utf8').trim();
+    return /^ep-[\w-]+$/.test(v) ? v : TEXT_EP;
+  } catch (_) { return TEXT_EP; }
+})();
 const DB_PATH = 'C:/Users/Zhaol/AppData/Roaming/驭课 Agent/course-designer-data.json';
 const NB = 1781286944209, LESSON = 1;
 const OUT = path.resolve(__dirname, '.l3-judge-out');
@@ -57,9 +65,13 @@ function teacherQualityPages(nextTopic) {
   const a1Art = getArt('ppt_outline', LESSON);
   const a1c = typeof a1Art.content === 'string' ? JSON.parse(a1Art.content) : a1Art.content;
   const a1Pages = Array.isArray(a1c) ? a1c : (a1c.pages || []);
-  const r6Pages = JSON.parse(fs.readFileSync(path.resolve(__dirname, '.r2-ppt-out/pages.json'), 'utf8'));
+  // 样本 C 冻结版（2026-07-21 修）：原读 .r2-ppt-out/pages.json（共享输出目录），
+  // R8 验证重跑管线时被修好后的产物覆写（07-04 02:02）→ 断言 C 从此在考一道
+  // 内容已被换掉的题。校准样本必须冻结——G7 漂移收尾页按台账记录形态重建。
+  const r6Pages = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'fixtures/l3-calibration-C-drift.json'), 'utf8'));
 
-  const aiClient = new ArkCourseClient({ apiKey: API_KEY, endpointId: TEXT_EP });
+  const aiClient = new ArkCourseClient({ apiKey: API_KEY, endpointId: JUDGE_EP });
+  console.log(`[verify-l3-judge] 校准端点：${JUDGE_EP}${JUDGE_EP === TEXT_EP ? '（与生成同源）' : '（独立评审端点）'}`);
   const lessonMeta = { lessonNumber: LESSON, topic, totalHours: designContent.lessonMeta?.totalHours || 2 };
   const common = { aiClient, designContent, lessonMeta, courseName: '服装产品传播', nextLessonTopic: nextTopic };
 

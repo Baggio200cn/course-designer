@@ -24,9 +24,7 @@
     │   ├── VISION.md               ← 质量宪法（三层裁判 / 五维 / 评分卡输出契约 / 校准纪律）
     │   └── rubric-ppt.md           ← PPT 阶段 L3 评分卡 v0.2（已校准）
     ├── phases/
-    │   ├── phase-5.md              ← Phase-5B/5C/5D 已完成
-    │   ├── phase-6.md              ← Phase-6 M1/M2/M3 已完成
-    │   ├── phase-8.md              ← Phase-8 M0+ 当前
+    │   └── roadmap.md              ← 路线规划（已完结 phase 见 archive/）
     │   └── roadmap.md              ← 未来 M1-M5 规划
     ├── notes/                      ← 临时笔记（出现 1 次的问题）
     │   └── README.md               ← 怎么用 notes

@@ -39,6 +39,20 @@ const AUTO_LEDGER = path.join(ROOT, '.claude/autopilot/gap-ledger-auto.md');
 const API_KEY = '3cfb5c8c-4c94-43f7-895d-ec89fdb228cc';
 const TEXT_EP = 'ep-20260429110329-cgh4p';
 const AUTH = { provider: 'ark', apiKey: API_KEY, endpointId: TEXT_EP, textEndpointId: TEXT_EP };
+
+// ── L3 评审端点去亲缘（2026-07-21 范式审查 P1）────────────────────
+//   judge 与生成端同模型存在亲缘偏差（同源盲区）。独立评审端点配置在
+//   .claude/autopilot/judge-endpoint.txt（一行 ep-…）；缺失/无效 → 回落
+//   生成端点（同源），晨报会明示当前状态。换判官端点 = 换仪器，校准集
+//   （scripts/e2e/verify-l3-judge.js）必须重跑通过后才可信。
+const JUDGE_EP_FILE = path.join(ROOT, '.claude/autopilot/judge-endpoint.txt');
+const JUDGE_EP = (() => {
+  try {
+    const v = fs.readFileSync(JUDGE_EP_FILE, 'utf8').trim();
+    return /^ep-[\w-]+$/.test(v) ? v : TEXT_EP;
+  } catch (_) { return TEXT_EP; }
+})();
+const JUDGE_KIN = JUDGE_EP === TEXT_EP;
 const ANCHOR_NB = 1781286944209;   // 0613 吕老师真测：固定锚场景（老师认可的教学设计导入）
 const COURSE = '服装产品传播';
 
@@ -123,6 +137,9 @@ async function main() {
   const H = loadHandlers(db);
   const { ArkCourseClient } = R('src/main/api/ark-course-client');
   const aiClient = new ArkCourseClient({ apiKey: API_KEY, endpointId: TEXT_EP });
+  // 判官独立客户端（去亲缘）：同源时也单独实例，防止未来给生成端加状态殃及评审
+  const judgeClient = new ArkCourseClient({ apiKey: API_KEY, endpointId: JUDGE_EP });
+  log(`L3 评审端点：${JUDGE_KIN ? `与生成同源（${TEXT_EP}，独立端点未配置）` : `独立（${JUDGE_EP}）`}`);
 
   // 沙箱笔记本（每晚新建，参数镜像 0613 场景）
   const nb = db.createNotebook({
@@ -191,7 +208,7 @@ async function main() {
     // L3：语义 judge（独立质检员）
     const { judgePptLesson } = R('src/main/services/l3-judge.service');
     const j = await judgePptLesson({
-      aiClient, designContent: dc1, pages, lessonMeta, courseName: COURSE, nextLessonTopic: nextTopic,
+      aiClient: judgeClient, designContent: dc1, pages, lessonMeta, courseName: COURSE, nextLessonTopic: nextTopic,
     });
     j.items.filter((it) => !it.pass).forEach((it) =>
       addFinding('ppt', `l3:${it.id}`, it.severity === '致命' ? 'block' : 'warn', '', `${it.evidence}｜修复方向:${it.fix_hint}`));
@@ -328,7 +345,7 @@ async function main() {
         .filter((i) => !NO_IMG2.has(i.code))
         .forEach((i) => addFinding('C2', `l2:${i.code}`, i.level, i.where, i.detail));
       const { judgePptLesson } = R('src/main/services/l3-judge.service');
-      const j2 = await judgePptLesson({ aiClient, designContent: dc2, pages: pages2, lessonMeta: lm2, courseName: COURSE, nextLessonTopic: '' });
+      const j2 = await judgePptLesson({ aiClient: judgeClient, designContent: dc2, pages: pages2, lessonMeta: lm2, courseName: COURSE, nextLessonTopic: '' });
       j2.items.filter((it) => !it.pass).forEach((it) =>
         addFinding('C2', `l3:${it.id}`, it.severity === '致命' ? 'block' : 'warn', '', `${it.evidence}｜${it.fix_hint}`));
       if (j2.driftDetected) addFinding('C2', 'l3:drift', 'block', '', '课程级漂移');
@@ -467,7 +484,8 @@ async function main() {
   l2ValidateSandbox(db, NB);
 
   // ── 落盘 + 稳定性合并 + 自动台账 ─────────────────────────────────
-  const run = { startedAt, finishedAt: new Date().toISOString(), stageStatus, findings };
+  const run = { startedAt, finishedAt: new Date().toISOString(), stageStatus, findings,
+    judge: { endpointId: JUDGE_EP, kinWithGenerator: JUDGE_KIN } };
   const stamp = startedAt.replace(/[:.]/g, '-');
   fs.writeFileSync(path.join(RUNS_DIR, `run-${stamp}.json`), JSON.stringify(run, null, 2));
 
@@ -540,6 +558,7 @@ async function main() {
     `- 场景通过：${okN}/${Object.keys(stageStatus).length}（含边界题 B1-B3）`,
     `- 差距总数：${nowN} 条${prevN !== null ? `（昨日 ${prevN} 条，${nowN > prevN ? '↑增加' : nowN < prevN ? '↓减少' : '持平'}）` : ''}`,
     `- 考卷 10/10 已装（轮转：一C2 二E1 三E2 四E3 五E4 六E5 日全卷）`,
+    `- L3 评审端点：${JUDGE_KIN ? '⚠ 与生成同源（亲缘偏差未消除——配置 .claude/autopilot/judge-endpoint.txt 后自动分离）' : `✅ 独立（${JUDGE_EP}）`}`,
     '',
     `## 🔴 稳定缺陷（连续复现，优先修）`,
     ...(stableDefects.length ? stableDefects.map((f) => `- [${f.stage}] \`${f.code}\`：${f.detail.slice(0, 100)}`) : ['- 无']),

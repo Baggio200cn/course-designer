@@ -67,6 +67,7 @@
 | H12 | 不允许业务关键路径绕过 prompt-assembler | systemPrompt 必须走装配器 |
 | H13 | URL 抓取必须走 web-extractor.service.js | 不允许内嵌 fetch / BrowserWindow |
 | H14 | 反模板化铁律（v4.3.0 新增 2026-05-17）| 任何教学参数（学时/周/章/班/学期/PPT 页数/讲稿字数/产出物数）禁止在代码/prompt example/IPC 兜底里硬编码默认值；AI 必须从老师上传素材实时读取，缺失则上层显式报错让老师补，不允许猜测；常被违反的兜底关键字：`\|\| 72` / `\|\| 4` / `\|\| 45` / `\|\| 60` / "广州纺校" / "周成锦" / "23级流行资讯" |
+| H15 | 模型/端点变更必须重考（2026-07-21 新增）| 更换任何 AI endpoint/模型（生成侧或评审侧）→ 发版前必须：全卷重考（10 道 eval）三数不劣化 + L3 校准集重跑通过 + prompt 复审；评审端点变更还须防"仪器换了没人校准"。校准 fixture 必须冻结（scripts/e2e/fixtures/），禁读共享输出目录 |
 
 **完整说明 + 元数据**（适用范围 / 引入日期 / 触发原因 / 过期条件）→ `.claude/hard-constraints.md`
 
@@ -90,13 +91,11 @@
     ├── code-style.md               ← 代码风格约束
     ├── trigger-stop.md             ← 必须停下来问用户的触发条件
     ├── prompt-registry-spec.md     ← Prompt Registry 规范
-    ├── phases/
-    │   ├── phase-5.md              ← Phase-5B/5C/5D 已完成
-    │   ├── phase-6.md              ← Phase-6 M1/M2/M3 已完成
-    │   ├── phase-8.md              ← Phase-8 M0+ 当前 + M0.5 治理
-    │   └── roadmap.md              ← 未来 M1-M5 规划
+    ├── phases/roadmap.md           ← 路线规划（已完结 phase 见 archive/）
+    ├── autopilot/                  ← 评测驱动体系（考卷/评分卡/夜跑台账/晨报）
     ├── notes/                      ← 临时笔记（出现 1 次的问题）
-    └── candidates/                 ← 候选规则（重复出现 2-3 次）
+    ├── candidates/                 ← 候选规则（重复出现 2-3 次）
+    └── archive/                    ← 已完结 phase/notes 归档（只读）
 ```
 
 ---
@@ -137,9 +136,9 @@
 
 | 项 | 状态 |
 |---|------|
-| 当前版本 | **v4.0.0**（2026-05-10 Phase-9 完成 · 6 阶段工作流落地）|
-| 当前阶段 | Phase-9 完成 → 等老师试用反馈 → Phase-10 体验打磨 |
-| 完整路线 | `.claude/phases/roadmap.md` |
+| 当前版本 | **v4.5.2**（2026-07-19 发版 · 8 阶段工作流 · 348 断言 gate）|
+| 当前阶段 | 广纺织老师试用收集反馈（反馈表已发）→ 反馈进 eval 考卷 → prompt 优化第二枪 |
+| 完整路线 | `.claude/phases/roadmap.md` · 评测体系 `.claude/autopilot/` |
 
 ---
 
