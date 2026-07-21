@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Agent 开发通用工作流 · 驭课实证版</title>
+<style>
+  :root{
+    --ivory:#F4F2EC; --ink:#1F1E1D; --muted:#6E6B64; --coral:#C15F3C;
+    --navy:#0F2A44; --cyan:#5BC5EE; --card:#FFFFFF; --line:#DEDAD0;
+    --ok:#0E7A4E; --bad:#B42318; --okbg:#EAF6EF; --badbg:#FBEDEA;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{background:var(--ivory);color:var(--ink);font-family:"Microsoft YaHei","PingFang SC",sans-serif;line-height:1.7}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 24px}
+  /* hero */
+  .hero{padding:72px 0 48px;border-bottom:1px solid var(--line)}
+  .kicker{font-family:Consolas,monospace;font-size:13px;letter-spacing:3px;color:var(--coral);font-weight:bold;margin-bottom:14px}
+  .hero h1{font-size:clamp(28px,4.5vw,44px);line-height:1.25;color:var(--ink)}
+  .hero h1 em{font-style:normal;color:var(--navy)}
+  .hero p.sub{margin-top:16px;font-size:16px;color:var(--muted);max-width:760px}
+  .meta-line{margin-top:22px;font-size:13px;color:var(--muted);font-family:Consolas,monospace}
+  .meta-line b{color:var(--coral)}
+  /* sticky nav */
+  nav{position:sticky;top:0;background:rgba(244,242,236,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);z-index:50}
+  nav .wrap{display:flex;gap:6px;padding-top:10px;padding-bottom:10px;flex-wrap:wrap}
+  nav a{text-decoration:none;color:var(--muted);font-size:14px;padding:7px 14px;border-radius:999px;border:1px solid transparent;transition:.15s}
+  nav a:hover{color:var(--ink);border-color:var(--line);background:var(--card)}
+  nav a.on{color:#fff;background:var(--navy)}
+  section{padding:56px 0 12px}
+  .sec-kicker{font-family:Consolas,monospace;font-size:12px;letter-spacing:3px;color:var(--coral);font-weight:bold}
+  .sec-title{font-size:clamp(22px,3vw,30px);color:var(--ink);margin:6px 0 10px}
+  .sec-lead{color:var(--muted);max-width:820px;margin-bottom:26px}
+  /* flip cards (style derivation) */
+  .grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+  .flip{perspective:1200px;cursor:pointer;height:230px}
+  .flip .inner{position:relative;width:100%;height:100%;transition:transform .55s;transform-style:preserve-3d}
+  .flip.flipped .inner{transform:rotateY(180deg)}
+  .face{position:absolute;inset:0;backface-visibility:hidden;border-radius:14px;padding:22px;border:1px solid var(--line)}
+  .face.front{background:var(--card)}
+  .face.back{background:var(--navy);color:#EAF1F8;transform:rotateY(180deg)}
+  .face .tag{display:inline-block;font-size:12px;font-weight:bold;color:var(--coral);border:1px solid var(--coral);border-radius:999px;padding:2px 10px;margin-bottom:12px}
+  .face.back .tag{color:var(--cyan);border-color:var(--cyan)}
+  .face h3{font-size:18px;margin-bottom:8px}
+  .face p{font-size:13.5px;line-height:1.65}
+  .face .hint{position:absolute;bottom:14px;right:18px;font-size:12px;opacity:.55}
+  /* stepper */
+  .stepper{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:20px}
+  .step-btn{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:10px 14px;cursor:pointer;font-family:inherit;font-size:14px;color:var(--ink);transition:.15s;display:flex;align-items:center;gap:8px}
+  .step-btn .n{font-family:Consolas,monospace;font-weight:bold;color:var(--coral)}
+  .step-btn:hover{border-color:var(--navy)}
+  .step-btn.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+  .step-btn.on .n{color:var(--cyan)}
+  .stage-panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:28px;min-height:300px}
+  .stage-panel h3{font-size:20px;color:var(--navy);margin-bottom:6px}
+  .stage-panel .rule{font-size:14px;color:var(--muted);margin-bottom:18px}
+  .duel{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+  .case{border-radius:12px;padding:16px 18px;font-size:14px;border:1px solid}
+  .case.good{background:var(--okbg);border-color:#BFE3CE}
+  .case.bad{background:var(--badbg);border-color:#F0C6BE}
+  .case .lab{font-weight:bold;font-size:13px;margin-bottom:6px;display:flex;gap:6px;align-items:center}
+  .case.good .lab{color:var(--ok)} .case.bad .lab{color:var(--bad)}
+  .case p{line-height:1.7}
+  .lesson{margin-top:16px;background:var(--ivory);border-left:4px solid var(--coral);border-radius:0 10px 10px 0;padding:12px 16px;font-size:14px}
+  .lesson b{color:var(--coral)}
+  /* checklist */
+  .check-box{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:28px}
+  .check-item{display:flex;gap:12px;align-items:flex-start;padding:13px 10px;border-bottom:1px dashed var(--line);cursor:pointer;border-radius:8px;transition:.15s}
+  .check-item:hover{background:var(--ivory)}
+  .check-item:last-of-type{border-bottom:none}
+  .cbox{flex:0 0 22px;height:22px;border:2px solid var(--muted);border-radius:6px;margin-top:3px;display:flex;align-items:center;justify-content:center;font-size:14px;color:#fff;transition:.15s}
+  .check-item.done .cbox{background:var(--ok);border-color:var(--ok)}
+  .check-item .t b{font-size:15px}
+  .check-item .t small{display:block;color:var(--muted);font-size:13px}
+  .check-item.done .t{opacity:.6;text-decoration:line-through}
+  .meter{height:12px;background:var(--ivory);border:1px solid var(--line);border-radius:999px;overflow:hidden;margin:18px 0 8px}
+  .meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--coral),var(--navy));transition:width .4s;border-radius:999px}
+  #verdict{font-size:15px;font-weight:bold;color:var(--navy);min-height:28px}
+  /* principle + footer */
+  .principle{margin:56px 0;background:var(--navy);color:#EAF1F8;border-radius:18px;padding:40px 36px;text-align:center}
+  .principle .k{font-family:Consolas,monospace;font-size:12px;letter-spacing:3px;color:var(--cyan);font-weight:bold}
+  .principle p{font-size:clamp(17px,2.4vw,22px);margin-top:14px;line-height:1.8}
+  .principle p b{color:var(--cyan)}
+  footer{border-top:1px solid var(--line);padding:28px 0 48px;color:var(--muted);font-size:13px}
+  @media (max-width:640px){.flip{height:auto;min-height:230px}}
+</style>
+</head>
+<body>
+
+<div class="hero"><div class="wrap">
+  <div class="kicker">AGENT ENGINEERING PLAYBOOK · 2026-07</div>
+  <h1>Agent 开发：技术框架确认<em>通用工作流</em></h1>
+  <p class="sub">以「驭课 Agent」v4.5.2 的真实开发史为标本——每条规则都能指到一次真实翻车，每个"做对了"都有验证数据。对的错的全部公开，供其他 Agent 开发者少付学费。</p>
+  <div class="meta-line">样本项目：8 阶段课程开发 Agent · Electron + doubao · <b>348</b> 条门禁断言 · <b>10</b> 道 eval 考卷 · L1/L2/L3 三层裁判</div>
+</div></div>
+
+<nav><div class="wrap">
+  <a href="#s1" class="on">① 风格如何确认</a>
+  <a href="#s2">② 八步工作流</a>
+  <a href="#s3">③ 自检清单</a>
+  <a href="#s4">④ 元原则</a>
+</div></nav>
+
+<section id="s1"><div class="wrap">
+  <div class="sec-kicker">01 · CODE STYLE</div>
+  <h2 class="sec-title">代码风格不是偏好投票，是三层推导的结果</h2>
+  <p class="sec-lead">判据只有一条：每条风格规则必须答得出「防什么翻车」。答不上来的是审美，审美不进规范。<b>点击卡片</b>翻面看驭课的真实推导。</p>
+  <div class="grid3">
+    <div class="flip" onclick="this.classList.toggle('flipped')">
+      <div class="inner">
+        <div class="face front"><span class="tag">来源 ①</span><h3>技术框架的现实约束</h3><p>框架替你定的规则，没有讨论空间。先问：我选的框架禁止什么、残缺什么？</p><div class="hint">点击看驭课实例 →</div></div>
+        <div class="face back"><span class="tag">驭课实例</span><h3>CommonJS 一统</h3><p>Electron 28 主进程对 ESM 支持残缺 → 全项目 require/module.exports，禁混用；ESM-only 库走动态 import 懒加载。混用模块体系是 Electron 经典炸点。</p></div>
+      </div>
+    </div>
+    <div class="flip" onclick="this.classList.toggle('flipped')">
+      <div class="inner">
+        <div class="face front"><span class="tag">来源 ②</span><h3>本项目的翻车史</h3><p>规则 = 事故的疫苗。每次真实翻车，蒸馏成一条可执行规则并写明触发原因。</p><div class="hint">点击看驭课实例 →</div></div>
+        <div class="face back"><span class="tag">驭课实例</span><h3>IPC 必须 try/catch</h3><p>主进程一个未捕获异常可带崩整个应用 → 所有 IPC handler 必须 try/catch 并统一返回 {success:false, error}，禁止 throw 到外层。</p></div>
+      </div>
+    </div>
+    <div class="flip" onclick="this.classList.toggle('flipped')">
+      <div class="inner">
+        <div class="face front"><span class="tag">来源 ③</span><h3>协作者特性（AI 时代新维度）</h3><p>你的主力程序员是 AI。纯人类团队里的"洁癖"，在 AI 协作里是护栏。</p><div class="hint">点击看驭课实例 →</div></div>
+        <div class="face back"><span class="tag">驭课实例</span><h3>单文件 ≤600 行</h3><p>文件越大 AI 越容易改错地方 → 硬性上限 600 行（handler 300 / service 500）；九条命名对照表保证一次 grep 命中——命名可预测 = 搜索可预测。</p></div>
+      </div>
+    </div>
+  </div>
+  <div class="lesson" style="margin-top:20px"><b>确认流程：</b>提案 → 三层归因讨论 → 落盘（带引入日期+触发原因）→ <b>工具强制</b>（gate 断言 / pre-commit hook，不强制的规则等于没有）→ 定期复审过期条件。风格是技术框架确认的<b>下游产物</b>：选型 → 架构契约 → 代码风格 → 验证网。</div>
+</div></section>
+
+<section id="s2"><div class="wrap">
+  <div class="sec-kicker">02 · WORKFLOW</div>
+  <h2 class="sec-title">八步工作流：每步一对真实的「做对了 / 做错了」</h2>
+  <p class="sec-lead">点击步骤切换。绿色是驭课做对且有验证数据的，红色是真实付过学费的。</p>
+  <div class="stepper" id="stepper"></div>
+  <div class="stage-panel" id="stagePanel"></div>
+</div></section>
+
+<section id="s3"><div class="wrap">
+  <div class="sec-kicker">03 · SELF CHECK</div>
+  <h2 class="sec-title">你的 Agent 项目过了几关？</h2>
+  <p class="sec-lead">逐条点选。这不是打分游戏——每个没勾上的格子，都是一张未到期的账单。</p>
+  <div class="check-box">
+    <div id="checks"></div>
+    <div class="meter"><i id="bar"></i></div>
+    <div id="verdict">点选上方条目开始自检</div>
+  </div>
+</div></section>
+
+<section id="s4"><div class="wrap">
+  <div class="principle">
+    <div class="k">META PRINCIPLE</div>
+    <p>驭课做对的事，没有一件靠「AI 自觉」——全靠把纪律<b>写进文件和工具</b>；<br>做错的每一件，都是某条纪律<b>还没被事故催生</b>出来。<br>通用流程的价值，是让后来者不用重付这些学费。</p>
+  </div>
+</div></section>
+
+<footer><div class="wrap">
+  驭课 Agent v4.5.2 · 评测驱动开发实录 · 2026-07 · 方法论参照：Harness Engineering + Eval-Driven Development（Anthropic 内部分享）· 本页为单文件零依赖 HTML，可离线分发
+</div></footer>
+
+<script>
+const STAGES = [
+ {n:"0",t:"完成判据先行",r:"动手前写一两句可检查的『做完判据』：文件存在 / 脚本跑通 / 数字对上。",
+  g:"『可检查的完成标准』写进项目铁律，每个任务先写判据再开工，交付时对照自检、失败贴错误。",
+  b:"早期认知是『verify 全过 = 完成』——直到 5 个 verify 脚本 134/134 全绿、应用一启动就炸（mock 永不触发真实 IPC/DB 失败），才立了 H9：mock 通过 ≠ 功能就绪。",
+  l:"判据必须含真实路径证据，mock 只能当回归网，不能当验收。"},
+ {n:"1",t:"技术选型 + 写下已知代价",r:"选型文档里『已知代价』清单与『选择理由』同等重要——代价迟早到账。",
+  g:"Electron + React + doubao 匹配『中国职校老师 / 离线桌面 / 中文生态』的真实约束，不追时髦栈。",
+  b:"单 JSON 文件当数据库，选型时没写下『多实例并发互相覆盖』的代价——后来双实例两次盖掉 7 门课的好库，才补单实例锁。",
+  l:"到账时不该是惊讶。每个『图简单』的选型旁边写清它欠的债。"},
+ {n:"2",t:"架构契约显式化 + 只读",r:"把命脉结构（阶段依赖 / 数据 schema）写成一个契约文件，默认只读。",
+  g:"contracts.js 承载 8 阶段依赖链 + 硬约束 H1 只读；确需修改时走『批准的例外』并全量重验（27/27 断言）。",
+  b:"H1 是吃过亏之后才立的——契约成形当天没有圈禁，早期被随手改过。",
+  l:"契约不是不能动，是不能『悄悄』动。骨架成形当天就圈出契约文件。"},
+ {n:"3",t:"治理规则文件化",r:"第一周搭治理骨架：入口页 ≤200 行 + 知识分层按需深读 + 规则带身份证 + 三态升级。",
+  g:"每条硬约束带身份证（适用范围/引入日期/触发原因/过期条件）——规则可审计、可退休；一次性问题进 notes → 复现 2-3 次进 candidates → 确认后升正式规则，防止把噪声立成法律。",
+  b:"治理体系是项目跑了两个月后才建——之前同一结论一天内被重复推导 9 次，根目录堆满临时文件。",
+  l:"治理骨架第一周就搭，哪怕每个文件只有三行。"},
+ {n:"4",t:"验证网写进架构",r:"三层裁判：静态断言 → 确定性门禁（下沉到出口，绕不过）→ AI 语义评审（先校准再上岗）。能程序判的绝不用 AI 判。",
+  g:"L1 静态 348 条 / L2 门禁硬拦截在导出路径 / L3 AI 评审员用人肉判定校准 6/6 才上岗；每晚自动全链考试 + 晨报。",
+  b:"门禁最初只装在生成路径，导出路径能绕行；L3 校准样本没冻结、被后续流程覆写，带病考了 17 天没人发现。",
+  l:"验证器自身也要被验证；校准集必须冻结成只读文件。"},
+ {n:"5",t:"环境真实性确认",r:"验证『我看到的运行环境 = 用户的运行环境』——Agent 开发最容易漏的一步。",
+  g:"事故后建立同一性检查纪律：动用户数据前，先写标记文件让用户侧进程读，确认两边是同一份文件系统。",
+  b:"MSIX 双世界事故：Agent 读写的 AppData 是沙箱影子目录，和用户双击程序看到的是两个世界——排查『数据丢失』绕了一整晚，其实数据从没丢。",
+  l:"沙箱、重定向、权限降级都会制造双世界。先验同一性，再谈操作。"},
+ {n:"6",t:"AI 质量的评测驱动",r:"先有测量仪器再谈优化：考卷（对照/边缘/拒答三类）+ 裁判 + 台账 + 夜跑节律 + 判据。",
+  g:"10 道考卷全部来自真实事故（只增不删）；改 prompt 必须全卷重考 ≥2 轮、三数不劣化；瘦身实验证明『砍 prompt 50%』在非 frontier 模型上不成立——用数据拒绝了跟风。",
+  b:"prompt 靠『出一次事补一个补丁』堆到 19.9KB，整节内容重复两遍没人发现——缺定期整编。",
+  l:"读数不动的改动叫扰动，不叫优化。负结论也要落盘，它省掉未来的反复试探。"},
+ {n:"7",t:"演进机制",r:"换模型 = 换仪器 + 换考生：全卷重考 + 校准重跑 + prompt 复审，一个都不能少。",
+  g:"评审模型换成异族（DeepSeek）当晚，就抓到旧评审员结构性看不见的缺陷（生成 prompt 样例被原样抄进产物）——去亲缘的价值第一晚兑现。",
+  b:"新评审员初考只有 5/6——它把『合理教学展开』误判成编造。不是模型坏，是仪器刻度没调：换模型后规则语义要重新校准。",
+  l:"判官与作者不能同一个模型（亲缘偏差）；换任何模型先过校准集再上岗。"}
+];
+const stepper=document.getElementById('stepper'),panel=document.getElementById('stagePanel');
+STAGES.forEach((s,i)=>{
+  const b=document.createElement('button');b.className='step-btn'+(i===0?' on':'');
+  b.innerHTML='<span class="n">'+s.n+'</span>'+s.t;
+  b.onclick=()=>{document.querySelectorAll('.step-btn').forEach(x=>x.classList.remove('on'));b.classList.add('on');render(i);};
+  stepper.appendChild(b);
+});
+function render(i){const s=STAGES[i];panel.innerHTML=
+ '<h3>阶段 '+s.n+' · '+s.t+'</h3><div class="rule">'+s.r+'</div>'+
+ '<div class="duel"><div class="case good"><div class="lab">✅ 驭课做对的</div><p>'+s.g+'</p></div>'+
+ '<div class="case bad"><div class="lab">❌ 驭课付过的学费</div><p>'+s.b+'</p></div></div>'+
+ '<div class="lesson"><b>通用教训：</b>'+s.l+'</div>';}
+render(0);
+
+const CHECKS=[
+ ["每个任务动手前有可检查的完成判据","且判据含真实路径证据，不止 mock"],
+ ["技术选型文档里写了『已知代价』清单","每个图简单的选择旁边写清欠的债"],
+ ["架构契约独立成文件且默认只读","修改需显式批准 + 全量重验"],
+ ["治理骨架已建：入口页限行 + 规则带身份证 + 三态升级","规则能指到催生它的那次事故"],
+ ["代码风格三层推导且有工具强制","每条规则答得出『防什么翻车』"],
+ ["验证网三层化，门禁下沉到出口路径","AI 评审先校准再上岗，校准集已冻结"],
+ ["验证过运行环境同一性","我读写的 = 用户读写的，做过标记文件实测"],
+ ["改 prompt / 换模型有实验仪式","全卷重考、三数判据、负结论落盘"]];
+const cwrap=document.getElementById('checks'),bar=document.getElementById('bar'),verdict=document.getElementById('verdict');
+CHECKS.forEach(c=>{
+  const d=document.createElement('div');d.className='check-item';
+  d.innerHTML='<div class="cbox">✓</div><div class="t"><b>'+c[0]+'</b><small>'+c[1]+'</small></div>';
+  d.onclick=()=>{d.classList.toggle('done');update();};
+  cwrap.appendChild(d);
+});
+function update(){
+  const n=document.querySelectorAll('.check-item.done').length,total=CHECKS.length;
+  bar.style.width=(n/total*100)+'%';
+  verdict.textContent = n===0?'点选上方条目开始自检':
+   n<=2?n+'/8 —— 每个空格都是一张未到期的账单，建议从『完成判据』开始补':
+   n<=5?n+'/8 —— 骨架在了，重点补验证网和环境同一性这两个最贵的坑':
+   n<=7?n+'/8 —— 已超过大多数 Agent 项目，剩下的欠账挑事故成本最高的先还':
+   '8/8 —— 恭喜，你的纪律都在文件和工具里，不在脑子里';}
+
+/* sticky nav highlight */
+const links=[...document.querySelectorAll('nav a')],secs=['s1','s2','s3','s4'].map(id=>document.getElementById(id));
+addEventListener('scroll',()=>{let cur=0;secs.forEach((s,i)=>{if(s.getBoundingClientRect().top<120)cur=i;});
+ links.forEach((a,i)=>a.classList.toggle('on',i===cur));},{passive:true});
+</script>
+</body>
+</html>
