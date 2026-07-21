@@ -25,6 +25,7 @@
     │   └── rubric-ppt.md           ← PPT 阶段 L3 评分卡 v0.2（已校准）
     ├── phases/
     │   └── roadmap.md              ← 路线规划（已完结 phase 见 archive/）
+    ├── skills/                     ← 项目技能包（audit-morning-report / prompt-experiment）
     │   └── roadmap.md              ← 未来 M1-M5 规划
     ├── notes/                      ← 临时笔记（出现 1 次的问题）
     │   └── README.md               ← 怎么用 notes

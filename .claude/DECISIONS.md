@@ -100,3 +100,10 @@
 - **意外收益**：DeepSeek 在校准样本 B 上抓到 doubao 判官从未抓到的 J-P4 漂移——不同血统盲区互补，去亲缘目的实证达成。
 - **⚠ 基线断点**：换判官 = 换仪器，今晚起 L3 挂项数与历史不可直接比（新判官更严）。晨报审核时头一周按"新基线建立期"解读，勿把读数上升误判为生成质量回退。
 - **回退通道**：删 judge-endpoint.txt 即回落 doubao 同源（旧行为）。
+
+## 2026-07-21 · 项目技能包上线（用户拍板：高频任务抽 skill，推文 4 件套一个不装）
+
+- **建了 2 个**：`.claude/skills/audit-morning-report/`（审核晨报固化流程：取数→心跳→分级→仪器核查→输出，含新基线期判读）、`.claude/skills/prompt-experiment/`（五步实验纪律：立项资格→定靶→基线→隔离单变量→重考≥2轮→裁决，含 P2 实证的改动红线）。内容全部提炼自已落盘纪律，零新规则。
+- **放项目内不放全局**：项目专属知识 + 进 git 版本控制（prompt as code）；全局 ~/.claude/skills/ 留给跨项目通用（extract-approach 先例）。
+- **不装清单**（评测驱动审查结论）：claude-mem（已装+三层自建记忆）、superpowers（H7/H9+gate 架构级更硬）、ponytail（H6+karpathy-guidelines 覆盖）、ui-ux-pro-max（UI 标准=广纺织标准有校准基准，通用审美会打架）。
+- **挂账**：`release-checklist` skill 在 v4.5.3 发版前建；`feedback-to-eval` 等反馈分诊流程真跑过 2-3 次再抽象（防过早固化）。

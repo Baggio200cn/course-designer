@@ -92,6 +92,7 @@
     ├── trigger-stop.md             ← 必须停下来问用户的触发条件
     ├── prompt-registry-spec.md     ← Prompt Registry 规范
     ├── phases/roadmap.md           ← 路线规划（已完结 phase 见 archive/）
+    ├── skills/                     ← 项目技能包（审核晨报 / prompt实验，说触发语即用）
     ├── autopilot/                  ← 评测驱动体系（考卷/评分卡/夜跑台账/晨报）
     ├── notes/                      ← 临时笔记（出现 1 次的问题）
     ├── candidates/                 ← 候选规则（重复出现 2-3 次）
