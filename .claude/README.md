@@ -12,7 +12,7 @@
 ├── .claude-memory/MEMORY.md        ← 长期跨会话记忆
 └── .claude/                        ← 治理知识库（本目录）
     ├── README.md                   ← 你正在看
-    ├── hard-constraints.md         ← H1-H13 硬约束 + 元数据
+    ├── hard-constraints.md         ← H1-H15 硬约束 + 元数据
     ├── ipc-map.md                  ← IPC handler 文件地图
     ├── verify-matrix.md            ← 验证矩阵（修改了什么 → 跑什么）
     ├── key-files.md                ← 关键文件速查
@@ -26,7 +26,6 @@
     ├── phases/
     │   └── roadmap.md              ← 路线规划（已完结 phase 见 archive/）
     ├── skills/                     ← 项目技能包（audit-morning-report / prompt-experiment）
-    │   └── roadmap.md              ← 未来 M1-M5 规划
     ├── notes/                      ← 临时笔记（出现 1 次的问题）
     │   └── README.md               ← 怎么用 notes
     └── candidates/                 ← 候选规则（重复出现 2-3 次）
