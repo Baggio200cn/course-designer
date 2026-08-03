@@ -82,6 +82,7 @@ try {
     ['V2App.jsx 徽章无硬编码版本', !/v2-title-version">v\d/.test(read('src/renderer/src/v2/V2App.jsx'))],
     ['HelpPanel.jsx 使用 __APP_VERSION__ 注入', read('src/renderer/src/v2/HelpPanel.jsx').includes('__APP_VERSION__')],
     ['main/index.js 窗口标题用 app.getVersion()', /title:.*app\.getVersion\(\)/.test(read('src/main/index.js'))],
+    ['package.json description 不含版本号（exe 文件说明元数据来源）', !/v?\d+\.\d+\.\d+/.test(JSON.parse(read('package.json')).description || '')],
   ];
   const failed = checks.filter(([, pass]) => !pass);
   if (!failed.length) ok(`界面版本唯一来源（${checks.length} 处显示源均无硬编码）`);
