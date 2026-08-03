@@ -366,7 +366,10 @@ async function generateOutline({
   //   策略：(pageType + title + section) 三元组完全相同视为重复，保留首次出现
   //         "验收标准" / "课堂练习" / "操作步骤" 等内容型 pageType 也按 (pageType + section) 去重
   const seen = new Set();
-  const DEDUP_BY_TYPE_AND_SECTION = new Set(['验收标准', '操作步骤', '课堂练习', '知识讲解', '案例展示']);
+  // 2026-08-03 P1 双档实验：知识讲解/课堂练习 移出宽松去重——精讲档（10-12 页）同一环节字段
+  // 合法拆多页（P5-P7 讲授均来自 phases.授-讲授，老师定稿实证），宽松键会把它们误折叠成 1 页。
+  // 标题相同的真重复仍被上方 (pageType+title+section) 严格键拦截。
+  const DEDUP_BY_TYPE_AND_SECTION = new Set(['验收标准', '操作步骤', '案例展示']);
   const pages = [];
   let droppedCount = 0;
   for (let i = 0; i < pagesRaw.length; i++) {
