@@ -48,6 +48,18 @@
 
 ## 待修（按优先级）
 
+### G11 · ppt prompt 未编码 mooc10 十页骨架（rubric-ppt v0.3 新证据）⬜ 2026-07-28 立项
+- **证据（fixtures/mooc-ref/facts.json，36 份定稿全量）**：老师主导格式为 10 页固定骨架
+  （封面/三分类目标/双导入/讲授×3含评价标准/实操带时间预算/展示互评/收尾四件套），29/36 份完全一致；
+  现行 `prompts/ppt-outline.md` 页数表 2 学时=12-14 且无骨架模板 → 生成物与老师主导格式系统性偏离
+- **已完成的非 prompt 侧**：rubric-ppt v0.3（P8b/P13/P14/P15 新增+P9/P10 修订）；门禁 2 学时档 12→10
+  （verify:gate 全绿）；`scripts/e2e/verify-mooc-ref-regression.js` 36 份正样本 0 误伤（新防回归网）
+- **待做（必须走 prompt-experiment 五步，单变量）**：
+  - 枪1：ppt-outline.md 注入 mooc10 骨架模板 + 页数表 2 学时改 10-14（基线=当前考卷跑分，重考≥2轮）
+  - 枪2：ppt-page-detail.md 目标页三分类/评标前置/收尾四件套单页规则
+- **联动挂账（H15）**：`prompts/l3-judge-ppt.md` 同步 v0.3 条目属评审侧变更，须冻结校准集重跑通过才上岗
+- **明确不做**：micro-video.md 不动（2026-07-28 用户拍板，见 DECISIONS）
+
 ### G3 · diagram 在 JSON 里 ≠ 真渲染出来了 ✅ 2026-07-04 第4轮
 - 0613 a1 P2(timeline)/P7(flowchart) 带 diagram 字段被门禁豁免，但渲染成品里**没有图**——
   配图阶段没跑完时导出层退化成文字版式，空心逃逸（当时唯一还开着的逃逸口）
