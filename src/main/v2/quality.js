@@ -463,14 +463,17 @@ function validatePptStage(pptData = {}, options = {}) {
   //   理由：节课模式下学时常被错误传成 72（整门课），导致 16 页 PPT vs "72 学时建议 30-40 页" 误报
   //         即使老师真按 4 学时生 22 页 PPT，也可能因学时计算 bug 被误判
   //         改成 warning 后，老师能看到建议但能确认通过
-  if (totalHours > 0 && pptPages.length > 0) {
-    const expectedMin = totalHours <= 1 ? 8 : totalHours <= 2 ? 14 : totalHours <= 4 ? 22 : 30;
-    const expectedMax = totalHours <= 1 ? 12 : totalHours <= 2 ? 18 : totalHours <= 4 ? 30 : 40;
+  // 2026-08-03 P1 双档化对齐：区间与 prompts/ppt-outline.md 广纺织标准表 + G5 交付门禁同源
+  //   （1学时 8-10 / 2学时 10-14 含精讲档 / 4学时 16-18；rubric-ppt v0.3 · MOOC 35 份定稿实测）。
+  //   >4 学时无校准样本（课程按"每节 ≤4 学时"拆分设计），不编造区间、跳过检查（H14）。
+  if (totalHours > 0 && totalHours <= 4 && pptPages.length > 0) {
+    const expectedMin = totalHours <= 1 ? 8 : totalHours <= 2 ? 10 : 16;
+    const expectedMax = totalHours <= 1 ? 10 : totalHours <= 2 ? 14 : 18;
     if (pptPages.length < expectedMin * 0.6) {
       // 严重不足：仅 warning + reviewReasons，**不再 error 阻塞**（v4.2.0 改）
       const msg = `PPT 页数偏少（实际 ${pptPages.length} 页，按 ${totalHours} 学时建议 ${expectedMin}-${expectedMax} 页 · 仅参考）`;
       warnings.push(msg);
-      reviewReasons.push(`PPT 页数与学时建议有差距，请老师审核是否补充。如已基于节课设计生成（如 4 学时建议 22+ 页），可忽略此提示。`);
+      reviewReasons.push(`PPT 页数与学时建议有差距，请老师审核是否补充。如为 2 学时精讲档（10-12 页）属正常范围，可忽略此提示。`);
     } else if (pptPages.length < expectedMin) {
       warnings.push(`PPT 页数偏少（实际 ${pptPages.length} 页，${totalHours} 学时建议 ${expectedMin}-${expectedMax} 页）`);
     }
