@@ -178,3 +178,13 @@
 - **#2/#3 复核 + v4 迭代**：复核轮 J-P8 同子题复现（作业不可执行）→ 确认真信号非噪音。v4 修复=精讲档骨架第8条补"做什么+交什么+怎么交"+当日罚单原文做❌反例。v4 三轮：hollow 0/2/1（历史波动内，空心页均为讲授/实操页与 v4 改动无因果通路）· L3 0/0/1（J-P8 又现）· 质量block 0/0/0 · 页数稳定 10-11 页在档。
 - **J-P8 定性（重要，勿在 ppt prompt 上继续加码）**：三次罚单（v3r2/复核轮/v4r3）全部落在 C1 导学课总结页作业条。根因=**设计素材的 assessment/拓-总结 本就无具体作业内容，PPT 阶段被"可执行"与"禁编造（锚定）"双向夹击**——outline 措辞迭代只能降频（2/2→1/3）不能根除。**转独立立项：design 阶段保证 assessment.components 含可执行作业（做什么+交什么），素材缺失时显式提示老师补**（H14 精神：缺了要报，不是猜）。挂 gap-ledger 盯复现。
 - **裁决**：v4 采纳（净改善+无劣化+新能力稳定）。v4 轮 run 留在 gap-runs（跑在采纳版 prompt 上，属正式历史数据）。
+
+## 2026-08-04 · v4.6.0 发版（用户拍板打包，release-checklist 首次执行）
+
+- **版本内容**：PPT 双档化（10 页精讲档，P1 实验 6 轮采纳）+ 管线去重修正 + A1 治理修复 + doc-consistency 门禁 + release-checklist/晨报四失效模式 skill。
+- **发版检查**：verify:gate 全绿（35+231+21+32+12+6+13+doc5）· H15 免重考（模型/端点未变）· 夜跑近况健康（质量 block 0，J-P8 已定性挂账）· 四文档版本口径 v4.6.0 一致。
+- **打包事故与根治**：首次构建产物命名 v4.5.2——package.json build 三处版本硬编码（productName/shortcutName/artifactName），且**覆盖了 7-14 的原版 v4.5.2 安装包**（已被取代无实害）。根治：artifactName 改 `${version}` 占位符；productName/shortcutName 按既有惯例 bump（userData 由 app.setName('驭课 Agent') 固定，版本无关，老师数据升级不受影响）。**下次发版 artifactName 不会再漂，productName/shortcutName 仍需手动 bump（release-checklist 第四步已覆盖）。**
+- **产物**：`dist/驭课Agent-v4.6.0-setup.exe`（334,231,896 字节 ≈334MB，2026-08-04 打包）；已复制到桌面。
+- **桌面清理（用户指示）**：已删除旧 `驭课Agent-v4.5.2-setup.exe` 与 `驭课 Agent v4.5.2.lnk`；专利材料文件夹保留。
+- **待用户真机 smoke**（MSIX 双世界：必须用户亲手双击，Claude 启动的实例不算）：安装→首启不白屏→二启秒退（单实例锁）→旧课程数据可见（升级迁移）→新建课任选阶段真实生成一次。
+- **待办**：安装说明 docx 与新反馈表（对准双档化：10 页精讲档够不够用/作业条要不要手改）等 smoke 通过后出。
