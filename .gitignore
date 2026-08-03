@@ -65,3 +65,7 @@ tmp_course_deck.pptx
 # 差距引擎夜跑：run 明细本地留存不进库（自动台账 gap-ledger-auto.md 进库）
 .claude/autopilot/gap-runs/run-*.json
 .claude/autopilot/gap-runs/nightly.log
+
+# MOOC 教师样本原件（204MB PPT + 视频，体积大不入库；来源见 .claude/notes/2026-07-24-mooc-anonymous-audit.md）
+.vid-analysis/mooc-ref/ppt/
+.vid-analysis/mooc-ref/video/

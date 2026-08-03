@@ -278,7 +278,7 @@ export default function QuizStage({ selectedNotebookId, api, assistantStatus, se
     <section className="v2-stage-layout" style={{ display: 'block', minHeight: 'calc(100vh - 200px)' }}>
       <div className="v2-stage-center" style={{ flex: '1 1 auto', minWidth: 0 }}>
         {_batchLessons.length >= 2 ? (
-          <BatchLessonPanel stageLabel="在线测验" lessons={_batchLessons} generateOne={generateOneQuiz} busy={busy || generating} />
+          <BatchLessonPanel stageLabel="在线测验" lessons={_batchLessons} generateOne={generateOneQuiz} busy={busy || generating} api={api} />
         ) : null}
         {/* ① 顶部：节课选择 */}
         <div className="v2-panel">

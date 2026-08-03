@@ -817,7 +817,7 @@ export default function LectureStage({
     <section className="v2-stage-layout" style={{ display: 'flex', flexDirection: 'row', alignItems: 'stretch', minHeight: 'calc(100vh - 200px)' }}>
       <div className="v2-stage-center" style={{ flex: '1 1 auto', minWidth: 0, overflow: 'auto' }}>
         {_batchLessons.length >= 2 ? (
-          <BatchLessonPanel stageLabel="课堂讲稿" lessons={_batchLessons} generateOne={generateOneLecture} busy={busy} />
+          <BatchLessonPanel stageLabel="课堂讲稿" lessons={_batchLessons} generateOne={generateOneLecture} busy={busy} api={api} />
         ) : null}
         {/* ① 顶部 tab 条 */}
         <div className="v2-panel">

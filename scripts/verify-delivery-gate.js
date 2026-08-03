@@ -205,10 +205,12 @@ function checkEchoPages(pages, where = '') {
 }
 
 // ⑤a''' 页数量纲（G5 · rubric-ppt P10"重要"级 → warn 不 block）
-//   区间来自 prompts/ppt-outline.md 广纺织标准表（1学时8-10 / 2学时12-14 / 4学时16-18）；
+//   区间来自 prompts/ppt-outline.md 广纺织标准表（1学时8-10 / 2学时10-14 / 4学时16-18）；
 //   不知道学时时用宽松全局界 [8,22]（<8 任何学时都没讲透；>22 prompt 明令"严禁拆成 22+ 页"）。
 //   0613 校准实测：2 学时只出 13 页时环节铺不满（P10 挂）——prompt 已双向约束，这里是检查兜底。
-const PAGE_COUNT_BRACKETS = { 1: [8, 10], 2: [12, 14], 4: [16, 18] };
+//   2 学时下界 12→10（rubric-ppt v0.3 · 2026-07-28）：MOOC 36 份定稿 29 份为 10 页精讲档
+//   （约 2 学时/主题，fixtures/mooc-ref/facts.json），老师认可格式不能被门禁误伤。
+const PAGE_COUNT_BRACKETS = { 1: [8, 10], 2: [10, 14], 4: [16, 18] };
 function checkPageCountSanity(pages, where = '', lessonHours = 0) {
   const n = asArray(pages).length;
   if (!n) return [];

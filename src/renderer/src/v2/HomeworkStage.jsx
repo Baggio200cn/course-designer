@@ -252,7 +252,7 @@ export default function HomeworkStage({ selectedNotebookId, api, assistantStatus
     <section className="v2-stage-layout" style={{ display: 'block', minHeight: 'calc(100vh - 200px)' }}>
       <div className="v2-stage-center" style={{ flex: '1 1 auto', minWidth: 0 }}>
         {_batchLessons.length >= 2 ? (
-          <BatchLessonPanel stageLabel="课后作业" lessons={_batchLessons} generateOne={generateOneHomework} busy={busy || generating} />
+          <BatchLessonPanel stageLabel="课后作业" lessons={_batchLessons} generateOne={generateOneHomework} busy={busy || generating} api={api} />
         ) : null}
         <div className="v2-panel">
           <div className="v2-panel-head">
