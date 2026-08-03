@@ -6,12 +6,12 @@
  * 二级页面统一返回：左上角「← 返回」。
  *
  * 内容为静态使用文档，不涉及任何教学参数（H14 不适用）。
- * 应用版本单一来源：APP_VER（改版号只改这一处）。
+ * 应用版本单一来源：package.json version（vite define 注入 __APP_VERSION__，发版零手改）。
  */
 'use strict';
 import React, { useState } from 'react';
 
-export const APP_VER = 'v4.5.2';
+export const APP_VER = 'v' + __APP_VERSION__;
 
 const TABS = [
   { key: 'start', icon: '🚀', label: '快速上手' },

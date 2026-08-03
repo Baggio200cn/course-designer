@@ -73,6 +73,23 @@ if (maxH && rangeRefs.length) {
   else bad('正文 H 区间引用一致', `存在过期引用 H1-H${[...new Set(stale)].join('/H1-H')}（应为 H1-H${maxH}）`);
 }
 
+// ⑤ 界面版本无硬编码（2026-08-04 v4.6.0 发版事故：安装包界面仍显示 v4.5.2）
+//    版本唯一来源 = package.json：渲染层经 vite define __APP_VERSION__，主进程经 app.getVersion()
+try {
+  const checks = [
+    ['src/renderer/index.html 标题不含硬编码版本', !/v\d+\.\d+\.\d+/.test((read('src/renderer/index.html').match(/<title>[^<]*<\/title>/) || [''])[0])],
+    ['V2App.jsx 使用 __APP_VERSION__ 注入', read('src/renderer/src/v2/V2App.jsx').includes('__APP_VERSION__')],
+    ['V2App.jsx 徽章无硬编码版本', !/v2-title-version">v\d/.test(read('src/renderer/src/v2/V2App.jsx'))],
+    ['HelpPanel.jsx 使用 __APP_VERSION__ 注入', read('src/renderer/src/v2/HelpPanel.jsx').includes('__APP_VERSION__')],
+    ['main/index.js 窗口标题用 app.getVersion()', /title:.*app\.getVersion\(\)/.test(read('src/main/index.js'))],
+  ];
+  const failed = checks.filter(([, pass]) => !pass);
+  if (!failed.length) ok(`界面版本唯一来源（${checks.length} 处显示源均无硬编码）`);
+  else failed.forEach(([name]) => bad(name, '版本显示源出现硬编码回归——发版会再现"装了新版界面显示旧版"'));
+} catch (e) {
+  bad('界面版本源文件可读', String(e.message || e));
+}
+
 // ④ CONTEXT.md 快照新鲜度
 const dateM = context.match(/（(\d{4})-(\d{2})-(\d{2})/);
 if (!dateM) {

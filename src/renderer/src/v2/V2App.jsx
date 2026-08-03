@@ -1202,7 +1202,8 @@ function YkLogo({ size = 30, radius = 24, stroke = '#5BC5EE', badge = '#0F2A44' 
 }
 
 // v4.5.0 开场屏 · 分场景（首次安装/更新后 = 完整 10s；日常 = 1.8s 快版；随时点击跳过）
-const YK_APP_VER = 'v4.5.2';
+const YK_APP_VER = 'v' + __APP_VERSION__;
+if (typeof document !== 'undefined') document.title = `驭课 Agent ${YK_APP_VER}`;
 function Splash({ onDone }) {
   const full = React.useMemo(() => {
     try {
@@ -1244,7 +1245,7 @@ function HomeView({ notebooks, onSelect, onCreateClick, onApiClick, onHelpClick 
       <div className="yk-home-top">
         <div className="brand">
           <YkLogo size={34} />
-          <h1>驭课 <span className="v2-title-agent">Agent</span> <span className="v2-title-version">v4.5.2</span></h1>
+          <h1>驭课 <span className="v2-title-agent">Agent</span> <span className="v2-title-version">{YK_APP_VER}</span></h1>
         </div>
         <div className="v2-inline-actions">
           <button className="v2-btn v2-btn-secondary" onClick={onHelpClick} title="使用指南 / API 配置指南 / 常见问题">❓ 帮助</button>
@@ -3823,7 +3824,7 @@ export default function V2App() {
           {/* v4.5.0 统一返回：二级页面（工作区）左上角「← 返回」回到课程首页 */}
           <button className="yk-back" onClick={() => setSelectedNotebookId(null)} title="返回我的课程首页">← 我的课程</button>
           <YkLogo size={30} />
-          <h1>驭课 <span className="v2-title-agent">Agent</span> <span className="v2-title-version">v4.5.2</span></h1>
+          <h1>驭课 <span className="v2-title-agent">Agent</span> <span className="v2-title-version">{YK_APP_VER}</span></h1>
         </div>
         <div className="v2-topbar-actions">
           <button className="v2-btn v2-btn-secondary" onClick={() => setShowHelp(true)} title="使用指南 / API 配置指南 / 常见问题">❓ 帮助</button>
