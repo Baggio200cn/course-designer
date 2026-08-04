@@ -65,6 +65,15 @@ function register(ipcMain, getDeps) {
         softwareTools: notebook.softwareTools || '',
         jobTargets: notebook.jobTargets || '',
         industryScenarios: notebook.industryScenarios || '',
+        // F6 根因修复（2026-08-04）：把老师上传的课标/人培方案/专业教学进程表原文传给 AI。
+        //   来源：本次显式传入 > 建课时存入 notebook 的素材池 courseMaterials。
+        //   courseMaterials 结构与 Phase-10「课程语境档案」sources 对齐，届时直接复用不重构。
+        referenceText: payload.referenceText
+          || (Array.isArray(notebook.courseMaterials)
+              ? notebook.courseMaterials
+                  .map((m) => ['【' + (m.kind || '素材') + '·' + (m.fileName || '') + '】', m.text || ''].join(String.fromCharCode(10)))
+                  .join(String.fromCharCode(10, 10))
+              : ''),
       };
 
       // 调用 service

@@ -1171,6 +1171,16 @@ const YK_COVERS = [
   'linear-gradient(135deg,#3B4A6B,#7EA8D8)',
   'linear-gradient(135deg,#155E75,#67E8F9)',
 ];
+// F1a 修复（2026-08-04 老师反馈「封面信息显示不完整」）：
+//   旧逻辑 name.replace(/[（(].*$/,'').slice(0,2) —— 《服装产品传播》被切成"《服"，书名号白占一个字。
+//   改为：先剥书名号/引号/括号等包裹符，再取前 4 字（CSS 会按长度自适应字号）。
+function ykCoverGlyph(name) {
+  const cleaned = String(name || '课')
+    .replace(/[（(【\[].*$/, '')          // 去掉括注部分（如"（端到端测试）"）
+    .replace(/[《》〈〉「」『』"'"'\[\]（）()【】·・\-—_\s]/g, '')   // 剥包裹符与标点
+    .trim();
+  return (cleaned || '课').slice(0, 4);
+}
 function ykCover(name) {
   let h = 0;
   const s = String(name || '');
@@ -1260,8 +1270,8 @@ function HomeView({ notebooks, onSelect, onCreateClick, onApiClick, onHelpClick 
       <div className="yk-wall">
         <button className="yk-card yk-card-new" onClick={onCreateClick}>
           <span className="plus">＋</span>
-          <span>新建教学进度表</span>
-          <span style={{ fontSize: 11 }}>从进度表 Word 或空白开始</span>
+          <span>新建课程</span>
+          <span style={{ fontSize: 11 }}>从教学进度表开始</span>
         </button>
         {notebooks.map((item) => {
           const p = ykProgress(item);
@@ -1273,7 +1283,7 @@ function HomeView({ notebooks, onSelect, onCreateClick, onApiClick, onHelpClick 
           return (
             <button key={item.id} className="yk-card" onClick={() => onSelect(item.id)}>
               <div className="yk-cover" style={{ background: ykCover(item.name) }}>
-                <span className="yk-cover-glyph">{String(item.name || '课').replace(/[（(].*$/, '').slice(0, 2)}</span>
+                <span className="yk-cover-glyph">{ykCoverGlyph(item.name)}</span>
                 <svg className="yk-ring" viewBox="0 0 36 36" aria-hidden="true">
                   <circle cx="18" cy="18" r="15" fill="rgba(255,255,255,.16)" />
                   <circle cx="18" cy="18" r="15" fill="none" stroke="#fff" strokeWidth="4" strokeLinecap="round"
@@ -1293,7 +1303,7 @@ function HomeView({ notebooks, onSelect, onCreateClick, onApiClick, onHelpClick 
           );
         })}
       </div>
-      {!notebooks.length && <p className="yk-empty-hint">还没有课程——点上方虚线卡片，上传教学进度表 Word 即可开始。</p>}
+      {!notebooks.length && <p className="yk-empty-hint">还没有课程——点上方虚线卡片，从教学进度表开始建课。</p>}
     </main>
   );
 }
@@ -3064,7 +3074,7 @@ export default function V2App() {
 
   // 2026-06-07：导入老师已有教学设计（docx/粘贴正文 → 忠实结构化，不生成）
   //   解决"老师手里已有成品设计，从设计阶段无从下手"的工作流断层。
-  const handleImportDesign = async ({ rawText, lessonForm } = {}) => {
+  const handleImportDesign = async ({ rawText, lessonForm, targetArtifactId } = {}) => {
     if (!selectedNotebookId) return { ok: false, error: '未选笔记本' };
     const text = String(rawText || '').trim();
     if (text.length < 50) { window.alert('教学设计正文过短（<50 字），请确认上传/粘贴内容完整'); return { ok: false }; }
@@ -3076,6 +3086,7 @@ export default function V2App() {
         notebookId: selectedNotebookId,
         courseName: selectedNotebook?.name || '',
         rawText: text,
+        targetArtifactId: targetArtifactId || null,
         // 老师如已在表单填了主题/学时则优先；否则留空让 AI 从原文忠实提取
         lessonMeta: {
           topic: lm.topic || '',
@@ -3830,7 +3841,7 @@ export default function V2App() {
           <button className="v2-btn v2-btn-secondary" onClick={() => setShowHelp(true)} title="使用指南 / API 配置指南 / 常见问题">❓ 帮助</button>
           <button className="v2-btn v2-btn-secondary" onClick={() => setShowWorkbench(true)} title="跨课程统计：你已开发的所有课程进度概览 + 经验沉淀">📊 教师日志</button>
           <button className="v2-btn v2-btn-secondary" onClick={() => { loadApiForm(); setShowApi(true); }} title="配置 AI 模型 API Key（豆包 / Ark）">API 配置</button>
-          <button className="v2-btn v2-btn-primary" onClick={() => setShowCreate(true)}>新建教学进度表</button>
+          <button className="v2-btn v2-btn-primary" onClick={() => setShowCreate(true)}>新建课程</button>
         </div>
       </header>
       )}
@@ -4433,20 +4444,22 @@ export default function V2App() {
             <div className="v2-panel-head">
               <div className="yk-head-left">
                 <button className="yk-back" onClick={() => setShowCreate(false)}>← 返回</button>
-                <h3>新建教学进度表</h3>
+                <h3>课程信息</h3>
               </div>
             </div>
             <div className="v2-status-box">
               <span>说明</span>
               <strong>
-                填完表头，AI 会从你上传的课程标准素材中**实时识别**章节结构 / 教学方法 / 重难点 / 实训类目，
+                完成填写后，AI 会从你上传的课程标准素材中**实时识别**章节结构 / 教学方法 / 重难点 / 实训类目，
                 按【总学时 ÷ 每次课学时】算出实际次课数（如 72÷4=18 次、48÷2=24 次、144÷4=36 次），
-                作为后续 6 个阶段（教学设计 / 课件 / 讲稿 / 互动+作业 / 视频 / 报告）的统一骨架。
+                {/* F3 修复（2026-08-04 老师反馈）：阶段数曾硬编码"6"，v4.3.3 起实为 8 —— 文案漂移两个月。
+                    改为从 STAGES 动态取，架构再变（如 Phase-10 扩 9 阶段）自动跟随，永不再漂。 */}
+                作为后续 {STAGES.length} 个阶段的统一骨架。
                 <br/><span style={{ color: '#dc2626' }}>⚠ 字段全部按你的真实情况填，AI 严格使用你的输入，不再用任何固定模板（H14 反编造铁律）。</span>
               </strong>
             </div>
 
-            <div className="v2-section-divider"><span>① 进度表表头（必填）</span></div>
+            <div className="v2-section-divider"><span>① 课程基本信息（必填）</span></div>
             <div className="v2-grid-two">
               <div>
                 <label className="v2-label">
@@ -4561,7 +4574,8 @@ export default function V2App() {
             </div>
 
             <label className="v2-label">课程描述<span className="v2-label-hint">本课程定位、内容范围、能力培养目标</span></label>
-            <textarea rows={3} value={createForm.description} onChange={(e) => setCreateForm((prev) => ({ ...prev, description: e.target.value }))} placeholder="简要描述本课程的定位、内容范围和能力培养目标（也可写先修课程要求）" />
+            {/* F4a 修复（2026-08-04 老师反馈）：原先只能横向拉宽不能纵向拉长 → 改为纵向可拉伸 */}
+            <textarea rows={3} style={{ resize: 'vertical', minHeight: 72, width: '100%' }} value={createForm.description} onChange={(e) => setCreateForm((prev) => ({ ...prev, description: e.target.value }))} placeholder="简要描述本课程的定位、内容范围和能力培养目标（也可写先修课程要求）" />
 
             <div className="v2-section-divider">
               <span>② 课程特征（填写越详细，8 阶段 AI 生成质量越高）</span>
@@ -4679,6 +4693,7 @@ export default function V2App() {
             </label>
             <textarea
               rows={2}
+              style={{ resize: 'vertical', minHeight: 60, width: '100%' }}
               value={createForm.learnerProfile}
               onChange={(e) => setCreateForm((prev) => ({ ...prev, learnerProfile: e.target.value }))}
               placeholder="如：二年级学生，已学过美术基础和设计构成，无3D软件经验，动手能力强但空间想象力较弱"

@@ -1263,7 +1263,8 @@ export default function LectureStage({
         </div>
 
         {/* === 杂项面板：素材审计 / 历史草稿（保留但低权重） === */}
-        <div className="v2-panel">
+        {/* F5 修复（2026-08-04 老师反馈「无法横向拉动」）：内容超宽时可横向滚动，面板本身也允许拉伸 */}
+        <div className="v2-panel" style={{ overflowX: 'auto', resize: 'both', minWidth: 0 }}>
           <div className="v2-panel-head">
             <h3>📊 进阶诊断（默认折叠）</h3>
             <span className="v2-hint">素材相关性审计 · 历史草稿对照</span>

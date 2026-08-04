@@ -231,6 +231,17 @@ function normalizeSchedule(parsed, ctx = {}) {
       if (_sepMatch) { if (!_parsedSub) _parsedSub = _sepMatch[2].trim(); _workChapter = _sepMatch[1].trim(); }
       const chapterMain = _workChapter.replace(/^第/, '').replace(/章$/, '').trim();
       const chapterSub = existingSub || _parsedSub;
+      // ── F6 修复（2026-08-04 老师反馈：六个篇名被丢弃，改用课次标题顶替）──────────────
+      //   chapterTitle = 章节名（篇名），**独立于历史的 chapterSub**（后者混用 续/实训 等标记，
+      //   且承载着 5-31/6-01 两轮老师反馈的修复，不动它以免回归）。
+      //   取值优先级（三种场景都正确）：
+      //     ① 老师在章节格手输"一·问道篇"→ 解析值优先，保证手改能覆盖旧值；
+      //     ② AI 按新 prompt 输出 chapterTitle → 直接采用；
+      //     ③ 二次 normalize（幂等）→ chapter 已是干净"一"，解析值空，沿用上轮 chapterTitle。
+      //   素材无篇名时 AI 按 H14 留空 → 这里也为空 → UI 回退首行内容并提示补填，绝不编造。
+      const _MARKER = /^(续|实训\d*|复习|总复习|考核|期末)$/;      // 这些是行标记不是篇名
+      const _parsedTitle = (_parsedSub && !_MARKER.test(_parsedSub)) ? _parsedSub : '';
+      const chapterTitle = _parsedTitle || String(row?.chapterTitle || '').trim();
       const chapterDisplay = existingDisplay
         || (chapterSub && !rawChapter.includes('（') && !rawChapter.includes('(')
             ? `${chapterMain}（${chapterSub}）`
@@ -240,6 +251,7 @@ function normalizeSchedule(parsed, ctx = {}) {
         session: Number(row?.session) || i + 1,
         chapter: chapterMain,         // T4：聚合字段（'一'/'二'/...）
         chapterSub,                   // T4：副标签（'续'/'实训'/...）
+        chapterTitle,                 // F6：章节名（篇名），素材没有则为 '' —— 空是合法值，勿兜底编造
         chapterDisplay,               // T4 + T6：UI 原样显示（'一（实训）'）
         content: String(row?.content || '').trim() || `[第 ${i + 1} 行内容缺失，请补充]`,
         hours: Number(row?.hours) || hoursPerSession || 0,   // T7：禁止硬编码兜底 4，上层校验
@@ -526,10 +538,30 @@ async function generate({ aiClient, courseName, courseContext = {} }) {
     courseContext.industryScenarios ? `行业场景：${courseContext.industryScenarios}` : '',
   ].filter(Boolean);
 
+  // ── F6 根因修复（2026-08-04）：此前 userPrompt **完全没有素材入口** ──────────────
+  //   实测发现：contextLines 只有 17 个元数据短字段（课程名/教师/学时/岗位…），
+  //   AI 从来没见过老师的课程标准原文，章节结构只能靠"猜"——
+  //   老师给的六个篇名（使命篇/问道篇/…）因此必然丢失（F6 事故的真根因）。
+  //   现打通素材通道：courseContext.referenceText = 老师上传的课标/人培方案/专业教学进程表正文。
+  //   H14：没有素材就不注入本段，AI 按规则把 chapterTitle 留空（由老师补填），**绝不编造**。
+  const _refText = String(courseContext.referenceText || '').trim();
+  const _materialBlock = _refText
+    ? ['## 老师提供的课程素材原文（**权威来源，优先于任何推测**）',
+       '⚠ 章节名（篇名）/学时分配/实训项目**必须逐字从下面原文提取**，禁止改写或用课次标题顶替。',
+       '```',
+       _refText.slice(0, 20000),
+       '```',
+       '']
+    : ['## 素材说明',
+       '⚠ 老师**未提供**课程标准等素材原文 → 章节名（chapterTitle）一律留空字符串，',
+       '   由老师在界面补填。**严禁**用课次标题/教学内容/自造短语顶替（H14 反编造铁律）。',
+       ''];
+
   const userPrompt = [
     '## 课程基础信息',
     contextLines.join('\n'),
     '',
+    ..._materialBlock,
     '## 任务',
     '基于以上信息，生成符合广东省中职规范的教学进度表 JSON。',
     '【关键铁律】',

@@ -197,11 +197,25 @@ function register(ipcMain, getDeps) {
         courseGoal: notebook.description || '',
       };
 
-      // 去重不变式：导入=新增一节，分配"最小未占用"节次（顺序导入 → 1/2/3，永不撞车）。
-      //   除非老师在表单显式指定了一个未被占用的节次，否则一律用最小未占用，避免全标"第1节"。
+      // ── F7 修复（2026-08-04 老师反馈「按导入并结构化就另外生成一节新课」）────────────
+      //   2026-06-07 为修"重复第1节"，把导入定义成"永远新增一节"。副作用：老师站在第1节、
+      //   把自己的设计粘进来点导入 → 结果凭空多出第2节，第1节还是空的，与直觉完全相反。
+      //   新规则（优先级从高到低）：
+      //     ① 前端传了 targetArtifactId（老师正停在某节）且该节是未确认草稿 → **填充这一节**；
+      //     ② 表单指定了未被占用的节次 → 用它；
+      //     ③ 都没有 → 回落"最小未占用"（保持顺序导入 1/2/3 不撞车的老行为）。
+      //   已确认的节永不被覆盖（保护老师成果，与去重不变式一致）。
       const _formNo = Number(payload.lessonMeta?.lessonNumber) || 0;
       const _usedNos = new Set(_activeDesigns(db, notebookId).map(_lessonNoOf).filter((n) => n > 0));
-      const assignedLessonNumber = (_formNo > 0 && !_usedNos.has(_formNo)) ? _formNo : _smallestUnusedLesson(db, notebookId);
+      const _targetId = Number(payload.targetArtifactId) || 0;
+      let _overwriteArtifact = null;
+      if (_targetId > 0) {
+        const _hit = _activeDesigns(db, notebookId).find((a) => Number(a.id) === _targetId && !a.confirmed);
+        if (_hit) _overwriteArtifact = _hit;
+      }
+      const assignedLessonNumber = _overwriteArtifact
+        ? (_lessonNoOf(_overwriteArtifact) || _smallestUnusedLesson(db, notebookId))
+        : ((_formNo > 0 && !_usedNos.has(_formNo)) ? _formNo : _smallestUnusedLesson(db, notebookId));
 
       const result = await designSvc.structureFromText({
         aiClient,
@@ -215,6 +229,16 @@ function register(ipcMain, getDeps) {
 
       const lm = result.data.design.lessonMeta || payload.lessonMeta || {};
       lm.lessonNumber = assignedLessonNumber;   // 以系统分配为准
+      // F7：命中"当前停留的未确认节" → 原地填充，不再凭空多出一节
+      if (_overwriteArtifact && typeof db.updateArtifact === 'function') {
+        const _updated = db.updateArtifact(_overwriteArtifact.id, {
+          title: `教学设计 · 第${lm.lessonNumber || 1}节「${lm.topic || '导入'}」（${lm.totalHours || '?'}学时）`,
+          content: result.data.design,
+          status: 'draft',
+        });
+        console.log(`[v2:importDesign] F7 原地填充第 ${lm.lessonNumber} 节（artifact ${_overwriteArtifact.id}），未新建`);
+        return { success: true, data: { notebookId, artifactId: _updated?.id || _overwriteArtifact.id, design: result.data.design } };
+      }
       const artifact = db.createArtifact({
         notebookId,
         type: 'design_doc',
@@ -574,7 +598,46 @@ function register(ipcMain, getDeps) {
         const newMeta = { ...(target.metadata || {}), deletedAt: new Date().toISOString() };
         db.updateArtifact(artifactId, { status: 'deleted', metadata: newMeta });
         console.log(`[v2:deleteDesignLesson] 软删除 artifactId=${artifactId}（可恢复）`);
-        return { success: true, data: { deleted: true, artifactId, softDelete: true } };
+
+        // ── F8 修复（2026-08-04 老师反馈「删除第1节后依然显示第2节，课次重复/排序乱」）──────
+        //   删除留下编号空洞（删掉1，剩下的还叫"第2节"；再新建又拿到最小未占用的1 → 顺序错乱）。
+        //   修法：删除后把剩余节课重排为连续 1..N，同步 metadata.lessonNumber / content.lessonMeta / title。
+        //   ⚠ 安全闸：只有当本笔记本**尚无下游产物**（ppt/lecture/quiz/homework/video/report）时才重排——
+        //     否则下游产物标题里的"第N节"会与设计对不上，宁可留空洞也不制造跨阶段错位。
+        let renumbered = 0;
+        try {
+          const _after = (typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId }) : [])
+            .filter((a) => a.status !== 'deleted');
+          const _hasDownstream = _after.some((a) => a.stage && a.stage !== 'design' && a.stage !== 'schedule');
+          if (!_hasDownstream) {
+            const _designs = _after
+              .filter((a) => a.type === 'design_doc' && a.stage === 'design')
+              .sort((a, b) => (_lessonNoOf(a) - _lessonNoOf(b)) || (Number(a.id) - Number(b.id)));
+            _designs.forEach((a, idx) => {
+              const want = idx + 1;
+              if (_lessonNoOf(a) === want) return;
+              const content = a.content && typeof a.content === 'object' ? { ...a.content } : a.content;
+              if (content && content.lessonMeta) {
+                content.lessonMeta = { ...content.lessonMeta, lessonNumber: want };
+              }
+              const topic = content?.lessonMeta?.topic || a.metadata?.lessonTopic || '';
+              const hrs = content?.lessonMeta?.totalHours ?? a.metadata?.lessonTotalHours ?? '?';
+              db.updateArtifact(a.id, {
+                content,
+                title: `教学设计 · 第${want}节「${topic}」（${hrs}学时）`,
+                metadata: { ...(a.metadata || {}), lessonNumber: want },
+              });
+              renumbered += 1;
+            });
+            if (renumbered > 0) console.log(`[v2:deleteDesignLesson] F8 已重排 ${renumbered} 节为连续编号`);
+          } else {
+            console.log('[v2:deleteDesignLesson] F8 跳过重排：已有下游产物，避免跨阶段"第N节"错位');
+          }
+        } catch (e) {
+          console.warn('[v2:deleteDesignLesson] F8 重排失败（不影响删除本身）：', e.message);
+        }
+
+        return { success: true, data: { deleted: true, artifactId, softDelete: true, renumbered } };
       }
 
       return { success: false, error: 'DB 不支持 updateArtifact' };

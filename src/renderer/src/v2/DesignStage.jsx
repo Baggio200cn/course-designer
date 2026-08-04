@@ -87,7 +87,12 @@ export default function DesignStage({
     if (importText.trim().length < 50) { window.alert('请先上传 docx 或粘贴教学设计正文（≥50 字）'); return; }
     setImporting(true);
     try {
-      const r = await handleImportDesign({ rawText: importText, lessonForm: designState.lessonForm });
+      // F7：带上当前停留的节课 id —— 后端据此原地填充这一节，而不是凭空新建一节
+      const r = await handleImportDesign({
+        rawText: importText,
+        lessonForm: designState.lessonForm,
+        targetArtifactId: currentLessonId || designState.artifactId || null,
+      });
       if (r?.ok) { setShowImport(false); setImportText(''); setImportFileName(''); }
     } finally { setImporting(false); }
   };
@@ -117,6 +122,27 @@ export default function DesignStage({
   const [infographicBusy, setInfographicBusy] = useState(false);
   const [zoomedImage, setZoomedImage] = useState(null);  // 全屏放大查看的 artifact
   const [dirty, setDirty] = useState(false);             // 是否有未保存的修改
+  // ── F9 修复（2026-08-04 老师反馈「课次超过两节，只能保存最后那 1 节」）────────────
+  //   根因：切换节课直接换 artifactId，dirty 只在切换后被清掉，**未保存的编辑被静默丢弃**。
+  //   老师改完第1节 → 点第2节 → 改完保存 → 回头发现第1节白改了。这是数据丢失级，不是体验问题。
+  //   修法：切换前拦截；老师可选择"先保存再切"（默认）或"放弃修改"，不再有第三种静默路径。
+  const guardedSwitchLesson = async (targetArtifactId) => {
+    if (targetArtifactId === currentLessonId) return;
+    if (dirty) {
+      const saveFirst = window.confirm(
+        [
+          '⚠ 本节有未保存的修改',
+          '',
+          '点【确定】：先保存本节，再切换（推荐）',
+          '点【取消】：放弃本节修改直接切换',
+        ].join(String.fromCharCode(10))
+      );
+      if (saveFirst) {
+        try { await onSave?.(); } catch (e) { window.alert('保存失败，已留在本节：' + (e?.message || e)); return; }
+      }
+    }
+    onSwitchLesson?.(targetArtifactId);
+  };
   const [saving, setSaving] = useState(false);
   const [savedHint, setSavedHint] = useState('');        // "已保存"提示
 
@@ -317,7 +343,7 @@ export default function DesignStage({
             {arr(lessons).map((l) => (
               <button
                 key={l.artifactId}
-                onClick={() => onSwitchLesson?.(l.artifactId)}
+                onClick={() => guardedSwitchLesson(l.artifactId)}
                 style={{
                   padding: '6px 12px', fontSize: 13, borderRadius: 6, cursor: 'pointer',
                   border: '1px solid ' + (l.artifactId === currentLessonId ? '#1e40af' : '#cbd5e1'),

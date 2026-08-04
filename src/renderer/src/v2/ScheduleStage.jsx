@@ -34,8 +34,11 @@ export default function ScheduleStage({
   const evaluation = schedule?.evaluation || {};
 
   // 2026-05-15 v4.1.4：章节速览不能只列"一/二/三"，要带真实内容
-  //   按 chapter 字段分组，取该章首行 content 作为标题；忽略"（续）"行
-  //   产出 [{key:'一', label:'一 · 意识——服装产品传播起源', count:3, hours:12}]
+  //   按 chapter 字段分组；忽略"（续）"行
+  // F6 修复（2026-08-04 老师反馈）：**优先用 chapterTitle（老师课标里的篇名）**，
+  //   仅当素材没有篇名时才回退"该章首行 content"（旧行为）并提示老师补填。
+  //   事故原文：老师给了六个篇名（使命篇/问道篇/…），旧逻辑全丢弃、改用每章第一节课标题顶替。
+  //   产出 [{key:'一', title:'使命篇：立规矩·负责任·建档案', firstContent:'…', count:3, hours:12}]
   const chapterGroups = (() => {
     const map = new Map();   // key=chapter raw（'一'）
     for (const r of rows) {
@@ -56,6 +59,7 @@ export default function ScheduleStage({
       if (!map.has(ch)) {
         map.set(ch, {
           key: ch,
+          title: String(r.chapterTitle || '').trim(),     // F6：篇名（素材没有则为空）
           firstContent: String(r.content || '').trim(),
           count: 1,
           hours: Number(r.hours) || 0,
@@ -65,13 +69,31 @@ export default function ScheduleStage({
         g.count += 1;
         g.hours += Number(r.hours) || 0;
         if (!g.firstContent) g.firstContent = String(r.content || '').trim();
+        if (!g.title) g.title = String(r.chapterTitle || '').trim();   // F6：同章任一行有篇名即采用
       }
     }
     return Array.from(map.values()).map((g) => ({
       ...g,
-      label: g.firstContent ? `${g.key} · ${g.firstContent}` : g.key,
+      // F6：篇名优先，回退首行内容（下游预览/导出共用此 label）
+      label: g.title ? `${g.key} · ${g.title}` : (g.firstContent ? `${g.key} · ${g.firstContent}` : g.key),
     }));
   })();
+
+  // F6：章节名就地补填——整章所有行的 chapterTitle 一起改（老师在速览里直接改，不用去翻表格）
+  const [editingChapterKey, setEditingChapterKey] = useState(null);
+  const [chapterTitleDraft, setChapterTitleDraft] = useState('');
+  const applyChapterTitle = (chapterKey, nextTitle) => {
+    const t = String(nextTitle || '').trim();
+    setScheduleState((prev) => {
+      if (!prev.schedule) return prev;
+      const newRows = prev.schedule.schedule.map((r) => (
+        String(r.chapter || '').trim() === chapterKey ? { ...r, chapterTitle: t } : r
+      ));
+      const newSchedule = { ...prev.schedule, schedule: newRows };
+      return { ...prev, schedule: newSchedule, jsonText: JSON.stringify(newSchedule, null, 2), dirty: true };
+    });
+    setEditingChapterKey(null);
+  };
   // 保留旧 chapters 给页头计数（兼容老逻辑）
   const chapters = chapterGroups.map((g) => g.key);
   const expCount = (schedule?.experimentTopics || []).length;
@@ -560,9 +582,49 @@ export default function ScheduleStage({
           ) : (
             <ul className="v2-bullet-list">
               {chapterGroups.map((g, i) => (
-                <li key={i} title={g.firstContent || g.key}>
+                <li key={i} title={g.title || g.firstContent || g.key}>
                   <strong>{g.key}</strong>
-                  {g.firstContent ? <span> · {g.firstContent}</span> : null}
+                  {editingChapterKey === g.key ? (
+                    /* F6：就地补填篇名 */
+                    <span style={{ marginLeft: 6 }}>
+                      <input
+                        type="text"
+                        autoFocus
+                        value={chapterTitleDraft}
+                        placeholder="按课标填写本章篇名，如：使命篇：立规矩·负责任·建档案"
+                        onChange={(e) => setChapterTitleDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') applyChapterTitle(g.key, chapterTitleDraft);
+                          if (e.key === 'Escape') setEditingChapterKey(null);
+                        }}
+                        style={{ width: 380, maxWidth: '60%', padding: '2px 6px' }}
+                      />
+                      <button className="yk-mini-btn" style={{ marginLeft: 6 }}
+                        onClick={() => applyChapterTitle(g.key, chapterTitleDraft)}>保存</button>
+                      <button className="yk-mini-btn" style={{ marginLeft: 4 }}
+                        onClick={() => setEditingChapterKey(null)}>取消</button>
+                    </span>
+                  ) : (
+                    <>
+                      {g.title ? (
+                        <span> · {g.title}</span>
+                      ) : (
+                        <span>
+                          {g.firstContent ? <span> · {g.firstContent}</span> : null}
+                          {/* F6：素材没读到篇名时如实说明，绝不假装首行内容就是章节名 */}
+                          <span className="v2-hint" style={{ marginLeft: 6, fontSize: 12, color: '#b45309' }}>
+                            （上方为本章首节内容，非章节名——如课标有篇名请补填）
+                          </span>
+                        </span>
+                      )}
+                      <button
+                        className="yk-mini-btn"
+                        style={{ marginLeft: 8 }}
+                        title={g.title ? '修改本章篇名' : '补填本章篇名（整章生效）'}
+                        onClick={() => { setChapterTitleDraft(g.title || ''); setEditingChapterKey(g.key); }}
+                      >{g.title ? '改名' : '补填篇名'}</button>
+                    </>
+                  )}
                   <span className="v2-hint" style={{ marginLeft: 8, fontSize: 12 }}>
                     （{g.count} 次课 · {g.hours} 学时）
                   </span>
