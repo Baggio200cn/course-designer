@@ -99,7 +99,33 @@ function isNetworkError(err) {
     || ['ECONNRESET', 'ENOTFOUND', 'ETIMEDOUT', 'EAI_AGAIN', 'ECONNREFUSED', 'ECONNABORTED'].includes(code);
 }
 
+// ── 开发侧调用记账（2026-08-04 · 零操作用量归因方案）───────────────────────
+// 背景：所有安装包共用一把火山 API Key，控制台账单无法区分"老师在用"和"我在跑夜跑/实验"。
+//   用户不想在控制台分配多把 key，故改为：开发侧自己记账，控制台总量减去本台账 = 外部真实使用。
+// 仅当环境变量 YUKE_DEV_ACCOUNTING=1 时启用（夜跑/e2e 脚本设置），老师的安装包永远不写。
+// 落盘：.claude/autopilot/dev-api-usage.jsonl（一行一天，累计次数）——只计次数不计内容，无隐私数据。
+function recordDevApiCall(url) {
+  if (process.env.YUKE_DEV_ACCOUNTING !== '1') return;
+  try {
+    const fs = require('fs');
+    const path = require('path');
+    const file = path.join(__dirname, '../../../.claude/autopilot/dev-api-usage.jsonl');
+    const day = new Date().toISOString().slice(0, 10);
+    const tag = process.env.YUKE_DEV_TAG || 'unknown';   // 'nightly' / 'e2e' / 'experiment'
+    let rows = [];
+    try {
+      rows = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    } catch { /* 首次运行文件不存在 */ }
+    const key = `${day}|${tag}`;
+    let row = rows.find((r) => `${r.date}|${r.tag}` === key);
+    if (!row) { row = { date: day, tag, calls: 0 }; rows.push(row); }
+    row.calls += 1;
+    fs.writeFileSync(file, rows.map((r) => JSON.stringify(r)).join('\n') + '\n', 'utf8');
+  } catch { /* 记账失败绝不影响主流程 */ }
+}
+
 async function postJsonWithRetry(url, apiKey, body, options = {}) {
+  recordDevApiCall(url);
   const {
     retries = 2,
     retryStatuses = [429, 500, 502, 503, 504],

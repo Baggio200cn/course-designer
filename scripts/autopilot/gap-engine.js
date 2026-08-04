@@ -25,6 +25,11 @@
  * 用法：node scripts/autopilot/gap-engine.js        （心跳：schtasks 每晚 03:30 调用）
  */
 'use strict';
+// 开发侧调用记账（2026-08-04）：夜跑的 API 调用计入 .claude/autopilot/dev-api-usage.jsonl，
+//   控制台总调用数 − 本台账 = 外部（老师/比赛现场）真实使用量。必须在 require 任何 api 模块前设置。
+process.env.YUKE_DEV_ACCOUNTING = '1';
+process.env.YUKE_DEV_TAG = process.env.YUKE_DEV_TAG || 'nightly';
+
 const fs = require('fs');
 const path = require('path');
 const R = (p) => require(path.resolve(__dirname, '../../', p));
