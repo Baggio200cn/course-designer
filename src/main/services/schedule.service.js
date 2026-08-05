@@ -177,6 +177,49 @@ function normalizeFromUserEdit(rawObj, ctx = {}) {
 
 // ── Schedule 数据校验 + 兜底 ──────────────────────────────────────────────────
 
+/**
+ * verifyChapterTitleAnchoring — 篇名素材溯源校验（2026-08-05 立项 · Phase-10 风险② 的检测手段）
+ *
+ * 为什么用确定性校验而不是 AI 判官：
+ *   篇名（chapterTitle）按 prompt 铁律**必须逐字取自老师素材**。既然是逐字，
+ *   就能用子串匹配 100% 判定，无需 AI、无需 H15 校准、永不漂移——比判官更强。
+ *
+ * 它拦的正是 Phase-10 立项文档写的最危险风险：
+ *   「AI 抽错 + 老师顺手确认 → 错误带着"来自素材"的血统进入全链，
+ *     比 AI 随口猜的错误更难发现，因为下游判官会认为有素材依据＝可信」。
+ *   有了本校验，"编造的篇名"在写进产物前就会被标出来。
+ *
+ * @returns {{checked:boolean, total:number, unverified:Array<{chapter:string,chapterTitle:string}>}}
+ */
+function verifyChapterTitleAnchoring(scheduleRows, referenceText) {
+  const rows = Array.isArray(scheduleRows) ? scheduleRows : [];
+  const ref = String(referenceText || '').trim();
+  if (!ref) return { checked: false, total: 0, unverified: [] };   // 无素材 → 篇名本就该为空，不判
+
+  // 归一化：去掉一切标点/空白/全半角差异，只比字
+  const norm = (t) => String(t || '')
+    .replace(/[^一-龥a-zA-Z0-9]/g, '')
+    .toLowerCase();
+  const refNorm = norm(ref);
+
+  const seen = new Set();
+  const unverified = [];
+  let total = 0;
+  for (const r of rows) {
+    const title = String(r?.chapterTitle || '').trim();
+    if (!title || seen.has(title)) continue;
+    seen.add(title);
+    total++;
+    const tn = norm(title);
+    if (tn.length < 2) continue;
+    // 命中判据：整串在素材里；或（长标题）前 6 字主干在素材里
+    //   —— 老师素材常写"使命篇：立规矩·负责任·建档案"，AI 可能只取"使命篇"，两者都算命中。
+    const hit = refNorm.includes(tn) || (tn.length >= 6 && refNorm.includes(tn.slice(0, 6)));
+    if (!hit) unverified.push({ chapter: String(r.chapter || ''), chapterTitle: title });
+  }
+  return { checked: true, total, unverified };
+}
+
 function normalizeSchedule(parsed, ctx = {}) {
   const safe = parsed || {};
   const header = safe.header || {};
@@ -545,11 +588,21 @@ async function generate({ aiClient, courseName, courseContext = {} }) {
   //   现打通素材通道：courseContext.referenceText = 老师上传的课标/人培方案/专业教学进程表正文。
   //   H14：没有素材就不注入本段，AI 按规则把 chapterTitle 留空（由老师补填），**绝不编造**。
   const _refText = String(courseContext.referenceText || '').trim();
+  // 2026-08-05 量纲实测立项：老师真实素材（327KB PDF + 673KB docx）抽取后约 2-5 万字，
+  //   原 20000 字上限会把靠后的章节表截掉 → 篇名又丢一次（F6 复发）。提到 4 万字，
+  //   并在真发生截断时**显式告警**（此前静默截断，出了问题查不到）。
+  const MATERIAL_CHAR_LIMIT = 40000;
+  if (_refText.length > MATERIAL_CHAR_LIMIT) {
+    console.warn(
+      `[schedule] ⚠ 素材原文 ${_refText.length} 字，超过 ${MATERIAL_CHAR_LIMIT} 字上限已截断 —— ` +
+      `若章节表位于文档靠后位置，篇名可能提取不全。建议老师只上传含章节结构的核心章节，或在界面补填篇名。`
+    );
+  }
   const _materialBlock = _refText
     ? ['## 老师提供的课程素材原文（**权威来源，优先于任何推测**）',
        '⚠ 章节名（篇名）/学时分配/实训项目**必须逐字从下面原文提取**，禁止改写或用课次标题顶替。',
        '```',
-       _refText.slice(0, 20000),
+       _refText.slice(0, MATERIAL_CHAR_LIMIT),
        '```',
        '']
     : ['## 素材说明',
@@ -580,7 +633,10 @@ async function generate({ aiClient, courseName, courseContext = {} }) {
       systemPrompt,
       userPrompt,
       temperature: 0.2,
-      maxTokens: 6000,
+      // 2026-08-05 量纲实测立项：原固定 6000 对 36 行够用，但 144 学时/2 学时一次 = 72 行时
+      //   输出会被截断成半截 JSON（解析失败 → 整个进度表生成失败）。改为按实际行数动态计算：
+      //   每行约 180 token（含 _methodReasoning 与 methodAlternatives）+ 表头/考核权重固定开销。
+      maxTokens: Math.min(16000, Math.max(6000, 1500 + sessionCount * 180)),
     });
   } catch (e) {
     return { success: false, error: `AI 调用失败：${e.message}` };
@@ -607,7 +663,17 @@ async function generate({ aiClient, courseName, courseContext = {} }) {
     minutesPerHour,    // T8：1 学时 = N 分钟（老师按学校标准配，service 严格校验）
   });
 
-  return { success: true, data: { schedule, raw: rawText } };
+  // 篇名溯源校验（Phase-10 风险②检测）：AI 声称从素材提取的篇名，必须真能在素材里找到
+  const _anchorCheck = verifyChapterTitleAnchoring(schedule?.schedule, _refText);
+  if (_anchorCheck.checked && _anchorCheck.unverified.length) {
+    console.warn(
+      `[schedule] ⚠ 篇名溯源失败 ${_anchorCheck.unverified.length}/${_anchorCheck.total} 条 —— ` +
+      `以下篇名在老师素材原文中找不到，疑似 AI 编造，请老师核对：` +
+      _anchorCheck.unverified.map((u) => `「${u.chapterTitle}」(第${u.chapter}章)`).join('、')
+    );
+  }
+
+  return { success: true, data: { schedule, raw: rawText, anchorCheck: _anchorCheck } };
 }
 
 // ── 自检（轻量，无网络）────────────────────────────────────────────────────────
@@ -718,6 +784,7 @@ function selfCheck() {
 }
 
 module.exports = {
+  verifyChapterTitleAnchoring,
   generate,
   selfCheck,
   // 2026-05-15 加固 4.1：暴露宽容解析 + 用户编辑 normalize，供 saveSchedule handler 调用

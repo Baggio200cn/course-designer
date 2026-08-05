@@ -392,7 +392,7 @@ function register(ipcMain, getDeps) {
 
   // ── v4.3.0 D3（2026-05-18）：.pptx 参考素材解析 ─────────────────────────────
   //   提取每页文字 + 排版密度，给 AI 学风格（不抄具体内容）
-  ipcMain.handle('system:readPptxContent', async (event, { base64, filename }) => {
+  ipcMain.handle('system:readPptxContent', async (event, { base64, filename, maxChars }) => {
     try {
       if (!base64) return { success: false, error: '文件内容为空' };
       const buffer = Buffer.from(base64, 'base64');
@@ -405,7 +405,9 @@ function register(ipcMain, getDeps) {
       return {
         success: true,
         data: {
-          text: text.length > 8000 ? text.slice(0, 8000) + '\n…（已截断 8000 字）' : text,
+          text: (() => { const L = Math.max(1000, Math.min(Number(maxChars) || 8000, 200000));   // F4：同上
+                         return text.length > L ? text.slice(0, L) + `
+…（已截断 ${L} 字）` : text; })(),
           slideCount: parsed.slideCount,
           totalChars: parsed.totalChars,
           filename: String(filename || 'PPT 文件'),
@@ -419,7 +421,7 @@ function register(ipcMain, getDeps) {
 
   // ── 参考资料：.docx 教案解析 ──────────────────────────────────────────────────
   // 接受 base64 编码的 .docx 文件内容，用 mammoth 提取纯文本
-  ipcMain.handle('system:readDocxContent', async (event, { base64, filename }) => {
+  ipcMain.handle('system:readDocxContent', async (event, { base64, filename, maxChars }) => {
     try {
       if (!base64) return { success: false, error: '文件内容为空' };
       const buffer = Buffer.from(base64, 'base64');
@@ -430,7 +432,11 @@ function register(ipcMain, getDeps) {
         return { success: false, error: '文档内容过少或格式不支持' };
       }
       // 截取前 5000 字
-      const text = raw.length > 5000 ? raw.slice(0, 5000) + '…（已截断至 5000 字）' : raw;
+      // F4（2026-08-05）：截断上限可由调用方指定。默认值＝旧行为（零回归）；
+      //   课程素材上传传 60000 —— 老师真实课标 673KB docx 抽出约 2-5 万字，
+      //   旧的 5000/8000 会把章节表整段截没，正是 F6「六个篇名丢失」的根因之一。
+      const _LIMIT = Math.max(1000, Math.min(Number(maxChars) || 5000, 200000));
+      const text = raw.length > _LIMIT ? raw.slice(0, _LIMIT) + `…（已截断至 ${_LIMIT} 字）` : raw;
       return {
         success: true,
         data: { text, charCount: text.length, filename: String(filename || '文档') }
@@ -443,7 +449,7 @@ function register(ipcMain, getDeps) {
   // ── v4.3.0 D6.4（2026-05-18）：PDF 数字版文本抽取 ────────────────────────────
   //   仅支持数字版（有 text layer）；扫描版（图片版）抽不到，需要走 OCR 单页
   //   依赖：pdf-parse@2.x（class API：new PDFParse({data}).getText()）
-  ipcMain.handle('system:readPdfContent', async (event, { base64, filename }) => {
+  ipcMain.handle('system:readPdfContent', async (event, { base64, filename, maxChars }) => {
     let parser = null;
     try {
       if (!base64) return { success: false, error: '文件内容为空' };
@@ -463,7 +469,12 @@ function register(ipcMain, getDeps) {
           error: '未提取到可读文本。常见原因：扫描版 PDF（图片版）不支持文本抽取，请用截图导出后走图片 OCR'
         };
       }
-      const text = raw.length > 8000 ? raw.slice(0, 8000) + '\n…（已截断 8000 字）' : raw;
+      // F4（2026-08-05）：截断上限可由调用方指定。默认值＝旧行为（零回归）；
+      //   课程素材上传传 60000 —— 老师真实课标 673KB docx 抽出约 2-5 万字，
+      //   旧的 5000/8000 会把章节表整段截没，正是 F6「六个篇名丢失」的根因之一。
+      const _LIMIT = Math.max(1000, Math.min(Number(maxChars) || 8000, 200000));
+      const text = raw.length > _LIMIT ? raw.slice(0, _LIMIT) + `
+…（已截断 ${_LIMIT} 字）` : raw;
       return {
         success: true,
         data: {

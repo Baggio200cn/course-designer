@@ -572,6 +572,24 @@ export default function ScheduleStage({
           ) : <p className="v2-hint">尚未生成。</p>}
         </div>
 
+        {/* 2026-08-05：篇名溯源告警——Phase-10 风险②「错误被授予权威」的可见化 */}
+        {scheduleState?.anchorCheck?.checked && scheduleState.anchorCheck.unverified?.length > 0 ? (
+          <div className="v2-panel" style={{ background: '#fef3c7', border: '1px solid #f59e0b' }}>
+            <div className="v2-panel-head">
+              <h3>⚠ 篇名溯源提醒</h3>
+              <span className="v2-hint">
+                以下 {scheduleState.anchorCheck.unverified.length} 个章节名**在你上传的素材原文里找不到**，
+                可能是 AI 自己拟的，请核对后用「改名」修正：
+              </span>
+            </div>
+            <ul className="v2-bullet-list">
+              {scheduleState.anchorCheck.unverified.map((u, i) => (
+                <li key={i}><strong>第 {u.chapter} 章</strong> · 「{u.chapterTitle}」</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
         <div className="v2-panel">
           <div className="v2-panel-head">
             <h3>章节速览</h3>

@@ -109,6 +109,8 @@ function register(ipcMain, getDeps) {
           notebookId,
           artifactId: artifact?.id,
           schedule: result.data.schedule,
+          // 2026-08-05：篇名溯源校验结果透到界面——让老师看见"哪个篇名不是从你的素材来的"
+          anchorCheck: result.data.anchorCheck || null,
         },
       };
     } catch (error) {

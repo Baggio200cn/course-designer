@@ -1,0 +1,36 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+body{font-family:'Microsoft YaHei',sans-serif;background:#f1f5f9;margin:0;padding:24px;color:#374151}
+.wrap{max-width:900px;margin:0 auto}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:18px 20px;margin-bottom:22px;box-shadow:0 2px 8px rgba(0,0,0,.05)}
+.h{font-size:14px;font-weight:700;color:#1e3a5f;margin:0 0 12px}
+.btn{padding:8px 16px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;font-size:13px;cursor:pointer;margin-right:8px}
+.btn.p{background:#16a34a;color:#fff;border:none}
+.fb{margin-top:8px;padding:8px 14px;border-radius:6px;font-size:13px;font-weight:600;background:#dcfce7;border:1px solid #86efac;color:#166534}
+/* method popup */
+.cell{display:inline-flex;gap:4px;align-items:center}
+.minput{width:160px;padding:3px 6px;font-size:13px;border:1px solid #cbd5e1;border-radius:3px}
+.lamp{padding:2px 6px;font-size:14px;background:#3b82f6;color:#fff;border:1px solid #93c5fd;border-radius:3px;cursor:pointer}
+.pop{margin-top:8px;width:360px;padding:12px;background:#fff;border:1px solid #2563eb;border-radius:6px;box-shadow:0 4px 12px rgba(0,0,0,.15);font-size:12px}
+.chip{display:inline-flex;align-items:center;gap:4px;background:#dbeafe;color:#1e40af;border-radius:12px;padding:2px 6px 2px 10px;font-size:11px;margin:2px}
+.x{border:none;background:transparent;cursor:pointer;color:#1e40af;font-weight:700}
+.alt{display:block;padding:6px 10px;text-align:left;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:4px;font-size:12px;color:#334155;margin-top:4px;cursor:pointer}
+.poolchip{padding:2px 8px;font-size:11px;background:#fef3c7;border:1px solid #fcd34d;border-radius:12px;color:#92400e;margin:2px;display:inline-block}
+.lbl{color:#475569;font-size:11px;font-weight:700}
+</style></head><body><div class="wrap">
+
+<div class="card"><div class="h">① 修复："编辑后点保存没反应" → 现在按钮有"保存中…"态 + 按钮旁就地反馈</div>
+<div><button class="btn p">🔄 重新生成进度表</button><button class="btn">⏳ 保存中…</button><button class="btn">✅ 确认（解锁教学设计）</button><button class="btn">📄 导出 Word</button></div>
+<div class="fb">✅ 进度表已保存（已通过学时守恒校验和字段规范化）</div></div>
+
+<div class="card"><div class="h">② 修复：编辑时"授课方式"可选取 / 增加 / 删除（点 💡 弹出）</div>
+<div class="cell"><input class="minput" value="讲授法+案例分析法"><span class="lamp">💡</span></div>
+<div class="pop">
+<div style="margin-bottom:10px"><span class="lbl">当前授课方式（点 ✕ 删除）</span><div style="margin-top:4px">
+<span class="chip">讲授法<button class="x">✕</button></span><span class="chip">案例分析法<button class="x">✕</button></span></div></div>
+<div style="margin-bottom:10px;padding:8px;background:#eff6ff;border-radius:4px"><strong style="color:#1e40af">🤖 AI 选择理由</strong><p style="margin:4px 0 0;color:#1e3a8a">理论讲授为主、案例辅助理解传播链路，适配本节知识讲授环节。</p></div>
+<div><strong style="color:#1e40af">💡 其它候选组合（点击替换）</strong><span class="alt">启发式+讲授法+案例分析法</span><span class="alt">任务驱动法+实操指导</span></div>
+<div style="margin-top:10px;padding-top:10px;border-top:1px dashed #cbd5e1"><span class="lbl">📋 方法池（点击添加）</span><div style="margin-top:4px">
+<span class="poolchip">+ 启发式</span><span class="poolchip">+ 任务驱动法</span><span class="poolchip">+ 实操指导</span><span class="poolchip">+ 小组讨论法</span></div></div>
+</div></div>
+
+</div></body></html>

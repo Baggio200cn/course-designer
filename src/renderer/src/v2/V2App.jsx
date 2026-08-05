@@ -62,7 +62,15 @@ const NOTEBOOK_FORM = {
   jobTargets: '',
   industryScenarios: '',
   learnerProfile: '',
+  // F4（2026-08-04 老师三次强调「上传功能要放在最开始」）：建课素材池。
+  //   结构与 Phase-10「课程语境档案」的 sources[] 对齐，届时第 0 阶段直接复用，不重构。
+  //   [{ id, fileName, kind, text, chars, uploadedAt }]
+  courseMaterials: [],
 };
+
+// F4：老师手上真实存在的四层文件（2026-01-19 微信群即已提供，此前无入口进入产品）
+//   国家专业教学标准（750105 等国标 PDF）→ 学校人才培养方案 → 专业教学进程表 → 课程标准
+const MATERIAL_KINDS = ['课程标准', '人才培养方案', '专业教学进程表', '国家专业教学标准', '教材目录', '其他'];
 
 const API_FORM = {
   ark: '',
@@ -1171,6 +1179,109 @@ const YK_COVERS = [
   'linear-gradient(135deg,#3B4A6B,#7EA8D8)',
   'linear-gradient(135deg,#155E75,#67E8F9)',
 ];
+/**
+ * F4：课程素材上传器（建课弹窗用）
+ *   - 老师在建课时就把课标/人培方案/进程表传进来，AI 据此定框架（而不是靠表单几十字推测）
+ *   - 解析走已有 IPC：docx→readDocxContent / pdf→readPdfContent / pptx→readPptxContent / 纯文本直读
+ *   - 每份带 kind 标注，落到 notebook.courseMaterials，schedule 生成时注入（后端通道已通）
+ */
+function CourseMaterialUploader({ materials = [], onChange, hint }) {
+  const [busy, setBusy] = React.useState(false);
+  const pick = async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!files.length) return;
+    setBusy(true);
+    try {
+      const added = [];
+      for (const file of files) {
+        if (file.size > 20 * 1024 * 1024) { window.alert(`「${file.name}」超过 20MB，请先压缩或拆分`); continue; }
+        const ext = (file.name.split('.').pop() || '').toLowerCase();
+        let text = '';
+        try {
+          if (['txt', 'md', 'csv', 'json'].includes(ext)) {
+            text = await file.text();
+          } else {
+            const base64 = await new Promise((res, rej) => {
+              const fr = new FileReader();
+              fr.onload = () => res(String(fr.result).split(',')[1] || '');
+              fr.onerror = rej;
+              fr.readAsDataURL(file);
+            });
+            const call = ext === 'pdf' ? api?.readPdfContent
+              : ext === 'pptx' ? api?.readPptxContent
+              : ext === 'docx' ? api?.readDocxContent : null;
+            if (!call) {
+              window.alert(`不支持 .${ext}
+
+当前支持：.docx / .pdf / .pptx / .txt / .md / .csv / .json
+（.doc 请先另存为 .docx）`);
+              continue;
+            }
+            // F4：课程标准类文件较长（老师真实文件 327KB PDF / 673KB docx），
+            //     用 maxChars 提高抽取上限，默认 5000 会把章节表截没
+            const r = await call({ base64, filename: file.name, maxChars: 60000 });
+            if (!r?.success) { window.alert(`「${file.name}」解析失败：${r?.error || '未知错误'}`); continue; }
+            text = String(r.data?.text || '');   // IPC 返回 { success, data:{ text, charCount, filename } }
+          }
+        } catch (err) {
+          window.alert(`「${file.name}」读取失败：${err?.message || err}`);
+          continue;
+        }
+        if (text.trim().length < 20) { window.alert(`「${file.name}」内容过少或无法提取文字（扫描件 PDF 需先 OCR）`); continue; }
+        // 按文件名猜类型，老师可改
+        const n = file.name;
+        const kind = /人才培养|培养方案/.test(n) ? '人才培养方案'
+          : /进程表|教学进程/.test(n) ? '专业教学进程表'
+          : /专业教学标准|^\d{6}/.test(n) ? '国家专业教学标准'
+          : /课程标准|课标/.test(n) ? '课程标准'
+          : /教材|目录/.test(n) ? '教材目录' : '课程标准';
+        added.push({
+          id: `m_${Date.now()}_${added.length}`,
+          fileName: file.name, kind, text,
+          chars: text.length, uploadedAt: new Date().toISOString(),
+        });
+      }
+      if (added.length) onChange([...(materials || []), ...added]);
+    } finally { setBusy(false); }
+  };
+  return (
+    <div style={{ marginTop: 8, padding: '10px 12px', border: '2px solid #0E7490', borderRadius: 8, background: '#ecfeff' }}>
+      <div style={{ fontWeight: 700, fontSize: 13, color: '#0E7490', marginBottom: 6 }}>
+        📎 上传课程文件（强烈建议）—— 有文件，AI 就不用猜
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <label className="v2-btn v2-btn-primary" style={{ cursor: busy ? 'wait' : 'pointer', margin: 0, fontSize: 13 }}>
+          {busy ? '正在解析…' : '选择文件'}
+          <input type="file" multiple accept=".docx,.pdf,.pptx,.txt,.md,.csv,.json" style={{ display: 'none' }} onChange={pick} disabled={busy} />
+        </label>
+        <span className="v2-hint" style={{ fontSize: 12 }}>{hint || '课程标准 / 人才培养方案 / 专业教学进程表 / 国家专业教学标准（.docx .pdf .pptx .txt）'}</span>
+      </div>
+      {(materials || []).length > 0 && (
+        <ul style={{ margin: '8px 0 0', paddingLeft: 0, listStyle: 'none' }}>
+          {materials.map((m) => (
+            <li key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '3px 0', fontSize: 12 }}>
+              <select
+                value={m.kind}
+                onChange={(ev) => onChange(materials.map((x) => (x.id === m.id ? { ...x, kind: ev.target.value } : x)))}
+                style={{ fontSize: 12, padding: '1px 4px' }}
+              >
+                {MATERIAL_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
+              </select>
+              <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={m.fileName}>{m.fileName}</span>
+              <span className="v2-hint" style={{ fontSize: 11 }}>{m.chars} 字</span>
+              <button className="yk-mini-btn" onClick={() => onChange(materials.filter((x) => x.id !== m.id))}>移除</button>
+            </li>
+          ))}
+          <li className="v2-hint" style={{ fontSize: 11, marginTop: 4, color: '#0369a1' }}>
+            ✅ 已上传 {materials.length} 份（共 {materials.reduce((a, b) => a + (b.chars || 0), 0)} 字）——AI 将据此提取章节名/学时/能力目标，而不是自己推测
+          </li>
+        </ul>
+      )}
+    </div>
+  );
+}
+
 // F1a 修复（2026-08-04 老师反馈「封面信息显示不完整」）：
 //   旧逻辑 name.replace(/[（(].*$/,'').slice(0,2) —— 《服装产品传播》被切成"《服"，书名号白占一个字。
 //   改为：先剥书名号/引号/括号等包裹符，再取前 4 字（CSS 会按长度自适应字号）。
@@ -1282,8 +1393,13 @@ function HomeView({ notebooks, onSelect, onCreateClick, onApiClick, onHelpClick 
           const stageTitle = (STAGES.find((st) => st.key === progressKey) || STAGES[0]).title;
           return (
             <button key={item.id} className="yk-card" onClick={() => onSelect(item.id)}>
-              <div className="yk-cover" style={{ background: ykCover(item.name) }}>
-                <span className="yk-cover-glyph">{ykCoverGlyph(item.name)}</span>
+              {/* F1b：优先用老师自定义封面图 → 其次自选配色 → 最后按课名生成的默认渐变 */}
+              <div className="yk-cover" style={{
+                background: item.coverImage
+                  ? `center/cover url(${item.coverImage})`
+                  : (YK_COVERS[Number(item.coverColor)] || ykCover(item.name)),
+              }}>
+                <span className="yk-cover-glyph">{item.coverImage ? '' : ykCoverGlyph(item.name)}</span>
                 <svg className="yk-ring" viewBox="0 0 36 36" aria-hidden="true">
                   <circle cx="18" cy="18" r="15" fill="rgba(255,255,255,.16)" />
                   <circle cx="18" cy="18" r="15" fill="none" stroke="#fff" strokeWidth="4" strokeLinecap="round"
@@ -2945,6 +3061,7 @@ export default function V2App() {
         artifactId: res.data.artifactId,
         confirmed: false,
         fabricationAudit: audit,
+        anchorCheck: res.data.anchorCheck || null,   // 2026-08-05 篇名溯源校验
       }));
       // 2026-05-15 v4.1.4 bug fix：先 loadNotebookContext 再 setAssistantStatus，
       //   否则 loadNotebookContext 末尾的"已加载《...》"会覆盖"生成成功"提示
@@ -3600,6 +3717,9 @@ export default function V2App() {
   const openEditCtx = () => {
     if (!selectedNotebook) return;
     setEditCtxForm({
+      // F1b：封面（图片优先，其次配色索引）
+      coverImage: selectedNotebook.coverImage || '',
+      coverColor: selectedNotebook.coverColor ?? '',
       // 原有：富上下文
       softwareTools: selectedNotebook.softwareTools || '',
       jobTargets: selectedNotebook.jobTargets || '',
@@ -3637,6 +3757,8 @@ export default function V2App() {
     setScheduleState((prev) => {
       const newState = {
         ...prev,
+        coverImage: editCtxForm.coverImage ?? prev.coverImage,
+        coverColor: editCtxForm.coverColor ?? prev.coverColor,
         school: editCtxForm.school || prev.school,
         totalHours: editCtxForm.totalHours || prev.totalHours,
         textbook: editCtxForm.textbook || prev.textbook,
@@ -4450,7 +4572,7 @@ export default function V2App() {
             <div className="v2-status-box">
               <span>说明</span>
               <strong>
-                完成填写后，AI 会从你上传的课程标准素材中**实时识别**章节结构 / 教学方法 / 重难点 / 实训类目，
+                完成填写后，AI 会从你上传的课程标准素材中<span style={{ color: '#0369a1' }}>实时识别</span>章节结构 / 教学方法 / 重难点 / 实训类目，
                 按【总学时 ÷ 每次课学时】算出实际次课数（如 72÷4=18 次、48÷2=24 次、144÷4=36 次），
                 {/* F3 修复（2026-08-04 老师反馈）：阶段数曾硬编码"6"，v4.3.3 起实为 8 —— 文案漂移两个月。
                     改为从 STAGES 动态取，架构再变（如 Phase-10 扩 9 阶段）自动跟随，永不再漂。 */}
@@ -4576,6 +4698,12 @@ export default function V2App() {
             <label className="v2-label">课程描述<span className="v2-label-hint">本课程定位、内容范围、能力培养目标</span></label>
             {/* F4a 修复（2026-08-04 老师反馈）：原先只能横向拉宽不能纵向拉长 → 改为纵向可拉伸 */}
             <textarea rows={3} style={{ resize: 'vertical', minHeight: 72, width: '100%' }} value={createForm.description} onChange={(e) => setCreateForm((prev) => ({ ...prev, description: e.target.value }))} placeholder="简要描述本课程的定位、内容范围和能力培养目标（也可写先修课程要求）" />
+            {/* F4：老师三次强调——上传功能要放在建课这一步，此时手上有完整课标/人培方案 */}
+            <CourseMaterialUploader
+              materials={createForm.courseMaterials}
+              onChange={(next) => setCreateForm((prev) => ({ ...prev, courseMaterials: next }))}
+              hint="有课程标准 / 人才培养方案 / 专业教学进程表？传上来，AI 直接按你的文件定章节与学时，不靠推测"
+            />
 
             <div className="v2-section-divider">
               <span>② 课程特征（填写越详细，8 阶段 AI 生成质量越高）</span>
@@ -4698,6 +4826,12 @@ export default function V2App() {
               onChange={(e) => setCreateForm((prev) => ({ ...prev, learnerProfile: e.target.value }))}
               placeholder="如：二年级学生，已学过美术基础和设计构成，无3D软件经验，动手能力强但空间想象力较弱"
             />
+            {/* F4：学情侧同样给入口——人培方案/专业教学进程表里含先修课与岗位定位，是学情的真实依据 */}
+            <CourseMaterialUploader
+              materials={createForm.courseMaterials}
+              onChange={(next) => setCreateForm((prev) => ({ ...prev, courseMaterials: next }))}
+              hint="上传人才培养方案 / 专业教学进程表，AI 可据此判断先修基础与岗位定位（与上方共用同一素材池）"
+            />
 
             <div className="v2-inline-actions">
               {/* 2026-05-15 P2-1 + v4.1.4：必填字段未填齐时按钮禁用 */}
@@ -4736,6 +4870,57 @@ export default function V2App() {
             <div className="v2-status-box">
               <span>说明</span>
               <strong>① 表头信息（教师/班级等）保存后立刻同步到右侧表头；<br/>② 课程上下文（软件/岗位等）让 AI 生成时使用真实信息。</strong>
+            </div>
+
+            {/* F1b（2026-08-04 老师反馈「希望能自定义课程封面」）：上传图片 或 从配色中选 */}
+            <div className="v2-section-divider"><span>⓪ 课程封面（自定义）</span></div>
+            <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start', flexWrap: 'wrap', marginBottom: 6 }}>
+              <div
+                style={{
+                  width: 150, height: 84, borderRadius: 8, flexShrink: 0,
+                  background: editCtxForm.coverImage ? `center/cover url(${editCtxForm.coverImage})`
+                    : (YK_COVERS[Number(editCtxForm.coverColor) || 0] || ykCover(selectedNotebook?.name)),
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  color: '#fff', fontSize: 22, fontWeight: 800, textShadow: '0 1px 6px rgba(0,0,0,.45)',
+                }}
+              >
+                {editCtxForm.coverImage ? '' : ykCoverGlyph(selectedNotebook?.name)}
+              </div>
+              <div style={{ flex: 1, minWidth: 240 }}>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+                  <label className="v2-btn v2-btn-secondary" style={{ cursor: 'pointer', margin: 0, fontSize: 13 }}>
+                    🖼 上传封面图
+                    <input
+                      type="file" accept="image/*" style={{ display: 'none' }}
+                      onChange={(e) => {
+                        const f = e.target.files?.[0]; e.target.value = '';
+                        if (!f) return;
+                        if (f.size > 3 * 1024 * 1024) { window.alert('图片请小于 3MB（会随课程数据一起保存）'); return; }
+                        const fr = new FileReader();
+                        fr.onload = () => setEditCtxForm((prev) => ({ ...prev, coverImage: String(fr.result) }));
+                        fr.readAsDataURL(f);
+                      }}
+                    />
+                  </label>
+                  {editCtxForm.coverImage ? (
+                    <button className="v2-btn v2-btn-xs" onClick={() => setEditCtxForm((prev) => ({ ...prev, coverImage: '' }))}>移除图片，用配色</button>
+                  ) : null}
+                </div>
+                <div className="v2-hint" style={{ fontSize: 12, marginBottom: 4 }}>或选配色（未上传图片时生效）：</div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {YK_COVERS.map((g, i) => (
+                    <button
+                      key={i}
+                      title={`配色 ${i + 1}`}
+                      onClick={() => setEditCtxForm((prev) => ({ ...prev, coverColor: i, coverImage: '' }))}
+                      style={{
+                        width: 34, height: 26, borderRadius: 5, cursor: 'pointer', background: g,
+                        border: Number(editCtxForm.coverColor) === i && !editCtxForm.coverImage ? '2px solid #0f172a' : '1px solid #cbd5e1',
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
             </div>
 
             {/* 2026-05-15 v4.1.4：新增"表头基本信息"块——解决创建时漏填后无法补的痛点 */}

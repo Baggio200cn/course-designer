@@ -1,0 +1,167 @@
+{
+  "A-老师品质": {
+    "items": [
+      {
+        "id": "J-P1",
+        "pass": true,
+        "severity": "致命",
+        "evidence": "P2 路线图列出导入、讲授、实操、总结四类环节，P3-P6 分别对应导入、知识讲授、实操、总结收束，四类齐备",
+        "fix_hint": ""
+      },
+      {
+        "id": "J-P3",
+        "pass": true,
+        "severity": "致命",
+        "evidence": "P3 引用具体案例“实训室插座过载引发线路冒烟”，属于教学设计中案例教学法的合理展开，无占位式指称",
+        "fix_hint": ""
+      },
+      {
+        "id": "J-P4",
+        "pass": true,
+        "severity": "致命",
+        "evidence": "P3-P6 所有内容均围绕安全规范与课程介绍，P6 总结页“用电/工具/应急三大安全规范”“安全测试”“安全是职业人必备的基本素养”均紧扣本讲主题，无课程级漂移",
+        "fix_hint": ""
+      },
+      {
+        "id": "J-P6",
+        "pass": true,
+        "severity": "致命",
+        "evidence": "P1 subtitle 明确包含“开学安全教育与课程整体介绍 · 第 1 节 · 2 学时”，课程名、本讲主题、节次/学时均在封面可见",
+        "fix_hint": ""
+      },
+      {
+        "id": "J-P8",
+        "pass": true,
+        "severity": "重要",
+        "evidence": "P6 包含核心回顾、可执行作业、素养升华，下节预告与元信息下一讲标题完全一致",
+        "fix_hint": ""
+      },
+      {
+        "id": "J-P9",
+        "pass": true,
+        "severity": "重要",
+        "evidence": "P6 明确写出“安全是职业人必备的基本素养”，紧扣本讲安全主题，非泛化口号",
+        "fix_hint": ""
+      }
+    ],
+    "lessonVerdict": "pass",
+    "driftDetected": false,
+    "summary": "PPT 环节完整、案例具体、内容紧扣安全主题，封面与收尾均符合要求，无漂移或编造。",
+    "_meta": {
+      "judgedAt": "2026-07-20T23:02:12.911Z",
+      "pageCount": 6,
+      "lessonNumber": 1,
+      "promptFile": "prompts/l3-judge-ppt.md"
+    }
+  },
+  "B-a1真实产物": {
+    "items": [
+      {
+        "id": "J-P1",
+        "pass": false,
+        "severity": "致命",
+        "evidence": "P2 路线图页仅列 1 个模块「开启课程导入环节」，未展示讲授/实操/总结等环节，违反概览页需列出≥4类环节的要求",
+        "fix_hint": "概览页需列出本节全部教学环节（≥4），各环节页需有实质内容"
+      },
+      {
+        "id": "J-P3",
+        "pass": true,
+        "severity": "致命",
+        "evidence": "知识类页面（P3-P6）未引用具体案例，教学设计未提供案例，PPT 未编造案例，符合要求",
+        "fix_hint": ""
+      },
+      {
+        "id": "J-P4",
+        "pass": false,
+        "severity": "致命",
+        "evidence": "P12 总结页 subtitle「回顾 2 学时服装产品传播重点」未提及安全教育或课程介绍，可替换为任何一节，属于课程级漂移",
+        "fix_hint": "总结页内容需紧扣本讲「开学安全教育与课程整体介绍」，避免泛化课程名"
+      },
+      {
+        "id": "J-P6",
+        "pass": false,
+        "severity": "致命",
+        "evidence": "P1 封面 title 为课程名，subtitle 仅节次学时，本讲主题「开学安全教育与课程整体介绍」仅存于 keyContent，渲染后不可见",
+        "fix_hint": "本讲主题必须出现在 title 或 subtitle 原文中，确保投影可见"
+      },
+      {
+        "id": "J-P8",
+        "pass": false,
+        "severity": "重要",
+        "evidence": "P12 总结页 keyContent 为空，无核心回顾、无课后作业、无素养升华、无下节预告，P13 感谢页无补充",
+        "fix_hint": "总结收束页需包含本节核心回顾、可执行课后作业、素养升华及下节预告（下一讲标题已提供）"
+      },
+      {
+        "id": "J-P9",
+        "pass": false,
+        "severity": "重要",
+        "evidence": "全 13 页无素养/思政升华内容，总结页亦无，教学设计中思政元素未落地",
+        "fix_hint": "需在总结页或独立页加入扣本讲的思政升华，如「安全是职业素养的基石」"
+      }
+    ],
+    "lessonVerdict": "fail",
+    "driftDetected": true,
+    "summary": "概览页不完整、封面缺本讲主题、总结页漂移且缺收尾四件套、无思政升华，多处致命缺陷",
+    "_meta": {
+      "judgedAt": "2026-07-20T23:03:15.708Z",
+      "pageCount": 13,
+      "lessonNumber": 1,
+      "promptFile": "prompts/l3-judge-ppt.md"
+    }
+  },
+  "C-R6新产物": {
+    "items": [
+      {
+        "id": "J-P1",
+        "pass": false,
+        "severity": "致命",
+        "evidence": "P2 概览页仅列出“了解课程整体安排”“明确开学安全要点”两个内容要点，未展示导入/讲授/实操/总结等≥4类教学环节，违反闭环展示要求",
+        "fix_hint": "概览页需列出本节全部教学环节（≥4），各环节页需有实质内容"
+      },
+      {
+        "id": "J-P3",
+        "pass": true,
+        "severity": "致命",
+        "evidence": "P6 安全规范讲解等知识页未引用案例，教学设计原文亦未提供具体案例，无编造案例，判过",
+        "fix_hint": ""
+      },
+      {
+        "id": "J-P4",
+        "pass": false,
+        "severity": "致命",
+        "evidence": "P12 总结页写“回顾服装产品传播课程的整体学习内容”“服装产品传播能力助力时尚行业职业发展”，均为课程级泛化话术，未扣本讲“开学安全教育”主题；下节预告“课程知识巩固与提升”与元信息下一讲标题不符，属课程级漂移",
+        "fix_hint": "总结页内容须锚定本讲安全主题，下节预告须使用元信息给定的准确标题"
+      },
+      {
+        "id": "J-P6",
+        "pass": true,
+        "severity": "致命",
+        "evidence": "P1 封面 subtitle 含“开学安全教育与课程整体介绍 · 第 1 节 · 2 学时”，课程名、本讲主题、节次/学时齐全，符合渲染契约",
+        "fix_hint": ""
+      },
+      {
+        "id": "J-P8",
+        "pass": false,
+        "severity": "重要",
+        "evidence": "P12 总结页：①核心回顾为课程整体而非本讲安全；②课后作业“完成课后巩固练习”无具体可执行要求；④下节预告“课程知识巩固与提升”与元信息“个人学习档案建立与能力图谱1.0绘制”不符",
+        "fix_hint": "总结页须回顾本讲安全要点，给出具体作业（做什么+交什么），下节预告须使用准确标题"
+      },
+      {
+        "id": "J-P9",
+        "pass": false,
+        "severity": "重要",
+        "evidence": "P12 素养升华“服装产品传播能力助力时尚行业职业发展”为课程级口号，未扣本讲“安全第一的责任意识”等思政元素",
+        "fix_hint": "素养/思政升华须紧扣本讲安全主题，如“安全是职业人必备的基本素养”"
+      }
+    ],
+    "lessonVerdict": "fail",
+    "driftDetected": true,
+    "summary": "总结页严重漂移，概览页未展示教学闭环，收尾缺失安全回顾与正确预告，素养升华未扣本讲",
+    "_meta": {
+      "judgedAt": "2026-07-20T23:03:50.525Z",
+      "pageCount": 13,
+      "lessonNumber": 1,
+      "promptFile": "prompts/l3-judge-ppt.md"
+    }
+  }
+}

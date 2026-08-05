@@ -1,0 +1,665 @@
+{
+  "header": {
+    "courseName": "服装产品传播",
+    "teacher": "吕智嫔",
+    "school": "广州纺校",
+    "department": "服装系",
+    "semester": "2025-2026学年 第二学期",
+    "className": "23陈列与展示设计",
+    "textbook": "",
+    "totalHours": 72,
+    "theoryHours": 28,
+    "practiceHours": 40,
+    "examHours": 4,
+    "hoursPerSession": 2,
+    "minutesPerHour": 45
+  },
+  "_fabricationAudit": {
+    "status": "no_corrections_needed",
+    "corrections": [],
+    "count": 0,
+    "checkedFields": [
+      "courseName",
+      "teacher",
+      "school",
+      "department",
+      "semester",
+      "className",
+      "textbook"
+    ],
+    "auditedAt": "2026-05-31T15:16:14.521Z"
+  },
+  "objective": "本课程对接服装新媒体运营、陈列等岗位，培养学生掌握服装符号解析、5W传播模式等核心知识，能独立完成传播方案制作，具备文化自信与职业伦理，适应行业数字化转型需求，实现从“会陈列”到“会传播”的能力进阶。",
+  "keyPoints": [
+    "服装产品传播核心原理与5W模式应用",
+    "服装符号解析与产品叙事方案制作",
+    "全渠道传播策略制定与实操落地",
+    "传播效果评估与职业伦理规范践行"
+  ],
+  "difficulties": [
+    "服装文化符号的当代转译与创意落地",
+    "整合传播方案的制定与效果优化"
+  ],
+  "methods": [
+    "启发式",
+    "讲授法",
+    "案例分析法",
+    "任务驱动法",
+    "实操指导",
+    "项目教学法"
+  ],
+  "experimentTopics": [
+    "服装符号解析工作坊",
+    "5W传播案例分析",
+    "产品叙事方案制作",
+    "视觉物料包设计",
+    "整合传播方案实训"
+  ],
+  "evaluation": {
+    "approach": "本课程采用过程性与终结性评价结合，过程考核涵盖考勤、课堂表现、平时实训作业，终结考核以结业传播作品集为核心，对接1+X职业技能等级标准，综合评价学生知识掌握与实操能力。",
+    "components": [
+      "考勤",
+      "课堂表现",
+      "平时作业",
+      "实训作品",
+      "结业考核"
+    ],
+    "weights": {
+      "考勤": 10,
+      "课堂表现": 20,
+      "平时作业": 20,
+      "实训作品": 30,
+      "结业考核": 20
+    }
+  },
+  "schedule": [
+    {
+      "week": 1,
+      "session": 1,
+      "chapter": "模块一",
+      "chapterSub": "",
+      "chapterDisplay": "模块一",
+      "content": "课程导学与5W模式基础讲解",
+      "hours": 2,
+      "method": "启发式+讲授法",
+      "homework": 0,
+      "_methodReasoning": "首节课用启发式提问破冰，讲授法梳理课程框架与核心工具，快速建立学生认知",
+      "methodAlternatives": [
+        "讲授法+案例分析法",
+        "启发式+案例分析法"
+      ]
+    },
+    {
+      "week": 1,
+      "session": 2,
+      "chapter": "模块一",
+      "chapterSub": "",
+      "chapterDisplay": "模块一",
+      "content": "中国设计师案例与学习档案建立",
+      "hours": 2,
+      "method": "案例分析法+讲授法",
+      "homework": 1,
+      "_methodReasoning": "通过中国设计师案例引入，指导学生建立个人学习档案，落实思政目标",
+      "methodAlternatives": [
+        "启发式+案例分析法",
+        "讲授法+任务驱动法"
+      ]
+    },
+    {
+      "week": 2,
+      "session": 3,
+      "chapter": "模块二",
+      "chapterSub": "",
+      "chapterDisplay": "模块二",
+      "content": "服装符号学基础概念讲解",
+      "hours": 2,
+      "method": "讲授法+案例分析法",
+      "homework": 0,
+      "_methodReasoning": "纯理论内容用讲授法梳理概念，结合案例解析符号学在服装中的应用",
+      "methodAlternatives": [
+        "启发式+讲授法",
+        "案例分析法+讲授法"
+      ]
+    },
+    {
+      "week": 2,
+      "session": 4,
+      "chapter": "模块二",
+      "chapterSub": "",
+      "chapterDisplay": "模块二",
+      "content": "色彩与图案修辞策略解析",
+      "hours": 2,
+      "method": "启发式+案例分析法",
+      "homework": 0,
+      "_methodReasoning": "用启发式引导学生观察身边服装的色彩图案符号，结合案例讲解修辞逻辑",
+      "methodAlternatives": [
+        "讲授法+案例分析法",
+        "启发式+讲授法"
+      ]
+    },
+    {
+      "week": 3,
+      "session": 5,
+      "chapter": "模块二",
+      "chapterSub": "",
+      "chapterDisplay": "模块二",
+      "content": "廓形与材质符号意涵讲解",
+      "hours": 2,
+      "method": "讲授法+案例分析法",
+      "homework": 0,
+      "_methodReasoning": "结合不同品牌服装案例，讲授廓形材质的身份暗示与文化叙事逻辑",
+      "methodAlternatives": [
+        "启发式+讲授法",
+        "案例分析法+启发式"
+      ]
+    },
+    {
+      "week": 3,
+      "session": 6,
+      "chapter": "模块二",
+      "chapterSub": "",
+      "chapterDisplay": "模块二",
+      "content": "符号解析工作坊实训",
+      "hours": 2,
+      "method": "任务驱动法+实操指导",
+      "homework": 1,
+      "_methodReasoning": "实训课用任务驱动法布置单品解析任务，实操指导学生完成符号解析报告",
+      "methodAlternatives": [
+        "项目教学法+实操指导",
+        "任务驱动法+案例分析法"
+      ]
+    },
+    {
+      "week": 4,
+      "session": 7,
+      "chapter": "模块二",
+      "chapterSub": "",
+      "chapterDisplay": "模块二",
+      "content": "5W传播模式全要素拆解",
+      "hours": 2,
+      "method": "讲授法+案例分析法",
+      "homework": 0,
+      "_methodReasoning": "讲授法拆解5W各要素内涵，结合服装传播案例讲解应用逻辑",
+      "methodAlternatives": [
+        "启发式+讲授法",
+        "案例分析法+启发式"
+      ]
+    },
+    {
+      "week": 4,
+      "session": 8,
+      "chapter": "模块二",
+      "chapterSub": "",
+      "chapterDisplay": "模块二",
+      "content": "5W案例分析实训",
+      "hours": 2,
+      "method": "任务驱动法+实操指导",
+      "homework": 1,
+      "_methodReasoning": "用任务驱动法布置案例分析任务，指导学生完成5W全要素分析报告",
+      "methodAlternatives": [
+        "项目教学法+实操指导",
+        "任务驱动法+案例分析法"
+      ]
+    },
+    {
+      "week": 5,
+      "session": 9,
+      "chapter": "模块三",
+      "chapterSub": "",
+      "chapterDisplay": "模块三",
+      "content": "时尚系统运转逻辑讲解",
+      "hours": 2,
+      "method": "讲授法+案例分析法",
+      "homework": 0,
+      "_methodReasoning": "结合品牌季度发布案例，讲授时尚周期与各角色运转逻辑",
+      "methodAlternatives": [
+        "启发式+讲授法",
+        "案例分析法+启发式"
+      ]
+    },
+    {
+      "week": 5,
+      "session": 10,
+      "chapter": "模块三",
+      "chapterSub": "",
+      "chapterDisplay": "模块三",
+      "content": "产品三维度解析方法论讲解",
+      "hours": 2,
+      "method": "启发式+讲授法",
+      "homework": 0,
+      "_methodReasoning": "用启发式引导学生拆解日常服装，讲授三维度解析与卖点提炼方法",
+      "methodAlternatives": [
+        "讲授法+案例分析法",
+        "启发式+案例分析法"
+      ]
+    },
+    {
+      "week": 6,
+      "session": 11,
+      "chapter": "模块三",
+      "chapterSub": "",
+      "chapterDisplay": "模块三",
+      "content": "设计师品牌档案建设讲解",
+      "hours": 2,
+      "method": "案例分析法+讲授法",
+      "homework": 0,
+      "_methodReasoning": "结合标杆设计师品牌案例，讲授品牌档案建设的核心维度与方法",
+      "methodAlternatives": [
+        "启发式+讲授法",
+        "案例分析法+启发式"
+      ]
+    },
+    {
+      "week": 6,
+      "session": 12,
+      "chapter": "模块三",
+      "chapterSub": "",
+      "chapterDisplay": "模块三",
+      "content": "产品叙事方案制作实训",
+      "hours": 2,
+      "method": "任务驱动法+实操指导",
+      "homework": 1,
+      "_methodReasoning": "实训课布置单品叙事任务，实操指导学生完成三维度解析与卖点提炼",
+      "methodAlternatives": [
+        "项目教学法+实操指导",
+        "任务驱动法+案例分析法"
+      ]
+    },
+    {
+      "week": 7,
+      "session": 13,
+      "chapter": "模块三",
+      "chapterSub": "",
+      "chapterDisplay": "模块三",
+      "content": "视觉修辞基础理论讲解",
+      "hours": 2,
+      "method": "讲授法+案例分析法",
+      "homework": 0,
+      "_methodReasoning": "讲授视觉说服四阶段逻辑，结合爆款传播案例讲解视觉核心要素",
+      "methodAlternatives": [
+        "启发式+讲授法",
+        "案例分析法+启发式"
+      ]
+    },
+    {
+      "week": 7,
+      "session": 14,
+      "chapter": "模块三",
+      "chapterSub": "",
+      "chapterDisplay": "模块三",
+      "content": "平面视觉物料设计讲解",
+      "hours": 2,
+      "method": "案例分析法+讲授法",
+      "homework": 0,
+      "_methodReasoning": "结合电商爆款物料案例，讲授产品图、海报、详情页的设计规范",
+      "methodAlternatives": [
+        "启发式+讲授法",
+        "案例分析法+启发式"
+      ]
+    },
+    {
+      "week": 8,
+      "session": 15,
+      "chapter": "模块三",
+      "chapterSub": "",
+      "chapterDisplay": "模块三",
+      "content": "短视频视觉语言策略讲解",
+      "hours": 2,
+      "method": "案例分析法+讲授法",
+      "homework": 0,
+      "_methodReasoning": "结合 viral 短视频案例，讲授3秒法则与完播率优化技巧",
+      "methodAlternatives": [
+        "启发式+讲授法",
+        "案例分析法+启发式"
+      ]
+    },
+    {
+      "week": 8,
+      "session": 16,
+      "chapter": "模块三",
+      "chapterSub": "",
+      "chapterDisplay": "模块三",
+      "content": "视觉物料包制作实训",
+      "hours": 2,
+      "method": "任务驱动法+实操指导",
+      "homework": 1,
+      "_methodReasoning": "实训课布置物料制作任务，指导学生完成海报/短视频脚本产出",
+      "methodAlternatives": [
+        "项目教学法+实操指导",
+        "任务驱动法+案例分析法"
+      ]
+    },
+    {
+      "week": 9,
+      "session": 17,
+      "chapter": "模块三",
+      "chapterSub": "",
+      "chapterDisplay": "模块三",
+      "content": "品牌人格理论讲解",
+      "hours": 2,
+      "method": "讲授法+案例分析法",
+      "homework": 0,
+      "_methodReasoning": "讲授Aaker品牌人格五维度，结合不同品牌案例讲解人设构建逻辑",
+      "methodAlternatives": [
+        "启发式+讲授法",
+        "案例分析法+启发式"
+      ]
+    },
+    {
+      "week": 9,
+      "session": 18,
+      "chapter": "模块三",
+      "chapterSub": "",
+      "chapterDisplay": "模块三",
+      "content": "品牌故事写作方法讲解",
+      "hours": 2,
+      "method": "启发式+讲授法",
+      "homework": 0,
+      "_methodReasoning": "用启发式引导学生分享印象深刻的品牌故事，讲授故事结构与类型",
+      "methodAlternatives": [
+        "讲授法+案例分析法",
+        "启发式+案例分析法"
+      ]
+    },
+    {
+      "week": 10,
+      "session": 19,
+      "chapter": "模块三",
+      "chapterSub": "",
+      "chapterDisplay": "模块三",
+      "content": "情感营销共鸣策略讲解",
+      "hours": 2,
+      "method": "案例分析法+讲授法",
+      "homework": 0,
+      "_methodReasoning": "结合热点营销案例，讲授情感触发点设计与共鸣策略落地方法",
+      "methodAlternatives": [
+        "启发式+讲授法",
+        "案例分析法+启发式"
+      ]
+    },
+    {
+      "week": 10,
+      "session": 20,
+      "chapter": "模块三",
+      "chapterSub": "",
+      "chapterDisplay": "模块三",
+      "content": "品牌观察笔记实训",
+      "hours": 2,
+      "method": "任务驱动法+实操指导",
+      "homework": 1,
+      "_methodReasoning": "实训课布置品牌跟踪任务，指导学生完成品牌人格与策略分析笔记",
+      "methodAlternatives": [
+        "项目教学法+实操指导",
+        "任务驱动法+案例分析法"
+      ]
+    },
+    {
+      "week": 11,
+      "session": 21,
+      "chapter": "模块四",
+      "chapterSub": "",
+      "chapterDisplay": "模块四",
+      "content": "实体店陈列传播策略讲解",
+      "hours": 2,
+      "method": "讲授法+案例分析法",
+      "homework": 0,
+      "_methodReasoning": "结合上下品牌门店案例，讲授VP/PP/IP陈列逻辑与空间叙事方法",
+      "methodAlternatives": [
+        "启发式+讲授法",
+        "案例分析法+启发式"
+      ]
+    },
+    {
+      "week": 11,
+      "session": 22,
+      "chapter": "模块四",
+      "chapterSub": "",
+      "chapterDisplay": "模块四",
+      "content": "快闪店与事件营销逻辑讲解",
+      "hours": 2,
+      "method": "案例分析法+讲授法",
+      "homework": 0,
+      "_methodReasoning": "结合热点快闪案例，讲授稀缺性设计与UGC引导策略",
+      "methodAlternatives": [
+        "启发式+讲授法",
+        "案例分析法+启发式"
+      ]
+    },
+    {
+      "week": 12,
+      "session": 23,
+      "chapter": "模块四",
+      "chapterSub": "",
+      "chapterDisplay": "模块四",
+      "content": "陈列/快闪方案实训",
+      "hours": 2,
+      "method": "任务驱动法+实操指导",
+      "homework": 1,
+      "_methodReasoning": "实训课布置陈列方案任务，指导学生完成空间设计与传播策略制定",
+      "methodAlternatives": [
+        "项目教学法+实操指导",
+        "任务驱动法+案例分析法"
+      ]
+    },
+    {
+      "week": 12,
+      "session": 24,
+      "chapter": "模块四",
+      "chapterSub": "",
+      "chapterDisplay": "模块四",
+      "content": "社交媒体矩阵特性讲解",
+      "hours": 2,
+      "method": "讲授法+案例分析法",
+      "homework": 0,
+      "_methodReasoning": "对比各平台特性，讲授服装品牌多平台差异化运营策略",
+      "methodAlternatives": [
+        "启发式+讲授法",
+        "案例分析法+启发式"
+      ]
+    },
+    {
+      "week": 13,
+      "session": 25,
+      "chapter": "模块四",
+      "chapterSub": "",
+      "chapterDisplay": "模块四",
+      "content": "内容运营基础方法讲解",
+      "hours": 2,
+      "method": "启发式+讲授法",
+      "homework": 0,
+      "_methodReasoning": "用启发式引导学生分享关注的服装账号，讲授内容日历与选题方法",
+      "methodAlternatives": [
+        "讲授法+案例分析法",
+        "启发式+案例分析法"
+      ]
+    },
+    {
+      "week": 13,
+      "session": 26,
+      "chapter": "模块四",
+      "chapterSub": "",
+      "chapterDisplay": "模块四",
+      "content": "数据分析与优化逻辑讲解",
+      "hours": 2,
+      "method": "讲授法+案例分析法",
+      "homework": 0,
+      "_methodReasoning": "结合账号运营数据案例，讲授核心指标解读与优化闭环逻辑",
+      "methodAlternatives": [
+        "启发式+讲授法",
+        "案例分析法+启发式"
+      ]
+    },
+    {
+      "week": 14,
+      "session": 27,
+      "chapter": "模块四",
+      "chapterSub": "",
+      "chapterDisplay": "模块四",
+      "content": "热点响应与借势方法讲解",
+      "hours": 2,
+      "method": "案例分析法+讲授法",
+      "homework": 0,
+      "_methodReasoning": "结合热点借势成功/失败案例，讲授热点响应流程与风险规避方法",
+      "methodAlternatives": [
+        "启发式+讲授法",
+        "案例分析法+启发式"
+      ]
+    },
+    {
+      "week": 14,
+      "session": 28,
+      "chapter": "模块四",
+      "chapterSub": "",
+      "chapterDisplay": "模块四",
+      "content": "运营方案制作实训",
+      "hours": 2,
+      "method": "任务驱动法+实操指导",
+      "homework": 1,
+      "_methodReasoning": "实训课布置运营方案任务，指导学生完成内容日历与传播策略制定",
+      "methodAlternatives": [
+        "项目教学法+实操指导",
+        "任务驱动法+案例分析法"
+      ]
+    },
+    {
+      "week": 15,
+      "session": 29,
+      "chapter": "模块五",
+      "chapterSub": "",
+      "chapterDisplay": "模块五",
+      "content": "受众画像调研方法讲解",
+      "hours": 2,
+      "method": "讲授法+案例分析法",
+      "homework": 0,
+      "_methodReasoning": "结合品牌用户调研案例，讲授受众画像维度与调研方法",
+      "methodAlternatives": [
+        "启发式+讲授法",
+        "案例分析法+启发式"
+      ]
+    },
+    {
+      "week": 15,
+      "session": 30,
+      "chapter": "模块五",
+      "chapterSub": "",
+      "chapterDisplay": "模块五",
+      "content": "单品传播全案设计实训1",
+      "hours": 2,
+      "method": "项目教学法+实操指导",
+      "homework": 0,
+      "_methodReasoning": "综合实训阶段用项目教学法布置全案任务，指导学生完成受众调研",
+      "methodAlternatives": [
+        "任务驱动法+实操指导",
+        "项目教学法+案例分析法"
+      ]
+    },
+    {
+      "week": 16,
+      "session": 31,
+      "chapter": "模块五",
+      "chapterSub": "",
+      "chapterDisplay": "模块五",
+      "content": "单品传播全案设计实训2",
+      "hours": 2,
+      "method": "项目教学法+实操指导",
+      "homework": 0,
+      "_methodReasoning": "指导学生完成全案内容设计与渠道策略制定，跟进项目进度",
+      "methodAlternatives": [
+        "任务驱动法+实操指导",
+        "项目教学法+案例分析法"
+      ]
+    },
+    {
+      "week": 16,
+      "session": 32,
+      "chapter": "模块五",
+      "chapterSub": "",
+      "chapterDisplay": "模块五",
+      "content": "单品传播全案设计实训3",
+      "hours": 2,
+      "method": "项目教学法+实操指导",
+      "homework": 1,
+      "_methodReasoning": "指导学生完成全案优化与最终产出，提交完整传播方案",
+      "methodAlternatives": [
+        "任务驱动法+实操指导",
+        "项目教学法+案例分析法"
+      ]
+    },
+    {
+      "week": 17,
+      "session": 33,
+      "chapter": "模块五",
+      "chapterSub": "",
+      "chapterDisplay": "模块五",
+      "content": "直播脚本设计与实操实训",
+      "hours": 2,
+      "method": "任务驱动法+实操指导",
+      "homework": 1,
+      "_methodReasoning": "讲授直播脚本核心结构，指导学生完成服装直播脚本撰写与模拟演练",
+      "methodAlternatives": [
+        "项目教学法+实操指导",
+        "任务驱动法+案例分析法"
+      ]
+    },
+    {
+      "week": 17,
+      "session": 34,
+      "chapter": "模块五",
+      "chapterSub": "",
+      "chapterDisplay": "模块五",
+      "content": "传播效果评估与优化实训",
+      "hours": 2,
+      "method": "任务驱动法+实操指导",
+      "homework": 1,
+      "_methodReasoning": "指导学生用数据工具评估模拟传播效果，提出优化方案",
+      "methodAlternatives": [
+        "项目教学法+实操指导",
+        "任务驱动法+案例分析法"
+      ]
+    },
+    {
+      "week": 18,
+      "session": 35,
+      "chapter": "模块六",
+      "chapterSub": "",
+      "chapterDisplay": "模块六",
+      "content": "职业伦理与求职作品集指导",
+      "hours": 2,
+      "method": "讲授法+案例分析法",
+      "homework": 0,
+      "_methodReasoning": "讲解传播相关法律法规与职业伦理，指导学生整理学期实训成果",
+      "methodAlternatives": [
+        "启发式+讲授法",
+        "案例分析法+启发式"
+      ]
+    },
+    {
+      "week": 18,
+      "session": 36,
+      "chapter": "模块六",
+      "chapterSub": "",
+      "chapterDisplay": "模块六",
+      "content": "作品展示与结业考核",
+      "hours": 2,
+      "method": "项目教学法+实操指导",
+      "homework": 0,
+      "_methodReasoning": "组织学生进行作品路演展示，完成结业考核与能力图谱更新",
+      "methodAlternatives": [
+        "任务驱动法+实操指导",
+        "案例分析法+讲授法"
+      ]
+    }
+  ],
+  "additionalNotes": "本课程采用项目化教学，实训成果可直接对接1+X职业技能等级证书考核与岗位需求",
+  "_stats": {
+    "scheduleRowCount": 36,
+    "expectedRowCount": 36,
+    "rowCountMatch": true,
+    "expectedTotalHours": 72,
+    "actualTotalHours": 72,
+    "totalHoursMatch": true,
+    "hoursPerSession": 2,
+    "chapterUniqueCount": 6,
+    "generatedAt": "2026-05-31T15:16:14.522Z"
+  }
+}
