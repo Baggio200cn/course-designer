@@ -69,6 +69,32 @@ function register(ipcMain, getDeps) {
         //   来源：本次显式传入 > 建课时存入 notebook 的素材池 courseMaterials。
         //   courseMaterials 结构与 Phase-10「课程语境档案」sources 对齐，届时直接复用不重构。
         referenceText: payload.referenceText
+          || (() => {
+                // Phase-10：优先用**已确认的课程语境档案**——它是老师逐项校对过的结构化结果，
+                //   比原始素材更权威、更省 token。原始素材作为回退（老师跳过第 0 阶段时）。
+                try {
+                  const arts = (db.getArtifactsByNotebook ? db.getArtifactsByNotebook(notebookId) : []) || [];
+                  const ctxArt = arts
+                    .filter((a) => a.type === 'course_context' && a.confirmed === true)
+                    .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
+                  const ctx = ctxArt && ctxArt.content;
+                  if (ctx && Array.isArray(ctx.chapters) && ctx.chapters.length) {
+                    const lines = ['【课程语境档案·老师已校对确认（最高权威，优先于原始素材）】'];
+                    if (ctx.totalHours) lines.push('总学时：' + ctx.totalHours);
+                    lines.push('章节骨架（章节名必须逐字采用，不得改写）：');
+                    ctx.chapters.forEach((c) => {
+                      lines.push('- ' + (c.no || '') + ' ' + (c.title || '（老师未填篇名）')
+                        + (c.hours ? '（' + c.hours + ' 学时）' : ''));
+                    });
+                    const pc = ctx.programContext || {};
+                    if (pc.prerequisiteCourses && pc.prerequisiteCourses.length) {
+                      lines.push('先修课程：' + pc.prerequisiteCourses.join('、'));
+                    }
+                    return lines.join(String.fromCharCode(10));
+                  }
+                } catch (_) { /* 读不到档案就回退原始素材 */ }
+                return '';
+              })()
           || (Array.isArray(notebook.courseMaterials)
               ? (() => {
                   // 2026-08-05 审计修复（分心类）：截断按拼接顺序发生，若课标恰好排在后面会被切掉，

@@ -65,17 +65,18 @@ function setEq(a, b) {
   return true;
 }
 
-const EXPECTED_ORDER = ['schedule', 'design', 'ppt', 'lecture', 'quiz', 'homework', 'video', 'report'];
+// Phase-10（2026-08-05）：material 起点 → 9 阶段
+const EXPECTED_ORDER = ['material', 'schedule', 'design', 'ppt', 'lecture', 'quiz', 'homework', 'video', 'report'];
 
 console.log('\n═══ verify-contracts-v8 · 8 阶段契约自检 ═══\n');
 
 // ── 1. STAGE_ORDER 正确性 ─────────────────────────────────────────────────
 console.log('【1】STAGE_ORDER 8 阶段顺序');
-test('STAGE_ORDER 等于 [schedule,design,ppt,lecture,quiz,homework,video,report]', () => {
+test('STAGE_ORDER 等于 [material,schedule,design,ppt,lecture,quiz,homework,video,report]', () => {
   assert(arrayEq(STAGE_ORDER, EXPECTED_ORDER), `实际：${JSON.stringify(STAGE_ORDER)}`);
 });
-test('STAGE_ORDER 长度 = 8', () => {
-  assert(STAGE_ORDER.length === 8, `实际长度 ${STAGE_ORDER.length}`);
+test('STAGE_ORDER 长度 = 9', () => {
+  assert(STAGE_ORDER.length === 9, `实际长度 ${STAGE_ORDER.length}`);
 });
 test('STAGE_ORDER 不包含已退役 framework', () => {
   assert(!STAGE_ORDER.includes('framework'), 'STAGE_ORDER 仍含 framework');
@@ -157,9 +158,9 @@ function mkArtifact(type, stage, confirmed = true) {
   };
 }
 
-test('空 artifact 数组 → 只解锁 schedule', () => {
+test('空 artifact 数组 → 解锁 material + schedule（双起点，material 可跳过）', () => {
   const u = computeUnlockedStages([]);
-  assert(arrayEq(u, ['schedule']), `实际：${JSON.stringify(u)}`);
+  assert(arrayEq(u, ['material', 'schedule']), `实际：${JSON.stringify(u)}`);
 });
 test('只有 schedule_table confirmed → 解锁 schedule + design', () => {
   const u = computeUnlockedStages([mkArtifact('schedule_table', 'schedule')]);

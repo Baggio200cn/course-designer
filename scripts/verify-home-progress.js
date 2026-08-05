@@ -59,7 +59,8 @@ else bad('loadNotebookList 未捕获 invoke 拒绝');
 
 // ── 3. 计数规则行为断言（用真契约）────────────────────
 const { STAGE_ORDER, STAGE_PRIMARY_TYPE } = require('../src/main/v2/contracts');
-if (STAGE_ORDER.length === 8) ok('STAGE_ORDER = 8 阶段'); else bad('STAGE_ORDER 非 8 阶段');
+// Phase-10（2026-08-05）：新增 material 起点 → 9 阶段
+if (STAGE_ORDER.length === 9) ok('STAGE_ORDER = 9 阶段'); else bad('STAGE_ORDER 非 9 阶段：' + STAGE_ORDER.length);
 const isConfirmed = (a) => a && a.confirmed === true
   && ['confirmed', 'exported', 'review_needed'].includes(String(a.status || ''));
 const countDone = (arts) => STAGE_ORDER.filter((stage) =>
@@ -72,15 +73,15 @@ const fxA = [
   { type: 'implementation_report', confirmed: true, status: 'review_needed' },
   { type: 'ppt_page_image', confirmed: false, status: 'draft' },   // 非主产物且未确认
 ];
-if (countDone(fxA) === 3) ok('fixture A：3 个已确认主产物 → 3/8'); else bad('fixture A 计数错：' + countDone(fxA));
+if (countDone(fxA) === 3) ok('fixture A：3 个已确认主产物 → 3/9'); else bad('fixture A 计数错：' + countDone(fxA));
 
 // fixture B：主产物存在但未 confirmed → 期望 0（草稿不算完成）
 const fxB = [{ type: 'schedule_table', confirmed: false, status: 'draft' }];
-if (countDone(fxB) === 0) ok('fixture B：主产物未确认 → 0/8（草稿不算完成）'); else bad('fixture B 计数错：' + countDone(fxB));
+if (countDone(fxB) === 0) ok('fixture B：主产物未确认 → 0/9（草稿不算完成）'); else bad('fixture B 计数错：' + countDone(fxB));
 
-// fixture C：全 8 主产物已确认 → 期望 8（与 currentStage 无关）
+// fixture C：全 9 主产物已确认 → 期望 9（与 currentStage 无关）
 const fxC = STAGE_ORDER.map((s) => ({ type: STAGE_PRIMARY_TYPE[s], confirmed: true, status: 'confirmed' }));
-if (countDone(fxC) === 8) ok('fixture C：8 主产物全确认 → 8/8（不受 currentStage 影响）'); else bad('fixture C 计数错：' + countDone(fxC));
+if (countDone(fxC) === 9) ok('fixture C：9 主产物全确认 → 9/9（不受 currentStage 影响）'); else bad('fixture C 计数错：' + countDone(fxC));
 
 console.log(`═══ 结果：${pass}/${pass + fail} 通过 ═══`);
 if (fail > 0) process.exit(1);

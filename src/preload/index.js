@@ -77,6 +77,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   generateVideoT2V: (payload) => ipcRenderer.invoke('videos:generateT2V', payload),
 
   // ═══ ① 教学进度表 ═══
+  // ── Phase-10 · ⓪ 课程资料（第 0 阶段）────────────────────────────────
+  saveCourseMaterialsV2:  (payload) => ipcRenderer.invoke('v2:saveCourseMaterials', payload),
+  extractCourseContextV2: (payload) => ipcRenderer.invoke('v2:extractCourseContext', payload),
+  saveCourseContextV2:    (payload) => ipcRenderer.invoke('v2:saveCourseContext', payload),
+  confirmCourseContextV2: (payload) => ipcRenderer.invoke('v2:confirmCourseContext', payload),
+  getCourseContextV2:     (payload) => ipcRenderer.invoke('v2:getCourseContext', payload),
+
   generateScheduleV2: (payload) => ipcRenderer.invoke('v2:generateSchedule', payload),
   saveScheduleV2: (payload) => ipcRenderer.invoke('v2:saveSchedule', payload),
   validateScheduleJsonV2: (payload) => ipcRenderer.invoke('v2:validateScheduleJson', payload),

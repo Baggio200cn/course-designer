@@ -41,11 +41,21 @@
 //     - homework（课后作业）：基于讲稿要点 + PPT 骨架的作业题
 //
 //   pedagogical 因果：先讲完再练再考再总结，符合教学闭环
-const STAGE_ORDER = ['schedule', 'design', 'ppt', 'lecture', 'quiz', 'homework', 'video', 'report'];
+// ── H1 第 3 次例外（2026-08-05 · Phase-10）：8 阶段 → 9 阶段 ──────────────────
+//   批准依据：DECISIONS 2026-08-04「Phase-10 立项：B 方案 + H1 第 3 次例外获批」。
+//   新增起点 material（课程资料）：老师上传国标/人培方案/专业教学进程表/课标，
+//   AI 抽取成「课程语境档案 course_context」，老师逐项校对确认后解锁 schedule。
+//   为什么必须进阶段链而不是做成附属上传：老师的真实工作是"把已有专业级文件逐层落实
+//   到 8 份产物"，素材若只是附属参考，就无法被校对、无法被追溯、错了也无人负责。
+//   ⚠ material 可跳过（老师手上暂无课标时），跳过后行为与 v4.6.x 完全一致。
+const STAGE_ORDER = ['material', 'schedule', 'design', 'ppt', 'lecture', 'quiz', 'homework', 'video', 'report'];
 
 // 每个阶段需要的前置 artifact（按 stage + type 联合查找）
 const STAGE_REQUIREMENTS = {
-  // schedule 是起点，无前置
+  // material 是新起点，无前置（Phase-10）
+  // ⚠ schedule 刻意**不**声明 material 为硬前置：老师可跳过课程资料直接建课
+  //    （立项文档风险①：做成"不传课标不让开始"＝试用即死）。
+  //    素材有则用、无则 AI 按 H14 留空由老师补填——这是软依赖，不是门禁。
   design: [
     { type: 'schedule_table', stage: 'schedule' }
   ],
@@ -113,9 +123,13 @@ function findLatestConfirmedArtifact(artifacts = [], requirement = {}) {
  * @returns {Array<string>} 已解锁的阶段名（如 ['schedule', 'design', 'lecture']）
  */
 function computeUnlockedStages(artifacts = []) {
-  const unlocked = ['schedule'];  // 起点永远解锁
+  // Phase-10：material（课程资料）与 schedule 都是"永远解锁"的起点。
+  //   material 可跳过 → 不能让它成为 schedule 的硬前置，否则老师没传课标就卡死（立项风险①）。
+  //   因此起点集合 = ['material', 'schedule']，二者都无需前置即可进入。
+  const unlocked = ['material', 'schedule'];
   // 2026-05-16 v4.2.0 Phase A'：用 STAGE_ORDER 而不是硬编码顺序，跟随顺序调整
-  STAGE_ORDER.slice(1).forEach((stage) => {
+  //   从 index 2（design）起算依赖——前两个（material/schedule）已在起点集合。
+  STAGE_ORDER.slice(2).forEach((stage) => {
     const requirements = STAGE_REQUIREMENTS[stage] || [];
     const satisfied = requirements.every((requirement) => Boolean(findLatestConfirmedArtifact(artifacts, requirement)));
     if (satisfied) unlocked.push(stage);
@@ -189,6 +203,7 @@ function validateStageTransition({ targetStage, artifacts = [] } = {}) {
 // ── 单一来源 · stage → 主要 artifact type（v4.3.3 Codex #1+#3 收口） ───────────
 //   force-unlock / workbench / sessionContext 都必须从这取，不再各自硬编码
 const STAGE_PRIMARY_TYPE = {
+  material: 'course_context',       // Phase-10：课程语境档案（AI 抽取 + 老师校对的结构化结果）
   schedule: 'schedule_table',
   design:   'design_doc',
   ppt:      'ppt_outline',
@@ -201,6 +216,7 @@ const STAGE_PRIMARY_TYPE = {
 
 // 中文标题（多处用，统一）
 const STAGE_TITLE = {
+  material: '课程资料',
   schedule: '教学进度表',
   design:   '教学设计',
   ppt:      '教学课件',
@@ -243,6 +259,7 @@ const ARTIFACT_TYPE_LABEL = {
 // v4.3.3 Codex Round 5 #5：stage → 所有相关 artifact types（含 legacy alias）
 //   workbench 用于 stage 分组展示
 const ARTIFACT_TYPES_BY_STAGE = {
+  material: ['course_context'],
   schedule: ['schedule_table', 'schedule_export_word'],
   design:   ['design_doc', 'design_infographic', 'design_export_word'],
   ppt:      ['ppt_outline', 'ppt_page_image', 'ppt_export_file'],

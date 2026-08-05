@@ -241,3 +241,16 @@
 - **③ 投毒类（已有防线）**：素材抽取错误会沿链扩散 → `verifyChapterTitleAnchoring` 确定性溯源 + 界面黄条已覆盖篇名维度；**学时/能力目标维度尚无同类校验**，挂 Phase-10。
 - **④ 混淆类（判定可接受）**：多文件拼接已带【类型·文件名】分隔头，AI 可区分来源，暂不额外处理。
 - **方法论沉淀**：A1 的四失效模式框架第二次实战有效（第一次抓 PPT 双档漂移，这次抓素材链两条）。**已确认可作为"新链路上线前"的标准动作**，建议并入 release-checklist。
+
+## 2026-08-05 · Phase-10 第一批落地：9 阶段架构上线（H1 第 3 次例外已执行）
+
+- **用户拍板**：「必须按照这个方案来搞，重新开工」→ 第 0 阶段不再等，直接建。
+- **契约层（H1 例外执行）**：`STAGE_ORDER` 8→9，新增起点 `material`；`STAGE_PRIMARY_TYPE.material='course_context'`；STAGE_TITLE/ARTIFACT_TYPES_BY_STAGE 同步。
+  **关键设计：`computeUnlockedStages` 改为 `['material','schedule']` 双起点**——material 刻意**不**做 schedule 的硬前置（立项风险①：做成"不传课标不让开始"＝试用即死）。老师可跳过，跳过后行为与 v4.6.x 完全一致。
+- **抽取层**：`prompts/course-context-extract.md`（铁律=抄写员不是作者，含 F6 事故原文作反例；五级素材权威度裁决表；_evidence 原文≤60字 + confidence；unresolved 优于编造）+ `services/course-context.service.js`（按权威度排序拼接→截断也保住课标 / `verifyChaptersAnchored` 确定性溯源 / normalize 全程 H14 不兜底，数值抽不到给 null 不给 0）。
+- **IPC 层**：`ipc/v2/material.handlers.js` 5 通道（saveCourseMaterials / extract / save / confirm / get），与 schedule.handlers 同构；confirm 触发 markDownstreamDirty + syncWorkflowStageAvailability。preload 暴露 5 个 API，_registry 注册。
+- **注入闭环**：schedule 生成时**优先读已确认的 course_context**（老师校对过的结构化档案，比原始素材更权威更省 token），原始素材作回退。
+- **迁移 008**：存量课**不补造假产物**（补一份空档案＝替老师"确认"了空白，违反 H14 与风险②）——只打 `materialSkipped` 标记 + workflowStates 补 material 解锁项。踩坑两处已修：① 用 `log.info` 但门禁传的 log 只有 log/warn/error → 抛错被计失败，改逐级兜底；② 未登记 `data.migrations` → 二次跑不 skip，破坏幂等断言。
+- **UI**：`MaterialStage.jsx`（上传→提取→校对四块：章节骨架逐行可编辑+原文出处列+AI自拟标黄 / 专业定位 / 冲突提示 / 待补清单 / 保存+确认）。V2App STAGES 加 material、路由接入。
+- **门禁**：35+231+21+32+6+13 全绿（contracts/home-progress 断言已同步改 9 阶段）。构建产物验含「课程资料」。
+- **待办**：第 0 阶段真机截图（需真实 notebook 数据，capture 脚本对空库拍不到）；真实课标端到端跑通（等老师文件）；design 阶段吃 programContext（下一批）。

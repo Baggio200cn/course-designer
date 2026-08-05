@@ -10,6 +10,7 @@ import LectureStage from './LectureStage';
 import PptStage from './PptStage';
 import VideoStage from './VideoStage';            // legacy
 // v4.3.3 七阶段工作流
+import MaterialStage from './MaterialStage';   // Phase-10：⓪ 课程资料（第 0 阶段）
 import ScheduleStage from './ScheduleStage';
 import DesignStage from './DesignStage';
 import MicroVideoStage from './MicroVideoStage';
@@ -93,6 +94,9 @@ const ENABLE_AGENT_UI = false;
 // 2026-05-16 v4.2.0 Phase A'：调换 lecture / ppt 顺序，对齐老师真实工作流
 //   讲稿是根据 PPT 来讲的 → 必须先有 PPT 再写讲稿
 const STAGES = [
+  // Phase-10（2026-08-05）：新增第 0 阶段——老师三轮反馈「上传功能要放在最开始」的落地。
+  //   可跳过：不传课标也能直接进 ① 教学进度表（立项风险①：做成硬门槛＝试用即死）。
+  { key: 'material', title: '课程资料', hint: '上传课标/人培方案/进程表 → 提取章节骨架与专业定位（可跳过）' },
   { key: 'schedule', title: '教学进度表', hint: '按周排课、章节、实训类目' },
   { key: 'design',   title: '教学设计',   hint: '整门课级别 5 段教学法 + 考核权重' },
   { key: 'ppt',      title: '教学课件',   hint: '基于教学设计的页级框架 + 配图 + 导出' },
@@ -4472,6 +4476,18 @@ export default function V2App() {
                 notebookId={selectedNotebookId}
                 batchLessons={microVideoBatchLessons}
                 onBatchGenerateLesson={handleBatchGenerateMicroVideoLesson}
+              />
+            ) : null}
+
+            {/* Phase-10：第 0 阶段 · 课程资料 */}
+            {currentStage === 'material' ? (
+              <MaterialStage
+                selectedNotebookId={selectedNotebookId}
+                api={api}
+                assistantStatus={assistantStatus}
+                busy={busy}
+                courseName={selectedNotebook?.name}
+                onContextConfirmed={() => { try { loadNotebookContext(selectedNotebookId); } catch (_) { /* ignore */ } }}
               />
             ) : null}
 
