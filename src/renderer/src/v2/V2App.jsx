@@ -3295,6 +3295,31 @@ export default function V2App() {
     }
   };
 
+  /**
+   * 带老师意见重生成某节（2026-08-05）
+   *
+   * 老师问「机器认为合格但我不满意怎么补救」——这是三条补救路径里的第二条：
+   *   老师写一句要求 → **作为硬约束注入当次生成**，不是聊天。
+   *   （第一条是手改导出的 Word，第三条是回源头改教学设计。）
+   */
+  const regenerateDesignWithInstruction = async (item, instruction) => {
+    const ins = String(instruction || '').trim();
+    if (!ins) return;
+    const rows = Array.isArray(scheduleState?.schedule?.schedule) ? scheduleState.schedule.schedule : [];
+    const row = rows.find((r) => Number(r.session) === Number(item.lessonNumber));
+    const hours = Number(row?.hours) || 2;
+    setAssistantStatus(`按你的要求重生成第 ${item.lessonNumber} 节…`);
+    await handleGenerateDesign({
+      lessonNumber: Number(item.lessonNumber),
+      topic: String(row?.content || item.topic || '').trim(),
+      chapter: String(row?.chapterTitle || row?.chapterDisplay || row?.chapter || '').trim(),
+      weekRange: row ? `第 ${row.week} 周` : '',
+      theoryHours: hours / 2,
+      practiceHours: hours / 2,
+      teacherInstruction: ins,      // ← 老师的话，service 侧作为硬约束
+    });
+  };
+
   const newDesignLesson = () => {
     const nextLessonNumber = (designLessons.reduce((max, l) => Math.max(max, l.lessonNumber || 0), 0) || 0) + 1;
     setDesignState({
@@ -4560,6 +4585,7 @@ export default function V2App() {
                 onSwitchLesson={switchDesignLesson}
                 onNewLesson={newDesignLesson}
                 onBatchGenerateLesson={generateOneDesign}
+                onRegenerateWithInstruction={regenerateDesignWithInstruction}
                 onDeleteLesson={deleteDesignLesson}
                 onRestoreLesson={restoreDesignLesson}
                 selectedNotebookId={selectedNotebookId}

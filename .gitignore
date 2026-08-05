@@ -73,3 +73,4 @@ tmp_course_deck.pptx
 # 开发侧独立 API Key（2026-08-05）：与老师生产 key 分开，便于控制台按 key 归因用量。
 #   **绝不入库** —— 现有 17 个入库文件含明文生产 key，是历史欠账，新增的不再重蹈覆辙。
 .claude/autopilot/dev-api-key.txt
+.claude/autopilot/reject-ledger.jsonl

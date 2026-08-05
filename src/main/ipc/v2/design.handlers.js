@@ -102,6 +102,7 @@ function register(ipcMain, getDeps) {
       }
 
       const result = await designSvc.generate({
+        teacherInstruction: String(payload.teacherInstruction || '').trim(),   // 2026-08-05 老师意见=硬约束
         aiClient,
         courseName: payload.courseName || notebook.name || '课程',
         lessonMeta,

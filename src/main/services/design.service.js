@@ -335,7 +335,7 @@ function resolveCourseContext({ notebook = null, courseContext = {} } = {}) {
   return merged;
 }
 
-async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = null, courseContext = {}, notebook = null }) {
+async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = null, courseContext = {}, notebook = null, teacherInstruction = '' }) {
   if (!aiClient || typeof aiClient.chatJson !== 'function') {
     return { success: false, error: '未提供有效的 AI 客户端（缺少 chatJson 方法）' };
   }
@@ -404,7 +404,17 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
     ].filter(Boolean).join('\n');
   }
 
+  // 老师意见注入（2026-08-05）：老师对上一版不满意时写的那句话。
+  //   **置于 prompt 最前且标为最高优先级** —— 它不是聊天，是本次生成的硬约束。
+  //   来源：老师追问「机器认为合格但我不满意，如何补救」的第二条补救路径。
+  const _ins = String(teacherInstruction || '').trim();
+  const instructionBlock = _ins
+    ? ['## ⚠ 老师对上一版的修改要求（**最高优先级，必须满足**）', _ins,
+       '若与下方通用规则冲突，以老师要求为准；但仍不得编造素材里没有的数据。', ''].join(String.fromCharCode(10))
+    : '';
+
   const userPrompt = [
+    instructionBlock,
     '## 课程基础信息',
     ctxLines.join('\n'),
     '',

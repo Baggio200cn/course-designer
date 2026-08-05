@@ -16,6 +16,7 @@
 import React, { useState, useEffect } from 'react';
 import AssistantStatusAvatar from './AssistantStatusAvatar';
 import BatchLessonPanel from './BatchLessonPanel';   // 2026-08-05：教学设计批量（23 节压测）
+import BatchReviewPanel from './BatchReviewPanel';   // 2026-08-05：批量复核（系统标记+老师否决）
 import ArtifactPanel from './ArtifactPanel';
 // v4.3.3 新版 · 预览全屏 + 排版升级（老师反馈）
 import { PreviewFullscreen, PreviewFullscreenToggle } from './PreviewFullscreen';
@@ -50,6 +51,7 @@ export default function DesignStage({
   onSwitchLesson,          // (artifactId) => void
   onNewLesson,             // () => void
   onBatchGenerateLesson,   // 2026-08-05：批量单节生成 (lesson) => Promise ok/error
+  onRegenerateWithInstruction,  // 2026-08-05：(item, instruction) => void 带老师意见重生成
   onDeleteLesson,          // 2026-05-15 老师反馈 4.7：(artifactId, lessonLabel) => void
   onRestoreLesson,         // 2026-05-15 P2-4：(artifactId) => void
   selectedNotebookId,      // 2026-05-15 P2-4：用于加载回收站
@@ -354,6 +356,18 @@ export default function DesignStage({
             generateOne={onBatchGenerateLesson}
             busy={busy}
             api={api}
+          />
+        ) : null}
+
+        {/* ═══ 2026-08-05：批量复核（老师「怎么知道哪份要改」）═══ */}
+        {selectedNotebookId && arr(lessons).length >= 2 ? (
+          <BatchReviewPanel
+            notebookId={selectedNotebookId}
+            stage="design"
+            stageLabel="教学设计"
+            api={api}
+            onPreviewLesson={(it) => { if (typeof onSwitchLesson === 'function') onSwitchLesson(it.artifactId); }}
+            onRegenerateWithInstruction={onRegenerateWithInstruction}
           />
         ) : null}
 
