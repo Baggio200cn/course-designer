@@ -97,7 +97,9 @@ async function exportDesignWord({ courseName, design, outputPath, infographicPat
   if (lm.weekRange) subParts.push(`周次：${lm.weekRange}`);
   const theoryH = Number(lm.theoryHours) || 0;
   const practiceH = Number(lm.practiceHours) || 0;
-  if (theoryH + practiceH > 0) subParts.push(`学时：理论 ${theoryH} + 实践 ${practiceH} = ${theoryH + practiceH} 节`);
+  // 2026-08-05 老师实测发现：单位写成「节」是错的——理论1+实践1 是 **2 学时**，不是 2 节课。
+  //   「节」指课次（第 23 节课），「学时」是时长单位，两者混用会让老师看不懂课表。
+  if (theoryH + practiceH > 0) subParts.push(`学时：理论 ${theoryH} + 实践 ${practiceH} = ${theoryH + practiceH} 学时`);
   if (subParts.length > 0) {
     children.push(new Paragraph({
       alignment: AlignmentType.CENTER,

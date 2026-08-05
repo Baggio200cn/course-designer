@@ -379,10 +379,13 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
     '',
     courseContext.totalHours ? `（整门课总学时：${courseContext.totalHours}，仅供参考；本设计只针对上面这一节）` : '',
     courseContext.textbook ? `教材：${courseContext.textbook}` : '',
-    courseContext.softwareTools ? `软件工具：${courseContext.softwareTools}` : '',
+    courseContext.softwareTools
+      ? `软件工具（**只能用这些，禁止出现清单外的工具名**）：${courseContext.softwareTools}`
+      : '',
     courseContext.jobTargets ? `面向岗位：${courseContext.jobTargets}` : '',
     courseContext.industryScenarios ? `行业场景：${courseContext.industryScenarios}` : '',
     courseContext.learnerProfile ? `学情：${courseContext.learnerProfile}` : '',
+    courseContext.referencedStandard ? `对标教学标准：${courseContext.referencedStandard}` : '',
   ].filter(Boolean);
 
   // 如有进度表，把章节结构 + 实训类目作为参考喂给 AI
@@ -443,7 +446,10 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
       systemPrompt,
       userPrompt,
       temperature: 0.2,
-      maxTokens: 6000,
+      // 2026-08-05 压测实证：固定 6000 会把五段法的教师/学生活动写到一半截断
+      //   （老师看到「结合中职」「揭示课题与任务」这类半截话）。
+      //   单节完整产物实测约 6500 字符≈4000+token，加 JSON 结构冗余需更高上限。
+      maxTokens: 12000,
     });
   } catch (e) {
     return { success: false, error: `AI 调用失败：${e.message}` };

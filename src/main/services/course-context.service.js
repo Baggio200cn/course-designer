@@ -137,6 +137,16 @@ function normalizeContext(parsed = {}, meta = {}) {
       excellentLine: numOrNull(parsed?.assessment?.excellentLine),
       _evidence: ev(parsed?.assessment?._evidence),
     },
+    // 2026-08-05 老师补充四项（软件/岗位/场景/教学标准）——此前档案没有这些字段，
+    //   导致教学设计阶段拿不到真实软件名，AI 自己编了「学习通/思维导图/Canva/剪映」，
+    //   而老师的实际清单是 Office/PS/Illustrator/Premiere/After Effects，一个都没出现。
+    courseResources: {
+      softwareTools: arr(parsed?.courseResources?.softwareTools).map(str).filter(Boolean),
+      industryScenarios: arr(parsed?.courseResources?.industryScenarios).map(str).filter(Boolean),
+      referencedStandard: str(parsed?.courseResources?.referencedStandard),
+      textbook: str(parsed?.courseResources?.textbook),
+      _evidence: ev(parsed?.courseResources?._evidence),
+    },
     totalHours: numOrNull(parsed?.totalHours),
     theoryHours: numOrNull(parsed?.theoryHours),
     practiceHours: numOrNull(parsed?.practiceHours),

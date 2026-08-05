@@ -57,6 +57,13 @@
     "passLine": 60, "excellentLine": 85,
     "_evidence": { "sourceKind": "课程标准", "quote": "…", "confidence": "high" }
   },
+  "courseResources": {
+    "softwareTools": ["Office", "Photoshop", "Illustrator", "Premiere Pro", "After Effects"],
+    "industryScenarios": ["实体门店与快闪店陈列", "舞台布景", "时装秀场直播"],
+    "referencedStandard": "2025年中等职业教育服装陈列与展示设计专业教学标准",
+    "textbook": "《服装产品传播》校本教材",
+    "_evidence": { "sourceKind": "课程标准", "quote": "…", "confidence": "high" }
+  },
   "totalHours": 72,
   "theoryHours": 30,
   "practiceHours": 42,
@@ -84,6 +91,14 @@
 - `sourceKind`：取自该信息所在素材的【类型】。
 - `quote`：**原文片段，≤60 字，逐字复制**（老师要用它核对）。禁止自己造一句像原文的话。
 - `confidence`：`high`（原文明确写着）/ `low`（需要跨句推断）。**low 的项在界面上默认不打勾，等老师确认。**
+
+### courseResources —— 直接决定下游产物是否"言之有物"
+- `softwareTools`：**原文里写的软件真实名称**（如 Photoshop / Premiere Pro）。
+  ⚠ 真实教训：此字段为空时，AI 会在教学设计里自造「学习通 / 思维导图 / Canva / 剪映」等
+  老师根本没用的工具（146 次 / 119 次 / 12 次 / 10 次），而老师实际用的 PS/AI/Pr/AE 一次没出现。
+  **抽不到就留空进 unresolved，让老师补——绝不猜。**
+- `industryScenarios`：行业应用场景（用于开场导入与课堂案例取材）。
+- `referencedStandard`：本课程对标的专业教学标准全称。
 
 ### unresolved —— 缺失清单，不是失败
 - 任何抽取不到的字段都放这里，`askTeacher` 写成**一句可以直接问老师的话**。

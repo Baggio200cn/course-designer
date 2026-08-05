@@ -135,7 +135,8 @@ async function generateDiagram({ aiClient, modules, courseName, diagramType = 'h
       lines.push(`### 节课元信息`);
       lines.push(`- 节课编号：第 ${lm.lessonNumber || '?'} 节`);
       lines.push(`- 节课主题：${lm.topic || '?'}`);
-      lines.push(`- 学时：理论 ${lm.theoryHours || 0} + 实践 ${lm.practiceHours || 0} = ${(Number(lm.theoryHours) || 0) + (Number(lm.practiceHours) || 0)} 节`);
+      // 2026-08-05：同 design-word，单位应为「学时」不是「节」
+      lines.push(`- 学时：理论 ${lm.theoryHours || 0} + 实践 ${lm.practiceHours || 0} = ${(Number(lm.theoryHours) || 0) + (Number(lm.practiceHours) || 0)} 学时`);
       if (lm.chapter) lines.push(`- 章节：${lm.chapter}`);
     }
     const obj = design.teachingObjectives || {};

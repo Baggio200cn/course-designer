@@ -95,6 +95,41 @@ function register(ipcMain, getDeps) {
         courseGoal: notebook.description || '',
       };
 
+      // ── Phase-10 打通（2026-08-05）：教学设计读「课程语境档案」──────────────
+      //   此前 courseContext 全部来自 notebook 表单字段，**完全没读 course_context 产物**。
+      //   后果（23 节压测实证）：老师即使上传了课标、第 0 阶段也抽取确认了，
+      //   到教学设计这一步依然用不上——除非老师再手工把软件/岗位/场景填一遍表单。
+      //   这违背了老师「一开始把框架建细，后面就不用反复改」的整个诉求。
+      //   规则：**档案优先于表单**（档案是老师逐项校对确认过的，表单可能是建课时随手填的）；
+      //        档案没有的字段才回退表单，两者都没有则留空（H14：不猜）。
+      try {
+        const ctxArt = allArtifacts
+          .filter((a) => a.type === 'course_context' && a.confirmed === true)
+          .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
+        const ctx = ctxArt && ctxArt.content;
+        if (ctx) {
+          const res = ctx.courseResources || {};
+          const pc = ctx.programContext || {};
+          const joinArr = (a) => (Array.isArray(a) ? a.filter(Boolean).join('、') : '');
+          if (joinArr(res.softwareTools)) courseContext.softwareTools = joinArr(res.softwareTools);
+          if (joinArr(res.industryScenarios)) courseContext.industryScenarios = joinArr(res.industryScenarios);
+          if (res.textbook) courseContext.textbook = res.textbook;
+          if (joinArr(pc.supportedJobRoles)) courseContext.jobTargets = joinArr(pc.supportedJobRoles);
+          if (ctx.totalHours) courseContext.totalHours = Number(ctx.totalHours);
+          // 先修课程 → 并入学情，让 AI 知道学生已有基础（老师建设报告里写得很细）
+          const pre = joinArr(pc.prerequisiteCourses);
+          if (pre) {
+            courseContext.learnerProfile =
+              (courseContext.learnerProfile ? courseContext.learnerProfile + '；' : '') + `已修先修课程：${pre}`;
+          }
+          if (res.referencedStandard) courseContext.referencedStandard = res.referencedStandard;
+          console.log('[v2:generateDesign] 已注入课程语境档案：'
+            + `软件=${courseContext.softwareTools || '(无)'} · 岗位=${(courseContext.jobTargets || '').slice(0, 30)}`);
+        }
+      } catch (e) {
+        console.warn('[v2:generateDesign] 读课程语境档案失败（回退表单字段）：', e.message);
+      }
+
       // Phase-9.5：lessonMeta 必填（前端传来的本节信息）
       const lessonMeta = payload.lessonMeta || {};
       if (!lessonMeta.topic) {
