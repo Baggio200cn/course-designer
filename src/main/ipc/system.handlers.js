@@ -392,6 +392,90 @@ function register(ipcMain, getDeps) {
 
   // ── v4.3.0 D3（2026-05-18）：.pptx 参考素材解析 ─────────────────────────────
   //   提取每页文字 + 排版密度，给 AI 学风格（不抄具体内容）
+  /**
+   * system:readXlsxContent — Excel 表格解析（2026-08-06 老师实测发现缺失）
+   *
+   * 为什么必须有：老师的《课程结构明细表》就是 .xlsx，里面是**最结构化的课程骨架**
+   *   （周次/课次/篇章/主题/学时/授课方式/作业次数），比任何 Word 都更适合喂给 AI。
+   *   此前上传白名单漏了 xlsx，老师第一次实测就撞上——这类"最该支持的格式反而不支持"
+   *   属于典型的开发者视角盲区。
+   *
+   * 实现：xlsx 本质是 zip+XML，用已有的 jszip 直接读，不新增依赖（H8）。
+   *   逐行拼成 "单元格 | 单元格" 的文本，保留行列关系，AI 能看懂表结构。
+   */
+  ipcMain.handle('system:readXlsxContent', async (event, { base64, filename, maxChars }) => {
+    try {
+      if (!base64) return { success: false, error: '文件内容为空' };
+      const JSZip = require('jszip');
+      const zip = await JSZip.loadAsync(Buffer.from(base64, 'base64'));
+
+      // 共享字符串表：xlsx 把重复文本抽到这里，单元格只存下标
+      let shared = [];
+      const ssFile = zip.file('xl/sharedStrings.xml');
+      if (ssFile) {
+        const ss = await ssFile.async('string');
+        const siRe = /<si>([\s\S]*?)<\/si>/g;
+        let m;
+        while ((m = siRe.exec(ss)) !== null) {
+          const tRe = /<t[^>]*>([\s\S]*?)<\/t>/g;
+          let t, buf = '';
+          while ((t = tRe.exec(m[1])) !== null) buf += t[1];
+          shared.push(buf);
+        }
+      }
+
+      // 遍历所有工作表
+      const sheetNames = Object.keys(zip.files)
+        .filter((f) => /^xl\/worksheets\/sheet\d+\.xml$/.test(f))
+        .sort();
+      if (!sheetNames.length) return { success: false, error: '未找到工作表（文件可能损坏）' };
+
+      const out = [];
+      for (const name of sheetNames) {
+        const xml = await zip.file(name).async('string');
+        const rowRe = /<row[^>]*>([\s\S]*?)<\/row>/g;
+        let rm;
+        const rows = [];
+        while ((rm = rowRe.exec(xml)) !== null) {
+          const cRe = /<c\s+r="([A-Z]+)(\d+)"([^>]*)>([\s\S]*?)<\/c>/g;
+          let c;
+          const cells = [];
+          while ((c = cRe.exec(rm[1])) !== null) {
+            const vm = c[4].match(/<v>([\s\S]*?)<\/v>/);
+            if (!vm) continue;
+            const isShared = /t="s"/.test(c[3]);
+            const val = isShared ? (shared[Number(vm[1])] || '') : vm[1];
+            // XML 实体还原：老师表格里的中文引号在 xlsx 里存成 &quot;，不还原会原样进 prompt
+            const plain = String(val)
+              .replace(/&lt;/g, '<')
+              .replace(/&gt;/g, '>')
+              .replace(/&quot;/g, '"')
+              .replace(/&apos;/g, "'")
+              .replace(/&#(\d+);/g, (_, d) => String.fromCharCode(Number(d)))
+              .replace(/&amp;/g, '&')
+              .trim();
+            if (plain) cells.push(plain);
+          }
+          if (cells.length) rows.push(cells.join(' | '));
+        }
+        if (rows.length) {
+          out.push('【工作表 ' + (sheetNames.length > 1 ? name.replace(/.*\//, '') : '') + '】');
+          out.push(rows.join(String.fromCharCode(10)));
+        }
+      }
+
+      const raw = out.join(String.fromCharCode(10)).trim();
+      if (raw.length < 10) return { success: false, error: '表格内容过少（可能是空表或纯图片表）' };
+      const LIMIT = Math.max(1000, Math.min(Number(maxChars) || 8000, 200000));
+      const text = raw.length > LIMIT ? raw.slice(0, LIMIT) + '…（已截断至 ' + LIMIT + ' 字）' : raw;
+      return { success: true, data: { text, charCount: text.length, filename: String(filename || '表格') } };
+    } catch (error) {
+      console.error('[system:readXlsxContent]', error);
+      return { success: false, error: 'Excel 解析失败：' + error.message };
+    }
+  });
+
+
   ipcMain.handle('system:readPptxContent', async (event, { base64, filename, maxChars }) => {
     try {
       if (!base64) return { success: false, error: '文件内容为空' };

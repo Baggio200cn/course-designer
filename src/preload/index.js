@@ -240,6 +240,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   readDocxContent: (payload) => ipcRenderer.invoke('system:readDocxContent', payload),
   // v4.3.0 D3（2026-05-18）：.pptx 参考素材解析
   readPptxContent: (payload) => ipcRenderer.invoke('system:readPptxContent', payload),
+  // 2026-08-06 老师实测发现缺失：课程结构明细表就是 xlsx，是最结构化的课程骨架
+  readXlsxContent: (payload) => ipcRenderer.invoke('system:readXlsxContent', payload),
+  // 2026-08-06：老师手上常有课表照片/截图，用视觉模型读成文字。
+  //   复用 v4.3.0 就有的 v2:readImageOcr（doubao 多模态 endpoint），不新造 handler。
+  readImageContent: (payload) => ipcRenderer.invoke('v2:readImageOcr', payload),
   // v4.3.0 D6.4（2026-05-18）：PDF 数字版抽取 + 图片 OCR（复用多模态文本端点 ep-m-...）
   readPdfContent: (payload) => ipcRenderer.invoke('system:readPdfContent', payload),
   readImageOcr: (payload) => ipcRenderer.invoke('v2:readImageOcr', payload),

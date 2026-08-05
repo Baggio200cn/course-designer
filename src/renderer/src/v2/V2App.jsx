@@ -1212,15 +1212,30 @@ function CourseMaterialUploader({ materials = [], onChange, hint }) {
               fr.onerror = rej;
               fr.readAsDataURL(file);
             });
+            const IMG = ['png', 'jpg', 'jpeg', 'webp'];
             const call = ext === 'pdf' ? api?.readPdfContent
               : ext === 'pptx' ? api?.readPptxContent
-              : ext === 'docx' ? api?.readDocxContent : null;
+              : ext === 'docx' ? api?.readDocxContent
+              // 2026-08-06 老师实测：课程结构明细表是 xlsx，此前白名单漏了
+              : (ext === 'xlsx' || ext === 'xls') ? api?.readXlsxContent
+              // 老师手上常有课表照片/截图，走视觉模型读成文字（比让老师重新录入省事）
+              : IMG.includes(ext) ? api?.readImageContent : null;
             if (!call) {
               window.alert(`不支持 .${ext}
 
-当前支持：.docx / .pdf / .pptx / .txt / .md / .csv / .json
-（.doc 请先另存为 .docx）`);
+当前支持：
+· 文档：.docx / .pdf / .pptx
+· 表格：.xlsx / .xls / .csv
+· 文本：.txt / .md / .json
+· 图片：.png / .jpg / .webp（AI 识别文字）
+
+（.doc / .ppt 老格式请先另存为 .docx / .pptx）`);
               continue;
+            }
+            if (IMG.includes(ext)) {
+              // 图片走 AI 识别，慢一些，给个提示免得老师以为卡住
+              // eslint-disable-next-line no-console
+              console.log('[素材上传] 图片走视觉识别，约需 10-30 秒：', file.name);
             }
             // F4：课程标准类文件较长（老师真实文件 327KB PDF / 673KB docx），
             //     用 maxChars 提高抽取上限，默认 5000 会把章节表截没
@@ -1257,7 +1272,7 @@ function CourseMaterialUploader({ materials = [], onChange, hint }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <label className="v2-btn v2-btn-primary" style={{ cursor: busy ? 'wait' : 'pointer', margin: 0, fontSize: 13 }}>
           {busy ? '正在解析…' : '选择文件'}
-          <input type="file" multiple accept=".docx,.pdf,.pptx,.txt,.md,.csv,.json" style={{ display: 'none' }} onChange={pick} disabled={busy} />
+          <input type="file" multiple accept=".docx,.pdf,.pptx,.xlsx,.xls,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.webp" style={{ display: 'none' }} onChange={pick} disabled={busy} />
         </label>
         <span className="v2-hint" style={{ fontSize: 12 }}>{hint || '课程标准 / 人才培养方案 / 专业教学进程表 / 国家专业教学标准（.docx .pdf .pptx .txt）'}</span>
       </div>
@@ -4773,15 +4788,20 @@ export default function V2App() {
             <label className="v2-label">课程描述<span className="v2-label-hint">本课程定位、内容范围、能力培养目标</span></label>
             {/* F4a 修复（2026-08-04 老师反馈）：原先只能横向拉宽不能纵向拉长 → 改为纵向可拉伸 */}
             <textarea rows={3} style={{ resize: 'vertical', minHeight: 72, width: '100%' }} value={createForm.description} onChange={(e) => setCreateForm((prev) => ({ ...prev, description: e.target.value }))} placeholder="简要描述本课程的定位、内容范围和能力培养目标（也可写先修课程要求）" />
-            {/* F4：老师三次强调——上传功能要放在建课这一步，此时手上有完整课标/人培方案 */}
+            {/* F4：老师三次强调——上传功能要放在建课这一步，此时手上有完整课标/人培方案。
+                2026-08-06：提为独立小节（原先挂在「课程描述」下面，像是描述的附属；
+                它其实是整门课的素材来源，下面的软件/岗位/场景 AI 都会从它里面读）。 */}
+            <div className="v2-section-divider">
+              <span>② 课程文件（强烈建议上传 —— 有文件，AI 就不用猜）</span>
+            </div>
             <CourseMaterialUploader
               materials={createForm.courseMaterials}
               onChange={(next) => setCreateForm((prev) => ({ ...prev, courseMaterials: next }))}
-              hint="有课程标准 / 人才培养方案 / 专业教学进程表？传上来，AI 直接按你的文件定章节与学时，不靠推测"
+              hint="课程标准 / 人才培养方案 / 专业教学进程表 / 国家专业教学标准，可一次传多份。AI 会据此定章节名、学时、能力目标；下面几项也会自动从文件里读，读不到才需要你手填。"
             />
 
             <div className="v2-section-divider">
-              <span>② 课程特征（填写越详细，8 阶段 AI 生成质量越高）</span>
+              <span>③ 课程特征（上传文件后 AI 会自动填，此处仅作补充）</span>
             </div>
 
             {/* AI 建议入口 */}
@@ -4901,12 +4921,9 @@ export default function V2App() {
               onChange={(e) => setCreateForm((prev) => ({ ...prev, learnerProfile: e.target.value }))}
               placeholder="如：二年级学生，已学过美术基础和设计构成，无3D软件经验，动手能力强但空间想象力较弱"
             />
-            {/* F4：学情侧同样给入口——人培方案/专业教学进程表里含先修课与岗位定位，是学情的真实依据 */}
-            <CourseMaterialUploader
-              materials={createForm.courseMaterials}
-              onChange={(next) => setCreateForm((prev) => ({ ...prev, courseMaterials: next }))}
-              hint="上传人才培养方案 / 专业教学进程表，AI 可据此判断先修基础与岗位定位（与上方共用同一素材池）"
-            />
+            {/* 2026-08-06 老师反馈「为什么是 2 个上传文件地址？」：
+                此前课程描述与学情说明下各放了一个上传区，标题相同、实际共用同一素材池，
+                看起来却像两个不同的入口 —— 这里删掉重复的一个，全弹窗只保留上方那一处。 */}
 
             <div className="v2-inline-actions">
               {/* 2026-05-15 P2-1 + v4.1.4：必填字段未填齐时按钮禁用 */}
