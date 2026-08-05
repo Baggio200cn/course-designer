@@ -140,7 +140,17 @@ class ImageGeneratorService {
   }
 
   async saveImageToDisk({ imageUrl, imageBase64, prompt, model, sceneType }) {
-    const outputDir = path.join(this.app.getPath('userData'), 'generated-images');
+    // 2026-08-05 老师反馈「不要总是自动存储在 C 盘，造成 C 盘压力过大」：
+    //   配图是 C 盘压力的真正大头（23 节课的图很可观），让它跟随老师自选的工作目录。
+    //   读不到设置时回落原 userData 路径（零回归：老数据仍在原处可读）。
+    let outputDir;
+    try {
+      const ws = require('./workspace-dir.service');
+      const root = ws.getRoot(this.db);
+      outputDir = path.join(root, '_生成图片');
+    } catch (_) {
+      outputDir = path.join(this.app.getPath('userData'), 'generated-images');
+    }
     fs.mkdirSync(outputDir, { recursive: true });
     const stamp = Date.now();
     const baseName = sanitizeFileName(`${sceneType}-${model}-${stamp}`);

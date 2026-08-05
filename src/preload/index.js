@@ -77,6 +77,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   generateVideoT2V: (payload) => ipcRenderer.invoke('videos:generateT2V', payload),
 
   // ═══ ① 教学进度表 ═══
+  // ── 2026-08-05 工作目录 + 批量导出 ─────────────────────────────────
+  getWorkspaceRootV2:  () => ipcRenderer.invoke('v2:getWorkspaceRoot'),
+  setWorkspaceRootV2:  (payload) => ipcRenderer.invoke('v2:setWorkspaceRoot', payload),
+  pickWorkspaceRootV2: () => ipcRenderer.invoke('v2:pickWorkspaceRoot'),
+  openCourseFolderV2:  (payload) => ipcRenderer.invoke('v2:openCourseFolder', payload),
+  batchExportStageV2:  (payload) => ipcRenderer.invoke('v2:batchExportStage', payload),
+
   // ── 2026-08-05 批量复核 + 否决台账 ──────────────────────────────────
   reviewStageBatchV2: (payload) => ipcRenderer.invoke('v2:reviewStageBatch', payload),
   rejectArtifactV2:   (payload) => ipcRenderer.invoke('v2:rejectArtifact', payload),

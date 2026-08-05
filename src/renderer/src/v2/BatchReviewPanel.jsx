@@ -40,6 +40,8 @@ export default function BatchReviewPanel({
   const [pickedReasons, setPickedReasons] = useState([]);
   const [note, setNote] = useState('');
   const [instruction, setInstruction] = useState('');
+  const [exporting, setExporting] = useState(false);
+  const [wsRoot, setWsRoot] = useState('');
 
   const load = useCallback(async () => {
     if (!notebookId || typeof api?.reviewStageBatchV2 !== 'function') return;
@@ -51,6 +53,35 @@ export default function BatchReviewPanel({
   }, [notebookId, stage, api]);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (typeof api?.getWorkspaceRootV2 !== 'function') return;
+    api.getWorkspaceRootV2().then((r) => { if (r?.success) setWsRoot(r.data.root); }).catch(() => {});
+  }, [api]);
+
+  /** 批量导出到工作目录（老师：每阶段测完要把真实内容下载下来审核） */
+  const doBatchExport = async () => {
+    if (typeof api?.batchExportStageV2 !== 'function') return;
+    setExporting(true);
+    try {
+      const r = await api.batchExportStageV2({ notebookId, stage });
+      if (!r?.success) { window.alert(`导出失败：${r?.error || '未知'}`); return; }
+      const { dir, done, total } = r.data;
+      const failed = total - done;
+      window.alert(
+        `已导出 ${done}/${total} 份到：
+${dir}
+
+` +
+        (failed ? `⚠ ${failed} 份失败，详见控制台。
+
+` : '') +
+        '文件名带课次序号，在文件管理器里按名称排序即按课次顺序。'
+      );
+      if (typeof api?.openCourseFolderV2 === 'function') {
+        await api.openCourseFolderV2({ notebookId, stage });
+      }
+    } finally { setExporting(false); }
+  };
 
   const submitReject = async (item) => {
     const r = await api.rejectArtifactV2({
@@ -114,10 +145,30 @@ export default function BatchReviewPanel({
         </strong>
       </div>
 
+      {wsRoot ? (
+        <div className="v2-hint" style={{ fontSize: 11, marginTop: 4 }}>
+          📁 文件存放位置：{wsRoot}（可点「存放位置」改到 D 盘等非系统盘）
+        </div>
+      ) : null}
       <div style={{ display: 'flex', gap: 8, margin: '8px 0', flexWrap: 'wrap' }}>
         <button className="v2-btn v2-btn-xs" onClick={load} disabled={loading}>{loading ? '质检中…' : '↻ 重新质检'}</button>
-        {typeof onExportAll === 'function' ? (
-          <button className="v2-btn v2-btn-xs" onClick={onExportAll}>📁 全部导出到工作目录</button>
+        <button className="v2-btn v2-btn-xs" onClick={doBatchExport} disabled={exporting || !items.length}>
+          {exporting ? '正在导出…' : `📁 全部导出（${items.length} 份）`}
+        </button>
+        {typeof api?.openCourseFolderV2 === 'function' ? (
+          <button className="v2-btn v2-btn-xs" onClick={() => api.openCourseFolderV2({ notebookId, stage })}>
+            📂 打开文件夹
+          </button>
+        ) : null}
+        {typeof api?.pickWorkspaceRootV2 === 'function' ? (
+          <button className="v2-btn v2-btn-xs" title={wsRoot}
+            onClick={async () => {
+              const r = await api.pickWorkspaceRootV2();
+              if (r?.success) { setWsRoot(r.data.root); window.alert(`存放位置已改为：
+${r.data.root}`); }
+            }}>
+            ⚙ 存放位置
+          </button>
         ) : null}
       </div>
 
