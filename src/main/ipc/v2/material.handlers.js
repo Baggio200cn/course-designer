@@ -82,7 +82,11 @@ function register(ipcMain, getDeps) {
       // 只回填**素材里真实读到**的字段；读不到就不放这个键
       const form = {};
       if (c.courseName) form.name = c.courseName;
+      if (c.teacher) form.teacher = c.teacher;
+      if (c.school) form.school = c.school;
       if (c.totalHours) form.totalHours = String(c.totalHours);
+      if (c.hoursPerSession) form.hoursPerSession = String(c.hoursPerSession);
+      if (c.minutesPerHour) form.minutesPerHour = String(c.minutesPerHour);
       if (res.textbook) form.textbook = res.textbook;
       if (join(res.softwareTools)) form.softwareTools = join(res.softwareTools);
       if (join(res.industryScenarios)) form.industryScenarios = join(res.industryScenarios);

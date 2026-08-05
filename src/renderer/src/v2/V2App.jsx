@@ -1189,7 +1189,7 @@ const YK_COVERS = [
  *   - 解析走已有 IPC：docx→readDocxContent / pdf→readPdfContent / pptx→readPptxContent / 纯文本直读
  *   - 每份带 kind 标注，落到 notebook.courseMaterials，schedule 生成时注入（后端通道已通）
  */
-function CourseMaterialUploader({ materials = [], onChange, hint, onAutofill }) {
+function CourseMaterialUploader({ materials = [], onChange, hint, onAutofill, autofilling = false }) {
   const [busy, setBusy] = React.useState(false);
   const pick = async (e) => {
     const files = Array.from(e.target.files || []);
@@ -1314,8 +1314,8 @@ function CourseMaterialUploader({ materials = [], onChange, hint, onAutofill }) 
           {typeof onAutofill === 'function' ? (
             <li style={{ marginTop: 8 }}>
               {/* 2026-08-06 老师要求：以上传文件为主，AI 读完自动把下面栏目填上 */}
-              <button className="v2-btn v2-btn-primary" onClick={() => onAutofill(materials)}>
-                ✨ 让 AI 读取并填表
+              <button className="v2-btn v2-btn-primary" onClick={() => onAutofill(materials)} disabled={autofilling}>
+                {autofilling ? '⏳ AI 正在读取…' : '✨ 让 AI 读取并填表'}
               </button>
               <span className="v2-hint" style={{ marginLeft: 8, fontSize: 12 }}>
                 约 1-2 分钟。读到什么填什么，读不到的留空等你补。
@@ -3901,6 +3901,11 @@ export default function V2App() {
    *   ② **读不到就不填**——后端只返回素材里真实读到的字段，这里也不做任何兜底（H14）。
    */
   const [autofilling, setAutofilling] = useState(false);
+  // 2026-08-06 老师反馈「回填后表格不能编辑」：
+  //   此前把整份语境档案塞进 createForm（next._pendingContext = …）。
+  //   表单状态里混入非表单对象，每次敲键都要整体展开一遍大对象，
+  //   且 payload 会把它一并发给 IPC。**表单状态只放表单字段**，档案单独存。
+  const [pendingContext, setPendingContext] = useState(null);
   const applyAutofillFromMaterials = async (materials) => {
     if (typeof api?.previewCourseInfoV2 !== 'function') return;
     const list = Array.isArray(materials) ? materials : [];
@@ -3921,10 +3926,10 @@ export default function V2App() {
           next[k] = v;
           applied.push(k);
         });
-        // 档案暂存，建课后直接落库，省一次 AI 调用
-        next._pendingContext = r.data._context || null;
         return next;
       });
+      // 档案单独存（不进表单状态），建课后可直接落库省一次 AI 调用
+      setPendingContext(r.data._context || null);
       const chapters = r.data.chapters || [];
       const unres = r.data.unresolved || [];
       const NL = String.fromCharCode(10);
@@ -4774,6 +4779,7 @@ export default function V2App() {
               materials={createForm.courseMaterials}
               onChange={(next) => setCreateForm((prev) => ({ ...prev, courseMaterials: next }))}
               onAutofill={applyAutofillFromMaterials}
+              autofilling={autofilling}
               hint="课程标准 / 人才培养方案 / 专业教学进程表 / 国家专业教学标准，可一次传多份。传完点「让 AI 读取并填表」，下面的栏目会自动填好，你只需补 AI 读不到的。"
             />
 
@@ -5035,9 +5041,12 @@ export default function V2App() {
                     disabled={disabled}
                     title={disabled ? `还缺：${missing.join(' / ')}` : '创建并进入教学进度表'}
                   >
+                    {/* 2026-08-06 老师反馈「没有生成教学进度表的按钮」——
+                        按钮一直都在，只是禁用态只显示"请先填写…"，看不出它就是生成按钮。
+                        改为始终带上动作名，让老师知道补完这几项就能生成。 */}
                     {disabled
-                      ? `⚠ 请先填写：${missing.join(' / ')}`
-                      : '创建并进入教学进度表阶段'}
+                      ? `📅 生成教学进度表（还缺：${missing.join(' / ')}）`
+                      : '📅 生成教学进度表'}
                   </button>
                 );
               })()}

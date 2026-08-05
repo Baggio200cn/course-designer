@@ -107,6 +107,15 @@ function normalizeContext(parsed = {}, meta = {}) {
   return {
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
+    // 2026-08-06 老师实测发现缺失：档案里没有课程名/教师/排课参数这些字段，
+    //   AI 就算从报告里读到了也无处安放 → 建课表的"课程名称"永远填不上，
+    //   老师看到的就是"生成按钮一直禁用"。这几项在老师的建设报告里都是明写的。
+    courseName: str(parsed?.courseName),
+    teacher: str(parsed?.teacher),
+    school: str(parsed?.school),
+    hoursPerSession: numOrNull(parsed?.hoursPerSession),
+    minutesPerHour: numOrNull(parsed?.minutesPerHour),
+    weeks: numOrNull(parsed?.weeks),
     sources: arr(meta.sources),
     programContext: {
       majorName: str(parsed?.programContext?.majorName),

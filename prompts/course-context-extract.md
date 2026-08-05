@@ -30,6 +30,12 @@
 
 ```json
 {
+  "courseName": "服装产品传播",
+  "teacher": "刘勤",
+  "school": "广州市纺织服装职业学校",
+  "hoursPerSession": 2,
+  "minutesPerHour": 40,
+  "weeks": 18,
   "programContext": {
     "majorName": "服装陈列与展示设计",
     "level": "中职",
@@ -91,6 +97,13 @@
 - `sourceKind`：取自该信息所在素材的【类型】。
 - `quote`：**原文片段，≤60 字，逐字复制**（老师要用它核对）。禁止自己造一句像原文的话。
 - `confidence`：`high`（原文明确写着）/ `low`（需要跨句推断）。**low 的项在界面上默认不打勾，等老师确认。**
+
+### courseName / teacher / school / hoursPerSession / minutesPerHour / weeks —— 建课表要用
+- 这几项常写在报告开头或表格表头，如「课程共设 72 课时，教学周期 18 周，每周 4 课时，按每次 2 课时组织教学」
+  → `hoursPerSession: 2`、`weeks: 18`；「每学时 40 分钟」→ `minutesPerHour: 40`。
+- ⚠ 老师实测事故：档案里原本**没有这几个字段**，AI 读到了也无处安放，
+  导致建课表的「课程名称」始终为空、生成按钮一直禁用。
+- 抽不到照旧留空（不填该键）+ 进 unresolved，**不要从文件名猜课程名**。
 
 ### courseResources —— 直接决定下游产物是否"言之有物"
 - `softwareTools`：**原文里写的软件真实名称**（如 Photoshop / Premiere Pro）。
