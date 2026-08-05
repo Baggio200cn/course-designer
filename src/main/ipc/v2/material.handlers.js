@@ -50,6 +50,70 @@ function register(ipcMain, getDeps) {
   });
 
   // ── 抽取 ────────────────────────────────────────────────────────────────
+  /**
+   * v2:previewCourseInfoFromFiles — 建课前预读（2026-08-06 老师需求）
+   *
+   * 老师原话：「这张表的使用性质发生变化，它应该是以上传文件为主，
+   *            根据上传文件的内容，自动匹配填写各个栏目的内容，空白处可以手动填写」
+   *
+   * 与 v2:extractCourseContext 的区别：
+   *   那个要 notebookId（课程已建），本接口**建课之前**就能用——
+   *   老师刚传完文件、课还没建，就得把表单栏目填上。
+   *   因此不落库、不产 artifact，只返回可直接回填表单的字段。
+   *
+   * H14：读不到的字段一律不返回该键，前端保持空白等老师填，**绝不回填猜测值**。
+   */
+  ipcMain.handle('v2:previewCourseInfoFromFiles', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      const materials = Array.isArray(payload.materials) ? payload.materials.filter((m) => String(m && m.text || '').trim()) : [];
+      if (!materials.length) return { success: false, error: '请先上传课程文件' };
+
+      const cfg = resolveProviderConfig({ db, payload, purpose: 'course_context' });
+      const aiClient = createAiClientByConfig(cfg);
+      const r = await courseCtxSvc.extract({ aiClient, materials, courseMeta: {} });
+      if (!r.success) return r;
+
+      const c = r.data.context || {};
+      const pc = c.programContext || {};
+      const res = c.courseResources || {};
+      const join = (a) => (Array.isArray(a) ? a.filter(Boolean).join('、') : '');
+
+      // 只回填**素材里真实读到**的字段；读不到就不放这个键
+      const form = {};
+      if (c.courseName) form.name = c.courseName;
+      if (c.totalHours) form.totalHours = String(c.totalHours);
+      if (res.textbook) form.textbook = res.textbook;
+      if (join(res.softwareTools)) form.softwareTools = join(res.softwareTools);
+      if (join(res.industryScenarios)) form.industryScenarios = join(res.industryScenarios);
+      if (res.referencedStandard) form.teachingMaterials = res.referencedStandard;
+      if (join(pc.supportedJobRoles)) form.jobTargets = join(pc.supportedJobRoles);
+      if (pc.learnerProfile) form.learnerProfile = pc.learnerProfile;
+      else if (join(pc.prerequisiteCourses)) {
+        form.learnerProfile = '已修先修课程：' + join(pc.prerequisiteCourses);
+      }
+      if (c.courseGoal || pc.courseRole) {
+        form.description = [pc.majorName ? ('所属专业：' + pc.majorName) : '', pc.courseRole || '', c.courseGoal || '']
+          .filter(Boolean).join('；');
+      }
+
+      return {
+        success: true,
+        data: {
+          form,
+          filledKeys: Object.keys(form),
+          chapters: (c.chapters || []).map((x) => ({ no: x.no, title: x.title, hours: x.hours })),
+          unresolved: c.unresolved || [],
+          _context: c,          // 建课后可直接存为档案，省一次 AI 调用
+        },
+      };
+    } catch (error) {
+      console.error('[v2:previewCourseInfoFromFiles]', error);
+      return { success: false, error: error.message };
+    }
+  });
+
+
   ipcMain.handle('v2:extractCourseContext', async (event, payload = {}) => {
     const { db, ensureNotebookWorkspaceState } = getDeps();
     try {

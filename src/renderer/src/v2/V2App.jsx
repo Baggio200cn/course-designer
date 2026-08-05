@@ -1189,7 +1189,7 @@ const YK_COVERS = [
  *   - 解析走已有 IPC：docx→readDocxContent / pdf→readPdfContent / pptx→readPptxContent / 纯文本直读
  *   - 每份带 kind 标注，落到 notebook.courseMaterials，schedule 生成时注入（后端通道已通）
  */
-function CourseMaterialUploader({ materials = [], onChange, hint }) {
+function CourseMaterialUploader({ materials = [], onChange, hint, onAutofill }) {
   const [busy, setBusy] = React.useState(false);
   const pick = async (e) => {
     const files = Array.from(e.target.files || []);
@@ -1203,8 +1203,20 @@ function CourseMaterialUploader({ materials = [], onChange, hint }) {
         const ext = (file.name.split('.').pop() || '').toLowerCase();
         let text = '';
         try {
-          if (['txt', 'md', 'csv', 'json'].includes(ext)) {
+          if (['txt', 'md', 'csv', 'json', 'html', 'htm', 'xml', 'log'].includes(ext)) {
             text = await file.text();
+            if (ext === 'html' || ext === 'htm' || ext === 'xml') {
+              // 老师常把课表/总览存成网页（如「36次课标题总览.html」），去掉标签取正文
+              text = text
+                .replace(/<script[\s\S]*?<\/script>/gi, '')
+                .replace(/<style[\s\S]*?<\/style>/gi, '')
+                .replace(/<[^>]+>/g, ' ')
+                .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+                .replace(/&quot;/g, '"').replace(/&amp;/g, '&')
+                .replace(/[ \t]+/g, ' ')
+                .replace(/\s*\n\s*\n+/g, '\n')
+                .trim();
+            }
           } else {
             const base64 = await new Promise((res, rej) => {
               const fr = new FileReader();
@@ -1226,7 +1238,7 @@ function CourseMaterialUploader({ materials = [], onChange, hint }) {
 当前支持：
 · 文档：.docx / .pdf / .pptx
 · 表格：.xlsx / .xls / .csv
-· 文本：.txt / .md / .json
+· 文本：.txt / .md / .json / .html / .xml
 · 图片：.png / .jpg / .webp（AI 识别文字）
 
 （.doc / .ppt 老格式请先另存为 .docx / .pptx）`);
@@ -1272,7 +1284,11 @@ function CourseMaterialUploader({ materials = [], onChange, hint }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <label className="v2-btn v2-btn-primary" style={{ cursor: busy ? 'wait' : 'pointer', margin: 0, fontSize: 13 }}>
           {busy ? '正在解析…' : '选择文件'}
-          <input type="file" multiple accept=".docx,.pdf,.pptx,.xlsx,.xls,.txt,.md,.csv,.json,.png,.jpg,.jpeg,.webp" style={{ display: 'none' }} onChange={pick} disabled={busy} />
+          {/* 2026-08-06 老师反馈「上传时还要选一下『全文件』」：
+              accept 白名单会让系统文件框默认只显示"自定义类型"，老师得手动切到"所有文件"才看得见自己的文件。
+              这里**不设 accept**，让文件框直接显示全部；格式校验放在选完之后做，不支持的会给出明确提示。
+              —— 校验不能省，但不该以"老师看不见自己的文件"为代价。 */}
+          <input type="file" multiple style={{ display: 'none' }} onChange={pick} disabled={busy} />
         </label>
         <span className="v2-hint" style={{ fontSize: 12 }}>{hint || '课程标准 / 人才培养方案 / 专业教学进程表 / 国家专业教学标准（.docx .pdf .pptx .txt）'}</span>
       </div>
@@ -1293,8 +1309,19 @@ function CourseMaterialUploader({ materials = [], onChange, hint }) {
             </li>
           ))}
           <li className="v2-hint" style={{ fontSize: 11, marginTop: 4, color: '#0369a1' }}>
-            ✅ 已上传 {materials.length} 份（共 {materials.reduce((a, b) => a + (b.chars || 0), 0)} 字）——AI 将据此提取章节名/学时/能力目标，而不是自己推测
+            ✅ 已上传 {materials.length} 份（共 {materials.reduce((a, b) => a + (b.chars || 0), 0)} 字）
           </li>
+          {typeof onAutofill === 'function' ? (
+            <li style={{ marginTop: 8 }}>
+              {/* 2026-08-06 老师要求：以上传文件为主，AI 读完自动把下面栏目填上 */}
+              <button className="v2-btn v2-btn-primary" onClick={() => onAutofill(materials)}>
+                ✨ 让 AI 读取并填表
+              </button>
+              <span className="v2-hint" style={{ marginLeft: 8, fontSize: 12 }}>
+                约 1-2 分钟。读到什么填什么，读不到的留空等你补。
+              </span>
+            </li>
+          ) : null}
         </ul>
       )}
     </div>
@@ -3864,6 +3891,66 @@ export default function V2App() {
     setAssistantStatus('课程上下文已更新（表头信息已同步到当前进度表，下次生成将使用新信息）。');
   };
 
+  /**
+   * 让 AI 读上传的文件，回填建课表单（2026-08-06 老师需求）
+   *
+   * 老师原话：「以上传文件为主，根据上传文件的内容自动匹配填写各个栏目，空白处可以手动填写」
+   *
+   * 两条原则：
+   *   ① **只填空白，不覆盖**——老师已经手输的内容永远优先，AI 不许改；
+   *   ② **读不到就不填**——后端只返回素材里真实读到的字段，这里也不做任何兜底（H14）。
+   */
+  const [autofilling, setAutofilling] = useState(false);
+  const applyAutofillFromMaterials = async (materials) => {
+    if (typeof api?.previewCourseInfoV2 !== 'function') return;
+    const list = Array.isArray(materials) ? materials : [];
+    if (!list.length) { window.alert('请先上传课程文件'); return; }
+    setAutofilling(true);
+    setAssistantStatus('AI 正在读取你的课程文件…');
+    try {
+      const r = await api.previewCourseInfoV2({ materials: list });
+      if (!r?.success) { window.alert(`读取失败：${r?.error || '未知'}`); return; }
+      const form = r.data.form || {};
+      const applied = [];
+      const skipped = [];
+      setCreateForm((prev) => {
+        const next = { ...prev };
+        Object.entries(form).forEach(([k, v]) => {
+          const cur = String(prev[k] ?? '').trim();
+          if (cur) { skipped.push(k); return; }      // 老师填过的不动
+          next[k] = v;
+          applied.push(k);
+        });
+        // 档案暂存，建课后直接落库，省一次 AI 调用
+        next._pendingContext = r.data._context || null;
+        return next;
+      });
+      const chapters = r.data.chapters || [];
+      const unres = r.data.unresolved || [];
+      const NL = String.fromCharCode(10);
+      const msgLines = [
+        'AI 读完了你的文件。',
+        '',
+        `✅ 已自动填入 ${applied.length} 项` + (skipped.length ? `（${skipped.length} 项你已填过，未覆盖）` : ''),
+      ];
+      if (chapters.length) {
+        msgLines.push(`📚 读到 ${chapters.length} 个章节：`
+          + chapters.map((c) => c.title || c.no).filter(Boolean).slice(0, 6).join('、'));
+      }
+      if (unres.length) {
+        msgLines.push('', '📝 这些素材里没写，需要你手填：');
+        unres.forEach((u) => msgLines.push('· ' + (u.askTeacher || u.field)));
+      } else {
+        msgLines.push('', '素材信息比较完整。');
+      }
+      msgLines.push('', '请核对下面各栏，空白处补齐后即可生成教学进度表。');
+      window.alert(msgLines.join(NL));
+      setAssistantStatus(`AI 已回填 ${applied.length} 项，请核对`);
+    } catch (e) {
+      window.alert(`读取异常：${e?.message || e}`);
+    } finally { setAutofilling(false); }
+  };
+
   const createNotebook = async () => {
     const payload = {
       ...createForm,
@@ -4659,19 +4746,38 @@ export default function V2App() {
                 <h3>课程信息</h3>
               </div>
             </div>
+            {/* 2026-08-06 老师反馈：「这张表的使用性质发生变化，它应该是以上传文件为主，
+                根据上传文件的内容自动匹配填写各个栏目，空白处可以手动填写」
+                → 说明文字随之改写：从"先填表、AI 再识别"改为"先传文件、AI 回填、你只补空白"。
+                旧文案「完成填写后，AI 会…」暗示表格是主、文件是辅，与现在的产品逻辑相反。 */}
             <div className="v2-status-box">
-              <span>说明</span>
+              <span>怎么用</span>
               <strong>
-                完成填写后，AI 会从你上传的课程标准素材中<span style={{ color: '#0369a1' }}>实时识别</span>章节结构 / 教学方法 / 重难点 / 实训类目，
-                按【总学时 ÷ 每次课学时】算出实际次课数（如 72÷4=18 次、48÷2=24 次、144÷4=36 次），
-                {/* F3 修复（2026-08-04 老师反馈）：阶段数曾硬编码"6"，v4.3.3 起实为 8 —— 文案漂移两个月。
-                    改为从 STAGES 动态取，架构再变（如 Phase-10 扩 9 阶段）自动跟随，永不再漂。 */}
-                作为后续 {STAGES.length} 个阶段的统一骨架。
-                <br/><span style={{ color: '#dc2626' }}>⚠ 字段全部按你的真实情况填，AI 严格使用你的输入，不再用任何固定模板（H14 反编造铁律）。</span>
+                <span style={{ color: '#0369a1' }}>① 先上传课程文件</span>（课标 / 人才培养方案 / 专业教学进程表）
+                → <span style={{ color: '#0369a1' }}>② AI 自动读出</span>课程名、学时、章节、软件、岗位、场景等
+                → <span style={{ color: '#0369a1' }}>③ 你只补 AI 读不到的空白</span>
+                → <span style={{ color: '#0369a1' }}>④ 生成教学进度表</span>。
+                <br/>
+                后续 {STAGES.length} 个阶段都以这份信息为统一骨架。
+                <br/>
+                <span style={{ color: '#dc2626' }}>
+                  ⚠ AI 只用你文件里真实写着的内容。读不到的一律留空等你填，
+                  <b>绝不会替你猜一个看起来合理的值</b>（H14 反编造铁律）。
+                </span>
               </strong>
             </div>
 
-            <div className="v2-section-divider"><span>① 课程基本信息（必填）</span></div>
+            {/* 2026-08-06 老师反馈「以上传文件为主」→ 上传区提到最前，成为第一步。
+                此前它夹在课程描述后面，视觉上像是补充材料；实际它才是整张表的数据来源。 */}
+            <div className="v2-section-divider"><span>① 上传课程文件（先做这一步）</span></div>
+            <CourseMaterialUploader
+              materials={createForm.courseMaterials}
+              onChange={(next) => setCreateForm((prev) => ({ ...prev, courseMaterials: next }))}
+              onAutofill={applyAutofillFromMaterials}
+              hint="课程标准 / 人才培养方案 / 专业教学进程表 / 国家专业教学标准，可一次传多份。传完点「让 AI 读取并填表」，下面的栏目会自动填好，你只需补 AI 读不到的。"
+            />
+
+            <div className="v2-section-divider"><span>② 课程基本信息（AI 已填的请核对，空白请补）</span></div>
             <div className="v2-grid-two">
               <div>
                 <label className="v2-label">
@@ -4788,20 +4894,8 @@ export default function V2App() {
             <label className="v2-label">课程描述<span className="v2-label-hint">本课程定位、内容范围、能力培养目标</span></label>
             {/* F4a 修复（2026-08-04 老师反馈）：原先只能横向拉宽不能纵向拉长 → 改为纵向可拉伸 */}
             <textarea rows={3} style={{ resize: 'vertical', minHeight: 72, width: '100%' }} value={createForm.description} onChange={(e) => setCreateForm((prev) => ({ ...prev, description: e.target.value }))} placeholder="简要描述本课程的定位、内容范围和能力培养目标（也可写先修课程要求）" />
-            {/* F4：老师三次强调——上传功能要放在建课这一步，此时手上有完整课标/人培方案。
-                2026-08-06：提为独立小节（原先挂在「课程描述」下面，像是描述的附属；
-                它其实是整门课的素材来源，下面的软件/岗位/场景 AI 都会从它里面读）。 */}
             <div className="v2-section-divider">
-              <span>② 课程文件（强烈建议上传 —— 有文件，AI 就不用猜）</span>
-            </div>
-            <CourseMaterialUploader
-              materials={createForm.courseMaterials}
-              onChange={(next) => setCreateForm((prev) => ({ ...prev, courseMaterials: next }))}
-              hint="课程标准 / 人才培养方案 / 专业教学进程表 / 国家专业教学标准，可一次传多份。AI 会据此定章节名、学时、能力目标；下面几项也会自动从文件里读，读不到才需要你手填。"
-            />
-
-            <div className="v2-section-divider">
-              <span>③ 课程特征（上传文件后 AI 会自动填，此处仅作补充）</span>
+              <span>③ 课程特征（AI 会从文件读，读不到才需你填）</span>
             </div>
 
             {/* AI 建议入口 */}

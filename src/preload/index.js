@@ -92,6 +92,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // ── Phase-10 · ⓪ 课程资料（第 0 阶段）────────────────────────────────
   saveCourseMaterialsV2:  (payload) => ipcRenderer.invoke('v2:saveCourseMaterials', payload),
   extractCourseContextV2: (payload) => ipcRenderer.invoke('v2:extractCourseContext', payload),
+  // 2026-08-06：建课前预读文件回填表单（不落库，只返回可填字段）
+  previewCourseInfoV2: (payload) => ipcRenderer.invoke('v2:previewCourseInfoFromFiles', payload),
   saveCourseContextV2:    (payload) => ipcRenderer.invoke('v2:saveCourseContext', payload),
   confirmCourseContextV2: (payload) => ipcRenderer.invoke('v2:confirmCourseContext', payload),
   getCourseContextV2:     (payload) => ipcRenderer.invoke('v2:getCourseContext', payload),
