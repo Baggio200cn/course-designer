@@ -191,6 +191,26 @@ function normalizeFromUserEdit(rawObj, ctx = {}) {
  *
  * @returns {{checked:boolean, total:number, unverified:Array<{chapter:string,chapterTitle:string}>}}
  */
+function verifyContentAnchoring(scheduleRows, referenceText) {
+  const rows = Array.isArray(scheduleRows) ? scheduleRows : [];
+  const ref = String(referenceText || '').trim();
+  if (!ref) return { checked: false, total: 0, rewritten: [] };
+  const norm = (t) => String(t || '').replace(/[^一-龥a-zA-Z0-9]/g, '').toLowerCase();
+  const refNorm = norm(ref);
+  const rewritten = [];
+  let total = 0;
+  for (const r of rows) {
+    const c = String(r?.content || '').trim();
+    if (!c || /^\[/.test(c)) continue;          // 占位行不判
+    total++;
+    const cn = norm(c);
+    if (cn.length < 3) continue;
+    // 逐字沿用 → 整串必然出现在素材里。找不到＝AI 改写过。
+    if (!refNorm.includes(cn)) rewritten.push({ session: r.session, content: c });
+  }
+  return { checked: true, total, rewritten };
+}
+
 function verifyChapterTitleAnchoring(scheduleRows, referenceText) {
   const rows = Array.isArray(scheduleRows) ? scheduleRows : [];
   const ref = String(referenceText || '').trim();
@@ -674,6 +694,16 @@ async function generate({ aiClient, courseName, courseContext = {} }) {
 
   // 篇名溯源校验（Phase-10 风险②检测）：AI 声称从素材提取的篇名，必须真能在素材里找到
   const _anchorCheck = verifyChapterTitleAnchoring(schedule?.schedule, _refText);
+  // 2026-08-05 实测新增：课次标题同样必须逐字沿用素材（23 个里 AI 改写了 21 个）。
+  //   与篇名同源问题——老师给了，AI 按自己理解重写，单看更专业，合起来是别人的课。
+  const _contentCheck = verifyContentAnchoring(schedule?.schedule, _refText);
+  if (_contentCheck.checked && _contentCheck.rewritten.length) {
+    console.warn(
+      `[schedule] ⚠ 课次标题被改写 ${_contentCheck.rewritten.length}/${_contentCheck.total} 条 —— ` +
+      `以下标题在老师素材里找不到原文，疑似 AI 自行改写：` +
+      _contentCheck.rewritten.slice(0, 6).map((x) => `第${x.session}次「${x.content}」`).join('、')
+    );
+  }
   if (_anchorCheck.checked && _anchorCheck.unverified.length) {
     console.warn(
       `[schedule] ⚠ 篇名溯源失败 ${_anchorCheck.unverified.length}/${_anchorCheck.total} 条 —— ` +
@@ -682,7 +712,7 @@ async function generate({ aiClient, courseName, courseContext = {} }) {
     );
   }
 
-  return { success: true, data: { schedule, raw: rawText, anchorCheck: _anchorCheck } };
+  return { success: true, data: { schedule, raw: rawText, anchorCheck: _anchorCheck, contentCheck: _contentCheck } };
 }
 
 // ── 自检（轻量，无网络）────────────────────────────────────────────────────────
@@ -793,6 +823,7 @@ function selfCheck() {
 }
 
 module.exports = {
+  verifyContentAnchoring,
   verifyChapterTitleAnchoring,
   generate,
   selfCheck,

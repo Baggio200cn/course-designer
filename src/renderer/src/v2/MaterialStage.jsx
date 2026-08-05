@@ -154,6 +154,33 @@ export default function MaterialStage({
     setDirty(true);
   };
 
+  /** 通用补填：支持 'theoryHours' / 'assessment.passLine' / 'courseResources.textbook' 这类路径 */
+  const patchField = (pathStr, value) => {
+    setContext((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev };
+      const keys = String(pathStr).split('.');
+      let cur = next;
+      for (let i = 0; i < keys.length - 1; i++) {
+        cur[keys[i]] = { ...(cur[keys[i]] || {}) };
+        cur = cur[keys[i]];
+      }
+      cur[keys[keys.length - 1]] = value;
+      return next;
+    });
+    setDirty(true);
+  };
+
+  /** 考核权重：老师按「项目=百分比」逐行填，解析成 weights 对象 */
+  const patchWeights = (text) => {
+    const w = {};
+    String(text || '').split(/[\r\n,，、]/).forEach((line) => {
+      const m = line.match(/^\s*(.+?)\s*[=:：]\s*(\d+)\s*%?\s*$/);
+      if (m) w[m[1].trim()] = Number(m[2]);
+    });
+    patchField('assessment.weights', w);
+  };
+
   const onSave = async () => {
     if (!artifactId || !context) return;
     const r = await api.saveCourseContextV2({ artifactId, context });
@@ -323,15 +350,68 @@ export default function MaterialStage({
                 </ul>
               </div>
             )}
+            {/* 📝 需要你补充 —— 2026-08-05 起改为**可直接填写**。
+                此前只列清单不给输入框，老师看到"缺什么"却没地方补；
+                更糟的是下游 AI 会自己把空档填上（考核权重 10/30/40/20 事故）。
+                现在：这里填一次，进度表/教学设计/测验/作业/报告全链路都用这份值。 */}
             {(context.unresolved || []).length > 0 && (
-              <div className="v2-panel">
+              <div className="v2-panel" style={{ background: '#fffbeb', border: '1px solid #fcd34d' }}>
                 <div className="v2-panel-head">
                   <h3>📝 需要你补充（{context.unresolved.length} 项）</h3>
-                  <span className="v2-hint">素材里没写的，AI 留空了——这是正确行为，不是错误</span>
+                  <span className="v2-hint">素材里没写的 AI 一律留空——这是正确行为。你填的值会用于后续全部阶段；不填就一直空着，AI 不会替你猜。</span>
                 </div>
-                <ul className="v2-bullet-list">
-                  {context.unresolved.map((u, i) => <li key={i}>{u.askTeacher || u.field}<span className="v2-hint">（{u.reason}）</span></li>)}
+                <ul className="v2-bullet-list" style={{ marginBottom: 10 }}>
+                  {context.unresolved.map((u, i) => (
+                    <li key={i} style={{ fontSize: 13 }}>{u.askTeacher || u.field}</li>
+                  ))}
                 </ul>
+
+                <div className="v2-grid-two">
+                  <div>
+                    <label className="v2-label">理论学时<span className="v2-label-hint">素材未写，可留空</span></label>
+                    <input type="number" min="0" value={context.theoryHours ?? ''}
+                      onChange={(e) => patchField('theoryHours', e.target.value === '' ? null : Number(e.target.value))}
+                      placeholder="留空＝由老师后续手填" />
+                  </div>
+                  <div>
+                    <label className="v2-label">实践学时<span className="v2-label-hint">素材未写，可留空</span></label>
+                    <input type="number" min="0" value={context.practiceHours ?? ''}
+                      onChange={(e) => patchField('practiceHours', e.target.value === '' ? null : Number(e.target.value))}
+                      placeholder="留空＝由老师后续手填" />
+                  </div>
+                  <div>
+                    <label className="v2-label">及格线<span className="v2-label-hint">如 60</span></label>
+                    <input type="number" min="0" max="100" value={context.assessment?.passLine ?? ''}
+                      onChange={(e) => patchField('assessment.passLine', e.target.value === '' ? null : Number(e.target.value))}
+                      placeholder="留空" />
+                  </div>
+                  <div>
+                    <label className="v2-label">优秀线<span className="v2-label-hint">如 85</span></label>
+                    <input type="number" min="0" max="100" value={context.assessment?.excellentLine ?? ''}
+                      onChange={(e) => patchField('assessment.excellentLine', e.target.value === '' ? null : Number(e.target.value))}
+                      placeholder="留空" />
+                  </div>
+                </div>
+
+                <label className="v2-label" style={{ marginTop: 8 }}>教材正式名称<span className="v2-label-hint">素材未写，可留空</span></label>
+                <input value={context.courseResources?.textbook || ''}
+                  onChange={(e) => patchField('courseResources.textbook', e.target.value)}
+                  placeholder="如：《服装产品传播》校本教材（留空＝不填）" style={{ width: '100%' }} />
+
+                <label className="v2-label" style={{ marginTop: 8 }}>
+                  考核权重
+                  <span className="v2-label-hint">一行一项，格式「项目=百分比」；留空则后续阶段不会出现任何考核方案</span>
+                </label>
+                <textarea
+                  rows={5} style={{ width: '100%', resize: 'vertical' }}
+                  defaultValue={Object.entries(context.assessment?.weights || {}).map(([k, v]) => `${k}=${v}`).join('\n')}
+                  onBlur={(e) => patchWeights(e.target.value)}
+                  placeholder={'参与度=60\n测验=20\n考试=10\n作业=5\n讨论=5'}
+                />
+                <div className="v2-hint" style={{ fontSize: 12, marginTop: 4, color: '#b45309' }}>
+                  ⚠ 这里留空是安全的——2026-08-05 曾发生 AI 自行编出「考勤10/平时作业30/考核作业40/课堂表现20」
+                  并写进进度表的事故，现已禁止。你不填，产物里就是空白，等你手填。
+                </div>
               </div>
             )}
 

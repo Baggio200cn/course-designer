@@ -87,8 +87,38 @@ function register(ipcMain, getDeps) {
                         + (c.hours ? '（' + c.hours + ' 学时）' : ''));
                     });
                     const pc = ctx.programContext || {};
+                    if (pc.majorName) lines.push('所属专业（**逐字使用，不许截短**）：' + pc.majorName);
+                    if (pc.level) lines.push('学段：' + pc.level);
                     if (pc.prerequisiteCourses && pc.prerequisiteCourses.length) {
                       lines.push('先修课程：' + pc.prerequisiteCourses.join('、'));
+                    }
+                    if (pc.supportedJobRoles && pc.supportedJobRoles.length) {
+                      lines.push('面向岗位：' + pc.supportedJobRoles.join('、'));
+                    }
+                    const res = ctx.courseResources || {};
+                    if (res.softwareTools && res.softwareTools.length) lines.push('软件工具：' + res.softwareTools.join('、'));
+                    if (res.industryScenarios && res.industryScenarios.length) lines.push('行业场景：' + res.industryScenarios.join('、'));
+                    if (res.referencedStandard) lines.push('对标教学标准：' + res.referencedStandard);
+                    if (res.textbook) lines.push('教材：' + res.textbook);
+
+                    // 考核：档案有才给；没有就不给（下面的 unresolved 会明确告诉 AI 不许编）
+                    const asm = ctx.assessment || {};
+                    if (asm.weights && Object.keys(asm.weights).length) {
+                      lines.push('考核权重（逐字采用）：' + Object.entries(asm.weights).map((e) => e[0] + ' ' + e[1] + '%').join('、'));
+                    }
+                    if (asm.passLine) lines.push('及格线：' + asm.passLine);
+                    if (asm.excellentLine) lines.push('优秀线：' + asm.excellentLine);
+
+                    // ── 关键：把「老师核对后确认缺失」的清单传下来 ──────────────
+                    //   2026-08-05 事故：档案已把 assessment.weights 列进待补清单，
+                    //   进度表阶段的 AI 却把 prompt 示例里的 10/30/40/20 原样抄进了产物。
+                    //   系统"知道不知道"，却没告诉下游 → 下游便自由发挥。
+                    const un = Array.isArray(ctx.unresolved) ? ctx.unresolved : [];
+                    if (un.length) {
+                      lines.push('');
+                      lines.push('【待老师补充的字段 —— 已确认素材里没有，你必须留空，禁止填任何值】');
+                      un.forEach((u) => lines.push('- ' + (u.field || '') + '：' + (u.askTeacher || u.reason || '')));
+                      lines.push('⚠ 在以上字段编造，会让"缺失"看起来像"已确定"，是最严重的错误。');
                     }
                     return lines.join(String.fromCharCode(10));
                   }
