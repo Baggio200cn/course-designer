@@ -15,6 +15,7 @@
  */
 import React, { useState, useEffect } from 'react';
 import AssistantStatusAvatar from './AssistantStatusAvatar';
+import BatchLessonPanel from './BatchLessonPanel';   // 2026-08-05：教学设计批量（23 节压测）
 import ArtifactPanel from './ArtifactPanel';
 // v4.3.3 新版 · 预览全屏 + 排版升级（老师反馈）
 import { PreviewFullscreen, PreviewFullscreenToggle } from './PreviewFullscreen';
@@ -48,6 +49,7 @@ export default function DesignStage({
   currentLessonId,         // 当前选中的 design artifact id
   onSwitchLesson,          // (artifactId) => void
   onNewLesson,             // () => void
+  onBatchGenerateLesson,   // 2026-08-05：批量单节生成 (lesson) => Promise ok/error
   onDeleteLesson,          // 2026-05-15 老师反馈 4.7：(artifactId, lessonLabel) => void
   onRestoreLesson,         // 2026-05-15 P2-4：(artifactId) => void
   selectedNotebookId,      // 2026-05-15 P2-4：用于加载回收站
@@ -306,6 +308,24 @@ export default function DesignStage({
   };
 
   // 选进度表某一行 → 自动填入 topic/chapter/weekRange
+  /**
+   * 批量清单（2026-08-05 老师要求：23 节课批量生成后集中审核）
+   *   来源＝进度表行，而不是已建的 designLessons —— 这样老师**不用先手工建 23 节**。
+   *   done 判定＝该 session 已有教学设计产物。
+   */
+  const _batchLessons = (() => {
+    const doneSet = new Set(arr(lessons).map((l) => Number(l.lessonNumber)).filter(Boolean));
+    return arr(scheduleRows)
+      .map((r) => ({
+        lessonNumber: Number(r.session) || 0,
+        topic: String(r.content || '').trim(),
+        chapterTitle: String(r.chapterTitle || r.chapterDisplay || r.chapter || '').trim(),
+        done: doneSet.has(Number(r.session)),
+      }))
+      .filter((l) => l.lessonNumber > 0 && l.topic)
+      .sort((a, b) => a.lessonNumber - b.lessonNumber);
+  })();
+
   const onPickFromSchedule = (rowKey) => {
     if (!rowKey) return;
     const row = scheduleRows.find((r) => `w${r.week}-s${r.session}` === rowKey);
@@ -325,6 +345,17 @@ export default function DesignStage({
   return (
     <section className="v2-stage-layout">
       <div className="v2-stage-center">
+
+        {/* ═══ 2026-08-05：批量生成（老师 23 节压测需求）═══ */}
+        {typeof onBatchGenerateLesson === 'function' && _batchLessons.length >= 2 ? (
+          <BatchLessonPanel
+            stageLabel="教学设计"
+            lessons={_batchLessons}
+            generateOne={onBatchGenerateLesson}
+            busy={busy}
+            api={api}
+          />
+        ) : null}
 
         {/* ═══ Phase-9.5：节课导航 + 学时进度 ═══ */}
         <div className="v2-panel" style={{ background: '#f0f9ff', border: '1px solid #93c5fd' }}>

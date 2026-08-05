@@ -119,12 +119,23 @@ async function exportDesignWord({ courseName, design, outputPath, infographicPat
         naturalW = imgBuffer.readUInt32BE(16);
         naturalH = imgBuffer.readUInt32BE(20);
       }
-      // 按比例缩放：
-      //   - 横长图（比例 >= 1）：宽 720 顶满 A4 内容区，高按比例
-      //   - 纵长图（比例 < 1，magazine 常见 0.66:1）：宽 720，高按比例算（可能超过 A4 单页，Word 自动分页）
-      // 720 px ≈ 7.5 inch ≈ 9360 DXA - 边距，A4 portrait 安全宽度
-      const targetWidth = 720;
-      const targetHeight = Math.round(targetWidth * naturalH / naturalW);
+      // ── 尺寸修复（2026-08-05 老师反馈「图的尺寸 + 排版留空白页」）──────────────
+      //   旧逻辑：宽固定 720px、高不设上限。两处都错：
+      //     ① 720px = 7.5in，而本文档 A4 纵向 + 边距 1080twips(0.75in) 的内容区只有
+      //        (11906-2160)/1440 = 6.77in ≈ 650px —— 宽度就已超出 11%；
+      //     ② 高度无上限：magazine 风信息图常见 0.66:1 竖版，按 720 宽算出高约 1090px，
+      //        而内容区高只有 (16838-2160)/1440 = 10.19in ≈ 978px。图放不进一页，
+      //        叠加 keepLines:true（不许跨页）→ Word 把整张图推到下一页，
+      //        **前一页剩余部分就成了老师看到的空白页**。
+      //   新逻辑：先按内容区宽度缩放，若高度仍超一页则改按高度反算宽度，保证「整图必进一页」。
+      const MAX_W = 650;   // A4 内容区宽 6.77in × 96dpi
+      const MAX_H = 920;   // 内容区高 978px 扣掉标题段与行距余量，防刚好顶满被挤到下页
+      let targetWidth = Math.min(MAX_W, naturalW || MAX_W);
+      let targetHeight = Math.round(targetWidth * naturalH / naturalW);
+      if (targetHeight > MAX_H) {
+        targetHeight = MAX_H;
+        targetWidth = Math.round(MAX_H * naturalW / naturalH);
+      }
 
       // C1 修复（2026-05-17）：title + 图 用 keepNext / keepLines 绑定，避免标题孤悬在上页底部
       //   keepNext=true → 标题段必须和下一段（图）放同一页
@@ -147,7 +158,8 @@ async function exportDesignWord({ courseName, design, outputPath, infographicPat
         keepLines: true,
       }));
       children.push(p('', FONT.body));
-      console.log(`[design-word] 信息图嵌入：原图 ${naturalW}×${naturalH} → docx ${targetWidth}×${targetHeight}（比例 ${(naturalW / naturalH).toFixed(2)}:1 保持不变形）`);
+      console.log(`[design-word] 信息图嵌入：原图 ${naturalW}×${naturalH} → docx ${targetWidth}×${targetHeight}`
+        + `（比例 ${(naturalW / naturalH).toFixed(2)}:1 不变形；限内 ${MAX_W}×${MAX_H}，保证整图不跨页）`);
     } catch (e) {
       console.error('[design-word] 嵌入信息图失败：', e.message);
     }

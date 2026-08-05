@@ -3263,6 +3263,38 @@ export default function V2App() {
   };
 
   // Phase-9.5：新建一节（清空 lessonForm 让老师重新填，编号自动 +1）
+  /**
+   * 批量单节生成（2026-08-05 老师要求：23 节课批量压测）
+   *
+   * 契约：BatchLessonPanel 的 generateOne(lesson) => Promise<{ok,error}>
+   * 关键：**不复用界面上的 lessonForm**（那是老师当前正在编辑的那一节），
+   *   而是直接从进度表行构造 lessonForm 传给 handleGenerateDesign —— 后者已支持传参。
+   *   否则批量会把 23 节全写进同一节，或串号。
+   */
+  const generateOneDesign = async (lesson) => {
+    try {
+      const rows = Array.isArray(scheduleState?.schedule?.schedule) ? scheduleState.schedule.schedule : [];
+      const row = rows.find((r) => Number(r.session) === Number(lesson.lessonNumber));
+      if (!row) return { ok: false, error: `进度表里找不到第 ${lesson.lessonNumber} 次课` };
+      const hours = Number(row.hours) || 2;
+      const lessonForm = {
+        lessonNumber: Number(row.session),
+        topic: String(row.content || lesson.topic || '').trim(),
+        // 篇名优先用 chapterTitle（F6 修复后的字段），回退 chapter 号
+        chapter: String(row.chapterTitle || row.chapterDisplay || row.chapter || '').trim(),
+        weekRange: `第 ${row.week} 周`,
+        // 理论/实践默认对半，老师可在单节页调整（H14：不猜更细的分配）
+        theoryHours: Math.round((hours / 2) * 2) / 2,
+        practiceHours: hours - Math.round((hours / 2) * 2) / 2,
+      };
+      if (!lessonForm.topic) return { ok: false, error: `第 ${lesson.lessonNumber} 次课缺主题` };
+      await handleGenerateDesign(lessonForm);
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: e?.message || String(e) };
+    }
+  };
+
   const newDesignLesson = () => {
     const nextLessonNumber = (designLessons.reduce((max, l) => Math.max(max, l.lessonNumber || 0), 0) || 0) + 1;
     setDesignState({
@@ -4527,6 +4559,7 @@ export default function V2App() {
                 currentLessonId={designState.artifactId}
                 onSwitchLesson={switchDesignLesson}
                 onNewLesson={newDesignLesson}
+                onBatchGenerateLesson={generateOneDesign}
                 onDeleteLesson={deleteDesignLesson}
                 onRestoreLesson={restoreDesignLesson}
                 selectedNotebookId={selectedNotebookId}
