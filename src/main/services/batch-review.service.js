@@ -52,13 +52,26 @@ function reviewDesignLesson(design, scheduleRow) {
   if (!hasObjective) {
     findings.push({ level: 'block', code: 'missing-objectives', where, detail: '教学目标为空' });
   }
+  // ⚠ 字段名以**真实产物**为准（2026-08-05 压测教训）：
+  //   最初按想当然写成 name / teacherActivity / studentActivity，
+  //   实际 schema 是 phase / teacherActions / studentActions ——
+  //   结果 23/23 全被误报「师生活动均为空」，是检查器的 bug，不是产物问题。
+  //   **写校验前必须先看一份真实产物**，否则质检本身会制造噪音、消耗老师信任。
   const phases = design?.inClass?.phases || [];
   if (!phases.length) {
     findings.push({ level: 'block', code: 'missing-phases', where, detail: '五段教学法环节为空' });
   } else {
-    const emptyPhase = phases.find((p) => !String(p?.teacherActivity || '').trim() && !String(p?.studentActivity || '').trim());
+    if (phases.length < 5) {
+      findings.push({ level: 'warn', code: 'phases-incomplete', where, detail: `五段教学法只有 ${phases.length} 段（应为 5 段）` });
+    }
+    const emptyPhase = phases.find((p) =>
+      !String(p?.teacherActions || '').trim() && !String(p?.studentActions || '').trim());
     if (emptyPhase) {
-      findings.push({ level: 'warn', code: 'hollow-phase', where, detail: `环节「${emptyPhase.name || '未命名'}」师生活动均为空` });
+      findings.push({ level: 'warn', code: 'hollow-phase', where, detail: `环节「${emptyPhase.phase || '未命名'}」师生活动均为空` });
+    }
+    const noDuration = phases.find((p) => !String(p?.duration || '').trim());
+    if (noDuration) {
+      findings.push({ level: 'warn', code: 'phase-no-duration', where, detail: `环节「${noDuration.phase || '未命名'}」缺时长` });
     }
   }
 
