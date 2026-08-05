@@ -53,11 +53,32 @@ function extractApiDetail(raw) {
   };
 }
 
+/**
+ * 识别火山方舟的「突发流量保护」（2026-08-05 老师实测触发）
+ *
+ * 原文：System protection triggered by request burst.
+ *       Please slow down traffic growth and increase requests gradually before retrying.
+ *
+ * ⚠ 它和普通 429 的处方**相反**：普通限流等一下再发就行；突发保护是因为"请求增长太快"，
+ *   短间隔重试＝继续制造 burst＝把保护窗口不断续期。老师那次「自动重试 2 次仍未成功」
+ *   正是 700ms/1400ms 的线性快重试火上浇油。此类错误必须指数级放慢。
+ */
+function isBurstProtection(detail, status) {
+  const t = String(detail || '').toLowerCase();
+  return /request burst|system protection|slow down traffic/i.test(t)
+    || (status === 429 && /gradually/i.test(t));
+}
+
 function buildApiErrorMessage({ status, detail, requestId, retries = 0 }) {
   const retrySuffix = retries > 0 ? `，系统已自动重试 ${retries} 次仍未成功` : '';
   let message = '';
 
-  if (status === 429) {
+  if (isBurstProtection(detail, status)) {
+    // 给老师可执行的指引，而不是甩一段英文
+    message = `AI 服务触发了「短时请求过多」保护${retrySuffix}。`
+      + `建议：等待 1-2 分钟再点生成；避免同时生成多个产物（如一边生成信息图一边生成课件）。`
+      + `这不是你的操作错误，也不会丢失已保存的内容。`;
+  } else if (status === 429) {
     message = `文本服务当前繁忙${retrySuffix}，请稍后再试。`;
   } else if ([500, 502, 503, 504].includes(status)) {
     message = `文本服务暂时不可用${retrySuffix}，请稍后再试。`;
@@ -124,8 +145,56 @@ function recordDevApiCall(url) {
   } catch { /* 记账失败绝不影响主流程 */ }
 }
 
+
+// ── 全局请求闸门（2026-08-05 老师实测「突发流量保护」后新增）─────────────────
+//
+// 为什么需要：PPT 管线自己有 4 并发，但**全应用没有全局节流**。老师一边生成课件、
+//   一边点信息图，再叠加后台夜跑跑在同一把 API Key 上 → 瞬时并发轻松破十，
+//   正好命中方舟的「request burst」保护。退避只是事后补救，节流才是治本。
+//
+// 两道约束（都很轻，不改变任何业务语义，只影响请求"何时"发出）：
+//   ① 同时在飞请求 ≤ MAX_INFLIGHT；
+//   ② 相邻两次请求启动间隔 ≥ MIN_GAP_MS —— 直接对应 API 给的处方
+//      "slow down traffic growth and increase requests gradually"。
+const MAX_INFLIGHT = 4;
+const MIN_GAP_MS = 150;
+let _inflight = 0;
+let _nextAllowedAt = 0;      // 下一个允许发车的时刻（原子领号用）
+const _waiters = [];
+
+function _releaseGate() {
+  _inflight = Math.max(0, _inflight - 1);
+  const next = _waiters.shift();
+  if (next) next();
+}
+
+async function _acquireGate() {
+  if (_inflight >= MAX_INFLIGHT) {
+    await new Promise((resolve) => _waiters.push(resolve));
+  }
+  _inflight += 1;
+  // 原子领号：**先同步占住时刻再 await**。
+  //   早先写法是"读 _lastStartAt → 算差值 → sleep"，多个并发请求会读到同一个基准、
+  //   睡同样时长、然后齐步发车（实测 3 个请求间隔 0ms）—— 那本身就是新的 burst。
+  //   现在每个请求同步把 _nextAllowedAt 往后推 MIN_GAP_MS，天然排成队。
+  const now = Date.now();
+  const startAt = Math.max(now, _nextAllowedAt);
+  _nextAllowedAt = startAt + MIN_GAP_MS;
+  const wait = startAt - now;
+  if (wait > 0) await delay(wait);
+}
+
 async function postJsonWithRetry(url, apiKey, body, options = {}) {
   recordDevApiCall(url);
+  await _acquireGate();
+  try {
+    return await _postJsonWithRetryInner(url, apiKey, body, options);
+  } finally {
+    _releaseGate();
+  }
+}
+
+async function _postJsonWithRetryInner(url, apiKey, body, options = {}) {
   const {
     retries = 2,
     retryStatuses = [429, 500, 502, 503, 504],
@@ -205,7 +274,20 @@ async function postJsonWithRetry(url, apiKey, body, options = {}) {
     const { detail, requestId } = extractApiDetail(raw);
     const shouldRetry = retryStatuses.includes(response.status) && attempt < retries;
     if (shouldRetry) {
-      await delay(backoffMs * (attempt + 1));
+      // 2026-08-05 老师实测修复：
+      //   突发保护 → 指数退避（3s / 9s / 27s）+ 抖动，遵循 API 自己给的处方"gradually"；
+      //   其余可重试错误 → 也从线性升为指数（0.7s / 1.4s 对 500/503 偏短）。
+      //   抖动防止多个并发请求在同一时刻齐步重试（那本身就是新的 burst）。
+      const burst = isBurstProtection(detail, response.status);
+      const base = burst ? 3000 : backoffMs;
+      const factor = burst ? Math.pow(3, attempt) : Math.pow(2, attempt);
+      const jitter = Math.floor(Math.random() * 400);
+      const waitMs = Math.min(30000, base * factor) + jitter;
+      console.warn(
+        `[request-utils] ${burst ? '突发流量保护' : 'HTTP ' + response.status}` +
+        `（第 ${attempt + 1}/${retries + 1} 次），${waitMs}ms 后重试`
+      );
+      await delay(waitMs);
       continue;
     }
 
