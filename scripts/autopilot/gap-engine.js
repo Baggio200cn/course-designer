@@ -41,7 +41,10 @@ const SANDBOX_DB = path.join(USER_DATA, 'autopilot-sandbox.json');
 const RUNS_DIR = path.join(ROOT, '.claude/autopilot/gap-runs');
 const AUTO_LEDGER = path.join(ROOT, '.claude/autopilot/gap-ledger-auto.md');
 
-const API_KEY = '3cfb5c8c-4c94-43f7-895d-ec89fdb228cc';
+// 2026-08-05：开发侧用独立 API Key，让控制台能按 key 区分「我的夜跑」与「老师真实使用」。
+//   （老师 2026-08-05 触发方舟突发流量保护时，我正用同一把 key 跑实验——必须分开。）
+//   文件不入库（见 .gitignore）；不存在时回落原 key，保证夜跑不因缺文件而中断。
+const API_KEY = require('../dev-api-key').devApiKey();
 const TEXT_EP = 'ep-20260429110329-cgh4p';
 const AUTH = { provider: 'ark', apiKey: API_KEY, endpointId: TEXT_EP, textEndpointId: TEXT_EP };
 
