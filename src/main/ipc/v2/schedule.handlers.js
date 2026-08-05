@@ -70,9 +70,16 @@ function register(ipcMain, getDeps) {
         //   courseMaterials 结构与 Phase-10「课程语境档案」sources 对齐，届时直接复用不重构。
         referenceText: payload.referenceText
           || (Array.isArray(notebook.courseMaterials)
-              ? notebook.courseMaterials
-                  .map((m) => ['【' + (m.kind || '素材') + '·' + (m.fileName || '') + '】', m.text || ''].join(String.fromCharCode(10)))
-                  .join(String.fromCharCode(10, 10))
+              ? (() => {
+                  // 2026-08-05 审计修复（分心类）：截断按拼接顺序发生，若课标恰好排在后面会被切掉，
+                  //   而章节名正来自课标 —— 上传顺序不该决定提取质量。按权威度排序，
+                  //   最能定章节的排最前，保证 40000 字上限下课标必然完整进入。
+                  const RANK = { '课程标准': 0, '国家专业教学标准': 1, '人才培养方案': 2, '专业教学进程表': 3, '教材目录': 4, '其他': 5 };
+                  return [...notebook.courseMaterials]
+                    .sort((a, b) => (RANK[a.kind] ?? 9) - (RANK[b.kind] ?? 9))
+                    .map((m) => ['【' + (m.kind || '素材') + '·' + (m.fileName || '') + '】', m.text || ''].join(String.fromCharCode(10)))
+                    .join(String.fromCharCode(10, 10));
+                })()
               : ''),
       };
 
