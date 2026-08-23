@@ -1,0 +1,219 @@
+'use strict';
+/**
+ * server.js — 驭课 Web 版入口（Phase-11 W0，2026-08-23）
+ *   零新依赖：Node http + 内置模块。
+ *   路由（BASE 默认 /yuke）：
+ *     GET  BASE/                      → dist/web/index.html（vite 以 base=/yuke/ 构建）
+ *     GET  BASE/api-bridge.js         → 把 src/preload/index.js 原文包一层，在浏览器里定义 window.electronAPI
+ *     POST BASE/api/login {code}      → 邀请码 → 签名 cookie
+ *     GET  BASE/api/me                → 用户与配额
+ *     POST BASE/api/ipc/<channel>     → body {args:[...]} → 原 handler(event, ...args)
+ *     GET  BASE/api/events            → SSE（v2:invalidate / v2:pptProgress …）
+ *     GET  BASE/files?p=<绝对路径>     → 只允许读本用户目录内的文件（图片/导出物）
+ *   用法：YUKE_DATA_ROOT=/opt/yuke/data YUKE_PORT=8300 node src/server/server.js
+ */
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const { URL } = require('url');
+const ctx = require('./context');
+const shim = require('./electron-shim');
+
+// 启动闸（2026-08-23）：数据根必须显式指定。生产上数据绝不能落在代码目录里，
+//   否则 git pull 会和老师的课程库打架，备份也容易漏掉。
+if (!ctx.DATA_ROOT_EXPLICIT) {
+  console.error([
+    '',
+    '✗ 拒绝启动：没有指定数据目录 YUKE_DATA_ROOT。',
+    '',
+    '  所有老师的课程库、生成产物、用量台账都存在这个目录里，它必须放在代码目录之外——',
+    '  否则更新代码（git pull）会和数据打架，备份也容易漏。',
+    '',
+    '  服务器示例：',
+    '    YUKE_DATA_ROOT=/opt/yuke/data YUKE_PORT=8300 node src/server/server.js',
+    '',
+    '  本地开发示例：',
+    '    YUKE_DATA_ROOT=./.yuke-dev-data node src/server/server.js',
+    '',
+  ].join(String.fromCharCode(10)));
+  process.exit(1);
+}
+const PORT = Number(process.env.YUKE_PORT || 8300);
+const BASE = (process.env.YUKE_BASE || '/yuke').replace(/\/$/, '');
+const CONCURRENCY_WARN = Number(process.env.YUKE_CONCURRENCY_WARN) || 10;   // 老师拍板：>10 并发要提醒
+const ROOT = path.resolve(__dirname, '../..');
+const WEB_DIST = process.env.YUKE_WEB_DIST || path.join(ROOT, 'dist/web');
+const PRELOAD_SRC = path.join(ROOT, 'src/preload/index.js');
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.woff': 'font/woff', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4', '.pdf': 'application/pdf', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8' };
+
+// ── 1) 装替身，再原样加载主进程（它会注册 224 个 handler、实例化服务、"创建窗口"）──
+shim.install();
+// AI 用量计费挂钩（ark-course-client 在每次调用后回调；无用户上下文时忽略）
+global.__yukeUsageHook = (rec) => { try { const u = ctx.currentUserId(); if (u) ctx.recordUsage(u, { ...rec, cny: ctx.estimateCost(rec) }); } catch (_) { /* ignore */ } };
+// 配额闸：平台 key 且超额 → 拒绝（客户自填 key 不受限）
+// 平台 key（试用额度只对平台 key 计；客户自填 key 不受限）：env YUKE_PLATFORM_KEY 或 db-simple 内置默认 key
+const PLATFORM_KEYS = new Set([process.env.YUKE_PLATFORM_KEY, (() => { try { const m = fs.readFileSync(path.join(ROOT, 'src/main/database/db-simple.js'), 'utf8').match(/const apiKey = '([0-9a-f-]{20,})'/); return m ? m[1] : ''; } catch (_) { return ''; } })()].filter(Boolean));
+global.__yukeQuotaGate = (info) => {
+  const u = ctx.currentUserId(); if (!u) return;
+  if (info && info.apiKey && PLATFORM_KEYS.size && !PLATFORM_KEYS.has(info.apiKey)) return;   // 客户自己的 key：不限
+  const q = ctx.quotaStatus(u);
+  if (q.exceeded) { const e = new Error(`试用额度已用完（已用 ¥${q.used.toFixed(2)} / ¥${q.quota}）。请在右上角「API 配置」填写您自己的火山方舟 API Key 继续使用。`); e.code = 'QUOTA_EXCEEDED'; throw e; }
+};
+ctx.runAs({ userId: null }, () => { require(path.join(ROOT, 'src/main/index.js')); });
+
+// ── 2) 工具 ────────────────────────────────────────────────────────────────
+/** 导出/归档/下载类通道：结果里本用户目录内的真实文件 → 回给浏览器自动下载（桌面版是"写到磁盘 + 打开文件夹"，Web 版没有文件夹可开） */
+const DOWNLOAD_CHANNEL = /export|download|archive|zip|saveAs|writeFile|batchExport|deliverable/i;
+function collectDownloadable(obj, root, depth = 0, acc = []) {
+  if (obj == null || depth > 4 || acc.length >= 6) return acc;
+  if (typeof obj === 'string') {
+    if (/^([A-Za-z]:[\\/]|\/)/.test(obj) && obj.length < 500 && inside(root, obj)) { try { if (fs.statSync(obj).isFile() && !acc.includes(obj)) acc.push(obj); } catch (_) { /* ignore */ } }
+    return acc;
+  }
+  if (Array.isArray(obj)) { for (const v of obj) collectDownloadable(v, root, depth + 1, acc); return acc; }
+  if (typeof obj === 'object') { for (const k of Object.keys(obj)) { if (k === 'html' || k === 'text' || k === 'content' || k === 'markdown') continue; collectDownloadable(obj[k], root, depth + 1, acc); } }
+  return acc;
+}
+function send(res, code, body, headers = {}) { const buf = Buffer.isBuffer(body) ? body : Buffer.from(String(body)); res.writeHead(code, { 'Content-Length': buf.length, ...headers }); res.end(buf); }
+function json(res, code, obj, extra = {}) { send(res, code, JSON.stringify(obj), { 'Content-Type': 'application/json; charset=utf-8', ...extra }); }
+function readBody(req, limit = 50 * 1024 * 1024) { return new Promise((resolve, reject) => { const chunks = []; let n = 0; req.on('data', (c) => { n += c.length; if (n > limit) { reject(new Error('body too large')); req.destroy(); return; } chunks.push(c); }); req.on('end', () => resolve(Buffer.concat(chunks))); req.on('error', reject); }); }
+function parseCookies(req) { const out = {}; String(req.headers.cookie || '').split(';').forEach((kv) => { const i = kv.indexOf('='); if (i > 0) out[kv.slice(0, i).trim()] = decodeURIComponent(kv.slice(i + 1).trim()); }); return out; }
+function sessionOf(req) { const c = parseCookies(req); const s = ctx.verify(c.yuke_session); return s && s.userId ? s : null; }
+function inside(base, p) { const r = path.resolve(p); return r === path.resolve(base) || r.startsWith(path.resolve(base) + path.sep); }
+function serveStatic(res, file, opts = {}) { if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) return false; const ext = path.extname(file).toLowerCase(); const extra = opts.download ? { 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(path.basename(file))}` } : {}; send(res, 200, fs.readFileSync(file), { ...extra, 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=3600' }); return true; }
+
+/** 把 preload 源码包成浏览器可执行的桥：require('electron') → HTTP 版 ipcRenderer */
+function bridgeScript() {
+  const src = fs.readFileSync(PRELOAD_SRC, 'utf8');
+  return `(function(){
+var BASE=${JSON.stringify(BASE)};
+var listeners={};var es=null;
+function ensureSSE(){if(es)return;try{es=new EventSource(BASE+'/api/events',{withCredentials:true});es.onmessage=function(){};}catch(e){}}
+function onEvent(channel,fn){ensureSSE();if(!es)return;var h=function(ev){var data={};try{data=JSON.parse(ev.data)}catch(e){}fn({},data);};h.__orig=fn;es.addEventListener(channel,h);(listeners[channel]=listeners[channel]||[]).push(h);}
+function offEvent(channel,fn){var arr=listeners[channel]||[];for(var i=arr.length-1;i>=0;i--){if(arr[i].__orig===fn){if(es)es.removeEventListener(channel,arr[i]);arr.splice(i,1);}}}
+var ipcRenderer={
+  invoke:function(channel){var args=Array.prototype.slice.call(arguments,1);
+    return fetch(BASE+'/api/ipc/'+encodeURIComponent(channel),{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({args:args})})
+      .then(function(r){if(r.status===401){window.location.href=BASE+'/login.html?next='+encodeURIComponent(location.pathname+location.search);return new Promise(function(){});}return r.json();})
+      .then(function(j){if(j&&j.__error){var e=new Error(j.__error);e.code=j.__code;throw e;}if(j&&j.__downloads&&j.__downloads.length){window.__yukeDownload(j.__downloads);}return j&&Object.prototype.hasOwnProperty.call(j,'__result')?j.__result:j;});},
+  on:onEvent,removeListener:offEvent,send:function(){},removeAllListeners:function(c){(listeners[c]||[]).slice().forEach(function(h){offEvent(c,h.__orig)})}
+};
+window.__yukeDownload=function(list){try{list.slice(0,3).forEach(function(d,i){setTimeout(function(){var a=document.createElement('a');a.href=d.url;a.download=d.name||'';a.style.display='none';document.body.appendChild(a);a.click();setTimeout(function(){a.remove();},2000);},i*600);});}catch(e){}};
+var __cb={exposeInMainWorld:function(k,obj){window[k]=obj;}};
+var __module={exports:{}};var __require=function(n){if(n==='electron')return {contextBridge:__cb,ipcRenderer:ipcRenderer};throw new Error('web bridge: no module '+n);};
+var console_log=console.log;console.log=function(){var a=arguments[0];if(typeof a==='string'&&a.indexOf('[preload]')===0)return;console_log.apply(console,arguments);};
+(function(require,module,exports){
+${src}
+})(__require,__module,__module.exports);
+console.log=console_log;
+window.__YUKE_WEB__={base:BASE,version:${JSON.stringify(require(path.join(ROOT, 'package.json')).version)}};
+})();`;
+}
+
+const LOGIN_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>驭课 Agent · 登录</title>
+<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#F5F0E8;font-family:"PingFang SC","Microsoft YaHei",sans-serif;color:#161616}
+.card{background:#fff;border:1.5px solid #161616;border-radius:14px;padding:28px 30px;width:min(420px,92vw);box-shadow:6px 6px 0 #161616}h1{font-size:22px;margin:0 0 6px}p{color:#6B655B;font-size:13px;margin:0 0 16px}
+input{width:100%;box-sizing:border-box;font-size:16px;padding:10px 12px;border:1.5px solid #161616;border-radius:8px;margin-bottom:12px;font-family:ui-monospace,monospace;letter-spacing:.08em}
+button{width:100%;font-size:16px;padding:11px;border:0;border-radius:999px;background:#E4622A;color:#fff;cursor:pointer;font-weight:700}.err{color:#C05B4D;font-size:13px;min-height:18px;margin-top:8px}
+small{display:block;margin-top:14px;color:#6B655B;font-size:12px}</style></head><body><div class="card"><h1>驭课 Agent <span style="color:#E4622A">Web</span></h1><p>职业院校课程开发工作流 · 输入邀请码进入</p>
+<input id="code" placeholder="邀请码，如 YK-3F9A1C" autocomplete="off"><button id="go">进入</button><div class="err" id="err"></div><small>每个邀请码含试用额度（默认 ¥100 AI 用量）；用完可在右上角「API 配置」填写自己的火山方舟 Key 继续。</small></div>
+<script>var BASE=${JSON.stringify(BASE)};function go(){var c=document.getElementById('code').value.trim();if(!c)return;fetch(BASE+'/api/login',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:c})}).then(function(r){return r.json()}).then(function(j){if(j.ok){var u=new URLSearchParams(location.search).get('next');location.href=u||(BASE+'/');}else{document.getElementById('err').textContent=j.error||'邀请码无效';}}).catch(function(){document.getElementById('err').textContent='网络错误';});}
+document.getElementById('go').onclick=go;document.getElementById('code').addEventListener('keydown',function(e){if(e.key==='Enter')go();});</script></body></html>`;
+
+// ── 3) 路由 ────────────────────────────────────────────────────────────────
+async function handle(req, res) {
+  const u = new URL(req.url, 'http://x');
+  let p = u.pathname;
+  if (!p.startsWith(BASE + '/') && p !== BASE) { json(res, 404, { error: 'not under ' + BASE }); return; }
+  p = p.slice(BASE.length) || '/';
+  const sess = sessionOf(req);
+
+  if (p === '/api/login' && req.method === 'POST') {
+    const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+    const inv = ctx.findInvite(body.code);
+    if (!inv) { json(res, 200, { ok: false, error: '邀请码无效或已停用' }); return; }
+    const userId = ctx.userIdForInvite(inv.code);
+    const token = ctx.sign({ userId, name: inv.name || '', quotaCNY: inv.quotaCNY, at: Date.now() });
+    json(res, 200, { ok: true, userId, name: inv.name || '' }, { 'Set-Cookie': `yuke_session=${encodeURIComponent(token)}; Path=${BASE}; HttpOnly; SameSite=Lax; Max-Age=${60 * 60 * 24 * 30}` });
+    return;
+  }
+  if (p === '/api/logout') { json(res, 200, { ok: true }, { 'Set-Cookie': `yuke_session=; Path=${BASE}; Max-Age=0` }); return; }
+  if (p === '/login.html') { send(res, 200, LOGIN_HTML, { 'Content-Type': 'text/html; charset=utf-8' }); return; }
+  if (p === '/api-bridge.js') { send(res, 200, bridgeScript(), { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache' }); return; }
+  if (p === '/healthz') {
+    // 老师拍板④：ECS 2vCPU/4GB 先顶，>10 并发再升配且要有提醒 → 这里是提醒的数据源。
+    //   render：正在出图 / 排队中 / 历史峰值（每个 chromium page 吃 200-300MB，是内存大头）
+    //   sse：当前连着的浏览器数 ≈ 在线老师数
+    const rs = (() => { try { return require('./browser-shim').stats(); } catch (_) { return null; } })();
+    let sse = 0; for (const set of shim.sseClients.values()) sse += set.size;
+    const busy = sse > CONCURRENCY_WARN || (rs && rs.queued > 0);
+    json(res, 200, {
+      ok: true,
+      handlers: shim.handlers.size,
+      version: require(path.join(ROOT, 'package.json')).version,
+      users: { online: shim.sseClients.size, connections: sse },
+      render: rs,
+      memoryMB: Math.round(process.memoryUsage().rss / 1048576),
+      uptimeSec: Math.round(process.uptime()),
+      busy,
+      ...(busy ? { warn: `当前在线 ${shim.sseClients.size} 人、渲染排队 ${rs ? rs.queued : 0} 个——超过 ${CONCURRENCY_WARN} 人同时用建议升配 ECS` } : {}),
+    });
+    return;
+  }
+
+  // 以下需要登录
+  if (p.startsWith('/api/') || p === '/files') {
+    if (!sess) { json(res, 401, { __error: '未登录', __code: 'UNAUTHORIZED' }); return; }
+    const userCtx = { userId: sess.userId, name: sess.name, quotaCNY: sess.quotaCNY };
+    if (p === '/api/me') { await ctx.runAs(userCtx, async () => json(res, 200, { userId: sess.userId, name: sess.name, quota: ctx.quotaStatus(sess.userId) })); return; }
+    if (p === '/api/events') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+      res.write(': connected\n\n');
+      if (!shim.sseClients.has(sess.userId)) shim.sseClients.set(sess.userId, new Set());
+      shim.sseClients.get(sess.userId).add(res);
+      const ping = setInterval(() => { try { res.write(': ping\n\n'); } catch (_) { /* ignore */ } }, 25000);
+      req.on('close', () => { clearInterval(ping); const s = shim.sseClients.get(sess.userId); if (s) s.delete(res); });
+      return;
+    }
+    if (p.startsWith('/api/ipc/') && req.method === 'POST') {
+      const channel = decodeURIComponent(p.slice('/api/ipc/'.length));
+      const fn = shim.handlers.get(channel);
+      if (!fn) { json(res, 404, { __error: `未知通道 ${channel}` }); return; }
+      let args = [];
+      try { const b = (await readBody(req)).toString('utf8'); args = b ? (JSON.parse(b).args || []) : []; } catch (e) { json(res, 400, { __error: 'bad json' }); return; }
+      try {
+        const result = await ctx.runAs(userCtx, () => fn({ sender: { send(ch, payload) { shim.pushEvent(userCtx.userId, ch, payload); } } }, ...args));
+        const out = { __result: result === undefined ? null : result };
+        if (DOWNLOAD_CHANNEL.test(channel)) { const files = collectDownloadable(result, ctx.userPaths(userCtx.userId).root); if (files.length) out.__downloads = files.map((fp) => ({ path: fp, name: path.basename(fp), url: `${BASE}/files?p=${encodeURIComponent(fp)}&dl=1` })); }
+        json(res, 200, out);
+      } catch (e) {
+        json(res, 200, { __error: String(e && e.message || e), __code: e && e.code || '' });
+      }
+      return;
+    }
+    if (p === '/files') {
+      const fp = String(u.searchParams.get('p') || '');
+      const up = ctx.userPaths(sess.userId);
+      if (!fp || !inside(up.root, fp)) { json(res, 403, { __error: 'forbidden' }); return; }
+      if (!serveStatic(res, fp, { download: u.searchParams.get('dl') === '1' })) json(res, 404, { __error: 'not found' });
+      return;
+    }
+    json(res, 404, { __error: 'no route' }); return;
+  }
+
+  // 静态前端（未登录访问首页 → 登录页）
+  if (p === '/' || p === '/index.html') {
+    if (!sess) { res.writeHead(302, { Location: BASE + '/login.html' }); res.end(); return; }
+    if (!serveStatic(res, path.join(WEB_DIST, 'index.html'))) send(res, 503, 'Web 前端尚未构建：npm run build:web', { 'Content-Type': 'text/plain; charset=utf-8' });
+    return;
+  }
+  const file = path.join(WEB_DIST, p.replace(/^\//, ''));
+  if (inside(WEB_DIST, file) && serveStatic(res, file)) return;
+  json(res, 404, { error: 'not found' });
+}
+
+const server = http.createServer((req, res) => { handle(req, res).catch((e) => { try { json(res, 500, { __error: String(e && e.message || e) }); } catch (_) { /* ignore */ } }); });
+server.listen(PORT, '127.0.0.1', () => {
+  console.log(`[yuke-web] listening http://127.0.0.1:${PORT}${BASE}  handlers=${shim.handlers.size}  data=${ctx.DATA_ROOT}  dist=${WEB_DIST}`);
+});
+module.exports = { server };

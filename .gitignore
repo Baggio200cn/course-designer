@@ -74,3 +74,23 @@ tmp_course_deck.pptx
 #   **绝不入库** —— 现有 17 个入库文件含明文生产 key，是历史欠账，新增的不再重蹈覆辙。
 .claude/autopilot/dev-api-key.txt
 .claude/autopilot/reject-ledger.jsonl
+
+# ─── 2026-08-23 部署前补漏（原来这三处会把 87MB 产物误推上去）───
+# Web 版运行数据（老师的课程库/下载/用量；生产上应指向 /opt/yuke/data，绝不入库）
+data/
+.yuke-dev-data/
+
+# 批量测试产物
+outputs/
+
+# 课程库样本 54MB（不是代码依赖）。注意 resources/icons 要入库——index.js 的窗口图标要用
+resources/course-library/
+
+# 工具与测试产物（2026-08-23 补：其中 .vid-analysis 有 919MB，差点误推）
+.playwright-mcp/
+.vid-analysis/
+scripts/e2e/.lyu-real-out/
+scripts/e2e/.lyu-sched-out/
+
+# v4.6.1 代码审核资料包 20MB（参考资料/测试反馈，本地留存不入库；建议择日移入 reports/）
+驭课v4.6.1agent代码审核/

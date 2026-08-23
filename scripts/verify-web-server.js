@@ -1,0 +1,158 @@
+#!/usr/bin/env node
+'use strict';
+/**
+ * verify-web-server.js — Phase-11 Web 版骨架真实路径门禁（2026-08-23）
+ *
+ * 不 mock：真的 spawn `src/server/server.js`（临时数据根 + 临时端口），用 HTTP 打：
+ *   1. /healthz 有 handler（>200）
+ *   2. 未登录打 IPC → 401；错误邀请码 → 401
+ *   3. 邀请码登录 → cookie → /api/me 配额 100
+ *   4. notebook:create（中文名）→ getAll 看得见；第二个邀请码 getAll 看不见（多租户隔离）
+ *   5. v2:getWorkspaceRoot 落在本用户目录
+ *   6. system:readDocxContent（base64 走 IPC，零 AI）解析出文字
+ *   7. /api/events SSE：setWorkflowStage 触发 v2:invalidate 推到本用户
+ *   8. /files?p= 越权路径 → 403
+ *   9. api-bridge.js 可被 new Function 编译（作用域不与 preload 冲突）
+ * 不跑 AI（不花钱）；AI 路径由手工冒烟 + usage.jsonl 证据覆盖。
+ */
+const { spawn } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+
+const ROOT = path.resolve(__dirname, '..');
+const PORT = 8300 + Math.floor(Math.random() * 500) + 100;
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'yuke-web-verify-'));
+const BASE = `http://127.0.0.1:${PORT}/yuke`;
+let pass = 0, fail = 0;
+function ok(cond, msg) { if (cond) { pass++; console.log('  ✓', msg); } else { fail++; console.log('  ✗', msg); } }
+
+function req(method, p, { body, cookie, raw } = {}) {
+  return new Promise((resolve, reject) => {
+    const data = body == null ? null : (Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body)));
+    const r = http.request(`${BASE}${p}`, { method, headers: { ...(data ? { 'Content-Type': 'application/json', 'Content-Length': data.length } : {}), ...(cookie ? { Cookie: cookie } : {}) } }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        const buf = Buffer.concat(chunks);
+        let json = null; try { json = JSON.parse(buf.toString('utf8')); } catch (_) { /* raw */ }
+        resolve({ status: res.statusCode, headers: res.headers, json, buf });
+      });
+    });
+    r.on('error', reject);
+    if (data) r.write(data);
+    r.end();
+  });
+}
+function cookieOf(res) { const sc = res.headers['set-cookie'] || []; return sc.map((s) => s.split(';')[0]).join('; '); }
+async function ipc(channel, args, cookie) { return req('POST', `/api/ipc/${encodeURIComponent(channel)}`, { body: { args }, cookie }); }
+
+async function main() {
+  console.log(`[verify-web-server] data=${DATA} port=${PORT}`);
+  // 预置两个邀请码
+  const child = spawn(process.execPath, [path.join(ROOT, 'src/server/server.js')], { env: { ...process.env, YUKE_DATA_ROOT: DATA, YUKE_PORT: String(PORT) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let logs = '';
+  child.stdout.on('data', (d) => { logs += d; });
+  child.stderr.on('data', (d) => { logs += d; });
+  const deadline = Date.now() + 60000;
+  let health = null;
+  while (Date.now() < deadline) {
+    try { const r = await req('GET', '/healthz'); if (r.status === 200) { health = r.json; break; } } catch (_) { /* not yet */ }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  try {
+    ok(health && health.ok, `healthz ok（${health ? health.handlers : '-'} handlers）`);
+    ok(health && health.handlers > 200, 'handler 数 > 200（224 个 IPC 全部收进 map）');
+
+    // 邀请码：直接写 invites.json（格式 { code: { name, quotaCNY, createdAt, disabled } }，与 server 同一数据根）
+    const invPath = path.join(DATA, 'invites.json');
+    const inv = fs.existsSync(invPath) ? JSON.parse(fs.readFileSync(invPath, 'utf8')) : {};
+    const now = new Date().toISOString();
+    inv['YK-VERIFY-A'] = { name: '甲', quotaCNY: 100, createdAt: now, disabled: false };
+    inv['YK-VERIFY-B'] = { name: '乙', quotaCNY: 100, createdAt: now, disabled: false };
+    fs.writeFileSync(invPath, JSON.stringify(inv, null, 2));
+
+    const r401 = await ipc('notebook:getAll', [], '');
+    ok(r401.status === 401, '未登录打 IPC → 401');
+    const bad = await req('POST', '/api/login', { body: { code: 'YK-NOPE' } });
+    ok(bad.status === 401 || (bad.json && bad.json.ok === false), '错误邀请码 → 拒绝');
+
+    const la = await req('POST', '/api/login', { body: { code: 'YK-VERIFY-A' } });
+    const ca = cookieOf(la);
+    ok(la.status === 200 && la.json && la.json.ok && ca, '邀请码 A 登录成功，拿到 cookie');
+    const me = await req('GET', '/api/me', { cookie: ca });
+    ok(me.json && me.json.quota && me.json.quota.quota === 100 && me.json.quota.used === 0, '/api/me 配额 100 / 已用 0');
+
+    const cr = await ipc('notebook:create', [{ name: '门禁·整洁代码之道', totalHours: 8, hoursPerSession: 2, school: '火炬职院', className: '光电2025' }], ca);
+    const nbId = cr.json && cr.json.__result && cr.json.__result.data && cr.json.__result.data.id;
+    ok(cr.json && cr.json.__result && cr.json.__result.success && nbId, 'notebook:create 成功（中文名走 JSON body）');
+    const ga = await ipc('notebook:getAll', [], ca);
+    const names = ((ga.json && ga.json.__result && ga.json.__result.data) || []).map((n) => n.name);
+    ok(names.includes('门禁·整洁代码之道'), 'A 的 getAll 能看到自己的课（中文未乱码）');
+
+    const lb = await req('POST', '/api/login', { body: { code: 'YK-VERIFY-B' } });
+    const cb = cookieOf(lb);
+    const gb = await ipc('notebook:getAll', [], cb);
+    ok(gb.json && gb.json.__result && Array.isArray(gb.json.__result.data) && gb.json.__result.data.length === 0, 'B 的 getAll 为空（多租户隔离）');
+
+    const ws = await ipc('v2:getWorkspaceRoot', [], ca);
+    const root = ws.json && ws.json.__result && ws.json.__result.data && ws.json.__result.data.root;
+    ok(root && path.resolve(root).startsWith(path.resolve(DATA, 'users', 'YK-VERIFY-A')), `workspaceRoot 落在本用户目录（${root}）`);
+
+    // docx：用 docx 库现场造一个最小文档，零外部依赖（docx 已是项目依赖）
+    let b64 = '';
+    try {
+      const { Document, Packer, Paragraph } = require('docx');
+      const paras = ['驭课门禁文档 · 整洁代码之道 课程标准', '课程目标：理解命名、函数、注释三条整洁原则，能对五十行以内的函数做重构。', '第一章 命名的艺术（2 学时）；第二章 函数要短小（2 学时）；第三章 注释与格式（2 学时）；第四章 综合重构实训（2 学时）。', '考核：平时 40% + 实训 30% + 期末 30%。'];
+      const doc = new Document({ sections: [{ children: paras.map((t) => new Paragraph(t)) }] });
+      b64 = (await Packer.toBuffer(doc)).toString('base64');
+    } catch (e) { console.log('  (docx 库不可用，跳过解析用例)', e.message); }
+    if (b64) {
+      const rd = await ipc('system:readDocxContent', [{ base64: b64, filename: 't.docx', maxChars: 500 }], ca);
+      const txt = rd.json && rd.json.__result && rd.json.__result.data && rd.json.__result.data.text; if (process.env.VERBOSE) console.log('    docx resp:', JSON.stringify(rd.json).slice(0, 300));
+      ok(typeof txt === 'string' && txt.includes('整洁代码之道'), 'system:readDocxContent base64 → 文字（素材上传链路）');
+    }
+
+    // SSE
+    const got = [];
+    await new Promise((resolve) => {
+      const r = http.request(`${BASE}/api/events`, { headers: { Cookie: ca } }, (res) => {
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => { if (process.env.VERBOSE) console.log('    sse chunk:', JSON.stringify(chunk).slice(0, 200)); const m = chunk.match(/event: ([^\n]+)\ndata: ([^\n]+)/g); if (m) m.forEach((x) => got.push(x.split('\n')[0].slice(7))); });
+        setTimeout(async () => { await ipc('workflow:setStage', [{ notebookId: nbId, stage: 'schedule' }], ca); setTimeout(() => { r.destroy(); resolve(); }, 800); }, 300);
+      });
+      r.on('error', () => resolve());
+      r.end();
+    });
+    ok(got.includes('v2:invalidate'), `SSE 收到 v2:invalidate（${got.join(',') || '无'}）`);
+
+    const forb = await req('GET', `/files?p=${encodeURIComponent(path.join(DATA, 'invites.json'))}`, { cookie: ca });
+    ok(forb.status === 403, '/files 越权读用户目录外文件 → 403');
+
+    // 启动闸：不显式指定数据根就必须拒绝启动（防止老师数据写进代码目录、被 git pull 冲掉）
+    const guard = await new Promise((resolve) => {
+      const env = { ...process.env };
+      delete env.YUKE_DATA_ROOT;
+      const c = spawn(process.execPath, [path.join(ROOT, 'src/server/server.js')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+      let out = '';
+      c.stdout.on('data', (d) => { out += d; });
+      c.stderr.on('data', (d) => { out += d; });
+      const t = setTimeout(() => { c.kill(); resolve({ code: 'TIMEOUT', out }); }, 20000);
+      c.on('exit', (code) => { clearTimeout(t); resolve({ code, out }); });
+    });
+    ok(guard.code === 1, `不设 YUKE_DATA_ROOT 时拒绝启动（退出码 ${guard.code}，期望 1）`);
+    ok(/YUKE_DATA_ROOT/.test(guard.out) && /代码目录之外|拒绝启动/.test(guard.out), '拒绝启动的提示说清了原因和正确用法');
+
+    const br = await req('GET', '/api-bridge.js');
+    let compiled = false; try { new Function(br.buf.toString('utf8')); compiled = true; } catch (e) { console.log('    bridge 编译错误：', e.message); }
+    ok(br.status === 200 && compiled, 'api-bridge.js 可编译（preload 包裹作用域无冲突）');
+    ok(/__require,__module,__module\.exports/.test(br.buf.toString('utf8')), 'bridge 用内层函数隔离 preload 作用域');
+  } finally {
+    child.kill();
+    try { fs.rmSync(DATA, { recursive: true, force: true }); } catch (_) { /* ignore */ }
+  }
+  console.log(`\n[verify-web-server] ${pass} 过 / ${fail} 败`);
+  if (fail) { console.log('--- server log tail ---\n' + logs.split('\n').slice(-20).join('\n')); process.exit(1); }
+}
+main().catch((e) => { console.error(e); process.exit(1); });
