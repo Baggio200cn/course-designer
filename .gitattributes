@@ -1,0 +1,29 @@
+# .gitattributes — 换行符治理（2026-08-23）
+#
+# 起因：本机 core.autocrlf=true，切分支时工作区被转成 CRLF，库里存的也是 CRLF。
+#   JS 在 Linux 上跑 CRLF 没问题，但 **shell 脚本和 fontconfig 会直接失败**：
+#   bash 读到行尾的 \r 会报 $'\r': command not found。
+#   部署脚本正是要在 Linux 服务器上跑的，必须强制 LF。
+#
+# 暂时只约束"到 Linux 上要被执行/解析"的文件，不做全仓 renormalize
+# （那会产生几百文件的大 diff，掩盖真实改动；全仓统一另行安排）。
+
+*.sh    text eol=lf
+*.conf  text eol=lf
+*.bash  text eol=lf
+
+# 二进制：不要做任何换行符转换
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.ico   binary
+*.pdf   binary
+*.docx  binary
+*.pptx  binary
+*.xlsx  binary
+*.mp3   binary
+*.mp4   binary
+*.ttf   binary
+*.otf   binary
+*.ttc   binary

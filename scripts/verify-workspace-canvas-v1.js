@@ -1394,7 +1394,7 @@ const fakeDb = {
         const kgp2 = read('src/renderer/src/v2/KnowledgeGraphPanel.jsx'); const dsg = read('src/renderer/src/v2/DesignStage.jsx');
         ok(/const KpRow = React\.memo/.test(kgp2) && /onBlur=/.test(kgp2) && /② 算覆盖矩阵/.test(kgp2) && /<KnowledgeGraphPanel api=\{api\} notebookId=\{selectedNotebookId\}/.test(dsg), '二期：知识点清单面板挂在教学设计阶段（行级本地草稿+失焦提交；覆盖矩阵视图）');
         const dzs = read('src/main/services/report-dossier.service.js'); const h2 = read('src/main/export/report-html2.js'); const rw = read('src/main/export/report-export.js');
-        ok(/knowledge,\n  \};/.test(dzs) && /知识图谱：/.test(dzs) && /knowledgeHtml/.test(h2) && /table\.heat/.test(h2) && /知识图谱与覆盖矩阵/.test(rw), '二期：报告 2.0 三件套（档案/HTML 热力表+衔接链/Word 小节）接入知识图谱');
+        ok(/knowledge,\r?\n  \};/.test(dzs) && /知识图谱：/.test(dzs) && /knowledgeHtml/.test(h2) && /table\.heat/.test(h2) && /知识图谱与覆盖矩阵/.test(rw), '二期：报告 2.0 三件套（档案/HTML 热力表+衔接链/Word 小节）接入知识图谱');
         // 2026-08-22 老师「第二轮测试后课件面板出现两组 10 节」：同节设计确认即顶旧 + 列表自愈
         const dd = require(path.join(ROOT, 'src/main/services/design-dedupe.service.js'));
         const mk = (id, ln, conf, confirmedAt, createdAt) => ({ id, type: 'design_doc', stage: 'design', status: conf ? 'confirmed' : 'draft', confirmed: conf, confirmedAt, createdAt, metadata: { lessonNumber: ln }, content: {} });
