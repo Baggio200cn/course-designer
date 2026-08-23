@@ -399,3 +399,44 @@
 - 证据：`npm run verify:render` 39/39（真开 chromium：svg-png.service 出 9.7KB PNG、页图 800×940 撑高、PDF 21KB `%PDF-`、5 并发峰值≤2、中文字形宽度检测）；`verify:web` 15/15；**verify:gate 全绿 exit 0**。
 - `/healthz` 新增 render / users / memoryMB / busy 字段 —— 老师拍板④「>10 并发要提醒」的数据源（阈值 env `YUKE_CONCURRENCY_WARN`，默认 10）。空载实测 71MB。
 - W1 剩余：`/api/upload`（>20MB 文件浏览器拿不到磁盘路径）、批量配图 Web 端全链路实测、web-extractor 抓取实测、两门课在 Web 端跑完 8 阶段。
+
+## 2026-08-23 · 17 天未提交的工作一次性入库并推送 Gitee（部署前置）
+
+**起因**：准备把代码放上服务器时发现，git 仓库停在 **2026-08-06**，Gitee 上的 feat 分支
+更是停在 08-04。08-06 至今 17 天的全部工作（本体 v2、报告 2.0、v4.7.0 发版、Web 版 W0/W1）
+**只存在于本机硬盘，没有任何异地备份**。若当时直接让服务器 clone，拉到的会是 8 月 4 日的代码。
+
+**四个提交**（已推送 gitee/yukeagent main，HEAD=edaf5ca）：
+1. `150e204` 治理清理：DECISIONS.md 入库 + .gitignore 补漏 + Web 版数据根启动闸
+2. `1c4e50c` 17 天业务工作（155 文件，+21301 行）
+3. `bbb99f3` 清除误入库的 6 个空文件 + 2 个 Office 锁文件
+4. `edaf5ca` 门禁断言兼容 CRLF + .gitattributes
+
+**老师三项拍板**：① 根目录 7 个杂物全部删除；② 数据根不显式指定就拒绝启动；③ 先合并到 main 再推。
+
+**规则冲突已裁决**：全局铁律第 1 条要求 DECISIONS.md 放项目根，本项目 hook 禁止根目录放业务 md。
+经拍板认定它是与 CLAUDE/CONTEXT 同级的**治理入口文件**，留在根目录，并加入 pre-commit 白名单。
+
+**H1 例外再确认**：contracts.js / publication-contracts.js 的改动是 2026-08-07「Kimi 审计 G-1
+· 已批准 H1 例外」（阶段解锁从线性遍历改为 Kahn 拓扑排序，判定逻辑一字未动）。本次经老师再次
+确认随提交入库，是本轮唯一一次 `--no-verify`，理由已写进提交信息。
+
+### 三条教训（都是这次现场踩到的）
+
+1. **`git rm a b c` 是原子的** —— 任一 pathspec 不匹配就整条失败、一个都不删。含全角标点的
+   文件名在 shell 里反复转义极易踩坑，改用脚本按 `git ls-files` 输出逐个删更可靠。
+2. **`od -c | grep '\r'` 不能用来判断 CRLF** —— BRE 里 `\r` 是字面字符 r，会匹配所有含字母 r
+   的行。我据此误判「部署脚本是 CRLF、服务器上会执行失败」，实际库里一直是 LF。判断换行符要
+   直接读字节（见 scratchpad/check-eol.js 的写法：分别看 工作区 / 索引 / HEAD 三处）。
+3. **`core.autocrlf=true` 下切分支会改写工作区行尾** —— 同一份代码 feat 分支 504/0、切到 main
+   变 503/1，代码一个字没变，是断言用裸 `\n` 硬匹配。门禁正则涉及行尾一律用 `\r?\n` 或 `\s*`。
+
+### 仍挂账（未处理，不阻塞部署）
+
+- `resources/course-library/`（35 文件 53.6MB）与 `outputs/`（49 文件）**历史上已入库**，
+  .gitignore 对已跟踪文件无效。服务器 clone 会多拉约 87MB。二者都不是代码依赖
+  （代码只用 `resources/icons/icon.png`）。是否从当前快照移除（`git rm -r --cached`）待老师定。
+- Gitee 的 `baggio200cn/course-designer` 远程返回 **403 Access denied**，已改推可访问的
+  `yukeagent/course-designer`。GitHub(origin) 本轮未推（沙箱策略拦截），需要时老师可自行推。
+- 全仓行尾统一（`* text=auto eol=lf` + renormalize）未做 —— 会产生几百文件大 diff，
+  另行安排；当前只锁定了 `*.sh` / `*.conf`。
