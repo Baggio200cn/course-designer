@@ -23,7 +23,9 @@
  *    context 关掉内存就回收。browser 空闲 IDLE_SHUTDOWN_MS 自动关，夜里没人用不占内存。
  *
  * 字体：Linux 上没有"微软雅黑/宋体/仿宋"（代码里出现 83/16/15 次）。**不改代码**，靠部署时的
- *   fontconfig 别名把它们映射到开源中文字体 → 见 deploy/fonts/99-yuke-cjk.conf。
+ *   fontconfig 别名把它们映射到开源中文字体 → 见 scripts/deploy/99-yuke-cjk.conf
+ *   （装机脚本会以 56-yuke-cjk.conf 之名装进 /etc/fonts/conf.d/——序号必须 <60，
+ *     否则 generic 族 sans-serif 抢不过系统 60-latin.conf 里的 DejaVu）。
  */
 const fs = require('fs');
 const path = require('path');

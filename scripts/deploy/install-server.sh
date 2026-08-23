@@ -123,9 +123,14 @@ echo "     · 站酷系列（快乐体/庆科黄油体/文艺体）https://www.z
 echo "     下载后把 .ttf 丢进 $VENDOR_DIR/ 再重跑本脚本即可。"
 
 # ── 4. 字体别名（让 Microsoft YaHei / 宋体 / 仿宋 / Consolas 有着落）──────
+# 2026-08-24 实机踩坑：装成 99-*.conf 时 fc-match sans-serif 仍是 DejaVu Sans——
+#   fontconfig 按文件名字典序处理，generic 族的 prefer 列表"先到先得"，
+#   系统自带 60-latin.conf 先把 DejaVu 排进去了，99 号永远抢不过。
+#   必须用 <60 的序号（取 56），sans-serif 才会优先思源黑体。
 say "4/5 安装字体别名规则"
 if [ -f "$CONF_SRC" ]; then
-  cp -f "$CONF_SRC" /etc/fonts/conf.d/99-yuke-cjk.conf && good "已装 /etc/fonts/conf.d/99-yuke-cjk.conf"
+  rm -f /etc/fonts/conf.d/99-yuke-cjk.conf   # 清掉旧序号的安装（幂等迁移）
+  cp -f "$CONF_SRC" /etc/fonts/conf.d/56-yuke-cjk.conf && good "已装 /etc/fonts/conf.d/56-yuke-cjk.conf"
 else
   bad "找不到 $CONF_SRC（请在项目目录下运行本脚本）"
 fi

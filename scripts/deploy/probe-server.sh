@@ -66,7 +66,9 @@ if command -v fc-list >/dev/null 2>&1; then
   for f in "Microsoft YaHei" "SimSun" "FangSong" "Consolas"; do
     printf "    %-16s → %s\n" "$f" "$(fc-match "$f" 2>/dev/null | sed 's/:.*//')"
   done
-  [ -f /etc/fonts/conf.d/99-yuke-cjk.conf ] && echo "  ✓ 驭课字体别名已安装" || echo "  ○ 驭课字体别名未安装（预期，装机脚本会放）"
+  if [ -f /etc/fonts/conf.d/56-yuke-cjk.conf ]; then echo "  ✓ 驭课字体别名已安装（56-yuke-cjk.conf）"
+  elif [ -f /etc/fonts/conf.d/99-yuke-cjk.conf ]; then echo "  ! 驭课字体别名是旧序号 99-（会输给 60-latin 的 DejaVu，重跑装机脚本迁移到 56-）"
+  else echo "  ○ 驭课字体别名未安装（预期，装机脚本会放）"; fi
 else
   echo "✗ fontconfig 未装（fc-list 不存在）"
 fi
