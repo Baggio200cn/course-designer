@@ -447,7 +447,14 @@ async function main() {
     assert(/onPreviewLesson/.test(bp) && /onPreviewAll/.test(bp), 'BatchLessonPanel 未加预览回调 props');
     assert(/liveDone/.test(bp) && /phase === 'done'/.test(bp), '未做边跑边亮✓的 liveDone 追踪');
     assert(/批量完成/.test(bp) && /预览全部/.test(bp), '缺全部完成提醒横幅/预览全部按钮');
-    assert(/clickable.*onPreviewLesson|onClick=\{clickable/.test(bp), '完成节次未做成可点击预览');
+    // 2026-08-06：节次卡片加了勾选后，预览从"整块可点"拆成独立的 👁 按钮
+    //   （整块要用来切换选中状态，不能再兼做预览）。守的行为不变：已完成的节能点开预览。
+    assert(/onClick=\{clickable/.test(bp) || /canEye[\s\S]{0,300}onPreviewLesson\(l\)/.test(bp),
+      '完成节次未做成可点击预览');
+    // 勾选式批量本身也要守住，否则一次重构就退回"只能全做"
+    assert(/const \[selected, setSelected\]/.test(bp) && /selectedLessons/.test(bp),
+      '批量面板缺勾选能力（老师要求按节选择后再批量）');
+    assert(/runBatch\(selectedLessons\)/.test(bp), '开始批量没有按勾选集合执行');
     const app = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/v2/V2App.jsx'), 'utf8');
     assert(/handleBatchPreviewAll/.test(app) && /handleBatchPreviewLesson/.test(app) && /onBatchPreviewAll=\{handleBatchPreviewAll\}/.test(app), 'V2App 未接预览处理/未透传');
     const ps = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/v2/PptStage.jsx'), 'utf8');

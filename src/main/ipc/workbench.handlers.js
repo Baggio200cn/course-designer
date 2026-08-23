@@ -139,10 +139,14 @@ async function exportArtifactToFile(artifact, notebook, outputPath, db = null) {
     case 'implementation_report':
       await exportReportWord({ report: c, outputPath }); return;
     case 'quiz_set': {
-      let md;
-      try { md = buildQuizMarkdown({ notebook, coursePipeline: { quizSet: c, quiz: c } }); }
-      catch { md = JSON.stringify(c, null, 2); }
-      fsx.writeFileSync(outputPath, String(md || ''), 'utf8'); return;
+      // 2026-08-22：与归档同一个导出器（互动 HTML）。旧的 md 分支读 v1 scenes 结构，v2 题集永远导不出题。
+      const { exportQuizClassroomHtml } = require('../export/quiz-classroom-html');
+      exportQuizClassroomHtml({
+        quizSet: c,
+        meta: { courseName, lessonNumber: Number(meta.lessonNumber) || '', topic: meta.topic || '' },
+        outputPath: outputPath.replace(/\.md$/i, '.html'),
+      });
+      return;
     }
     default:
       throw new Error(`暂不支持下载该类型：${artifact.type}`);

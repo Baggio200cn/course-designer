@@ -7,6 +7,8 @@
 
 | 修改范围 | 必须运行的验证 |
 |---------|--------------|
+| src/server/browser-shim.js / 任何 BrowserWindow·capturePage·printToPDF 相关改动 / scripts/deploy/99-yuke-cjk.conf | `npm run verify:render`（真开 chromium 出图：SVG→PNG/页图/PDF/并发闸/字体别名；已并入 verify:gate） |
+| src/server/*（Web 版 server/shim/context）/ src/preload/index.js / vite.config.web.cjs | `npm run verify:web`（真实 spawn 服务：登录/隔离/401/docx/SSE/bridge 编译；已并入 verify:gate 末尾） |
 | abc-generator.js / abc-system.md | `node scripts/verify-lecture-generation.js` |
 | formal-generator.js / formal-system.md | `node scripts/verify-lecture-generation.js` |
 | v2/quality.js | `node scripts/verify-lecture-generation.js` + `node scripts/verify-v2-response-shape.js` |

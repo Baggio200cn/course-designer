@@ -9,6 +9,14 @@
 3. **palette 配色倾向**：主色 / 辅色 / 强调色的搭配感觉（用自然语言描述色彩印象，如"深蓝主调+暖橙点缀，整体克制专业"）。
 4. **rhythm 节奏**：章节如何过渡、有无统一的页眉/页码/进度条等一致性元素。
 5. **summary 一句话总结**：用一句话概括"这份参考最值得学的设计气质"。
+6. **templateSuggestion 模板映射**：系统内置 6 套渲染模板，从中选**最接近参考气质**的一套，并从参考里提炼一个主强调色（十六进制）。可选模板（templateKey → 气质）：
+   - `magazine_editorial` → 杂志编排风：米底纸感、红黑撞色、粗衬线大标题、编号卡片
+   - `fashion_magazine` → 时尚杂志风：大图大留白、轻盈现代
+   - `display_window` → 橱窗展示风：深底聚光、展陈感
+   - `pastel_energy` → 粉彩活力风：浅色高明度、活泼
+   - `guochao_modern` → 国潮现代风：传统色系+现代排版
+   - `pro_minimalist` → 通用简约型：白底克制、信息优先
+   没有十分接近的就选最不违和的一套，并在 reason 里说明差距。
 
 ## 硬性约束
 
@@ -26,6 +34,7 @@
   "palette": "string，配色倾向描述",
   "rhythm": "string，节奏/一致性元素描述",
   "summary": "string，一句话设计气质总结",
+  "templateSuggestion": { "templateKey": "六个可选 key 之一", "accentColor": "#RRGGBB，从参考提炼的主强调色", "reason": "string，为何选它/与参考的差距，一句话" },
   "digest": "string，给老师看的自然语言整段解读（3-5句话，第一人称『我从这份参考学到…』，把上面5点串成老师能直接确认或编辑的一段话）"
 }
 ```

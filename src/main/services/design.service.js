@@ -335,7 +335,7 @@ function resolveCourseContext({ notebook = null, courseContext = {} } = {}) {
   return merged;
 }
 
-async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = null, courseContext = {}, notebook = null, teacherInstruction = '' }) {
+async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = null, courseContext = {}, notebook = null, teacherInstruction = '', courseMaterials = [] }) {
   if (!aiClient || typeof aiClient.chatJson !== 'function') {
     return { success: false, error: '未提供有效的 AI 客户端（缺少 chatJson 方法）' };
   }
@@ -360,7 +360,7 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
   // T8 修复（2026-05-17）：1 学时 = N 分钟由老师按学校标准配置，无兜底（H14 反模板化）
   const minutesPerHour = Number(courseContext.minutesPerHour) || 0;
   if (minutesPerHour <= 0) {
-    return { success: false, error: '缺少"1 学时分钟数"（minutesPerHour）。请在创建笔记本时填写学校标准（如 40 / 45 / 50）。' };
+    return { success: false, error: '缺少"1 学时分钟数"（minutesPerHour）。请到「⓪ 备课空间 → 课程基本信息」填写学校标准（如 40 / 45 / 50），选学校预设可一次带出。' };
   }
   const totalMin = hourCheck.total * minutesPerHour;
 
@@ -386,6 +386,8 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
     courseContext.industryScenarios ? `行业场景：${courseContext.industryScenarios}` : '',
     courseContext.learnerProfile ? `学情：${courseContext.learnerProfile}` : '',
     courseContext.referencedStandard ? `对标教学标准：${courseContext.referencedStandard}` : '',
+    // 2026-08-21 本体 v2 一期（INV8）：课程级事实块（考核框架/平台/身份/篇章 只许引用）
+    courseContext.courseFactsText ? `\n${courseContext.courseFactsText}` : '',
   ].filter(Boolean);
 
   // 如有进度表，把章节结构 + 实训类目作为参考喂给 AI
@@ -399,12 +401,93 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
         seen.add(row.chapter);
       }
     });
+    // ══════════════════════════════════════════════════════════════════════
+    // 2026-08-06 根因修复：本节在进度表里那一行，必须整行喂给 AI。
+    //   旧代码只从整张进度表里提了一个 chapter 列表（"一 / 二 / 三…"），
+    //   老师写在结构表里的这些全被扔掉：
+    //     · content        课次标题（刚在上一站从 xlsx 抢回来的）
+    //     · chapterTitle   篇名（带思政主线，如「观潮篇：追时代·赶潮流·练技能」）
+    //     · materialDetail 具体教学内容说明 ← 老师亲手写的、信息量最大的一列
+    //     · method         老师指定的授课方式
+    //     · homework       作业次数
+    //   结果就是：进度表阶段千辛万苦锚定住的内容，到教学设计阶段 AI 又开始自由发挥。
+    //   同一个病晚一站再犯——教训是：**上游修好的字段，要沿着链路逐站确认有没有被消费**。
+    const _n = Number(lessonMeta.lessonNumber) || 0;
+    const _row = (scheduleData.schedule || []).find((r) => Number(r?.session) === _n) || null;
+    const rowLines = [];
+    if (_row) {
+      rowLines.push('', `### 本节在老师进度表里的原始记录（第 ${_n} 次课）—— 这是本节内容的唯一依据`);
+      if (_row.chapterTitle) rowLines.push(`- 所属篇章：${_row.chapterTitle}`);
+      if (_row.content) rowLines.push(`- 课次标题（**逐字沿用，不得改写**）：${_row.content}`);
+      if (_row.materialDetail) rowLines.push(`- 老师写的具体教学内容说明：${_row.materialDetail}`);
+      if (_row.method) rowLines.push(`- 老师指定的授课方式（**必须沿用**）：${_row.method}`);
+      if (Number(_row.homework) > 0) rowLines.push(`- 本节作业次数：${_row.homework}`);
+      if (_row.hours) rowLines.push(`- 本节学时：${_row.hours}`);
+      rowLines.push(
+        '',
+        '⚠ 铁律：本节教学内容必须落在上面「具体教学内容说明」划定的范围内展开——',
+        '你的工作是把这段说明**细化成可执行的课堂环节**，不是另起炉灶重新定主题。',
+        '授课方式沿用老师指定的那套，不要换成你认为更好的。',
+      );
+    } else if (_n > 0) {
+      rowLines.push('', `（进度表里没有第 ${_n} 次课的记录，请严格按上方"本节主题"展开，不要引入进度表里没有的主题）`);
+    }
+
     scheduleHint = [
       '## 上游进度表参考',
       `章节：${chapters.join(' / ') || '（未分章节）'}`,
       scheduleData.experimentTopics?.length ? `实训类目：${scheduleData.experimentTopics.join(' / ')}` : '',
       scheduleData.objective ? `进度表的整体目标：${scheduleData.objective}` : '',
+      ...rowLines,
     ].filter(Boolean).join('\n');
+  }
+
+  // ══════════════════════════════════════════════════════════════════════
+  // 2026-08-07（B 项）：从**教师备课空间**按本节主题检索素材。
+  //   优先级：'content'（教材原文，用来把内容说明细化成课堂环节）
+  //         + 'example'（行业案例/数据，用来做导入情境与实操案例）
+  //   为什么不是把素材全塞进来：36 节课每节都从几十份素材里取，塞全量必然触发
+  //   "分心"（该用的被稀释）和"混淆"（把隔壁章节写进本节）。所以按节确定性检索。
+  //   每段带出处，并要求 AI 在正文标注 —— 老师强调的"可溯源、真实性"落点。
+  // ══════════════════════════════════════════════════════════════════════
+  // ══ 2026-08-07 单位声明注入（刘老师：「在源头设定单位换算规则，不然 AI 后面自己都乱了」）══
+  //   老师选了学校预设后，notebook 上带 termsPerYear/weeksPerTerm/sessionsPerWeek 等字段；
+  //   把它们渲染成统一口径块放进 prompt 靠前位置。没选预设 → 块内明示「缺什么、禁止自行假设」。
+  let _unitBlock = '';
+  try {
+    const { renderUnitBlock } = require('./unit-system.service');
+    _unitBlock = renderUnitBlock({
+      units: courseContext.units || {},
+      content: courseContext.contentLevels || null,
+      totalHours: Number(courseContext.totalHours) || 0,
+    });
+  } catch (e) { console.warn('[design.service] 单位声明渲染失败：' + e.message); }
+
+  let materialBlock = '';
+  try {
+    const retrieval = require('./textbook-retrieval.service');
+    const hit = retrieval.retrieveForLesson(courseMaterials, {
+      topic: lessonMeta.topic || '',
+      keyPoints: [],
+      difficulties: [],
+      phaseName: '',
+    }, { maxChars: 2200, purposes: ['content', 'example'] });
+    if (hit.ok && hit.passages.length) {
+      const NL = String.fromCharCode(10);
+      materialBlock = [
+        '## 备课空间素材节选（本节相关，来自老师自己上传的资料）',
+        '',
+        ...hit.passages.map((x) => `【${x.source} · 第${x.index}段】${x.text}`),
+        '',
+        '使用规则：',
+        '1. 教学环节的**具体内容、案例、数据**优先从上面这些段落里取，用你的话组织。',
+        '2. 用到哪一段，就在该处标注 〔来源：文件名·第N段〕，方便老师复核。',
+        '3. 上面没有的具体数据/品牌/案例**一律不许自己补**——编出来的会以"有依据"的样子',
+        '   混进产物，是最难被发现的错误。',
+      ].join(NL);
+    }
+  } catch (e) {
+    console.warn('[design.service] 素材检索失败，按无素材继续：' + e.message);
   }
 
   // 老师意见注入（2026-08-05）：老师对上一版不满意时写的那句话。
@@ -418,11 +501,14 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
 
   const userPrompt = [
     instructionBlock,
+    _unitBlock,
     '## 课程基础信息',
     ctxLines.join('\n'),
     '',
     scheduleHint,
     '',
+    materialBlock,
+    materialBlock ? '' : null,
     '## 任务',
     `基于以上信息，生成【这一节课】（第 ${lessonMeta.lessonNumber || 1} 节「${lessonMeta.topic}」）的教学设计 JSON。`,
     `本节总时长 ${hourCheck.total} 学时 ≈ ${totalMin} 分钟（理论 ${hourCheck.theory} + 实践 ${hourCheck.practice}）。`,

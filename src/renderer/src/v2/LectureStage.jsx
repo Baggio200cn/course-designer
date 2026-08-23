@@ -12,9 +12,15 @@
  *   ④ A/B/C 候选 → 正式稿 → 确认 → 导出
  */
 import React, { useState, useEffect, useMemo } from 'react';
+import NumInput from './NumInput';   // 2026-08-06：统一数字输入（禁滚轮改值 / 无 stepper）
 import AssistantStatusAvatar from './AssistantStatusAvatar';
 import ArtifactPanel from './ArtifactPanel';
 import BatchLessonPanel from './BatchLessonPanel';   // 簇B-3：多节批量面板
+import BatchReviewPanel from './BatchReviewPanel';   // 2026-08-20 ②批量复核（讲稿四段式）
+// 2026-08-07：统一三段式布局。老师原话「讲稿模块页面显示，工作流很乱」——
+//   页面上 8 个平级面板没有主次，老师看不出现在该干哪一步。
+import StageSection from './StageSection';
+import TextbookCoveragePanel from './TextbookCoveragePanel';   // 2026-08-06：教材支撑度审计（方案 A · L0-L3）
 import LectureChatPanel from './LectureChatPanel';   // v4.3.0 D6.3
 // v4.3.3 新版 · 预览全屏（讲稿正式稿大屏阅读模式）
 import { PreviewFullscreen, PreviewFullscreenToggle } from './PreviewFullscreen';
@@ -44,6 +50,97 @@ const DRAFT_META = {
   c: { title: 'C 稿', emphasis: '实操精简型', hint: '侧重操作步骤与实训要点' },
 };
 
+// ── 本节基础信息表单（2026-08-18 老师反馈「填写时反应很长、填不进去」）─────────
+//   根因：字段直接受控于 1800 行大组件顶层 state，每敲一键全量重渲染，中文输入法
+//   组合期对渲染延迟极其敏感 → 打字卡顿/丢字。
+//   修法：字段的键入状态收进这个小组件（打字只重渲染它自己），失焦才把结果
+//   commit 回父级 lessonForm。父级外部改写表单（预填/切骨架/切节/拉进度表）时
+//   通过 key 强制重挂载来刷新初始值。
+const BasicInfoFields = React.memo(function BasicInfoFields({
+  initial, chaptersFromSchedule, onCommit, onPickSchedule,
+}) {
+  const [draft, setDraft] = useState({
+    topic: initial.topic || '',
+    chapter: initial.chapter || '',
+    theoryHours: initial.theoryHours ?? 0,
+    practiceHours: initial.practiceHours ?? 0,
+    weekRange: initial.weekRange || '',
+  });
+  const set = (patch) => setDraft((p) => ({ ...p, ...patch }));
+  const commit = () => onCommit(draft);
+  const hours = (Number(draft.theoryHours) || 0) + (Number(draft.practiceHours) || 0);
+  return (
+    <div className="v2-grid-two">
+      <div>
+        <label className="v2-label">本节主题 <span style={{ color: '#dc2626' }}>*</span></label>
+        <input
+          value={draft.topic}
+          onChange={(e) => set({ topic: e.target.value })}
+          onBlur={commit}
+          placeholder="如：服装产品传播起源与发展历程"
+        />
+      </div>
+      <div>
+        <label className="v2-label">关联章节（可从进度表选）</label>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <input
+            value={draft.chapter}
+            onChange={(e) => set({ chapter: e.target.value })}
+            onBlur={commit}
+            placeholder="如：一"
+            style={{ flex: 1 }}
+          />
+          <select
+            onChange={(e) => onPickSchedule(e.target.value)}
+            value=""
+            style={{ width: 260 }}
+            title="从进度表拉取章节 + 主题"
+          >
+            <option value="">从进度表拉取...</option>
+            {chaptersFromSchedule.map((c) => (
+              <option key={c.key} value={c.key}>{c.label}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+      {/* NumInput 不透传 blur——用外层 div 的 onBlurCapture 接（focusout 捕获相位）*/}
+      <div onBlurCapture={commit}>
+        <label className="v2-label">理论学时</label>
+        <NumInput
+          allowDecimal
+          value={draft.theoryHours}
+          onChange={(v) => set({ theoryHours: v })}
+        />
+      </div>
+      <div onBlurCapture={commit}>
+        <label className="v2-label">实践学时</label>
+        <NumInput
+          allowDecimal
+          value={draft.practiceHours}
+          onChange={(v) => set({ practiceHours: v })}
+        />
+      </div>
+      <div>
+        <label className="v2-label">周次范围（可选）</label>
+        <input
+          value={draft.weekRange}
+          onChange={(e) => set({ weekRange: e.target.value })}
+          onBlur={commit}
+          placeholder="如：第 3-4 周"
+        />
+      </div>
+      <div>
+        <label className="v2-label">本节合计</label>
+        <input
+          value={`${hours} 学时${hours > 4 ? '（⚠ 超 4 学时）' : ''}`}
+          disabled
+          style={{ color: hours > 4 ? '#dc2626' : '#374151' }}
+        />
+      </div>
+    </div>
+  );
+});
+
 export default function LectureStage({
   selectedNotebookId,
   api,
@@ -57,10 +154,15 @@ export default function LectureStage({
   artifacts = [],
   dt,
   shorten,
+  onArtifactsRefresh,   // 2026-08-20：批量完成后刷新右栏产物面板（此前停在第1节不动）
+  onGoNextStage,        // 2026-08-21：复核面板"全部确认/进入下一环节"
 }) {
   // ── 节课列表 + 当前编辑节课 ─────────────────────────────────────
   // v4.3.3 新版：讲稿最大化预览
   const [lecturePreviewFs, setLecturePreviewFs] = useState(false);
+  // 2026-08-10 老师反馈「AI辅助对话框被挤在右边，不能完全预览」：常驻右栏三列加起来超过窗宽，
+  //   对话框被顶出屏外。改为默认收起的悬浮抽屉——不占版面，点「AI 改稿」按钮从右侧浮出。
+  const [chatOpen, setChatOpen] = useState(false);
   // v4.3.3 功能5：讲稿朗读面板开关
   const [readerOpen, setReaderOpen] = useState(false);
   // v4.3.3（老师反馈 2026-05-30）：朗读哪段讲稿——可来自编辑区表单，也可来自「查看」只读 modal
@@ -69,8 +171,13 @@ export default function LectureStage({
   const [usedHours, setUsedHours] = useState(0);
   const [currentLessonId, setCurrentLessonId] = useState(null);   // 编辑中的节课 artifact id；null=新建
   const [lessonForm, setLessonForm] = useState({ ...DEFAULT_LESSON });
+  // 2026-08-18：外部整体改写 lessonForm（预填/切骨架/切节/拉进度表）时 +1，
+  //   强制 BasicInfoFields 重挂载刷新初始值——平时打字不动它
+  const [formStamp, setFormStamp] = useState(0);
+  // 2026-08-20 ②批量复核：批量跑完 +1 触发质检重跑
+  const [reviewToken, setReviewToken] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [editorSavedTip, setEditorSavedTip] = useState('');   // 正式稿失焦自动保存回执
   const [refUrlInput, setRefUrlInput] = useState('');
   const [refTextInput, setRefTextInput] = useState('');
   // 老师手搓正式稿专用 state
@@ -139,6 +246,7 @@ export default function LectureStage({
           weekRange: m.weekRange || prev.weekRange,
         }));
         setAutoPrefilled(true);
+        setFormStamp((s) => s + 1);
         setAssistantStatus(`✅ 已自动从最新 PPT 课件预填本节信息（${opts.length} 份 PPT 可选）`);
       }
     })();
@@ -168,6 +276,7 @@ export default function LectureStage({
       practiceHours: m.practiceHours || 0,
       weekRange: m.weekRange || '',
     }));
+    setFormStamp((s) => s + 1);
     setAssistantStatus(`✅ 已切换骨架到《${target.title}》并同步本节信息`);
   };
 
@@ -178,6 +287,7 @@ export default function LectureStage({
       setCurrentLessonId(null);
       const nextNo = (lessons[lessons.length - 1]?.lessonNumber || 0) + 1;
       setLessonForm({ ...DEFAULT_LESSON, lessonNumber: nextNo });
+      setFormStamp((s) => s + 1);
       return;
     }
     setLoading(true);
@@ -203,6 +313,7 @@ export default function LectureStage({
           audit: l.content?.audit || null,
           confirmed: l.confirmed,
         });
+        setFormStamp((s) => s + 1);
       }
     } finally { setLoading(false); }
   };
@@ -265,6 +376,7 @@ export default function LectureStage({
         topic: firstRow.content || prev.topic,
         weekRange: `第 ${firstRow.week} 周`,
       }));
+      setFormStamp((s) => s + 1);
     }
   };
 
@@ -464,43 +576,22 @@ export default function LectureStage({
   };
 
   // ── 保存（自动给 lessonId 或新建） ─────────────────────────────
-  const onSave = async () => {
-    if (!selectedNotebookId) return;
-    if (!lessonForm.topic.trim()) { window.alert('请填写本节主题'); return; }
-    if (willExceed) {
-      const ok = window.confirm(`⚠ 本节学时 ${lessonHours} 加上已确认 ${usedHours} 超过总学时 ${totalCourseHours}，是否仍要保存？`);
-      if (!ok) return;
-    }
-    setSaving(true);
-    try {
-      const res = await api.lessonSaveV2({
-        notebookId: selectedNotebookId,
-        lessonId: currentLessonId,
-        lessonMeta: {
-          lessonNumber: lessonForm.lessonNumber,
-          topic: lessonForm.topic,
-          chapter: lessonForm.chapter,
-          theoryHours: lessonForm.theoryHours,
-          practiceHours: lessonForm.practiceHours,
-          weekRange: lessonForm.weekRange,
-        },
-        content: {
-          drafts: lessonForm.drafts,
-          selectedDraft: lessonForm.selectedDraft,
-          finalScript: lessonForm.finalScript,
-          referenceMaterials: lessonForm.referenceMaterials,
-          audit: lessonForm.audit,
-        },
-      });
-      if (!res?.success) { window.alert(`保存失败：${res?.error || '未知'}`); return; }
-      setCurrentLessonId(res.data.lessonId);
-      await refreshLessons();
-      setAssistantStatus('✅ 本节已保存');
-    } finally { setSaving(false); }
-  };
+  // 2026-08-10 老师拍板删「保存本节」按钮：onSave 随之删除，唯一保存路径 = autoSaveDraft
+  //   （生成后 / AI改稿后 / 导入后 / 正式稿失焦 / 确认前 / 导出前，共 6 个自动触发点）
 
   // ── ① 生成讲稿草稿（1 稿，v4.3 新流程）─────────────────────
   // P1.1e 重构（2026-05-17）：用 lessonGenerateDraftV2 替代废弃的 lessonGenerateABCV2
+  // 2026-08-10 C8（老师反馈 bug09-1「点生成讲课稿没有完成进度显示栏」）：
+  //   进度不能只写在页面顶部的助手栏（滚下来就看不见）——面板内就地显示 + 秒表。
+  const [genBusy, setGenBusy] = React.useState(false);
+  const [genElapsed, setGenElapsed] = React.useState(0);
+  React.useEffect(() => {
+    if (!genBusy) return undefined;
+    setGenElapsed(0);
+    const t = setInterval(() => setGenElapsed((s) => s + 1), 1000);
+    return () => clearInterval(t);
+  }, [genBusy]);
+
   const onGenerateDraft = async () => {
     if (!selectedNotebookId) return;
     if (!lessonForm.topic.trim()) { window.alert('请先填写本节主题'); return; }
@@ -509,6 +600,7 @@ export default function LectureStage({
       return;
     }
     setAssistantStatus('🤖 正在生成讲稿草稿（约 30-90 秒，请耐心等待）...');
+    setGenBusy(true);
     try {
       const res = await api.lessonGenerateDraftV2({
         notebookId: selectedNotebookId,
@@ -548,17 +640,26 @@ export default function LectureStage({
       const filterMsg = refFilterAudit && refFilterAudit.dropped > 0
         ? `（剔除 ${refFilterAudit.dropped} 条离题素材）`
         : '';
+      // C14 输入回执：素材池检索结果亮给老师（吃了几段/没吃到原因），不再是黑箱
+      const tkr = res.data?.textbookRetrieval || null;
+      const tkrMsg = tkr
+        ? (tkr.ok && tkr.passages > 0
+            ? ` · 已自动引用备课空间素材 ${tkr.passages} 段（${tkr.chars} 字）`
+            : ` · ⚠ 备课空间素材未命中本节主题${tkr.reason ? `（${tkr.reason}）` : ''}`)
+        : '';
       // D8：立即静默保存
       const saveRes = await autoSaveDraft(nextForm, 'AI 生成讲稿');
       if (saveRes?.success) {
-        setAssistantStatus(`✅ 讲稿已生成${filterMsg}（${draftScript.length} 字）· 已自动保存为草稿（lesson #${saveRes.data?.lessonId || currentLessonId}）。可在右侧对话框 AI 改稿，或在 ⑧ 点「确认本节讲稿」定稿。`);
+        setAssistantStatus(`✅ 讲稿已生成${filterMsg}${tkrMsg}（${draftScript.length} 字）· 已自动保存为草稿（lesson #${saveRes.data?.lessonId || currentLessonId}）。可点「AI 改稿」按钮修改，或在 ⑧ 点「确认本节讲稿」定稿。`);
       } else {
-        setAssistantStatus(`✅ 讲稿已生成${filterMsg}（${draftScript.length} 字）· ⚠ 自动保存失败：${saveRes?.error || '未知'}，请尽快点「💾 保存本节」`);
+        setAssistantStatus(`✅ 讲稿已生成${filterMsg}${tkrMsg}（${draftScript.length} 字）· ⚠ 自动保存失败：${saveRes?.error || '未知'}——请先复制正文备份，再在⑧点「确认本节讲稿」重试保存`);
       }
     } catch (e) {
       console.error('[onGenerateDraft] 异常:', e);
       window.alert(`💥 生成异常：${e.message}\n\n查看 DevTools 控制台（F12）获取完整堆栈`);
       setAssistantStatus(`💥 异常：${e.message}`);
+    } finally {
+      setGenBusy(false);
     }
   };
 
@@ -630,7 +731,11 @@ export default function LectureStage({
       const saveRes = await api.lessonSaveV2({
         notebookId: selectedNotebookId,
         lessonId: currentLessonId || undefined,
-        metadata: {
+        // 2026-08-10 键名失配根治：此处原来发 `metadata:`，但后端 v2:lessonSave 读的是
+        //   `payload.lessonMeta`——自动保存的主题/学时从来没存上，新建节课全兜底成
+        //   "第 1 节·未命名（0学时）"（老师右栏截图即现场）。删「保存本节」按钮后
+        //   自动保存成为唯一写路径，此键名必须正确。
+        lessonMeta: {
           lessonNumber: formSnapshot.lessonNumber,
           topic: formSnapshot.topic,
           chapter: formSnapshot.chapter,
@@ -682,7 +787,7 @@ export default function LectureStage({
     if (saveRes?.success) {
       setAssistantStatus(`✅ 已用老师手写稿替换正式稿（${text.length} 字）· 已自动保存为草稿`);
     } else {
-      setAssistantStatus(`✅ 已替换正式稿（${text.length} 字），⚠ 自动保存失败：${saveRes?.error || '未知'}，请尽快点「💾 保存本节」`);
+      setAssistantStatus(`✅ 已替换正式稿（${text.length} 字），⚠ 自动保存失败：${saveRes?.error || '未知'}——请先复制正文备份，再在⑧点「确认本节讲稿」重试保存`);
     }
   };
 
@@ -725,7 +830,7 @@ export default function LectureStage({
       if (saveRes?.success) {
         setAssistantStatus(`✅ 已用 ${file.name} 替换正式稿（${finalText.length} 字）· 已自动保存为草稿`);
       } else {
-        setAssistantStatus(`✅ 已替换正式稿（${finalText.length} 字），⚠ 自动保存失败：${saveRes?.error || '未知'}，请尽快点「💾 保存本节」`);
+        setAssistantStatus(`✅ 已替换正式稿（${finalText.length} 字），⚠ 自动保存失败：${saveRes?.error || '未知'}——请先复制正文备份，再在⑧点「确认本节讲稿」重试保存`);
       }
     } finally {
       e.target.value = '';
@@ -733,19 +838,42 @@ export default function LectureStage({
   };
 
   // ── 确认 / 导出 ─────────────────────────────────────────────
+  // 2026-08-10 老师反馈「确认后不能导出 word」三处确定性缺陷根治：
+  //   ① 反馈远离按钮（同 #12 保存无提示）：结果只写顶部助手栏，⑧区看不见 → 就地 finalizeTip；
+  //   ② 确认只翻状态位不带内容：编辑器改了没保存就确认 = 确认的是库里旧稿 → 确认前自动保存；
+  //   ③ 导出同理先自动保存；空稿导出只有封面 → 导出前显式拦截提示。
+  const [finalizeTip, setFinalizeTip] = useState(null);   // { type:'ok'|'err'|'busy', text }
+  const ensureSavedBeforeFinalize = async (reason) => {
+    const saveRes = await autoSaveDraft(lessonForm, reason);
+    if (!saveRes?.success) {
+      setFinalizeTip({ type: 'err', text: `⚠ 自动保存失败：${saveRes?.error || '未知'}——已中止，请先排查再${reason}` });
+      return false;
+    }
+    return true;
+  };
   const onConfirm = async () => {
-    if (!currentLessonId) { window.alert('请先保存节课，然后再确认'); return; }
+    if (!currentLessonId) { setFinalizeTip({ type: 'err', text: '⚠ 本节还没有内容——请先在④点「生成讲稿（一步出稿）」或在⑦导入手写稿' }); return; }
+    setFinalizeTip({ type: 'busy', text: '正在保存并确认…' });
+    if (!(await ensureSavedBeforeFinalize('确认'))) return;
     const res = await api.lessonConfirmV2({ lessonId: currentLessonId });
-    if (!res?.success) { window.alert(`确认失败：${res?.error || '未知'}`); return; }
+    if (!res?.success) { setFinalizeTip({ type: 'err', text: `确认失败：${res?.error || '未知'}` }); return; }
     await refreshLessons();
+    setFinalizeTip({ type: 'ok', text: '✅ 已保存并确认本节讲稿（下游测验/视频/报告可引用了）' });
     setAssistantStatus('✅ 本节讲稿已确认');
   };
   const onExportWord = async () => {
-    if (!currentLessonId) { window.alert('请先保存节课，然后再导出'); return; }
-    setAssistantStatus('正在导出本节讲稿 Word...');
+    if (!currentLessonId) { setFinalizeTip({ type: 'err', text: '⚠ 本节还没有内容——请先在④点「生成讲稿（一步出稿）」或在⑦导入手写稿' }); return; }
+    const scriptText = String(lessonForm.finalScript || lessonForm.draftScript || '').trim();
+    if (!scriptText) {
+      setFinalizeTip({ type: 'err', text: '⚠ 本节还没有讲稿正文——现在导出只会得到一个空 Word。请先在④生成或⑦导入正式稿' });
+      return;
+    }
+    setFinalizeTip({ type: 'busy', text: '正在保存并导出 Word…' });
+    if (!(await ensureSavedBeforeFinalize('导出'))) return;
     const res = await api.lessonExportWordV2({ lessonId: currentLessonId });
-    if (res?.cancelled) { setAssistantStatus('已取消导出'); return; }
-    if (!res?.success) { window.alert(`导出失败：${res?.error || '未知'}`); return; }
+    if (res?.cancelled) { setFinalizeTip({ type: 'ok', text: '已取消导出' }); return; }
+    if (!res?.success) { setFinalizeTip({ type: 'err', text: `导出失败：${res?.error || '未知'}` }); return; }
+    setFinalizeTip({ type: 'ok', text: `✅ 已导出：${res.data?.filePath || ''}` });
     setAssistantStatus(`✅ 已导出：${res.data?.filePath || ''}`);
   };
 
@@ -775,7 +903,7 @@ export default function LectureStage({
       const sv = await api.lessonSaveV2({
         notebookId: selectedNotebookId,
         lessonId: lesson._existingId || undefined,
-        metadata: lessonMeta,
+        lessonMeta,   // 2026-08-10 同键名失配根治：后端读 payload.lessonMeta，原 `metadata:` 从没存上
         content: {
           draftScript, finalScript,
           drafts: { a: draftScript, b: '', c: '' }, selectedDraft: 'a',
@@ -815,10 +943,98 @@ export default function LectureStage({
   // ── 渲染 ─────────────────────────────────────────────────────
   return (
     <section className="v2-stage-layout" style={{ display: 'flex', flexDirection: 'row', alignItems: 'stretch', minHeight: 'calc(100vh - 200px)' }}>
-      <div className="v2-stage-center" style={{ flex: '1 1 auto', minWidth: 0, overflow: 'auto' }}>
-        {_batchLessons.length >= 2 ? (
-          <BatchLessonPanel stageLabel="课堂讲稿" lessons={_batchLessons} generateOne={generateOneLecture} busy={busy} api={api} />
-        ) : null}
+      <div className="v2-stage-center" style={{ flex: '1 1 auto', minWidth: 560, overflow: 'auto' }}>
+        {/* ══ ① 备料与批量 ══ 这一步要做多少、做哪些、料够不够 ══ */}
+        <StageSection
+          step={1}
+          stageKey="lecture"
+          title="备料与批量"
+          subtitle="先看素材够不够，再一次把多节做完"
+        >
+          {selectedNotebookId ? (
+            <TextbookCoveragePanel
+              api={api}
+              notebookId={selectedNotebookId}
+              lessonNumber={Number(lessonForm?.lessonNumber) || 0}
+              onMaterialsChanged={refreshLessons}
+            />
+          ) : null}
+          {_batchLessons.length >= 2 ? (
+            <>
+            <BatchLessonPanel
+              notebookId={selectedNotebookId} postFix={{ label: 'AI 先修', run: (ln) => api.lectureAutoFixV2({ notebookId: selectedNotebookId, lessonNumber: ln }) }}
+              stageLabel="课堂讲稿"
+              lessons={_batchLessons}
+              generateOne={generateOneLecture}
+              busy={busy}
+              api={api}
+              onBatchFinished={() => { refreshLessons(); onArtifactsRefresh?.(); setReviewToken((t) => t + 1); }}
+            />
+            {/* 2026-08-20 老师问「在哪里批量输出」：全部节讲稿一键导出 Word 到课程库
+                （单节确认也会自动归档到 04-课堂讲稿；这个按钮用于随时整批重导） */}
+            <div className="v2-inline-actions" style={{ marginTop: 8 }}>
+              <button
+                className="v2-btn v2-btn-secondary"
+                disabled={busy}
+                onClick={async () => {
+                  const r = await api.batchExportStageV2({ notebookId: selectedNotebookId, stage: 'lecture' });
+                  if (!r?.success) { window.alert(`批量导出失败：${r?.error || '未知'}`); return; }
+                  const { dir, done, total } = r.data;
+                  setAssistantStatus(`✅ 讲稿已批量导出 ${done}/${total} 份 Word → ${dir}`);
+                  window.alert(`已导出 ${done}/${total} 份讲稿 Word 到：\n${dir}`);
+                }}
+              >
+                📁 全部导出 Word（写入课程库 04-课堂讲稿）
+              </button>
+            </div>
+            </>
+          ) : (
+            <div className="v2-hint" style={{ padding: '8px 12px' }}>
+              本课只有 1 节，不需要批量——直接到下面「单节精修」写这一节即可。
+            </div>
+          )}
+        </StageSection>
+
+        {/* ══ ② 批量复核（2026-08-20 第3批·讲稿四段式）══
+            系统先跑确定性质检（口播字数/页级骨架/时长账/引用真实性/数字锚点/人设/占位），
+            标出哪几节要改——老师只精读被标的，不用9节全读 */}
+        <StageSection
+          step={2}
+          stageKey="lecture"
+          title="批量复核"
+          subtitle="系统先标出哪几节要改，你只精读被标的"
+        >
+          <BatchReviewPanel
+            notebookId={selectedNotebookId}
+            stage="lecture"
+            stageLabel="课堂讲稿"
+            api={api}
+            autoFix
+            onGoNextStage={onGoNextStage}
+            refreshToken={reviewToken}
+            onPreviewLesson={(it) => {
+              const hit = (lessons || []).find((l) => Number(l.lessonNumber) === Number(it.lessonNumber));
+              if (hit) { loadLesson(hit.id); setAssistantStatus(`已切到第 ${it.lessonNumber} 节——在下方③单节精修区编辑`); }
+              else window.alert(`第 ${it.lessonNumber} 节讲稿未在列表中（可能刚生成，点刷新或重进本阶段）`);
+            }}
+            onExportLesson={async (it) => {
+              const hit = (lessons || []).find((l) => Number(l.lessonNumber) === Number(it.lessonNumber));
+              if (!hit) { window.alert(`第 ${it.lessonNumber} 节讲稿未找到`); return; }
+              const r = await api.lessonExportWordV2({ lessonId: hit.id });
+              if (r?.success) setAssistantStatus(`✅ 已导出：${r.data?.filePath || ''}`);
+              else if (!r?.cancelled) window.alert(`导出失败：${r?.error || '未知'}`);
+            }}
+          />
+        </StageSection>
+
+        {/* ══ ③ 单节精修 ══ 改这一个：节次切换 / 表单 / 预览 / 产物 都在这里 ══ */}
+        <StageSection
+          id="yk-refine-zone"
+          step={3}
+          stageKey="lecture"
+          title="单节精修"
+          subtitle="切换节次、编辑正文、预览与导出"
+        >
         {/* ① 顶部 tab 条 */}
         <div className="v2-panel">
           <div className="v2-panel-head">
@@ -887,7 +1103,7 @@ export default function LectureStage({
                 ? <option value="">⚠ 上游 PPT 阶段还没确认课件 — 请先回到 PPT 阶段生成并确认</option>
                 : pptOptions.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.confirmed ? '✓ ' : ''}{p.title}（第 {p.lessonMeta.lessonNumber || '?'} 节 · {p.pageCount} 页 · {(p.lessonMeta.theoryHours || 0) + (p.lessonMeta.practiceHours || 0)} 学时）
+                      {p.confirmed ? '✓ ' : ''}{p.title}（第 {p.lessonMeta.lessonNumber || '?'} 节 · {p.pageCount} 页 · {((p.lessonMeta.theoryHours || 0) + (p.lessonMeta.practiceHours || 0)) || p.lessonMeta.totalHours || 0} 学时）
                     </option>
                   ))
               }
@@ -924,70 +1140,20 @@ export default function LectureStage({
             <h3>本节基础信息（必填）</h3>
             <span className="v2-hint">主题决定 AI 生成范围；学时影响讲稿详略</span>
           </div>
-          <div className="v2-grid-two">
-            <div>
-              <label className="v2-label">本节主题 <span style={{ color: '#dc2626' }}>*</span></label>
-              <input
-                value={lessonForm.topic}
-                onChange={(e) => setLessonForm((p) => ({ ...p, topic: e.target.value }))}
-                placeholder="如：服装产品传播起源与发展历程"
-              />
-            </div>
-            <div>
-              <label className="v2-label">关联章节（可从进度表选）</label>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <input
-                  value={lessonForm.chapter}
-                  onChange={(e) => setLessonForm((p) => ({ ...p, chapter: e.target.value }))}
-                  placeholder="如：一"
-                  style={{ flex: 1 }}
-                />
-                <select
-                  onChange={(e) => onPickFromSchedule(e.target.value)}
-                  value=""
-                  style={{ width: 260 }}
-                  title="从进度表拉取章节 + 主题"
-                >
-                  <option value="">从进度表拉取...</option>
-                  {chaptersFromSchedule.map((c) => (
-                    <option key={c.key} value={c.key}>{c.label}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <div>
-              <label className="v2-label">理论学时</label>
-              <input
-                type="number" min={0} max={4} step={0.5}
-                value={lessonForm.theoryHours}
-                onChange={(e) => setLessonForm((p) => ({ ...p, theoryHours: Number(e.target.value) || 0 }))}
-              />
-            </div>
-            <div>
-              <label className="v2-label">实践学时</label>
-              <input
-                type="number" min={0} max={4} step={0.5}
-                value={lessonForm.practiceHours}
-                onChange={(e) => setLessonForm((p) => ({ ...p, practiceHours: Number(e.target.value) || 0 }))}
-              />
-            </div>
-            <div>
-              <label className="v2-label">周次范围（可选）</label>
-              <input
-                value={lessonForm.weekRange}
-                onChange={(e) => setLessonForm((p) => ({ ...p, weekRange: e.target.value }))}
-                placeholder="如：第 3-4 周"
-              />
-            </div>
-            <div>
-              <label className="v2-label">本节合计</label>
-              <input
-                value={`${lessonHours} 学时${lessonHours > 4 ? '（⚠ 超 4 学时）' : ''}`}
-                disabled
-                style={{ color: lessonHours > 4 ? '#dc2626' : '#374151' }}
-              />
-            </div>
-          </div>
+          <BasicInfoFields
+            key={`${currentLessonId || 'new'}:${formStamp}`}
+            initial={lessonForm}
+            chaptersFromSchedule={chaptersFromSchedule}
+            onCommit={(draft) => setLessonForm((p) => ({
+              ...p,
+              topic: draft.topic,
+              chapter: draft.chapter,
+              weekRange: draft.weekRange,
+              theoryHours: Number(draft.theoryHours) || 0,
+              practiceHours: Number(draft.practiceHours) || 0,
+            }))}
+            onPickSchedule={onPickFromSchedule}
+          />
           {willExceed ? (
             <div style={{ marginTop: 8, padding: 10, background: '#fef3c7', border: '1px solid #f59e0b', borderRadius: 6, fontSize: 13, color: '#92400e' }}>
               ⚠ 本节加上已用 {usedHours} 学时将超总学时 {totalCourseHours}（仅警告，老师可自行调度）
@@ -998,9 +1164,9 @@ export default function LectureStage({
         {/* ③ 教学素材 */}
         <div className="v2-panel">
           <div className="v2-panel-head">
-            <h3>③ 教学素材辅助生成（可选 · 来源 PPT 上游 + 老师补充）</h3>
+            <h3>③ 补充教学素材（可选 · 备课空间素材已自动引用）</h3>
             <span className="v2-hint">
-              URL 抓取 / 文件上传 / 粘贴文本，AI 会与 PPT 骨架深度融合
+              生成讲稿时会**自动检索⓪备课空间素材池**里与本节主题相关的段落（生成后有回执）；这里只需补充素材池没有的内容：URL 抓取 / 文件上传 / 粘贴文本
               <br />
               <span style={{ fontSize: 11, color: '#6b7280' }}>
                 ✓ 支持：.docx / .pptx / .pdf（数字版）/ .txt / .md / .csv / .json / .html / .rtf · ❌ 暂不支持：老 .doc / .xlsx / 扫描版 PDF（请用截图走右侧 OCR）
@@ -1108,13 +1274,26 @@ export default function LectureStage({
             <span className="v2-hint">PPT 骨架 100% 决定段落节奏；素材 80% 决定内容深度</span>
           </div>
           <div className="v2-inline-actions" style={{ marginTop: 8 }}>
-            <button className="v2-btn v2-btn-primary" onClick={onGenerateDraft} disabled={busy} style={{ fontSize: 15, padding: '10px 24px' }}>
-              🤖 生成讲稿（一步出稿）
+            <button className="v2-btn v2-btn-primary" onClick={onGenerateDraft} disabled={busy || genBusy} style={{ fontSize: 15, padding: '10px 24px' }}>
+              {genBusy ? `⏳ 正在生成… ${genElapsed}s` : '🤖 生成讲稿（一步出稿）'}
             </button>
-            <button className="v2-btn v2-btn-secondary" onClick={onSave} disabled={saving}>
-              {saving ? '⏳ 保存中…' : '💾 保存本节'}
-            </button>
+            {/* 2026-08-10 老师拍板：「保存本节」按钮删除——生成/AI改稿/导入/正式稿失焦/确认/导出
+                全部自动保存，手动存档按钮已无存在必要（同一动作一个入口） */}
           </div>
+          {/* 2026-08-10 C8：面板内就地进度（老师反馈"没有完成进度显示栏"——助手栏在页顶看不见） */}
+          {genBusy ? (
+            <div style={{ marginTop: 10 }}>
+              <div style={{ height: 8, background: '#E2E8F0', borderRadius: 4, overflow: 'hidden' }}>
+                <div style={{
+                  width: `${Math.min(95, Math.round((genElapsed / 90) * 100))}%`, height: '100%',
+                  background: '#2563EB', transition: 'width 1s linear',
+                }} />
+              </div>
+              <div style={{ fontSize: 12, color: '#475569', marginTop: 4 }}>
+                ⏳ AI 正在按 PPT 骨架逐段写讲稿… 已用 {genElapsed} 秒（通常 30-90 秒，超过 2 分钟可关掉重试）
+              </div>
+            </div>
+          ) : null}
 
           {/* v4.3.0 D6.2：可选 9 维度质检（默认不调用） */}
           <details style={{ marginTop: 8, fontSize: 12, color: '#64748b' }}>
@@ -1134,12 +1313,17 @@ export default function LectureStage({
           </details>
         </div>
 
-        {/* ⑤ + ⑥ 正式稿预览 + AI 对话占位（指向右侧 380px 面板） */}
+        {/* ⑤ 正式稿预览（2026-08-10 C8：AI 入口收敛——标题里的第⑥项占位文案已删，
+            改为一个真按钮直接滚到右侧对话面板；老师原话"它在哪里？要鼠标往上拉才能看到" */}
         <div className="v2-panel">
           <div className="v2-panel-head">
-            <h3>⑤ 正式稿预览 · ⑥ AI 对话修改</h3>
+            <h3>⑤ 正式稿预览</h3>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <span className="v2-hint">下方文本框 = 正式稿；右侧 AI 对话框可对它做局部修改</span>
+              <button
+                type="button" className="v2-btn v2-btn-xs v2-btn-secondary"
+                onClick={() => setChatOpen(true)}
+                title="对正式稿做局部修改：上传补充素材 / 下指令让 AI 改某一段"
+              >💬 AI 对话修改</button>
               {/* v4.3.3 新版 · 讲稿最大化阅读模式（带大字号 + 行距）*/}
               {lessonForm.finalScript ? (
                 <PreviewFullscreenToggle
@@ -1165,15 +1349,20 @@ export default function LectureStage({
             border: '1px dashed #93c5fd', borderRadius: 6,
             fontSize: 13, color: '#1e40af',
           }}>
-            <strong>↗ 想改讲稿？</strong> 在<strong>右侧 AI 对话框</strong>输入指令（如「把第 3 页改得更口语化」「整体减少 30% 字数」「把刚上传的素材整合到第 5 段」），AI 会返回完整新稿。
-            修改历史保留在右侧面板下方，老师随时可回看。
+            <strong>↗ 想改讲稿？</strong> 点上方<strong>「💬 AI 对话修改」</strong>或右下角<strong>「AI 改稿」</strong>按钮，在弹出的对话框里输入指令（如「把第 3 段改得更口语化」「整体减少 30% 字数」「把刚上传的素材整合到第 5 段」），AI 会返回完整新稿。
+            修改历史保留在对话框下方，老师随时可回看。
           </div>
           {/* 正式稿编辑器（实时同步 finalScript）— 大窗预览模式 */}
           {lessonForm.finalScript ? (
             <div className="v2-field-top-gap">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                 <h4 style={{ fontSize: 13, color: '#374151', margin: 0 }}>
-                  正式稿（{lessonForm.finalScript.length} 字 · 可直接手改后点上方「💾 保存本节」）
+                  正式稿（{lessonForm.finalScript.length} 字 · 可直接手改，点到框外自动保存）
+                  {editorSavedTip ? (
+                    <span style={{ marginLeft: 8, fontSize: 12, fontWeight: 600, color: editorSavedTip.startsWith('✅') ? '#047857' : '#B91C1C' }}>
+                      {editorSavedTip}
+                    </span>
+                  ) : null}
                 </h4>
                 <span style={{ fontSize: 11, color: '#64748b' }}>
                   💡 文本框右下角可拖拽放大（上下 + 左右）
@@ -1194,7 +1383,12 @@ export default function LectureStage({
                 <textarea
                   className="v2-final-script-editor"
                   value={lessonForm.finalScript}
-                  onChange={(e) => setLessonForm((p) => ({ ...p, finalScript: e.target.value }))}
+                  onChange={(e) => { setLessonForm((p) => ({ ...p, finalScript: e.target.value })); setEditorSavedTip(''); }}
+                  /* 2026-08-10 保存按钮删除后的兜底：失焦即自动保存（老师手改不点确认也不丢） */
+                  onBlur={async () => {
+                    const r = await autoSaveDraft(lessonForm, '正式稿失焦自动保存');
+                    setEditorSavedTip(r?.success ? '✅ 已自动保存' : `⚠ 自动保存失败：${r?.error || '未知'}，请复制正文备份`);
+                  }}
                   /* 注意：style 里 NEVER 设 width / height，由 CSS 给初始值 + 用户拖拽 */
                 />
               </div>
@@ -1221,7 +1415,7 @@ export default function LectureStage({
             background: '#fff7ed', border: '1px solid #fdba74', borderRadius: 6,
           }}>
             <div style={{ fontSize: 12, color: '#7c2d12', marginBottom: 8 }}>
-              在 Word 里手写一版，然后通过下方两种方式导入到正式稿区。导入后点「保存本节」+「⑧ 确认本节讲稿」即可作为最终版导出。
+              在 Word 里手写一版，然后通过下方两种方式导入到正式稿区（导入即自动保存）。之后点「⑧ 确认本节讲稿」即可作为最终版导出。
             </div>
             <div className="v2-inline-actions">
               <button
@@ -1259,6 +1453,15 @@ export default function LectureStage({
             <button className="v2-btn v2-btn-secondary" onClick={onExportWord} disabled={!currentLessonId}>
               📄 导出 Word
             </button>
+            {/* 反馈必须出现在按钮旁边（同 #12 教训），不只写在顶部助手栏 */}
+            {finalizeTip ? (
+              <span style={{
+                fontSize: 13, fontWeight: 600, marginLeft: 4,
+                color: finalizeTip.type === 'err' ? '#B91C1C' : (finalizeTip.type === 'busy' ? '#92400E' : '#047857'),
+              }}>
+                {finalizeTip.text}
+              </span>
+            ) : null}
           </div>
         </div>
 
@@ -1430,6 +1633,7 @@ export default function LectureStage({
             </div>
           ) : null}
         </div>
+        </StageSection>
       </div>
 
       {/* 粘贴正式稿模态框 */}
@@ -1482,7 +1686,7 @@ export default function LectureStage({
               </div>
             </div>
           </div>
-        </div>
+      </div>
       ) : null}
 
       {/* 右侧栏 */}
@@ -1594,8 +1798,43 @@ export default function LectureStage({
         />
       </div>
 
-      {/* v4.3.0 D6.3: 右侧 30% 辅助对话框 —— 上传素材 / 给 AI 指令 / 局部修改讲稿 */}
+      {/* 2026-08-10：AI 辅助对话从常驻右栏改为悬浮抽屉（老师反馈：被挤出屏外看不全）。
+          仍是讲稿 AI 修改的唯一入口（⑤区按钮 + 右下角悬浮按钮都开这个抽屉） */}
+      {!chatOpen ? (
+        <button
+          type="button"
+          onClick={() => setChatOpen(true)}
+          style={{
+            position: 'fixed', right: 24, bottom: 96, zIndex: 60,
+            padding: '10px 18px', borderRadius: 24, border: 'none',
+            background: '#2563EB', color: '#fff', fontSize: 13, fontWeight: 700,
+            boxShadow: '0 4px 14px rgba(37,99,235,.4)', cursor: 'pointer',
+          }}
+          title="上传素材 / 下指令让 AI 修改讲稿"
+        >💬 AI 改稿</button>
+      ) : null}
+      {chatOpen ? (
+      <div
+        id="lecture-chat-panel"
+        style={{
+          position: 'fixed', top: 0, right: 0, height: '100vh',
+          width: 'min(440px, 92vw)', zIndex: 70, background: '#fff',
+          boxShadow: '-8px 0 24px rgba(15,23,42,.18)',
+          display: 'flex', flexDirection: 'column',
+        }}
+      >
+      <button
+        type="button"
+        onClick={() => setChatOpen(false)}
+        style={{
+          position: 'absolute', top: 8, right: 12, zIndex: 71,
+          border: 'none', background: 'transparent', fontSize: 18,
+          cursor: 'pointer', color: '#64748B',
+        }}
+        title="收起对话框"
+      >✕</button>
       <LectureChatPanel
+        width="100%"
         notebookId={selectedNotebookId}
         lessonMeta={{
           lessonNumber: lessonForm.lessonNumber,
@@ -1618,6 +1857,8 @@ export default function LectureStage({
           }
         }}
       />
+      </div>
+      ) : null}
 
       {/* 2026-05-16 v4.1.4：讲稿只读查看 modal */}
       {viewModal ? (

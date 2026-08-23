@@ -1,0 +1,30 @@
+/**
+ * vite.config.web.cjs — 驭课 Web 版前端构建（Phase-11 W0，2026-08-23）
+ *   与桌面版同一份 React 源码；区别只有两点：
+ *   ① base=/yuke/（挂在 Caddy 子路径下）② index.html 前置注入 /yuke/api-bridge.js（在浏览器里定义 window.electronAPI）
+ *   用法：npx vite build --config vite.config.web.cjs   → dist/web/
+ */
+const { defineConfig } = require('vite');
+const react = require('@vitejs/plugin-react');
+const pkg = require('./package.json');
+const BASE = process.env.YUKE_BASE || '/yuke';
+
+module.exports = defineConfig({
+  plugins: [
+    react(),
+    {
+      name: 'yuke-web-bridge',
+      transformIndexHtml(html) {
+        return html.replace('<script type="module"', `<script src="${BASE}/api-bridge.js"></script>\n    <script type="module"`);
+      },
+    },
+  ],
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version),
+    __BUILD_STAMP__: JSON.stringify(new Date().toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })),
+    __YUKE_WEB__: 'true',
+  },
+  root: './src/renderer',
+  base: BASE + '/',
+  build: { outDir: '../../dist/web', emptyOutDir: true },
+});

@@ -19,6 +19,7 @@ const { dialog } = require('electron');
 const scheduleSvc = require('../../services/schedule.service');
 const { resolveProviderConfig, createAiClientByConfig } = require('../../api/provider-config');
 const { exportScheduleWord } = require('../../export/schedule-word');
+const { renameInfo } = require('../../export/write-safe');
 
 function register(ipcMain, getDeps) {
   // ── 生成 ───────────────────────────────────────────────────────────────
@@ -61,6 +62,21 @@ function register(ipcMain, getDeps) {
         hoursPerSession: Number(payload.hoursPerSession || notebook.hoursPerSession) || 0,
         // T8 修复（2026-05-17）：1 学时分钟数（必须由老师按学校标准提供，无兜底）
         minutesPerHour: Number(payload.minutesPerHour || notebook.minutesPerHour) || 0,
+        // 2026-08-07：学校预设带来的完整换算规则 → 渲染统一口径块（unit-system.service）
+        units: {
+          termsPerYear: Number(notebook.termsPerYear) || 0,
+          weeksPerTerm: Number(notebook.weeksPerTerm) || 0,
+          sessionsPerWeek: Number(notebook.sessionsPerWeek) || 0,
+          hoursPerSession: Number(payload.hoursPerSession || notebook.hoursPerSession) || 0,
+          minutesPerHour: Number(payload.minutesPerHour || notebook.minutesPerHour) || 0,
+        },
+        contentLevels: (() => {
+          try {
+            const u = require('../../services/unit-system.service');
+            const preset = u.CONTENT_PRESETS.find((x) => x.key === notebook.contentLevelKey);
+            return preset ? { levels: preset.levels } : null;
+          } catch (_) { return null; }
+        })(),
         courseGoal: payload.courseGoal || notebook.description || '',
         softwareTools: notebook.softwareTools || '',
         jobTargets: notebook.jobTargets || '',
@@ -73,7 +89,21 @@ function register(ipcMain, getDeps) {
                 // Phase-10：优先用**已确认的课程语境档案**——它是老师逐项校对过的结构化结果，
                 //   比原始素材更权威、更省 token。原始素材作为回退（老师跳过第 0 阶段时）。
                 try {
-                  const arts = (db.getArtifactsByNotebook ? db.getArtifactsByNotebook(notebookId) : []) || [];
+                  const arts = db.getArtifactsByNotebook(notebookId);
+                  // 2026-08-07：已确认的课程骨架是**最高锚**（老师看图逐篇核对过），
+                  //   放在语境档案之前。它同样带逐课标题 → 锚定校验/重排都能直接受益。
+                  const skArt = arts
+                    .filter((a) => a.type === 'course_skeleton' && a.confirmed === true)
+                    .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
+                  let _skBlock = '';
+                  if (skArt && skArt.content && Array.isArray(skArt.content.phases)) {
+                    const L = ['【课程骨架·老师已看图确认（最高权威）】'];
+                    skArt.content.phases.forEach((ph) => {
+                      L.push(ph.title + '（' + ph.count + '次课' + (ph.hours ? '·' + ph.hours + '学时' : '') + '）');
+                      ph.lessons.forEach((l) => { if (l.title) L.push('第' + l.session + '次课 ' + l.title); });
+                    });
+                    _skBlock = L.join(String.fromCharCode(10));
+                  }
                   const ctxArt = arts
                     .filter((a) => a.type === 'course_context' && a.confirmed === true)
                     .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
@@ -120,17 +150,26 @@ function register(ipcMain, getDeps) {
                       un.forEach((u) => lines.push('- ' + (u.field || '') + '：' + (u.askTeacher || u.reason || '')));
                       lines.push('⚠ 在以上字段编造，会让"缺失"看起来像"已确定"，是最严重的错误。');
                     }
-                    return lines.join(String.fromCharCode(10));
+                    return (_skBlock ? _skBlock + String.fromCharCode(10, 10) : '') + lines.join(String.fromCharCode(10));
                   }
+                  // 骨架已确认但语境档案不存在/无章节 → 单独返回骨架。
+                  // ⚠ _skBlock 声明在 try 内，这个 return 必须也在 try 内，
+                  //   放到 catch 之后会因作用域拿不到（typeof 守卫只是不炸，值恒为 undefined）。
+                  if (_skBlock) return _skBlock;
                 } catch (_) { /* 读不到档案就回退原始素材 */ }
                 return '';
               })()
-          || (Array.isArray(notebook.courseMaterials)
+          || '',
+        // 2026-08-06 根因修复：原始素材**始终**拼在语境档案之后，不再是有档案就不读。
+        //   老师第二轮实测：授课章节/教学内容/授课方式/作业次数全错——因为这四列写在
+        //   《课程结构明细表.xlsx》里，而档案只存章节骨架。档案一旦存在就把 xlsx 挡在门外，
+        //   AI 只能自己编。档案是老师校对过的结论，原始素材是逐行的事实，两者不是替代关系。
+        rawMaterialsText: (Array.isArray(notebook.courseMaterials)
               ? (() => {
                   // 2026-08-05 审计修复（分心类）：截断按拼接顺序发生，若课标恰好排在后面会被切掉，
                   //   而章节名正来自课标 —— 上传顺序不该决定提取质量。按权威度排序，
                   //   最能定章节的排最前，保证 40000 字上限下课标必然完整进入。
-                  const RANK = { '课程标准': 0, '国家专业教学标准': 1, '人才培养方案': 2, '专业教学进程表': 3, '教材目录': 4, '其他': 5 };
+                  const RANK = { '课程标准': 0, '国家专业教学标准': 1, '人才培养方案': 2, '专业教学进程表': 3, '教材目录': 4, '教材原文': 5, '其他': 6 };
                   return [...notebook.courseMaterials]
                     .sort((a, b) => (RANK[a.kind] ?? 9) - (RANK[b.kind] ?? 9))
                     .map((m) => ['【' + (m.kind || '素材') + '·' + (m.fileName || '') + '】', m.text || ''].join(String.fromCharCode(10)))
@@ -138,6 +177,11 @@ function register(ipcMain, getDeps) {
                 })()
               : ''),
       };
+      // 语境档案（若有）+ 原始素材全文 → 一起交给 service。
+      // service 里的确定性覆盖要靠原始素材里的结构表逐行对齐。
+      courseContext.referenceText = [courseContext.referenceText, courseContext.rawMaterialsText]
+        .filter((t) => String(t || '').trim())
+        .join(String.fromCharCode(10, 10));
 
       // 调用 service
       const result = await scheduleSvc.generate({
@@ -174,10 +218,69 @@ function register(ipcMain, getDeps) {
           schedule: result.data.schedule,
           // 2026-08-05：篇名溯源校验结果透到界面——让老师看见"哪个篇名不是从你的素材来的"
           anchorCheck: result.data.anchorCheck || null,
+          // 2026-08-06 硬门槛：课次标题改写 + 表头反编造清洗结果一并透到界面。
+          //   此前这些只走 console.warn，老师看不见 → 36/36 标题被改写却一路放行。
+          contentCheck: result.data.contentCheck || null,
+          headerWarnings: result.data.headerWarnings || [],
+          anchorBlocking: !!result.data.anchorBlocking,
+          anchorRepairable: !!result.data.anchorRepairable,
+          materialTableApplied: result.data.materialTableApplied || null,
+          noMaterials: !!result.data.noMaterials,
         },
       };
     } catch (error) {
       console.error('[v2:generateSchedule] 异常：', error);
+      return { success: false, error: error.message };
+    }
+  });
+
+  // ── 按原标题重排（2026-08-06 硬门槛配套）──────────────────────────────
+  //   老师点红条上的【按原标题重排】时走这里。**全程不调 AI**：
+  //   直接用正则从老师上传的原始文件里取回「第N次课 → 标题」和「篇名（N次课）」，
+  //   覆盖被改写的行。为什么读原始文件而不读课程语境档案：
+  //   档案里只有章节骨架，没有 36 条课次标题——真相在老师的文件里。
+  ipcMain.handle('v2:repairScheduleAnchoring', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      const artifactId = Number(payload.artifactId);
+      if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      if (!Number.isFinite(artifactId) || artifactId <= 0) return { success: false, error: '请先保存进度表再重排' };
+
+      const notebook = db.getNotebookById(notebookId);
+      if (!notebook) return { success: false, error: 'Notebook not found' };
+      const arts = db.getArtifactsByNotebook(notebookId);
+      const art = arts.find((a) => Number(a.id) === artifactId);
+      if (!art || !art.content) return { success: false, error: '找不到要重排的进度表' };
+
+      // 原始素材全文（老师上传的每一份，不截断——重排靠的就是原文）
+      const rawText = (Array.isArray(notebook.courseMaterials) ? notebook.courseMaterials : [])
+        .map((m) => String(m?.text || m?.content || ''))
+        .filter(Boolean)
+        .join(String.fromCharCode(10, 10));
+      if (!rawText.trim()) {
+        return { success: false, error: '这门课没有可用的原始素材（请回到⓪课程资料上传课标/课程结构表后再试）' };
+      }
+
+      const svc = require('../../services/schedule.service');
+      const { schedule: fixed, report } = svc.repairScheduleAnchoring(art.content, rawText);
+      if (!report.lessonsFixed && !report.chaptersFixed) {
+        return { success: false, error: '素材里没找到「第N次课 …」或「XX篇（N次课）」格式的原始标题，无法自动重排——请手动改或重新生成' };
+      }
+      const saved = db.updateArtifact(artifactId, { content: fixed, status: 'draft', confirmed: false });
+      return {
+        success: true,
+        data: {
+          schedule: saved?.content || fixed,
+          report,
+          // 重排后再跑一次校验，结果直接回给界面（不再自说自话"已修好"）
+          contentCheck: svc.verifyContentAnchoring(fixed.schedule, rawText),
+          anchorCheck: svc.verifyChapterTitleAnchoring(fixed.schedule, rawText),
+        },
+      };
+    } catch (error) {
+      console.error('[v2:repairScheduleAnchoring] 异常：', error);
       return { success: false, error: error.message };
     }
   });
@@ -288,7 +391,7 @@ function register(ipcMain, getDeps) {
 
   // ── 确认（触发 stage 解锁） ─────────────────────────────────────────
   ipcMain.handle('v2:confirmSchedule', async (event, payload = {}) => {
-    const { db } = getDeps();
+    const { db, syncWorkflowStageAvailability } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
 
@@ -317,13 +420,41 @@ function register(ipcMain, getDeps) {
         try { db.markDownstreamDirty(notebookId, 'schedule', 'schedule-confirmed'); } catch (_) {}
       }
 
-      // contracts.computeUnlockedStages 会基于新 artifact 自然解锁 design 阶段
+      // ══════════════════════════════════════════════════════════════════
+      // 2026-08-06 修复：老师反馈「教学进度表状态完成，但是没有自动切换到教学设计环节」。
+      //   原来这里只有一句注释「contracts.computeUnlockedStages 会基于新 artifact
+      //   自然解锁 design 阶段」——**但从来没有人调用它**。
+      //   后果是界面上两个数据源打架：
+      //     · 阶段卡的「已完成」按 artifacts 现算（新鲜）→ 显示 ✓ 已完成
+      //     · 阶段卡的「未解锁」读持久化的 workflowState.unlockedStages（陈旧）→ 03 仍是锁的
+      //   老师看到的就是"完成了却进不去下一步"。
+      //   quiz/homework 在 2026-05-30 codex 复审时补过这个调用，但没推广到其他阶段。
+      //   （已核查：ppt/lecture 在 v2/runtime.js 内部有调，design 与本处同病，一并修。）
+      // ══════════════════════════════════════════════════════════════════
+      // 2026-08-08 确认即归档：成品自动写进备课空间对应阶段文件夹（失败不阻断确认，
+      //   老师可稍后手动导出；磁盘文件是单向副本，删了不影响系统内产物）。
+      try {
+        const { archiveConfirmedArtifact } = require('../../services/auto-archive.service');
+        archiveConfirmedArtifact({ db, notebookId, stage: 'schedule', artifactId: artifactId })
+          .catch((e) => console.warn('[auto-archive] schedule 异步失败：' + e.message));
+      } catch (e) { console.warn('[auto-archive] schedule 触发失败：' + e.message); }
+      let nextWorkflow = null;
+      if (typeof syncWorkflowStageAvailability === 'function') {
+        try {
+          nextWorkflow = syncWorkflowStageAvailability(notebookId, { preferredStage: 'design' });
+        } catch (e) {
+          console.warn('[v2:confirmSchedule] 解锁状态重算失败：' + e.message);
+        }
+      }
       return {
         success: true,
         data: {
           notebookId,
           artifactId,
           confirmed: true,
+          // 回给前端，界面可据此立即跳到教学设计，不必等下一次轮询
+          workflowState: nextWorkflow,
+          unlockedStages: nextWorkflow?.unlockedStages || null,
         },
       };
     } catch (error) {
@@ -428,7 +559,7 @@ function register(ipcMain, getDeps) {
       });
       if (picked.canceled || !picked.filePath) return { cancelled: true };
 
-      const outputPath = picked.filePath.endsWith('.docx') ? picked.filePath : `${picked.filePath}.docx`;
+      const requestedPath = picked.filePath.endsWith('.docx') ? picked.filePath : `${picked.filePath}.docx`;
       // T6 修复（2026-05-17）：导出前过一次 idempotent normalize（保护老 artifact 导出仍正确）
       let exportSchedule = latest.content;
       if (exportSchedule && typeof exportSchedule === 'object' && Array.isArray(exportSchedule.schedule)) {
@@ -450,7 +581,9 @@ function register(ipcMain, getDeps) {
           console.warn('[v2:exportScheduleWord] T6 normalize 失败（回退原数据，不阻塞）:', e.message);
         }
       }
-      await exportScheduleWord({ schedule: exportSchedule, outputPath });
+      // 2026-08-22 目标被 Word 占用时 exportScheduleWord 会改名另存并返回实际路径
+      const outputPath = await exportScheduleWord({ schedule: exportSchedule, outputPath: requestedPath });
+      const renamed = renameInfo(outputPath);
 
       // 写一条 export artifact，便于 ArtifactPanel 显示
       if (typeof db.createArtifact === 'function') {
@@ -469,10 +602,35 @@ function register(ipcMain, getDeps) {
         });
       }
 
-      return { success: true, data: { filePath: outputPath } };
+      return { success: true, data: { filePath: outputPath, renamed: renamed ? renamed.reason : null } };
     } catch (error) {
       console.error('[v2:exportScheduleWord] 异常：', error);
       return { success: false, error: error.message };
+    }
+  });
+
+  // ── 产出清单（2026-08-07）────────────────────────────────────────────
+  //   老师实测发现：「课后作业实际上是 2 个」——他从结构表「作业次数」列数出来的。
+  //   而批量是"每节产一份"，跑 9 节会产 9 份作业、7 份是废的。
+  //   → 点批量**之前**就把"将产出什么"算清楚给老师看，数量以老师的表为准。
+  ipcMain.handle('v2:buildDeliverableManifest', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      const items = db.getArtifactsByNotebook(notebookId);
+      const sch = items
+        .filter((a) => a.type === 'schedule_table' && a.status !== 'deleted')
+        .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
+      const rows = (sch && sch.content && Array.isArray(sch.content.schedule)) ? sch.content.schedule : [];
+      if (!rows.length) return { success: false, error: '还没有教学进度表，无法核算产出数量' };
+      const mf = require('../../services/deliverable-manifest.service');
+      const manifest = mf.build(rows, payload.lessonNumbers || []);
+      return { success: true, data: { manifest, summary: mf.summarize(manifest) } };
+    } catch (e) {
+      console.error('[v2:buildDeliverableManifest]', e);
+      return { success: false, error: e.message };
     }
   });
 }

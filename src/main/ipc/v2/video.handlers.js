@@ -53,7 +53,19 @@ function register(ipcMain, getDeps) {
     try {
       if (!db) throw new Error('Database not initialized');
       const workflowState = ensureWorkflowStateForNotebook(Number(notebookId));
-      return { success: true, data: workflowState };
+      // 2026-08-21 老师「报告进不了，如何操作」：把实施报告的真实缺口随状态返回——
+      //   单一真相源 = contracts.STAGE_REQUIREMENTS.report（哪个上游阶段还没有已确认产物）。
+      //   前端报告卡片据此只列真正缺的阶段，不再把全部前置都列一遍误导老师。
+      let reportBlockers = [];
+      try {
+        const contracts = require('../../v2/contracts');
+        const artifacts = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId: Number(notebookId) }) : [];
+        const live = artifacts.filter((a) => a && a.status !== 'deleted');
+        reportBlockers = (contracts.STAGE_REQUIREMENTS.report || [])
+          .filter((req) => !contracts.findLatestConfirmedArtifact(live, req))
+          .map((req) => ({ stage: req.stage, type: req.type, title: contracts.STAGE_TITLE?.[req.stage] || req.stage }));
+      } catch (e) { console.warn('[workflow:getState] reportBlockers 计算失败(不阻断)：' + e.message); }
+      return { success: true, data: { ...(workflowState || {}), reportBlockers } };
     } catch (error) {
       return { success: false, error: error.message };
     }

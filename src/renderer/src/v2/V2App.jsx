@@ -1,4 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';   // 2026-08-06：弹窗必须挂到 body，见下方 showCreate 处注释
+import NumInput from './NumInput';   // 2026-08-06：统一数字输入（禁滚轮改值 / 无 stepper）
+// 2026-08-07：建课时选学校预设，一次带出周/次课/学时/分钟的换算规则（刘老师建议）
 // v4.3.3 新版 · 应用 logo（绿底金马·驭字）— 由 scripts/icon/rebuild-icons.js 生成
 import logoSrc from '../assets/logo.png';
 // v4.3.3 功能4（老师反馈）· 阶段卡卡通老师助手（刘/吕/周）
@@ -71,7 +74,9 @@ const NOTEBOOK_FORM = {
 
 // F4：老师手上真实存在的四层文件（2026-01-19 微信群即已提供，此前无入口进入产品）
 //   国家专业教学标准（750105 等国标 PDF）→ 学校人才培养方案 → 专业教学进程表 → 课程标准
-const MATERIAL_KINDS = ['课程标准', '人才培养方案', '专业教学进程表', '国家专业教学标准', '教材目录', '其他'];
+// 2026-08-06 新增「教材原文」：讲稿要"讲深"必须有原文依据。
+//   PPT 只有骨架（每页几个要点），只看 PPT 写 12000 字逐字稿，多出来的只能是水——
+//   这就是老师说的"拼凑感"的机械来源。教材原文是讲稿阶段唯一合法的知识来源。
 
 const API_FORM = {
   ark: '',
@@ -96,7 +101,7 @@ const ENABLE_AGENT_UI = false;
 const STAGES = [
   // Phase-10（2026-08-05）：新增第 0 阶段——老师三轮反馈「上传功能要放在最开始」的落地。
   //   可跳过：不传课标也能直接进 ① 教学进度表（立项风险①：做成硬门槛＝试用即死）。
-  { key: 'material', title: '课程资料', hint: '上传课标/人培方案/进程表 → 提取章节骨架与专业定位（可跳过）' },
+  { key: 'material', title: '教师备课空间', hint: '开工前把料备齐：课标/教材/案例/往期教案一次放进来，后面每个环节都会自动用到（可跳过）' },
   { key: 'schedule', title: '教学进度表', hint: '按周排课、章节、实训类目' },
   { key: 'design',   title: '教学设计',   hint: '整门课级别 5 段教学法 + 考核权重' },
   { key: 'ppt',      title: '教学课件',   hint: '基于教学设计的页级框架 + 配图 + 导出' },
@@ -119,20 +124,6 @@ const STAGE_PRIMARY_ARTIFACTS = {
   video:    ['video_prompt'],
   report:   ['implementation_report']
 };
-const EVENT_TYPE_LABELS = {
-  'stage.entered': '进入阶段',
-  'stage.unlocked': '解锁阶段',
-  'artifact.changed': '产物更新',
-  'artifact.confirmed': '产物确认',
-  'operation.started': '任务开始',
-  'operation.completed': '任务完成',
-  'operation.failed': '任务失败',
-  'export.requested': '请求导出',
-  'export.blocked': '导出阻塞',
-  'export.completed': '导出完成',
-  'export.failed': '导出失败'
-};
-
 const STORAGE_KEYS = {
   selectedNotebookId: 'v2:selectedNotebookId',
   lectureStagePrefix: 'v2:lectureStage:'
@@ -156,19 +147,7 @@ function formatStageNames(stages) {
   return arr(stages).map((item) => STAGE_TITLE_MAP[item] || item).join(' / ');
 }
 
-function formatEventLabel(type) {
-  return EVENT_TYPE_LABELS[type] || String(type || '').replace(/\./g, ' / ') || '系统事件';
-}
-
-function formatOperationLabel(status) {
-  const value = String(status || '').trim();
-  if (value === 'completed') return '已完成';
-  if (value === 'failed') return '失败';
-  if (value === 'running') return '进行中';
-  return value || '未知';
-}
-
-function resolveStageState({ stage, currentStage, unlockedStages, quality, artifacts }) {
+function resolveStageState({ stage, currentStage, unlockedStages, quality, artifacts, reportBlockers }) {
   const safeArtifacts = arr(artifacts);
   const locked = !arr(unlockedStages).includes(stage);
   const confirmedCount = safeArtifacts.filter((item) => (
@@ -191,12 +170,17 @@ function resolveStageState({ stage, currentStage, unlockedStages, quality, artif
         schedule: '教学进度表', design: '教学设计', ppt: '教学课件', lecture: '课堂讲稿',
         quiz: '在线测验', homework: '课后作业', video: '微课视频',
       };
-      const missing = upstreamOrder.filter((s) => {
-        const types = STAGE_PRIMARY_ARTIFACTS[s] || [];
-        return !safeArtifacts.some((a) => types.includes(a.type) && artifactIsConfirmed(a));
-      }).map((s) => upstreamTitle[s]);
+      // 2026-08-21 老师「报告进不了，如何操作」：旧算法拿 report 自己的产物集合查上游类型
+      //   → 永远"全缺"（进度表/设计明明已确认也被列出）。改为优先用后端合同层算出的
+      //   reportBlockers（单一真相源=contracts.STAGE_REQUIREMENTS.report）；没有时才回退本地估算。
+      const missing = Array.isArray(reportBlockers) && reportBlockers.length
+        ? reportBlockers.map((b) => upstreamTitle[b.stage] || b.title || b.stage)
+        : upstreamOrder.filter((s) => {
+            const types = STAGE_PRIMARY_ARTIFACTS[s] || [];
+            return !safeArtifacts.some((a) => types.includes(a.type) && artifactIsConfirmed(a));
+          }).map((s) => upstreamTitle[s]);
       if (missing.length > 0) {
-        return { key: 'locked', label: '未解锁', tone: 'neutral', detail: `还需确认：${missing.join('、')}` };
+        return { key: 'locked', label: '未解锁', tone: 'neutral', detail: `还需确认：${missing.join('、')}（到对应环节②批量复核点「全部确认」即可）` };
       }
     }
     return { key: 'locked', label: '未解锁', tone: 'neutral', detail: '等待上一步确认后开放' };
@@ -323,9 +307,15 @@ function _renderGuizangHero(ctx, bgImg, page, template) {
   // 1. 背景图全幅
   drawBgCover(ctx, bgImg, W, H);
 
-  // 2. heroBackground 半透明叠加（86%，使画面足够暗）
+  // 2. 2026-08-11 老师拍板方案A：整块 86% 压暗改三段渐变遮罩——
+  //    左侧文字热区压暗保可读，右侧配图透出来（隔纱不隔墙）
   const [hr, hg, hb] = hexToRgbArr(template?.heroBackground || '#0A1F3D');
-  ctx.fillStyle = `rgba(${hr},${hg},${hb},0.86)`;
+  const heroGrad = ctx.createLinearGradient(0, 0, W, 0);
+  heroGrad.addColorStop(0, `rgba(${hr},${hg},${hb},0.86)`);
+  heroGrad.addColorStop(0.45, `rgba(${hr},${hg},${hb},0.78)`);
+  heroGrad.addColorStop(0.72, `rgba(${hr},${hg},${hb},0.42)`);
+  heroGrad.addColorStop(1, `rgba(${hr},${hg},${hb},0.16)`);
+  ctx.fillStyle = heroGrad;
   ctx.fillRect(0, 0, W, H);
 
   // 3. 放射光晕（左中，accentColor 微弱辉光）
@@ -407,10 +397,15 @@ function _renderGuizangContent(ctx, bgImg, page, template) {
   // 1. 背景图全幅（右侧可见）
   drawBgCover(ctx, bgImg, W, H);
 
-  // 2. 左侧纸面板（paperPanel 颜色，93% 不透明）
+  // 2. 左侧纸面板（2026-08-11 方案A：93% 实心改三段渐变——文字热区实、右缘融进配图）
   const [pr, pg, pb] = hexToRgbArr(template?.paperPanel || template?.background || '#F1F3F5');
-  ctx.fillStyle = `rgba(${pr},${pg},${pb},0.93)`;
-  ctx.fillRect(0, 0, PANEL_W, H);
+  const panelGrad = ctx.createLinearGradient(0, 0, PANEL_W + 150, 0);
+  panelGrad.addColorStop(0, `rgba(${pr},${pg},${pb},0.92)`);
+  panelGrad.addColorStop(0.68, `rgba(${pr},${pg},${pb},0.86)`);
+  panelGrad.addColorStop(0.9, `rgba(${pr},${pg},${pb},0.4)`);
+  panelGrad.addColorStop(1, `rgba(${pr},${pg},${pb},0)`);
+  ctx.fillStyle = panelGrad;
+  ctx.fillRect(0, 0, PANEL_W + 150, H);
 
   // 3. 左侧 4px 强调色竖条
   const [ar, ag, ab] = hexToRgbArr(template?.accentColor || '#2E86DE');
@@ -491,12 +486,7 @@ function _renderGuizangContent(ctx, bgImg, page, template) {
     });
   }
 
-  // 11. 面板右边缘软渐变（与图片自然融合）
-  const edgeGrad = ctx.createLinearGradient(PANEL_W - 110, 0, PANEL_W, 0);
-  edgeGrad.addColorStop(0, `rgba(${pr},${pg},${pb},0.93)`);
-  edgeGrad.addColorStop(1, `rgba(${pr},${pg},${pb},0)`);
-  ctx.fillStyle = edgeGrad;
-  ctx.fillRect(PANEL_W - 110, 0, 110, H);
+  // 11.（2026-08-11 方案A）原右缘 110px 软化补丁已并入面板三段渐变，此处不再叠加
 
   // 12. 配图底部中文图注（吕老师需求：真实字体叠加右侧照片底部，零乱码）
   if (page.imageCaption) {
@@ -850,6 +840,10 @@ function toLocalImgSrc(filePath) {
   if (/^https?:\/\//i.test(String(filePath || '').trim())) {
     return String(filePath).trim();
   }
+  // 2026-08-23 Phase-11 Web 版：浏览器没有 local-img:// 协议，本地文件走服务端 /files 路由（只允许本用户目录）
+  if (typeof window !== 'undefined' && window.__YUKE_WEB__ && window.__YUKE_WEB__.base !== undefined) {
+    return `${window.__YUKE_WEB__.base}/files?p=${encodeURIComponent(String(filePath))}`;
+  }
   const normalized = String(filePath).replace(/\\/g, '/').replace(/^file:\/\/\//i, '');
   const driveMatch = normalized.match(/^([A-Za-z]):\/(.*)$/);
   if (driveMatch) {
@@ -1183,151 +1177,6 @@ const YK_COVERS = [
   'linear-gradient(135deg,#3B4A6B,#7EA8D8)',
   'linear-gradient(135deg,#155E75,#67E8F9)',
 ];
-/**
- * F4：课程素材上传器（建课弹窗用）
- *   - 老师在建课时就把课标/人培方案/进程表传进来，AI 据此定框架（而不是靠表单几十字推测）
- *   - 解析走已有 IPC：docx→readDocxContent / pdf→readPdfContent / pptx→readPptxContent / 纯文本直读
- *   - 每份带 kind 标注，落到 notebook.courseMaterials，schedule 生成时注入（后端通道已通）
- */
-function CourseMaterialUploader({ materials = [], onChange, hint, onAutofill, autofilling = false }) {
-  const [busy, setBusy] = React.useState(false);
-  const pick = async (e) => {
-    const files = Array.from(e.target.files || []);
-    e.target.value = '';
-    if (!files.length) return;
-    setBusy(true);
-    try {
-      const added = [];
-      for (const file of files) {
-        if (file.size > 20 * 1024 * 1024) { window.alert(`「${file.name}」超过 20MB，请先压缩或拆分`); continue; }
-        const ext = (file.name.split('.').pop() || '').toLowerCase();
-        let text = '';
-        try {
-          if (['txt', 'md', 'csv', 'json', 'html', 'htm', 'xml', 'log'].includes(ext)) {
-            text = await file.text();
-            if (ext === 'html' || ext === 'htm' || ext === 'xml') {
-              // 老师常把课表/总览存成网页（如「36次课标题总览.html」），去掉标签取正文
-              text = text
-                .replace(/<script[\s\S]*?<\/script>/gi, '')
-                .replace(/<style[\s\S]*?<\/style>/gi, '')
-                .replace(/<[^>]+>/g, ' ')
-                .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-                .replace(/&quot;/g, '"').replace(/&amp;/g, '&')
-                .replace(/[ \t]+/g, ' ')
-                .replace(/\s*\n\s*\n+/g, '\n')
-                .trim();
-            }
-          } else {
-            const base64 = await new Promise((res, rej) => {
-              const fr = new FileReader();
-              fr.onload = () => res(String(fr.result).split(',')[1] || '');
-              fr.onerror = rej;
-              fr.readAsDataURL(file);
-            });
-            const IMG = ['png', 'jpg', 'jpeg', 'webp'];
-            const call = ext === 'pdf' ? api?.readPdfContent
-              : ext === 'pptx' ? api?.readPptxContent
-              : ext === 'docx' ? api?.readDocxContent
-              // 2026-08-06 老师实测：课程结构明细表是 xlsx，此前白名单漏了
-              : (ext === 'xlsx' || ext === 'xls') ? api?.readXlsxContent
-              // 老师手上常有课表照片/截图，走视觉模型读成文字（比让老师重新录入省事）
-              : IMG.includes(ext) ? api?.readImageContent : null;
-            if (!call) {
-              window.alert(`不支持 .${ext}
-
-当前支持：
-· 文档：.docx / .pdf / .pptx
-· 表格：.xlsx / .xls / .csv
-· 文本：.txt / .md / .json / .html / .xml
-· 图片：.png / .jpg / .webp（AI 识别文字）
-
-（.doc / .ppt 老格式请先另存为 .docx / .pptx）`);
-              continue;
-            }
-            if (IMG.includes(ext)) {
-              // 图片走 AI 识别，慢一些，给个提示免得老师以为卡住
-              // eslint-disable-next-line no-console
-              console.log('[素材上传] 图片走视觉识别，约需 10-30 秒：', file.name);
-            }
-            // F4：课程标准类文件较长（老师真实文件 327KB PDF / 673KB docx），
-            //     用 maxChars 提高抽取上限，默认 5000 会把章节表截没
-            const r = await call({ base64, filename: file.name, maxChars: 60000 });
-            if (!r?.success) { window.alert(`「${file.name}」解析失败：${r?.error || '未知错误'}`); continue; }
-            text = String(r.data?.text || '');   // IPC 返回 { success, data:{ text, charCount, filename } }
-          }
-        } catch (err) {
-          window.alert(`「${file.name}」读取失败：${err?.message || err}`);
-          continue;
-        }
-        if (text.trim().length < 20) { window.alert(`「${file.name}」内容过少或无法提取文字（扫描件 PDF 需先 OCR）`); continue; }
-        // 按文件名猜类型，老师可改
-        const n = file.name;
-        const kind = /人才培养|培养方案/.test(n) ? '人才培养方案'
-          : /进程表|教学进程/.test(n) ? '专业教学进程表'
-          : /专业教学标准|^\d{6}/.test(n) ? '国家专业教学标准'
-          : /课程标准|课标/.test(n) ? '课程标准'
-          : /教材|目录/.test(n) ? '教材目录' : '课程标准';
-        added.push({
-          id: `m_${Date.now()}_${added.length}`,
-          fileName: file.name, kind, text,
-          chars: text.length, uploadedAt: new Date().toISOString(),
-        });
-      }
-      if (added.length) onChange([...(materials || []), ...added]);
-    } finally { setBusy(false); }
-  };
-  return (
-    <div style={{ marginTop: 8, padding: '10px 12px', border: '2px solid #0E7490', borderRadius: 8, background: '#ecfeff' }}>
-      <div style={{ fontWeight: 700, fontSize: 13, color: '#0E7490', marginBottom: 6 }}>
-        📎 上传课程文件（强烈建议）—— 有文件，AI 就不用猜
-      </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <label className="v2-btn v2-btn-primary" style={{ cursor: busy ? 'wait' : 'pointer', margin: 0, fontSize: 13 }}>
-          {busy ? '正在解析…' : '选择文件'}
-          {/* 2026-08-06 老师反馈「上传时还要选一下『全文件』」：
-              accept 白名单会让系统文件框默认只显示"自定义类型"，老师得手动切到"所有文件"才看得见自己的文件。
-              这里**不设 accept**，让文件框直接显示全部；格式校验放在选完之后做，不支持的会给出明确提示。
-              —— 校验不能省，但不该以"老师看不见自己的文件"为代价。 */}
-          <input type="file" multiple style={{ display: 'none' }} onChange={pick} disabled={busy} />
-        </label>
-        <span className="v2-hint" style={{ fontSize: 12 }}>{hint || '课程标准 / 人才培养方案 / 专业教学进程表 / 国家专业教学标准（.docx .pdf .pptx .txt）'}</span>
-      </div>
-      {(materials || []).length > 0 && (
-        <ul style={{ margin: '8px 0 0', paddingLeft: 0, listStyle: 'none' }}>
-          {materials.map((m) => (
-            <li key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '3px 0', fontSize: 12 }}>
-              <select
-                value={m.kind}
-                onChange={(ev) => onChange(materials.map((x) => (x.id === m.id ? { ...x, kind: ev.target.value } : x)))}
-                style={{ fontSize: 12, padding: '1px 4px' }}
-              >
-                {MATERIAL_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
-              </select>
-              <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={m.fileName}>{m.fileName}</span>
-              <span className="v2-hint" style={{ fontSize: 11 }}>{m.chars} 字</span>
-              <button className="yk-mini-btn" onClick={() => onChange(materials.filter((x) => x.id !== m.id))}>移除</button>
-            </li>
-          ))}
-          <li className="v2-hint" style={{ fontSize: 11, marginTop: 4, color: '#0369a1' }}>
-            ✅ 已上传 {materials.length} 份（共 {materials.reduce((a, b) => a + (b.chars || 0), 0)} 字）
-          </li>
-          {typeof onAutofill === 'function' ? (
-            <li style={{ marginTop: 8 }}>
-              {/* 2026-08-06 老师要求：以上传文件为主，AI 读完自动把下面栏目填上 */}
-              <button className="v2-btn v2-btn-primary" onClick={() => onAutofill(materials)} disabled={autofilling}>
-                {autofilling ? '⏳ AI 正在读取…' : '✨ 让 AI 读取并填表'}
-              </button>
-              <span className="v2-hint" style={{ marginLeft: 8, fontSize: 12 }}>
-                约 1-2 分钟。读到什么填什么，读不到的留空等你补。
-              </span>
-            </li>
-          ) : null}
-        </ul>
-      )}
-    </div>
-  );
-}
-
 // F1a 修复（2026-08-04 老师反馈「封面信息显示不完整」）：
 //   旧逻辑 name.replace(/[（(].*$/,'').slice(0,2) —— 《服装产品传播》被切成"《服"，书名号白占一个字。
 //   改为：先剥书名号/引号/括号等包裹符，再取前 4 字（CSS 会按长度自适应字号）。
@@ -1370,6 +1219,7 @@ function YkLogo({ size = 30, radius = 24, stroke = '#5BC5EE', badge = '#0F2A44' 
 
 // v4.5.0 开场屏 · 分场景（首次安装/更新后 = 完整 10s；日常 = 1.8s 快版；随时点击跳过）
 const YK_APP_VER = 'v' + __APP_VERSION__;
+const YK_BUILD = __BUILD_STAMP__;   // 构建时间戳，显示在版本号后面，用于确认跑的是不是新代码
 if (typeof document !== 'undefined') document.title = `驭课 Agent ${YK_APP_VER}`;
 function Splash({ onDone }) {
   const full = React.useMemo(() => {
@@ -1412,7 +1262,7 @@ function HomeView({ notebooks, onSelect, onCreateClick, onApiClick, onHelpClick 
       <div className="yk-home-top">
         <div className="brand">
           <YkLogo size={34} />
-          <h1>驭课 <span className="v2-title-agent">Agent</span> <span className="v2-title-version">{YK_APP_VER}</span></h1>
+          <h1>驭课 <span className="v2-title-agent">Agent</span> <span className="v2-title-version">{YK_APP_VER}</span> <span className="yk-build-stamp" title="本次构建时间——用于确认你打开的是不是最新代码">构建 {YK_BUILD}</span></h1>
         </div>
         <div className="v2-inline-actions">
           <button className="v2-btn v2-btn-secondary" onClick={onHelpClick} title="使用指南 / API 配置指南 / 常见问题">❓ 帮助</button>
@@ -1486,8 +1336,6 @@ export default function V2App() {
   const [createForm, setCreateForm] = useState(NOTEBOOK_FORM);
   const [showEditCtx, setShowEditCtx] = useState(false);     // 编辑现有笔记本富上下文
   const [editCtxForm, setEditCtxForm] = useState({});        // 正在编辑的笔记本上下文字段
-  const [researchBusy, setResearchBusy] = useState(false);
-  const [researchResult, setResearchResult] = useState(null);
   // P1.1d（2026-05-17）：Agent 自动模式已废，state 仅保留 stub 让 dead UI 引用不崩；ENABLE_AGENT_UI=false 永不渲染
   const [agentBusy] = useState(false);
   const [agentLog] = useState(null);
@@ -1652,14 +1500,12 @@ export default function V2App() {
         currentStage,
         unlockedStages,
         quality: stageRuntimeMeta[item.key]?.quality,
-        artifacts: stageArtifacts[item.key]
+        artifacts: stageArtifacts[item.key],
+        reportBlockers: workflowState?.reportBlockers,   // 2026-08-21 后端合同层算出的报告缺口
       })
     }))
-  ), [currentStage, unlockedStages, stageRuntimeMeta, stageArtifacts]);
+  ), [currentStage, unlockedStages, stageRuntimeMeta, stageArtifacts, workflowState?.reportBlockers]);
   const currentStageCard = stageCards.find((item) => item.key === currentStage) || stageCards[0];
-  const currentStageEvents = useMemo(() => (
-    arr(backendEvents).filter((item) => !item.stage || item.stage === currentStage).slice(0, 6)
-  ), [backendEvents, currentStage]);
 
   const frameworkJson = useMemo(() => buildFrameworkFromEditor(editorData, selectedNotebook), [editorData, selectedNotebook]);
   const frameworkPreview = useMemo(
@@ -1751,21 +1597,36 @@ export default function V2App() {
     const loadSeq = notebookLoadSeqRef.current + 1;
     notebookLoadSeqRef.current = loadSeq;
     const loadStartedAt = Date.now();
+    // 2026-08-10 延迟取证探针（老师反馈"延迟现象依然存在"）：逐个 IPC 记完成时刻 + 大 payload 记体积。
+    //   慢调用（>300ms）与总耗时（>500ms）打 [perf:ctx] 日志，老师贴终端输出即可定位卡顿源。
+    const perfT0 = performance.now();
+    const perfTimed = (name, p) => p.then((r) => {
+      const ms = Math.round(performance.now() - perfT0);
+      if (ms > 300) {
+        let kb = 0;
+        try { kb = Math.round(JSON.stringify(r?.data || '').length / 1024); } catch (_) { /* ignore */ }
+        console.log(`[perf:ctx] ${name} 完成于 +${ms}ms · payload≈${kb}KB`);
+      }
+      return r;
+    });
     const responses = await Promise.all([
-      api.getNotebookById(notebookId),
-      api.getWorkflowState(notebookId),
-      api.listResources({ notebookId }),
-      api.listBackendEvents ? api.listBackendEvents({ notebookId, limit: 24 }) : Promise.resolve({ success: true, data: [] }),
+      perfTimed('getNotebookById', api.getNotebookById(notebookId)),
+      perfTimed('getWorkflowState', api.getWorkflowState(notebookId)),
+      perfTimed('listResources', api.listResources({ notebookId })),
+      api.listBackendEvents ? perfTimed('listBackendEvents', api.listBackendEvents({ notebookId, limit: 24 })) : Promise.resolve({ success: true, data: [] }),
       Promise.resolve({ success: false, data: { frameworkRecord: null, modules: [], schedule: [] } }),  // P1.1d：getFrameworkStageDataV2 已下线
-      api.getLectureStageDataV2(notebookId),
-      api.getPptStageDataV2(notebookId),
-      api.getVideoStageDataV2(notebookId),  // legacy
+      perfTimed('getLectureStageDataV2', api.getLectureStageDataV2(notebookId)),
+      perfTimed('getPptStageDataV2', api.getPptStageDataV2(notebookId)),
+      perfTimed('getVideoStageDataV2', api.getVideoStageDataV2(notebookId)),  // legacy
       // Phase-9 4 个新阶段
-      api.getScheduleDataV2 ? api.getScheduleDataV2(notebookId) : Promise.resolve({ success: false }),
-      api.getDesignDataV2 ? api.getDesignDataV2(notebookId) : Promise.resolve({ success: false }),
-      api.getMicroVideoDataV2 ? api.getMicroVideoDataV2(notebookId) : Promise.resolve({ success: false }),
-      api.getReportDataV2 ? api.getReportDataV2(notebookId) : Promise.resolve({ success: false }),
+      api.getScheduleDataV2 ? perfTimed('getScheduleDataV2', api.getScheduleDataV2(notebookId)) : Promise.resolve({ success: false }),
+      api.getDesignDataV2 ? perfTimed('getDesignDataV2', api.getDesignDataV2(notebookId)) : Promise.resolve({ success: false }),
+      api.getMicroVideoDataV2 ? perfTimed('getMicroVideoDataV2', api.getMicroVideoDataV2(notebookId)) : Promise.resolve({ success: false }),
+      api.getReportDataV2 ? perfTimed('getReportDataV2', api.getReportDataV2(notebookId)) : Promise.resolve({ success: false }),
     ]);
+    if (performance.now() - perfT0 > 500) {
+      console.log(`[perf:ctx] loadNotebookContext 总耗时 ${Math.round(performance.now() - perfT0)}ms（notebook=${notebookId}）`);
+    }
     if (loadSeq !== notebookLoadSeqRef.current) return;
     const [notebookRes, workflowRes, resourceRes, eventsRes, frameworkRes, lectureRes, pptRes, videoRes,
       scheduleRes, designRes, microVideoRes, reportRes] = responses;
@@ -1775,6 +1636,8 @@ export default function V2App() {
     }
     const notebook = notebookRes.data;
     setSelectedNotebook(notebook);
+    // 侧栏列表同步刷新（否则备课空间改完学时，侧栏一直显示旧的"0 学时"）
+    setNotebooks((prev) => prev.map((item) => (item.id === notebook.id ? { ...item, ...notebook } : item)));
     setWorkflowState(
       workflowRes?.success
         ? workflowRes.data
@@ -1825,7 +1688,9 @@ export default function V2App() {
         courseName: notebook?.name || '课程'
       });
       // 确保 selectedPageId 指向实际存在的页面（dedup 后 id 可能已变更）
-      const savedSelectedId = data.pptData?.selectedPageId || '';
+      // 2026-08-10 老师反馈「单页生成配图后自动跳回第1页」：invalidate 重载用了库里的
+      //   selectedPageId 覆盖本地——老师正在看第9页却被拽回第1页。本地正在看的页优先。
+      const savedSelectedId = pptStateRef.current?.selectedPageId || data.pptData?.selectedPageId || '';
       const validSelectedId = normalizedPages.find((p) => p.id === savedSelectedId)?.id
         || normalizedPages[0]?.id || '';
       updateStageRuntimeMeta('ppt', data);
@@ -1840,6 +1705,11 @@ export default function V2App() {
         lessonList: Array.isArray(data.pptData?.lessonList) ? data.pptData.lessonList : [],
         // 2026-06-07：批量完成痕迹——已确认 PPT 的节次（来自 DB，重启可见），批量面板据此显示 ✓done
         confirmedPptLessonNumbers: Array.isArray(data.confirmedPptLessonNumbers) ? data.confirmedPptLessonNumbers : [],
+        // 2026-08-08 外部参考回读：本会话内存里已有就保留（可能含未保存的编辑），
+        //   否则用持久化副本——重启后确认过的参考不再清零
+        externalReferences: (prev.externalReferences || []).length
+          ? prev.externalReferences
+          : (Array.isArray(data.pptData?.externalReferences) ? data.pptData.externalReferences : []),
       }));
       setPptArtifacts(arr(data.pptData?.artifacts));
     }
@@ -1902,7 +1772,10 @@ export default function V2App() {
       const loadedHeader = loadedSchedule?.header || {};
       // 2026-05-15 v4.1.2：input 字段从 schedule.header 或 notebook prefill，避免老师看不到当前值
       //   优先级：已存在 schedule 的 header > notebook 上的字段 > 老默认值
-      const notebookForPrefill = selectedNotebookId ? notebooks.find((n) => n.id === selectedNotebookId) : null;
+      // 2026-08-08 老师反馈「备课空间填过的信息进度表还要重填」根因就在这一行：
+      //   原来读的是 notebooks **列表缓存**——老师在备课空间填完基本信息后列表没刷新，
+      //   预填拿到的还是建课时的空值（侧栏"0 学时"同病）。改用本次刚拉回的新鲜 notebook。
+      const notebookForPrefill = notebook;
       setScheduleState((prev) => ({
         ...prev,
         schedule: loadedSchedule,
@@ -1967,12 +1840,49 @@ export default function V2App() {
     // 切换笔记本时强制刷新状态栏，清除上一个笔记本的瞬态状态
     setAssistantStatus(`已加载《${notebook.name || '课程'}》，当前位于 ${STAGE_TITLE_MAP[workflowRes?.data?.currentStage || notebook.currentStage || 'schedule'] || '教学进度表'} 阶段。`);
     setLectureReview(null);
-    setResearchResult(null);
-    setResearchBusy(false);
     // P1.1d 删除：setAgentLog 已下线（Agent 模式废弃）
     setReferenceContext(''); // 清除上一个课程的参考资料
     // P1.1d 删除（2026-05-17）：Agent 暂停状态加载已下线
   };
+
+  // ══════════════════════════════════════════════════════════════════════
+  // 2026-08-10 Sprint C2（审计 G-2）：失效事件订阅——"延迟性"家族的机制级解药。
+  //   主进程每次重要变更（确认/生成/解锁/归档）广播 v2:invalidate，这里统一防抖重载。
+  //   此前每个面板各自揣缓存：教学设计确认了 10 份，课件阶段看不见，回切一下才出现。
+  //   守则：① 只认当前选中课程的事件；② 1.2s 防抖（批量确认会喷一串事件）；
+  //   ③ 忙时/正在输入时顺延（不打断生成、不清掉老师敲了一半的字）。
+  // ══════════════════════════════════════════════════════════════════════
+  const invalidateTimerRef = useRef(null);
+  const selectedNotebookIdRef = useRef(null);
+  useEffect(() => { selectedNotebookIdRef.current = selectedNotebookId; }, [selectedNotebookId]);
+  const invalidateBusyRef = useRef(false);
+  useEffect(() => {
+    invalidateBusyRef.current = Boolean(busyKey) || Boolean(batchProgress?.running);
+  }, [busyKey, batchProgress]);
+  useEffect(() => {
+    if (!isDesktop || typeof api?.onInvalidate !== 'function') return undefined;
+    const schedule = (delay) => {
+      if (invalidateTimerRef.current) clearTimeout(invalidateTimerRef.current);
+      invalidateTimerRef.current = setTimeout(() => {
+        invalidateTimerRef.current = null;
+        const nid = selectedNotebookIdRef.current;
+        if (!nid) return;
+        if (invalidateBusyRef.current) { schedule(2000); return; }
+        const el = document.activeElement;
+        if (el && /INPUT|TEXTAREA/.test(el.tagName || '')) { schedule(3000); return; }
+        loadNotebookContext(nid).catch(() => { /* 重载失败下次事件再来 */ });
+      }, delay);
+    };
+    const off = api.onInvalidate((evt) => {
+      if (!evt || Number(evt.notebookId) !== Number(selectedNotebookIdRef.current)) return;
+      schedule(1200);
+    });
+    return () => {
+      if (typeof off === 'function') off();
+      if (invalidateTimerRef.current) clearTimeout(invalidateTimerRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isDesktop]);
 
   useEffect(() => {
     if (!isDesktop) return;
@@ -2029,7 +1939,9 @@ export default function V2App() {
   //   v4.1.x 兼容：同时加载已确认 lecture 列表（lecture-fallback 流程）
   useEffect(() => {
     if (!selectedNotebookId) return;
-    if (currentStage !== 'ppt') return;
+    // 2026-08-18 老师反馈「微课没有每节课的链接」：confirmedDesigns 是微课按节生成的
+    //   节清单数据源，但只在 ppt 阶段加载——直接进 video 阶段清单为空，按节入口全灭。
+    if (currentStage !== 'ppt' && currentStage !== 'video') return;
 
     const loaders = [];
     if (typeof api.listConfirmedDesignsV2 === 'function') {
@@ -2084,6 +1996,45 @@ export default function V2App() {
     }
     setWorkflowState(response.data);
     setAssistantStatus(`已切换到 ${STAGES.find((item) => item.key === stage)?.title || stage} 阶段。`);
+    await loadNotebookContext(selectedNotebookId);
+  };
+
+  // 2026-08-08：批量确认后跳下一环节的**唯一实现**（design/ppt 等复核面板共用）。
+  //   不走 selectStage——它的本地 unlockedStages 守卫是旧状态，会静默拦下刚在服务端
+  //   解锁的阶段；这里直接调 IPC，以服务端 validateStageTransition 为准。
+  const goNextStage = async (stageKey) => {
+    if (!selectedNotebookId) return;
+    const r = await api.setWorkflowStage({ notebookId: selectedNotebookId, stage: stageKey });
+    if (!r?.success) {
+      // 2026-08-21 老师「是不是该提醒哪个环节需要去修复」：后端合同报错是内部格式
+      //   （"阶段 report 尚未满足前置产物：homework/homework_set"）。翻译成人话 + 一键带过去，
+      //   修完回来再点同一个按钮即可进入目标环节。
+      const m = String(r?.error || '').match(/前置产物[:：]\s*([a-z_]+)\//);
+      const blockKey = m && m[1];
+      const blockTitle = blockKey ? (STAGE_TITLE_MAP[blockKey] || blockKey) : '';
+      const targetTitle = STAGE_TITLE_MAP[stageKey] || stageKey;
+      if (blockKey && STAGES.some((x) => x.key === blockKey)) {
+        const go = window.confirm(
+          `进入「${targetTitle}」还差一步：「${blockTitle}」环节还有未确认的产物。\n\n` +
+          `现在去 ${blockTitle} 环节 → ②批量复核 → 点「全部确认」，确认后回来再点「进入下一环节」即可。\n\n现在就去？`
+        );
+        if (go) {
+          const r2 = await api.setWorkflowStage({ notebookId: selectedNotebookId, stage: blockKey });
+          if (r2?.success) {
+            setWorkflowState(r2.data);
+            setAssistantStatus(`已切到「${blockTitle}」——在②批量复核点「全部确认」，然后回「${targetTitle}」的入口再点一次即可。`);
+            await loadNotebookContext(selectedNotebookId);
+          } else {
+            window.alert(`切换到「${blockTitle}」失败：${r2?.error || '未知'}`);
+          }
+        }
+        return;
+      }
+      window.alert(`进入下一环节失败：${r?.error || '未知'}`);
+      return;
+    }
+    setWorkflowState(r.data);
+    setAssistantStatus(`批量确认完成，已进入 ${STAGES.find((x) => x.key === stageKey)?.title || stageKey} 阶段。`);
     await loadNotebookContext(selectedNotebookId);
   };
 
@@ -2272,7 +2223,7 @@ export default function V2App() {
 
   const persistLectureState = async (nextState, confirm = false) => {
     const method = confirm ? api.confirmLectureStageV2 : api.saveLectureStageV2;
-    const response = await method({ notebookId: selectedNotebookId, ...nextState });
+    const response = await method({ ...nextState, notebookId: selectedNotebookId });
     if (!response?.success) {
       // Phase-7.7 B16（2026-04-29）：confirm 被 quality 拒收时，给老师明确的三条出路指引。
       // 严格按 H10：不引入 force_accept，但提供可操作的解决路径，避免老师卡死。
@@ -2491,7 +2442,7 @@ export default function V2App() {
         courseName: selectedNotebook?.name || '课程'
       })
     };
-    const response = await api.savePptStageV2({ notebookId: selectedNotebookId, ...normalizedState });
+    const response = await api.savePptStageV2({ ...normalizedState, notebookId: selectedNotebookId });
     if (!response?.success) {
       window.alert(`保存 PPT 阶段失败：${response?.error || '未知错误'}`);
       return false;
@@ -2551,6 +2502,16 @@ export default function V2App() {
   const handleBatchGeneratePptLesson = async (lesson) => {
     try {
       const ln = Number(lesson?.lessonNumber);
+      // 2026-08-12 第2批（老师拍板）：「其他学校参考」模式门槛——三类参考各确认 1 份才放行批量
+      if ((pptStateRef.current.styleMode || 'gnfz') === 'reference') {
+        const _refs = arr(pptStateRef.current.externalReferences);
+        const _has = (p) => _refs.some((r) => r.confirmed && (r.purpose || 'content') === p);
+        const _missing = [['style', '风格参考'], ['content', '内容素材'], ['imageStyle', '配图风格']]
+          .filter(([p]) => !_has(p)).map(([, n]) => n);
+        if (_missing.length) {
+          return { ok: false, error: `「其他学校参考」模式需先确认：${_missing.join('、')}（参考借鉴区上传→解读→确认为正式参考）` };
+        }
+      }
       const design = (pptStateRef.current.confirmedDesigns || []).find((d) => Number(d.lessonNumber) === ln);
       if (!design) return { ok: false, error: `第${ln}节无已确认教学设计` };
       const planRes = await api.generatePptPlanV2({
@@ -2564,10 +2525,25 @@ export default function V2App() {
         templateKey: pptStateRef.current.templateKey || 'magazine_editorial',
         mainAccentColor: pptStateRef.current.mainAccentColor || '',
         imageStylePreset: pptStateRef.current.imageStylePreset || 'flat',
-        externalReferences: pptStateRef.current.externalReferences || [],
+        // 2026-08-08 版式模式：广纺织标准模式下风格参考不注入（与单节生成同规则）
+        externalReferences: (pptStateRef.current.externalReferences || [])
+          .filter((r) => (pptStateRef.current.styleMode || 'gnfz') === 'reference' || r.purpose !== 'style'),
       });
       if (!planRes?.success) return { ok: false, error: planRes?.error || '大纲生成失败' };
-      const pages = arr(planRes.data?.pages?.length ? planRes.data.pages : planRes.data?.pptPages);
+      // 2026-08-08 自修复（老师实测第3节因 P5/P6 缺插图提示词连败两次）：
+      //   AI 偶发漏写 imagePrompt 是已知习性，导出/配图链路本来就用确定性补写兜底，
+      //   批量路径却让整节反复重试失败。这里先补齐再确认，同一实现不双标。
+      const pages = normalizePptPagesWithPrompts(
+        arr(planRes.data?.pages?.length ? planRes.data.pages : planRes.data?.pptPages),
+        {
+          template: PPT_TEMPLATE_PRESETS[pptStateRef.current.templateKey] || currentTemplate,
+          courseName: selectedNotebook?.name || '课程',
+        }
+      ).map((p) => ({
+        ...p,
+        // 2026-08-14 按节导出根修：批量路径同样生成即打节次标签
+        _lessonNumber: Number(design.lessonNumber) || Number(p._lessonNumber) || 0,
+      }));
       const confirmRes = await api.confirmPptStageV2({
         notebookId: selectedNotebookId,
         pptPages: pages,
@@ -2641,10 +2617,11 @@ export default function V2App() {
         mainAccentColor: pptState.mainAccentColor || '',
         imageStylePreset: pptState.imageStylePreset || 'flat',
         // v4.3.3 D3（2026-05-18）：拆 styleReferences vs contentReferences
-        styleReferences: (pptState.externalReferences || []).filter(r => (r.purpose || 'content') === 'style'),
+        // 2026-08-08 版式模式（老师拍板）：广纺织标准模式下风格参考不参与生成
+        styleReferences: (pptState.externalReferences || []).filter(r => (r.purpose || 'content') === 'style' && (pptState.styleMode || 'gnfz') === 'reference'),
         contentReferences: (pptState.externalReferences || []).filter(r => (r.purpose || 'content') === 'content'),
         // 兼容老调用方
-        externalReferences: pptState.externalReferences || [],
+        externalReferences: (pptState.externalReferences || []).filter(r => (pptState.styleMode || 'gnfz') === 'reference' || r.purpose !== 'style'),
       });
       if (!response?.success) {
         setAssistantStatus(`AI 页面规划失败：${response?.error || '未知错误'}`);
@@ -2653,7 +2630,13 @@ export default function V2App() {
       }
       const { pages: rawPages, pageCount, mainAccentColor, lessonContext } = response.data;
       // 客户端再次去重，防止服务端极端情况下仍有重复 id
-      const pages = deduplicatePptPageIds(rawPages);
+      // 2026-08-14 按节导出根修（老师实测：文件名"第4节"内容却61页）：刚生成的新页没有
+      //   _lessonNumber 标签→按节过滤命中0→静默回退整课导出。生成写回即打标，前端现势
+      //   数据永远带节次身份，不再依赖"重新加载才补标"。
+      const pages = deduplicatePptPageIds(rawPages).map((p) => ({
+        ...p,
+        _lessonNumber: Number(lessonContext?.lessonNumber) || Number(p._lessonNumber) || 0,
+      }));
       const nextState = {
         ...pptState,
         pptPages: pages,
@@ -2663,6 +2646,9 @@ export default function V2App() {
         notebookId: selectedNotebookId,
         // 2026-05-16 v4.1.4 真 P2：记录这套 PPT 是为哪节课生成的
         lessonContext: lessonContext || null,
+        // 2026-08-16 交付前根治（老师实测：生成第4节后面包屑仍"第10节"，导出按错节查门禁）：
+        //   生成成功即同步视图节次——视图、内容、导出三者永远指同一节
+        viewLessonNumber: Number(lessonContext?.lessonNumber) || null,
         targetLessonId: lessonContext?.lessonId || pptState.targetLessonId || null,
         pptOutline: buildPptTextFramework({
           courseName: selectedNotebook?.name || '课程',
@@ -2710,6 +2696,10 @@ export default function V2App() {
         templateKey: pptState.templateKey,
         courseName: selectedNotebook?.name || '课程',
         page: normalizedPage,
+        // 2026-08-10 老师反馈「表格页编辑了提示词但生成不出新配图」：单页按钮 = 老师显式动作，
+        //   带此标志让后端尊重框里的提示词走文生图（即使本页是 diagram 内容图）。
+        //   批量/pipeline 路径不带标志，diagram 页仍走代码渲染防中文乱码——两不误。
+        respectImagePrompt: true,
         // 2026-06 配图借鉴：老师确认的「配图风格参考」directive 整门课统一注入
         globalImageStyle: (arr(pptStateRef.current?.externalReferences).find((r) => (r.purpose === 'imageStyle') && r.confirmed)?.imageStyleDirective) || ''
       });
@@ -2729,7 +2719,12 @@ export default function V2App() {
       pptStateRef.current = nextState;
       setPptVersions(arr(response.data?.versions));
       await savePptStage(nextState);
-      setAssistantStatus('配图已生成，正在合成完整 Slide…');
+      // 2026-08-11 参考回执：本次生成用了哪张参考图，直接亮出来（不再靠看图猜）
+      const refUsed = response.data?.referenceUsed;
+      const refMsg = refUsed?.scope === 'page' ? `（参考：本页 ${refUsed.name}）`
+        : refUsed?.scope === 'global' ? `（参考：整门课 ${refUsed.name}）`
+        : '（未使用参考图——纯文生图）';
+      setAssistantStatus(`配图已生成${refMsg}，正在合成完整 Slide…`);
 
       // 自动 Canvas 合成
       const template = PPT_TEMPLATE_PRESETS[pptState.templateKey] || PPT_TEMPLATE_PRESETS.pro_minimalist;
@@ -2748,6 +2743,43 @@ export default function V2App() {
       } else {
         setAssistantStatus('当前页候选图已生成，并写回页级数据。');
       }
+    } finally {
+      setBusyKey('');
+    }
+  };
+
+  // ── 2026-08-12 重新合成（老师反馈"渐变遮罩没生效"根治）────────────────────
+  //   合成 slide 是"烘焙缓存"：渲染画法（渐变遮罩等）更新后，旧合成 PNG 不会自己重画，
+  //   且导出 PPTX 时合成图优先——必须重新合成才能吃到新版式。
+  //   本函数不重新生成配图（图还在），只用最新画法把"面板+文字+图"重画一遍。
+  const handleRecomposePages = async (scope) => {
+    const latest = pptStateRef.current;
+    const template = PPT_TEMPLATE_PRESETS[latest.templateKey] || PPT_TEMPLATE_PRESETS.pro_minimalist;
+    const targets = arr(latest.pptPages).filter((p) => (
+      (scope === 'current' ? p.id === latest.selectedPageId : true) && (p.imagePath || p.imageUrl)
+    ));
+    if (!targets.length) { setAssistantStatus('没有可重新合成的页（该范围内还没有配图）'); return; }
+    setBusyKey('ppt-recompose');
+    try {
+      let done = 0;
+      let next = latest;
+      for (const pg of targets) {
+        try {
+          const cp = await compositePageSlide(pg, template, selectedNotebookId, api);
+          if (cp) {
+            next = {
+              ...next,
+              pptPages: next.pptPages.map((item) => (item.id === pg.id ? { ...item, compositeImagePath: cp } : item)),
+            };
+            done++;
+          }
+        } catch (e) { console.warn('[recompose] 第' + (pg.pageNumber || '?') + '页合成失败：', e.message); }
+        setAssistantStatus(`🔄 正在按最新版式重新合成 ${done}/${targets.length}…`);
+      }
+      setPptState(next);
+      pptStateRef.current = next;
+      await savePptStage(next);
+      setAssistantStatus(`✅ 已按最新版式重新合成 ${done}/${targets.length} 页（渐变遮罩已应用；导出 PPT 也会用新图）`);
     } finally {
       setBusyKey('');
     }
@@ -2820,16 +2852,34 @@ export default function V2App() {
 
   // ── 方向三：Step 3 — 批量生成所有配图（携带风格锚点） ─────────────────────
 
-  const handleBatchGenerateImages = async () => {
+  const handleBatchGenerateImages = async (opts = {}) => {
     if (!selectedNotebookId) return;
     const allPages = arr(pptStateRef.current.pptPages);
     const coverPage = allPages.find((p) => p.pageType === '封面') || allPages[0];
-    // 生成所有「需要配图」的页面（含已有图片的页面，换模板后需全部重新生成）
-    const pagesToGenerate = allPages.filter((p) => p.needImage);
+    // 2026-08-08 方案A（老师拍板）：配图放在内容复核定稿后按节做——支持只配当前节，
+    //   动手前给成本预估（9 节全量 ≈ 上百张图、20-30 分钟，不该无预告地开跑）。
+    const lessonFilter = Number(opts.lessonNumber) || 0;
+    // 2026-08-20 老师反馈「9节课要一节一节点配图」：补缺模式——只给还没有图的页生成，
+    //   已配图的节/页跳过（不重烧已花的生图钱）。全部节一键补缺 = 批量文本后的标准第二步。
+    const skipExisting = Boolean(opts.skipExisting);
+    const pagesToGenerate = allPages.filter((p) => p.needImage
+      && (!lessonFilter || Number(p._lessonNumber) === lessonFilter)
+      && (!skipExisting || !String(p.imagePath || p.imageUrl || '').trim()));
     if (pagesToGenerate.length === 0) {
-      window.alert('当前没有任何页面标记为「需要配图」。');
+      window.alert(skipExisting
+        ? '全部节的「需要配图」页面都已有图——没有缺图页，无需补缺。'
+        : (lessonFilter ? `第${lessonFilter}节没有标记「需要配图」的页面。` : '当前没有任何页面标记为「需要配图」。'));
       return;
     }
+    const n = pagesToGenerate.length;
+    const lnSet = [...new Set(pagesToGenerate.map((p) => Number(p._lessonNumber) || 0).filter(Boolean))].sort((a, b) => a - b);
+    if (!window.confirm(
+      (skipExisting
+        ? `全部节补缺配图：${lnSet.length ? `第 ${lnSet.join('、')} 节` : '全部'}共 ${n} 张缺图页（已配图的页不动）`
+        : `${lessonFilter ? `第${lessonFilter}节` : `全部节`}共 ${n} 张配图待生成`)
+      + `，每张约 15-30 秒，预计 ${Math.max(1, Math.ceil(n * 0.3))}-${Math.ceil(n * 0.6)} 分钟。\n\n`
+      + '建议内容复核定稿后再配图（之后改稿会浪费已生成的图）。\n开始？'
+    )) return;
     setBatchProgress({ current: 0, total: pagesToGenerate.length, running: true });
     setAssistantStatus(`批量配图开始，共 ${pagesToGenerate.length} 页，请勿关闭窗口…`);
 
@@ -2841,7 +2891,7 @@ export default function V2App() {
     for (let i = 0; i < pagesToGenerate.length; i++) {
       const page = pagesToGenerate[i];
       setBatchProgress({ current: i + 1, total: pagesToGenerate.length, running: true });
-      setAssistantStatus(`批量配图中 ${i + 1}/${pagesToGenerate.length}：${page.title || `第${page.pageNumber}页`}…`);
+      setAssistantStatus(`批量配图中 ${i + 1}/${pagesToGenerate.length}：${Number(page._lessonNumber) ? `第${page._lessonNumber}节·` : ''}${page.title || `第${page.pageNumber}页`}…`);
       try {
         // 2026-05-16 v4.1.4 Q2-①：不再清空 AI imagePrompt
         //   旧逻辑因"AI prompt 含标题文字可能被烧进图"一刀切清空，
@@ -2872,7 +2922,8 @@ export default function V2App() {
         console.log(`[batch-image] P${page.pageNumber} prompt=`, normalizedPage.imagePrompt);
         console.log(`[batch-image] P${page.pageNumber} prompt 含"视觉概念引导":`, /本页视觉概念引导/.test(normalizedPage.imagePrompt || ''));
         console.log(`[batch-image] P${page.pageNumber} prompt 含本页标题语义:`, (normalizedPage.imagePrompt || '').includes(String(page.title || '').slice(0, 8)));
-        const response = await api.generatePptPageCandidatesV2({
+        // 2026-08-22 老师「第9节配图只生成了 1 张就停了」：生图 API 限流/网络抖动时退避重试 3 次，不让一节整体断掉
+        const callImage = () => api.generatePptPageCandidatesV2({
           notebookId: selectedNotebookId,
           templateKey: pptState.templateKey,
           courseName: selectedNotebook?.name || '课程',
@@ -2880,6 +2931,16 @@ export default function V2App() {
           // 2026-06 配图借鉴：批量配图统一注入老师确认的「配图风格参考」
           globalImageStyle: (arr(pptStateRef.current?.externalReferences).find((r) => (r.purpose === 'imageStyle') && r.confirmed)?.imageStyleDirective) || ''
         });
+        const RETRYABLE = /限流|429|rate|too many|quota|并发|超时|timeout|ECONNRESET|fetch failed|network|503|502/i;
+        let response = null;
+        for (let attempt = 0; attempt < 4; attempt++) {
+          try { response = await callImage(); } catch (e) { response = { success: false, error: e.message }; }
+          if (response?.success || !RETRYABLE.test(String(response?.error || '')) || attempt === 3) break;
+          const waitS = [5, 15, 30][attempt];
+          setAssistantStatus(`批量配图中 ${i + 1}/${pagesToGenerate.length}：第${page._lessonNumber || '?'}节 P${page.pageNumber} 遇到限流/网络问题，${waitS}s 后第 ${attempt + 2} 次重试…`);
+          console.warn(`[batch-image] P${page.pageNumber} 可重试错误：${response?.error}，${waitS}s 后重试`);
+          await new Promise((r) => setTimeout(r, waitS * 1000));
+        }
         if (!response?.success) {
           console.warn(`[batch] P${page.pageNumber} 生成失败：${response?.error}`);
           failedList.push({ page: page.pageNumber, error: response?.error || '未知' });
@@ -2925,10 +2986,31 @@ export default function V2App() {
       window.alert(`批量配图全部失败！\n\n共 ${pagesToGenerate.length} 页，0 成功。\n\n前 3 条失败原因：\n${sample}\n\n常见原因：\n1. API key/endpoint 未配置（右上 API 配置）\n2. 网络/AI 服务问题\n3. imagePrompt 为空\n\n按 F12 看 DevTools console 完整堆栈`);
     } else if (failedList.length > 0) {
       setAssistantStatus(`⚠ 批量配图：${succeededCount}/${pagesToGenerate.length} 成功，${failedList.length} 失败`);
+      // 2026-08-22：失败不能只躺在状态栏——按节汇总弹出来，并指路"全部节补缺配图"只重做失败页
+      const byLesson = {};
+      failedList.forEach((f) => { const pg = pagesToGenerate.find((p) => p.pageNumber === f.page) || {}; const ln = Number(pg._lessonNumber) || 0; (byLesson[ln] = byLesson[ln] || []).push(`P${f.page}：${String(f.error || '').slice(0, 60)}`); });
+      const lines = Object.keys(byLesson).sort((x, y) => Number(x) - Number(y)).map((ln) => `第${ln}节 ${byLesson[ln].length} 页失败：\n  ${byLesson[ln].slice(0, 4).join('\n  ')}${byLesson[ln].length > 4 ? '\n  …' : ''}`);
+      window.alert(`批量配图：${succeededCount}/${pagesToGenerate.length} 成功，${failedList.length} 页失败。\n\n${lines.join('\n')}\n\n处理：稍后点「全部节补缺配图」——只重做没图的页，已配图的页不动、不重复花钱。`);
     } else {
       setAssistantStatus(`🎉 批量配图完成！${succeededCount}/${pagesToGenerate.length} 页全部成功`);
     }
   };
+
+  // 2026-08-22 老师「第9节配图生成到 P1 就停了」：时间线与"批量进行中被 Ctrl+R 刷新/关窗"吻合（渲染层循环一刷新就静默死掉，
+  //   没有任何提示）。批量进行中拦一次刷新/关闭并说明；10 秒内再按一次才放行（不把老师锁死）。
+  const unloadArmedRef = useRef(0);
+  useEffect(() => {
+    if (!batchProgress.running) { window.onbeforeunload = null; return undefined; }
+    window.onbeforeunload = (e) => {
+      const now = Date.now();
+      if (now - unloadArmedRef.current < 10000) return undefined;   // 10 秒内第二次：放行
+      unloadArmedRef.current = now;
+      setAssistantStatus(`⚠ 批量配图进行中（${batchProgress.current}/${batchProgress.total}）——刷新/关闭会让剩余页静默中断。已拦下这一次；确要中止请在 10 秒内再按一次。`);
+      e.preventDefault(); e.returnValue = '';
+      return '';
+    };
+    return () => { window.onbeforeunload = null; };
+  }, [batchProgress.running, batchProgress.current, batchProgress.total]);
 
   const handleRollbackPptVersion = async (version) => {
     if (!selectedNotebookId || !currentPptPage) return;
@@ -2964,20 +3046,69 @@ export default function V2App() {
     }
     setBusyKey('ppt-confirm');
     try {
+      // 2026-08-17 与导出同源（老师实测：确认落错节导致后续导出报"尚未确认"）：
+      //   确认目标节以**当前打开的页所属节**为最高优先，视图/上下文残留值不再骗确认
+      const _cSelPage = (latest.pptPages || []).find((p) => p.id === latest.selectedPageId);
+      const _cSelLn = Number(_cSelPage?._lessonNumber) || 0;
+      const _cDesign = _cSelLn
+        ? arr(latest.confirmedDesigns).find((d) => Number(d.lessonNumber) === _cSelLn)
+        : null;
+      const effectiveLessonContext = _cSelLn
+        ? {
+            lessonId: latest.lessonContext?.lessonId || null,
+            lessonNumber: _cSelLn,
+            topic: _cDesign?.topic || latest.lessonContext?.topic || '',
+            totalHours: _cDesign?.totalHours || latest.lessonContext?.totalHours || 0,
+          }
+        : (latest.lessonContext || null);
       const normalizedState = {
         ...latest,
+        lessonContext: effectiveLessonContext,
         pptPages: normalizePptPagesWithPrompts(latest.pptPages, {
           template: currentTemplate,
           courseName: selectedNotebook?.name || '课程'
         })
       };
-      const response = await api.confirmPptStageV2({ notebookId: selectedNotebookId, ...normalizedState });
+      const response = await api.confirmPptStageV2({ ...normalizedState, notebookId: selectedNotebookId });
       if (!response?.success) {
         window.alert(`确认 PPT 阶段失败：${response?.error || '未知错误'}`);
         return;
       }
       await loadNotebookContext(selectedNotebookId);
-      setAssistantStatus('PPT 阶段已确认，视频提示词阶段已解锁。');
+      // 2026-08-12 老师拍板（工作流问7/问8）：确认本节后自动跳到下一个未确认节；
+      //   全部节确认完 → 完成提示（归档位置 + 指引进入课堂讲稿）
+      const latest2 = pptStateRef.current;
+      const designs2 = arr(latest2.confirmedDesigns);
+      // 2026-08-16 与导出同源：当前节以页面标签为准（单一节标签），视图/上下文只做回退
+      const _curTagLns = [...new Set(arr(latest2.pptPages).map((p) => Number(p._lessonNumber)).filter(Boolean))];
+      const curLn2 = (_curTagLns.length === 1 ? _curTagLns[0] : 0)
+        || Number(latest2.lessonContext?.lessonNumber) || Number(latest2.viewLessonNumber) || 0;
+      const confirmedLns2 = [...new Set([...arr(latest2.confirmedPptLessonNumbers).map(Number), curLn2])];
+      // 2026-08-14 修「自动跳进空房间」：老师被跳到未生成课件的第5节（P1/0 空视图）。
+      //   自动跳只跳"已生成课件且未确认"的节；全生成节都确认了就走完成提示。
+      const genLns2 = new Set(arr(latest2.pptPages).map((p) => Number(p._lessonNumber)).filter(Boolean));
+      const nextDesign = designs2.find((d) => !confirmedLns2.includes(Number(d.lessonNumber))
+        && (genLns2.size === 0 || genLns2.has(Number(d.lessonNumber))));
+      if (nextDesign) {
+        setPptState((prev) => ({
+          ...prev,
+          targetDesignId: nextDesign.designId,
+          viewLessonNumber: nextDesign.lessonNumber,
+          lessonContext: {
+            lessonNumber: nextDesign.lessonNumber,
+            topic: nextDesign.topic || '',
+            totalHours: nextDesign.totalHours || 0,
+          },
+        }));
+        setAssistantStatus(`✅ 第 ${curLn2} 节已确认归档 → 已自动切到下一节：第 ${nextDesign.lessonNumber} 节·${nextDesign.topic || ''}（配图/精修后点「确认 PPT」继续推进）。`);
+      } else if (designs2.length > 0) {
+        const remainingNotGen2 = designs2.filter((d) => !confirmedLns2.includes(Number(d.lessonNumber))).length;
+        setAssistantStatus(remainingNotGen2 > 0
+          ? `✅ 已生成的节全部确认完毕；还有 ${remainingNotGen2} 节设计未做课件（想做去①批量生成），也可直接点右下角进入课堂讲稿。`
+          : `🎉 全部 ${designs2.length} 节课件已确认，成品已归档到课程库「03-教学课件」。可点右下角「下一阶段：课堂讲稿」继续。`);
+      } else {
+        setAssistantStatus('✅ 本节课件已确认，成品已自动归档到课程库「03-教学课件」。');
+      }
     } finally {
       setBusyKey('');
     }
@@ -2992,23 +3123,40 @@ export default function V2App() {
       courseName: selectedNotebook?.name || '课程'
     });
     const stateToExport = { ...latestPptState, pptPages: latestPages };
+    // 2026-08-14 老师反馈「导出延迟特别厉害，存盘框一直不弹」：导出前置链瘦身——
+    //   旧链 = 保存 + 确认整套（重活，还触发 invalidate 全量重载堵住 IPC 队列）+ 聚合 + 质检，
+    //   存盘框排在四步重活之后。导出只需"现势落库"，确认有自己的独立按钮，砍掉。
+    setAssistantStatus('📥 正在准备导出（保存 + 质检），存盘对话框马上弹出…');
     // 先保存
     const saveOk = await savePptStage(stateToExport);
     if (!saveOk) return;
-    // 再确认
-    await api.confirmPptStageV2({ notebookId: selectedNotebookId, ...stateToExport }).catch(() => {});
     // 诊断日志：导出时每页的图片路径
     console.log('[PPT导出] 各页imagePath:');
     (stateToExport.pptPages || []).forEach((p, i) => {
       console.log(`  P${i + 1} [${p.pageType}] imagePath=${p.imagePath ? p.imagePath.slice(-50) : '(空)'}`);
     });
     // 最后导出
+    // 2026-08-16 交付前根治：导出节次以**眼前页面的真实标签**为单一真相源——
+    //   视图残留值（viewLessonNumber）曾指向老师上次待的节，导致"导第4节按第10节查门禁"。
+    //   当前载入页全部同属一节 → 导该节；混合多节（聚合视图）→ 整课导出；无标签才回退视图值。
+    // 2026-08-17 老师实测（确认后导出仍被拦）：聚合视图下精修某页时，"本节"必须以
+    //   **当前打开的页属于哪节**为最高优先——这是精修语境下唯一不会骗人的来源。
+    const _selPage = (stateToExport.pptPages || []).find((p) => p.id === latestPptState.selectedPageId);
+    const _selLn = Number(_selPage?._lessonNumber) || 0;
+    const _tagLns = [...new Set(
+      (stateToExport.pptPages || []).map((p) => Number(p._lessonNumber)).filter(Boolean)
+    )];
+    const _exportLn = _selLn
+      || (_tagLns.length === 1 ? _tagLns[0] : 0)
+      || (_tagLns.length > 1 ? 0 : (Number(latestPptState.viewLessonNumber)
+        || Number(latestPptState.lessonContext?.lessonNumber) || 0));
     const response = await api.exportCoursePpt({
       notebookId: selectedNotebookId,
       templateKey: stateToExport.templateKey,
       lectureScript: lectureState.finalScript,
       pptOutline: stateToExport.pptOutline,
       pptPages: stateToExport.pptPages,
+      exportLessonNumber: _exportLn,
       templateBackground: null
     });
     if (!response?.success) {
@@ -3020,7 +3168,7 @@ export default function V2App() {
   };
 
   const saveVideoStage = async (nextState) => {
-    const response = await api.saveVideoStageV2({ notebookId: selectedNotebookId, ...nextState });
+    const response = await api.saveVideoStageV2({ ...nextState, notebookId: selectedNotebookId });
     if (!response?.success) {
       window.alert(`保存视频阶段失败：${response?.error || '未知错误'}`);
       return false;
@@ -3108,6 +3256,13 @@ export default function V2App() {
         confirmed: false,
         fabricationAudit: audit,
         anchorCheck: res.data.anchorCheck || null,   // 2026-08-05 篇名溯源校验
+        // 2026-08-06 硬门槛：课次标题改写 / 表头反编造清洗 / 是否可一键重排
+        contentCheck: res.data.contentCheck || null,
+        headerWarnings: res.data.headerWarnings || [],
+        anchorBlocking: !!res.data.anchorBlocking,
+        anchorRepairable: !!res.data.anchorRepairable,
+        materialTableApplied: res.data.materialTableApplied || null,
+        noMaterials: !!res.data.noMaterials,
       }));
       // 2026-05-15 v4.1.4 bug fix：先 loadNotebookContext 再 setAssistantStatus，
       //   否则 loadNotebookContext 末尾的"已加载《...》"会覆盖"生成成功"提示
@@ -3178,13 +3333,58 @@ export default function V2App() {
       setAssistantStatus('进度表已保存（已规范化字段）。');
     }
   };
+  // 2026-08-06 硬门槛配套：按老师原始素材重排课次标题/篇名。确定性替换，不调 AI、不花 token。
+  const handleRepairScheduleAnchoring = async () => {
+    if (!selectedNotebookId || !scheduleState.artifactId) return;
+    setAssistantStatus('正在按你的原始素材重排课次标题…');
+    const res = await api.repairScheduleAnchoringV2({
+      notebookId: selectedNotebookId, artifactId: scheduleState.artifactId,
+    });
+    if (!res?.success) { window.alert(`重排失败：${res?.error || '未知'}`); setAssistantStatus('重排失败'); return; }
+    const sch = res.data.schedule;
+    const cc = res.data.contentCheck || null;
+    const ac = res.data.anchorCheck || null;
+    setScheduleState((prev) => ({
+      ...prev,
+      schedule: sch,
+      jsonText: JSON.stringify(sch, null, 2),
+      contentCheck: cc,
+      anchorCheck: ac,
+      // 重排后重新判定是否还卡着门槛——不自说自话"已修好"，以复查结果为准
+      anchorBlocking: !!((cc?.checked && cc.rewritten?.length) || (ac?.checked && ac.unverified?.length)),
+      dirty: false,
+    }));
+    const r = res.data.report || {};
+    setAssistantStatus(
+      `✅ 已按素材重排：课次标题 ${r.lessonsFixed || 0} 条、篇章归属 ${r.chaptersFixed || 0} 条` +
+      (r.unmatched?.length ? `；素材里没找到第 ${r.unmatched.join('/')} 次课的标题，保持原样请手改` : '')
+    );
+    // 素材内部冲突（如两份文件对同一篇叫法不同）必须让老师看见并自己定夺，不能系统替他选
+    if (r.planWarnings?.length) window.alert(`⚠ 篇章信息需要你核对：\n\n${r.planWarnings.join('\n\n')}`);
+  };
   const handleConfirmSchedule = async () => {
     if (!selectedNotebookId || !scheduleState.artifactId) return;
     const res = await api.confirmScheduleV2({ notebookId: selectedNotebookId, artifactId: scheduleState.artifactId });
     if (!res?.success) { window.alert(`确认失败：${res?.error || '未知'}`); return; }
     setScheduleState((prev) => ({ ...prev, confirmed: true }));
-    setAssistantStatus('进度表已确认，教学设计阶段已解锁。');
-    await loadNotebookContext(selectedNotebookId);
+    // 2026-08-06 老师反馈：「教学进度表状态完成，但是没有自动切换到教学设计环节」。
+    //   后端已在 confirm 时重算并持久化 unlockedStages（原来只有注释、没人调用）；
+    //   这里拿回最新解锁列表立刻生效，再自动切到教学设计——确认的本意就是"我要往下走"，
+    //   让老师自己再去点一次卡片是多余动作。
+    if (res.data?.workflowState) setWorkflowState(res.data.workflowState);
+    const unlocked = arr(res.data?.unlockedStages);
+    if (!unlocked.length || unlocked.includes('design')) {
+      // 不能走 selectStage：它的守卫 `unlockedStages.includes(stage)` 读的是**本次渲染闭包里**
+      //   的旧值，刚解锁的 design 还没进去，会被自己挡回来（典型 stale closure）。
+      //   这里直接调 IPC，用后端刚算出来的解锁结果为准。
+      const sw = await api.setWorkflowStage({ notebookId: selectedNotebookId, stage: 'design' });
+      if (sw?.success) setWorkflowState(sw.data);
+      await loadNotebookContext(selectedNotebookId);
+      setAssistantStatus('✅ 进度表已确认，已进入「教学设计」阶段。');
+    } else {
+      await loadNotebookContext(selectedNotebookId);
+      setAssistantStatus('进度表已确认，但教学设计仍未解锁——请把上方提示的问题处理完再试。');
+    }
   };
   const handleExportScheduleWord = async () => {
     if (!selectedNotebookId) return;
@@ -3192,6 +3392,7 @@ export default function V2App() {
     const res = await api.exportScheduleWordV2({ notebookId: selectedNotebookId });
     if (res?.cancelled) { setAssistantStatus('已取消导出。'); return; }
     if (!res?.success) { window.alert(`导出失败：${res?.error || '未知'}`); setAssistantStatus('导出失败'); return; }
+    if (res?.data?.renamed) window.alert(`⚠️ ${res.data.renamed}`);   // 2026-08-22 目标被 Word 占用 → 已另存
     setAssistantStatus(`✅ 已导出：${res.data?.filePath || ''}`);
     await loadNotebookContext(selectedNotebookId);
   };
@@ -3232,6 +3433,9 @@ export default function V2App() {
       }));
       // 状态消息在 loadNotebookContext 之后设置，否则被它的"已加载《...》"覆盖
       setAssistantStatus(`✅ 第 ${lm.lessonNumber} 节教学设计已生成（${(d?.objective || '').length} 字目标 · ${(d?.inClass?.phases || []).length} 段教学法）`);
+      // 2026-08-06：把产物直接回传给调用方。批量链路要立刻拿它去生成信息图，
+      //   不能等 setDesignState 生效——批量是循环，闭包里读到的永远是上一轮的旧值。
+      return { ok: true, design: d, artifactId: res.data.artifactId, lessonMeta: res.data.lessonMeta || null };
     } finally { setBusyKey(''); }
   };
 
@@ -3313,6 +3517,51 @@ export default function V2App() {
    *   而是直接从进度表行构造 lessonForm 传给 handleGenerateDesign —— 后者已支持传参。
    *   否则批量会把 23 节全写进同一节，或串号。
    */
+  /**
+   * buildLessonInfographicContent — 由一份 design 产物拼出"本节视角"信息图的数据文本。
+   *
+   * 2026-08-06 抽取：原逻辑内联在单节信息图按钮里、且只读 designState.design。
+   *   批量需要用**刚拿到的那份** design 构造，否则循环里每节都读到上一节的状态。
+   *   两处共用同一份实现，避免"改一处忘另一处"（Phase-9 经验 1：同名副本多处定义）。
+   */
+  const buildLessonInfographicContent = (d) => {
+    const obj = d?.teachingObjectives || {};
+    const phases = d?.inClass?.phases || [];
+    const methods = d?.teachingMethods || [];
+    const lm = d?.lessonMeta || {};
+    return [
+      '课程数据 · 本节信息',
+      `课次：第 ${lm.lessonNumber || '?'} 节`,
+      `主题：${lm.topic || '未命名'}`,
+      `章节：${lm.chapter || '—'}`,
+      `周次：${lm.weekRange || '—'}`,
+      `学时：${lm.totalHours || 0} 学时（理论 ${lm.theoryHours || 0} + 实践 ${lm.practiceHours || 0}）`,
+      '',
+      '【教学目标 · 三类】',
+      `知识目标：${(obj.knowledge || []).join('；') || '—'}`,
+      `技能目标：${(obj.skill || []).join('；') || '—'}`,
+      `素养目标：${(obj.emotion || []).join('；') || '—'}`,
+      '',
+      '【重难点】',
+      `重点：${(d?.keyPoints || []).join('；') || '—'}`,
+      `难点：${(d?.difficulties || []).join('；') || '—'}`,
+      '',
+      '【教学方法】（每条务必带 desc 说明，避免只剩标题）',
+      ...methods.slice(0, 6).map((m, i) => {
+        const parts = [`${i + 1}. ${m.name}`];
+        if (m.applicable) parts.push(`适用：${m.applicable}`);
+        if (m.desc) parts.push(`说明：${m.desc}`);
+        return `  ${parts.join('；')}`;
+      }),
+      '',
+      '【5 段法流程】',
+      ...phases.map((p, i) => `  第${i + 1}段 ${p.phase} · ${p.duration || '—'}`),
+      '',
+      '【思政元素】',
+      (d?.ideologicalElements || []).join('；') || '—',
+    ].filter(Boolean).join(String.fromCharCode(10));
+  };
+
   const generateOneDesign = async (lesson) => {
     try {
       const rows = Array.isArray(scheduleState?.schedule?.schedule) ? scheduleState.schedule.schedule : [];
@@ -3330,7 +3579,40 @@ export default function V2App() {
         practiceHours: hours - Math.round((hours / 2) * 2) / 2,
       };
       if (!lessonForm.topic) return { ok: false, error: `第 ${lesson.lessonNumber} 次课缺主题` };
-      await handleGenerateDesign(lessonForm);
+      const r = await handleGenerateDesign(lessonForm);
+      if (!r?.ok || !r.design) return { ok: false, error: `第 ${lesson.lessonNumber} 次课教学设计生成失败` };
+
+      // ══════════════════════════════════════════════════════════════════
+      // 2026-08-06 老师原话：「我要跑的肯定是批量的合成完信息图的文件」。
+      //   此前批量只产文档、不产信息图 → 导出的 Word 一张图都没有，
+      //   老师要测的"合成后的整体质量"根本无从测起。这里把信息图串进批量链路。
+      //   两条纪律：
+      //     ① 用 handleGenerateDesign **回传的** design 构造内容，不读 designState —
+      //        批量是循环，闭包里的 state 永远慢一拍，读它会把 36 节画成同一张图；
+      //     ② 图失败不阻断本节——文档已经产出来了，图可以事后在复核面板单独补。
+      // ══════════════════════════════════════════════════════════════════
+      if (batchInfographic) {
+        try {
+          const ig = await api.generateStageInfographicV2({
+            notebookId: selectedNotebookId,
+            stage: 'design',
+            topic: `${selectedNotebook?.name || '本课程'}-第${lessonForm.lessonNumber}节·${lessonForm.topic}`,
+            content: buildLessonInfographicContent(r.design),
+            layout: batchInfographicLayout,
+            visualStyle: 'professional',
+            width: 1000,
+            height: 1400,
+            sourceDesignArtifactId: r.artifactId || null,
+            sourceLessonNumber: lessonForm.lessonNumber,
+            sourceLessonTopic: lessonForm.topic,
+          });
+          if (!ig?.success) {
+            return { ok: true, warn: `第 ${lesson.lessonNumber} 节信息图失败：${ig?.error || '未知'}（文档已生成，可在复核面板单独补图）` };
+          }
+        } catch (e) {
+          return { ok: true, warn: `第 ${lesson.lessonNumber} 节信息图异常：${e?.message || e}（文档已生成）` };
+        }
+      }
       return { ok: true };
     } catch (e) {
       return { ok: false, error: e?.message || String(e) };
@@ -3658,13 +3940,24 @@ export default function V2App() {
   // C-3：微课视频
   const handleGenerateMicroVideo = async () => {
     if (!selectedNotebookId) return;
+    // 2026-08-18 按节铁律：微课方案默认挂节生成（本节讲什么，视频就讲什么）。
+    //   选了目标节 → 传 lessonNumber（后端按节取本节课件做骨架）+ 主题空时用该节主题；
+    //   没选节又没填主题 → 拦停指路，不再默默生成一个无节次的"整门课"方案。
+    const tLn = Number(microVideoState.targetLessonNumber) || null;
+    const tLesson = tLn ? microVideoBatchLessons.find((l) => Number(l.lessonNumber) === tLn) : null;
+    const topic = (microVideoState.videoTopic || '').trim() || tLesson?.topic || '';
+    if (!tLn && !topic) {
+      window.alert('请先在「目标节」下拉选择本方案对应的节次（推荐），或填写自由视频主题。');
+      return;
+    }
     setBusyKey('video:generate');
-    setAssistantStatus('正在生成微课视频整套方案...');
+    setAssistantStatus(tLn ? `正在按第 ${tLn} 节内容生成微课视频整套方案...` : '正在生成微课视频整套方案...');
     try {
       const res = await api.generateMicroVideoV2({
         notebookId: selectedNotebookId,
         courseName: selectedNotebook?.name || '',
-        videoTopic: microVideoState.videoTopic,
+        videoTopic: topic,
+        ...(tLn ? { lessonNumber: tLn } : {}),
       });
       if (!res?.success) { window.alert(`生成失败：${res?.error || '未知'}`); return; }
       const mv = res.data.microVideo;
@@ -3674,6 +3967,32 @@ export default function V2App() {
       }));
       setAssistantStatus('微课视频方案已生成。');
       await loadNotebookContext(selectedNotebookId);
+    } finally { setBusyKey(''); }
+  };
+  // 2026-08-18 老师反馈「应该有AI助手进行讨论修改」：一句话指令 → AI patch 方案 → 就地更新（未保存态）
+  const handleMicroVideoChatPatch = async () => {
+    const instruction = (microVideoState.chatInstruction || '').trim();
+    const current = microVideoState.microVideo;
+    if (!instruction || !current) return;
+    setBusyKey('video:chatPatch');
+    setAssistantStatus('AI 正在按你的指令修改方案...');
+    try {
+      const res = await api.microVideoChatPatchV2({
+        notebookId: selectedNotebookId,
+        instruction,
+        currentPlan: current,
+      });
+      if (!res?.success) { window.alert(`修改失败：${res?.error || '未知'}`); return; }
+      const mv = res.data.microVideo;
+      setMicroVideoState((prev) => ({
+        ...prev,
+        microVideo: mv,
+        jsonText: JSON.stringify(mv, null, 2),
+        chatInstruction: '',
+        chatReceipt: `✅ 已按「${instruction}」修改：分镜 ${res.data.beforeShots}→${res.data.afterShots} 个，总时长 ${res.data.afterDuration}s。当前是未保存的修改稿——满意就点「保存」，不满意继续说指令。`,
+        confirmed: false,
+      }));
+      setAssistantStatus('方案已按指令修改（未保存）。');
     } finally { setBusyKey(''); }
   };
   const handleSaveMicroVideo = async (state) => {
@@ -3755,7 +4074,7 @@ export default function V2App() {
   const handleGenerateReport = async () => {
     if (!selectedNotebookId) return;
     setBusyKey('report:generate');
-    setAssistantStatus('正在汇总前 5 阶段产物，生成实施报告...');
+    setAssistantStatus('正在汇总上游全部环节产物 + 课程成果档案，生成实施报告 2.0...');
     try {
       const res = await api.generateReportV2({
         notebookId: selectedNotebookId,
@@ -3891,183 +4210,34 @@ export default function V2App() {
     setAssistantStatus('课程上下文已更新（表头信息已同步到当前进度表，下次生成将使用新信息）。');
   };
 
-  /**
-   * 让 AI 读上传的文件，回填建课表单（2026-08-06 老师需求）
-   *
-   * 老师原话：「以上传文件为主，根据上传文件的内容自动匹配填写各个栏目，空白处可以手动填写」
-   *
-   * 两条原则：
-   *   ① **只填空白，不覆盖**——老师已经手输的内容永远优先，AI 不许改；
-   *   ② **读不到就不填**——后端只返回素材里真实读到的字段，这里也不做任何兜底（H14）。
-   */
-  const [autofilling, setAutofilling] = useState(false);
-  // 2026-08-06 老师反馈「回填后表格不能编辑」：
-  //   此前把整份语境档案塞进 createForm（next._pendingContext = …）。
-  //   表单状态里混入非表单对象，每次敲键都要整体展开一遍大对象，
-  //   且 payload 会把它一并发给 IPC。**表单状态只放表单字段**，档案单独存。
-  const [pendingContext, setPendingContext] = useState(null);
-  const applyAutofillFromMaterials = async (materials) => {
-    if (typeof api?.previewCourseInfoV2 !== 'function') return;
-    const list = Array.isArray(materials) ? materials : [];
-    if (!list.length) { window.alert('请先上传课程文件'); return; }
-    setAutofilling(true);
-    setAssistantStatus('AI 正在读取你的课程文件…');
-    try {
-      const r = await api.previewCourseInfoV2({ materials: list });
-      if (!r?.success) { window.alert(`读取失败：${r?.error || '未知'}`); return; }
-      const form = r.data.form || {};
-      const applied = [];
-      const skipped = [];
-      setCreateForm((prev) => {
-        const next = { ...prev };
-        Object.entries(form).forEach(([k, v]) => {
-          const cur = String(prev[k] ?? '').trim();
-          if (cur) { skipped.push(k); return; }      // 老师填过的不动
-          next[k] = v;
-          applied.push(k);
-        });
-        return next;
-      });
-      // 档案单独存（不进表单状态），建课后可直接落库省一次 AI 调用
-      setPendingContext(r.data._context || null);
-      const chapters = r.data.chapters || [];
-      const unres = r.data.unresolved || [];
-      const NL = String.fromCharCode(10);
-      const msgLines = [
-        'AI 读完了你的文件。',
-        '',
-        `✅ 已自动填入 ${applied.length} 项` + (skipped.length ? `（${skipped.length} 项你已填过，未覆盖）` : ''),
-      ];
-      if (chapters.length) {
-        msgLines.push(`📚 读到 ${chapters.length} 个章节：`
-          + chapters.map((c) => c.title || c.no).filter(Boolean).slice(0, 6).join('、'));
-      }
-      if (unres.length) {
-        msgLines.push('', '📝 这些素材里没写，需要你手填：');
-        unres.forEach((u) => msgLines.push('· ' + (u.askTeacher || u.field)));
-      } else {
-        msgLines.push('', '素材信息比较完整。');
-      }
-      msgLines.push('', '请核对下面各栏，空白处补齐后即可生成教学进度表。');
-      window.alert(msgLines.join(NL));
-      setAssistantStatus(`AI 已回填 ${applied.length} 项，请核对`);
-    } catch (e) {
-      window.alert(`读取异常：${e?.message || e}`);
-    } finally { setAutofilling(false); }
-  };
+  // 2026-08-06：批量是否顺带出信息图（老师"我要跑的肯定是合成完信息图的文件"→ 默认开）
+  const [batchInfographic, setBatchInfographic] = useState(true);
+  // 2026-08-07 收敛：刘老师拍板的五段法标准版是本节视角唯一版式
+  const [batchInfographicLayout, setBatchInfographicLayout] = useState('design_lesson_v5');
 
   const createNotebook = async () => {
-    const payload = {
-      ...createForm,
-      name: String(createForm.name || '').trim(),
-      teacher: String(createForm.teacher || '').trim(),
-      className: String(createForm.className || '').trim(),
-      hoursPerSession: Number(createForm.hoursPerSession) || 0,
-      minutesPerHour: Number(createForm.minutesPerHour) || 0,   // P2（2026-05-17）：透传
-    };
-    // 2026-05-15 P2-1 + v4.1.4：必填校验
-    if (!payload.name) {
-      window.alert('请填写【课程名称】。');
-      return;
-    }
-    if (!payload.teacher) {
-      window.alert('⚠ 请填写【任课教师】。\n\n如果不填，AI 生成进度表时可能编造虚构姓名（如"张静"）。');
-      return;
-    }
-    if (!payload.className) {
-      window.alert('⚠ 请填写【授课班级】。\n\n如果不填，AI 生成进度表时可能编造虚构班级（如"23 服装陈列 1 班"）。');
-      return;
-    }
-    if (!payload.hoursPerSession || payload.hoursPerSession <= 0) {
-      window.alert(
-        '⚠ 请填写【每次课学时数】。\n\n' +
-        '例：1 学时/次（单节排课）\n' +
-        '    2 学时/次（双节连排，最常见）\n' +
-        '    4 学时/次（大段连排）\n\n' +
-        '这个值决定进度表共生成几次课。不填则无法生成进度表。'
-      );
-      return;
-    }
-    // P2（2026-05-17）：minutesPerHour 必填校验
-    if (!payload.minutesPerHour || payload.minutesPerHour <= 0) {
-      window.alert(
-        '⚠ 请填写【每学时分钟数】（按你所在学校的实际标准）。\n\n' +
-        '常见：\n' +
-        '    40 分钟/学时（部分中职/中小学）\n' +
-        '    45 分钟/学时（多数中职/高中/大学）\n' +
-        '    50 分钟/学时（部分高校）\n\n' +
-        '所有教学设计/讲稿/视频时长都按此换算，不填则无法生成。'
-      );
-      return;
-    }
+    // 2026-08-08 快建：只验课程名。教师/班级/学时等必填校验已移到进度表生成处
+    //   （数据在哪一步被用，就在哪一步拦）——建课不再是一堵表单墙。
+    const payload = { ...createForm, name: String(createForm.name || '').trim() };
+    if (!payload.name) { window.alert('请填写课程名称'); return; }
     const response = await api.createNotebook(payload);
     if (!response?.success) {
-      window.alert(`创建笔记本失败：${response?.error || '未知错误'}`);
+      window.alert(`创建课程失败：${response?.error || '未知错误'}`);
       return;
     }
     setShowCreate(false);
     setCreateForm(NOTEBOOK_FORM);
-    setResearchResult(null);
-    // D4 修复（2026-07-13 v4.5.0 版本测试）：创建后工作区仍停留在上一门课。
-    //   双保险：id 强转 Number（防 string/number 严格比较落空）+ 显式重载上下文（幂等），
-    //   不再只依赖 selectedNotebookId 变更的 effect。
-    const nextId = await loadNotebookList(Number(response.data?.id) || null);
-    if (nextId) {
-      setSelectedNotebookId(nextId);
-      await loadNotebookContext(nextId);
+    const newId = Number(response.data?.id);
+    if (Number.isFinite(newId) && newId > 0) {
+      // 先把阶段落库再加载上下文——顺序反了会有竞态：loadNotebookContext 里的
+      //   workflow:getState 读到建课默认的 schedule，晚于 setStage 返回就把 material 盖掉
+      //   （verify:ui 真实复现过：创建后落在进度表页而不是备课空间）。
+      const sw = await api.setWorkflowStage({ notebookId: newId, stage: 'material' });
+      setSelectedNotebookId(newId);
+      await loadNotebookContext(newId);
+      if (sw?.success) setWorkflowState(sw.data);
+      setAssistantStatus('✅ 课程已创建 —— 把资料整个文件夹拖进来，AI 会自动分类并回填课程信息。');
     }
-  };
-
-  // AI 课程研究建议：根据当前表单信息生成软件/岗位/课程标准等参考
-  const generateResearch = async () => {
-    const name = String(createForm.name || '').trim();
-    if (!name) {
-      window.alert('请先填写课程名称，再获取 AI 建议。');
-      return;
-    }
-    setResearchBusy(true);
-    setResearchResult(null);
-    try {
-      const response = await api.generateNotebookResearch({
-        courseInfo: {
-          name,
-          courseCode: createForm.courseCode,
-          totalHours: createForm.totalHours,
-          theoryHours: createForm.theoryHours,
-          practiceHours: createForm.practiceHours,
-          grade: createForm.grade,
-          prerequisite: createForm.prerequisite,
-          description: createForm.description,
-          softwareTools: createForm.softwareTools,
-          jobTargets: createForm.jobTargets
-        },
-        autoSave: false  // 创建前不保存到 DB，等用户确认
-      });
-      if (!response?.success) {
-        window.alert(`AI 建议生成失败：${response?.error || '未知错误'}`);
-        return;
-      }
-      setResearchResult(response.data);
-    } finally {
-      setResearchBusy(false);
-    }
-  };
-
-  // 将 AI 建议一键填入表单
-  const applyResearchToForm = () => {
-    if (!researchResult) return;
-    setCreateForm((prev) => ({
-      ...prev,
-      softwareTools: prev.softwareTools || [
-        researchResult.softwareTools?.primary,
-        ...(researchResult.softwareTools?.secondary || [])
-      ].filter(Boolean).join('、'),
-      jobTargets: prev.jobTargets || (researchResult.jobTargets?.main || []).join('、'),
-      industryScenarios: prev.industryScenarios || researchResult.industryScenarios?.primary || '',
-      teachingMaterials: prev.teachingMaterials || researchResult.courseStandards?.national || '',
-      learnerProfile: prev.learnerProfile || researchResult.learnerProfile?.teachingSuggestion || ''
-    }));
-    setResearchResult(null);  // 填入后收起建议面板
   };
 
   const saveApiFormAction = async () => {
@@ -4125,7 +4295,7 @@ export default function V2App() {
           {/* v4.5.0 统一返回：二级页面（工作区）左上角「← 返回」回到课程首页 */}
           <button className="yk-back" onClick={() => setSelectedNotebookId(null)} title="返回我的课程首页">← 我的课程</button>
           <YkLogo size={30} />
-          <h1>驭课 <span className="v2-title-agent">Agent</span> <span className="v2-title-version">{YK_APP_VER}</span></h1>
+          <h1>驭课 <span className="v2-title-agent">Agent</span> <span className="v2-title-version">{YK_APP_VER}</span> <span className="yk-build-stamp" title="本次构建时间——用于确认你打开的是不是最新代码">构建 {YK_BUILD}</span></h1>
         </div>
         <div className="v2-topbar-actions">
           <button className="v2-btn v2-btn-secondary" onClick={() => setShowHelp(true)} title="使用指南 / API 配置指南 / 常见问题">❓ 帮助</button>
@@ -4140,6 +4310,24 @@ export default function V2App() {
         <HomeView notebooks={notebooks} onSelect={setSelectedNotebookId} onCreateClick={() => setShowCreate(true)} onApiClick={() => { loadApiForm(); setShowApi(true); }} onHelpClick={() => setShowHelp(true)} />
       ) : (
         <div className="v2-layout">
+          {/* 2026-08-08 老师反馈：「按已确认后要上翻到下一模块再点进去，操作不方便，
+              其他模块之间的衔接也存在这样的问题」——右下角常驻"下一阶段"快捷键，
+              只要下一阶段已解锁就显示，点一下直达，任何页面位置都不用翻。 */}
+          {(() => {
+            const i = STAGE_KEYS_V4.indexOf(currentStage);
+            const next = STAGE_KEYS_V4.slice(i + 1).find((s) => unlockedStages.includes(s));
+            if (!next) return null;
+            return (
+              <button
+                className="v2-btn v2-btn-primary"
+                onClick={() => selectStage(next)}
+                style={{ position: 'fixed', right: 24, bottom: 24, zIndex: 900, boxShadow: '0 4px 14px rgba(15,23,42,.3)' }}
+                title="下一阶段已解锁，点击直达（不用往上翻找模块）"
+              >
+                下一阶段：{STAGES.find((x) => x.key === next)?.title || next} →
+              </button>
+            );
+          })()}
           <aside className="v2-sidebar">
             <section className="v2-sidebar-section">
               <div className="v2-panel-head">
@@ -4342,200 +4530,17 @@ export default function V2App() {
               )}
             </section>
 
-            {/* ── 工作区双栏：运行时 + Agent 面板 ── */}
-            {/*
-             * Phase-9.5 决策（2026-05-11）：
-             * lecture 阶段也隐藏老 runtime 面板——v4.0.0 多节课模式下旧 validateLectureStage 用
-             * notebook.totalHours = 72 校验，会错误提示"72 学时建议 158400-216000 字"。
-             * 多节课的质量校验已由 reviewAndRevise（9 维度审核）+ retry-loop 各节独立处理。
-             * 仅 PPT 阶段保留旧 runtime（仍是整门课级别）。
-             */}
-            {(currentStage === 'ppt') ? (
-            <div className="v2-workspace-grid">
-              {/* P6（2026-05-18）：「阶段运行时」面板默认折叠 → 让主操作区直接在顶部
-                  原本它在顶部占大块空间，老师反馈"占位这么大"+"建议放下方"。
-                  改用 <details> 默认 closed，老师按需展开查看运行时诊断。 */}
-              <section className="v2-runtime-summary">
-                <details>
-                <summary style={{ cursor: 'pointer', padding: '8px 12px', listStyle: 'revert', fontSize: 13, color: '#475569' }}>
-                  📊 阶段运行时诊断（{arr(currentRuntimeMeta.quality?.errors).length} 阻塞 · {arr(currentRuntimeMeta.quality?.warnings).length} 提示 · 默认折叠，点开查看详情）
-                </summary>
-                <div className="v2-panel-head">
-                  <h3>阶段运行时</h3>
-                  <span className="v2-hint">{STAGES.find((item) => item.key === currentStage)?.title || currentStage}</span>
-                </div>
-                <div className="v2-runtime-banner">
-                  <div>
-                    <span className="v2-runtime-eyebrow">后端契约对齐</span>
-                    <strong>{currentStageCard?.state?.detail || '当前阶段可继续推进'}</strong>
-                  </div>
-                  <div className="v2-runtime-stats">
-                    <div>
-                      <b>{arr(currentRuntimeMeta.quality?.errors).length}</b>
-                      <span>阻塞</span>
-                    </div>
-                    <div>
-                      <b>{arr(currentRuntimeMeta.quality?.warnings).length}</b>
-                      <span>提示</span>
-                    </div>
-                    <div>
-                      <b>{arr(currentRuntimeMeta.operations).length}</b>
-                      <span>操作</span>
-                    </div>
-                  </div>
-                </div>
-                <div className="v2-runtime-grid">
-                  <div className="v2-runtime-card">
-                    <strong>质量检查</strong>
-                    <span>
-                      {currentRuntimeMeta.quality?.valid === false
-                        ? '存在阻断项'
-                        : (currentRuntimeMeta.quality?.reviewNeeded ? '可继续·有改进建议' : '可继续')}
-                    </span>
-                    {arr(currentRuntimeMeta.quality?.errors).length ? (
-                      <div className="v2-quality-block v2-quality-error">
-                        <span className="v2-quality-label">❌ 阻断问题（必须修复后才能继续）</span>
-                        <ul>
-                          {arr(currentRuntimeMeta.quality?.errors).map((item, index) => (
-                            <li key={`err-${index}`}>{item}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    ) : null}
-                    {arr(currentRuntimeMeta.quality?.warnings).length ? (
-                      <div className="v2-quality-block v2-quality-warn">
-                        <span className="v2-quality-label">⚠ 建议改进</span>
-                        <ul>
-                          {arr(currentRuntimeMeta.quality?.warnings).map((item, index) => (
-                            <li key={`warn-${index}`}>{item}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    ) : (arr(currentRuntimeMeta.quality?.errors).length === 0
-                        ? <p className="v2-hint">当前阶段没有额外提示。</p>
-                        : null)}
-                    {arr(currentRuntimeMeta.quality?.reviewReasons).length ? (
-                      <div className="v2-note-box">
-                        <strong>建议人工复核</strong>
-                        <ul>
-                          {arr(currentRuntimeMeta.quality?.reviewReasons).map((item, index) => <li key={`review-${index}`}>{item}</li>)}
-                        </ul>
-                      </div>
-                    ) : null}
-                  </div>
-                  <div className="v2-runtime-card">
-                    <div className="v2-runtime-card-head">
-                      <strong>最近操作</strong>
-                      <span>{arr(currentRuntimeMeta.operations).length ? '主进程回写' : '暂无'}</span>
-                    </div>
-                    {arr(currentRuntimeMeta.operations).length ? (
-                      <div className="v2-runtime-ops">
-                        {arr(currentRuntimeMeta.operations).slice(0, 5).map((item) => (
-                          <div key={item.id} className="v2-runtime-op">
-                            <b>{item.summary || item.action || '未命名操作'}</b>
-                            <span>{`${item.status || '-'} · ${dt(item.updatedAt || item.createdAt)}`}</span>
-                          </div>
-                        ))}
-                      </div>
-                    ) : <p className="v2-hint">当前阶段还没有操作记录。</p>}
-                  </div>
-                  <div className="v2-runtime-card">
-                    <div className="v2-runtime-card-head">
-                      <strong>后端事件流</strong>
-                      <span>{currentStageEvents.length ? '实时对齐' : '暂无'}</span>
-                    </div>
-                    {currentStageEvents.length ? (
-                      <div className="v2-runtime-ops">
-                        {currentStageEvents.map((item) => (
-                          <div key={item.id || `${item.type}-${item.createdAt}`} className="v2-runtime-op">
-                            <b>{formatEventLabel(item.type)}</b>
-                            <span>{`${dt(item.createdAt)} · ${item.stage ? (STAGE_TITLE_MAP[item.stage] || item.stage) : '系统级'}`}</span>
-                          </div>
-                        ))}
-                      </div>
-                    ) : <p className="v2-hint">当前阶段还没有事件回写。</p>}
-                  </div>
-                </div>
-                </details>
-              </section>
-
-              {/* 右栏：Agent 智能生成面板（A3：用 ENABLE_AGENT_UI 总开关包住，false 时隐藏整个面板）*/}
-              {ENABLE_AGENT_UI && (
-                <div className="v2-agent-panel">
-                  <div className="v2-agent-panel-head">
-                    <span className="v2-agent-panel-icon">🤖</span>
-                    <div>
-                      <div className="v2-agent-panel-title">Agent 智能生成</div>
-                      <div className="v2-agent-panel-sub">自动完成框架 + 讲稿 + PPT 的全流程生成</div>
-                    </div>
-                  </div>
-
-                  {/* 覆盖阶段 chips */}
-                  <div className="v2-agent-scope-row">
-                    <span className="v2-chip v2-chip-agent">📐 教学框架</span>
-                    <span className="v2-chip v2-chip-agent">📝 课程讲稿</span>
-                    <span className="v2-chip v2-chip-agent">🖼️ PPT 规划</span>
-                  </div>
-
-                  {/* 运行按钮：根据已 confirmed 阶段动态调整文案，让老师明白支持"续跑" */}
-                  <button
-                    className="v2-btn-agent v2-btn-agent-full"
-                    onClick={handleAgentRun}
-                    disabled={agentBusy || busy}
-                  >
-                    {agentBusy
-                      ? '⏳ 运行中，请稍候…'
-                      : (unlockedStages.length > 1
-                          ? `🔄 续跑剩余阶段（已完成 ${unlockedStages.length - 1}/3）`
-                          : '🚀 一键生成全部阶段')}
-                  </button>
-
-                  {/* B15：加说明文字，让老师明白 Agent 会自动跳过已确认的阶段 */}
-                  <p className="v2-field-note" style={{ marginTop: 6, fontSize: 12, color: '#666' }}>
-                    💡 Agent 会自动跳过已确认的阶段，从中断处继续。手工编辑后点【确认】即可加入"已完成"队列。
-                  </p>
-
-                  {/* 当前状态提示 */}
-                  {assistantStatus && (
-                    <div className="v2-agent-status-row">
-                      <span className="v2-agent-status-dot" />
-                      <span className="v2-agent-status-text">{assistantStatus}</span>
-                    </div>
-                  )}
-
-                  {/* Agent 执行日志 */}
-                  {agentLog && (
-                    <div className="v2-agent-log-wrap">
-                      <div className={`v2-agent-log-banner ${agentLog.status === 'success' ? 'ok' : agentLog.status === 'blocked' ? 'warn' : 'error'}`}>
-                        <span className="v2-agent-log-status">
-                          {agentLog.status === 'success' ? '✅ 成功' : agentLog.status === 'blocked' ? '⚠️ 阻塞' : '❌ 失败'}
-                        </span>
-                        <span className="v2-agent-log-summary">{agentLog.summary}</span>
-                      </div>
-                      <ol className="v2-agent-step-log">
-                        {(agentLog.stepLog || []).map((step, i) => (
-                          <li
-                            key={i}
-                            className={`v2-agent-step ${step.isBacktrack ? 'backtrack' : step.result === 'ok' ? 'ok' : step.result === 'error' ? 'error' : 'warn'}`}
-                          >
-                            {step.isBacktrack && <span>⤴ </span>}
-                            <span className="v2-agent-step-action">{step.action}</span>
-                            <span className="v2-agent-step-reason">{step.reason}</span>
-                            {step.qualityScore != null && (
-                              <span className="v2-agent-step-meta">Q{step.qualityScore}</span>
-                            )}
-                          </li>
-                        ))}
-                      </ol>
-                    </div>
-                  )}
-
-                  {!agentLog && !agentBusy && (
-                    <p className="v2-hint v2-agent-hint">点击上方按钮，Agent 将自动规划并依次完成各个生成阶段。</p>
-                  )}
-                </div>
-              )}
-            </div>
+            {/* 2026-08-10 老师拍板「页面很乱，这个质量面板有存在的必要吗」：
+                独立质量检查面板删除（原 C7 面板 + ENABLE_AGENT_UI=false 的死代码 Agent 双栏一并下线）——
+                "建议"类提示在 ② 批量复核 / 确认结果里已有唯一入口，不再重复出口；
+                仅保留"需处理"红条：这些项会拦住导出，必须把原因亮给老师。 */}
+            {currentStage === 'ppt' && arr(currentRuntimeMeta.quality?.errors).length > 0 ? (
+              <div style={{ margin: '10px 0', padding: '10px 14px', borderRadius: 8, background: '#FEF2F2', border: '1px solid #FCA5A5', color: '#991B1B', fontSize: 13 }}>
+                <strong>⛔ 有 {arr(currentRuntimeMeta.quality.errors).length} 个问题会拦住导出：</strong>
+                <ul style={{ margin: '6px 0 0 18px', lineHeight: 1.7 }}>
+                  {arr(currentRuntimeMeta.quality.errors).map((item, index) => <li key={`qe-${index}`}>{item}</li>)}
+                </ul>
+              </div>
             ) : null}
 
             {/* P1.1d 删除（2026-05-17）：currentStage === 'framework' 渲染段 → v3 framework 已下线
@@ -4555,6 +4560,8 @@ export default function V2App() {
                 artifacts={lectureArtifacts}
                 dt={dt}
                 shorten={shorten}
+                onArtifactsRefresh={() => loadNotebookContext(selectedNotebookId)}
+                onGoNextStage={goNextStage}
               />
             ) : null}
 
@@ -4577,6 +4584,7 @@ export default function V2App() {
                 handleConfirmPpt={handleConfirmPpt}
                 handleExportPpt={handleExportPpt}
                 handleGenerateCurrentPageCandidates={handleGenerateCurrentPageCandidates}
+                handleRecomposePages={handleRecomposePages}
                 handleRollbackPptVersion={handleRollbackPptVersion}
                 handleGenerateCoverImage={handleGenerateCoverImage}
                 coverImageBusy={coverImageBusy}
@@ -4587,6 +4595,7 @@ export default function V2App() {
                 onBatchGenerateLesson={handleBatchGeneratePptLesson}
                 onBatchPreviewLesson={handleBatchPreviewLesson}
                 onBatchPreviewAll={handleBatchPreviewAll}
+                onGoNextStage={goNextStage}
                 batchProgress={batchProgress}
                 artifacts={pptArtifacts}
                 dt={dt}
@@ -4600,18 +4609,22 @@ export default function V2App() {
             {/* v4.3.3 阶段 quiz：在线测验 */}
             {currentStage === 'quiz' ? (
               <QuizStage
+                onGoNextStage={goNextStage}
                 selectedNotebookId={selectedNotebookId}
                 api={api}
                 assistantStatus={assistantStatus}
                 setAssistantStatus={setAssistantStatus}
                 busy={busy}
                 onStageDataChanged={() => loadNotebookContext(selectedNotebookId)}
+                // 2026-08-10 Sprint C3：把"我在哪一节"跨阶段带过去（课件阶段的按节视图/节次上下文）
+                preferredLessonNumber={Number(pptState.viewLessonNumber) || Number(pptState.lessonContext?.lessonNumber) || 0}
               />
             ) : null}
 
             {/* v4.3.3 阶段 homework：课后作业 */}
             {currentStage === 'homework' ? (
               <HomeworkStage
+                onGoNextStage={goNextStage}
                 selectedNotebookId={selectedNotebookId}
                 api={api}
                 assistantStatus={assistantStatus}
@@ -4629,6 +4642,8 @@ export default function V2App() {
                 assistantStatus={assistantStatus}
                 busy={busy}
                 handleGenerateMicroVideo={handleGenerateMicroVideo}
+                handleMicroVideoChatPatch={handleMicroVideoChatPatch}
+                onGoNextStage={goNextStage}
                 handleSaveMicroVideo={handleSaveMicroVideo}
                 handleConfirmMicroVideo={handleConfirmMicroVideo}
                 handleOpenJimeng={handleOpenJimeng}
@@ -4651,7 +4666,9 @@ export default function V2App() {
                 assistantStatus={assistantStatus}
                 busy={busy}
                 courseName={selectedNotebook?.name}
-                onContextConfirmed={() => { try { loadNotebookContext(selectedNotebookId); } catch (_) { /* ignore */ } }}
+                // 2026-08-08 老师反馈：点「已确认」应直接进下一阶段，不要再上翻找模块。
+                //   selectStage 内部会重新加载上下文（进度表预填因此拿到刚确认的档案）。
+                onContextConfirmed={() => { try { selectStage('schedule'); } catch (_) { /* ignore */ } }}
               />
             ) : null}
 
@@ -4665,6 +4682,7 @@ export default function V2App() {
                 handleGenerateSchedule={handleGenerateSchedule}
                 handleSaveSchedule={handleSaveSchedule}
                 handleConfirmSchedule={handleConfirmSchedule}
+                handleRepairScheduleAnchoring={handleRepairScheduleAnchoring}
                 handleExportScheduleWord={handleExportScheduleWord}
                 artifacts={scheduleArtifacts}
                 dt={dt}
@@ -4693,12 +4711,17 @@ export default function V2App() {
                 onNewLesson={newDesignLesson}
                 onBatchGenerateLesson={generateOneDesign}
                 onRegenerateWithInstruction={regenerateDesignWithInstruction}
+                batchInfographic={batchInfographic}
+                batchInfographicLayout={batchInfographicLayout}
+                onChangeBatchInfographic={setBatchInfographic}
+                onChangeBatchInfographicLayout={setBatchInfographicLayout}
                 onDeleteLesson={deleteDesignLesson}
                 onRestoreLesson={restoreDesignLesson}
                 selectedNotebookId={selectedNotebookId}
                 courseTotalHours={selectedNotebook?.totalHours || 0}
                 totalAccumulatedHours={designAccumulatedHours}
                 totalDesignedHours={designDesignedHours}
+                onGoNextStage={goNextStage}
                 handleConfirmInfographic={async (artifactId) => {
                   const r = await api.confirmStageInfographicV2({ notebookId: selectedNotebookId, artifactId });
                   if (r?.success) {
@@ -4719,6 +4742,7 @@ export default function V2App() {
             {/* Phase-9：最终阶段 report */}
             {currentStage === 'report' ? (
               <ReportStage
+                selectedNotebookId={selectedNotebookId}
                 reportState={reportState}
                 setReportState={setReportState}
                 assistantStatus={assistantStatus}
@@ -4742,318 +4766,65 @@ export default function V2App() {
         <StageAssistant stage={assistantStage} onClose={() => setAssistantStage(null)} />
       ) : null}
 
-      {showCreate ? (
-        <div className="v2-modal-mask">
-          <div className="v2-modal">
+      {/* ══════════════════════════════════════════════════════════════════
+          2026-08-06 建课弹窗「打不了字」事故的根因修复。
+          老师连续 3 轮反馈"表格不能编辑"，我前两轮都修错了地方（查 readOnly、
+          换掉 type=number）。真实原因是**层级**：
+            · 本弹窗原来内联渲染在 V2App 的组件树里，mask 只有 z-index: 1000；
+            · 同一个应用里有三个 `position:fixed; inset:0` 的全屏层，
+              开场屏 .yk-splash = 9999、预览全屏 .v2-preview-fullscreen = 9999、
+              助手浮层 .v2-assistant-overlay = 10000；
+            · 其中任意一个还挂在树上（哪怕 opacity 已经是 0、肉眼看不见），
+              就整片盖在弹窗之上，把每一次点击都吃掉 → 老师的感受就是"填不进去"。
+          此前有人（我）在 `.v2-modal input` 上加了 `z-index: 3` 想救，
+          那是无效补丁：输入框在低层级的 stacking context 内部，抬多高都出不来。
+          根治 = ① 用 createPortal 把弹窗挂到 document.body（脱离一切父级层叠上下文）
+                 ② mask 提到 z-index 100000（高于上述所有全屏层）
+          排查方法记一下：在页面上对输入框中心点调 document.elementFromPoint(x, y)，
+          返回的不是这个 input 本身，就说明被别的元素盖住了——比看截图猜快一百倍。
+          ══════════════════════════════════════════════════════════════════ */}
+      {/* ══════════════════════════════════════════════════════════════════
+          2026-08-08 建课弹窗瘦身（老师拍板：「把新建课程这个模块删除掉，
+          全部在建课空间模块里一起体现」）。
+          原来这里是 360 行的巨型表单弹窗——上传、AI 填表、学校预设、16 个字段
+          全挤在一个要滚动的 modal 里，滚轮改值/整列压塌/alert 冻结/白名单丢素材
+          四类事故全发生在它身上。弹窗是坏容器，大工作流塞不进去。
+          现在：只填课程名 → 创建 → 直接进 ⓪ 教师备课空间，
+          上传/学校预设/基本信息/AI 回填全部在那里完成（页面而非弹窗，随时可改）。
+          必填校验从"卡建课"移到"卡进度表生成"——数据在哪一步被用，就在哪一步拦。
+          ══════════════════════════════════════════════════════════════════ */}
+      {showCreate ? createPortal((
+        <div className="v2-modal-mask v2-modal-mask--top">
+          <div className="v2-modal v2-modal--sm">
             <div className="v2-panel-head">
-              <div className="yk-head-left">
-                <button className="yk-back" onClick={() => setShowCreate(false)}>← 返回</button>
-                <h3>课程信息</h3>
-              </div>
+              <h3>新建课程</h3>
+              <button className="v2-btn v2-btn-xs" onClick={() => setShowCreate(false)}>关闭</button>
             </div>
-            {/* 2026-08-06 老师反馈：「这张表的使用性质发生变化，它应该是以上传文件为主，
-                根据上传文件的内容自动匹配填写各个栏目，空白处可以手动填写」
-                → 说明文字随之改写：从"先填表、AI 再识别"改为"先传文件、AI 回填、你只补空白"。
-                旧文案「完成填写后，AI 会…」暗示表格是主、文件是辅，与现在的产品逻辑相反。 */}
-            <div className="v2-status-box">
-              <span>怎么用</span>
-              <strong>
-                <span style={{ color: '#0369a1' }}>① 先上传课程文件</span>（课标 / 人才培养方案 / 专业教学进程表）
-                → <span style={{ color: '#0369a1' }}>② AI 自动读出</span>课程名、学时、章节、软件、岗位、场景等
-                → <span style={{ color: '#0369a1' }}>③ 你只补 AI 读不到的空白</span>
-                → <span style={{ color: '#0369a1' }}>④ 生成教学进度表</span>。
-                <br/>
-                后续 {STAGES.length} 个阶段都以这份信息为统一骨架。
-                <br/>
-                <span style={{ color: '#dc2626' }}>
-                  ⚠ AI 只用你文件里真实写着的内容。读不到的一律留空等你填，
-                  <b>绝不会替你猜一个看起来合理的值</b>（H14 反编造铁律）。
-                </span>
-              </strong>
-            </div>
-
-            {/* 2026-08-06 老师反馈「以上传文件为主」→ 上传区提到最前，成为第一步。
-                此前它夹在课程描述后面，视觉上像是补充材料；实际它才是整张表的数据来源。 */}
-            <div className="v2-section-divider"><span>① 上传课程文件（先做这一步）</span></div>
-            <CourseMaterialUploader
-              materials={createForm.courseMaterials}
-              onChange={(next) => setCreateForm((prev) => ({ ...prev, courseMaterials: next }))}
-              onAutofill={applyAutofillFromMaterials}
-              autofilling={autofilling}
-              hint="课程标准 / 人才培养方案 / 专业教学进程表 / 国家专业教学标准，可一次传多份。传完点「让 AI 读取并填表」，下面的栏目会自动填好，你只需补 AI 读不到的。"
+            {/* 快建：只填课程名，其余信息进入备课空间后再补（AI 会从你上传的文件回填大半） */}
+            <label className="v2-label">课程名称</label>
+            <input
+              autoFocus
+              value={createForm.name || ''}
+              placeholder="如：服装产品传播（也可以先随便起，进去后能改）"
+              onChange={(e) => setCreateForm((prev) => ({ ...prev, name: e.target.value }))}
+              onKeyDown={(e) => { if (e.key === 'Enter' && createForm.name?.trim()) createNotebook(); }}
             />
-
-            <div className="v2-section-divider"><span>② 课程基本信息（AI 已填的请核对，空白请补）</span></div>
-            <div className="v2-grid-two">
-              <div>
-                <label className="v2-label">
-                  课程名称 <span style={{ color: '#dc2626', fontWeight: 600 }}>*</span>
-                  <span className="v2-label-hint">如：服装产品传播</span>
-                </label>
-                <input
-                  value={createForm.name}
-                  onChange={(e) => setCreateForm((prev) => ({ ...prev, name: e.target.value }))}
-                  style={!createForm.name?.trim() ? { borderColor: '#fca5a5', background: '#fef2f2' } : {}}
-                />
-              </div>
-              <div>
-                {/* 2026-05-15 P2-1：标红必填，避免后续 AI 编"张静"等假名 */}
-                <label className="v2-label">
-                  任课教师 <span style={{ color: '#dc2626', fontWeight: 600 }}>*</span>
-                  <span className="v2-label-hint" style={{ color: '#9a3412' }}>不填则 AI 可能编造姓名</span>
-                </label>
-                <input
-                  value={createForm.teacher}
-                  onChange={(e) => setCreateForm((prev) => ({ ...prev, teacher: e.target.value }))}
-                  placeholder="如：王老师 / 李教授（必填，按你的真实姓名）"
-                  style={!createForm.teacher?.trim() ? { borderColor: '#fca5a5', background: '#fef2f2' } : {}}
-                />
-              </div>
-              <div>
-                <label className="v2-label">学校简称</label>
-                <input value={createForm.school} onChange={(e) => setCreateForm((prev) => ({ ...prev, school: e.target.value }))} placeholder="按你的真实学校简称填，如：广州纺校 / 中山火炬 / 深圳信息职院" />
-              </div>
-              <div>
-                <label className="v2-label">教学部</label>
-                <input value={createForm.department} onChange={(e) => setCreateForm((prev) => ({ ...prev, department: e.target.value }))} placeholder="按你的真实部门填，如：服装科 / 信息工程系 / 经济管理学院" />
-              </div>
-              <div>
-                <label className="v2-label">学期</label>
-                <input value={createForm.semester} onChange={(e) => setCreateForm((prev) => ({ ...prev, semester: e.target.value }))} placeholder="如：2024-2025学年 第二学期" />
-              </div>
-              <div>
-                {/* 2026-05-15 P2-1：标红必填 */}
-                <label className="v2-label">
-                  授课班级 <span style={{ color: '#dc2626', fontWeight: 600 }}>*</span>
-                  <span className="v2-label-hint" style={{ color: '#9a3412' }}>不填则 AI 可能编造班级</span>
-                </label>
-                <input
-                  value={createForm.className}
-                  onChange={(e) => setCreateForm((prev) => ({ ...prev, className: e.target.value }))}
-                  placeholder="按你的真实班级填，如：23级流行资讯班 / 22级电商运营 / 24级数字媒体"
-                  style={!createForm.className?.trim() ? { borderColor: '#fca5a5', background: '#fef2f2' } : {}}
-                />
-              </div>
-              <div>
-                <label className="v2-label">教材<span className="v2-label-hint">填写后 AI 会按教材体系编排</span></label>
-                <input value={createForm.textbook} onChange={(e) => setCreateForm((prev) => ({ ...prev, textbook: e.target.value }))} placeholder="如：《时尚传播学》" />
-              </div>
-              <div>
-                <label className="v2-label">
-                  总学时 <span style={{ color: '#dc2626', fontWeight: 600 }}>*</span>
-                  <span className="v2-label-hint">由 AI 从你上传的课标素材识别 / 也可手填校对，禁止编造</span>
-                </label>
-                <input
-                  type="number"
-                  value={createForm.totalHours ?? ''}
-                  onChange={(e) => setCreateForm((prev) => ({ ...prev, totalHours: e.target.value }))}
-                  placeholder="如：72（按课程标准实填，不要写默认数）"
-                  style={!createForm.totalHours ? { borderColor: '#fca5a5', background: '#fef2f2' } : {}}
-                />
-              </div>
-              <div>
-                {/* 2026-05-15 v4.1.4：每次课学时数 — 自定义输入，必填，无默认 */}
-                <label className="v2-label">
-                  每次课学时 <span style={{ color: '#dc2626', fontWeight: 600 }}>*</span>
-                  <span className="v2-label-hint">如 1 / 2 / 3 / 4，决定进度表生成几次课</span>
-                </label>
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0.5"
-                  value={createForm.hoursPerSession ?? ''}
-                  onChange={(e) => setCreateForm((prev) => ({ ...prev, hoursPerSession: e.target.value }))}
-                  placeholder="如：2"
-                  style={!createForm.hoursPerSession ? { borderColor: '#fca5a5', background: '#fef2f2' } : {}}
-                />
-                {createForm.totalHours && Number(createForm.hoursPerSession) > 0 ? (
-                  <div style={{ marginTop: 4, padding: '4px 8px', background: '#dbeafe', border: '1px solid #93c5fd', borderRadius: 4, fontSize: 12, color: '#1e40af' }}>
-                    📊 将生成 <strong>{Math.floor(Number(createForm.totalHours) / Number(createForm.hoursPerSession))}</strong> 次课
-                    （{createForm.totalHours} 学时 ÷ {createForm.hoursPerSession} 学时/次）
-                  </div>
-                ) : null}
-              </div>
-              {/* P2（2026-05-17）：每学时分钟数 - 按学校标准 */}
-              <div>
-                <label className="v2-label">
-                  每学时分钟数 <span style={{ color: '#dc2626', fontWeight: 600 }}>*</span>
-                  <span className="v2-label-hint">按你所在学校标准（40/45/50 常见）</span>
-                </label>
-                <input
-                  type="number"
-                  step="5"
-                  min="20"
-                  max="120"
-                  value={createForm.minutesPerHour ?? ''}
-                  onChange={(e) => setCreateForm((prev) => ({ ...prev, minutesPerHour: e.target.value }))}
-                  placeholder="如：40（部分中职）/ 45（多数中职/高中/大学）/ 50（部分高校）"
-                  style={!createForm.minutesPerHour ? { borderColor: '#fca5a5', background: '#fef2f2' } : {}}
-                />
-                {createForm.hoursPerSession && createForm.minutesPerHour ? (
-                  <div style={{ marginTop: 4, padding: '4px 8px', background: '#d1fae5', border: '1px solid #6ee7b7', borderRadius: 4, fontSize: 12, color: '#065f46' }}>
-                    ⏱ 单次课时长：<strong>{Number(createForm.hoursPerSession) * Number(createForm.minutesPerHour)} 分钟</strong>
-                  </div>
-                ) : null}
-              </div>
+            <div className="v2-hint" style={{ marginTop: 6 }}>
+              创建后直接进入「⓪ 教师备课空间」：把这门课的资料整个文件夹拖进去，
+              AI 自动分类打标并回填课程信息，你只补空白。
             </div>
-
-            <label className="v2-label">课程描述<span className="v2-label-hint">本课程定位、内容范围、能力培养目标</span></label>
-            {/* F4a 修复（2026-08-04 老师反馈）：原先只能横向拉宽不能纵向拉长 → 改为纵向可拉伸 */}
-            <textarea rows={3} style={{ resize: 'vertical', minHeight: 72, width: '100%' }} value={createForm.description} onChange={(e) => setCreateForm((prev) => ({ ...prev, description: e.target.value }))} placeholder="简要描述本课程的定位、内容范围和能力培养目标（也可写先修课程要求）" />
-            <div className="v2-section-divider">
-              <span>③ 课程特征（AI 会从文件读，读不到才需你填）</span>
-            </div>
-
-            {/* AI 建议入口 */}
-            <div className="v2-research-bar">
+            <div className="v2-inline-actions v2-field-top-gap">
               <button
-                className="v2-btn v2-btn-outline"
-                onClick={generateResearch}
-                disabled={researchBusy}
-                title="根据课程名称和描述，AI 从知识库生成软件工具、岗位、课程标准等参考建议"
+                className="v2-btn v2-btn-primary"
+                onClick={createNotebook}
+                disabled={!createForm.name?.trim()}
               >
-                {researchBusy ? '⏳ AI 生成中…' : '✨ AI 帮我想（软件/岗位/课标建议）'}
+                ✚ 创建并进入备课空间
               </button>
-            </div>
-
-            {/* AI 建议结果展示 */}
-            {researchResult && (
-              <div className="v2-research-panel">
-                <div className="v2-research-panel-head">
-                  <span>AI 建议（基于知识库）</span>
-                  <button className="v2-btn v2-btn-xs" onClick={() => setResearchResult(null)}>关闭</button>
-                </div>
-                <div className="v2-research-items">
-                  {researchResult.softwareTools?.primary && (
-                    <div className="v2-research-item">
-                      <span className="v2-research-label">推荐软件</span>
-                      <span>{researchResult.softwareTools.primary}
-                        {researchResult.softwareTools.secondary?.length > 0 && `；${researchResult.softwareTools.secondary.join('、')}`}
-                      </span>
-                    </div>
-                  )}
-                  {researchResult.jobTargets?.main?.length > 0 && (
-                    <div className="v2-research-item">
-                      <span className="v2-research-label">目标岗位</span>
-                      <span>{researchResult.jobTargets.main.join('、')}</span>
-                    </div>
-                  )}
-                  {researchResult.industryScenarios?.primary && (
-                    <div className="v2-research-item">
-                      <span className="v2-research-label">应用场景</span>
-                      <span>{researchResult.industryScenarios.primary}</span>
-                    </div>
-                  )}
-                  {researchResult.courseStandards?.national && (
-                    <div className="v2-research-item">
-                      <span className="v2-research-label">课程标准</span>
-                      <span>{researchResult.courseStandards.national}</span>
-                    </div>
-                  )}
-                  {researchResult.learnerProfile?.commonDifficulties && (
-                    <div className="v2-research-item">
-                      <span className="v2-research-label">常见困难</span>
-                      <span>{researchResult.learnerProfile.commonDifficulties}</span>
-                    </div>
-                  )}
-                </div>
-                <button className="v2-btn v2-btn-primary v2-research-apply" onClick={applyResearchToForm}>
-                  → 填入表单（可继续编辑）
-                </button>
-              </div>
-            )}
-
-            <div className="v2-grid-two">
-              <div>
-                <label className="v2-label">
-                  使用的具体软件工具
-                  <span className="v2-label-hint">填写后 AI 将直接使用软件真实名称，不再写"相关软件"</span>
-                </label>
-                <input
-                  value={createForm.softwareTools}
-                  onChange={(e) => setCreateForm((prev) => ({ ...prev, softwareTools: e.target.value }))}
-                  placeholder="如：Blender 4.x、3ds Max 2024、Photoshop CC"
-                />
-              </div>
-              <div>
-                <label className="v2-label">
-                  目标职业岗位
-                  <span className="v2-label-hint">AI 将把案例和技能点与真实岗位任务挂钩</span>
-                </label>
-                <input
-                  value={createForm.jobTargets}
-                  onChange={(e) => setCreateForm((prev) => ({ ...prev, jobTargets: e.target.value }))}
-                  placeholder="如：橱窗陈列师、店铺视觉设计师、陈列顾问"
-                />
-              </div>
-              <div>
-                <label className="v2-label">
-                  行业应用场景
-                  <span className="v2-label-hint">用于开场导入和课堂案例取材</span>
-                </label>
-                <input
-                  value={createForm.industryScenarios}
-                  onChange={(e) => setCreateForm((prev) => ({ ...prev, industryScenarios: e.target.value }))}
-                  placeholder="如：服装零售品牌门店、商业展示空间、电商视觉设计"
-                />
-              </div>
-              <div>
-                <label className="v2-label">
-                  课程标准（可选）
-                  <span className="v2-label-hint">AI 生成 8 阶段产物时优先对齐该标准（教材已在上方填）</span>
-                </label>
-                <input
-                  value={createForm.teachingMaterials}
-                  onChange={(e) => setCreateForm((prev) => ({ ...prev, teachingMaterials: e.target.value }))}
-                  placeholder="如：中职服装设计课程标准 2022"
-                />
-              </div>
-            </div>
-
-            <label className="v2-label">
-              学情说明
-              <span className="v2-label-hint">描述学生已有基础，影响讲稿难度和举例方式</span>
-            </label>
-            <textarea
-              rows={2}
-              style={{ resize: 'vertical', minHeight: 60, width: '100%' }}
-              value={createForm.learnerProfile}
-              onChange={(e) => setCreateForm((prev) => ({ ...prev, learnerProfile: e.target.value }))}
-              placeholder="如：二年级学生，已学过美术基础和设计构成，无3D软件经验，动手能力强但空间想象力较弱"
-            />
-            {/* 2026-08-06 老师反馈「为什么是 2 个上传文件地址？」：
-                此前课程描述与学情说明下各放了一个上传区，标题相同、实际共用同一素材池，
-                看起来却像两个不同的入口 —— 这里删掉重复的一个，全弹窗只保留上方那一处。 */}
-
-            <div className="v2-inline-actions">
-              {/* 2026-05-15 P2-1 + v4.1.4：必填字段未填齐时按钮禁用 */}
-              {(() => {
-                const missing = [];
-                if (!createForm.name?.trim()) missing.push('课程名称');
-                if (!createForm.teacher?.trim()) missing.push('任课教师');
-                if (!createForm.className?.trim()) missing.push('授课班级');
-                if (!Number(createForm.hoursPerSession) || Number(createForm.hoursPerSession) <= 0) missing.push('每次课学时');
-                const disabled = missing.length > 0;
-                return (
-                  <button
-                    className="v2-btn v2-btn-primary"
-                    onClick={createNotebook}
-                    disabled={disabled}
-                    title={disabled ? `还缺：${missing.join(' / ')}` : '创建并进入教学进度表'}
-                  >
-                    {/* 2026-08-06 老师反馈「没有生成教学进度表的按钮」——
-                        按钮一直都在，只是禁用态只显示"请先填写…"，看不出它就是生成按钮。
-                        改为始终带上动作名，让老师知道补完这几项就能生成。 */}
-                    {disabled
-                      ? `📅 生成教学进度表（还缺：${missing.join(' / ')}）`
-                      : '📅 生成教学进度表'}
-                  </button>
-                );
-              })()}
             </div>
           </div>
         </div>
-      ) : null}
+      ), document.body) : null}
 
       {showEditCtx ? (
         <div className="v2-modal-mask">
@@ -5163,11 +4934,9 @@ export default function V2App() {
               </div>
               <div>
                 <label className="v2-label">总学时 <span style={{ color: '#dc2626', fontWeight: 600 }}>*</span></label>
-                <input
-                  type="number"
-                  min="1"
+                <NumInput
                   value={editCtxForm.totalHours ?? ''}
-                  onChange={(e) => setEditCtxForm((prev) => ({ ...prev, totalHours: e.target.value }))}
+                  onChange={(v) => setEditCtxForm((prev) => ({ ...prev, totalHours: v }))}
                   placeholder="如：72（按课程标准实填，禁止编造）"
                 />
               </div>
@@ -5177,12 +4946,9 @@ export default function V2App() {
                   每次课学时 <span style={{ color: '#dc2626', fontWeight: 600 }}>*</span>
                   <span className="v2-label-hint">改后下次重新生成才生效</span>
                 </label>
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0.5"
+                <NumInput allowDecimal
                   value={editCtxForm.hoursPerSession ?? ''}
-                  onChange={(e) => setEditCtxForm((prev) => ({ ...prev, hoursPerSession: e.target.value }))}
+                  onChange={(v) => setEditCtxForm((prev) => ({ ...prev, hoursPerSession: v }))}
                   placeholder="如：2"
                 />
                 {editCtxForm.totalHours && Number(editCtxForm.hoursPerSession) > 0 ? (
@@ -5197,13 +4963,9 @@ export default function V2App() {
                   每学时分钟数 <span style={{ color: '#dc2626', fontWeight: 600 }}>*</span>
                   <span className="v2-label-hint">学校标准（40/45/50）</span>
                 </label>
-                <input
-                  type="number"
-                  step="5"
-                  min="20"
-                  max="120"
+                <NumInput
                   value={editCtxForm.minutesPerHour ?? ''}
-                  onChange={(e) => setEditCtxForm((prev) => ({ ...prev, minutesPerHour: e.target.value }))}
+                  onChange={(v) => setEditCtxForm((prev) => ({ ...prev, minutesPerHour: v }))}
                   placeholder="40 / 45 / 50"
                 />
               </div>

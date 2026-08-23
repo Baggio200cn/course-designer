@@ -13,6 +13,7 @@
  */
 
 const fs = require('fs');
+const { writeFileSafe } = require('./write-safe');
 const path = require('path');
 
 /** HTML 特殊字符转义 */
@@ -270,10 +271,10 @@ function exportKnowledgeCards({ notebook, modules, outputPath, style = 'professi
   const html = buildHtml({ notebook, modules, style });
   const dir = path.dirname(outputPath);
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(outputPath, html, 'utf8');
+  const writtenPath = writeFileSafe(outputPath, html, 'utf8');   // 2026-08-22 目标被占用时自动改名另存
 
-  console.log(`[knowledge-cards] 导出完成：${outputPath}（${modules.length} 模块，${html.length} 字节）`);
-  return outputPath;
+  console.log(`[knowledge-cards] 导出完成：${writtenPath}（${modules.length} 模块，${html.length} 字节）`);
+  return writtenPath;
 }
 
 module.exports = { exportKnowledgeCards };

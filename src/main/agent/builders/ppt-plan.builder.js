@@ -5,7 +5,9 @@
  *      让 PPT 规划生成走 prompt-assembler，与 abc/formal/framework 装配体系打通。
  *
  * 与 abc.builder.js 设计对应：
- *   - 平台基线（H1-H8 + 业务安全基线）由 assembleWithBaseline 自动注入
+ *   - ⚠ 2026-08-07 更正（审计 H-2）：**没有平台基线注入**。platform-safety.builder
+ *     已于 2026-05-17 随 Agent 模式下线，本注释此前声称"自动注入"与事实相反。
+ *     业务红线目前依赖各 prompt 文件自带的约束（反编造铁律等），无统一 SLOT 0。
  *   - 本 builder 负责产品级默认 fragment（角色 / 输出格式 / 页面规则 / 文字规范）
  *
  * 与 abc.builder 的差异：

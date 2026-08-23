@@ -42,7 +42,7 @@ function buildHomeworkContext(pptPages = [], lectureScript = '') {
   return lines.join('\n');
 }
 
-async function generateHomeworkFromLecture({ aiClient, lessonMeta = {}, pptPages = [], lectureScript = '', options = {} }) {
+async function generateHomeworkFromLecture({ aiClient, lessonMeta = {}, pptPages = [], lectureScript = '', options = {} , courseMaterials = [], courseFactsText = '' }) {
   if (!aiClient || typeof aiClient.chatJson !== 'function') {
     return { success: false, error: 'aiClient 未配置或缺 chatJson 方法' };
   }
@@ -90,7 +90,30 @@ async function generateHomeworkFromLecture({ aiClient, lessonMeta = {}, pptPages
     '}',
   ].filter(Boolean).join('\n');
 
+  // ══ 2026-08-07（B 项）：接教师备课空间。作业的任务情境优先用老师素材里的真实案例/数据，不用 AI 编的品牌。
+  //   确定性检索（零 AI 筛选），逐段带出处；检索不到 → 不注入、不阻断（H14：不硬凑）。
+  let _materialBlock = '';
+  try {
+    const _retrieval = require('./textbook-retrieval.service');
+    const _hit = _retrieval.retrieveForLesson(courseMaterials, {
+      topic: String(lessonMeta.topic || ''),
+      keyPoints: [], difficulties: [], phaseName: '',
+    }, { maxChars: 1800, purposes: ["content","example"] });
+    if (_hit.ok && _hit.passages.length) {
+      const NL = String.fromCharCode(10);
+      _materialBlock = [
+        '## 备课空间素材节选（本节相关，来自老师上传的资料）',
+        ..._hit.passages.map((x) => '【' + x.source + ' · 第' + x.index + '段】' + x.text),
+        '',
+        '使用规则：具体数据/案例/知识点**优先从上面取**，用到即标注〔来源：文件名·第N段〕；',
+        '上面没有的**不许自己补**——编出来的会带着"有依据"的假象混进产物。',
+      ].join(NL);
+    }
+  } catch (e) { console.warn('[homework.service.js] 素材检索失败，按无素材继续：' + e.message); }
+
   const userPrompt = [
+    _materialBlock,
+    courseFactsText,   // 2026-08-21 INV8 课程级事实（平台/考核/身份只许引用）
     `【课程信息】`,
     `课程：${lessonMeta.topic || '未命名'} · 第 ${lessonMeta.lessonNumber || '?'} 节 · ${lessonHours} 学时`,
     lessonMeta.chapter ? `章节：${lessonMeta.chapter}` : '',

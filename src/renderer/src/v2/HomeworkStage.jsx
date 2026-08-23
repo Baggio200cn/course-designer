@@ -10,7 +10,11 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import AssistantStatusAvatar from './AssistantStatusAvatar';
+// 2026-08-07：统一三段式分段标题（老师：「工作流很乱」）。
+//   ① 备料与批量 → ② 批量复核 → ③ 单节精修，顺序即工作流顺序。
+import { StageDivider } from './StageSection';
 import BatchLessonPanel from './BatchLessonPanel';   // 簇B-3：多节批量面板
+import BatchReviewPanel from './BatchReviewPanel';   // 2026-08-21 第3批：②批量复核+AI修复
 
 const TYPE_LABEL = {
   reading: '📖 阅读延伸',
@@ -28,13 +32,15 @@ const TYPE_COLOR = {
   research: '#06B6D4',
 };
 
-export default function HomeworkStage({ selectedNotebookId, api, assistantStatus, setAssistantStatus, busy, onStageDataChanged }) {
+export default function HomeworkStage({ selectedNotebookId, api, assistantStatus, setAssistantStatus, busy, onStageDataChanged, onGoNextStage }) {
   const [lessons, setLessons] = useState([]);
   const [selectedLesson, setSelectedLesson] = useState(null);
   const [homeworkSet, setHomeworkSet] = useState(null);
   const [homeworkId, setHomeworkId] = useState(null);
   const [savedHomeworks, setSavedHomeworks] = useState([]);
   const [generating, setGenerating] = useState(false);
+  const [reviewToken, setReviewToken] = useState(0);   // 2026-08-21 ②复核：批量完成触发重检
+  const [lessonsReloadToken, setLessonsReloadToken] = useState(0);   // 一键放行讲稿后刷新节清单
   const [saving, setSaving] = useState(false);
   // v4.3.3 codex 复审（2026-05-30）：异步序号防护，快速切换笔记本时丢弃旧请求的迟到响应。
   const loadSeqRef = useRef(0);
@@ -76,7 +82,7 @@ export default function HomeworkStage({ selectedNotebookId, api, assistantStatus
       if (existing) await loadHomework(existing.id);
       else { setHomeworkSet(null); setHomeworkId(null); }
     })();
-  }, [selectedNotebookId]);
+  }, [selectedNotebookId, lessonsReloadToken]);
 
   const loadHomework = async (hwArtifactId) => {
     // v4.3.3 codex 第3轮复审（2026-05-30）：详情请求纳入 loadSeq 防护，切换笔记本后迟到返回不写回。
@@ -250,10 +256,47 @@ export default function HomeworkStage({ selectedNotebookId, api, assistantStatus
 
   return (
     <section className="v2-stage-layout" style={{ display: 'block', minHeight: 'calc(100vh - 200px)' }}>
-      <div className="v2-stage-center" style={{ flex: '1 1 auto', minWidth: 0 }}>
+      <div className="v2-stage-center" style={{ flex: '1 1 auto', minWidth: 560 }}>
+        <StageDivider step={1} title="备料与批量" subtitle="一次把多节课后作业做完" />
         {_batchLessons.length >= 2 ? (
-          <BatchLessonPanel stageLabel="课后作业" lessons={_batchLessons} generateOne={generateOneHomework} busy={busy || generating} api={api} />
-        ) : null}
+          <>
+            <BatchLessonPanel notebookId={selectedNotebookId} postFix={{ label: 'AI 先修', run: (ln) => api.homeworkAutoFixV2({ notebookId: selectedNotebookId, lessonNumber: ln }) }} stageLabel="课后作业" lessons={_batchLessons} generateOne={generateOneHomework} busy={busy || generating} api={api}
+              onBatchFinished={() => { setReviewToken((t) => t + 1); onStageDataChanged?.(); }} />
+            <div className="v2-inline-actions" style={{ marginTop: 8 }}>
+              <button className="v2-btn v2-btn-secondary" disabled={busy || generating}
+                onClick={async () => {
+                  const r = await api.batchExportStageV2({ notebookId: selectedNotebookId, stage: 'homework' });
+                  if (!r?.success) { window.alert(`批量导出失败：${r?.error || '未知'}`); return; }
+                  window.alert(`已导出 ${r.data.done}/${r.data.total} 份作业到：\n${r.data.dir}`);
+                }}>
+                📁 全部导出（写入课程库 06-课后作业）
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className="v2-hint" style={{ padding: '4px 12px' }}>
+            批量面板需要 ≥2 节<strong>已确认讲稿</strong>（作业依据讲稿出题）。
+            若讲稿刚做过 AI 修复（修复稿默认"未确认"等你审批），不用来回跳——
+            <button className="v2-btn v2-btn-xs" style={{ marginLeft: 6, background: '#166534', color: '#fff' }}
+              disabled={busy || generating}
+              onClick={async () => {
+                const r = await api.confirmStageBatchV2({ notebookId: selectedNotebookId, stage: 'lecture' });
+                if (!r?.success) { window.alert(`放行失败：${r?.error || '未知'}`); return; }
+                const done = Number(r.data?.confirmed) || 0;
+                setAssistantStatus(`✅ 已放行 ${done} 节质检通过的讲稿，正在刷新节清单…`);
+                setLessonsReloadToken((t) => t + 1);
+                onStageDataChanged?.();
+              }}>
+              ✅ 一键放行质检通过的讲稿
+            </button>
+            （只放行机器质检 ✅ 的节，有问题的仍需回讲稿②处理）
+          </div>
+        )}
+        {/* 2026-08-21 第3批复制：②批量复核（确定性质检 + AI修复 + 忽略，与讲稿同款） */}
+        <StageDivider step={2} title="批量复核" subtitle="系统先标出哪几份要改，可一键 AI 修复" />
+        <BatchReviewPanel notebookId={selectedNotebookId} stage="homework" stageLabel="课后作业" api={api} autoFix refreshToken={reviewToken}
+          onPreviewLesson={(it) => { if (it?.artifactId) loadHomework(it.artifactId); }} onGoNextStage={onGoNextStage} />
+        <StageDivider id="yk-refine-zone" step={3} title="单节精修" subtitle="切换节次、逐份修改与确认" />
         <div className="v2-panel">
           <div className="v2-panel-head">
             <h3>⑥ 课后作业</h3>

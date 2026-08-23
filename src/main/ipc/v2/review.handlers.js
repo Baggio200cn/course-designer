@@ -17,6 +17,8 @@ const fs = require('fs');
 const reviewSvc = require('../../services/batch-review.service');
 
 const LEDGER = path.join(__dirname, '../../../../.claude/autopilot/reject-ledger.jsonl');
+// 2026-08-21「AI先修老师批」：忽略台账（老师判定"这不是问题"的误报记录，与 reject 互补）
+const IGNORE_LEDGER = path.join(__dirname, '../../../../.claude/autopilot/review-ignore-ledger.jsonl');
 
 // 预设否决原因（UI 点选，老师不用写作文；"其他"可留空）
 const REJECT_REASONS = [
@@ -38,7 +40,7 @@ function register(ipcMain, getDeps) {
       const stage = String(payload.stage || 'design');
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
 
-      const artifacts = (db.getArtifactsByNotebook ? db.getArtifactsByNotebook(notebookId) : []) || [];
+      const artifacts = db.getArtifactsByNotebook(notebookId);
 
       // 进度表作为跨产物一致性的锚
       let scheduleRows = [];
@@ -47,7 +49,30 @@ function register(ipcMain, getDeps) {
         .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
       if (sch?.content?.schedule) scheduleRows = sch.content.schedule;
 
-      const result = reviewSvc.reviewStage({ stage, artifacts, scheduleRows });
+      const result = reviewSvc.reviewStage({ stage, artifacts, scheduleRows, notebook: db.getNotebookById(notebookId) });
+
+      // 2026-08-21「AI先修老师批」：老师点过「忽略」的问题（按 节+code 精确匹配）从结果中
+      //   剔除并重算节状态——老师判定"这不是问题"的，不再反复打扰（误报台账，与 reject 台账互补）
+      try {
+        if (fs.existsSync(IGNORE_LEDGER)) {
+          const ignored = new Set(
+            fs.readFileSync(IGNORE_LEDGER, 'utf8').split('\n').filter(Boolean)
+              .map((l) => { try { return JSON.parse(l); } catch { return null; } })
+              .filter((r) => r && r.notebookId === notebookId && r.stage === stage)
+              .map((r) => `${r.lessonNumber}:${r.code}`)
+          );
+          if (ignored.size) {
+            result.items = result.items.map((it) => {
+              const kept = (it.findings || []).filter((f) => !ignored.has(`${it.lessonNumber}:${f.code}`));
+              if (kept.length === (it.findings || []).length) return it;
+              const blocks = kept.filter((f) => f.level === 'block').length;
+              const warns = kept.filter((f) => f.level === 'warn').length;
+              return { ...it, findings: kept, blockCount: blocks, warnCount: warns, status: blocks ? 'bad' : (warns ? 'warn' : 'ok'), ignoredCount: (it.findings || []).length - kept.length };
+            });
+            result.summary = result.items.reduce((s, i) => { s[i.status] += 1; s.total += 1; return s; }, { ok: 0, warn: 0, bad: 0, total: 0 });
+          }
+        }
+      } catch (_) { /* 忽略台账读失败不影响质检 */ }
 
       // 附上该 notebook 已有的否决记录，前端可标出"老师曾否决过"
       let rejects = [];
@@ -62,6 +87,70 @@ function register(ipcMain, getDeps) {
       return { success: true, data: { ...result, rejects } };
     } catch (error) {
       console.error('[v2:reviewStageBatch]', error);
+      return { success: false, error: error.message };
+    }
+  });
+
+  // ── 批量确认（2026-08-08 老师反馈：「批量模式审核完，没有进入下一个环节的按钮」）──
+  //   语义：把**通过质检（✅）**的节课一键全部确认；⚠/❌ 的一律跳过并回报——
+  //   质量门槛不许被批量按钮无声绕过（H10/H11），有问题的单独看、单独强确。
+  ipcMain.handle('v2:confirmStageBatch', async (event, payload = {}) => {
+    const { db, syncWorkflowStageAvailability } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      const stage = String(payload.stage || 'design');
+      if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+
+      // 用与「批量复核」完全相同的质检结果决定谁能确认（同一把尺子）
+      const artifacts = db.getArtifactsByNotebook(notebookId);
+      let scheduleRows = [];
+      const sch = artifacts
+        .filter((a) => a.type === 'schedule_table')
+        .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
+      if (sch?.content?.schedule) scheduleRows = sch.content.schedule;
+      const result = reviewSvc.reviewStage({ stage, artifacts, scheduleRows, notebook: db.getNotebookById(notebookId) });
+
+      const okItems = (result.items || []).filter((i) => i.status === 'ok' && i.artifactId);
+      const skipped = (result.items || []).filter((i) => i.status !== 'ok')
+        .map((i) => ({ lessonNumber: i.lessonNumber, status: i.status }));
+      if (!okItems.length) {
+        return { success: false, error: '没有通过质检的产物可确认（⚠/❌ 的请逐份查看后单独处理）' };
+      }
+
+      okItems.forEach((i) => db.updateArtifact(Number(i.artifactId), {
+        confirmed: true, status: 'confirmed', confirmedAt: new Date().toISOString(),
+      }));
+      if (typeof db.markDownstreamDirty === 'function') {
+        try { db.markDownstreamDirty(notebookId, stage, stage + '-batch-confirmed'); } catch (_) { /* ignore */ }
+      }
+
+      // 下一阶段按 contracts 的阶段序推（不各处硬编码 design→ppt）
+      let nextStage = null;
+      try {
+        const { STAGE_ORDER } = require('../../v2/contracts');
+        nextStage = STAGE_ORDER[STAGE_ORDER.indexOf(stage) + 1] || null;
+      } catch (_) { /* ignore */ }
+      let workflowState = null;
+      if (typeof syncWorkflowStageAvailability === 'function') {
+        try {
+          workflowState = syncWorkflowStageAvailability(notebookId, nextStage ? { preferredStage: nextStage } : {});
+        } catch (e) { console.warn('[v2:confirmStageBatch] 解锁重算失败：' + e.message); }
+      }
+
+      // 确认即归档（每节一份，失败不阻断）
+      try {
+        const { archiveConfirmedArtifact } = require('../../services/auto-archive.service');
+        okItems.forEach((i) => archiveConfirmedArtifact({ db, notebookId, stage, artifactId: Number(i.artifactId) })
+          .catch((e) => console.warn('[auto-archive] 批量归档失败：' + e.message)));
+      } catch (e) { console.warn('[auto-archive] 批量归档触发失败：' + e.message); }
+
+      return {
+        success: true,
+        data: { confirmed: okItems.length, skipped, nextStage, workflowState },
+      };
+    } catch (error) {
+      console.error('[v2:confirmStageBatch]', error);
       return { success: false, error: error.message };
     }
   });
@@ -104,6 +193,30 @@ function register(ipcMain, getDeps) {
       return { success: true, data: { escalate, totalRejects: all.length, machineMissed: missed } };
     } catch (error) {
       console.error('[v2:rejectArtifact]', error);
+      return { success: false, error: error.message };
+    }
+  });
+
+  // ── 忽略一条质检问题（2026-08-21「AI先修老师批」：老师判定"这不是问题"）────
+  //   按 (notebookId, stage, lessonNumber, code) 精确忽略——不做全局蒙蔽，
+  //   同类问题在别的节仍会报。误报台账与 reject 台账互补：一个记机器误报，一个记机器漏判。
+  ipcMain.handle('v2:reviewIgnoreFinding', async (event, payload = {}) => {
+    try {
+      const rec = {
+        at: new Date().toISOString(),
+        notebookId: Number(payload.notebookId) || 0,
+        stage: String(payload.stage || ''),
+        lessonNumber: Number(payload.lessonNumber) || 0,
+        code: String(payload.code || ''),
+        detail: String(payload.detail || '').slice(0, 200),
+      };
+      if (!rec.notebookId || !rec.stage || !rec.code) return { success: false, error: '缺 notebookId / stage / code' };
+      fs.mkdirSync(path.dirname(IGNORE_LEDGER), { recursive: true });
+      fs.appendFileSync(IGNORE_LEDGER, JSON.stringify(rec) + '\n', 'utf8');
+      console.log(`[ignore-ledger] 第${rec.lessonNumber}节 ${rec.code} 已忽略（${rec.detail.slice(0, 40)}）`);
+      return { success: true, data: rec };
+    } catch (error) {
+      console.error('[v2:reviewIgnoreFinding]', error);
       return { success: false, error: error.message };
     }
   });

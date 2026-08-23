@@ -1,0 +1,118 @@
+/**
+ * course-facts.service.js — 课程级事实（CourseFacts，本体 v2 一期 · 2026-08-21 老师拍板 4：A+B 混合）
+ *
+ * 课程级事实 = 全课统一、各节只许引用不许自定义的东西：
+ *   考核框架 / 作业平台 / 职业身份（学生画像+岗位） / 篇章结构 / 每节学时与安排（来自进程表）/ 术语表版本
+ * 来源与权威（拍板 3）：进程表（结构化行，权威 4）> 建设报告（权威 3）> notebook 档案字段；老师在界面改定后为最终版。
+ * 本文件零 AI：解析 + 合并 + 生成注入文本；AI 草稿抽取（从建设报告抽考核/平台）在 handler 层一次性做。
+ */
+
+const num = (x) => { const n = Number(String(x || '').replace(/[^\d.]/g, '')); return Number.isFinite(n) ? n : 0; };
+
+/** 解析《课程结构明细表》xlsx 文本（每行 " | " 分列；首个含"课次"的行为表头）*/
+function parseScheduleMaterial(text) {
+  const lines = String(text || '').split(/\r?\n/).map((x) => x.trim()).filter((x) => x && x.includes(' | '));
+  const headerIdx = lines.findIndex((l) => /课次|次课/.test(l));
+  if (headerIdx < 0) return { headers: [], rows: [] };
+  const headers = lines[headerIdx].split(' | ').map((h) => h.trim());
+  const col = (names) => headers.findIndex((h) => names.some((n) => h.includes(n)));
+  const C = {
+    week: col(['周次']), session: col(['课次', '次课']), chapter: col(['章节']), title: col(['标题']), content: col(['教学内容', '内容']),
+    part: col(['篇章']), hours: col(['学时']), method: col(['授课方式', '方法']), homework: col(['作业']), microVideo: col(['微课']),
+    caseCol: col(['案例']), threeTeachers: col(['三师']), recording: col(['录制']),
+  };
+  const rows = [];
+  // xlsx 合并单元格：篇章/章节/周次只在每组第一行出现，后续行为空 → 向下填充（forward-fill）
+  let lastPart = '', lastChapter = '', lastWeek = '';
+  for (const l of lines.slice(headerIdx + 1)) {
+    const cells = l.split(' | ').map((c) => c.trim());
+    const session = C.session >= 0 ? num(cells[C.session]) : 0;
+    if (!session) continue;
+    const get = (k) => (C[k] >= 0 ? String(cells[C[k]] || '') : '');
+    if (get('part')) lastPart = get('part');
+    if (get('chapter')) lastChapter = get('chapter');
+    if (get('week')) lastWeek = get('week');
+    rows.push({
+      week: get('week') || lastWeek, session, chapter: get('chapter') || lastChapter, title: get('title'), content: get('content'), part: get('part') || lastPart,
+      hours: num(get('hours')), method: get('method'), homeworkCount: num(get('homework')) || (/[✓√是有]/.test(get('homework')) ? 1 : 0),
+      microVideo: get('microVideo'), case: get('caseCol'), threeTeachers: get('threeTeachers'), recording: get('recording'),
+    });
+  }
+  return { headers, rows };
+}
+
+/** 从进程表行推导篇章结构：篇章 → [节次] */
+function partsFromRows(rows) {
+  const m = new Map();
+  for (const r of rows) { const p = String(r.part || r.chapter || '').trim(); if (!p) continue; if (!m.has(p)) m.set(p, []); m.get(p).push(r.session); }
+  return [...m.entries()].map(([name, sessions]) => ({ name, sessions }));
+}
+
+/**
+ * 组装 CourseFacts 草稿（确定性部分）。AI 抽取的 assessment/platform 草稿由 handler 合并进来。
+ * @param {object} notebook
+ * @param {object} [opts] { scheduleMaterialText, existing(已保存的 facts), glossaryVersion }
+ */
+function buildCourseFactsDraft(notebook, opts = {}) {
+  const nb = notebook || {};
+  const sched = parseScheduleMaterial(opts.scheduleMaterialText || (nb.courseMaterials || []).find((m) => /进程表|结构明细表|进度表/.test(String(m.fileName || '') + String(m.kind || '')))?.text || '');
+  const existing = opts.existing && typeof opts.existing === 'object' ? opts.existing : {};
+  const draft = {
+    version: (Number(existing.version) || 0) + 1,
+    confirmed: false,
+    course: {
+      name: String(nb.name || ''),
+      school: String(nb.school || nb.schoolFullName || ''),
+      totalHours: num(nb.totalHours),
+      className: String(nb.className || nb.grade || ''),
+      semester: String(nb.semester || ''),
+    },
+    // 职业身份：学生画像 + 岗位（全课统一的"你们是谁/将来做什么"）
+    identity: {
+      learnerProfile: String(existing.identity?.learnerProfile || nb.learnerProfile || ''),
+      jobTargets: String(existing.identity?.jobTargets || nb.jobTargets || ''),
+      roleLine: String(existing.identity?.roleLine || ''),   // 如"未来的服装陈列师/时尚编辑"，老师改定
+    },
+    platform: String(existing.platform || ''),          // 作业/资料平台，如"学习通"（AI 草稿或老师填）
+    tools: String(existing.tools || nb.softwareTools || ''),
+    // 考核框架：全课统一一套（老师拍板：可改定）
+    assessment: existing.assessment && Array.isArray(existing.assessment.components) && existing.assessment.components.length
+      ? existing.assessment
+      : { approach: '', components: [] },
+    // 篇章结构与每节安排（进程表权威）
+    parts: partsFromRows(sched.rows),
+    lessons: sched.rows.map((r) => ({ session: r.session, week: r.week, part: r.part, chapter: r.chapter, title: r.title, hours: r.hours, method: r.method, homeworkCount: r.homeworkCount, microVideo: r.microVideo, case: r.case, threeTeachers: r.threeTeachers, recording: r.recording })),
+    glossaryVersion: Number(opts.glossaryVersion) || 0,
+    sources: { scheduleMaterial: sched.rows.length ? '专业教学进程表' : '', headers: sched.headers },
+    updatedAt: new Date().toISOString(),
+  };
+  return draft;
+}
+
+/** 注入文本：所有生成 prompt 共用同一块（只许引用、不许自定义）*/
+function courseFactsText(facts, lessonNumber) {
+  if (!facts || typeof facts !== 'object') return '';
+  const lines = ['【课程级事实（全课统一 · 只许引用，不许自定义或改写）】'];
+  const c = facts.course || {};
+  lines.push(`课程：${c.name || ''}｜学校：${c.school || ''}｜班级：${c.className || ''}｜总学时：${c.totalHours || ''}${c.semester ? `｜学期：${c.semester}` : ''}`);
+  if (facts.identity?.roleLine || facts.identity?.jobTargets) lines.push(`学生身份/岗位：${facts.identity.roleLine || ''}${facts.identity.jobTargets ? `（面向岗位：${facts.identity.jobTargets}）` : ''}`);
+  if (facts.platform) lines.push(`作业/资料平台：${facts.platform}（提到平台一律用这个名字）`);
+  if (facts.tools) lines.push(`软件工具：${facts.tools}`);
+  const comps = facts.assessment?.components || [];
+  if (comps.length) lines.push(`考核框架（全课统一，不许另编权重）：${comps.map((x) => `${x.name} ${x.weight != null && x.weight !== '' ? x.weight + '%' : ''}${x.criteria ? `（${x.criteria}）` : ''}`).join('；')}${facts.assessment.approach ? `；总体：${facts.assessment.approach}` : ''}`);
+  else lines.push('考核框架：老师尚未确定——产物中只写考核维度，不写具体百分比（写"权重以老师课堂公布为准"）');
+  if (Array.isArray(facts.parts) && facts.parts.length) lines.push(`篇章结构：${facts.parts.map((p) => `${p.name}（第${p.sessions.join('、')}次课）`).join('；')}`);
+  const ln = Number(lessonNumber) || 0;
+  if (ln && Array.isArray(facts.lessons)) {
+    const cur = facts.lessons.find((l) => l.session === ln);
+    const prev = facts.lessons.find((l) => l.session === ln - 1);
+    const next = facts.lessons.find((l) => l.session === ln + 1);
+    if (cur) lines.push(`本节（第${ln}次课）进程表安排：标题「${cur.title}」· 篇章 ${cur.part || cur.chapter || ''} · ${cur.hours} 学时 · ${cur.method || ''}${cur.homeworkCount ? ` · 作业 ${cur.homeworkCount} 次` : ''}${cur.microVideo ? ` · 微课：${cur.microVideo}` : ''}${cur.case ? ` · 案例：${cur.case}` : ''}`);
+    if (prev) lines.push(`上一节：第${prev.session}次课「${prev.title}」`);
+    if (next) lines.push(`下一节：第${next.session}次课「${next.title}」（末尾预告用这个主题，不许编）`);
+    else if (cur) lines.push('本节是进程表最后一次课：按课程收官处理，不编下节主题');
+  }
+  return lines.join('\n');
+}
+
+module.exports = { parseScheduleMaterial, partsFromRows, buildCourseFactsDraft, courseFactsText };

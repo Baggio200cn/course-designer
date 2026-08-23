@@ -186,14 +186,17 @@ function buildPptPublicationContract(input = {}) {
   const pages = asArray(pptPages).length ? asArray(pptPages) : asArray(outlineContent.pptPages);
   const pptOutline = String(input.pptOutline || outlineContent.pptOutline || '').trim();
   const validationResults = [];
+  // 2026-08-17 门禁降级（老师连续三次被"尚未确认"拦住导出，重测节奏被打断）：
+  //   "确认"是流程放行章（解锁下游讲稿引用），不是导出的前提——老师"先导出看看效果"
+  //   是完全正当的工作方式。未确认从 blocking 降为提示；真正的质量问题（空页/占位）仍照拦。
   if (!outlineArtifact?.confirmed) {
     validationResults.push({
-      id: 'ppt-export-error-1',
+      id: 'ppt-export-review-unconfirmed',
       stage: 'ppt',
       source: 'publisher',
-      severity: 'error',
-      blocking: true,
-      message: 'PPT 页级框架尚未确认，暂不能导出。'
+      severity: 'warning',
+      blocking: false,
+      message: '本节课件尚未确认（不影响导出）。满意后请点「✅ 确认本节 PPT」，下游讲稿才能引用本节。'
     });
   }
   if (!pages.length) {

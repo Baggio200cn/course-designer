@@ -1239,8 +1239,28 @@
 }
 
 .v2-modal {
-  background: rgba(255, 252, 247, 0.97);
+  /* 2026-08-06：原为 rgba(255,252,247,0.97)，半透明会让背景内容透进表单区域，
+     老师截图里能看到底层的阶段卡图标压在输入框上——视觉上像"页面坏了"。
+     弹窗背景必须不透明。 */
+  background: #fffcf7;
   border: 1px solid rgba(184, 196, 209, 0.46);
+}
+
+/* ── 2026-08-06 建课弹窗"打不了字"根因修复：层级 ──────────────────────
+   应用里已有三个 position:fixed; inset:0 的全屏层：
+     .yk-splash 9999 / .v2-preview-fullscreen 9999 / .v2-assistant-overlay 10000
+   而 .v2-modal-mask 只有 1000 → 任一全屏层残留就整片盖住弹窗、吃掉全部点击。
+   模态框按定义应当在最上层，这里统一抬到 100000。 */
+.v2-modal-mask { z-index: 100000; }
+.v2-modal-mask--top { z-index: 100001; }
+
+/* 版本号旁的构建时间戳——老师用它确认自己打开的是不是最新代码 */
+.yk-build-stamp {
+  font-size: 11px;
+  font-weight: 400;
+  opacity: 0.55;
+  letter-spacing: 0.2px;
+  margin-left: 2px;
 }
 
 @media (max-width: 1560px) {
@@ -1375,9 +1395,11 @@ textarea, input, select {
 }
 
 .v2-stage-center {
-  resize: horizontal;
+  /* 2026-08-07：删除 resize: horizontal。老师实测把整列拖到约 20px 宽后，
+     所有面板变成竖排单字，且拖拽手柄一并消失、无法拖回——对老师是不可恢复的故障。
+     这个能力没有实际收益（布局本来自适应），移除。min-width 同时提高到 560px 兜底。 */
   overflow: auto;
-  min-width: 500px;
+  min-width: 560px;
 }
 
 .v2-stage-right {

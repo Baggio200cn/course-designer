@@ -154,7 +154,12 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const id = Number(notebookId);
       if (!Number.isFinite(id) || id <= 0) return { success: false, error: 'notebookId 无效' };
-      const items = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId: id }) : [];
+      let items = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId: id }) : [];
+      // 2026-08-22 自愈：同节多份现役设计（历史双份）→ 只留最新确认的一份，其余进回收站；否则课件/微课面板会列出两组节次
+      try {
+        const healed = require('../../services/design-dedupe.service').dedupeNotebookDesigns(db, id);
+        if (healed.length) items = db.listArtifacts({ notebookId: id });
+      } catch (e) { console.warn('[v2:listConfirmedDesigns] 去重自愈失败（不阻断）：' + e.message); }
       const designs = items
         .filter((a) => a.type === 'design_doc' && a.stage === 'design' && a.status !== 'deleted' && a.confirmed)
         .sort((a, b) => {
@@ -371,6 +376,8 @@ function register(ipcMain, getDeps) {
         jobTargets: notebook?.jobTargets || '',
         industryScenarios: notebook?.industryScenarios || '',
         learnerProfile: notebook?.learnerProfile || '',
+        // 2026-08-21 本体 v2 一期（INV8）：课程级事实单点注入（考核/平台/身份只许引用）
+        courseFactsText: (() => { try { return require('../../services/knowledge-graph.service').contextInjectionText(notebook, Number(payload?.lessonNumber || payload?.lessonContext?.lessonNumber || payload?.lessonMeta?.lessonNumber) || 0); } catch (_) { return ''; } })(),
       };
 
       // G8（2026-07-04）：下节预告素材——从真实上游取下一讲标题，取不到就不注入
@@ -432,6 +439,12 @@ function register(ipcMain, getDeps) {
           lectureSectionSummary: pptCtx.lectureSectionSummary || '',
           courseContext: courseContextForPpt,
           externalReferences: Array.isArray(payload.externalReferences) ? payload.externalReferences : [],
+          // 2026-08-09 Sprint C1（审计 N-3）：备课空间素材进 PPT 管线——服务端直取，
+          //   不经渲染层搬运；素材缺失=空数组，检索自会"未命中不编造"
+          courseMaterials: (() => {
+            try { return db.getNotebookById(Number(notebookId))?.courseMaterials || []; }
+            catch (_) { return []; }
+          })(),
           nextLessonTopic,   // G8：总结收束页"下节预告"的真实素材（空=不注入）
           concurrency: 4,
           onProgress: (evt) => {
@@ -507,6 +520,73 @@ function register(ipcMain, getDeps) {
    * }
    * 返回: { success, data: { page: 新版 page JSON } }
    */
+  /**
+   * 2026-08-22 课件知识点补漏（INV9 的 AI 修复端）——老师问「检查出了课件有知识点被遗漏，如何在精修中去修改」
+   *   复核 INV9 →「🧩 AI 补漏」→ 算缺口 → AI 只出 ops（extend 现有页 / insert 新页）→ 确定性校验+应用 →
+   *   落库未确认（老师在精修区看"新增·补漏"角标页，改/确认）→ 页图按位移改号 → 批量配图补新页。
+   */
+  ipcMain.handle('v2:pptCoverageFix', async (event, payload = {}) => {
+    const fsx = require('fs');
+    const pathx = require('path');
+    try {
+      const { db } = getDeps();
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      const lessonNumber = Number(payload.lessonNumber);
+      if (!notebookId || !lessonNumber) return { success: false, error: '缺 notebookId / lessonNumber' };
+      const notebook = db.getNotebookById(notebookId);
+      if (!notebook) return { success: false, error: 'Notebook not found' };
+      if (!(notebook.knowledgeGraph && Array.isArray(notebook.knowledgeGraph.nodes) && notebook.knowledgeGraph.nodes.length)) {
+        return { success: false, error: '还没有知识点清单——请先到教学设计阶段「🧩 知识点清单」提议并确认' };
+      }
+      const kgSvc = require('../../services/knowledge-graph.service');
+      const cov = require('../../services/ppt-coverage-fix.service');
+      const arts = db.listArtifacts({ notebookId }) || [];
+      const artifact = kgSvc.latestByLesson(arts, 'ppt_outline').get(lessonNumber);
+      if (!artifact) return { success: false, error: `第 ${lessonNumber} 节没有课件产物` };
+      const pages = cov.pagesOf(artifact);
+      if (!pages.length) return { success: false, error: `第 ${lessonNumber} 节课件是空壳（0 页）` };
+      const missing = cov.missingKnowledgePoints(artifact, notebook);
+      const issues = cov.factsIssues(artifact, notebook);   // 三期 #5：课程级事实不符页（考核权重/平台名）
+      if (!missing.length && !issues.length) return { success: true, data: { nothingToFix: true, lessonNumber, pageCount: pages.length } };
+      const aiClient = createAiClient(payload);
+      if (!aiClient) return { success: false, error: '未配置 AI 客户端' };
+      const systemPrompt = fsx.readFileSync(pathx.join(__dirname, '../../../../prompts/ppt-coverage-fix.md'), 'utf8');
+      const lc = artifact.content?.lessonContext || {};
+      const lessonMeta = { lessonNumber, topic: lc.topic || artifact.metadata?.topic || '', totalHours: Number(lc.totalHours) || (Number(lc.theoryHours) || 0) + (Number(lc.practiceHours) || 0) || 0 };
+      const injection = kgSvc.contextInjectionText(notebook, lessonNumber);
+      const userPrompt = cov.buildUserPrompt({ courseName: notebook.name, lessonMeta, missing, pages, injection, issues });
+      let raw;
+      try { raw = await aiClient.chatJson({ systemPrompt, userPrompt, temperature: 0.3, maxTokens: 2600 }); }
+      catch (e) { return { success: false, error: `AI 补漏失败：${e.message}` }; }
+      let parsed;
+      try { parsed = cov.parseOps(raw); } catch (e) { return { success: false, error: `AI 返回的 JSON 解析失败：${e.message}——课件未动` }; }
+      const v = cov.validateOps(parsed, pages, missing, { issues, facts: notebook.courseFacts || null });
+      if (!v.ok) return { success: false, error: `补漏结果被拒收：${v.reason}——课件未动，请重试或在精修区手改` };
+      const applied = cov.applyOps(pages, v.ops);
+      if (applied.pages.length > 40) return { success: false, error: `补漏后 ${applied.pages.length} 页超过单节上限 40（INV2）——课件未动` };
+      const key = Array.isArray(artifact.content?.pptPages) ? 'pptPages' : 'pages';
+      const content = { ...(artifact.content || {}), [key]: applied.pages };
+      const updated = db.updateArtifact(artifact.id, { content, status: 'edited', confirmed: false });
+      const shiftedImages = cov.shiftPageImages(db, notebookId, lessonNumber, applied.shifts);
+      const afterArt = updated && updated.content ? updated : { ...artifact, content };
+      const after = cov.missingKnowledgePoints(afterArt, notebook);
+      const issuesAfter = cov.factsIssues(afterArt, notebook);
+      console.log(`[v2:pptCoverageFix] 第${lessonNumber}节：缺 ${missing.length} → ${after.length}；扩写 ${applied.extended.length} 页 · 新增 ${applied.inserted.length} 页 · 页图改号 ${shiftedImages}；共 ${applied.pages.length} 页（落库未确认）`);
+      return {
+        success: true,
+        data: {
+          lessonNumber, before: missing.map((m) => m.label), after: after.map((m) => m.label),
+          extended: applied.extended, inserted: applied.inserted, rewritten: applied.rewritten || [], shiftedImages, uncovered: v.uncovered, unfixedIssues: v.unfixedIssues || [], note: v.note, pageCount: applied.pages.length,
+          issuesBefore: issues.map((x) => x.detail), issuesAfter: issuesAfter.map((x) => x.detail),
+        },
+      };
+    } catch (error) {
+      console.error('[v2:pptCoverageFix] 异常：', error);
+      return { success: false, error: error.message };
+    }
+  });
+
   ipcMain.handle('v2:regeneratePptPage', async (event, payload = {}) => {
     const fsx = require('fs');
     const pathx = require('path');

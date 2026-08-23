@@ -11,6 +11,7 @@
  * 设计对齐 schedule.handlers.js（同构：generate / save / confirm / get），
  * 数据持久化同样直接走 db.createArtifact / updateArtifact（runtime 不动策略）。
  */
+const { shell } = require('electron');
 const courseCtxSvc = require('../../services/course-context.service');
 const { resolveProviderConfig, createAiClientByConfig } = require('../../api/provider-config');
 
@@ -24,7 +25,7 @@ function register(ipcMain, getDeps) {
   };
 
   const latestArtifact = (db, notebookId) => {
-    const list = (db.getArtifactsByNotebook ? db.getArtifactsByNotebook(notebookId) : []) || [];
+    const list = db.getArtifactsByNotebook(notebookId);
     return list
       .filter((a) => a.type === TYPE)
       .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0] || null;
@@ -246,6 +247,303 @@ function register(ipcMain, getDeps) {
     } catch (error) {
       console.error('[v2:getCourseContext]', error);
       return { success: false, error: error.message };
+    }
+  });
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // 2026-08-06 老师方案 A：教材支撑度审计 + 缺口检索建议 + 老师确认后入库
+  //
+  //   老师原提案是「相关性不足 → 机器自动上网搜、自动塞进素材池」。
+  //   讨论后拍板走 A：**机器可以找，但不能自己决定用**。理由：
+  //     ① 整个系统的可信度建立在"内容可溯源到老师认可的素材"，
+  //        网上抓来的内容老师没审过却会以同等权威进入讲稿，会作废这个抓手；
+  //     ② 讲稿是老师要在课堂上说出口的话，内容出错是教学事故，责任在老师；
+  //     ③ 版权：自动抓取网络内容整段塞进产物与老师上传自己教材节选性质不同；
+  //     ④ 相关性 0% 时最有价值的信息恰恰是"你可能传错文件了"，自动补料会掩盖它。
+  //   所以：审计（L0）→ 检索建议（L1）→ 老师自己挑（L2）→ 确认后入库（L3）。
+  // ══════════════════════════════════════════════════════════════════════════
+  ipcMain.handle('v2:auditTextbookCoverage', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      const lessonNumber = Number(payload.lessonNumber) || 0;
+      if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      const nb = db.getNotebookById(notebookId);
+      if (!nb) return { success: false, error: 'Notebook not found' };
+
+      const items = db.getArtifactsByNotebook(notebookId);
+      const { pickLatestArtifactByLesson } = require('../../v2/artifact-lesson');
+      const designArt = lessonNumber
+        ? pickLatestArtifactByLesson(items, 'design_doc', 'design', lessonNumber)
+        : items.filter((a) => a.type === 'design_doc' && a.status !== 'deleted')
+            .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
+      if (!designArt || !designArt.content) {
+        return { success: false, error: '还没有本节的教学设计 —— 支撑度审计需要它的重难点和环节时长' };
+      }
+
+      const { computeNarrationBudget } = require('../../services/lecture-budget.service');
+      const retrieval = require('../../services/textbook-retrieval.service');
+      const budget = computeNarrationBudget(designArt.content, { speakingRate: payload.speakingRate });
+      const report = retrieval.auditCoverage(
+        Array.isArray(nb.courseMaterials) ? nb.courseMaterials : [],
+        designArt.content,
+        budget
+      );
+      // L1：每个缺口配好可直接点开的搜索链接（老师自己挑，不自动抓）
+      report.gaps = (report.gaps || []).map((g) => ({
+        ...g,
+        searchUrls: retrieval.buildSearchUrls(g.queries && g.queries[0]),
+      }));
+      return { success: true, data: { report, budget, lessonNumber, designArtifactId: designArt.id } };
+    } catch (e) {
+      console.error('[v2:auditTextbookCoverage]', e);
+      return { success: false, error: e.message };
+    }
+  });
+
+  // L2：把搜索页在系统浏览器打开（不在应用内抓，老师自己判断哪个来源可信）
+  ipcMain.handle('v2:openSearchForGap', async (event, payload = {}) => {
+    try {
+      const url = String(payload.url || '');
+      if (!/^https:\/\//i.test(url)) return { success: false, error: '只允许 https 链接' };
+      await shell.openExternal(url);
+      return { success: true };
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  });
+
+  // 2026-08-08 老师反馈（教学课件·内容素材）：「额外加一个可以添加网站链接，然后 AI 解析」。
+  //   只抓正文返回给前端（老师在解读框里改完确认才入参考），**不直接入库**——
+  //   与 adoptWebMaterial（直接进素材库）职责分开。抓取仍走 web-extractor（H13）。
+  ipcMain.handle('v2:extractWebText', async (event, payload = {}) => {
+    try {
+      const url = String(payload.url || '').trim();
+      if (!/^https?:\/\//i.test(url)) return { success: false, error: '请粘贴 http(s) 链接' };
+      const extractor = require('../../services/web-extractor.service');
+      if (typeof extractor.extractFromUrl !== 'function') return { success: false, error: 'web-extractor 接口不可用' };
+      const res = await extractor.extractFromUrl(url);
+      const text = String((res && (res.text || res.content || res.markdown)) || '').trim();
+      if (!text) return { success: false, error: '这个链接没抓到正文（可能需要登录或是纯图片页），请换一个来源' };
+      const LIMIT = 12000;
+      return {
+        success: true,
+        data: {
+          title: String((res && res.title) || '').slice(0, 120),
+          text: text.length > LIMIT ? text.slice(0, LIMIT) + `…（已截断 ${LIMIT} 字）` : text,
+          chars: text.length,
+        },
+      };
+    } catch (e) {
+      console.error('[v2:extractWebText]', e);
+      return { success: false, error: e.message };
+    }
+  });
+
+  // L3：老师把挑好的链接贴回来 → 走 web-extractor 抓正文（H13）→ 存为素材
+  //     标记 kind='网络素材·已确认'，与「教材原文」区分，讲稿出处标注也会区分。
+  ipcMain.handle('v2:adoptWebMaterial', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      const url = String(payload.url || '').trim();
+      if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      if (!/^https?:\/\//i.test(url)) return { success: false, error: '请粘贴 http(s) 链接' };
+      const nb = db.getNotebookById(notebookId);
+      if (!nb) return { success: false, error: 'Notebook not found' };
+
+      // H13：URL 抓取必须走 web-extractor.service.js，不允许内嵌 fetch / BrowserWindow
+      const extractor = require('../../services/web-extractor.service');
+      const fn = extractor.extractFromUrl;
+      if (typeof fn !== 'function') return { success: false, error: 'web-extractor 接口不可用' };
+      const res = await fn(url);
+      const text = String((res && (res.text || res.content || res.markdown)) || '').trim();
+      if (!text) return { success: false, error: '这个链接没抓到正文（可能需要登录或是纯图片页），请换一个来源' };
+
+      const list = Array.isArray(nb.courseMaterials) ? nb.courseMaterials.slice() : [];
+      list.push({
+        kind: '网络素材·已确认',
+        fileName: String((res && res.title) || url).slice(0, 120),
+        sourceUrl: url,
+        adoptedAt: new Date().toISOString(),
+        chars: text.length,
+        text,
+      });
+      db.updateNotebook(notebookId, { courseMaterials: list });
+      return { success: true, data: { count: list.length, chars: text.length, title: (res && res.title) || '' } };
+    } catch (e) {
+      console.error('[v2:adoptWebMaterial]', e);
+      return { success: false, error: e.message };
+    }
+  });
+
+
+  // L2 升级（2026-08-07）：接方舟 Responses API 的 web_search 工具，
+  //   直接返回**候选清单**（标题/来源/摘要/链接），老师勾选后再入库。
+  //   仍然不自动采纳——这是方案 A 的前提，改了就等于推翻老师的拍板。
+  //   接口事实由真实请求探明：引用在 message.content[0].annotations[]。
+  ipcMain.handle('v2:searchGapCandidates', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const query = String(payload.query || '').trim();
+      if (!query) return { success: false, error: '检索词为空' };
+      // 复用现有 ARK key（无需新 key / 新账号 / bot_id）
+      const { resolveProviderConfig } = require('../../api/provider-config');
+      const cfg = resolveProviderConfig({ payload, db }) || {};
+      const apiKey = cfg.apiKey || cfg.api_key || cfg.key;
+      if (!apiKey) return { success: false, error: '未配置 API Key（右上角「API 配置」）' };
+      const search = require('../../services/search.service');
+      const r = await search.searchCandidates({ apiKey, query, limit: Number(payload.limit) || 8 });
+      if (!r.ok) return { success: false, error: r.reason || '检索失败' };
+      return { success: true, data: r };
+    } catch (e) {
+      console.error('[v2:searchGapCandidates]', e);
+      return { success: false, error: e.message };
+    }
+  });
+
+  // 2026-08-07 教师备课空间：素材库体检。零 AI 调用。
+  //   目的是**开工前**就告诉老师"哪个阶段会缺料"，而不是跑完 36 节才发现。
+  //   老师实测踩到的正是这个：三份素材全是"定边界"类，进度表跑得很准，
+  //   一到讲稿就 0% —— 因为缺的是"讲内容"类，而系统以前不会提前说。
+  ipcMain.handle('v2:auditMaterialLibrary', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      const nb = db.getNotebookById(notebookId);
+      if (!nb) return { success: false, error: 'Notebook not found' };
+      const lib = require('../../services/material-library.service');
+      const report = lib.auditLibrary(Array.isArray(nb.courseMaterials) ? nb.courseMaterials : []);
+      return { success: true, data: { report, tags: lib.PURPOSE_TAGS } };
+    } catch (e) {
+      console.error('[v2:auditMaterialLibrary]', e);
+      return { success: false, error: e.message };
+    }
+  });
+
+  // ── 学校预设（2026-08-07）──────────────────────────────────────────
+  //   刘老师原话：「建议在源头设定单位换算规则，不然 AI 后面自己都乱了。
+  //     一个学年有两个学期，一个学期有18周，一周有两次课，一次课有两个学时」
+  //   老师原提案是"首页做广纺织入口 + 通用入口"，讨论后改为**建课时选预设**：
+  //   预设是数据不是代码，广纺织只是其中一条记录，别的学校可自建。
+  //   H14 边界：**没选预设就一个字段都不填**，不是"先填上再让老师改"。
+  ipcMain.handle('v2:listSchoolPresets', async () => {
+    const { db } = getDeps();
+    try {
+      const sp = require('../../services/school-preset.service');
+      const u = require('../../services/unit-system.service');
+      return { success: true, data: { presets: sp.list(db), contentPresets: u.CONTENT_PRESETS, contentLevels: u.CONTENT_LEVELS } };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  ipcMain.handle('v2:saveSchoolPreset', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      const sp = require('../../services/school-preset.service');
+      const r = payload.id ? sp.update(db, payload.id, payload) : sp.create(db, payload);
+      if (!r.ok) return { success: false, error: r.errors.join('；') };
+      return { success: true, data: { preset: r.preset } };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  ipcMain.handle('v2:deleteSchoolPreset', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      const sp = require('../../services/school-preset.service');
+      const r = sp.remove(db, payload.id);
+      if (!r.ok) return { success: false, error: r.errors.join('；') };
+      return { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  // 老师点"选用"时调用：回传要填进表单的字段 + 与总学时的一致性校验
+  ipcMain.handle('v2:applySchoolPreset', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      const sp = require('../../services/school-preset.service');
+      const r = sp.apply(db, payload.id, { totalHours: Number(payload.totalHours) || 0 });
+      if (!r.ok) return { success: false, error: r.errors.join('；') };
+      return { success: true, data: { fields: r.fields, consistency: r.consistency } };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  // ── 课程骨架（2026-08-07 · 老师拍板的一等产物）──────────────────────
+  //   从备课空间素材**确定性**提取骨架（零 AI），反向生成确认图（复刻老师那份
+  //   SVG 总览的版式）。老师看图确认 → 存为 course_skeleton 产物，
+  //   进度表生成以它为最高锚。比逐字段核对快十倍——这是老师选它的原因。
+  ipcMain.handle('v2:buildCourseSkeleton', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      const nb = db.getNotebookById(notebookId);
+      if (!nb) return { success: false, error: 'Notebook not found' };
+      const mats = Array.isArray(nb.courseMaterials) ? nb.courseMaterials : [];
+      const refText = mats.map((m) => String(m.text || '')).filter(Boolean).join(String.fromCharCode(10, 10));
+      if (!refText.trim()) return { success: false, error: '备课空间还没有素材——请先上传课程结构表/课标' };
+      const sk = require('../../services/course-skeleton.service');
+      const skeleton = sk.extractSkeleton(refText, { hoursPerSession: Number(nb.hoursPerSession) || 0 });
+      if (!skeleton.ok) return { success: false, error: skeleton.gaps[0] || '无法提取骨架' };
+      const svg = sk.renderSkeletonSvg(skeleton, { courseName: nb.name || '课程', weeks: Number(nb.weeksPerTerm) || 0 });
+      return { success: true, data: { skeleton, svg } };
+    } catch (e) {
+      console.error('[v2:buildCourseSkeleton]', e);
+      return { success: false, error: e.message };
+    }
+  });
+
+  ipcMain.handle('v2:confirmCourseSkeleton', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      const skeleton = payload.skeleton;
+      if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      if (!skeleton || !Array.isArray(skeleton.phases) || !skeleton.phases.length) {
+        return { success: false, error: '骨架为空，无法确认' };
+      }
+      const nb = db.getNotebookById(notebookId);
+      if (!nb) return { success: false, error: 'Notebook not found' };
+      // 确认图落到课程工作目录，老师可直接拿去贴报告
+      const sk = require('../../services/course-skeleton.service');
+      const svg = String(payload.svg || '') || sk.renderSkeletonSvg(skeleton, { courseName: nb.name || '课程' });
+      let svgPath = '';
+      let pngPath = '';
+      try {
+        const ws = require('../../services/workspace-dir.service');
+        const dir = ws.ensureStageDir({ db, courseName: nb.name, stage: 'material' });
+        svgPath = require('path').join(dir, '课程骨架确认图.svg');
+        require('fs').writeFileSync(svgPath, svg, 'utf8');
+        // 2026-08-08 老师反馈「骨架图不能预览」：Windows 双击 .svg 打不开。
+        //   PNG 为主（双击就能看、可直接贴报告），SVG 留源。渲染失败不阻断确认。
+        try {
+          const { renderSvgToPngBuffer } = require('../../services/svg-png.service');
+          const png = await renderSvgToPngBuffer(svg);
+          pngPath = require('path').join(dir, '课程骨架确认图.png');
+          require('fs').writeFileSync(pngPath, png);
+        } catch (e) { console.warn('[confirmCourseSkeleton] PNG 渲染失败（SVG 已存）：' + e.message); }
+      } catch (e) { console.warn('[confirmCourseSkeleton] 确认图落盘失败（不阻断确认）：' + e.message); }
+      const artifact = db.createArtifact({
+        notebookId,
+        type: 'course_skeleton',
+        stage: 'material',
+        title: (nb.name || '课程') + ' 课程骨架（' + skeleton.totalLessons + ' 次课）',
+        content: skeleton,
+        confirmed: true,
+        status: 'confirmed',
+        storagePath: pngPath || svgPath || undefined,
+        metadata: { source: skeleton.source, gaps: skeleton.gaps || [], svgPath },
+      });
+      return { success: true, data: { artifactId: artifact && artifact.id, svgPath, pngPath } };
+    } catch (e) {
+      console.error('[v2:confirmCourseSkeleton]', e);
+      return { success: false, error: e.message };
     }
   });
 }

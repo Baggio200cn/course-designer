@@ -3,6 +3,7 @@
  *
  * 处理的 channel：
  *   v2:generateMicroVideo     生成完整方案（AI 调用）
+ *   v2:microVideoChatPatch    AI 讨论修改（老师指令 → 局部 patch 方案，2026-08-18）
  *   v2:saveMicroVideo         保存方案（老师手改后）
  *   v2:confirmMicroVideo      确认（解锁下游 report 阶段）
  *   v2:getMicroVideoData      读取当前 notebookId 的微课方案
@@ -62,9 +63,13 @@ function register(ipcMain, getDeps) {
         jobTargets: notebook.jobTargets || '',
         audience: notebook.audience || notebook.className || '',
         industryScenarios: notebook.industryScenarios || '',
+        // 2026-08-21 本体 v2 一期（INV8）：课程级事实单点注入
+        courseFactsText: (() => { try { return require('../../services/knowledge-graph.service').contextInjectionText(notebook, _ln || 0); } catch (_) { return ''; } })(),
       };
 
       const result = await microVideoSvc.generate({
+        // 2026-08-07（B 项）：素材库透传（本 handler 的 notebook 在上文真实存在）
+        courseMaterials: Array.isArray(notebook.courseMaterials) ? notebook.courseMaterials : [],
         aiClient,
         courseName: payload.courseName || notebook.name || '课程',
         videoTopic: payload.videoTopic || '',
@@ -78,7 +83,7 @@ function register(ipcMain, getDeps) {
         notebookId,
         type: 'video_prompt',
         stage: 'video',
-        title: `微课视频方案：${result.data.microVideo.videoTopic || '本节核心要点'}`,
+        title: `${_ln ? `第${_ln}节·` : ''}微课视频方案：${result.data.microVideo.videoTopic || '本节核心要点'}`,
         content: result.data.microVideo,
         confirmed: false,
         status: 'draft',
@@ -108,7 +113,113 @@ function register(ipcMain, getDeps) {
     }
   });
 
+  // ── 💬 AI 讨论修改（2026-08-18 老师反馈「应该有AI助手进行讨论修改」）────────
+  //   老师看可读文档视图 → 用一句话指令让 AI patch 方案 → 前端预览 → 保存 → 确认 → 导出
+  //   payload: { notebookId, instruction, currentPlan }
+  //   返回 patched microVideo（过 normalizeMicroVideo 保 schema：分镜=提示词、时长 60-90s）
+  ipcMain.handle('v2:microVideoChatPatch', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      const instruction = String(payload.instruction || '').trim();
+      if (!instruction) return { success: false, error: '请输入修改指令（例如：第3镜时长改成8秒，口播再口语化一点）' };
+      const currentPlan = payload.currentPlan;
+      if (!currentPlan || !Array.isArray(currentPlan.storyboard) || currentPlan.storyboard.length === 0) {
+        return { success: false, error: '当前没有可修改的方案——请先点「生成完整方案」' };
+      }
+
+      const config = resolveProviderConfig({ payload, db });
+      const aiClient = createAiClientByConfig(config);
+      if (!aiClient) return { success: false, error: '未配置有效的 AI 客户端' };
+
+      // H5：系统提示词来自 prompts/micro-video-chat-patch.md（复用 service 的 loadPrompt）
+      const systemPrompt = microVideoSvc._internal.loadPrompt('micro-video-chat-patch');
+      const userPrompt = [
+        `## 老师指令\n${instruction}`,
+        '',
+        '## 当前方案 JSON（按上面指令做局部修改，返回完整 JSON）',
+        JSON.stringify(currentPlan).slice(0, 16000),
+      ].join('\n');
+
+      let parsed;
+      try {
+        const raw = await aiClient.chatJson({ systemPrompt, userPrompt, temperature: 0.3, maxTokens: 8000 });
+        // chatJson 可能返回对象（json 模式）或文本——parseMicroVideoJson 只吃字符串且抛错型
+        parsed = (raw && typeof raw === 'object')
+          ? raw
+          : microVideoSvc._internal.parseMicroVideoJson(String(raw || ''));
+      } catch (e) {
+        return { success: false, error: `AI 修改失败：${e.message}（请换个说法再试）` };
+      }
+      // normalize 保 schema（分镜=提示词一一对应、时长边界），videoTopic/style 缺失时从原方案继承
+      const patched = microVideoSvc._internal.normalizeMicroVideo({
+        videoTopic: currentPlan.videoTopic,
+        style: currentPlan.style,
+        ...parsed,
+      }, { videoTopic: currentPlan.videoTopic });
+      // 节次标签随原方案继承（按节铁律：patch 不丢节次）
+      if (currentPlan.lessonNumber) patched.lessonNumber = currentPlan.lessonNumber;
+
+      return {
+        success: true,
+        data: {
+          microVideo: patched,
+          beforeShots: currentPlan.storyboard.length,
+          afterShots: patched.storyboard.length,
+          afterDuration: patched._stats?.totalDurationFromShots || 0,
+          patchedAt: new Date().toISOString(),
+        },
+      };
+    } catch (error) {
+      console.error('[v2:microVideoChatPatch] 异常：', error);
+      return { success: false, error: error.message };
+    }
+  });
+
   // ── 保存 ───────────────────────────────────────────────────────────
+  // ── 🔧 AI 自动修复（2026-08-21 第3批复制「AI先修老师批」）────────────────
+  //   payload: { notebookId, lessonNumber }；诊断→指令→AI patch→normalize保schema→校验→落库置未确认→重检→报告
+  ipcMain.handle('v2:videoAutoFix', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      const lessonNumber = Number(payload.lessonNumber);
+      if (!notebookId || !lessonNumber) return { success: false, error: '缺 notebookId / lessonNumber' };
+      const autofix = require('../../services/lecture-autofix.service');
+      const reviewSvc = require('../../services/batch-review.service');
+      const artifact = (db.getArtifactsByNotebook(notebookId) || [])
+        .filter((a) => a.type === 'video_prompt' && a.status !== 'deleted' && Number(a.metadata?.lessonNumber) === lessonNumber)
+        .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
+      if (!artifact) return { success: false, error: `第 ${lessonNumber} 节没有微课方案` };
+      const before = reviewSvc.reviewVideoLesson(artifact);
+      const { instruction, fixableCount, skipped } = autofix.buildVideoCombinedInstruction(before.findings);
+      if (!fixableCount) return { success: true, data: { nothingToFix: true, before: before.findings, skipped, lessonNumber } };
+      const aiClient = createAiClientByConfig(resolveProviderConfig({ payload, db }));
+      if (!aiClient) return { success: false, error: '未配置有效的 AI 客户端' };
+      const current = artifact.content || {};
+      let parsed;
+      try {
+        const raw = await aiClient.chatJson({ systemPrompt: instruction, userPrompt: JSON.stringify(current).slice(0, 16000), temperature: 0.3, maxTokens: 8000 });
+        parsed = (raw && typeof raw === 'object') ? raw : microVideoSvc._internal.parseMicroVideoJson(String(raw || ''));
+      } catch (e) {
+        return { success: false, error: `AI 修复失败：${e.message}` };
+      }
+      const patched = microVideoSvc._internal.normalizeMicroVideo({ videoTopic: current.videoTopic, style: current.style, ...parsed }, { videoTopic: current.videoTopic });
+      const check = autofix.validatePatchedVideo(current.storyboard, patched);
+      if (!check.ok) return { success: false, error: `修复稿被拒收：${check.reason}——原稿未动` };
+      const updated = db.updateArtifact(artifact.id, { content: { ...current, ...patched }, status: 'edited', confirmed: false });
+      const after = reviewSvc.reviewVideoLesson(updated);
+      console.log(`[v2:videoAutoFix] 第${lessonNumber}节：修 ${fixableCount} 项，问题 ${before.findings.length}→${after.findings.length}`);
+      return { success: true, data: { lessonNumber, fixedTargets: fixableCount, before: before.findings, after: after.findings, afterStatus: after.status, skipped, beforeChars: JSON.stringify(current).length, afterChars: JSON.stringify(patched).length, instruction } };
+    } catch (error) {
+      console.error('[v2:videoAutoFix] 异常：', error);
+      return { success: false, error: error.message };
+    }
+  });
+
   ipcMain.handle('v2:saveMicroVideo', async (event, payload = {}) => {
     const { db } = getDeps();
     try {
@@ -168,6 +279,13 @@ function register(ipcMain, getDeps) {
         try { db.markDownstreamDirty(notebookId, 'video', 'video-confirmed'); } catch (_) {}
       }
 
+      // 2026-08-08 确认即归档：成品自动写进备课空间对应阶段文件夹（失败不阻断确认，
+      //   老师可稍后手动导出；磁盘文件是单向副本，删了不影响系统内产物）。
+      try {
+        const { archiveConfirmedArtifact } = require('../../services/auto-archive.service');
+        archiveConfirmedArtifact({ db, notebookId, stage: 'video', artifactId: artifactId })
+          .catch((e) => console.warn('[auto-archive] video 异步失败：' + e.message));
+      } catch (e) { console.warn('[auto-archive] video 触发失败：' + e.message); }
       return { success: true, data: { notebookId, artifactId, confirmed: true } };
     } catch (error) {
       console.error('[v2:confirmMicroVideo] 异常：', error);

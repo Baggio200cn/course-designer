@@ -193,12 +193,18 @@ function parseReviewResult(text) {
  * }>}
  */
 async function reviewAndRevise({ script, notebookContext = {}, aiClient, autoRevise = true }) {
-  const SKIP = {
+  // 2026-08-07（Kimi 审计 H-5）：SKIP 必须带 skipReason ——
+  //   审核系统自己挂掉时，上游此前把它当"审核通过"继续走，
+  //   前端无法区分"审过没问题"和"根本没审"。
+  //   指南原话：验证必须独立，且**验证的失效必须可见**。
+  const mkSkip = (skipReason) => ({
     reviewed: false, score: 0, shouldRevise: false,
-    issues: [], summary: '', revised: null, revised_success: false
-  };
+    issues: [], summary: '', revised: null, revised_success: false,
+    skipReason,
+  });
 
-  if (!script || !aiClient || typeof aiClient.chatJson !== 'function') return SKIP;
+  if (!script) return mkSkip('script 为空');
+  if (!aiClient || typeof aiClient.chatJson !== 'function') return mkSkip('aiClient 不可用');
 
   // ── Step 1: 审核 ──────────────────────────────────────────────────────────
   let reviewData = null;
@@ -210,11 +216,13 @@ async function reviewAndRevise({ script, notebookContext = {}, aiClient, autoRev
       maxTokens: 1200
     });
     reviewData = parseReviewResult(String(reviewText || ''));
-  } catch {
-    return SKIP;  // 审核失败静默跳过，不影响主流程
+  } catch (e) {
+    // 不影响主流程（讲稿照常交付），但失效必须可见：带原因返回 + 打日志
+    console.warn('[review.service] 审核调用失败，本次未审：' + e.message);
+    return mkSkip('审核 AI 调用失败：' + e.message);
   }
 
-  if (!reviewData) return SKIP;
+  if (!reviewData) return mkSkip('审核返回无法解析为 JSON');
 
   const score = Number(reviewData.score) || 5;
   const issues = Array.isArray(reviewData.issues) ? reviewData.issues : [];

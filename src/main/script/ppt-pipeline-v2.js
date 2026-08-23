@@ -207,7 +207,11 @@ function _sliceDesignBySection(designContent, lessonMeta = {}) {
     const lines = ['【考核维度】'];
     if (Array.isArray(assess.components)) {
       assess.components.forEach((c) => {
-        const head = `- ${c.name || ''}（权重 ${c.weight || 0}%）`;
+        // 2026-08-18 老师拍板：设计没写权重就不写数字（留给老师手动确认），不许显示 0% 或编数
+        const w = Number(c.weight);
+        const head = Number.isFinite(w) && w > 0
+          ? `- ${c.name || ''}（权重 ${w}%）`
+          : `- ${c.name || ''}（权重待老师确认，页面不写具体百分比）`;
         const detail = c.criteria || c.desc || '';
         lines.push(detail ? `${head}：${detail}` : head);
       });
@@ -277,6 +281,7 @@ async function generateOutline({
   lectureSections = [],
   lectureSectionSummary = '',
   externalReferences = [],   // 2026-05-15 v4.1.4：老师上传的外部参考 PPT/素材
+  courseMaterials = [],      // 2026-08-09 Sprint C1：备课空间素材（审计 N-3：此前全流程唯一读不到素材的阶段）
 }) {
   if (!aiClient || typeof aiClient.chatJson !== 'function') {
     throw new Error('未提供有效的 AI 客户端');
@@ -313,13 +318,24 @@ async function generateOutline({
   }
 
   // 2026-05-15 v4.1.4：把老师上传的外部参考 PPT/素材也注入到 prompt
+  // 2026-08-08 修正：**只注入老师已确认的参考**。此前未确认的（pending/analyzed）
+  //   也被塞进 prompt，与界面「已确认 N 份参考，将注入生成」的承诺不符——
+  //   人在环的意义就是"没点确认的不生效"（配图三条生成路径早已只认 confirmed，此处对齐）。
   let externalRefBlock = '';
-  if (Array.isArray(externalReferences) && externalReferences.length > 0) {
-    const refLines = externalReferences.map((r, i) => {
-      const head = r.kind === 'file' ? `📎 文件：${r.filename || '参考材料'}` : '📝 老师粘贴的参考';
+  const confirmedRefs = Array.isArray(externalReferences)
+    ? externalReferences.filter((r) => r && r.confirmed)
+    : [];
+  if (confirmedRefs.length > 0) {
+    const refLines = confirmedRefs.map((r, i) => {
+      const head = r.kind === 'file' ? `📎 文件：${r.filename || '参考材料'}`
+        : r.kind === 'url' ? `🔗 网页：${r.filename || r.sourceUrl || '来源'}`
+          : r.kind === 'pool' ? `📦 备课空间素材：${r.filename || ''}`
+            : r.kind === 'image' ? `🖼 参考图：${r.filename || ''}` : '📝 老师粘贴的参考';
       const purposeLabel = (r.purpose || 'content') === 'style'
         ? '风格参考（学版式/详略/配色，绝不抄其文字内容）'
-        : '内容素材（可引用其中真实数据/案例）';
+        : r.purpose === 'imageStyle'
+          ? '配图风格（页面配图的画面气质向它看齐）'
+          : '内容素材（可引用其中真实数据/案例）';
       // 2026-06 人在环：老师确认过解读 → 优先用 digest（更可控、老师可见可改），否则回退原始内容
       const confirmedDigest = String(r.digest || '').trim();
       const body = confirmedDigest
@@ -340,6 +356,37 @@ async function generateOutline({
       '',
     ].join('\n');
   }
+  // 可核查的注入痕迹（老师问「参考到底用了没」——终端一行日志即为证据，不用猜）
+  console.log(`[ppt-plan] 外部参考注入：已确认 ${confirmedRefs.length} 份`
+    + (Array.isArray(externalReferences) && externalReferences.length > confirmedRefs.length
+      ? `（另有 ${externalReferences.length - confirmedRefs.length} 份未确认，不注入）` : ''));
+
+  // ── 2026-08-09 Sprint C1：备课空间素材检索（大纲级）────────────────────
+  //   审计 N-3 证实：PPT 是全流程唯一读不到老师真实素材的阶段——"广纺织那张脸"
+  //   不是模型记住了谁，是没有素材时任何学校都长同一张脸。
+  //   与讲稿同一套确定性检索（textbook-retrieval，唯一实现），按本节主题+重难点取段。
+  let materialBlock = '';
+  try {
+    if (Array.isArray(courseMaterials) && courseMaterials.length) {
+      const tr = require('../services/textbook-retrieval.service');
+      const kp = []
+        .concat(Array.isArray(designContent?.keyPoints) ? designContent.keyPoints : [])
+        .concat(Array.isArray(designContent?.difficulties) ? designContent.difficulties : [])
+        .map((k) => String(k || '')).filter(Boolean);
+      const hit = tr.retrieveForLesson(courseMaterials, {
+        topic: String(lessonMeta?.topic || designContent?.lessonMeta?.topic || ''),
+        keyPoints: kp,
+        // Graph 直连（2026-08-10）：按课命名文件（第06课_xxx.md）整篇入围，叙事段/数字锚点不再被关键词打分挤掉
+        lessonNumber: Number(lessonMeta?.lessonNumber || designContent?.lessonMeta?.lessonNumber) || 0,
+      }, { purposes: ['content', 'example'], maxChars: 2200 });
+      if (hit.ok && hit.passages.length) {
+        materialBlock = tr.renderTextbookBlock(hit, { usage: 'ppt', phaseName: '整节排页' });
+        console.log(`[ppt-pipeline-v2] 素材检索(大纲级)：命中 ${hit.passages.length} 段`);
+      } else {
+        console.log(`[ppt-pipeline-v2] 素材检索(大纲级)：未命中（${hit.reason || '无对口素材'}）——按教学设计生成`);
+      }
+    }
+  } catch (e) { console.warn('[ppt-pipeline-v2] 素材检索失败(不阻断)：' + e.message); }
 
   const userPrompt = [
     `## 课程信息`,
@@ -348,6 +395,7 @@ async function generateOutline({
     `- 模块：${modulesSummary}`,
     '',
     externalRefBlock,
+    materialBlock,
     sourceBlock,
   ].filter(Boolean).join('\n');
 
@@ -483,7 +531,7 @@ function isHollowDetail(page, detail) {
 // 空心重试的升级指令（第二枪必须打实，否则标记 _hollow 进"需重试"隔离）
 const HOLLOW_ESCALATION_NOTE = [
   `## ⚠️ 质检驳回重写（上一稿被判"空心页"：keyContent 只是标题/副标题的复述，信息增量为零）`,
-  `- keyContent 必须 ≥3 条互不重复的**具体**内容：知识点/操作步骤/数据/案例/注意事项，每条 10-28 字；`,
+  `- keyContent 必须 ≥3 条互不重复的**具体**内容：知识点/操作步骤/数据/案例/注意事项，每条 25-60 字完整叙事句（与信息形态规则一致）；`,
   `- 禁止任何一条复述本页 title/subtitle 或与之近似；`,
   `- 有素材切片时每条须能在切片中找到依据；全图氛围页也一样——图只管氛围，要点不能少。`,
 ].join('\n');
@@ -528,6 +576,10 @@ async function generateOnePageDetail({
   escalationNote = '',     // 空心重试第二枪的升级指令（首轮为空）
   lessonTopic = '',        // G7 生成侧修复（2026-07-04）：本讲主题——此前只有课程名，
                            //   模型不知道本讲讲什么 → 总结页写成课程级泛化话术（L3 judge 两次抓到的漂移根因）
+  courseMaterials = [],    // 2026-08-09 Sprint C1：页面级素材检索（按本页标题聚焦取段）
+  lessonNumber = 0,        // 2026-08-10 Graph 直连：按课命名文件整篇入围检索
+  usedPassageKeys = null,  // 2026-08-10 跨页去重：整节共享的"已用素材段"集合（防多页同质）
+  usedImageMotifs = null,  // 2026-08-14 反雷同变量C：整节共享的"已用画面主体"集合（防配图撞意象）
 }) {
   if (!aiClient || typeof aiClient.chatJson !== 'function') {
     throw new Error('未提供有效的 AI 客户端');
@@ -535,11 +587,41 @@ async function generateOnePageDetail({
 
   const systemPrompt = loadPrompt('ppt-page-detail');
 
+  // ── Sprint C1 页面级素材检索：确定性、零 AI ──────────────────────────
+  //   变体3（两轮重考实证）：改**白名单**——只给真正吃案例/数据的页型注入素材块。
+  //   变体1/2 对全部内容页注入时，导入/素养/任务页只能命中弱相关段落，无关文本
+  //   稀释注意力 → 这些页大面积空心（重试 6→8，基线才 0-2）。弱锚页保持原样 prompt。
+  const MATERIAL_PAGE_TYPES = ['知识讲解', '操作步骤', '验收标准', '课堂练习', '动态练习'];
+  let pageMaterialBlock = '';
+  try {
+    if (Array.isArray(courseMaterials) && courseMaterials.length
+      && MATERIAL_PAGE_TYPES.includes(String(page.pageType || ''))) {
+      const tr = require('../services/textbook-retrieval.service');
+      const hit = tr.retrieveForLesson(courseMaterials, {
+        topic: String(lessonTopic || ''),
+        keyPoints: [String(page.title || ''), String(page.summary || '')].filter(Boolean),
+        lessonNumber: Number(lessonNumber) || 0,   // Graph 直连：按课文件整篇入围
+      }, {
+        purposes: ['content', 'example'], maxChars: 1200,
+        excludeKeys: usedPassageKeys || undefined,   // 跨页去重：别的页用过的段不再拿
+      });
+      if (hit.ok && hit.passages.length) {
+        pageMaterialBlock = tr.renderTextbookBlock(hit, { usage: 'ppt', phaseName: page.title || '本页' });
+        // 认领本页用到的段落——后续页不再重复注入同一案例（老师审计：惨案连出 3 页）
+        if (usedPassageKeys instanceof Set) {
+          hit.passages.forEach((p) => usedPassageKeys.add(`${p.source}#${p.index}`));
+        }
+      }
+    }
+  } catch (_) { /* 检索失败不阻断生成 */ }
+
   const contextLines = [];
   if (courseContext.softwareTools) contextLines.push(`软件工具：${courseContext.softwareTools}`);
   if (courseContext.jobTargets) contextLines.push(`岗位：${courseContext.jobTargets}`);
   if (courseContext.industryScenarios) contextLines.push(`行业场景：${courseContext.industryScenarios}`);
   if (courseContext.learnerProfile) contextLines.push(`学情：${courseContext.learnerProfile}`);
+  // 2026-08-21 本体 v2 一期（INV8）：课程级事实（考核框架/平台/身份）只许引用不许自定义
+  if (courseContext.courseFactsText) contextLines.push(courseContext.courseFactsText);
 
   const sourceDesignSection = page.sourceDesignSection || page.sourceSection || '';
   const isDesignFirst = Boolean(page.sourceDesignSection);
@@ -577,6 +659,16 @@ async function generateOnePageDetail({
           `- 若你确实缺乏可写的具体素材，keyContent 宁可只给 2-3 条最确定的要点，也不要编造或灌水。`,
         ].join('\n'),
     '',
+    pageMaterialBlock,
+    // 2026-08-14 反雷同变量C（跨页意象去重）：AI 每页独立生成互不知情——run2 实测
+    //   三个知识讲解页全撞"裂纹玻璃窗"。与素材 usedPassageKeys 同款机制：把本节已用
+    //   画面主体传给后续页，禁止重复。
+    (usedImageMotifs instanceof Set && usedImageMotifs.size)
+      ? [
+          `## ⚠ 本节其他页已使用的画面主体（imagePrompt 禁止再以这些为主体，必须换一个意象）`,
+          ...[...usedImageMotifs].map((m) => `- ${m}`),
+        ].join('\n')
+      : '',
     // 簇P0-1：反占位铁律（无论有无锚点都生效）——导出前质检门禁会按同款关键词硬拦不让导出。
     `## 反占位铁律（必须遵守）`,
     `- ❌ 禁止出现："本页围绕课堂目标进行结构化讲解""围绕课堂目标组织内容讲解""结构化讲解"等空话；`,
@@ -609,8 +701,11 @@ async function generateOnePageDetail({
     const out = t.replace(/^[\s>]*(?:[•·▸◦\-—]\s*)?(?:\d{1,2}[.、)）]\s*)?/, '').trim();
     return out || t.trim();
   };
+  // 2026-08-10 C15 契约对齐：prompt 要求 25-60 字完整叙事句，此处旧的 slice(0,30) 会把句子
+  //   拦腰砍断（老师实测：'加gette' / '改' 等半句，数字锚点全在被砍掉的后半句里）。
+  //   上限放到 70（60 字 + 缓冲），仅防 AI 失控灌水，不再参与"信息形态"裁决。
   const keyContent = Array.isArray(parsed.keyContent)
-    ? parsed.keyContent.filter(Boolean).map((x) => stripEnum(x).slice(0, 30)).filter(Boolean).slice(0, 5)
+    ? parsed.keyContent.filter(Boolean).map((x) => stripEnum(x).slice(0, 70)).filter(Boolean).slice(0, 5)
     : [];
 
   // 2026-05-16 v4.1.4 Phase 2：layoutType / accentColor / themeMode 兜底
@@ -670,6 +765,10 @@ async function generateOnePageDetail({
     console.log(`[ppt-pipeline-v2] B：P「${page.title}」单一主体 → 抠图对象模式（生图后去背景）`);
   }
 
+  // 反雷同变量C：认领本页画面主体（前15字≈主体短语），后续页禁止重复
+  if (usedImageMotifs instanceof Set && String(finalImagePrompt || '').trim()) {
+    usedImageMotifs.add(String(finalImagePrompt).slice(0, 15));
+  }
   return {
     pageType: String(page.pageType || parsed.pageType),
     title: String(page.title || parsed.title).slice(0, 30),
@@ -719,6 +818,7 @@ async function generatePptPlanV2(params) {
     lectureSectionSummary = '',
     courseContext = {},
     externalReferences = [],    // 2026-05-15 v4.1.4：老师上传的外部参考 PPT/素材
+    courseMaterials = [],       // 2026-08-09 Sprint C1：备课空间素材（大纲级+页面级两级检索）
     nextLessonTopic = '',       // G8（2026-07-04）：下一讲真实标题（handler 从 schedule/design 取；空=不注入）
     concurrency = 4,           // 第二阶段并发上限
     onProgress = null,          // 2026-05-15 P2-5：进度回调 (event) => void
@@ -762,6 +862,7 @@ async function generatePptPlanV2(params) {
     courseName, totalHours, modules,
     lectureSections, lectureSectionSummary,
     externalReferences,
+    courseMaterials,                     // Sprint C1：大纲级素材检索
   });
   // 秒停：大纲阶段被取消 → 直接中止
   if (isGenerationCancelled()) throw makeCancelledError();
@@ -790,6 +891,10 @@ async function generatePptPlanV2(params) {
   emit('detail-start', { totalPages: outline.pages.length, concurrency });
 
   let completedCount = 0;
+  // 跨页去重：整节共享"已用素材段"集合。检索是各页任务的同步前缀（首个 await 之前），
+  //   JS 单线程下天然串行，无竞态；先跑的页先认领段落。
+  const usedPassageKeys = new Set();
+  const usedImageMotifs = new Set();   // 2026-08-14 反雷同变量C：本节已用画面主体
   const results = await withConcurrency(outline.pages, concurrency, async (page, idx) => {
     // v4.2.0：design-first 优先按 sourceDesignSection 取片，向下兼容 sourceSection
     const sliceKey = page.sourceDesignSection || page.sourceSection || '';
@@ -818,6 +923,10 @@ async function generatePptPlanV2(params) {
         courseName, totalHours, courseContext,
         mainAccentColor,
         lessonTopic: String(lessonMeta?.topic || ''),   // G7 反漂移：每页都知道本讲讲什么
+        courseMaterials,                                // Sprint C1：页面级素材检索
+        lessonNumber: Number(lessonMeta?.lessonNumber) || 0,   // Graph 直连
+        usedPassageKeys,                                // 跨页去重
+        usedImageMotifs,                                // 反雷同变量C：跨页意象去重
       }), `第 ${idx + 1} 页详情`);
       // rubric-ppt P2：产出后就地质检——空心页带升级指令重试 1 次，仍空心则标记 _hollow
       //   计入 failedCount（批量质量隔离标"需重试"，导出门禁 checkEchoPages 二道拦截）。
@@ -831,6 +940,10 @@ async function generatePptPlanV2(params) {
           mainAccentColor,
           escalationNote: HOLLOW_ESCALATION_NOTE,
           lessonTopic: String(lessonMeta?.topic || ''),
+          courseMaterials,
+          lessonNumber: Number(lessonMeta?.lessonNumber) || 0,   // Graph 直连
+          usedPassageKeys,                                       // 跨页去重
+          usedImageMotifs,                                       // 反雷同变量C
         }), `第 ${idx + 1} 页空心重试`);
         if (isHollowDetail(page, detail)) {
           detail._hollow = true;

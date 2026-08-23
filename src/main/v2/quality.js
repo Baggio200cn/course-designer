@@ -35,12 +35,16 @@ function isSpokenLineMarker(line) {
   if (/^教师讲述[:：]/.test(t)) return true;
   // 新格式：markdown 标题（1-4 个 #）+ 教师讲述 + 冒号可选 + 独占一行
   if (/^#{1,4}\s+教师讲述\s*[:：]?\s*$/.test(t)) return true;
+  // 2026-08-20 修「第4节当前约0字」误报：生产讲稿真实格式是 **教师讲述：**（粗体独占一行），
+  //   三种标记都不认它 → 口播字数一直统计成 0。真实产物长什么样，统计器就得认什么样。
+  if (/^\*{1,2}教师讲述\s*[:：]?\s*\*{0,2}$/.test(t)) return true;
   return false;
 }
 function isActionLineMarker(line) {
   const t = String(line || '').trim();
   if (/^课堂动作/.test(t)) return true;
   if (/^#{1,4}\s+课堂动作/.test(t)) return true;
+  if (/^\*{1,2}课堂动作/.test(t)) return true;   // **课堂动作附栏：** 粗体格式
   return false;
 }
 // 章节标题判断（H1/H2，不含 H3——H3 留给"教师讲述/课堂动作"标记）
@@ -182,11 +186,94 @@ function findGarbageSentenceDetails(text) {
   return details;
 }
 
+// ═══ 2026-08-18 第4节审计固化：三条确定性断言（时长账 / 数字锚点 / 专名唯一）═══
+//   来源：真实翻车句审计——"损失几十万"素材无据、P13"课程实训平台"vs P9/P14"学习通"、
+//   各页时长合计 109 分钟 > 2 学时额定 90 分钟。全部零 AI（H3）。
+
+/** 从讲稿解析"（约 X 分钟）"页级时长账 */
+function pageMinutesLedger(text) {
+  const matches = [...String(text || '').matchAll(/（约\s*(\d+(?:\.\d+)?)\s*分钟）/g)];
+  const mins = matches.map((m) => Number(m[1])).filter((n) => Number.isFinite(n) && n > 0);
+  return { count: mins.length, sum: mins.reduce((s, n) => s + n, 0) };
+}
+
+/** 阿拉伯数字 → 常见中文数字写法（锚点比对用；素材写"两周"讲稿写"2周"要认账）*/
+function chineseNumVariants(numStr) {
+  const MAP = { 1: ['一'], 2: ['二', '两'], 3: ['三'], 4: ['四'], 5: ['五'], 6: ['六'], 7: ['七'], 8: ['八'], 9: ['九'], 10: ['十'] };
+  return MAP[Number(numStr)] || [];
+}
+
+/**
+ * 风险数字锚点检查：金额（万/亿/元）、百分比、时长（周/年）类数字，
+ * 必须能在上游文本（素材池 + 设计文档）中找到同数字+同单位的出处，找不到=疑似编造。
+ * 分钟/学时/分数/页码等课堂常规数字不在风险类，避免误报刷屏。
+ */
+function unanchoredRiskNumbers(script, anchorText) {
+  const text = String(script || '');
+  const anchor = String(anchorText || '');
+  if (!anchor) return [];
+  const found = [];
+  const RISK = [
+    /(\d+(?:\.\d+)?)\s*(万|亿|元|美元)/g,
+    /(\d+(?:\.\d+)?)\s*(%|％)/g,
+    /(\d+)\s*(周|年)/g,
+  ];
+  // "几十万/上百万"类模糊金额：无具体数字可锚，只要素材没有同词就算无据
+  for (const vague of ['几十万', '上百万', '数百万', '几百万', '上千万']) {
+    if (text.includes(vague) && !anchor.includes(vague)) found.push(vague);
+  }
+  for (const re of RISK) {
+    for (const m of [...text.matchAll(re)]) {
+      const [whole, num, unit] = m;
+      const unitNorm = unit === '％' ? '%' : unit;
+      const candidates = [
+        `${num}${unitNorm}`, `${num} ${unitNorm}`,
+        ...(unitNorm === '%' ? [`${num}％`, `${num} ％`] : []),
+        ...chineseNumVariants(num).map((c) => `${c}${unitNorm}`),
+      ];
+      // 百分比特例：设计文档存结构化权重字段（"weight":30 / 权重 30）不带 % 号——
+      //   2026-08-18 错判教训：30/45/25 被误报编造，实际在 design.assessment 里
+      if (unitNorm === '%') candidates.push(`"weight":${num}`, `"weight": ${num}`, `权重 ${num}`, `weight: ${num}`);
+      // "总权重100%"是各维度权重的合计口径——锚文本存在结构化权重字段即放行
+      if (unitNorm === '%' && num === '100' && /"weight"\s*:|权重 \d/.test(anchor)) continue;
+      // 年份特例：素材常写"（1999）"不带"年"字——4 位年份裸数字在锚文本出现即算有据
+      if (unitNorm === '年' && /^(19|20)\d{2}$/.test(num) && anchor.includes(num)) continue;
+      if (!candidates.some((c) => anchor.includes(c))) found.push(whole.trim());
+    }
+  }
+  return [...new Set(found)];
+}
+
+/** 平台专名唯一性：同一份讲稿里出现两个以上不同的提交/学习平台名 = 跨页漂移 */
+const PLATFORM_NAME_VOCAB = [
+  '学习通', '超星', '职教云', '智慧职教', '雨课堂', '蓝墨云班课', '课堂派', '云课堂',
+  '课程实训平台', '实训平台', '课程平台',
+];
+function distinctPlatformNames(text) {
+  const s = String(text || '');
+  let hits = PLATFORM_NAME_VOCAB.filter((name) => s.includes(name));
+  // 子串去重：命中"课程实训平台"时不再单算"实训平台"
+  hits = hits.filter((a) => !hits.some((b) => b !== a && b.includes(a)));
+  return hits;
+}
+
 function validateLectureStage(lectureData = {}, options = {}) {
   const requireFinal = Boolean(options.requireFinal);
   const totalHours = Number(options.totalHours) || 1;
-  const minNarration = Math.round(2200 * totalHours);
-  const maxNarration = Math.round(3000 * totalHours);
+  // 2026-08-06：字数区间优先用**教学设计推导的预算**（口播分钟 × 语速），
+  //   而不是 2200-3000 字/学时 这个全局常数——同样是 2 学时，
+  //   纯理论课教师主讲近 60 分钟、实训课只有 20 分钟，用同一个区间必然两头都不对。
+  //   options.designContent 由调用方传入；传不到时回落旧常数（向后兼容，不炸）。
+  let minNarration = Math.round(2000 * totalHours);   // 2026-08-21 老师拍板放宽（原2200）
+  let maxNarration = Math.round(3000 * totalHours);
+  let narrationBudget = null;
+  if (options.designContent) {
+    try {
+      const { computeNarrationBudget } = require('../services/lecture-budget.service');
+      const b = computeNarrationBudget(options.designContent, { speakingRate: options.speakingRate });
+      if (b.ok) { narrationBudget = b; minNarration = b.min; maxNarration = b.max; }
+    } catch (_) { /* 预算算不出来就用旧常数，不阻断 */ }
+  }
   const errors = [];
   const warnings = [];
   const reviewReasons = [];
@@ -286,7 +373,7 @@ function validateLectureStage(lectureData = {}, options = {}) {
           ln: Number(l.lessonNumber) || 0,
           hours: Number(l.hours),
           chars: Number(l.narrationChars) || 0,
-          min: Math.round(2200 * Number(l.hours)),
+          min: Math.round(2000 * Number(l.hours)),   // 2026-08-21 同步放宽
           max: Math.round(3000 * Number(l.hours))
         }))
         .filter((l) => l.chars < l.min);
@@ -362,6 +449,43 @@ function validateLectureStage(lectureData = {}, options = {}) {
     if (questions < 3) {
       warnings.push(`提问句偏少（当前 ${questions} 个提问，建议至少 5 个）`);
       reviewReasons.push('正式讲稿提问密度偏低，建议增加课堂互动环节。');
+    }
+
+    // ── 2026-08-18 审计固化① 时长账平衡：各页（约X分钟）合计 vs 学时额定 ±10% ──
+    const ledger = pageMinutesLedger(finalScript);
+    if (ledger.count >= 3) {
+      const minutesPerHour = Number(options.minutesPerHour) || 45;
+      // 聚合模式用按节明细的学时合计（与拼接稿同范围）；单节模式用 totalHours
+      const ledgerHours = perLesson.length > 0
+        ? perLesson.reduce((s, l) => s + Number(l.hours), 0)
+        : totalHours;
+      const expectedMin = ledgerHours * minutesPerHour;
+      if (expectedMin > 0) {
+        const dev = Math.abs(ledger.sum - expectedMin) / expectedMin;
+        if (dev > 0.10) {
+          warnings.push(`时长账不平：各页时长合计 ${ledger.sum} 分钟，与 ${ledgerHours} 学时额定 ${expectedMin} 分钟偏差 ${Math.round(dev * 100)}%（>10%）`);
+          reviewReasons.push('各页"（约X分钟）"合计与本节额定课时不符，建议压缩或补充对应页的时长分配。');
+        }
+      }
+    }
+
+    // ── 审计固化② 数字锚点：金额/百分比/周年类数字必须有素材或设计出处（反编造）──
+    const anchorText = [options.materialsText, typeof options.designContent === 'string'
+      ? options.designContent
+      : (options.designContent ? JSON.stringify(options.designContent) : '')].filter(Boolean).join('\n');
+    if (anchorText.length > 200) {   // 上游文本太短说明没传全，跳过避免误报
+      const unanchored = unanchoredRiskNumbers(finalScript, anchorText);
+      if (unanchored.length) {
+        warnings.push(`讲稿含 ${unanchored.length} 处素材/设计无据的风险数字：${unanchored.slice(0, 5).join('、')}${unanchored.length > 5 ? ' 等' : ''}——金额/百分比/时长类数字必须有上游锚点`);
+        reviewReasons.push('讲稿出现上游查无实据的金额/比例数字（疑似编造），建议逐条核对素材原文后改写或删除。');
+      }
+    }
+
+    // ── 审计固化③ 专名唯一：同一讲稿只允许一个提交/学习平台名 ──
+    const platformNames = distinctPlatformNames(finalScript);
+    if (platformNames.length > 1) {
+      warnings.push(`讲稿同时出现 ${platformNames.length} 个平台名（${platformNames.join('、')}）——同一门课的提交平台应唯一`);
+      reviewReasons.push('讲稿内平台名称前后不一致（如"学习通"与"课程实训平台"混用），建议统一为课程实际使用的平台。');
     }
   }
 
@@ -467,8 +591,10 @@ function validatePptStage(pptData = {}, options = {}) {
   //   （1学时 8-10 / 2学时 10-14 含精讲档 / 4学时 16-18；rubric-ppt v0.3 · MOOC 35 份定稿实测）。
   //   >4 学时无校准样本（课程按"每节 ≤4 学时"拆分设计），不编造区间、跳过检查（H14）。
   if (totalHours > 0 && totalHours <= 4 && pptPages.length > 0) {
-    const expectedMin = totalHours <= 1 ? 8 : totalHours <= 2 ? 10 : 16;
-    const expectedMax = totalHours <= 1 ? 10 : totalHours <= 2 ? 14 : 18;
+    // 2026-08-08 反模板化实验采纳后同步（同源约定：本区间与 prompts/ppt-outline.md
+    //   "结果区间" + G5 交付门禁三处一致）：页数由内容预算得出，区间放宽为结果校验
+    const expectedMin = totalHours <= 1 ? 7 : totalHours <= 2 ? 9 : 15;
+    const expectedMax = totalHours <= 1 ? 10 : totalHours <= 2 ? 16 : 20;
     if (pptPages.length < expectedMin * 0.6) {
       // 严重不足：仅 warning + reviewReasons，**不再 error 阻塞**（v4.2.0 改）
       const msg = `PPT 页数偏少（实际 ${pptPages.length} 页，按 ${totalHours} 学时建议 ${expectedMin}-${expectedMax} 页 · 仅参考）`;
@@ -570,5 +696,9 @@ module.exports = {
   validatePptStage,
   validateVideoStage,
   // 吕老师0609：供 buildLectureStageBundle 计算"每节口播字数"（按节校验明细用）
-  teacherNarrationCharCount
+  teacherNarrationCharCount,
+  // 2026-08-18 审计固化三断言（供 verify 行为测试与 checkup 复用）
+  pageMinutesLedger,
+  unanchoredRiskNumbers,
+  distinctPlatformNames
 };

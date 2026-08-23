@@ -1,6 +1,9 @@
 import React from 'react';
 import AssistantStatusAvatar from './AssistantStatusAvatar';
 import BatchLessonPanel from './BatchLessonPanel';   // 簇B-3：多节批量面板
+import BatchReviewPanel from './BatchReviewPanel';   // 2026-08-08：② 批量复核（B 项接入兑现）
+// 2026-08-07：与讲稿阶段统一三段式。老师原话「课件模块环节也是一样的（乱）」
+import StageSection from './StageSection';
 import { buildPptTextFramework, PPT_TEMPLATE_PRESETS } from './stage-helpers';
 // v4.3.3 新版 · PPT 网格最大化预览（老师反馈：视觉预览不能撑满）
 import { PreviewFullscreen, PreviewFullscreenToggle } from './PreviewFullscreen';
@@ -119,7 +122,7 @@ function PerPageRegenerate({ api, currentPage, updateCurrentPage, mainAccentColo
             borderRadius: 6, fontSize: 12, cursor: 'pointer',
           }}
         >
-          📎 上传参考图
+          📎 上传参考图（仅解读成文字）
           <input type="file" accept="image/*" onChange={onUploadRefImage} style={{ display: 'none' }} />
         </label>
         {referenceImage ? (
@@ -135,6 +138,11 @@ function PerPageRegenerate({ api, currentPage, updateCurrentPage, mainAccentColo
         ) : (
           <span style={{ fontSize: 11, color: '#94a3b8' }}>（可选，AI 会按参考图调整 imagePrompt）</span>
         )}
+      </div>
+      {/* 2026-08-11 两个"上传参考图"入口混淆根治（老师连续两次误会现场）：
+          此处旧通道只把图解读成文字改提示词，图本身不进生成模型 */}
+      <div style={{ fontSize: 11, color: '#B45309', marginTop: 4, lineHeight: 1.6 }}>
+        ⚠ 此处的参考图<b>不做画风模仿</b>——想让配图真的模仿某张图，请用上方「🖼 本页参考图」上传位（图会直接进生成模型），且只对当前页生效。
       </div>
 
       <button
@@ -210,6 +218,7 @@ function SlidePreview({ page, template, toLocalImgSrc, mainAccentColor }) {
     <>
       <div style={{ position: 'absolute', top: 6, right: 6, display: 'flex', gap: 3, flexDirection: 'column', alignItems: 'flex-end' }}>
         {layoutType ? <span style={{ background: accent, color: '#fff', fontSize: 8, padding: '1px 5px', borderRadius: 3, fontWeight: 700 }}>{layoutType}</span> : null}
+        {page._coverageFix ? <span style={{ background: '#6D28D9', color: '#fff', fontSize: 8, padding: '1px 5px', borderRadius: 3, fontWeight: 700 }} title={`补漏：${(page._coverageFix.coversKp || []).join('、')}`}>{page._coverageFix.insertedAt ? '新增·补漏' : '已补漏'}</span> : null}
         {page.pageType ? <span style={{ background: isDark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.06)', color: sub, fontSize: 8, padding: '1px 5px', borderRadius: 3 }}>{page.pageType}</span> : null}
       </div>
       <div style={{ position: 'absolute', bottom: 4, right: 6, color: isDark ? 'rgba(255,255,255,0.5)' : '#94A3B8', fontSize: 8 }}>P{page.pageNumber}</div>
@@ -246,13 +255,13 @@ function SlidePreview({ page, template, toLocalImgSrc, mainAccentColor }) {
   if (layoutType === 'hero' || page.pageType === '封面' || page.pageType === '谢谢') {
     return (
       <div style={baseCard}>
-        {/* 右下角：配图 OR 装饰色块 */}
+        {/* 2026-08-12 渐变遮罩补上第三层（HTML 预览）：原"左半实心底色+图占右半"是隔墙——
+            改为全幅图 + 左深右透的四段渐变遮罩，与 canvas 合成/导出层同一观感（隔纱不隔墙） */}
         {imgSrc ? (
-          <div style={{ position: 'absolute', right: 0, bottom: 0, width: '50%', height: '100%', overflow: 'hidden' }}>
-            <img src={toLocalImgSrc(imgSrc)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-            {/* 左侧渐变让标题区可读 */}
-            <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '30%', background: `linear-gradient(to right, ${bg}, transparent)` }} />
-          </div>
+          <>
+            <img src={toLocalImgSrc(imgSrc)} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />
+            <div style={{ position: 'absolute', inset: 0, background: `linear-gradient(to right, ${bg}D9 0%, ${bg}C7 40%, ${bg}6B 72%, ${bg}29 100%)` }} />
+          </>
         ) : (
           <>
             <div style={{ position: 'absolute', right: 0, bottom: 0, width: '45%', height: '60%', background: accent, opacity: 0.92 }} />
@@ -260,7 +269,7 @@ function SlidePreview({ page, template, toLocalImgSrc, mainAccentColor }) {
           </>
         )}
         {/* 标题区 */}
-        <div style={{ position: 'absolute', left: 14, top: '28%', right: '52%', display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div style={{ position: 'absolute', left: 14, top: '28%', right: '46%', display: 'flex', flexDirection: 'column', gap: 6 }}>
           <div style={{ fontSize: 16, fontWeight: 800, color: fg, lineHeight: 1.25, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', textShadow: imgSrc && !isDark ? '0 1px 3px rgba(255,255,255,0.8)' : 'none' }}>{page.title || '封面标题'}</div>
           <div style={{ width: 28, height: 2, background: accent }} />
           {page.subtitle ? <div style={{ fontSize: 10, color: sub, lineHeight: 1.3, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical' }}>{page.subtitle}</div> : null}
@@ -398,8 +407,9 @@ function SlidePreview({ page, template, toLocalImgSrc, mainAccentColor }) {
         <div style={{ position: 'absolute', left: 10, top: 8, right: 10, paddingBottom: 3, borderBottom: `1.5px solid ${accent}` }}>
           <div style={{ fontSize: 13, fontWeight: 700, color: fg, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{page.title || '验收标准'}</div>
         </div>
-        {/* 表格 */}
-        <div style={{ position: 'absolute', left: 10, right: 10, top: 38, bottom: 14 }}>
+        {/* 表格（2026-08-11 老师反馈"配了图但看不见"：table 版式原来没有图位——
+            有配图时表格收窄到上 55%，底部留给装饰图带，不遮文字） */}
+        <div style={{ position: 'absolute', left: 10, right: 10, top: 38, bottom: imgSrc ? '42%' : 14 }}>
           {/* 表头 */}
           <div style={{ background: accent, color: '#fff', display: 'grid', gridTemplateColumns: '1fr 2.5fr 0.6fr', fontSize: 9, fontWeight: 700, padding: '3px 6px' }}>
             <span>维度</span>
@@ -427,6 +437,12 @@ function SlidePreview({ page, template, toLocalImgSrc, mainAccentColor }) {
             );
           })}
         </div>
+        {/* 底部装饰图带（老师意图：图放画面下方、不遮上面的文字内容） */}
+        {imgSrc ? (
+          <div style={{ position: 'absolute', left: 10, right: 10, bottom: 10, height: '36%', borderRadius: 4, overflow: 'hidden' }}>
+            <img src={toLocalImgSrc(imgSrc)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+          </div>
+        ) : null}
         {renderCornerBadges()}
       </div>
     );
@@ -479,10 +495,12 @@ export default function PptStage({
   handleConfirmPpt,
   handleExportPpt,
   handleGenerateCurrentPageCandidates,
+  handleRecomposePages,   // 2026-08-12：按最新版式重画合成 slide（烘焙缓存刷新）
   handleBatchGenerateImages,
   onBatchGenerateLesson,           // 簇B-3：单节生成函数（V2App 提供），有则显示多节批量面板
   onBatchPreviewLesson,            // 2026-06-08：批量中单节完成→预览该节
   onBatchPreviewAll,               // 2026-06-08：批量全部完成→预览全部
+  onGoNextStage,                   // 2026-08-08：批量确认后直接进入下一环节（课堂讲稿）
   batchProgress,
   dt,
   api,
@@ -514,9 +532,34 @@ export default function PptStage({
     }
     return null;
   };
-  const _vr = (viewLessonNumber && lessonList.length > 1) ? lessonRange(viewLessonNumber) : null;
-  const visiblePages = _vr ? pages.slice(_vr[0], _vr[1]) : pages;
-  const setViewLesson = (ln) => setPptState((prev) => ({ ...prev, viewLessonNumber: ln || null }));
+  // 2026-08-08 修「预览串节」（老师实测：选第6节，画面还是第1节）：
+  //   偏移切片依赖 lessonList 与 pptPages 同源同刻——批量后未刷新时 lessonList 只有 1 节，
+  //   切片条件不成立就把手头的旧页面原样展示还标着"第6节"。改为**优先按每页的
+  //   _lessonNumber 权威标签过滤**（bundle 逐页打的），标签缺失才退回偏移切片；
+  //   过滤出 0 页时由下方界面显式提示刷新，绝不静默展示错的节。
+  const _tagged = pages.some((p) => Number(p._lessonNumber) > 0);
+  const _vr = (viewLessonNumber && !_tagged && lessonList.length > 1) ? lessonRange(viewLessonNumber) : null;
+  const visiblePages = viewLessonNumber
+    ? (_tagged
+      ? pages.filter((p) => Number(p._lessonNumber) === Number(viewLessonNumber))
+      : (_vr ? pages.slice(_vr[0], _vr[1]) : pages))
+    : pages;
+  // 选了某节却切不出页 = 前端数据没刷新到该节（批量刚跑完常见）
+  const viewLessonMissing = !!viewLessonNumber && visiblePages.length === 0;
+  // 2026-08-08：切换按节视图时同步矫正 lessonContext——保存/确认的"归属节"以它为准，
+  //   陈旧的 lessonContext 会让精修保存落错节（反污染过滤依赖它指对节）。
+  const setViewLesson = (ln) => setPptState((prev) => {
+    const n = Number(ln) || 0;
+    if (!n) return { ...prev, viewLessonNumber: null };
+    const d = (prev.confirmedDesigns || []).find((x) => Number(x.lessonNumber) === n);
+    return {
+      ...prev,
+      viewLessonNumber: n,
+      lessonContext: d
+        ? { lessonNumber: n, topic: d.topic || '', totalHours: Number(d.totalHours) || 0 }
+        : { ...(prev.lessonContext || {}), lessonNumber: n },
+    };
+  });
   const template = templates[pptState.templateKey] || currentTemplate || PPT_TEMPLATE_PRESETS.pro_minimalist;
   const accent   = template?.accentColor || '#2563EB';
 
@@ -541,10 +584,29 @@ export default function PptStage({
 
   // 广纺织课件标准（2026-06-10）：固定统一 navy+cyan，不再进阶段拉 AI 候选色。
   //   预览主色对齐导出强制色(亮青 #3BB4E5)，保证「应用内预览 == 导出 pptx」一致。
+  // 2026-08-08 版式模式（老师拍板）：仅「广纺织标准」模式强制此色；
+  //   「跟随风格参考」模式放行——主色由确认的参考解析结果决定。
   React.useEffect(() => {
     if (!setPptState) return;
+    if ((pptState.styleMode || 'gnfz') !== 'gnfz') return;
     setPptState(prev => (prev.mainAccentColor === '#3BB4E5' ? prev : { ...prev, mainAccentColor: '#3BB4E5' }));
-  }, []);
+  }, [pptState.styleMode]);
+
+  // 2026-08-08 老师拍板「素材优先级：备课空间池内 → 本地上传 → 网上抓取」：
+  //   参考借鉴面板顶部列出池内对口素材（学样式→风格参考 / 举例子+讲内容→内容素材），
+  //   一键选用进解读确认流，不用重复上传。只读素材池，不改它。
+  const [poolMaterials, setPoolMaterials] = React.useState([]);
+  React.useEffect(() => {
+    let alive = true;
+    (async () => {
+      if (!selectedNotebookId || typeof api?.getCourseContextV2 !== 'function') return;
+      try {
+        const r = await api.getCourseContextV2({ notebookId: selectedNotebookId });
+        if (alive && r?.success) setPoolMaterials(Array.isArray(r.data.materials) ? r.data.materials : []);
+      } catch (_) { /* 池子读不到不影响手动上传 */ }
+    })();
+    return () => { alive = false; };
+  }, [selectedNotebookId, api]);
 
   // 2026-05-15 P2-3：动态练习预览/编辑
   const exercisePage = pages.find((p) => p.pageType === '动态练习');
@@ -688,8 +750,11 @@ export default function PptStage({
   const [genBusy, setGenBusy] = React.useState(false);
 
   // 统计
-  const totalCount   = pages.length;
-  const doneCount    = pages.filter(p => !p.needImage || Boolean(p.imagePath || p.imageUrl)).length;
+  // 2026-08-12 老师工作流优化：按节视图下统计只数当前节——全课聚合数字（如"67页"）
+  //   出现在按节操作语境里是双重混淆（老师误以为要对 67 页做操作）
+  const statPages    = viewLessonNumber ? visiblePages : pages;
+  const totalCount   = statPages.length;
+  const doneCount    = statPages.filter(p => !p.needImage || Boolean(p.imagePath || p.imageUrl)).length;
   const missingCount = totalCount - doneCount;
 
   // 进入单页编辑
@@ -699,12 +764,63 @@ export default function PptStage({
     setSaveStatus('');
   };
 
+  // 2026-08-12 老师反馈「生成5节复核只显示4节」：批量结束沿 running 边缘刷新存在
+  //   "最终落库还没写完就拉列表"的时序缝——批量结束后延迟 1.5s 再强制刷一次复核
+  const [reviewRefresh, setReviewRefresh] = React.useState(0);
+  const prevBatchRunningRef = React.useRef(false);
+  React.useEffect(() => {
+    const was = prevBatchRunningRef.current;
+    prevBatchRunningRef.current = Boolean(batchProgress.running);
+    if (was && !batchProgress.running) {
+      const t = setTimeout(() => setReviewRefresh((n) => n + 1), 1500);
+      return () => clearTimeout(t);
+    }
+    return undefined;
+  }, [batchProgress.running]);
+
+  // 2026-08-14 老师反馈「重新生成没有进度和完成提醒」：②板块内就地进度（秒表），
+  //   busy（单节规划/重做，60-120s 长调用）与 batchProgress（批量配图）都要有可见反馈
+  const [opElapsed, setOpElapsed] = React.useState(0);
+  React.useEffect(() => {
+    const active = busy || batchProgress.running;
+    if (!active) return undefined;
+    setOpElapsed(0);
+    const t = setInterval(() => setOpElapsed((s) => s + 1), 1000);
+    return () => clearInterval(t);
+  }, [busy, batchProgress.running]);
+
   // 更新当前编辑页的字段
   const updateCurrentPage = (patch) => {
     setPptState(prev => ({
       ...prev,
       pptPages: prev.pptPages.map(p => p.id === prev.selectedPageId ? { ...p, ...patch } : p)
     }));
+  };
+
+  // 2026-08-11 方案A（老师拍板）：页级参考图上传——落盘后只影响本页，优先于整门课参考
+  const onUploadPageRefImage = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      if (!/^image\//.test(file.type)) { window.alert('本页参考图请上传图片文件（.png/.jpg/.webp）'); return; }
+      if (typeof api.saveRefImage !== 'function') { window.alert('请完整重启应用后再上传（新功能需要重载）'); return; }
+      const buffer = await file.arrayBuffer();
+      const imageBase64 = btoa(new Uint8Array(buffer).reduce((d, b) => d + String.fromCharCode(b), ''));
+      const fmt = (file.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+      const sv = await api.saveRefImage({ imageBase64, format: fmt, filename: file.name });
+      if (!sv?.success) { window.alert('参考图保存失败：' + (sv?.error || '未知')); return; }
+      updateCurrentPage({ referenceImagePath: sv.data.filePath, referenceImageName: file.name });
+      // 2026-08-11 文图双注入（老师拍板）：参考图同时跑 AI 解读，把可量化特征（底色/线条/
+      //   点缀色/构图）提炼成文字指令——图锚定质感、文字锚定配色构图，跟随度双保险。
+      //   异步补写，解读失败不影响图参考本身。
+      if (typeof api.analyzeReferenceV2 === 'function') {
+        api.analyzeReferenceV2({ purpose: 'imageStyle', imageBase64, imageFormat: fmt, courseName: '' })
+          .then((ar) => {
+            const directive = ar?.success ? String(ar.data?.structured?.directive || '') : '';
+            if (directive) updateCurrentPage({ referenceImageDirective: directive });
+          }).catch(() => {});
+      }
+    } finally { e.target.value = ''; }
   };
 
   // 保存当前页
@@ -742,28 +858,58 @@ export default function PptStage({
 
   // ── 顶部操作栏（网格/编辑两种模式通用）──
   // 2026-05-16 v4.1.4 Phase 2：去掉模板下拉，改为"AI 自主决定主题色"徽章
-  const renderTopBar = () => (
-    <div className="ppt-topbar">
-      {/* 左区 */}
+  // 2026-08-12 老师拍板（"顶栏板块没有存在意义"）：顶栏解散为两部分——
+  //   renderStatusBar：只装跨流程的状态（编辑态返回 / 生成中取消 / 助手提示 / 完成横幅），
+  //     没有动作发生时它就是空的；
+  //   renderImageWorkbench：画质/批量配图/统计/选目标/重做 归位到「② 批量配图」编号板块，
+  //     版面顺序 = 工作流顺序：①备料批量 → ②批量配图 → ③批量复核 → ④单节精修。
+  const renderStatusBar = () => (
+    // 2026-08-14 老师反馈「重新生成没有进度和完成提醒」：状态条必须粘性置顶——
+    //   老师滚到②③④板块操作时，助手提示/完成提醒不能躲在视口外（#12 同型病根治）
+    <div className="ppt-topbar" style={{ position: 'sticky', top: 0, zIndex: 50, background: '#fff', boxShadow: '0 2px 8px rgba(15,23,42,0.06)' }}>
       <div className="ppt-topbar-left">
         {editMode && (
           <button className="v2-btn v2-btn-xs ppt-back-btn" onClick={() => setEditMode(false)}>
             ← 返回总览
           </button>
         )}
-        {/* 广纺织课件标准（2026-06-10）：统一 navy+cyan 全幅图风，老师不再挑色/挑配图风格。
-            依《理想课件风格规格书》——删原"整门课主色 chips + 配图风格下拉"，固定走广纺织标准。 */}
-        <div
-          title="广纺织课件标准：统一深藏青 + 亮青配色、全幅实景图版式，对齐教研组合格课件，无需逐课挑色"
-          style={{
-            display: 'inline-flex', alignItems: 'center', gap: 6,
-            padding: '3px 10px', borderRadius: 5,
-            background: 'linear-gradient(90deg,#0F2A44,#15466E)', color: '#fff', fontSize: 12, fontWeight: 600,
-          }}
-        >
-          <span style={{ width: 11, height: 11, borderRadius: '50%', background: '#3BB4E5', border: '1px solid #fff' }} />
-          广纺织课件标准 · navy+cyan 全幅图
+      </div>
+      <div className="ppt-topbar-right">
+        {assistantStatus && <span className="ppt-stat ppt-stat-muted"><AssistantStatusAvatar stage="ppt" status={assistantStatus} /></span>}
+      </div>
+      {/* 全部节完成横幅（问8）——跨流程状态，留在常驻条 */}
+      {(() => {
+        const ds = Array.isArray(pptState.confirmedDesigns) ? pptState.confirmedDesigns : [];
+        const done = Array.isArray(pptState.confirmedPptLessonNumbers) ? pptState.confirmedPptLessonNumbers.map(Number) : [];
+        const allDone = ds.length > 0 && ds.every((d) => done.includes(Number(d.lessonNumber)));
+        return allDone ? (
+          <div style={{
+            flexBasis: '100%', marginTop: 6, padding: '8px 14px', borderRadius: 8, fontSize: 13,
+            background: '#ECFDF5', border: '1px solid #34D399', color: '#065F46', fontWeight: 600,
+          }}>
+            🎉 全部 {ds.length} 节课件已确认——成品已自动归档到课程库「03-教学课件」（可在③批量复核点「全部导出」输出到其他目录）。
+            下一步：点右下角「下一阶段：课堂讲稿」。
+          </div>
+        ) : null;
+      })()}
+    </div>
+  );
+
+  const renderImageWorkbench = () => (
+    <div className="ppt-topbar" style={{ position: 'static', boxShadow: 'none', padding: 0, background: 'transparent' }}>
+      {/* 2026-08-14 就地进度（老师反馈"没有进度和完成提醒"）：长任务运行时板块内亮进度+秒表 */}
+      {(busy || batchProgress.running) ? (
+        <div style={{
+          flexBasis: '100%', padding: '8px 12px', marginBottom: 6, borderRadius: 6, fontSize: 13,
+          background: '#EFF6FF', border: '1px solid #93C5FD', color: '#1E40AF', fontWeight: 600,
+        }}>
+          {batchProgress.running
+            ? `🖼 配图生成中 ${batchProgress.current}/${batchProgress.total} · 已用 ${opElapsed} 秒（每张约 20-40 秒，完成后此条消失并在顶部出提示）`
+            : `⏳ AI 正在生成/重做课件文字… 已用 ${opElapsed} 秒（通常 60-120 秒；「取消生成」可中止）`}
         </div>
+      ) : null}
+      {/* 左区 */}
+      <div className="ppt-topbar-left">
         {/* P6 增强（2026-05-18）：目标设计选择器
             老师反馈："如果在教学设计阶段做了多个，PPT 阶段是否能下拉选哪节生成"
             答：能。下面下拉显示所有已确认设计，老师挑哪节就生成哪节的 PPT */}
@@ -776,24 +922,50 @@ export default function PptStage({
             }}
             title={`目前有 ${pptState.confirmedDesigns.length} 个已确认教学设计，可下拉切换选哪节生成 PPT。回教学设计阶段创建并确认更多节课，这里就能切换。`}
           >
-            <span style={{ color: '#1E40AF', fontWeight: 600 }}>🎯 选目标设计</span>
-            <select
-              value={pptState.targetDesignId || ''}
-              onChange={(e) => setPptState((prev) => ({ ...prev, targetDesignId: Number(e.target.value) || null }))}
-              style={{ fontSize: 12, padding: '2px 4px', borderRadius: 4, border: '1px solid #2563EB', background: '#EFF6FF' }}
-            >
-              {pptState.confirmedDesigns.map((d) => (
+            <span style={{ color: '#1E40AF', fontWeight: 600 }}>🎯 选目标节</span>
+            {(() => {
+              // 2026-08-12 老师反馈「批量只生成5节，下拉却列10个设计」：下拉必须反映真实状态——
+              //   有课件的节可选（配图/重做的对象），没课件的节灰显并指路①批量生成。
+              //   已生成节从聚合页的 _lessonNumber 提取；提取不到（旧数据无标签）回退全列。
+              const genLns = new Set((pages || []).map((p) => Number(p._lessonNumber)).filter(Boolean));
+              const canSplit = genLns.size > 0;
+              const gen = canSplit ? pptState.confirmedDesigns.filter((d) => genLns.has(Number(d.lessonNumber))) : pptState.confirmedDesigns;
+              const notGen = canSplit ? pptState.confirmedDesigns.filter((d) => !genLns.has(Number(d.lessonNumber))) : [];
+              const opt = (d) => (
                 <option key={d.designId} value={d.designId}>
                   第 {d.lessonNumber} 节·{d.topic || '未命名'}（{d.totalHours} 学时）
                 </option>
-              ))}
-            </select>
-            <span style={{ fontSize: 10, color: '#64748B' }}>
-              （共 {pptState.confirmedDesigns.length} 个
-              {pptState.confirmedDesigns.length === 1
-                ? '；如需多节课 PPT，回教学设计阶段多确认几节'
-                : '，可下拉切换'}）
-            </span>
+              );
+              return (
+                <>
+                  <select
+                    value={pptState.targetDesignId || ''}
+                    onChange={(e) => setPptState((prev) => ({ ...prev, targetDesignId: Number(e.target.value) || null }))}
+                    style={{ fontSize: 12, padding: '2px 4px', borderRadius: 4, border: '1px solid #2563EB', background: '#EFF6FF' }}
+                  >
+                    {canSplit ? (
+                      <>
+                        <optgroup label={`✅ 已生成课件（${gen.length} 节）`}>{gen.map(opt)}</optgroup>
+                        {notGen.length ? (
+                          <optgroup label={`⏳ 未生成课件（${notGen.length} 节 · 去①批量生成）`}>
+                            {notGen.map((d) => (
+                              <option key={d.designId} value={d.designId} disabled>
+                                第 {d.lessonNumber} 节·{d.topic || '未命名'}（未生成）
+                              </option>
+                            ))}
+                          </optgroup>
+                        ) : null}
+                      </>
+                    ) : pptState.confirmedDesigns.map(opt)}
+                  </select>
+                  <span style={{ fontSize: 10, color: '#64748B' }}>
+                    {canSplit
+                      ? `（已生成 ${gen.length} 节${notGen.length ? ` · 还有 ${notGen.length} 节设计未做课件` : '，全部就绪'}）`
+                      : `（共 ${pptState.confirmedDesigns.length} 个可选）`}
+                  </span>
+                </>
+              );
+            })()}
             {pptState.confirmedDesigns.length === 1 && typeof pptState.onJumpToDesign === 'function' ? (
               <button
                 onClick={() => pptState.onJumpToDesign()}
@@ -879,28 +1051,59 @@ export default function PptStage({
             }}
             title="前端 abort：UI 重置可重选；但后端 AI 调用已 fire，token 可能已消耗"
           >⏸ 取消生成</button>
-        ) : (
+        ) : null}
+        {/* 2026-08-12 工作流重排（老师拍板）：重做级操作（AI规划/清空）收进折叠区，
+            与流程级操作（批量配图/确认/导出）分离——老师曾把「AI 规划页面」误当精修流程步骤。
+            正确心智模型：批量生成时规划已做过；这里的重规划=整节推倒重来。 */}
+        {!busy ? (
+        <details style={{ display: 'inline-block', position: 'relative' }}>
+          <summary className="v2-btn" style={{ background: '#FFF7ED', color: '#9A3412', border: '1px solid #FDBA74', listStyle: 'none', cursor: 'pointer' }}>⚠ 重做本节 ▾</summary>
+          <div style={{ position: 'absolute', zIndex: 40, marginTop: 4, padding: 10, background: '#fff', border: '1px solid #FDBA74', borderRadius: 8, boxShadow: '0 8px 20px rgba(0,0,0,.12)', display: 'flex', flexDirection: 'column', gap: 8, minWidth: 300 }}>
+          <div style={{ fontSize: 11, color: '#9A3412', lineHeight: 1.6 }}>
+            以下操作会覆盖/清空本节已有页面，仅在整节推倒重来时使用。
+            日常精修流程：本节批量配图 → 逐页精修 → 确认 PPT。
+          </div>
           <button
             className="v2-btn v2-btn-primary"
             onClick={() => {
+              // 2026-08-12 第2批（老师拍板）：「其他学校参考」模式门槛——三类参考各确认 1 份才放行
+              if ((pptState.styleMode || 'gnfz') === 'reference') {
+                const _refs = pptState.externalReferences || [];
+                const _has = (p) => _refs.some((r) => r.confirmed && (r.purpose || 'content') === p);
+                const _missing = [['style', '风格参考'], ['content', '内容素材'], ['imageStyle', '配图风格']]
+                  .filter(([p]) => !_has(p)).map(([, n]) => n);
+                if (_missing.length) {
+                  window.alert(`「其他学校参考」模式下，生成前需要先确认这些参考：${_missing.join('、')}。\n\n请在「参考借鉴」区对应 tab 上传 → AI 解读 → 点「确认为正式参考」。\n（或切回「广纺织标准版式」直接生成）`);
+                  return;
+                }
+              }
               // D5.1 防误触：弹 confirm
               const td = pptState.confirmedDesigns?.find(d => d.designId === pptState.targetDesignId);
               const tl = pptState.confirmedLessons?.find(l => l.lessonId === pptState.targetLessonId);
               const targetLabel = td
                 ? `第 ${td.lessonNumber} 节·${td.topic || '?'}（${td.totalHours} 学时）`
                 : tl ? `第 ${tl.lessonNumber} 节·${tl.topic || '?'}（${tl.totalHours} 学时）` : '⚠ 未选目标';
-              const styleRefs = (pptState.externalReferences || []).filter(r => (r.purpose||'content')==='style').length;
-              const contentRefs = (pptState.externalReferences || []).filter(r => (r.purpose||'content')==='content').length;
-              const hasExisting = Array.isArray(pages) && pages.length > 0;
+              // 只数已确认的——生成注入的就是这些（未确认的不生效，数进去会误导）
+              const styleRefs = (pptState.externalReferences || []).filter(r => r.confirmed && (r.purpose||'content')==='style').length;
+              const contentRefs = (pptState.externalReferences || []).filter(r => r.confirmed && (r.purpose||'content')==='content').length;
+              // 2026-08-17 老师反馈「只生成第4节为什么说覆盖78页」：覆盖警告必须按**目标节**说话——
+              //   78 页是全课聚合，生成第4节只写第4节，其他节库内数据一页不动
+              const _targetLn0 = Number(td?.lessonNumber || tl?.lessonNumber) || 0;
+              const _ownPages0 = (Array.isArray(pages) ? pages : []).filter((p) => Number(p._lessonNumber) === _targetLn0);
+              const hasExisting = _ownPages0.length > 0;
               const confirmMsg = [
                 '即将 AI 规划 PPT，请确认参数：',
                 '',
                 `🎯 目标设计：${targetLabel}`,
-                `🎨 课件风格：广纺织标准（统一 navy+cyan 全幅实景图）`,
+                `🎨 课件风格：${(pptState.styleMode || 'gnfz') === 'reference'
+                  ? `跟随风格参考（模板 ${(templates[pptState.templateKey] || {}).name || pptState.templateKey} · 主色 ${pptState.mainAccentColor || '默认'}）`
+                  : '广纺织标准（统一 navy+cyan 全幅实景图）'}`,
                 `📚 外部参考：风格 ${styleRefs} 份 / 内容 ${contentRefs} 份`,
                 `📷 配图质量：${pptState.imageQuality === 'high' ? '高（慢但精）' : pptState.imageQuality === 'low' ? '低（快但糙）' : '中（推荐）'}`,
                 '',
-                hasExisting ? `⚠ 当前已有 ${pages.length} 页 PPT，生成将覆盖！` : '',
+                hasExisting
+                  ? `⚠ 第 ${_targetLn0} 节当前已有 ${_ownPages0.length} 页，生成将覆盖**该节**（其他节不受影响）！`
+                  : `✦ 第 ${_targetLn0} 节当前没有页面，将全新生成（其他节不受影响）`,
                 '⏱ 预计 60-120 秒，约消耗 8000-15000 tokens',
                 '',
                 '确认开始生成？',
@@ -911,11 +1114,10 @@ export default function PptStage({
             disabled={busy || (!pptState.targetDesignId && !pptState.targetLessonId)}
             title={(!pptState.targetDesignId && !pptState.targetLessonId) ? '请先选目标设计' : '生成前会弹窗确认参数'}
           >
-            ✨ AI 规划页面
+            ✨ AI 规划页面（重新生成本节文字骨架）
           </button>
-        )}
         {/* D5.3：已有 pages 时显示「清空重做」按钮 */}
-        {Array.isArray(pages) && pages.length > 0 && !busy ? (
+        {Array.isArray(pages) && pages.length > 0 ? (
           <button
             className="v2-btn"
             style={{ background: '#FEF3C7', color: '#92400E', border: '1px solid #F59E0B' }}
@@ -926,6 +1128,10 @@ export default function PptStage({
                 const res = await api.savePptStageV2({
                   notebookId: pptState.notebookId,
                   pptOutline: { pages: [] },
+                  // 2026-08-14 修「清空后节次身份丢失」：老师清空第10节重做后，outline 标题
+                  //   丢节次段、lessonContext 变 undefined——变成不知道自己是第几节的孤儿，
+                  //   是节次错位事故（讲稿配不上课件）的温床。清页面必须保身份。
+                  lessonContext: pptState.lessonContext || null,
                 });
                 if (res?.success) {
                   setPptState(prev => ({ ...prev, pptPages: [], pptOutline: { pages: [] } }));
@@ -939,6 +1145,9 @@ export default function PptStage({
             }}
             title="清空已生成的所有 PPT 页面（教学设计不受影响），方便重新规划"
           >🗑 清空 {pages.length} 页重做</button>
+        ) : null}
+          </div>
+        </details>
         ) : null}
         {/* 2026-05-16 v4.1.4 Q2-②：配图质量切换 */}
         <div
@@ -962,13 +1171,30 @@ export default function PptStage({
         </div>
         <button
           className="v2-btn ppt-btn-green"
-          onClick={handleBatchGenerateImages}
+          onClick={() => handleBatchGenerateImages(viewLessonNumber ? { lessonNumber: viewLessonNumber } : {})}
           disabled={batchProgress.running || busy || pages.length === 0}
+          title="方案A：建议内容复核定稿后再配图；按节视图下只配当前节"
         >
           {batchProgress.running
             ? `生成中 ${batchProgress.current}/${batchProgress.total}…`
-            : `🖼 一键生成全部配图`}
+            : viewLessonNumber ? `🖼 本节批量配图（第${viewLessonNumber}节）` : `🖼 一键生成全部配图`}
         </button>
+        {/* 2026-08-20 老师反馈「9节课要一节一节点」：全部节一键补缺——只给缺图页生成，
+            不管当前选中哪个目标节，也不重烧已配好的页。批量文本后的标准第二步。 */}
+        {(() => {
+          const _all = Array.isArray(pptState.pptPages) ? pptState.pptPages : [];
+          const _missingAll = _all.filter((p) => p.needImage && !String(p.imagePath || p.imageUrl || '').trim()).length;
+          return (
+            <button
+              className="v2-btn ppt-btn-green"
+              onClick={() => handleBatchGenerateImages({ skipExisting: true })}
+              disabled={batchProgress.running || busy || _missingAll === 0}
+              title="遍历全部节，只给还没有图的页面生成（已配图的节/页跳过）——不用一节一节选"
+            >
+              🖼🖼 全部节补缺配图{_missingAll > 0 ? `（缺 ${_missingAll} 页）` : '（无缺图）'}
+            </button>
+          );
+        })()}
       </div>
       {/* 右区 */}
       <div className="ppt-topbar-right">
@@ -980,17 +1206,14 @@ export default function PptStage({
         ) : null}
         {totalCount > 0 && (
           <span className="ppt-stat">
+            {/* 2026-08-12：数字必须带语境——按节视图数当前节，总览态标明"全部节合计" */}
+            {viewLessonNumber ? `第${viewLessonNumber}节 ` : `全部已生成节合计 `}
             {totalCount} 页
             <span style={{ color: '#16a34a', marginLeft: 8 }}>{doneCount} 已配图</span>
             {missingCount > 0 && <span style={{ color: '#f59e0b', marginLeft: 8 }}>{missingCount} 待配图</span>}
           </span>
         )}
-        {assistantStatus && <span className="ppt-stat ppt-stat-muted"><AssistantStatusAvatar stage="ppt" status={assistantStatus} /></span>}
-        {/* P6 修复（2026-05-18）：动态练习题入口从 PPT 阶段删除
-            原 v4.2 时代把"动态练习"页混入 PPT pipeline，违反 v4.3 七阶段工作流
-            正确归属：「⑤ 课堂互动测验 + 作业」独立 stage（PPT 后） */}
-        <button className="v2-btn v2-btn-secondary" onClick={handleConfirmPpt}>确认 PPT</button>
-        <button className="v2-btn v2-btn-primary" onClick={handleExportPpt}>📥 导出 PPT</button>
+        {/* 助手状态/完成横幅已上移到 renderStatusBar（常驻条），此处不再重复 */}
       </div>
     </div>
   );
@@ -1199,6 +1422,21 @@ export default function PptStage({
     }
     // 视图切换器
     const viewSwitch = (
+      <>
+      {/* 2026-08-08 防串节：选中的节切不出页面时显式说明并给刷新按钮，
+          绝不把手头别的节的页面顶着"第N节"的标签展示（老师实测踩到的坑） */}
+      {viewLessonMissing ? (
+        <div style={{
+          margin: '8px 20px 0', padding: '8px 12px', borderRadius: 6, fontSize: 13,
+          background: '#FEF3C7', border: '1px solid #F59E0B', color: '#92400E',
+          display: 'flex', alignItems: 'center', gap: 10,
+        }}>
+          ⚠ 第{viewLessonNumber}节的页面还没加载进来（批量刚生成完常见）——
+          <button className="v2-btn v2-btn-xs" onClick={() => (typeof onBatchPreviewAll === 'function' ? onBatchPreviewAll() : null)}>
+            ↻ 刷新加载
+          </button>
+        </div>
+      ) : null}
       <div style={{ display: 'flex', gap: 4, padding: '10px 20px 0', alignItems: 'center', borderBottom: '1px solid #E5E7EB' }}>
         <span style={{ fontSize: 12, color: '#64748B', marginRight: 8 }}>视图：</span>
         {[
@@ -1244,6 +1482,7 @@ export default function PptStage({
           <PreviewFullscreenToggle isFullscreen={pptPreviewFs} onToggle={setPptPreviewFs} />
         </span>
       </div>
+      </>
     );
 
     // ───── 视图 ① 信息卡片（默认）─────
@@ -1355,11 +1594,13 @@ export default function PptStage({
     }
 
     // ───── 视图 ③ 视觉预览（原 16:9 缩略图）─────
+    // 2026-08-08 串节真凶：三个视图里唯独这里渲染全量 pages——表头按 visiblePages
+    //   报"第6节共11页"，网格却从第1节排到第2节。必须与其他两个视图同源。
     return (
       <>
         {viewSwitch}
         <div className="ppt-grid">
-          {pages.map(page => {
+          {visiblePages.map(page => {
             const hasImg = Boolean(page.imagePath || page.imageUrl);
             return (
               <button
@@ -1397,7 +1638,7 @@ export default function PptStage({
       return null;
     }
     // 翻页锁进当前节：若处于按节视图，上一页/下一页只在本节内移动
-    const navPages = (_vr ? visiblePages : pages);
+    const navPages = (viewLessonNumber ? visiblePages : pages);
     const pageIdx = navPages.findIndex(p => p.id === currentPage.id);
     const prevPage = pageIdx > 0 ? navPages[pageIdx - 1] : null;
     const nextPage = pageIdx >= 0 && pageIdx < navPages.length - 1 ? navPages[pageIdx + 1] : null;
@@ -1422,7 +1663,7 @@ export default function PptStage({
                 disabled={!prevPage}
                 onClick={() => enterEdit(prevPage.id)}
               >← 上一页</button>
-              <span className="ppt-editor-nav-label">{_vr ? `第${viewLessonNumber}节 ` : ''}P{pageIdx >= 0 ? pageIdx + 1 : currentPage.pageNumber} / {navPages.length}</span>
+              <span className="ppt-editor-nav-label">{viewLessonNumber ? `第${viewLessonNumber}节 ` : ''}P{pageIdx >= 0 ? pageIdx + 1 : currentPage.pageNumber} / {navPages.length}</span>
               <button
                 className="v2-btn v2-btn-xs"
                 disabled={!nextPage}
@@ -1510,6 +1751,43 @@ export default function PptStage({
               />
               <span>此页需要配图</span>
             </label>
+
+            {/* 2026-08-11 方案A：本页参考图（页级 > 整门课全局） */}
+            <div style={{ marginTop: 10, padding: '8px 10px', background: '#F8FAFC', border: '1px dashed #CBD5E1', borderRadius: 6 }}>
+              <div style={{ fontSize: 12, fontWeight: 700, color: '#334155', marginBottom: 6 }}>
+                🖼 本页参考图（只影响本页 · 优先于整门课配图参考）
+              </div>
+              {currentPage.referenceImagePath ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
+                  <span style={{ color: '#047857', fontWeight: 600 }}>✓ {currentPage.referenceImageName || '已设置参考图'}</span>
+                  <button
+                    type="button" className="v2-btn v2-btn-xs"
+                    onClick={() => updateCurrentPage({ referenceImagePath: '', referenceImageName: '' })}
+                  >✕ 移除（回退整门课参考）</button>
+                </div>
+              ) : (
+                <label className="v2-btn v2-btn-xs v2-btn-secondary" style={{ cursor: 'pointer' }}>
+                  📎 上传本页参考图
+                  <input type="file" accept="image/*" style={{ display: 'none' }} onChange={onUploadPageRefImage} />
+                </label>
+              )}
+              <div style={{ fontSize: 11, color: '#94A3B8', marginTop: 6, lineHeight: 1.6 }}>
+                ⚠ 在提示词文字里写「参考我上传的图片」无效——AI 看不到那张图，必须在这里上传。
+                上传后点「生成此页配图」生效；常规页建议不设，保持整门课风格统一。
+              </div>
+              {/* 2026-08-14 内容泄漏硬开关（老师实测：参考图里的装置/文字被搬进画面，
+                  文字隔离指令压不住时的确定性兜底）*/}
+              <label className="v2-checkbox-row" style={{ marginTop: 8, fontSize: 12 }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(currentPage.disableRefImage)}
+                  onChange={(e) => updateCurrentPage({ disableRefImage: e.target.checked })}
+                />
+                <span style={{ color: '#B45309' }}>
+                  本页不用参考图（配图里混进了参考图的物体/文字时勾选——只保留风格文字，重新生成即净）
+                </span>
+              </label>
+            </div>
 
             {/* 2026-05-16 v4.1.4 Phase 2：layoutType + accentColor + themeMode 覆盖 */}
             <div className="v2-section-divider" style={{ marginTop: 18 }}>
@@ -1613,12 +1891,37 @@ export default function PptStage({
               >
                 {genBusy ? '生成中…' : '🖼 生成此页配图'}
               </button>
+              {/* 2026-08-12 重新合成入口（老师反馈"新版式没生效"）：合成 slide 是烘焙缓存，
+                  版式画法更新后要用最新画法重画——不重新生成配图，只重画面板+文字+图 */}
+              {typeof handleRecomposePages === 'function' && (currentPage.imagePath || currentPage.imageUrl) ? (
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button className="v2-btn v2-btn-secondary" onClick={() => handleRecomposePages('current')} disabled={busy} style={{ flex: 1 }}>
+                    🔄 本页重新合成（应用最新版式）
+                  </button>
+                  <button className="v2-btn v2-btn-secondary" onClick={() => handleRecomposePages('all')} disabled={busy} style={{ flex: 1 }}
+                    title="用最新版式画法重画本节所有已配图页（不重新生成配图，不产生 AI 费用）">
+                    🔄 全部页重新合成
+                  </button>
+                </div>
+              ) : null}
               <div style={{ display: 'flex', gap: 8 }}>
                 <button className="v2-btn v2-btn-secondary" onClick={handleSave} style={{ flex: 1 }}>
                   💾 保存
                 </button>
                 <button className="v2-btn v2-btn-secondary" onClick={() => setEditMode(false)} style={{ flex: 1 }}>
                   返回总览
+                </button>
+              </div>
+              {/* 2026-08-12 老师拍板：确认/导出从顶栏迁到精修尾部——精修完一节顺手收尾，
+                  确认后自动跳下一未确认节，节节推进到全部完成横幅 */}
+              <div style={{ display: 'flex', gap: 8, marginTop: 4, paddingTop: 8, borderTop: '1px dashed #CBD5E1' }}>
+                <button className="v2-btn v2-btn-secondary" onClick={handleConfirmPpt} disabled={busy} style={{ flex: 1 }}
+                  title="确认本节课件：成品归档到课程库，并自动切到下一个未确认节">
+                  ✅ 确认本节 PPT
+                </button>
+                <button className="v2-btn v2-btn-primary" onClick={handleExportPpt} disabled={busy} style={{ flex: 1 }}
+                  title="导出当前节为 PPTX 文件">
+                  📥 导出本节 PPT
                 </button>
               </div>
               {saveStatus && (
@@ -1673,7 +1976,8 @@ export default function PptStage({
   };
 
   // ── 渲染 ──
-  // 2026-06：外部参考素材「三步向导」—— 上传 → 助手解读+老师确认 → 按参考一键生成
+  // 2026-06 立项为「三步向导」；2026-08-08 收敛为：上传/选用 → 解读自动进编辑框 →
+  //   确认为正式参考（终点）。生成入口在备料区与多节批量，本面板不再带生成按钮。
   //   核心新增（吕老师反馈）：上传参考后，助手先解读出可编辑 digest，老师确认后才注入生成。
   //   - style      → 文本解读版式/详略/配色
   //   - content    → 文本抽取可引用数据/案例
@@ -1683,22 +1987,122 @@ export default function PptStage({
     const refs = pptState.externalReferences || [];
     const courseNameForRef = pptState.lessonContext?.topic || pptState.courseName || '';
 
-    // 按 global index 更新某条 ref
-    const updateRefAt = (globalIdx, patch) => {
+    // 按条件更新 ref：支持按下标（旧入口）或按 _rid（批量添加时下标会串号，必须用稳定 id）
+    const updateRefWhere = (pred, patch) => {
       setPptState((prev) => ({
         ...prev,
-        externalReferences: (prev.externalReferences || []).map((r, i) => (i === globalIdx ? { ...r, ...patch } : r)),
+        externalReferences: (prev.externalReferences || []).map((r, i) => (pred(r, i) ? { ...r, ...patch } : r)),
       }));
+    };
+    const updateRefAt = (globalIdx, patch) => updateRefWhere((r, i) => i === globalIdx, patch);
+    /**
+     * 2026-08-08 老师反馈：三个 tab 统一工作流——加进来就**自动解读**，
+     * 解读文本直接出现在可编辑框里（可追加老师自己的要求），改完点「确认采纳」。
+     * 不再需要手动点「让助手解读」（保留「重新解读」做重试）。
+     */
+    const addAndAutoAnalyze = (entry) => {
+      // 稳定 id：批量抓链接会连续加多条，闭包里的"当前长度"全是同一个值，
+      // 按下标写回会互相覆盖——解读结果一律按 _rid 定位。
+      const rid = 'r' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+      // _scanText：链接扫描用**未截断全文**（content 为控制 prompt 预算会截到 8000 字，
+      //   资源库排后面的链接会被截掉——老师实测 54 条只剩 46 条）。只用于扫描，不入状态。
+      const scanText = entry._scanText || entry.content;
+      const e = { ...entry, _rid: rid, status: 'analyzing' };
+      delete e._scanText;
+      setPptState((prev) => ({
+        ...prev,
+        externalReferences: [...(prev.externalReferences || []), e],
+        _pasteRef: '',
+      }));
+      analyzeEntry(rid, e);
+      // 2026-08-08 老师拍板「链接识别清单」：内容素材里检测到网址 → 列清单让老师勾选，
+      //   勾中的才抓正文（不全抓：付费墙/微信墙/PDF 注定有失败；prompt 预算也有限）。
+      if (entry.purpose === 'content' && entry.kind !== 'url') {
+        const links = extractLinksWithLabels(scanText);
+        if (links.length) {
+          setPptState((prev) => ({
+            ...prev,
+            _linkScan: { source: entry.filename || '粘贴文本', links: links.map((l) => ({ ...l, checked: false, status: 'idle', error: '' })) },
+          }));
+        }
+      }
     };
     const onPasteAdd = (purposeArg) => {
       const text = (pptState._pasteRef || '').trim();
       if (!text) { window.alert('请先粘贴参考内容'); return; }
-      const purpose = purposeArg || 'content';
-      setPptState((prev) => ({
+      addAndAutoAnalyze({ kind: 'text', content: text, purpose: purposeArg || 'content' });
+    };
+    /**
+     * 从文本里提取链接并给每条配可读标签（2026-08-08 老师拍板的「链接识别清单」）。
+     * 标签优先取同一行里的《书名号标题》——老师用 Kimi 整理的资源库正是这种
+     * markdown 表格形态（每行：《标题》｜来源｜链接｜说明）。
+     */
+    const extractLinksWithLabels = (text) => {
+      const seen = new Set();
+      const out = [];
+      String(text || '').split(/\r?\n/).forEach((line) => {
+        const urlRe = /https?:\/\/[^\s|)\]}"'<>，。；、]+/g;
+        let m;
+        while ((m = urlRe.exec(line)) !== null) {
+          const url = m[0].replace(/[.,;)]+$/, '');
+          if (seen.has(url) || url.length < 12) continue;
+          seen.add(url);
+          const t = line.match(/《([^》]{2,60})》/);
+          const label = t ? t[1] : line.slice(0, 48).replace(/[|#*\-\s]+/g, ' ').trim();
+          out.push({ url, label: label || url });
+        }
+      });
+      return out.slice(0, 60);   // 防呆：极端大文件也不至于渲染上千行
+    };
+    const setLinkStatus = (url, patch) => {
+      setPptState((prev) => (!prev._linkScan ? prev : {
         ...prev,
-        externalReferences: [...(prev.externalReferences || []), { kind: 'text', content: text, purpose, status: 'pending' }],
-        _pasteRef: '',
+        _linkScan: { ...prev._linkScan, links: prev._linkScan.links.map((l) => (l.url === url ? { ...l, ...patch } : l)) },
       }));
+    };
+    /** 抓取勾选的链接：逐条串行（同时打十个请求容易被目标站拒），每条抓到即进解读流 */
+    const fetchSelectedLinks = async () => {
+      const scan = pptState._linkScan;
+      if (!scan) return;
+      const picked = scan.links.filter((l) => l.checked && l.status !== 'ok');
+      if (!picked.length) { window.alert('先勾选要抓取的链接（建议只勾本节课要用的几条）'); return; }
+      if (typeof api.extractWebTextV2 !== 'function') { window.alert('请重启 Electron 让网址解析功能生效'); return; }
+      setPptState((prev) => ({ ...prev, _linkFetching: true }));
+      try {
+        for (const link of picked) {
+          setLinkStatus(link.url, { status: 'fetching', error: '' });
+          try {
+            const r = await api.extractWebTextV2({ url: link.url });
+            if (r?.success) {
+              setLinkStatus(link.url, { status: 'ok' });
+              addAndAutoAnalyze({
+                kind: 'url', filename: link.label || r.data.title || link.url,
+                sourceUrl: link.url, content: r.data.text, purpose: 'content',
+              });
+            } else {
+              setLinkStatus(link.url, { status: 'fail', error: r?.error || '未知' });
+            }
+          } catch (e) {
+            setLinkStatus(link.url, { status: 'fail', error: e.message });
+          }
+        }
+      } finally { setPptState((prev) => ({ ...prev, _linkFetching: false })); }
+    };
+    // 内容素材 tab：网址 → 主进程 web-extractor 抓正文（H13）→ 同一条自动解读流
+    const onAddUrl = async () => {
+      const url = (pptState._urlRef || '').trim();
+      if (!/^https?:\/\//i.test(url)) { window.alert('请粘贴完整的 http(s) 链接'); return; }
+      if (typeof api.extractWebTextV2 !== 'function') { window.alert('请重启 Electron 让网址解析功能生效'); return; }
+      setPptState((prev) => ({ ...prev, _urlBusy: true }));
+      try {
+        const r = await api.extractWebTextV2({ url });
+        if (!r?.success) { window.alert('网址解析失败：' + (r?.error || '未知')); return; }
+        setPptState((prev) => ({ ...prev, _urlRef: '' }));
+        addAndAutoAnalyze({
+          kind: 'url', filename: r.data.title || url, sourceUrl: url,
+          content: r.data.text, purpose: 'content',
+        });
+      } finally { setPptState((prev) => ({ ...prev, _urlBusy: false })); }
     };
     const onUploadRef = async (e, purposeArg) => {
       const file = e.target.files?.[0];
@@ -1729,12 +2133,10 @@ export default function PptStage({
           e.target.value = '';
           return;
         }
+        const fullText = content;
         if (content.length > 8000) content = content.slice(0, 8000) + '…（已截断 8000 字）';
-        const purpose = purposeArg || 'content';
-        setPptState((prev) => ({
-          ...prev,
-          externalReferences: [...(prev.externalReferences || []), { kind: 'file', filename: file.name, content, purpose, status: 'pending' }],
-        }));
+        // 2026-08-08：上传即自动解读（老师反馈的统一工作流）；链接扫描用未截断全文
+        addAndAutoAnalyze({ kind: 'file', filename: file.name, content, _scanText: fullText, purpose: purposeArg || 'content' });
       } catch (err) {
         window.alert(`解析失败：${err.message}`);
       }
@@ -1749,12 +2151,18 @@ export default function PptStage({
         const buffer = await file.arrayBuffer();
         const imageBase64 = btoa(new Uint8Array(buffer).reduce((d, b) => d + String.fromCharCode(b), ''));
         const imageFormat = (file.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
-        setPptState((prev) => ({
-          ...prev,
-          externalReferences: [...(prev.externalReferences || []), {
-            kind: 'image', filename: file.name, imageBase64, imageFormat, purpose: 'imageStyle', status: 'pending',
-          }],
-        }));
+        // 2026-08-10 图生图（老师批准）：参考图原件落盘（base64 不持久化，重启即丢；
+        //   落盘路径小、可持久化，生成侧用它做 seedream 参考图模仿）
+        let imageFilePath = '';
+        try {
+          const sv = typeof api.saveRefImage === 'function'
+            ? await api.saveRefImage({ imageBase64, format: imageFormat, filename: file.name })
+            : null;
+          if (sv?.success) imageFilePath = sv.data?.filePath || '';
+          else if (sv) console.warn('[ref-image] 参考图落盘失败（图生图不可用，仅文字风格生效）：', sv?.error);
+        } catch (err2) { console.warn('[ref-image] 参考图落盘异常：', err2.message); }
+        // 2026-08-08：配图风格与其他两个 tab 同一工作流——上传即自动解读
+        addAndAutoAnalyze({ kind: 'image', filename: file.name, imageBase64, imageFormat, imageFilePath, purpose: 'imageStyle' });
       } catch (err) {
         window.alert(`图片读取失败：${err.message}`);
       }
@@ -1766,38 +2174,137 @@ export default function PptStage({
         externalReferences: (prev.externalReferences || []).filter((_, i) => i !== idx),
       }));
     };
-    // 🔍 让助手解读
-    const analyzeRef = async (globalIdx) => {
-      const r = (pptState.externalReferences || [])[globalIdx];
-      if (!r) return;
+    // 解读实现：refObj 由调用方直接给（新加条目 setState 尚未落地时也能立刻解读，
+    // 不吃 stale closure）。target 为 number（下标，旧入口）或 string（_rid，批量安全）。
+    const analyzeEntry = async (target, refObj) => {
+      if (!refObj) return;
       if (typeof api.analyzeReferenceV2 !== 'function') {
         window.alert('请重启 Electron 让「助手解读」功能生效'); return;
       }
-      updateRefAt(globalIdx, { status: 'analyzing', _err: '' });
+      const apply = (patch) => updateRefWhere(
+        (r, i) => (typeof target === 'string' ? r._rid === target : i === target), patch
+      );
+      apply({ status: 'analyzing', _err: '' });
       try {
         const res = await api.analyzeReferenceV2({
-          purpose: r.purpose,
-          content: r.content,
-          imageBase64: r.imageBase64,
-          imageFormat: r.imageFormat || 'png',
+          purpose: refObj.purpose,
+          content: refObj.content,
+          imageBase64: refObj.imageBase64,
+          imageFormat: refObj.imageFormat || 'png',
           courseName: courseNameForRef,
         });
         if (!res?.success) {
-          updateRefAt(globalIdx, { status: 'pending', _err: res?.error || '解读失败' });
+          apply({ status: 'pending', _err: res?.error || '解读失败' });
           return;
         }
         const data = res.data || {};
-        updateRefAt(globalIdx, {
+        apply({
           status: 'analyzed',
           digest: data.digest || '',
           imageStyleDirective: data.structured?.directive || '',
+          // 「跟随参考」模式用：解析出的最接近模板 + 主色（确认时套用到渲染层）
+          templateSuggestion: data.structured?.templateSuggestion || null,
           confirmed: false,
           _err: '',
         });
+        // 2026-08-08 老师拍板的正流程：解读完成 → **自动填进上方编辑框**（不再让老师
+        //   复制粘贴——那会造出第二条"解读的解读"）。编辑框正被别的条目占用时不抢，
+        //   卡片上留「载入编辑框」按钮排队。
+        if (typeof target === 'string') {
+          setPptState((prev) => (
+            prev._editingRid && prev._editingRid !== target
+              ? prev
+              : { ...prev, _pasteRef: data.digest || '', _editingRid: target }
+          ));
+        }
       } catch (err) {
-        updateRefAt(globalIdx, { status: 'pending', _err: err.message });
+        apply({ status: 'pending', _err: err.message });
       }
     };
+    // 🔄 重新解读。老条目（本机制之前建的）没有 _rid——现补一个再解读，
+    //   否则解读完成后"自动进编辑框"不会触发（老师实测踩到：确认流断在旧条目上）。
+    const analyzeRef = (globalIdx) => {
+      const r = (pptState.externalReferences || [])[globalIdx];
+      if (!r) return;
+      let rid = r._rid;
+      if (!rid) {
+        rid = 'r' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+        updateRefAt(globalIdx, { _rid: rid });
+      }
+      analyzeEntry(rid, { ...r, _rid: rid });
+    };
+
+    // ── 编辑框三件套（2026-08-08 老师拍板的正流程）──────────────────────
+    /** 把某条解读装进上方编辑框（旧条目没有 _rid 就现补一个） */
+    const loadToEditor = (r, globalIdx) => {
+      let rid = r._rid;
+      if (!rid) {
+        rid = 'r' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+        updateRefAt(globalIdx, { _rid: rid });
+      }
+      if (pptState._editingRid && pptState._editingRid !== rid && (pptState._pasteRef || '').trim()
+        && !window.confirm('编辑框里有未确认的内容，切换后会丢弃，继续？')) return;
+      setPptState((prev) => ({
+        ...prev,
+        _pasteRef: String(r.digest || ''),
+        _editingRid: rid,
+        // 重新编辑已确认的 → 先取消确认（改完要重新确认才生效）
+        externalReferences: (prev.externalReferences || []).map((x) => (
+          (x._rid === rid && x.confirmed) ? { ...x, confirmed: false, status: 'analyzed' } : x
+        )),
+      }));
+    };
+    /** 编辑框确认 → 成为正式参考；风格参考只留一份（确认新的自动替换旧的）。
+     *  「跟随参考」模式下确认风格参考时，顺带把解析出的模板+主色套用到渲染层——
+     *  这就是老师说的"同意就吸纳"。 */
+    const confirmEditing = () => {
+      const rid = pptState._editingRid;
+      if (!rid) return;
+      const text = (pptState._pasteRef || '').trim();
+      if (!text) { window.alert('解读内容为空——先在编辑框里写好再确认'); return; }
+      const targetRef = refs.find((r) => r._rid === rid);
+      // 2026-08-10 图生图补落盘：老参考（落盘功能上线前上传的）确认时若内存里还有
+      //   base64 但没有 filePath，就补存一次——老师重新点一遍确认即可启用图生图
+      if (targetRef?.kind === 'image' && targetRef.imageBase64 && !targetRef.imageFilePath
+        && typeof api.saveRefImage === 'function') {
+        api.saveRefImage({
+          imageBase64: targetRef.imageBase64,
+          format: targetRef.imageFormat || 'png',
+          filename: targetRef.filename || 'ref',
+        }).then((sv) => {
+          if (sv?.success && sv.data?.filePath) {
+            updateRefWhere((r) => r._rid === rid, { imageFilePath: sv.data.filePath });
+          }
+        }).catch(() => {});
+      }
+      const purpose = targetRef?.purpose;
+      const ts = targetRef?.templateSuggestion;
+      const applyTemplate = (pptState.styleMode || 'gnfz') === 'reference'
+        && purpose === 'style' && ts && PPT_TEMPLATE_PRESETS[ts.templateKey];
+      const accentOk = /^#[0-9a-fA-F]{6}$/.test(String(ts?.accentColor || ''));
+      setPptState((prev) => ({
+        ...prev,
+        externalReferences: (prev.externalReferences || []).map((r) => {
+          if (r._rid === rid) return { ...r, digest: text, confirmed: true, status: 'confirmed' };
+          // 老师拍板：风格参考只收录 1 份——确认新的，旧的自动退回"待确认"
+          // 2026-08-11 方案A配套：配图风格参考同规则（此前多份并存只有第一份生效，换参考无声失败）
+          if ((purpose === 'style' || purpose === 'imageStyle') && r.purpose === purpose && r.confirmed) {
+            return { ...r, confirmed: false, status: 'analyzed' };
+          }
+          return r;
+        }),
+        ...(applyTemplate ? {
+          templateKey: ts.templateKey,
+          ...(accentOk ? { mainAccentColor: ts.accentColor } : {}),
+          _styleAppliedNote: `已按参考套用版式：${PPT_TEMPLATE_PRESETS[ts.templateKey].name}`
+            + (accentOk ? ` · 主色 ${ts.accentColor}` : '') + (ts.reason ? `（${ts.reason}）` : ''),
+        } : {}),
+        _pasteRef: '',
+        _editingRid: null,
+      }));
+    };
+    const cancelEditing = () => setPptState((prev) => ({ ...prev, _pasteRef: '', _editingRid: null }));
+    const editingRef = pptState._editingRid ? refs.find((r) => r._rid === pptState._editingRid) : null;
 
     const styleRefs = refs.filter(r => (r.purpose || 'content') === 'style');
     const contentRefs = refs.filter(r => (r.purpose || 'content') === 'content');
@@ -1806,7 +2313,6 @@ export default function PptStage({
     const currentPurpose = refTab;
     const tabRefs = refTab === 'style' ? styleRefs : refTab === 'content' ? contentRefs : imageRefs;
     const confirmedCount = refs.filter(r => r.confirmed).length;
-    const hasTarget = !!(pptState.targetDesignId || pptState.targetLessonId);
 
     const tabMeta = {
       style:      { color: '#1E40AF', bg: '#DBEAFE', line: '#2563EB', label: '🎨 风格参考', tip: '传一份你喜欢的示例 PPT / 设计案例，AI 学版面布局、文字详略、配色，但绝不抄文字内容' },
@@ -1816,13 +2322,27 @@ export default function PptStage({
 
     return (
       <div className="v2-panel" style={{ marginTop: 12 }}>
+        {/* 2026-08-08 指示词与新流程对齐（老师核对）：③按钮已删，
+            流程终点 = 确认为正式参考；批量生成在下方多节批量面板。 */}
         <div className="v2-panel-head">
           <h3>📚 参考借鉴（推荐先用，让 AI 学你认可的风格与内容质量）</h3>
-          <span className="v2-hint">① 上传参考 → ② 助手解读 + 你确认 → ③ 按参考一键生成</span>
+          <span className="v2-hint">上传/选用 → 解读自动进编辑框 → 改完点「确认为正式参考」→ 去下方批量生成</span>
         </div>
 
-        {/* ── 步骤①②：上传 + 解读确认 ───────────────────────────── */}
-        <div style={{ fontSize: 12, fontWeight: 700, color: '#475569', margin: '2px 0 8px' }}>① 上传参考　②助手解读后你来确认</div>
+        {/* 2026-08-10 老师四问审计：参考图传了但没确认→生成时被静默忽略，老师以为"模仿权重低"。
+            未确认的参考必须显性亮出来，不许静默。 */}
+        {(() => {
+          const pending = (pptState.externalReferences || []).filter((r) => !r.confirmed);
+          return pending.length ? (
+            <div style={{
+              margin: '0 0 10px', padding: '8px 12px', borderRadius: 6, fontSize: 13,
+              background: '#FFFBEB', border: '1px solid #FCD34D', color: '#92400E',
+            }}>
+              ⚠ 有 <b>{pending.length}</b> 份参考还没点「确认为正式参考」——<b>未确认的参考生成时完全不会生效</b>（不是权重低，是没参与）。
+              待确认：{pending.map((r) => r.fileName || r.name || '未命名').join('、')}
+            </div>
+          ) : null;
+        })()}
 
         {/* tab 切换 */}
         <div style={{ display: 'flex', gap: 4, marginBottom: 10, borderBottom: '1px solid #E2E8F0' }}>
@@ -1845,8 +2365,108 @@ export default function PptStage({
           💡 {tabMeta[refTab].tip}
         </div>
 
-        {/* 上传区：图片 tab 走图片上传，其余走文本/文件 */}
-        {refTab === 'imageStyle' ? (
+        {/* 2026-08-08 版式模式开关（老师拍板）：
+            🏫 广纺织标准 = 锁定统一模板与主色，风格参考不参与生成（上传入口关闭）；
+            🎨 跟随参考   = 上传→解析说明→确认即吸纳（模板+主色套用到渲染层）。 */}
+        {refTab === 'style' ? (
+          <div style={{ margin: '0 0 10px' }}>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                type="button"
+                className={`v2-btn v2-btn-xs ${(pptState.styleMode || 'gnfz') === 'gnfz' ? 'v2-btn-primary' : ''}`}
+                onClick={() => setPptState((prev) => ({ ...prev, styleMode: 'gnfz', _styleAppliedNote: '' }))}
+              >
+                🏫 广纺织标准版式（统一模板）
+              </button>
+              <button
+                type="button"
+                className={`v2-btn v2-btn-xs ${(pptState.styleMode || 'gnfz') === 'reference' ? 'v2-btn-primary' : ''}`}
+                onClick={() => setPptState((prev) => ({ ...prev, styleMode: 'reference' }))}
+              >
+                🏫 其他学校参考（跟随你上传的参考）
+              </button>
+            </div>
+            {(pptState.styleMode || 'gnfz') === 'gnfz' ? (
+              <div style={{ marginTop: 6, padding: '6px 10px', borderRadius: 6, fontSize: 12, background: '#F1F5F9', color: '#64748B' }}>
+                🔒 当前锁定广纺织标准版式（navy+cyan 统一模板），风格参考不参与生成。
+                想让课件跟随其他学校/你上传的参考版式，切换到右边的「其他学校参考」。
+              </div>
+            ) : (
+              <div style={{ marginTop: 6, padding: '6px 10px', borderRadius: 6, fontSize: 12, background: '#FDF4FF', color: '#86198F' }}>
+                🏫 其他学校参考模式：需在三个 tab 各确认 1 份参考（风格 / 内容素材 / 配图风格）——
+                上传 → AI 解读进编辑框 → 改完点「确认为正式参考」。三类齐了才能批量生成。
+                {pptState._styleAppliedNote ? <b>✅ {pptState._styleAppliedNote}</b> : ''}
+              </div>
+            )}
+          </div>
+        ) : null}
+
+        {/* 2026-08-08 老师拍板的素材优先级：①备课空间池内 → ②本地上传 → ③网上抓取。
+            池内对口素材按用途标签匹配：学样式→风格参考，举例子/讲内容→内容素材。 */}
+        {(() => {
+          if (refTab === 'imageStyle') return null;   // 素材池目前只存文本，配图风格仍走图片上传
+          if (refTab === 'style' && (pptState.styleMode || 'gnfz') === 'gnfz') return null;   // 标准模式：风格上传入口整体关闭
+          const wantTags = refTab === 'style' ? ['style'] : ['example', 'content'];
+          const pool = poolMaterials.filter((m) => Array.isArray(m.tags) && m.tags.some((t) => wantTags.includes(t)));
+          if (!pool.length) {
+            // 2026-08-10 Sprint C6（老师反馈 bug06）：空态不许静默消失——
+            //   池里有素材但没打对口标签时，说清缺什么、去哪补（静默反模式第4变体的解药）
+            if (!poolMaterials.length) return null;   // 池子本来就空，不打扰
+            return (
+              <div style={{ margin: '0 0 10px', border: '1px dashed #CBD5E1', background: '#F8FAFC', borderRadius: 8, padding: '8px 12px', fontSize: 12.5, color: '#64748B' }}>
+                📦 备课空间有 {poolMaterials.length} 份素材，但没有标
+                「{refTab === 'style' ? '学样式' : '举例子 / 讲内容'}」标签的——
+                回「⓪ 备课空间」给对应素材勾上用途标签，这里就能一键选用，不用重复上传。
+              </div>
+            );
+          }
+          const usedNames = new Set(refs.filter((r) => r.kind === 'pool').map((r) => r.filename));
+          return (
+            <div style={{ margin: '0 0 10px', border: '1px dashed #86EFAC', background: '#F0FDF4', borderRadius: 8, padding: '8px 12px' }}>
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: '#166534', marginBottom: 4 }}>
+                📦 备课空间已有 {pool.length} 份对口素材（{refTab === 'style' ? '标了「学样式」' : '标了「举例子/讲内容」'}）
+                ——<b>优先选用</b>，不用重复上传；不合适再走下方上传/网址
+              </div>
+              {pool.map((m) => (
+                <div key={m.id || m.fileName} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '3px 0', fontSize: 12.5 }}>
+                  <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={m.fileName}>
+                    📄 {m.fileName}
+                  </span>
+                  <span className="v2-hint" style={{ fontSize: 11, flexShrink: 0 }}>{m.chars} 字</span>
+                  {usedNames.has(m.fileName) ? (
+                    <span style={{ fontSize: 11, color: '#16A34A', flexShrink: 0 }}>✓ 已选用</span>
+                  ) : (
+                    <button className="v2-btn v2-btn-xs" style={{ flexShrink: 0 }}
+                      onClick={() => addAndAutoAnalyze({
+                        kind: 'pool', filename: m.fileName,
+                        content: String(m.text || '').slice(0, 8000),
+                        _scanText: String(m.text || ''),   // 链接扫描用全文（截断会漏掉排后面的链接）
+                        purpose: refTab,
+                      })}>
+                      选用（自动解读）
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          );
+        })()}
+
+        {/* 编辑中横幅：解读完成后自动装进下方编辑框（老师拍板的正流程——不再复制粘贴）。
+            标准版式模式下风格 tab 不展示编辑/上传（入口整体关闭）。 */}
+        {refTab === 'style' && (pptState.styleMode || 'gnfz') === 'gnfz' ? null : editingRef ? (
+          <div style={{
+            margin: '0 0 8px', padding: '8px 12px', borderRadius: 6, fontSize: 12.5,
+            background: '#FEF3C7', border: '1px solid #F59E0B', color: '#92400E', fontWeight: 600,
+          }}>
+            ✎ 正在编辑「{editingRef.filename || '粘贴文本'}」的解读——可直接修改、追加你的要求，
+            改完点「确认为正式参考」{editingRef.purpose === 'style' ? '（风格参考只保留一份，确认新的会替换旧的）' : ''}
+          </div>
+        ) : null}
+
+        {/* 上传区：图片 tab 走图片上传；编辑中时所有 tab 都显示编辑框；
+            标准版式模式下风格 tab 关闭上传 */}
+        {refTab === 'style' && (pptState.styleMode || 'gnfz') === 'gnfz' ? null : refTab === 'imageStyle' && !editingRef ? (
           <label className="v2-btn v2-btn-secondary" style={{ cursor: 'pointer' }}>
             🖼 上传参考图（.png/.jpg/.webp）
             <input type="file" accept="image/*" style={{ display: 'none' }} onChange={onUploadImageRef} />
@@ -1855,22 +2475,100 @@ export default function PptStage({
           <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
             <div style={{ flex: '1 1 320px', minWidth: 280 }}>
               <textarea
-                rows={3}
+                rows={editingRef ? 6 : 3}
                 value={pptState._pasteRef || ''}
                 onChange={(e) => setPptState((prev) => ({ ...prev, _pasteRef: e.target.value }))}
-                placeholder={refTab === 'style' ? '粘贴你欣赏的示例 PPT 大纲 / 教材排版样例…' : '粘贴行业数据 / 真实品牌案例 / 学情报告…'}
-                style={{ width: '100%', fontSize: 13 }}
+                placeholder={editingRef
+                  ? '解读内容——可修改、在末尾追加你的要求'
+                  : refTab === 'style' ? '粘贴你欣赏的示例 PPT 大纲 / 教材排版样例…' : '粘贴行业数据 / 真实品牌案例 / 学情报告…'}
+                style={{ width: '100%', fontSize: 13, background: editingRef ? '#FFFBEB' : undefined }}
               />
-              <button className="v2-btn v2-btn-secondary v2-btn-xs" style={{ marginTop: 6 }} onClick={() => onPasteAdd(currentPurpose)}>
-                + 添加到{tabMeta[refTab].label}
-              </button>
+              {editingRef ? (
+                <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+                  <button className="v2-btn v2-btn-primary v2-btn-xs" onClick={confirmEditing}>
+                    ✓ 确认为正式参考
+                  </button>
+                  <button className="v2-btn v2-btn-xs" onClick={cancelEditing}>✕ 放弃编辑</button>
+                </div>
+              ) : (
+                <button className="v2-btn v2-btn-secondary v2-btn-xs" style={{ marginTop: 6 }} onClick={() => onPasteAdd(currentPurpose)}>
+                  + 添加到{tabMeta[refTab].label}（自动解读）
+                </button>
+              )}
             </div>
-            <label className="v2-btn v2-btn-secondary" style={{ alignSelf: 'flex-start', cursor: 'pointer' }}>
-              📎 上传文件
-              <input type="file" accept=".docx,.pptx,.txt,.md,.csv,.json" style={{ display: 'none' }} onChange={(e) => onUploadRef(e, currentPurpose)} />
-            </label>
+            {!editingRef ? (
+              <label className="v2-btn v2-btn-secondary" style={{ alignSelf: 'flex-start', cursor: 'pointer' }}>
+                📎 上传文件
+                <input type="file" accept=".docx,.pptx,.txt,.md,.csv,.json" style={{ display: 'none' }} onChange={(e) => onUploadRef(e, currentPurpose)} />
+              </label>
+            ) : null}
           </div>
         )}
+
+        {/* 2026-08-08 老师需求：内容素材可贴网址，AI 抓正文解析（走 web-extractor，H13） */}
+        {refTab === 'content' ? (
+          <div style={{ display: 'flex', gap: 8, marginTop: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <input
+              type="text"
+              value={pptState._urlRef || ''}
+              onChange={(e) => setPptState((prev) => ({ ...prev, _urlRef: e.target.value }))}
+              placeholder="🔗 粘贴网页链接（行业报告 / 案例文章…），AI 抓取正文供你确认"
+              style={{ flex: '1 1 320px', minWidth: 260, fontSize: 13 }}
+              onKeyDown={(e) => { if (e.key === 'Enter') onAddUrl(); }}
+            />
+            <button className="v2-btn v2-btn-secondary v2-btn-xs" onClick={onAddUrl} disabled={!!pptState._urlBusy}>
+              {pptState._urlBusy ? '⏳ 抓取中…' : '🔗 解析网址'}
+            </button>
+          </div>
+        ) : null}
+
+        {/* 链接识别清单（2026-08-08 老师拍板）：上传的资源库/文档里检测到网址时自动列出，
+            勾选要用的几条 → 批量抓正文 → 每条进"解读→可编辑→确认"流程。
+            不做全抓：付费墙/微信墙/PDF 注定部分失败，且全部注入会冲散 prompt。 */}
+        {refTab === 'content' && pptState._linkScan?.links?.length ? (
+          <div style={{ marginTop: 10, border: '1px solid #BAE6FD', borderRadius: 8, background: '#F0F9FF' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', borderBottom: '1px solid #E0F2FE' }}>
+              <span style={{ fontSize: 13, fontWeight: 700, color: '#0369A1', flex: 1 }}>
+                🔎 从「{pptState._linkScan.source}」识别出 {pptState._linkScan.links.length} 条链接
+                —— 勾选本节课要用的几条抓正文（建议 2-3 条）
+              </span>
+              <button className="v2-btn v2-btn-primary v2-btn-xs" onClick={fetchSelectedLinks} disabled={!!pptState._linkFetching}>
+                {pptState._linkFetching ? '⏳ 抓取中…' : `抓取选中（${pptState._linkScan.links.filter((l) => l.checked && l.status !== 'ok').length}）`}
+              </button>
+              <button className="v2-btn v2-btn-xs" onClick={() => setPptState((prev) => ({ ...prev, _linkScan: null }))}>收起清单</button>
+            </div>
+            <div style={{ maxHeight: 260, overflowY: 'auto', padding: '4px 12px 8px' }}>
+              {pptState._linkScan.links.map((l) => (
+                <label key={l.url} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0', fontSize: 12.5, cursor: 'pointer' }}>
+                  {/* 复选框必须行内限定尺寸：全局 .v2-panel input 的撑满+大内边距会把它
+                      变成巨型盒子、把标题挤成 0 宽（同类病第三次，见 DECISIONS 挤压规则） */}
+                  <input
+                    type="checkbox"
+                    checked={!!l.checked}
+                    disabled={l.status === 'ok' || !!pptState._linkFetching}
+                    onChange={(e) => setLinkStatus(l.url, { checked: e.target.checked })}
+                    style={{ width: 16, height: 16, flexShrink: 0, padding: 0, margin: 0 }}
+                  />
+                  <span style={{
+                    flexShrink: 0, fontSize: 10, padding: '1px 6px', borderRadius: 8,
+                    background: l.status === 'ok' ? '#ECFDF5' : l.status === 'fail' ? '#FEF2F2' : l.status === 'fetching' ? '#FEF3C7' : '#F1F5F9',
+                    color: l.status === 'ok' ? '#047857' : l.status === 'fail' ? '#B91C1C' : l.status === 'fetching' ? '#92400E' : '#64748B',
+                  }}>
+                    {l.status === 'ok' ? '✓已抓取' : l.status === 'fail' ? '✗失败' : l.status === 'fetching' ? '抓取中' : '待选'}
+                  </span>
+                  <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={l.url}>
+                    {l.label}
+                  </span>
+                  {l.status === 'fail' ? (
+                    <span style={{ flexShrink: 0, fontSize: 11, color: '#B91C1C', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={l.error}>
+                      {l.error}
+                    </span>
+                  ) : null}
+                </label>
+              ))}
+            </div>
+          </div>
+        ) : null}
 
         {/* 已加入列表 + 每条的解读/确认 */}
         {tabRefs.length > 0 ? (
@@ -1886,7 +2584,10 @@ export default function PptStage({
                 <div key={i} style={{ border: '1px solid #E2E8F0', borderRadius: 8, padding: '10px 12px', background: '#FAFAFA' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <span style={{ fontSize: 12, color: '#374151', fontWeight: 600 }}>
-                      {r.kind === 'image' ? `🖼 ${r.filename || '参考图'}` : r.kind === 'file' ? `📎 ${r.filename || '文件'}` : '📝 粘贴文本'}
+                      {r.kind === 'image' ? `🖼 ${r.filename || '参考图'}`
+                        : r.kind === 'url' ? `🔗 ${r.filename || r.sourceUrl || '网页'}`
+                          : r.kind === 'pool' ? `📦 备课空间：${r.filename || '素材'}`
+                            : r.kind === 'file' ? `📎 ${r.filename || '文件'}` : '📝 粘贴文本'}
                     </span>
                     {r.kind !== 'image' ? <span style={{ fontSize: 11, color: '#94A3B8' }}>（{(r.content || '').length} 字）</span> : null}
                     <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 10, color: statusBadge.c, background: statusBadge.b }}>{statusBadge.t}</span>
@@ -1907,29 +2608,34 @@ export default function PptStage({
 
                   {r._err ? <div style={{ marginTop: 6, fontSize: 11, color: '#dc2626' }}>⚠ {r._err}</div> : null}
 
-                  {/* 吕老师解读气泡（可编辑） */}
+                  {/* 解读摘要（只读预览）——编辑一律在上方编辑框做（老师拍板：
+                      解读自动进编辑框 → 改/补要求 → 确认为正式参考，不再卡片内二次编辑） */}
                   {(r.status === 'analyzed' || r.confirmed) && typeof r.digest === 'string' ? (
                     <div style={{ marginTop: 8, display: 'flex', gap: 8, alignItems: 'flex-start' }}>
                       <span style={{ fontSize: 20 }}>🧑‍🏫</span>
                       <div style={{ flex: 1 }}>
-                        <div style={{ fontSize: 11, color: '#9A3412', marginBottom: 3 }}>吕老师解读（可直接改，改完点确认）：</div>
-                        <textarea
-                          rows={3}
-                          value={r.digest}
-                          disabled={r.confirmed}
-                          onChange={(e) => updateRefAt(i, { digest: e.target.value })}
-                          style={{ width: '100%', fontSize: 12.5, lineHeight: 1.6, background: r.confirmed ? '#F0FDF4' : '#FFFBEB', border: '1px solid #FDE68A', borderRadius: 6, padding: 8 }}
-                        />
+                        <div style={{ fontSize: 11, color: r.confirmed ? '#166534' : '#9A3412', marginBottom: 3 }}>
+                          {r.confirmed ? '已确认的解读（生成时注入）：' : '解读完成——在上方编辑框修改并确认：'}
+                        </div>
+                        <div style={{
+                          fontSize: 12.5, lineHeight: 1.6, color: '#374151', padding: 8, borderRadius: 6,
+                          background: r.confirmed ? '#F0FDF4' : '#FFFBEB',
+                          border: '1px solid ' + (r.confirmed ? '#BBF7D0' : '#FDE68A'),
+                          maxHeight: 66, overflow: 'hidden',
+                        }} title={r.digest}>
+                          {r.digest.slice(0, 150)}{r.digest.length > 150 ? '…' : ''}
+                        </div>
                         {r.purpose === 'imageStyle' && r.imageStyleDirective ? (
                           <div style={{ fontSize: 11, color: '#9A3412', marginTop: 4 }}>出图风格指令：<code style={{ background: '#FFF7ED', padding: '1px 5px', borderRadius: 4 }}>{r.imageStyleDirective}</code></div>
                         ) : null}
                         <div style={{ marginTop: 6, display: 'flex', gap: 8 }}>
-                          {!r.confirmed ? (
-                            <button className="v2-btn v2-btn-xs" style={{ background: '#16A34A', color: '#fff', border: 'none' }}
-                              onClick={() => updateRefAt(i, { confirmed: true, status: 'confirmed' })}>✓ 确认采纳</button>
+                          {pptState._editingRid && r._rid === pptState._editingRid ? (
+                            <span style={{ fontSize: 12, color: '#92400E' }}>✎ 编辑中——见上方编辑框</span>
                           ) : (
                             <button className="v2-btn v2-btn-xs" style={{ background: '#FEF3C7', color: '#92400E', border: '1px solid #F59E0B' }}
-                              onClick={() => updateRefAt(i, { confirmed: false, status: 'analyzed' })}>✎ 重新编辑</button>
+                              onClick={() => loadToEditor(r, i)}>
+                              {r.confirmed ? '✎ 重新编辑' : '✎ 载入编辑框'}
+                            </button>
                           )}
                         </div>
                       </div>
@@ -1941,29 +2647,14 @@ export default function PptStage({
           </div>
         ) : null}
 
-        {/* ── 步骤③：按参考一键生成（合并入口，重点推荐） ─────────── */}
-        <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px dashed #CBD5E1' }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: '#475569', marginBottom: 6 }}>
-            ③ 按参考生成{confirmedCount > 0 ? <span style={{ color: '#16A34A', fontWeight: 400 }}>（已确认 {confirmedCount} 份参考，将注入生成）</span> : <span style={{ color: '#94A3B8', fontWeight: 400 }}>（也可不用参考直接生成）</span>}
-          </div>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button className="v2-btn v2-btn-primary" disabled={busy || !hasTarget}
-              title={!hasTarget ? '请先在上方选择目标教学设计' : '按已确认的参考规划 PPT 页面'}
-              onClick={() => {
-                if (typeof handleGeneratePptPlan !== 'function') return;
-                // 防误触：已有页面时提示覆盖（与顶栏一致的安全保护）
-                if (Array.isArray(pages) && pages.length > 0
-                  && !window.confirm(`当前已有 ${pages.length} 页 PPT，重新规划会覆盖。\n${confirmedCount > 0 ? `将注入 ${confirmedCount} 份已确认参考。\n` : ''}确认继续？`)) return;
-                handleGeneratePptPlan();
-              }}>
-              ✨ AI 规划页面{confirmedCount > 0 ? '（含参考）' : ''}
-            </button>
-            <button className="v2-btn ppt-btn-green" disabled={batchProgress.running || busy || pages.length === 0}
-              title={pages.length === 0 ? '请先规划页面' : '按已确认的配图风格参考一键生成全部配图'}
-              onClick={handleBatchGenerateImages}>
-              {batchProgress.running ? `生成中 ${batchProgress.current}/${batchProgress.total}…` : `🖼 一键生成全部配图${imageRefs.some(r => r.confirmed) ? '（借鉴参考图风格）' : ''}`}
-            </button>
-          </div>
+        {/* ── 步骤③（收尾状态行）── 2026-08-08 老师拍板：原「AI 规划页面」按钮**删除**
+            ——上方备料区已有同名完整入口（带参数确认弹窗），此处是纯重复；
+            「一键生成全部配图」也已删（配图入口在页面区）。参考步骤到
+            「✓已确认采纳」即完成，批量生产自动注入全部已确认参考。 */}
+        <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px dashed #CBD5E1', fontSize: 12.5 }}>
+          {confirmedCount > 0
+            ? <span style={{ color: '#16A34A', fontWeight: 600 }}>✅ 已确认 {confirmedCount} 份参考——本步骤完成。去下方「多节批量」开跑，参考会自动注入每一节。</span>
+            : <span style={{ color: '#94A3B8' }}>尚未确认任何参考（也可以不用参考直接批量生成）。</span>}
         </div>
       </div>
     );
@@ -1981,24 +2672,96 @@ export default function PptStage({
 
   return (
     <div className="ppt-stage-root">
-      {renderTopBar()}
+      {renderStatusBar()}
       {renderPipelineProgress()}
       {renderProgressBar()}
-      {!editMode && typeof onBatchGenerateLesson === 'function' && _batchLessons.length >= 2 ? (
-        <BatchLessonPanel stageLabel="PPT课件" lessons={_batchLessons} generateOne={onBatchGenerateLesson} busy={busy || batchProgress.running} onPreviewLesson={onBatchPreviewLesson} onPreviewAll={onBatchPreviewAll} api={api} />
+      {/* ══ ① 备料与批量 ══ 参考素材 + 一次做完多节 ══
+          编辑态不分段：那时老师在改某一页，分段标题反而挡路 */}
+      {!editMode ? (
+        <StageSection
+          step={1}
+          stageKey="ppt"
+          title="备料与批量"
+          subtitle="先给参考素材，再一次把多节课件做完"
+        >
+          {/* 2026-08-08 老师建议：先参考借鉴、后批量生成——版面顺序 = 工作流顺序
+              （上传参考 → 解读确认 → 批量生成时自动注入全部已确认参考） */}
+          {renderExternalReferences()}
+          {typeof onBatchGenerateLesson === 'function' && _batchLessons.length >= 2 ? (
+            <>
+              <div style={{
+                margin: '12px 0 6px', padding: '8px 12px', borderRadius: 6, fontSize: 13,
+                background: '#EFF6FF', border: '1px solid #93C5FD', color: '#1E40AF',
+              }}>
+                🚀 批量生成（下一步）：逐节规划页面时会**自动注入上方已确认的
+                {' '}{(pptState.externalReferences || []).filter((r) => r.confirmed).length} 份参考**
+                （风格/内容进页面规划，配图风格进出图）；未确认的不会生效。
+              </div>
+              <BatchLessonPanel notebookId={selectedNotebookId} postFix={{ label: '补漏/对齐', run: (ln) => api.pptCoverageFixV2({ notebookId: selectedNotebookId, lessonNumber: ln }) }} stageLabel="教学课件" lessons={_batchLessons} generateOne={onBatchGenerateLesson} busy={busy || batchProgress.running} onPreviewLesson={onBatchPreviewLesson} onPreviewAll={onBatchPreviewAll} api={api} />
+            </>
+          ) : (
+            <div className="v2-hint" style={{ padding: '8px 12px' }}>
+              本课只有 1 节，不需要批量——直接到下面「单节精修」做这一节即可。
+            </div>
+          )}
+        </StageSection>
       ) : null}
-      {renderExternalReferences()}
-      {editMode ? renderEditor() : renderGrid()}
+
+      {/* ══ ② 批量配图 ══ 2026-08-12 老师拍板：顶栏工作台解散归位——
+          版面顺序 = 工作流顺序：备料批量 → 批量配图 → 复核 → 精修 */}
+      {!editMode ? (
+        <StageSection
+          step={2}
+          stageKey="ppt"
+          title="批量配图"
+          subtitle="课件文字生成后按节出图；选目标/重做本节也在这里"
+        >
+          {renderImageWorkbench()}
+        </StageSection>
+      ) : null}
+
+      {/* ══ ③ 批量复核 ══ 2026-08-08 接入（老师：「批量完成后 9 个教学课件如何预览修改」）。
+          与教学设计同一套复核面板：系统标 ✅/⚠/❌ → 预览定位到该节页面 → 不满意进台账 →
+          「全部确认并进入下一环节」只放行 ✅ 的。 */}
+      {!editMode && typeof api?.reviewStageBatchV2 === 'function' && _batchLessons.length >= 1 ? (
+        <StageSection step={3} stageKey="ppt" title="批量复核" subtitle="系统先标出哪几节要改，你只精读被标的">
+          <BatchReviewPanel
+            notebookId={selectedNotebookId}
+            stage="ppt"
+            stageLabel="教学课件"
+            api={api}
+            refreshToken={`${batchProgress.running}-${reviewRefresh}`}
+            onPreviewLesson={(it) => {
+              // 预览 = 视图区切到该节页面（按节视图），并刷新数据
+              setViewLesson(Number(it.lessonNumber) || null);
+              if (typeof onBatchPreviewLesson === 'function') onBatchPreviewLesson(it);
+            }}
+            onGoNextStage={onGoNextStage}
+          />
+        </StageSection>
+      ) : null}
+
+      {/* ══ ④ 单节精修 ══ 逐页改这一节的课件 ══ */}
+      {editMode ? renderEditor() : (
+        <StageSection
+          step={4}
+          stageKey="ppt"
+          title="单节精修"
+          subtitle="逐页查看与修改，改完在页内确认本节"
+        >
+          {renderGrid()}
+        </StageSection>
+      )}
       {/* P6 删除（2026-05-18）：renderExerciseModal 整段下线，动态练习移到 Step 5 独立 stage */}
 
       {/* v4.3.3 新版 · PPT 大纲最大化预览（撑满窗口 · 信息卡片视图下大字号阅读） */}
       {pptPreviewFs ? (
         <PreviewFullscreen
-          title={`PPT 大纲预览 · 共 ${pages.length} 页`}
+          title={`PPT 大纲预览 · ${viewLessonNumber ? `第${viewLessonNumber}节 ` : ''}共 ${visiblePages.length} 页`}
           onClose={() => setPptPreviewFs(false)}
         >
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 16 }}>
-            {pages.map((page) => {
+            {visiblePages.map((page) => {
               const keyPoints = Array.isArray(page.keyContent)
                 ? page.keyContent.filter(Boolean)
                 : String(page.keyContent || '').split('\n').filter(Boolean);

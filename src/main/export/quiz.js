@@ -1,4 +1,5 @@
 const fs = require('fs');
+const { writeFileSafe } = require('./write-safe');   // 2026-08-22 目标被 Word 占用时自动改名另存
 
 function toList(value) {
   return Array.isArray(value) ? value : [];
@@ -9,8 +10,31 @@ function collectQuizScenes(coursePipeline = {}) {
   return scenes.filter((scene) => String(scene?.type || '').toLowerCase() === 'quiz');
 }
 
+/**
+ * 2026-08-22 老师「归档出来的测验 .md 是 185 字节空壳」根修：
+ *   本文件原本只认 v1 的 coursePipeline.scenes（场景编排）结构；v2 的 quiz_set 内容是
+ *   { metadata, questions } —— 取不到任何题却照写"暂无测验场景"，静默丢数据。
+ */
+function collectV2QuizSets(coursePipeline = {}) {
+  const out = [];
+  for (const key of ['quizSet', 'quiz']) {
+    const v = coursePipeline[key];
+    if (v && Array.isArray(v.questions) && v.questions.length) {
+      const ln = Number(v.metadata && v.metadata.lessonNumber) || 0;
+      out.push({
+        id: ln ? 'quiz_l' + ln : 'quiz_1',
+        title: ln ? '第 ' + ln + ' 节·在线测验' : '在线测验',
+        moduleRef: (v.metadata && v.metadata.topic) || '',
+        content: { config: {}, questions: v.questions },
+      });
+      break;
+    }
+  }
+  return out;
+}
+
 function buildQuizJson({ notebook, coursePipeline }) {
-  const quizScenes = collectQuizScenes(coursePipeline);
+  const quizScenes = collectQuizScenes(coursePipeline).concat(collectV2QuizSets(coursePipeline));
   return {
     courseName: notebook?.name || '未命名课程',
     generatedAt: new Date().toISOString(),
@@ -53,9 +77,14 @@ function buildQuizMarkdown({ notebook, coursePipeline }) {
     toList(quiz.questions).forEach((q, qIdx) => {
       lines.push(`${qIdx + 1}. ${q.question || q.stem || '未命名题目'}`);
       toList(q.options).forEach((opt, optIdx) => {
-        lines.push(`   - ${String.fromCharCode(65 + optIdx)}. ${opt}`);
+        // v2 选项是 { key, text } 对象；v1 是字符串
+        const label = (opt && typeof opt === 'object') ? (opt.key || String.fromCharCode(65 + optIdx)) : String.fromCharCode(65 + optIdx);
+        const text = (opt && typeof opt === 'object') ? (opt.text || '') : opt;
+        lines.push(`   - ${label}. ${text}`);
       });
-      if (q.answer) lines.push(`   - 参考答案：${q.answer}`);
+      const ans = q.answer || q.correctAnswer;
+      if (ans) lines.push(`   - 参考答案：${Array.isArray(ans) ? ans.join('') : ans}`);
+      if (q.explanation) lines.push(`   - 解析：${q.explanation}`);
       lines.push('');
     });
   });
@@ -109,19 +138,21 @@ function buildQuizPrintableHtml({ notebook, coursePipeline }) {
 
 function exportQuiz({ notebook, coursePipeline, outputPath, format = 'md' }) {
   const lower = String(format || 'md').toLowerCase();
+  // 2026-08-22 静默反模式绝育：一道题都取不到就别写文件——旧版照写"暂无测验场景"，
+  //   产出 185 字节空壳，文件名却写着"N 题"，老师无从发现。
+  if (!buildQuizJson({ notebook, coursePipeline }).quizzes.some((q) => toList(q.questions).length)) {
+    throw new Error('测验题集为空（既没有 v1 quiz 场景，也没有 v2 questions）——拒绝导出空壳文件');
+  }
   if (lower === 'json') {
     const content = buildQuizJson({ notebook, coursePipeline });
-    fs.writeFileSync(outputPath, JSON.stringify(content, null, 2), 'utf8');
-    return outputPath;
+    return writeFileSafe(outputPath, JSON.stringify(content, null, 2), 'utf8');
   }
   if (lower === 'html') {
     const content = buildQuizPrintableHtml({ notebook, coursePipeline });
-    fs.writeFileSync(outputPath, content, 'utf8');
-    return outputPath;
+    return writeFileSafe(outputPath, content, 'utf8');
   }
   const content = buildQuizMarkdown({ notebook, coursePipeline });
-  fs.writeFileSync(outputPath, content, 'utf8');
-  return outputPath;
+  return writeFileSafe(outputPath, content, 'utf8');
 }
 
 module.exports = {

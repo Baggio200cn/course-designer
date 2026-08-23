@@ -29,7 +29,16 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       const root = ws.getRoot(db);
-      return { success: true, data: { root, isDefault: root === ws.defaultRoot(), defaultRoot: ws.defaultRoot() } };
+      // 2026-08-06：把数据库真实路径一并回给界面。
+      //   本次排障里反复在"到底哪个库"上失真（开发版曾落到 %APPDATA%\Electron，
+      //   安装版在 %APPDATA%\驭课 Agent），我按错的库下过好几次结论。
+      //   路径显示在界面上 = 老师一眼可读、我一问就知道，不用再靠猜。
+      let dbPath = '';
+      try {
+        const { app } = require('electron');
+        dbPath = require('path').join(app.getPath('userData'), 'course-designer-data.json');
+      } catch (_) { /* 拿不到就留空，不影响主功能 */ }
+      return { success: true, data: { root, isDefault: root === ws.defaultRoot(), defaultRoot: ws.defaultRoot(), dbPath } };
     } catch (e) { return { success: false, error: e.message }; }
   });
 
@@ -68,62 +77,160 @@ function register(ipcMain, getDeps) {
     } catch (e) { return { success: false, error: e.message }; }
   });
 
+  // ── 课程库"档案柜"（2026-08-08 画布式备课空间右栏）────────────────────
+  //
+  // 老师拍板方案A：整页都是投放区、丢到哪都进素材池——课程库**没有任何上传入口**，
+  // 只做浏览/打开/定位/删除。数据按磁盘实况显示并与已确认产物对账：
+  //   ✓已归档 / 外部文件（可转入素材池）/ 已确认但文件缺失（可重新归档）。
+  //
+  // 删除走回收站（shell.trashItem），不做永久删除——老师"随时删除"是日常操作，
+  // 误删要能捞回来。路径守卫：只允许操作工作根目录内的文件。
+  const insideRoot = (db, p) => {
+    const root = path.resolve(ws.getRoot(db));
+    const target = path.resolve(String(p || ''));
+    return target.startsWith(root + path.sep) ? target : null;
+  };
+
+  ipcMain.handle('v2:listCourseLibrary', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      const nb = okNb(db, payload.notebookId);
+      if (!nb) return { success: false, error: 'Notebook not found' };
+      const { listCourseLibrary } = require('../../services/auto-archive.service');
+      const data = listCourseLibrary({ db, notebookId: nb.id });
+      if (data.error) return { success: false, error: data.error };
+      return { success: true, data };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  ipcMain.handle('v2:openLibraryFile', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      const p = insideRoot(db, payload.path);
+      if (!p) return { success: false, error: '只能打开课程工作目录内的文件' };
+      const err = await shell.openPath(p);
+      return err ? { success: false, error: err } : { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  ipcMain.handle('v2:revealLibraryFile', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      const p = insideRoot(db, payload.path);
+      if (!p) return { success: false, error: '只能定位课程工作目录内的文件' };
+      shell.showItemInFolder(p);
+      return { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  ipcMain.handle('v2:deleteLibraryFile', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      const p = insideRoot(db, payload.path);
+      if (!p) return { success: false, error: '只能删除课程工作目录内的文件' };
+      if (!fs.existsSync(p)) return { success: false, error: '文件已不存在' };
+      await shell.trashItem(p);   // 进回收站，可恢复
+      return { success: true };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  ipcMain.handle('v2:rearchiveArtifact', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      const { archiveConfirmedArtifact } = require('../../services/auto-archive.service');
+      const r = await archiveConfirmedArtifact({
+        db,
+        notebookId: Number(payload.notebookId),
+        stage: String(payload.stage || ''),
+        artifactId: Number(payload.artifactId),
+      });
+      return r.ok ? { success: true, data: { filePath: r.filePath } } : { success: false, error: r.error };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  // 外部文件"一键转入素材池"：主进程只负责读出 base64，解析仍走 renderer 的
+  // file-ingest 唯一实现（docx/pdf/xlsx…分发逻辑不复制第二份）
+  ipcMain.handle('v2:readLibraryFileBase64', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      const p = insideRoot(db, payload.path);
+      if (!p) return { success: false, error: '只能读取课程工作目录内的文件' };
+      const st = fs.statSync(p);
+      if (!st.isFile()) return { success: false, error: '不是文件' };
+      if (st.size > 20 * 1024 * 1024) return { success: false, error: '超过 20MB，请先压缩或拆分' };
+      return { success: true, data: { fileName: path.basename(p), base64: fs.readFileSync(p).toString('base64') } };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
   // ── 批量导出某阶段 ──────────────────────────────────────────
+  //
+  // 2026-08-06 推广到全部按节阶段。此前**只支持 design**，其余阶段一律返回
+  //   「尚未接入」——而老师的工作流是「每个阶段测试完，要把真实的内容下载，
+  //   我们进行审核修改，没问题后再进行下一阶段」。只有一个阶段能下载，工作流就是断的。
+  //
+  // 每个阶段的差异只有三件事：产物类型、导出函数、文件扩展名。抽成表驱动，
+  //   新增阶段只加一行，不再复制粘贴一份导出循环（Phase-9 经验：同名副本多处定义 = 改一处漏一处）。
+  // 2026-08-08：STAGE_EXPORT 唯一定义移至 auto-archive.service（确认即归档与批量导出
+  //   共用同一张表，改一处即全生效）。批量导出仍只收按节阶段——课程级产物（进度表等）
+  //   整门课就一份，走"确认即归档"，进批量循环反而会按 lessonNumber=0 生成怪文件名。
+  const { STAGE_EXPORT: ARCHIVE_EXPORT } = require('../../services/auto-archive.service');
+  const STAGE_EXPORT = Object.fromEntries(
+    Object.entries(ARCHIVE_EXPORT).filter(([, spec]) => !spec.courseLevel)
+  );
+
   ipcMain.handle('v2:batchExportStage', async (event, payload = {}) => {
     const { db } = getDeps();
     try {
       const nb = okNb(db, payload.notebookId);
       if (!nb) return { success: false, error: 'Notebook not found' };
       const stage = String(payload.stage || 'design');
-      if (stage !== 'design') {
-        return { success: false, error: `阶段「${stage}」的批量导出尚未接入（当前支持：教学设计）` };
+      const spec = STAGE_EXPORT[stage];
+      if (!spec) {
+        return {
+          success: false,
+          error: `阶段「${stage}」不是按节产出的阶段，无法批量导出（可批量的：${Object.values(STAGE_EXPORT).map((s) => s.label).join('、')}）`,
+        };
       }
 
-      const items = (db.getArtifactsByNotebook ? db.getArtifactsByNotebook(nb.id) : []) || [];
+      const items = db.getArtifactsByNotebook(nb.id);
+      const { getArtifactLessonNumber } = require('../../v2/artifact-lesson');
 
-      // 每节取最新一份 design_doc
+      // 每节取最新一份主产物（软删除的不算）
       const byLesson = new Map();
       for (const a of items) {
-        if (a.type !== 'design_doc') continue;
-        const ln = Number(a?.metadata?.lessonNumber) || Number(a?.content?.lessonMeta?.lessonNumber) || 0;
+        if (a.type !== spec.type || a.status === 'deleted') continue;
+        const ln = getArtifactLessonNumber(a);
         if (!ln) continue;
         const prev = byLesson.get(ln);
         if (!prev || new Date(a.updatedAt || a.createdAt) > new Date(prev.updatedAt || prev.createdAt)) {
           byLesson.set(ln, a);
         }
       }
-      if (!byLesson.size) return { success: false, error: '没有可导出的教学设计' };
-
-      // 信息图：优先老师标记的最终版
-      const infographics = items
-        .filter((a) => a.type === 'design_infographic')
-        .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
+      if (!byLesson.size) return { success: false, error: `没有可导出的${spec.label}` };
 
       const dir = ws.ensureStageDir({ db, courseName: nb.name, stage });
       const results = [];
+      const { expectedArchiveName } = require('../../services/auto-archive.service');
       for (const [lessonNumber, artifact] of [...byLesson.entries()].sort((a, b) => a[0] - b[0])) {
-        const design = artifact.content || {};
-        const topic = String(design?.lessonMeta?.topic || '').trim();
-        const fileName = ws.lessonFileName({ lessonNumber, topic });
+        // 2026-08-20 老师反馈「同一节出现两份 PPT」根修：批量导出与确认归档共用同一套命名
+        //   （expectedArchiveName 的 topic 链含 lessonContext.topic——旧本地拼名缺这一环，
+        //   ppt_outline 取不到主题就回退 artifact.title，产出"第0N次课-课程名-第N节-PPT页级框架"怪名，
+        //   与归档的"第0N次课-主题"并存成两份）。同名 = 两条路径互相覆盖，每节永远一份。
+        const fileName = expectedArchiveName({ nb, artifact, spec, lessonNumber });
         const outputPath = path.join(dir, fileName);
-        // 该节自己的信息图（按 lessonNumber 匹配），没有则不嵌
-        const ig = infographics.find((a) => Number(a?.metadata?.lessonNumber) === lessonNumber);
         try {
-          await exportDesignWord({
-            courseName: nb.name || '课程',
-            design,
-            outputPath,
-            infographicPath: ig?.storagePath && fs.existsSync(ig.storagePath) ? ig.storagePath : null,
-          });
+          await spec.run({ nb, artifact, outputPath, items, lessonNumber, db });
           results.push({ lessonNumber, fileName, ok: true });
         } catch (e) {
+          // 单节失败不中断整批——老师宁可拿到 22/23 份 + 明确的失败清单，
+          // 也不要因为第 3 节炸了就一份都没有
           results.push({ lessonNumber, fileName, ok: false, error: e.message });
         }
       }
 
       const done = results.filter((r) => r.ok).length;
       console.log(`[batchExportStage] ${stage}：导出 ${done}/${results.length} 份 → ${dir}`);
-      return { success: true, data: { dir, total: results.length, done, results } };
+      return { success: true, data: { dir, total: results.length, done, stageLabel: spec.label, results } };
     } catch (e) {
       console.error('[v2:batchExportStage]', e);
       return { success: false, error: e.message };

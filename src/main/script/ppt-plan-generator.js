@@ -25,7 +25,7 @@ const path = require('path');
 
 // Phase-7.6 R7：走统一 prompt 装配器（H12）
 const { buildPptPlanSystemFragments, buildPptPlanSystemPromptLegacy } = require('../agent/builders/ppt-plan.builder');
-const { assembleWithBaseline } = require('../agent/prompt-assembler');
+const { assemble } = require('../agent/prompt-assembler');
 
 // Prompt 装配器开关：true 走 fragment 装配（默认）；false 回退到 prompts/ppt-plan.md 原文
 // 应急回滚：把这个常量改为 false
@@ -203,9 +203,10 @@ async function generatePptPlan(params) {
   }
 
   // Phase-7.6 R7：走统一 prompt 装配器（H12）
-  // 关闭 USE_ASSEMBLER 可一键回退到 loadPrompt('ppt-plan') 原文
+  // 2026-08-07（审计 H-2）：assembleWithBaseline 空壳已删，直连 assemble——
+  //   它从 2026-05-17 起就没有注入过任何平台基线，此处只是把假象改成事实。
   const systemPrompt = USE_ASSEMBLER
-    ? assembleWithBaseline(
+    ? assemble(
         buildPptPlanSystemFragments({
           totalHours,
           hasLectureSections: Array.isArray(lectureSections) && lectureSections.length > 0,

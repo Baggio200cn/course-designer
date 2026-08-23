@@ -139,7 +139,7 @@ class ImageGeneratorService {
     return this.db.getApiKey('ark');
   }
 
-  async saveImageToDisk({ imageUrl, imageBase64, prompt, model, sceneType }) {
+  async saveImageToDisk({ imageUrl, imageBase64, prompt, model, sceneType, notebookId }) {
     // 2026-08-05 老师反馈「不要总是自动存储在 C 盘，造成 C 盘压力过大」：
     //   配图是 C 盘压力的真正大头（23 节课的图很可观），让它跟随老师自选的工作目录。
     //   读不到设置时回落原 userData 路径（零回归：老数据仍在原处可读）。
@@ -147,7 +147,11 @@ class ImageGeneratorService {
     try {
       const ws = require('./workspace-dir.service');
       const root = ws.getRoot(this.db);
-      outputDir = path.join(root, '_生成图片');
+      // 2026-08-23 老师复盘暴露：配图原先落在存放根目录下的 _生成图片（根目录一换就串课）——改为按课程分目录
+      //   <root>/<课程名>/_生成图片；拿不到课程名时回落根目录（零回归）
+      let courseSeg = '';
+      try { const nb = notebookId && this.db && typeof this.db.getNotebookById === 'function' ? this.db.getNotebookById(Number(notebookId)) : null; if (nb && nb.name) courseSeg = String(nb.name).replace(/[\\/:*?"<>|\r\n]/g, '_').trim(); } catch (_) { courseSeg = ''; }
+      outputDir = courseSeg ? path.join(root, courseSeg, '_生成图片') : path.join(root, '_生成图片');
     } catch (_) {
       outputDir = path.join(this.app.getPath('userData'), 'generated-images');
     }
@@ -182,7 +186,7 @@ class ImageGeneratorService {
     throw new Error(`No image returned for prompt: ${String(prompt || '').slice(0, 80)}`);
   }
 
-  async generateImage({ promptFinal, model, sceneType, notebookId, taskId, size }) {
+  async generateImage({ promptFinal, model, sceneType, notebookId, taskId, size, referenceImage }) {
     const apiKey = this.getApiKey();
     if (!apiKey) {
       throw new Error('Please configure Ark API key first');
@@ -208,7 +212,41 @@ class ImageGeneratorService {
       if (normalizedSize) {
         body.size = normalizedSize;
       }
-      response = await postJson(`${this.baseURL}/images/generations`, apiKey, body);
+      // ── 2026-08-10 图生图（老师批准）：seedream 4.x 的 images/generations 原生支持
+      //    image 参数（参考图）。同一端点、无新依赖：不支持该参数的旧端点会报 400，
+      //    捕获后去掉 image 重试一次回退纯文生图——参考图永远不该让配图整体失败。
+      let refDataUri = '';
+      if (referenceImage && (referenceImage.filePath || referenceImage.base64)) {
+        try {
+          const b64 = referenceImage.base64
+            || fs.readFileSync(referenceImage.filePath).toString('base64');
+          const ext = String(referenceImage.filePath || '').toLowerCase();
+          const mime = ext.endsWith('.jpg') || ext.endsWith('.jpeg') ? 'image/jpeg'
+            : ext.endsWith('.webp') ? 'image/webp' : 'image/png';
+          refDataUri = `data:${mime};base64,${b64}`;
+          body.image = refDataUri;
+          // 2026-08-11 模仿强度增强（老师方案A配套）→ 2026-08-14 内容隔离升级：
+          //   老师实测"严格参照"导致内容泄漏——参考图里的 MEMORY ENGINE 装置、数据面板、
+          //   英文标题被原样搬进厨房场景。风格迁移必须与内容隔离：只学画法，不搬物体。
+          body.prompt += '\n画风参照参考图：只学习其线条、配色、笔触与质感。'
+            + '但画面内容只能来自上文的场景描述——严禁把参考图中的任何物体、装置、图标、'
+            + '文字、标题、数据面板搬进画面；参考图里出现的文字元素一律不得出现在生成图中。';
+        } catch (refErr) {
+          console.warn('[image-gen] 参考图读取失败，回退纯文生图：' + refErr.message);
+        }
+      }
+      try {
+        response = await postJson(`${this.baseURL}/images/generations`, apiKey, body);
+      } catch (imgErr) {
+        if (refDataUri) {
+          console.warn('[image-gen] 带参考图请求失败（' + String(imgErr.message || '').slice(0, 120)
+            + '），去掉参考图回退纯文生图重试一次');
+          delete body.image;
+          response = await postJson(`${this.baseURL}/images/generations`, apiKey, body);
+        } else {
+          throw imgErr;
+        }
+      }
     } catch (error) {
       throw normalizeImageGenerationError(error, endpointId, model);
     }
@@ -219,7 +257,8 @@ class ImageGeneratorService {
       imageBase64: parsed.imageBase64,
       prompt: promptFinal,
       model,
-      sceneType
+      sceneType,
+      notebookId
     });
 
     const resource = saved.filePath
@@ -271,7 +310,8 @@ class ImageGeneratorService {
       imageBase64: Buffer.from(pngBuffer).toString('base64'),
       prompt: `[内容图] ${diagram?.title || diagram?.center || diagram?.diagramType || ''}`,
       model: 'diagram-render',
-      sceneType
+      sceneType,
+      notebookId
     });
     const resource = saved.filePath
       ? (() => {

@@ -213,17 +213,56 @@ class DatabaseManager {
   }
 
   // 璇诲彇鏁版嵁
+  // ══════════════════════════════════════════════════════════════════════
+  // 2026-08-10 数据库层性能修复（老师反馈 #12「像死机」+ 全部"延迟性"的物理根源）：
+  //   此前每次 _readData 都 readFileSync + JSON.parse **整个库文件**——库长到 14MB 后
+  //   单次 parse 300-500ms，一次 loadNotebookContext 12 个 IPC 各 parse 一遍 = 主进程
+  //   卡死数秒，输入事件全排队 → "很长时间不能编辑，像死机"。
+  //   修：mtime+size 命中则用内存缓存（外部进程写过会变 stat → 自动重读）；
+  //   写走 临时文件+rename 原子替换（防跨进程读到写了一半的文件 → JSON 撕裂 →
+  //   静默回退/覆盖真库的连锁事故；也防写一半断电毁库）。
+  //   缓存共享引用的前提：本文件所有修改方法都以 _writeData 收尾（read→mutate→write
+  //   模式），只读方法不 mutate——新增方法必须守这个约定。
+  // ══════════════════════════════════════════════════════════════════════
   _readData() {
-    const data = fs.readFileSync(this.dbPath, 'utf8');
-    const normalized = typeof data === 'string' ? data.replace(/^\uFEFF/, '') : data;
-    return JSON.parse(normalized);
+    try {
+      const st = fs.statSync(this.dbPath);
+      if (this._cache && this._cacheStat
+        && this._cacheStat.mtimeMs === st.mtimeMs && this._cacheStat.size === st.size) {
+        return this._cache;
+      }
+      const data = fs.readFileSync(this.dbPath, 'utf8');
+      const normalized = typeof data === 'string' ? data.replace(/^\uFEFF/, '') : data;
+      const parsed = JSON.parse(normalized);
+      this._cache = parsed;
+      this._cacheStat = { mtimeMs: st.mtimeMs, size: st.size };
+      return parsed;
+    } catch (e) {
+      // 撕裂/半写文件绝不静默回退成空库（那会让下一次写覆盖真库）——响亮抛出
+      this._cache = null;
+      this._cacheStat = null;
+      throw e;
+    }
   }
 
-  // 鍐欏叆鏁版嵁
+  // 写入数据（原子替换 + 写后刷新缓存）
   _writeData(data) {
-    fs.writeFileSync(this.dbPath, JSON.stringify(data, null, 2), 'utf8');
+    // 2026-08-10 延迟根治（老师反馈"延迟依然存在"）：每次变更都全量重写整库，
+    //   pretty-print 让 10MB 库的 stringify+写盘翻倍耗时且体积 +30%——去掉缩进（JSON.parse 不受影响）。
+    //   写耗时 >100ms 打 [perf:db] 日志，供老师贴终端输出定位卡顿。
+    const t0 = Date.now();
+    const tmp = this.dbPath + '.tmp-' + process.pid;
+    const json = JSON.stringify(data);
+    fs.writeFileSync(tmp, json, 'utf8');
+    fs.renameSync(tmp, this.dbPath);
+    try {
+      const st = fs.statSync(this.dbPath);
+      this._cache = data;
+      this._cacheStat = { mtimeMs: st.mtimeMs, size: st.size };
+    } catch (_) { this._cache = null; this._cacheStat = null; }
+    const ms = Date.now() - t0;
+    if (ms > 100) console.log(`[perf:db] 全库写盘 ${Math.round(json.length / 1024)}KB 耗时 ${ms}ms`);
   }
-
   // ========================================
   // 绗旇鏈紙Notebooks锛夌浉鍏虫搷锟?
   // ========================================
@@ -231,7 +270,34 @@ class DatabaseManager {
   // 鍒涘缓绗旇锟?
   createNotebook(data) {
     const allData = this._readData();
-    
+
+    // ══════════════════════════════════════════════════════════════════════
+    // 2026-08-10 Sprint C10 strict-write（审计 N-2 绝育）：白名单静默丢字段已咬 3 次
+    //   （courseMaterials / 单位换算字段 / implementationData——每次现象都是"填了没存上"，
+    //   查两轮 AI 侧才发现在存储层）。规则：传进来但不在白名单的字段：
+    //   开发/严格模式 **直接抛错**（当场暴露，别让它数天后以玄学发作）；
+    //   打包生产模式响亮告警留痕（不炸老师，但日志一定看得见）。
+    //   新增合法字段的正确姿势：把它加进下面的白名单对象，而不是关掉本检查。
+    // ══════════════════════════════════════════════════════════════════════
+    const _knownKeys = new Set([
+      'name', 'courseCode', 'totalHours', 'hoursPerSession', 'minutesPerHour',
+      'theoryHours', 'practiceHours', 'grade', 'prerequisite', 'description',
+      'workspacePath', 'currentStage', 'teacher', 'school', 'department', 'semester',
+      'className', 'textbook', 'softwareTools', 'jobTargets', 'industryScenarios',
+      'learnerProfile', 'teachingMaterials', 'linkedResources', 'researchNotes',
+      'courseMaterials', 'schoolFullName', 'schoolPresetId', 'termsPerYear',
+      'weeksPerTerm', 'sessionsPerWeek', 'contentLevelKey', 'implementationData',
+    ]);
+    const _unknown = Object.keys(data || {}).filter((k) => !_knownKeys.has(k));
+    if (_unknown.length) {
+      const msg = '[strict-write] createNotebook 收到白名单外字段（会被丢弃）：' + _unknown.join(', ')
+        + ' —— 新字段请加进 db-simple.createNotebook 白名单';
+      let strict = process.env.YUKE_STRICT === '1';
+      try { strict = strict || !require('electron').app.isPackaged; } catch (_) { /* 非 Electron 环境按 env */ }
+      if (strict) throw new Error(msg);
+      console.error(msg);
+    }
+
     const notebook = {
       id: Date.now(),
       name: data.name,
@@ -264,6 +330,32 @@ class DatabaseManager {
       teachingMaterials: data.teachingMaterials || '', // 参考教材/课程标准
       linkedResources: data.linkedResources || [],   // 关联的本地素材库资源 IDs
       researchNotes: data.researchNotes || null,     // AI/联网研究结果
+      // ══════════════════════════════════════════════════════════════════════
+      // 2026-08-06 根因修复：老师在建课弹窗上传的课标/课程结构表**在这里被静默丢掉了**。
+      //   createNotebook 用的是显式字段白名单，courseMaterials 从来没被列进来 →
+      //   建课时传了也存不下 → notebook.courseMaterials 永远是空。
+      //   连锁后果（老师连续两轮实测全中）：
+      //     · 生成进度表时 referenceText 为空 → AI 只能自己编 36 个课次标题；
+      //     · verifyContentAnchoring 因"无素材"返回 checked:false → 红条不弹；
+      //     · 结构表解析器找不到 xlsx → 绿条不弹、确定性覆盖不生效。
+      //   现象是"AI 乱编"，病根是"文件根本没存进来"——查了两轮 AI 侧才发现在存储层。
+      //   教训：白名单式建对象，新增字段必须同步加进来，否则上游传了也无声消失。
+      // ══════════════════════════════════════════════════════════════════════
+      courseMaterials: Array.isArray(data.courseMaterials) ? data.courseMaterials : [],
+      // ══════════════════════════════════════════════════════════════════════
+      // 2026-08-07 单位换算规则（刘老师建议："在源头设定单位换算规则"）。
+      //   ⚠ 这是白名单第二次咬人：2026-08-06 courseMaterials 因为没列进来被静默丢弃，
+      //   老师上传的素材全丢，查了两轮才发现。所以新增字段**必须同步加这里**。
+      //   全部默认 0/空 —— 老师没选学校预设就一个字段都不填（H14）。
+      // ══════════════════════════════════════════════════════════════════════
+      schoolFullName: data.schoolFullName || '',
+      schoolPresetId: data.schoolPresetId || '',
+      termsPerYear: Number(data.termsPerYear) || 0,
+      weeksPerTerm: Number(data.weeksPerTerm) || 0,
+      sessionsPerWeek: Number(data.sessionsPerWeek) || 0,
+      contentLevelKey: data.contentLevelKey || '',
+      // 2026-08-07：实施数据（报告教学效果的唯一来源）。白名单已咬过两次，新字段同步加。
+      implementationData: data.implementationData || null,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
     };
@@ -521,6 +613,9 @@ class DatabaseManager {
       createdAt: now,
       updatedAt: now
     };
+    // 2026-08-17 本体写入闸（P1 立法）：新建产物同样过宪法——hard 违反拒绝入库
+    //   （此刻 item 尚未 push，allData.artifacts 即"除本次写入外的全部现役产物"）
+    require('../v2/ontology').enforceOnWrite(item, allData.artifacts);
     allData.artifacts.push(item);
     this._writeData(allData);
     return item;
@@ -558,7 +653,11 @@ class DatabaseManager {
             : _prevLifecycle.confirmedAt || null,
         };
     if (patch.confirmed === false) _nextLifecycle = { ..._nextLifecycle, confirmedAt: null };
-    allData.artifacts[index] = {
+    // 2026-08-20 事务性根修（INV2 借车落盘事故）：_readData 返回共享内存缓存，
+    //   旧写法"先改 allData.artifacts[index] 再跑闸门"在闸门抛错时挡住了写盘、
+    //   却把缓存改脏——下一次任何成功写入整包落盘时把脏数据捎带写进磁盘（闸门被绕过）。
+    //   修法：先构建 next 对象跑闸门，**校验通过才赋回缓存**，拒绝写入=内存磁盘都不动。
+    const nextArtifact = {
       ...allData.artifacts[index],
       ...normalizedPatch,
       sourceArtifactIds: Array.isArray(patch.sourceArtifactIds)
@@ -579,7 +678,25 @@ class DatabaseManager {
       lifecycle: _nextLifecycle,
       updatedAt: new Date().toISOString()
     };
+    // 2026-08-17 本体写入闸（P1 立法）：hard 不变量违反=拒绝写入（抛错自带条款编号），
+    //   soft=放行+响亮告警。规则唯一来源 = v2/ontology.js（系统宪法）。
+    require('../v2/ontology').enforceOnWrite(nextArtifact, allData.artifacts);
+    allData.artifacts[index] = nextArtifact;
     this._writeData(allData);
+    // 2026-08-22 三期 · INV5 执法端（确认即顶旧，所有按节类型统一在 DB 层）：
+    //   审计发现第4节 quiz×2 / homework×2 / video×3 同时现役——单节路径与批量路径各做了一份，
+    //   老师确认新的一份时旧的没被顶掉。这里统一：任何按节类型的产物被置为 confirmed=true，
+    //   同 (notebook, type, lessonNumber) 的其他现役产物进回收站（status=deleted, deletedReason=superseded）。
+    //   只在"确认"这一刻触发（patch.confirmed === true），草稿/编辑不触发；顶旧写入本身 confirmed=false 不会递归。
+    if (patch && patch.confirmed === true) {
+      try {
+        const { BY_LESSON_TYPES } = require('../v2/ontology');
+        const ln = Number(nextArtifact.metadata && nextArtifact.metadata.lessonNumber) || Number(nextArtifact.content && nextArtifact.content.lessonMeta && nextArtifact.content.lessonMeta.lessonNumber) || 0;
+        if (BY_LESSON_TYPES.has(String(nextArtifact.type)) && ln > 0) {
+          require('../services/design-dedupe.service').dedupeNotebookArtifacts(this, nextArtifact.notebookId, nextArtifact.type, { keepId: nextArtifact.id });
+        }
+      } catch (e) { console.warn('[db] 确认即顶旧失败（不阻断确认）：' + e.message); }
+    }
     return allData.artifacts[index];
   }
 
@@ -661,6 +778,38 @@ class DatabaseManager {
     return latest ? Boolean(latest.lockedByUser) : false;
   }
 
+  /**
+   * getArtifactsByNotebook — 取某笔记本的全部产物。
+   *
+   * 2026-08-06：**这个方法此前根本不存在**，但 ipc/v2 下有 5 处在调它，
+   *   而且都写成 `db.getArtifactsByNotebook ? db.getArtifactsByNotebook(id) : []`——
+   *   方法不存在就静默走空数组，功能变成"永远返回 0 条"却不报任何错：
+   *     · 批量复核永远 0 节（老师："重新质检没反应"）
+   *     · 批量导出永远 0 份
+   *     · 生成进度表时"读课程语境档案"分支从未生效
+   *     · 按原标题重排永远说"找不到进度表"
+   *   补上方法即可一次修好全部 5 处。
+   *   教训：`obj.method ? obj.method() : 兜底` 这种"防御性"写法，在方法名写错时
+   *   会把 bug 变成"静默的正常"——比直接报错危险得多。宁可炸，不要哑。
+   */
+  /**
+   * getArtifactById — 按 id 精确取一份产物。
+   * 2026-08-06：同样是"被调用但从未定义"。lecture.handlers 里用
+   *   `typeof db.getArtifactById === 'function'` 做守卫，方法不存在就整段跳过，
+   *   回落到 getLatestArtifact(取最新) —— **指定了第19节的 PPT，却悄悄用了最新那份**，
+   *   讲稿因此可能挂到错误的节上。这类"静默换目标"比报错难查得多。
+   */
+  getArtifactById(id) {
+    const n = Number(id);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    const data = this._readData();
+    return (data.artifacts || []).find((a) => Number(a.id) === n) || null;
+  }
+
+  getArtifactsByNotebook(notebookId) {
+    return this.listArtifacts({ notebookId: Number(notebookId) }) || [];
+  }
+
   listArtifacts(filters = {}) {
     const data = this._readData();
     const notebookId = Number(filters.notebookId) || null;
@@ -703,6 +852,10 @@ class DatabaseManager {
       updatedAt: now
     };
     allData.operations.push(item);
+    // 2026-08-10 环形上限：与 backendEvents 同理（曾累积 672 条 / 471KB），保留最近 500 条
+    if (allData.operations.length > 500) {
+      allData.operations = allData.operations.slice(-500);
+    }
     this._writeData(allData);
     return item;
   }
@@ -879,6 +1032,11 @@ class DatabaseManager {
       updatedAt: now
     };
     allData.backendEvents.push(item);
+    // 2026-08-10 环形上限：事件表曾无限累积到 7546 条 / 2.5MB（读侧只用最近 24 条），
+    //   每次 append 都把整库写放大。只保留最近 1000 条，旧事件直接滚出。
+    if (allData.backendEvents.length > 1000) {
+      allData.backendEvents = allData.backendEvents.slice(-1000);
+    }
     this._writeData(allData);
     return item;
   }

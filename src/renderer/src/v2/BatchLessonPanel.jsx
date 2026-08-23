@@ -14,11 +14,36 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { runBatchSequential } from './batch-runner';
 
-export default function BatchLessonPanel({ stageLabel = '本阶段', lessons = [], generateOne, busy = false, onPreviewLesson, onPreviewAll, api }) {
+export default function BatchLessonPanel({
+  stageLabel = '本阶段', lessons = [], generateOne, busy = false,
+  postFix = null,     // 2026-08-22 三期 #7 Shift-left：{ label, run:(lessonNumber)=>Promise<res> } 生成后自动 AI 先修一轮（可关）
+  onPreviewLesson, onPreviewAll, api,
+  // 2026-08-06 老师要求：「可以随机点击每一节，譬如点第1节到第23节，
+  //   然后自动统计出23节要批量生成」。settingsSlot 用来挂阶段专属设置（如信息图版式）。
+  notebookId = 0,
+  settingsSlot = null,
+  onBatchFinished,   // 2026-08-06：批量结束后通知父组件刷新复核面板（此前只在挂载时质检一次 → 老师跑完看到 0 节）
+}) {
   const [running, setRunning] = useState(false);
   const [stopping, setStopping] = useState(false);   // 点了停止、但当前节还在收尾
   const [progress, setProgress] = useState(null);   // {phase, lessonNumber, index, total, attempt, waitMs, error, doneCount, failCount}
   const [result, setResult] = useState(null);       // {done, failed, skipped, aborted}
+  // 三期 #7：Shift-left——生成完立刻让 AI 按复核结果修一轮，再给老师批（默认开，记在 localStorage）
+  const sfKey = 'yk.shiftLeft.' + String(stageLabel);
+  const [shiftLeft, setShiftLeft] = useState(() => { try { const v = window.localStorage.getItem(sfKey); return v === null ? true : v === '1'; } catch (_) { return true; } });
+  const [fixNotes, setFixNotes] = useState({});   // lessonNumber → 一句话修复摘要
+  const toggleShiftLeft = (v) => { setShiftLeft(v); try { window.localStorage.setItem(sfKey, v ? '1' : '0'); } catch (_) { /* ignore */ } };
+  const summarizeFix = (res) => {
+    if (!res || !res.success) return '先修失败：' + (res && res.error ? String(res.error).slice(0, 60) : '未知');
+    const d = res.data || {};
+    if (d.nothingToFix) return '无需修';
+    const b = Array.isArray(d.before) ? d.before.length : null; const a = Array.isArray(d.after) ? d.after.length : null;
+    const parts = [];
+    if (b !== null && a !== null) parts.push(`问题/缺口 ${b}→${a}`);
+    if (d.extended || d.inserted || d.rewritten) parts.push(`扩写${(d.extended || []).length}/新增${(d.inserted || []).length}/改写${(d.rewritten || []).length}页`);
+    if (Array.isArray(d.skipped) && d.skipped.length) parts.push(`留给老师 ${d.skipped.length} 项`);
+    return parts.join(' · ') || '已修';
+  };
   const [liveDone, setLiveDone] = useState([]);      // 本次批量已完成节次（边跑边亮✓，可点预览）
   const abortRef = useRef(null);
 
@@ -28,8 +53,60 @@ export default function BatchLessonPanel({ stageLabel = '本阶段', lessons = [
   const pendingCount = list.length - doneCount;
   // 切换笔记本（节次集合变化）时清空会话记忆，防跨笔记本串号
   const lessonsKey = list.map((l) => l.lessonNumber).join(',');
-  React.useEffect(() => { setLiveDone([]); setResult(null); }, [lessonsKey]);
   const canPreview = typeof onPreviewLesson === 'function';
+
+  // ── 2026-08-06：勾选式批量 ──────────────────────────────────────────────
+  //   老师原话：「批量生成，可以选择，譬如可以随机点击每一节，举例来说点第1节到第23节，
+  //   然后就自动统计出23节要批量生成，点击批量开始进入生产阶段」。
+  //   默认勾选所有"待做"的节——最常见的意图是"把没做的做完"，开箱即用不用先点一遍。
+  const [selected, setSelected] = useState(() => new Set());
+  const [rangeA, setRangeA] = useState('');
+  const [rangeB, setRangeB] = useState('');
+  // 2026-08-07 产出清单：勾选变化后重算"将产出什么"。
+  //   数量不由节次数决定，而由老师的《课程结构明细表》决定
+  //   （作业/微课不是每节都有——老师实测："课后作业实际上是 2 个"）。
+  const [manifest, setManifest] = useState(null);
+  React.useEffect(() => {
+    setLiveDone([]); setResult(null);
+    setSelected(new Set(list.filter((l) => !l.done).map((l) => l.lessonNumber)));
+    setRangeA(list.length ? String(list[0].lessonNumber) : '');
+    setRangeB(list.length ? String(list[list.length - 1].lessonNumber) : '');
+  }, [lessonsKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const toggleOne = (n) => setSelected((prev) => {
+    const next = new Set(prev);
+    if (next.has(n)) next.delete(n); else next.add(n);
+    return next;
+  });
+  const selectAll = () => setSelected(new Set(list.map((l) => l.lessonNumber)));
+  const selectNone = () => setSelected(new Set());
+  const selectPending = () => setSelected(new Set(
+    list.filter((l) => !(l.done || liveDone.includes(l.lessonNumber))).map((l) => l.lessonNumber)
+  ));
+  const selectRange = () => {
+    const a = Number(rangeA), b = Number(rangeB);
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return;
+    const lo = Math.min(a, b), hi = Math.max(a, b);
+    setSelected(new Set(list.filter((l) => l.lessonNumber >= lo && l.lessonNumber <= hi).map((l) => l.lessonNumber)));
+  };
+  const selectedKey = [...selected].sort((a, b) => a - b).join(',');
+  const selectedLessons = useMemo(
+    () => list.filter((l) => selected.has(l.lessonNumber)),
+    [list, selected]
+  );
+  // 已完成的节如果也被勾上，批量时会重做——这里如实告诉老师，避免"我以为只做没做的"
+  const selRedoCount = selectedLessons.filter((l) => l.done || liveDone.includes(l.lessonNumber)).length;
+
+  React.useEffect(() => {
+    if (typeof api?.buildDeliverableManifestV2 !== 'function' || !notebookId) { setManifest(null); return; }
+    const nums = list.filter((l) => selected.has(l.lessonNumber)).map((l) => l.lessonNumber);
+    if (!nums.length) { setManifest(null); return; }
+    let alive = true;
+    api.buildDeliverableManifestV2({ notebookId, lessonNumbers: nums })
+      .then((r) => { if (alive && r?.success) setManifest(r.data.manifest); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [api, notebookId, selectedKey]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const runBatch = async (onlyLessons, { resume = false } = {}) => {
     if (typeof generateOne !== 'function' || running) return;
@@ -39,12 +116,26 @@ export default function BatchLessonPanel({ stageLabel = '本阶段', lessons = [
     setRunning(true); setResult(null); setProgress(null);
     if (!resume) setLiveDone([]);   // 继续=保留已完成记忆；全新开始=清空重做
     try {
+      // Shift-left：包一层——生成成功后立刻跑 AI 先修（失败不影响"已生成"判定）
+      const genWithFix = (shiftLeft && postFix && typeof postFix.run === 'function')
+        ? async (lesson) => {
+          const r = await generateOne(lesson);
+          if (r && r.ok === false) return r;
+          try {
+            const fr = await postFix.run(lesson.lessonNumber);
+            setFixNotes((prev) => ({ ...prev, [lesson.lessonNumber]: summarizeFix(fr) }));
+          } catch (e) { setFixNotes((prev) => ({ ...prev, [lesson.lessonNumber]: '先修异常：' + String(e && e.message || e).slice(0, 60) })); }
+          return r;
+        }
+        : generateOne;
       const r = await runBatchSequential(
         target,
-        generateOne,
+        genWithFix,
         {
           // 全量批量跳过 父组件已完成(l.done)；"继续"额外跳过本次会话已做完(doneSnapshot)；"重试失败项"不跳过
-          isDone: (l) => !onlyLessons && (!!l.done || (resume && doneSnapshot.includes(l.lessonNumber))),
+          // 2026-08-06：加入勾选后，"继续"也要能跳过本次已做完的节——
+          //   否则勾选式批量一旦中断再继续，会把刚做完的重做一遍。
+          isDone: (l) => (resume && doneSnapshot.includes(l.lessonNumber)) || (!onlyLessons && !!l.done),
           onProgress: (evt) => {
             setProgress(evt);
             // 每节完成即亮✓（这节就能点击预览了，不用等全部跑完）
@@ -56,6 +147,8 @@ export default function BatchLessonPanel({ stageLabel = '本阶段', lessons = [
         }
       );
       setResult(r);
+      // 批量一结束就让复核面板重新质检——否则老师跑完 5 节，复核面板还停在挂载时的"0 节"
+      if (typeof onBatchFinished === 'function') { try { onBatchFinished(r); } catch (_) { /* 不阻断 */ } }
     } finally {
       setRunning(false);
       setStopping(false);
@@ -71,16 +164,43 @@ export default function BatchLessonPanel({ stageLabel = '本阶段', lessons = [
     try { api?.cancelGenerationV2?.(); } catch { /* ignore */ }
   };
 
-  const pct = progress && progress.total ? Math.round(((progress.index + 1) / progress.total) * 100) : 0;
+  // 2026-08-08 老师反馈「刚开跑进度条就满了」：原来按"开始到第几节"算（index+1）/total，
+  //   单选 1 节时 start 即 100%，是撒谎。改按**已完成数**算，进行中的那节给一半权重
+  //   （单节生成 60-120 秒无子进度，半格表示"正在做"比 0% 或 100% 都诚实）。
+  const pct = progress && progress.total
+    ? Math.min(100, Math.round((((progress.doneCount || 0) + (progress.failCount || 0) + 0.5) / progress.total) * 100))
+    : 0;
 
   return (
     <div className="v2-panel" style={{ marginTop: 12, border: '1px solid #CBD5E1' }}>
       <div className="v2-panel-head">
         <h3>📚 多节批量 · {stageLabel}</h3>
+          {postFix ? (
+            <label style={{ fontSize: 12, marginLeft: 10, cursor: 'pointer' }} title="生成完立刻让 AI 按复核结果修一轮（可自动修的项），再给您批；关掉则只生成">
+              <input type="checkbox" checked={shiftLeft} onChange={(e) => toggleShiftLeft(e.target.checked)} style={{ marginRight: 4 }} />
+              生成后 AI 先修一轮{postFix.label ? `（${postFix.label}）` : ''}
+            </label>
+          ) : null}
         <span className="v2-hint">共 {list.length} 节 · ✓已完成 {doneCount} · ○待做 {pendingCount}（一键批量"先做完所有节再下一步"）</span>
       </div>
 
-      {/* 节次状态列表（完成的可点击预览）*/}
+      {/* 快捷选择行 */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginBottom: 8 }}>
+        <button className="v2-btn v2-btn-xs" disabled={running} onClick={selectAll}>全选</button>
+        <button className="v2-btn v2-btn-xs" disabled={running} onClick={selectNone}>清空</button>
+        <button className="v2-btn v2-btn-xs" disabled={running} onClick={selectPending}>只选未做</button>
+        <span style={{ fontSize: 12, color: '#64748B', marginLeft: 4 }}>或按范围</span>
+        <input type="text" inputMode="numeric" value={rangeA} disabled={running}
+          onChange={(e) => setRangeA(e.target.value.replace(/\D/g, ''))}
+          style={{ width: 46, padding: '3px 6px', fontSize: 12, textAlign: 'center', border: '1px solid #cfd8e3', borderRadius: 6 }} />
+        <span style={{ fontSize: 12, color: '#64748B' }}>到</span>
+        <input type="text" inputMode="numeric" value={rangeB} disabled={running}
+          onChange={(e) => setRangeB(e.target.value.replace(/\D/g, ''))}
+          style={{ width: 46, padding: '3px 6px', fontSize: 12, textAlign: 'center', border: '1px solid #cfd8e3', borderRadius: 6 }} />
+        <button className="v2-btn v2-btn-xs" disabled={running} onClick={selectRange}>选中</button>
+      </div>
+
+      {/* 节次卡片：可勾选（跑批时锁定）；已完成的点 👁 预览 */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 4 }}>
         {list.map((l) => {
           const failed = result && result.failed && result.failed.find((f) => f.lessonNumber === l.lessonNumber);
@@ -90,22 +210,64 @@ export default function BatchLessonPanel({ stageLabel = '本阶段', lessons = [
             : cur ? { t: '⏳', c: '#92400E', b: '#FEF3C7' }
             : isDone ? { t: '✓', c: '#166534', b: '#DCFCE7' }
             : { t: '○', c: '#64748B', b: '#F1F5F9' };
-          const clickable = isDone && canPreview;
+          const on = selected.has(l.lessonNumber);
+          const canEye = isDone && canPreview;
           return (
-            <span
-              key={l.lessonNumber}
-              title={clickable ? `点击预览第${l.lessonNumber}节：${l.topic || ''}` : (l.topic || '')}
-              onClick={clickable ? () => onPreviewLesson(l) : undefined}
-              style={{ fontSize: 12, padding: '3px 8px', borderRadius: 6, color: st.c, background: st.b, border: `1px solid ${st.c}33`, cursor: clickable ? 'pointer' : 'default', textDecoration: clickable ? 'underline' : 'none' }}
-            >
-              {st.t} 第{l.lessonNumber}节{clickable ? ' 👁' : ''}
+            <span key={l.lessonNumber}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, padding: '3px 6px', borderRadius: 6,
+                color: st.c, background: on ? st.b : 'transparent',
+                border: `1px solid ${on ? '#2563EB' : st.c + '33'}`,
+                boxShadow: on ? 'inset 0 0 0 1px #2563EB33' : 'none' }}>
+              <button
+                type="button"
+                disabled={running}
+                onClick={() => toggleOne(l.lessonNumber)}
+                title={`${on ? '取消选中' : '选中'}第${l.lessonNumber}节${l.topic ? '：' + l.topic : ''}`}
+                style={{ all: 'unset', cursor: running ? 'not-allowed' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: 3 }}
+              >
+                <span style={{ fontSize: 11 }}>{on ? '☑' : '☐'}</span>
+                <span>{st.t} 第{l.lessonNumber}节</span>
+              </button>
+              {canEye ? (
+                <button type="button" onClick={() => onPreviewLesson(l)} title={`预览第${l.lessonNumber}节`}
+                  style={{ all: 'unset', cursor: 'pointer' }}>👁</button>
+              ) : null}
             </span>
           );
         })}
       </div>
       {canPreview && (running || liveDone.length > 0) ? (
-        <div style={{ fontSize: 11, color: '#64748B', marginBottom: 10 }}>💡 每节完成即亮 ✓，点带 👁 的节次卡片可单独预览该节，不用等全部跑完</div>
+        <div style={{ fontSize: 11, color: '#64748B', marginBottom: 10 }}>💡 每节完成即亮 ✓，点 👁 可单独预览该节，不用等全部跑完</div>
       ) : <div style={{ marginBottom: 6 }} />}
+
+      {/* 阶段专属设置（教学设计阶段挂"信息图是否随批量生成 + 版式"）*/}
+      {settingsSlot}
+
+      {/* 已选统计 —— 老师要的"自动统计出多少节要批量生成" */}
+      <div style={{ margin: '8px 0 10px', padding: '8px 10px', background: '#EFF6FF', border: '1px solid #93C5FD', borderRadius: 6, fontSize: 13, color: '#1E40AF' }}>
+        已选 <strong style={{ fontSize: 16 }}>{selectedLessons.length}</strong> 节
+        {selRedoCount > 0 ? <span style={{ color: '#B45309' }}>（其中 {selRedoCount} 节已做过，会被重做覆盖）</span> : null}
+        {selectedLessons.length === 0 ? <span style={{ color: '#B91C1C' }}> —— 一节都没选，无法开始</span> : null}
+      </div>
+
+      {/* 产出清单：点批量前就知道会拿到什么。每个数字都标出处，老师可直接核对。 */}
+      {manifest ? (
+        <div style={{
+          margin: '0 0 10px', padding: '8px 10px', borderRadius: 6,
+          background: '#F8FAFC', border: '1px solid #CBD5E1', fontSize: 12, lineHeight: 1.9,
+        }}>
+          <div style={{ fontWeight: 600, color: '#334155', marginBottom: 2 }}>将产出（数量以你的《课程结构明细表》为准）</div>
+          {manifest.items.map((it) => (
+            <div key={it.stage} style={{ color: it.estimated ? '#B45309' : '#475569' }}>
+              · {it.label} <strong style={{ color: '#0F172A' }}>{it.count}</strong> 份
+              <span style={{ color: '#94A3B8' }}> —— {it.basis}{it.detail ? `（${it.detail}）` : ''}</span>
+            </div>
+          ))}
+          {(manifest.warnings || []).map((w, i) => (
+            <div key={i} style={{ color: '#B91C1C' }}>⚠ {w}</div>
+          ))}
+        </div>
+      ) : null}
 
       {/* 进度条 */}
       {running && progress ? (
@@ -116,7 +278,7 @@ export default function BatchLessonPanel({ stageLabel = '本阶段', lessons = [
           <div style={{ fontSize: 12, color: '#475569', marginTop: 4 }}>
             {progress.phase === 'retry'
               ? `第${progress.lessonNumber}节 限流退避，第${progress.attempt}次重试，等待 ${Math.round((progress.waitMs || 0) / 1000)}s…`
-              : `进度 ${progress.index + 1}/${progress.total} · 第${progress.lessonNumber}节 ${progress.phase} · 成功${progress.doneCount} 失败${progress.failCount}`}
+              : `⏳ 正在生成第${progress.lessonNumber}节（第 ${progress.index + 1}/${progress.total} 个）· 已完成：成功 ${progress.doneCount} · 失败 ${progress.failCount}`}
           </div>
         </div>
       ) : null}
@@ -127,19 +289,20 @@ export default function BatchLessonPanel({ stageLabel = '本阶段', lessons = [
           result?.aborted && pendingCount > 0 ? (
             <>
               <button className="v2-btn v2-btn-primary" style={{ background: '#16A34A', borderColor: '#16A34A' }}
-                disabled={busy} onClick={() => runBatch(null, { resume: true })}
+                disabled={busy} onClick={() => runBatch(selectedLessons, { resume: true })}
                 title="从停止处接着做，已完成的节自动跳过、不重做">
                 ▶ 继续批量（接着做剩余 {pendingCount} 节·跳过已完成）
               </button>
-              <button className="v2-btn" disabled={busy} onClick={() => runBatch(null)}
+              <button className="v2-btn" disabled={busy} onClick={() => runBatch(selectedLessons)}
                 title="忽略本次会话的完成记忆，所有待做节从头重做">
                 🔄 重新开始
               </button>
             </>
           ) : (
-            <button className="v2-btn v2-btn-primary" disabled={busy || list.length === 0}
-              onClick={() => runBatch(null)}>
-              🚀 一键批量{stageLabel}（{pendingCount} 节待做）
+            <button className="v2-btn v2-btn-primary" disabled={busy || selectedLessons.length === 0}
+              onClick={() => runBatch(selectedLessons)}
+              title="只做上面勾选的节；已勾选的即使做过也会重做覆盖">
+              🚀 开始批量{stageLabel}（已选 {selectedLessons.length} 节）
             </button>
           )
         ) : stopping ? (
@@ -170,6 +333,12 @@ export default function BatchLessonPanel({ stageLabel = '本阶段', lessons = [
               {typeof onPreviewAll === 'function' ? (
                 <button className="v2-btn v2-btn-primary v2-btn-xs" style={{ marginLeft: 'auto' }} onClick={() => onPreviewAll()}>👁 预览全部</button>
               ) : null}
+            </div>
+          ) : null}
+          {postFix && Object.keys(fixNotes).length ? (
+            <div style={{ fontSize: 12, color: '#4338CA', marginBottom: 4 }}>
+              🤖 AI 先修：{Object.keys(fixNotes).sort((a, b) => Number(a) - Number(b)).map((ln) => `第${ln}节 ${fixNotes[ln]}`).join('；')}
+              <span style={{ color: '#64748b' }}>（先修后产物转为待确认，请到②批量复核里看一眼再确认）</span>
             </div>
           ) : null}
           <div style={{ color: '#166534' }}>✅ 完成 {result.done.length} 节{result.skipped.length ? ` · 跳过已完成 ${result.skipped.length} 节` : ''}{result.aborted ? '（已手动停止 —— 点上方 ▶ 继续批量 从停止处接着做，已完成的不重做）' : ''}{canPreview && result.done.length ? ' · 点上方节次卡片 👁 预览单节' : ''}</div>

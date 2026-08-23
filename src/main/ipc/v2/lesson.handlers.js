@@ -65,9 +65,15 @@ function arr(v) { return Array.isArray(v) ? v : []; }
  *   ⑤ 减少 AI 套话约束（不要"评价你们学得好不好不是 X 而是 Y"格式）
  */
 // T8 修复（2026-05-17）：新增 minutesPerHour 参数，1 学时换算分钟数由老师配置传入，无兜底
+// 2026-08-21 本体 v2 一期（INV8）：课程级事实块——讲稿 draft/formal 共用，考核/平台/身份/下节主题只许引用
+function courseFactsTextFor(nb, lessonNumber, artifacts = []) {
+  // 三期：带上其他节讲稿 → 注入"已用开场句禁复用"（审计：第4/8节开场相同）
+  try { return require('../../services/knowledge-graph.service').contextInjectionText(nb, Number(lessonNumber) || 0, { artifacts }); } catch (_) { return ''; }
+}
+
 function buildLessonContextText({ lessonMeta, scheduleData, designData, referenceMaterials, courseName, minutesPerHour }) {
   if (!minutesPerHour || minutesPerHour <= 0) {
-    throw new Error('buildLessonContextText: 缺少 minutesPerHour（请先在创建笔记本时填学校的"1 学时分钟数"）');
+    throw new Error('buildLessonContextText: 缺少 minutesPerHour（请到「⓪ 备课空间 → 课程基本信息」填学校的"1 学时分钟数"）');
   }
   const lines = [];
 
@@ -104,6 +110,22 @@ function buildLessonContextText({ lessonMeta, scheduleData, designData, referenc
   lines.push('  ✅ 工具操作 → 写"打开 XMind / ProcessOn 等任一思维导图工具"，不绑死版本');
   lines.push('');
   lines.push('**矛盾禁止**：模拟品牌（UR 风格）配真实战绩数据（GMV 620 万）= 严重错误');
+  lines.push('');
+  // ═══ 2026-08-18 反编造第二战场（第4节真实产物审计立项 · 五步实验变量）═══
+  lines.push('**事故代价/权重类数字同样禁编（2026-08-18 真实翻车句，严禁重演）**：');
+  lines.push('  ❌ 事故损失金额：素材只写"查了两周才发现"，翻车稿却写"排查了整整2周才修好，损失几十万"——');
+  lines.push('     "几十万"是编造的。素材没写损失金额，就只讲素材里真实的后果（原始证据没了、客户投诉），不许补金额。');
+  lines.push('  ✅ 考核权重百分比：以【教学设计】assessment 里的权重为准（设计写了 30/45/25 就照写）；');
+  lines.push('     设计没写权重时只讲考核维度，数字位置说"权重以老师课堂公布为准"，不许自己编一套百分比。');
+  lines.push('  ❌ 提交平台名：只许用素材/教学设计里出现的平台名，且全文只用一个；上游没写就说"课程指定平台"。');
+  lines.push('     （翻车稿同一份里一会儿"学习通"一会儿"课程实训平台"，后者是编的。）');
+  lines.push('');
+  lines.push('**引用忠实铁律（〔来源〕标注不是护身符）**：');
+  lines.push('  ❌ 〔来源：文件·第N段〕后面的内容必须是**该段落本身的口语化转述**——严禁把素材里没有的数字/结论');
+  lines.push('     挂在真实引用后面冒充有据（翻车稿把编造的"损失几十万"挂在〔来源：…第101段〕后，该段根本没提金额）。');
+  lines.push('  ❌ 案例细节禁改写：素材案例的事实链必须原样保留，只做口语化。翻车稿把素材案例');
+  lines.push('     "函数名只写测量，却偷偷把图裁掉存档→原始证据没了→客户投诉"改写成"偷偷触发报警"——细节漂移=编造。');
+  lines.push('  ✅ 素材案例越原样越有力：保留原案例的函数名/现象/后果链（这些具体细节正是讲稿的价值所在）。');
   lines.push('');
 
   // ═══ 减少 AI 套话约束（codex review 反馈点 ④） ═══
@@ -443,18 +465,33 @@ function register(ipcMain, getDeps) {
       const notebookId = Number(payload.notebookId);
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
       const items = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId }) : [];
-      // 列出所有 ppt_outline（不论 confirmed）按 updatedAt 倒序
+      // 列出所有现役 ppt_outline（不论 confirmed，排除软删）按 updatedAt 倒序
       const allPpts = items
-        .filter((a) => a.type === 'ppt_outline' && a.stage === 'ppt')
+        .filter((a) => a.type === 'ppt_outline' && a.stage === 'ppt' && a.status !== 'deleted')
         .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
 
       // 把每份 PPT 的 lessonMeta 提取出来供前端展示+预填
+      // 2026-08-18 烟囱测试修复：旧逻辑只认 metadata.topic 存在才用 metadata，且页数读
+      //   content.pages——但页级课件实际存 metadata:{lessonNumber,lessonContext} +
+      //   content.pptPages，导致下拉显示"第？节 · 0 页 · 0 学时"、预填全空、
+      //   节次落回残留值（第11节事故）。改为多源合并，节次以 metadata.lessonNumber 为权威。
+      // 同节 design_doc 是学时拆分/章节/周次的权威来源（节次=全系统主键，跨产物按节对齐）
+      const designByLn = new Map();
+      items
+        .filter((a) => a.type === 'design_doc' && a.status !== 'deleted' && Number(a.metadata?.lessonNumber) > 0)
+        .forEach((a) => designByLn.set(Number(a.metadata.lessonNumber), a.metadata));
+
       const pptOptions = allPpts.map((a) => {
-        // metadata 优先（D5 治本后保存的字段），fallback 到 content.lessonMeta
-        const meta = (a.metadata && a.metadata.topic)
-          ? a.metadata
-          : (a.content?.lessonMeta || {});
-        const pages = Array.isArray(a.content?.pages) ? a.content.pages : [];
+        const md = a.metadata || {};
+        const ctx = md.lessonContext || a.content?.lessonContext || {};
+        const cm = a.content?.lessonMeta || {};
+        const pages = Array.isArray(a.content?.pptPages)
+          ? a.content.pptPages
+          : (Array.isArray(a.content?.pages) ? a.content.pages : []);
+        const ln = Number(md.lessonNumber) || Number(ctx.lessonNumber) || Number(cm.lessonNumber) || 0;
+        const dz = designByLn.get(ln) || {};   // 同节教学设计的元数据补缺口
+        const theoryHours = Number(md.theoryHours) || Number(ctx.theoryHours) || Number(cm.theoryHours) || Number(dz.theoryHours) || 0;
+        const practiceHours = Number(md.practiceHours) || Number(ctx.practiceHours) || Number(cm.practiceHours) || Number(dz.practiceHours) || 0;
         return {
           id: a.id,
           title: a.title || `PPT 课件 #${a.id}`,
@@ -463,12 +500,14 @@ function register(ipcMain, getDeps) {
           confirmed: !!a.confirmed,
           pageCount: pages.length,
           lessonMeta: {
-            lessonNumber: meta.lessonNumber || 0,
-            topic: meta.topic || '',
-            chapter: meta.chapter || '',
-            theoryHours: Number(meta.theoryHours) || 0,
-            practiceHours: Number(meta.practiceHours) || 0,
-            weekRange: meta.weekRange || '',
+            lessonNumber: ln,
+            topic: String(md.topic || ctx.topic || cm.topic || dz.topic || ''),
+            chapter: String(md.chapter || ctx.chapter || cm.chapter || dz.chapter || ''),
+            theoryHours,
+            practiceHours,
+            // 全部来源都没有拆分时透传课件语境的总学时做展示回退——不猜拆分（H14）
+            totalHours: (theoryHours + practiceHours) || Number(ctx.totalHours) || 0,
+            weekRange: String(md.weekRange || ctx.weekRange || cm.weekRange || dz.weekRange || ''),
           },
         };
       });
@@ -639,7 +678,15 @@ function register(ipcMain, getDeps) {
       const designData = pickDesignForLesson(allArtifacts, _ln) || pickConfirmedDesign(allArtifacts);
       const scheduleData = pickConfirmedSchedule(allArtifacts);
       // D6.1（2026-05-18）：拉 PPT outline 作为讲稿主骨架（权重最高）。簇B-1：按本节取。
-      const pptOutline = pickPptForLesson(allArtifacts, _ln);
+      // 2026-08-11 老师实测硬拦误报，挖出更深的旧雷：pickPptForLesson 返回 artifact 整对象，
+      //   而 serializePptPagesForLecture 读 `.pages`——真实存储是 `content.pptPages`。
+      //   字段名+层级双错位 → 骨架链自 D6.1 起从未真正读到课件，全靠旧静默兜底掩盖；
+      //   昨天兜底改硬拦后当场暴露。此处解包适配成 { pages }（兼容历史 content.pages 写法）。
+      const pptArtifact = pickPptForLesson(allArtifacts, _ln);
+      const pptPagesArr = Array.isArray(pptArtifact?.content?.pptPages) && pptArtifact.content.pptPages.length
+        ? pptArtifact.content.pptPages
+        : (Array.isArray(pptArtifact?.content?.pages) ? pptArtifact.content.pages : []);
+      const pptOutline = pptPagesArr.length ? { pages: pptPagesArr } : null;
 
       const lessonHours = (Number(lessonMeta.theoryHours) || 0) + (Number(lessonMeta.practiceHours) || 0);
       if (lessonHours <= 0) {
@@ -649,14 +696,78 @@ function register(ipcMain, getDeps) {
       if (lessonMinutesPerHour <= 0) {
         return { success: false, error: '笔记本未设置"1 学时分钟数"（minutesPerHour）。请在创建/编辑笔记本时填写学校标准（如 40 / 45 / 50）。' };
       }
-      const lessonContextText = buildLessonContextText({
+      const lessonContextText = [buildLessonContextText({
         lessonMeta, scheduleData, designData, referenceMaterials,
         courseName: notebook.name || '课程',
         minutesPerHour: lessonMinutesPerHour,
-      });
+      }), courseFactsTextFor(notebook, lessonMeta.lessonNumber, (typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId: Number(notebook.id) }) : []))].filter(Boolean).join('\n\n');
 
       // D6.1（2026-05-18）：PPT 骨架文本（主权重）
-      const pptSkeletonText = serializePptPagesForLecture(pptOutline, lessonMinutesPerHour, lessonHours);
+      let pptSkeletonText = serializePptPagesForLecture(pptOutline, lessonMinutesPerHour, lessonHours);
+
+      // 2026-08-20 九节审计靶3（课程级事实注入）：下节预告曾 9 节全缺——批量路径
+      //   lessonMeta 不带课程骨架序列，AI 无从预告。从同库 design_doc 序列取下一节主题
+      //   注入（节次主键跨产物对齐，本体 Link 思想）；最后一节明示"课程收官"。
+      try {
+        const nextDesign = allArtifacts
+          .filter((a) => a.type === 'design_doc' && a.status !== 'deleted'
+            && Number(a.metadata?.lessonNumber) === Number(_ln) + 1)
+          .sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0))[0];
+        const nextTopic = String(nextDesign?.metadata?.topic || '').trim();
+        pptSkeletonText += nextTopic
+          ? `\n\n【下节预告（末页总结时使用）】下一节课主题：「${nextTopic}」——末页收尾必须自然预告，并布置相应预习。`
+          : `\n\n【下节预告】本节是当前已排课的最后一节（或下节设计未生成）——末页收尾按"课程阶段收官"处理，不要编造下节主题。`;
+      } catch (_) { /* 预告注入失败不阻断生成 */ }
+
+      // ══════════════════════════════════════════════════════════════════
+      // 2026-08-10 老师反馈「讲稿和课件顺序完全不匹配，老师没法照课件讲」根治：
+      //   旧行为：骨架 0 页时静默兜底"按教学设计5段法"→ 讲稿顺着设计文档口吻写，
+      //   与课件页序彻底脱钩，还常漂成"说课稿"。静默兜底 = 把主键断裂藏起来。
+      //   新行为：无骨架直接拦停，把断在哪（第几节、找没找到课件）亮给老师。
+      // ══════════════════════════════════════════════════════════════════
+      if (!pptSkeletonText || !(pptOutline?.pages?.length > 0)) {
+        return {
+          success: false,
+          error: `第 ${lessonMeta.lessonNumber || '?'} 节还没有已确认的 PPT 课件骨架——讲稿必须按课件页序逐页展开，否则老师无法照着课件讲。`
+            + `请先到「课件内容」阶段生成并确认第 ${lessonMeta.lessonNumber || '?'} 节课件；`
+            + `若课件其实已存在，请检查本节的「节次」数字是否填对（节次错位会导致配不上对应课件）。`,
+        };
+      }
+
+      // ══════════════════════════════════════════════════════════════════
+      // 2026-08-10 C14（老师授权）：讲稿自动挂备课空间素材池。
+      //   此前素材检索接了 ppt/design/quiz/homework/报告/微课 6 条管线，唯独讲稿
+      //   只吃③面板手动素材；而①「检查本节素材支撑度」审计的恰恰是素材池——
+      //   仪表量 A 油箱、发动机烧 B 油箱。本次把生成与审计接到同一油箱。
+      //   检索复用 textbook-retrieval 单一实现（与 PPT 管线同款，不复制第二份）。
+      // ══════════════════════════════════════════════════════════════════
+      let textbookBlock = '';
+      let textbookRetrievalMeta = null;
+      try {
+        const cm = Array.isArray(notebook.courseMaterials) ? notebook.courseMaterials : [];
+        if (cm.length) {
+          const tr = require('../../services/textbook-retrieval.service');
+          const kp = []
+            .concat(Array.isArray(designData?.keyPoints) ? designData.keyPoints : [])
+            .concat(Array.isArray(designData?.difficulties) ? designData.difficulties : [])
+            .map((k) => String(k || '')).filter(Boolean);
+          const hit = tr.retrieveForLesson(cm, {
+            topic: String(lessonMeta.topic || ''),
+            keyPoints: kp,
+            lessonNumber: Number(lessonMeta.lessonNumber) || 0,   // Graph 直连：按课文件整篇入围
+          }, { purposes: ['content', 'example'], maxChars: 2500 });
+          if (hit.ok && hit.passages.length) {
+            textbookBlock = tr.renderTextbookBlock(hit, { usage: 'lecture' });
+            console.log(`[v2:lessonGenerateDraft] 素材池检索：命中 ${hit.passages.length} 段 · ${hit.chars} 字`);
+          } else {
+            console.log(`[v2:lessonGenerateDraft] 素材池检索：未命中（${hit.reason || '无对口素材'}）——仅用③补充素材`);
+          }
+          textbookRetrievalMeta = {
+            ok: Boolean(hit.ok), passages: hit.passages?.length || 0,
+            chars: hit.chars || 0, reason: hit.reason || '',
+          };
+        }
+      } catch (e) { console.warn('[v2:lessonGenerateDraft] 素材池检索失败(不阻断)：' + e.message); }
 
       // D6.1 系统提示词：彻底重排权重
       //   ❌ 老版：教学设计是主、PPT 没参与
@@ -666,11 +777,18 @@ function register(ipcMain, getDeps) {
         '你是资深的职业教育课堂讲稿专家。',
         '任务：把【PPT 21 页骨架】扩写成老师可直接照念的完整课堂讲稿，并把【教学辅助素材】里的真实案例 / 数据 / 观点深度融入。',
         '',
+        '## 🎭 人设铁律（违反即废稿）',
+        '- 说话人 = **任课教师**，听众 = **教室里的学生**。全文是老师上课时说出口的话。',
+        '- ❌ 反例（真实翻车稿，严禁模仿）："各位职业院校的老师大家好，我是AI专业课程开发专家" /',
+        '  "我们在设计这节课的导入时…" / "大家授课时可以…" / "职校专业课程设计报告" ——这些是对老师讲解',
+        '  课程设计的"说课稿"视角，不是课堂讲稿。素材里若含设计说明口吻，只取其案例与知识，换成对学生说话。',
+        '- ✅ 正例口吻："同学们，看这行代码…" / "现在给大家 2 分钟，小组讨论一下…"',
+        '',
         '## 🔴 输入权重（必须按此优先级使用）',
         '1. **PPT 大纲（最高权重 · 100% 决定骨架）**：每页 PPT 对应讲稿的一段口播。',
         '   - 按页号顺序写，不可跳页 / 不可合并 / 不可添加 PPT 没有的话题。',
         '   - 每页口播必须扣住该页的 title / keyContent / dataPoint / interactionPrompt。',
-        '2. **教学辅助素材（高权重 · 80% 决定内容深度）**：老师上传的真实案例、行业数据、品牌观察、学情资料。',
+        '2. **教学辅助素材（高权重 · 80% 决定内容深度）**：备课空间素材池自动检索的教材原文节选 + 老师在③补充上传的案例/数据/学情资料。',
         '   - 优先直接引用其中的具体数字 / 真实品牌名 / 学情数据 / 行业事实。',
         '   - **素材的质量和提炼深度直接决定讲稿是否打动人**。',
         '3. **教学设计 5 段法（中权重 · 30% 节奏对齐）**：仅用于确认讲稿不破坏 design.inClass.phases 的节奏。',
@@ -720,8 +838,14 @@ function register(ipcMain, getDeps) {
         userPromptParts.push('（无 PPT 时本次按教学设计 5 段法兜底，但讲稿质量会打折）');
         userPromptParts.push('');
       }
+      // C14：素材池节选紧跟 PPT 骨架（权重 2），排在设计/进度上下文之前
+      if (textbookBlock) {
+        userPromptParts.push(textbookBlock);
+        userPromptParts.push('');
+      }
       userPromptParts.push(lessonContextText);
-      const userPrompt = userPromptParts.join('\n').slice(0, 14000);
+      // C14：上限 14000→16000，给素材块留位（骨架 4-6k + 素材 2.5k + 上下文 6k）
+      const userPrompt = userPromptParts.join('\n').slice(0, 16000);
 
       let draftScript = '';
       try {
@@ -749,6 +873,8 @@ function register(ipcMain, getDeps) {
           referenceCount: referenceMaterials.length,
           designLoaded: Boolean(designData),
           referenceFilterAudit,
+          // C14 输入回执：素材池检索结果（老师能看到"机器到底吃了什么"）
+          textbookRetrieval: textbookRetrievalMeta,
         },
       };
     } catch (e) {
@@ -824,11 +950,34 @@ function register(ipcMain, getDeps) {
       if (lessonMinutesPerHour2 <= 0) {
         return { success: false, error: '笔记本未设置"1 学时分钟数"（minutesPerHour）。请在创建/编辑笔记本时填写学校标准（如 40 / 45 / 50）。' };
       }
-      const lessonContextText = buildLessonContextText({
+      const lessonContextText = [buildLessonContextText({
         lessonMeta, scheduleData, designData, referenceMaterials,
         courseName: notebook.name || '课程',
         minutesPerHour: lessonMinutesPerHour2,
-      });
+      }), courseFactsTextFor(notebook, lessonMeta.lessonNumber, (typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId: Number(notebook.id) }) : []))].filter(Boolean).join('\n\n');
+
+      // C14（2026-08-10）：正式稿链路同样挂素材池——审核修订时也要看得到教材原文出处，
+      //   否则 retry/修订会把 draft 里带出处的内容当"无依据"改掉。与 draft 同一检索实现。
+      let formalTextbookBlock = '';
+      try {
+        const cm2 = Array.isArray(notebook.courseMaterials) ? notebook.courseMaterials : [];
+        if (cm2.length) {
+          const tr2 = require('../../services/textbook-retrieval.service');
+          const kp2 = []
+            .concat(Array.isArray(designData?.keyPoints) ? designData.keyPoints : [])
+            .concat(Array.isArray(designData?.difficulties) ? designData.difficulties : [])
+            .map((k) => String(k || '')).filter(Boolean);
+          const hit2 = tr2.retrieveForLesson(cm2, {
+            topic: String(lessonMeta.topic || ''),
+            keyPoints: kp2,
+            lessonNumber: Number(lessonMeta.lessonNumber) || 0,   // Graph 直连：按课文件整篇入围
+          }, { purposes: ['content', 'example'], maxChars: 2500 });
+          if (hit2.ok && hit2.passages.length) {
+            formalTextbookBlock = tr2.renderTextbookBlock(hit2, { usage: 'lecture' });
+            console.log(`[v2:lessonGenerateFormal] 素材池检索：命中 ${hit2.passages.length} 段 · ${hit2.chars} 字`);
+          }
+        }
+      } catch (e) { console.warn('[v2:lessonGenerateFormal] 素材池检索失败(不阻断)：' + e.message); }
 
       const notebookContext = {
         // 2026-05-15 加固问题一 D：注入 courseName 给 review.service 用于"主题相关度"审核（维度 10）
@@ -839,37 +988,24 @@ function register(ipcMain, getDeps) {
         learnerProfile: notebook.learnerProfile || '',
         frameworkObjectives: '',
         frameworkTeachingMethods: '',
-        referenceContext: lessonContextText.slice(0, 6000),
+        // C14：素材池节选并入参考上下文；上限 6000→9000 给素材块留位（块本身 ≤2500）
+        referenceContext: [lessonContextText, formalTextbookBlock].filter(Boolean).join('\n\n').slice(0, 9000),
         // Phase-8.5：注入 totalHours 给 review.service 用于"课时连贯性"审核（维度 8）
         totalHours: lessonHours,                          // T7
         minutesPerHour: lessonMinutesPerHour2,            // T8
       };
 
-      // ── ① generateWithRetry：3 次重试 + 质量反馈注入（formal.builder fragment 9/10）──
-      console.log(`[v2:lessonGenerateFormal] 启动质量链路：generateWithRetry → reviewAndRevise（9 维度审核）`);
-      const { result, quality: retryQuality, attempts, exhausted, attemptLog } = await generateWithRetry(
-        {
-          drafts,
-          preferred,
-          styleRubricText: payload.styleRubricText || '',
-          courseName: notebook.name || '课程',
-          modules: [{
-            moduleNumber: lessonMeta.lessonNumber || 1,
-            name: lessonMeta.topic || '本节课',
-            hours: lessonHours,                           // T7
-            description: lessonMeta.topic || '',
-          }],
-          aiClient,
-          totalHours: lessonHours,                        // T7
-          notebookContext,
-        },
-        {
-          maxAttempts: 3,
-          onAttempt: ({ attempt: n, narrationCount, accepted }) => {
-            console.log(`[v2:lessonGenerateFormal] 重试 ${n}: narration=${narrationCount}, accepted=${accepted}`);
-          },
-        }
-      );
+      // ── ① 页级结构契约统一（2026-08-20 九节批量审计根治）─────────────────
+      //   旧链路：generateWithRetry（formal-generator 五段时间轴重写）——把 draft 层
+      //   "以每页 PPT 为口播骨架"铁律生成的页级结构整个打碎（9节实测页标题匹配 1-4/13），
+      //   且 formal-generator 的 ensureSentence 硬插固定开场句造成跨节逐字雷同（3/9节同句）。
+      //   新链路：**页级 draft 就是正式稿基底**（结构不重排），质量把关交给下方
+      //   reviewAndRevise 9 维审核 + 修订。老师单节路径（draft 直接导出）与批量路径自此同源。
+      console.log(`[v2:lessonGenerateFormal] 页级契约链路：draft 基底 → reviewAndRevise（9 维度审核）`);
+      const result = { script: priorDraft, audit: null };
+      const retryQuality = null;
+      const attempts = 0;
+      const exhausted = false;
 
       // ── ② reviewAndRevise：9 维度审核（referenceFusionDepth / fiveStepTransform / timelineConsistency）──
       let reviewMeta = null;
@@ -910,6 +1046,10 @@ function register(ipcMain, getDeps) {
             retryQuality,                          // 最后一次质量评分
             reviewScore: reviewMeta?.score || null,
             reviewSubscores: reviewMeta?.subscores || null,
+            // 2026-08-07（审计 H-5）："没审"和"审过"必须可区分。
+            //   reviewed=false 时 reviewSkipped=true + 原因，前端据此显示"⚠ 本稿未经 AI 审核"。
+            reviewSkipped: reviewMeta ? reviewMeta.reviewed === false : true,
+            reviewSkipReason: reviewMeta?.skipReason || (reviewMeta ? '' : '未启用审核'),
             reviewSuggestions: reviewMeta?.suggestions || [],
             // 2026-05-15 v4.1.4：把 review issues 也带给前端，否则老师看不到 AI 具体指出哪里有问题
             reviewIssues: Array.isArray(reviewMeta?.issues) ? reviewMeta.issues : [],
@@ -1011,10 +1151,21 @@ function register(ipcMain, getDeps) {
       // D9.1（2026-05-18）：per-lesson confirm 后必须触发 stage 解锁重新计算
       //   旧 BUG：只翻 artifact.confirmed，但 workflowState.unlockedStages 不更新 → 下游永远等不到信号
       const notebookId = Number(updated?.notebookId || payload.notebookId);
+      // 2026-08-20 补漏：讲稿是唯一没挂"确认即归档"的按节阶段（design/quiz/homework/video 都有）
+      //   ——老师批量生成 9 节后 04-课堂讲稿 目录是空的。与 quiz 同款：失败不阻断确认。
+      if (Number.isFinite(notebookId) && notebookId > 0) {
+        try {
+          const { archiveConfirmedArtifact } = require('../../services/auto-archive.service');
+          archiveConfirmedArtifact({ db, notebookId, stage: 'lecture', artifactId: lessonId })
+            .catch((e) => console.warn('[auto-archive] lecture 异步失败：' + e.message));
+        } catch (e) { console.warn('[auto-archive] lecture 触发失败：' + e.message); }
+      }
       if (Number.isFinite(notebookId) && notebookId > 0 && typeof syncWorkflowStageAvailability === 'function') {
         try {
-          // v4.3.3 Codex #2：lesson confirm 后下游是 quiz（不是直接 video）
-          syncWorkflowStageAvailability(notebookId, { preferredStage: 'quiz' });
+          // 2026-08-18 老师反馈「确认后直接跳走，来不及导出 Word」：
+          //   preferredStage 从 'quiz' 改回 'lecture'——确认只解锁下游，不代替老师翻页。
+          //   与课件环节同款拍板：确认≠跳走，去下一环节由老师点「下一阶段」按钮。
+          syncWorkflowStageAvailability(notebookId, { preferredStage: 'lecture' });
           // v4.3.3 Codex #5：上游 lecture 改 → quiz/homework/video/report 标 dirty
           if (typeof db.markDownstreamDirty === 'function') {
             const r = db.markDownstreamDirty(notebookId, 'lecture', 'lecture-confirmed');
@@ -1028,6 +1179,93 @@ function register(ipcMain, getDeps) {
       return { success: true, data: { lessonId, confirmed: true } };
     } catch (e) {
       console.error('[v2:lessonConfirm] 异常：', e);
+      return { success: false, error: e.message };
+    }
+  });
+
+  // ── 🔧 AI 自动修复（2026-08-21 老师拍板「AI先修老师批」）────────────────────
+  //   ②复核发现的问题，机器能修的机器修：诊断(确定性) → 指令模板(确定性) → AI patch
+  //   → 修后校验(页骨架不减/正文不缩水) → 落库(过本体闸门) → 重跑质检 → 返回修复报告。
+  //   payload: { notebookId, lessonNumber }
+  ipcMain.handle('v2:lectureAutoFix', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      const lessonNumber = Number(payload.lessonNumber);
+      if (!notebookId || !lessonNumber) return { success: false, error: '缺 notebookId / lessonNumber' };
+      const notebook = db.getNotebookById(notebookId);
+      if (!notebook) return { success: false, error: 'Notebook not found' };
+
+      const autofix = require('../../services/lecture-autofix.service');
+      const reviewSvc = require('../../services/batch-review.service');
+      const artifacts = db.getArtifactsByNotebook(notebookId);
+      const artifact = artifacts
+        .filter((a) => a.type === 'lecture_final' && a.status !== 'deleted'
+          && (Number(a.metadata?.lessonNumber) || Number(a.content?.lessonMeta?.lessonNumber)) === lessonNumber)
+        .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
+      if (!artifact) return { success: false, error: `第 ${lessonNumber} 节没有讲稿产物` };
+
+      const sch = artifacts.filter((a) => a.type === 'schedule_table')
+        .sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0))[0];
+      const scheduleRow = (sch?.content?.schedule || []).find((r) => Number(r.session) === lessonNumber);
+
+      // ① 针对最新稿重新诊断（不吃前端传来的旧 findings）
+      const before = reviewSvc.reviewLectureLesson(artifact, { scheduleRow, notebook });
+      const meta = artifact.metadata || {};
+      const hours = (Number(meta.theoryHours) || 0) + (Number(meta.practiceHours) || 0) || Number(meta.totalHours) || 2;
+      const { instruction, fixableCount, skipped } = autofix.buildCombinedInstruction(before.findings, { hours });
+      if (!fixableCount) {
+        return { success: true, data: { nothingToFix: true, before: before.findings, skipped, lessonNumber } };
+      }
+
+      const aiClient = pickAiClient(payload, db);
+      if (!aiClient) return { success: false, error: '未配置 AI 客户端' };
+      const script = String(artifact.content?.finalScript || artifact.content?.draftScript || '');
+      let patched = '';
+      try {
+        patched = await aiClient.chatJson({
+          systemPrompt: instruction,
+          userPrompt: script.slice(0, 18000),
+          temperature: 0.3,
+          maxTokens: 14000,
+          asText: true,
+        });
+      } catch (e) {
+        return { success: false, error: `AI 修复失败：${e.message}` };
+      }
+      patched = String(patched || '').trim();
+
+      // ② 修后校验：AI 把稿子改坏就拒收（页骨架不减、正文不缩水超10%）
+      const check = autofix.validatePatchedScript(script, patched);
+      if (!check.ok) return { success: false, error: `修复稿被拒收：${check.reason}——原稿未动，请重试或手改` };
+
+      // ③ 落库（过本体闸门）：内容变了必须重新确认
+      const updated = db.updateArtifact(artifact.id, {
+        content: { ...(artifact.content || {}), finalScript: patched },
+        status: 'edited',
+        confirmed: false,
+      });
+
+      // ④ 重跑质检出修复报告
+      const after = reviewSvc.reviewLectureLesson(updated, { scheduleRow, notebook });
+      console.log(`[v2:lectureAutoFix] 第${lessonNumber}节：修 ${fixableCount} 项，问题 ${before.findings.length}→${after.findings.length}，字数 ${script.length}→${patched.length}`);
+      return {
+        success: true,
+        data: {
+          lessonNumber,
+          fixedTargets: fixableCount,
+          before: before.findings,
+          after: after.findings,
+          afterStatus: after.status,
+          skipped,                       // 需老师拍板的问题清单
+          beforeChars: script.length,
+          afterChars: patched.length,
+          instruction,                   // 报告兜底：执行了什么指令
+        },
+      };
+    } catch (e) {
+      console.error('[v2:lectureAutoFix] 异常：', e);
       return { success: false, error: e.message };
     }
   });
@@ -1122,7 +1360,9 @@ function register(ipcMain, getDeps) {
       const outputPath = picked.filePath.endsWith('.docx') ? picked.filePath : `${picked.filePath}.docx`;
 
       const filePath = await exportLectureWord({
-        notebook,
+        // 2026-08-18 审计发现「本节学时 20（理论0/实践0）」：节课元数据从没传进信息表，
+        //   课程总学时被当成本节学时。挂上 lessonMeta（节次/主题/理论/实践的权威来源）
+        notebook: { ...notebook, lessonMeta: meta },
         lectureTitle,
         lectureScript: finalScript,
         mergeReport: null,

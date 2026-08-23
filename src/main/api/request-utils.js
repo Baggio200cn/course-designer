@@ -185,10 +185,20 @@ async function _acquireGate() {
 }
 
 async function postJsonWithRetry(url, apiKey, body, options = {}) {
+  // 2026-08-23 Phase-11 Web 版：配额闸 + 用量计费钩子（桌面版不设置这两个全局 → 零影响）。
+  //   老师拍板：邀请码试用额度默认 ¥100，超出后请客户自填 key；这里是全部 AI 调用的单一咽喉。
+  if (typeof global.__yukeQuotaGate === 'function') global.__yukeQuotaGate({ url, apiKey });
   recordDevApiCall(url);
   await _acquireGate();
   try {
-    return await _postJsonWithRetryInner(url, apiKey, body, options);
+    const result = await _postJsonWithRetryInner(url, apiKey, body, options);
+    if (typeof global.__yukeUsageHook === 'function') {
+      try {
+        const kind = /images\/generations/.test(String(url)) ? 'image' : 'text';
+        global.__yukeUsageHook({ kind, url: String(url), apiKey, tokensIn: Number(result?.usage?.prompt_tokens) || 0, tokensOut: Number(result?.usage?.completion_tokens) || 0 });
+      } catch (_) { /* 计费失败不影响业务 */ }
+    }
+    return result;
   } finally {
     _releaseGate();
   }

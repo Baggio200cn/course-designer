@@ -11,10 +11,10 @@
  * 迁移进度（Phase-5A）：
  *   [x] notebook.handlers.js  — 6 handlers（+notebook:update, notebook:generateResearch）
  *   [x] module.handlers.js    — 7 handlers
- *   [x] framework.handlers.js — 7 handlers（含 ai:generateFramework）
+ *   [删] framework.handlers.js — v3 framework 已于 P1.3(2026-05-17) 整套下线，文件不存在（2026-08-07 更正：此前标 [x] 与事实不符）
  *   [x] course.handlers.js    — 6 handlers
  *   [x] lecture.handlers.js   — 4 handlers（含 script:generate* + quality:audit*）
- *   [x] v2/framework.handlers.js — 4 handlers
+ *   [删] v2/framework.handlers.js — 已随 v3 framework 下线，文件不存在
  *   [x] v2/lecture.handlers.js  — 3 handlers
  *   [x] v2/ppt.handlers.js      — 4 handlers
  *   [x] v2/video.handlers.js    — 7 handlers（含 workflow/artifact/event）
@@ -44,6 +44,7 @@ const v2PptHandlers = require('./v2/ppt.handlers');
 const v2VideoHandlers = require('./v2/video.handlers');
 const v2MicroVideoHandlers = require('./v2/micro-video.handlers'); // Phase-9 C-3：微课视频整套方案
 const v2ReportHandlers = require('./v2/report.handlers');         // Phase-9 C-4：教学实施报告
+const v2KnowledgeHandlers = require('./v2/knowledge.handlers');   // 2026-08-21 本体 v2 一期：知识层（素材标注/术语表/课程级事实）
 const v2LessonHandlers = require('./v2/lesson.handlers');         // Phase-9 课堂讲稿（多节课）
 const v2QuizHandlers = require('./v2/quiz.handlers');             // v4.3.3 Step 5 在线测验
 const v2HomeworkHandlers = require('./v2/homework.handlers');     // v4.3.3 Step 6 课后作业
@@ -79,6 +80,7 @@ function registerAll(ipcMain, getDeps) {
   v2MicroVideoHandlers.register(ipcMain, getDeps); // ⑦ 视频提示词
   v2VideoHandlers.register(ipcMain, getDeps);     // ⑦ 视频 seedance 实调
   v2ReportHandlers.register(ipcMain, getDeps);    // ⑧ 教学实施报告
+  v2KnowledgeHandlers.register(ipcMain, getDeps); // 知识层（本体 v2 一期）
   v2SessionHandlers.register(ipcMain, getDeps);   // 会话上下文（跨 stage 实体绑定）
   v2ReferenceHandlers.register(ipcMain, getDeps); // 外部参考素材 AI 解读（人在环确认）
   exportHandlers.register(ipcMain, getDeps);

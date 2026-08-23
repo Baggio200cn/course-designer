@@ -32,7 +32,25 @@ const REASON_LABELS = {
 export default function BatchReviewPanel({
   notebookId, stage = 'design', stageLabel = '教学设计', api,
   onPreviewLesson, onExportLesson, onExportAll, onRegenerateWithInstruction,
+  refreshToken = 0,   // 2026-08-06：外部（批量跑完）变更它即触发重新质检
+  onGoNextStage,      // 2026-08-08：批量确认成功后跳到下一环节（老师：审核完没有进入下一环节的按钮）
+  autoFix = false,    // 2026-08-21「AI先修老师批」：仅讲稿阶段开启（后端 v2:lectureAutoFix）
 }) {
+  const [confirmingAll, setConfirmingAll] = useState(false);
+  // 2026-08-21「AI先修老师批」：修复中节次 / 全局批量修复进度 / 修复报告（兜底可追溯）
+  const [fixingLn, setFixingLn] = useState(0);
+  const [batchFix, setBatchFix] = useState(null);   // {current,total,lessonNumber}
+  const [fixReport, setFixReport] = useState([]);   // [{lessonNumber, before, after, chars, skipped, error}]
+  // 2026-08-21 老师："预览在哪里看，在哪里去修"——预览/不满意都把该节载入③精修区并滚动到位，给就地回执
+  const [refineTip, setRefineTip] = useState('');
+  const goRefine = (item, tip) => {
+    if (typeof onPreviewLesson === 'function') onPreviewLesson(item);
+    setRefineTip(tip);
+    setTimeout(() => {
+      const el = document.getElementById('yk-refine-zone');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
+  };
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [expanded, setExpanded] = useState(null);      // 展开明细的 lessonNumber
@@ -42,6 +60,7 @@ export default function BatchReviewPanel({
   const [instruction, setInstruction] = useState('');
   const [exporting, setExporting] = useState(false);
   const [wsRoot, setWsRoot] = useState('');
+  const [dbPath, setDbPath] = useState('');   // 2026-08-06：数据库真实路径，排障用
 
   const load = useCallback(async () => {
     if (!notebookId || typeof api?.reviewStageBatchV2 !== 'function') return;
@@ -52,10 +71,86 @@ export default function BatchReviewPanel({
     } finally { setLoading(false); }
   }, [notebookId, stage, api]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); }, [load, refreshToken]);
+
+  // 2026-08-21「AI先修老师批」：单节修复 + 全局批量修复 + 忽略
+  const fixOneLesson = async (lessonNumber) => {
+    // 2026-08-21 第3批复制：修复 API 按 stage 分派（讲稿=文本patch，测验/作业=结构化JSON patch）
+    const fixApi = { lecture: api.lectureAutoFixV2, quiz: api.quizAutoFixV2, homework: api.homeworkAutoFixV2, video: api.videoAutoFixV2 }[stage];
+    if (typeof fixApi !== 'function') return { lessonNumber, error: `阶段 ${stage} 暂不支持自动修复` };
+    const r = await fixApi({ notebookId, lessonNumber });
+    if (!r?.success) return { lessonNumber, error: r?.error || '未知失败' };
+    const d = r.data;
+    if (d.nothingToFix) return { lessonNumber, before: d.before?.length || 0, after: d.before?.length || 0, nothingToFix: true, skipped: d.skipped || [] };
+    return {
+      lessonNumber,
+      before: d.before?.length || 0,
+      after: d.after?.length || 0,
+      chars: `${d.beforeChars}→${d.afterChars}`,
+      afterStatus: d.afterStatus,
+      skipped: d.skipped || [],
+    };
+  };
+  // 2026-08-22 课件知识点补漏（INV9 修复端）：AI 扩写/新增页 → 落库未确认 → 跳精修区审
+  const [covFixingLn, setCovFixingLn] = useState(0);
+  const doCoverageFix = async (it) => {
+    if (covFixingLn || typeof api?.pptCoverageFixV2 !== 'function') return;
+    setCovFixingLn(it.lessonNumber);
+    try {
+      const r = await api.pptCoverageFixV2({ notebookId, lessonNumber: it.lessonNumber });
+      if (!r?.success) { window.alert(`补漏失败：${r?.error || '未知'}`); return; }
+      const d = r.data || {};
+      if (d.nothingToFix) { setRefineTip(`第 ${it.lessonNumber} 节没有缺失的知识点，不需要补。`); return; }
+      await load();
+      const msg = `🧩 第 ${it.lessonNumber} 节补漏/对齐完成：扩写 ${(d.extended || []).length} 页、新增 ${(d.inserted || []).length} 页、改写 ${(d.rewritten || []).length} 页（考核/平台对齐课程级事实${(d.issuesBefore || []).length ? `，不符页 ${(d.issuesBefore || []).length} → ${(d.issuesAfter || []).length}` : ''}）（${(d.inserted || []).map((x) => `P${x.pageNumber}「${x.title}」`).join('、') || '无新增'}），缺口 ${(d.before || []).length} → ${(d.after || []).length}${d.shiftedImages ? `，页图已跟着改号 ${d.shiftedImages} 张` : ''}。${d.note ? 'AI 思路：' + d.note + ' ' : ''}本节已转为未确认——请在下方精修区逐页审「新增·补漏」角标页，改完确认；新页的配图到「批量配图」补缺。`;
+      goRefine(it, msg);
+    } finally { setCovFixingLn(0); }
+  };
+  const doFixLesson = async (it) => {
+    if (fixingLn || batchFix) return;
+    setFixingLn(it.lessonNumber);
+    try {
+      const rep = await fixOneLesson(it.lessonNumber);
+      setFixReport((prev) => [...prev.filter((x) => x.lessonNumber !== rep.lessonNumber), rep]);
+      await load();
+    } finally { setFixingLn(0); }
+  };
+  const doFixAll = async () => {
+    if (fixingLn || batchFix) return;
+    const targets = (data?.items || []).filter((it) => (it.findings || []).some((f) => f.fixable));
+    if (!targets.length) { window.alert('没有可自动修复的问题。'); return; }
+    if (!window.confirm(
+      `将对 ${targets.length} 节（第 ${targets.map((t) => t.lessonNumber).join('、')} 节）逐节执行 AI 修复：\n\n` +
+      '· 只修"可自动修"类问题（字数/引用/时长账/占位/口吻/平台名）\n' +
+      '· 修完每节自动重跑质检，最后给出修复报告\n' +
+      '· "需老师定"的问题不会被动，会在报告里单独列出\n\n' +
+      `预计 ${targets.length}-${targets.length * 2} 分钟。开始？`
+    )) return;
+    setFixReport([]);
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    for (let i = 0; i < targets.length; i++) {
+      setBatchFix({ current: i + 1, total: targets.length, lessonNumber: targets[i].lessonNumber });
+      let rep = await fixOneLesson(targets[i].lessonNumber);   // 单节失败不中断整批
+      // 2026-08-21 限流退避（9节实测第2/3节触发"短时请求过多"）：疑似限流错误等 60s 自动重试一次
+      if (rep.error && /请求过多|429|rate|traffic/i.test(rep.error)) {
+        setBatchFix({ current: i + 1, total: targets.length, lessonNumber: targets[i].lessonNumber, waiting: true });
+        await sleep(60000);
+        rep = await fixOneLesson(targets[i].lessonNumber);
+      }
+      setFixReport((prev) => [...prev, rep]);
+      if (i < targets.length - 1) await sleep(4000);   // 节间限流，别把 AI 服务打到保护
+    }
+    setBatchFix(null);
+    await load();
+  };
+  const doIgnore = async (it, f) => {
+    const r = await api.reviewIgnoreFindingV2({ notebookId, stage, lessonNumber: it.lessonNumber, code: f.code, detail: f.detail });
+    if (!r?.success) { window.alert(`忽略失败：${r?.error || '未知'}`); return; }
+    await load();
+  };
   useEffect(() => {
     if (typeof api?.getWorkspaceRootV2 !== 'function') return;
-    api.getWorkspaceRootV2().then((r) => { if (r?.success) setWsRoot(r.data.root); }).catch(() => {});
+    api.getWorkspaceRootV2().then((r) => { if (r?.success) { setWsRoot(r.data.root); setDbPath(r.data.dbPath || ''); } }).catch(() => {});
   }, [api]);
 
   /** 批量导出到工作目录（老师：每阶段测完要把真实内容下载下来审核） */
@@ -105,6 +200,10 @@ ${dir}
         );
       }
       load();
+      // 记完原因直接带老师去修（不满意≠只记账）
+      if (typeof onPreviewLesson === 'function') {
+        goRefine(item, `📝 已记录第 ${item.lessonNumber} 节的不满意原因，并已把它载入下方③精修区——直接在那里改，或用 AI 讨论修改。`);
+      }
     }
   };
 
@@ -150,8 +249,21 @@ ${dir}
           📁 文件存放位置：{wsRoot}（可点「存放位置」改到 D 盘等非系统盘）
         </div>
       ) : null}
+      {dbPath ? (
+        <div className="v2-hint" style={{ fontSize: 11, marginTop: 2, color: '#94a3b8' }}>
+          🗄 数据库：{dbPath}
+        </div>
+      ) : null}
       <div style={{ display: 'flex', gap: 8, margin: '8px 0', flexWrap: 'wrap' }}>
         <button className="v2-btn v2-btn-xs" onClick={load} disabled={loading}>{loading ? '质检中…' : '↻ 重新质检'}</button>
+        {autoFix ? (
+          <button className="v2-btn v2-btn-xs" style={{ background: '#166534', color: '#fff', fontWeight: 600 }}
+            disabled={loading || Boolean(batchFix) || Boolean(fixingLn) || !(data?.items || []).some((it) => (it.findings || []).some((f) => f.fixable))}
+            title="逐节把「可自动修」的问题全部修复（AI先修老师批），修完出报告"
+            onClick={doFixAll}>
+            {batchFix ? (batchFix.waiting ? `限流等待中 第${batchFix.lessonNumber}节（60秒后自动重试）…` : `修复中 第${batchFix.lessonNumber}节（${batchFix.current}/${batchFix.total}）…`) : '🔧 全部节AI修复'}
+          </button>
+        ) : null}
         <button className="v2-btn v2-btn-xs" onClick={doBatchExport} disabled={exporting || !items.length}>
           {exporting ? '正在导出…' : `📁 全部导出（${items.length} 份）`}
         </button>
@@ -172,8 +284,70 @@ ${r.data.root}`); }
         ) : null}
       </div>
 
+      {/* 2026-08-08 老师反馈：「批量模式审核完，没有进入下一个环节的按钮」。
+          语义：只确认 ✅ 通过的；⚠/❌ 跳过并列出（质量门槛不许被批量按钮无声绕过）。
+          确认后成品自动归档进课程库，并直接跳到下一环节。 */}
+      {typeof api?.confirmStageBatchV2 === 'function' && items.length ? (
+        <div style={{ margin: '4px 0 10px' }}>
+          {/* 2026-08-21 老师「点击不了全部确认」：全部已确认时按钮被禁用，但"进入下一环节"也绑在它上面
+              → 老师卡在原地。改为：全部已确认 → 按钮变"已全部确认 · 进入下一环节"，只做跳转。 */}
+          {!items.some((i) => i.status === 'ok' && !i.confirmed) && items.some((i) => i.confirmed) ? (
+            <button
+              className="v2-btn v2-btn-primary"
+              disabled={confirmingAll}
+              onClick={() => {
+                const NEXT = { schedule: 'design', design: 'ppt', ppt: 'lecture', lecture: 'quiz', quiz: 'homework', homework: 'video', video: 'report' };
+                const next = NEXT[stage];
+                if (next && typeof onGoNextStage === 'function') onGoNextStage(next, { confirmed: 0, skippedCount: 0 });
+                else window.alert('本环节已全部确认。请用页面右下角「下一阶段」按钮或顶部进度卡进入下一环节。');
+              }}
+            >
+              ✅ 已全部确认（{items.filter((i) => i.confirmed).length} 节）· 进入下一环节 →
+            </button>
+          ) : (
+          <button
+            className="v2-btn v2-btn-primary"
+            disabled={confirmingAll || !items.some((i) => i.status === 'ok' && !i.confirmed)}
+            onClick={async () => {
+              const okN = items.filter((i) => i.status === 'ok').length;
+              const badN = items.length - okN;
+              if (!window.confirm(
+                `将一键确认 ${okN} 节「✅通过」的${stageLabel}` + (badN ? `（${badN} 节 ⚠/❌ 不会确认，需单独处理）` : '') +
+                '。\n\n确认后：成品自动存入课程库对应文件夹，下一环节解锁并直接进入。\n继续？'
+              )) return;
+              setConfirmingAll(true);
+              try {
+                const r = await api.confirmStageBatchV2({ notebookId, stage });
+                if (!r?.success) { window.alert('批量确认失败：' + (r?.error || '未知')); return; }
+                const { confirmed, skipped = [], nextStage } = r.data;
+                await load();
+                if (nextStage && typeof onGoNextStage === 'function') {
+                  onGoNextStage(nextStage, { confirmed, skippedCount: skipped.length });
+                } else {
+                  window.alert(`已确认 ${confirmed} 节${skipped.length ? `，跳过 ${skipped.length} 节未通过质检的` : ''}。`);
+                }
+              } finally { setConfirmingAll(false); }
+            }}
+          >
+            {confirmingAll ? '⏳ 正在确认…'
+              : `✅ 全部确认（通过的 ${items.filter((i) => i.status === 'ok').length} 节）并进入下一环节 →`}
+          </button>
+          )}
+          {items.some((i) => i.status !== 'ok') ? (
+            <span className="v2-hint" style={{ marginLeft: 8, fontSize: 12, color: '#b45309' }}>
+              ⚠/❌ 的不会被批量确认——逐份查看修改后再确认
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* 2026-08-08 老师建议的复核动线：有问题的排前面——先处理 ❌/⚠ 这一小撮，
+          剩下 ✅ 的用"全部确认"批量放行，两条工作流互不干扰 */}
       <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-        {items.map((it) => {
+        {items.slice().sort((a, b) => {
+          const ORDER = { bad: 0, warn: 1, ok: 2 };
+          return (ORDER[a.status] ?? 3) - (ORDER[b.status] ?? 3) || (a.lessonNumber - b.lessonNumber);
+        }).map((it) => {
           const meta = STATUS_META[it.status] || STATUS_META.ok;
           const isOpen = expanded === it.lessonNumber;
           const wasRejected = rejectedSet.has(it.lessonNumber);
@@ -193,10 +367,27 @@ ${r.data.root}`); }
                   </button>
                 ) : null}
                 {typeof onPreviewLesson === 'function' ? (
-                  <button className="yk-mini-btn" onClick={() => onPreviewLesson(it)}>预览</button>
+                  <button className="yk-mini-btn" title="载入这一节到下方③精修区（可读、可改、可AI讨论修改）"
+                    onClick={() => goRefine(it, `👇 已把第 ${it.lessonNumber} 节载入下方③单节精修区——在那里阅读、手改或让 AI 改；改完保存→确认。`)}>预览/去修</button>
                 ) : null}
                 {typeof onExportLesson === 'function' ? (
                   <button className="yk-mini-btn" onClick={() => onExportLesson(it)}>导出</button>
+                ) : null}
+                {autoFix && (it.findings || []).some((f) => f.fixable) ? (
+                  <button className="yk-mini-btn" style={{ color: '#166534', fontWeight: 600 }}
+                    disabled={fixingLn === it.lessonNumber || Boolean(batchFix)}
+                    title="把本节全部「可自动修」的问题一次修完，修完自动重跑质检"
+                    onClick={() => doFixLesson(it)}>
+                    {fixingLn === it.lessonNumber ? '修复中…' : '🔧 AI修复'}
+                  </button>
+                ) : null}
+                {stage === 'ppt' && (it.findings || []).some((f) => f.code === 'INV9-coverage' || /^INV8-/.test(String(f.code))) && typeof api?.pptCoverageFixV2 === 'function' ? (
+                  <button className="yk-mini-btn" style={{ color: '#6D28D9', fontWeight: 600 }}
+                    disabled={covFixingLn === it.lessonNumber || Boolean(batchFix)}
+                    title="按缺失的知识点让 AI 扩写现有页或新增页（落库未确认），然后跳到精修区审"
+                    onClick={() => doCoverageFix(it)}>
+                    {covFixingLn === it.lessonNumber ? '补漏/对齐中…' : '🧩 AI 补漏/对齐'}
+                  </button>
                 ) : null}
                 <button className="yk-mini-btn" style={{ color: '#dc2626' }}
                   onClick={() => { setRejecting(it); setPickedReasons([]); setNote(''); setInstruction(''); }}>
@@ -207,8 +398,17 @@ ${r.data.root}`); }
               {isOpen && it.findings?.length ? (
                 <ul style={{ margin: 0, padding: '4px 10px 8px 34px', fontSize: 12 }}>
                   {it.findings.map((f, i) => (
-                    <li key={i} style={{ color: f.level === 'block' ? '#dc2626' : '#b45309' }}>
+                    <li key={i} style={{ color: f.level === 'block' ? '#dc2626' : '#b45309', marginBottom: 2 }}>
                       [{f.level === 'block' ? '必改' : '建议'}] {f.detail}
+                      {autoFix ? (
+                        <span style={{ marginLeft: 6, whiteSpace: 'nowrap' }}>
+                          <span style={{ fontSize: 11, padding: '0 4px', borderRadius: 3, background: f.fixable ? '#DCFCE7' : '#FEF3C7', color: f.fixable ? '#166534' : '#92400e' }}>
+                            {f.fixable ? '🔧可自动修' : '👤需老师定'}
+                          </span>
+                          <button className="yk-mini-btn" style={{ marginLeft: 4 }} title="判定这不是问题——本节此类问题不再报（进误报台账）"
+                            onClick={() => doIgnore(it, f)}>忽略</button>
+                        </span>
+                      ) : null}
                     </li>
                   ))}
                 </ul>
@@ -217,6 +417,34 @@ ${r.data.root}`); }
           );
         })}
       </ul>
+
+      {refineTip ? (
+        <div style={{ margin: '8px 0', padding: '8px 12px', background: '#EFF6FF', border: '1px solid #93C5FD', borderRadius: 6, fontSize: 13, color: '#1E3A8A' }}>
+          {refineTip}
+        </div>
+      ) : null}
+      {/* 2026-08-21 修复报告（兜底可追溯）：每节改了什么、问题数变化、剩余需老师拍板的 */}
+      {fixReport.length ? (
+        <div style={{ margin: '10px 0', padding: '10px 14px', background: '#F0FDF4', border: '1px solid #86EFAC', borderRadius: 6, fontSize: 13 }}>
+          <strong>🔧 AI 修复报告（{fixReport.length} 节）</strong>
+          <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+            {fixReport.map((r) => (
+              <li key={r.lessonNumber} style={{ marginBottom: 3 }}>
+                第{r.lessonNumber}节：
+                {r.error ? <span style={{ color: '#dc2626' }}>修复失败——{r.error}（原稿未动）</span>
+                  : r.nothingToFix ? '无可自动修问题'
+                  : <>问题 {r.before}→{r.after}{r.chars ? ` · 字数 ${r.chars}` : ''}{r.afterStatus === 'ok' ? ' · ✅已达标' : ''}</>}
+                {r.skipped?.length ? (
+                  <span style={{ color: '#92400e' }}>　👤需您拍板 {r.skipped.length} 条：{r.skipped.map((s) => s.detail?.slice(0, 24)).join('；')}</span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+          <p className="v2-hint" style={{ margin: '6px 0 0', fontSize: 12 }}>
+            修复后的节已置为「未确认」——抽查满意后用「全部确认」放行；不满意点该节「不满意」记录原因。
+          </p>
+        </div>
+      ) : null}
 
       {/* 不满意弹层：点选原因 + 可选带意见重生成 */}
       {rejecting ? (

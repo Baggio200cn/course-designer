@@ -14,9 +14,14 @@
  *   📝 文字预览 / ✏️ 编辑 / { } JSON
  */
 import React, { useState, useEffect } from 'react';
+import NumInput from './NumInput';   // 2026-08-06：统一数字输入（禁滚轮改值 / 无 stepper）
 import AssistantStatusAvatar from './AssistantStatusAvatar';
+// 2026-08-07：统一三段式分段标题（老师：「工作流很乱」）。
+//   ① 备料与批量 → ② 批量复核 → ③ 单节精修，顺序即工作流顺序。
+import { StageDivider } from './StageSection';
 import BatchLessonPanel from './BatchLessonPanel';   // 2026-08-05：教学设计批量（23 节压测）
-import BatchReviewPanel from './BatchReviewPanel';   // 2026-08-05：批量复核（系统标记+老师否决）
+import BatchReviewPanel from './BatchReviewPanel';
+import KnowledgeGraphPanel from './KnowledgeGraphPanel';   // 2026-08-22 二期：知识点清单（系统提议·老师过目）+ 覆盖矩阵   // 2026-08-05：批量复核（系统标记+老师否决）
 import ArtifactPanel from './ArtifactPanel';
 // v4.3.3 新版 · 预览全屏 + 排版升级（老师反馈）
 import { PreviewFullscreen, PreviewFullscreenToggle } from './PreviewFullscreen';
@@ -51,6 +56,11 @@ export default function DesignStage({
   onSwitchLesson,          // (artifactId) => void
   onNewLesson,             // () => void
   onBatchGenerateLesson,   // 2026-08-05：批量单节生成 (lesson) => Promise ok/error
+  // 2026-08-06：批量信息图设置（状态在 V2App，批量生成时读它）
+  batchInfographic = true,
+  batchInfographicLayout = 'grid_cards',
+  onChangeBatchInfographic,
+  onChangeBatchInfographicLayout,
   onRegenerateWithInstruction,  // 2026-08-05：(item, instruction) => void 带老师意见重生成
   onDeleteLesson,          // 2026-05-15 老师反馈 4.7：(artifactId, lessonLabel) => void
   onRestoreLesson,         // 2026-05-15 P2-4：(artifactId) => void
@@ -58,6 +68,7 @@ export default function DesignStage({
   courseTotalHours,        // 整门课总学时
   totalAccumulatedHours,   // 已确认节课累计学时
   totalDesignedHours,      // 2026-05-15 v4.1.4：已设计（含未确认）累计学时
+  onGoNextStage,           // 2026-08-08：(stageKey) => void 批量确认后直接进入下一环节
 }) {
   const design = designState.design || null;
   const [viewMode, setViewMode] = useState('text');  // text | edit | json
@@ -121,9 +132,14 @@ export default function DesignStage({
   const [infoOptions, setInfoOptions] = useState({ layouts: [], styles: [] });
   // Phase-9 C-2 修正：默认从 magazine_module 换成 design_overview（专为整门课设计）
   // 2026-05-16 v4.1.4 方案 B：默认风格从 design_overview 改成 magazine（统一杂志感皮肤）
-  const [selectedLayout, setSelectedLayout] = useState('design_overview');
-  const [selectedStyle, setSelectedStyle]   = useState('magazine');
+  // 2026-08-08 老师反馈：「单节精修模块还存在信息图的选择，批量模块已经锁定一个模式」。
+  //   版式全面收敛（与批量一致）：本节 = design_lesson_v5 五段法标准版（刘老师拍板），
+  //   整门课 = design_overview 总览；皮肤统一 professional。不再提供骨架×皮肤下拉。
+  const [selectedLayout, setSelectedLayout] = useState('design_lesson_v5');
+  const selectedStyle = 'professional';
   const [infographicBusy, setInfographicBusy] = useState(false);
+  // 2026-08-06：批量跑完后触发复核面板重新质检（老师反馈"跑完 5 节，复核还显示 0 节"）
+  const [reviewRefresh, setReviewRefresh] = useState(0);
   const [zoomedImage, setZoomedImage] = useState(null);  // 全屏放大查看的 artifact
   const [dirty, setDirty] = useState(false);             // 是否有未保存的修改
   // ── F9 修复（2026-08-04 老师反馈「课次超过两节，只能保存最后那 1 节」）────────────
@@ -216,6 +232,28 @@ export default function DesignStage({
   const finalInfo = infoArtifacts.find((a) => a.confirmed) || null;
   const latestInfo = finalInfo || infoArtifacts[0] || null;
   const safeImgSrc = (p) => (toLocalImgSrc ? toLocalImgSrc(p) : `local-img:///${encodeURIComponent(p || '')}`);
+
+  // 2026-08-06：**独立**算一份"本节信息图"，供全屏预览用。
+  //   不能复用上面的 latestInfo —— 它受 selectedLayout 影响，而 selectedLayout 默认是
+  //   design_overview（整门课视角），会把批量产出的"本节视角"图全过滤掉，
+  //   预览就会误报"本节没有信息图"。预览要的是"这一节导出 Word 时会嵌哪张"，
+  //   与老师当前在下拉里选了什么版式无关。
+  const currentLessonInfo = (() => {
+    const mine = allInfoArtifacts
+      .filter((a) => {
+        const c = a.content || {};
+        const vl = c.viewLevel || (c.layout === 'design_overview' ? 'course' : 'lesson');
+        if (vl !== 'lesson') return false;
+        if (c.sourceDesignArtifactId && designState.artifactId
+          && Number(c.sourceDesignArtifactId) === Number(designState.artifactId)) return true;
+        if (currentLessonNumber && Number(c.sourceLessonNumber) === currentLessonNumber) return true;
+        if (currentLessonTopic && String(c.sourceLessonTopic || '').trim() === currentLessonTopic) return true;
+        return false;
+      })
+      .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
+    // 与导出逻辑一致：优先老师标记的最终版，否则用最新一张
+    return mine.find((a) => a.confirmed) || mine[0] || null;
+  })();
 
   // 内联编辑用：双向更新 design 字段（标记 dirty）
   const updateField = (path, value) => {
@@ -348,17 +386,50 @@ export default function DesignStage({
     <section className="v2-stage-layout">
       <div className="v2-stage-center">
 
+        <StageDivider step={1} title="备料与批量" subtitle="一次把多节教学设计做完（含信息图）" />
         {/* ═══ 2026-08-05：批量生成（老师 23 节压测需求）═══ */}
         {typeof onBatchGenerateLesson === 'function' && _batchLessons.length >= 2 ? (
-          <BatchLessonPanel
+          <BatchLessonPanel notebookId={selectedNotebookId}
             stageLabel="教学设计"
             lessons={_batchLessons}
             generateOne={onBatchGenerateLesson}
             busy={busy}
             api={api}
+            onPreviewLesson={(l) => {
+              // 按节次找到该节的 design_doc，再走既有的按 artifactId 切换
+              const hit = arr(artifacts).find((a) => a.type === 'design_doc' && a.stage === 'design'
+                && Number(a?.metadata?.lessonNumber || a?.content?.lessonMeta?.lessonNumber) === Number(l.lessonNumber));
+              if (hit) onSwitchLesson?.(hit.id);
+            }}
+            /* 2026-08-06 老师：「我要跑的肯定是批量的合成完信息图的文件」→ 信息图设置放在批量面板里。
+               放这里而不是单节里的原因：36 节逐节设置等于没有批量。单节页仍可换版式覆盖个别节。 */
+            onBatchFinished={() => setReviewRefresh((x) => x + 1)}
+            settingsSlot={(
+              <div style={{ border: '1px solid #CBD5E1', borderRadius: 8, padding: '8px 10px', background: '#F8FAFC' }}>
+                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>📊 信息图（随批量一起产出）</div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 13 }}>
+                    <input type="checkbox" checked={!!batchInfographic}
+                      onChange={(e) => onChangeBatchInfographic?.(e.target.checked)} />
+                    每节自动生成
+                  </label>
+                  <select value={batchInfographicLayout || 'grid_cards'} disabled={!batchInfographic}
+                    onChange={(e) => onChangeBatchInfographicLayout?.(e.target.value)}
+                    style={{ fontSize: 13, padding: '4px 8px', borderRadius: 6, border: '1px solid #cfd8e3' }}>
+                    {arr(infoOptions.layouts).filter((o) => o.key !== 'design_overview').map((o) => (
+                      <option key={o.key} value={o.key}>{o.label || o.key}</option>
+                    ))}
+                  </select>
+                  <span style={{ fontSize: 12, color: '#64748B' }}>
+                    图失败不阻断本节，可在下方复核面板单独补
+                  </span>
+                </div>
+              </div>
+            )}
           />
         ) : null}
 
+        <StageDivider step={2} title="批量复核" subtitle="系统先标出哪几份要改，你只精读被标的" />
         {/* ═══ 2026-08-05：批量复核（老师「怎么知道哪份要改」）═══ */}
         {selectedNotebookId && arr(lessons).length >= 2 ? (
           <BatchReviewPanel
@@ -366,11 +437,25 @@ export default function DesignStage({
             stage="design"
             stageLabel="教学设计"
             api={api}
-            onPreviewLesson={(it) => { if (typeof onSwitchLesson === 'function') onSwitchLesson(it.artifactId); }}
+            onGoNextStage={onGoNextStage}
+            /* 2026-08-06 老师：「在哪里可以预览完整的文件，目前看不到」。
+               原来点"预览"只是切换下方的节次 tab，页面没有任何可见变化，老师以为没反应。
+               现在：切到该节 → 切到文字预览模式 → 直接弹全屏文档预览（含信息图），
+               这才是老师理解的"完整文件"。 */
+            onPreviewLesson={(it) => {
+              if (typeof onSwitchLesson === 'function' && it.artifactId) onSwitchLesson(it.artifactId);
+              setViewMode('text');
+              setPreviewFs(true);
+            }}
             onRegenerateWithInstruction={onRegenerateWithInstruction}
+            refreshToken={reviewRefresh}
           />
         ) : null}
 
+        {/* 2026-08-22 二期：知识点清单 —— 批量生成/复核之后、精修之前过目；确认后注入后续所有环节 */}
+        <KnowledgeGraphPanel api={api} notebookId={selectedNotebookId} busy={busy} />
+
+        <StageDivider step={3} title="单节精修" subtitle="切换节次、编辑正文与信息图、确认" />
         {/* ═══ Phase-9.5：节课导航 + 学时进度 ═══ */}
         <div className="v2-panel" style={{ background: '#f0f9ff', border: '1px solid #93c5fd' }}>
           <div className="v2-panel-head">
@@ -637,31 +722,31 @@ export default function DesignStage({
             </div>
             <div>
               <label className="v2-label">理论学时（0.5 步进）</label>
-              <input
-                type="number" step="0.5" min="0" max={totalLessonHours || 4}
+              <NumInput allowDecimal
+ max={totalLessonHours || 4}
                 value={lessonForm.theoryHours ?? 2}
-                onChange={(e) => {
-                  const v = Number(e.target.value) || 0;
+                onChange={(v) => {
+                  const n = Number(v) || 0;
                   // 自动让 practice = total - theory，保持总学时不变
-                  const newP = Math.max(0, totalLessonHours - v);
+                  const newP = Math.max(0, totalLessonHours - n);
                   setDesignState((prev) => ({
                     ...prev,
-                    lessonForm: { ...lessonForm, theoryHours: v, practiceHours: newP },
+                    lessonForm: { ...lessonForm, theoryHours: n, practiceHours: newP },
                   }));
                 }}
               />
             </div>
             <div>
               <label className="v2-label">实践学时（自动联动）</label>
-              <input
-                type="number" step="0.5" min="0" max={totalLessonHours || 4}
+              <NumInput allowDecimal
+ max={totalLessonHours || 4}
                 value={lessonForm.practiceHours ?? 2}
-                onChange={(e) => {
-                  const v = Number(e.target.value) || 0;
-                  const newT = Math.max(0, totalLessonHours - v);
+                onChange={(v) => {
+                  const n = Number(v) || 0;
+                  const newT = Math.max(0, totalLessonHours - n);
                   setDesignState((prev) => ({
                     ...prev,
-                    lessonForm: { ...lessonForm, practiceHours: v, theoryHours: newT },
+                    lessonForm: { ...lessonForm, practiceHours: n, theoryHours: newT },
                   }));
                 }}
               />
@@ -672,10 +757,9 @@ export default function DesignStage({
             </div>
             <div>
               <label className="v2-label">第几节（自动从进度表带）</label>
-              <input
-                type="number" min="1"
+              <NumInput
                 value={lessonForm.lessonNumber ?? 1}
-                onChange={(e) => updateLessonForm('lessonNumber', Number(e.target.value))}
+                onChange={(v) => updateLessonForm('lessonNumber', Number(v))}
               />
             </div>
           </div>
@@ -708,8 +792,9 @@ export default function DesignStage({
             <button className="v2-btn v2-btn-secondary" onClick={() => handleSaveDesign(designState)} disabled={!design}>
               保存
             </button>
+            {/* 2026-08-08 老师反馈：模块叫「教学课件」，不叫 PPT */}
             <button className="v2-btn v2-btn-secondary" onClick={handleConfirmDesign} disabled={!designState.artifactId}>
-              {designState.confirmed ? '✓ 已确认' : '确认（解锁 PPT）'}
+              {designState.confirmed ? '✓ 已确认' : '确认本节（解锁教学课件）'}
             </button>
             <button className="v2-btn v2-btn-secondary" onClick={handleExportDesignWord} disabled={!designState.artifactId}>
               📄 导出 Word
@@ -720,9 +805,6 @@ export default function DesignStage({
         {/* ── 信息图生成面板（AI 调用，30 种组合可选）── */}
         {/* Phase-9.5 升级：布局分两组——「📚 整门课视角」(design_overview) 用聚合数据，「📖 本节视角」(其他 6 种) 用当前节课数据 */}
         {(() => {
-          // 布局分组：design_overview 为整门课视角，其他为本节视角
-          const courseLevelLayouts = arr(infoOptions.layouts).filter((l) => l.key === 'design_overview');
-          const lessonLevelLayouts = arr(infoOptions.layouts).filter((l) => l.key !== 'design_overview');
           const isCourseLevel = selectedLayout === 'design_overview';
           const lessonsCount = arr(lessons).length;
           const hasCurrentLesson = !!design;
@@ -733,12 +815,9 @@ export default function DesignStage({
         <div className="v2-panel">
           <div className="v2-panel-head">
             <h3>📊 教学设计信息图（AI 生成）</h3>
-            <span className="v2-hint">
-              {infoOptions.layouts.length} 种骨架 × {infoOptions.styles.length} 种皮肤
-              <span style={{ marginLeft: 8, color: '#64748b' }}>
-                💡 骨架决定结构（卡片 / 思维导图 / 杂志 / 逻辑闭环），皮肤决定视觉气质（专业正式 / 杂志感）
-              </span>
-            </span>
+            {/* 2026-08-08 收敛（老师反馈：单节还有选择，批量已锁定一个模式）：
+                版式不再可选——本节=五段法标准版，整门课=总览，皮肤统一专业正式，与批量完全一致 */}
+            <span className="v2-hint">版式已统一：本节 = 五段法标准版 · 整门课 = 课程总览（与批量生成同款）</span>
           </div>
 
           {/* 视角提示卡 */}
@@ -776,41 +855,23 @@ export default function DesignStage({
             )}
           </div>
 
-          <div className="v2-grid-two">
-            <div>
-              <label className="v2-label">
-                骨架（结构）
-                <span className="v2-label-hint">📚 整门课 / 📖 本节 两类</span>
-              </label>
-              <select value={selectedLayout} onChange={(e) => setSelectedLayout(e.target.value)}>
-                {courseLevelLayouts.length ? (
-                  <optgroup label="📚 整门课视角（基于全部节课聚合）">
-                    {courseLevelLayouts.map((l) => (
-                      <option key={l.key} value={l.key}>{l.label}</option>
-                    ))}
-                  </optgroup>
-                ) : null}
-                {lessonLevelLayouts.length ? (
-                  <optgroup label="📖 本节视角（基于当前选中节课）">
-                    {lessonLevelLayouts.map((l) => (
-                      <option key={l.key} value={l.key}>{l.label}</option>
-                    ))}
-                  </optgroup>
-                ) : null}
-              </select>
-            </div>
-            <div>
-              <label className="v2-label">
-                皮肤（视觉气质）
-                <span className="v2-label-hint">同一骨架可换不同皮肤</span>
-              </label>
-              <select value={selectedStyle} onChange={(e) => setSelectedStyle(e.target.value)}>
-                {infoOptions.styles.map((s) => (
-                  <option key={s.key} value={s.key}>{s.label}</option>
-                ))}
-                </select>
-              </div>
-            </div>
+          {/* 只保留"本节 / 整门课"两个视角切换，版式与皮肤已锁定（与批量一致） */}
+          <div style={{ display: 'flex', gap: 8, marginBottom: 4 }}>
+            <button
+              type="button"
+              className={`v2-btn v2-btn-xs ${!isCourseLevel ? 'v2-btn-primary' : ''}`}
+              onClick={() => setSelectedLayout('design_lesson_v5')}
+            >
+              📖 本节 · 五段法标准版
+            </button>
+            <button
+              type="button"
+              className={`v2-btn v2-btn-xs ${isCourseLevel ? 'v2-btn-primary' : ''}`}
+              onClick={() => setSelectedLayout('design_overview')}
+            >
+              📚 整门课 · 课程总览
+            </button>
+          </div>
             <div className="v2-inline-actions v2-field-top-gap">
               <button
                 className="v2-btn v2-btn-primary"
@@ -1118,6 +1179,21 @@ export default function DesignStage({
           onClose={() => setPreviewFs(false)}
         >
           <DesignTextView design={design} />
+          {/* 2026-08-06：全屏预览必须含信息图。导出的 Word 是"文档+图"，
+              预览若只有文字，老师看到的和最终成品不是一回事，等于没预览。 */}
+          {currentLessonInfo?.storagePath ? (
+            <div style={{ marginTop: 20, borderTop: '1px solid #e2e8f0', paddingTop: 16 }}>
+              <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 8, color: '#334155' }}>
+                📊 本节信息图{currentLessonInfo.confirmed ? '（已标记最终版）' : '（未标记最终版）'}
+              </div>
+              <img src={safeImgSrc(currentLessonInfo.storagePath)} alt="教学设计信息图"
+                style={{ maxWidth: '100%', border: '1px solid #e2e8f0', borderRadius: 8 }} />
+            </div>
+          ) : (
+            <div style={{ marginTop: 20, padding: '10px 12px', background: '#FFF7ED', border: '1px solid #FDBA74', borderRadius: 8, fontSize: 13, color: '#9A3412' }}>
+              ⚠ 本节没有信息图 —— 导出的 Word 里也不会有图。可在下方信息图面板单独补生成。
+            </div>
+          )}
         </PreviewFullscreen>
       )}
     </section>

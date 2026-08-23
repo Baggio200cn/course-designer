@@ -18,6 +18,7 @@
 | **`.claude-memory/MEMORY.md`** | 跨会话长期记忆：用户偏好、项目背景、商业目标 | ❌ 单次会话信息 |
 | **`reports/`** | 开发期产物：调研、技术选型、实验报告、一次性脚本 | ❌ 老师/用户面向的文档 |
 | **`scripts/`** | 开发脚本：verify-*.js、e2e-*.js、build 工具 | ❌ 文档（除内联注释）|
+| **`scripts/deploy/`** | 服务器部署资产：install-server.sh、fontconfig 字体别名、deploy.sh（W3） | ❌ 业务代码、密钥/证书 |
 | **`prompts/`** | AI Prompt 模板（.md 格式）| ❌ 通用文档 |
 | **`src/`** | 生产代码 | ❌ 文档（除代码注释）|
 | **`dist/`** | 构建产物 + 老师面向交付物（安装包、电子杂志、使用指南）| 📌 注意：构建+交付混合区 |

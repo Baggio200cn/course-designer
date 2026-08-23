@@ -904,6 +904,25 @@ function getPptPageTaskId(notebookId, pageId) {
   return `${notebookId}-ppt-${pageId}`;
 }
 
+/**
+ * 2026-08-11 老师反馈「页面里同一句话出现两次」根治（单一实现，渲染端共用）：
+ *   页头已渲染 subtitle 的版式里，正文 lead 走 `summary || subtitle` 兜底链——
+ *   summary 为空或与 subtitle 同句时，同一句话被画两遍。
+ *   规则：summary 只在**相对 subtitle 有实质增量**时保留；相同/互为包含（无视标点空白）→ 清空。
+ *   渲染端拿到清洗后的页对象：subtitle 归页头，正文没有增量就干脆不画，绝不复读。
+ */
+function dedupePageLead(page) {
+  if (!page || typeof page !== 'object') return page;
+  const norm = (s) => String(s || '').replace(/[\s·•\-—|，,。.:：;；()（）…]/g, '');
+  const sub = norm(page.subtitle);
+  const sum = norm(page.summary);
+  if (!sum) return { ...page, summary: '' };
+  if (sub && (sum === sub || sub.includes(sum) || sum.includes(sub))) {
+    return { ...page, summary: '' };
+  }
+  return page;
+}
+
 module.exports = {
   JIMENG_URL,
   PEXO_URL,
@@ -918,5 +937,6 @@ module.exports = {
   buildPptPagesFromLecture,
   normalizeLectureModules,
   getPptPageTaskId,
+  dedupePageLead,
   videoPrompt
 };

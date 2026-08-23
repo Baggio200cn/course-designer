@@ -438,6 +438,16 @@ function register(ipcMain, getDeps) {
             // 2026-05-16 v4.1.4 P1 完整：记录走的哪条渲染路径，便于审计与定位翻车
             renderingPath,                   // 'template' | 'legacy-ai-html'
           },
+          // 2026-08-06：节次同时写进 metadata。全项目其它产物都用 metadata.lessonNumber
+          //   标节次，只有信息图写在 content.sourceLessonNumber —— 字段名不统一，
+          //   导致批量导出 `find(a => a.metadata.lessonNumber === n)` 永远落空，
+          //   36 份教学设计 Word 一张信息图都嵌不进去。这里对齐命名（content 那份保留，兼容老数据）。
+          metadata: {
+            lessonNumber: sourceLessonNumber,
+            viewLevel,
+            layout,
+            visualStyle,
+          },
           format: 'png',
           status: 'generated',
           confirmed: false,
@@ -577,6 +587,33 @@ function register(ipcMain, getDeps) {
         styles: InfographicCardService.getStyles()
       }
     };
+  });
+
+  // ── 参考图落盘（2026-08-10 图生图接入，老师批准）──────────────────────────
+  //   配图风格参考的 imageBase64 不持久化（重启即丢），图生图需要原件常驻。
+  //   上传/确认时把图片存到工作目录 _参考图/，externalReferences 只带小小的 imageFilePath。
+  ipcMain.handle('images:saveRefImage', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      const b64 = String(payload.imageBase64 || '');
+      if (!b64) return { success: false, error: 'imageBase64 为空' };
+      const format = /^(png|jpe?g|webp)$/i.test(String(payload.format || '')) ? String(payload.format).toLowerCase() : 'png';
+      let outputDir;
+      try {
+        const ws = require('../services/workspace-dir.service');
+        outputDir = path.join(ws.getRoot(db), '_参考图');
+      } catch (_) {
+        const { app } = require('electron');
+        outputDir = path.join(app.getPath('userData'), 'reference-images');
+      }
+      fs.mkdirSync(outputDir, { recursive: true });
+      const safeName = String(payload.filename || 'ref').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60);
+      const filePath = path.join(outputDir, `${Date.now()}-${safeName}.${format === 'jpeg' ? 'jpg' : format}`);
+      fs.writeFileSync(filePath, Buffer.from(b64, 'base64'));
+      return { success: true, data: { filePath } };
+    } catch (error) {
+      return { success: false, error: error.message };
+    }
   });
 
   // ── 图片版本管理 ───────────────────────────────────────────────────────────

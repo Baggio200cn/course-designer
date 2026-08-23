@@ -41,6 +41,17 @@ function attachPptPageImages(db, notebookId, pages, lessonNumber = 0) {
   }
   if (!imgs.length) return list;
 
+  // 2026-08-08 修「第2节没配图却顶着第1节的图」：图的节次除 content.lessonNumber 外，
+  //   还可由 parentArtifactId → ppt_outline.metadata.lessonNumber 反查——确认路径曾把
+  //   content.lessonNumber 抹掉（写侧已修），历史数据靠这条反查自愈，老师不用重新配图。
+  const parentLn = new Map();
+  try {
+    (db.listArtifacts({ notebookId, type: 'ppt_outline', stage: 'ppt' }) || []).forEach((o) => {
+      const oln = Number(o && o.metadata && o.metadata.lessonNumber) || 0;
+      if (o && o.id && oln) parentLn.set(Number(o.id), oln);
+    });
+  } catch { /* 反查失败退回 content 字段 */ }
+
   const byPageId = new Map();
   const byLnPage = new Map();
   const byPage = new Map();
@@ -50,16 +61,17 @@ function attachPptPageImages(db, notebookId, pages, lessonNumber = 0) {
     const imagePath = String(c.imagePath || '').trim();
     const imageUrl = String(c.imageUrl || '').trim();
     if (!imagePath && !imageUrl) continue;
+    const imgLn = Number(c.lessonNumber) || parentLn.get(Number(a.parentArtifactId)) || 0;
     const rec = {
       imagePath,
       imageUrl,
       cutoutMode: Boolean(c.cutoutMode),
       cutoutImagePath: String(c.cutoutImagePath || '').trim(),
+      _ln: imgLn,
     };
     if (c.pageId) byPageId.set(String(c.pageId), rec);
-    const ln = Number(c.lessonNumber) || 0;
     const pn = Number(c.pageNumber) || 0;
-    if (ln && pn) byLnPage.set(ln + ':' + pn, rec);
+    if (imgLn && pn) byLnPage.set(imgLn + ':' + pn, rec);
     if (pn && !byPage.has(pn)) byPage.set(pn, rec);
   }
 
@@ -70,8 +82,12 @@ function attachPptPageImages(db, notebookId, pages, lessonNumber = 0) {
     const pn = Number(p && p.pageNumber) || 0;
     // 1) per-lesson 主匹配（id 跨节会撞，节次+页号才唯一）
     let rec = (ln && pn) ? byLnPage.get(ln + ':' + pn) : null;
-    // 2) 节内 pageId 兜底（单节，或图未带 lessonNumber）
-    if (!rec) rec = byPageId.get(String(p && p.id));
+    // 2) 节内 pageId 兜底——⚠ 必须节次不冲突才认（页 id 每节都从 ppt-page-1 起，
+    //    无条件兜底就是"第2节顶着第1节的图"的直接凶手）
+    if (!rec) {
+      const cand = byPageId.get(String(p && p.id));
+      if (cand && (!ln || !cand._ln || cand._ln === ln)) rec = cand;
+    }
     // 3) 仅页号兜底（单节旧数据，全局无节次时）
     if (!rec && !ln && pn) rec = byPage.get(pn);
     if (!rec) return p;

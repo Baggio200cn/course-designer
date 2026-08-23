@@ -32,6 +32,8 @@ const path = require('path');
 
 const PROMPT_DIR = path.join(__dirname, '../../../prompts');
 
+const { computeNarrationBudget, renderBudgetBlock } = require('../services/lecture-budget.service');
+
 function loadPrompt(name) {
   return fs.readFileSync(path.join(PROMPT_DIR, `${name}.md`), 'utf8').trim();
 }
@@ -199,6 +201,20 @@ async function generateLectureFromPpt(params = {}) {
   const pptListBlock = _serializePptPagesForPrompt(pptPages);
   const designBlock = _serializeDesignDigest(designContent, lessonMeta);
 
+  // ══════════════════════════════════════════════════════════════════════
+  // 2026-08-06：讲稿字数由**教学设计的环节时长**推导，不再由 PPT 页数或全局常数决定。
+  //   审计发现此前有三套互不相干的规则同时存在：
+  //     · 本文件 totalHours * 1250        （按学时的常数）
+  //     · prompts/lecture-from-ppt.md 每页 120-250 字（按 PPT 页数）
+  //     · quality.js 2200-3000 字/学时     （又一个常数）
+  //   三套都不看"这节课老师到底要讲多少分钟"。详见 lecture-budget.service.js 顶部注释。
+  // ══════════════════════════════════════════════════════════════════════
+  const _budget = computeNarrationBudget(designContent, {
+    speakingRate: Number(params.speakingRate) || Number(courseContext.speakingRate) || undefined,
+    lessonMinutes: Number(lessonMeta?.totalMinutes) || undefined,
+  });
+  const budgetBlock = renderBudgetBlock(_budget);
+
   const ctxLines = [];
   if (courseContext.softwareTools) ctxLines.push(`软件工具：${courseContext.softwareTools}`);
   if (courseContext.jobTargets) ctxLines.push(`岗位：${courseContext.jobTargets}`);
@@ -226,6 +242,7 @@ async function generateLectureFromPpt(params = {}) {
     `- 学时：${totalHours} 节`,
     ctxLines.length ? `- 上下文：${ctxLines.join(' | ')}` : '',
     '',
+    budgetBlock,
     designBlock ? `## 教学设计完整内容（讲稿章节必须按 5 段法 phases 组织）\n${designBlock}` : '',
     referenceBlock,
     styleRubricText ? `## 老师风格 Rubric（口播语气参考）\n${String(styleRubricText).slice(0, 1500)}` : '',
@@ -236,7 +253,9 @@ async function generateLectureFromPpt(params = {}) {
     `## 输出要求`,
     `1. 严格按 5 段法（启-导入 / 授-讲授 / 创-实操 / 展-反馈 / 拓-总结）组织讲稿章节`,
     `2. 每章节含「教师讲述」（连续口播 400-1500 字）+「课堂动作附栏」（教师/学生动作列表）`,
-    `3. 总字数 ≥ ${Math.max(1500, totalHours * 1250)} 字，教师讲述合计 ≥ ${Math.max(1000, totalHours * 900)} 字`,
+    _budget.ok
+      ? `3. **总字数目标 ${_budget.target} 字（区间 ${_budget.min}–${_budget.max}）** —— 依据上方字数预算，按环节分配，不足不许灌水`
+      : `3. 教学设计未填各环节时长，无法精确定字数；请按内容深度写足，不要灌水（下限 ${Math.max(1000, totalHours * 900)} 字）`,
     `4. PPT 在合适位置引用（"这时切到 PPT 第 X 页"），不要逐页解说`,
     `5. URL/上传文件/自由提示词内容必须真正引用，不能空喊`,
     `6. 思政元素自然嵌入 1-2 处`,
@@ -249,6 +268,7 @@ async function generateLectureFromPpt(params = {}) {
     `- 学时：${totalHours}`,
     ctxLines.length ? `- 上下文：${ctxLines.join(' | ')}` : '',
     '',
+    budgetBlock,
     designBlock ? `## 教学设计上下文（节课目标 / 重难点 / 5 段法节奏）\n${designBlock}` : '',
     '',
     styleRubricText ? `## 老师风格 Rubric（口播语气参考）\n${String(styleRubricText).slice(0, 1500)}` : '',
@@ -378,8 +398,152 @@ function selfCheck() {
   return checks;
 }
 
+
+/**
+ * generateLectureByPhase — 按教学环节分段生成逐字稿（2026-08-06 新增）
+ *
+ * 为什么不再一次生成整节：
+ *   ① 量：2 学时理论课口播近 60 分钟 → 12000+ 字，单次调用会被 max_tokens 截断；
+ *   ② 质：一次要写 12000 字时模型会摊薄注意力，每段都写得浅——
+ *      这正是老师说的"拼凑感"。分段后每次只写 1000–5000 字，能写实。
+ *   ③ 依据：每个环节该讲的教材内容不同，分段才能**按环节检索教材原文**。
+ *
+ * 反拼凑三件套：
+ *   · 字数来自该环节时长（lecture-budget.service），不是常数、不是 PPT 页数
+ *   · 内容来自按环节检索的教材原文（textbook-retrieval.service），并要求标注出处
+ *   · 单环节失败不拖垮整节（记进 failures，其余环节照常产出）
+ *
+ * @returns {Promise<{script, phases, budget, failures, textbookUsed, error?}>}
+ */
+async function generateLectureByPhase(params = {}) {
+  const {
+    aiClient,
+    designContent = null,
+    lessonMeta = {},
+    courseName = '课程',
+    pptPages = [],
+    courseMaterials = [],
+    speakingRate,
+    styleRubricText = '',
+    teacherInstruction = '',
+  } = params;
+
+  if (!aiClient || typeof aiClient.chat !== 'function') {
+    throw new Error('未提供有效的 AI 客户端（本模式需要 chat 方法）');
+  }
+  const budget = computeNarrationBudget(designContent, { speakingRate });
+  if (!budget.ok) {
+    return { script: '', phases: [], budget, failures: [], textbookUsed: false, error: budget.reason };
+  }
+
+  const systemPrompt = loadPrompt('lecture-phase');
+  // ══ 2026-08-07 单位声明注入（刘老师：「在源头设定单位换算规则，不然 AI 后面自己都乱了」）══
+  //   老师选了学校预设后，notebook 上带 termsPerYear/weeksPerTerm/sessionsPerWeek 等字段；
+  //   把它们渲染成统一口径块放进 prompt 靠前位置。没选预设 → 块内明示「缺什么、禁止自行假设」。
+  let _unitBlock = '';
+  try {
+    const { renderUnitBlock } = require('../services/unit-system.service');
+    _unitBlock = renderUnitBlock({ units: params.units || {}, content: params.contentLevels || null });
+  } catch (e) { /* 单位声明缺失不阻断讲稿生成 */ }
+  const retrieval = require('../services/textbook-retrieval.service');
+  const lm = Object.assign({}, (designContent && designContent.lessonMeta) || {}, lessonMeta);
+  const keyPoints = (designContent && designContent.keyPoints) || [];
+  const difficulties = (designContent && designContent.difficulties) || [];
+  const phaseDefs = (designContent && designContent.inClass && designContent.inClass.phases) || [];
+
+  const NL = String.fromCharCode(10);
+  const out = [];
+  const phases = [];
+  const failures = [];
+  let textbookUsed = false;
+  let prevTail = '';
+
+  for (const b of budget.breakdown) {
+    // 找回该环节在教学设计里的完整定义（教师动作 / 学生动作 / 方法）
+    const def = phaseDefs.find((p) => String((p && (p.phase || p.name)) || '').trim() === b.phase) || {};
+
+    // 按**本环节**检索教材原文——不同环节要用的原文不一样
+    const hit = retrieval.retrieveForLesson(courseMaterials, {
+      topic: lm.topic || '',
+      keyPoints,
+      difficulties,
+      phaseName: b.phase,
+    }, { maxChars: Math.max(1200, Math.min(3000, b.chars)) });
+    if (hit.ok) textbookUsed = true;
+
+    const lines = [];
+    if (teacherInstruction) {
+      lines.push('## ⚠ 老师对上一版的修改要求（最高优先级，必须满足）', teacherInstruction, '');
+    }
+    if (_unitBlock) lines.push(_unitBlock, '');
+    lines.push('## 本节信息');
+    lines.push('- 课程：' + courseName);
+    lines.push('- 第 ' + (lm.lessonNumber || '?') + ' 节：' + (lm.topic || ''));
+    if (keyPoints.length) lines.push('- 重点：' + keyPoints.join('；'));
+    if (difficulties.length) lines.push('- 难点：' + difficulties.join('；'));
+    lines.push('');
+    lines.push('## 本环节的字数约束（硬约束）');
+    lines.push('- 环节：' + b.phase + '（' + b.minutes + ' 分钟）');
+    lines.push('- 教师主讲占比 ' + b.ratio + ' → **口播 ' + b.talkMinutes + ' 分钟**（' + b.why + '）');
+    lines.push('- **目标字数 ' + b.chars + ' 字**（可接受 '
+      + Math.round(b.chars * 0.85) + ' – ' + Math.round(b.chars * 1.15) + '）');
+    lines.push('');
+    lines.push('## 本环节在教学设计里的安排');
+    if (def.teacherActions) lines.push('- 教师活动：' + [].concat(def.teacherActions).join('；'));
+    if (def.studentActions) lines.push('- 学生活动：' + [].concat(def.studentActions).join('；'));
+    if (def.method) lines.push('- 教学方法：' + def.method);
+    lines.push('');
+    lines.push(hit.ok
+      ? retrieval.renderTextbookBlock(hit, { phaseName: b.phase })
+      : '（本环节没有检索到教材原文，按 system prompt 第 2 条处理）');
+    lines.push('');
+    if (pptPages.length) {
+      lines.push('## 可引用的 PPT 页（在合适处写"切到 PPT 第 X 页"）');
+      lines.push(_serializePptPagesForPrompt(pptPages).slice(0, 2000));
+      lines.push('');
+    }
+    lines.push(prevTail
+      ? '## 上一环节结尾（你要自然接上）' + NL + '…' + prevTail.slice(-200)
+      : '（这是本节第一个环节，需要开场）');
+    if (styleRubricText) {
+      lines.push('', '## 老师口播风格参考', String(styleRubricText).slice(0, 800));
+    }
+    const userPrompt = lines.join(NL);
+
+    try {
+      const text = String(await aiClient.chat({
+        systemPrompt,
+        userPrompt,
+        temperature: 0.5,
+        // 目标字数 × 1.6 换算 token 并留余量；单环节封顶 8000，避免一段吃掉整个额度
+        maxTokens: Math.min(8000, Math.max(1500, Math.round(b.chars * 1.6))),
+      }) || '').trim();
+      if (!text) throw new Error('返回为空');
+      out.push(text);
+      prevTail = text;
+      phases.push({
+        phase: b.phase,
+        minutes: b.minutes,
+        targetChars: b.chars,
+        actualChars: text.replace(/\s/g, '').length,
+        textbookPassages: hit.ok ? hit.passages.length : 0,
+      });
+    } catch (e) {
+      failures.push({ phase: b.phase, error: e.message });
+      // 失败环节留占位：老师要一眼看出缺哪段，而不是拿到一份"看起来完整实则少一段"的稿子
+      out.push('### ' + b.phase + '（' + b.minutes + ' 分钟）' + NL + NL
+        + '〔本环节生成失败：' + e.message + '。请单独重试。〕');
+      phases.push({ phase: b.phase, minutes: b.minutes, targetChars: b.chars, actualChars: 0, failed: true });
+    }
+  }
+
+  return { script: out.join(NL + NL), phases, budget, failures, textbookUsed };
+}
+
+
 module.exports = {
   generateLectureFromPpt,
+  generateLectureByPhase,
   parseSlideSegments,
   checkPptCoverage,
   selfCheck,

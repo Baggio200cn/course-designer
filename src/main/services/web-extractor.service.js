@@ -504,7 +504,27 @@ async function defuddleExtract(html, url) {
  *   error?: string,
  * }>}
  */
+/**
+ * 2026-08-10 老师实测（epub 链接清单抓 osnews 失败）：链接本身是活的（301→200 正文在），
+ *   同机 electron 复现抓取成功——失败是国内连 Cloudflare 站的瞬时网络波动。
+ *   Loop 自愈：瞬时类失败（超时/渲染失败/内容过少）自动重试 1 次再判死，
+ *   仍失败时文案明说"多半是网络波动，稍后再点一次"。所有调用方（H13 单一入口）自动受益。
+ */
 async function extractFromUrl(url, options = {}) {
+  const first = await _extractFromUrlOnce(url, options);
+  if (first.success || options._noRetry) return first;
+  const transient = ['timeout', 'render_error', 'content_too_short'].includes(String(first.errorKind || ''));
+  if (!transient) return first;
+  console.log(`[web-extractor] 瞬时失败（${first.errorKind}），2 秒后自动重试一次：${url}`);
+  await new Promise((r) => setTimeout(r, 2000));
+  const second = await _extractFromUrlOnce(url, options);
+  if (!second.success) {
+    second.error = `已自动重试 1 次仍失败。${String(second.error || '')}\n提示：这类失败多半是网络瞬时波动（尤其国外网站）——稍等片刻再点一次「抓取」，通常就能成功。`;
+  }
+  return second;
+}
+
+async function _extractFromUrlOnce(url, options = {}) {
   const target = String(url || '').trim();
   if (!/^https?:\/\//i.test(target)) {
     return { success: false, error: '请输入完整 URL（以 http:// 或 https:// 开头）' };

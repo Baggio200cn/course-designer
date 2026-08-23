@@ -11,6 +11,7 @@
  */
 
 const fs = require('fs');
+const { writeFileSafe } = require('./write-safe');   // 2026-08-22 目标被 Word 占用时自动改名另存
 const path = require('path');
 const { BrowserWindow } = require('electron');
 const {
@@ -233,6 +234,59 @@ async function exportReportWord({ report, outputPath }) {
     }
   });
 
+  // ══ 2026-08-21 报告 2.0：特色与反思 + 课程成果档案（矩阵完成度 / 各环节指标 / 附录清单）══
+  const fr = report.featuresAndReflection || {};
+  if (arr(fr.highlights).length || arr(fr.methodology).length || fr.frameworkNarrative) {
+    children.push(p('十、特色与反思', FONT.sectionTitle));
+    if (fr.frameworkNarrative) children.push(p(fr.frameworkNarrative, FONT.body));
+    if (arr(fr.highlights).length) { children.push(p('特色亮点', FONT.subTitle)); arr(fr.highlights).forEach((x, i) => children.push(p(`  ${i + 1}. ${x}`, FONT.body))); }
+    if (arr(fr.evidence).length) { children.push(p('可验证证据', FONT.subTitle)); arr(fr.evidence).forEach((x) => children.push(p(`  • ${x}`, FONT.body))); }
+    if (arr(fr.methodology).length) { children.push(p('课程开发方法论', FONT.subTitle)); arr(fr.methodology).forEach((x) => children.push(p(`  • ${x}`, FONT.body))); }
+  }
+  const dz = report.dossier || null;
+  if (dz) {
+    const ss = dz.stageStats || {};
+    const comp = dz.completeness || {};
+    children.push(p('十一、课程成果档案（系统自动汇编 · 真实指标）', FONT.sectionTitle));
+    children.push(p(`产物矩阵：${arr(dz.lessons).length} 节 × ${arr(dz.matrix?.stages).length} 类 = ${comp.total || 0} 格；已生成 ${comp.generated || 0}，已确认 ${comp.confirmed || 0}，质检通过 ${comp.reviewOk || 0}。`, FONT.body));
+    const statLines = [
+      `教学课件：${ss.ppt?.lessons || 0} 节 · ${ss.ppt?.pages || 0} 页 · 配图 ${ss.ppt?.imagePages || 0} 页（${ss.ppt?.imageRate || 0}%）`,
+      `课堂讲稿：${ss.lecture?.lessons || 0} 节 · 口播合计 ${ss.lecture?.narrationCharsTotal || 0} 字 · 逐页对齐课件 ${ss.lecture?.pageAlignedLessons || 0} 节 · 素材引用锚点 ${ss.lecture?.citations || 0} 处`,
+      `在线测验：${ss.quiz?.lessons || 0} 节 · ${ss.quiz?.questions || 0} 题；课后作业：${ss.homework?.lessons || 0} 节 · ${ss.homework?.tasks || 0} 项 · ${ss.homework?.minutesTotal || 0} 分钟`,
+      `微课视频：${ss.video?.lessons || 0} 节 · ${ss.video?.shots || 0} 分镜 · 均 ${ss.video?.durationAvg || 0} 秒`,
+      `本体体检：检查 ${dz.quality?.ontology?.checked || 0} 份，hard ${dz.quality?.ontology?.hard || 0} / soft ${dz.quality?.ontology?.soft || 0}`,
+    ];
+    statLines.forEach((l) => children.push(p(`  • ${l}`, FONT.body)));
+    // 血缘矩阵（文字表）
+    children.push(p('课程血缘矩阵（节 × 产物；✓已确认 ○已生成 —缺失）', FONT.subTitle));
+    const st = arr(dz.matrix?.stages);
+    children.push(p(`  节次 | ${st.map((s) => s.title).join(' | ')}`, FONT.body));
+    arr(dz.matrix?.rows).forEach((r) => {
+      const cells = st.map((s) => { const c = r.cells?.[s.stage]; return !c || c.state === 'missing' ? '—' : (c.state === 'confirmed' ? '✓' : '○'); });
+      children.push(p(`  第${r.lessonNumber}节 ${r.topic} | ${cells.join(' | ')}`, FONT.body));
+    });
+    // 2026-08-22 二期：知识图谱与覆盖矩阵（文字版）
+    if (dz.knowledge) {
+      const kn = dz.knowledge; const cs = kn.coverage?.stats || {}; const kst = arr(kn.coverage?.stages);
+      children.push(p('知识图谱与覆盖矩阵', FONT.subTitle));
+      children.push(p(`  知识点 ${kn.stats?.nodes || 0} 个（老师已确认 ${kn.stats?.confirmed || 0}）· 术语表已确认 ${kn.glossary?.confirmed || 0} 条 · 前置关系 ${kn.prereqEdges || 0} 条；五类产物全覆盖 ${cs.fullyCovered || 0} / ${cs.kpTotal || 0}，有缺口 ${cs.gaps || 0}（${kst.map((s) => `${s.title} ${cs.covered?.[s.key]?.hit || 0}/${cs.covered?.[s.key]?.applicable || 0}`).join('、')}）`, FONT.body));
+      arr(kn.chain).forEach((l) => children.push(p(`  第${l.lessonNumber}节 ${l.title}：${arr(l.kps).join('；')}`, FONT.body)));
+      arr(kn.coverage?.gaps).slice(0, 20).forEach((g) => children.push(p(`  缺口 · 第${g.lessonNumber}节「${g.label}」未出现在：${arr(g.missing).join('/')}`, FONT.body)));
+    }
+    // 实证附件（老师上传的截图/文本）
+    const atts = arr(dz.implementation?.attachments);
+    if (atts.length) {
+      children.push(p(`实证材料（老师上传 ${atts.length} 份）`, FONT.subTitle));
+      atts.forEach((a) => {
+        children.push(p(`  • [${a.kind === 'image' ? '截图' : '文本'}] ${a.name}${a.note ? `（${a.note}）` : ''}${a.filePath ? ` — ${a.filePath}` : ''}`, FONT.body));
+        if (a.kind === 'text' && a.excerpt) children.push(p(`    摘录：${String(a.excerpt).slice(0, 400)}${String(a.excerpt).length > 400 ? '…' : ''}`, FONT.body));
+      });
+    }
+    // 附录清单
+    children.push(p('附录：产物清单', FONT.subTitle));
+    arr(dz.artifactsIndex).forEach((a) => children.push(p(`  • [${a.stageTitle}] ${a.lessonNumber ? `第${a.lessonNumber}节 ` : ''}${a.fileName}${a.confirmed ? '（已确认）' : '（草稿）'}`, FONT.body)));
+  }
+
   const doc = new Document({
     styles: { default: { document: { run: { font: FONT_NAME, size: FONT.body.size } } } },
     sections: [{
@@ -247,8 +301,7 @@ async function exportReportWord({ report, outputPath }) {
   });
 
   const buffer = await Packer.toBuffer(doc);
-  fs.writeFileSync(outputPath, buffer);
-  return outputPath;
+  return writeFileSafe(outputPath, buffer);
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -337,8 +390,7 @@ function exportReportMarkdown({ report, outputPath }) {
   });
   lines.push('');
 
-  fs.writeFileSync(outputPath, lines.join('\n'), 'utf-8');
-  return outputPath;
+  return writeFileSafe(outputPath, lines.join('\n'), 'utf-8');
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -458,11 +510,19 @@ ${olList(refl[k])}
 </html>`;
 }
 
+// 2026-08-21 报告 2.0：带课程成果档案（dossier）的报告走互动版（杂志风+看板风+动画）；
+//   没有 dossier 的旧报告仍走 1.0 版式（向后兼容）。
+function pickHtmlBuilder(report) {
+  if (report && report.dossier) {
+    try { return require('./report-html2').buildReportHtml2; } catch (_) { /* 回退 1.0 */ }
+  }
+  return buildReportHtml;
+}
+
 function exportReportHtml({ report, outputPath }) {
   if (!report) throw new Error('report 内容为空');
-  const html = buildReportHtml(report);
-  fs.writeFileSync(outputPath, html, 'utf-8');
-  return outputPath;
+  const html = pickHtmlBuilder(report)(report);
+  return writeFileSafe(outputPath, html, 'utf-8');
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -473,15 +533,20 @@ async function exportReportPdf({ report, outputPath }) {
   if (!report) throw new Error('report 内容为空');
   if (!outputPath) throw new Error('outputPath 必填');
 
-  const html = buildReportHtml(report);
+  const html = pickHtmlBuilder(report)(report);   // 2.0：互动版同一份 HTML，打印样式去交互
   const win = new BrowserWindow({
     show: false,
     width: 1024,
     height: 1448,
     webPreferences: { sandbox: false, offscreen: false },
   });
+  // 2026-08-21 修 ERR_INVALID_URL(-300)：2.0 互动版内嵌 base64 课件图后 HTML 达十几 MB，
+  //   塞进 data: URL 超长被拒。改为落临时文件用 file:// 加载（任意体积都行），打印后删除。
+  const os = require('os');
+  const tmpHtml = path.join(os.tmpdir(), `yuke-report-${Date.now()}-${process.pid}.html`);
+  fs.writeFileSync(tmpHtml, html, 'utf-8');
   try {
-    await win.loadURL(`data:text/html;charset=UTF-8,${encodeURIComponent(html)}`);
+    await win.loadFile(tmpHtml);
     // 等字体/资源加载
     await win.webContents.executeJavaScript(`new Promise((resolve) => {
       const wait = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
@@ -492,10 +557,10 @@ async function exportReportPdf({ report, outputPath }) {
       printBackground: true,
       margins: { top: 0.6, bottom: 0.6, left: 0.6, right: 0.6 },  // 英寸
     });
-    fs.writeFileSync(outputPath, pdfBuffer);
-    return outputPath;
+    return writeFileSafe(outputPath, pdfBuffer);
   } finally {
     if (!win.isDestroyed()) win.destroy();
+    try { fs.unlinkSync(tmpHtml); } catch (_) { /* 临时文件清理失败不影响导出 */ }
   }
 }
 

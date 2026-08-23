@@ -122,6 +122,13 @@ function register(ipcMain, getDeps) {
         industryScenarios: notebook.industryScenarios || '',
       };
 
+      // 2026-08-21 报告 2.0：课程成果档案（零 AI 真实指标）——特色章数字来源 + 矩阵/示例/附录渲染数据
+      let dossier = null;
+      try {
+        const { buildCourseDossier } = require('../../services/report-dossier.service');
+        dossier = buildCourseDossier({ db, notebookId, notebook });
+      } catch (e) { console.warn('[v2:generateReport] dossier 构建失败(不阻断)：' + e.message); }
+
       const result = await reportSvc.generate({
         aiClient,
         courseName: payload.courseName || notebook.name || '课程',
@@ -133,12 +140,18 @@ function register(ipcMain, getDeps) {
         quizData,
         homeworkData,
         microVideoData,
+        // 2026-08-07：实施数据（老师手填）+ 备课空间素材，一起交给报告生成
+        implementationData: notebook.implementationData || null,
+        courseMaterials: Array.isArray(notebook.courseMaterials) ? notebook.courseMaterials : [],
         // 簇B-2：多节子集 → lessonArtifacts[]（report.service 内部 aggregateLessonArtifacts 聚合）
         lessonArtifacts,
         courseContext,
+        dossier,
       });
 
       if (!result.success) return result;
+      // dossier 随报告落库（导出三格式据此渲染矩阵/示例/附录；AI patch 不许改它）
+      if (dossier) result.data.report.dossier = dossier;
 
       const artifact = db.createArtifact({
         notebookId,
@@ -176,6 +189,49 @@ function register(ipcMain, getDeps) {
   });
 
   // ── 保存（老师手填后） ──────────────────────────────────────────
+  // ── 💬 AI 讨论修改（2026-08-21 报告 2.0·精修）────────────────────────────
+  //   payload: { notebookId, instruction, currentReport }；返回 patched report（dossier 原样带回）
+  ipcMain.handle('v2:reportChatPatch', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      const instruction = String(payload.instruction || '').trim();
+      if (!instruction) return { success: false, error: '请输入修改指令（例如：特色部分突出素材直连；第四章再精炼一点）' };
+      const current = payload.currentReport;
+      if (!current || typeof current !== 'object' || !current.courseName) return { success: false, error: '当前没有可修改的报告——请先生成' };
+      const config = resolveProviderConfig({ payload, db });
+      const aiClient = createAiClientByConfig(config);
+      if (!aiClient) return { success: false, error: '未配置有效的 AI 客户端' };
+      const fs2 = require('fs');
+      const path2 = require('path');
+      const systemPrompt = fs2.readFileSync(path2.join(__dirname, '../../../prompts/report-chat-patch.md'), 'utf8');
+      const { dossier, ...editable } = current;   // dossier 不进 AI 输入（体积大且不许改）
+      const userPrompt = [`## 老师指令\n${instruction}`, '', '## 当前报告 JSON（按指令局部修改，返回完整 JSON）', JSON.stringify(editable).slice(0, 18000)].join('\n');
+      let parsed;
+      try {
+        const raw = await aiClient.chatJson({ systemPrompt, userPrompt, temperature: 0.3, maxTokens: 9000 });
+        parsed = (raw && typeof raw === 'object') ? raw : JSON.parse(String(raw || '').replace(/^```(?:json)?/m, '').replace(/```$/m, ''));
+      } catch (e) {
+        return { success: false, error: `AI 修改失败：${e.message}（请换个说法再试）` };
+      }
+      // 规整保 schema，手填区/档案原样带回（AI 不许动）
+      const normalizeFn = (reportSvc._internal && reportSvc._internal.normalizeReport) || reportSvc.normalizeReport;
+      const normalized = typeof normalizeFn === 'function' ? normalizeFn(parsed, {}) : parsed;
+      const patched = {
+        ...normalized,
+        implementationOutcomes: current.implementationOutcomes,
+        reflectionAndImprovement: current.reflectionAndImprovement,
+        ...(dossier ? { dossier } : {}),
+      };
+      return { success: true, data: { report: patched, patchedAt: new Date().toISOString() } };
+    } catch (error) {
+      console.error('[v2:reportChatPatch] 异常：', error);
+      return { success: false, error: error.message };
+    }
+  });
+
   ipcMain.handle('v2:saveReport', async (event, payload = {}) => {
     const { db } = getDeps();
     try {
@@ -303,13 +359,24 @@ function register(ipcMain, getDeps) {
     const reportArtifact = await pickReportArtifact(id);
     if (!reportArtifact) return { success: false, error: '尚未生成实施报告' };
 
-    const picked = await dialog.showSaveDialog(mainWindow || null, {
-      title: `导出实施报告 ${label}`,
-      defaultPath: `${notebook.name || '课程'}-教学实施报告.${ext}`,
-      filters: [{ name: label, extensions: [ext] }],
-    });
-    if (picked.canceled || !picked.filePath) return { cancelled: true };
-    const outputPath = picked.filePath.endsWith(`.${ext}`) ? picked.filePath : `${picked.filePath}.${ext}`;
+    // 2026-08-21 老师「不是应该自动保存在之前存储的目录中吗」：与其他环节一致——
+    //   默认直接落到课程库 08-教学实施报告（确认即归档同一目录），不弹对话框；
+    //   传 payload.saveAs=true 才弹"另存为"。
+    let outputPath;
+    if (payload.saveAs === true) {
+      const picked = await dialog.showSaveDialog(mainWindow || null, {
+        title: `导出实施报告 ${label}`,
+        defaultPath: `${notebook.name || '课程'}-教学实施报告.${ext}`,
+        filters: [{ name: label, extensions: [ext] }],
+      });
+      if (picked.canceled || !picked.filePath) return { cancelled: true };
+      outputPath = picked.filePath.endsWith(`.${ext}`) ? picked.filePath : `${picked.filePath}.${ext}`;
+    } else {
+      const ws = require('../../services/workspace-dir.service');
+      const dir = ws.ensureStageDir({ db, courseName: notebook.name || '课程', stage: 'report' });
+      const safe = String(notebook.name || '课程').replace(/[\\/:*?"<>|\r\n]/g, '_');
+      outputPath = path.join(dir, `${safe}-教学实施报告.${ext}`);
+    }
     await exportFn({ report: reportArtifact.content, outputPath });
 
     if (typeof db.createArtifact === 'function') {
@@ -330,6 +397,40 @@ function register(ipcMain, getDeps) {
     return { success: true, data: { filePath: outputPath } };
   }
 
+  /**
+   * 2026-08-22 报告「版式预览·就地编辑」：返回可编辑版 HTML 给应用内 iframe。
+   *   用前端传来的 content（含未保存改动）优先，回退 DB；dossier 每次现算，保证矩阵/图谱是最新的。
+   *   注意：只有这里才 editable=true；导出到磁盘的 HTML 永远是干净版。
+   */
+  ipcMain.handle('v2:reportPreviewHtml', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const id = Number(payload.notebookId);
+      if (!Number.isFinite(id) || id <= 0) return { success: false, error: 'notebookId 无效' };
+      const notebook = db.getNotebookById(id);
+      if (!notebook) return { success: false, error: 'Notebook not found' };
+      let content = (payload.content && typeof payload.content === 'object') ? payload.content : null;
+      if (!content) {
+        const a = await pickReportArtifact(id);
+        if (!a) return { success: false, error: '尚未生成实施报告' };
+        content = a.content || {};
+      }
+      let dossier = content._dossier || content.dossier || null;
+      try {
+        const ws = require('../../services/workspace-dir.service');
+        const root = typeof ws.getCourseRoot === 'function' ? ws.getCourseRoot({ db, courseName: notebook.name || '课程' }) : '';
+        dossier = require('../../services/report-dossier.service').buildCourseDossier({ db, notebookId: id, notebook, workspaceRoot: root });
+      } catch (e) { console.warn('[v2:reportPreviewHtml] dossier 现算失败，用已存快照：' + e.message); }
+      const { buildReportHtml2 } = require('../../export/report-html2');
+      const html = buildReportHtml2({ ...content, _dossier: dossier, dossier }, { editable: payload.editable !== false });
+      return { success: true, data: { html } };
+    } catch (e) {
+      console.error('[v2:reportPreviewHtml]', e);
+      return { success: false, error: e.message };
+    }
+  });
+
   ipcMain.handle('v2:reportExportWord', async (event, payload = {}) => {
     try { return await exportFlow({ payload, ext: 'docx', label: 'Word', exportFn: exportReportWord }); }
     catch (e) { console.error('[v2:reportExportWord]', e); return { success: false, error: e.message }; }
@@ -345,6 +446,97 @@ function register(ipcMain, getDeps) {
   ipcMain.handle('v2:reportExportPdf', async (event, payload = {}) => {
     try { return await exportFlow({ payload, ext: 'pdf', label: 'PDF', exportFn: exportReportPdf }); }
     catch (e) { console.error('[v2:reportExportPdf]', e); return { success: false, error: e.message }; }
+  });
+
+  // ── 实施数据录入（2026-08-07 · D 项）────────────────────────────────
+  //   报告"教学效果"的唯一合法来源。8 个字段全部自由文本、全部可空——
+  //   空 = 还没实施/没统计，报告相应留空并标注，绝不让 AI 编（获奖报告
+  //   常见失分点第一条就是"教学效果无具体数据对比"，编的数据比没有更糟）。
+  ipcMain.handle('v2:saveImplementationData', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      const KEYS = ['attendanceRate', 'homeworkRate', 'quizAvg', 'passRate', 'excellentRate', 'practiceCompletion', 'preToPost', 'typicalCase'];
+      const data = {};
+      KEYS.forEach((k) => { data[k] = String((payload.data && payload.data[k]) || '').trim(); });
+      // 2026-08-21 证据附件（截图/文本）随实施数据保存，保存 8 项字段时不许把附件冲掉
+      const prev = (db.getNotebookById(notebookId) || {}).implementationData || {};
+      data.attachments = Array.isArray(payload.data?.attachments) ? payload.data.attachments : (Array.isArray(prev.attachments) ? prev.attachments : []);
+      db.updateNotebook(notebookId, { implementationData: data });
+      return { success: true, data: { implementationData: data } };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  // ── 📎 实施证据附件（2026-08-21 老师建议：数据框可上传截图/文本文件，汇总进报告）──
+  //   payload: { notebookId, name, kind:'image'|'text', base64?, text?, note? }
+  //   图片落盘到课程库 08-教学实施报告/证据/；文本类保存提取出的正文（≤6000字）供 AI 逐字引用。
+  ipcMain.handle('v2:reportAttachEvidence', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      const nb = db.getNotebookById(notebookId);
+      if (!nb) return { success: false, error: 'Notebook not found' };
+      const name = String(payload.name || '').trim() || `附件-${Date.now()}`;
+      const kind = payload.kind === 'image' ? 'image' : 'text';
+      const fs3 = require('fs'); const path3 = require('path');
+      const ws = require('../../services/workspace-dir.service');
+      const dir = path3.join(ws.ensureStageDir({ db, courseName: nb.name, stage: 'report' }), '证据');
+      fs3.mkdirSync(dir, { recursive: true });
+      const safe = name.replace(/[\\/:*?"<>|\r\n]/g, '_');
+      const id = `ev-${Date.now()}-${Math.floor(Math.random() * 1e4)}`;
+      let filePath = '';
+      if (kind === 'image') {
+        const b64 = String(payload.base64 || '').replace(/^data:[^;]+;base64,/, '');
+        if (!b64) return { success: false, error: '图片内容为空' };
+        filePath = path3.join(dir, `${id}-${safe}`);
+        fs3.writeFileSync(filePath, Buffer.from(b64, 'base64'));
+      } else {
+        const text = String(payload.text || '');
+        if (!text.trim()) return { success: false, error: '文本内容为空（解析不到正文）' };
+        filePath = path3.join(dir, `${id}-${safe.replace(/\.\w+$/, '')}.txt`);
+        fs3.writeFileSync(filePath, text, 'utf8');
+      }
+      const rec = {
+        id, name, kind, filePath, note: String(payload.note || '').slice(0, 200),
+        // 文本类=正文摘录；截图类=OCR 识别文字（前端尽力识别，可能为空）——都只供 AI 逐字引用
+        excerpt: String(payload.text || '').replace(/\s+/g, ' ').slice(0, 6000),
+        addedAt: new Date().toISOString(),
+      };
+      const impl = { ...(nb.implementationData || {}) };
+      impl.attachments = [...(Array.isArray(impl.attachments) ? impl.attachments : []), rec];
+      db.updateNotebook(notebookId, { implementationData: impl });
+      return { success: true, data: { attachment: rec, implementationData: impl } };
+    } catch (e) {
+      console.error('[v2:reportAttachEvidence]', e);
+      return { success: false, error: e.message };
+    }
+  });
+  ipcMain.handle('v2:reportRemoveEvidence', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      const notebookId = Number(payload.notebookId);
+      const nb = db.getNotebookById(notebookId);
+      if (!nb) return { success: false, error: 'Notebook not found' };
+      const impl = { ...(nb.implementationData || {}) };
+      const list = Array.isArray(impl.attachments) ? impl.attachments : [];
+      const target = list.find((a) => a.id === payload.id);
+      impl.attachments = list.filter((a) => a.id !== payload.id);
+      db.updateNotebook(notebookId, { implementationData: impl });
+      // 文件移到证据目录下的 _removed（不硬删，可找回）
+      try {
+        if (target?.filePath) {
+          const fs3 = require('fs'); const path3 = require('path');
+          const bin = path3.join(path3.dirname(target.filePath), '_removed');
+          fs3.mkdirSync(bin, { recursive: true });
+          fs3.renameSync(target.filePath, path3.join(bin, path3.basename(target.filePath)));
+        }
+      } catch (_) { /* 文件搬移失败不阻断 */ }
+      return { success: true, data: { implementationData: impl } };
+    } catch (e) { return { success: false, error: e.message }; }
   });
 }
 

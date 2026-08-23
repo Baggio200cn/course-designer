@@ -12,7 +12,7 @@
 
 const { importLectureFromFile } = require('../../services/lecture-importer.service');
 // v4.2.0 Phase A'-6：新增 PPT 驱动讲稿生成器
-const { generateLectureFromPpt } = require('../../script/lecture-from-ppt-generator');
+const { generateLectureFromPpt, generateLectureByPhase, checkPptCoverage } = require('../../script/lecture-from-ppt-generator');
 const { resolveProviderConfig, createAiClientByConfig } = require('../../api/provider-config');
 
 /**
@@ -96,7 +96,7 @@ function register(ipcMain, getDeps) {
       // ── 1. 解析 PPT artifact ────────────────────────────────────────
       const pptArtifactId = payload.pptArtifactId || session?.activePptOutlineId;
       let pptArtifact = null;
-      if (pptArtifactId && typeof db.getArtifactById === 'function') {
+      if (pptArtifactId) {
         pptArtifact = db.getArtifactById(pptArtifactId);
       }
       if (!pptArtifact && typeof db.getLatestArtifact === 'function') {
@@ -118,7 +118,7 @@ function register(ipcMain, getDeps) {
         || pptArtifact.metadata?.designArtifactId
         || session?.activeDesignArtifactId;
       let designArtifact = null;
-      if (designArtifactId && typeof db.getArtifactById === 'function') {
+      if (designArtifactId) {
         designArtifact = db.getArtifactById(designArtifactId);
       }
       if (!designArtifact && typeof db.getLatestArtifact === 'function') {
@@ -149,16 +149,53 @@ function register(ipcMain, getDeps) {
       console.log(`[v2:generateLectureFromPpt] notebook=${notebookId} ppt=${pptArtifact.id} (${pptPages.length} 页) design=${designArtifact?.id || 'none'} 学时=${totalHours}`);
 
       // ── 4. 生成讲稿 ─────────────────────────────────────────────────
-      const result = await generateLectureFromPpt({
+      // ══════════════════════════════════════════════════════════════
+      // 2026-08-06：默认走**按环节分段生成**。
+      //   老师质疑「仅仅依靠 PPT 就会实现吗」——不能。两个硬理由：
+      //     ① 量：2 学时理论课口播近 60 分钟 ≈ 12000 字，单次调用会被 max_tokens 截断；
+      //     ② 质：一次写 12000 字会摊薄注意力，每段都浅 = 老师说的"拼凑感"。
+      //   分段后每段字数由该环节时长推导，内容由按环节检索的教材原文支撑。
+      //   教学设计缺环节时长时自动回落整节模式（不阻断老师）。
+      // ══════════════════════════════════════════════════════════════
+      const _materials = Array.isArray(notebook?.courseMaterials) ? notebook.courseMaterials : [];
+      let result = null;
+      let genMode = 'by-phase';
+      const byPhase = await generateLectureByPhase({
         aiClient,
-        pptPages,
         designContent,
         lessonMeta,
         courseName,
-        totalHours,
-        courseContext,
+        pptPages,
+        courseMaterials: _materials,
+        speakingRate: Number(payload.speakingRate) || undefined,
         styleRubricText: payload.styleRubricText || '',
+        teacherInstruction: payload.teacherInstruction || '',
       });
+      if (byPhase.error || !byPhase.script) {
+        console.warn('[v2:generateLectureFromPpt] 分段生成不可用（' + (byPhase.error || '空结果') + '），回落整节模式');
+        genMode = 'whole';
+        result = await generateLectureFromPpt({
+          aiClient,
+          pptPages,
+          designContent,
+          lessonMeta,
+          courseName,
+          totalHours,
+          courseContext,
+          styleRubricText: payload.styleRubricText || '',
+        });
+      } else {
+        result = {
+          script: byPhase.script,
+          coverage: checkPptCoverage(byPhase.script, pptPages),
+          raw: byPhase.script,
+          attemptLog: [],
+          phaseStats: byPhase.phases,
+          budget: byPhase.budget,
+          failures: byPhase.failures,
+          textbookUsed: byPhase.textbookUsed,
+        };
+      }
 
       console.log(`[v2:generateLectureFromPpt] 完成：${result.coverage.actualCount}/${result.coverage.expectedCount} 页覆盖（缺 ${result.coverage.missingSlides.length} 页）`);
 
@@ -167,6 +204,11 @@ function register(ipcMain, getDeps) {
         data: {
           script: result.script,
           coverage: result.coverage,
+          genMode,
+          phaseStats: result.phaseStats || null,
+          budget: result.budget || null,
+          phaseFailures: result.failures || [],
+          textbookUsed: !!result.textbookUsed,
           sourceMeta: {
             pptArtifactId: pptArtifact.id,
             designArtifactId: designArtifact?.id || null,

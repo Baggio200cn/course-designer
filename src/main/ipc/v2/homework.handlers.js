@@ -64,6 +64,18 @@ function register(ipcMain, getDeps) {
 
       const aiClient = createAiClient(payload);
       const result = await generateHomeworkFromLecture({
+        // 2026-08-07（B 项）：素材库透传。
+        //   ⚠ 本 handler 上文只有 notebookId 没有 notebook 对象——第一版盲注入
+        //   `notebook?.courseMaterials` 直接 ReferenceError（可选链不保护未声明变量），
+        //   门禁的 db 契约断言逮不到渲染前的作用域错，靠人工核对调用点抓到。就地取库。
+        courseMaterials: (() => {
+          try {
+            const nb = db.getNotebookById(notebookId);
+            return Array.isArray(nb && nb.courseMaterials) ? nb.courseMaterials : [];
+          } catch (_) { return []; }
+        })(),
+        // 2026-08-21 本体 v2 一期（INV8）：课程级事实块（平台/考核/身份只许引用）
+        courseFactsText: (() => { try { const nb = db.getNotebookById(notebookId); return require('../../services/knowledge-graph.service').contextInjectionText(nb, Number(lessonMeta?.lessonNumber) || 0); } catch (_) { return ''; } })(),
         aiClient,
         lessonMeta,
         pptPages,
@@ -74,6 +86,67 @@ function register(ipcMain, getDeps) {
       return { success: true, data: { homeworkSet: result.homeworkSet } };
     } catch (e) {
       console.error('[v2:homeworkGenerate]', e);
+      return { success: false, error: e.message };
+    }
+  });
+
+  // ── 🔧 AI 自动修复（2026-08-21 第3批复制：与讲稿/测验同款「AI先修老师批」）───
+  ipcMain.handle('v2:homeworkAutoFix', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      const lessonNumber = Number(payload.lessonNumber);
+      if (!notebookId || !lessonNumber) return { success: false, error: '缺 notebookId / lessonNumber' };
+      const notebook = db.getNotebookById(notebookId);
+      if (!notebook) return { success: false, error: 'Notebook not found' };
+      const autofix = require('../../services/lecture-autofix.service');
+      const reviewSvc = require('../../services/batch-review.service');
+      const artifact = (db.getArtifactsByNotebook(notebookId) || [])
+        .filter((a) => a.type === 'homework_set' && a.status !== 'deleted'
+          && (Number(a.metadata?.lessonNumber) || 0) === lessonNumber)
+        .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
+      if (!artifact) return { success: false, error: `第 ${lessonNumber} 节没有作业产物` };
+
+      const before = reviewSvc.reviewHomeworkLesson(artifact, { notebook });
+      const meta = artifact.metadata || {};
+      const hours = (Number(meta.theoryHours) || 0) + (Number(meta.practiceHours) || 0) || Number(meta.totalHours) || 2;
+      const { instruction, fixableCount, skipped } = autofix.buildHomeworkCombinedInstruction(before.findings, { hours });
+      if (!fixableCount) return { success: true, data: { nothingToFix: true, before: before.findings, skipped, lessonNumber } };
+
+      const aiClient = createAiClientByConfig(resolveProviderConfig({ payload, db }));
+      if (!aiClient) return { success: false, error: '未配置 AI 客户端' };
+      const beforeTasks = artifact.content?.tasks || [];
+      let parsed;
+      try {
+        const raw = await aiClient.chatJson({
+          systemPrompt: instruction,
+          userPrompt: JSON.stringify({ tasks: beforeTasks }).slice(0, 16000),
+          temperature: 0.3, maxTokens: 8000,
+        });
+        parsed = (raw && typeof raw === 'object') ? raw : JSON.parse(String(raw).replace(/```(?:json)?|```/g, ''));
+      } catch (e) {
+        return { success: false, error: `AI 修复失败：${e.message}` };
+      }
+      const check = autofix.validatePatchedHomework(beforeTasks, parsed);
+      if (!check.ok) return { success: false, error: `修复稿被拒收：${check.reason}——原任务未动` };
+
+      const updated = db.updateArtifact(artifact.id, {
+        content: { ...(artifact.content || {}), tasks: parsed.tasks },
+        status: 'edited', confirmed: false,
+      });
+      const after = reviewSvc.reviewHomeworkLesson(updated, { notebook });
+      console.log(`[v2:homeworkAutoFix] 第${lessonNumber}节：修 ${fixableCount} 项，问题 ${before.findings.length}→${after.findings.length}`);
+      return {
+        success: true,
+        data: {
+          lessonNumber, fixedTargets: fixableCount,
+          before: before.findings, after: after.findings, afterStatus: after.status,
+          skipped, beforeChars: beforeTasks.length, afterChars: parsed.tasks.length, instruction,
+        },
+      };
+    } catch (e) {
+      console.error('[v2:homeworkAutoFix] 异常：', e);
       return { success: false, error: e.message };
     }
   });
@@ -128,8 +201,15 @@ function register(ipcMain, getDeps) {
       });
       const notebookId = Number(updated?.notebookId || payload.notebookId);
       if (Number.isFinite(notebookId) && notebookId > 0) {
+        // 2026-08-08 确认即归档：成品自动写进备课空间对应阶段文件夹（失败不阻断确认，
+        //   老师可稍后手动导出；磁盘文件是单向副本，删了不影响系统内产物）。
+        try {
+          const { archiveConfirmedArtifact } = require('../../services/auto-archive.service');
+          archiveConfirmedArtifact({ db, notebookId, stage: 'homework', artifactId: homeworkId })
+            .catch((e) => console.warn('[auto-archive] homework 异步失败：' + e.message));
+        } catch (e) { console.warn('[auto-archive] homework 触发失败：' + e.message); }
         if (typeof syncWorkflowStageAvailability === 'function') {
-          try { syncWorkflowStageAvailability(notebookId, { preferredStage: 'video' }); } catch (_) {}
+          try { syncWorkflowStageAvailability(notebookId, { preferredStage: 'homework' }); } catch (_) {}   // 2026-08-08 单节确认只解锁不跳转
         }
         // v4.3.3 Codex #5：上游 homework 改 → video/report 标 dirty
         if (typeof db.markDownstreamDirty === 'function') {

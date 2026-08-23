@@ -177,6 +177,15 @@ function normalizeReport(parsed, ctx = {}) {
     reflectionAndImprovement[key] = [];
   });
 
+  // ── 特色与反思（2026-08-21 报告 2.0：AI 基于 dossier 真实指标写；数字由 prompt 铁律约束）──
+  const fr = safe.featuresAndReflection || {};
+  const featuresAndReflection = {
+    highlights: arr(fr.highlights, 6),
+    evidence: arr(fr.evidence, 8),
+    methodology: arr(fr.methodology, 6),
+    frameworkNarrative: String(fr.frameworkNarrative || '').trim(),
+  };
+
   // ── 统计（v4.3.3 Codex Round 14 P1.2：补 quiz / homework）──
   const upstreamSummary = {
     hasSchedule: Boolean(ctx.hasSchedule),
@@ -220,6 +229,7 @@ function normalizeReport(parsed, ctx = {}) {
     microVideoUsage,
     implementationOutcomes,
     reflectionAndImprovement,
+    featuresAndReflection,
     _stats: {
       upstreamSummary,
       upstreamCount,
@@ -298,6 +308,12 @@ async function generate({
   //   传入后会聚合每节产物 + 把每节摘要拼进 prompt hint
   lessonArtifacts = null,
   courseContext = {},
+  // 2026-08-07（D 项）：老师实测数据（出勤率/提交率/及格率…）——教学效果唯一合法来源
+  implementationData = null,
+  // 2026-08-07（B 项）：备课空间素材（报成效/举例子类）
+  courseMaterials = [],
+  // 2026-08-21 报告 2.0：课程成果档案（零 AI 真实指标）——"特色与反思"章只许引用它的数字
+  dossier = null,
 }) {
   if (!aiClient || typeof aiClient.chatJson !== 'function') {
     return { success: false, error: '未提供有效的 AI 客户端（缺少 chatJson 方法）' };
@@ -446,7 +462,48 @@ async function generate({
     courseContext.industryScenarios ? `行业场景：${courseContext.industryScenarios}` : '',
   ].filter(Boolean);
 
+  // ══ 2026-08-07（D 项）：实施数据块。字段名→中文标签写死映射，逐字注入。
+  //   AI 只许引用不许算——"85% 出勤 + 90% 提交 ≈ 学习积极性高"这种推断都算编。
+  let _implBlock = '';
+  const _IMPL_LABELS = [
+    ['attendanceRate', '出勤率'], ['homeworkRate', '作业提交率'], ['quizAvg', '测验平均分'],
+    ['passRate', '及格率'], ['excellentRate', '优秀率'], ['practiceCompletion', '实训作品完成度'],
+    ['preToPost', '前测→后测对比'], ['typicalCase', '典型学生案例'],
+  ];
+  // 2026-08-21 报告 2.0：dossier 真实指标块（特色/证据/方法论/框架解读的唯一数字来源）
+  if (dossier && typeof dossier === 'object') {
+    try {
+      const { dossierMetricsText } = require('./report-dossier.service');
+      const txt = dossierMetricsText(dossier);
+      if (txt) hintBlocks.push(txt);
+    } catch (e) { /* 档案文本失败不阻断生成 */ }
+  }
+  if (implementationData && typeof implementationData === 'object') {
+    const rows = _IMPL_LABELS
+      .map(([k, label]) => [label, String(implementationData[k] || '').trim()])
+      .filter(([, v]) => v);
+    if (rows.length) {
+      _implBlock = ['## 老师实测数据（教学效果唯一合法来源，逐字引用，禁止推算）',
+        ...rows.map(([label, v]) => '- ' + label + '：' + v)].join(String.fromCharCode(10));
+    }
+  }
+
+  // ══ 2026-08-07（B 项）：备课空间素材——报告的"特色创新/行业对接"可引用真实案例
+  let _materialBlock = '';
+  try {
+    const _retrieval = require('./textbook-retrieval.service');
+    const _hit = _retrieval.retrieveForLesson(courseMaterials, {
+      topic: String(courseName || ''), keyPoints: [], difficulties: [], phaseName: '',
+    }, { maxChars: 1500, purposes: ['outcome', 'example'] });
+    if (_hit.ok && _hit.passages.length) {
+      _materialBlock = ['## 备课空间素材节选（可引用的真实依据，用到即标注来源）',
+        ..._hit.passages.map((x) => '【' + x.source + ' · 第' + x.index + '段】' + x.text)].join(String.fromCharCode(10));
+    }
+  } catch (e) { console.warn('[report.service] 素材检索失败，按无素材继续：' + e.message); }
+
   const userPrompt = [
+    _implBlock,
+    _materialBlock,
     '## 课程基础信息',
     ctxLines.join('\n'),
     '',

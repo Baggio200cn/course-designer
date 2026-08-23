@@ -71,6 +71,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // ═══ Image / Video 共用工具 ═══
   generateStructuredImage: (payload) => ipcRenderer.invoke('images:generateStructured', payload),
   generateGenericImage: (payload) => ipcRenderer.invoke('images:generateGeneric', payload),
+  saveRefImage: (payload) => ipcRenderer.invoke('images:saveRefImage', payload),   // 2026-08-10 图生图：参考图落盘
   listImageVersions: (taskId) => ipcRenderer.invoke('images:listVersions', taskId),
   regenerateImageVersion: (payload) => ipcRenderer.invoke('images:regenerate', payload),
   rollbackImageVersion: (payload) => ipcRenderer.invoke('images:rollbackVersion', payload),
@@ -83,14 +84,66 @@ contextBridge.exposeInMainWorld('electronAPI', {
   pickWorkspaceRootV2: () => ipcRenderer.invoke('v2:pickWorkspaceRoot'),
   openCourseFolderV2:  (payload) => ipcRenderer.invoke('v2:openCourseFolder', payload),
   batchExportStageV2:  (payload) => ipcRenderer.invoke('v2:batchExportStage', payload),
+  // ── 2026-08-08 课程库"档案柜"（画布式备课空间右栏，方案A）──────────────
+  listCourseLibraryV2:     (payload) => ipcRenderer.invoke('v2:listCourseLibrary', payload),
+  openLibraryFileV2:       (payload) => ipcRenderer.invoke('v2:openLibraryFile', payload),
+  revealLibraryFileV2:     (payload) => ipcRenderer.invoke('v2:revealLibraryFile', payload),
+  deleteLibraryFileV2:     (payload) => ipcRenderer.invoke('v2:deleteLibraryFile', payload),
+  rearchiveArtifactV2:     (payload) => ipcRenderer.invoke('v2:rearchiveArtifact', payload),
+  readLibraryFileBase64V2: (payload) => ipcRenderer.invoke('v2:readLibraryFileBase64', payload),
+  readEpubContent: (payload) => ipcRenderer.invoke('system:readEpubContent', payload),
 
   // ── 2026-08-05 批量复核 + 否决台账 ──────────────────────────────────
   reviewStageBatchV2: (payload) => ipcRenderer.invoke('v2:reviewStageBatch', payload),
+  confirmStageBatchV2: (payload) => ipcRenderer.invoke('v2:confirmStageBatch', payload),
+  // ── 2026-08-10 Sprint C2：失效事件订阅（主进程每次重要变更都会广播）──────
+  onInvalidate: (cb) => {
+    const handler = (_e, payload) => { try { cb(payload); } catch (_) { /* ignore */ } };
+    ipcRenderer.on('v2:invalidate', handler);
+    return () => ipcRenderer.removeListener('v2:invalidate', handler);
+  },
+  extractWebTextV2: (payload) => ipcRenderer.invoke('v2:extractWebText', payload),
   rejectArtifactV2:   (payload) => ipcRenderer.invoke('v2:rejectArtifact', payload),
+  // 2026-08-21「AI先修老师批」
+  lectureAutoFixV2:      (payload) => ipcRenderer.invoke('v2:lectureAutoFix', payload),
+  quizAutoFixV2:         (payload) => ipcRenderer.invoke('v2:quizAutoFix', payload),
+  homeworkAutoFixV2:     (payload) => ipcRenderer.invoke('v2:homeworkAutoFix', payload),
+  reviewIgnoreFindingV2: (payload) => ipcRenderer.invoke('v2:reviewIgnoreFinding', payload),
   getRejectLedgerV2:  () => ipcRenderer.invoke('v2:getRejectLedger'),
 
   // ── Phase-10 · ⓪ 课程资料（第 0 阶段）────────────────────────────────
   saveCourseMaterialsV2:  (payload) => ipcRenderer.invoke('v2:saveCourseMaterials', payload),
+  // 2026-08-07 学校预设：建课时选一次，带出全套单位换算规则
+  listSchoolPresetsV2:   () => ipcRenderer.invoke('v2:listSchoolPresets'),
+  saveSchoolPresetV2:    (payload) => ipcRenderer.invoke('v2:saveSchoolPreset', payload),
+  deleteSchoolPresetV2:  (payload) => ipcRenderer.invoke('v2:deleteSchoolPreset', payload),
+  applySchoolPresetV2:   (payload) => ipcRenderer.invoke('v2:applySchoolPreset', payload),
+  // 2026-08-07 教师备课空间：素材库体检（哪个阶段会缺料）
+  auditMaterialLibraryV2: (payload) => ipcRenderer.invoke('v2:auditMaterialLibrary', payload),
+  // 2026-08-07 课程骨架：确定性提取 + 反向生成确认图 + 老师确认落库
+  buildCourseSkeletonV2:   (payload) => ipcRenderer.invoke('v2:buildCourseSkeleton', payload),
+  confirmCourseSkeletonV2: (payload) => ipcRenderer.invoke('v2:confirmCourseSkeleton', payload),
+  // 2026-08-07 实施数据（报告"教学效果"唯一合法来源，老师手填）
+  saveImplementationDataV2: (payload) => ipcRenderer.invoke('v2:saveImplementationData', payload),
+  reportChatPatchV2:        (payload) => ipcRenderer.invoke('v2:reportChatPatch', payload),   // 2026-08-21 报告2.0 AI讨论精修
+  // 2026-08-21 本体 v2 一期：知识层（素材标注 / 术语表 / 课程级事实）
+  knowledgeAnnotateV2:      (payload) => ipcRenderer.invoke('v2:knowledgeAnnotate', payload),
+  knowledgeGetV2:           (notebookId) => ipcRenderer.invoke('v2:knowledgeGet', notebookId),
+  glossarySaveV2:           (payload) => ipcRenderer.invoke('v2:glossarySave', payload),
+  courseFactsDraftV2:       (payload) => ipcRenderer.invoke('v2:courseFactsDraft', payload),
+  courseFactsSaveV2:        (payload) => ipcRenderer.invoke('v2:courseFactsSave', payload),
+  knowledgeGraphBuildV2:    (payload) => ipcRenderer.invoke('v2:knowledgeGraphBuild', payload),   // 二期：知识图谱提议
+  knowledgeGraphSaveV2:     (payload) => ipcRenderer.invoke('v2:knowledgeGraphSave', payload),
+  knowledgeCoverageV2:      (payload) => ipcRenderer.invoke('v2:knowledgeCoverage', payload),
+  pptCoverageFixV2:         (payload) => ipcRenderer.invoke('v2:pptCoverageFix', payload),
+  reportPreviewHtmlV2:      (payload) => ipcRenderer.invoke('v2:reportPreviewHtml', payload),   // 2026-08-22 报告版式预览·就地编辑   // 2026-08-22 课件知识点补漏（INV9 修复端）
+  reportAttachEvidenceV2:   (payload) => ipcRenderer.invoke('v2:reportAttachEvidence', payload),   // 2026-08-21 实证附件（截图/文本）
+  reportRemoveEvidenceV2:   (payload) => ipcRenderer.invoke('v2:reportRemoveEvidence', payload),
+  // 2026-08-06 方案 A：教材支撑度审计 → 缺口检索建议 → 老师确认后入库
+  auditTextbookCoverageV2: (payload) => ipcRenderer.invoke('v2:auditTextbookCoverage', payload),
+  openSearchForGapV2:      (payload) => ipcRenderer.invoke('v2:openSearchForGap', payload),
+  searchGapCandidatesV2:   (payload) => ipcRenderer.invoke('v2:searchGapCandidates', payload),
+  adoptWebMaterialV2:      (payload) => ipcRenderer.invoke('v2:adoptWebMaterial', payload),
   extractCourseContextV2: (payload) => ipcRenderer.invoke('v2:extractCourseContext', payload),
   // 2026-08-06：建课前预读文件回填表单（不落库，只返回可填字段）
   previewCourseInfoV2: (payload) => ipcRenderer.invoke('v2:previewCourseInfoFromFiles', payload),
@@ -102,7 +155,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   saveScheduleV2: (payload) => ipcRenderer.invoke('v2:saveSchedule', payload),
   validateScheduleJsonV2: (payload) => ipcRenderer.invoke('v2:validateScheduleJson', payload),
   confirmScheduleV2: (payload) => ipcRenderer.invoke('v2:confirmSchedule', payload),
+  // 2026-08-06 硬门槛：按老师原始素材重排课次标题/篇名（确定性，不调 AI）
+  repairScheduleAnchoringV2: (payload) => ipcRenderer.invoke('v2:repairScheduleAnchoring', payload),
   getScheduleDataV2: (notebookId) => ipcRenderer.invoke('v2:getScheduleData', notebookId),
+  // 2026-08-07 产出清单：点批量前先算清楚会产出什么（数量以老师结构表为准）
+  buildDeliverableManifestV2: (payload) => ipcRenderer.invoke('v2:buildDeliverableManifest', payload),
   exportScheduleWordV2: (payload) => ipcRenderer.invoke('v2:exportScheduleWord', payload),
 
   // ═══ 外部参考素材 AI 解读（人在环确认，2026-06）═══
@@ -202,6 +259,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // ═══ ⑥ 视频生成（提示词 + seedance 实调出 mp4）═══
   generateMicroVideoV2: (payload) => ipcRenderer.invoke('v2:generateMicroVideo', payload),
+  microVideoChatPatchV2: (payload) => ipcRenderer.invoke('v2:microVideoChatPatch', payload),   // 2026-08-18 AI 讨论修改
+  videoAutoFixV2:        (payload) => ipcRenderer.invoke('v2:videoAutoFix', payload),          // 2026-08-21 AI先修老师批
   saveMicroVideoV2: (payload) => ipcRenderer.invoke('v2:saveMicroVideo', payload),
   confirmMicroVideoV2: (payload) => ipcRenderer.invoke('v2:confirmMicroVideo', payload),
   getMicroVideoDataV2: (notebookId) => ipcRenderer.invoke('v2:getMicroVideoData', notebookId),

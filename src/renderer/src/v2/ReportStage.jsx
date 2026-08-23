@@ -10,7 +10,7 @@
  *   - implementationOutcomes（5 项实施成效）
  *   - reflectionAndImprovement（4 项反思改进）
  */
-import React, { useState, useEffect } from 'react';
+import React, {useState, useEffect, useRef } from 'react';
 import AssistantStatusAvatar from './AssistantStatusAvatar';
 import ArtifactPanel from './ArtifactPanel';
 // v4.3.3 新版 · 报告最大化预览
@@ -35,7 +35,11 @@ function arr(v) { return Array.isArray(v) ? v : []; }
 function arrToText(v) { return Array.isArray(v) ? v.join('\n') : ''; }
 function textToArr(t) { return String(t || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean); }
 
+// 2026-08-21 老师建议：实施数据可上传截图/文本文件作证据，汇总进报告（文本走统一解析链，截图尽力 OCR）
+import { readFileToText, IMG_EXT } from './file-ingest';
+
 export default function ReportStage({
+  selectedNotebookId,   // 2026-08-07：实施数据录入需要（存到 notebook.implementationData）
   reportState,
   setReportState,
   assistantStatus,
@@ -50,12 +54,47 @@ export default function ReportStage({
   courseName,
 }) {
   const report = reportState.report || null;
-  const [viewMode, setViewMode] = useState('preview');  // preview | edit | json
+  // 2026-08-22 老师「先输出 html，在上面编辑，确认后刷新，再出 word/pdf」：
+  //   版式预览设为默认视图；编辑发生在**应用内**的版式上（改动写回数据库），
+  //   而不是在导出的静态 HTML 文件里改（那样改动回不来，之后导 Word/PDF 会全丢）。
+  const [viewMode, setViewMode] = useState('layout');   // layout | preview | edit | json
   // v4.3.3 新版：报告最大化预览
   const [previewFs, setPreviewFs] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [exportingFormat, setExportingFormat] = useState(null);
+  // ── 版式预览（可就地编辑）──────────────────────────────────────────
+  const [layoutHtml, setLayoutHtml] = useState('');
+  const [layoutLoading, setLayoutLoading] = useState(false);
+  const [layoutErr, setLayoutErr] = useState('');
+  const loadLayout = React.useCallback(async () => {
+    if (!selectedNotebookId || !report || typeof api?.reportPreviewHtmlV2 !== 'function') return;
+    setLayoutLoading(true); setLayoutErr('');
+    try {
+      const r = await api.reportPreviewHtmlV2({ notebookId: selectedNotebookId, content: report, editable: true });
+      if (r?.success) setLayoutHtml(r.data.html || '');
+      else { setLayoutErr(r?.error || '未知错误'); setLayoutHtml(''); }
+    } catch (e) { setLayoutErr(e.message); setLayoutHtml(''); }
+    finally { setLayoutLoading(false); }
+  }, [selectedNotebookId, report, api]);
+  useEffect(() => { if (viewMode === 'layout') loadLayout(); /* eslint-disable-next-line */ }, [viewMode, selectedNotebookId]);
+  // 2026-08-21 报告 2.0：AI 讨论修改（精修）
+  const [chatInstruction, setChatInstruction] = useState('');
+  const [chatBusy, setChatBusy] = useState(false);
+  const [chatReceipt, setChatReceipt] = useState('');
+  const doChatPatch = async () => {
+    const instruction = chatInstruction.trim();
+    if (!instruction || !report || typeof api?.reportChatPatchV2 !== 'function') return;
+    setChatBusy(true);
+    try {
+      const r = await api.reportChatPatchV2({ notebookId: selectedNotebookId, instruction, currentReport: report });
+      if (!r?.success) { window.alert(`修改失败：${r?.error || '未知'}`); return; }
+      setReportState((prev) => ({ ...prev, report: r.data.report }));
+      setDirty(true);
+      setChatInstruction('');
+      setChatReceipt(`✅ 已按「${instruction}」修改——这是未保存的修改稿，满意请点「💾 保存修改」，不满意继续说指令。`);
+    } finally { setChatBusy(false); }
+  };
 
   useEffect(() => { setDirty(false); }, [reportState.artifactId]);
 
@@ -79,6 +118,19 @@ export default function ReportStage({
       return { ...prev, report: r };
     });
   };
+
+  // 版式预览里的就地编辑：iframe 失焦 → postMessage → 写进报告对象（与表单编辑同一条 updatePath）
+  const updatePathRef = useRef(updatePath);
+  updatePathRef.current = updatePath;
+  useEffect(() => {
+    const onMsg = (ev) => {
+      const m = ev && ev.data;
+      if (!m || m.type !== 'yk-report-edit' || !m.field) return;
+      updatePathRef.current(m.field, m.kind === 'list' ? (Array.isArray(m.value) ? m.value : []) : String(m.value == null ? '' : m.value));
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, []);
 
   const updateOutcome = (key, field, value) => updatePath(`implementationOutcomes.${key}.${field}`, value);
   const updateReflection = (key, value) => updatePath(`reflectionAndImprovement.${key}`, textToArr(value));
@@ -116,14 +168,154 @@ export default function ReportStage({
     }
   };
 
+  // ══ 2026-08-07（D 项）实施数据录入 ════════════════════════════════════
+  //   2026-08-21：字段小组件——键入状态本地化，失焦才提交回父级（打字不经过 570 行大组件）
+  const ImplFields = React.useMemo(() => React.memo(function ImplFields({ fields, initial, onCommit }) {
+    const [draft, setDraft] = React.useState(() => ({ ...(initial || {}) }));
+    return (
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+        {fields.map(([k, label, ph]) => (
+          <div key={k}>
+            <div style={{ fontSize: 12, color: '#475569', marginBottom: 2 }}>{label}</div>
+            <input type="text" value={draft[k] || ''} placeholder={ph}
+              onChange={(e) => { const v = e.target.value; setDraft((d) => ({ ...d, [k]: v })); }}
+              onBlur={() => onCommit(k, draft[k] || '')}
+              style={{ width: '100%', boxSizing: 'border-box', padding: '5px 8px', fontSize: 13, border: '1px solid #cfd8e3', borderRadius: 6 }} />
+          </div>
+        ))}
+      </div>
+    );
+  }), []);
+  //   报告「教学效果」的唯一合法来源。国赛获奖报告常见失分点第一条就是
+  //   "教学效果无具体数据对比"——但这些数据只存在于课程跑完之后，
+  //   任何素材里都没有，必须老师手填。全部可空：空 = 还没实施，
+  //   报告相应留空，绝不让 AI 用"预计/有望"编成效。
+  const IMPL_FIELDS = [
+    ['attendanceRate', '出勤率', '如：平均 95%'],
+    ['homeworkRate', '作业提交率', '如：87%'],
+    ['quizAvg', '测验平均分', '如：82 分'],
+    ['passRate', '及格率', '如：96%'],
+    ['excellentRate', '优秀率', '如：31%'],
+    ['practiceCompletion', '实训作品完成度', '如：23/23 组全部提交'],
+    ['preToPost', '前测→后测对比', '如：前测均分 61 → 后测 82'],
+    ['typicalCase', '典型学生案例', '如：某生作品获校级展示'],
+  ];
+  const [implData, setImplData] = React.useState(null);
+  const [implSaved, setImplSaved] = React.useState('');
+  const [implStamp, setImplStamp] = React.useState(0);   // 外部整体载入时 +1，强制字段子组件重挂载
+  // 2026-08-21 老师「空白处填写不了」：① effect 依赖里去掉 api 引用（父级每次重渲染都可能
+  //   触发重新拉库→把刚打的字覆盖掉）；② 只在切换笔记本时载入一次（首载保护）；
+  //   ③ 字段改为本地草稿+失焦提交的小组件（与讲稿基础信息同款），打字不经过大组件状态。
+  React.useEffect(() => {
+    if (!selectedNotebookId || typeof api?.getNotebookById !== 'function') { setImplData({}); return; }
+    let alive = true;
+    api.getNotebookById(selectedNotebookId).then((r) => {
+      if (!alive) return;
+      setImplData((r?.success && r.data && r.data.implementationData) || {});
+      setImplStamp((s) => s + 1);
+    }).catch(() => { if (alive) setImplData({}); });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedNotebookId]);
+  const saveImpl = async () => {
+    const r = await api.saveImplementationDataV2({ notebookId: selectedNotebookId, data: implData || {} });
+    setImplSaved(r?.success ? '✅ 已保存 —— 重新生成报告后生效' : ('保存失败：' + (r?.error || '未知')));
+  };
+  const implFilled = IMPL_FIELDS.filter(([k]) => String((implData || {})[k] || '').trim()).length;
+  // 2026-08-21 实证材料上传/移除
+  const [evidenceNote, setEvidenceNote] = React.useState('');
+  const [evidenceBusy, setEvidenceBusy] = React.useState('');
+  const fileToBase64 = (file) => new Promise((resolve, reject) => { const fr = new FileReader(); fr.onload = () => resolve(String(fr.result || '')); fr.onerror = reject; fr.readAsDataURL(file); });
+  const onUploadEvidence = async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!files.length || !selectedNotebookId) return;
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      const ext = String(f.name.split('.').pop() || '').toLowerCase();
+      setEvidenceBusy(`正在处理 ${i + 1}/${files.length}：${f.name}…`);
+      try {
+        let payload;
+        if (IMG_EXT.includes(ext)) {
+          const base64 = await fileToBase64(f);
+          let ocr = '';
+          try { const r = await readFileToText(f, api, { maxChars: 6000 }); if (r?.ok) ocr = String(r.text || ''); } catch (_) { ocr = ''; }
+          payload = { kind: 'image', base64, text: ocr };
+        } else {
+          const r = await readFileToText(f, api, { maxChars: 20000 });
+          if (!r?.ok) { window.alert(`「${f.name}」解析失败：${r?.error || '不支持的格式'}`); continue; }
+          payload = { kind: 'text', text: String(r.text || '') };
+        }
+        const res = await api.reportAttachEvidenceV2({ notebookId: selectedNotebookId, name: f.name, note: evidenceNote.trim(), ...payload });
+        if (!res?.success) { window.alert(`「${f.name}」上传失败：${res?.error || '未知'}`); continue; }
+        setImplData((prev) => ({ ...(prev || {}), attachments: res.data.implementationData?.attachments || [] }));
+      } catch (err) {
+        window.alert(`「${f.name}」处理异常：${err.message}`);
+      }
+    }
+    setEvidenceBusy('');
+    setEvidenceNote('');
+    setImplSaved('✅ 实证材料已存入课程库 08-教学实施报告/证据 —— 重新生成报告后进入"教学效果"');
+  };
+  const onRemoveEvidence = async (a) => {
+    if (!window.confirm(`移除「${a.name}」？文件会移到证据目录的 _removed 子目录（不会丢）。`)) return;
+    const res = await api.reportRemoveEvidenceV2({ notebookId: selectedNotebookId, id: a.id });
+    if (!res?.success) { window.alert(`移除失败：${res?.error || '未知'}`); return; }
+    setImplData((prev) => ({ ...(prev || {}), attachments: res.data.implementationData?.attachments || [] }));
+  };
+
   return (
     <section className="v2-stage-layout">
       <div className="v2-stage-center">
+        {/* 2026-08-07（D 项）实施数据录入——排在最前：先填真实数据，再生成报告 */}
+        <div className="v2-panel" style={{ border: '1px solid #FDBA74', background: '#FFFBEB' }}>
+          <div className="v2-panel-head">
+            <h3>📊 课程实施数据（老师手填 · 报告"教学效果"唯一来源）</h3>
+            <span className="v2-hint">
+              已填 {implFilled}/8 项 · 没实施完就留空——报告会如实标"待补"，绝不编数字
+            </span>
+          </div>
+          <ImplFields
+            key={`${selectedNotebookId || 0}:${implStamp}`}
+            fields={IMPL_FIELDS}
+            initial={implData || {}}
+            onCommit={(k, v) => { setImplSaved(''); setImplData((prev) => ({ ...(prev || {}), [k]: v })); }}
+          />
+          <div style={{ display: 'flex', gap: 8, marginTop: 8, alignItems: 'center' }}>
+            <button className="v2-btn v2-btn-xs v2-btn-primary" onClick={saveImpl} disabled={!selectedNotebookId}>💾 保存实施数据</button>
+            {implSaved ? <span style={{ fontSize: 12, color: implSaved.indexOf('✅') === 0 ? '#047857' : '#B91C1C' }}>{implSaved}</span> : null}
+          </div>
+
+          {/* 2026-08-21 证据附件：截图（学习通后台/成绩单/作品照片）或文本文件（成绩表/问卷导出），
+              落盘到课程库 08-实施报告/证据；文本自动提取正文、截图尽力 OCR——AI 只许逐字引用，不推算 */}
+          <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px dashed #FDBA74' }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: '#9A3412', marginBottom: 4 }}>📎 实证材料（可上传截图或文本文件，汇总进报告"教学效果"）</div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <input type="file" multiple accept=".png,.jpg,.jpeg,.webp,.txt,.md,.csv,.json,.docx,.pdf,.xlsx,.xls"
+                onChange={onUploadEvidence} disabled={evidenceBusy || !selectedNotebookId} style={{ fontSize: 12 }} />
+              <input type="text" value={evidenceNote} onChange={(e) => setEvidenceNote(e.target.value)} placeholder="备注（选填，如：学习通期末成绩导出）" style={{ flex: 1, minWidth: 220, fontSize: 12 }} />
+              {evidenceBusy ? <span className="v2-hint">{evidenceBusy}</span> : null}
+            </div>
+            {(implData?.attachments || []).length ? (
+              <ul style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: 12 }}>
+                {(implData.attachments || []).map((a) => (
+                  <li key={a.id} style={{ marginBottom: 3 }}>
+                    <span style={{ display: 'inline-block', fontSize: 10, padding: '0 5px', borderRadius: 3, background: a.kind === 'image' ? '#DBEAFE' : '#DCFCE7', marginRight: 6 }}>{a.kind === 'image' ? '截图' : '文本'}</span>
+                    {a.name}{a.note ? <span style={{ color: '#64748b' }}>　· {a.note}</span> : null}
+                    {a.excerpt ? <span style={{ color: '#64748b' }}>　· 已提取 {String(a.excerpt).length} 字{a.kind === 'image' ? '（OCR）' : ''}</span> : null}
+                    <button className="yk-mini-btn" style={{ marginLeft: 8 }} onClick={() => onRemoveEvidence(a)}>移除</button>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="v2-hint" style={{ margin: '6px 0 0', fontSize: 12 }}>还没有实证材料。建议上传：考勤/成绩后台截图、学生作品照片、问卷或成绩表导出文件——HTML 报告会做证据画廊，Word/PDF 附清单与摘录。</p>}
+          </div>
+        </div>
+
         {/* 顶部操作面板 */}
         <div className="v2-panel">
           <div className="v2-panel-head">
             <h3>教学实施报告（最终阶段）</h3>
-            <span className="v2-hint">AI 自动汇总前 5 阶段 + 老师手填 9 项 + 4 格式导出</span>
+            <span className="v2-hint">AI 自动汇总上游全部环节 + 老师手填 9 项 + 4 格式导出</span>
           </div>
           <div className="v2-status-box">
             <span>助手状态</span>
@@ -131,7 +323,7 @@ export default function ReportStage({
           </div>
           <div className="v2-inline-actions v2-field-top-gap">
             <button className="v2-btn v2-btn-primary" onClick={handleGenerateReport} disabled={busy}>
-              {report ? '重新生成（汇总区）' : '基于前 5 阶段生成报告'}
+              {report ? '重新生成（汇总区）' : '基于上游全部环节生成报告'}
             </button>
             <button className="v2-btn v2-btn-secondary" onClick={onSave} disabled={saving || !report}>
               {saving ? '⏳ 保存中…' : (dirty ? '💾 保存修改' : '✓ 已保存')}
@@ -148,9 +340,14 @@ export default function ReportStage({
               background: '#f0f9ff', border: '1px solid #93c5fd', borderRadius: 6,
             }}>
               <div style={{ fontSize: 13, fontWeight: 600, color: '#1e3a8a', marginBottom: 8 }}>
-                📤 导出报告（4 种格式可选）
+                📤 导出报告 —— 建议顺序：先在「🌐 版式预览·可改」里改定 → 保存并刷新 → 再导 Word / PDF
               </div>
               <div className="v2-inline-actions">
+                <button
+                  className="v2-btn v2-btn-secondary"
+                  onClick={() => onExport('html')}
+                  disabled={exportingFormat !== null || !reportState.artifactId}
+                >{exportingFormat === 'html' ? '⏳ 生成中…' : '🌐 HTML (.html) · 互动版'}</button>
                 <button
                   className="v2-btn v2-btn-secondary"
                   onClick={() => onExport('word')}
@@ -158,23 +355,42 @@ export default function ReportStage({
                 >{exportingFormat === 'word' ? '⏳ 生成中…' : '📄 Word (.docx)'}</button>
                 <button
                   className="v2-btn v2-btn-secondary"
-                  onClick={() => onExport('markdown')}
-                  disabled={exportingFormat !== null || !reportState.artifactId}
-                >{exportingFormat === 'markdown' ? '⏳ 生成中…' : '📋 Markdown (.md)'}</button>
-                <button
-                  className="v2-btn v2-btn-secondary"
-                  onClick={() => onExport('html')}
-                  disabled={exportingFormat !== null || !reportState.artifactId}
-                >{exportingFormat === 'html' ? '⏳ 生成中…' : '🌐 HTML (.html)'}</button>
-                <button
-                  className="v2-btn v2-btn-secondary"
                   onClick={() => onExport('pdf')}
                   disabled={exportingFormat !== null || !reportState.artifactId}
                 >{exportingFormat === 'pdf' ? '⏳ 生成中…' : '📕 PDF (.pdf)'}</button>
+                <button
+                  className="v2-btn v2-btn-secondary"
+                  onClick={() => onExport('markdown')}
+                  disabled={exportingFormat !== null || !reportState.artifactId}
+                >{exportingFormat === 'markdown' ? '⏳ 生成中…' : '📋 Markdown (.md)'}</button>
               </div>
               <div style={{ marginTop: 6, fontSize: 11, color: '#64748b' }}>
-                * 导出前请先点"💾 保存修改"，避免老师手填内容丢失
+                * 三种格式都从**同一份已保存的报告数据**生成，内容必然一致。导出的 HTML 是干净的只读版（改它不会回到系统）——要改请回「版式预览·可改」。<br />
+                * 导出前先"💾 保存修改"；HTML 为互动版（导航/矩阵点击示例/动画），PDF 由同一版式打印。
               </div>
+            </div>
+          ) : null}
+
+          {/* 2026-08-21 报告 2.0：AI 讨论修改（精修）+ 课程成果档案一览 */}
+          {report ? (
+            <div style={{ marginTop: 12, padding: 10, background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 6 }}>
+              <div style={{ fontSize: 13, fontWeight: 600, color: '#0f172a', marginBottom: 6 }}>💬 和 AI 讨论修改报告</div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input style={{ flex: 1 }} value={chatInstruction} onChange={(e) => setChatInstruction(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && !chatBusy) doChatPatch(); }}
+                  placeholder="例如：特色部分突出素材直连与引用锚点 / 第二章再精炼一点 / 框架解读改成面向评委的口吻" disabled={chatBusy} />
+                <button className="v2-btn v2-btn-primary" onClick={doChatPatch} disabled={chatBusy || !chatInstruction.trim()}>{chatBusy ? '修改中…' : '让 AI 修改'}</button>
+              </div>
+              {chatReceipt ? <p className="v2-hint" style={{ marginTop: 6 }}>{chatReceipt}</p> : null}
+              {report.dossier ? (
+                <div style={{ marginTop: 10, fontSize: 12, color: '#334155' }}>
+                  <b>课程成果档案：</b>{(report.dossier.lessons || []).length} 节 · 产物矩阵 {report.dossier.completeness?.generated}/{report.dossier.completeness?.total} 已生成、{report.dossier.completeness?.confirmed} 已确认、{report.dossier.completeness?.reviewOk} 质检通过 ·
+                  课件 {report.dossier.stageStats?.ppt?.pages} 页（配图 {report.dossier.stageStats?.ppt?.imageRate}%）· 讲稿口播 {report.dossier.stageStats?.lecture?.narrationCharsTotal} 字 · 引用锚点 {report.dossier.stageStats?.lecture?.citations} 处 · 测验 {report.dossier.stageStats?.quiz?.questions} 题 · 作业 {report.dossier.stageStats?.homework?.tasks} 项 · 微课 {report.dossier.stageStats?.video?.shots} 分镜
+                  <span style={{ color: '#64748b' }}>（这些真实指标会进入"特色与反思"章与 HTML 矩阵/示例；重新生成报告会刷新）</span>
+                </div>
+              ) : (
+                <p className="v2-hint" style={{ marginTop: 8 }}>当前报告是旧版（无课程成果档案）——点「重新生成」即得 2.0 版（框架图/环节展示/特色章/互动 HTML）。</p>
+              )}
             </div>
           ) : null}
         </div>
@@ -184,7 +400,7 @@ export default function ReportStage({
           <div className="v2-stage-banner-copy">
             <span>报告概览</span>
             <strong>{report?.courseName || courseName || '本课程'}</strong>
-            <p>上游 artifact {upstreamCount}/5 · 老师手填 {fillProgress.filled}/{fillProgress.totalSlots}</p>
+            <p>上游 artifact {upstreamCount}/7 · 老师手填 {fillProgress.filled}/{fillProgress.totalSlots}</p>
           </div>
           <div className="v2-metric-grid">
             <div className="v2-metric-card"><span>已生成</span><strong>{report ? '是' : '否'}</strong></div>
@@ -199,6 +415,11 @@ export default function ReportStage({
             <div className="v2-panel-head">
               <h3>报告内容</h3>
               <div className="v2-inline-actions">
+                <button
+                  className={`v2-btn v2-btn-xs ${viewMode === 'layout' ? 'v2-btn-primary' : 'v2-btn-secondary'}`}
+                  onClick={() => setViewMode('layout')}
+                  title="按最终版式显示，虚线处可直接改；改完保存并刷新，再导 Word/PDF"
+                >🌐 版式预览·可改</button>
                 <button
                   className={`v2-btn v2-btn-xs ${viewMode === 'preview' ? 'v2-btn-primary' : 'v2-btn-secondary'}`}
                   onClick={() => setViewMode('preview')}
@@ -218,6 +439,29 @@ export default function ReportStage({
               </div>
             </div>
 
+            {viewMode === 'layout' && (
+              <div>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 6 }}>
+                  <button className="v2-btn v2-btn-primary v2-btn-xs" onClick={async () => { const okSave = await onSave(); if (okSave !== false) await loadLayout(); }} disabled={saving || layoutLoading}>
+                    {saving ? '⏳ 保存中…' : (layoutLoading ? '⏳ 刷新中…' : '💾 保存并刷新')}
+                  </button>
+                  <button className="v2-btn v2-btn-xs" onClick={loadLayout} disabled={layoutLoading}>↻ 只刷新（丢弃未保存改动）</button>
+                  <button className="v2-btn v2-btn-xs" onClick={() => setPreviewFs(true)} disabled={!layoutHtml}>⛶ 放大看</button>
+                  <span className="v2-hint" style={{ fontSize: 11 }}>
+                    虚线处可直接改（回车加一条、清空即删）；血缘矩阵/KPI/知识图谱/覆盖矩阵/产物清单/证据画廊是系统按真实产物汇编的，锁定不可改。
+                  </span>
+                </div>
+                {layoutErr ? <p style={{ fontSize: 12, color: '#dc2626' }}>版式预览失败：{layoutErr}</p> : null}
+                {layoutLoading && !layoutHtml ? <p className="v2-hint">正在渲染版式…</p> : null}
+                {layoutHtml ? (
+                  <iframe
+                    title="报告版式预览"
+                    srcDoc={layoutHtml}
+                    style={{ width: '100%', height: '72vh', border: '1px solid #E2E8F0', borderRadius: 6, background: '#fff' }}
+                  />
+                ) : null}
+              </div>
+            )}
             {viewMode === 'preview' && (
               <div className="v2-preview-enhanced">
                 <ReportPreview report={report} />
@@ -268,7 +512,7 @@ export default function ReportStage({
           </div>
         ) : (
           <div className="v2-panel">
-            <p className="v2-hint">尚未生成。点上方"基于前 5 阶段生成报告"开始。</p>
+            <p className="v2-hint">尚未生成。点上方"基于上游全部环节生成报告"开始。</p>
           </div>
         )}
       </div>
@@ -282,7 +526,7 @@ export default function ReportStage({
               <p><strong>学校：</strong>{report.school || '—'}</p>
               <p><strong>学年/学期：</strong>{report.academicYear || '—'} / {report.term || '—'}</p>
               <p><strong>教师：</strong>{report.teacher || '—'}</p>
-              <p><strong>上游 artifact：</strong>{upstreamCount}/5</p>
+              <p><strong>上游 artifact：</strong>{upstreamCount}/7</p>
               <p><strong>老师手填：</strong>{fillProgress.filled}/{fillProgress.totalSlots}（{Math.round((fillProgress.ratio || 0) * 100)}%）</p>
               <p><strong>已归档：</strong>{reportState.confirmed ? '是 ⭐' : '否'}</p>
             </div>
@@ -301,10 +545,12 @@ export default function ReportStage({
       {/* v4.3.3 新版 · 报告最大化预览（撑满窗口 + 大字号 + 1.75 行距） */}
       {previewFs && report ? (
         <PreviewFullscreen
-          title={`教学实施报告预览 · ${report.courseName || '本课程'}`}
+          title={`教学实施报告${viewMode === 'layout' ? '版式预览（可改）' : '预览'} · ${report.courseName || '本课程'}`}
           onClose={() => setPreviewFs(false)}
         >
-          <ReportPreview report={report} />
+          {viewMode === 'layout' && layoutHtml
+            ? <iframe title="报告版式预览（全屏）" srcDoc={layoutHtml} style={{ width: '100%', height: '100%', minHeight: '80vh', border: 0, background: '#fff' }} />
+            : <ReportPreview report={report} />}
         </PreviewFullscreen>
       ) : null}
     </section>

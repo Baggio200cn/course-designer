@@ -159,6 +159,15 @@ IPC 拆分已完成（Phase-5A），所有 handler 在 `src/main/ipc/` 文件里
 
 **⛔ 不允许自行 npm install 新包。**
 
+### 已批准例外台账（批准即生效，不必重复问；未列入的仍须先问）
+
+| 日期 | 包 | 体积 | 用途 | 批准依据 |
+|---|---|---|---|---|
+| 2026-08-23 | `playwright-core@1.62` | 14MB（不含浏览器本体） | Web 版离屏渲染替身：页图合成 / 报告 PDF / SVG→PNG / 网页抓取（服务器没有 Electron 窗口）。替身集中在 `src/server/browser-shim.js`，9 个业务文件零改动 | Baggio 原话「加依赖要你点头（H8），我表示同意」 |
+
+例外的代价也要一起记：playwright-core 只是遥控器，**服务器还须 apt 装 chromium + 中文字体**
+（见 `scripts/deploy/install-server.sh`）；桌面版不受影响（Electron 自带内核，不加载 playwright）。
+
 ---
 
 ## H9：不允许"selfCheck mock 通过 = 功能就绪"的认知
@@ -323,3 +332,19 @@ IPC 拆分已完成（Phase-5A），所有 handler 在 `src/main/ipc/` 文件里
 **配套纪律**：校准 fixture 必须冻结在 `scripts/e2e/fixtures/`（只读考题），禁止读共享输出目录（`.r2-ppt-out/` 类会被后续管线重跑覆写）。
 
 **评审端点配置**：`.claude/autopilot/judge-endpoint.txt`（一行 ep-…）；缺失时 gap-engine 回落生成端点并在晨报明示"⚠ 与生成同源"。
+
+---
+
+## H16 · UI 改动必须用真实鼠标键盘验证（2026-08-06 新增）
+
+| 项 | 内容 |
+|---|---|
+| **约束** | 任何触及渲染层（`src/renderer/`）的改动，交付前必须跑 `npm run verify:ui`。**给 `input.value` 赋值不算验证**，必须走 `webContents.sendInputEvent` 的真实 mouseDown/mouseUp/char，并对每个输入框做 `document.elementFromPoint` 命中测试。 |
+| **适用范围** | `src/renderer/**` 下的 jsx / css |
+| **引入日期** | 2026-08-06 |
+| **触发原因** | 建课弹窗被 z-index 10000 的残留全屏层盖住，老师连续 3 轮"打不了字"。348 条断言全过，因为它们全部直接调 IPC 校数据，绕开点击路径。我用 JS 赋值做的"实测"也全绿，同样绕开了点击。 |
+| **判据** | `npm run verify:ui` 全过；且该脚本自身要能在故障重现时失败（已自证：z-index 改回 1000 → 11 项只过 5 项）。 |
+| **过期条件** | 有更完整的 UI 自动化（如 Playwright + Electron）覆盖全部阶段页面后，本条并入其中。 |
+
+**新增模态框的硬性要求**：必须 `createPortal` 到 `document.body`，mask 用 `.v2-modal-mask`（z-index 100000）。
+不允许内联渲染在业务组件树里——应用内已有 3 个 z-index ≥ 9999 的全屏层会把它压住。

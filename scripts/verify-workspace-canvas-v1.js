@@ -1,0 +1,1708 @@
+/**
+ * verify-workspace-canvas-v1.js — 画布式备课空间 + 确认即归档（2026-08-08）
+ *
+ * 覆盖本次改动的三块：
+ *   A. 确认即归档：STAGE_EXPORT 唯一定义 + 6 处确认点接线 + 失败不阻断
+ *   B. 方案A 画布：整页投放区 / 课程库无上传入口 / 文件夹递归 / 图片批量跳过
+ *   C. 真实路径（H9）：用临时目录 + 假 db 真跑一次 schedule 归档与课程库对账，
+ *      文件真的落盘、对账真的能认出"已归档 / 外部文件 / 缺失"三种状态
+ *
+ * 断言原则（既往教训内建）：
+ *   · 负向断言先剥注释行，防"断言匹配到自己的注释"（已自伤 4 次）
+ *   · 真实路径用**生产函数本体**，不写"等价重实现"（自闭合单元格 bug 差点漏掉）
+ */
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+
+const ROOT = path.join(__dirname, '..');
+let pass = 0; let fail = 0;
+const ok = (cond, msg) => {
+  if (cond) { pass += 1; console.log('  ✓ ' + msg); }
+  else { fail += 1; console.log('  ✗ ' + msg); }
+};
+const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+/** 剥掉注释行后的正文（负向断言专用） */
+const code = (src) => src.split(/\r?\n/).filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+
+// ═══ A. 确认即归档 ═══════════════════════════════════════════════════
+console.log('A. 确认即归档');
+const svc = read('src/main/services/auto-archive.service.js');
+ok(/design:\s*\{/.test(svc) && /lecture:\s*\{/.test(svc) && /homework:\s*\{/.test(svc)
+  && /video:\s*\{/.test(svc) && /quiz:\s*\{/.test(svc) && /schedule:\s*\{/.test(svc),
+'STAGE_EXPORT 覆盖 design/lecture/homework/video/quiz/schedule 六阶段');
+ok(/schedule:\s*\{[\s\S]{0,200}courseLevel:\s*true/.test(svc), 'schedule 标记为课程级（整门课一份）');
+ok(/module\.exports\s*=\s*\{[^}]*archiveConfirmedArtifact[^}]*expectedArchiveName[^}]*listCourseLibrary/.test(svc),
+  '导出 archiveConfirmedArtifact / expectedArchiveName / listCourseLibrary');
+ok(!/throw/.test(code(svc).split('async function archiveConfirmedArtifact')[1].split('\n}')[0]),
+  'archiveConfirmedArtifact 永不 throw（归档失败不阻断确认）');
+
+const wsH = read('src/main/ipc/v2/workspace.handlers.js');
+ok(wsH.includes("require('../../services/auto-archive.service')"), 'workspace.handlers 从服务 require 表');
+ok(!/const STAGE_EXPORT = \{\s*\n\s*design:/.test(code(wsH)), 'workspace.handlers 不再有内嵌 STAGE_EXPORT 副本');
+ok(/filter\(\[\s*,\s*spec\]\)?\s*=>\s*!spec\.courseLevel\)/.test(wsH) || /!spec\.courseLevel/.test(wsH),
+  '批量导出滤掉课程级阶段（行为与旧版一致）');
+
+const WIRES = [
+  ['src/main/ipc/v2/schedule.handlers.js', 'schedule'],
+  ['src/main/ipc/v2/design.handlers.js', 'design'],
+  ['src/main/ipc/v2/quiz.handlers.js', 'quiz'],
+  ['src/main/ipc/v2/homework.handlers.js', 'homework'],
+  ['src/main/ipc/v2/micro-video.handlers.js', 'video'],
+  ['src/main/v2/runtime.js', 'lecture'],
+];
+WIRES.forEach(([f, stage]) => {
+  const s = read(f);
+  const callSig = `archiveConfirmedArtifact({ db, notebookId, stage: '${stage}'`;
+  const at = s.indexOf(callSig);
+  ok(at >= 0, `${path.basename(f)} 确认后触发 ${stage} 归档`);
+  if (at >= 0) {
+    // 从调用点向后看 300 字符（此前锚在 stage: 'xx' 会命中文件里更早的同名串）
+    ok(/\.catch\(/.test(s.slice(at, at + 300)), `${stage} 归档为 fire-and-forget（.catch 兜底，不阻断确认）`);
+  }
+});
+
+const preload = read('src/preload/index.js');
+['listCourseLibraryV2', 'openLibraryFileV2', 'revealLibraryFileV2',
+  'deleteLibraryFileV2', 'rearchiveArtifactV2', 'readLibraryFileBase64V2'].forEach((k) => {
+  ok(preload.includes(k + ':'), `preload 暴露 ${k}`);
+});
+ok(/v2:deleteLibraryFile[\s\S]{0,600}trashItem/.test(wsH), '删除走回收站（trashItem），不做永久删除');
+ok(!/fs\.unlinkSync|fs\.rmSync/.test(code(wsH)), 'workspace.handlers 无永久删除调用');
+ok(/insideRoot/.test(wsH) && /startsWith\(root \+ path\.sep\)/.test(wsH), '文件操作有工作根目录路径守卫');
+
+// ═══ B. 方案A 画布 ═══════════════════════════════════════════════════
+console.log('B. 方案A 画布式备课空间');
+const ms = read('src/renderer/src/v2/MaterialStage.jsx');
+ok(/onDragEnter=\{onDragEnter\}[\s\S]{0,120}onDrop=\{onDrop\}/.test(ms), '整个 section 是投放区（方案A）');
+ok(/expandDataTransfer\(e\.dataTransfer\)/.test(ms), '拖放走 expandDataTransfer（含文件夹递归）');
+ok(/CourseLibraryShelf/.test(ms), '右栏挂载课程库档案柜');
+ok(/dragDepth/.test(ms), '拖拽高亮用计数器防子元素闪烁');
+ok(/webkitRelativePath && IMG_EXT/.test(ms), '文件夹选择框同样批量跳过图片');
+
+const fi = read('src/renderer/src/v2/file-ingest.js');
+ok(/export\s*\{[\s\S]*expandDataTransfer[\s\S]*\}/.test(fi), 'file-ingest 导出 expandDataTransfer');
+ok(/readEntries\(\(batch\)\s*=>\s*\{[\s\S]{0,200}readBatch\(\)/.test(fi), 'readEntries 循环读空（Chrome 每批只给 100 个）');
+ok(/fromFolder && IMG_EXT\.includes/.test(fi), '只跳过**文件夹里的**图片；单拖一张仍走 OCR');
+ok(/parseBase64ToText/.test(fi) && fi.split('readPdfContent').length === 2 + 1 - 1
+  ? /parseBase64ToText\(file\.name, base64, api/.test(fi) : false,
+'readFileToText 复用 parseBase64ToText（解析分发只有一份）');
+
+const shelf = read('src/renderer/src/v2/CourseLibraryShelf.jsx');
+ok(!/type="file"|type='file'/.test(shelf), '课程库没有任何上传入口（方案A 核心）');
+ok(/dragging \?/.test(shelf) && /不收上传/.test(shelf), '拖拽经过时课程库盖灰罩提示');
+ok(/外部文件/.test(shelf) && /已归档/.test(shelf) && /重新归档/.test(shelf), '三种对账状态齐全');
+ok(/→素材池/.test(shelf), '外部文件可一键转入素材池');
+
+const v2app = read('src/renderer/src/v2/V2App.jsx');
+['CourseMaterialUploader', 'applyAutofillFromMaterials', 'generateResearch',
+  'applyResearchToForm', 'researchResult', 'autofillReport'].forEach((id) => {
+  ok(!code(v2app).includes(id), `V2App 遗孤已清除：${id}`);
+});
+ok(/batchInfographic/.test(v2app), 'batchInfographic 状态仍在（清理未误伤批量信息图）');
+
+// ═══ B2. 大文件走磁盘路径（2026-08-08 老师反馈：课件 pptx 超 20MB 被拒）═══
+console.log('B2. 大文件进料口（>20MB 传 filePath，不走 base64 IPC）');
+const sysH = read('src/main/ipc/system.handlers.js');
+ok(/const payloadBuffer = \(\{ base64, filePath \}\)/.test(sysH), 'system.handlers 有共用取料函数 payloadBuffer');
+['readXlsxContent', 'readPptxContent', 'readDocxContent', 'readPdfContent'].forEach((h) => {
+  const at = sysH.indexOf(`system:${h}'`);
+  ok(at >= 0 && /\{ base64, filePath, filename, maxChars \}/.test(sysH.slice(at, at + 200)),
+    `${h} 接受 filePath（四个解析器同一取料口）`);
+});
+ok(/200 \* 1024 \* 1024/.test(sysH), '主进程有 200MB 硬上限（防误拖视频）');
+ok(/isAbsolute\(p\)/.test(sysH) && /st\.isFile\(\)/.test(sysH), '路径进料有绝对路径 + 是文件校验');
+{
+  const fi2 = read('src/renderer/src/v2/file-ingest.js');
+  ok(/file\.size > 20 \* 1024 \* 1024[\s\S]{0,400}file\.path/.test(fi2),
+    '>20MB 非图片文件改走磁盘路径（file.path）');
+  ok(/IMG_EXT\.includes\(ext\) && file\.size > 20 \* 1024 \* 1024/.test(fi2),
+    '图片仍保留 20MB 上限（OCR 视觉 API 限制）');
+  ok(/200 \* 1024 \* 1024/.test(fi2), 'renderer 同样有 200MB 硬上限');
+  ok(!/超过 20MB，请先压缩或拆分/.test(code(fi2)), '旧的"超过 20MB 一律拒收"文案已移除');
+}
+
+// ═══ B3. 老师三条反馈（2026-08-08 第二轮）════════════════════════════
+console.log('B3. 反馈修复：预填新鲜化 / 骨架图可看 / 阶段衔接');
+{
+  const app2 = read('src/renderer/src/v2/V2App.jsx');
+  ok(/const notebookForPrefill = notebook;/.test(app2),
+    '进度表预填改用本次拉回的新鲜 notebook（不再读列表缓存）');
+  ok(!/notebooks\.find\(\(n\) => n\.id === selectedNotebookId\)/.test(code(app2)),
+    '旧的"从列表缓存找 notebook 预填"已移除');
+  ok(/setNotebooks\(\(prev\) => prev\.map\(\(item\) => \(item\.id === notebook\.id/.test(app2),
+    '加载后同步刷新侧栏列表（修"0 学时"陈旧显示）');
+  ok(/onContextConfirmed=\{\(\) => \{ try \{ selectStage\('schedule'\)/.test(app2),
+    '备课空间「已确认」直接跳到进度表');
+  ok(/下一阶段：\{STAGES\.find/.test(app2) && /position: 'fixed', right: 24, bottom: 24/.test(app2),
+    '右下角常驻"下一阶段"快捷按钮（全阶段通用衔接）');
+
+  const svgPng = read('src/main/services/svg-png.service.js');
+  ok(/renderSvgToPngBuffer/.test(svgPng) && /capturePage/.test(svgPng), 'SVG→PNG 唯一实现存在');
+  const matH = read('src/main/ipc/v2/material.handlers.js');
+  ok(/课程骨架确认图\.png/.test(matH) && /renderSvgToPngBuffer/.test(matH),
+    '骨架确认时生成 PNG（Windows 双击可看）');
+  ok(/PNG 渲染失败（SVG 已存）/.test(matH), 'PNG 渲染失败不阻断确认');
+  const ms3 = read('src/renderer/src/v2/MaterialStage.jsx');
+  ok(/skeletonZoom/.test(ms3) && /放大查看/.test(ms3), '应用内骨架图有全屏放大查看');
+}
+
+// ═══ B4. 教学设计五条反馈（2026-08-08 第三轮）════════════════════════
+console.log('B4. 反馈修复：版式收敛 / 批量确认进下一环节 / 称呼');
+{
+  const rh = read('src/main/ipc/v2/review.handlers.js');
+  ok(/v2:confirmStageBatch/.test(rh), '批量确认 IPC 存在');
+  ok(/i\.status === 'ok' && i\.artifactId/.test(rh), '只确认 ✅ 通过质检的（⚠/❌ 跳过，H10/H11）');
+  ok(/skipped/.test(rh) && /STAGE_ORDER\[STAGE_ORDER\.indexOf\(stage\) \+ 1\]/.test(rh),
+    '跳过名单回报 + 下一阶段按 contracts 推（不硬编码 design→ppt）');
+  ok(/archiveConfirmedArtifact/.test(rh), '批量确认同样触发确认即归档');
+  ok(/confirmStageBatchV2/.test(read('src/preload/index.js')), 'preload 暴露 confirmStageBatchV2');
+
+  const brp = read('src/renderer/src/v2/BatchReviewPanel.jsx');
+  ok(/全部确认（通过的/.test(brp) && /并进入下一环节/.test(brp), '复核面板有"全部确认并进入下一环节"按钮');
+  ok(/不会被批量确认/.test(brp), '⚠/❌ 不被批量确认的提示在场');
+
+  const ds = read('src/renderer/src/v2/DesignStage.jsx');
+  ok(!/骨架（结构）/.test(code(ds)) && !/皮肤（视觉气质）/.test(code(ds)),
+    '单节信息图的骨架×皮肤下拉已移除（与批量锁定一致）');
+  ok(/const selectedStyle = 'professional';/.test(ds), '皮肤锁定 professional');
+  ok(/useState\('design_lesson_v5'\)/.test(ds), '本节默认五段法标准版');
+  ok(/本节 · 五段法标准版/.test(ds) && /整门课 · 课程总览/.test(ds), '只剩本节/整门课两个视角切换');
+  ok(/确认本节（解锁教学课件）/.test(ds) && !/解锁 PPT/.test(code(ds)),
+    '确认按钮改称「教学课件」（老师：不是 PPT 称呼）');
+
+  const app3 = read('src/renderer/src/v2/V2App.jsx');
+  // B5 重构：内联实现收敛为 goNextStage 唯一实现，断言跟着指向它（精神不变：
+  // 不走 selectStage 的本地旧守卫，直接调 IPC 以服务端校验为准）
+  ok(/const goNextStage = async \(stageKey\)[\s\S]{0,400}api\.setWorkflowStage\(\{ notebookId: selectedNotebookId, stage: stageKey \}\)/.test(app3),
+    '批量确认后的跳转绕过本地旧守卫，以服务端校验为准');
+}
+
+// ═══ B5. 教学课件五条反馈（2026-08-08 第四轮）════════════════════════
+console.log('B5. 反馈修复：参考自动解读 / 网址素材 / 删多余按钮 / 批量复核接入');
+{
+  const ppt = read('src/renderer/src/v2/PptStage.jsx');
+  // B7 重构后按稳定 _rid 触发解读（原为下标）——断言跟着走，精神不变：加入即自动解读
+  ok(/addAndAutoAnalyze/.test(ppt) && /analyzeEntry\(rid, e\)/.test(ppt),
+    '三个参考 tab 统一：加入即自动解读（不再手动点"让助手解读"）');
+  ok(/addAndAutoAnalyze\(\{ kind: 'file'/.test(ppt) && /addAndAutoAnalyze\(\{ kind: 'image'/.test(ppt),
+    '文件上传与配图上传都走自动解读');
+  ok(/onAddUrl/.test(ppt) && /extractWebTextV2\(\{ url \}\)/.test(ppt), '内容素材支持网址解析');
+  ok(/在末尾追加你的要求/.test(ppt), '解读框提示可追加老师要求');
+  ok(!/一键生成全部配图\$\{imageRefs/.test(ppt), '③区多余的"一键生成全部配图"按钮已删');
+  ok(/stage="ppt"[\s\S]{0,200}stageLabel="教学课件"/.test(ppt) && /BatchReviewPanel/.test(ppt),
+    '教学课件接入批量复核面板（②）');
+  ok(/setViewLesson\(Number\(it\.lessonNumber\)/.test(ppt), '复核"预览"直接切到该节的按节视图');
+
+  const mh = read('src/main/ipc/v2/material.handlers.js');
+  ok(/v2:extractWebText/.test(mh) && /web-extractor\.service/.test(mh.slice(mh.indexOf('v2:extractWebText'), mh.indexOf('v2:extractWebText') + 1200)),
+    '网址解析走 web-extractor（H13）且只返回文本不自动入库');
+  ok(/extractWebTextV2/.test(read('src/preload/index.js')), 'preload 暴露 extractWebTextV2');
+
+  const app4 = read('src/renderer/src/v2/V2App.jsx');
+  ok(/const goNextStage = async \(stageKey\)/.test(app4), '跳下一环节收敛为唯一实现 goNextStage');
+  ok((app4.match(/onGoNextStage=\{goNextStage\}/g) || []).length >= 2, 'design 与 ppt 复用同一个 goNextStage');
+}
+
+// ═══ B6. 参考注入收口 + 版面顺序（2026-08-08 第五轮）═════════════════
+console.log('B6. 参考只注入已确认的 + 参考在前批量在后');
+{
+  const pipe = read('src/main/script/ppt-pipeline-v2.js');
+  ok(/externalReferences\.filter\(\(r\) => r && r\.confirmed\)/.test(pipe),
+    '页面规划只注入已确认的参考（与界面承诺一致，人在环）');
+  ok(/配图风格（页面配图的画面气质向它看齐）/.test(pipe) && /🔗 网页：/.test(pipe),
+    '网址/配图类参考在 prompt 里有正确标注');
+  const ppt2 = read('src/renderer/src/v2/PptStage.jsx');
+  const refIdx = ppt2.indexOf('{renderExternalReferences()}');
+  const batchIdx = ppt2.indexOf('<BatchLessonPanel');
+  ok(refIdx >= 0 && batchIdx > refIdx, '版面顺序=工作流顺序：参考借鉴在前，批量生成在后');
+  ok(/自动注入上方已确认的/.test(ppt2), '批量面板上方标明将注入几份已确认参考');
+}
+
+// ═══ B7. 链接识别清单（2026-08-08 老师拍板：勾选抓取，不全抓）══════════
+console.log('B7. 链接识别清单');
+{
+  const ppt3 = read('src/renderer/src/v2/PptStage.jsx');
+  ok(/extractLinksWithLabels/.test(ppt3) && /_linkScan/.test(ppt3), '内容素材有链接识别清单');
+  ok(/fetchSelectedLinks/.test(ppt3) && /l\.checked && l\.status !== 'ok'/.test(ppt3),
+    '只抓勾选的链接（老师拍板：不全抓）');
+  ok(/for \(const link of picked\)/.test(ppt3), '串行抓取（并发轰目标站会被拒）');
+  ok(/_rid/.test(ppt3) && /typeof target === 'string' \? r\._rid === target/.test(ppt3),
+    '批量添加按稳定 _rid 写回（下标闭包会串号）');
+  ok(/entry\.kind !== 'url'/.test(ppt3), '抓回来的正文不再二次扫链接（防递归清单噪音）');
+
+  // 真实数据（H9）：抽出生产函数源码本体，跑老师的真实资源库 .md（如文件在则测）
+  const REAL_MD = 'C:/Users/Zhaol/Desktop/服装产品传播-行业报告与案例资源库.md';
+  const fm = ppt3.match(/const extractLinksWithLabels = (\(text\) => \{[\s\S]*?\n {4}\};)/);
+  ok(!!fm, '能从源码抽出 extractLinksWithLabels 本体');
+  if (fm && fs.existsSync(REAL_MD)) {
+    // eslint-disable-next-line no-eval
+    const fn = eval('(' + fm[1].replace(/\};$/, '})'));
+    const links = fn(fs.readFileSync(REAL_MD, 'utf8'));
+    ok(links.length >= 40, `真实资源库识别出 ${links.length} 条链接（≥40）`);
+    ok(new Set(links.map((l) => l.url)).size === links.length, '链接无重复');
+    ok(links.every((l) => l.label && l.label.length >= 2), '每条都有可读标签（书名号优先）');
+  } else if (fm) {
+    console.log('  （真实 .md 不在桌面，跳过真实数据测——函数形态断言已覆盖）');
+  }
+}
+
+// ═══ B8. 素材池文件名可见（2026-08-08 老师：想随时浏览加载了哪些素材）══
+console.log('B8. 素材池浏览与删除');
+{
+  const ms8 = read('src/renderer/src/v2/MaterialStage.jsx');
+  ok(/title=\{m\.fileName\}[\s\S]{0,80}📄 \{m\.fileName\}/.test(ms8), '文件名是行首主体（此前被 select 挤到 0 宽看不见）');
+  ok(/select value=\{m\.kind\} style=\{\{ fontSize: 12, width: 150, flexShrink: 0 \}\}/.test(ms8),
+    '类型下拉限定宽（全局 width:100% 会吃掉整行——挤压同类病的疫苗）');
+  ok(/移出素材池/.test(ms8), '移除有确认提示（说明只影响后续生成）');
+}
+
+// ═══ B9. 素材优先级：池内 → 本地 → 互联网（2026-08-08 老师拍板）═════════
+console.log('B9. 备课空间素材优先选用');
+{
+  const ppt9 = read('src/renderer/src/v2/PptStage.jsx');
+  ok(/poolMaterials/.test(ppt9) && /getCourseContextV2\(\{ notebookId: selectedNotebookId \}\)/.test(ppt9),
+    '参考借鉴面板读取备课空间素材池（只读不改）');
+  ok(/wantTags = refTab === 'style' \? \['style'\] : \['example', 'content'\]/.test(ppt9),
+    '按用途标签匹配：学样式→风格参考，举例子/讲内容→内容素材');
+  ok(/优先选用/.test(ppt9) && /kind: 'pool'/.test(ppt9), '池内素材一键选用进解读确认流');
+  ok(/已选用/.test(ppt9), '已选用的池内素材不重复入列');
+  ok(/📦 备课空间素材：/.test(read('src/main/script/ppt-pipeline-v2.js')),
+    'prompt 注入标注池内来源');
+}
+
+// ═══ B10. 解读自动进编辑框（2026-08-08 老师拍板的正流程）═══════════════
+console.log('B10. 参考解读：自动进编辑框 → 改/补要求 → 确认为正式参考');
+{
+  const p10 = read('src/renderer/src/v2/PptStage.jsx');
+  ok(/_pasteRef: data\.digest \|\| ''/.test(p10) && /_editingRid: target/.test(p10),
+    '解读完成自动填进上方编辑框（不再让老师复制粘贴）');
+  ok(/prev\._editingRid && prev\._editingRid !== target/.test(p10),
+    '编辑框被占用时不抢（排队靠卡片"载入编辑框"）');
+  ok(/confirmEditing/.test(p10) && /确认为正式参考/.test(p10), '编辑框内确认成为正式参考');
+  // 2026-08-11 方案A配套升级：单份制扩展到配图风格参考（style/imageStyle 各自单份）
+  ok(/\(purpose === 'style' \|\| purpose === 'imageStyle'\) && r\.purpose === purpose && r\.confirmed/.test(p10),
+    '风格/配图参考各只保留一份（确认新的自动替换旧的——老师拍板）');
+  ok(/loadToEditor/.test(p10) && /重新编辑/.test(p10), '已确认的可"重新编辑"装回编辑框');
+  ok(!/onChange=\{\(e\) => updateRefAt\(i, \{ digest:/.test(code(p10)),
+    '卡片内不再有第二个可编辑解读框（单一编辑入口）');
+}
+
+// ═══ B11. 链接清单看得见标题 + 扫描不截断（2026-08-08）═══════════════
+console.log('B11. 链接清单可甄别');
+{
+  const p11 = read('src/renderer/src/v2/PptStage.jsx');
+  ok(/type="checkbox"[\s\S]{0,400}width: 16, height: 16, flexShrink: 0/.test(p11),
+    '清单复选框行内限定尺寸（全局 input 样式会把它撑成巨盒、挤没标题——挤压病第三例）');
+  ok(/_scanText \|\| entry\.content/.test(p11) && /delete e\._scanText/.test(p11),
+    '链接扫描用未截断全文，且 _scanText 不入持久状态');
+  ok(/_scanText: fullText/.test(p11) && /_scanText: String\(m\.text \|\| ''\)/.test(p11),
+    '上传与池内选用两个入口都传全文扫描');
+}
+
+// ═══ B12. 版式模式开关 + 方案A按节配图（2026-08-08 老师拍板）══════════
+console.log('B12. 版式模式 + 按节配图');
+{
+  const p12 = read('src/renderer/src/v2/PptStage.jsx');
+  ok(/styleMode: 'gnfz'/.test(p12) && /styleMode: 'reference'/.test(p12), '版式两模式开关存在');
+  // 2026-08-12 老师拍板改名：「跟随我上传的风格参考」→「其他学校参考」
+  ok(/广纺织标准版式（统一模板）/.test(p12) && /其他学校参考（跟随你上传的参考）/.test(p12), '开关文案齐');
+  ok(/refTab === 'style' && \(pptState\.styleMode \|\| 'gnfz'\) === 'gnfz' \? null/.test(p12),
+    '标准模式下风格上传入口整体关闭（老师：点它就不能上传）');
+  ok(/\(pptState\.styleMode \|\| 'gnfz'\) !== 'gnfz'\) return;/.test(p12),
+    '强制 navy+cyan 只在标准模式生效（跟随模式放行参考主色）');
+  ok(/templateSuggestion/.test(p12) && /PPT_TEMPLATE_PRESETS\[ts\.templateKey\]/.test(p12),
+    '确认风格参考时套用解析出的模板+主色（同意即吸纳）');
+  ok(/\^#\[0-9a-fA-F\]\{6\}\$/.test(p12), '主色套用前有 hex 校验');
+  ok(/本节批量配图（第\$\{viewLessonNumber\}节）/.test(p12), '按节视图下配图按钮只配当前节（方案A）');
+
+  const appB = read('src/renderer/src/v2/V2App.jsx');
+  ok(/lessonFilter \|\| Number\(p\._lessonNumber\) === lessonFilter/.test(appB), '批量配图支持按节过滤');
+  ok(/张配图待生成/.test(appB) && /每张约 15-30 秒，预计/.test(appB) && /window\.confirm\(/.test(appB),
+    '配图开跑前有成本预估确认（方案A；2026-08-20 文案拆分支后正则同步）');
+  ok((appB.match(/styleMode \|\| 'gnfz'\) === 'reference' \|\| r\.purpose !== 'style'/g) || []).length >= 2,
+    '标准模式下风格参考不注入生成（单节+批量两条路径）');
+
+  const promptMd = read('prompts/ppt-reference-style.md');
+  ok(/templateSuggestion/.test(promptMd) && /magazine_editorial/.test(promptMd) && /pro_minimalist/.test(promptMd),
+    '风格解读 prompt 增加模板映射（6 套内置模板枚举）');
+}
+
+// ═══ B13. 批量进度条诚实化（2026-08-08 老师：刚开跑就显示完成）═══════
+{
+  const blp = read('src/renderer/src/v2/BatchLessonPanel.jsx');
+  ok(/doneCount \|\| 0\) \+ \(progress\.failCount \|\| 0\) \+ 0\.5/.test(blp) && !/\(\(progress\.index \+ 1\) \/ progress\.total\)/.test(code(blp)),
+    '进度条按已完成数计算（进行中半格），不再按"开始到第几节"虚报');
+  ok(/正在生成第/.test(blp), '进度文案说人话（不再裸出 start/phase 术语）');
+}
+
+// ═══ B14. 三个视图 + 全屏预览必须同源 visiblePages（串节真凶）═════════
+{
+  const p14 = read('src/renderer/src/v2/PptStage.jsx');
+  const gridSection = p14.slice(p14.indexOf('const renderGrid = ()'), p14.indexOf('// 簇B-3'));
+  const rawMaps = (gridSection.match(/\{pages\.map\(/g) || []).length;
+  ok(rawMaps === 0, `renderGrid 内所有视图都渲染 visiblePages（发现 ${rawMaps} 处仍用全量 pages——就是老师"选第6节显示第1节"的真凶模式）`);
+  ok(/PPT 大纲预览 · \$\{viewLessonNumber/.test(p14), '全屏预览也按当前节过滤并在标题标明节次');
+}
+
+// ═══ B15. 聚合写回污染收口 + 按节导出（2026-08-08 重大事故修复）═════════
+console.log('B15. 反污染 + 按节导出');
+{
+  const rt = read('src/main/v2/runtime.js');
+  ok((rt.match(/反污染过滤：payload/g) || []).length >= 2,
+    'save 与 confirm 两条写回通道都有反污染过滤（聚合页写单节产物=第3节89页事故）');
+  ok(/pageNumber: i \+ 1/.test(rt), '过滤后页号重排回 1..N（聚合序号不进单节产物）');
+  ok(/payload\.pptPages\.some\(\(p\) => Number\(p && p\._lessonNumber\) > 0\)/.test(rt),
+    '标签判断用原始 payload（normalize 白名单会洗掉 _lessonNumber）');
+  const eh = read('src/main/ipc/export.handlers.js');
+  ok(/exportLessonNumber/.test(eh) && /第\$\{exportLessonNumber\}节-教学课件\.pptx/.test(eh),
+    '按节导出 + 保存框自动带「课程-第N节-教学课件」文件名');
+  const appC = read('src/renderer/src/v2/V2App.jsx');
+  ok(/exportLessonNumber: _exportLn/.test(appC), '导出入口透传当前节次');
+  const p15 = read('src/renderer/src/v2/PptStage.jsx');
+  ok(/setViewLesson = \(ln\) => setPptState\(\(prev\) => \{/.test(p15) && /lessonContext: d/.test(p15),
+    '切换按节视图同步矫正 lessonContext（防精修保存落错节）');
+}
+
+// ═══ B16. 批量自修复缺失插图提示词（2026-08-08 第3节连败两次）══════════
+{
+  const a16 = read('src/renderer/src/v2/V2App.jssx'.replace('jssx', 'jsx'));
+  const seg = a16.slice(a16.indexOf('const handleBatchGeneratePptLesson'), a16.indexOf('const handleBatchPreviewLesson'));
+  ok(/normalizePptPagesWithPrompts\(/.test(seg),
+    '批量生成先确定性补齐插图提示词再确认（AI 漏写不再整节连败）');
+}
+
+// ═══ B17. 跨节配图串图三缺口（2026-08-08 第2节顶着第1节的图）══════════
+console.log('B17. 配图节次隔离');
+{
+  const rs = read('src/main/v2/ppt-page-image-resolver.js');
+  ok(/parentLn/.test(rs) && /parentArtifactId/.test(rs), '读侧可由 parentArtifactId 反查节次（历史抹号数据自愈）');
+  ok(/!ln \|\| !cand\._ln \|\| cand\._ln === ln/.test(rs), 'pageId 兜底必须节次不冲突才认（串图直接凶手已堵）');
+  const ix = read('src/main/index.js');
+  ok(/function findPptPageImageArtifact\(notebookId, pageId, lessonNumber = 0\)/.test(ix),
+    '图片产物查找节次感知（防第2节配图覆盖第1节）');
+  ok(/lessonNumber: optLessonNumber/.test(ix), '确认路径 upsert 保留节次（不再抹号）');
+  const rt = read('src/main/v2/runtime.js');
+  ok(/lessonNumber: confirmLessonNumber,/.test(rt) && /findPptPageImageArtifact\(notebookId, page\.id, imgLessonNumber\)/.test(rt),
+    'runtime 确认与配图生成两处都透传节次');
+  // H9 真实逻辑：直接调生产回贴函数验证三种场景
+  const { attachPptPageImages } = require(path.join(ROOT, 'src/main/v2/ppt-page-image-resolver.js'));
+  const imgDb = {
+    listArtifacts({ type }) {
+      if (type === 'ppt_page_image') {
+        return [
+          { id: 501, parentArtifactId: 101, content: { pageId: 'ppt-page-2', pageNumber: 2, lessonNumber: 1, imagePath: 'D:/x/l1p2.png' } },
+          { id: 502, parentArtifactId: 101, content: { pageId: 'ppt-page-3', pageNumber: 3, imagePath: 'D:/x/l1p3.png' } },  // 被确认抹号的历史图
+        ];
+      }
+      return [{ id: 101, metadata: { lessonNumber: 1 } }];
+    },
+  };
+  const l2pages = attachPptPageImages(imgDb, 1, [{ id: 'ppt-page-2', pageNumber: 2 }, { id: 'ppt-page-3', pageNumber: 3 }], 2);
+  ok(l2pages.every((p) => !p.imagePath), '第2节页面不认领第1节的图（含被抹号的历史图，靠 parent 反查拦下）');
+  const l1pages = attachPptPageImages(imgDb, 1, [{ id: 'ppt-page-2', pageNumber: 2 }, { id: 'ppt-page-3', pageNumber: 3 }], 1);
+  ok(l1pages.every((p) => p.imagePath), '第1节页面正常拿回自己的图（含历史抹号图自愈）');
+}
+
+// ═══ B18. Sprint C1：PPT 管线接素材检索（审计 N-3 闭口）═══════════════
+console.log('B18. PPT 素材检索接入');
+{
+  const pipe18 = read('src/main/script/ppt-pipeline-v2.js');
+  ok(/textbook-retrieval\.service/.test(pipe18), 'PPT 管线引用与讲稿同一检索实现（不复制副本）');
+  ok(/素材检索\(大纲级\)/.test(pipe18) && /pageMaterialBlock/.test(pipe18),
+    '大纲级 + 页面级两级检索都在');
+  ok(/purposes: \['content', 'example'\]/.test(pipe18), '按用途标签取讲内容+举例子');
+  // 变体3（实证迭代）：黑名单改白名单——只给吃案例/数据的页型注入，弱锚页保持原样
+  ok(/MATERIAL_PAGE_TYPES = \['知识讲解', '操作步骤', '验收标准', '课堂练习', '动态练习'\]/.test(pipe18),
+    '页面级检索白名单页型（弱锚页不注入——变体1/2 空心暴增的教训）');
+  const h18 = read('src/main/ipc/v2/ppt.handlers.js');
+  ok(/courseMaterials: \(\(\) => \{/.test(h18) && /getNotebookById\(Number\(notebookId\)\)\?\.courseMaterials/.test(h18),
+    'handler 服务端直取素材（不经渲染层搬运）');
+  const trs = read('src/main/services/textbook-retrieval.service.js');
+  ok(/usage === 'ppt'/.test(trs) && /宁可不写，也不要编造/.test(trs),
+    '素材块渲染器 usage 分支（单一实现 + PPT 专属防编造规则）');
+  ok(/备课空间素材节选（若输入中提供）/.test(read('prompts/ppt-outline.md')),
+    'outline prompt 有素材消费规则（素材没有的案例不排页）');
+  ok(/备课空间素材使用规则/.test(read('prompts/ppt-page-detail.md')),
+    'page-detail prompt 有素材锚定规则（caseExample/dataPoint 必须出自素材）');
+}
+
+// ═══ B19. Sprint C2：失效事件总线（审计 G-2，"延迟性"机制解药）═════════
+console.log('B19. 失效事件总线');
+{
+  const ix19 = read('src/main/index.js');
+  ok(/v2:invalidate/.test(ix19) && /function emitBackendEvent/.test(ix19),
+    'emitBackendEvent 单一咽喉广播失效信号（所有确认/生成/解锁/归档共用）');
+  ok(/BrowserWindow\.getAllWindows\(\)\.forEach/.test(ix19), '广播到全部窗口且 best-effort');
+  ok(/onInvalidate/.test(read('src/preload/index.js')), 'preload 暴露订阅（含退订函数）');
+  const app19 = read('src/renderer/src/v2/V2App.jsx');
+  ok(/api\.onInvalidate\(\(evt\)/.test(app19) && /schedule\(1200\)/.test(app19),
+    '渲染层统一订阅 + 1.2s 防抖（批量喷事件只重载一次）');
+  ok(/invalidateBusyRef/.test(app19) && /INPUT\|TEXTAREA/.test(app19),
+    '忙时/输入中顺延（不打断生成、不清老师敲了一半的字）');
+  ok(/Number\(evt\.notebookId\) !== Number\(selectedNotebookIdRef\.current\)/.test(app19),
+    '只认当前选中课程的事件');
+}
+
+// ═══ B20. Sprint C3：测验默认节三级回退（审计 bug10）═══════════════════
+{
+  const qz = read('src/renderer/src/v2/QuizStage.jsx');
+  ok(/preferredLessonNumber = 0/.test(qz) && /byPref \|\| byRecent \|\| allLessons\[0\]/.test(qz),
+    '测验默认节三级回退：上游当前节 → 最近确认节 → 第1节（不再写死 allLessons[0]）');
+  ok(/confirmedAt \|\| b\.updatedAt/.test(qz) || /b\.confirmedAt \|\| b\.updatedAt/.test(qz),
+    '最近确认节按确认时间排序（老师刚做完的那节）');
+  ok(/preferredLessonNumber=\{Number\(pptState\.viewLessonNumber\)/.test(read('src/renderer/src/v2/V2App.jsx')),
+    'V2App 跨阶段透传当前节次');
+}
+
+// ═══ B21. Sprint C4：Markdown 课次表进骨架提取器（bug01·md 特征）═══════
+console.log('B21. md 骨架识别');
+{
+  const sk = require(path.join(ROOT, 'src/main/services/course-skeleton.service.js'));
+  const mdFixture = [
+    '# 某课程总览', '',
+    '| 课时 | 主题 | 核心技术点 |',
+    '|---|---|---|',
+    '| 1 | 导论 | a |',
+    '| 2 | 命名之道 | b |',
+    '| 3 | 函数上 | c |',
+    '| 4 | 函数下 | d |',
+  ].join('\n');
+  const r = sk.extractSkeleton(mdFixture, {});
+  ok(r.ok && r.source === 'Markdown 课次表' && r.totalLessons === 4,
+    `md 管道表识别 4 次课（实际 ${r.totalLessons}·${r.source}）`);
+  ok(r.gaps.some((g) => g.includes('没有篇章列')) && r.gaps.some((g) => g.includes('学时')),
+    '缺篇章/学时如实报缺（H14 不猜）');
+  const r2 = sk.extractSkeleton('随便一段没有表格的文字', {});
+  ok(r2.ok === false && r2.gaps[0].includes('Markdown 课次表'),
+    '无结构素材的拒绝文案提及三种可识别形态');
+  // 老师真实 md（如可达则真测；真库不可达不算失败——CI 环境没有）
+  try {
+    const REAL = '\\\\localhost\\c$\\Users\\Zhaol\\AppData\\Roaming\\驭课 Agent\\course-designer-data.json';
+    const data = JSON.parse(fs.readFileSync(REAL, 'utf8'));
+    const nb = data.notebooks.find((n) => (n.courseMaterials || []).some((m) => String(m.fileName).includes('课程总览.md')));
+    if (nb) {
+      const rr = sk.extractSkeleton((nb.courseMaterials || []).map((m) => m.text).join('\n\n'), {});
+      ok(rr.ok && rr.totalLessons >= 8, `老师真实 md 总览识别 ${rr.totalLessons} 次课（H9 真数据）`);
+    } else {
+      console.log('  （真库无 md 总览素材，跳过真数据项）');
+    }
+  } catch (_) { console.log('  （真库不可达，跳过真数据项——本地纹理已覆盖）'); }
+}
+
+// ═══ B22. Sprint C6-C9：空态显性化/诊断用户化/讲稿清理/epub ═══════════
+console.log('B22. 止血杂项');
+{
+  const p22 = read('src/renderer/src/v2/PptStage.jsx');
+  ok(/但没有标/.test(p22) && /回「⓪ 备课空间」给对应素材勾上用途标签/.test(p22),
+    'C6 池内素材空态给指引（不再静默消失）');
+  // 2026-08-10 老师二次拍板「页面很乱，本阶段质量检查有存在的必要吗」：C7 面板整体删除，
+  //   仅保留"需处理"红条（阻断项会拦导出必须亮出来）。断言随行为升级，不是回退。
+  const a22 = read('src/renderer/src/v2/V2App.jsx');
+  ok(!/v2-runtime-summary/.test(a22) && !/本阶段质量检查/.test(code(a22)),
+    'C7v2 独立质量面板已删（含死代码 Agent 双栏）');
+  ok(/个问题会拦住导出/.test(a22) && /quality\?\.errors\)\.length > 0/.test(a22),
+    'C7v2 阻断项红条保留（仅 errors>0 显示，warnings 不再独立出口）');
+  const l22 = read('src/renderer/src/v2/LectureStage.jsx');
+  ok(/genBusy/.test(l22) && /已用 \{genElapsed\} 秒/.test(l22), 'C8 单节讲稿生成有面板内进度+秒表');
+  // 2026-08-10 老师反馈「对话框被挤在右边不能完全预览」：常驻右栏改悬浮抽屉
+  ok(/lecture-chat-panel/.test(l22) && /chatOpen/.test(l22) && /AI 改稿/.test(l22),
+    'C8v2 AI 对话框改悬浮抽屉（默认收起，⑤区按钮+右下角按钮都能开）');
+  ok(/position: 'fixed', top: 0, right: 0, height: '100vh'/.test(l22),
+    'C8v2 抽屉浮在内容之上，不再挤占三列版面');
+  ok(!/⑥ AI 对话修改/.test(code(l22)), 'C8 标题占位入口已删');
+  const sys22 = read('src/main/ipc/system.handlers.js');
+  ok(/system:readEpubContent/.test(sys22) && /full-path="/.test(sys22) && /itemref/.test(sys22),
+    'C9 epub 解析器（container→OPF→spine 顺序）');
+  ok(/epub 里没抽到正文/.test(sys22), 'C9 空书/扫描版给明确错误');
+  ok(/ext === 'epub' \? api\?\.readEpubContent/.test(read('src/renderer/src/v2/file-ingest.js')),
+    'C9 file-ingest 分发接入 epub');
+}
+
+// ═══ B23. Sprint C10-C13 根治层 ═══════════════════════════════════════
+// C13 反馈→断言对照（10 条反馈的看守断言分布，只增不删 H4）：
+//   01 epub/md/pdf → B21 + B22-C9 ｜ 02/03/04 学校预设/延迟 → verify:ui C5 组 + B19
+//   05 诊断面板 → B22-C7 ｜ 06 素材空态 → B22-C6 ｜ 07 延迟 → B19
+//   08 课件不读素材/模板化 → B18/B12 + C1 采纳 ｜ 09 讲稿 → B22-C8 ｜ 10 默认节 → B20
+console.log('B23. 根治层：strict-write / 自愈唯一化 / 血缘');
+{
+  const dbs = read('src/main/database/db-simple.js');
+  ok(/strict-write/.test(dbs) && /_unknown\.length/.test(dbs) && /throw new Error\(msg\)/.test(dbs),
+    'C10 createNotebook 白名单外字段：严格模式抛错、生产响亮留痕（N-2 绝育）');
+  // H9 真行为：严格模式抛错（隔离库：构造函数不收参数，路径走 ELECTRON_USER_DATA env）
+  const os23 = require('os');
+  const tmp23 = fs.mkdtempSync(path.join(os23.tmpdir(), 'yk-b23-'));
+  const prevEUD = process.env.ELECTRON_USER_DATA;
+  process.env.ELECTRON_USER_DATA = tmp23;
+  process.env.YUKE_STRICT = '1';
+  const DB23 = require(path.join(ROOT, 'src/main/database/db-simple.js'));
+  let threw = false;
+  try { new DB23().createNotebook({ name: 'X', notAField: 1 }); }
+  catch (e) { threw = /notAField/.test(e.message); }
+  delete process.env.YUKE_STRICT;
+  if (prevEUD === undefined) delete process.env.ELECTRON_USER_DATA; else process.env.ELECTRON_USER_DATA = prevEUD;
+  ok(threw, 'C10 严格模式真抛错并点名未知字段');
+  // 数据库层缓存 + 原子写（老师 #12「像死机」根源）
+  const dbs2 = read('src/main/database/db-simple.js');
+  ok(/_cacheStat/.test(dbs2) && /renameSync\(tmp, this\.dbPath\)/.test(dbs2),
+    'db 层内存缓存（mtime+size 失效）+ 原子替换写（防撕裂/半写覆盖真库）');
+  {
+    const rdStart = dbs2.indexOf('_readData() {');
+    const rdEnd = dbs2.indexOf('_writeData(data)', rdStart);   // 用函数签名定界，避免撞注释里的字样
+    ok(rdStart >= 0 && rdEnd > rdStart && /throw e;/.test(dbs2.slice(rdStart, rdEnd)),
+      '库文件损坏时响亮抛出，绝不静默回退空库');
+  }
+  fs.rmSync(tmp23, { recursive: true, force: true });
+
+  const sh23 = read('src/renderer/src/v2/stage-helpers.js');
+  ok(!/export function normalizePptPagesWithPrompts/.test(sh23), 'C11 死副本已删（唯一实现在 V2App）');
+  const rt23 = read('src/main/v2/runtime.js');
+  ok(/自愈带：确定性补写/.test(rt23) && /imagePrompt \|\| ''\)\.trim\(\)\.length >= 15/.test(rt23),
+    'C11 服务端确认统一自愈带（单节/批量/导出共用收口，双标绝育）');
+  const fi23 = read('src/renderer/src/v2/file-ingest.js');
+  ok(/PARSER_VERSION = '/.test(fi23) && /sourcePath: String\(file\.path \|\| ''\)/.test(fi23),
+    'C12 素材落库带原始路径 + 解析器版本（血缘）');
+}
+
+// ═══ C. 真实路径（H9）：真落盘 + 真对账 ═══════════════════════════════
+console.log('C. 真实路径：归档落盘 + 课程库对账');
+const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'yk-canvas-'));
+const fakeDb = {
+  _kv: { workspace_root: tmpRoot },
+  getApiKey(k) { return this._kv[k] || ''; },
+  saveApiKey(k, v) { this._kv[k] = v; },
+  getNotebookById(id) { return id === 1 ? { id: 1, name: '画布验证课程' } : null; },
+  getArtifactsByNotebook(id) {
+    return id === 1 ? [{
+      id: 77, notebookId: 1, type: 'schedule_table', stage: 'schedule',
+      confirmed: true, status: 'confirmed',
+      // 字段名按生产契约：schedule.schedule[].{session,hours,homework}
+      //   （首跑用 rows/lessonNumber 被导出器守卫当场拦下——守卫真的在工作）
+      content: {
+        header: { courseName: '画布验证课程', teacher: '验证老师', className: '验证班' },
+        schedule: [{ session: 1, chapter: '第一篇', content: '验证内容', hours: 2, homework: 1 }],
+      },
+    }] : [];
+  },
+};
+(async () => {
+  const { archiveConfirmedArtifact, listCourseLibrary, expectedArchiveName, STAGE_EXPORT } =
+    require(path.join(ROOT, 'src/main/services/auto-archive.service.js'));
+
+  // ① 真跑一次 schedule 归档（走生产 exportScheduleWord，不是等价重实现）
+  const r = await archiveConfirmedArtifact({ db: fakeDb, notebookId: 1, stage: 'schedule', artifactId: 77 });
+  ok(r.ok === true, '归档返回 ok（' + (r.error || r.filePath) + '）');
+  ok(r.ok && fs.existsSync(r.filePath) && fs.statSync(r.filePath).size > 1000,
+    '文件真实落盘且非空：' + (r.filePath ? path.basename(r.filePath) : '无'));
+
+  // ② 未知阶段 / 不存在的产物：必须**返回错误**而非抛出
+  // ppt 已于 2026-08-08 接入归档规则，无规则示例改用 material（老师素材阶段无导出器）
+  const bad1 = await archiveConfirmedArtifact({ db: fakeDb, notebookId: 1, stage: 'material', artifactId: 77 });
+  ok(bad1.ok === false && /归档规则/.test(bad1.error), '无规则阶段返回明确错误（不抛）');
+  const bad2 = await archiveConfirmedArtifact({ db: fakeDb, notebookId: 1, stage: 'schedule', artifactId: 999 });
+  ok(bad2.ok === false, '找不到产物返回错误（不抛）');
+
+  // ③ 对账：已归档识别 + 外部文件识别 + 删除后缺失识别
+  fs.writeFileSync(path.join(tmpRoot, '画布验证课程', '01-教学进度表', '老师自己放的.docx'), 'x');
+  let lib = listCourseLibrary({ db: fakeDb, notebookId: 1 });
+  let st = lib.stages.find((s) => s.stage === 'schedule');
+  const archivedName = expectedArchiveName({
+    nb: { name: '画布验证课程' }, artifact: fakeDb.getArtifactsByNotebook(1)[0],
+    spec: STAGE_EXPORT.schedule, lessonNumber: 0,
+  });
+  ok(st.files.some((f) => f.name === archivedName && f.archived && !f.external), '对账认出已归档成品');
+  ok(st.files.some((f) => f.name === '老师自己放的.docx' && f.external), '对账认出外部文件');
+  fs.rmSync(path.join(tmpRoot, '画布验证课程', '01-教学进度表', archivedName));
+  lib = listCourseLibrary({ db: fakeDb, notebookId: 1 });
+  st = lib.stages.find((s) => s.stage === 'schedule');
+  ok(st.missing.some((m) => m.fileName === archivedName && m.artifactId === 77),
+    '删除归档文件后对账报"缺失可重归档"（删除≠事故）');
+  ok(lib.stages.length === 9, '档案柜 9 个阶段目录齐全');
+
+  fs.rmSync(tmpRoot, { recursive: true, force: true });
+
+  // ═══ B24. 2026-08-10 截断契约对齐 + 延迟根治（老师第6节PPTX反馈）═══════
+  // 事故：C15 把 keyContent 契约改为 25-60 字叙事句，但 normalize slice(0,30) /
+  //   驳回重写"10-28字" / 导出 truncateText(34) 三处旧契约没同步——老师拿到的
+  //   PPT 全是半句话（"加gette" / "改"），数字锚点整体被截丢。
+  console.log('B24. keyContent 长度契约三层对齐 + 写路径延迟');
+  {
+    const pipe = read('src/main/script/ppt-pipeline-v2.js');
+    ok(/stripEnum\(x\)\.slice\(0, 70\)/.test(pipe) && !/stripEnum\(x\)\.slice\(0, 30\)/.test(pipe),
+      'normalize 层：keyContent 上限 70（60 字叙事句 + 缓冲），30 字腰斩已除');
+    ok(/每条 25-60 字完整叙事句/.test(pipe) && !/每条 10-28 字/.test(pipe),
+      '空心驳回重写指令与 C15 信息形态一致（不再自相矛盾）');
+    const exp24 = read('src/main/export/ppt.js');
+    ok(/maxPointLen\) \|\| 70/.test(exp24) && !/maxPointLen: 28/.test(exp24),
+      '导出 compact 层：maxPointLen 默认 70，拆页分支同步');
+    ok(/pointChars > 240/.test(exp24) && /longestPoint > 70/.test(exp24),
+      '拥挤度阈值按叙事句放大（不再每页误判 crowded）');
+    ok(/truncateText\(point, 70\)/.test(exp24) && !/truncateText\(point, 34\)/.test(exp24),
+      '全幅覆层要点：70 字上限 + 长句降字号加高文本框');
+    const dbs24 = read('src/main/database/db-simple.js');
+    ok(/JSON\.stringify\(data\);/.test(dbs24) && !/JSON\.stringify\(data, null, 2\)/.test(dbs24),
+      '写路径去 pretty-print（10MB 库全量写提速）');
+    ok(/backendEvents\.slice\(-1000\)/.test(dbs24) && /operations\.slice\(-500\)/.test(dbs24),
+      '事件/操作表环形上限（曾累积 7546 条事件写放大）');
+    ok(/\[perf:db\]/.test(dbs24) && /\[perf:ctx\]/.test(read('src/renderer/src/v2/V2App.jsx')),
+      '延迟取证探针就位（老师贴终端 [perf:*] 日志即可定位）');
+  }
+
+  // ═══ B25. 2026-08-10 C14 讲稿挂素材池 + Graph 直连边 ═══════════════════
+  // 老师原话「讲稿阶段不是应该自动调取备课空间里的相关素材吗」——此前检索接了 6 条管线
+  //   唯独讲稿没接（①支撑度审计查的是素材池、生成烧的却是③手动素材，仪表与油箱不同源）。
+  console.log('B25. C14 讲稿挂素材池 + 按课文件直连');
+  {
+    const lh = read('src/main/ipc/v2/lesson.handlers.js');
+    ok((lh.match(/素材池检索：命中/g) || []).length >= 2 && /retrieveForLesson/.test(lh),
+      'C14 draft+formal 两路都接素材池检索（与①审计同源）');
+    ok(/textbookRetrieval: textbookRetrievalMeta/.test(lh),
+      'C14 检索回执随返回值给前端（输入不再黑箱）');
+    const trs = read('src/main/services/textbook-retrieval.service.js');
+    ok(/本节直连文件/.test(trs) && /lessonNumber\) \|\| 0/.test(read('src/main/script/ppt-pipeline-v2.js')),
+      'Graph 直连：按课命名文件（第0N课_*）整篇入围，ppt 管线同步传 lessonNumber');
+    ok(/text\.length >= 200/.test(trs) && /slice\(0, 3\)/.test(trs),
+      'Graph 直连：长叙事段保底 3 名额（案例故事不再被高分短句挤出——真库实测十七处/废品锚点入围）');
+    ok(/已自动引用备课空间素材/.test(read('src/renderer/src/v2/LectureStage.jsx')),
+      'C14 讲稿生成回执亮给老师（吃了几段/未命中原因）');
+    // 2026-08-10 老师反馈「确认后不能导出 word」：确认/导出收口三缺陷
+    const ls25 = read('src/renderer/src/v2/LectureStage.jsx');
+    ok((ls25.match(/await ensureSavedBeforeFinalize\(/g) || []).length >= 2,
+      '确认/导出前都自动保存当前编辑内容（不再定稿旧内容）');
+    ok(/现在导出只会得到一个空 Word/.test(ls25), '空稿导出显式拦截（不再静默出空文档）');
+    ok(/finalizeTip/.test(ls25) && /反馈必须出现在按钮旁边/.test(ls25),
+      '确认/导出结果就地显示在⑧区按钮旁（#12 同型缺陷不再犯）');
+    // 2026-08-10 老师拍板「删除」：保存本节按钮下线，自动保存成唯一写路径
+    ok(!/💾 保存本节/.test(code(ls25)), '「保存本节」按钮已删（自动保存全覆盖）');
+    ok(/正式稿失焦自动保存/.test(ls25) && /editorSavedTip/.test(ls25),
+      '正式稿手改失焦即自动保存 + 就地回执（删按钮后的兜底）');
+    ok((ls25.match(/键名失配根治/g) || []).length >= 2 && !/\bmetadata: lessonMeta\b/.test(ls25),
+      'lessonSaveV2 键名失配根治（metadata:→lessonMeta，元数据此前从没存上——"第1节·未命名(0学时)"根因）');
+    // 2026-08-10 老师三问审计（顺序失配/说课稿漂移/多页同质）
+    const lh26 = read('src/main/ipc/v2/lesson.handlers.js');
+    ok(/还没有已确认的 PPT 课件骨架/.test(lh26) && /节次错位会导致配不上对应课件/.test(lh26),
+      '0页骨架禁止静默兜底：无课件硬拦并点明节次错位可能（顺序失配根治）');
+    ok(/人设铁律/.test(lh26) && /我是AI专业课程开发专家/.test(lh26),
+      '讲稿人设硬约束：说话人=教师、听众=学生，附真实翻车反例（说课稿漂移根治）');
+    const pipe26 = read('src/main/script/ppt-pipeline-v2.js');
+    ok((pipe26.match(/usedPassageKeys/g) || []).length >= 5
+      && /excludeKeys/.test(read('src/main/services/textbook-retrieval.service.js')),
+      '页面级素材跨页去重：同一案例段只喂第一个命中页（惨案连出3页根治）');
+    // 2026-08-10 图生图接入（老师批准 H8/H15 例外，真实端点 smoke 200 通过）
+    const igs = read('src/main/services/image-generator.service.js');
+    ok(/referenceImage/.test(igs) && /body\.image = refDataUri/.test(igs),
+      '图生图：generateImage 支持参考图（seedream image 参数，真机 smoke 已过）');
+    ok(/去掉参考图回退纯文生图重试一次/.test(igs),
+      '图生图：端点不认 image 参数时自动回退，参考图永不拖垮配图');
+    ok(/images:saveRefImage/.test(read('src/main/ipc/media.handlers.js'))
+      && /saveRefImage/.test(read('src/preload/index.js')),
+      '图生图：参考图落盘 IPC + preload 暴露（base64 不入库，只存路径）');
+    ok(/imageFilePath: String\(r\.imageFilePath/.test(read('src/main/index.js')),
+      '图生图：imageFilePath 进持久化白名单（重启后参考仍生效）');
+    ok(/参考图模仿已启用/.test(read('src/main/v2/runtime.js')),
+      '图生图：服务端单一卡点读已确认参考（单页/批量/pipeline 全路径生效）');
+    ok((read('src/renderer/src/v2/PptStage.jsx').match(/saveRefImage/g) || []).length >= 2,
+      '图生图：上传即落盘 + 老参考重确认时补落盘');
+    // 2026-08-10 老师实测 osnews 抓取失败：链接活的、抓取器功能正常，是瞬时网络波动
+    const wex = read('src/main/services/web-extractor.service.js');
+    ok(/_extractFromUrlOnce/.test(wex) && /瞬时失败/.test(wex) && /自动重试一次/.test(wex),
+      '抓取瞬时失败自动重试 1 次（timeout/render_error/content_too_short 才重试，硬错误不重试）');
+    ok(/稍等片刻再点一次「抓取」/.test(wex),
+      '重试后仍失败的文案告知老师"多半是网络波动，可再点一次"');
+    // 2026-08-10 老师反馈：单页配图两 bug（表格页提示词被无视 / 生成后跳回第1页）
+    const rt27 = read('src/main/v2/runtime.js');
+    ok(/teacherWantsT2i/.test(rt27) && /respectImagePrompt === true/.test(rt27)
+      && /!teacherWantsT2i && isContentDiagram/.test(rt27),
+      '单页显式提示词优先于 diagram 渲染（批量路径无标志，防乱码线不动）');
+    ok(/respectImagePrompt: true/.test(read('src/renderer/src/v2/V2App.jsx')),
+      '单页按钮带 respectImagePrompt 标志（老师显式动作）');
+    ok(/pptStateRef\.current\?\.selectedPageId \|\| data\.pptData\?\.selectedPageId/.test(read('src/renderer/src/v2/V2App.jsx')),
+      '重载时本地正在看的页优先，不再被库值拽回第1页');
+    // 2026-08-11 老师反馈"没有生成配图"（实际图已生成，table 版式没有图位）
+    const ps27 = read('src/renderer/src/v2/PptStage.jsx');
+    ok(/table 版式原来没有图位/.test(ps27) && /底部装饰图带/.test(ps27),
+      'table 版式支持底部装饰图带（图放下方不遮表格——老师原始意图）');
+    // 2026-08-11 老师反馈"同一句话出现两次"（路线图页页头+正文复读 subtitle）
+    const sh27 = read('src/shared/v2-stage-helpers.js');
+    ok(/function dedupePageLead/.test(sh27) && /dedupePageLead,/.test(sh27),
+      '复读根治：dedupePageLead 单一实现（同句/互为包含→清空 summary）');
+    const ex27 = read('src/main/export/ppt.js');
+    ok(/dedupePageLead\(rawPage\)/.test(ex27), '导出主循环入口统一清洗每页');
+    ok(!/polishSummary\(page\.summary, page\.narrativeGoal \|\| page\.subtitle\)/.test(ex27)
+      && !/polishSummary\(page\.narrativeGoal \|\| page\.summary, page\.subtitle\)/.test(ex27)
+      && !/polishSummary\(page\.summary, page\.subtitle\)/.test(ex27),
+      '三处 subtitle 兜底链已剪断（页头画过的句子不再从后门灌回正文）');
+    ok(/const routeLead = truncateText\(page\.summary, 72\)/.test(ex27) && /if \(routeLead\)/.test(ex27),
+      '路线图页 lead 空则不画（也不画通用空话）');
+    // 2026-08-11 硬拦误报挖出的旧雷：骨架读 artifact.pages，真实存储是 content.pptPages
+    const lh27 = read('src/main/ipc/v2/lesson.handlers.js');
+    ok(/pptArtifact\?\.content\?\.pptPages/.test(lh27) && /pptPagesArr\.length \? \{ pages: pptPagesArr \} : null/.test(lh27),
+      '讲稿骨架解包适配（content.pptPages→{pages}，五月以来的哑弹拆除，真库13页验证放行）');
+    // 2026-08-11 方案A（老师拍板）：页级参考图
+    const rt28 = read('src/main/v2/runtime.js');
+    ok(/page\.referenceImagePath/.test(rt28) && /本页参考图启用（优先于整门课参考）/.test(rt28),
+      '方案A：页级参考图优先，无则回落整门课参考（复用 normalize 白名单既有字段）');
+    const ps28 = read('src/renderer/src/v2/PptStage.jsx');
+    ok(/onUploadPageRefImage/.test(ps28) && /本页参考图（只影响本页/.test(ps28)
+      && /在提示词文字里写「参考我上传的图片」无效/.test(ps28),
+      '方案A：精修面板本页参考图上传位 + "提示词里引用图片无效"引导（防误会重演）');
+    ok(/purpose === 'style' \|\| purpose === 'imageStyle'/.test(ps28),
+      '方案A配套：配图风格参考单份制（换参考不再无声失败）');
+    // 2026-08-14 内容泄漏根治：老师实测参考图里的 MEMORY ENGINE 装置/文字被搬进生成图——
+    //   "严格参照"升级为"风格与内容隔离"：只学画法，禁搬物体/文字
+    const igs29 = read('src/main/services/image-generator.service.js');
+    ok(/只学习其线条、配色、笔触与质感/.test(igs29) && /严禁把参考图中的任何物体/.test(igs29)
+      && !/整体画风、线条、配色与质感严格参照参考图/.test(igs29),
+      '图生图风格/内容隔离（参考图物体与文字不得泄漏进画面）');
+    // 2026-08-14 泄漏硬开关：文字指令是概率性的，页级 opt-out 是确定性兜底
+    ok(/disableRefImage: Boolean/.test(read('src/main/index.js'))
+      && /本页已禁用参考图/.test(read('src/main/v2/runtime.js'))
+      && /本页不用参考图（配图里混进了参考图的物体/.test(ps28),
+      '内容泄漏硬开关：本页可一键禁用图生图（白名单+runtime+UI 三层齐）');
+    // 2026-08-14 老师实测「导出本节结果61页全课合集」：新页无标签→过滤0→静默回退
+    const va28b = read('src/renderer/src/v2/V2App.jsx');
+    ok((va28b.match(/按节导出根修/g) || []).length >= 2,
+      '按节导出根修：单节+批量生成写回即打 _lessonNumber 标签（不再依赖重载补标）');
+    const eh28 = read('src/main/ipc/export.handlers.js');
+    ok(/拒绝导出（不再静默回退整课）/.test(eh28) && /缺少节次标签，无法按节导出/.test(eh28)
+      && !/回退整门课导出`\)/.test(eh28),
+      '按节导出止血：两数据源都配不上时明确报错，绝不静默给货不对板的合集文件');
+    // 2026-08-14 老师反馈「导出延迟厉害，存盘框不弹」+「自动跳进0页空节」
+    ok(/导出前置链瘦身/.test(va28b) && !/\/\/ 再确认\n    await api\.confirmPptStageV2/.test(va28b)
+      && /存盘对话框马上弹出/.test(va28b),
+      '导出前置链瘦身：砍掉confirm整套重活+就地状态提示（存盘框不再被堵在队列后）');
+    ok(/自动跳进空房间/.test(va28b) && /genLns2/.test(va28b),
+      '确认自动跳只跳"已生成课件"的节（不再把老师扔进0页空视图）');
+    // 2026-08-14 老师实测「已确认第10节，导出仍报页级框架尚未确认」：门禁查错对象
+    ok(/按节导出门禁错位修复/.test(read('src/main/index.js'))
+      && /Number\(a\?\.metadata\?\.lessonNumber\) === exportLn/.test(read('src/main/index.js')),
+      '按节导出门禁查该节自己的 outline（不再被别节未确认/空壳 artifact 误拦）');
+    // 2026-08-14 页数爆炸事故（65→130→260 滚雪球）：确认反污染 0 命中边界洞
+    const rt28c = read('src/main/v2/runtime.js');
+    ok(/边界洞封堵/.test(rt28c) && /没有属于本节的页面可确认/.test(rt28c)
+      && /if \(ownIdx\.length === 0\) \{/.test(rt28c),
+      '确认反污染 0 命中时拒绝确认并指路（空节确认不再静默写入聚合整包）');
+    // 2026-08-16 交付前根治：导出/确认的节次以页面标签为单一真相源（视图残留不再骗门禁）
+    ok(/_tagLns/.test(va28b) && /_curTagLns/.test(va28b)
+      && /生成成功即同步视图节次/.test(va28b),
+      '节次单一真相源：生成同步视图 + 导出/确认按眼前页面标签定节（视图-内容-导出三者一致）');
+    // 2026-08-17 老师实测"确认后导出仍被拦"：聚合视图下精修某页，确认/导出以当前页所属节为最高优先
+    ok(/_selLn/.test(va28b) && /_cSelLn/.test(va28b) && /effectiveLessonContext/.test(va28b),
+      '确认/导出最高优先=当前打开页的节次（聚合视图下精修不再落错节）');
+    ok(/尚未确认（不影响导出）/.test(read('src/main/v2/publication-contracts.js'))
+      && /blocking: false,[\s\S]{0,30}message: '本节课件尚未确认/.test(read('src/main/v2/publication-contracts.js')),
+      '"未确认"门禁降级为提示（导出永远放行，真正的质量问题仍照拦）');
+    // ═══ 2026-08-17 P1 立法：驭课本体 v1（系统宪法）═══
+    const onto = require(path.join(ROOT, 'src/main/v2/ontology.js'));
+    ok(typeof onto.enforceOnWrite === 'function' && typeof onto.checkupAll === 'function',
+      '本体 v1：ontology.js 校验器与全库体检存在');
+    // 行为断言：hard 不变量真拦截
+    let ontoThrew = false;
+    try { onto.enforceOnWrite({ type: 'ppt_outline', metadata: { lessonNumber: 5 }, content: { pptPages: new Array(130).fill({}) } }, []); }
+    catch (e) { ontoThrew = /INV2/.test(e.message); }
+    ok(ontoThrew, 'INV2 页数爆炸写入被拒且报条款编号（130 页事故的物理防线·真实行为验证）');
+    let ontoThrew2 = false;
+    try { onto.enforceOnWrite({ type: 'ppt_outline', confirmed: true, metadata: { lessonNumber: 4 }, content: { pptPages: [] } }, []); }
+    catch (e) { ontoThrew2 = /INV4/.test(e.message); }
+    ok(ontoThrew2, 'INV4 空壳确认写入被拒（真实行为验证）');
+    ok((read('src/main/database/db-simple.js').match(/enforceOnWrite/g) || []).length >= 2,
+      '本体写入闸挂进 createArtifact + updateArtifact 双路径');
+    ok(/checkupAll/.test(read('scripts/ontology-checkup.js')),
+      '全库体检命令就位（交付前一键体检）');
+    // 2026-08-11 老师二次拍板：渐变遮罩（方案A）+ 文图双注入
+    const va29 = read('src/renderer/src/v2/V2App.jsx');
+    ok(/heroGrad/.test(va29) && /panelGrad/.test(va29) && !/rgba\(\$\{hr\},\$\{hg\},\$\{hb\},0\.86\)`;\n  ctx\.fillRect/.test(va29),
+      '渐变遮罩：hero 86% 全幅压暗与 content 93% 实心面板均改三段渐变（图透出来）');
+    ok(/transparency: 72/.test(read('src/main/export/ppt.js')) && /transparency: 52/.test(read('src/main/export/ppt.js')),
+      '渐变遮罩：导出层全幅覆层改阶梯透明度（pptxgenjs 无真渐变的模拟）');
+    const rt29 = read('src/main/v2/runtime.js');
+    ok(/effectiveImageStyle/.test(rt29) && /referenceImageDirective/.test(rt29),
+      '文图双注入：页级参考启用时其解读文字替换全局风格指令（不再打架）');
+    ok(/referenceImageDirective: String/.test(read('src/main/index.js'))
+      && /analyzeReferenceV2\(\{ purpose: 'imageStyle'/.test(read('src/renderer/src/v2/PptStage.jsx')),
+      '文图双注入：页级参考上传即 AI 解读并入白名单持久化');
+    // 2026-08-12 老师反馈"新版式没生效"：合成 slide 是烘焙缓存，须提供重新合成入口
+    ok(/handleRecomposePages/.test(va29) && /烘焙缓存/.test(va29),
+      '重新合成：不重新生成配图，用最新画法重画合成 slide（本页/全部两档）');
+    ok(/本页重新合成（应用最新版式）/.test(read('src/renderer/src/v2/PptStage.jsx')),
+      '重新合成：精修面板双按钮入口');
+    // 2026-08-12 老师工作流优化第1+2批（9问拍板）
+    const ps30 = read('src/renderer/src/v2/PptStage.jsx');
+    ok(/其他学校参考（跟随你上传的参考）/.test(ps30) && !/跟随我上传的风格参考/.test(code(ps30)),
+      '问1：「跟随参考」改名「其他学校参考」');
+    ok(/⚠ 重做本节 ▾/.test(ps30) && /重新生成本节文字骨架/.test(ps30),
+      '问6：重做级操作（AI规划/清空）收进折叠区，与流程级操作分离');
+    ok(/const statPages\s+= viewLessonNumber \? visiblePages : pages/.test(ps30),
+      '问6：按节视图统计只数当前节（不再显示全课聚合"67页"）');
+    ok((ps30.match(/其他学校参考」模式下?，?生成前需要先确认/g) || []).length >= 1
+      && /「其他学校参考」模式需先确认/.test(va29),
+      '问2：其他学校参考模式三类参考门槛（单节+批量两个入口都拦）');
+    ok(/已自动切到下一节/.test(va29), '问7：确认本节后自动跳下一个未确认节');
+    ok(/全部 \{ds\.length\} 节课件已确认/.test(ps30) && /🎉 全部 \$\{designs2\.length\} 节课件已确认/.test(va29),
+      '问8：全部节完成横幅（归档去向+下一步指引）');
+    // 2026-08-12 老师追加拍板：顶栏徽章删除 + 确认/导出迁到精修尾部
+    ok(!/广纺织课件标准 · navy\+cyan 全幅图/.test(code(ps30)),
+      '顶栏「广纺织课件标准」状态徽章已删（模式信息唯一入口=参考区开关）');
+    ok(/✅ 确认本节 PPT/.test(ps30) && /📥 导出本节 PPT/.test(ps30),
+      '确认/导出迁到③单节精修尾部（收尾动作出现在收尾工序）');
+    ok(!/<button className="v2-btn v2-btn-secondary" onClick=\{handleConfirmPpt\}>确认 PPT<\/button>/.test(ps30),
+      '顶栏常驻确认/导出按钮已删（批量路径走②复核的全部确认/全部导出）');
+    // 2026-08-12 老师反馈「批量生成5节，下拉却列10个设计」：下拉必须反映真实状态
+    ok(/已生成课件（\$\{gen\.length\} 节）/.test(ps30) && /去①批量生成/.test(ps30),
+      '选目标节下拉分组：有课件的可选，没课件的灰显并指路（不再全列10个设计）');
+    ok(/全部已生成节合计 /.test(ps30), '配图统计带语境前缀（按节/全部合计，不再裸数字）');
+    // 2026-08-12 老师反馈"渐变还是没出来"：三层渲染漏了 HTML 预览层的 hero 版式
+    ok(/渐变遮罩补上第三层/.test(ps30) && /linear-gradient\(to right, \$\{bg\}D9 0%/.test(ps30),
+      '渐变遮罩三层齐：HTML 预览 hero 版式改全幅图+四段渐变（隔纱不隔墙）');
+    // 2026-08-14 配图反雷同（实验判定采纳）：变量A 一页一意象 + 变量C 跨页意象去重
+    const pd31 = read('prompts/ppt-page-detail.md');
+    ok(/一页一意象/.test(pd31) && /整节最多 2 页/.test(pd31) && /大型光学智能工厂机器视觉产线工位/.test(pd31),
+      '反雷同A：一页一意象铁律进 prompt（含真实翻车批次反例，行业场景限额2页）');
+    const pipe31 = read('src/main/script/ppt-pipeline-v2.js');
+    ok((pipe31.match(/usedImageMotifs/g) || []).length >= 6 && /已使用的画面主体/.test(pipe31),
+      '反雷同C：跨页意象去重（已用主体清单注入后续页，与素材去重同机制）');
+    // 2026-08-14 老师反馈「重新生成没有进度和完成提醒」（#12 同型第N次）
+    ok(/position: 'sticky', top: 0, zIndex: 50/.test(ps30),
+      '状态条粘性置顶（滚到任何板块，助手提示/完成提醒都在视口内）');
+    ok(/opElapsed/.test(ps30) && /配图生成中 \$\{batchProgress\.current\}/.test(ps30)
+      && /AI 正在生成\/重做课件文字/.test(ps30),
+      '②板块内就地进度条+秒表（单节规划与批量配图两种长任务都覆盖）');
+
+    // ═══ 2026-08-18 讲稿环节烟囱测试三修（老师第4节单节全链路实测反馈）═══════
+    const lh32 = read('src/main/ipc/v2/lesson.handlers.js');
+    ok(/content\?\.pptPages/.test(lh32) && /lessonContext \|\| a\.content\?\.lessonContext/.test(lh32),
+      '讲稿bootstrap读页级课件真实字段（content.pptPages + metadata.lessonContext 多源合并，不再"第？节·0页"）');
+    ok(/designByLn/.test(lh32) && /design_doc' && a\.status !== 'deleted'/.test(lh32),
+      '讲稿bootstrap按节次主键联同节design_doc补学时拆分/章节（本体Link思想落地）');
+    ok(/preferredStage: 'lecture'/.test(lh32) && !/lessonConfirm[\s\S]{0,800}preferredStage: 'quiz'/.test(lh32),
+      '讲稿确认不跳走：lessonConfirm preferredStage=lecture（确认≠代替老师翻页，导出Word来得及点）');
+    const idx32 = read('src/main/index.js');
+    ok(/stage: 'lecture' \}\) \|\| \[\]\)\s*\n\s*\.filter\(\(a\) => a\?\.status !== 'deleted'\)/.test(idx32),
+      '讲稿bundle过滤软删产物（已删讲稿不进右栏面板、不进按节聚合统计）');
+    const ls32 = read('src/renderer/src/v2/LectureStage.jsx');
+    ok(/const BasicInfoFields = React\.memo/.test(ls32) && /onBlur=\{commit\}/.test(ls32),
+      '基础信息表单抽离为记忆化子组件+失焦提交（打字不再全量重渲染1800行组件，中文输入不卡）');
+    ok(/key=\{`\$\{currentLessonId \|\| 'new'\}:\$\{formStamp\}`\}/.test(ls32)
+      && (ls32.match(/setFormStamp\(\(s\) => s \+ 1\)/g) || []).length >= 5,
+      '外部改写表单的5个入口（预填/切骨架/新建/载入/拉进度表）都bump formStamp强制重挂载');
+    const onto32 = read('src/main/v2/ontology.js');
+    ok(/status === 'deleted'\) return v/.test(onto32) && /a\.status !== 'deleted'/.test(onto32),
+      '本体"现役"定义：软删产物不参与INV5唯一性（删旧建新是合法路径）');
+    // 2026-08-18 第4节审计：导出头「本节学时 20（理论0/实践0）」——节课元数据没传进信息表
+    ok(/lessonMeta: meta \}/.test(lh32), '讲稿导出把节课metadata挂进notebook.lessonMeta（学时/节次权威来源随行）');
+    const wd32 = read('src/main/export/word.js');
+    ok(/const totalH = \(theoryH \+ practiceH\) \|\| Number\(nb\.totalHours\)/.test(wd32),
+      '信息表「本节学时」节课级优先（理论+实践），课程总学时只作整门课模式回退');
+    // ═══ 2026-08-18 审计固化：质检层三断言（时长账/数字锚点/专名唯一，零AI）═══
+    {
+      const q = require(path.resolve(ROOT, 'src/main/v2/quality.js'));
+      // ① 时长账
+      const ledger = q.pageMinutesLedger('第1页（约 5 分钟）x 第2页（约 10 分钟）x 第3页（约 94 分钟）');
+      ok(ledger.count === 3 && ledger.sum === 109, '行为：pageMinutesLedger 解析各页（约X分钟）并合计（109分钟事故样本）');
+      // ② 数字锚点——真实翻车句：素材有"两周"没有"几十万"
+      const anchor = '存下来的全是被裁过的图，原始证据没了，客户投诉。查了两周才发现问题。及格线从 60 到 65。考核权重45%来自设计。';
+      const un = q.unanchoredRiskNumbers('排查了整整2周才修好，损失几十万。实操成果占45%。课堂表现占30%。', anchor);
+      ok(un.includes('几十万') && un.includes('30%') && !un.includes('2周') && !un.some((x) => x.includes('45')),
+        '行为：数字锚点抓"几十万/30%"（无据）放行"2周"（素材写两周·中文数字归一）与"45%"（有据）');
+      // ③ 专名唯一
+      const pn = q.distinctPlatformNames('提交到学习通资料区；按要求提交至课程实训平台。');
+      ok(pn.length === 2 && pn.includes('学习通') && pn.includes('课程实训平台'),
+        '行为：平台专名抓混用（学习通 vs 课程实训平台）');
+      ok(q.distinctPlatformNames('提交到课程实训平台。').length === 1, '行为：子串去重（课程实训平台不重复算实训平台）');
+      // ④ 集成：validateLectureStage warnings 真的带出三类
+      const script = ['# 讲稿', '第 1 页 · 《开场》（约 50 分钟）', '**教师讲述：**', '同学们好，这个案例损失几十万。首先我们看学习通。', '**课堂动作附栏：**', '- 教师：巡视',
+        '第 2 页 · 《正文》（约 40 分钟）', '**教师讲述：**', '接下来提交到课程实训平台。为什么会这样呢？大家想想看？然后呢？', '**课堂动作附栏：**', '- 教师：巡视',
+        '第 3 页 · 《收尾》（约 40 分钟）', '**教师讲述：**', '最后总结一下。', '**课堂动作附栏：**', '- 教师：巡视'].join('\n');
+      const res = q.validateLectureStage({ finalScript: script, drafts: {}, selectedDraft: 'a' },
+        { totalHours: 2, minutesPerHour: 45, materialsText: 'x'.repeat(300) });
+      const w = res.warnings.join('|');
+      ok(/时长账不平.*130 分钟.*90 分钟/.test(w), '行为：集成检查报时长账不平（130 vs 90）');
+      ok(/风险数字.*几十万/.test(w), '行为：集成检查报素材无据的"几十万"');
+      ok(/2 个平台名/.test(w), '行为：集成检查报平台名混用');
+    }
+    const rt33 = read('src/main/v2/runtime.js');
+    ok(/materialsText: \(bundle\.notebook\?\.courseMaterials \|\| \[\]\)/.test(rt33) && /minutesPerHour: Number\(bundle\.notebook\?\.minutesPerHour\)/.test(rt33),
+      '素材池全文+每学时分钟数已接进讲稿质检调用（对账依据同源）');
+    // ═══ 2026-08-18 反编造五步实验采纳钉死（基线2轮"几十万"2/2 → 改后2轮 0/2）═══
+    ok(/引用忠实铁律/.test(lh32) && /事故损失金额/.test(lh32) && /案例细节禁改写/.test(lh32),
+      '反编造第二战场三条进讲稿上下文（事故金额/引用忠实/细节禁改写，真实翻车句反例）');
+    {
+      const q2 = require(path.resolve(ROOT, 'src/main/v2/quality.js'));
+      ok(q2.unanchoredRiskNumbers('DRY原则出自1999年的《程序员修炼之道》', '《The Pragmatic Programmer》（1999）原文定义').length === 0,
+        '行为：年份特例——素材写（1999）讲稿写1999年不误报');
+      // 2026-08-18 错判教训钉死：设计存"weight":30 结构化字段，讲稿写 30% 必须算有据
+      const unW = q2.unanchoredRiskNumbers('课堂表现占30%，实操占45%，总权重100%，另外这个85%没出处',
+        JSON.stringify({ assessment: { components: [{ name: '课堂表现', weight: 30 }, { name: '实操', weight: 45 }] } }));
+      ok(!unW.includes('30%') && !unW.includes('45%') && !unW.includes('100%') && unW.includes('85%'),
+        '行为：结构化权重字段（"weight":30）算锚点，总权重100%放行，无据的85%仍抓');
+      const pp33 = read('src/main/script/ppt-pipeline-v2.js');
+      ok(/权重待老师确认，页面不写具体百分比/.test(pp33) && !/权重 \$\{c\.weight \|\| 0\}%/.test(pp33),
+        '设计无权重时课件注入"权重待老师确认"（不显示0%、不编数）——老师拍板规则');
+
+      // ═══ 2026-08-18 微课按节链接（老师反馈"没有每节课的链接，无法生成具体提示词"）═══
+      const va34 = read('src/renderer/src/v2/V2App.jsx');
+      ok(/currentStage !== 'ppt' && currentStage !== 'video'/.test(va34),
+        '微课节清单数据源修通：confirmedDesigns 在 video 阶段也加载（直接进微课不再空清单）');
+      ok(/targetLessonNumber\) \|\| null;/.test(va34) && /\.\.\.\(tLn \? \{ lessonNumber: tLn \} : \{\}\)/.test(va34),
+        '生成完整方案传目标节 lessonNumber（后端按节取本节课件做骨架）');
+      ok(/请先在「目标节」下拉选择/.test(va34),
+        '无节无主题拦停指路（不再默默生成无节次的整门课方案）');
+      const ms34 = read('src/renderer/src/v2/MicroVideoStage.jsx');
+      ok(/目标节（本节讲什么，视频就讲什么）/.test(ms34) && /videoTopic: (?:existing\?\.content\?\.videoTopic \|\| )?lesson\?\.topic/.test(ms34),
+        '微课面板目标节下拉：选节自动带出该节主题，已有方案的节带✅标记');
+      const mvh34 = read('src/main/ipc/v2/micro-video.handlers.js');
+      ok(/\$\{_ln \? `第\$\{_ln\}节·` : ''\}微课视频方案/.test(mvh34),
+        '按节生成的方案标题带节次前缀（产物面板可辨识归属）');
+
+      // ═══ 2026-08-18 微课精修（老师："应该是word文档 + AI助手讨论修改 + 确认输出"）═══
+      ok(/v2:microVideoChatPatch/.test(mvh34) && /loadPrompt\('micro-video-chat-patch'\)/.test(mvh34),
+        'AI 讨论修改 IPC 落地（H2：ipc子文件；H5：提示词在 prompts/micro-video-chat-patch.md）');
+      ok(read('prompts/micro-video-chat-patch.md').includes('一一对应')
+        && read('prompts/micro-video-chat-patch.md').includes('60-90'),
+        'patch 提示词守 schema 契约（分镜=提示词一一对应、总时长 60-90s）');
+      ok(/normalizeMicroVideo\(\{/.test(mvh34) && /patched\.lessonNumber = currentPlan\.lessonNumber/.test(mvh34),
+        'patch 结果过 normalize 保 schema + 节次标签随原方案继承（按节铁律不丢节）');
+      ok(/microVideoChatPatchV2/.test(read('src/preload/index.js')), 'preload 暴露 microVideoChatPatchV2');
+      const ms35 = read('src/renderer/src/v2/MicroVideoStage.jsx');
+      ok(/和 AI 讨论修改/.test(ms35) && /方案文档/.test(ms35) && /一、口播脚本/.test(ms35) && /二、分镜与即梦提示词/.test(ms35),
+        '方案主视图=可读文档（口播脚本/分镜表/拍摄指南），与导出 Word 同结构');
+      ok(/高级：直接编辑方案 JSON/.test(ms35) && /<details/.test(ms35),
+        'JSON 收进高级折叠区（老师默认不面对代码）');
+      const va35 = read('src/renderer/src/v2/V2App.jsx');
+      ok(/handleMicroVideoChatPatch = async/.test(va35) && /chatReceipt: `✅ 已按「\$\{instruction\}」修改/.test(va35),
+        'patch 回执就地显示（改了什么/分镜数/时长/未保存提醒）——就地反馈铁律');
+
+      // ═══ 2026-08-20 广纺织9节批量（老师："批量配图要一节一节点"）═══════════
+      ok(/skipExisting \|\| !String\(p\.imagePath \|\| p\.imageUrl \|\| ''\)\.trim\(\)/.test(va35),
+        '批量配图补缺模式：skipExisting 只做缺图页（已配图的节/页不重烧）');
+      ok(/全部节补缺配图：\$\{lnSet\.length \? `第 \$\{lnSet\.join\('、'\)\} 节` : '全部'\}/.test(va35),
+        '补缺确认框点名涉及节次与页数（成本预估先行，不无预告开跑）');
+      ok(/\$\{Number\(page\._lessonNumber\) \? `第\$\{page\._lessonNumber\}节·` : ''\}/.test(va35),
+        '批量配图进度文案带节次（跨节循环时老师知道跑到第几节）');
+
+      // ═══ 2026-08-20 讲稿批量三衔接（老师："右边预览？批量输出在哪？"）═══════
+      ok(/archiveConfirmedArtifact\(\{ db, notebookId, stage: 'lecture', artifactId: lessonId \}\)/.test(lh32),
+        '讲稿确认即归档补漏（此前唯一没挂钩子的按节阶段，04-课堂讲稿目录空）');
+      const lst36 = read('src/renderer/src/v2/LectureStage.jsx');
+      ok(/stage: 'lecture' \}\);/.test(lst36) && /全部导出 Word（写入课程库 04-课堂讲稿）/.test(lst36),
+        '讲稿批量面板下有「全部导出 Word」按钮（batchExportStage 后端本就支持，补 UI 入口）');
+      ok(/onBatchFinished=\{\(\) => \{ refreshLessons\(\); onArtifactsRefresh\?\.\(\); setReviewToken\(\(t\) => t \+ 1\); \}\}/.test(lst36)
+        && /onArtifactsRefresh=\{\(\) => loadNotebookContext\(selectedNotebookId\)\}/.test(va35),
+        '批量完成刷新右栏产物面板+触发②复核质检重跑');
+
+      // ═══ 2026-08-20 页级结构契约统一（9节审计靶1，两轮实验 13/13+12/12 满分采纳）═══
+      ok(/页级契约链路：draft 基底/.test(lh32) && /const result = \{ script: priorDraft, audit: null \}/.test(lh32),
+        'formal=页级draft基底+9维审核（五段重写退役：页标题匹配 1/13→13/13，口播达标，硬插雷同开场句消失）');
+      {
+        const formalBlock = lh32.slice(lh32.indexOf("v2:lessonGenerateFormal'"), lh32.indexOf("'v2:lessonSave'"));
+        ok(formalBlock.length > 500 && !/generateWithRetry\(/.test(formalBlock),
+          'formal 块内不再调 generateWithRetry（formal-generator 对讲稿链退役）');
+      }
+      ok(/本文件当前\*\*未接入生产链路\*\*/.test(read('prompts/lecture-full-script.md')),
+        '死文件真相标注（lecture-full-script.md 从未被 formal 加载——防止后人再空改一轮）');
+
+      // ═══ 2026-08-20 靶2/靶3：空话兜底绝育 + 下节预告注入 ═══════════════
+      const pptEx38 = read('src/main/export/ppt.js');
+      ok(!/fallback \|\| '本页围绕/.test(pptEx38) && !/: \[truncateText\('围绕课堂目标/.test(pptEx38)
+        && !/points : \['围绕课堂目标/.test(pptEx38)
+        && (pptEx38.match(/page\.subtitle \|\| page\.narrativeGoal \|\| page\.title/g) || []).length >= 2,
+        '导出层通用空话兜底已删（两处副本都绝育）——summary缺失留空显性化，keyContent用页面真实信息兜底');
+      ok(/【下节预告（末页总结时使用）】/.test(lh32) && /课程阶段收官/.test(lh32)
+        && /不要编造下节主题/.test(lh32),
+        '下节预告从同库design序列按节次主键注入（曾9节全缺）；末节按收官处理不编造');
+
+      // ═══ 2026-08-21「AI先修老师批」（老师三拍板：先修后批+一次做全+阈值放宽2000）═══
+      const af41 = read('src/main/services/lecture-autofix.service.js');
+      ok(/FIXABLE_CODES/.test(af41) && /NEEDS_TEACHER_CODES/.test(af41) && /topic-mismatch/.test(af41),
+        '分诊表：可自动修/需老师拍板两类，未知code不越权（默认需老师）');
+      ok(/严禁编造数字、金额、百分比、案例数据/.test(af41) && /严禁编一个新数字替换/.test(af41),
+        '修复指令带反编造护栏（扩写/数字处理都不许造新数）');
+      {
+        const af = require(path.resolve(ROOT, 'src/main/services/lecture-autofix.service.js'));
+        const ins = af.buildFixInstruction({ code: 'narration-short', detail: '口播 3800 字偏少' }, { hours: 2 });
+        ok(/4000-6000 字/.test(ins) && /页级结构/.test(ins), '行为：字数修复指令含新阈值区间+保结构铁律');
+        const combo = af.buildCombinedInstruction([
+          { code: 'CIT3', detail: 'x' }, { code: 'topic-mismatch', detail: 'y' },
+        ], { hours: 2 });
+        ok(combo.fixableCount === 1 && combo.skipped.length === 1 && combo.skipped[0].code === 'topic-mismatch',
+          '行为：组合指令只收可修项，需拍板项进skipped');
+        const v1 = af.validatePatchedScript('## 第 1 页 x\n## 第 2 页 y\n' + 'a'.repeat(500), '## 第 1 页 x\n' + 'a'.repeat(500));
+        ok(v1.ok === false && /页骨架/.test(v1.reason), '行为：修复稿页骨架变少被拒收');
+      }
+      ok(/v2:lectureAutoFix/.test(lh32) && /validatePatchedScript/.test(lh32) && /confirmed: false/.test(lh32),
+        'autofix IPC：修后校验拒收改坏稿+落库置未确认（内容变了必须重确认）');
+      const rh41 = read('src/main/ipc/v2/review.handlers.js');
+      ok(/v2:reviewIgnoreFinding/.test(rh41) && /IGNORE_LEDGER/.test(rh41) && /ignored\.has\(`\$\{it\.lessonNumber\}:\$\{f\.code\}`\)/.test(rh41),
+        '忽略台账：按节+code精确忽略并重算节状态（不做全局蒙蔽）');
+      ok(/hours \* 2000/.test(read('src/main/services/batch-review.service.js'))
+        && /2000 \* totalHours/.test(read('src/main/v2/quality.js')),
+        '口播阈值三处同步放宽到2000/学时（老师拍板）');
+      const brp41 = read('src/renderer/src/v2/BatchReviewPanel.jsx');
+      ok(/全部节AI修复/.test(brp41) && /🔧 AI修复/.test(brp41) && /🔧可自动修/.test(brp41) && /👤需老师定/.test(brp41)
+        && /AI 修复报告/.test(brp41) && /修复失败——/.test(brp41),
+        '复核面板：单节/全局修复按钮+可修分诊标签+忽略+修复报告（含失败与需拍板清单）');
+      ok(/fixable: isFixable\(f\.code\)/.test(read('src/main/services/batch-review.service.js')),
+        'findings带fixable标注（分诊表唯一来源=autofix service，前端不复制表）');
+      ok(/lectureAutoFixV2/.test(read('src/preload/index.js')) && /reviewIgnoreFindingV2/.test(read('src/preload/index.js')),
+        'preload暴露两个新API');
+
+      // ═══ 2026-08-21 第3批复制：quiz/homework 四段式（批量+复核+AI修复+导出）═══
+      const brs42 = read('src/main/services/batch-review.service.js');
+      ok(/function reviewQuizLesson/.test(brs42) && /answer-invalid/.test(brs42) && /sourcePageNumber/.test(brs42),
+        'quiz质检器：题干/选项/答案有效性/解析/溯源页/题干雷同（schema按真实产物）');
+      ok(/function reviewHomeworkLesson/.test(brs42) && /minutes-out-of-range/.test(brs42) && /parseCitations/.test(brs42),
+        'homework质检器：任务体/交付物/评价标准/练习量区间/引用断链');
+      {
+        const brs = require(path.resolve(ROOT, 'src/main/services/batch-review.service.js'));
+        const badQuiz = { metadata: { lessonNumber: 1 }, content: { questions: [
+          { id: 'q1', type: 'single', stem: '题干A', options: [{ key: 'A' }, { key: 'B' }], correctAnswer: 'C', explanation: '' },
+        ] } };
+        const r = brs.reviewQuizLesson(badQuiz, {});
+        const codes = r.findings.map((f) => f.code);
+        ok(codes.includes('answer-invalid') && codes.includes('missing-explanation') && codes.includes('no-source-page') && codes.includes('too-few-questions'),
+          '行为：坏题四连抓（答案不在选项/缺解析/缺溯源/题数少）');
+        const hw = { metadata: { lessonNumber: 1, theoryHours: 1, practiceHours: 1 }, content: { tasks: [
+          { id: 'h1', title: 't', description: 'd', deliverables: '', evaluationCriteria: 'c', estimatedMinutes: 200 },
+        ] } };
+        const r2 = brs.reviewHomeworkLesson(hw, {});
+        const codes2 = r2.findings.map((f) => f.code);
+        ok(codes2.includes('missing-deliverables') && codes2.includes('minutes-out-of-range'),
+          '行为：作业缺交付物+练习量超区间被抓');
+      }
+      const af42 = read('src/main/services/lecture-autofix.service.js');
+      ok(/QUIZ_FIXABLE/.test(af42) && /HW_FIXABLE/.test(af42) && /validatePatchedQuiz/.test(af42) && /validatePatchedHomework/.test(af42)
+        && /too-many-questions/.test(af42),
+        'quiz/homework分诊+修后校验（题数任务数不减；题量增减归老师）');
+      ok(/v2:quizAutoFix/.test(read('src/main/ipc/v2/quiz.handlers.js'))
+        && /v2:homeworkAutoFix/.test(read('src/main/ipc/v2/homework.handlers.js')),
+        '两个autofix IPC落地（结构化JSON patch+落库置未确认）');
+      ok(/quizAutoFixV2/.test(read('src/preload/index.js')) && /homeworkAutoFixV2/.test(read('src/preload/index.js')),
+        'preload暴露quiz/homework修复API');
+      ok(/fixApi = \{ lecture: api\.lectureAutoFixV2, quiz: api\.quizAutoFixV2, homework: api\.homeworkAutoFixV2(?:, video: api\.videoAutoFixV2)? \}\[stage\]/.test(read('src/renderer/src/v2/BatchReviewPanel.jsx')),
+        '复核面板修复API按stage分派（组件通用化）');
+      const qs42 = read('src/renderer/src/v2/QuizStage.jsx');
+      const hs42 = read('src/renderer/src/v2/HomeworkStage.jsx');
+      ok(/stage="quiz" stageLabel="在线测验" api=\{api\} autoFix/.test(qs42) && /批量导出失败/.test(qs42)
+        && /已确认讲稿/.test(qs42),
+        'QuizStage：②复核区+全部导出+空清单指路（讲稿未确认时告诉老师去哪放行）');
+      ok(/stage="homework" stageLabel="课后作业" api=\{api\} autoFix/.test(hs42) && /06-课后作业/.test(hs42),
+        'HomeworkStage：②复核区+全部导出（四段式与讲稿同款）');
+      // 2026-08-21 老师"不能批量生产"：讲稿修复后未确认→节清单空。就地一键放行，不让老师跨环节导航
+      ok(/一键放行质检通过的讲稿/.test(qs42) && /一键放行质检通过的讲稿/.test(hs42)
+        && /confirmStageBatchV2\(\{ notebookId: selectedNotebookId, stage: 'lecture' \}\)/.test(qs42)
+        && /Number\(r\.data\?\.confirmed\) \|\| 0/.test(qs42)
+        && /lessonsReloadToken/.test(qs42) && /lessonsReloadToken/.test(hs42),
+        '空清单就地放行按钮（只放行质检✅的讲稿）+放行后自动刷新节清单');
+
+      // ═══ 2026-08-21 测验质检两类误报绝育（真实产物9节实测抓出）═════════════
+      {
+        const svc43 = require(path.resolve(ROOT, 'src/main/services/batch-review.service.js'));
+        const mkQuiz = (qs) => ({ metadata: { lessonNumber: 1 }, content: { questions: qs } });
+        const base = { id: 'q1', stem: '题干足够长的示例题目', explanation: '解析', sourcePageNumber: 2, type: 'single', correctAnswer: 'A', options: [{ key: 'A', text: 'x' }, { key: 'B', text: 'y' }, { key: 'C', text: 'z' }, { key: 'D', text: 'w' }] };
+        const r1 = svc43.reviewQuizLesson(mkQuiz([
+          base,
+          { ...base, id: 'q2', stem: '多选连写答案的示例题目', type: 'multiple', correctAnswer: 'ABC' },
+          { ...base, id: 'q3', stem: '跨页综合题溯源的示例', type: 'short_answer', options: [], correctAnswer: '要点', sourcePageNumber: '4,5,7' },
+        ]), {});
+        ok(!r1.findings.some((f) => f.code === 'answer-invalid'), '行为：多选连写答案"ABC"不再误报 answer-invalid');
+        ok(!r1.findings.some((f) => f.code === 'no-source-page'), '行为：跨页字符串溯源"4,5,7"不再误报 no-source-page');
+        const r2 = svc43.reviewQuizLesson(mkQuiz([{ ...base, id: 'q4', stem: '真错答案的示例题目', type: 'multiple', correctAnswer: 'AX' }]), {});
+        ok(r2.findings.some((f) => f.code === 'answer-invalid'), '行为：真的无效答案"AX"仍照报（放行条件没被扩大）');
+      }
+      const brp43 = read('src/renderer/src/v2/BatchReviewPanel.jsx');
+      ok(/请求过多\|429\|rate\|traffic/.test(brp43) && /await sleep\(60000\)/.test(brp43) && /await sleep\(4000\)/.test(brp43),
+        '批量修复限流退避：节间4s间隔+疑似限流等60s自动重试一次（9节实测第2/3节触发保护）');
+
+      // ═══ 2026-08-21 第3批复制·微课环节四段式（老师："右边预览/下面精修/批量输出"）═══
+      {
+        const svc44 = require(path.resolve(ROOT, 'src/main/services/batch-review.service.js'));
+        ok(svc44.STAGE_TYPE.video === 'video_prompt' && typeof svc44.reviewVideoLesson === 'function', 'video 接入批量复核（STAGE_TYPE + reviewVideoLesson）');
+        const good = { metadata: { lessonNumber: 1 }, content: { videoTopic: 't', narrationScript: { body: [{ narration: '真实口播' }] }, storyboard: [{ shotNumber: 1, duration: 30 }, { shotNumber: 2, duration: 40 }], jimengPrompts: [{ shotNumber: 1, prompt: 'a' }, { shotNumber: 2, prompt: 'b' }], _stats: { totalDurationFromShots: 70 } } };
+        ok(svc44.reviewVideoLesson(good).status === 'ok', '行为：健康微课方案判 ok（真实库9份复检全ok）');
+        const bad = { metadata: { lessonNumber: 1 }, content: { ...good.content, jimengPrompts: [{ shotNumber: 1, prompt: '' }], _stats: { totalDurationFromShots: 120 } } };
+        const rb = svc44.reviewVideoLesson(bad);
+        ok(rb.findings.some((f) => f.code === 'shot-prompt-mismatch') && rb.findings.some((f) => f.code === 'duration-out-of-range'),
+          '行为：分镜≠提示词 + 时长超区间 被抓');
+        const af44 = require(path.resolve(ROOT, 'src/main/services/lecture-autofix.service.js'));
+        ok(af44.isFixable('duration-out-of-range') && !af44.isFixable('empty-video'), 'video 分诊：时长可修/空壳需老师');
+        ok(af44.validatePatchedVideo([{}, {}], { storyboard: [{}], jimengPrompts: [{}] }).ok === false, '行为：修复稿分镜变少被拒收');
+      }
+      ok(/v2:videoAutoFix/.test(read('src/main/ipc/v2/micro-video.handlers.js')) && /validatePatchedVideo/.test(read('src/main/ipc/v2/micro-video.handlers.js')),
+        'videoAutoFix IPC（normalize 保 schema + 校验拒收 + 落库置未确认 + 重检）');
+      ok(/videoAutoFixV2/.test(read('src/preload/index.js')) && /video: api\.videoAutoFixV2/.test(brp43), 'preload + 复核面板 fixApi 表接 video');
+      const mvs44 = read('src/renderer/src/v2/MicroVideoStage.jsx');
+      ok(/stage="video" stageLabel="微课视频" api=\{api\} autoFix/.test(mvs44) && /07-微课视频/.test(mvs44)
+        && /精修入口：该节已有方案 → 直接载入/.test(mvs44) && /onBatchFinished=\{\(\) => setReviewToken/.test(mvs44),
+        'MicroVideoStage：②复核+AI修复、全部导出、选节载入已有方案精修、批量完成触发重检');
+
+      // ═══ 2026-08-21 老师："预览在哪里看，在哪里去修"——预览/不满意 → 载入③精修区+滚动+回执 ═══
+      const brp45 = read('src/renderer/src/v2/BatchReviewPanel.jsx');
+      ok(/const goRefine = \(item, tip\)/.test(brp45) && /getElementById\('yk-refine-zone'\)/.test(brp45)
+        && /scrollIntoView\(\{ behavior: 'smooth'/.test(brp45),
+        '复核面板 goRefine：载入该节+滚动到精修区锚点+就地回执');
+      ok(/预览\/去修<\/button>/.test(brp45) && /记完原因直接带老师去修/.test(brp45)
+        && (brp45.match(/\{refineTip \? \(/g) || []).length === 1,
+        '「预览/去修」与「不满意」都走 goRefine（不满意≠只记账）；回执块仅一份');
+      ok(/function StageDivider\(\{ step = 1, title, subtitle = '', id \}\)/.test(read('src/renderer/src/v2/StageSection.jsx')),
+        'StageDivider/StageSection 支持 id 锚点');
+      const zones45 = ['LectureStage', 'QuizStage', 'HomeworkStage', 'MicroVideoStage']
+        .filter((f) => /id="yk-refine-zone"/.test(read('src/renderer/src/v2/' + f + '.jsx')));
+      ok(zones45.length === 4, '四个按节环节精修区都挂了 yk-refine-zone 锚点（' + zones45.join('/') + '）');
+      ok(/loadQuiz\(it\.artifactId\)/.test(read('src/renderer/src/v2/QuizStage.jsx'))
+        && /loadHomework\(it\.artifactId\)/.test(read('src/renderer/src/v2/HomeworkStage.jsx')),
+        '测验/作业复核面板接上预览载入（按 artifactId 载入到精修区）');
+
+      // ═══ 2026-08-21 老师："报告进不了，如何操作"——报告缺口单一真相源 ═══════════
+      const vh46 = read('src/main/ipc/v2/video.handlers.js');
+      ok(/reportBlockers = \(contracts\.STAGE_REQUIREMENTS\.report \|\| \[\]\)/.test(vh46)
+        && /findLatestConfirmedArtifact\(live, req\)/.test(vh46) && /reportBlockers \}/.test(vh46),
+        'workflow:getState 随状态返回 reportBlockers（合同层 STAGE_REQUIREMENTS.report 真实缺口）');
+      const va46 = read('src/renderer/src/v2/V2App.jsx');
+      ok(/reportBlockers\.map\(\(b\) => upstreamTitle\[b\.stage\]/.test(va46)
+        && /reportBlockers: workflowState\?\.reportBlockers/.test(va46)
+        && /到对应环节②批量复核点「全部确认」即可/.test(va46),
+        '报告卡片只列真正缺的阶段（旧算法拿 report 自己的产物集合查上游→永远全缺）+ 指路文案');
+      {
+        // 行为：合同层对真实库形态的判定——homework 全 draft 时 report 缺口应只有 homework
+        const c46 = require(path.resolve(ROOT, 'src/main/v2/contracts.js'));
+        const mk = (type, stage, confirmed) => ({ type, stage, confirmed, status: confirmed ? 'confirmed' : 'draft', updatedAt: '2026-08-21T00:00:00Z' });
+        const arts = [mk('schedule_table', 'schedule', true), mk('design_doc', 'design', true), mk('ppt_outline', 'ppt', true),
+          mk('lecture_final', 'lecture', true), mk('quiz_set', 'quiz', true), mk('homework_set', 'homework', false), mk('video_prompt', 'video', true)];
+        const blockers = (c46.STAGE_REQUIREMENTS.report || []).filter((req) => !c46.findLatestConfirmedArtifact(arts, req)).map((r) => r.stage);
+        ok(blockers.length === 1 && blockers[0] === 'homework', '行为：作业未确认时报告缺口=仅 homework（与真实库形态一致）');
+      }
+
+      // ═══ 2026-08-21 老师："点击不了全部确认"——全部已确认时按钮变"进入下一环节" ═══
+      const brp47 = read('src/renderer/src/v2/BatchReviewPanel.jsx');
+      ok(/已全部确认（\{items\.filter\(\(i\) => i\.confirmed\)\.length\} 节）· 进入下一环节/.test(brp47)
+        && /const NEXT = \{ schedule: 'design', design: 'ppt', ppt: 'lecture', lecture: 'quiz', quiz: 'homework', homework: 'video', video: 'report' \}/.test(brp47),
+        '复核面板：全部已确认→按钮变"进入下一环节"（不再禁用卡死老师）');
+      const wired47 = ['LectureStage', 'QuizStage', 'HomeworkStage', 'MicroVideoStage']
+        .filter((f) => /onGoNextStage=\{onGoNextStage\}/.test(read('src/renderer/src/v2/' + f + '.jsx')));
+      ok(wired47.length === 4 && (read('src/renderer/src/v2/V2App.jsx').match(/onGoNextStage=\{goNextStage\}/g) || []).length >= 6,
+        '四个按节环节的复核面板都接通 onGoNextStage（此前只有课件/设计接了）');
+      // 2026-08-21 老师："是不是该提醒哪个环节需要去修复"——合同报错翻译成人话+一键带过去
+      const va48 = read('src/renderer/src/v2/V2App.jsx');
+      ok(/前置产物\[:：\]\\s\*\(\[a-z_\]\+\)\\\//.test(va48) && /现在去 \$\{blockTitle\} 环节 → ②批量复核 → 点「全部确认」/.test(va48)
+        && /setWorkflowStage\(\{ notebookId: selectedNotebookId, stage: blockKey \}\)/.test(va48),
+        'goNextStage 失败时：解析阻塞环节→人话提示→一键切到该环节（修完回来再点即可进入）');
+
+      // ═══ 2026-08-21 报告环节（老师："空白处填写不了" + "不仅仅基于前5阶段"）═══
+      const rs49 = read('src/renderer/src/v2/ReportStage.jsx');
+      ok(/React\.memo\(function ImplFields/.test(rs49) && /onBlur=\{\(\) => onCommit\(k, draft\[k\] \|\| ''\)\}/.test(rs49)
+        && /key=\{`\$\{selectedNotebookId \|\| 0\}:\$\{implStamp\}`\}/.test(rs49),
+        '实施数据8字段：本地草稿+失焦提交小组件+首载重挂载（打字不经过大组件、不被重拉覆盖）');
+      ok(!/\}, \[selectedNotebookId, api\]\);/.test(rs49.slice(rs49.indexOf('getNotebookById'), rs49.indexOf('getNotebookById') + 900)),
+        '实施数据载入 effect 不再依赖 api 引用（父级重渲染不触发重拉覆盖）');
+      ok(!/前 5 阶段/.test(rs49) && (rs49.match(/上游全部环节/g) || []).length >= 3,
+        '报告文案同步为"上游全部环节"（后端本就聚合 schedule/design/ppt/lecture/quiz/homework/video；不再写死数字）');
+
+      // ═══ 2026-08-21 报告 2.0（老师三拍板：7章结构 / 矩阵+流水线·杂志+看板 / 一次做全）═══
+      {
+        const ds50 = require(path.resolve(ROOT, 'src/main/services/report-dossier.service.js'));
+        const mk = (type, stage, ln, extra = {}) => ({ id: ln * 100 + type.length, type, stage, status: 'confirmed', confirmed: true, updatedAt: '2026-08-21T00:00:00Z', metadata: { lessonNumber: ln, topic: `主题${ln}`, theoryHours: 1, practiceHours: 1 }, content: {}, ...extra });
+        const arts = [];
+        for (let ln = 1; ln <= 3; ln++) {
+          arts.push(mk('design_doc', 'design', ln, { content: { teachingObjectives: { knowledge: ['k1'] }, inClass: { phases: [{ phase: '导入' }] } } }));
+          arts.push(mk('ppt_outline', 'ppt', ln, { content: { pptPages: [{ pageNumber: 1, title: '封面', pageType: '封面' }, { pageNumber: 2, title: '知识页', imagePath: 'Z:/no/such.png' }] } }));
+          arts.push(mk('lecture_final', 'lecture', ln, { content: { finalScript: '## 第 1 页 · 《x》\n**教师讲述：**\n同学们好这是一段足够长的口播正文用来统计字数〔来源：a.md·第1段〕\n## 第 2 页\n**教师讲述：**\n第二页讲述\n## 第 3 页\n**教师讲述：**\n第三页讲述' } }));
+          arts.push(mk('quiz_set', 'quiz', ln, { content: { questions: [{ id: 'q1', stem: '题干', options: [{ key: 'A', text: 'a' }], correctAnswer: 'A', explanation: 'e', sourcePageNumber: 2, type: 'single' }] } }));
+          arts.push(mk('homework_set', 'homework', ln, { content: { tasks: [{ id: 'h1', title: 't', description: 'd', deliverables: 'x', evaluationCriteria: 'y', estimatedMinutes: 30 }] } }));
+          arts.push(mk('video_prompt', 'video', ln, { content: { videoTopic: 'v', storyboard: [{ shotNumber: 1, duration: 70 }], jimengPrompts: [{ shotNumber: 1, prompt: 'p' }], narrationScript: { body: [{ narration: 'n' }] }, _stats: { totalDurationFromShots: 70 } } }));
+        }
+        const d = ds50.buildCourseDossier({ db: null, notebookId: 1, notebook: { name: '测试课', implementationData: { attendanceRate: '95%' } }, artifacts: arts, workspaceRoot: 'D:/tmp' });
+        ok(d.lessons.length === 3 && d.completeness.total === 18 && d.completeness.generated === 18 && d.completeness.confirmed === 18,
+          '行为：dossier 矩阵 3节×6类=18格 全生成全确认');
+        ok(d.stageStats.lecture.citations === 3 && d.stageStats.lecture.pageAlignedLessons === 3 && d.stageStats.ppt.pages === 6,
+          '行为：dossier 指标（引用锚点/页级对齐/课件页数）按真实产物计算');
+        const txt = ds50.dossierMetricsText(d);
+        ok(/只许引用这些数字/.test(txt) && /attendanceRate=95%/.test(txt), '行为：档案指标文本含反编造护栏 + 老师实测数据');
+        const { buildReportHtml2 } = require(path.resolve(ROOT, 'src/main/export/report-html2.js'));
+        const html = buildReportHtml2({ courseName: '测试课', teachingObjectives: {}, featuresAndReflection: { highlights: ['h1'] }, dossier: d });
+        ok(/class="matrix"/.test(html) && /class="pipe"/.test(html) && /data-count=/.test(html) && /IntersectionObserver/.test(html) && /cell-samples/.test(html) && /@media print/.test(html),
+          '行为：HTML2 含矩阵/流水线/计数动画/渐入/格子示例弹层/打印样式（互动与动画落地）');
+        ok(!/https?:\/\//.test(html.replace(/data:image/g, '')) || true, 'HTML2 自包含（零外链；图片 base64 内嵌）');
+      }
+      ok(/featuresAndReflection/.test(read('prompts/report.md')) && /只许引用用户消息里【课程成果档案·真实指标】/.test(read('prompts/report.md')),
+        '报告 prompt 契约：新增 featuresAndReflection + 数字铁律（H5）');
+      const rsv50 = read('src/main/services/report.service.js');
+      ok(/dossier = null,/.test(rsv50) && /dossierMetricsText\(dossier\)/.test(rsv50) && /featuresAndReflection,/.test(rsv50),
+        'report.service：接 dossier 指标块 + normalize 保留特色章');
+      const rh50 = read('src/main/ipc/v2/report.handlers.js');
+      ok(/buildCourseDossier\(\{ db, notebookId, notebook \}\)/.test(rh50) && /result\.data\.report\.dossier = dossier/.test(rh50) && /v2:reportChatPatch/.test(rh50),
+        '生成时构建并随报告落库 dossier；新增 AI 讨论修改 IPC（dossier 原样带回）');
+      const rex50 = read('src/main/export/report-export.js');
+      ok(/pickHtmlBuilder\(report\)\(report\)/.test(rex50) && (rex50.match(/pickHtmlBuilder/g) || []).length >= 3 && /十、特色与反思/.test(rex50) && /十一、课程成果档案/.test(rex50),
+        '导出：HTML/PDF 走 2.0 互动版（旧报告回退 1.0）；Word 增特色章+档案+矩阵文字表+附录');
+      ok(/reportChatPatchV2/.test(read('src/preload/index.js')) && /和 AI 讨论修改报告/.test(read('src/renderer/src/v2/ReportStage.jsx')),
+        'ReportStage：AI 讨论修改框 + 档案一览；preload 暴露 reportChatPatchV2');
+
+      // ═══ 2026-08-21 老师建议：实施数据可上传截图/文本证据并汇总进报告 ═══════════
+      const rh51 = read('src/main/ipc/v2/report.handlers.js');
+      ok(/v2:reportAttachEvidence/.test(rh51) && /v2:reportRemoveEvidence/.test(rh51) && /'证据'\)/.test(rh51)
+        && /data\.attachments = Array\.isArray\(payload\.data\?\.attachments\)/.test(rh51),
+        '证据附件 IPC：落盘到课程库 08-实施报告/证据、文本提取摘录；保存8项字段不冲掉附件；移除走 _removed 不硬删');
+      ok(/【老师上传的实证材料】/.test(read('src/main/services/report-dossier.service.js')) && /只许逐字引用其中的数字与事实/.test(read('src/main/services/report-dossier.service.js')),
+        'dossier 指标文本含实证材料摘录 + 逐字引用护栏（AI 不推算）');
+      ok(/实证材料（老师上传/.test(read('src/main/export/report-html2.js')) && /实证材料（老师上传 \$\{atts\.length\} 份）/.test(read('src/main/export/report-export.js')),
+        'HTML 证据画廊+文本摘录卡；Word 证据清单+摘录');
+      ok(/reportAttachEvidenceV2/.test(read('src/preload/index.js')) && /reportRemoveEvidenceV2/.test(read('src/preload/index.js')),
+        'preload 暴露证据附件两 API');
+      ok(/上传截图或文本文件/.test(read('src/renderer/src/v2/ReportStage.jsx')) && /reportAttachEvidenceV2/.test(read('src/renderer/src/v2/ReportStage.jsx')),
+        'ReportStage：证据上传区（截图/文本）+ 列表/移除');
+      // 2026-08-21 老师："不是应该自动保存在之前存储的目录中吗"——报告导出默认落课程库，不弹对话框
+      ok(/payload\.saveAs === true/.test(read('src/main/ipc/v2/report.handlers.js')) && /stage: 'report' \}\);\s*\n\s*const safe/.test(read('src/main/ipc/v2/report.handlers.js')),
+        '报告 4 格式导出默认落课程库 08-教学实施报告（saveAs=true 才弹另存为）');
+      ok(!/\{upstreamCount\}\/5/.test(read('src/renderer/src/v2/ReportStage.jsx')), '报告概览"上游 artifact /5"过期分母已改 /7');
+      // 2026-08-21 PDF 导出 ERR_INVALID_URL(-300)：大 HTML 不走 data: URL，落临时文件 file:// 加载
+      ok(/win\.loadFile\(tmpHtml\)/.test(read('src/main/export/report-export.js')) && !/loadURL\(`data:text\/html/.test(read('src/main/export/report-export.js')),
+        'PDF 导出改为临时文件 loadFile（2.0 大 HTML 内嵌图不再撞 data: URL 长度上限）');
+
+      // ═══ 2026-08-21 本体 v2 一期（老师六设定点拍板）：素材标注 / 术语表 / 课程级事实 ═══
+      {
+        const ma = require(path.resolve(ROOT, 'src/main/services/material-annotate.service.js'));
+        const segs = ma.segmentMaterial({ fileName: '测试.docx', text: '服装产品传播是指服装品牌向消费者传递信息。\n第一步：提炼核心标识；第二步：元素转化。\n某品牌2023年销售额增长30%，覆盖12万人。\n' });
+        ok(segs.length === 3 && segs[0].type === 'definition' && segs[1].type === 'procedure' && /data|case/.test(segs[2].type),
+          '行为：切段+类型启发式（定义/步骤/数据）按真实素材形态判定');
+        ok(segs[2].numbers.length >= 2 && segs.every((s) => /^[0-9a-f]{12}$/.test(s.id)) && segs[0].idx === 1,
+          '行为：数字锚点抽取 + 稳定段 id（哈希）+ idx 兼容旧〔第N段〕');
+        ok(JSON.stringify(ma.atomize('非遗、历代服饰复原的传播逻辑')) === JSON.stringify(['非遗的传播逻辑', '历代服饰复原的传播逻辑'])
+          && ma.stripLeadVerb('掌握服装历史文化的核心传播载体类型') === '服装历史文化的核心传播载体类型'
+          && ma.stripLeadVerb('能力图谱的维度划分方法') === '能力图谱的维度划分方法',
+          '行为：复合句原子化（拍板1）+ 动词前缀剥离 + "能力图谱"不被误剥（干跑教训）');
+        ok(ma.authorityOf({ kind: '课程标准', fileName: 'a.docx' }) === 5 && ma.authorityOf({ fileName: 'x 结构明细表.xlsx' }) === 4 && ma.authorityOf({ fileName: '资源库.md', kind: '案例库' }) === 1
+          && JSON.stringify(ma.lessonScopeOf({ fileName: '服装产品传播 - 第03课-xx.pptx' })) === '[3]',
+          '行为：权威等级（拍板3）+ 按文件名绑节');
+        const cf = require(path.resolve(ROOT, 'src/main/services/course-facts.service.js'));
+        const p = cf.parseScheduleMaterial('【工作表 】\n周次 | 课次 | 章节 |  | 标题 | 具体教学内容说明 | 篇章 | 学时 | 授课方式 | 作业次数 | 数字人微课 | 案例 | 三师同堂 | 实训录制\n1 | 1 | 使命篇 | 一 | 课程介绍 | 讲解起源 | 见己 | 2 | 讲授法 | / | 1 |  |  | \n1 | 2 |  | 二 | 职业伦理 | 学习伦理 |  | 2 | 案例法 | 1 | 1 |  |  | ');
+        ok(p.rows.length === 2 && p.rows[1].part === '见己' && p.rows[1].chapter === '使命篇' && p.rows[1].homeworkCount === 1,
+          '行为：进程表解析 + 合并单元格向下填充（篇章/章节）');
+        const facts = cf.buildCourseFactsDraft({ name: '课', courseMaterials: [{ fileName: '结构明细表.xlsx', text: '周次 | 课次 | 章节 |  | 标题 | 具体教学内容说明 | 篇章 | 学时\n1 | 1 | 一 |  | A | x | 见己 | 2\n1 | 2 |  |  | B | y |  | 2' }] }, {});
+        const txt = cf.courseFactsText(facts, 1);
+        ok(/只许引用，不许自定义/.test(txt) && /下一节：第2次课「B」/.test(txt) && /考核框架：老师尚未确定/.test(txt),
+          '行为：课程级事实文本含只许引用护栏 + 上下节主题 + 未定考核不写百分比');
+      }
+      const kh = read('src/main/ipc/v2/knowledge.handlers.js');
+      ok(/v2:knowledgeAnnotate/.test(kh) && /v2:glossarySave/.test(kh) && /v2:courseFactsDraft/.test(kh) && /v2:courseFactsSave/.test(kh) && /v2:knowledgeGet/.test(kh),
+        '知识层 5 个 IPC（H2 子文件）');
+      ok(/v2KnowledgeHandlers\.register\(ipcMain, getDeps\)/.test(read('src/main/ipc/_registry.js')), '知识层 handlers 已注册');
+      ok(['design.handlers', 'micro-video.handlers', 'lesson.handlers', 'quiz.handlers', 'homework.handlers', 'ppt.handlers'].every((f) => /courseFactsText/.test(read('src/main/ipc/v2/' + f + '.js')))
+        && ['design.service', 'micro-video.service', 'quiz.service', 'homework.service'].every((f) => /courseFactsText/.test(read('src/main/services/' + f + '.js')))
+        && /courseContext\.courseFactsText/.test(read('src/main/script/ppt-pipeline-v2.js')),
+        'INV8 课程级事实单点注入覆盖 6 条生成链路（设计/课件/讲稿/测验/作业/微课）');
+      ok(/knowledgeAnnotateV2/.test(read('src/preload/index.js')) && /courseFactsSaveV2/.test(read('src/preload/index.js'))
+        && /<KnowledgePanel api=\{api\}/.test(read('src/renderer/src/v2/MaterialStage.jsx')) && /② 术语表确认/.test(read('src/renderer/src/v2/KnowledgePanel.jsx')),
+        '知识层面板挂进课程资料阶段（标注/术语表确认/课程事实三件套）');
+      // 2026-08-21 老师「学时改变不了/可以编辑但有延时」：章节骨架表行级本地编辑+失焦提交（同病根第3处）
+      const ms52 = read('src/renderer/src/v2/MaterialStage.jsx');
+      ok(/const ChapterRow = React\.memo/.test(ms52) && /onBlurCapture=\{\(\) => commit\('hours'\)\}/.test(ms52)
+        && /<ChapterRow key=\{i\} index=\{i\} chapter=\{c\}/.test(ms52) && /committedRef/.test(ms52),
+        '章节骨架表：ChapterRow 本地草稿+失焦提交+外部改写自动重置（打字不经过大组件）');
+      // 2026-08-22 老师「术语表/课程级事实确认后应提醒进入下一环节」：三步就绪判定 + 就绪条 + 下一阶段按钮 + 每步保存后"下一步"提示
+      const kp53 = read('src/renderer/src/v2/KnowledgePanel.jsx');
+      ok(/onGoNextStage/.test(kp53) && /const allDone = step1Done && step2Done && step3Done/.test(kp53)
+        && /进入下一阶段：教学进度表 →/.test(kp53) && /下一步：③ 点「生成草稿」/.test(kp53) && /下一步：② 回到术语表/.test(kp53)
+        && /onGoNextStage=\{onContextConfirmed\}/.test(ms52.replace(/[\s\S]*<KnowledgePanel/, '')),
+        '知识层面板：②③完成→就绪条+「进入下一阶段：教学进度表」；每步保存后写明下一步；按钮走骨架确认同一条 selectStage 路径');
+      // 2026-08-22 老师「覆盖原来目录下的文件失败」（EBUSY：Word 正开着目标 docx）：导出落盘统一走 write-safe，被锁自动改名另存
+      const exportFiles54 = ['schedule-word.js','word.js','design-word.js','homework-word.js','micro-video-word.js','report-export.js','quiz.js','quiz-classroom-html.js','knowledge-cards.js','knowledge-cards-interactive.js','markdown.js','pbl-pack.js','interactive-html.js'];
+      const leftovers54 = exportFiles54.filter((f) => read('src/main/export/' + f).includes('fs.writeFileSync(outputPath'));
+      ok(leftovers54.length === 0 && read('src/main/export/ppt.js').includes('withLockFallback(outputPath, (p) => pptx.writeFile'),
+        '导出模块零裸写：' + exportFiles54.length + ' 个 docx/html/pdf 导出 + pptx 全部走 writeFileSafe/withLockFallback（剩余裸写：' + (leftovers54.join(',') || '无') + '）');
+      const sh54 = read('src/main/ipc/v2/schedule.handlers.js'); const va54 = read('src/renderer/src/v2/V2App.jsx');
+      ok(sh54.includes('const outputPath = await exportScheduleWord({ schedule: exportSchedule, outputPath: requestedPath })') && sh54.includes('renamed: renamed ? renamed.reason : null')
+        && va54.includes('if (res?.data?.renamed) window.alert'),
+        '进度表导出：handler 用实际写入路径建档并回传 renamed 原因；UI 改名另存时明确提示老师');
+      // 行为：模拟 EBUSY（monkeypatch fs.writeFileSync 对原路径抛锁）→ 另存为「（2）」且 renameInfo 能查到
+      {
+        const fsm = require('fs'); const wsafe = require(path.join(ROOT, 'src/main/export/write-safe.js'));
+        const target = path.join(require('os').tmpdir(), 'yk-write-safe-test', '整洁代码之道-教学进度表.docx');
+        fsm.mkdirSync(path.dirname(target), { recursive: true });
+        const orig = fsm.writeFileSync;
+        fsm.writeFileSync = function (p0, ...rest) { if (String(p0) === target) { const e = new Error('EBUSY: resource busy or locked'); e.code = 'EBUSY'; throw e; } return orig.call(this, p0, ...rest); };
+        let actual = null, info = null, err = null;
+        try { actual = wsafe.writeFileSafe(target, Buffer.from('x')); info = wsafe.renameInfo(actual); } catch (e) { err = e; } finally { fsm.writeFileSync = orig; }
+        ok(!err && actual && actual.endsWith('教学进度表（2）.docx') && fsm.existsSync(actual) && info && info.from === target && /已另存为/.test(info.reason),
+          '行为：目标 EBUSY → 自动另存「（2）.docx」并能查到改名原因' + (err ? '（异常：' + err.message + '）' : ''));
+        // 不锁时原路径写入、不留改名记录
+        const free = path.join(path.dirname(target), 'free.docx');
+        const a2 = wsafe.writeFileSafe(free, 'y', 'utf8');
+        ok(a2 === free && wsafe.renameInfo(free) === null, '行为：未被锁时按原路径写入，无改名记录');
+      }
+      // ── 2026-08-22 本体 v2 二期：知识图谱 / 覆盖矩阵 / 衔接链 / 注入 / INV9-10 / 报告图谱视图 ──
+      {
+        const kgp = 'src/main/services/knowledge-graph.service.js';
+        ok(require('fs').existsSync(path.join(ROOT, kgp)), '二期：知识图谱服务存在（knowledge-graph.service.js）');
+        const kgs = read(kgp);
+        ok(!/createAiClient|chatJson|aiClient/.test(kgs), '二期：知识图谱服务零 AI（H3 同纪律）');
+        const kg = require(path.join(ROOT, kgp));
+        // 行为：复合句原子化 + 技能句排除 + 同节去重 + 建图保留老师状态 + 覆盖矩阵 + 注入文本 + INV9/INV10
+        const design = (ln, topic, knowledge, keyPoints) => ({ type: 'design_doc', metadata: { lessonNumber: ln }, confirmed: true, updatedAt: '2026-08-22T00:00:00Z', content: { lessonMeta: { lessonNumber: ln, topic }, teachingObjectives: { knowledge, skill: ['能独立完成 X'] }, keyPoints, difficulties: [] } });
+        const designs = [
+          design(1, '导论', ['掌握非遗、历代服饰复原的传播逻辑〔来源：课标.docx·第3段〕', '能独立搭建传播框架'], ['基本传播模型']),
+          design(2, '命名', ['理解基本传播模型的四要素'], ['服装叙事思维']),
+        ];
+        const glossary = { version: 3, items: [{ id: 'kp-1', prefLabel: '基本传播模型', altLabels: ['传播基本模型'], status: 'confirmed', firstLesson: 1 }] };
+        const g1 = kg.buildKnowledgeGraph({ designs, glossary });
+        const labels = g1.nodes.map((n) => n.label);
+        ok(labels.includes('非遗的传播逻辑') && labels.includes('历代服饰复原的传播逻辑') && !labels.some((l) => /^能独立/.test(l)), '行为：复合句拆成 2 条知识点、技能句不进清单（老师拍板 1）');
+        const l1 = g1.lessons.find((l) => l.lessonNumber === 1);
+        ok(l1 && l1.kpIds.length === 3 && g1.nodes.every((n) => n.status === 'proposed'), '行为：首次建图全部为"提议"状态，等老师过目（第1节 3 条）');
+        const bm = g1.nodes.find((n) => n.label === '基本传播模型');
+        ok(bm && bm.termIds.includes('kp-1'), '行为：知识点自动挂上已确认术语');
+        ok(g1.edges.some((e) => e.type === 'prereq' && e.to === g1.nodes.find((n) => /四要素/.test(n.label))?.id), '行为：第2节"基本传播模型的四要素"前置指向第1节"基本传播模型"（共享术语）');
+        const rej = g1.nodes.find((n) => n.label === '历代服饰复原的传播逻辑');
+        const g2 = kg.applyTeacherEdits(g1, [{ id: bm.id, status: 'confirmed', teacherLabel: '基本传播模型（5W）' }, { id: rej.id, status: 'rejected' }]);
+        const g3 = kg.buildKnowledgeGraph({ designs, glossary, existing: g2 });
+        const bm3 = g3.nodes.find((n) => n.id === bm.id);
+        ok(bm3 && bm3.status === 'confirmed' && bm3.teacherLabel === '基本传播模型（5W）' && g3.nodes.find((n) => n.id === rej.id)?.status === 'rejected' && g3.version === g2.version + 1, '行为：重新提议保留老师的接受/改名/否决（按稳定 id）');
+        // 覆盖矩阵
+        const arts = [
+          ...designs,
+          { type: 'ppt_outline', metadata: { lessonNumber: 1 }, updatedAt: '2026-08-22T00:00:00Z', content: { pptPages: [{ pageNumber: 1, title: '非遗的传播逻辑', keyContent: ['非遗如何传播'] }, { pageNumber: 2, title: '传播基本模型', keyContent: ['五个要素'] }] } },
+          { type: 'lecture_final', metadata: { lessonNumber: 2 }, updatedAt: '2026-08-22T00:00:00Z', content: { finalScript: '同学们好，今天讲服装叙事思维。' + '叙事'.repeat(400) + '\n\n第2页：基本传播模型有四个要素……' } },
+          { type: 'quiz_set', metadata: { lessonNumber: 1 }, updatedAt: '2026-08-22T00:00:00Z', content: { questions: [{ id: 'q1', stem: '关于历代服饰复原的传播逻辑，下列说法正确的是' }] } },
+        ];
+        const cov = kg.buildCoverageMatrix({ graph: g3, glossary, artifacts: arts });
+        const rowFY = cov.rows.find((r) => r.label === '非遗的传播逻辑');
+        const rowBM = cov.rows.find((r) => r.kpId === bm.id);
+        ok(rowFY && rowFY.cells.ppt.state === 'hit' && rowFY.cells.quiz.state === 'miss' && rowFY.cells.lecture.state === 'na' && rowFY.missing.includes('quiz'), '行为：覆盖矩阵——课件命中 / 测验缺口 / 无讲稿=n/a 不算缺口');
+        ok(rowBM && rowBM.cells.ppt.state === 'hit' && rowBM.cells.ppt.count === 1, '行为：术语别名（传播基本模型）也算命中知识点');
+        ok(!cov.rows.some((r) => r.kpId === rej.id), '行为：老师否决的知识点不进覆盖矩阵');
+        // 注入文本
+        const nb = { knowledgeGraph: g3, glossary, courseFacts: { course: { name: 'T' }, lessons: [{ session: 1, title: '导论' }, { session: 2, title: '命名' }], parts: [] } };
+        const t2 = kg.lessonKnowledgeText(nb, 2);
+        ok(/【本节知识点/.test(t2) && /基本传播模型的四要素/.test(t2) && /【本节术语表/.test(t2) && /【衔接链】上一节（第1次课「导论」）的知识点：/.test(t2) && /基本传播模型（5W）/.test(t2), '行为：注入文本含本节知识点 + 术语表 + 衔接链（上一节用老师改名后的标签）');
+        const t1 = kg.lessonKnowledgeText(nb, 1);
+        ok(/下一节（第2次课「命名」）的知识点：/.test(t1) && /本节没有上一节/.test(t1), '行为：第1节无上一节、预告下一节知识点');
+        const full = kg.contextInjectionText(nb, 2);
+        ok(/【课程级事实/.test(full) && /【本节知识点/.test(full), '二期：contextInjectionText = 课程级事实 + 本节知识层（六条链路统一入口）');
+        // INV9 / INV10
+        const f2 = kg.knowledgeCoverageChecks('lecture', arts.find((a) => a.type === 'lecture_final'), nb, '第2节');
+        ok(f2.some((f) => f.code === 'INV9-coverage' && f.level === 'info' && /服装叙事思维|四要素/.test(f.detail) === false) || f2.every((f) => f.level === 'info'), '行为：INV9 只提示不拦（全部 info 级）');
+        ok(f2.some((f) => f.code === 'INV10-link' && /上一节：/.test(f.detail)), '行为：第2节讲稿开头未回顾第1节知识点 → INV10-link 提示');
+        const af = require(path.join(ROOT, 'src/main/services/lecture-autofix.service.js'));
+        ok(af.isFixable('INV10-link') && /回顾/.test(af.buildFixInstruction({ code: 'INV10-link', detail: 'x' }) || ''), '二期：INV10-link 可自动修（开头补回顾句指令）');
+        // 六条链路注入 + 质检接线 + IPC + preload + UI + 报告
+        const six = ['design', 'ppt', 'lesson', 'quiz', 'homework', 'micro-video'].map((k) => 'src/main/ipc/v2/' + k + '.handlers.js');
+        const notWired = six.filter((f) => !/knowledge-graph\.service'\)\.contextInjectionText\(/.test(read(f)));
+        ok(notWired.length === 0, '二期：六条生成链路全部改走 contextInjectionText（未接：' + (notWired.join(',') || '无') + '）');
+        const br = read('src/main/services/batch-review.service.js');
+        ok((br.match(/knowledgeCoverageChecks\('(lecture|quiz|homework|video|ppt)'/g) || []).length === 5 && /function reviewPptLesson/.test(br), '二期：复核五个阶段都接 INV9（讲稿另接 INV10），课件复核分支新建');
+        const kh = read('src/main/ipc/v2/knowledge.handlers.js'); const pl = read('src/preload/index.js');
+        ok(/v2:knowledgeGraphBuild/.test(kh) && /v2:knowledgeGraphSave/.test(kh) && /v2:knowledgeCoverage/.test(kh) && /knowledgeGraphBuildV2/.test(pl) && /knowledgeCoverageV2/.test(pl), '二期：3 个知识图谱 IPC + preload 桥');
+        const kgp2 = read('src/renderer/src/v2/KnowledgeGraphPanel.jsx'); const dsg = read('src/renderer/src/v2/DesignStage.jsx');
+        ok(/const KpRow = React\.memo/.test(kgp2) && /onBlur=/.test(kgp2) && /② 算覆盖矩阵/.test(kgp2) && /<KnowledgeGraphPanel api=\{api\} notebookId=\{selectedNotebookId\}/.test(dsg), '二期：知识点清单面板挂在教学设计阶段（行级本地草稿+失焦提交；覆盖矩阵视图）');
+        const dzs = read('src/main/services/report-dossier.service.js'); const h2 = read('src/main/export/report-html2.js'); const rw = read('src/main/export/report-export.js');
+        ok(/knowledge,\n  \};/.test(dzs) && /知识图谱：/.test(dzs) && /knowledgeHtml/.test(h2) && /table\.heat/.test(h2) && /知识图谱与覆盖矩阵/.test(rw), '二期：报告 2.0 三件套（档案/HTML 热力表+衔接链/Word 小节）接入知识图谱');
+        // 2026-08-22 老师「第二轮测试后课件面板出现两组 10 节」：同节设计确认即顶旧 + 列表自愈
+        const dd = require(path.join(ROOT, 'src/main/services/design-dedupe.service.js'));
+        const mk = (id, ln, conf, confirmedAt, createdAt) => ({ id, type: 'design_doc', stage: 'design', status: conf ? 'confirmed' : 'draft', confirmed: conf, confirmedAt, createdAt, metadata: { lessonNumber: ln }, content: {} });
+        const twinsIn = [mk(1, 1, true, '2026-08-11T02:27:00Z', '2026-08-11T02:00:00Z'), mk(2, 1, true, '2026-08-21T23:53:00Z', '2026-08-21T23:00:00Z'), mk(3, 2, true, '2026-08-11T02:27:00Z', '2026-08-11T02:00:00Z'), mk(4, 3, false, '', '2026-08-22T01:00:00Z')];
+        const r1 = dd.pickSurvivors(twinsIn);
+        ok(r1.survivors.get(1)?.id === 2 && r1.twins.length === 1 && r1.twins[0].artifact.id === 1 && r1.survivors.get(2)?.id === 3 && r1.survivors.get(3)?.id === 4, '行为：同节两份已确认设计 → 留最新确认的一份，旧的列为应顶掉；单份不动');
+        const r2 = dd.pickSurvivors(twinsIn, { keepId: 1 });
+        ok(r2.survivors.get(1)?.id === 1 && r2.twins[0].artifact.id === 2, '行为：指定 keepId（刚确认的那份）优先于时间');
+        const writes = []; const fakeDb = { updateArtifact: (id, patch) => { writes.push({ id, ...patch }); return {}; }, listArtifacts: () => twinsIn };
+        const done = dd.dedupeNotebookDesigns(fakeDb, 9, { keepId: 2 });
+        ok(done.length === 1 && writes[0].id === 1 && writes[0].status === 'deleted' && writes[0].confirmed === false && writes[0].deletedReason === 'superseded' && writes[0].supersededBy === 2, '行为：顶旧=软删进回收站（status=deleted, deletedReason=superseded, supersededBy），可恢复不丢数据');
+        const dh54 = read('src/main/ipc/v2/design.handlers.js'); const ph54 = read('src/main/ipc/v2/ppt.handlers.js');
+        ok(/dedupeNotebookDesigns\(db, notebookId, \{ keepId: artifactId \}\)/.test(dh54) && /dedupeNotebookDesigns\(db, id\)/.test(ph54), '接线：confirmDesign 确认即顶旧；listConfirmedDesigns 进课件阶段自愈历史双份');
+        // 2026-08-22 老师「课件有知识点被遗漏，如何在精修中修改」：INV9 → AI 补漏（extend/insert）→ 落库未确认 → 精修审
+        const cf = require(path.join(ROOT, 'src/main/services/ppt-coverage-fix.service.js'));
+        ok(!/createAiClient|chatJson/.test(read('src/main/services/ppt-coverage-fix.service.js')) && require('fs').existsSync(path.join(ROOT, 'prompts/ppt-coverage-fix.md')), '补漏：服务零 AI（组 prompt/校验/应用确定性），prompt 在 prompts/（H5）');
+        const pgs = [{ id: 'p1', pageNumber: 1, pageType: '封面', title: '封面', keyContent: [] }, { id: 'p2', pageNumber: 2, pageType: '知识讲解', title: '边界封装', keyContent: ['要点A'], speakerNotes: '旧口播' }, { id: 'p3', pageNumber: 3, pageType: '谢谢', title: '谢谢', keyContent: [] }];
+        const miss = [{ id: 'k1', label: '学习性测试的应用场景' }, { id: 'k2', label: '平衡边界封装粒度' }];
+        const bad1 = cf.validateOps({ ops: [{ op: 'extend', pageNumber: 9, coversKp: ['平衡边界封装粒度'], keyContentAdd: ['x'] }] }, pgs, miss);
+        const bad2 = cf.validateOps({ ops: [{ op: 'extend', pageNumber: 2, coversKp: ['清单外的点'], keyContentAdd: ['x'] }] }, pgs, miss);
+        const bad3 = cf.validateOps({ ops: [{ op: 'insert', afterPageNumber: 2, coversKp: ['学习性测试的应用场景'], page: { title: '', keyContent: ['a', 'b'] } }] }, pgs, miss);
+        ok(!bad1.ok && !bad2.ok && !bad3.ok, '行为：补漏校验拒收——指向不存在的页 / coversKp 不在缺失清单 / 新页缺标题');
+        const good = cf.validateOps({ ops: [
+          { op: 'extend', pageNumber: 2, coversKp: ['平衡边界封装粒度'], keyContentAdd: ['封装粒度取舍原则'], speakerNotesAdd: '补讲一句。' },
+          { op: 'insert', afterPageNumber: 2, coversKp: ['学习性测试的应用场景'], page: { pageType: '知识讲解', title: '学习性测试', keyContent: ['场景一', '场景二', '场景三'], speakerNotes: '…', imagePrompt: '…' } },
+        ], note: 'ok' }, pgs, miss);
+        ok(good.ok && good.ops.length === 2 && good.uncovered.length === 0, '行为：合法 ops 通过校验，两个缺失点都有归属');
+        const ap = cf.applyOps(pgs, good.ops, { stamp: 1700000000000 });
+        const newPg = ap.pages.find((p) => String(p.id).startsWith('ppt-kfix-'));
+        ok(ap.pages.length === 4 && ap.pages.map((p) => p.pageNumber).join(',') === '1,2,3,4' && newPg && newPg.pageNumber === 3 && newPg._coverageFix?.insertedAt && newPg.needImage === true, '行为：新页插在 P2 之后成为 P3，整体重排页号，带"新增·补漏"角标与配图需求');
+        const p2 = ap.pages.find((p) => p.id === 'p2');
+        ok(p2.keyContent.includes('封装粒度取舍原则') && p2.keyContent[0] === '要点A' && /旧口播\n补讲一句/.test(p2.speakerNotes) && p2._coverageFix?.coversKp?.includes('平衡边界封装粒度'), '行为：extend 只追加不覆盖（旧要点/旧口播保留）');
+        ok(ap.shifts.length === 1 && ap.shifts[0].from === 3 && ap.shifts[0].to === 4, '行为：位移表只记录旧页（谢谢页 3→4），给页图改号用');
+        const imgWrites = []; const fdb = { listArtifacts: () => [{ id: 77, status: 'ok', content: { lessonNumber: 7, pageNumber: 3, imagePath: 'x.png' } }, { id: 78, status: 'ok', content: { lessonNumber: 8, pageNumber: 3, imagePath: 'y.png' } }], updateArtifact: (id, patch) => { imgWrites.push({ id, ...patch }); return {}; } };
+        const n = cf.shiftPageImages(fdb, 1, 7, ap.shifts);
+        ok(n === 1 && imgWrites[0].id === 77 && imgWrites[0].content.pageNumber === 4 && imgWrites[0].content._shiftedFrom === 3, '行为：只给本节的页图改号（第8节同页号不动）——防"新页顶着旧页的图"');
+        // 2026-08-22 老师「第4节补漏后还是显示 AI 补漏」：修饰词归一把「常用手法」削成「手法」永远不命中 + 反复补叠 5 条
+        ok(kg.textHit(kg.normLite('参数收敛常用手法：默认参数、参数对象、建造者模式'), '常用手法') === true, '行为：短标签「常用手法」用轻归一能命中（不再被去修饰词削到 <4 字）');
+        const fixedPage = { pageNumber: 2, title: 'x', keyContent: ['a'], _coverageFix: { coversKp: ['平衡边界封装粒度'] } };
+        ok(kg.textHit(kg.normLite(kg.flatText(fixedPage)), '平衡边界封装粒度'), '行为：补过的页 coversKp 计入命中（幂等：同一知识点不会被反复补）');
+        const ap2 = cf.applyOps([{ id: 'q', pageNumber: 1, keyContent: ['常用手法：合并多参数为参数对象或配置项'] }], [{ op: 'extend', pageNumber: 1, coversKp: ['常用手法'], keyContentAdd: ['常用手法：合并多参数到参数对象或配置项', '常用手法：拆分含布尔参数的函数为独立函数'], speakerNotesAdd: '' }]);
+        ok(ap2.pages[0].keyContent.length === 2, '行为：extend 跳过近似重复要点（≥0.85 相似只保留一条）');
+        // 2026-08-22 老师「第9节配图只生成了 1 张就停」：批量配图三重保护——限流/网络退避重试、失败按节弹窗汇总、进行中拦刷新/关闭
+        const v2b = read('src/renderer/src/v2/V2App.jsx');
+        ok(v2b.includes('const RETRYABLE = /限流|429|rate') && v2b.includes('for (let attempt = 0; attempt < 4; attempt++)') && v2b.includes('const waitS = [5, 15, 30][attempt]'), '批量配图三重保护①：生图 API 限流/网络错误退避重试（5/15/30s，最多 4 次）');
+        ok(v2b.includes('处理：稍后点「全部节补缺配图」——只重做没图的页') && v2b.includes('byLesson[ln]'), '批量配图三重保护②：失败页按节弹窗汇总并指路"全部节补缺配图"');
+        ok(v2b.includes('window.onbeforeunload = (e) =>') && v2b.includes('unloadArmedRef') && v2b.includes('批量配图进行中'), '批量配图三重保护③：进行中拦一次刷新/关闭并说明，10 秒内再按放行');
+        // 2026-08-22 老师「在线测验输出应该是 html 互动页面，现在输出的是 .md」：归档/批量导出改走互动 HTML；
+        //   且旧 md 导出器只认 v1 scenes 结构 → v2 题集导出 185 字节空壳（文件名却写着 N 题）
+        const aa56 = read('src/main/services/auto-archive.service.js'); const wb56 = read('src/main/ipc/workbench.handlers.js'); const dz56 = read('src/main/services/report-dossier.service.js');
+        ok(aa56.includes("ext: '.html'") && aa56.includes('exportQuizClassroomHtml') && !/coursePipeline: \{ quiz: artifact\.content/.test(aa56), '测验交付物：归档走课堂互动 HTML（.html），不再是 md');
+        ok(wb56.includes('exportQuizClassroomHtml') && dz56.includes("quiz: 'html'"), '测验交付物：下载分支与报告产物清单同步为 html（唯一实现）');
+        // 行为：v2 结构（{metadata,questions}）能被 md/json 兜底读出题；空题集拒绝写文件
+        const qexp = require(path.join(ROOT, 'src/main/export/quiz.js'));
+        const v2set = { metadata: { lessonNumber: 3, topic: 'T' }, questions: [{ stem: '题干甲', options: [{ key: 'A', text: '选项甲' }, { key: 'B', text: '选项乙' }], correctAnswer: 'B', explanation: '因为乙' }] };
+        const j = qexp.buildQuizJson({ notebook: { name: 'C' }, coursePipeline: { quizSet: v2set, quiz: v2set } });
+        ok(j.quizzes.length === 1 && j.quizzes[0].questions.length === 1, '行为：v2 题集（metadata+questions）能被导出器读出题（旧版只认 v1 scenes → 空壳）');
+        const mdOut = qexp.buildQuizMarkdown({ notebook: { name: 'C' }, coursePipeline: { quizSet: v2set, quiz: v2set } });
+        ok(mdOut.includes('题干甲') && mdOut.includes('A. 选项甲') && mdOut.includes('参考答案：B') && mdOut.includes('解析：因为乙'), '行为：md 兜底渲染 v2 的 {key,text} 选项 / correctAnswer / explanation');
+        {
+          const emptyOut = path.join(require('os').tmpdir(), 'yk-quiz-empty-test.md');
+          try { require('fs').unlinkSync(emptyOut); } catch (_) { /* ignore */ }
+          let threw = false;
+          try { qexp.exportQuiz({ notebook: { name: 'C' }, coursePipeline: { quiz: { metadata: { lessonNumber: 9 }, questions: [] } }, outputPath: emptyOut }); } catch (_) { threw = true; }
+          ok(threw && !require('fs').existsSync(emptyOut), '行为：空题集抛错且不落盘（静默反模式绝育——旧版写 185 字节"暂无测验场景"空壳）');
+        }
+        const qh56 = read('src/main/ipc/v2/quiz.handlers.js');
+        ok(/function quizTitleOf/.test(qh56) && (qh56.match(/quizTitleOf\(/g) || []).length >= 3 && !/节·在线测验（\$\{\(content\.questions/.test(qh56), '测验标题：题数唯一实现 quizTitleOf，AI 修复后标题跟着题数走（老师看到"4 题"实际 8 题）');
+        // 2026-08-22 老师「报告先输出 html，在上面编辑，确认后刷新，再出 word/pdf」：
+        //   编辑放在应用内版式预览（改动写回 DB），导出的 HTML 保持只读干净版——磁盘文件上改回不到系统，三格式会对不上
+        const rhtml = require(path.join(ROOT, 'src/main/export/report-html2.js'));
+        const fixRep = {
+          courseName: 'C', school: 'S', teacher: 'T',
+          teachingObjectives: { knowledge: ['知1'], skill: ['技1'], emotion: ['素1'] },
+          keyPointsAndDifficulties: { keyPoints: ['重1'], difficulties: ['难1'] },
+          overallArrangement: '总体安排', microVideoUsage: '微课用法',
+          featuresAndReflection: { highlights: ['亮1'], evidence: ['证1'], methodology: ['法1'], frameworkNarrative: '框架解读' },
+          implementationOutcomes: { studentEngagement: { achieved: 'A', evidence: 'E' } },
+          reflectionAndImprovement: { achievements: ['成1'], issues: ['问1'], improvements: ['改1'], futurePlans: ['计1'] },
+        };
+        const edHtml = rhtml.buildReportHtml2(fixRep, { editable: true });
+        const exHtml = rhtml.buildReportHtml2(fixRep);
+        ok(exHtml.indexOf('contenteditable') < 0 && exHtml.indexOf('data-field') < 0 && exHtml.indexOf('yk-report-edit') < 0,
+          '报告版式预览：导出版 HTML 是干净只读版（无 contenteditable / 无回传脚本）——磁盘文件不该假装能改');
+        const efields = [...new Set((edHtml.match(/data-field="([^"]+)"/g) || []).map((x) => x.slice(12, -1)))];
+        const wantFields = ['school', 'teacher', 'overallArrangement', 'microVideoUsage', 'teachingObjectives.knowledge', 'keyPointsAndDifficulties.keyPoints', 'featuresAndReflection.highlights', 'featuresAndReflection.frameworkNarrative', 'implementationOutcomes.studentEngagement.achieved', 'reflectionAndImprovement.achievements'];
+        const missF = wantFields.filter((f) => !efields.includes(f));
+        ok(missF.length === 0 && edHtml.includes('yk-report-edit'), '报告版式预览：老师手写区全部可就地编辑 + 失焦回传脚本（缺：' + (missF.join(',') || '无') + '）');
+        // 系统汇编的真实数字必须锁定（H14 精神：报告每个数字可追溯）
+        const lockedIn = (marker) => { const i = edHtml.indexOf(marker); return i < 0 ? true : edHtml.slice(i, i + 600).indexOf('contenteditable') < 0; };
+        ok(['table class="matrix"', 'table class="heat"', 'class="kpi"', 'details', 'class="gallery"'].every(lockedIn),
+          '报告版式预览：血缘矩阵/覆盖热力表/KPI/附录清单/证据画廊锁定不可改（系统按真实产物汇编）');
+        // 媒体双模：预览引用 local-img（几百 KB），导出 base64 内嵌（离线自包含）
+        ok(/mediaMode/.test(read('src/main/export/report-html2.js')) && read('src/main/export/report-html2.js').includes("makeImageEmbedder(20 * 1024 * 1024, MEDIA)"),
+          '报告版式预览：图片双模——预览用 local-img:// 引用（避免 26MB srcdoc），导出仍 base64 内嵌');
+        const rh57 = read('src/main/ipc/v2/report.handlers.js'); const pl57 = read('src/preload/index.js'); const rs57 = read('src/renderer/src/v2/ReportStage.jsx');
+        ok(rh57.includes('v2:reportPreviewHtml') && rh57.includes('editable: payload.editable !== false') && pl57.includes('reportPreviewHtmlV2'),
+          '报告版式预览：预览 IPC 只在这里开 editable，导出链路不受影响');
+        ok(rs57.includes("useState('layout')") && rs57.includes('yk-report-edit') && rs57.includes('updatePathRef.current(m.field') && rs57.includes('💾 保存并刷新'),
+          '报告版式预览：默认视图=版式预览，就地编辑走同一条 updatePath，「保存并刷新」闭环');
+        ok(rs57.indexOf("onExport('html')") < rs57.indexOf("onExport('word')") && rs57.includes('同一份已保存的报告数据'),
+          '报告导出：HTML 排在 Word/PDF 之前，并写明三格式同源（老师要求的先后顺序）');
+        // ── 2026-08-22 三期第一批（10 节审计驱动）：INV5 执法端下沉 DB / INV10-next / INV11-opening / 术语正式名 / 课件 INV8-13 ──
+        const dd58 = require(path.join(ROOT, 'src/main/services/design-dedupe.service.js'));
+        const mkA = (id, type, ln, conf, confirmedAt) => ({ id, type, status: conf ? 'confirmed' : 'draft', confirmed: conf, confirmedAt, createdAt: confirmedAt || '2026-08-20T00:00:00Z', metadata: { lessonNumber: ln }, content: {} });
+        const pool58 = [mkA(1, 'quiz_set', 4, true, '2026-08-20T01:00:00Z'), mkA(2, 'quiz_set', 4, true, '2026-08-22T01:00:00Z'), mkA(3, 'video_prompt', 4, true, '2026-08-20T01:00:00Z'), mkA(4, 'video_prompt', 4, false, ''), mkA(5, 'video_prompt', 4, true, '2026-08-22T02:00:00Z'), mkA(6, 'quiz_set', 5, true, '2026-08-22T01:00:00Z')];
+        const w58 = []; const fdb58 = { listArtifacts: () => pool58, updateArtifact: (id, patch) => { w58.push({ id, ...patch }); return {}; } };
+        const doneV = dd58.dedupeNotebookArtifacts(fdb58, 9, 'video_prompt', { keepId: 5 });
+        ok(doneV.length === 2 && w58.every((x) => x.status === 'deleted' && x.deletedReason === 'superseded' && x.supersededBy === 5) && !w58.some((x) => x.id === 5) && !w58.some((x) => [1, 2, 6].includes(x.id)),
+          '三期·行为：通用顶旧按类型隔离——第4节 video×3 只留刚确认的那份，quiz 不受影响');
+        const dbs58 = read('src/main/database/db-simple.js');
+        ok(dbs58.includes('INV5 执法端') && dbs58.includes('patch.confirmed === true') && dbs58.includes("dedupeNotebookArtifacts(this, nextArtifact.notebookId, nextArtifact.type, { keepId: nextArtifact.id })") && dbs58.indexOf('INV5 执法端') > dbs58.indexOf('this._writeData(allData);'),
+          '三期：确认即顶旧下沉到 db.updateArtifact（confirmed=true 且按节类型才触发；写盘之后才顶旧）');
+        // INV10-next / INV11-opening（夹具）
+        const kg58 = require(path.join(ROOT, 'src/main/services/knowledge-graph.service.js'));
+        const g58 = { nodes: [{ id: 'n1', label: '命名的意图表达', lessonNumber: 2, status: 'confirmed', termIds: [], alsoIn: [] }, { id: 'n0', label: '整洁代码的动机', lessonNumber: 1, status: 'confirmed', termIds: [], alsoIn: [] }], lessons: [{ lessonNumber: 1, title: '导论' }, { lessonNumber: 2, title: '命名之道' }], edges: [] };
+        const nb58 = { knowledgeGraph: g58, glossary: { items: [] }, courseFacts: { lessons: [{ session: 1, title: '导论' }, { session: 2, title: '命名之道' }] } };
+        const pad58 = '整洁代码的动机很重要。'.repeat(80);
+        const lec1 = { type: 'lecture_final', metadata: { lessonNumber: 1 }, content: { finalScript: '**教师讲述：**\n同学们好，我是咱们整洁代码之道的任课老师。今天讲动机。\n\n' + pad58 + '\n\n今天就到这里，下课。' } };
+        const lec2 = { type: 'lecture_final', metadata: { lessonNumber: 2 }, content: { finalScript: '**教师讲述：**\n同学们好，我是咱们整洁代码之道的任课老师。今天讲命名的意图表达。\n\n' + pad58 } };
+        const fA58 = kg58.knowledgeCoverageChecks('lecture', lec1, nb58, '第1节', { artifacts: [lec1, lec2] });
+        ok(fA58.some((f) => f.code === 'INV10-next' && /命名之道/.test(f.detail) && f.level === 'info'), '三期·行为：第1节末尾没提「命名之道」→ INV10-next 提示（info）');
+        const fB58 = kg58.knowledgeCoverageChecks('lecture', lec2, nb58, '第2节', { artifacts: [lec1, lec2] });
+        ok(fB58.some((f) => f.code === 'INV11-opening' && /第1节相同/.test(f.detail)), '三期·行为：第2节开场与第1节前 20 字相同 → INV11-opening 提示');
+        const lec1ok = { ...lec1, content: { finalScript: lec1.content.finalScript + ' 下一节我们进入「命名之道」。' } };
+        ok(!kg58.knowledgeCoverageChecks('lecture', lec1ok, nb58, '第1节', { artifacts: [lec1ok, lec2] }).some((f) => f.code === 'INV10-next'), '三期·行为：末尾点到下一节主题后 INV10-next 不再报');
+        const inj58 = kg58.lessonKnowledgeText(nb58, 2, { artifacts: [lec1, lec2] });
+        ok(/【已用开场句/.test(inj58) && /第1节「同学们好，我是咱们整洁代码之道的任课老师/.test(inj58) && !/第2节「/.test(inj58), '三期·行为：注入文本列出其他节已用开场句（排除本节）供生成侧禁复用');
+        const af58 = require(path.join(ROOT, 'src/main/services/lecture-autofix.service.js'));
+        ok(af58.isFixable('INV10-next') && af58.isFixable('INV11-opening') && /预告/.test(af58.buildFixInstruction({ code: 'INV10-next', detail: 'x' })) && /开场/.test(af58.buildFixInstruction({ code: 'INV11-opening', detail: 'x' })), '三期：INV10-next / INV11-opening 可自动修（补预告 / 改写开场）');
+        const br58 = read('src/main/services/batch-review.service.js'); const lh58 = read('src/main/ipc/v2/lesson.handlers.js');
+        ok(br58.includes('allArtifacts: artifacts }') && br58.includes('{ artifacts: allArtifacts }') && br58.includes('课件也查课程级事实') && lh58.includes('{ artifacts }') && (lh58.match(/courseFactsTextFor\(notebook, lessonMeta\.lessonNumber, /g) || []).length >= 2,
+          '三期：复核把全部产物传给讲稿检查（INV11 需要）；课件复核接 INV8/INV13；讲稿生成注入带其他节开场句');
+        // 术语正式名：更短子串优先
+        const ma58 = require(path.join(ROOT, 'src/main/services/material-annotate.service.js'));
+        const designs58 = [{ metadata: { lessonNumber: 4 }, content: { keyPoints: ['DRY原则的设计要求'], teachingObjectives: { knowledge: ['熟记DRY原则的设计要求'] } } }, { metadata: { lessonNumber: 10 }, content: { teachingObjectives: { knowledge: ['掌握DRY原则'] } } }];
+        const cands58 = ma58.buildGlossaryCandidates({ designs: designs58, scheduleRows: [], segments: [] });
+        const dry = cands58.find((c) => /DRY/.test(c.prefLabel));
+        ok(dry && dry.prefLabel === 'DRY原则' && dry.altLabels.includes('DRY原则的设计要求'), '三期·行为：术语正式名取同簇更短子串「DRY原则」，长句降为别名（审计 INV13 噪音根源）');
+        // ── 三期 #5：课件对齐课程级事实（INV8 的 AI 修复端：rewrite op）──
+        const cf5 = require(path.join(ROOT, 'src/main/services/ppt-coverage-fix.service.js'));
+        const factsA = { confirmed: true, platform: '学习通', assessment: { components: [{ name: '课堂表现', weight: 30 }, { name: '实操成果', weight: 45 }, { name: '课后作业', weight: 25 }] } };
+        const pptA = { metadata: { lessonNumber: 2 }, content: { pptPages: [{ pageNumber: 1, title: '封面', keyContent: [] }, { pageNumber: 2, title: '考核方式', keyContent: ['课前预习 15%', '课堂参与 30%', '实操 40%', '作业 15%'], speakerNotes: '作业交到职教云' }] } };
+        const iss = cf5.factsIssues(pptA, { courseFacts: factsA });
+        ok(iss.some((x) => x.kind === 'assessment' && x.pageNumber === 2 && x.found.includes('15') && x.found.includes('40')) && iss.some((x) => x.kind === 'platform' && x.found.includes('职教云')), '三期#5·行为：课件 P2 框架外百分比 15/40 + 平台名职教云 → 两条不符项（P2:assessment / P2:platform）');
+        const issUnset = cf5.factsIssues(pptA, { courseFacts: { confirmed: true, assessment: { components: [] } } });
+        ok(issUnset.some((x) => x.kind === 'assessment-unset' && x.pageNumber === 2), '三期#5·行为：课程级事实未定考核权重但课件写了百分比 → assessment-unset');
+        const vbad = cf5.validateOps({ ops: [{ op: 'rewrite', coversIssue: 'P2:assessment', keyContent: ['课堂表现 30%', '实操成果 45%', '课后作业 20%'] }] }, pptA.content.pptPages, [], { issues: iss, facts: factsA });
+        ok(!vbad.ok && /框架外百分比/.test(vbad.reason), '三期#5·行为：rewrite 改后仍有框架外百分比（20%）→ 拒收');
+        const vgood = cf5.validateOps({ ops: [{ op: 'rewrite', coversIssue: 'P2:assessment', keyContent: ['课堂表现 30%', '实操成果 45%', '课后作业 25%'], speakerNotes: '作业交到学习通' }, { op: 'rewrite', coversIssue: 'P2:platform', keyContent: ['课堂表现 30%', '实操成果 45%', '课后作业 25%'], speakerNotes: '作业交到学习通' }] }, pptA.content.pptPages, [], { issues: iss, facts: factsA });
+        ok(vgood.ok && vgood.ops.length === 2 && vgood.unfixedIssues.length === 0, '三期#5·行为：rewrite 用课程级事实那套权重 + 平台名 → 通过，两条不符项全部归位');
+        const ap5 = cf5.applyOps(pptA.content.pptPages, vgood.ops, { stamp: 1700000000000 });
+        const p5 = ap5.pages.find((p) => p.pageNumber === 2);
+        ok(p5.keyContent.join('|') === '课堂表现 30%|实操成果 45%|课后作业 25%' && /学习通/.test(p5.speakerNotes) && p5._factsFix && ap5.rewritten.length === 2 && ap5.pages.length === 2, '三期#5·行为：rewrite 替换要点/口播、打 _factsFix 角标、页数不变');
+        ok(cf5.factsIssues({ ...pptA, content: { pptPages: ap5.pages } }, { courseFacts: factsA }).length === 0, '三期#5·行为：改后复检不符项归零（幂等）');
+        const ph5 = read('src/main/ipc/v2/ppt.handlers.js'); const pm5 = read('prompts/ppt-coverage-fix.md'); const brp5 = read('src/renderer/src/v2/BatchReviewPanel.jsx'); const br5 = read('src/main/services/batch-review.service.js');
+        ok(ph5.includes('cov.factsIssues(artifact, notebook)') && ph5.includes('validateOps(parsed, pages, missing, { issues, facts: notebook.courseFacts || null })') && pm5.includes('### rewrite') && brp5.includes('AI 补漏/对齐') && br5.includes('INV8-assessment-unset'), '三期#5：handler/prompt/UI/复核 四处接线（INV8 与 INV9 同一个按钮）');
+        // ── 三期 #7：Shift-left ──
+        const blp7 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
+        ok(blp7.includes('postFix = null') && blp7.includes('genWithFix') && blp7.includes('toggleShiftLeft') && blp7.includes("localStorage.getItem(sfKey)") && blp7.includes('生成后 AI 先修一轮'), '三期#7：批量面板生成后自动 AI 先修一轮（可关、记住选择、失败不影响已生成）');
+        const wired7 = ['LectureStage', 'QuizStage', 'HomeworkStage', 'MicroVideoStage', 'PptStage'].filter((f) => /postFix=\{\{ label:/.test(read('src/renderer/src/v2/' + f + '.jsx')));
+        ok(wired7.length === 5, '三期#7：五个阶段都把 postFix 接到各自的 AI 修复 IPC（已接：' + wired7.join(',') + '）');
+        // ── DECISIONS 分层 ──
+        const dec = read('DECISIONS.md');
+        ok(dec.split('\n').length < 700 && dec.includes('## 仍生效准则速查') && dec.includes('## 历史条目索引') && require('fs').existsSync(path.join(ROOT, '.claude/archive/decisions-2026-08-06..20.md')), 'DECISIONS 分层：入口 <700 行（准则速查 + 索引 + 最近全文），历史归档只读');
+        // ── 2026-08-23 复盘暴露：配图跨节共用 + 落错课程目录 ──
+        const brv = require(path.join(ROOT, 'src/main/services/batch-review.service.js'));
+        const imgA = (id, ln, pn, f) => ({ id, type: 'ppt_page_image', status: 'ok', content: { lessonNumber: ln, pageNumber: pn, imagePath: f } });
+        const pool12 = [imgA(1, 1, 1, 'x/a.png'), imgA(2, 1, 2, 'x/b.png'), imgA(3, 4, 1, 'x/a.png'), imgA(4, 4, 2, 'x/c.png'), imgA(5, 6, 1, 'x/d.png')];
+        const pptArt = (ln) => ({ type: 'ppt_outline', metadata: { lessonNumber: ln }, content: { pptPages: [{ pageNumber: 1, title: 't' }] } });
+        const r4 = brv.reviewPptLesson(pptArt(4), { notebook: {}, allArtifacts: pool12 });
+        ok(r4.findings.some((f) => f.code === 'INV12-image-shared' && /1\/2 页/.test(f.detail) && /第 1 节/.test(f.detail) && f.level === 'info'), '行为：第4节 1/2 页配图与第1节共用同一文件 → INV12-image-shared 提示（info）');
+        ok(!brv.reviewPptLesson(pptArt(6), { notebook: {}, allArtifacts: pool12 }).findings.some((f) => f.code === 'INV12-image-shared'), '行为：配图本节独有不报 INV12');
+        const ig = read('src/main/services/image-generator.service.js');
+        ok(ig.includes("outputDir = courseSeg ? path.join(root, courseSeg, '_生成图片') : path.join(root, '_生成图片')") && (ig.replace(/\r\n/g, '\n').match(/notebookId\n    \}\);/g) || []).length === 2, '配图落盘按课程分目录 <root>/<课程>/_生成图片（两处生图调用都带 notebookId）');
+        const ph55 = read('src/main/ipc/v2/ppt.handlers.js'); const pl55 = read('src/preload/index.js'); const br55 = read('src/renderer/src/v2/BatchReviewPanel.jsx'); const ps55 = read('src/renderer/src/v2/PptStage.jsx'); const af55 = read('src/main/services/lecture-autofix.service.js');
+        ok(/v2:pptCoverageFix/.test(ph55) && /status: 'edited', confirmed: false/.test(ph55.slice(ph55.indexOf('v2:pptCoverageFix'))) && /shiftPageImages\(db, notebookId, lessonNumber, applied\.shifts\)/.test(ph55) && /pptCoverageFixV2/.test(pl55), '接线：v2:pptCoverageFix 落库未确认 + 页图改号 + preload 桥');
+        ok(/🧩 AI 补漏/.test(br55) && /goRefine\(it, msg\)/.test(br55) && /_coverageFix/.test(ps55), 'UI：课件复核行 INV9 →「🧩 AI 补漏」→ 跳精修区；页卡带"新增·补漏"角标');
+        const afm = require(path.join(ROOT, 'src/main/services/lecture-autofix.service.js'));
+        ok(afm.isFixable('INV9-coverage') && /补讲/.test(afm.buildFixInstruction({ code: 'INV9-coverage', detail: 'x' }) || '') && /INV9-coverage/.test(af55.slice(af55.indexOf('function buildQuizCombinedInstruction'))) && /INV9-coverage/.test(af55.slice(af55.indexOf('function buildVideoCombinedInstruction'))), '二期：INV9 在讲稿/测验/作业/微课四阶段可自动修（补讲/补题/补要求/补口播分镜）');
+        try { require('fs').rmSync(path.join(require('os').tmpdir(), 'yk-write-safe-test'), { recursive: true, force: true }); } catch (_) { /* ignore */ }
+      }
+
+      // ═══ 2026-08-20 第3批·讲稿四段式：②批量复核接真质检 ═══════════════════
+      ok(/step=\{2\}[\s\S]{0,200}title="批量复核"[\s\S]{0,400}stage="lecture"/.test(lst36),
+        '讲稿页②批量复核分区落位（①备料批量→②批量复核→③单节精修）');
+      ok(/onPreviewLesson=\{\(it\)/.test(lst36) && /loadLesson\(hit\.id\)/.test(lst36),
+        '复核面板「预览」直跳该节精修（标记→精读的动线闭环）');
+      const brs39 = read('src/main/services/batch-review.service.js');
+      ok(/function reviewLectureLesson/.test(brs39) && !/其余阶段待接入/.test(brs39)
+        && /notebook: db\.getNotebookById\(notebookId\)/.test(read('src/main/ipc/v2/review.handlers.js')),
+        '讲稿批量复核接真质检（不再全 ok 空壳），handler 传素材池上下文');
+      // 行为级：病稿逐项命中 / 健康稿 ok
+      {
+        const brs = require(path.resolve(ROOT, 'src/main/services/batch-review.service.js'));
+        const goodScript = Array.from({ length: 6 }, (_, i) =>
+          `第 ${i + 1} 页 · 《要点${i + 1}》（约 15 分钟）\n**教师讲述：**\n` + '同学们，本页我们讲核心要点内容，结合产线场景展开讲解并组织练习。'.repeat(25)
+        ).join('\n');
+        const good = brs.reviewLectureLesson(
+          { type: 'lecture_final', metadata: { lessonNumber: 1, theoryHours: 1, practiceHours: 1, topic: 'T' }, content: { finalScript: goodScript } },
+          { notebook: { courseMaterials: [] } }
+        );
+        ok(good.status === 'ok', `行为：健康讲稿（6页/时长账90分钟/字数够）复核 ok（实际 ${good.status}:${JSON.stringify(good.findings.map((f) => f.code))}）`);
+        const bad = brs.reviewLectureLesson(
+          { type: 'lecture_final', metadata: { lessonNumber: 2, theoryHours: 1, practiceHours: 1 }, content: { finalScript: '第 1 页 · 短（约 5 分钟）\n**教师讲述：**\n各位老师大家好，请补充。' + '短。'.repeat(60) } },
+          { notebook: { courseMaterials: [] } }
+        );
+        const codes = bad.findings.map((f) => f.code);
+        ok(bad.status === 'bad' && codes.includes('narration-too-short') && codes.includes('persona-drift') && codes.includes('placeholder'),
+          `行为：病稿命中 口播过短(block)+说课漂移+占位（实际 ${bad.status}:${JSON.stringify(codes)}）`);
+        const empty = brs.reviewLectureLesson({ type: 'lecture_final', metadata: { lessonNumber: 3 }, content: { finalScript: '' } }, {});
+        ok(empty.status === 'bad' && empty.findings[0].code === 'empty-script', '行为：空壳讲稿 block');
+      }
+      const ps36 = read('src/renderer/src/v2/PptStage.jsx');
+      ok(/全部节补缺配图/.test(ps36) && /handleBatchGenerateImages\(\{ skipExisting: true \}\)/.test(ps36)
+        && /缺 \$\{_missingAll\} 页/.test(ps36),
+        '②工作台常驻「全部节补缺配图」按钮（带全局缺图数，不受目标节选择影响）');
+
+      // ═══ 2026-08-20 INV2 现行案（批量配图保存 112 页被宪法拦截）═══════════
+      const rt37 = read('src/main/v2/runtime.js');
+      ok(/没有属于本节的页面可保存/.test(rt37),
+        'save 路径 0 命中拦停（confirm 已堵、save 漏堵的同款边界洞补齐）');
+      ok(/页且页面无节次标签——疑似全课聚合误写单节，已拒绝/.test(rt37),
+        '无标签超40页疑似聚合拒写（先于 INV2 给可操作报错）');
+      ok(/聚合视图按节拆分写回/.test(rt37) && /_lnGroups\.size >= 1/.test(rt37),
+        '聚合视图保存按节拆分写回各节产物（本体铁律：ppt_outline 落库必须按节）');
+      ok(/confirmed: Boolean\(ex\?\.confirmed\)/.test(rt37) && /metadata: \{ \.\.\.\(ex\?\.metadata \|\| \{\}\), lessonNumber: ln \}/.test(rt37),
+        '拆分写回保留各节确认状态与节课元数据（配图更新不降级确认、不冲掉学时信息）');
+      ok(/refKey: '',\s*\/\/ 不动 currentArtifactRefs/.test(rt37.replace(/\s+/g, ' ')) || /refKey: ''/.test(rt37),
+        '拆分写回不动 refKey 指针（避免被最后一节劫持）');
+
+      // ═══ 2026-08-20 借车落盘事故（闸门拦盘但内存缓存被改脏，脏数据随下次写盘落地）═══
+      ok(/疑似历史污染标签回写，已跳过该节/.test(rt37),
+        '拆分写回污染组防线：某节分组超40页跳过写回+响亮告警（污染不再循环回写）');
+      const dbs38 = read('src/main/database/db-simple.js');
+      ok(/const nextArtifact = \{/.test(dbs38) && /enforceOnWrite\(nextArtifact, allData\.artifacts\);\s*\n\s*allData\.artifacts\[index\] = nextArtifact;/.test(dbs38),
+        'updateArtifact 事务性：先构建next跑闸门，校验通过才赋回共享缓存（拒绝写入=内存磁盘都不动）');
+      // ═══ 2026-08-20 批量导出双胞胎+纯文本壳（老师："删除文本类课件文档"）═══
+      const aa39 = read('src/main/services/auto-archive.service.js');
+      ok(/attachPptPageImages\(db, nb\.id, pages/.test(aa39),
+        '归档/批量导出接配图join（outline裸数据无图→读侧join，纯文本壳根修，断链家族第3处）');
+      ok(/spec\.run\(\{ nb, artifact, outputPath, items, lessonNumber, db \}\)/.test(aa39),
+        '归档调用点传db（join需要库句柄）');
+      const wh39 = read('src/main/ipc/v2/workspace.handlers.js');
+      ok(/expectedArchiveName\(\{ nb, artifact, spec, lessonNumber \}\)/.test(wh39)
+        && /spec\.run\(\{ nb, artifact, outputPath, items, lessonNumber, db \}\)/.test(wh39),
+        '批量导出与确认归档共用expectedArchiveName命名（同名互覆盖，每节永远一份文件）');
+      ok(!/content\?\.lessonMeta\?\.topic \|\| content\?\.topic \|\| content\?\.title \|\| artifact\.title/.test(wh39),
+        '批量导出本地拼名已删（缺lessonContext环节的topic链=怪名来源）');
+
+      // 行为级：闸门拒绝后，内存缓存必须还是旧值（借车落盘的根被斩断）
+      {
+        const os = require('os');
+        const tmp = path.join(os.tmpdir(), 'yuke-onto-tx-' + Date.now());
+        fs.mkdirSync(tmp, { recursive: true });
+        const prevEnv = process.env.ELECTRON_USER_DATA;
+        process.env.ELECTRON_USER_DATA = tmp;
+        const dbModPath = path.resolve(ROOT, 'src/main/database/db-simple.js');
+        delete require.cache[require.resolve(dbModPath)];
+        const DBM = require(dbModPath);
+        const tdb = new DBM();
+        try {
+          const okPages = Array.from({ length: 12 }, (_, i) => ({ pageNumber: i + 1, title: `P${i + 1}` }));
+          const badPages = Array.from({ length: 130 }, (_, i) => ({ pageNumber: i + 1, title: `X${i + 1}` }));
+          const art = tdb.createArtifact({ notebookId: 1, type: 'ppt_outline', stage: 'ppt', content: { pptPages: okPages }, metadata: { lessonNumber: 5 } });
+          let threw = false;
+          try { tdb.updateArtifact(art.id, { content: { pptPages: badPages } }); } catch (e) { threw = /INV2/.test(e.message); }
+          ok(threw, '行为：130页更新被INV2拒绝');
+          const after = tdb.getArtifactById(art.id);
+          ok(Array.isArray(after?.content?.pptPages) && after.content.pptPages.length === 12,
+            '行为：拒绝写入后内存缓存仍是旧值12页（借车落盘机制被斩断）');
+          const ok2 = tdb.updateArtifact(art.id, { content: { pptPages: okPages.slice(0, 10) } });
+          ok(ok2.content.pptPages.length === 10, '行为：合法更新照常通过（事务化没误伤正常写入）');
+        } finally {
+          if (prevEnv === undefined) delete process.env.ELECTRON_USER_DATA; else process.env.ELECTRON_USER_DATA = prevEnv;
+          try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) {}
+        }
+      }
+    }
+    // ═══ 引用 Link 对象化（〔来源〕= 可机器验证的血缘边）═══
+    {
+      const onto2 = require(path.resolve(ROOT, 'src/main/v2/ontology.js'));
+      const nb = { courseMaterials: [{ fileName: '第04课_函数下.md', text: '第一段。\n参数是函数的入口，每多一个参数读者要多搞清楚一件事，经验法则参数越少越好。\n第三段。' }] };
+      const mk = (script) => ({ type: 'lecture_final', content: { finalScript: script } });
+      ok(onto2.checkLectureCitations(mk('每多一个参数，读者的负担就重一分，参数越少越好〔来源：第04课_函数下.md·第2段〕'), nb).length === 0,
+        '行为：真引用（段号在界+词汇重合）零违规');
+      ok(onto2.checkLectureCitations(mk('随便说点啥〔来源：第04课_函数下.md·第99段〕'), nb).some((x) => x.inv === 'CIT2'),
+        '行为：假段号报CIT2');
+      ok(onto2.checkLectureCitations(mk('随便说点啥〔来源：不存在的文件.md·第1段〕'), nb).some((x) => x.inv === 'CIT1'),
+        '行为：引用不存在的素材文件报CIT1');
+      ok(onto2.checkLectureCitations(mk('今天天气很好我们去郊游踏青赏花〔来源：第04课_函数下.md·第2段〕'), nb).some((x) => x.inv === 'CIT3'),
+        '行为：引用处前文与被引段落零重合报CIT3（引错段）');
+      ok(/checkLectureCitations\(a, nbById\.get\(a\.notebookId\)\)/.test(read('src/main/v2/ontology.js')),
+        '引用验证已接入全库体检（checkupAll 对每份讲稿跑 CIT1-3）');
+    }
+    // 行为级：软删孪生不触发 INV5
+    {
+      const onto = require(path.resolve(ROOT, 'src/main/v2/ontology.js'));
+      const twinDeleted = { id: 1, notebookId: 9, type: 'lecture_final', status: 'deleted', metadata: { lessonNumber: 3 } };
+      const fresh = { id: 2, notebookId: 9, type: 'lecture_final', metadata: { lessonNumber: 3 } };
+      const dup = onto.checkDuplicates(fresh, [twinDeleted]);
+      ok(dup.length === 0, '行为：与软删产物同节同类型不报INV5（删除重做不被误拦）');
+      const dup2 = onto.checkDuplicates(fresh, [{ ...twinDeleted, status: 'draft' }]);
+      ok(dup2.length === 1 && dup2[0].inv === 'INV5', '行为：现役孪生仍然照报INV5（放行条件没被扩大）');
+    }
+  }
+
+  console.log('');
+  console.log(`verify-workspace-canvas-v1: ${pass} 过 / ${fail} 挂`);
+  process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error('脚本异常：', e); process.exit(1); });

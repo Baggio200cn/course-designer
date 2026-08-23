@@ -39,6 +39,10 @@ function getArtifactLessonNumber(a) {
     content.lessonMeta && content.lessonMeta.lessonNumber,
     content.lessonContext && content.lessonContext.lessonNumber,
     content.metadata && content.metadata.lessonNumber,
+    // 2026-08-06：信息图（*_infographic）把节次写在 content.sourceLessonNumber，
+    //   与其它产物的字段名不一致。批量导出按 metadata.lessonNumber 匹配 → 永远匹配不上 →
+    //   36 份 Word 一张图都嵌不进去。老数据没有 metadata，这里必须兜住。
+    content.sourceLessonNumber,
   ];
   for (const c of candidates) {
     const n = toPositiveInt(c);

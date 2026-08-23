@@ -905,14 +905,9 @@ export function buildPptPagesFromLecture({
   return allPages.map((page, index) => ({ ...page, pageNumber: index + 1 }));
 }
 
-export function normalizePptPagesWithPrompts(pages, { template, courseName }) {
-  return toList(pages).map((page) => ensurePptImagePromptForPage(page, {
-    courseName,
-    template,
-    imageAspect: page.imageAspect || '16:9',
-    imageQuality: page.imageQuality || 'standard'
-  }));
-}
+// 2026-08-10 Sprint C11：normalizePptPagesWithPrompts 死副本已删——
+//   全部 5 个调用点都用 V2App 内带去重的那份（唯一实现）。此处曾有一份零使用的
+//   平行实现（且 imageQuality 默认值 'standard' 还是非法枚举），Phase-9 经验 1 又一例。
 
 export { normalizeLectureModules };
 

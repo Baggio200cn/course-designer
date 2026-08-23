@@ -16,6 +16,7 @@
  */
 
 const fs = require('fs');
+const { writeFileSafe } = require('./write-safe');   // 2026-08-22 目标被 Word 占用时自动改名另存
 const path = require('path');
 const {
   Document, Packer, Paragraph, HeadingLevel, TextRun, ImageRun,
@@ -356,8 +357,7 @@ async function exportDesignWord({ courseName, design, outputPath, infographicPat
   });
 
   const buffer = await Packer.toBuffer(doc);
-  fs.writeFileSync(outputPath, buffer);
-  return outputPath;
+  return writeFileSafe(outputPath, buffer);
 }
 
 module.exports = { exportDesignWord };

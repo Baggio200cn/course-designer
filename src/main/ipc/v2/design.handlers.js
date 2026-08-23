@@ -81,11 +81,28 @@ function register(ipcMain, getDeps) {
       }
 
       const courseContext = {
+        // 2026-08-21 本体 v2 一期（INV8）：课程级事实单点注入——考核框架/平台/身份只许引用
+        courseFactsText: (() => { try { return require('../../services/knowledge-graph.service').contextInjectionText(notebook, Number(payload.lessonMeta?.lessonNumber || payload.lessonNumber) || 0); } catch (_) { return ''; } })(),
         // T7 修复（2026-05-17）：删硬编码兜底
         school: payload.school || notebook.school || '',
         totalHours: Number(payload.totalHours || notebook.totalHours) || 0,
         // T8 修复（2026-05-17）：1 学时分钟数透传到 design service
         minutesPerHour: Number(payload.minutesPerHour || notebook.minutesPerHour) || 0,
+        // 2026-08-07：学校预设带来的完整换算规则 → 渲染统一口径块（unit-system.service）
+        units: {
+          termsPerYear: Number(notebook.termsPerYear) || 0,
+          weeksPerTerm: Number(notebook.weeksPerTerm) || 0,
+          sessionsPerWeek: Number(notebook.sessionsPerWeek) || 0,
+          hoursPerSession: Number(payload.hoursPerSession || notebook.hoursPerSession) || 0,
+          minutesPerHour: Number(payload.minutesPerHour || notebook.minutesPerHour) || 0,
+        },
+        contentLevels: (() => {
+          try {
+            const u = require('../../services/unit-system.service');
+            const preset = u.CONTENT_PRESETS.find((x) => x.key === notebook.contentLevelKey);
+            return preset ? { levels: preset.levels } : null;
+          } catch (_) { return null; }
+        })(),
         hoursPerSession: Number(payload.hoursPerSession || notebook.hoursPerSession) || 0,
         textbook: payload.textbook || notebook.textbook || notebook.teachingMaterials || '',
         softwareTools: notebook.softwareTools || '',
@@ -143,6 +160,11 @@ function register(ipcMain, getDeps) {
         lessonMeta,
         scheduleData,
         courseContext,
+        // 2026-08-07（B 项）：教学设计接素材库。此前它**从没读过原始素材**——
+        //   只吃语境档案 + 进度表行，导致"具体教学内容说明"之外的展开全靠 AI 自由发挥。
+        //   老师原话：「每个环节除了调用上一个环节确认的内容外，还可以去自动调用
+        //   老师们准备的素材库资料」。
+        courseMaterials: Array.isArray(notebook?.courseMaterials) ? notebook.courseMaterials : [],
       });
 
       if (!result.success) {
@@ -445,7 +467,7 @@ function register(ipcMain, getDeps) {
 
   // ── 确认 ───────────────────────────────────────────────────────────
   ipcMain.handle('v2:confirmDesign', async (event, payload = {}) => {
-    const { db } = getDeps();
+    const { db, syncWorkflowStageAvailability } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
 
@@ -468,15 +490,39 @@ function register(ipcMain, getDeps) {
         status: 'confirmed',
         confirmedAt: new Date().toISOString(),
       });
+      // 2026-08-22 老师「第二轮测试后课件面板出现两组 10 节」：确认即顶旧——同节更早的设计进回收站（可恢复）
+      let superseded = [];
+      try { superseded = require('../../services/design-dedupe.service').dedupeNotebookDesigns(db, notebookId, { keepId: artifactId }); } catch (e) { console.warn('[v2:confirmDesign] 顶旧失败（不阻断确认）：' + e.message); }
 
       // v4.3.3 Codex #5：上游 design 改 → 下游 ppt 起整链标 dirty
       if (typeof db.markDownstreamDirty === 'function') {
         try { db.markDownstreamDirty(notebookId, 'design', 'design-confirmed'); } catch (_) {}
       }
 
+      // 2026-08-06：与 v2:confirmSchedule 同一个漏洞——确认后从不重算持久化的
+      //   workflowState.unlockedStages，导致"教学设计已完成、教学课件仍锁着"。详见 schedule.handlers 注释。
+      // 2026-08-08 确认即归档：成品自动写进备课空间对应阶段文件夹（失败不阻断确认，
+      //   老师可稍后手动导出；磁盘文件是单向副本，删了不影响系统内产物）。
+      try {
+        const { archiveConfirmedArtifact } = require('../../services/auto-archive.service');
+        archiveConfirmedArtifact({ db, notebookId, stage: 'design', artifactId: artifactId })
+          .catch((e) => console.warn('[auto-archive] design 异步失败：' + e.message));
+      } catch (e) { console.warn('[auto-archive] design 触发失败：' + e.message); }
+      let nextWorkflow = null;
+      if (typeof syncWorkflowStageAvailability === 'function') {
+        try {
+          nextWorkflow = syncWorkflowStageAvailability(notebookId, { preferredStage: 'design' });   // 2026-08-08 老师拍板：单节确认只解锁不跳转
+        } catch (e) {
+          console.warn('[v2:confirmDesign] 解锁状态重算失败：' + e.message);
+        }
+      }
       return {
         success: true,
-        data: { notebookId, artifactId, confirmed: true },
+        data: {
+          notebookId, artifactId, confirmed: true, superseded,
+          workflowState: nextWorkflow,
+          unlockedStages: nextWorkflow?.unlockedStages || null,
+        },
       };
     } catch (error) {
       console.error('[v2:confirmDesign] 异常：', error);

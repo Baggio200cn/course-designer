@@ -175,6 +175,336 @@ function normalizeFromUserEdit(rawObj, ctx = {}) {
   return normalized;
 }
 
+// ── 素材确定性抽取 + 修复（2026-08-06 新增）────────────────────────────────────
+//
+// 立项原因（老师实测事故）：36 次课的标题，AI 一条不落全部改写（对上 0/36），
+//   「第4次课 服装历史传播」被写成「职业档案素材收集指导」，连内容都错位。
+//   篇名「使命/问道/匠心/观潮/造物/启程」全丢，退化成"一二三四五六"；
+//   篇章课次分配也被均分成 6/6/6/6/6/6（老师报告写的是 3/6/6/8/10/3）。
+//
+// 为什么用正则抽取而不是再叫一次 AI：
+//   老师的素材里这些信息是**明文列着的**（「第1次课 课程介绍与安全教育」
+//   「（一）使命篇（3次课）」）。既然是明文，就用确定性代码取回来——
+//   零 token、零漂移、可逐条验证。再叫 AI 抽一次只是把同一个风险再赌一遍。
+
+/** 从素材抽出「第N次课 → 标题」。支持标题同行 / 换行两种排版。 */
+function extractLessonTitlesFromMaterials(refText) {
+  const text = String(refText || '');
+  const out = new Map();
+  const clean = (s) => String(s || '')
+    .replace(/^[\s：:、.．\-—·]+/, '')
+    // 同一行里可能连着写了下一条（「第4次课 服装历史传播 第5次课 …」），在下一个"第N次课"处截断
+    .split(/第\s*\d{1,3}\s*次课/)[0]
+    .split(/[，。；;\t]/)[0]
+    .trim();
+
+  // ① 逐行：标题可能跟在同一行，也可能落到下一行（HTML 转文本常见）
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    const m = lines[i].trim().match(/^第\s*(\d{1,3})\s*次课(.*)$/);
+    if (!m) continue;
+    const n = Number(m[1]);
+    let t = clean(m[2]);
+    if (!t) {
+      for (let j = i + 1; j < Math.min(i + 3, lines.length); j += 1) {
+        const nx = lines[j].trim();
+        if (nx && !/^第\s*\d{1,3}\s*次课/.test(nx)) { t = clean(nx); break; }
+      }
+    }
+    if (n >= 1 && t && t.length <= 40 && !out.has(n)) out.set(n, t);
+  }
+
+  // ② 整段是一大行时（HTML 抽取常把全文压成一行）走全局匹配兜底
+  if (out.size < 3) {
+    const g = /第\s*(\d{1,3})\s*次课[\s：:、.．\-—·]*([^第\n，。；]{2,30})/g;
+    let mm = g.exec(text);
+    while (mm) {
+      const n = Number(mm[1]);
+      const t = clean(mm[2]);
+      if (n >= 1 && t && !out.has(n)) out.set(n, t);
+      mm = g.exec(text);
+    }
+  }
+  return out;
+}
+
+/**
+ * extractScheduleTableFromMaterials — 直接解析老师上传的「课程结构明细表」。
+ *
+ * 2026-08-06 老师第二轮实测的根本教训：
+ *   老师反馈「授课章节、教学内容、授课方式、作业次数，跟素材比都是错的」。
+ *   一查素材——`服装产品传播 课程结构明细表.xlsx` 里 36 行**全都写死了**：
+ *     周次｜课次｜章节(篇名)｜章｜标题｜具体教学内容说明｜学时｜授课方式｜作业次数｜…
+ *   这四列没有一列该由 AI 来写。让 AI "生成"老师已经写好的东西，
+ *   就是在用一个会漂移的过程去替换一份确定的事实——错了是必然，对了才是偶然。
+ *
+ * 所以：**素材里有这张表，就直接用这张表**，AI 只负责素材里真没有的叙述性内容
+ * （教学目的 / 重点难点 / 教学方法总述）。
+ *
+ * 输入是 system:readXlsxContent 产出的「单元格 | 单元格」行文本，天然可解析。
+ * 表头按**名称**匹配而不是按列序号——不同老师的表列顺序不一样。
+ *
+ * @returns {{rows:Array, headerMap:Object}|null} 认不出表结构就返回 null，绝不猜
+ */
+function extractScheduleTableFromMaterials(refText) {
+  const lines = String(refText || '').split(/\r?\n/);
+  const splitCells = (l) => l.split('|').map((c) => c.trim());
+  // 表头别名——覆盖常见叫法，认不出的列直接忽略
+  const ALIAS = {
+    week: ['周次', '教学周', '周'],
+    session: ['课次', '次课', '序号', '课时序'],
+    chapterTitle: ['章节', '篇名', '模块', '单元'],
+    chapter: ['章', '篇', '章序'],
+    content: ['标题', '课次标题', '教学内容', '课题'],
+    detail: ['具体教学内容说明', '内容说明', '教学内容说明', '内容概要'],
+    hours: ['学时', '课时'],
+    method: ['授课方式', '教学方法', '教学方式'],
+    homework: ['作业次数', '作业'],
+    // ══════════════════════════════════════════════════════════════════
+    // 2026-08-07：这几列决定**每个阶段该产出几份**，不是装饰信息。
+    //   老师原话：「课后作业实际上是 2 个（请看截图）」——他从结构表的
+    //   「作业次数」列数出来的：第 1–9 次课里只有 2 次有作业。
+    //   而我们的批量是"每节产一份"，跑 9 节会产 9 份作业，其中 7 份是废的。
+    //   → 产出数量必须由老师的表决定，不能由节次数决定。
+    // ══════════════════════════════════════════════════════════════════
+    microVideo: ['数字人微课', '微课', '微课视频'],
+    caseCount: ['案例', '案例数'],
+    triTeach: ['三师同堂'],
+    recording: ['实训录制', '录制'],
+  };
+
+  let headerIdx = -1;
+  let map = null;
+  for (let i = 0; i < lines.length && headerIdx < 0; i += 1) {
+    const cells = splitCells(lines[i]);
+    if (cells.length < 5) continue;
+    const m = {};
+    cells.forEach((c, ci) => {
+      if (!c) return;
+      for (const key of Object.keys(ALIAS)) {
+        if (m[key] !== undefined) continue;
+        // 精确等于优先；「章节」和「章」要分清，所以不做包含匹配
+        if (ALIAS[key].includes(c)) { m[key] = ci; return; }
+      }
+    });
+    // 必须同时认出"课次"和"标题"才算表头——否则是普通段落，不是表
+    if (m.session !== undefined && m.content !== undefined) { headerIdx = i; map = m; }
+  }
+  if (headerIdx < 0) return null;
+
+  const rows = [];
+  let lastChapterTitle = '';
+  let lastChapter = '';
+  for (let i = headerIdx + 1; i < lines.length; i += 1) {
+    const cells = splitCells(lines[i]);
+    if (cells.length < 3) continue;
+    const pick = (k) => (map[k] === undefined ? '' : String(cells[map[k]] ?? '').trim());
+    const session = Number(pick('session'));
+    if (!Number.isFinite(session) || session <= 0) continue;
+    // 篇名/章号只在每篇第一行写，其余行空 → 向下继承（这是原表的排版习惯，不是编造）
+    const ct = pick('chapterTitle'); if (ct) lastChapterTitle = ct;
+    const ch = pick('chapter'); if (ch) lastChapter = ch;
+    const hw = pick('homework');
+    // "/" "—" "-" 在老师表里表示"没有"，不是数字 0 之外的含义
+    const cnt = (k) => {
+      const v = pick(k);
+      if (v === '' || v === '/' || v === '—' || v === '-') return 0;
+      const n = Number(v);
+      return Number.isFinite(n) && n > 0 ? n : (v ? 1 : 0);   // 非数字但非空（如"第一集"）计 1
+    };
+    rows.push({
+      week: Number(pick('week')) || undefined,
+      session,
+      chapter: lastChapter,
+      chapterTitle: lastChapterTitle,
+      content: pick('content'),
+      detail: pick('detail'),
+      hours: Number(pick('hours')) || undefined,
+      method: pick('method'),
+      // 「/」在老师表里表示"没有作业"，不是数字 0 之外的意思——统一成 0
+      homework: (hw === '' || hw === '/' || hw === '—' || hw === '-') ? 0 : (Number(hw) || 0),
+      microVideo: cnt('microVideo'),
+      caseCount: cnt('caseCount'),
+      triTeach: cnt('triTeach'),
+      recording: cnt('recording'),
+    });
+  }
+  if (rows.length < 3) return null;
+
+  // 章序号补全：老师的表里「一/二/三」那一列**表头是空的**（实测：周次|课次|章节| |标题|…），
+  //   按名称匹配认不出来 → chapter 全空。这时按**篇名首次出现的顺序**推导章序号。
+  //   这是从老师自己的数据里推的顺序，不是编造。
+  if (!rows.some((r) => r.chapter)) {
+    const CN = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
+    const order = [];
+    rows.forEach((r) => { if (r.chapterTitle && !order.includes(r.chapterTitle)) order.push(r.chapterTitle); });
+    rows.forEach((r) => {
+      const i = order.indexOf(r.chapterTitle);
+      if (i >= 0) r.chapter = CN[i] || String(i + 1);
+    });
+  }
+  return { rows, headerMap: map };
+}
+
+/**
+ * applyMaterialScheduleTable — 用老师表里的行**覆盖** AI 生成的行。
+ * 只覆盖表里确实有值的字段；表里没有的（如老师没填授课方式）保留 AI 的，并在 report 里说明。
+ */
+function applyMaterialScheduleTable(schedule, refText) {
+  const parsed = extractScheduleTableFromMaterials(refText);
+  const report = { used: false, matched: 0, fields: {}, missingSessions: [] };
+  if (!parsed) return { schedule, report };
+  const rows = Array.isArray(schedule?.schedule) ? schedule.schedule : [];
+  if (!rows.length) return { schedule, report };
+
+  const bySession = new Map(parsed.rows.map((r) => [r.session, r]));
+  const bump = (f) => { report.fields[f] = (report.fields[f] || 0) + 1; };
+
+  const next = rows.map((r) => {
+    const src = bySession.get(Number(r?.session));
+    if (!src) { report.missingSessions.push(r?.session); return r; }
+    report.matched += 1;
+    const out = { ...r };
+    if (src.week) { if (Number(out.week) !== src.week) bump('week'); out.week = src.week; }
+    if (src.chapter) { if (out.chapter !== src.chapter) bump('chapter'); out.chapter = src.chapter; }
+    if (src.chapterTitle) { if (out.chapterTitle !== src.chapterTitle) bump('chapterTitle'); out.chapterTitle = src.chapterTitle; }
+    if (src.content) { if (out.content !== src.content) bump('content'); out.content = src.content; }
+    if (src.hours) { if (Number(out.hours) !== src.hours) bump('hours'); out.hours = src.hours; }
+    if (src.method) { if (out.method !== src.method) bump('method'); out.method = src.method; }
+    if (src.homework !== undefined) { if (Number(out.homework) !== src.homework) bump('homework'); out.homework = src.homework; }
+    // 产出决定列：直接带过去（老师表里写了几份就是几份）
+    ['microVideo', 'caseCount', 'triTeach', 'recording'].forEach((k) => {
+      if (src[k] !== undefined) { if (Number(out[k]) !== src[k]) bump(k); out[k] = src[k]; }
+    });
+    // 老师写的"具体教学内容说明"比标题信息量大得多，留给下游教学设计当依据
+    if (src.detail) out.materialDetail = src.detail;
+    return out;
+  });
+  report.used = true;
+  return { schedule: { ...schedule, schedule: next }, report };
+}
+
+/** 从素材抽出篇章计划：[{ title:'使命篇', count:3 }, …]，按出现顺序去重。 */
+function extractChapterPlanFromMaterials(refText) {
+  const text = String(refText || '');
+  const seen = new Set();
+  const plan = [];
+  const re = /([一-龥]{1,8}篇)\s*[（(]?\s*(\d{1,2})\s*次课/g;
+  let m = re.exec(text);
+  while (m) {
+    const title = m[1];
+    const count = Number(m[2]);
+    if (title && count > 0 && !seen.has(title)) { seen.add(title); plan.push({ title, count }); }
+    m = re.exec(text);
+  }
+  return plan;
+}
+
+/**
+ * repairScheduleAnchoring — 用素材原文覆盖被 AI 改写的课次标题 / 篇名 / 篇章归属。
+ * 只改能在素材里明确找到对应项的行；找不到的原样保留并在 report 里列出，绝不猜。
+ */
+function repairScheduleAnchoring(schedule, refText) {
+  const rows = Array.isArray(schedule?.schedule) ? schedule.schedule : [];
+  const titles = extractLessonTitlesFromMaterials(refText);
+  const plan = extractChapterPlanFromMaterials(refText);
+  const report = { lessonsFixed: 0, chaptersFixed: 0, unmatched: [], planUsed: plan, planWarnings: [] };
+  if (!rows.length || (!titles.size && !plan.length)) return { schedule, report };
+
+  // 篇章边界：按素材里的次课数累加，得到每一次课属于第几篇。
+  //
+  // 2026-08-06 实测踩到的坑：老师两份素材对同一篇的叫法不一致
+  //   （36次课标题总览.html 写「见己篇」，课程建设报告.docx 写「使命篇」），
+  //   抽取器两个都收 → 篇章次课合计 39 ≠ 实际 36。这次是碰巧多出来的那篇排在最后
+  //   没影响映射，但只要它排在前面，整张表的篇章归属就会整体错位。
+  //   所以这里**按实际课次数截断**，并把多出来的篇名当作"素材内部冲突"报给老师，
+  //   由老师决定用哪个叫法——不替老师猜。
+  const CN = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
+  const sessionCount = rows.reduce((mx, r) => Math.max(mx, Number(r?.session) || 0), 0) || rows.length;
+  const chapterOf = new Map();
+  if (plan.length) {
+    const planSum = plan.reduce((a, p) => a + p.count, 0);
+    let n = 1;
+    const used = [];
+    for (let idx = 0; idx < plan.length && n <= sessionCount; idx += 1) {
+      const p = plan[idx];
+      used.push(p);
+      for (let k = 0; k < p.count && n <= sessionCount; k += 1, n += 1) {
+        chapterOf.set(n, { chapter: CN[used.length - 1] || String(used.length), chapterTitle: p.title });
+      }
+    }
+    if (planSum !== sessionCount) {
+      const dropped = plan.slice(used.length).map((p) => `${p.title}(${p.count}次课)`);
+      report.planWarnings.push(
+        `素材里抽到的篇章次课合计 ${planSum}，与实际 ${sessionCount} 次课对不上` +
+        (dropped.length ? `；已按顺序截断，未采用：${dropped.join('、')}` : '') +
+        '。常见原因是两份素材对同一篇用了不同叫法，请核对篇名后手工统一。'
+      );
+      report.planUsed = used;
+    }
+  }
+
+  const next = rows.map((r) => {
+    const s = Number(r?.session);
+    const out = { ...r };
+    if (titles.has(s)) {
+      const want = titles.get(s);
+      if (String(out.content || '').trim() !== want) { out.content = want; report.lessonsFixed += 1; }
+    } else if (Number.isFinite(s)) {
+      report.unmatched.push(s);
+    }
+    if (chapterOf.has(s)) {
+      const c = chapterOf.get(s);
+      if (out.chapterTitle !== c.chapterTitle || String(out.chapter) !== c.chapter) {
+        out.chapter = c.chapter;
+        out.chapterTitle = c.chapterTitle;
+        report.chaptersFixed += 1;
+      }
+    }
+    return out;
+  });
+  return { schedule: { ...schedule, schedule: next }, report };
+}
+
+/**
+ * sanitizeHeaderAgainstMaterials — 清掉表头里"素材没有却被填上"的内容。
+ * 拦的是老师实测抓到的两条：
+ *   ① 总学时写成「72（理论 36 + 实训 32 + 考核 4）」——报告全文搜不到这三个数（H14）
+ *   ② 教材栏填了「2025年中等职业教育…专业教学标准」——那是**标准**不是教材
+ */
+function sanitizeHeaderAgainstMaterials(schedule, refText) {
+  const warnings = [];
+  const h = { ...(schedule?.header || {}) };
+  const normText = String(refText || '').replace(/[^一-龥\d]/g, '');
+
+  const tb = String(h.textbook || '').trim();
+  if (tb && /(专业教学标准|课程标准|专业标准|教学标准)/.test(tb)) {
+    h.referencedStandard = tb;
+    h.textbook = '';
+    warnings.push(`「教材」栏填的是标准文件（${tb}），已移到「参考标准」并留空教材——请老师补填真实教材，或保持空白。`);
+  }
+
+  const th = String(h.totalHours || '');
+  const bd = th.match(/[（(][^）)]*(理论|实训|实践|考核)[^）)]*[）)]/);
+  if (bd) {
+    const key = bd[0].replace(/[^一-龥\d]/g, '');
+    if (!normText.includes(key)) {
+      h.totalHours = th.replace(bd[0], '').trim();
+      warnings.push(`总学时里的分解「${bd[0]}」在素材里查无出处，已删除（H14 禁止编造教学参数）——理论/实践学时请老师手填。`);
+    }
+  }
+  return { header: h, warnings };
+}
+
+/** 考核评价骨架：素材没有权重时也把表格搭出来，让老师手填。绝不预填任何数字（H14）。 */
+function ensureEvaluationSkeleton(schedule) {
+  const ev = { ...(schedule?.evaluation || {}) };
+  if (!Array.isArray(ev.components)) ev.components = [];
+  if (!ev.weights || typeof ev.weights !== 'object') ev.weights = {};
+  // 只补齐结构，不塞考核项、不塞权重——填什么由老师决定
+  return { ...schedule, evaluation: ev };
+}
+
 // ── Schedule 数据校验 + 兜底 ──────────────────────────────────────────────────
 
 /**
@@ -249,14 +579,19 @@ function normalizeSchedule(parsed, ctx = {}) {
   //   旧逻辑 `|| 72` 在老师没填时静默把所有课变 72 学时（编造）。
   //   现在：优先用 AI 输出 → 老师 ctx 输入 → 缺失则保持 0 让上层显式报错。
   const totalHours = Number(header.totalHours) || Number(ctx.totalHours) || 0;
-  const theoryHours = Number(header.theoryHours) || (totalHours > 0 ? Math.floor(totalHours * 0.5) : 0);
-  const practiceHours = Number(header.practiceHours) || (totalHours > 0 ? Math.floor(totalHours * 0.4) : 0);
+  // 2026-08-06 H14：删除"按 50%/40% 自动拆分"。老师原话：
+  //   「理论/实践学时划分，老师没有提供，可以保持空白，由老师手填」。
+  //   自动拆出来的 36/32 看上去像有依据，实际是我们乘出来的——这正是最危险的一类编造：
+  //   缺失被伪装成已确定。缺就是 0，由界面提示老师补。
+  const theoryHours = Number(header.theoryHours) || 0;
+  const practiceHours = Number(header.practiceHours) || 0;
   const examHours = Number(header.examHours) || Math.max(0, totalHours - theoryHours - practiceHours);
   // T8 修复（2026-05-17）：1 学时 = N 分钟由老师按学校标准配置，无兜底
   const minutesPerHour = Number(header.minutesPerHour) || Number(ctx.minutesPerHour) || 0;
 
-  // 学校简称兜底
-  const school = String(header.school || ctx.school || '广州纺校').trim();
+  // 2026-08-06 H14：删除硬编码兜底。**任何课程缺 school 都会被填成"广州纺校"**，
+  //   别的学校老师拿到的进度表会印着我们学校的名字。空是合法值，由老师在表头补填。
+  const school = String(header.school || ctx.school || '').trim();
 
   // 2026-05-15 v4.1.4：每次课学时数（用户指定）
   //   - ctx.hoursPerSession：老师在 UI 选的
@@ -537,7 +872,7 @@ function normalizeSchedule(parsed, ctx = {}) {
  * @param {string} params.courseName      - 课程名
  * @param {Object} [params.courseContext] - 课程上下文（可选）
  *   @param {string} courseContext.teacher       - 教师姓名
- *   @param {string} courseContext.school        - 学校简称（默认"广州纺校"）
+ *   @param {string} courseContext.school        - 学校简称（缺失留空，H14 禁止默认值）
  *   @param {number} courseContext.totalHours    - 总学时
  *   @param {string} courseContext.textbook      - 教材
  *   @param {string} courseContext.className     - 班级
@@ -563,7 +898,7 @@ async function generate({ aiClient, courseName, courseContext = {} }) {
   if (!hoursPerSession || hoursPerSession <= 0) {
     return {
       success: false,
-      error: '缺少"每次课学时数"。请在创建笔记本或"编辑上文"中填写（如 2 或 4 学时/次）。',
+      error: '缺少"每次课学时数"。请到「⓪ 备课空间 → 课程基本信息」填写（如 2 或 4 学时/次），选学校预设可一次带出。',
     };
   }
   const totalH = Number(courseContext.totalHours) || 0;
@@ -573,7 +908,7 @@ async function generate({ aiClient, courseName, courseContext = {} }) {
   // T8 修复（2026-05-17）：minutesPerHour 必填（无兜底）
   const minutesPerHour = Number(courseContext.minutesPerHour) || 0;
   if (!minutesPerHour || minutesPerHour <= 0) {
-    return { success: false, error: '缺少"1 学时分钟数"。请在创建笔记本时填写学校标准（如 40 / 45 / 50）。' };
+    return { success: false, error: '缺少"1 学时分钟数"。请到「⓪ 备课空间 → 课程基本信息」填写学校标准（如 40 / 45 / 50），选学校预设可一次带出。' };
   }
   const sessionCount = Math.floor(totalH / hoursPerSession);
   if (sessionCount < 1) {
@@ -608,6 +943,19 @@ async function generate({ aiClient, courseName, courseContext = {} }) {
   //   现打通素材通道：courseContext.referenceText = 老师上传的课标/人培方案/专业教学进程表正文。
   //   H14：没有素材就不注入本段，AI 按规则把 chapterTitle 留空（由老师补填），**绝不编造**。
   const _refText = String(courseContext.referenceText || '').trim();
+
+  // ══ 2026-08-07 单位声明注入（刘老师：「在源头设定单位换算规则，不然 AI 后面自己都乱了」）══
+  //   老师选了学校预设后，notebook 上带 termsPerYear/weeksPerTerm/sessionsPerWeek 等字段；
+  //   把它们渲染成统一口径块放进 prompt 靠前位置。没选预设 → 块内明示「缺什么、禁止自行假设」。
+  let _unitBlock = '';
+  try {
+    const { renderUnitBlock } = require('./unit-system.service');
+    _unitBlock = renderUnitBlock({
+      units: courseContext.units || {},
+      content: courseContext.contentLevels || null,
+      totalHours: Number(courseContext.totalHours) || 0,
+    });
+  } catch (e) { console.warn('[schedule.service] 单位声明渲染失败：' + e.message); }
   // 2026-08-05 量纲实测立项：老师真实素材（327KB PDF + 673KB docx）抽取后约 2-5 万字，
   //   原 20000 字上限会把靠后的章节表截掉 → 篇名又丢一次（F6 复发）。提到 4 万字，
   //   并在真发生截断时**显式告警**（此前静默截断，出了问题查不到）。
@@ -640,6 +988,7 @@ async function generate({ aiClient, courseName, courseContext = {} }) {
        ''];
 
   const userPrompt = [
+    _unitBlock,
     '## 课程基础信息',
     contextLines.join('\n'),
     '',
@@ -692,27 +1041,78 @@ async function generate({ aiClient, courseName, courseContext = {} }) {
     minutesPerHour,    // T8：1 学时 = N 分钟（老师按学校标准配，service 严格校验）
   });
 
-  // 篇名溯源校验（Phase-10 风险②检测）：AI 声称从素材提取的篇名，必须真能在素材里找到
-  const _anchorCheck = verifyChapterTitleAnchoring(schedule?.schedule, _refText);
-  // 2026-08-05 实测新增：课次标题同样必须逐字沿用素材（23 个里 AI 改写了 21 个）。
-  //   与篇名同源问题——老师给了，AI 按自己理解重写，单看更专业，合起来是别人的课。
-  const _contentCheck = verifyContentAnchoring(schedule?.schedule, _refText);
+  // ── 2026-08-06 第二轮修复：素材里有「课程结构明细表」就直接用它覆盖 ───────────
+  //   老师原话：「授课章节、教学内容、授课方式、作业次数，根据老师提供的素材比较，都是错误的」。
+  //   这四列在老师的 xlsx 里逐行写死。让 AI 生成老师已经写好的东西，错是必然、对是偶然。
+  //   所以这里在返回前先做一次确定性覆盖——AI 只保留素材里真没有的叙述性内容。
+  let _tableApplied = { used: false, matched: 0, fields: {}, missingSessions: [] };
+  let _work = schedule;
+  try {
+    const r = applyMaterialScheduleTable(schedule, _refText);
+    _work = r.schedule;
+    _tableApplied = r.report;
+    if (_tableApplied.used) {
+      console.log(
+        `[schedule] ✅ 已按老师《课程结构明细表》覆盖 ${_tableApplied.matched} 行；` +
+        `修正字段：${Object.entries(_tableApplied.fields).map((e) => e[0] + '×' + e[1]).join('、') || '无差异'}`
+      );
+    }
+  } catch (e) {
+    console.warn('[schedule] 结构表解析失败，保留 AI 结果：' + e.message);
+  }
+  // 表里没有的课次（或压根没有表）再用「第N次课 标题」明文兜一层
+  const _rep = repairScheduleAnchoring(_work, _refText);
+  _work = _rep.schedule;
+
+  // ── 溯源校验（Phase-10 风险②检测）──────────────────────────────────────
+  //   2026-08-06 调整执行顺序：校验必须跑在**确定性覆盖之后**。
+  //   否则量的是 AI 的原始输出、给老师看的是修好的表，两者对不上——
+  //   红条会为已经修好的问题报警，老师白改一遍。校验永远量最终产物。
+  const _anchorCheck = verifyChapterTitleAnchoring(_work?.schedule, _refText);
+  const _contentCheck = verifyContentAnchoring(_work?.schedule, _refText);
   if (_contentCheck.checked && _contentCheck.rewritten.length) {
     console.warn(
-      `[schedule] ⚠ 课次标题被改写 ${_contentCheck.rewritten.length}/${_contentCheck.total} 条 —— ` +
-      `以下标题在老师素材里找不到原文，疑似 AI 自行改写：` +
+      `[schedule] ⚠ 课次标题被改写 ${_contentCheck.rewritten.length}/${_contentCheck.total} 条（已过确定性覆盖仍未对上）：` +
       _contentCheck.rewritten.slice(0, 6).map((x) => `第${x.session}次「${x.content}」`).join('、')
     );
   }
   if (_anchorCheck.checked && _anchorCheck.unverified.length) {
     console.warn(
-      `[schedule] ⚠ 篇名溯源失败 ${_anchorCheck.unverified.length}/${_anchorCheck.total} 条 —— ` +
-      `以下篇名在老师素材原文中找不到，疑似 AI 编造，请老师核对：` +
+      `[schedule] ⚠ 篇名溯源失败 ${_anchorCheck.unverified.length}/${_anchorCheck.total} 条：` +
       _anchorCheck.unverified.map((u) => `「${u.chapterTitle}」(第${u.chapter}章)`).join('、')
     );
   }
 
-  return { success: true, data: { schedule, raw: rawText, anchorCheck: _anchorCheck, contentCheck: _contentCheck } };
+  // 2026-08-06：表头反编造清洗（教材≠标准 / 学时分解无出处即删）
+  const _hdr = sanitizeHeaderAgainstMaterials(_work, _refText);
+  let _out = ensureEvaluationSkeleton({ ..._work, header: _hdr.header });
+
+  // 2026-08-06 硬门槛：改写不再只 console.warn 放行。
+  //   老师实测：36 个课次标题被 AI 全部改写，警告只进了终端日志，老师完全看不到，
+  //   带着"来自素材"的血统一路进了下游。现在把结论回给前端，由 UI 拦住确认按钮。
+  const _repairable = extractLessonTitlesFromMaterials(_refText).size > 0
+    || extractChapterPlanFromMaterials(_refText).length > 0;
+  const _blocking = (_contentCheck.checked && _contentCheck.rewritten.length > 0)
+    || (_anchorCheck.checked && _anchorCheck.unverified.length > 0);
+
+  return {
+    success: true,
+    data: {
+      schedule: _out,
+      raw: rawText,
+      anchorCheck: _anchorCheck,
+      contentCheck: _contentCheck,
+      headerWarnings: _hdr.warnings,
+      // UI 用这两个字段决定：是否弹红条 + 是否禁用「保存并确认」+ 是否显示「按原标题重排」
+      anchorBlocking: _blocking,
+      anchorRepairable: _repairable,
+      // 2026-08-06：确定性覆盖战报——老师能看到哪几列是按你的表改的
+      materialTableApplied: _tableApplied,
+      // 2026-08-06：没有任何素材依据时必须显式告知。此前静默生成，
+      //   老师以为 AI 读了他上传的文件，实际全是推测——这正是本次事故里最伤的一环。
+      noMaterials: !_refText,
+    },
+  };
 }
 
 // ── 自检（轻量，无网络）────────────────────────────────────────────────────────
@@ -769,10 +1169,12 @@ function selfCheck() {
   });
 
   checks.push({
-    name: 'normalizeSchedule 学校默认"广州纺校"',
+    // 2026-08-06 H14：本条自检原来断言"学校默认广州纺校"——它守的正是被 H14 禁止的行为，
+    //   删掉兜底后这条自检自己就成了违规的守护者。反转为"缺失时必须留空"。
+    name: 'normalizeSchedule 学校缺失时留空（H14 禁止填示例校名）',
     pass: (() => {
       const r = normalizeSchedule({});
-      return r.header.school === '广州纺校';
+      return r.header.school === '';
     })(),
   });
 
@@ -803,10 +1205,12 @@ function selfCheck() {
   });
 
   checks.push({
-    name: 'normalizeSchedule totalHours 兜底 72',
+    // 2026-08-06：本条原断言 totalHours 兜底 72，而 T7 早已删掉该兜底（H14）——
+    //   自检自己过期了却一直没人跑，所以没被发现。反转为"缺失必须为 0"。
+    name: 'normalizeSchedule totalHours 缺失时为 0（H14 禁止兜底 72）',
     pass: (() => {
       const r = normalizeSchedule({}, {});
-      return r.header.totalHours === 72;
+      return r.header.totalHours === 0 && r.header.theoryHours === 0 && r.header.practiceHours === 0;
     })(),
   });
 
@@ -825,6 +1229,14 @@ function selfCheck() {
 module.exports = {
   verifyContentAnchoring,
   verifyChapterTitleAnchoring,
+  // 2026-08-06 硬门槛配套：确定性抽取 + 修复 + 反编造清洗
+  extractLessonTitlesFromMaterials,
+  extractScheduleTableFromMaterials,
+  applyMaterialScheduleTable,
+  extractChapterPlanFromMaterials,
+  repairScheduleAnchoring,
+  sanitizeHeaderAgainstMaterials,
+  ensureEvaluationSkeleton,
   generate,
   selfCheck,
   // 2026-05-15 加固 4.1：暴露宽容解析 + 用户编辑 normalize，供 saveSchedule handler 调用

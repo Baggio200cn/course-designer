@@ -69,6 +69,11 @@ function findPptForLesson(items, lessonNumber) {
     .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0] || null;
 }
 
+/** 测验产物标题唯一实现（题数必须跟内容走，2026-08-22）*/
+function quizTitleOf(lessonNumber, questions) {
+  return `第 ${lessonNumber} 节·在线测验（${(Array.isArray(questions) ? questions : []).length} 题）`;
+}
+
 function register(ipcMain, getDeps) {
   function createAiClient(payload) {
     const { db } = getDeps();
@@ -111,6 +116,18 @@ function register(ipcMain, getDeps) {
 
       const aiClient = createAiClient(payload);
       const result = await generateQuizFromPpt({
+        // 2026-08-07（B 项）：素材库透传。
+        //   ⚠ 本 handler 上文只有 notebookId 没有 notebook 对象——第一版盲注入
+        //   `notebook?.courseMaterials` 直接 ReferenceError（可选链不保护未声明变量），
+        //   门禁的 db 契约断言逮不到渲染前的作用域错，靠人工核对调用点抓到。就地取库。
+        courseMaterials: (() => {
+          try {
+            const nb = db.getNotebookById(notebookId);
+            return Array.isArray(nb && nb.courseMaterials) ? nb.courseMaterials : [];
+          } catch (_) { return []; }
+        })(),
+        // 2026-08-21 本体 v2 一期（INV8）：课程级事实块（平台/考核/身份只许引用）
+        courseFactsText: (() => { try { const nb = db.getNotebookById(notebookId); return require('../../services/knowledge-graph.service').contextInjectionText(nb, Number(lessonMeta?.lessonNumber) || 0); } catch (_) { return ''; } })(),
         aiClient,
         lessonMeta,
         pptPages,
@@ -127,6 +144,69 @@ function register(ipcMain, getDeps) {
   });
 
   // ── 保存测验题集（draft） ──────────────────────────────
+  // ── 🔧 AI 自动修复（2026-08-21 第3批复制：与讲稿同款「AI先修老师批」）────────
+  //   诊断(确定性) → 组合指令 → AI patch(结构化JSON) → 修后校验(题数不减/结构完整)
+  //   → 落库置未确认(过本体闸门) → 重跑质检 → 修复报告。
+  ipcMain.handle('v2:quizAutoFix', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      const lessonNumber = Number(payload.lessonNumber);
+      if (!notebookId || !lessonNumber) return { success: false, error: '缺 notebookId / lessonNumber' };
+      const notebook = db.getNotebookById(notebookId);
+      if (!notebook) return { success: false, error: 'Notebook not found' };
+      const autofix = require('../../services/lecture-autofix.service');
+      const reviewSvc = require('../../services/batch-review.service');
+      const artifact = (db.getArtifactsByNotebook(notebookId) || [])
+        .filter((a) => a.type === 'quiz_set' && a.status !== 'deleted'
+          && (Number(a.metadata?.lessonNumber) || 0) === lessonNumber)
+        .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
+      if (!artifact) return { success: false, error: `第 ${lessonNumber} 节没有测验产物` };
+
+      const before = reviewSvc.reviewQuizLesson(artifact, { notebook });
+      const { instruction, fixableCount, skipped } = autofix.buildQuizCombinedInstruction(before.findings);
+      if (!fixableCount) return { success: true, data: { nothingToFix: true, before: before.findings, skipped, lessonNumber } };
+
+      const aiClient = createAiClientByConfig(resolveProviderConfig({ payload, db }));
+      if (!aiClient) return { success: false, error: '未配置 AI 客户端' };
+      const beforeQs = artifact.content?.questions || [];
+      let parsed;
+      try {
+        const raw = await aiClient.chatJson({
+          systemPrompt: instruction,
+          userPrompt: JSON.stringify({ questions: beforeQs }).slice(0, 16000),
+          temperature: 0.3, maxTokens: 8000,
+        });
+        parsed = (raw && typeof raw === 'object') ? raw : JSON.parse(String(raw).replace(/```(?:json)?|```/g, ''));
+      } catch (e) {
+        return { success: false, error: `AI 修复失败：${e.message}` };
+      }
+      const check = autofix.validatePatchedQuiz(beforeQs, parsed);
+      if (!check.ok) return { success: false, error: `修复稿被拒收：${check.reason}——原题未动` };
+
+      const updated = db.updateArtifact(artifact.id, {
+        content: { ...(artifact.content || {}), questions: parsed.questions },
+        // 2026-08-22：标题里的题数必须跟着内容走——老师看到"（4 题）"实际 8 题就是这里没刷新
+        title: quizTitleOf(lessonNumber, parsed.questions),
+        status: 'edited', confirmed: false,
+      });
+      const after = reviewSvc.reviewQuizLesson(updated, { notebook });
+      console.log(`[v2:quizAutoFix] 第${lessonNumber}节：修 ${fixableCount} 项，问题 ${before.findings.length}→${after.findings.length}`);
+      return {
+        success: true,
+        data: {
+          lessonNumber, fixedTargets: fixableCount,
+          before: before.findings, after: after.findings, afterStatus: after.status,
+          skipped, beforeChars: beforeQs.length, afterChars: parsed.questions.length, instruction,
+        },
+      };
+    } catch (e) {
+      console.error('[v2:quizAutoFix] 异常：', e);
+      return { success: false, error: e.message };
+    }
+  });
+
   ipcMain.handle('v2:quizSave', async (event, payload = {}) => {
     const { db, syncWorkflowStageAvailability } = getDeps();
     try {
@@ -139,7 +219,7 @@ function register(ipcMain, getDeps) {
       if (!metadata.lessonNumber) return { success: false, error: 'metadata.lessonNumber 必填' };
 
       let artifact;
-      const title = `第 ${metadata.lessonNumber} 节·在线测验（${(content.questions || []).length} 题）`;
+      const title = quizTitleOf(metadata.lessonNumber, content.questions);
       if (quizId && typeof db.updateArtifact === 'function') {
         // v4.3.3 修复（codex 审计 2026-05-30）：编辑保存后必须把 confirmed 置回 false，
         //   否则留下"confirmed=true 但 status=draft"不一致态——报告悄悄锁回、UI 仍显示已确认。
@@ -179,8 +259,15 @@ function register(ipcMain, getDeps) {
       });
       const notebookId = Number(updated?.notebookId || payload.notebookId);
       if (Number.isFinite(notebookId) && notebookId > 0) {
+        // 2026-08-08 确认即归档：成品自动写进备课空间对应阶段文件夹（失败不阻断确认，
+        //   老师可稍后手动导出；磁盘文件是单向副本，删了不影响系统内产物）。
+        try {
+          const { archiveConfirmedArtifact } = require('../../services/auto-archive.service');
+          archiveConfirmedArtifact({ db, notebookId, stage: 'quiz', artifactId: quizId })
+            .catch((e) => console.warn('[auto-archive] quiz 异步失败：' + e.message));
+        } catch (e) { console.warn('[auto-archive] quiz 触发失败：' + e.message); }
         if (typeof syncWorkflowStageAvailability === 'function') {
-          try { syncWorkflowStageAvailability(notebookId, { preferredStage: 'homework' }); } catch (_) {}
+          try { syncWorkflowStageAvailability(notebookId, { preferredStage: 'quiz' }); } catch (_) {}   // 2026-08-08 单节确认只解锁不跳转
         }
         // v4.3.3 Codex #5：上游 quiz 改 → homework/video/report 标 dirty
         if (typeof db.markDownstreamDirty === 'function') {

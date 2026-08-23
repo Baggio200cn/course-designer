@@ -24,8 +24,11 @@ const { exportQuiz } = require('./export/quiz');
 const { exportInteractiveHtml } = require('./export/interactive-html');
 const { exportPblPack } = require('./export/pbl-pack');
 const { exportCoursePpt } = require('./export/ppt');
-const { generateFramework: generateFrameworkDeepseek } = require('./api/deepseek');
-const { generateFramework: generateFrameworkArk } = require('./api/ark');
+// 2026-08-07（Kimi 审计 H-3）：删除 v3 framework 死链。
+//   generateFramework 的 handler（framework.handlers.js）早在 P1.3（2026-05-17）就已删除，
+//   这两条 import 此后一直是死引用，却让 api/ark.js、api/deepseek.js 和
+//   src/prompts/framework-generation.txt 三份同一 prompt 的副本看起来"还有人用"。
+//   三份副本 + 两个死文件已一并删除（备份在会话 scratchpad/deleted-2026-08-07/）。
 const { resolveProviderConfig, createAiClientByConfig } = require('./api/provider-config');
 const { normalizeErrorMessage } = require('./api/request-utils');
 const { auditNotebookQuality } = require('./quality/audit');
@@ -85,6 +88,23 @@ protocol.registerSchemesAsPrivileged([
 ]);
 // 2026-05-16 v4.1.4：把旧品牌"广纺织课程助手@liu"统一改成"驭课 Agent"
 app.setName('驭课 Agent');
+// ══════════════════════════════════════════════════════════════════════════
+// 2026-08-06：把 userData 显式钉死，否则开发版和安装版读**两个不同的数据库**。
+//   实测（scripts 里跑 app.getPath('userData')）：
+//     · 打包版  → %APPDATA%\驭课 Agent          （app.getName 已生效）
+//     · 开发版  → %APPDATA%\Electron            （Electron 在启动瞬间就定死了路径，
+//                                                上面那行 setName 来得太晚，改不动）
+//   后果：老师用 run-latest 快捷方式测"最新代码"时，看到的是一个空的平行世界；
+//   我按 %APPDATA%\驭课 Agent 查库诊断，查的又是另一个世界——
+//   本次排障里连续几轮结论失真，根源就在这。
+//   setPath 必须在任何 getPath('userData') 之前调用（此处位于 app ready 之前）。
+try {
+  const _os = require('path');
+  app.setPath('userData', _os.join(app.getPath('appData'), '驭课 Agent'));
+} catch (e) {
+  console.warn('[boot] userData 钉定失败，将使用 Electron 默认路径：' + e.message);
+}
+console.log('[boot] userData =', app.getPath('userData'));
 
 // Detached Windows launches may have broken stdout/stderr pipes.
 if (process.stdout && typeof process.stdout.on === 'function') {
@@ -542,7 +562,7 @@ function buildArtifactEvidence({ stage, quality = {}, sourceRefs = [], reviewRea
 }
 
 function emitBackendEvent(event = {}) {
-  return backendEventBus?.emit({
+  const emitted = backendEventBus?.emit({
     scope: event.scope || 'workflow',
     type: event.type || 'unknown',
     stage: event.stage || '',
@@ -550,6 +570,28 @@ function emitBackendEvent(event = {}) {
     artifactId: event.artifactId || null,
     payload: event.payload || {}
   });
+  // ══════════════════════════════════════════════════════════════════════
+  // 2026-08-10 Sprint C2（审计 G-2）：失效事件总线最小版。
+  //   本函数是全部重要变更（确认/生成/解锁/归档）的单一咽喉——在此把失效信号
+  //   推给渲染层，各面板不再各自揣缓存猜"我旧没旧"。这就是"延迟性"家族
+  //   （bug 04/07/10：确认了下游看不见、回切一下才出现）的机制级解药。
+  //   广播失败绝不影响事件本身（best-effort）。
+  // ══════════════════════════════════════════════════════════════════════
+  try {
+    const { BrowserWindow } = require('electron');
+    BrowserWindow.getAllWindows().forEach((w) => {
+      if (!w.isDestroyed()) {
+        w.webContents.send('v2:invalidate', {
+          notebookId: Number(event.notebookId) || null,
+          scope: event.scope || 'workflow',
+          type: event.type || 'unknown',
+          stage: event.stage || '',
+          at: Date.now(),
+        });
+      }
+    });
+  } catch (_) { /* 窗口未就绪等场景静默 */ }
+  return emitted;
 }
 
 function syncWorkflowStageAvailability(notebookId, options = {}) {
@@ -679,7 +721,22 @@ function buildPptPublicationBundle(notebookId, options = {}) {
   const workflow = ensureWorkflowStateForNotebook(notebookId);
   const modules = db.getModulesByNotebook(notebookId);
   const framework = db.getCurrentFramework(notebookId);
-  const outlineArtifact = resolveArtifactByRefOrLatest(notebookId, 'pptOutlineId', 'ppt_outline', 'ppt');
+  // 2026-08-14 按节导出门禁错位修复（老师实测：已确认第10节，导出仍报"页级框架尚未确认"）：
+  //   旧逻辑取"session ref 或全局最新"的 outline——按节导出时查的可能是**别的节**（未确认/空壳）。
+  //   按节导出必须查该节自己的 outline（metadata.lessonNumber 匹配的最新一份）。
+  const exportLn = Number(options.exportLessonNumber) || 0;
+  let outlineArtifact = null;
+  if (exportLn > 0) {
+    outlineArtifact = db.listArtifacts({ notebookId, type: 'ppt_outline', stage: 'ppt' })
+      .filter((a) => Number(a?.metadata?.lessonNumber) === exportLn)
+      .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0] || null;
+    if (!outlineArtifact) {
+      console.warn(`[ppt-publication] 第${exportLn}节没有独立 outline artifact，回退全局最新（门禁按全局判）`);
+    }
+  }
+  if (!outlineArtifact) {
+    outlineArtifact = resolveArtifactByRefOrLatest(notebookId, 'pptOutlineId', 'ppt_outline', 'ppt');
+  }
   const outlineContent = asPlainObject(outlineArtifact?.content);
   const pageImageArtifacts = db.listArtifacts({ notebookId, type: 'ppt_page_image', stage: 'ppt' })
     .filter((item) => item.confirmed || item.status === 'generated');
@@ -844,7 +901,9 @@ function buildLectureStageBundle(notebookId) {
   // D9.1（2026-05-18）：per-lesson 聚合模式
   //   旧 BUG：只读最新 1 份 lecture_final，把 4 学时一节课的 5210 字当成整门 72 学时校验 → 误报"字数严重偏少"
   //   新逻辑：把所有 per-lesson artifact（metadata.lessonNumber 标记）聚合成 1 个"门级讲稿"喂给校验器
-  const allLectureArtifacts = db.listArtifacts({ notebookId, stage: 'lecture' }) || [];
+  // 2026-08-18 烟囱测试：软删（status='deleted'）产物不算现役——不进右栏产物面板，也不进按节聚合统计
+  const allLectureArtifacts = (db.listArtifacts({ notebookId, stage: 'lecture' }) || [])
+    .filter((a) => a?.status !== 'deleted');
   const perLessonArtifacts = allLectureArtifacts.filter((a) =>
     a.type === 'lecture_final' && Number(a.metadata?.lessonNumber) > 0
   );
@@ -947,6 +1006,10 @@ function normalizePptPage(page = {}, index = 0) {
     referenceImagePath: String(page.referenceImagePath || ''),
     referenceImageUrl: String(page.referenceImageUrl || ''),
     referenceImageName: String(page.referenceImageName || ''),
+    // 2026-08-11 文图双注入（老师拍板）：页级参考图的 AI 解读文字（配色/线条/构图的可量化特征）
+    referenceImageDirective: String(page.referenceImageDirective || ''),
+    // 2026-08-14 内容泄漏硬开关：本页禁用图生图（只保留风格文字指令）——指令压不住泄漏时的确定性兜底
+    disableRefImage: Boolean(page.disableRefImage),
     // 2026-05-16 v4.1.4 Phase 2：AI 自主排版三字段
     layoutType: String(page.layoutType || ''),
     accentColor: String(page.accentColor || ''),
@@ -992,29 +1055,65 @@ function normalizePptStagePayload(payload = {}) {
         totalHours: Number(payload.lessonContext.totalHours) || 0,
       }
     : null;
+  // 2026-08-08 外部参考持久化（老师实测事故：确认好的参考重启即清零，配图风格
+  //   生成时已是空指令——"没被采用"的真相是"已丢失"）。白名单收窄清洗；
+  //   imageBase64 不持久化（多 MB 大字段），重启后配图参考保留生效所需的 directive。
+  const externalReferences = Array.isArray(payload.externalReferences)
+    ? payload.externalReferences.slice(0, 20).map((r) => (r && typeof r === 'object' ? {
+        _rid: String(r._rid || ''),
+        kind: String(r.kind || 'text'),
+        purpose: String(r.purpose || 'content'),
+        filename: String(r.filename || ''),
+        sourceUrl: String(r.sourceUrl || ''),
+        digest: String(r.digest || '').slice(0, 4000),
+        content: String(r.content || '').slice(0, 8000),
+        imageStyleDirective: String(r.imageStyleDirective || ''),
+        // 2026-08-10 图生图：参考图原件落盘路径（小字符串，可持久化；imageBase64 仍不入库）
+        imageFilePath: String(r.imageFilePath || ''),
+        templateSuggestion: r.templateSuggestion && typeof r.templateSuggestion === 'object' ? {
+          templateKey: String(r.templateSuggestion.templateKey || ''),
+          accentColor: String(r.templateSuggestion.accentColor || ''),
+          reason: String(r.templateSuggestion.reason || '').slice(0, 200),
+        } : null,
+        confirmed: r.confirmed === true,
+        status: String(r.status || ''),
+      } : null)).filter(Boolean)
+    : null;   // null = 本次调用没带该字段（批量确认等），持久化时跳过不清空
   return {
     templateKey: PPT_TEMPLATE_PRESETS[payload.templateKey] ? String(payload.templateKey) : 'pro_minimalist',
     mainAccentColor,
     imageQuality,
     lessonContext,
+    externalReferences,
     pptOutline: String(payload.pptOutline || ''),
     pptPages,
     selectedPageId
   };
 }
 
-function findPptPageImageArtifact(notebookId, pageId) {
-  return db.listArtifacts({ notebookId, type: 'ppt_page_image', stage: 'ppt' }).find((item) => {
+// 2026-08-08 节次感知（老师实测事故：页 id 每节都叫 ppt-page-N，纯 pageId 查找会
+//   让第2节的配图**覆盖**第1节的图片产物）。传 lessonNumber 时：先找节次一致的，
+//   其次认领无节次的旧图（顺带升级归属）；**绝不认领别节的图**。
+function findPptPageImageArtifact(notebookId, pageId, lessonNumber = 0) {
+  const hits = db.listArtifacts({ notebookId, type: 'ppt_page_image', stage: 'ppt' }).filter((item) => {
     const content = asPlainObject(item.content);
     return String(content.pageId || '') === String(pageId || '');
-  }) || null;
+  });
+  if (!hits.length) return null;
+  const ln = Number(lessonNumber) || 0;
+  if (!ln) return hits[0];
+  return hits.find((a) => Number(asPlainObject(a.content).lessonNumber) === ln)
+    || hits.find((a) => !Number(asPlainObject(a.content).lessonNumber))
+    || null;
 }
 
 function upsertPptPageImageArtifacts(notebookId, pptPages, options = {}) {
   const sourceArtifactIds = Array.isArray(options.sourceArtifactIds) ? options.sourceArtifactIds : [];
+  const optLessonNumber = Number(options.lessonNumber) || 0;
   return (Array.isArray(pptPages) ? pptPages : [])
     .filter((page) => String(page.imagePath || page.imageUrl || '').trim())
     .map((page) => {
+      const existing = findPptPageImageArtifact(notebookId, page.id, optLessonNumber);
       const patch = {
         notebookId,
         type: 'ppt_page_image',
@@ -1023,6 +1122,12 @@ function upsertPptPageImageArtifacts(notebookId, pptPages, options = {}) {
         content: {
           pageId: page.id,
           pageNumber: page.pageNumber,
+          // 2026-08-08 节次必须随写保留：此前确认路径的 content 缺这个字段，
+          //   把生成路径写好的节次**抹掉** → 回贴退化成 pageId 匹配 → 跨节串图
+          lessonNumber: optLessonNumber
+            || Number(page._lessonNumber)
+            || Number(asPlainObject(existing?.content).lessonNumber)
+            || 0,
           title: page.title || '',
           summary: page.summary || '',
           imagePrompt: page.imagePrompt || '',
@@ -1039,7 +1144,6 @@ function upsertPptPageImageArtifacts(notebookId, pptPages, options = {}) {
         parentArtifactId: options.parentArtifactId || null,
         sourceArtifactIds
       };
-      const existing = findPptPageImageArtifact(notebookId, page.id);
       if (existing?.id) {
         return updateTrackedArtifact(existing.id, patch);
       }
@@ -1124,6 +1228,12 @@ function buildPptStageBundle(notebookId) {
       perLessonMode: false,
     };
   }
+  // 2026-08-08 外部参考持久化回读：单份存于 workflowState（savePptStage 写入），
+  //   重启/重载后随 bundle 回到前端——此前参考只活在渲染层内存，重启即清零。
+  try {
+    const wf = ensureWorkflowStateForNotebook(notebookId);
+    pptData.externalReferences = Array.isArray(wf?.pptExternalReferences) ? wf.pptExternalReferences : [];
+  } catch (_) { pptData.externalReferences = []; }
   return {
     ...base,
     artifacts: pptData.artifacts,

@@ -272,6 +272,40 @@ function register(ipcMain, getDeps) {
     const notebookId = Number(payload.notebookId);
     if (!db) return { success: false, error: 'Database not initialized' };
     const publication = buildPptPublicationBundle(notebookId, payload);
+    // 2026-08-08 按节导出（老师实测：导出成 163 页全课程合集，误以为配图全丢）。
+    //   renderer 传 exportLessonNumber（当前按节视图的节次）→ 只导这一节；
+    //   页面来源优先 payload.pptPages（带 _lessonNumber 标签的前端现势数据）。
+    const exportLessonNumber = Number(payload.exportLessonNumber) || 0;
+    let exportTopic = '';
+    if (exportLessonNumber > 0) {
+      // 2026-08-14 静默回退绝育（老师实测：文件名"第4节"、内容却 61 页全课合集）：
+      //   前端现势数据无标签时，先试库侧 bundle（重新聚合打标）；两边都配不上就
+      //   明确报错——宁可让老师重试，也不给一个货不对板的文件。
+      const trySources = [
+        ['前端现势', Array.isArray(payload.pptPages) ? payload.pptPages : []],
+        ['库聚合', publication.pptPages || []],
+      ];
+      let own = [];
+      for (const [srcName, src] of trySources) {
+        own = src.filter((p) => Number(p && p._lessonNumber) === exportLessonNumber);
+        if (own.length) {
+          console.log(`[ppt:exportCourse] 按节导出（${srcName}）：第${exportLessonNumber}节 ${own.length} 页`);
+          break;
+        }
+      }
+      if (own.length) {
+        publication.pptPages = own.map((p, i) => ({ ...p, pageNumber: i + 1 }));
+        exportTopic = String(own[0]?.subtitle || '').split('·')[0].trim();
+      } else {
+        console.warn(`[ppt:exportCourse] ⛔ 第${exportLessonNumber}节在两个数据源都没有带标签的页面，拒绝导出（不再静默回退整课）`);
+        return {
+          success: false,
+          error: `第 ${exportLessonNumber} 节的页面缺少节次标签，无法按节导出。`
+            + `请先「💾 保存」本节（或切到该节视图重新进入精修）后再导出；`
+            + `如确实想导出整门课合集，请回「PPT 总览」把视图切到「全部节」再点导出。`,
+        };
+      }
+    }
     // 簇P0-2：导出前内容质检——占位话术/封面缺主题/概览<4环节/版式单调/design-first 页无锚点。
     //   block 项并入 blockingIssues → exportRuntime 拦下导出不写文件，错误串含问题页清单（UI 红字）。
     //   方案=只标记不自动重生成（老师按节点重试）。best-effort：门禁异常绝不阻断导出。
@@ -293,9 +327,12 @@ function register(ipcMain, getDeps) {
     }, async () => {
       if (!db) throw new Error('Database not initialized');
       const { notebook } = publication;
+      // 2026-08-08 老师反馈：保存框应自动带具体课件名（第N节+主题），不是裸课程名
       const picked = await dialog.showSaveDialog(getWin(), {
         title: '导出课程PPT',
-        defaultPath: `${notebook.name || '课程课件'}.pptx`,
+        defaultPath: exportLessonNumber > 0
+          ? `${notebook.name || '课程'}-第${exportLessonNumber}节-教学课件.pptx`
+          : `${notebook.name || '课程课件'}.pptx`,
         filters: [{ name: 'PowerPoint', extensions: ['pptx'] }]
       });
       if (picked.canceled || !picked.filePath) return { cancelled: true };

@@ -15,8 +15,11 @@
  */
 
 'use strict';
+// 2026-08-22 v4.7.0：页脚版本随 package.json（不再手写 v4.3.3）
+const APP_VERSION = (() => { try { return require('../../../package.json').version; } catch (_) { return ''; } })();
 
 const fs = require('fs');
+const { writeFileSafe } = require('./write-safe');   // 2026-08-22 目标被 Word 占用时自动改名另存
 const {
   Document, Packer, Paragraph, HeadingLevel, TextRun,
   Table, TableRow, TableCell, WidthType, AlignmentType,
@@ -284,7 +287,7 @@ async function exportMicroVideoWord({ microVideo, outputPath, courseName, lesson
   }
 
   // 页脚水印
-  children.push(p('—— 驭课 Agent v4.3.3 生成 ——', { ...FONT.caption, color: '999999' }, AlignmentType.CENTER));
+  children.push(p(`—— 驭课 Agent v${APP_VERSION} 生成 ——`, { ...FONT.caption, color: '999999' }, AlignmentType.CENTER));
 
   const doc = new Document({
     styles: { default: { document: { run: { font: FONT_NAME, size: FONT.body.size } } } },
@@ -300,8 +303,7 @@ async function exportMicroVideoWord({ microVideo, outputPath, courseName, lesson
   });
 
   const buffer = await Packer.toBuffer(doc);
-  fs.writeFileSync(outputPath, buffer);
-  return outputPath;
+  return writeFileSafe(outputPath, buffer);
 }
 
 module.exports = { exportMicroVideoWord, assertVideoSchema };

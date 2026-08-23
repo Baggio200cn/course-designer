@@ -210,7 +210,9 @@ function checkEchoPages(pages, where = '') {
 //   0613 校准实测：2 学时只出 13 页时环节铺不满（P10 挂）——prompt 已双向约束，这里是检查兜底。
 //   2 学时下界 12→10（rubric-ppt v0.3 · 2026-07-28）：MOOC 36 份定稿 29 份为 10 页精讲档
 //   （约 2 学时/主题，fixtures/mooc-ref/facts.json），老师认可格式不能被门禁误伤。
-const PAGE_COUNT_BRACKETS = { 1: [8, 10], 2: [10, 14], 4: [16, 18] };
+//   2026-08-08 反模板化实验采纳后同步（同源三处：ppt-outline.md 结果区间 / quality.js /
+//   本表）：页数由内容预算得出，同学时允许分化（实测轮1=16、轮2=14，三数不劣化）。
+const PAGE_COUNT_BRACKETS = { 1: [7, 10], 2: [9, 16], 4: [15, 20] };
 function checkPageCountSanity(pages, where = '', lessonHours = 0) {
   const n = asArray(pages).length;
   if (!n) return [];

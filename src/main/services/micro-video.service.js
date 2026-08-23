@@ -224,7 +224,7 @@ function normalizeMicroVideo(parsed, ctx = {}) {
  * @param {Object} [params.courseContext]
  * @returns {Promise<{ success: boolean, data?: { microVideo: Object, raw: string }, error?: string }>}
  */
-async function generate({ aiClient, courseName, videoTopic = '', pptOutline = null, courseContext = {} }) {
+async function generate({ aiClient, courseName, videoTopic = '', pptOutline = null, courseContext = {} , courseMaterials = [] }) {
   if (!aiClient || typeof aiClient.chatJson !== 'function') {
     return { success: false, error: '未提供有效的 AI 客户端' };
   }
@@ -251,9 +251,32 @@ async function generate({ aiClient, courseName, videoTopic = '', pptOutline = nu
     courseContext.jobTargets ? `面向岗位：${courseContext.jobTargets}` : '',
     courseContext.audience ? `授课对象：${courseContext.audience}` : '',
     courseContext.industryScenarios ? `行业场景：${courseContext.industryScenarios}` : '',
+    courseContext.courseFactsText ? `\n${courseContext.courseFactsText}` : '',   // 2026-08-21 INV8 课程级事实
   ].filter(Boolean);
 
+  // ══ 2026-08-07（B 项）：接教师备课空间。微课脚本的画面案例优先取老师素材（真实品牌/数据），旁白知识点以教材为准。
+  //   确定性检索（零 AI 筛选），逐段带出处；检索不到 → 不注入、不阻断（H14：不硬凑）。
+  let _materialBlock = '';
+  try {
+    const _retrieval = require('./textbook-retrieval.service');
+    const _hit = _retrieval.retrieveForLesson(courseMaterials, {
+      topic: String(videoTopic || ''),
+      keyPoints: [], difficulties: [], phaseName: '',
+    }, { maxChars: 1800, purposes: ["example","content"] });
+    if (_hit.ok && _hit.passages.length) {
+      const NL = String.fromCharCode(10);
+      _materialBlock = [
+        '## 备课空间素材节选（本节相关，来自老师上传的资料）',
+        ..._hit.passages.map((x) => '【' + x.source + ' · 第' + x.index + '段】' + x.text),
+        '',
+        '使用规则：具体数据/案例/知识点**优先从上面取**，用到即标注〔来源：文件名·第N段〕；',
+        '上面没有的**不许自己补**——编出来的会带着"有依据"的假象混进产物。',
+      ].join(NL);
+    }
+  } catch (e) { console.warn('[micro-video.service.js] 素材检索失败，按无素材继续：' + e.message); }
+
   const userPrompt = [
+    _materialBlock,
     '## 课程基础信息',
     ctxLines.join('\n'),
     '',

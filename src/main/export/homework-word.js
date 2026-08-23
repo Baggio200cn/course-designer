@@ -13,8 +13,11 @@
  * Schema 守卫：tasks 为空 → throw，不静默生成空 docx。
  */
 'use strict';
+// 2026-08-22 v4.7.0：页脚版本随 package.json（不再手写 v4.3.3）
+const APP_VERSION = (() => { try { return require('../../../package.json').version; } catch (_) { return ''; } })();
 
 const fs = require('fs');
+const { writeFileSafe } = require('./write-safe');   // 2026-08-22 目标被 Word 占用时自动改名另存
 const {
   Document, Packer, Paragraph, HeadingLevel, TextRun, AlignmentType,
 } = require('docx');
@@ -114,7 +117,7 @@ function buildHomeworkWordChildren(homeworkSet, meta = {}, version = 'student') 
     }
   });
 
-  children.push(p('—— 驭课 Agent v4.3.3 生成 ——', { ...FONT.caption, color: '999999' }, AlignmentType.CENTER));
+  children.push(p(`—— 驭课 Agent v${APP_VERSION} 生成 ——`, { ...FONT.caption, color: '999999' }, AlignmentType.CENTER));
   return children;
 }
 
@@ -133,8 +136,8 @@ async function exportHomeworkWord({ homeworkSet = {}, meta = {}, version = 'stud
     }],
   });
   const buffer = await Packer.toBuffer(doc);
-  fs.writeFileSync(outputPath, buffer);
-  return { outputPath, version, taskCount: (homeworkSet.tasks || []).length };
+  const writtenPath = writeFileSafe(outputPath, buffer);
+  return { outputPath: writtenPath, version, taskCount: (homeworkSet.tasks || []).length };
 }
 
 module.exports = { exportHomeworkWord, buildHomeworkWordChildren, assertHomeworkSchema };

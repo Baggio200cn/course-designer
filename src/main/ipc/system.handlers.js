@@ -403,11 +403,30 @@ function register(ipcMain, getDeps) {
    * 实现：xlsx 本质是 zip+XML，用已有的 jszip 直接读，不新增依赖（H8）。
    *   逐行拼成 "单元格 | 单元格" 的文本，保留行列关系，AI 能看懂表结构。
    */
-  ipcMain.handle('system:readXlsxContent', async (event, { base64, filename, maxChars }) => {
+  /**
+   * 2026-08-08 大文件进料口（老师实测反馈：参考课件 pptx 超 20MB 被拒）。
+   * 20MB 限制的由来是"renderer 整文件转 base64 走 IPC"的搬运成本；但老师的课件
+   * 带图片超 20MB 太常见，而我们只提取文字——图片再大都与解析无关。
+   * 解法：renderer 对大文件改传 filePath（Electron 的 File 自带磁盘路径），
+   * 主进程直接读盘。**四个解析 handler 共用本函数取料，解析实现仍是唯一一份**。
+   * 上限 200MB 防误拖视频；路径必须是已存在的绝对路径文件。
+   */
+  const payloadBuffer = ({ base64, filePath }) => {
+    if (base64) return Buffer.from(base64, 'base64');
+    const p = String(filePath || '').trim();
+    if (!p) throw new Error('文件内容为空');
+    const fs = require('fs');
+    if (!path.isAbsolute(p)) throw new Error('文件路径无效');
+    const st = fs.statSync(p);
+    if (!st.isFile()) throw new Error('不是文件');
+    if (st.size > 200 * 1024 * 1024) throw new Error('超过 200MB——这不像课程文档，请确认没拖错文件（如视频）');
+    return fs.readFileSync(p);
+  };
+
+  ipcMain.handle('system:readXlsxContent', async (event, { base64, filePath, filename, maxChars }) => {
     try {
-      if (!base64) return { success: false, error: '文件内容为空' };
       const JSZip = require('jszip');
-      const zip = await JSZip.loadAsync(Buffer.from(base64, 'base64'));
+      const zip = await JSZip.loadAsync(payloadBuffer({ base64, filePath }));
 
       // 共享字符串表：xlsx 把重复文本抽到这里，单元格只存下标
       let shared = [];
@@ -437,11 +456,18 @@ function register(ipcMain, getDeps) {
         let rm;
         const rows = [];
         while ((rm = rowRe.exec(xml)) !== null) {
-          const cRe = /<c\s+r="([A-Z]+)(\d+)"([^>]*)>([\s\S]*?)<\/c>/g;
+          // 2026-08-07 修复：原正则 `<c ...>(内容)</c>` **不认自闭合空单元格**。
+          //   xlsx 里带样式的空格写成 `<c r="D1" s="5"/>`，此时 [^>]* 会吃掉 ` s="5"/`，
+          //   然后把**下一个单元格的内容**当成自己的 → D 抢走 E 的值，整行右侧全错位。
+          //   老师表里 C1:D1 是合并单元格（章节跨两列），D1 正是自闭合空格，
+          //   于是表头「标题」被 D 吞掉 → 解析器找不到「标题」列 → 整张表识别失败。
+          //   两种形态都要认：自闭合（无值）与常规（有值）。
+          const cRe = /<c\s+r="([A-Z]+)(\d+)"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
           let c;
           const cells = [];
           while ((c = cRe.exec(rm[1])) !== null) {
-            const vm = c[4].match(/<v>([\s\S]*?)<\/v>/);
+            // 自闭合单元格 c[4] 为 undefined —— 那就是一个真正的空格，跳过（位置留空即可）
+            const vm = c[4] ? c[4].match(/<v>([\s\S]*?)<\/v>/) : null;
             if (!vm) continue;
             const isShared = /t="s"/.test(c[3]);
             const val = isShared ? (shared[Number(vm[1])] || '') : vm[1];
@@ -454,9 +480,24 @@ function register(ipcMain, getDeps) {
               .replace(/&#(\d+);/g, (_, d) => String.fromCharCode(Number(d)))
               .replace(/&amp;/g, '&')
               .trim();
-            if (plain) cells.push(plain);
+            // ══════════════════════════════════════════════════════════════
+            // 2026-08-07 修复：原来是 `if (plain) cells.push(plain)` —— 读了列字母
+            //   r="C5" 却**不用**，只把非空值依次追加。xlsx 会省略空单元格，
+            //   于是中间任何一个空格都让后面所有列**左移一位**。
+            //   老师的《课程结构明细表》里「章节」「篇章」只在每篇首行写、
+            //   「案例/三师同堂/实训录制」大量留空 → 列整体错位，
+            //   第 1 次课的「案例」被读成了「实训录制」的值"第一集"。
+            //   这类错位**不报错、只出错数据**，是最难发现的一种。
+            //   → 按列字母定位落座，空列补空串，保证列序与表头一一对应。
+            // ══════════════════════════════════════════════════════════════
+            const colIdx = c[1].split('').reduce((acc, ch) => acc * 26 + (ch.charCodeAt(0) - 64), 0) - 1;
+            if (colIdx >= 0) cells[colIdx] = plain;
           }
-          if (cells.length) rows.push(cells.join(' | '));
+          if (cells.length) {
+            for (let i = 0; i < cells.length; i += 1) if (cells[i] === undefined) cells[i] = '';
+            // 整行都空就不要（避免表格底部的空行进来）
+            if (cells.some((x) => String(x).trim())) rows.push(cells.join(' | '));
+          }
         }
         if (rows.length) {
           out.push('【工作表 ' + (sheetNames.length > 1 ? name.replace(/.*\//, '') : '') + '】');
@@ -476,10 +517,62 @@ function register(ipcMain, getDeps) {
   });
 
 
-  ipcMain.handle('system:readPptxContent', async (event, { base64, filename, maxChars }) => {
+  /**
+   * system:readEpubContent — 电子教材 epub 解析（2026-08-10 Sprint C9 · 老师反馈 bug01
+   * 「整本书的上传不支持 .epub，这个是电子教材的基本格式」）。
+   * epub = zip + XHTML：按 OPF spine 顺序抽正文；spine 解析失败退回"全部 html 按路径序"。
+   * 复用 jszip（H8 零新依赖）+ payloadBuffer（>20MB 走磁盘路径）。
+   */
+  ipcMain.handle('system:readEpubContent', async (event, { base64, filePath, filename, maxChars }) => {
     try {
-      if (!base64) return { success: false, error: '文件内容为空' };
-      const buffer = Buffer.from(base64, 'base64');
+      const JSZip = require('jszip');
+      const zip = await JSZip.loadAsync(payloadBuffer({ base64, filePath }));
+      const stripHtml = (s) => String(s || '')
+        .replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"').replace(/&#(\d+);/g, (_, d) => String.fromCharCode(Number(d))).replace(/&amp;/g, '&')
+        .replace(/[ \t]+/g, ' ').replace(/\s*\n\s*\n+/g, '\n').trim();
+
+      // ① 标准路径：container.xml → OPF → spine 顺序
+      let docPaths = [];
+      try {
+        const container = await zip.file('META-INF/container.xml').async('string');
+        const opfPath = (container.match(/full-path="([^"]+)"/) || [])[1];
+        const opf = await zip.file(opfPath).async('string');
+        const opfDir = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : '';
+        const manifest = {};
+        const itemRe = /<item\s+[^>]*?id="([^"]+)"[^>]*?href="([^"]+)"[^>]*?\/?>/g;
+        let m;
+        while ((m = itemRe.exec(opf)) !== null) manifest[m[1]] = opfDir + decodeURIComponent(m[2]);
+        const spineRe = /<itemref\s+[^>]*?idref="([^"]+)"/g;
+        while ((m = spineRe.exec(opf)) !== null) if (manifest[m[1]]) docPaths.push(manifest[m[1]]);
+      } catch (_) { docPaths = []; }
+      // ② 兜底：全部 html/xhtml 按路径序
+      if (!docPaths.length) {
+        docPaths = Object.keys(zip.files).filter((f) => /\.x?html?$/i.test(f)).sort();
+      }
+      const parts = [];
+      for (const p of docPaths) {
+        const f = zip.file(p);
+        if (!f) continue;
+        const t = stripHtml(await f.async('string'));
+        if (t.length > 30) parts.push(t);
+      }
+      const raw = parts.join('\n\n').trim();
+      if (raw.length < 50) return { success: false, error: 'epub 里没抽到正文（可能是纯图片扫描版电子书）' };
+      const LIMIT = Math.max(1000, Math.min(Number(maxChars) || 60000, 200000));
+      const text = raw.length > LIMIT ? raw.slice(0, LIMIT) + `…（已截断至 ${LIMIT} 字，全书共 ${raw.length} 字）` : raw;
+      return { success: true, data: { text, charCount: text.length, chapters: docPaths.length, filename: String(filename || 'epub 电子书') } };
+    } catch (error) {
+      console.error('[system:readEpubContent]', error);
+      return { success: false, error: `epub 解析失败：${error.message}` };
+    }
+  });
+
+  ipcMain.handle('system:readPptxContent', async (event, { base64, filePath, filename, maxChars }) => {
+    try {
+      const buffer = payloadBuffer({ base64, filePath });
       const { parsePptxBuffer, formatForStyleReference } = require('../services/pptx-parser.service');
       const parsed = await parsePptxBuffer(buffer);
       if (parsed.slideCount === 0) {
@@ -505,10 +598,9 @@ function register(ipcMain, getDeps) {
 
   // ── 参考资料：.docx 教案解析 ──────────────────────────────────────────────────
   // 接受 base64 编码的 .docx 文件内容，用 mammoth 提取纯文本
-  ipcMain.handle('system:readDocxContent', async (event, { base64, filename, maxChars }) => {
+  ipcMain.handle('system:readDocxContent', async (event, { base64, filePath, filename, maxChars }) => {
     try {
-      if (!base64) return { success: false, error: '文件内容为空' };
-      const buffer = Buffer.from(base64, 'base64');
+      const buffer = payloadBuffer({ base64, filePath });
       // mammoth 提取纯文本（忽略格式，只要文字）
       const result = await mammoth.extractRawText({ buffer });
       const raw = String(result.value || '').trim();
@@ -533,11 +625,10 @@ function register(ipcMain, getDeps) {
   // ── v4.3.0 D6.4（2026-05-18）：PDF 数字版文本抽取 ────────────────────────────
   //   仅支持数字版（有 text layer）；扫描版（图片版）抽不到，需要走 OCR 单页
   //   依赖：pdf-parse@2.x（class API：new PDFParse({data}).getText()）
-  ipcMain.handle('system:readPdfContent', async (event, { base64, filename, maxChars }) => {
+  ipcMain.handle('system:readPdfContent', async (event, { base64, filePath, filename, maxChars }) => {
     let parser = null;
     try {
-      if (!base64) return { success: false, error: '文件内容为空' };
-      const buffer = Buffer.from(base64, 'base64');
+      const buffer = payloadBuffer({ base64, filePath });
       let PDFParse;
       try {
         ({ PDFParse } = require('pdf-parse'));

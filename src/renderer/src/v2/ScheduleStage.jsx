@@ -9,6 +9,7 @@
  *   - 老师可视化预览 + 编辑 + 保存 + 确认（解锁 design）+ 导出 Word
  */
 import React, { useState } from 'react';
+import NumInput from './NumInput';   // 2026-08-06：统一数字输入（禁滚轮改值 / 无 stepper）
 import AssistantStatusAvatar from './AssistantStatusAvatar';
 import ArtifactPanel from './ArtifactPanel';
 // 老师反馈（2026-05-31）：进度表预览要像教学设计那样"完整文档式预览 + 可最大化"
@@ -22,6 +23,7 @@ export default function ScheduleStage({
   handleGenerateSchedule,
   handleSaveSchedule,
   handleConfirmSchedule,
+  handleRepairScheduleAnchoring,   // 2026-08-06 硬门槛：按原始素材重排课次标题/篇名
   handleExportScheduleWord,
   artifacts,
   dt,
@@ -103,6 +105,14 @@ export default function ScheduleStage({
   const [viewMode, setViewMode] = useState('preview');
   // 老师反馈（2026-05-31 三轮）：预览可最大化（撑满窗口），像教学设计
   const [previewFs, setPreviewFs] = useState(false);
+
+  // 2026-08-06 硬门槛：课次标题/篇名与素材对不上时，禁掉「保存并确认」，不许解锁下游。
+  //   之所以拦在"确认"而不是拦在"生成"：老师仍然要能看到 AI 生成了什么、能手改；
+  //   拦住的是"把错误定稿并传给下游"这一步。
+  const anchorBlocked = !!(
+    (scheduleState?.contentCheck?.checked && scheduleState.contentCheck.rewritten?.length > 0)
+    || (scheduleState?.anchorCheck?.checked && scheduleState.anchorCheck.unverified?.length > 0)
+  );
 
   // 2026-05-15 v4.1.2：JSON 编辑模式的"就地反馈"——保存成功/失败右下角显示，避免老师看不到顶部状态条
   const [inlineFeedback, setInlineFeedback] = useState(null);  // {type: 'success'|'error'|'info', text: string}
@@ -246,16 +256,14 @@ export default function ScheduleStage({
             </div>
             <div>
               <label className="v2-label">总学时 <span style={{ fontSize: 11, color: '#16a34a' }}>（与表头双向同步）</span></label>
-              <input
-                type="number"
-                min="1"
+              <NumInput
                 value={
                   scheduleState.totalHours === '' || scheduleState.totalHours === undefined || scheduleState.totalHours === null
                     ? ''
                     : scheduleState.totalHours
                 }
-                onChange={(e) => {
-                  const raw = e.target.value;
+                onChange={(v) => {
+                  const raw = v;
                   syncInputToHeader('totalHours', raw === '' ? '' : Number(raw));
                 }}
                 placeholder="如：72"
@@ -287,12 +295,29 @@ export default function ScheduleStage({
             >
               {schedule ? '🔄 重新生成进度表' : '✨ 生成进度表'}
             </button>
-            {/* 老师反馈（2026-05-31）：顶部保存改用 doSaveJson（busy 态 + 按钮旁就地反馈），不再"看着没反应" */}
-            <button className="v2-btn v2-btn-secondary" onClick={doSaveJson} disabled={!schedule || saveBusy}>
-              {saveBusy ? '⏳ 保存中…' : '💾 保存'}
-            </button>
-            <button className="v2-btn v2-btn-secondary" onClick={handleConfirmSchedule} disabled={!scheduleState.artifactId}>
-              {scheduleState.confirmed ? '✓ 已确认' : '✅ 确认（解锁教学设计）'}
+            {/* 2026-08-06 老师反馈：「保存确认合成一个按钮」。
+                原来 4 个按钮里「保存」和「确认」是两步，老师要点两次、且不知道差别在哪。
+                合并语义 = 先写库（doSaveJson），成功后再确认解锁下游（handleConfirmSchedule）。
+                保存失败时 doSaveJson 会抛错 → 不往下走确认，避免"没存住却解锁了"。
+                注：JSON 编辑模式下方仍保留独立的【💾 保存修改】，供只想留底不想解锁的场景。 */}
+            <button
+              className="v2-btn v2-btn-secondary"
+              onClick={async () => {
+                try {
+                  await doSaveJson();
+                } catch (_) {
+                  return;   // 保存失败：doSaveJson 已就地红条提示，这里不再解锁
+                }
+                await handleConfirmSchedule();
+              }}
+              disabled={!schedule || saveBusy || anchorBlocked}
+              title={anchorBlocked
+                ? '课次标题/篇名与你的素材对不上，先点上方红条里的【按原标题重排】或手动改好'
+                : '写入数据库并确认，确认后教学设计阶段解锁'}
+            >
+              {saveBusy ? '⏳ 保存中…'
+                : anchorBlocked ? '⛔ 先处理上方标题问题'
+                : (scheduleState.confirmed ? '✓ 已保存并确认（可再次点击更新）' : '💾 保存并确认（解锁教学设计）')}
             </button>
             <button className="v2-btn v2-btn-secondary" onClick={handleExportScheduleWord} disabled={!scheduleState.artifactId}>
               📄 导出 Word
@@ -374,6 +399,28 @@ export default function ScheduleStage({
                         schedule: newSchedule,
                         jsonText: JSON.stringify(newSchedule, null, 2),
                         dirty: true,   // 让"保存修改"按钮亮起
+                      };
+                    });
+                  }}
+                  /* 2026-08-06 老师要求：考核评价框架搭好、可手填。整份 items 覆盖式写回，
+                     同时维护旧结构 components[] + weights{}（导出 Word / 契约都还在读它俩）。 */
+                  onEvalEdit={(items) => {
+                    setScheduleState((prev) => {
+                      if (!prev.schedule) return prev;
+                      const components = items.map((it) => it.name);
+                      const weights = {};
+                      items.forEach((it) => {
+                        if (it.name) weights[it.name] = it.weight === '' || it.weight === null ? '' : Number(it.weight);
+                      });
+                      const newSchedule = {
+                        ...prev.schedule,
+                        evaluation: { ...(prev.schedule.evaluation || {}), components, weights },
+                      };
+                      return {
+                        ...prev,
+                        schedule: newSchedule,
+                        jsonText: JSON.stringify(newSchedule, null, 2),
+                        dirty: true,
                       };
                     });
                   }}
@@ -572,6 +619,99 @@ export default function ScheduleStage({
           ) : <p className="v2-hint">尚未生成。</p>}
         </div>
 
+        {/* ═══════════════════════════════════════════════════════════════
+            2026-08-06 硬门槛（老师实测事故后升级）。
+            事故：36 个课次标题被 AI 全部改写（对上 0/36），「第4次课 服装历史传播」
+                  变成「职业档案素材收集指导」，篇名"使命/问道/匠心…"全丢成"一二三四五六"。
+                  校验其实**检测到了**，但只 console.warn 一句就放行——老师完全看不见，
+                  错误带着"来自素材"的血统一路进了下游。等于报警器对着空房间响。
+            升级：① 红条列出「你的原文 → AI 改成了什么」；
+                  ② 未处理时**禁用「保存并确认」**，进不了教学设计；
+                  ③ 给【按原标题重排】，用正则从老师原始文件取回原文直接覆盖，不调 AI。
+            ═══════════════════════════════════════════════════════════════ */}
+        {scheduleState?.contentCheck?.checked && scheduleState.contentCheck.rewritten?.length > 0 ? (
+          <div className="v2-panel" style={{ background: '#fef2f2', border: '2px solid #dc2626' }}>
+            <div className="v2-panel-head">
+              <h3 style={{ color: '#b91c1c' }}>
+                ⛔ 课次标题与你的素材对不上（{scheduleState.contentCheck.rewritten.length}/{scheduleState.contentCheck.total} 条）
+              </h3>
+              <span className="v2-hint">
+                以下标题在你上传的素材原文里<strong>一个字都找不到</strong>，是 AI 自己拟的。
+                不处理无法进入教学设计——下游讲稿、PPT 都会挂在错标题上。
+              </span>
+            </div>
+            <ul className="v2-bullet-list" style={{ maxHeight: 190, overflowY: 'auto' }}>
+              {scheduleState.contentCheck.rewritten.slice(0, 40).map((x, i) => (
+                <li key={i}>第 {x.session} 次课 · 「{x.content}」</li>
+              ))}
+              {scheduleState.contentCheck.rewritten.length > 40
+                ? <li>…… 其余 {scheduleState.contentCheck.rewritten.length - 40} 条略</li> : null}
+            </ul>
+            <div className="v2-inline-actions">
+              <button
+                className="v2-btn v2-btn-primary"
+                onClick={handleRepairScheduleAnchoring}
+                disabled={!scheduleState.artifactId || !handleRepairScheduleAnchoring}
+                title="从你上传的原始文件里正则取回「第N次课 …」原标题，直接覆盖。不调 AI、不花 token。"
+              >
+                🩹 按原标题重排（不调 AI）
+              </button>
+              <span className="v2-hint" style={{ alignSelf: 'center' }}>
+                或切到「编辑」模式逐条手改，改完点【保存并确认】。
+              </span>
+            </div>
+          </div>
+        ) : null}
+
+        {/* 2026-08-06：零素材必须大声说。老师连续两轮以为"AI 读了我上传的文件"，
+            实际 courseMaterials 在建课时就被丢了，全篇是 AI 推测——静默是最伤的一环。 */}
+        {scheduleState?.noMaterials ? (
+          <div className="v2-panel" style={{ background: '#fff7ed', border: '2px solid #ea580c' }}>
+            <div className="v2-panel-head">
+              <h3 style={{ color: '#c2410c' }}>⚠ 这份进度表没有任何素材依据，全部由 AI 推测</h3>
+              <span className="v2-hint">
+                本门课的素材池是空的。课次标题、授课章节、授课方式、作业次数<strong>都不是从你的文件来的</strong>。
+                请进入「⓪ 课程资料」上传课程标准 / 课程结构明细表后重新生成——
+                上传后系统会按你的表逐行填入，不再让 AI 代笔。
+              </span>
+            </div>
+          </div>
+        ) : null}
+
+        {/* 2026-08-06：确定性覆盖战报——让老师看见"哪几列是照你的表填的，不是 AI 编的" */}
+        {scheduleState?.materialTableApplied?.used ? (
+          <div className="v2-panel" style={{ background: '#ecfdf5', border: '1px solid #10b981' }}>
+            <div className="v2-panel-head">
+              <h3 style={{ color: '#047857' }}>✅ 已按你的《课程结构明细表》逐行填入</h3>
+              <span className="v2-hint">
+                共对齐 {scheduleState.materialTableApplied.matched} 次课。以下字段直接取自你的表格，
+                <strong>不是 AI 生成的</strong>：
+              </span>
+            </div>
+            <ul className="v2-bullet-list">
+              {Object.entries(scheduleState.materialTableApplied.fields || {}).map(([f, n]) => {
+                const CN = { week: '周次', chapter: '章序', chapterTitle: '篇名', content: '课次标题', hours: '学时', method: '授课方式', homework: '作业次数' };
+                return <li key={f}>{CN[f] || f}：按你的表修正 {n} 处</li>;
+              })}
+              {scheduleState.materialTableApplied.missingSessions?.length ? (
+                <li style={{ color: '#b45309' }}>
+                  第 {scheduleState.materialTableApplied.missingSessions.join('/')} 次课在你的表里没找到，保留 AI 结果，请核对
+                </li>
+              ) : null}
+            </ul>
+          </div>
+        ) : null}
+
+        {/* 表头反编造清洗结果（教材≠标准 / 学时分解无出处即删）*/}
+        {Array.isArray(scheduleState?.headerWarnings) && scheduleState.headerWarnings.length > 0 ? (
+          <div className="v2-panel" style={{ background: '#fffbeb', border: '1px solid #f59e0b' }}>
+            <div className="v2-panel-head"><h3>⚠ 系统已删除素材里查无出处的内容</h3></div>
+            <ul className="v2-bullet-list">
+              {scheduleState.headerWarnings.map((w, i) => <li key={i}>{w}</li>)}
+            </ul>
+          </div>
+        ) : null}
+
         {/* 2026-08-05：篇名溯源告警——Phase-10 风险②「错误被授予权威」的可见化 */}
         {scheduleState?.anchorCheck?.checked && scheduleState.anchorCheck.unverified?.length > 0 ? (
           <div className="v2-panel" style={{ background: '#fef3c7', border: '1px solid #f59e0b' }}>
@@ -695,7 +835,106 @@ export default function ScheduleStage({
  *   - 点 💡 弹出 popup 显示：① reasoning（AI 选这套的理由）② 3 个其它候选组合（点击即填入）
  *   - 编辑 input 后即时同步到上层 schedule.schedule[i].method（jsonText 也同步）
  */
-function SchedulePreviewTable({ schedule, onRowEdit, methodPool = [], readonly = false }) {
+/**
+ * EvaluationTable — 考核评价表（2026-08-06 老师要求新增可编辑框架）
+ *
+ * 老师原话：「考核评价这个板块，虽然没有原始素材，但是需要把框架搭好，老师们可以手动填写完成」。
+ *
+ * 三条设计约束，都是被真实事故逼出来的：
+ *   ① **无条件渲染**。旧代码写的是 `evaluation?.components && evaluation?.weights ? … : null`，
+ *      素材里没有考核信息时整块消失，老师连"该填这里"都不知道（就是老师截图里的空表现象）。
+ *   ② **一个数字都不预填**（H14）。2026-08-05 事故：prompt 示例里的 10/30/40/20 被 AI
+ *      原样抄进产物，老师问"这数据哪来的"——来自我们自己的示例。提示只写在 placeholder 里，
+ *      不进数据。
+ *   ③ **合计只提示不阻断**。合计 ≠ 100% 时给黄字提醒，但不禁用保存——
+ *      有的学校确实按 120 分制或分段计分，替老师决定"必须等于100"是越界。
+ */
+function EvaluationTable({ evaluation, onEvalEdit, tableStyle, thStyle, tdStyle, tdCenterStyle, trEvenStyle, trOddStyle }) {
+  const comps = Array.isArray(evaluation?.components) ? evaluation.components : [];
+  const weights = evaluation?.weights || {};
+  const items = comps.map((name) => ({ name: String(name || ''), weight: weights[name] ?? '' }));
+  const editable = typeof onEvalEdit === 'function';
+  // 至少给 4 行空白，老师一眼看到"这里要填"；只读态没数据就只给一行提示
+  const shown = editable
+    ? [...items, ...Array.from({ length: Math.max(0, 4 - items.length) }, () => ({ name: '', weight: '' }))]
+    : items;
+
+  const commit = (next) => onEvalEdit(next.filter((it) => String(it.name).trim() || String(it.weight).trim()));
+  const setAt = (i, patch) => {
+    const next = shown.map((it, k) => (k === i ? { ...it, ...patch } : it));
+    commit(next);
+  };
+
+  const sum = items.reduce((a, it) => a + (Number(it.weight) || 0), 0);
+
+  if (!editable && !items.length) {
+    return (
+      <p style={{ color: '#9ca3af', fontSize: 13, margin: '4px 0 0' }}>
+        素材里没有考核评价信息，AI 未填（按规则不许编造）。切到「编辑」模式即可手动填写。
+      </p>
+    );
+  }
+
+  return (
+    <>
+      <table style={{ ...tableStyle, maxWidth: 560 }}>
+        <thead>
+          <tr>
+            <th style={thStyle}>考核项</th>
+            <th style={thStyle}>权重(%)</th>
+            {editable ? <th style={{ ...thStyle, width: 56 }}>操作</th> : null}
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map((it, i) => (
+            <tr key={i} style={i % 2 === 0 ? trEvenStyle : trOddStyle}>
+              <td style={tdStyle}>
+                {editable
+                  ? <input type="text" value={it.name} placeholder="如：平时考勤 / 实训作品 / 期末考核"
+                      onChange={(e) => setAt(i, { name: e.target.value })}
+                      style={{ width: '100%', border: '1px solid #cfd8e3', borderRadius: 6, padding: '4px 6px', fontSize: 13 }} />
+                  : it.name}
+              </td>
+              <td style={tdCenterStyle}>
+                {editable
+                  ? <NumInput value={it.weight} placeholder="留空=老师待定"
+                      onChange={(v) => setAt(i, { weight: v })}
+                      style={{ width: '100%', border: '1px solid #cfd8e3', borderRadius: 6, padding: '4px 6px', fontSize: 13, textAlign: 'center' }} />
+                  : (it.weight === '' || it.weight === null || it.weight === undefined ? '—' : `${it.weight}%`)}
+              </td>
+              {editable ? (
+                <td style={tdCenterStyle}>
+                  <button className="v2-btn v2-btn-xs v2-btn-secondary" title="删除这一行"
+                    onClick={() => commit(shown.filter((_, k) => k !== i))}>✕</button>
+                </td>
+              ) : null}
+            </tr>
+          ))}
+          {items.length ? (
+            <tr style={{ background: '#eff6ff', fontWeight: 600 }}>
+              <td style={tdCenterStyle}>合计</td>
+              <td style={{ ...tdCenterStyle, color: sum === 100 ? '#1e40af' : '#b45309' }}>{sum}%</td>
+              {editable ? <td style={tdCenterStyle}>—</td> : null}
+            </tr>
+          ) : null}
+        </tbody>
+      </table>
+      {editable ? (
+        <div className="v2-inline-actions" style={{ marginTop: 6 }}>
+          <button className="v2-btn v2-btn-xs v2-btn-secondary"
+            onClick={() => commit([...shown, { name: '', weight: '' }])}>＋ 添加考核项</button>
+          {items.length && sum !== 100 ? (
+            <span style={{ alignSelf: 'center', fontSize: 12, color: '#b45309' }}>
+              合计 {sum}%，不等于 100%（若你们学校不按百分制可忽略）
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function SchedulePreviewTable({ schedule, onRowEdit, onEvalEdit, methodPool = [], readonly = false }) {
   const [pickerOpenRow, setPickerOpenRow] = useState(-1);
   const rows = schedule?.schedule || [];
   // B-LV-14：只读预览给每个章节配一种淡色"色带"，肉眼一眼分清章节分组（颜值 + 可读性）
@@ -771,10 +1010,10 @@ function SchedulePreviewTable({ schedule, onRowEdit, methodPool = [], readonly =
             <tr key={i} style={i % 2 === 0 ? trEvenStyle : trOddStyle}>
               {/* v4.3.3 功能3（老师反馈 2026-05-29）：周次/课次/章节/内容/学时 全部可直接表格内编辑（不再只能 JSON） */}
               <td style={tdCenterStyle}>{onRowEdit
-                ? <input type="number" className="yk-cell-num" value={r.week ?? ''} onChange={(e) => onRowEdit(i, 'week', e.target.value === '' ? null : Number(e.target.value))} style={cellNumInputStyle} />
+                ? <NumInput className="yk-cell-num" value={r.week ?? ''} onChange={(v) => onRowEdit(i, 'week', v === '' ? null : Number(v))} style={cellNumInputStyle} />
                 : (r.week ?? '—')}</td>
               <td style={tdCenterStyle}>{onRowEdit
-                ? <input type="number" className="yk-cell-num" value={r.session ?? ''} onChange={(e) => onRowEdit(i, 'session', e.target.value === '' ? null : Number(e.target.value))} style={cellNumInputStyle} />
+                ? <NumInput className="yk-cell-num" value={r.session ?? ''} onChange={(v) => onRowEdit(i, 'session', v === '' ? null : Number(v))} style={cellNumInputStyle} />
                 : (r.session ?? '—')}</td>
               {/* 老师反馈(2026-06-01)：章节列像"五、结业篇"这种长文字会穿出单元格盖住内容列。
                   改为允许换行 + 裁切溢出(whiteSpace:normal + wordBreak + overflow:hidden)，字不再穿出。 */}
@@ -787,7 +1026,7 @@ function SchedulePreviewTable({ schedule, onRowEdit, methodPool = [], readonly =
                 ? <textarea value={r.content || ''} onChange={(e) => onRowEdit(i, 'content', e.target.value)} rows={2} style={cellTextAreaStyle} placeholder="教学内容" />
                 : <div style={previewClampStyle} title={r.content || ''}>{r.content || '—'}</div>}</td>
               <td style={{ ...tdCenterStyle, fontWeight: 600, color: '#2563eb' }}>{onRowEdit
-                ? <input type="number" className="yk-cell-num" value={r.hours ?? ''} onChange={(e) => onRowEdit(i, 'hours', e.target.value === '' ? null : Number(e.target.value))} style={{ ...cellNumInputStyle, color: '#2563eb', fontWeight: 600 }} />
+                ? <NumInput className="yk-cell-num" value={r.hours ?? ''} onChange={(v) => onRowEdit(i, 'hours', v === '' ? null : Number(v))} style={{ ...cellNumInputStyle, color: '#2563eb', fontWeight: 600 }} />
                 : (r.hours ?? '—')}</td>
               {/* 2026-05-17 v4.2.0 Step 1.5：method 列可编辑 + AI 候选 popover */}
               {/* v4.3.3 老师反馈（2026-05-31）：授课方式列收窄至约 8 个字符，消除横向滚动条 */}
@@ -908,7 +1147,7 @@ function SchedulePreviewTable({ schedule, onRowEdit, methodPool = [], readonly =
               </td>
               {/* v4.3.3 功能3：作业次数可编辑 */}
               <td style={tdCenterStyle}>{onRowEdit
-                ? <input type="number" min="0" value={r.homework ?? ''} onChange={(e) => onRowEdit(i, 'homework', e.target.value === '' ? null : Number(e.target.value))} style={cellNumInputStyle} placeholder="0" />
+                ? <NumInput value={r.homework ?? ''} onChange={(v) => onRowEdit(i, 'homework', v === '' ? null : Number(v))} style={cellNumInputStyle} placeholder="0" />
                 : (r.homework === 0 || r.homework == null ? '/' : r.homework)}</td>
             </tr>
           ))}
@@ -921,28 +1160,23 @@ function SchedulePreviewTable({ schedule, onRowEdit, methodPool = [], readonly =
         </tbody>
       </table>
 
-      {schedule?.evaluation?.components && schedule?.evaluation?.weights ? (
-        <>
-          <h4 style={{ marginTop: 20, marginBottom: 8, color: '#374151' }}>考核评价</h4>
-          <p style={{ color: '#6b7280', fontSize: 13, marginBottom: 8 }}>{schedule.evaluation.approach || ''}</p>
-          <table style={{ ...tableStyle, maxWidth: 480 }}>
-            <thead>
-              <tr>
-                <th style={thStyle}>考核项</th>
-                <th style={thStyle}>权重</th>
-              </tr>
-            </thead>
-            <tbody>
-              {schedule.evaluation.components.map((name, i) => (
-                <tr key={i} style={i % 2 === 0 ? trEvenStyle : trOddStyle}>
-                  <td style={tdStyle}>{name}</td>
-                  <td style={tdCenterStyle}>{schedule.evaluation.weights[name] || 0}%</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </>
-      ) : null}
+      {/* 2026-08-06 老师要求：「考核评价这个板块，虽然没有原始素材，但是需要把框架搭好，
+          老师们可以手动填写完成」。所以这里**无条件渲染**——素材里没有考核权重时，
+          表格照样出来，只是全空 + 提示老师填。
+          H14 注意：不预填任何考核项名称与权重数字（2026-08-05 事故就是 prompt 示例里的
+          10/30/40/20 被 AI 原样抄进产物）。占位符只写"如：…"的形式提示，不写进数据。 */}
+      <h4 style={{ marginTop: 20, marginBottom: 8, color: '#374151' }}>
+        考核评价
+        {onEvalEdit ? <span style={{ fontSize: 12, fontWeight: 400, color: '#6b7280', marginLeft: 8 }}>（可直接编辑，改完点上方【保存并确认】）</span> : null}
+      </h4>
+      {schedule?.evaluation?.approach
+        ? <p style={{ color: '#6b7280', fontSize: 13, marginBottom: 8 }}>{schedule.evaluation.approach}</p> : null}
+      <EvaluationTable
+        evaluation={schedule?.evaluation}
+        onEvalEdit={onEvalEdit}
+        tableStyle={tableStyle} thStyle={thStyle} tdStyle={tdStyle} tdCenterStyle={tdCenterStyle}
+        trEvenStyle={trEvenStyle} trOddStyle={trOddStyle}
+      />
     </div>
   );
 }

@@ -15,6 +15,7 @@
  */
 
 const fs = require('fs');
+const { writeFileSafe } = require('./write-safe');   // 2026-08-22 目标被 Word 占用时自动改名另存
 const {
   Document, Packer, Paragraph, HeadingLevel, TextRun,
   Table, TableRow, TableCell, WidthType, AlignmentType,
@@ -258,7 +259,14 @@ async function exportScheduleWord({ schedule, outputPath }) {
         ...arr(evaluation.components).map((name) => new TableRow({
           children: [
             cell(name, FONT.body, { width: 4680 }),
-            cell(`${evaluation.weights[name] || 0}%`, FONT.body, { width: 4680, align: AlignmentType.CENTER }),
+            // 2026-08-06：原写法 `weights[name] || 0` 会把老师"还没填"导成 0%——
+            //   空白和 0 是两回事，导成 0% 等于替老师做了决定（同 H14 精神）。留空即打「—」。
+            cell(
+              (evaluation.weights[name] === '' || evaluation.weights[name] === null || evaluation.weights[name] === undefined)
+                ? '—'
+                : `${evaluation.weights[name]}%`,
+              FONT.body, { width: 4680, align: AlignmentType.CENTER },
+            ),
           ],
         })),
       ];
@@ -298,8 +306,7 @@ async function exportScheduleWord({ schedule, outputPath }) {
   });
 
   const buffer = await Packer.toBuffer(doc);
-  fs.writeFileSync(outputPath, buffer);
-  return outputPath;
+  return writeFileSafe(outputPath, buffer);
 }
 
 // ── 辅助：把 [a,b,c,d,e,f,g,h] 切成 [[a,b],[c,d],[e,f],[g,h]] 用于 2 列网格 ──

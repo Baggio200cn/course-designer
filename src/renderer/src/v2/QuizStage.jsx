@@ -10,7 +10,11 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import AssistantStatusAvatar from './AssistantStatusAvatar';
+// 2026-08-07：统一三段式分段标题（老师：「工作流很乱」）。
+//   ① 备料与批量 → ② 批量复核 → ③ 单节精修，顺序即工作流顺序。
+import { StageDivider } from './StageSection';
 import BatchLessonPanel from './BatchLessonPanel';   // 簇B-3：多节批量面板
+import BatchReviewPanel from './BatchReviewPanel';   // 2026-08-21 第3批：②批量复核+AI修复
 
 const TYPE_LABEL = {
   single: '单选',
@@ -28,13 +32,15 @@ const TYPE_COLOR = {
   short_answer: '#EF4444',
 };
 
-export default function QuizStage({ selectedNotebookId, api, assistantStatus, setAssistantStatus, busy, onStageDataChanged }) {
+export default function QuizStage({ selectedNotebookId, api, assistantStatus, setAssistantStatus, busy, onStageDataChanged, preferredLessonNumber = 0, onGoNextStage }) {
   const [lessons, setLessons] = useState([]);                  // 本笔记本所有节课
   const [selectedLesson, setSelectedLesson] = useState(null);  // {lessonNumber, topic, ...}
   const [quizSet, setQuizSet] = useState(null);                // 当前编辑中的测验题集
   const [quizId, setQuizId] = useState(null);                  // 已保存的 quiz artifact id
   const [savedQuizzes, setSavedQuizzes] = useState([]);        // 列表
   const [generating, setGenerating] = useState(false);
+  const [reviewToken, setReviewToken] = useState(0);   // 2026-08-21 ②复核：批量完成触发重检
+  const [lessonsReloadToken, setLessonsReloadToken] = useState(0);   // 一键放行讲稿后刷新节清单
   const [saving, setSaving] = useState(false);
   // v4.3.3 codex 复审（2026-05-30）：异步序号防护，快速切换笔记本时丢弃旧请求的迟到响应（对照 V2App loadSeq）。
   const loadSeqRef = useRef(0);
@@ -62,7 +68,14 @@ export default function QuizStage({ selectedNotebookId, api, assistantStatus, se
       if (lectureRes?.success) {
         const allLessons = (lectureRes.data?.lessons || []).filter((l) => l.confirmed);
         setLessons(allLessons);
-        firstLesson = allLessons[0] || null;
+        // 2026-08-10 Sprint C3（审计 bug10）：默认节三级回退，不再写死第 1 节。
+        //   老师在第 6 节做完讲稿切过来，UI 自作主张回到列表第一节 = 丢了"我在哪"。
+        //   ① 上游阶段带过来的当前节 → ② 最近确认的讲稿节（老师刚做完的那节）→ ③ 列表第一节
+        const prefNo = Number(preferredLessonNumber) || 0;
+        const byPref = prefNo ? allLessons.find((l) => Number(l.lessonNumber) === prefNo) : null;
+        const byRecent = allLessons.slice().sort((a, b) =>
+          new Date(b.confirmedAt || b.updatedAt || 0) - new Date(a.confirmedAt || a.updatedAt || 0))[0] || null;
+        firstLesson = byPref || byRecent || allLessons[0] || null;
         if (firstLesson) setSelectedLesson(firstLesson);
       } else {
         setLessons([]);
@@ -79,7 +92,7 @@ export default function QuizStage({ selectedNotebookId, api, assistantStatus, se
       if (existing) await loadQuiz(existing.id);
       else { setQuizSet(null); setQuizId(null); }
     })();
-  }, [selectedNotebookId]);
+  }, [selectedNotebookId, lessonsReloadToken]);
 
   // ── 切换到已存的 quiz ──
   const loadQuiz = async (quizArtifactId) => {
@@ -276,10 +289,48 @@ export default function QuizStage({ selectedNotebookId, api, assistantStatus, se
 
   return (
     <section className="v2-stage-layout" style={{ display: 'block', minHeight: 'calc(100vh - 200px)' }}>
-      <div className="v2-stage-center" style={{ flex: '1 1 auto', minWidth: 0 }}>
+      <div className="v2-stage-center" style={{ flex: '1 1 auto', minWidth: 560 }}>
+        <StageDivider step={1} title="备料与批量" subtitle="一次把多节在线测验做完" />
         {_batchLessons.length >= 2 ? (
-          <BatchLessonPanel stageLabel="在线测验" lessons={_batchLessons} generateOne={generateOneQuiz} busy={busy || generating} api={api} />
-        ) : null}
+          <>
+            <BatchLessonPanel notebookId={selectedNotebookId} postFix={{ label: 'AI 先修', run: (ln) => api.quizAutoFixV2({ notebookId: selectedNotebookId, lessonNumber: ln }) }} stageLabel="在线测验" lessons={_batchLessons} generateOne={generateOneQuiz} busy={busy || generating} api={api}
+              onBatchFinished={() => { setReviewToken((t) => t + 1); onStageDataChanged?.(); }} />
+            <div className="v2-inline-actions" style={{ marginTop: 8 }}>
+              <button className="v2-btn v2-btn-secondary" disabled={busy || generating}
+                onClick={async () => {
+                  const r = await api.batchExportStageV2({ notebookId: selectedNotebookId, stage: 'quiz' });
+                  if (!r?.success) { window.alert(`批量导出失败：${r?.error || '未知'}`); return; }
+                  window.alert(`已导出 ${r.data.done}/${r.data.total} 份测验到：\n${r.data.dir}`);
+                }}>
+                📁 全部导出（写入课程库 05-在线测验）
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className="v2-hint" style={{ padding: '4px 12px' }}>
+            批量面板需要 ≥2 节<strong>已确认讲稿</strong>（测验依据讲稿出题）。
+            若讲稿刚做过 AI 修复（修复稿默认"未确认"等你审批），不用来回跳——
+            {/* 2026-08-21 就地行动：跨环节断链不让老师自己导航去补，一键放行质检通过的讲稿 */}
+            <button className="v2-btn v2-btn-xs" style={{ marginLeft: 6, background: '#166534', color: '#fff' }}
+              disabled={busy || generating}
+              onClick={async () => {
+                const r = await api.confirmStageBatchV2({ notebookId: selectedNotebookId, stage: 'lecture' });
+                if (!r?.success) { window.alert(`放行失败：${r?.error || '未知'}`); return; }
+                const done = Number(r.data?.confirmed) || 0;
+                setAssistantStatus(`✅ 已放行 ${done} 节质检通过的讲稿，正在刷新节清单…`);
+                setLessonsReloadToken((t) => t + 1);
+                onStageDataChanged?.();
+              }}>
+              ✅ 一键放行质检通过的讲稿
+            </button>
+            （只放行机器质检 ✅ 的节，有问题的仍需回讲稿②处理）
+          </div>
+        )}
+        {/* 2026-08-21 第3批复制：②批量复核（确定性质检 + AI修复 + 忽略，与讲稿同款） */}
+        <StageDivider step={2} title="批量复核" subtitle="系统先标出哪几份要改，可一键 AI 修复" />
+        <BatchReviewPanel notebookId={selectedNotebookId} stage="quiz" stageLabel="在线测验" api={api} autoFix refreshToken={reviewToken}
+          onPreviewLesson={(it) => { if (it?.artifactId) loadQuiz(it.artifactId); }} onGoNextStage={onGoNextStage} />
+        <StageDivider id="yk-refine-zone" step={3} title="单节精修" subtitle="切换节次、逐份修改与确认" />
         {/* ① 顶部：节课选择 */}
         <div className="v2-panel">
           <div className="v2-panel-head">

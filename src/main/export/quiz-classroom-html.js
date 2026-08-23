@@ -20,6 +20,7 @@
 'use strict';
 
 const fs = require('fs');
+const { writeFileSafe } = require('./write-safe');
 
 /** HTML 文本转义 */
 function esc(str) {
@@ -448,8 +449,8 @@ function exportQuizClassroomHtml({ quizSet = {}, meta = {}, outputPath }) {
     topic: meta.topic,
     quizSet,
   });
-  fs.writeFileSync(outputPath, html, 'utf8');
-  return { outputPath, questionCount: normalizeForHtml(quizSet).length };
+  const writtenPath = writeFileSafe(outputPath, html, 'utf8');   // 2026-08-22 目标被占用时自动改名另存
+  return { outputPath: writtenPath, questionCount: normalizeForHtml(quizSet).length };
 }
 
 module.exports = { buildQuizClassroomHtml, exportQuizClassroomHtml, normalizeForHtml };

@@ -14,9 +14,40 @@
  *   ③ 定向抽取 —— 原文只作溯源留存，下游吃的是结构化档案，不是几万字全文。
  */
 import React, { useState, useEffect } from 'react';
+import NumInput from './NumInput';   // 2026-08-06：统一数字输入（禁滚轮改值 / 无 stepper）
 import AssistantStatusAvatar from './AssistantStatusAvatar';
+// 2026-08-07：文件读取/自动打标的**唯一实现**。此前 ⓪ 阶段是独立副本，
+//   建课弹窗补了 xlsx/html 支持它却没跟上 → 老师在备课空间传 .xlsx/.html 直接失败。
+import { ingestFiles, expandDataTransfer, IMG_EXT } from './file-ingest';
+// 2026-08-08：建课弹窗瘦身后，课程基本信息（学校预设/字段/AI 回填）落到这里
+import BasicInfoPanel from './BasicInfoPanel';
+// 2026-08-08 画布式备课空间（方案A）：右栏课程库"档案柜"，只陈列成品，不收上传
+import CourseLibraryShelf from './CourseLibraryShelf';
+import KnowledgePanel from './KnowledgePanel';   // 2026-08-21 本体 v2 一期：知识层
 
-const MATERIAL_KINDS = ['课程标准', '人才培养方案', '专业教学进程表', '国家专业教学标准', '教材目录', '其他'];
+const MATERIAL_KINDS = ['课程标准', '人才培养方案', '专业教学进程表', '国家专业教学标准', '教材原文', '教材目录', '其他'];
+
+/**
+ * 2026-08-07 教师备课空间：素材按**用途**打标签，可多选。
+ *
+ * 老师原话：「把课程资料准备环节改成"教师备课空间"，老师可以把自己电脑桌面的相关素材
+ *   文件全部放进来，不限于教学进度环节的需求……其实就在真实工作流开始前，素材库已经建立起来」
+ *
+ * 为什么是标签不是分类：一份教材原文，讲稿用它讲深、课件用它找案例、报告用它写依据。
+ * 标签决定"哪个阶段优先检索它"，但不禁止其他阶段用——这才是"每个环节都能自动调用素材库"。
+ * 与后端 material-library.service.js 的 PURPOSE_TAGS 一一对应，改一处必须同步另一处。
+ */
+const PURPOSE_TAGS = [
+  { key: 'boundary', label: '定边界', hint: '课标/人培方案/进程表/课程结构表 —— 决定讲什么、几节、多少学时' },
+  { key: 'content', label: '讲内容', hint: '教材原文/参考书/实训指导书 —— 讲稿"讲深"的依据' },
+  { key: 'example', label: '举例子', hint: '行业案例/数据报告/优秀作品 —— 课件和讲稿里的真实案例' },
+  { key: 'style', label: '学样式', hint: '优秀课件/往期教案 —— 只取形式不取内容' },
+  { key: 'outcome', label: '报成效', hint: '实施数据/学生作品/评价记录 —— 教学实施报告的成效依据' },
+];
+const STAGE_CN = {
+  material: '⓪备课空间', schedule: '①进度表', design: '②教学设计', ppt: '③教学课件',
+  lecture: '④课堂讲稿', quiz: '⑤在线测验', homework: '⑥课后作业', video: '⑦微课', report: '⑧教学报告',
+};
 
 const KIND_HINT = {
   '课程标准': '章节结构 / 篇名 / 章节学时的第一权威',
@@ -27,6 +58,50 @@ const KIND_HINT = {
   '其他': '补充参考',
 };
 
+// 2026-08-21 老师「学时改变不了 / 可以编辑但有延时」：章节骨架表每格直接受控于 700+ 行大组件顶层状态，
+//   每敲一键全量重渲染（与讲稿基础信息、报告实施数据同一病根）。行级小组件：键入本地化，失焦提交；
+//   外部整体刷新（重新提取骨架）时按 committedRef 比对自动重置本地草稿。
+const ChapterRow = React.memo(function ChapterRow({ index, chapter, suspect, low, onPatch }) {
+  const [draft, setDraft] = useState({ no: chapter.no || '', title: chapter.title || '', hours: chapter.hours ?? '' });
+  const committedRef = React.useRef({ no: chapter.no || '', title: chapter.title || '', hours: chapter.hours ?? '' });
+  useEffect(() => {
+    const incoming = { no: chapter.no || '', title: chapter.title || '', hours: chapter.hours ?? '' };
+    const c = committedRef.current;
+    if (incoming.no !== c.no || incoming.title !== c.title || String(incoming.hours) !== String(c.hours)) {
+      committedRef.current = incoming; setDraft(incoming);   // 外部改写（AI 重提取/载入）→ 跟随
+    }
+  }, [chapter.no, chapter.title, chapter.hours]);
+  const commit = (field) => {
+    const v = draft[field];
+    committedRef.current = { ...committedRef.current, [field]: v };
+    if (field === 'hours') onPatch(index, 'hours', v === '' ? null : Number(v));
+    else onPatch(index, field, v);
+  };
+  return (
+    <tr style={suspect ? { background: '#fffbeb' } : undefined}>
+      <td><input value={draft.no} style={{ width: 50 }} onChange={(e) => setDraft((d) => ({ ...d, no: e.target.value }))} onBlur={() => commit('no')} /></td>
+      <td>
+        <input
+          value={draft.title}
+          style={{ width: '100%', border: suspect ? '1px solid #f59e0b' : undefined }}
+          placeholder="素材里没读到篇名——请按课标补填"
+          onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))}
+          onBlur={() => commit('title')}
+        />
+        {suspect ? <span style={{ fontSize: 11, color: '#b45309' }}>⚠ 原文中未找到，疑似 AI 自拟</span> : null}
+      </td>
+      <td onBlurCapture={() => commit('hours')}>
+        <NumInput value={draft.hours} style={{ width: 64 }} allowDecimal onChange={(v) => setDraft((d) => ({ ...d, hours: v }))} />
+      </td>
+      <td style={{ fontSize: 11, color: '#64748b' }}>
+        {chapter._evidence?.quote
+          ? <span title={chapter._evidence.quote}>「{String(chapter._evidence.quote).slice(0, 28)}…」<br />—— {chapter._evidence.sourceKind}{low ? ' · 低置信' : ''}</span>
+          : <span style={{ color: '#b45309' }}>无出处（老师手填或 AI 未给）</span>}
+      </td>
+    </tr>
+  );
+});
+
 export default function MaterialStage({
   selectedNotebookId,
   api,
@@ -36,6 +111,41 @@ export default function MaterialStage({
   onContextConfirmed,
 }) {
   const [materials, setMaterials] = useState([]);
+  // 2026-08-07：素材库体检——开工前就告诉老师哪个阶段会缺料
+  const [libAudit, setLibAudit] = useState(null);
+  // 2026-08-07 课程骨架（老师拍板的一等产物）：确定性提取 → 看图确认 → 落库为最高锚
+  const [skeleton, setSkeleton] = useState(null);
+  const [skeletonSvg, setSkeletonSvg] = useState('');
+  const [skeletonBusy, setSkeletonBusy] = useState(false);
+  const [skeletonConfirmed, setSkeletonConfirmed] = useState('');   // 确认后的落盘路径提示
+
+  const buildSkeleton = async () => {
+    if (!selectedNotebookId || typeof api?.buildCourseSkeletonV2 !== 'function') return;
+    setSkeletonBusy(true); setSkeletonConfirmed('');
+    try {
+      const r = await api.buildCourseSkeletonV2({ notebookId: selectedNotebookId });
+      if (!r?.success) { window.alert('提取失败：' + (r?.error || '未知')); return; }
+      setSkeleton(r.data.skeleton);
+      setSkeletonSvg(r.data.svg || '');
+    } finally { setSkeletonBusy(false); }
+  };
+
+  const confirmSkeleton = async () => {
+    if (!skeleton) return;
+    const r = await api.confirmCourseSkeletonV2({ notebookId: selectedNotebookId, skeleton, svg: skeletonSvg });
+    if (!r?.success) { window.alert('确认失败：' + (r?.error || '未知')); return; }
+    // PNG 优先展示（老师双击就能看；SVG 是留给系统的源文件）
+    setSkeletonConfirmed(r.data.pngPath || r.data.svgPath || '已确认');
+  };
+  // 2026-08-08 老师反馈「骨架图不能预览」之应用内部分：36 次课的长图挤在
+  //   520px 高的小窗里只能一点点滚。加全屏放大查看。
+  const [skeletonZoom, setSkeletonZoom] = useState(false);
+  const refreshLibAudit = React.useCallback(async () => {
+    if (!selectedNotebookId || typeof api?.auditMaterialLibraryV2 !== 'function') return;
+    const r = await api.auditMaterialLibraryV2({ notebookId: selectedNotebookId });
+    if (r?.success) setLibAudit(r.data.report);
+  }, [selectedNotebookId, api]);
+  useEffect(() => { refreshLibAudit(); }, [refreshLibAudit, materials.length]);
   const [context, setContext] = useState(null);
   const [artifactId, setArtifactId] = useState(null);
   const [confirmed, setConfirmed] = useState(false);
@@ -63,64 +173,85 @@ export default function MaterialStage({
   const persistMaterials = async (next) => {
     setMaterials(next);
     if (typeof api?.saveCourseMaterialsV2 === 'function') {
-      try { await api.saveCourseMaterialsV2({ notebookId: selectedNotebookId, materials: next }); } catch (_) { /* ignore */ }
+      // 2026-08-08：保存失败必须大声说（此前静默吞掉——素材丢了下游全是 AI 瞎编，
+      //   而老师毫不知情。courseMaterials 白名单事故就是这么漏到生产的）。
+      try {
+        const r = await api.saveCourseMaterialsV2({ notebookId: selectedNotebookId, materials: next });
+        if (!r?.success) {
+          setIngestTip(`⚠ 素材没保存成功：${r?.error || '未知'}——刚上传的内容重启后会丢失，请重试`);
+        }
+      } catch (e) {
+        setIngestTip(`⚠ 素材没保存成功：${e?.message || e}——刚上传的内容重启后会丢失，请重试`);
+      }
     }
   };
 
   // ── 上传 ────────────────────────────────────────────────────────────────
-  const onPick = async (e) => {
-    const files = Array.from(e.target.files || []);
-    e.target.value = '';
-    if (!files.length) return;
+  const [ingestTip, setIngestTip] = useState('');
+  // 方案A 拖放：dragDepth 计数防止子元素 dragleave 造成高亮闪烁
+  const [dragging, setDragging] = useState(false);
+  const dragDepth = React.useRef(0);
+
+  /**
+   * runIngest — 上传的唯一收口（文件选择框、文件夹选择框、整页拖放三个入口共用）。
+   * 去重：同名且字数相同的素材不重复入池（老师"随时回来补料"会反复拖同一个文件夹）。
+   */
+  const runIngest = async (files, { skippedImages = [] } = {}) => {
+    if (!files.length && !skippedImages.length) return;
     setUploading(true);
+    setIngestTip('');
     try {
-      const added = [];
-      for (const file of files) {
-        if (file.size > 20 * 1024 * 1024) { window.alert(`「${file.name}」超过 20MB，请压缩或拆分`); continue; }
-        const ext = (file.name.split('.').pop() || '').toLowerCase();
-        let text = '';
-        try {
-          if (['txt', 'md', 'csv', 'json'].includes(ext)) {
-            text = await file.text();
-          } else {
-            const base64 = await new Promise((res, rej) => {
-              const fr = new FileReader();
-              fr.onload = () => res(String(fr.result).split(',')[1] || '');
-              fr.onerror = rej;
-              fr.readAsDataURL(file);
-            });
-            const call = ext === 'pdf' ? api?.readPdfContent
-              : ext === 'pptx' ? api?.readPptxContent
-              : ext === 'docx' ? api?.readDocxContent : null;
-            if (!call) {
-              window.alert(`不支持 .${ext}\n\n支持：.docx / .pdf / .pptx / .txt / .md\n（.doc 请先另存为 .docx）`);
-              continue;
-            }
-            const r = await call({ base64, filename: file.name, maxChars: 60000 });
-            if (!r?.success) { window.alert(`「${file.name}」解析失败：${r?.error || '未知'}`); continue; }
-            text = String(r.data?.text || '');
-          }
-        } catch (err) {
-          window.alert(`「${file.name}」读取失败：${err?.message || err}`);
-          continue;
-        }
-        if (text.trim().length < 20) {
-          window.alert(`「${file.name}」读不到文字。\n\n如果是扫描件 PDF（图片版），请改传 Word 版本。`);
-          continue;
-        }
-        const n = file.name;
-        const kind = /人才培养|培养方案/.test(n) ? '人才培养方案'
-          : /进程表|教学进程/.test(n) ? '专业教学进程表'
-          : /专业教学标准|^\d{6}/.test(n) ? '国家专业教学标准'
-          : /课程标准|课标/.test(n) ? '课程标准'
-          : /教材|目录/.test(n) ? '教材目录' : '课程标准';
-        added.push({
-          id: `m_${Date.now()}_${added.length}`,
-          fileName: n, kind, text, chars: text.length, uploadedAt: new Date().toISOString(),
-        });
+      const { added, failed } = await ingestFiles(files, api, {
+        onProgress: ({ index, total, name }) => setIngestTip(`正在读取 ${index + 1}/${total}：${name}`),
+      });
+      const seen = new Set(materials.map((m) => `${m.fileName}|${m.chars}`));
+      const fresh = added.filter((x) => !seen.has(`${x.fileName}|${x.chars}`));
+      const dupN = added.length - fresh.length;
+      if (fresh.length) await persistMaterials([...materials, ...fresh]);
+      const autoN = fresh.filter((x) => x.autoTagged).length;
+      const lines = [];
+      if (fresh.length) lines.push(`✅ 已放入素材池 ${fresh.length} 份（其中 ${autoN} 份已自动打好用途标签，可点击调整）`);
+      if (dupN) lines.push(`○ ${dupN} 份和池里已有的内容相同，跳过`);
+      if (skippedImages.length) {
+        // 拍板过的方案A（图片）：文件夹批量不做 OCR，列出名单，需要哪张单独拖那张
+        lines.push(`🖼 文件夹里的 ${skippedImages.length} 张图片未读取（批量不识图）：${skippedImages.slice(0, 4).join('、')}${skippedImages.length > 4 ? ' …' : ''}`);
+        lines.push('   需要哪张图，把那一张单独拖进来即可（单张会做文字识别）');
       }
-      if (added.length) await persistMaterials([...materials, ...added]);
+      if (failed.length) {
+        // 整批不中断：失败的逐条列出来，老师一眼知道哪几份没进来、为什么
+        lines.push(`⚠ ${failed.length} 份没能读入：`);
+        failed.slice(0, 6).forEach((f) => lines.push(`   · ${f.error}`));
+        if (failed.length > 6) lines.push(`   · …其余 ${failed.length - 6} 份`);
+      }
+      setIngestTip(lines.join(String.fromCharCode(10)));
     } finally { setUploading(false); }
+  };
+
+  const onPick = async (e) => {
+    let files = Array.from(e.target.files || []);
+    e.target.value = '';
+    // 文件夹选择框（webkitdirectory）与拖文件夹同规则：批量跳过图片
+    const skippedImages = files
+      .filter((f) => f.webkitRelativePath && IMG_EXT.includes((f.name.split('.').pop() || '').toLowerCase()))
+      .map((f) => f.name);
+    if (skippedImages.length) files = files.filter((f) => !skippedImages.includes(f.name));
+    await runIngest(files, { skippedImages });
+  };
+
+  // ── 方案A：整页都是投放区，丢到哪都进素材池 ─────────────────────────────
+  const onDragEnter = (e) => { e.preventDefault(); dragDepth.current += 1; setDragging(true); };
+  const onDragOver = (e) => { e.preventDefault(); };
+  const onDragLeave = (e) => {
+    e.preventDefault();
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setDragging(false);
+  };
+  const onDrop = async (e) => {
+    e.preventDefault();
+    dragDepth.current = 0;
+    setDragging(false);
+    const { files, skippedImages } = await expandDataTransfer(e.dataTransfer);
+    await runIngest(files, { skippedImages });
   };
 
   // ── 抽取 ────────────────────────────────────────────────────────────────
@@ -202,8 +333,28 @@ export default function MaterialStage({
   const totalChars = materials.reduce((a, b) => a + (b.chars || 0), 0);
 
   return (
-    <section className="v2-stage-layout" style={{ display: 'block' }}>
-      <div className="v2-stage-center">
+    // 方案A（老师拍板）：整个备课空间页面都是投放区——文件/文件夹丢到**任何位置**都进素材池，
+    // 课程库上会盖灰罩提示"成品区不收上传"。误投从机制上不可能发生。
+    <section
+      className="v2-stage-layout" style={{ display: 'block' }}
+      onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}
+    >
+      <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+      <div
+        className="v2-stage-center"
+        style={{
+          flex: 1, minWidth: 0,
+          ...(dragging ? { outline: '2px dashed #2563EB', outlineOffset: 4, borderRadius: 8 } : {}),
+        }}
+      >
+        {dragging ? (
+          <div style={{
+            padding: '10px 14px', marginBottom: 10, borderRadius: 8, fontSize: 13,
+            background: '#DBEAFE', border: '1px solid #93C5FD', color: '#1E40AF', fontWeight: 600,
+          }}>
+            🧺 松手即放入素材池（支持整个文件夹，自动分类打标）
+          </div>
+        ) : null}
 
         {/* 说明 */}
         <div className="v2-panel">
@@ -226,30 +377,198 @@ export default function MaterialStage({
         </div>
 
         {/* 上传 */}
+        {/* 2026-08-07 课程骨架：从素材确定性提取（零 AI），反向生成确认图。
+            老师原话拍板"课程骨架做成正式产物（含反向生成确认图）"——
+            看一张图核对篇章/次课/标题，比逐字段打勾快十倍；确认图还能直接贴进建设报告。 */}
         <div className="v2-panel">
           <div className="v2-panel-head">
-            <h3>1. 上传课程文件</h3>
-            <span className="v2-hint">{materials.length ? `已传 ${materials.length} 份 · 共 ${totalChars} 字` : '支持 .docx / .pdf / .pptx / .txt / .md'}</span>
+            <h3>🦴 课程骨架</h3>
+            <span className="v2-hint">篇章 → 次课 → 标题，一图确认；确认后是进度表的最高锚</span>
           </div>
-          <label className="v2-btn v2-btn-primary" style={{ cursor: uploading ? 'wait' : 'pointer', margin: 0 }}>
-            {uploading ? '正在解析…' : '📎 选择文件（可多选）'}
-            <input type="file" multiple accept=".docx,.pdf,.pptx,.txt,.md,.csv,.json"
-              style={{ display: 'none' }} onChange={onPick} disabled={uploading} />
-          </label>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <button className="v2-btn v2-btn-primary v2-btn-xs" onClick={buildSkeleton} disabled={skeletonBusy || !materials.length}>
+              {skeletonBusy ? '⏳ 提取中…' : '🔍 从素材提取骨架（零 AI 调用）'}
+            </button>
+            {skeleton ? (
+              <span className="v2-hint" style={{ fontSize: 12 }}>
+                来源：{skeleton.source} · {skeleton.phases.length} 篇 · {skeleton.totalLessons} 次课
+                {skeleton.totalHours ? ` · ${skeleton.totalHours} 学时` : ''}
+              </span>
+            ) : null}
+          </div>
+          {skeleton && skeleton.gaps?.length ? (
+            <div style={{ marginTop: 8, padding: '6px 10px', background: '#FFF7ED', border: '1px solid #FDBA74', borderRadius: 6, fontSize: 12, color: '#9A3412' }}>
+              {skeleton.gaps.map((g, i) => <div key={i}>⚠ {g}</div>)}
+            </div>
+          ) : null}
+          {skeletonSvg ? (
+            <>
+              {/* SVG 由本地服务确定性拼接（esc 转义过），不含任何外部输入的可执行内容 */}
+              <div style={{ marginTop: 10, border: '1px solid #E2E8F0', borderRadius: 8, overflow: 'auto', maxHeight: 520, background: '#fff' }}
+                dangerouslySetInnerHTML={{ __html: skeletonSvg }} />
+              <div style={{ display: 'flex', gap: 8, marginTop: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <button className="v2-btn v2-btn-xs" onClick={() => setSkeletonZoom(true)}>⛶ 放大查看</button>
+                <button className="v2-btn v2-btn-primary" onClick={confirmSkeleton} disabled={!!skeletonConfirmed}>
+                  {skeletonConfirmed ? '✓ 已确认' : '✅ 图没问题，确认骨架（存为 PNG 图片 + 落库）'}
+                </button>
+                <span className="v2-hint" style={{ fontSize: 12 }}>
+                  {skeletonConfirmed
+                    ? `确认图已存（双击即可查看）：${skeletonConfirmed}`
+                    : '有错就去改素材（结构表/总览），改完重新提取——骨架永远以素材为准，不在这里手改'}
+                </span>
+              </div>
+              {skeletonZoom ? (
+                <div
+                  onClick={() => setSkeletonZoom(false)}
+                  style={{
+                    position: 'fixed', inset: 0, zIndex: 99000, background: 'rgba(15,23,42,.85)',
+                    overflow: 'auto', padding: 24, cursor: 'zoom-out',
+                  }}
+                >
+                  <div style={{ position: 'sticky', top: 0, textAlign: 'right', marginBottom: 8 }}>
+                    <button className="v2-btn" onClick={() => setSkeletonZoom(false)}>✕ 关闭（或点击任意处）</button>
+                  </div>
+                  {/* 2026-08-10 老师反馈#11「不能放大看」：SVG 自带固定宽度，光加全屏遮罩
+                      图不会变大——强制 svg 撑满容器宽（92vw），真正放大 */}
+                  <style>{'#skeleton-zoom-box svg{width:100% !important;height:auto !important;}'}</style>
+                  <div id="skeleton-zoom-box"
+                    style={{ background: '#fff', borderRadius: 8, padding: 12, width: 'min(1500px, 92vw)', margin: '0 auto' }}
+                    dangerouslySetInnerHTML={{ __html: skeletonSvg }} />
+                </div>
+              ) : null}
+            </>
+          ) : null}
+        </div>
+
+        {/* 2026-08-07 素材库体检：开工前就说清"哪个阶段会缺料"。
+            老师实测踩到的正是这个——三份素材全是"定边界"类，进度表跑得准，
+            一到讲稿就 0%，因为缺的是"讲内容"类，而系统以前不会提前说。 */}
+        {libAudit ? (
+          <div className="v2-panel" style={{ background: '#F8FAFC' }}>
+            <div className="v2-panel-head">
+              <h3>📦 备课空间体检</h3>
+              <span className="v2-hint">{libAudit.total} 份 · {libAudit.totalChars} 字 · 零 AI 调用</span>
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '6px 0' }}>
+              {(libAudit.coverage || []).map((c) => (
+                <span key={c.key} title={c.hint} style={{
+                  fontSize: 12, padding: '3px 10px', borderRadius: 12,
+                  background: c.ok ? '#ECFDF5' : '#FEF2F2',
+                  border: '1px solid ' + (c.ok ? '#6EE7B7' : '#FCA5A5'),
+                  color: c.ok ? '#047857' : '#B91C1C',
+                }}>{c.ok ? '✅' : '❌'} {c.label} {c.count} 份</span>
+              ))}
+            </div>
+            <div style={{ fontSize: 12, color: '#475569', lineHeight: 1.9 }}>
+              {(libAudit.stages || []).filter((x) => !x.ready).length === 0
+                ? '✅ 所有环节的素材都齐了。'
+                : (
+                  <>
+                    <div style={{ color: '#B45309', fontWeight: 600 }}>以下环节现在缺料，跑到那一步会"没依据可写"：</div>
+                    {(libAudit.stages || []).filter((x) => !x.ready).map((x) => (
+                      <div key={x.stage}>
+                        · {STAGE_CN[x.stage] || x.stage} —— 缺
+                        {x.missing.map((k) => (PURPOSE_TAGS.find((t) => t.key === k) || {}).label || k).join(' / ')}
+                      </div>
+                    ))}
+                  </>
+                )}
+              {(libAudit.untagged || []).length ? (
+                <div style={{ marginTop: 4, color: '#B45309' }}>
+                  ⚠ {libAudit.untagged.length} 份未标注用途（系统只能按文件名猜）：{libAudit.untagged.slice(0, 3).join('、')}
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
+        <div className="v2-panel">
+          <div className="v2-panel-head">
+            <h3>🧺 素材池 · 1. 上传课程文件</h3>
+            <span className="v2-hint">{materials.length ? `已有 ${materials.length} 份 · 共 ${totalChars} 字` : '把文件或整个文件夹拖到页面任意位置即可'}</span>
+          </div>
+          {/* 2026-08-07：不设 accept。老师原话「既然上传文件可以兼容所有，为什么上传时
+              还有选一下'全文件'？」——带 accept 会把不在白名单的文件灰掉，老师得手动切
+              "所有文件"才看得见自己的资料。不认识的格式在读取时给明确错误，而不是在
+              选择时就把文件藏起来。 */}
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <label className="v2-btn v2-btn-primary" style={{ cursor: uploading ? 'wait' : 'pointer', margin: 0 }}>
+              {uploading ? '正在解析…' : '📎 选择文件（可多选）'}
+              <input type="file" multiple style={{ display: 'none' }} onChange={onPick} disabled={uploading} />
+            </label>
+            <label className="v2-btn" style={{ cursor: uploading ? 'wait' : 'pointer', margin: 0 }}>
+              {uploading ? '正在解析…' : '📁 选择整个文件夹'}
+              {/* webkitdirectory：选一个目录即递归拿到里面全部文件 */}
+              <input type="file" multiple webkitdirectory="" directory=""
+                style={{ display: 'none' }} onChange={onPick} disabled={uploading} />
+            </label>
+            <span className="v2-hint" style={{ fontSize: 12 }}>
+              把桌面上跟这门课有关的资料整个文件夹拖进来即可，系统会自动分类打标
+            </span>
+          </div>
+          {ingestTip ? (
+            <div style={{
+              marginTop: 8, padding: '8px 10px', borderRadius: 6, fontSize: 12, lineHeight: 1.8,
+              whiteSpace: 'pre-wrap',
+              background: /没能读入|⚠/.test(ingestTip) ? '#FFFBEB' : '#F0FDF4',
+              border: '1px solid ' + (/没能读入|⚠/.test(ingestTip) ? '#FDBA74' : '#6EE7B7'),
+              color: /没能读入|⚠/.test(ingestTip) ? '#9A3412' : '#065F46',
+            }}>{ingestTip}</div>
+          ) : null}
 
           {materials.length > 0 && (
             <ul style={{ margin: '10px 0 0', padding: 0, listStyle: 'none' }}>
               {materials.map((m) => (
-                <li key={m.id} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '4px 0', fontSize: 13 }}>
-                  <select value={m.kind} style={{ fontSize: 12 }}
-                    onChange={(e) => persistMaterials(materials.map((x) => (x.id === m.id ? { ...x, kind: e.target.value } : x)))}>
-                    {MATERIAL_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
-                  </select>
-                  <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={m.fileName}>
-                    {m.fileName}
-                  </span>
-                  <span className="v2-hint" style={{ fontSize: 11 }}>{KIND_HINT[m.kind] || ''} · {m.chars} 字</span>
-                  <button className="yk-mini-btn" onClick={() => persistMaterials(materials.filter((x) => x.id !== m.id))}>移除</button>
+                <li key={m.id} style={{ padding: '6px 0', fontSize: 13, borderTop: '1px dashed #E2E8F0' }}>
+                  {/* 2026-08-08 老师反馈「想随时浏览加载了哪些素材」——此前文件名一直看不见：
+                      全局 .v2-panel select { width:100% } 把类型下拉撑满整行，文件名被 flex
+                      压到 0 宽（与"整列压塌"同类病）。文件名提为行首主体，下拉限定宽。 */}
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600, color: '#1E293B' }} title={m.fileName}>
+                      📄 {m.fileName}
+                    </span>
+                    <select value={m.kind} style={{ fontSize: 12, width: 150, flexShrink: 0 }}
+                      onChange={(e) => persistMaterials(materials.map((x) => (x.id === m.id ? { ...x, kind: e.target.value } : x)))}>
+                      {MATERIAL_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
+                    </select>
+                    <span className="v2-hint" style={{ fontSize: 11, flexShrink: 0 }}>{m.chars} 字</span>
+                    <button className="yk-mini-btn" style={{ flexShrink: 0 }}
+                      onClick={() => {
+                        if (!window.confirm(`把「${m.fileName}」移出素材池？\n（只影响后续生成，已生成的产物不变）`)) return;
+                        persistMaterials(materials.filter((x) => x.id !== m.id));
+                      }}>🗑 移除</button>
+                  </div>
+                  {/* 用途标签：决定后面哪几个环节会检索这份素材。可多选。
+                      没勾的会按 kind / 文件名自动推导；推不出就留空并列进"待补标"——
+                      宁可让老师补，也不乱标（乱标会把无关素材注进讲稿，违反可溯源） */}
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4, paddingLeft: 2 }}>
+                    <span style={{ fontSize: 11, color: '#94A3B8' }}>用途：</span>
+                    {PURPOSE_TAGS.map((t) => {
+                      const on = Array.isArray(m.tags) && m.tags.includes(t.key);
+                      return (
+                        <button key={t.key} type="button" title={t.hint}
+                          onClick={() => {
+                            const cur = Array.isArray(m.tags) ? m.tags : [];
+                            const next = on ? cur.filter((x) => x !== t.key) : cur.concat(t.key);
+                            persistMaterials(materials.map((x) => (x.id === m.id ? { ...x, tags: next } : x)));
+                          }}
+                          style={{
+                            fontSize: 11, padding: '2px 8px', borderRadius: 10, cursor: 'pointer',
+                            border: on ? '1px solid #2563EB' : '1px solid #CBD5E1',
+                            background: on ? '#DBEAFE' : 'transparent',
+                            color: on ? '#1E40AF' : '#64748B',
+                          }}>
+                          {on ? '✓ ' : ''}{t.label}
+                        </button>
+                      );
+                    })}
+                    {m.autoTagged && Array.isArray(m.tags) && m.tags.length ? (
+                      <span style={{ fontSize: 11, color: '#2563EB' }}>· 系统自动标注，请核对</span>
+                    ) : null}
+                    {!(Array.isArray(m.tags) && m.tags.length) ? (
+                      <span style={{ fontSize: 11, color: '#B45309' }}>未标注 · 系统会按文件名/类型自动推导</span>
+                    ) : null}
+                  </div>
                 </li>
               ))}
             </ul>
@@ -257,9 +576,13 @@ export default function MaterialStage({
         </div>
 
         {/* 抽取 */}
+        {/* 2026-08-08：原建课弹窗的基本信息整体迁入（老师拍板删除建课模块）。
+            顺序=①上传 → ②基本信息（AI 从上传的素材回填）→ ③提取语境档案 */}
+        <BasicInfoPanel api={api} selectedNotebookId={selectedNotebookId} materials={materials} />
+
         <div className="v2-panel">
           <div className="v2-panel-head">
-            <h3>2. 提取课程语境档案</h3>
+            <h3>3. 提取课程语境档案</h3>
             <span className="v2-hint">AI 只做忠实提取，读不到的会留空让你补，不编造</span>
           </div>
           <button className="v2-btn v2-btn-primary" onClick={onExtract} disabled={busy || extracting || !materials.length}>
@@ -295,33 +618,11 @@ export default function MaterialStage({
                     <tr><th style={{ width: 60 }}>章</th><th>章节名（篇名）</th><th style={{ width: 80 }}>学时</th><th style={{ width: '32%' }}>原文出处</th></tr>
                   </thead>
                   <tbody>
-                    {(context.chapters || []).map((c, i) => {
-                      const suspect = unverifiedTitles.has(c.title);
-                      const low = c._evidence?.confidence === 'low';
-                      return (
-                        <tr key={i} style={suspect ? { background: '#fffbeb' } : undefined}>
-                          <td><input value={c.no || ''} style={{ width: 50 }} onChange={(e) => patchChapter(i, 'no', e.target.value)} /></td>
-                          <td>
-                            <input
-                              value={c.title || ''}
-                              style={{ width: '100%', border: suspect ? '1px solid #f59e0b' : undefined }}
-                              placeholder="素材里没读到篇名——请按课标补填"
-                              onChange={(e) => patchChapter(i, 'title', e.target.value)}
-                            />
-                            {suspect ? <span style={{ fontSize: 11, color: '#b45309' }}>⚠ 原文中未找到，疑似 AI 自拟</span> : null}
-                          </td>
-                          <td>
-                            <input type="number" value={c.hours ?? ''} style={{ width: 64 }}
-                              onChange={(e) => patchChapter(i, 'hours', e.target.value === '' ? null : Number(e.target.value))} />
-                          </td>
-                          <td style={{ fontSize: 11, color: '#64748b' }}>
-                            {c._evidence?.quote
-                              ? <span title={c._evidence.quote}>「{String(c._evidence.quote).slice(0, 28)}…」<br />—— {c._evidence.sourceKind}{low ? ' · 低置信' : ''}</span>
-                              : <span style={{ color: '#b45309' }}>无出处（老师手填或 AI 未给）</span>}
-                          </td>
-                        </tr>
-                      );
-                    })}
+                    {(context.chapters || []).map((c, i) => (
+                      <ChapterRow key={i} index={i} chapter={c}
+                        suspect={unverifiedTitles.has(c.title)} low={c._evidence?.confidence === 'low'}
+                        onPatch={patchChapter} />
+                    ))}
                   </tbody>
                 </table>
               )}
@@ -369,26 +670,26 @@ export default function MaterialStage({
                 <div className="v2-grid-two">
                   <div>
                     <label className="v2-label">理论学时<span className="v2-label-hint">素材未写，可留空</span></label>
-                    <input type="number" min="0" value={context.theoryHours ?? ''}
-                      onChange={(e) => patchField('theoryHours', e.target.value === '' ? null : Number(e.target.value))}
+                    <NumInput value={context.theoryHours ?? ''}
+                      onChange={(v) => patchField('theoryHours', v === '' ? null : Number(v))}
                       placeholder="留空＝由老师后续手填" />
                   </div>
                   <div>
                     <label className="v2-label">实践学时<span className="v2-label-hint">素材未写，可留空</span></label>
-                    <input type="number" min="0" value={context.practiceHours ?? ''}
-                      onChange={(e) => patchField('practiceHours', e.target.value === '' ? null : Number(e.target.value))}
+                    <NumInput value={context.practiceHours ?? ''}
+                      onChange={(v) => patchField('practiceHours', v === '' ? null : Number(v))}
                       placeholder="留空＝由老师后续手填" />
                   </div>
                   <div>
                     <label className="v2-label">及格线<span className="v2-label-hint">如 60</span></label>
-                    <input type="number" min="0" max="100" value={context.assessment?.passLine ?? ''}
-                      onChange={(e) => patchField('assessment.passLine', e.target.value === '' ? null : Number(e.target.value))}
+                    <NumInput value={context.assessment?.passLine ?? ''}
+                      onChange={(v) => patchField('assessment.passLine', v === '' ? null : Number(v))}
                       placeholder="留空" />
                   </div>
                   <div>
                     <label className="v2-label">优秀线<span className="v2-label-hint">如 85</span></label>
-                    <input type="number" min="0" max="100" value={context.assessment?.excellentLine ?? ''}
-                      onChange={(e) => patchField('assessment.excellentLine', e.target.value === '' ? null : Number(e.target.value))}
+                    <NumInput value={context.assessment?.excellentLine ?? ''}
+                      onChange={(v) => patchField('assessment.excellentLine', v === '' ? null : Number(v))}
                       placeholder="留空" />
                   </div>
                 </div>
@@ -429,6 +730,21 @@ export default function MaterialStage({
             </div>
           </>
         ) : null}
+
+      {/* 2026-08-21 本体 v2 一期：知识层（标注素材 / 术语表确认 / 课程级事实）——一次性准备，全环节共用 */}
+      <div style={{ marginTop: 12 }}>
+        <KnowledgePanel api={api} selectedNotebookId={selectedNotebookId} busy={busy} onGoNextStage={onContextConfirmed} />
+      </div>
+      </div>
+      {/* 右栏：课程库"档案柜"——各阶段确认的成品自动落进来，按磁盘实况陈列 */}
+      <div style={{ width: 320, flexShrink: 0, position: 'sticky', top: 8 }}>
+        <CourseLibraryShelf
+          api={api}
+          selectedNotebookId={selectedNotebookId}
+          dragging={dragging}
+          onImportToPool={(m) => persistMaterials([...materials, m])}
+        />
+      </div>
       </div>
     </section>
   );

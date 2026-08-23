@@ -1,4 +1,5 @@
 const fs = require('fs');
+const { writeFileSafe } = require('./write-safe');   // 2026-08-22 目标被 Word 占用时自动改名另存
 
 function toList(value) {
   return Array.isArray(value) ? value : [];
@@ -65,8 +66,7 @@ function buildPblPackMarkdown({ notebook, coursePipeline }) {
 
 function exportPblPack({ notebook, coursePipeline, outputPath }) {
   const content = buildPblPackMarkdown({ notebook, coursePipeline });
-  fs.writeFileSync(outputPath, content, 'utf8');
-  return outputPath;
+  return writeFileSafe(outputPath, content, 'utf8');
 }
 
 module.exports = {

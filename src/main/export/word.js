@@ -1,4 +1,5 @@
 const fs = require('fs');
+const { writeFileSafe } = require('./write-safe');   // 2026-08-22 目标被 Word 占用时自动改名另存
 const path = require('path');
 const {
   Document,
@@ -702,8 +703,7 @@ async function exportNotebookWord({
   });
 
   const buffer = await Packer.toBuffer(doc);
-  fs.writeFileSync(outputPath, buffer);
-  return outputPath;
+  return writeFileSafe(outputPath, buffer);
 }
 
 // ============================================================
@@ -729,8 +729,7 @@ async function exportDiscussionWord({ notebook, discussionDraft, comments, outpu
   }
   const doc = new Document({ sections: [{ children: paragraphs }] });
   const buffer = await Packer.toBuffer(doc);
-  fs.writeFileSync(outputPath, buffer);
-  return outputPath;
+  return writeFileSafe(outputPath, buffer);
 }
 
 async function exportMergedDiscussionWord({ notebook, discussionDraft, structureSlots, outputPath }) {
@@ -744,8 +743,7 @@ async function exportMergedDiscussionWord({ notebook, discussionDraft, structure
   appendMarkdownParagraphs(paragraphs, draft, slotsById);
   const doc = new Document({ sections: [{ children: paragraphs }] });
   const buffer = await Packer.toBuffer(doc);
-  fs.writeFileSync(outputPath, buffer);
-  return outputPath;
+  return writeFileSafe(outputPath, buffer);
 }
 
 // ============================================================
@@ -760,7 +758,10 @@ function buildLectureInfoTable(notebook) {
   const lm = nb.lessonMeta || {};
   const theoryH = Number(lm.theoryHours ?? nb.theoryHours) || 0;
   const practiceH = Number(lm.practiceHours ?? nb.practiceHours) || 0;
-  const totalH = Number(nb.totalHours) || (theoryH + practiceH);
+  // 2026-08-18 审计修复：「本节学时」必须是节课级数字（理论+实践）——
+  //   旧逻辑课程总学时（如 20）压过节课学时，导出头出现"本节学时 20（理论1/实践1）"式怪账。
+  //   只有完全没有节课学时数据时才落课程总学时（整门课模式）。
+  const totalH = (theoryH + practiceH) || Number(nb.totalHours) || 0;
   const fields = [
     ['课程名称', nb.name || ''],
     nb.lessonNumber || lm.lessonNumber ? ['节课', `第 ${lm.lessonNumber || nb.lessonNumber} 节 · ${lm.topic || nb.lessonTopic || ''}`] : null,
@@ -982,8 +983,7 @@ async function exportLectureWord({ notebook, lectureTitle, lectureScript, mergeR
   });
 
   const buffer = await Packer.toBuffer(doc);
-  fs.writeFileSync(outputPath, buffer);
-  return outputPath;
+  return writeFileSafe(outputPath, buffer);
 }
 
 module.exports = {

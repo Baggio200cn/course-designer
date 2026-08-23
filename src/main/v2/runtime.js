@@ -409,6 +409,21 @@ function createV2Runtime(deps = {}) {
       });
     },
 
+    // 2026-08-06：取本节已确认的教学设计，供讲稿字数校验推导预算。
+    //   不传的话校验会回落到 2200-3000 字/学时 的旧常数，而生成端已按环节时长推导
+    //   （理论课可达 12000+ 字）→ 每份理论课讲稿都会被误判"超标"。两端必须同源。
+    _designForLecture(notebookId, lessonNumber) {
+      try {
+        const { pickLatestArtifactByLesson } = require('./artifact-lesson');
+        const items = db.getArtifactsByNotebook(Number(notebookId)) || [];
+        const a = lessonNumber
+          ? pickLatestArtifactByLesson(items, 'design_doc', 'design', Number(lessonNumber))
+          : items.filter((x) => x.type === 'design_doc' && x.stage === 'design' && x.status !== 'deleted')
+              .sort((x, y) => new Date(y.updatedAt || y.createdAt) - new Date(x.updatedAt || x.createdAt))[0];
+        return a && a.content ? a.content : null;
+      } catch (_) { return null; }
+    },
+
     getLectureStageData(notebookId) {
       return respond(async () => {
         const safeNotebookId = Number(notebookId);
@@ -425,7 +440,12 @@ function createV2Runtime(deps = {}) {
         const quality = validateLectureStage(lectureData, {
           requireFinal: false,
           totalHours: effectiveHours,
-          perLessonBreakdown: lectureData.perLessonMode ? (lectureData.perLessonStats?.lessonNarrationBreakdown || []) : []
+          // 与生成端同源：字数区间由教学设计的环节时长推导
+          designContent: this._designForLecture(safeNotebookId, lectureData?.activeLessonNumber),
+          perLessonBreakdown: lectureData.perLessonMode ? (lectureData.perLessonStats?.lessonNarrationBreakdown || []) : [],
+          // 2026-08-18 审计固化：素材池全文进质检（数字锚点反编造检查的对账依据）
+          materialsText: (bundle.notebook?.courseMaterials || []).map((f) => String(f?.text || '')).join('\n'),
+          minutesPerHour: Number(bundle.notebook?.minutesPerHour) || 45,
         });
         return {
           success: true,
@@ -447,7 +467,11 @@ function createV2Runtime(deps = {}) {
           const notebook = ensureNotebookWorkspaceState(db.getNotebookById(notebookId));
           if (!notebook) throw new Error('Notebook not found');
           const normalized = normalizeLectureStagePayload(payload);
-          const quality = validateLectureStage(normalized, { requireFinal: false, totalHours: Number(notebook.totalHours) || 1 });
+          const quality = validateLectureStage(normalized, {
+            requireFinal: false,
+            totalHours: Number(notebook.totalHours) || 1,
+            designContent: this._designForLecture(notebookId, normalized?.activeLessonNumber),
+          });
           const draftsPreview = ['a', 'b', 'c']
             .map((key) => `${key}:${String(normalized.drafts[key] || '').slice(0, 16)}`)
             .join(' ');
@@ -610,8 +634,15 @@ function createV2Runtime(deps = {}) {
               lectureFinalId: finalArtifact.id
             }
           });
+          // 2026-08-08 确认即归档：成品自动写进备课空间对应阶段文件夹（失败不阻断确认，
+          //   老师可稍后手动导出；磁盘文件是单向副本，删了不影响系统内产物）。
+          try {
+            const { archiveConfirmedArtifact } = require('../services/auto-archive.service');
+            archiveConfirmedArtifact({ db, notebookId, stage: 'lecture', artifactId: finalArtifact.id })
+              .catch((e) => console.warn('[auto-archive] lecture 异步失败：' + e.message));
+          } catch (e) { console.warn('[auto-archive] lecture 触发失败：' + e.message); }
           // v4.3.3 Codex #2：新流程 lecture → quiz（不再 lecture → ppt）
-          syncWorkflowStageAvailability?.(notebookId, { preferredStage: 'quiz' });
+          syncWorkflowStageAvailability?.(notebookId, { preferredStage: 'lecture' });   // 2026-08-08 单节确认只解锁不跳转
           // v4.3.3 Codex #5：上游 lecture 改 → 下游 quiz/homework/video/report 标 dirty
           if (typeof db.markDownstreamDirty === 'function') {
             try { db.markDownstreamDirty(notebookId, 'lecture', 'lecture-confirmed'); } catch (_) {}
@@ -708,6 +739,13 @@ function createV2Runtime(deps = {}) {
           const notebook = ensureNotebookWorkspaceState(db.getNotebookById(notebookId));
           if (!notebook) throw new Error('Notebook not found');
           const normalized = normalizePptStagePayload(payload);
+          // 2026-08-08 外部参考持久化：单份存 workflowState（不随每节产物重复落盘）。
+          //   null = 本次调用没带该字段（如批量确认）→ 跳过不清空。
+          if (Array.isArray(normalized.externalReferences)) {
+            try { db.upsertWorkflowState(notebookId, { pptExternalReferences: normalized.externalReferences }); }
+            catch (e) { console.warn('[savePptStage] 参考持久化失败：' + e.message); }
+          }
+          delete normalized.externalReferences;
           const quality = validatePptStage(normalized, { requirePages: false });
 
           // 2026-05-17 v4.2.0 Bug 修复：把 lessonContext 持久化到 metadata
@@ -718,35 +756,114 @@ function createV2Runtime(deps = {}) {
           const _practiceH = Number(_lcPayload.practiceHours) || 0;
           const _totalH = Number(_lcPayload.totalHours) || (_theoryH + _practiceH);
           const _saveLessonNo = Number(_lcPayload.lessonNumber) || 0;   // 2026-06-07：按节持久化
-          const outlineArtifact = upsertStageArtifact(notebookId, {
-            refKey: 'pptOutlineId',
-            lessonNumber: _saveLessonNo,
-            type: 'ppt_outline',
-            stage: 'ppt',
-            title: _saveLessonNo > 0
-              ? `${notebook.name || '课程'}-第${_saveLessonNo}节-PPT页级框架`
-              : `${notebook.name || '课程'}-PPT页级框架`,
-            content: normalized,
-            format: 'json',
-            status: quality.reviewNeeded ? 'review_needed' : (db.getLatestArtifact(notebookId, 'ppt_outline', 'ppt') ? 'edited' : 'generated'),
-            confirmed: false,
-            previewText: normalized.pptOutline.slice(0, 120),
-            quality,
-            reviewReasons: quality.reviewReasons,
-            userInitiated,  // Phase-6 M2.2
-            // 2026-05-17 v4.2.0：节课信息持久化到 metadata（供 confirmPpt 学时验证 fallback）
-            metadata: _lcPayload && (_lcPayload.lessonNumber || _totalH > 0) ? {
-              lessonNumber: _lcPayload.lessonNumber || 0,
-              topic: _lcPayload.topic || '',
-              chapter: _lcPayload.chapter || '',
-              theoryHours: _theoryH,
-              practiceHours: _practiceH,
-              totalHours: _totalH,
-              designId: _lcPayload.designId || null,
-              lessonId: _lcPayload.lessonId || null,
-              lessonContext: _lcPayload,
-            } : undefined,
+          // 2026-08-08 反污染（与 confirmPptStage 同规则，这里是**更高频**的污染通道：
+          //   单页精修每次"保存"都把聚合全量页写进单节产物）。原始 payload 带
+          //   _lessonNumber 标签时只保留本节页，同序索引映射（normalize 洗标签但保序）。
+          if (_saveLessonNo > 0 && Array.isArray(payload.pptPages) && payload.pptPages.length) {
+            const hasTags = payload.pptPages.some((p) => Number(p && p._lessonNumber) > 0);
+            if (hasTags) {
+              const ownIdx = [];
+              payload.pptPages.forEach((p, i) => {
+                if (Number(p && p._lessonNumber) === _saveLessonNo) ownIdx.push(i);
+              });
+              // 2026-08-20 INV2 现行案：0 命中静默放行 = confirm 已堵、save 漏堵的同款边界洞
+              if (!ownIdx.length) {
+                throw new Error(`第 ${_saveLessonNo} 节没有属于本节的页面可保存（当前载入的是其他节/聚合数据）——请在②选对目标节后重试`);
+              }
+              if (ownIdx.length < payload.pptPages.length) {
+                console.log(`[v2:savePptStage] 反污染过滤：payload ${payload.pptPages.length} 页 → 第${_saveLessonNo}节 ${ownIdx.length} 页`);
+                normalized.pptPages = ownIdx.map((idx, i) => ({ ...normalized.pptPages[idx], pageNumber: i + 1 }));
+              }
+            } else if (payload.pptPages.length > 40) {
+              // 无标签 + 页数超单节上限：无法过滤的疑似聚合，先于 INV2 给可操作的报错
+              throw new Error(`第 ${_saveLessonNo} 节保存收到 ${payload.pptPages.length} 页且页面无节次标签——疑似全课聚合误写单节，已拒绝。请刷新应用后重试`);
+            }
+          }
+          // ═══ 2026-08-20 INV2 现行案根治：聚合视图保存按节拆分写回 ═══════════════
+          //   场景：批量配图在 9 节聚合视图下保存 → 旧逻辑把 112 页整包写进 refKey
+          //   指向的单节产物 → 本体 INV2 当场拦截（宪法立功）。本体铁律：ppt_outline
+          //   落库必须按节，聚合只活在内存/bundle 层——所以聚合保存拆成每节写回各自产物。
+          const _lnGroups = new Map();
+          (Array.isArray(payload.pptPages) ? payload.pptPages : []).forEach((p, i) => {
+            const ln = Number(p && p._lessonNumber) || 0;
+            if (ln > 0) {
+              if (!_lnGroups.has(ln)) _lnGroups.set(ln, []);
+              _lnGroups.get(ln).push(i);
+            }
           });
+          let outlineArtifact;
+          // size===1（页面全是同一节）同样按节写回——refKey 指针可能指向别节产物，整包写它就是污染
+          if (_saveLessonNo === 0 && _lnGroups.size >= 1) {
+            const existingByLn = new Map();
+            (db.listArtifacts({ notebookId, type: 'ppt_outline', stage: 'ppt' }) || [])
+              .filter((a) => a.status !== 'deleted' && Number(a.metadata?.lessonNumber) > 0)
+              .sort((a, b) => Number(a.id) - Number(b.id))
+              .forEach((a) => existingByLn.set(Number(a.metadata.lessonNumber), a));
+            const splitArtifacts = [];
+            for (const [ln, idxs] of [..._lnGroups.entries()].sort((a, b) => a[0] - b[0])) {
+              const ex = existingByLn.get(ln);
+              const lessonPages = idxs.map((idx, i) => ({ ...normalized.pptPages[idx], pageNumber: i + 1 }));
+              // 2026-08-20 污染回写防线：某节分组页数超单节上限 = 该节存量本身是历史污染
+              //   （聚合读侧忠实打了标签），拆分写回不能把污染再写回去——跳过该组并响亮告警，
+              //   其余健康节正常写回。老师在①重新生成该节文本即可覆盖清洗。
+              if (lessonPages.length > 40) {
+                console.error(`[v2:savePptStage] ⛔ 第${ln}节分组 ${lessonPages.length} 页超单节上限——疑似历史污染标签回写，已跳过该节（请在①重新生成第${ln}节文本覆盖清洗）`);
+                continue;
+              }
+              splitArtifacts.push(upsertStageArtifact(notebookId, {
+                refKey: '',                       // 不动 currentArtifactRefs（避免指针被最后一节劫持）
+                lessonNumber: ln,
+                type: 'ppt_outline',
+                stage: 'ppt',
+                title: `${notebook.name || '课程'}-第${ln}节-PPT页级框架`,
+                // lessonContext/metadata 保留各节现状——聚合保存只更新页面（配图路径等），不冲掉节课信息
+                content: { ...normalized, pptPages: lessonPages, lessonContext: ex?.content?.lessonContext || null },
+                format: 'json',
+                status: ex?.status || 'edited',
+                confirmed: Boolean(ex?.confirmed),   // 配图更新不降级已确认节的确认状态
+                previewText: normalized.pptOutline.slice(0, 120),
+                quality,
+                reviewReasons: quality.reviewReasons,
+                userInitiated,
+                metadata: { ...(ex?.metadata || {}), lessonNumber: ln },
+              }));
+            }
+            if (!splitArtifacts.length) {
+              throw new Error('聚合保存的所有节分组都超过单节页数上限（疑似全库污染）——请先在①重新生成各节文本后重试');
+            }
+            outlineArtifact = splitArtifacts[splitArtifacts.length - 1];
+            console.log(`[v2:savePptStage] 聚合视图按节拆分写回：${payload.pptPages.length} 页 → ${splitArtifacts.length} 节各自产物`);
+          } else {
+            outlineArtifact = upsertStageArtifact(notebookId, {
+              refKey: 'pptOutlineId',
+              lessonNumber: _saveLessonNo,
+              type: 'ppt_outline',
+              stage: 'ppt',
+              title: _saveLessonNo > 0
+                ? `${notebook.name || '课程'}-第${_saveLessonNo}节-PPT页级框架`
+                : `${notebook.name || '课程'}-PPT页级框架`,
+              content: normalized,
+              format: 'json',
+              status: quality.reviewNeeded ? 'review_needed' : (db.getLatestArtifact(notebookId, 'ppt_outline', 'ppt') ? 'edited' : 'generated'),
+              confirmed: false,
+              previewText: normalized.pptOutline.slice(0, 120),
+              quality,
+              reviewReasons: quality.reviewReasons,
+              userInitiated,  // Phase-6 M2.2
+              // 2026-05-17 v4.2.0：节课信息持久化到 metadata（供 confirmPpt 学时验证 fallback）
+              metadata: _lcPayload && (_lcPayload.lessonNumber || _totalH > 0) ? {
+                lessonNumber: _lcPayload.lessonNumber || 0,
+                topic: _lcPayload.topic || '',
+                chapter: _lcPayload.chapter || '',
+                theoryHours: _theoryH,
+                practiceHours: _practiceH,
+                totalHours: _totalH,
+                designId: _lcPayload.designId || null,
+                lessonId: _lcPayload.lessonId || null,
+                lessonContext: _lcPayload,
+              } : undefined,
+            });
+          }
           const pageArtifacts = upsertPptPageImageArtifacts(notebookId, normalized.pptPages, {
             status: 'edited',
             confirmed: false,
@@ -789,8 +906,16 @@ function createV2Runtime(deps = {}) {
           summary: userForceAccept ? '确认 PPT 阶段（用户强制接受）' : '确认 PPT 阶段'
         }, async () => {
           const notebook = ensureNotebookWorkspaceState(db.getNotebookById(notebookId));
-          if (!notebook) throw new Error('Notebook not found');
+          // 2026-08-10（老师实测「确认 PPT 阶段失败：Notebook not found」）：报错必须带上下文
+          //   ——裸 not found 没法排障；带上收到的 id 一眼看出是"陈旧 id"还是"库读不到"
+          if (!notebook) throw new Error(`Notebook not found（收到 notebookId=${payload.notebookId}，请切换课程后重试；若反复出现请反馈）`);
           const normalized = normalizePptStagePayload(payload);
+          // 2026-08-08 外部参考持久化（与 save 同规则），产物内容不重复携带
+          if (Array.isArray(normalized.externalReferences)) {
+            try { db.upsertWorkflowState(notebookId, { pptExternalReferences: normalized.externalReferences }); }
+            catch (e) { console.warn('[confirmPptStage] 参考持久化失败：' + e.message); }
+          }
+          delete normalized.externalReferences;
           // 2026-05-16 v4.1.4 真 P2 修复：PPT 阶段已经按 per-lesson 模式生成（3-4 学时单节课）
           //   但 confirm 校验仍用 notebook.totalHours = 36 → 误判"页数严重不足"
           //   修法：优先用 payload 里的 lessonContext.totalHours（节课学时）
@@ -822,6 +947,59 @@ function createV2Runtime(deps = {}) {
             const designId = session?.activeDesignArtifactId;
             const designArt = designId && typeof db.getArtifactById === 'function' ? db.getArtifactById(designId) : null;
             confirmLessonNumber = Number(designArt?.metadata?.lessonNumber) || 0;
+          }
+          // ══════════════════════════════════════════════════════════════════
+          // 2026-08-08 反污染收口（老师实测事故）：聚合视图下点「确认/导出」时，
+          //   payload.pptPages 是**全课程聚合数组**（bundle 逐页带 _lessonNumber 标签），
+          //   不过滤就整个写进"当前节"的产物——老师的第 3 节因此变成 89 页，
+          //   再聚合导出成 163 页巨型 PPT、配图"看起来全丢"。
+          //   规则：确认目标是某一节 && 页面带节次标签 → 只保留本节的页。
+          //   （批量路径传的是刚生成的裸页无标签，不受影响；旧整门课模式无标签，同样放行）
+          // ══════════════════════════════════════════════════════════════════
+          //   注意：normalizePptPage 是白名单重建、会洗掉 _lessonNumber 标签，
+          //   所以按**原始 payload** 的标签做同序索引映射（normalize 是 map，保序保长）。
+          if (confirmLessonNumber > 0 && Array.isArray(payload.pptPages) && payload.pptPages.length) {
+            const hasTags = payload.pptPages.some((p) => Number(p && p._lessonNumber) > 0);
+            if (hasTags) {
+              const ownIdx = [];
+              payload.pptPages.forEach((p, i) => {
+                if (Number(p && p._lessonNumber) === confirmLessonNumber) ownIdx.push(i);
+              });
+              // ══ 2026-08-14 边界洞封堵（老师实测事故：第5/7节 65→130→260 页滚雪球）══
+              //   旧条件 `ownIdx.length && …` 在**命中 0 页**时静默放行——老师被自动跳进
+              //   未生成课件的空节后点确认，全课聚合整包写进该空节并逐次翻倍。
+              //   0 命中 = 这节根本没有可确认的内容，必须拒绝，绝不静默写入。
+              if (ownIdx.length === 0) {
+                throw new Error(`第 ${confirmLessonNumber} 节没有属于本节的页面可确认（当前载入的是其他节的聚合数据）。`
+                  + `若该节还没生成课件，请先到「①备料与批量」生成；`
+                  + `若你想确认的是别的节，请在「②选目标节」切回后再点确认。`);
+              }
+              if (ownIdx.length < payload.pptPages.length) {
+                console.log(`[v2:confirmPptStage] 反污染过滤：payload ${payload.pptPages.length} 页 → 第${confirmLessonNumber}节 ${ownIdx.length} 页`);
+                // 页号重排回 1..N（聚合序号如 56-66 不该进单节产物）；id/pageKey 保持稳定，配图回贴不受影响
+                normalized.pptPages = ownIdx.map((idx, i) => ({ ...normalized.pptPages[idx], pageNumber: i + 1 }));
+              }
+            }
+          }
+          // ══════════════════════════════════════════════════════════════════
+          // 2026-08-10 Sprint C11（审计 L-1）：统一自愈带——确定性可修复的缺陷在
+          //   门禁**之前**修复，且所有确认路径（单节/批量/导出前自动确认）共用这
+          //   一个收口点。此前导出链路自愈、批量链路判死的"双标"（第3节连败事故）
+          //   从机制上绝育：AI 偶发漏写 imagePrompt → 这里确定性补写，不再靠上游各自兜。
+          // ══════════════════════════════════════════════════════════════════
+          if (typeof ensurePptImagePromptForPage === 'function' && Array.isArray(normalized.pptPages)) {
+            let repaired = 0;
+            normalized.pptPages = normalized.pptPages.map((p) => {
+              if (!p || !p.needImage || String(p.imagePrompt || '').trim().length >= 15) return p;
+              repaired += 1;
+              return ensurePptImagePromptForPage(p, {
+                courseName: notebook.name || '课程',
+                template: PPT_TEMPLATE_PRESETS[normalized.templateKey] || PPT_TEMPLATE_PRESETS.pro_minimalist,
+                imageAspect: p.imageAspect || '16:9',
+                imageQuality: p.imageQuality || normalized.imageQuality || 'medium',
+              });
+            });
+            if (repaired) console.log(`[v2:confirmPptStage] 自愈带：确定性补写 ${repaired} 页缺失的插图提示词（门禁前修复）`);
           }
           const validationTotalHours = lessonHours > 0
             ? lessonHours
@@ -870,6 +1048,8 @@ function createV2Runtime(deps = {}) {
           const pageArtifacts = upsertPptPageImageArtifacts(notebookId, normalized.pptPages, {
             status: 'confirmed',
             confirmed: true,
+            // 2026-08-08 节次透传：确认路径此前不带节次，会把生成时写好的节次抹掉（跨节串图根因之一）
+            lessonNumber: confirmLessonNumber,
             parentArtifactId: outlineArtifact.id,
             sourceArtifactIds: [outlineArtifact.id]
           });
@@ -879,7 +1059,13 @@ function createV2Runtime(deps = {}) {
             }
           });
           // v4.3.3 Codex #2：新流程 ppt → lecture（不再 ppt → video）
-          syncWorkflowStageAvailability?.(notebookId, { preferredStage: 'lecture' });
+          syncWorkflowStageAvailability?.(notebookId, { preferredStage: 'ppt' });   // 2026-08-08 单节确认只解锁不跳转
+          // 2026-08-08 确认即归档：课件成品自动写进 03-教学课件（失败不阻断确认）
+          try {
+            const { archiveConfirmedArtifact } = require('../services/auto-archive.service');
+            archiveConfirmedArtifact({ db, notebookId, stage: 'ppt', artifactId: outlineArtifact.id })
+              .catch((e) => console.warn('[auto-archive] ppt 异步失败：' + e.message));
+          } catch (e) { console.warn('[auto-archive] ppt 触发失败：' + e.message); }
           // v4.3.3 Codex #5：上游 ppt 改 → 下游 lecture/quiz/homework/video/report 全标 dirty
           if (typeof db.markDownstreamDirty === 'function') {
             try { db.markDownstreamDirty(notebookId, 'ppt', 'ppt-confirmed'); } catch (_) {}
@@ -943,6 +1129,45 @@ function createV2Runtime(deps = {}) {
             });
           }
           const taskId = getPptPageTaskId(notebookId, page.id);
+
+          let referenceImage = null;
+          // 2026-08-11 参考回执：本次生成到底用了哪张参考（page/global/none），随返回值给前端
+          let referenceUsed = { scope: 'none', name: '' };
+          // 2026-08-14 内容泄漏硬开关：老师勾选"本页不用参考图"→ 彻底不带 image 参数
+          //   （风格文字指令仍生效）——文字隔离指令是概率性的，机制开关是确定性的
+          if (page.disableRefImage) {
+            console.log('[image-gen] 本页已禁用参考图（老师勾选，防内容泄漏）——纯文生图+风格文字');
+          } else try {
+            const fsRef = require('fs');
+            const pathRef = require('path');
+            // 2026-08-11 方案A（老师拍板）：页级参考图优先——只影响本页；无页级才回落全局
+            const pageRefPath = String(page.referenceImagePath || '').trim();
+            if (pageRefPath && fsRef.existsSync(pageRefPath)) {
+              referenceImage = { filePath: pageRefPath };
+              referenceUsed = { scope: 'page', name: String(page.referenceImageName || pathRef.basename(pageRefPath)) };
+              console.log('[image-gen] 本页参考图启用（优先于整门课参考）：' + pageRefPath);
+            } else {
+              if (pageRefPath) console.warn('[image-gen] 本页参考图路径存在但文件缺失，回落全局参考：' + pageRefPath);
+              const wfState = typeof db.getWorkflowState === 'function' ? db.getWorkflowState(notebookId) : null;
+              const extRefs = Array.isArray(wfState?.pptExternalReferences) ? wfState.pptExternalReferences : [];
+              const styleRef = extRefs.find((r) => r && r.purpose === 'imageStyle' && r.confirmed && r.imageFilePath);
+              if (styleRef && fsRef.existsSync(styleRef.imageFilePath)) {
+                referenceImage = { filePath: styleRef.imageFilePath };
+                referenceUsed = { scope: 'global', name: String(styleRef.fileName || styleRef.name || pathRef.basename(styleRef.imageFilePath)) };
+                console.log('[image-gen] 整门课参考图模仿已启用：' + styleRef.imageFilePath);
+              } else if (extRefs.some((r) => r && r.purpose === 'imageStyle' && r.confirmed)) {
+                console.log('[image-gen] 配图风格参考已确认但无落盘原件（旧参考请重新上传或重新确认一次），本次仅文字风格指令生效');
+              }
+            }
+          } catch (refErr) { console.warn('[image-gen] 参考图解析失败(不阻断)：' + refErr.message); }
+
+          // 2026-08-11 文图双注入：页级参考启用时，风格文字指令换成**页级参考的解读**——
+          //   否则全局参考的文字指令（如"朋克涂鸦"）会和页级参考图（如"白底手绘"）打架。
+          //   页级无解读文字时传空：纯图参考，不让全局文字污染。
+          const effectiveImageStyle = referenceUsed.scope === 'page'
+            ? String(page.referenceImageDirective || '').trim()
+            : String(payload.globalImageStyle || '').trim();
+
           const promptLocked = buildPptLockedPrompt({
             courseName,
             page,
@@ -950,9 +1175,12 @@ function createV2Runtime(deps = {}) {
             aspect: page.imageAspect || '16:9',
             quality: page.imageQuality || 'low',
             customRequirements: String(page.imagePrompt || '').trim(),
-            // 2026-06：配图借鉴——老师确认的「配图风格参考」directive 整门课统一注入
-            globalImageStyle: String(payload.globalImageStyle || '').trim()
+            // 2026-06：配图借鉴 directive 注入（2026-08-11 起页级参考优先替换）
+            globalImageStyle: effectiveImageStyle
           });
+          // 2026-08-10 图生图（老师批准）：老师确认的「配图风格参考」若已落盘原件，
+          //   直接作为 seedream 参考图传入（比文字转述的风格指令保真得多）。
+          //   服务端单一卡点：单页/批量/pipeline 所有路径自动生效，无需各自传参。
           const variantHints = [
             '【候选A】构图变体：左侧主体 + 右侧留白。',
             '【候选B】构图变体：中轴平衡 + 前景元素聚焦。',
@@ -962,7 +1190,14 @@ function createV2Runtime(deps = {}) {
           const failed = [];
 
           // 吕老师视频0506 根治：内容图（有结构化 diagram 数据）→ 代码渲染清晰中文，跳过文生图（seedream）
-          if (isContentDiagram(page.diagram) && typeof imageGeneratorService.renderDiagram === 'function') {
+          // 2026-08-10 例外（老师反馈「表格页编辑提示词却生成不出新配图」）：单页按钮显式带
+          //   respectImagePrompt 且老师框里有提示词 → 尊重老师意图走文生图。批量路径无此标志，防线不动。
+          const teacherWantsT2i = payload.respectImagePrompt === true
+            && Boolean(String((payload.page || {}).imagePrompt || '').trim());
+          if (teacherWantsT2i && isContentDiagram(page.diagram)) {
+            console.log('[image-gen] 本页为内容图（diagram），但老师手写了图片提示词——按老师意图走文生图');
+          }
+          if (!teacherWantsT2i && isContentDiagram(page.diagram) && typeof imageGeneratorService.renderDiagram === 'function') {
             try {
               const rendered = await imageGeneratorService.renderDiagram({
                 diagram: page.diagram, renderHtmlToPngBuffer, notebookId, taskId, sceneType: 'ppt'
@@ -989,7 +1224,8 @@ function createV2Runtime(deps = {}) {
                 sceneType: 'generic',
                 notebookId,
                 taskId,
-                size: payload.size || '2560x1440'
+                size: payload.size || '2560x1440',
+                referenceImage   // 2026-08-10 图生图：无参考时为 null，服务层自动忽略
               });
               const version = imageVersionService.createImageVersion(generated.taskId, generated.promptFinal, {
                 model: generated.model,
@@ -1053,7 +1289,14 @@ function createV2Runtime(deps = {}) {
             } catch (e) { console.warn('[v2:ppt抠图] 异常(用原图)：', e.message); }
           }
           const outlineArtifact = resolveArtifactByRefOrLatest(notebookId, 'pptOutlineId', 'ppt_outline', 'ppt');
-          const existing = findPptPageImageArtifact(notebookId, page.id);
+          // 2026-08-08 节次前置解析：existing 查找也要带节次——否则给第2节配图会
+          //   按 pageId 找到并**覆盖**第1节的同号图（页 id 每节都从 ppt-page-1 起）
+          const imgLessonNumber = Number(payload?.lessonNumber)
+            || Number(payload?.page?._lessonNumber)
+            || Number(payload?.page?.lessonNumber)
+            || Number(outlineArtifact?.metadata?.lessonNumber)
+            || 0;
+          const existing = findPptPageImageArtifact(notebookId, page.id, imgLessonNumber);
           const imageArtifactPatch = {
             notebookId,
             type: 'ppt_page_image',
@@ -1063,14 +1306,8 @@ function createV2Runtime(deps = {}) {
               pageId: page.id,
               pageNumber: page.pageNumber,
               // 2026-06-10 修配图断链：存节次（页 id 跨节会撞，读侧靠 节次+页号 回贴）。
-              //   优先读前端透传的原始 payload（page._lessonNumber 是 buildPptStageBundle 打的可靠节次标签）；
-              //   normalize 后的 page 会被剥掉 _lessonNumber，故这里读 payload.page；
-              //   outlineArtifact 用的是"latest"解析，跨节不可靠，放最后兜底。
-              lessonNumber: Number(payload?.lessonNumber)
-                || Number(payload?.page?._lessonNumber)
-                || Number(payload?.page?.lessonNumber)
-                || Number(outlineArtifact?.metadata?.lessonNumber)
-                || 0,
+              //   2026-08-08：解析已前置为 imgLessonNumber（existing 查找也要用同一节次）
+              lessonNumber: imgLessonNumber,
               title: page.title || '',
               summary: page.summary || '',
               imagePrompt: page.imagePrompt || '',
@@ -1116,7 +1353,9 @@ function createV2Runtime(deps = {}) {
                 versions: imageVersionService.listImageVersions(taskId),
                 failed,
                 taskId,
-                artifact
+                artifact,
+                // 2026-08-11 参考回执：'page'=本页参考 / 'global'=整门课参考 / 'none'=无参考纯文生图
+                referenceUsed
               }
             }
           };

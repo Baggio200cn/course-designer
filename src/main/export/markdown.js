@@ -1,4 +1,5 @@
 const fs = require('fs');
+const { writeFileSafe } = require('./write-safe');   // 2026-08-22 目标被 Word 占用时自动改名另存
 
 const toList = (arr) => (Array.isArray(arr) ? arr : []);
 
@@ -78,15 +79,13 @@ function exportFrameworkMarkdown({
   outputPath
 }) {
   const markdown = buildFrameworkMarkdown({ notebook, framework, modules, schedule });
-  fs.writeFileSync(outputPath, markdown, 'utf8');
-  return outputPath;
+  return writeFileSafe(outputPath, markdown, 'utf8');
 }
 
 function exportDiscussionMarkdown({ discussionDraft, structureSlots, outputPath }) {
   const merged = mergeDiscussionWithInfographics(discussionDraft, structureSlots);
   const resolved = resolveDiscussionMarkdown(merged, structureSlots);
-  fs.writeFileSync(outputPath, resolved, 'utf8');
-  return outputPath;
+  return writeFileSafe(outputPath, resolved, 'utf8');
 }
 
 function mergeDiscussionWithInfographics(discussionDraft, structureSlots = []) {

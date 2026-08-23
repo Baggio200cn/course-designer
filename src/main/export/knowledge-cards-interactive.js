@@ -19,6 +19,7 @@
  */
 
 const fs = require('fs');
+const { writeFileSafe } = require('./write-safe');
 const path = require('path');
 
 /** HTML 转义 */
@@ -655,10 +656,10 @@ function exportInteractiveKnowledgeCards({ notebook, modules, outputPath }) {
   const html = buildInteractiveHtml({ notebook, modules });
   const dir = path.dirname(outputPath);
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(outputPath, html, 'utf8');
+  const writtenPath = writeFileSafe(outputPath, html, 'utf8');   // 2026-08-22 目标被占用时自动改名另存
 
-  console.log(`[interactive-cards] 导出完成：${outputPath}（${modules.length} 模块，${(html.length / 1024).toFixed(1)} KB）`);
-  return outputPath;
+  console.log(`[interactive-cards] 导出完成：${writtenPath}（${modules.length} 模块，${(html.length / 1024).toFixed(1)} KB）`);
+  return writtenPath;
 }
 
 // ─── 自检函数 ────────────────────────────────────────

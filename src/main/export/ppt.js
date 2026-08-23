@@ -1,4 +1,5 @@
 const fs = require('fs');
+const { withLockFallback } = require('./write-safe');
 const PptxGenJS = require('pptxgenjs');
 
 // 2026-05-16 v4.1.4 Phase 2：AI 自主排版 layout 分发
@@ -148,7 +149,9 @@ function uniqueTexts(items, max = 4) {
 function polishSummary(summary, fallback = '') {
   const text = truncateText(summary, 86);
   if (text) return text;
-  return truncateText(fallback || '本页围绕课堂目标进行结构化讲解。', 86);
+  // 2026-08-20 九节审计靶2：通用空话兜底删除（"本页围绕课堂目标进行结构化讲解"曾出现在
+  //   20页/9节）——summary 缺失就留空（缺内容显性化，复核层会报），绝不填零信息量废话。
+  return truncateText(fallback, 86);
 }
 
 function analyzePageCrowding(page) {
@@ -173,11 +176,13 @@ function analyzePageCrowding(page) {
     score += 3;
     reasons.push('too-many-points');
   }
-  if (pointChars > 112) {
+  // 2026-08-10 C15 契约对齐：keyContent 从"≤30 字短语"改为"25-60 字叙事句"，
+  //   拥挤度阈值同步放大，否则每页都被误判 crowded 走降级版式
+  if (pointChars > 240) {
     score += 2;
     reasons.push('points-too-dense');
   }
-  if (longestPoint > 30) {
+  if (longestPoint > 70) {
     score += 1;
     reasons.push('point-too-long');
   }
@@ -198,14 +203,15 @@ function analyzePageCrowding(page) {
 function compactPageForSlide(page, options = {}) {
   const maxSummary = Number(options.maxSummary) || 72;
   const maxPoints = Number(options.maxPoints) || 4;
-  const maxPointLen = Number(options.maxPointLen) || 30;
+  const maxPointLen = Number(options.maxPointLen) || 70;   // C15：叙事句 25-60 字 + 缓冲
   const points = uniqueTexts(page.keyContent, 8)
     .map((item) => truncateText(item, maxPointLen))
     .slice(0, maxPoints);
   return {
     ...page,
     summary: truncateText(page.summary, maxSummary),
-    keyContent: points.length ? points : [truncateText('围绕课堂目标组织内容讲解。', maxPointLen)]
+    // 2026-08-20 靶2：空话兜底第二处副本同步绝育（同名兜底句两处定义，断言抓到）
+    keyContent: points.length ? points : [truncateText(page.subtitle || page.narrativeGoal || page.title, maxPointLen)].filter(Boolean)
   };
 }
 
@@ -502,8 +508,10 @@ function polishPageList(pages) {
       ...page,
       title: titleSafe(page.title, page.pageType === '封面' ? 22 : 34),
       subtitle: truncateText(page.subtitle, 42),
-      summary: polishSummary(page.summary, page.narrativeGoal || page.subtitle),
-      keyContent: points.length ? points : ['围绕课堂目标组织内容讲解。']
+      // 2026-08-11 复读根治：fallback 链去掉 subtitle（页头已画过它，正文再兜底=复读）
+      summary: polishSummary(page.summary, page.narrativeGoal),
+      // 同上：keyContent 空时用页面自己的真实信息（副题/叙事目标/标题），不填通用空话
+      keyContent: points.length ? points : [truncateText(page.subtitle || page.narrativeGoal || page.title, 70)].filter(Boolean)
     };
   });
 }
@@ -514,12 +522,13 @@ function splitDensePages(pages) {
     const canSplit = ['模块页', '内容页', '课程导入'].includes(page.pageType);
     const points = uniqueTexts(page.keyContent, 8);
     const crowding = analyzePageCrowding({ ...page, keyContent: points });
-    const mustSplit = canSplit && (points.length > 4 || crowding.severe || crowding.pointChars > 126);
+    // C15 契约对齐：4 条 × 60 字叙事句 ≈ 240 字是正常密度，拆页阈值随之放大（原 126 会让每页都拆）
+    const mustSplit = canSplit && (points.length > 4 || crowding.severe || crowding.pointChars > 280);
 
     if (!mustSplit) {
       const compacted = compactPageForSlide({ ...page, keyContent: points }, crowding.crowded
-        ? { maxSummary: 66, maxPoints: 4, maxPointLen: 28 }
-        : { maxSummary: 74, maxPoints: 4, maxPointLen: 32 });
+        ? { maxSummary: 66, maxPoints: 4, maxPointLen: 70 }
+        : { maxSummary: 74, maxPoints: 4, maxPointLen: 70 });
       expanded.push({
         ...compacted,
         crowding
@@ -535,7 +544,7 @@ function splitDensePages(pages) {
       keyContent: compactPageForSlide({
         ...page,
         keyContent: firstPoints.length ? firstPoints : points.slice(0, 3)
-      }, { maxSummary: 62, maxPoints: 4, maxPointLen: 28 }).keyContent,
+      }, { maxSummary: 62, maxPoints: 4, maxPointLen: 70 }).keyContent,
       summary: truncateText(page.summary, 62),
       crowding
     });
@@ -546,11 +555,11 @@ function splitDensePages(pages) {
         pageType: '内容页',
         title: `${titleSafe(page.title.replace(/（\d+\/\d+）$/, ''), 26)}（续）`,
         subtitle: truncateText(page.subtitle || page.summary, 32),
-        summary: polishSummary(page.narrativeGoal || page.summary, page.subtitle),
+        summary: polishSummary(page.narrativeGoal || page.summary, ''),   // 2026-08-11 复读根治：不再兜底 subtitle
         keyContent: compactPageForSlide({
           ...page,
           keyContent: secondPoints
-        }, { maxSummary: 56, maxPoints: 4, maxPointLen: 28 }).keyContent,
+        }, { maxSummary: 56, maxPoints: 4, maxPointLen: 70 }).keyContent,
         crowding: analyzePageCrowding({
           ...page,
           summary: truncateText(page.summary, 56),
@@ -772,11 +781,22 @@ function addFullBleedContent(slide, style, rawPoints, pageType) {
   );
   if (!validPts.length) return;
 
-  // 底部半透明面板
+  // 底部半透明面板（2026-08-11 方案A：单块实底改三条阶梯透明度模拟渐变——
+  //   pptxgenjs 不支持真渐变，阶梯带让配图从覆层顶部自然透出，不再"一刀切黑"）
   slide.addShape('rect', {
-    x: 0, y: PANEL_Y, w: SLIDE.w, h: PANEL_H,
+    x: 0, y: PANEL_Y, w: SLIDE.w, h: 0.5,
     line: { pt: 0 },
-    fill: { color: '050505', transparency: 35 }
+    fill: { color: '050505', transparency: 72 }
+  });
+  slide.addShape('rect', {
+    x: 0, y: PANEL_Y + 0.5, w: SLIDE.w, h: 0.5,
+    line: { pt: 0 },
+    fill: { color: '050505', transparency: 52 }
+  });
+  slide.addShape('rect', {
+    x: 0, y: PANEL_Y + 1.0, w: SLIDE.w, h: PANEL_H - 1.0,
+    line: { pt: 0 },
+    fill: { color: '050505', transparency: 38 }
   });
   // 顶部强调分隔线
   slide.addShape('rect', {
@@ -813,10 +833,11 @@ function addFullBleedContent(slide, style, rawPoints, pageType) {
       fontSize: 12, fontFace: style.titleFont, bold: true,
       color: 'FFFFFF', align: 'center', valign: 'mid'
     }));
-    // 要点文字
-    slide.addText(truncateText(point, 34), withTextBoxDefaults(style, {
-      x: px + 0.44, y: py, w: colW - 0.58, h: 0.48,
-      fontSize: 15.5, fontFace: style.bodyFont,
+    // 要点文字（C15：叙事句可到 60 字，长句降字号 + 加高文本框换两行，不再截成半句）
+    const longPt = String(point).length > 34;
+    slide.addText(truncateText(point, 70), withTextBoxDefaults(style, {
+      x: px + 0.44, y: py, w: colW - 0.58, h: longPt ? 0.8 : 0.48,
+      fontSize: longPt ? 12.5 : 15.5, fontFace: style.bodyFont,
       color: 'FFFFFF', valign: 'mid'
     }));
   });
@@ -935,16 +956,20 @@ function addModuleCardSection(slide, style, page, x, y, w, h) {
     color: style.accent,
     bold: true
   }));
-  slide.addText(polishSummary(page.summary, page.subtitle), withTextBoxDefaults(style, {
-    x: x + 0.18,
-    y: y + 0.42,
-    w: w - 0.35,
-    h: 0.54,
-    fontSize: 15.5,
-    fontFace: style.bodyFont,
-    color: style.title,
-    valign: 'top'
-  }));
+  // 2026-08-11 复读根治：summary 无实质增量（被清洗成空）时不画这行，也不再兜底 subtitle
+  const moduleCardLead = truncateText(page.summary, 86);
+  if (moduleCardLead) {
+    slide.addText(moduleCardLead, withTextBoxDefaults(style, {
+      x: x + 0.18,
+      y: y + 0.42,
+      w: w - 0.35,
+      h: 0.54,
+      fontSize: 15.5,
+      fontFace: style.bodyFont,
+      color: style.title,
+      valign: 'top'
+    }));
+  }
 
   const cardPoints = uniqueTexts(page.keyContent, 4);
   cardPoints.forEach((point, idx) => {
@@ -1137,17 +1162,22 @@ function addRouteSlide(slide, style, page, pages) {
     ? fromPages
     : fromKeyContent;
 
-  slide.addText(truncateText(page.summary || '按学习路径推进课堂任务，由浅入深完成阶段成果。', 72), withTextBoxDefaults(style, {
-    x: 0.92,
-    y: 1.5,
-    w: 11.2,
-    h: 0.6,
-    fontSize: 17,
-    fontFace: style.titleFont,
-    color: style.title,
-    bold: true,
-    valign: 'top'
-  }));
+  // 2026-08-11 复读根治（老师截图现场就是本行）：summary 曾被上游兜底灌成 subtitle →
+  //   页头一遍、这里加粗再一遍。清洗后 summary 无增量为空——空就不画，也不画通用空话。
+  const routeLead = truncateText(page.summary, 72);
+  if (routeLead) {
+    slide.addText(routeLead, withTextBoxDefaults(style, {
+      x: 0.92,
+      y: 1.5,
+      w: 11.2,
+      h: 0.6,
+      fontSize: 17,
+      fontFace: style.titleFont,
+      color: style.title,
+      bold: true,
+      valign: 'top'
+    }));
+  }
 
   items.forEach((item, index) => {
     const cols = items.length > 4 ? 2 : 2;
@@ -1228,8 +1258,8 @@ function addCompareSection(slide, style, page, x, y, w, h) {
   const points = uniqueTexts(page.keyContent, 4);
   const leftTitle = points[0] || '关键概念';
   const rightTitle = points[1] || '课堂任务';
-  const leftDesc = truncateText(points[2] || page.summary || '围绕主题建立理解框架。', 44);
-  const rightDesc = truncateText(points[3] || page.narrativeGoal || '将方法转化为可执行步骤。', 44);
+  const leftDesc = truncateText(points[2] || page.summary || '围绕主题建立理解框架。', 70);
+  const rightDesc = truncateText(points[3] || page.narrativeGoal || '将方法转化为可执行步骤。', 70);
 
   slide.addShape('line', {
     x: x + w / 2,
@@ -1391,7 +1421,10 @@ function addLectureSlides(pptx, pages, modules, style, lectureSections = [], qua
   const mainAccent = String(opts.mainAccentColor || style.accent || '2E86DE').replace(/^#/, '');
   const totalPages = pages.length;
 
-  pages.forEach((page, idx) => {
+  pages.forEach((rawPage, idx) => {
+    // 2026-08-11 复读根治（单一卡点）：summary 与 subtitle 同句/互为包含 → 清空 summary，
+    //   页头画 subtitle、正文只画有增量的 lead，同一句话不再出现两次
+    const page = require('../../shared/v2-stage-helpers').dedupePageLead(rawPage);
     if (page.pageType === '封面') return;
     const slide = pptx.addSlide();
 
@@ -1606,10 +1639,11 @@ async function exportCoursePpt({
   // 2026-05-16 v4.1.4 Phase 2：透传 mainAccentColor 到 layout dispatcher
   addLectureSlides(pptx, pageList, moduleList, style, lectureSections, qualityCollector, { mainAccentColor });
 
-  await pptx.writeFile({ fileName: outputPath });
+  // 2026-08-22 目标 pptx 正被 PowerPoint 打开时（EBUSY）自动改名另存，不再报错
+  const writtenPath = await withLockFallback(outputPath, (p) => pptx.writeFile({ fileName: p }));
   // 质量报告不写入磁盘：避免在老师的导出目录（如桌面）创建额外文件夹
   // 如需调试，可注释下方并配合 app.getPath('userData') 使用内部路径
-  return outputPath;
+  return writtenPath;
 }
 
 module.exports = {

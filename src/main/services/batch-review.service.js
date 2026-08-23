@@ -27,6 +27,7 @@ const STAGE_TYPE = {
   lecture: 'lecture_final',
   quiz: 'quiz_set',
   homework: 'homework_set',
+  video: 'video_prompt',   // 2026-08-21 第3批：微课接入批量复核
 };
 
 const num = (x) => { const n = Number(x); return Number.isFinite(n) ? n : 0; };
@@ -111,10 +112,360 @@ function reviewDesignLesson(design, scheduleRow) {
 }
 
 /**
+ * 本体 v2 一期（2026-08-21 老师拍板 6：全部先"提醒"不拦）：课程级事实一致性（INV8）+ 术语统一（INV13），info 级。
+ *   - 平台名：产物里出现的平台名 ≠ courseFacts.platform → 提示
+ *   - 考核权重：产物里出现"X% "且不在 courseFacts 权重集合 → 提示（只在老师已确定考核框架时查）
+ *   - 术语：产物里出现术语表别名（非正式名）→ 提示归一
+ */
+function courseFactsChecks(text, notebook, where) {
+  const out = [];
+  const s = String(text || '');
+  const facts = notebook?.courseFacts;
+  const PLATFORMS = ['学习通', '职教云', '智慧职教', '超星', '雨课堂', '课程实训平台', '云班课', '钉钉', '企业微信'];
+  if (facts?.platform) {
+    const others = PLATFORMS.filter((p) => p !== facts.platform && s.includes(p));
+    if (others.length) out.push({ level: 'info', code: 'INV8-platform', where, detail: `平台名「${others.join('、')}」与课程级事实「${facts.platform}」不一致（提示级）`, fixable: false });
+  }
+  const comps = facts?.assessment?.components || [];
+  const weights = new Set(comps.map((c) => String(c.weight)).filter((w) => w && w !== 'null' && w !== 'undefined'));
+  if (weights.size) {
+    // "100%"是总权重合计口径，不算框架外（副本库冒烟抓到的误报）
+    const found = [...new Set([...s.matchAll(/(\d{1,3})\s*%/g)].map((m) => m[1]))].filter((w) => !weights.has(w) && Number(w) < 100 && Number(w) >= 5);
+    if (found.length) out.push({ level: 'info', code: 'INV8-assessment', where, detail: `出现课程级考核框架之外的百分比 ${found.map((w) => w + '%').join('、')}（提示级；框架权重：${[...weights].join('/')}）`, fixable: false });
+  }
+  // 2026-08-22 三期：课程级事实已确认但考核框架为空时，产物里却出现"考核/评价 + 百分比" → 提示（10 节课件 9 套权重的根因）
+  if (facts && facts.confirmed && !weights.size) {
+    const pcts = [...new Set([...s.matchAll(/(\d{1,3})\s*%/g)].map((m) => m[1]))].filter((w) => Number(w) < 100 && Number(w) >= 5);
+    if (pcts.length && /考核|评价|成绩|占比|权重/.test(s)) out.push({ level: 'info', code: 'INV8-assessment-unset', where, detail: `课程级事实尚未确定考核权重，产物却写了 ${pcts.slice(0, 5).map((w) => w + '%').join('、')}（提示级：先在课程资料阶段填考核框架，或把百分比改为"权重以老师课堂公布为准"）`, fixable: false });
+  }
+  const items = notebook?.glossary?.items || [];
+  const aliasHits = [];
+  for (const g of items) {
+    if (g.status !== 'confirmed') continue;
+    for (const alt of g.altLabels || []) { if (alt && alt !== g.prefLabel && s.includes(alt)) aliasHits.push(`「${alt}」→「${g.prefLabel}」`); }
+  }
+  if (aliasHits.length) out.push({ level: 'info', code: 'INV13-term', where, detail: `术语别名出现 ${aliasHits.slice(0, 4).join('；')}${aliasHits.length > 4 ? ` 等${aliasHits.length}处` : ''}（提示级：建议归一为正式名）`, fixable: false });
+  return out;
+}
+
+/**
+ * 单节讲稿质检（2026-08-20 第3批·讲稿四段式：②批量复核接真检查，此前非 design 阶段全返回 ok 空壳）
+ *   全部复用 quality.js / ontology.js 已有确定性资产（唯一实现，零 AI）：
+ *   口播字数、页级骨架、时长账、数字锚点、人设漂移、占位话术、引用 CIT1-3、平台专名。
+ */
+function reviewLectureLesson(artifact, { scheduleRow, notebook, allArtifacts } = {}) {
+  const q = require('../v2/quality');
+  const onto = require('../v2/ontology');
+  const findings = [];
+  const meta = artifact?.metadata || {};
+  const where = `第${meta.lessonNumber || '?'}节`;
+  const script = String(artifact?.content?.finalScript || artifact?.content?.draftScript || '');
+
+  if (script.trim().length < 100) {
+    findings.push({ level: 'block', code: 'empty-script', where, detail: '讲稿正文为空或过短（<100字）——空壳' });
+  } else {
+    // ── 口播字数 vs 学时（2200-3000字/学时；不足一半=block）──
+    const hours = (num(meta.theoryHours) + num(meta.practiceHours)) || num(meta.totalHours);
+    const chars = q.teacherNarrationCharCount(script);
+    if (hours > 0 && chars > 0) {
+      const min = hours * 2000;   // 2026-08-21 老师拍板放宽（原2200）：差10%内不报
+      if (chars < min * 0.5) {
+        findings.push({ level: 'block', code: 'narration-too-short', where, detail: `口播仅 ${chars} 字，不足 ${hours} 学时额定下限（${min} 字）的一半` });
+      } else if (chars < min) {
+        findings.push({ level: 'warn', code: 'narration-short', where, detail: `口播 ${chars} 字偏少（${hours} 学时建议 ${min}-${hours * 3000} 字）` });
+      }
+    }
+    // ── 页级骨架（讲稿必须逐页对齐课件）──
+    if (!/第\s*\d+\s*页/.test(script)) {
+      findings.push({ level: 'warn', code: 'no-page-structure', where, detail: '无「第N页」页级骨架标记——与课件的逐页对齐无法核对' });
+    } else if (hours > 0) {
+      // ── 时长账：各页（约X分钟）合计 vs 学时额定 ±15% ──
+      const ledger = q.pageMinutesLedger(script);
+      if (ledger.pages >= 3 && ledger.sum > 0) {
+        const expected = hours * 45;
+        const dev = Math.abs(ledger.sum - expected) / expected;
+        if (dev > 0.15) {
+          findings.push({ level: 'warn', code: 'minutes-ledger', where, detail: `时长账不平：各页合计 ${ledger.sum} 分钟 vs 额定 ${expected} 分钟（偏差 ${Math.round(dev * 100)}%）` });
+        }
+      }
+    }
+    // ── 人设漂移（真实翻车案例："各位老师大家好"说课稿化）──
+    if (/各位老师|说课稿|我是AI/.test(script)) {
+      findings.push({ level: 'warn', code: 'persona-drift', where, detail: '疑似说课稿人设漂移（出现"各位老师/说课"），讲稿应是教师对学生讲课' });
+    }
+    // ── 占位话术 ──
+    if (/请补充|待填写|TODO|待完善/i.test(script)) {
+      findings.push({ level: 'warn', code: 'placeholder', where, detail: '含占位话术（请补充/待填写）——内容未写完' });
+    }
+    // ── 引用真实性 CIT1-3（素材池可得时）──
+    try {
+      onto.checkLectureCitations(artifact, notebook).forEach((c) => {
+        findings.push({ level: 'warn', code: c.inv, where, detail: c.message });
+      });
+    } catch (_) { /* 引用检查失败不阻断复核 */ }
+    // ── 数字锚点（金额/百分比/周天数须有据）──
+    try {
+      const mats = Array.isArray(notebook?.courseMaterials) ? notebook.courseMaterials : [];
+      const anchor = mats.map((m) => String(m.text || '')).join('\n') + JSON.stringify(meta);
+      if (anchor.length > 50) {
+        const un = q.unanchoredRiskNumbers(script, anchor);
+        if (un.length) {
+          findings.push({ level: 'warn', code: 'unanchored-numbers', where, detail: `疑似无据数字：${un.slice(0, 5).join('、')}${un.length > 5 ? ` 等${un.length}处` : ''}（素材/设计中未找到锚点）` });
+        }
+      }
+    } catch (_) { /* 锚点检查失败不阻断复核 */ }
+    // ── 平台专名唯一 ──
+    try {
+      const names = q.distinctPlatformNames(script);
+      if (names.length > 1) {
+        findings.push({ level: 'warn', code: 'platform-names', where, detail: `同一讲稿出现多个平台名：${names.join('、')}——应统一为一个` });
+      }
+    } catch (_) { /* ignore */ }
+    // ── 跨产物：主题与进度表一致 ──
+    if (scheduleRow) {
+      const t = String(meta.topic || '').trim();
+      const s = String(scheduleRow.content || '').trim();
+      if (t && s && t !== s) {
+        findings.push({ level: 'warn', code: 'topic-mismatch', where, detail: `主题与进度表不一致：讲稿「${t}」vs 进度表「${s}」` });
+      }
+    }
+    // ── 本体 v2 一期：课程级事实 / 术语统一（info，不计入 warn/bad）──
+    try { findings.push(...courseFactsChecks(script, notebook, where)); } catch (_) { /* ignore */ }
+    // ── 本体 v2 二期：知识点覆盖（INV9）+ 衔接链（INV10），info 级 ──
+    try { findings.push(...require('./knowledge-graph.service').knowledgeCoverageChecks('lecture', artifact, notebook, where, { artifacts: allArtifacts })); } catch (_) { /* ignore */ }   // opts.allArtifacts：INV11 跨节开场雷同需要其他节讲稿
+  }
+
+  const blocks = findings.filter((f) => f.level === 'block');
+  const warns = findings.filter((f) => f.level === 'warn');
+  // 2026-08-21「AI先修老师批」：每条问题标注可否自动修（分诊表唯一来源=lecture-autofix.service）
+  const { isFixable } = require('./lecture-autofix.service');
+  const tagged = findings.map((f) => ({ ...f, fixable: isFixable(f.code) }));
+  return {
+    status: blocks.length ? 'bad' : (warns.length ? 'warn' : 'ok'),
+    blockCount: blocks.length,
+    warnCount: warns.length,
+    findings: tagged,
+  };
+}
+
+/**
+ * 单节测验质检（2026-08-21 第3批复制：schema 以真实产物为准——
+ *   questions[{id,sourcePageNumber,type,stem,options[{key,text}],correctAnswer,explanation,difficulty,knowledgePoint}]）
+ */
+function reviewQuizLesson(artifact, { notebook } = {}) {
+  const findings = [];
+  const meta = artifact?.metadata || {};
+  const where = `第${meta.lessonNumber || '?'}节`;
+  const qs = Array.isArray(artifact?.content?.questions) ? artifact.content.questions : [];
+
+  if (!qs.length) {
+    findings.push({ level: 'block', code: 'empty-quiz', where, detail: '测验题为空——空壳' });
+  } else {
+    if (qs.length < 3) findings.push({ level: 'warn', code: 'too-few-questions', where, detail: `只有 ${qs.length} 道题（整节课建议 3-5 道核心题）` });
+    if (qs.length > 8) findings.push({ level: 'warn', code: 'too-many-questions', where, detail: `${qs.length} 道题偏多（课堂 80 分钟建议题量精简）` });
+    qs.forEach((q, i) => {
+      const tag = `第${i + 1}题`;
+      if (!String(q?.stem || '').trim()) {
+        findings.push({ level: 'block', code: 'missing-stem', where, detail: `${tag}缺题干` });
+        return;
+      }
+      const isChoice = ['single', 'multiple'].includes(String(q?.type || ''));
+      if (isChoice) {
+        const keys = (Array.isArray(q.options) ? q.options : []).map((o) => String(o?.key || ''));
+        if (keys.length < 2) {
+          findings.push({ level: 'block', code: 'missing-options', where, detail: `${tag}选择题选项不足 2 个` });
+        } else {
+          // 2026-08-21 误报修正（真实产物第三课）：多选答案是**连写**格式（"ABC"=A+B+C），
+          //   旧解析按逗号/空格切分把整串当一个 key → 9节批量实测 3 节被冤枉 answer-invalid。
+          const ans = String(q?.correctAnswer || '').trim();
+          const ansKeys = ans.split(/[,，\s]+/).filter(Boolean)
+            .flatMap((s) => (s.length > 1 && s.split('').every((c) => keys.includes(c))) ? s.split('') : [s]);
+          if (!ansKeys.length || ansKeys.some((k) => !keys.includes(k))) {
+            findings.push({ level: 'block', code: 'answer-invalid', where, detail: `${tag}正确答案「${ans || '(空)'}」不在选项 ${keys.join('/')} 中` });
+          }
+        }
+      } else if (!String(q?.correctAnswer || '').trim()) {
+        findings.push({ level: 'warn', code: 'missing-answer', where, detail: `${tag}缺参考答案` });
+      }
+      if (!String(q?.explanation || '').trim()) {
+        findings.push({ level: 'warn', code: 'missing-explanation', where, detail: `${tag}缺答案解析（学生错了看什么？）` });
+      }
+      // 2026-08-21 误报修正：跨页综合题溯源是字符串多页（"4,5,7"）——Number() 得 NaN 被冤枉。
+      //   解析出任一有效页号即算有溯源。
+      const srcPages = String(q?.sourcePageNumber ?? '').split(/[,，\s]+/).map((s) => Number(s)).filter((n) => n > 0);
+      if (!srcPages.length) {
+        findings.push({ level: 'warn', code: 'no-source-page', where, detail: `${tag}缺课件页溯源（sourcePageNumber）——题目与课件的对应关系断了` });
+      }
+    });
+    // 题干重复（前15字相同）
+    const heads = new Map();
+    qs.forEach((q, i) => {
+      const h = String(q?.stem || '').slice(0, 15);
+      if (!h) return;
+      if (heads.has(h)) findings.push({ level: 'warn', code: 'dup-stem', where, detail: `第${heads.get(h) + 1}题与第${i + 1}题题干雷同（前15字相同）` });
+      else heads.set(h, i);
+    });
+  }
+
+  // ── 本体 v2 二期：知识点覆盖（INV9，info 级）──
+  try { findings.push(...require('./knowledge-graph.service').knowledgeCoverageChecks('quiz', artifact, notebook, where)); } catch (_) { /* ignore */ }
+
+  const blocks = findings.filter((f) => f.level === 'block');
+  const warns = findings.filter((f) => f.level === 'warn');
+  const { isFixable } = require('./lecture-autofix.service');
+  return {
+    status: blocks.length ? 'bad' : (warns.length ? 'warn' : 'ok'),
+    blockCount: blocks.length, warnCount: warns.length,
+    findings: findings.map((f) => ({ ...f, fixable: isFixable(f.code) })),
+  };
+}
+
+/**
+ * 单节课后作业质检（schema：tasks[{id,type,title,description,deliverables,estimatedMinutes,knowledgePoints,evaluationCriteria}]）
+ */
+function reviewHomeworkLesson(artifact, { notebook } = {}) {
+  const findings = [];
+  const meta = artifact?.metadata || {};
+  const where = `第${meta.lessonNumber || '?'}节`;
+  const tasks = Array.isArray(artifact?.content?.tasks) ? artifact.content.tasks : [];
+  const hours = (num(meta.theoryHours) + num(meta.practiceHours)) || num(meta.totalHours) || 2;
+
+  if (!tasks.length) {
+    findings.push({ level: 'block', code: 'empty-homework', where, detail: '课后作业为空——空壳' });
+  } else {
+    tasks.forEach((t, i) => {
+      const tag = `任务${i + 1}`;
+      if (!String(t?.title || '').trim() || !String(t?.description || '').trim()) {
+        findings.push({ level: 'block', code: 'missing-task-body', where, detail: `${tag}缺标题或任务描述` });
+        return;
+      }
+      if (!String(t?.deliverables || '').trim()) {
+        findings.push({ level: 'warn', code: 'missing-deliverables', where, detail: `${tag}缺交付物要求（学生交什么？）` });
+      }
+      if (!String(t?.evaluationCriteria || '').trim()) {
+        findings.push({ level: 'warn', code: 'missing-criteria', where, detail: `${tag}缺评价标准（怎么算合格？）` });
+      }
+      if (!(Number(t?.estimatedMinutes) > 0)) {
+        findings.push({ level: 'warn', code: 'missing-minutes', where, detail: `${tag}缺预计用时` });
+      }
+    });
+    // 总练习量 vs 学时（面板契约：每学时 30-60 分钟练习量）
+    const totalMin = tasks.reduce((s, t) => s + (Number(t?.estimatedMinutes) || 0), 0);
+    if (totalMin > 0) {
+      const lo = hours * 30, hi = hours * 60;
+      if (totalMin < lo || totalMin > hi) {
+        findings.push({ level: 'warn', code: 'minutes-out-of-range', where, detail: `总练习量 ${totalMin} 分钟超出 ${hours} 学时建议区间（${lo}-${hi} 分钟）` });
+      }
+    }
+    // 引用断链（description 里的〔来源〕文件名须在素材池）
+    try {
+      const { parseCitations } = require('../v2/ontology');
+      const mats = Array.isArray(notebook?.courseMaterials) ? notebook.courseMaterials : [];
+      const text = tasks.map((t) => String(t?.description || '')).join('\n');
+      for (const c of parseCitations(text)) {
+        const hit = mats.some((f) => String(f?.fileName || '').includes(c.file) || c.file.includes(String(f?.fileName || '').replace(/\.\w+$/, '')));
+        if (!hit) findings.push({ level: 'warn', code: 'CIT1', where, detail: `引用的素材文件「${c.file}」不在本课素材池——引用断链` });
+      }
+    } catch (_) { /* 引用检查失败不阻断 */ }
+  }
+
+  // ── 本体 v2 二期：知识点覆盖（INV9，info 级）──
+  try { findings.push(...require('./knowledge-graph.service').knowledgeCoverageChecks('homework', artifact, notebook, where)); } catch (_) { /* ignore */ }
+
+  const blocks = findings.filter((f) => f.level === 'block');
+  const warns = findings.filter((f) => f.level === 'warn');
+  const { isFixable } = require('./lecture-autofix.service');
+  return {
+    status: blocks.length ? 'bad' : (warns.length ? 'warn' : 'ok'),
+    blockCount: blocks.length, warnCount: warns.length,
+    findings: findings.map((f) => ({ ...f, fixable: isFixable(f.code) })),
+  };
+}
+
+/**
+ * 单节微课方案质检（2026-08-21 第3批复制；schema 以真实产物为准：
+ *   content.{videoTopic, narrationScript{intro,body[{section,narration,duration}],outro}, storyboard[], jimengPrompts[], _stats}）
+ */
+function reviewVideoLesson(artifact, { notebook } = {}) {
+  const findings = [];
+  const meta = artifact?.metadata || {};
+  const where = `第${meta.lessonNumber || '?'}节`;
+  const c = artifact?.content || {};
+  const shots = Array.isArray(c.storyboard) ? c.storyboard : [];
+  const prompts = Array.isArray(c.jimengPrompts) ? c.jimengPrompts : [];
+
+  if (!shots.length) {
+    findings.push({ level: 'block', code: 'empty-video', where, detail: '分镜为空——空壳' });
+  } else {
+    if (shots.length !== prompts.length) {
+      findings.push({ level: 'block', code: 'shot-prompt-mismatch', where, detail: `分镜 ${shots.length} 个 vs 即梦提示词 ${prompts.length} 条——必须一一对应` });
+    }
+    const total = Number(c._stats?.totalDurationFromShots) || shots.reduce((s, x) => s + (Number(x?.duration) || 0), 0);
+    if (total && (total < 60 || total > 90)) {
+      findings.push({ level: 'warn', code: 'duration-out-of-range', where, detail: `总时长 ${total} 秒不在 60-90 秒区间` });
+    }
+    const body = Array.isArray(c.narrationScript?.body) ? c.narrationScript.body : [];
+    const narr = body.map((b) => String(b?.narration || '')).join('');
+    if (!narr.trim() || /请补充本节核心讲解|请补充/.test(narr)) {
+      findings.push({ level: 'warn', code: 'narration-placeholder', where, detail: '口播正文为空或含占位话术（请补充…）' });
+    }
+    const emptyP = prompts.findIndex((p) => !String(p?.prompt || '').trim());
+    if (emptyP >= 0) {
+      findings.push({ level: 'warn', code: 'prompt-empty', where, detail: `第 ${emptyP + 1} 镜即梦提示词为空` });
+    }
+  }
+  if (!String(c.videoTopic || '').trim()) {
+    findings.push({ level: 'warn', code: 'missing-topic', where, detail: '缺视频主题' });
+  }
+  if (!(Number(meta.lessonNumber) > 0)) {
+    findings.push({ level: 'warn', code: 'no-lesson-tag', where, detail: '方案未挂节次（INV1）——请选目标节重新生成' });
+  }
+
+  // ── 本体 v2 二期：知识点覆盖（INV9，info 级）──
+  try { findings.push(...require('./knowledge-graph.service').knowledgeCoverageChecks('video', artifact, notebook, where)); } catch (_) { /* ignore */ }
+
+  const blocks = findings.filter((f) => f.level === 'block');
+  const warns = findings.filter((f) => f.level === 'warn');
+  const { isFixable } = require('./lecture-autofix.service');
+  return {
+    status: blocks.length ? 'bad' : (warns.length ? 'warn' : 'ok'),
+    blockCount: blocks.length, warnCount: warns.length,
+    findings: findings.map((f) => ({ ...f, fixable: isFixable(f.code) })),
+  };
+}
+
+/**
+ * 课件（2026-08-22 二期）：目前只接知识点覆盖 INV9（info 级，不改 ok/warn/bad）
+ */
+function reviewPptLesson(artifact, { notebook, allArtifacts } = {}) {
+  const findings = [];
+  const meta = artifact?.metadata || {};
+  const where = `第${meta.lessonNumber || '?'}节`;
+  // 2026-08-23 老师复盘暴露（整洁代码之道 L1/4/5/7 整节与其他节共用同一批配图，历史数据 08-16 前按页号兜底越节）：
+  //   INV12-image-shared（info）——本节页图文件同时被其他节引用 → 提示老师对本节重新配图
+  try {
+    const ln = Number(meta.lessonNumber) || 0;
+    const imgs = (allArtifacts || []).filter((x) => x && x.type === 'ppt_page_image' && x.status !== 'deleted' && x.content && x.content.imagePath);
+    const byLn = new Map();
+    for (const x of imgs) { const l = Number(x.content.lessonNumber) || 0; const f = String(x.content.imagePath); if (!byLn.has(f)) byLn.set(f, new Set()); byLn.get(f).add(l); }
+    const mine = imgs.filter((x) => Number(x.content.lessonNumber) === ln);
+    const shared = mine.filter((x) => (byLn.get(String(x.content.imagePath)) || new Set()).size > 1);
+    if (ln && mine.length && shared.length) {
+      const others = [...new Set(shared.flatMap((x) => [...byLn.get(String(x.content.imagePath))].filter((l) => l !== ln)))].sort((p, q) => p - q);
+      findings.push({ level: 'info', code: 'INV12-image-shared', where, fixable: false, detail: `本节 ${shared.length}/${mine.length} 页配图与第 ${others.join('、')} 节共用同一文件（历史串图数据）——建议对本节「重做配图」` });
+    }
+  } catch (_) { /* ignore */ }
+  try { findings.push(...require('./knowledge-graph.service').knowledgeCoverageChecks('ppt', artifact, notebook, where)); } catch (_) { /* ignore */ }
+  // 三期：课件也查课程级事实/术语（审计：10 节课件里考核权重 15/30/40、20/60、30/50/20… 各自为政，而课程级事实考核为空）
+  try { const kgx = require('./knowledge-graph.service'); findings.push(...courseFactsChecks(kgx.unitsOf('ppt', artifact).map((u) => u.text).join('\n'), notebook, where)); } catch (_) { /* ignore */ }
+  return { status: 'ok', blockCount: 0, warnCount: 0, findings: findings.map((f) => ({ ...f, fixable: false })) };
+}
+
+/**
  * 批量复核：给某阶段的所有节课算质检状态
  * @returns {{ items:Array, summary:{ok,warn,bad,total} }}
  */
-function reviewStage({ stage, artifacts = [], scheduleRows = [] }) {
+function reviewStage({ stage, artifacts = [], scheduleRows = [], notebook = null }) {
   const type = STAGE_TYPE[stage];
   if (!type) return { items: [], summary: { ok: 0, warn: 0, bad: 0, total: 0 } };
 
@@ -140,7 +491,17 @@ function reviewStage({ stage, artifacts = [], scheduleRows = [] }) {
       const content = artifact.content || {};
       const r = stage === 'design'
         ? reviewDesignLesson(content, rowBySession.get(lessonNumber))
-        : { status: 'ok', blockCount: 0, warnCount: 0, findings: [] };   // 其余阶段待接入
+        : stage === 'lecture'
+          ? reviewLectureLesson(artifact, { scheduleRow: rowBySession.get(lessonNumber), notebook, allArtifacts: artifacts })
+          : stage === 'quiz'
+            ? reviewQuizLesson(artifact, { notebook })
+            : stage === 'homework'
+              ? reviewHomeworkLesson(artifact, { notebook })
+              : stage === 'video'
+                ? reviewVideoLesson(artifact, { notebook })
+                : stage === 'ppt'
+                  ? reviewPptLesson(artifact, { notebook, allArtifacts: artifacts })
+                  : { status: 'ok', blockCount: 0, warnCount: 0, findings: [] };
       return {
         lessonNumber,
         artifactId: artifact.id,
@@ -156,4 +517,4 @@ function reviewStage({ stage, artifacts = [], scheduleRows = [] }) {
   return { items, summary };
 }
 
-module.exports = { reviewStage, reviewDesignLesson, STAGE_TYPE };
+module.exports = { reviewStage, reviewDesignLesson, reviewLectureLesson, reviewQuizLesson, reviewHomeworkLesson, reviewVideoLesson, reviewPptLesson, STAGE_TYPE };

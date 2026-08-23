@@ -125,11 +125,43 @@ function findLatestConfirmedArtifact(artifacts = [], requirement = {}) {
 function computeUnlockedStages(artifacts = []) {
   // Phase-10：material（课程资料）与 schedule 都是"永远解锁"的起点。
   //   material 可跳过 → 不能让它成为 schedule 的硬前置，否则老师没传课标就卡死（立项风险①）。
-  //   因此起点集合 = ['material', 'schedule']，二者都无需前置即可进入。
   const unlocked = ['material', 'schedule'];
-  // 2026-05-16 v4.2.0 Phase A'：用 STAGE_ORDER 而不是硬编码顺序，跟随顺序调整
-  //   从 index 2（design）起算依赖——前两个（material/schedule）已在起点集合。
-  STAGE_ORDER.slice(2).forEach((stage) => {
+
+  // ══ 2026-08-07（Kimi 审计 G-1 · 用户批准的 H1 例外）═══════════════════════
+  //   旧实现按 STAGE_ORDER 数组位置线性遍历——能算对纯属"依赖恰好都指向数组前方"。
+  //   一旦某条依赖指向数组后方（如给 video 加对 quiz 的依赖），线性遍历就静默算错。
+  //   现改为：遍历顺序由 STAGE_REQUIREMENTS 依赖图做 Kahn 拓扑排序推导，
+  //   与数组位置彻底解耦；有环时抛错（环 = 配置错误，宁可炸，不要哑）。
+  //   判定逻辑（逐 artifact 查已确认产物）一字未动——零行为回归。
+  const nodes = STAGE_ORDER.slice(2);
+  const inDeg = {};
+  const outEdges = {};
+  nodes.forEach((st) => { inDeg[st] = 0; outEdges[st] = []; });
+  nodes.forEach((st) => {
+    (STAGE_REQUIREMENTS[st] || []).forEach((req) => {
+      // 只统计"非起点阶段 → 阶段"的边；起点（material/schedule）永远已解锁，不构成排序约束
+      if (nodes.includes(req.stage)) {
+        outEdges[req.stage].push(st);
+        inDeg[st] += 1;
+      }
+    });
+  });
+  const queue = nodes.filter((st) => inDeg[st] === 0);
+  const topo = [];
+  while (queue.length) {
+    const st = queue.shift();
+    topo.push(st);
+    outEdges[st].forEach((next) => {
+      inDeg[next] -= 1;
+      if (inDeg[next] === 0) queue.push(next);
+    });
+  }
+  if (topo.length !== nodes.length) {
+    const stuck = nodes.filter((st) => !topo.includes(st));
+    throw new Error('STAGE_REQUIREMENTS 存在循环依赖，无法解锁：' + stuck.join(' / '));
+  }
+
+  topo.forEach((stage) => {
     const requirements = STAGE_REQUIREMENTS[stage] || [];
     const satisfied = requirements.every((requirement) => Boolean(findLatestConfirmedArtifact(artifacts, requirement)));
     if (satisfied) unlocked.push(stage);

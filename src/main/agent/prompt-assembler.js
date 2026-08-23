@@ -218,30 +218,13 @@ function filterByType(items, type) {
   return items.filter((item) => item.meta && item.meta.type === type);
 }
 
-/**
- * Phase-6 M4.2：带全局基线注入的装配。
- *
- * 自动前置 platform-safety.builder 提供的业务级安全基线（4 条 PLATFORM_SAFETY），
- * 让所有 builder 不必各自维护"禁教学设计备注 / 禁 AI 腔 / 职业教育红线 / 真实性约束"。
- *
- * 去重策略：若调用方传入的 fragments 中已有同 id 基线（如手工注入了
- * 'baseline_no_ai_tone'），则保留调用方版本，跳过本次注入——避免 id 冲突。
- *
- * @param {Array} items - 业务 fragment 列表（同 assemble() 的输入）
- * @param {Object} [options]
- * @param {string} [options.stage='global'] - 'framework' / 'lecture' / 'ppt' / 'video' / 'global'
- * @param {boolean} [options.withBaseline=true] - 是否注入基线（false 时回退为普通 assemble）
- * @param {string} [options.separator]
- * @param {boolean} [options.skipEmpty]
- * @returns {string} 最终 prompt
- */
-function assembleWithBaseline(items, options = {}) {
-  // P1.1 修复（2026-05-17）：platform-safety.builder 已删（仅 Agent 模式用）
-  // assembleWithBaseline 现在等同于 assemble（无 baseline 注入）
-  return assemble(items, options);
-}
-
-// （旧 platform-safety baseline 注入实现已删，assembleWithBaseline 现等同于 assemble）
+// ── assembleWithBaseline 已删除（2026-08-07 · Kimi 审计 H-2）─────────────────
+//   它自 2026-05-17 起就是 assemble 的空壳别名（platform-safety.builder 随 Agent 模式下线），
+//   但 builder 注释仍声称"平台基线自动注入"——制度死了，讣告没发，
+//   「禁 AI 腔 / 职教红线 / 真实性约束」实际没有任何注入点却看起来有。
+//   审计原话：这是"删掉某段 prompt 后行为是否结构性变化"检查的反面教材。
+//   处置：诚实删除空壳，调用点直连 assemble。若未来要恢复平台基线（第二梯队），
+//   必须真的实现注入并配 selfCheck，不许再留同名空壳。
 
 /**
  * 工具方法：检查 items 是否包含某 id 的 fragment。
@@ -506,7 +489,6 @@ module.exports = {
   // 核心 API
   assemble,
   assembleWithReport,
-  assembleWithBaseline,   // Phase-6 M4.2
 
   // 工具方法
   filterByType,
