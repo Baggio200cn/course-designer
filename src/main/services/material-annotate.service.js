@@ -124,6 +124,42 @@ function atomize(phrase) {
   return parts.slice(0, 3).map((p) => (tail ? p + tail : p));
 }
 
+/** 2026-08-25 F5 冷启动停用词：这些是文档结构词，不是学科术语 */
+const TERM_STOP = /^(学习目标|教学目标|教学重点|教学难点|课程标准|培养方案|课程性质|重点|难点|目标|内容|要求|方法|课程|本课|本节|本章|学生|教师|老师|同学|作业|测验|考试|课堂|课时|学时|如下|注意|例如|总结|思考|练习|案例|任务|活动|评价|说明|参考|附录|目录|前言|简介|概述|备注)$/;
+
+/**
+ * 素材正文规则挖掘（2026-08-25 F5 冷启动来源，零 AI）——全新课程在 ⓪ 备课空间标注时，
+ * 教学设计与进度表尚不存在，术语候选必须能从素材本身长出来。五类线索按可信度加权：
+ *   定义句(3) > 中文术语带英文对照(2) > 引号强调(1) = markdown 加粗(1) = 标题名词短语(1)
+ */
+function mineSegmentTerms(segments = []) {
+  const out = [];
+  const push = (text, weight) => {
+    const t = String(text || '').replace(/^[\s·、。：:，,*#-]+|[\s·、。：:，,*#-]+$/g, '');
+    if (t.length < 4 || t.length > 16) return;                 // 与聚类的 key≥4 过滤保持一致
+    if (TERM_STOP.test(t) || isSkillSentence(t)) return;
+    if (/^[\d一二三四五六七八九十第（(]/.test(t)) return;      // 序号开头=结构行不是术语
+    if (!/[\u4e00-\u9fa5]/.test(t) && !/^[A-Za-z][A-Za-z\s-]{2,15}$/.test(t)) return;
+    out.push({ text: t, kind: 'material-term', lessonNumber: 0, weight });
+  };
+  for (const seg of segments) {
+    const txt = String(seg.text || '');
+    // ① 定义句（classifySegment 已标 definition 的段落权重最高）
+    for (const m of txt.matchAll(/([\u4e00-\u9fa5A-Za-z0-9]{2,14})(?:是指|指的是|的定义是|定义为|称为|即为)/g)) push(m[1], 3);
+    for (const m of txt.matchAll(/所谓[「"“]?([\u4e00-\u9fa5A-Za-z0-9]{2,14})/g)) push(m[1], 3);
+    // ② 中文术语（英文对照）："传播矩阵（Communication Matrix）"
+    for (const m of txt.matchAll(/([\u4e00-\u9fa5]{2,14})[（(][A-Za-z][^）)]{1,40}[）)]/g)) push(m[1], 2);
+    // ③ 引号强调
+    for (const m of txt.matchAll(/[「"“]([\u4e00-\u9fa5A-Za-z0-9·\s]{3,14})["”」]/g)) push(m[1], 1);
+    // ④ markdown 加粗
+    for (const m of txt.matchAll(/\*\*([^*\n]{3,14})\*\*/g)) push(m[1], 1);
+    // ⑤ markdown 标题（去编号后的名词短语）
+    const hm = txt.match(/^#{1,4}\s*(.{2,30})$/m);
+    if (hm) push(hm[1].replace(/^[第]?[0-9一二三四五六七八九十]+[、.．:：章节课讲部分单元\s]*/, ''), 1);
+  }
+  return out;
+}
+
 /**
  * 生成术语表候选：设计重点/目标（原子化）∪ 进程表内容列名词短语 ∪ 素材段高频命中
  * @returns [{ prefLabel, altLabels[], sources[{kind,lessonNumber?,text}], firstLesson, score }]
@@ -144,6 +180,8 @@ function buildGlossaryCandidates({ designs = [], scheduleRows = [], segments = [
     String(r?.content || '').split(/[；;。]/).map((x) => x.trim()).filter((x) => x.length >= 6)
       .forEach((x) => { const t = stripLeadVerb(x.replace(/^(讲解|熟悉|建立|掌握|理解|了解|学习|介绍|梳理|解读)/, '')); if (t.length >= 4 && t.length <= 24 && !isSkillSentence(t)) raw.push({ text: t, kind: 'schedule-content', lessonNumber: ln, weight: 1 }); });
   }
+  // 2026-08-25 F5 冷启动来源：素材正文规则挖掘（设计/进度表不存在时，这是唯一来源）
+  mineSegmentTerms(segments).forEach((x) => raw.push(x));
   // 聚类（相似度≥0.75 合并；prefLabel 取权重最高/最短者）
   const clusters = [];
   for (const item of raw) {
@@ -181,7 +219,9 @@ function buildGlossaryCandidates({ designs = [], scheduleRows = [], segments = [
   const byLesson = new Map();
   cands.forEach((c) => { if (c.prefLabel.length < 5 || c.prefLabel.length > 20) c.status = 'extra'; });
   const sorted = cands.filter((c) => c.status !== 'extra').sort((a, b) => b.score - a.score);
-  for (const c of sorted) { const k = c.firstLesson || 0; const arr = byLesson.get(k) || []; if (arr.length < 6) { arr.push(c); byLesson.set(k, arr); } else { c.status = 'extra'; } }
+  // 2026-08-25 F5：lesson=0 桶（素材冷启动候选没有节次归属）放宽到 30——原来"每节≤6"会把
+  //   冷启动挖出的几十条压到只剩 6 条主候选；有节次归属的仍维持每节 ≤6。
+  for (const c of sorted) { const k = c.firstLesson || 0; const cap = k === 0 ? 30 : 6; const arr = byLesson.get(k) || []; if (arr.length < cap) { arr.push(c); byLesson.set(k, arr); } else { c.status = 'extra'; } }
   return cands.sort((a, b) => (a.firstLesson || 99) - (b.firstLesson || 99) || b.score - a.score);
 }
 
@@ -214,6 +254,7 @@ function resolveCitation(materialsAnnotated, file, idx) {
 }
 
 module.exports = {
+  mineSegmentTerms,
   authorityOf, lessonScopeOf, segmentMaterial, classifySegment, extractNumbers,
   normalizeTerm, similarity, atomize, stripLeadVerb, isSkillSentence, buildGlossaryCandidates, annotateConcepts, resolveCitation,
 };

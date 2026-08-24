@@ -206,6 +206,22 @@ async function main() {
     // F4 确认不跳走（2026-08-25 老师测试反馈：知识层在确认按钮下方，自动跳转=劝人跳过）
     ok(msSrc0().indexOf('确认后**不再自动跳转**') >= 0 && msSrc0().indexOf('知识层底部会出现') >= 0 && msSrc0().indexOf('进入 ① 教学进度表 →') < 0, '确认后留在原页；进入按钮统一在知识层底部（顶部无重复入口）');
 
+    // F5 术语候选冷启动（2026-08-25 老师测试发现：新课在⓪标注时设计/进度表不存在→候选结构性为0）
+    {
+      const ann = require(path.join(ROOT, 'src/main/services/material-annotate.service'));
+      const mined = ann.mineSegmentTerms([
+        { text: '品牌调性是指品牌在传播中呈现的一致性格。' },
+        { text: '所谓「橱窗陈列」，即临街面的商品展示。' },
+        { text: '能够独立完成门店陈列方案设计。' },
+        { text: '一、学习目标' },
+      ]);
+      const texts = mined.map((x) => x.text);
+      ok(texts.includes('品牌调性') && texts.includes('橱窗陈列'), '素材正文规则挖掘：定义句/引号术语能挖出（冷启动来源）');
+      ok(!texts.some((t) => /^能够/.test(t)) && !texts.includes('学习目标'), '技能句与文档结构词被排除');
+      const cands = ann.buildGlossaryCandidates({ designs: [], scheduleRows: [], segments: [{ text: '品牌调性是指品牌在传播中呈现的一致性格与审美倾向。', numbers: [] }, { text: '所谓「弱传播理论」，指舆论世界的能量法则。', numbers: [] }] });
+      ok(cands.length >= 1, '设计/进度表为空时候选不再为 0（冷启动打通）');
+    }
+
     // F3 进度真实化（2026-08-25 老师测试中点名）：提取预计时长按素材字数动态估算
     const msSrc = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/MaterialStage.jsx'), 'utf8');
     ok(!/约 20-60 秒/.test(msSrc) && /extractEta/.test(msSrc) && /extractSec/.test(msSrc), '提取按钮：写死的 20-60 秒已换成动态预计 + 真实已用秒数');
