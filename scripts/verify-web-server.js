@@ -202,6 +202,11 @@ async function main() {
     const trB = await req('GET', '/api/admin/trace?n=5', { cookie: cAdm });
     ok(trB.status === 200 && Array.isArray(trB.json && trB.json.rows), '管理员可回放 trace（rows 数组）');
 
+    // F3 进度真实化（2026-08-25 老师测试中点名）：提取预计时长按素材字数动态估算
+    const msSrc = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/MaterialStage.jsx'), 'utf8');
+    ok(!/约 20-60 秒/.test(msSrc) && /extractEta/.test(msSrc) && /extractSec/.test(msSrc), '提取按钮：写死的 20-60 秒已换成动态预计 + 真实已用秒数');
+    ok(/比预计久一点，仍在进行/.test(msSrc), '超过预计时诚实改口（不假装仍在区间内）');
+
     // 启动闸：不显式指定数据根就必须拒绝启动（防止老师数据写进代码目录、被 git pull 冲掉）
     const guard = await new Promise((resolve) => {
       const env = { ...process.env };

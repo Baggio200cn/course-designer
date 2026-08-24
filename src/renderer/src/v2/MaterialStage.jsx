@@ -151,6 +151,16 @@ export default function MaterialStage({
   const [confirmed, setConfirmed] = useState(false);
   const [anchorCheck, setAnchorCheck] = useState(null);
   const [extracting, setExtracting] = useState(false);
+  // 2026-08-25 F3 进度真实化：提取中的已用秒数（每秒 +1；开始/结束时清零）
+  const [extractSec, setExtractSec] = useState(0);
+  useEffect(() => {
+    if (!extracting) { setExtractSec(0); return undefined; }
+    const t = setInterval(() => setExtractSec((x) => x + 1), 1000);
+    return () => clearInterval(t);
+  }, [extracting]);
+  // 预计时长：按素材总字数动态估算。标定点=真实 trace（2026-08-24：31,591 字 → 64.1s）。
+  // 输出档案体量基本固定（≈25s 底座），读料时间随字数线性；夹在 [20,150s] 防极端值唬人。
+  const extractEta = Math.min(150, Math.max(20, Math.round(25 + (materials.reduce((sum, m) => sum + (Number(m.chars) || 0), 0) / 1000) * 1.2)));
   const [uploading, setUploading] = useState(false);
   const [dirty, setDirty] = useState(false);
 
@@ -586,7 +596,11 @@ export default function MaterialStage({
             <span className="v2-hint">AI 只做忠实提取，读不到的会留空让你补，不编造</span>
           </div>
           <button className="v2-btn v2-btn-primary" onClick={onExtract} disabled={busy || extracting || !materials.length}>
-            {extracting ? '正在提取…（约 20-60 秒）' : '🔍 从文件提取'}
+            {extracting
+              ? (extractSec <= extractEta
+                ? `正在提取… ${extractSec}s / 预计约 ${extractEta}s`
+                : `正在提取… 已 ${extractSec}s（比预计久一点，仍在进行）`)
+              : '🔍 从文件提取'}
           </button>
         </div>
 
