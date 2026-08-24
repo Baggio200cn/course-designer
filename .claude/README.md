@@ -12,7 +12,7 @@
 ├── .claude-memory/MEMORY.md        ← 长期跨会话记忆
 └── .claude/                        ← 治理知识库（本目录）
     ├── README.md                   ← 你正在看
-    ├── hard-constraints.md         ← H1-H15 硬约束 + 元数据
+    ├── hard-constraints.md         ← H1-H16 硬约束 + 元数据
     ├── ipc-map.md                  ← IPC handler 文件地图
     ├── verify-matrix.md            ← 验证矩阵（修改了什么 → 跑什么）
     ├── key-files.md                ← 关键文件速查

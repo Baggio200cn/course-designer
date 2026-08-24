@@ -102,5 +102,17 @@ if (!dateM) {
   else bad('CONTEXT.md 快照过期', `${days} 天未更新（>90 天，等同投毒，必须重写）`);
 }
 
+// ⑦ 入口页漏登检测（2026-08-24 新增）
+//   起因：H16 在 .claude/hard-constraints.md 里有完整定义，CLAUDE.md 的 H 表却只到 H15。
+//   原有断言②只比对"两者条目数相等"，交集自洽就通过 —— 漏登的那条永远发现不了。
+//   CLAUDE.md 是每次会话必读的唯一入口，漏登 = 该硬约束事实上失效。
+{
+  const hcNums = [...hard.matchAll(/^## (H\d+)/gm)].map((m) => m[1]);
+  const tblNums = [...claude.matchAll(/^\| (H\d+) \|/gm)].map((m) => m[1]);
+  const miss = hcNums.filter((x) => !tblNums.includes(x));
+  if (miss.length === 0) ok(`入口页 CLAUDE.md 登记了全部硬约束（${hcNums.length} 条）`);
+  else bad('入口页 CLAUDE.md 漏登硬约束', `hard-constraints.md 有但 CLAUDE.md 缺：${miss.join("、")} —— 入口页是每次会话必读的唯一入口，漏登等于该约束失效`);
+}
+
 console.log(`\nverify-doc-consistency: ${pass} 过 / ${fail} 挂 / ${warn} 黄`);
 process.exit(fail ? 1 : 0);

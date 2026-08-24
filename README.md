@@ -1,9 +1,9 @@
 # 驭课 Agent
 
-> **职业教育 8 阶段课程开发 Workflow Agent** — Electron + React + JSON DB + 火山引擎（豆包）API
+> **职业教育 9 阶段课程开发 Workflow Agent** — 同一套 React 源码，双端运行：**Web 版（生产）** + Electron 桌面版（离线备用）
 >
-> 当前版本：**v4.7.0**（正式可用版：本体 v2 知识层 + 知识图谱/覆盖矩阵 + 报告 2.0 版式预览 + AI 先修老师批 + 三期第一批）
-> 最后更新：2026-08-22
+> 当前版本：**v4.7.0** · **Web 版已投产**（2026-08-24 上线，邀请码登录 + 多租户 + 平台额度；桌面安装包同版本作离线备用）
+> 最后更新：2026-08-24
 
 ---
 
@@ -13,16 +13,54 @@
 
 > 模型是不稳定组件，框架约束它——不依赖模型自律，用工程化手段保证输出质量。
 
-### 当前状态（2026-08-22）
+### 综合评价（2026-08-24）
+
+**技术框架**：一套 React 源码双端运行——桌面用 Electron，生产用 Web 版（劫持 electron 接口，224 个 IPC 原样跑在 HTTP 上），业务代码零改动。四层架构落地：**数据层**（JSON 库 + 事务化写入）、**知识层**（素材标注 / 术语表 / 知识图谱 + 覆盖矩阵）、**语义层**（16 条不变量写入闸 + 引用溯源）、**Agent 层**（9 阶段工作流 + AI 先修老师批）。质量由 413 条真实路径断言兜底，不靠模型自律。
+
+**场景优势**：① **零门槛**——浏览器加邀请码即用，不装软件不配 API；② **产出即用**——交付 Word / PPTX / 互动测验 / PDF，直接进课堂，不是聊天记录；③ **反模板化**——学时、章节、考核实时读老师素材，缺了就报错让人补，杜绝千课一面；④ **成本可见**——每批生产显示 token 与费用；⑤ **自我体检**——每晚合成考生走真实路径自考出晨报；⑥ **分钟级上线**——一键部署含备份、门禁闸与自动回滚。
+
+---
+
+### 当前状态（2026-08-24）
 
 | 项 | 详情 |
 |---|---|
-| 版本 | **v4.7.0** · 本体 v2 一/二期（素材标注 / 术语表 / 课程级事实 / 知识图谱 / 覆盖矩阵）+ 三期第一批 + 报告 2.0 + AI 先修老师批 |
-| 工作流 | **8 阶段**（schedule → design → ppt → lecture → quiz → homework → video → report）|
-| 质量门禁 | **verify:gate 全绿**：canvas 504 + 工作流集成 314 + 合约 35 + 导出物语义 32 + 迁移/学时/启动/首页/文档一致性 |
+| 代码基线 | **v4.7.0** · 本体 v2 一/二期（素材标注 / 术语表 / 课程级事实 / 知识图谱 / 覆盖矩阵）+ 三期第一批 + 报告 2.0 + AI 先修老师批 |
+| **生产形态** | **Web 版**（浏览器访问，邀请码登录，零安装）—— 客户试用不再需要发安装包 |
+| 桌面版 | 保留为**离线 / 个人备用**（同一份代码，Electron 只是另一个壳）|
+| 工作流 | **9 阶段**（material → schedule → design → ppt → lecture → quiz → homework → video → report），⓪ 备课空间可跳过 |
+| 质量门禁 | **verify:gate 全绿**：canvas 504 + 工作流集成 314 + 合约 35 + 导出物语义 32 + **Web 服务 31** + **出图替身 39** + 迁移/学时/启动/首页/文档一致性 |
 | 三层验收 | L1 verify:gate（静态断言）+ L2 verify-delivery-gate（交付门禁）+ L3 AI-as-judge（语义评审）|
-| 夜跑自测 | 差距引擎每日 12:30 定时自考（10 道考卷轮转）+ 晨报 |
-| 当前安装包 | `dist/驭课Agent-v4.7.0-setup.exe`（**2026-08-22 打包**，体积见 DECISIONS 发版条目）|
+| 夜跑自测 | **服务器 systemd timer 每日 03:30**：合成考生（YK-NIGHTLY）走真实 HTTP 生产路径生成 + 真实用户用量汇总 + 出图体检 → 晨报 `/yuke/morning` |
+| 升级纪律 | 六条发版原则 + 一键部署（备份 → 门禁 → 绿才切换 → 可回滚），见 `.claude/release-principles.md` |
+
+---
+
+## Web 版投产（Phase-11 · 2026-08-23 ~ 08-24）
+
+> 老师拍板：「生产版必须改为 web 端，安装包形式太不利于潜在客户的测试工作」。
+
+**核心做法：业务代码一行不改，只换"插座"。** 224 个 IPC handler、全部服务/本体/门禁原样运行在 Node HTTP 服务里。
+
+| 构件 | 作用 |
+|---|---|
+| `src/server/server.js` | 零依赖 http 服务：邀请码登录（HMAC cookie）→ `POST /api/ipc/:channel` 转发到原 handler → SSE 推事件；`/api/upload` 大文件流式落盘；`/files` 按用户目录鉴权 |
+| `src/server/electron-shim.js` | 劫持 `require('electron')` 与 `db-simple`：ipcMain→路由表、app.getPath→按用户目录、BrowserWindow 按**有无 preload** 分流（主窗口→SSE 广播 / 离屏渲染→playwright）、DB→多租户 Proxy |
+| `src/server/browser-shim.js` | `playwright-core` 顶替 Electron 离屏窗口：页图合成 / 报告 PDF / SVG→PNG / 网页抓取。带**并发闸**（每 page 200-300MB，默认 2 路排队）+ browser 复用 + 空闲自动关 |
+| `src/server/context.js` | AsyncLocalStorage 用户上下文、邀请码与配额（默认 ¥100 试用额度）、用量记账与**环节归因** |
+| `api-bridge.js`（运行时生成）| 把 `src/preload/index.js` 原文包一层在浏览器里定义 `window.electronAPI`：`invoke`→HTTP、`on`→SSE。渲染层零改动 |
+
+**多租户与计费**：一码一户（独立 JSON 库 + 独立课程目录，互不可见）；平台 key 调用计入配额，客户自填 key 不限量；管理员邀请码不限额。用量按 `{课程, 环节, 节次}` 归因 → 批量面板显示**本批 AI 账单**，课程头部显示累计花费。
+
+**中文字体**：不改代码里 83 处 Windows 字体名，用 fontconfig 别名映射到开源可商用字体（雅黑→思源黑体、宋体→思源宋体、仿宋/楷体→霞鹜文楷、Consolas→更纱黑体等宽）。见 `scripts/deploy/99-yuke-cjk.conf`。
+
+**部署与运维**（`scripts/deploy/`）：
+- `install-server.sh` 一次性装机（chromium + 中文字体 + 别名，带自检清单）
+- `setup-web-service.sh` 收官装配（数据目录 / 邀请码 / systemd 常驻 / Caddy 反代含备份校验自动回滚 / 夜跑定时器）
+- `deploy.sh` 一键部署：备份数据 → git pull → 装依赖 → 服务器端构建前端 → 快速门禁 → **绿才重启**（红则旧版继续服务）→ healthz 复查；`--rollback` 一条命令回滚
+- 管理面 `/api/admin/{status,logs,deploy,deploy/log}`（管理员邀请码）——远程诊断与触发部署，无需 SSH
+
+**服务器 npm 铁则**：一律 `--ignore-scripts`。onnxruntime / electron 的装后脚本会访问 GitHub 下二进制，国内必挂且失败会让 npm 回滚删光 node_modules。代价：抠图功能 Web 端暂不可用。
 
 ---
 
@@ -126,17 +164,18 @@
 
 ---
 
-## 8 阶段工作流
+## 9 阶段工作流
 
 ```
-教学进度表 → 教学设计 → 教学课件 → 课堂讲稿 → 在线测验 → 课后作业 → 微课视频 → 教学实施报告
-  schedule    design      ppt        lecture     quiz       homework     video        report
-    ①           ②           ③           ④           ⑤          ⑥           ⑦           ⑧
+教师备课空间 → 教学进度表 → 教学设计 → 教学课件 → 课堂讲稿 → 在线测验 → 课后作业 → 微课视频 → 教学实施报告
+  material      schedule     design      ppt        lecture     quiz       homework     video        report
+    ⓪(可跳过)      ①            ②           ③           ④           ⑤          ⑥           ⑦           ⑧
 ```
 
 | 阶段 | 关键产物（artifact_type）| AI 输入依据 | 输出格式 |
 |---|---|---|---|
-| ① 教学进度表 | `schedule_table` | 老师上传 Word 进度表 + 课程基本信息 | JSON + Word |
+| ⓪ 教师备课空间 | `course_context` | 课标 / 人才培养方案 / 教材 / 往期教案（整文件夹拖入）| 课程语境档案（章节骨架 / 专业定位 / 能力目标 / 考核权重），注入后续全部阶段 |
+| ① 教学进度表 | `schedule_table` | 老师上传 Word 进度表 + 课程基本信息（或 ⓪ 的骨架）| JSON + Word |
 | ② 教学设计 | `design_doc` | 进度表 + 教学要求 | 5 段法 + 信息图嵌入 + 思政 + Word |
 | ③ 教学课件 | `ppt_outline` + 配图 | 教学设计 + 老师选目标 | 页级框架 + AI 配图 + .pptx |
 | ④ 课堂讲稿 | `lecture_final` | PPT 骨架 + 素材 80% 深度 | 逐页教师口播稿 |
@@ -149,13 +188,19 @@
 
 ## 安装与使用
 
-### 给老师（终端用户）
+### 给老师（终端用户）· 推荐 Web 版，零安装
 
-最关键 3 步（app 内「❓ 帮助」有完整中文指南）：
+1. **浏览器打开** 驭课地址 → 输入**邀请码**登录（无需安装任何软件、无需配置 API）
+2. **新建课程** → 到「⓪ 备课空间」把课标 / 教材 / 案例整文件夹拖进来（可跳过）
+3. **走 ⓪→⑧ 各阶段**：逐阶段生成 → 确认解锁下一步 → 导出物自动下载到浏览器
 
-1. **下载** `驭课Agent-v4.5.2-setup.exe` → 双击安装
-2. **配置 API**：顶栏 "API 配置" → 至少填火山引擎 Key + 文本类 Endpoint（图片/视频/声音复刻按需再填）
-3. **新建教学进度表** → 上传你的课程进度表 Word（或空白开始）→ 走 8 阶段
+试用期自带平台 AI 额度（默认 ¥100，用量实时可见）；额度用尽后在「API 配置」填自己的火山方舟 Key 即可不限量继续。课程数据存在云端邀请码账号下，换电脑登录同一邀请码即可继续。app 内「❓ 帮助」有完整中文指南（Web / 桌面双口径）。
+
+### 给老师 · 桌面版（离线 / 个人备用）
+
+1. **下载** `dist/驭课Agent-v4.7.0-setup.exe` → 双击安装
+2. **配置 API**：顶栏「API 配置」→ 至少填火山引擎 Key + 文本类 Endpoint（图片/视频/声音复刻按需再填）
+3. **新建课程** → 同上走 ⓪→⑧ 各阶段（数据与导出物存本机）
 
 ### 给开发者
 
@@ -164,15 +209,28 @@ git clone https://github.com/Baggio200cn/course-designer.git
 cd course-designer
 npm install
 
-# 开发模式（vite + electron 一键启动）
+# 桌面开发模式（vite + electron 一键启动）
 npm run dev
 
-# 生产构建（vite build → electron-builder → dist/驭课Agent-v4.5.2-setup.exe）
+# ── Web 版 ────────────────────────────────────────────────
+# 构建 Web 前端（→ dist/web，base=/yuke/）
+npm run build:web
+
+# 起 Web 服务（数据根必须显式指定，否则拒绝启动——防数据写进代码目录）
+YUKE_DATA_ROOT=./.yuke-dev-data YUKE_PORT=8300 npm run serve:web
+# 浏览器打开 http://127.0.0.1:8300/yuke/
+
+# 桌面生产构建（vite build → electron-builder → dist/驭课Agent-v4.7.0-setup.exe）
 npm run build
 
-# 完整发版门禁（gate + build，发版前跑这个）
-npm run verify:release
+# ── 门禁 ──────────────────────────────────────────────────
+npm run verify:gate      # 全套（含 Web 服务 31 + 出图替身 39 断言）
+npm run verify:web       # 只跑 Web 服务门禁（真 spawn 服务打 HTTP）
+npm run verify:render    # 只跑出图替身门禁（真开 chromium 截图/打印 PDF）
+npm run verify:release    # 完整发版门禁（gate + build）
 ```
+
+> Web 门禁与出图门禁都是**真实路径**验证（真起服务、真开浏览器、真截图），不 mock（H9）。
 
 ---
 
@@ -198,7 +256,7 @@ npm run verify:release      # 任一失败即 exit 1
 拆开跑（CI 单步可见）：
 
 ```bash
-npm run verify:contracts        # 35/35 · 8 阶段 STAGE_ORDER / REQUIREMENTS / unlock 链合约自检
+npm run verify:contracts        # 35/35 · 9 阶段 STAGE_ORDER / REQUIREMENTS / unlock 链合约自检
 npm run verify:integration      # 231/231 · 工作流集成 + 治理收口防回归
 npm run verify:migrations       # 21/21 · 数据迁移行为验证（runner + 迁移 + D7 confirm 语义）
 npm run verify:export-content   # 32/32 · 导出物级正文断言
@@ -212,7 +270,7 @@ npm run verify:e2e:mock         # mock 8 阶段闭环 + artifact validator stric
 
 | 套件 | 防什么 | 关键文件 |
 |---|---|---|
-| `verify:contracts` | 8 阶段链不被破坏 | `verify-contracts-v8.js` |
+| `verify:contracts` | 9 阶段链不被破坏 | `verify-contracts-v8.js` |
 | `verify:integration` | IPC / runtime / V2App / handler 集成不回归 | `verify-workflow-integration-v8.js` |
 | `verify:migrations` | 跨版本升级数据不丢 | `verify-migrations-runner-v8.js` |
 | `verify:export-content` | docx 正文真实含老师填的字段 | `verify-export-content-v8.js` |
@@ -228,15 +286,17 @@ npm run verify:e2e:mock         # mock 8 阶段闭环 + artifact validator stric
 ```
 course-designer/
 ├── README.md                              ← 你正在读
-├── CLAUDE.md                              ← Claude Code 工作约束（H1-H14 硬约束）
+├── CLAUDE.md                              ← Claude Code 工作约束（H1-H16 硬约束）
+├── DECISIONS.md                           ← 拍板结论落盘（铁律 1：结论不重复推导）
 ├── 驭课Agent-v4.3.3-安装指南.md           ← 老师安装说明（新版指南见 app 内「❓ 帮助」）
-├── package.json                           ← electron-builder 配置 + 5 个 verify 脚本
+├── package.json                           ← electron-builder 配置 + verify / build:web / serve:web 脚本
 ├── resources/
 │   └── icons/
 │       ├── icon.ico                       ← 多尺寸 ICO（含 16/24/32/48/64/128/256）
 │       └── icon.png                       ← 1024×1024 PNG（窗口/任务栏）
 ├── dist/
-│   └── 驭课Agent-v4.5.2-setup.exe         ← 一键安装程序（~334 MB）
+│   ├── 驭课Agent-v4.7.0-setup.exe         ← 桌面版一键安装程序（离线备用）
+│   └── web/                               ← Web 版前端产物（npm run build:web）
 ├── prompts/                               ← AI Prompt 文件（H5 必须在这）
 ├── scripts/
 │   ├── verify-contracts-v8.js
@@ -247,13 +307,26 @@ course-designer/
 │   ├── verify-boot-hardening.js           ← 白屏防御 + 单实例锁 ⭐ v4.5.1
 │   ├── verify-home-progress.js            ← 首页进度环判据 ⭐ v4.5.1
 │   ├── verify-delivery-gate.js            ← L2 交付门禁（拦空心页/占位话术）
+│   ├── verify-web-server.js               ← Web 服务门禁 31 断言（真 spawn 服务打 HTTP）⭐ Web
+│   ├── verify-render-shim.js              ← 出图替身门禁 39 断言（真开 chromium）⭐ Web
+│   ├── deploy/                            ← 服务器部署资产 ⭐ Web
+│   │   ├── install-server.sh              ← 装机：chromium + 中文字体 + fontconfig 别名
+│   │   ├── setup-web-service.sh           ← 收官：数据目录/邀请码/systemd/Caddy/夜跑定时器
+│   │   ├── deploy.sh                      ← 一键部署（备份→门禁→绿才切换→可回滚）
+│   │   ├── nightly-report.js              ← 夜跑合成考生 + 晨报生成
+│   │   └── 99-yuke-cjk.conf               ← 字体别名（雅黑→思源黑体 等）
 │   ├── e2e/
 │   │   └── run-e2e-v8.js                  ← mock 8 阶段闭环
 │   ├── icon/
 │   │   └── rebuild-icons.js               ← 一次性生成多尺寸 ICO + PNG
 │   └── legacy/                            ← v4.1.x / v4.2.x 老脚本（H4 不可删）
 └── src/
-    ├── main/                              ← Electron 主进程
+    ├── server/                            ← ⭐ Web 版（业务代码零改动，只换"插座"）
+    │   ├── server.js                      ← 零依赖 http：登录/IPC 转发/SSE/上传/管理面
+    │   ├── electron-shim.js               ← 劫持 require('electron') 与 db-simple（多租户）
+    │   ├── browser-shim.js                ← playwright 顶替离屏窗口（出图/PDF，带并发闸）
+    │   └── context.js                     ← 用户上下文/邀请码/配额/用量归因记账
+    ├── main/                              ← Electron 主进程（Web 版原样复用）
     │   ├── index.js
     │   ├── migrations/                    ← 跨版本数据迁移
     │   │   ├── runner.js                  ← Round 10 抽离的扫描+执行器
@@ -262,8 +335,8 @@ course-designer/
     │   │   ├── 003-rename-artifact-types.js
     │   │   └── 004-notebooks-currentstage.js
     │   ├── v2/
-    │   │   └── contracts.js               ← STAGE_ORDER 8 阶段 + REQUIREMENTS（H1 例外）
-    │   ├── ipc/v2/                        ← 8 个 stage 的 handlers
+    │   │   └── contracts.js               ← STAGE_ORDER 9 阶段 + REQUIREMENTS（拓扑排序解锁；H1 例外）
+    │   ├── ipc/v2/                        ← 各 stage 的 handlers（含 material 备课空间 / knowledge 知识图谱）
     │   │   ├── schedule.handlers.js
     │   │   ├── design.handlers.js
     │   │   ├── ppt.handlers.js
@@ -314,7 +387,7 @@ course-designer/
 
 ---
 
-## 关键约束（CLAUDE.md H1-H14）
+## 关键约束（CLAUDE.md H1-H16）
 
 - **H1**：`contracts.js` 是核心契约，改它需要明确批准（v4.3.3 已批 1 次：6→8 阶段）
 - **H2**：禁止在 `index.js` 加 IPC handler，必须写到 `ipc/v2/*.handlers.js`
@@ -330,6 +403,20 @@ course-designer/
 ---
 
 ## 数据存储位置
+
+### Web 版（生产）
+
+| 内容 | 位置 |
+|---|---|
+| 每用户课程库 / 产物 / 下载 | 服务器 `$YUKE_DATA_ROOT/users/<邀请码>/`（默认 `/opt/yuke/data`）|
+| 邀请码与配额 | `$YUKE_DATA_ROOT/invites.json` |
+| 用量台账（含环节归因）| `users/<邀请码>/usage.jsonl`（不落明文 key，只记末 4 位）|
+| 夜跑晨报 | `$YUKE_DATA_ROOT/reports/morning-YYYY-MM-DD.{md,html}` → `/yuke/morning` |
+| 部署备份 | `/opt/yuke/backups/data-*.tgz`（每次部署前自动打包，留最近 7 份）|
+
+> `YUKE_DATA_ROOT` **必须显式指定**，否则服务拒绝启动 —— 防止老师数据写进代码目录被 `git pull` 冲掉。
+
+### 桌面版（离线备用）
 
 | 类型 | 路径 |
 |---|---|
@@ -375,5 +462,5 @@ course-designer/
 
 ---
 
-> 📚 治理结构：[`CLAUDE.md`](CLAUDE.md) + [`.claude/README.md`](.claude/README.md)
-> 📦 当前安装包：[`dist/驭课Agent-v4.5.2-setup.exe`](dist/) · 334 MB · 2026-07-14
+> 📚 治理结构：[`CLAUDE.md`](CLAUDE.md) + [`.claude/README.md`](.claude/README.md) + [发版原则](.claude/release-principles.md)
+> 🌐 生产形态：**Web 版**（邀请码登录，零安装）· 桌面安装包 [`dist/驭课Agent-v4.7.0-setup.exe`](dist/) 作离线备用
