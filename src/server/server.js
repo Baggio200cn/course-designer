@@ -61,6 +61,14 @@ global.__yukeUsageHook = (rec) => { try { const u = ctx.currentUserId(); if (u) 
 // 配额闸：平台 key 且超额 → 拒绝（客户自填 key 不受限）
 // 平台 key（试用额度只对平台 key 计；客户自填 key 不受限）：env YUKE_PLATFORM_KEY 或 db-simple 内置默认 key
 const PLATFORM_KEYS = new Set([process.env.YUKE_PLATFORM_KEY, (() => { try { const m = fs.readFileSync(path.join(ROOT, 'src/main/database/db-simple.js'), 'utf8').match(/const apiKey = '([0-9a-f-]{20,})'/); return m ? m[1] : ''; } catch (_) { return ''; } })()].filter(Boolean));
+// Web 文件读取闸（2026-08-24）：payloadBuffer 支持按磁盘路径读文件（桌面版大文件通道）。
+//   Web 上若不设闸，任何登录用户可传 filePath=/opt/yuke/data/invites.json 越权读服务器任意文件。
+//   桌面版没有这个全局钩子，行为不变。系统上下文（启动期/夜跑本地调用）不拦。
+global.__yukeFileReadGuard = (p) => {
+  const uid = ctx.currentUserId();
+  if (!uid) return;
+  if (!inside(ctx.userPaths(uid).root, p)) throw new Error('文件路径越权：Web 版只能读取本账号目录内的文件');
+};
 global.__yukeQuotaGate = (info) => {
   const u = ctx.currentUserId(); if (!u) return;
   if (info && info.apiKey && PLATFORM_KEYS.size && !PLATFORM_KEYS.has(info.apiKey)) return;   // 客户自己的 key：不限
@@ -241,6 +249,33 @@ async function handle(req, res) {
       shim.sseClients.get(sess.userId).add(res);
       const ping = setInterval(() => { try { res.write(': ping\n\n'); } catch (_) { /* ignore */ } }, 25000);
       req.on('close', () => { clearInterval(ping); const s = shim.sseClients.get(sess.userId); if (s) s.delete(res); });
+      return;
+    }
+    // 大文件货运通道（2026-08-24 W1）：浏览器拿不到磁盘路径 → 原文件流式传上来落在
+    //   本用户 temp/uploads/，返回服务器路径，前端再按 filePath 走与桌面版同一条解析链。
+    //   流式写盘（不过内存），上限 200MB（与桌面版护栏一致），旧件 24 小时懒清扫。
+    if (p === '/api/upload' && req.method === 'POST') {
+      const upDir = path.join(ctx.userPaths(sess.userId).temp, 'uploads');
+      fs.mkdirSync(upDir, { recursive: true });
+      try { for (const f0 of fs.readdirSync(upDir)) { const fp0 = path.join(upDir, f0); if (Date.now() - fs.statSync(fp0).mtimeMs > 86400000) fs.unlinkSync(fp0); } } catch (_) { /* ignore */ }
+      const rawName = decodeURIComponent(String(u.searchParams.get('name') || 'upload.bin'));
+      const safe = rawName.replace(/[\\/:*?"<>|]/g, '_').slice(-120) || 'upload.bin';
+      const dest = path.join(upDir, Date.now() + '-' + safe);
+      const MAXB = 210 * 1024 * 1024;
+      let got = 0; let aborted = false;
+      const ws = fs.createWriteStream(dest);
+      req.on('data', (c) => {
+        got += c.length;
+        if (got > MAXB && !aborted) {
+          aborted = true; ws.destroy();
+          try { fs.unlinkSync(dest); } catch (_) { /* ignore */ }
+          json(res, 413, { error: '超过 200MB——这不像课程文档，请确认没选错文件（如视频）' });
+          req.destroy();
+        }
+      });
+      req.pipe(ws);
+      ws.on('finish', () => { if (!aborted) json(res, 200, { path: dest, size: got, name: safe }); });
+      ws.on('error', (e) => { if (!aborted) json(res, 500, { error: '写入失败：' + e.message }); });
       return;
     }
     if (p.startsWith('/api/ipc/') && req.method === 'POST') {

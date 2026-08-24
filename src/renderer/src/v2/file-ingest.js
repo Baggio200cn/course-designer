@@ -111,7 +111,20 @@ async function readFileToText(file, api, { maxChars = 60000 } = {}) {
   }
 
   if (file.size > 20 * 1024 * 1024) {
-    const diskPath = String(file.path || '');
+    let diskPath = String(file.path || '');
+    // Web 版（2026-08-24）：浏览器出于安全设计不给磁盘路径 → 把原文件流式传到服务器
+    //   （/api/upload 货运通道），拿到服务器路径后走与桌面版完全相同的 filePath 解析链。
+    if (!diskPath && typeof window !== 'undefined' && window.__YUKE_WEB__) {
+      const base = (window.__YUKE_WEB__ && window.__YUKE_WEB__.base) || '/yuke';
+      try {
+        const up = await fetch(base + '/api/upload?name=' + encodeURIComponent(file.name), { method: 'POST', credentials: 'include', body: file });
+        const uj = await up.json().catch(() => null);
+        if (!up.ok || !uj || !uj.path) return { ok: false, error: `「${file.name}」大文件上传失败：${(uj && uj.error) || ('HTTP ' + up.status)}——可重试一次；仍失败请检查网络` };
+        diskPath = uj.path;
+      } catch (e) {
+        return { ok: false, error: `「${file.name}」大文件上传中断：${e.message}——网络波动可重试` };
+      }
+    }
     if (!diskPath) {
       // 极少数拿不到路径的来源（理论上 Electron 的选择框/拖放都有 path）
       return { ok: false, error: `「${file.name}」超过 20MB 且无法取得磁盘路径，请先压缩或拆分` };

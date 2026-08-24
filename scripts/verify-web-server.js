@@ -130,6 +130,21 @@ async function main() {
     const forb = await req('GET', `/files?p=${encodeURIComponent(path.join(DATA, 'invites.json'))}`, { cookie: ca });
     ok(forb.status === 403, '/files 越权读用户目录外文件 → 403');
 
+    // 大文件货运通道 + 路径越权闸（2026-08-24 W1）
+    if (b64) {
+      const upBuf = Buffer.from(b64, 'base64');
+      const upRes = await req('POST', '/api/upload?name=' + encodeURIComponent('门禁大文件.docx'), { body: upBuf, cookie: ca });
+      const upPath = upRes.json && upRes.json.path;
+      ok(upRes.status === 200 && !!upPath, '/api/upload 流式上传成功（大文件货运通道）');
+      const rdUp = await ipc('system:readDocxContent', [{ filePath: upPath, filename: '门禁大文件.docx', maxChars: 500 }], ca);
+      ok(!!(rdUp.json && rdUp.json.__result && rdUp.json.__result.data && /整洁代码之道/.test(rdUp.json.__result.data.text || '')), '上传件按服务器路径解析成功（与桌面版同一条解析链）');
+      const steal = await ipc('system:readDocxContent', [{ filePath: invPath, filename: 'x.docx' }], cb);
+      const sr = steal.json && steal.json.__result;
+      ok(!!(sr && sr.success === false && /越权/.test(sr.error || '')), '按路径越权读用户目录外文件 → 文件闸拦截（Web 独有安全闸）');
+    }
+    const fing = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/file-ingest.js'), 'utf8');
+    ok(/api\/upload/.test(fing) && /__YUKE_WEB__/.test(fing), '前端 >20MB 分支：Web 下自动走 /api/upload（桌面路径逻辑未动）');
+
     // 管理面（2026-08-24 拍板①）：普通邀请码 403；管理员码能拿 status；晨报状态所有登录用户可查
     const admA = await req('GET', '/api/admin/status', { cookie: ca });
     ok(admA.status === 403, '普通邀请码访问管理端点 → 403');

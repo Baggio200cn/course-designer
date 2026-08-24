@@ -417,6 +417,7 @@ function register(ipcMain, getDeps) {
     if (!p) throw new Error('文件内容为空');
     const fs = require('fs');
     if (!path.isAbsolute(p)) throw new Error('文件路径无效');
+    if (global.__yukeFileReadGuard) global.__yukeFileReadGuard(p);   // Web 版路径越权闸（2026-08-24；桌面版无此钩子）
     const st = fs.statSync(p);
     if (!st.isFile()) throw new Error('不是文件');
     if (st.size > 200 * 1024 * 1024) throw new Error('超过 200MB——这不像课程文档，请确认没拖错文件（如视频）');
