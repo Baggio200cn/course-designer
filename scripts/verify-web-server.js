@@ -48,6 +48,7 @@ function req(method, p, { body, cookie, raw } = {}) {
 function cookieOf(res) { const sc = res.headers['set-cookie'] || []; return sc.map((s) => s.split(';')[0]).join('; '); }
 async function ipc(channel, args, cookie) { return req('POST', `/api/ipc/${encodeURIComponent(channel)}`, { body: { args }, cookie }); }
 
+function msSrc0() { return fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/MaterialStage.jsx'), 'utf8'); }
 async function main() {
   console.log(`[verify-web-server] data=${DATA} port=${PORT}`);
   // 预置两个邀请码
@@ -201,6 +202,9 @@ async function main() {
     ok(trA.status === 403, 'trace 回放端点对普通邀请码 403');
     const trB = await req('GET', '/api/admin/trace?n=5', { cookie: cAdm });
     ok(trB.status === 200 && Array.isArray(trB.json && trB.json.rows), '管理员可回放 trace（rows 数组）');
+
+    // F4 确认不跳走（2026-08-25 老师测试反馈：知识层在确认按钮下方，自动跳转=劝人跳过）
+    ok(msSrc0().indexOf('确认后**不再自动跳转**') >= 0 && msSrc0().indexOf('进入 ① 教学进度表 →') >= 0, '确认语境档案后留在原页（跳转改为显式按钮，引导先做知识层）');
 
     // F3 进度真实化（2026-08-25 老师测试中点名）：提取预计时长按素材字数动态估算
     const msSrc = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/MaterialStage.jsx'), 'utf8');

@@ -335,7 +335,8 @@ export default function MaterialStage({
     const r = await api.confirmCourseContextV2({ artifactId, notebookId: selectedNotebookId });
     if (r?.success) {
       setConfirmed(true);
-      if (typeof onContextConfirmed === 'function') onContextConfirmed();
+      // 2026-08-25 F4：确认后**不再自动跳转**——知识层三步就在本页下方，跳走等于劝老师跳过它。
+      // 跳转改由下方引导条的按钮显式触发（onContextConfirmed 语义不变，只是换了触发者）。
     } else window.alert(`确认失败：${r?.error || '未知'}`);
   };
 
@@ -741,6 +742,20 @@ export default function MaterialStage({
                   {confirmed ? '后续「① 教学进度表」将直接采用这份档案的章节骨架' : '确认后，进度表的章节名会逐字采用上方内容'}
                 </span>
               </div>
+              {confirmed ? (
+                <div style={{ marginTop: 10, padding: '10px 14px', background: '#ECFDF5', border: '1px solid #6EE7B7', borderRadius: 8, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 13, color: '#065F46' }}>
+                    ✅ 档案已确认，① 教学进度表已解锁。<strong>建议先完成下方「🧭 知识层」三步</strong>（标注素材 → 术语表 → 课程级事实）——做完后各环节共用同一套术语与事实。
+                  </span>
+                  <button
+                    className="v2-btn"
+                    style={{ marginLeft: 'auto' }}
+                    onClick={() => { if (typeof onContextConfirmed === 'function') onContextConfirmed(); }}
+                  >
+                    进入 ① 教学进度表 →
+                  </button>
+                </div>
+              ) : null}
             </div>
           </>
         ) : null}
