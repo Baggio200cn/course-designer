@@ -458,3 +458,10 @@
   3. **SSH 断线留下僵尸 npm** → 僵尸醒来失败回滚，把新装的 node_modules 反复删光（当天三次"凭空消失"全是它）→ 长任务必须 `nohup ... </dev/null &` 三件套；排查时 `w -h` 看 notty 残留会话，pkill 清场后再装。
 - 小教训：`pgrep -f "npm install"` 会匹配到查询命令自身（用 `npm-cl[i]` 字符类规避）；PowerShell 双引号串里 `\"` 不是转义（嵌套引号一律避开）。
 - 待办：①火山方舟旧 key 作废换新（公开泄露过，发版级）②Gitee yukeagent 仓库改私有（老师已登录，待确认完成）③/opt/yuke/data 每日备份 cron ④W1 剩余：/api/upload 大文件、批量配图 Web 实测、两门课 8 阶段跑通。
+
+## 2026-08-24 · 老师三项拍板落地：管理面 + 夜跑服务器化 + 升级原则
+- 拍板原话「1，同意；2，同意；3，同意；你再次修改完并推送到服务器端，我再开始正式测试阶段」。
+- ①管理面：/yuke/api/admin/{logs,status,deploy,deploy/log}，管理员=YUKE_ADMIN_CODES（默认 YK-BAGGIO）；日志单元白名单防注入；deploy 用 systemd-run 独立作用域（防重启自杀）。Claude 从此可自查日志、自触发部署。
+- ②夜跑：systemd timer 03:30 → nightly-report.js（合成考生 YK-NIGHTLY 走真实 HTTP 生成进度表 + 昨日真实用户用量汇总 + 出图体检）→ 晨报 /yuke/morning；应用右下角浮标角标（bridge 注入，零前端构建）。SPC 分诊纪律：连续 2 晚同一 🔴 才立项。
+- ③升级原则六条 + 夜跑四柱理论（回归棘轮/SPC/仪器校准/双轨监控）落盘 .claude/release-principles.md；执行体 deploy.sh（备份→拉→装→建→门禁→绿才重启→可回滚 --rollback）。
+- 门禁：verify:web 15→21 断言（管理面 403/白名单注入/晨报状态/启动闸）；verify:gate 全绿 exit 0。

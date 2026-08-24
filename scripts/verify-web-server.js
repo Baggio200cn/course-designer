@@ -51,7 +51,7 @@ async function ipc(channel, args, cookie) { return req('POST', `/api/ipc/${encod
 async function main() {
   console.log(`[verify-web-server] data=${DATA} port=${PORT}`);
   // 预置两个邀请码
-  const child = spawn(process.execPath, [path.join(ROOT, 'src/server/server.js')], { env: { ...process.env, YUKE_DATA_ROOT: DATA, YUKE_PORT: String(PORT) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [path.join(ROOT, 'src/server/server.js')], { env: { ...process.env, YUKE_DATA_ROOT: DATA, YUKE_PORT: String(PORT), YUKE_ADMIN_CODES: 'YK-VERIFY-ADMIN' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let logs = '';
   child.stdout.on('data', (d) => { logs += d; });
   child.stderr.on('data', (d) => { logs += d; });
@@ -129,6 +129,22 @@ async function main() {
 
     const forb = await req('GET', `/files?p=${encodeURIComponent(path.join(DATA, 'invites.json'))}`, { cookie: ca });
     ok(forb.status === 403, '/files 越权读用户目录外文件 → 403');
+
+    // 管理面（2026-08-24 拍板①）：普通邀请码 403；管理员码能拿 status；晨报状态所有登录用户可查
+    const admA = await req('GET', '/api/admin/status', { cookie: ca });
+    ok(admA.status === 403, '普通邀请码访问管理端点 → 403');
+    // YK-VERIFY-ADMIN 在 spawn env 的 YUKE_ADMIN_CODES 里（见下方 spawn 处）
+    const invAll = JSON.parse(fs.readFileSync(invPath, 'utf8'));
+    invAll['YK-VERIFY-ADMIN'] = { name: '管理员', quotaCNY: 100, createdAt: now, disabled: false };
+    fs.writeFileSync(invPath, JSON.stringify(invAll, null, 2));
+    const lAdm = await req('POST', '/api/login', { body: { code: 'YK-VERIFY-ADMIN' } });
+    const cAdm = cookieOf(lAdm);
+    const admB = await req('GET', '/api/admin/status', { cookie: cAdm });
+    ok(admB.status === 200 && admB.json && admB.json.healthz, '管理员码拿到 /api/admin/status（含 healthz/head/deploy 信息）');
+    const admLog = await req('GET', '/api/admin/logs?unit=caddy;rm -rf /', { cookie: cAdm });
+    ok(admLog.status === 400, '日志单元名不在白名单（含注入尝试）→ 400');
+    const mor = await req('GET', '/api/morning/status', { cookie: ca });
+    ok(mor.status === 200 && 'latest' in (mor.json || {}), '晨报状态端点可用（角标数据源）');
 
     // 启动闸：不显式指定数据根就必须拒绝启动（防止老师数据写进代码目录、被 git pull 冲掉）
     const guard = await new Promise((resolve) => {

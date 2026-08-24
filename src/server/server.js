@@ -40,6 +40,14 @@ if (!ctx.DATA_ROOT_EXPLICIT) {
 }
 const PORT = Number(process.env.YUKE_PORT || 8300);
 const BASE = (process.env.YUKE_BASE || '/yuke').replace(/\/$/, '');
+// ── 管理面（2026-08-24 老师拍板 ①）────────────────────────────────────────
+//   管理员 = 邀请码在 YUKE_ADMIN_CODES 名单里的登录用户（默认 YK-BAGGIO）。
+//   能看服务日志、触发部署——诊断/部署闭环从此不需要老师帮 Claude 跑 ssh。
+const ADMIN_CODES = new Set(String(process.env.YUKE_ADMIN_CODES || 'YK-BAGGIO').split(',').map((x) => x.trim()).filter(Boolean));
+const REPORTS_DIR = () => { const d = path.join(ctx.DATA_ROOT, 'reports'); try { fs.mkdirSync(d, { recursive: true }); } catch (_) { /* ignore */ } return d; };
+const JOURNAL_UNITS = new Set(['yuke-web', 'yuke-nightly', 'caddy']);   // 只许看这三个，防任意命令注入
+const { execFile } = require('child_process');
+function execOut(cmd, args, cb) { execFile(cmd, args, { timeout: 20000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => cb(err, String(stdout || ''), String(stderr || ''))); }
 const CONCURRENCY_WARN = Number(process.env.YUKE_CONCURRENCY_WARN) || 10;   // 老师拍板：>10 并发要提醒
 const ROOT = path.resolve(__dirname, '../..');
 const WEB_DIST = process.env.YUKE_WEB_DIST || path.join(ROOT, 'dist/web');
@@ -99,6 +107,16 @@ var ipcRenderer={
   on:onEvent,removeListener:offEvent,send:function(){},removeAllListeners:function(c){(listeners[c]||[]).slice().forEach(function(h){offEvent(c,h.__orig)})}
 };
 window.__yukeDownload=function(list){try{list.slice(0,3).forEach(function(d,i){setTimeout(function(){var a=document.createElement('a');a.href=d.url;a.download=d.name||'';a.style.display='none';document.body.appendChild(a);a.click();setTimeout(function(){a.remove();},2000);},i*600);});}catch(e){}};
+// 晨报角标：右下角小浮标，有新晨报亮红点；点开新标签看晨报并标记已读（2026-08-24 老师拍板 ②）
+try{fetch(BASE+'/api/morning/status',{credentials:'include'}).then(function(r){return r.json()}).then(function(st){
+  if(!st||!st.latest)return;
+  var b=document.createElement('div');
+  b.textContent='🌅 晨报'+(st.unseen?' ●':'');
+  b.style.cssText='position:fixed;right:14px;bottom:14px;z-index:99999;background:#1f2937;color:'+(st.unseen?'#f87171':'#e5e7eb')+';padding:6px 12px;border-radius:16px;font:13px system-ui;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.35);opacity:.92';
+  b.title='最新：'+st.latest;
+  b.onclick=function(){fetch(BASE+'/api/morning/seen',{method:'POST',credentials:'include'});b.textContent='🌅 晨报';b.style.color='#e5e7eb';window.open(BASE+'/morning','_blank');};
+  var mount=function(){if(document.body)document.body.appendChild(b);else setTimeout(mount,300);};mount();
+}).catch(function(){});}catch(e){}
 var __cb={exposeInMainWorld:function(k,obj){window[k]=obj;}};
 var __module={exports:{}};var __require=function(n){if(n==='electron')return {contextBridge:__cb,ipcRenderer:ipcRenderer};throw new Error('web bridge: no module '+n);};
 var console_log=console.log;console.log=function(){var a=arguments[0];if(typeof a==='string'&&a.indexOf('[preload]')===0)return;console_log.apply(console,arguments);};
@@ -166,6 +184,56 @@ async function handle(req, res) {
     if (!sess) { json(res, 401, { __error: '未登录', __code: 'UNAUTHORIZED' }); return; }
     const userCtx = { userId: sess.userId, name: sess.name, quotaCNY: sess.quotaCNY };
     if (p === '/api/me') { await ctx.runAs(userCtx, async () => json(res, 200, { userId: sess.userId, name: sess.name, quota: ctx.quotaStatus(sess.userId) })); return; }
+    // ── 管理端点（仅管理员邀请码）────────────────────────────────────────
+    if (p.startsWith('/api/admin/')) {
+      if (!ADMIN_CODES.has(sess.userId)) { json(res, 403, { __error: '需要管理员邀请码' }); return; }
+      if (p === '/api/admin/logs') {
+        const unit = String(u.searchParams.get('unit') || 'yuke-web');
+        const nLines = Math.min(500, Math.max(10, Number(u.searchParams.get('n')) || 200));
+        if (!JOURNAL_UNITS.has(unit)) { json(res, 400, { __error: '单元名不在白名单' }); return; }
+        execOut('journalctl', ['-u', unit, '-n', String(nLines), '--no-pager', '-o', 'short-iso'], (err, out, errOut) => {
+          if (err && !out) { json(res, 501, { __error: 'journalctl 不可用：' + (errOut || err.message).slice(0, 200) }); return; }
+          send(res, 200, out, { 'Content-Type': 'text/plain; charset=utf-8' });
+        });
+        return;
+      }
+      if (p === '/api/admin/status') {
+        const st = { healthz: { handlers: shim.handlers.size, memoryMB: Math.round(process.memoryUsage().rss / 1048576), uptimeSec: Math.round(process.uptime()) } };
+        try { st.deploy = JSON.parse(fs.readFileSync(path.join(ctx.DATA_ROOT, 'deploy-state.json'), 'utf8')); } catch (_) { st.deploy = null; }
+        execOut('git', ['-C', ROOT, 'log', '-1', '--format=%h %ci %s'], (e, out) => { st.head = (out || '').trim() || null; json(res, 200, st); });
+        return;
+      }
+      if (p === '/api/admin/deploy' && req.method === 'POST') {
+        // systemd-run 独立作用域：部署脚本会重启 yuke-web 自己，若作为本进程子进程会被连坐杀死
+        const unitName = 'yuke-deploy-' + Date.now();
+        execOut('systemd-run', ['--collect', '--unit=' + unitName, 'bash', path.join(ROOT, 'scripts/deploy/deploy.sh')], (err, out, errOut) => {
+          if (err) { json(res, 500, { __error: '触发失败：' + (errOut || err.message).slice(0, 300) }); return; }
+          json(res, 200, { started: true, unit: unitName, log: '用 GET /api/admin/deploy/log 跟进' });
+        });
+        return;
+      }
+      if (p === '/api/admin/deploy/log') {
+        const nLines = Math.min(400, Math.max(10, Number(u.searchParams.get('n')) || 80));
+        execOut('tail', ['-n', String(nLines), path.join(ctx.DATA_ROOT, 'deploy.log')], (err, out) => {
+          send(res, 200, err ? '（还没有部署日志）' : out, { 'Content-Type': 'text/plain; charset=utf-8' });
+        });
+        return;
+      }
+      json(res, 404, { __error: 'no admin route' }); return;
+    }
+    // ── 晨报（登录即可看；角标状态按用户记"看到哪天"）───────────────────────
+    if (p === '/api/morning/status') {
+      const files = fs.existsSync(REPORTS_DIR()) ? fs.readdirSync(REPORTS_DIR()).filter((x) => /^morning-\d{4}-\d{2}-\d{2}\.html$/.test(x)).sort() : [];
+      const latest = files.length ? files[files.length - 1].slice(8, 18) : null;
+      let seen = null; try { seen = fs.readFileSync(path.join(ctx.userPaths(sess.userId).root, 'morning-seen.txt'), 'utf8').trim(); } catch (_) { /* ignore */ }
+      json(res, 200, { latest, unseen: !!(latest && latest !== seen) }); return;
+    }
+    if (p === '/api/morning/seen' && req.method === 'POST') {
+      const files = fs.existsSync(REPORTS_DIR()) ? fs.readdirSync(REPORTS_DIR()).filter((x) => /^morning-\d{4}-\d{2}-\d{2}\.html$/.test(x)).sort() : [];
+      const latest = files.length ? files[files.length - 1].slice(8, 18) : '';
+      try { fs.writeFileSync(path.join(ctx.userPaths(sess.userId).root, 'morning-seen.txt'), latest); } catch (_) { /* ignore */ }
+      json(res, 200, { ok: true }); return;
+    }
     if (p === '/api/events') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
       res.write(': connected\n\n');
@@ -202,6 +270,16 @@ async function handle(req, res) {
   }
 
   // 静态前端（未登录访问首页 → 登录页）
+  if (p === '/morning' || p.startsWith('/morning/')) {
+    if (!sess) { res.writeHead(302, { Location: BASE + '/login.html?next=' + encodeURIComponent(BASE + p) }); res.end(); return; }
+    const dir = REPORTS_DIR();
+    const m = p.match(/^\/morning\/(\d{4}-\d{2}-\d{2})$/);
+    if (m) { if (!serveStatic(res, path.join(dir, 'morning-' + m[1] + '.html'))) json(res, 404, { __error: '当日无晨报' }); return; }
+    const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((x) => /^morning-\d{4}-\d{2}-\d{2}\.html$/.test(x)).sort().reverse() : [];
+    const items = files.map((x) => { const d = x.slice(8, 18); return '<li><a href="' + BASE + '/morning/' + d + '">' + d + ' 晨报</a></li>'; }).join('');
+    send(res, 200, '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>驭课夜跑晨报</title><style>body{font-family:system-ui,sans-serif;max-width:720px;margin:40px auto;padding:0 16px;color:#222}a{color:#0a6}</style></head><body><h2>🌅 驭课夜跑晨报</h2>' + (items ? '<ul>' + items + '</ul>' : '<p>还没有晨报——夜跑定时器每天 03:30 生成第一份。</p>') + '<p><a href="' + BASE + '/">← 回驭课</a></p></body></html>', { 'Content-Type': 'text/html; charset=utf-8' });
+    return;
+  }
   if (p === '/' || p === '/index.html') {
     if (!sess) { res.writeHead(302, { Location: BASE + '/login.html' }); res.end(); return; }
     if (!serveStatic(res, path.join(WEB_DIST, 'index.html'))) send(res, 503, 'Web 前端尚未构建：npm run build:web', { 'Content-Type': 'text/plain; charset=utf-8' });

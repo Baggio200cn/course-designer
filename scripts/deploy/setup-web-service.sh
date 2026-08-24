@@ -63,6 +63,7 @@ Environment=YUKE_DATA_ROOT=$DATA
 Environment=YUKE_PORT=$PORT
 Environment=YUKE_RENDER_CONCURRENCY=2
 Environment=YUKE_CONCURRENCY_WARN=10
+Environment=YUKE_ADMIN_CODES=YK-BAGGIO
 WorkingDirectory=$APP
 ExecStart=$NODE_BIN src/server/server.js
 Restart=on-failure
@@ -90,7 +91,7 @@ else
 fi
 
 # ── 5. Caddy 挂 /yuke/* 路由（备份 + 校验 + 自动回滚）────────────────────
-say "5/5 Caddy 路由"
+say "5/6 Caddy 路由"
 if grep -q 'handle /yuke/\*' "$CADDY"; then
   good "Caddyfile 已有 /yuke/* 路由（不动）"
 else
@@ -122,6 +123,39 @@ else
     bad "新 Caddyfile 校验不通过，已自动回滚原配置（现网站点未受影响）—— 把 $CADDY 内容发给 Claude"
   fi
 fi
+
+# ── 6. 夜跑定时器（2026-08-24 老师拍板 ②：合成考生 + 晨报）────────────────
+say "6/6 夜跑定时器（每天 03:30 合成考生跑真实生成 → 晨报挂 /yuke/morning）"
+mkdir -p /opt/yuke/backups "$DATA/reports"
+cat > /etc/systemd/system/yuke-nightly.service <<EOF2
+[Unit]
+Description=Yuke nightly synthetic examinee + morning report
+After=yuke-web.service
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+Environment=YUKE_DATA_ROOT=$DATA
+Environment=YUKE_PORT=$PORT
+WorkingDirectory=$APP
+ExecStart=$NODE_BIN scripts/deploy/nightly-report.js
+TimeoutStartSec=900
+EOF2
+cat > /etc/systemd/system/yuke-nightly.timer <<EOF2
+[Unit]
+Description=Run yuke nightly at 03:30
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF2
+systemctl daemon-reload
+systemctl enable --now yuke-nightly.timer >/dev/null 2>&1
+systemctl list-timers yuke-nightly.timer --no-pager | head -2
+good "夜跑定时器已装（手动试跑：systemctl start yuke-nightly；晨报在 /yuke/morning）"
 
 echo ""
 echo "════════════════════════════════════════════"

@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# deploy.sh — 驭课 Web 版一键部署（2026-08-24 老师拍板 ①，升级原则六条的执行体）
+#
+# 触发方式：① Claude 经 POST /yuke/api/admin/deploy（systemd-run 独立作用域）
+#          ② 人在服务器上 bash scripts/deploy/deploy.sh
+# 流程（对应升级原则）：
+#   备份数据（原则4）→ 拉代码 → 装依赖 → 服务器端构建前端 → 快速门禁（原则2）
+#   → 门禁绿才重启服务；红了绝不动正在运行的旧版（老版本继续服务，原则2）
+#   → 重启后 healthz 复查；记录新旧版本号（原则5，回滚凭据）
+# 回滚：bash deploy.sh --rollback   （回到上一次部署记录的旧提交）
+set -uo pipefail
+APP=/opt/yuke/app
+DATA=/opt/yuke/data
+BACKUPS=/opt/yuke/backups
+LOG="$DATA/deploy.log"
+STATE="$DATA/deploy-state.json"
+PORT="${YUKE_PORT:-8300}"
+mkdir -p "$BACKUPS" "$DATA"
+exec >> "$LOG" 2>&1
+say() { echo "[$(date '+%F %T')] $*"; }
+
+cd "$APP" || { say "✗ 找不到 $APP"; exit 1; }
+PREV="$(git rev-parse --short HEAD)"
+
+MODE="${1:-deploy}"
+if [ "$MODE" = "--rollback" ]; then
+  TARGET="$(grep -o '"prev": *"[a-f0-9]*"' "$STATE" 2>/dev/null | grep -o '[a-f0-9]\{6,\}' | head -1)"
+  [ -n "$TARGET" ] || { say "✗ 回滚失败：deploy-state.json 里没有上一版记录"; exit 1; }
+  say "═══ 回滚 $PREV → $TARGET ═══"
+  git reset --hard "$TARGET" || { say "✗ git reset 失败"; exit 1; }
+else
+  say "═══ 部署开始（当前 $PREV）═══"
+fi
+
+# 1) 备份数据目录（升级原则4：老师的课比新功能贵；保留最近 7 份）
+tar czf "$BACKUPS/data-$(date +%Y%m%d-%H%M%S).tgz" -C /opt/yuke data 2>/dev/null && say "✓ 数据已备份" || say "! 数据备份失败（不阻断，但要查）"
+ls -t "$BACKUPS"/data-*.tgz 2>/dev/null | tail -n +8 | xargs -r rm -f
+
+# 2) 拉代码（仅快进，防止服务器上出现分叉历史）
+if [ "$MODE" != "--rollback" ]; then
+  git pull --ff-only || { say "✗ git pull 失败，部署终止（旧版继续运行）"; exit 1; }
+fi
+NEW="$(git rev-parse --short HEAD)"
+say "代码：$PREV → $NEW"
+
+# 3) 依赖（全量装：构建前端需要 vite；--ignore-scripts 铁则——onnxruntime/electron
+#    的装后脚本都要去 GitHub 下载二进制，国内必挂且失败会整体回滚 node_modules）
+npm install --ignore-scripts --no-audit --no-fund 2>&1 | tail -2 || { say "✗ npm install 失败，部署终止（旧版继续运行）"; exit 1; }
+
+# 4) 服务器端构建前端（老师"后台更新、前端刷新即可"的关键一环）
+npm run build:web 2>&1 | tail -2 || { say "✗ 前端构建失败，部署终止（旧版继续运行）"; exit 1; }
+[ -f dist/web/index.html ] || { say "✗ 构建产物缺失，部署终止"; exit 1; }
+
+# 5) 快速门禁（升级原则2：门禁绿是底线；红了旧版继续跑，绝不带病上线）
+GATE_OK=1
+node scripts/verify-web-server.js > /tmp/yuke-gate-web.log 2>&1 || GATE_OK=0
+node scripts/verify-render-shim.js > /tmp/yuke-gate-render.log 2>&1 || GATE_OK=0
+if [ "$GATE_OK" != "1" ]; then
+  say "✗ 门禁未过，部署终止（旧版继续运行）。摘要："
+  tail -4 /tmp/yuke-gate-web.log; tail -4 /tmp/yuke-gate-render.log
+  printf '{"prev": "%s", "new": "%s", "when": "%s", "result": "gate-failed"}\n' "$PREV" "$NEW" "$(date '+%F %T')" > "$STATE"
+  exit 1
+fi
+say "✓ 门禁全绿（web + render）"
+
+# 6) 重启 + 复查
+systemctl restart yuke-web
+sleep 8
+HZ="$(curl -s -m 10 "http://127.0.0.1:$PORT/yuke/healthz" || true)"
+if echo "$HZ" | grep -q '"ok":true'; then
+  say "✓ 上线成功：$HZ"
+  printf '{"prev": "%s", "new": "%s", "when": "%s", "result": "ok"}\n' "$PREV" "$NEW" "$(date '+%F %T')" > "$STATE"
+else
+  say "✗ 重启后 healthz 不通！最近日志："
+  journalctl -u yuke-web -n 12 --no-pager | tail -12
+  printf '{"prev": "%s", "new": "%s", "when": "%s", "result": "healthz-failed"}\n' "$PREV" "$NEW" "$(date '+%F %T')" > "$STATE"
+  say "→ 回滚命令：bash $APP/scripts/deploy/deploy.sh --rollback"
+  exit 1
+fi
+say "═══ 部署结束 ═══"
