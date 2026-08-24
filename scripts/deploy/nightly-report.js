@@ -82,8 +82,10 @@ async function main() {
         const afterUsed = (await req('GET', '/api/me', { cookie })).json.quota.used;
         if (r && r.success) {
           const sch = r.data && r.data.schedule;
-          const rows = (sch && (sch.sessions || sch.rows || [])).length;
-          add(`- ✓ 进度表真实生成成功：${rows} 次课 · 耗时 ${(ms / 1000).toFixed(1)}s · 本次花费 ¥${(afterUsed - beforeUsed).toFixed(4)} · 累计 ¥${afterUsed.toFixed(2)}/100`);
+          // 课次数组在 schedule.schedule 嵌套字段（2026-08-24 首晚晨报误报"0 次课"的教训）
+          const rows = (sch && (Array.isArray(sch.schedule) ? sch.schedule : (sch.sessions || sch.rows || []))).length;
+          if (!rows) worse('🟡');
+          add(`- ${rows ? '✓ 进度表真实生成成功' : '! 进度表生成返回成功但课次为 0（要人工看一眼）'}：${rows} 次课 · 耗时 ${(ms / 1000).toFixed(1)}s · 本次花费 ¥${(afterUsed - beforeUsed).toFixed(4)} · 累计 ¥${afterUsed.toFixed(2)}/100`);
         } else {
           add(`- ✗ 进度表生成失败：${(gen.json && (gen.json.__error || (r && r.error))) || '未知'}（耗时 ${(ms / 1000).toFixed(1)}s）`);
           worse('🔴');
@@ -114,7 +116,8 @@ async function main() {
   } catch (e) { add(`- ! 用量汇总异常：${e.message}`); worse('🟡'); }
   try {
     const out = execFileSync('journalctl', ['-u', 'yuke-web', '--since', 'yesterday', '--no-pager', '-o', 'cat'], { maxBuffer: 16 * 1024 * 1024 }).toString();
-    const errs = out.split('\n').filter((l) => /error|Error|失败|✗/.test(l) && !/verify|门禁/.test(l));
+    // 降噪（2026-08-24 首晚教训：1166 条里绝大多数是当天崩溃循环的历史残留 + "失败 0" 这类无害行）
+    const errs = out.split('\n').filter((l) => /error|Error|失败|✗/.test(l) && !/verify|门禁|失败[：: ]*0|failed["\s:]*0|migrations|provider-config/.test(l));
     add(`- 服务错误日志：${errs.length} 条${errs.length ? '，最近 3 条：' : ''}`);
     errs.slice(-3).forEach((l) => add('  - `' + l.slice(0, 160) + '`'));
     if (errs.length > 10) worse('🟡');
