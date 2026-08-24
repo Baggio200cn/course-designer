@@ -448,3 +448,13 @@
 - **待办（发版级）**：部署跑通后去火山方舟控制台作废旧 key、换新 key（应用内「API 配置」更新即可，代码零改动）。
   换 key 属于 H15 情形的轻量版：key 变更不换端点/模型，无需全卷重考，但要跑一次真实生成冒烟确认新 key 生效。
 - 教训：给老师建仓库/推代码时，第一步就要核对可见性（用无痕窗口访问一次），不能默认平台建库是私有。
+
+## 2026-08-24 · Web 版正式上线 https://115.190.155.2/yuke/（W0+W1 骨架投产）
+- 外网 7 项验证全过：Caddy healthz → 302 登录页 → 邀请码登录（YK-BAGGIO / YK-2CDFBC，各 ¥100）→ /api/me 配额 → 前端 index + api-bridge → 真实 IPC notebook:getAll。Linux 出图验收 verify-render-shim 39/0/0。
+- 服务形态：systemd 单元 `yuke-web`（开机自启 / 崩溃 3s 拉起 / MemoryMax 2.5G），代码 `/opt/yuke/app`（GitHub 部署公钥 + 浅克隆），数据 `/opt/yuke/data`，端口 8300，Caddy `handle /yuke/*` 反代（改前备份+validate+自动回滚）。
+- **部署三大坑（都进了脚本/流程，下次不再踩）**：
+  1. **onnxruntime 装后脚本从 GitHub 下 GPU 库** → 国内必挂且 npm 会整体回滚 → 服务器安装一律 `--ignore-scripts`（核对过 18 个生产依赖无一依赖装后脚本；代价=抠图功能 Web 端暂不可用）。
+  2. **2C4G 无交换空间** → npm 安装挤掉 SSH → 已加 2G swapfile 并写入 fstab。
+  3. **SSH 断线留下僵尸 npm** → 僵尸醒来失败回滚，把新装的 node_modules 反复删光（当天三次"凭空消失"全是它）→ 长任务必须 `nohup ... </dev/null &` 三件套；排查时 `w -h` 看 notty 残留会话，pkill 清场后再装。
+- 小教训：`pgrep -f "npm install"` 会匹配到查询命令自身（用 `npm-cl[i]` 字符类规避）；PowerShell 双引号串里 `\"` 不是转义（嵌套引号一律避开）。
+- 待办：①火山方舟旧 key 作废换新（公开泄露过，发版级）②Gitee yukeagent 仓库改私有（老师已登录，待确认完成）③/opt/yuke/data 每日备份 cron ④W1 剩余：/api/upload 大文件、批量配图 Web 实测、两门课 8 阶段跑通。
