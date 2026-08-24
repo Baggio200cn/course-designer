@@ -179,6 +179,29 @@ async function main() {
     const srv = fs.readFileSync(path.join(ROOT, 'src/server/server.js'), 'utf8');
     ok(/ADMIN_CODES\.has\(u\)\) return;/.test(srv) && /key4/.test(srv), '配额闸对管理员放行 + 记账不落明文 apiKey（只留末 4 位）');
 
+    // trace 全链路追踪（2026-08-24 AI 工程上线检查第⑤条）
+    {
+      const trace = require(path.join(ROOT, 'src/main/api/trace'));
+      // 纯函数：摘要与指纹
+      const long = 'A'.repeat(1000);
+      const dg = trace.digest(long);
+      ok(dg.length < long.length && /省略 \d+ 字/.test(dg), 'trace 摘要：长文本取首尾 + 标注省略字数（不落全文）');
+      ok(trace.digest('短文本') === '短文本', 'trace 摘要：短文本原样保留');
+      ok(/^[0-9a-f]{8}$/.test(trace.sha8('x')) && trace.sha8('a') !== trace.sha8('b'), 'trace 指纹：8 位 sha256，内容不同则不同');
+      // 咽喉接线：成功与失败都记 + 永不影响业务
+      const ru = fs.readFileSync(path.join(ROOT, 'src/main/api/request-utils.js'), 'utf8');
+      ok(/ok: true, kind: _kind/.test(ru) && /ok: false, kind: _kind/.test(ru), 'trace 接在 AI 调用单一咽喉上：成功与失败都记');
+      ok((ru.match(/require\('\.\/trace'\)\.record/g) || []).length === 2 && /catch \(_\) \{ \/\* trace 永不影响业务/.test(ru), 'trace 调用被 try/catch 包裹（故障不影响生成）');
+      const tr = fs.readFileSync(path.join(ROOT, 'src/main/api/trace.js'), 'utf8');
+      ok(/app\.getPath\('userData'\)/.test(tr), 'trace 落盘走 app.getPath(userData)：Web 版经 shim 自动按用户隔离');
+      ok(/MAX_BYTES/.test(tr) && /rotateIfNeeded/.test(tr), 'trace 文件有体积上限与轮转（防无限增长）');
+    }
+    // trace 管理端点：普通码 403、管理员可回放、非管理员拿不到别人数据
+    const trA = await req('GET', '/api/admin/trace?n=5', { cookie: ca });
+    ok(trA.status === 403, 'trace 回放端点对普通邀请码 403');
+    const trB = await req('GET', '/api/admin/trace?n=5', { cookie: cAdm });
+    ok(trB.status === 200 && Array.isArray(trB.json && trB.json.rows), '管理员可回放 trace（rows 数组）');
+
     // 启动闸：不显式指定数据根就必须拒绝启动（防止老师数据写进代码目录、被 git pull 冲掉）
     const guard = await new Promise((resolve) => {
       const env = { ...process.env };

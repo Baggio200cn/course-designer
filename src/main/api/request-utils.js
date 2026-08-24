@@ -190,15 +190,23 @@ async function postJsonWithRetry(url, apiKey, body, options = {}) {
   if (typeof global.__yukeQuotaGate === 'function') global.__yukeQuotaGate({ url, apiKey });
   recordDevApiCall(url);
   await _acquireGate();
+  // 2026-08-24 AI 工程上线检查第⑤条：全链路 trace。本函数是**全部 AI 调用的单一咽喉**，
+  //   在这里记一次，等于给每一次生成装了行车记录仪。trace 模块内部吞掉一切异常，
+  //   成功与失败都记（失败的 trace 比成功的更有诊断价值）。
+  const _t0 = Date.now();
+  const _kind = /images\/generations/.test(String(url)) ? 'image' : 'text';
   try {
     const result = await _postJsonWithRetryInner(url, apiKey, body, options);
     if (typeof global.__yukeUsageHook === 'function') {
       try {
-        const kind = /images\/generations/.test(String(url)) ? 'image' : 'text';
-        global.__yukeUsageHook({ kind, url: String(url), apiKey, tokensIn: Number(result?.usage?.prompt_tokens) || 0, tokensOut: Number(result?.usage?.completion_tokens) || 0 });
+        global.__yukeUsageHook({ kind: _kind, url: String(url), apiKey, tokensIn: Number(result?.usage?.prompt_tokens) || 0, tokensOut: Number(result?.usage?.completion_tokens) || 0 });
       } catch (_) { /* 计费失败不影响业务 */ }
     }
+    try { require('./trace').record({ url, body, result, ms: Date.now() - _t0, ok: true, kind: _kind }); } catch (_) { /* trace 永不影响业务 */ }
     return result;
+  } catch (err) {
+    try { require('./trace').record({ url, body, error: err, ms: Date.now() - _t0, ok: false, kind: _kind }); } catch (_) { /* 同上 */ }
+    throw err;
   } finally {
     _releaseGate();
   }

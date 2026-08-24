@@ -99,6 +99,9 @@ global.__yukeFileReadGuard = (p) => {
   if (!uid) return;
   if (!inside(ctx.userPaths(uid).root, p)) throw new Error('文件路径越权：Web 版只能读取本账号目录内的文件');
 };
+// trace 归因桥：让 src/main/api/trace.js 读到当前请求的 {channel, notebookId, lessonNumber}
+//   （桌面版没有这个全局 → trace 的归因字段留空，其余照常记）
+global.__yukeScopeGetter = () => ctx.currentScope();
 global.__yukeQuotaGate = (info) => {
   const u = ctx.currentUserId(); if (!u) return;
   if (ADMIN_CODES.has(u)) return;   // 管理员不限额（2026-08-24 老师拍板）；用量仍照常记账供报表
@@ -282,6 +285,23 @@ async function handle(req, res) {
           if (err) { json(res, 500, { __error: '触发失败：' + (errOut || err.message).slice(0, 300) }); return; }
           json(res, 200, { started: true, unit: unitName, log: '用 GET /api/admin/deploy/log 跟进' });
         });
+        return;
+      }
+      // trace 回放（2026-08-24）：老师截图报问题 → Claude 直接调本端点回放那次生成，
+      //   不必再让老师贴终端输出。支持按课程/节次/仅失败/通道过滤。
+      if (p === '/api/admin/trace') {
+        const uid = u.searchParams.get('user') || sess.userId;   // 管理员可查任意用户（默认查自己）
+        const nLines = Math.min(200, Math.max(1, Number(u.searchParams.get('n')) || 30));
+        const filter = {
+          notebookId: u.searchParams.get('notebookId') || null,
+          lessonNumber: u.searchParams.get('lesson'),
+          onlyFailed: u.searchParams.get('failed') === '1',
+          channel: u.searchParams.get('channel') || '',
+        };
+        const rows = await ctx.runAs({ userId: uid, name: uid }, async () => {
+          try { return require(path.join(ROOT, 'src/main/api/trace')).tail(nLines, filter); } catch (e) { return [{ error: e.message }]; }
+        });
+        json(res, 200, { user: uid, count: rows.length, filter, rows });
         return;
       }
       if (p === '/api/admin/deploy/log') {

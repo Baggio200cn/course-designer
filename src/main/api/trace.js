@@ -1,0 +1,151 @@
+'use strict';
+/**
+ * trace.js — AI 调用全链路追踪（2026-08-24，AI Engineering 上线检查第 ⑤ 条）
+ *
+ * 为什么做：审计发现 `generation_audit` 表建于 Phase-7.6 却 **0 条记录**，链路从未启用。
+ *   后果实证：Phase-9「第 8 节配图未生成」只能靠加 console.log + 老师贴终端输出定位（30 分钟）。
+ *   文章原话：「一次运行的完整过程：输入、检索内容、工具调用、模型输出、耗时与成本。
+ *              **没有 trace 就难以诊断**。」
+ *
+ * 设计三原则：
+ *   1) **只写不读、绝不抛错** —— 任何 trace 故障都必须被吞掉，不能影响老师正在跑的生成。
+ *   2) **不进主库** —— 写 jsonl 追加文件。course-designer-data.json 已 16MB，塞 trace 会拖慢全库读写。
+ *   3) **两端同源** —— 落盘位置取 `app.getPath('userData')`：桌面版=本机 userData；
+ *      Web 版经 electron-shim 自动变成"当前登录用户的目录"（多租户天然隔离，零额外代码）。
+ *
+ * 隐私与体积：只记 prompt/输出的**首尾摘要 + 长度 + 指纹**，不落全文
+ *   —— 定位问题够用，且不把老师素材原文复制一份出来。
+ */
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const MAX_BYTES = 20 * 1024 * 1024;   // 单文件 20MB 后轮转，最多留 2 份
+const HEAD = 220;                     // 摘要取头部字符数
+const TAIL = 120;                     // 摘要取尾部字符数
+
+let warned = false;
+
+/** trace 文件位置：桌面=userData；Web=当前用户目录（electron-shim 按 ALS 解析） */
+function traceFile() {
+  const { app } = require('electron');
+  const dir = app.getPath('userData');
+  return path.join(dir, 'trace.jsonl');
+}
+
+/** 超限轮转：trace.jsonl → trace.1.jsonl（只留一代，防止无限增长） */
+function rotateIfNeeded(f) {
+  try {
+    const st = fs.statSync(f);
+    if (st.size < MAX_BYTES) return;
+    const old = f.replace(/\.jsonl$/, '.1.jsonl');
+    try { fs.unlinkSync(old); } catch (_) { /* 不存在 */ }
+    fs.renameSync(f, old);
+  } catch (_) { /* 文件不存在=无需轮转 */ }
+}
+
+/** 长文本 → 首尾摘要（中间省略），便于人眼一扫看出"喂进去的是什么" */
+function digest(s) {
+  const t = String(s == null ? '' : s);
+  if (t.length <= HEAD + TAIL) return t;
+  return t.slice(0, HEAD) + `\n…〔省略 ${t.length - HEAD - TAIL} 字〕…\n` + t.slice(-TAIL);
+}
+function sha8(s) {
+  try { return crypto.createHash('sha256').update(String(s || '')).digest('hex').slice(0, 8); } catch (_) { return ''; }
+}
+
+/** 从请求体里提取 system/user prompt（Ark chat 格式），失败返回空 */
+function extractPrompt(body) {
+  try {
+    const msgs = body && body.messages;
+    if (!Array.isArray(msgs)) return { system: '', user: '', chars: 0 };
+    const pick = (role) => msgs.filter((m) => m && m.role === role)
+      .map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('\n');
+    const system = pick('system'); const user = pick('user');
+    return { system, user, chars: system.length + user.length };
+  } catch (_) { return { system: '', user: '', chars: 0 }; }
+}
+
+/** 从响应里提取输出文本（chat / 生图两种形态） */
+function extractOutput(result) {
+  try {
+    if (result && Array.isArray(result.choices)) {
+      return result.choices.map((c) => (c && c.message && c.message.content) || '').join('\n');
+    }
+    if (result && Array.isArray(result.data)) return `〔生图返回 ${result.data.length} 张〕`;
+    return '';
+  } catch (_) { return ''; }
+}
+
+/**
+ * 记一条 trace。**永不抛错**。
+ * @param {object} rec { url, body, result, error, ms, ok, retries, kind }
+ */
+function record(rec = {}) {
+  try {
+    const f = traceFile();
+    rotateIfNeeded(f);
+
+    const p = extractPrompt(rec.body);
+    const out = extractOutput(rec.result);
+    // 归因 scope：Web 版由 IPC 路由写入（哪门课/哪个环节/哪一节）；桌面版暂无 → 留空
+    let scope = {};
+    try { const ctx = global.__yukeScopeGetter; if (typeof ctx === 'function') scope = ctx() || {}; } catch (_) { /* ignore */ }
+
+    const entry = {
+      at: new Date().toISOString(),
+      ok: rec.ok !== false,
+      ms: Number(rec.ms) || 0,
+      kind: rec.kind || 'text',
+      // —— 归因（对应 P1 用量归因的同一套 scope）——
+      channel: scope.channel || '',
+      notebookId: scope.notebookId || null,
+      lessonNumber: scope.lessonNumber == null ? null : scope.lessonNumber,
+      // —— 模型侧 ——
+      endpoint: String((rec.body && rec.body.model) || ''),
+      urlTail: String(rec.url || '').split('/').slice(-2).join('/'),
+      temperature: rec.body && rec.body.temperature,
+      // —— 输入（摘要 + 指纹，不落全文）——
+      promptChars: p.chars,
+      promptHash: sha8(p.system + p.user),
+      systemHead: digest(p.system),
+      userHead: digest(p.user),
+      // —— 输出 ——
+      outputChars: out.length,
+      outputHead: digest(out),
+      tokensIn: Number(rec.result && rec.result.usage && rec.result.usage.prompt_tokens) || 0,
+      tokensOut: Number(rec.result && rec.result.usage && rec.result.usage.completion_tokens) || 0,
+      retries: Number(rec.retries) || 0,
+      // —— 失败信息（失败的 trace 比成功的更有价值）——
+      ...(rec.ok === false ? {
+        errorCode: String((rec.error && (rec.error.code || rec.error.status)) || ''),
+        errorMsg: String((rec.error && rec.error.message) || rec.error || '').slice(0, 300),
+      } : {}),
+    };
+    fs.appendFileSync(f, JSON.stringify(entry) + '\n', 'utf8');
+  } catch (e) {
+    // 只在首次失败时提醒一次，避免刷屏；绝不向上抛
+    if (!warned) { warned = true; try { console.warn('[trace] 记录失败（不影响生成）：', e.message); } catch (_) { /* ignore */ } }
+  }
+}
+
+/** 读取最近 N 条（供管理端点回放）。失败返回空数组。 */
+function tail(n = 50, filter = {}) {
+  try {
+    const f = traceFile();
+    if (!fs.existsSync(f)) return [];
+    const lines = fs.readFileSync(f, 'utf8').split('\n').filter(Boolean);
+    const out = [];
+    for (let i = lines.length - 1; i >= 0 && out.length < n; i--) {
+      let j; try { j = JSON.parse(lines[i]); } catch (_) { continue; }
+      if (filter.notebookId && Number(j.notebookId) !== Number(filter.notebookId)) continue;
+      if (filter.lessonNumber != null && String(j.lessonNumber) !== String(filter.lessonNumber)) continue;
+      if (filter.onlyFailed && j.ok !== false) continue;
+      if (filter.channel && !String(j.channel || '').includes(filter.channel)) continue;
+      out.push(j);
+    }
+    return out;
+  } catch (_) { return []; }
+}
+
+module.exports = { record, tail, traceFile, digest, sha8 };
