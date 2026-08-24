@@ -163,6 +163,22 @@ async function main() {
     const mor = await req('GET', '/api/morning/status', { cookie: ca });
     ok(mor.status === 200 && 'latest' in (mor.json || {}), '晨报状态端点可用（角标数据源）');
 
+    // P1 用量归因（2026-08-24）：伪造两笔带归因的账 → 汇总端点按课程过滤、按环节聚合
+    const uFile = path.join(DATA, 'users', 'YK-VERIFY-A', 'usage.jsonl');
+    fs.appendFileSync(uFile,
+      JSON.stringify({ at: now, kind: 'text', channel: 'v2:generateSchedule', notebookId: nbId, tokensIn: 100, tokensOut: 50, cny: 0.01 }) + '\n'
+      + JSON.stringify({ at: now, kind: 'text', channel: 'v2:lessonGenerateFormal', notebookId: 999999, tokensIn: 999, tokensOut: 999, cny: 9.99 }) + '\n');
+    const sum = await req('GET', `/api/usage/summary?notebookId=${nbId}`, { cookie: ca });
+    const sj = sum.json || {};
+    ok(sum.status === 200 && sj.total && sj.total.calls === 1 && Math.abs(sj.total.cny - 0.01) < 1e-9, '用量汇总按课程过滤（别的课的 ¥9.99 没混进来）');
+    ok(!!(sj.byStage && sj.byStage['进度表'] && sj.byStage['进度表'].tokensIn === 100), 'channel → 环节归因正确（v2:generateSchedule → 进度表）');
+    ok(!!(sj.quota && sj.quota.quota === 100), '汇总带配额（账单条"余额"数据源）');
+    // 管理员不限额（老师拍板：YK-BAGGIO 用量照记、额度不拦）
+    const meAdm = await req('GET', '/api/me', { cookie: cAdm });
+    ok(!!(meAdm.json && meAdm.json.quota && meAdm.json.quota.unlimited === true && meAdm.json.quota.remaining === null), '管理员 /api/me 显示不限额（quota.unlimited）');
+    const srv = fs.readFileSync(path.join(ROOT, 'src/server/server.js'), 'utf8');
+    ok(/ADMIN_CODES\.has\(u\)\) return;/.test(srv) && /key4/.test(srv), '配额闸对管理员放行 + 记账不落明文 apiKey（只留末 4 位）');
+
     // 启动闸：不显式指定数据根就必须拒绝启动（防止老师数据写进代码目录、被 git pull 冲掉）
     const guard = await new Promise((resolve) => {
       const env = { ...process.env };

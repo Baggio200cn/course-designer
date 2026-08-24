@@ -13,6 +13,7 @@
  */
 import React, { useMemo, useRef, useState } from 'react';
 import { runBatchSequential } from './batch-runner';
+import { fetchUsageSummary, BatchCostBill } from './usage-cost';   // P1 环节账单（仅 Web 生效）
 
 export default function BatchLessonPanel({
   stageLabel = '本阶段', lessons = [], generateOne, busy = false,
@@ -44,7 +45,9 @@ export default function BatchLessonPanel({
     if (Array.isArray(d.skipped) && d.skipped.length) parts.push(`留给老师 ${d.skipped.length} 项`);
     return parts.join(' · ') || '已修';
   };
-  const [liveDone, setLiveDone] = useState([]);      // 本次批量已完成节次（边跑边亮✓，可点预览）
+  const [liveDone, setLiveDone] = useState([]);
+  const [costBill, setCostBill] = useState(null);   // P1：本批 AI 账单（Web）
+  const costBaseRef = useRef(null);      // 本次批量已完成节次（边跑边亮✓，可点预览）
   const abortRef = useRef(null);
 
   const list = Array.isArray(lessons) ? lessons : [];
@@ -114,6 +117,8 @@ export default function BatchLessonPanel({
     const doneSnapshot = liveDone.slice();   // 继续时用它跳过"上次已做完"的节
     abortRef.current = new AbortController();
     setRunning(true); setResult(null); setProgress(null);
+    setCostBill(null);
+    costBaseRef.current = await fetchUsageSummary(notebookId);   // P1：记账基线（桌面返回 null 零影响）
     if (!resume) setLiveDone([]);   // 继续=保留已完成记忆；全新开始=清空重做
     try {
       // Shift-left：包一层——生成成功后立刻跑 AI 先修（失败不影响"已生成"判定）
@@ -147,6 +152,22 @@ export default function BatchLessonPanel({
         }
       );
       setResult(r);
+      // P1 账单：批量结束后取用量差值 = 本批花费（含 AI 先修；失败不阻断主流程）
+      try {
+        const after = await fetchUsageSummary(notebookId);
+        if (after && costBaseRef.current) {
+          const b0 = costBaseRef.current.total; const a1 = after.total;
+          const bill = {
+            calls: a1.calls - b0.calls,
+            tokensIn: a1.tokensIn - b0.tokensIn,
+            tokensOut: a1.tokensOut - b0.tokensOut,
+            cny: a1.cny - b0.cny,
+            remaining: after.quota && after.quota.remaining != null ? after.quota.remaining : null,
+            perLesson: r.done.length ? (a1.cny - b0.cny) / r.done.length : null,
+          };
+          if (bill.calls > 0) { setCostBill(bill); try { window.dispatchEvent(new Event('yuke:cost-updated')); } catch (_) { /* ignore */ } }
+        }
+      } catch (_) { /* 账单失败不影响批量结果 */ }
       // 批量一结束就让复核面板重新质检——否则老师跑完 5 节，复核面板还停在挂载时的"0 节"
       if (typeof onBatchFinished === 'function') { try { onBatchFinished(r); } catch (_) { /* 不阻断 */ } }
     } finally {
@@ -342,6 +363,7 @@ export default function BatchLessonPanel({
             </div>
           ) : null}
           <div style={{ color: '#166534' }}>✅ 完成 {result.done.length} 节{result.skipped.length ? ` · 跳过已完成 ${result.skipped.length} 节` : ''}{result.aborted ? '（已手动停止 —— 点上方 ▶ 继续批量 从停止处接着做，已完成的不重做）' : ''}{canPreview && result.done.length ? ' · 点上方节次卡片 👁 预览单节' : ''}</div>
+          <BatchCostBill bill={costBill} />
           {result.failed.length ? (
             <div style={{ marginTop: 6, padding: '8px 10px', background: '#FEF2F2', border: '1px solid #FCA5A5', borderRadius: 6 }}>
               <div style={{ color: '#991B1B', fontWeight: 600 }}>❌ 失败 {result.failed.length} 节（待重试）：</div>

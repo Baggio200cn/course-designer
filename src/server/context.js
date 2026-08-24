@@ -44,6 +44,10 @@ function systemPaths() { return userPaths('_system'); }
 function current() { return als.getStore() || null; }
 function currentUserId() { const s = current(); return s && s.userId ? s.userId : null; }
 function runAs(ctx, fn) { return als.run(ctx, fn); }
+// 用量归因 scope（P1，2026-08-24）：IPC 路由在请求开始时写入 {channel, notebookId, lessonNumber}，
+// 记账钩子读它——每笔 AI 花费从此知道"是哪门课哪个环节花的"。
+function setScope(obj) { const st = als.getStore(); if (st) st.scope = obj; }
+function currentScope() { const st = als.getStore(); return (st && st.scope) || null; }
 function pathsForCurrent() { const u = currentUserId(); return u ? userPaths(u) : systemPaths(); }
 
 // ── 邀请码 ───────────────────────────────────────────────────────────────
@@ -88,4 +92,4 @@ function estimateCost({ kind, tokensIn = 0, tokensOut = 0 }) {
 function quotaFor(userId) { const inv = findInvite(userId === userIdForInvite(userId) ? userId : ''); const s = current(); const q = (s && s.quotaCNY) || (inv && inv.quotaCNY) || DEFAULT_QUOTA_CNY; return Number(q) || DEFAULT_QUOTA_CNY; }
 function quotaStatus(userId) { const used = readUsed(userId); const quota = quotaFor(userId); return { used: used.cny, quota, remaining: Math.max(0, quota - used.cny), exceeded: used.cny >= quota, calls: used.calls }; }
 
-module.exports = { als, DATA_ROOT, DATA_ROOT_EXPLICIT, DEFAULT_QUOTA_CNY, PRICING, ensureDir, userRoot, userPaths, systemPaths, current, currentUserId, runAs, pathsForCurrent, loadInvites, saveInvites, createInvite, findInvite, userIdForInvite, sign, verify, recordUsage, readUsed, estimateCost, quotaStatus };
+module.exports = { als, DATA_ROOT, DATA_ROOT_EXPLICIT, setScope, currentScope, DEFAULT_QUOTA_CNY, PRICING, ensureDir, userRoot, userPaths, systemPaths, current, currentUserId, runAs, pathsForCurrent, loadInvites, saveInvites, createInvite, findInvite, userIdForInvite, sign, verify, recordUsage, readUsed, estimateCost, quotaStatus };

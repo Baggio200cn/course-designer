@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';   // 2026-08-06：弹窗必须挂到 body，见下方 showCreate 处注释
-import NumInput from './NumInput';   // 2026-08-06：统一数字输入（禁滚轮改值 / 无 stepper）
+import NumInput from './NumInput';
+import { CourseCostChip } from './usage-cost';   // P1 本课程累计 AI 花费（仅 Web 显示）   // 2026-08-06：统一数字输入（禁滚轮改值 / 无 stepper）
 // 2026-08-07：建课时选学校预设，一次带出周/次课/学时/分钟的换算规则（刘老师建议）
 // v4.3.3 新版 · 应用 logo（绿底金马·驭字）— 由 scripts/icon/rebuild-icons.js 生成
 import logoSrc from '../assets/logo.png';
@@ -4424,6 +4425,7 @@ export default function V2App() {
                     {selectedNotebook?.totalHours > 0 && (
                       <span className="v2-chip">⏱ {selectedNotebook.totalHours} 学时</span>
                     )}
+                    <CourseCostChip notebookId={selectedNotebook?.id} />
                     {selectedNotebook?.grade && (
                       <span className="v2-chip">👥 {selectedNotebook.grade}</span>
                     )}

@@ -48,6 +48,27 @@ const REPORTS_DIR = () => { const d = path.join(ctx.DATA_ROOT, 'reports'); try {
 const JOURNAL_UNITS = new Set(['yuke-web', 'yuke-nightly', 'caddy']);   // 只许看这三个，防任意命令注入
 const { execFile } = require('child_process');
 function execOut(cmd, args, cb) { execFile(cmd, args, { timeout: 20000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => cb(err, String(stdout || ''), String(stderr || ''))); }
+/** 用量记录 → 教学环节标签（P1 归因显示；顺序有讲究：先专名后泛名） */
+function stageOfUsage(rec) {
+  if (rec.kind === 'image') return '配图';
+  const ch = String(rec.channel || '');
+  if (/schedule/i.test(ch)) return '进度表';
+  if (/design/i.test(ch)) return '教学设计';
+  if (/ppt|slide|infographic/i.test(ch)) return '课件';
+  if (/quiz/i.test(ch)) return '测验';
+  if (/homework/i.test(ch)) return '作业';
+  if (/video/i.test(ch)) return '微课';
+  if (/report/i.test(ch)) return '报告';
+  if (/lecture|lesson/i.test(ch)) return '讲稿';
+  if (/context|material|knowledge|extract|skeleton/i.test(ch)) return '备课';
+  return '其他';
+}
+/** 配额视图：管理员不限额（额度字段置 null + unlimited 标记；用量数字照常给） */
+function quotaView(userId) {
+  const q = ctx.quotaStatus(userId);
+  if (ADMIN_CODES.has(userId)) return { ...q, quota: null, remaining: null, exceeded: false, unlimited: true };
+  return q;
+}
 const CONCURRENCY_WARN = Number(process.env.YUKE_CONCURRENCY_WARN) || 10;   // 老师拍板：>10 并发要提醒
 const ROOT = path.resolve(__dirname, '../..');
 const WEB_DIST = process.env.YUKE_WEB_DIST || path.join(ROOT, 'dist/web');
@@ -57,7 +78,16 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascri
 // ── 1) 装替身，再原样加载主进程（它会注册 224 个 handler、实例化服务、"创建窗口"）──
 shim.install();
 // AI 用量计费挂钩（ark-course-client 在每次调用后回调；无用户上下文时忽略）
-global.__yukeUsageHook = (rec) => { try { const u = ctx.currentUserId(); if (u) ctx.recordUsage(u, { ...rec, cny: ctx.estimateCost(rec) }); } catch (_) { /* ignore */ } };
+global.__yukeUsageHook = (rec) => {
+  try {
+    const u = ctx.currentUserId(); if (!u) return;
+    // P1（2026-08-24）：①带上归因 scope（课程/环节/节次）②不再落明文 apiKey——
+    //   usage.jsonl 在用户自己目录里可被本人下载，落全 key 等于把平台 key 白送并绕开配额。
+    const { apiKey, ...rest } = rec;
+    const sc = ctx.currentScope() || {};
+    ctx.recordUsage(u, { ...rest, key4: apiKey ? String(apiKey).slice(-4) : '', ...sc, cny: ctx.estimateCost(rec) });
+  } catch (_) { /* ignore */ }
+};
 // 配额闸：平台 key 且超额 → 拒绝（客户自填 key 不受限）
 // 平台 key（试用额度只对平台 key 计；客户自填 key 不受限）：env YUKE_PLATFORM_KEY 或 db-simple 内置默认 key
 const PLATFORM_KEYS = new Set([process.env.YUKE_PLATFORM_KEY, (() => { try { const m = fs.readFileSync(path.join(ROOT, 'src/main/database/db-simple.js'), 'utf8').match(/const apiKey = '([0-9a-f-]{20,})'/); return m ? m[1] : ''; } catch (_) { return ''; } })()].filter(Boolean));
@@ -71,10 +101,24 @@ global.__yukeFileReadGuard = (p) => {
 };
 global.__yukeQuotaGate = (info) => {
   const u = ctx.currentUserId(); if (!u) return;
+  if (ADMIN_CODES.has(u)) return;   // 管理员不限额（2026-08-24 老师拍板）；用量仍照常记账供报表
   if (info && info.apiKey && PLATFORM_KEYS.size && !PLATFORM_KEYS.has(info.apiKey)) return;   // 客户自己的 key：不限
   const q = ctx.quotaStatus(u);
   if (q.exceeded) { const e = new Error(`试用额度已用完（已用 ¥${q.used.toFixed(2)} / ¥${q.quota}）。请在右上角「API 配置」填写您自己的火山方舟 API Key 继续使用。`); e.code = 'QUOTA_EXCEEDED'; throw e; }
 };
+// 一次性脱敏（2026-08-24）：早期 usage.jsonl 记录过完整 apiKey；把历史行替换为末 4 位。幂等。
+try {
+  const usersDir = path.join(ctx.DATA_ROOT, 'users');
+  for (const uid of (fs.existsSync(usersDir) ? fs.readdirSync(usersDir) : [])) {
+    const uf = path.join(usersDir, uid, 'usage.jsonl');
+    if (!fs.existsSync(uf)) continue;
+    const txt = fs.readFileSync(uf, 'utf8');
+    if (!/"apiKey":"[^"]{8,}"/.test(txt)) continue;
+    fs.writeFileSync(uf, txt.replace(/"apiKey":"([^"]*)"/g, (m, k) => '"key4":"' + k.slice(-4) + '"'));
+    console.log('[boot] usage.jsonl 已脱敏：' + uid);
+  }
+} catch (e) { console.warn('[boot] usage 脱敏失败（不阻断）：', e.message); }
+
 ctx.runAs({ userId: null }, () => { require(path.join(ROOT, 'src/main/index.js')); });
 
 // ── 2) 工具 ────────────────────────────────────────────────────────────────
@@ -191,7 +235,27 @@ async function handle(req, res) {
   if (p.startsWith('/api/') || p === '/files') {
     if (!sess) { json(res, 401, { __error: '未登录', __code: 'UNAUTHORIZED' }); return; }
     const userCtx = { userId: sess.userId, name: sess.name, quotaCNY: sess.quotaCNY };
-    if (p === '/api/me') { await ctx.runAs(userCtx, async () => json(res, 200, { userId: sess.userId, name: sess.name, quota: ctx.quotaStatus(sess.userId) })); return; }
+    if (p === '/api/me') { await ctx.runAs(userCtx, async () => json(res, 200, { userId: sess.userId, name: sess.name, quota: quotaView(sess.userId) })); return; }
+    // ── P1 用量归因汇总（2026-08-24 老师拍板：环节级成本标注的数据源）────────
+    if (p === '/api/usage/summary') {
+      const nbFilter = u.searchParams.get('notebookId') ? Number(u.searchParams.get('notebookId')) : null;
+      const uf = path.join(ctx.userPaths(sess.userId).root, 'usage.jsonl');
+      const zero = () => ({ calls: 0, tokensIn: 0, tokensOut: 0, cny: 0 });
+      const total = zero(); const byStage = {};
+      if (fs.existsSync(uf)) {
+        for (const line of fs.readFileSync(uf, 'utf8').split('\n')) {
+          if (!line.trim()) continue;
+          let r0; try { r0 = JSON.parse(line); } catch (_) { continue; }
+          if (nbFilter && Number(r0.notebookId) !== nbFilter) continue;
+          const st = stageOfUsage(r0);
+          const tgt = byStage[st] || (byStage[st] = zero());
+          for (const [agg, src] of [[total, r0], [tgt, r0]]) {
+            agg.calls += 1; agg.tokensIn += Number(src.tokensIn) || 0; agg.tokensOut += Number(src.tokensOut) || 0; agg.cny += Number(src.cny) || 0;
+          }
+        }
+      }
+      json(res, 200, { total, byStage, quota: quotaView(sess.userId) }); return;
+    }
     // ── 管理端点（仅管理员邀请码）────────────────────────────────────────
     if (p.startsWith('/api/admin/')) {
       if (!ADMIN_CODES.has(sess.userId)) { json(res, 403, { __error: '需要管理员邀请码' }); return; }
@@ -285,7 +349,13 @@ async function handle(req, res) {
       let args = [];
       try { const b = (await readBody(req)).toString('utf8'); args = b ? (JSON.parse(b).args || []) : []; } catch (e) { json(res, 400, { __error: 'bad json' }); return; }
       try {
-        const result = await ctx.runAs(userCtx, () => fn({ sender: { send(ch, payload) { shim.pushEvent(userCtx.userId, ch, payload); } } }, ...args));
+        const a0 = args && args.length ? args[0] : null;
+        const scopeNb = typeof a0 === 'number' ? a0 : ((a0 && typeof a0 === 'object' && Number(a0.notebookId)) || null);
+        const scopeLn = (a0 && typeof a0 === 'object' && a0.lessonNumber != null) ? a0.lessonNumber : null;
+        const result = await ctx.runAs(userCtx, () => {
+          ctx.setScope({ channel, notebookId: scopeNb, lessonNumber: scopeLn });
+          return fn({ sender: { send(ch, payload) { shim.pushEvent(userCtx.userId, ch, payload); } } }, ...args);
+        });
         const out = { __result: result === undefined ? null : result };
         if (DOWNLOAD_CHANNEL.test(channel)) { const files = collectDownloadable(result, ctx.userPaths(userCtx.userId).root); if (files.length) out.__downloads = files.map((fp) => ({ path: fp, name: path.basename(fp), url: `${BASE}/files?p=${encodeURIComponent(fp)}&dl=1` })); }
         json(res, 200, out);
