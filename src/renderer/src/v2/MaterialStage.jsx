@@ -743,17 +743,9 @@ export default function MaterialStage({
                 </span>
               </div>
               {confirmed ? (
-                <div style={{ marginTop: 10, padding: '10px 14px', background: '#ECFDF5', border: '1px solid #6EE7B7', borderRadius: 8, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: 13, color: '#065F46' }}>
-                    ✅ 档案已确认，① 教学进度表已解锁。<strong>建议先完成下方「🧭 知识层」三步</strong>（标注素材 → 术语表 → 课程级事实）——做完后各环节共用同一套术语与事实。
-                  </span>
-                  <button
-                    className="v2-btn"
-                    style={{ marginLeft: 'auto' }}
-                    onClick={() => { if (typeof onContextConfirmed === 'function') onContextConfirmed(); }}
-                  >
-                    进入 ① 教学进度表 →
-                  </button>
+                <div style={{ marginTop: 10, padding: '10px 14px', background: '#ECFDF5', border: '1px solid #6EE7B7', borderRadius: 8, fontSize: 13, color: '#065F46' }}>
+                  ✅ 档案已确认，① 教学进度表已解锁。<strong>先完成下方「🧭 知识层」三步</strong>（标注素材 → 术语表 → 课程级事实）——三步做完后，知识层底部会出现「进入下一阶段：教学进度表 →」按钮。
+                  {/* 2026-08-25 老师反馈：入口统一放知识层底部（做完才出现），顶部不再放按钮——两个入口打架且诱导跳过 */}
                 </div>
               ) : null}
             </div>

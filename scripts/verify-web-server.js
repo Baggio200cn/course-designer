@@ -204,7 +204,7 @@ async function main() {
     ok(trB.status === 200 && Array.isArray(trB.json && trB.json.rows), '管理员可回放 trace（rows 数组）');
 
     // F4 确认不跳走（2026-08-25 老师测试反馈：知识层在确认按钮下方，自动跳转=劝人跳过）
-    ok(msSrc0().indexOf('确认后**不再自动跳转**') >= 0 && msSrc0().indexOf('进入 ① 教学进度表 →') >= 0, '确认语境档案后留在原页（跳转改为显式按钮，引导先做知识层）');
+    ok(msSrc0().indexOf('确认后**不再自动跳转**') >= 0 && msSrc0().indexOf('知识层底部会出现') >= 0 && msSrc0().indexOf('进入 ① 教学进度表 →') < 0, '确认后留在原页；进入按钮统一在知识层底部（顶部无重复入口）');
 
     // F3 进度真实化（2026-08-25 老师测试中点名）：提取预计时长按素材字数动态估算
     const msSrc = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/MaterialStage.jsx'), 'utf8');
