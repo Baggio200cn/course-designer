@@ -142,6 +142,8 @@ async function main() {
       const sr = steal.json && steal.json.__result;
       ok(!!(sr && sr.success === false && /越权/.test(sr.error || '')), '按路径越权读用户目录外文件 → 文件闸拦截（Web 独有安全闸）');
     }
+    const help = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/HelpPanel.jsx'), 'utf8');
+    ok(/IS_WEB/.test(help) && /邀请码/.test(help) && /备课空间/.test(help), '帮助中心双模式：Web 口径（邀请码/额度）+ 流程含 ⓪ 备课空间');
     const fing = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/file-ingest.js'), 'utf8');
     ok(/api\/upload/.test(fing) && /__YUKE_WEB__/.test(fing), '前端 >20MB 分支：Web 下自动走 /api/upload（桌面路径逻辑未动）');
 
