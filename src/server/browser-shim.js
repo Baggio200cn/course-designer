@@ -69,6 +69,22 @@ const CANDIDATES = [
 ].filter(Boolean);
 function findChromium() {
   for (const p of CANDIDATES) { try { if (fs.existsSync(p)) return p; } catch (_) { /* ignore */ } }
+  // 兜底：playwright 自装的浏览器（PLAYWRIGHT_DOWNLOAD_HOST=https://cdn.npmmirror.com/binaries/playwright
+  //   npx playwright install chromium → ~/.cache/ms-playwright/chromium-*/…）。
+  //   snap 版 chromium 有沙箱怪癖（见 loadFile 注释），若将来还踩坑，装这个原生版即自动被选中。
+  try {
+    const os = require('os');
+    for (const base of [path.join(os.homedir(), '.cache', 'ms-playwright'), '/root/.cache/ms-playwright']) {
+      if (!fs.existsSync(base)) continue;
+      const dirs = fs.readdirSync(base).filter((d) => d.startsWith('chromium')).sort().reverse();
+      for (const d of dirs) {
+        for (const rel of ['chrome-linux/chrome', 'chrome-linux64/chrome', 'chrome-win/chrome.exe']) {
+          const c = path.join(base, d, rel);
+          if (fs.existsSync(c)) return c;
+        }
+      }
+    }
+  } catch (_) { /* ignore */ }
   return null;
 }
 
@@ -251,7 +267,16 @@ class PwBrowserWindow {
   loadFile(file) {
     const abs = path.resolve(String(file || ''));
     this._url = 'file://' + abs.replace(/\\/g, '/');
-    return this._run(async (page) => { await page.goto(this._url, { waitUntil: 'load', timeout: 60000 }); });
+    return this._run(async (page) => {
+      // 2026-08-24 实机踩坑（Ubuntu 24.04 @ 115.190.155.2）：apt 装的 chromium 是 snap 封装，
+      //   snap 沙箱看不见宿主 /tmp 和 /root → page.goto('file:///tmp/…') 直接 ERR_FILE_NOT_FOUND。
+      //   （data: / http: 加载不受影响，所以页图合成、selfTest 都过，只有 loadFile 炸。）
+      // 修法：Node 侧读文件 + setContent 喂给浏览器，彻底绕开浏览器的文件可见性。
+      //   业务里 loadFile 的唯一输入是报告 PDF 的临时 HTML（report-export.js），
+      //   它是自包含的（图片已 base64 内联），没有相对路径子资源 → 零副作用。
+      const html = fs.readFileSync(abs, 'utf8');
+      await page.setContent(html, { waitUntil: 'load', timeout: 120000 });
+    });
   }
 
   setContentSize(w, h) { this._w = Math.max(1, Math.ceil(w)); this._h = Math.max(1, Math.ceil(h)); this._run(async (page) => { await page.setViewportSize({ width: this._w, height: this._h }); await page.waitForTimeout(80); }); }
