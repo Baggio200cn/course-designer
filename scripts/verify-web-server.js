@@ -206,6 +206,13 @@ async function main() {
     // F4 确认不跳走（2026-08-25 老师测试反馈：知识层在确认按钮下方，自动跳转=劝人跳过）
     ok(msSrc0().indexOf('确认后**不再自动跳转**') >= 0 && msSrc0().indexOf('知识层底部会出现') >= 0 && msSrc0().indexOf('进入 ① 教学进度表 →') < 0, '确认后留在原页；进入按钮统一在知识层底部（顶部无重复入口）');
 
+    // F10（2026-08-25 老师「保存位置打不开」）：批量复核面板桌面遗留控件 Web 适配
+    {
+      const brp = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/BatchReviewPanel.jsx'), 'utf8');
+      ok(brp.indexOf("openCourseFolderV2 === 'function' && !(typeof window") >= 0 && brp.indexOf("pickWorkspaceRootV2 === 'function' && !(typeof window") >= 0, 'Web 端隐藏「打开文件夹/存放位置」死按钮（桌面版保留）');
+      ok(brp.indexOf('云端你的账号目录') >= 0, 'Web 端存放位置提示改云端口径（不再误导改 D 盘）');
+    }
+
     // F9（2026-08-25）：撤外部打开死按钮 + 信息图容器占位高度防抖动
     {
       const ds9 = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/DesignStage.jsx'), 'utf8');

@@ -246,7 +246,10 @@ ${dir}
 
       {wsRoot ? (
         <div className="v2-hint" style={{ fontSize: 11, marginTop: 4 }}>
-          📁 文件存放位置：{wsRoot}（可点「存放位置」改到 D 盘等非系统盘）
+          {/* 2026-08-25 F10：Web 端文件在云端账号目录，"改到 D 盘"是桌面口径，按环境分话术 */}
+          {typeof window !== 'undefined' && window.__YUKE_WEB__
+            ? <>☁ 成品已自动归档在云端你的账号目录（{wsRoot}）——用「全部导出」下载到本机；在线浏览与整包下载即将上线</>
+            : <>📁 文件存放位置：{wsRoot}（可点「存放位置」改到 D 盘等非系统盘）</>}
         </div>
       ) : null}
       {dbPath ? (
@@ -267,12 +270,14 @@ ${dir}
         <button className="v2-btn v2-btn-xs" onClick={doBatchExport} disabled={exporting || !items.length}>
           {exporting ? '正在导出…' : `📁 全部导出（${items.length} 份）`}
         </button>
-        {typeof api?.openCourseFolderV2 === 'function' ? (
+        {/* 2026-08-25 F10：Web 端隐藏——要打开的是服务器目录，老师电脑上打不开（死按钮） */}
+        {typeof api?.openCourseFolderV2 === 'function' && !(typeof window !== 'undefined' && window.__YUKE_WEB__) ? (
           <button className="v2-btn v2-btn-xs" onClick={() => api.openCourseFolderV2({ notebookId, stage })}>
             📂 打开文件夹
           </button>
         ) : null}
-        {typeof api?.pickWorkspaceRootV2 === 'function' ? (
+        {/* 2026-08-25 F10：Web 端隐藏——弹的是桌面文件夹选择框，替身返回"已取消"，永远没反应 */}
+        {typeof api?.pickWorkspaceRootV2 === 'function' && !(typeof window !== 'undefined' && window.__YUKE_WEB__) ? (
           <button className="v2-btn v2-btn-xs" title={wsRoot}
             onClick={async () => {
               const r = await api.pickWorkspaceRootV2();
