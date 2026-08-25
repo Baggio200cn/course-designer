@@ -1117,9 +1117,10 @@ const fakeDb = {
       {
         const svc44 = require(path.resolve(ROOT, 'src/main/services/batch-review.service.js'));
         ok(svc44.STAGE_TYPE.video === 'video_prompt' && typeof svc44.reviewVideoLesson === 'function', 'video 接入批量复核（STAGE_TYPE + reviewVideoLesson）');
-        const good = { metadata: { lessonNumber: 1 }, content: { videoTopic: 't', narrationScript: { body: [{ narration: '真实口播' }] }, storyboard: [{ shotNumber: 1, duration: 30 }, { shotNumber: 2, duration: 40 }], jimengPrompts: [{ shotNumber: 1, prompt: 'a' }, { shotNumber: 2, prompt: 'b' }], _stats: { totalDurationFromShots: 70 } } };
+        const mkShots44 = (k) => Array.from({ length: k }, (_, i) => ({ shotNumber: i + 1, duration: 15 }));   // F19 起：90-150s、每镜 ≤15s
+        const good = { metadata: { lessonNumber: 1 }, content: { videoTopic: 't', narrationScript: { body: [{ narration: '真实口播' }] }, storyboard: mkShots44(8), jimengPrompts: mkShots44(8).map((s2) => ({ ...s2, prompt: 'p' + s2.shotNumber })), _stats: { totalDurationFromShots: 120 } } };
         ok(svc44.reviewVideoLesson(good).status === 'ok', '行为：健康微课方案判 ok（真实库9份复检全ok）');
-        const bad = { metadata: { lessonNumber: 1 }, content: { ...good.content, jimengPrompts: [{ shotNumber: 1, prompt: '' }], _stats: { totalDurationFromShots: 120 } } };
+        const bad = { metadata: { lessonNumber: 1 }, content: { ...good.content, jimengPrompts: [{ shotNumber: 1, prompt: '' }], _stats: { totalDurationFromShots: 200 } } };
         const rb = svc44.reviewVideoLesson(bad);
         ok(rb.findings.some((f) => f.code === 'shot-prompt-mismatch') && rb.findings.some((f) => f.code === 'duration-out-of-range'),
           '行为：分镜≠提示词 + 时长超区间 被抓');
@@ -1671,6 +1672,44 @@ const fakeDb = {
         'F18②：默认选择/全选/只选未做/按范围 四处选择逻辑都排除无安排节');
         ok(blp18.includes('无安排') && blp18.includes('如非有意补做'),
         'F18②：无安排节标灰字，显式勾选时黄色提醒——默认不做、可显式补做，不剥夺灵活性');
+        // ── F19（2026-08-26 老师 7 条拍板·微课环节重构）──────────────────────────────
+        const mvMd19 = read('prompts/micro-video.md');
+        ok(mvMd19.includes('片头导入视频') && mvMd19.includes('90-150 秒') && mvMd19.includes('≤ 15 秒'),
+        'F19①②：prompt 定位＝每节片头导入视频（核心知识点提取），90-150 秒，每镜 ≤15 秒');
+        ok(mvMd19.includes('视觉语言规范') && mvMd19.includes('水墨与留白') && mvMd19.includes('矢量扁平插画'),
+        'F19⑤：三种视频风格各有视觉语言定义（此前只有名字，AI 无从贯彻）');
+        {
+          const svc19 = require('../src/main/services/micro-video.service');
+          const sc19 = svc19.selfCheck();
+          ok(sc19.passed === sc19.total, 'F19：micro-video.service selfCheck 全过（' + sc19.passed + '/' + sc19.total + '，含 90-150 与 15s 夹紧用例）');
+        }
+        const mvSvc19 = read('src/main/services/micro-video.service.js');
+        ok(mvSvc19.includes('MIN_DURATION = 90') && mvSvc19.includes('MAX_DURATION = 150') && mvSvc19.includes('MAX_SHOT_DURATION = 15'),
+        'F19①②：时长常量 90/150/15 落地');
+        ok(mvSvc19.includes("style = ''") && mvSvc19.includes('视频风格：') && read('src/main/ipc/v2/micro-video.handlers.js').includes('style: payload.style'),
+        'F19⑤：风格接线 handler→service→prompt（此前前端下拉根本没传给生成接口）');
+        const va19 = read('src/renderer/src/v2/V2App.jsx');
+        ok(va19.split("style: microVideoState.style || '写实教学风'").length >= 3,
+        'F19④：单节与批量两个生成入口都传所选风格');
+        const mvs19 = read('src/renderer/src/v2/MicroVideoStage.jsx');
+        ok(!mvs19.includes('生成完整方案') && mvs19.includes('确认本节') && !mvs19.includes('📄 导出 Word'),
+        'F19③⑥：精修区无生成入口、无单节导出 Word；确认按钮＝确认本节');
+        ok(mvs19.includes('settingsSlot={(') && mvs19.includes('整批统一，影响脚本与画面描述'),
+        'F19④：风格选择前置到批量面板 settingsSlot');
+        ok(mvs19.includes('打开微课创作平台') && read('src/renderer/src/v2/stage-helpers.js').includes('YUKE_STUDIO_URL'),
+        'F19⑦：即梦 + 自有微课创作平台双跳转入口');
+        {
+          // F19③ 行为（H1 例外·老师 2026-08-26 批准）：微课须全部节确认才解锁实施报告
+          const c19 = require('../src/main/v2/contracts');
+          const A19 = (stage, type, ok2, ln) => ({ stage, type, confirmed: ok2, status: ok2 ? 'confirmed' : 'draft', metadata: ln ? { lessonNumber: ln } : {}, updatedAt: '2026-08-26' });
+          const base19 = [A19('schedule', 'schedule_table', true), A19('design', 'design_doc', true), A19('ppt', 'ppt_outline', true), A19('lecture', 'lecture_final', true), A19('quiz', 'quiz_set', true), A19('homework', 'homework_set', true)];
+          const part19 = [...base19, A19('video', 'video_prompt', true, 1), A19('video', 'video_prompt', false, 2)];
+          const full19 = [...base19, A19('video', 'video_prompt', true, 1), A19('video', 'video_prompt', true, 2)];
+          ok(!c19.computeUnlockedStages(part19).includes('report') && c19.computeUnlockedStages(full19).includes('report') && !c19.computeUnlockedStages(base19).includes('report'),
+          'F19③行为：微课 1/2 节确认→报告不解锁；2/2 全确认→解锁；0 份→不解锁（scope:all-lessons）');
+        }
+        ok(read('src/main/services/batch-review.service.js').includes('90-150 秒区间') && read('src/main/services/batch-review.service.js').includes('shot-over-15s'),
+        'F19②：video 复核规则对齐 90-150 总时长 + 每镜 15 秒超限检查');
         // ── 三期 #7：Shift-left ──
         const blp7 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
         ok(blp7.includes('postFix = null') && blp7.includes('genWithFix') && blp7.includes('toggleShiftLeft') && blp7.includes("localStorage.getItem(sfKey)") && blp7.includes('生成后 AI 先修一轮'), '三期#7：批量面板生成后自动 AI 先修一轮（可关、记住选择、失败不影响已生成）');

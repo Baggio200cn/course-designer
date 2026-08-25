@@ -414,8 +414,13 @@ function reviewVideoLesson(artifact, { notebook } = {}) {
       findings.push({ level: 'block', code: 'shot-prompt-mismatch', where, detail: `分镜 ${shots.length} 个 vs 即梦提示词 ${prompts.length} 条——必须一一对应` });
     }
     const total = Number(c._stats?.totalDurationFromShots) || shots.reduce((s, x) => s + (Number(x?.duration) || 0), 0);
-    if (total && (total < 60 || total > 90)) {
-      findings.push({ level: 'warn', code: 'duration-out-of-range', where, detail: `总时长 ${total} 秒不在 60-90 秒区间` });
+    if (total && (total < 90 || total > 150)) {
+      findings.push({ level: 'warn', code: 'duration-out-of-range', where, detail: `总时长 ${total} 秒不在 90-150 秒区间（片头导入视频 1 分半-2 分半）` });
+    }
+    // F19：每镜 ≤15 秒（AI 视频单段生成上限）——超限说明没按可生成粒度拆镜
+    const over15 = shots.filter((s2) => Number(s2?.duration) > 15);
+    if (over15.length) {
+      findings.push({ level: 'warn', code: 'shot-over-15s', where, detail: `${over15.length} 个镜头超过 15 秒单段上限（第 ${over15.map((s2) => s2.shotNumber).join('/')}镜）——需拆分成 ≤15 秒片段` });
     }
     const body = Array.isArray(c.narrationScript?.body) ? c.narrationScript.body : [];
     const narr = body.map((b) => String(b?.narration || '')).join('');

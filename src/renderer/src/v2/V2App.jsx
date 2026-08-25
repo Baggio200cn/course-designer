@@ -28,6 +28,7 @@ import { SessionProvider } from './SessionContext';      // 2026-05-16 v4.2.0 Ph
 import SessionBreadcrumb from './SessionBreadcrumb';     // 2026-05-16 v4.2.0 Phase A
 import {
   JIMENG_URL,
+  YUKE_STUDIO_URL,
   PEXO_URL,
   PEXO_CODE,
   PPT_TEMPLATE_PRESETS,
@@ -3246,6 +3247,12 @@ export default function V2App() {
     await api.openExternalUrl(JIMENG_URL);
   };
 
+  // 2026-08-26 F19⑦：跳自有微课创作平台（同样先复制好提示词）
+  const handleOpenYukeStudio = async () => {
+    await handleCopyVideoPrompt();
+    await api.openExternalUrl(YUKE_STUDIO_URL);
+  };
+
   const handleOpenPexo = async () => {
     await api.openExternalUrl(PEXO_URL);
   };
@@ -4001,6 +4008,7 @@ export default function V2App() {
         notebookId: selectedNotebookId,
         courseName: selectedNotebook?.name || '',
         videoTopic: topic,
+        style: microVideoState.style || '写实教学风',   // F19：风格接线
         ...(tLn ? { lessonNumber: tLn } : {}),
       });
       if (!res?.success) { window.alert(`生成失败：${res?.error || '未知'}`); return; }
@@ -4050,7 +4058,7 @@ export default function V2App() {
     // v4.3.3 修复（老师测试 2026-05-30）：保存=改成草稿态，confirmed 已被后端置回 false，
     //   本地 confirmed 也同步清掉，并提示需要重新点"确认"才能解锁报告（避免"保存后报告悄悄锁回"困惑）。
     setMicroVideoState((prev) => ({ ...prev, microVideo: payload, artifactId: res.data.artifactId, confirmed: false }));
-    setAssistantStatus('✅ 微课视频方案已保存为草稿。如需解锁实施报告，请重新点「确认（解锁实施报告）」。');
+    setAssistantStatus('✅ 微课视频方案已保存为草稿。请重新点「确认本节」；该阶段所有节次全部确认后自动解锁实施报告。');
     await loadNotebookContext(selectedNotebookId);
   };
   const handleConfirmMicroVideo = async () => {
@@ -4084,6 +4092,7 @@ export default function V2App() {
         notebookId: selectedNotebookId,
         courseName: selectedNotebook?.name || '',
         videoTopic: lesson.topic || '',
+        style: microVideoState.style || '写实教学风',   // F19：批量同用面板所选风格
         lessonNumber: ln,
       });
       if (!g?.success) return { ok: false, error: g?.error || '生成失败' };
@@ -4700,6 +4709,7 @@ export default function V2App() {
                 handleSaveMicroVideo={handleSaveMicroVideo}
                 handleConfirmMicroVideo={handleConfirmMicroVideo}
                 handleOpenJimeng={handleOpenJimeng}
+                handleOpenYukeStudio={handleOpenYukeStudio}
                 handleCopyJimengPrompts={handleCopyJimengPrompts}
                 artifacts={videoArtifacts}
                 dt={dt}

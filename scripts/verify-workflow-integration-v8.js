@@ -1227,10 +1227,11 @@ test('Round 18 B · preload 暴露 exportMicroVideoWordV2', () => {
     'preload 未暴露 exportMicroVideoWordV2');
 });
 
-test('Round 18 B · MicroVideoStage 加"导出 Word"按钮', () => {
+test('Round 18 B（F19⑥ 改判 2026-08-26 老师拍板）· 单节导出 Word 已撤、批量导出保留', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'MicroVideoStage.jsx'), 'utf8');
-  assert(/exportMicroVideoWordV2/.test(src), 'MicroVideoStage 未调 exportMicroVideoWordV2');
-  assert(/导出\s*Word/.test(src), 'MicroVideoStage 缺"导出 Word"按钮文案');
+  // 老师拍板：微课交付物是提示词+脚本，单节 Word 按钮撤掉；归档走批量「全部导出」
+  assert(!/exportMicroVideoWordV2/.test(src), 'F19⑥：单节导出按钮应已撤（不再调 exportMicroVideoWordV2）');
+  assert(/batchExportStageV2/.test(src) && /全部导出 Word/.test(src), '批量「全部导出 Word」必须保留（课程库归档）');
 });
 
 test('Round 18 B · exportMicroVideoWord 缺 narrationScript 抛错（schema 守卫行为）', () => {

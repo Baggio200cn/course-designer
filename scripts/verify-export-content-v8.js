@@ -433,9 +433,10 @@ async function main() {
     assert(/wantId/.test(exp) && /payload\.artifactId/.test(exp), '微课导出未按 artifactId 定位当前节');
     assert(/wantLn/.test(exp) && /lessonNumber/.test(exp), '微课导出未按 lessonNumber 兜底定位');
     assert(/兜底（前端未定位时）/.test(exp), '全局最新confirmed 应降级为兜底，不是默认');
-    // 前端导出按钮传了 artifactId
+    // F19⑥ 改判（2026-08-26 老师拍板）：单节导出按钮已撤，前端不再调 exportMicroVideoWordV2；
+    //   后端 handler 的按节取源逻辑保留（上方断言继续守护），供批量导出与未来复用。
     const stage = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/v2/MicroVideoStage.jsx'), 'utf8');
-    assert(/exportMicroVideoWordV2\?\.\(\{[\s\S]*artifactId/.test(stage), 'MicroVideoStage 导出未传 artifactId');
+    assert(!/exportMicroVideoWordV2/.test(stage), 'F19⑥：MicroVideoStage 不应再有单节导出调用');
     // 讲稿导出本就按 lessonId（确认其仍在，作回归基线）
     const lh = fs.readFileSync(path.join(__dirname, '..', 'src/main/ipc/v2/lesson.handlers.js'), 'utf8');
     const le = lh.slice(lh.indexOf("lessonExportWord'"));

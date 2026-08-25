@@ -87,7 +87,10 @@ const STAGE_REQUIREMENTS = {
     { type: 'lecture_final', stage: 'lecture' },
     { type: 'quiz_set', stage: 'quiz' },
     { type: 'homework_set', stage: 'homework' },
-    { type: 'video_prompt', stage: 'video' }
+    // 2026-08-26 H1 例外（老师拍板 F19③）：微课是报告前最后一个按节环节，
+    //   "单节确认就解锁报告"会让老师带着一堆未确认微课误入收尾——
+    //   改为该阶段现存每一份按节产物都已确认（＝复核面板「全部确认」后）才解锁。
+    { type: 'video_prompt', stage: 'video', scope: 'all-lessons' }
   ]
 };
 
@@ -110,6 +113,31 @@ function findLatestConfirmedArtifact(artifacts = [], requirement = {}) {
   return asArray(artifacts)
     .filter((item) => item.type === requirement.type && item.stage === requirement.stage && isArtifactConfirmed(item))
     .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0] || null;
+}
+
+/**
+ * 前置是否满足（2026-08-26 H1 例外·老师批准）：
+ *   默认语义不变（存在一份已确认即满足）；requirement.scope==='all-lessons' 时，
+ *   要求该 type/stage 现存的**每个节次的最新一份产物都已确认**（至少一节）——
+ *   对应操作路径：批量复核面板「全部确认」。无节次号的旧产物归入 0 号组一并判定。
+ */
+function requirementSatisfied(artifacts = [], requirement = {}) {
+  if (requirement.scope !== 'all-lessons') {
+    return Boolean(findLatestConfirmedArtifact(artifacts, requirement));
+  }
+  const live = asArray(artifacts).filter((item) => item
+    && item.type === requirement.type && item.stage === requirement.stage
+    && String(item.status || '') !== 'deleted');
+  if (!live.length) return false;
+  const latestByLesson = new Map();
+  live.forEach((item) => {
+    const ln = Number(item.metadata?.lessonNumber) || 0;
+    const prev = latestByLesson.get(ln);
+    if (!prev || new Date(item.updatedAt || item.createdAt) > new Date(prev.updatedAt || prev.createdAt)) {
+      latestByLesson.set(ln, item);
+    }
+  });
+  return [...latestByLesson.values()].every((item) => isArtifactConfirmed(item));
 }
 
 // ── 解锁状态计算 ──────────────────────────────────────────────────────────────
@@ -163,7 +191,7 @@ function computeUnlockedStages(artifacts = []) {
 
   topo.forEach((stage) => {
     const requirements = STAGE_REQUIREMENTS[stage] || [];
-    const satisfied = requirements.every((requirement) => Boolean(findLatestConfirmedArtifact(artifacts, requirement)));
+    const satisfied = requirements.every((requirement) => requirementSatisfied(artifacts, requirement));
     if (satisfied) unlocked.push(stage);
   });
   return unlocked;
@@ -205,8 +233,8 @@ function validateStageTransition({ targetStage, artifacts = [] } = {}) {
   if (!unlockedStages.includes(safeStage)) {
     const requirements = STAGE_REQUIREMENTS[safeStage] || [];
     const missing = requirements
-      .filter((requirement) => !findLatestConfirmedArtifact(artifacts, requirement))
-      .map((requirement) => `${requirement.stage}/${requirement.type}`);
+      .filter((requirement) => !requirementSatisfied(artifacts, requirement))
+      .map((requirement) => `${requirement.stage}/${requirement.type}${requirement.scope === 'all-lessons' ? '（需该阶段所有节次全部确认）' : ''}`);
     return {
       allowed: false,
       unlockedStages,

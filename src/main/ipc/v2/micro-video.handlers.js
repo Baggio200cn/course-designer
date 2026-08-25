@@ -73,6 +73,7 @@ function register(ipcMain, getDeps) {
         aiClient,
         courseName: payload.courseName || notebook.name || '课程',
         videoTopic: payload.videoTopic || '',
+        style: payload.style || '',   // F19：风格接线（service 内三选一 sanitize）
         pptOutline,
         courseContext,
       });

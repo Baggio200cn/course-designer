@@ -15,7 +15,7 @@
  *
  * 关键校验：
  *   - storyboard.length === jimengPrompts.length
- *   - duration 总和 60-90 秒
+ *   - duration 总和 90-150 秒（片头导入视频），每镜 ≤15 秒（2026-08-26 老师拍板）
  *   - aspectRatio 默认 9:16
  *   - style 三选一
  */
@@ -31,8 +31,9 @@ function loadPrompt(name) {
 
 const ALLOWED_STYLES = ['写实教学风', '扁平卡通风', '国风简约'];
 const ALLOWED_TYPES = ['intro', 'content', 'demo', 'closeup', 'outro'];
-const MIN_DURATION = 60;
-const MAX_DURATION = 90;
+const MIN_DURATION = 90;    // 2026-08-26 老师拍板：片头导入视频 1 分半起
+const MAX_DURATION = 150;   // 2 分半封顶
+const MAX_SHOT_DURATION = 15;   // AI 视频单段生成上限——分镜必须切成 ≤15s 片段
 
 // ── JSON 解析 ───────────────────────────────────────────────────────────
 
@@ -55,6 +56,8 @@ function parseMicroVideoJson(rawText) {
 
 function normalizeMicroVideo(parsed, ctx = {}) {
   const safe = parsed || {};
+  // F19：兜底风格跟随用户所选（不再一律写实教学风）
+  const fallbackStyle = ALLOWED_STYLES.includes(ctx.style) ? ctx.style : '写实教学风';
 
   // ── narrationScript ──
   const ns = safe.narrationScript || {};
@@ -107,15 +110,21 @@ function normalizeMicroVideo(parsed, ctx = {}) {
     .sort((a, b) => a.shotNumber - b.shotNumber);
 
   // ── jimengPrompts —— 必须与 storyboard 一一对应 ──
+  // F19：每镜 ≤15 秒硬约束——超限镜头夹到 15s 并计数（供复核层提示重拆镜）
+  let shotsOver15 = 0;
+  storyboard = storyboard.map((s2) => {
+    if (Number(s2.duration) > MAX_SHOT_DURATION) { shotsOver15 += 1; return { ...s2, duration: MAX_SHOT_DURATION }; }
+    return s2;
+  });
   let jimengPrompts = Array.isArray(safe.jimengPrompts) ? safe.jimengPrompts : [];
   jimengPrompts = jimengPrompts
     .filter((p) => p && p.shotNumber)
     .map((p, i) => ({
       shotNumber: Number(p.shotNumber) || i + 1,
       prompt: String(p.prompt || '').trim(),
-      duration: Number(p.duration) || 15,
+      duration: Math.min(MAX_SHOT_DURATION, Number(p.duration) || 15),
       aspectRatio: ['9:16', '16:9', '1:1'].includes(p.aspectRatio) ? p.aspectRatio : '9:16',
-      style: ALLOWED_STYLES.includes(p.style) ? p.style : '写实教学风',
+      style: ALLOWED_STYLES.includes(p.style) ? p.style : fallbackStyle,
       negativePrompt: String(p.negativePrompt || '').trim(),
     }))
     .sort((a, b) => a.shotNumber - b.shotNumber);
@@ -132,7 +141,7 @@ function normalizeMicroVideo(parsed, ctx = {}) {
       prompt: `${s.visualDescription}，${s.cameraAngle}，${s.lighting}，竖屏 9:16 教学风`,
       duration: s.duration,
       aspectRatio: '9:16',
-      style: '写实教学风',
+      style: fallbackStyle,
       negativePrompt: '',
     }));
   }
@@ -147,7 +156,7 @@ function normalizeMicroVideo(parsed, ctx = {}) {
           prompt: `${s.visualDescription}，${s.cameraAngle}，${s.lighting}，竖屏 9:16`,
           duration: s.duration,
           aspectRatio: '9:16',
-          style: '写实教学风',
+          style: fallbackStyle,
           negativePrompt: '',
         });
       }
@@ -205,6 +214,7 @@ function normalizeMicroVideo(parsed, ctx = {}) {
       promptCount: jimengPrompts.length,
       totalDurationFromShots,
       durationInRange: totalDurationFromShots >= MIN_DURATION && totalDurationFromShots <= MAX_DURATION,
+      shotsOver15,   // F19：夹前超过 15s 的镜头数（>0 说明 AI 没按单段上限拆镜）
       shotPromptMatch: storyboard.length === jimengPrompts.length,
       generatedAt: new Date().toISOString(),
     },
@@ -224,7 +234,9 @@ function normalizeMicroVideo(parsed, ctx = {}) {
  * @param {Object} [params.courseContext]
  * @returns {Promise<{ success: boolean, data?: { microVideo: Object, raw: string }, error?: string }>}
  */
-async function generate({ aiClient, courseName, videoTopic = '', pptOutline = null, courseContext = {} , courseMaterials = [] }) {
+async function generate({ aiClient, courseName, videoTopic = '', pptOutline = null, courseContext = {} , courseMaterials = [], style = '' }) {
+  // 2026-08-26 F19：风格真正接线——此前前端下拉根本没传进来，AI 自己随机选
+  const videoStyle = ALLOWED_STYLES.includes(style) ? style : '写实教学风';
   if (!aiClient || typeof aiClient.chatJson !== 'function') {
     return { success: false, error: '未提供有效的 AI 客户端' };
   }
@@ -246,6 +258,7 @@ async function generate({ aiClient, courseName, videoTopic = '', pptOutline = nu
 
   const ctxLines = [
     `课程名称：${courseName}`,
+    `视频风格：${videoStyle}（全部镜头统一，画面描述与即梦提示词按本风格的视觉语言规范贯彻）`,
     videoTopic ? `本微课主题：${videoTopic}` : '',
     courseContext.softwareTools ? `软件工具：${courseContext.softwareTools}` : '',
     courseContext.jobTargets ? `面向岗位：${courseContext.jobTargets}` : '',
@@ -283,12 +296,12 @@ async function generate({ aiClient, courseName, videoTopic = '', pptOutline = nu
     pptHint,
     '',
     '## 任务',
-    '基于以上信息，生成 60-90 秒微课视频完整方案 JSON。',
+    '基于以上信息，生成 90-150 秒**片头导入视频**完整方案 JSON（提取本节 2-3 个核心知识点，只点题不展开）。',
     '严格遵守：',
-    '- storyboard 5-6 个镜头，duration 总和 60-90 秒',
+    '- storyboard 6-10 个镜头，每镜 duration ≤ 15 秒（AI 视频单段上限），总和 90-150 秒',
     '- jimengPrompts 与 storyboard 一一对应（数量相等）',
-    '- aspectRatio 默认 9:16',
-    '- style 三选一：写实教学风 / 扁平卡通风 / 国风简约',
+    '- aspectRatio 默认 16:9（教室大屏）',
+    `- 全部镜头 style 统一填「${videoStyle}」，画面贯彻该风格视觉语言`,
     '',
     '## 严格输出',
     '只返回 JSON 对象，以 { 开头，} 结尾。',
@@ -316,6 +329,7 @@ async function generate({ aiClient, courseName, videoTopic = '', pptOutline = nu
   const microVideo = normalizeMicroVideo(parsed, {
     courseName,
     audience: courseContext.audience,
+    style: videoStyle,   // F19：兜底风格＝用户所选
   });
 
   // v4.3.3 Codex Round 10 P1.2：data.product 主路径 · microVideo 作 legacy alias
@@ -420,17 +434,16 @@ function selfCheck() {
   });
 
   checks.push({
-    name: 'normalizeMicroVideo duration 60-90 秒标记',
+    name: 'normalizeMicroVideo duration 90-150 秒标记 + 每镜 ≤15s 夹紧',
     pass: (() => {
-      const r1 = normalizeMicroVideo({
-        storyboard: [{ shotNumber: 1, duration: 70 }],
-        jimengPrompts: [{ shotNumber: 1 }],
-      });
-      const r2 = normalizeMicroVideo({
-        storyboard: [{ shotNumber: 1, duration: 30 }],  // < 60
-        jimengPrompts: [{ shotNumber: 1 }],
-      });
-      return r1._stats.durationInRange === true && r2._stats.durationInRange === false;
+      const mk = (k) => Array.from({ length: k }, (_, i) => ({ shotNumber: i + 1, duration: 15 }));
+      const r1 = normalizeMicroVideo({ storyboard: mk(8), jimengPrompts: mk(8) });     // 120s → in range
+      const r2 = normalizeMicroVideo({ storyboard: mk(2), jimengPrompts: mk(2) });     // 30s → 不达标
+      const r3 = normalizeMicroVideo({
+        storyboard: [{ shotNumber: 1, duration: 70 }], jimengPrompts: [{ shotNumber: 1, duration: 70 }],
+      });   // 单镜 70s → 夹到 15 且 shotsOver15=1
+      return r1._stats.durationInRange === true && r2._stats.durationInRange === false
+        && r3.storyboard[0].duration === 15 && r3._stats.shotsOver15 === 1;
     })(),
   });
 

@@ -3,7 +3,7 @@
  *
  * 替换旧 VideoStage（仅生成提示词）。新阶段产出完整方案：
  *   完整脚本 + 分镜 + 即梦提示词 + 拍摄要点 + 剪辑节奏
- * 关键契约：storyboard.length === jimengPrompts.length，时长 60-90s
+ * 关键契约：storyboard.length === jimengPrompts.length，时长 90-150s（片头导入视频，每镜 ≤15s）
  */
 import React from 'react';
 import AssistantStatusAvatar from './AssistantStatusAvatar';
@@ -22,6 +22,7 @@ export default function MicroVideoStage({
   handleSaveMicroVideo,
   handleConfirmMicroVideo,
   handleOpenJimeng,
+  handleOpenYukeStudio,
   handleCopyJimengPrompts,
   artifacts,
   dt,
@@ -45,7 +46,22 @@ export default function MicroVideoStage({
       <div className="v2-stage-center">
         {Array.isArray(batchLessons) && batchLessons.length >= 2 && typeof onBatchGenerateLesson === 'function' ? (
           <BatchLessonPanel notebookId={notebookId} postFix={{ label: 'AI 先修', run: (ln) => api.videoAutoFixV2({ notebookId: notebookId, lessonNumber: ln }) }} stageLabel="微课视频" lessons={batchLessons} generateOne={onBatchGenerateLesson} busy={busy} api={api}
-            onBatchFinished={() => setReviewToken((t) => t + 1)} />
+            onBatchFinished={() => setReviewToken((t) => t + 1)}
+            settingsSlot={(
+              /* 2026-08-26 F19④：风格前置——批量生成前先定风格，整批统一（此前下拉在精修区且没接线） */
+              <div className="v2-inline-actions" style={{ alignItems: 'center', gap: 8, margin: '6px 0' }}>
+                <label className="v2-label" style={{ margin: 0 }}>视频风格（整批统一，影响脚本与画面描述）</label>
+                <select
+                  value={microVideoState.style || '写实教学风'}
+                  onChange={(e) => setMicroVideoState((prev) => ({ ...prev, style: e.target.value }))}
+                  disabled={busy}
+                >
+                  <option value="写实教学风">写实教学风（实拍质感·真人教师）</option>
+                  <option value="扁平卡通风">扁平卡通风（矢量插画·图形动画）</option>
+                  <option value="国风简约">国风简约（水墨留白·淡雅配色）</option>
+                </select>
+              </div>
+            )} />
         ) : null}
         {/* 2026-08-21 第3批复制：②批量复核（确定性质检 + AI修复 + 忽略）+ 批量导出，与讲稿/测验/作业同款 */}
         <StageDivider step={2} title="批量复核" subtitle="系统先标出哪几份要改，可一键 AI 修复" />
@@ -70,7 +86,7 @@ export default function MicroVideoStage({
         <div className="v2-panel">
           <div className="v2-panel-head">
             <h3>微课视频整套方案</h3>
-            <span className="v2-hint">脚本 + 分镜 + 即梦提示词 + 拍摄要点 + 剪辑节奏。时长 60-90s。</span>
+            <span className="v2-hint">每节课的片头导入视频：核心知识点提取 + 口播脚本 + 15 秒分镜片段 + 即梦提示词。时长 90-150s。</span>
           </div>
           <div className="v2-status-box">
             <span>助手状态</span>
@@ -129,51 +145,23 @@ export default function MicroVideoStage({
               </select>
             </div>
           </div>
+          {/* 2026-08-26 F19③⑥：精修区只精修——生成入口收敛到顶部批量面板（可只勾一节）；
+              单节导出 Word 撤掉（批量「全部导出」保留归档）；确认＝确认本节，
+              全部节确认后（contracts scope:all-lessons）才解锁实施报告 */}
           <div className="v2-inline-actions v2-field-top-gap">
-            <button className="v2-btn v2-btn-primary" onClick={handleGenerateMicroVideo} disabled={busy}>
-              生成完整方案
-            </button>
             <button className="v2-btn v2-btn-secondary" onClick={() => handleSaveMicroVideo(microVideoState)} disabled={!mv}>
               保存
             </button>
-            <button className="v2-btn v2-btn-secondary" onClick={handleConfirmMicroVideo} disabled={!microVideoState.artifactId}>
-              确认（解锁实施报告）
+            <button className="v2-btn v2-btn-secondary" onClick={handleConfirmMicroVideo} disabled={!microVideoState.artifactId}
+              title="确认当前节的方案；该阶段所有节次全部确认后自动解锁实施报告">
+              确认本节
             </button>
             <button className="v2-btn v2-btn-secondary" onClick={handleCopyJimengPrompts} disabled={jimengPrompts.length === 0}>
               复制即梦提示词
             </button>
-            <button className="v2-btn v2-btn-secondary" onClick={handleOpenJimeng}>打开即梦</button>
-            {/* v4.3.3 测试报告 #4 修复 · 2026-05-20：导出 Word（按 video_prompt 真实 schema 渲染 5 大段） */}
-            <button
-              className="v2-btn v2-btn-secondary"
-              onClick={async () => {
-                if (!mv) return;
-                try {
-                  // 2026-06-10：传当前 artifactId/节次 → 导出就是屏幕上这一节（即使还是草稿），
-                  //   不再被"全局最新confirmed"带回上一节。
-                  const res = await api.exportMicroVideoWordV2?.({
-                    notebookId,
-                    artifactId: microVideoState.artifactId || null,
-                    lessonNumber: mv?.lessonNumber || microVideoState.lessonForm?.lessonNumber || null,
-                    // 吕老师0609：导出=屏幕上这份方案（改了没点保存也照导，不再"必须先保存/确认才对"）
-                    microVideo: mv,
-                  });
-                  if (res?.success) {
-                    alert(`✅ 已导出：\n${res.data?.filePath}`);
-                  } else if (res?.cancelled) {
-                    // 用户取消保存对话框，不报警
-                  } else {
-                    alert(`❌ 导出失败：${res?.error || '未知错误'}`);
-                  }
-                } catch (e) {
-                  alert(`❌ 导出失败：${e.message}`);
-                }
-              }}
-              disabled={!mv || storyboard.length === 0}
-              title="把当前方案按真实 schema 渲染成 Word（含旁白脚本/分镜表/即梦提示词/拍摄+剪辑指南）"
-            >
-              📄 导出 Word
-            </button>
+            <button className="v2-btn v2-btn-secondary" onClick={handleOpenJimeng} title="复制提示词并跳转即梦">打开即梦</button>
+            <button className="v2-btn v2-btn-secondary" onClick={handleOpenYukeStudio} title="复制提示词并跳转自有微课创作平台">打开微课创作平台</button>
+            {/* 2026-08-26 F19⑥：单节「导出 Word」撤掉——微课交付物是提示词+脚本，归档走批量「全部导出」 */}
           </div>
         </div>
 
@@ -189,7 +177,7 @@ export default function MicroVideoStage({
               <strong>{storyboard.length === jimengPrompts.length && storyboard.length > 0 ? '是' : '否'}</strong>
             </div>
             <div className="v2-metric-card">
-              <span>时长 60-90s</span>
+              <span>时长 90-150s</span>
               <strong>{durationOk ? '是' : '否'}</strong>
             </div>
             <div className="v2-metric-card">
@@ -206,7 +194,7 @@ export default function MicroVideoStage({
           <div className="v2-panel">
             <div className="v2-panel-head">
               <h3>💬 和 AI 讨论修改</h3>
-              <span className="v2-hint">一句话说清改哪里，AI 改完直接更新下方文档。满意后点「保存」→「确认」→「📄 导出 Word」。</span>
+              <span className="v2-hint">一句话说清改哪里，AI 改完直接更新下方文档。满意后点「保存」→「确认本节」；归档用顶部「全部导出 Word」。</span>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <input
@@ -231,7 +219,7 @@ export default function MicroVideoStage({
           <div className="v2-panel">
             <div className="v2-panel-head">
               <h3>📄 方案文档</h3>
-              <span className="v2-hint">与导出 Word 同结构。有未保存修改时记得点「保存」。</span>
+              <span className="v2-hint">与批量导出 Word 同结构。有未保存修改时记得点「保存」。</span>
             </div>
             {/* ── 口播脚本 ── */}
             <h4 style={{ margin: '8px 0 4px' }}>一、口播脚本</h4>
@@ -289,7 +277,7 @@ export default function MicroVideoStage({
           </div>
         ) : (
           <div className="v2-panel">
-            <p className="v2-hint">选择目标节后点「生成完整方案」，这里会显示可读的方案文档（口播脚本 / 分镜表 / 拍摄指南）。</p>
+            <p className="v2-hint">本节还没有方案——请到顶部「多节批量」面板生成（可只勾选本节）；生成后回这里精修。</p>
           </div>
         )}
       </div>

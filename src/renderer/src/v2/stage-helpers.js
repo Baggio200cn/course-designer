@@ -1,4 +1,6 @@
 export const JIMENG_URL = 'https://jimeng.jianying.com/ai-tool/generate';
+// 2026-08-26 F19⑦：自有微课创作平台（老师后续自行优化该站点）
+export const YUKE_STUDIO_URL = 'https://115.190.155.2/';
 export const PEXO_URL = 'https://pexo.ai/home';
 export const PEXO_CODE = '2ANM9M';
 export const PPT_FIXED_IMAGE_MODEL = 'seedream';
