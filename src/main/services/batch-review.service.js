@@ -420,7 +420,7 @@ function reviewVideoLesson(artifact, { notebook } = {}) {
     // F19：每镜 ≤15 秒（AI 视频单段生成上限）——超限说明没按可生成粒度拆镜
     const over15 = shots.filter((s2) => Number(s2?.duration) > 15);
     if (over15.length) {
-      findings.push({ level: 'warn', code: 'shot-over-15s', where, detail: `${over15.length} 个镜头超过 15 秒单段上限（第 ${over15.map((s2) => s2.shotNumber).join('/')}镜）——需拆分成 ≤15 秒片段` });
+      findings.push({ level: 'warn', code: 'shot-over-15s', fixable: true, where, detail: `${over15.length} 个镜头超过 15 秒单段上限（第 ${over15.map((s2) => s2.shotNumber).join('/')}镜）——需拆分成 ≤15 秒片段` });
     }
     const body = Array.isArray(c.narrationScript?.body) ? c.narrationScript.body : [];
     const narr = body.map((b) => String(b?.narration || '')).join('');

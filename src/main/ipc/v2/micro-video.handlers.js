@@ -208,7 +208,7 @@ function register(ipcMain, getDeps) {
       } catch (e) {
         return { success: false, error: `AI 修复失败：${e.message}` };
       }
-      const patched = microVideoSvc._internal.normalizeMicroVideo({ videoTopic: current.videoTopic, style: current.style, ...parsed }, { videoTopic: current.videoTopic });
+      const patched = microVideoSvc._internal.normalizeMicroVideo({ videoTopic: current.videoTopic, style: current.style, ...parsed }, { videoTopic: current.videoTopic, style: (current.jimengPrompts && current.jimengPrompts[0] && current.jimengPrompts[0].style) || current.style });   // F22：兜底风格跟随本方案原风格
       const check = autofix.validatePatchedVideo(current.storyboard, patched);
       if (!check.ok) return { success: false, error: `修复稿被拒收：${check.reason}——原稿未动` };
       const updated = db.updateArtifact(artifact.id, { content: { ...current, ...patched }, status: 'edited', confirmed: false });

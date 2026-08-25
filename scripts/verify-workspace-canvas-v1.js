@@ -1730,6 +1730,24 @@ const fakeDb = {
           ok(Array.isArray(m21.courseItems) && m21.courseItems.some((x) => x.label === '教学进度表') && m21.courseItems.some((x) => x.label === '教学实施报告'),
           'F21行为：manifest.courseItems 含进度表与实施报告各1份');
         }
+        // ── F22（2026-08-26 老师「AI修复没结果 / shot-over-15s 为何不能AI修」）──────────
+        // 根因：F19 只升了质检层口径，修复层指令还写"60-90 秒"——复核按 90-150 报，
+        // AI 按 60-90 修，75 秒已达旧标 → 空转。F15 元教训镜像：质检与修复必须同口径。
+        {
+          const af22 = require('../src/main/services/lecture-autofix.service');
+          const r22 = af22.buildVideoCombinedInstruction([
+            { code: 'duration-out-of-range', fixable: true, detail: '总时长 75 秒不在 90-150 秒区间' },
+            { code: 'shot-over-15s', fixable: true, detail: '3 个镜头超过 15 秒' },
+          ]);
+          ok(r22.fixableCount === 2 && /90-150/.test(r22.instruction) && !/60-90/.test(r22.instruction),
+          'F22行为：video 修复指令对齐 90-150 新口径（旧 60-90 目标已清除——修复层与质检层同口径）');
+          ok(/拆成若干 ≤15 秒的片段/.test(r22.instruction) && /shotNumber 从 1 连续重排/.test(r22.instruction),
+          'F22行为：shot-over-15s 进入修复指令（拆镜+口播同步切分+编号重排）');
+        }
+        ok(read('src/main/services/batch-review.service.js').includes("code: 'shot-over-15s', fixable: true"),
+        'F22：shot-over-15s 登记为可修项——复核面板出 AI 修复按钮');
+        ok(read('src/main/services/lecture-autofix.service.js').includes("'shot-over-15s'") && !/竖屏 9:16 教学风/.test(read('src/main/services/lecture-autofix.service.js')),
+        'F22：VIDEO_FIXABLE 收录拆镜 + 修复指令无竖屏旧口径残留');
         // ── 三期 #7：Shift-left ──
         const blp7 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
         ok(blp7.includes('postFix = null') && blp7.includes('genWithFix') && blp7.includes('toggleShiftLeft') && blp7.includes("localStorage.getItem(sfKey)") && blp7.includes('生成后 AI 先修一轮'), '三期#7：批量面板生成后自动 AI 先修一轮（可关、记住选择、失败不影响已生成）');

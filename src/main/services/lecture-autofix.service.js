@@ -202,7 +202,7 @@ function validatePatchedHomework(beforeTasks, parsed) {
 }
 
 // ═══ 2026-08-21 第3批复制：video（微课方案）分诊/指令/校验 ═══════════════
-const VIDEO_FIXABLE = new Set(['duration-out-of-range', 'narration-placeholder', 'prompt-empty', 'shot-prompt-mismatch']);
+const VIDEO_FIXABLE = new Set(['duration-out-of-range', 'narration-placeholder', 'prompt-empty', 'shot-prompt-mismatch', 'shot-over-15s']);   // F22：拆镜可修
 VIDEO_FIXABLE.forEach((c) => FIXABLE_CODES.add(c));
 VIDEO_FIXABLE.add('INV9-coverage');   // 2026-08-22 二期：微课漏知识点 → 补口播+分镜
 ['empty-video', 'missing-topic', 'no-lesson-tag'].forEach((c) => NEEDS_TEACHER_CODES.add(c));
@@ -213,18 +213,20 @@ function buildVideoCombinedInstruction(findings) {
   const lines = fixable.map((f, i) => {
     const d = String(f.detail || '');
     switch (String(f.code)) {
-      case 'duration-out-of-range': return `${i + 1}. ${d}——调整各镜头 duration 使总时长落在 60-90 秒（storyboard 与 jimengPrompts 同 shotNumber 的 duration 同步改），口播按需收短/补足。`;
+      case 'duration-out-of-range': return `${i + 1}. ${d}——这是片头导入视频（F19 新口径）：调整/增补镜头使总时长落在 90-150 秒（每镜 ≤15 秒；storyboard 与 jimengPrompts 同 shotNumber 的 duration 同步改），口播随镜头补足，不足的从本节核心知识点展开，严禁编造。`;
       case 'narration-placeholder': return `${i + 1}. ${d}——把占位句替换为真实口播（从 videoTopic 与分镜画面展开，教师对学生口吻），严禁编造数字与案例。`;
-      case 'prompt-empty': return `${i + 1}. ${d}——按该镜头 visualDescription/cameraAngle/lighting 补写即梦提示词（画面无文字，竖屏 9:16 教学风）。`;
-      case 'INV9-coverage': return `${i + 1}. ${d}——为每个未覆盖的知识点在 narrationScript 里补 1-2 句，并对应新增/改写一个分镜（storyboard 与 jimengPrompts 同步、shotNumber 连续），总时长仍在 60-90 秒。`;
+      case 'prompt-empty': return `${i + 1}. ${d}——按该镜头 visualDescription/cameraAngle/lighting 补写即梦提示词（画面无文字，横屏 16:9，风格与其余镜头一致）。`;
+      case 'INV9-coverage': return `${i + 1}. ${d}——为每个未覆盖的知识点在 narrationScript 里补 1-2 句，并对应新增/改写一个分镜（storyboard 与 jimengPrompts 同步、shotNumber 连续），总时长仍在 90-150 秒、每镜 ≤15 秒。`;
       case 'shot-prompt-mismatch': return `${i + 1}. ${d}——让 storyboard 与 jimengPrompts 一一对应：缺的按 shotNumber 补齐，多的删去，两数组长度一致。`;
+      // F22：拆镜——AI 视频单段上限 15 秒，超限镜头拆成多个片段
+      case 'shot-over-15s': return `${i + 1}. ${d}——把每个超过 15 秒的镜头拆成若干 ≤15 秒的片段：画面描述按动作/景别自然切分，对应口播文字同步切分到各片段，即梦提示词一片段一条；拆完 shotNumber 从 1 连续重排，storyboard 与 jimengPrompts 保持一一对应。`;
       default: return null;
     }
   }).filter(Boolean);
   const instruction = [
     '你是微课视频方案修订助手。对下面的方案 JSON 执行以下修复（只修列出的问题，其他内容一字不动）：',
     ...lines, '',
-    '铁律：保持 schema（narrationScript/storyboard/jimengPrompts/shootingGuide/editingGuide/videoTopic）；分镜与提示词一一对应；总时长 60-90 秒；',
+    '铁律：保持 schema（narrationScript/storyboard/jimengPrompts/shootingGuide/editingGuide/videoTopic）；分镜与提示词一一对应；总时长 90-150 秒、每镜 ≤15 秒；',
     '只输出修改后的完整 JSON 对象，不要任何解释。',
   ].join('\n');
   return { instruction, fixableCount: fixable.length, skipped: (findings || []).filter((f) => !VIDEO_FIXABLE.has(String(f.code))) };
