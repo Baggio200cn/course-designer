@@ -455,7 +455,7 @@ export default function DesignStage({
         {/* 2026-08-22 二期：知识点清单 —— 批量生成/复核之后、精修之前过目；确认后注入后续所有环节 */}
         <KnowledgeGraphPanel api={api} notebookId={selectedNotebookId} busy={busy} />
 
-        <StageDivider step={3} title="单节精修" subtitle="切换节次、编辑正文与信息图、确认" />
+        <StageDivider step={3} title="单节精修" subtitle="切换节次、编辑正文与信息图、确认" id="design-refine" />
         {/* ═══ Phase-9.5：节课导航 + 学时进度 ═══ */}
         <div className="v2-panel" style={{ background: '#f0f9ff', border: '1px solid #93c5fd' }}>
           <div className="v2-panel-head">
@@ -1164,7 +1164,10 @@ export default function DesignStage({
             // 教学设计 design_doc：直接载入编辑器查看（教学设计本来就是表单视图，无需独立 modal）
             if (item.type === 'design_doc' && item.id && typeof onSwitchLesson === 'function') {
               onSwitchLesson(item.id);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              // 2026-08-25 F7 老师反馈「批量中已生成的文件不能同步查看」：内容其实加载进了
+              // 第③区单节精修，但这里滚到了页面顶部——顶部是批量面板，老师看到的画面没变化，
+              // 等于"点了没反应"。改为滚到精修区锚点，批量运行中也能边跑边看已完成的节。
+              setTimeout(() => { const el = document.getElementById('design-refine'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 120);
             } else if (item.storagePath) {
               api.openResource(item.storagePath);
             }
