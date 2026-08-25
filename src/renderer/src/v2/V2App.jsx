@@ -2716,6 +2716,11 @@ export default function V2App() {
         window.alert(`生成候选图失败：${response?.error || '未知错误'}`);
         return;
       }
+      // 2026-08-25 F14：提示词被平台内容审核拦截、系统用默认场景兜底出图——必须告诉老师，
+      //   否则老师会以为"改了提示词但 AI 不听"（Phase-7.7 C8-1 同款困惑的新变种）
+      if (response.data?.promptBlockedFallback) {
+        window.alert('⚠ 本页配图提示词被 AI 平台内容审核拦截（多为普通词组合被误判），本次已按「页型默认场景」出图。\n提示词原文仍保留在输入框里——建议改写措辞（换同义词、或删掉一两个场景词）后重新生成。');
+      }
       const latest = pptStateRef.current;
       const updatedPage = { ...currentPptPage, ...normalizedPage, ...response.data?.page };
       const nextState = {

@@ -1593,6 +1593,20 @@ const fakeDb = {
         'F13：平台名单与冲突判定唯一实现在 course-facts.service（副本残留：' + (dupPl.join(',') || '无') + '）');
         ok(read('src/main/ipc/v2/ppt.handlers.js').includes('全部 op 被拒') && read('src/main/ipc/v2/ppt.handlers.js').includes('丢弃'),
         'F13：补漏失败分支写服务端日志（此前只有 catch 分支有日志，排障只能靠 trace 反推）');
+        // ── F14（2026-08-25 老师实测「精修单页配图生成失败」400 sensitive）─────────
+        // 二分实证：「工厂」「生产车间」「主播」单独都过，「羊绒工厂＋生产车间」组合即被
+        // 方舟 ML 预审误判——组合语义判定，删词法不可靠，必须工程化兜底。
+        const rt14 = read('src/main/v2/runtime.js');
+        ok(rt14.includes('isSensitiveBlock') && rt14.includes('if (isSensitiveBlock(msg)) break;'),
+        'F14①：预审打回（对同一提示词确定性）→ 候选循环早停，不再对必败提示词连打三次');
+        ok(rt14.includes('runCandidateLoop(fallbackLocked') && /customRequirements: '',\s*\n\s*globalImageStyle: effectiveImageStyle/.test(rt14),
+        'F14②：老师提示词被拦截时自动降级页型默认场景重试一轮（customRequirements 置空重建）');
+        ok(rt14.includes('promptBlockedFallback = true') && rt14.includes('promptBlockedFallback,'),
+        'F14②：兜底出图带 promptBlockedFallback 标志回传前端（不许无声顶掉老师的提示词）');
+        ok(rt14.includes('被 AI 平台内容审核拦截') && rt14.includes('改写提示词措辞'),
+        'F14③：连兜底都失败时报中文可行动文案（改写措辞/换同义词），不再只甩英文原文');
+        ok(read('src/renderer/src/v2/V2App.jsx').includes('promptBlockedFallback') && read('src/renderer/src/v2/V2App.jsx').includes('页型默认场景'),
+        'F14：前端在兜底成功时明确告知老师（否则老师以为"改了提示词但 AI 不听"）');
         // ── 三期 #7：Shift-left ──
         const blp7 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
         ok(blp7.includes('postFix = null') && blp7.includes('genWithFix') && blp7.includes('toggleShiftLeft') && blp7.includes("localStorage.getItem(sfKey)") && blp7.includes('生成后 AI 先修一轮'), '三期#7：批量面板生成后自动 AI 先修一轮（可关、记住选择、失败不影响已生成）');

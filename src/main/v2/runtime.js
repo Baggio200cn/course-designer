@@ -1215,45 +1215,77 @@ function createV2Runtime(deps = {}) {
             }
           }
 
-          // 仅当不是内容图（无渲染结果）才走文生图候选（实景插图）
-          if (!successResults.length) for (let i = 0; i < variantHints.length; i += 1) {
-            try {
-              const generated = await imageGeneratorService.generateImage({
-                promptFinal: `${promptLocked}\n${variantHints[i]}`,
-                model: PPT_FIXED_IMAGE_MODEL,
-                sceneType: 'generic',
-                notebookId,
-                taskId,
-                size: payload.size || '2560x1440',
-                referenceImage   // 2026-08-10 图生图：无参考时为 null，服务层自动忽略
-              });
-              const version = imageVersionService.createImageVersion(generated.taskId, generated.promptFinal, {
-                model: generated.model,
-                sceneType: generated.sceneType,
-                imagePath: generated.imagePath,
-                imageUrl: generated.imageUrl,
-                resourceId: generated.resourceId,
-                status: 'generated'
-              });
-              // 给生成的图片追加结构化标签
-              if (generated.resourceId) {
-                try {
-                  db.addResourceTags(generated.resourceId, [
-                    `课程:${courseName}`,
-                    `页面:P${page.pageNumber || ''}-${page.title || ''}`,
-                    `页型:${page.pageType || ''}`,
-                    `阶段:ppt`,
-                    `用途:PPT插图`
-                  ]);
-                } catch {}
+          // 2026-08-25 F14：方舟输入预审打回（sensitive information 400）的识别——
+          //   预审是文本级确定性判定，同一提示词重试必然同判。实测二分：普通词组合
+          //   （如"羊绒工厂＋生产车间"同现）就会被 ML 语义审核误判，删词法不可靠。
+          const isSensitiveBlock = (msg) => /sensitive information/i.test(String(msg || ''));
+          let promptBlockedFallback = false;
+          const runCandidateLoop = async (lockedPrompt, tag) => {
+            for (let i = 0; i < variantHints.length; i += 1) {
+              try {
+                const generated = await imageGeneratorService.generateImage({
+                  promptFinal: `${lockedPrompt}\n${variantHints[i]}`,
+                  model: PPT_FIXED_IMAGE_MODEL,
+                  sceneType: 'generic',
+                  notebookId,
+                  taskId,
+                  size: payload.size || '2560x1440',
+                  referenceImage   // 2026-08-10 图生图：无参考时为 null，服务层自动忽略
+                });
+                const version = imageVersionService.createImageVersion(generated.taskId, generated.promptFinal, {
+                  model: generated.model,
+                  sceneType: generated.sceneType,
+                  imagePath: generated.imagePath,
+                  imageUrl: generated.imageUrl,
+                  resourceId: generated.resourceId,
+                  status: 'generated'
+                });
+                // 给生成的图片追加结构化标签
+                if (generated.resourceId) {
+                  try {
+                    db.addResourceTags(generated.resourceId, [
+                      `课程:${courseName}`,
+                      `页面:P${page.pageNumber || ''}-${page.title || ''}`,
+                      `页型:${page.pageType || ''}`,
+                      `阶段:ppt`,
+                      `用途:PPT插图`
+                    ]);
+                  } catch {}
+                }
+                successResults.push({ ...generated, version });
+              } catch (error) {
+                const msg = getErrorMessage(error);
+                failed.push(`${tag}候选${i + 1}失败：${msg}`);
+                // F14 ①：预审打回后剩余变体必然同判——立即止损，不再连打
+                if (isSensitiveBlock(msg)) break;
               }
-              successResults.push({ ...generated, version });
-            } catch (error) {
-              failed.push(`候选${i + 1}失败：${getErrorMessage(error)}`);
+            }
+          };
+
+          // 仅当不是内容图（无渲染结果）才走文生图候选（实景插图）
+          if (!successResults.length) {
+            await runCandidateLoop(promptLocked, '');
+            // F14 ②：老师自定义提示词被预审拦截 → 降级为页型默认场景重试一轮（提示词原文不动）
+            const hadCustom = Boolean(String(page.imagePrompt || '').trim());
+            if (!successResults.length && hadCustom && failed.some(isSensitiveBlock)) {
+              console.warn(`[image-gen] P${page.pageNumber || '?'} 提示词被平台内容预审拦截，回退页型默认场景重试一次`);
+              const fallbackLocked = buildPptLockedPrompt({
+                courseName, page, template,
+                aspect: page.imageAspect || '16:9',
+                quality: page.imageQuality || 'low',
+                customRequirements: '',
+                globalImageStyle: effectiveImageStyle
+              });
+              await runCandidateLoop(fallbackLocked, '兜底');
+              if (successResults.length) promptBlockedFallback = true;
             }
           }
 
           if (!successResults.length) {
+            // F14 ③：中文可行动报错——英文原文放最后
+            if (failed.some(isSensitiveBlock)) {
+              throw new Error(`本页配图提示词被 AI 平台内容审核拦截（常见于普通词组合被误判，如"工厂＋车间＋直播"同现）。请改写提示词措辞（换同义词、或删掉一两个场景词）后重试。技术详情：${failed.join('；')}`);
+            }
             throw new Error(failed.join('；') || 'No image candidates generated');
           }
 
@@ -1352,6 +1384,8 @@ function createV2Runtime(deps = {}) {
                 },
                 versions: imageVersionService.listImageVersions(taskId),
                 failed,
+                // F14：老师提示词被预审拦截、本次用页型默认场景出的图（提示词原文未动）
+                promptBlockedFallback,
                 taskId,
                 artifact,
                 // 2026-08-11 参考回执：'page'=本页参考 / 'global'=整门课参考 / 'none'=无参考纯文生图
