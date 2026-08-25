@@ -206,6 +206,13 @@ async function main() {
     // F4 确认不跳走（2026-08-25 老师测试反馈：知识层在确认按钮下方，自动跳转=劝人跳过）
     ok(msSrc0().indexOf('确认后**不再自动跳转**') >= 0 && msSrc0().indexOf('知识层底部会出现') >= 0 && msSrc0().indexOf('进入 ① 教学进度表 →') < 0, '确认后留在原页；进入按钮统一在知识层底部（顶部无重复入口）');
 
+    // F9（2026-08-25）：撤外部打开死按钮 + 信息图容器占位高度防抖动
+    {
+      const ds9 = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/DesignStage.jsx'), 'utf8');
+      ok(ds9.indexOf('在外部打开</button>') < 0, '「在外部打开」按钮已撤（Web 端 openResource 是空操作的死按钮）');
+      ok(ds9.indexOf('minHeight: 420') >= 0, '信息图容器有占位高度（img 重载不再塌陷引发页面抖动）');
+    }
+
     // F7 批量中同步查看（2026-08-25）：查看产物滚到单节精修锚点而非页面顶部
     {
       const ds = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/DesignStage.jsx'), 'utf8');

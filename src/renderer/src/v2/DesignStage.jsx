@@ -912,13 +912,13 @@ export default function DesignStage({
                       className="v2-btn v2-btn-xs v2-btn-secondary"
                       onClick={() => setZoomedImage(latestInfo)}
                     >🔍 全屏查看</button>
-                    <button
-                      className="v2-btn v2-btn-xs v2-btn-secondary"
-                      onClick={() => api.openResource?.(latestInfo.storagePath)}
-                    >📂 在外部打开</button>
+                    {/* 2026-08-25 F9：撤「在外部打开」——全屏查看已覆盖需求，且 Web 端 openResource 是空操作（死按钮） */}
                   </div>
                 </div>
-                <div style={{ textAlign: 'center', cursor: 'zoom-in' }} onClick={() => setZoomedImage(latestInfo)}>
+                {/* 2026-08-25 F9 抖动修复：容器焊 minHeight 占位——生成/刷新期间 img 重新经网络
+                    加载时高度塌为 0，下方内容上下弹（桌面本地图毫秒加载察觉不到，Web 下载几百 KB
+                    就成了肉眼抖动）。焊住占位高度后重载只在框内发生，页面不再跳。 */}
+                <div style={{ textAlign: 'center', cursor: 'zoom-in', minHeight: 420, background: '#f8fafc', borderRadius: 4, display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={() => setZoomedImage(latestInfo)}>
                   <img
                     src={safeImgSrc(latestInfo.storagePath)}
                     alt={latestInfo.title || '教学设计信息图'}
@@ -1010,10 +1010,7 @@ export default function DesignStage({
                     }}
                   >⭐ 标记为最终版</button>
                 ) : null}
-                <button
-                  style={{ padding: '6px 14px', fontSize: 13, background: '#475569', color: 'white', border: 'none', borderRadius: 4, cursor: 'pointer' }}
-                  onClick={() => api.openResource?.(zoomedImage.storagePath)}
-                >📂 在外部打开</button>
+                {/* 2026-08-25 F9：撤「在外部打开」（同上） */}
                 <button
                   style={{ padding: '6px 14px', fontSize: 13, background: 'white', color: '#1e293b', border: 'none', borderRadius: 4, cursor: 'pointer', fontWeight: 600 }}
                   onClick={() => setZoomedImage(null)}
