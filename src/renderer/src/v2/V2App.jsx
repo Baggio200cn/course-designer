@@ -4096,11 +4096,10 @@ export default function V2App() {
         lessonNumber: ln,
       });
       if (!g?.success) return { ok: false, error: g?.error || '生成失败' };
-      const artifactId = g.data?.artifactId;
-      if (artifactId) {
-        const cf = await api.confirmMicroVideoV2({ notebookId: selectedNotebookId, artifactId });
-        if (!cf?.success) return { ok: false, error: cf?.error || '确认失败' };
-      }
+      // 2026-08-26 F20：撤掉生成即自动确认（历史遗留：旧解锁语义需要一份 confirmed）。
+      //   F19 后 report 解锁=全部节确认，自动确认会让批量跑完直接架空老师复核——
+      //   确认统一走复核面板「全部确认」/精修区「确认本节」（与讲稿/测验/作业一致）。
+      //   顺带修复：批量刚跑 1 节侧栏就显示已完成（confirmedCount>0 误判）。
       await loadNotebookContext(selectedNotebookId);
       return { ok: true };
     } catch (e) { return { ok: false, error: e.message }; }

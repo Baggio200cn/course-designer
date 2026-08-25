@@ -300,6 +300,14 @@ export default function BatchLessonPanel({
               <span style={{ color: '#94A3B8' }}> —— {it.basis}{it.detail ? `（${it.detail}）` : ''}</span>
             </div>
           ))}
+          {/* 2026-08-26 F21：课程级产物补显——后端一直返回 courseItems（进度表/实施报告
+              整门课各一份），前端此前只渲染按节 items，老师对账时发现清单"缺 2 份" */}
+          {(manifest.courseItems || []).map((it) => (
+            <div key={it.stage} style={{ color: '#64748B' }}>
+              · {it.label} <strong style={{ color: '#0F172A' }}>{it.count}</strong> 份
+              <span style={{ color: '#94A3B8' }}> —— {it.basis}（课程级，不随勾选节次变化）</span>
+            </div>
+          ))}
           {(manifest.warnings || []).map((w, i) => (
             <div key={i} style={{ color: '#B91C1C' }}>⚠ {w}</div>
           ))}

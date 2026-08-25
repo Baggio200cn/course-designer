@@ -1710,6 +1710,26 @@ const fakeDb = {
         }
         ok(read('src/main/services/batch-review.service.js').includes('90-150 秒区间') && read('src/main/services/batch-review.service.js').includes('shot-over-15s'),
         'F19②：video 复核规则对齐 90-150 总时长 + 每镜 15 秒超限检查');
+        // ── F20（2026-08-26 老师「重新生成中，左边栏显示已经完成」）─────────────────
+        // 根因：微课批量生成一节即自动 confirm（历史遗留）——批量刚跑 1 节侧栏就显示
+        // "已完成"，跑完 5 节全自动确认 → F19 的"全部节确认才解锁 report"被整个架空。
+        {
+          const va20 = read('src/renderer/src/v2/V2App.jsx');
+          const seg20 = va20.slice(va20.indexOf('handleBatchGenerateMicroVideoLesson'), va20.indexOf('microVideoBatchLessons'));
+          ok(!seg20.includes('confirmMicroVideoV2'),
+          'F20：微课批量生成不再自动确认——确认只能来自老师（复核面板全部确认/精修区确认本节）');
+          ok(va20.includes('自动确认会让批量跑完直接架空老师复核'),
+          'F20：撤销原因留档在代码注释（防止后人当作漏写又加回去）');
+        }
+        // ── F21（2026-08-26 老师「将产出缺教学进度表1份、教学报告1份」）──────────────
+        ok(read('src/renderer/src/v2/BatchLessonPanel.jsx').includes('manifest.courseItems') || read('src/renderer/src/v2/BatchLessonPanel.jsx').includes('(manifest.courseItems || [])'),
+        'F21：产出清单渲染课程级产物（进度表/实施报告各1份）——后端一直返回 courseItems，前端此前丢弃');
+        {
+          const dm21 = require('../src/main/services/deliverable-manifest.service');
+          const m21 = dm21.build([{ session: 1, homework: 1 }], [1]);
+          ok(Array.isArray(m21.courseItems) && m21.courseItems.some((x) => x.label === '教学进度表') && m21.courseItems.some((x) => x.label === '教学实施报告'),
+          'F21行为：manifest.courseItems 含进度表与实施报告各1份');
+        }
         // ── 三期 #7：Shift-left ──
         const blp7 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
         ok(blp7.includes('postFix = null') && blp7.includes('genWithFix') && blp7.includes('toggleShiftLeft') && blp7.includes("localStorage.getItem(sfKey)") && blp7.includes('生成后 AI 先修一轮'), '三期#7：批量面板生成后自动 AI 先修一轮（可关、记住选择、失败不影响已生成）');
