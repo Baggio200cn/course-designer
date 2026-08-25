@@ -1356,6 +1356,14 @@ export default function V2App() {
   const [apiForm, setApiForm] = useState(API_FORM);
   const [assistantStatus, setAssistantStatus] = useState('请选择一个笔记本，先完成 V2 阶段冒烟。');
   const [busyKey, setBusyKey] = useState('');
+  // 2026-08-25 F11：批量面板运行态（BatchLessonPanel 内部 running 经事件桥同步到这里，
+  //   用于压制右下角「下一阶段」浮标——busyKey 只覆盖单发生成，批量的节间空隙会漏）
+  const [panelBatchRunning, setPanelBatchRunning] = useState(false);
+  useEffect(() => {
+    const h = (e) => setPanelBatchRunning(Boolean(e && e.detail));
+    window.addEventListener('yuke:batch-running', h);
+    return () => window.removeEventListener('yuke:batch-running', h);
+  }, []);
   const [frameworkRecord, setFrameworkRecord] = useState(null);
   const [frameworkVersions, setFrameworkVersions] = useState([]);
   const [editorData, setEditorData] = useState(frameworkToEditor(null, null, [], []));
@@ -4315,6 +4323,10 @@ export default function V2App() {
               其他模块之间的衔接也存在这样的问题」——右下角常驻"下一阶段"快捷键，
               只要下一阶段已解锁就显示，点一下直达，任何页面位置都不用翻。 */}
           {(() => {
+            // 2026-08-25 F11 老师反馈：批量还在跑、未全部确认，右下角就弹「下一阶段」——
+            // 解锁判定没错（≥1 节已确认即真解锁），但生成进行中弹出=干扰抢跑。
+            // 生成/批量期间（busyKey 非空）压制浮标，跑完自然恢复。
+            if (busyKey || panelBatchRunning) return null;
             const i = STAGE_KEYS_V4.indexOf(currentStage);
             const next = STAGE_KEYS_V4.slice(i + 1).find((s) => unlockedStages.includes(s));
             if (!next) return null;

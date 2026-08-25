@@ -206,6 +206,14 @@ async function main() {
     // F4 确认不跳走（2026-08-25 老师测试反馈：知识层在确认按钮下方，自动跳转=劝人跳过）
     ok(msSrc0().indexOf('确认后**不再自动跳转**') >= 0 && msSrc0().indexOf('知识层底部会出现') >= 0 && msSrc0().indexOf('进入 ① 教学进度表 →') < 0, '确认后留在原页；进入按钮统一在知识层底部（顶部无重复入口）');
 
+    // F11（2026-08-25 老师「批量未完成就弹下一阶段」）：生成/批量期间压制右下角浮标
+    {
+      const app11 = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/V2App.jsx'), 'utf8');
+      const blp11 = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/BatchLessonPanel.jsx'), 'utf8');
+      ok(app11.indexOf('if (busyKey || panelBatchRunning) return null;') >= 0, '「下一阶段」浮标：单发生成与批量运行期间都被压制');
+      ok((blp11.match(/yuke:batch-running/g) || []).length >= 2, '批量面板开跑/收尾都广播运行态（事件桥，父组件可感知）');
+    }
+
     // F10（2026-08-25 老师「保存位置打不开」）：批量复核面板桌面遗留控件 Web 适配
     {
       const brp = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/BatchReviewPanel.jsx'), 'utf8');

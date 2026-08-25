@@ -117,6 +117,7 @@ export default function BatchLessonPanel({
     const doneSnapshot = liveDone.slice();   // 继续时用它跳过"上次已做完"的节
     abortRef.current = new AbortController();
     setRunning(true); setResult(null); setProgress(null);
+    try { window.dispatchEvent(new CustomEvent('yuke:batch-running', { detail: true })); } catch (_) { /* ignore */ }
     setCostBill(null);
     costBaseRef.current = await fetchUsageSummary(notebookId);   // P1：记账基线（桌面返回 null 零影响）
     if (!resume) setLiveDone([]);   // 继续=保留已完成记忆；全新开始=清空重做
@@ -173,6 +174,7 @@ export default function BatchLessonPanel({
     } finally {
       setRunning(false);
       setStopping(false);
+      try { window.dispatchEvent(new CustomEvent('yuke:batch-running', { detail: false })); } catch (_) { /* ignore */ }
     }
   };
 
