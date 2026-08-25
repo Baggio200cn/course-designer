@@ -1657,6 +1657,20 @@ const fakeDb = {
         'F17②：三个离开入口（返回我的课程/切换课程卡片/切换阶段）都接了知情闸');
         ok(va17.includes('▶ 继续') || va17.includes('「继续」'),
         'F17③：确认文案告知已完成节已保存、可续跑——老师有信息做选择而不是二选一赌博');
+        // ── F18（2026-08-25 老师「只有3节课有课后作业，这块如何处理」）────────────────
+        // 实测线上进度表 homework 列：32=0、33/34/35=1、36=0。manifest 算对了（3份），
+        // 但批量执行层默认全选 5 节且 generateOne 每节都出 4 道作业 → 无安排的节
+        // 会被生成结构表里不存在的作业（H14：教学安排以老师结构表为准）。
+        const hw18 = read('src/renderer/src/v2/HomeworkStage.jsx');
+        ok(hw18.includes('hwPlanMap') && hw18.includes('row.homework !== undefined') && hw18.includes('setHwPlanMap(null); return;'),
+        'F18①：作业阶段读进度表「作业次数」列建 planned 映射；列整体缺失时不干预（旧表不误伤）');
+        ok(hw18.includes('planned, plannedNote:') && hw18.includes('结构表「作业次数」列为 0'),
+        'F18①：无安排节标 planned=false 传给批量面板');
+        const blp18 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
+        ok(blp18.split("l.planned !== false").length >= 5,
+        'F18②：默认选择/全选/只选未做/按范围 四处选择逻辑都排除无安排节');
+        ok(blp18.includes('无安排') && blp18.includes('如非有意补做'),
+        'F18②：无安排节标灰字，显式勾选时黄色提醒——默认不做、可显式补做，不剥夺灵活性');
         // ── 三期 #7：Shift-left ──
         const blp7 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
         ok(blp7.includes('postFix = null') && blp7.includes('genWithFix') && blp7.includes('toggleShiftLeft') && blp7.includes("localStorage.getItem(sfKey)") && blp7.includes('生成后 AI 先修一轮'), '三期#7：批量面板生成后自动 AI 先修一轮（可关、记住选择、失败不影响已生成）');

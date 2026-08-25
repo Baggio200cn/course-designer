@@ -71,7 +71,8 @@ export default function BatchLessonPanel({
   const [manifest, setManifest] = useState(null);
   React.useEffect(() => {
     setLiveDone([]); setResult(null);
-    setSelected(new Set(list.filter((l) => !l.done).map((l) => l.lessonNumber)));
+    // F18：默认只选结构表有安排的节（planned!==false）；老师仍可手动点选无安排节
+    setSelected(new Set(list.filter((l) => !l.done && l.planned !== false).map((l) => l.lessonNumber)));
     setRangeA(list.length ? String(list[0].lessonNumber) : '');
     setRangeB(list.length ? String(list[list.length - 1].lessonNumber) : '');
   }, [lessonsKey]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -81,16 +82,16 @@ export default function BatchLessonPanel({
     if (next.has(n)) next.delete(n); else next.add(n);
     return next;
   });
-  const selectAll = () => setSelected(new Set(list.map((l) => l.lessonNumber)));
+  const selectAll = () => setSelected(new Set(list.filter((l) => l.planned !== false).map((l) => l.lessonNumber)));   // F18：全选=全部有安排的节
   const selectNone = () => setSelected(new Set());
   const selectPending = () => setSelected(new Set(
-    list.filter((l) => !(l.done || liveDone.includes(l.lessonNumber))).map((l) => l.lessonNumber)
+    list.filter((l) => !(l.done || liveDone.includes(l.lessonNumber)) && l.planned !== false).map((l) => l.lessonNumber)
   ));
   const selectRange = () => {
     const a = Number(rangeA), b = Number(rangeB);
     if (!Number.isFinite(a) || !Number.isFinite(b)) return;
     const lo = Math.min(a, b), hi = Math.max(a, b);
-    setSelected(new Set(list.filter((l) => l.lessonNumber >= lo && l.lessonNumber <= hi).map((l) => l.lessonNumber)));
+    setSelected(new Set(list.filter((l) => l.lessonNumber >= lo && l.lessonNumber <= hi && l.planned !== false).map((l) => l.lessonNumber)));
   };
   const selectedKey = [...selected].sort((a, b) => a - b).join(',');
   const selectedLessons = useMemo(
@@ -258,6 +259,7 @@ export default function BatchLessonPanel({
               >
                 <span style={{ fontSize: 11 }}>{on ? '☑' : '☐'}</span>
                 <span>{st.t} 第{l.lessonNumber}节</span>
+                {l.planned === false ? <span style={{ fontSize: 10, color: '#94A3B8' }} title={l.plannedNote || '结构表无安排'}>无安排</span> : null}
               </button>
               {canEye ? (
                 <button type="button" onClick={() => onPreviewLesson(l)} title={`预览第${l.lessonNumber}节`}
@@ -278,6 +280,10 @@ export default function BatchLessonPanel({
       <div style={{ margin: '8px 0 10px', padding: '8px 10px', background: '#EFF6FF', border: '1px solid #93C5FD', borderRadius: 6, fontSize: 13, color: '#1E40AF' }}>
         已选 <strong style={{ fontSize: 16 }}>{selectedLessons.length}</strong> 节
         {selRedoCount > 0 ? <span style={{ color: '#B45309' }}>（其中 {selRedoCount} 节已做过，会被重做覆盖）</span> : null}
+        {(() => {   // F18：显式勾了结构表无安排的节 → 提醒（不拦，尊重老师显式意图）
+          const un = list.filter((l) => selected.has(l.lessonNumber) && l.planned === false).map((l) => l.lessonNumber);
+          return un.length ? <span style={{ color: '#B45309' }}>（⚠ 第 {un.join('/')} 节结构表无{stageLabel}安排——如非有意补做，请取消勾选）</span> : null;
+        })()}
         {selectedLessons.length === 0 ? <span style={{ color: '#B91C1C' }}> —— 一节都没选，无法开始</span> : null}
       </div>
 

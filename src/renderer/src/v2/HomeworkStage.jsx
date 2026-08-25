@@ -41,6 +41,22 @@ export default function HomeworkStage({ selectedNotebookId, api, assistantStatus
   const [generating, setGenerating] = useState(false);
   const [reviewToken, setReviewToken] = useState(0);   // 2026-08-21 ②复核：批量完成触发重检
   const [lessonsReloadToken, setLessonsReloadToken] = useState(0);   // 一键放行讲稿后刷新节清单
+  // 2026-08-25 F18：进度表「作业次数」列 → 哪些节真的安排了作业（null=列缺失，不干预）
+  const [hwPlanMap, setHwPlanMap] = useState(null);
+  useEffect(() => {
+    if (!selectedNotebookId || typeof api?.getScheduleDataV2 !== 'function') { setHwPlanMap(null); return; }
+    let alive = true;
+    api.getScheduleDataV2(selectedNotebookId).then((r) => {
+      if (!alive) return;
+      const rows = (r?.success && r.data?.schedule && Array.isArray(r.data.schedule.schedule)) ? r.data.schedule.schedule : [];
+      const columnPresent = rows.some((row) => row && row.homework !== undefined);
+      if (!columnPresent) { setHwPlanMap(null); return; }   // 表里没这一列 → 不干预（按每节一份）
+      const m = new Map();
+      rows.forEach((row) => { m.set(Number(row.session), Number(row.homework) || 0); });
+      setHwPlanMap(m);
+    }).catch(() => { if (alive) setHwPlanMap(null); });
+    return () => { alive = false; };
+  }, [selectedNotebookId, api]);
   const [saving, setSaving] = useState(false);
   // v4.3.3 codex 复审（2026-05-30）：异步序号防护，快速切换笔记本时丢弃旧请求的迟到响应。
   const loadSeqRef = useRef(0);
@@ -249,10 +265,16 @@ export default function HomeworkStage({ selectedNotebookId, api, assistantStatus
       return { ok: true };
     } catch (e) { return { ok: false, error: e.message }; }
   };
-  const _batchLessons = (lessons || []).map((l) => ({
-    lessonNumber: Number(l.lessonNumber) || 0, topic: l.topic || '',
-    done: (savedHomeworks || []).some((h) => Number(h.lessonNumber) === Number(l.lessonNumber)),
-  })).filter((l) => l.lessonNumber > 0).sort((a, b) => a.lessonNumber - b.lessonNumber);
+  const _batchLessons = (lessons || []).map((l) => {
+    const ln = Number(l.lessonNumber) || 0;
+    // F18：结构表 homework 列存在且该节为 0 → 标"无安排"（默认不选、可显式勾）
+    const planned = hwPlanMap ? (hwPlanMap.get(ln) || 0) > 0 : true;
+    return {
+      lessonNumber: ln, topic: l.topic || '',
+      done: (savedHomeworks || []).some((h) => Number(h.lessonNumber) === ln),
+      planned, plannedNote: planned ? '' : '结构表「作业次数」列为 0',
+    };
+  }).filter((l) => l.lessonNumber > 0).sort((a, b) => a.lessonNumber - b.lessonNumber);
 
   return (
     <section className="v2-stage-layout" style={{ display: 'block', minHeight: 'calc(100vh - 200px)' }}>
