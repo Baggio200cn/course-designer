@@ -158,8 +158,27 @@ class PwWebContents {
   constructor(win) { this.win = win; }
   get _page() { return this.win._page; }
 
-  /** Electron 的 executeJavaScript 收一段表达式字符串，返回值是 Promise 就自动 await —— playwright 语义相同 */
-  executeJavaScript(code) { return this.win._run(async (page) => page.evaluate(`(${String(code)})`)); }
+  /**
+   * Electron 的 executeJavaScript 语义：接受**任意脚本**（表达式 / 带分号 / 多语句），
+   * 返回最后一个语句的完成值；返回 Promise 则自动 await。
+   * 2026-08-25 生产实测修复（F8）：信息图链路（index.js 那份 renderHtmlToPngBuffer 副本）
+   * 传的脚本末尾带分号「new Promise(...);」——原实现只包 (code) 按表达式求值，遇分号即
+   * SyntaxError。现在先按表达式尝试（零开销主路径），语法错误再退回 eval 兜底——eval 的
+   * 返回值恰好就是 Electron 的"最后语句完成值"语义；context 已 bypassCSP，eval 可用。
+   */
+  executeJavaScript(code) {
+    const src = String(code).trim().replace(/;+\s*$/, '');
+    return this.win._run(async (page) => {
+      try {
+        return await page.evaluate(`(${src})`);
+      } catch (e) {
+        if (/SyntaxError/.test(String(e && e.message))) {
+          return await page.evaluate(`(() => eval(${JSON.stringify(src)}))()`);
+        }
+        throw e;
+      }
+    });
+  }
 
   capturePage(rect) {
     return this.win._run(async (page) => {

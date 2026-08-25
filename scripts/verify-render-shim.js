@@ -104,6 +104,12 @@ async function main() {
       ok(img.getSize().height === size.height, `串行链生效：不 await setContentSize，capturePage 仍按新尺寸 ${img.getSize().width}x${img.getSize().height} 出图`);
       ok(buf.length > 1000, `页图 PNG ${buf.length} 字节`);
       ok(typeof img.toDataURL() === 'string' && img.toDataURL().startsWith('data:image/png;base64,'), 'NativeImage 替身的 toDataURL 可用');
+      // F8（2026-08-25 生产实测）：executeJavaScript 须兼容 Electron 完整语义——
+      //   信息图链路传的脚本末尾带分号，多语句脚本要返回完成值，表达式路径不回归
+      const semi = await win.webContents.executeJavaScript('new Promise((r) => r({ h: 1 }));');
+      ok(semi && semi.h === 1, 'executeJavaScript：末尾带分号的 Promise 脚本可执行（信息图同款）');
+      const multi = await win.webContents.executeJavaScript('const a1 = 40; const b1 = 2; a1 + b1;');
+      ok(multi === 42, 'executeJavaScript：多语句脚本返回完成值（Electron 语义）');
       win.destroy();
 
       // B4 报告 PDF（report-export.js 同款：loadFile + printToPDF）
