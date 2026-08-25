@@ -102,6 +102,7 @@ export default function BatchReviewPanel({
       const d = r.data || {};
       if (d.nothingToFix) { setRefineTip(`第 ${it.lessonNumber} 节没有缺失的知识点，不需要补。`); return; }
       await load();
+      try { window.dispatchEvent(new CustomEvent('yuke:confirm-rolled-back')); } catch (_) { /* ignore */ }   // F16
       const msg = `🧩 第 ${it.lessonNumber} 节补漏/对齐完成：扩写 ${(d.extended || []).length} 页、新增 ${(d.inserted || []).length} 页、改写 ${(d.rewritten || []).length} 页（考核/平台对齐课程级事实${(d.issuesBefore || []).length ? `，不符页 ${(d.issuesBefore || []).length} → ${(d.issuesAfter || []).length}` : ''}）（${(d.inserted || []).map((x) => `P${x.pageNumber}「${x.title}」`).join('、') || '无新增'}），缺口 ${(d.before || []).length} → ${(d.after || []).length}${d.shiftedImages ? `，页图已跟着改号 ${d.shiftedImages} 张` : ''}。${d.note ? 'AI 思路：' + d.note + ' ' : ''}本节已转为未确认——请在下方精修区逐页审「新增·补漏」角标页，改完确认；新页的配图到「批量配图」补缺。`;
       goRefine(it, msg);
     } finally { setCovFixingLn(0); }
@@ -113,6 +114,8 @@ export default function BatchReviewPanel({
       const rep = await fixOneLesson(it.lessonNumber);
       setFixReport((prev) => [...prev.filter((x) => x.lessonNumber !== rep.lessonNumber), rep]);
       await load();
+      // 2026-08-25 F16：修复落库会打回本节确认 → 通知 V2App 刷新实时解锁集（浮标别撒谎）
+      try { window.dispatchEvent(new CustomEvent('yuke:confirm-rolled-back')); } catch (_) { /* ignore */ }
     } finally { setFixingLn(0); }
   };
   const doFixAll = async () => {
@@ -142,6 +145,7 @@ export default function BatchReviewPanel({
     }
     setBatchFix(null);
     await load();
+    try { window.dispatchEvent(new CustomEvent('yuke:confirm-rolled-back')); } catch (_) { /* ignore */ }   // F16
   };
   const doIgnore = async (it, f) => {
     const r = await api.reviewIgnoreFindingV2({ notebookId, stage, lessonNumber: it.lessonNumber, code: f.code, detail: f.detail });

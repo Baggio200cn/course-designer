@@ -1155,7 +1155,7 @@ const fakeDb = {
       // ═══ 2026-08-21 老师："报告进不了，如何操作"——报告缺口单一真相源 ═══════════
       const vh46 = read('src/main/ipc/v2/video.handlers.js');
       ok(/reportBlockers = \(contracts\.STAGE_REQUIREMENTS\.report \|\| \[\]\)/.test(vh46)
-        && /findLatestConfirmedArtifact\(live, req\)/.test(vh46) && /reportBlockers \}/.test(vh46),
+        && /findLatestConfirmedArtifact\(live, req\)/.test(vh46) && /reportBlockers,/.test(vh46),   // F16 起返回对象还带 liveUnlockedStages，尾锚放宽
         'workflow:getState 随状态返回 reportBlockers（合同层 STAGE_REQUIREMENTS.report 真实缺口）');
       const va46 = read('src/renderer/src/v2/V2App.jsx');
       ok(/reportBlockers\.map\(\(b\) => upstreamTitle\[b\.stage\]/.test(va46)
@@ -1622,6 +1622,27 @@ const fakeDb = {
         }
         ok(brSrc15.includes('以(老师)?课堂公布为准') && brSrc15.includes('m.index - 60'),
         'F15③：INV8-assessment-unset 改 60 字窗口共现 + 免责句放行——选品百分比与千字外"考核"不再被凑成考核权重');
+        // ── F16（2026-08-25 老师实测「浮标说已解锁、点了报前置产物缺失」）────────────
+        // 根因：存量 unlockedStages 只增不减（宽松显示），setStage 却实时严校验——
+        // AI 修复打回讲稿确认后两套标准打架，浮标撒谎且报错不可行动。
+        {
+          const c16 = require('../src/main/v2/contracts');
+          const A16 = (stage, type, ok) => ({ stage, type, confirmed: ok, status: ok ? 'confirmed' : 'edited' });
+          const base16 = [A16('schedule', 'schedule_table', true), A16('design', 'design_doc', true), A16('ppt', 'ppt_outline', true)];
+          const uNo = c16.computeUnlockedStages([...base16, A16('lecture', 'lecture_final', false)]);
+          const uYes = c16.computeUnlockedStages([...base16, A16('lecture', 'lecture_final', true)]);
+          ok(!uNo.includes('quiz') && uYes.includes('quiz'),
+          'F16行为：讲稿确认打回 → quiz 从实时解锁集消失；重新确认 → 恢复（浮标判定的数据基础）');
+        }
+        ok(read('src/main/ipc/v2/video.handlers.js').includes('liveUnlockedStages = contracts.computeUnlockedStages(live)'),
+        'F16①：workflow:getState 附带实时解锁集 liveUnlockedStages（复用 reportBlockers 已拉的 artifacts）');
+        const va16 = read('src/renderer/src/v2/V2App.jsx');
+        ok(va16.includes('liveSet.includes(s)') && va16.includes("workflowState?.liveUnlockedStages"),
+        'F16②：浮标须同时命中实时解锁集才显示——存量集说解锁、实时集说没解锁时不再撒谎');
+        ok(va16.includes("yuke:confirm-rolled-back") && read('src/renderer/src/v2/BatchReviewPanel.jsx').split("yuke:confirm-rolled-back").length >= 4,
+        'F16②：AI修复/批量修复/补漏三个打回确认的动作都广播事件 → V2App 刷新浮标');
+        ok(va16.includes('尚未满足前置产物') && va16.includes('全部确认'),
+        'F16③：切换被拒时报可行动指引（回批量复核点全部确认）而不是只甩合约报错');
         // ── 三期 #7：Shift-left ──
         const blp7 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
         ok(blp7.includes('postFix = null') && blp7.includes('genWithFix') && blp7.includes('toggleShiftLeft') && blp7.includes("localStorage.getItem(sfKey)") && blp7.includes('生成后 AI 先修一轮'), '三期#7：批量面板生成后自动 AI 先修一轮（可关、记住选择、失败不影响已生成）');

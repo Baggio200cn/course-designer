@@ -57,6 +57,10 @@ function register(ipcMain, getDeps) {
       //   单一真相源 = contracts.STAGE_REQUIREMENTS.report（哪个上游阶段还没有已确认产物）。
       //   前端报告卡片据此只列真正缺的阶段，不再把全部前置都列一遍误导老师。
       let reportBlockers = [];
+      // 2026-08-25 F16：实时解锁集——存量 unlockedStages 只增不减（宽松显示用），
+      //   setStage 却按 contracts 实时严校验；AI 修复打回确认后两者会打架，
+      //   浮标据此字段判断"点了会不会被拒"，避免"说已解锁、点了报错"的自相矛盾
+      let liveUnlockedStages = null;
       try {
         const contracts = require('../../v2/contracts');
         const artifacts = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId: Number(notebookId) }) : [];
@@ -64,8 +68,9 @@ function register(ipcMain, getDeps) {
         reportBlockers = (contracts.STAGE_REQUIREMENTS.report || [])
           .filter((req) => !contracts.findLatestConfirmedArtifact(live, req))
           .map((req) => ({ stage: req.stage, type: req.type, title: contracts.STAGE_TITLE?.[req.stage] || req.stage }));
+        liveUnlockedStages = contracts.computeUnlockedStages(live);
       } catch (e) { console.warn('[workflow:getState] reportBlockers 计算失败(不阻断)：' + e.message); }
-      return { success: true, data: { ...(workflowState || {}), reportBlockers } };
+      return { success: true, data: { ...(workflowState || {}), reportBlockers, liveUnlockedStages } };
     } catch (error) {
       return { success: false, error: error.message };
     }

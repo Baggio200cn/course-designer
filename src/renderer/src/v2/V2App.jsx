@@ -1364,6 +1364,19 @@ export default function V2App() {
     window.addEventListener('yuke:batch-running', h);
     return () => window.removeEventListener('yuke:batch-running', h);
   }, []);
+  // 2026-08-25 F16：AI 修复/补漏会把产物确认打回（confirmed:false）→ 下游实时解锁收缩。
+  //   面板广播本事件，这里拉一次 workflowState 让浮标实时熄灭（不然浮标拿旧解锁集撒谎）。
+  useEffect(() => {
+    const h = async () => {
+      if (!selectedNotebookId) return;
+      try {
+        const r = await api.getWorkflowState(selectedNotebookId);
+        if (r?.success) setWorkflowState(r.data);
+      } catch (_) { /* 刷新失败不阻断 */ }
+    };
+    window.addEventListener('yuke:confirm-rolled-back', h);
+    return () => window.removeEventListener('yuke:confirm-rolled-back', h);
+  }, [selectedNotebookId]);
   const [frameworkRecord, setFrameworkRecord] = useState(null);
   const [frameworkVersions, setFrameworkVersions] = useState([]);
   const [editorData, setEditorData] = useState(frameworkToEditor(null, null, [], []));
@@ -2000,7 +2013,16 @@ export default function V2App() {
     if (!selectedNotebookId || !unlockedStages.includes(stage)) return;
     const response = await api.setWorkflowStage({ notebookId: selectedNotebookId, stage });
     if (!response?.success) {
-      window.alert(`切换阶段失败：${response?.error || '未知错误'}`);
+      const err = String(response?.error || '未知错误');
+      // 2026-08-25 F16：前置产物缺失多半是"AI修复把确认打回了"——告诉老师下一步做什么
+      const hint = err.includes('尚未满足前置产物')
+        ? '\n\n通常原因：AI 修复/补漏修改了内容，相关节次的确认被自动打回。\n回到当前阶段的「批量复核」面板重新点「全部确认」，即可重新解锁下一阶段。'
+        : '';
+      window.alert(`切换阶段失败：${err}${hint}`);
+      try {
+        const r = await api.getWorkflowState(selectedNotebookId);
+        if (r?.success) setWorkflowState(r.data);   // 刷新实时解锁集 → 撒谎的浮标立即熄灭
+      } catch (_) { /* ignore */ }
       return;
     }
     setWorkflowState(response.data);
@@ -4333,7 +4355,11 @@ export default function V2App() {
             // 生成/批量期间（busyKey 非空）压制浮标，跑完自然恢复。
             if (busyKey || panelBatchRunning) return null;
             const i = STAGE_KEYS_V4.indexOf(currentStage);
-            const next = STAGE_KEYS_V4.slice(i + 1).find((s) => unlockedStages.includes(s));
+            // 2026-08-25 F16：存量解锁集只增不减，AI 修复打回确认后 setStage 实时校验会拒——
+            //   浮标必须同时命中实时集（liveUnlockedStages），否则"说已解锁、点了报错"自相矛盾
+            const liveSet = arr(workflowState?.liveUnlockedStages);
+            const next = STAGE_KEYS_V4.slice(i + 1).find((s) => unlockedStages.includes(s)
+              && (!liveSet.length || liveSet.includes(s)));
             if (!next) return null;
             return (
               <button
