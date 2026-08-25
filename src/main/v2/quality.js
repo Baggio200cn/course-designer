@@ -210,8 +210,21 @@ function chineseNumVariants(numStr) {
  */
 function unanchoredRiskNumbers(script, anchorText) {
   const text = String(script || '');
-  const anchor = String(anchorText || '');
+  let anchor = String(anchorText || '');
   if (!anchor) return [];
+  // 2026-08-25 F15②：比例展开锚——素材写「3:5:2」讲稿展开成 30%/50%/20% 是有据转述。
+  //   锚文本中 a:b:c（半/全角冒号）：三数和=10 → 各×10 为百分比；和=100 → 原值即百分比。
+  //   32节死循环误报实证（素材含 3:5:2，50%/20% 被判无据）。
+  {
+    const ratioAnchors = [];
+    for (const m of anchor.matchAll(/(\d{1,3})\s*[:：]\s*(\d{1,3})\s*[:：]\s*(\d{1,3})/g)) {
+      const nums = [Number(m[1]), Number(m[2]), Number(m[3])];
+      const sum = nums[0] + nums[1] + nums[2];
+      if (sum === 10) ratioAnchors.push(...nums.map((x) => `${x * 10}%`));
+      else if (sum === 100) ratioAnchors.push(...nums.map((x) => `${x}%`));
+    }
+    if (ratioAnchors.length) anchor += '\n' + ratioAnchors.join(' ');
+  }
   const found = [];
   const RISK = [
     /(\d+(?:\.\d+)?)\s*(万|亿|元|美元)/g,

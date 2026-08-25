@@ -1607,6 +1607,21 @@ const fakeDb = {
         'F14③：连兜底都失败时报中文可行动文案（改写措辞/换同义词），不再只甩英文原文');
         ok(read('src/renderer/src/v2/V2App.jsx').includes('promptBlockedFallback') && read('src/renderer/src/v2/V2App.jsx').includes('页型默认场景'),
         'F14：前端在兜底成功时明确告知老师（否则老师以为"改了提示词但 AI 不听"）');
+        // ── F15（2026-08-25 老师实测「32节AI修复执行不完」）——三条质检误报凑成死循环 ─────
+        // 实证：lectureAutoFix 三次 OK 但问题 3→3→3——剩余全是误报，AI 永远修不掉不存在的问题。
+        // 行为级用例（真实 32 节场景的最小复现）：
+        const brSrc15 = read('src/main/services/batch-review.service.js');
+        ok(/请补充\|待填写\|TODO\/i\.test\(script\) \|\| \/\[（\(【/.test(brSrc15.replace(/\\/g, '')) || (brSrc15.includes("(/请补充|待填写|TODO/i.test(script)") && brSrc15.includes('待完善') && brSrc15.includes('F15①')),
+        'F15①：placeholder 规则「待完善」只认独立括号占位——"自查待完善的点"是教学话术不再误报');
+        {
+          const q15 = require('../src/main/v2/quality');
+          const un15 = q15.unanchoredRiskNumbers('按30%引流款、50%利润款、20%福利款的比例排品', '排品配比遵循 3:5:2 原则{}');
+          ok(un15.length === 0, 'F15②行为：素材写 3:5:2、讲稿展开 30%/50%/20% → 比例展开锚判有据（实测：' + (un15.join('、') || '无') + '）');
+          const un15b = q15.unanchoredRiskNumbers('转化率达到 37%', '排品配比遵循 3:5:2 原则{}');
+          ok(un15b.includes('37%'), 'F15②行为：真无据数字（37% 无锚）仍然抓得住');
+        }
+        ok(brSrc15.includes('以(老师)?课堂公布为准') && brSrc15.includes('m.index - 60'),
+        'F15③：INV8-assessment-unset 改 60 字窗口共现 + 免责句放行——选品百分比与千字外"考核"不再被凑成考核权重');
         // ── 三期 #7：Shift-left ──
         const blp7 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
         ok(blp7.includes('postFix = null') && blp7.includes('genWithFix') && blp7.includes('toggleShiftLeft') && blp7.includes("localStorage.getItem(sfKey)") && blp7.includes('生成后 AI 先修一轮'), '三期#7：批量面板生成后自动 AI 先修一轮（可关、记住选择、失败不影响已生成）');

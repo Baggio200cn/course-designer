@@ -136,8 +136,18 @@ function courseFactsChecks(text, notebook, where) {
   }
   // 2026-08-22 三期：课程级事实已确认但考核框架为空时，产物里却出现"考核/评价 + 百分比" → 提示（10 节课件 9 套权重的根因）
   if (facts && facts.confirmed && !weights.size) {
-    const pcts = [...new Set([...s.matchAll(/(\d{1,3})\s*%/g)].map((m) => m[1]))].filter((w) => Number(w) < 100 && Number(w) >= 5);
-    if (pcts.length && /考核|评价|成绩|占比|权重/.test(s)) out.push({ level: 'info', code: 'INV8-assessment-unset', where, detail: `课程级事实尚未确定考核权重，产物却写了 ${pcts.slice(0, 5).map((w) => w + '%').join('、')}（提示级：先在课程资料阶段填考核框架，或把百分比改为"权重以老师课堂公布为准"）`, fixable: false });
+    // 2026-08-25 F15③：改"全文 AND"为 60 字窗口共现——32节"30/50/20选品配比"与
+    //   千字外的"考核维度"被凑成"写了考核权重"的误报实证；且窗口内出现
+    //   "以(老师)?课堂公布为准"免责句（本规则自己建议的改法）即放行
+    const nearPcts = [];
+    for (const m of s.matchAll(/(\d{1,3})\s*%/g)) {
+      const w = m[1];
+      if (Number(w) >= 100 || Number(w) < 5) continue;
+      const win = s.slice(Math.max(0, m.index - 60), m.index + 60);
+      if (/考核|评价|成绩|权重/.test(win) && !/以(老师)?课堂公布为准/.test(win)) nearPcts.push(w);
+    }
+    const pcts = [...new Set(nearPcts)];
+    if (pcts.length) out.push({ level: 'info', code: 'INV8-assessment-unset', where, detail: `课程级事实尚未确定考核权重，产物却写了 ${pcts.slice(0, 5).map((w) => w + '%').join('、')}（提示级：先在课程资料阶段填考核框架，或把百分比改为"权重以老师课堂公布为准"）`, fixable: false });
   }
   const items = notebook?.glossary?.items || [];
   const aliasHits = [];
@@ -195,7 +205,9 @@ function reviewLectureLesson(artifact, { scheduleRow, notebook, allArtifacts } =
       findings.push({ level: 'warn', code: 'persona-drift', where, detail: '疑似说课稿人设漂移（出现"各位老师/说课"），讲稿应是教师对学生讲课' });
     }
     // ── 占位话术 ──
-    if (/请补充|待填写|TODO|待完善/i.test(script)) {
+    // 2026-08-25 F15①：「待完善」只认独立括号占位（（待完善）/【待完善】）——
+    //   "自查策划思路有哪些待完善的点"是正常教学话术，32节死循环误报实证
+    if (/请补充|待填写|TODO/i.test(script) || /[（(【\[]\s*待完善\s*[）)】\]]/.test(script)) {
       findings.push({ level: 'warn', code: 'placeholder', where, detail: '含占位话术（请补充/待填写）——内容未写完' });
     }
     // ── 引用真实性 CIT1-3（素材池可得时）──
