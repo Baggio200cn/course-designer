@@ -964,7 +964,7 @@ const fakeDb = {
         'patch 结果过 normalize 保 schema + 节次标签随原方案继承（按节铁律不丢节）');
       ok(/microVideoChatPatchV2/.test(read('src/preload/index.js')), 'preload 暴露 microVideoChatPatchV2');
       const ms35 = read('src/renderer/src/v2/MicroVideoStage.jsx');
-      ok(/和 AI 讨论修改/.test(ms35) && /方案文档/.test(ms35) && /一、口播脚本/.test(ms35) && /二、分镜与即梦提示词/.test(ms35),
+      ok(/和 AI 讨论修改/.test(ms35) && /方案文档/.test(ms35) && /一、口播脚本/.test(ms35) && /二、视频生成提示词/.test(ms35),   // F23 起板块更名
         '方案主视图=可读文档（口播脚本/分镜表/拍摄指南），与导出 Word 同结构');
       ok(/高级：直接编辑方案 JSON/.test(ms35) && /<details/.test(ms35),
         'JSON 收进高级折叠区（老师默认不面对代码）');
@@ -1748,6 +1748,45 @@ const fakeDb = {
         'F22：shot-over-15s 登记为可修项——复核面板出 AI 修复按钮');
         ok(read('src/main/services/lecture-autofix.service.js').includes("'shot-over-15s'") && !/竖屏 9:16 教学风/.test(read('src/main/services/lecture-autofix.service.js')),
         'F22：VIDEO_FIXABLE 收录拆镜 + 修复指令无竖屏旧口径残留');
+        // ── F23（2026-08-26 老师「即梦提示词改视频生成提示词，逐镜复制过时」）──────────
+        {
+          const mvp23 = require('../src/shared/micro-video-prompts');
+          const mv23 = { videoTopic: '测试', storyboard: [{ shotNumber: 1, duration: 15, visualDescription: 'a' }, { shotNumber: 2, duration: 15, visualDescription: 'b' }], jimengPrompts: [{ shotNumber: 1, prompt: 'p1', style: '国风简约', duration: 15 }, { shotNumber: 2, prompt: 'p2', style: '国风简约', duration: 15 }], narrationScript: { body: [{ section: 'k1' }] } };
+          const full23 = mvp23.buildFullVideoPrompt(mv23);
+          ok(/总时长约30秒/.test(full23) && /镜头1（第0-15秒）/.test(full23) && /镜头2（第15-30秒）/.test(full23) && /国风简约/.test(full23),
+          'F23行为：整段长视频提示词＝全局风格头+时间轴逐镜（确定性拼装，旧产物立即可用）');
+          ok(/做一个《测试》的课堂片头微课/.test(mvp23.buildSimulationBrief(mv23)),
+          'F23行为：微课创作平台投喂稿以一句话主需求开头（迁就 JOJO 现有输入框）');
+        }
+        {
+          const mvs23 = read('src/renderer/src/v2/MicroVideoStage.jsx');
+          ok(mvs23.includes('二、视频生成提示词') && !mvs23.includes('二、分镜与即梦提示词'),
+          'F23：文档视图板块更名「视频生成提示词」，含长视频/分镜/平台投喂稿三种形态');
+          ok(mvs23.includes('复制长视频提示词'), 'F23：主按钮改复制整段长视频提示词');
+          const sh23 = read('src/renderer/src/v2/stage-helpers.js');
+          ok(sh23.includes('buildFullVideoPrompt') && sh23.includes('宣纸纹理底') && read('src/shared/micro-video-prompts.js').includes('宣纸纹理底'),
+          'F23：renderer 与 shared 双份实现关键文案同步（Rollup 不认 shared CJS 具名导出的妥协，门禁锁漂移）');
+        }
+        // ── F24（2026-08-26 老师拍板：AI 平台甄别，jojo=虚拟仿真 / jimeng=影像叙事）────
+        ok(read('prompts/micro-video.md').includes('平台甄别标准') && read('prompts/micro-video.md').includes('platformAdvice') && read('prompts/micro-video.md').includes('不可见现象'),
+        'F24①：prompt 输出 platformAdvice 字段 + 按节判定标准（设备结构/不可见现象/交互演示→jojo）');
+        {
+          const mvp24 = require('../src/shared/micro-video-prompts');
+          const adv1 = mvp24.inferPlatformAdvice({ videoTopic: '直播案例导入', storyboard: [{ visualDescription: '直播间实景' }] });
+          const adv2 = mvp24.inferPlatformAdvice({ videoTopic: 'LED驱动', storyboard: [{ visualDescription: '电路电流流向演示' }] });
+          const adv3 = mvp24.inferPlatformAdvice({ platformAdvice: { target: 'jojo', reason: 'AI判的' } });
+          ok(adv1.target === 'jimeng' && adv2.target === 'jojo' && adv3.reason === 'AI判的',
+          'F24行为：规则兜底判定（叙事→jimeng/电路→jojo），AI 已判则透传不覆盖');
+        }
+        ok(read('src/main/services/micro-video.service.js').includes('platformAdvice,   // F24'),
+        'F24：normalize sanitize platformAdvice 并落进产物（旧产物由 infer 兜底）');
+        {
+          const mvs24 = read('src/renderer/src/v2/MicroVideoStage.jsx');
+          ok(mvs24.includes('AI 平台建议') && mvs24.includes('switchPlatform') && mvs24.includes('老师手动指定'),
+          'F24：文档视图建议横幅 + 一键复制跳转 + 「改用另一平台」手动切换（老师有最终决定权）');
+          ok(mvs24.includes('（AI 推荐）') && mvs24.includes('（备选）'),
+          'F24：两条产线脚本按建议标注推荐/备选徽章，均保留可用');
+        }
         // ── 三期 #7：Shift-left ──
         const blp7 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
         ok(blp7.includes('postFix = null') && blp7.includes('genWithFix') && blp7.includes('toggleShiftLeft') && blp7.includes("localStorage.getItem(sfKey)") && blp7.includes('生成后 AI 先修一轮'), '三期#7：批量面板生成后自动 AI 先修一轮（可关、记住选择、失败不影响已生成）');

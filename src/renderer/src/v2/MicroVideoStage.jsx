@@ -6,6 +6,7 @@
  * 关键契约：storyboard.length === jimengPrompts.length，时长 90-150s（片头导入视频，每镜 ≤15s）
  */
 import React from 'react';
+import { buildFullVideoPrompt, buildSimulationBrief, inferPlatformAdvice } from './stage-helpers';   // F23/F24
 import AssistantStatusAvatar from './AssistantStatusAvatar';
 import ArtifactPanel from './ArtifactPanel';
 import BatchLessonPanel from './BatchLessonPanel';   // 簇B-3：多节批量面板
@@ -39,6 +40,17 @@ export default function MicroVideoStage({
   const storyboard = mv?.storyboard || [];
   const jimengPrompts = mv?.jimengPrompts || [];
   const totalDuration = mv?._stats?.totalDurationFromShots || 0;
+  // F24：平台建议（AI 判定优先，旧产物规则兜底）
+  const platformAdvice = mv ? inferPlatformAdvice(mv) : null;
+  const advJojo = platformAdvice?.target === 'jojo';
+  const switchPlatform = () => {
+    const next = advJojo ? 'jimeng' : 'jojo';
+    setMicroVideoState((prev) => {
+      const cur = prev.microVideo; if (!cur) return prev;
+      const nm = { ...cur, platformAdvice: { target: next, reason: '老师手动指定', mixNote: '', override: true } };
+      return { ...prev, microVideo: nm, jsonText: JSON.stringify(nm, null, 2) };
+    });
+  };
   const durationOk = mv?._stats?.durationInRange === true;
 
   return (
@@ -156,8 +168,9 @@ export default function MicroVideoStage({
               title="确认当前节的方案；该阶段所有节次全部确认后自动解锁实施报告">
               确认本节
             </button>
-            <button className="v2-btn v2-btn-secondary" onClick={handleCopyJimengPrompts} disabled={jimengPrompts.length === 0}>
-              复制即梦提示词
+            <button className="v2-btn v2-btn-secondary" onClick={handleCopyJimengPrompts} disabled={jimengPrompts.length === 0}
+              title="整段长视频提示词：即梦选「超长视频」/16:9/时长 ≥ 总时长，一次生成整条片头，无需逐镜拼接">
+              复制长视频提示词
             </button>
             <button className="v2-btn v2-btn-secondary" onClick={handleOpenJimeng} title="复制提示词并跳转即梦">打开即梦</button>
             <button className="v2-btn v2-btn-secondary" onClick={handleOpenYukeStudio} title="复制提示词并跳转自有微课创作平台">打开微课创作平台</button>
@@ -231,12 +244,47 @@ export default function MicroVideoStage({
               <p><strong>收尾（{mv.narrationScript?.outro?.duration || 0}s）：</strong>{mv.narrationScript?.outro?.text || ''}
                 {mv.narrationScript?.outro?.callToAction ? <em>（行动号召：{mv.narrationScript.outro.callToAction}）</em> : null}</p>
             </div>
-            {/* ── 分镜表 ── */}
-            <h4 style={{ margin: '12px 0 4px' }}>二、分镜与即梦提示词</h4>
+            {/* ── 视频生成提示词（F23：三种投喂形态；F24：AI 平台甄别置顶）── */}
+            <h4 style={{ margin: '12px 0 4px' }}>二、视频生成提示词</h4>
+            {platformAdvice ? (
+              <div style={{ background: advJojo ? '#F5F3FF' : '#F0F9FF', border: `1.5px solid ${advJojo ? '#8B5CF6' : '#0EA5E9'}`, borderRadius: 8, padding: '8px 12px', margin: '4px 0 10px', fontSize: 13 }}>
+                🤖 <strong>AI 平台建议：{advJojo ? '微课创作平台 JOJO Director（2D/3D 虚拟仿真向）' : '即梦（影像叙事长视频）'}</strong>
+                {platformAdvice.inferred ? <span style={{ color: '#94A3B8', fontSize: 11 }}>（规则判定·重新生成后由 AI 按内容判定）</span> : null}
+                {platformAdvice.override ? <span style={{ color: '#B45309', fontSize: 11 }}>（老师手动指定）</span> : null}
+                <div style={{ color: '#475569', marginTop: 2 }}>{platformAdvice.reason}{platformAdvice.mixNote ? `；附注：${platformAdvice.mixNote}` : ''}</div>
+                <div className="v2-inline-actions" style={{ marginTop: 6 }}>
+                  {advJojo ? (
+                    <button className="v2-btn v2-btn-xs v2-btn-primary" onClick={handleOpenYukeStudio}
+                      title="复制微课脚本并打开微课创作平台">🚀 复制脚本并打开微课创作平台</button>
+                  ) : (
+                    <button className="v2-btn v2-btn-xs v2-btn-primary" onClick={handleOpenJimeng}
+                      title="复制整段长视频提示词并打开即梦">🚀 复制提示词并打开即梦</button>
+                  )}
+                  <button className="v2-btn v2-btn-xs v2-btn-secondary" onClick={switchPlatform}
+                    title="不认同建议？切到另一平台（改完点上方「保存」落库，本节记住你的选择）">改用{advJojo ? '即梦' : '微课创作平台'}</button>
+                </div>
+              </div>
+            ) : null}
+            {/* ①整段长视频：主推——即梦超长视频一条提示词出整条片头 */}
+            <div style={{ background: '#F0F9FF', border: '1px solid #BAE6FD', borderRadius: 6, padding: '8px 10px', marginBottom: 8 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                <strong style={{ fontSize: 13 }}>① 整段长视频提示词{platformAdvice ? (advJojo ? <span style={{ color: '#94A3B8', fontWeight: 400 }}>（备选）</span> : <span style={{ color: '#0369A1', fontWeight: 400 }}>（AI 推荐）</span>) : null}</strong>
+                <button className="v2-btn v2-btn-xs v2-btn-secondary"
+                  onClick={async () => { try { await navigator.clipboard.writeText(buildFullVideoPrompt(mv)); window.alert('已复制。到即梦选「超长视频」、16:9、时长设为不小于总时长，一次生成整条片头。'); } catch (_) { window.alert('复制失败'); } }}>
+                  📋 复制
+                </button>
+              </div>
+              <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, lineHeight: 1.7, margin: 0, fontFamily: 'inherit', maxHeight: 220, overflowY: 'auto' }}>{buildFullVideoPrompt(mv)}</pre>
+              <div style={{ fontSize: 11, color: '#0369A1', marginTop: 4 }}>
+                💡 即梦支持上传参考素材：可把本节课件首页图上传后在提示词里加「@图片1 统一画面风格」；教师出镜可再传照片 @引用。
+              </div>
+            </div>
+            {/* ②分镜逐段：留给单镜重生成/精修 */}
+            <div style={{ fontSize: 12, color: '#64748B', margin: '6px 0 4px' }}>② 分镜提示词（逐镜生成/单镜重做时用）</div>
             <div style={{ overflowX: 'auto' }}>
               <table className="v2-table" style={{ fontSize: 12 }}>
                 <thead>
-                  <tr><th>镜</th><th>时长</th><th>画面</th><th>机位/灯光</th><th>即梦提示词</th></tr>
+                  <tr><th>镜</th><th>时长</th><th>画面</th><th>机位/灯光</th><th>分段提示词</th></tr>
                 </thead>
                 <tbody>
                   {storyboard.map((s, i) => {
@@ -253,6 +301,17 @@ export default function MicroVideoStage({
                   })}
                 </tbody>
               </table>
+            </div>
+            {/* ③微课创作平台投喂稿：JOJO 主打类虚拟仿真 2D/3D，与即梦分工 */}
+            <div style={{ background: '#F5F3FF', border: '1px solid #DDD6FE', borderRadius: 6, padding: '8px 10px', margin: '8px 0' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                <strong style={{ fontSize: 13 }}>③ 微课创作平台投喂稿（2D/3D 虚拟仿真向）{platformAdvice ? (advJojo ? <span style={{ color: '#6D28D9', fontWeight: 400 }}>（AI 推荐）</span> : <span style={{ color: '#94A3B8', fontWeight: 400 }}>（备选）</span>) : null}</strong>
+                <button className="v2-btn v2-btn-xs v2-btn-secondary"
+                  onClick={async () => { try { await navigator.clipboard.writeText(buildSimulationBrief(mv)); window.alert('已复制。打开微课创作平台粘贴到输入框即可开工。'); } catch (_) { window.alert('复制失败'); } }}>
+                  📋 复制
+                </button>
+              </div>
+              <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, lineHeight: 1.7, margin: 0, fontFamily: 'inherit' }}>{buildSimulationBrief(mv)}</pre>
             </div>
             {/* ── 拍摄指南 ── */}
             <h4 style={{ margin: '12px 0 4px' }}>三、拍摄与剪辑指南</h4>

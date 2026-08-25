@@ -207,8 +207,23 @@ async function exportMicroVideoWord({ microVideo, outputPath, courseName, lesson
   }));
   children.push(p(''));
 
-  // ④ 即梦提示词
-  children.push(h2(`④ 即梦（Jimeng）提示词（${microVideo.jimengPrompts.length} 条）`));
+  // ④ 视频生成提示词（F23：先整段长视频，再分镜逐段）
+  {
+    const { buildFullVideoPrompt, buildSimulationBrief } = require('../../shared/micro-video-prompts');
+    children.push(h2('④ 视频生成提示词'));
+    {
+      const { inferPlatformAdvice } = require('../../shared/micro-video-prompts');
+      const pa24 = inferPlatformAdvice(microVideo);
+      children.push(p(`平台建议：${pa24.target === 'jojo' ? '微课创作平台 JOJO Director（2D/3D 虚拟仿真向）' : '即梦（影像叙事长视频）'}——${pa24.reason}${pa24.mixNote ? '；附注：' + pa24.mixNote : ''}`, FONT.bodySmall));
+    }
+    children.push(p('④-1 整段长视频提示词（推荐：即梦选「超长视频」/16:9/时长 ≥ 总时长，一次生成整条片头）', FONT.bodyBold || FONT.body));
+    buildFullVideoPrompt(microVideo).split('\n').forEach((line) => children.push(p(line, FONT.bodySmall)));
+    children.push(p(''));
+    children.push(p('④-2 微课创作平台投喂稿（2D/3D 虚拟仿真向，粘贴到 JOJO Director 输入框）', FONT.bodyBold || FONT.body));
+    buildSimulationBrief(microVideo).split('\n').forEach((line) => children.push(p(line, FONT.bodySmall)));
+    children.push(p(''));
+  }
+  children.push(p(`④-3 分镜逐段提示词（${microVideo.jimengPrompts.length} 条，逐镜生成/单镜重做时用）`, FONT.bodyBold || FONT.body));
   const jpHead = new TableRow({
     children: [
       cell('镜头', FONT.tableHead, { width: 700, shading: 'FEF3C7', align: AlignmentType.CENTER }),

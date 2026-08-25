@@ -37,7 +37,9 @@ import {
   ensurePptImagePromptForPage,
   stripBakedImageSafety,
   getPptPageTaskId,
-  videoPrompt
+  videoPrompt,
+  buildFullVideoPrompt,
+  buildSimulationBrief,
 } from './stage-helpers';
 
 const api = window.electronAPI;
@@ -3243,13 +3245,16 @@ export default function V2App() {
   };
 
   const handleOpenJimeng = async () => {
-    await handleCopyVideoPrompt();
+    await handleCopyJimengPrompts();   // F23：带走整段长视频提示词（原 handleCopyVideoPrompt 是 legacy videoState 源，早已不含当前方案）
     await api.openExternalUrl(JIMENG_URL);
   };
 
-  // 2026-08-26 F19⑦：跳自有微课创作平台（同样先复制好提示词）
+  // 2026-08-26 F19⑦/F23：跳自有微课创作平台——带走的是平台投喂稿（一句话需求+2D/3D 建议），
+  //   与即梦（实拍/生成式长视频）分工：JOJO 主打类虚拟仿真的 2D/3D 微课内容
   const handleOpenYukeStudio = async () => {
-    await handleCopyVideoPrompt();
+    const mv = microVideoState.microVideo;
+    const brief = mv ? buildSimulationBrief(mv) : '';
+    if (brief) { try { await navigator.clipboard.writeText(brief); setAssistantStatus('已复制微课创作平台投喂稿（含 2D/3D 形式建议）。'); } catch (_) { /* ignore */ } }
     await api.openExternalUrl(YUKE_STUDIO_URL);
   };
 
@@ -4075,11 +4080,13 @@ export default function V2App() {
       ? '微课视频方案已确认，实施报告阶段已解锁。'
       : '微课视频方案已确认。实施报告需"教学课件 / 课堂讲稿 / 在线测验 / 课后作业 / 微课视频"等前置阶段全部点过"确认"才解锁——请检查上方卡片是否还有未确认的阶段。');
   };
+  // 2026-08-26 F23：即梦已支持一条提示词生成 3 分钟多镜头长视频——复制物改为
+  //   整段长视频提示词（buildFullVideoPrompt 确定性拼装，旧方案也能用）
   const handleCopyJimengPrompts = async () => {
-    const prompts = microVideoState.microVideo?.jimengPrompts || [];
-    if (prompts.length === 0) { window.alert('请先生成方案。'); return; }
-    const text = prompts.map((p, i) => `镜头 ${i + 1}：\n${typeof p === 'string' ? p : (p.prompt || '')}`).join('\n\n');
-    try { await navigator.clipboard.writeText(text); setAssistantStatus(`已复制 ${prompts.length} 条即梦提示词。`); }
+    const mv = microVideoState.microVideo;
+    const text = mv ? buildFullVideoPrompt(mv) : '';
+    if (!text) { window.alert('请先生成方案。'); return; }
+    try { await navigator.clipboard.writeText(text); setAssistantStatus('已复制整段长视频提示词（即梦选「超长视频」/16:9，一次生成整条片头）。'); }
     catch { window.alert('复制失败。'); }
   };
   // 簇B-3（2026-06-07）：单节微课方案生成（按节取 PPT 不错位）+ 确认，供批量循环。

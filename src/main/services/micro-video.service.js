@@ -196,6 +196,22 @@ function normalizeMicroVideo(parsed, ctx = {}) {
   const totalDurationFromShots = storyboard.reduce((s, sh) => s + sh.duration, 0);
   const declaredDuration = Number(safe.duration) || totalDurationFromShots;
 
+  // 2026-08-26 F24：平台甄别 sanitize——AI 判定为主，缺失/非法时确定性规则兜底（老师拍板①）
+  const paRaw = safe.platformAdvice || {};
+  let platformAdvice = {
+    target: paRaw.target === 'jojo' ? 'jojo' : (paRaw.target === 'jimeng' ? 'jimeng' : ''),
+    reason: String(paRaw.reason || '').trim().slice(0, 120),
+    mixNote: String(paRaw.mixNote || '').trim().slice(0, 120),
+  };
+  if (!platformAdvice.target) {
+    try {
+      const { inferPlatformAdvice } = require('../../shared/micro-video-prompts');
+      platformAdvice = inferPlatformAdvice({ videoTopic: safe.videoTopic, narrationScript, storyboard });
+    } catch (_) {
+      platformAdvice = { target: 'jimeng', reason: '内容以场景叙事为主（默认）', mixNote: '', inferred: true };
+    }
+  }
+
   return {
     courseTitle: String(safe.courseTitle || ctx.courseName || '微课').trim(),
     videoTopic: String(safe.videoTopic || '本节核心要点').trim(),
@@ -209,6 +225,7 @@ function normalizeMicroVideo(parsed, ctx = {}) {
     jimengPrompts,
     shootingGuide,
     editingGuide,
+    platformAdvice,   // F24：{target:'jimeng'|'jojo', reason, mixNote}（AI 判定或规则兜底）
     _stats: {
       shotCount: storyboard.length,
       promptCount: jimengPrompts.length,
