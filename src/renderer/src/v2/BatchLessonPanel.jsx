@@ -111,6 +111,14 @@ export default function BatchLessonPanel({
     return () => { alive = false; };
   }, [api, notebookId, selectedKey]);   // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 2026-08-25 F17：组件卸载（返回课程首页/切课程/切阶段）→ 中止批量循环。
+  //   否则前端驱动的循环成为僵尸：无 UI 无进度但继续逐节生成烧钱；回来后新实例
+  //   显示空闲，老师再点开始 = 两条循环并发竞争同一批节次。
+  //   语义与点「停止批量」一致：当前节收尾后停；已完成节已落库，「继续」可跳过续跑。
+  React.useEffect(() => () => {
+    try { abortRef.current?.abort(); } catch (_) { /* ignore */ }
+  }, []);
+
   const runBatch = async (onlyLessons, { resume = false } = {}) => {
     if (typeof generateOne !== 'function' || running) return;
     const target = Array.isArray(onlyLessons) && onlyLessons.length ? onlyLessons : list;

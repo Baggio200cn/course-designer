@@ -1643,6 +1643,20 @@ const fakeDb = {
         'F16②：AI修复/批量修复/补漏三个打回确认的动作都广播事件 → V2App 刷新浮标');
         ok(va16.includes('尚未满足前置产物') && va16.includes('全部确认'),
         'F16③：切换被拒时报可行动指引（回批量复核点全部确认）而不是只甩合约报错');
+        // ── F17（2026-08-25 老师实测「批量中点我的课程再点回，又开始重新生成」）──────
+        // 根因：BatchLessonPanel 批量循环是前端驱动，卸载不中止 → 僵尸循环继续烧钱；
+        // 回来后新实例失忆显示空闲 → 再点开始 = 两条循环并发竞争同一批节次。
+        // 波及 Design/Ppt/Lecture/Quiz/Homework/MicroVideo 六个板块（同一通用组件）。
+        const blp17 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
+        ok(/useEffect\(\(\) => \(\) => \{\s*\n\s*try \{ abortRef\.current\?\.abort\(\); \}/.test(blp17),
+        'F17①：面板卸载 cleanup 中止批量循环——离开页面不再留下无 UI 的僵尸循环烧钱');
+        const va17 = read('src/renderer/src/v2/V2App.jsx');
+        ok(va17.includes('const guardLeaveBatch = ') && va17.includes('批量生成还在进行中'),
+        'F17②：批量进行中离开有统一知情闸（guardLeaveBatch），不再静默杀批量');
+        ok(va17.split('guardLeaveBatch()').length >= 4,
+        'F17②：三个离开入口（返回我的课程/切换课程卡片/切换阶段）都接了知情闸');
+        ok(va17.includes('▶ 继续') || va17.includes('「继续」'),
+        'F17③：确认文案告知已完成节已保存、可续跑——老师有信息做选择而不是二选一赌博');
         // ── 三期 #7：Shift-left ──
         const blp7 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
         ok(blp7.includes('postFix = null') && blp7.includes('genWithFix') && blp7.includes('toggleShiftLeft') && blp7.includes("localStorage.getItem(sfKey)") && blp7.includes('生成后 AI 先修一轮'), '三期#7：批量面板生成后自动 AI 先修一轮（可关、记住选择、失败不影响已生成）');

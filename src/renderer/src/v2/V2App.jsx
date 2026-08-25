@@ -1377,6 +1377,13 @@ export default function V2App() {
     window.addEventListener('yuke:confirm-rolled-back', h);
     return () => window.removeEventListener('yuke:confirm-rolled-back', h);
   }, [selectedNotebookId]);
+  // 2026-08-25 F17：批量进行中离开当前视图的统一闸。面板批量循环是前端驱动的，
+  //   离开=组件卸载=循环中止（F17 面板侧 cleanup）——必须先让老师知情选择，
+  //   否则批量静默死掉、回来还以为在跑。
+  const guardLeaveBatch = () => {
+    if (!panelBatchRunning) return true;
+    return window.confirm('批量生成还在进行中——离开会停止批量（已完成的节已保存，回来后点「▶ 继续」可跳过它们续跑）。\n\n确定离开吗？');
+  };
   const [frameworkRecord, setFrameworkRecord] = useState(null);
   const [frameworkVersions, setFrameworkVersions] = useState([]);
   const [editorData, setEditorData] = useState(frameworkToEditor(null, null, [], []));
@@ -2011,6 +2018,7 @@ export default function V2App() {
 
   const selectStage = async (stage) => {
     if (!selectedNotebookId || !unlockedStages.includes(stage)) return;
+    if (stage !== currentStage && !guardLeaveBatch()) return;   // F17：批量进行中切阶段先知情确认
     const response = await api.setWorkflowStage({ notebookId: selectedNotebookId, stage });
     if (!response?.success) {
       const err = String(response?.error || '未知错误');
@@ -4329,7 +4337,7 @@ export default function V2App() {
       <header className="v2-topbar">
         <div className="v2-brand">
           {/* v4.5.0 统一返回：二级页面（工作区）左上角「← 返回」回到课程首页 */}
-          <button className="yk-back" onClick={() => setSelectedNotebookId(null)} title="返回我的课程首页">← 我的课程</button>
+          <button className="yk-back" onClick={() => { if (!guardLeaveBatch()) return; setSelectedNotebookId(null); }} title="返回我的课程首页">← 我的课程</button>
           <YkLogo size={30} />
           <h1>驭课 <span className="v2-title-agent">Agent</span> <span className="v2-title-version">{YK_APP_VER}</span> <span className="yk-build-stamp" title="本次构建时间——用于确认你打开的是不是最新代码">构建 {YK_BUILD}</span></h1>
         </div>
@@ -4380,7 +4388,7 @@ export default function V2App() {
               </div>
               <div className="v2-notebook-list">
                 {notebooks.map((item) => (
-                  <button key={item.id} className={`v2-notebook-card ${item.id === selectedNotebookId ? 'active' : ''}`} onClick={() => setSelectedNotebookId(item.id)}>
+                  <button key={item.id} className={`v2-notebook-card ${item.id === selectedNotebookId ? 'active' : ''}`} onClick={() => { if (item.id !== selectedNotebookId && !guardLeaveBatch()) return; setSelectedNotebookId(item.id); }}>
                     <strong>{item.name}</strong>
                     <span>{`${item.totalHours || 0} 学时 · ${item.grade || '-'}`}</span>
                   </button>
