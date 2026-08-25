@@ -562,7 +562,12 @@ function register(ipcMain, getDeps) {
       let parsed;
       try { parsed = cov.parseOps(raw); } catch (e) { return { success: false, error: `AI 返回的 JSON 解析失败：${e.message}——课件未动` }; }
       const v = cov.validateOps(parsed, pages, missing, { issues, facts: notebook.courseFacts || null });
-      if (!v.ok) return { success: false, error: `补漏结果被拒收：${v.reason}——课件未动，请重试或在精修区手改` };
+      // 2026-08-25 F13：失败分支此前不写日志，服务端查不到原因（本次排障只能靠 trace 反推）
+      if (!v.ok) {
+        console.warn(`[v2:pptCoverageFix] 第${lessonNumber}节 全部 op 被拒：${v.reason}`);
+        return { success: false, error: `补漏结果被拒收：${v.reason}——课件未动，请重试或在精修区手改` };
+      }
+      if (v.rejected && v.rejected.length) console.warn(`[v2:pptCoverageFix] 第${lessonNumber}节 丢弃 ${v.rejected.length} 条 op：${v.rejected.join('；')}`);
       const applied = cov.applyOps(pages, v.ops);
       if (applied.pages.length > 40) return { success: false, error: `补漏后 ${applied.pages.length} 页超过单节上限 40（INV2）——课件未动` };
       const key = Array.isArray(artifact.content?.pptPages) ? 'pptPages' : 'pages';
@@ -579,6 +584,7 @@ function register(ipcMain, getDeps) {
           lessonNumber, before: missing.map((m) => m.label), after: after.map((m) => m.label),
           extended: applied.extended, inserted: applied.inserted, rewritten: applied.rewritten || [], shiftedImages, uncovered: v.uncovered, unfixedIssues: v.unfixedIssues || [], note: v.note, pageCount: applied.pages.length,
           issuesBefore: issues.map((x) => x.detail), issuesAfter: issuesAfter.map((x) => x.detail),
+          rejected: v.rejected || [],
         },
       };
     } catch (error) {

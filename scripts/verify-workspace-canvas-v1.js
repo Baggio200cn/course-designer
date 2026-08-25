@@ -1552,6 +1552,47 @@ const fakeDb = {
         ok(cf5.factsIssues({ ...pptA, content: { pptPages: ap5.pages } }, { courseFacts: factsA }).length === 0, '三期#5·行为：改后复检不符项归零（幂等）');
         const ph5 = read('src/main/ipc/v2/ppt.handlers.js'); const pm5 = read('prompts/ppt-coverage-fix.md'); const brp5 = read('src/renderer/src/v2/BatchReviewPanel.jsx'); const br5 = read('src/main/services/batch-review.service.js');
         ok(ph5.includes('cov.factsIssues(artifact, notebook)') && ph5.includes('validateOps(parsed, pages, missing, { issues, facts: notebook.courseFacts || null })') && pm5.includes('### rewrite') && brp5.includes('AI 补漏/对齐') && br5.includes('INV8-assessment-unset'), '三期#5：handler/prompt/UI/复核 四处接线（INV8 与 INV9 同一个按钮）');
+        // ── F13（2026-08-25 老师实测「AI 补漏/对齐无法执行」）──────────────────
+        // 根因：facts.platform="智慧职教MOOC学院" 而黑名单里有"智慧职教"，旧判定 p!==platform && text.includes(p)
+        //   恒为真 → 复核端报假阳性、补漏端 rewrite 永远过不了校验 → 一票否决整批 → 课件一个字没动。
+        //   trace 实证：3 次 AI 调用全部 OK 返回、落库 0 次。
+        const cfx = require(path.join(ROOT, 'src/main/services/course-facts.service.js'));
+        ok(cfx.conflictingPlatforms('课程资源发布在智慧职教平台', '智慧职教MOOC学院').length === 0
+          && cfx.conflictingPlatforms('资源在智慧职教MOOC学院', '智慧职教MOOC学院').length === 0
+          && cfx.conflictingPlatforms('作业交到学习通', '智慧职教MOOC学院').join() === '学习通'
+          && cfx.conflictingPlatforms('智慧职教上提交', '学习通').join() === '智慧职教'
+          && cfx.conflictingPlatforms('智慧职教', '').length === 0,
+        'F13·行为：平台名互为子串＝同一平台（简称⊂全称不算冲突），真正的异名照报');
+        const nbF13 = { courseFacts: { confirmed: true, platform: '智慧职教MOOC学院', assessment: { components: [] } } };
+        const pptF13 = { metadata: { lessonNumber: 3 }, content: { pptPages: [
+          { pageNumber: 1, title: '封面', keyContent: [] },
+          { pageNumber: 2, title: '平台使用', keyContent: ['资源发布在智慧职教'], speakerNotes: '登录智慧职教MOOC学院领取任务' },
+          { pageNumber: 3, title: '直播数据', keyContent: ['完播率 80%', '转化率 12%'], speakerNotes: '看数据复盘' },
+        ] } };
+        ok(cf5.factsIssues(pptF13, nbF13).filter((x) => x.kind === 'platform').length === 0,
+        'F13·行为：课件写平台简称、课程级事实写全称 → 不再报 INV8-platform 假阳性');
+        ok(cf5.factsIssues(pptF13, nbF13).filter((x) => x.kind === 'assessment-unset').length === 0,
+        'F13·行为：非考核语境的百分比（完播率80%/转化率12%）不算编造考核权重');
+        // 部分接受：一好一坏不再连坐（旧实现整批毙 → 老师侧表现为"功能无法执行"）
+        const issF13 = [{ pageNumber: 2, kind: 'assessment-unset', found: ['30'], detail: 'x' }, { pageNumber: 3, kind: 'assessment-unset', found: ['40'], detail: 'y' }];
+        const vMix = cf5.validateOps({ ops: [
+          { op: 'rewrite', coversIssue: 'P2:assessment-unset', keyContent: ['权重以老师课堂公布为准'], speakerNotes: '登录智慧职教MOOC学院' },
+          { op: 'rewrite', coversIssue: 'P9:assessment-unset', keyContent: ['指向不存在的页'] },
+        ] }, pptF13.content.pptPages, [], { issues: issF13, facts: nbF13.courseFacts });
+        ok(vMix.ok && vMix.ops.length === 1 && (vMix.rejected || []).length === 1 && /不在不符清单内/.test(vMix.rejected[0]),
+        'F13·行为：坏 op 单独丢弃并留下原因，好 op 照常应用（不再一票否决）');
+        const vAllBad = cf5.validateOps({ ops: [{ op: 'rewrite', coversIssue: 'P9:assessment-unset', keyContent: ['x'] }] }, pptF13.content.pptPages, [], { issues: issF13, facts: nbF13.courseFacts });
+        ok(!vAllBad.ok && (vAllBad.rejected || []).length === 1 && /不在不符清单内/.test(vAllBad.reason),
+        'F13·行为：全部 op 被拒才算失败，且失败原因逐条可见');
+        // 唯一实现：平台名单/判定不许再各处复制（本 bug 要修三处的直接原因）
+        const dupPl = ['src/main/services/batch-review.service.js', 'src/main/services/ppt-coverage-fix.service.js']
+          .filter((f) => /\['学习通',/.test(read(f)));
+        ok(dupPl.length === 0 && read('src/main/services/course-facts.service.js').includes('KNOWN_PLATFORMS')
+          && read('src/main/services/batch-review.service.js').includes('cf.conflictingPlatforms')
+          && read('src/main/services/ppt-coverage-fix.service.js').includes('cf.conflictingPlatforms'),
+        'F13：平台名单与冲突判定唯一实现在 course-facts.service（副本残留：' + (dupPl.join(',') || '无') + '）');
+        ok(read('src/main/ipc/v2/ppt.handlers.js').includes('全部 op 被拒') && read('src/main/ipc/v2/ppt.handlers.js').includes('丢弃'),
+        'F13：补漏失败分支写服务端日志（此前只有 catch 分支有日志，排障只能靠 trace 反推）');
         // ── 三期 #7：Shift-left ──
         const blp7 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
         ok(blp7.includes('postFix = null') && blp7.includes('genWithFix') && blp7.includes('toggleShiftLeft') && blp7.includes("localStorage.getItem(sfKey)") && blp7.includes('生成后 AI 先修一轮'), '三期#7：批量面板生成后自动 AI 先修一轮（可关、记住选择、失败不影响已生成）');

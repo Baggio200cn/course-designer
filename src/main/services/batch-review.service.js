@@ -121,9 +121,10 @@ function courseFactsChecks(text, notebook, where) {
   const out = [];
   const s = String(text || '');
   const facts = notebook?.courseFacts;
-  const PLATFORMS = ['学习通', '职教云', '智慧职教', '超星', '雨课堂', '课程实训平台', '云班课', '钉钉', '企业微信'];
+  // 2026-08-25 F13：平台冲突判定收归 course-facts.service（互为子串＝同一平台，不再假阳性）
+  const cf = require('./course-facts.service');
   if (facts?.platform) {
-    const others = PLATFORMS.filter((p) => p !== facts.platform && s.includes(p));
+    const others = cf.conflictingPlatforms(s, facts.platform);
     if (others.length) out.push({ level: 'info', code: 'INV8-platform', where, detail: `平台名「${others.join('、')}」与课程级事实「${facts.platform}」不一致（提示级）`, fixable: false });
   }
   const comps = facts?.assessment?.components || [];

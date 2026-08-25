@@ -9,6 +9,7 @@
  * 本文件不调 AI（组 prompt / 校验 / 应用都是确定性的），AI 调用在 handler。
  */
 const kg = require('./knowledge-graph.service');
+const cf = require('./course-facts.service');   // 2026-08-25 F13：平台/考核口径的唯一实现
 
 const MAX_INSERT = 3;
 const PAGE_FIELDS = ['pageType', 'title', 'subtitle', 'keyContent', 'speakerNotes', 'dataPoint', 'caseExample', 'interactionPrompt', 'imagePrompt', 'needImage', 'sourceSection', 'layoutType', 'accentColor', 'themeMode'];
@@ -33,7 +34,6 @@ function factsIssues(artifact, notebook) {
   const facts = notebook?.courseFacts; if (!facts) return [];
   const comps = facts.assessment?.components || [];
   const weights = new Set(comps.map((c) => String(c.weight)).filter((w) => w && w !== 'null' && w !== 'undefined'));
-  const PLATFORMS = ['学习通', '职教云', '智慧职教', '超星', '雨课堂', '课程实训平台', '云班课', '钉钉', '企业微信'];
   const out = [];
   for (const p of pagesOf(artifact)) {
     const text = kg.flatText(p);
@@ -45,7 +45,7 @@ function factsIssues(artifact, notebook) {
       out.push({ pageNumber: Number(p.pageNumber), kind: 'assessment-unset', found: pcts, detail: `P${p.pageNumber} 写了考核百分比 ${pcts.map((w) => w + '%').join('、')}，但课程级事实尚未确定考核权重` });
     }
     if (facts.platform) {
-      const others = PLATFORMS.filter((x) => x !== facts.platform && text.includes(x));
+      const others = cf.conflictingPlatforms(text, facts.platform);
       if (others.length) out.push({ pageNumber: Number(p.pageNumber), kind: 'platform', found: others, detail: `P${p.pageNumber} 平台名「${others.join('、')}」≠ 课程级事实「${facts.platform}」` });
     }
   }
@@ -92,52 +92,60 @@ function validateOps(parsed, pages, missing, { issues = [], facts = null } = {})
   let inserts = 0;
   const clean = [];
   const fixedIssues = new Set();
+  // 2026-08-25 F13：坏 op 不再连坐 —— 记下来跳过，好 op 照常应用（详见文件头注释）
+  const rejected = [];
+  const drop = (reason) => { rejected.push(reason); };
   for (const op of ops) {
     if (op && op.op === 'rewrite') {
       // 三期 #5：对齐课程级事实——只许改 issues 里点名的页；改完不许再出现框架外百分比/框架未定时不许出现百分比；平台名只许用事实里的
       const key = String(op.coversIssue || '').trim();
-      if (!issueKeys.has(key)) return { ok: false, reason: `rewrite 指向不在不符清单内的页（${key || '空'}）` };
+      if (!issueKeys.has(key)) { drop(`rewrite 指向不在不符清单内的页（${key || '空'}）`); continue; }
       const pn = Number(String(key).match(/^P(\d+)/)?.[1]);
-      if (!pageNos.has(pn)) return { ok: false, reason: `rewrite 指向不存在的页 P${pn}` };
+      if (!pageNos.has(pn)) { drop(`rewrite 指向不存在的页 P${pn}`); continue; }
       const kc = (Array.isArray(op.keyContent) ? op.keyContent : []).map((x) => String(x || '').trim()).filter(Boolean);
       const notes = String(op.speakerNotes || '').trim();
-      if (!kc.length) return { ok: false, reason: `rewrite P${pn} 没给新的 keyContent` };
+      if (!kc.length) { drop(`rewrite P${pn} 没给新的 keyContent`); continue; }
       const text = [...kc, notes].join('\n');
-      const pcts = [...new Set([...text.matchAll(/(\d{1,3})\s*%/g)].map((m) => m[1]))].filter((w) => Number(w) < 100 && Number(w) >= 5);
-      if (allowedW.size ? pcts.some((w) => !allowedW.has(w)) : pcts.length) return { ok: false, reason: `rewrite P${pn} 改后仍有${allowedW.size ? '框架外' : ''}百分比 ${pcts.join('/')}%` };
-      if (facts && facts.platform) { const PL = ['学习通', '职教云', '智慧职教', '超星', '雨课堂', '课程实训平台', '云班课', '钉钉', '企业微信']; if (PL.some((x) => x !== facts.platform && text.includes(x))) return { ok: false, reason: `rewrite P${pn} 仍含非课程级事实的平台名` }; }
+      // 2026-08-25 F13：与复核端 INV8 同口径 —— 考核框架未定时，只管"考核语境下的百分比"，
+      //   不再把"完播率 80%"这类教学数据当成编造的考核权重一并拒收。
+      const pcts = cf.percentsIn(text);
+      const badPct = allowedW.size ? pcts.filter((w) => !allowedW.has(w)) : (cf.isAssessmentContext(text) ? pcts : []);
+      if (badPct.length) { drop(`rewrite P${pn} 改后仍有${allowedW.size ? '框架外' : '考核语境的'}百分比 ${badPct.join('/')}%`); continue; }
+      const badPl = facts && facts.platform ? cf.conflictingPlatforms(text, facts.platform) : [];
+      if (badPl.length) { drop(`rewrite P${pn} 仍含非课程级事实的平台名「${badPl.join('、')}」`); continue; }
       clean.push({ op: 'rewrite', pageNumber: pn, coversIssue: key, keyContent: kc.slice(0, 8), speakerNotes: notes });
       fixedIssues.add(key);
       continue;
     }
     const kps = (Array.isArray(op?.coversKp) ? op.coversKp : []).map((x) => String(x || '').trim()).filter((x) => labels.has(x));
-    if (!kps.length) return { ok: false, reason: `有 op 的 coversKp 不在缺失清单内（${JSON.stringify(op?.coversKp || []).slice(0, 60)}）` };
+    if (!kps.length) { drop(`op 的 coversKp 不在缺失清单内（${JSON.stringify(op?.coversKp || []).slice(0, 60)}）`); continue; }
     if (op.op === 'extend') {
-      if (!pageNos.has(Number(op.pageNumber))) return { ok: false, reason: `extend 指向不存在的页 P${op.pageNumber}` };
+      if (!pageNos.has(Number(op.pageNumber))) { drop(`extend 指向不存在的页 P${op.pageNumber}`); continue; }
       const add = (Array.isArray(op.keyContentAdd) ? op.keyContentAdd : []).map((x) => String(x || '').trim()).filter(Boolean).slice(0, 3);
       const notes = String(op.speakerNotesAdd || '').trim();
-      if (!add.length && !notes) return { ok: false, reason: `extend P${op.pageNumber} 既没加要点也没加口播` };
+      if (!add.length && !notes) { drop(`extend P${op.pageNumber} 既没加要点也没加口播`); continue; }
       clean.push({ op: 'extend', pageNumber: Number(op.pageNumber), coversKp: kps, keyContentAdd: add, speakerNotesAdd: notes });
     } else if (op.op === 'insert') {
       inserts += 1;
-      if (inserts > MAX_INSERT) return { ok: false, reason: `新增页超过 ${MAX_INSERT} 页上限` };
+      if (inserts > MAX_INSERT) { drop(`新增页超过 ${MAX_INSERT} 页上限，多出的已丢弃`); continue; }
       const after = Number(op.afterPageNumber);
-      if (!pageNos.has(after)) return { ok: false, reason: `insert 的 afterPageNumber P${after} 不存在` };
+      if (!pageNos.has(after)) { drop(`insert 的 afterPageNumber P${after} 不存在`); continue; }
       const pg = op.page && typeof op.page === 'object' ? op.page : null;
-      if (!pg || !String(pg.title || '').trim() || !(Array.isArray(pg.keyContent) && pg.keyContent.filter(Boolean).length >= 2)) return { ok: false, reason: `新页缺标题或要点不足 2 条（after P${after}）` };
+      if (!pg || !String(pg.title || '').trim() || !(Array.isArray(pg.keyContent) && pg.keyContent.filter(Boolean).length >= 2)) { drop(`新页缺标题或要点不足 2 条（after P${after}）`); continue; }
       const page = {};
       PAGE_FIELDS.forEach((f) => { page[f] = pg[f] !== undefined ? pg[f] : (f === 'needImage' ? true : (f === 'keyContent' ? [] : '')); });
       page.pageType = String(page.pageType || '知识讲解'); page.layoutType = String(page.layoutType || 'two-column'); page.needImage = page.needImage !== false;
       clean.push({ op: 'insert', afterPageNumber: after, coversKp: kps, page });
     } else {
-      return { ok: false, reason: `未知 op：${op?.op}` };
+      drop(`未知 op：${op?.op}`); continue;
     }
     kps.forEach((k) => covered.add(k));
   }
-  if (!clean.length) return { ok: false, reason: 'ops 为空' };
+  // 一个都没通过才算失败——把逐条原因带出去，前端和日志都要看得见
+  if (!clean.length) return { ok: false, reason: rejected.length ? rejected.join('；') : 'AI 没给出任何可用的修改', rejected };
   const uncovered = [...labels].filter((l) => !covered.has(l));
   const unfixedIssues = [...issueKeys].filter((k) => !fixedIssues.has(k));
-  return { ok: true, ops: clean, uncovered, unfixedIssues, note: String(parsed?.note || '') };
+  return { ok: true, ops: clean, uncovered, unfixedIssues, rejected, note: String(parsed?.note || '') };
 }
 
 /** 应用：extend 追加不覆盖；insert 插在 afterPageNumber 之后并整体重排 pageNumber；新页带 _coverageFix 角标 */

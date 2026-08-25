@@ -115,4 +115,49 @@ function courseFactsText(facts, lessonNumber) {
   return lines.join('\n');
 }
 
-module.exports = { parseScheduleMaterial, partsFromRows, buildCourseFactsDraft, courseFactsText };
+/**
+ * 已知教学平台名单 —— 唯一实现（2026-08-25 F13）。
+ * 此前在 batch-review.service.js / ppt-coverage-fix.service.js 各存一份副本，
+ * 判定逻辑也各写一遍，导致同一个 bug 要修三处（"函数同名多处副本"教训第三次应验）。
+ */
+const KNOWN_PLATFORMS = ['学习通', '职教云', '智慧职教', '超星', '雨课堂', '课程实训平台', '云班课', '钉钉', '企业微信'];
+
+/**
+ * 文本里与课程级事实平台**真正冲突**的平台名。
+ *
+ * 关键：互为子串的两个名字视为同一平台的简称/全称，不算冲突。
+ *   实例（老师 2026-08-25 实测）：facts.platform = "智慧职教MOOC学院"，课件写"智慧职教"。
+ *   旧判定「p !== platform && text.includes(p)」恒为真 —— 因为写成全称后仍然 includes 简称，
+ *   于是复核端天天报假阳性、补漏端的 rewrite 永远通不过校验（死锁）。
+ *
+ * @param {string} text 待检文本
+ * @param {string} platform courseFacts.platform
+ * @returns {string[]} 真正冲突的平台名（去重、保持名单顺序）
+ */
+function conflictingPlatforms(text, platform) {
+  const s = String(text || '');
+  const std = String(platform || '').trim();
+  if (!std || !s) return [];
+  return KNOWN_PLATFORMS.filter((p) => {
+    if (p === std) return false;
+    if (std.includes(p) || p.includes(std)) return false;   // 简称 ⊂ 全称 → 同一平台
+    return s.includes(p);
+  });
+}
+
+/**
+ * 这段文本是否在谈"考核/成绩权重"——决定百分比该不该按考核框架校验。
+ * 与复核端 INV8-assessment-unset 同一口径：课件里"完播率 80%"这类教学数据不该被当成考核权重。
+ */
+function isAssessmentContext(text) { return /考核|评价|成绩|占比|权重/.test(String(text || '')); }
+
+/** 文本里的百分比数字（5–99，去重）——"100%"是合计口径不算 */
+function percentsIn(text) {
+  return [...new Set([...String(text || '').matchAll(/(\d{1,3})\s*%/g)].map((m) => m[1]))]
+    .filter((w) => Number(w) < 100 && Number(w) >= 5);
+}
+
+module.exports = {
+  parseScheduleMaterial, partsFromRows, buildCourseFactsDraft, courseFactsText,
+  KNOWN_PLATFORMS, conflictingPlatforms, isAssessmentContext, percentsIn,
+};
