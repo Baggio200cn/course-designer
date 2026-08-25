@@ -1787,6 +1787,16 @@ const fakeDb = {
           ok(mvs24.includes('（AI 推荐）') && mvs24.includes('（备选）'),
           'F24：两条产线脚本按建议标注推荐/备选徽章，均保留可用');
         }
+        // ── F25（2026-08-26 老师「复制提示词打开即梦应直接跳转」）────────────────────
+        // Web 端 shell.openExternal 在服务器上是空操作（F9 死按钮同源）——跳转必须由
+        // 浏览器自己 window.open；桌面端仍走系统浏览器。
+        {
+          const va25 = read('src/renderer/src/v2/V2App.jsx');
+          ok(va25.includes("window.__YUKE_WEB__") && va25.includes("window.open(url, '_blank', 'noopener')"),
+          'F25：openExternal 双端分道——Web 用 window.open 开新标签，桌面走 api.openExternalUrl');
+          ok(!/await api\.openExternalUrl\(JIMENG_URL\)/.test(va25) && !/await api\.openExternalUrl\(YUKE_STUDIO_URL\)/.test(va25),
+          'F25：打开即梦/微课创作平台均已换 openExternal（Web 端不再点了没反应）');
+        }
         // ── 三期 #7：Shift-left ──
         const blp7 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
         ok(blp7.includes('postFix = null') && blp7.includes('genWithFix') && blp7.includes('toggleShiftLeft') && blp7.includes("localStorage.getItem(sfKey)") && blp7.includes('生成后 AI 先修一轮'), '三期#7：批量面板生成后自动 AI 先修一轮（可关、记住选择、失败不影响已生成）');

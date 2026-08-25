@@ -3231,6 +3231,14 @@ export default function V2App() {
     setAssistantStatus('视频提示词已生成。');
   };
 
+  // 2026-08-26 F25：外链跳转双端分道——Web 端 shell.openExternal 是服务器上的空操作
+  //   （F9 死按钮同源），必须由浏览器自己开新标签；桌面端仍走系统默认浏览器。
+  //   注意保持在点击手势的 transient activation 窗口内调用（先快速写剪贴板再开窗）。
+  const openExternal = (url) => {
+    if (window.__YUKE_WEB__) { try { window.open(url, '_blank', 'noopener'); } catch (_) { /* ignore */ } return Promise.resolve(); }
+    return api.openExternalUrl(url);
+  };
+
   const handleCopyVideoPrompt = async () => {
     if (!String(videoState.promptText || '').trim()) {
       window.alert('请先生成视频提示词。');
@@ -3246,7 +3254,7 @@ export default function V2App() {
 
   const handleOpenJimeng = async () => {
     await handleCopyJimengPrompts();   // F23：带走整段长视频提示词（原 handleCopyVideoPrompt 是 legacy videoState 源，早已不含当前方案）
-    await api.openExternalUrl(JIMENG_URL);
+    await openExternal(JIMENG_URL);
   };
 
   // 2026-08-26 F19⑦/F23：跳自有微课创作平台——带走的是平台投喂稿（一句话需求+2D/3D 建议），
@@ -3255,11 +3263,11 @@ export default function V2App() {
     const mv = microVideoState.microVideo;
     const brief = mv ? buildSimulationBrief(mv) : '';
     if (brief) { try { await navigator.clipboard.writeText(brief); setAssistantStatus('已复制微课创作平台投喂稿（含 2D/3D 形式建议）。'); } catch (_) { /* ignore */ } }
-    await api.openExternalUrl(YUKE_STUDIO_URL);
+    await openExternal(YUKE_STUDIO_URL);
   };
 
   const handleOpenPexo = async () => {
-    await api.openExternalUrl(PEXO_URL);
+    await openExternal(PEXO_URL);
   };
 
   const handleCopyPexoInfo = async () => {
@@ -5285,7 +5293,7 @@ export default function V2App() {
                     <div style={{ display: 'flex', gap: 8 }}>
                       <button
                         className="v2-btn v2-btn-xs"
-                        onClick={() => api.openExternalUrl(err.url)}
+                        onClick={() => openExternal(err.url)}
                         title="在系统默认浏览器中打开此页面"
                       >
                         🌐 在浏览器打开
