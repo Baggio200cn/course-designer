@@ -98,7 +98,16 @@ export default function SchoolPresetPicker({ api, totalHours = 0, onApply }) {
               border: pickedId === p.id ? '2px solid #2563EB' : '1px solid #CBD5E1',
               background: pickedId === p.id ? '#DBEAFE' : '#fff',
             }}>
-            <div style={{ fontWeight: 600, color: '#0F172A' }}>{pickedId === p.id ? '✓ ' : ''}{p.shortName || p.name}</div>
+            <div style={{ fontWeight: 600, color: '#0F172A' }}>{pickedId === p.id ? '✓ ' : ''}{p.shortName || p.name}
+              {/* F45（2026-08-27 老师「名字写错了如何手动修改」）：预设卡就地改名/编辑
+                  （后端 saveSchoolPreset 带 id 走 update，早已支持，此前只缺入口） */}
+              <span
+                role="button"
+                title="编辑此预设（改名/改换算规则）"
+                onClick={(e) => { e.stopPropagation(); setEditing({ ...p }); }}
+                style={{ marginLeft: 6, fontSize: 12, opacity: 0.6, cursor: 'pointer' }}
+              >✏</span>
+            </div>
             <div style={{ fontSize: 11, color: '#64748B' }}>
               {p.weeksPerTerm}周 · 每周{p.sessionsPerWeek}次 · 每次{p.hoursPerSession}学时 · {p.minutesPerHour}分钟
             </div>
@@ -130,6 +139,12 @@ export default function SchoolPresetPicker({ api, totalHours = 0, onApply }) {
           {consistency.issues.map((i, k) => <div key={k}>⚠ {i.text}</div>)}
         </div>
       ) : null}
+      {/* F44：短课程中性说明（信息蓝，不是警告）——8 学时微课占 36 周学期里 2 周属正常 */}
+      {consistency && Array.isArray(consistency.notes) && consistency.notes.length ? (
+        <div style={{ marginTop: 8, padding: '6px 10px', background: '#EFF6FF', border: '1px solid #93C5FD', borderRadius: 6, fontSize: 12, color: '#1E40AF' }}>
+          {consistency.notes.map((i, k) => <div key={k}>ℹ {i.text}</div>)}
+        </div>
+      ) : null}
       {consistency && consistency.ok && picked ? (
         <div style={{ marginTop: 8, fontSize: 12, color: '#047857' }}>
           ✅ 换算自洽：{consistency.derived.weeksPerTerm} 周 × {consistency.derived.sessionsPerWeek} 次课/周 ×{' '}
@@ -140,7 +155,9 @@ export default function SchoolPresetPicker({ api, totalHours = 0, onApply }) {
 
       {editing ? (
         <div ref={editFormRef} style={{ marginTop: 10, padding: '10px', background: '#fff', border: '2px solid #2563EB', borderRadius: 8 }}>
-          <div style={{ fontSize: 13, fontWeight: 700, color: '#1E40AF', marginBottom: 6 }}>✏ 新建学校预设（填完点「保存并选用」）</div>
+          <div style={{ fontSize: 13, fontWeight: 700, color: '#1E40AF', marginBottom: 6 }}>
+            {editing.id ? '✏ 编辑学校预设（改完点「保存并选用」，本课程表头会同步新名字）' : '✏ 新建学校预设（填完点「保存并选用」）'}
+          </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
             <div>
               <div style={{ fontSize: 12, color: '#475569' }}>学校全称 *</div>

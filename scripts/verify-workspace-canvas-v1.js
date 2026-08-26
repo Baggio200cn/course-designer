@@ -2038,6 +2038,27 @@ const fakeDb = {
             && ds42.includes('底部固定保存条'),
           'F42：编辑态切换行就地保存按钮 + 原底部保存条双保险（改哪儿都够得着保存）');
         }
+        // ── F44（老师：8学时短课占36周学期是常态，不该报"对不上"）───────────────
+        {
+          const us44 = require('../src/main/services/unit-system.service');
+          const units44 = { termsPerYear: 2, weeksPerTerm: 36, sessionsPerWeek: 2, hoursPerSession: 2, minutesPerHour: 45 };
+          const short44 = us44.checkConsistency({ totalHours: 8, units: units44 });
+          ok(short44.ok && short44.issues.length === 0 && short44.notes.length === 1 && /约占 2 周/.test(short44.notes[0].text),
+          'F44行为：8学时短课在36周学期→不报警，出中性说明"约占2周连续排课"');
+          const over44 = us44.checkConsistency({ totalHours: 200, units: units44 });
+          ok(!over44.ok && /超出学期容量/.test(over44.issues[0].text),
+          'F44行为：总学时超出学期容量（排不下）才真警告');
+          ok(us44.renderUnitBlock({ units: units44, totalHours: 8 }).includes('禁止按整学期'),
+          'F44：AI 单位声明块明示短课程口径——排课不得铺满整学期');
+          ok(read('src/renderer/src/v2/SchoolPresetPicker.jsx').includes('consistency.notes'),
+          'F44：UI 短课程说明走信息蓝条（不再吓人黄条）');
+        }
+        // ── F45（老师：学校名写错了如何手动修改）────────────────────────────────
+        {
+          const spp45 = read('src/renderer/src/v2/SchoolPresetPicker.jsx');
+          ok(spp45.includes('setEditing({ ...p })') && spp45.includes('编辑学校预设'),
+          'F45：预设卡就地 ✏ 编辑入口（带 id 走后端 update，改名/改换算规则）');
+        }
         // ── F39（老师实测三条：确认后跳走 / 编辑区无保存 / JSON 入口）──────────
         {
           const va39 = read('src/renderer/src/v2/V2App.jsx');

@@ -89,22 +89,38 @@ function lessonCountFromHours(totalHours, units = {}) {
   return { count: Math.floor(total / u.hoursPerSession), reason: '' };
 }
 
-/** 一致性校验：总学时 与 周数×每周次课×每次学时 对得上吗？对不上要告诉老师，不要偷偷调。 */
+/**
+ * 一致性校验：总学时 与 周数×每周次课×每次学时 对得上吗？
+ * F44（2026-08-27 老师）：36 周是**学期日历长度**，不是这门课的时长——8 学时微课
+ * 只占学期里约 2 周是常态，此前一律报"对不上"是把两个概念混了。现在分三种：
+ *   总学时 > 学期容量  → warn（真排不下，必有一项填错）
+ *   总学时 < 学期容量  → notes 中性说明（短课程，算出实际约占几周）
+ *   相等              → 自洽
+ */
 function checkConsistency({ totalHours, units = {} } = {}) {
   const d = deriveTime(units);
   const issues = [];
+  const notes = [];
   if (!d.complete) {
     issues.push({ level: 'warn', text: `换算规则不完整，缺：${d.missing.join(' / ')}。缺了下游只能靠猜。` });
   }
   const total = Number(totalHours) || 0;
-  if (total && d.hoursPerTerm && total !== d.hoursPerTerm) {
+  if (total && d.hoursPerTerm && total > d.hoursPerTerm) {
     issues.push({
       level: 'warn',
-      text: `总学时 ${total} 与换算结果对不上：${d.weeksPerTerm} 周 × ${d.sessionsPerWeek} 次课/周 × `
-        + `${d.hoursPerSession} 学时/次 = ${d.hoursPerTerm} 学时。请核对是哪一项填错了。`,
+      text: `总学时 ${total} 超出学期容量：${d.weeksPerTerm} 周 × ${d.sessionsPerWeek} 次课/周 × `
+        + `${d.hoursPerSession} 学时/次 = ${d.hoursPerTerm} 学时，排不下。请核对是哪一项填错了。`,
+    });
+  } else if (total && d.hoursPerTerm && total < d.hoursPerTerm) {
+    const lessons = d.hoursPerSession ? Math.floor(total / d.hoursPerSession) : 0;
+    const weeksUsed = lessons && d.sessionsPerWeek ? Math.ceil(lessons / d.sessionsPerWeek) : 0;
+    notes.push({
+      level: 'info',
+      text: `本课程 ${total} 学时（${lessons} 次课），按每周 ${d.sessionsPerWeek} 次课约占 ${weeksUsed} 周`
+        + `——安排在 ${d.weeksPerTerm} 周学期内的短课程，属正常，进度表按 ${weeksUsed} 周连续排课。`,
     });
   }
-  return { ok: issues.length === 0, issues, derived: d };
+  return { ok: issues.length === 0, issues, notes, derived: d };
 }
 
 /** 渲染成给 AI 看的声明块。放在 prompt 靠前位置，作为全局口径。 */
@@ -125,6 +141,14 @@ function renderUnitBlock({ units = {}, content = null, totalHours = 0 } = {}) {
   if (totalHours) {
     const lc = lessonCountFromHours(totalHours, units);
     if (lc.count) lines.push(`- 本课程总学时 ${totalHours} → 共 ${lc.count} 次课`);
+    // F44：短课程口径明示——AI 不得把课铺满整个学期
+    if (lc.count && d.hoursPerTerm && Number(totalHours) < d.hoursPerTerm && d.sessionsPerWeek) {
+      const weeksUsed = Math.ceil(lc.count / d.sessionsPerWeek);
+      lines.push(
+        `- **注意**：本课程是安排在 ${d.weeksPerTerm} 周学期内的短课程，实际只占约 ${weeksUsed} 周`
+        + `——排进度表时周次从第 1 周起连续排到第 ${weeksUsed} 周即可，禁止按整学期 ${d.weeksPerTerm} 周铺满。`,
+      );
+    }
   }
   const levels = Array.isArray(content?.levels) ? content.levels : [];
   if (levels.length) {
