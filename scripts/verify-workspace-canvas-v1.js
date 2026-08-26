@@ -2075,6 +2075,14 @@ const fakeDb = {
           ok(spp47.includes('改名记得这里一起改'),
           'F47：编辑表单点破"卡片/表头显示的是简称"');
         }
+        // ── F48（老师：候选素材明明有，tab 却显示 0——计数语义没说清）───────────
+        {
+          const ps48 = read('src/renderer/src/v2/PptStage.jsx');
+          ok(ps48.includes('（已确认 {'),
+          'F48：参考 tab 计数改为「已确认 N」——数的是正式参考，不是候选');
+          ok(ps48.includes('上方计数才会 +1'),
+          'F48：候选框写明"选用→解读→确认"后计数才涨（候选≠参考）');
+        }
         // ── F39（老师实测三条：确认后跳走 / 编辑区无保存 / JSON 入口）──────────
         {
           const va39 = read('src/renderer/src/v2/V2App.jsx');

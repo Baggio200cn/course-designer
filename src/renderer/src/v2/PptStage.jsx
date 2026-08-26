@@ -2357,7 +2357,9 @@ export default function PptStage({
                 color: refTab === t ? tabMeta[t].color : '#64748B',
                 fontSize: 13, cursor: 'pointer', fontWeight: refTab === t ? 600 : 400,
               }}
-            >{tabMeta[t].label}（{(t === 'style' ? styleRefs : t === 'content' ? contentRefs : imageRefs).length}）</button>
+            >{/* F48（2026-08-27 老师「有内容但显示 0」）：括号数字＝已确认的正式参考，
+                下方绿色框只是备课空间里"可一键选用"的候选——两者不是一回事，写明防误读 */}
+              {tabMeta[t].label}（已确认 {(t === 'style' ? styleRefs : t === 'content' ? contentRefs : imageRefs).length}）</button>
           ))}
         </div>
 
@@ -2428,7 +2430,8 @@ export default function PptStage({
             <div style={{ margin: '0 0 10px', border: '1px dashed #86EFAC', background: '#F0FDF4', borderRadius: 8, padding: '8px 12px' }}>
               <div style={{ fontSize: 12.5, fontWeight: 700, color: '#166534', marginBottom: 4 }}>
                 📦 备课空间已有 {pool.length} 份对口素材（{refTab === 'style' ? '标了「学样式」' : '标了「举例子/讲内容」'}）
-                ——<b>优先选用</b>，不用重复上传；不合适再走下方上传/网址
+                ——<b>优先选用</b>，不用重复上传；不合适再走下方上传/网址。
+                这些是候选，还没进参考：点「选用」→ AI 解读 → 「确认为正式参考」后，上方计数才会 +1
               </div>
               {pool.map((m) => (
                 <div key={m.id || m.fileName} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '3px 0', fontSize: 12.5 }}>
