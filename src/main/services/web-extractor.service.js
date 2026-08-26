@@ -326,7 +326,10 @@ function fetchRenderedHtml(url) {
           backgroundThrottling: false,
         },
       });
-      win.webContents.setUserAgent(DEFAULT_USER_AGENT);
+      // 2026-08-27 F33：Web 替身可能缺此方法——存在才调，缺失不该让整条渲染兜底层报废
+      if (typeof win.webContents.setUserAgent === 'function') {
+        try { win.webContents.setUserAgent(DEFAULT_USER_AGENT); } catch (_) { /* 不阻断 */ }
+      }
       win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
       // Phase-9.5（2026-05-12）：BrowserWindow Stealth 注入

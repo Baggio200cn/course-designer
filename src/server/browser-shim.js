@@ -158,6 +158,14 @@ class PwWebContents {
   constructor(win) { this.win = win; }
   get _page() { return this.win._page; }
 
+  // 2026-08-27 F33（老师实测链接抓取炸）：web-extractor 渲染兜底层调 setUserAgent——
+  //   playwright 页面级 UA 走 extraHTTPHeaders（对 document 请求生效，反爬场景够用）
+  setUserAgent(ua) {
+    return this.win._run(async (page) => {
+      try { await page.setExtraHTTPHeaders({ 'User-Agent': String(ua || '') }); } catch (_) { /* UA 设不上不阻断抓取 */ }
+    });
+  }
+
   /**
    * Electron 的 executeJavaScript 语义：接受**任意脚本**（表达式 / 带分号 / 多语句），
    * 返回最后一个语句的完成值；返回 Promise 则自动 await。
