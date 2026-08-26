@@ -1066,10 +1066,13 @@ export default function DesignStage({
                   className={`v2-btn v2-btn-xs ${viewMode === 'edit' ? 'v2-btn-primary' : 'v2-btn-secondary'}`}
                   onClick={() => setViewMode('edit')}
                 >✏️ 编辑</button>
-                <button
-                  className={`v2-btn v2-btn-xs ${viewMode === 'json' ? 'v2-btn-primary' : 'v2-btn-secondary'}`}
-                  onClick={() => setViewMode('json')}
-                >{ } JSON</button>
+                {/* F42（2026-08-27 老师）：「JSON」入口删除（同 F39c 进度表先例——老师不懂
+                    JSON）；json 分支渲染代码保留无入口。编辑态就地给保存（底部保存条仍在）。 */}
+                {viewMode === 'edit' ? (
+                  <button className="v2-btn v2-btn-xs v2-btn-primary" onClick={onSave} disabled={!dirty || saving}>
+                    {saving ? '⏳ 保存中…' : '💾 保存'}
+                  </button>
+                ) : null}
                 {/* v4.3.3 新版 · 最大化预览按钮（仅在文字预览模式下显示） */}
                 {viewMode === 'text' && (
                   <PreviewFullscreenToggle isFullscreen={previewFs} onToggle={setPreviewFs} />

@@ -2029,6 +2029,15 @@ const fakeDb = {
           ok(kg41.includes("n.status === 'proposed' ? { ...n, status: 'confirmed' }"),
           'F41b行为：acceptLesson 只翻 proposed→confirmed，rejected（已删）确实不受影响');
         }
+        // ── F42（老师：教学设计编辑要有保存按钮 / JSON 入口去除——同 F39 先例）────
+        {
+          const ds42 = read('src/renderer/src/v2/DesignStage.jsx');
+          ok(!ds42.includes('>{ } JSON</button>') && ds42.includes("viewMode === 'json'"),
+          'F42：教学设计「JSON」按钮入口已删；json 分支渲染代码保留未删');
+          ok(ds42.match(/viewMode === 'edit' \?[\s\S]{0,200}onClick=\{onSave\}/)
+            && ds42.includes('底部固定保存条'),
+          'F42：编辑态切换行就地保存按钮 + 原底部保存条双保险（改哪儿都够得着保存）');
+        }
         // ── F39（老师实测三条：确认后跳走 / 编辑区无保存 / JSON 入口）──────────
         {
           const va39 = read('src/renderer/src/v2/V2App.jsx');
