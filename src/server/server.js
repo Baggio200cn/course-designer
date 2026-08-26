@@ -216,7 +216,8 @@ async function handle(req, res) {
   //   公网地址 https://115.190.155.2/yuke/anzhuang/（.md 纯文本版与 img/ 截图同目录）
   if (p === '/anzhuang' || p.startsWith('/anzhuang/')) {
     if (p === '/anzhuang') { res.writeHead(308, { Location: BASE + '/anzhuang/' }); res.end(); return; }
-    const rel = p.slice('/anzhuang/'.length) || 'index.html';
+    let rel = p.slice('/anzhuang/'.length) || 'index.html';
+    try { rel = decodeURIComponent(rel); } catch (_) { /* 保留原样 */ }   // 中文文件名（使用安装手册.md）
     const fp = path.join(ROOT, 'dist/anzhuang', rel === '' ? 'index.html' : rel);
     if (!inside(path.join(ROOT, 'dist/anzhuang'), fp)) { json(res, 403, { __error: 'forbidden' }); return; }
     if (!serveStatic(res, fp, {})) json(res, 404, { __error: 'not found' });

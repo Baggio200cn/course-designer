@@ -1869,6 +1869,18 @@ const fakeDb = {
         'B1：getState 附带各环节耗时 + 阶段卡显示"本环节跨度"');
         ok(read('src/main/services/report-dossier.service.js').includes('stageDurations') && read('src/main/export/report-html2.js').includes('各环节开发耗时'),
         'B1：耗时进实施报告（dossier 注入 + HTML 表，口径注明日历跨度非纯工时）');
+        // ── 任务④（2026-08-26 老师六项：使用安装手册公网可开）────────────────────
+        {
+          const sv4 = read('src/server/server.js');
+          ok(sv4.includes("'/anzhuang'") && sv4.includes("inside(path.join(ROOT, 'dist/anzhuang')") && sv4.includes('decodeURIComponent(rel)'),
+          '任务④：/anzhuang 免登录公开路由 + inside 越权拦截 + 中文文件名解码');
+          const fsx4 = require('fs');
+          ok(fsx4.existsSync('dist/anzhuang/index.html') && fsx4.existsSync('dist/anzhuang/使用安装手册.md') && fsx4.readdirSync('dist/anzhuang/img').filter((x) => x.endsWith('.png')).length >= 15,
+          '任务④：手册两版本 + ≥15 张真实截图在 repo（.gitignore 已加 dist/anzhuang 例外随部署上线）');
+          const mh4 = fsx4.readFileSync('dist/anzhuang/index.html', 'utf8');
+          ok(mh4.includes('你会看到什么') && mh4.includes('lightbox') && mh4.includes('yk-manual-done'),
+          '任务④：互动版含结果解释块 + 图片灯箱 + 进度打勾（localStorage）');
+        }
         // ── 三期 #7：Shift-left ──
         const blp7 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
         ok(blp7.includes('postFix = null') && blp7.includes('genWithFix') && blp7.includes('toggleShiftLeft') && blp7.includes("localStorage.getItem(sfKey)") && blp7.includes('生成后 AI 先修一轮'), '三期#7：批量面板生成后自动 AI 先修一轮（可关、记住选择、失败不影响已生成）');
