@@ -2078,8 +2078,9 @@ const fakeDb = {
         // ── F48（老师：候选素材明明有，tab 却显示 0——计数语义没说清）───────────
         {
           const ps48 = read('src/renderer/src/v2/PptStage.jsx');
-          ok(ps48.includes('（已确认 {'),
-          'F48：参考 tab 计数改为「已确认 N」——数的是正式参考，不是候选');
+          // F50：F48 只改文字没改过滤（谎报"已确认"）——现在必须真按 confirmed 过滤
+          ok(ps48.includes("list.filter((r) => r.confirmed).length") && ps48.includes('份待确认'),
+          'F48/F50：参考 tab 计数真按 confirmed 过滤，未确认的明示"N 份待确认"（不再谎报）');
           ok(ps48.includes('上方计数才会 +1'),
           'F48：候选框写明"选用→解读→确认"后计数才涨（候选≠参考）');
           // F49（老师「4节课为什么不能批量」）：批量名单=已确认教学设计，空态按真实原因说话

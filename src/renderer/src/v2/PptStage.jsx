@@ -2357,9 +2357,15 @@ export default function PptStage({
                 color: refTab === t ? tabMeta[t].color : '#64748B',
                 fontSize: 13, cursor: 'pointer', fontWeight: refTab === t ? 600 : 400,
               }}
-            >{/* F48（2026-08-27 老师「有内容但显示 0」）：括号数字＝已确认的正式参考，
-                下方绿色框只是备课空间里"可一键选用"的候选——两者不是一回事，写明防误读 */}
-              {tabMeta[t].label}（已确认 {(t === 'style' ? styleRefs : t === 'content' ? contentRefs : imageRefs).length}）</button>
+            >{/* F48/F50（2026-08-27）：括号数字必须是**真的已确认数**——F48 只改了文字没改
+                过滤条件（数的仍是含未确认的总数），老师看着"已确认1"批量却被门槛拦（谎报）。
+                现在：已确认 X（有未确认时补"另 N 份待确认"）。 */}
+              {(() => {
+                const list = t === 'style' ? styleRefs : t === 'content' ? contentRefs : imageRefs;
+                const c = list.filter((r) => r.confirmed).length;
+                const pend = list.length - c;
+                return `${tabMeta[t].label}（已确认 ${c}${pend > 0 ? ` · ${pend} 份待确认` : ''}）`;
+              })()}</button>
           ))}
         </div>
 
