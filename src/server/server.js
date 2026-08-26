@@ -274,20 +274,39 @@ async function handle(req, res) {
       }
       // 2026-08-26 F32：邀请码管理——列出（含各账号用量/剩余额度）与创建
       if (p === '/api/admin/invites') {
+        // F32b：显示走 quotaView——管理员（YK-BAGGIO）是"不限额"，此前直接显示配置里的
+        //   历史数字（¥100）误导老师以为管理号被限额；实际配额闸早已对 ADMIN_CODES 放行。
         const all = ctx.loadInvites();
         const rows = Object.keys(all).map((code) => {
           const inv = all[code];
-          let quota = null;
-          try { quota = ctx.quotaStatus(ctx.userIdForInvite(code)); } catch (_) { /* ignore */ }
-          return { code, name: inv.name || '', quotaCNY: inv.quotaCNY, disabled: !!inv.disabled, createdAt: inv.createdAt, usedCNY: quota ? quota.usedCNY : null, remaining: quota ? quota.remaining : null };
+          const uid = ctx.userIdForInvite(code);
+          let q = null;
+          try { q = quotaView(uid); } catch (_) { /* ignore */ }
+          return {
+            code, name: inv.name || '', disabled: !!inv.disabled, createdAt: inv.createdAt,
+            unlimited: Boolean(q && q.unlimited),
+            quotaCNY: q && q.unlimited ? null : inv.quotaCNY,
+            usedCNY: q ? Number((q.used || 0).toFixed(2)) : null,
+            remaining: q && !q.unlimited ? Number((q.remaining || 0).toFixed(2)) : null,
+          };
         });
         json(res, 200, { invites: rows });
         return;
       }
       if (p === '/api/admin/invite' && req.method === 'POST') {
         const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
-        const inv = ctx.createInvite({ name: String(body.name || ''), quotaCNY: Number(body.quotaCNY) || 100 });
-        console.log('[admin/invite] 新建邀请码 ' + inv.code + ' 额度¥' + inv.quotaCNY);
+        // F32b：disable=true 停用指定码；code 透传支持同码覆盖（改名/改额度）
+        if (body.disable && body.code) {
+          const all = ctx.loadInvites();
+          if (!all[body.code]) { json(res, 404, { __error: '码不存在' }); return; }
+          all[body.code].disabled = true;
+          ctx.saveInvites(all);
+          console.log('[admin/invite] 停用 ' + body.code);
+          json(res, 200, { code: body.code, disabled: true });
+          return;
+        }
+        const inv = ctx.createInvite({ name: String(body.name || ''), quotaCNY: Number(body.quotaCNY) || 100, ...(body.code ? { code: String(body.code) } : {}) });
+        console.log('[admin/invite] 写入邀请码 ' + inv.code + ' 额度¥' + inv.quotaCNY);
         json(res, 200, inv);
         return;
       }
