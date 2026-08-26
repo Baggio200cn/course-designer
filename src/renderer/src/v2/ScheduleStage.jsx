@@ -166,6 +166,23 @@ export default function ScheduleStage({
     }
   };
 
+  // F39b（2026-08-27 老师「编辑表格这里没看到保存按钮」）：保存并确认抽成共享函数——
+  //   顶部按钮 + 编辑表格面板头部按钮共用同一实现（唯一实现，不搞第二套语义）
+  const saveAndConfirm = async () => {
+    const saved = await doSaveJson();
+    if (!saved.ok) return;   // 保存失败：doSaveJson 已就地红条提示，不解锁
+    // 用保存后的最新复检结果判定（不是旧状态）——手改好则红条已消、直接确认
+    const cc = saved.contentCheck; const ac = saved.anchorCheck;
+    const stillBlocked = (cc === undefined && ac === undefined)
+      ? anchorBlocked
+      : !!((cc?.checked && cc.rewritten?.length > 0) || (ac?.checked && ac.unverified?.length > 0));
+    if (stillBlocked) {
+      showInline('error', '已保存，但课次标题/篇名仍与素材对不上，暂未确认解锁——请继续改，或点红条里的【按原标题重排】', 8000);
+      return;
+    }
+    await handleConfirmSchedule();
+  };
+
   return (
     <section className="v2-stage-layout">
       <div className="v2-stage-center">
@@ -308,20 +325,7 @@ export default function ScheduleStage({
                 注：JSON 编辑模式下方仍保留独立的【💾 保存修改】，供只想留底不想解锁的场景。 */}
             <button
               className="v2-btn v2-btn-secondary"
-              onClick={async () => {
-                const saved = await doSaveJson();
-                if (!saved.ok) return;   // 保存失败：doSaveJson 已就地红条提示，不解锁
-                // 用保存后的最新复检结果判定（不是旧状态）——手改好则红条已消、直接确认
-                const cc = saved.contentCheck; const ac = saved.anchorCheck;
-                const stillBlocked = (cc === undefined && ac === undefined)
-                  ? anchorBlocked
-                  : !!((cc?.checked && cc.rewritten?.length > 0) || (ac?.checked && ac.unverified?.length > 0));
-                if (stillBlocked) {
-                  showInline('error', '已保存，但课次标题/篇名仍与素材对不上，暂未确认解锁——请继续改，或点红条里的【按原标题重排】', 8000);
-                  return;
-                }
-                await handleConfirmSchedule();
-              }}
+              onClick={saveAndConfirm}
               disabled={!schedule || saveBusy}
               title={anchorBlocked
                 ? '先保存——系统会按你改后的内容重新复检标题；复检通过才确认解锁'
@@ -365,10 +369,14 @@ export default function ScheduleStage({
                     className={`v2-btn v2-btn-xs ${viewMode === 'edit' ? 'v2-btn-primary' : 'v2-btn-secondary'}`}
                     onClick={() => setViewMode('edit')}
                   >✏ 编辑</button>
-                  <button
-                    className={`v2-btn v2-btn-xs ${viewMode === 'json' ? 'v2-btn-primary' : 'v2-btn-secondary'}`}
-                    onClick={() => setViewMode('json')}
-                  >JSON 编辑</button>
+                  {/* F39c（2026-08-27 老师）：「JSON 编辑」入口删除——老师们不懂 JSON。
+                      json 模式代码保留（外部 AI 导入等场景日后可从别处进），只去掉此按钮。 */}
+                  {/* F39b：编辑模式在表格旁就给保存——老师不用滚回顶部找按钮（同一实现） */}
+                  {viewMode === 'edit' ? (
+                    <button className="v2-btn v2-btn-xs v2-btn-primary" onClick={saveAndConfirm} disabled={!schedule || saveBusy}>
+                      {saveBusy ? '⏳ 保存中…' : '💾 保存并确认'}
+                    </button>
+                  ) : null}
                   {/* 老师反馈（2026-05-31 三轮）：预览可最大化（像教学设计） */}
                   {viewMode === 'preview' ? (
                     <PreviewFullscreenToggle isFullscreen={previewFs} onToggle={setPreviewFs} />
@@ -437,7 +445,16 @@ export default function ScheduleStage({
                     });
                   }}
                 />
-              ) : viewMode === 'json' ? (
+              ) : null}
+              {/* F39b：编辑模式表格底部再给一颗保存（表格+考核评价很长，改到底部不用滚回顶）*/}
+              {viewMode === 'edit' ? (
+                <div className="v2-inline-actions" style={{ marginTop: 10, justifyContent: 'flex-end' }}>
+                  <button className="v2-btn v2-btn-primary" onClick={saveAndConfirm} disabled={!schedule || saveBusy}>
+                    {saveBusy ? '⏳ 保存中…' : '💾 保存并确认'}
+                  </button>
+                </div>
+              ) : null}
+              {viewMode === 'json' ? (
                 <>
                   {/* 2026-05-15：JSON 编辑模式原位操作栏 + 提示 */}
                   <div style={{

@@ -3437,6 +3437,9 @@ export default function V2App() {
   };
   const handleConfirmSchedule = async () => {
     if (!selectedNotebookId || !scheduleState.artifactId) return;
+    // F39a（2026-08-27 老师实测）：已确认状态下再点按钮是"更新保存"，老师往往还在
+    //   编辑本环节——此时跳去教学设计等于把人拽走。只有**首次确认**才自动切阶段。
+    const wasConfirmed = !!scheduleState.confirmed;
     const res = await api.confirmScheduleV2({ notebookId: selectedNotebookId, artifactId: scheduleState.artifactId });
     if (!res?.success) { window.alert(`确认失败：${res?.error || '未知'}`); return; }
     setScheduleState((prev) => ({ ...prev, confirmed: true }));
@@ -3445,6 +3448,11 @@ export default function V2App() {
     //   这里拿回最新解锁列表立刻生效，再自动切到教学设计——确认的本意就是"我要往下走"，
     //   让老师自己再去点一次卡片是多余动作。
     if (res.data?.workflowState) setWorkflowState(res.data.workflowState);
+    if (wasConfirmed) {
+      await loadNotebookContext(selectedNotebookId);
+      setAssistantStatus('✅ 进度表已更新并保持确认（留在本环节；要往下走请点左侧「教学设计」）。');
+      return;
+    }
     const unlocked = arr(res.data?.unlockedStages);
     if (!unlocked.length || unlocked.includes('design')) {
       // 不能走 selectStage：它的守卫 `unlockedStages.includes(stage)` 读的是**本次渲染闭包里**

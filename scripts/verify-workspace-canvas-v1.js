@@ -2007,6 +2007,17 @@ const fakeDb = {
           ok(cls38.includes("material: '备课'") && cls38.includes("ppt: '课件'") && cls38.includes('hasCny ?'),
           'F38c：stage→usage 桶名映射齐 9 阶段；桌面版无账单时整列不显示（不装 0 元）');
         }
+        // ── F39（老师实测三条：确认后跳走 / 编辑区无保存 / JSON 入口）──────────
+        {
+          const va39 = read('src/renderer/src/v2/V2App.jsx');
+          ok(va39.includes('const wasConfirmed = !!scheduleState.confirmed') && va39.includes('留在本环节'),
+          'F39a：已确认状态再点=更新保存，不再自动跳去教学设计（首次确认才跳）');
+          const ss39 = read('src/renderer/src/v2/ScheduleStage.jsx');
+          ok(ss39.includes('const saveAndConfirm = async ()') && (ss39.match(/onClick=\{saveAndConfirm\}/g) || []).length === 3,
+          'F39b：保存并确认唯一实现，顶部+编辑表头+表格底部三处共用（编辑不用滚回顶找按钮）');
+          ok(!ss39.includes('>JSON 编辑</button>') && ss39.includes("viewMode === 'json'"),
+          'F39c：「JSON 编辑」按钮入口已删（老师不懂 JSON）；json 模式代码保留未删');
+        }
         // ── 三期 #7：Shift-left ──
         const blp7 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
         ok(blp7.includes('postFix = null') && blp7.includes('genWithFix') && blp7.includes('toggleShiftLeft') && blp7.includes("localStorage.getItem(sfKey)") && blp7.includes('生成后 AI 先修一轮'), '三期#7：批量面板生成后自动 AI 先修一轮（可关、记住选择、失败不影响已生成）');

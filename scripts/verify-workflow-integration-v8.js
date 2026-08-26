@@ -2389,8 +2389,10 @@ console.log('\n【48】进度表预览/编辑分离（默认只读整洁预览�
 test('源 · ScheduleStage 默认只读预览 + 预览/编辑/JSON 三态 + 仅编辑态传 onRowEdit', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'ScheduleStage.jsx'), 'utf8');
   assert(/useState\('preview'\)/.test(src), '进度表默认未设为只读 preview（老师要求不要一进来全是输入框）');
-  assert(/setViewMode\('preview'\)/.test(src) && /setViewMode\('edit'\)/.test(src) && /setViewMode\('json'\)/.test(src),
-    '缺 预览/编辑/JSON 三态切换');
+  // F39c（2026-08-27 老师）：「JSON 编辑」按钮入口删除（老师不懂 JSON）——
+  //   json 分支代码保留（viewMode === 'json' 渲染仍在），只是无 UI 入口。
+  assert(/setViewMode\('preview'\)/.test(src) && /setViewMode\('edit'\)/.test(src) && /viewMode === 'json'/.test(src),
+    '缺 预览/编辑 切换（json 分支代码须保留但无按钮入口）');
   // 关键：preview 模式不传 onRowEdit → 渲染只读表
   // 预览由 SchedulePreviewDocument(只读) 渲染，可编辑表只在 edit 模式渲染
   assert(/\{viewMode === 'edit' \? \(\s*<SchedulePreviewTable/.test(src), 'edit 模式才渲染可编辑表（preview 走只读文档）');
