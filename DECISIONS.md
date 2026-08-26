@@ -580,3 +580,12 @@
 - 修四点：①新 IPC `v2:reportApplyEdits`（report.handlers.js，H2 合规）——按 data-field 路径写回报告 artifact，路径白名单 + `__proto__/constructor/prototype` 拦截防原型链注入（mock 干跑验证：合法字段写入、恶意路径拒收、无污染）；②server 新路由 `GET /report-live?notebookId=`——动态渲染 editable 版 + 注入独立页脚本（独立页 parent===window，postMessage 发回自身被收集 → 左下角浮动「💾 保存填写到课程库」→ POST applyEdits；未保存离开有 beforeunload 提醒）；③`v2:reportExportHtml` 从自动下载排除（在线打开型交付，Word/PDF/MD 不变）；④「HTML 互动版」Web 在线打开 /report-live。
 - 交互终态：点「HTML 互动版」→ 在线打开可编辑报告页 → 反思/成效格**直接点击填写** → 左下角保存落库 → 之后导 Word/PDF 都带上填写；静态归档文件仍写课程库（zip 包含）。
 - canvas 571 → **575**，主门禁全绿。
+
+## 2026-08-26 · 老师六项任务：①②⑥完成，③④⑤方案待拍板
+- **①质检+打包 ✓**：六阶段复检——修三处口径后全 ok（F30 video 覆盖对齐片头定位、F31 quiz 题量按学时挂钩、quiz34 AI 修复 1→0）；六阶段全部重新导出（5/5/5/5/3/5）+ 报告 Word/HTML + 进度表 Word；课程库 141.6MB zip（EOCD 完整校验）+ 进度表 docx 已下载至老师桌面。遗留：video 5 节、quiz 3 节、ppt 1 节**未确认**（确认是老师动作，H10 不代确认）；quiz 34/36 各剩 1-2 个提示级知识点缺口。
+- **②对齐核查 ✓**：清单落盘 `.claude/notes/2026-08-26-对齐核查清单.md`——挂账 10 项按优先级标注，P1=B1 环节耗时标注 + B2 夜跑接回 8 道考卷。
+- **⑥测试账号 ✓**：YK-810C60/610968/AE91D4/B146A1（测试1-4号，各 ¥100），逐个真实登录+配额验证通过；4 个中文乱码废码已停用（根因：Windows curl 命令行 GBK 编码——教训：向服务器发中文一律用 node 客户端）。F32b：邀请码列表走 quotaView，**管理员 YK-BAGGIO 显示"不限额"**（配额闸豁免早已生效，此前是列表显示误导）。
+- **③维护工程师 agent 方案（待拍板）**：推荐 Claude Code 桌面版 + 项目 skill「maintenance-engineer」——连服务器 admin API（晨报/trace/status），对话分析每日测试结果、对照 release-principles 给发版建议；底座即 Claude Code，零新增 API 计费。替代方案（独立 Agent SDK 桌面应用）需要单独 API key 计费+新工程，不推荐。
+- **④安装手册（待做）**：公开路由定为 https://115.190.155.2/yuke/anzhuang（挂 yuke-web 免登录静态路由，不动 Caddy）；.md + HTML 互动版；配图用服务器端 playwright 真实登录逐步截屏生成。
+- **⑤yuke2006 加互动动画（待做）**：改本地 deck/，老师 scp 上传（沙箱禁 ssh）。
+- **F17 教训再犯记录**：部署重启打断了自己发起的 zip 下载（第一次下载 119.7MB 截断）——**部署前必须检查：老师的浏览器下载 + 我自己的后台传输**。
