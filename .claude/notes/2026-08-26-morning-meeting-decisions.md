@@ -20,3 +20,13 @@
 - ✗ C1-a 与 A 段进度表均被方舟 burst 保护拦（部署 03:02 后 1 分钟内连发 + 各重试 2 次，疑似自撞）。
 - 晨报总评 🔴，但单晚 + 原因明确（节奏），按 SPC 不立项；建议引擎 case 间加 60-90s 间隔后重跑复验。
 - 盲区：考卷引擎的 AI 调用未进 admin trace——与"图片通道 trace 不记 prompt"同类，建议一并补。
+
+## 5. 夜跑人为暂停中（2026-08-27 03:29 起，等用户通知恢复）
+- 用户拍板：8-27 起 03:30 定时夜跑暂停。ssh 密码被拒无法停 systemd 定时器，
+  改用 HTTP 杠杆：**停用 YK-NIGHTLY 邀请码**（用户亲手执行，返回 disabled:true）。
+- 效果：定时器照常触发，但合成考生登录失败 → 跳过全部 AI 调用，晨报只留"✗ 登录失败"占位（🔴）。
+- ⚠️ 暂停期间的晨报 🔴 是人为的，**不计入 SPC"连续 2 晚"计数**。
+- 恢复命令（用户通知后执行，PowerShell）：
+  `curl.exe --% -sk -b yk.txt -X POST https://115.190.155.2/yuke/api/admin/invite -H "Content-Type: application/json" -d "{\"code\":\"YK-NIGHTLY\",\"name\":\"夜跑合成考生\",\"quotaCNY\":100}"`
+  （同码覆盖即重新启用；恢复后核对 GET /api/admin/invites 里 disabled=false 且用量未被清零）
+- 待办：给 nightly 加正经的暂停开关（flag 文件 + admin 端点），摆脱"停账号"这种旁路。

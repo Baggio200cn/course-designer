@@ -184,6 +184,20 @@ async function _acquireGate() {
   if (wait > 0) await delay(wait);
 }
 
+// ── 2026-08-27 B6（审计🟡⑦）：AI 端点健康观测——连续失败熔断告警（不自动换端点，H15）──
+//   按 kind（text/image）维护连续失败计数：≥3 标 degraded 并打告警日志；任一次成功清零。
+//   状态经 getAiHealth() 暴露给 /healthz 与 admin/status（维护工程师晨会/晨报的数据源）。
+const _aiHealth = { text: { consecFails: 0, degraded: false, lastError: '', lastAt: '' }, image: { consecFails: 0, degraded: false, lastError: '', lastAt: '' } };
+function _aiHealthMark(kind, ok, err) {
+  const h = _aiHealth[kind] || _aiHealth.text;
+  if (ok) { if (h.degraded) console.warn(`[ai-health] ${kind} 端点恢复正常（此前连续失败 ${h.consecFails} 次）`); h.consecFails = 0; h.degraded = false; return; }
+  h.consecFails += 1;
+  h.lastError = String((err && err.message) || err || '').slice(0, 160);
+  h.lastAt = new Date().toISOString();
+  if (h.consecFails >= 3 && !h.degraded) { h.degraded = true; console.error(`[ai-health] ⚠ ${kind} 端点连续失败 ${h.consecFails} 次，标记 degraded：${h.lastError}`); }
+}
+function getAiHealth() { return JSON.parse(JSON.stringify(_aiHealth)); }
+
 async function postJsonWithRetry(url, apiKey, body, options = {}) {
   // 2026-08-23 Phase-11 Web 版：配额闸 + 用量计费钩子（桌面版不设置这两个全局 → 零影响）。
   //   老师拍板：邀请码试用额度默认 ¥100，超出后请客户自填 key；这里是全部 AI 调用的单一咽喉。
@@ -203,9 +217,11 @@ async function postJsonWithRetry(url, apiKey, body, options = {}) {
       } catch (_) { /* 计费失败不影响业务 */ }
     }
     try { require('./trace').record({ url, body, result, ms: Date.now() - _t0, ok: true, kind: _kind }); } catch (_) { /* trace 永不影响业务 */ }
+    _aiHealthMark(_kind, true);   // B6：成功清零连续失败计数
     return result;
   } catch (err) {
     try { require('./trace').record({ url, body, error: err, ms: Date.now() - _t0, ok: false, kind: _kind }); } catch (_) { /* 同上 */ }
+    _aiHealthMark(_kind, false, err);   // B6：连续失败 ≥3 → 标记 degraded 并告警日志
     throw err;
   } finally {
     _releaseGate();
@@ -335,6 +351,7 @@ function normalizeErrorMessage(error) {
 
 module.exports = {
   postJsonWithRetry,
+  getAiHealth,
   normalizeErrorMessage,
   isNetworkError,   // P0-D: 供上层 service 识别网络错误后做"暂停"决策
   // 秒停（2026-06-10）

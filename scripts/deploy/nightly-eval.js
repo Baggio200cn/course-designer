@@ -106,7 +106,14 @@ async function runEval(req, cookie) {
   });
 
   if (goOn) goOn = await step('C1-b 第1节教学设计生成+确认', async () => {
-    const g = await ipc('v2:generateDesign', { notebookId: nb.id, lessonNumber: 1 });
+    // 二跑教训：lessonMeta.topic 必填（H14 不编造）——从刚确认的进度表第 1 行取真实主题
+    const sd = await ipc('v2:getScheduleData', nb.id);
+    const row1 = ((sd.data && sd.data.schedule && sd.data.schedule.schedule) || []).find((r) => Number(r.session) === 1) || {};
+    const topic = String(row1.content || row1.chapterTitle || '').slice(0, 60) || '第一节课';
+    const g = await ipc('v2:generateDesign', {
+      notebookId: nb.id, lessonNumber: 1,
+      lessonMeta: { lessonNumber: 1, topic, chapter: String(row1.chapterDisplay || row1.chapter || ''), totalHours: 2, theoryHours: Number(row1.hours) ? 1 : 1, practiceHours: 1, week: Number(row1.week) || 1 },
+    });
     if (!g.success) return { ok: false, err: g.error };
     const artifactId = (g.data && (g.data.artifactId || (g.data.artifact && g.data.artifact.id))) || null;
     const c = await ipc('v2:confirmDesign', { notebookId: nb.id, artifactId, lessonNumber: 1 });

@@ -240,6 +240,8 @@ async function handle(req, res) {
       memoryMB: Math.round(process.memoryUsage().rss / 1048576),
       uptimeSec: Math.round(process.uptime()),
       busy,
+      // 2026-08-27 B6（审计🟡⑦）：AI 端点健康——text/image 连续失败≥3 标 degraded（告警通道）
+      aiHealth: (() => { try { return require(path.join(ROOT, 'src/main/api/request-utils')).getAiHealth(); } catch (_) { return null; } })(),
       ...(busy ? { warn: `当前在线 ${shim.sseClients.size} 人、渲染排队 ${rs ? rs.queued : 0} 个——超过 ${CONCURRENCY_WARN} 人同时用建议升配 ECS` } : {}),
     });
     return;
