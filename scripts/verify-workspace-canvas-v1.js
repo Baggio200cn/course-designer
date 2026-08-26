@@ -2067,6 +2067,14 @@ const fakeDb = {
           ok(read('src/renderer/src/v2/MaterialStage.jsx').includes('用途（点选可改）'),
           'F46：素材池标签行加大明示"点选可改"（11px 灰字太隐蔽是根因）');
         }
+        // ── F47（老师：改完预设名字，卡片/表头也要跟着变）──────────────────────
+        {
+          const spp47 = read('src/renderer/src/v2/SchoolPresetPicker.jsx');
+          ok(spp47.includes('payload.shortName = payload.name') && spp47.includes('orig.shortName === orig.name'),
+          'F47：简称原等于旧全称（未单独维护）→ 改全称时简称自动跟走；独立简称不被动');
+          ok(spp47.includes('改名记得这里一起改'),
+          'F47：编辑表单点破"卡片/表头显示的是简称"');
+        }
         // ── F39（老师实测三条：确认后跳走 / 编辑区无保存 / JSON 入口）──────────
         {
           const va39 = read('src/renderer/src/v2/V2App.jsx');

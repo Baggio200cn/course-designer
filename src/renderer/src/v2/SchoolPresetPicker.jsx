@@ -71,11 +71,22 @@ export default function SchoolPresetPicker({ api, totalHours = 0, onApply }) {
 
   const saveNew = async () => {
     setErr('');
-    const r = await api.saveSchoolPresetV2(editing);
+    // F47（2026-08-27 老师「保存完修改的名字，上面的名字也应该修改过来」）：
+    //   预设卡/进度表表头显示的是**简称**。老师改了全称、简称还存着旧文字时处处不变。
+    //   规则：简称原本就等于旧全称（老师从没单独维护过简称）→ 跟着新全称走；
+    //   老师确实维护了独立简称（两者不同）→ 不动他的简称。
+    const payload = { ...editing };
+    if (payload.id) {
+      const orig = presets.find((p) => p.id === payload.id);
+      if (orig && orig.shortName === orig.name && payload.shortName === orig.shortName && payload.name !== orig.name) {
+        payload.shortName = payload.name;
+      }
+    }
+    const r = await api.saveSchoolPresetV2(payload);
     if (!r?.success) { setErr(r?.error || '保存失败'); return; }
     setEditing(null);
     await load();
-    await apply(r.data.preset.id);
+    await apply(r.data.preset.id);   // 选用回填：表单"学校简称"随新名字同步
   };
 
   const picked = presets.find((p) => p.id === pickedId);
@@ -170,6 +181,8 @@ export default function SchoolPresetPicker({ api, totalHours = 0, onApply }) {
               <input type="text" value={editing.shortName} placeholder="如：广纺校"
                 onChange={(e) => setEditing({ ...editing, shortName: e.target.value })}
                 style={{ width: '100%', padding: '5px 8px', fontSize: 13, border: '1px solid #cfd8e3', borderRadius: 6 }} />
+              {/* F47：改名只改全称时，卡片/表头看不出变化——把显示规则说破 */}
+              <div style={{ fontSize: 11, color: '#94A3B8', marginTop: 2 }}>预设卡和表头显示的是这一格——改名记得这里一起改</div>
             </div>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 8 }}>
