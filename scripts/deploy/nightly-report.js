@@ -126,6 +126,28 @@ async function main() {
     }
     add(rows.length ? `- ${yday} 有 ${rows.length} 位用户在用：` : `- ${yday} 无真实使用记录`);
     rows.forEach((r) => add(r));
+    // 2026-08-27 B5（审计🟡分诊）：昨日 AI 调用失败按四分类聚合——限流/预审/网络看
+    //   基础设施趋势，生成质量类才逐条追 promptHash；SPC：连续两日复现的类才立项。
+    const { classifyFailure } = require(path.join(ROOT, 'src/main/api/trace.js'));
+    const byClass = {}; let failTotal = 0;
+    for (const uid of (fs.existsSync(usersDir) ? fs.readdirSync(usersDir) : [])) {
+      const tf = path.join(usersDir, uid, 'userData', 'trace.jsonl');
+      const tf2 = fs.existsSync(tf) ? tf : path.join(usersDir, uid, 'trace.jsonl');
+      if (!fs.existsSync(tf2)) continue;
+      for (const line of fs.readFileSync(tf2, 'utf8').split('\n')) {
+        if (!line.trim()) continue;
+        let j; try { j = JSON.parse(line); } catch (_) { continue; }
+        if (j.ok !== false || String(j.at || '').slice(0, 10) !== yday) continue;
+        failTotal += 1;
+        const c = j.failClass || classifyFailure(j.errorMsg);
+        byClass[c] = (byClass[c] || 0) + 1;
+      }
+    }
+    if (failTotal) {
+      const CLS = { ratelimit: '限流', censor: '平台预审', network: '网络/超时', quality: '生成质量', other: '其他' };
+      add(`- 昨日失败调用 ${failTotal} 次，归因：${Object.entries(byClass).map(([k, v]) => `${CLS[k] || k} ${v}`).join(' · ')}`);
+      if (byClass.quality) { add('  - ⚠ 有「生成质量」类失败——用 /api/admin/trace?failed=1 逐条看 promptHash 是否同源'); worse('🟡'); }
+    } else add('- 昨日无失败的 AI 调用');
   } catch (e) { add(`- ! 用量汇总异常：${e.message}`); worse('🟡'); }
   try {
     const out = execFileSync('journalctl', ['-u', 'yuke-web', '--since', 'yesterday', '--no-pager', '-o', 'cat'], { maxBuffer: 16 * 1024 * 1024 }).toString();

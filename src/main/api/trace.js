@@ -81,6 +81,20 @@ function extractOutput(result) {
  * 记一条 trace。**永不抛错**。
  * @param {object} rec { url, body, result, error, ms, ok, retries, kind }
  */
+/**
+ * 失败归因四分类（2026-08-27 B5）：ratelimit 限流 / censor 平台内容预审 /
+ * network 网络与超时 / quality 生成质量（JSON 解析、校验拒收）/ other。
+ * 分类是确定性正则（零 AI）；晨报按类聚合，SPC 纪律只对连续复现的类立项。
+ */
+function classifyFailure(msg) {
+  const m = String(msg || '');
+  if (/429|请求过多|rate ?limit|traffic|限流|too many request/i.test(m)) return 'ratelimit';
+  if (/sensitive information|敏感/i.test(m)) return 'censor';
+  if (/ECONNRESET|ETIMEDOUT|ECONNREFUSED|ENOTFOUND|timeout|timed out|network|socket hang|fetch failed|aborted/i.test(m)) return 'network';
+  if (/JSON|解析|拒收|schema|校验|parse|Unexpected token|空心|empty/i.test(m)) return 'quality';
+  return 'other';
+}
+
 function record(rec = {}) {
   try {
     const f = traceFile();
@@ -120,6 +134,9 @@ function record(rec = {}) {
       ...(rec.ok === false ? {
         errorCode: String((rec.error && (rec.error.code || rec.error.status)) || ''),
         errorMsg: String((rec.error && rec.error.message) || rec.error || '').slice(0, 300),
+        // 2026-08-27 B5（审计🟡分诊）：失败归因四分类——晨报按类聚合看趋势，
+        //   前三类看基础设施，第四类（生成质量）才逐条看 promptHash 是否同源
+        failClass: classifyFailure(String((rec.error && rec.error.message) || rec.error || '')),
       } : {}),
     };
     fs.appendFileSync(f, JSON.stringify(entry) + '\n', 'utf8');
@@ -148,4 +165,4 @@ function tail(n = 50, filter = {}) {
   } catch (_) { return []; }
 }
 
-module.exports = { record, tail, traceFile, digest, sha8 };
+module.exports = { record, tail, traceFile, digest, sha8, classifyFailure };

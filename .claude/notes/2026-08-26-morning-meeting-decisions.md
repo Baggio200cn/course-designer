@@ -1,0 +1,16 @@
+# 2026-08-26 晨会拍板事项（maintenance-engineer 会话落盘）
+
+## 1. PPT 配图 sensitive 拦截 —— 已授权复现即立项
+- 现象：8-25 `v2:generatePptPageCandidates` 被方舟预审拦 25 次（"input text may contain sensitive information"），
+  且该通道 trace `promptChars=0`，没记图片提示词，无法定位触发文本。
+- **用户已拍板**：若 8-26 夜跑/实测再复现 → 直接开专门修复会话查 prompt 源头（无需再请示）。
+- 顺带候选：图片通道 trace 应记录 prompt（进 `.claude/candidates/` 视复现情况）。
+
+## 2. 乱码废账号删除 —— 被接口能力挡住，待拍板方案
+- 对象：YK-6CE0A9 / YK-D80105 / YK-46716A / YK-57DF9E（体验1-4号，GBK 编码事故产物，已 disabled）。
+- 阻塞：`POST /api/admin/invite`（src/server/server.js:307）只支持 disable/新建，**无 delete 动作**。
+- 用户已同意删除；待选路径：开小修复会话给 admin 接口加 delete（走 verify 门禁 + 部署），或接受"停用即够"。
+
+## 3. 其他晨会结论（8-26）
+- 服务 🟢：HEAD cca2cd5，当日 12:16 部署成功；夜跑晨报 8-25 总评 🟢。
+- 限流 429 ×7（generatePptPlan）、信息图 SyntaxError ×2、抠图失败 ×1：均单日，观察不立项。

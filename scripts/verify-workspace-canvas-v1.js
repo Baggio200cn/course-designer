@@ -1881,6 +1881,27 @@ const fakeDb = {
           ok(mh4.includes('你会看到什么') && mh4.includes('lightbox') && mh4.includes('yk-manual-done'),
           '任务④：互动版含结果解释块 + 图片灯箱 + 进度打勾（localStorage）');
         }
+        // ── B2（审计🔴④：夜跑接回考卷）──────────────────────────────────────────
+        {
+          const ne2 = read('scripts/deploy/nightly-eval.js');
+          ok(ne2.includes('B1 拒答') && ne2.includes('B2 拒答') && ne2.includes('reviewStageBatch'),
+          'B2：考卷引擎含拒答题 + C1-lite 全链每段 L2 复核（真实 HTTP 生产路径）');
+          ok(ne2.includes('pending 留痕不装绿') && ne2.includes("pending: ['B3'"),
+          'B2：未实现考题记 pending 留痕（eval-cases 纪律：不装绿）');
+          ok(read('scripts/deploy/nightly-report.js').includes("require('./nightly-eval')") && read('src/server/server.js').includes("'/api/admin/nightly'"),
+          'B2：晨报挂 A2 考卷段 + admin 手动补跑端点');
+        }
+        // ── B5（审计🟡分诊：失败归因四分类）────────────────────────────────────
+        {
+          const tr5 = require('../src/main/api/trace');
+          ok(tr5.classifyFailure('sensitive information') === 'censor'
+            && tr5.classifyFailure('短时请求过多(429)') === 'ratelimit'
+            && tr5.classifyFailure('fetch failed ETIMEDOUT') === 'network'
+            && tr5.classifyFailure('JSON 解析失败') === 'quality',
+          'B5行为：失败归因四分类（限流/预审/网络/质量）确定性正则全对');
+          ok(read('src/main/api/trace.js').includes('failClass: classifyFailure') && read('scripts/deploy/nightly-report.js').includes('昨日失败调用'),
+          'B5：trace 落 failClass + 晨报按类聚合（quality 类提示逐条追 promptHash）');
+        }
         // ── 三期 #7：Shift-left ──
         const blp7 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
         ok(blp7.includes('postFix = null') && blp7.includes('genWithFix') && blp7.includes('toggleShiftLeft') && blp7.includes("localStorage.getItem(sfKey)") && blp7.includes('生成后 AI 先修一轮'), '三期#7：批量面板生成后自动 AI 先修一轮（可关、记住选择、失败不影响已生成）');
