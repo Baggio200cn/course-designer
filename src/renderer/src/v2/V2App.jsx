@@ -4334,6 +4334,34 @@ export default function V2App() {
 
   const importResources = async () => {
     if (!selectedNotebookId) return;
+    // 2026-08-26 F27：Web 端没有系统文件对话框——用浏览器 input 多选，经 /api/upload
+    //   流式上传到服务器，再带 filePaths 调 resource:import 登记。支持多格式素材。
+    if (window.__YUKE_WEB__) {
+      const input = document.createElement('input');
+      input.type = 'file'; input.multiple = true;
+      input.accept = '.doc,.docx,.md,.txt,.pdf,.ppt,.pptx,.xls,.xlsx,.csv,.png,.jpg,.jpeg,.webp,.mp3,.mp4';
+      input.onchange = async () => {
+        const files = Array.from(input.files || []);
+        if (!files.length) return;
+        setAssistantStatus(`正在上传 ${files.length} 个素材...`);
+        const paths = [];
+        for (const f of files) {
+          try {
+            const r = await fetch(window.__YUKE_WEB__.base + '/api/upload?name=' + encodeURIComponent(f.name), { method: 'POST', credentials: 'include', body: f });
+            const j = await r.json();
+            if (r.ok && j.path) paths.push(j.path);
+            else window.alert(`「${f.name}」上传失败：${j.error || r.status}`);
+          } catch (e) { window.alert(`「${f.name}」上传失败：${e.message}`); }
+        }
+        if (!paths.length) { setAssistantStatus('素材上传失败。'); return; }
+        const response = await api.importResources({ notebookId: selectedNotebookId, filePaths: paths });
+        if (!response?.success) { window.alert(`导入素材失败：${response?.error || '未知错误'}`); return; }
+        setAssistantStatus(`✅ 已导入 ${response.data?.length ?? paths.length} 个素材。`);
+        await loadNotebookContext(selectedNotebookId);
+      };
+      input.click();
+      return;
+    }
     const response = await api.importResources({ notebookId: selectedNotebookId });
     if (!response?.success) {
       window.alert(`导入素材失败：${response?.error || '未知错误'}`);
@@ -4457,7 +4485,18 @@ export default function V2App() {
                 <h3>素材与工作区</h3>
                 <div className="v2-inline-actions">
                   <button className="v2-btn v2-btn-xs" onClick={importResources}>导入</button>
-                  <button className="v2-btn v2-btn-xs" onClick={() => api.openNotebookWorkspaceRoot(selectedNotebookId)}>打开工作区</button>
+                  {window.__YUKE_WEB__ ? (
+                    <button className="v2-btn v2-btn-xs"
+                      title="把课程库（各环节「全部导出」的成品文件夹）整包打成 zip 下载到本机"
+                      onClick={() => {
+                        const nb = notebooks.find((x) => x.id === selectedNotebookId);
+                        const rel = 'documents/驭课课程/' + String(nb?.name || '').trim();
+                        if (!nb?.name) { window.alert('未找到课程名'); return; }
+                        try { window.open(window.__YUKE_WEB__.base + '/api/export/zip?rel=' + encodeURIComponent(rel) + '&name=' + encodeURIComponent(nb.name + '-课程库'), '_blank', 'noopener'); } catch (_) { /* ignore */ }
+                      }}>📦 下载课程库</button>
+                  ) : (
+                    <button className="v2-btn v2-btn-xs" onClick={() => api.openNotebookWorkspaceRoot(selectedNotebookId)}>打开工作区</button>
+                  )}
                 </div>
               </div>
               <p className="v2-workspace-path">{workspace?.rootPath || selectedNotebook?.workspacePath || '未初始化工作区'}</p>
@@ -4467,7 +4506,11 @@ export default function V2App() {
                     <strong>{item.title || item.fileName || '未命名素材'}</strong>
                     <span>{dt(item.updatedAt || item.createdAt)}</span>
                     <div className="v2-inline-actions">
-                      <button className="v2-btn v2-btn-xs" onClick={() => api.openResource(item.storagePath)}>打开</button>
+                      <button className="v2-btn v2-btn-xs" onClick={() => {
+                        // F27：Web 端 shell.openPath 是服务器空操作——/files inline 预览（docx 类浏览器自动下载）
+                        if (window.__YUKE_WEB__) { try { window.open(window.__YUKE_WEB__.base + '/files?p=' + encodeURIComponent(item.storagePath), '_blank', 'noopener'); } catch (_) { /* ignore */ } return; }
+                        api.openResource(item.storagePath);
+                      }}>打开</button>
                       <button className="v2-btn v2-btn-xs" onClick={() => deleteResource(item.id)}>删除</button>
                     </div>
                   </div>

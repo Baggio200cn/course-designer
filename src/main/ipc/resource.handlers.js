@@ -182,20 +182,29 @@ function register(ipcMain, getDeps) {
     const { db, mainWindow, markCourseProjectDirty } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      const win = BrowserWindow.getFocusedWindow() || mainWindow;
-      const picked = await dialog.showOpenDialog(win, {
-        title: '导入素材文件',
-        properties: ['openFile', 'multiSelections']
-      });
-      if (picked.canceled || !picked.filePaths?.length) {
-        return { success: true, data: [] };
+      // 2026-08-26 F27：Web 端没有系统文件对话框（shim 返回取消）——前端先经 /api/upload
+      //   把文件传到服务器，再带 filePaths 调本通道登记；有 filePaths 就不弹 dialog。
+      let pickedPaths = Array.isArray(payload.filePaths)
+        ? payload.filePaths.map((x) => String(x || '').trim()).filter((x) => x && fs.existsSync(x))
+        : null;
+      if (!pickedPaths) {
+        const win = BrowserWindow.getFocusedWindow() || mainWindow;
+        const picked = await dialog.showOpenDialog(win, {
+          title: '导入素材文件',
+          properties: ['openFile', 'multiSelections']
+        });
+        if (picked.canceled || !picked.filePaths?.length) {
+          return { success: true, data: [] };
+        }
+        pickedPaths = picked.filePaths;
       }
+      if (!pickedPaths.length) return { success: true, data: [] };
 
       const targetDir = path.join(app.getPath('userData'), 'asset-library');
       fs.mkdirSync(targetDir, { recursive: true });
 
       const results = [];
-      for (const sourcePath of picked.filePaths) {
+      for (const sourcePath of pickedPaths) {
         const stat = fs.statSync(sourcePath);
         const originalName = path.basename(sourcePath);
         const uniqueName = `${Date.now()}-${Math.floor(Math.random() * 10000)}-${originalName}`;

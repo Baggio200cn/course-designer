@@ -384,6 +384,26 @@ async function handle(req, res) {
       }
       return;
     }
+    // 2026-08-26 F27（台账 F6 兑现）：目录整包 zip 下载——老师"全部生成完成后在哪下载
+    //   批量文件"的答案。rel 相对用户根目录，inside 校验保证多租户隔离；archiver（既有
+    //   依赖）流式打包直出，不落临时文件。
+    if (p === '/api/export/zip') {
+      const relq = String(u.searchParams.get('rel') || '').replace(/\\/g, '/');
+      const uroot = ctx.userPaths(sess.userId).root;
+      const abs = path.join(uroot, relq);
+      if (!relq || !inside(uroot, abs)) { json(res, 403, { __error: 'forbidden' }); return; }
+      if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) { json(res, 404, { __error: '目录不存在——先在各环节点「全部导出」把成品写入课程库' }); return; }
+      const zname = (String(u.searchParams.get('name') || path.basename(abs)).replace(/[\\/:*?"<>|]/g, '_') || 'export') + '.zip';
+      let archiver;
+      try { archiver = require('archiver'); } catch (e) { json(res, 501, { __error: 'zip 组件不可用：' + e.message }); return; }
+      res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(zname)}` });
+      const arch = archiver('zip', { zlib: { level: 6 } });
+      arch.on('error', (e) => { console.warn('[export/zip] ' + e.message); try { res.destroy(); } catch (_) { /* ignore */ } });
+      arch.pipe(res);
+      arch.directory(abs, path.basename(abs));
+      arch.finalize();
+      return;
+    }
     if (p === '/files') {
       const fp = String(u.searchParams.get('p') || '');
       const up = ctx.userPaths(sess.userId);

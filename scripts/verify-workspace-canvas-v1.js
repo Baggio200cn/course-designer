@@ -1805,6 +1805,22 @@ const fakeDb = {
           ok(read('src/renderer/src/v2/ReportStage.jsx').includes('直接点格子填写'),
           'F26②：导出区指路——反思/成效四格在「版式预览·可改」点格子填写（能力已在，缺的是指路）');
         }
+        // ── F27（2026-08-26 老师「素材工作区导入/打开/删除不可用 + 批量文件在哪下载」）──
+        {
+          const rh27 = read('src/main/ipc/resource.handlers.js');
+          ok(rh27.includes('payload.filePaths') && rh27.includes('pickedPaths'),
+          'F27①：resource:import 支持显式 filePaths——Web 端经 /api/upload 上传后登记，不再依赖系统对话框');
+          const va27 = read('src/renderer/src/v2/V2App.jsx');
+          ok(va27.includes("input.accept = '.doc,.docx,.md,.txt,.pdf,.ppt,.pptx,.xls,.xlsx") && va27.includes("'/api/upload?name='"),
+          'F27①：Web 导入=浏览器多选（word/md/excel/pdf/ppt/图片等）→流式上传→登记');
+          ok(va27.includes("'/files?p=' + encodeURIComponent(item.storagePath)"),
+          'F27②：素材「打开」Web 分道 /files inline 预览（shell.openPath 是服务器空操作）');
+          ok(va27.includes('📦 下载课程库') && va27.includes("'/api/export/zip?rel='"),
+          'F27③：Web 端「打开工作区」死按钮换「下载课程库」zip 整包');
+          const sv27 = read('src/server/server.js');
+          ok(sv27.includes("'/api/export/zip'") && sv27.includes('inside(uroot, abs)') && sv27.includes("require('archiver')"),
+          'F27④：服务端 zip 路由 inside 校验多租户隔离 + archiver（既有依赖）流式直出');
+        }
         // ── 三期 #7：Shift-left ──
         const blp7 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
         ok(blp7.includes('postFix = null') && blp7.includes('genWithFix') && blp7.includes('toggleShiftLeft') && blp7.includes("localStorage.getItem(sfKey)") && blp7.includes('生成后 AI 先修一轮'), '三期#7：批量面板生成后自动 AI 先修一轮（可关、记住选择、失败不影响已生成）');
