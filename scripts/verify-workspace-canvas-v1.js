@@ -1952,6 +1952,17 @@ const fakeDb = {
           ok(read('src/main/api/provider-config.js').includes('发版前必须全卷重考'),
           'B8：H15 纪律写进路由代码注释（配置能力位端点＝换端点＝须重考）');
         }
+        // ── F36（老师实测：完成阶段01后课程库 00-课程资料 仍是空）──────────────
+        {
+          const mh36 = read('src/main/ipc/v2/material.handlers.js');
+          ok(mh36.includes("stage: 'material'") && mh36.includes('素材-${base}.md') && mh36.includes('不阻断保存'),
+          'F36：保存素材池时把素材文本镜像成「素材-xx.md」进 00-课程资料（失败不阻断保存）');
+          ok(mh36.includes('/^素材-.*\\.md$/.test(f) && !keep.has(f)'),
+          'F36：镜像只增删「素材-」前缀文件——老师自己放进目录的文件绝不动（纪律2单向副本）');
+          const kh36 = read('src/main/ipc/v2/knowledge.handlers.js');
+          ok(kh36.includes("'术语表.md'") && kh36.includes("'课程级事实.md'") && kh36.includes('facts.courseFactsText(saved, 1)'),
+          'F36：术语表/课程级事实确认后各写一份 md 进 00-课程资料（事实 md 复用 courseFactsText 唯一实现）');
+        }
         // ── 三期 #7：Shift-left ──
         const blp7 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
         ok(blp7.includes('postFix = null') && blp7.includes('genWithFix') && blp7.includes('toggleShiftLeft') && blp7.includes("localStorage.getItem(sfKey)") && blp7.includes('生成后 AI 先修一轮'), '三期#7：批量面板生成后自动 AI 先修一轮（可关、记住选择、失败不影响已生成）');

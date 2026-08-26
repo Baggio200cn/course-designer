@@ -43,6 +43,30 @@ function register(ipcMain, getDeps) {
 
       const materials = Array.isArray(payload.materials) ? payload.materials : [];
       db.updateNotebook(notebookId, { courseMaterials: materials });
+      // 2026-08-27 老师反馈「完成此阶段，课程资料显示还是空」：素材此前只进 DB，
+      //   磁盘 00-课程资料 从无副本 → 课程库按磁盘实况显示永远是空。
+      //   现每次保存把素材文本镜像成「素材-xx.md」；只增删本前缀的文件，
+      //   老师自己放的文件不动（auto-archive 纪律 2：单向副本，删了不影响系统内产物）。
+      try {
+        const ws = require('../../services/workspace-dir.service');
+        const fs = require('fs');
+        const path = require('path');
+        const dir = ws.ensureStageDir({ db, courseName: nb.name, stage: 'material' });
+        const keep = new Set();
+        for (const m of materials) {
+          const text = String((m && m.text) || '').trim();
+          if (!text) continue;
+          const base = ws.safeName(String(m.fileName || m.name || '素材').replace(/\.[A-Za-z0-9]+$/, ''), '素材');
+          const fname = `素材-${base}.md`;
+          keep.add(fname);
+          fs.writeFileSync(path.join(dir, fname), text, 'utf8');
+        }
+        for (const f of fs.readdirSync(dir)) {
+          if (/^素材-.*\.md$/.test(f) && !keep.has(f)) {
+            try { fs.unlinkSync(path.join(dir, f)); } catch (_) {}
+          }
+        }
+      } catch (e) { console.warn('[v2:saveCourseMaterials] 素材镜像落盘失败（不阻断保存）：' + e.message); }
       return { success: true, data: { count: materials.length } };
     } catch (error) {
       console.error('[v2:saveCourseMaterials]', error);

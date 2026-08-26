@@ -105,6 +105,20 @@ function register(ipcMain, getDeps) {
       annotate.annotateConcepts(segs, cleaned);
       db.updateNotebook(notebookId, { glossary, courseMaterials: mats });
       const confirmed = cleaned.filter((g) => g.status === 'confirmed').length;
+      // 2026-08-27 老师反馈「完成此阶段，课程资料显示还是空」：术语表是本阶段成品之一，
+      //   确认时写一份 md 进 00-课程资料（失败不阻断保存——auto-archive 纪律 1）
+      try {
+        const ws = require('../../services/workspace-dir.service');
+        const dir = ws.ensureStageDir({ db, courseName: nb.name, stage: 'material' });
+        const main = cleaned.filter((g) => g.status !== 'rejected' && g.status !== 'extra');
+        const lines = [
+          `# ${nb.name || '课程'} · 术语表（v${glossary.version}）`, '',
+          `> 共 ${main.length} 条（已确认 ${confirmed}）· 保存于 ${new Date().toLocaleString('zh-CN')}`, '',
+          '| 术语 | 别名 | 首次出现（第N节） | 状态 |', '| --- | --- | --- | --- |',
+          ...main.map((g) => `| ${g.prefLabel} | ${(g.altLabels || []).join('、') || '-'} | ${g.firstLesson || '-'} | ${g.status === 'confirmed' ? '已确认' : '候选'} |`),
+        ];
+        require('fs').writeFileSync(require('path').join(dir, '术语表.md'), lines.join('\n'), 'utf8');
+      } catch (e) { console.warn('[v2:glossarySave] 术语表落盘失败（不阻断保存）：' + e.message); }
       console.log(`[v2:glossarySave] v${glossary.version}：确认 ${confirmed} / 共 ${cleaned.length}`);
       return { success: true, data: { glossary, confirmedCount: confirmed } };
     } catch (e) { return { success: false, error: e.message }; }
@@ -155,6 +169,17 @@ function register(ipcMain, getDeps) {
       if (!f) return { success: false, error: '缺 facts' };
       const saved = { ...f, confirmed: true, confirmedAt: new Date().toISOString(), version: (Number(nb.courseFacts?.version) || 0) + 1 };
       db.updateNotebook(notebookId, { courseFacts: saved });
+      // 2026-08-27 同术语表：课程级事实确认后写 md 进 00-课程资料（复用 courseFactsText 唯一实现）
+      try {
+        const ws = require('../../services/workspace-dir.service');
+        const dir = ws.ensureStageDir({ db, courseName: nb.name, stage: 'material' });
+        const body = [
+          `# ${nb.name || '课程'} · 课程级事实（v${saved.version}）`, '',
+          `> 确认于 ${new Date().toLocaleString('zh-CN')}——此后各环节生成时"只许引用"本表内容`, '',
+          facts.courseFactsText(saved, 1) || '（空）',
+        ].join('\n');
+        require('fs').writeFileSync(require('path').join(dir, '课程级事实.md'), body, 'utf8');
+      } catch (e) { console.warn('[v2:courseFactsSave] 课程级事实落盘失败（不阻断保存）：' + e.message); }
       console.log(`[v2:courseFactsSave] v${saved.version} 考核 ${saved.assessment?.components?.length || 0} 项 · 平台 ${saved.platform || '-'} · 篇章 ${saved.parts?.length || 0}`);
       return { success: true, data: { courseFacts: saved, factsText: facts.courseFactsText(saved, 1) } };
     } catch (e) { return { success: false, error: e.message }; }
