@@ -19,16 +19,29 @@ function fmtSize(n) {
   return (n / 1024 / 1024).toFixed(1) + ' MB';
 }
 
+/** F38：token 数人话（1.2万 / 356） */
+function fmtTokens(n) {
+  if (!Number.isFinite(n) || n <= 0) return '0';
+  return n >= 10000 ? (n / 10000).toFixed(1) + '万' : String(n);
+}
+
 export default function CourseLibraryShelf({ api, selectedNotebookId, dragging, onImportToPool }) {
   const [lib, setLib] = useState(null);
   const [tip, setTip] = useState('');
   const [busyPath, setBusyPath] = useState('');
+  // F38（2026-08-27 老师「token消耗与各环节耗时都没有看到」）：各环节耗时+AI用量统计
+  const [stats, setStats] = useState(null);
+  const [statsOpen, setStatsOpen] = useState(false);
 
   const refresh = useCallback(async () => {
     if (!selectedNotebookId || typeof api?.listCourseLibraryV2 !== 'function') return;
     const r = await api.listCourseLibraryV2({ notebookId: selectedNotebookId });
     if (r?.success) setLib(r.data);
     else setTip('读取课程库失败：' + (r?.error || '未知'));
+    if (typeof api?.courseStageStatsV2 === 'function') {
+      const rs = await api.courseStageStatsV2({ notebookId: selectedNotebookId });
+      if (rs?.success) setStats(rs.data);
+    }
   }, [selectedNotebookId, api]);
   useEffect(() => { refresh(); }, [refresh]);
 
@@ -102,6 +115,57 @@ export default function CourseLibraryShelf({ api, selectedNotebookId, dragging, 
           border: '1px solid ' + (tip.startsWith('✅') ? '#6EE7B7' : '#FCA5A5'),
           color: tip.startsWith('✅') ? '#065F46' : '#991B1B',
         }}>{tip}</div>
+      ) : null}
+
+      {/* F38：各环节耗时 + AI 用量（点开看，默认收起不占地） */}
+      {stats ? (
+        <div style={{ marginBottom: 8, border: '1px solid #E7E0D2', borderRadius: 6, background: '#fff' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 8px', cursor: 'pointer' }}
+            onClick={() => setStatsOpen((v) => !v)}>
+            <span style={{ fontSize: 12, fontWeight: 600, color: '#57534E', flex: 1 }}>
+              📊 各环节耗时 · AI 用量
+            </span>
+            <span className="v2-hint" style={{ fontSize: 11 }}>
+              总跨度 {stats.totalSpanText} · {fmtTokens((stats.aiTotal?.tokensIn || 0) + (stats.aiTotal?.tokensOut || 0))} tokens
+            </span>
+            <span style={{ fontSize: 11, color: '#A8A29E' }}>{statsOpen ? '▲' : '▼'}</span>
+          </div>
+          {statsOpen ? (
+            <div style={{ padding: '2px 8px 6px' }}>
+              <table style={{ width: '100%', fontSize: 11, borderCollapse: 'collapse' }}>
+                <thead>
+                  <tr style={{ color: '#78716C', textAlign: 'left' }}>
+                    <th style={{ padding: '2px 4px' }}>环节</th>
+                    <th style={{ padding: '2px 4px' }}>耗时</th>
+                    <th style={{ padding: '2px 4px', textAlign: 'right' }}>AI调用</th>
+                    <th style={{ padding: '2px 4px', textAlign: 'right' }}>tokens</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(stats.stages || []).filter((s) => s.count > 0 || (s.ai && s.ai.calls > 0)).map((s) => (
+                    <tr key={s.stage} style={{ borderTop: '1px solid #F5F1E8', color: '#44403C' }}>
+                      <td style={{ padding: '2px 4px' }}>{s.done ? '✓ ' : ''}{s.title}</td>
+                      <td style={{ padding: '2px 4px' }}>{s.spanText}</td>
+                      <td style={{ padding: '2px 4px', textAlign: 'right' }}>
+                        {s.ai?.calls || 0}{s.ai?.fails ? <span style={{ color: '#DC2626' }}>（败{s.ai.fails}）</span> : ''}
+                      </td>
+                      <td style={{ padding: '2px 4px', textAlign: 'right' }}>{fmtTokens((s.ai?.tokensIn || 0) + (s.ai?.tokensOut || 0))}</td>
+                    </tr>
+                  ))}
+                  {stats.aiOther && stats.aiOther.calls ? (
+                    <tr style={{ borderTop: '1px solid #F5F1E8', color: '#78716C' }}>
+                      <td style={{ padding: '2px 4px' }}>其他调用</td>
+                      <td style={{ padding: '2px 4px' }}>—</td>
+                      <td style={{ padding: '2px 4px', textAlign: 'right' }}>{stats.aiOther.calls}</td>
+                      <td style={{ padding: '2px 4px', textAlign: 'right' }}>{fmtTokens(stats.aiOther.tokensIn + stats.aiOther.tokensOut)}</td>
+                    </tr>
+                  ) : null}
+                </tbody>
+              </table>
+              <div className="v2-hint" style={{ fontSize: 10, marginTop: 4, lineHeight: 1.6 }}>{stats.note}</div>
+            </div>
+          ) : null}
+        </div>
       ) : null}
 
       {(lib.stages || []).map((s) => (

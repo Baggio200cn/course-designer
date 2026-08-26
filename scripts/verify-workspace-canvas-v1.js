@@ -1985,6 +1985,23 @@ const fakeDb = {
           ok(ss37.includes('课次标题为 AI 起草') && ss37.includes('sourceHasLessonTitles'),
           'F37：素材无课次结构时显示琥珀色提示条（老师审阅→确认即拍板），不再弹死锁红条');
         }
+        // ── F38（老师「token消耗与各环节耗时都没有看到」——六项任务②收尾）────────
+        {
+          const tr38 = require('../src/main/api/trace');
+          ok(tr38.stageOfChannel('v2:generateSchedule') === 'schedule'
+            && tr38.stageOfChannel('v2:lessonGenerateFormal') === 'lecture'
+            && tr38.stageOfChannel('v2:extractCourseContext') === 'material'
+            && tr38.stageOfChannel('') === 'other',
+          'F38行为：channel→8阶段映射确定性正确（未知归 other 不装进环节）');
+          ok(typeof tr38.aggregateByNotebook === 'function',
+          'F38：trace 提供按课程聚合 AI 用量（calls/fails/ms/tokens）');
+          ok(read('src/main/ipc/v2/workspace.handlers.js').includes("'v2:courseStageStats'")
+            && read('src/preload/index.js').includes('courseStageStatsV2'),
+          'F38：v2:courseStageStats 端点（耗时+AI用量合并）+ preload 桥（api-bridge 自动带到 Web）');
+          const cls38 = read('src/renderer/src/v2/CourseLibraryShelf.jsx');
+          ok(cls38.includes('各环节耗时 · AI 用量') && cls38.includes('courseStageStatsV2') && cls38.includes('stats.note'),
+          'F38：课程库面板展示各环节耗时+tokens 表（口径注明日历跨度/日志聚合，不装全量）');
+        }
         // ── 三期 #7：Shift-left ──
         const blp7 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
         ok(blp7.includes('postFix = null') && blp7.includes('genWithFix') && blp7.includes('toggleShiftLeft') && blp7.includes("localStorage.getItem(sfKey)") && blp7.includes('生成后 AI 先修一轮'), '三期#7：批量面板生成后自动 AI 先修一轮（可关、记住选择、失败不影响已生成）');

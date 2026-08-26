@@ -86,6 +86,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   batchExportStageV2:  (payload) => ipcRenderer.invoke('v2:batchExportStage', payload),
   // ── 2026-08-08 课程库"档案柜"（画布式备课空间右栏，方案A）──────────────
   listCourseLibraryV2:     (payload) => ipcRenderer.invoke('v2:listCourseLibrary', payload),
+  courseStageStatsV2:      (payload) => ipcRenderer.invoke('v2:courseStageStats', payload),   // F38 各环节耗时+tokens
   openLibraryFileV2:       (payload) => ipcRenderer.invoke('v2:openLibraryFile', payload),
   revealLibraryFileV2:     (payload) => ipcRenderer.invoke('v2:revealLibraryFile', payload),
   deleteLibraryFileV2:     (payload) => ipcRenderer.invoke('v2:deleteLibraryFile', payload),

@@ -165,4 +165,49 @@ function tail(n = 50, filter = {}) {
   } catch (_) { return []; }
 }
 
-module.exports = { record, tail, traceFile, digest, sha8, classifyFailure };
+/**
+ * aggregateByNotebook — 按课程聚合 AI 用量（2026-08-27 F38，六项任务②"每阶段耗时/tokens"）。
+ * 口径：当前 trace 文件全量扫描（轮转出去的旧日志不计入——界面如实标注"按调用日志聚合"）；
+ * channel 关键字映射到 8 阶段，映射不到的归 other。确定性聚合，零 AI。
+ */
+function stageOfChannel(ch) {
+  const c = String(ch || '').toLowerCase();
+  if (!c) return 'other';
+  if (/schedule/.test(c)) return 'schedule';
+  if (/design/.test(c)) return 'design';
+  if (/ppt/.test(c)) return 'ppt';
+  if (/lecture|lesson/.test(c)) return 'lecture';
+  if (/quiz/.test(c)) return 'quiz';
+  if (/homework/.test(c)) return 'homework';
+  if (/video|micro/.test(c)) return 'video';
+  if (/report/.test(c)) return 'report';
+  if (/material|coursecontext|courseinfo|knowledge|glossary|coursefacts|fetchurl|skeleton/.test(c)) return 'material';
+  return 'other';
+}
+
+function aggregateByNotebook(notebookId) {
+  const empty = () => ({ calls: 0, fails: 0, ms: 0, tokensIn: 0, tokensOut: 0 });
+  const byStage = {};
+  const total = empty();
+  try {
+    const f = traceFile();
+    if (!fs.existsSync(f)) return { byStage, total };
+    for (const line of fs.readFileSync(f, 'utf8').split('\n')) {
+      if (!line) continue;
+      let j; try { j = JSON.parse(line); } catch (_) { continue; }
+      if (Number(j.notebookId) !== Number(notebookId)) continue;
+      const s = stageOfChannel(j.channel);
+      const b = byStage[s] || (byStage[s] = empty());
+      for (const t of [b, total]) {
+        t.calls += 1;
+        if (j.ok === false) t.fails += 1;
+        t.ms += Number(j.ms) || 0;
+        t.tokensIn += Number(j.tokensIn) || 0;
+        t.tokensOut += Number(j.tokensOut) || 0;
+      }
+    }
+  } catch (_) { /* 聚合失败返回空，不影响主流程 */ }
+  return { byStage, total };
+}
+
+module.exports = { record, tail, traceFile, digest, sha8, classifyFailure, stageOfChannel, aggregateByNotebook };

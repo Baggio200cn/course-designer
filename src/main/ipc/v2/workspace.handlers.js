@@ -109,6 +109,37 @@ function register(ipcMain, getDeps) {
     } catch (e) { return { success: false, error: e.message }; }
   });
 
+  // 2026-08-27 F38（六项任务②收尾）：老师「token消耗与各环节耗时都没有看到」——
+  //   耗时此前只算进第8阶段报告 dossier，tokens 只躺在 trace 日志里，工作流 UI 无处可见。
+  //   本端点把两者按 8 阶段聚合，课程库面板直接展示。确定性计算，零 AI。
+  ipcMain.handle('v2:courseStageStats', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      const nb = okNb(db, payload.notebookId);
+      if (!nb) return { success: false, error: 'Notebook not found' };
+      const { computeStageDurations } = require('../../services/stage-duration.service');
+      const dur = computeStageDurations(db.getArtifactsByNotebook(nb.id));
+      const { aggregateByNotebook } = require('../../api/trace');
+      const ai = aggregateByNotebook(nb.id);
+      const stages = dur.stages.map((s) => ({
+        ...s,
+        ai: ai.byStage[s.stage] || { calls: 0, fails: 0, ms: 0, tokensIn: 0, tokensOut: 0 },
+      }));
+      return {
+        success: true,
+        data: {
+          stages,
+          totalSpanMs: dur.totalSpanMs,
+          totalSpanText: dur.totalSpanText,
+          aiTotal: ai.total,
+          aiOther: ai.byStage.other || null,
+          // 口径如实标注（0.3 节纪律：不装全量）——轮转出去的旧 trace 不计入
+          note: '耗时=产物时间戳日历跨度（含休息/隔天）；AI 用量=当前调用日志聚合',
+        },
+      };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
   ipcMain.handle('v2:openLibraryFile', async (event, payload = {}) => {
     const { db } = getDeps();
     try {
