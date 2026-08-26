@@ -11,6 +11,7 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { parseBase64ToText, autoClassify } from './file-ingest';
+import { fetchUsageSummary } from './usage-cost';   // F38c 预估¥（计价唯一实现在服务端 estimateCost）
 
 function fmtSize(n) {
   if (!Number.isFinite(n)) return '';
@@ -32,6 +33,9 @@ export default function CourseLibraryShelf({ api, selectedNotebookId, dragging, 
   // F38（2026-08-27 老师「token消耗与各环节耗时都没有看到」）：各环节耗时+AI用量统计
   const [stats, setStats] = useState(null);
   const [statsOpen, setStatsOpen] = useState(false);
+  // F38c（老师「预估消耗人民币也应该标注上」）：¥ 来自 usage.jsonl（服务端 estimateCost
+  //   唯一计价实现），仅 Web 版有账单；桌面版 usage 为 null → ¥ 列整列不显示，不装数
+  const [usage, setUsage] = useState(null);
 
   const refresh = useCallback(async () => {
     if (!selectedNotebookId || typeof api?.listCourseLibraryV2 !== 'function') return;
@@ -42,6 +46,7 @@ export default function CourseLibraryShelf({ api, selectedNotebookId, dragging, 
       const rs = await api.courseStageStatsV2({ notebookId: selectedNotebookId });
       if (rs?.success) setStats(rs.data);
     }
+    setUsage(await fetchUsageSummary(selectedNotebookId));
   }, [selectedNotebookId, api]);
   useEffect(() => { refresh(); }, [refresh]);
 
@@ -117,8 +122,18 @@ export default function CourseLibraryShelf({ api, selectedNotebookId, dragging, 
         }}>{tip}</div>
       ) : null}
 
-      {/* F38：各环节耗时 + AI 用量（点开看，默认收起不占地） */}
-      {stats ? (
+      {/* F38：各环节耗时 + AI 用量（点开看，默认收起不占地）；F38c 加预估¥ */}
+      {stats ? (() => {
+        // stage id → usage.jsonl 聚合桶名（server stageOfUsage 的中文键）
+        const USAGE_KEY = { material: '备课', schedule: '进度表', design: '教学设计', ppt: '课件', lecture: '讲稿', quiz: '测验', homework: '作业', video: '微课', report: '报告' };
+        const hasCny = !!(usage && usage.total);
+        const cnyOf = (stage) => {
+          const v = usage?.byStage?.[USAGE_KEY[stage]];
+          return v ? Number(v.cny) || 0 : 0;
+        };
+        const imgCny = usage?.byStage?.['配图'];
+        const otherCny = usage?.byStage?.['其他'];
+        return (
         <div style={{ marginBottom: 8, border: '1px solid #E7E0D2', borderRadius: 6, background: '#fff' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 8px', cursor: 'pointer' }}
             onClick={() => setStatsOpen((v) => !v)}>
@@ -127,6 +142,7 @@ export default function CourseLibraryShelf({ api, selectedNotebookId, dragging, 
             </span>
             <span className="v2-hint" style={{ fontSize: 11 }}>
               总跨度 {stats.totalSpanText} · {fmtTokens((stats.aiTotal?.tokensIn || 0) + (stats.aiTotal?.tokensOut || 0))} tokens
+              {hasCny ? ` · 约 ¥${(Number(usage.total.cny) || 0).toFixed(2)}` : ''}
             </span>
             <span style={{ fontSize: 11, color: '#A8A29E' }}>{statsOpen ? '▲' : '▼'}</span>
           </div>
@@ -139,6 +155,7 @@ export default function CourseLibraryShelf({ api, selectedNotebookId, dragging, 
                     <th style={{ padding: '2px 4px' }}>耗时</th>
                     <th style={{ padding: '2px 4px', textAlign: 'right' }}>AI调用</th>
                     <th style={{ padding: '2px 4px', textAlign: 'right' }}>tokens</th>
+                    {hasCny ? <th style={{ padding: '2px 4px', textAlign: 'right' }}>预估¥</th> : null}
                   </tr>
                 </thead>
                 <tbody>
@@ -150,23 +167,46 @@ export default function CourseLibraryShelf({ api, selectedNotebookId, dragging, 
                         {s.ai?.calls || 0}{s.ai?.fails ? <span style={{ color: '#DC2626' }}>（败{s.ai.fails}）</span> : ''}
                       </td>
                       <td style={{ padding: '2px 4px', textAlign: 'right' }}>{fmtTokens((s.ai?.tokensIn || 0) + (s.ai?.tokensOut || 0))}</td>
+                      {hasCny ? <td style={{ padding: '2px 4px', textAlign: 'right' }}>{cnyOf(s.stage).toFixed(2)}</td> : null}
                     </tr>
                   ))}
+                  {hasCny && imgCny && imgCny.calls ? (
+                    <tr style={{ borderTop: '1px solid #F5F1E8', color: '#78716C' }}>
+                      <td style={{ padding: '2px 4px' }}>课件配图（生图）</td>
+                      <td style={{ padding: '2px 4px' }}>—</td>
+                      <td style={{ padding: '2px 4px', textAlign: 'right' }}>{imgCny.calls}</td>
+                      <td style={{ padding: '2px 4px', textAlign: 'right' }}>—</td>
+                      <td style={{ padding: '2px 4px', textAlign: 'right' }}>{(Number(imgCny.cny) || 0).toFixed(2)}</td>
+                    </tr>
+                  ) : null}
                   {stats.aiOther && stats.aiOther.calls ? (
                     <tr style={{ borderTop: '1px solid #F5F1E8', color: '#78716C' }}>
                       <td style={{ padding: '2px 4px' }}>其他调用</td>
                       <td style={{ padding: '2px 4px' }}>—</td>
                       <td style={{ padding: '2px 4px', textAlign: 'right' }}>{stats.aiOther.calls}</td>
                       <td style={{ padding: '2px 4px', textAlign: 'right' }}>{fmtTokens(stats.aiOther.tokensIn + stats.aiOther.tokensOut)}</td>
+                      {hasCny ? <td style={{ padding: '2px 4px', textAlign: 'right' }}>{otherCny ? (Number(otherCny.cny) || 0).toFixed(2) : '—'}</td> : null}
+                    </tr>
+                  ) : null}
+                  {hasCny ? (
+                    <tr style={{ borderTop: '1px solid #E7E0D2', color: '#292524', fontWeight: 600 }}>
+                      <td style={{ padding: '2px 4px' }}>合计</td>
+                      <td style={{ padding: '2px 4px' }}>{stats.totalSpanText}</td>
+                      <td style={{ padding: '2px 4px', textAlign: 'right' }}>{usage.total.calls || 0}</td>
+                      <td style={{ padding: '2px 4px', textAlign: 'right' }}>{fmtTokens((usage.total.tokensIn || 0) + (usage.total.tokensOut || 0))}</td>
+                      <td style={{ padding: '2px 4px', textAlign: 'right' }}>¥{(Number(usage.total.cny) || 0).toFixed(2)}</td>
                     </tr>
                   ) : null}
                 </tbody>
               </table>
-              <div className="v2-hint" style={{ fontSize: 10, marginTop: 4, lineHeight: 1.6 }}>{stats.note}</div>
+              <div className="v2-hint" style={{ fontSize: 10, marginTop: 4, lineHeight: 1.6 }}>
+                {stats.note}{hasCny ? '；¥ 为按端点价目的预估值（与账户配额同一把尺），非火山引擎账单' : ''}
+              </div>
             </div>
           ) : null}
         </div>
-      ) : null}
+        );
+      })() : null}
 
       {(lib.stages || []).map((s) => (
         <div key={s.stage} style={{ marginBottom: 8, border: '1px solid #EDE8DC', borderRadius: 6, background: '#fff' }}>

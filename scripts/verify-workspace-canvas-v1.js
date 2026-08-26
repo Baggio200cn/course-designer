@@ -2001,6 +2001,11 @@ const fakeDb = {
           const cls38 = read('src/renderer/src/v2/CourseLibraryShelf.jsx');
           ok(cls38.includes('各环节耗时 · AI 用量') && cls38.includes('courseStageStatsV2') && cls38.includes('stats.note'),
           'F38：课程库面板展示各环节耗时+tokens 表（口径注明日历跨度/日志聚合，不装全量）');
+          // F38c（老师「预估消耗人民币也应该标注上」）
+          ok(cls38.includes('fetchUsageSummary') && cls38.includes('预估¥') && cls38.includes('非火山引擎账单'),
+          'F38c：¥ 列复用 usage.jsonl 计价唯一实现（estimateCost），并如实标注"预估值非账单"');
+          ok(cls38.includes("material: '备课'") && cls38.includes("ppt: '课件'") && cls38.includes('hasCny ?'),
+          'F38c：stage→usage 桶名映射齐 9 阶段；桌面版无账单时整列不显示（不装 0 元）');
         }
         // ── 三期 #7：Shift-left ──
         const blp7 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
