@@ -252,7 +252,29 @@ function httpGet(url) {
     //   非 Electron 环境 require('electron') 返回字符串，net=undefined → net.request 抛
     //   "Cannot read properties of undefined" 而不是友好提示。这里平静抛出可识别错误。
     if (!net || typeof net.request !== 'function') {
-      done(reject, Object.assign(new Error('当前运行环境不支持 net.request（非 Electron）'), { kind: 'electron-net-unavailable' }));
+      // 2026-08-27 F33b（老师实测链接抓取全超时的真根因）：Web 替身的 fakeNet 没有
+      //   request → 第 1/2 层抓取在服务器上**从未工作过**，所有 URL 被迫落入渲染层
+      //   （渲染层又慢又易超时）。用 Node 18+ 原生 fetch 兜底，同语义（UA/超时/限长）。
+      (async () => {
+        const ac = new AbortController();
+        const t = setTimeout(() => ac.abort(), HTTP_TIMEOUT_MS);
+        try {
+          const resp = await globalThis.fetch(url, {
+            redirect: 'follow', signal: ac.signal,
+            headers: {
+              'User-Agent': DEFAULT_USER_AGENT,
+              'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+              'Accept-Language': 'zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7',
+              'Cache-Control': 'no-cache',
+            },
+          });
+          if (resp.status !== 200) { done(reject, new Error(`HTTP ${resp.status}`)); return; }
+          const buf = Buffer.from(await resp.arrayBuffer());
+          done(resolve, buf.slice(0, HTTP_MAX_BYTES).toString('utf8'));
+        } catch (e) {
+          done(reject, e.name === 'AbortError' ? new Error(`请求超时（${HTTP_TIMEOUT_MS / 1000}秒）`) : e);
+        } finally { clearTimeout(t); }
+      })();
       return;
     }
 
