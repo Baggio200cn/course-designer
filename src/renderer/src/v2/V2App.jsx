@@ -4198,8 +4198,10 @@ export default function V2App() {
       //   预览（不带 dl=1 即 inline）。导出耗时后点击授权已过期，用 confirm 重新拿
       //   user activation 再 window.open，绕开浏览器弹窗拦截。
       if (format === 'html' && window.__YUKE_WEB__ && res.data?.filePath) {
-        if (window.confirm('HTML 互动版已生成（同时已下载留档）。\n\n现在在浏览器新标签里在线打开吗？')) {
-          try { window.open(window.__YUKE_WEB__.base + '/files?p=' + encodeURIComponent(res.data.filePath), '_blank', 'noopener'); } catch (_) { /* ignore */ }
+        // F28：在线打开的是「可编辑版」（/report-live）——反思/成效格直接点击填写，
+        //   左下角浮动保存按钮落库；静态文件仍归档课程库（zip 里也有）。
+        if (window.confirm('HTML 互动版已生成并存入课程库。\n\n现在在线打开吗？（打开后可直接点击「反思与改进」等空格填写，左下角保存）')) {
+          try { window.open(window.__YUKE_WEB__.base + '/report-live?notebookId=' + selectedNotebookId, '_blank', 'noopener'); } catch (_) { /* ignore */ }
         }
       }
       await loadNotebookContext(selectedNotebookId);

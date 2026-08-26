@@ -574,3 +574,9 @@
 - 修四点：①`resource:import` 支持显式 filePaths——Web 端浏览器多选（word/md/excel/pdf/ppt/xls/图片/音视频）→ `/api/upload` 流式上传 → 登记落库；②素材「打开」Web 分道 `/files` inline 预览；③Web 端「打开工作区」替换为「📦 下载课程库」（老师"拖服务器文件夹"设想的正确替代：zip 整包下载到本机）；④服务端 `GET /api/export/zip?rel=`——inside 校验多租户隔离，archiver（既有依赖，H8 合规）流式直出不落临时文件。
 - **H9 真实链路测试（管理员账号，测试素材已删）**：上传→登记→`/files` 在线打开 200→删除成功——四步全通；zip 下载 HTTP 200 且 PK 魔数合法（课程库 >21MB，测试 curl 180s 上限截断，浏览器下载不受限）；越权 `rel=../../` 403 拦截正确。
 - canvas 566 → **571**，主门禁全绿。
+
+## 2026-08-26 · F28 在线报告页可直接填写保存（老师连续两问的终解）
+- 老师：「在线的 html 页面，还是不能手动填写」——可编辑版靠 postMessage 交**父窗口**保存（应用内 iframe 场景），独立标签页没有父窗口 → 在线打开的页面填不了；且导出型通道自动推下载让老师以为"还是要下载才能看"。
+- 修四点：①新 IPC `v2:reportApplyEdits`（report.handlers.js，H2 合规）——按 data-field 路径写回报告 artifact，路径白名单 + `__proto__/constructor/prototype` 拦截防原型链注入（mock 干跑验证：合法字段写入、恶意路径拒收、无污染）；②server 新路由 `GET /report-live?notebookId=`——动态渲染 editable 版 + 注入独立页脚本（独立页 parent===window，postMessage 发回自身被收集 → 左下角浮动「💾 保存填写到课程库」→ POST applyEdits；未保存离开有 beforeunload 提醒）；③`v2:reportExportHtml` 从自动下载排除（在线打开型交付，Word/PDF/MD 不变）；④「HTML 互动版」Web 在线打开 /report-live。
+- 交互终态：点「HTML 互动版」→ 在线打开可编辑报告页 → 反思/成效格**直接点击填写** → 左下角保存落库 → 之后导 Word/PDF 都带上填写；静态归档文件仍写课程库（zip 包含）。
+- canvas 571 → **575**，主门禁全绿。

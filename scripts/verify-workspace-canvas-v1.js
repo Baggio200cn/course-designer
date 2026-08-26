@@ -1821,6 +1821,21 @@ const fakeDb = {
           ok(sv27.includes("'/api/export/zip'") && sv27.includes('inside(uroot, abs)') && sv27.includes("require('archiver')"),
           'F27④：服务端 zip 路由 inside 校验多租户隔离 + archiver（既有依赖）流式直出');
         }
+        // ── F28（2026-08-26 老师「在线的html页面还是不能手动填写」）──────────────────
+        // editable 版靠 postMessage 交父窗口保存——独立标签没有父窗口 → 在线打开填不了。
+        // /report-live 动态渲染可编辑版 + 注入独立页保存脚本 → v2:reportApplyEdits 落库。
+        {
+          const rh28 = read('src/main/ipc/v2/report.handlers.js');
+          ok(rh28.includes("'v2:reportApplyEdits'") && rh28.includes('__proto__|constructor|prototype'),
+          'F28①：reportApplyEdits 保存端（ipc 子文件，H2 合规）+ 字段路径白名单防原型链注入');
+          const sv28 = read('src/server/server.js');
+          ok(sv28.includes("'/report-live'") && sv28.includes('yk-report-edit') && sv28.includes('beforeunload'),
+          'F28②：/report-live 动态可编辑报告页——收集编辑+浮动保存+未保存离开提醒');
+          ok(sv28.includes('NO_AUTO_DL') && sv28.includes("channel === 'v2:reportExportHtml'"),
+          'F28③：HTML 互动版不再自动推下载（在线打开型交付；Word/PDF/MD 仍自动下载）');
+          ok(read('src/renderer/src/v2/V2App.jsx').includes("'/report-live?notebookId='"),
+          'F28④：「HTML 互动版」Web 在线打开的是可编辑版 /report-live，不再是只读静态文件');
+        }
         // ── 三期 #7：Shift-left ──
         const blp7 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
         ok(blp7.includes('postFix = null') && blp7.includes('genWithFix') && blp7.includes('toggleShiftLeft') && blp7.includes("localStorage.getItem(sfKey)") && blp7.includes('生成后 AI 先修一轮'), '三期#7：批量面板生成后自动 AI 先修一轮（可关、记住选择、失败不影响已生成）');

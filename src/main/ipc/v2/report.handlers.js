@@ -402,6 +402,49 @@ function register(ipcMain, getDeps) {
    *   用前端传来的 content（含未保存改动）优先，回退 DB；dossier 每次现算，保证矩阵/图谱是最新的。
    *   注意：只有这里才 editable=true；导出到磁盘的 HTML 永远是干净版。
    */
+  // 2026-08-26 F28：在线报告页（/report-live 独立标签）就地编辑的保存端。
+  //   edits = { "<data-field 路径>": { kind: 'text'|'list', value } }——与 editable 版
+  //   postMessage 的字段语义一致。路径白名单校验，list 存数组、text 存字符串。
+  ipcMain.handle('v2:reportApplyEdits', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const id = Number(payload.notebookId);
+      if (!Number.isFinite(id) || id <= 0) return { success: false, error: 'notebookId 无效' };
+      const edits = (payload.edits && typeof payload.edits === 'object') ? payload.edits : {};
+      const fields = Object.keys(edits);
+      if (!fields.length) return { success: false, error: '没有可保存的修改' };
+      const a = await pickReportArtifact(id);
+      if (!a) return { success: false, error: '尚未生成实施报告' };
+      const content = JSON.parse(JSON.stringify(a.content || {}));
+      const SAFE = /^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$/;
+      const BAD = /(^|\.)(__proto__|constructor|prototype)(\.|$)/;
+      let applied = 0;
+      for (const field of fields) {
+        if (!SAFE.test(field) || BAD.test(field)) continue;
+        const e = edits[field] || {};
+        const value = e.kind === 'list'
+          ? (Array.isArray(e.value) ? e.value.map((x) => String(x)) : [])
+          : String(e.value == null ? '' : e.value);
+        const parts = field.split('.');
+        let cur = content;
+        for (let i = 0; i < parts.length - 1; i += 1) {
+          if (typeof cur[parts[i]] !== 'object' || cur[parts[i]] === null) cur[parts[i]] = {};
+          cur = cur[parts[i]];
+        }
+        cur[parts[parts.length - 1]] = value;
+        applied += 1;
+      }
+      if (!applied) return { success: false, error: '字段路径均未通过校验' };
+      db.updateArtifact(a.id, { content, status: 'edited' });
+      console.log(`[v2:reportApplyEdits] 报告在线编辑保存：${applied} 个字段`);
+      return { success: true, data: { applied } };
+    } catch (e) {
+      console.error('[v2:reportApplyEdits]', e);
+      return { success: false, error: e.message };
+    }
+  });
+
   ipcMain.handle('v2:reportPreviewHtml', async (event, payload = {}) => {
     const { db } = getDeps();
     try {

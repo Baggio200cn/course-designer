@@ -377,11 +377,44 @@ async function handle(req, res) {
           return fn({ sender: { send(ch, payload) { shim.pushEvent(userCtx.userId, ch, payload); } } }, ...args);
         });
         const out = { __result: result === undefined ? null : result };
-        if (DOWNLOAD_CHANNEL.test(channel)) { const files = collectDownloadable(result, ctx.userPaths(userCtx.userId).root); if (files.length) out.__downloads = files.map((fp) => ({ path: fp, name: path.basename(fp), url: `${BASE}/files?p=${encodeURIComponent(fp)}&dl=1` })); }
+        // 2026-08-26 F28：HTML 互动版是「在线打开」型交付（/files inline + 课程库/zip 都有档），
+        //   自动推下载=老师以为“还是要下载才能看”——排除出自动下载；Word/PDF/MD 仍自动下。
+        const NO_AUTO_DL = channel === 'v2:reportExportHtml';
+        if (!NO_AUTO_DL && DOWNLOAD_CHANNEL.test(channel)) { const files = collectDownloadable(result, ctx.userPaths(userCtx.userId).root); if (files.length) out.__downloads = files.map((fp) => ({ path: fp, name: path.basename(fp), url: `${BASE}/files?p=${encodeURIComponent(fp)}&dl=1` })); }
         json(res, 200, out);
       } catch (e) {
         json(res, 200, { __error: String(e && e.message || e), __code: e && e.code || '' });
       }
+      return;
+    }
+    // 2026-08-26 F28：在线可编辑报告页——「HTML 互动版」在线打开的是它（可看+可填+
+    //   可存+可打印），不再是只读静态文件。动态渲染 editable 版 + 注入独立页保存脚本：
+    //   editable 版 blur 时 parent.postMessage（独立页 parent===window，消息发回自身），
+    //   注入脚本收集这些编辑 → 浮动「保存」按钮 → POST v2:reportApplyEdits 落库。
+    if (p === '/report-live') {
+      const nbId = Number(u.searchParams.get('notebookId'));
+      if (!Number.isFinite(nbId) || nbId <= 0) { json(res, 400, { __error: 'notebookId 无效' }); return; }
+      const rlHandler = shim.handlers.get('v2:reportPreviewHtml');
+      if (!rlHandler) { json(res, 501, { __error: '报告预览通道未注册' }); return; }
+      const rl = await ctx.runAs(userCtx, () => rlHandler({}, { notebookId: nbId, editable: true }));
+      if (!rl || !rl.success) { send(res, 200, '<!doctype html><meta charset="utf-8"><p style="font:15px system-ui;margin:40px">报告还没生成：' + String((rl && rl.error) || '') + '——回驭课「教学实施报告」阶段点「生成报告」。</p>', { 'Content-Type': 'text/html; charset=utf-8' }); return; }
+      const inject = '<script>(function(){' +
+        'if (window.parent !== window) return;' +
+        'var NB=' + nbId + ', BASE=' + JSON.stringify(BASE) + ', edits={}, saved=true;' +
+        'window.addEventListener("message",function(ev){var m=ev&&ev.data;if(!m||m.type!=="yk-report-edit"||!m.field)return;edits[m.field]={kind:m.kind==="list"?"list":"text",value:m.value};saved=false;bar();});' +
+        'var b=document.createElement("button");b.textContent="\ud83d\udcbe \u4fdd\u5b58\u586b\u5199\u5230\u8bfe\u7a0b\u5e93";' +
+        'b.style.cssText="position:fixed;left:16px;bottom:16px;z-index:999;padding:10px 18px;border:0;border-radius:999px;background:#0EA5E9;color:#fff;font:600 14px system-ui;cursor:pointer;box-shadow:0 6px 20px rgba(2,6,23,.3);display:none";' +
+        'function bar(){b.style.display=Object.keys(edits).length?"block":"none";}' +
+        'b.onclick=function(){b.disabled=true;b.textContent="\u4fdd\u5b58\u4e2d\u2026";' +
+        'fetch(BASE+"/api/ipc/v2%3AreportApplyEdits",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({args:[{notebookId:NB,edits:edits}]})})' +
+        '.then(function(r){return r.json();}).then(function(j){var ok=j&&j.__result&&j.__result.success;' +
+        'b.disabled=false;if(ok){edits={};saved=true;b.textContent="\u2705 \u5df2\u4fdd\u5b58";setTimeout(function(){b.textContent="\ud83d\udcbe \u4fdd\u5b58\u586b\u5199\u5230\u8bfe\u7a0b\u5e93";bar();},1600);}' +
+        'else{b.textContent="\u274c \u4fdd\u5b58\u5931\u8d25\uff0c\u91cd\u8bd5";alert("\u4fdd\u5b58\u5931\u8d25\uff1a"+((j&&j.__result&&j.__result.error)||(j&&j.__error)||"\u672a\u77e5"));}})' +
+        '.catch(function(e){b.disabled=false;b.textContent="\u274c \u4fdd\u5b58\u5931\u8d25\uff0c\u91cd\u8bd5";alert("\u7f51\u7edc\u9519\u8bef\uff1a"+e.message);});};' +
+        'window.addEventListener("beforeunload",function(ev){if(!saved){ev.preventDefault();ev.returnValue="";}});' +
+        'function mount(){if(document.body)document.body.appendChild(b);else setTimeout(mount,200);}mount();' +
+        '})();</script>';
+      send(res, 200, String(rl.data.html || '').replace('</body>', inject + '</body>'), { 'Content-Type': 'text/html; charset=utf-8' });
       return;
     }
     // 2026-08-26 F27（台账 F6 兑现）：目录整包 zip 下载——老师"全部生成完成后在哪下载
