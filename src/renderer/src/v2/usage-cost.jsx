@@ -26,9 +26,98 @@ export async function fetchUsageSummary(notebookId) {
 
 const fmtW = (n) => (Number(n) >= 10000 ? (n / 10000).toFixed(1) + '万' : String(Math.round(n) || 0));
 
-/** 课程头部小徽章：本课程累计花费 + 账户余额（点批量后自动刷新） */
+/**
+ * StageStatsTable — 各环节耗时 + AI 用量表（F38/F40 唯一实现）。
+ * 课程库面板（阶段01右栏）与 💰 徽章浮层共用。
+ * stats 来自 v2:courseStageStats（耗时/调用/tokens）；usage 来自 /api/usage/summary（¥，仅 Web）。
+ */
+export function StageStatsTable({ stats, usage }) {
+  if (!stats) return null;
+  // stage id → usage.jsonl 聚合桶名（server stageOfUsage 的中文键）
+  const USAGE_KEY = { material: '备课', schedule: '进度表', design: '教学设计', ppt: '课件', lecture: '讲稿', quiz: '测验', homework: '作业', video: '微课', report: '报告' };
+  const hasCny = !!(usage && usage.total);
+  const cnyOf = (stage) => { const v = usage?.byStage?.[USAGE_KEY[stage]]; return v ? Number(v.cny) || 0 : 0; };
+  const imgCny = usage?.byStage?.['配图'];
+  const otherCny = usage?.byStage?.['其他'];
+  const th = { padding: '2px 4px' };
+  const thR = { padding: '2px 4px', textAlign: 'right' };
+  return (
+    <div>
+      <table style={{ width: '100%', fontSize: 11, borderCollapse: 'collapse' }}>
+        <thead>
+          <tr style={{ color: '#78716C', textAlign: 'left' }}>
+            <th style={th}>环节</th><th style={th}>耗时</th>
+            <th style={thR}>AI调用</th><th style={thR}>tokens</th>
+            {hasCny ? <th style={thR}>预估¥</th> : null}
+          </tr>
+        </thead>
+        <tbody>
+          {(stats.stages || []).filter((s) => s.count > 0 || (s.ai && s.ai.calls > 0)).map((s) => (
+            <tr key={s.stage} style={{ borderTop: '1px solid #F5F1E8', color: '#44403C' }}>
+              <td style={th}>{s.done ? '✓ ' : ''}{s.title}</td>
+              <td style={th}>{s.spanText}</td>
+              <td style={thR}>{s.ai?.calls || 0}{s.ai?.fails ? <span style={{ color: '#DC2626' }}>（败{s.ai.fails}）</span> : ''}</td>
+              <td style={thR}>{fmtW((s.ai?.tokensIn || 0) + (s.ai?.tokensOut || 0))}</td>
+              {hasCny ? <td style={thR}>{cnyOf(s.stage).toFixed(2)}</td> : null}
+            </tr>
+          ))}
+          {hasCny && imgCny && imgCny.calls ? (
+            <tr style={{ borderTop: '1px solid #F5F1E8', color: '#78716C' }}>
+              <td style={th}>课件配图（生图）</td><td style={th}>—</td>
+              <td style={thR}>{imgCny.calls}</td><td style={thR}>—</td>
+              <td style={thR}>{(Number(imgCny.cny) || 0).toFixed(2)}</td>
+            </tr>
+          ) : null}
+          {stats.aiOther && stats.aiOther.calls ? (
+            <tr style={{ borderTop: '1px solid #F5F1E8', color: '#78716C' }}>
+              <td style={th}>其他调用</td><td style={th}>—</td>
+              <td style={thR}>{stats.aiOther.calls}</td>
+              <td style={thR}>{fmtW(stats.aiOther.tokensIn + stats.aiOther.tokensOut)}</td>
+              {hasCny ? <td style={thR}>{otherCny ? (Number(otherCny.cny) || 0).toFixed(2) : '—'}</td> : null}
+            </tr>
+          ) : null}
+          {hasCny ? (
+            <tr style={{ borderTop: '1px solid #E7E0D2', color: '#292524', fontWeight: 600 }}>
+              <td style={th}>合计</td><td style={th}>{stats.totalSpanText}</td>
+              <td style={thR}>{usage.total.calls || 0}</td>
+              <td style={thR}>{fmtW((usage.total.tokensIn || 0) + (usage.total.tokensOut || 0))}</td>
+              <td style={thR}>¥{(Number(usage.total.cny) || 0).toFixed(2)}</td>
+            </tr>
+          ) : null}
+        </tbody>
+      </table>
+      <div className="v2-hint" style={{ fontSize: 10, marginTop: 4, lineHeight: 1.6 }}>
+        {stats.note}{hasCny ? '；¥ 为按端点价目的预估值（与账户配额同一把尺），非火山引擎账单' : ''}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 课程头部徽章（F40 升级为实时统计入口）：
+ *   - 徽章常显：¥ + tokens（老师「没有看到实时 tokens」）
+ *   - 点击展开浮层：各环节耗时/调用/tokens/预估¥ 全表，**每次点开现拉最新数据**
+ *   - 记账本身是实时的（每次 AI 调用服务端立即写 usage.jsonl）；此前徽章只在
+ *     页面加载/批量完成后刷新——现在点开即最新，另保留 yuke:cost-updated 监听
+ */
 export function CourseCostChip({ notebookId }) {
   const [s, setS] = useState(null);
+  const [open, setOpen] = useState(false);
+  const [stats, setStats] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const loadAll = async () => {
+    if (!notebookId) return;
+    setLoading(true);
+    try {
+      const [u, r] = await Promise.all([
+        fetchUsageSummary(notebookId),
+        (typeof window !== 'undefined' && window.electronAPI?.courseStageStatsV2)
+          ? window.electronAPI.courseStageStatsV2({ notebookId }) : Promise.resolve(null),
+      ]);
+      setS(u);
+      if (r?.success) setStats(r.data);
+    } finally { setLoading(false); }
+  };
   useEffect(() => {
     if (!IS_WEB || !notebookId) { setS(null); return undefined; }
     let alive = true;
@@ -39,14 +128,33 @@ export function CourseCostChip({ notebookId }) {
     return () => { alive = false; window.removeEventListener('yuke:cost-updated', h); };
   }, [notebookId]);
   if (!IS_WEB || !s || !s.total || !s.total.calls) return null;
-  const stages = Object.entries(s.byStage || {}).map(([k, v]) => `${k} ¥${v.cny.toFixed(2)}`).join(' · ');
   return (
-    <span
-      className="v2-chip"
-      title={`本课程 AI 用量：${s.total.calls} 次调用 · tokens ${fmtW(s.total.tokensIn)}/${fmtW(s.total.tokensOut)}\n${stages}\n${s.quota && s.quota.unlimited ? '管理员账号 · 不限额（用量照常统计）' : `账户余额 ¥${s.quota && s.quota.remaining != null ? s.quota.remaining.toFixed(2) : '?'}`}`}
-      style={{ cursor: 'help' }}
-    >
-      💰 本课程 ¥{s.total.cny.toFixed(2)}{s.quota && s.quota.unlimited ? ' · 不限额' : (s.quota && s.quota.remaining != null ? ` · 余 ¥${s.quota.remaining.toFixed(1)}` : '')}
+    <span style={{ position: 'relative', display: 'inline-block' }}>
+      <span
+        className="v2-chip"
+        onClick={() => { const next = !open; setOpen(next); if (next) loadAll(); }}
+        title="点击查看各环节耗时 · AI 调用 · tokens · 预估费用（点开即拉取最新）"
+        style={{ cursor: 'pointer' }}
+      >
+        💰 本课程 ¥{s.total.cny.toFixed(2)} · {fmtW((s.total.tokensIn || 0) + (s.total.tokensOut || 0))} tokens
+        {s.quota && s.quota.unlimited ? ' · 不限额' : (s.quota && s.quota.remaining != null ? ` · 余 ¥${s.quota.remaining.toFixed(1)}` : '')}
+        {' '}{open ? '▲' : '▼'}
+      </span>
+      {open ? (
+        <div style={{
+          position: 'absolute', top: 'calc(100% + 6px)', right: 0, zIndex: 60,
+          width: 380, maxWidth: '90vw', padding: '10px 12px',
+          background: '#fff', border: '1px solid #E7E0D2', borderRadius: 8,
+          boxShadow: '0 8px 24px rgba(0,0,0,.12)',
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', marginBottom: 6 }}>
+            <strong style={{ fontSize: 12, color: '#57534E', flex: 1 }}>📊 各环节耗时 · AI 用量（实时）</strong>
+            <button className="yk-mini-btn" onClick={loadAll} title="重新拉取">{loading ? '⏳' : '🔄'}</button>
+            <button className="yk-mini-btn" onClick={() => setOpen(false)} title="收起">✕</button>
+          </div>
+          {stats ? <StageStatsTable stats={stats} usage={s} /> : <div className="v2-hint" style={{ fontSize: 11 }}>{loading ? '⏳ 正在拉取…' : '暂无统计数据'}</div>}
+        </div>
+      ) : null}
     </span>
   );
 }

@@ -1999,13 +1999,22 @@ const fakeDb = {
             && read('src/preload/index.js').includes('courseStageStatsV2'),
           'F38：v2:courseStageStats 端点（耗时+AI用量合并）+ preload 桥（api-bridge 自动带到 Web）');
           const cls38 = read('src/renderer/src/v2/CourseLibraryShelf.jsx');
-          ok(cls38.includes('各环节耗时 · AI 用量') && cls38.includes('courseStageStatsV2') && cls38.includes('stats.note'),
+          // F40 后口径说明（stats.note）随表格移入 StageStatsTable（usage-cost.jsx）
+          ok(cls38.includes('各环节耗时 · AI 用量') && cls38.includes('courseStageStatsV2')
+            && read('src/renderer/src/v2/usage-cost.jsx').includes('stats.note'),
           'F38：课程库面板展示各环节耗时+tokens 表（口径注明日历跨度/日志聚合，不装全量）');
-          // F38c（老师「预估消耗人民币也应该标注上」）
-          ok(cls38.includes('fetchUsageSummary') && cls38.includes('预估¥') && cls38.includes('非火山引擎账单'),
+          // F38c（老师「预估消耗人民币也应该标注上」）+ F40（表格抽到 usage-cost 唯一实现）
+          const uc40 = read('src/renderer/src/v2/usage-cost.jsx');
+          ok(uc40.includes('预估¥') && uc40.includes('非火山引擎账单') && cls38.includes('fetchUsageSummary'),
           'F38c：¥ 列复用 usage.jsonl 计价唯一实现（estimateCost），并如实标注"预估值非账单"');
-          ok(cls38.includes("material: '备课'") && cls38.includes("ppt: '课件'") && cls38.includes('hasCny ?'),
+          ok(uc40.includes("material: '备课'") && uc40.includes("ppt: '课件'") && uc40.includes('hasCny ?'),
           'F38c：stage→usage 桶名映射齐 9 阶段；桌面版无账单时整列不显示（不装 0 元）');
+          // F40（老师「每个环节耗时在哪显示/没看到实时tokens」）：统计入口全局化
+          ok(uc40.includes('export function StageStatsTable') && cls38.includes('<StageStatsTable')
+            && uc40.includes('<StageStatsTable'),
+          'F40：统计表 StageStatsTable 唯一实现——课程库面板与 💰 徽章浮层共用');
+          ok(uc40.includes('if (next) loadAll()') && uc40.includes('courseStageStatsV2') && uc40.includes('tokens'),
+          'F40：💰 徽章常显实时 tokens、点击展开浮层且每次点开现拉最新（不吃旧缓存）');
         }
         // ── F39（老师实测三条：确认后跳走 / 编辑区无保存 / JSON 入口）──────────
         {

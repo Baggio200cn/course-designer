@@ -11,7 +11,7 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { parseBase64ToText, autoClassify } from './file-ingest';
-import { fetchUsageSummary } from './usage-cost';   // F38c 预估¥（计价唯一实现在服务端 estimateCost）
+import { fetchUsageSummary, StageStatsTable } from './usage-cost';   // F38c/F40 统计表唯一实现
 
 function fmtSize(n) {
   if (!Number.isFinite(n)) return '';
@@ -122,18 +122,9 @@ export default function CourseLibraryShelf({ api, selectedNotebookId, dragging, 
         }}>{tip}</div>
       ) : null}
 
-      {/* F38：各环节耗时 + AI 用量（点开看，默认收起不占地）；F38c 加预估¥ */}
-      {stats ? (() => {
-        // stage id → usage.jsonl 聚合桶名（server stageOfUsage 的中文键）
-        const USAGE_KEY = { material: '备课', schedule: '进度表', design: '教学设计', ppt: '课件', lecture: '讲稿', quiz: '测验', homework: '作业', video: '微课', report: '报告' };
-        const hasCny = !!(usage && usage.total);
-        const cnyOf = (stage) => {
-          const v = usage?.byStage?.[USAGE_KEY[stage]];
-          return v ? Number(v.cny) || 0 : 0;
-        };
-        const imgCny = usage?.byStage?.['配图'];
-        const otherCny = usage?.byStage?.['其他'];
-        return (
+      {/* F38：各环节耗时 + AI 用量（点开看，默认收起不占地）；F40 表格抽到 StageStatsTable
+          与 💰 徽章浮层共用唯一实现 */}
+      {stats ? (
         <div style={{ marginBottom: 8, border: '1px solid #E7E0D2', borderRadius: 6, background: '#fff' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 8px', cursor: 'pointer' }}
             onClick={() => setStatsOpen((v) => !v)}>
@@ -142,71 +133,17 @@ export default function CourseLibraryShelf({ api, selectedNotebookId, dragging, 
             </span>
             <span className="v2-hint" style={{ fontSize: 11 }}>
               总跨度 {stats.totalSpanText} · {fmtTokens((stats.aiTotal?.tokensIn || 0) + (stats.aiTotal?.tokensOut || 0))} tokens
-              {hasCny ? ` · 约 ¥${(Number(usage.total.cny) || 0).toFixed(2)}` : ''}
+              {usage && usage.total ? ` · 约 ¥${(Number(usage.total.cny) || 0).toFixed(2)}` : ''}
             </span>
             <span style={{ fontSize: 11, color: '#A8A29E' }}>{statsOpen ? '▲' : '▼'}</span>
           </div>
           {statsOpen ? (
             <div style={{ padding: '2px 8px 6px' }}>
-              <table style={{ width: '100%', fontSize: 11, borderCollapse: 'collapse' }}>
-                <thead>
-                  <tr style={{ color: '#78716C', textAlign: 'left' }}>
-                    <th style={{ padding: '2px 4px' }}>环节</th>
-                    <th style={{ padding: '2px 4px' }}>耗时</th>
-                    <th style={{ padding: '2px 4px', textAlign: 'right' }}>AI调用</th>
-                    <th style={{ padding: '2px 4px', textAlign: 'right' }}>tokens</th>
-                    {hasCny ? <th style={{ padding: '2px 4px', textAlign: 'right' }}>预估¥</th> : null}
-                  </tr>
-                </thead>
-                <tbody>
-                  {(stats.stages || []).filter((s) => s.count > 0 || (s.ai && s.ai.calls > 0)).map((s) => (
-                    <tr key={s.stage} style={{ borderTop: '1px solid #F5F1E8', color: '#44403C' }}>
-                      <td style={{ padding: '2px 4px' }}>{s.done ? '✓ ' : ''}{s.title}</td>
-                      <td style={{ padding: '2px 4px' }}>{s.spanText}</td>
-                      <td style={{ padding: '2px 4px', textAlign: 'right' }}>
-                        {s.ai?.calls || 0}{s.ai?.fails ? <span style={{ color: '#DC2626' }}>（败{s.ai.fails}）</span> : ''}
-                      </td>
-                      <td style={{ padding: '2px 4px', textAlign: 'right' }}>{fmtTokens((s.ai?.tokensIn || 0) + (s.ai?.tokensOut || 0))}</td>
-                      {hasCny ? <td style={{ padding: '2px 4px', textAlign: 'right' }}>{cnyOf(s.stage).toFixed(2)}</td> : null}
-                    </tr>
-                  ))}
-                  {hasCny && imgCny && imgCny.calls ? (
-                    <tr style={{ borderTop: '1px solid #F5F1E8', color: '#78716C' }}>
-                      <td style={{ padding: '2px 4px' }}>课件配图（生图）</td>
-                      <td style={{ padding: '2px 4px' }}>—</td>
-                      <td style={{ padding: '2px 4px', textAlign: 'right' }}>{imgCny.calls}</td>
-                      <td style={{ padding: '2px 4px', textAlign: 'right' }}>—</td>
-                      <td style={{ padding: '2px 4px', textAlign: 'right' }}>{(Number(imgCny.cny) || 0).toFixed(2)}</td>
-                    </tr>
-                  ) : null}
-                  {stats.aiOther && stats.aiOther.calls ? (
-                    <tr style={{ borderTop: '1px solid #F5F1E8', color: '#78716C' }}>
-                      <td style={{ padding: '2px 4px' }}>其他调用</td>
-                      <td style={{ padding: '2px 4px' }}>—</td>
-                      <td style={{ padding: '2px 4px', textAlign: 'right' }}>{stats.aiOther.calls}</td>
-                      <td style={{ padding: '2px 4px', textAlign: 'right' }}>{fmtTokens(stats.aiOther.tokensIn + stats.aiOther.tokensOut)}</td>
-                      {hasCny ? <td style={{ padding: '2px 4px', textAlign: 'right' }}>{otherCny ? (Number(otherCny.cny) || 0).toFixed(2) : '—'}</td> : null}
-                    </tr>
-                  ) : null}
-                  {hasCny ? (
-                    <tr style={{ borderTop: '1px solid #E7E0D2', color: '#292524', fontWeight: 600 }}>
-                      <td style={{ padding: '2px 4px' }}>合计</td>
-                      <td style={{ padding: '2px 4px' }}>{stats.totalSpanText}</td>
-                      <td style={{ padding: '2px 4px', textAlign: 'right' }}>{usage.total.calls || 0}</td>
-                      <td style={{ padding: '2px 4px', textAlign: 'right' }}>{fmtTokens((usage.total.tokensIn || 0) + (usage.total.tokensOut || 0))}</td>
-                      <td style={{ padding: '2px 4px', textAlign: 'right' }}>¥{(Number(usage.total.cny) || 0).toFixed(2)}</td>
-                    </tr>
-                  ) : null}
-                </tbody>
-              </table>
-              <div className="v2-hint" style={{ fontSize: 10, marginTop: 4, lineHeight: 1.6 }}>
-                {stats.note}{hasCny ? '；¥ 为按端点价目的预估值（与账户配额同一把尺），非火山引擎账单' : ''}
-              </div>
+              <StageStatsTable stats={stats} usage={usage} />
             </div>
           ) : null}
         </div>
-        );
-      })() : null}
+      ) : null}
 
       {(lib.stages || []).map((s) => (
         <div key={s.stage} style={{ marginBottom: 8, border: '1px solid #EDE8DC', borderRadius: 6, background: '#fff' }}>
