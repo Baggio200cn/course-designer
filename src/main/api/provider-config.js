@@ -70,6 +70,15 @@ function resolveProviderConfig({ payload = {}, db, purpose }) {
   if (purpose === 'lecture_formal') {
     tryKey('db.ark_endpoint_lecture_formal', db?.getApiKey?.('ark_endpoint_lecture_formal'));
   }
+  // 2026-08-27 B8（审计🟡①）：能力位路由基础设施——purpose 泛化为通用配置键
+  //   ark_endpoint_purpose_<purpose>（如 _judge / _review / _quiz）。**默认不配置任何
+  //   此类 key 时行为与从前完全一致**（不切模型，H15 不触发）。
+  //   ⚠ H15 纪律：老师一旦为某能力位配置了独立端点＝更换端点——发版前必须全卷重考
+  //     （10 道 eval 三数不劣化）+ L3 校准集重跑通过；评审位另防"仪器换了没人校准"。
+  //   调用方接入方式：createAiClient 时传 purpose（现有 lecture_formal 即先例），逐步接入。
+  if (purpose && purpose !== 'lecture_formal') {
+    tryKey(`db.ark_endpoint_purpose_${purpose}`, db?.getApiKey?.(`ark_endpoint_purpose_${purpose}`));
+  }
   tryKey('db.ark_endpoint_text', db?.getApiKey?.('ark_endpoint_text'));
   if (model === 'doubao_text') tryKey('db.ark_endpoint_doubao_text', db?.getApiKey?.('ark_endpoint_doubao_text'));
   if (model === 'deepseek') tryKey('db.ark_endpoint_text_deepseek', db?.getApiKey?.('ark_endpoint_text_deepseek'));

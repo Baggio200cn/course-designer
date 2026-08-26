@@ -1921,6 +1921,35 @@ const fakeDb = {
           ok(wxs4.includes('injectionSuspect = true') && wxs4.includes('这些语句不会被执行') && wxs4.includes('_extractFromUrlInner'),
           'B4：extractFromUrl 单点包装——命中不删原文只插警示行+打标（资料保真+模型明示）');
         }
+        // ── B6（审计🟡⑦：端点故障告警通道）────────────────────────────────────
+        {
+          const ru6 = require('../src/main/api/request-utils');
+          ok(typeof ru6.getAiHealth === 'function' && ru6.getAiHealth().text.consecFails === 0,
+          'B6：getAiHealth 暴露连续失败/degraded 状态（单一咽喉计数，成功即恢复）');
+          ok(read('src/main/api/request-utils.js').includes('consecFails >= 3') && read('src/server/server.js').includes('aiHealth:'),
+          'B6：≥3 连续失败标 degraded 打告警日志 + /healthz 暴露（不自动换端点，H15）');
+        }
+        // ── B7（审计🟡②：素材 hash 与更新失效提示）────────────────────────────
+        {
+          const fi7 = read('src/renderer/src/v2/file-ingest.js');
+          ok(fi7.includes('function contentHashOf') && fi7.includes('contentHash: contentHashOf(text)'),
+          'B7：素材入库带 contentHash（FNV-1a 确定性指纹，零依赖）');
+          const ms7 = read('src/renderer/src/v2/MaterialStage.jsx');
+          ok(ms7.includes('m.contentHash || m.chars') && ms7.includes('不会自动更新'),
+          'B7：同名同hash跳过/同名异hash替换新版并明示"旧版产物不会自动更新"（失效不静默）');
+        }
+        // ── B8（审计🟡①：能力位路由基础设施，不切默认模型）─────────────────────
+        {
+          const { resolveProviderConfig } = require('../src/main/api/provider-config');
+          const db8 = { getApiKey: (k) => ({ ark_endpoint_text: 'ep-t', ark_endpoint_purpose_judge: 'ep-j', ark: 'k' }[k] || '') };
+          const r1 = resolveProviderConfig({ payload: {}, db: db8, purpose: 'judge' });
+          const r2 = resolveProviderConfig({ payload: {}, db: db8, purpose: 'quiz' });
+          const r3 = resolveProviderConfig({ payload: {}, db: db8 });
+          ok(r1.endpointId === 'ep-j' && r2.endpointId === 'ep-t' && r3.endpointId === 'ep-t',
+          'B8行为：purpose 能力位路由命中专用端点；未配置/无 purpose 时回退默认（行为不变，H15 不触发）');
+          ok(read('src/main/api/provider-config.js').includes('发版前必须全卷重考'),
+          'B8：H15 纪律写进路由代码注释（配置能力位端点＝换端点＝须重考）');
+        }
         // ── 三期 #7：Shift-left ──
         const blp7 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
         ok(blp7.includes('postFix = null') && blp7.includes('genWithFix') && blp7.includes('toggleShiftLeft') && blp7.includes("localStorage.getItem(sfKey)") && blp7.includes('生成后 AI 先修一轮'), '三期#7：批量面板生成后自动 AI 先修一轮（可关、记住选择、失败不影响已生成）');

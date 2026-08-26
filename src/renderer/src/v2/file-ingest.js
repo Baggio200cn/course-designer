@@ -19,6 +19,15 @@
 //   不知道哪些素材是旧解析器读的，解析器就永远不敢升级。改动任何解析逻辑时 +1 此号。
 const PARSER_VERSION = '2026-08-10.1';
 
+// 2026-08-27 B7（审计🟡②）：素材内容指纹——FNV-1a 32 位（确定性、零依赖、够去重语义）。
+//   同名同 hash=同一份；同名异 hash=老师更新了材料 → 明示下游产物基于旧版。
+function contentHashOf(text) {
+  let h = 0x811c9dc5;
+  const t = String(text || '');
+  for (let i = 0; i < t.length; i += 1) { h ^= t.charCodeAt(i); h = (h * 0x01000193) >>> 0; }
+  return ('0000000' + h.toString(16)).slice(-8);
+}
+
 const TEXT_EXT = ['txt', 'md', 'csv', 'json', 'html', 'htm', 'xml', 'log'];
 const MARKUP_EXT = ['html', 'htm', 'xml'];
 const IMG_EXT = ['png', 'jpg', 'jpeg', 'webp'];
@@ -263,6 +272,7 @@ async function ingestFiles(files, api, { maxChars = 60000, onProgress } = {}) {
       // C12 血缘：原始文件磁盘路径（Electron File 自带）——解析器升级后可批量翻新存量素材
       sourcePath: String(file.path || ''),
       parserVersion: PARSER_VERSION,
+      contentHash: contentHashOf(text),   // B7：内容指纹
       kind: cls.kind,
       tags: cls.tags,
       autoTagged: cls.auto,
@@ -278,3 +288,5 @@ export {
   readFileToText, parseBase64ToText, expandDataTransfer, ingestFiles,
   autoClassify, stripMarkup, SUPPORT_HINT, TEXT_EXT, IMG_EXT,
 };
+
+export { contentHashOf };

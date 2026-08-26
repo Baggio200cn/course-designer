@@ -30,3 +30,12 @@
   `curl.exe --% -sk -b yk.txt -X POST https://115.190.155.2/yuke/api/admin/invite -H "Content-Type: application/json" -d "{\"code\":\"YK-NIGHTLY\",\"name\":\"夜跑合成考生\",\"quotaCNY\":100}"`
   （同码覆盖即重新启用；恢复后核对 GET /api/admin/invites 里 disabled=false 且用量未被清零）
 - 待办：给 nightly 加正经的暂停开关（flag 文件 + admin 端点），摆脱"停账号"这种旁路。
+
+## 5-勘误（2026-08-27 03:35）：停账号拦夜跑——失败，已证伪
+- 第 5 节的暂停手段无效：nightly-report.js:55 自愈逻辑把 disabled 码当"不存在"，03:30 当场重建启用态新码照常跑完。
+- **当前真实状态：夜跑没有暂停**，YK-NIGHTLY 已被重建为启用态（用量连续，累计 ¥0.08/100）。
+- 8-27 晨报（morning-2026-08-26，03:31 版）：burst 未复现（单晚，关闭观察）；🔴 来自新考题 C1-b
+  `Notebook not found` 0.0s——疑似引擎侧 notebook 未从 C1-a 传递，确定性味道，待考卷线程修。
+- ⚠️ 该定时跑同名覆盖了手动首验晨报，首验 burst 证据仅存本笔记第 4 节。
+- 明晚前的暂停正解：(A) 火山引擎控制台网页终端 `systemctl disable --now yuke-nightly.timer`；
+  (B) 推荐——考卷线程给 nightly 加暂停 flag + admin pause/resume 端点，与 C1-b 修复同一次发版。

@@ -214,13 +214,27 @@ export default function MaterialStage({
       const { added, failed } = await ingestFiles(files, api, {
         onProgress: ({ index, total, name }) => setIngestTip(`正在读取 ${index + 1}/${total}：${name}`),
       });
-      const seen = new Set(materials.map((m) => `${m.fileName}|${m.chars}`));
-      const fresh = added.filter((x) => !seen.has(`${x.fileName}|${x.chars}`));
-      const dupN = added.length - fresh.length;
-      if (fresh.length) await persistMaterials([...materials, ...fresh]);
+      // 2026-08-27 B7：去重升级 hash 语义——同名同 hash 跳过；同名异 hash=老师更新了
+      //   材料 → 用新版替换池中旧版，并明示"此前基于旧版生成的产物不会自动更新"
+      const hashKey = (m) => `${m.fileName}|${m.contentHash || m.chars}`;
+      const seen = new Set(materials.map(hashKey));
+      const byName = new Map(materials.map((m) => [m.fileName, m]));
+      const fresh = []; const updated = [];
+      for (const x of added) {
+        if (seen.has(hashKey(x))) continue;                       // 完全相同 → 跳过
+        if (byName.has(x.fileName)) updated.push(x); else fresh.push(x);   // 同名内容变了 → 更新
+      }
+      const dupN = added.length - fresh.length - updated.length;
+      if (fresh.length || updated.length) {
+        const updNames = new Set(updated.map((x) => x.fileName));
+        const next = materials.filter((m) => !updNames.has(m.fileName)).concat(fresh, updated);
+        await persistMaterials(next);
+      }
       const autoN = fresh.filter((x) => x.autoTagged).length;
       const lines = [];
       if (fresh.length) lines.push(`✅ 已放入素材池 ${fresh.length} 份（其中 ${autoN} 份已自动打好用途标签，可点击调整）`);
+      if (updated.length) lines.push(`🔄 ${updated.length} 份同名素材内容有变化，已替换为新版：${updated.map((x) => x.fileName).slice(0, 3).join('、')}${updated.length > 3 ? ' …' : ''}`);
+      if (updated.length) lines.push('   ⚠ 此前基于旧版素材生成的产物不会自动更新——需要的话到对应环节重新生成');
       if (dupN) lines.push(`○ ${dupN} 份和池里已有的内容相同，跳过`);
       if (skippedImages.length) {
         // 拍板过的方案A（图片）：文件夹批量不做 OCR，列出名单，需要哪张单独拖那张
