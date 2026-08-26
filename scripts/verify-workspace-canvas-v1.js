@@ -494,7 +494,8 @@ console.log('B21. md 骨架识别');
 console.log('B22. 止血杂项');
 {
   const p22 = read('src/renderer/src/v2/PptStage.jsx');
-  ok(/但没有标/.test(p22) && /回「⓪ 备课空间」给对应素材勾上用途标签/.test(p22),
+  // F46（2026-08-27）：指引文案升级为"指到按钮"（素材池→文件名下方用途小圆钮）
+  ok(/但没有标/.test(p22) && /回「⓪ 备课空间」→「🧺 素材池」/.test(p22),
     'C6 池内素材空态给指引（不再静默消失）');
   // 2026-08-10 老师二次拍板「页面很乱，本阶段质量检查有存在的必要吗」：C7 面板整体删除，
   //   仅保留"需处理"红条（阻断项会拦导出必须亮出来）。断言随行为升级，不是回退。
@@ -2058,6 +2059,13 @@ const fakeDb = {
           const spp45 = read('src/renderer/src/v2/SchoolPresetPicker.jsx');
           ok(spp45.includes('setEditing({ ...p })') && spp45.includes('编辑学校预设'),
           'F45：预设卡就地 ✏ 编辑入口（带 id 走后端 update，改名/改换算规则）');
+        }
+        // ── F46（老师：回备课空间找不到改标签的地方——指路要指到按钮）───────────
+        {
+          ok(read('src/renderer/src/v2/PptStage.jsx').includes('文件名下方'),
+          'F46：PPT 空态提示写明标签按钮的具体位置（素材池→文件名下方「用途」小圆钮）');
+          ok(read('src/renderer/src/v2/MaterialStage.jsx').includes('用途（点选可改）'),
+          'F46：素材池标签行加大明示"点选可改"（11px 灰字太隐蔽是根因）');
         }
         // ── F39（老师实测三条：确认后跳走 / 编辑区无保存 / JSON 入口）──────────
         {

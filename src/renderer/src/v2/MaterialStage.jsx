@@ -610,8 +610,10 @@ export default function MaterialStage({
                   {/* 用途标签：决定后面哪几个环节会检索这份素材。可多选。
                       没勾的会按 kind / 文件名自动推导；推不出就留空并列进"待补标"——
                       宁可让老师补，也不乱标（乱标会把无关素材注进讲稿，违反可溯源） */}
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4, paddingLeft: 2 }}>
-                    <span style={{ fontSize: 11, color: '#94A3B8' }}>用途：</span>
+                  {/* F46（2026-08-27 老师「看不到修改的地方」）：11px 灰字太隐蔽——加大加粗，
+                      前缀明示"点选可改" */}
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 5, paddingLeft: 2, alignItems: 'center' }}>
+                    <span style={{ fontSize: 12, color: '#475569', fontWeight: 600 }}>🏷 用途（点选可改）：</span>
                     {PURPOSE_TAGS.map((t) => {
                       const on = Array.isArray(m.tags) && m.tags.includes(t.key);
                       return (
@@ -622,7 +624,7 @@ export default function MaterialStage({
                             persistMaterials(materials.map((x) => (x.id === m.id ? { ...x, tags: next } : x)));
                           }}
                           style={{
-                            fontSize: 11, padding: '2px 8px', borderRadius: 10, cursor: 'pointer',
+                            fontSize: 12, padding: '3px 10px', borderRadius: 10, cursor: 'pointer',
                             border: on ? '1px solid #2563EB' : '1px solid #CBD5E1',
                             background: on ? '#DBEAFE' : 'transparent',
                             color: on ? '#1E40AF' : '#64748B',

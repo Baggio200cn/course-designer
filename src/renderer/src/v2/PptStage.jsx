@@ -2415,8 +2415,11 @@ export default function PptStage({
             return (
               <div style={{ margin: '0 0 10px', border: '1px dashed #CBD5E1', background: '#F8FAFC', borderRadius: 8, padding: '8px 12px', fontSize: 12.5, color: '#64748B' }}>
                 📦 备课空间有 {poolMaterials.length} 份素材，但没有标
-                「{refTab === 'style' ? '学样式' : '举例子 / 讲内容'}」标签的——
-                回「⓪ 备课空间」给对应素材勾上用途标签，这里就能一键选用，不用重复上传。
+                「{refTab === 'style' ? '学样式' : '举例子 / 讲内容'}」标签的。
+                {/* F46（2026-08-27 老师「回到备课空间看不到修改的地方」）：指路要指到按钮 */}
+                <br />改法：回「⓪ 备课空间」→「🧺 素材池」文件列表 → 每份素材<b>文件名下方
+                有一排「用途：」小圆钮</b> → 点亮「{refTab === 'style' ? '学样式' : '举例子 / 讲内容'}」即可（点了即保存），
+                回到这里就能一键选用，不用重复上传。
               </div>
             );
           }
