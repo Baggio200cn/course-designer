@@ -58,6 +58,12 @@ function register(ipcMain, getDeps) {
         defaultPath: ws.getRoot(db),
         properties: ['openDirectory', 'createDirectory'],
       });
+      // 2026-08-27 F34（electron API 全仓排查）：Web 替身的 showOpenDialog 恒返回取消
+      //   → 此前点了无声无息。给 Web 用户可读解释而不是静默（桌面真取消不受影响：
+      //   Web 场景 dialog 是替身且立即返回，桌面用户取消至少经历了真实弹窗）。
+      if ((r.canceled || !r.filePaths?.length) && typeof process.env.YUKE_DATA_ROOT === 'string' && process.env.YUKE_DATA_ROOT) {
+        return { success: false, error: 'Web 版的课程文件固定存放在云端您的账号目录（用「📦 下载课程库」取回本机），无需也无法选择本机文件夹——此设置仅桌面版可用。' };
+      }
       if (r.canceled || !r.filePaths?.length) return { cancelled: true };
       const root = ws.setRoot(db, r.filePaths[0]);
       return { success: true, data: { root } };

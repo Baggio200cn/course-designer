@@ -616,3 +616,17 @@
 - **B7 ✓**：素材 contentHash（FNV-1a）——同名同 hash 跳过、同名异 hash 替换新版并明示"旧版产物不会自动更新"（失效不静默）。
 - **B8 ✓（基础设施，不切模型）**：purpose 能力位路由泛化（ark_endpoint_purpose_<位>），未配置时行为与从前逐字节一致；H15 纪律写进代码注释——配置任何能力位端点＝换端点＝发版前全卷重考。真启用等 B2 考卷成熟护航。
 - canvas 596 → **602**（B 系列共 +19 断言），主门禁全绿。
+
+## 2026-08-27 · F34 electron API 依赖全仓排查（老师指令：其他环节是否也要换掉 electron 提取法）
+- 触因：F33/F33b 暴露"主进程依赖 electron 专有 API、Web 替身只实现子集"这一类问题。全仓清点六类 API 的每个使用点：
+| API | 使用点 | Web 现状 | 处置 |
+|---|---|---|---|
+| net.request | web-extractor httpGet | ✓ F33b 已加 fetch 兜底（抓取主路径复活） | 已修 |
+| net.request | system.handlers 老 httpGet | 零调用方=死代码 | 已标注 @dead，复活须先加 fetch 兜底 |
+| dialog.showOpenDialog | resource:import | ✓ F27 已走 filePaths | 已修 |
+| dialog.showOpenDialog | v2:pickWorkspaceRoot | 恒取消=无声死按钮 | F34 修：Web 返回可读解释（云端目录固定，用下载课程库取回） |
+| dialog.showSaveDialog | 8 处导出 handler | ✓ 替身返回 downloads 路径+__downloads 自动下载 | 无需动 |
+| clipboard / nativeImage | 主进程零使用 | — | 无风险 |
+| webContents.* | 渲染/导出全部方法 | setUserAgent 是最后缺口（F33 已补）；setWindowOpenHandler/on/session 等替身早有 no-op | 面已齐 |
+- **结论：不需要"全面换掉 electron 方法"**——双运行时同源架构的正确姿势是"替身补齐面 + 关键路径环境无关兜底"，全仓仅剩的两个尾巴本次已处理。防再犯纪律：主进程新代码调用 electron 专有 API 时，必须确认 shim 已实现或自带 typeof 防御（写进 code-style 候选）。
+- 另：渲染层对个别慢站的 20 秒上限是参数问题非缺口，观察项。

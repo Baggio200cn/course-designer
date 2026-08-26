@@ -133,6 +133,8 @@ async function fetchUrlContentWithBrowser(url) {
 /**
  * 发起 HTTP/HTTPS GET 请求，返回响应文本
  * 使用 Electron net 模块（Chromium 网络栈），兼容 CDN/反爬站点
+ * ⚠ 2026-08-27 F34 排查确认：本函数已无任何调用方（死代码，抓取统一走 web-extractor）——
+ *   保留仅为 @deprecated 历史兜底说明；若要复活必须先加 fetch 兜底（Web 替身无 net.request）
  * 自动跟随重定向，超时 15 秒，内容上限 500KB
  */
 function httpGet(url) {
