@@ -237,6 +237,43 @@ export default function MaterialStage({
     } finally { setUploading(false); }
   };
 
+  // 2026-08-27 B3（老师反馈 F2）：上传链接——H13 走 web-extractor 单一咽喉抓正文，
+  //   组装成与文件上传同构的素材对象，进 persistMaterials 同一收口（去重规则一致）。
+  const ingestUrl = async () => {
+    const url = window.prompt('粘贴网页链接（课程标准、教学资源页、行业文章等）：', 'https://');
+    if (!url || !/^https?:\/\//i.test(url.trim())) { if (url) window.alert('链接要以 http:// 或 https:// 开头'); return; }
+    setUploading(true);
+    setIngestTip('正在抓取网页正文…（复杂页面可能要 10-30 秒）');
+    try {
+      const r = await api.fetchUrlContent(url.trim());
+      if (!r?.success || !String(r.text || '').trim()) {
+        setIngestTip(`⚠ 链接抓取失败：${r?.error || '页面没有可提取的正文'}——需要登录的页面抓不到，可把内容复制存成 Word 再上传`);
+        return;
+      }
+      const text = String(r.text).slice(0, 60000);
+      const name = String(r.title || '').trim() || url.replace(/^https?:\/\//, '').slice(0, 60);
+      const seen = new Set(materials.map((m) => `${m.fileName}|${m.chars}`));
+      if (seen.has(`${name}|${text.length}`)) { setIngestTip('○ 这个链接的内容和池里已有素材相同，跳过'); return; }
+      const item = {
+        id: `m_${Date.now()}_url`,
+        fileName: name,
+        relPath: '',
+        sourcePath: url.trim(),   // 血缘：来源就是 URL
+        parserVersion: 'web-extractor',
+        kind: 'reference',
+        tags: ['网页链接'],
+        autoTagged: true,
+        text,
+        chars: text.length,
+        uploadedAt: new Date().toISOString(),
+      };
+      await persistMaterials([...materials, item]);
+      setIngestTip(`✅ 已抓取入池：「${name}」（${text.length.toLocaleString()} 字）——记得在下方给它点上用途标签`);
+    } catch (e) {
+      setIngestTip(`⚠ 链接抓取异常：${e?.message || e}`);
+    } finally { setUploading(false); }
+  };
+
   const onPick = async (e) => {
     let files = Array.from(e.target.files || []);
     e.target.value = '';
@@ -513,6 +550,10 @@ export default function MaterialStage({
               <input type="file" multiple webkitdirectory="" directory=""
                 style={{ display: 'none' }} onChange={onPick} disabled={uploading} />
             </label>
+            <button className="v2-btn" style={{ margin: 0 }} disabled={uploading} onClick={ingestUrl}
+              title="粘贴网页链接，抓取正文进素材池（需要登录的页面抓不到）">
+              {uploading ? '正在解析…' : '🔗 上传链接'}
+            </button>
             <span className="v2-hint" style={{ fontSize: 12 }}>
               把桌面上跟这门课有关的资料整个文件夹拖进来即可，系统会自动分类打标
             </span>

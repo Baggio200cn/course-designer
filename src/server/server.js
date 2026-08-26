@@ -328,12 +328,24 @@ async function handle(req, res) {
         return;
       }
       // 2026-08-27 B2：手动补跑夜跑晨报（考卷首验/机器没开机漏跑时用；audit-morning-report 心跳检查的服务器版）
+      //   spawn+日志文件而非 systemd-run --collect：临时单元退出即清理，崩了无从诊断（首验实证）
       if (p === '/api/admin/nightly' && req.method === 'POST') {
-        const unitName = 'yuke-nightly-manual-' + Date.now();
-        execOut('systemd-run', ['--collect', '--unit=' + unitName, '--setenv=YUKE_DATA_ROOT=' + ctx.DATA_ROOT, 'node', path.join(ROOT, 'scripts/deploy/nightly-report.js')], (err, out, errOut) => {
-          if (err) { json(res, 500, { __error: '触发失败：' + (errOut || err.message).slice(0, 300) }); return; }
-          json(res, 200, { started: true, unit: unitName, tip: '约 3-6 分钟后看 GET /morning 最新晨报' });
-        });
+        const logF = path.join(REPORTS_DIR(), 'nightly-manual.log');
+        try {
+          const fd = fs.openSync(logF, 'w');
+          const { spawn } = require('child_process');
+          const child = spawn('node', [path.join(ROOT, 'scripts/deploy/nightly-report.js')], {
+            detached: true, stdio: ['ignore', fd, fd],
+            env: { ...process.env, YUKE_DATA_ROOT: ctx.DATA_ROOT },
+          });
+          child.unref(); fs.closeSync(fd);
+          json(res, 200, { started: true, pid: child.pid, tip: '约 3-8 分钟；进度看 GET /api/admin/nightly/log，完成后看 GET /morning' });
+        } catch (e) { json(res, 500, { __error: '触发失败：' + e.message }); }
+        return;
+      }
+      if (p === '/api/admin/nightly/log') {
+        const logF = path.join(REPORTS_DIR(), 'nightly-manual.log');
+        send(res, 200, fs.existsSync(logF) ? fs.readFileSync(logF) : '（还没有手动夜跑日志）', { 'Content-Type': 'text/plain; charset=utf-8' });
         return;
       }
       if (p === '/api/admin/deploy' && req.method === 'POST') {
