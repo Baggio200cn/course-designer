@@ -327,6 +327,15 @@ async function handle(req, res) {
         execOut('git', ['-C', ROOT, 'log', '-1', '--format=%h %ci %s'], (e, out) => { st.head = (out || '').trim() || null; json(res, 200, st); });
         return;
       }
+      // 2026-08-27 B2：手动补跑夜跑晨报（考卷首验/机器没开机漏跑时用；audit-morning-report 心跳检查的服务器版）
+      if (p === '/api/admin/nightly' && req.method === 'POST') {
+        const unitName = 'yuke-nightly-manual-' + Date.now();
+        execOut('systemd-run', ['--collect', '--unit=' + unitName, '--setenv=YUKE_DATA_ROOT=' + ctx.DATA_ROOT, 'node', path.join(ROOT, 'scripts/deploy/nightly-report.js')], (err, out, errOut) => {
+          if (err) { json(res, 500, { __error: '触发失败：' + (errOut || err.message).slice(0, 300) }); return; }
+          json(res, 200, { started: true, unit: unitName, tip: '约 3-6 分钟后看 GET /morning 最新晨报' });
+        });
+        return;
+      }
       if (p === '/api/admin/deploy' && req.method === 'POST') {
         // systemd-run 独立作用域：部署脚本会重启 yuke-web 自己，若作为本进程子进程会被连坐杀死
         const unitName = 'yuke-deploy-' + Date.now();

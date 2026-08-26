@@ -95,6 +95,19 @@ async function main() {
   } catch (e) { add(`- ✗ 合成考生环节异常：${e.message}`); worse('🔴'); }
   add('');
 
+  // ── A2. 考卷（2026-08-27 B2，审计🔴④修复：晨报从"服务活着吗"回到"质量达标吗"）──
+  try {
+    const login2 = await req('POST', '/api/login', { body: { code: 'YK-NIGHTLY' } });
+    const cookie2 = (login2.headers['set-cookie'] || []).map((x) => x.split(';')[0]).join('; ');
+    if (login2.json && login2.json.ok) {
+      const { runEval } = require('./nightly-eval');
+      const ev = await runEval(req, cookie2);
+      ev.lines.forEach((l) => add(l));
+      worse(ev.level);
+    } else { add('### A2 · 考卷'); add('- ✗ 考卷登录失败，本晚跳过'); worse('🔴'); }
+  } catch (e) { add('### A2 · 考卷'); add(`- ✗ 考卷引擎异常：${e.message}`); worse('🔴'); }
+  add('');
+
   // ── B. 真实用户监控：昨天大家用得怎么样 ────────────────────────────────
   add('## B · 真实用户昨日用量（免费的测试数据）');
   try {
