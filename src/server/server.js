@@ -235,7 +235,7 @@ async function handle(req, res) {
   }
 
   // 以下需要登录
-  if (p.startsWith('/api/') || p === '/files') {
+  if (p.startsWith('/api/') || p === '/files' || p === '/report-live') {   // F28：在线可编辑报告页同属登录区
     if (!sess) { json(res, 401, { __error: '未登录', __code: 'UNAUTHORIZED' }); return; }
     const userCtx = { userId: sess.userId, name: sess.name, quotaCNY: sess.quotaCNY };
     if (p === '/api/me') { await ctx.runAs(userCtx, async () => json(res, 200, { userId: sess.userId, name: sess.name, quota: quotaView(sess.userId) })); return; }
