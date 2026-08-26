@@ -1797,6 +1797,14 @@ const fakeDb = {
           ok(!/await api\.openExternalUrl\(JIMENG_URL\)/.test(va25) && !/await api\.openExternalUrl\(YUKE_STUDIO_URL\)/.test(va25),
           'F25：打开即梦/微课创作平台均已换 openExternal（Web 端不再点了没反应）');
         }
+        // ── F26（2026-08-26 老师「HTML互动版为何要下载打开/反思四格能否编辑保存」）────
+        {
+          const va26 = read('src/renderer/src/v2/V2App.jsx');
+          ok(va26.includes("format === 'html' && window.__YUKE_WEB__") && va26.includes("/files?p="),
+          'F26①：Web 端 HTML 互动版导出后可在线打开（/files inline 预览，confirm 重取点击授权防弹窗拦截）');
+          ok(read('src/renderer/src/v2/ReportStage.jsx').includes('直接点格子填写'),
+          'F26②：导出区指路——反思/成效四格在「版式预览·可改」点格子填写（能力已在，缺的是指路）');
+        }
         // ── 三期 #7：Shift-left ──
         const blp7 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
         ok(blp7.includes('postFix = null') && blp7.includes('genWithFix') && blp7.includes('toggleShiftLeft') && blp7.includes("localStorage.getItem(sfKey)") && blp7.includes('生成后 AI 先修一轮'), '三期#7：批量面板生成后自动 AI 先修一轮（可关、记住选择、失败不影响已生成）');

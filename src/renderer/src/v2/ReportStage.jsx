@@ -342,6 +342,9 @@ export default function ReportStage({
               <div style={{ fontSize: 13, fontWeight: 600, color: '#1e3a8a', marginBottom: 8 }}>
                 📤 导出报告 —— 建议顺序：先在「🌐 版式预览·可改」里改定 → 保存并刷新 → 再导 Word / PDF
               </div>
+              <div style={{ fontSize: 12, color: '#3730A3', marginBottom: 8 }}>
+                ✍️ 「反思与改进」「实施成效」的空格不用下载编辑：在「🌐 版式预览·可改」里<b>直接点格子填写</b>（虚线框都可编辑，回车加一条）→ 保存并刷新 → 再导出，HTML/Word/PDF 里就带上你的填写。
+              </div>
               <div className="v2-inline-actions">
                 <button
                   className="v2-btn v2-btn-secondary"

@@ -4194,6 +4194,14 @@ export default function V2App() {
         return;
       }
       setAssistantStatus(`✅ 已导出：${res.data?.filePath || ''}`);
+      // 2026-08-26 F26：Web 端 HTML 互动版不必下载再打开——/files 路由本就支持在线
+      //   预览（不带 dl=1 即 inline）。导出耗时后点击授权已过期，用 confirm 重新拿
+      //   user activation 再 window.open，绕开浏览器弹窗拦截。
+      if (format === 'html' && window.__YUKE_WEB__ && res.data?.filePath) {
+        if (window.confirm('HTML 互动版已生成（同时已下载留档）。\n\n现在在浏览器新标签里在线打开吗？')) {
+          try { window.open(window.__YUKE_WEB__.base + '/files?p=' + encodeURIComponent(res.data.filePath), '_blank', 'noopener'); } catch (_) { /* ignore */ }
+        }
+      }
       await loadNotebookContext(selectedNotebookId);
     } catch (e) {
       window.alert(`💥 异常：${e.message}`);
