@@ -4885,8 +4885,21 @@ export default function V2App() {
                 handleConfirmInfographic={async (artifactId) => {
                   const r = await api.confirmStageInfographicV2({ notebookId: selectedNotebookId, artifactId });
                   if (r?.success) {
-                    setAssistantStatus('✅ 已标记为最终版（导出 Word 将用这张）');
+                    // F41a（2026-08-27 老师「保存最终版后应自动到第2节，结果乱跳」）：
+                    //   loadNotebookContext 会把当前节重置为后端"最新产物"那节（按更新时间，
+                    //   标记动作本身就改了更新时间→乱跳）。改为显式按节次顺移：记住当前节号，
+                    //   刷新后切到 lessonNumber 紧随其后的一节；已是最后一节则留在原地。
+                    const curLn = Number(designState?.design?.lessonMeta?.lessonNumber) || 0;
+                    const next = curLn
+                      ? [...designLessons].sort((a, b) => a.lessonNumber - b.lessonNumber).find((l) => l.lessonNumber > curLn)
+                      : null;
                     await loadNotebookContext(selectedNotebookId);
+                    if (next?.artifactId) {
+                      await switchDesignLesson(next.artifactId);
+                      setAssistantStatus(`✅ 已标记第 ${curLn} 节最终版，已切到第 ${next.lessonNumber} 节继续精修`);
+                    } else {
+                      setAssistantStatus(curLn ? `✅ 已标记第 ${curLn} 节最终版（已是最后一节）` : '✅ 已标记为最终版（导出 Word 将用这张）');
+                    }
                   } else {
                     window.alert(`标记失败：${r?.error || '未知'}`);
                   }

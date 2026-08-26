@@ -122,11 +122,16 @@ export default function KnowledgeGraphPanel({ api, notebookId, busy }) {
 
       {graph && tab === 'kp' ? (
         <div style={{ border: '1px solid #E0E7FF', borderRadius: 6, background: '#fff' }}>{/* 2026-08-22 老师「知识点清单不能全部显示」：去掉 420px 内滚动盒，随页面整体滚动，10 节全部可见 */}
+          {/* F41b（2026-08-27 老师「删除1条后还需要点本节全部接受吗」）：把操作顺序写在脸上 */}
+          <div style={{ padding: '6px 8px', fontSize: 11, color: '#6D28D9', background: '#FAF5FF', borderBottom: '1px solid #E0E7FF', lineHeight: 1.7 }}>
+            处理方式：①先把不要的点「删」→ ②点「本节全部接受」收下其余（<strong>已删的不会复活</strong>，只把"待过目"变为接受）→ ③最后点上方【💾 确认知识点清单】才真正保存生效。
+          </div>
           {lessons.filter((l) => !lessonFilter || l.lessonNumber === lessonFilter).map((l) => (
             <div key={l.lessonNumber}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 8px', background: '#EEF2FF', fontSize: 12, fontWeight: 600 }}>
                 <span>第{l.lessonNumber}节 · {l.title}（{nodesOf(l.lessonNumber).filter((n) => n.status !== 'rejected').length} 条）</span>
-                <button className="yk-mini-btn" onClick={() => acceptLesson(l.lessonNumber)}>本节全部接受</button>
+                <button className="yk-mini-btn" onClick={() => acceptLesson(l.lessonNumber)}
+                  title="把本节所有『待过目』标为已接受；您已删除的保持删除、不会复活">本节全部接受</button>
               </div>
               <table className="v2-table" style={{ fontSize: 12, width: '100%' }}>
                 <tbody>{nodesOf(l.lessonNumber).map((n) => <KpRow key={n.id} node={n} onPatch={patch} />)}</tbody>

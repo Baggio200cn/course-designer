@@ -2016,6 +2016,19 @@ const fakeDb = {
           ok(uc40.includes('if (next) loadAll()') && uc40.includes('courseStageStatsV2') && uc40.includes('tokens'),
           'F40：💰 徽章常显实时 tokens、点击展开浮层且每次点开现拉最新（不吃旧缓存）');
         }
+        // ── F41（老师实测：信息图最终版后乱跳 / 知识点删除后操作困惑）────────────
+        {
+          const va41 = read('src/renderer/src/v2/V2App.jsx');
+          ok(va41.includes('find((l) => l.lessonNumber > curLn)') && va41.includes('switchDesignLesson(next.artifactId)'),
+          'F41a：标记最终版信息图后按节次顺移到下一节（不再吃 loadNotebookContext 的"最新产物"乱跳）');
+          ok(va41.includes('已是最后一节'),
+          'F41a：最后一节标完不乱切，留在原地并明说');
+          const kg41 = read('src/renderer/src/v2/KnowledgeGraphPanel.jsx');
+          ok(kg41.includes('已删的不会复活') && kg41.includes('不会复活">本节全部接受'),
+          'F41b：知识点清单把操作顺序写在脸上（删→本节全部接受→确认保存），按钮 tooltip 说明已删不复活');
+          ok(kg41.includes("n.status === 'proposed' ? { ...n, status: 'confirmed' }"),
+          'F41b行为：acceptLesson 只翻 proposed→confirmed，rejected（已删）确实不受影响');
+        }
         // ── F39（老师实测三条：确认后跳走 / 编辑区无保存 / JSON 入口）──────────
         {
           const va39 = read('src/renderer/src/v2/V2App.jsx');
