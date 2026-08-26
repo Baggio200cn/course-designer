@@ -594,3 +594,7 @@
 - 对 `deck/index.html`（83KB→89KB）追加式注入五组互动动画（独立 style+script 块 `yk-anim-2026`，可整段删除回退，原结构零改动）：①顶部渐变阅读进度条 ②右侧 14 章节圆点导航（动态抓 h2 命名、hover 浮出章节名、滚动高亮、点击平滑跳转，<900px 自动隐藏）③四层楼 hover 聚光/点击锁定 ④39 张卡片鼠标跟随微倾斜（±3°）⑤统计数字点击重放滚动+工序节点脉冲。全部尊重页面原有「动画·开/关」与 prefers-reduced-motion。
 - 两个实战坑：①该页省略 `</body></html>` 闭合标签（合法 HTML）→ replace 无声失手，"已注入"打印了文件却没变——**无锚点校验的 replace 是盲写**（再犯）；②页面滚动挂在 body 而非 documentElement → 进度条读 scrollTop 恒 0，改用 window.scrollY 通吃。
 - H16 真实验证：本地起服务浏览器实测——进度条 26.89% 随滚动、14 导航点命名正确、楼层锁定、8 数字可重放全通过。备份留 scratchpad/deck-backup-index.html。
+
+## 2026-08-26 · B1 完成 + 一次流程违规记录
+- B1 环节耗时标注上线：`stage-duration.service`（确定性零 AI，产物时间戳唯一真相源）——阶段卡"本环节跨度 X"、实施报告「各环节开发耗时」表+全程总跨度，口径如实标注"日历跨度（含中途休息，非纯操作工时）"。canvas +4。
+- **流程违规自记**：B1 首次提交时 `verify:gate` exit=1（humanSpan 断言挂）我却照常 commit+push——违反 H7"验证不过不交付"。原因：把 grep 过滤后的输出误当"全绿"，没有先看 exit code 再动 git。**修正纪律：commit 命令永远不与 verify 链在同一条 && 里，必须先看到 gate exit=0 的输出再单独提交。**挂项本身 5 分钟修复（floor/round 语义）。
