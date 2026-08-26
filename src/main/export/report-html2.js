@@ -379,6 +379,15 @@ function buildReportHtml2(report, opts = {}) {
     ${(report.microVideoUsage || EDIT) ? `<p class="reveal"><b>微课视频应用：</b>${edText(report.microVideoUsage, 'microVideoUsage', '（微课在教学中的位置与作用：点此填写）')}</p>` : ''}
 
     <h2 class="sec reveal" id="impl">四、教学实施数据</h2>
+    ${(() => {   /* B1：环节耗时表（日历跨度：首次产出→全部确认，含中途休息，非纯操作工时） */
+      const sd = (d && d.stageDurations) || null;
+      if (!sd || !Array.isArray(sd.stages)) return '';
+      const rows = sd.stages.filter((x) => x.count > 0).map((x) => `<tr><td>${esc(x.title)}</td><td>${esc(x.spanText)}</td><td>${x.done ? '✓ 已确认' : '进行中'}</td></tr>`).join('');
+      if (!rows) return '';
+      return `<div class="reveal"><h3 style="margin:14px 0 6px">各环节开发耗时</h3>
+        <p class="cap" style="margin:0 0 8px">口径：该环节首次产出 → 全部确认的日历跨度（含中途休息，非纯操作工时）；全程总跨度 <b>${esc(sd.totalSpanText)}</b>。</p>
+        <div style="overflow-x:auto"><table><thead><tr><th>环节</th><th>耗时</th><th>状态</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+    })()}
     <p class="lede reveal">老师实测数据是教学效果的唯一来源：已填 ${implFilled}/8 项；未填处标"待补"，系统不编造。</p>
     <div class="impl reveal">${implRows.map(([l, v]) => `<div class="row ${v ? '' : 'empty'}"><span>${esc(l)}</span><b>${esc(v || '待补')}</b></div>`).join('')}</div>
     ${(() => {

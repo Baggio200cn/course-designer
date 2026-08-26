@@ -151,7 +151,7 @@ function formatStageNames(stages) {
   return arr(stages).map((item) => STAGE_TITLE_MAP[item] || item).join(' / ');
 }
 
-function resolveStageState({ stage, currentStage, unlockedStages, quality, artifacts, reportBlockers }) {
+function resolveStageState({ stage, currentStage, unlockedStages, quality, artifacts, reportBlockers, stageDuration }) {   // B1：环节耗时
   const safeArtifacts = arr(artifacts);
   const locked = !arr(unlockedStages).includes(stage);
   const confirmedCount = safeArtifacts.filter((item) => (
@@ -209,11 +209,13 @@ function resolveStageState({ stage, currentStage, unlockedStages, quality, artif
     };
   }
   if (completed) {
+    // 2026-08-26 B1：环节耗时标注（老师反馈 F1）——耗时是日历跨度（首次产出→全部确认）
+    const durText = stageDuration && stageDuration.spanText && stageDuration.spanText !== '—' ? `　·　本环节跨度 ${stageDuration.spanText}` : '';
     return {
       key: 'completed',
       label: '已完成',
       tone: 'success',
-      detail: confirmedCount ? `已沉淀 ${confirmedCount} 个核心产物` : '已满足下游继续推进条件'
+      detail: (confirmedCount ? `已沉淀 ${confirmedCount} 个核心产物` : '已满足下游继续推进条件') + durText
     };
   }
   if (currentStage === stage) {
@@ -1534,6 +1536,7 @@ export default function V2App() {
         quality: stageRuntimeMeta[item.key]?.quality,
         artifacts: stageArtifacts[item.key],
         reportBlockers: workflowState?.reportBlockers,   // 2026-08-21 后端合同层算出的报告缺口
+        stageDuration: (workflowState?.stageDurations?.stages || []).find((d) => d.stage === item.key),   // B1：环节耗时
       })
     }))
   ), [currentStage, unlockedStages, stageRuntimeMeta, stageArtifacts, workflowState?.reportBlockers]);

@@ -240,6 +240,9 @@ function buildCourseDossier({ db, notebookId, notebook: nbIn, artifacts: artsIn,
     }
   } catch (_) { knowledge = null; }
 
+  // 2026-08-26 B1（老师反馈 F1）：各环节耗时（日历跨度口径）随档案进报告
+  let stageDurations = null;
+  try { stageDurations = require('./stage-duration.service').computeStageDurations(artifacts); } catch (_) { /* 不阻断 */ }
   return {
     version: '2.0',
     generatedAt: new Date().toISOString(),
@@ -250,6 +253,7 @@ function buildCourseDossier({ db, notebookId, notebook: nbIn, artifacts: artsIn,
     stageStats,
     samples,
     quality,
+    stageDurations,
     implementation: notebook.implementationData || {},
     artifactsIndex,
     knowledge,

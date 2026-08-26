@@ -61,6 +61,7 @@ function register(ipcMain, getDeps) {
       //   setStage 却按 contracts 实时严校验；AI 修复打回确认后两者会打架，
       //   浮标据此字段判断"点了会不会被拒"，避免"说已解锁、点了报错"的自相矛盾
       let liveUnlockedStages = null;
+      let stageDurations = null;
       try {
         const contracts = require('../../v2/contracts');
         const artifacts = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId: Number(notebookId) }) : [];
@@ -69,8 +70,10 @@ function register(ipcMain, getDeps) {
           .filter((req) => !contracts.findLatestConfirmedArtifact(live, req))
           .map((req) => ({ stage: req.stage, type: req.type, title: contracts.STAGE_TITLE?.[req.stage] || req.stage }));
         liveUnlockedStages = contracts.computeUnlockedStages(live);
+        // 2026-08-26 B1（老师反馈 F1）：各环节耗时——产物时间戳确定性计算，旧课程立即可算
+        stageDurations = require('../../services/stage-duration.service').computeStageDurations(live);
       } catch (e) { console.warn('[workflow:getState] reportBlockers 计算失败(不阻断)：' + e.message); }
-      return { success: true, data: { ...(workflowState || {}), reportBlockers, liveUnlockedStages } };
+      return { success: true, data: { ...(workflowState || {}), reportBlockers, liveUnlockedStages, stageDurations } };
     } catch (error) {
       return { success: false, error: error.message };
     }

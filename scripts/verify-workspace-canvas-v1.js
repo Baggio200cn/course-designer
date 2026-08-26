@@ -1851,6 +1851,24 @@ const fakeDb = {
           ok(sv29.includes("'/api/admin/invites'") && sv29.includes("'/api/admin/invite'") && sv29.includes('ctx.createInvite'),
           'F32：admin 邀请码端点（列出含用量 + 创建）——测试账号不再需要上服务器跑脚本');
         }
+        // ── B1（2026-08-26 老师反馈 F1 + 六项任务②：环节耗时标注）──────────────────
+        {
+          const sd = require('../src/main/services/stage-duration.service');
+          const mk = (type, c, u, conf) => ({ type, createdAt: c, updatedAt: u, confirmed: conf, status: conf ? 'confirmed' : 'generated' });
+          const r = sd.computeStageDurations([
+            mk('schedule_table', '2026-08-20T09:00:00Z', '2026-08-20T09:32:00Z', true),
+            mk('lecture_final', '2026-08-21T09:00:00Z', '2026-08-22T10:00:00Z', true),
+          ]);
+          const sch = r.stages.find((x) => x.stage === 'schedule');
+          ok(sch && sch.spanText === '32 分钟' && r.totalSpanText === '2 天 1 小时',
+          'B1行为：环节耗时=首次产出→全部确认的日历跨度（32分钟/总2天1小时，确定性零 AI）');
+          ok(sd.humanSpan(30000) === '不足 1 分钟' && sd.humanSpan(5400000) === '1.5 小时',
+          'B1行为：耗时人性化格式（分钟/小时/天）');
+        }
+        ok(read('src/main/ipc/v2/video.handlers.js').includes('stageDurations = require') && read('src/renderer/src/v2/V2App.jsx').includes('本环节跨度'),
+        'B1：getState 附带各环节耗时 + 阶段卡显示"本环节跨度"');
+        ok(read('src/main/services/report-dossier.service.js').includes('stageDurations') && read('src/main/export/report-html2.js').includes('各环节开发耗时'),
+        'B1：耗时进实施报告（dossier 注入 + HTML 表，口径注明日历跨度非纯工时）');
         // ── 三期 #7：Shift-left ──
         const blp7 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
         ok(blp7.includes('postFix = null') && blp7.includes('genWithFix') && blp7.includes('toggleShiftLeft') && blp7.includes("localStorage.getItem(sfKey)") && blp7.includes('生成后 AI 先修一轮'), '三期#7：批量面板生成后自动 AI 先修一轮（可关、记住选择、失败不影响已生成）');
