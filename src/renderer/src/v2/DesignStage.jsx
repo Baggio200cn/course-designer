@@ -484,7 +484,8 @@ export default function DesignStage({
                 title={`${l.totalHours} 学时 · ${l.confirmed ? '已确认' : '未确认'}`}
               >
                 {l.confirmed ? '✓ ' : ''}第 {l.lessonNumber} 节
-                <span style={{ marginLeft: 4, fontSize: 11, opacity: 0.7 }}>· {l.totalHours}h</span>
+                {/* F43（2026-08-27 老师）：中文界面不用"h"缩写，写全"学时" */}
+                <span style={{ marginLeft: 4, fontSize: 11, opacity: 0.7 }}>· {l.totalHours} 学时</span>
               </button>
             ))}
             <button
@@ -550,7 +551,7 @@ export default function DesignStage({
                       <tr key={l.artifactId} style={{ background: 'white' }}>
                         <td style={{ padding: 6, border: '1px solid #fde68a', textAlign: 'center' }}>{l.lessonNumber}</td>
                         <td style={{ padding: 6, border: '1px solid #fde68a' }}>{l.topic || '（未命名）'}</td>
-                        <td style={{ padding: 6, border: '1px solid #fde68a', textAlign: 'center' }}>{l.totalHours}h</td>
+                        <td style={{ padding: 6, border: '1px solid #fde68a', textAlign: 'center' }}>{l.totalHours} 学时</td>
                         <td style={{ padding: 6, border: '1px solid #fde68a', color: '#6b7280', fontSize: 11 }}>
                           {l.deletedAt ? new Date(l.deletedAt).toLocaleString('zh-CN', { hour12: false }).slice(0, 16) : '-'}
                         </td>
