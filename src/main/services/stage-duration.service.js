@@ -14,7 +14,10 @@
  */
 
 const STAGE_DEF = [
-  { stage: 'material', types: ['course_material'], title: '教师备课空间' },
+  // F38（2026-08-27）：阶段01实际落库的产物类型是 course_context / course_skeleton
+  //   （素材本体存 notebook.courseMaterials 不是 artifact）——原类型表只认 course_material，
+  //   导致备课空间耗时永远显示"—"。
+  { stage: 'material', types: ['course_material', 'course_context', 'course_skeleton'], title: '教师备课空间' },
   { stage: 'schedule', types: ['schedule_table'], title: '教学进度表' },
   { stage: 'design', types: ['design_doc'], title: '教学设计' },
   { stage: 'ppt', types: ['ppt_outline', 'ppt_page_image'], title: '教学课件' },
