@@ -272,6 +272,25 @@ async function handle(req, res) {
         });
         return;
       }
+      // 2026-08-26 F32：邀请码管理——列出（含各账号用量/剩余额度）与创建
+      if (p === '/api/admin/invites') {
+        const all = ctx.loadInvites();
+        const rows = Object.keys(all).map((code) => {
+          const inv = all[code];
+          let quota = null;
+          try { quota = ctx.quotaStatus(ctx.userIdForInvite(code)); } catch (_) { /* ignore */ }
+          return { code, name: inv.name || '', quotaCNY: inv.quotaCNY, disabled: !!inv.disabled, createdAt: inv.createdAt, usedCNY: quota ? quota.usedCNY : null, remaining: quota ? quota.remaining : null };
+        });
+        json(res, 200, { invites: rows });
+        return;
+      }
+      if (p === '/api/admin/invite' && req.method === 'POST') {
+        const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+        const inv = ctx.createInvite({ name: String(body.name || ''), quotaCNY: Number(body.quotaCNY) || 100 });
+        console.log('[admin/invite] 新建邀请码 ' + inv.code + ' 额度¥' + inv.quotaCNY);
+        json(res, 200, inv);
+        return;
+      }
       if (p === '/api/admin/status') {
         const st = { healthz: { handlers: shim.handlers.size, memoryMB: Math.round(process.memoryUsage().rss / 1048576), uptimeSec: Math.round(process.uptime()) } };
         try { st.deploy = JSON.parse(fs.readFileSync(path.join(ctx.DATA_ROOT, 'deploy-state.json'), 'utf8')); } catch (_) { st.deploy = null; }

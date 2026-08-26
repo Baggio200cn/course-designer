@@ -1836,6 +1836,21 @@ const fakeDb = {
           ok(read('src/renderer/src/v2/V2App.jsx').includes("'/report-live?notebookId='"),
           'F28④：「HTML 互动版」Web 在线打开的是可编辑版 /report-live，不再是只读静态文件');
         }
+        // ── F29-F32（2026-08-26）────────────────────────────────────────────────
+        {
+          const sv29 = read('src/server/server.js');
+          ok(sv29.includes("'/api/export/zip-info'") && sv29.includes('store: true'),
+          'F29：下载前体量预告端点 + zip store 模式（png/docx 已压缩，zlib 是流式瓶颈）');
+          ok(read('src/renderer/src/v2/V2App.jsx').includes('zip-info?rel=') && read('src/renderer/src/v2/V2App.jsx').includes('预计下载'),
+          'F29：前端下载前 confirm 告知文件数/大小/预计分钟数');
+          const kg30 = read('src/main/services/knowledge-graph.service.js');
+          ok(kg30.includes("stage === 'video'") && kg30.includes('片头定位不要求全覆盖'),
+          'F30：video 覆盖口径对齐片头定位（覆盖>=2 个核心知识点即达标）');
+          ok(read('src/main/services/batch-review.service.js').includes('hoursQ * 6'),
+          'F31：quiz 题量阈值按学时挂钩（每学时 6 道）——与"每页 1-2 题"的生成设计一致');
+          ok(sv29.includes("'/api/admin/invites'") && sv29.includes("'/api/admin/invite'") && sv29.includes('ctx.createInvite'),
+          'F32：admin 邀请码端点（列出含用量 + 创建）——测试账号不再需要上服务器跑脚本');
+        }
         // ── 三期 #7：Shift-left ──
         const blp7 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
         ok(blp7.includes('postFix = null') && blp7.includes('genWithFix') && blp7.includes('toggleShiftLeft') && blp7.includes("localStorage.getItem(sfKey)") && blp7.includes('生成后 AI 先修一轮'), '三期#7：批量面板生成后自动 AI 先修一轮（可关、记住选择、失败不影响已生成）');
