@@ -1909,6 +1909,8 @@ const fakeDb = {
           'B3：素材池「上传链接」走 system:fetchUrlContent（H13 单一咽喉），不内嵌 fetch');
           ok(ms3.includes('persistMaterials([...materials, item])') && ms3.includes("sourcePath: url.trim()"),
           'B3：抓取正文组装成与文件同构的素材对象（血缘=URL），走同一收口与去重');
+          ok(ms3.includes('(r && r.data) || r') && ms3.includes('String(d.text)'),
+          'F35：链接抓取前端读 data 嵌套字段——B3 首版读顶层 r.text 导致后端成功前端报无正文（老师实测）');
         }
         // ── B4（审计🟡③：提示注入防护）─────────────────────────────────────────
         {

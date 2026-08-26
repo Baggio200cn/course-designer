@@ -260,12 +260,15 @@ export default function MaterialStage({
     setIngestTip('正在抓取网页正文…（复杂页面可能要 10-30 秒）');
     try {
       const r = await api.fetchUrlContent(url.trim());
-      if (!r?.success || !String(r.text || '').trim()) {
+      // 2026-08-27 F35：通道返回包在 data 里（{success, data:{text,title,...}}）——
+      //   B3 首版读顶层 r.text 永远 undefined，后端抓到了前端却报"没有正文"（老师实测）。
+      const d = (r && r.data) || r || {};
+      if (!r?.success || !String(d.text || '').trim()) {
         setIngestTip(`⚠ 链接抓取失败：${r?.error || '页面没有可提取的正文'}——需要登录的页面抓不到，可把内容复制存成 Word 再上传`);
         return;
       }
-      const text = String(r.text).slice(0, 60000);
-      const name = String(r.title || '').trim() || url.replace(/^https?:\/\//, '').slice(0, 60);
+      const text = String(d.text).slice(0, 60000);
+      const name = String(d.title || '').trim() || url.replace(/^https?:\/\//, '').slice(0, 60);
       const seen = new Set(materials.map((m) => `${m.fileName}|${m.chars}`));
       if (seen.has(`${name}|${text.length}`)) { setIngestTip('○ 这个链接的内容和池里已有素材相同，跳过'); return; }
       const item = {
