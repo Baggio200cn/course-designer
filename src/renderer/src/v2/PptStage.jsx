@@ -2706,8 +2706,12 @@ export default function PptStage({
               <BatchLessonPanel notebookId={selectedNotebookId} postFix={{ label: '补漏/对齐', run: (ln) => api.pptCoverageFixV2({ notebookId: selectedNotebookId, lessonNumber: ln }) }} stageLabel="教学课件" lessons={_batchLessons} generateOne={onBatchGenerateLesson} busy={busy || batchProgress.running} onPreviewLesson={onBatchPreviewLesson} onPreviewAll={onBatchPreviewAll} api={api} />
             </>
           ) : (
-            <div className="v2-hint" style={{ padding: '8px 12px' }}>
-              本课只有 1 节，不需要批量——直接到下面「单节精修」做这一节即可。
+            // F49（2026-08-27 老师「明明是4节课为什么不能批量」）：批量名单=已确认的教学设计。
+            //   旧文案断言"本课只有1节"——课有4节、只确认1节设计时是误导。按真实原因说话+指路。
+            <div style={{ padding: '8px 12px', borderRadius: 6, fontSize: 13, background: '#FFFBEB', border: '1px solid #FDBA74', color: '#9A3412' }}>
+              ⚠ 当前只有 <b>{_batchLessons.length}</b> 节的<b>教学设计已确认</b>——批量生成按"已确认的教学设计"开名单，需要 ≥2 节。
+              <br />如果课程不止这{_batchLessons.length ? ` ${_batchLessons.length} ` : ' '}节：回「③ 教学设计」把其余节逐节确认（标记最终版信息图 → 确认本节设计），回来就能批量；
+              课程本来只有 1 节的话，直接用下方「单节精修」做这一节即可。
             </div>
           )}
         </StageSection>
