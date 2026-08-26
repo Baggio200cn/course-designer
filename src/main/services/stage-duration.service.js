@@ -31,7 +31,7 @@ const isConfirmed = (a) => a && a.confirmed === true && ['confirmed', 'exported'
 /** 毫秒 → 人话（3 分钟 / 1.5 小时 / 2 天 3 小时） */
 function humanSpan(ms) {
   if (!Number.isFinite(ms) || ms <= 0) return '—';
-  const m = Math.round(ms / 60000);
+  const m = Math.floor(ms / 60000);   // floor：没满一分钟就是"不足 1 分钟"（round 会把 30 秒抬成 1 分钟）
   if (m < 1) return '不足 1 分钟';
   if (m < 60) return `${m} 分钟`;
   const h = ms / 3600000;
