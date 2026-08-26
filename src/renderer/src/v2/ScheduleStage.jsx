@@ -145,19 +145,24 @@ export default function ScheduleStage({
   //   老师反馈（2026-05-31）：编辑后点顶部"保存"看着没反应——因为成功反馈只在顶部"助手状态"里、
   //   编辑时滚出视野。这里统一加：保存中态 + 按钮旁就地成功/失败反馈。
   const doSaveJson = async () => {
-    if (saveBusy) return;
+    if (saveBusy) return { ok: false };
     setSaveBusy(true);
     setInlineFeedback({ type: 'info', text: '⏳ 正在校验并写回数据库…' });
     try {
-      await handleSaveSchedule(scheduleState);
+      // F37：handleSaveSchedule 返回保存后的最新标题复检结果（服务端按新内容重算）
+      const fresh = await handleSaveSchedule(scheduleState);
       setTimeout(() => {
         showInline('success', '✅ 进度表已保存（已通过学时守恒校验和字段规范化）');
         setSaveBusy(false);
       }, 100);
+      return { ok: true, ...(fresh || {}) };
     } catch (e) {
       console.error('[doSaveJson] 异常：', e);
       showInline('error', `❌ 保存异常：${e.message}`, 8000);
       setSaveBusy(false);
+      // F37 连带修复：此前异常被吞、合并按钮照样往下走"确认解锁"（假成功）。
+      // 现在返回 ok:false，调用方据此不确认。
+      return { ok: false };
     }
   };
 
@@ -296,27 +301,34 @@ export default function ScheduleStage({
               {schedule ? '🔄 重新生成进度表' : '✨ 生成进度表'}
             </button>
             {/* 2026-08-06 老师反馈：「保存确认合成一个按钮」。
-                原来 4 个按钮里「保存」和「确认」是两步，老师要点两次、且不知道差别在哪。
                 合并语义 = 先写库（doSaveJson），成功后再确认解锁下游（handleConfirmSchedule）。
-                保存失败时 doSaveJson 会抛错 → 不往下走确认，避免"没存住却解锁了"。
+                2026-08-27 F37（老师实测死锁）：被标题门槛拦住时按钮此前整颗禁用——
+                老师手改了标题也存不进去、复检永不重跑。现在改为：**保存永远可点**
+                （保存即服务端复检），只有"确认解锁"这半步被门槛拦。
                 注：JSON 编辑模式下方仍保留独立的【💾 保存修改】，供只想留底不想解锁的场景。 */}
             <button
               className="v2-btn v2-btn-secondary"
               onClick={async () => {
-                try {
-                  await doSaveJson();
-                } catch (_) {
-                  return;   // 保存失败：doSaveJson 已就地红条提示，这里不再解锁
+                const saved = await doSaveJson();
+                if (!saved.ok) return;   // 保存失败：doSaveJson 已就地红条提示，不解锁
+                // 用保存后的最新复检结果判定（不是旧状态）——手改好则红条已消、直接确认
+                const cc = saved.contentCheck; const ac = saved.anchorCheck;
+                const stillBlocked = (cc === undefined && ac === undefined)
+                  ? anchorBlocked
+                  : !!((cc?.checked && cc.rewritten?.length > 0) || (ac?.checked && ac.unverified?.length > 0));
+                if (stillBlocked) {
+                  showInline('error', '已保存，但课次标题/篇名仍与素材对不上，暂未确认解锁——请继续改，或点红条里的【按原标题重排】', 8000);
+                  return;
                 }
                 await handleConfirmSchedule();
               }}
-              disabled={!schedule || saveBusy || anchorBlocked}
+              disabled={!schedule || saveBusy}
               title={anchorBlocked
-                ? '课次标题/篇名与你的素材对不上，先点上方红条里的【按原标题重排】或手动改好'
+                ? '先保存——系统会按你改后的内容重新复检标题；复检通过才确认解锁'
                 : '写入数据库并确认，确认后教学设计阶段解锁'}
             >
               {saveBusy ? '⏳ 保存中…'
-                : anchorBlocked ? '⛔ 先处理上方标题问题'
+                : anchorBlocked ? '💾 保存并复检标题'
                 : (scheduleState.confirmed ? '✓ 已保存并确认（可再次点击更新）' : '💾 保存并确认（解锁教学设计）')}
             </button>
             <button className="v2-btn v2-btn-secondary" onClick={handleExportScheduleWord} disabled={!scheduleState.artifactId}>
@@ -342,7 +354,7 @@ export default function ScheduleStage({
             <div className="v2-panel">
               <div className="v2-panel-head">
                 <h3>{viewMode === 'preview' ? '进度表预览（只读·整洁视图，点"编辑"可改）'
-                  : viewMode === 'edit' ? '进度表编辑（可直接在表格内编辑各列，改完点上方"保存"）'
+                  : viewMode === 'edit' ? '进度表编辑（可直接在表格内编辑各列，改完点上方【💾 保存并确认】按钮）'
                   : '进度表 JSON（编辑后点保存）'}</h3>
                 <div className="v2-inline-actions">
                   <button
@@ -657,9 +669,33 @@ export default function ScheduleStage({
                 🩹 按原标题重排（不调 AI）
               </button>
               <span className="v2-hint" style={{ alignSelf: 'center' }}>
-                或切到「编辑」模式逐条手改，改完点【保存并确认】。
+                或切到「编辑」模式逐条手改，改完点【保存并复检标题】。
               </span>
             </div>
+          </div>
+        ) : null}
+
+        {/* F37（2026-08-27）：素材里没有「第N次课」课次结构时，AI 必须自拟标题——
+            这不是"篡改素材"，只提示不拦。老师审阅/手改后点【保存并确认】即拍板采用。 */}
+        {scheduleState?.contentCheck?.checked && !scheduleState.contentCheck.sourceHasLessonTitles
+          && scheduleState.contentCheck.aiDrafted?.length > 0 ? (
+          <div className="v2-panel" style={{ background: '#fffbeb', border: '2px solid #f59e0b' }}>
+            <div className="v2-panel-head">
+              <h3 style={{ color: '#92400e' }}>
+                ℹ 课次标题为 AI 起草（{scheduleState.contentCheck.aiDrafted.length}/{scheduleState.contentCheck.total} 条）
+              </h3>
+              <span className="v2-hint">
+                你上传的素材里<strong>没有「第N次课 ×××」格式的课次安排</strong>，以下标题由 AI 依据素材内容起草。
+                请逐条审阅（可切「编辑」模式直接改），点【保存并确认】即代表你认可这些标题。
+              </span>
+            </div>
+            <ul className="v2-bullet-list" style={{ maxHeight: 150, overflowY: 'auto' }}>
+              {scheduleState.contentCheck.aiDrafted.slice(0, 20).map((x, i) => (
+                <li key={i}>第 {x.session} 次课 · 「{x.content}」</li>
+              ))}
+              {scheduleState.contentCheck.aiDrafted.length > 20
+                ? <li>…… 其余 {scheduleState.contentCheck.aiDrafted.length - 20} 条略</li> : null}
+            </ul>
           </div>
         ) : null}
 

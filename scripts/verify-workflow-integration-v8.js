@@ -2419,8 +2419,12 @@ test('源 · ScheduleStage 默认只读预览 + 预览/编辑/JSON 三态 + 仅�
     '顶部保存未接 doSaveJson(busy+就地反馈)');
   // 新增（比原断言更强）：必须"先存住、再解锁"，保存失败不得往下确认，
   //   否则会出现"没存住却解锁了教学设计"——下游拿到的是旧数据。
-  assert(/await doSaveJson\(\)[\s\S]{0,260}return;[\s\S]{0,120}await handleConfirmSchedule\(\)/.test(src),
+  // F37（2026-08-27）契约升级：doSaveJson 返回状态对象（不再吞错），ok:false 即 return；
+  //   保存成功后还要按**保存后最新复检**（stillBlocked）决定是否确认解锁。
+  assert(/const saved = await doSaveJson\(\)[\s\S]{0,80}if \(!saved\.ok\) return/.test(src),
     '「保存并确认」未串成"存失败即 return、不解锁"');
+  assert(/stillBlocked[\s\S]{0,600}await handleConfirmSchedule\(\)/.test(src),
+    '保存后未按最新复检结果决定是否确认解锁（F37）');
   assert(/就地保存反馈（成功\/失败\/保存中）/.test(src), '保存按钮旁缺就地反馈（编辑时反馈滚出视野→看着没反应）');
   // 老师反馈（2026-05-31）：打开旧导出文件(已移动/删除)时给友好提示, 不弹 Windows 原生"找不到文件"框
   const rh = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'resource.handlers.js'), 'utf8');
@@ -2906,7 +2910,9 @@ test('行为 · ensureEvaluationSkeleton 只补结构不预填数字（H14）', 
 test('源 · UI 硬门槛：改写未处理时禁用「保存并确认」+ 提供按原标题重排', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'ScheduleStage.jsx'), 'utf8');
   assert(/const anchorBlocked = /.test(src), '缺 anchorBlocked 判定');
-  assert(/saveBusy \|\| anchorBlocked/.test(src), '「保存并确认」未被锚定问题拦住（等于没有门槛）');
+  // F37（2026-08-27）：门槛从"禁用整颗按钮"改为"只拦确认半步"——旧版连保存都禁用，
+  //   老师手改后存不进去、复检永不重跑（死锁）。拦截语义 = stillBlocked 时跳过 confirm。
+  assert(/stillBlocked/.test(src) && /保存并复检标题/.test(src), '「保存并确认」未被锚定问题拦住（等于没有门槛）');
   assert(/按原标题重排/.test(src) && /handleRepairScheduleAnchoring/.test(src), '缺【按原标题重排】入口');
   assert(/contentCheck\.rewritten/.test(src), '课次标题改写未在界面列出（老师看不见=等于没查）');
   const app = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'V2App.jsx'), 'utf8');

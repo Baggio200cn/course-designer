@@ -348,12 +348,27 @@ function register(ipcMain, getDeps) {
       //   原因：normalize 内部的 detectScheduleFieldGaps 把"AI 没显式返回的字段（已用默认值兜底）"也当成"缺失警告"，
       //   对老师造成困惑（"我表格里 method 明明有值'讲授'啊？"）
       //   仅 v2:validateScheduleJson（老师手动粘贴外部 AI 生成的 JSON）路径才需要 alias 兼容报告
+
+      // 2026-08-27 F37（老师实测死锁）：保存后重算标题溯源校验并回传。
+      //   此前校验只在"生成/重排"时算——老师手改好标题再保存，红条永远不消、
+      //   「保存并确认」永远禁用，死锁。现在保存即复检，以最新内容为准。
+      let contentCheck = null; let anchorCheck = null;
+      try {
+        const rawText = (Array.isArray(notebook?.courseMaterials) ? notebook.courseMaterials : [])
+          .map((m) => String(m?.text || m?.content || '')).filter(Boolean).join(String.fromCharCode(10, 10));
+        if (rawText.trim()) {
+          contentCheck = scheduleSvc.verifyContentAnchoring(normalized.schedule, rawText);
+          anchorCheck = scheduleSvc.verifyChapterTitleAnchoring(normalized.schedule, rawText);
+        }
+      } catch (e) { console.warn('[v2:saveSchedule] 保存后复检失败（不阻断保存）：' + e.message); }
       return {
         success: true,
         data: {
           notebookId,
           artifactId: artifact?.id,
           schedule: normalized,
+          contentCheck,
+          anchorCheck,
           // importAudit 已下线（不再误报）
         },
       };

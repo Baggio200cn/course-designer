@@ -1963,6 +1963,28 @@ const fakeDb = {
           ok(kh36.includes("'术语表.md'") && kh36.includes("'课程级事实.md'") && kh36.includes('facts.courseFactsText(saved, 1)'),
           'F36：术语表/课程级事实确认后各写一份 md 进 00-课程资料（事实 md 复用 courseFactsText 唯一实现）');
         }
+        // ── F37（老师实测：进度表标题门槛死锁——素材无课次结构 + 手改无法保存）──
+        {
+          const svc37 = require('../src/main/services/schedule.service');
+          const rows37 = [{ session: 1, content: '大模型基础与能力边界认知' }];
+          const refWith = '第1次课 服装历史传播\n第2次课 品牌故事';
+          const refWithout = '本课程分四单元：模型基础与不确定性、数据接地、智能体、生产运营。';
+          const c1 = svc37.verifyContentAnchoring(rows37, refWith);
+          const c2 = svc37.verifyContentAnchoring(rows37, refWithout);
+          ok(c1.rewritten.length === 1 && c1.aiDrafted.length === 0 && c2.rewritten.length === 0 && c2.aiDrafted.length === 1,
+          'F37行为：素材有「第N次课」结构→改写仍硬拦；素材无课次结构→AI起草只提示不拦');
+          const a37 = svc37.verifyChapterTitleAnchoring([{ chapter: '一', chapterTitle: '使命篇' }], refWithout);
+          ok(a37.unverified.length === 0 && a37.aiDrafted.length === 1,
+          'F37行为：素材无「XX篇」篇章结构时篇名同样降为提示（unverified 空）');
+          const sh37 = read('src/main/ipc/v2/schedule.handlers.js');
+          ok(sh37.includes('保存后复检失败（不阻断保存）') && sh37.includes('contentCheck,') && sh37.includes('anchorCheck,'),
+          'F37：v2:saveSchedule 保存即复检并回传最新校验（手改后红条能消，死锁解除）');
+          const ss37 = read('src/renderer/src/v2/ScheduleStage.jsx');
+          ok(ss37.includes('disabled={!schedule || saveBusy}') && ss37.includes('保存并复检标题') && ss37.includes('const saved = await doSaveJson()') && ss37.includes('if (!saved.ok) return'),
+          'F37：保存永远可点、门槛只拦"确认解锁"半步；保存失败不再静默走确认（假成功连带修）');
+          ok(ss37.includes('课次标题为 AI 起草') && ss37.includes('sourceHasLessonTitles'),
+          'F37：素材无课次结构时显示琥珀色提示条（老师审阅→确认即拍板），不再弹死锁红条');
+        }
         // ── 三期 #7：Shift-left ──
         const blp7 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
         ok(blp7.includes('postFix = null') && blp7.includes('genWithFix') && blp7.includes('toggleShiftLeft') && blp7.includes("localStorage.getItem(sfKey)") && blp7.includes('生成后 AI 先修一轮'), '三期#7：批量面板生成后自动 AI 先修一轮（可关、记住选择、失败不影响已生成）');

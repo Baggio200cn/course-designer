@@ -3385,12 +3385,16 @@ export default function V2App() {
     const finalSchedule = res.data?.schedule || payload;
     // 合并 audit：validate 阶段的 + 服务端 normalize 阶段的
     const mergedAudit = res.data?.importAudit || importAuditFromValidate;
+    // 2026-08-27 F37：保存即复检——服务端按最新内容重算标题溯源，红条随之消/留（手改死锁解除）
+    const freshCC = res.data?.contentCheck; const freshAC = res.data?.anchorCheck;
     setScheduleState((prev) => ({
       ...prev,
       schedule: finalSchedule,
       jsonText: JSON.stringify(finalSchedule, null, 2),
       artifactId: res.data.artifactId,
       importAudit: mergedAudit,  // 2026-05-15 v4.1.3：UI 据此显示黄色警告条
+      ...(freshCC !== undefined ? { contentCheck: freshCC } : {}),
+      ...(freshAC !== undefined ? { anchorCheck: freshAC } : {}),
     }));
     if (mergedAudit && (mergedAudit.aliasesUsed?.length > 0 || mergedAudit.warnings?.length > 0)) {
       const aliasCount = mergedAudit.aliasesUsed?.length || 0;
@@ -3399,6 +3403,8 @@ export default function V2App() {
     } else {
       setAssistantStatus('进度表已保存（已规范化字段）。');
     }
+    // F37：把最新复检结果交给调用方（ScheduleStage 用它决定"保存后是否继续确认解锁"）
+    return { contentCheck: freshCC, anchorCheck: freshAC };
   };
   // 2026-08-06 硬门槛配套：按老师原始素材重排课次标题/篇名。确定性替换，不调 AI、不花 token。
   const handleRepairScheduleAnchoring = async () => {

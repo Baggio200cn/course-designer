@@ -524,10 +524,14 @@ function ensureEvaluationSkeleton(schedule) {
 function verifyContentAnchoring(scheduleRows, referenceText) {
   const rows = Array.isArray(scheduleRows) ? scheduleRows : [];
   const ref = String(referenceText || '').trim();
-  if (!ref) return { checked: false, total: 0, rewritten: [] };
+  if (!ref) return { checked: false, total: 0, rewritten: [], aiDrafted: [], sourceHasLessonTitles: false };
   const norm = (t) => String(t || '').replace(/[^一-龥a-zA-Z0-9]/g, '').toLowerCase();
   const refNorm = norm(ref);
-  const rewritten = [];
+  // 2026-08-27 F37（老师实测死锁）：素材里**根本没有**「第N次课」课次结构时（如整理稿/
+  //   参考资料类素材），AI 必须自拟标题——这与 2026-08-06 事故（素材里有标题被 AI 篡改）
+  //   是两种性质。前者只提示、由老师确认拍板；后者仍硬拦。
+  const sourceHasLessonTitles = /第\s*[0-9０-９一二三四五六七八九十]{1,3}\s*次\s*课/.test(ref);
+  const mismatched = [];
   let total = 0;
   for (const r of rows) {
     const c = String(r?.content || '').trim();
@@ -535,10 +539,14 @@ function verifyContentAnchoring(scheduleRows, referenceText) {
     total++;
     const cn = norm(c);
     if (cn.length < 3) continue;
-    // 逐字沿用 → 整串必然出现在素材里。找不到＝AI 改写过。
-    if (!refNorm.includes(cn)) rewritten.push({ session: r.session, content: c });
+    // 逐字沿用 → 整串必然出现在素材里。找不到＝AI 改写过（或素材本无结构时＝AI 起草）。
+    if (!refNorm.includes(cn)) mismatched.push({ session: r.session, content: c });
   }
-  return { checked: true, total, rewritten };
+  return {
+    checked: true, total, sourceHasLessonTitles,
+    rewritten: sourceHasLessonTitles ? mismatched : [],   // 硬拦：素材有标题被改写
+    aiDrafted: sourceHasLessonTitles ? [] : mismatched,   // 软提示：素材无课次结构，AI 起草
+  };
 }
 
 function verifyChapterTitleAnchoring(scheduleRows, referenceText) {
@@ -551,9 +559,12 @@ function verifyChapterTitleAnchoring(scheduleRows, referenceText) {
     .replace(/[^一-龥a-zA-Z0-9]/g, '')
     .toLowerCase();
   const refNorm = norm(ref);
+  // F37（2026-08-27）：与 verifyContentAnchoring 同理——素材里根本没有「XX篇」
+  //   篇章结构时，AI 起草的篇名只提示不硬拦（老师确认即拍板）。
+  const sourceHasChapterTitles = /[一-龥]{1,8}篇/.test(ref);
 
   const seen = new Set();
-  const unverified = [];
+  const mismatched = [];
   let total = 0;
   for (const r of rows) {
     const title = String(r?.chapterTitle || '').trim();
@@ -565,9 +576,13 @@ function verifyChapterTitleAnchoring(scheduleRows, referenceText) {
     // 命中判据：整串在素材里；或（长标题）前 6 字主干在素材里
     //   —— 老师素材常写"使命篇：立规矩·负责任·建档案"，AI 可能只取"使命篇"，两者都算命中。
     const hit = refNorm.includes(tn) || (tn.length >= 6 && refNorm.includes(tn.slice(0, 6)));
-    if (!hit) unverified.push({ chapter: String(r.chapter || ''), chapterTitle: title });
+    if (!hit) mismatched.push({ chapter: String(r.chapter || ''), chapterTitle: title });
   }
-  return { checked: true, total, unverified };
+  return {
+    checked: true, total, sourceHasChapterTitles,
+    unverified: sourceHasChapterTitles ? mismatched : [],
+    aiDrafted: sourceHasChapterTitles ? [] : mismatched,
+  };
 }
 
 function normalizeSchedule(parsed, ctx = {}) {
