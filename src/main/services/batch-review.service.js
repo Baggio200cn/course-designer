@@ -275,7 +275,12 @@ function reviewQuizLesson(artifact, { notebook } = {}) {
     findings.push({ level: 'block', code: 'empty-quiz', where, detail: '测验题为空——空壳' });
   } else {
     if (qs.length < 3) findings.push({ level: 'warn', code: 'too-few-questions', where, detail: `只有 ${qs.length} 道题（整节课建议 3-5 道核心题）` });
-    if (qs.length > 8) findings.push({ level: 'warn', code: 'too-many-questions', where, detail: `${qs.length} 道题偏多（课堂 80 分钟建议题量精简）` });
+    // 2026-08-26 F31：阈值与生成设计对齐——出题设计是"每页 PPT 1-2 题 + 综合题"
+    //   （12 页课件天然 >8），硬阈值 8 必然误报（F22 同族：质检与生成口径要一致）。
+    //   改按学时挂钩：每学时 6 道封顶（2 学时 = 12），取不到学时按 2 学时算。
+    const hoursQ = (Number(meta.theoryHours) || 0) + (Number(meta.practiceHours) || 0) || Number(meta.totalHours) || 2;
+    const maxQ = Math.max(8, hoursQ * 6);
+    if (qs.length > maxQ) findings.push({ level: 'warn', code: 'too-many-questions', where, detail: `${qs.length} 道题超过本节 ${hoursQ} 学时的建议上限 ${maxQ} 道（每学时约 6 道随堂题）` });
     qs.forEach((q, i) => {
       const tag = `第${i + 1}题`;
       if (!String(q?.stem || '').trim()) {
