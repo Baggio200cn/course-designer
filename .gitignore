@@ -4,7 +4,10 @@ package-lock.json
 yarn.lock
 
 # 构建输出
-dist/
+dist/*
+# 任务④例外：使用安装手册是源内容（截图+HTML+md），须随 git 部署到服务器
+!dist/anzhuang/
+!dist/anzhuang/**
 out/
 build/
 *.exe

@@ -212,6 +212,16 @@ async function handle(req, res) {
   }
   if (p === '/api/logout') { json(res, 200, { ok: true }, { 'Set-Cookie': `yuke_session=; Path=${BASE}; Max-Age=0` }); return; }
   if (p === '/login.html') { send(res, 200, LOGIN_HTML, { 'Content-Type': 'text/html; charset=utf-8' }); return; }
+  // 2026-08-26 任务④：使用安装手册——公开访问（免登录），服务 repo 的 dist/anzhuang/
+  //   公网地址 https://115.190.155.2/yuke/anzhuang/（.md 纯文本版与 img/ 截图同目录）
+  if (p === '/anzhuang' || p.startsWith('/anzhuang/')) {
+    if (p === '/anzhuang') { res.writeHead(308, { Location: BASE + '/anzhuang/' }); res.end(); return; }
+    const rel = p.slice('/anzhuang/'.length) || 'index.html';
+    const fp = path.join(ROOT, 'dist/anzhuang', rel === '' ? 'index.html' : rel);
+    if (!inside(path.join(ROOT, 'dist/anzhuang'), fp)) { json(res, 403, { __error: 'forbidden' }); return; }
+    if (!serveStatic(res, fp, {})) json(res, 404, { __error: 'not found' });
+    return;
+  }
   if (p === '/api-bridge.js') { send(res, 200, bridgeScript(), { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache' }); return; }
   if (p === '/healthz') {
     // 老师拍板④：ECS 2vCPU/4GB 先顶，>10 并发再升配且要有提醒 → 这里是提醒的数据源。

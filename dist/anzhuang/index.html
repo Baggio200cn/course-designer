@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>驭课 Agent · 使用安装手册（互动版）</title>
+<style>
+  :root{--navy:#0f172a;--blue:#2563eb;--cyan:#0ea5e9;--ink:#1e293b;--ink2:#475569;--ink3:#94a3b8;--bg:#f8fafc;--card:#fff;--rule:#e2e8f0;--ok:#16a34a}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;background:var(--bg);color:var(--ink);line-height:1.75}
+  .layout{display:grid;grid-template-columns:264px 1fr;min-height:100vh}
+  nav.toc{position:sticky;top:0;height:100vh;overflow-y:auto;background:var(--navy);color:#cbd5e1;padding:22px 14px}
+  nav.toc h1{font-size:17px;color:#fff;margin-bottom:4px}
+  nav.toc .sub{font-size:11.5px;color:#64748b;margin-bottom:16px}
+  nav.toc a{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;color:#cbd5e1;text-decoration:none;font-size:13.5px;margin-bottom:2px;transition:background .2s}
+  nav.toc a:hover{background:rgba(255,255,255,.08)}
+  nav.toc a.on{background:var(--blue);color:#fff}
+  nav.toc a .dot{width:18px;height:18px;border-radius:50%;border:1.5px solid #475569;flex:none;display:flex;align-items:center;justify-content:center;font-size:10px}
+  nav.toc a.done .dot{background:var(--ok);border-color:var(--ok);color:#fff}
+  nav.toc a.done .dot::after{content:"✓"}
+  #tocProg{margin-top:14px;font-size:11.5px;color:#64748b}
+  #tocBar{height:5px;background:#1e293b;border-radius:99px;overflow:hidden;margin-top:5px}
+  #tocBar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--cyan));transition:width .4s}
+  main{padding:34px 44px 90px;max-width:940px}
+  .step{background:var(--card);border:1px solid var(--rule);border-radius:14px;padding:26px 30px;margin-bottom:26px;box-shadow:0 1px 3px rgba(2,6,23,.05);opacity:0;transform:translateY(14px);transition:opacity .6s,transform .6s}
+  .step.in{opacity:1;transform:none}
+  .step h2{font-size:20px;margin-bottom:4px;display:flex;align-items:center;gap:10px}
+  .step h2 .no{flex:none;width:30px;height:30px;border-radius:50%;background:var(--blue);color:#fff;font-size:14px;display:flex;align-items:center;justify-content:center}
+  .step .tagline{font-size:12.5px;color:var(--ink3);margin-bottom:14px}
+  .step h3{font-size:14px;margin:16px 0 6px;color:var(--blue)}
+  .step p,.step li{font-size:14.5px;color:var(--ink2)}
+  .step ul{padding-left:20px;margin:6px 0}
+  .step b{color:var(--ink)}
+  .shot{margin:14px 0;border:1px solid var(--rule);border-radius:10px;overflow:hidden;cursor:zoom-in;position:relative}
+  .shot img{display:block;width:100%;transition:transform .35s}
+  .shot:hover img{transform:scale(1.015)}
+  .shot .cap{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(transparent,rgba(2,6,23,.72));color:#fff;font-size:12px;padding:18px 12px 8px}
+  .result{background:#f0f9ff;border-left:3px solid var(--cyan);border-radius:0 8px 8px 0;padding:10px 14px;margin:10px 0;font-size:14px;color:#0c4a6e}
+  .result::before{content:"👀 你会看到什么：";font-weight:700;display:block;margin-bottom:2px}
+  .doneBtn{margin-top:14px;border:1.5px solid var(--rule);background:#fff;color:var(--ink2);border-radius:999px;padding:7px 18px;font-size:13px;cursor:pointer;transition:all .25s}
+  .doneBtn.on{background:var(--ok);border-color:var(--ok);color:#fff}
+  #lightbox{position:fixed;inset:0;background:rgba(2,6,23,.88);display:none;align-items:center;justify-content:center;z-index:99;cursor:zoom-out;padding:30px}
+  #lightbox img{max-width:96%;max-height:94vh;border-radius:8px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+  #lightbox.open{display:flex}
+  .faq td,.faq th{border:1px solid var(--rule);padding:8px 12px;font-size:13.5px;text-align:left}
+  .faq th{background:#f1f5f9}
+  .faq{border-collapse:collapse;width:100%;margin-top:8px}
+  .hero{background:linear-gradient(135deg,var(--navy),#1e3a8a);color:#fff;border-radius:16px;padding:34px 36px;margin-bottom:28px}
+  .hero h1{font-size:26px;margin-bottom:8px}
+  .hero p{color:#bfdbfe;font-size:14.5px}
+  .hero .pill{display:inline-block;background:rgba(255,255,255,.14);border-radius:999px;padding:4px 14px;font-size:12.5px;margin:12px 6px 0 0}
+  @media(max-width:900px){.layout{grid-template-columns:1fr}nav.toc{position:static;height:auto}main{padding:20px}}
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav class="toc" id="toc">
+    <h1>驭课 Agent 手册</h1>
+    <div class="sub">Web 版 · v4.7.0 · 互动版</div>
+    <div id="tocLinks"></div>
+    <div id="tocProg">已读 0 / 0 步<div id="tocBar"><i></i></div></div>
+  </nav>
+  <main id="main">
+    <div class="hero">
+      <h1>一个浏览器 + 一个邀请码，开一条课程流水线</h1>
+      <p>驭课 Agent Web 版零安装。跟着下面 13 步走一遍，你就能从上传课标到拿到整门课的全部教学材料。每一步都配真实界面截图，并解释"点完之后你会看到什么"。</p>
+      <span class="pill">🌐 入口 https://115.190.155.2/yuke/</span><span class="pill">📄 纯文本版：<a href="使用安装手册.md" style="color:#bfdbfe">使用安装手册.md</a></span><span class="pill">🖱 点击任意截图可放大</span>
+    </div>
+    <div id="steps"></div>
+  </main>
+</div>
+<div id="lightbox"><img alt=""></div>
+<script>
+const STEPS=[
+{t:'准备（1 分钟）',tag:'你只需要浏览器和邀请码',body:`<h3>需要什么</h3><ul><li>一台能上网的电脑，浏览器建议 <b>Edge 或 Chrome</b>；</li><li>一个<b>邀请码</b>（形如 YK-XXXXXX，向课程管理员领取，自带 AI 用量额度）。</li></ul><h3>不需要什么</h3><p>不用下载安装包、不用配置模型接口、不用注册账号密码。</p>`},
+{t:'打开网址并登录',tag:'https://115.190.155.2/yuke/',img:['01-login|登录页：粘贴邀请码即可','02-login-filled|填好邀请码，点「进入」','03-home|我的课程首页'],body:`<p>地址栏输入 <b>https://115.190.155.2/yuke/</b>。首次打开若提示"连接不是专用连接"，点「高级」→「继续前往」（自签证书，数据仍 HTTPS 加密）。</p><div class="result">登录卡片 → 粘贴邀请码 → 进入「我的课程」首页。首页列出你名下全部课程（新账号是空的，点右上角「新建课程」）。你的数据与其他老师完全隔离。</div>`},
+{t:'认识课程工作台',tag:'三栏布局 + 九阶段流水线',img:['04-course-loaded|课程工作台总览'],body:`<div class="result">顶部「课程开发进度」九宫格就是整条流水线：⓪备课空间 → ①进度表 → ②教学设计 → ③课件 → ④讲稿 → ⑤测验 → ⑥作业 → ⑦微课 → ⑧实施报告。每格标签是状态：可进入 / 处理中 / 可继续·有改进建议 / 已完成。<b>下一站只吃上一站已确认的东西</b>——每个阶段做完记得点「确认」。</div>`},
+{t:'⓪ 教师备课空间',tag:'把料备齐，后面 8 个阶段都以它为准',img:['05-material|上传课标/教材/进度表等材料'],body:`<h3>操作</h3><p>把课程标准 / 人才培养方案 / 专业教学进度表 / 教材目录一次上传（支持 Word、PDF、PPT、Excel、Markdown、图片），点「AI 提取」。</p><div class="result">AI 提取成「课程语境档案」：章节骨架、专业定位、能力目标、考核权重 + 概念术语清单。你逐项核对确认后，学时/周次/班级这些数字全部来自你的材料——<b>系统绝不编造</b>。可跳过，但 AI 会少依据。</div>`},
+{t:'① 教学进度表',tag:'流水线的起点',img:['06-schedule|进度表生成界面'],body:`<h3>操作</h3><p>核对课程名/学校/总学时（自动从⓪带出），点「生成进度表」。</p><div class="result">按【总学时 ÷ 每次课学时】排出实际次课数，逐行给出周次、章节、内容、学时、教学方法、作业安排。点「<b>保存并确认</b>」解锁教学设计，Word 自动存入课程库 01-教学进度表。</div>`},
+{t:'② 教学设计',tag:'每节一份五段式设计 + 知识点清单',img:['07-design|教学设计批量生成'],body:`<div class="result">每节产出五段式教学设计（教学法+考核权重），并自动提取<b>知识点清单</b>——它是后面课件/讲稿/测验/作业的"点名册"，谁没覆盖质检就点谁的名。批量完成后在「批量复核」逐份查看 → 「全部确认」。</div>`},
+{t:'③ 教学课件',tag:'页级 PPT + AI 配图',img:['08-ppt|课件阶段（参考借鉴+批量）','14-batch-panel|批量生成中可同步查看','15-review-panel|批量复核：AI 修复/补漏/不满意'],body:`<h3>操作</h3><p>先传一份你喜欢的示例 PPT 到「参考借鉴」（AI 学版面配色，绝不抄文字），再批量生成。</p><div class="result">每节 12 页左右的页级框架+每页配图。复核面板会标出问题：知识点漏了可一键「🧩 AI 补漏/对齐」。机器判「通过」不等于你满意——点「不满意」系统记原因，同样毛病以后自动拦。</div>`},
+{t:'④ 课堂讲稿',tag:'逐页口播稿，AI 先修一轮再给你批',img:['09-lecture|讲稿阶段'],body:`<div class="result">以每页 PPT 为骨架展开成逐页讲稿（教师对学生口吻+课堂动作附栏）。质检盯：口播字数、时长账、数字出处、占位话术。「AI 先修一轮」默认开——生成完先自动修一遍可修问题。</div>`},
+{t:'⑤ 在线测验',tag:'课堂互动 HTML，投屏即用',img:['10-quiz|测验阶段'],body:`<div class="result">基于每页 PPT+讲稿出题（每页 1-2 题+综合题，题量按学时封顶），每题带解析/难度/知识点。导出「课堂互动 HTML」投屏即用。</div>`},
+{t:'⑥ 课后作业',tag:'只给进度表安排了作业的节生成',img:['11-homework|作业阶段'],body:`<div class="result"><b>只有进度表「作业次数」列标了作业的节才会生成</b>（无安排的节默认不选、标灰）——系统不替你编造教学安排。每次 3-5 道，30-60 分钟练习量。</div>`},
+{t:'⑦ 微课视频',tag:'90-150 秒片头导入视频 + AI 平台甄别',img:['12-video|微课阶段（风格选择+批量）'],body:`<div class="result">每节生成片头导入视频方案：口播脚本+15 秒分镜+视频生成提示词。系统<b>自动甄别平台</b>：影像叙事 → 即梦（复制整段长视频提示词一次生成）；设备结构/光路电流等不可见现象 → 微课创作平台做 2D/3D 仿真。两套脚本都在，决定权在你。</div>`},
+{t:'⑧ 教学实施报告',tag:'全部确认后解锁，在线可直接填写',img:['13-report|实施报告阶段'],body:`<h3>操作</h3><p>填实施数据（没实施完就留空，报告如实标"待补"），点「生成报告」。</p><div class="result">自动汇总全部真实产物与质检指标，每个数字可在附录追溯；含<b>各环节开发耗时表</b>。「HTML 互动版」在线打开后反思四格<b>直接点击填写</b>，左下角保存，导 Word/PDF 都带上。</div>`},
+{t:'成品去哪里拿 + 常见问题',tag:'课程库 · 整包下载 · FAQ',body:`<h3>拿成品</h3><ul><li><b>课程库</b>：各阶段「确认/全部导出」后自动归档（01-教学进度表 … 08-教学实施报告）；</li><li><b>整包下载</b>：左侧「素材与工作区」→「📦 下载课程库」，整门课一个 zip（下载前告知大小与预计时间）；</li></ul><h3>常见问题</h3><table class="faq"><tr><th>问题</th><th>解决</th></tr><tr><td>提示"连接不是专用连接"</td><td>「高级」→「继续前往」（自签证书，数据仍加密）</td></tr><tr><td>额度用完</td><td>联系管理员续，或「API 配置」填自己的火山方舟 Key</td></tr><tr><td>批量中想离开页面</td><td>会弹确认；已完成的节已保存，回来「▶ 继续」续跑</td></tr><tr><td>提示"限流"</td><td>系统自动等待重试；连续失败隔几分钟再试</td></tr><tr><td>配图提示词被审核拦截</td><td>系统用默认场景出图并弹窗告知，改写措辞再试</td></tr></table>`},
+];
+const $steps=document.getElementById('steps'),$links=document.getElementById('tocLinks');
+const doneSet=new Set(JSON.parse(localStorage.getItem('yk-manual-done')||'[]'));
+STEPS.forEach((s,i)=>{
+  const sec=document.createElement('section');sec.className='step';sec.id='s'+i;
+  const imgs=(s.img||[]).map(x=>{const [f,c]=x.split('|');return `<div class="shot" data-src="img/${f}.png"><img src="img/${f}.png" loading="lazy" alt="${c}"><div class="cap">${c}</div></div>`;}).join('');
+  sec.innerHTML=`<h2><span class="no">${i}</span>${s.t}</h2><div class="tagline">${s.tag}</div>${s.body}${imgs}<button class="doneBtn${doneSet.has(i)?' on':''}" data-i="${i}">${doneSet.has(i)?'✓ 这一步我会了':'这一步我会了？点我打勾'}</button>`;
+  $steps.appendChild(sec);
+  const a=document.createElement('a');a.href='#s'+i;a.innerHTML=`<span class="dot"></span><span>${i}. ${s.t}</span>`;a.id='l'+i;if(doneSet.has(i))a.classList.add('done');
+  $links.appendChild(a);
+});
+function prog(){const n=doneSet.size;document.getElementById('tocProg').firstChild.textContent=`已读 ${n} / ${STEPS.length} 步`;document.querySelector('#tocBar i').style.width=(n/STEPS.length*100)+'%';}
+prog();
+document.addEventListener('click',(e)=>{
+  const b=e.target.closest('.doneBtn');
+  if(b){const i=+b.dataset.i;if(doneSet.has(i)){doneSet.delete(i);b.classList.remove('on');b.textContent='这一步我会了？点我打勾';document.getElementById('l'+i).classList.remove('done');}else{doneSet.add(i);b.classList.add('on');b.textContent='✓ 这一步我会了';document.getElementById('l'+i).classList.add('done');}try{localStorage.setItem('yk-manual-done',JSON.stringify([...doneSet]));}catch(_){}prog();return;}
+  const sh=e.target.closest('.shot');
+  if(sh){const lb=document.getElementById('lightbox');lb.querySelector('img').src=sh.dataset.src;lb.classList.add('open');return;}
+  if(e.target.closest('#lightbox'))document.getElementById('lightbox').classList.remove('open');
+});
+const io=new IntersectionObserver((es)=>{es.forEach(en=>{if(en.isIntersecting){en.target.classList.add('in');const i=en.target.id.slice(1);document.querySelectorAll('#tocLinks a').forEach(x=>x.classList.remove('on'));const l=document.getElementById('l'+i);if(l)l.classList.add('on');}});},{rootMargin:'-30% 0px -55% 0px'});
+document.querySelectorAll('.step').forEach(x=>io.observe(x));
+</script>
+</body>
+</html>
