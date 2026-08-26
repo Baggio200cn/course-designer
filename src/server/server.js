@@ -420,6 +420,25 @@ async function handle(req, res) {
     // 2026-08-26 F27（台账 F6 兑现）：目录整包 zip 下载——老师"全部生成完成后在哪下载
     //   批量文件"的答案。rel 相对用户根目录，inside 校验保证多租户隔离；archiver（既有
     //   依赖）流式打包直出，不落临时文件。
+    // 2026-08-26 F29：下载前体量预告——目录遍历求文件数与总字节，前端 confirm 告知
+    if (p === '/api/export/zip-info') {
+      const relq = String(u.searchParams.get('rel') || '').replace(/\\/g, '/');
+      const uroot = ctx.userPaths(sess.userId).root;
+      const abs = path.join(uroot, relq);
+      if (!relq || !inside(uroot, abs)) { json(res, 403, { __error: 'forbidden' }); return; }
+      if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) { json(res, 404, { __error: '目录不存在' }); return; }
+      let files = 0; let bytes = 0;
+      const walk = (d, depth) => {
+        if (depth > 12) return;
+        for (const name of fs.readdirSync(d)) {
+          const fp = path.join(d, name);
+          try { const st = fs.statSync(fp); if (st.isDirectory()) walk(fp, depth + 1); else { files += 1; bytes += st.size; } } catch (_) { /* ignore */ }
+        }
+      };
+      try { walk(abs, 0); } catch (e) { json(res, 500, { __error: e.message }); return; }
+      json(res, 200, { files, bytes });
+      return;
+    }
     if (p === '/api/export/zip') {
       const relq = String(u.searchParams.get('rel') || '').replace(/\\/g, '/');
       const uroot = ctx.userPaths(sess.userId).root;
@@ -430,7 +449,9 @@ async function handle(req, res) {
       let archiver;
       try { archiver = require('archiver'); } catch (e) { json(res, 501, { __error: 'zip 组件不可用：' + e.message }); return; }
       res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(zname)}` });
-      const arch = archiver('zip', { zlib: { level: 6 } });
+      // F29：store 不压缩——课程库大头是 png/docx（自身已压缩），zlib 再压收益 <5%
+      //   但 CPU 成流式瓶颈（2C 服务器实测 34KB/s）；store 让速度回到带宽上限
+      const arch = archiver('zip', { zlib: { level: 0 }, store: true });
       arch.on('error', (e) => { console.warn('[export/zip] ' + e.message); try { res.destroy(); } catch (_) { /* ignore */ } });
       arch.pipe(res);
       arch.directory(abs, path.basename(abs));

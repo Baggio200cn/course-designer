@@ -284,6 +284,14 @@ function knowledgeCoverageChecks(stage, artifact, notebook, where, opts = {}) {
   const units = unitsOf(stage, artifact).map((u) => normLite(u.text));
   const all = units.join('\n');
   const miss = nodes.filter((n) => !keysFor(n, gItems).some((k) => textHit(all, k)));
+  // 2026-08-26 F30：video 是「片头导入视频」（F19 定位）——只提取 2-3 个核心知识点，
+  //   不应要求全覆盖。改为：覆盖数 >= min(2, 总数) 即达标；完全没碰知识点才提示。
+  if (stage === 'video') {
+    const hit = nodes.length - miss.length;
+    if (hit >= Math.min(2, nodes.length)) return out;
+    out.push({ level: 'info', code: 'INV9-coverage', where, fixable: false, detail: `微课片头仅覆盖 ${hit} 个知识点（建议至少点到 2 个核心知识点作导入锚点；片头定位不要求全覆盖）` });
+    return out;
+  }
   if (miss.length) out.push({ level: 'info', code: 'INV9-coverage', where, fixable: false, detail: `本节 ${nodes.length} 个知识点中 ${miss.length} 个在${STAGE_TITLE[stage]}里未出现：${miss.slice(0, 4).map(labelOf).join('、')}${miss.length > 4 ? ' 等' : ''}（提示级：知识点来自教学设计，${stage === 'quiz' ? '没考到' : '没讲到'}就是漏项）` });
   if (stage === 'lecture') {
     const prevN = activeNodes(graph, ln - 1);
