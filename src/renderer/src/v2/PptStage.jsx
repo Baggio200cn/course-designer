@@ -2585,8 +2585,13 @@ export default function PptStage({
         {/* 已加入列表 + 每条的解读/确认 */}
         {tabRefs.length > 0 ? (
           <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {refs.map((r, i) => {
-              if ((r.purpose || 'content') !== refTab) return null;
+            {/* F51（2026-08-27 老师「2个素材为什么只确认1个」）：待确认的卡片排最上面——
+                此前按加入顺序混排，"待你确认"的那份容易滚过看不见，老师以为丢了。
+                注意保留原始索引 i（analyzeRef/removeRef 按 refs 原数组索引操作）。 */}
+            {refs.map((r, i) => ({ r, i }))
+              .filter(({ r }) => (r.purpose || 'content') === refTab)
+              .sort((a, b) => Number(!!a.r.confirmed) - Number(!!b.r.confirmed))
+              .map(({ r, i }) => {
               const statusBadge = r.confirmed
                 ? { t: '✓ 已确认采纳', c: '#166534', b: '#DCFCE7' }
                 : r.status === 'analyzing' ? { t: '🤖 解读中…', c: '#92400E', b: '#FEF3C7' }
@@ -2659,7 +2664,7 @@ export default function PptStage({
           </div>
         ) : null}
 
-        {/* ── 步骤③（收尾状态行）── 2026-08-08 老师拍板：原「AI 规划页面」按钮**删除**
+        {/* ── 步骤③（收尾状态行）── 2026-08-08 老师拍板：原「AI 规划页面」按钮**删除**（F51 排序改动的闭合在上方 map 链里）
             ——上方备料区已有同名完整入口（带参数确认弹窗），此处是纯重复；
             「一键生成全部配图」也已删（配图入口在页面区）。参考步骤到
             「✓已确认采纳」即完成，批量生产自动注入全部已确认参考。 */}
