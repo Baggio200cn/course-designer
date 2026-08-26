@@ -94,10 +94,14 @@ async function runEval(req, cookie) {
     } catch (e) { add(`- ✗ ${title} 异常：${e.message}`); worse('🔴'); return false; }
   };
 
-  let goOn = await step('C1-a 进度表生成+确认', async () => {
+  let goOn = await step('C1-a 进度表生成+保存+确认', async () => {
     const g = await ipc('v2:generateSchedule', { notebookId: nb.id, courseName: nb.name, school: '夜跑测试', totalHours: 4, hoursPerSession: 2 });
     if (!g.success) return { ok: false, err: g.error };
-    const c = await ipc('v2:confirmSchedule', { notebookId: nb.id });
+    // 首验教训：confirm 需要已保存的 artifactId——与真实 UI 同流程（生成→保存→确认）
+    const sv = await ipc('v2:saveSchedule', { notebookId: nb.id, schedule: (g.data && g.data.schedule) || g.data });
+    if (!sv.success) return { ok: false, err: 'save: ' + sv.error };
+    const artifactId = (sv.data && (sv.data.artifactId || (sv.data.artifact && sv.data.artifact.id) || sv.data.id)) || null;
+    const c = await ipc('v2:confirmSchedule', { notebookId: nb.id, artifactId });
     return c.success ? { ok: true } : { ok: false, err: 'confirm: ' + c.error };
   });
 
