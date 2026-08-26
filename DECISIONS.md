@@ -598,3 +598,10 @@
 ## 2026-08-26 · B1 完成 + 一次流程违规记录
 - B1 环节耗时标注上线：`stage-duration.service`（确定性零 AI，产物时间戳唯一真相源）——阶段卡"本环节跨度 X"、实施报告「各环节开发耗时」表+全程总跨度，口径如实标注"日历跨度（含中途休息，非纯操作工时）"。canvas +4。
 - **流程违规自记**：B1 首次提交时 `verify:gate` exit=1（humanSpan 断言挂）我却照常 commit+push——违反 H7"验证不过不交付"。原因：把 grep 过滤后的输出误当"全绿"，没有先看 exit code 再动 git。**修正纪律：commit 命令永远不与 verify 链在同一条 && 里，必须先看到 gate exit=0 的输出再单独提交。**挂项本身 5 分钟修复（floor/round 语义）。
+
+## 2026-08-27 · 任务④使用安装手册上线（公网可开）+ B1 一并部署
+- **公开地址 https://115.190.155.2/yuke/anzhuang/**（免登录，公网无 cookie 终验 index/md/截图全 200）。两个版本：HTML 互动版（13 步导航/进度打勾 localStorage/图片灯箱/FAQ/每步「你会看到什么」结果解释）+ `使用安装手册.md` 纯文本版；配图 16 张=playwright 用管理员账号真实登录生产站逐阶段拍摄（v4.7.0 真界面）。
+- 截图管线实战五坑（记档防再犯）：①SPA 数据未载入就拍（等待要用内容判据不是固定 sleep）②开屏遮罩 .yk-splash 挡点击（点击前移除）③阶段切换是 IPC+全量刷新，固定 sleep 会错位一格（等侧栏 active 高亮）④UI 点击不稳时改走 `window.electronAPI.setWorkflowStage`+reload（拍完切回 material）⑤浏览器 crash 时去 deviceScaleFactor+disable-gpu 重试。
+- 部署工程两坑：①`.gitignore` 的 `dist/` 整体忽略时 `!dist/anzhuang/` 例外**不生效**（git 不进被忽略目录）——须改 `dist/*`+例外；②路由 rel 需 decodeURIComponent（中文文件名 404），decode 后 `../` 注入已验证仍被 inside 拦截。
+- 疑似越权 200 排查结论：是 Caddy 把越界路径兜给 JOJO SPA 的 index.html（非文件泄漏），Node 层 inside 双保险有效。
+- 同批部署：B1 环节耗时（阶段卡+报告表）、F32b 邀请码列表管理员不限额显示。canvas 583 → **587**。
