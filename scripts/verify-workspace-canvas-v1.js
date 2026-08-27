@@ -2144,6 +2144,19 @@ const fakeDb = {
             && read('src/renderer/src/v2/V2App.jsx').includes('AI 重排意象（仅提示词）'),
           'F59：预检面板「🎬 AI 重排意象」按钮——结果回填面板可改，保存并生成才生效');
         }
+        // ── F66（老师拍板降本：配图候选 3→1，省 67% AI 成本）──────────────────────
+        {
+          const rt66 = read('src/main/v2/runtime.js');
+          ok(rt66.includes('YUKE_IMAGE_CANDIDATES') && rt66.includes('.slice(0, _CAND_N)'),
+          'F66：候选数可配置（默认 1，环境变量 1-3 可覆盖，不改代码即可 A/B）');
+          ok(/Number\(process\.env\.YUKE_IMAGE_CANDIDATES\) \|\| 1/.test(rt66),
+          'F66：默认值为 1（每张成品图只出 1 张，配图成本降 2/3）');
+          // 行为级：选优器对单候选安全（降为1后不能崩）
+          const sel66 = require('../src/main/services/image-candidate-selector.service');
+          const one66 = sel66.selectBestCandidate([{ imagePath: '/tmp/a.png' }], undefined);
+          ok(one66 && one66.candidate && one66.allGarbled === false,
+          'F66行为：单候选时选优器正常返回该候选（不崩、不误判全乱码）');
+        }
         // ── F65（老师「根本没法采纳入库」：抓取其实成功但零反馈）────────────────────
         {
           const tc65 = read('src/renderer/src/v2/TextbookCoveragePanel.jsx');
