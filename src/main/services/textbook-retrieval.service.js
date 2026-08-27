@@ -211,6 +211,54 @@ function retrieveForLesson(materials, q = {}, opts = {}) {
     take(p);
     if (chars >= maxChars * 0.9) break;
   }
+  // F68（2026-08-27 老师实测：356 段素材讲稿只用了 5 段＝1.4%）：章节邻域扩展。
+  //   实测根因（不是预算不够——2500 预算实际只用掉 512 字）：纯字面匹配下，
+  //   markdown 素材里命中的往往是**标题段**（如"## 五、Operating in Production（生产运营）"），
+  //   而标题下面真正要讲的内容段（监控四象限/金丝雀发布/漂移）因不含查询词全部落选。
+  //   修法：命中标题段 → 把它到下一个同级标题之间的内容段一并纳入（语义连贯，讲稿才有肉）。
+  //   minPassages 作为通用兜底：仍不足 N 段时按短段优先补齐。两者预算上限 1.5×maxChars。
+  const minPassages = Number(opts.minPassages) > 0 ? Number(opts.minPassages) : 0;
+  const hardCap = maxChars * 1.5;
+  //   ⚠ 实测坑（2026-08-27）：命中的 `## 五、生产运营` 下一段就是 `### 监控四象限`——
+  //   若"遇任何标题即停"，子小节标题会让扩展一段都吃不到。必须按**级别**判断：
+  //   只有同级或更高级标题（#数 ≤ 命中段级别）才是本节结束。
+  const headingLevel = (t) => { const m = String(t || '').trim().match(/^(#{1,6})\s/); return m ? m[1].length : 0; };
+  const isHeading = (t) => headingLevel(t) > 0;
+  const pickedKey = new Set(picked.map((p) => `${p.source}#${p.index}`));
+  const addPassage = (p) => {
+    const k = `${p.source}#${p.index}`;
+    if (pickedKey.has(k)) return false;
+    if (chars + p.text.length > hardCap) return false;
+    picked.push(p); pickedKey.add(k); chars += p.text.length;
+    return true;
+  };
+  // ① 章节邻域：对每个命中的标题段，纳入其后续内容段（遇下一个标题即止）
+  const headingHits = picked.filter((p) => isHeading(p.text));
+  if (headingHits.length) {
+    const byFile = new Map();
+    for (const m of list) byFile.set(String(m.fileName || m.kind || '教材'), splitPassages(m.text));
+    for (const h of headingHits) {
+      const arr = byFile.get(h.source) || [];
+      const myLevel = headingLevel(h.text);
+      for (let i = h.index; i < arr.length; i += 1) {          // h.index 是 1-based，故从 h.index 起即下一段
+        const t = arr[i];
+        const lv = headingLevel(t);
+        if (lv > 0 && lv <= myLevel) break;                      // 同级/更高级标题＝本节结束（子小节继续吃）
+        if (excludeKeys && excludeKeys.has(`${h.source}#${i + 1}`)) continue;
+        if (!addPassage({ source: h.source, index: i + 1, text: t, score: h.score, hits: ['章节邻域'], _direct: false })) break;
+      }
+    }
+  }
+  // ② 通用兜底：仍不足 minPassages 时，短段优先补齐
+  if (minPassages && picked.length < minPassages) {
+    const rest = scored
+      .filter((p) => !pickedKey.has(`${p.source}#${p.index}`))
+      .sort((a, b) => a.text.length - b.text.length || b.score - a.score);
+    for (const p of rest) {
+      if (picked.length >= minPassages) break;
+      addPassage(p);
+    }
+  }
   // 选完再按原文顺序还原，读起来才是连贯的
   picked.sort((a, b) => (a.source === b.source ? a.index - b.index : a.source.localeCompare(b.source)));
   return { ok: true, chars, passages: picked, reason: '' };

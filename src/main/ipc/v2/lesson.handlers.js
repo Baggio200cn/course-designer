@@ -755,7 +755,7 @@ function register(ipcMain, getDeps) {
             topic: String(lessonMeta.topic || ''),
             keyPoints: kp,
             lessonNumber: Number(lessonMeta.lessonNumber) || 0,   // Graph 直连：按课文件整篇入围
-          }, { purposes: ['content', 'example'], maxChars: 2500 });
+          }, { purposes: ['content', 'example'], maxChars: 6000, minPassages: 14 });   // F68：2500→6000 + 至少 14 段（原 356 段只用 5 段＝1.4%）
           if (hit.ok && hit.passages.length) {
             textbookBlock = tr.renderTextbookBlock(hit, { usage: 'lecture' });
             console.log(`[v2:lessonGenerateDraft] 素材池检索：命中 ${hit.passages.length} 段 · ${hit.chars} 字`);
@@ -978,7 +978,7 @@ function register(ipcMain, getDeps) {
             topic: String(lessonMeta.topic || ''),
             keyPoints: kp2,
             lessonNumber: Number(lessonMeta.lessonNumber) || 0,   // Graph 直连：按课文件整篇入围
-          }, { purposes: ['content', 'example'], maxChars: 2500 });
+          }, { purposes: ['content', 'example'], maxChars: 6000, minPassages: 14 });   // F68：2500→6000 + 至少 14 段（原 356 段只用 5 段＝1.4%）
           if (hit2.ok && hit2.passages.length) {
             formalTextbookBlock = tr2.renderTextbookBlock(hit2, { usage: 'lecture' });
             console.log(`[v2:lessonGenerateFormal] 素材池检索：命中 ${hit2.passages.length} 段 · ${hit2.chars} 字`);

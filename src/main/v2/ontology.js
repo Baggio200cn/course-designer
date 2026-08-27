@@ -190,6 +190,28 @@ function checkLectureCitations(artifact, notebook) {
       v.push({ inv: 'CIT3', level: 'soft', message: `引用「${c.file}·第${c.paragraph}段」与引用处前文无词汇重合——疑似引错段（前文：…${c.context.slice(-25)}）` });
     }
   }
+  // ── CIT4（F69 · 2026-08-27 老师实测第4节）：页级素材覆盖率 ────────────────
+  //   CIT1-3 只查"标了出处的地方对不对"，查不到**整页零引用、内容全靠 AI 自编**的盲区：
+  //   实测第4节 13 页只有 5 页带引用，第4页「运营核心指标」零引用、四个指标全是自编，
+  //   而素材里明明有"可靠性/性能/成本/质量四象限 + P50/P95"。这类页 CIT1-3 一条都报不出。
+  //   口径：只在素材池有内容时查；info 级只提示不拦（拍板6：先提醒不拦）。
+  try {
+    // 分页正则兼容"首页无前导换行"（断言实测踩到：13 页只切出 12 段）
+    const pages = String(script).split(/(?:^|\n)#{2,3}\s*第\s*\d+\s*页/).slice(1);
+    const matChars = materials.reduce((n, m) => n + String(m?.text || '').length, 0);
+    if (pages.length >= 5 && matChars >= 2000) {
+      const cited = pages.filter((p) => /〔来源：/.test(p)).length;
+      const rate = cited / pages.length;
+      if (rate < 0.4) {
+        v.push({
+          inv: 'CIT4',
+          level: 'soft',
+          message: `素材覆盖率偏低：${pages.length} 页里只有 ${cited} 页带素材引用（${Math.round(rate * 100)}%）`
+            + `——零引用页的内容多半是 AI 自编的通用知识，建议核对是否与素材冲突`,
+        });
+      }
+    }
+  } catch (_) { /* 覆盖率检查失败不阻断 */ }
   return v;
 }
 

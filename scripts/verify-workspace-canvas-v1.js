@@ -2144,6 +2144,45 @@ const fakeDb = {
             && read('src/renderer/src/v2/V2App.jsx').includes('AI 重排意象（仅提示词）'),
           'F59：预检面板「🎬 AI 重排意象」按钮——结果回填面板可改，保存并生成才生效');
         }
+        // ── F68（老师实测：356 段素材讲稿只用 5 段＝1.4%）章节邻域扩展 ──────────────
+        {
+          const tr68 = require('../src/main/services/textbook-retrieval.service');
+          const md = [
+            '# 教材', '', '## 一、无关章节', '这一段与查询无关的内容。', '',
+            '## 五、生产运营', '### 监控四象限', '| 可靠性 | 错误率、超时 |', '| 性能 | P50/P95 延迟 |',
+            '### 关键实践', '- 金丝雀发布：逐步放量+自动回滚。', '', '## 六、其他', '这节也无关。',
+          ].join('\n');
+          const mats68 = [{ fileName: '教材.md', kind: '教材', tags: ['content'], text: md }];
+          const r68 = tr68.retrieveForLesson(mats68, { topic: '生产运营', keyPoints: [], difficulties: [] },
+            { purposes: ['content'], maxChars: 4000, minPassages: 6 });
+          const txt68 = (r68.passages || []).map((p) => p.text).join('|');
+          ok(r68.ok && /监控四象限/.test(txt68) && /P50\/P95/.test(txt68) && /金丝雀/.test(txt68),
+          'F68行为：命中章节标题时，其下内容段（含子小节 ###）一并纳入——不再只捞到标题');
+          ok(!/这一段与查询无关|这节也无关/.test(txt68),
+          'F68行为：同级/更高级标题即本节结束，不越界吃隔壁章节内容');
+          ok(read('src/main/ipc/v2/lesson.handlers.js').includes('minPassages: 14')
+            && read('src/main/ipc/v2/lesson.handlers.js').includes('maxChars: 6000'),
+          'F68：讲稿两处检索点预算 2500→6000 且启用段落保底 14');
+        }
+        // ── F69（CIT4 页级素材覆盖率——CIT1-3 查不到的"整页零引用"盲区）──────────
+        {
+          const onto69 = require('../src/main/v2/ontology');
+          const mkScript = (pages, citedPages) => Array.from({ length: pages }, (_, i) =>
+            `## 第 ${i + 1} 页 · 《页${i + 1}》\n正文内容若干。${citedPages.includes(i + 1) ? '〔来源：教材.md·第1段〕' : ''}`).join('\n');
+          const nb69 = { courseMaterials: [{ fileName: '教材.md', text: '第一段内容若干且足够长的教材正文。\n'.repeat(200) }] };
+          const low = onto69.checkLectureCitations(
+            { type: 'lecture_final', content: { finalScript: mkScript(13, [2, 3, 5, 7, 9]) } }, nb69);
+          ok(low.some((x) => x.inv === 'CIT4' && /13 页里只有 5 页/.test(x.message)),
+          'F69行为：13页仅5页带引用（38%）→ 报 CIT4 素材覆盖率偏低（老师实测第4节同款）');
+          const high = onto69.checkLectureCitations(
+            { type: 'lecture_final', content: { finalScript: mkScript(10, [1, 2, 3, 4, 5, 6, 7]) } }, nb69);
+          ok(!high.some((x) => x.inv === 'CIT4'),
+          'F69行为：70% 页带引用时不报 CIT4（不误伤正常稿）');
+          const noMat = onto69.checkLectureCitations(
+            { type: 'lecture_final', content: { finalScript: mkScript(13, [1]) } }, { courseMaterials: [] });
+          ok(!noMat.some((x) => x.inv === 'CIT4'),
+          'F69行为：素材池为空时不查覆盖率（无素材可用不算讲稿的错）');
+        }
         // ── F66（老师拍板降本：配图候选 3→1，省 67% AI 成本）──────────────────────
         {
           const rt66 = read('src/main/v2/runtime.js');
