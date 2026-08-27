@@ -67,7 +67,18 @@ export default function KnowledgePanel({ api, selectedNotebookId, busy, onGoNext
   };
   const saveFacts = async () => {
     if (!facts) return;
-    const r = await api.courseFactsSaveV2({ notebookId: selectedNotebookId, facts });
+    // F54：保存前把权重规范化——数字或 ''（留空=产物不写百分比），NaN/杂质一律清成 ''
+    const cleaned = {
+      ...facts,
+      assessment: {
+        ...(facts.assessment || {}),
+        components: (facts.assessment?.components || []).map((c) => {
+          const n = Number(c.weight);
+          return { ...c, weight: (c.weight === '' || c.weight == null || Number.isNaN(n)) ? '' : n };
+        }),
+      },
+    };
+    const r = await api.courseFactsSaveV2({ notebookId: selectedNotebookId, facts: cleaned });
     if (!r?.success) { window.alert(`保存失败：${r?.error || '未知'}`); return; }
     const glossaryDone = confirmedN > 0;
     setTip(`✅ 课程级事实 v${r.data.courseFacts.version} 已确认——此后各环节生成只许引用这份事实。${glossaryDone ? '知识层已就绪——可点下方「进入下一阶段：教学进度表」。' : '下一步：② 回到术语表，接受/改定后「保存术语表」。'}`);
@@ -159,7 +170,16 @@ export default function KnowledgePanel({ api, selectedNotebookId, busy, onGoNext
             {(facts.assessment?.components || []).map((c, i) => (
               <div key={i} style={{ display: 'flex', gap: 6, marginBottom: 4 }}>
                 <input style={{ flex: 1 }} value={c.name || ''} placeholder="维度" onChange={(e) => { const comps = [...facts.assessment.components]; comps[i] = { ...c, name: e.target.value }; setFact('assessment.components', comps); }} />
-                <input style={{ width: 70 }} value={c.weight ?? ''} placeholder="权重%" onChange={(e) => { const comps = [...facts.assessment.components]; comps[i] = { ...c, weight: e.target.value === '' ? '' : Number(e.target.value) }; setFact('assessment.components', comps); }} />
+                {/* F54（2026-08-27 老师「填50加%号变NaN不能删改」）：旧逻辑每键 Number() 强转，
+                    "50%"→NaN 后怎么删都是 NaN 死循环。现输入时剥非数字字符（%、空格随便带），
+                    显示时把已存的 NaN 解困为空。 */}
+                <input style={{ width: 70 }} value={(typeof c.weight === 'number' && Number.isNaN(c.weight)) ? '' : (c.weight ?? '')} placeholder="权重%"
+                  onChange={(e) => {
+                    const raw = e.target.value.replace(/[^0-9.]/g, '');
+                    const comps = [...facts.assessment.components];
+                    comps[i] = { ...c, weight: raw === '' ? '' : (Number(raw) || (raw === '0' ? 0 : raw)) };
+                    setFact('assessment.components', comps);
+                  }} />
                 <input style={{ flex: 2 }} value={c.criteria || ''} placeholder="评分标准" onChange={(e) => { const comps = [...facts.assessment.components]; comps[i] = { ...c, criteria: e.target.value }; setFact('assessment.components', comps); }} />
                 <button className="yk-mini-btn" onClick={() => setFact('assessment.components', facts.assessment.components.filter((_, j) => j !== i))}>✕</button>
               </div>

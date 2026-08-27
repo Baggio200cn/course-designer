@@ -2062,6 +2062,14 @@ const fakeDb = {
           ok(spp45.includes('>✏ 编辑</span>') && spp45.includes("border: '1px solid #94A3B8'"),
           'F45b：编辑入口是带文字边框的胶囊按钮（裸12px符号老师认不出也点不中）');
         }
+        // ── F54（老师：权重填"50%"变 NaN 且删不掉）──────────────────────────────
+        {
+          const kp54 = read('src/renderer/src/v2/KnowledgePanel.jsx');
+          ok(kp54.includes("e.target.value.replace(/[^0-9.]/g, '')"),
+          'F54：权重输入剥非数字字符（带%号/空格照样能填），不再每键 Number 强转出 NaN');
+          ok(kp54.includes('Number.isNaN(c.weight)) ? ') && kp54.includes('Number.isNaN(n)) ? '),
+          'F54：显示时解困已存的 NaN + 保存前规范化为数字或空（空=产物不写百分比）');
+        }
         // ── F46（老师：回备课空间找不到改标签的地方——指路要指到按钮）───────────
         {
           ok(read('src/renderer/src/v2/PptStage.jsx').includes('文件名下方'),
