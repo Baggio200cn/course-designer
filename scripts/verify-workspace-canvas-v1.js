@@ -2069,6 +2069,9 @@ const fakeDb = {
           'F54：权重输入剥非数字字符（带%号/空格照样能填），不再每键 Number 强转出 NaN');
           ok(kp54.includes('Number.isNaN(c.weight)) ? ') && kp54.includes('Number.isNaN(n)) ? '),
           'F54：显示时解困已存的 NaN + 保存前规范化为数字或空（空=产物不写百分比）');
+          // F55（老师「确认按钮点击没反应」）：保存中态 + 按钮旁就地反馈
+          ok(kp54.includes('⏳ 确认中…') && kp54.includes('disabled={factsSaving}') && kp54.includes('factsTip.startsWith'),
+          'F55：确认课程级事实按钮有保存中态+就地成功/失败反馈（不再只在面板顶部滚出视野）');
         }
         // ── F46（老师：回备课空间找不到改标签的地方——指路要指到按钮）───────────
         {

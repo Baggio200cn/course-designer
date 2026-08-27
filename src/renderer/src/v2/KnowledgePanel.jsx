@@ -19,6 +19,10 @@ export default function KnowledgePanel({ api, selectedNotebookId, busy, onGoNext
   const [aiNote, setAiNote] = useState('');
   const [working, setWorking] = useState('');
   const [tip, setTip] = useState('');
+  // F55（2026-08-27 老师「确认按钮点击没反应」）：反馈此前只在面板顶部 tip——
+  //   考核框架表单在很靠下的位置，反馈滚出视野=看着没反应。加保存中态+按钮旁就地反馈。
+  const [factsSaving, setFactsSaving] = useState(false);
+  const [factsTip, setFactsTip] = useState('');
 
   const load = async () => {
     if (!selectedNotebookId || typeof api?.knowledgeGetV2 !== 'function') return;
@@ -66,7 +70,7 @@ export default function KnowledgePanel({ api, selectedNotebookId, busy, onGoNext
     } finally { setWorking(''); }
   };
   const saveFacts = async () => {
-    if (!facts) return;
+    if (!facts || factsSaving) return;
     // F54：保存前把权重规范化——数字或 ''（留空=产物不写百分比），NaN/杂质一律清成 ''
     const cleaned = {
       ...facts,
@@ -78,11 +82,16 @@ export default function KnowledgePanel({ api, selectedNotebookId, busy, onGoNext
         }),
       },
     };
-    const r = await api.courseFactsSaveV2({ notebookId: selectedNotebookId, facts: cleaned });
-    if (!r?.success) { window.alert(`保存失败：${r?.error || '未知'}`); return; }
-    const glossaryDone = confirmedN > 0;
-    setTip(`✅ 课程级事实 v${r.data.courseFacts.version} 已确认——此后各环节生成只许引用这份事实。${glossaryDone ? '知识层已就绪——可点下方「进入下一阶段：教学进度表」。' : '下一步：② 回到术语表，接受/改定后「保存术语表」。'}`);
-    await load();
+    setFactsSaving(true);
+    setFactsTip('⏳ 正在写入…');
+    try {
+      const r = await api.courseFactsSaveV2({ notebookId: selectedNotebookId, facts: cleaned });
+      if (!r?.success) { setFactsTip(`❌ 保存失败：${r?.error || '未知'}`); window.alert(`保存失败：${r?.error || '未知'}`); return; }
+      const glossaryDone = confirmedN > 0;
+      setFactsTip(`✅ 已确认 v${r.data.courseFacts.version}——此后各环节生成只许引用这份事实`);
+      setTip(`✅ 课程级事实 v${r.data.courseFacts.version} 已确认——此后各环节生成只许引用这份事实。${glossaryDone ? '知识层已就绪——可点下方「进入下一阶段：教学进度表」。' : '下一步：② 回到术语表，接受/改定后「保存术语表」。'}`);
+      await load();
+    } finally { setFactsSaving(false); }
   };
   const setFact = (path, value) => setFacts((prev) => {
     const next = JSON.parse(JSON.stringify(prev || {}));
@@ -188,9 +197,20 @@ export default function KnowledgePanel({ api, selectedNotebookId, busy, onGoNext
             <div style={{ marginTop: 8 }} className="v2-hint">
               篇章结构（进程表解析）：{(facts.parts || []).map((p) => `${p.name}（第${p.sessions?.[0]}–${p.sessions?.[p.sessions.length - 1]}次课）`).join('；') || '—'}　·　共 {(facts.lessons || []).length} 次课
             </div>
-            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-              <button className="v2-btn v2-btn-xs v2-btn-primary" onClick={saveFacts}>✅ 确认课程级事实</button>
-              <span className="v2-hint" style={{ fontSize: 12 }}>确认后：各环节生成时注入"只许引用"的事实块；考核权重不再各节自编</span>
+            <div style={{ display: 'flex', gap: 8, marginTop: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <button className="v2-btn v2-btn-xs v2-btn-primary" onClick={saveFacts} disabled={factsSaving}>
+                {factsSaving ? '⏳ 确认中…' : '✅ 确认课程级事实'}
+              </button>
+              {/* F55：就地反馈——成功/失败紧贴按钮显示，不再只在面板顶部（滚出视野=看着没反应） */}
+              {factsTip ? (
+                <span style={{
+                  fontSize: 12, fontWeight: 600, padding: '3px 10px', borderRadius: 6,
+                  background: factsTip.startsWith('✅') ? '#DCFCE7' : factsTip.startsWith('❌') ? '#FEE2E2' : '#DBEAFE',
+                  color: factsTip.startsWith('✅') ? '#166534' : factsTip.startsWith('❌') ? '#991B1B' : '#1E40AF',
+                }}>{factsTip}</span>
+              ) : (
+                <span className="v2-hint" style={{ fontSize: 12 }}>确认后：各环节生成时注入"只许引用"的事实块；考核权重不再各节自编</span>
+              )}
             </div>
           </div>
         ) : <p className="v2-hint" style={{ fontSize: 12 }}>点「生成草稿」开始；系统先从进程表解析篇章与每课安排，AI 只抽取课标/建设报告里**明确写出**的考核/平台/身份，抽不到就留空等您填。</p>}
