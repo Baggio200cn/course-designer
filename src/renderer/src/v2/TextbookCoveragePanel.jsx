@@ -27,6 +27,10 @@ export default function TextbookCoveragePanel({ api, notebookId, lessonNumber, o
   const [err, setErr] = useState('');
   const [urlDraft, setUrlDraft] = useState('');
   const [adopting, setAdopting] = useState(false);
+  // F65（2026-08-27 老师「根本没法采纳入库」）：实测抓取是成功的，但成功后**零提示**
+  //   （只清空输入框），失败提示又渲染在面板顶部、输入框在底部——滚出视野＝"没反应"。
+  //   与 F55 同族（确认类按钮必须有就地反馈）。这里给采纳按钮配就地状态条。
+  const [adoptTip, setAdoptTip] = useState('');
   // L2（2026-08-07）：每个缺口独立的候选清单 + 检索中状态
   const [cands, setCands] = useState({});      // { [gapIndex]: {list, usage, cached} }
   const [searching, setSearching] = useState(-1);
@@ -52,31 +56,33 @@ export default function TextbookCoveragePanel({ api, notebookId, lessonNumber, o
     } finally { setSearching(-1); }
   };
 
-  const adoptUrl = async (url) => {
+  /** F65：采纳入库唯一实现——候选行「采纳」与底部「采纳入库」共用，成功/失败都就地反馈 */
+  const doAdopt = async (url, opts = {}) => {
     if (!url) return;
     setAdopting(true);
+    setAdoptTip('⏳ 正在抓取正文并入库（网页慢时约 30-60 秒，请勿离开本页）…');
     try {
       const r = await api.adoptWebMaterialV2({ notebookId, url });
-      if (!r?.success) { setErr(r?.error || '抓取失败'); return; }
+      if (!r?.success) {
+        const msg = r?.error || '抓取失败';
+        setErr(msg);
+        setAdoptTip(`❌ ${msg}`);
+        return;
+      }
+      const d = r.data || {};
+      if (opts.clearDraft) setUrlDraft('');
       setErr('');
-      if (typeof onMaterialsChanged === 'function') onMaterialsChanged();
-      await run();
-    } finally { setAdopting(false); }
-  };
-
-  const adopt = async () => {
-    const url = urlDraft.trim();
-    if (!url) return;
-    setAdopting(true);
-    try {
-      const r = await api.adoptWebMaterialV2({ notebookId, url });
-      if (!r?.success) { setErr(r?.error || '抓取失败'); return; }
-      setUrlDraft('');
-      setErr('');
+      setAdoptTip(`✅ 已入库${d.title ? `《${String(d.title).slice(0, 30)}》` : ''}${d.chars ? ` ${d.chars} 字` : ''} —— 正在重算支撑度…`);
       if (typeof onMaterialsChanged === 'function') onMaterialsChanged();
       await run();   // 入库后立刻重算支撑度，老师能看到分数变化
+      setAdoptTip(`✅ 已入库${d.title ? `《${String(d.title).slice(0, 30)}》` : ''}${d.chars ? ` ${d.chars} 字` : ''}，支撑度已重算（见上方分数）`);
+    } catch (e) {
+      setErr(e.message || '抓取异常');
+      setAdoptTip(`❌ 抓取异常：${e.message || '未知'}`);
     } finally { setAdopting(false); }
   };
+  const adoptUrl = (url) => doAdopt(url);
+  const adopt = () => doAdopt(urlDraft.trim(), { clearDraft: true });
 
   const rep = data?.report;
   const st = rep ? (LEVEL_STYLE[rep.level] || LEVEL_STYLE.partial) : null;
@@ -216,6 +222,15 @@ export default function TextbookCoveragePanel({ api, notebookId, lessonNumber, o
                     {adopting ? '⏳ 抓取中…' : '采纳入库'}
                   </button>
                 </div>
+                {/* F65：就地反馈——成功/失败都贴着按钮显示，不再只在面板顶部（滚出视野＝"没反应"） */}
+                {adoptTip ? (
+                  <div style={{
+                    marginTop: 6, padding: '6px 10px', borderRadius: 6, fontSize: 12.5, fontWeight: 600, lineHeight: 1.7,
+                    background: adoptTip.startsWith('✅') ? '#DCFCE7' : adoptTip.startsWith('❌') ? '#FEE2E2' : '#DBEAFE',
+                    border: '1px solid ' + (adoptTip.startsWith('✅') ? '#86EFAC' : adoptTip.startsWith('❌') ? '#FCA5A5' : '#93C5FD'),
+                    color: adoptTip.startsWith('✅') ? '#166534' : adoptTip.startsWith('❌') ? '#991B1B' : '#1E40AF',
+                  }}>{adoptTip}</div>
+                ) : null}
               </div>
             </div>
           ) : null}

@@ -2144,6 +2144,16 @@ const fakeDb = {
             && read('src/renderer/src/v2/V2App.jsx').includes('AI 重排意象（仅提示词）'),
           'F59：预检面板「🎬 AI 重排意象」按钮——结果回填面板可改，保存并生成才生效');
         }
+        // ── F65（老师「根本没法采纳入库」：抓取其实成功但零反馈）────────────────────
+        {
+          const tc65 = read('src/renderer/src/v2/TextbookCoveragePanel.jsx');
+          ok(tc65.includes('const doAdopt = async') && tc65.includes('const adoptUrl = (url) => doAdopt(url)'),
+          'F65：采纳入库唯一实现 doAdopt（候选行「采纳」与底部「采纳入库」共用）');
+          ok(tc65.includes('setAdoptTip(`✅ 已入库') && tc65.includes('正在重算支撑度'),
+          'F65：成功后就地绿条反馈（此前成功零提示，只清空输入框＝看着没反应）');
+          ok(tc65.includes("adoptTip.startsWith('❌')") && tc65.includes('请勿离开本页'),
+          'F65：失败/抓取中同样就地反馈（不再只在面板顶部滚出视野）');
+        }
         // ── F60（老师拍板：微课分镜接隐喻库——与课件叙事板同一套创意机制）──────────
         {
           const mv60 = read('src/main/services/micro-video.service.js');
