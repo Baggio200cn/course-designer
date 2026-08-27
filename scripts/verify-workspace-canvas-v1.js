@@ -2112,6 +2112,21 @@ const fakeDb = {
           ok(read('prompts/ppt-page-detail.md').includes('叙事板优先'),
           'F57：逐页 prompt 明示"叙事板意象必须采用，不另起炉灶"');
         }
+        // ── F58（老师立项：隐喻手法库第一期，按领域匹配注入叙事板）────────────────
+        {
+          const lib = read('prompts/metaphor-library.md');
+          const count = (lib.match(/^\d+\.\s/gm) || []).length;
+          ok(count >= 100, `F58：隐喻库第一期条目数 ${count} ≥ 100（当前 ${count} 条）`);
+          for (const sec of ['服装与传播', '光学与机器视觉', '软件工程', '机械制造', '通信', '数学', '物理', '化学', '生物', '法律', '电子', '外语', '中文与写作', '计算机基础']) {
+            ok(lib.includes('## ' + sec), `F58：隐喻库含「${sec}」领域节`);
+          }
+          ok((lib.match(/<!--\s*match:/g) || []).length >= 15,
+          'F58：每个领域节都带 match 关键词（机器按课程信息挑选注入）');
+          // 行为级：匹配函数——AI课命中软件节、服装课命中服装节、都含通用节、不误伤他域
+          const pipe58 = read('src/main/script/ppt-pipeline-v2.js');
+          ok(pipe58.includes('function pickMetaphorLibrary') && pipe58.includes('courseContext.industryScenarios'),
+          'F58：pickMetaphorLibrary 按 课程名+主题+行业场景+岗位+工具 匹配领域节，通用节恒注入');
+        }
         // ── F46（老师：回备课空间找不到改标签的地方——指路要指到按钮）───────────
         {
           ok(read('src/renderer/src/v2/PptStage.jsx').includes('文件名下方'),

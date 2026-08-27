@@ -571,16 +571,47 @@ async function callWithBurstBackoff(fn, label) {
  * 才可能查重和编排节奏（反雷同变量C 的 usedImageMotifs 在并发下各页互相看不见，
  * 防线天然失效——P3/P4 连续机房图的机制根因）。失败返回 null，不阻断（回落现行为）。
  */
-async function generateVisualStoryboard({ aiClient, pages, courseName, lessonTopic }) {
+/**
+ * pickMetaphorLibrary — 从 prompts/metaphor-library.md 按课程领域挑选隐喻条目（F58 一期 108 条）。
+ * 节头 `<!-- match: 正则 -->` 与课程信息匹配：通用节（match .*）恒注入，命中领域节追加。
+ * 库文件缺失/解析失败返回 ''（叙事板照常生成，只是没有库参考）。
+ */
+function pickMetaphorLibrary(matchText) {
+  try {
+    const raw = loadPrompt('metaphor-library');
+    if (!raw || raw.length < 200) return '';
+    const text = String(matchText || '');
+    const sections = raw.split(/^## /m).slice(1);
+    const picked = [];
+    for (const sec of sections) {
+      const m = sec.match(/<!--\s*match:\s*(.+?)\s*-->/);
+      if (!m) continue;
+      let hit = false;
+      try { hit = new RegExp(m[1]).test(text); } catch (_) { hit = false; }
+      if (!hit) continue;
+      const title = sec.split('\n')[0].trim();
+      const items = sec.split('\n').filter((l) => /^\d+\.\s/.test(l.trim()));
+      if (items.length) picked.push(`### ${title}\n${items.join('\n')}`);
+    }
+    return picked.join('\n');
+  } catch (_) { return ''; }
+}
+
+async function generateVisualStoryboard({ aiClient, pages, courseName, lessonTopic, courseContext = {} }) {
   try {
     if (!aiClient || !Array.isArray(pages) || !pages.length) return null;
     const systemPrompt = loadPrompt('ppt-visual-storyboard');
     if (!systemPrompt || systemPrompt.length < 100) return null;
+    // F58：按课程领域注入隐喻库（课程名+主题+行业场景+岗位+工具 拼成匹配文本）
+    const libBlock = pickMetaphorLibrary([
+      courseName, lessonTopic, courseContext.industryScenarios, courseContext.jobTargets, courseContext.softwareTools,
+    ].filter(Boolean).join(' '));
     const userPrompt = [
       `## 课程：${courseName || ''} · 本节主题：${lessonTopic || ''}`,
       `## 本节页面清单（为每页设计一个意象）`,
       ...pages.map((p) => `${p.pageNumber || '?'}. 【${p.pageType || ''}】${p.title || ''}`),
-    ].join('\n');
+      libBlock ? `\n## 隐喻库参考（第一期精选——优先选用或化用；有更贴合本页概念的自创意象也欢迎）\n${libBlock}` : '',
+    ].filter(Boolean).join('\n');
     const raw = await aiClient.chatJson({ systemPrompt, userPrompt, temperature: 0.7, maxTokens: 2000 });
     const parsed = (raw && typeof raw === 'object') ? raw : JSON.parse(String(raw || '{}').replace(/^```(?:json)?/m, '').replace(/```$/m, ''));
     const board = Array.isArray(parsed?.board) ? parsed.board : null;
@@ -938,6 +969,7 @@ async function generatePptPlanV2(params) {
     pages: outline.pages.map((p, i) => ({ pageNumber: p.pageNumber || i + 1, pageType: p.pageType, title: p.title })),
     courseName,
     lessonTopic: String(lessonMeta?.topic || ''),
+    courseContext,   // F58：隐喻库按领域匹配注入
   });
   if (storyboard) console.log(`[ppt-pipeline-v2] 叙事板完成：${storyboard.size} 页意象已编排`);
   const storyboardOthersFor = (pageNumber) => {
