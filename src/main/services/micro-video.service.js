@@ -305,8 +305,31 @@ async function generate({ aiClient, courseName, videoTopic = '', pptOutline = nu
     }
   } catch (e) { console.warn('[micro-video.service.js] 素材检索失败，按无素材继续：' + e.message); }
 
+  // ══ F60（2026-08-27 老师拍板）：微课分镜接隐喻库——与 PPT 叙事板同一套创意机制。
+  //   微课单次调用生成全部分镜，同调用内即可查重排节奏，不需要 PPT 的两段式。
+  //   pickMetaphorLibrary 复用 pipeline 唯一实现（按课程领域挑选注入）。
+  let _metaphorBlock = '';
+  try {
+    const { pickMetaphorLibrary } = require('../script/ppt-pipeline-v2');
+    const lib = pickMetaphorLibrary([
+      courseName, videoTopic, courseContext.industryScenarios, courseContext.jobTargets, courseContext.softwareTools,
+    ].filter(Boolean).join(' '));
+    if (lib) {
+      _metaphorBlock = [
+        '## 分镜画面创意规则（一镜一意象——防"全片同一场景"雷同）',
+        '- 每个镜头的画面描述与提示词必须以一个**独立的视觉意象**为主体：从本镜要表达的概念出发，',
+        '  问"这个概念在物理世界里像什么日常事物"（要求：学生 3 秒可解读；先制造"为什么是这个？"的',
+        '  好奇、旁白揭晓；意象与主题距离适中——太近无惊喜、太远无法解码）',
+        '- 连续两镜禁止同类场景（如连续机房/连续办公室）；行业通用场景全片最多 2 镜；同一隐喻手法全片最多 2 次',
+        '- 可从下面隐喻库选用或化用（更贴合本镜概念的自创意象也欢迎）：',
+        lib,
+      ].join('\n');
+    }
+  } catch (e) { console.warn('[micro-video.service.js] 隐喻库注入失败，按无库继续：' + e.message); }
+
   const userPrompt = [
     _materialBlock,
+    _metaphorBlock,
     '## 课程基础信息',
     ctxLines.join('\n'),
     '',

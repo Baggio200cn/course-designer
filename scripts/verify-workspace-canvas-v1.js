@@ -2144,6 +2144,14 @@ const fakeDb = {
             && read('src/renderer/src/v2/V2App.jsx').includes('AI 重排意象（仅提示词）'),
           'F59：预检面板「🎬 AI 重排意象」按钮——结果回填面板可改，保存并生成才生效');
         }
+        // ── F60（老师拍板：微课分镜接隐喻库——与课件叙事板同一套创意机制）──────────
+        {
+          const mv60 = read('src/main/services/micro-video.service.js');
+          ok(mv60.includes('pickMetaphorLibrary') && mv60.includes('一镜一意象') && mv60.includes('隐喻库注入失败，按无库继续'),
+          'F60：微课生成注入隐喻库（复用 pipeline 唯一实现）+ 创意规则，失败不阻断');
+          ok(read('prompts/micro-video.md').includes('一镜一意象铁律') && read('prompts/micro-video.md').includes('全片最多 2 镜'),
+          'F60：micro-video prompt 固化一镜一意象铁律（连续镜禁同类/行业场景≤2镜/手法≤2次）');
+        }
         // ── F61（老师「其他学校板块反黑回广纺织」：styleMode 不在持久化白名单）──────
         {
           const rt61 = read('src/main/v2/runtime.js');
