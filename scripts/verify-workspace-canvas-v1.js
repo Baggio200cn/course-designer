@@ -2144,6 +2144,27 @@ const fakeDb = {
             && read('src/renderer/src/v2/V2App.jsx').includes('AI 重排意象（仅提示词）'),
           'F59：预检面板「🎬 AI 重排意象」按钮——结果回填面板可改，保存并生成才生效');
         }
+        // ── F61（老师「其他学校板块反黑回广纺织」：styleMode 不在持久化白名单）──────
+        {
+          const rt61 = read('src/main/v2/runtime.js');
+          ok((rt61.match(/pptStyleMode = payload\.styleMode|wfPatch\.pptStyleMode/g) || []).length >= 2,
+          'F61：savePptStage 两处保存点都持久化 styleMode（未带字段跳过不覆盖）');
+          ok(read('src/main/index.js').includes("pptData.styleMode = (wf?.pptStyleMode === 'reference')"),
+          'F61：bundle 回读 styleMode——刷新/重启后不再默认反黑 gnfz');
+          ok(read('src/renderer/src/v2/V2App.jsx').includes("styleMode: prev.styleMode || data.pptData?.styleMode || 'gnfz'"),
+          'F61：前端恢复 styleMode（会话内切换优先，其次库存值）');
+        }
+        // ── F62（老师「批量失败是不是你改的」实锤误报 + 抖动全面整治第一批）────────
+        {
+          const va62 = read('src/renderer/src/v2/V2App.jsx');
+          ok(read('src/main/ipc/v2/ppt.handlers.js').includes("'v2:pptPageImageStatus'")
+            && va62.includes('checkServerDone') && va62.includes('按成功回收，不重试'),
+          'F62a：生图失败先核对服务端落库（网关掐断长调用的误报按成功回收，不重复烧钱）');
+          ok(va62.includes('_callStart - 120000'),
+          'F62a：核对带时间窗（只认本次调用后落库的图，旧图不误判成功）');
+          ok(va62.includes('opts.skipStateUpdate') && (va62.match(/skipStateUpdate: true/g) || []).length >= 8,
+          'F62b：手动 setPptState 过的保存点跳过内部二次全量渲染（批量每张 4 次渲染→2 次，抖动主力）');
+        }
         // ── F46（老师：回备课空间找不到改标签的地方——指路要指到按钮）───────────
         {
           ok(read('src/renderer/src/v2/PptStage.jsx').includes('文件名下方'),

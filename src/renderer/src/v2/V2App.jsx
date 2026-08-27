@@ -1745,6 +1745,9 @@ export default function V2App() {
         externalReferences: (prev.externalReferences || []).length
           ? prev.externalReferences
           : (Array.isArray(data.pptData?.externalReferences) ? data.pptData.externalReferences : []),
+        // F61：styleMode 持久化回读——会话内已切换的保留，否则用库里存的（不再反黑回 gnfz）
+        styleMode: prev.styleMode || data.pptData?.styleMode || 'gnfz',
+        ...(prev.imageStylePreset ? {} : (data.pptData?.imageStylePreset ? { imageStylePreset: data.pptData.imageStylePreset } : {})),
       }));
       setPptArtifacts(arr(data.pptData?.artifacts));
     }
@@ -2479,7 +2482,7 @@ export default function V2App() {
     if (response.data?.filePath) setAssistantStatus(`讲稿 Word 已导出：${response.data.filePath}`);
   };
 
-  const savePptStage = async (nextState) => {
+  const savePptStage = async (nextState, opts = {}) => {
     const normalizedState = {
       ...nextState,
       pptPages: normalizePptPagesWithPrompts(nextState?.pptPages, {
@@ -2493,7 +2496,10 @@ export default function V2App() {
       return false;
     }
     // 保存成功后更新本地 state（不从 DB 重新加载，避免覆盖用户编辑）
-    setPptState(normalizedState);
+    // F62b（抖动整治）：normalize 会重建全部 pages 对象引用——批量配图每张完成时
+    //   循环里已手动 setPptState 过一次，这里再 set 一次全新引用＝每张图两次全树重渲染，
+    //   精修视图跟着抖。批量路径传 skipStateUpdate:true 砍掉这一次。
+    if (!opts.skipStateUpdate) setPptState(normalizedState);
     return true;
   };
 
@@ -2534,7 +2540,7 @@ export default function V2App() {
         })
       };
       setPptState(nextState);
-      await savePptStage(nextState);
+      await savePptStage(nextState, { skipStateUpdate: true });
       setAssistantStatus(`PPT 页级框架已生成，共 ${pages.length} 页。`);
     } finally {
       setBusyKey('');
@@ -2702,7 +2708,7 @@ export default function V2App() {
         })
       };
       setPptState(nextState);
-      await savePptStage(nextState);
+      await savePptStage(nextState, { skipStateUpdate: true });
       // 新规划完成后重置封面确认状态，风格锚点需要重新生成
       setCoverConfirmed(false);
       setStyleAnchor('');
@@ -2768,7 +2774,7 @@ export default function V2App() {
       setPptState(nextState);
       pptStateRef.current = nextState;
       setPptVersions(arr(response.data?.versions));
-      await savePptStage(nextState);
+      await savePptStage(nextState, { skipStateUpdate: true });
       // 2026-08-11 参考回执：本次生成用了哪张参考图，直接亮出来（不再靠看图猜）
       const refUsed = response.data?.referenceUsed;
       const refMsg = refUsed?.scope === 'page' ? `（参考：本页 ${refUsed.name}）`
@@ -2788,7 +2794,7 @@ export default function V2App() {
         };
         setPptState(withComposite);
         pptStateRef.current = withComposite;
-        await savePptStage(withComposite);
+        await savePptStage(withComposite, { skipStateUpdate: true });
         setAssistantStatus('✅ Slide 合成完成，预览已更新。');
       } else {
         setAssistantStatus('当前页候选图已生成，并写回页级数据。');
@@ -2828,7 +2834,7 @@ export default function V2App() {
       }
       setPptState(next);
       pptStateRef.current = next;
-      await savePptStage(next);
+      await savePptStage(next, { skipStateUpdate: true });
       setAssistantStatus(`✅ 已按最新版式重新合成 ${done}/${targets.length} 页（渐变遮罩已应用；导出 PPT 也会用新图）`);
     } finally {
       setBusyKey('');
@@ -2883,7 +2889,7 @@ export default function V2App() {
       setPptState(nextState);
       pptStateRef.current = nextState;
       setPptVersions(arr(response.data?.versions));
-      await savePptStage(nextState);
+      await savePptStage(nextState, { skipStateUpdate: true });
       setAssistantStatus('封面配图已生成！查看右侧预览，满意后点击「✅ 确认风格，开始批量」。');
     } finally {
       setCoverImageBusy(false);
@@ -2916,7 +2922,7 @@ export default function V2App() {
     const nextState = { ...pptStateRef.current, pptPages: nextPages };
     setPptState(nextState);
     pptStateRef.current = nextState;
-    await savePptStage(nextState);
+    await savePptStage(nextState, { skipStateUpdate: true });
     if (start) {
       setImagePromptPreview(null);
       await handleBatchGenerateImages({ ...prev.opts, _confirmedPrompts: true });
@@ -3041,14 +3047,35 @@ export default function V2App() {
           globalImageStyle: (arr(pptStateRef.current?.externalReferences).find((r) => (r.purpose === 'imageStyle') && r.confirmed)?.imageStyleDirective) || ''
         });
         const RETRYABLE = /限流|429|rate|too many|quota|并发|超时|timeout|ECONNRESET|fetch failed|network|503|502/i;
+        // F62a：失败先核对服务端落库——生图 40-105s 长尾常被网关超时掐断，服务端其实已
+        //   成功落 ppt_page_image（2026-08-27 实锤：前端报 6 失败、服务端 30 调用 0 失败）。
+        //   命中且时间新于本次调用 → 按成功回收；否则才走原重试（不再重复烧钱）。
+        const _callStart = Date.now();
+        const checkServerDone = async () => {
+          try {
+            const chk = await api.pptPageImageStatusV2?.({ notebookId: selectedNotebookId, pageId: page.id, lessonNumber: Number(page._lessonNumber) || 0 });
+            const t = chk?.data?.updatedAt ? new Date(chk.data.updatedAt).getTime() : 0;
+            if (chk?.success && chk.data?.imagePath && t > _callStart - 120000) {
+              console.log(`[batch-image] P${page.pageNumber} 前端超时但服务端已成功——按成功回收，不重试`);
+              return { success: true, data: { page: { imagePath: chk.data.imagePath, imageUrl: chk.data.imageUrl || '' } } };
+            }
+          } catch (_) { /* 核对失败按原失败处理 */ }
+          return null;
+        };
         let response = null;
         for (let attempt = 0; attempt < 4; attempt++) {
           try { response = await callImage(); } catch (e) { response = { success: false, error: e.message }; }
-          if (response?.success || !RETRYABLE.test(String(response?.error || '')) || attempt === 3) break;
+          if (response?.success) break;
+          const recovered = await checkServerDone();
+          if (recovered) { response = recovered; break; }
+          if (!RETRYABLE.test(String(response?.error || '')) || attempt === 3) break;
           const waitS = [5, 15, 30][attempt];
           setAssistantStatus(`批量配图中 ${i + 1}/${pagesToGenerate.length}：第${page._lessonNumber || '?'}节 P${page.pageNumber} 遇到限流/网络问题，${waitS}s 后第 ${attempt + 2} 次重试…`);
           console.warn(`[batch-image] P${page.pageNumber} 可重试错误：${response?.error}，${waitS}s 后重试`);
           await new Promise((r) => setTimeout(r, waitS * 1000));
+          // 退避等待后再核对一次——服务端长尾任务多半在这窗口里完成了
+          const late = await checkServerDone();
+          if (late) { response = late; break; }
         }
         if (!response?.success) {
           console.warn(`[batch] P${page.pageNumber} 生成失败：${response?.error}`);
@@ -3065,7 +3092,7 @@ export default function V2App() {
         const nextState = { ...pptStateRef.current, pptPages: currentPages };
         setPptState(nextState);
         pptStateRef.current = nextState;
-        await savePptStage(nextState);
+        await savePptStage(nextState, { skipStateUpdate: true });
 
         // Canvas 合成（不阻塞进度条）
         const batchTemplate = PPT_TEMPLATE_PRESETS[pptStateRef.current.templateKey] || PPT_TEMPLATE_PRESETS.pro_minimalist;
@@ -3079,7 +3106,7 @@ export default function V2App() {
           };
           setPptState(withC);
           pptStateRef.current = withC;
-          savePptStage(withC).catch(() => {});
+          savePptStage(withC, { skipStateUpdate: true }).catch(() => {});
         }).catch(() => {});
       } catch (err) {
         console.warn(`[batch] P${page.pageNumber} 异常：`, err.message);
@@ -3141,7 +3168,7 @@ export default function V2App() {
     };
     setPptState(nextState);
     pptStateRef.current = nextState;
-    await savePptStage(nextState);
+    await savePptStage(nextState, { skipStateUpdate: true });
     const listRes = await api.listImageVersions(taskId);
     setPptVersions(listRes?.success ? arr(listRes.data) : []);
     setAssistantStatus('已回退到选中图片版本。');

@@ -243,6 +243,38 @@ function register(ipcMain, getDeps) {
    * 只返回 {pageId: 新提示词}，**不落库**——落库由预检面板「保存」按钮走原路径，
    * 老师先过目再定（H10 精神：不代确认）。
    */
+  /**
+   * F62a（2026-08-27 老师「批量失败 4/10」实锤为误报）：轻量核对"这页图是否其实已成功"。
+   * 生图 40-105s 长尾常被网关 60s 掐断——前端报失败，服务端照常完成并落 ppt_page_image。
+   * 前端失败后先查本端点：命中（且时间新于本次调用）→ 按成功回收，不重试不重复烧钱。
+   * 查找逻辑镜像 index.js findPptPageImageArtifact（循环依赖不能直接 require，改动须两处同步）。
+   */
+  ipcMain.handle('v2:pptPageImageStatus', async (event, payload = {}) => {
+    try {
+      const { db } = getDeps();
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      const pageId = String(payload.pageId || '');
+      const ln = Number(payload.lessonNumber) || 0;
+      if (!notebookId || !pageId) return { success: false, error: '缺 notebookId / pageId' };
+      const hits = (db.listArtifacts({ notebookId, type: 'ppt_page_image', stage: 'ppt' }) || [])
+        .filter((a) => {
+          const c = a && a.content && typeof a.content === 'object' ? a.content : {};
+          if (String(c.pageId || '') !== pageId) return false;
+          return !ln || Number(c.lessonNumber) === ln || !Number(c.lessonNumber);
+        })
+        .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
+      const top = hits[0];
+      const c = top && top.content && typeof top.content === 'object' ? top.content : null;
+      return {
+        success: true,
+        data: (c && c.imagePath)
+          ? { imagePath: c.imagePath, imageUrl: c.imageUrl || '', updatedAt: top.updatedAt || top.createdAt || '' }
+          : { imagePath: '' },
+      };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
   ipcMain.handle('v2:pptStoryboardPrompts', async (event, payload = {}) => {
     try {
       const { db } = getDeps();

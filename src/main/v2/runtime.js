@@ -745,6 +745,14 @@ function createV2Runtime(deps = {}) {
             try { db.upsertWorkflowState(notebookId, { pptExternalReferences: normalized.externalReferences }); }
             catch (e) { console.warn('[savePptStage] 参考持久化失败：' + e.message); }
           }
+          // F61（2026-08-27 老师「其他学校板块反黑回广纺织」）：styleMode/imageStylePreset
+          //   入持久化白名单——此前保存即丢，前端默认值打回 gnfz。未带字段时跳过不覆盖。
+          try {
+            const wfPatch = {};
+            if (payload.styleMode === 'gnfz' || payload.styleMode === 'reference') wfPatch.pptStyleMode = payload.styleMode;
+            if (typeof payload.imageStylePreset === 'string' && payload.imageStylePreset) wfPatch.pptImageStylePreset = payload.imageStylePreset;
+            if (Object.keys(wfPatch).length) db.upsertWorkflowState(notebookId, wfPatch);
+          } catch (e) { console.warn('[savePptStage] styleMode 持久化失败：' + e.message); }
           delete normalized.externalReferences;
           const quality = validatePptStage(normalized, { requirePages: false });
 
@@ -915,6 +923,13 @@ function createV2Runtime(deps = {}) {
             try { db.upsertWorkflowState(notebookId, { pptExternalReferences: normalized.externalReferences }); }
             catch (e) { console.warn('[confirmPptStage] 参考持久化失败：' + e.message); }
           }
+          // F61：confirm 路径同样持久化 styleMode/imageStylePreset（与 save 同规则）
+          try {
+            const wfPatch = {};
+            if (payload.styleMode === 'gnfz' || payload.styleMode === 'reference') wfPatch.pptStyleMode = payload.styleMode;
+            if (typeof payload.imageStylePreset === 'string' && payload.imageStylePreset) wfPatch.pptImageStylePreset = payload.imageStylePreset;
+            if (Object.keys(wfPatch).length) db.upsertWorkflowState(notebookId, wfPatch);
+          } catch (e) { console.warn('[confirmPptStage] styleMode 持久化失败：' + e.message); }
           delete normalized.externalReferences;
           // 2026-05-16 v4.1.4 真 P2 修复：PPT 阶段已经按 per-lesson 模式生成（3-4 学时单节课）
           //   但 confirm 校验仍用 notebook.totalHours = 36 → 误判"页数严重不足"

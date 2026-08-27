@@ -1233,6 +1233,10 @@ function buildPptStageBundle(notebookId) {
   try {
     const wf = ensureWorkflowStateForNotebook(notebookId);
     pptData.externalReferences = Array.isArray(wf?.pptExternalReferences) ? wf.pptExternalReferences : [];
+    // F61（2026-08-27 老师「其他学校板块为什么反黑回广纺织」）：styleMode 此前不在持久化
+    //   白名单——保存/刷新即丢，前端默认值打回 gnfz。与 2026-08-08 参考清零同族事故。
+    pptData.styleMode = (wf?.pptStyleMode === 'reference') ? 'reference' : 'gnfz';
+    if (wf?.pptImageStylePreset) pptData.imageStylePreset = String(wf.pptImageStylePreset);
   } catch (_) { pptData.externalReferences = []; }
   return {
     ...base,
