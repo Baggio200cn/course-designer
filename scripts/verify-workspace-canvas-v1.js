@@ -2114,6 +2114,16 @@ const fakeDb = {
             'F52c行为：广纺织 hero 页 12 字自定义场景生效，不再被深色纹理路径无视');
           }
         }
+        // ── F53（老师：目标节与"本节"不符 / 复核应在配图前）──────────────────────
+        {
+          const ps53 = read('src/renderer/src/v2/PptStage.jsx');
+          ok(ps53.includes('if (d && Number(d.lessonNumber)) setViewLesson(Number(d.lessonNumber))'),
+          'F53a：选目标节下拉联动切换视图节——"本节批量配图"不再与目标节各说各话');
+          const iRev = ps53.indexOf('批量复核（文字定稿）');
+          const iImg = ps53.indexOf('title="批量配图"');
+          ok(iRev > 0 && iImg > 0 && iRev < iImg,
+          'F53b：批量复核（step2）排在批量配图（step3）之前——先文字定稿再配图，不浪费已生成的图');
+        }
         // ── F39（老师实测三条：确认后跳走 / 编辑区无保存 / JSON 入口）──────────
         {
           const va39 = read('src/renderer/src/v2/V2App.jsx');

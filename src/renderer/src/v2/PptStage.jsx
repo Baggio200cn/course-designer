@@ -954,7 +954,15 @@ export default function PptStage({
                 <>
                   <select
                     value={pptState.targetDesignId || ''}
-                    onChange={(e) => setPptState((prev) => ({ ...prev, targetDesignId: Number(e.target.value) || null }))}
+                    onChange={(e) => {
+                      const did = Number(e.target.value) || null;
+                      setPptState((prev) => ({ ...prev, targetDesignId: did }));
+                      // F53a（2026-08-27 老师「批量配图本节和选的目标节不符」）：
+                      //   目标节下拉与"本节批量配图/页面视图"此前是两个各说各话的状态——
+                      //   选了第1节，"本节"却还停在第4节。现在选目标节即联动切换视图节。
+                      const d = (pptState.confirmedDesigns || []).find((x) => Number(x.designId) === did);
+                      if (d && Number(d.lessonNumber)) setViewLesson(Number(d.lessonNumber));
+                    }}
                     style={{ fontSize: 12, padding: '2px 4px', borderRadius: 4, border: '1px solid #2563EB', background: '#EFF6FF' }}
                   >
                     {canSplit ? (
@@ -2742,24 +2750,11 @@ export default function PptStage({
         </StageSection>
       ) : null}
 
-      {/* ══ ② 批量配图 ══ 2026-08-12 老师拍板：顶栏工作台解散归位——
-          版面顺序 = 工作流顺序：备料批量 → 批量配图 → 复核 → 精修 */}
-      {!editMode ? (
-        <StageSection
-          step={2}
-          stageKey="ppt"
-          title="批量配图"
-          subtitle="课件文字生成后按节出图；选目标/重做本节也在这里"
-        >
-          {renderImageWorkbench()}
-        </StageSection>
-      ) : null}
-
-      {/* ══ ③ 批量复核 ══ 2026-08-08 接入（老师：「批量完成后 9 个教学课件如何预览修改」）。
-          与教学设计同一套复核面板：系统标 ✅/⚠/❌ → 预览定位到该节页面 → 不满意进台账 →
-          「全部确认并进入下一环节」只放行 ✅ 的。 */}
+      {/* ══ ② 批量复核 ══ 2026-08-08 接入；F53b（2026-08-27 老师）：复核挪到配图**前**——
+          配图确认弹窗一直写着"建议内容复核定稿后再配图（之后改稿会浪费已生成的图）"，
+          版面顺序却把配图排在复核前，自相矛盾。现在：备料批量 → 文字复核定稿 → 配图 → 精修。 */}
       {!editMode && typeof api?.reviewStageBatchV2 === 'function' && _batchLessons.length >= 1 ? (
-        <StageSection step={3} stageKey="ppt" title="批量复核" subtitle="系统先标出哪几节要改，你只精读被标的">
+        <StageSection step={2} stageKey="ppt" title="批量复核（文字定稿）" subtitle="先把文字内容复核定稿，再去下一步配图——改稿会浪费已生成的图">
           <BatchReviewPanel
             notebookId={selectedNotebookId}
             stage="ppt"
@@ -2773,6 +2768,18 @@ export default function PptStage({
             }}
             onGoNextStage={onGoNextStage}
           />
+        </StageSection>
+      ) : null}
+
+      {/* ══ ③ 批量配图 ══ 2026-08-12 老师拍板：顶栏工作台解散归位；F53b 移到复核后 */}
+      {!editMode ? (
+        <StageSection
+          step={3}
+          stageKey="ppt"
+          title="批量配图"
+          subtitle="文字复核定稿后按节出图；选目标/重做本节也在这里"
+        >
+          {renderImageWorkbench()}
         </StageSection>
       ) : null}
 
