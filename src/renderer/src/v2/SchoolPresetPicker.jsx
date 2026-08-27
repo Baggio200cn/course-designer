@@ -71,15 +71,19 @@ export default function SchoolPresetPicker({ api, totalHours = 0, onApply }) {
 
   const saveNew = async () => {
     setErr('');
-    // F47（2026-08-27 老师「保存完修改的名字，上面的名字也应该修改过来」）：
-    //   预设卡/进度表表头显示的是**简称**。老师改了全称、简称还存着旧文字时处处不变。
-    //   规则：简称原本就等于旧全称（老师从没单独维护过简称）→ 跟着新全称走；
-    //   老师确实维护了独立简称（两者不同）→ 不动他的简称。
+    // F47b（2026-08-27 老师二次实测「改了保存还是没变」）：F47 的静默条件太窄
+    //   （要求简称恰好等于旧全称才自动跟走）。改为显式询问——改了全称而简称没动时，
+    //   当场问老师"简称也一起改吗"，任何数据形态都有出口，不再静默保持旧显示。
     const payload = { ...editing };
     if (payload.id) {
       const orig = presets.find((p) => p.id === payload.id);
-      if (orig && orig.shortName === orig.name && payload.shortName === orig.shortName && payload.name !== orig.name) {
-        payload.shortName = payload.name;
+      if (orig && payload.name !== orig.name && String(payload.shortName || '') === String(orig.shortName || '')) {
+        const shownOld = orig.shortName || orig.name;
+        if (window.confirm(
+          `预设卡和进度表表头显示的是"简称"。\n当前简称仍是「${shownOld}」——保存后界面看起来会没变化。\n\n把简称也改成「${payload.name}」吗？\n（确定 = 一起改，界面立即换新名；取消 = 保留原简称）`
+        )) {
+          payload.shortName = payload.name;
+        }
       }
     }
     const r = await api.saveSchoolPresetV2(payload);

@@ -2070,8 +2070,9 @@ const fakeDb = {
         // ── F47（老师：改完预设名字，卡片/表头也要跟着变）──────────────────────
         {
           const spp47 = read('src/renderer/src/v2/SchoolPresetPicker.jsx');
-          ok(spp47.includes('payload.shortName = payload.name') && spp47.includes('orig.shortName === orig.name'),
-          'F47：简称原等于旧全称（未单独维护）→ 改全称时简称自动跟走；独立简称不被动');
+          // F47b：静默条件太窄（老师二次实测仍没变）→ 改显式询问，任何数据形态都有出口
+          ok(spp47.includes('payload.shortName = payload.name') && spp47.includes('把简称也改成'),
+          'F47b：改全称而简称未动时当场询问"简称也一起改吗"（不再静默保持旧显示）');
           ok(spp47.includes('改名记得这里一起改'),
           'F47：编辑表单点破"卡片/表头显示的是简称"');
         }
