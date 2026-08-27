@@ -2976,7 +2976,10 @@ export default function V2App() {
     }
     const n = pagesToGenerate.length;
     const lnSet = [...new Set(pagesToGenerate.map((p) => Number(p._lessonNumber) || 0).filter(Boolean))].sort((a, b) => a - b);
-    if (!window.confirm(
+    // F64（2026-08-27 老师「保存并开始生成点击没反应」）：预检面板的按钮本身就是明确
+    //   确认，这里再弹原生 confirm 是二次确认——且老师若勾过 Chrome「阻止此页面显示更多
+    //   对话框」，confirm 被静默吞掉返回 false ＝ 点了毫无反应。预检确认过的直接开跑。
+    if (!opts._confirmedPrompts && !window.confirm(
       (skipExisting
         ? `全部节补缺配图：${lnSet.length ? `第 ${lnSet.join('、')} 节` : '全部'}共 ${n} 张缺图页（已配图的页不动）`
         : `${lessonFilter ? `第${lessonFilter}节` : `全部节`}共 ${n} 张配图待生成`)
@@ -2994,19 +2997,32 @@ export default function V2App() {
     let succeededCount = 0;
     const failedList = [];
 
-    for (let i = 0; i < pagesToGenerate.length; i++) {
-      // F52a：暂停 = 循环打转等待（每 0.6s 查一次）；停止 = 立即收工，已生成的都已落库
+    // F64b（2026-08-27 老师「反应时间太长」）：串行 24 张 ≈ 20-40 分钟。改 2 路并发
+    //   （火山生图安全并发，429 退避已有）总时长约砍半；保存节流：每 3 张落一次库 +
+    //   收尾必落（服务端每张图本就独立落 ppt_page_image，中断可靠"补缺+核对"找回）。
+    let _completed = 0;
+    let _sinceSave = 0;
+    let _saveChain = Promise.resolve();
+    const _saveNow = () => {
+      const ns = { ...pptStateRef.current, pptPages: currentPages };
+      setPptState(ns);
+      pptStateRef.current = ns;
+      _saveChain = _saveChain.then(() => savePptStage(ns, { skipStateUpdate: true })).catch(() => {});
+      return _saveChain;
+    };
+    let _cursor = 0;
+    const _runWorker = async () => {
+      for (;;) {
+      // F52a：暂停 = 打转等待（每 0.6s 查一次）；停止 = 收工，已生成的都已保存
       while (batchImageCtlRef.current.pause && !batchImageCtlRef.current.stop) {
-        setAssistantStatus(`⏸ 批量配图已暂停（已完成 ${succeededCount}/${pagesToGenerate.length}）——点进度条旁「▶ 继续」恢复，或「⏹ 停止」收工`);
+        setAssistantStatus(`⏸ 批量配图已暂停（已完成 ${_completed}/${pagesToGenerate.length}）——点进度条旁「▶ 继续」恢复，或「⏹ 停止」收工`);
         await new Promise((r) => setTimeout(r, 600));
       }
-      if (batchImageCtlRef.current.stop) {
-        setAssistantStatus(`⏹ 批量配图已停止：完成 ${succeededCount} 张、剩余 ${pagesToGenerate.length - i} 张未生成（已生成的均已保存，可随时用「补缺配图」续跑）`);
-        break;
-      }
+      if (batchImageCtlRef.current.stop) return;
+      const i = _cursor++;
+      if (i >= pagesToGenerate.length) return;
       const page = pagesToGenerate[i];
-      setBatchProgress({ current: i + 1, total: pagesToGenerate.length, running: true });
-      setAssistantStatus(`批量配图中 ${i + 1}/${pagesToGenerate.length}：${Number(page._lessonNumber) ? `第${page._lessonNumber}节·` : ''}${page.title || `第${page.pageNumber}页`}…`);
+      setAssistantStatus(`批量配图中（2 路并发）已完成 ${_completed}/${pagesToGenerate.length}，正在画：${Number(page._lessonNumber) ? `第${page._lessonNumber}节·` : ''}${page.title || `第${page.pageNumber}页`}…`);
       try {
         // 2026-05-16 v4.1.4 Q2-①：不再清空 AI imagePrompt
         //   旧逻辑因"AI prompt 含标题文字可能被烧进图"一刀切清空，
@@ -3080,6 +3096,8 @@ export default function V2App() {
         if (!response?.success) {
           console.warn(`[batch] P${page.pageNumber} 生成失败：${response?.error}`);
           failedList.push({ page: page.pageNumber, error: response?.error || '未知' });
+          _completed++;
+          setBatchProgress({ current: _completed, total: pagesToGenerate.length, running: true });
           continue;
         }
         const updatedBatchPage = { ...page, ...normalizedPage, ...response.data?.page };
@@ -3089,10 +3107,16 @@ export default function V2App() {
         currentPages = currentPages.map((item) =>
           item.id === page.id ? updatedBatchPage : item
         );
-        const nextState = { ...pptStateRef.current, pptPages: currentPages };
-        setPptState(nextState);
-        pptStateRef.current = nextState;
-        await savePptStage(nextState, { skipStateUpdate: true });
+        _completed++;
+        _sinceSave++;
+        setBatchProgress({ current: _completed, total: pagesToGenerate.length, running: true });
+        // 轻更新（本地 state）每张都做；重保存（几百 KB 全量落库）每 3 张一次（F64b 节流）
+        {
+          const ns = { ...pptStateRef.current, pptPages: currentPages };
+          setPptState(ns);
+          pptStateRef.current = ns;
+        }
+        if (_sinceSave >= 3) { _sinceSave = 0; _saveNow(); }
 
         // Canvas 合成（不阻塞进度条）
         const batchTemplate = PPT_TEMPLATE_PRESETS[pptStateRef.current.templateKey] || PPT_TEMPLATE_PRESETS.pro_minimalist;
@@ -3111,7 +3135,16 @@ export default function V2App() {
       } catch (err) {
         console.warn(`[batch] P${page.pageNumber} 异常：`, err.message);
         failedList.push({ page: page.pageNumber, error: err.message });
+        _completed++;
+        setBatchProgress({ current: _completed, total: pagesToGenerate.length, running: true });
       }
+      }
+    };
+    // F64b：2 路并发跑完 + 收尾强制落库一次（节流欠账在这里补齐）
+    await Promise.all(Array.from({ length: Math.min(2, pagesToGenerate.length) }, () => _runWorker()));
+    await _saveNow();
+    if (batchImageCtlRef.current.stop) {
+      setAssistantStatus(`⏹ 批量配图已停止：完成 ${succeededCount} 张、剩余 ${pagesToGenerate.length - _completed} 张未生成（已生成的均已保存，可随时用「补缺配图」续跑）`);
     }
 
     setBatchProgress({ current: 0, total: 0, running: false });
