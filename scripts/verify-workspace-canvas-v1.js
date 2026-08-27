@@ -2097,6 +2097,21 @@ const fakeDb = {
             && read('src/main/services/ppt-coverage-fix.service.js').includes('cf.outOfFrameworkPcts(text, facts)'),
           'F56：质检层与修复层同走唯一实现（F15/F22 元教训——同一把尺）');
         }
+        // ── F57（老师拍板方案A：视觉叙事板前置——配图创意/相关性/反雷同的根修）────
+        {
+          const sb = read('prompts/ppt-visual-storyboard.md');
+          ok(sb.includes('3 秒可解读') && sb.includes('好奇缺口') && sb.includes('距离适中'),
+          'F57：叙事板 prompt 固化"好创意"三判据（可解读/好奇缺口/类比距离）');
+          ok(sb.includes('十式') && sb.includes('过程瞬间冻结') && sb.includes('连续两页禁止'),
+          'F57：隐喻手法库十式 + 全节节奏硬约束（同手法≤2次/人物≤1/3/行业场景≤2页）');
+          const pp = read('src/main/script/ppt-pipeline-v2.js');
+          ok(pp.includes('generateVisualStoryboard') && pp.includes('阶段 1.5') && pp.includes('storyboardEntry: storyboard ? storyboard.get'),
+          'F57：pipeline 阶段1.5 生成叙事板，逐页详情（含空心重试）注入本页意象+其余页禁撞清单');
+          ok(pp.includes('回落逐页自拟') || pp.includes('不阻断，回落'),
+          'F57：叙事板失败不阻断生成（回落现行为）——两种版式模式共用，广纺织画面主体同吃叙事板');
+          ok(read('prompts/ppt-page-detail.md').includes('叙事板优先'),
+          'F57：逐页 prompt 明示"叙事板意象必须采用，不另起炉灶"');
+        }
         // ── F46（老师：回备课空间找不到改标签的地方——指路要指到按钮）───────────
         {
           ok(read('src/renderer/src/v2/PptStage.jsx').includes('文件名下方'),

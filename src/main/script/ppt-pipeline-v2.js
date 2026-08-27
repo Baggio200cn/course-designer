@@ -565,6 +565,38 @@ async function callWithBurstBackoff(fn, label) {
   throw lastErr;
 }
 
+/**
+ * generateVisualStoryboard — 方案A 视觉叙事板（2026-08-27 老师拍板）。
+ * 逐页写 imagePrompt 之前，一次调用为整节设计"每页一个意象"——只有整节一次看完
+ * 才可能查重和编排节奏（反雷同变量C 的 usedImageMotifs 在并发下各页互相看不见，
+ * 防线天然失效——P3/P4 连续机房图的机制根因）。失败返回 null，不阻断（回落现行为）。
+ */
+async function generateVisualStoryboard({ aiClient, pages, courseName, lessonTopic }) {
+  try {
+    if (!aiClient || !Array.isArray(pages) || !pages.length) return null;
+    const systemPrompt = loadPrompt('ppt-visual-storyboard');
+    if (!systemPrompt || systemPrompt.length < 100) return null;
+    const userPrompt = [
+      `## 课程：${courseName || ''} · 本节主题：${lessonTopic || ''}`,
+      `## 本节页面清单（为每页设计一个意象）`,
+      ...pages.map((p) => `${p.pageNumber || '?'}. 【${p.pageType || ''}】${p.title || ''}`),
+    ].join('\n');
+    const raw = await aiClient.chatJson({ systemPrompt, userPrompt, temperature: 0.7, maxTokens: 2000 });
+    const parsed = (raw && typeof raw === 'object') ? raw : JSON.parse(String(raw || '{}').replace(/^```(?:json)?/m, '').replace(/```$/m, ''));
+    const board = Array.isArray(parsed?.board) ? parsed.board : null;
+    if (!board || !board.length) return null;
+    const byPage = new Map();
+    for (const b of board) {
+      const n = Number(b.page);
+      if (n && String(b.visual || '').trim()) byPage.set(n, { method: String(b.method || ''), concept: String(b.concept || ''), visual: String(b.visual).trim(), hook: String(b.hook || '') });
+    }
+    return byPage.size ? byPage : null;
+  } catch (e) {
+    console.warn('[ppt-pipeline-v2] 视觉叙事板生成失败（不阻断，回落逐页自拟）：' + e.message);
+    return null;
+  }
+}
+
 async function generateOnePageDetail({
   aiClient,
   page,                    // { pageType, title, sourceSection, sourceDesignSection }
@@ -580,6 +612,8 @@ async function generateOnePageDetail({
   lessonNumber = 0,        // 2026-08-10 Graph 直连：按课命名文件整篇入围检索
   usedPassageKeys = null,  // 2026-08-10 跨页去重：整节共享的"已用素材段"集合（防多页同质）
   usedImageMotifs = null,  // 2026-08-14 反雷同变量C：整节共享的"已用画面主体"集合（防配图撞意象）
+  storyboardEntry = null,  // 方案A：叙事板给本页指定的意象 { method, concept, visual, hook }
+  storyboardOthers = '',   // 方案A：本节其余页意象一览（禁撞车参照）
 }) {
   if (!aiClient || typeof aiClient.chatJson !== 'function') {
     throw new Error('未提供有效的 AI 客户端');
@@ -663,6 +697,15 @@ async function generateOnePageDetail({
     // 2026-08-14 反雷同变量C（跨页意象去重）：AI 每页独立生成互不知情——run2 实测
     //   三个知识讲解页全撞"裂纹玻璃窗"。与素材 usedPassageKeys 同款机制：把本节已用
     //   画面主体传给后续页，禁止重复。
+    // 方案A（2026-08-27 老师拍板）：叙事板指定的本页意象——imagePrompt 必须以它为画面主体展开
+    storyboardEntry ? [
+      `## 🎬 本页视觉意象（叙事板已为整节统一编排，imagePrompt **必须以此为画面主体**展开细化）`,
+      `- 手法：${storyboardEntry.method}${storyboardEntry.concept ? ` · 概念内核：${storyboardEntry.concept}` : ''}`,
+      `- 意象：${storyboardEntry.visual}`,
+      storyboardEntry.hook ? `- 好奇点（讲解时揭晓）：${storyboardEntry.hook}` : '',
+      `- 你的任务：把这个意象展开成完整 imagePrompt（补构图/光线/氛围细节，保持画面无任何文字）。`,
+    ].filter(Boolean).join('\n') : '',
+    storyboardOthers ? `## 本节其余页的意象一览（imagePrompt 禁止与它们撞主体）\n${storyboardOthers}` : '',
     (usedImageMotifs instanceof Set && usedImageMotifs.size)
       ? [
           `## ⚠ 本节其他页已使用的画面主体（imagePrompt 禁止再以这些为主体，必须换一个意象）`,
@@ -886,6 +929,25 @@ async function generatePptPlanV2(params) {
   const mainAccentColor = inferMainAccentColor({ courseName, courseContext, lessonTopic: lessonMeta?.topic || '' });
   console.log(`[ppt-pipeline-v2] 本节主色：${mainAccentColor}（主题：${lessonMeta?.topic || courseName}）`);
 
+  // ── 阶段 1.5：视觉叙事板（方案A · 2026-08-27 老师拍板）────────────────
+  //   整节一次编排"每页一个意象"——并发逐页生成互相看不见，只有这里能查重和排节奏。
+  //   两种版式模式（广纺织/跟随参考）共用：意象决定"画什么"，模板决定"什么风格"。
+  console.log('[ppt-pipeline-v2] 阶段 1.5：生成视觉叙事板…');
+  const storyboard = await generateVisualStoryboard({
+    aiClient,
+    pages: outline.pages.map((p, i) => ({ pageNumber: p.pageNumber || i + 1, pageType: p.pageType, title: p.title })),
+    courseName,
+    lessonTopic: String(lessonMeta?.topic || ''),
+  });
+  if (storyboard) console.log(`[ppt-pipeline-v2] 叙事板完成：${storyboard.size} 页意象已编排`);
+  const storyboardOthersFor = (pageNumber) => {
+    if (!storyboard) return '';
+    return [...storyboard.entries()]
+      .filter(([n]) => n !== Number(pageNumber))
+      .map(([n, b]) => `- P${n}：${b.visual.slice(0, 40)}`)
+      .join('\n');
+  };
+
   // ── 阶段 2：并发生成每页详情 ─────────────────────────────────────────
   console.log(`[ppt-pipeline-v2] 阶段 2：并发 ${concurrency} 路生成每页详情…`);
   emit('detail-start', { totalPages: outline.pages.length, concurrency });
@@ -927,6 +989,8 @@ async function generatePptPlanV2(params) {
         lessonNumber: Number(lessonMeta?.lessonNumber) || 0,   // Graph 直连
         usedPassageKeys,                                // 跨页去重
         usedImageMotifs,                                // 反雷同变量C：跨页意象去重
+        storyboardEntry: storyboard ? storyboard.get(Number(page.pageNumber || idx + 1)) || null : null,   // 方案A
+        storyboardOthers: storyboardOthersFor(page.pageNumber || idx + 1),
       }), `第 ${idx + 1} 页详情`);
       // rubric-ppt P2：产出后就地质检——空心页带升级指令重试 1 次，仍空心则标记 _hollow
       //   计入 failedCount（批量质量隔离标"需重试"，导出门禁 checkEchoPages 二道拦截）。
@@ -944,6 +1008,8 @@ async function generatePptPlanV2(params) {
           lessonNumber: Number(lessonMeta?.lessonNumber) || 0,   // Graph 直连
           usedPassageKeys,                                       // 跨页去重
           usedImageMotifs,                                       // 反雷同变量C
+          storyboardEntry: storyboard ? storyboard.get(Number(page.pageNumber || idx + 1)) || null : null,   // 方案A
+          storyboardOthers: storyboardOthersFor(page.pageNumber || idx + 1),
         }), `第 ${idx + 1} 页空心重试`);
         if (isHollowDetail(page, detail)) {
           detail._hollow = true;
