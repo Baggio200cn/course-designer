@@ -114,14 +114,18 @@ export default function SchoolPresetPicker({ api, totalHours = 0, onApply }) {
               background: pickedId === p.id ? '#DBEAFE' : '#fff',
             }}>
             <div style={{ fontWeight: 600, color: '#0F172A' }}>{pickedId === p.id ? '✓ ' : ''}{p.shortName || p.name}
-              {/* F45（2026-08-27 老师「名字写错了如何手动修改」）：预设卡就地改名/编辑
-                  （后端 saveSchoolPreset 带 id 走 update，早已支持，此前只缺入口） */}
+              {/* F45b（2026-08-27 老师「点击这里也不能修改」）：裸 ✏ 符号 12px 认不出是
+                  按钮也点不中——改成带文字边框的胶囊按钮，一眼可见可点 */}
               <span
                 role="button"
-                title="编辑此预设（改名/改换算规则）"
+                title="编辑此预设（改名字/改换算规则）"
                 onClick={(e) => { e.stopPropagation(); setEditing({ ...p }); }}
-                style={{ marginLeft: 6, fontSize: 12, opacity: 0.6, cursor: 'pointer' }}
-              >✏</span>
+                style={{
+                  marginLeft: 8, fontSize: 11, padding: '1px 8px', borderRadius: 4,
+                  border: '1px solid #94A3B8', background: '#F8FAFC', color: '#475569',
+                  cursor: 'pointer', whiteSpace: 'nowrap',
+                }}
+              >✏ 编辑</span>
             </div>
             <div style={{ fontSize: 11, color: '#64748B' }}>
               {p.weeksPerTerm}周 · 每周{p.sessionsPerWeek}次 · 每次{p.hoursPerSession}学时 · {p.minutesPerHour}分钟

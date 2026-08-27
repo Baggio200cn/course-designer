@@ -2059,6 +2059,8 @@ const fakeDb = {
           const spp45 = read('src/renderer/src/v2/SchoolPresetPicker.jsx');
           ok(spp45.includes('setEditing({ ...p })') && spp45.includes('编辑学校预设'),
           'F45：预设卡就地 ✏ 编辑入口（带 id 走后端 update，改名/改换算规则）');
+          ok(spp45.includes('>✏ 编辑</span>') && spp45.includes("border: '1px solid #94A3B8'"),
+          'F45b：编辑入口是带文字边框的胶囊按钮（裸12px符号老师认不出也点不中）');
         }
         // ── F46（老师：回备课空间找不到改标签的地方——指路要指到按钮）───────────
         {
