@@ -2902,6 +2902,30 @@ export default function V2App() {
 
   // ── 方向三：Step 3 — 批量生成所有配图（携带风格锚点） ─────────────────────
 
+  // F52a（2026-08-27 老师）：批量配图暂停/停止控制。ref 供循环体读，state 供按钮显示
+  const batchImageCtlRef = useRef({ pause: false, stop: false });
+  const [batchImagePaused, setBatchImagePaused] = useState(false);
+  // F52b（老师）：批量配图前提示词预检——{ opts, items:[{id,pageNumber,lessonNumber,title,pageType,prompt}] }
+  const [imagePromptPreview, setImagePromptPreview] = useState(null);
+  /** 预检面板收尾：把改后的提示词写回各页并落库；start=true 再带 _confirmedPrompts 真正开跑 */
+  const applyImagePromptPreview = async (start) => {
+    const prev = imagePromptPreview;
+    if (!prev) return;
+    const byId = new Map(prev.items.map((x) => [x.id, String(x.prompt || '').trim()]));
+    const nextPages = arr(pptStateRef.current.pptPages).map((p) => (byId.has(p.id) ? { ...p, imagePrompt: byId.get(p.id) } : p));
+    const nextState = { ...pptStateRef.current, pptPages: nextPages };
+    setPptState(nextState);
+    pptStateRef.current = nextState;
+    await savePptStage(nextState);
+    if (start) {
+      setImagePromptPreview(null);
+      await handleBatchGenerateImages({ ...prev.opts, _confirmedPrompts: true });
+    } else {
+      setAssistantStatus('✅ 配图提示词已保存（尚未生成——再点批量配图会带着新提示词进预检）');
+      setImagePromptPreview(null);
+    }
+  };
+
   const handleBatchGenerateImages = async (opts = {}) => {
     if (!selectedNotebookId) return;
     const allPages = arr(pptStateRef.current.pptPages);
@@ -2921,6 +2945,29 @@ export default function V2App() {
         : (lessonFilter ? `第${lessonFilter}节没有标记「需要配图」的页面。` : '当前没有任何页面标记为「需要配图」。'));
       return;
     }
+    // F52b（2026-08-27 老师「先显示机器配图的提示词，可手动编辑保存后按新内容生成」）：
+    //   未经预检的调用先弹提示词清单——每页场景描述可改，保存写回 imagePrompt，
+    //   面板里点「开始生成」带 _confirmedPrompts 重入本函数才真正开跑。
+    if (!opts._confirmedPrompts) {
+      const items = pagesToGenerate.map((p) => {
+        const normalized = ensurePptImagePromptForPage(
+          { ...p, imagePrompt: stripBakedImageSafety(String(p.imagePrompt || '').trim()) },
+          {
+            courseName: selectedNotebook?.name || '课程',
+            template: currentTemplate,
+            imageAspect: p.imageAspect || '16:9',
+            imageQuality: p.imageQuality || pptState.imageQuality || 'medium',
+          }
+        );
+        return {
+          id: p.id, pageNumber: p.pageNumber, lessonNumber: Number(p._lessonNumber) || 0,
+          title: p.title || '', pageType: p.pageType || '',
+          prompt: String(normalized.imagePrompt || '').trim(),
+        };
+      });
+      setImagePromptPreview({ opts, items });
+      return;
+    }
     const n = pagesToGenerate.length;
     const lnSet = [...new Set(pagesToGenerate.map((p) => Number(p._lessonNumber) || 0).filter(Boolean))].sort((a, b) => a - b);
     if (!window.confirm(
@@ -2930,6 +2977,9 @@ export default function V2App() {
       + `，每张约 15-30 秒，预计 ${Math.max(1, Math.ceil(n * 0.3))}-${Math.ceil(n * 0.6)} 分钟。\n\n`
       + '建议内容复核定稿后再配图（之后改稿会浪费已生成的图）。\n开始？'
     )) return;
+    // F52a：新一轮批量开始前复位控制开关
+    batchImageCtlRef.current = { pause: false, stop: false };
+    setBatchImagePaused(false);
     setBatchProgress({ current: 0, total: pagesToGenerate.length, running: true });
     setAssistantStatus(`批量配图开始，共 ${pagesToGenerate.length} 页，请勿关闭窗口…`);
 
@@ -2939,6 +2989,15 @@ export default function V2App() {
     const failedList = [];
 
     for (let i = 0; i < pagesToGenerate.length; i++) {
+      // F52a：暂停 = 循环打转等待（每 0.6s 查一次）；停止 = 立即收工，已生成的都已落库
+      while (batchImageCtlRef.current.pause && !batchImageCtlRef.current.stop) {
+        setAssistantStatus(`⏸ 批量配图已暂停（已完成 ${succeededCount}/${pagesToGenerate.length}）——点进度条旁「▶ 继续」恢复，或「⏹ 停止」收工`);
+        await new Promise((r) => setTimeout(r, 600));
+      }
+      if (batchImageCtlRef.current.stop) {
+        setAssistantStatus(`⏹ 批量配图已停止：完成 ${succeededCount} 张、剩余 ${pagesToGenerate.length - i} 张未生成（已生成的均已保存，可随时用「补缺配图」续跑）`);
+        break;
+      }
       const page = pagesToGenerate[i];
       setBatchProgress({ current: i + 1, total: pagesToGenerate.length, running: true });
       setAssistantStatus(`批量配图中 ${i + 1}/${pagesToGenerate.length}：${Number(page._lessonNumber) ? `第${page._lessonNumber}节·` : ''}${page.title || `第${page.pageNumber}页`}…`);
@@ -4751,6 +4810,17 @@ export default function V2App() {
                 styleAnchor={styleAnchor}
                 handleConfirmCoverStyle={handleConfirmCoverStyle}
                 handleBatchGenerateImages={handleBatchGenerateImages}
+                batchImageControl={{
+                  paused: batchImagePaused,
+                  pause: () => { batchImageCtlRef.current.pause = true; setBatchImagePaused(true); },
+                  resume: () => { batchImageCtlRef.current.pause = false; setBatchImagePaused(false); },
+                  stop: () => {
+                    if (!window.confirm('停止批量配图？已生成的图全部保留，之后可用「补缺配图」续跑。')) return;
+                    batchImageCtlRef.current.stop = true;
+                    batchImageCtlRef.current.pause = false;
+                    setBatchImagePaused(false);
+                  },
+                }}
                 onBatchGenerateLesson={handleBatchGeneratePptLesson}
                 onBatchPreviewLesson={handleBatchPreviewLesson}
                 onBatchPreviewAll={handleBatchPreviewAll}
@@ -4933,6 +5003,44 @@ export default function V2App() {
           </main>
         </div>
       )}
+
+      {/* F52b（2026-08-27 老师）：批量配图提示词预检——先看/改每页提示词，保存后按新内容生成 */}
+      {imagePromptPreview ? (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'rgba(15,23,42,.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+          <div style={{ width: 'min(860px, 94vw)', maxHeight: '86vh', display: 'flex', flexDirection: 'column', background: '#fff', borderRadius: 12, boxShadow: '0 20px 60px rgba(0,0,0,.3)' }}>
+            <div style={{ padding: '14px 18px', borderBottom: '1px solid #E2E8F0' }}>
+              <div style={{ fontSize: 15, fontWeight: 700, color: '#0F172A' }}>📝 配图提示词预检（{imagePromptPreview.items.length} 页）</div>
+              <div style={{ fontSize: 12, color: '#64748B', marginTop: 4, lineHeight: 1.7 }}>
+                下面是每页要发给绘图 AI 的<b>场景描述</b>，可直接修改——写清"画什么、什么氛围"，与本页内容强相关的描述出图相关性最好。
+                风格（配图风格参考/模板）与安全约束（零文字/人物规则）会在生成时自动附加，无需在这里写。
+              </div>
+            </div>
+            <div style={{ flex: 1, overflowY: 'auto', padding: '10px 18px' }}>
+              {imagePromptPreview.items.map((it, j) => (
+                <div key={it.id} style={{ marginBottom: 12 }}>
+                  <div style={{ fontSize: 12.5, fontWeight: 600, color: '#334155', marginBottom: 4 }}>
+                    {it.lessonNumber ? `第${it.lessonNumber}节 · ` : ''}P{it.pageNumber}「{it.title}」<span style={{ color: '#94A3B8', fontWeight: 400 }}>（{it.pageType}）</span>
+                  </div>
+                  <textarea
+                    value={it.prompt}
+                    rows={3}
+                    onChange={(e) => setImagePromptPreview((prev) => ({
+                      ...prev,
+                      items: prev.items.map((x, k) => (k === j ? { ...x, prompt: e.target.value } : x)),
+                    }))}
+                    style={{ width: '100%', boxSizing: 'border-box', fontSize: 12.5, lineHeight: 1.6, padding: 8, border: '1px solid #CBD5E1', borderRadius: 6, fontFamily: 'inherit' }}
+                  />
+                </div>
+              ))}
+            </div>
+            <div style={{ padding: '12px 18px', borderTop: '1px solid #E2E8F0', display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+              <button className="v2-btn" onClick={() => setImagePromptPreview(null)}>取消</button>
+              <button className="v2-btn" onClick={() => applyImagePromptPreview(false)}>💾 只保存修改（先不生成）</button>
+              <button className="v2-btn v2-btn-primary" onClick={() => applyImagePromptPreview(true)}>💾 保存并开始生成 {imagePromptPreview.items.length} 张</button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {/* v4.3.3 功能4：阶段卡卡通老师助手对话框 */}
       {assistantStage ? (

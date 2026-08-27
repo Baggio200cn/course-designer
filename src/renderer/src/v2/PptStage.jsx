@@ -497,6 +497,7 @@ export default function PptStage({
   handleGenerateCurrentPageCandidates,
   handleRecomposePages,   // 2026-08-12：按最新版式重画合成 slide（烘焙缓存刷新）
   handleBatchGenerateImages,
+  batchImageControl,       // F52a：{ paused, pause(), resume(), stop() } 批量配图控制
   onBatchGenerateLesson,           // 簇B-3：单节生成函数（V2App 提供），有则显示多节批量面板
   onBatchPreviewLesson,            // 2026-06-08：批量中单节完成→预览该节
   onBatchPreviewAll,               // 2026-06-08：批量全部完成→预览全部
@@ -902,10 +903,23 @@ export default function PptStage({
         <div style={{
           flexBasis: '100%', padding: '8px 12px', marginBottom: 6, borderRadius: 6, fontSize: 13,
           background: '#EFF6FF', border: '1px solid #93C5FD', color: '#1E40AF', fontWeight: 600,
+          display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
         }}>
-          {batchProgress.running
-            ? `🖼 配图生成中 ${batchProgress.current}/${batchProgress.total} · 已用 ${opElapsed} 秒（每张约 20-40 秒，完成后此条消失并在顶部出提示）`
-            : `⏳ AI 正在生成/重做课件文字… 已用 ${opElapsed} 秒（通常 60-120 秒；「取消生成」可中止）`}
+          <span style={{ flex: 1 }}>
+            {batchProgress.running
+              ? `🖼 配图生成中 ${batchProgress.current}/${batchProgress.total} · 已用 ${opElapsed} 秒（每张约 20-40 秒，完成后此条消失并在顶部出提示）`
+              : `⏳ AI 正在生成/重做课件文字… 已用 ${opElapsed} 秒（通常 60-120 秒；「取消生成」可中止）`}
+          </span>
+          {/* F52a（2026-08-27 老师）：批量配图暂停/停止——当前这张画完即生效，已生成的都已保存 */}
+          {batchProgress.running && batchImageControl ? (
+            <span style={{ display: 'flex', gap: 6 }}>
+              {batchImageControl.paused
+                ? <button className="v2-btn v2-btn-xs v2-btn-primary" onClick={batchImageControl.resume}>▶ 继续</button>
+                : <button className="v2-btn v2-btn-xs" onClick={batchImageControl.pause} title="当前这张画完后暂停，不浪费已开始的一张">⏸ 暂停</button>}
+              <button className="v2-btn v2-btn-xs" style={{ color: '#DC2626', border: '1px solid #FCA5A5' }}
+                onClick={batchImageControl.stop} title="停止批量；已生成的图保留，之后可用「补缺配图」续跑">⏹ 停止</button>
+            </span>
+          ) : null}
         </div>
       ) : null}
       {/* 左区 */}

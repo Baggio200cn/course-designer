@@ -563,7 +563,10 @@ function buildPptLockedPrompt({
   // 之前所有模板都是 guizang + 封面是 Hero 页 → 直接走深色纹理路径忽略 customRequirements
   // 现在：老师有实质性自定义时跳过 guizang Hero 默认路径，走通用主场景（D2 已实现）
   const _userCustomCheck = String(customRequirements || '').trim();
-  const _userHasMeaningfulCustom = _userCustomCheck.length >= 30
+  // F52c（2026-08-27 老师「把广纺织模块下不合理的地方也修改过来」）：门槛 30→12 字，
+  //   与渲染端（ensurePptImagePromptForPage ≥12 字尊重老师）统一。旧 30 字门槛下，
+  //   老师在预检面板写的短场景（如"深蓝电路板背景"）会被静默丢弃、走回模板纹理。
+  const _userHasMeaningfulCustom = _userCustomCheck.length >= 12
     && !_userCustomCheck.startsWith('极简主义抽象背景纹理')
     && !_userCustomCheck.startsWith('课程封面主视觉：专业实训工作台');
 
@@ -606,7 +609,8 @@ function buildPptLockedPrompt({
   // 现在：判断是否是"用户实质性自定义"（≥30 字），是则用它替代 sceneMap 主场景
   //       但仍保留人物规则 + 零文字铁律（这些是不可破坏的硬约束）
   const userCustom = String(customRequirements || '').trim();
-  const userHasMeaningfulCustom = userCustom.length >= 30
+  // F52c：同上，30→12 字与渲染端统一（老师改了就生效，不再静默丢弃短场景）
+  const userHasMeaningfulCustom = userCustom.length >= 12
     // 排除"明显是 buildPptPageImagePrompt 默认输出"的情况——
     // 默认 prompt 含特定模板词如"极简主义抽象背景纹理"或固定 sceneMap 描述，
     // 老师真实自定义通常包含"主题/场景/色调"等具体诉求关键词

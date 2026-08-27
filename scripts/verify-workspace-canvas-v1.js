@@ -2091,6 +2091,29 @@ const fakeDb = {
             && ps48.includes('.map(({ r, i }) => {'),
           'F51：参考列表待确认卡片排最上面（保留原始索引，analyzeRef/removeRef 不错位）');
         }
+        // ── F52（老师四点关键讨论：暂停停止/模板接管/风格参考/提示词预检）────────
+        {
+          const va52 = read('src/renderer/src/v2/V2App.jsx');
+          ok(va52.includes('batchImageCtlRef.current.pause') && va52.includes('batchImageCtlRef.current.stop')
+            && va52.includes('批量配图已停止'),
+          'F52a：批量配图循环支持暂停（打转等待）与停止（收工留已生成），两种版式模式通用');
+          ok(read('src/renderer/src/v2/PptStage.jsx').includes('⏸ 暂停') && read('src/renderer/src/v2/PptStage.jsx').includes('⏹ 停止'),
+          'F52a：进度条旁暂停/继续/停止按钮');
+          ok(va52.includes('_confirmedPrompts') && va52.includes('setImagePromptPreview({ opts, items })')
+            && va52.includes('applyImagePromptPreview'),
+          'F52b：批量配图先弹提示词预检（每页可编辑），保存写回 imagePrompt 后才真正开跑');
+          const sh52 = read('src/shared/v2-stage-helpers.js');
+          ok(!/length >= 30/.test(sh52) && (sh52.match(/length >= 12/g) || []).length >= 2,
+          'F52c：服务端自定义提示词门槛 30→12 字与渲染端统一（广纺织/参考两模式短场景不再被静默丢弃）');
+          // 行为级：12字自定义在广纺织 hero 页也生效（不走深色纹理）
+          const vsh = require('../src/shared/v2-stage-helpers');
+          const gz = Object.entries(vsh.PPT_TEMPLATE_PRESETS).find(([, t]) => t.variant === 'guizang');
+          if (gz) {
+            const p52 = vsh.buildPptLockedPrompt({ courseName: 'T', page: { pageType: '封面', pageNumber: 1 }, template: gz[1], aspect: '16:9', quality: 'low', customRequirements: '深蓝色电路板宏观特写背景', globalImageStyle: '' });
+            ok(p52.includes('老师手动编辑') && !p52.startsWith('极简主义抽象背景纹理'),
+            'F52c行为：广纺织 hero 页 12 字自定义场景生效，不再被深色纹理路径无视');
+          }
+        }
         // ── F39（老师实测三条：确认后跳走 / 编辑区无保存 / JSON 入口）──────────
         {
           const va39 = read('src/renderer/src/v2/V2App.jsx');
