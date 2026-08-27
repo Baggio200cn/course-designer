@@ -2073,6 +2073,30 @@ const fakeDb = {
           ok(kp54.includes('⏳ 确认中…') && kp54.includes('disabled={factsSaving}') && kp54.includes('factsTip.startsWith'),
           'F55：确认课程级事实按钮有保存中态+就地成功/失败反馈（不再只在面板顶部滚出视野）');
         }
+        // ── F56（老师实测："73%"内容数据被当考核权重误报，AI 补漏第一遍不敢动）────
+        {
+          const cf56 = require('../src/main/services/course-facts.service');
+          const facts56 = { confirmed: true, assessment: { components: [
+            { name: '过程性考核', weight: 50, criteria: '随堂实操' },
+            { name: '结果性考核', weight: 30, criteria: '值班卡' },
+            { name: '平时表现', weight: 20, criteria: '出勤10% + 课堂讨论10%' },
+          ] } };
+          const t1 = 'RAG 失败 73% 源于检索侧，上下文化检索最多降低 67% 的失败率。';
+          ok((cf56.outOfFrameworkPcts(t1, facts56) || []).length === 0,
+          'F56行为：内容数据百分比（无考核语境）不再误报框架外');
+          const t2 = '本课考核评价：课堂测验占 15%，期末占 85%。';
+          ok(JSON.stringify(cf56.outOfFrameworkPcts(t2, facts56)) === JSON.stringify(['15', '85']),
+          'F56行为：考核语境窗口内的框架外百分比仍然照报');
+          ok((cf56.outOfFrameworkPcts('平时成绩含出勤10%', facts56) || []).length === 0,
+          'F56行为：框架 criteria 里写明的细分百分比（出勤10%）算框架内不报');
+          ok((cf56.outOfFrameworkPcts('考核占比 40%，权重以老师课堂公布为准', facts56) || []).length === 0,
+          'F56行为：免责句窗口内放行');
+          ok(cf56.outOfFrameworkPcts('考核 40%', { assessment: { components: [] } }) === null,
+          'F56行为：框架未定权重返回 null（归 assessment-unset 分支管）');
+          ok(read('src/main/services/batch-review.service.js').includes('cf.outOfFrameworkPcts(s, facts)')
+            && read('src/main/services/ppt-coverage-fix.service.js').includes('cf.outOfFrameworkPcts(text, facts)'),
+          'F56：质检层与修复层同走唯一实现（F15/F22 元教训——同一把尺）');
+        }
         // ── F46（老师：回备课空间找不到改标签的地方——指路要指到按钮）───────────
         {
           ok(read('src/renderer/src/v2/PptStage.jsx').includes('文件名下方'),

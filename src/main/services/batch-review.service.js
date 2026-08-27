@@ -128,14 +128,17 @@ function courseFactsChecks(text, notebook, where) {
     if (others.length) out.push({ level: 'info', code: 'INV8-platform', where, detail: `平台名「${others.join('、')}」与课程级事实「${facts.platform}」不一致（提示级）`, fixable: false });
   }
   const comps = facts?.assessment?.components || [];
-  const weights = new Set(comps.map((c) => String(c.weight)).filter((w) => w && w !== 'null' && w !== 'undefined'));
-  if (weights.size) {
-    // "100%"是总权重合计口径，不算框架外（副本库冒烟抓到的误报）
-    const found = [...new Set([...s.matchAll(/(\d{1,3})\s*%/g)].map((m) => m[1]))].filter((w) => !weights.has(w) && Number(w) < 100 && Number(w) >= 5);
-    if (found.length) out.push({ level: 'info', code: 'INV8-assessment', where, detail: `出现课程级考核框架之外的百分比 ${found.map((w) => w + '%').join('、')}（提示级；框架权重：${[...weights].join('/')}）`, fixable: false });
+  // F56（2026-08-27 老师实测误报"73%"实为内容数据）：改走 course-facts.service 唯一实现——
+  //   只查考核语境 60 字窗口内的百分比；criteria 细分百分比算框架内；免责句放行。
+  //   与 ppt-coverage-fix.factsIssues 同口径（F15/F22 元教训：质检层与修复层必须同一把尺）。
+  const found = cf.outOfFrameworkPcts(s, facts);
+  if (found && found.length) {
+    const weights = comps.map((c) => String(c.weight)).filter((w) => w && w !== 'null' && w !== 'undefined');
+    out.push({ level: 'info', code: 'INV8-assessment', where, detail: `考核语境中出现框架之外的百分比 ${found.map((w) => w + '%').join('、')}（提示级；框架权重：${weights.join('/')}）`, fixable: false });
   }
   // 2026-08-22 三期：课程级事实已确认但考核框架为空时，产物里却出现"考核/评价 + 百分比" → 提示（10 节课件 9 套权重的根因）
-  if (facts && facts.confirmed && !weights.size) {
+  const _hasFrameworkWeights = comps.some((c) => c.weight !== '' && c.weight != null && String(c.weight) !== 'null' && String(c.weight) !== 'undefined');
+  if (facts && facts.confirmed && !_hasFrameworkWeights) {
     // 2026-08-25 F15③：改"全文 AND"为 60 字窗口共现——32节"30/50/20选品配比"与
     //   千字外的"考核维度"被凑成"写了考核权重"的误报实证；且窗口内出现
     //   "以(老师)?课堂公布为准"免责句（本规则自己建议的改法）即放行

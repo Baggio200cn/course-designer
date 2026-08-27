@@ -39,8 +39,11 @@ function factsIssues(artifact, notebook) {
     const text = kg.flatText(p);
     const pcts = [...new Set([...text.matchAll(/(\d{1,3})\s*%/g)].map((m) => m[1]))].filter((w) => Number(w) < 100 && Number(w) >= 5);
     if (weights.size) {
-      const bad = pcts.filter((w) => !weights.has(w));
-      if (bad.length) out.push({ pageNumber: Number(p.pageNumber), kind: 'assessment', found: bad, detail: `P${p.pageNumber} 出现框架外百分比 ${bad.map((w) => w + '%').join('、')}（框架：${comps.map((c) => `${c.name} ${c.weight}%`).join('、')}）` });
+      // F56：改走 course-facts.service 唯一实现（考核语境窗口+criteria 算框架内+免责句放行）
+      //   ——与 batch-review INV8-assessment 同口径。旧口径把内容数据"RAG失败73%"当考核权重
+      //   喂给 AI 修，AI 修了就是破坏内容。
+      const bad = cf.outOfFrameworkPcts(text, facts) || [];
+      if (bad.length) out.push({ pageNumber: Number(p.pageNumber), kind: 'assessment', found: bad, detail: `P${p.pageNumber} 考核语境中出现框架外百分比 ${bad.map((w) => w + '%').join('、')}（框架：${comps.map((c) => `${c.name} ${c.weight}%`).join('、')}）` });
     } else if (facts.confirmed && pcts.length && /考核|评价|成绩|占比|权重/.test(text)) {
       out.push({ pageNumber: Number(p.pageNumber), kind: 'assessment-unset', found: pcts, detail: `P${p.pageNumber} 写了考核百分比 ${pcts.map((w) => w + '%').join('、')}，但课程级事实尚未确定考核权重` });
     }

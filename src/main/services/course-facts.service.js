@@ -157,7 +157,37 @@ function percentsIn(text) {
     .filter((w) => Number(w) < 100 && Number(w) >= 5);
 }
 
+/**
+ * outOfFrameworkPcts — 考核语境内的"框架外百分比"（F56 · 2026-08-27 唯一实现，
+ * batch-review INV8-assessment 与 ppt-coverage-fix factsIssues 同口径调用）。
+ *
+ * 老师实测误报：课件内容数据"RAG 失败 73% 源于检索"被当成考核权重报"框架外 73%"，
+ * AI 补漏被要求修它、改了就是破坏内容——第一遍不敢动。旧口径＝全文任意百分比。
+ * 新口径三条：
+ *   ① 只统计「考核/评价/成绩/占比/权重」±60 字窗口内的百分比（内容数据不进）；
+ *   ② 框架权重 + 各项 criteria 里写明的细分百分比（如"出勤10%"）都算框架内；
+ *   ③ 窗口含"以(老师)?课堂公布为准"免责句 → 放行。
+ * 框架未定权重时返回 null（那是 assessment-unset 分支的事，不归本函数）。
+ */
+function outOfFrameworkPcts(text, facts) {
+  const comps = facts?.assessment?.components || [];
+  const inFrame = new Set(comps.map((c) => String(c.weight)).filter((w) => w && w !== 'null' && w !== 'undefined'));
+  if (!inFrame.size) return null;
+  for (const c of comps) {
+    for (const m of String(c.criteria || '').matchAll(/(\d{1,3})\s*%/g)) inFrame.add(m[1]);
+  }
+  const s = String(text || '');
+  const found = [];
+  for (const m of s.matchAll(/(\d{1,3})\s*%/g)) {
+    const w = m[1];
+    if (inFrame.has(w) || Number(w) >= 100 || Number(w) < 5) continue;
+    const win = s.slice(Math.max(0, m.index - 60), m.index + 60);
+    if (isAssessmentContext(win) && !/以(老师)?课堂公布为准/.test(win)) found.push(w);
+  }
+  return [...new Set(found)];
+}
+
 module.exports = {
   parseScheduleMaterial, partsFromRows, buildCourseFactsDraft, courseFactsText,
-  KNOWN_PLATFORMS, conflictingPlatforms, isAssessmentContext, percentsIn,
+  KNOWN_PLATFORMS, conflictingPlatforms, isAssessmentContext, percentsIn, outOfFrameworkPcts,
 };
