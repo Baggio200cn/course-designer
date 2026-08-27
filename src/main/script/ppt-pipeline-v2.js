@@ -1283,6 +1283,8 @@ function selfCheck() {
 module.exports = {
   generatePptPlanV2,
   generateOutline,
+  generateVisualStoryboard,   // F59：存量课件"仅重排意象"复用（唯一实现）
+  pickMetaphorLibrary,
   // 2026-05-16 v4.1.4 Phase 2 暴露给 export / 前端 / verify
   inferMainAccentColor,
   defaultLayoutTypeFor,

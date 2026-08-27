@@ -2126,6 +2126,23 @@ const fakeDb = {
           const pipe58 = read('src/main/script/ppt-pipeline-v2.js');
           ok(pipe58.includes('function pickMetaphorLibrary') && pipe58.includes('courseContext.industryScenarios'),
           'F58：pickMetaphorLibrary 按 课程名+主题+行业场景+岗位+工具 匹配领域节，通用节恒注入');
+          // 行为级：AI 课命中软件节、服装课命中服装节、通用节恒在、不误伤他域
+          const pk = require('../src/main/script/ppt-pipeline-v2').pickMetaphorLibrary;
+          const ai = pk('AI Engineering 大模型 智能体 开发');
+          const fz = pk('服装产品传播 陈列 新媒体');
+          ok(ai.includes('软件工程') && ai.includes('通用工程与思维') && !ai.includes('服装与传播'),
+          'F58行为：AI 课注入=通用+软件节，不带服装节');
+          ok(fz.includes('服装与传播') && fz.includes('通用工程与思维') && !fz.includes('软件工程'),
+          'F58行为：服装课注入=通用+服装节，不带软件节');
+        }
+        // ── F59（老师「第1节提示词没有任何变化」——存量课件仅重排意象）────────────
+        {
+          const ph59 = read('src/main/ipc/v2/ppt.handlers.js');
+          ok(ph59.includes("'v2:pptStoryboardPrompts'") && ph59.includes('不落库') && ph59.includes('generateVisualStoryboard'),
+          'F59：存量课件按节跑叙事板只返回新提示词不落库（落库走预检保存，老师过目才定）');
+          ok(read('src/preload/index.js').includes('pptStoryboardPromptsV2')
+            && read('src/renderer/src/v2/V2App.jsx').includes('AI 重排意象（仅提示词）'),
+          'F59：预检面板「🎬 AI 重排意象」按钮——结果回填面板可改，保存并生成才生效');
         }
         // ── F46（老师：回备课空间找不到改标签的地方——指路要指到按钮）───────────
         {

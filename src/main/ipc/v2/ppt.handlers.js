@@ -236,6 +236,61 @@ function register(ipcMain, getDeps) {
     }
   });
 
+  /**
+   * F59（2026-08-27 老师「第1节提示词没有任何变化」）：存量课件"仅重排意象"。
+   * 叙事板只作用于新生成的页——老课件的 imagePrompt 是上线前存的旧词，重做本节又会
+   * 推倒文字。本端点：按节取现有页面清单 → 跑叙事板（吃隐喻库，唯一实现复用）→
+   * 只返回 {pageId: 新提示词}，**不落库**——落库由预检面板「保存」按钮走原路径，
+   * 老师先过目再定（H10 精神：不代确认）。
+   */
+  ipcMain.handle('v2:pptStoryboardPrompts', async (event, payload = {}) => {
+    try {
+      const { db } = getDeps();
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      const lessons = [...new Set((Array.isArray(payload.lessons) ? payload.lessons : []).map(Number).filter(Boolean))];
+      if (!notebookId || !lessons.length) return { success: false, error: '缺 notebookId / lessons' };
+      const notebook = db.getNotebookById(notebookId);
+      if (!notebook) return { success: false, error: 'Notebook not found' };
+      const aiClient = createAiClient(payload);
+      if (!aiClient) return { success: false, error: '未配置 AI 客户端' };
+      const { generateVisualStoryboard } = require('../../script/ppt-pipeline-v2');
+      const kgSvc = require('../../services/knowledge-graph.service');
+      const arts = db.listArtifacts({ notebookId }) || [];
+      const byLesson = kgSvc.latestByLesson(arts, 'ppt_outline');
+      const courseContext = {
+        industryScenarios: notebook.industryScenarios || '', jobTargets: notebook.jobTargets || '',
+        softwareTools: notebook.softwareTools || '',
+      };
+      const prompts = {};
+      let boardPages = 0;
+      for (const ln of lessons) {
+        const artifact = byLesson.get(ln);
+        const pages = Array.isArray(artifact?.content?.pptPages) ? artifact.content.pptPages
+          : Array.isArray(artifact?.content?.pages) ? artifact.content.pages : [];
+        const imgPages = pages.filter((p) => p && p.needImage);
+        if (!imgPages.length) continue;
+        const board = await generateVisualStoryboard({
+          aiClient,
+          pages: imgPages.map((p) => ({ pageNumber: p.pageNumber, pageType: p.pageType, title: p.title })),
+          courseName: notebook.name || '课程',
+          lessonTopic: String(artifact?.content?.lessonContext?.topic || artifact?.metadata?.topic || ''),
+          courseContext,
+        });
+        if (!board) continue;
+        for (const p of imgPages) {
+          const b = board.get(Number(p.pageNumber));
+          if (b && b.visual && !/代码渲染页/.test(b.visual)) { prompts[p.id] = b.visual; boardPages++; }
+        }
+      }
+      if (!boardPages) return { success: false, error: '叙事板没有产出可用意象（AI 返回空或全部为代码渲染页）——请重试' };
+      return { success: true, data: { prompts, count: boardPages } };
+    } catch (e) {
+      console.error('[v2:pptStoryboardPrompts] 异常：', e);
+      return { success: false, error: e.message };
+    }
+  });
+
   ipcMain.handle('v2:generatePptPlan', async (event, payload = {}) => {
     const { db } = getDeps();
     try {

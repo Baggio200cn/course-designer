@@ -5009,7 +5009,31 @@ export default function V2App() {
         <div style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'rgba(15,23,42,.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
           <div style={{ width: 'min(860px, 94vw)', maxHeight: '86vh', display: 'flex', flexDirection: 'column', background: '#fff', borderRadius: 12, boxShadow: '0 20px 60px rgba(0,0,0,.3)' }}>
             <div style={{ padding: '14px 18px', borderBottom: '1px solid #E2E8F0' }}>
-              <div style={{ fontSize: 15, fontWeight: 700, color: '#0F172A' }}>📝 配图提示词预检（{imagePromptPreview.items.length} 页）</div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <div style={{ fontSize: 15, fontWeight: 700, color: '#0F172A', flex: 1 }}>📝 配图提示词预检（{imagePromptPreview.items.length} 页）</div>
+                {/* F59：存量课件的提示词是叙事板上线前的旧词——一键让 AI 按隐喻库重排意象，
+                    只改提示词不动文字内容；结果先进面板给老师过目，保存才落库 */}
+                <button className="v2-btn v2-btn-xs" disabled={!!imagePromptPreview._regen}
+                  title="让 AI 为这批页按隐喻手法库重新设计意象（每页一个不同隐喻，整批查重）——只改提示词，不动课件文字"
+                  onClick={async () => {
+                    setImagePromptPreview((prev) => ({ ...prev, _regen: true }));
+                    try {
+                      const lns = [...new Set(imagePromptPreview.items.map((x) => x.lessonNumber).filter(Boolean))];
+                      const r = await api.pptStoryboardPromptsV2({ notebookId: selectedNotebookId, lessons: lns });
+                      if (!r?.success) { window.alert(`重排失败：${r?.error || '未知'}`); return; }
+                      const map = r.data.prompts || {};
+                      setImagePromptPreview((prev) => prev ? ({
+                        ...prev,
+                        items: prev.items.map((x) => (map[x.id] ? { ...x, prompt: map[x.id] } : x)),
+                      }) : prev);
+                      setAssistantStatus(`🎬 已重排 ${r.data.count} 页意象（每页一个隐喻，整批查重）——过目/修改后点「保存并开始生成」`);
+                    } finally {
+                      setImagePromptPreview((prev) => prev ? ({ ...prev, _regen: false }) : prev);
+                    }
+                  }}>
+                  {imagePromptPreview._regen ? '⏳ AI 重排中（约 20-40 秒）…' : '🎬 AI 重排意象（仅提示词）'}
+                </button>
+              </div>
               <div style={{ fontSize: 12, color: '#64748B', marginTop: 4, lineHeight: 1.7 }}>
                 下面是每页要发给绘图 AI 的<b>场景描述</b>，可直接修改——写清"画什么、什么氛围"，与本页内容强相关的描述出图相关性最好。
                 风格（配图风格参考/模板）与安全约束（零文字/人物规则）会在生成时自动附加，无需在这里写。
