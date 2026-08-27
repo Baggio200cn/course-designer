@@ -285,6 +285,26 @@ async function handle(req, res) {
         });
         return;
       }
+      // F63（2026-08-27 老师 ssh root 被拒）：系统巡检端点——磁盘/数据占用/Caddy 超时配置
+      //   一次读出，管理员经 Web 查询，不再依赖 ssh（本项目 ssh 常年不可用的既定约束）。
+      if (p === '/api/admin/sysinfo') {
+        const run = (cmd, args) => new Promise((resolve) => {
+          execOut(cmd, args, (err, out, errOut) => resolve(err && !out ? 'ERR: ' + String(errOut || err.message).slice(0, 200) : String(out || '').trim()));
+        });
+        (async () => {
+          const info = {};
+          info.disk = await run('df', ['-h', '/']);
+          info.dataSize = await run('du', ['-sh', ctx.DATA_ROOT]);
+          info.uptime = await run('uptime', []);
+          try {
+            info.caddyTimeouts = fs.readFileSync('/etc/caddy/Caddyfile', 'utf8').split('\n')
+              .map((l, i) => [i + 1, l]).filter(([, l]) => /timeout/i.test(l)).map(([n, l]) => `${n}: ${l.trim()}`);
+            if (!info.caddyTimeouts.length) info.caddyTimeouts = ['（Caddyfile 中无 timeout 配置——超时用 Caddy 默认值）'];
+          } catch (e) { info.caddyTimeouts = ['读取 Caddyfile 失败：' + e.message]; }
+          json(res, 200, info);
+        })();
+        return;
+      }
       // 2026-08-26 F32：邀请码管理——列出（含各账号用量/剩余额度）与创建
       if (p === '/api/admin/invites') {
         // F32b：显示走 quotaView——管理员（YK-BAGGIO）是"不限额"，此前直接显示配置里的
