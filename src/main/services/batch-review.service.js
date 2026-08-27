@@ -222,7 +222,14 @@ function reviewLectureLesson(artifact, { scheduleRow, notebook, allArtifacts } =
     // ── 数字锚点（金额/百分比/周天数须有据）──
     try {
       const mats = Array.isArray(notebook?.courseMaterials) ? notebook.courseMaterials : [];
-      const anchor = mats.map((m) => String(m.text || '')).join('\n') + JSON.stringify(meta);
+      // F70（2026-08-27 老师验收实测）：锚点必须含**课程级事实**。F67 放行讲稿引用
+      //   事实块权重后，质检层锚点仍只有"素材+设计"，把老师亲手填的 50/30/20 一并
+      //   报成"疑似无据数字"——正确数据被标红＝噪音，老师会开始无视这条提示。
+      //   （F15/F22 元教训第 N 次应验：生成层放行了什么，质检层就得认什么。）
+      const factsAnchor = (() => {
+        try { return JSON.stringify(notebook?.courseFacts || {}); } catch (_) { return ''; }
+      })();
+      const anchor = mats.map((m) => String(m.text || '')).join('\n') + JSON.stringify(meta) + factsAnchor;
       if (anchor.length > 50) {
         const un = q.unanchoredRiskNumbers(script, anchor);
         if (un.length) {

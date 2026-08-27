@@ -2183,6 +2183,24 @@ const fakeDb = {
           ok(!noMat.some((x) => x.inv === 'CIT4'),
           'F69行为：素材池为空时不查覆盖率（无素材可用不算讲稿的错）');
         }
+        // ── F70（老师验收实测：质检把课程级事实的权重误报成无据数字）────────────
+        {
+          const q70 = require('../src/main/v2/quality');
+          const script70 = '本课过程性考核占 50%，结果性考核 30%，平时表现 20%。准确率低于 92% 要回退。';
+          const mat70 = '教材正文若干，与百分比无关的内容。'.repeat(20);
+          const facts70 = { confirmed: true, assessment: { components: [
+            { name: '过程性考核', weight: 50, criteria: '' }, { name: '结果性考核', weight: 30, criteria: '' },
+            { name: '平时表现', weight: 20, criteria: '' }] } };
+          const withoutFacts = q70.unanchoredRiskNumbers(script70, mat70);
+          const withFacts = q70.unanchoredRiskNumbers(script70, mat70 + JSON.stringify(facts70));
+          ok(withoutFacts.some((x) => /50/.test(x)) && !withFacts.some((x) => /^50%/.test(x)),
+          'F70行为：课程级事实进锚点后，事实里的 50% 不再被误报为无据数字');
+          ok(withFacts.some((x) => /92/.test(x)),
+          'F70行为：真正编造的 92% 仍然照报（没把闸门整个放开）');
+          ok(read('src/main/services/batch-review.service.js').includes('factsAnchor')
+            && read('src/main/services/batch-review.service.js').includes('生成层放行了什么，质检层就得认什么'),
+          'F70：质检锚点含 courseFacts（F15/F22 元教训——生成层与质检层同口径）');
+        }
         // ── F66（老师拍板降本：配图候选 3→1，省 67% AI 成本）──────────────────────
         {
           const rt66 = read('src/main/v2/runtime.js');
