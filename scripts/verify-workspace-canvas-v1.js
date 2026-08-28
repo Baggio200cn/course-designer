@@ -2183,6 +2183,24 @@ const fakeDb = {
           ok(!noMat.some((x) => x.inv === 'CIT4'),
           'F69行为：素材池为空时不查覆盖率（无素材可用不算讲稿的错）');
         }
+        // ── F73（F71/F72 两轮 prompt 实验证伪后转代码层：无据阈值确定性清洗）──────
+        {
+          const san = require('../src/main/services/lecture-threshold-sanitizer.service');
+          const mats73 = [{ text: '教材提到达标线为 80% 以上。' }];
+          const facts73 = { assessment: { components: [{ name: '过程性', weight: 50, criteria: '出勤10%' }] } };
+          const r73 = san.sanitizeUnanchoredThresholds(
+            '准确率低于92%要回退；达标率达到80%即可；过程性考核占50%。',
+            { materials: mats73, courseFacts: facts73 });
+          ok(/低于设定阈值/.test(r73.text) && !/92\s*%/.test(r73.text),
+          'F73行为：无据阈值 92% 被替换为"设定阈值"（prompt 两轮压不住，代码层兜底）');
+          ok(/达到80\s*%/.test(r73.text) && /占50\s*%/.test(r73.text),
+          'F73行为：素材有据(80%)与事实块有据(50%)的数字一律不动');
+          ok(r73.changes.length === 1 && /92% → /.test(r73.changes[0]),
+          'F73行为：改动留痕可追溯（不静默改老师的稿子）');
+          const lh73 = read('src/main/ipc/v2/lesson.handlers.js');
+          ok((lh73.match(/sanitizeUnanchoredThresholds/g) || []).length >= 2,
+          'F73：draft 与 formal 两处生成点都接了清洗（同口径唯一实现）');
+        }
         // ── F70（老师验收实测：质检把课程级事实的权重误报成无据数字）────────────
         {
           const q70 = require('../src/main/v2/quality');

@@ -870,6 +870,19 @@ function register(ipcMain, getDeps) {
         return { success: false, error: 'AI 返回的讲稿过短，请检查 PPT 骨架 + 辅助素材是否完整' };
       }
 
+      // F73：draft 侧同样清洗（唯一实现，与 formal 同口径——避免草稿带着编造数字进精修）
+      try {
+        const sanitizer = require('../../services/lecture-threshold-sanitizer.service');
+        const r = sanitizer.sanitizeUnanchoredThresholds(draftScript, {
+          materials: Array.isArray(notebook?.courseMaterials) ? notebook.courseMaterials : [],
+          courseFacts: notebook?.courseFacts || null,
+        });
+        if (r.changes.length) {
+          console.log(`[v2:lessonGenerateDraft] 无据阈值清洗 ${r.changes.length} 处：${r.changes.slice(0, 4).join('；')}`);
+          draftScript = r.text;
+        }
+      } catch (e) { console.warn('[v2:lessonGenerateDraft] 阈值清洗失败（不阻断）：' + e.message); }
+
       return {
         success: true,
         data: {
@@ -1038,6 +1051,20 @@ function register(ipcMain, getDeps) {
           console.warn(`[v2:lessonGenerateFormal] reviewAndRevise 失败（不阻断）：${e.message}`);
         }
       }
+
+      // F73（2026-08-27）：无据阈值确定性清洗。F71/F72 两轮 prompt 实验都压不住
+      //   "准确率低于 92% 就回退"（老师三次实测该数字均在）→ 转代码层，零 AI 成本。
+      try {
+        const sanitizer = require('../../services/lecture-threshold-sanitizer.service');
+        const r = sanitizer.sanitizeUnanchoredThresholds(finalScript, {
+          materials: Array.isArray(notebook?.courseMaterials) ? notebook.courseMaterials : [],
+          courseFacts: notebook?.courseFacts || null,
+        });
+        if (r.changes.length) {
+          console.log(`[v2:lessonGenerateFormal] 无据阈值清洗 ${r.changes.length} 处：${r.changes.slice(0, 4).join('；')}`);
+          finalScript = r.text;
+        }
+      } catch (e) { console.warn('[v2:lessonGenerateFormal] 阈值清洗失败（不阻断）：' + e.message); }
 
       return {
         success: true,
