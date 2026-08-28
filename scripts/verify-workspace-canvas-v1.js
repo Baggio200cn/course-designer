@@ -2209,6 +2209,22 @@ const fakeDb = {
           ok((lh73.match(/sanitizeUnanchoredThresholds/g) || []).length >= 2,
           'F73：draft 与 formal 两处生成点都接了清洗（同口径唯一实现）');
         }
+        // ── F80（老师拍板：权重错位一键 AI 去重 + CIT5 纳入可修）────────────────────
+        {
+          const af80 = require('../src/main/services/lecture-autofix.service');
+          ok(af80.isFixable('INV8-weight-dup') && af80.isFixable('CIT5'),
+          'F80：权重错位与不可溯源引用纳入 AI 可修（此前都标"需老师定"）');
+          const ins80 = af80.buildFixInstruction({ code: 'INV8-weight-dup', detail: '20% 同时用于「课堂表现」「课后作业」' }, { hours: 2 });
+          ok(/只保留[^。]*课程级事实/.test(ins80) && /删掉自编的那套/.test(ins80),
+          'F80：修复指令明确"保留课程级引用那套、删自编那套"（不让 AI 自己挑）');
+          ok(/严禁新增或改动任何权重数值/.test(ins80),
+          'F80：指令带护栏——只删重复表述，不许动权重数字（防越修越乱）');
+          const ins5 = af80.buildFixInstruction({ code: 'CIT5', detail: '「PPT数据点」' }, { hours: 2 });
+          ok(/直接删掉该引用标记、保留正文/.test(ins5),
+          'F80：CIT5 修复指令＝对不上就删标记保正文（与 CIT1-3 同口径）');
+          ok(af80.needsTeacher('topic-mismatch'),
+          'F80：内容取向类（主题与进度表不一致）仍归老师定夺，不越权');
+        }
         // ── F79（批量核查发现质检自身误报：引用格式变体全被误判）──────────────────
         {
           const o79 = require('../src/main/v2/ontology');
