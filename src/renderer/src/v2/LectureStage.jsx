@@ -663,15 +663,19 @@ export default function LectureStage({
       //   直接弹"生成异常"会让老师重复点击——每点一次就多烧一次 3-9 分钟的算力。
       //   这里改为按错误类型给不同话术：网络类错误提示"稿子可能已生成，先刷新看看"。
       const msg = String(e && e.message || '');
-      const looksNetwork = /Failed to fetch|fetch failed|NetworkError|timeout|超时|ECONNRESET|aborted/i.test(msg);
+      // F81b（2026-08-29 老师实测）：`Unexpected end of JSON input` 也是断连的表现
+      //   （响应被网关截断，JSON 解析不完整），此前不在识别范围 → 走了"💥生成异常"分支，
+      //   老师以为白跑了。归入同一类，并按 F81 服务端保底落库改写提示。
+      const looksNetwork = /Failed to fetch|fetch failed|NetworkError|timeout|超时|ECONNRESET|aborted|Unexpected end of JSON|JSON input|Unexpected token/i.test(msg);
       if (looksNetwork) {
         window.alert(
           `⚠ 连接中断：${msg}\n\n`
-          + '这通常不代表生成失败——AI 出稿常要 2-3 分钟，浏览器可能先断开了，服务器多半还在写。\n\n'
-          + '请先【等 1-2 分钟后刷新页面】看讲稿是否已经出来；确认没有再重新生成。\n'
+          + '这几乎不代表生成失败——AI 出稿要 2-3 分钟，浏览器/网关常先断开，服务器还在写。\n\n'
+          + '✅ 好消息：服务端生成成功后会**自动保存**，稿子不会丢。\n'
+          + '请【刷新页面】查看讲稿是否已经出来；确认没有再重新生成。\n'
           + '（直接重点生成会重复消耗算力）'
         );
-        setAssistantStatus('⚠ 连接中断，但服务器可能仍在生成——请稍后刷新页面确认，不要立刻重试');
+        setAssistantStatus('⚠ 连接中断，但服务端会自动保存生成结果——请刷新页面确认，不要立刻重试');
       } else {
         window.alert(`💥 生成异常：${msg}\n\n查看 DevTools 控制台（F12）获取完整堆栈`);
         setAssistantStatus(`💥 异常：${msg}`);

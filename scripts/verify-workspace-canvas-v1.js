@@ -2209,6 +2209,21 @@ const fakeDb = {
           ok((lh73.match(/sanitizeUnanchoredThresholds/g) || []).length >= 2,
           'F73：draft 与 formal 两处生成点都接了清洗（同口径唯一实现）');
         }
+        // ── F81（老师实测断连丢稿：服务端保底落库 + 断连识别补全）────────────────────
+        {
+          const lh81 = read('src/main/ipc/v2/lesson.handlers.js');
+          ok(lh81.includes('服务端保底落库') && /source: 'v2:lessonGenerateDraft\(autosave\)'/.test(lh81),
+          'F81：讲稿生成成功即服务端落库（此前只靠前端收到响应后保存，断连＝白烧一次调用）');
+          ok(/lessonId: savedLessonId \|\| undefined/.test(lh81),
+          'F81：回传 lessonId，前端后续保存走幂等更新而非新建（防重复产物）');
+          ok(/if \(savedLessonId && typeof db\.updateArtifact === 'function'\)[\s\S]{0,400}db\.createArtifact/.test(lh81),
+          'F81：有 lessonId 更新、无则新建——两条路都保底');
+          const ls81 = read('src/renderer/src/v2/LectureStage.jsx');
+          ok(/Unexpected end of JSON\|JSON input\|Unexpected token/.test(ls81),
+          'F81b：JSON 截断类错误归入"断连"（老师实测这类此前走了"生成异常"分支）');
+          ok(ls81.includes('服务端生成成功后会**自动保存**'),
+          'F81b：断连提示告诉老师稿子不会丢、刷新即可见（而非"可能还在写"的模糊说法）');
+        }
         // ── F80（老师拍板：权重错位一键 AI 去重 + CIT5 纳入可修）────────────────────
         {
           const af80 = require('../src/main/services/lecture-autofix.service');
@@ -2256,8 +2271,10 @@ const fakeDb = {
           ok(ru78.includes('讲稿出稿实测常态就要 127-173s'),
           'F78：超时值改动附 trace 实证依据（不是拍脑袋调参）');
           const ls78 = read('src/renderer/src/v2/LectureStage.jsx');
-          ok(ls78.includes('looksNetwork') && ls78.includes('服务器多半还在写'),
-          'F78：网络类中断改为"稍后刷新确认"话术，不再诱导老师立刻重试（每次重试烧 3-9 分钟算力）');
+          // F81b 起话术升级：服务端已保底落库，从"多半还在写"改为"会自动保存·刷新即可见"
+          ok(ls78.includes('looksNetwork') && ls78.includes('服务器还在写')
+            && ls78.includes('不要立刻重试'),
+          'F78：网络类中断改为"刷新确认"话术，不再诱导老师立刻重试（每次重试烧 3-9 分钟算力）');
           ok(/Failed to fetch\|fetch failed\|NetworkError\|timeout\|超时\|ECONNRESET\|aborted/.test(ls78),
           'F78：网络错误识别覆盖 Failed to fetch / 超时 / 连接重置等常见形态');
         }

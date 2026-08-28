@@ -883,10 +883,45 @@ function register(ipcMain, getDeps) {
         }
       } catch (e) { console.warn('[v2:lessonGenerateDraft] 阈值清洗失败（不阻断）：' + e.message); }
 
+      // F81（2026-08-29 老师实测「Unexpected end of JSON input」）：**服务端保底落库**。
+      //   此前讲稿只在前端收到响应后由 autoSaveDraft 落库——生成要 130-180 秒，
+      //   长请求常被网关掐断（前端报 Failed to fetch / JSON 截断），服务端明明生成成功
+      //   （trace 实证 168s、7321 字）稿子却因为前端没收到而**彻底丢失**，白烧一次调用。
+      //   现在：生成成功即写库（有 lessonId 就更新、没有就新建），前端那次保存变成幂等覆盖。
+      let savedLessonId = Number(payload.lessonId) || 0;
+      try {
+        const draftText = String(draftScript).trim();
+        const meta = {
+          lessonNumber: Number(lessonMeta.lessonNumber) || 1,
+          topic: String(lessonMeta.topic || ''),
+          chapter: String(lessonMeta.chapter || ''),
+          theoryHours: Number(lessonMeta.theoryHours) || 0,
+          practiceHours: Number(lessonMeta.practiceHours) || 0,
+          weekRange: String(lessonMeta.weekRange || ''),
+          phase: 'phase-9',
+          source: 'v2:lessonGenerateDraft(autosave)',
+        };
+        const title = `第 ${meta.lessonNumber} 节·${meta.topic || '未命名'}（${meta.theoryHours + meta.practiceHours}学时）`;
+        if (savedLessonId && typeof db.updateArtifact === 'function') {
+          const cur = db.listArtifacts({ notebookId }).find((a) => Number(a.id) === savedLessonId);
+          const content = { ...(cur?.content || {}), draftScript: draftText, finalScript: draftText };
+          db.updateArtifact(savedLessonId, { content, metadata: meta, status: 'draft', title });
+        } else if (typeof db.createArtifact === 'function') {
+          const created = db.createArtifact({
+            notebookId, type: 'lecture_final', stage: 'lecture', title,
+            content: { draftScript: draftText, finalScript: draftText, referenceMaterials },
+            confirmed: false, status: 'draft', metadata: meta,
+          });
+          savedLessonId = created?.id || 0;
+        }
+        if (savedLessonId) console.log(`[v2:lessonGenerateDraft] 服务端保底落库 lesson #${savedLessonId}（${draftText.length} 字）——前端断连也不丢`);
+      } catch (e) { console.warn('[v2:lessonGenerateDraft] 保底落库失败（不阻断返回）：' + e.message); }
+
       return {
         success: true,
         data: {
           draftScript: String(draftScript).trim(),
+          lessonId: savedLessonId || undefined,   // F81：回传 id，前端据此走幂等更新而非新建
           lessonMeta,
           // D6.1：返回元数据供 UI 显示
           pptPageCount: pptOutline?.pages?.length || 0,
