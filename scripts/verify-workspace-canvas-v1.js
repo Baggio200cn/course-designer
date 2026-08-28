@@ -1722,6 +1722,20 @@ const fakeDb = {
           ok(va20.includes('自动确认会让批量跑完直接架空老师复核'),
           'F20：撤销原因留档在代码注释（防止后人当作漏写又加回去）');
         }
+        // ── F85（2026-08-29 老师追问"作业次数只安排第3/4节，溯源在哪"）──────
+        // 查证：老师素材里没有结构表，homework 0/0/1/1 是 AI 按 prompt 规则自判的。
+        // 但界面既不弹"零素材"橙警告（有2份素材），也不弹"已按你的表填入"绿战报
+        // （没找到结构表）——中间态全静默，老师无从知道这列没依据。
+        {
+          const ss85 = read('src/renderer/src/v2/ScheduleStage.jsx');
+          ok(ss85.includes('!scheduleState?.noMaterials') && ss85.includes('!scheduleState.materialTableApplied.used'),
+          'F85：有素材但无结构表这一中间态有专门提示（不再两头不占地静默）');
+          ok(/没有.{0,6}《课程结构明细表》/.test(ss85) && ss85.includes('作业次数'),
+          'F85：提示点名「作业次数」这一列没有逐行依据（老师正是被这个数字困住）');
+          // 三态互斥：零素材时不应同时弹中间态提示
+          ok(ss85.indexOf('scheduleState?.noMaterials ?') < ss85.indexOf('!scheduleState?.noMaterials'),
+          'F85：零素材橙警告仍在且排在中间态提示之前（两者靠 ! 取反互斥）');
+        }
         // ── F84（2026-08-29 老师「课后作业只有2份，其他项目也变成2份」）──────
         // 核实后不是算错：选中第3/4节，每节一份类=2，而这两节恰好各有1次作业也=2。
         // 真问题是两种算法的数字撞车时看不出来源——把算式写出来。

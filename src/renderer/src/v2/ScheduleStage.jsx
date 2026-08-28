@@ -731,6 +731,27 @@ export default function ScheduleStage({
           </div>
         ) : null}
 
+        {/* ── F85（2026-08-29 老师问"作业次数只安排第3/4节，溯源在哪"）──────────────
+            此前只有两种提示：素材池全空弹橙警告，找到结构表弹绿战报。
+            "有素材但素材里没有结构表"这一格两头不占，界面全静默——老师看到
+            homework 0/0/1/1 会以为是从自己文件读出来的，实际是 AI 按
+            prompts/schedule.md「实训周作业1次、纯讲授周0次」自己判的。
+            静默中间态与零素材同样伤人，必须同样大声。 */}
+        {(!scheduleState?.noMaterials && scheduleState?.materialTableApplied && !scheduleState.materialTableApplied.used) ? (
+          <div className="v2-panel" style={{ background: '#FEFCE8', border: '2px solid #CA8A04' }}>
+            <div className="v2-panel-head">
+              <h3 style={{ color: '#A16207' }}>⚠ 你的素材里没有《课程结构明细表》，这几列是 AI 判的</h3>
+              <span className="v2-hint">
+                系统读了你上传的素材，但没有在里面找到带「作业次数」「授课方式」列的结构表，
+                因此 <strong>授课方式</strong> 与 <strong>作业次数</strong> 两列没有逐行依据——
+                是 AI 按职教规范（实训周作业 1 次、纯讲授周 0 次）推断的，不是你的文件里写的。
+                下方表格这两列都可以直接改；若你手上有结构表，上传到「⓪ 课程资料」后重新生成，
+                系统会按你的表逐行填入并给出绿色对账战报。
+              </span>
+            </div>
+          </div>
+        ) : null}
+
         {/* 2026-08-06：确定性覆盖战报——让老师看见"哪几列是照你的表填的，不是 AI 编的" */}
         {scheduleState?.materialTableApplied?.used ? (
           <div className="v2-panel" style={{ background: '#ecfdf5', border: '1px solid #10b981' }}>
