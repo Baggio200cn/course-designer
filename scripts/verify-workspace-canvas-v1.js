@@ -2209,6 +2209,19 @@ const fakeDb = {
           ok((lh73.match(/sanitizeUnanchoredThresholds/g) || []).length >= 2,
           'F73：draft 与 formal 两处生成点都接了清洗（同口径唯一实现）');
         }
+        // ── F77（老师：讲稿页两个生成按钮合一 + 分区编号跳号）──────────────────────
+        {
+          const ls77 = read('src/renderer/src/v2/LectureStage.jsx');
+          ok(ls77.includes('const onGenerateWithReview = async ()') && /const ok = await onGenerateDraft\(\)[\s\S]{0,120}await onGenerateFormal\(\)/.test(ls77),
+          'F77：出稿与 9 维度质检串联成一个按钮（出稿失败不拿空稿去质检）');
+          ok(ls77.includes('生成讲稿（含 9 维度质检）') && !ls77.includes('走 9 维度质检（基于当前正式稿）'),
+          'F77：主按钮改名并入质检；折叠区降级为"只重跑质检"（省一次出稿调用）');
+          const nums = [...ls77.matchAll(/<h3>([③④⑤⑥⑦⑧⑨])/g)].map((m) => m[1]);
+          ok(JSON.stringify(nums) === JSON.stringify(['③', '④', '⑤', '⑥', '⑦']),
+          `F77：分区编号连贯无跳号（当前 ${nums.join('')}；此前 ③④⑤⑦⑧ 缺⑥）`);
+          ok(!/⑧\s*点「确认本节讲稿」|在⑦导入手写稿/.test(ls77),
+          'F77：文案里对旧编号的引用同步更新（不留"去⑧点确认"这类失效指路）');
+        }
         // ── F75（CIT5 不可溯源引用——严格正则让不规范引用从质检视野隐身）────────────
         {
           const o75 = require('../src/main/v2/ontology');

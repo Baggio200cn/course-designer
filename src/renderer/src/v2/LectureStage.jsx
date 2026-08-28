@@ -650,14 +650,16 @@ export default function LectureStage({
       // D8：立即静默保存
       const saveRes = await autoSaveDraft(nextForm, 'AI 生成讲稿');
       if (saveRes?.success) {
-        setAssistantStatus(`✅ 讲稿已生成${filterMsg}${tkrMsg}（${draftScript.length} 字）· 已自动保存为草稿（lesson #${saveRes.data?.lessonId || currentLessonId}）。可点「AI 改稿」按钮修改，或在 ⑧ 点「确认本节讲稿」定稿。`);
+        setAssistantStatus(`✅ 讲稿已生成${filterMsg}${tkrMsg}（${draftScript.length} 字）· 已自动保存为草稿（lesson #${saveRes.data?.lessonId || currentLessonId}）。可点「AI 改稿」按钮修改，或在 ⑦ 点「确认本节讲稿」定稿。`);
       } else {
-        setAssistantStatus(`✅ 讲稿已生成${filterMsg}${tkrMsg}（${draftScript.length} 字）· ⚠ 自动保存失败：${saveRes?.error || '未知'}——请先复制正文备份，再在⑧点「确认本节讲稿」重试保存`);
+        setAssistantStatus(`✅ 讲稿已生成${filterMsg}${tkrMsg}（${draftScript.length} 字）· ⚠ 自动保存失败：${saveRes?.error || '未知'}——请先复制正文备份，再在⑦点「确认本节讲稿」重试保存`);
       }
+      return true;   // F77：串联质检据此判断出稿是否成功
     } catch (e) {
       console.error('[onGenerateDraft] 异常:', e);
       window.alert(`💥 生成异常：${e.message}\n\n查看 DevTools 控制台（F12）获取完整堆栈`);
       setAssistantStatus(`💥 异常：${e.message}`);
+      return false;
     } finally {
       setGenBusy(false);
     }
@@ -724,6 +726,18 @@ export default function LectureStage({
   // P1.1e（2026-05-17）：向后兼容老 UI 引用名 onGenerateABC
   const onGenerateABC = onGenerateDraft;
 
+  /**
+   * F77（2026-08-27 老师「缩减成一个生成讲稿按钮，全部按照9维度质量审核」）：
+   * 出稿 + 质检串联。此前拆成两个按钮（主按钮出稿、折叠区里再点一次质检），
+   * 老师要一步到位。draft 结尾已 autoSaveDraft 落库，formal 读的正是库里的稿，
+   * 因此串行调用即可；draft 失败则不进质检（避免拿空稿去审）。
+   */
+  const onGenerateWithReview = async () => {
+    const ok = await onGenerateDraft();
+    if (ok === false) return;        // 出稿失败/异常 → 不拿空稿去质检
+    await onGenerateFormal();
+  };
+
   // D8（2026-05-18）：共用的"静默自动保存"helper，避免 generate/patch/paste 三处重复
   const autoSaveDraft = async (formSnapshot, reasonLabel = '自动保存') => {
     if (!selectedNotebookId) return null;
@@ -787,7 +801,7 @@ export default function LectureStage({
     if (saveRes?.success) {
       setAssistantStatus(`✅ 已用老师手写稿替换正式稿（${text.length} 字）· 已自动保存为草稿`);
     } else {
-      setAssistantStatus(`✅ 已替换正式稿（${text.length} 字），⚠ 自动保存失败：${saveRes?.error || '未知'}——请先复制正文备份，再在⑧点「确认本节讲稿」重试保存`);
+      setAssistantStatus(`✅ 已替换正式稿（${text.length} 字），⚠ 自动保存失败：${saveRes?.error || '未知'}——请先复制正文备份，再在⑦点「确认本节讲稿」重试保存`);
     }
   };
 
@@ -830,7 +844,7 @@ export default function LectureStage({
       if (saveRes?.success) {
         setAssistantStatus(`✅ 已用 ${file.name} 替换正式稿（${finalText.length} 字）· 已自动保存为草稿`);
       } else {
-        setAssistantStatus(`✅ 已替换正式稿（${finalText.length} 字），⚠ 自动保存失败：${saveRes?.error || '未知'}——请先复制正文备份，再在⑧点「确认本节讲稿」重试保存`);
+        setAssistantStatus(`✅ 已替换正式稿（${finalText.length} 字），⚠ 自动保存失败：${saveRes?.error || '未知'}——请先复制正文备份，再在⑦点「确认本节讲稿」重试保存`);
       }
     } finally {
       e.target.value = '';
@@ -852,7 +866,7 @@ export default function LectureStage({
     return true;
   };
   const onConfirm = async () => {
-    if (!currentLessonId) { setFinalizeTip({ type: 'err', text: '⚠ 本节还没有内容——请先在④点「生成讲稿（一步出稿）」或在⑦导入手写稿' }); return; }
+    if (!currentLessonId) { setFinalizeTip({ type: 'err', text: '⚠ 本节还没有内容——请先在④点「生成讲稿（一步出稿）」或在⑥导入手写稿' }); return; }
     setFinalizeTip({ type: 'busy', text: '正在保存并确认…' });
     if (!(await ensureSavedBeforeFinalize('确认'))) return;
     const res = await api.lessonConfirmV2({ lessonId: currentLessonId });
@@ -862,10 +876,10 @@ export default function LectureStage({
     setAssistantStatus('✅ 本节讲稿已确认');
   };
   const onExportWord = async () => {
-    if (!currentLessonId) { setFinalizeTip({ type: 'err', text: '⚠ 本节还没有内容——请先在④点「生成讲稿（一步出稿）」或在⑦导入手写稿' }); return; }
+    if (!currentLessonId) { setFinalizeTip({ type: 'err', text: '⚠ 本节还没有内容——请先在④点「生成讲稿（一步出稿）」或在⑥导入手写稿' }); return; }
     const scriptText = String(lessonForm.finalScript || lessonForm.draftScript || '').trim();
     if (!scriptText) {
-      setFinalizeTip({ type: 'err', text: '⚠ 本节还没有讲稿正文——现在导出只会得到一个空 Word。请先在④生成或⑦导入正式稿' });
+      setFinalizeTip({ type: 'err', text: '⚠ 本节还没有讲稿正文——现在导出只会得到一个空 Word。请先在④生成或⑥导入正式稿' });
       return;
     }
     setFinalizeTip({ type: 'busy', text: '正在保存并导出 Word…' });
@@ -1277,12 +1291,14 @@ export default function LectureStage({
         {/* ④ 生成讲稿（一步初稿）—— D6.2 单步出稿 */}
         <div className="v2-panel">
           <div className="v2-panel-head">
-            <h3>④ 生成讲稿（一步初稿）</h3>
-            <span className="v2-hint">PPT 骨架 100% 决定段落节奏；素材 80% 决定内容深度</span>
+            <h3>④ 生成讲稿</h3>
+            <span className="v2-hint">PPT 骨架 100% 决定段落节奏；素材 80% 决定内容深度 · 生成后自动走 9 维度质检</span>
           </div>
           <div className="v2-inline-actions" style={{ marginTop: 8 }}>
-            <button className="v2-btn v2-btn-primary" onClick={onGenerateDraft} disabled={busy || genBusy} style={{ fontSize: 15, padding: '10px 24px' }}>
-              {genBusy ? `⏳ 正在生成… ${genElapsed}s` : '🤖 生成讲稿（一步出稿）'}
+            {/* F77（2026-08-27 老师）：两个按钮合一——原「生成讲稿」与折叠区里的「走9维度质检」
+                拆成两步，老师要一步到位。现在点一次＝出稿 + 9 维度审核 + AI 自动修订。 */}
+            <button className="v2-btn v2-btn-primary" onClick={onGenerateWithReview} disabled={busy || genBusy} style={{ fontSize: 15, padding: '10px 24px' }}>
+              {genBusy ? `⏳ 正在生成… ${genElapsed}s` : '🤖 生成讲稿（含 9 维度质检）'}
             </button>
             {/* 2026-08-10 老师拍板：「保存本节」按钮删除——生成/AI改稿/导入/正式稿失焦/确认/导出
                 全部自动保存，手动存档按钮已无存在必要（同一动作一个入口） */}
@@ -1302,19 +1318,20 @@ export default function LectureStage({
             </div>
           ) : null}
 
-          {/* v4.3.0 D6.2：可选 9 维度质检（默认不调用） */}
+          {/* F77：原折叠区「走9维度质检」按钮已并入上方主按钮。保留一个"只重跑质检"的
+              入口给"已有稿子、只想再审一遍"的场景（不重新生成、省一次出稿调用）。 */}
           <details style={{ marginTop: 8, fontSize: 12, color: '#64748b' }}>
-            <summary style={{ cursor: 'pointer' }}>⚙ 高级：可选 9 维度质量审核（耗时 30-90 秒）</summary>
+            <summary style={{ cursor: 'pointer' }}>⚙ 高级：只重跑质检（不重新生成，基于当前正式稿）</summary>
             <div style={{ marginTop: 6, padding: 8, background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 4 }}>
               <p style={{ margin: '0 0 8px 0' }}>
-                如需对当前正式稿走 9 维度质量审核 + AI 自动修订，点下面按钮。<strong>不是必须</strong>——大部分情况用右侧 AI 对话框迭代修改更高效。
+                稿子已经有了、只想再走一遍 9 维度审核+AI 修订时用这个（省掉重新出稿的那次调用）。
               </p>
               <button
                 className="v2-btn v2-btn-xs v2-btn-secondary"
                 onClick={onGenerateFormal}
                 disabled={busy || !(lessonForm.finalScript || lessonForm.draftScript)}
               >
-                走 9 维度质检（基于当前正式稿）
+                只重跑 9 维度质检
               </button>
             </div>
           </details>
@@ -1414,7 +1431,7 @@ export default function LectureStage({
         {/* ⑦ 老师手搓正式稿（绕过 AI） */}
         <div className="v2-panel">
           <div className="v2-panel-head">
-            <h3>⑦ 老师手搓正式稿（绕过 AI · 可选）</h3>
+            <h3>⑥ 老师手搓正式稿（绕过 AI · 可选）</h3>
             <span className="v2-hint">如 AI 不达标，可粘贴或上传 .docx 直接替换</span>
           </div>
           <div style={{
@@ -1445,7 +1462,7 @@ export default function LectureStage({
         {/* ⑧ 正式稿确认与输出 */}
         <div className="v2-panel">
           <div className="v2-panel-head">
-            <h3>⑧ 正式稿确认与输出</h3>
+            <h3>⑦ 正式稿确认与输出</h3>
             <span className="v2-hint">确认后下游 PPT/视频/报告才能引用本节讲稿</span>
           </div>
           <div className="v2-inline-actions" style={{ marginTop: 8 }}>
