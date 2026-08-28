@@ -2209,6 +2209,16 @@ const fakeDb = {
           ok((lh73.match(/sanitizeUnanchoredThresholds/g) || []).length >= 2,
           'F73：draft 与 formal 两处生成点都接了清洗（同口径唯一实现）');
         }
+        // ── F82（老师「PPT骨架下拉反白」：加载失败被当成"没有课件"）──────────────────
+        {
+          const ls82 = read('src/renderer/src/v2/LectureStage.jsx');
+          ok(ls82.includes('const [pptLoadError') && /getLectureBootstrap 异常/.test(ls82),
+          'F82：课件列表加载的异常/失败都记录真实原因（此前只 console.warn，界面无感）');
+          ok(/pptLoadError\s*$/m.test(ls82) && ls82.includes('还没确认课件'),
+          'F82：区分"加载失败"与"确实没课件"两种空态（此前一律显示后者，误导老师去PPT阶段白跑）');
+          ok(/\[selectedNotebookId, pptLoadTick\]/.test(ls82) && ls82.includes('🔄 重试'),
+          'F82：空态给重试按钮（此前只能刷新整页碰运气）');
+        }
         // ── F81（老师实测断连丢稿：服务端保底落库 + 断连识别补全）────────────────────
         {
           const lh81 = read('src/main/ipc/v2/lesson.handlers.js');

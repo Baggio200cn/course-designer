@@ -188,6 +188,11 @@ export default function LectureStage({
 
   // ── v4.3.0 D7：lecture 阶段启动数据（PPT 列表 + 默认 lessonMeta 自动预填）─────
   const [pptOptions, setPptOptions] = useState([]);           // [{id, title, lessonMeta, pageCount, confirmed, ...}]
+  // F82（2026-08-29 老师「PPT骨架下拉反白无法选取」）：加载失败此前只 console.warn，
+  //   界面把空列表一律当成"还没确认课件"——服务端明明有 4 份已确认课件（实测接口正常）。
+  //   静默失败 + 误导文案 = 老师被指去 PPT 阶段白跑一趟。这里记录真实失败原因。
+  const [pptLoadError, setPptLoadError] = useState('');
+  const [pptLoadTick, setPptLoadTick] = useState(0);           // 手动重试计数（触发 effect 重跑）
   const [selectedPptId, setSelectedPptId] = useState(null);   // 当前选作骨架的 PPT id
   const [autoPrefilled, setAutoPrefilled] = useState(false);  // 防止多次自动覆盖老师手改
 
@@ -221,14 +226,25 @@ export default function LectureStage({
     if (!selectedNotebookId) return;
     if (typeof api.getLectureBootstrapV2 !== 'function') {
       console.warn('[D7] api.getLectureBootstrapV2 未注入 — 需要完整重启 Electron');
+      setPptLoadError('接口未注入（需要刷新页面 / 重启应用）');
       return;
     }
     (async () => {
-      const res = await api.getLectureBootstrapV2({ notebookId: selectedNotebookId });
-      if (!res?.success) {
-        console.warn('[D7] getLectureBootstrap 失败:', res?.error);
+      let res;
+      try {
+        res = await api.getLectureBootstrapV2({ notebookId: selectedNotebookId });
+      } catch (e) {
+        // F82：网络异常此前直接把 effect 崩掉，pptOptions 停在空数组
+        console.warn('[D7] getLectureBootstrap 异常:', e);
+        setPptLoadError(`加载课件列表失败：${e?.message || '网络异常'}`);
         return;
       }
+      if (!res?.success) {
+        console.warn('[D7] getLectureBootstrap 失败:', res?.error);
+        setPptLoadError(`加载课件列表失败：${res?.error || '未知原因'}`);
+        return;
+      }
+      setPptLoadError('');
       const opts = res.data?.pptOptions || [];
       setPptOptions(opts);
       const defId = res.data?.defaultPptId || null;
@@ -250,7 +266,7 @@ export default function LectureStage({
         setAssistantStatus(`✅ 已自动从最新 PPT 课件预填本节信息（${opts.length} 份 PPT 可选）`);
       }
     })();
-  }, [selectedNotebookId]);
+  }, [selectedNotebookId, pptLoadTick]);   // F82：pptLoadTick 变化＝老师点了重试
 
   // D7：老师手动切 PPT 下拉时，同步把该 PPT 的 lessonMeta 拉进 lessonForm
   const onPickPptSkeleton = (pptId) => {
@@ -1144,7 +1160,9 @@ export default function LectureStage({
               disabled={pptOptions.length === 0}
             >
               {pptOptions.length === 0
-                ? <option value="">⚠ 上游 PPT 阶段还没确认课件 — 请先回到 PPT 阶段生成并确认</option>
+                ? <option value="">{pptLoadError
+                    ? `⚠ ${pptLoadError} — 点右侧「重试」`
+                    : '⚠ 上游 PPT 阶段还没确认课件 — 请先回到 PPT 阶段生成并确认'}</option>
                 : pptOptions.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.confirmed ? '✓ ' : ''}{p.title}（第 {p.lessonMeta.lessonNumber || '?'} 节 · {p.pageCount} 页 · {((p.lessonMeta.theoryHours || 0) + (p.lessonMeta.practiceHours || 0)) || p.lessonMeta.totalHours || 0} 学时）
@@ -1152,6 +1170,15 @@ export default function LectureStage({
                   ))
               }
             </select>
+            {/* F82：加载失败时给重试入口——此前只能刷整个页面碰运气 */}
+            {pptOptions.length === 0 ? (
+              <button
+                className="v2-btn v2-btn-xs"
+                onClick={() => { setPptLoadError(''); setPptLoadTick((n) => n + 1); }}
+                title="重新拉取已确认课件列表"
+                style={{ flex: 'none' }}
+              >🔄 重试</button>
+            ) : null}
           </div>
           <div style={{ marginTop: 8, fontSize: 12, lineHeight: 1.6 }}>
             💡 <strong>本节信息已自动从所选 PPT 课件预填</strong>（主题 / 章节 / 学时 / 周次）。AI 生成讲稿时会以**每页 PPT 为口播段落骨架**展开。如果信息有误，可以在下方手改后保存。
