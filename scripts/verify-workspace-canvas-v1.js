@@ -2264,8 +2264,15 @@ const fakeDb = {
         // ── F77（老师：讲稿页两个生成按钮合一 + 分区编号跳号）──────────────────────
         {
           const ls77 = read('src/renderer/src/v2/LectureStage.jsx');
-          ok(ls77.includes('const onGenerateWithReview = async ()') && /const ok = await onGenerateDraft\(\)[\s\S]{0,120}await onGenerateFormal\(\)/.test(ls77),
+          ok(ls77.includes('const onGenerateWithReview = async ()')
+            && /const script = await onGenerateDraft\(\)[\s\S]{0,300}await onGenerateFormal\(script\)/.test(ls77),
           'F77：出稿与 9 维度质检串联成一个按钮（出稿失败不拿空稿去质检）');
+          // F77b（老师实测"没有生成"）：React 闭包陷阱——setLessonForm 异步，
+          //   出稿后立刻调 formal 会读到旧空 state，弹"请先点生成讲稿"
+          ok(/return String\(draftScript \|\| ''\)/.test(ls77) && /const onGenerateFormal = async \(scriptOverride\)/.test(ls77),
+          'F77b：draft 返回稿子本体、formal 收 scriptOverride——串联不依赖 state 刷新');
+          ok(!/onClick=\{onGenerateFormal\}/.test(ls77),
+          'F77b：按钮不裸传 onGenerateFormal（否则 click 事件会被当成 scriptOverride）');
           ok(ls77.includes('生成讲稿（含 9 维度质检）') && !ls77.includes('走 9 维度质检（基于当前正式稿）'),
           'F77：主按钮改名并入质检；折叠区降级为"只重跑质检"（省一次出稿调用）');
           const nums = [...ls77.matchAll(/<h3>([③④⑤⑥⑦⑧⑨])/g)].map((m) => m[1]);

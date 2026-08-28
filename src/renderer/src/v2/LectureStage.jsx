@@ -654,7 +654,8 @@ export default function LectureStage({
       } else {
         setAssistantStatus(`✅ 讲稿已生成${filterMsg}${tkrMsg}（${draftScript.length} 字）· ⚠ 自动保存失败：${saveRes?.error || '未知'}——请先复制正文备份，再在⑦点「确认本节讲稿」重试保存`);
       }
-      return true;   // F77：串联质检据此判断出稿是否成功
+      // F77b：返回稿子本身——串联质检直接用它，绕开 setLessonForm 的异步刷新（闭包陷阱）
+      return String(draftScript || '');
     } catch (e) {
       console.error('[onGenerateDraft] 异常:', e);
       // F78（2026-08-27 老师实测）：「Failed to fetch」多半是**浏览器/网关等不及断开**，
@@ -683,7 +684,13 @@ export default function LectureStage({
 
   // ── ② 生成正式稿（基于老师改后的 priorDraft）─────────────
   // P1.1e 重构（2026-05-17）：入参从 drafts/preferred 改为 priorDraft
-  const onGenerateFormal = async () => {
+  /**
+   * @param {string} [scriptOverride] F77b（2026-08-28 老师实测"没有生成"）：串联调用时
+   *   直接把刚出的稿传进来。此前只从 lessonForm 读——而 setLessonForm 是异步的，
+   *   出稿后立刻调本函数时 state 还没刷新，读到空串 → 弹"请先点生成讲稿"（经典 React
+   *   闭包陷阱）。老师看到的正是：稿子明明在预览里，却提示没有稿。
+   */
+  const onGenerateFormal = async (scriptOverride) => {
     if (!selectedNotebookId) return;
     if (typeof api.lessonGenerateFormalV2 !== 'function') {
       window.alert('❌ api.lessonGenerateFormalV2 不存在 — 需要完整重启 Electron');
@@ -691,7 +698,8 @@ export default function LectureStage({
     }
     // v4.3.0 D6.2：质检入参优先取 finalScript（一步出稿后即写入），回退 draftScript / 老 drafts
     const priorDraft = String(
-      lessonForm.finalScript || lessonForm.draftScript || lessonForm.drafts?.[lessonForm.selectedDraft || 'a'] || ''
+      (typeof scriptOverride === 'string' && scriptOverride)
+      || lessonForm.finalScript || lessonForm.draftScript || lessonForm.drafts?.[lessonForm.selectedDraft || 'a'] || ''
     ).trim();
     if (!priorDraft || priorDraft.length < 200) {
       window.alert('请先点「🤖 生成讲稿」生成正式稿后，再走 9 维度质检');
@@ -749,9 +757,11 @@ export default function LectureStage({
    * 因此串行调用即可；draft 失败则不进质检（避免拿空稿去审）。
    */
   const onGenerateWithReview = async () => {
-    const ok = await onGenerateDraft();
-    if (ok === false) return;        // 出稿失败/异常 → 不拿空稿去质检
-    await onGenerateFormal();
+    const script = await onGenerateDraft();
+    // F77b：出稿失败(false)或稿子过短 → 不进质检；成功则把稿子直接传给质检，
+    //   不等 setLessonForm 刷新（老师实测"没有生成"就是卡在这个异步时序上）
+    if (!script || typeof script !== 'string' || script.trim().length < 200) return;
+    await onGenerateFormal(script);
   };
 
   // D8（2026-05-18）：共用的"静默自动保存"helper，避免 generate/patch/paste 三处重复
@@ -1344,7 +1354,7 @@ export default function LectureStage({
               </p>
               <button
                 className="v2-btn v2-btn-xs v2-btn-secondary"
-                onClick={onGenerateFormal}
+                onClick={() => onGenerateFormal()}   /* F77b：包一层，避免把 click 事件当 scriptOverride 传进去 */
                 disabled={busy || !(lessonForm.finalScript || lessonForm.draftScript)}
               >
                 只重跑 9 维度质检
