@@ -2201,6 +2201,17 @@ const fakeDb = {
           ok((lh73.match(/sanitizeUnanchoredThresholds/g) || []).length >= 2,
           'F73：draft 与 formal 两处生成点都接了清洗（同口径唯一实现）');
         }
+        // ── F74（老师「周次改完刷新又变回去」：基础信息 onCommit 从不落库）──────────
+        {
+          const ls74 = read('src/renderer/src/v2/LectureStage.jsx');
+          ok(/onCommit=\{\(draft\) => \{[\s\S]{0,900}autoSaveDraft\(next, '本节基础信息'\)/.test(ls74),
+          'F74：本节基础信息 onCommit 走 autoSaveDraft 落库（此前只 setLessonForm＝假保存）');
+          ok(/const next = \{[\s\S]{0,260}weekRange: draft\.weekRange/.test(ls74),
+          'F74：weekRange 与 topic/chapter/学时 一起进落库快照');
+          // 后端契约仍在（键名 lessonMeta，2026-08-10 已踩过一次键名失配）
+          ok(read('src/main/ipc/v2/lesson.handlers.js').includes('weekRange: pickStr(lessonMeta.weekRange, existingMeta.weekRange)'),
+          'F74：后端 lessonSave 持久化 weekRange（新值优先、空值保留旧值）');
+        }
         // ── F70（老师验收实测：质检把课程级事实的权重误报成无据数字）────────────
         {
           const q70 = require('../src/main/v2/quality');

@@ -1144,14 +1144,21 @@ export default function LectureStage({
             key={`${currentLessonId || 'new'}:${formStamp}`}
             initial={lessonForm}
             chaptersFromSchedule={chaptersFromSchedule}
-            onCommit={(draft) => setLessonForm((p) => ({
-              ...p,
-              topic: draft.topic,
-              chapter: draft.chapter,
-              weekRange: draft.weekRange,
-              theoryHours: Number(draft.theoryHours) || 0,
-              practiceHours: Number(draft.practiceHours) || 0,
-            }))}
+            onCommit={(draft) => {
+              // F74（2026-08-27 老师「周次改完刷新又变回去」）：此前 onCommit **只更新内存
+              //   state、从不落库**——纯前端假保存，刷新即回滚到库里的旧值。主题/章节/学时
+              //   同一入口，都在丢。改为合并后立即走 autoSaveDraft（已含 weekRange 字段）。
+              const next = {
+                ...lessonForm,
+                topic: draft.topic,
+                chapter: draft.chapter,
+                weekRange: draft.weekRange,
+                theoryHours: Number(draft.theoryHours) || 0,
+                practiceHours: Number(draft.practiceHours) || 0,
+              };
+              setLessonForm(next);
+              autoSaveDraft(next, '本节基础信息').catch(() => { /* 失败不打断输入 */ });
+            }}
             onPickSchedule={onPickFromSchedule}
           />
           {willExceed ? (
