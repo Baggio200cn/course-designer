@@ -293,11 +293,22 @@ export default function BatchLessonPanel({
           margin: '0 0 10px', padding: '8px 10px', borderRadius: 6,
           background: '#F8FAFC', border: '1px solid #CBD5E1', fontSize: 12, lineHeight: 1.9,
         }}>
-          <div style={{ fontWeight: 600, color: '#334155', marginBottom: 2 }}>将产出（数量以你的《课程结构明细表》为准）</div>
+          <div style={{ fontWeight: 600, color: '#334155', marginBottom: 2 }}>
+            将产出（数量以你的《课程结构明细表》为准）
+            <span style={{ fontWeight: 400, color: '#94A3B8', fontSize: 12 }}> · 已选 {manifest.lessons} 节</span>
+          </div>
+          {/* F84（2026-08-29 老师质疑"其他项目也变成2份"）：数字来源不透明——"每节一份"
+              与"按结构表列"两种算法算出同样的数字时，看不出是巧合还是复制粘贴。
+              这里把算式写出来：每节一份显示"= N 节 × 1"，按列的显示命中哪几次课。 */}
           {manifest.items.map((it) => (
             <div key={it.stage} style={{ color: it.estimated ? '#B45309' : '#475569' }}>
               · {it.label} <strong style={{ color: '#0F172A' }}>{it.count}</strong> 份
-              <span style={{ color: '#94A3B8' }}> —— {it.basis}{it.detail ? `（${it.detail}）` : ''}</span>
+              <span style={{ color: '#94A3B8' }}>
+                {' —— '}
+                {it.per === 'lesson'
+                  ? `每节一份（= 已选 ${manifest.lessons} 节 × 1）`
+                  : `${it.basis}${it.detail ? `（${it.detail}）` : ''}`}
+              </span>
             </div>
           ))}
           {/* 2026-08-26 F21：课程级产物补显——后端一直返回 courseItems（进度表/实施报告

@@ -1722,6 +1722,26 @@ const fakeDb = {
           ok(va20.includes('自动确认会让批量跑完直接架空老师复核'),
           'F20：撤销原因留档在代码注释（防止后人当作漏写又加回去）');
         }
+        // ── F84（2026-08-29 老师「课后作业只有2份，其他项目也变成2份」）──────
+        // 核实后不是算错：选中第3/4节，每节一份类=2，而这两节恰好各有1次作业也=2。
+        // 真问题是两种算法的数字撞车时看不出来源——把算式写出来。
+        {
+          const blp84 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
+          ok(blp84.includes("it.per === 'lesson'") && blp84.includes('已选 ${manifest.lessons} 节 × 1'),
+          'F84：每节一份类产出显示算式（= 已选 N 节 × 1），与按结构表列的项目可区分');
+          const dm84 = require('../src/main/services/deliverable-manifest.service');
+          const m84 = dm84.build([{ session: 1, homework: 0 }, { session: 2, homework: 0 }, { session: 3, homework: 1 }, { session: 4, homework: 1 }], [3, 4]);
+          const lessonItems84 = m84.items.filter((x) => x.per === 'lesson');
+          ok(lessonItems84.length > 0 && lessonItems84.every((x) => x.count === 2),
+          'F84行为：选 2 节时每节一份类均为 2 份（按节数）');
+          const hw84 = m84.items.find((x) => x.label === '课后作业');
+          ok(hw84 && hw84.per === 'column' && hw84.count === 2 && /第 3\/4 次课/.test(hw84.detail || ''),
+          'F84行为：课后作业按「作业次数」列累加且标明命中节次（不是复用节数）');
+          const m84b = dm84.build([{ session: 1, homework: 0 }, { session: 2, homework: 0 }, { session: 3, homework: 1 }, { session: 4, homework: 1 }], [1, 2]);
+          const hw84b = m84b.items.find((x) => x.label === '课后作业');
+          ok(hw84b && hw84b.count === 0 && m84b.lessons === 2,
+          'F84回弹：选无作业的第1/2节时作业=0而节数=2（证明两类确实独立计算）');
+        }
         // ── F21（2026-08-26 老师「将产出缺教学进度表1份、教学报告1份」）──────────────
         ok(read('src/renderer/src/v2/BatchLessonPanel.jsx').includes('manifest.courseItems') || read('src/renderer/src/v2/BatchLessonPanel.jsx').includes('(manifest.courseItems || [])'),
         'F21：产出清单渲染课程级产物（进度表/实施报告各1份）——后端一直返回 courseItems，前端此前丢弃');
