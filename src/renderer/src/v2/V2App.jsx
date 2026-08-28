@@ -1360,6 +1360,8 @@ export default function V2App() {
   const [stageContracts, setStageContracts] = useState(null);
   const [apiForm, setApiForm] = useState(API_FORM);
   const [assistantStatus, setAssistantStatus] = useState('请选择一个笔记本，先完成 V2 阶段冒烟。');
+  // F83：本次上下文加载失败项（空＝全部成功）。用于顶部横幅提示 + 重载入口。
+  const [ctxLoadFails, setCtxLoadFails] = useState([]);
   const [busyKey, setBusyKey] = useState('');
   // 2026-08-25 F11：批量面板运行态（BatchLessonPanel 内部 running 经事件桥同步到这里，
   //   用于压制右下角「下一阶段」浮标——busyKey 只覆盖单发生成，批量的节间空隙会漏）
@@ -1635,6 +1637,11 @@ export default function V2App() {
     // 2026-08-10 延迟取证探针（老师反馈"延迟现象依然存在"）：逐个 IPC 记完成时刻 + 大 payload 记体积。
     //   慢调用（>300ms）与总耗时（>500ms）打 [perf:ctx] 日志，老师贴终端输出即可定位卡顿源。
     const perfT0 = performance.now();
+    // F83（2026-08-29 全仓静默失败排查）：数据加载失败此前**双重静默**——catch 吞异常、
+    //   `if (res?.success)` 为假时什么都不做，于是各阶段把"没加载到"渲染成"上游还没做"
+    //   （F82 实证：4 份已确认课件被说成"还没确认课件"，老师被指回上一阶段白跑）。
+    //   这里在唯一的请求包装层记录失败，改一处覆盖全部关键请求。
+    const ctxFails = [];
     const perfTimed = (name, p) => p.then((r) => {
       const ms = Math.round(performance.now() - perfT0);
       if (ms > 300) {
@@ -1642,7 +1649,13 @@ export default function V2App() {
         try { kb = Math.round(JSON.stringify(r?.data || '').length / 1024); } catch (_) { /* ignore */ }
         console.log(`[perf:ctx] ${name} 完成于 +${ms}ms · payload≈${kb}KB`);
       }
+      if (r && r.success === false && r.error) ctxFails.push(`${name}：${r.error}`);
       return r;
+    }).catch((e) => {
+      // 网络异常此前会让 Promise.all 整体 reject，整个上下文加载崩掉且无提示
+      ctxFails.push(`${name}：${e?.message || '请求异常'}`);
+      console.warn(`[ctx-load] ${name} 异常：`, e);
+      return { success: false, error: e?.message || '请求异常' };
     });
     const responses = await Promise.all([
       perfTimed('getNotebookById', api.getNotebookById(notebookId)),
@@ -1876,7 +1889,18 @@ export default function V2App() {
       });
     }
     // 切换笔记本时强制刷新状态栏，清除上一个笔记本的瞬态状态
-    setAssistantStatus(`已加载《${notebook.name || '课程'}》，当前位于 ${STAGE_TITLE_MAP[workflowRes?.data?.currentStage || notebook.currentStage || 'schedule'] || '教学进度表'} 阶段。`);
+    // F83：加载有失败时说真话——不再让各阶段把"没加载到"显示成"上游还没做"
+    if (ctxFails.length) {
+      console.warn('[ctx-load] 本次加载失败项：', ctxFails);
+      setCtxLoadFails(ctxFails);
+      setAssistantStatus(
+        `⚠ 《${notebook.name || '课程'}》有 ${ctxFails.length} 项数据没加载成功（${ctxFails[0].split('：')[0]} 等）`
+        + '——界面可能显示"上游还没做"，那是加载失败不是你的操作问题。点右上角「🔄 重新加载」重试。'
+      );
+    } else {
+      setCtxLoadFails([]);
+      setAssistantStatus(`已加载《${notebook.name || '课程'}》，当前位于 ${STAGE_TITLE_MAP[workflowRes?.data?.currentStage || notebook.currentStage || 'schedule'] || '教学进度表'} 阶段。`);
+    }
     setLectureReview(null);
     // P1.1d 删除：setAgentLog 已下线（Agent 模式废弃）
     setReferenceContext(''); // 清除上一个课程的参考资料
@@ -4702,6 +4726,15 @@ export default function V2App() {
                       <span className="v2-chip">⏱ {selectedNotebook.totalHours} 学时</span>
                     )}
                     <CourseCostChip notebookId={selectedNotebook?.id} />
+                    {/* F83：加载失败可见化——此前失败只进 console，界面装作"上游还没做" */}
+                    {ctxLoadFails.length ? (
+                      <span
+                        className="v2-chip"
+                        title={`加载失败项：\n${ctxLoadFails.join('\n')}\n\n点击重新加载`}
+                        onClick={() => { setCtxLoadFails([]); loadNotebookContext(selectedNotebookId); }}
+                        style={{ cursor: 'pointer', background: '#FEE2E2', border: '1px solid #FCA5A5', color: '#991B1B', fontWeight: 600 }}
+                      >⚠ {ctxLoadFails.length} 项数据未加载 · 🔄 重新加载</span>
+                    ) : null}
                     {selectedNotebook?.grade && (
                       <span className="v2-chip">👥 {selectedNotebook.grade}</span>
                     )}

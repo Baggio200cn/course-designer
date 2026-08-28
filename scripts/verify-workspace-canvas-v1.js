@@ -2209,6 +2209,20 @@ const fakeDb = {
           ok((lh73.match(/sanitizeUnanchoredThresholds/g) || []).length >= 2,
           'F73：draft 与 formal 两处生成点都接了清洗（同口径唯一实现）');
         }
+        // ── F83（全仓静默失败排查：上下文加载失败可见化）────────────────────────────
+        {
+          const va83 = read('src/renderer/src/v2/V2App.jsx');
+          ok(/const ctxFails = \[\]/.test(va83) && /r\.success === false && r\.error\) ctxFails\.push/.test(va83),
+          'F83：在唯一请求包装层 perfTimed 记录失败（改一处覆盖 12 个关键请求）');
+          ok(/\}\)\.catch\(\(e\) => \{[\s\S]{0,260}ctxFails\.push/.test(va83),
+          'F83：网络异常也计入（此前会让 Promise.all 整体 reject、上下文加载崩掉且无提示）');
+          ok(va83.includes('项数据没加载成功') && va83.includes('那是加载失败不是你的操作问题'),
+          'F83：状态栏说真话——明确告诉老师"上游还没做"可能是加载失败，不是他没做');
+          ok(va83.includes('项数据未加载 · 🔄 重新加载') && /loadNotebookContext\(selectedNotebookId\); \}\}/.test(va83),
+          'F83：顶部红色横幅列出失败项并可一键重载（此前只能刷整页）');
+          ok(/setCtxLoadFails\(\[\]\);\s*\n\s*setAssistantStatus\(`已加载/.test(va83),
+          'F83：加载成功时清空失败态（不留旧警告吓人）');
+        }
         // ── F82（老师「PPT骨架下拉反白」：加载失败被当成"没有课件"）──────────────────
         {
           const ls82 = read('src/renderer/src/v2/LectureStage.jsx');
