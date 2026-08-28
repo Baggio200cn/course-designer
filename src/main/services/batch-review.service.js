@@ -136,6 +136,14 @@ function courseFactsChecks(text, notebook, where) {
     const weights = comps.map((c) => String(c.weight)).filter((w) => w && w !== 'null' && w !== 'undefined');
     out.push({ level: 'info', code: 'INV8-assessment', where, detail: `考核语境中出现框架之外的百分比 ${found.map((w) => w + '%').join('、')}（提示级；框架权重：${weights.join('/')}）`, fixable: false });
   }
+  // F76（2026-08-27 老师实测）：权重语义错位——同一权重值套在两组不同维度名上
+  //   （先正确引用"随堂实操占50%"，又自编"实操作品占50%"）。数字有据所以
+  //   unanchoredRiskNumbers 和 outOfFrameworkPcts 都查不出，是两者之间的盲区。
+  const dup = cf.duplicatedWeightDimensions(s, facts);
+  if (dup && dup.length) {
+    const brief = dup.slice(0, 3).map((d) => `${d.weight}% 同时用于「${d.dimensions.slice(0, 2).join('」「')}」`).join('；');
+    out.push({ level: 'info', code: 'INV8-weight-dup', where, detail: `疑似考核权重维度错位：${brief}——同一权重被套到两组不同维度上，请核对是否重复表述（提示级）`, fixable: false });
+  }
   // 2026-08-22 三期：课程级事实已确认但考核框架为空时，产物里却出现"考核/评价 + 百分比" → 提示（10 节课件 9 套权重的根因）
   const _hasFrameworkWeights = comps.some((c) => c.weight !== '' && c.weight != null && String(c.weight) !== 'null' && String(c.weight) !== 'undefined');
   if (facts && facts.confirmed && !_hasFrameworkWeights) {

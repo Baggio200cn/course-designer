@@ -190,6 +190,26 @@ function checkLectureCitations(artifact, notebook) {
       v.push({ inv: 'CIT3', level: 'soft', message: `引用「${c.file}·第${c.paragraph}段」与引用处前文无词汇重合——疑似引错段（前文：…${c.context.slice(-25)}）` });
     }
   }
+  // ── CIT5（F75 · 2026-08-27）：不可溯源引用 ────────────────────────────────
+  //   根因：上面 parseCitations 的正则**只认「文件名·第N段」**，格式不对的引用
+  //   （老师实测："〔来源：素材1·LLMOps核心功能章节〕"）直接从质检视野里隐身——
+  //   CIT1/2/3 一条都报不出，所以连续几版带着假引用交付却无人提醒。
+  //   这里用宽松正则捞全部〔来源：…〕，凡不符合规范格式的都标出来。
+  //   白名单：〔来源：课程级事实…〕是合法的非文件引用（F67 起讲稿可引事实块）。
+  try {
+    const allCites = [...String(script).matchAll(/〔来源：([^〕]+)〕/g)].map((m) => m[1].trim());
+    const strictOk = new Set(citations.map((c) => `${c.file}·第${c.paragraph}段`));
+    const malformed = [...new Set(allCites.filter((c) => !strictOk.has(c) && !/^课程级事实/.test(c)))];
+    if (malformed.length) {
+      v.push({
+        inv: 'CIT5',
+        level: 'soft',
+        message: `引用格式不可溯源（老师没法核对到具体段落）：${malformed.slice(0, 3).map((x) => `「${x}」`).join('、')}`
+          + `${malformed.length > 3 ? ` 等 ${malformed.length} 处` : ''}——规范格式是〔来源：完整文件名·第N段〕`,
+      });
+    }
+  } catch (_) { /* 格式检查失败不阻断 */ }
+
   // ── CIT4（F69 · 2026-08-27 老师实测第4节）：页级素材覆盖率 ────────────────
   //   CIT1-3 只查"标了出处的地方对不对"，查不到**整页零引用、内容全靠 AI 自编**的盲区：
   //   实测第4节 13 页只有 5 页带引用，第4页「运营核心指标」零引用、四个指标全是自编，

@@ -187,7 +187,38 @@ function outOfFrameworkPcts(text, facts) {
   return [...new Set(found)];
 }
 
+/**
+ * duplicatedWeightDimensions — 权重语义错位检测（F76 · 2026-08-27 老师实测第4/8页）。
+ *
+ * 现象：讲稿先正确引用课程级权重（"随堂实操任务占50%、上线值班卡占30%、出勤占20%"），
+ * 紧接着又把**同一批数字**套到自编维度上（"课堂表现占30%、实操作品占50%、课后作业占20%"）
+ * ——数字有据但维度错位，同页两套权重，比纯编造更隐蔽（unanchoredRiskNumbers 查不出，
+ * 因为数字确实在事实块里；outOfFrameworkPcts 也查不出，因为数字在框架内）。
+ *
+ * 判据（确定性）：同一权重值对应 ≥2 个语义不同的维度名 → 疑似错位。
+ * 只在课程级事实已确认权重时检查；返回 [] 表示无异常。
+ */
+function duplicatedWeightDimensions(text, facts) {
+  const comps = (facts && facts.assessment && facts.assessment.components) || [];
+  const weights = new Set(comps.map((c) => String(c.weight)).filter((w) => w && w !== 'null' && w !== 'undefined'));
+  if (!weights.size) return [];
+  const byWeight = new Map();
+  for (const m of String(text || '').matchAll(/([一-龥]{2,12})[，,、]?\s*(?:占|占比)\s*(\d{1,3})\s*%/g)) {
+    const name = m[1].replace(/^(首先是|然后是|最后是|第[一二三四五]个是|也就是|其中)/, '').trim();
+    const w = m[2];
+    if (!weights.has(w)) continue;                       // 只看框架内的权重值
+    if (!byWeight.has(w)) byWeight.set(w, new Set());
+    byWeight.get(w).add(name);
+  }
+  const out = [];
+  for (const [w, names] of byWeight) {
+    if (names.size >= 2) out.push({ weight: w, dimensions: [...names] });
+  }
+  return out;
+}
+
 module.exports = {
   parseScheduleMaterial, partsFromRows, buildCourseFactsDraft, courseFactsText,
   KNOWN_PLATFORMS, conflictingPlatforms, isAssessmentContext, percentsIn, outOfFrameworkPcts,
+  duplicatedWeightDimensions,
 };

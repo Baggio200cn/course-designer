@@ -2209,6 +2209,32 @@ const fakeDb = {
           ok((lh73.match(/sanitizeUnanchoredThresholds/g) || []).length >= 2,
           'F73：draft 与 formal 两处生成点都接了清洗（同口径唯一实现）');
         }
+        // ── F75（CIT5 不可溯源引用——严格正则让不规范引用从质检视野隐身）────────────
+        {
+          const o75 = require('../src/main/v2/ontology');
+          const nb75 = { courseMaterials: [{ fileName: '教材.md', text: '正文段落。\n'.repeat(30) }] };
+          const s75 = '甲〔来源：教材.md·第1段〕乙〔来源：素材1·某某章节〕丙〔来源：课程级事实·考核框架〕';
+          const v75 = o75.checkLectureCitations({ type: 'lecture_final', content: { finalScript: s75 } }, nb75);
+          ok(v75.some((x) => x.inv === 'CIT5' && /素材1·某某章节/.test(x.message)),
+          'F75行为：不规范引用「素材1·某某章节」被 CIT5 抓出（此前完全隐身）');
+          ok(!v75.some((x) => x.inv === 'CIT5' && /课程级事实/.test(x.message)),
+          'F75行为：〔来源：课程级事实…〕是合法非文件引用，不误报');
+        }
+        // ── F76（权重语义错位：同一权重值套在两组不同维度名上）──────────────────────
+        {
+          const cf76 = require('../src/main/services/course-facts.service');
+          const facts76 = { confirmed: true, assessment: { components: [
+            { name: '过程性考核', weight: 50 }, { name: '结果性考核', weight: 30 }, { name: '平时表现', weight: 20 }] } };
+          const bad76 = '随堂实操任务占50%，值班卡占30%；本节课堂表现占30%，实操作品占50%。';
+          const r76 = cf76.duplicatedWeightDimensions(bad76, facts76);
+          ok(r76.length >= 2, 'F76行为：同一权重套在两组不同维度上被检出（老师实测第8页同款）');
+          ok(cf76.duplicatedWeightDimensions('过程性考核占50%，结果性考核占30%，平时表现占20%。', facts76).length === 0,
+          'F76行为：正常稿（一套权重）零误报');
+          ok(cf76.duplicatedWeightDimensions(bad76, { assessment: { components: [] } }).length === 0,
+          'F76行为：课程级事实未定权重时不检查（无基准不臆断）');
+          ok(read('src/main/services/batch-review.service.js').includes('INV8-weight-dup'),
+          'F76：接入质检层（info 级提示，拍板6 先提醒不拦）');
+        }
         // ── F74（老师「周次改完刷新又变回去」：基础信息 onCommit 从不落库）──────────
         {
           const ls74 = read('src/renderer/src/v2/LectureStage.jsx');
