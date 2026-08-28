@@ -181,6 +181,7 @@
 - **F75 CIT5 不可溯源引用**：根因＝parseCitations 正则只认「文件名·第N段」，格式不对的引用（"素材1·LLMOps核心功能章节"）**从质检视野完全隐身**，CIT1/2/3 一条都报不出——所以老师连续几版带着假引用交付却无人提醒。修：宽松正则捞全部〔来源：…〕与规范集合比对，不符合的报 CIT5；白名单放行〔来源：课程级事实…〕（F67 起合法的非文件引用）。**教训：用严格正则做检测入口＝给不合规样本发免检通行证。**
 - **F76 权重语义错位（INV8-weight-dup）**：老师实测第8页现象——先正确引用课程级权重（随堂实操50%/值班卡30%/出勤20%），紧接着又把**同一批数字**套到自编维度（课堂表现30%/实操作品50%/课后作业20%）。数字有据所以 unanchoredRiskNumbers 查不出、在框架内所以 outOfFrameworkPcts 也查不出——是两个检查之间的盲区。判据：同一权重值对应≥2个语义不同维度名。对老师真实 v5 稿实测检出 3 组，正常稿零误报。
 - **F77 讲稿页两处 UI 整改**（老师）：①两个生成按钮合一——原「生成讲稿（一步出稿）」+ 折叠区「走9维度质检」拆成两步，老师要一步到位；改为 onGenerateWithReview 串联（出稿→质检→AI修订），draft 加返回值、失败不拿空稿去质检；折叠区降级为"只重跑质检"（已有稿只想再审时省一次出稿调用）。②分区编号跳号修复：③④⑤⑦⑧ 缺⑥（2026-08-10 删了第⑥项占位分区却没重编号），改为 ③④⑤⑥⑦，并同步修正文案里"去⑧点确认""在⑦导入手写稿"等失效指路。断言锁死编号连贯性防再跳。
+- **F78 讲稿生成"Failed to fetch"根因＝超时余量为零**（老师实测第2节两次报错）：trace 实证——同一 17826 字 prompt 耗时 140/167/173/525/542s，**火山端点速度波动极大**；而 AI 请求超时沿用 2026-06-10 为出图定的 180s（当时参照出图 30-60s），**讲稿出稿常态就要 127-173s，余量几乎为零**，端点稍慢即超时、重试 2 次共烧 9 分钟仍失败。修：①超时 180s→300s；②前端"Failed to fetch"改话术——网络类中断提示"服务器多半还在写，等 1-2 分钟刷新确认，别立刻重试"（trace 显示报错那次服务端 525s 后其实成功了；老师看到报错重复点击＝每次多烧 3-9 分钟算力）。**教训：全局超时参数是为某个场景定的，新增更慢的场景时必须回头核对余量。**
 - **流程教训（再犯）**：`npm run verify:gate | tail; echo $?` 拿到的是 tail 的退出码——管道会吃掉真实 exit code，险些带着 2 条挂的断言提交。正确姿势：`verify > log 2>&1; echo $?` 分开取。
 - 线上终验（H9）：新端点在老师 AI Engineering 课真实数据上返回 3 分钟跨度 · 2 调用 · 15,344 tokens；三次部署均先查 trace 空闲≥120s。canvas 断言 603→615。
 
@@ -673,3 +674,15 @@
 | webContents.* | 渲染/导出全部方法 | setUserAgent 是最后缺口（F33 已补）；setWindowOpenHandler/on/session 等替身早有 no-op | 面已齐 |
 - **结论：不需要"全面换掉 electron 方法"**——双运行时同源架构的正确姿势是"替身补齐面 + 关键路径环境无关兜底"，全仓仅剩的两个尾巴本次已处理。防再犯纪律：主进程新代码调用 electron 专有 API 时，必须确认 shim 已实现或自带 typeof 防御（写进 code-style 候选）。
 - 另：渲染层对个别慢站的 20 秒上限是参数问题非缺口，观察项。
+
+---
+
+> 以下条目自桌面旧副本 `C:\Users\Zhaol\Desktop\course-designer\DECISIONS.md` 归并（该副本 2026-08-28 已删除，备份在本次会话 scratchpad）
+
+## 2026-08-26 · Windows-MCP 扩展启动失败的根因与现状
+
+- 桌面上的 `mcp-server-Windows-MCP.log` 是 Claude Desktop 扩展 "Windows-MCP"（CursorTouch，v0.7.2，装在 `%APPDATA%\Claude\Claude Extensions\ant.dir.cursortouch.windows-mcp`）的日志副本。
+- 2026-08-19 ~ 08-22 期间该扩展每次启动即崩溃，根因是 uv（0.9.8）初始化缓存目录 `%LOCALAPPDATA%\uv\cache\sdists-v9` 时报 os error 183（"文件已存在"）——多个会话（Desktop 主进程 + Cowork/Code shared-pool 各自副本）同时冷启动 uv 触发的已知 Windows 竞态。uv 进程退出 → MCP transport 关闭 → 后续所有 shared-pool 重试全部 "Connection closed"。
+- 2026-08-26 验证：`uv sync` 通过（Audited 93 packages），手动启动 `uv --directory <ext> run windows-mcp` 存活 8 秒以上，服务器当前可正常启动。依赖环境已就绪，故障条件已消失，重启 Claude Desktop 即恢复。
+- 2026-08-26 晚：uv 已升级 0.9.8 → 0.12.6（升级时 uv.exe 被运行中的 Windows-MCP 服务器锁住报 WinError 5，杀掉 uv 进程后完成；site-packages 里中断卸载留下的 `~v` 残骸已清理）。Windows-MCP 服务器在 Claude Desktop 重启后已正常运行并会自动重连。uv 缓存实际位于 `D:\DevCache\uv`（UV_CACHE_DIR 已重定向，C 盘 `%LOCALAPPDATA%\uv\cache` 为空壳属正常）。
+- 遗留建议（未执行）：系统 PATH 里有一条损坏条目（`C:\Pro` + `ram Files\nodejs\`，疑似 "C:\Program Files\nodejs\" 中间混入了分号），Node 在其他条目已正确收录，暂无实际影响但建议清理。

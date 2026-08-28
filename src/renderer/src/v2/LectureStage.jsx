@@ -657,8 +657,24 @@ export default function LectureStage({
       return true;   // F77：串联质检据此判断出稿是否成功
     } catch (e) {
       console.error('[onGenerateDraft] 异常:', e);
-      window.alert(`💥 生成异常：${e.message}\n\n查看 DevTools 控制台（F12）获取完整堆栈`);
-      setAssistantStatus(`💥 异常：${e.message}`);
+      // F78（2026-08-27 老师实测）：「Failed to fetch」多半是**浏览器/网关等不及断开**，
+      //   而服务端还在跑并最终成功（trace 实证：报错那次服务端 525s 后成功出稿）。
+      //   直接弹"生成异常"会让老师重复点击——每点一次就多烧一次 3-9 分钟的算力。
+      //   这里改为按错误类型给不同话术：网络类错误提示"稿子可能已生成，先刷新看看"。
+      const msg = String(e && e.message || '');
+      const looksNetwork = /Failed to fetch|fetch failed|NetworkError|timeout|超时|ECONNRESET|aborted/i.test(msg);
+      if (looksNetwork) {
+        window.alert(
+          `⚠ 连接中断：${msg}\n\n`
+          + '这通常不代表生成失败——AI 出稿常要 2-3 分钟，浏览器可能先断开了，服务器多半还在写。\n\n'
+          + '请先【等 1-2 分钟后刷新页面】看讲稿是否已经出来；确认没有再重新生成。\n'
+          + '（直接重点生成会重复消耗算力）'
+        );
+        setAssistantStatus('⚠ 连接中断，但服务器可能仍在生成——请稍后刷新页面确认，不要立刻重试');
+      } else {
+        window.alert(`💥 生成异常：${msg}\n\n查看 DevTools 控制台（F12）获取完整堆栈`);
+        setAssistantStatus(`💥 异常：${msg}`);
+      }
       return false;
     } finally {
       setGenBusy(false);

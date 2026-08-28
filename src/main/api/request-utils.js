@@ -235,9 +235,13 @@ async function _postJsonWithRetryInner(url, apiKey, body, options = {}) {
     headers = {},
     backoffMs = 700,
     // 2026-06-10 修「批量配图跑一会自己停」：seedream 出图慢，偶有请求服务端不返回，
-    //   fetch 无超时 → await 永久挂死 → 整个批量循环冻住。给每次请求加硬超时（默认 3 分钟，
-    //   远高于正常出图 30-60s，不会误伤），超时则 abort 当作网络错误重试/跳过，循环继续。
-    timeoutMs = 180000
+    //   fetch 无超时 → await 永久挂死 → 整个批量循环冻住。给每次请求加硬超时，
+    //   超时则 abort 当作网络错误重试/跳过，循环继续。
+    // F78（2026-08-27 老师实测第2节两次报错）：180s → 300s。当年定 180s 时参照的是
+    //   出图 30-60s；但**讲稿出稿实测常态就要 127-173s**（trace 实证：同一 17826 字
+    //   prompt 耗时 140/167/173/525/542s，端点速度波动极大），180s 余量几乎为零，
+    //   端点稍慢即超时，重试 2 次共耗 9 分钟仍失败＝白烧三次算力。
+    timeoutMs = 300000
   } = options;
 
   let lastNetworkError = null;

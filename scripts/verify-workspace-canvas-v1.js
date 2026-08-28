@@ -2209,6 +2209,19 @@ const fakeDb = {
           ok((lh73.match(/sanitizeUnanchoredThresholds/g) || []).length >= 2,
           'F73：draft 与 formal 两处生成点都接了清洗（同口径唯一实现）');
         }
+        // ── F78（老师实测第2节两次报错：讲稿出稿超时余量为零）──────────────────────
+        {
+          const ru78 = read('src/main/api/request-utils.js');
+          ok(/timeoutMs = 300000/.test(ru78) && !/timeoutMs = 180000/.test(ru78),
+          'F78：AI 请求超时 180s→300s（讲稿出稿常态 127-173s，旧值余量几乎为零）');
+          ok(ru78.includes('讲稿出稿实测常态就要 127-173s'),
+          'F78：超时值改动附 trace 实证依据（不是拍脑袋调参）');
+          const ls78 = read('src/renderer/src/v2/LectureStage.jsx');
+          ok(ls78.includes('looksNetwork') && ls78.includes('服务器多半还在写'),
+          'F78：网络类中断改为"稍后刷新确认"话术，不再诱导老师立刻重试（每次重试烧 3-9 分钟算力）');
+          ok(/Failed to fetch\|fetch failed\|NetworkError\|timeout\|超时\|ECONNRESET\|aborted/.test(ls78),
+          'F78：网络错误识别覆盖 Failed to fetch / 超时 / 连接重置等常见形态');
+        }
         // ── F77（老师：讲稿页两个生成按钮合一 + 分区编号跳号）──────────────────────
         {
           const ls77 = read('src/renderer/src/v2/LectureStage.jsx');
