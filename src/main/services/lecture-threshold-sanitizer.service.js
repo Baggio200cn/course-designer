@@ -21,10 +21,17 @@ function sanitizeUnanchoredThresholds(script, { materials = [], courseFacts = nu
   const hasAnchor = (n) => new RegExp(`${n}\s*%`).test(anchor);
   const changes = [];
   // 阈值语境：低于/高于/超过/不足/达到/不低于/不超过 + 数字%
-  const out = text.replace(/(低于|高于|超过|不足|达到|不低于|不超过)\s*(\d{1,3})\s*%/g, (whole, verb, num) => {
+  let out = text.replace(/(低于|高于|超过|不足|达到|不低于|不超过)\s*(\d{1,3})\s*%/g, (whole, verb, num) => {
     if (hasAnchor(num)) return whole;              // 有据 → 不动
     changes.push(`${verb}${num}% → ${verb}设定阈值`);
     return `${verb}设定阈值`;
+  });
+  // F73b（2026-08-27 老师 v5 实测漏网）：板书行常用数学符号写阈值——
+  //   "连续30分钟准确率<92%→自动切人工"，中文动词正则抓不到。补符号形式。
+  out = out.replace(/([<>≤≥]=?)\s*(\d{1,3})\s*%/g, (whole, op, num) => {
+    if (hasAnchor(num)) return whole;
+    changes.push(`${op}${num}% → ${op}设定阈值`);
+    return `${op}设定阈值`;
   });
   return { text: out, changes };
 }

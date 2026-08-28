@@ -2197,6 +2197,14 @@ const fakeDb = {
           'F73行为：素材有据(80%)与事实块有据(50%)的数字一律不动');
           ok(r73.changes.length === 1 && /92% → /.test(r73.changes[0]),
           'F73行为：改动留痕可追溯（不静默改老师的稿子）');
+          // F73b：板书行常用数学符号写阈值，中文动词正则抓不到（老师 v5 实测漏网）
+          const r73b = san.sanitizeUnanchoredThresholds(
+            '板书：连续30分钟准确率<92%→自动切人工；达标率≥80%即可。',
+            { materials: [{ text: '教材：达标率 80% 以上为合格' }], courseFacts: null });
+          ok(!/92\s*%/.test(r73b.text) && /<设定阈值/.test(r73b.text),
+          'F73b行为：符号写法 <92% 同样被清洗（补中文动词正则的漏网）');
+          ok(/≥80\s*%/.test(r73b.text),
+          'F73b行为：符号写法但有据（≥80% 素材里有）不动');
           const lh73 = read('src/main/ipc/v2/lesson.handlers.js');
           ok((lh73.match(/sanitizeUnanchoredThresholds/g) || []).length >= 2,
           'F73：draft 与 formal 两处生成点都接了清洗（同口径唯一实现）');
