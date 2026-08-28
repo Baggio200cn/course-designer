@@ -143,14 +143,43 @@ function enforceOnWrite(artifact, allArtifacts) {
  * 级别均为 soft——引用问题需要老师裁量，不拦写入；配合 quality.js 数字锚点检查
  * 使用（本函数抓"引用指错地方"，数字锚点抓"真引用挂假内容"）。
  */
+/**
+ * parseCitations — 解析讲稿里的〔来源：文件·第N段〕。
+ *
+ * F79（2026-08-27 批量核查实测）：旧正则 `〔来源：([^·〕]+)·第(\d+)段〕` 只认最窄的一种写法，
+ * 模型实际产出的合法变体全部落空 → CIT1-3 漏检、CIT5 误报成"不可溯源"：
+ *   ① 分隔点前后带空格：「xxx.md · 第71段」
+ *   ② 多段号合并：「xxx.md·第15、16、92段」
+ *   ③ 段号范围：「xxx.md·第79-85段」
+ *   ④ 一个〔〕里写两个来源：「A.md·第95段、B课·第192段」
+ * 现在：先按顿号/分号切出每个"来源片段"，再逐片段抽文件名与全部段号，
+ * 每个段号产出一条 citation（便于 CIT2 逐个查越界）。
+ */
 function parseCitations(script) {
-  return [...String(script || '').matchAll(/〔来源：([^·〕]+)·第(\d+)段〕/g)].map((m, i) => ({
-    index: i,
-    file: m[1].trim(),
-    paragraph: Number(m[2]),
-    // 引用前 60 字作为"引用语境"（重合度比对用）
-    context: String(script).slice(Math.max(0, m.index - 60), m.index),
-  }));
+  const out = [];
+  const s = String(script || '');
+  for (const m of s.matchAll(/〔来源：([^〕]+)〕/g)) {
+    const inner = String(m[1] || '').trim();
+    // 一个〔〕内可能并列多个来源：用"、"或"；"切（但"第15、16段"里的顿号不能切，
+    // 所以只在顿号后面跟着"非数字"时才当作来源分隔）
+    const parts = inner.split(/[、；;](?=\s*[^\d\s])/).map((x) => x.trim()).filter(Boolean);
+    for (const part of parts) {
+      // 文件名 · 第N段 / 第N、M段 / 第N-M段（分隔点前后可有空格）
+      const hit = part.match(/^(.+?)\s*[·・]\s*第\s*([\d、,\-–~\s]+?)\s*段$/);
+      if (!hit) continue;                        // 不符合"文件·第N段"结构 → 交给 CIT5 判不可溯源
+      const file = hit[1].trim();
+      const nums = String(hit[2]).match(/\d+/g) || [];
+      for (const n of nums) {
+        out.push({
+          index: out.length,
+          file,
+          paragraph: Number(n),
+          context: s.slice(Math.max(0, m.index - 60), m.index),
+        });
+      }
+    }
+  }
+  return out;
 }
 
 function bigramOverlap(a, b) {
@@ -173,9 +202,19 @@ function checkLectureCitations(artifact, notebook) {
   const citations = parseCitations(script);
   if (!citations.length) return v;
   const materials = Array.isArray(notebook?.courseMaterials) ? notebook.courseMaterials : [];
+  // F79b（2026-08-27 批量核查实测）：文件名比对要**归一化**再比。素材池真名
+  //   「AI Engineering Skills Map · 四小时互动演示课」（分隔点带空格），讲稿写成
+  //   「…Map·四小时…」（无空格）——实质同一份文件，旧的全等/includes 比对全判成
+  //   CIT1 引用断链（4 节里误报 22 处），真断链反而被淹没。
+  const normName = (x) => String(x || '').replace(/[\s·・]/g, '').replace(/\.\w+$/, '').toLowerCase();
   for (const c of citations) {
+    const cn = normName(c.file);
     const mat = materials.find((f) => String(f?.fileName || '').trim() === c.file)
-      || materials.find((f) => String(f?.fileName || '').includes(c.file) || c.file.includes(String(f?.fileName || '').replace(/\.\w+$/, '')));
+      || materials.find((f) => normName(f?.fileName) === cn)
+      || materials.find((f) => {
+        const fn = normName(f?.fileName);
+        return fn && cn && (fn.includes(cn) || cn.includes(fn));
+      });
     if (!mat) {
       v.push({ inv: 'CIT1', level: 'soft', message: `引用的素材文件「${c.file}」不在本课素材池——引用断链` });
       continue;
@@ -197,9 +236,15 @@ function checkLectureCitations(artifact, notebook) {
   //   这里用宽松正则捞全部〔来源：…〕，凡不符合规范格式的都标出来。
   //   白名单：〔来源：课程级事实…〕是合法的非文件引用（F67 起讲稿可引事实块）。
   try {
+    // F79：判定改为"这个〔〕里**解析不出任何 文件·第N段 结构**"才算不可溯源。
+    //   此前拿 citations 反推字符串做全等比对，把「.md · 第71段」（点号带空格）、
+    //   「·第15、16段」（多段号）这类合法变体全判成不可溯源——批量实测 18 处里
+    //   大部分是这种误报，会把真问题淹没。
     const allCites = [...String(script).matchAll(/〔来源：([^〕]+)〕/g)].map((m) => m[1].trim());
-    const strictOk = new Set(citations.map((c) => `${c.file}·第${c.paragraph}段`));
-    const malformed = [...new Set(allCites.filter((c) => !strictOk.has(c) && !/^课程级事实/.test(c)))];
+    const parsable = (inner) => inner
+      .split(/[、；;](?=\s*[^\d\s])/)
+      .some((part) => /[·・]\s*第\s*[\d、,\-–~\s]+\s*段$/.test(part.trim()));
+    const malformed = [...new Set(allCites.filter((c) => !parsable(c) && !/^课程级事实/.test(c)))];
     if (malformed.length) {
       v.push({
         inv: 'CIT5',

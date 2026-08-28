@@ -2209,6 +2209,29 @@ const fakeDb = {
           ok((lh73.match(/sanitizeUnanchoredThresholds/g) || []).length >= 2,
           'F73：draft 与 formal 两处生成点都接了清洗（同口径唯一实现）');
         }
+        // ── F79（批量核查发现质检自身误报：引用格式变体全被误判）──────────────────
+        {
+          const o79 = require('../src/main/v2/ontology');
+          // 解析器要吃下模型实际产出的四种合法变体
+          const variants = [
+            ['〔来源：a.md · 第71段〕', '分隔点带空格'],
+            ['〔来源：a.md·第15、16、92段〕', '多段号合并'],
+            ['〔来源：a.md·第79-85段〕', '段号范围'],
+            ['〔来源：a.md·第95段、b课·第192段〕', '一个括号两个来源'],
+          ];
+          const allParsed = variants.every(([t]) => o79.parseCitations(t).length > 0);
+          ok(allParsed, 'F79：parseCitations 覆盖空格/多段号/范围/双来源四种合法变体（旧正则全落空）');
+          ok(o79.parseCitations('〔来源：a.md·第15、16、92段〕').length === 3,
+          'F79：多段号展开成多条 citation（每段独立查越界）');
+          ok(o79.parseCitations('〔来源：PPT数据点〕').length === 0,
+          'F79：真不可溯源的引用仍然解析不出（不放水）');
+          // 文件名比对归一化：素材池「A · B」vs 引用「A·B」应视为同一份
+          const nb79 = { courseMaterials: [{ fileName: 'AI Engineering Skills Map · 四小时互动演示课', text: '段落\n'.repeat(240) }] };
+          const v79 = o79.checkLectureCitations(
+            { type: 'lecture_final', content: { finalScript: '正文〔来源：AI Engineering Skills Map·四小时互动演示课·第100段〕' } }, nb79);
+          ok(!v79.some((x) => x.inv === 'CIT1'),
+          'F79b：文件名只差空格时不报引用断链（批量实测曾误报 22 处，淹没真问题）');
+        }
         // ── F78（老师实测第2节两次报错：讲稿出稿超时余量为零）──────────────────────
         {
           const ru78 = read('src/main/api/request-utils.js');
