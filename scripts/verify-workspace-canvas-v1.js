@@ -1727,6 +1727,57 @@ const fakeDb = {
           ok(va20.includes('自动确认会让批量跑完直接架空老师复核'),
           'F20：撤销原因留档在代码注释（防止后人当作漏写又加回去）');
         }
+        // ── F91（2026-08-29 交付核查：考核权重全仓不一致）──────
+        // 分两层：节级评分维度各节可以不同（讲稿第4节是正确范例，节级+全课并存且各标来源）；
+        // 课程级框架必须唯一。病灶是 course_context.assessment 当初 AI 编的
+        // （_evidence.quote 空、confidence=low）。只统一课程级，绝不碰节级。
+        {
+          const rv91 = require('../src/main/ipc/v2/review.handlers');
+          const cap = {};
+          rv91.register({ handle: (ch, fn) => { cap[ch] = fn; } }, () => ({ db: db91 }));
+          ok(typeof cap['v2:normalizeAssessment'] === 'function', 'F91：v2:normalizeAssessment 通道已注册');
+          const W = { 过程性: 50, 结果性: 30, 平时表现: 20 };
+          const mk = () => {
+            const store = [
+              { id: 1, type: 'course_context', status: 'draft', updatedAt: '2026-08-01T00:00:00Z',
+                content: { assessment: { weights: { 参与度: 60, 测验: 20, 考试: 10, 作业: 5, 讨论: 5 }, _evidence: { quote: '', confidence: 'low' } } } },
+              { id: 2, type: 'schedule_table', status: 'draft', updatedAt: '2026-08-01T00:00:00Z',
+                content: { evaluation: { approach: '本课程采用过程性考核与终结性考核结合的方式，考核权重为参与度60%、测验20%、考试10%、作业5%、讨论5%，及格线60分。', components: ['参与度'], weights: { 参与度: 60 } } } },
+              { id: 3, type: 'ppt_outline', status: 'draft', updatedAt: '2026-08-01T00:00:00Z', metadata: { lessonNumber: 3 },
+                content: { pages: [{ dataPoint: '日常表现20%/实训作品40%/评测报告30%/互评表现10%' }] } },
+            ];
+            return { listArtifacts: () => store, updateArtifact: (id, patch) => { const t = store.find((x) => x.id === id); if (t) Object.assign(t, patch); }, __store: store };
+          };
+          let db91 = mk();
+          rv91.register({ handle: (ch, fn) => { cap[ch] = fn; } }, () => ({ db: db91 }));
+          const norm = cap['v2:normalizeAssessment'];
+
+          const bad = await norm({}, { notebookId: 9, weights: { 甲: 50, 乙: 30 } });
+          ok(bad.success === false && /100%/.test(bad.error || ''),
+          'F91：权重合计不等于 100% 直接拒绝（防止改出一套算不平的框架）');
+
+          db91 = mk();
+          const pv = await norm({}, { notebookId: 9, weights: W });
+          ok(pv.data.dryRun === true && pv.data.changes.length >= 3
+             && db91.__store[0].content.assessment.weights['参与度'] === 60,
+          'F91：默认 dryRun 只预览，一条数据都不改');
+
+          db91 = mk();
+          const done91 = await norm({}, { notebookId: 9, weights: W, dryRun: false });
+          const cc91 = db91.__store.find((x) => x.id === 1).content.assessment;
+          const ev91 = db91.__store.find((x) => x.id === 2).content.evaluation;
+          ok(JSON.stringify(cc91.weights) === JSON.stringify(W) && cc91._evidence.confidence === 'high' && /老师拍板/.test(cc91._evidence.sourceKind),
+          'F91行为：课程级事实权重改为老师拍板值，且证据标注不再冒充素材推断');
+          ok(JSON.stringify(ev91.weights) === JSON.stringify(W)
+             && JSON.stringify(ev91.components) === JSON.stringify(Object.keys(W))
+             && /考核权重为过程性50%、结果性30%、平时表现20%/.test(ev91.approach)
+             && /及格线60分/.test(ev91.approach),
+          'F91行为：进度表 weights/components/approach 三处同改，且只换权重不伤及格线');
+          ok(db91.__store.find((x) => x.id === 3).content.pages[0].dataPoint === '日常表现20%/实训作品40%/评测报告30%/互评表现10%',
+          'F91行为：课件的节级评分维度原样不动（一刀切会把讲稿第4节那种正确写法也改坏）');
+          ok(done91.data.summary.includes('节级'),
+          'F91：结果摘要明说没碰节级——老师看得见改动边界');
+        }
         // ── F90（2026-08-29 老师二次报障，而服务端产出已经是好的）──────
         // 复验：/report-live 返回的 HTML 已含 /files?p= 且零 local-img://，各环节也已全 4 节。
         // 老师看到的是浏览器缓存的旧副本——因为这页一个缓存头都没有。

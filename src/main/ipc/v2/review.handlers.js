@@ -309,6 +309,86 @@ function register(ipcMain, getDeps) {
       return { success: false, error: error.message };
     }
   });
+  // ── F91（2026-08-29 交付核查发现考核权重全仓不一致）────────────────────────
+  //   老师整门课做完后核查，发现"考核权重"在 7 处产物里各说各话。细看后要分清两层：
+  //     · 节级评分维度（本节课怎么打分）——各节不同是合理的，讲稿第4节就是正确范例：
+  //       "本节三维度30/50/20〔来源：PPT数据点〕" + "全课框架50/30/20〔来源：课程级事实〕"
+  //     · 课程级考核框架（全课统一）——必须唯一，否则拿去评审就是硬伤
+  //   真正的病灶是课程级权威源：course_context.assessment 当时是 AI 编的
+  //   （_evidence.quote 为空、confidence=low），与讲稿里的全课框架直接冲突。
+  //   本通道只统一**课程级**那一处，绝不碰各节的节级维度——一刀切会把对的改坏。
+  //   ① 默认 dryRun 只报不改；② 改完把 _evidence 标成老师拍板，不再冒充素材推断。
+  ipcMain.handle('v2:normalizeAssessment', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      const weights = payload.weights && typeof payload.weights === 'object' ? payload.weights : null;
+      if (!weights || !Object.keys(weights).length) return { success: false, error: '缺 weights（老师拍板的权重）' };
+      const sum = Object.values(weights).reduce((a, b) => a + (Number(b) || 0), 0);
+      if (sum !== 100) return { success: false, error: `权重合计 ${sum}%，必须等于 100%` };
+      const dryRun = payload.dryRun !== false;
+      const changes = [];
+
+      const all = (db.listArtifacts({ notebookId }) || []).filter((a) => a && a.status !== 'deleted');
+      const wText = Object.entries(weights).map(([k, v]) => `${k}${v}%`).join('、');
+
+      // ① 课程级事实：结构化权重 + 证据来源标注
+      const cc = all.filter((a) => a.type === 'course_context')
+        .sort((x, y) => new Date(y.updatedAt || 0) - new Date(x.updatedAt || 0))[0];
+      if (cc && cc.content && cc.content.assessment) {
+        const before = JSON.stringify(cc.content.assessment.weights || {});
+        if (before !== JSON.stringify(weights)) {
+          changes.push({ where: '课程级事实 assessment.weights', id: cc.id, before, after: JSON.stringify(weights) });
+          if (!dryRun) {
+            const next = JSON.parse(JSON.stringify(cc.content));
+            next.assessment.weights = weights;
+            next.assessment._evidence = { sourceKind: '老师拍板', quote: wText, confidence: 'high' };
+            db.updateArtifact(Number(cc.id), { content: next });
+          }
+        }
+      }
+
+      // ② 进度表 evaluation：三处必须同改——approach 是给人看的整句，
+      //    components/weights 是给下游程序读的结构化数据。只改一处会造成新的自相矛盾。
+      const sch = all.filter((a) => a.type === 'schedule_table')
+        .sort((x, y) => new Date(y.updatedAt || 0) - new Date(x.updatedAt || 0))[0];
+      const ev = sch && sch.content && sch.content.evaluation;
+      if (ev && typeof ev === 'object') {
+        const beforeW = JSON.stringify(ev.weights || {});
+        if (beforeW !== JSON.stringify(weights)) {
+          const oldApproach = String(ev.approach || '');
+          const nextApproach = oldApproach.replace(/考核权重为[^，。]*/, `考核权重为${wText}`);
+          changes.push({ where: '进度表 evaluation.weights', id: sch.id, before: beforeW, after: JSON.stringify(weights) });
+          changes.push({ where: '进度表 evaluation.components', id: sch.id, before: JSON.stringify(ev.components || []), after: JSON.stringify(Object.keys(weights)) });
+          if (nextApproach !== oldApproach) {
+            changes.push({ where: '进度表 evaluation.approach', id: sch.id, before: oldApproach.slice(0, 80), after: nextApproach.slice(0, 80) });
+          }
+          if (!dryRun) {
+            const c = JSON.parse(JSON.stringify(sch.content));
+            c.evaluation.weights = weights;
+            c.evaluation.components = Object.keys(weights);
+            c.evaluation.approach = nextApproach;
+            db.updateArtifact(Number(sch.id), { content: c });
+          }
+        }
+      }
+
+      return {
+        success: true,
+        data: {
+          dryRun,
+          weights,
+          changes,
+          summary: (dryRun ? '预览：' : '已统一：') + changes.length + ' 处课程级考核权重'
+            + '（节级评分维度未触碰——各节不同属正常）',
+        },
+      };
+    } catch (error) {
+      return { success: false, error: error.message };
+    }
+  });
 }
 
 module.exports = { register, REJECT_REASONS };
