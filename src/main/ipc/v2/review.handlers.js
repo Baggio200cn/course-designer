@@ -469,6 +469,116 @@ function register(ipcMain, getDeps) {
       return { success: false, error: error.message };
     }
   });
+  // ── F94（2026-08-29 老师：清理你觉得没有用的图片）────────────────────────────
+  //   课程库 _生成图片 目录累积了 750 个文件 476MB，其中只有约 40 张是课件在用的——
+  //   其余是早期「3 候选配图」和多次重试留下的废弃产物（配图占了 AI 成本的 99.5%，
+  //   候选数 3→1 之后不再新增，但历史包袱还在）。
+  //   ⚠ 这些图被课件与报告**按绝对路径引用**：报告在线预览的 <img src> 就指向这里，
+  //     整目录删掉会让报告图全裂。所以必须精确算出「在用集合」再动手。
+  //   在用来源有三处，缺一不可：
+  //     ① ppt_page_image 产物的 imagePath / filePath（页级配图的权威登记）
+  //     ② ppt_outline.pptPages[].imagePath（页面对象上直接挂的）
+  //     ③ 任何产物 content 里出现的该目录下文件名（证据附件、封面图等兜底扫描）
+  //   删除方式是**移到 _removed 子目录**而非物理删除——老师随时可以捞回来。
+  ipcMain.handle('v2:cleanupUnusedImages', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      const dryRun = payload.dryRun !== false;
+
+      const fsx = require('fs');
+      const pathx = require('path');
+      const ws = require('../../services/workspace-dir.service');
+      const nb = db.getNotebookById(notebookId);
+      if (!nb) return { success: false, error: 'Notebook not found' };
+
+      let courseDir = '';
+      try {
+        // 注意签名是 { db, courseName }，不是 notebookId
+        courseDir = ws.courseDir ? ws.courseDir({ db, courseName: nb.name || '' }) : '';
+      } catch (e) { courseDir = ''; }
+      if (!courseDir) {
+        // 兜底：从任一产物的 imagePath 反推课程目录
+        const any = (db.listArtifacts({ notebookId }) || [])
+          .map((a) => String((a.content && (a.content.imagePath || a.content.filePath)) || ''))
+          .find((p) => p.includes('_生成图片'));
+        if (any) courseDir = any.split('_生成图片')[0];
+      }
+      if (!courseDir) return { success: false, error: '定位不到课程目录（没有任何配图产物可反推）' };
+      const imgDir = pathx.join(courseDir, '_生成图片');
+      if (!fsx.existsSync(imgDir)) return { success: false, error: '_生成图片 目录不存在：' + imgDir };
+
+      // ── 算「在用集合」
+      const all = (db.listArtifacts({ notebookId }) || []).filter((a) => a && a.status !== 'deleted');
+      const used = new Set();
+      const addPath = (p) => {
+        const str = String(p || '').trim();
+        if (!str) return;
+        const base = str.split(/[\\/]/).pop();
+        if (base) used.add(base);
+      };
+      for (const a of all) {
+        const c = a.content;
+        if (!c) continue;
+        if (a.type === 'ppt_page_image') { addPath(c.imagePath); addPath(c.filePath); }
+        if (a.type === 'ppt_outline' && Array.isArray(c.pptPages)) {
+          c.pptPages.forEach((pg) => addPath(pg && pg.imagePath));
+        }
+        // 兜底：整个 content 里凡是提到该目录下的文件名都算在用
+        const blob = typeof c === 'string' ? c : JSON.stringify(c);
+        const re = /[\w.-]+\.(?:png|jpg|jpeg|webp)/gi;
+        let m;
+        while ((m = re.exec(blob))) used.add(m[0]);
+      }
+
+      // ── 扫盘比对
+      const files = fsx.readdirSync(imgDir).filter((f) => {
+        const fp = pathx.join(imgDir, f);
+        try { return fsx.statSync(fp).isFile(); } catch (e) { return false; }
+      });
+      const keep = [];
+      const drop = [];
+      let keepBytes = 0;
+      let dropBytes = 0;
+      for (const f of files) {
+        const size = (() => { try { return fsx.statSync(pathx.join(imgDir, f)).size; } catch (e) { return 0; } })();
+        if (used.has(f)) { keep.push(f); keepBytes += size; } else { drop.push({ f, size }); dropBytes += size; }
+      }
+
+      // ── 执行：移到 _removed（可恢复）
+      let moved = 0;
+      if (!dryRun && drop.length) {
+        const trash = pathx.join(imgDir, '_removed');
+        fsx.mkdirSync(trash, { recursive: true });
+        for (const d of drop) {
+          try { fsx.renameSync(pathx.join(imgDir, d.f), pathx.join(trash, d.f)); moved += 1; } catch (e) { /* 跳过占用中的 */ }
+        }
+      }
+
+      const mb = (n) => Math.round((n / 1048576) * 10) / 10;
+      return {
+        success: true,
+        data: {
+          dryRun,
+          imgDir,
+          total: files.length,
+          keep: keep.length,
+          keepMB: mb(keepBytes),
+          drop: drop.length,
+          dropMB: mb(dropBytes),
+          moved,
+          sampleKeep: keep.slice(0, 5),
+          sampleDrop: drop.slice(0, 5).map((d) => d.f),
+          summary: (dryRun ? '预览：' : '已移入 _removed：') + drop.length + ' 个未被任何产物引用的图片（' + mb(dropBytes)
+            + ' MB）；保留在用 ' + keep.length + ' 个（' + mb(keepBytes) + ' MB）。移动不是删除，可从 _生成图片/_removed 取回。',
+        },
+      };
+    } catch (error) {
+      return { success: false, error: error.message };
+    }
+  });
 }
 
 module.exports = { register, REJECT_REASONS };
