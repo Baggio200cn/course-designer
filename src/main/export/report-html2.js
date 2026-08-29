@@ -450,6 +450,23 @@ function buildReportHtml2(report, opts = {}) {
   modal.addEventListener('click', function(e){ if(e.target===modal) modal.classList.remove('open'); });
   document.addEventListener('keydown', function(e){ if(e.key==='Escape') modal.classList.remove('open'); });
 })();
+// ── F87（2026-08-29 老师「点主页竟然跳转至驭课的页面上」）─────────────────────
+//   版式预览用的是 <iframe srcDoc>，而 srcDoc 文档的 base URL 继承父页面。
+//   于是目录里的 <a href="#cover"> 不会在 iframe 内滚动，而是被解析成
+//   https://<站点>/yuke/#cover 并真的导航过去——iframe 里就变成了驭课应用本身，
+//   老师看到报告区域"跳到驭课页面"，且从此改不了也存不了（里面已经不是报告了）。
+//   修法：拦截站内锚点，改为 iframe 内部滚动。对导出的独立 HTML 同样无害（更平滑）。
+(function () {
+  document.addEventListener('click', function (e) {
+    var a = e.target && e.target.closest ? e.target.closest('a[href^="#"]') : null;
+    if (!a) return;
+    var id = a.getAttribute('href').slice(1);
+    if (!id) return;
+    e.preventDefault();
+    var el = document.getElementById(id);
+    if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+})();
 </script>
 ${EDIT ? `
 <div class="yk-editbar">✏️ 版式预览可直接改：点虚线处编辑 · 回车加一条 · 清空即删 · 改完点左侧「<b>💾 保存并刷新</b>」</div>

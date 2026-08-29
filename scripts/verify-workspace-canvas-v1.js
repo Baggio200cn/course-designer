@@ -1722,6 +1722,49 @@ const fakeDb = {
           ok(va20.includes('自动确认会让批量跑完直接架空老师复核'),
           'F20：撤销原因留档在代码注释（防止后人当作漏写又加回去）');
         }
+        // ── F88（2026-08-29 老师「我忘记点那个确认保存按钮了」）──────
+        // 8 项实施数据只写进 state，要再点一次按钮才落库，填了没存零提示 → 数字全丢。
+        // 同一类病 F74 已在讲稿基础信息治过（onCommit 即落库），报告阶段漏了。
+        {
+          const rs88 = read('src/renderer/src/v2/ReportStage.jsx');
+          ok(/onCommit=\{\(k, v\) => \{[\s\S]{0,320}?autoSaveImpl\(next\)/.test(rs88),
+          'F88：实施数据字段失焦即自动落库（不再要求老师记得点保存）');
+          ok(/const next = \{ \.\.\.\(implData \|\| \{\}\), \[k\]: v \};[\s\S]{0,120}?autoSaveImpl\(next\)/.test(rs88),
+          'F88：自动保存传的是合并后的 next 本体，不是回读 implData（避开 F77b 那个 setState 异步陷阱）');
+          ok(/const autoSaveImpl = async \(next\)/.test(rs88) && !/autoSaveImpl = async \(\)/.test(rs88),
+          'F88：autoSaveImpl 签名收数据参数——不从闭包里取，杜绝写丢最后一格');
+          ok(/自动保存失败[\s\S]{0,80}?请点下方/.test(rs88),
+          'F88：自动保存失败时明说并指回手动按钮（失败不能是静默的）');
+          ok(/onClick=\{saveImpl\}/.test(rs88),
+          'F88：手动「保存实施数据」按钮保留作兜底（自动保存挂了还有退路）');
+        }
+        // ── F87（2026-08-29 老师「点主页竟然跳转至驭课的页面上」）──────
+        // srcDoc iframe 的 base URL 继承父页面，目录里的 <a href="#cover"> 被解析成
+        // https://<站点>/yuke/#cover 并真的导航过去 → iframe 里变成驭课应用本身，
+        // 于是"改不了也存不了"（里面已经不是报告了）。三个报障是同一根因的连锁。
+        {
+          const rh = read('src/main/export/report-html2.js');
+          ok(/a\[href\^="#"\]/.test(rh) && /scrollIntoView/.test(rh) && /preventDefault/.test(rh),
+          'F87：报告 HTML 拦截站内锚点，改为 iframe 内部滚动（不再被 srcDoc 的父级 baseURI 带跑）');
+          // 判据用 editbar 那个 <div>（EDIT 分支的 HTML 起点），不是 CSS 里的 .yk-editbar
+          ok(rh.indexOf('a[href^="#"]') > 0 && rh.indexOf('a[href^="#"]') < rh.indexOf('<div class="yk-editbar">'),
+          'F87：拦截脚本在非 editable 分支之外——导出的只读 HTML 也带（不是只修了预览）');
+
+          const rs = read('src/renderer/src/v2/ReportStage.jsx');
+          ok(/setViewMode\('layout'\); setPreviewFs\(true\)/.test(rs),
+          'F87b：点「版式预览·可改」一次到位直接进大页（老师要求两个功能合一）');
+          // 注释里会提到旧按钮名，所以判按钮本体：不该再有独立的「只开全屏」按钮
+          ok(!/onClick=\{\(\) => setPreviewFs\(true\)\}/.test(rs),
+          'F87b：原来那个单独的「⛶ 放大看」按钮已撤（否则两个入口并存又是一次困惑）');
+          ok(/extraHeader=\{viewMode === 'layout' && layoutHtml/.test(rs) && /💾 保存并刷新[\s\S]{0,600}?extraHeader|extraHeader[\s\S]{0,600}?💾 保存并刷新/.test(rs),
+          'F87c：全屏版式页头部带「保存并刷新」（此前大页无任何保存入口＝改完存不下）');
+          const pf = read('src/renderer/src/v2/PreviewFullscreen.jsx');
+          ok(/\{extraHeader\}/.test(pf),
+          'F87c：PreviewFullscreen 确实渲染 extraHeader（传了参数不等于会显示）');
+          // 编辑回传挂在 window 上，全屏 iframe 才收得到——这是"大页能改"的前提
+          ok(/window\.addEventListener\('message', onMsg\)/.test(rs),
+          'F87c：编辑回传监听挂在 window（不绑定具体 iframe，内嵌与全屏两个实例都生效）');
+        }
         // ── F86b（2026-08-29 清理 F86 造成的 22 份重复产物）──────
         // INV5 一直在日志里喊"已存在 X 份同类型产物"，但只喊不处理。补上处理通道。
         {

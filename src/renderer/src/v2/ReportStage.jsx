@@ -221,6 +221,21 @@ export default function ReportStage({
     const r = await api.saveImplementationDataV2({ notebookId: selectedNotebookId, data: implData || {} });
     setImplSaved(r?.success ? '✅ 已保存 —— 重新生成报告后生效' : ('保存失败：' + (r?.error || '未知')));
   };
+  // ── F88（2026-08-29 老师「我忘记点那个确认保存按钮了」）──────────────────────
+  //   老师填完 8 项实施数据直接去生成报告，数字全丢——因为这些字段只写进组件 state，
+  //   要再点一次「💾 保存实施数据」才落库，而系统对"填了没存"零提示。
+  //   同一类病 F74 已在讲稿基础信息上治过（onCommit 即自动落库），报告阶段漏了。
+  //   ⚠ 必须传合并后的 next 本体，不能在这里读 implData —— setState 是异步的，
+  //     读到的是上一版，会把刚填的那格写丢（F77b 踩过的同一个 React 闭包陷阱）。
+  const autoSaveImpl = async (next) => {
+    if (!selectedNotebookId || typeof api?.saveImplementationDataV2 !== 'function') return;
+    try {
+      const r = await api.saveImplementationDataV2({ notebookId: selectedNotebookId, data: next || {} });
+      setImplSaved(r?.success ? '✅ 已自动保存' : ('⚠ 自动保存失败：' + (r?.error || '未知') + ' —— 请点下方「💾 保存实施数据」重试'));
+    } catch (e) {
+      setImplSaved('⚠ 自动保存失败：' + (e?.message || '请求异常') + ' —— 请点下方「💾 保存实施数据」重试');
+    }
+  };
   const implFilled = IMPL_FIELDS.filter(([k]) => String((implData || {})[k] || '').trim()).length;
   // 2026-08-21 实证材料上传/移除
   const [evidenceNote, setEvidenceNote] = React.useState('');
@@ -279,7 +294,12 @@ export default function ReportStage({
             key={`${selectedNotebookId || 0}:${implStamp}`}
             fields={IMPL_FIELDS}
             initial={implData || {}}
-            onCommit={(k, v) => { setImplSaved(''); setImplData((prev) => ({ ...(prev || {}), [k]: v })); }}
+            onCommit={(k, v) => {
+              setImplSaved('');
+              const next = { ...(implData || {}), [k]: v };
+              setImplData(next);
+              autoSaveImpl(next);   // F88：失焦即落库，不再依赖老师记得点保存
+            }}
           />
           <div style={{ display: 'flex', gap: 8, marginTop: 8, alignItems: 'center' }}>
             <button className="v2-btn v2-btn-xs v2-btn-primary" onClick={saveImpl} disabled={!selectedNotebookId}>💾 保存实施数据</button>
@@ -418,11 +438,14 @@ export default function ReportStage({
             <div className="v2-panel-head">
               <h3>报告内容</h3>
               <div className="v2-inline-actions">
+                {/* F87b（2026-08-29 老师「版式预览，直接就放大看，把2个功能合在一起」）：
+                    原来要点两次——先「版式预览」再「⛶ 放大看」。版式预览本来就是给老师
+                    通读排版用的，小窗看不清，合成一次点击直接进大视图；关掉后仍回到内嵌版式。 */}
                 <button
                   className={`v2-btn v2-btn-xs ${viewMode === 'layout' ? 'v2-btn-primary' : 'v2-btn-secondary'}`}
-                  onClick={() => setViewMode('layout')}
-                  title="按最终版式显示，虚线处可直接改；改完保存并刷新，再导 Word/PDF"
-                >🌐 版式预览·可改</button>
+                  onClick={() => { setViewMode('layout'); setPreviewFs(true); }}
+                  title="按最终版式全屏显示，虚线处可直接改；改完在大页里点「保存并刷新」，再导 Word/PDF"
+                >🌐 版式预览·可改（大页）</button>
                 <button
                   className={`v2-btn v2-btn-xs ${viewMode === 'preview' ? 'v2-btn-primary' : 'v2-btn-secondary'}`}
                   onClick={() => setViewMode('preview')}
@@ -449,7 +472,6 @@ export default function ReportStage({
                     {saving ? '⏳ 保存中…' : (layoutLoading ? '⏳ 刷新中…' : '💾 保存并刷新')}
                   </button>
                   <button className="v2-btn v2-btn-xs" onClick={loadLayout} disabled={layoutLoading}>↻ 只刷新（丢弃未保存改动）</button>
-                  <button className="v2-btn v2-btn-xs" onClick={() => setPreviewFs(true)} disabled={!layoutHtml}>⛶ 放大看</button>
                   <span className="v2-hint" style={{ fontSize: 11 }}>
                     虚线处可直接改（回车加一条、清空即删）；血缘矩阵/KPI/知识图谱/覆盖矩阵/产物清单/证据画廊是系统按真实产物汇编的，锁定不可改。
                   </span>
@@ -550,6 +572,21 @@ export default function ReportStage({
         <PreviewFullscreen
           title={`教学实施报告${viewMode === 'layout' ? '版式预览（可改）' : '预览'} · ${report.courseName || '本课程'}`}
           onClose={() => setPreviewFs(false)}
+          /* F87c（2026-08-29 老师「在放大页上不能手动修改，不能保存」）：
+             改是能改的（postMessage 监听挂在 window 上，全屏 iframe 一样能回传），
+             但大页里没有任何保存入口——老师改完只能退出全屏再找按钮，等同于不能存。
+             把「保存并刷新 / 只刷新」搬进全屏头部，改完就地存。 */
+          extraHeader={viewMode === 'layout' && layoutHtml ? (
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <button
+                className="v2-btn v2-btn-primary v2-btn-xs"
+                onClick={async () => { const okSave = await onSave(); if (okSave !== false) await loadLayout(); }}
+                disabled={saving || layoutLoading}
+              >{saving ? '⏳ 保存中…' : (layoutLoading ? '⏳ 刷新中…' : '💾 保存并刷新')}</button>
+              <button className="v2-btn v2-btn-xs" onClick={loadLayout} disabled={layoutLoading}>↻ 只刷新（丢弃未保存改动）</button>
+              <span className="v2-hint" style={{ fontSize: 11 }}>虚线处可直接改（回车加一条、清空即删）；矩阵/KPI/图谱等系统汇编项锁定不可改。</span>
+            </div>
+          ) : null}
         >
           {viewMode === 'layout' && layoutHtml
             ? <iframe title="报告版式预览（全屏）" srcDoc={layoutHtml} style={{ width: '100%', height: '100%', minHeight: '80vh', border: 0, background: '#fff' }} />
