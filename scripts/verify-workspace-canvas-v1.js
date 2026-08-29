@@ -1727,6 +1727,21 @@ const fakeDb = {
           ok(va20.includes('自动确认会让批量跑完直接架空老师复核'),
           'F20：撤销原因留档在代码注释（防止后人当作漏写又加回去）');
         }
+        // ── F90（2026-08-29 老师二次报障，而服务端产出已经是好的）──────
+        // 复验：/report-live 返回的 HTML 已含 /files?p= 且零 local-img://，各环节也已全 4 节。
+        // 老师看到的是浏览器缓存的旧副本——因为这页一个缓存头都没有。
+        // 这页每次现算（报告会改、配图会重生成、汇编逻辑会升级），缓存必然让老师看到过期内容。
+        {
+          const srv90 = read('src/server/server.js');
+          const liveSeg = srv90.split("if (p === '/report-live')")[1] || '';
+          ok(/'Cache-Control': 'no-store/.test(liveSeg),
+          'F90：/report-live 响应带 no-store（动态现算页被缓存会让老师误判"保存没生效"）');
+          ok(/Pragma: 'no-cache'/.test(liveSeg) && /Expires: '0'/.test(liveSeg),
+          'F90：同时带 Pragma/Expires 兜底老浏览器与中间代理');
+          // 缓存头必须挂在真正吐报告 HTML 的那次 send 上，不是别处
+          ok(/send\(res, 200, String\(rl\.data\.html[\s\S]{0,220}?'Cache-Control': 'no-store/.test(liveSeg),
+          'F90：no-store 挂在吐报告 HTML 的那次 send 上（不是加在别的分支上充数）');
+        }
         // ── F89（2026-08-29 老师审报告：①不是全4节展示 ②图片不显示）──────
         // ① 五个环节写死 .slice(0,3)，4 节课砍成 3 节，且 samples 没按节次排序，
         //    砍掉哪一节全看上游顺序 —— 库里 4 节产物全都在，是汇编漏的。

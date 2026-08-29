@@ -545,7 +545,16 @@ async function handle(req, res) {
         'window.addEventListener("beforeunload",function(ev){if(!saved){ev.preventDefault();ev.returnValue="";}});' +
         'function mount(){if(document.body)document.body.appendChild(b);else setTimeout(mount,200);}mount();' +
         '})();</script>';
-      send(res, 200, String(rl.data.html || '').replace('</body>', inject + '</body>'), { 'Content-Type': 'text/html; charset=utf-8' });
+      // F90（2026-08-29 老师两次说"图片不显示、课节不全"，而服务端产出已是好的）：
+      //   /report-live 此前一个缓存头都没有 → 浏览器自行启发式缓存，老师刷新拿到的是旧副本。
+      //   这页是**每次现算**的（报告内容会改、配图会重生成、汇编逻辑会升级），
+      //   任何缓存都会让老师看到过期内容并误判成"保存没生效/修复没生效"。一律 no-store。
+      send(res, 200, String(rl.data.html || '').replace('</body>', inject + '</body>'), {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
+        Pragma: 'no-cache',
+        Expires: '0',
+      });
       return;
     }
     // 2026-08-26 F27（台账 F6 兑现）：目录整包 zip 下载——老师"全部生成完成后在哪下载
