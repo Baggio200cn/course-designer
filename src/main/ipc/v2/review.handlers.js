@@ -389,6 +389,86 @@ function register(ipcMain, getDeps) {
       return { success: false, error: error.message };
     }
   });
+  // ── F93（2026-08-29 老师交付核查发现学校名三种写法并存）────────────────────────
+  //   库里同时存在「省工程技术师范」（被截断）、「吉林省工程技术师范」、
+  //   「吉林省工程技术师范学院」三种写法，而老师拍板的正式全称是「吉林工程技术师范学院」。
+  //   学校名会印在每一份交付物的表头上，评审看到三个名字就是硬伤。
+  //   本通道统一课程身份信息（学校/教师/班级/学期），只改这几个明确字段，
+  //   不碰正文内容——正文里的表述由老师自己把关（H10）。
+  //   ① 默认 dryRun 只报不改；② 逐个产物记录改动前后，结果可对账。
+  ipcMain.handle('v2:normalizeCourseIdentity', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      const idn = payload.identity && typeof payload.identity === 'object' ? payload.identity : null;
+      if (!idn || !Object.keys(idn).length) return { success: false, error: '缺 identity（老师拍板的身份信息）' };
+      const dryRun = payload.dryRun !== false;
+      const FIELDS = ['school', 'teacher', 'className', 'semester', 'department'];
+      const changes = [];
+
+      const all = (db.listArtifacts({ notebookId }) || []).filter((a) => a && a.status !== 'deleted');
+
+      // 就地改：对象里存在该字段且值不同才改，绝不新增没有的字段
+      const patchObj = (obj, where, id) => {
+        if (!obj || typeof obj !== 'object') return false;
+        let touched = false;
+        for (const k of FIELDS) {
+          if (idn[k] === undefined) continue;
+          if (!Object.prototype.hasOwnProperty.call(obj, k)) continue;
+          const before = String(obj[k] == null ? '' : obj[k]);
+          const after = String(idn[k]);
+          if (before === after) continue;
+          changes.push({ where: where + '.' + k, id, before, after });
+          if (!dryRun) obj[k] = idn[k];
+          touched = true;
+        }
+        return touched;
+      };
+
+      for (const a of all) {
+        const c = a.content;
+        if (!c || typeof c !== 'object') continue;
+        const next = JSON.parse(JSON.stringify(c));
+        let hit = false;
+        hit = patchObj(next, a.type, a.id) || hit;
+        if (next.header) hit = patchObj(next.header, a.type + '.header', a.id) || hit;
+        if (next.course) hit = patchObj(next.course, a.type + '.course', a.id) || hit;
+        if (next.dossier && next.dossier.course) hit = patchObj(next.dossier.course, a.type + '.dossier.course', a.id) || hit;
+        if (hit && !dryRun) db.updateArtifact(Number(a.id), { content: next });
+      }
+
+      // 笔记本本身（课程名/学校等展示信息的源头）
+      const nb = typeof db.getNotebookById === 'function' ? db.getNotebookById(notebookId) : null;
+      if (nb) {
+        const nbNext = {};
+        for (const k of FIELDS) {
+          if (idn[k] === undefined) continue;
+          if (!Object.prototype.hasOwnProperty.call(nb, k)) continue;
+          const before = String(nb[k] == null ? '' : nb[k]);
+          if (before === String(idn[k])) continue;
+          changes.push({ where: 'notebook.' + k, id: notebookId, before, after: String(idn[k]) });
+          nbNext[k] = idn[k];
+        }
+        if (!dryRun && Object.keys(nbNext).length && typeof db.updateNotebook === 'function') {
+          db.updateNotebook(notebookId, nbNext);
+        }
+      }
+
+      return {
+        success: true,
+        data: {
+          dryRun,
+          identity: idn,
+          changes,
+          summary: (dryRun ? '预览：' : '已统一：') + changes.length + ' 处课程身份信息（只改字段，不动正文）',
+        },
+      };
+    } catch (error) {
+      return { success: false, error: error.message };
+    }
+  });
 }
 
 module.exports = { register, REJECT_REASONS };

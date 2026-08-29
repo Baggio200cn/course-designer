@@ -49,8 +49,14 @@ const STAGE_EXPORT = {
     run: async ({ nb, artifact, outputPath, lessonNumber }) => {
       const { exportLectureWord } = require('../export/word');
       const c = artifact.content || {};
+      // F92（2026-08-29 老师在交付包里发现「本节学时 8（理论 0 / 实践 0）」）：
+      //   这条归档链路只传了 notebook，没挂节课元数据 → word.js 里 theoryH/practiceH
+      //   全取 0，兜底逻辑把课程总学时（8）当成了本节学时，四份讲稿表头全错。
+      //   同一个 bug 2026-08-18 在 v2:lessonExportWord 上修过一次，但没推广到本链路
+      //   与 export.handlers.js —— 修一处不搜同类模式的老毛病（参见 F88）。
+      //   节课学时的权威来源是产物 metadata（theoryHours/practiceHours 由进度表带下来）。
       await exportLectureWord({
-        notebook: nb,
+        notebook: { ...nb, lessonMeta: artifact.metadata || {} },
         lectureTitle: c.title || c.topic || `第${lessonNumber}节课堂讲稿`,
         lectureScript: c.script || c.lectureScript || c.finalScript || c.content || c,
         outputPath,

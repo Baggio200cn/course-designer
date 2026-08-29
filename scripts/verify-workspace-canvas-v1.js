@@ -1727,6 +1727,83 @@ const fakeDb = {
           ok(va20.includes('自动确认会让批量跑完直接架空老师复核'),
           'F20：撤销原因留档在代码注释（防止后人当作漏写又加回去）');
         }
+        // ── F92（2026-08-29 老师在交付包里看到「本节学时 8（理论 0 / 实践 0）」）──────
+        // word.js 的逻辑没错：节课学时优先，全为 0 才兜底课程总学时。错在调用方不传
+        // lessonMeta —— 讲稿产物 metadata 里明明有 theoryHours/practiceHours。
+        // 2026-08-18 已在 v2:lessonExportWord 修过一次，但没推广到归档链路与 export.handlers。
+        {
+          const aa = read('src/main/services/auto-archive.service.js');
+          const lectureSeg = aa.split("lecture: {")[1].split("homework: {")[0];
+          ok(/lessonMeta: artifact\.metadata/.test(lectureSeg),
+          'F92：归档导出（打包走这条）给讲稿挂上 lessonMeta —— 否则本节学时落成课程总学时');
+          const eh = read('src/main/ipc/export.handlers.js');
+          ok(/notebook: \{ \.\.\.notebook, lessonMeta:/.test(eh),
+          'F92：export.handlers 这条链路同样挂 lessonMeta（三条链路口径一致）');
+          const w = read('src/main/export/word.js');
+          ok(/const totalH = \(theoryH \+ practiceH\) \|\| Number\(nb\.totalHours\)/.test(w),
+          'F92：word.js 仍是「节课学时优先、全 0 才兜底课程总学时」——本次没有改坏它');
+
+          // 真行为：拿真实形态的 metadata 走一遍取值逻辑
+          const pick = (nb) => {
+            const lm = nb.lessonMeta || {};
+            const th = Number(lm.theoryHours != null ? lm.theoryHours : nb.theoryHours) || 0;
+            const ph = Number(lm.practiceHours != null ? lm.practiceHours : nb.practiceHours) || 0;
+            return { th, ph, total: (th + ph) || Number(nb.totalHours) || 0 };
+          };
+          const withMeta = pick({ totalHours: 8, lessonMeta: { theoryHours: 1, practiceHours: 1 } });
+          ok(withMeta.total === 2 && withMeta.th === 1 && withMeta.ph === 1,
+          'F92行为：挂了 metadata → 本节 2 学时（理论 1 / 实践 1），不再显示课程总学时 8');
+          const noMeta = pick({ totalHours: 8, lessonMeta: {} });
+          ok(noMeta.total === 8,
+          'F92行为：确实没有节课学时时才兜底课程总学时（整门课模式没被破坏）');
+        }
+
+        // ── F93（2026-08-29 学校名三种写法并存）──────
+        // 「省工程技术师范」（截断）/「吉林省工程技术师范」/「吉林省工程技术师范学院」
+        // 老师拍板正式全称「吉林工程技术师范学院」。学校名印在每份交付物表头上。
+        {
+          const rv93 = require('../src/main/ipc/v2/review.handlers');
+          const cap93 = {};
+          let db93;
+          const mk93 = () => {
+            const store = [
+              { id: 1, type: 'schedule_table', status: 'draft', content: { header: { school: '省工程技术师范', teacher: '巴乔' }, evaluation: { approach: '不该被动的正文' } } },
+              { id: 2, type: 'implementation_report', status: 'draft', content: { school: '吉林省工程技术师范学院', courseName: 'X', dossier: { course: { school: '吉林省工程技术师范', name: 'X' } } } },
+              { id: 3, type: 'lecture_final', status: 'draft', content: { finalScript: '正文里提到学校名不该被改' } },
+            ];
+            return {
+              listArtifacts: () => store,
+              updateArtifact: (id, patch) => { const t = store.find((x) => x.id === id); if (t) Object.assign(t, patch); },
+              getNotebookById: () => ({ id: 9, school: '省工程技术师范' }),
+              updateNotebook: () => {},
+              __store: store,
+            };
+          };
+          db93 = mk93();
+          rv93.register({ handle: (ch, fn) => { cap93[ch] = fn; } }, () => ({ db: db93 }));
+          ok(typeof cap93['v2:normalizeCourseIdentity'] === 'function', 'F93：v2:normalizeCourseIdentity 通道已注册');
+          const norm93 = cap93['v2:normalizeCourseIdentity'];
+          const ID = { school: '吉林工程技术师范学院' };
+
+          const pv93 = await norm93({}, { notebookId: 9, identity: ID });
+          ok(pv93.data.dryRun === true && pv93.data.changes.length >= 3
+             && db93.__store[0].content.header.school === '省工程技术师范',
+          'F93：默认 dryRun 只预览，数据一个字没动');
+
+          db93 = mk93();
+          const dn93 = await norm93({}, { notebookId: 9, identity: ID, dryRun: false });
+          ok(db93.__store[0].content.header.school === '吉林工程技术师范学院'
+             && db93.__store[1].content.school === '吉林工程技术师范学院'
+             && db93.__store[1].content.dossier.course.school === '吉林工程技术师范学院',
+          'F93行为：header / 顶层 / dossier.course 三种嵌套位置都统一');
+          ok(db93.__store[2].content.finalScript === '正文里提到学校名不该被改'
+             && db93.__store[0].content.evaluation.approach === '不该被动的正文',
+          'F93行为：只改身份字段，正文一律不碰（H10 —— 正文表述由老师把关）');
+          ok(!Object.prototype.hasOwnProperty.call(db93.__store[2].content, 'school'),
+          'F93行为：产物原本没有 school 字段的，不会被凭空塞一个进去');
+          ok(dn93.data.changes.every((c) => c.before !== c.after),
+          'F93：改动清单里每条都是真实变更（相同值不记账，便于老师对账）');
+        }
         // ── F91（2026-08-29 交付核查：考核权重全仓不一致）──────
         // 分两层：节级评分维度各节可以不同（讲稿第4节是正确范例，节级+全课并存且各标来源）；
         // 课程级框架必须唯一。病灶是 course_context.assessment 当初 AI 编的

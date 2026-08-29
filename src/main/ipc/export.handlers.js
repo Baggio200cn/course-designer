@@ -230,8 +230,9 @@ function register(ipcMain, getDeps) {
         filters: [{ name: 'Word Document', extensions: ['docx'] }]
       });
       if (picked.canceled || !picked.filePath) return { cancelled: true };
+      // F92：同 auto-archive —— 不挂 lessonMeta 会让「本节学时」落成课程总学时
       const filePath = await exportLectureWord({
-        notebook,
+        notebook: { ...notebook, lessonMeta: publication.metadata || publication.lessonMeta || {} },
         lectureTitle: publication.lectureTitle,
         lectureScript: publication.finalScript,
         mergeReport: publication.mergeReport,
