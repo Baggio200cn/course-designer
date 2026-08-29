@@ -460,6 +460,42 @@ async function handle(req, res) {
       if (!fn) { json(res, 404, { __error: `未知通道 ${channel}` }); return; }
       let args = [];
       try { const b = (await readBody(req)).toString('utf8'); args = b ? (JSON.parse(b).args || []) : []; } catch (e) { json(res, 400, { __error: 'bad json' }); return; }
+      // ── F86（2026-08-29 老师批量微课 4 节全报 Failed to fetch）────────────────────
+      //   根因不在两端：失败时段 Caddy 日志零错误；Node 若掐断 Caddy 必记 upstream 错误，
+      //   也没有。而 26 次调用服务端全部 ok=true、产物全部落库，前端却全部失败。
+      //   分界线在耗时——课后作业 63~69s 全活，微课 99~131s 全死。请求发出后服务器要
+      //   沉默 100 秒才吐第一个字节，这段静默期被路径上的 NAT/防火墙（常见空闲超时
+      //   60~120s）当成死连接清理了。老师每看到一次"失败"就重试，后端每次真跑真扣费，
+      //   堆出 22 份重复产物——这也是 2026-08-28「测试第2节课 Failed to fetch」的同一根因，
+      //   当时只改了错误文案（F81b）没挖到根上。
+      //
+      //   解法：慢请求先把响应头发出去，之后每 15 秒写一个空格，连接就不再静默。
+      //   ① 为什么空格安全：JSON 允许任意前导空白，JSON.parse('   {...}') 合法，
+      //      前端 r.json() 零改动即可解析——不必改协议、不必前端配合。
+      //   ② 为什么延迟 20 秒才启动：20 秒内完成的请求走原路径，状态码语义
+      //      （401 跳登录等）完全不变，只有真正的慢请求才进入心跳模式。
+      //   ③ 为什么不设 Content-Length：Caddy 对 ContentLength == -1 的响应判定为
+      //      streaming 并立即 flush，心跳才能实时穿过反代到达浏览器。设了就会被缓冲。
+      let hbTimer = null;
+      let hbStarted = false;
+      const hbStop = () => { if (hbTimer) { clearInterval(hbTimer); hbTimer = null; } };
+      const hbKick = setTimeout(() => {
+        if (res.writableEnded || res.headersSent) return;
+        hbStarted = true;
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no' });
+        try { res.write(' '); } catch (_) { return; }
+        hbTimer = setInterval(() => {
+          if (res.writableEnded) { hbStop(); return; }
+          try { res.write(' '); } catch (_) { hbStop(); }
+        }, 15000);
+      }, 20000);
+      const finish = (obj) => {
+        clearTimeout(hbKick); hbStop();
+        if (res.writableEnded) return;
+        if (hbStarted) { try { res.end(JSON.stringify(obj)); } catch (_) { /* 客户端已走 */ } return; }
+        json(res, 200, obj);
+      };
+      res.on('close', () => { clearTimeout(hbKick); hbStop(); });
       try {
         const a0 = args && args.length ? args[0] : null;
         const scopeNb = typeof a0 === 'number' ? a0 : ((a0 && typeof a0 === 'object' && Number(a0.notebookId)) || null);
@@ -473,9 +509,9 @@ async function handle(req, res) {
         //   自动推下载=老师以为“还是要下载才能看”——排除出自动下载；Word/PDF/MD 仍自动下。
         const NO_AUTO_DL = channel === 'v2:reportExportHtml';
         if (!NO_AUTO_DL && DOWNLOAD_CHANNEL.test(channel)) { const files = collectDownloadable(result, ctx.userPaths(userCtx.userId).root); if (files.length) out.__downloads = files.map((fp) => ({ path: fp, name: path.basename(fp), url: `${BASE}/files?p=${encodeURIComponent(fp)}&dl=1` })); }
-        json(res, 200, out);
+        finish(out);
       } catch (e) {
-        json(res, 200, { __error: String(e && e.message || e), __code: e && e.code || '' });
+        finish({ __error: String(e && e.message || e), __code: e && e.code || '' });
       }
       return;
     }

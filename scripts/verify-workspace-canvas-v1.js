@@ -1722,6 +1722,107 @@ const fakeDb = {
           ok(va20.includes('自动确认会让批量跑完直接架空老师复核'),
           'F20：撤销原因留档在代码注释（防止后人当作漏写又加回去）');
         }
+        // ── F86b（2026-08-29 清理 F86 造成的 22 份重复产物）──────
+        // INV5 一直在日志里喊"已存在 X 份同类型产物"，但只喊不处理。补上处理通道。
+        {
+          const rv = require('../src/main/ipc/v2/review.handlers');
+          const captured = {};
+          const fakeIpc = { handle: (ch, fn) => { captured[ch] = fn; } };
+          const mkDb = (rows) => {
+            const store = rows.map((r) => ({ ...r }));
+            return {
+              listArtifacts: () => store,
+              updateArtifact: (id, patch) => { const t = store.find((x) => Number(x.id) === Number(id)); if (t) Object.assign(t, patch); },
+              __store: store,
+            };
+          };
+          const rowsOf = () => ([
+            { id: 1, type: 'video_prompt', status: 'draft', confirmed: false, updatedAt: '2026-08-29T00:31:18Z', metadata: { lessonNumber: 1 } },
+            { id: 2, type: 'video_prompt', status: 'draft', confirmed: false, updatedAt: '2026-08-29T00:34:34Z', metadata: { lessonNumber: 1 } },
+            { id: 3, type: 'video_prompt', status: 'draft', confirmed: false, updatedAt: '2026-08-29T00:32:42Z', metadata: { lessonNumber: 1 } },
+            { id: 4, type: 'video_prompt', status: 'draft', confirmed: false, updatedAt: '2026-08-29T00:37:58Z', metadata: { lessonNumber: 2 } },
+            { id: 5, type: 'lecture_final', status: 'draft', confirmed: false, updatedAt: '2026-08-29T00:10:00Z', metadata: { lessonNumber: 1 } },
+            { id: 6, type: 'video_prompt', status: 'deleted', confirmed: false, updatedAt: '2026-08-29T00:99:00Z', metadata: { lessonNumber: 1 } },
+          ]);
+          let db86 = mkDb(rowsOf());
+          rv.register(fakeIpc, () => ({ db: db86 }));
+          ok(typeof captured['v2:dedupeArtifacts'] === 'function', 'F86b：v2:dedupeArtifacts 通道已注册');
+          const dedupe = captured['v2:dedupeArtifacts'];
+
+          // ① 默认 dryRun：只报不删
+          const prev = await dedupe({}, { notebookId: 9 });
+          ok(prev.success && prev.data.dryRun === true && prev.data.removed.length === 2,
+          'F86b行为：默认 dryRun 只预览（第1节 3 份留 1 删 2；第2节单份不动）');
+          ok(db86.__store.every((r) => r.status !== 'deleted' || r.id === 6),
+          'F86b行为：dryRun 下一条数据都没被真改');
+
+          // ② 显式 dryRun:false 才真删，且留下的是最新那份
+          db86 = mkDb(rowsOf());
+          const done = await dedupe({}, { notebookId: 9, dryRun: false });
+          const dead = db86.__store.filter((r) => r.status === 'deleted').map((r) => r.id).sort();
+          ok(done.data.dryRun === false && JSON.stringify(dead) === JSON.stringify([1, 3, 6]),
+          'F86b行为：dryRun:false 真软删，保留最新的 id=2（删 1 和 3，id=6 本就是删的）');
+          ok(db86.__store.find((r) => r.id === 2).status === 'draft' && db86.__store.find((r) => r.id === 5).status === 'draft',
+          'F86b行为：每组最新一份与单份组（讲稿 id=5）都原样保留');
+          ok(db86.__store.find((r) => r.id === 1).status === 'deleted' && db86.__store.find((r) => r.id === 1).content === undefined,
+          'F86b行为：只置 status=deleted（软删可恢复），没有物理抹掉记录');
+
+          // ③ 确认过的产物绝不自动删——哪怕它不是最新
+          db86 = mkDb(rowsOf().map((r) => (r.id === 1 ? { ...r, confirmed: true } : r)));
+          const guard = await dedupe({}, { notebookId: 9, dryRun: false });
+          ok(db86.__store.find((r) => r.id === 1).status === 'draft'
+             && guard.data.skippedConfirmed.length === 1
+             && guard.data.removed.every((x) => x.id !== 1),
+          'F86b行为：老师确认过的产物跳过不删，并在结果里如实报出（H10 不代老师决定）');
+
+          // ④ 跨类型不误伤：讲稿与微课分属不同组
+          ok(!guard.data.removed.some((x) => x.id === 5),
+          'F86b行为：分组按 type+lessonNumber，讲稿不会被微课的重复牵连');
+        }
+        // ── F86（2026-08-29 老师批量微课 4 节全 Failed to fetch）──────
+        // 根因：请求静默 99~131s 被路径上的 NAT 清理（作业 63~69s 全活）。
+        // 服务端 26 次调用全 ok=true 且落库，前端全失败 → 老师重试 → 22 份重复产物。
+        // 修法：慢请求先发响应头，每 15s 写一个空格保活；JSON 允许前导空白，前端零改动。
+        {
+          const srv86 = read('src/server/server.js');
+          ok(srv86.includes('hbStarted') && /setTimeout\([\s\S]{0,400}?res\.writeHead\(200/.test(srv86),
+          'F86：/api/ipc 慢请求延迟启动心跳（快请求走原路径，状态码语义不变）');
+          ok(/setInterval\([\s\S]{0,220}?res\.write\(' '\)[\s\S]{0,120}?15000\)/.test(srv86),
+          'F86：心跳每 15 秒写一个空格（远低于 NAT 常见 60~120s 空闲超时）');
+          const ipcSeg86 = srv86.split("p.startsWith('/api/ipc/')")[1].split("if (p === '/report-live')")[0];
+          ok(!/json\(res, 200, out\)/.test(ipcSeg86)
+             && /const finish = \(obj\)/.test(ipcSeg86)
+             && /finish\(out\)/.test(ipcSeg86)
+             && /finish\(\{ __error:/.test(ipcSeg86),
+          'F86：成功与异常两条路径都改走 finish()（进入心跳后不能再 writeHead 第二次）');
+          ok(!/'Content-Length'/.test(ipcSeg86),
+          'F86：心跳响应不设 Content-Length——Caddy 靠 ContentLength==-1 判定 streaming 才实时 flush');
+          ok(/res\.on\('close'[\s\S]{0,120}?hbStop\(\)/.test(srv86),
+          'F86：客户端断开时清理定时器（否则每个断连都漏一个 interval）');
+          // 真端到端：起一台真服务器按同款写法应答，验证客户端能解析、且心跳确实先到
+          const http86 = require('http');
+          const srvT = http86.createServer((rq, rs) => {
+            rs.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            rs.write(' '); rs.write(' ');            // 模拟两拍心跳
+            setTimeout(() => rs.end(JSON.stringify({ __result: { ok: 1, 讲稿: '中文也要能过' } })), 30);
+          });
+          await new Promise((r) => srvT.listen(0, '127.0.0.1', r));
+          const port86 = srvT.address().port;
+          const raw86 = await new Promise((resolve, reject) => {
+            http86.get({ host: '127.0.0.1', port: port86, path: '/' }, (rs) => {
+              const chunks = []; let sawHeartbeatFirst = false;
+              rs.on('data', (c) => { if (!chunks.length && c.toString() === '  ') sawHeartbeatFirst = true; chunks.push(c); });
+              rs.on('end', () => resolve({ body: Buffer.concat(chunks).toString('utf8'), sawHeartbeatFirst }));
+            }).on('error', reject);
+          });
+          srvT.close();
+          ok(raw86.body.startsWith(' '),
+          'F86行为：响应体确实以心跳空格开头（证明心跳先于结果送达客户端）');
+          let parsed86 = null; let parseErr86 = '';
+          try { parsed86 = JSON.parse(raw86.body); } catch (e) { parseErr86 = e.message; }
+          ok(parsed86 && parsed86.__result && parsed86.__result.ok === 1 && parsed86.__result['讲稿'] === '中文也要能过',
+          'F86行为：带前导空格的响应能被 JSON.parse 正常解析（前端 r.json() 因此零改动）' + (parseErr86 ? ' — 实际报错：' + parseErr86 : ''));
+        }
         // ── F85（2026-08-29 老师追问"作业次数只安排第3/4节，溯源在哪"）──────
         // 查证：老师素材里没有结构表，homework 0/0/1/1 是 AI 按 prompt 规则自判的。
         // 但界面既不弹"零素材"橙警告（有2份素材），也不弹"已按你的表填入"绿战报

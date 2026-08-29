@@ -247,6 +247,68 @@ function register(ipcMain, getDeps) {
       return { success: false, error: error.message };
     }
   });
+  // ── F86b（2026-08-29 老师批量微课后堆出 22 份重复产物）────────────────────────
+  //   成因见 server.js 的 F86：前端因连接被 NAT 掐断而报 Failed to fetch，老师每重试
+  //   一次后端就真跑一遍、真扣一次费、真存一份。ontology 的 INV5 一直在日志里喊
+  //   "第N节已存在 X 份同类型产物"，但只喊不处理，重复就这样一直堆着。
+  //   这里补上处理：按 (type, lessonNumber) 分组，每组只留最新一份，其余软删。
+  //   ① 软删（status='deleted'）不是物理删除，误删可由数据恢复找回；
+  //   ② confirmed 的产物一律不动——老师确认过的东西不允许被自动清理（H10）；
+  //   ③ 默认 dryRun:true 只报不删，调用方必须显式传 false 才真的动数据。
+  ipcMain.handle('v2:dedupeArtifacts', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      const dryRun = payload.dryRun !== false;   // 不显式传 false 就只预览
+      const wantType = payload.type ? String(payload.type) : '';
+
+      const all = db.listArtifacts({ notebookId }) || [];
+      const live = all.filter((a) => a && a.status !== 'deleted' && (!wantType || a.type === wantType));
+
+      const groups = new Map();
+      live.forEach((a) => {
+        const ln = (a.metadata && a.metadata.lessonNumber) != null ? a.metadata.lessonNumber : '';
+        const key = String(a.type) + '#' + String(ln);
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(a);
+      });
+
+      const ts = (a) => new Date(a.updatedAt || a.createdAt || 0).getTime();
+      const kept = [];
+      const removed = [];
+      const skippedConfirmed = [];
+      groups.forEach((list, key) => {
+        if (list.length < 2) return;
+        const sorted = list.slice().sort((x, y) => ts(y) - ts(x));
+        kept.push({ key, id: sorted[0].id, at: sorted[0].updatedAt || sorted[0].createdAt });
+        sorted.slice(1).forEach((a) => {
+          // 老师确认过的绝不自动删——哪怕它不是最新的那份
+          if (a.confirmed) { skippedConfirmed.push({ key, id: a.id }); return; }
+          removed.push({ key, id: a.id, at: a.updatedAt || a.createdAt });
+          if (!dryRun) db.updateArtifact(Number(a.id), { status: 'deleted' });
+        });
+      });
+
+      return {
+        success: true,
+        data: {
+          dryRun,
+          scanned: live.length,
+          groups: groups.size,
+          kept,
+          removed,
+          skippedConfirmed,
+          summary: (dryRun ? '预览：' : '已软删：')
+            + removed.length + ' 份重复产物'
+            + (skippedConfirmed.length ? ('；另有 ' + skippedConfirmed.length + ' 份因已确认而保留') : ''),
+        },
+      };
+    } catch (error) {
+      return { success: false, error: error.message };
+    }
+  });
 }
 
 module.exports = { register, REJECT_REASONS };
