@@ -211,7 +211,20 @@ function buildReportHtml2(report, opts = {}) {
 
   // ── 附录 ──
   const appendixRows = arr(d?.artifactsIndex);
-  const appendixHtml = appendixRows.length ? `<details class="appendix"><summary>产物清单（${appendixRows.length} 份）· 点击展开</summary><table class="plain"><thead><tr><th>环节</th><th>节次</th><th>文件名</th><th>状态</th><th>归档目录</th></tr></thead><tbody>${appendixRows.map((r) => `<tr><td>${esc(r.stageTitle)}</td><td>${r.lessonNumber ? `第${r.lessonNumber}节` : '课程级'}</td><td>${esc(r.fileName)}</td><td>${r.confirmed ? '已确认' : '草稿'}</td><td class="path">${esc(r.dir)}</td></tr>`).join('')}</tbody></table></details>` : '';
+  // F97（2026-08-29 老师要把报告 HTML 转成手册插图时发现）：附录「产物清单」的
+  //   「归档目录」列此前直接吐绝对路径 /opt/yuke/data/users/<账号>/documents/...，
+  //   一份报告里出现 23 处，**同时暴露教师账号与服务器目录结构**。
+  //   这份 HTML 是要发给评审、进交付包的，属于对外材料。
+  //   评审需要知道的是"归到了课程库哪个子目录"，不是服务器绝对路径 —— 只保留课程名之后的部分。
+  const relDir = (p) => {
+    const str = String(p || '').replace(/\\/g, '/');
+    if (!str) return '';
+    const m = str.match(/\/documents\/[^/]*\/[^/]*\/(.*)$/);   // .../documents/<工作区>/<课程名>/<这里>
+    if (m && m[1]) return '课程库 / ' + m[1];
+    const tail = str.split('/').filter(Boolean).slice(-1)[0];
+    return tail ? '课程库 / ' + tail : '';
+  };
+  const appendixHtml = appendixRows.length ? `<details class="appendix"><summary>产物清单（${appendixRows.length} 份）· 点击展开</summary><table class="plain"><thead><tr><th>环节</th><th>节次</th><th>文件名</th><th>状态</th><th>归档目录</th></tr></thead><tbody>${appendixRows.map((r) => `<tr><td>${esc(r.stageTitle)}</td><td>${r.lessonNumber ? `第${r.lessonNumber}节` : '课程级'}</td><td>${esc(r.fileName)}</td><td>${r.confirmed ? '已确认' : '草稿'}</td><td class="path">${esc(relDir(r.dir))}</td></tr>`).join('')}</tbody></table></details>` : '';
   const qualityHtml = d ? `<div class="cards3"><div class="card"><b>各环节质检</b><ul>${Object.entries(d.quality?.perStage || {}).map(([k, v]) => `<li>${esc(STAGE_TITLE[k] || k)}：✓${num(v.ok)} ⚠${num(v.warn)} ✗${num(v.bad)} / ${num(v.total)}</li>`).join('')}</ul></div><div class="card"><b>本体体检</b><p>检查产物 ${num(d.quality?.ontology?.checked)} 份 · hard ${num(d.quality?.ontology?.hard)} · soft ${num(d.quality?.ontology?.soft)}</p><p class="cap">hard=0 表示无结构性违规（节次错位/页数爆炸/空壳确认）</p></div><div class="card"><b>过程留痕</b><p>老师忽略误报 ${num(d.quality?.ledgers?.ignored)} 条 · 标记不满意 ${num(d.quality?.ledgers?.rejected)} 条</p><p class="cap">机器先修、老师审批的每次判断都有记录</p></div></div>` : '';
 
   const navItems = [['cover', '封面'], ['framework', '课程框架'], ['stages', '环节交付'], ['impl', '实施数据'], ['features', '特色与反思'], ['reflection', '反思改进'], ['appendix', '附录']];

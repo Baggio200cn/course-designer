@@ -1727,6 +1727,34 @@ const fakeDb = {
           ok(va20.includes('自动确认会让批量跑完直接架空老师复核'),
           'F20：撤销原因留档在代码注释（防止后人当作漏写又加回去）');
         }
+        // ── F97（2026-08-29 老师要把报告 HTML 转成手册插图时发现）──────
+        // 报告附录「产物清单」的「归档目录」列直接吐绝对路径
+        // /opt/yuke/data/users/<账号>/documents/... —— 一份报告里 23 处，
+        // 同时暴露教师账号与服务器目录结构。这份 HTML 要发评审、要进交付包。
+        {
+          const rh97 = read('src/main/export/report-html2.js');
+          ok(/const relDir = \(p\) =>/.test(rh97),
+          'F97：报告导出器有 relDir —— 归档目录列只显示课程库内相对路径');
+          ok(/<td class="path">\$\{esc\(relDir\(r\.dir\)\)\}<\/td>/.test(rh97),
+          'F97：产物清单那一列走 relDir（不再是 esc(r.dir) 直吐绝对路径）');
+
+          // 真行为：把源文件里的 relDir 抠出来跑，各种路径都不许漏账号/服务器路径
+          const mRel = rh97.match(/const relDir = \(p\) => \{[\s\S]*?\n  \};/);
+          ok(!!mRel, 'F97：能从源文件定位 relDir 函数体');
+          if (mRel) {
+            // eslint-disable-next-line no-eval
+            const relDir = eval('(' + mRel[0].replace(/^const relDir = /, '').replace(/;$/, '') + ')');
+            const leaky = (x) => /YK-|opt\/yuke|\/users\/|Users\\/.test(String(x));
+            ok(relDir('/opt/yuke/data/users/YK-BAGGIO/documents/驭课课程/某课/01-教学进度表') === '课程库 / 01-教学进度表',
+            'F97行为：标准路径 → 「课程库 / 01-教学进度表」');
+            ok(!leaky(relDir('/opt/yuke/data/users/YK-BAGGIO/documents/驭课课程/某课/08-教学实施报告/证据')),
+            'F97行为：带子目录的路径同样不漏账号');
+            ok(!leaky(relDir('C:\\Users\\x\\documents\\驭课课程\\某课\\02-教学设计')),
+            'F97行为：Windows 反斜杠路径也不漏（桌面版导出走这一支）');
+            ok(relDir('') === '' && !leaky(relDir('/some/other/place/x')),
+            'F97行为：空值与非标准路径都安全（兜底分支只取末级目录名）');
+          }
+        }
         // ── F92（2026-08-29 老师在交付包里看到「本节学时 8（理论 0 / 实践 0）」）──────
         // word.js 的逻辑没错：节课学时优先，全为 0 才兜底课程总学时。错在调用方不传
         // lessonMeta —— 讲稿产物 metadata 里明明有 theoryHours/practiceHours。
