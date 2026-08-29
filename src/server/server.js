@@ -524,7 +524,10 @@ async function handle(req, res) {
       if (!Number.isFinite(nbId) || nbId <= 0) { json(res, 400, { __error: 'notebookId 无效' }); return; }
       const rlHandler = shim.handlers.get('v2:reportPreviewHtml');
       if (!rlHandler) { json(res, 501, { __error: '报告预览通道未注册' }); return; }
-      const rl = await ctx.runAs(userCtx, () => rlHandler({}, { notebookId: nbId, editable: true }));
+      // F89：这里是 Web 运行时，图片必须走 /files 端点——local-img:// 是桌面协议，浏览器不认
+      const rl = await ctx.runAs(userCtx, () => rlHandler({}, {
+        notebookId: nbId, editable: true, mediaMode: 'http', filesBase: BASE + '/files',
+      }));
       if (!rl || !rl.success) { send(res, 200, '<!doctype html><meta charset="utf-8"><p style="font:15px system-ui;margin:40px">报告还没生成：' + String((rl && rl.error) || '') + '——回驭课「教学实施报告」阶段点「生成报告」。</p>', { 'Content-Type': 'text/html; charset=utf-8' }); return; }
       const inject = '<script>(function(){' +
         'if (window.parent !== window) return;' +

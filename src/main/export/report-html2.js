@@ -24,15 +24,25 @@ const IMPL_LABELS = { attendanceRate: '出勤率', homeworkRate: '作业提交�
 /** 图片 base64 内嵌（带总量上限）*/
 /**
  * @param {number} limitBytes base64 内嵌总量上限
- * @param {'embed'|'local'} mediaMode 2026-08-22：'embed'=导出（base64 自包含、离线可看）；
+ * @param {'embed'|'local'|'http'} mediaMode 2026-08-22：'embed'=导出（base64 自包含、离线可看）；
  *   'local'=应用内版式预览，改用 local-img:// 协议引用本地文件——内嵌会让预览 HTML 涨到 26MB，
  *   iframe 塞不下也拖慢；引用版几百 KB，排版与导出版完全一致。
+ *
+ *   F89（2026-08-29 老师「图片类为什么不能正常显示」）：'http'=Web 版预览。
+ *   local-img:// 是 Electron 用 protocol 注册的桌面专用协议，浏览器根本不认识，
+ *   于是 Web 版报告里 9 张图全部裂开。这是双运行时的漏洞——桌面协议泄漏到了 Web。
+ *   Web 版改走服务器已有的 /files?p=<绝对路径> 端点（带 inside() 越权校验，
+ *   不带 dl=1 即 inline 显示），既不撑大 HTML，也不依赖任何桌面协议。
+ * @param {string} filesBase 'http' 模式下的文件端点前缀，如 '/yuke/files'
  */
-function makeImageEmbedder(limitBytes = 20 * 1024 * 1024, mediaMode = 'embed') {
+function makeImageEmbedder(limitBytes = 20 * 1024 * 1024, mediaMode = 'embed', filesBase = '') {
   let used = 0;
   return (p) => {
     try {
       if (!p || !fs.existsSync(p)) return '';
+      if (mediaMode === 'http' && filesBase) {
+        return String(filesBase) + '?p=' + encodeURIComponent(String(p).replace(/\\/g, '/'));
+      }
       if (mediaMode === 'local') {
         const norm = String(p).replace(/\\/g, '/');
         const dm = norm.match(/^([A-Za-z]):\/(.*)$/);
@@ -76,7 +86,7 @@ function buildReportHtml2(report, opts = {}) {
 
   if (!report) return '';
   const d = report.dossier || null;
-  const embed = makeImageEmbedder(20 * 1024 * 1024, MEDIA);
+  const embed = makeImageEmbedder(20 * 1024 * 1024, MEDIA, (opts && opts.filesBase) || '');
   const course = d?.course || {};
   const courseName = report.courseName || course.name || '课程';
   const obj = report.teachingObjectives || {};
@@ -177,14 +187,25 @@ function buildReportHtml2(report, opts = {}) {
   const kpiHtml = kpis.length ? `<div class="kpis">${kpis.map(([l, v, u]) => `<div class="kpi"><div class="v" data-count="${v}">0</div><div class="u">${esc(u)}</div><div class="l">${esc(l)}</div></div>`).join('')}</div>` : '';
 
   // ── 各环节交付展示 ──
+  // F89b（2026-08-29 老师「为什么不是全的 4 节课在各个环节展示」）：
+  //   原本五个环节都写死 .slice(0, 3)，4 节课只显示 3 节，第 4 节被静默砍掉；
+  //   又因为 samples 数组本身没按节次排序，砍掉的是哪一节全看上游顺序——
+  //   老师看到的"教学设计缺第4、讲稿缺第2、测验缺第1"就是这么来的（库里 4 节全都在）。
+  //   改为：按节次升序排全列；只有节数确实很多时才截断，且必须把丢掉的说出来。
+  const SAMPLE_CAP = 12;   // 36 学时的课也就 18 次课，12 张卡片足够一屏读完
+  const pickSamples = (list) => {
+    const a = arr(list).slice().sort((x, y) => (Number(x && x.lessonNumber) || 0) - (Number(y && y.lessonNumber) || 0));
+    return { shown: a.slice(0, SAMPLE_CAP), hidden: Math.max(0, a.length - SAMPLE_CAP) };
+  };
+  const moreNote = (n) => (n > 0 ? `<p class="cap">另有 ${n} 节未在此展开——完整清单见附录「产物清单」。</p>` : '');
   const stageCards = d ? [
     { key: 'schedule', title: '教学进度表', stat: ss.schedule?.present ? `${num(ss.schedule.rows)} 行课次安排${ss.schedule.confirmed ? ' · 已确认' : ''}` : '未生成', body: '' },
-    { key: 'design', title: '教学设计', stat: `${num(ss.design?.lessons)} 节 · 已确认 ${num(ss.design?.confirmed)} · 质检 ✓${num(ss.design?.review?.ok)}/⚠${num(ss.design?.review?.warn)}/✗${num(ss.design?.review?.bad)}`, body: `<div class="cards3">${arr(d.samples?.design).slice(0, 3).map((s) => `<div class="card"><b>第${s.lessonNumber}节 ${esc(s.topic)}</b>${ul(s.knowledge, '')}<p class="cap">${s.phases.map(esc).join(' → ')}</p></div>`).join('')}</div>` },
+    { key: 'design', title: '教学设计', stat: `${num(ss.design?.lessons)} 节 · 已确认 ${num(ss.design?.confirmed)} · 质检 ✓${num(ss.design?.review?.ok)}/⚠${num(ss.design?.review?.warn)}/✗${num(ss.design?.review?.bad)}`, body: `<div class="cards3">${pickSamples(d.samples?.design).shown.map((s) => `<div class="card"><b>第${s.lessonNumber}节 ${esc(s.topic)}</b>${ul(s.knowledge, '')}<p class="cap">${s.phases.map(esc).join(' → ')}</p></div>${moreNote(pickSamples(d.samples?.design).hidden)}`).join('')}</div>` },
     { key: 'ppt', title: '教学课件', stat: `${num(ss.ppt?.lessons)} 节 · ${num(ss.ppt?.pages)} 页 · 配图 ${num(ss.ppt?.imagePages)} 页（${num(ss.ppt?.imageRate)}%）`, body: `<div class="gallery" id="gallery">${arr(d.samples?.ppt).map((s) => { const src = embed(s.imagePath); return src ? `<figure><img src="${src}" loading="lazy" alt="第${s.lessonNumber}节课件"><figcaption>第${s.lessonNumber}节 · P${s.pageNumber} ${esc(s.title)}</figcaption></figure>` : ''; }).join('')}</div><p class="cap">← 横向滑动查看各节代表页（每节取 1 张知识页）</p>` },
-    { key: 'lecture', title: '课堂讲稿', stat: `${num(ss.lecture?.lessons)} 节 · 口播合计 ${num(ss.lecture?.narrationCharsTotal)} 字 · 逐页对齐课件 ${num(ss.lecture?.pageAlignedLessons)} 节 · 引用锚点 ${num(ss.lecture?.citations)} 处`, body: `<div class="cards3">${arr(d.samples?.lecture).slice(0, 3).map((s) => `<div class="card"><b>第${s.lessonNumber}节 · ${num(s.narrationChars)} 字</b><p class="quote">${esc(s.excerpt)}</p></div>`).join('')}</div>` },
-    { key: 'quiz', title: '在线测验', stat: `${num(ss.quiz?.lessons)} 节 · ${num(ss.quiz?.questions)} 题`, body: `<div class="cards3">${arr(d.samples?.quiz).slice(0, 3).map((s) => `<div class="card"><b>第${s.lessonNumber}节 · ${num(s.count)} 题</b><p>${esc(s.stem)}</p>${arr(s.options).length ? `<ul class="opts">${s.options.map((o) => `<li>${esc(o)}</li>`).join('')}</ul>` : ''}</div>`).join('')}</div>` },
-    { key: 'homework', title: '课后作业', stat: `${num(ss.homework?.lessons)} 节 · ${num(ss.homework?.tasks)} 项 · 练习量 ${num(ss.homework?.minutesTotal)} 分钟`, body: `<div class="cards3">${arr(d.samples?.homework).slice(0, 3).map((s) => `<div class="card"><b>第${s.lessonNumber}节 · ${num(s.count)} 项</b><p>《${esc(s.title)}》</p><p class="cap">交付：${esc(s.deliverables)}</p></div>`).join('')}</div>` },
-    { key: 'video', title: '微课视频', stat: `${num(ss.video?.lessons)} 节 · ${num(ss.video?.shots)} 分镜 · 均 ${num(ss.video?.durationAvg)} 秒（${num(ss.video?.inRange)} 节在 60-90s）`, body: `<div class="cards3">${arr(d.samples?.video).slice(0, 3).map((s) => `<div class="card"><b>第${s.lessonNumber}节 · ${num(s.duration)}s</b><p>《${esc(s.topic)}》</p><ol class="shots">${arr(s.shots).map((x) => `<li><span class="tag">${esc(x.type)}</span> ${num(x.duration)}s · ${esc(x.desc)}</li>`).join('')}</ol></div>`).join('')}</div>` },
+    { key: 'lecture', title: '课堂讲稿', stat: `${num(ss.lecture?.lessons)} 节 · 口播合计 ${num(ss.lecture?.narrationCharsTotal)} 字 · 逐页对齐课件 ${num(ss.lecture?.pageAlignedLessons)} 节 · 引用锚点 ${num(ss.lecture?.citations)} 处`, body: `<div class="cards3">${pickSamples(d.samples?.lecture).shown.map((s) => `<div class="card"><b>第${s.lessonNumber}节 · ${num(s.narrationChars)} 字</b><p class="quote">${esc(s.excerpt)}</p></div>${moreNote(pickSamples(d.samples?.lecture).hidden)}`).join('')}</div>` },
+    { key: 'quiz', title: '在线测验', stat: `${num(ss.quiz?.lessons)} 节 · ${num(ss.quiz?.questions)} 题`, body: `<div class="cards3">${pickSamples(d.samples?.quiz).shown.map((s) => `<div class="card"><b>第${s.lessonNumber}节 · ${num(s.count)} 题</b><p>${esc(s.stem)}</p>${arr(s.options).length ? `<ul class="opts">${s.options.map((o) => `<li>${esc(o)}</li>`).join('')}</ul>` : ''}</div>${moreNote(pickSamples(d.samples?.quiz).hidden)}`).join('')}</div>` },
+    { key: 'homework', title: '课后作业', stat: `${num(ss.homework?.lessons)} 节 · ${num(ss.homework?.tasks)} 项 · 练习量 ${num(ss.homework?.minutesTotal)} 分钟`, body: `<div class="cards3">${pickSamples(d.samples?.homework).shown.map((s) => `<div class="card"><b>第${s.lessonNumber}节 · ${num(s.count)} 项</b><p>《${esc(s.title)}》</p><p class="cap">交付：${esc(s.deliverables)}</p></div>${moreNote(pickSamples(d.samples?.homework).hidden)}`).join('')}</div>` },
+    { key: 'video', title: '微课视频', stat: `${num(ss.video?.lessons)} 节 · ${num(ss.video?.shots)} 分镜 · 均 ${num(ss.video?.durationAvg)} 秒（${num(ss.video?.inRange)} 节在 60-90s）`, body: `<div class="cards3">${pickSamples(d.samples?.video).shown.map((s) => `<div class="card"><b>第${s.lessonNumber}节 · ${num(s.duration)}s</b><p>《${esc(s.topic)}》</p><ol class="shots">${arr(s.shots).map((x) => `<li><span class="tag">${esc(x.type)}</span> ${num(x.duration)}s · ${esc(x.desc)}</li>`).join('')}</ol></div>${moreNote(pickSamples(d.samples?.video).hidden)}`).join('')}</div>` },
   ] : [];
   const stagesHtml = stageCards.map((c) => `<section class="stage reveal" id="stage-${c.key}"><div class="stage-head"><h3>${esc(c.title)}</h3><span class="stat">${esc(c.stat)}</span></div>${c.body}</section>`).join('');
 
@@ -406,7 +427,7 @@ function buildReportHtml2(report, opts = {}) {
     <p class="lede reveal">这份报告与"汇总报告"的本质区别：可追溯、可检索、可复用——每条特色后面都有能点开核对的证据。</p>
     <div class="feat reveal">
       <div class="hl">${edList(fr.highlights, 'featuresAndReflection.highlights', '（生成报告后由 AI 基于真实指标撰写）')}${(arr(fr.evidence).length || EDIT) ? `<p class="cap">证据</p>${edList(fr.evidence, 'featuresAndReflection.evidence')}` : ''}</div>
-      <div class="box">${EDIT ? `<b>开发方法论</b>${edList(fr.methodology.length ? fr.methodology : ['按节单一事实链：课标→进度表→设计→课件→讲稿→测验/作业→微课', '素材直连与引用锚点：具体性只来自素材，引用可逐段核对', '机器先修、老师批：确定性质检 → AI 修复 → 老师确认，全程留痕'], 'featuresAndReflection.methodology')}` : `<b>开发方法论</b>${arr(fr.methodology).length ? `<ul>${fr.methodology.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '<ul><li>按节单一事实链：课标→进度表→设计→课件→讲稿→测验/作业→微课</li><li>素材直连与引用锚点：具体性只来自素材，引用可逐段核对</li><li>机器先修、老师批：确定性质检 → AI 修复 → 老师确认，全程留痕</li></ul>'}`}</div>
+      <div class="box">${EDIT ? `<b>开发方法论</b>${edList(arr(fr.methodology).length ? fr.methodology : ['按节单一事实链：课标→进度表→设计→课件→讲稿→测验/作业→微课', '素材直连与引用锚点：具体性只来自素材，引用可逐段核对', '机器先修、老师批：确定性质检 → AI 修复 → 老师确认，全程留痕'], 'featuresAndReflection.methodology')}` : `<b>开发方法论</b>${arr(fr.methodology).length ? `<ul>${fr.methodology.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '<ul><li>按节单一事实链：课标→进度表→设计→课件→讲稿→测验/作业→微课</li><li>素材直连与引用锚点：具体性只来自素材，引用可逐段核对</li><li>机器先修、老师批：确定性质检 → AI 修复 → 老师确认，全程留痕</li></ul>'}`}</div>
     </div>
     ${qualityHtml ? `<h3 class="reveal" style="margin-top:22px">质量与过程留痕</h3><div class="reveal">${qualityHtml}</div>` : ''}
 

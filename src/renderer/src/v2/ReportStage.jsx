@@ -71,7 +71,13 @@ export default function ReportStage({
     if (!selectedNotebookId || !report || typeof api?.reportPreviewHtmlV2 !== 'function') return;
     setLayoutLoading(true); setLayoutErr('');
     try {
-      const r = await api.reportPreviewHtmlV2({ notebookId: selectedNotebookId, content: report, editable: true });
+      // F89：应用内 iframe 预览同样分运行时——Web 版走 /files 端点，桌面版仍用 local-img://。
+      //   __YUKE_WEB__ 由 server.js 注入，是判断"我在浏览器里"的唯一可靠标志。
+      const web = (typeof window !== 'undefined' && window.__YUKE_WEB__) || null;
+      const r = await api.reportPreviewHtmlV2({
+        notebookId: selectedNotebookId, content: report, editable: true,
+        ...(web ? { mediaMode: 'http', filesBase: String(web.base || '') + '/files' } : {}),
+      });
       if (r?.success) setLayoutHtml(r.data.html || '');
       else { setLayoutErr(r?.error || '未知错误'); setLayoutHtml(''); }
     } catch (e) { setLayoutErr(e.message); setLayoutHtml(''); }

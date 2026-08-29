@@ -1489,9 +1489,14 @@ const fakeDb = {
         const lockedIn = (marker) => { const i = edHtml.indexOf(marker); return i < 0 ? true : edHtml.slice(i, i + 600).indexOf('contenteditable') < 0; };
         ok(['table class="matrix"', 'table class="heat"', 'class="kpi"', 'details', 'class="gallery"'].every(lockedIn),
           '报告版式预览：血缘矩阵/覆盖热力表/KPI/附录清单/证据画廊锁定不可改（系统按真实产物汇编）');
-        // 媒体双模：预览引用 local-img（几百 KB），导出 base64 内嵌（离线自包含）
-        ok(/mediaMode/.test(read('src/main/export/report-html2.js')) && read('src/main/export/report-html2.js').includes("makeImageEmbedder(20 * 1024 * 1024, MEDIA)"),
-          '报告版式预览：图片双模——预览用 local-img:// 引用（避免 26MB srcdoc），导出仍 base64 内嵌');
+        // 媒体三模（F89 后）：桌面预览 local-img（几百 KB）· Web 预览 /files 端点 · 导出 base64 内嵌
+        {
+          const rhm = read('src/main/export/report-html2.js');
+          ok(/mediaMode/.test(rhm) && rhm.includes("makeImageEmbedder(20 * 1024 * 1024, MEDIA,"),
+            '报告版式预览：图片分模渲染——桌面 local-img:// 引用（避免 26MB srcdoc），导出仍 base64 内嵌');
+          ok(/mediaMode === 'http' && filesBase/.test(rhm),
+            '报告版式预览：F89 起多一档 http 模式给 Web 版（浏览器不认 local-img:// 桌面协议）');
+        }
         const rh57 = read('src/main/ipc/v2/report.handlers.js'); const pl57 = read('src/preload/index.js'); const rs57 = read('src/renderer/src/v2/ReportStage.jsx');
         ok(rh57.includes('v2:reportPreviewHtml') && rh57.includes('editable: payload.editable !== false') && pl57.includes('reportPreviewHtmlV2'),
           '报告版式预览：预览 IPC 只在这里开 editable，导出链路不受影响');
@@ -1721,6 +1726,52 @@ const fakeDb = {
           'F20：微课批量生成不再自动确认——确认只能来自老师（复核面板全部确认/精修区确认本节）');
           ok(va20.includes('自动确认会让批量跑完直接架空老师复核'),
           'F20：撤销原因留档在代码注释（防止后人当作漏写又加回去）');
+        }
+        // ── F89（2026-08-29 老师审报告：①不是全4节展示 ②图片不显示）──────
+        // ① 五个环节写死 .slice(0,3)，4 节课砍成 3 节，且 samples 没按节次排序，
+        //    砍掉哪一节全看上游顺序 —— 库里 4 节产物全都在，是汇编漏的。
+        // ② 图片用 local-img://（Electron 注册的桌面协议），浏览器不认识 → 9 张全裂。
+        {
+          const rh89 = read('src/main/export/report-html2.js');
+          ok(!/\.slice\(0, 3\)\.map\(/.test(rh89) && (rh89.match(/pickSamples\(d\.samples/g) || []).length >= 10,
+          'F89：五个环节不再写死取前3（design/lecture/quiz/homework/video 全改 pickSamples）');
+          ok(/sort\(\(x, y\) => \(Number\(x && x\.lessonNumber\)/.test(rh89),
+          'F89：样本按节次升序排——否则砍掉哪一节全看上游顺序（老师看到的"缺第4/缺第2/缺第1"就是这么来的）');
+          ok((rh89.match(/moreNote\(pickSamples/g) || []).length === 5 && /另有 \$\{n\} 节未在此展开/.test(rh89),
+          'F89：超出上限时明确说出丢了几节（不许静默截断——36学时课有18次，仍会触发）');
+
+          // 真构建验证：'http' 模式必须产出 /files 端点 URL，且一个 local-img:// 都不许剩
+          const { buildReportHtml2 } = require('../src/main/export/report-html2');
+          const fsx = require('fs');
+          const tmpImg = path.join(ROOT, 'scripts', '.f89-probe.png');
+          fsx.writeFileSync(tmpImg, Buffer.from('89504e470d0a1a0a', 'hex'));
+          const fakeReport = {
+            courseName: 'F89 探针课',
+            dossier: {
+              course: { name: 'F89 探针课' },
+              stageStats: { ppt: { lessons: 4, pages: 8, imagePages: 4, imageRate: 50 } },
+              matrix: { stages: ['ppt'], rows: [{ lessonNumber: 1 }] },
+              samples: { ppt: [{ lessonNumber: 1, pageNumber: 1, title: '探针页', imagePath: tmpImg }] },
+            },
+          };
+          const htmlHttp = buildReportHtml2(fakeReport, { editable: true, mediaMode: 'http', filesBase: '/yuke/files' });
+          const htmlLocal = buildReportHtml2(fakeReport, { editable: true });
+          fsx.unlinkSync(tmpImg);
+          ok(htmlHttp.includes('/yuke/files?p=') && !/local-img:\/\//.test(htmlHttp),
+          'F89行为：http 模式产出 /files?p= 的图片地址，且一个 local-img:// 都不剩');
+          ok(/local-img:\/\//.test(htmlLocal),
+          'F89行为：不传 mediaMode 时仍走 local-img://（桌面版预览没被这次改动带坏）');
+
+          // 两个 Web 入口都要传，漏一个就还是裂图
+          const srv89 = read('src/server/server.js');
+          ok(/mediaMode: 'http', filesBase: BASE \+ '\/files'/.test(srv89),
+          'F89：/report-live 页面传 http 模式（老师给的就是这个链接）');
+          const rs89 = read('src/renderer/src/v2/ReportStage.jsx');
+          ok(/window\.__YUKE_WEB__/.test(rs89) && /mediaMode: 'http'/.test(rs89),
+          'F89：应用内 iframe 预览按 __YUKE_WEB__ 分运行时（Web 走 http，桌面仍 local）');
+          const rhh89 = read('src/main/ipc/v2/report.handlers.js');
+          ok(/mediaMode: payload\.mediaMode/.test(rhh89) && /filesBase: payload\.filesBase/.test(rhh89),
+          'F89：handler 透传 mediaMode/filesBase（不透传的话前端传了也没用）');
         }
         // ── F88（2026-08-29 老师「我忘记点那个确认保存按钮了」）──────
         // 8 项实施数据只写进 state，要再点一次按钮才落库，填了没存零提示 → 数字全丢。

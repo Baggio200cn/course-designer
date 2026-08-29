@@ -466,7 +466,14 @@ function register(ipcMain, getDeps) {
         dossier = require('../../services/report-dossier.service').buildCourseDossier({ db, notebookId: id, notebook, workspaceRoot: root });
       } catch (e) { console.warn('[v2:reportPreviewHtml] dossier 现算失败，用已存快照：' + e.message); }
       const { buildReportHtml2 } = require('../../export/report-html2');
-      const html = buildReportHtml2({ ...content, _dossier: dossier, dossier }, { editable: payload.editable !== false });
+      // F89：Web 版必须传 mediaMode:'http' + filesBase，否则图片会用 Electron 专用的
+      //   local-img:// 协议，浏览器不认识 → 整页图片全裂（老师实测 9 张全裂）。
+      //   桌面版不传，仍走 local-img://（预览 HTML 才几百 KB，内嵌会涨到 26MB）。
+      const html = buildReportHtml2({ ...content, _dossier: dossier, dossier }, {
+        editable: payload.editable !== false,
+        mediaMode: payload.mediaMode || undefined,
+        filesBase: payload.filesBase || '',
+      });
       return { success: true, data: { html } };
     } catch (e) {
       console.error('[v2:reportPreviewHtml]', e);
