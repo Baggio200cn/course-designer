@@ -236,6 +236,35 @@ async function main() {
     ok(/PROBE_PROMPT/.test(evSrc) && /generatePptPageCandidates/.test(evSrc), '夜跑考卷含图片通道探针（覆盖真实用户最常失败的通道）');
     ok(/图片探针·固定提示词/.test(evSrc), '探针把固定提示词写进晨报正文（每晚可核对送了什么）');
 
+    // ── B8（2026-09-03）：只读目录浏览端点 —— 白名单选键 + 越权/软链接双闸，永不回内容 ──
+    //   背景：维护工程师 ssh 密码被拒、管理接口没有文件视图，看不清服务器文件分布。
+    //   开这扇窗的前提是把它锁死：每一道闸都用真实 HTTP 钉成回归考题（不是读源码）。
+    const ls0 = await req('GET', '/api/admin/ls', { cookie: cAdm });
+    ok(ls0.status === 200 && ls0.json && Array.isArray(ls0.json.roots) && ls0.json.roots.some((r) => r.root === 'data' && r.exists) && ls0.json.roots.some((r) => r.root === 'app'), '不带参数列出白名单根（data/app/backups 三个键，标明是否存在）');
+    const lsA = await req('GET', '/api/admin/ls?root=data', { cookie: ca });
+    ok(lsA.status === 403, '目录浏览对普通邀请码 403（管理员专属）');
+    const ls1 = await req('GET', '/api/admin/ls?root=data', { cookie: cAdm });
+    const ents1 = (ls1.json && ls1.json.entries) || [];
+    ok(ls1.status === 200 && ents1.some((e) => e.name === 'invites.json' && e.type === 'file' && e.size > 0) && ents1.some((e) => e.name === 'users' && e.type === 'dir'), 'root=data 列出 invites.json（file，有大小）与 users（dir）');
+    ok(!/quotaCNY/.test(ls1.buf.toString('utf8')), '列目录不泄露文件内容（invites.json 里的 quotaCNY 没出现在响应里）');
+    const ls2 = await req('GET', '/api/admin/ls?root=data&p=users', { cookie: cAdm });
+    ok(ls2.status === 200 && ls2.json && ls2.json.entries.some((e) => e.name === 'YK-VERIFY-A' && e.type === 'dir'), 'p=users 下钻一层看到每用户目录（单层不递归）');
+    const ls3 = await req('GET', '/api/admin/ls?root=data&p=' + encodeURIComponent('../..'), { cookie: cAdm });
+    ok(ls3.status === 403, '相对路径 ../.. 越权 → 403');
+    const ls4 = await req('GET', '/api/admin/ls?root=data&p=' + encodeURIComponent(path.resolve(DATA, '..')), { cookie: cAdm });
+    ok(ls4.status === 403, '塞绝对路径到 p → 403（resolve 后 inside 拦）');
+    const ls5 = await req('GET', '/api/admin/ls?root=etc', { cookie: cAdm });
+    ok(ls5.status === 400, 'root 不在白名单（如 etc）→ 400，不收任意根');
+    const ls6 = await req('GET', '/api/admin/ls?root=data&p=invites.json', { cookie: cAdm });
+    ok(ls6.status === 400, '指向文件而非目录 → 400（本端点只列目录，永不读文件）');
+    // 软链接逃逸：data/ 里放一个指向数据根之外的软链接，列它必须 403（realpath 二次校验）
+    let linkMade = false;
+    try { fs.symlinkSync(path.resolve(DATA, '..'), path.join(DATA, 'escape-link'), 'dir'); linkMade = true; } catch (e) { console.log('  (本机无法建软链接，跳过逃逸用例——服务器门禁会真跑)', e.message); }
+    if (linkMade) {
+      const ls7 = await req('GET', '/api/admin/ls?root=data&p=escape-link', { cookie: cAdm });
+      ok(ls7.status === 403, '软链接指向数据根之外 → 403（realpath 后再 inside，不被软链骗过）');
+    }
+
     // F4 确认不跳走（2026-08-25 老师测试反馈：知识层在确认按钮下方，自动跳转=劝人跳过）
     ok(msSrc0().indexOf('确认后**不再自动跳转**') >= 0 && msSrc0().indexOf('知识层底部会出现') >= 0 && msSrc0().indexOf('进入 ① 教学进度表 →') < 0, '确认后留在原页；进入按钮统一在知识层底部（顶部无重复入口）');
 
