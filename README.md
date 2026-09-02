@@ -412,7 +412,7 @@ course-designer/
 | 邀请码与配额 | `$YUKE_DATA_ROOT/invites.json` |
 | 用量台账（含环节归因）| `users/<邀请码>/usage.jsonl`（不落明文 key，只记末 4 位）|
 | 夜跑晨报 | `$YUKE_DATA_ROOT/reports/morning-YYYY-MM-DD.{md,html}` → `/yuke/morning` |
-| 部署备份 | `/opt/yuke/backups/data-*.tgz`（每次部署前自动打包，留最近 7 份）|
+| 部署备份 | `/opt/yuke/backups/data-*.tgz`（每次部署前自动打包，留最近 3 份）|
 
 > `YUKE_DATA_ROOT` **必须显式指定**，否则服务拒绝启动 —— 防止老师数据写进代码目录被 `git pull` 冲掉。
 

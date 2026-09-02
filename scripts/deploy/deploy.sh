@@ -32,9 +32,9 @@ else
   say "═══ 部署开始（当前 $PREV）═══"
 fi
 
-# 1) 备份数据目录（升级原则4：老师的课比新功能贵；保留最近 7 份）
+# 1) 备份数据目录（升级原则4：老师的课比新功能贵；保留最近 3 份——2026-09-03：data 2.9G 且不可压缩，原 7 份会吃 20G 盘）
 tar czf "$BACKUPS/data-$(date +%Y%m%d-%H%M%S).tgz" -C /opt/yuke data 2>/dev/null && say "✓ 数据已备份" || say "! 数据备份失败（不阻断，但要查）"
-ls -t "$BACKUPS"/data-*.tgz 2>/dev/null | tail -n +8 | xargs -r rm -f
+ls -t "$BACKUPS"/data-*.tgz 2>/dev/null | tail -n +4 | xargs -r rm -f
 
 # 2) 拉代码（仅快进，防止服务器上出现分叉历史）
 if [ "$MODE" != "--rollback" ]; then
