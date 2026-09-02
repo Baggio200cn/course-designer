@@ -45,7 +45,22 @@ function req(method, p, { body, cookie } = {}) {
   });
 }
 
+const PAUSE_FLAG = path.join(DATA, 'nightly-paused.flag');
+
 async function main() {
+  // ── 暂停开关（2026-09-02 B7）───────────────────────────────────────────
+  //   维护工程师 8-27 教训：停 YK-NIGHTLY 账号会被本脚本自愈重建，不是开关；
+  //   ssh 密码登录被拒、HTTP 管理接口也没有停定时器的动作。正解＝flag 文件：
+  //   定时器照常触发，但检到 flag 就整趟跳过（零 AI 花费、零晨报覆盖）。
+  //   管理员手动补跑（POST /api/admin/nightly）带 YUKE_NIGHTLY_FORCE=1 绕过暂停。
+  if (fs.existsSync(PAUSE_FLAG) && process.env.YUKE_NIGHTLY_FORCE !== '1') {
+    let why = '';
+    try { why = fs.readFileSync(PAUSE_FLAG, 'utf8').trim(); } catch (_) { /* ignore */ }
+    console.log(`[nightly] 已暂停（${why || 'nightly-paused.flag 存在'}），跳过本次夜跑——不生成、不覆盖晨报。`);
+    console.log('[nightly] 恢复：删除 ' + PAUSE_FLAG + ' 或 POST /api/admin/nightly/resume');
+    process.exit(0);
+  }
+
   add(`# 驭课夜跑晨报 · ${TODAY}`);
   add('');
 
@@ -173,6 +188,22 @@ async function main() {
   add(`**总评：${level}**（🟢 正常 / 🟡 有观察项 / 🔴 有稳定缺陷候选——按 SPC 分诊：连续 2 晚同一 🔴 才立项修，单晚波动先观察）`);
   add('');
   add(`> 生成于 ${new Date().toLocaleString('zh-CN')} · 合成考生 YK-NIGHTLY · 阅后请让 Claude 按 audit-morning-report 纪律复核`);
+
+  // ── 防覆盖归档（2026-09-02 B7）─────────────────────────────────────────
+  //   维护工程师 8-27 教训：手动首验晨报被 03:30 定时跑同名覆盖，burst 证据丢失、
+  //   SPC「连续 2 晚」计数失真。落盘前若今天已有同名晨报，先把旧的按其生成时间
+  //   归档成 morning-YYYY-MM-DD.T<HHMMSS>.{md,html}（不匹配 /morning 列表正则，
+  //   不污染列表；直连静态路径可取回）。
+  for (const ext of ['md', 'html']) {
+    const cur = path.join(REPORTS, `morning-${TODAY}.${ext}`);
+    if (fs.existsSync(cur)) {
+      try {
+        const t = fs.statSync(cur).mtime;
+        const hhmmss = `${String(t.getHours()).padStart(2, '0')}${String(t.getMinutes()).padStart(2, '0')}${String(t.getSeconds()).padStart(2, '0')}`;
+        fs.renameSync(cur, path.join(REPORTS, `morning-${TODAY}.T${hhmmss}.${ext}`));
+      } catch (e) { console.warn(`[nightly] 旧晨报归档失败（继续覆盖）：${e.message}`); }
+    }
+  }
 
   // ── 落盘 md + html ─────────────────────────────────────────────────────
   const md = lines.join('\n');

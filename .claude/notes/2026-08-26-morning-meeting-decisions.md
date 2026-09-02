@@ -39,3 +39,23 @@
 - ⚠️ 该定时跑同名覆盖了手动首验晨报，首验 burst 证据仅存本笔记第 4 节。
 - 明晚前的暂停正解：(A) 火山引擎控制台网页终端 `systemctl disable --now yuke-nightly.timer`；
   (B) 推荐——考卷线程给 nightly 加暂停 flag + admin pause/resume 端点，与 C1-b 修复同一次发版。
+
+## 6. B7 落地（2026-09-02）：四项一起修，PR 上 GitHub
+- **C1-b 定性更正**：第 5-勘误 猜的"notebook 未从 C1-a 传递"**不成立**。查证：
+  `generateDesign` 会 `db.createArtifact` 并回 artifactId，`getScheduleData` 回 `data.schedule.schedule[]`，
+  `notebook:create` 回 `data.id`——链路本身没问题。真因是**线上跑的是旧代码**：failing 那晚服务器 HEAD
+  停在 f401e00，其 C1-b 不带 `lessonMeta`；修复早已在 5d92827（"考卷C1-b补真实主题"）进 origin/main，
+  只是服务器落后 83 个 commit 没部署。→ **C1-b 要的是部署，不是改代码**；本次只加一条硬化：
+  generateDesign 回 success 却无 artifactId 时当场判失败说清楚，不再让下游报怪错。
+- **夜跑暂停开关**（方案 B 落地）：`nightly-paused.flag` 为单一事实源；
+  `POST /api/admin/nightly/{pause,resume}` + `GET /nightly/state`，`/api/admin/status` 加 `nightlyPaused`；
+  定时器照常触发但整趟跳过（零花费零覆盖）；手动补跑带 `YUKE_NIGHTLY_FORCE=1` 显式绕过。
+- **晨报防覆盖**：落盘前把同日旧报按其生成时间归档成 `morning-YYYY-MM-DD.T<HHMMSS>.{md,html}`；
+  该名**不匹配** `/morning` 列表正则，列表不脏，按日期直取仍拿最新——SPC 证据不再被覆盖。
+- **图片探针**：考卷加固定良性提示词的真实出图（补上"真实用户 32 次失败里 25 次在图片通道、
+  而夜跑 skipImages 零覆盖"的盲区）；探针失败最多 🟡（是覆盖探针不是质量门禁）。
+  配套修 `trace.js extractPrompt`：T2I 的 body 是 `{model,prompt}` 不是 `messages`，
+  旧逻辑只认 messages → 图片失败恒 `promptChars:0`，查不到哪段词触发预审；现已能记录。
+- 验证：`npm run verify:web` 67 过 0 败（含 14 条 B7 新断言，pause/resume 走真实 HTTP 往返）；
+  `npm run verify:gate` 全绿 exit 0；夜跑暂停/FORCE 绕过用真实脚本本机实跑过。
+- ⚠️ 未在本机验证的：晨报归档改名、图片探针真实出图——两者都要服务器真实跑一趟才算数（H9）。
