@@ -373,6 +373,36 @@ async function handle(req, res) {
       if (p === '/api/admin/nightly/state') {
         json(res, 200, { paused: !!nightlyPauseState(), since: nightlyPauseState() || null }); return;
       }
+      // 2026-09-03 B8：只读目录浏览（维护工程师拍板）。ssh 密码被拒、控制台绕远，维护工程师需要
+      //   不开控制台就看清服务器文件分布。安全边界与 JOURNAL_UNITS 同一思路——**白名单选键，不收绝对路径**：
+      //   root 只能是 data/app/backups 三个键；p 是相对路径，resolve 后 inside() 校验，再 realpath 二次校验
+      //   （防 data/ 里塞软链接指向 /etc）；只回 名字/类型/大小/mtime，**永不回文件内容**（invites.json /
+      //   trace.jsonl 里的东西不经此门）；单层不递归，封顶 500 条。
+      if (p === '/api/admin/ls') {
+        const roots = { data: ctx.DATA_ROOT, app: ROOT, backups: path.resolve(ctx.DATA_ROOT, '..', 'backups') };   // backups 沿用 deploy.sh 的 /opt/yuke/{data,backups} 同级布局
+        const rk = String(u.searchParams.get('root') || '');
+        if (!rk) { json(res, 200, { roots: Object.keys(roots).map((k) => ({ root: k, abs: roots[k], exists: fs.existsSync(roots[k]) })) }); return; }
+        if (!Object.prototype.hasOwnProperty.call(roots, rk)) { json(res, 400, { __error: 'root 不在白名单（data/app/backups）' }); return; }
+        const base = path.resolve(roots[rk]);
+        const rel = String(u.searchParams.get('p') || '');
+        if (rel.includes('\0') || rel.length > 500) { json(res, 400, { __error: '路径非法' }); return; }
+        const abs = path.resolve(base, rel);                       // p 若是绝对路径，resolve 会直接采用它 → 下一行 inside 拦住
+        if (!inside(base, abs)) { json(res, 403, { __error: 'forbidden' }); return; }
+        let realBase, real;
+        try { realBase = fs.realpathSync(base); real = fs.realpathSync(abs); } catch (_) { json(res, 404, { __error: '目录不存在' }); return; }
+        if (!inside(realBase, real)) { json(res, 403, { __error: 'forbidden' }); return; }   // 软链接逃逸也拦
+        let st; try { st = fs.statSync(real); } catch (_) { json(res, 404, { __error: '目录不存在' }); return; }
+        if (!st.isDirectory()) { json(res, 400, { __error: '不是目录（本端点只列目录，不读文件）' }); return; }
+        const CAP = 500;
+        let dirents; try { dirents = fs.readdirSync(real, { withFileTypes: true }); } catch (e) { json(res, 500, { __error: '读目录失败：' + e.message }); return; }
+        const entries = dirents.map((d) => {
+          const e = { name: d.name, type: d.isDirectory() ? 'dir' : (d.isSymbolicLink() ? 'link' : 'file'), size: null, mtime: null };
+          try { const s = fs.statSync(path.join(real, d.name)); e.size = s.isDirectory() ? null : s.size; e.mtime = s.mtime.toISOString(); } catch (_) { /* 不可读条目只留名字 */ }
+          return e;
+        }).sort((a, b) => ((a.type === 'dir') === (b.type === 'dir') ? a.name.localeCompare(b.name) : (a.type === 'dir' ? -1 : 1)));
+        json(res, 200, { root: rk, path: rel, abs: real, total: entries.length, truncated: entries.length > CAP, entries: entries.slice(0, CAP) });
+        return;
+      }
       // 2026-08-27 B2：手动补跑夜跑晨报（考卷首验/机器没开机漏跑时用；audit-morning-report 心跳检查的服务器版）
       //   spawn+日志文件而非 systemd-run --collect：临时单元退出即清理，崩了无从诊断（首验实证）
       if (p === '/api/admin/nightly' && req.method === 'POST') {
