@@ -116,6 +116,9 @@ async function runEval(req, cookie) {
     });
     if (!g.success) return { ok: false, err: g.error };
     const artifactId = (g.data && (g.data.artifactId || (g.data.artifact && g.data.artifact.id))) || null;
+    // 2026-09-02 B7 硬化：generateDesign 会 db.createArtifact 并回 artifactId；若"成功但没 id"
+    //   （历史 f401e00 现场把它误报成下游 confirm 的怪错），这里当场判失败、说清楚，不往下走。
+    if (!artifactId) return { ok: false, err: 'generateDesign 返回 success 但缺 artifactId——无法确认（疑似未落盘）' };
     const c = await ipc('v2:confirmDesign', { notebookId: nb.id, artifactId, lessonNumber: 1 });
     if (!c.success) return { ok: false, err: 'confirm: ' + c.error };
     const rv = await review('design');
@@ -151,6 +154,42 @@ async function runEval(req, cookie) {
     const rv = await review('quiz');
     return { ok: true, note: `L2 block ${rv.b} warn ${rv.w}${rv.codes ? ' [' + rv.codes + ']' : ''}` };
   });
+
+  // ── 图片通道探针（2026-09-02 B7）──────────────────────────────────────
+  //   维护工程师 8-25 实证的盲区：真实用户 32 次失败里 25 次是 PPT 页配图被方舟预审拦、
+  //   7 次限流——全在图片通道；而 C1-c 用 skipImages 省成本，夜跑对最常翻车的通道零覆盖，
+  //   晨报 🟢 并不代表老师白天不会撞墙。这里用**一张固定良性提示词**的合成页跑真实出图：
+  //     ① 固定 prompt 写进晨报正文——任何一晚都能核对"到底送了什么"；
+  //     ② 走真实生产路径 → 失败落 trace（配合 trace.js B7 改动，图片 prompt 不再是 0 字）。
+  //   探针失败最多记 🟡（观察项）：它是**覆盖探针**，不是质量门禁，不该把整晚判 🔴。
+  const PROBE_PROMPT = '明亮的现代职业学校计算机机房，成排台式电脑，暖色晨光从窗户照进来，写实风格';
+  try {
+    add(`- 图片探针·固定提示词：「${PROBE_PROMPT}」`);
+    const t0 = Date.now();
+    const r = await ipc('v2:generatePptPageCandidates', {
+      notebookId: nb.id, courseName: nb.name,
+      page: {
+        id: 'nightly-img-probe', pageKey: 'nightly-img-probe', pageNumber: 1,
+        title: '夜跑图片探针', pageType: '内容页', needImage: true,
+        imagePrompt: PROBE_PROMPT, summary: PROBE_PROMPT,
+        disableRefImage: true,          // 探针恒定：不带参考图，排除内容泄漏与参考图变量
+        imageAspect: '16:9', imageQuality: 'low',
+      },
+    });
+    const ms = ((Date.now() - t0) / 1000).toFixed(1);
+    const err = r && (r.error || (r.success === false ? '未知' : ''));
+    if (!err) {
+      const cands = (r && (r.candidates || (r.data && (r.data.candidates || r.data.pages)))) || [];
+      add(`- ✓ 图片探针出图成功：${Array.isArray(cands) ? cands.length : '?'} 候选（${ms}s）`);
+    } else {
+      let cls = 'other';
+      try { cls = require('../../src/main/api/trace.js').classifyFailure(String(err)); } catch (_) { /* 分类不可用不阻断 */ }
+      const CLS = { ratelimit: '限流', censor: '平台预审', network: '网络/超时', quality: '生成质量', other: '其他' };
+      add(`- ! 图片探针失败〔${CLS[cls] || cls}〕：${String(err).slice(0, 90)}（${ms}s）`);
+      add('  - 该失败已进 trace：`/api/admin/trace?failed=1&channel=v2:generatePptPageCandidates` 可看提示词指纹');
+      worse('🟡');
+    }
+  } catch (e) { add(`- ! 图片探针异常：${e.message}`); worse('🟡'); }
 
   // ── 汇总（服务器版三数；口径与桌面版不同，明示）──────────────────────
   add(`- **服务器版三数**：L2 block **${stats.blocks}** · L2 warn **${stats.warns}** · 拒答 **${stats.rejectPass}/${stats.rejectTotal}** 过（全链 ${stats.stagesOk}/${stats.stagesTotal} 段）`);

@@ -58,7 +58,13 @@ function sha8(s) {
 function extractPrompt(body) {
   try {
     const msgs = body && body.messages;
-    if (!Array.isArray(msgs)) return { system: '', user: '', chars: 0 };
+    if (!Array.isArray(msgs)) {
+      // 2026-09-02 B7：图片文生图（T2I）走 images/generations，body 是 { model, prompt, size }
+      //   而非 chat 的 messages 数组。此前只认 messages → 图片通道 trace 恒为 promptChars:0，
+      //   方舟 sensitive 拦截查不到是哪段提示词触发（维护工程师 8-25 盲区实证）。这里补 body.prompt。
+      const t2i = body && typeof body.prompt === 'string' ? body.prompt : '';
+      return { system: '', user: t2i, chars: t2i.length };
+    }
     const pick = (role) => msgs.filter((m) => m && m.role === role)
       .map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('\n');
     const system = pick('system'); const user = pick('user');

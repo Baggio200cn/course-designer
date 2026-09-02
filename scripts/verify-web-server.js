@@ -203,6 +203,39 @@ async function main() {
     const trB = await req('GET', '/api/admin/trace?n=5', { cookie: cAdm });
     ok(trB.status === 200 && Array.isArray(trB.json && trB.json.rows), '管理员可回放 trace（rows 数组）');
 
+    // ── B7（2026-09-02）：夜跑暂停/恢复开关 —— 真实 HTTP 往返，不是读源码 ──────
+    //   背景：8-27 想暂停夜跑，ssh 密码被拒、管理接口没有开关，误用"停 YK-NIGHTLY 账号"
+    //   当开关 → 被 nightly-report 自愈逻辑当场重建照跑。这里把开关钉成回归考题。
+    const pz0 = await req('GET', '/api/admin/nightly/state', { cookie: cAdm });
+    ok(pz0.status === 200 && pz0.json && pz0.json.paused === false, '夜跑默认未暂停（state.paused=false）');
+    const pzA = await req('POST', '/api/admin/nightly/pause', { cookie: ca, body: {} });
+    ok(pzA.status === 403, '暂停端点对普通邀请码 403（只有管理员能停夜跑）');
+    const pz1 = await req('POST', '/api/admin/nightly/pause', { cookie: cAdm, body: { reason: 'verify 自测' } });
+    ok(pz1.status === 200 && pz1.json && pz1.json.paused === true, '管理员可暂停夜跑（pause → paused:true）');
+    const flagFile = path.join(DATA, 'nightly-paused.flag');
+    ok(fs.existsSync(flagFile), '暂停写出 flag 文件（nightly-report.js 启动即读的同一路径）');
+    ok(/verify 自测/.test(fs.readFileSync(flagFile, 'utf8')), 'flag 里记了是谁、为什么暂停（可追溯）');
+    const stP = await req('GET', '/api/admin/status', { cookie: cAdm });
+    ok(stP.status === 200 && !!(stP.json && stP.json.nightlyPaused), '晨会 status 能一眼看到夜跑处于暂停态');
+    const pz2 = await req('POST', '/api/admin/nightly/resume', { cookie: cAdm });
+    ok(pz2.status === 200 && pz2.json && pz2.json.paused === false, '管理员可恢复夜跑（resume → paused:false）');
+    ok(!fs.existsSync(flagFile), '恢复后 flag 文件已删除（定时器下次照常跑）');
+    // 手动补跑必须显式绕过暂停，否则"暂停期间想补一跑"会被自己的开关挡住
+    const srvSrc = fs.readFileSync(path.join(ROOT, 'src/server/server.js'), 'utf8');
+    ok(/YUKE_NIGHTLY_FORCE: '1'/.test(srvSrc), '手动补跑带 YUKE_NIGHTLY_FORCE=1（暂停期间仍可管理员补跑）');
+    const nrSrc = fs.readFileSync(path.join(ROOT, 'scripts/deploy/nightly-report.js'), 'utf8');
+    ok(/nightly-paused\.flag/.test(nrSrc) && /YUKE_NIGHTLY_FORCE/.test(nrSrc), '夜跑脚本启动即检查暂停 flag 并认 FORCE 绕过');
+    ok(/morning-\$\{TODAY\}\.T\$\{?/.test(nrSrc) || /\.T\$\{hhmmss\}/.test(nrSrc), '晨报落盘前先归档同日旧报（防同名覆盖丢 SPC 证据）');
+
+    // ── B7：图片通道 trace 补 prompt —— 图片是真实用户翻车最多的通道 ───────────
+    //   T2I 走 images/generations，body 是 { model, prompt }（不是 chat 的 messages），
+    //   旧 extractPrompt 只认 messages → 图片失败恒为 promptChars:0，查不到哪段词触发预审。
+    const trSrc = fs.readFileSync(path.join(ROOT, 'src/main/api/trace.js'), 'utf8');
+    ok(/body\.prompt === 'string'/.test(trSrc), 'trace 能提取图片文生图 prompt（不再是 0 字）');
+    const evSrc = fs.readFileSync(path.join(ROOT, 'scripts/deploy/nightly-eval.js'), 'utf8');
+    ok(/PROBE_PROMPT/.test(evSrc) && /generatePptPageCandidates/.test(evSrc), '夜跑考卷含图片通道探针（覆盖真实用户最常失败的通道）');
+    ok(/图片探针·固定提示词/.test(evSrc), '探针把固定提示词写进晨报正文（每晚可核对送了什么）');
+
     // F4 确认不跳走（2026-08-25 老师测试反馈：知识层在确认按钮下方，自动跳转=劝人跳过）
     ok(msSrc0().indexOf('确认后**不再自动跳转**') >= 0 && msSrc0().indexOf('知识层底部会出现') >= 0 && msSrc0().indexOf('进入 ① 教学进度表 →') < 0, '确认后留在原页；进入按钮统一在知识层底部（顶部无重复入口）');
 

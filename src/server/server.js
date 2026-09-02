@@ -45,6 +45,9 @@ const BASE = (process.env.YUKE_BASE || '/yuke').replace(/\/$/, '');
 //   能看服务日志、触发部署——诊断/部署闭环从此不需要老师帮 Claude 跑 ssh。
 const ADMIN_CODES = new Set(String(process.env.YUKE_ADMIN_CODES || 'YK-BAGGIO').split(',').map((x) => x.trim()).filter(Boolean));
 const REPORTS_DIR = () => { const d = path.join(ctx.DATA_ROOT, 'reports'); try { fs.mkdirSync(d, { recursive: true }); } catch (_) { /* ignore */ } return d; };
+// 2026-09-02 B7：夜跑暂停标记（与 scripts/deploy/nightly-report.js 的 PAUSE_FLAG 同一路径）
+const NIGHTLY_PAUSE_FLAG = () => path.join(ctx.DATA_ROOT, 'nightly-paused.flag');
+const nightlyPauseState = () => { try { return fs.existsSync(NIGHTLY_PAUSE_FLAG()) ? fs.readFileSync(NIGHTLY_PAUSE_FLAG(), 'utf8').trim() : ''; } catch (_) { return ''; } };
 const JOURNAL_UNITS = new Set(['yuke-web', 'yuke-nightly', 'caddy']);   // 只许看这三个，防任意命令注入
 const { execFile } = require('child_process');
 function execOut(cmd, args, cb) { execFile(cmd, args, { timeout: 20000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => cb(err, String(stdout || ''), String(stderr || ''))); }
@@ -346,8 +349,29 @@ async function handle(req, res) {
       if (p === '/api/admin/status') {
         const st = { healthz: { handlers: shim.handlers.size, memoryMB: Math.round(process.memoryUsage().rss / 1048576), uptimeSec: Math.round(process.uptime()) } };
         try { st.deploy = JSON.parse(fs.readFileSync(path.join(ctx.DATA_ROOT, 'deploy-state.json'), 'utf8')); } catch (_) { st.deploy = null; }
+        // 2026-09-02 B7：晨会一眼看到夜跑是否被人为暂停（避免把暂停的 🔴 当成缺陷）
+        st.nightlyPaused = nightlyPauseState();
         execOut('git', ['-C', ROOT, 'log', '-1', '--format=%h %ci %s'], (e, out) => { st.head = (out || '').trim() || null; json(res, 200, st); });
         return;
+      }
+      // 2026-09-02 B7：夜跑暂停/恢复开关（维护工程师拍板方案 B）。flag 文件 = 单一事实源，
+      //   nightly-report.js 启动即检查；定时器照常触发但整趟跳过（零花费、零覆盖）。
+      //   手动补跑（上面的 /api/admin/nightly，带 YUKE_NIGHTLY_FORCE=1）不受暂停影响。
+      if (p === '/api/admin/nightly/pause' && req.method === 'POST') {
+        let reason = '';
+        try { reason = String((JSON.parse((await readBody(req)).toString('utf8') || '{}')).reason || ''); } catch (_) { /* ignore */ }
+        const stamp = `${new Date().toISOString()} paused by ${sess.userId}${reason ? ' · ' + reason.slice(0, 200) : ''}`;
+        try { fs.writeFileSync(NIGHTLY_PAUSE_FLAG(), stamp + '\n'); } catch (e) { json(res, 500, { __error: '写暂停标记失败：' + e.message }); return; }
+        console.log('[admin/nightly] 已暂停：' + stamp);
+        json(res, 200, { paused: true, since: stamp }); return;
+      }
+      if (p === '/api/admin/nightly/resume' && req.method === 'POST') {
+        try { if (fs.existsSync(NIGHTLY_PAUSE_FLAG())) fs.unlinkSync(NIGHTLY_PAUSE_FLAG()); } catch (e) { json(res, 500, { __error: '删除暂停标记失败：' + e.message }); return; }
+        console.log('[admin/nightly] 已恢复（' + sess.userId + '）');
+        json(res, 200, { paused: false }); return;
+      }
+      if (p === '/api/admin/nightly/state') {
+        json(res, 200, { paused: !!nightlyPauseState(), since: nightlyPauseState() || null }); return;
       }
       // 2026-08-27 B2：手动补跑夜跑晨报（考卷首验/机器没开机漏跑时用；audit-morning-report 心跳检查的服务器版）
       //   spawn+日志文件而非 systemd-run --collect：临时单元退出即清理，崩了无从诊断（首验实证）
@@ -358,7 +382,8 @@ async function handle(req, res) {
           const { spawn } = require('child_process');
           const child = spawn('node', [path.join(ROOT, 'scripts/deploy/nightly-report.js')], {
             detached: true, stdio: ['ignore', fd, fd],
-            env: { ...process.env, YUKE_DATA_ROOT: ctx.DATA_ROOT },
+            // YUKE_NIGHTLY_FORCE=1：管理员手动补跑显式绕过暂停开关（B7）
+            env: { ...process.env, YUKE_DATA_ROOT: ctx.DATA_ROOT, YUKE_NIGHTLY_FORCE: '1' },
           });
           child.unref(); fs.closeSync(fd);
           json(res, 200, { started: true, pid: child.pid, tip: '约 3-8 分钟；进度看 GET /api/admin/nightly/log，完成后看 GET /morning' });
