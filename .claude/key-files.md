@@ -1,62 +1,62 @@
-# 关键文件速查
+# 关键文件速查（表手写于 gen-knowledge-maps.js，路径自动核验）
+
+> 生成：2026-09-04。表格内容维护在 `scripts/gen-knowledge-maps.js` 的 `KEY_FILES` 常量里——**改表就改那里再重跑**，不要直接编辑本文件。
+> 标 ⚠ 的路径在生成时不存在，说明文件已迁移或改名，需要更新常量。
 
 ## 核心架构
 
 | 功能 | 文件 | 备注 |
-|------|------|------|
-| Stage 依赖定义 | `src/main/v2/contracts.js` | ⛔ 只读（H1） |
-| v2 运行时 | `src/main/v2/runtime.js` | Stage 状态机 |
-| 框架 Schema | `src/main/api/framework-schema.js` | 含用户友好错误消息 |
-| 数据库 | `src/main/database/db-simple.js` | SQLite |
-| AI 客户端创建 | `resolveProviderConfig + createAiClientByConfig` | 在各 handler 内使用，详见 ark-client-spec.md |
+|---|---|---|
+| 阶段契约（只读 H1） | `src/main/v2/contracts.js` | 阶段顺序 / 依赖 / 主产物类型 |
+| 零 AI 质检层（H3） | `src/main/v2/quality.js` | 纯函数：字数 / 正则 / 结构 / 口播字数 |
+| 本体不变量 | `src/main/v2/ontology.js` | INV1–5 硬 / INV8–13 软 / CIT1–5 引用核验 |
+| 数据库 | `src/main/database/db-simple.js` | JSON 库 + 写入闸（INV5 确认顶旧） |
+| 知识层单点注入 | `src/main/services/knowledge-graph.service.js` | contextInjectionText：课程级事实 / 知识点 / 术语 / 衔接 |
+| 导出唯一出口 | `src/main/export/write-safe.js` | 所有落盘走这里，被锁自动改名 |
+| 归档服务 | `src/main/services/auto-archive.service.js` | 确认即归档到课程库；与手动导出同一函数 |
 
-## AI 生成核心
-
-| 功能 | 文件 | 备注 |
-|------|------|------|
-| 讲稿 A/B/C 生成 | `src/main/script/abc-generator.js` | 核心 AI 逻辑 |
-| 正式稿合成 | `src/main/script/formal-generator.js` | 分段合成复杂逻辑 |
-| 质量校验 | `src/main/v2/quality.js` | 纯函数，禁 AI 调用（H3） |
-| PPT 规划生成器 | `src/main/script/ppt-plan-generator.js` | AI 驱动，从 DB 自动读讲稿 |
-| 视频提示词模板 | `src/shared/v2-stage-helpers.js` — `videoPrompt()` | 主进程 + 渲染进程共用 |
-
-## 导出与产物
+## Web 运行时（Phase-11）
 
 | 功能 | 文件 | 备注 |
-|------|------|------|
-| Word 导出 | `src/main/export/word.js` | 含六列教学过程表 + 讲稿样式块 |
-| PPT 导出 | `src/main/export/ppt.js` | 11 种页型，封面含软件/年级信息 |
-| 信息图生成 | `src/main/services/infographic-card.service.js` | HTML→PNG，含软件/岗位上下文 |
-| 课程研究建议 | `src/main/services/research.service.js` | AI 知识库建议，调用 chatJson() |
-| **网页深度抓取** | `src/main/services/web-extractor.service.js` | **Phase-8 M0+：4 层策略**（站点专属 → httpGet+Defuddle → BrowserWindow+滚动+点展开+Defuddle → 兜底）。零云依赖、零付费 API。加新站点只在 SITE_EXTRACTORS 数组追加 |
+|---|---|---|
+| 入口 / 路由 / 管理面 | `src/server/server.js` | 登录 · /api/ipc · SSE · files · 心跳保活 · 部署端点 |
+| 多租户上下文 | `src/server/context.js` | runAs / 配额 / inside() 越权校验 |
+| Electron 替身 | `src/server/electron-shim.js` | ipcMain/dialog/shell/net 的浏览器替身，收集全部 handler |
+| 出图替身 | `src/server/browser-shim.js` | BrowserWindow → chromium；中文字体别名 |
+| 前端桥 | `src/preload/index.js` | 被 api-bridge.js 包一层后在浏览器定义 window.electronAPI |
 
-## Agent 系统（Phase-5C/5D + Phase-6）
-
-| 功能 | 文件 | 备注 |
-|------|------|------|
-| Agent 编排器 | `src/main/agent/orchestrator.js` | Phase-5D 完成 + M2.4 接入 conflict-policy 用户锁保护 |
-| Agent 记忆层 | `src/main/agent/memory.js` | Phase-5C 已完成 |
-| 跨阶段上下文 | `src/main/agent/context-builder.js` | buildLectureContext + buildPptContext 均已接入 |
-
-## Phase-6 Harness 治理（v2.2.0 - v2.4.0）
+## AI 与 Prompt
 
 | 功能 | 文件 | 备注 |
-|------|------|------|
-| 🆕 Prompt 来源注册表 | `src/main/agent/source-registry.js` | M1：6 种 fragment 类型 + 优先级矩阵 + 8 个自检 |
-| 🆕 Fragment 边界包装器 | `src/main/agent/fragment-wrapper.js` | M1：wrap/unwrap + 转义保护，11 个自检 |
-| 🆕 Prompt 装配器 | `src/main/agent/prompt-assembler.js` | M1：SLOT_ORDER 0-6 装配 + 16 个自检 |
-| 🆕 ABC builder | `src/main/agent/builders/abc.builder.js` | M1.4：abc-generator systemPrompt 装配化 |
-| 🆕 Formal builder | `src/main/agent/builders/formal.builder.js` | M1.4：formal-generator segSystemPrompt 装配化（动态上下文）|
-| 🆕 冲突优先级矩阵 | `src/main/agent/conflict-policy.js` | M2.3：7 种冲突类型 + 显式裁决，含 USER_EDIT_VS_AGENT 用户保护 |
-| 🆕 上下文压缩器 | `src/main/agent/context-compressor.js` | M2.5：讲稿→PPT n-gram 压缩，真实压缩率 ~50% |
-| 🔄 数据库（lockedByUser）| `src/main/database/db-simple.js` | M2.1：用户保护锁字段 + setArtifactLock/isArtifactLocked helper |
-| 🔄 数据库（操作压缩）| `src/main/database/db-simple.js` | M3.1：compressOperationDetail + compactOperationsByNotebook（30 op 实测压缩 78%）|
+|---|---|---|
+| AI 客户端 | `src/main/api/ark-course-client.js` | chatJson 自动降级 json_object |
+| Prompt 装配器（H12） | `src/main/agent/prompt-assembler.js` | systemPrompt 必须走装配 |
+| 讲稿生成 | `src/main/ipc/v2/lesson.handlers.js` | ⚠ 真正生效的讲稿 prompt 在这里，不在 prompts/lecture-full-script.md |
+| URL 抓取单一咽喉（H13） | `src/main/services/web-extractor.service.js` | 4 层策略，零云依赖 |
 
-## 知识库索引（每次会话开始读）
+## 导出
 
 | 功能 | 文件 | 备注 |
-|------|------|------|
-| 入口（精简）| `CLAUDE.md` | ~150 行：核心原则 + 跳转链接 |
-| 长期记忆 | `.claude-memory/MEMORY.md` | 跨会话记忆 |
-| 阶段上下文 | `CONTEXT.md` | 当前阶段快照 |
-| 治理知识库 | `.claude/` | 详见 .claude/README.md |
+|---|---|---|
+| 报告 HTML 2.0 | `src/main/export/report-html2.js` | 三种 mediaMode：embed / local / http |
+| Word | `src/main/export/word.js` | 讲稿表头学时取 lessonMeta（F92） |
+| 进度表 Word | `src/main/export/schedule-word.js` |  |
+
+## 部署与运维
+
+| 功能 | 文件 | 备注 |
+|---|---|---|
+| 一键部署 | `scripts/deploy/deploy.sh` | 备份 → 拉码 → 装依赖 → 构建 → 门禁 → 绿才重启 → healthz；--rollback |
+| 服务安装 | `scripts/deploy/setup-web-service.sh` | systemd + Caddy 反代块 |
+| 夜跑 | `scripts/deploy/nightly-report.js` |  |
+
+## 知识库入口
+
+| 功能 | 文件 | 备注 |
+|---|---|---|
+| 入口页 | `CLAUDE.md` | ≤200 行 |
+| 阶段快照 | `CONTEXT.md` |  |
+| 拍板台账 | `DECISIONS.md` | 入口 <700 行；历史在 .claude/archive/ |
+| 治理知识库索引 | `.claude/README.md` |  |
+| Claude 私有记忆（仓库外） | `~/.claude/projects/<项目>/memory/MEMORY.md` | 机器/人绑定，不进仓库 |
+| 推理笔记（仓库外） | `~/.claude/approaches/INDEX.md` | 跨项目 |

@@ -1,101 +1,160 @@
-# 验证矩阵
+# 验证矩阵（自动生成，勿手改）
 
-> **修改了什么 → 必须运行什么 verify**
-> 不确定运行哪个？告诉用户修改了什么，让用户决定。
+> 生成：2026-09-04 · 由 `scripts/gen-knowledge-maps.js` 扫描 `package.json` 与 `scripts/` 产出。
+> 原则：**修了什么 → 必须跑什么**。不确定就把改动范围告诉用户，让用户决定。门禁只加不删（H4）。
 
-## 核心矩阵
+## 改了什么 → 跑什么
 
-| 修改范围 | 必须运行的验证 |
-|---------|--------------|
-| src/server/browser-shim.js / 任何 BrowserWindow·capturePage·printToPDF 相关改动 / scripts/deploy/99-yuke-cjk.conf | `npm run verify:render`（真开 chromium 出图：SVG→PNG/页图/PDF/并发闸/字体别名；已并入 verify:gate） |
-| src/server/*（Web 版 server/shim/context）/ src/preload/index.js / vite.config.web.cjs | `npm run verify:web`（真实 spawn 服务：登录/隔离/401/docx/SSE/bridge 编译；已并入 verify:gate 末尾） |
-| abc-generator.js / abc-system.md | `node scripts/verify-lecture-generation.js` |
-| formal-generator.js / formal-system.md | `node scripts/verify-lecture-generation.js` |
-| v2/quality.js | `node scripts/verify-lecture-generation.js` + `node scripts/verify-v2-response-shape.js` |
-| export/word.js | `node scripts/verify-word-export.js` + `node scripts/e2e-framework-word.js` |
-| export/ppt.js | `node scripts/e2e-ppt-export.js` |
-| v2/contracts.js（H1 禁止改，仅参考） | 全套 11 个 verify 脚本 |
-| ipc/*.handlers.js（新迁移/新增） | `npm run dev` 启动验证 + 对应功能的手动点测 |
-| v2/runtime.js | `node scripts/verify-artifact-tracker.js` + `node scripts/verify-task-runtime-events.js` |
-| services/infographic-card.service.js | `node scripts/verify-export-runtime.js` |
-| services/research.service.js | 手动测试「AI 研究建议」按钮（需 API Key） |
-| database/db-simple.js | 全套 11 个 verify 脚本 |
+| 修改范围 | 必须运行 | 为什么 |
+|---|---|---|
+| src/server/*（server / context / shim） | `npm run verify:web` | 真实 spawn 服务：登录 / 隔离 / 401 / SSE / bridge |
+| src/server/browser-shim.js / 任何出图相关 | `npm run verify:render` | 真开 chromium：SVG→PNG / 页图 / PDF / 并发闸 / 字体 |
+| src/renderer/**（任何 UI） | `npm run verify:ui` | H16：真实 mouseDown/mouseUp/char，不是给 input.value 赋值 |
+| src/main/v2/contracts.js（H1 只读） | `npm run verify:contracts` | 阶段链 / 解锁 / 主产物类型 |
+| src/main/v2/quality.js / ontology.js | `npm run verify:gate` | 质检与不变量是全链路的，跑全门禁 |
+| src/main/export/* | `npm run verify:export-content` | 导出内容非空壳 / 文件名与内容一致 |
+| src/main/services/*.service.js | `npm run verify:integration` | 工作流集成 |
+| prompts/*.md | `走 prompt-experiment skill（全卷重考 ≥2 轮）` | 改 prompt 不是改代码，读数不动的改动叫扰动 |
+| AI endpoint / 模型 | `H15 重考：全卷 + L3 校准集` | 换仪器必须重新校准 |
+| scripts/deploy/* | `ssh 到服务器跑 deploy.sh 看 healthz` | 部署脚本本身没有单测，只能真跑 |
+| CLAUDE.md / .claude/*.md | `npm run verify:docs` | 入口页 ≤200 行 / DECISIONS 入口 <700 行 / 地图无漂移 |
 
-## Phase-5 系列
+## `npm run verify:gate` 的组成（11 步，全绿才允许部署重启）
 
-| 修改范围 | 必须运行的验证 |
-|---------|--------------|
-| agent/orchestrator.js（Phase-5C/5D 改动） | `node scripts/verify-agent-orchestrator.js` + `npm run dev` 手动点测「一键生成全部阶段」 |
-| ipc/agent.handlers.js（Phase-5D 改动） | `npm run dev` 启动验证 + 手动点测 agent:run + agent:getStatus |
-| ipc/v2/ppt.handlers.js（Phase-5D 改动） | `node scripts/e2e-ppt-export.js` + 手动点测 v2:generatePptPlan |
-| agent/context-builder.js | `npm run dev` 验证讲稿→PPT 上下文注入正常 |
+1. `node scripts/verify-contracts-v8.js`
+2. `node scripts/verify-workflow-integration-v8.js`
+3. `node scripts/verify-migrations-runner-v8.js`
+4. `node scripts/verify-export-content-v8.js`
+5. `node scripts/verify-schedule-hours-conservation.js`
+6. `node scripts/verify-boot-hardening.js`
+7. `node scripts/verify-home-progress.js`
+8. `node scripts/verify-doc-consistency.js`
+9. `node scripts/verify-workspace-canvas-v1.js`
+10. `node scripts/verify-web-server.js`
+11. `node scripts/verify-render-shim.js`
 
-## Phase-6 系列（Harness 治理体系）
+## package.json 里全部 verify 命令（16 个）
 
-| 修改范围 | 必须运行的验证 |
-|---------|--------------|
-| agent/source-registry.js / fragment-wrapper.js / prompt-assembler.js（M1） | `node scripts/verify-prompt-assembly.js` |
-| agent/builders/abc.builder.js / formal.builder.js（M1） | `node scripts/verify-prompt-assembly.js` + `node scripts/verify-lecture-generation.js` |
-| agent/conflict-policy.js（M2.3/M2.4） | `node scripts/verify-conflict-priority.js` |
-| agent/context-compressor.js（M2.5） | `node scripts/verify-compression.js` |
-| database/db-simple.js 涉及 lockedByUser 字段（M2.1） | `node scripts/verify-user-lock-migration.js` |
-| database/db-simple.js 涉及 compressOperationDetail（M3.1） | `node scripts/verify-operation-compression.js` |
-| v2/runtime.js 涉及 confirmXxx + userForceAccept（M3.2） | `node scripts/verify-force-accept.js` + `node scripts/verify-user-lock-migration.js` |
+| 命令 | 内容 |
+|---|---|
+| `npm run verify:contracts` | `node scripts/verify-contracts-v8.js` |
+| `npm run verify:integration` | `node scripts/verify-workflow-integration-v8.js` |
+| `npm run verify:migrations` | `node scripts/verify-migrations-runner-v8.js` |
+| `npm run verify:export-content` | `node scripts/verify-export-content-v8.js` |
+| `npm run verify:e2e:mock` | `node scripts/e2e/run-e2e-v8.js --dry-run --out-dir=./scripts/e2e/.test-out --lessons=1` |
+| `npm run verify:delivery` | `node scripts/verify-delivery-gate.js` |
+| `npm run verify:ui` | `electron scripts/e2e/verify-ui-inputs.js` |
+| `npm run verify:docs` | `node scripts/verify-doc-consistency.js && node scripts/gen-knowledge-maps.js --check` |
+| `npm run verify:hours` | `node scripts/verify-schedule-hours-conservation.js` |
+| `npm run verify:boot` | `node scripts/verify-boot-hardening.js` |
+| `npm run verify:home-progress` | `node scripts/verify-home-progress.js && node scripts/verify-doc-consistency.js` |
+| `npm run verify:gate` | `node scripts/verify-contracts-v8.js && node scripts/verify-workflow-integration-v8.js && node scripts/verify-m…` |
+| `npm run verify:all` | `node scripts/verify-contracts-v8.js && node scripts/verify-workflow-integration-v8.js && node scripts/verify-m…` |
+| `npm run verify:release` | `node scripts/verify-contracts-v8.js && node scripts/verify-workflow-integration-v8.js && node scripts/verify-m…` |
+| `npm run verify:web` | `node scripts/verify-web-server.js` |
+| `npm run verify:render` | `node scripts/verify-render-shim.js` |
 
-## Phase-8 系列（M0+ 网页深度抓取）
+## scripts/ 下全部 verify 脚本（45 个）
 
-| 修改范围 | 必须运行的验证 |
-|---------|--------------|
-| services/web-extractor.service.js（M0+） | `node scripts/verify-web-extractor.js`（22 个契约用例，集成测试需 `npm run dev` 真实点测 5 个网站） |
-| system.handlers.js 的 fetchUrlContent（M0+） | `node scripts/verify-web-extractor.js` + `npm run dev` 测试「参考资料 URL 抓取」入口 |
+- `scripts/verify-agent-memory.js`
+- `scripts/verify-artifact-tracker.js`
+- `scripts/verify-backend-contracts.js`
+- `scripts/verify-boot-hardening.js`
+- `scripts/verify-compression.js`
+- `scripts/verify-conflict-priority.js`
+- `scripts/verify-contracts-v8.js`
+- `scripts/verify-delivery-gate.js`
+- `scripts/verify-design-rich-content.js`
+- `scripts/verify-diagram-hours-grounding.js`
+- `scripts/verify-doc-consistency.js`
+- `scripts/verify-event-order.js`
+- `scripts/verify-export-content-v8.js`
+- `scripts/verify-export-runtime.js`
+- `scripts/verify-golden-samples.js`
+- `scripts/verify-home-progress.js`
+- `scripts/verify-image-size-normalization.js`
+- `scripts/verify-import-lecture.js`
+- `scripts/verify-lecture-generation.js`
+- `scripts/verify-micro-video-service.js`
+- `scripts/verify-migrations-runner-v8.js`
+- `scripts/verify-operation-compression.js`
+- `scripts/verify-ppt-dynamic-exercise.js`
+- `scripts/verify-ppt-layouts.js`
+- `scripts/verify-ppt-pipeline-v2.js`
+- `scripts/verify-ppt-progress.js`
+- `scripts/verify-prompt-assembly.js`
+- `scripts/verify-publication-contracts.js`
+- `scripts/verify-quality-vision.js`
+- `scripts/verify-reference-filter.js`
+- `scripts/verify-render-shim.js`
+- `scripts/verify-report-service.js`
+- `scripts/verify-schedule-alias-import.js`
+- `scripts/verify-schedule-hours-conservation.js`
+- `scripts/verify-schedule-hours-per-session.js`
+- `scripts/verify-schedule-no-fabrication.js`
+- `scripts/verify-schedule-tolerant-parse.js`
+- `scripts/verify-task-runtime-events.js`
+- `scripts/verify-user-lock-migration.js`
+- `scripts/verify-web-extractor.js`
+- `scripts/verify-web-server.js`
+- `scripts/verify-word-export.js`
+- `scripts/verify-word-real-fashion.js`
+- `scripts/verify-workflow-integration-v8.js`
+- `scripts/verify-workspace-canvas-v1.js`
 
-## Phase-9 系列（v4.0.0 / 6 阶段工作流重构）
+## scripts/e2e/（54 个）
 
-| 修改范围 | 必须运行的验证 |
-|---------|--------------|
-| **v2/contracts.js**（H1 例外，6 阶段架构升级）| `node scripts/verify-contracts-v6.js`（27/27，覆盖 STAGE_ORDER / 解锁逻辑 / 阶段转换 / artifact 取最新）|
-| **services/schedule.service.js + ipc/v2/schedule.handlers.js**（C-1 教学进度表）| `node scripts/verify-schedule-service.js`（27/27 + 集成测试需 `npm run dev` 端到端）|
-| **services/design.service.js + ipc/v2/design.handlers.js**（C-2 教学设计）| `node scripts/verify-design-service.js`（21/21 含 phases 5 段强制 + weight 归一化校验）|
-| **services/micro-video.service.js + ipc/v2/micro-video.handlers.js**（C-3 微课视频）| `node scripts/verify-micro-video-service.js`（25/25 含 storyboard/jimengPrompts 数量一致 + 60-90s 时长校验）|
-| **services/report.service.js + ipc/v2/report.handlers.js**（C-4 教学实施报告）| `node scripts/verify-report-service.js`（34/34 含 AI 自动汇总区 + 老师手填区 9 项强制清空契约 + 5 段 inClassPhases 校验）|
-| **ipc/v2/lesson.handlers.js**（多节课讲稿，Phase-9 后期）| 暂无单测，需 `npm run dev` 端到端：① 多节课 tab 切换 ② 节课 metadata 持久化 ③ 9 维度审核分数 ≥7 ④ 学时累加上限警告 |
-| **export/report-export.js**（4 格式导出）| 暂无单测，需 `npm run dev` 端到端：① Word 9 节齐 ② Markdown 标题层级 ③ HTML 自包含可浏览 ④ PDF 用 printToPDF 生成 |
-| **services/infographic-card.service.js + GUIZANG_HERO_TYPES**（PPT 配图修复）| 需 `npm run dev` 端到端 + 控制台诊断 `[batch-image]` 日志：① 22 页 prompt 各不相同 ② 含"视觉概念引导"字样 ③ 实际生成图视觉差异明显 |
-| **api/ark-course-client.chatJson**（json_object 兼容降级）| 自动测试不易，需 `npm run dev` 真实 AI 调用：① 终端日志含"自动降级为纯文本 JSON 模式重试" ② 重试后讲稿成功生成 |
-| **renderHtmlToPngBuffer**（PNG 截断修复）| 需 `npm run dev` + 控制台日志 `[media-handlers renderHtmlToPngBuffer]`：① content/captured 尺寸都达 1700+px ② 信息图 6 段全显示 |
-
-## 全部 verify 脚本清单
-
-```bash
-# Phase-5 历史回归
-node scripts/verify-lecture-generation.js
-node scripts/verify-agent-orchestrator.js     # 21/21
-node scripts/verify-task-runtime-events.js
-node scripts/verify-artifact-tracker.js
-node scripts/verify-v2-response-shape.js
-node scripts/verify-export-runtime.js
-node scripts/verify-word-export.js
-
-# Phase-6 Harness 治理
-node scripts/verify-prompt-assembly.js         # M1 装配体系
-node scripts/verify-user-lock-migration.js     # M2.1 lockedByUser  10/10
-node scripts/verify-conflict-priority.js       # M2.3 + M2.4 冲突裁决
-node scripts/verify-compression.js             # M2.5 上下文压缩
-node scripts/verify-operation-compression.js   # M3.1 操作日志压缩  14/14
-node scripts/verify-force-accept.js            # M3.2 用户强制接受  8/8
-
-# Phase-8 网页深度抓取
-node scripts/verify-web-extractor.js           # M0+ 4 层抓取策略  22/22
-node scripts/verify-magazine-svg.js            # M0+ 杂志信息图模板  7/7
-
-# Phase-9 v4.0.0 / 6 阶段工作流重构
-node scripts/verify-contracts-v6.js            # 6 阶段架构 27/27
-node scripts/verify-schedule-service.js        # 教学进度表生成器 27/27
-node scripts/verify-design-service.js          # 教学设计生成器 21/21
-node scripts/verify-micro-video-service.js     # 微课视频整套方案 25/25
-node scripts/verify-report-service.js          # 教学实施报告（最终阶段）34/34
-
-# E2E 端到端
-node scripts/e2e-ppt-export.js
-node scripts/e2e-framework-word.js
-```
+- `scripts/e2e/capture-v461-ui.js`
+- `scripts/e2e/drive-real-ui.js`
+- `scripts/e2e/e2e-4lessons-parallel-real.js`
+- `scripts/e2e/e2e-claude-test.js`
+- `scripts/e2e/e2e-continue-stage3to8-real.js`
+- `scripts/e2e/export-deliver-0613.js`
+- `scripts/e2e/export-pptx-2026-06-10.js`
+- `scripts/e2e/export-stress-23-word.js`
+- `scripts/e2e/export-test-artifacts.js`
+- `scripts/e2e/fill-images-0613.js`
+- `scripts/e2e/finish-docx.js`
+- `scripts/e2e/gen-biz-docs.js`
+- `scripts/e2e/gen-combined-doc.js`
+- `scripts/e2e/gen-competition-docs.js`
+- `scripts/e2e/gen-test-report.js`
+- `scripts/e2e/lyu-2lessons-full-0613.js`
+- `scripts/e2e/lyu-4lessons-deliverables.js`
+- `scripts/e2e/lyu-8stage-full-test.js`
+- `scripts/e2e/lyu-fix-3stages.js`
+- `scripts/e2e/lyu-quiz-homework-real.js`
+- `scripts/e2e/lyu-r2-4tests-0613.js`
+- `scripts/e2e/lyu-schedule-quality-real.js`
+- `scripts/e2e/magazine-ppt-reoutput-0622.js`
+- `scripts/e2e/montage-2026-06-10.js`
+- `scripts/e2e/montage-slides-2026-06-10.js`
+- `scripts/e2e/promo-deck-v433.js`
+- `scripts/e2e/realtest-quality-2026-06-10.js`
+- `scripts/e2e/realtest-resolution-2026-06-10.js`
+- `scripts/e2e/run-e2e-v8.js`
+- `scripts/e2e/stress-23-design.js`
+- `scripts/e2e/v2-design-with-infographic.js`
+- `scripts/e2e/v2-final-report.js`
+- `scripts/e2e/v2-fix-schedule.js`
+- `scripts/e2e/v2-lecture-l2-with-urls.js`
+- `scripts/e2e/v2-ppt-images-l2.js`
+- `scripts/e2e/v2-quiz-html-l2.js`
+- `scripts/e2e/v2-report-l2.js`
+- `scripts/e2e/v3-final-report-and-cleanup.js`
+- `scripts/e2e/v3-fix-3-files.js`
+- `scripts/e2e/v450-ch2-batch-2to8.js`
+- `scripts/e2e/v450-ch2-finish-quiz-hw.js`
+- `scripts/e2e/v450-ch2-patch-L3-pages.js`
+- `scripts/e2e/v450-ch2-repair-L3.js`
+- `scripts/e2e/verify-4bugs.js`
+- `scripts/e2e/verify-course-context-real.js`
+- `scripts/e2e/verify-hours-fix.js`
+- `scripts/e2e/verify-l3-judge.js`
+- `scripts/e2e/verify-mooc-ref-regression.js`
+- `scripts/e2e/verify-r2-ppt-real.js`
+- `scripts/e2e/verify-ui-inputs.js`
+- `scripts/e2e/web-intro-video-v450.js`
+- `scripts/e2e/web-proposal-v433.js`
+- `scripts/e2e/web-proposal-v450.js`
+- `scripts/e2e/web-proposal-v451.js`

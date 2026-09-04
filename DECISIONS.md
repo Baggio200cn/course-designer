@@ -507,3 +507,38 @@ dossier.stageDurations 里有现成的 spanText，但那是**开始到结束的�
 就在同一天的第二份对外材料里又查出同类问题。说明：
 ① 泄露不是孤立事件，一处出现就该把**所有对外材料**过一遍（手册、报告、展示页、交付包）；
 ② "把 A 转成 B"这类任务，B 会流向哪里决定了要不要脱敏——转换前先问"这东西给谁看"。
+
+## 2026-09-04 · 蒸馏：课程开发智能体 Web 端 skill + 四类知识文件的逻辑关系 + 三处腐化清理
+
+**背景**：老师宣布修改工作告一段落，要求把驭课 v4.7 的技术框架蒸馏成给其他学校用的 skill
+（只要 Web 端），并讨论 CLAUDE/CONTEXT/DECISIONS/MEMORY 四类文件如何给新项目做参考。
+
+**四类文件的逻辑关系（拍板口径）**：
+- CLAUDE.md = 宪法（怎么工作；稳定；可搬）
+- CONTEXT.md = 日报（现在在哪；每换阶段重写；不搬）
+- DECISIONS.md = 会议纪要（为什么这么定；追加式；条目不搬、准则搬）
+- MEMORY.md = Claude 的私人笔记本（仓库外 ~/.claude/projects/…/memory/；机器/人绑定；不搬）
+- 另有 ~/.claude/approaches/ = 推理笔记（仓库外；跨项目）
+它们不是并列，是一条升级流水线：事件 → DECISIONS 一段 → notes(1次)→candidates(2次)→hard-constraints(3次)
+→ CLAUDE.md 一行标题；已修反馈 → verify 断言；非平凡推理 → approaches。
+**新学校真正可搬的是这条流水线本身**，不是任何一个文件的内容。
+
+**skill 落点（拍板）**：权威副本 ~/.claude/skills/course-agent-web-dev/SKILL.md，仓库 .claude/skills/ 留同步副本，
+断言 F98 保证两边字节一致。正文不出现驭课具体路径，只在附录 A 对照表里出现。
+8 阶段单一事实链**写死为默认、允许学校删减、不可改序**（顺序即依赖）。
+
+**勘察发现的三处腐化（全部已清）**：
+① 两份 DECISIONS.md 并存——.claude/ 下那份停在 8-05 共 34 条，已归档为 archive/decisions-2026-07-10..08-05.md；
+② 三张地图过时——ipc-map 写 87 handler 实际 232、key-files 指向已迁走的 .claude-memory/、verify-matrix 列 Phase-5/6 脚本名。
+   改为 scripts/gen-knowledge-maps.js 从代码生成，--check 接进 verify:docs，漂移即挂门禁；
+③ 入口页 194/200 行被 Phase-9 七条会话级经验塞满——外迁到 approaches/2026-09-04-phase9-lessons-from-claude-md.md，
+   入口页回到 165 行。
+
+**顺手发现的第四层漂移（挂账，本轮不修）**：handler 文件自己的头注释也过时——ppt.handlers.js 注释写"5 个 IPC handlers"
+实际 20 个，system.handlers.js 写 7 实际 15。生成器把真实计数摆在注释旁，谎言自证；下次体检时统一清。
+另：CONTEXT.md 头部仍是 08-22 快照、主线写"Phase-11 W1 待批 H8"，已过时约两周，同样挂账（老师只批了三处）。
+
+**留下的通用教训**：
+① 地图这种"描述代码现状"的文档只能生成不能手写——手写的地图与领土差 2.7 倍时，比没有地图更害人。
+② 蒸馏前必须先清腐化：把过时的 ipc-map 搬进新项目，新项目第一天就带着错误地图开工。
+③ 入口页的"经验"是最容易堆积的东西——它们看起来重要，但属于 approaches 的层级，不属于宪法。

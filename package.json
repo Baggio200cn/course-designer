@@ -18,7 +18,7 @@
     "verify:e2e:mock": "node scripts/e2e/run-e2e-v8.js --dry-run --out-dir=./scripts/e2e/.test-out --lessons=1",
     "verify:delivery": "node scripts/verify-delivery-gate.js",
     "verify:ui": "electron scripts/e2e/verify-ui-inputs.js",
-    "verify:docs": "node scripts/verify-doc-consistency.js",
+    "verify:docs": "node scripts/verify-doc-consistency.js && node scripts/gen-knowledge-maps.js --check",
     "verify:hours": "node scripts/verify-schedule-hours-conservation.js",
     "verify:boot": "node scripts/verify-boot-hardening.js",
     "verify:home-progress": "node scripts/verify-home-progress.js && node scripts/verify-doc-consistency.js",

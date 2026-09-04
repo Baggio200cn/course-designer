@@ -80,7 +80,9 @@
 项目根/
 ├── CLAUDE.md                       ← 你正在读（入口页 ≤ 200 行）
 ├── CONTEXT.md                      ← 当前阶段快照
-├── .claude-memory/MEMORY.md        ← 跨会话长期记忆
+├── DECISIONS.md                    ← 拍板台账（追加式；入口 <700 行，历史在 .claude/archive/）
+├── ~/.claude/projects/<项目>/memory/ ← Claude 私有记忆（仓库外，机器/人绑定，不搬）
+├── ~/.claude/approaches/           ← 推理笔记库（仓库外，跨项目）
 └── .claude/                        ← 治理知识库（按需深读）
     ├── README.md                   ← 知识库索引
     ├── file-placement-guide.md     ← 📌 新建文件归属决策表（必读）
@@ -144,42 +146,11 @@
 
 ---
 
-## 五·二、Phase-9 关键经验（必读，高频陷阱）
+## 五·二、高频陷阱（已外迁）
 
-### 经验 1：函数同名多处副本——必查全局
-- `renderHtmlToPngBuffer` 在 3 处（index.js / media.handlers.js / prompt.handlers.js）独立定义
-- 改一处不影响其他——生产路径常常用 handler 本地副本
-- **诊断方法**：`grep -rn "function fnName"` 找全部，再确认调用方用哪份
-
-### 经验 2：preload 改了必须完整重启 Electron
-- preload 一次加载，HMR 不重载
-- 改完 `src/preload/index.js` 必须：关 Electron 窗口 → Ctrl+C → npm run dev
-- 主进程改动（`src/main/index.js`、`src/main/ipc/`）同样规则
-
-### 经验 3：用真实日志诊断 ≠ 看截图猜
-- Phase-9 多次"看截图猜"走错方向
-- **`console.log` + 用户贴终端输出 = 1 分钟定位根因**（vs 30 分钟瞎猜）
-- 日志加 namespace 前缀（`[v2:lessonGenerateFormal]` / `[batch-image]`）
-
-### 经验 4：AI 模型 endpoint 兼容性
-- doubao `ep-m-...` 多模态文本端点不支持 `response_format: { type: 'json_object' }`
-- 已修复：`chatJson` 自动检测 400 + "json_object is not supported" → 重试去掉 response_format
-- 教训：跨 endpoint 调用要带 fallback
-
-### 经验 5：prompt 设计的"反例清单"比正面约束有效
-- "禁止编造销量数据"——AI 容易忽略
-- "❌ 反例：'GMV 620 万' / '小红书 12W 赞'"——AI 主动避免
-- 反例越具体 AI 越听话
-
-### 经验 6：H1 例外的代价 + 收益
-- Phase-9 改 contracts.js 是 **批准的 H1 例外**（不是无规则破坏）
-- 收益：6 阶段架构升级
-- 代价：所有现存 stage 解锁逻辑要重新验证（verify-contracts-v6.js 27/27 验证）
-
-### 经验 7：H9 视角的真实威力
-- 5 个 verify 134/134 全过 → 应用启动炸（json_object 不支持 / preload 没重载 / handler 用了不存在的 db 方法）
-- selfCheck mock 永远不会触发真实 API/IPC/DB 失败
-- **必须真实端到端跑一次才能信**
+Phase-9 七条经验（同名副本必查全局 / preload 改了必重启 / 真实日志≠看截图猜 / endpoint 带降级 / 反例写形态不写具体数 / 例外要批准记代价 / verify 全过≠能启动）**已外迁**到推理笔记库：
+`~/.claude/approaches/2026-09-04-phase9-lessons-from-claude-md.md`（跨项目可用，2026-09-04）。
+入口页只放宪法，不放会话级教训——这是 2026-09-04 蒸馏时定的规矩。
 
 ---
 

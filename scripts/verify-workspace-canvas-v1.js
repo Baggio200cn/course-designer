@@ -1727,6 +1727,54 @@ const fakeDb = {
           ok(va20.includes('自动确认会让批量跑完直接架空老师复核'),
           'F20：撤销原因留档在代码注释（防止后人当作漏写又加回去）');
         }
+        // ── F98（2026-09-04 蒸馏：三处知识库腐化清理 + 地图改为生成）──────
+        // 勘察发现：两份 DECISIONS.md 并存（.claude/ 那份停在 8-05）；ipc-map 写 87 handler
+        // 实际 232；key-files 指向早已迁走的 .claude-memory/；入口页 194/200 行被会话级经验塞满。
+        // 修法：老台账归档只留一份；三张地图改由 scripts/gen-knowledge-maps.js 从代码生成，
+        // 且 --check 接进 verify:docs——地图与领土一旦漂移，门禁直接挂。
+        {
+          const fs98 = require('fs');
+          const cp98 = require('child_process');
+          ok(!fs98.existsSync(path.join(ROOT, '.claude/DECISIONS.md')),
+          'F98：仓库里只有根目录一份现役 DECISIONS.md（.claude/ 下那份已归档，两份并存会读错）');
+          ok(fs98.existsSync(path.join(ROOT, '.claude/archive/decisions-2026-07-10..08-05.md')),
+          'F98：老台账归档到 .claude/archive/（不是删除，git 与归档双保险）');
+
+          for (const f of ['ipc-map', 'verify-matrix', 'key-files']) {
+            const t = read('.claude/' + f + '.md');
+            ok(/自动生成|路径自动核验/.test(t) && /> 生成：\d{4}-\d{2}-\d{2}/.test(t),
+            'F98：.claude/' + f + '.md 带"自动生成"标记与生成日期（从此只能生成不能手改）');
+          }
+          ok(!/⚠ 不存在/.test(read('.claude/key-files.md')),
+          'F98：key-files 里每个路径都真实存在（生成器核验过，没有指向迁走文件的死链）');
+
+          // 真行为：生成器 --check 必须 exit 0 —— 地图与代码现状一致
+          let drift = '';
+          try { cp98.execFileSync(process.execPath, [path.join(ROOT, 'scripts/gen-knowledge-maps.js'), '--check'], { stdio: 'pipe', timeout: 60000 }); }
+          catch (e) { drift = String(e.stdout || e.message).slice(0, 200); }
+          ok(drift === '', 'F98行为：gen-knowledge-maps --check 无漂移' + (drift ? '（漂移：' + drift.replace(/\s+/g, ' ') + '）' : ''));
+
+          const pkg98 = JSON.parse(read('package.json'));
+          ok(/gen-knowledge-maps\.js --check/.test(String(pkg98.scripts['verify:docs'] || '')),
+          'F98：verify:docs 串了地图漂移检查（不接门禁的检查等于没有）');
+
+          const cl98 = read('CLAUDE.md');
+          ok(cl98.split('\n').length <= 200, 'F98：CLAUDE.md 入口页 ≤200 行（瘦身后 165 行）');
+          ok(!/### 经验 1：函数同名/.test(cl98) && /approaches\/2026-09-04-phase9-lessons/.test(cl98),
+          'F98：Phase-9 七条经验已外迁到 approaches/，入口页只留指针（宪法不放会话级教训）');
+          ok(!/\.claude-memory\//.test(cl98) && !/\.claude-memory\//.test(read('.claude/README.md')),
+          'F98：CLAUDE.md 与 .claude/README.md 不再指向早已迁走的 .claude-memory/');
+
+          // skill：仓库副本与全局副本必须同内容
+          const skRepo = path.join(ROOT, '.claude/skills/course-agent-web-dev/SKILL.md');
+          const skHome = path.join(require('os').homedir(), '.claude/skills/course-agent-web-dev/SKILL.md');
+          ok(fs98.existsSync(skRepo) && fs98.existsSync(skHome)
+             && fs98.readFileSync(skRepo, 'utf8') === fs98.readFileSync(skHome, 'utf8'),
+          'F98：course-agent-web-dev skill 仓库副本 == 全局 ~/.claude/skills/ 副本（不许两边各改各的）');
+          const sk = read('.claude/skills/course-agent-web-dev/SKILL.md');
+          ok(/^name: course-agent-web-dev$/m.test(sk) && !/status: DRAFT/.test(sk) && /可以删减/.test(sk) && /不可改变顺序/.test(sk),
+          'F98：skill 已定稿（去 DRAFT）且写明"8 阶段可删减、不可改序"');
+        }
         // ── F97（2026-08-29 老师要把报告 HTML 转成手册插图时发现）──────
         // 报告附录「产物清单」的「归档目录」列直接吐绝对路径
         // /opt/yuke/data/users/<账号>/documents/... —— 一份报告里 23 处，

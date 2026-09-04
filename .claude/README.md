@@ -9,7 +9,9 @@
 项目根/
 ├── CLAUDE.md                       ← 入口页（仅 ~150 行：核心原则 + 跳转链接）
 ├── CONTEXT.md                      ← 当前阶段快照（每次切阶段更新）
-├── .claude-memory/MEMORY.md        ← 长期跨会话记忆
+├── DECISIONS.md                    ← 拍板台账（追加式；历史全文在 archive/）
+├── ~/.claude/projects/<项目>/memory/ ← Claude 私有记忆（仓库外，不进 git）
+├── ~/.claude/approaches/           ← 推理笔记库（仓库外，跨项目）
 └── .claude/                        ← 治理知识库（本目录）
     ├── README.md                   ← 你正在看
     ├── hard-constraints.md         ← H1-H16 硬约束 + 元数据
