@@ -1727,6 +1727,51 @@ const fakeDb = {
           ok(va20.includes('自动确认会让批量跑完直接架空老师复核'),
           'F20：撤销原因留档在代码注释（防止后人当作漏写又加回去）');
         }
+        // ── F99（2026-09-04 老师批四项：注释撒谎 / CONTEXT 过时 / run-latest 归属 / 钩子不拦二进制）──────
+        {
+          const fs99 = require('fs');
+          const os99 = require('os');
+          const cp99 = require('child_process');
+
+          // ① handler 头注释不许再写硬编码计数——计数只在生成的 ipc-map 里出现（实测值）
+          const walk99 = (d, out = []) => { for (const e of fs99.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk99(p, out); else if (/\.handlers\.js$/.test(e.name)) out.push(p); } return out; };
+          const lying = walk99(path.join(ROOT, 'src/main/ipc')).filter((f) => /\d+\s*个\s*IPC\s*handlers?/.test(fs99.readFileSync(f, 'utf8').slice(0, 600)));
+          ok(lying.length === 0, 'F99：handler 头注释不再写"N 个 IPC handlers"硬编码计数' + (lying.length ? '（残留：' + lying.map((f) => path.basename(f)).join(', ') + '）' : ''));
+
+          // ② CONTEXT.md 是当天快照，不是两周前的
+          ok(/^# 项目上下文（2026-09-04/.test(read('CONTEXT.md')), 'F99：CONTEXT.md 快照已更新到 2026-09-04（不再是 08-22 的旧快照）');
+          ok(/Web 版/.test(read('CONTEXT.md')) && /course-agent-web-dev/.test(read('CONTEXT.md')), 'F99：CONTEXT.md 反映生产已是 Web 版且 skill 已蒸馏');
+
+          // ③ run-latest.ps1 在指南与钩子里同时登记（两处任缺一处就会再被当成杂物）
+          ok(/run-latest\.ps1/.test(read('.claude/file-placement-guide.md')), 'F99：file-placement-guide 登记了 run-latest.ps1 为根目录允许项');
+          const hookSrc = read('scripts/git-hooks/pre-commit');
+          ok(/run-latest\\\.ps1/.test(hookSrc), 'F99：钩子 ROOT_ALLOW 同样登记了 run-latest.ps1');
+
+          // ④ 钩子：根目录检查从「只查 .md」升级为「允许清单」，且源文件 == 已安装
+          ok(/ROOT_ALLOW=/.test(hookSrc) && /grep -E '\^\[\^\/\]\+\$'/.test(hookSrc),
+          'F99：钩子按允许清单检查根目录全部文件（含二进制），不再只匹配 \\.md$');
+          const installed = path.join(ROOT, '.git/hooks/pre-commit');
+          ok(fs99.existsSync(installed) && fs99.readFileSync(installed, 'utf8') === hookSrc,
+          'F99：已安装钩子 == 版本化源文件（此前双向漂移：源多 H4-legacy、装的多 DECISIONS 白名单）');
+
+          // 真行为：暂存一个根目录假二进制 → 钩子必须 exit 1；随后清理
+          const probe = path.join(ROOT, '__f99_probe_root.png');
+          let blocked = false; let stderr99 = '';
+          try {
+            fs99.writeFileSync(probe, Buffer.from('89504e470d0a1a0a', 'hex'));
+            cp99.execFileSync('git', ['add', '__f99_probe_root.png'], { cwd: ROOT, stdio: 'pipe' });
+            try { cp99.execFileSync('bash', ['.git/hooks/pre-commit'], { cwd: ROOT, stdio: 'pipe', timeout: 30000 }); }
+            catch (e) { blocked = e.status === 1; stderr99 = String(e.stdout || ''); }
+          } finally {
+            try { cp99.execFileSync('git', ['reset', '-q', 'HEAD', '__f99_probe_root.png'], { cwd: ROOT, stdio: 'pipe' }); } catch (e) { /* ignore */ }
+            try { fs99.unlinkSync(probe); } catch (e) { /* ignore */ }
+          }
+          ok(blocked && /文件归属违反/.test(stderr99), 'F99行为：根目录假二进制被钩子阻断（exit 1 + "文件归属违反"）');
+
+          // ⑤ 全局铁律区多了第 5 条（只提议不改 → 老师拍板后已加）
+          const gcl = fs99.readFileSync(path.join(os99.homedir(), 'CLAUDE.md'), 'utf8');
+          ok(/只许脚本生成/.test(gcl) && /--check/.test(gcl), 'F99：全局 CLAUDE.md 铁律区含"描述代码现状的文档只许脚本生成 + --check 进门禁"');
+        }
         // ── F98（2026-09-04 蒸馏：三处知识库腐化清理 + 地图改为生成）──────
         // 勘察发现：两份 DECISIONS.md 并存（.claude/ 那份停在 8-05）；ipc-map 写 87 handler
         // 实际 232；key-files 指向早已迁走的 .claude-memory/；入口页 194/200 行被会话级经验塞满。

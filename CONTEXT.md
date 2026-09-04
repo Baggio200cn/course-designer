@@ -1,36 +1,39 @@
-# 项目上下文（2026-08-22 · v4.7.0 · 8 阶段架构 · 本体 v2 一/二期 + 三期第一批 · 报告 2.0 · AI 先修老师批）
+# 项目上下文（2026-09-04 · v4.7.0 · Web 生产版 · 首门新课全流程交付 · 知识库蒸馏完成）
 
 > 本文件是**当前阶段快照**，每次会话开始必读。
-> 历史阶段见 `.claude/phases/`、`.claude/archive/`（含 DECISIONS 归档 2026-08-06..20）。
-> 上一次快照 2026-08-05（v4.6.1）。
+> 历史阶段见 `.claude/phases/`、`.claude/archive/`（DECISIONS 归档 2026-07-10..08-28 共五段）。
+> 上一次快照 2026-08-22（v4.7.0 发版当天，已过时两周）。
 
 ## 🎯 当前版本与阶段
 
 | 项 | 状态 |
 |---|---|
-| 当前版本 | **v4.7.0**（2026-08-22 发版 · 正式可用版）|
-| 工作流 | 8 阶段：schedule → design → ppt → lecture → quiz → homework → video → report；每阶段四段式（备料与批量 / 批量复核 / 单节精修 / 导出）|
-| 知识层（本体 v2） | 一期：素材标注（段 id / 权威级）+ 术语表确认 + 课程级事实（平台/考核/篇章/衔接）注入六条生成链路；二期：知识图谱（从已确认设计抽知识点，老师过目）+ 覆盖矩阵 + INV9/INV10 + 报告图谱视图；三期第一批：INV5 执法端下沉 DB（确认即顶旧）+ INV10-next/INV11-opening + 术语正式名短子串 + 课件 INV8 对齐（AI rewrite）+ Shift-left（批量生成后自动 AI 先修）|
-| 质量体系 | canvas 504 断言 + integration 314 + export-content 32 + contracts 35 + migrations/hours/boot/home/doc-consistency（verify:gate 全绿）· 本体不变量 INV1-5 硬 / INV8-13 软 · AI 先修老师批（复核→可自动修→落库未确认→老师批）· 导出唯一出口 write-safe |
-| 报告 2.0 | 零 AI 课程成果档案（矩阵/指标/示例/质检/实证附件/知识图谱）+ 版式预览就地编辑（改动写回 DB）+ HTML/Word/PDF 同源导出 |
-| 当前主线 | **Phase-11 Web 版 W1（待批 H8：playwright-core）**；① v4.7.0 交老师批量生产实测（《整洁代码之道》10 节已跑通；《服装产品传播》9 节交付包已出）；② 老师反馈进 v4.7.1-4.7.9 小版本；③ 三期余项：Context Pack（素材段检索注入，走 prompt 五步）/ 老师偏好记忆 / 历史页图瘦身 / V2App 拆分（5260 行按阶段拆 handlers）|
+| 当前版本 | **v4.7.0**，生产形态已是 **Web 版**（2026-08-24 上线 https://115.190.155.2/yuke/），桌面版仅作本地开发 |
+| 工作流 | 8 阶段：schedule → design → ppt → lecture → quiz → homework → video → report；每阶段四段式 |
+| 运行时 | 双运行时同源：`src/server/{server,context,electron-shim,browser-shim}.js` 承载全部 232 个 IPC handler；多租户数据根 `/opt/yuke/data` 在代码目录之外 |
+| 质量体系 | `verify:gate` 11 步全绿（canvas 819+ 断言 / integration / export-content / contracts / web / render / docs）；地图（ipc-map / verify-matrix / key-files）**改为脚本生成**，`--check` 串进 `verify:docs` |
+| 部署 | `ssh yuke "bash /opt/yuke/app/scripts/deploy/deploy.sh"`（SSH 密钥已配，免密）；门禁绿才重启，`--rollback` 可回滚 |
+| 当前主线 | **老师用真实新课跑通全流程并交付**（《AI Engineering Skills Map》4 节 8 学时，2026-08-29 打包 27 份交付物）→ 一周内修 F84–F98 共 15 组反馈 → 2026-09-04 蒸馏出 `course-agent-web-dev` skill（全局 `~/.claude/skills/`），为其他学校复用做准备 |
 
-## 📌 2026-08 关键进展（详见 DECISIONS.md 与归档）
+## 📌 2026-08-29 ~ 09-04 关键进展（详见 DECISIONS.md）
 
 | 日期 | 事件 |
 |---|---|
-| 08-05 | v4.6.1 发版（老师反馈 F1-F9 + 建课素材上传 + 篇名溯源）|
-| 08-17~18 | 本体 v1（INV1-5 + CIT1-3）立法 + 写入闸 + 执法首单 |
-| 08-20 | 讲稿四段式 + 批量复核接真检查 + 借车落盘事务化根修 |
-| 08-21 | AI 先修老师批（四阶段 autofix）+ 报告 2.0 + 本体 v2 一期（素材标注/术语表/课程级事实）|
-| 08-22 | 本体 v2 二期（知识图谱/覆盖矩阵/衔接链/报告图谱）+ 课件补漏 + 三期第一批 + 报告版式预览 + 10 节审计（一/二期不重来）+ v4.7.0 发版 |
-| 08-23 | **老师拍板生产版转 Web**（邀请码 ¥100 配额 / 平台 key / 成功案例按钮待精品课 / ECS >10 并发提醒）→ Phase-11 W0 骨架跑通（server.js + electron-shim 多租户 + api-bridge；浏览器真实走通登录→建课→上传→AI 进度表→确认→下载→SSE；verify:web 15/15 并入 gate）· 详见  |
+| 08-29 | 首门新课交付核查：完整性 / 22 项确定性质检 / 引用可溯源全过；课程级考核权重 7 处冲突统一（F91）；打包 27 份到桌面 |
+| 08-29 | 长请求心跳保活（F86，微课 99–131s 被 NAT 掐断）+ 22 份重复产物去重；报告预览跳飞/大页保存（F87）；实施数据失焦即存（F88）；报告缺节次 + Web 版图片协议泄漏（F89）；`/report-live` 补 no-store（F90） |
+| 08-29 | 展示页 yuke2006 换成真实课程数据 + 23 张 PowerPoint COM / LibreOffice 渲染的真实产物图；Caddy 加 `Cache-Control: no-store` |
+| 08-29 | **安全**：公开手册截图泄露管理员账号与服务器路径（F95）、报告 HTML 附录 23 处绝对路径（F97）——全部脱敏；服务器密码曾回显在终端，已改用 SSH 密钥 |
+| 09-03 | 无 ssh 运维：夜跑暂停、磁盘归因、每节成本模型、讲解稿部署（见 notes/） |
+| 09-04 | 蒸馏：`course-agent-web-dev` skill 定稿；清三处知识库腐化（两份 DECISIONS 并存 / 三张地图与领土差 2.7 倍 / 入口页 194 行）；handler 头注释硬编码计数剥除；pre-commit 根目录检查升级为允许清单 |
 
-## ⚠ 已知挂账（发版时如实列出）
+## ⚠ 已知挂账（如实列出）
 
 | 项 | 说明 |
 |---|---|
-| 真机 smoke | v4.7.0 安装包出包时老师未真机验证（老师拍板不等）；报告版式预览 local-img 图片、批量配图限流重试未在真机验过 |
-| 夜跑 | gap-engine 自 2026-08-04 未运行（定时任务需检查）|
-| 三期余项 | Context Pack / 老师偏好 / 页图瘦身 / V2App 拆分 |
-| 整洁代码之道校准 | 知识点清单未接受、考核框架未填、第 2-7 节课件待确认、报告 Word/PDF 未导 |
+| 讲稿第 2 节 / 课件第 1 节 | 权重表述含糊或疑似顺序记错——老师拍板忽略 |
+| 报告 Word 版无图 | HTML / PDF 有图，Word 导出器不嵌图；评审要带图打印版用 PDF |
+| 手册 3 张过时截图 | 报告页 / 批量面板 / 进度表（8-26 拍），需老师用演示账号重拍 |
+| `_生成图片/_removed` | 709 张（430MB）已移入回收目录未物理删除；用几天确认后 `rm -rf` 释放 |
+| 微课时长 | 4 份均 113s，全部超出 60–90s 目标（质检未拦，见 skill 附录） |
+| V2App.jsx | 5662 行未拆（工程债） |
+| 三期余项 | Context Pack / 老师偏好记忆 / 历史页图瘦身 |

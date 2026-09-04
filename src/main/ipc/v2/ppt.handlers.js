@@ -1,5 +1,5 @@
 /**
- * v2 PPT 阶段 handlers — 5 个 IPC handlers
+ * v2 PPT 阶段 handlers
  *
  * 处理的 channel：
  *   v2:getPptStageData, v2:savePptStage,

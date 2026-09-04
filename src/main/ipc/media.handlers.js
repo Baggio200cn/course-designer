@@ -1,5 +1,5 @@
 /**
- * 媒体生成 handlers — 9 个 IPC handlers
+ * 媒体生成 handlers
  *
  * 处理的 channel：
  *   v2:generateFrameworkInfographic（信息图生成，支持 layout/visualStyle 参数）

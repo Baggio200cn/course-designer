@@ -1,5 +1,5 @@
 /**
- * 导出 handlers — 9 个 IPC handlers
+ * 导出 handlers
  *
  * 处理的 channel：
  *   word:exportNotebook, word:exportDiscussion, word:exportLecture,

@@ -1,5 +1,5 @@
 /**
- * 素材资源 handlers — 11 个 IPC handlers
+ * 素材资源 handlers
  *
  * 处理的 channel：
  *   resource:list, resource:delete, resource:getById, resource:update,

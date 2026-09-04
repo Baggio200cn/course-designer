@@ -1,5 +1,5 @@
 /**
- * Prompt 模板 + Infocard handlers — 8 个 IPC handlers
+ * Prompt 模板 + Infocard handlers
  *
  * 处理的 channel：
  *   prompt:getTemplate, prompt:saveTemplate, prompt:render,

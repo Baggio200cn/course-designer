@@ -1,5 +1,5 @@
 /**
- * 笔记本 CRUD handlers — 6 个 IPC handlers
+ * 笔记本 CRUD handlers
  *
  * 处理的 channel：
  *   notebook:create, notebook:getAll, notebook:getById, notebook:delete,

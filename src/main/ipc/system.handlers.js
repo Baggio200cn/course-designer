@@ -1,5 +1,5 @@
 /**
- * 系统级 handlers — 7 个 IPC handlers
+ * 系统级 handlers
  *
  * 处理的 channel：
  *   schedule:get, schedule:save（教学进度表）

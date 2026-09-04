@@ -1,5 +1,5 @@
 /**
- * v2 视频阶段 + 工作流状态 handlers — 7 个 IPC handlers
+ * v2 视频阶段 + 工作流状态 handlers
  *
  * 处理的 channel（v2 视频阶段）：
  *   v2:getVideoStageData, v2:saveVideoStage, v2:getStageOperations

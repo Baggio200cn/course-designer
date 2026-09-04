@@ -1,5 +1,5 @@
 /**
- * 模块 CRUD handlers — 7 个 IPC handlers
+ * 模块 CRUD handlers
  *
  * 处理的 channel：
  *   module:list, module:create, module:update, module:updateContent,

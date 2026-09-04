@@ -13,14 +13,14 @@
 
 | 文件 | channel 数 | 用途 |
 |---|---|---|
-| `course.handlers.js` | 6 | 课程流水线 handlers — 6 个 IPC handlers |
-| `export.handlers.js` | 10 | 导出 handlers — 9 个 IPC handlers |
-| `media.handlers.js` | 12 | 媒体生成 handlers — 9 个 IPC handlers |
-| `module.handlers.js` | 7 | 模块 CRUD handlers — 7 个 IPC handlers |
-| `notebook.handlers.js` | 6 | 笔记本 CRUD handlers — 6 个 IPC handlers |
-| `prompt.handlers.js` | 8 | Prompt 模板 + Infocard handlers — 8 个 IPC handlers |
-| `resource.handlers.js` | 11 | 素材资源 handlers — 11 个 IPC handlers |
-| `system.handlers.js` | 15 | 系统级 handlers — 7 个 IPC handlers |
+| `course.handlers.js` | 6 | 课程流水线 handlers |
+| `export.handlers.js` | 10 | 导出 handlers |
+| `media.handlers.js` | 12 | 媒体生成 handlers |
+| `module.handlers.js` | 7 | 模块 CRUD handlers |
+| `notebook.handlers.js` | 6 | 笔记本 CRUD handlers |
+| `prompt.handlers.js` | 8 | Prompt 模板 + Infocard handlers |
+| `resource.handlers.js` | 11 | 素材资源 handlers |
+| `system.handlers.js` | 15 | 系统级 handlers |
 | `workbench.handlers.js` | 6 | workbench.handlers.js — 教师日志（2026-05-16 v4.2.0 重写） |
 
 ## v2 handlers（16 文件 · 151 channel）
@@ -30,18 +30,18 @@
 | `v2/design.handlers.js` | 10 | v2 教学设计 handlers（Phase-9 阶段 C-2） |
 | `v2/homework.handlers.js` | 7 | v2 课后作业 stage handlers — v4.3.3 |
 | `v2/knowledge.handlers.js` | 8 | v2 知识层 handlers（本体 v2 一期 · 2026-08-21 老师六设定点拍板） |
-| `v2/lecture.handlers.js` | 5 | v2 讲稿阶段 handlers — 5 个 IPC handlers |
+| `v2/lecture.handlers.js` | 5 | v2 讲稿阶段 handlers |
 | `v2/lesson.handlers.js` | 13 | v2 课堂讲稿（多节课）handlers — v4.3.0 重构版 |
 | `v2/material.handlers.js` | 18 | v2 课程资料 handlers（Phase-10 · 第 0 阶段） |
 | `v2/micro-video.handlers.js` | 7 | v2 微课视频整套方案 handlers（Phase-9 阶段 C-3） |
-| `v2/ppt.handlers.js` | 20 | v2 PPT 阶段 handlers — 5 个 IPC handlers |
+| `v2/ppt.handlers.js` | 20 | v2 PPT 阶段 handlers |
 | `v2/quiz.handlers.js` | 7 | v2 在线测验 stage handlers — v4.3.3 |
 | `v2/reference.handlers.js` | 1 | reference.handlers.js — 「外部参考素材」AI 解读 IPC（2026-06 老师反馈：加人在环确认环节） |
 | `v2/report.handlers.js` | 14 | v2 教学实施报告 handlers（Phase-9 阶段 C-4 · v4.3.3 Codex Round 14 P1.1 升级 8 阶段对齐） |
 | `v2/review.handlers.js` | 9 | v2 批量复核 handlers（Phase-10 配套 · 2026-08-05 老师需求） |
 | `v2/schedule.handlers.js` | 8 | v2 教学进度表 handlers（Phase-9 阶段 C-1） |
 | `v2/session.handlers.js` | 5 | session.handlers.js — 2026-05-16 v4.2.0 Phase A |
-| `v2/video.handlers.js` | 7 | v2 视频阶段 + 工作流状态 handlers — 7 个 IPC handlers |
+| `v2/video.handlers.js` | 7 | v2 视频阶段 + 工作流状态 handlers |
 | `v2/workspace.handlers.js` | 12 | v2 工作目录 handlers（2026-08-05） |
 
 ## 全部 channel 清单（按文件）

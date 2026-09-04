@@ -1,5 +1,5 @@
 /**
- * v2 讲稿阶段 handlers — 5 个 IPC handlers
+ * v2 讲稿阶段 handlers
  *
  * 处理的 channel：
  *   v2:getLectureStageData, v2:saveLectureStage, v2:confirmLectureStage,

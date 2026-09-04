@@ -1,5 +1,5 @@
 /**
- * 课程流水线 handlers — 6 个 IPC handlers
+ * 课程流水线 handlers
  *
  * 处理的 channel：
  *   course:generateOutlines, course:generateScenes, course:runPipeline,

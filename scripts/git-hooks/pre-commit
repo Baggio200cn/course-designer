@@ -79,13 +79,21 @@ if echo "$STAGED" | grep -q '^package\.json$'; then
   fi
 fi
 
-# ── 文件归属：禁止根目录新增业务 .md（除 4 个入口文件）──
-ROOT_MD_NEW=$(echo "$STAGED" | grep -E '^[^/]+\.md$' | grep -vE '^(CLAUDE|CONTEXT|README|LICENSE|CHANGELOG)\.md$' || true)
-if [ -n "$ROOT_MD_NEW" ]; then
-  err "文件归属违反：根目录禁止放业务 .md 文件"
-  echo "$ROOT_MD_NEW" | sed 's/^/   - /'
-  echo "   应该归到 .claude/notes/ 或 .claude/phases/ 或 reports/ 或 dist/"
-  echo "   详见 .claude/file-placement-guide.md"
+# ── 文件归属：根目录只允许清单内文件（含二进制）──
+#   2026-08-23：DECISIONS.md 入白名单（全局铁律要求结论落根目录 DECISIONS.md，Baggio 拍板）。
+#     ⚠ 当时直接改在 .git/hooks/ 里没回写本源文件，导致源与已安装钩子双向漂移——
+#       源多了 H4 迁 legacy 检查、装的多了 DECISIONS 白名单，谁都不是超集。2026-09-04 在此合并。
+#   2026-09-04 F99：从「只查根目录 .md」升级为「根目录允许清单」——一个 1.6MB 截图曾直接混进
+#     提交，旧检查只匹配 \.md$ 放行了。现在根目录任何非清单文件（含二进制）一律阻断。
+#     清单 = 4 个入口 md + 构建/依赖必需 + run-latest.ps1（老师桌面快捷方式指向，Baggio 拍板留根）+ 常见点文件。
+#     改钩子只改本源文件，然后 node scripts/install-git-hooks.js；禁止直接改 .git/hooks/。
+ROOT_ALLOW='^(CLAUDE|CONTEXT|README|LICENSE|CHANGELOG|DECISIONS)\.md$|^package(-lock)?\.json$|^vite\.config(\.web)?\.cjs$|^run-latest\.ps1$|^\.(gitignore|gitattributes|npmrc|editorconfig|nvmrc|prettierrc.*|eslintrc.*)$'
+ROOT_NEW=$(echo "$STAGED" | grep -E '^[^/]+$' | grep -vE "$ROOT_ALLOW" || true)
+if [ -n "$ROOT_NEW" ]; then
+  err "文件归属违反：根目录只允许入口/构建必需文件，以下不在清单："
+  echo "$ROOT_NEW" | sed 's/^/   - /'
+  echo "   业务 .md → .claude/notes|phases|candidates；调研/截图/一次性产物 → reports/；老师面向 → dist/"
+  echo "   详见 .claude/file-placement-guide.md；确需新增根文件先改 scripts/git-hooks/pre-commit 的 ROOT_ALLOW 并说明理由"
 fi
 
 # ── CLAUDE.md 行数检查（≤ 200 行规则）──

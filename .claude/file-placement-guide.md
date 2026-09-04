@@ -1,7 +1,7 @@
 # 文件归属决策指南
 
 > **每次新建文件 / 写总结前，先查这份指南。**
-> **核心铁律：项目根目录 `/` 只放 4 个入口文件**——CLAUDE.md / CONTEXT.md / README.md / package.json（+ LICENSE / .gitignore 等技术必需）。**其他任何 .md / 实验脚本 / 报告 / 笔记不允许直接放根目录。**
+> **核心铁律：项目根目录 `/` 只放入口与构建必需文件**——CLAUDE.md / CONTEXT.md / DECISIONS.md / README.md / package.json / package-lock.json / vite.config.cjs / vite.config.web.cjs / run-latest.ps1（老师桌面快捷方式指向的启动脚本，Baggio 拍板留根）+ LICENSE / .gitignore 等点文件。**其他任何 .md / 实验脚本 / 报告 / 截图 / 笔记不允许直接放根目录**——pre-commit 钩子按同一份允许清单阻断（2026-09-04 起含二进制）。
 
 ---
 
@@ -9,7 +9,7 @@
 
 | 位置 | 放什么 | 不放什么 |
 |------|------|--------|
-| **项目根 `/`** | 仅入口文件：CLAUDE.md / CONTEXT.md / README.md / package.json / .gitignore / LICENSE | ❌ 任何业务 .md（除上述）<br>❌ 临时脚本、实验输出、调研报告、TODO、NOTES |
+| **项目根 `/`** | 入口：CLAUDE.md / CONTEXT.md / DECISIONS.md / README.md；构建必需：package.json / package-lock.json / vite.config(.web).cjs；启动器：run-latest.ps1；点文件 | ❌ 任何业务 .md（除上述）<br>❌ 临时脚本、实验输出、调研报告、**截图/二进制**、TODO、NOTES（钩子 `ROOT_ALLOW` 清单同步维护） |
 | **`.claude/`**（治理知识库）| 静态规则：硬约束、文件地图、验证矩阵、关键文件速查、规范说明 | ❌ 运行时日志<br>❌ AI 生成的中间产物<br>❌ 老师面向的文档 |
 | **`.claude/notes/`** | 临时笔记：出现 1 次的现象/问题，文件名 `YYYY-MM-DD-xxx.md` | ❌ 已升级为正式约束的内容<br>❌ 长期参考资料 |
 | **`.claude/candidates/`** | 候选规则：重复出现 2-3 次、即将升级为正式 H 的草稿 | ❌ 一次性问题（应在 notes/） |
