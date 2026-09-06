@@ -348,13 +348,17 @@ function register(ipcMain, getDeps) {
       const extractor = require('../../services/web-extractor.service');
       if (typeof extractor.extractFromUrl !== 'function') return { success: false, error: 'web-extractor 接口不可用' };
       const res = await extractor.extractFromUrl(url);
-      const text = String((res && (res.text || res.content || res.markdown)) || '').trim();
+      // 2026-09-06 老师实测（课件参考区贴链接必报"没抓到正文"）：抽取器返回 { success, data: { text, title } }，
+      //   这里一直读的是 res.text——形状对不上，从写出来那天起没通过过一条链接。抽取器自己的错误也要原样带出来。
+      if (res && res.success === false) return { success: false, error: `这个链接没抓到正文：${res.error || '抽取器未说明原因'}——可换一个来源` };
+      const body = (res && res.data) || res || {};
+      const text = String(body.text || body.content || body.markdown || '').trim();
       if (!text) return { success: false, error: '这个链接没抓到正文（可能需要登录或是纯图片页），请换一个来源' };
       const LIMIT = 12000;
       return {
         success: true,
         data: {
-          title: String((res && res.title) || '').slice(0, 120),
+          title: String(body.title || '').slice(0, 120),
           text: text.length > LIMIT ? text.slice(0, LIMIT) + `…（已截断 ${LIMIT} 字）` : text,
           chars: text.length,
         },
@@ -383,13 +387,17 @@ function register(ipcMain, getDeps) {
       const fn = extractor.extractFromUrl;
       if (typeof fn !== 'function') return { success: false, error: 'web-extractor 接口不可用' };
       const res = await fn(url);
-      const text = String((res && (res.text || res.content || res.markdown)) || '').trim();
+      // 2026-09-06 老师实测（课件参考区贴链接必报"没抓到正文"）：抽取器返回 { success, data: { text, title } }，
+      //   这里一直读的是 res.text——形状对不上，从写出来那天起没通过过一条链接。抽取器自己的错误也要原样带出来。
+      if (res && res.success === false) return { success: false, error: `这个链接没抓到正文：${res.error || '抽取器未说明原因'}——可换一个来源` };
+      const body = (res && res.data) || res || {};
+      const text = String(body.text || body.content || body.markdown || '').trim();
       if (!text) return { success: false, error: '这个链接没抓到正文（可能需要登录或是纯图片页），请换一个来源' };
 
       const list = Array.isArray(nb.courseMaterials) ? nb.courseMaterials.slice() : [];
       list.push({
         kind: '网络素材·已确认',
-        fileName: String((res && res.title) || url).slice(0, 120),
+        fileName: String(body.title || url).slice(0, 120),
         sourceUrl: url,
         adoptedAt: new Date().toISOString(),
         chars: text.length,

@@ -1731,6 +1731,26 @@ const fakeDb = {
           ok(va20.includes('自动确认会让批量跑完直接架空老师复核'),
           'F20：撤销原因留档在代码注释（防止后人当作漏写又加回去）');
         }
+        // ── F105（2026-09-06 老师实测：课件参考区贴链接必报"没抓到正文"）──────
+        {
+          // 根因：web-extractor 返回 { success, data:{ text } }，material.handlers 两处读 res.text——从 08-08 写出来起没通过过一条链接。
+          const mh105 = read('src/main/ipc/v2/material.handlers.js');
+          ok(!/res\.text \|\| res\.content \|\| res\.markdown/.test(mh105) && (mh105.match(/const body = \(res && res\.data\) \|\| res \|\| \{\};/g) || []).length === 2,
+            'F105：extractWebText / adoptWebMaterial 都按抽取器真实形状（res.data.text）读正文');
+          ok(/res\.success === false\) return \{ success: false, error: `这个链接没抓到正文：\$\{res\.error/.test(mh105), 'F105：抽取器自己的错误原样带给老师（不再一律"可能需要登录"）');
+          // 真行为：桩掉抽取器 → 经注册表调 v2:extractWebText → 拿到正文与标题
+          const exPath = require.resolve(path.join(ROOT, 'src/main/services/web-extractor.service.js'));
+          const prevEx = require.cache[exPath];
+          require.cache[exPath] = { id: exPath, filename: exPath, loaded: true, exports: { extractFromUrl: async () => ({ success: true, data: { title: '滨职专业页', text: '电厂化学与环保技术 职业面向 电厂水处理及化学监督 '.repeat(20) } }) } };
+          try {
+            const inv105 = require(path.join(ROOT, 'src/main/ipc/_invoke.js'));
+            const mhPath = require.resolve(path.join(ROOT, 'src/main/ipc/v2/material.handlers.js'));
+            delete require.cache[mhPath];
+            require(mhPath).register(inv105.wrapIpcMain({ handle() {}, on() {}, removeHandler() {} }), () => ({ db: null }));
+            const r105 = await inv105.invokeHandler('v2:extractWebText', { url: 'https://example.edu.cn/x.htm' });
+            ok(r105 && r105.success === true && r105.data.chars > 500 && r105.data.title === '滨职专业页', `F105行为：贴链接 → 拿到正文（${r105 && r105.data && r105.data.chars} 字）与标题`);
+          } finally { if (prevEx) require.cache[exPath] = prevEx; else delete require.cache[exPath]; }
+        }
         // ── F104（2026-09-06 v4.8 第④批：导入替代生成 + 通用质量重试策略）──────
         {
           // P1-2：通用重试策略（真行为）
