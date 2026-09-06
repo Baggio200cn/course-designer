@@ -689,3 +689,10 @@ dossier.stageDurations 里有现成的 spanText，但那是**开始到结束的�
   `retry-loop.generateWithRetry` 改为兼容包装，输入输出形状一字不变，对接 request-utils 取消窗口。
 - F101 的"V2App < 5600 行"被后三批接线顶到 5615：阈值改 5650 并注明只许降不许升；V2App 本体拆分仍是挂账。
 断言：canvas F104 ×14（含 5 条真行为）；真点门禁 +1。**四个批次至此全部落地，等老师拍板基线文本后一起部署（含 F100）。**
+
+## 2026-09-06 · 拍板：平台基线默认开，部署后夜跑开/关各跑一轮对照
+
+老师拍板选项 1。配套：healthz 报 `platformBaseline`，晨报 healthz 行标明"平台基线=开/关"与 commit，
+两轮晨报可直接对照 block / warn / 拒答通过数。基线开关在 systemd 单元的环境变量（夜跑打的是活着的服务，不是脚本进程），
+关的那一轮用 drop-in 覆盖 `YUKE_PLATFORM_BASELINE=off` 重启，跑完删掉恢复默认。
+判据：两轮 block/warn 数差异在 ±1 内视为无影响，保持默认开；关那一轮明显更好则回头改基线文本（走五步实验），不是直接关掉。

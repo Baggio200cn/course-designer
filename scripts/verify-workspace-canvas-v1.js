@@ -1778,6 +1778,7 @@ const fakeDb = {
           ok(/const COMMIT = \(\(\) => \{ try \{ return require\('child_process'\)\.execSync\('git rev-parse --short HEAD'/.test(srv103) && /commit: COMMIT,/.test(srv103) && /commit:\$\{JSON\.stringify\(COMMIT\)\}/.test(srv103),
             'F103（P0-1）：healthz 与 __YUKE_WEB__ 带启动时的 git 短 SHA（线上跑哪个 commit 一个 curl 可证）');
           ok(/commit \? ` · \$\{commit\}` : ''/.test(read('src/renderer/src/v2/shell/WorkspaceTopbar.jsx')), 'F103（P0-1）：顶栏构建戳后显示 commit');
+          ok(/platformBaseline: \(\(\) => \{ try \{ return require\(path\.join\(ROOT, 'src\/main\/agent\/platform-baseline'\)\)\.enabled\(\)/.test(srv103) && /平台基线=/.test(read('scripts/deploy/nightly-report.js')), 'F103（拍板：基线默认开+夜跑对照）：healthz 报基线开关，晨报标明这一晚是开是关');
           // P0-2 平台基线：唯一咽喉注入，覆盖率由构造保证
           const pb = require(path.join(ROOT, 'src/main/agent/platform-baseline.js'));
           const once = pb.injectBaseline('你是 X。输出 JSON');
