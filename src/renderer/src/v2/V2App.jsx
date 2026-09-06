@@ -2653,6 +2653,9 @@ export default function V2App() {
           .filter((r) => (pptStateRef.current.styleMode || 'gnfz') === 'reference' || r.purpose !== 'style'),
       });
       if (!planRes?.success) return { ok: false, error: planRes?.error || '大纲生成失败' };
+      // v4.8 第③批（P1-4）：教材零命中要说出来，不让"按设计生成"冒充"引用了教材"
+      const tkr = planRes.data?.textbookReceipt || null;
+      const tkrWarn = tkr && !(tkr.matchedSegments > 0) ? `第${ln}节课件未引用到备课空间教材（${tkr.reason || '无对口素材'}），按教学设计生成` : '';
       // 2026-08-08 自修复（老师实测第3节因 P5/P6 缺插图提示词连败两次）：
       //   AI 偶发漏写 imagePrompt 是已知习性，导出/配图链路本来就用确定性补写兜底，
       //   批量路径却让整节反复重试失败。这里先补齐再确认，同一实现不双标。
@@ -2685,7 +2688,7 @@ export default function V2App() {
           }
         }
       } catch (e) { /* 质检异常不阻断，留待导出门禁兜底 */ }
-      return { ok: true };
+      return { ok: true, warn: tkrWarn || undefined };
     } catch (e) {
       return { ok: false, error: e.message };
     }
@@ -4663,6 +4666,7 @@ export default function V2App() {
         logo={<YkLogo size={30} />}
         appVer={YK_APP_VER}
         build={YK_BUILD}
+        commit={(typeof window !== 'undefined' && window.__YUKE_WEB__ && window.__YUKE_WEB__.commit) || ''}
         notebook={selectedNotebook}
         onBack={() => { if (!guardLeaveBatch()) return; setSelectedNotebookId(null); refreshNotebookCards(); }}
         onHelp={() => setShowHelp(true)}

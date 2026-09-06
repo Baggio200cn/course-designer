@@ -301,4 +301,19 @@ async function reviewAndRevise({ script, notebookContext = {}, aiClient, autoRev
   return baseResult;
 }
 
-module.exports = { reviewAndRevise };
+/**
+ * v4.8 第③批（Codex P0-3）：审核结果的统一终止语义。
+ *   pass        — 审过（reviewed=true）
+ *   acknowledge — 没审/审核系统失效/导入稿没有质量元数据 → 确认前老师必须知情（lessonConfirm 拦，UI 弹确认）
+ *   （暂不设 block：拦死会把老师卡在审核系统故障上；知情确认 + 元数据留痕已足够可追溯）
+ */
+function reviewGate(qualityMeta) {
+  const qm = qualityMeta && typeof qualityMeta === 'object' ? qualityMeta : null;
+  const reviewSkipped = qm ? qm.reviewSkipped === true : true;
+  const skipReason = qm
+    ? (reviewSkipped ? String(qm.reviewSkipReason || '未记录原因') : '')
+    : '没有质量元数据（导入稿或旧数据，未经 AI 审核）';
+  return { reviewed: !reviewSkipped, reviewSkipped, skipReason, gate: reviewSkipped ? 'acknowledge' : 'pass' };
+}
+
+module.exports = { reviewAndRevise, reviewGate };

@@ -765,6 +765,7 @@ function register(ipcMain, getDeps) {
           textbookRetrievalMeta = {
             ok: Boolean(hit.ok), passages: hit.passages?.length || 0,
             chars: hit.chars || 0, reason: hit.reason || '',
+            ...(hit.receipt || {}),   // v4.8 第③批（P1-4）：统一回执字段
           };
         }
       } catch (e) { console.warn('[v2:lessonGenerateDraft] 素材池检索失败(不阻断)：' + e.message); }
@@ -1014,6 +1015,7 @@ function register(ipcMain, getDeps) {
       // C14（2026-08-10）：正式稿链路同样挂素材池——审核修订时也要看得到教材原文出处，
       //   否则 retry/修订会把 draft 里带出处的内容当"无依据"改掉。与 draft 同一检索实现。
       let formalTextbookBlock = '';
+      let formalTextbookReceipt = null;   // v4.8 第③批（P1-4）：正式稿也回执
       try {
         const cm2 = Array.isArray(notebook.courseMaterials) ? notebook.courseMaterials : [];
         if (cm2.length) {
@@ -1027,6 +1029,7 @@ function register(ipcMain, getDeps) {
             keyPoints: kp2,
             lessonNumber: Number(lessonMeta.lessonNumber) || 0,   // Graph 直连：按课文件整篇入围
           }, { purposes: ['content', 'example'], maxChars: 6000, minPassages: 14 });   // F68：2500→6000 + 至少 14 段（原 356 段只用 5 段＝1.4%）
+          formalTextbookReceipt = hit2.receipt || null;
           if (hit2.ok && hit2.passages.length) {
             formalTextbookBlock = tr2.renderTextbookBlock(hit2, { usage: 'lecture' });
             console.log(`[v2:lessonGenerateFormal] 素材池检索：命中 ${hit2.passages.length} 段 · ${hit2.chars} 字`);
@@ -1108,6 +1111,7 @@ function register(ipcMain, getDeps) {
           audit: result?.audit || null,
           lessonMeta,
           referenceFilterAudit,   // 2026-05-15 加固问题一 B：相关性过滤审计明细
+          textbookRetrieval: formalTextbookReceipt,   // v4.8 第③批（P1-4）：正式稿也给回执 {matchedFiles, matchedSegments, dropped, reason}
           // 质量元数据（前端可显示给老师）
           qualityMeta: {
             attempts,                              // 重试次数
@@ -1212,10 +1216,18 @@ function register(ipcMain, getDeps) {
       const lessonId = Number(payload.lessonId);
       if (!Number.isFinite(lessonId) || lessonId <= 0) return { success: false, error: 'lessonId 无效' };
       if (typeof db.updateArtifact !== 'function') return { success: false, error: 'db.updateArtifact 不存在' };
+      // v4.8 第③批（Codex P0-3）：审核跳过/失败不能静默过。统一 gate：pass | acknowledge。
+      //   acknowledge 时前端弹"仍要确认？"，老师点了才带 acknowledgeSkippedReview=true 再来；结果留痕在 metadata.reviewGate。
+      const artBefore = db.getArtifactById(lessonId);
+      const gate = require('../../services/review.service').reviewGate(artBefore && artBefore.content ? artBefore.content.qualityMeta : null);
+      if (gate.gate === 'acknowledge' && payload.acknowledgeSkippedReview !== true) {
+        return { success: false, code: 'REVIEW_SKIPPED', gate, error: `本稿未经 AI 审核（${gate.skipReason}）。确认前请知情：先看一遍正文，再点「仍要确认」。` };
+      }
       const updated = db.updateArtifact(lessonId, {
         confirmed: true,
         status: 'confirmed',
         confirmedAt: new Date().toISOString(),
+        metadata: { ...((artBefore && artBefore.metadata) || {}), reviewGate: { ...gate, acknowledged: gate.gate === 'acknowledge', at: new Date().toISOString() } },
       });
       // D9.1（2026-05-18）：per-lesson confirm 后必须触发 stage 解锁重新计算
       //   旧 BUG：只翻 artifact.confirmed，但 workflowState.unlockedStages 不更新 → 下游永远等不到信号

@@ -121,7 +121,7 @@ function buildQueryTerms({ topic = '', keyPoints = [], difficulties = [], phaseN
  * @param {object} opts       { maxChars=2500, kinds=['教材原文','教材目录','其他'] }
  * @returns {{ ok:boolean, chars:number, passages:Array<{source:string, index:number, text:string, score:number, hits:string[]}> }}
  */
-function retrieveForLesson(materials, q = {}, opts = {}) {
+function retrieveForLessonRaw(materials, q = {}, opts = {}) {
   const maxChars = Number(opts.maxChars) > 0 ? Number(opts.maxChars) : 2500;
   // ══════════════════════════════════════════════════════════════════════
   // 2026-08-07：从"按 kind 硬过滤"改为"按用途标签选取"（教师备课空间）。
@@ -139,13 +139,13 @@ function retrieveForLesson(materials, q = {}, opts = {}) {
     .filter((m) => String(m.text || '').trim());
   if (!list.length) {
     return {
-      ok: false, chars: 0, passages: [],
+      ok: false, chars: 0, passages: [], _stats: { files: 0, totalPassages: 0, candidates: 0 },
       reason: '备课空间里没有可用于"讲内容"的素材（请在⓪教师备课空间上传教材原文/参考书，并勾选用途「讲内容」）',
     };
   }
 
   const terms = buildQueryTerms(q);
-  if (!terms.length) return { ok: false, chars: 0, passages: [], reason: '缺少可用于检索的主题/重难点' };
+  if (!terms.length) return { ok: false, chars: 0, passages: [], _stats: { files: list.length, totalPassages: 0, candidates: 0 }, reason: '缺少可用于检索的主题/重难点' };
 
   // Graph 直连边：按课命名的文件（第06课_ / 第6讲 / 06_ 前缀等）直连对应节。
   //   命中文件的每个段落 +8 基础分：关键词零命中的叙事段（案例故事/数字）也能入围，
@@ -162,9 +162,11 @@ function retrieveForLesson(materials, q = {}, opts = {}) {
   const excludeKeys = opts.excludeKeys instanceof Set ? opts.excludeKeys : null;
 
   const scored = [];
+  let totalPassages = 0;   // v4.8 第③批（P1-4）回执用
   for (const m of list) {
     const lessonBonus = isLessonFile(m) ? 8 : 0;
     const passages = splitPassages(m.text);
+    totalPassages += passages.length;
     passages.forEach((text, index) => {
       const source = String(m.fileName || m.kind || '教材');
       if (excludeKeys && excludeKeys.has(`${source}#${index + 1}`)) return;
@@ -184,7 +186,7 @@ function retrieveForLesson(materials, q = {}, opts = {}) {
     });
   }
   if (!scored.length) {
-    return { ok: false, chars: 0, passages: [], reason: '教材里没有与本节主题/重难点匹配的段落（可能是教材与本课不对应）' };
+    return { ok: false, chars: 0, passages: [], _stats: { files: list.length, totalPassages, candidates: 0 }, reason: '教材里没有与本节主题/重难点匹配的段落（可能是教材与本课不对应）' };
   }
 
   // 高分优先；同分保持原文顺序（讲课要顺着教材的叙述走，不要打乱）
@@ -261,7 +263,29 @@ function retrieveForLesson(materials, q = {}, opts = {}) {
   }
   // 选完再按原文顺序还原，读起来才是连贯的
   picked.sort((a, b) => (a.source === b.source ? a.index - b.index : a.source.localeCompare(b.source)));
-  return { ok: true, chars, passages: picked, reason: '' };
+  return { ok: true, chars, passages: picked, reason: '', _stats: { files: list.length, totalPassages, candidates: scored.length } };
+}
+
+/**
+ * v4.8 第③批（Codex P1-4）：统一回执。调用方（讲稿草稿/正式稿、课件大纲）把 receipt 原样带给前端，
+ * 老师能看到"机器到底吃了什么"：几份素材入围、命中几个文件几段、丢了几段、没命中的原因。
+ * 单一实现：所有检索都经这里，别在各调用方各拼一份。
+ */
+function retrieveForLesson(materials, q = {}, opts = {}) {
+  const r = retrieveForLessonRaw(materials, q, opts);
+  const st = r._stats || { files: 0, totalPassages: 0, candidates: 0 };
+  const files = new Set((r.passages || []).map((p) => p.source));
+  r.receipt = {
+    materials: Array.isArray(materials) ? materials.length : 0,
+    eligibleFiles: st.files,
+    matchedFiles: files.size,
+    matchedSegments: (r.passages || []).length,
+    chars: r.chars || 0,
+    candidates: st.candidates,
+    dropped: Math.max(0, st.candidates - (r.passages || []).length),
+    reason: r.ok ? '' : String(r.reason || ''),
+  };
+  return r;
 }
 
 /** 渲染成给 AI 看的块。强制要求标注出处——没出处的展开就是可疑的拼凑。 */

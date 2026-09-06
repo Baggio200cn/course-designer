@@ -328,7 +328,7 @@ function register(ipcMain, getDeps) {
             {
               model: endpointId,
               messages: [
-                { role: 'system', content: dataExtractPrompt },
+                { role: 'system', content: require('../agent/platform-baseline').injectBaseline(dataExtractPrompt) },   // v4.8 第③批（P0-2）：直连端点也走平台基线
                 { role: 'user', content: userPrompt },
               ],
               temperature: 0.4,

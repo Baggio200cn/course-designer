@@ -366,6 +366,8 @@ async function generateOutline({
   //   不是模型记住了谁，是没有素材时任何学校都长同一张脸。
   //   与讲稿同一套确定性检索（textbook-retrieval，唯一实现），按本节主题+重难点取段。
   let materialBlock = '';
+  // v4.8 第③批（P1-4）：教材回执——没素材 / 零命中都要说清楚，不再是黑箱
+  let textbookReceipt = { materials: 0, eligibleFiles: 0, matchedFiles: 0, matchedSegments: 0, chars: 0, candidates: 0, dropped: 0, reason: '备课空间没有素材' };
   try {
     if (Array.isArray(courseMaterials) && courseMaterials.length) {
       const tr = require('../services/textbook-retrieval.service');
@@ -379,6 +381,7 @@ async function generateOutline({
         // Graph 直连（2026-08-10）：按课命名文件（第06课_xxx.md）整篇入围，叙事段/数字锚点不再被关键词打分挤掉
         lessonNumber: Number(lessonMeta?.lessonNumber || designContent?.lessonMeta?.lessonNumber) || 0,
       }, { purposes: ['content', 'example'], maxChars: 2200 });
+      textbookReceipt = hit.receipt || textbookReceipt;
       if (hit.ok && hit.passages.length) {
         materialBlock = tr.renderTextbookBlock(hit, { usage: 'ppt', phaseName: '整节排页' });
         console.log(`[ppt-pipeline-v2] 素材检索(大纲级)：命中 ${hit.passages.length} 段`);
@@ -454,7 +457,7 @@ async function generateOutline({
     parsed.pages = pages;
   }
 
-  return { pages, raw: parsed };
+  return { pages, raw: parsed, textbookReceipt };
 }
 
 /**
@@ -1195,6 +1198,7 @@ async function generatePptPlanV2(params) {
     rawPlan: { pages, mainAccentColor },   // rawPlan.pages 同引用，避免漂移
     pageCount: pages.length,
     pipeline: 'v2-two-stage',
+    textbookReceipt: (outline && outline.textbookReceipt) || null,   // v4.8 第③批（P1-4）
     mode,                  // 'design-first' | 'lecture-fallback'
     failedCount,
     exerciseInserted,

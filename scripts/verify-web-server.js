@@ -65,6 +65,7 @@ async function main() {
   try {
     ok(health && health.ok, `healthz ok（${health ? health.handlers : '-'} handlers）`);
     ok(health && health.handlers > 200, 'handler 数 > 200（224 个 IPC 全部收进 map）');
+    ok(health && /^[0-9a-f]{7,12}$/.test(String(health.commit || '')) && typeof health.startedAt === 'string', `healthz 带 commit（线上 SHA 证据，Codex P0-1；实际 ${health && health.commit}）与 startedAt`);
 
     // 邀请码：直接写 invites.json（格式 { code: { name, quotaCNY, createdAt, disabled } }，与 server 同一数据根）
     const invPath = path.join(DATA, 'invites.json');

@@ -914,7 +914,7 @@ class InfographicCardService {
       const response = await postJson(`${this.arkBaseURL}/chat/completions`, apiKey, {
         model: targetEndpoint,
         messages: [
-          { role: 'system', content: systemContent },
+          { role: 'system', content: require('../agent/platform-baseline').injectBaseline(systemContent) },   // v4.8 第③批（P0-2）：直连端点也走平台基线
           { role: 'user', content: prompt }
         ],
         // 2026-05-16 v4.1.4 方案 B：把 0.4 提到 0.65，让 AI 在 spec 约束下做风格化探索
@@ -935,7 +935,7 @@ class InfographicCardService {
     const response = await postJson(`${this.deepseekBaseURL}/chat/completions`, apiKey, {
       model: 'deepseek-chat',
       messages: [
-        { role: 'system', content: systemContent },
+        { role: 'system', content: require('../agent/platform-baseline').injectBaseline(systemContent) },
         { role: 'user', content: prompt }
       ],
       temperature: 0.4,

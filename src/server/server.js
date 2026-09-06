@@ -74,6 +74,10 @@ function quotaView(userId) {
 }
 const CONCURRENCY_WARN = Number(process.env.YUKE_CONCURRENCY_WARN) || 10;   // 老师拍板：>10 并发要提醒
 const ROOT = path.resolve(__dirname, '../..');
+// v4.8 第③批（Codex P0-1 线上版本证据）：启动时记一次 git 短 SHA（必须放在 ROOT 之后——首版放在 ROOT 前，TDZ 被 try 吃掉，COMMIT 永远为空，门禁只查了类型没查值），healthz / __YUKE_WEB__ 都带上——
+//   "线上跑的是哪个 commit"从此一个 curl 就能证明，deploy.sh 的上线成功行也自然带出来。
+const COMMIT = (() => { try { return require('child_process').execSync('git rev-parse --short HEAD', { cwd: ROOT, stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 }).toString().trim(); } catch (_) { return ''; } })();
+const STARTED_AT = new Date().toISOString();
 const WEB_DIST = process.env.YUKE_WEB_DIST || path.join(ROOT, 'dist/web');
 const PRELOAD_SRC = path.join(ROOT, 'src/preload/index.js');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.woff': 'font/woff', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4', '.pdf': 'application/pdf', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8' };
@@ -182,7 +186,7 @@ var console_log=console.log;console.log=function(){var a=arguments[0];if(typeof 
 ${src}
 })(__require,__module,__module.exports);
 console.log=console_log;
-window.__YUKE_WEB__={base:BASE,version:${JSON.stringify(require(path.join(ROOT, 'package.json')).version)}};
+window.__YUKE_WEB__={base:BASE,version:${JSON.stringify(require(path.join(ROOT, 'package.json')).version)},commit:${JSON.stringify(COMMIT)}};
 })();`;
 }
 
@@ -238,6 +242,8 @@ async function handle(req, res) {
       ok: true,
       handlers: shim.handlers.size,
       version: require(path.join(ROOT, 'package.json')).version,
+      commit: COMMIT,          // v4.8 第③批：线上 SHA 证据
+      startedAt: STARTED_AT,
       users: { online: shim.sseClients.size, connections: sse },
       render: rs,
       memoryMB: Math.round(process.memoryUsage().rss / 1048576),

@@ -1731,6 +1731,52 @@ const fakeDb = {
           ok(va20.includes('自动确认会让批量跑完直接架空老师复核'),
           'F20：撤销原因留档在代码注释（防止后人当作漏写又加回去）');
         }
+        // ── F103（2026-09-06 v4.8 第③批：版本证据 / 平台基线咽喉注入 / 审核跳过知情确认 / 教材零命中回执）──────
+        {
+          // P0-1 线上版本证据
+          const srv103 = read('src/server/server.js');
+          ok(/const COMMIT = \(\(\) => \{ try \{ return require\('child_process'\)\.execSync\('git rev-parse --short HEAD'/.test(srv103) && /commit: COMMIT,/.test(srv103) && /commit:\$\{JSON\.stringify\(COMMIT\)\}/.test(srv103),
+            'F103（P0-1）：healthz 与 __YUKE_WEB__ 带启动时的 git 短 SHA（线上跑哪个 commit 一个 curl 可证）');
+          ok(/commit \? ` · \$\{commit\}` : ''/.test(read('src/renderer/src/v2/shell/WorkspaceTopbar.jsx')), 'F103（P0-1）：顶栏构建戳后显示 commit');
+          // P0-2 平台基线：唯一咽喉注入，覆盖率由构造保证
+          const pb = require(path.join(ROOT, 'src/main/agent/platform-baseline.js'));
+          const once = pb.injectBaseline('你是 X。输出 JSON');
+          ok(once.startsWith(pb.MARK) && pb.injectBaseline(once) === once, 'F103行为：injectBaseline 前置基线且幂等（已含标记不重复注入）');
+          const prevEnv = process.env.YUKE_PLATFORM_BASELINE; process.env.YUKE_PLATFORM_BASELINE = 'off';
+          ok(pb.injectBaseline('raw') === 'raw', 'F103行为：YUKE_PLATFORM_BASELINE=off 时不注入（A/B 对照用）');
+          if (prevEnv === undefined) delete process.env.YUKE_PLATFORM_BASELINE; else process.env.YUKE_PLATFORM_BASELINE = prevEnv;
+          ok(/不编造/.test(pb.PLATFORM_BASELINE_TEXT) && /不越界/.test(pb.PLATFORM_BASELINE_TEXT) && /尊重老师的决定/.test(pb.PLATFORM_BASELINE_TEXT) && /JSON/.test(pb.PLATFORM_BASELINE_TEXT),
+            'F103：基线只含四条事实性底线（不编造/不越界/尊重老师/中文&JSON），无风格指令');
+          const ark103 = read('src/main/api/ark-course-client.js');
+          ok((ark103.match(/content: injectBaseline\(systemPrompt\)/g) || []).length === 2 && !/content: systemPrompt \}/.test(ark103), 'F103（P0-2）：chatJson 与 chatVision 的 system 消息都经 injectBaseline（没有裸 systemPrompt 出口）');
+          // 咽喉唯一性：src/main 里只有 AI 客户端向 /chat/completions 发文本请求（其余是图/视频/搜索端点，各自允许）
+          const walk103 = (d, out = []) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk103(p, out); else if (/\.js$/.test(e.name)) out.push(p); } return out; };
+          const chatPosters = walk103(path.join(ROOT, 'src/main')).filter((f) => /\/chat\/completions/.test(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(ROOT, f).replace(/\\/g, '/'));
+          // 首跑抓到真缺口：media.handlers（数据抽取）与 infographic-card.service（信息图，ark/deepseek 两条）各自直连端点，
+          //   不经客户端——正是 Codex 说的"注册表≠调用覆盖"。规则：凡向 /chat/completions 发请求的文件，system 消息必须经 injectBaseline。
+          const bare = chatPosters.filter((f) => { const t = fs.readFileSync(path.join(ROOT, f), 'utf8'); return /role: 'system', content: (?!injectBaseline\(|require\('\.\.\/agent\/platform-baseline'\)\.injectBaseline\()/.test(t); });
+          ok(chatPosters.length >= 1 && bare.length === 0, `F103（P0-2）：所有向 /chat/completions 发文本请求的文件（${chatPosters.length} 个）system 消息都经 injectBaseline（裸出口：${bare.join(', ') || '无'}）`);
+          // P0-3 审核 gate
+          const rv103 = require(path.join(ROOT, 'src/main/services/review.service.js'));
+          ok(typeof rv103.reviewGate === 'function' && rv103.reviewGate({ reviewSkipped: true, reviewSkipReason: 'x' }).gate === 'acknowledge' && rv103.reviewGate({ reviewSkipped: false }).gate === 'pass' && rv103.reviewGate(null).gate === 'acknowledge',
+            'F103行为：reviewGate 统一语义——审过=pass；没审/审核失效/无质量元数据=acknowledge');
+          const lh103 = read('src/main/ipc/v2/lesson.handlers.js');
+          ok(/code: 'REVIEW_SKIPPED', gate,/.test(lh103) && /payload\.acknowledgeSkippedReview !== true/.test(lh103) && /reviewGate: \{ \.\.\.gate, acknowledged:/.test(lh103),
+            'F103（P0-3）：lessonConfirm 未审核且未知情 → 拒绝并返回 gate；确认留痕 metadata.reviewGate');
+          const ls103 = read('src/renderer/src/v2/LectureStage.jsx');
+          ok(/res\?\.code === 'REVIEW_SKIPPED'/.test(ls103) && /acknowledgeSkippedReview: true/.test(ls103) && /cf\?\.code === 'REVIEW_SKIPPED'/.test(ls103),
+            'F103（P0-3）：单节确认弹"仍要确认？"；批量不替老师知情，留草稿并说明');
+          ok(/acknowledgeSkippedReview: true/.test(read('src/main/ipc/v2/autopath.handlers.js')) && /未经 AI 审核/.test(read('src/main/ipc/v2/autopath.handlers.js')), 'F103（P0-3）：自动铺路对审核跳过的稿子如实记 notes（不静默）');
+          // P1-4 教材回执
+          const tr103 = require(path.join(ROOT, 'src/main/services/textbook-retrieval.service.js'));
+          const r0 = tr103.retrieveForLesson([], { topic: '机器视觉' });
+          ok(r0.receipt && r0.receipt.materials === 0 && r0.receipt.matchedSegments === 0 && r0.receipt.reason.length > 0, 'F103行为：无素材 → 回执 matchedSegments=0 且带原因');
+          const r1 = tr103.retrieveForLesson([{ fileName: '第1课_机器视觉概述.md', kind: '教材原文', purposes: ['content'], text: '机器视觉是让机器看懂世界的技术。\n\n工业相机与镜头是采集环节的核心。\n\n光源决定成像质量。' }], { topic: '机器视觉', keyPoints: ['工业相机'], lessonNumber: 1 });
+          ok(r1.receipt && r1.receipt.matchedSegments > 0 && r1.receipt.matchedFiles === 1 && typeof r1.receipt.dropped === 'number' && r1.receipt.reason === '', `F103行为：命中 → 回执 {matchedFiles:1, matchedSegments:${r1.receipt && r1.receipt.matchedSegments}, dropped, reason:''}`);
+          ok(/textbookRetrieval: formalTextbookReceipt/.test(lh103) && /\.\.\.\(hit\.receipt \|\| \{\}\)/.test(lh103), 'F103（P1-4）：讲稿草稿与正式稿都返回回执');
+          ok(/textbookReceipt/.test(read('src/main/script/ppt-pipeline-v2.js')) && /textbookReceipt: \(rawPlan && rawPlan\.textbookReceipt\) \|\| null/.test(read('src/main/ipc/v2/ppt.handlers.js')), 'F103（P1-4）：课件大纲返回回执（没素材 / 零命中都写明原因）');
+          ok(/const tkrWarn = tkr && !\(tkr\.matchedSegments > 0\)/.test(read('src/renderer/src/v2/V2App.jsx')), 'F103（P1-4）：课件批量把零命中写进本节 warn（不冒充引用了教材）');
+        }
         // ── F102（2026-09-06 v4.8 第②批：依赖图失效传播 + 目标直达·AI 自动铺路）──────
         {
           const g102 = require(path.join(ROOT, 'src/main/v2/stage-graph.js'));

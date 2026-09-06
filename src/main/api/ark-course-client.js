@@ -1,3 +1,5 @@
+// v4.8 第③批（Codex P0-2）：平台基线在此唯一咽喉统一前置——所有文本生成都经 chatJson/chatVision 出去，覆盖率由构造保证
+const { injectBaseline } = require('../agent/platform-baseline');
 const { postJsonWithRetry } = require('./request-utils');
 
 function extractJsonArray(text) {
@@ -53,7 +55,7 @@ class ArkCourseClient {
     const body = {
       model: this.endpointId,
       messages: [
-        { role: 'system', content: systemPrompt },
+        { role: 'system', content: injectBaseline(systemPrompt) },
         { role: 'user', content: userPrompt }
       ],
       temperature,
@@ -112,7 +114,7 @@ class ArkCourseClient {
     const response = await postJson(`${this.baseURL}/chat/completions`, this.apiKey, {
       model: this.endpointId,
       messages: [
-        { role: 'system', content: systemPrompt },
+        { role: 'system', content: injectBaseline(systemPrompt) },
         {
           role: 'user',
           content: [

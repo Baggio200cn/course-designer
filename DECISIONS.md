@@ -657,3 +657,22 @@ dossier.stageDurations 里有现成的 spanText，但那是**开始到结束的�
 **没做 / 边界**：铺路支持到 lecture（目标 测验/作业/微课 的上游）；任务在进程内，服务重启即失，但每步幂等重跑即续；
 成本只给"调用次数 + 分钟"粗估，不报钱（每节成本模型另议）。
 断言：集成 +2（图语义 / 真行为脏标）、canvas F102 ×34、真点门禁 +6（弹窗 5 目标 / 路径 / 阻塞 / 全流程回进度表）。
+
+## 2026-09-06 · F103 第③批「可信度回执」落地（Codex P0-1 / P0-2 / P0-3 / P1-4）
+
+- **P0-1 线上版本证据**：server.js 启动时记 `git rev-parse --short HEAD`，`healthz` 与 `window.__YUKE_WEB__` 都带 `commit`，顶栏构建戳后显示；
+  deploy.sh 的"上线成功"行本来就打印 healthz，从此自然带 SHA。首版把 COMMIT 放在 ROOT 定义之前，TDZ 被 try 吃掉永远为空，
+  门禁只查了类型没查值——改成正则查 7-12 位十六进制才抓到。**断言要查值，不要只查类型。**
+- **P0-2 平台基线**：审计说"统一注入无法证明"，勘察发现根本**没有**全局基线——source-registry 的 PLATFORM_SAFETY 只被讲稿链
+  装"禁忌描述"，其余十几条链各写各的 systemPrompt。修法不是各链各加一段（N 份副本），而是在 AI 客户端唯一咽喉
+  `ark-course-client.chatJson/chatVision` 统一前置 `agent/platform-baseline.js`（四条事实性底线：不编造 / 不越界 / 尊重老师决定 / 中文&JSON；
+  幂等；`YUKE_PLATFORM_BASELINE=off` 可关做 A/B）。断言首跑抓到两处**绕过客户端直连端点**的文本调用
+  （media.handlers 数据抽取、infographic-card.service ark/deepseek 两条）——正是"注册表≠调用覆盖"——一并接上；
+  规则改为"凡向 /chat/completions 发请求的文件，system 消息必须经 injectBaseline"，覆盖率由构造保证。
+  ⚠ 待老师拍板：基线文本是否合适、是否默认开；对产出质量的影响由夜跑对照（关/开各跑一轮）验证，不是拍脑袋。
+- **P0-3 审核终止语义**：`review.service.reviewGate(qualityMeta)` 统一为 pass | acknowledge（没审/审核失效/导入稿无质量元数据）；
+  `lessonConfirm` 遇 acknowledge 且未带 `acknowledgeSkippedReview` → 拒绝并返回 gate；单节页弹"仍要确认？"，批量不替老师知情（留草稿说明），
+  自动铺路带知情标志并如实记 notes；确认留痕 `metadata.reviewGate`。不设 block：拦死会把老师卡在审核系统故障上。
+- **P1-4 教材回执**：`textbook-retrieval.retrieveForLesson` 统一返回 `receipt {materials, eligibleFiles, matchedFiles, matchedSegments, chars, candidates, dropped, reason}`
+  （单一实现）；讲稿草稿（原有）+ 正式稿（新）+ 课件大纲（新，含"备课空间没有素材"）都带回执；课件批量零命中写进本节 warn。
+断言：canvas F103 ×16（含真行为：注入幂等 / 关开关 / gate 三态 / 空素材与命中两种回执）+ web-server healthz commit。

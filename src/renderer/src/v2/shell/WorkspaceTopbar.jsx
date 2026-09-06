@@ -13,6 +13,7 @@ export default function WorkspaceTopbar({
   logo = null,
   appVer = '',
   build = '',
+  commit = '',
   notebook,
   onBack,
   onHelp,
@@ -28,7 +29,7 @@ export default function WorkspaceTopbar({
       <div className="v2-brand">
         <button type="button" className="yk-back" onClick={onBack} title="返回我的课程首页">← 我的课程</button>
         {logo}
-        <h1>驭课 <span className="v2-title-agent">Agent</span> <span className="v2-title-version">{appVer}</span> <span className="yk-build-stamp" title="本次构建时间——用于确认你打开的是不是最新代码">构建 {build}</span></h1>
+        <h1>驭课 <span className="v2-title-agent">Agent</span> <span className="v2-title-version">{appVer}</span> <span className="yk-build-stamp" title="本次构建时间——用于确认你打开的是不是最新代码">构建 {build}{commit ? ` · ${commit}` : ''}</span></h1>
         {notebook?.name ? (
           <span className="v48-topbar-course" title={notebook.name}>
             <b>{notebook.name}</b>{meta.length ? <small>{meta.join(' · ')}</small> : null}

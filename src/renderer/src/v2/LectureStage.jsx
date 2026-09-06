@@ -915,7 +915,13 @@ export default function LectureStage({
     if (!currentLessonId) { setFinalizeTip({ type: 'err', text: '⚠ 本节还没有内容——请先在④点「生成讲稿（一步出稿）」或在⑥导入手写稿' }); return; }
     setFinalizeTip({ type: 'busy', text: '正在保存并确认…' });
     if (!(await ensureSavedBeforeFinalize('确认'))) return;
-    const res = await api.lessonConfirmV2({ lessonId: currentLessonId });
+    let res = await api.lessonConfirmV2({ lessonId: currentLessonId });
+    // v4.8 第③批（Codex P0-3）：未经 AI 审核的稿子，确认前老师要知情——不再静默过
+    if (!res?.success && res?.code === 'REVIEW_SKIPPED') {
+      const go = window.confirm(`${res.error}\n\n仍要确认这一节？`);
+      if (!go) { setFinalizeTip({ type: 'err', text: '未确认：本稿未经 AI 审核，你选择先不确认' }); return; }
+      res = await api.lessonConfirmV2({ lessonId: currentLessonId, acknowledgeSkippedReview: true });
+    }
     if (!res?.success) { setFinalizeTip({ type: 'err', text: `确认失败：${res?.error || '未知'}` }); return; }
     await refreshLessons();
     setFinalizeTip({ type: 'ok', text: '✅ 已保存并确认本节讲稿（下游测验/视频/报告可引用了）' });
@@ -974,6 +980,8 @@ export default function LectureStage({
       if (!sv?.success) return { ok: false, error: sv?.error || '保存失败' };
       // ④ 确认（解锁下游测验/作业）
       const cf = await api.lessonConfirmV2({ lessonId: sv.data?.lessonId || lesson._existingId });
+      // v4.8 第③批：批量不替老师知情——未经审核的稿子留草稿，请老师到单节页看一遍再确认
+      if (!cf?.success && cf?.code === 'REVIEW_SKIPPED') return { ok: false, error: `已保存为草稿但未确认：未经 AI 审核（${cf.gate?.skipReason || ''}），请到单节页看一遍后手动确认` };
       if (!cf?.success) return { ok: false, error: cf?.error || '确认失败' };
       await refreshLessons();
       return { ok: true };

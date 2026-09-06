@@ -264,7 +264,10 @@ async function runJob(job, deps) {
             });
             if (!sv || !sv.success) throw new Error((sv && sv.error) || '保存失败');
             const lessonId = Number(sv.data && sv.data.lessonId);
-            const cf = await invokeHandler('v2:lessonConfirm', { notebookId, lessonId });
+            // 第③批：审核跳过的稿子照样打"自动铺路·未复核"标记，确认时带知情标志并如实记 notes（不是替老师知情，是把话说清楚）
+            const qmSkip = f.data && f.data.qualityMeta && f.data.qualityMeta.reviewSkipped === true;
+            if (qmSkip) job.notes.push(`第 ${ln} 节讲稿未经 AI 审核（${(f.data.qualityMeta.reviewSkipReason) || '原因未记录'}），已按"AI 草稿·未复核"记录，请重点看`);
+            const cf = await invokeHandler('v2:lessonConfirm', { notebookId, lessonId, acknowledgeSkippedReview: true });
             if (!cf || !cf.success) throw new Error((cf && cf.error) || '确认失败');
             tag(lessonId);
             step({ stage, lessonNumber: ln, ok: true, artifactId: lessonId });
