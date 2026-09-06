@@ -1989,7 +1989,7 @@ const fakeDb = {
           ok(lying.length === 0, 'F99：handler 头注释不再写"N 个 IPC handlers"硬编码计数' + (lying.length ? '（残留：' + lying.map((f) => path.basename(f)).join(', ') + '）' : ''));
 
           // ② CONTEXT.md 是当天快照，不是两周前的
-          ok(/^# 项目上下文（2026-09-04/.test(read('CONTEXT.md')), 'F99：CONTEXT.md 快照已更新到 2026-09-04（不再是 08-22 的旧快照）');
+          ok(/^# 项目上下文（2026-(09-(0[4-9]|[12]\d|3[01])|1[0-2]-\d\d)/.test(read('CONTEXT.md')), 'F99：CONTEXT.md 快照日期 ≥ 2026-09-04（不再是 08-22 的旧快照；快照会继续往前走）');
           ok(/Web 版/.test(read('CONTEXT.md')) && /course-agent-web-dev/.test(read('CONTEXT.md')), 'F99：CONTEXT.md 反映生产已是 Web 版且 skill 已蒸馏');
 
           // ③ run-latest.ps1 在指南与钩子里同时登记（两处任缺一处就会再被当成杂物）

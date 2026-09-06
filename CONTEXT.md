@@ -1,14 +1,14 @@
-# 项目上下文（2026-09-04 · v4.7.0 · Web 生产版 · 首门新课全流程交付 · 知识库蒸馏完成）
+# 项目上下文（2026-09-07 · v4.8.0 · Web 生产版 · 第二轮四批落地并发版 · 真点门禁两道）
 
 > 本文件是**当前阶段快照**，每次会话开始必读。
 > 历史阶段见 `.claude/phases/`、`.claude/archive/`（DECISIONS 归档 2026-07-10..08-28 共五段）。
-> 上一次快照 2026-08-22（v4.7.0 发版当天，已过时两周）。
+> 上一次快照 2026-09-04（v4.7.0 末期）。
 
 ## 🎯 当前版本与阶段
 
 | 项 | 状态 |
 |---|---|
-| 当前版本 | **v4.7.0**，生产形态已是 **Web 版**（2026-08-24 上线 https://115.190.155.2/yuke/），桌面版仅作本地开发 |
+| 当前版本 | **v4.8.0**（2026-09-07 发版），生产形态已是 **Web 版**（2026-08-24 上线 https://115.190.155.2/yuke/），桌面版仅作本地开发 |
 | 工作流 | 8 阶段：schedule → design → ppt → lecture → quiz → homework → video → report；每阶段四段式 |
 | 运行时 | 双运行时同源：`src/server/{server,context,electron-shim,browser-shim}.js` 承载全部 232 个 IPC handler；多租户数据根 `/opt/yuke/data` 在代码目录之外 |
 | 质量体系 | `verify:gate` 11 步全绿（canvas 819+ 断言 / integration / export-content / contracts / web / render / docs）；地图（ipc-map / verify-matrix / key-files）**改为脚本生成**，`--check` 串进 `verify:docs` |

@@ -108,8 +108,9 @@
 - `scripts/verify-workflow-integration-v8.js`
 - `scripts/verify-workspace-canvas-v1.js`
 
-## scripts/e2e/（54 个）
+## scripts/e2e/（55 个）
 
+- `scripts/e2e/capture-manual-v48.js`
 - `scripts/e2e/capture-v461-ui.js`
 - `scripts/e2e/drive-real-ui.js`
 - `scripts/e2e/e2e-4lessons-parallel-real.js`

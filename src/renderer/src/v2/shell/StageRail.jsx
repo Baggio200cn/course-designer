@@ -22,6 +22,8 @@ function railSub({ card, counts, locked, generating, reportBlockersCount }) {
   return card.railHint || '';
 }
 
+const SHORT_LABEL = { '可继续·有改进建议': '有建议', '可继续（有改进建议）': '有建议', '等待上一步确认后开放': '未解锁' };
+
 export default function StageRail({
   stageCards = [],
   currentStage,
@@ -64,7 +66,8 @@ export default function StageRail({
                 <b>{card.title}</b>
                 <small>{railSub({ card, counts: counts[card.key], locked, generating, reportBlockersCount })}</small>
               </span>
-              <span className="v48-st-pill">{generating ? '生成中' : (state.label || (locked ? '未解锁' : ''))}</span>
+              {/* 长标签（"可继续·有改进建议"）会把环节名挤成"课堂…"——左栏只放短词，长话在环节头 */}
+              <span className="v48-st-pill" title={state.label || ''}>{generating ? '生成中' : (SHORT_LABEL[state.label] || state.label || (locked ? '未解锁' : ''))}</span>
             </button>
           );
         })}
