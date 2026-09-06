@@ -404,7 +404,8 @@ export default function MaterialStage({
       className="v2-stage-layout" style={{ display: 'block' }}
       onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}
     >
-      <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+      {/* v4.8（老师建议）：右栏课程库下沉到中栏下方，只突出中栏——容器由横排改纵排 */}
+      <div className="v48-below">
       <div
         className="v2-stage-center"
         style={{
@@ -818,7 +819,7 @@ export default function MaterialStage({
       </div>
       </div>
       {/* 右栏：课程库"档案柜"——各阶段确认的成品自动落进来，按磁盘实况陈列 */}
-      <div style={{ width: 320, flexShrink: 0, position: 'sticky', top: 8 }}>
+      <div className="v48-below-side">
         <CourseLibraryShelf
           api={api}
           selectedNotebookId={selectedNotebookId}

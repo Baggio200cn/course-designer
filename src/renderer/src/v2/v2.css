@@ -3713,7 +3713,7 @@ textarea, input, select {
    v4.8 三栏归位（2026-09-06 学校端反馈 4）：左栏阶段轨 / 中栏环节头+操作面+底部栏 / 右栏抽屉
    ═══════════════════════════════════════════════════════════════════ */
 /* !important：压过 1383 行旧规则 `.v2-layout { grid-template-columns: 260px minmax(0,1fr) !important }`——否则三列被压成两列，抽屉掉到第二行 */
-.v48-layout { grid-template-columns: 236px minmax(0, 1fr) !important; gap: 0; position: relative; }
+.v48-layout { grid-template-columns: 200px minmax(0, 1fr) !important; gap: 0; position: relative; }   /* 老师建议：左栏收窄 */
 /* 抽屉覆盖式而非第三列：中栏各环节面板有 720+420px 的最小宽度，作为列会把抽屉挤出屏幕（1440 宽真机截图证实）；
    老师常用 1366 宽笔记本，覆盖式才稳。 */
 .v48-rail { background: #0F2A44; color: #fff; padding: 14px 10px 12px; display: flex; flex-direction: column; min-height: 0; overflow: auto; }
@@ -3786,3 +3786,111 @@ textarea, input, select {
 .v48-topbar-course b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 360px; }
 .v48-topbar-course small { color: #64748B; font-size: 12px; white-space: nowrap; }
 .v2-btn.v48-on { background: #E3F3FB; border-color: #1FA3DC; color: #0B6E9B; }
+
+
+/* ═══ v4.8 主题：Anthropic 风（老师 2026-09-06 建议：画面简洁，参考 Anthropic 团队页面）═══
+   米色底 #F5F0E8 / 墨黑 #161616 细线 / 橙 #E4622A 只做点缀 / 小标签等宽字。
+   登录页（server.js LOGIN_HTML）早已是这套色，工作区跟上即可。
+   策略：只改变量 + 壳层类；各环节面板内部的行内色（红黄绿语义色）不动。
+   右列下沉：各环节自己的"课程库 / 表头信息 / 章节速览"那一列改到中栏下方，只突出中栏。 */
+:root {
+  --yk-bg: #F5F0E8;
+  --yk-panel: #FFFFFF;
+  --yk-line: #D9D2C5;
+  --yk-ink: #161616;
+  --yk-sub: #6B655B;
+  --yk-navy: #161616;
+  --yk-navy-2: #E4622A;
+  --yk-cyan: #E4622A;
+  --yk-cyan-soft: #FBE9DF;
+  --yk-radius: 10px;
+  --yk-radius-sm: 7px;
+  --yk-shadow: none;
+  --yk-shadow-hover: 3px 3px 0 #161616;
+  --v48-mono: ui-monospace, "JetBrains Mono", "SFMono-Regular", Consolas, "Courier New", monospace;
+}
+.v2-shell { background: #F5F0E8 !important; color: #161616; }
+.yk-home { background: #F5F0E8; }
+
+/* 顶栏：米色、墨线、黑字（压过 1728 行的深色 !important 规则） */
+.v2-topbar.v48-topbar { background: #F5F0E8 !important; border-bottom: 1.5px solid #161616 !important; color: #161616 !important; box-shadow: none !important; padding: 8px 18px; height: auto; }
+.v2-topbar.v48-topbar h1 { color: #161616 !important; font-size: 16px; }
+.v2-topbar.v48-topbar .v2-title-agent { color: #E4622A; -webkit-text-fill-color: #E4622A; background: none; }
+.v2-topbar.v48-topbar .v2-title-version { font-family: var(--v48-mono); font-size: 11px; }
+.v2-topbar.v48-topbar .yk-build-stamp { font-family: var(--v48-mono); color: #6B655B; opacity: 1; }
+.v2-topbar.v48-topbar .v2-btn { background: #fff !important; color: #161616 !important; border: 1px solid #161616 !important; border-radius: 999px; padding: 6px 14px; font-size: 13px; }
+.v2-topbar.v48-topbar .v2-btn:hover { background: #161616 !important; color: #fff !important; }
+.v2-topbar.v48-topbar .v2-btn.v48-on { background: #161616 !important; color: #fff !important; }
+.v2-topbar.v48-topbar .yk-back { background: #161616; color: #fff; border: 1px solid #161616; border-radius: 999px; }
+.v2-topbar.v48-topbar .yk-back:hover { background: #E4622A; border-color: #E4622A; color: #fff; }
+.v48-topbar-course { border-left-color: #161616; }
+.v48-topbar-course b { color: #161616; }
+.v48-topbar-course small { color: #6B655B; font-family: var(--v48-mono); }
+
+/* 左栏阶段轨：浅色 + 墨线；当前项白卡 + 硬阴影；数字徽章橙 */
+.v48-rail { background: #F5F0E8; color: #161616; border-right: 1.5px solid #161616; padding: 12px 8px 10px; }
+.v48-rail-cap { color: #6B655B; font-family: var(--v48-mono); font-size: 10.5px; letter-spacing: .06em; padding: 0 6px 8px; }
+.v48-st { color: #161616; grid-template-columns: 22px 1fr auto; gap: 6px; padding: 8px 6px; border-radius: 8px; }
+.v48-st:hover:not(:disabled) { background: #EFE9DE; }
+.v48-st.cur { background: #fff; border: 1.5px solid #161616; box-shadow: 3px 3px 0 #161616; color: #161616; }
+.v48-st.lock { opacity: .38; }
+.v48-st-n { width: 22px; height: 22px; font-family: var(--v48-mono); font-size: 10.5px; background: #EBE4D8; color: #161616; }
+.v48-st.done .v48-st-n { background: #161616; color: #fff; }
+.v48-st.cur .v48-st-n { background: #E4622A; color: #fff; }
+.v48-st-body b { font-size: 12.5px; }
+.v48-st-body small { color: #6B655B; font-size: 10.5px; }
+.v48-st.cur .v48-st-body small { color: #6B655B; }
+.v48-st-pill { font-family: var(--v48-mono); font-size: 9.5px; padding: 1px 6px; background: transparent; border: 1px solid #B8AF9F; color: #6B655B; }
+.v48-st.done .v48-st-pill { border-color: #161616; color: #161616; background: transparent; }
+.v48-st.cur .v48-st-pill { background: #E4622A; border-color: #E4622A; color: #fff; }
+.v48-st.tone-danger .v48-st-pill { background: #C05B4D; border-color: #C05B4D; color: #fff; }
+.v48-st.tone-warning .v48-st-pill { background: #E4622A; border-color: #E4622A; color: #fff; }
+.v48-rail-foot { border-top: 1px solid #D9D2C5; color: #6B655B; font-family: var(--v48-mono); font-size: 10.5px; }
+.v48-switch { background: #D9D2C5; }
+.v48-switch.on { background: #161616; }
+
+/* 中栏：环节头 = 墨线主卡；其余面板细米线、无阴影 */
+.v2-main.v48-main { padding: 18px 22px; }
+.v48-shead { border: 1.5px solid #161616; box-shadow: 4px 4px 0 #161616; border-radius: 10px; background: #fff; }
+.v48-shead-idx { font-family: var(--v48-mono); color: #E4622A; font-size: 18px; }
+.v48-shead-title h2 { color: #161616; font-size: 21px; letter-spacing: -.01em; }
+.v48-shead-hint { color: #6B655B; }
+.v48-shead-line { color: #4A443B; }
+.v48-shead .v2-step-badge { font-family: var(--v48-mono); font-size: 10.5px; border-radius: 999px; }
+.v48-steps { border-top: 1.5px solid #161616; }
+.v48-step { border-right: 1px solid #D9D2C5; color: #6B655B; font-family: var(--v48-mono); font-size: 12px; }
+.v48-step i { background: #EBE4D8; color: #161616; font-family: var(--v48-mono); }
+.v48-step.ok { color: #161616; } .v48-step.ok i { background: #161616; color: #fff; }
+.v48-step.cur { color: #E4622A; background: #FBE9DF; } .v48-step.cur i { background: #E4622A; color: #fff; }
+.v48-banner { border-top: 1px solid #D9D2C5; }
+.v48-force-btn { border-color: #B8AF9F; color: #6B655B; font-family: var(--v48-mono); }
+.v2-main > section, .v2-main > div.v2-card, .v2-card { border: 1px solid #D9D2C5 !important; box-shadow: none !important; background: #fff; }
+.v48-foot { border: 1.5px solid #161616; box-shadow: 4px 4px 0 #161616; background: #fff; border-radius: 10px; }
+.v48-foot-prog { color: #4A443B; }
+.v48-foot-bar { background: #EBE4D8; } .v48-foot-bar i { background: #161616; }
+.v48-foot-note { color: #6B655B; font-family: var(--v48-mono); }
+
+/* 按钮：主按钮墨黑药丸，悬停橙；次按钮描边 */
+.v2-btn { border-radius: 999px; }
+.v2-btn-primary { background: #161616 !important; border-color: #161616 !important; color: #fff !important; }
+.v2-btn-primary:hover:not(:disabled) { background: #E4622A !important; border-color: #E4622A !important; box-shadow: none !important; }
+.v2-btn-secondary { background: #fff; border: 1px solid #161616; color: #161616; }
+.v2-btn-secondary:hover { border-color: #E4622A; color: #E4622A; background: #FBE9DF; }
+
+/* 右栏抽屉：墨线 */
+.v48-drawer { border-left: 1.5px solid #161616; box-shadow: -12px 0 32px rgba(22,22,22,.10); }
+.v48-dsec h4 { color: #6B655B; font-family: var(--v48-mono); font-size: 11px; }
+.v48-link { color: #E4622A; }
+.v48-file, .v48-dur li { border-bottom-color: #D9D2C5; }
+
+/* 右列下沉：各环节自己的侧列改到中栏下方（压过 1394 行的两列 !important） */
+.v2-stage-layout { grid-template-columns: minmax(0, 1fr) !important; gap: 14px; }
+.v2-stage-layout > aside, .v2-stage-layout > .v2-stage-side { position: static !important; width: auto !important; max-width: none !important; }
+.v48-below { display: flex; flex-direction: column; gap: 12px; }
+.v48-below > .v48-below-side { width: auto !important; position: static !important; }
+
+/* 首页卡片也换米色语系 */
+.yk-home-top { background: #F5F0E8; border-bottom: 1.5px solid #161616; }
+.yk-card { border: 1px solid #D9D2C5; box-shadow: none; }
+.yk-card:hover { border-color: #161616; box-shadow: 3px 3px 0 #161616; transform: none; }
+.yk-card-new { border: 1.5px dashed #B8AF9F; }

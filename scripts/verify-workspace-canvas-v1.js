@@ -1755,8 +1755,8 @@ const fakeDb = {
           ok(!/workspacePath|rootPath/.test(drawerSrc), 'F101：右栏抽屉不显示任何磁盘路径');
           const css101 = read('src/renderer/src/v2/v2.css');
           // 抽屉改覆盖式（真机 1440 宽截图证实：作为第三列会被中栏面板的最小宽度挤出屏幕）；!important 压过 1383 行旧规则
-          ok(/\.v48-layout \{[^}]*grid-template-columns: 236px minmax\(0, 1fr\) !important/.test(css101) && /\.v48-drawer \{ position: absolute; top: 0; right: 0; bottom: 0; width: 320px/.test(css101) && /\.v48-drawer-inner \{ width: 100%; box-sizing: border-box/.test(css101),
-            'F101：左 236 / 中自适应两列网格 + 覆盖式右栏抽屉（320px，不占列宽，1366 宽笔记本也不挤）');
+          ok(/\.v48-layout \{[^}]*grid-template-columns: 200px minmax\(0, 1fr\) !important/.test(css101) && /v4\.8 主题：Anthropic 风/.test(css101) && /\.v2-stage-layout \{ grid-template-columns: minmax\(0, 1fr\) !important/.test(css101) && /\.v48-drawer \{ position: absolute; top: 0; right: 0; bottom: 0; width: 320px/.test(css101) && /\.v48-drawer-inner \{ width: 100%; box-sizing: border-box/.test(css101),
+            'F101：左 200 / 中自适应两列网格 + 覆盖式右栏抽屉 + Anthropic 风主题层 + 各环节侧列下沉（老师 09-06 三点建议）');
           const lines101 = app101.split('\n').length;
           ok(lines101 < 5600, `F101：V2App 行数下降到 ${lines101}（< 5600；P2-1 机械拆分第一步）`);
           ok(fs.existsSync(path.join(ROOT, 'scripts/verify-ui-shell-v48.js')) && /playwright-core/.test(read('scripts/verify-ui-shell-v48.js')) && /verify-ui-shell-v48/.test(read('package.json')), 'F101（P2-3）：真实浏览器点击门禁存在并注册进 verify:gate');
