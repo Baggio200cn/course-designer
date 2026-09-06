@@ -143,6 +143,34 @@ export default function GoalPicker({ api, notebookId, courseName = '', onClose, 
         ) : (
           <>
             <div className="v48-goal-progress" data-testid="v48-goal-progress">
+              {/* 2026-09-06 老师实测「直接要求跳到课件，为什么还在生成设计」：只显示当前一步看不出"为什么"。
+                  整条路常驻：已有的打勾、正在铺的转圈、目标环节标"你来做"，并说明依据关系。 */}
+              {plan ? (
+                <>
+                  <div className="v48-chain" style={{ marginTop: 0, marginBottom: 6 }}>
+                    {plan.path.map((s, i) => {
+                      const stepsOf = (job.steps || []).filter((x) => x.stage === s.stage);
+                      const doneAll = s.status === 'done' || (stepsOf.length > 0 && stepsOf.every((x) => x.ok) && (job.current || '').indexOf(s.title) < 0);
+                      const active = running && (job.current || '').indexOf(s.title) >= 0;
+                      const okN = stepsOf.filter((x) => x.ok && !x.skipped).length;
+                      return (
+                        <React.Fragment key={s.stage}>
+                          {i ? <span className="arrow">→</span> : null}
+                          <span className={`c ${doneAll ? 'done' : 'auto'}`}>
+                            {s.status === 'done' ? '✓ ' : (active ? '⏳ ' : (doneAll ? '✓ ' : '🤖 '))}{s.title}
+                            {s.status === 'done' ? '（已有）' : (s.need ? `（${okN}/${s.need} 节）` : '')}
+                          </span>
+                        </React.Fragment>
+                      );
+                    })}
+                    <span className="arrow">→</span>
+                    <span className="c you">👩‍🏫 {plan.targetTitle}（你来做）</span>
+                  </div>
+                  <div className="v48-goal-meta" style={{ marginTop: 0, marginBottom: 8 }}>
+                    {plan.targetTitle} 需要前面这些环节做依据，AI 先替你铺好；铺好的都标「AI 草稿·未复核」，可随时回头看。
+                  </div>
+                </>
+              ) : null}
               <div className="v48-goal-current">{running ? '⏳ ' : ''}{job.current || ''}</div>
               <ul>
                 {(job.steps || []).map((s, i) => (
