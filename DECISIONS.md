@@ -696,3 +696,9 @@ dossier.stageDurations 里有现成的 spanText，但那是**开始到结束的�
 两轮晨报可直接对照 block / warn / 拒答通过数。基线开关在 systemd 单元的环境变量（夜跑打的是活着的服务，不是脚本进程），
 关的那一轮用 drop-in 覆盖 `YUKE_PLATFORM_BASELINE=off` 重启，跑完删掉恢复默认。
 判据：两轮 block/warn 数差异在 ±1 内视为无影响，保持默认开；关那一轮明显更好则回头改基线文本（走五步实验），不是直接关掉。
+
+## 2026-09-06 · 线上事故：夜跑脚本被改出语法错误，本机门禁全绿照样上线
+
+改 nightly-report.js 第 76 行时把模板字符串结尾的反引号留在中间，`node` 一加载就 SyntaxError；部署门禁只跑 web + render，
+没有任何检查碰 `scripts/deploy/*.js`——**改了什么就要有门禁盖到什么，盖不到的地方就是下一次事故的地方。**
+修法：行重写 + canvas 新增"scripts/deploy/*.js 逐个 node --check"。三条命令里第三条的恢复段已执行（rm drop-in + restart），服务回到基线开。
