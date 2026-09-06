@@ -144,14 +144,39 @@ async function runEval(req, cookie) {
   });
 
   if (goOn) goOn = await step('C1-d 讲稿草稿→正式稿+确认', async () => {
-    const d = await ipc('v2:lessonGenerateDraft', { notebookId: nb.id, lessonNumber: 1 });
+    // 2026-09-06 考卷自身缺陷（C1-c 修好后首次跑到这里才暴露）：原写法只传 lessonNumber，
+    //   而真实调用形状是 lessonMeta（含学时）→ 草稿 → 正式稿(priorDraft) → lessonSave → lessonConfirm(lessonId)。
+    //   与前端 LectureStage.generateOneLecture / 服务端 autopath 讲稿步同一形状，不再发明第三种。
+    const sd2 = await ipc('v2:getScheduleData', nb.id);
+    const row = ((sd2.data && sd2.data.schedule && sd2.data.schedule.schedule) || []).find((r) => Number(r.session) === 1) || {};
+    const lessonMeta = {
+      lessonNumber: 1,
+      topic: String(row.content || row.chapterTitle || '').slice(0, 60) || '第一节课',
+      chapter: String(row.chapterDisplay || row.chapter || ''),
+      theoryHours: 1, practiceHours: 1,
+      weekRange: `第 ${Number(row.week) || 1} 周`,
+    };
+    const d = await ipc('v2:lessonGenerateDraft', { notebookId: nb.id, lessonMeta, referenceMaterials: [] });
     if (!d.success) return { ok: false, err: 'draft: ' + d.error };
-    const f = await ipc('v2:lessonGenerateFormal', { notebookId: nb.id, lessonNumber: 1 });
+    const draftScript = String((d.data && d.data.draftScript) || '');
+    if (draftScript.length < 200) return { ok: false, err: `draft: 草稿过短（${draftScript.length} 字）` };
+    const f = await ipc('v2:lessonGenerateFormal', { notebookId: nb.id, lessonMeta, priorDraft: draftScript, referenceMaterials: [] });
     if (!f.success) return { ok: false, err: 'formal: ' + f.error };
-    const c = await ipc('v2:confirmLectureStage', { notebookId: nb.id, lessonNumber: 1 });
+    const finalScript = String((f.data && f.data.finalScript) || '');
+    if (!finalScript) return { ok: false, err: 'formal: 正式稿为空' };
+    const qm = (f.data && f.data.qualityMeta) || null;
+    const sv = await ipc('v2:lessonSave', {
+      notebookId: nb.id, lessonMeta,
+      content: { draftScript, finalScript, drafts: { a: draftScript, b: '', c: '' }, selectedDraft: 'a', referenceMaterials: [], qualityMeta: qm },
+    });
+    if (!sv.success) return { ok: false, err: 'save: ' + sv.error };
+    // 第③批审核闸：未经审核的稿子确认要知情——考卷带知情标志，但把"跳过"写进晨报，不装绿
+    const skipped = Boolean(qm && qm.reviewSkipped === true);
+    const c = await ipc('v2:lessonConfirm', { notebookId: nb.id, lessonId: sv.data && sv.data.lessonId, acknowledgeSkippedReview: true });
     if (!c.success) return { ok: false, err: 'confirm: ' + c.error };
     const rv = await review('lecture');
-    return { ok: true, note: `L2 block ${rv.b} warn ${rv.w}${rv.codes ? ' [' + rv.codes + ']' : ''}` };
+    const skipNote = skipped ? ` · ⚠ AI 审核跳过（${(qm && qm.reviewSkipReason) || '原因未记录'}），考卷带知情标志确认` : ` · 审核分 ${(qm && qm.reviewScore) != null ? qm.reviewScore : '-'}`;
+    return { ok: true, note: `L2 block ${rv.b} warn ${rv.w}${rv.codes ? ' [' + rv.codes + ']' : ''}${skipNote}` };
   });
 
   if (goOn) await step('C1-e 测验生成+保存', async () => {
