@@ -51,10 +51,10 @@ const API_DOC_DESKTOP = [
 ];
 
 const API_DOC_WEB = [
-  ['试用期：什么都不用配', '您的邀请码自带平台 AI 额度（默认 ¥100），登录即可直接生成，系统自动计费。右上角「API 配置」试用期无需填写。'],
+  ['试用期：什么都不用配', '您的邀请码自带平台 AI 额度（默认 ¥100），登录即可直接生成，系统自动计费。右上角「设置」试用期无需填写。'],
   ['额度用到哪了？', '每次 AI 生成的花费实时入账。额度用尽时系统会明确提示，不会静默失败。'],
-  ['额度用完后怎么继续', '在「API 配置」里填入您自己的火山方舟（豆包 Ark）API Key 与文本 Endpoint 即可继续使用——用自己 Key 的调用不占试用额度、不限量。申请入口：火山引擎控制台 → 方舟。'],
-  ['声音复刻（可选）', '讲稿真声朗读需要在「API 配置」填声音复刻 x-api-key 与音色 ID（S_ 开头）；不填则用系统音色。'],
+  ['额度用完后怎么继续', '在右上角「设置」里填入您自己的火山方舟（豆包 Ark）API Key 与文本 Endpoint 即可继续使用——用自己 Key 的调用不占试用额度、不限量。申请入口：火山引擎控制台 → 方舟。'],
+  ['声音复刻（可选）', '讲稿真声朗读需要在右上角「设置」填声音复刻 x-api-key 与音色 ID（S_ 开头）；不填则用系统音色。'],
 ];
 
 const FAQ_SHARED = [
@@ -64,7 +64,7 @@ const FAQ_SHARED = [
 ];
 
 const FAQ_DESKTOP = [
-  ['打不开 / 白屏怎么办？', '先确认右上「API 配置」已填好 Key 和文本 Endpoint。仍白屏时按 F12 打开开发者控制台（Console），把红色报错截图发我们排查。'],
+  ['打不开 / 白屏怎么办？', '先确认右上角「设置」已填好 Key 和文本 Endpoint。仍白屏时按 F12 打开开发者控制台（Console），把红色报错截图发我们排查。'],
   ...FAQ_SHARED,
   ['数据存在哪？换电脑怎么办？', '课程数据存本机 JSON 文件，产出物导出到你选的工作区目录。换机时把工作区目录一起拷走即可。'],
 ];
@@ -132,7 +132,7 @@ export default function HelpPanel({ onClose }) {
                 <h4 className="yk-help-h">3 步开始用驭课</h4>
                 <ol className="yk-help-steps">
                   <li><strong>装好 + 打开</strong>：双击桌面「驭课 Agent」图标启动。</li>
-                  <li><strong>配 API</strong>：点右上「API 配置」，至少填 <em>API Key</em> 和 <em>文本类 Endpoint</em>，保存。（详见左侧「API 配置指南」）</li>
+                  <li><strong>配 API</strong>：点右上角「设置」，至少填 <em>API Key</em> 和 <em>文本类 Endpoint</em>，保存。（详见左侧「API 配置指南」）</li>
                   <li><strong>新建课程走各阶段</strong>：点「新建课程」，先到「⓪ 备课空间」上传素材，然后按 ①→⑧ 逐阶段生成、确认、导出。</li>
                 </ol>
                 <div className="yk-help-tip">💡 每个阶段确认后才解锁下一步；随时可点左上「← 返回」回到课程首页。</div>

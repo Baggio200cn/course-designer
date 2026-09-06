@@ -1453,13 +1453,15 @@ test('功能4 · 三角色映射（会议 2026-05-31 调整：1→刘 / 2·3·4�
   assert(/report:[\s\S]{0,80}liuAvatar/.test(src), 'report 未映射到刘老师');
 });
 
-test('功能4 · V2App 阶段卡挂头像按钮 + 弹 StageAssistant', () => {
+test('功能4 · 环节头挂头像按钮 + 弹 StageAssistant（v4.8 起头像在 StageHeader，不在九宫格）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'V2App.jsx'), 'utf8');
-  assert(/v2-stage-assistant-btn/.test(src), '阶段卡未加头像按钮');
-  assert(/setAssistantStage\(card\.key\)/.test(src), '点头像未触发 setAssistantStage');
+  const head = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'shell', 'StageHeader.jsx'), 'utf8');
+  // v4.8 三栏归位（F101）：九宫格退役，头像搬到环节头 StageHeader；点击回调仍是 V2App 的 setAssistantStage
+  assert(/v48-shead-avatar/.test(head) && /onClick=\{onAssistant\}/.test(head), '环节头未挂头像按钮');
+  assert(/onAssistant=\{\(\) => setAssistantStage\(currentStage\)\}/.test(src), '点头像未触发 setAssistantStage');
   assert(/<StageAssistant\s+stage=\{assistantStage\}/.test(src), '未渲染 StageAssistant 弹窗');
-  // 点头像必须 stopPropagation（不触发切换阶段）
-  assert(/e\.stopPropagation\(\);\s*setAssistantStage/.test(src), '点头像未 stopPropagation（会误触发切换阶段）');
+  // 头像不再嵌在可点击的阶段卡里，不存在误触切阶段的问题；但它不能是 rail 里的元素（那里点了会切阶段）
+  assert(!/v48-shead-avatar/.test(fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'shell', 'StageRail.jsx'), 'utf8')), '头像不应放进左栏阶段轨（点了会切阶段）');
 });
 
 // ── 【28】v4.3.3 老师反馈·功能5 讲稿朗读（周老师 + 语速）─────────────────────

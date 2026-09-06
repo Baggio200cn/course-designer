@@ -534,7 +534,7 @@ export default function ScheduleStage({
           </>
         ) : (
           <div className="v2-panel">
-            <p className="v2-hint">尚未生成。点上方"生成进度表"开始（需先在右上角"API 配置"里填好 Ark API Key）。</p>
+            <p className="v2-hint">尚未生成。点上方"生成进度表"开始（需先在右上角「设置」里填好 Ark API Key）。</p>
             {/* D5 修复（2026-07-13 v4.5.0 版本测试）：老师手里已有现成进度表 JSON 时，
                 不必先花 token 生成一份再覆盖——空态直接提供粘贴导入（走既有宽容解析+学时守恒校验保存链） */}
             <details style={{ marginTop: 10 }}>

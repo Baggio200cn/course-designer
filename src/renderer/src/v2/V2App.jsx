@@ -19,6 +19,12 @@ import ScheduleStage from './ScheduleStage';
 import DesignStage from './DesignStage';
 import MicroVideoStage from './MicroVideoStage';
 import ReportStage from './ReportStage';
+// v4.8 三栏归位（2026-09-06 学校端反馈 4）：外壳五件从本文件抽出，只搬不改逻辑，不新增 IPC
+import WorkspaceTopbar from './shell/WorkspaceTopbar';
+import StageRail from './shell/StageRail';
+import StageHeader from './shell/StageHeader';
+import StageFooterBar from './shell/StageFooterBar';
+import ContextDrawer from './shell/ContextDrawer';
 // v4.3.3 八阶段：在线测验 + 课后作业
 import QuizStage from './QuizStage';
 import HomeworkStage from './HomeworkStage';
@@ -1366,6 +1372,9 @@ export default function V2App() {
   const [showApi, setShowApi] = useState(false);
   const [showWorkbench, setShowWorkbench] = useState(false);  // A3：教师日志显示开关
   const [showHelp, setShowHelp] = useState(false);            // v4.5.1：app 内帮助中心
+  // v4.8：专家模式 = 展开右栏抽屉（课程信息/素材池/课程库/耗时）。新手默认收起，选择记住。
+  const [expertMode, setExpertMode] = useState(() => readLocalStorage('yk:expertMode') === '1');
+  const toggleExpertMode = () => setExpertMode((v) => { const n = !v; writeLocalStorage('yk:expertMode', n ? '1' : ''); return n; });
   // v4.3.3 Codex Round 4 #1：单一来源契约（IPC 拉 contracts.js 内容）
   const [stageContracts, setStageContracts] = useState(null);
   const [apiForm, setApiForm] = useState(API_FORM);
@@ -1556,6 +1565,23 @@ export default function V2App() {
     }))
   ), [currentStage, unlockedStages, stageRuntimeMeta, stageArtifacts, workflowState?.reportBlockers]);
   const currentStageCard = stageCards.find((item) => item.key === currentStage) || stageCards[0];
+  // v4.8 三栏归位：每环节「已确认/总数」——左栏、环节头四段式、底部栏三处共用同一份数（不各算各的）
+  const stageCounts = useMemo(() => {
+    const perLesson = { design: true, ppt: true, lecture: true, quiz: true, homework: true, video: true };
+    const out = {};
+    STAGE_KEYS_V4.forEach((k) => {
+      const types = STAGE_PRIMARY_ARTIFACTS[k] || [];
+      const list = arr(stageArtifacts[k]).filter((a) => a && types.includes(a.type) && a.status !== 'deleted');
+      out[k] = { total: list.length, confirmed: list.filter(artifactIsConfirmed).length, perLesson: Boolean(perLesson[k]) };
+    });
+    return out;
+  }, [stageArtifacts, STAGE_KEYS_V4]);
+  // v4.8：底部栏「进入下一环节」——语义与原右下角浮标完全一致（存量解锁集 ∩ 实时集，F16）
+  const v48NextStage = useMemo(() => {
+    const i = STAGE_KEYS_V4.indexOf(currentStage);
+    const liveSet = arr(workflowState?.liveUnlockedStages);
+    return STAGE_KEYS_V4.slice(i + 1).find((s) => unlockedStages.includes(s) && (!liveSet.length || liveSet.includes(s))) || '';
+  }, [currentStage, unlockedStages, workflowState?.liveUnlockedStages, STAGE_KEYS_V4]);
 
   const frameworkJson = useMemo(() => buildFrameworkFromEditor(editorData, selectedNotebook), [editorData, selectedNotebook]);
   const frameworkPreview = useMemo(
@@ -4489,6 +4515,8 @@ export default function V2App() {
     setShowCreate(false);
     setCreateForm(NOTEBOOK_FORM);
     const newId = Number(response.data?.id);
+    // v4.8 真点门禁抓到的存量缺陷：新课没有进 notebooks 列表，回首页看不到刚建的卡片（要刷新才出现）
+    if (response.data && Number.isFinite(newId)) setNotebooks((prev) => (prev.some((x) => x.id === newId) ? prev : [response.data, ...prev]));
     if (Number.isFinite(newId) && newId > 0) {
       // 先把阶段落库再加载上下文——顺序反了会有竞态：loadNotebookContext 里的
       //   workflow:getState 读到建课默认的 schedule，晚于 setStage 返回就把 material 盖掉
@@ -4505,6 +4533,10 @@ export default function V2App() {
 
   // F100：首页卡片可删课程（此前 IPC notebook:delete 一直存在，只是没有任何入口）。
   //   只删记录（课程 + 各环节产物记录 + 工作流状态），课程库里已导出的成品文件不动——误删可从课程库找回。
+  // v4.8：回首页时刷新卡片列表（进行到 / 学时 等随最新状态），不走 loadNotebookList——它会自动选中第一门课
+  const refreshNotebookCards = async () => {
+    try { const r = await api.getAllNotebooks(); if (r?.success) setNotebooks(arr(r.data)); } catch (_) { /* 保留现有列表 */ }
+  };
   const deleteNotebookAction = async (item) => {
     if (!item) return;
     const ok = window.confirm(`确定删除课程「${item.name}」？\n\n只删除这门课在驭课里的记录（含各环节产物记录）；\n课程库里已导出的成品文件不会删除。`);
@@ -4530,6 +4562,31 @@ export default function V2App() {
     ]);
     setShowApi(false);
     setAssistantStatus('API 配置已保存。');
+  };
+
+  // v4.8：课程库 zip 下载——原内联在左栏「素材与工作区」按钮里（F29 体量预告），原样搬成函数供右栏抽屉调用
+  const downloadCourseZip = async () => {
+    const nb = notebooks.find((x) => x.id === selectedNotebookId);
+    const rel = 'documents/驭课课程/' + String(nb?.name || '').trim();
+    if (!nb?.name) { window.alert('未找到课程名'); return; }
+    let tip = '';
+    try {
+      const r = await fetch(window.__YUKE_WEB__.base + '/api/export/zip-info?rel=' + encodeURIComponent(rel), { credentials: 'include' });
+      const j = await r.json();
+      if (r.ok && j.bytes >= 0) {
+        const mb = j.bytes / 1048576;
+        const minLo = Math.max(1, Math.round(mb / 60));
+        const minHi = Math.max(minLo + 1, Math.round(mb / 18));
+        tip = `课程库共 ${j.files} 个文件、约 ${mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : Math.ceil(mb) + ' MB'}。\n预计下载 ${minLo}-${minHi} 分钟（取决于网络）。\n\n开始下载？`;
+      } else if (r.status === 404) { window.alert('课程库还是空的——先在各环节点「全部导出」把成品写入课程库。'); return; }
+    } catch (_) { tip = '开始下载课程库 zip？（体量预告获取失败，下载仍可进行）'; }
+    if (!window.confirm(tip || '开始下载课程库 zip？')) return;
+    try { window.open(window.__YUKE_WEB__.base + '/api/export/zip?rel=' + encodeURIComponent(rel) + '&name=' + encodeURIComponent(nb.name + '-课程库'), '_blank', 'noopener'); } catch (_) { /* ignore */ }
+  };
+  // v4.8：打开素材——F27：Web 端 shell.openPath 是服务器空操作，走 /files inline 预览
+  const openResourceItem = (item) => {
+    if (window.__YUKE_WEB__) { try { window.open(window.__YUKE_WEB__.base + '/files?p=' + encodeURIComponent(item.storagePath), '_blank', 'noopener'); } catch (_) { /* ignore */ } return; }
+    api.openResource(item.storagePath);
   };
 
   const importResources = async () => {
@@ -4593,146 +4650,35 @@ export default function V2App() {
       {showSplash && <Splash onDone={() => setShowSplash(false)} />}
       {/* v4.5.0：首页有自己的顶栏（yk-home-top），仅工作区显示 shell 顶栏——修 v4.4.0 双顶栏 */}
       {selectedNotebookId && (
-      <header className="v2-topbar">
-        <div className="v2-brand">
-          {/* v4.5.0 统一返回：二级页面（工作区）左上角「← 返回」回到课程首页 */}
-          <button className="yk-back" onClick={() => { if (!guardLeaveBatch()) return; setSelectedNotebookId(null); }} title="返回我的课程首页">← 我的课程</button>
-          <YkLogo size={30} />
-          <h1>驭课 <span className="v2-title-agent">Agent</span> <span className="v2-title-version">{YK_APP_VER}</span> <span className="yk-build-stamp" title="本次构建时间——用于确认你打开的是不是最新代码">构建 {YK_BUILD}</span></h1>
-        </div>
-        <div className="v2-topbar-actions">
-          <button className="v2-btn v2-btn-secondary" onClick={() => setShowHelp(true)} title="使用指南 / API 配置指南 / 常见问题">❓ 帮助</button>
-          <button className="v2-btn v2-btn-secondary" onClick={() => setShowWorkbench(true)} title="跨课程统计：你已开发的所有课程进度概览 + 经验沉淀">📊 教师日志</button>
-          <button className="v2-btn v2-btn-secondary" onClick={() => { loadApiForm(); setShowApi(true); }} title="配置 AI 模型 API Key（豆包 / Ark）">API 配置</button>
-          <button className="v2-btn v2-btn-primary" onClick={() => setShowCreate(true)}>新建课程</button>
-        </div>
-      </header>
+      <WorkspaceTopbar
+        logo={<YkLogo size={30} />}
+        appVer={YK_APP_VER}
+        build={YK_BUILD}
+        notebook={selectedNotebook}
+        onBack={() => { if (!guardLeaveBatch()) return; setSelectedNotebookId(null); refreshNotebookCards(); }}
+        onHelp={() => setShowHelp(true)}
+        onSettings={() => { loadApiForm(); setShowApi(true); }}
+        drawerOpen={expertMode}
+        onToggleDrawer={toggleExpertMode}
+      />
       )}
 
       {!selectedNotebookId ? (
         <HomeView notebooks={notebooks} onSelect={setSelectedNotebookId} onDelete={deleteNotebookAction} onCreateClick={() => setShowCreate(true)} onApiClick={() => { loadApiForm(); setShowApi(true); }} onHelpClick={() => setShowHelp(true)} />
       ) : (
-        <div className="v2-layout">
-          {/* 2026-08-08 老师反馈：「按已确认后要上翻到下一模块再点进去，操作不方便，
-              其他模块之间的衔接也存在这样的问题」——右下角常驻"下一阶段"快捷键，
-              只要下一阶段已解锁就显示，点一下直达，任何页面位置都不用翻。 */}
-          {(() => {
-            // 2026-08-25 F11 老师反馈：批量还在跑、未全部确认，右下角就弹「下一阶段」——
-            // 解锁判定没错（≥1 节已确认即真解锁），但生成进行中弹出=干扰抢跑。
-            // 生成/批量期间（busyKey 非空）压制浮标，跑完自然恢复。
-            if (busyKey || panelBatchRunning) return null;
-            const i = STAGE_KEYS_V4.indexOf(currentStage);
-            // 2026-08-25 F16：存量解锁集只增不减，AI 修复打回确认后 setStage 实时校验会拒——
-            //   浮标必须同时命中实时集（liveUnlockedStages），否则"说已解锁、点了报错"自相矛盾
-            const liveSet = arr(workflowState?.liveUnlockedStages);
-            const next = STAGE_KEYS_V4.slice(i + 1).find((s) => unlockedStages.includes(s)
-              && (!liveSet.length || liveSet.includes(s)));
-            if (!next) return null;
-            return (
-              <button
-                className="v2-btn v2-btn-primary"
-                onClick={() => selectStage(next)}
-                style={{ position: 'fixed', right: 24, bottom: 24, zIndex: 900, boxShadow: '0 4px 14px rgba(15,23,42,.3)' }}
-                title="下一阶段已解锁，点击直达（不用往上翻找模块）"
-              >
-                下一阶段：{STAGES.find((x) => x.key === next)?.title || next} →
-              </button>
-            );
-          })()}
-          <aside className="v2-sidebar">
-            <section className="v2-sidebar-section">
-              <div className="v2-panel-head">
-                <h3>笔记本</h3>
-                <span className="v2-hint">{`${notebooks.length} 个`}</span>
-              </div>
-              <div className="v2-notebook-list">
-                {notebooks.map((item) => (
-                  <button key={item.id} className={`v2-notebook-card ${item.id === selectedNotebookId ? 'active' : ''}`} onClick={() => { if (item.id !== selectedNotebookId && !guardLeaveBatch()) return; setSelectedNotebookId(item.id); }}>
-                    <strong>{item.name}</strong>
-                    <span>{`${item.totalHours || 0} 学时 · ${item.grade || '-'}`}</span>
-                  </button>
-                ))}
-              </div>
-            </section>
-
-            <section className="v2-sidebar-section">
-              <h3>阶段导航</h3>
-              <div className="v2-stage-nav">
-                {stageCards.map((item, index) => {
-                  const locked = !unlockedStages.includes(item.key);
-                  return (
-                    <button
-                      key={item.key}
-                      className={`v2-stage-item ${currentStage === item.key ? 'active' : ''} ${locked ? 'locked' : ''}`}
-                      onClick={() => selectStage(item.key)}
-                      disabled={locked}
-                    >
-                      <div className="v2-stage-item-top">
-                        <span className="v2-stage-index">{String(index + 1).padStart(2, '0')}</span>
-                        <span className={`v2-status-pill tone-${item.state.tone}`}>{item.state.label}</span>
-                      </div>
-                      <strong>{item.title}</strong>
-                      <span>{item.hint}</span>
-                      <small>{item.state.detail}</small>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-
-            <section className="v2-sidebar-section">
-              <div className="v2-panel-head">
-                <h3>素材与工作区</h3>
-                <div className="v2-inline-actions">
-                  <button className="v2-btn v2-btn-xs" onClick={importResources}>导入</button>
-                  {window.__YUKE_WEB__ ? (
-                    <button className="v2-btn v2-btn-xs"
-                      title="把课程库（各环节「全部导出」的成品文件夹）整包打成 zip 下载到本机"
-                      onClick={async () => {
-                        const nb = notebooks.find((x) => x.id === selectedNotebookId);
-                        const rel = 'documents/驭课课程/' + String(nb?.name || '').trim();
-                        if (!nb?.name) { window.alert('未找到课程名'); return; }
-                        // 2026-08-26 F29：下载前预告体量与预计耗时（服务器出网带宽有限，给保守估算）
-                        let tip = '';
-                        try {
-                          const r = await fetch(window.__YUKE_WEB__.base + '/api/export/zip-info?rel=' + encodeURIComponent(rel), { credentials: 'include' });
-                          const j = await r.json();
-                          if (r.ok && j.bytes >= 0) {
-                            const mb = j.bytes / 1048576;
-                            const minLo = Math.max(1, Math.round(mb / 60));   // 按 ~1MB/s
-                            const minHi = Math.max(minLo + 1, Math.round(mb / 18)); // 按 ~300KB/s
-                            tip = `课程库共 ${j.files} 个文件、约 ${mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : Math.ceil(mb) + ' MB'}。\n预计下载 ${minLo}-${minHi} 分钟（取决于你的网速；下载在浏览器后台进行，可继续其他操作）。\n\n开始下载？`;
-                          } else if (r.status === 404) { window.alert('课程库还是空的——先在各环节点「全部导出」把成品写入课程库。'); return; }
-                        } catch (_) { tip = '开始下载课程库 zip？（体量预告获取失败，下载仍可进行）'; }
-                        if (!window.confirm(tip || '开始下载课程库 zip？')) return;
-                        try { window.open(window.__YUKE_WEB__.base + '/api/export/zip?rel=' + encodeURIComponent(rel) + '&name=' + encodeURIComponent(nb.name + '-课程库'), '_blank', 'noopener'); } catch (_) { /* ignore */ }
-                      }}>📦 下载课程库</button>
-                  ) : (
-                    <button className="v2-btn v2-btn-xs" onClick={() => api.openNotebookWorkspaceRoot(selectedNotebookId)}>打开工作区</button>
-                  )}
-                </div>
-              </div>
-              <p className="v2-workspace-path">{workspace?.rootPath || selectedNotebook?.workspacePath || '未初始化工作区'}</p>
-              <div className="v2-resource-list">
-                {resources.length ? resources.map((item) => (
-                  <div key={item.id} className="v2-resource-item">
-                    <strong>{item.title || item.fileName || '未命名素材'}</strong>
-                    <span>{dt(item.updatedAt || item.createdAt)}</span>
-                    <div className="v2-inline-actions">
-                      <button className="v2-btn v2-btn-xs" onClick={() => {
-                        // F27：Web 端 shell.openPath 是服务器空操作——/files inline 预览（docx 类浏览器自动下载）
-                        if (window.__YUKE_WEB__) { try { window.open(window.__YUKE_WEB__.base + '/files?p=' + encodeURIComponent(item.storagePath), '_blank', 'noopener'); } catch (_) { /* ignore */ } return; }
-                        api.openResource(item.storagePath);
-                      }}>打开</button>
-                      <button className="v2-btn v2-btn-xs" onClick={() => deleteResource(item.id)}>删除</button>
-                    </div>
-                  </div>
-                )) : <p className="v2-hint">当前还没有素材。</p>}
-              </div>
-            </section>
-          </aside>
-
-          <main className="v2-main">
+        <div className={`v2-layout v48-layout${expertMode ? ' v48-drawer-open' : ''}`}>
+          {/* v4.8 三栏归位：左栏只剩一条阶段轨（原「笔记本列表 / 阶段导航 / 素材与工作区」三段与右下角浮标全部退役） */}
+          <StageRail
+            stageCards={stageCards}
+            currentStage={currentStage}
+            counts={stageCounts}
+            busyKey={busyKey}
+            reportBlockersCount={arr(workflowState?.reportBlockers).length}
+            onSelect={selectStage}
+            expertMode={expertMode}
+            onToggleExpert={toggleExpertMode}
+          />
+          <main className="v2-main v48-main">
             {/* 2026-05-16 v4.2.0 Phase A：会话上下文面包屑 —— 全 stage 共享 */}
             {selectedNotebook && (currentStage === 'design' || currentStage === 'lecture' || currentStage === 'ppt' || currentStage === 'video' || currentStage === 'report') ? (
               <SessionBreadcrumb
@@ -4748,136 +4694,25 @@ export default function V2App() {
                 }}
               />
             ) : null}
-            <section className="v2-course-head">
-              {/* ── 课程标题行：图标 + 名称 + Chips + 编辑按钮 ── */}
-              <div className="v2-course-header-bar">
-                <div className="v2-course-icon">
-                  {(selectedNotebook?.name || '课')[0]}
-                </div>
-                <div className="v2-course-header-body">
-                  <h2 className="v2-course-name">{selectedNotebook?.name || '未命名课程'}</h2>
-                  <div className="v2-chip-row">
-                    {selectedNotebook?.courseCode && (
-                      <span className="v2-chip">📋 {selectedNotebook.courseCode}</span>
-                    )}
-                    {selectedNotebook?.totalHours > 0 && (
-                      <span className="v2-chip">⏱ {selectedNotebook.totalHours} 学时</span>
-                    )}
-                    <CourseCostChip notebookId={selectedNotebook?.id} />
-                    {/* F83：加载失败可见化——此前失败只进 console，界面装作"上游还没做" */}
-                    {ctxLoadFails.length ? (
-                      <span
-                        className="v2-chip"
-                        title={`加载失败项：\n${ctxLoadFails.join('\n')}\n\n点击重新加载`}
-                        onClick={() => { setCtxLoadFails([]); loadNotebookContext(selectedNotebookId); }}
-                        style={{ cursor: 'pointer', background: '#FEE2E2', border: '1px solid #FCA5A5', color: '#991B1B', fontWeight: 600 }}
-                      >⚠ {ctxLoadFails.length} 项数据未加载 · 🔄 重新加载</span>
-                    ) : null}
-                    {selectedNotebook?.grade && (
-                      <span className="v2-chip">👥 {selectedNotebook.grade}</span>
-                    )}
-                    {String(selectedNotebook?.softwareTools || '').split(/[,，、\n]+/).filter(Boolean).slice(0, 3).map((t, i) => (
-                      <span key={`sw-${i}`} className="v2-chip v2-chip-tech">🖥 {t.trim()}</span>
-                    ))}
-                    {String(selectedNotebook?.jobTargets || '').split(/[,，、\n]+/).filter(Boolean).slice(0, 2).map((t, i) => (
-                      <span key={`jt-${i}`} className="v2-chip v2-chip-job">💼 {t.trim()}</span>
-                    ))}
-                  </div>
-                  {(selectedNotebook?.workspacePath || workspace?.rootPath) && (
-                    <p className="v2-workspace-path">📁 {selectedNotebook?.workspacePath || workspace?.rootPath}</p>
-                  )}
-                </div>
-                <button className="v2-btn v2-btn-xs" onClick={openEditCtx} title="编辑软件工具、目标岗位等信息">
-                  ✏️ 编辑上下文
-                </button>
-              </div>
-
-              {/* ── 四阶段流程进度条 ── */}
-              <div className="v2-pipeline-wrap">
-                <div className="v2-pipeline-label">课程开发进度</div>
-                <div className="v2-pipeline">
-                  {stageCards.map((card, idx) => {
-                    const tone = card.state?.tone || 'neutral';
-                    const stateKey = card.state?.key || 'locked';
-                    const isLocked = stateKey === 'locked';
-                    // 当前阶段且有正在运行的生成任务时，显示"生成中"状态
-                    const isGenerating = busy && currentStage === card.key && busyKey.startsWith(card.key);
-                    return (
-                      <div
-                        key={card.key}
-                        className={`v2-pipeline-step v2-step-tone-${tone}${currentStage === card.key ? ' v2-step-current' : ''}${isLocked ? ' v2-step-locked' : ''}${isGenerating ? ' v2-step-generating' : ''}`}
-                        onClick={() => !isLocked && selectStage(card.key)}
-                        role={isLocked ? undefined : 'button'}
-                      >
-                        <div className="v2-step-header">
-                          <div className={`v2-step-num v2-step-num-${tone}`}>
-                            {isGenerating ? '⏳' : stateKey === 'completed' ? '✓' : `0${idx + 1}`}
-                          </div>
-                          <span className="v2-step-name">{card.title}</span>
-                          {/* v4.3.3 功能4（老师反馈）：阶段卡老师卡通头像，点击弹该阶段功能介绍助手 */}
-                          {stageAssistantAvatar(card.key) ? (
-                            <img
-                              src={stageAssistantAvatar(card.key)}
-                              className="v2-stage-assistant-btn"
-                              alt={stageAssistantTeacher(card.key)}
-                              title={`${stageAssistantTeacher(card.key)}·点我看本阶段功能介绍`}
-                              draggable={false}
-                              onClick={(e) => { e.stopPropagation(); setAssistantStage(card.key); }}
-                            />
-                          ) : null}
-                          {isGenerating
-                            ? <span className="v2-step-badge v2-badge-generating">AI 生成中…</span>
-                            : <span className={`v2-step-badge v2-badge-tone-${tone}`}>{card.state?.label || '未解锁'}</span>
-                          }
-                        </div>
-                        <div className="v2-step-desc">
-                          {isGenerating ? '正在调用 AI 生成，请稍候…' : (card.state?.detail || card.hint)}
-                        </div>
-                        {/* D9.3（2026-05-18）：质检卡住时显示「⚙ 强制解锁下游」按钮
-                            条件：非 locked 且 ≤ video（report 没下游）且不是 completed-already-unlocked 的最末状态 */}
-                        {!isLocked && card.key !== 'report' && card.key !== 'schedule'
-                          && (stateKey === 'review_needed' || stateKey === 'completed' || stateKey === 'available') ? (
-                          <div style={{ marginTop: 6, display: 'flex', justifyContent: 'flex-end' }}>
-                            <button
-                              onClick={(e) => { e.stopPropagation(); handleForceUnlockNext(card.key); }}
-                              title="跳过质量门槛，强制让下游 stage 可点（适合质检误报或老师已确认通过的情况）"
-                              style={{
-                                fontSize: 10, padding: '2px 8px',
-                                background: 'transparent',
-                                border: '1px dashed #94a3b8',
-                                color: '#64748b',
-                                borderRadius: 3,
-                                cursor: 'pointer',
-                              }}
-                            >⚙ 强制解锁下游</button>
-                          </div>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* ── 阻塞行动卡（仅当前阶段有阻断时显示） ── */}
-              {currentStageCard?.state?.key === 'blocked' && (
-                <div className="v2-block-alert">
-                  <div className="v2-block-alert-icon">⚠️</div>
-                  <div className="v2-block-alert-body">
-                    <div className="v2-block-alert-title">当前阻塞：{currentStageCard.state.detail}</div>
-                    <div className="v2-block-alert-desc">
-                      请修复上方错误后继续，或使用 Agent 自动重新生成。
-                    </div>
-                    {ENABLE_AGENT_UI && (
-                      <div className="v2-block-alert-actions">
-                        <button className="v2-btn-agent-danger" onClick={handleAgentRun} disabled={agentBusy || busy}>
-                          {agentBusy ? '⏳ 运行中…' : '🤖 Agent 一键生成'}
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </section>
+            {/* v4.8 三栏归位：环节头取代原「课程标题块 + 服务器路径 + 九宫格」——中栏从第一像素起就是当前环节 */}
+            <StageHeader
+              index={STAGE_KEYS_V4.indexOf(currentStage)}
+              card={currentStageCard}
+              counts={stageCounts[currentStage]}
+              generating={busy && String(busyKey).startsWith(currentStage)}
+              avatarSrc={stageAssistantAvatar(currentStage)}
+              avatarName={stageAssistantTeacher(currentStage)}
+              onAssistant={() => setAssistantStage(currentStage)}
+              showForceUnlock={(() => {
+                // D9.3 原条件原样：非 locked 且 ≤ video 且状态 review_needed/completed/available
+                const k = currentStageCard?.state?.key;
+                return k !== 'locked' && currentStage !== 'report' && currentStage !== 'schedule' && currentStage !== 'material'
+                  && (k === 'review_needed' || k === 'completed' || k === 'available');
+              })()}
+              onForceUnlock={() => handleForceUnlockNext(currentStage)}
+              loadFails={ctxLoadFails}
+              onReloadCtx={() => { setCtxLoadFails([]); loadNotebookContext(selectedNotebookId); }}
+            />
 
             {/* 2026-08-10 老师拍板「页面很乱，这个质量面板有存在的必要吗」：
                 独立质量检查面板删除（原 C7 面板 + ENABLE_AGENT_UI=false 的死代码 Agent 双栏一并下线）——
@@ -5131,7 +4966,32 @@ export default function V2App() {
                 courseName={selectedNotebook?.name}
               />
             ) : null}
+            <StageFooterBar
+              stageKey={currentStage}
+              counts={stageCounts[currentStage]}
+              nextTitle={STAGE_TITLE_MAP[v48NextStage || STAGE_KEYS_V4[STAGE_KEYS_V4.indexOf(currentStage) + 1]] || ''}
+              canGoNext={Boolean(v48NextStage)}
+              busy={Boolean(busyKey) || panelBatchRunning}
+              onNext={() => { if (v48NextStage) selectStage(v48NextStage); }}
+            />
           </main>
+          <ContextDrawer
+            open={expertMode}
+            notebook={selectedNotebook}
+            costChip={<CourseCostChip notebookId={selectedNotebook?.id} />}
+            onEditCtx={openEditCtx}
+            resources={resources}
+            onImport={importResources}
+            onOpenResource={openResourceItem}
+            onDeleteResource={deleteResource}
+            isWeb={Boolean(window.__YUKE_WEB__)}
+            onDownloadZip={downloadCourseZip}
+            onOpenWorkspace={() => api.openNotebookWorkspaceRoot(selectedNotebookId)}
+            onWorkbench={() => setShowWorkbench(true)}
+            stageDurations={workflowState?.stageDurations}
+            stageTitles={STAGE_TITLE_MAP}
+            dt={dt}
+          />
         </div>
       )}
 
@@ -5485,7 +5345,7 @@ export default function V2App() {
             <div className="v2-panel-head">
               <div className="yk-head-left">
                 <button className="yk-back" onClick={() => setShowApi(false)}>← 返回</button>
-                <h3>API 配置</h3>
+                <h3>设置 · AI 模型 API</h3>
               </div>
             </div>
             <div className="v2-status-box">

@@ -1,6 +1,6 @@
 # 验证矩阵（自动生成，勿手改）
 
-> 生成：2026-09-04 · 由 `scripts/gen-knowledge-maps.js` 扫描 `package.json` 与 `scripts/` 产出。
+> 生成：2026-09-06 · 由 `scripts/gen-knowledge-maps.js` 扫描 `package.json` 与 `scripts/` 产出。
 > 原则：**修了什么 → 必须跑什么**。不确定就把改动范围告诉用户，让用户决定。门禁只加不删（H4）。
 
 ## 改了什么 → 跑什么
@@ -19,7 +19,7 @@
 | scripts/deploy/* | `ssh 到服务器跑 deploy.sh 看 healthz` | 部署脚本本身没有单测，只能真跑 |
 | CLAUDE.md / .claude/*.md | `npm run verify:docs` | 入口页 ≤200 行 / DECISIONS 入口 <700 行 / 地图无漂移 |
 
-## `npm run verify:gate` 的组成（11 步，全绿才允许部署重启）
+## `npm run verify:gate` 的组成（12 步，全绿才允许部署重启）
 
 1. `node scripts/verify-contracts-v8.js`
 2. `node scripts/verify-workflow-integration-v8.js`
@@ -32,8 +32,9 @@
 9. `node scripts/verify-workspace-canvas-v1.js`
 10. `node scripts/verify-web-server.js`
 11. `node scripts/verify-render-shim.js`
+12. `node scripts/verify-ui-shell-v48.js`
 
-## package.json 里全部 verify 命令（16 个）
+## package.json 里全部 verify 命令（17 个）
 
 | 命令 | 内容 |
 |---|---|
@@ -52,9 +53,10 @@
 | `npm run verify:all` | `node scripts/verify-contracts-v8.js && node scripts/verify-workflow-integration-v8.js && node scripts/verify-m…` |
 | `npm run verify:release` | `node scripts/verify-contracts-v8.js && node scripts/verify-workflow-integration-v8.js && node scripts/verify-m…` |
 | `npm run verify:web` | `node scripts/verify-web-server.js` |
+| `npm run verify:ui-shell` | `node scripts/verify-ui-shell-v48.js` |
 | `npm run verify:render` | `node scripts/verify-render-shim.js` |
 
-## scripts/ 下全部 verify 脚本（45 个）
+## scripts/ 下全部 verify 脚本（46 个）
 
 - `scripts/verify-agent-memory.js`
 - `scripts/verify-artifact-tracker.js`
@@ -94,6 +96,7 @@
 - `scripts/verify-schedule-no-fabrication.js`
 - `scripts/verify-schedule-tolerant-parse.js`
 - `scripts/verify-task-runtime-events.js`
+- `scripts/verify-ui-shell-v48.js`
 - `scripts/verify-user-lock-migration.js`
 - `scripts/verify-web-extractor.js`
 - `scripts/verify-web-server.js`

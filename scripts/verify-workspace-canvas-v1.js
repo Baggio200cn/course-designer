@@ -134,8 +134,10 @@ console.log('B3. 反馈修复：预填新鲜化 / 骨架图可看 / 阶段衔接
     '加载后同步刷新侧栏列表（修"0 学时"陈旧显示）');
   ok(/onContextConfirmed=\{\(\) => \{ try \{ selectStage\('schedule'\)/.test(app2),
     '备课空间「已确认」直接跳到进度表');
-  ok(/下一阶段：\{STAGES\.find/.test(app2) && /position: 'fixed', right: 24, bottom: 24/.test(app2),
-    '右下角常驻"下一阶段"快捷按钮（全阶段通用衔接）');
+  // v4.8 三栏归位（F101）：右下角浮标退役，"下一阶段"改为中栏底部常驻栏 StageFooterBar——意图不变（全阶段通用衔接）
+  ok(/<StageFooterBar[\s\S]*?onNext=\{\(\) => \{ if \(v48NextStage\) selectStage\(v48NextStage\); \}\}/.test(app2)
+    && /进入下一环节：\$\{nextTitle\}/.test(read('src/renderer/src/v2/shell/StageFooterBar.jsx')),
+    '中栏底部常驻"进入下一环节"按钮（全阶段通用衔接；v4.8 由右下角浮标改为底部栏）');
 
   const svgPng = read('src/main/services/svg-png.service.js');
   ok(/renderSvgToPngBuffer/.test(svgPng) && /capturePage/.test(svgPng), 'SVG→PNG 唯一实现存在');
@@ -1660,8 +1662,9 @@ const fakeDb = {
         const va17 = read('src/renderer/src/v2/V2App.jsx');
         ok(va17.includes('const guardLeaveBatch = ') && va17.includes('批量生成还在进行中'),
         'F17②：批量进行中离开有统一知情闸（guardLeaveBatch），不再静默杀批量');
-        ok(va17.split('guardLeaveBatch()').length >= 4,
-        'F17②：三个离开入口（返回我的课程/切换课程卡片/切换阶段）都接了知情闸');
+        // v4.8 三栏归位：旧左栏"切换课程卡片"入口随左栏退役，切课必须先「返回我的课程」（已有闸）→ 剩两个入口
+        ok(va17.split('guardLeaveBatch()').length >= 3 && /onBack=\{\(\) => \{ if \(!guardLeaveBatch\(\)\) return;/.test(va17),
+        'F17②：两个离开入口（返回我的课程/切换阶段）都接了知情闸（v4.8 起侧栏切课入口不存在）');
         ok(va17.includes('▶ 继续') || va17.includes('「继续」'),
         'F17③：确认文案告知已完成节已保存、可续跑——老师有信息做选择而不是二选一赌博');
         // ── F18（2026-08-25 老师「只有3节课有课后作业，这块如何处理」）────────────────
@@ -1726,6 +1729,39 @@ const fakeDb = {
           'F20：微课批量生成不再自动确认——确认只能来自老师（复核面板全部确认/精修区确认本节）');
           ok(va20.includes('自动确认会让批量跑完直接架空老师复核'),
           'F20：撤销原因留档在代码注释（防止后人当作漏写又加回去）');
+        }
+        // ── F101（2026-09-06 学校端反馈 4 · v4.8 第①批「三栏归位」：外壳从 V2App 抽出，只搬不改逻辑）──────
+        {
+          const shellDir = path.join(ROOT, 'src/renderer/src/v2/shell');
+          const shellFiles = ['WorkspaceTopbar.jsx', 'StageRail.jsx', 'StageHeader.jsx', 'StageFooterBar.jsx', 'ContextDrawer.jsx'];
+          ok(shellFiles.every((f) => fs.existsSync(path.join(shellDir, f))), 'F101：外壳五件在 v2/shell/（顶栏 / 左栏阶段轨 / 环节头 / 底部栏 / 右栏抽屉）');
+          const app101 = read('src/renderer/src/v2/V2App.jsx');
+          ok(shellFiles.every((f) => app101.includes(`from './shell/${f.replace('.jsx', '')}'`)), 'F101：V2App 引入全部五个外壳组件');
+          ok(!/className="v2-pipeline/.test(app101) && !/v2-pipeline-wrap/.test(app101), 'F101：九宫格「课程开发进度」从 V2App 退役（双导航合一）');
+          ok(!/<aside className="v2-sidebar">/.test(app101) && !/<h3>阶段导航<\/h3>/.test(app101) && !/<h3>笔记本<\/h3>/.test(app101), 'F101：旧左栏三段（笔记本 / 阶段导航 / 素材与工作区）退役');
+          ok(!/position: 'fixed', right: 24, bottom: 24/.test(app101), 'F101：右下角浮动「下一阶段」按钮退役（改底部常驻操作栏）');
+          ok(!/📁 \{selectedNotebook\?\.workspacePath/.test(app101) && !/className="v2-workspace-path"/.test(app101), 'F101：工作区页面不再渲染服务器路径（F95/F97 同线）');
+          ok(/<StageRail[\s\S]*?onSelect=\{selectStage\}/.test(app101), 'F101：左栏点击仍走原 selectStage（守卫 / 批量确认 / 合同校验一字未动）');
+          ok(/const stageCounts = useMemo/.test(app101) && /const v48NextStage = useMemo/.test(app101), 'F101：已确认/总数 与 下一环节 各只算一次，三处共用');
+          ok(/liveUnlockedStages/.test(app101.split('const v48NextStage')[1].split('}, [')[0]), 'F101：底部栏「下一环节」保留 F16 实时解锁集交集语义');
+          ok(/readLocalStorage\('yk:expertMode'\)/.test(app101), 'F101：专家模式（右栏展开）记住选择');
+          const stripC = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+          const topbarSrc = stripC(read('src/renderer/src/v2/shell/WorkspaceTopbar.jsx'));
+          ok(!/新建课程/.test(topbarSrc) && !/API 配置/.test(topbarSrc) && /⚙ 设置/.test(topbarSrc), 'F101：顶栏只剩 返回/课名/帮助/设置/课程信息；建课回首页');
+          const headerSrc = read('src/renderer/src/v2/shell/StageHeader.jsx');
+          ok(/STAGE_ONE_LINER/.test(headerSrc) && ['material', 'schedule', 'design', 'ppt', 'lecture', 'quiz', 'homework', 'video', 'report'].every((k) => new RegExp('^\\s*' + k + ':', 'm').test(headerSrc)), 'F101：九个环节各有一句人话"这一步做什么"');
+          ok(!/Agent 一键生成/.test(stripC(headerSrc)) && !/Agent 一键生成/.test(stripC(app101)), 'F101（P2-2）：阻塞卡去掉已下线的「Agent 一键生成」死按钮');
+          const drawerSrc = read('src/renderer/src/v2/shell/ContextDrawer.jsx');
+          ok(!/workspacePath|rootPath/.test(drawerSrc), 'F101：右栏抽屉不显示任何磁盘路径');
+          const css101 = read('src/renderer/src/v2/v2.css');
+          // 抽屉改覆盖式（真机 1440 宽截图证实：作为第三列会被中栏面板的最小宽度挤出屏幕）；!important 压过 1383 行旧规则
+          ok(/\.v48-layout \{[^}]*grid-template-columns: 236px minmax\(0, 1fr\) !important/.test(css101) && /\.v48-drawer \{ position: absolute; top: 0; right: 0; bottom: 0; width: 320px/.test(css101) && /\.v48-drawer-inner \{ width: 100%; box-sizing: border-box/.test(css101),
+            'F101：左 236 / 中自适应两列网格 + 覆盖式右栏抽屉（320px，不占列宽，1366 宽笔记本也不挤）');
+          const lines101 = app101.split('\n').length;
+          ok(lines101 < 5600, `F101：V2App 行数下降到 ${lines101}（< 5600；P2-1 机械拆分第一步）`);
+          ok(fs.existsSync(path.join(ROOT, 'scripts/verify-ui-shell-v48.js')) && /playwright-core/.test(read('scripts/verify-ui-shell-v48.js')) && /verify-ui-shell-v48/.test(read('package.json')), 'F101（P2-3）：真实浏览器点击门禁存在并注册进 verify:gate');
+          // 真点门禁抓到的存量缺陷：新课没进列表，回首页看不到卡片
+          ok(/setNotebooks\(\(prev\) => \(prev\.some\(\(x\) => x\.id === newId\) \? prev : \[response\.data, \.\.\.prev\]\)\)/.test(app101), 'F101：建课后新课立刻进入首页卡片列表（真点门禁抓到的存量缺陷）');
         }
         // ── F100（2026-09-06 学校端反馈 2/3：建课重复且无法删除 / 备课空间锁死直落进度表）──────
         {
@@ -2353,8 +2389,9 @@ const fakeDb = {
           'F27①：Web 导入=浏览器多选（word/md/excel/pdf/ppt/图片等）→流式上传→登记');
           ok(va27.includes("'/files?p=' + encodeURIComponent(item.storagePath)"),
           'F27②：素材「打开」Web 分道 /files inline 预览（shell.openPath 是服务器空操作）');
-          ok(va27.includes('📦 下载课程库') && va27.includes("'/api/export/zip?rel='"),
-          'F27③：Web 端「打开工作区」死按钮换「下载课程库」zip 整包');
+          // v4.8：按钮搬进右栏抽屉 ContextDrawer（isWeb ? 下载 zip : 打开工作区文件夹），逻辑仍在 V2App downloadCourseZip
+          ok(read('src/renderer/src/v2/shell/ContextDrawer.jsx').includes('📦 下载课程库') && va27.includes("'/api/export/zip?rel='") && /const downloadCourseZip = async/.test(va27),
+          'F27③：Web 端「打开工作区」死按钮换「下载课程库」zip 整包（v4.8 位于右栏抽屉）');
           const sv27 = read('src/server/server.js');
           ok(sv27.includes("'/api/export/zip'") && sv27.includes('inside(uroot, abs)') && sv27.includes("require('archiver')"),
           'F27④：服务端 zip 路由 inside 校验多租户隔离 + archiver（既有依赖）流式直出');
@@ -2755,8 +2792,9 @@ const fakeDb = {
           'F83：网络异常也计入（此前会让 Promise.all 整体 reject、上下文加载崩掉且无提示）');
           ok(va83.includes('项数据没加载成功') && va83.includes('那是加载失败不是你的操作问题'),
           'F83：状态栏说真话——明确告诉老师"上游还没做"可能是加载失败，不是他没做');
-          ok(va83.includes('项数据未加载 · 🔄 重新加载') && /loadNotebookContext\(selectedNotebookId\); \}\}/.test(va83),
-          'F83：顶部红色横幅列出失败项并可一键重载（此前只能刷整页）');
+          // v4.8（P2-2 错误人话）：横幅搬进环节头 StageHeader，文案改老师视角，失败项列表进 title
+          ok(read('src/renderer/src/v2/shell/StageHeader.jsx').includes('项数据没有加载出来') && /loadFails=\{ctxLoadFails\}/.test(va83) && /onReloadCtx=\{\(\) => \{ setCtxLoadFails\(\[\]\); loadNotebookContext\(selectedNotebookId\); \}\}/.test(va83),
+          'F83：环节头横幅列出失败项并可一键重载（此前只能刷整页；v4.8 改人话）');
           ok(/setCtxLoadFails\(\[\]\);\s*\n\s*setAssistantStatus\(`已加载/.test(va83),
           'F83：加载成功时清空失败态（不留旧警告吓人）');
         }

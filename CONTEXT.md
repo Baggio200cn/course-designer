@@ -13,7 +13,7 @@
 | 运行时 | 双运行时同源：`src/server/{server,context,electron-shim,browser-shim}.js` 承载全部 232 个 IPC handler；多租户数据根 `/opt/yuke/data` 在代码目录之外 |
 | 质量体系 | `verify:gate` 11 步全绿（canvas 819+ 断言 / integration / export-content / contracts / web / render / docs）；地图（ipc-map / verify-matrix / key-files）**改为脚本生成**，`--check` 串进 `verify:docs` |
 | 部署 | `ssh yuke "bash /opt/yuke/app/scripts/deploy/deploy.sh"`（SSH 密钥已配，免密）；门禁绿才重启，`--rollback` 可回滚 |
-| 当前主线 | **老师用真实新课跑通全流程并交付**（《AI Engineering Skills Map》4 节 8 学时，2026-08-29 打包 27 份交付物）→ 一周内修 F84–F98 共 15 组反馈 → 2026-09-04 蒸馏出 `course-agent-web-dev` skill（全局 `~/.claude/skills/`），为其他学校复用做准备 |
+| 当前主线 | **v4.8 第二轮优化**（方案 `.claude/notes/2026-09-06-v4.8-第二轮优化方案.md`）：① 三栏归位 ✅ → ② 失效传播 + 目标直达 → ③ 版本证据/prompt 覆盖率/审核 gate/教材零命中回执 → ④ 导入替代/重试取消；**全部修完再一起部署**（含 F100） |
 
 ## 📌 2026-08-29 ~ 09-04 关键进展（详见 DECISIONS.md）
 
@@ -25,6 +25,7 @@
 | 08-29 | **安全**：公开手册截图泄露管理员账号与服务器路径（F95）、报告 HTML 附录 23 处绝对路径（F97）——全部脱敏；服务器密码曾回显在终端，已改用 SSH 密钥 |
 | 09-03 | 无 ssh 运维：夜跑暂停、磁盘归因、每节成本模型、讲解稿部署（见 notes/） |
 | 09-04 | 蒸馏：`course-agent-web-dev` skill 定稿；清三处知识库腐化（两份 DECISIONS 并存 / 三张地图与领土差 2.7 倍 / 入口页 194 行）；handler 头注释硬编码计数剥除；pre-commit 根目录检查升级为允许清单 |
+| 09-06 | 学校端试用反馈 5 条 + Codex 审计 → v4.8 四项拍板（三栏归位 / 目标直达→导入替代 / 批次①②③④ / 修完一起部署）；F100 建课重复+备课空间锁死（起点集合六份副本）；**F101 第①批三栏归位落地**（外壳抽到 `v2/shell/`，真点门禁 `verify-ui-shell-v48` 入 gate）。第②批（失效传播 + 目标直达）进行中 |
 
 ## ⚠ 已知挂账（如实列出）
 

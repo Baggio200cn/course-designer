@@ -272,7 +272,8 @@ async function main() {
     {
       const app11 = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/V2App.jsx'), 'utf8');
       const blp11 = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/BatchLessonPanel.jsx'), 'utf8');
-      ok(app11.indexOf('if (busyKey || panelBatchRunning) return null;') >= 0, '「下一阶段」浮标：单发生成与批量运行期间都被压制');
+      // v4.8 三栏归位（F101）：浮标退役，改为中栏底部栏 StageFooterBar——同一语义：生成/批量期间按钮禁用（busy prop）
+      ok(app11.indexOf('busy={Boolean(busyKey) || panelBatchRunning}') >= 0 && /disabled=\{!canGoNext \|\| busy\}/.test(fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/shell/StageFooterBar.jsx'), 'utf8')), '「进入下一环节」：单发生成与批量运行期间都被压制（v4.8 由浮标改为底部栏，语义不变）');
       ok((blp11.match(/yuke:batch-running/g) || []).length >= 2, '批量面板开跑/收尾都广播运行态（事件桥，父组件可感知）');
     }
 

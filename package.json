@@ -22,13 +22,14 @@
     "verify:hours": "node scripts/verify-schedule-hours-conservation.js",
     "verify:boot": "node scripts/verify-boot-hardening.js",
     "verify:home-progress": "node scripts/verify-home-progress.js && node scripts/verify-doc-consistency.js",
-    "verify:gate": "node scripts/verify-contracts-v8.js && node scripts/verify-workflow-integration-v8.js && node scripts/verify-migrations-runner-v8.js && node scripts/verify-export-content-v8.js && node scripts/verify-schedule-hours-conservation.js && node scripts/verify-boot-hardening.js && node scripts/verify-home-progress.js && node scripts/verify-doc-consistency.js && node scripts/verify-workspace-canvas-v1.js && node scripts/verify-web-server.js && node scripts/verify-render-shim.js",
+    "verify:gate": "node scripts/verify-contracts-v8.js && node scripts/verify-workflow-integration-v8.js && node scripts/verify-migrations-runner-v8.js && node scripts/verify-export-content-v8.js && node scripts/verify-schedule-hours-conservation.js && node scripts/verify-boot-hardening.js && node scripts/verify-home-progress.js && node scripts/verify-doc-consistency.js && node scripts/verify-workspace-canvas-v1.js && node scripts/verify-web-server.js && node scripts/verify-render-shim.js && node scripts/verify-ui-shell-v48.js",
     "verify:all": "node scripts/verify-contracts-v8.js && node scripts/verify-workflow-integration-v8.js && node scripts/verify-migrations-runner-v8.js && node scripts/verify-export-content-v8.js && echo \"OK: A 类发布门禁全过\"",
     "verify:release": "node scripts/verify-contracts-v8.js && node scripts/verify-workflow-integration-v8.js && node scripts/verify-migrations-runner-v8.js && node scripts/verify-export-content-v8.js && vite build && electron-builder",
     "autopilot:nightly": "node scripts/autopilot/gap-engine.js",
     "build:web": "vite build --config vite.config.web.cjs",
     "serve:web": "node src/server/server.js",
     "verify:web": "node scripts/verify-web-server.js",
+    "verify:ui-shell": "node scripts/verify-ui-shell-v48.js",
     "verify:render": "node scripts/verify-render-shim.js"
   },
   "keywords": [
