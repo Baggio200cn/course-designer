@@ -3937,3 +3937,8 @@ textarea, input, select {
 .v48-import { width: min(560px, 94vw); padding: 22px 24px; }
 .v48-import select, .v48-import input[type="file"] { width: 100%; box-sizing: border-box; font-size: 13px; padding: 8px 10px; border: 1px solid #D9D2C5; border-radius: 8px; background: #fff; }
 .v48-shead-import { font-size: 12px; padding: 5px 10px; white-space: nowrap; }
+
+/* 2026-09-06 老师实测（课件精修·单页预览变形）：SlidePreview 卡片行内同时写了 width/height:100% + aspectRatio 16/9，
+   三者并存时浏览器忽略比例、高度跟父容器走；三栏归位后中栏纵向弹性布局只给约 180px，卡片被压成宽扁条，图按 cover 拉伸。
+   总览缩略图有固定高度容器所以正常。这里让精修预览的卡片高度回到"按 16:9 自算"（行内样式只能用 !important 压）。 */
+.ppt-editor-preview > div:first-child { height: auto !important; aspect-ratio: 16 / 9; max-width: 960px; }

@@ -1731,6 +1731,9 @@ const fakeDb = {
           ok(va20.includes('自动确认会让批量跑完直接架空老师复核'),
           'F20：撤销原因留档在代码注释（防止后人当作漏写又加回去）');
         }
+        // ── F106（2026-09-06 老师实测：课件精修单页预览图被压扁）──────
+        ok(/\.ppt-editor-preview > div:first-child \{ height: auto !important; aspect-ratio: 16 \/ 9;/.test(read('src/renderer/src/v2/v2.css')),
+          'F106：精修预览卡片高度按 16:9 自算（不再被中栏纵向布局压成宽扁条）');
         // ── F105（2026-09-06 老师实测：课件参考区贴链接必报"没抓到正文"）──────
         {
           // 根因：web-extractor 返回 { success, data:{ text } }，material.handlers 两处读 res.text——从 08-08 写出来起没通过过一条链接。
