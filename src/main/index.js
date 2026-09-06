@@ -66,6 +66,7 @@ const { createBackendEventBus } = require('./v2/backend-events');
 const { createArtifactTracker } = require('./v2/artifact-tracker');
 const { createExportRuntime } = require('./v2/export-runtime');
 const { computeUnlockedStages, validateStageTransition } = require('./v2/contracts');
+const { START_STAGES } = require('./v2/stage-starts');   // F100：起点集合（从契约行为推导，唯一真源）
 const {
   buildFrameworkPublicationContract,
   buildLecturePublicationContract,
@@ -220,8 +221,8 @@ function getDefaultWorkflowState(notebookId) {
   // v4.3.3 Sprint A.2（2026-05-18）：framework 已退役，起点改为 schedule
   return {
     notebookId,
-    currentStage: 'schedule',
-    unlockedStages: ['schedule'],
+    currentStage: 'material',            // F100：新课从备课空间起步（可跳过）
+    unlockedStages: START_STAGES.slice(),
     currentArtifactRefs: {},
     updatedAt: new Date().toISOString()
   };
@@ -229,7 +230,8 @@ function getDefaultWorkflowState(notebookId) {
 
 function normalizeUnlockedStages(stages) {
   // v4.3.3 Codex #4：base 从 framework 改 schedule（起点 stage）
-  const base = ['schedule'];
+  // F100：基集改从 contracts.START_STAGES 取——material 也是永远解锁的起点，此前漏掉导致备课空间锁死
+  const base = START_STAGES.slice();
   const extra = Array.isArray(stages) ? stages : [];
   // 同时滤掉残留的 'framework'（老数据兼容）
   return Array.from(new Set([...base, ...extra.filter((s) => s && s !== 'framework')]));

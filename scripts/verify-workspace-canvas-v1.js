@@ -1727,6 +1727,50 @@ const fakeDb = {
           ok(va20.includes('自动确认会让批量跑完直接架空老师复核'),
           'F20：撤销原因留档在代码注释（防止后人当作漏写又加回去）');
         }
+        // ── F100（2026-09-06 学校端反馈 2/3：建课重复且无法删除 / 备课空间锁死直落进度表）──────
+        {
+          // 根因：起点集合 ['material','schedule'] 只在 contracts.computeUnlockedStages 里写对了，
+          //   index.js normalize 基集 / db-simple 三处默认值 / 前端两处 fallback 各自硬写 ['schedule']；
+          //   建课后补的那次 setStage('material') 在校园慢网络下超时 → material 永远"未解锁"，点了静默无反应。
+          //   修法：contracts.START_STAGES 唯一真源，所有默认值引用它；前端起点永远解锁。
+          const contracts100 = require(path.join(ROOT, 'src/main/v2/contracts.js'));
+          const starts100 = require(path.join(ROOT, 'src/main/v2/stage-starts.js'));
+          ok(Array.isArray(starts100.START_STAGES) && starts100.START_STAGES.join(',') === 'material,schedule',
+            'F100：stage-starts 导出 START_STAGES = [material, schedule]（从契约行为推导，唯一真源）');
+          ok(Object.isFrozen(starts100.START_STAGES), 'F100：START_STAGES 冻结，谁也不能 push 改坏真源');
+          ok(contracts100.computeUnlockedStages([]).join(',') === starts100.START_STAGES.join(','),
+            'F100行为：零产物时契约解锁集 == START_STAGES（不是抄的，是推导的）');
+          ok(!/START_STAGES/.test(read('src/main/v2/contracts.js')), 'F100：contracts.js 一字未动（H1 无需例外，钩子拦过一次才改成推导）');
+
+          const idx100 = read('src/main/index.js');
+          ok(/const \{ START_STAGES \} = require\('\.\/v2\/stage-starts'\)/.test(idx100),
+            'F100：index.js 从 stage-starts 引入 START_STAGES');
+          ok(/const base = START_STAGES\.slice\(\);/.test(idx100), 'F100：normalizeUnlockedStages 基集 = START_STAGES（不再硬写 [schedule]）');
+          ok(!/const base = \['schedule'\];/.test(idx100), 'F100：index.js 不再残留 base = [schedule]');
+
+          const db100 = read('src/main/database/db-simple.js');
+          ok(/require\('\.\.\/v2\/stage-starts'\)/.test(db100) && !/unlockedStages: \['schedule'\]/.test(db100),
+            'F100：db-simple 三处 workflow 默认值全部引用 START_STAGES，不再硬写 [schedule]');
+          ok(/currentStage: data\.currentStage \|\| 'material'/.test(db100),
+            'F100：createNotebook 默认 currentStage = material（建课不再依赖前端补一次 setStage）');
+
+          const app100 = read('src/renderer/src/v2/V2App.jsx');
+          ok(/\|\| \['material', 'schedule', 'design', 'ppt', 'lecture', 'quiz', 'homework', 'video', 'report'\]/.test(app100),
+            'F100：前端 STAGE_KEYS_V4 fallback 含 material（contracts 未拉到时不再把 material 过滤掉）');
+          ok(/const unlockedStages = Array\.from\(new Set\(\[\s*'material', 'schedule',/.test(app100),
+            'F100：前端 unlockedStages 永远并入起点集合（存量记录怎么写都不许把备课空间判成未解锁）');
+          ok(!/unlockedStages: \['schedule'\]/.test(app100), 'F100：V2App 不再残留 unlockedStages: [schedule]');
+          ok(/const creatingRef = useRef\(false\);/.test(app100) && /if \(creatingRef\.current\) return;/.test(app100),
+            'F100：createNotebook 有 ref 级并发守卫（慢网络连点不再建 N 份同名课）');
+          ok(/disabled=\{!createForm\.name\?\.trim\(\) \|\| creating\}/.test(app100), 'F100：创建按钮创建中禁用');
+          ok(/const deleteNotebookAction = async \(item\)/.test(app100) && /api\.deleteNotebook\(item\.id\)/.test(app100),
+            'F100：首页卡片有删课入口，走既有 notebook:delete IPC');
+          ok(/window\.confirm\(`确定删除课程「\$\{item\.name\}」/.test(app100), 'F100：删课前二次确认并说明只删记录不删课程库文件');
+          ok(/onDelete=\{deleteNotebookAction\}/.test(app100) && /className="yk-card-del" role="button"/.test(app100),
+            'F100：HomeView 接入 onDelete，删除控件用 span+role（button 不可嵌 button）');
+          ok(/db\.deleteNotebook\(Number\(id\)\)/.test(read('src/main/ipc/notebook.handlers.js')),
+            'F100：notebook:delete 对 id 强转 Number（Web 端 JSON 桥传字符串时 !== 会静默删不掉）');
+        }
         // ── F99（2026-09-04 老师批四项：注释撒谎 / CONTEXT 过时 / run-latest 归属 / 钩子不拦二进制）──────
         {
           const fs99 = require('fs');

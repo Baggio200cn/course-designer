@@ -111,7 +111,8 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      db.deleteNotebook(id);
+      // F100：Web 端经 api-bridge/JSON 过来的 id 可能是字符串，db 里用 !== 过滤会静默删不掉
+      db.deleteNotebook(Number(id));
       return { success: true };
     } catch (error) {
       return { success: false, error: error.message };

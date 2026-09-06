@@ -1262,7 +1262,7 @@ function Splash({ onDone }) {
   );
 }
 
-function HomeView({ notebooks, onSelect, onCreateClick, onApiClick, onHelpClick }) {
+function HomeView({ notebooks, onSelect, onDelete, onCreateClick, onApiClick, onHelpClick }) {
   return (
     <main className="yk-home">
       <div className="yk-home-top">
@@ -1284,7 +1284,7 @@ function HomeView({ notebooks, onSelect, onCreateClick, onApiClick, onHelpClick 
         <button className="yk-card yk-card-new" onClick={onCreateClick}>
           <span className="plus">＋</span>
           <span>新建课程</span>
-          <span style={{ fontSize: 11 }}>从教学进度表开始</span>
+          <span style={{ fontSize: 11 }}>从备课空间开始（资料可跳过）</span>
         </button>
         {notebooks.map((item) => {
           const p = ykProgress(item);
@@ -1314,14 +1314,23 @@ function HomeView({ notebooks, onSelect, onCreateClick, onApiClick, onHelpClick 
                 <span className="yk-card-meta">{`${item.totalHours || 0} 学时${item.className ? ' · ' + item.className : (item.grade ? ' · ' + item.grade : '')}`}</span>
                 <div className="yk-card-foot">
                   <span>{`进行到：${stageTitle} · ${dt(item.updatedAt || item.createdAt)}`}</span>
-                  <span className="go">继续 →</span>
+                  <span className="yk-card-actions">
+                    {/* F100：删课入口（卡片本身是 button，里面不能再嵌 button，用 span+role） */}
+                    {onDelete ? (
+                      <span className="yk-card-del" role="button" tabIndex={0} title="删除这门课（只删记录，课程库成品不动）"
+                        onClick={(e) => { e.stopPropagation(); onDelete(item); }}
+                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onDelete(item); } }}
+                      >🗑 删除</span>
+                    ) : null}
+                    <span className="go">继续 →</span>
+                  </span>
                 </div>
               </div>
             </button>
           );
         })}
       </div>
-      {!notebooks.length && <p className="yk-empty-hint">还没有课程——点上方虚线卡片，从教学进度表开始建课。</p>}
+      {!notebooks.length && <p className="yk-empty-hint">还没有课程——点上方虚线卡片，先进备课空间把资料放进来（没有资料也能直接开始）。</p>}
     </main>
   );
 }
@@ -1333,7 +1342,8 @@ export default function V2App() {
   const [selectedNotebookId, setSelectedNotebookId] = useState(null);
   const [selectedNotebook, setSelectedNotebook] = useState(null);
   // Phase-9：默认起点从 'framework' 改为 'schedule'
-  const [workflowState, setWorkflowState] = useState({ currentStage: 'schedule', unlockedStages: ['schedule'] });
+  // F100：起点集合含 material（备课空间永远可进），与 contracts.START_STAGES 同义
+  const [workflowState, setWorkflowState] = useState({ currentStage: 'material', unlockedStages: ['material', 'schedule'] });
   // v4.3.3 功能4：当前弹出的阶段助手（null = 不弹）
   const [assistantStage, setAssistantStage] = useState(null);
   const [resources, setResources] = useState([]);
@@ -1506,13 +1516,16 @@ export default function V2App() {
   // v4.3.3 Codex Round 5 #1 高风险修复（2026-05-18）：
   //   旧 STAGE_KEYS_V4 是 6 阶段，会把 quiz/homework 阶段从 unlockedStages 过滤掉
   //   现在主权 → stageContracts.STAGE_ORDER（IPC 拉的 8 阶段），fallback 也用 8 阶段
+  // F100：fallback 漏了 material → contracts 还没拉到时 material 被过滤、currentStage 被矫正成 schedule（慢网络下必现）
   const STAGE_KEYS_V4 = stageContracts?.STAGE_ORDER
-    || ['schedule', 'design', 'ppt', 'lecture', 'quiz', 'homework', 'video', 'report'];
+    || ['material', 'schedule', 'design', 'ppt', 'lecture', 'quiz', 'homework', 'video', 'report'];
   const currentStage = STAGE_KEYS_V4.includes(rawCurrentStage) ? rawCurrentStage : 'schedule';
   const rawUnlockedStages = arr(workflowState?.unlockedStages);
-  const unlockedStages = rawUnlockedStages.length
-    ? rawUnlockedStages.map((s) => s === 'framework' ? 'schedule' : s).filter((s) => STAGE_KEYS_V4.includes(s))
-    : ['schedule'];
+  // F100：起点（material/schedule）永远解锁——无论后端存量记录怎么写，前端都不许把它们判成"未解锁"
+  const unlockedStages = Array.from(new Set([
+    'material', 'schedule',
+    ...rawUnlockedStages.map((s) => s === 'framework' ? 'schedule' : s).filter((s) => STAGE_KEYS_V4.includes(s))
+  ]));
   const busy = Boolean(busyKey);
   const currentRuntimeMeta = stageRuntimeMeta[currentStage] || { quality: null, operations: [] };
   // v4.3.3 Codex Round 7 #3：8 阶段真聚合（quiz/homework 不再空数组占位）
@@ -1689,7 +1702,7 @@ export default function V2App() {
     setWorkflowState(
       workflowRes?.success
         ? workflowRes.data
-        : { currentStage: notebook.currentStage || 'schedule', unlockedStages: ['schedule'] }
+        : { currentStage: notebook.currentStage || 'material', unlockedStages: ['material', 'schedule'] }   // F100
     );
     setResources(resourceRes?.success ? arr(resourceRes.data) : []);
     setBackendEvents(eventsRes?.success ? arr(eventsRes.data) : []);
@@ -4452,13 +4465,24 @@ export default function V2App() {
   // 2026-08-07 收敛：刘老师拍板的五段法标准版是本节视角唯一版式
   const [batchInfographicLayout, setBatchInfographicLayout] = useState('design_lesson_v5');
 
+  // F100（学校端反馈）：慢网络下点"创建"没反应→老师连点/连按 Enter→同名课建了 5 份。
+  //   ref 守卫拦住并发（state 更新异步、拦不住同一 tick 的第二次点击），state 只管按钮文案。
+  const creatingRef = useRef(false);
+  const [creating, setCreating] = useState(false);
   const createNotebook = async () => {
     // 2026-08-08 快建：只验课程名。教师/班级/学时等必填校验已移到进度表生成处
     //   （数据在哪一步被用，就在哪一步拦）——建课不再是一堵表单墙。
     const payload = { ...createForm, name: String(createForm.name || '').trim() };
     if (!payload.name) { window.alert('请填写课程名称'); return; }
-    const response = await api.createNotebook(payload);
+    if (creatingRef.current) return;
+    creatingRef.current = true;
+    setCreating(true);
+    let response = null;
+    try { response = await api.createNotebook(payload); }
+    catch (e) { response = { success: false, error: String(e?.message || e) }; }
     if (!response?.success) {
+      creatingRef.current = false;
+      setCreating(false);
       window.alert(`创建课程失败：${response?.error || '未知错误'}`);
       return;
     }
@@ -4475,6 +4499,20 @@ export default function V2App() {
       if (sw?.success) setWorkflowState(sw.data);
       setAssistantStatus('✅ 课程已创建 —— 把资料整个文件夹拖进来，AI 会自动分类并回填课程信息。');
     }
+    creatingRef.current = false;
+    setCreating(false);
+  };
+
+  // F100：首页卡片可删课程（此前 IPC notebook:delete 一直存在，只是没有任何入口）。
+  //   只删记录（课程 + 各环节产物记录 + 工作流状态），课程库里已导出的成品文件不动——误删可从课程库找回。
+  const deleteNotebookAction = async (item) => {
+    if (!item) return;
+    const ok = window.confirm(`确定删除课程「${item.name}」？\n\n只删除这门课在驭课里的记录（含各环节产物记录）；\n课程库里已导出的成品文件不会删除。`);
+    if (!ok) return;
+    const r = await api.deleteNotebook(item.id).catch((e) => ({ success: false, error: String(e?.message || e) }));
+    if (!r?.success) { window.alert(`删除失败：${r?.error || '未知错误'}`); return; }
+    setNotebooks((prev) => prev.filter((x) => x.id !== item.id));
+    if (selectedNotebookId === item.id) setSelectedNotebookId(null);
   };
 
   const saveApiFormAction = async () => {
@@ -4572,7 +4610,7 @@ export default function V2App() {
       )}
 
       {!selectedNotebookId ? (
-        <HomeView notebooks={notebooks} onSelect={setSelectedNotebookId} onCreateClick={() => setShowCreate(true)} onApiClick={() => { loadApiForm(); setShowApi(true); }} onHelpClick={() => setShowHelp(true)} />
+        <HomeView notebooks={notebooks} onSelect={setSelectedNotebookId} onDelete={deleteNotebookAction} onCreateClick={() => setShowCreate(true)} onApiClick={() => { loadApiForm(); setShowApi(true); }} onHelpClick={() => setShowHelp(true)} />
       ) : (
         <div className="v2-layout">
           {/* 2026-08-08 老师反馈：「按已确认后要上翻到下一模块再点进去，操作不方便，
@@ -5205,7 +5243,7 @@ export default function V2App() {
               value={createForm.name || ''}
               placeholder="如：服装产品传播（也可以先随便起，进去后能改）"
               onChange={(e) => setCreateForm((prev) => ({ ...prev, name: e.target.value }))}
-              onKeyDown={(e) => { if (e.key === 'Enter' && createForm.name?.trim()) createNotebook(); }}
+              onKeyDown={(e) => { if (e.key === 'Enter' && createForm.name?.trim() && !creating) createNotebook(); }}
             />
             <div className="v2-hint" style={{ marginTop: 6 }}>
               创建后直接进入「⓪ 教师备课空间」：把这门课的资料整个文件夹拖进去，
@@ -5215,9 +5253,9 @@ export default function V2App() {
               <button
                 className="v2-btn v2-btn-primary"
                 onClick={createNotebook}
-                disabled={!createForm.name?.trim()}
+                disabled={!createForm.name?.trim() || creating}
               >
-                ✚ 创建并进入备课空间
+                {creating ? '⏳ 创建中…（请勿重复点击）' : '✚ 创建并进入备课空间'}
               </button>
             </div>
           </div>

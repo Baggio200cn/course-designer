@@ -568,3 +568,28 @@ dossier.stageDurations 里有现成的 spanText，但那是**开始到结束的�
 ② 有版本化源 + 安装副本的东西（git hook、字体配置、systemd unit），必须有一条断言锁"源 == 装"；
    否则"直接改装好的那份"这种图省事的动作，一定会发生，且发生了没人知道。
 ③ 修一个缺口时先问"这个缺口是怎么漏过来的"——钩子只查 .md 是缺口，源/装漂移是缺口之所以没被发现的原因。
+
+## 2026-09-06 · F100 学校端试用反馈 2/3：建课重复且删不掉 + 备课空间锁死直落进度表
+
+学校端网络慢，老师建《能源化学》时点了没反应就连点，首页留下 5 张同名卡片、没有删除入口；
+点进去直接落在 ② 教学进度表，① 备课空间显示"未解锁 · 等待上一步确认后开放"，点了静默无反应。
+
+**根因（一处真源写对了，五处副本各写各的）**：
+`contracts.computeUnlockedStages` 早就把 `['material','schedule']` 当作永远解锁的起点；但
+`index.js normalizeUnlockedStages` 基集、`db-simple` 三处 workflow 默认值、前端 `STAGE_KEYS_V4` fallback 与
+`unlockedStages` fallback，全部硬写 `['schedule']`。建课后靠前端补一次 `setStage('material')` 把 material 写进去——
+慢网络下这一次超时，material 就永远不在解锁集里；前端 `selectStage` 守卫 `unlockedStages.includes(stage)` 直接 return，
+所以"点了没反应"。这不是网络问题，是**默认值有五份副本**。
+
+**修法（F100）**：
+① 新增 `v2/stage-starts.js`：`START_STAGES = computeUnlockedStages([])`——**从契约行为推导**而不是再抄一份，contracts.js 一字不动（H1 无需例外；第一版改了 contracts，被钩子拦下才改成推导——钩子这次是对的）；index.js / db-simple 三处 / 前端两处全部引用它；
+   `createNotebook` 默认 `currentStage='material'`，不再依赖前端补 setStage。老库存量记录在下一次 getState 归一化时自动补齐。
+② 前端 `unlockedStages` 永远并入起点集合——后端存量怎么写都不许把备课空间判成未解锁。
+③ 建课 ref 级并发守卫 + 按钮"创建中…"禁用（state 更新异步，拦不住同一 tick 的第二次点击，必须 ref）。
+④ 首页卡片加「🗑 删除」（走既有 `notebook:delete` IPC，此前一直存在只是没入口）；二次确认；只删记录不删课程库文件；
+   handler 对 id 强转 Number（Web 端 JSON 桥传字符串时 `!==` 会静默删不掉）。
+⑤ 首页文案"从教学进度表开始"改"从备课空间开始（资料可跳过）"——文案还停在 Phase-10 之前。
+断言 F100 共 17 条进 canvas 门禁。
+
+**通用教训**：默认值不是常量，是**契约**——凡"永远为真"的集合（起点阶段、允许清单、基础字段），只能有一份、
+只能被 require，不能被抄。抄一份就多一处会在慢网络/异常路径上分叉的地方。

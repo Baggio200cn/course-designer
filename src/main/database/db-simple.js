@@ -1,6 +1,8 @@
 ﻿const fs = require('fs');
 const path = require('path');
 const { app } = require('electron');
+// F100：起点集合唯一真源（material/schedule 永远解锁；从 contracts 行为推导，contracts 本身不改）
+const { START_STAGES } = require('../v2/stage-starts');
 
 // ─── Phase-6 M3.1 内部 helper：operation 压缩摘要构造 ────
 function _summarizeInput(input) {
@@ -312,7 +314,7 @@ class DatabaseManager {
       prerequisite: data.prerequisite || null,
       description: data.description || null,
       workspacePath: data.workspacePath || null,
-      currentStage: data.currentStage || 'schedule',     // P2：v4.3.0 默认 schedule 起点（framework 已下线）
+      currentStage: data.currentStage || 'material',     // F100：新课默认从备课空间起步（可跳过）；此前 'schedule' + 前端补一次 setStage，慢网络下超时即锁死
       teachingSchedule: null,
       currentFrameworkId: null,
       // P6（2026-05-18）补缺：教学进度表 header 关键字段（之前 v4.2.0 schema 漏掉，导致老师填了无效）
@@ -364,8 +366,8 @@ class DatabaseManager {
     allData.workflowStates = Array.isArray(allData.workflowStates) ? allData.workflowStates : [];
     allData.workflowStates.push({
       notebookId: notebook.id,
-      currentStage: notebook.currentStage || 'schedule',     // P2：v4.3.0
-      unlockedStages: ['schedule'],                          // P2：起点 schedule
+      currentStage: notebook.currentStage || 'material',     // F100
+      unlockedStages: START_STAGES.slice(),                  // F100：起点集合唯一真源
       currentArtifactRefs: {},
       updatedAt: new Date().toISOString()
     });
@@ -523,8 +525,8 @@ class DatabaseManager {
     //   兼容 D12 后续真落地 sessionContext / artifact 时不需要再迁。
     return {
       notebookId,
-      currentStage: 'schedule',
-      unlockedStages: ['schedule'],
+      currentStage: 'material',
+      unlockedStages: START_STAGES.slice(),   // F100
       currentArtifactRefs: {},
       updatedAt: new Date().toISOString()
     };
@@ -538,8 +540,8 @@ class DatabaseManager {
       ? {
           // v4.3.3 Codex #4：framework 已彻底退役，新 workflow 从 schedule 起步
           notebookId,
-          currentStage: 'schedule',
-          unlockedStages: ['schedule'],
+          currentStage: 'material',
+          unlockedStages: START_STAGES.slice(),   // F100
           currentArtifactRefs: {},
           updatedAt: new Date().toISOString()
         }
