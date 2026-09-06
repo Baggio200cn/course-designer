@@ -73,7 +73,7 @@ async function main() {
   add('## A · 合成考生（真实 HTTP 生产路径）');
   try {
     const hz = await req('GET', '/healthz');
-    add(`- healthz：${hz.json && hz.json.ok ? '✓' : '✗'} handlers=${hz.json && hz.json.handlers} 内存=${hz.json && hz.json.memoryMB}MB` commit=${hz.json && hz.json.commit} 平台基线=${hz.json && hz.json.platformBaseline === false ? '关' : '开'}`);   // 2026-09-06 老师拍板：基线开/关各跑一轮对照，晨报必须标明这一晚是哪种
+    add(`- healthz：${hz.json && hz.json.ok ? '✓' : '✗'} handlers=${hz.json && hz.json.handlers} 内存=${hz.json && hz.json.memoryMB}MB commit=${hz.json && hz.json.commit} 平台基线=${hz.json && hz.json.platformBaseline === false ? '关' : '开'}`);   // 2026-09-06 老师拍板：基线开/关各跑一轮对照，晨报必须标明这一晚是哪种
     if (!(hz.json && hz.json.ok)) worse('🔴');
 
     const login = await req('POST', '/api/login', { body: { code: 'YK-NIGHTLY' } });
