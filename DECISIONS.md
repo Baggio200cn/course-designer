@@ -484,3 +484,11 @@ material.handlers 的 extractWebText / adoptWebMaterial 读 `res.text`——08-0
 - **讲解稿** yuke2006 deck：徽标/标题/日期改 v4.8.0；新增第 13 节「v4.8 第二轮 · 一天四批」（含两张新界面图 assets/v48/）；「已知的坑」改为当前挂账；对标表版本改。
 - **未做**：桌面版安装包（生产形态是 Web，桌面版作离线备用，本次不打 exe）；docs/agent-workflow-guide.html 仍标 v4.5.2（架构讲解页，内容需重写，另排）。
 - **部署**：git tag v4.8.0；服务器 deploy.sh 拉取 + 重启；yuke2006 由老师 scp 上传 index.html 与 assets/v48/。
+
+## 2026-09-07 · 讲解稿改错了稿：线上 yuke2006 的源是 reports/讲解稿-2026-09-03/，不是桌面 deck/
+
+发版时把 v4.8.0 更新做到了桌面 `驭课复盘材料-2026-08-22/deck/`（08-22 旧稿）并让老师传上去，覆盖了 09-03 重构版（Anthropic 风、MoMA 口径）。
+老师指出后取证：仓库 `reports/讲解稿-2026-09-03/`（gitignore 内，随 zip 部署）才是线上源。处理：旧 deck 还原并放"已被取代"说明；
+v4.8.0 更新改做到新稿——导航加 09、首屏标签带版本、STEP 9「v4.8.0 更新」一节（四批 + 两张界面图 + 真测三件 + 边界）、STEP 8 边界更新、脚注 [15][16]；
+打包 `reports/yuke-explainer-2026-09-07.zip`。记忆文件 yuke2006-deploy-topology 已纠偏。
+教训：**同一份线上页面在本机有两个候选源时，改之前先 curl 线上比对标题再动手**——旧稿存档要及时打"已被取代"标记。
