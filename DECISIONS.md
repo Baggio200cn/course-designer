@@ -702,3 +702,11 @@ dossier.stageDurations 里有现成的 spanText，但那是**开始到结束的�
 改 nightly-report.js 第 76 行时把模板字符串结尾的反引号留在中间，`node` 一加载就 SyntaxError；部署门禁只跑 web + render，
 没有任何检查碰 `scripts/deploy/*.js`——**改了什么就要有门禁盖到什么，盖不到的地方就是下一次事故的地方。**
 修法：行重写 + canvas 新增"scripts/deploy/*.js 逐个 node --check"。三条命令里第三条的恢复段已执行（rm drop-in + restart），服务回到基线开。
+
+## 2026-09-06 · 首轮对照晨报复核：C1-c 🔴 是考卷写错，不是产品失败
+
+晨报（基线开，commit 6d8c6de）C1-c "confirm: PPT 页级框架不能为空（257.5s）"。代码取证：`v2:generatePptPlan` 不落库，
+`v2:confirmPptStage` 只认 `payload.pptPages`，而考卷 C1-c 调 confirm 时**没传页**——按构造必挂，与基线开关无关；
+257s 全花在生成（生成本身是成功的）。修考卷：把生成结果带给 confirm（与前端批量同一调用形状）；顺手在管线里给"AI 大纲 0 页"
+就地抛错（准则 4：错误不许离现场 200 秒后才报）。历史晨报里 C1-c 是否一直 🔴 待老师用 ls/grep 取证；本机看不到服务器报告。
+判读：本次 🔴 不计入基线对照；对照看 C1-a / C1-b 的 L2 block/warn 与拒答题即可，重跑后 C1-c 再进对照。

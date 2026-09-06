@@ -943,6 +943,8 @@ async function generatePptPlanV2(params) {
   });
   // 秒停：大纲阶段被取消 → 直接中止
   if (isGenerationCancelled()) throw makeCancelledError();
+  // 2026-09-06（准则 4 静默反模式绝育）：AI 大纲 0 页以前静默往下走，到 confirm 才报"页级框架不能为空"，错误离现场 200 秒——这里就炸
+  if (!outline.pages.length) throw new Error('AI 大纲返回 0 页（模型没按 JSON 给出 pages，或教学设计内容不足）——请重试；反复出现请检查该节教学设计是否有五段法环节');
   console.log(`[ppt-pipeline-v2] 大纲完成：${outline.pages.length} 页`);
   emit('outline-done', { totalPages: outline.pages.length });
 

@@ -128,7 +128,16 @@ async function runEval(req, cookie) {
   if (goOn) goOn = await step('C1-c PPT 框架生成+确认（不出图）', async () => {
     const g = await ipc('v2:generatePptPlan', { notebookId: nb.id, lessonNumber: 1, courseName: nb.name, skipImages: true });
     if (!g.success) return { ok: false, err: g.error };
-    const c = await ipc('v2:confirmPptStage', { notebookId: nb.id, lessonNumber: 1 });
+    // 2026-09-06 考卷自身缺陷：confirm 一直没把生成结果传过去（generatePptPlan 不落库，confirm 只认 payload.pptPages）
+    //   → "PPT 页级框架不能为空"是考卷写错，不是产品失败。与前端 handleBatchGeneratePptLesson 同一调用形状。
+    const pages = (g.data && (Array.isArray(g.data.pages) && g.data.pages.length ? g.data.pages : g.data.pptPages)) || [];
+    if (!pages.length) return { ok: false, err: 'generatePptPlan 返回 0 页（AI 大纲为空）' };
+    const c = await ipc('v2:confirmPptStage', {
+      notebookId: nb.id,
+      pptPages: pages.map((pg) => ({ ...pg, _lessonNumber: 1 })),
+      templateKey: (g.data && g.data.templateKey) || 'magazine_editorial',
+      lessonContext: { lessonNumber: 1, totalHours: Number(nb.hoursPerSession) || 2 },
+    });
     if (!c.success) return { ok: false, err: 'confirm: ' + c.error };
     const rv = await review('ppt');
     return { ok: true, note: `L2 block ${rv.b} warn ${rv.w}${rv.codes ? ' [' + rv.codes + ']' : ''}` };
