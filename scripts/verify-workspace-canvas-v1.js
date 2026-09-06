@@ -132,8 +132,9 @@ console.log('B3. 反馈修复：预填新鲜化 / 骨架图可看 / 阶段衔接
     '旧的"从列表缓存找 notebook 预填"已移除');
   ok(/setNotebooks\(\(prev\) => prev\.map\(\(item\) => \(item\.id === notebook\.id/.test(app2),
     '加载后同步刷新侧栏列表（修"0 学时"陈旧显示）');
-  ok(/onContextConfirmed=\{\(\) => \{ try \{ selectStage\('schedule'\)/.test(app2),
-    '备课空间「已确认」直接跳到进度表');
+  // v4.8 第②批：确认后先弹「这次要做什么」；选全流程仍走 selectStage('schedule')（意图不变：不用上翻找模块）
+  ok(/onContextConfirmed=\{\(\) => setGoalPicker\(true\)\}/.test(app2) && /onAll=\{\(\) => \{ setGoalPicker\(false\); try \{ selectStage\('schedule'\)/.test(app2),
+    '备课空间「已确认」→ 目标弹窗；选全流程直接跳到进度表（v4.8 起）');
   // v4.8 三栏归位（F101）：右下角浮标退役，"下一阶段"改为中栏底部常驻栏 StageFooterBar——意图不变（全阶段通用衔接）
   ok(/<StageFooterBar[\s\S]*?onNext=\{\(\) => \{ if \(v48NextStage\) selectStage\(v48NextStage\); \}\}/.test(app2)
     && /进入下一环节：\$\{nextTitle\}/.test(read('src/renderer/src/v2/shell/StageFooterBar.jsx')),
@@ -1729,6 +1730,58 @@ const fakeDb = {
           'F20：微课批量生成不再自动确认——确认只能来自老师（复核面板全部确认/精修区确认本节）');
           ok(va20.includes('自动确认会让批量跑完直接架空老师复核'),
           'F20：撤销原因留档在代码注释（防止后人当作漏写又加回去）');
+        }
+        // ── F102（2026-09-06 v4.8 第②批：依赖图失效传播 + 目标直达·AI 自动铺路）──────
+        {
+          const g102 = require(path.join(ROOT, 'src/main/v2/stage-graph.js'));
+          ok(typeof g102.downstreamStages === 'function' && g102.downstreamStages('homework').join(',') === 'report', 'F102：stage-graph 纯函数——homework 下游只有 report（不再线性全标）');
+          const db102 = read('src/main/database/db-simple.js');
+          ok(/require\('\.\.\/v2\/stage-graph'\)\.downstreamStages\(upstreamStage\)/.test(db102), 'F102：markDownstreamDirty 下游集合来自依赖图（唯一实现仍在 DB 层）');
+          ok(/if \(patch\.confirmed === true\) \{\s*\n\s*if \(patch\.dirty === undefined\) \{ normalizedPatch\.dirty = false;/.test(db102), 'F102：老师点确认 = 清脏标（此前 clearArtifactDirty 从没人调）');
+          ok(/autoPath: \{ \.\.\.mergedMeta\.autoPath, reviewed: true/.test(db102), 'F102：确认同时把自动铺路标记置为已复核（DB 层，单一实现）');
+          // 进程内调用表：两种运行时都经 _registry 包装
+          const inv102 = require(path.join(ROOT, 'src/main/ipc/_invoke.js'));
+          const regSrc = read('src/main/ipc/_registry.js');
+          ok(/wrapIpcMain\(rawIpcMain\)/.test(regSrc) && /v2AutoPathHandlers\.register/.test(regSrc), 'F102：_registry 用 wrapIpcMain 包一层并注册 autopath handlers');
+          ok(typeof inv102.invokeHandler === 'function' && !/require\('\.\/_invoke'\)/.test(read('src/main/ipc/_registry.js').split('function registerAll')[0]), 'F102：_invoke 独立文件（避免与 _registry 循环 require）');
+          const ap102 = require(path.join(ROOT, 'src/main/ipc/v2/autopath.handlers.js'));
+          const mkDb = (arts, nb) => ({ getNotebookById: () => nb, listArtifacts: () => arts, getWorkflowState: () => ({}) });
+          const sch = { id: 10, notebookId: 1, type: 'schedule_table', stage: 'schedule', confirmed: true, status: 'confirmed', content: { schedule: [{ session: 1, content: 'a', week: 1, hours: 2 }, { session: 2, content: 'b', week: 2, hours: 2 }] } };
+          const d1 = { id: 11, notebookId: 1, type: 'design_doc', stage: 'design', confirmed: true, status: 'confirmed', metadata: { lessonNumber: 1, autoPath: { reviewed: false } } };
+          const plan0 = ap102.buildPlan(mkDb([], { id: 1, name: 'x' }), 1, 'ppt');
+          ok(plan0.path.map((p) => p.stage).join(',') === 'schedule,design' && plan0.blockers.length === 2, 'F102行为：目标=课件 → 路径 schedule,design；没填学时 → 两条阻塞（不启动）');
+          const plan1 = ap102.buildPlan(mkDb([sch, d1], { id: 1, name: 'x', hoursPerSession: 2, totalHours: 4 }), 1, 'lecture');
+          ok(plan1.path.map((p) => p.stage + ':' + p.status).join(',') === 'schedule:done,design:partial,ppt:todo' && plan1.lessons === 2 && plan1.blockers.length === 0, 'F102行为：目标=讲稿 → 进度表已有、设计 1/2、课件 0/2，无阻塞');
+          ok(plan1.estimate.calls === 3, `F102行为：预计调用 = 设计缺 1 + 课件缺 2 = 3（实际 ${plan1.estimate.calls}）`);
+          let threw = ''; try { ap102.buildPlan(mkDb([], { id: 1 }), 1, 'report'); } catch (e) { threw = e.message; }
+          ok(/目标环节不支持/.test(threw), 'F102：report 不是合法目标（自动铺路只铺上游，报告必须老师亲手）');
+          ok(ap102.hasUnreviewedAutoPath(mkDb([sch, d1]), 1).join(',') === 'design', 'F102行为：hasUnreviewedAutoPath 只报未复核的自动铺路产物所在环节');
+          ok(/hasUnreviewedAutoPath\(db, notebookId\)/.test(read('src/main/ipc/v2/report.handlers.js')) && /还没经你复核/.test(read('src/main/ipc/v2/report.handlers.js')), 'F102：生成报告前拦"自动铺路未复核"（契约不动，闸在运行时）');
+          // 自动铺路只铺上游、不生成目标；每步经 invokeHandler 调同一批 handler
+          const apSrc = read('src/main/ipc/v2/autopath.handlers.js');
+          ['v2:generateSchedule', 'v2:confirmSchedule', 'v2:generateDesign', 'v2:reviewStageBatch', 'v2:confirmDesign', 'v2:generatePptPlan', 'v2:confirmPptStage', 'v2:lessonGenerateDraft', 'v2:lessonGenerateFormal', 'v2:lessonSave', 'v2:lessonConfirm']
+            .forEach((ch) => ok(apSrc.includes(`invokeHandler('${ch}'`), `F102：铺路走既有 handler ${ch}（不复制逻辑）`));
+          ok(!/invokeHandler\('v2:quizGenerate'|invokeHandler\('v2:homeworkGenerate'|invokeHandler\('v2:generateMicroVideo'|invokeHandler\('v2:generateReport'/.test(apSrc), 'F102：不生成目标环节本身（测验/作业/微课/报告都不是上游）');
+          ok(/it\.status !== 'ok'/.test(apSrc) && /复核未过/.test(apSrc), 'F102：复核没过的节不自动确认（与批量复核同一把尺子），如实记进 notes');
+          // 前端 lessonForm 与后端 lessonFormFromRow 字段集一致（两处构造，断言锁住）
+          const feForm = (read('src/renderer/src/v2/V2App.jsx').match(/const lessonForm = \{([\s\S]*?)\};/) || [])[1] || '';
+          const feKeys = Array.from(feForm.matchAll(/^\s*([a-zA-Z]+):/gm)).map((m) => m[1]).sort().join(',');
+          const beKeys = Object.keys(ap102.lessonFormFromRow({ session: 1, content: 'a', week: 1, hours: 2 })).sort().join(',');
+          ok(feKeys === beKeys && beKeys.length > 0, `F102：前端 generateOneDesign.lessonForm 与后端 lessonFormFromRow 字段集一致（${beKeys}）`);
+          ok(ap102.ensurePagePrompts([{ title: 'T', keyContent: ['a', 'b'] }, { title: 'U', imagePrompt: 'x' }], '课').every((p) => p.imagePrompt), 'F102：缺 imagePrompt 的页在确认前补确定性描述');
+          // preload / 前端接线
+          const pre102 = read('src/preload/index.js');
+          ok(['autoPathPlanV2', 'autoPathStartV2', 'autoPathStatusV2', 'autoPathCancelV2'].every((k) => pre102.includes(k + ':')), 'F102：preload 四个自动铺路入口（Web 经 api-bridge 同源）');
+          const app102 = read('src/renderer/src/v2/V2App.jsx');
+          ok(/import GoalPicker from '\.\/shell\/GoalPicker'/.test(app102) && /<GoalPicker/.test(app102) && /onGoal=\{\(\) => setGoalPicker\(true\)\}/.test(app102), 'F102：目标弹窗接进 V2App，左栏可随时打开');
+          ok(/dirty: dirtyList\.length/.test(app102) && /autoPath: list\.filter/.test(app102), 'F102：stageCounts 带脏标数与自动铺路未复核数');
+          const rail102 = read('src/renderer/src/v2/shell/StageRail.jsx');
+          ok(/份需重看/.test(rail102) && /AI 草稿 · 未复核/.test(rail102), 'F102：左栏显示"需重看 / AI 草稿·未复核"');
+          const head102 = read('src/renderer/src/v2/shell/StageHeader.jsx');
+          ok(/v48-dirty-banner/.test(head102) && /v48-autopath-banner/.test(head102) && /humanReason/.test(head102), 'F102：环节头两条人话横幅（上游改了 / 自动铺路未复核）');
+          const gp102 = read('src/renderer/src/v2/shell/GoalPicker.jsx');
+          ok(/autoPathPlanV2/.test(gp102) && /autoPathStartV2/.test(gp102) && /autoPathStatusV2/.test(gp102) && /setInterval/.test(gp102), 'F102：目标弹窗 = 算路径 → 启动 → 轮询进度');
+          ok(/blockers\.length > 0/.test(gp102), 'F102：有阻塞（缺学时）时"就这样开始"不可点');
         }
         // ── F101（2026-09-06 学校端反馈 4 · v4.8 第①批「三栏归位」：外壳从 V2App 抽出，只搬不改逻辑）──────
         {

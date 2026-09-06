@@ -637,3 +637,23 @@ dossier.stageDurations 里有现成的 spanText，但那是**开始到结束的�
   登录页早就是这套色（LOGIN_HTML），工作区跟上。只改变量 + 壳层类，各环节面板内部的语义色（红黄绿）不动。
 - 主按钮改墨黑药丸、悬停橙；顶栏米色墨线（压过 1728 行深色 !important）。
 真点门禁 25/25，F101 断言随之更新（200px + 主题层 + 侧列下沉）。
+
+## 2026-09-06 · F102 第②批「失效传播 + 目标直达」落地（老师反馈 5 + Codex P1-1）
+
+**Codex P1-1 的真相**：`db.markDownstreamDirty` 早已存在且 9 个确认入口全接了（design/homework/lecture/material/video/quiz/schedule/ppt/批量），
+"没有统一机制"这个判断不对；真缺口是三处：① 按 8 阶段数组线性往后全标（homework 改了把 video 也标脏，material 不在数组里静默不标）；
+② 脏标从不清除（`clearArtifactDirty` 从没人调）；③ 前端零处读 `dirty`，信号不可见。
+修法：新增 `v2/stage-graph.js`（contracts.STAGE_REQUIREMENTS 传递闭包；material 特判为之后全部），DB 层唯一实现改用它；
+`updateArtifact(confirmed:true)` 即清脏；左栏 / 环节头显示"⚠ N 份需重看（原因人话）"。
+
+**目标直达（A 方案）**：
+- `ipc/_invoke.js`：`_registry.registerAll` 包一层把 channel→fn 记表，进程内 `invokeHandler` 调同一批 handler——双运行时同源，零逻辑复制。
+- `ipc/v2/autopath.handlers.js`：`v2:autoPathPlan`（依赖图算路径 + 已有/缺几节 + 阻塞 + 粗估）、`Start`（进程内异步任务）、`Status`、`Cancel`。
+  只铺上游不生成目标；每节走 生成 → 零 AI 复核（reviewStageBatch）→ 只确认 ok 的 → 打 `metadata.autoPath{reviewed:false}`；
+  复核没过的如实进 notes 留给老师。老师在该环节点确认 = 复核过（DB 层同一处清）。
+- 报告闸：`v2:generateReport` 前查 `hasUnreviewedAutoPath`，有则拦（契约不动，闸在运行时）。
+- 前端 `shell/GoalPicker.jsx`（画面 C）：备课空间确认后弹；左栏"这次要做什么？"随时可开；缺学时 → 阻塞不可启动。
+
+**没做 / 边界**：铺路支持到 lecture（目标 测验/作业/微课 的上游）；任务在进程内，服务重启即失，但每步幂等重跑即续；
+成本只给"调用次数 + 分钟"粗估，不报钱（每节成本模型另议）。
+断言：集成 +2（图语义 / 真行为脏标）、canvas F102 ×34、真点门禁 +6（弹窗 5 目标 / 路径 / 阻塞 / 全流程回进度表）。

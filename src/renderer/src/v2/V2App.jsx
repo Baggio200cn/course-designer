@@ -25,6 +25,7 @@ import StageRail from './shell/StageRail';
 import StageHeader from './shell/StageHeader';
 import StageFooterBar from './shell/StageFooterBar';
 import ContextDrawer from './shell/ContextDrawer';
+import GoalPicker from './shell/GoalPicker';   // v4.8 第②批：目标直达
 // v4.3.3 八阶段：在线测验 + 课后作业
 import QuizStage from './QuizStage';
 import HomeworkStage from './HomeworkStage';
@@ -1375,6 +1376,8 @@ export default function V2App() {
   // v4.8：专家模式 = 展开右栏抽屉（课程信息/素材池/课程库/耗时）。新手默认收起，选择记住。
   const [expertMode, setExpertMode] = useState(() => readLocalStorage('yk:expertMode') === '1');
   const toggleExpertMode = () => setExpertMode((v) => { const n = !v; writeLocalStorage('yk:expertMode', n ? '1' : ''); return n; });
+  // v4.8 第②批：「这次要做什么」目标直达弹窗（备课空间确认后弹；左栏随时可开）
+  const [goalPicker, setGoalPicker] = useState(false);
   // v4.3.3 Codex Round 4 #1：单一来源契约（IPC 拉 contracts.js 内容）
   const [stageContracts, setStageContracts] = useState(null);
   const [apiForm, setApiForm] = useState(API_FORM);
@@ -1572,7 +1575,13 @@ export default function V2App() {
     STAGE_KEYS_V4.forEach((k) => {
       const types = STAGE_PRIMARY_ARTIFACTS[k] || [];
       const list = arr(stageArtifacts[k]).filter((a) => a && types.includes(a.type) && a.status !== 'deleted');
-      out[k] = { total: list.length, confirmed: list.filter(artifactIsConfirmed).length, perLesson: Boolean(perLesson[k]) };
+      // v4.8 第②批：脏标（上游改了需重看）与自动铺路（AI 草稿·未复核）两种"需要老师看一眼"的信号，随产物一起算
+      const dirtyList = list.filter((a) => a.dirty === true);
+      out[k] = {
+        total: list.length, confirmed: list.filter(artifactIsConfirmed).length, perLesson: Boolean(perLesson[k]),
+        dirty: dirtyList.length, dirtyReason: dirtyList[0]?.dirtyReason || '',
+        autoPath: list.filter((a) => a.metadata?.autoPath && a.metadata.autoPath.reviewed !== true).length,
+      };
     });
     return out;
   }, [stageArtifacts, STAGE_KEYS_V4]);
@@ -4677,6 +4686,7 @@ export default function V2App() {
             onSelect={selectStage}
             expertMode={expertMode}
             onToggleExpert={toggleExpertMode}
+            onGoal={() => setGoalPicker(true)}
           />
           <main className="v2-main v48-main">
             {/* 2026-05-16 v4.2.0 Phase A：会话上下文面包屑 —— 全 stage 共享 */}
@@ -4710,6 +4720,9 @@ export default function V2App() {
                   && (k === 'review_needed' || k === 'completed' || k === 'available');
               })()}
               onForceUnlock={() => handleForceUnlockNext(currentStage)}
+              dirtyCount={stageCounts[currentStage]?.dirty || 0}
+              dirtyReason={stageCounts[currentStage]?.dirtyReason || ''}
+              autoPathCount={stageCounts[currentStage]?.autoPath || 0}
               loadFails={ctxLoadFails}
               onReloadCtx={() => { setCtxLoadFails([]); loadNotebookContext(selectedNotebookId); }}
             />
@@ -4864,7 +4877,8 @@ export default function V2App() {
                 courseName={selectedNotebook?.name}
                 // 2026-08-08 老师反馈：点「已确认」应直接进下一阶段，不要再上翻找模块。
                 //   selectStage 内部会重新加载上下文（进度表预填因此拿到刚确认的档案）。
-                onContextConfirmed={() => { try { selectStage('schedule'); } catch (_) { /* ignore */ } }}
+                // v4.8 第②批：确认后先问「这次要做什么」——全流程仍走 selectStage('schedule')，目标直达走自动铺路
+                onContextConfirmed={() => setGoalPicker(true)}
               />
             ) : null}
 
@@ -5060,6 +5074,25 @@ export default function V2App() {
       {/* v4.3.3 功能4：阶段卡卡通老师助手对话框 */}
       {assistantStage ? (
         <StageAssistant stage={assistantStage} onClose={() => setAssistantStage(null)} />
+      ) : null}
+
+      {/* v4.8 第②批：目标直达弹窗（效果图画面 C） */}
+      {goalPicker && selectedNotebookId ? (
+        <GoalPicker
+          api={api}
+          notebookId={selectedNotebookId}
+          courseName={selectedNotebook?.name || ''}
+          onClose={() => setGoalPicker(false)}
+          onAll={() => { setGoalPicker(false); try { selectStage('schedule'); } catch (_) { /* ignore */ } }}
+          onArrived={async (target) => {
+            setGoalPicker(false);
+            // 直接调 IPC 用后端刚算的解锁结果（selectStage 的守卫读的是旧闭包，与 F39 同理）
+            const sw = await api.setWorkflowStage({ notebookId: selectedNotebookId, stage: target });
+            if (sw?.success) setWorkflowState(sw.data);
+            else window.alert(`进入「${STAGE_TITLE_MAP[target] || target}」失败：${sw?.error || '未知'}`);
+            await loadNotebookContext(selectedNotebookId);
+          }}
+        />
       ) : null}
 
       {/* ══════════════════════════════════════════════════════════════════

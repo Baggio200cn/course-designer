@@ -46,6 +46,21 @@ export function deriveFourSteps({ counts, state }) {
   return { steps, curIdx: curIdx === -1 ? steps.length - 1 : curIdx, allDone: curIdx === -1 };
 }
 
+const REASON_TEXT = {
+  'course-context-confirmed': '备课空间的课程语境档案重新确认了',
+  'schedule-confirmed': '教学进度表重新确认了',
+  'design-confirmed': '教学设计重新确认了',
+  'design-batch-confirmed': '教学设计批量确认了',
+  'ppt-confirmed': '课件重新确认了',
+  'ppt-batch-confirmed': '课件批量确认了',
+  'lecture-confirmed': '讲稿重新确认了',
+  'lecture-batch-confirmed': '讲稿批量确认了',
+  'quiz-confirmed': '测验重新确认了', 'quiz-edited': '测验改过了',
+  'homework-confirmed': '作业重新确认了', 'homework-edited': '作业改过了',
+  'video-confirmed': '微课重新确认了',
+};
+export function humanReason(reason) { return REASON_TEXT[String(reason || '')] || (reason ? `上游改过（${reason}）` : ''); }
+
 export default function StageHeader({
   index = 0,
   card,
@@ -58,11 +73,16 @@ export default function StageHeader({
   onForceUnlock,
   loadFails = [],
   onReloadCtx,
+  dirtyCount = 0,
+  dirtyReason = '',
+  autoPathCount = 0,
 }) {
   if (!card) return null;
   const state = card.state || {};
   const showSteps = card.key !== 'material';   // 备课空间是"上传 + 校对"，不是四段式
   const { steps, curIdx } = deriveFourSteps({ counts, state });
+  if (dirtyCount > 0) { const r = steps.find((x) => x.k === 'review'); if (r) { r.done = false; r.sub = `上游改了 · ${dirtyCount} 份需重看`; } }
+  const reasonText = humanReason(dirtyReason);
   return (
     <section className="v48-shead" data-testid="v48-stage-header" data-stage={card.key}>
       <div className="v48-shead-row">
@@ -108,6 +128,20 @@ export default function StageHeader({
         </div>
       ) : null}
 
+      {/* v4.8 第②批：上游改了 → 本环节产物需重看（依赖图失效传播；确认即视为重看过） */}
+      {dirtyCount > 0 ? (
+        <div className="v48-banner warn" role="status" data-testid="v48-dirty-banner">
+          <span>⚠ 上游环节改过，这里有 {dirtyCount} 份产物需要重看{reasonText ? `（${reasonText}）` : ''}。</span>
+          <span className="v48-banner-sub">到批量复核看一眼；点确认就算重看过。</span>
+        </div>
+      ) : null}
+      {/* v4.8 第②批：自动铺路的产物未经老师复核 */}
+      {autoPathCount > 0 ? (
+        <div className="v48-banner auto" role="status" data-testid="v48-autopath-banner">
+          <span>🤖 这一环节的 {autoPathCount} 份产物由 AI 自动铺路生成，还没经你复核。</span>
+          <span className="v48-banner-sub">到批量复核看一眼；点确认就算复核过。实施报告要求全部复核过。</span>
+        </div>
+      ) : null}
       {/* 阻塞卡：原「阻塞行动卡」，去掉已下线的 Agent 一键生成按钮 */}
       {state.key === 'blocked' ? (
         <div className="v48-banner danger" role="alert">

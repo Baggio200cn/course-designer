@@ -1,7 +1,7 @@
 # IPC Handler 文件地图（自动生成，勿手改）
 
 > 生成：2026-09-06 · 由 `scripts/gen-knowledge-maps.js` 扫描 `src/main/ipc/` 产出。
-> 共 **25 个 handler 文件 · 232 个 channel**。改了 handler 后重跑生成脚本；`npm run verify:docs` 会比对漂移。
+> 共 **26 个 handler 文件 · 236 个 channel**。改了 handler 后重跑生成脚本；`npm run verify:docs` 会比对漂移。
 
 ## 规则（不变）
 
@@ -23,10 +23,11 @@
 | `system.handlers.js` | 15 | 系统级 handlers |
 | `workbench.handlers.js` | 6 | workbench.handlers.js — 教师日志（2026-05-16 v4.2.0 重写） |
 
-## v2 handlers（16 文件 · 151 channel）
+## v2 handlers（17 文件 · 155 channel）
 
 | 文件 | channel 数 | 用途 |
 |---|---|---|
+| `v2/autopath.handlers.js` | 4 | autopath.handlers.js — 目标直达 · AI 自动铺路（v4.8 第②批 · 2026-09-06 老师拍板 A 方案） |
 | `v2/design.handlers.js` | 10 | v2 教学设计 handlers（Phase-9 阶段 C-2） |
 | `v2/homework.handlers.js` | 7 | v2 课后作业 stage handlers — v4.3.3 |
 | `v2/knowledge.handlers.js` | 8 | v2 知识层 handlers（本体 v2 一期 · 2026-08-21 老师六设定点拍板） |
@@ -54,6 +55,7 @@
 - **prompt.handlers.js**：`prompt:getTemplate` · `prompt:saveTemplate` · `prompt:render` · `prompt:getAdvice` · `prompt:applyAdvice` · `infocard:getTemplate` · `infocard:saveTemplate` · `infocard:generate`
 - **resource.handlers.js**：`resource:list` · `resource:delete` · `resource:getById` · `resource:update` · `resource:addTags` · `resource:listByTags` · `resource:listByModule` · `resource:listTags` · `resource:open` · `resource:import` · `resource:reindexLibrary`
 - **system.handlers.js**：`schedule:get` · `schedule:save` · `settings:saveApiKey` · `settings:getApiKey` · `v2:synthesizeLectureVoice` · `util:openExternalUrl` · `workspace:getNotebookRoot` · `system:fetchUrlContent` · `system:readXlsxContent` · `system:readEpubContent` · `system:readPptxContent` · `system:readDocxContent` · `system:readPdfContent` · `v2:readImageOcr` · `workspace:openNotebookRoot`
+- **v2/autopath.handlers.js**：`v2:autoPathPlan` · `v2:autoPathStart` · `v2:autoPathStatus` · `v2:autoPathCancel`
 - **v2/design.handlers.js**：`v2:generateDesign` · `v2:importDesign` · `v2:listDesignLessons` · `v2:saveDesign` · `v2:confirmDesign` · `v2:getDesignData` · `v2:exportDesignWord` · `v2:deleteDesignLesson` · `v2:listDeletedDesignLessons` · `v2:restoreDesignLesson`
 - **v2/homework.handlers.js**：`v2:homeworkGenerate` · `v2:homeworkAutoFix` · `v2:homeworkSave` · `v2:homeworkConfirm` · `v2:homeworkList` · `v2:homeworkGet` · `v2:homeworkExportWord`
 - **v2/knowledge.handlers.js**：`v2:knowledgeAnnotate` · `v2:knowledgeGet` · `v2:glossarySave` · `v2:courseFactsDraft` · `v2:courseFactsSave` · `v2:knowledgeGraphBuild` · `v2:knowledgeGraphSave` · `v2:knowledgeCoverage`

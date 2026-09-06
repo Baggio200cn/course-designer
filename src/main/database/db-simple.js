@@ -643,6 +643,16 @@ class DatabaseManager {
       normalizedPatch.confirmedAt = null;
       if (patch.lockedByUser === undefined) normalizedPatch.lockedByUser = false;
     }
+    // v4.8 第②批：老师点确认 = 重看过 → 清"上游改了"脏标；自动铺路的产物同时视为已复核。
+    //   dirty 只在这里清（此前 clearArtifactDirty 从没人调用，脏标一旦打上永不消失）。
+    if (patch.confirmed === true) {
+      if (patch.dirty === undefined) { normalizedPatch.dirty = false; normalizedPatch.dirtyReason = null; normalizedPatch.dirtyAt = null; }
+      const prevMeta = allData.artifacts[index].metadata || {};
+      const mergedMeta = { ...prevMeta, ...(patch.metadata || {}) };
+      if (mergedMeta.autoPath && mergedMeta.autoPath.reviewed !== true) {
+        normalizedPatch.metadata = { ...mergedMeta, autoPath: { ...mergedMeta.autoPath, reviewed: true, reviewedAt: new Date().toISOString() } };
+      }
+    }
     // v4.3.3 codex 复审（2026-05-30）：先算 lifecycle，撤销确认时强制 confirmedAt=null，
     //   即使调用方显式传了 lifecycle 也封死，不再保留旧确认时间（封死 DB 层不变量）。
     const _prevLifecycle = allData.artifacts[index].lifecycle || {};
@@ -1599,11 +1609,11 @@ class DatabaseManager {
    * @param {string} [reason] - 触发原因
    */
   markDownstreamDirty(notebookId, upstreamStage, reason = 'upstream changed') {
-    const STAGE_ORDER = ['schedule', 'design', 'ppt', 'lecture', 'quiz', 'homework', 'video', 'report'];
-    const upstreamIdx = STAGE_ORDER.indexOf(upstreamStage);
-    if (upstreamIdx < 0) return { affected: 0 };  // 未知 stage
-    const downstreamStages = STAGE_ORDER.slice(upstreamIdx + 1);
-    if (downstreamStages.length === 0) return { affected: 0 };
+    // v4.8 第②批（Codex P1-1）：下游集合改由依赖图算（v2/stage-graph · 唯一真源 contracts.STAGE_REQUIREMENTS 的传递闭包）。
+    //   旧实现按 8 阶段数组往后全标：homework 改了把 video 也标脏（video 只依赖 lecture）；material 不在数组里则静默不标。
+    //   material 是全环节软依赖 → 图函数里特判为"之后全部"。
+    const downstreamStages = require('../v2/stage-graph').downstreamStages(upstreamStage);
+    if (!downstreamStages.length) return { affected: 0, downstreamStages: [] };
     const data = this._readData();
     data.artifacts = Array.isArray(data.artifacts) ? data.artifacts : [];
     const now = new Date().toISOString();
@@ -1611,6 +1621,7 @@ class DatabaseManager {
     data.artifacts = data.artifacts.map((a) => {
       if (Number(a.notebookId) !== Number(notebookId)) return a;
       if (!downstreamStages.includes(a.stage)) return a;
+      if (a.status === 'deleted') return a;
       // 已 dirty 就不重复标，但更新 reason
       if (a.dirty) return { ...a, dirtyReason: reason, dirtyAt: now };
       affected += 1;

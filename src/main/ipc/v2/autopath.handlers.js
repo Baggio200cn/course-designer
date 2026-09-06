@@ -1,0 +1,334 @@
+/**
+ * autopath.handlers.js — 目标直达 · AI 自动铺路（v4.8 第②批 · 2026-09-06 老师拍板 A 方案）
+ *
+ * 老师原话：「备课空间结束后，可否让老师不用连续操作，有的老师只想完成课件，有的只想设计讲稿。」
+ * 做法（契约不动、事实链不断）：老师选一个目标环节 → 按 contracts.STAGE_REQUIREMENTS 算出必需的上游 →
+ * 逐个用**同一批 IPC handler**（invokeHandler，不复制逻辑）生成 + 走同一把质检尺子确认 →
+ * 产物打上 metadata.autoPath = { target, jobId, at, reviewed:false } → 老师落在目标环节。
+ *
+ * 纪律：
+ *   · 只铺上游，**不生成目标环节本身**——目标环节是老师要亲手做的那一步。
+ *   · 复核没过的节不自动确认（与批量复核同一把尺子），如实记进 notes 留给老师。
+ *   · 自动铺路的产物在左栏标 🤖"AI 草稿·未复核"；老师后来在该环节点确认 = 复核过（db 层清标记）。
+ *   · 实施报告要求上游全部复核过：report.handlers 在生成前检查，未复核的自动铺路产物会拦。
+ *   · 任务在进程内异步跑（一门 4 节课到课件约 6-10 分钟），前端轮询 v2:autoPathStatus；服务重启任务即失，
+ *     每一步幂等（已确认的节跳过），重跑即续。
+ */
+const { STAGE_ORDER, STAGE_TITLE, STAGE_PRIMARY_TYPE } = require('../../v2/contracts');
+const { upstreamStages } = require('../../v2/stage-graph');
+const { invokeHandler } = require('../_invoke');
+
+const ALLOWED_TARGETS = ['ppt', 'lecture', 'quiz', 'homework', 'video'];
+// 粗估：每节调用次数 / 分钟（写进 UI 的"预计"，不是承诺）
+const EST = { schedule: { calls: 1, minutes: 1.0 }, design: { calls: 1, minutes: 0.8 }, ppt: { calls: 1, minutes: 1.5 }, lecture: { calls: 3, minutes: 2.0 } };
+const JOBS = new Map();   // notebookId → job
+
+function isLive(a) { return a && a.status !== 'deleted'; }
+function isConfirmed(a) { return isLive(a) && a.confirmed === true && ['confirmed', 'exported', 'review_needed'].includes(String(a.status || '')); }
+function lessonNumberOf(a) {
+  const m = a.metadata || {};
+  return Number(m.lessonNumber) || Number(m.lessonContext && m.lessonContext.lessonNumber) || Number(a.content && a.content.lessonMeta && a.content.lessonMeta.lessonNumber) || 0;
+}
+function latestConfirmedSchedule(db, notebookId) {
+  return db.listArtifacts({ notebookId }).filter((a) => a.type === 'schedule_table' && a.stage === 'schedule' && isConfirmed(a))
+    .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0] || null;
+}
+function scheduleRows(db, notebookId) {
+  const sch = latestConfirmedSchedule(db, notebookId);
+  const rows = sch && sch.content && Array.isArray(sch.content.schedule) ? sch.content.schedule : [];
+  return rows.filter((r) => Number(r.session) > 0);
+}
+function confirmedByLesson(db, notebookId, stage) {
+  const type = STAGE_PRIMARY_TYPE[stage];
+  const map = new Map();
+  db.listArtifacts({ notebookId }).filter((a) => a.type === type && a.stage === stage && isConfirmed(a)).forEach((a) => {
+    const ln = lessonNumberOf(a);
+    if (ln > 0 && (!map.has(ln) || Number(a.id) > Number(map.get(ln).id))) map.set(ln, a);
+  });
+  return map;
+}
+function hasUnreviewedAutoPath(db, notebookId) {
+  const stages = new Set();
+  db.listArtifacts({ notebookId }).forEach((a) => {
+    const ap = a.metadata && a.metadata.autoPath;
+    if (isLive(a) && ap && ap.reviewed !== true) stages.add(a.stage);
+  });
+  return STAGE_ORDER.filter((s) => stages.has(s));
+}
+// 与前端 V2App.generateOneDesign 的 lessonForm 构造同字段（canvas 断言锁两边字段集一致）
+function lessonFormFromRow(row, fallbackTopic = '') {
+  const hours = Number(row.hours) || 2;
+  const theory = Math.round((hours / 2) * 2) / 2;
+  return {
+    lessonNumber: Number(row.session),
+    topic: String(row.content || fallbackTopic || '').trim(),
+    chapter: String(row.chapterTitle || row.chapterDisplay || row.chapter || '').trim(),
+    weekRange: `第 ${row.week} 周`,
+    theoryHours: theory,
+    practiceHours: hours - theory,
+  };
+}
+function lessonMetaFromDesign(a) {
+  const m = a.metadata || {};
+  const lm = (a.content && a.content.lessonMeta) || {};
+  return {
+    lessonNumber: lessonNumberOf(a),
+    topic: String(m.topic || lm.topic || '').trim(),
+    chapter: String(m.chapter || lm.chapter || ''),
+    theoryHours: Number(m.theoryHours || lm.theoryHours) || 0,
+    practiceHours: Number(m.practiceHours || lm.practiceHours) || 0,
+    weekRange: String(m.weekRange || lm.weekRange || ''),
+  };
+}
+// 前端 normalizePptPagesWithPrompts 的服务端最小等价：缺 imagePrompt 的页给一句确定性描述（配图链路会再兜底）
+function ensurePagePrompts(pages, courseName) {
+  return (Array.isArray(pages) ? pages : []).map((p, i) => {
+    if (p && String(p.imagePrompt || '').trim()) return p;
+    const key = Array.isArray(p && p.keyContent) ? p.keyContent.join('；') : String((p && p.keyContent) || '');
+    return { ...p, imagePrompt: `${courseName || '课程'}·${(p && p.title) || '第 ' + (i + 1) + ' 页'}：${key.slice(0, 80)}。扁平插画，无文字。` };
+  });
+}
+
+function buildPlan(db, notebookId, target) {
+  const notebook = db.getNotebookById(notebookId);
+  if (!notebook) throw new Error('Notebook not found');
+  if (!ALLOWED_TARGETS.includes(target)) throw new Error(`目标环节不支持：${target}（可选：${ALLOWED_TARGETS.join('/')}）`);
+  const path = upstreamStages(target);
+  const rows = scheduleRows(db, notebookId);
+  const scheduleDone = rows.length > 0;
+  const lessons = rows.map((r) => Number(r.session));
+  let calls = 0; let minutes = 0;
+  const steps = path.map((stage) => {
+    if (stage === 'schedule') {
+      if (!scheduleDone) { calls += EST.schedule.calls; minutes += EST.schedule.minutes; }
+      return { stage, title: STAGE_TITLE[stage] || stage, status: scheduleDone ? 'done' : 'todo', have: scheduleDone ? 1 : 0, need: 1 };
+    }
+    const have = scheduleDone ? lessons.filter((ln) => confirmedByLesson(db, notebookId, stage).has(ln)).length : 0;
+    const need = scheduleDone ? lessons.length : null;
+    const missing = need === null ? null : Math.max(0, need - have);
+    const est = EST[stage] || { calls: 1, minutes: 1 };
+    if (missing === null) { /* 进度表未定，节数未知：按未知记 */ } else { calls += est.calls * missing; minutes += est.minutes * missing; }
+    return { stage, title: STAGE_TITLE[stage] || stage, status: need !== null && have >= need ? 'done' : (have > 0 ? 'partial' : 'todo'), have, need };
+  });
+  const blockers = [];
+  if (!scheduleDone && path.includes('schedule')) {
+    if (!(Number(notebook.hoursPerSession) > 0)) blockers.push('缺「每次课学时」——右上角「课程信息 → 编辑上下文」填一下（例如 2）');
+    if (!(Number(notebook.totalHours) > 0)) blockers.push('缺「总学时」——右上角「课程信息 → 编辑上下文」填一下');
+  }
+  const running = JOBS.get(notebookId);
+  return {
+    target, targetTitle: STAGE_TITLE[target] || target, path: steps, lessons: scheduleDone ? lessons.length : null,
+    blockers, estimate: { calls, minutes: Math.round(minutes), unknownLessons: !scheduleDone },
+    running: running && running.status === 'running' ? { id: running.id, target: running.target } : null,
+  };
+}
+
+function snapshot(job) {
+  if (!job) return { status: 'idle' };
+  return { id: job.id, notebookId: job.notebookId, target: job.target, status: job.status, current: job.current, steps: job.steps, notes: job.notes, error: job.error, startedAt: job.startedAt, endedAt: job.endedAt || null };
+}
+
+async function runJob(job, deps) {
+  const { db, emitBackendEvent, syncWorkflowStageAvailability } = deps;
+  const { notebookId, target } = job;
+  const nb = db.getNotebookById(notebookId);
+  const courseName = (nb && nb.name) || '课程';
+  const say = (stage, msg, extra = {}) => {
+    job.current = msg;
+    try { emitBackendEvent && emitBackendEvent({ notebookId, scope: 'autopath', type: 'autopath.progress', stage, payload: { msg, jobId: job.id, ...extra } }); } catch (_) { /* best-effort */ }
+  };
+  const step = (o) => { job.steps.push({ at: new Date().toISOString(), ...o }); };
+  const tag = (artifactId) => {
+    try {
+      const a = db.getArtifactById(Number(artifactId));
+      if (!a) return;
+      db.updateArtifact(Number(artifactId), { metadata: { ...(a.metadata || {}), autoPath: { target, jobId: job.id, at: new Date().toISOString(), reviewed: false } } });
+    } catch (e) { job.notes.push(`产物 #${artifactId} 打自动铺路标记失败：${e.message}`); }
+  };
+  const cancelled = () => { if (job.cancel) { job.status = 'cancelled'; say('', '已取消'); return true; } return false; };
+
+  try {
+    const plan = buildPlan(db, notebookId, target);
+    if (plan.blockers.length) throw new Error(plan.blockers.join('；'));
+    for (const st of plan.path) {
+      if (cancelled()) return;
+      const stage = st.stage;
+      // ── ① 进度表（课程级，一份）──
+      if (stage === 'schedule') {
+        if (st.status === 'done') { step({ stage, ok: true, skipped: true, msg: '已有确认的进度表，跳过' }); continue; }
+        say(stage, '正在生成教学进度表…');
+        const r = await invokeHandler('v2:generateSchedule', {
+          notebookId, courseName, school: nb.school || undefined, totalHours: Number(nb.totalHours) || undefined,
+          textbook: nb.textbook || undefined, hoursPerSession: Number(nb.hoursPerSession) || 0,
+        });
+        if (!r || !r.success) throw new Error(`进度表生成失败：${(r && r.error) || '未知'}`);
+        const artifactId = Number(r.data && r.data.artifactId);
+        const c = await invokeHandler('v2:confirmSchedule', { notebookId, artifactId });
+        if (!c || !c.success) throw new Error(`进度表确认失败：${(c && c.error) || '未知'}`);
+        tag(artifactId);
+        step({ stage, ok: true, artifactId, msg: '进度表已生成并确认（AI 草稿·未复核）' });
+        continue;
+      }
+      const rows = scheduleRows(db, notebookId);
+      if (!rows.length) throw new Error('没有已确认的进度表，无法按节铺路');
+      // ── ② 教学设计（按节）──
+      if (stage === 'design') {
+        const have = confirmedByLesson(db, notebookId, 'design');
+        const made = [];
+        for (const row of rows) {
+          if (cancelled()) return;
+          const ln = Number(row.session);
+          if (have.has(ln)) { step({ stage, lessonNumber: ln, ok: true, skipped: true }); continue; }
+          say(stage, `正在生成第 ${ln} 节教学设计…`, { lessonNumber: ln });
+          const lessonForm = lessonFormFromRow(row);
+          if (!lessonForm.topic) { step({ stage, lessonNumber: ln, ok: false, error: '进度表这一行缺主题' }); job.notes.push(`第 ${ln} 节：进度表缺主题，跳过`); continue; }
+          try {
+            const r = await invokeHandler('v2:generateDesign', { notebookId, courseName, lessonMeta: lessonForm });
+            if (!r || !r.success) throw new Error((r && r.error) || '未知');
+            made.push({ ln, artifactId: Number(r.data && r.data.artifactId) });
+          } catch (e) { step({ stage, lessonNumber: ln, ok: false, error: e.message }); job.notes.push(`第 ${ln} 节教学设计生成失败：${e.message}`); }
+        }
+        if (made.length) {
+          say(stage, '教学设计零 AI 复核中…');
+          const rv = await invokeHandler('v2:reviewStageBatch', { notebookId, stage: 'design' });
+          const items = (rv && rv.success && rv.data && Array.isArray(rv.data.items)) ? rv.data.items : [];
+          for (const m of made) {
+            if (cancelled()) return;
+            const it = items.find((x) => Number(x.artifactId) === m.artifactId) || items.find((x) => Number(x.lessonNumber) === m.ln);
+            if (it && it.status !== 'ok') { step({ stage, lessonNumber: m.ln, ok: false, error: `复核未过（${it.status}），留给老师` }); job.notes.push(`第 ${m.ln} 节教学设计复核未过，没有自动确认——请到教学设计环节看一眼`); continue; }
+            const c = await invokeHandler('v2:confirmDesign', { notebookId, artifactId: m.artifactId });
+            if (!c || !c.success) { step({ stage, lessonNumber: m.ln, ok: false, error: `确认失败：${(c && c.error) || '未知'}` }); continue; }
+            tag(m.artifactId);
+            step({ stage, lessonNumber: m.ln, ok: true, artifactId: m.artifactId });
+          }
+        }
+        continue;
+      }
+      // ── ③ 课件（按节，需已确认设计）──
+      if (stage === 'ppt') {
+        const designs = confirmedByLesson(db, notebookId, 'design');
+        const have = confirmedByLesson(db, notebookId, 'ppt');
+        if (!designs.size) throw new Error('没有任何已确认的教学设计，课件铺不了');
+        const wf = db.getWorkflowState(notebookId) || {};
+        const templateKey = wf.pptTemplateKey || 'magazine_editorial';
+        for (const [ln, d] of Array.from(designs.entries()).sort((a, b) => a[0] - b[0])) {
+          if (cancelled()) return;
+          if (have.has(ln)) { step({ stage, lessonNumber: ln, ok: true, skipped: true }); continue; }
+          say(stage, `正在生成第 ${ln} 节课件骨架…`, { lessonNumber: ln });
+          try {
+            const lm = lessonMetaFromDesign(d);
+            const plan = await invokeHandler('v2:generatePptPlan', {
+              notebookId, designId: d.id, courseName, prevPages: [], imageAspect: '16:9', imageQuality: 'medium',
+              templateKey, mainAccentColor: '', imageStylePreset: wf.pptImageStylePreset || 'flat', externalReferences: [],
+            });
+            if (!plan || !plan.success) throw new Error((plan && plan.error) || '大纲生成失败');
+            const raw = plan.data && (Array.isArray(plan.data.pages) && plan.data.pages.length ? plan.data.pages : plan.data.pptPages);
+            const pages = ensurePagePrompts(raw, courseName).map((p) => ({ ...p, _lessonNumber: ln }));
+            const c = await invokeHandler('v2:confirmPptStage', {
+              notebookId, pptPages: pages, templateKey,
+              lessonContext: { lessonNumber: ln, topic: lm.topic, totalHours: (lm.theoryHours + lm.practiceHours) || undefined },
+            });
+            if (!c || !c.success) throw new Error((c && c.error) || '确认失败');
+            const after = confirmedByLesson(db, notebookId, 'ppt').get(ln);
+            if (after) tag(after.id);
+            step({ stage, lessonNumber: ln, ok: true, artifactId: after ? after.id : null });
+          } catch (e) { step({ stage, lessonNumber: ln, ok: false, error: e.message }); job.notes.push(`第 ${ln} 节课件：${e.message}`); }
+        }
+        continue;
+      }
+      // ── ④ 讲稿（按节，需已确认课件 + 设计）──
+      if (stage === 'lecture') {
+        const designs = confirmedByLesson(db, notebookId, 'design');
+        const ppts = confirmedByLesson(db, notebookId, 'ppt');
+        const have = confirmedByLesson(db, notebookId, 'lecture');
+        if (!ppts.size) throw new Error('没有任何已确认的课件，讲稿铺不了');
+        for (const ln of Array.from(ppts.keys()).sort((a, b) => a - b)) {
+          if (cancelled()) return;
+          if (have.has(ln)) { step({ stage, lessonNumber: ln, ok: true, skipped: true }); continue; }
+          const d = designs.get(ln);
+          if (!d) { step({ stage, lessonNumber: ln, ok: false, error: '缺该节已确认教学设计' }); continue; }
+          say(stage, `正在生成第 ${ln} 节讲稿（草稿→正式稿）…`, { lessonNumber: ln });
+          try {
+            const lessonMeta = lessonMetaFromDesign(d);
+            const dr = await invokeHandler('v2:lessonGenerateDraft', { notebookId, lessonMeta, referenceMaterials: [] });
+            if (!dr || !dr.success) throw new Error((dr && dr.error) || '草稿生成失败');
+            const draftScript = String(dr.data && dr.data.draftScript || '');
+            if (draftScript.length < 200) throw new Error('草稿过短');
+            const f = await invokeHandler('v2:lessonGenerateFormal', { notebookId, lessonMeta, priorDraft: draftScript, referenceMaterials: [] });
+            if (!f || !f.success) throw new Error((f && f.error) || '正式稿生成失败');
+            const finalScript = String(f.data && f.data.finalScript || '');
+            if (!finalScript) throw new Error('正式稿为空');
+            const sv = await invokeHandler('v2:lessonSave', {
+              notebookId, lessonMeta,
+              content: { draftScript, finalScript, drafts: { a: draftScript, b: '', c: '' }, selectedDraft: 'a', referenceMaterials: [], qualityMeta: (f.data && f.data.qualityMeta) || null },
+            });
+            if (!sv || !sv.success) throw new Error((sv && sv.error) || '保存失败');
+            const lessonId = Number(sv.data && sv.data.lessonId);
+            const cf = await invokeHandler('v2:lessonConfirm', { notebookId, lessonId });
+            if (!cf || !cf.success) throw new Error((cf && cf.error) || '确认失败');
+            tag(lessonId);
+            step({ stage, lessonNumber: ln, ok: true, artifactId: lessonId });
+          } catch (e) { step({ stage, lessonNumber: ln, ok: false, error: e.message }); job.notes.push(`第 ${ln} 节讲稿：${e.message}`); }
+        }
+        continue;
+      }
+      step({ stage, ok: false, error: '自动铺路暂不支持该环节' });
+      job.notes.push(`${STAGE_TITLE[stage] || stage}：自动铺路暂不支持，需老师手动完成`);
+    }
+    try { if (typeof syncWorkflowStageAvailability === 'function') syncWorkflowStageAvailability(notebookId, { preferredStage: target }); } catch (e) { job.notes.push('解锁重算失败：' + e.message); }
+    job.status = job.notes.length ? 'done_with_notes' : 'done';
+    say(target, job.status === 'done' ? `铺路完成，可以从「${STAGE_TITLE[target]}」开始了` : `铺路完成，但有 ${job.notes.length} 条需要你看`);
+  } catch (e) {
+    job.status = 'failed';
+    job.error = e.message;
+    say('', `铺路中断：${e.message}`);
+  } finally {
+    job.endedAt = new Date().toISOString();
+    try { emitBackendEvent && emitBackendEvent({ notebookId, scope: 'autopath', type: 'autopath.finished', stage: target, payload: { jobId: job.id, status: job.status, error: job.error } }); } catch (_) { /* ignore */ }
+  }
+}
+
+function register(ipcMain, getDeps) {
+  ipcMain.handle('v2:autoPathPlan', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      return { success: true, data: buildPlan(db, notebookId, String(payload.target || '')) };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  ipcMain.handle('v2:autoPathStart', async (event, payload = {}) => {
+    const deps = getDeps();
+    try {
+      if (!deps.db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      const target = String(payload.target || '');
+      if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      const existing = JOBS.get(notebookId);
+      if (existing && existing.status === 'running') return { success: false, error: '这门课已有一个自动铺路任务在跑，等它结束或先取消' };
+      const plan = buildPlan(deps.db, notebookId, target);
+      if (plan.blockers.length) return { success: false, error: plan.blockers.join('；') };
+      const job = { id: `ap-${notebookId}-${Date.now()}`, notebookId, target, status: 'running', current: '准备中…', steps: [], notes: [], error: null, cancel: false, startedAt: new Date().toISOString() };
+      JOBS.set(notebookId, job);
+      // 不 await：任务在进程内异步跑，前端轮询 v2:autoPathStatus
+      runJob(job, deps).catch((e) => { job.status = 'failed'; job.error = e.message; });
+      return { success: true, data: { jobId: job.id, plan } };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  ipcMain.handle('v2:autoPathStatus', async (event, payload = {}) => {
+    const notebookId = Number(payload.notebookId);
+    return { success: true, data: snapshot(JOBS.get(notebookId)) };
+  });
+
+  ipcMain.handle('v2:autoPathCancel', async (event, payload = {}) => {
+    const job = JOBS.get(Number(payload.notebookId));
+    if (!job || job.status !== 'running') return { success: false, error: '没有在跑的自动铺路任务' };
+    job.cancel = true;
+    return { success: true, data: { jobId: job.id } };
+  });
+}
+
+module.exports = { register, buildPlan, hasUnreviewedAutoPath, lessonFormFromRow, ensurePagePrompts, ALLOWED_TARGETS, _JOBS: JOBS };

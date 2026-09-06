@@ -49,7 +49,8 @@ const v2LessonHandlers = require('./v2/lesson.handlers');         // Phase-9 课
 const v2QuizHandlers = require('./v2/quiz.handlers');             // v4.3.3 Step 5 在线测验
 const v2HomeworkHandlers = require('./v2/homework.handlers');     // v4.3.3 Step 6 课后作业
 const v2SessionHandlers = require('./v2/session.handlers');       // 2026-05-16 v4.2.0 Phase A：会话上下文
-const v2ReferenceHandlers = require('./v2/reference.handlers');   // 2026-06：外部参考素材 AI 解读（人在环确认）
+const v2ReferenceHandlers = require('./v2/reference.handlers');
+const v2AutoPathHandlers = require('./v2/autopath.handlers');   // v4.8 第②批：目标直达 · AI 自动铺路   // 2026-06：外部参考素材 AI 解读（人在环确认）
 const exportHandlers = require('./export.handlers');
 const resourceHandlers = require('./resource.handlers');
 const mediaHandlers = require('./media.handlers');
@@ -62,7 +63,9 @@ const workbenchHandlers = require('./workbench.handlers'); // Phase-7.7 A3: 教�
  * @param {Electron.IpcMain} ipcMain
  * @param {Function} getDeps - 惰性依赖获取函数
  */
-function registerAll(ipcMain, getDeps) {
+function registerAll(rawIpcMain, getDeps) {
+  // v4.8：包一层把 channel→fn 记进 _invoke.HANDLERS，自动铺路在进程内按顺序调同一批 handler（不复制逻辑）
+  const ipcMain = require('./_invoke').wrapIpcMain(rawIpcMain);
   notebookHandlers.register(ipcMain, getDeps);
   moduleHandlers.register(ipcMain, getDeps);
   courseHandlers.register(ipcMain, getDeps);
@@ -83,6 +86,7 @@ function registerAll(ipcMain, getDeps) {
   v2KnowledgeHandlers.register(ipcMain, getDeps); // 知识层（本体 v2 一期）
   v2SessionHandlers.register(ipcMain, getDeps);   // 会话上下文（跨 stage 实体绑定）
   v2ReferenceHandlers.register(ipcMain, getDeps); // 外部参考素材 AI 解读（人在环确认）
+  v2AutoPathHandlers.register(ipcMain, getDeps);  // 目标直达 · AI 自动铺路（v4.8 第②批）
   exportHandlers.register(ipcMain, getDeps);
   resourceHandlers.register(ipcMain, getDeps);
   mediaHandlers.register(ipcMain, getDeps);

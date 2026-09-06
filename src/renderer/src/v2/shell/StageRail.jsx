@@ -16,6 +16,8 @@ function railSub({ card, counts, locked, generating, reportBlockersCount }) {
     if (card.key === 'report' && reportBlockersCount > 0) return `还缺 ${reportBlockersCount} 个环节`;
     return '等待上游确认';
   }
+  if (c.dirty > 0) return `⚠ ${c.dirty} 份需重看`;
+  if (c.autoPath > 0) return '🤖 AI 草稿 · 未复核';
   if (c.total > 0) return c.perLesson ? `${c.confirmed}/${c.total} 节已确认` : (c.confirmed ? '已确认' : '待确认');
   return card.railHint || '';
 }
@@ -29,10 +31,14 @@ export default function StageRail({
   onSelect,
   expertMode = false,
   onToggleExpert,
+  onGoal,
 }) {
   return (
     <aside className="v48-rail" data-testid="v48-rail">
-      <div className="v48-rail-cap">课程开发 · {stageCards.length} 个环节</div>
+      <div className="v48-rail-cap">
+        <span>{stageCards.length} 个环节</span>
+        {onGoal ? <button type="button" className="v48-rail-goal" data-testid="v48-rail-goal" onClick={onGoal} title="选一个目标环节，前面必需的环节由 AI 自动铺路">这次要做什么？</button> : null}
+      </div>
       <div className="v48-rail-list">
         {stageCards.map((card, index) => {
           const state = card.state || {};
@@ -40,7 +46,8 @@ export default function StageRail({
           const done = state.key === 'completed';
           const cur = card.key === currentStage;
           const generating = Boolean(busyKey) && cur && String(busyKey).startsWith(card.key);
-          const cls = ['v48-st', cur ? 'cur' : '', done && !cur ? 'done' : '', locked ? 'lock' : '', state.tone ? `tone-${state.tone}` : ''].filter(Boolean).join(' ');
+          const c = counts[card.key] || {};
+          const cls = ['v48-st', cur ? 'cur' : '', done && !cur ? 'done' : '', locked ? 'lock' : '', state.tone ? `tone-${state.tone}` : '', c.dirty > 0 ? 'dirty' : '', c.autoPath > 0 && !(c.dirty > 0) ? 'auto' : ''].filter(Boolean).join(' ');
           return (
             <button
               key={card.key}

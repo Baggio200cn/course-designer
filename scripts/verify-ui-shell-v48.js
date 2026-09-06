@@ -124,6 +124,22 @@ async function main() {
     ok(await page.locator('.v48-st.cur[data-stage="schedule"]').count() === 1, '左栏高亮跟着切到进度表');
     ok(await page.locator('.v48-st.lock[data-stage="design"]').count() === 1, '③ 教学设计仍锁定（契约未动）');
 
+    // 4b. 目标直达弹窗（第②批）：左栏入口 → 默认"只要课件" → 后端算路径 → 缺学时阻塞 → 全流程可直接开始
+    await page.click('[data-testid="v48-rail-goal"]');
+    await page.waitForSelector('[data-testid="v48-goal"]', { timeout: 10000 });
+    ok(await page.locator('.v48-goal-card').count() === 5, '目标弹窗 5 个目标（全流程/课件/讲稿/测验作业/微课）');
+    await page.waitForFunction(() => /教学进度表/.test(document.querySelector('[data-testid="v48-goal-path"]')?.textContent || ''), null, { timeout: 15000 });
+    const pathText = await page.textContent('[data-testid="v48-goal-path"]');
+    ok(/目标＝教学课件/.test(pathText) && /教学进度表/.test(pathText) && /教学设计/.test(pathText), '默认目标=课件：路径 进度表 → 设计 → 👩‍🏫 课件（后端按依赖图算）');
+    ok(await page.locator('[data-testid="v48-goal-blockers"]').count() === 1 && /每次课学时/.test(await page.textContent('[data-testid="v48-goal-blockers"]')), '新课没填学时 → 阻塞提示"缺每次课学时"');
+    ok(await page.locator('[data-testid="v48-goal-go"]').isDisabled(), '有阻塞时「就这样开始」不可点（不会烧钱空跑）');
+    await page.screenshot({ path: path.join(OUT, 'v48-C-goal.png'), fullPage: false });
+    await page.click('.v48-goal-card[data-goal="all"]');
+    ok(!(await page.locator('[data-testid="v48-goal-go"]').isDisabled()), '选全流程 → 「从进度表开始」可点');
+    await page.click('[data-testid="v48-goal-go"]');
+    await page.waitForSelector('[data-testid="v48-goal"]', { state: 'detached', timeout: 5000 });
+    ok(await page.getAttribute('[data-testid="v48-stage-header"]', 'data-stage') === 'schedule', '全流程 → 回到进度表环节');
+
     // 5. 右栏抽屉：开关 + 记住
     await page.click('[data-testid="v48-expert-switch"]');
     await page.waitForSelector('[data-testid="v48-drawer"].open', { timeout: 5000 });

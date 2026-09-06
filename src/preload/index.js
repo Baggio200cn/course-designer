@@ -285,6 +285,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // ═══ Session 上下文 + 操作日志 + 工作台 ═══
   // v4.3.3 Codex Round 4 #1：单一来源契约
   getStageContractsV2: () => ipcRenderer.invoke('v2:getStageContracts'),
+  // v4.8 第②批：目标直达 · AI 自动铺路
+  autoPathPlanV2: (payload) => ipcRenderer.invoke('v2:autoPathPlan', payload),
+  autoPathStartV2: (payload) => ipcRenderer.invoke('v2:autoPathStart', payload),
+  autoPathStatusV2: (payload) => ipcRenderer.invoke('v2:autoPathStatus', payload),
+  autoPathCancelV2: (payload) => ipcRenderer.invoke('v2:autoPathCancel', payload),
   getSessionContextV2: (notebookId) => ipcRenderer.invoke('v2:getSessionContext', notebookId),
   updateSessionContextV2: (payload) => ipcRenderer.invoke('v2:updateSessionContext', payload),
   switchActiveLessonV2: (payload) => ipcRenderer.invoke('v2:switchActiveLesson', payload),

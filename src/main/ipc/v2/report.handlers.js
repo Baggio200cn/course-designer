@@ -43,6 +43,16 @@ function register(ipcMain, getDeps) {
       if (!Number.isFinite(notebookId) || notebookId <= 0) {
         return { success: false, error: 'notebookId 无效' };
       }
+      // v4.8 第②批（目标直达）：自动铺路的产物未经老师复核 → 报告不能生成。
+      //   契约（H1）不动：解锁仍按"已确认"算，这道闸只拦"确认了但没人看过"的那一类。
+      try {
+        const { hasUnreviewedAutoPath } = require('./autopath.handlers');
+        const { STAGE_TITLE } = require('../../v2/contracts');
+        const un = hasUnreviewedAutoPath(db, notebookId);
+        if (un.length) {
+          return { success: false, error: `以下环节的产物是 AI 自动铺路生成、还没经你复核：${un.map((s) => STAGE_TITLE[s] || s).join('、')}。到对应环节的批量复核看一眼并点「全部确认」，再回来生成报告。` };
+        }
+      } catch (e) { console.warn('[v2:generateReport] 自动铺路复核检查失败（放行）：' + e.message); }
 
       const notebook = ensureNotebookWorkspaceState
         ? ensureNotebookWorkspaceState(db.getNotebookById(notebookId))

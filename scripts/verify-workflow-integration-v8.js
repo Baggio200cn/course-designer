@@ -226,10 +226,12 @@ test('db.markDownstreamDirty(lecture) 精确传播到 quiz/homework/video/report
   // 提取 markDownstreamDirty 函数体（避免 require 整个 db-simple 触发 electron 依赖）
   const match = dbSrc.match(/markDownstreamDirty\(notebookId,[^)]*\)\s*\{[\s\S]*?\n  \}/);
   assert(match, '在 db-simple.js 没找到 markDownstreamDirty 实现');
-  // 用 Function 构造可执行版本
+  // 用 Function 构造可执行版本（v4.8 第②批：函数体里 require 依赖图 v2/stage-graph，这里把 require 按 db-simple 所在目录解析后传进去）
   const body = match[0].replace(/^markDownstreamDirty\([^)]+\)\s*\{/, '').replace(/\}$/, '');
-  const fn = new Function('notebookId', 'upstreamStage', 'reason', body);
-  const boundFn = fn.bind(stub);
+  const dbDir = path.dirname(dbSrcPath);
+  const req = (p) => require(path.resolve(dbDir, p));
+  const fn = new Function('require', 'notebookId', 'upstreamStage', 'reason', body);
+  const boundFn = fn.bind(stub, req);
   const result = boundFn(999, 'lecture', 'test-trigger');
 
   assert(result.affected === 3, `应 3 个下游 artifact dirty（quiz/homework/video），实际：${result.affected}`);
@@ -239,6 +241,47 @@ test('db.markDownstreamDirty(lecture) 精确传播到 quiz/homework/video/report
   assert(dirtyIds.includes(5), 'video_prompt (id=5) 应 dirty');
   assert(!dirtyIds.includes(1), 'ppt_outline (id=1) 不应 dirty（上游）');
   assert(!dirtyIds.includes(2), 'lecture_final (id=2) 不应 dirty（自身）');
+});
+
+// v4.8 第②批（Codex P1-1）：失效传播按依赖图，不再按数组线性往后全标
+test('stage-graph：下游=依赖图传递闭包（homework 改了不脏 video；material 之后全脏）', () => {
+  const g = require(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'stage-graph.js'));
+  assert(g.downstreamStages('homework').join(',') === 'report', `homework 下游应只有 report，实际 ${g.downstreamStages('homework')}`);
+  assert(g.downstreamStages('quiz').join(',') === 'report', `quiz 下游应只有 report，实际 ${g.downstreamStages('quiz')}`);
+  assert(g.downstreamStages('lecture').join(',') === 'quiz,homework,video,report', `lecture 下游，实际 ${g.downstreamStages('lecture')}`);
+  assert(g.downstreamStages('schedule').join(',') === 'design,ppt,lecture,quiz,homework,video,report', `schedule 下游，实际 ${g.downstreamStages('schedule')}`);
+  assert(g.downstreamStages('material').join(',') === 'schedule,design,ppt,lecture,quiz,homework,video,report', `material 下游应是之后全部，实际 ${g.downstreamStages('material')}`);
+  assert(g.downstreamStages('report').length === 0 && g.downstreamStages('nope').length === 0, 'report / 未知阶段无下游');
+  assert(g.upstreamStages('ppt').join(',') === 'schedule,design', `ppt 上游，实际 ${g.upstreamStages('ppt')}`);
+  assert(g.upstreamStages('lecture').join(',') === 'schedule,design,ppt', `lecture 上游，实际 ${g.upstreamStages('lecture')}`);
+  assert(g.upstreamStages('video').join(',') === 'schedule,design,ppt,lecture', `video 上游，实际 ${g.upstreamStages('video')}`);
+  assert(!g.upstreamStages('report').includes('material'), '上游永远不含 material（可跳过，软依赖）');
+});
+
+test('markDownstreamDirty 真行为：homework 改了只脏 report；material 改了下游全脏；deleted 不标', () => {
+  const fake = { artifacts: [
+    { id: 1, notebookId: 7, stage: 'schedule', type: 'schedule_table' },
+    { id: 2, notebookId: 7, stage: 'lecture', type: 'lecture_final' },
+    { id: 3, notebookId: 7, stage: 'homework', type: 'homework_set' },
+    { id: 4, notebookId: 7, stage: 'video', type: 'video_prompt' },
+    { id: 5, notebookId: 7, stage: 'report', type: 'implementation_report' },
+    { id: 6, notebookId: 7, stage: 'video', type: 'video_prompt', status: 'deleted' },
+    { id: 9, notebookId: 8, stage: 'video', type: 'video_prompt' },
+  ] };
+  const stub = { _readData: () => JSON.parse(JSON.stringify(fake)), _writeData: (d) => Object.assign(fake, d) };
+  const dbSrcPath = path.resolve(__dirname, '..', 'src', 'main', 'database', 'db-simple.js');
+  const m = fs.readFileSync(dbSrcPath, 'utf8').match(/markDownstreamDirty\(notebookId,[^)]*\)\s*\{[\s\S]*?\n  \}/);
+  const body = m[0].replace(/^markDownstreamDirty\([^)]+\)\s*\{/, '').replace(/\}$/, '');
+  const req = (p) => require(path.resolve(path.dirname(dbSrcPath), p));
+  const fn = new Function('require', 'notebookId', 'upstreamStage', 'reason', body).bind(stub, req);
+  const r1 = fn(7, 'homework', 'hw');
+  assert(r1.affected === 1 && fake.artifacts.find((a) => a.id === 5).dirty === true, `homework → 只有 report 脏，实际 affected=${r1.affected}`);
+  assert(!fake.artifacts.find((a) => a.id === 4).dirty, 'video 不依赖 homework，不该脏（旧线性实现会误标）');
+  const r2 = fn(7, 'material', 'ctx');
+  assert(fake.artifacts.find((a) => a.id === 1).dirty && fake.artifacts.find((a) => a.id === 2).dirty && fake.artifacts.find((a) => a.id === 4).dirty, 'material → 之后全部脏');
+  assert(!fake.artifacts.find((a) => a.id === 6).dirty, '回收站里的不标');
+  assert(!fake.artifacts.find((a) => a.id === 9).dirty, '别的课程不标');
+  assert(r2.downstreamStages.includes('schedule'), 'material 的下游含 schedule');
 });
 
 // 测 10.2：mock IPC handler 真实调 v2:forceUnlockNextStage 验证使用 contracts.STAGE_ORDER
