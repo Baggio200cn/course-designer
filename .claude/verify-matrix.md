@@ -19,7 +19,7 @@
 | scripts/deploy/* | `ssh 到服务器跑 deploy.sh 看 healthz` | 部署脚本本身没有单测，只能真跑 |
 | CLAUDE.md / .claude/*.md | `npm run verify:docs` | 入口页 ≤200 行 / DECISIONS 入口 <700 行 / 地图无漂移 |
 
-## `npm run verify:gate` 的组成（12 步，全绿才允许部署重启）
+## `npm run verify:gate` 的组成（13 步，全绿才允许部署重启）
 
 1. `node scripts/verify-contracts-v8.js`
 2. `node scripts/verify-workflow-integration-v8.js`
@@ -33,8 +33,9 @@
 10. `node scripts/verify-web-server.js`
 11. `node scripts/verify-render-shim.js`
 12. `node scripts/verify-ui-shell-v48.js`
+13. `node scripts/verify-ui-seeded-v48.js`
 
-## package.json 里全部 verify 命令（17 个）
+## package.json 里全部 verify 命令（18 个）
 
 | 命令 | 内容 |
 |---|---|
@@ -54,9 +55,10 @@
 | `npm run verify:release` | `node scripts/verify-contracts-v8.js && node scripts/verify-workflow-integration-v8.js && node scripts/verify-m…` |
 | `npm run verify:web` | `node scripts/verify-web-server.js` |
 | `npm run verify:ui-shell` | `node scripts/verify-ui-shell-v48.js` |
+| `npm run verify:ui-seeded` | `node scripts/verify-ui-seeded-v48.js` |
 | `npm run verify:render` | `node scripts/verify-render-shim.js` |
 
-## scripts/ 下全部 verify 脚本（46 个）
+## scripts/ 下全部 verify 脚本（47 个）
 
 - `scripts/verify-agent-memory.js`
 - `scripts/verify-artifact-tracker.js`
@@ -96,6 +98,7 @@
 - `scripts/verify-schedule-no-fabrication.js`
 - `scripts/verify-schedule-tolerant-parse.js`
 - `scripts/verify-task-runtime-events.js`
+- `scripts/verify-ui-seeded-v48.js`
 - `scripts/verify-ui-shell-v48.js`
 - `scripts/verify-user-lock-migration.js`
 - `scripts/verify-web-extractor.js`

@@ -1732,8 +1732,9 @@ const fakeDb = {
           'F20：撤销原因留档在代码注释（防止后人当作漏写又加回去）');
         }
         // ── F106（2026-09-06 老师实测：课件精修单页预览图被压扁）──────
-        ok(/\.ppt-editor-preview > div:first-child \{ height: auto !important; aspect-ratio: 16 \/ 9;/.test(read('src/renderer/src/v2/v2.css')),
-          'F106：精修预览卡片高度按 16:9 自算（不再被中栏纵向布局压成宽扁条）');
+        ok(/\.ppt-editor-preview > div:first-child \{ height: auto !important; aspect-ratio: 16 \/ 9; flex: 0 0 auto;/.test(read('src/renderer/src/v2/v2.css')),
+          'F106：精修预览卡片高度按 16:9 自算且不被 flex 压缩（真点门禁 verify-ui-seeded 量宽高比）');
+        ok(fs.existsSync(path.join(ROOT, 'scripts/verify-ui-seeded-v48.js')) && /verify-ui-seeded-v48/.test(read('package.json').split('"verify:gate"')[1] || ''), 'F107：带数据页面真点门禁（种课→课件精修量宽高比→讲稿→目标计划→失效横幅）已串进 verify:gate');
         // ── F105（2026-09-06 老师实测：课件参考区贴链接必报"没抓到正文"）──────
         {
           // 根因：web-extractor 返回 { success, data:{ text } }，material.handlers 两处读 res.text——从 08-08 写出来起没通过过一条链接。

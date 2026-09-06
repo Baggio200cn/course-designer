@@ -3941,4 +3941,5 @@ textarea, input, select {
 /* 2026-09-06 老师实测（课件精修·单页预览变形）：SlidePreview 卡片行内同时写了 width/height:100% + aspectRatio 16/9，
    三者并存时浏览器忽略比例、高度跟父容器走；三栏归位后中栏纵向弹性布局只给约 180px，卡片被压成宽扁条，图按 cover 拉伸。
    总览缩略图有固定高度容器所以正常。这里让精修预览的卡片高度回到"按 16:9 自算"（行内样式只能用 !important 压）。 */
-.ppt-editor-preview > div:first-child { height: auto !important; aspect-ratio: 16 / 9; max-width: 960px; }
+.ppt-editor-preview > div:first-child { height: auto !important; aspect-ratio: 16 / 9; flex: 0 0 auto; max-width: 960px; }
+/* 第二次真量：height:auto 生效了，但它是纵向 flex 子项，容器只有 311px 高，被 flex-shrink 压回 227px——flex:0 0 auto 让它不被压，容器自己滚 */
