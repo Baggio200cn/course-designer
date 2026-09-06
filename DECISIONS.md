@@ -676,3 +676,16 @@ dossier.stageDurations 里有现成的 spanText，但那是**开始到结束的�
 - **P1-4 教材回执**：`textbook-retrieval.retrieveForLesson` 统一返回 `receipt {materials, eligibleFiles, matchedFiles, matchedSegments, chars, candidates, dropped, reason}`
   （单一实现）；讲稿草稿（原有）+ 正式稿（新）+ 课件大纲（新，含"备课空间没有素材"）都带回执；课件批量零命中写进本节 warn。
 断言：canvas F103 ×16（含真行为：注入幂等 / 关开关 / gate 三态 / 空素材与命中两种回执）+ web-server healthz commit。
+
+## 2026-09-06 · F104 第④批「导入替代生成 + 通用重试策略」落地（老师拍板 C 方案 + Codex P1-2）
+
+- **导入替代生成（C）**：教学设计与讲稿早有导入入口，课件一直没有——新增 `v2:importPptOutline`：老师的 .pptx 经
+  pptx-parser 逐页取文字 → 页骨架（封面/内容/总结，不配 AI 图）→ 走**同一个** `v2:confirmPptStage`（`userForceAccept`，
+  老师自己的课件不按 AI 页数门槛卡）→ 产物标 `metadata.imported{sourceKind:'老师导入'}`；若原来是自动铺路产物则视为已复核。
+  前端：环节头「📎 已有文件？导入替代生成」只在设计/课件/讲稿显示；课件弹 `ImportReplace`（选节 + .pptx，≤20MB base64、
+  >20MB 走 /api/upload），设计/讲稿指路到本页已有导入区；目标弹窗加一句"已有课件先铺到设计再导入"。
+- **通用重试策略（P1-2）**：`agent/quality-retry.withQualityRetry({generate, validate, repair, policy})`——尝试上限硬钳 5、
+  接受判定、修正、耗尽选优、`isCancelled`/`signal` 取消（任务语义：老师点停，下一轮不开跑；在飞的由 abort 砍）。
+  `retry-loop.generateWithRetry` 改为兼容包装，输入输出形状一字不变，对接 request-utils 取消窗口。
+- F101 的"V2App < 5600 行"被后三批接线顶到 5615：阈值改 5650 并注明只许降不许升；V2App 本体拆分仍是挂账。
+断言：canvas F104 ×14（含 5 条真行为）；真点门禁 +1。**四个批次至此全部落地，等老师拍板基线文本后一起部署（含 F100）。**

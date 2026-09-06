@@ -25,7 +25,8 @@ import StageRail from './shell/StageRail';
 import StageHeader from './shell/StageHeader';
 import StageFooterBar from './shell/StageFooterBar';
 import ContextDrawer from './shell/ContextDrawer';
-import GoalPicker from './shell/GoalPicker';   // v4.8 第②批：目标直达
+import GoalPicker from './shell/GoalPicker';
+import ImportReplace from './shell/ImportReplace';   // v4.8 第④批：导入替代生成   // v4.8 第②批：目标直达
 // v4.3.3 八阶段：在线测验 + 课后作业
 import QuizStage from './QuizStage';
 import HomeworkStage from './HomeworkStage';
@@ -1378,6 +1379,8 @@ export default function V2App() {
   const toggleExpertMode = () => setExpertMode((v) => { const n = !v; writeLocalStorage('yk:expertMode', n ? '1' : ''); return n; });
   // v4.8 第②批：「这次要做什么」目标直达弹窗（备课空间确认后弹；左栏随时可开）
   const [goalPicker, setGoalPicker] = useState(false);
+  // v4.8 第④批：「已有文件？导入替代生成」弹窗（课件走新导入；设计/讲稿指路到本页导入区）
+  const [importReplace, setImportReplace] = useState(false);
   // v4.3.3 Codex Round 4 #1：单一来源契约（IPC 拉 contracts.js 内容）
   const [stageContracts, setStageContracts] = useState(null);
   const [apiForm, setApiForm] = useState(API_FORM);
@@ -4727,6 +4730,7 @@ export default function V2App() {
               dirtyCount={stageCounts[currentStage]?.dirty || 0}
               dirtyReason={stageCounts[currentStage]?.dirtyReason || ''}
               autoPathCount={stageCounts[currentStage]?.autoPath || 0}
+              onImportReplace={() => setImportReplace(true)}
               loadFails={ctxLoadFails}
               onReloadCtx={() => { setCtxLoadFails([]); loadNotebookContext(selectedNotebookId); }}
             />
@@ -5081,6 +5085,19 @@ export default function V2App() {
       ) : null}
 
       {/* v4.8 第②批：目标直达弹窗（效果图画面 C） */}
+      {/* v4.8 第④批：导入替代生成 */}
+      {importReplace && selectedNotebookId ? (
+        <ImportReplace
+          api={api}
+          notebookId={selectedNotebookId}
+          stage={currentStage}
+          lessons={arr(scheduleState?.schedule?.schedule).map((r) => ({ lessonNumber: Number(r.session) || 0, topic: String(r.content || '') })).filter((l) => l.lessonNumber > 0)}
+          templateKey={pptState.templateKey || 'magazine_editorial'}
+          onClose={() => setImportReplace(false)}
+          onDone={async () => { await loadNotebookContext(selectedNotebookId); setAssistantStatus('✅ 课件已导入并确认（标记「老师导入」）——下游讲稿将基于它逐页生成。'); }}
+        />
+      ) : null}
+
       {goalPicker && selectedNotebookId ? (
         <GoalPicker
           api={api}

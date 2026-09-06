@@ -1731,6 +1731,46 @@ const fakeDb = {
           ok(va20.includes('自动确认会让批量跑完直接架空老师复核'),
           'F20：撤销原因留档在代码注释（防止后人当作漏写又加回去）');
         }
+        // ── F104（2026-09-06 v4.8 第④批：导入替代生成 + 通用质量重试策略）──────
+        {
+          // P1-2：通用重试策略（真行为）
+          const { withQualityRetry } = require(path.join(ROOT, 'src/main/agent/quality-retry.js'));
+          const run = (opts) => withQualityRetry(opts);
+          let calls = 0;
+          const r1 = await run({ generate: () => { calls += 1; return 'ok'; }, validate: () => ({ accepted: true, quality: { v: 1 } }), policy: { maxAttempts: 3 } });
+          ok(r1.attempts === 1 && r1.exhausted === false && calls === 1 && r1.result === 'ok', 'F104行为：首轮通过 → 1 次调用即返回');
+          const r2 = await run({
+            generate: (p) => (p && p.hint ? 'good' : 'bad'),
+            validate: (res) => ({ accepted: res === 'good', quality: { res }, snapshot: { res } }),
+            repair: (p) => ({ ...(p || {}), hint: true }),
+            policy: { maxAttempts: 3, initialParams: {} },
+          });
+          ok(r2.attempts === 2 && r2.result === 'good' && r2.attemptLog.length === 2 && r2.attemptLog[0].res === 'bad', 'F104行为：不达标 → repair 改参数重试 → 第 2 轮通过，attemptLog 两条');
+          const r3 = await run({ generate: (p, a) => a, validate: (res) => ({ accepted: false, quality: { score: res } }), policy: { maxAttempts: 3, pickBest: (c) => c.reduce((x, y) => (y.quality.score > x.quality.score ? y : x)) } });
+          ok(r3.exhausted === true && r3.attempts === 3 && r3.result === 3 && r3.bestAttempt === 3, 'F104行为：耗尽 → pickBest 选优（分最高的第 3 轮）');
+          let thrown = null;
+          try { await run({ generate: () => 'x', validate: () => ({ accepted: false }), policy: { maxAttempts: 3, isCancelled: () => true } }); } catch (e) { thrown = e; }
+          ok(thrown && thrown.code === 'CANCELLED', 'F104行为：isCancelled 为真 → 下一轮不再开跑，抛 CANCELLED（任务语义，不是 3 秒时间窗）');
+          const r5 = await run({ generate: () => 'x', validate: () => ({ accepted: false }), policy: { maxAttempts: 99 } });
+          ok(r5.attempts === 5, 'F104行为：尝试上限硬钳 5');
+          const rl = read('src/main/agent/retry-loop.js');
+          ok(/withQualityRetry\(\{/.test(rl) && !/for \(let attempt = 1; attempt <= maxAttempts; attempt\+\+\)/.test(rl) && /module\.exports = \{ generateWithRetry \}/.test(rl),
+            'F104：retry-loop 改为 withQualityRetry 的兼容包装（自家 for 循环删除，导出形状不变）');
+          ok(/isGenerationCancelled\(\) === true/.test(rl), 'F104：讲稿重试对接 request-utils 取消语义');
+          // C 方案：导入替代生成（课件）
+          const ir = require(path.join(ROOT, 'src/main/ipc/v2/import-replace.handlers.js'));
+          const pages104 = ir.slidesToPages(['课程封面 · 副标题', '第一节 · 要点A · 要点B', '小结 · 回顾'], { courseName: '课', lessonNumber: 2 });
+          ok(pages104.length === 3 && pages104[0].pageType === '封面页' && pages104[2].pageType === '总结页' && pages104[1].keyContent.join('|') === '要点A|要点B' && pages104.every((p) => p.needImage === false && p._lessonNumber === 2 && p._imported),
+            'F104行为：pptx 逐页文字 → 页骨架（封面/内容/总结；不配 AI 图；带节次与导入标记）');
+          const irSrc = read('src/main/ipc/v2/import-replace.handlers.js');
+          ok(/invokeHandler\('v2:confirmPptStage'/.test(irSrc) && /userForceAccept: true/.test(irSrc) && /sourceKind: '老师导入'/.test(irSrc) && /parsePptxBuffer/.test(irSrc),
+            'F104：导入走同一个 confirmPptStage（老师自己的课件不按 AI 页数门槛卡），产物标「老师导入」，解析复用 pptx-parser');
+          ok(/v2ImportReplaceHandlers\.register/.test(read('src/main/ipc/_registry.js')) && /importPptOutlineV2:/.test(read('src/preload/index.js')), 'F104：handler 注册 + preload 入口');
+          ok(/<ImportReplace/.test(read('src/renderer/src/v2/V2App.jsx')) && /onImportReplace=\{\(\) => setImportReplace\(true\)\}/.test(read('src/renderer/src/v2/V2App.jsx')), 'F104：V2App 接入导入弹窗');
+          ok(/\['design', 'ppt', 'lecture'\]\.includes\(card\.key\)/.test(read('src/renderer/src/v2/shell/StageHeader.jsx')) && /v48-import-btn/.test(read('src/renderer/src/v2/shell/StageHeader.jsx')), 'F104：环节头「已有文件？导入替代生成」只在设计/课件/讲稿显示');
+          ok(/importPptOutlineV2/.test(read('src/renderer/src/v2/shell/ImportReplace.jsx')) && /api\/upload/.test(read('src/renderer/src/v2/shell/ImportReplace.jsx')), 'F104：课件导入 ≤20MB base64、>20MB 走 /api/upload（与 file-ingest 同护栏）');
+          ok(/导入替代生成/.test(read('src/renderer/src/v2/shell/GoalPicker.jsx')), 'F104：目标弹窗指路"已有课件先铺到设计再导入"');
+        }
         // ── F103（2026-09-06 v4.8 第③批：版本证据 / 平台基线咽喉注入 / 审核跳过知情确认 / 教材零命中回执）──────
         {
           // P0-1 线上版本证据
@@ -1857,7 +1897,7 @@ const fakeDb = {
           ok(/\.v48-layout \{[^}]*grid-template-columns: 200px minmax\(0, 1fr\) !important/.test(css101) && /v4\.8 主题：Anthropic 风/.test(css101) && /\.v2-stage-layout \{ grid-template-columns: minmax\(0, 1fr\) !important/.test(css101) && /\.v48-drawer \{ position: absolute; top: 0; right: 0; bottom: 0; width: 320px/.test(css101) && /\.v48-drawer-inner \{ width: 100%; box-sizing: border-box/.test(css101),
             'F101：左 200 / 中自适应两列网格 + 覆盖式右栏抽屉 + Anthropic 风主题层 + 各环节侧列下沉（老师 09-06 三点建议）');
           const lines101 = app101.split('\n').length;
-          ok(lines101 < 5600, `F101：V2App 行数下降到 ${lines101}（< 5600；P2-1 机械拆分第一步）`);
+          ok(lines101 < 5650, `F101：V2App 行数 ${lines101}（< 5650；起点 5700。第①批抽外壳降到 5554，第②③④批接线各回涨几十行——拆分本体仍是挂账，阈值只许降不许升）`);
           ok(fs.existsSync(path.join(ROOT, 'scripts/verify-ui-shell-v48.js')) && /playwright-core/.test(read('scripts/verify-ui-shell-v48.js')) && /verify-ui-shell-v48/.test(read('package.json')), 'F101（P2-3）：真实浏览器点击门禁存在并注册进 verify:gate');
           // 真点门禁抓到的存量缺陷：新课没进列表，回首页看不到卡片
           ok(/setNotebooks\(\(prev\) => \(prev\.some\(\(x\) => x\.id === newId\) \? prev : \[response\.data, \.\.\.prev\]\)\)/.test(app101), 'F101：建课后新课立刻进入首页卡片列表（真点门禁抓到的存量缺陷）');

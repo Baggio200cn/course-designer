@@ -128,7 +128,7 @@ export default function GoalPicker({ api, notebookId, courseName = '', onClose, 
               ) : null}
             </div>
             <div className="v48-goal-foot">
-              <span>🟡 自动铺路的环节会标记「AI 草稿·未复核」，随时可以回头看；实施报告仍要求全部复核过。</span>
+              <span>🟡 自动铺路的环节会标记「AI 草稿·未复核」，随时可以回头看；实施报告仍要求全部复核过。<br />📎 手上已有课件？先选「只要课件」让 AI 铺到教学设计，到课件环节点「导入替代生成」，回来再选「只要讲稿」。</span>
               {goal === 'all' ? (
                 <button type="button" className="v2-btn v2-btn-primary" data-testid="v48-goal-go" onClick={onAll}>从进度表开始 →</button>
               ) : (

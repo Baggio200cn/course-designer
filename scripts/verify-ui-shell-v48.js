@@ -123,6 +123,7 @@ async function main() {
     ok(nextDisabled, '进度表未确认时「进入下一环节」是灰的（不再"说已解锁、点了报错"）');
     ok(await page.locator('.v48-st.cur[data-stage="schedule"]').count() === 1, '左栏高亮跟着切到进度表');
     ok(await page.locator('.v48-st.lock[data-stage="design"]').count() === 1, '③ 教学设计仍锁定（契约未动）');
+    ok(await page.locator('[data-testid="v48-import-btn"]').count() === 0, '进度表环节没有「导入替代生成」按钮（只在设计/课件/讲稿出现）');
 
     // 4b. 目标直达弹窗（第②批）：左栏入口 → 默认"只要课件" → 后端算路径 → 缺学时阻塞 → 全流程可直接开始
     await page.click('[data-testid="v48-rail-goal"]');

@@ -3932,3 +3932,8 @@ textarea, input, select {
 .v48-goal-progress li.ok { color: #161616; } .v48-goal-progress li.skip { color: #6B655B; } .v48-goal-progress li.bad { color: #991B1B; }
 .v48-goal-notes { margin-top: 10px; background: #FFFBEB; border: 1px solid #FCD34D; border-radius: 8px; padding: 8px 12px; font-size: 13px; color: #92400E; }
 .v48-goal-notes ul { list-style: disc; padding-left: 18px; font-family: inherit; max-height: none; }
+
+/* ═══ v4.8 第④批：导入替代生成 ═══ */
+.v48-import { width: min(560px, 94vw); padding: 22px 24px; }
+.v48-import select, .v48-import input[type="file"] { width: 100%; box-sizing: border-box; font-size: 13px; padding: 8px 10px; border: 1px solid #D9D2C5; border-radius: 8px; background: #fff; }
+.v48-shead-import { font-size: 12px; padding: 5px 10px; white-space: nowrap; }

@@ -125,101 +125,61 @@ function isAcceptable(quality, totalHours) {
  *   attemptLog: Array      // 每次尝试的质量快照，用于日志/调试
  * }>}
  */
+// v4.8 第④批（Codex P1-2）：重试策略收敛到 agent/quality-retry.withQualityRetry（通用：生成→校验→修正→选优→取消），
+//   本函数改为兼容包装——输入输出形状一字不变，讲稿链的调用方与既有断言都不用动。
+const { withQualityRetry } = require('./quality-retry');
+
 async function generateWithRetry(params, agentOptions = {}) {
   const maxAttempts = Math.min(
     Math.max(1, Number(agentOptions.maxAttempts) || MAX_ATTEMPTS),
     5 // 硬上限，防止失控
   );
-  const onAttempt = typeof agentOptions.onAttempt === 'function' ? agentOptions.onAttempt : null;
   const totalHours = Number(params.totalHours) || 1;
-
-  let currentParams = { ...params };
-  const attemptLog = [];
-  const candidates = []; // 所有成功生成的候选，用于最终选优
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    let result;
-    let quality;
-
-    try {
-      result = await generateFormalLectureScript(currentParams);
-    } catch (err) {
-      // 生成本身报错，记录后立即停止（不再重试，把错误上抛）
-      attemptLog.push({ attempt, error: err.message, accepted: false });
-      throw err;
-    }
-
-    // 质量验证（纯函数，不调 AI）
-    quality = validateLectureStage(
-      {
-        drafts: params.drafts || {},
-        selectedDraft: params.preferred || 'a',
-        finalScript: result.script || ''
-      },
-      { requireFinal: true, totalHours }
-    );
-
-    const narrationCount = quality.checks?.finalNarrationCharCount || 0;
-    const errorCount = quality.errors.length;
-    // Phase-7.7 P1-B：识别"AI 生成失败走 fallback"的情况，让此类结果不被当成成功
-    const usedFallback = result?.meta?.generationMode === 'fallback';
-    if (usedFallback) {
-      // fallback 进 quality.errors 让 isAcceptable 返回 false + orchestrator 看到 quality.invalid
-      quality.errors = [...(quality.errors || []), 'AI 稿生成失败，已用 fallback 兜底（讲稿 deep 生成不可用）'];
-      quality.valid = false;
-    }
-    const accepted = isAcceptable(quality, totalHours) && !usedFallback;
-
-    const snapshot = { attempt, narrationCount, errorCount: quality.errors.length, warningCount: quality.warnings.length, accepted, usedFallback };
-    attemptLog.push(snapshot);
-    candidates.push({ result, quality, attempt, usedFallback });
-
-    if (onAttempt) {
-      try { onAttempt(snapshot); } catch (_) {}
-    }
-
-    console.log(
-      `[retry-loop] 第 ${attempt}/${maxAttempts} 次生成：` +
-      `讲述 ${narrationCount} 字，errors=${quality.errors.length}，accepted=${accepted}` +
-      (usedFallback ? '（⚠️ AI 失败走 fallback）' : '')
-    );
-
-    // 达标，立即返回
-    if (accepted) {
-      return { result, quality, attempts: attempt, exhausted: false, attemptLog };
-    }
-
-    // 还有机会重试，注入质量反馈
-    if (attempt < maxAttempts) {
-      const retryHint = buildRetryHint(quality, attempt, totalHours);
-      if (retryHint) {
-        currentParams = {
-          ...currentParams,
-          styleRubricText: (String(currentParams.styleRubricText || '')) + retryHint
-        };
+  const r = await withQualityRetry({
+    generate: (p) => generateFormalLectureScript(p),
+    validate: (result, attempt) => {
+      const quality = validateLectureStage(
+        { drafts: params.drafts || {}, selectedDraft: params.preferred || 'a', finalScript: result.script || '' },
+        { requireFinal: true, totalHours }
+      );
+      const narrationCount = quality.checks?.finalNarrationCharCount || 0;
+      const usedFallback = result?.meta?.generationMode === 'fallback';
+      if (usedFallback) {
+        quality.errors = [...(quality.errors || []), 'AI 稿生成失败，已用 fallback 兜底（讲稿 deep 生成不可用）'];
+        quality.valid = false;
       }
-    }
-  }
-
-  // 重试耗尽：从候选中选讲述字数最高的
-  const best = candidates.reduce((a, b) => {
-    const aCount = a.quality.checks?.finalNarrationCharCount || 0;
-    const bCount = b.quality.checks?.finalNarrationCharCount || 0;
-    return bCount > aCount ? b : a;
+      const accepted = isAcceptable(quality, totalHours) && !usedFallback;
+      console.log(
+        `[retry-loop] 第 ${attempt}/${maxAttempts} 次生成：` +
+        `讲述 ${narrationCount} 字，errors=${quality.errors.length}，accepted=${accepted}` +
+        (usedFallback ? '（⚠️ AI 失败走 fallback）' : '')
+      );
+      return { accepted, quality, snapshot: { narrationCount, errorCount: quality.errors.length, warningCount: quality.warnings.length, usedFallback } };
+    },
+    repair: (p, verdict, attempt) => {
+      const retryHint = buildRetryHint(verdict.quality, attempt, totalHours);
+      return retryHint ? { ...p, styleRubricText: (String(p.styleRubricText || '')) + retryHint } : p;
+    },
+    policy: {
+      maxAttempts,
+      initialParams: { ...params },
+      onAttempt: agentOptions.onAttempt,
+      // 取消语义：与 request-utils 的取消窗口对接——老师点了"停"，下一轮不再开跑（在飞的那次由 abort 砍）
+      isCancelled: typeof agentOptions.isCancelled === 'function'
+        ? agentOptions.isCancelled
+        : () => { try { return require('../api/request-utils').isGenerationCancelled() === true; } catch (_) { return false; } },
+      // 重试耗尽：从候选中选讲述字数最高的
+      pickBest: (candidates) => candidates.reduce((a, b) => {
+        const aCount = a.quality.checks?.finalNarrationCharCount || 0;
+        const bCount = b.quality.checks?.finalNarrationCharCount || 0;
+        return bCount > aCount ? b : a;
+      }),
+    },
   });
-
-  console.log(
-    `[retry-loop] 重试耗尽，选用第 ${best.attempt} 次结果` +
-    `（讲述 ${best.quality.checks?.finalNarrationCharCount || 0} 字）`
-  );
-
-  return {
-    result: best.result,
-    quality: best.quality,
-    attempts: maxAttempts,
-    exhausted: true,
-    attemptLog
-  };
+  if (r.exhausted) {
+    console.log(`[retry-loop] 重试耗尽，选用第 ${r.bestAttempt} 次结果（讲述 ${r.quality.checks?.finalNarrationCharCount || 0} 字）`);
+  }
+  return { result: r.result, quality: r.quality, attempts: r.attempts, exhausted: r.exhausted, attemptLog: r.attemptLog };
 }
 
 module.exports = { generateWithRetry };

@@ -51,6 +51,7 @@ const v2HomeworkHandlers = require('./v2/homework.handlers');     // v4.3.3 Step
 const v2SessionHandlers = require('./v2/session.handlers');       // 2026-05-16 v4.2.0 Phase A：会话上下文
 const v2ReferenceHandlers = require('./v2/reference.handlers');
 const v2AutoPathHandlers = require('./v2/autopath.handlers');   // v4.8 第②批：目标直达 · AI 自动铺路   // 2026-06：外部参考素材 AI 解读（人在环确认）
+const v2ImportReplaceHandlers = require('./v2/import-replace.handlers');   // v4.8 第④批：导入替代生成（课件）
 const exportHandlers = require('./export.handlers');
 const resourceHandlers = require('./resource.handlers');
 const mediaHandlers = require('./media.handlers');
@@ -87,6 +88,7 @@ function registerAll(rawIpcMain, getDeps) {
   v2SessionHandlers.register(ipcMain, getDeps);   // 会话上下文（跨 stage 实体绑定）
   v2ReferenceHandlers.register(ipcMain, getDeps); // 外部参考素材 AI 解读（人在环确认）
   v2AutoPathHandlers.register(ipcMain, getDeps);  // 目标直达 · AI 自动铺路（v4.8 第②批）
+  v2ImportReplaceHandlers.register(ipcMain, getDeps);  // 导入替代生成（v4.8 第④批）
   exportHandlers.register(ipcMain, getDeps);
   resourceHandlers.register(ipcMain, getDeps);
   mediaHandlers.register(ipcMain, getDeps);

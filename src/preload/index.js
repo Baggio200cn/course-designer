@@ -290,6 +290,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   autoPathStartV2: (payload) => ipcRenderer.invoke('v2:autoPathStart', payload),
   autoPathStatusV2: (payload) => ipcRenderer.invoke('v2:autoPathStatus', payload),
   autoPathCancelV2: (payload) => ipcRenderer.invoke('v2:autoPathCancel', payload),
+  // v4.8 第④批：导入替代生成（老师的 .pptx → 课件页骨架，走同一确认入口）
+  importPptOutlineV2: (payload) => ipcRenderer.invoke('v2:importPptOutline', payload),
   getSessionContextV2: (notebookId) => ipcRenderer.invoke('v2:getSessionContext', notebookId),
   updateSessionContextV2: (payload) => ipcRenderer.invoke('v2:updateSessionContext', payload),
   switchActiveLessonV2: (payload) => ipcRenderer.invoke('v2:switchActiveLesson', payload),

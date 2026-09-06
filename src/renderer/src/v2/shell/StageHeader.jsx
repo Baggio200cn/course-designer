@@ -76,6 +76,7 @@ export default function StageHeader({
   dirtyCount = 0,
   dirtyReason = '',
   autoPathCount = 0,
+  onImportReplace,
 }) {
   if (!card) return null;
   const state = card.state || {};
@@ -97,6 +98,10 @@ export default function StageHeader({
           </div>
           <p className="v48-shead-line">这一步：{STAGE_ONE_LINER[card.key] || card.hint}</p>
         </div>
+        {onImportReplace && ['design', 'ppt', 'lecture'].includes(card.key) ? (
+          <button type="button" className="v2-btn v2-btn-secondary v48-shead-import" data-testid="v48-import-btn" onClick={onImportReplace}
+            title="手上已有课件 / 教案 / 讲稿？导入替代 AI 生成（第④批 · 导入替代生成）">📎 已有文件？导入替代生成</button>
+        ) : null}
         {avatarSrc ? (
           <img
             src={avatarSrc}
