@@ -517,3 +517,5 @@ v4.8.0 更新改做到新稿——导航加 09、首屏标签带版本、STEP 9�
 - **上线顺序（人做）**：服务器装 Postgres 建库（三条命令已给）→ `bash deploy.sh`（此时仍 JSON，行为等价）→ 写 `/opt/yuke/pg.env` → `bash scripts/deploy/cutover-pg.sh` → healthz 看到 `"db":"pg"`。JSON 文件只读保留作回滚。
 - **有意的行为差异（子代理报告，勿当 bug 再查）**：jsonb 不保键序、丢 undefined 键；返回值是新对象不是缓存引用（改返回值不再等于改库——此前的隐性写法若存在，切换后会暴露为"改了没存"，属修正）；workflow/sessions/pause 的 notebookId 必须数字；主键撞车 +1 重试而非静默共存；`close()` 空操作，关池用 `DatabaseManagerPg.closeAll()`。
 - **教训**：修改器第一轮"看起来全改了"（745 处）实际漏 14 处 + 9 个立即调用函数返回 Promise——**改造类工作必须配一道独立的静态门禁**，不能只信改造工具自己的报告。
+- **2026-09-07 18:46 上线切换完成（Baggio 执行）**：Postgres 16 装于同机；`deploy.sh` 上线 `c0dc8e9`（healthz db:json，行为等价）；`--dry-run` 清点 5 租户 2443 条零坏记录；`cutover-pg.sh` 备份 JSON（2m16s）→ 迁移 + 反向对账 5/5 逐字段相等 → drop-in 注入 → 重启 → healthz `"db":"pg"`。JSON 文件只读留作回滚。首次密码不一致（pg.env 与库里不同）→ 用同一变量两边同写的办法一次解决。deploy.sh 在运行中被自己更新，本次快门禁仍是旧文案（web + render），下次部署起含 db-async + parity。
+- **观察项**：线上第一次真跑异步数据层——今晚夜跑（YK-NIGHTLY 经 HTTP 落 PG）是第一份真实证据；老师端真操作一轮后再谈批 2。
