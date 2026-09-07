@@ -100,15 +100,15 @@ function usage(p) {
 
 let dbCalls = 0; let dbBad = 0; let asyncCalls = 0; let asyncBad = 0; let leaks = 0;
 for (const [f, st] of parsed) {
-  traverse(st.ast, {
-    CallExpression(p) {
+  const visit = (p) => {
       const c = p.node.callee;
+      const isMem = t.isMemberExpression(c) || t.isOptionalMemberExpression(c);   // 可选链 db?.x?.() 同样要 await（2026-09-07 线上 401 教训）
       // ④ 泄漏
-      if (t.isMemberExpression(c) && t.isIdentifier(c.property) && /^_(readData|writeData)$/.test(c.property.name) && isDbReceiver(c.object) && !/[\\/]migrations[\\/]/.test(f)) {
+      if (isMem && t.isIdentifier(c.property) && /^_(readData|writeData)$/.test(c.property.name) && isDbReceiver(c.object) && !/[\\/]migrations[\\/]/.test(f)) {
         leaks++; problems.push(`${rel(f)}:${p.node.loc.start.line} 直翻 db.${c.property.name}()`);
       }
       // ① db 调用
-      if (t.isMemberExpression(c) && !c.computed && t.isIdentifier(c.property) && isDbReceiver(c.object) && DB_METHODS.has(c.property.name)) {
+      if (isMem && !c.computed && t.isIdentifier(c.property) && isDbReceiver(c.object) && DB_METHODS.has(c.property.name)) {
         dbCalls++;
         const u = usage(p);
         if (u !== 'awaited' && u !== 'chained') { dbBad++; problems.push(`${rel(f)}:${p.node.loc.start.line} db.${c.property.name}() 未 await（${u}）`); }
@@ -119,7 +119,7 @@ for (const [f, st] of parsed) {
       if (t.isIdentifier(c)) {
         if (st.asyncTop.has(c.name)) { name = c.name; src = 'local'; }
         else if (st.imports.has(c.name)) { const im = st.imports.get(c.name); const ms = parsed.get(im.mod); if (ms && ms.asyncTop.has(im.key || c.name)) { name = c.name; src = rel(im.mod); } }
-      } else if (t.isMemberExpression(c) && !c.computed && t.isIdentifier(c.property)) {
+      } else if (isMem && !c.computed && t.isIdentifier(c.property)) {
         if (t.isIdentifier(c.object) && st.imports.has(c.object.name)) { const im = st.imports.get(c.object.name); const ms = parsed.get(im.mod); if (ms && (ms.asyncTop.has(c.property.name) || ms.asyncMember.has(c.property.name))) { name = c.object.name + '.' + c.property.name; src = rel(im.mod); } }
         else if (t.isThisExpression(c.object) && st.asyncMember.has(c.property.name)) { name = 'this.' + c.property.name; src = 'local'; }
       }
@@ -128,8 +128,8 @@ for (const [f, st] of parsed) {
       const u = usage(p);
       if (u === 'used') { asyncBad++; problems.push(`${rel(f)}:${p.node.loc.start.line} ${name}() 是 async（${src}），结果当同步值用却没 await`); }
       else if (u === 'discarded') { asyncBad++; problems.push(`${rel(f)}:${p.node.loc.start.line} ${name}() 是 async（${src}），结果被丢弃——要么 await，要么 void（有意后台）或 .catch`); }
-    },
-  });
+  };
+  traverse(st.ast, { CallExpression: visit, OptionalCallExpression: visit });
 }
 
 console.log('\n═══ verify-db-async · db 调用必须 await / async 结果不能当同步值 ═══\n');

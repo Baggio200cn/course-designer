@@ -12,6 +12,7 @@ src\main\agent\context-builder.js	buildPptContext
 src\main\agent\memory.js	buildMemoryContext
 src\main\agent\memory.js	findSimilarMemories
 src\main\agent\memory.js	saveMemory
+src\main\api\provider-config.js	resolveProviderConfig
 src\main\index.js	applyConfirmedModuleImagesToFramework
 src\main\index.js	buildFrameworkPreviewMarkdown
 src\main\index.js	buildFrameworkPublicationBundle
@@ -22,6 +23,7 @@ src\main\index.js	buildPptPublicationBundle
 src\main\index.js	buildPptStageBundle
 src\main\index.js	buildV2BaseBundle
 src\main\index.js	buildVideoStageBundle
+src\main\index.js	createCourseAiClient
 src\main\index.js	createTrackedArtifact
 src\main\index.js	ensureNotebookWorkspaceState
 src\main\index.js	ensureWorkflowStateForNotebook
@@ -34,6 +36,7 @@ src\main\index.js	syncWorkflowStageAvailability
 src\main\index.js	updateTrackedArtifact
 src\main\index.js	upsertPptPageImageArtifacts
 src\main\index.js	upsertStageArtifact
+src\main\ipc\course.handlers.js	createAiClient
 src\main\ipc\v2\autopath.handlers.js	buildPlan
 src\main\ipc\v2\autopath.handlers.js	confirmedByLesson
 src\main\ipc\v2\autopath.handlers.js	hasUnreviewedAutoPath
@@ -43,8 +46,13 @@ src\main\ipc\v2\autopath.handlers.js	tag
 src\main\ipc\v2\design.handlers.js	_activeDesigns
 src\main\ipc\v2\design.handlers.js	_findDraftDesignByLesson
 src\main\ipc\v2\design.handlers.js	_smallestUnusedLesson
+src\main\ipc\v2\homework.handlers.js	createAiClient
+src\main\ipc\v2\lesson.handlers.js	pickAiClient
 src\main\ipc\v2\material.handlers.js	latestArtifact
 src\main\ipc\v2\material.handlers.js	pickNotebook
+src\main\ipc\v2\ppt.handlers.js	createAiClient
+src\main\ipc\v2\quiz.handlers.js	createAiClient
+src\main\ipc\v2\reference.handlers.js	createAiClient
 src\main\ipc\v2\report-upstream.helper.js	collectReportUpstream
 src\main\ipc\v2\report-upstream.helper.js	inferReportSourceArtifactIds
 src\main\ipc\v2\workspace.handlers.js	insideRoot

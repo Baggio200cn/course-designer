@@ -32,9 +32,9 @@ function pickLatestByLessonAndType(items, lessonNumber, type, stage) {
 }
 
 function register(ipcMain, getDeps) {
-  function createAiClient(payload) {
+  async function createAiClient(payload) {
     const { db } = getDeps();
-    const config = resolveProviderConfig({ payload, db });
+    const config = await resolveProviderConfig({ payload, db });
     return createAiClientByConfig(config);
   }
 
@@ -62,7 +62,7 @@ function register(ipcMain, getDeps) {
         ? lectureArtifact.metadata
         : (lectureArtifact.content?.lessonMeta || {});
 
-      const aiClient = createAiClient(payload);
+      const aiClient = await createAiClient(payload);
       const result = await generateHomeworkFromLecture({
         // 2026-08-07（B 项）：素材库透传。
         //   ⚠ 本 handler 上文只有 notebookId 没有 notebook 对象——第一版盲注入
@@ -114,7 +114,7 @@ function register(ipcMain, getDeps) {
       const { instruction, fixableCount, skipped } = autofix.buildHomeworkCombinedInstruction(before.findings, { hours });
       if (!fixableCount) return { success: true, data: { nothingToFix: true, before: before.findings, skipped, lessonNumber } };
 
-      const aiClient = createAiClientByConfig(resolveProviderConfig({ payload, db }));
+      const aiClient = createAiClientByConfig(await resolveProviderConfig({ payload, db }));
       if (!aiClient) return { success: false, error: '未配置 AI 客户端' };
       const beforeTasks = artifact.content?.tasks || [];
       let parsed;

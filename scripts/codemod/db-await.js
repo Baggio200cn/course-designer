@@ -274,11 +274,12 @@ function pass() {
       if (info === null) return;
       if (insertAwait(st, p)) added += 1;
     };
-    traverse(st.ast, {
-      CallExpression(p) {
+    // 2026-09-07 线上 401 根因：db?.getApiKey?.('ark_endpoint_text') 是 OptionalCallExpression，第一版只访 CallExpression → 10 处漏网，
+    //   Promise 被当成 endpoint 字符串送去上游。可选链与普通调用同一套规则。
+    const visit = (p) => {
         const callee = p.node.callee;
         let target = null;
-        if (t.isMemberExpression(callee) && !callee.computed && t.isIdentifier(callee.property)) {
+        if ((t.isMemberExpression(callee) || t.isOptionalMemberExpression(callee)) && !callee.computed && t.isIdentifier(callee.property)) {
           const prop = callee.property.name;
           if (isDbReceiver(callee.object) && DB_METHODS.has(prop)) target = `db.${prop}`;
           else if (t.isIdentifier(callee.object) && st.imports.has(callee.object.name)) {
@@ -311,8 +312,8 @@ function pass() {
         if (!target && t.isFunction(callee) && st.asyncNodes.has(callee)) target = 'iife';   // 只认本次改成 async 的，原本就 async 的 IIFE 多是有意的后台任务
         if (!target) return;
         handle(p, target);
-      },
-    });
+    };
+    traverse(st.ast, { CallExpression: visit, OptionalCallExpression: visit });
   }
   return added;
 }

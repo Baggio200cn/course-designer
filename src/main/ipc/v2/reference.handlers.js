@@ -13,9 +13,9 @@ const { resolveProviderConfig, createAiClientByConfig } = require('../../api/pro
 const { analyzeReference } = require('../../services/reference-analyzer.service');
 
 function register(ipcMain, getDeps) {
-  function createAiClient(payload) {
+  async function createAiClient(payload) {
     const { db } = getDeps();
-    const config = resolveProviderConfig({ payload, db });
+    const config = await resolveProviderConfig({ payload, db });
     return createAiClientByConfig(config);
   }
 
@@ -25,7 +25,7 @@ function register(ipcMain, getDeps) {
       if (!['style', 'content', 'imageStyle'].includes(purpose)) {
         return { success: false, error: `purpose 无效（应为 style/content/imageStyle），收到：${payload.purpose}` };
       }
-      const aiClient = createAiClient(payload);
+      const aiClient = await createAiClient(payload);
       if (!aiClient) {
         return { success: false, error: '未配置可用的 API Key / 文本 Endpoint，无法解读参考' };
       }

@@ -94,7 +94,7 @@ function register(ipcMain, getDeps) {
       const materials = Array.isArray(payload.materials) ? payload.materials.filter((m) => String(m && m.text || '').trim()) : [];
       if (!materials.length) return { success: false, error: '请先上传课程文件' };
 
-      const cfg = resolveProviderConfig({ db, payload, purpose: 'course_context' });
+      const cfg = await resolveProviderConfig({ db, payload, purpose: 'course_context' });
       const aiClient = createAiClientByConfig(cfg);
       const r = await courseCtxSvc.extract({ aiClient, materials, courseMeta: {} });
       if (!r.success) return r;
@@ -159,7 +159,7 @@ function register(ipcMain, getDeps) {
         return { success: false, error: '还没有上传任何课程文件——请先上传课程标准 / 人才培养方案等' };
       }
 
-      const cfg = resolveProviderConfig({ db, payload, purpose: 'course_context' });
+      const cfg = await resolveProviderConfig({ db, payload, purpose: 'course_context' });
       const aiClient = createAiClientByConfig(cfg);
 
       const result = await courseCtxSvc.extract({
@@ -424,7 +424,7 @@ function register(ipcMain, getDeps) {
       if (!query) return { success: false, error: '检索词为空' };
       // 复用现有 ARK key（无需新 key / 新账号 / bot_id）
       const { resolveProviderConfig } = require('../../api/provider-config');
-      const cfg = resolveProviderConfig({ payload, db }) || {};
+      const cfg = await resolveProviderConfig({ payload, db }) || {};
       const apiKey = cfg.apiKey || cfg.api_key || cfg.key;
       if (!apiKey) return { success: false, error: '未配置 API Key（右上角「API 配置」）' };
       const search = require('../../services/search.service');

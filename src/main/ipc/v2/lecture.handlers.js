@@ -130,7 +130,7 @@ function register(ipcMain, getDeps) {
         || {};
 
       // ── 3. 准备 AI 客户端 + 上下文 ──────────────────────────────────
-      const config = resolveProviderConfig({ payload, db, purpose: 'lecture_formal' });
+      const config = await resolveProviderConfig({ payload, db, purpose: 'lecture_formal' });
       const aiClient = createAiClientByConfig(config);
 
       const courseName = payload.courseName || notebook?.name || '课程';

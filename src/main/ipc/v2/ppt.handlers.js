@@ -42,9 +42,9 @@ const { buildPptContext } = require('../../agent/context-builder');  // Phase-5D
  * @param {Function} getDeps
  */
 function register(ipcMain, getDeps) {
-  function createAiClient(payload) {
+  async function createAiClient(payload) {
     const { db } = getDeps();
-    const config = resolveProviderConfig({ payload, db });
+    const config = await resolveProviderConfig({ payload, db });
     return createAiClientByConfig(config);
   }
 
@@ -116,7 +116,7 @@ function register(ipcMain, getDeps) {
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
       const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
-      const config = resolveProviderConfig({ payload, db });
+      const config = await resolveProviderConfig({ payload, db });
       const aiClient = createAiClientByConfig(config);
       const courseContext = {
         industryScenarios: notebook.industryScenarios || '',
@@ -284,7 +284,7 @@ function register(ipcMain, getDeps) {
       if (!notebookId || !lessons.length) return { success: false, error: '缺 notebookId / lessons' };
       const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
-      const aiClient = createAiClient(payload);
+      const aiClient = await createAiClient(payload);
       if (!aiClient) return { success: false, error: '未配置 AI 客户端' };
       const { generateVisualStoryboard } = require('../../script/ppt-pipeline-v2');
       const kgSvc = require('../../services/knowledge-graph.service');
@@ -330,7 +330,7 @@ function register(ipcMain, getDeps) {
       const notebookId = Number(payload.notebookId);
       const notebook = notebookId ? await db.getNotebookById(notebookId) : null;
       const modules = notebookId ? await db.getModulesByNotebook(notebookId) : [];
-      const aiClient = createAiClient(payload);
+      const aiClient = await createAiClient(payload);
 
       // 2026-05-16 v4.2.0 Phase A'：PPT 工作流顺序重构
       //   新顺序：schedule → design → PPT → lecture
@@ -639,7 +639,7 @@ function register(ipcMain, getDeps) {
       const missing = cov.missingKnowledgePoints(artifact, notebook);
       const issues = cov.factsIssues(artifact, notebook);   // 三期 #5：课程级事实不符页（考核权重/平台名）
       if (!missing.length && !issues.length) return { success: true, data: { nothingToFix: true, lessonNumber, pageCount: pages.length } };
-      const aiClient = createAiClient(payload);
+      const aiClient = await createAiClient(payload);
       if (!aiClient) return { success: false, error: '未配置 AI 客户端' };
       const systemPrompt = fsx.readFileSync(pathx.join(__dirname, '../../../../prompts/ppt-coverage-fix.md'), 'utf8');
       const lc = artifact.content?.lessonContext || {};
@@ -698,7 +698,7 @@ function register(ipcMain, getDeps) {
       }
       const notebook = notebookId ? await db.getNotebookById(notebookId) : null;
       const courseName = notebook?.name || '课程';
-      const aiClient = createAiClient(payload);
+      const aiClient = await createAiClient(payload);
 
       // 加载 prompt
       const promptPath = pathx.join(__dirname, '../../../../prompts/ppt-page-regenerate.md');
@@ -799,7 +799,7 @@ function register(ipcMain, getDeps) {
       const courseName = String(payload.courseName || notebook?.name || '课程');
       const totalHours = Number(payload.totalHours) || Number(notebook?.totalHours) || 1;
 
-      const aiClient = createAiClient(payload);
+      const aiClient = await createAiClient(payload);
       console.log(`[v2:regenerateDynamicExercise] 开始重生：${pages.length} 页源材料，课程「${courseName}」`);
 
       const { generateDynamicExercise } = require('../../services/ppt-dynamic-exercise.service');

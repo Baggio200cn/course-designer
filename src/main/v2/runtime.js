@@ -642,7 +642,7 @@ function createV2Runtime(deps = {}) {
               .catch((e) => console.warn('[auto-archive] lecture 异步失败：' + e.message));
           } catch (e) { console.warn('[auto-archive] lecture 触发失败：' + e.message); }
           // v4.3.3 Codex #2：新流程 lecture → quiz（不再 lecture → ppt）
-          syncWorkflowStageAvailability?.(notebookId, { preferredStage: 'lecture' });   // 2026-08-08 单节确认只解锁不跳转
+          await syncWorkflowStageAvailability?.(notebookId, { preferredStage: 'lecture' });   // 2026-08-08 单节确认只解锁不跳转
           // v4.3.3 Codex #5：上游 lecture 改 → 下游 quiz/homework/video/report 标 dirty
           if (typeof db.markDownstreamDirty === 'function') {
             try { await db.markDownstreamDirty(notebookId, 'lecture', 'lecture-confirmed'); } catch (_) {}
@@ -1074,7 +1074,7 @@ function createV2Runtime(deps = {}) {
             }
           });
           // v4.3.3 Codex #2：新流程 ppt → lecture（不再 ppt → video）
-          syncWorkflowStageAvailability?.(notebookId, { preferredStage: 'ppt' });   // 2026-08-08 单节确认只解锁不跳转
+          await syncWorkflowStageAvailability?.(notebookId, { preferredStage: 'ppt' });   // 2026-08-08 单节确认只解锁不跳转
           // 2026-08-08 确认即归档：课件成品自动写进 03-教学课件（失败不阻断确认）
           try {
             const { archiveConfirmedArtifact } = require('../services/auto-archive.service');

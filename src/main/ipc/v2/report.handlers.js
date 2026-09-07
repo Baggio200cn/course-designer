@@ -115,7 +115,7 @@ function register(ipcMain, getDeps) {
         upstreamArtifactIds = upstream.ids;
       }
 
-      const config = resolveProviderConfig({ payload, db });
+      const config = await resolveProviderConfig({ payload, db });
       const aiClient = createAiClientByConfig(config);
       if (!aiClient) {
         return { success: false, error: '未配置有效的 AI 客户端' };
@@ -212,7 +212,7 @@ function register(ipcMain, getDeps) {
       if (!instruction) return { success: false, error: '请输入修改指令（例如：特色部分突出素材直连；第四章再精炼一点）' };
       const current = payload.currentReport;
       if (!current || typeof current !== 'object' || !current.courseName) return { success: false, error: '当前没有可修改的报告——请先生成' };
-      const config = resolveProviderConfig({ payload, db });
+      const config = await resolveProviderConfig({ payload, db });
       const aiClient = createAiClientByConfig(config);
       if (!aiClient) return { success: false, error: '未配置有效的 AI 客户端' };
       const fs2 = require('fs');

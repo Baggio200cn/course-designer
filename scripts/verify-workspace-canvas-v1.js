@@ -2690,9 +2690,9 @@ const fakeDb = {
         {
           const { resolveProviderConfig } = require('../src/main/api/provider-config');
           const db8 = { getApiKey: (k) => ({ ark_endpoint_text: 'ep-t', ark_endpoint_purpose_judge: 'ep-j', ark: 'k' }[k] || '') };
-          const r1 = resolveProviderConfig({ payload: {}, db: db8, purpose: 'judge' });
-          const r2 = resolveProviderConfig({ payload: {}, db: db8, purpose: 'quiz' });
-          const r3 = resolveProviderConfig({ payload: {}, db: db8 });
+          const r1 = await resolveProviderConfig({ payload: {}, db: db8, purpose: 'judge' });
+          const r2 = await resolveProviderConfig({ payload: {}, db: db8, purpose: 'quiz' });
+          const r3 = await resolveProviderConfig({ payload: {}, db: db8 });
           ok(r1.endpointId === 'ep-j' && r2.endpointId === 'ep-t' && r3.endpointId === 'ep-t',
           'B8行为：purpose 能力位路由命中专用端点；未配置/无 purpose 时回退默认（行为不变，H15 不触发）');
           ok(read('src/main/api/provider-config.js').includes('发版前必须全卷重考'),

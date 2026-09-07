@@ -1275,8 +1275,8 @@ async function buildVideoStageBundle(notebookId) {
   };
 }
 
-function createCourseAiClient(payload = {}) {
-  const config = resolveProviderConfig({ payload, db });
+async function createCourseAiClient(payload = {}) {
+  const config = await resolveProviderConfig({ payload, db });
   return createAiClientByConfig(config);
 }
 

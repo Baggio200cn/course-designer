@@ -47,8 +47,8 @@ function pickPptForLesson(items, lessonNumber) {
 const { generateWithRetry } = require('../../agent/retry-loop');
 const { reviewAndRevise } = require('../../services/review.service');
 
-function pickAiClient(payload, db) {
-  const config = resolveProviderConfig({ payload, db });
+async function pickAiClient(payload, db) {
+  const config = await resolveProviderConfig({ payload, db });
   return createAiClientByConfig(config);
 }
 
@@ -559,7 +559,7 @@ function register(ipcMain, getDeps) {
       const attachments = Array.isArray(payload.attachments) ? payload.attachments : [];
       if (!instruction && attachments.length === 0) return { success: false, error: '请输入指令或上传素材' };
 
-      const aiClient = pickAiClient(payload, db);
+      const aiClient = await pickAiClient(payload, db);
       if (!aiClient) return { success: false, error: '未配置 AI 客户端' };
 
       const lessonMeta = payload.lessonMeta || {};
@@ -648,7 +648,7 @@ function register(ipcMain, getDeps) {
 
       const lessonMeta = payload.lessonMeta || {};
       let referenceMaterials = arr(payload.referenceMaterials);
-      const aiClient = pickAiClient(payload, db);
+      const aiClient = await pickAiClient(payload, db);
       if (!aiClient) return { success: false, error: '未配置有效的 AI 客户端' };
 
       // 相关性过滤（同 generateFormal）
@@ -965,7 +965,7 @@ function register(ipcMain, getDeps) {
       const drafts = { a: priorDraft, b: '', c: '' };
       const preferred = 'a';
       let referenceMaterials = arr(payload.referenceMaterials);
-      const aiClient = pickAiClient({ ...payload, _stage: 'lecture_formal' }, db);
+      const aiClient = await pickAiClient({ ...payload, _stage: 'lecture_formal' }, db);
       if (!aiClient) return { success: false, error: '未配置有效的 AI 客户端' };
 
       // 2026-05-15 问题一 B 层：正式稿生成前也做相关性过滤（与 ABC 草稿同策略）
@@ -1304,7 +1304,7 @@ function register(ipcMain, getDeps) {
         return { success: true, data: { nothingToFix: true, before: before.findings, skipped, lessonNumber } };
       }
 
-      const aiClient = pickAiClient(payload, db);
+      const aiClient = await pickAiClient(payload, db);
       if (!aiClient) return { success: false, error: '未配置 AI 客户端' };
       const script = String(artifact.content?.finalScript || artifact.content?.draftScript || '');
       let patched = '';

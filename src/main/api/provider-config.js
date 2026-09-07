@@ -37,10 +37,10 @@ function normalizeModelName(model) {
  * @param {Object} [args.db]
  * @param {'lecture_formal'|'general'} [args.purpose] - 调用目的，影响 endpoint 查找优先级
  */
-function resolveProviderConfig({ payload = {}, db, purpose }) {
+async function resolveProviderConfig({ payload = {}, db, purpose }) {
   const provider = String(payload.provider || 'ark').toLowerCase();
   const model = normalizeModelName(
-    payload.model || db?.getApiKey?.('ark_model_text_default') || 'doubao_text'
+    payload.model || await db?.getApiKey?.('ark_model_text_default') || 'doubao_text'
   );
 
   // 显式记录每个 key 的命中情况，便于诊断"为什么调了 X 端点"
@@ -68,7 +68,7 @@ function resolveProviderConfig({ payload = {}, db, purpose }) {
   //     使得"用户为正式稿专门配的 endpoint"生效，但单次调用 payload.endpointId 仍最高。
   tryKey('payload.endpointId', payload.endpointId);
   if (purpose === 'lecture_formal') {
-    tryKey('db.ark_endpoint_lecture_formal', db?.getApiKey?.('ark_endpoint_lecture_formal'));
+    tryKey('db.ark_endpoint_lecture_formal', await db?.getApiKey?.('ark_endpoint_lecture_formal'));
   }
   // 2026-08-27 B8（审计🟡①）：能力位路由基础设施——purpose 泛化为通用配置键
   //   ark_endpoint_purpose_<purpose>（如 _judge / _review / _quiz）。**默认不配置任何
@@ -77,19 +77,19 @@ function resolveProviderConfig({ payload = {}, db, purpose }) {
   //     （10 道 eval 三数不劣化）+ L3 校准集重跑通过；评审位另防"仪器换了没人校准"。
   //   调用方接入方式：createAiClient 时传 purpose（现有 lecture_formal 即先例），逐步接入。
   if (purpose && purpose !== 'lecture_formal') {
-    tryKey(`db.ark_endpoint_purpose_${purpose}`, db?.getApiKey?.(`ark_endpoint_purpose_${purpose}`));
+    tryKey(`db.ark_endpoint_purpose_${purpose}`, await db?.getApiKey?.(`ark_endpoint_purpose_${purpose}`));
   }
-  tryKey('db.ark_endpoint_text', db?.getApiKey?.('ark_endpoint_text'));
-  if (model === 'doubao_text') tryKey('db.ark_endpoint_doubao_text', db?.getApiKey?.('ark_endpoint_doubao_text'));
-  if (model === 'deepseek') tryKey('db.ark_endpoint_text_deepseek', db?.getApiKey?.('ark_endpoint_text_deepseek'));
-  tryKey(`db.ark_endpoint_${model}`, db?.getApiKey?.(`ark_endpoint_${model}`));
-  tryKey('db.ark_endpoint', db?.getApiKey?.('ark_endpoint'));
+  tryKey('db.ark_endpoint_text', await db?.getApiKey?.('ark_endpoint_text'));
+  if (model === 'doubao_text') tryKey('db.ark_endpoint_doubao_text', await db?.getApiKey?.('ark_endpoint_doubao_text'));
+  if (model === 'deepseek') tryKey('db.ark_endpoint_text_deepseek', await db?.getApiKey?.('ark_endpoint_text_deepseek'));
+  tryKey(`db.ark_endpoint_${model}`, await db?.getApiKey?.(`ark_endpoint_${model}`));
+  tryKey('db.ark_endpoint', await db?.getApiKey?.('ark_endpoint'));
 
   const endpointId = trace.value;
 
   const apiKey = String(
     payload.apiKey ||
-    (provider === 'deepseek' ? db?.getApiKey?.('deepseek') : db?.getApiKey?.('ark')) ||
+    (provider === 'deepseek' ? await db?.getApiKey?.('deepseek') : await db?.getApiKey?.('ark')) ||
     ''
   ).trim();
 

@@ -3276,6 +3276,20 @@ await test('行为 · 缺环节时长时明确报不知道，绝不用常数顶�
   assert(r.target === 0, '缺数据时 target 必须为 0');
 });
 
+// 2026-09-07 线上 401 事故：db.getApiKey 异步化后，provider-config 用可选链 db?.getApiKey?.() 取端点，漏 await → Promise 当 endpoint 送上游。
+//   行为断言：给一个异步 db，解析结果里的 endpointId / apiKey / model 必须是字符串，不许是 Promise。
+await test('行为 · resolveProviderConfig 面对异步 db 解析出的是字符串，不是 Promise（线上 401 根因防回归）', async () => {
+  const pc = require(path.resolve(__dirname, '..', 'src', 'main', 'api', 'provider-config.js'));
+  const asyncDb = { async getApiKey(k) { return ({ ark: 'sk-test', ark_endpoint_text: 'ep-text-123', ark_model_text_default: 'doubao_text' })[k] || null; } };
+  const cfg = await pc.resolveProviderConfig({ payload: {}, db: asyncDb });
+  assert(cfg && typeof cfg.endpointId === 'string' && cfg.endpointId === 'ep-text-123', `endpointId 应为字符串 ep-text-123，实际 ${typeof cfg?.endpointId}：${String(cfg?.endpointId)}`);
+  assert(typeof cfg.apiKey === 'string' && cfg.apiKey === 'sk-test', 'apiKey 应为字符串');
+  assert(typeof cfg.model === 'string' && !/Promise|object/.test(cfg.model), `model 应为字符串，实际 ${cfg.model}`);
+  for (const [k, v] of Object.entries(cfg)) assert(!(v && typeof v.then === 'function'), `字段 ${k} 是 Promise——有 db 调用漏了 await`);
+  const client = pc.createAiClientByConfig(cfg);
+  assert(client && typeof client === 'object', '有 key 有 endpoint 应能建出 AI 客户端');
+});
+
 await test('源 · 生成端与校验端必须同源（否则生成 12000 字、校验判超标）', () => {
   const gen = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'script', 'lecture-from-ppt-generator.js'), 'utf8');
   assert(/computeNarrationBudget/.test(gen) && /budgetBlock,/.test(gen),

@@ -311,11 +311,16 @@ class VideoGeneratorService {
   constructor(db, appRef) {
     this.db = db;
     this.app = appRef;
-    this.baseURLs = [
-      String(this.db?.getApiKey?.('ark_video_base_url') || '').trim(),
-      'https://operator.las.cn-beijing.volces.com/api/v1',
-      'https://ark.cn-beijing.volces.com/api/v3'
-    ].filter(Boolean);
+    // 批 2 修（2026-09-07）：db.getApiKey 已是异步，构造函数不能 await → 改为首次用时懒取（_baseURLs()）
+    this._baseURLsCache = null;
+  }
+
+  async _baseURLs() {
+    if (this._baseURLsCache) return this._baseURLsCache;
+    let custom = '';
+    try { custom = String((await this.db?.getApiKey?.('ark_video_base_url')) || '').trim(); } catch (_) { custom = ''; }
+    this._baseURLsCache = [custom, 'https://operator.las.cn-beijing.volces.com/api/v1', 'https://ark.cn-beijing.volces.com/api/v3'].filter(Boolean);
+    return this._baseURLsCache;
   }
 
   async generateVideo({
@@ -367,7 +372,7 @@ class VideoGeneratorService {
 
     for (let s = 0; s < segmentCount; s += 1) {
       let payload = null;
-      for (const baseURL of this.baseURLs) {
+      for (const baseURL of await this._baseURLs()) {
         for (const candidate of modelCandidates) {
           try {
             const created = await createVideoTask(

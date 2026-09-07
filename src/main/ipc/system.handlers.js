@@ -680,7 +680,7 @@ function register(ipcMain, getDeps) {
       if (!base64) return { success: false, error: '图片内容为空' };
       const { db } = getDeps();
       const { resolveProviderConfig, createAiClientByConfig } = require('../api/provider-config');
-      const config = resolveProviderConfig({ payload: {}, db });
+      const config = await resolveProviderConfig({ payload: {}, db });
       if (!config?.apiKey || !config?.endpointId) {
         return { success: false, error: 'API Key 或文本类 Endpoint 未配置（设置 → API 配置）' };
       }

@@ -52,7 +52,7 @@ function register(ipcMain, getDeps) {
       }
       if (confirmedPpt?.content) pptOutline = confirmedPpt.content;
 
-      const config = resolveProviderConfig({ payload, db });
+      const config = await resolveProviderConfig({ payload, db });
       const aiClient = createAiClientByConfig(config);
       if (!aiClient) {
         return { success: false, error: '未配置有效的 AI 客户端' };
@@ -131,7 +131,7 @@ function register(ipcMain, getDeps) {
         return { success: false, error: '当前没有可修改的方案——请先点「生成完整方案」' };
       }
 
-      const config = resolveProviderConfig({ payload, db });
+      const config = await resolveProviderConfig({ payload, db });
       const aiClient = createAiClientByConfig(config);
       if (!aiClient) return { success: false, error: '未配置有效的 AI 客户端' };
 
@@ -198,7 +198,7 @@ function register(ipcMain, getDeps) {
       const before = reviewSvc.reviewVideoLesson(artifact);
       const { instruction, fixableCount, skipped } = autofix.buildVideoCombinedInstruction(before.findings);
       if (!fixableCount) return { success: true, data: { nothingToFix: true, before: before.findings, skipped, lessonNumber } };
-      const aiClient = createAiClientByConfig(resolveProviderConfig({ payload, db }));
+      const aiClient = createAiClientByConfig(await resolveProviderConfig({ payload, db }));
       if (!aiClient) return { success: false, error: '未配置有效的 AI 客户端' };
       const current = artifact.content || {};
       let parsed;

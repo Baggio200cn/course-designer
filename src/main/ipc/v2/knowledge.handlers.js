@@ -136,7 +136,7 @@ function register(ipcMain, getDeps) {
       let aiNote = '';
       if (payload.withAi !== false && !(draft.assessment.components || []).length) {
         try {
-          const aiClient = createAiClientByConfig(resolveProviderConfig({ payload, db }));
+          const aiClient = createAiClientByConfig(await resolveProviderConfig({ payload, db }));
           if (aiClient) {
             const mats = (nb.courseMaterials || []).filter((m) => annotate.authorityOf(m) >= 3);
             const corpus = mats.map((m) => `《${m.fileName}》\n${String(m.text || '').slice(0, 6000)}`).join('\n\n').slice(0, 14000);

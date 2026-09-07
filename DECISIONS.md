@@ -530,3 +530,10 @@ v4.8.0 更新改做到新稿——导航加 09、首屏标签带版本、STEP 9�
 - **判据**：`verify-jobs-v1` 28/28（含"落库后 kill 第一任 → 租约过期 → 第二任接手 attempt=2、断点带回、create 1 次 update 1 次、第一任迟到返回被丢弃"）；`verify-web-server` 85/85（HTTP 全链：登记 4ms 回单 → Worker 跑真 handler → 列表 → healthz → 桥）；gate 加 verify-jobs。
 - **有意不做**：handler 中途不能掐（AI 一次调用不可中断），取消只在完成时生效；autopath 仍是进程内 Map（批 3 搬）；其余 ~20 长通道批 3 加入 `YUKE_JOB_CHANNELS`。
 - **上线顺序（人做）**：`deploy.sh`（healthz 出现 jobs 字段，workerMode=external、workersAlive=[]，此时讲稿草稿走安全阀内联）→ `bash scripts/deploy/setup-worker-service.sh`（workersAlive 有名字）→ 网页生成一节讲稿草稿：应立刻回到页面可操作、任务在后台跑；生成中 `systemctl restart yuke-worker` → 90 秒后另一任接手，讲稿只有一份。
+
+## 2026-09-07 · 线上事故：批量讲稿 401「接口鉴权失败」——根因是修改器与静态门禁都漏了可选链调用
+
+- **现象**：Baggio 22:2x 在 Web 端批量生成讲稿，第 1 节报「AI 生成讲稿失败：接口鉴权失败（401）」。
+- **根因**：`provider-config.js` 里 10 处 `db?.getApiKey?.('ark_endpoint_text')` 是可选链（Babel 的 OptionalCallExpression），修改器与 `verify-db-async` 第一版只访 CallExpression → 一处没 await，Promise 被当成 endpoint 字符串送去上游 → 401。批 1 全绿门禁没抓到，因为门禁不调 AI；老师一点就露馅。
+- **修**：修改器与门禁同时补可选链（同一条规则）；再扫出 110 处（含 `resolveProviderConfig` / `pickAiClient` / 各 `createAiClient` 的级联）；`video-generator` 构造函数里的取值改为懒取。静态门禁现在 511 处 db 调用 / 409 处 async 调用全对。
+- **教训（进 approaches）**：静态门禁要按 AST 节点类型穷举同义写法（CallExpression 与 OptionalCallExpression 是两种节点）；"门禁不调 AI"意味着 AI 客户端配置链路没有行为覆盖——批 3 给 `resolveProviderConfig` 加一条"返回值不含 Promise / endpoint 是字符串"的行为断言。

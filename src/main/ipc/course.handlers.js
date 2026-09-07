@@ -29,9 +29,9 @@ const {
  */
 function register(ipcMain, getDeps) {
   /** 用当前 db 的 API key 配置创建 AI 客户端 */
-  function createAiClient(payload) {
+  async function createAiClient(payload) {
     const { db } = getDeps();
-    const config = resolveProviderConfig({ payload, db });
+    const config = await resolveProviderConfig({ payload, db });
     return createAiClientByConfig(config);
   }
 
@@ -40,7 +40,7 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      const aiClient = createAiClient(payload);
+      const aiClient = await createAiClient(payload);
       const result = await generateSceneOutlinesFromRequirements({
         requirementsText: payload.requirementsText || '',
         courseInfo: payload.courseInfo || {},
@@ -59,7 +59,7 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      const aiClient = createAiClient(payload);
+      const aiClient = await createAiClient(payload);
       const result = await generateFullScenes(payload.sceneOutlines || [], {
         aiClient,
         logger: console
@@ -75,7 +75,7 @@ function register(ipcMain, getDeps) {
     const { db, patchCourseProject } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      const aiClient = createAiClient(payload);
+      const aiClient = await createAiClient(payload);
       const result = await runGenerationPipeline({
         requirementsText: payload.requirementsText || '',
         courseInfo: payload.courseInfo || {},
@@ -137,7 +137,7 @@ function register(ipcMain, getDeps) {
         type: item.type || 'other',
         updatedAt: item.updatedAt || item.createdAt
       }));
-      const aiClient = createAiClient(payload);
+      const aiClient = await createAiClient(payload);
       const requirementsText = String(
         payload.requirementsText ||
         notebook.courseRequirementsText ||

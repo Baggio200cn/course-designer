@@ -41,7 +41,7 @@ function register(ipcMain, getDeps) {
       }
 
       // AI 客户端
-      const config = resolveProviderConfig({ payload, db });
+      const config = await resolveProviderConfig({ payload, db });
       const aiClient = createAiClientByConfig(config);
       if (!aiClient) {
         return { success: false, error: '未配置有效的 AI 客户端（先在右上角"API 配置"里填）' };
