@@ -1785,5 +1785,6 @@ class DatabaseManager {
   }
 }
 
+DatabaseManager.prototype.kind = 'json';
 module.exports = DatabaseManager;
 

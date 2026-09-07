@@ -1710,4 +1710,5 @@ class DatabaseManagerPg {
   }
 }
 
+DatabaseManagerPg.prototype.kind = 'pg';   // 批 2 修：migrations/runner 据此跳过 JSON 时代的迁移（_readData 在这里是「调用即抛」，typeof 判不出来）
 module.exports = DatabaseManagerPg;

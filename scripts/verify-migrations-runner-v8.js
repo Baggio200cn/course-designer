@@ -201,6 +201,9 @@ await test('db=null 时 runner 返回 error 不抛异常', () => {
 await test('db 缺 _readData 时视为非 JSON 后端：平静跳过、不算失败（批 1：Postgres 适配器没有整库 JSON）', () => {
   const r = runMigrations({ notExist: true }, { migrationDir, log: silentLog });
   assert(r.success === true && r.executed === 0 && r.failed === 0, 'success 应 true 且 0 执行 0 失败');
+  // 线上 2026-09-07 22:14 实况：db-pg 的 _readData 是「调用即抛」的方法，typeof 判不出 → 9 个迁移全跑全失败。按 kind 判。
+  const r2 = runMigrations({ kind: 'pg', _readData() { throw new Error('gone'); } }, { migrationDir, log: silentLog });
+  assert(r2.success === true && r2.failed === 0 && r2.note === 'non-json backend', 'db-pg（kind=pg，_readData 调用即抛）也应平静跳过，不能 9 个全失败');
   assert(r.note === 'non-json backend', '应标明 non-json backend');
 });
 

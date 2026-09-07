@@ -28,7 +28,7 @@ function runMigrations(db, options = {}) {
     log.warn('[migrations:runner] db 未实例化，跳过全部 migration');
     return { success: false, total: 0, executed: 0, skipped: 0, failed: 0, error: 'db unavailable', results: [] };
   }
-  if (typeof db._readData !== 'function') {
+  if (typeof db._readData !== 'function' || db.kind === 'pg') {
     // 批 1（2026-09-07）：Postgres 后端没有整库 JSON——001-009 是 JSON 时代的结构修补，
     //   数据进 PG 之前已由导入脚本跑过；这里平静跳过，不算失败。
     log.info?.('[migrations:runner] 非 JSON 后端，JSON 迁移不适用，跳过');
