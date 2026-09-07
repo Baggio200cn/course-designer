@@ -565,3 +565,8 @@ v4.8.0 更新改做到新稿——导航加 09、首屏标签带版本、STEP 9�
 - **4b（只藏不删，旧壳仍完整）**：各环节自己的节次选择条（设计 tab 条与「新建一节」/ 讲稿 tab 条与「新建节课」🗑 / 测验·作业「选择节课」/ 课件「📖 当前」/ 微课「目标节」）打 `data-wb="lesson-picker"`，按节工作台里 CSS 藏起——节次只由左栏决定；各环节「助手状态」框藏起，外壳标题下统一显示 `assistantStatus` 一行；③④分区（单节精修 / 课件精修）标题藏起并**强制展开**（StageSection 读 `window.__yukeLessonFirst`，`isOpen = forcedOpen || open`），整个结果区就是"这一节这样产物"；讲稿浮动「AI 改稿」按钮藏起（外壳对话框同通道）。
 - **5（最小账号模型）**：邀请码 = 额度凭证，账号 = 租户。`invites.json` 条目可带 `accountId`；`ctx.accountIdOf(code)`：有 accountId 落该账号，老码落自己（存量一字不动）；登录 `userId = accountIdOf`；`quotaFor(userId)` = 名下所有可用码额度之和；`createInvite({accountId})` 校验目标账号存在；管理面 `POST /api/admin/invite` 收 `accountId`，`/api/admin/invites` 显示挂靠；`/api/me` 带 `codes`；`add-invite.js --account YK-XXXX 名字 额度`。判据：新码登录 userId=老账号、看到老账号的课、额度 100+50=150、挂到不存在的账号 400（verify-web-server 96/96）。真正的用户名/密码账号与账号表留下一阶段（先看老师是否真需要）。
 - **门禁**：verify-ui-seeded-v49 35/35（新增 4b 两条：分区标题藏、选择条/状态框藏）；workflow 断言 `isOpen|open`。
+
+## 2026-09-08 学校预设加「删除」按钮（4b 同类内核清理）
+- **老师问**：「重新测试一门课，为什么还出现其他学校的痕迹？」查证：学校预设是**账号级**（school_presets 按 tenant 隔离，各租户 JSON 分别迁入），不是课程级也不是全局——看到的是本账号旧测试留下的记录，不是跨账号泄漏。设计如此（「选一次，后面所有课都按这套口径算」），不改归属。
+- **缺口**：后端早有 `v2:deleteSchoolPreset` 与 `sp.remove`，界面只有「编辑」无「删除」，旧记录删不掉。补：`SchoolPresetPicker` 卡片加「✕ 删除」（`data-testid="school-preset-delete"`，先 `window.confirm`，走已有 `deleteSchoolPresetV2`），只删预设记录，不碰任何课程里已填的换算字段；删的是当前选中项则清选中与一致性提示。不新增后端、不改归属规则。
+- **门禁**：verify-web-server 100/100（新增 4 条：建预设 / B 看不到 A 的预设 / 删后列表没了 / 再删报「不存在」）；verify-ui-shell-v49 28/28（新增静态断言：按钮在、走既有通道、先确认）。

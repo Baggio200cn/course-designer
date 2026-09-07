@@ -66,6 +66,8 @@ async function main() {
     await new Promise((r) => setTimeout(r, 400));
   }
   ok(up, '服务器起来了（/healthz 200）');
+  const spp = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/SchoolPresetPicker.jsx'), 'utf8');
+  ok(spp.includes('data-testid="school-preset-delete"') && spp.includes('api.deleteSchoolPresetV2({ id: p.id })') && spp.includes('window.confirm('), '学校预设卡有「删除」按钮：走已有 deleteSchoolPresetV2，先确认再删');
   if (!up) { console.log(logs.slice(-2000)); child.kill(); process.exit(1); }
 
   let browser;

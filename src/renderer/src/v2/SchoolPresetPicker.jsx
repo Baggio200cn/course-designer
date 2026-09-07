@@ -93,6 +93,19 @@ export default function SchoolPresetPicker({ api, totalHours = 0, onApply }) {
     await apply(r.data.preset.id);   // 选用回填：表单"学校简称"随新名字同步
   };
 
+  // 2026-09-08（老师「新课里怎么还有别的学校」）：预设是账号级通讯录，旧测试留下的学校删不掉——
+  //   补「删除」按钮，走已有 v2:deleteSchoolPreset。只删预设记录，不碰任何课程里已经填好的换算字段。
+  const removePreset = async (p) => {
+    setErr('');
+    if (!window.confirm(`删除学校预设「${p.shortName || p.name}」？
+只删这条预设，已用它建好的课程里的换算数字不受影响。`)) return;
+    const r = await api.deleteSchoolPresetV2({ id: p.id });
+    if (!r?.success) { setErr(r?.error || '删除失败'); return; }
+    if (pickedId === p.id) { setPickedId(''); setConsistency(null); }
+    if (editing && editing.id === p.id) setEditing(null);
+    await load();
+  };
+
   const picked = presets.find((p) => p.id === pickedId);
 
   return (
@@ -126,6 +139,17 @@ export default function SchoolPresetPicker({ api, totalHours = 0, onApply }) {
                   cursor: 'pointer', whiteSpace: 'nowrap',
                 }}
               >✏ 编辑</span>
+              <span
+                role="button"
+                data-testid="school-preset-delete"
+                title="删除此预设（不影响已建好的课程）"
+                onClick={(e) => { e.stopPropagation(); removePreset(p); }}
+                style={{
+                  marginLeft: 4, fontSize: 11, padding: '1px 8px', borderRadius: 4,
+                  border: '1px solid #FCA5A5', background: '#FEF2F2', color: '#B91C1C',
+                  cursor: 'pointer', whiteSpace: 'nowrap',
+                }}
+              >✕ 删除</span>
             </div>
             <div style={{ fontSize: 11, color: '#64748B' }}>
               {p.weeksPerTerm}周 · 每周{p.sessionsPerWeek}次 · 每次{p.hoursPerSession}学时 · {p.minutesPerHour}分钟

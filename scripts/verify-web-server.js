@@ -101,6 +101,18 @@ async function main() {
     const gb = await ipc('notebook:getAll', [], cb);
     ok(gb.json && gb.json.__result && Array.isArray(gb.json.__result.data) && gb.json.__result.data.length === 0, 'B 的 getAll 为空（多租户隔离）');
 
+    // 2026-09-08 学校预设：建 → 删 → 列表里没了（预设是账号级，B 看不到 A 的）
+    const spMk = await ipc('v2:saveSchoolPreset', [{ name: '门禁删除校', shortName: '删校', termsPerYear: 2, weeksPerTerm: 18, sessionsPerWeek: 2, hoursPerSession: 2, minutesPerHour: 45 }], ca);
+    const spId = spMk.json && spMk.json.__result && spMk.json.__result.success && spMk.json.__result.data.preset.id;
+    ok(Boolean(spId), 'v2:saveSchoolPreset 建预设成功');
+    const spB = await ipc('v2:listSchoolPresets', [], cb);
+    ok(spB.json && spB.json.__result && !(spB.json.__result.data.presets || []).some((p) => p.id === spId), 'B 看不到 A 的学校预设（账号级隔离）');
+    const spDel = await ipc('v2:deleteSchoolPreset', [{ id: spId }], ca);
+    const spLs = await ipc('v2:listSchoolPresets', [], ca);
+    ok(spDel.json && spDel.json.__result && spDel.json.__result.success && !(spLs.json.__result.data.presets || []).some((p) => p.id === spId), 'v2:deleteSchoolPreset 删后列表里没了');
+    const spDel2 = await ipc('v2:deleteSchoolPreset', [{ id: spId }], ca);
+    ok(spDel2.json && spDel2.json.__result && spDel2.json.__result.success === false && /不存在/.test(spDel2.json.__result.error || ''), '再删一次 → 预设不存在');
+
     const ws = await ipc('v2:getWorkspaceRoot', [], ca);
     const root = ws.json && ws.json.__result && ws.json.__result.data && ws.json.__result.data.root;
     ok(root && path.resolve(root).startsWith(path.resolve(DATA, 'users', 'YK-VERIFY-A')), `workspaceRoot 落在本用户目录（${root}）`);
