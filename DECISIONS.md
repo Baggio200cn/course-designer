@@ -537,3 +537,4 @@ v4.8.0 更新改做到新稿——导航加 09、首屏标签带版本、STEP 9�
 - **根因**：`provider-config.js` 里 10 处 `db?.getApiKey?.('ark_endpoint_text')` 是可选链（Babel 的 OptionalCallExpression），修改器与 `verify-db-async` 第一版只访 CallExpression → 一处没 await，Promise 被当成 endpoint 字符串送去上游 → 401。批 1 全绿门禁没抓到，因为门禁不调 AI；老师一点就露馅。
 - **修**：修改器与门禁同时补可选链（同一条规则）；再扫出 110 处（含 `resolveProviderConfig` / `pickAiClient` / 各 `createAiClient` 的级联）；`video-generator` 构造函数里的取值改为懒取。静态门禁现在 511 处 db 调用 / 409 处 async 调用全对。
 - **教训（进 approaches）**：静态门禁要按 AST 节点类型穷举同义写法（CallExpression 与 OptionalCallExpression 是两种节点）；"门禁不调 AI"意味着 AI 客户端配置链路没有行为覆盖——批 3 给 `resolveProviderConfig` 加一条"返回值不含 Promise / endpoint 是字符串"的行为断言。
+- **2026-09-07 22:4x 线上实况**：单号 7 讲稿草稿 22:39:42 登记 → Worker 2m57s 完成 → 存进课程；老师切走再回来"像停了"，是页面没东西显示。补**后台任务浮标**（浏览器桥，任何页面右下角：在跑 N 张 · 第 X 节讲稿 · 用时；跑完"已生成 · 点击刷新"；订阅 job:update）——批 4 任务台之前的最小可见。verify-web-server 86/86。

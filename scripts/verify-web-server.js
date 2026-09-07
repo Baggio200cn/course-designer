@@ -201,6 +201,7 @@ async function main() {
       const br = await req('GET', '/api-bridge.js');
       const brText = br.buf ? br.buf.toString('utf8') : '';
       ok(br.status === 200 && /function waitJob/.test(brText) && /__job/.test(brText), '浏览器桥会按单号轮询到终态（api.xxx() 返回形状不变）');
+      ok(/__yukeJobPill/.test(brText) && /api\/jobs\?limit=20/.test(brText) && /job:update/.test(brText), '浏览器桥带后台任务浮标（切走/刷新后仍看得见在跑的单，跑完提示刷新；订阅 job:update）');
     }
 
     // trace 全链路追踪（2026-08-24 AI 工程上线检查第⑤条）

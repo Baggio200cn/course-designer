@@ -170,6 +170,26 @@ var ipcRenderer={
   on:onEvent,removeListener:offEvent,send:function(){},removeAllListeners:function(c){(listeners[c]||[]).slice().forEach(function(h){offEvent(c,h.__orig)})}
 };
 window.__yukeDownload=function(list){try{list.slice(0,3).forEach(function(d,i){setTimeout(function(){var a=document.createElement('a');a.href=d.url;a.download=d.name||'';a.style.display='none';document.body.appendChild(a);a.click();setTimeout(function(){a.remove();},2000);},i*600);});}catch(e){}};
+// 批 2（2026-09-07 老师实测"切走再回来讲稿像停了"）：后台任务浮标——任务在 Worker 里照跑，但页面切走/刷新后
+//   原来那条进度条没了。这里每几秒问一次 /api/jobs：在跑的显示"后台 N 张单在跑 · 第 X 节讲稿 · 用时"，
+//   跑完的显示"已生成 · 点击刷新"。不动 React，任何页面都有；批 4 的任务台会替代它。
+window.__yukeJobPill=(function(){
+  var NAMES={'v2:lessonGenerateDraft':'讲稿草稿','v2:lessonGenerateFormal':'讲稿正式稿','v2:generatePptPlan':'课件框架','v2:generateMicroVideo':'微课','v2:generateReport':'实施报告'};
+  var el=null,ackKey='yuke:jobs-acked',acked={};try{acked=JSON.parse(sessionStorage.getItem(ackKey)||'{}')}catch(e){}
+  function label(j){var sc=j.scope||{};return (sc.lessonNumber?('第 '+sc.lessonNumber+' 节'):'')+(NAMES[j.channel]||j.channel.replace(/^v2:/,''));}
+  function mmss(ms){var s=Math.max(0,Math.round(ms/1000));return (s<600?'0':'')+Math.floor(s/60)+':'+(s%60<10?'0':'')+(s%60);}
+  function ensure(){if(el)return el;el=document.createElement('div');el.id='yuke-job-pill';el.style.cssText='position:fixed;right:14px;bottom:52px;z-index:99998;max-width:360px;background:#1E1E1C;color:#ECEBE6;padding:7px 12px;border-radius:14px;font:13px/1.4 system-ui,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.25);cursor:default;display:none';var m=function(){if(document.body)document.body.appendChild(el);else setTimeout(m,300)};m();return el;}
+  function render(live,done){var e=ensure();if(!live.length&&!done.length){e.style.display='none';return;}
+    var html='';if(live.length){var j=live[0];var t=j.startedAt?mmss(Date.now()-new Date(j.startedAt).getTime()):'排队中';html+='<span style="color:#F2A65A">⏳</span> 后台 '+live.length+' 张单在跑 · '+label(j)+' · '+t+(j.progress&&j.progress.text?(' · '+j.progress.text):'')+'<br><span style="opacity:.7">切换页面、关掉浏览器都不会丢；写完会自动存进课程</span>';}
+    if(done.length){html+=(live.length?'<div style="height:6px"></div>':'')+'<span style="color:#7FD1A0">✓</span> '+done.map(label).join('、')+' 已生成 · <u style="cursor:pointer">点击刷新查看</u>';}
+    e.innerHTML=html;e.style.display='block';e.style.cursor=done.length?'pointer':'default';
+    e.onclick=done.length?function(){done.forEach(function(j){acked[j.id]=1});try{sessionStorage.setItem(ackKey,JSON.stringify(acked))}catch(x){}location.reload();}:null;}
+  var timer=null,stopped=false;
+  function tick(){if(stopped)return;fetch(BASE+'/api/jobs?limit=20',{credentials:'include'}).then(function(r){if(r.status===401){stopped=true;return null;}return r.json();}).then(function(x){if(!x)return;if(x.__error){stopped=true;return;}var jobs=x.jobs||[];var live=jobs.filter(function(j){return j.status==='queued'||j.status==='running'});var done=jobs.filter(function(j){return j.status==='done'&&!acked[j.id]&&j.finishedAt&&(Date.now()-new Date(j.finishedAt).getTime()<15*60*1000)&&j.result&&j.result.success!==false});render(live,done);clearTimeout(timer);timer=setTimeout(tick,live.length?3000:15000);}).catch(function(){clearTimeout(timer);timer=setTimeout(tick,10000);});}
+  try{onEvent('job:update',function(){clearTimeout(timer);timer=setTimeout(tick,200);});}catch(e){}
+  setTimeout(tick,800);
+  return {tick:tick};
+})();
 // 晨报角标：右下角小浮标，有新晨报亮红点；点开新标签看晨报并标记已读（2026-08-24 老师拍板 ②）
 try{fetch(BASE+'/api/morning/status',{credentials:'include'}).then(function(r){return r.json()}).then(function(st){
   if(!st||!st.latest)return;
