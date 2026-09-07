@@ -40,8 +40,8 @@ function register(ipcMain, getDeps) {
     const { db, ensureNotebookWorkspaceState } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      const notebook = db.createNotebook(data);
-      const hydrated = ensureNotebookWorkspaceState(notebook);
+      const notebook = await db.createNotebook(data);
+      const hydrated = await ensureNotebookWorkspaceState(notebook);
       return { success: true, data: hydrated };
     } catch (error) {
       return { success: false, error: error.message };
@@ -64,16 +64,17 @@ function register(ipcMain, getDeps) {
       //   ensureNotebookWorkspaceState 会在文档目录（本机常被重定向到云同步盘）上建目录，
       //   云盘抖动 / 杀软扫描时会抛错——老师看到的必须是"课程都在"，而不是"还没有课程"。
       //   逐课 try/catch 隔离；失败的课原样返回，并写 userData/boot-diagnostic.log 供事后定位。
-      const notebooks = db.getAllNotebooks().map((nb) => {
+      const notebooks = [];
+      for (const nb of await db.getAllNotebooks()) {
         let hydrated = nb;
         try {
-          hydrated = ensureNotebookWorkspaceState(nb) || nb;
+          hydrated = await ensureNotebookWorkspaceState(nb) || nb;
         } catch (e) {
           logBootDiagnostic(`ensureNotebookWorkspaceState 失败 nb=${nb.id} ${nb.name || ''}: ${e.message}`);
         }
         let stageProgress = { done: 0, total: STAGE_ORDER.length, lastStageKey: null };
         try {
-          const arts = db.listArtifacts({ notebookId: hydrated.id }) || [];
+          const arts = await db.listArtifacts({ notebookId: hydrated.id }) || [];
           // STAGE_ORDER 有序，filter 保序 → 已确认阶段列表的最后一个即"最远进度"。
           const doneStages = STAGE_ORDER.filter((stage) => {
             const primaryType = STAGE_PRIMARY_TYPE[stage];
@@ -85,8 +86,8 @@ function register(ipcMain, getDeps) {
         } catch (e) {
           logBootDiagnostic(`stageProgress 计算失败 nb=${hydrated.id}: ${e.message}`);
         }
-        return { ...hydrated, stageProgress };
-      });
+        notebooks.push({ ...hydrated, stageProgress });
+      }
       return { success: true, data: notebooks };
     } catch (error) {
       logBootDiagnostic(`notebook:getAll 整体失败: ${error.stack || error.message}`);
@@ -99,7 +100,7 @@ function register(ipcMain, getDeps) {
     const { db, ensureNotebookWorkspaceState } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      const notebook = ensureNotebookWorkspaceState(db.getNotebookById(id));
+      const notebook = await ensureNotebookWorkspaceState(await db.getNotebookById(id));
       return { success: true, data: notebook };
     } catch (error) {
       return { success: false, error: error.message };
@@ -112,7 +113,7 @@ function register(ipcMain, getDeps) {
     try {
       if (!db) throw new Error('Database not initialized');
       // F100：Web 端经 api-bridge/JSON 过来的 id 可能是字符串，db 里用 !== 过滤会静默删不掉
-      db.deleteNotebook(Number(id));
+      await db.deleteNotebook(Number(id));
       return { success: true };
     } catch (error) {
       return { success: false, error: error.message };
@@ -125,9 +126,9 @@ function register(ipcMain, getDeps) {
     try {
       if (!db) throw new Error('Database not initialized');
       if (!id) throw new Error('Notebook id missing');
-      const updated = db.updateNotebook(Number(id), data);
+      const updated = await db.updateNotebook(Number(id), data);
       if (!updated) return { success: false, error: 'Notebook not found' };
-      return { success: true, data: ensureNotebookWorkspaceState(updated) };
+      return { success: true, data: await ensureNotebookWorkspaceState(updated) };
     } catch (error) {
       return { success: false, error: error.message };
     }
@@ -147,7 +148,7 @@ function register(ipcMain, getDeps) {
       // courseInfo 来自 payload 或从 DB 读取笔记本
       let courseInfo = payload.courseInfo || {};
       if (payload.notebookId && !courseInfo.name) {
-        const nb = db.getNotebookById(Number(payload.notebookId));
+        const nb = await db.getNotebookById(Number(payload.notebookId));
         if (nb) courseInfo = { ...nb, ...courseInfo };
       }
       const result = await generateResearchSuggestions({
@@ -157,7 +158,7 @@ function register(ipcMain, getDeps) {
       });
       // 若生成成功且传了 notebookId，自动保存到笔记本的 researchNotes 字段
       if (result.success && payload.notebookId && payload.autoSave !== false) {
-        db.updateNotebook(Number(payload.notebookId), {
+        await db.updateNotebook(Number(payload.notebookId), {
           researchNotes: { ...result.data, generatedAt: new Date().toISOString() }
         });
       }

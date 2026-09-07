@@ -19,16 +19,16 @@ const ws = require('../../services/workspace-dir.service');
 const { exportDesignWord } = require('../../export/design-word');
 
 function register(ipcMain, getDeps) {
-  const okNb = (db, id) => {
+  const okNb = async (db, id) => {
     const n = Number(id);
     if (!Number.isFinite(n) || n <= 0) return null;
-    return db.getNotebookById(n);
+    return await db.getNotebookById(n);
   };
 
   ipcMain.handle('v2:getWorkspaceRoot', async () => {
     const { db } = getDeps();
     try {
-      const root = ws.getRoot(db);
+      const root = await ws.getRoot(db);
       // 2026-08-06：把数据库真实路径一并回给界面。
       //   本次排障里反复在"到底哪个库"上失真（开发版曾落到 %APPDATA%\Electron，
       //   安装版在 %APPDATA%\驭课 Agent），我按错的库下过好几次结论。
@@ -45,7 +45,7 @@ function register(ipcMain, getDeps) {
   ipcMain.handle('v2:setWorkspaceRoot', async (event, payload = {}) => {
     const { db } = getDeps();
     try {
-      const root = ws.setRoot(db, payload.root);
+      const root = await ws.setRoot(db, payload.root);
       return { success: true, data: { root } };
     } catch (e) { return { success: false, error: `设置失败：${e.message}` }; }
   });
@@ -55,7 +55,7 @@ function register(ipcMain, getDeps) {
     try {
       const r = await dialog.showOpenDialog(mainWindow || null, {
         title: '选择课程文件存放位置（建议放 D 盘等非系统盘）',
-        defaultPath: ws.getRoot(db),
+        defaultPath: await ws.getRoot(db),
         properties: ['openDirectory', 'createDirectory'],
       });
       // 2026-08-27 F34（electron API 全仓排查）：Web 替身的 showOpenDialog 恒返回取消
@@ -65,7 +65,7 @@ function register(ipcMain, getDeps) {
         return { success: false, error: 'Web 版的课程文件固定存放在云端您的账号目录（用「📦 下载课程库」取回本机），无需也无法选择本机文件夹——此设置仅桌面版可用。' };
       }
       if (r.canceled || !r.filePaths?.length) return { cancelled: true };
-      const root = ws.setRoot(db, r.filePaths[0]);
+      const root = await ws.setRoot(db, r.filePaths[0]);
       return { success: true, data: { root } };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -73,11 +73,11 @@ function register(ipcMain, getDeps) {
   ipcMain.handle('v2:openCourseFolder', async (event, payload = {}) => {
     const { db } = getDeps();
     try {
-      const nb = okNb(db, payload.notebookId);
+      const nb = await okNb(db, payload.notebookId);
       if (!nb) return { success: false, error: 'Notebook not found' };
       const dir = payload.stage
-        ? ws.ensureStageDir({ db, courseName: nb.name, stage: payload.stage })
-        : ws.courseDir({ db, courseName: nb.name });
+        ? await ws.ensureStageDir({ db, courseName: nb.name, stage: payload.stage })
+        : await ws.courseDir({ db, courseName: nb.name });
       await shell.openPath(dir);
       return { success: true, data: { dir } };
     } catch (e) { return { success: false, error: e.message }; }
@@ -91,8 +91,8 @@ function register(ipcMain, getDeps) {
   //
   // 删除走回收站（shell.trashItem），不做永久删除——老师"随时删除"是日常操作，
   // 误删要能捞回来。路径守卫：只允许操作工作根目录内的文件。
-  const insideRoot = (db, p) => {
-    const root = path.resolve(ws.getRoot(db));
+  const insideRoot = async (db, p) => {
+    const root = path.resolve(await ws.getRoot(db));
     const target = path.resolve(String(p || ''));
     return target.startsWith(root + path.sep) ? target : null;
   };
@@ -100,10 +100,10 @@ function register(ipcMain, getDeps) {
   ipcMain.handle('v2:listCourseLibrary', async (event, payload = {}) => {
     const { db } = getDeps();
     try {
-      const nb = okNb(db, payload.notebookId);
+      const nb = await okNb(db, payload.notebookId);
       if (!nb) return { success: false, error: 'Notebook not found' };
       const { listCourseLibrary } = require('../../services/auto-archive.service');
-      const data = listCourseLibrary({ db, notebookId: nb.id });
+      const data = await listCourseLibrary({ db, notebookId: nb.id });
       if (data.error) return { success: false, error: data.error };
       return { success: true, data };
     } catch (e) { return { success: false, error: e.message }; }
@@ -115,10 +115,10 @@ function register(ipcMain, getDeps) {
   ipcMain.handle('v2:courseStageStats', async (event, payload = {}) => {
     const { db } = getDeps();
     try {
-      const nb = okNb(db, payload.notebookId);
+      const nb = await okNb(db, payload.notebookId);
       if (!nb) return { success: false, error: 'Notebook not found' };
       const { computeStageDurations } = require('../../services/stage-duration.service');
-      const dur = computeStageDurations(db.getArtifactsByNotebook(nb.id));
+      const dur = computeStageDurations(await db.getArtifactsByNotebook(nb.id));
       const { aggregateByNotebook } = require('../../api/trace');
       const ai = aggregateByNotebook(nb.id);
       const stages = dur.stages.map((s) => ({
@@ -143,7 +143,7 @@ function register(ipcMain, getDeps) {
   ipcMain.handle('v2:openLibraryFile', async (event, payload = {}) => {
     const { db } = getDeps();
     try {
-      const p = insideRoot(db, payload.path);
+      const p = await insideRoot(db, payload.path);
       if (!p) return { success: false, error: '只能打开课程工作目录内的文件' };
       const err = await shell.openPath(p);
       return err ? { success: false, error: err } : { success: true };
@@ -153,7 +153,7 @@ function register(ipcMain, getDeps) {
   ipcMain.handle('v2:revealLibraryFile', async (event, payload = {}) => {
     const { db } = getDeps();
     try {
-      const p = insideRoot(db, payload.path);
+      const p = await insideRoot(db, payload.path);
       if (!p) return { success: false, error: '只能定位课程工作目录内的文件' };
       shell.showItemInFolder(p);
       return { success: true };
@@ -163,7 +163,7 @@ function register(ipcMain, getDeps) {
   ipcMain.handle('v2:deleteLibraryFile', async (event, payload = {}) => {
     const { db } = getDeps();
     try {
-      const p = insideRoot(db, payload.path);
+      const p = await insideRoot(db, payload.path);
       if (!p) return { success: false, error: '只能删除课程工作目录内的文件' };
       if (!fs.existsSync(p)) return { success: false, error: '文件已不存在' };
       await shell.trashItem(p);   // 进回收站，可恢复
@@ -190,7 +190,7 @@ function register(ipcMain, getDeps) {
   ipcMain.handle('v2:readLibraryFileBase64', async (event, payload = {}) => {
     const { db } = getDeps();
     try {
-      const p = insideRoot(db, payload.path);
+      const p = await insideRoot(db, payload.path);
       if (!p) return { success: false, error: '只能读取课程工作目录内的文件' };
       const st = fs.statSync(p);
       if (!st.isFile()) return { success: false, error: '不是文件' };
@@ -218,7 +218,7 @@ function register(ipcMain, getDeps) {
   ipcMain.handle('v2:batchExportStage', async (event, payload = {}) => {
     const { db } = getDeps();
     try {
-      const nb = okNb(db, payload.notebookId);
+      const nb = await okNb(db, payload.notebookId);
       if (!nb) return { success: false, error: 'Notebook not found' };
       const stage = String(payload.stage || 'design');
       const spec = STAGE_EXPORT[stage];
@@ -229,7 +229,7 @@ function register(ipcMain, getDeps) {
         };
       }
 
-      const items = db.getArtifactsByNotebook(nb.id);
+      const items = await db.getArtifactsByNotebook(nb.id);
       const { getArtifactLessonNumber } = require('../../v2/artifact-lesson');
 
       // 每节取最新一份主产物（软删除的不算）
@@ -245,7 +245,7 @@ function register(ipcMain, getDeps) {
       }
       if (!byLesson.size) return { success: false, error: `没有可导出的${spec.label}` };
 
-      const dir = ws.ensureStageDir({ db, courseName: nb.name, stage });
+      const dir = await ws.ensureStageDir({ db, courseName: nb.name, stage });
       const results = [];
       const { expectedArchiveName } = require('../../services/auto-archive.service');
       for (const [lessonNumber, artifact] of [...byLesson.entries()].sort((a, b) => a[0] - b[0])) {

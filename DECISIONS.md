@@ -492,3 +492,28 @@ material.handlers 的 extractWebText / adoptWebMaterial 读 `res.text`——08-0
 v4.8.0 更新改做到新稿——导航加 09、首屏标签带版本、STEP 9「v4.8.0 更新」一节（四批 + 两张界面图 + 真测三件 + 边界）、STEP 8 边界更新、脚注 [15][16]；
 打包 `reports/yuke-explainer-2026-09-07.zip`。记忆文件 yuke2006-deploy-topology 已纠偏。
 教训：**同一份线上页面在本机有两个候选源时，改之前先 curl 线上比对标题再动手**——旧稿存档要及时打"已被取代"标记。
+
+## 2026-09-07 · 外审（Meta 负责人「元」）结论 + 改版五项拍板（Baggio）+ 冻结新功能
+
+- **外审结论**：最大问题是没有真正的「账本」（可多进程安全读写、断电不丢、按 id 可查的库）；四点：API 登记任务即回单号 / Worker 领单逐步写进度产物错误 / 前端按 job id 看且刷新重登可续看 / Worker 崩溃可识别可恢复不重复写不无限调模型。「照这样做就行」。
+- **反思（勿重推导，全文 .claude/notes/2026-09-07-外审结论反思.md）**：同一结论 07-23 已落盘标「勿重推导」，46 天里在其周围打补丁（08-10 原子写、F86 心跳、retry、autopath 进程内 JOBS Map）；委托书自身回避（问「优雅重启」而非「为何有在途请求」）。三个原因：一天闭环批次筛掉根治 / 「勿重推导」防重复思考不防永不执行 / 门禁越重越不敢动地基。
+- **与本体的关系**：本体 v1 是图纸（对象/边/不变量），账本是地基；本体 P3 土建提前执行，动机从「防错」改为「保命」；补两个对象 Job、Account。
+- **五项拍板**：① Postgres 装在现有火山 ECS（商用要多机，账本必须是网络服务；将来只改连接串指 RDS）；② 只推 Web，桌面版停止维护，electron-shim 反转为主运行时；③ 环节屏骨架重写，每环节一屏五区（助手对话/结果/修改/确认/输出），只从旧 Stage 搬结果编辑器，批量与复核面板变任务卡片；④ 改版期间冻结新功能，只修阻断性 bug，其余记账单改版后统一看；⑤ 第一个搬进 Worker 的通道 = 讲稿草稿（最慢、失败最多）。
+- **纪律调整（即日生效）**：批次不再要求一天闭环，改「每批有可检查判据 + 可回退」；「勿重推导」结论必须带执行批次或明确「不做」，禁止第三态挂账；repository 接口为第一个单测接缝。
+- **策略稿**：.claude/candidates/2026-09-07-账本与Worker改版策略.md（四层架构 / jobs 表字段 / 施工六批与判据 / 3-4 周）。
+- **诚实边界**：延时不消失只换样子（AI 调用时长不变，消灭卡住/掐断/重启杀在途）；bug 少的是状态类，新增任务生命周期类靠幂等键+租约+断言防。
+- **补拍（同日）**：批 1 走 A 路线 = Postgres + 526 处同步 db 调用一次改异步（配静态门禁「db 调用必须 await」+ 47 个 verify 做回归网）；不走 B（SQLite 同步）。事实：526 处调用/58 文件全同步、0 处事务、31 处绕过接口直读写 JSON（9 迁移脚本 + workbench + 2 服务）。本地无 Postgres → 开发/门禁用 PGlite（WASM Postgres）跑同一套 SQL，生产用 pg 驱动；适配器按「索引列 + doc jsonb」存整对象，返回形状与 db-simple 逐字段一致，靠差分测试证明。
+
+## 2026-09-07 · 批 1「账本」落地（本机全绿，待部署 + 切换）
+
+- **做了什么**（判据逐条对照）：
+  ① **526 处同步 db 调用改异步**：Babel 代码修改器 `scripts/codemod/db-await.js`（db 方法名从 db-simple 类声明扫出；插 `await`/`async` 不重排版；沿调用链传播到不动点；成员链 `db.x().filter` 包括号；脚本测试小框架 `test(name, fn)` 自动 await；顶层需 await 的脚本整体包 IIFE）。四轮共 763 + 457 + 33 + 72 处；11 处 db 调用在 map/filter/forEach 同步回调里手改 for 循环；9 处被 async 化的立即调用函数手补 await。
+  ② **静态门禁** `scripts/verify-db-async.js`：500 处 db.* 全 await、353 处 async 调用没当同步值用/静默丢弃、src 无 `_readData/_writeData` 直翻——第一轮修改器漏了 14 处（runtime.js 的 `taskRuntime.listStageOperations` 等），靠它抓出来的。
+  ③ **Postgres 适配器** `src/main/database/db-pg.js` + `pg/client.js`（pg 池 / pglite 双后端，AsyncLocalStorage 路由事务连接）+ `pg/schema.sql`（15 张表：索引列 + doc jsonb + seq；本批无业务唯一约束）。71 个方法同名 async，形状逐字段一致：差分测试 `verify-db-pg-parity.js` **217/217**。
+  ④ **4 处绕过接口直翻 JSON 收口**：school-preset.service / workbench.handlers / generation-audit.service 改走新方法 `listSchoolPresets/replaceSchoolPresets/getGlobalState/setGlobalState/listGenerationAudit`（db-simple 与 db-pg 同名实现）；migrations/001-009 仅 JSON 后端跑，runner 对非 JSON 后端平静跳过。
+  ⑤ **迁移脚本** `scripts/deploy/migrate-json-to-pg.js`（逐字段原样搬、`--verify` 反向导出对账、租户非空拒绝、`--replace`、坏 id 点名 / `--force`）+ 门禁 `verify-db-migration.js` **31/31**（存得一样 + 读得一样 + 迁完可写）。
+  ⑥ **接线**：electron-shim 设了 `YUKE_PG_URL` 即用 db-pg（每请求租户 = 邀请码）；`/healthz` 带 `db: pg|json`；三道真起服务的门禁（web-server / ui-shell / ui-seeded）默认 pglite 起服务——**真点门禁 32/32 + 26/26 在 Postgres 数据层上通过**。
+  ⑦ **部署**：deploy.sh 快门禁加 db-async + db-parity，pg.env 存在时 pg_dump 备份留 3 份；`scripts/deploy/cutover-pg.sh`（连通 → 备份 → 迁移+对账不等不切 → systemd drop-in 注入 → healthz 复查，失败自动回 JSON；`--rollback` / `--status`）。
+- **上线顺序（人做）**：服务器装 Postgres 建库（三条命令已给）→ `bash deploy.sh`（此时仍 JSON，行为等价）→ 写 `/opt/yuke/pg.env` → `bash scripts/deploy/cutover-pg.sh` → healthz 看到 `"db":"pg"`。JSON 文件只读保留作回滚。
+- **有意的行为差异（子代理报告，勿当 bug 再查）**：jsonb 不保键序、丢 undefined 键；返回值是新对象不是缓存引用（改返回值不再等于改库——此前的隐性写法若存在，切换后会暴露为"改了没存"，属修正）；workflow/sessions/pause 的 notebookId 必须数字；主键撞车 +1 重试而非静默共存；`close()` 空操作，关池用 `DatabaseManagerPg.closeAll()`。
+- **教训**：修改器第一轮"看起来全改了"（745 处）实际漏 14 处 + 9 个立即调用函数返回 Promise——**改造类工作必须配一道独立的静态门禁**，不能只信改造工具自己的报告。

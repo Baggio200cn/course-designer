@@ -4,8 +4,8 @@
     this.settingKey = 'image_versions_v1';
   }
 
-  _readStore() {
-    const raw = this.db.getSetting(this.settingKey);
+  async _readStore() {
+    const raw = await this.db.getSetting(this.settingKey);
     if (!raw) return {};
     if (typeof raw === 'string') {
       try {
@@ -17,8 +17,8 @@
     return raw;
   }
 
-  _writeStore(store) {
-    this.db.saveSetting(this.settingKey, JSON.stringify(store));
+  async _writeStore(store) {
+    await this.db.saveSetting(this.settingKey, JSON.stringify(store));
   }
 
   _nextVersion(items) {
@@ -26,11 +26,11 @@
     return Math.max(...items.map((item) => Number(item.version) || 0)) + 1;
   }
 
-  createImageVersion(taskId, promptFinal, meta = {}) {
+  async createImageVersion(taskId, promptFinal, meta = {}) {
     if (!taskId) {
       throw new Error('taskId is required');
     }
-    const store = this._readStore();
+    const store = await this._readStore();
     const list = Array.isArray(store[taskId]) ? store[taskId] : [];
     const item = {
       id: Date.now() + Math.floor(Math.random() * 10000),
@@ -46,18 +46,18 @@
     };
     list.push(item);
     store[taskId] = list;
-    this._writeStore(store);
+    await this._writeStore(store);
     return item;
   }
 
-  listImageVersions(taskId) {
-    const store = this._readStore();
+  async listImageVersions(taskId) {
+    const store = await this._readStore();
     const list = Array.isArray(store[taskId]) ? store[taskId] : [];
     return list.sort((a, b) => (Number(b.version) || 0) - (Number(a.version) || 0));
   }
 
-  rollbackImageVersion(taskId, version) {
-    const list = this.listImageVersions(taskId);
+  async rollbackImageVersion(taskId, version) {
+    const list = await this.listImageVersions(taskId);
     const versionText = String(version ?? '').trim();
     const target = list.find((item) => {
       if (versionText && String(item.id) === versionText) return true;
@@ -66,7 +66,7 @@
     if (!target) {
       throw new Error('version not found');
     }
-    const current = this.createImageVersion(taskId, target.promptFinal, {
+    const current = await this.createImageVersion(taskId, target.promptFinal, {
       ...target.meta,
       imagePath: target.imagePath,
       imageUrl: target.imageUrl,

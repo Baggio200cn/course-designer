@@ -64,8 +64,8 @@ function runLockIntegration() {
   // 场景 1：用户 confirm 后 db 中 lockedByUser=true → conflict-policy 阻塞 Agent
   cases.push({
     name: 'confirmed artifact 触发用户保护',
-    fn: () => {
-      const a = db.createArtifact({ notebookId: 100, type: 'framework_json', confirmed: true });
+    fn: async () => {
+      const a = await db.createArtifact({ notebookId: 100, type: 'framework_json', confirmed: true });
       if (!a.lockedByUser) throw new Error('confirmed artifact 应锁');
       const decision = resolveConflict(CONFLICT_TYPE.USER_EDIT_VS_AGENT, { upstreamArtifact: a });
       if (!decision.blocksAgent) throw new Error('已锁 artifact 应阻塞 Agent');
@@ -78,8 +78,8 @@ function runLockIntegration() {
   // 场景 2：未确认 artifact 不锁 → Agent 可继续
   cases.push({
     name: '未确认 artifact 允许 Agent 继续',
-    fn: () => {
-      const a = db.createArtifact({ notebookId: 101, type: 'framework_json', confirmed: false });
+    fn: async () => {
+      const a = await db.createArtifact({ notebookId: 101, type: 'framework_json', confirmed: false });
       if (a.lockedByUser) throw new Error('未确认 artifact 不应自动锁');
       const decision = resolveConflict(CONFLICT_TYPE.USER_EDIT_VS_AGENT, { upstreamArtifact: a });
       if (decision.blocksAgent) throw new Error('未锁 artifact 不应阻塞');
@@ -92,10 +92,10 @@ function runLockIntegration() {
   // 场景 3：用户解锁后 Agent 可重新覆盖
   cases.push({
     name: '解锁后 Agent 可继续',
-    fn: () => {
-      const a = db.createArtifact({ notebookId: 102, type: 'framework_json', confirmed: true });
-      db.setArtifactLock(a.id, false);  // 用户主动解锁
-      const fresh = db.getLatestArtifact(102, 'framework_json', 'framework');
+    fn: async () => {
+      const a = await db.createArtifact({ notebookId: 102, type: 'framework_json', confirmed: true });
+      await db.setArtifactLock(a.id, false);  // 用户主动解锁
+      const fresh = await db.getLatestArtifact(102, 'framework_json', 'framework');
       if (fresh.lockedByUser) throw new Error('setArtifactLock(false) 后应解锁');
       const decision = resolveConflict(CONFLICT_TYPE.USER_EDIT_VS_AGENT, { upstreamArtifact: fresh });
       if (decision.blocksAgent) throw new Error('解锁后不应阻塞');
@@ -105,8 +105,8 @@ function runLockIntegration() {
   // 场景 4：findFirstBlocking 在锁定场景下能定位首个阻塞
   cases.push({
     name: 'findFirstBlocking 集成定位',
-    fn: () => {
-      const a = db.createArtifact({ notebookId: 103, type: 'framework_json', confirmed: true });
+    fn: async () => {
+      const a = await db.createArtifact({ notebookId: 103, type: 'framework_json', confirmed: true });
       const blocking = findFirstBlocking([
         { type: CONFLICT_TYPE.MEMORY_VS_CURRENT },
         { type: CONFLICT_TYPE.USER_EDIT_VS_AGENT, context: { upstreamArtifact: a } },

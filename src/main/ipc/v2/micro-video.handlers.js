@@ -32,13 +32,13 @@ function register(ipcMain, getDeps) {
       }
 
       const notebook = ensureNotebookWorkspaceState
-        ? ensureNotebookWorkspaceState(db.getNotebookById(notebookId))
-        : db.getNotebookById(notebookId);
+        ? await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId))
+        : await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
 
       // 取上游 PPT artifact（已 confirmed）作为参考
       let pptOutline = null;
-      const allArtifacts = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId }) : [];
+      const allArtifacts = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId }) : [];
       // 簇B-1：传了 lessonNumber → 按本节取 PPT（批量多节不错位）；没传 → 保持取最新（向后兼容）
       const _ln = Number(payload.lessonNumber) || Number(payload.lessonMeta && payload.lessonMeta.lessonNumber) || null;
       let confirmedPpt;
@@ -80,7 +80,7 @@ function register(ipcMain, getDeps) {
 
       if (!result.success) return result;
 
-      const artifact = db.createArtifact({
+      const artifact = await db.createArtifact({
         notebookId,
         type: 'video_prompt',
         stage: 'video',
@@ -191,7 +191,7 @@ function register(ipcMain, getDeps) {
       if (!notebookId || !lessonNumber) return { success: false, error: '缺 notebookId / lessonNumber' };
       const autofix = require('../../services/lecture-autofix.service');
       const reviewSvc = require('../../services/batch-review.service');
-      const artifact = (db.getArtifactsByNotebook(notebookId) || [])
+      const artifact = (await db.getArtifactsByNotebook(notebookId) || [])
         .filter((a) => a.type === 'video_prompt' && a.status !== 'deleted' && Number(a.metadata?.lessonNumber) === lessonNumber)
         .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
       if (!artifact) return { success: false, error: `第 ${lessonNumber} 节没有微课方案` };
@@ -211,7 +211,7 @@ function register(ipcMain, getDeps) {
       const patched = microVideoSvc._internal.normalizeMicroVideo({ videoTopic: current.videoTopic, style: current.style, ...parsed }, { videoTopic: current.videoTopic, style: (current.jimengPrompts && current.jimengPrompts[0] && current.jimengPrompts[0].style) || current.style });   // F22：兜底风格跟随本方案原风格
       const check = autofix.validatePatchedVideo(current.storyboard, patched);
       if (!check.ok) return { success: false, error: `修复稿被拒收：${check.reason}——原稿未动` };
-      const updated = db.updateArtifact(artifact.id, { content: { ...current, ...patched }, status: 'edited', confirmed: false });
+      const updated = await db.updateArtifact(artifact.id, { content: { ...current, ...patched }, status: 'edited', confirmed: false });
       const after = reviewSvc.reviewVideoLesson(updated);
       console.log(`[v2:videoAutoFix] 第${lessonNumber}节：修 ${fixableCount} 项，问题 ${before.findings.length}→${after.findings.length}`);
       return { success: true, data: { lessonNumber, fixedTargets: fixableCount, before: before.findings, after: after.findings, afterStatus: after.status, skipped, beforeChars: JSON.stringify(current).length, afterChars: JSON.stringify(patched).length, instruction } };
@@ -237,9 +237,9 @@ function register(ipcMain, getDeps) {
         // v4.3.3 修复（老师测试 2026-05-30）：编辑保存后必须同步把 confirmed 置回 false。
         //   原来只改 status='draft' 不动 confirmed，会留下"confirmed=true 但 status=draft"的
         //   不一致态——isArtifactConfirmed 判 false（报告会悄悄重新锁住），UI 却仍显示已确认。
-        artifact = db.updateArtifact(artifactId, { content: microVideo, status: 'draft', confirmed: false });
+        artifact = await db.updateArtifact(artifactId, { content: microVideo, status: 'draft', confirmed: false });
       } else {
-        artifact = db.createArtifact({
+        artifact = await db.createArtifact({
           notebookId,
           type: 'video_prompt',
           stage: 'video',
@@ -269,7 +269,7 @@ function register(ipcMain, getDeps) {
       if (!Number.isFinite(artifactId) || artifactId <= 0) return { success: false, error: 'artifactId 无效' };
       if (!db.updateArtifact) return { success: false, error: 'db.updateArtifact 不存在' };
 
-      db.updateArtifact(artifactId, {
+      await db.updateArtifact(artifactId, {
         confirmed: true,
         status: 'confirmed',
         confirmedAt: new Date().toISOString(),
@@ -277,7 +277,7 @@ function register(ipcMain, getDeps) {
 
       // v4.3.3 Codex #5：上游 video 改 → 下游 report 标 dirty
       if (typeof db.markDownstreamDirty === 'function') {
-        try { db.markDownstreamDirty(notebookId, 'video', 'video-confirmed'); } catch (_) {}
+        try { await db.markDownstreamDirty(notebookId, 'video', 'video-confirmed'); } catch (_) {}
       }
 
       // 2026-08-08 确认即归档：成品自动写进备课空间对应阶段文件夹（失败不阻断确认，
@@ -302,7 +302,7 @@ function register(ipcMain, getDeps) {
       const id = Number(notebookId);
       if (!Number.isFinite(id) || id <= 0) return { success: false, error: 'notebookId 无效' };
 
-      const allArtifacts = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId: id }) : [];
+      const allArtifacts = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId: id }) : [];
       const videoArtifacts = allArtifacts
         .filter((a) => a.type === 'video_prompt' && a.stage === 'video')
         .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
@@ -338,14 +338,14 @@ function register(ipcMain, getDeps) {
       if (!Number.isFinite(notebookId) || notebookId <= 0) {
         return { success: false, error: 'notebookId 无效' };
       }
-      const notebook = db.getNotebookById(notebookId);
+      const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
 
       // 2026-06-10 吕老师：导出必须取【当前正在看的这一节】，不能抓"全局最新 confirmed"
       //   （否则当前节是草稿、上一节已确认时，导出会停在上一节内容 → 被迫先确认才正确 → 重复生成）。
       //   优先级：① 前端传的 artifactId（屏幕上这份，草稿也行）→ ② lessonNumber 取本节最新 →
       //          ③ 兜底取全局最新（向后兼容，仅当前端没传定位信息时）。
-      const items = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId }) : [];
+      const items = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId }) : [];
       const videos = items
         .filter((a) => a.type === 'video_prompt' && a.stage === 'video' && a.status !== 'deleted')
         .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
@@ -392,7 +392,7 @@ function register(ipcMain, getDeps) {
 
       // 登记产物 artifact（便于"我的产物"面板看到导出历史）
       if (typeof db.createArtifact === 'function') {
-        db.createArtifact({
+        await db.createArtifact({
           notebookId,
           type: 'video_export_docx',
           stage: 'video',

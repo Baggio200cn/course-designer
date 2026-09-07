@@ -19,23 +19,21 @@ const { normalizeTimeUnits, NUM_FIELDS, checkConsistency } = require('./unit-sys
 
 const COLLECTION = 'schoolPresets';
 
-function readAll(db) {
+async function readAll(db) {
   try {
-    const data = db._readData();
-    return Array.isArray(data[COLLECTION]) ? data[COLLECTION] : [];
+    const list = await db.listSchoolPresets();
+    return Array.isArray(list) ? list : [];
   } catch (_) { return []; }
 }
 
-function writeAll(db, list) {
-  const data = db._readData();
-  data[COLLECTION] = list;
-  db._writeData(data);
+async function writeAll(db, list) {
+  await db.replaceSchoolPresets(list);
   return list;
 }
 
 /** 列出全部预设（按使用次数降序，常用的排前面） */
-function list(db) {
-  return readAll(db).slice().sort((a, b) => (b.usedCount || 0) - (a.usedCount || 0));
+async function list(db) {
+  return (await readAll(db)).slice().sort((a, b) => (b.usedCount || 0) - (a.usedCount || 0));
 }
 
 function validate(p = {}) {
@@ -50,10 +48,10 @@ function validate(p = {}) {
   return { ok: errors.length === 0, errors, units, name, shortName: String(p.shortName || '').trim() };
 }
 
-function create(db, payload = {}) {
+async function create(db, payload = {}) {
   const v = validate(payload);
   if (!v.ok) return { ok: false, errors: v.errors };
-  const list0 = readAll(db);
+  const list0 = await readAll(db);
   if (list0.some((x) => x.name === v.name)) {
     return { ok: false, errors: [`已存在同名学校预设「${v.name}」，请直接选用或改名`] };
   }
@@ -65,37 +63,37 @@ function create(db, payload = {}) {
     usedCount: 0,
     createdAt: new Date().toISOString(),
   };
-  writeAll(db, list0.concat(item));
+  await writeAll(db, list0.concat(item));
   return { ok: true, preset: item };
 }
 
-function update(db, id, payload = {}) {
+async function update(db, id, payload = {}) {
   const v = validate(payload);
   if (!v.ok) return { ok: false, errors: v.errors };
-  const list0 = readAll(db);
+  const list0 = await readAll(db);
   const i = list0.findIndex((x) => x.id === id);
   if (i < 0) return { ok: false, errors: ['预设不存在'] };
   list0[i] = { ...list0[i], name: v.name, shortName: v.shortName || v.name, ...v.units, updatedAt: new Date().toISOString() };
-  writeAll(db, list0);
+  await writeAll(db, list0);
   return { ok: true, preset: list0[i] };
 }
 
-function remove(db, id) {
-  const list0 = readAll(db);
+async function remove(db, id) {
+  const list0 = await readAll(db);
   const next = list0.filter((x) => x.id !== id);
   if (next.length === list0.length) return { ok: false, errors: ['预设不存在'] };
-  writeAll(db, next);
+  await writeAll(db, next);
   return { ok: true };
 }
 
 /** 老师选用某预设时调用：回传要写进课程的字段 + 计一次使用（让常用的排前面） */
-function apply(db, id, { totalHours = 0 } = {}) {
-  const p = readAll(db).find((x) => x.id === id);
+async function apply(db, id, { totalHours = 0 } = {}) {
+  const list0 = await readAll(db);
+  const p = list0.find((x) => x.id === id);
   if (!p) return { ok: false, errors: ['预设不存在'] };
-  const list0 = readAll(db);
   const i = list0.findIndex((x) => x.id === id);
   list0[i] = { ...list0[i], usedCount: (list0[i].usedCount || 0) + 1, lastUsedAt: new Date().toISOString() };
-  writeAll(db, list0);
+  await writeAll(db, list0);
 
   const units = normalizeTimeUnits(p);
   const consistency = totalHours ? checkConsistency({ totalHours, units }) : null;

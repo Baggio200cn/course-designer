@@ -20,7 +20,7 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      const modules = db.getModulesByNotebook(notebookId);
+      const modules = await db.getModulesByNotebook(notebookId);
       return { success: true, data: modules };
     } catch (error) {
       return { success: false, error: error.message };
@@ -33,10 +33,10 @@ function register(ipcMain, getDeps) {
     try {
       if (!db) throw new Error('Database not initialized');
       const normalized = normalizeModuleInput(moduleData);
-      const moduleId = db.createModule(notebookId, normalized);
-      const modules = db.getModulesByNotebook(notebookId);
+      const moduleId = await db.createModule(notebookId, normalized);
+      const modules = await db.getModulesByNotebook(notebookId);
       const created = modules.find((m) => m.id === moduleId) || null;
-      patchCourseProject(notebookId, {
+      await patchCourseProject(notebookId, {
         modules,
         dirty: true,
         dirtyReason: 'module-created',
@@ -54,9 +54,9 @@ function register(ipcMain, getDeps) {
     try {
       if (!db) throw new Error('Database not initialized');
       const normalized = normalizeModuleInput(updateData);
-      const updated = db.updateModule(moduleId, normalized);
-      const modules = db.getModulesByNotebook(updated?.notebookId);
-      patchCourseProject(updated?.notebookId, {
+      const updated = await db.updateModule(moduleId, normalized);
+      const modules = await db.getModulesByNotebook(updated?.notebookId);
+      await patchCourseProject(updated?.notebookId, {
         modules,
         dirty: true,
         dirtyReason: 'module-updated',
@@ -73,9 +73,9 @@ function register(ipcMain, getDeps) {
     const { db, patchCourseProject } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      const updated = db.updateModuleContent(moduleId, contentPatch || {}, Boolean(merge));
-      const modules = db.getModulesByNotebook(updated?.notebookId);
-      patchCourseProject(updated?.notebookId, {
+      const updated = await db.updateModuleContent(moduleId, contentPatch || {}, Boolean(merge));
+      const modules = await db.getModulesByNotebook(updated?.notebookId);
+      await patchCourseProject(updated?.notebookId, {
         modules,
         dirty: true,
         dirtyReason: 'module-content-updated',
@@ -92,11 +92,11 @@ function register(ipcMain, getDeps) {
     const { db, patchCourseProject } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      const target = db.getModuleById(moduleId);
-      db.deleteModule(moduleId);
+      const target = await db.getModuleById(moduleId);
+      await db.deleteModule(moduleId);
       if (target?.notebookId) {
-        patchCourseProject(target.notebookId, {
-          modules: db.getModulesByNotebook(target.notebookId),
+        await patchCourseProject(target.notebookId, {
+          modules: await db.getModulesByNotebook(target.notebookId),
           dirty: true,
           dirtyReason: 'module-deleted',
           dirtyAt: new Date().toISOString()
@@ -114,8 +114,8 @@ function register(ipcMain, getDeps) {
     try {
       if (!db) throw new Error('Database not initialized');
       const normalized = (modules || []).map((item) => normalizeModuleInput(item));
-      const replaced = db.replaceModules(notebookId, normalized);
-      patchCourseProject(notebookId, {
+      const replaced = await db.replaceModules(notebookId, normalized);
+      await patchCourseProject(notebookId, {
         modules: replaced,
         dirty: true,
         dirtyReason: 'modules-replaced',
@@ -132,7 +132,7 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      const updated = db.setModuleStructureImage(moduleId, imageData || {});
+      const updated = await db.setModuleStructureImage(moduleId, imageData || {});
       return { success: true, data: updated };
     } catch (error) {
       return { success: false, error: error.message };

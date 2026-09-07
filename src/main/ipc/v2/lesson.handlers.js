@@ -303,7 +303,7 @@ function register(ipcMain, getDeps) {
       if (!Number.isFinite(notebookId) || !Number.isFinite(lessonId)) {
         return { success: false, error: 'notebookId / lessonId 无效' };
       }
-      const items = db.listArtifacts({ notebookId });
+      const items = await db.listArtifacts({ notebookId });
       const target = items.find((a) => Number(a.id) === lessonId);
       if (!target) return { success: false, error: '未找到该 artifact' };
 
@@ -336,7 +336,7 @@ function register(ipcMain, getDeps) {
         phase: 'phase-9',
         source: 'v2:lessonRepairMetaFromTitle',
       };
-      db.updateArtifact(lessonId, { metadata: merged });
+      await db.updateArtifact(lessonId, { metadata: merged });
       return { success: true, data: { metadata: merged } };
     } catch (e) {
       console.error('[v2:lessonRepairMetaFromTitle] 异常：', e);
@@ -351,7 +351,7 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const id = Number(notebookId);
       if (!Number.isFinite(id) || id <= 0) return { success: false, error: 'notebookId 无效' };
-      const items = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId: id }) : [];
+      const items = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId: id }) : [];
       const rawLessons = items
         // 老师反馈（2026-05-31 二轮）：软删除的讲稿不进列表（status='deleted'）
         .filter((a) => a.type === 'lecture_final' && a.stage === 'lecture' && a.status !== 'deleted')
@@ -393,7 +393,7 @@ function register(ipcMain, getDeps) {
         (s, l) => s + (Number(l.metadata?.theoryHours) || 0) + (Number(l.metadata?.practiceHours) || 0),
         0
       );
-      const notebook = db.getNotebookById(id);
+      const notebook = await db.getNotebookById(id);
       const totalHours = Number(notebook?.totalHours) || 0;   // T7
       // 老师反馈(2026-06-01)：metadata.topic 空时从进度表对应节次取主题，杜绝"第N节·未命名"
       const _schedContent = pickLatestSchedule(items);
@@ -435,17 +435,17 @@ function register(ipcMain, getDeps) {
       const notebookId = Number(payload.notebookId);
       const lessonId = Number(payload.lessonId);
       if (!Number.isFinite(lessonId) || lessonId <= 0) return { success: false, error: 'lessonId 无效' };
-      const items = db.listArtifacts(notebookId ? { notebookId } : {});
+      const items = await db.listArtifacts(notebookId ? { notebookId } : {});
       const target = items.find((a) => Number(a.id) === lessonId && a.type === 'lecture_final' && a.stage === 'lecture');
       if (!target) return { success: false, error: '未找到该节讲稿' };
-      db.updateArtifact(lessonId, { status: 'deleted', confirmed: false });
+      await db.updateArtifact(lessonId, { status: 'deleted', confirmed: false });
       // 软删其 lecture_drafts 兄弟（sourceArtifactIds 指向）
-      (Array.isArray(target.sourceArtifactIds) ? target.sourceArtifactIds : []).forEach((did) => {
+      for (const did of (Array.isArray(target.sourceArtifactIds) ? target.sourceArtifactIds : [])) {
         const d = items.find((a) => Number(a.id) === Number(did) && a.type === 'lecture_drafts');
-        if (d) db.updateArtifact(Number(did), { status: 'deleted', confirmed: false });
-      });
+        if (d) await db.updateArtifact(Number(did), { status: 'deleted', confirmed: false });
+      }
       if (typeof syncWorkflowStageAvailability === 'function' && Number(notebookId) > 0) {
-        try { syncWorkflowStageAvailability(Number(notebookId)); } catch (e) { /* 不阻断删除 */ }
+        try { await syncWorkflowStageAvailability(Number(notebookId)); } catch (e) { /* 不阻断删除 */ }
       }
       return { success: true, data: { lessonId } };
     } catch (e) {
@@ -464,7 +464,7 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
-      const items = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId }) : [];
+      const items = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId }) : [];
       // 列出所有现役 ppt_outline（不论 confirmed，排除软删）按 updatedAt 倒序
       const allPpts = items
         .filter((a) => a.type === 'ppt_outline' && a.stage === 'ppt' && a.status !== 'deleted')
@@ -535,7 +535,7 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const lessonId = Number(payload.lessonId);
       if (!Number.isFinite(lessonId) || lessonId <= 0) return { success: false, error: 'lessonId 无效' };
-      const items = typeof db.listArtifacts === 'function' ? db.listArtifacts({}) : [];
+      const items = typeof db.listArtifacts === 'function' ? await db.listArtifacts({}) : [];
       const lesson = items.find((a) => a.id === lessonId);
       if (!lesson) return { success: false, error: '节课不存在' };
       return { success: true, data: { lesson } };
@@ -551,7 +551,7 @@ function register(ipcMain, getDeps) {
     try {
       const notebookId = Number(payload.notebookId);
       if (!notebookId) return { success: false, error: 'notebookId 无效' };
-      const notebook = db.getNotebookById(notebookId);
+      const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
       const currentScript = String(payload.currentScript || '').trim();
       if (currentScript.length < 100) return { success: false, error: '当前讲稿过短，请先生成正式稿' };
@@ -639,8 +639,8 @@ function register(ipcMain, getDeps) {
       const notebookId = Number(payload.notebookId);
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
       const notebook = ensureNotebookWorkspaceState
-        ? ensureNotebookWorkspaceState(db.getNotebookById(notebookId))
-        : db.getNotebookById(notebookId);
+        ? await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId))
+        : await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
 
       const lessonMeta = payload.lessonMeta || {};
@@ -672,7 +672,7 @@ function register(ipcMain, getDeps) {
         }
       }
 
-      const allArtifacts = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId }) : [];
+      const allArtifacts = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId }) : [];
       // 簇B-1：按本节取 design/ppt（不再取最新），支持批量做多节 PPT 后逐节生成讲稿不错位
       const _ln = lessonMeta.lessonNumber;
       const designData = pickDesignForLesson(allArtifacts, _ln) || pickConfirmedDesign(allArtifacts);
@@ -700,7 +700,7 @@ function register(ipcMain, getDeps) {
         lessonMeta, scheduleData, designData, referenceMaterials,
         courseName: notebook.name || '课程',
         minutesPerHour: lessonMinutesPerHour,
-      }), courseFactsTextFor(notebook, lessonMeta.lessonNumber, (typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId: Number(notebook.id) }) : []))].filter(Boolean).join('\n\n');
+      }), courseFactsTextFor(notebook, lessonMeta.lessonNumber, (typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId: Number(notebook.id) }) : []))].filter(Boolean).join('\n\n');
 
       // D6.1（2026-05-18）：PPT 骨架文本（主权重）
       let pptSkeletonText = serializePptPagesForLecture(pptOutline, lessonMinutesPerHour, lessonHours);
@@ -904,11 +904,11 @@ function register(ipcMain, getDeps) {
         };
         const title = `第 ${meta.lessonNumber} 节·${meta.topic || '未命名'}（${meta.theoryHours + meta.practiceHours}学时）`;
         if (savedLessonId && typeof db.updateArtifact === 'function') {
-          const cur = db.listArtifacts({ notebookId }).find((a) => Number(a.id) === savedLessonId);
+          const cur = (await db.listArtifacts({ notebookId })).find((a) => Number(a.id) === savedLessonId);
           const content = { ...(cur?.content || {}), draftScript: draftText, finalScript: draftText };
-          db.updateArtifact(savedLessonId, { content, metadata: meta, status: 'draft', title });
+          await db.updateArtifact(savedLessonId, { content, metadata: meta, status: 'draft', title });
         } else if (typeof db.createArtifact === 'function') {
-          const created = db.createArtifact({
+          const created = await db.createArtifact({
             notebookId, type: 'lecture_final', stage: 'lecture', title,
             content: { draftScript: draftText, finalScript: draftText, referenceMaterials },
             confirmed: false, status: 'draft', metadata: meta,
@@ -947,8 +947,8 @@ function register(ipcMain, getDeps) {
       const notebookId = Number(payload.notebookId);
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
       const notebook = ensureNotebookWorkspaceState
-        ? ensureNotebookWorkspaceState(db.getNotebookById(notebookId))
-        : db.getNotebookById(notebookId);
+        ? await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId))
+        : await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
 
       const lessonMeta = payload.lessonMeta || {};
@@ -991,7 +991,7 @@ function register(ipcMain, getDeps) {
         }
       }
 
-      const allArtifacts = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId }) : [];
+      const allArtifacts = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId }) : [];
       // 簇B-1：正式稿也按本节取 design（批量多节不错位）
       const designData = pickDesignForLesson(allArtifacts, lessonMeta.lessonNumber) || pickConfirmedDesign(allArtifacts);
       const scheduleData = pickConfirmedSchedule(allArtifacts);
@@ -1010,7 +1010,7 @@ function register(ipcMain, getDeps) {
         lessonMeta, scheduleData, designData, referenceMaterials,
         courseName: notebook.name || '课程',
         minutesPerHour: lessonMinutesPerHour2,
-      }), courseFactsTextFor(notebook, lessonMeta.lessonNumber, (typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId: Number(notebook.id) }) : []))].filter(Boolean).join('\n\n');
+      }), courseFactsTextFor(notebook, lessonMeta.lessonNumber, (typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId: Number(notebook.id) }) : []))].filter(Boolean).join('\n\n');
 
       // C14（2026-08-10）：正式稿链路同样挂素材池——审核修订时也要看得到教材原文出处，
       //   否则 retry/修订会把 draft 里带出处的内容当"无依据"改掉。与 draft 同一检索实现。
@@ -1154,7 +1154,7 @@ function register(ipcMain, getDeps) {
       //   修法：① 取出已存 metadata 做 base；② 用 payload 的字段做 patch；③ 空字符串 / 0 不覆盖非零原值。
       const existingArtifact = lessonId
         ? (typeof db.listArtifacts === 'function'
-            ? db.listArtifacts({ notebookId }).find((a) => Number(a.id) === Number(lessonId))
+            ? (await db.listArtifacts({ notebookId })).find((a) => Number(a.id) === Number(lessonId))
             : null)
         : null;
       const existingMeta = existingArtifact?.metadata || {};
@@ -1182,14 +1182,14 @@ function register(ipcMain, getDeps) {
 
       let artifact;
       if (lessonId && typeof db.updateArtifact === 'function') {
-        artifact = db.updateArtifact(lessonId, {
+        artifact = await db.updateArtifact(lessonId, {
           content,
           metadata,
           status: 'draft',
           title: `第 ${metadata.lessonNumber} 节·${metadata.topic || '未命名'}（${metadata.theoryHours + metadata.practiceHours}学时）`,
         });
       } else {
-        artifact = db.createArtifact({
+        artifact = await db.createArtifact({
           notebookId,
           type: 'lecture_final',
           stage: 'lecture',
@@ -1218,12 +1218,12 @@ function register(ipcMain, getDeps) {
       if (typeof db.updateArtifact !== 'function') return { success: false, error: 'db.updateArtifact 不存在' };
       // v4.8 第③批（Codex P0-3）：审核跳过/失败不能静默过。统一 gate：pass | acknowledge。
       //   acknowledge 时前端弹"仍要确认？"，老师点了才带 acknowledgeSkippedReview=true 再来；结果留痕在 metadata.reviewGate。
-      const artBefore = db.getArtifactById(lessonId);
+      const artBefore = await db.getArtifactById(lessonId);
       const gate = require('../../services/review.service').reviewGate(artBefore && artBefore.content ? artBefore.content.qualityMeta : null);
       if (gate.gate === 'acknowledge' && payload.acknowledgeSkippedReview !== true) {
         return { success: false, code: 'REVIEW_SKIPPED', gate, error: `本稿未经 AI 审核（${gate.skipReason}）。确认前请知情：先看一遍正文，再点「仍要确认」。` };
       }
-      const updated = db.updateArtifact(lessonId, {
+      const updated = await db.updateArtifact(lessonId, {
         confirmed: true,
         status: 'confirmed',
         confirmedAt: new Date().toISOString(),
@@ -1246,10 +1246,10 @@ function register(ipcMain, getDeps) {
           // 2026-08-18 老师反馈「确认后直接跳走，来不及导出 Word」：
           //   preferredStage 从 'quiz' 改回 'lecture'——确认只解锁下游，不代替老师翻页。
           //   与课件环节同款拍板：确认≠跳走，去下一环节由老师点「下一阶段」按钮。
-          syncWorkflowStageAvailability(notebookId, { preferredStage: 'lecture' });
+          await syncWorkflowStageAvailability(notebookId, { preferredStage: 'lecture' });
           // v4.3.3 Codex #5：上游 lecture 改 → quiz/homework/video/report 标 dirty
           if (typeof db.markDownstreamDirty === 'function') {
-            const r = db.markDownstreamDirty(notebookId, 'lecture', 'lecture-confirmed');
+            const r = await db.markDownstreamDirty(notebookId, 'lecture', 'lecture-confirmed');
             console.log(`[v2:lessonConfirm] 已标 ${r.affected} 个下游 artifact dirty`);
           }
           console.log(`[v2:lessonConfirm] 已触发 stage unlock 重算（notebookId=${notebookId}），preferredStage=quiz`);
@@ -1275,12 +1275,12 @@ function register(ipcMain, getDeps) {
       const notebookId = Number(payload.notebookId);
       const lessonNumber = Number(payload.lessonNumber);
       if (!notebookId || !lessonNumber) return { success: false, error: '缺 notebookId / lessonNumber' };
-      const notebook = db.getNotebookById(notebookId);
+      const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
 
       const autofix = require('../../services/lecture-autofix.service');
       const reviewSvc = require('../../services/batch-review.service');
-      const artifacts = db.getArtifactsByNotebook(notebookId);
+      const artifacts = await db.getArtifactsByNotebook(notebookId);
       const artifact = artifacts
         .filter((a) => a.type === 'lecture_final' && a.status !== 'deleted'
           && (Number(a.metadata?.lessonNumber) || Number(a.content?.lessonMeta?.lessonNumber)) === lessonNumber)
@@ -1322,7 +1322,7 @@ function register(ipcMain, getDeps) {
       if (!check.ok) return { success: false, error: `修复稿被拒收：${check.reason}——原稿未动，请重试或手改` };
 
       // ③ 落库（过本体闸门）：内容变了必须重新确认
-      const updated = db.updateArtifact(artifact.id, {
+      const updated = await db.updateArtifact(artifact.id, {
         content: { ...(artifact.content || {}), finalScript: patched },
         status: 'edited',
         confirmed: false,
@@ -1374,12 +1374,12 @@ function register(ipcMain, getDeps) {
       if (!productType) return { success: false, error: `不支持强制解锁 from ${fromStage}` };
 
       // 2. 检查是否已有 confirmed 产物——如果有，无需写占位
-      const items = db.listArtifacts({ notebookId }) || [];
+      const items = await db.listArtifacts({ notebookId }) || [];
       const alreadyConfirmed = items.some((a) => a.type === productType && a.stage === fromStage && a.confirmed === true);
 
       if (!alreadyConfirmed) {
         // 写一个最小占位产物，明确标 forceUnlocked=true 以便审计
-        db.createArtifact({
+        await db.createArtifact({
           notebookId,
           type: productType,
           stage: fromStage,
@@ -1394,7 +1394,7 @@ function register(ipcMain, getDeps) {
 
       // 3. 触发 stage availability 重算
       if (typeof syncWorkflowStageAvailability === 'function') {
-        syncWorkflowStageAvailability(notebookId, { preferredStage: nextStage });
+        await syncWorkflowStageAvailability(notebookId, { preferredStage: nextStage });
       }
 
       return {
@@ -1422,10 +1422,10 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const lessonId = Number(payload.lessonId);
       if (!Number.isFinite(lessonId) || lessonId <= 0) return { success: false, error: 'lessonId 无效' };
-      const items = typeof db.listArtifacts === 'function' ? db.listArtifacts({}) : [];
+      const items = typeof db.listArtifacts === 'function' ? await db.listArtifacts({}) : [];
       const lesson = items.find((a) => a.id === lessonId);
       if (!lesson) return { success: false, error: '节课不存在' };
-      const notebook = db.getNotebookById(lesson.notebookId);
+      const notebook = await db.getNotebookById(lesson.notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
 
       const meta = lesson.metadata || {};

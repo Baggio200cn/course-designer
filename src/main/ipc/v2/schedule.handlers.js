@@ -34,8 +34,8 @@ function register(ipcMain, getDeps) {
       }
 
       const notebook = ensureNotebookWorkspaceState
-        ? ensureNotebookWorkspaceState(db.getNotebookById(notebookId))
-        : db.getNotebookById(notebookId);
+        ? await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId))
+        : await db.getNotebookById(notebookId);
       if (!notebook) {
         return { success: false, error: 'Notebook not found' };
       }
@@ -85,11 +85,11 @@ function register(ipcMain, getDeps) {
         //   来源：本次显式传入 > 建课时存入 notebook 的素材池 courseMaterials。
         //   courseMaterials 结构与 Phase-10「课程语境档案」sources 对齐，届时直接复用不重构。
         referenceText: payload.referenceText
-          || (() => {
+          || await (async () => {
                 // Phase-10：优先用**已确认的课程语境档案**——它是老师逐项校对过的结构化结果，
                 //   比原始素材更权威、更省 token。原始素材作为回退（老师跳过第 0 阶段时）。
                 try {
-                  const arts = db.getArtifactsByNotebook(notebookId);
+                  const arts = await db.getArtifactsByNotebook(notebookId);
                   // 2026-08-07：已确认的课程骨架是**最高锚**（老师看图逐篇核对过），
                   //   放在语境档案之前。它同样带逐课标题 → 锚定校验/重排都能直接受益。
                   const skArt = arts
@@ -195,7 +195,7 @@ function register(ipcMain, getDeps) {
       }
 
       // 写入 artifact（type='schedule_table'，stage='schedule'，confirmed=false）
-      const artifact = db.createArtifact({
+      const artifact = await db.createArtifact({
         notebookId,
         type: 'schedule_table',
         stage: 'schedule',
@@ -248,9 +248,9 @@ function register(ipcMain, getDeps) {
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
       if (!Number.isFinite(artifactId) || artifactId <= 0) return { success: false, error: '请先保存进度表再重排' };
 
-      const notebook = db.getNotebookById(notebookId);
+      const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
-      const arts = db.getArtifactsByNotebook(notebookId);
+      const arts = await db.getArtifactsByNotebook(notebookId);
       const art = arts.find((a) => Number(a.id) === artifactId);
       if (!art || !art.content) return { success: false, error: '找不到要重排的进度表' };
 
@@ -268,7 +268,7 @@ function register(ipcMain, getDeps) {
       if (!report.lessonsFixed && !report.chaptersFixed) {
         return { success: false, error: '素材里没找到「第N次课 …」或「XX篇（N次课）」格式的原始标题，无法自动重排——请手动改或重新生成' };
       }
-      const saved = db.updateArtifact(artifactId, { content: fixed, status: 'draft', confirmed: false });
+      const saved = await db.updateArtifact(artifactId, { content: fixed, status: 'draft', confirmed: false });
       return {
         success: true,
         data: {
@@ -305,8 +305,8 @@ function register(ipcMain, getDeps) {
       // 2026-05-15 老师反馈 4.1 加固：手编后必须走 normalize，避免老师删了字段后下游崩
       // 取 notebook 中的 teacher/className/totalHours 作为反编造断言的 ctx 输入
       const notebook = ensureNotebookWorkspaceState
-        ? ensureNotebookWorkspaceState(db.getNotebookById(notebookId))
-        : db.getNotebookById(notebookId);
+        ? await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId))
+        : await db.getNotebookById(notebookId);
       const ctx = {
         courseName: notebook?.name || schedule.header?.courseName || '课程',
         teacher: notebook?.teacher || '',
@@ -330,9 +330,9 @@ function register(ipcMain, getDeps) {
       // 如有 artifactId，更新；否则新建 draft
       let artifact;
       if (artifactId && db.updateArtifact) {
-        artifact = db.updateArtifact(artifactId, { content: normalized, status: 'draft' });
+        artifact = await db.updateArtifact(artifactId, { content: normalized, status: 'draft' });
       } else {
-        artifact = db.createArtifact({
+        artifact = await db.createArtifact({
           notebookId,
           type: 'schedule_table',
           stage: 'schedule',
@@ -424,7 +424,7 @@ function register(ipcMain, getDeps) {
         return { success: false, error: 'db.updateArtifact 不存在（数据库版本不兼容）' };
       }
 
-      const artifact = db.updateArtifact(artifactId, {
+      const artifact = await db.updateArtifact(artifactId, {
         confirmed: true,
         status: 'confirmed',
         confirmedAt: new Date().toISOString(),
@@ -432,7 +432,7 @@ function register(ipcMain, getDeps) {
 
       // v4.3.3 Codex #5：上游 schedule 改 → 整条下游链全标 dirty
       if (typeof db.markDownstreamDirty === 'function') {
-        try { db.markDownstreamDirty(notebookId, 'schedule', 'schedule-confirmed'); } catch (_) {}
+        try { await db.markDownstreamDirty(notebookId, 'schedule', 'schedule-confirmed'); } catch (_) {}
       }
 
       // ══════════════════════════════════════════════════════════════════
@@ -456,7 +456,7 @@ function register(ipcMain, getDeps) {
       let nextWorkflow = null;
       if (typeof syncWorkflowStageAvailability === 'function') {
         try {
-          nextWorkflow = syncWorkflowStageAvailability(notebookId, { preferredStage: 'design' });
+          nextWorkflow = await syncWorkflowStageAvailability(notebookId, { preferredStage: 'design' });
         } catch (e) {
           console.warn('[v2:confirmSchedule] 解锁状态重算失败：' + e.message);
         }
@@ -490,7 +490,7 @@ function register(ipcMain, getDeps) {
       }
 
       // 取最新的 schedule_table artifact
-      const allArtifacts = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId: id }) : [];
+      const allArtifacts = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId: id }) : [];
       const scheduleArtifacts = allArtifacts
         .filter((a) => a.type === 'schedule_table' && a.stage === 'schedule')
         .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
@@ -504,8 +504,8 @@ function register(ipcMain, getDeps) {
       if (scheduleContent && typeof scheduleContent === 'object' && Array.isArray(scheduleContent.schedule)) {
         try {
           const nb = ensureNotebookWorkspaceState
-            ? ensureNotebookWorkspaceState(db.getNotebookById(id))
-            : db.getNotebookById(id);
+            ? await ensureNotebookWorkspaceState(await db.getNotebookById(id))
+            : await db.getNotebookById(id);
           const ctx = {
             courseName: nb?.name || scheduleContent.header?.courseName || '课程',
             teacher: nb?.teacher || '',
@@ -556,11 +556,11 @@ function register(ipcMain, getDeps) {
       if (!Number.isFinite(id) || id <= 0) {
         return { success: false, error: 'notebookId 无效' };
       }
-      const notebook = db.getNotebookById(id);
+      const notebook = await db.getNotebookById(id);
       if (!notebook) return { success: false, error: 'Notebook not found' };
 
       // 取最新 schedule_table artifact
-      const items = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId: id }) : [];
+      const items = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId: id }) : [];
       const latest = items.find((a) => a.type === 'schedule_table' && a.stage === 'schedule');
       if (!latest || !latest.content) {
         return { success: false, error: '尚未生成进度表，无法导出' };
@@ -602,7 +602,7 @@ function register(ipcMain, getDeps) {
 
       // 写一条 export artifact，便于 ArtifactPanel 显示
       if (typeof db.createArtifact === 'function') {
-        db.createArtifact({
+        await db.createArtifact({
           notebookId: id,
           type: 'schedule_export_word',
           stage: 'schedule',
@@ -634,7 +634,7 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
-      const items = db.getArtifactsByNotebook(notebookId);
+      const items = await db.getArtifactsByNotebook(notebookId);
       const sch = items
         .filter((a) => a.type === 'schedule_table' && a.status !== 'deleted')
         .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];

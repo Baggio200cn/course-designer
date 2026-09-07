@@ -13,8 +13,8 @@ class PromptTemplateService {
     this.settingKey = 'prompt_templates_v1';
   }
 
-  _readStore() {
-    const raw = this.db.getSetting(this.settingKey);
+  async _readStore() {
+    const raw = await this.db.getSetting(this.settingKey);
     if (!raw) return {};
     if (typeof raw === 'string') {
       try {
@@ -26,8 +26,8 @@ class PromptTemplateService {
     return raw;
   }
 
-  _writeStore(store) {
-    this.db.saveSetting(this.settingKey, JSON.stringify(store));
+  async _writeStore(store) {
+    await this.db.saveSetting(this.settingKey, JSON.stringify(store));
   }
 
   _buildKey(sceneType, model, scope, courseId) {
@@ -38,8 +38,8 @@ class PromptTemplateService {
     return `${safeScene}:${safeModel}:${safeScope}:${safeCourse}`;
   }
 
-  getPromptTemplate(sceneType, model, courseId) {
-    const store = this._readStore();
+  async getPromptTemplate(sceneType, model, courseId) {
+    const store = await this._readStore();
     const keys = [
       this._buildKey(sceneType, model, 'course', courseId),
       this._buildKey(sceneType, model, 'personal', null),
@@ -63,8 +63,8 @@ class PromptTemplateService {
     };
   }
 
-  savePromptTemplate(sceneType, model, scope, template, courseId) {
-    const store = this._readStore();
+  async savePromptTemplate(sceneType, model, scope, template, courseId) {
+    const store = await this._readStore();
     const key = this._buildKey(sceneType, model, scope, scope === 'course' ? courseId : null);
     const record = {
       sceneType,
@@ -77,7 +77,7 @@ class PromptTemplateService {
       record.courseId = courseId;
     }
     store[key] = record;
-    this._writeStore(store);
+    await this._writeStore(store);
     return { key, ...record };
   }
 

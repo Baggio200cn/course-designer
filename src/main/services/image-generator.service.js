@@ -114,7 +114,7 @@ class ImageGeneratorService {
     this.baseURL = 'https://ark.cn-beijing.volces.com/api/v3';
   }
 
-  getEndpointByModel(model) {
+  async getEndpointByModel(model) {
     const modelName = model || 'seedream';
     const aliases = {
       seedream: ['ark_endpoint_structure_image', 'ark_endpoint_seedream', 'ark_endpoint_glm'],
@@ -122,21 +122,21 @@ class ImageGeneratorService {
     };
     const aliasKeys = aliases[modelName] || [];
     for (const key of aliasKeys) {
-      const value = this.db.getApiKey(key);
+      const value = await this.db.getApiKey(key);
       if (value) return value;
     }
 
     return (
-      this.db.getApiKey('ark_endpoint_image') ||
-      this.db.getApiKey(`ark_endpoint_${modelName}_image`) ||
-      this.db.getApiKey(`ark_endpoint_${modelName}`) ||
-      this.db.getApiKey('ark_endpoint') ||
+      await this.db.getApiKey('ark_endpoint_image') ||
+      await this.db.getApiKey(`ark_endpoint_${modelName}_image`) ||
+      await this.db.getApiKey(`ark_endpoint_${modelName}`) ||
+      await this.db.getApiKey('ark_endpoint') ||
       null
     );
   }
 
-  getApiKey() {
-    return this.db.getApiKey('ark');
+  async getApiKey() {
+    return await this.db.getApiKey('ark');
   }
 
   async saveImageToDisk({ imageUrl, imageBase64, prompt, model, sceneType, notebookId }) {
@@ -146,11 +146,11 @@ class ImageGeneratorService {
     let outputDir;
     try {
       const ws = require('./workspace-dir.service');
-      const root = ws.getRoot(this.db);
+      const root = await ws.getRoot(this.db);
       // 2026-08-23 老师复盘暴露：配图原先落在存放根目录下的 _生成图片（根目录一换就串课）——改为按课程分目录
       //   <root>/<课程名>/_生成图片；拿不到课程名时回落根目录（零回归）
       let courseSeg = '';
-      try { const nb = notebookId && this.db && typeof this.db.getNotebookById === 'function' ? this.db.getNotebookById(Number(notebookId)) : null; if (nb && nb.name) courseSeg = String(nb.name).replace(/[\\/:*?"<>|\r\n]/g, '_').trim(); } catch (_) { courseSeg = ''; }
+      try { const nb = notebookId && this.db && typeof this.db.getNotebookById === 'function' ? await this.db.getNotebookById(Number(notebookId)) : null; if (nb && nb.name) courseSeg = String(nb.name).replace(/[\\/:*?"<>|\r\n]/g, '_').trim(); } catch (_) { courseSeg = ''; }
       outputDir = courseSeg ? path.join(root, courseSeg, '_生成图片') : path.join(root, '_生成图片');
     } catch (_) {
       outputDir = path.join(this.app.getPath('userData'), 'generated-images');
@@ -187,11 +187,11 @@ class ImageGeneratorService {
   }
 
   async generateImage({ promptFinal, model, sceneType, notebookId, taskId, size, referenceImage }) {
-    const apiKey = this.getApiKey();
+    const apiKey = await this.getApiKey();
     if (!apiKey) {
       throw new Error('Please configure Ark API key first');
     }
-    const endpointId = this.getEndpointByModel(model);
+    const endpointId = await this.getEndpointByModel(model);
     if (!endpointId) {
       throw new Error(`Please configure Ark endpoint for model: ${model}`);
     }
@@ -262,9 +262,9 @@ class ImageGeneratorService {
     });
 
     const resource = saved.filePath
-      ? (() => {
+      ? await (async () => {
         const stat = fs.statSync(saved.filePath);
-        return this.db.createResource({
+        return await this.db.createResource({
           notebookId: notebookId || null,
           originalName: path.basename(saved.filePath),
           name: path.basename(saved.filePath),
@@ -314,9 +314,9 @@ class ImageGeneratorService {
       notebookId
     });
     const resource = saved.filePath
-      ? (() => {
+      ? await (async () => {
         const stat = fs.statSync(saved.filePath);
-        return this.db.createResource({
+        return await this.db.createResource({
           notebookId: notebookId || null,
           originalName: path.basename(saved.filePath),
           name: path.basename(saved.filePath),

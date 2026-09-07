@@ -118,29 +118,10 @@ async function recordGeneration(db, input) {
   try {
     const entry = buildAuditEntry(input);
     if (typeof db.createGenerationAudit === 'function') {
-      return db.createGenerationAudit(entry);
+      return await db.createGenerationAudit(entry);
     }
-    // 兜底：直接走 _readData/_writeData
-    if (typeof db._readData === 'function' && typeof db._writeData === 'function') {
-      const data = db._readData();
-      data.generation_audit = Array.isArray(data.generation_audit) ? data.generation_audit : [];
-      data.generation_audit.push(entry);
-      // 单笔记本上限淘汰
-      const maxPerNb = DEFAULT_MAX_PER_NOTEBOOK;
-      const sameNbEntries = data.generation_audit.filter(
-        (e) => Number(e.notebookId) === Number(entry.notebookId)
-      );
-      if (sameNbEntries.length > maxPerNb) {
-        const toRemove = sameNbEntries.length - maxPerNb;
-        // 按 createdAt 排序，移除最老的 N 条
-        const sortedByAge = sameNbEntries.sort((a, b) => (a.createdAt || '') < (b.createdAt || '') ? -1 : 1);
-        const idsToRemove = new Set(sortedByAge.slice(0, toRemove).map((e) => e.id));
-        data.generation_audit = data.generation_audit.filter((e) => !idsToRemove.has(e.id));
-      }
-      db._writeData(data);
-      return entry;
-    }
-    console.warn('[generation-audit] db 缺 createGenerationAudit / _readData，跳过记录');
+    // 批 1（2026-09-07）：不再直翻 _readData 兜底——两个后端都实现 createGenerationAudit
+    console.warn('[generation-audit] db 缺 createGenerationAudit，跳过记录');
     return null;
   } catch (err) {
     console.warn('[generation-audit] 记录失败（非致命）:', err.message);
@@ -151,12 +132,11 @@ async function recordGeneration(db, input) {
 /**
  * 查询某 notebook 的最近 N 条审计（用于 UI / 调试）
  */
-function listRecent(db, notebookId, limit = 30) {
-  if (!db || typeof db._readData !== 'function') return [];
+async function listRecent(db, notebookId, limit = 30) {
+  if (!db || typeof db.listGenerationAudit !== 'function') return [];
   try {
-    const data = db._readData();
-    const all = Array.isArray(data.generation_audit) ? data.generation_audit : [];
-    return all
+    const all = await db.listGenerationAudit(notebookId);
+    return (Array.isArray(all) ? all : [])
       .filter((e) => Number(e.notebookId) === Number(notebookId))
       .sort((a, b) => (a.createdAt || '') > (b.createdAt || '') ? -1 : 1)
       .slice(0, limit);
@@ -252,7 +232,7 @@ function selfCheck() {
 
   cases.push({
     name: 'listRecent 按 createdAt 倒序返回',
-    fn: () => {
+    fn: async () => {
       const data = {
         generation_audit: [
           { id: 1, notebookId: 1, createdAt: '2026-04-28T10:00:00.000Z' },
@@ -261,8 +241,8 @@ function selfCheck() {
           { id: 4, notebookId: 1, createdAt: '2026-04-28T09:00:00.000Z' },
         ],
       };
-      const fakeDb = { _readData: () => data };
-      const r = listRecent(fakeDb, 1, 10);
+      const fakeDb = { listGenerationAudit: (nb) => data.generation_audit.filter((e) => Number(e.notebookId) === Number(nb)) };
+      const r = await listRecent(fakeDb, 1, 10);
       if (r.length !== 3) throw new Error(`期望 3 条 nb=1，实际 ${r.length}`);
       if (r[0].id !== 2) throw new Error('应按 createdAt 倒序，最新的 id=2');
     },

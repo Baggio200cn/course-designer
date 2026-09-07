@@ -14,6 +14,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
+// 批 1（2026-09-07）：账本目标后端是 Postgres——没显式指定时用进程内 pglite 起服务，让门禁验的是新数据层
+if (!process.env.YUKE_PG_URL) process.env.YUKE_PG_URL = 'pglite://memory';
 const { spawn } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');

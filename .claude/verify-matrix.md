@@ -1,6 +1,6 @@
 # 验证矩阵（自动生成，勿手改）
 
-> 生成：2026-09-06 · 由 `scripts/gen-knowledge-maps.js` 扫描 `package.json` 与 `scripts/` 产出。
+> 生成：2026-09-07 · 由 `scripts/gen-knowledge-maps.js` 扫描 `package.json` 与 `scripts/` 产出。
 > 原则：**修了什么 → 必须跑什么**。不确定就把改动范围告诉用户，让用户决定。门禁只加不删（H4）。
 
 ## 改了什么 → 跑什么
@@ -19,23 +19,26 @@
 | scripts/deploy/* | `ssh 到服务器跑 deploy.sh 看 healthz` | 部署脚本本身没有单测，只能真跑 |
 | CLAUDE.md / .claude/*.md | `npm run verify:docs` | 入口页 ≤200 行 / DECISIONS 入口 <700 行 / 地图无漂移 |
 
-## `npm run verify:gate` 的组成（13 步，全绿才允许部署重启）
+## `npm run verify:gate` 的组成（16 步，全绿才允许部署重启）
 
 1. `node scripts/verify-contracts-v8.js`
-2. `node scripts/verify-workflow-integration-v8.js`
-3. `node scripts/verify-migrations-runner-v8.js`
-4. `node scripts/verify-export-content-v8.js`
-5. `node scripts/verify-schedule-hours-conservation.js`
-6. `node scripts/verify-boot-hardening.js`
-7. `node scripts/verify-home-progress.js`
-8. `node scripts/verify-doc-consistency.js`
-9. `node scripts/verify-workspace-canvas-v1.js`
-10. `node scripts/verify-web-server.js`
-11. `node scripts/verify-render-shim.js`
-12. `node scripts/verify-ui-shell-v48.js`
-13. `node scripts/verify-ui-seeded-v48.js`
+2. `node scripts/verify-db-async.js`
+3. `node scripts/verify-db-pg-parity.js`
+4. `node scripts/verify-db-migration.js`
+5. `node scripts/verify-workflow-integration-v8.js`
+6. `node scripts/verify-migrations-runner-v8.js`
+7. `node scripts/verify-export-content-v8.js`
+8. `node scripts/verify-schedule-hours-conservation.js`
+9. `node scripts/verify-boot-hardening.js`
+10. `node scripts/verify-home-progress.js`
+11. `node scripts/verify-doc-consistency.js`
+12. `node scripts/verify-workspace-canvas-v1.js`
+13. `node scripts/verify-web-server.js`
+14. `node scripts/verify-render-shim.js`
+15. `node scripts/verify-ui-shell-v48.js`
+16. `node scripts/verify-ui-seeded-v48.js`
 
-## package.json 里全部 verify 命令（18 个）
+## package.json 里全部 verify 命令（21 个）
 
 | 命令 | 内容 |
 |---|---|
@@ -50,15 +53,18 @@
 | `npm run verify:hours` | `node scripts/verify-schedule-hours-conservation.js` |
 | `npm run verify:boot` | `node scripts/verify-boot-hardening.js` |
 | `npm run verify:home-progress` | `node scripts/verify-home-progress.js && node scripts/verify-doc-consistency.js` |
-| `npm run verify:gate` | `node scripts/verify-contracts-v8.js && node scripts/verify-workflow-integration-v8.js && node scripts/verify-m…` |
+| `npm run verify:gate` | `node scripts/verify-contracts-v8.js && node scripts/verify-db-async.js && node scripts/verify-db-pg-parity.js …` |
 | `npm run verify:all` | `node scripts/verify-contracts-v8.js && node scripts/verify-workflow-integration-v8.js && node scripts/verify-m…` |
 | `npm run verify:release` | `node scripts/verify-contracts-v8.js && node scripts/verify-workflow-integration-v8.js && node scripts/verify-m…` |
 | `npm run verify:web` | `node scripts/verify-web-server.js` |
 | `npm run verify:ui-shell` | `node scripts/verify-ui-shell-v48.js` |
 | `npm run verify:ui-seeded` | `node scripts/verify-ui-seeded-v48.js` |
+| `npm run verify:db-async` | `node scripts/verify-db-async.js` |
+| `npm run verify:db-migration` | `node scripts/verify-db-migration.js` |
 | `npm run verify:render` | `node scripts/verify-render-shim.js` |
+| `npm run verify:db-parity` | `node scripts/verify-db-pg-parity.js` |
 
-## scripts/ 下全部 verify 脚本（47 个）
+## scripts/ 下全部 verify 脚本（50 个）
 
 - `scripts/verify-agent-memory.js`
 - `scripts/verify-artifact-tracker.js`
@@ -67,6 +73,9 @@
 - `scripts/verify-compression.js`
 - `scripts/verify-conflict-priority.js`
 - `scripts/verify-contracts-v8.js`
+- `scripts/verify-db-async.js`
+- `scripts/verify-db-migration.js`
+- `scripts/verify-db-pg-parity.js`
 - `scripts/verify-delivery-gate.js`
 - `scripts/verify-design-rich-content.js`
 - `scripts/verify-diagram-hours-grounding.js`

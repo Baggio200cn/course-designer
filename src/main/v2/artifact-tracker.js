@@ -30,8 +30,8 @@ function createArtifactTracker({ db, emitEvent }) {
     }
   }
 
-  function create(notebookId, patch = {}) {
-    const artifact = db.createArtifact({
+  async function create(notebookId, patch = {}) {
+    const artifact = await db.createArtifact({
       notebookId,
       ...patch
     });
@@ -39,8 +39,8 @@ function createArtifactTracker({ db, emitEvent }) {
     return artifact;
   }
 
-  function update(artifactId, patch = {}) {
-    const artifact = db.updateArtifact(artifactId, patch);
+  async function update(artifactId, patch = {}) {
+    const artifact = await db.updateArtifact(artifactId, patch);
     publish(artifact);
     return artifact;
   }

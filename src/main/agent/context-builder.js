@@ -125,11 +125,11 @@ function extractLectureSections(finalScript) {
  *   frameworkTeachingMethods: string // 主要教学方法
  * }}
  */
-function buildLectureContext(db, notebookId) {
+async function buildLectureContext(db, notebookId) {
   const empty = { frameworkObjectives: '', frameworkTeachingMethods: '' };
 
   try {
-    const framework = db.getCurrentFramework(notebookId);
+    const framework = await db.getCurrentFramework(notebookId);
     if (!framework) return empty;
     const content = framework.content || framework;
     return {
@@ -153,12 +153,12 @@ function buildLectureContext(db, notebookId) {
  *   lectureSectionSummary: string  // 紧凑字符串版本，用于 prompt 注入
  * }}
  */
-function buildPptContext(db, notebookId) {
+async function buildPptContext(db, notebookId) {
   const empty = { lectureSections: [], lectureSectionSummary: '' };
 
   try {
     const finalArtifact = db.getLatestArtifact
-      ? db.getLatestArtifact(notebookId, 'lecture_final', 'lecture')
+      ? await db.getLatestArtifact(notebookId, 'lecture_final', 'lecture')
       : null;
     const finalScript = finalArtifact?.content?.finalScript || '';
     if (!finalScript) return empty;

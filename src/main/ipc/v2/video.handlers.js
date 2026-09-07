@@ -52,7 +52,7 @@ function register(ipcMain, getDeps) {
     const { db, ensureWorkflowStateForNotebook } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      const workflowState = ensureWorkflowStateForNotebook(Number(notebookId));
+      const workflowState = await ensureWorkflowStateForNotebook(Number(notebookId));
       // 2026-08-21 老师「报告进不了，如何操作」：把实施报告的真实缺口随状态返回——
       //   单一真相源 = contracts.STAGE_REQUIREMENTS.report（哪个上游阶段还没有已确认产物）。
       //   前端报告卡片据此只列真正缺的阶段，不再把全部前置都列一遍误导老师。
@@ -64,7 +64,7 @@ function register(ipcMain, getDeps) {
       let stageDurations = null;
       try {
         const contracts = require('../../v2/contracts');
-        const artifacts = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId: Number(notebookId) }) : [];
+        const artifacts = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId: Number(notebookId) }) : [];
         const live = artifacts.filter((a) => a && a.status !== 'deleted');
         reportBlockers = (contracts.STAGE_REQUIREMENTS.report || [])
           .filter((req) => !contracts.findLatestConfirmedArtifact(live, req))
@@ -86,22 +86,22 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
       const nextStage = String(payload.stage || '').trim();
-      const notebook = ensureNotebookWorkspaceState(db.getNotebookById(notebookId));
+      const notebook = await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId));
       if (!notebook) {
         return { success: false, error: 'Notebook not found' };
       }
       const validation = validateStageTransition({
         targetStage: nextStage,
-        artifacts: db.listArtifacts({ notebookId })
+        artifacts: await db.listArtifacts({ notebookId })
       });
       if (!validation.allowed) {
         return { success: false, error: validation.blockingIssues.join('；') || 'Stage is locked' };
       }
-      const nextWorkflow = db.upsertWorkflowState(notebookId, {
+      const nextWorkflow = await db.upsertWorkflowState(notebookId, {
         currentStage: nextStage,
         unlockedStages: normalizeUnlockedStages(validation.unlockedStages)
       });
-      db.updateNotebook(notebookId, { currentStage: nextStage });
+      await db.updateNotebook(notebookId, { currentStage: nextStage });
       emitBackendEvent({
         notebookId,
         scope: 'workflow',
@@ -131,7 +131,7 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      const items = db.listArtifacts(filters || {});
+      const items = await db.listArtifacts(filters || {});
       return { success: true, data: items };
     } catch (error) {
       return { success: false, error: error.message };

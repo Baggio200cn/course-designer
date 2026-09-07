@@ -57,7 +57,7 @@ function register(ipcMain, getDeps) {
       const lessonNumber = Number(payload.lessonNumber);
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
       if (!Number.isFinite(lessonNumber) || lessonNumber <= 0) return { success: false, error: '请先选这份课件属于第几节' };
-      const notebook = db.getNotebookById(notebookId);
+      const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
       const filename = String(payload.filename || '');
       if (!/\.pptx$/i.test(filename)) return { success: false, error: '只支持 .pptx（.ppt 请先在 PowerPoint 另存为 .pptx）' };
@@ -67,7 +67,7 @@ function register(ipcMain, getDeps) {
       if (!parsed || parsed.slideCount === 0) return { success: false, error: '未提取到任何幻灯片（文件可能损坏或加密）' };
 
       // 本节上下文：优先已确认的教学设计，其次进度表行
-      const arts = db.listArtifacts({ notebookId });
+      const arts = await db.listArtifacts({ notebookId });
       const design = arts.filter((a) => a.type === 'design_doc' && isConfirmed(a) && lessonNumberOf(a) === lessonNumber).sort((a, b) => Number(b.id) - Number(a.id))[0] || null;
       let topic = design ? String((design.metadata || {}).topic || (design.content && design.content.lessonMeta && design.content.lessonMeta.topic) || '') : '';
       let totalHours = design ? (Number((design.metadata || {}).theoryHours) || 0) + (Number((design.metadata || {}).practiceHours) || 0) : 0;
@@ -87,11 +87,11 @@ function register(ipcMain, getDeps) {
       });
       if (!c || !c.success) return { success: false, error: `确认导入课件失败：${(c && c.error) || '未知'}` };
 
-      const after = db.listArtifacts({ notebookId }).filter((a) => a.type === 'ppt_outline' && a.stage === 'ppt' && isConfirmed(a) && lessonNumberOf(a) === lessonNumber).sort((a, b) => Number(b.id) - Number(a.id))[0] || null;
+      const after = (await db.listArtifacts({ notebookId })).filter((a) => a.type === 'ppt_outline' && a.stage === 'ppt' && isConfirmed(a) && lessonNumberOf(a) === lessonNumber).sort((a, b) => Number(b.id) - Number(a.id))[0] || null;
       if (after) {
         const meta = { ...(after.metadata || {}), imported: { sourceKind: '老师导入', fileName: filename, slideCount: parsed.slideCount, totalChars: parsed.totalChars, at: new Date().toISOString() } };
         if (meta.autoPath) meta.autoPath = { ...meta.autoPath, reviewed: true, replacedByImport: true };
-        db.updateArtifact(after.id, { metadata: meta });
+        await db.updateArtifact(after.id, { metadata: meta });
       }
       return { success: true, data: { artifactId: after ? after.id : null, lessonNumber, topic, slideCount: parsed.slideCount, pageCount: pages.length, forceAccepted: Boolean(c.data && c.data.pptForceAccepted) } };
     } catch (e) {

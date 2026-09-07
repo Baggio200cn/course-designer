@@ -88,7 +88,7 @@ function register(ipcMain, getDeps) {
     try {
       if (LEGACY_DISABLED) return { success: false, error: 'legacy prompt template API disabled' };
       if (!db) throw new Error('Database not initialized');
-      const item = promptTemplateService.getPromptTemplate(
+      const item = await promptTemplateService.getPromptTemplate(
         payload.sceneType,
         payload.model,
         payload.courseId
@@ -104,7 +104,7 @@ function register(ipcMain, getDeps) {
     try {
       if (LEGACY_DISABLED) return { success: false, error: 'legacy prompt template API disabled' };
       if (!db) throw new Error('Database not initialized');
-      const item = promptTemplateService.savePromptTemplate(
+      const item = await promptTemplateService.savePromptTemplate(
         payload.sceneType,
         payload.model,
         payload.scope,
@@ -166,7 +166,7 @@ function register(ipcMain, getDeps) {
     try {
       if (LEGACY_DISABLED) return { success: false, error: 'legacy infocard API disabled' };
       if (!db) throw new Error('Database not initialized');
-      return { success: true, data: { template: infographicCardService.getPromptTemplate() } };
+      return { success: true, data: { template: await infographicCardService.getPromptTemplate() } };
     } catch (error) {
       return { success: false, error: error.message };
     }
@@ -177,7 +177,7 @@ function register(ipcMain, getDeps) {
     try {
       if (LEGACY_DISABLED) return { success: false, error: 'legacy infocard API disabled' };
       if (!db) throw new Error('Database not initialized');
-      return { success: true, data: infographicCardService.savePromptTemplate(payload.template || '') };
+      return { success: true, data: await infographicCardService.savePromptTemplate(payload.template || '') };
     } catch (error) {
       return { success: false, error: error.message };
     }
@@ -200,13 +200,13 @@ function register(ipcMain, getDeps) {
         Number(payload.width) || 1000,
         Number(payload.height) || 1400
       );
-      const saved = infographicCardService.saveArtifacts({
+      const saved = await infographicCardService.saveArtifacts({
         html,
         pngBuffer,
         title: payload.title || 'teaching-infocard',
         notebookId: payload.courseId || payload.notebookId || null
       });
-      const version = imageVersionService.createImageVersion(
+      const version = await imageVersionService.createImageVersion(
         taskId,
         payload.promptFinal,
         {

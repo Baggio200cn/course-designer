@@ -56,9 +56,9 @@ const cases = [];
 // 用例 1：createArtifact(confirmed=true) → 默认 lockedByUser=true
 cases.push({
   name: 'createArtifact: confirmed=true 默认锁定',
-  fn: () => {
+  fn: async () => {
     const db = freshDb();
-    const a = db.createArtifact({ notebookId: 1, type: 'lecture_final', confirmed: true });
+    const a = await db.createArtifact({ notebookId: 1, type: 'lecture_final', confirmed: true });
     if (a.lockedByUser !== true) {
       throw new Error(`期望 lockedByUser=true，实际 ${a.lockedByUser}`);
     }
@@ -68,9 +68,9 @@ cases.push({
 // 用例 2：createArtifact(confirmed=false) → 默认 lockedByUser=false
 cases.push({
   name: 'createArtifact: confirmed=false 默认不锁',
-  fn: () => {
+  fn: async () => {
     const db = freshDb();
-    const a = db.createArtifact({ notebookId: 1, type: 'lecture_drafts', confirmed: false });
+    const a = await db.createArtifact({ notebookId: 1, type: 'lecture_drafts', confirmed: false });
     if (a.lockedByUser !== false) {
       throw new Error(`期望 lockedByUser=false，实际 ${a.lockedByUser}`);
     }
@@ -80,9 +80,9 @@ cases.push({
 // 用例 3：createArtifact 显式 lockedByUser 优先（覆盖默认）
 cases.push({
   name: 'createArtifact: 显式 lockedByUser=false 即使 confirmed=true 也不锁',
-  fn: () => {
+  fn: async () => {
     const db = freshDb();
-    const a = db.createArtifact({
+    const a = await db.createArtifact({
       notebookId: 1, type: 'lecture_final', confirmed: true, lockedByUser: false,
     });
     if (a.lockedByUser !== false) {
@@ -94,11 +94,11 @@ cases.push({
 // 用例 4：updateArtifact(confirmed=true) 自动联动 lockedByUser=true
 cases.push({
   name: 'updateArtifact: confirmed=true 自动锁定（Q2 触发场景 1）',
-  fn: () => {
+  fn: async () => {
     const db = freshDb();
-    const a = db.createArtifact({ notebookId: 1, type: 'framework' });  // 默认 confirmed=false
+    const a = await db.createArtifact({ notebookId: 1, type: 'framework' });  // 默认 confirmed=false
     if (a.lockedByUser !== false) throw new Error('初始应为未锁');
-    const updated = db.updateArtifact(a.id, { confirmed: true });
+    const updated = await db.updateArtifact(a.id, { confirmed: true });
     if (updated.lockedByUser !== true) {
       throw new Error(`updateArtifact 设 confirmed=true 应自动锁，实际 lockedByUser=${updated.lockedByUser}`);
     }
@@ -108,10 +108,10 @@ cases.push({
 // 用例 5：updateArtifact 显式 lockedByUser 优先
 cases.push({
   name: 'updateArtifact: 显式 lockedByUser 优先于 confirmed 联动',
-  fn: () => {
+  fn: async () => {
     const db = freshDb();
-    const a = db.createArtifact({ notebookId: 1, type: 'framework' });
-    const updated = db.updateArtifact(a.id, { confirmed: true, lockedByUser: false });
+    const a = await db.createArtifact({ notebookId: 1, type: 'framework' });
+    const updated = await db.updateArtifact(a.id, { confirmed: true, lockedByUser: false });
     if (updated.lockedByUser !== false) {
       throw new Error(`显式 lockedByUser=false 应保留，实际 ${updated.lockedByUser}`);
     }
@@ -124,15 +124,15 @@ cases.push({
 // 用例 6：setArtifactLock 直接设置
 cases.push({
   name: 'setArtifactLock: 显式锁定/解锁',
-  fn: () => {
+  fn: async () => {
     const db = freshDb();
-    const a = db.createArtifact({ notebookId: 1, type: 'ppt_outline' });
-    const locked = db.setArtifactLock(a.id, true);
+    const a = await db.createArtifact({ notebookId: 1, type: 'ppt_outline' });
+    const locked = await db.setArtifactLock(a.id, true);
     if (!locked || locked.lockedByUser !== true) throw new Error('setArtifactLock(true) 失败');
-    const unlocked = db.setArtifactLock(a.id, false);
+    const unlocked = await db.setArtifactLock(a.id, false);
     if (!unlocked || unlocked.lockedByUser !== false) throw new Error('setArtifactLock(false) 失败');
     // 不存在的 id 返回 null
-    if (db.setArtifactLock(99999999, true) !== null) {
+    if (await db.setArtifactLock(99999999, true) !== null) {
       throw new Error('不存在的 id 应返回 null');
     }
   },
@@ -141,21 +141,21 @@ cases.push({
 // 用例 7：isArtifactLocked / isLatestArtifactLocked
 cases.push({
   name: 'isArtifactLocked / isLatestArtifactLocked: 查询接口',
-  fn: () => {
+  fn: async () => {
     const db = freshDb();
-    const a1 = db.createArtifact({ notebookId: 42, type: 'lecture_final', confirmed: true });
-    const a2 = db.createArtifact({ notebookId: 42, type: 'lecture_drafts' });
-    if (db.isArtifactLocked(a1.id) !== true) throw new Error('a1 应锁定');
-    if (db.isArtifactLocked(a2.id) !== false) throw new Error('a2 不应锁定');
-    if (db.isArtifactLocked(99999999) !== false) throw new Error('不存在 id 应返回 false');
+    const a1 = await db.createArtifact({ notebookId: 42, type: 'lecture_final', confirmed: true });
+    const a2 = await db.createArtifact({ notebookId: 42, type: 'lecture_drafts' });
+    if (await db.isArtifactLocked(a1.id) !== true) throw new Error('a1 应锁定');
+    if (await db.isArtifactLocked(a2.id) !== false) throw new Error('a2 不应锁定');
+    if (await db.isArtifactLocked(99999999) !== false) throw new Error('不存在 id 应返回 false');
 
-    if (db.isLatestArtifactLocked(42, 'lecture_final') !== true) {
+    if (await db.isLatestArtifactLocked(42, 'lecture_final') !== true) {
       throw new Error('isLatestArtifactLocked(42, lecture_final) 应返回 true');
     }
-    if (db.isLatestArtifactLocked(42, 'lecture_drafts') !== false) {
+    if (await db.isLatestArtifactLocked(42, 'lecture_drafts') !== false) {
       throw new Error('isLatestArtifactLocked(42, lecture_drafts) 应返回 false');
     }
-    if (db.isLatestArtifactLocked(999, 'lecture_final') !== false) {
+    if (await db.isLatestArtifactLocked(999, 'lecture_final') !== false) {
       throw new Error('不存在的 notebook 应返回 false');
     }
   },
@@ -218,12 +218,12 @@ cases.push({
 // 用例 10：updateArtifact 仅传 confirmed=false 不应清除已有锁
 cases.push({
   name: 'updateArtifact: confirmed=false 不应清除 lockedByUser',
-  fn: () => {
+  fn: async () => {
     const db = freshDb();
-    const a = db.createArtifact({ notebookId: 1, type: 'framework', confirmed: true });
+    const a = await db.createArtifact({ notebookId: 1, type: 'framework', confirmed: true });
     if (a.lockedByUser !== true) throw new Error('初始 confirmed=true 应锁');
     // 取消 confirm，但锁应保留（用户的手工编辑应继续受保护）
-    const updated = db.updateArtifact(a.id, { confirmed: false });
+    const updated = await db.updateArtifact(a.id, { confirmed: false });
     if (updated.lockedByUser !== true) {
       throw new Error(`仅取消 confirmed 不应解锁，实际 lockedByUser=${updated.lockedByUser}`);
     }

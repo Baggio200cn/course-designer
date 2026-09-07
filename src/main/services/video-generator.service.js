@@ -330,10 +330,10 @@ class VideoGeneratorService {
     endFramePath = '',
     endFrameUrl = ''
   }) {
-    const apiKey = this.db.getApiKey('ark');
+    const apiKey = await this.db.getApiKey('ark');
     if (!apiKey) throw new Error('Please configure Ark API key first');
 
-    const configuredEndpoint = normalizeEndpointId(this.db.getApiKey('ark_endpoint_video_t2v'));
+    const configuredEndpoint = normalizeEndpointId(await this.db.getApiKey('ark_endpoint_video_t2v'));
     const requestedEndpoint = normalizeEndpointId(model);
     const modelCandidates = uniqueNonEmpty([
       configuredEndpoint,
@@ -444,7 +444,7 @@ class VideoGeneratorService {
     }
 
     const stat = fs.statSync(filePath);
-    const resource = this.db.createResource({
+    const resource = await this.db.createResource({
       notebookId: notebookId || null,
       originalName: path.basename(filePath),
       name: path.basename(filePath),

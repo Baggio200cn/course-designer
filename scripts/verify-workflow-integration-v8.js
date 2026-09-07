@@ -15,6 +15,7 @@
 
 'use strict';
 
+(async () => {
 const path = require('path');
 const fs = require('fs');
 
@@ -22,9 +23,9 @@ let pass = 0;
 let fail = 0;
 const failures = [];
 
-function test(name, fn) {
+async function test(name, fn) {
   try {
-    fn();
+    await fn();
     console.log(`  ✓ ${name}`);
     pass += 1;
   } catch (err) {
@@ -44,42 +45,42 @@ console.log('\n═══ verify-workflow-integration-v8 · v4.3.3 集成验证 �
 // ── 1. runtime output.unlockedStage 与 contracts 顺序对齐 ────────────────
 console.log('【1】runtime output.unlockedStage 与 STAGE_ORDER 对齐（防回归）');
 const runtimeSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'runtime.js'), 'utf8');
-test('lecture confirm 返回 unlockedStage: quiz（不是老 ppt）', () => {
+await test('lecture confirm 返回 unlockedStage: quiz（不是老 ppt）', () => {
   // 找 lecture confirmation 路径附近的 output 返回
   const lectureSection = runtimeSrc.match(/dirtyReason: 'lecture-confirmed'[\s\S]{0,2000}?output: \{[^}]+\}/);
   assert(lectureSection, 'lecture-confirmed 路径未找到');
   assert(/unlockedStage:\s*['"]quiz['"]/.test(lectureSection[0]),
     `lecture 路径应返回 'quiz'，实际：${lectureSection[0].match(/unlockedStage:\s*['"][\w]+['"]/)?.[0]}`);
 });
-test('ppt confirm 返回 unlockedStage: lecture（不是老 video）', () => {
+await test('ppt confirm 返回 unlockedStage: lecture（不是老 video）', () => {
   const pptSection = runtimeSrc.match(/dirtyReason: 'ppt-confirmed'[\s\S]{0,2000}?output: \{[^}]+\}/);
   assert(pptSection, 'ppt-confirmed 路径未找到');
   assert(/unlockedStage:\s*['"]lecture['"]/.test(pptSection[0]),
     `ppt 路径应返回 'lecture'，实际：${pptSection[0].match(/unlockedStage:\s*['"][\w]+['"]/)?.[0]}`);
 });
-test('runtime 不再出现 unlockedStage: framework', () => {
+await test('runtime 不再出现 unlockedStage: framework', () => {
   assert(!/unlockedStage:\s*['"]framework['"]/.test(runtimeSrc), 'runtime.js 仍含 unlockedStage: framework');
 });
 
 // ── 2. workbench fieldMap 含 video_prompt 映射 ───────────────────────────
 console.log('\n【2】workbench fieldMap 映射完整');
 const workbenchSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'workbench.handlers.js'), 'utf8');
-test('workbench fieldMap 含 video_prompt → activeMicroVideoId', () => {
+await test('workbench fieldMap 含 video_prompt → activeMicroVideoId', () => {
   assert(/video_prompt:\s*['"]activeMicroVideoId['"]/.test(workbenchSrc),
     'fieldMap 缺 video_prompt 映射');
 });
-test('workbench fieldMap 含 quiz_set + homework_set', () => {
+await test('workbench fieldMap 含 quiz_set + homework_set', () => {
   assert(/quiz_set:\s*['"]activeQuizId['"]/.test(workbenchSrc), '缺 quiz_set');
   assert(/homework_set:\s*['"]activeHomeworkId['"]/.test(workbenchSrc), '缺 homework_set');
 });
-test('workbench 仍保留 micro_video_plan legacy alias', () => {
+await test('workbench 仍保留 micro_video_plan legacy alias', () => {
   assert(/micro_video_plan:\s*['"]activeMicroVideoId['"]/.test(workbenchSrc),
     '老数据兼容性丢了：缺 micro_video_plan legacy alias');
 });
 
 // ── 3. workbench.STAGE_PRIMARY_TYPE 从 contracts.js 拉 ───────────────────
 console.log('\n【3】workbench STAGE_PRIMARY_TYPE 单一来源');
-test('workbench.handlers.js 引用 contracts STAGE_PRIMARY_TYPE', () => {
+await test('workbench.handlers.js 引用 contracts STAGE_PRIMARY_TYPE', () => {
   assert(/require\(['"]\.\.\/v2\/contracts['"]\)/.test(workbenchSrc)
     || /require\(['"]\.\.\/v2\/contracts\.js['"]\)/.test(workbenchSrc),
     'workbench 没 require contracts.js');
@@ -89,11 +90,11 @@ test('workbench.handlers.js 引用 contracts STAGE_PRIMARY_TYPE', () => {
 // ── 4. migrations/004 真能迁移 notebook.currentStage ─────────────────────
 console.log('\n【4】migrations/004 notebooks.currentStage 迁移');
 const m004 = require(path.resolve(__dirname, '..', 'src', 'main', 'migrations', '004-migrate-notebook-currentStage.js'));
-test('migrations/004 export run 函数', () => {
+await test('migrations/004 export run 函数', () => {
   assert(typeof m004.run === 'function', 'run 不是函数');
   assert(m004.MIGRATION_ID === '004-migrate-notebook-currentStage', `MIGRATION_ID 错：${m004.MIGRATION_ID}`);
 });
-test('mock 老 notebook 跑 004 → currentStage framework→schedule', () => {
+await test('mock 老 notebook 跑 004 → currentStage framework→schedule', () => {
   // 构造 mock db
   const fakeData = {
     notebooks: [
@@ -116,7 +117,7 @@ test('mock 老 notebook 跑 004 → currentStage framework→schedule', () => {
   assert(fakeData.notebooks[1].currentStage === 'schedule', 'B 不应改');
   assert(fakeData.notebooks[2].currentStage === 'design', 'C 不应改');
 });
-test('migrations/004 幂等：已跑过的 migration 跳过', () => {
+await test('migrations/004 幂等：已跑过的 migration 跳过', () => {
   const fakeData = {
     notebooks: [{ id: 1, name: 'A', currentStage: 'framework' }],
     migrations: [{ id: '004-migrate-notebook-currentStage', version: 1, runAt: new Date().toISOString() }],
@@ -133,10 +134,10 @@ test('migrations/004 幂等：已跑过的 migration 跳过', () => {
 // ── 5. session.handlers v2:getStageContracts IPC 暴露 ────────────────────
 console.log('\n【5】v2:getStageContracts IPC 单一来源暴露');
 const sessionSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'session.handlers.js'), 'utf8');
-test('session.handlers 注册 v2:getStageContracts', () => {
+await test('session.handlers 注册 v2:getStageContracts', () => {
   assert(/['"]v2:getStageContracts['"]/.test(sessionSrc), '缺 v2:getStageContracts handler 注册');
 });
-test('preload 暴露 getStageContractsV2 给前端', () => {
+await test('preload 暴露 getStageContractsV2 给前端', () => {
   const preloadSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'preload', 'index.js'), 'utf8');
   assert(/getStageContractsV2/.test(preloadSrc), 'preload 缺 getStageContractsV2');
 });
@@ -144,7 +145,7 @@ test('preload 暴露 getStageContractsV2 给前端', () => {
 // ── 6. V2App.jsx 前端阶段过滤包含 quiz/homework（Codex Round 5 #1 防回归）─────
 console.log('\n【6】V2App STAGE_KEYS 必须包含 quiz/homework');
 const v2AppSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'V2App.jsx'), 'utf8');
-test('V2App 不再存在硬编码 6 阶段 STAGE_KEYS（旧 STAGE_KEYS_V4 = [...6...]）', () => {
+await test('V2App 不再存在硬编码 6 阶段 STAGE_KEYS（旧 STAGE_KEYS_V4 = [...6...]）', () => {
   // 旧危险模式：STAGE_KEYS_V4 = ['schedule', 'design', 'ppt', 'lecture', 'video', 'report']
   //   该数组**不**含 quiz / homework → 会把这两阶段从 unlockedStages 过滤掉
   // 现在应该全是动态 stageContracts.STAGE_ORDER || 8 阶段 fallback
@@ -160,12 +161,12 @@ test('V2App 不再存在硬编码 6 阶段 STAGE_KEYS（旧 STAGE_KEYS_V4 = [...
   });
   assert(offending.length === 0, `V2App 仍有 ${offending.length} 处硬编码 6 阶段 STAGE_KEYS：\n${offending.join('\n')}`);
 });
-test('V2App STAGE_KEYS fallback 包含 quiz/homework（防 stageContracts 加载失败时降级）', () => {
+await test('V2App STAGE_KEYS fallback 包含 quiz/homework（防 stageContracts 加载失败时降级）', () => {
   // 必须能找到一个 fallback 8 阶段数组（带 quiz + homework）
   const fallback8 = /\[[^\]]*'quiz'[^\]]*'homework'[^\]]*\]|\[[^\]]*'homework'[^\]]*'quiz'[^\]]*\]/;
   assert(fallback8.test(v2AppSrc), 'V2App 找不到 8 阶段 fallback 数组（应在 stageContracts || [...] 形式中）');
 });
-test('V2App 使用 stageContracts.STAGE_ORDER 作为 STAGE_KEYS 主权源', () => {
+await test('V2App 使用 stageContracts.STAGE_ORDER 作为 STAGE_KEYS 主权源', () => {
   // 应该有 stageContracts?.STAGE_ORDER ||  ... 模式（不只是 handleForceUnlockNext 一处）
   const stageKeysUsageRe = /STAGE_KEYS[\w_]*\s*=\s*stageContracts\??\.?\s*STAGE_ORDER/;
   assert(stageKeysUsageRe.test(v2AppSrc),
@@ -174,22 +175,22 @@ test('V2App 使用 stageContracts.STAGE_ORDER 作为 STAGE_KEYS 主权源', () =
 
 // ── 7. session.handlers setActiveArtifact fieldMap 含 quiz/homework ──────────
 console.log('\n【7】session.handlers setActiveArtifact 支持 quiz/homework');
-test('session.handlers fieldMap 含 quiz: activeQuizId', () => {
+await test('session.handlers fieldMap 含 quiz: activeQuizId', () => {
   assert(/quiz:\s*['"]activeQuizId['"]/.test(sessionSrc), 'fieldMap 缺 quiz 映射');
 });
-test('session.handlers fieldMap 含 homework: activeHomeworkId', () => {
+await test('session.handlers fieldMap 含 homework: activeHomeworkId', () => {
   assert(/homework:\s*['"]activeHomeworkId['"]/.test(sessionSrc), 'fieldMap 缺 homework 映射');
 });
 
 // ── 8. workbench STAGE_TYPES / TYPE_LABEL 也从 contracts 拉（Codex Round 5 #5）──
 console.log('\n【8】workbench STAGE_TYPES / TYPE_LABEL 单一来源');
-test('workbench import ARTIFACT_TYPES_BY_STAGE 从 contracts', () => {
+await test('workbench import ARTIFACT_TYPES_BY_STAGE 从 contracts', () => {
   assert(/ARTIFACT_TYPES_BY_STAGE/.test(workbenchSrc), 'workbench 缺 ARTIFACT_TYPES_BY_STAGE 引入');
 });
-test('workbench import ARTIFACT_TYPE_LABEL 从 contracts', () => {
+await test('workbench import ARTIFACT_TYPE_LABEL 从 contracts', () => {
   assert(/ARTIFACT_TYPE_LABEL/.test(workbenchSrc), 'workbench 缺 ARTIFACT_TYPE_LABEL 引入');
 });
-test('contracts.js 导出 ARTIFACT_TYPE_LABEL + ARTIFACT_TYPES_BY_STAGE', () => {
+await test('contracts.js 导出 ARTIFACT_TYPE_LABEL + ARTIFACT_TYPES_BY_STAGE', () => {
   const contracts = require(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'contracts.js'));
   assert(contracts.ARTIFACT_TYPE_LABEL, 'contracts.js 没导出 ARTIFACT_TYPE_LABEL');
   assert(contracts.ARTIFACT_TYPES_BY_STAGE, 'contracts.js 没导出 ARTIFACT_TYPES_BY_STAGE');
@@ -203,7 +204,7 @@ test('contracts.js 导出 ARTIFACT_TYPE_LABEL + ARTIFACT_TYPES_BY_STAGE', () => 
 console.log('\n【10】mock 调用集成测试（runtime + workbench 行为）');
 
 // 测 10.1：mock db 跑 db.markDownstreamDirty('lecture') → 下游 quiz/homework/video/report 全标 dirty
-test('db.markDownstreamDirty(lecture) 精确传播到 quiz/homework/video/report', () => {
+await test('db.markDownstreamDirty(lecture) 精确传播到 quiz/homework/video/report', () => {
   // 隔离方式：复用 markDownstreamDirty 内部只依赖 _readData/_writeData 的特性
   //   构造 minimal stub 直接调用，绕过 class 实例化 + Electron 依赖
   const fakeData = {
@@ -244,7 +245,7 @@ test('db.markDownstreamDirty(lecture) 精确传播到 quiz/homework/video/report
 });
 
 // v4.8 第②批（Codex P1-1）：失效传播按依赖图，不再按数组线性往后全标
-test('stage-graph：下游=依赖图传递闭包（homework 改了不脏 video；material 之后全脏）', () => {
+await test('stage-graph：下游=依赖图传递闭包（homework 改了不脏 video；material 之后全脏）', () => {
   const g = require(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'stage-graph.js'));
   assert(g.downstreamStages('homework').join(',') === 'report', `homework 下游应只有 report，实际 ${g.downstreamStages('homework')}`);
   assert(g.downstreamStages('quiz').join(',') === 'report', `quiz 下游应只有 report，实际 ${g.downstreamStages('quiz')}`);
@@ -258,7 +259,7 @@ test('stage-graph：下游=依赖图传递闭包（homework 改了不脏 video�
   assert(!g.upstreamStages('report').includes('material'), '上游永远不含 material（可跳过，软依赖）');
 });
 
-test('markDownstreamDirty 真行为：homework 改了只脏 report；material 改了下游全脏；deleted 不标', () => {
+await test('markDownstreamDirty 真行为：homework 改了只脏 report；material 改了下游全脏；deleted 不标', () => {
   const fake = { artifacts: [
     { id: 1, notebookId: 7, stage: 'schedule', type: 'schedule_table' },
     { id: 2, notebookId: 7, stage: 'lecture', type: 'lecture_final' },
@@ -285,7 +286,7 @@ test('markDownstreamDirty 真行为：homework 改了只脏 report；material �
 });
 
 // 测 10.2：mock IPC handler 真实调 v2:forceUnlockNextStage 验证使用 contracts.STAGE_ORDER
-test('lesson.handlers.v2:forceUnlockNextStage 真实运行 from lecture → next=quiz', () => {
+await test('lesson.handlers.v2:forceUnlockNextStage 真实运行 from lecture → next=quiz', () => {
   const { STAGE_ORDER, STAGE_PRIMARY_TYPE } = require(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'contracts.js'));
   // 简单 sanity：单一来源契约 → lecture 后是 quiz
   const lectureIdx = STAGE_ORDER.indexOf('lecture');
@@ -303,7 +304,7 @@ test('lesson.handlers.v2:forceUnlockNextStage 真实运行 from lecture → next
 });
 
 // 测 10.3：mock 数据跑 m003 → workflowStates framework + artifact micro_video_plan 真转换
-test('migrations/003 mock 真转换：framework workflow + micro_video_plan 同时被处理', () => {
+await test('migrations/003 mock 真转换：framework workflow + micro_video_plan 同时被处理', () => {
   const m003 = require(path.resolve(__dirname, '..', 'src', 'main', 'migrations', '003-unify-v4.3.3-schema.js'));
   const fakeData = {
     workflowStates: [
@@ -340,7 +341,7 @@ test('migrations/003 mock 真转换：framework workflow + micro_video_plan 同�
 // ── 11. v4.3.3 Codex Round 7 防回归（治理收口）────────────────────────────
 console.log('\n【11】Round 7 治理收口防回归');
 
-test('V2App.stageArtifacts 不再有 quiz: [] / homework: [] 空数组硬编码', () => {
+await test('V2App.stageArtifacts 不再有 quiz: [] / homework: [] 空数组硬编码', () => {
   // 防 Round 6 残留：quiz: [], homework: [] 是占位，不是真聚合
   const lines = v2AppSrc.split('\n');
   // 找 stageArtifacts useMemo 内部
@@ -363,21 +364,21 @@ test('V2App.stageArtifacts 不再有 quiz: [] / homework: [] 空数组硬编码'
   assert(!foundEmpty, `stageArtifacts 仍有空数组占位：${offendingLine.trim()}`);
 });
 
-test('V2App 引用 quizArtifacts + homeworkArtifacts state 变量', () => {
+await test('V2App 引用 quizArtifacts + homeworkArtifacts state 变量', () => {
   assert(/const\s+\[quizArtifacts/.test(v2AppSrc), '缺 quizArtifacts useState');
   assert(/const\s+\[homeworkArtifacts/.test(v2AppSrc), '缺 homeworkArtifacts useState');
   assert(/setQuizArtifacts\(/.test(v2AppSrc), 'quizArtifacts 没被设过值（缺 IPC 拉）');
   assert(/setHomeworkArtifacts\(/.test(v2AppSrc), 'homeworkArtifacts 没被设过值（缺 IPC 拉）');
 });
 
-test('package.json 含 verify:gate / verify:contracts / verify:integration scripts', () => {
+await test('package.json 含 verify:gate / verify:contracts / verify:integration scripts', () => {
   const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'package.json'), 'utf8'));
   assert(pkg.scripts && pkg.scripts['verify:gate'], 'package.json 缺 verify:gate 一键命令');
   assert(pkg.scripts && pkg.scripts['verify:contracts'], 'package.json 缺 verify:contracts');
   assert(pkg.scripts && pkg.scripts['verify:integration'], 'package.json 缺 verify:integration');
 });
 
-test('全局源码无 "7 阶段" / "6 阶段" 旧文案残留（除注释/legacy 引用）', () => {
+await test('全局源码无 "7 阶段" / "6 阶段" 旧文案残留（除注释/legacy 引用）', () => {
   const filesToScan = [
     'src/renderer/src/v2/V2App.jsx',
     'src/renderer/src/v2/ScheduleStage.jsx',
@@ -406,7 +407,7 @@ test('全局源码无 "7 阶段" / "6 阶段" 旧文案残留（除注释/legacy
   assert(offending.length === 0, `仍有 ${offending.length} 处 6/7 阶段旧文案：\n${offending.join('\n')}`);
 });
 
-test('scripts/legacy/ 含 4 个 Round 7 新移入的脚本', () => {
+await test('scripts/legacy/ 含 4 个 Round 7 新移入的脚本', () => {
   const legacyDir = path.resolve(__dirname, '..', 'scripts', 'legacy');
   const required = [
     'verify-design-service.js',
@@ -419,7 +420,7 @@ test('scripts/legacy/ 含 4 个 Round 7 新移入的脚本', () => {
   });
 });
 
-test('scripts/legacy/README.md 列出全部 7 个 legacy 脚本', () => {
+await test('scripts/legacy/README.md 列出全部 7 个 legacy 脚本', () => {
   const md = fs.readFileSync(path.resolve(__dirname, '..', 'scripts', 'legacy', 'README.md'), 'utf8');
   ['verify-contracts-v6.js', 'e2e-full-course-flow.js', 'stress-test-design-first-workflow.js',
    'verify-design-service.js', 'verify-schedule-service.js', 'verify-ppt-images-pipeline.js',
@@ -431,7 +432,7 @@ test('scripts/legacy/README.md 列出全部 7 个 legacy 脚本', () => {
 // ── 12. v4.3.3 Codex Round 8 防回归（文档一致性 / 静默吞错 / 发布门禁含 build）─
 console.log('\n【12】Round 8 治理收口·文档一致 + 可观测 + verify:release');
 
-test('scripts/legacy/README.md 集成测试数量已更新（不再是 14，至少 25）', () => {
+await test('scripts/legacy/README.md 集成测试数量已更新（不再是 14，至少 25）', () => {
   const md = fs.readFileSync(path.resolve(__dirname, '..', 'scripts', 'legacy', 'README.md'), 'utf8');
   // 不应再出现 "14 测试" 的老描述
   assert(!/集成验证[^（]*（14 测试/.test(md), 'legacy README 仍写 14 测试（应至少 25/31）');
@@ -440,7 +441,7 @@ test('scripts/legacy/README.md 集成测试数量已更新（不再是 14，至�
   assert(hasNewCount, 'legacy README 没更新集成测试数量或没指向 npm run verify:integration');
 });
 
-test('scripts/legacy/README.md 不再写"服务脚本在 scripts/ 主目录"', () => {
+await test('scripts/legacy/README.md 不再写"服务脚本在 scripts/ 主目录"', () => {
   const md = fs.readFileSync(path.resolve(__dirname, '..', 'scripts', 'legacy', 'README.md'), 'utf8');
   // 旧描述：服务验证脚本路径写成 scripts/verify-design-service.js 等（暗示主目录）
   //   v4.3.3 Round 7 后已迁 legacy/。如果还出现这种"主目录"暗示就违规
@@ -450,7 +451,7 @@ test('scripts/legacy/README.md 不再写"服务脚本在 scripts/ 主目录"', (
   assert(!offendingPattern.test(md), 'legacy README 仍隐含服务脚本在主目录');
 });
 
-test('V2App quiz/homework IPC 失败不再静默 (catch _ 改 console.warn)', () => {
+await test('V2App quiz/homework IPC 失败不再静默 (catch _ 改 console.warn)', () => {
   const lines = v2AppSrc.split('\n');
   let foundQuizLoad = false;
   let silentCatchInLoader = false;
@@ -477,7 +478,7 @@ test('V2App quiz/homework IPC 失败不再静默 (catch _ 改 console.warn)', ()
   assert(hasWarnInLoader, 'quiz/homework IPC 失败应有 console.warn 可观测');
 });
 
-test('package.json 含 verify:release（gate + build 串联）', () => {
+await test('package.json 含 verify:release（gate + build 串联）', () => {
   const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'package.json'), 'utf8'));
   const cmd = pkg.scripts && pkg.scripts['verify:release'];
   assert(cmd, 'package.json 缺 verify:release');
@@ -491,7 +492,7 @@ test('package.json 含 verify:release（gate + build 串联）', () => {
 // ── 13. v4.3.3 Codex Round 9 防回归（README 同步 + api 缺失降级）────────────
 console.log('\n【13】Round 9 治理收口·README 一致 + 完整降级');
 
-test('README 主文档同步 verify:integration 测试数（≥ 35，不再是老 25）', () => {
+await test('README 主文档同步 verify:integration 测试数（≥ 35，不再是老 25）', () => {
   const readme = fs.readFileSync(path.resolve(__dirname, '..', 'README.md'), 'utf8');
   // 不应再出现 "verify:integration ... 25/25" 的老描述
   const oldDesc = /verify:integration[^\n]{0,80}25\s*\/\s*25/;
@@ -502,7 +503,7 @@ test('README 主文档同步 verify:integration 测试数（≥ 35，不再是�
   assert(m && Number(m[1]) >= 35, 'README 没写 verify:integration N/N（N 需 ≥ 35）');
 });
 
-test('README 主文档把 verify:release 写进主推荐（不只 verify:gate）', () => {
+await test('README 主文档把 verify:release 写进主推荐（不只 verify:gate）', () => {
   const readme = fs.readFileSync(path.resolve(__dirname, '..', 'README.md'), 'utf8');
   // 用 ### 验证脚本 作为锚（确保抓到正文 section 不是目录结构）
   const sectionStart = readme.search(/###\s+验证脚本/);
@@ -517,7 +518,7 @@ test('README 主文档把 verify:release 写进主推荐（不只 verify:gate）
   assert(hasJobSplit, 'README 验证脚本 section 缺 verify:gate vs verify:release 职责说明');
 });
 
-test('V2App quiz/homework IPC api 缺失也清空 artifacts（Round 9 #3 完整降级）', () => {
+await test('V2App quiz/homework IPC api 缺失也清空 artifacts（Round 9 #3 完整降级）', () => {
   const lines = v2AppSrc.split('\n');
   // 找到 quizListV2 块，检查里面的 else 分支
   let inBlock = false;
@@ -546,12 +547,12 @@ test('V2App quiz/homework IPC api 缺失也清空 artifacts（Round 9 #3 完整�
 // ── 9. framework fallback 残留扫描（防回归）──────────────────────────────
 console.log('\n【9】framework fallback 残留扫描');
 const indexSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'index.js'), 'utf8');
-test('index.js syncFrameworkArtifacts 不再 fallback framework', () => {
+await test('index.js syncFrameworkArtifacts 不再 fallback framework', () => {
   // 找 currentStage: ... || 'framework' 模式
   const matches = indexSrc.match(/currentStage:[^,]*\|\|[^,]*['"]framework['"]/g) || [];
   assert(matches.length === 0, `index.js 仍有 ${matches.length} 处 framework fallback：\n${matches.join('\n')}`);
 });
-test('db-simple.js 默认 workflowState 是 schedule（不是 framework）', () => {
+await test('db-simple.js 默认 workflowState 是 schedule（不是 framework）', () => {
   const dbSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'database', 'db-simple.js'), 'utf8');
   // 找 ' currentStage: ... framework' 模式（注意：comment 里可以有 framework 不算违反）
   const lines = dbSrc.split('\n');
@@ -566,14 +567,14 @@ test('db-simple.js 默认 workflowState 是 schedule（不是 framework）', () 
 // ── 14. v4.3.3 Codex Round 10 防回归 ────────────────────────────────────
 console.log('\n【14】Round 10 治理收口·migration runner + service 统一 + PPT pageNumber + validator');
 
-test('migrations/runner.js 存在且 export runMigrations', () => {
+await test('migrations/runner.js 存在且 export runMigrations', () => {
   const runnerPath = path.resolve(__dirname, '..', 'src', 'main', 'migrations', 'runner.js');
   assert(fs.existsSync(runnerPath), 'migrations/runner.js 不存在（P0 修复缺）');
   const runner = require(runnerPath);
   assert(typeof runner.runMigrations === 'function', 'runner.runMigrations 不是函数');
 });
 
-test('index.js 把 migration 调用挪到 db 实例化后', () => {
+await test('index.js 把 migration 调用挪到 db 实例化后', () => {
   const indexSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'index.js'), 'utf8');
   const dbInitIdx = indexSrc.search(/db\s*=\s*new\s+DatabaseManager/);
   const runMigIdx = indexSrc.search(/runMigrations\s*\(/);
@@ -581,14 +582,14 @@ test('index.js 把 migration 调用挪到 db 实例化后', () => {
     `runMigrations 必须在 db init 后 · dbInit@${dbInitIdx} runMig@${runMigIdx}`);
 });
 
-test('design.service 支持 notebook 参数 + resolveCourseContext export', () => {
+await test('design.service 支持 notebook 参数 + resolveCourseContext export', () => {
   const ds = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'design.service.js'));
   assert(typeof ds.resolveCourseContext === 'function', 'design.service 未 export resolveCourseContext');
   const dsSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'services', 'design.service.js'), 'utf8');
   assert(/notebook\s*=\s*null/.test(dsSrc), 'design.service.generate 签名未含 notebook 参数');
 });
 
-test('service 返回结构统一含 data.product（design/quiz/homework/video/report）', () => {
+await test('service 返回结构统一含 data.product（design/quiz/homework/video/report）', () => {
   const services = ['design', 'quiz', 'homework', 'micro-video', 'report'];
   services.forEach((s) => {
     const fname = s === 'quiz' ? 'quiz.service.js'
@@ -600,24 +601,24 @@ test('service 返回结构统一含 data.product（design/quiz/homework/video/re
   });
 });
 
-test('ppt-pipeline-v2 确定性写入 pageNumber', () => {
+await test('ppt-pipeline-v2 确定性写入 pageNumber', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'script', 'ppt-pipeline-v2.js'), 'utf8');
   assert(/pages\.forEach\(\(p, i\)\s*=>\s*\{\s*p\.pageNumber/.test(src),
     'ppt-pipeline-v2 缺 pages.forEach((p, i) => { p.pageNumber = ... }');
 });
 
-test('micro-video.service 新增 durationSec 字段（保留 duration legacy）', () => {
+await test('micro-video.service 新增 durationSec 字段（保留 duration legacy）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'services', 'micro-video.service.js'), 'utf8');
   assert(/durationSec:\s*declaredDuration/.test(src), 'micro-video 缺 durationSec 字段');
 });
 
-test('report.service 支持 lessonArtifacts 多节合并参数', () => {
+await test('report.service 支持 lessonArtifacts 多节合并参数', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'services', 'report.service.js'), 'utf8');
   assert(/lessonArtifacts\s*=\s*null/.test(src), 'report.service.generate 签名未含 lessonArtifacts');
   assert(/aggregateLessonArtifacts/.test(src), 'report.service 未实现 aggregateLessonArtifacts');
 });
 
-test('artifact-validator.service 存在 + 校验 5 种 artifact', () => {
+await test('artifact-validator.service 存在 + 校验 5 种 artifact', () => {
   const v = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'artifact-validator.service.js'));
   assert(typeof v.validateArtifact === 'function', 'validateArtifact 不是函数');
   assert(v.VALIDATORS.ppt_outline, '缺 ppt_outline validator');
@@ -627,7 +628,7 @@ test('artifact-validator.service 存在 + 校验 5 种 artifact', () => {
   assert(v.VALIDATORS.implementation_report, '缺 implementation_report validator');
 });
 
-test('artifact validator · 真实 quiz_set 应 valid', () => {
+await test('artifact validator · 真实 quiz_set 应 valid', () => {
   const v = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'artifact-validator.service.js'));
   const goodArt = {
     type: 'quiz_set', schemaVersion: 1, dirty: false,
@@ -640,21 +641,21 @@ test('artifact validator · 真实 quiz_set 应 valid', () => {
   assert(r.valid, `应 valid，实际 issues: ${r.issues.join(' | ')}`);
 });
 
-test('artifact validator · 缺 schemaVersion 应 invalid', () => {
+await test('artifact validator · 缺 schemaVersion 应 invalid', () => {
   const v = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'artifact-validator.service.js'));
   const r = v.validateArtifact({ type: 'quiz_set', content: { questions: [{ sourcePageNumber: 1, type: 'single', stem: 'x', correctAnswer: 'A' }] } });
   assert(!r.valid, '缺 schemaVersion 应 invalid');
   assert(r.issues.some((i) => /schemaVersion/.test(i)), 'issues 应提到 schemaVersion');
 });
 
-test('package.json 含 verify:e2e:mock + verify:migrations + verify:release', () => {
+await test('package.json 含 verify:e2e:mock + verify:migrations + verify:release', () => {
   const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'package.json'), 'utf8'));
   ['verify:migrations', 'verify:e2e:mock', 'verify:release'].forEach((s) => {
     assert(pkg.scripts && pkg.scripts[s], `package.json 缺 ${s}`);
   });
 });
 
-test('verify:gate 含 verify-migrations-runner-v8.js', () => {
+await test('verify:gate 含 verify-migrations-runner-v8.js', () => {
   const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'package.json'), 'utf8'));
   assert(/verify-migrations-runner-v8/.test(pkg.scripts['verify:gate']),
     'verify:gate 未串联 verify-migrations-runner-v8');
@@ -663,7 +664,7 @@ test('verify:gate 含 verify-migrations-runner-v8.js', () => {
 // ── 【15】Round 11 治理收口·H14 反兜底 + runner failed 计入 + mock e2e 7-stage 闭环 ─────────────
 console.log('\n【15】Round 11 治理收口·H14 反兜底 + runner failed 计入 + mock e2e 7-stage 闭环');
 
-test('report.service 不再硬编码"广州纺校"（H14 反兜底）', () => {
+await test('report.service 不再硬编码"广州纺校"（H14 反兜底）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'services', 'report.service.js'), 'utf8');
   // 允许在注释/反例提示中提到，但 || '广州纺校' 这种兜底不许有
   assert(!/\|\|\s*['"]广州纺校['"]/.test(src),
@@ -671,14 +672,14 @@ test('report.service 不再硬编码"广州纺校"（H14 反兜底）', () => {
   assert(!/School:\s*\|\|\s*'广州纺校'/.test(src), 'school 兜底未清干净');
 });
 
-test('migrations/runner.js · invalid migration 计入 failed（防错放）', () => {
+await test('migrations/runner.js · invalid migration 计入 failed（防错放）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'migrations', 'runner.js'), 'utf8');
   // 必须能看到 invalid 分支累加 failed
   assert(/缺\s*run\s*函数[^}]*failed\s*\+=\s*1/s.test(src) || /status:\s*'invalid'[\s\S]{0,200}failed\s*\+=\s*1/.test(src),
     'runner.js invalid 分支未累加 failed（Codex Round 11 P3）');
 });
 
-test('run-e2e-v8.js · mock 模式覆盖 7 阶段闭环（design/ppt/lecture/quiz/homework/video/report）', () => {
+await test('run-e2e-v8.js · mock 模式覆盖 7 阶段闭环（design/ppt/lecture/quiz/homework/video/report）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'scripts', 'e2e', 'run-e2e-v8.js'), 'utf8');
   // runStage 包裹（async service）/ recordStage 显式登记（schedule legacy）/ runMockStage 包裹（mock 构造）都算覆盖
   ['design', 'ppt', 'lecture', 'quiz', 'homework', 'video', 'report'].forEach((stage) => {
@@ -690,13 +691,13 @@ test('run-e2e-v8.js · mock 模式覆盖 7 阶段闭环（design/ppt/lecture/qui
   });
 });
 
-test('run-e2e-v8.js · 路径提示已更新到 scripts/e2e/e2e-4lessons-parallel-real.js（Codex Round 11 #3）', () => {
+await test('run-e2e-v8.js · 路径提示已更新到 scripts/e2e/e2e-4lessons-parallel-real.js（Codex Round 11 #3）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'scripts', 'e2e', 'run-e2e-v8.js'), 'utf8');
   assert(!/scripts\/e2e-4lessons-parallel\.js/.test(src) || /e2e-4lessons-parallel-real/.test(src),
     'run-e2e-v8.js 仍提示老路径 scripts/e2e-4lessons-parallel.js');
 });
 
-test('run-e2e-v8.js · mock 7 阶段使用 artifact-validator 后置检查', () => {
+await test('run-e2e-v8.js · mock 7 阶段使用 artifact-validator 后置检查', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'scripts', 'e2e', 'run-e2e-v8.js'), 'utf8');
   assert(/artifact-validator/.test(src),
     'run-e2e-v8.js 未引入 artifact-validator 后置检查');
@@ -704,7 +705,7 @@ test('run-e2e-v8.js · mock 7 阶段使用 artifact-validator 后置检查', () 
     'run-e2e-v8.js 未调用 validateArtifact');
 });
 
-test('runner.js · failed 累加路径含 invalid + 异常两类', () => {
+await test('runner.js · failed 累加路径含 invalid + 异常两类', () => {
   const runner = require(path.resolve(__dirname, '..', 'src', 'main', 'migrations', 'runner.js'));
   // 用 mock db + 一个 invalid migration 验证 failed 计入
   // （不真实创建文件，只验证模块化导出无回归）
@@ -716,7 +717,7 @@ test('runner.js · failed 累加路径含 invalid + 异常两类', () => {
 // 防回归范围：仅限"课中 5 段法教学过程表"的最后一列表头；"考核评价"等正常术语不受影响
 console.log('\n【16】Round 12 治理收口·课中 5 段法"评价"→"设计意图"字段改名残留扫描');
 
-test('DesignStage.jsx 预览表头：课中 5 段法最后一列不得是"评价"', () => {
+await test('DesignStage.jsx 预览表头：课中 5 段法最后一列不得是"评价"', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'DesignStage.jsx'), 'utf8');
   // 定位课中 5 段法预览表（"环节" 起头到下一个 </table>）
   const m = src.match(/<th[^>]*>环节<\/th>[\s\S]{0,1500}?<\/thead>/);
@@ -729,7 +730,7 @@ test('DesignStage.jsx 预览表头：课中 5 段法最后一列不得是"评价
     '课中 5 段法预览表头仍含 <th>评价</th> · 字段改名未同步');
 });
 
-test('DesignStage.jsx 预览内容读取顺序：designIntent || evaluation', () => {
+await test('DesignStage.jsx 预览内容读取顺序：designIntent || evaluation', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'DesignStage.jsx'), 'utf8');
   // 课中 5 段法预览体（map((p, i)) 区段）必须先读 designIntent
   assert(/p\.designIntent\s*\|\|\s*p\.evaluation/.test(src),
@@ -739,7 +740,7 @@ test('DesignStage.jsx 预览内容读取顺序：designIntent || evaluation', ()
     '预览仍存在 {p.evaluation || ...} 裸读 · 应改为 designIntent 优先');
 });
 
-test('DesignStage.jsx 编辑区 Section 标题不再以"评价"结尾', () => {
+await test('DesignStage.jsx 编辑区 Section 标题不再以"评价"结尾', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'DesignStage.jsx'), 'utf8');
   assert(!/课中 5 段法[^"']*评价"/.test(src),
     'Section 标题"课中 5 段法 ... 评价"未改为"... 设计意图"');
@@ -747,7 +748,7 @@ test('DesignStage.jsx 编辑区 Section 标题不再以"评价"结尾', () => {
     'Section 标题应含"设计意图"');
 });
 
-test('design-word.js 导出表头：课中 5 段法最后一列是"设计意图" + 内容优先 designIntent', () => {
+await test('design-word.js 导出表头：课中 5 段法最后一列是"设计意图" + 内容优先 designIntent', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'export', 'design-word.js'), 'utf8');
   assert(/cell\('设计意图'/.test(src),
     'Word 导出表头未含"设计意图"');
@@ -755,13 +756,13 @@ test('design-word.js 导出表头：课中 5 段法最后一列是"设计意图"
     'Word 导出内容未按 designIntent || evaluation 顺序');
 });
 
-test('design.service.js 仍含 evaluation→designIntent 老数据兼容迁移', () => {
+await test('design.service.js 仍含 evaluation→designIntent 老数据兼容迁移', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'services', 'design.service.js'), 'utf8');
   assert(/designIntent/.test(src) && /evaluation/.test(src),
     'design.service 缺 designIntent / evaluation 兼容字段（破坏老数据加载）');
 });
 
-test('prompts/design.md 要求模型输出 designIntent（不能退回 evaluation 命名）', () => {
+await test('prompts/design.md 要求模型输出 designIntent（不能退回 evaluation 命名）', () => {
   const p = path.resolve(__dirname, '..', 'prompts', 'design.md');
   if (!fs.existsSync(p)) return; // prompts 目录可能在 .gitignore 中
   const src = fs.readFileSync(p, 'utf8');
@@ -771,7 +772,7 @@ test('prompts/design.md 要求模型输出 designIntent（不能退回 evaluatio
 // ── 【17】Round 13 治理收口·mock E2E 8 阶段闭环 + validator 严格模式 + video_prompt 校验 + report prompt 8 阶段对齐 ──
 console.log('\n【17】Round 13 治理收口·mock E2E 8 阶段闭环 + validator strict + video_prompt validator + report prompt 8 阶段');
 
-test('run-e2e-v8.js · mock 8 阶段闭环（含 schedule）', () => {
+await test('run-e2e-v8.js · mock 8 阶段闭环（含 schedule）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'scripts', 'e2e', 'run-e2e-v8.js'), 'utf8');
   // schedule 阶段必须有显式登记（recordStage 或 runMockStage 都算）
   assert(/recordStage\(['"]schedule['"]/.test(src) || /runMockStage\(['"]schedule['"]/.test(src),
@@ -781,7 +782,7 @@ test('run-e2e-v8.js · mock 8 阶段闭环（含 schedule）', () => {
   assert(!/1 节完整 7 stage/.test(src), 'run-e2e-v8.js 仍残留"7 stage"老标题');
 });
 
-test('run-e2e-v8.js · validator strict 模式（默认计入 SUMMARY.errors）', () => {
+await test('run-e2e-v8.js · validator strict 模式（默认计入 SUMMARY.errors）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'scripts', 'e2e', 'run-e2e-v8.js'), 'utf8');
   assert(/allowValidatorWarnings/.test(src),
     'run-e2e-v8.js 缺 --allow-validator-warnings 开关（Codex Round 13 P1.2）');
@@ -789,13 +790,13 @@ test('run-e2e-v8.js · validator strict 模式（默认计入 SUMMARY.errors）'
     'run-e2e-v8.js 未在 strict 模式下把 validator 失败计入 SUMMARY.errors');
 });
 
-test('artifact-validator · video_prompt 校验已注册', () => {
+await test('artifact-validator · video_prompt 校验已注册', () => {
   const v = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'artifact-validator.service.js'));
   assert(typeof v.VALIDATORS.video_prompt === 'function',
     'artifact-validator 缺 video_prompt 校验（Codex Round 13 P1.3）');
 });
 
-test('artifact validator · video_prompt 校验关键字段（durationSec / storyboard / jimengPrompts）', () => {
+await test('artifact validator · video_prompt 校验关键字段（durationSec / storyboard / jimengPrompts）', () => {
   const v = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'artifact-validator.service.js'));
   // 健康样本应 valid
   const good = {
@@ -823,7 +824,7 @@ test('artifact validator · video_prompt 校验关键字段（durationSec / stor
   assert(!r2.valid, '缺 durationSec 的 video_prompt 应 invalid');
 });
 
-test('run-e2e-v8.js · video 阶段使用 video_prompt validator', () => {
+await test('run-e2e-v8.js · video 阶段使用 video_prompt validator', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'scripts', 'e2e', 'run-e2e-v8.js'), 'utf8');
   assert(/runStage\(['"]video['"][\s\S]{0,500}['"]video_prompt['"]/.test(src),
     'run-e2e-v8.js video 阶段未传 video_prompt validator');
@@ -832,7 +833,7 @@ test('run-e2e-v8.js · video 阶段使用 video_prompt validator', () => {
 // ── 【18】Round 14 治理收口·report handler/service 8 阶段对齐 + ppt/lecture strict + schedule_table validator + 老注释清理 ──
 console.log('\n【18】Round 14 治理收口·report 8 阶段对齐 + ppt/lecture strict + schedule_table validator + 老注释清理');
 
-test('Round 14 P1.1 · report.handlers 读取 quiz_set / homework_set artifact', () => {
+await test('Round 14 P1.1 · report.handlers 读取 quiz_set / homework_set artifact', () => {
   // v4.3.3 Round 17：实际 pickLatestConfirmed 调用搬到 report-upstream.helper，
   // 现在合扫两份文件，只要任一处覆盖 7 种 type 即视为已读取
   const handlerSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'report.handlers.js'), 'utf8');
@@ -847,31 +848,31 @@ test('Round 14 P1.1 · report.handlers 读取 quiz_set / homework_set artifact',
     'report.handlers 调用 reportSvc.generate 未传 quizData/homeworkData');
 });
 
-test('Round 14 P1.1 · report.handlers 不再硬编码"广州纺校"（H14 反兜底）', () => {
+await test('Round 14 P1.1 · report.handlers 不再硬编码"广州纺校"（H14 反兜底）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'report.handlers.js'), 'utf8');
   assert(!/\|\|\s*['"]广州纺校['"]/.test(src),
     'report.handlers 仍含 "|| \'广州纺校\'" 兜底（违反 H14，Codex Round 11 漏改）');
 });
 
-test('Round 14 P1.2 · report.service.generate 签名含 quizData / homeworkData', () => {
+await test('Round 14 P1.2 · report.service.generate 签名含 quizData / homeworkData', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'services', 'report.service.js'), 'utf8');
   assert(/quizData\s*=\s*null/.test(src), 'report.service.generate 签名缺 quizData 参数');
   assert(/homeworkData\s*=\s*null/.test(src), 'report.service.generate 签名缺 homeworkData 参数');
 });
 
-test('Round 14 P1.2 · report.service hintBlocks 含测验 + 作业 hint 块', () => {
+await test('Round 14 P1.2 · report.service hintBlocks 含测验 + 作业 hint 块', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'services', 'report.service.js'), 'utf8');
   assert(/上游测验 hint/.test(src), 'report.service 缺"上游测验 hint"块');
   assert(/上游作业 hint/.test(src), 'report.service 缺"上游作业 hint"块');
 });
 
-test('Round 14 P1.2 · report.service upstreamSummary 含 hasQuiz / hasHomework', () => {
+await test('Round 14 P1.2 · report.service upstreamSummary 含 hasQuiz / hasHomework', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'services', 'report.service.js'), 'utf8');
   assert(/hasQuiz:\s*Boolean/.test(src), 'upstreamSummary 缺 hasQuiz');
   assert(/hasHomework:\s*Boolean/.test(src), 'upstreamSummary 缺 hasHomework');
 });
 
-test('Round 14 P1.3 · run-e2e-v8.js schedule/ppt/lecture 走 strict 失败路径（runMockStage 包装）', () => {
+await test('Round 14 P1.3 · run-e2e-v8.js schedule/ppt/lecture 走 strict 失败路径（runMockStage 包装）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'scripts', 'e2e', 'run-e2e-v8.js'), 'utf8');
   assert(/function runMockStage/.test(src),
     'run-e2e-v8.js 缺 runMockStage helper（Codex Round 14 P1.3）');
@@ -885,13 +886,13 @@ test('Round 14 P1.3 · run-e2e-v8.js schedule/ppt/lecture 走 strict 失败路�
     'runMockStage 未在 strict 模式把 validator 失败计入 SUMMARY.errors');
 });
 
-test('Round 14 P2.1 · artifact-validator 注册 schedule_table 校验', () => {
+await test('Round 14 P2.1 · artifact-validator 注册 schedule_table 校验', () => {
   const v = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'artifact-validator.service.js'));
   assert(typeof v.VALIDATORS.schedule_table === 'function',
     'artifact-validator 缺 schedule_table（Codex Round 14 P2.1）');
 });
 
-test('Round 14 P2.1 · schedule_table validator · 健康样本 valid · 空数组 invalid · 学时不守恒 invalid', () => {
+await test('Round 14 P2.1 · schedule_table validator · 健康样本 valid · 空数组 invalid · 学时不守恒 invalid', () => {
   const v = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'artifact-validator.service.js'));
   // 健康
   const good = {
@@ -918,7 +919,7 @@ test('Round 14 P2.1 · schedule_table validator · 健康样本 valid · 空数�
   assert(!r3.valid && r3.issues.some((i) => /学时不守恒/.test(i)), '总学时不守恒应 invalid');
 });
 
-test('Round 14 P2.2 · contracts.js 顶部注释清理"前 5 阶段"残留', () => {
+await test('Round 14 P2.2 · contracts.js 顶部注释清理"前 5 阶段"残留', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'contracts.js'), 'utf8');
   // 老版"AI 汇总前 5 阶段"必须改为 8 阶段对齐说法
   assert(!/AI\s*汇总前\s*5\s*阶段/.test(src),
@@ -927,7 +928,7 @@ test('Round 14 P2.2 · contracts.js 顶部注释清理"前 5 阶段"残留', () 
     'contracts.js 仍残留"report 需要前 5 阶段"老注释');
 });
 
-test('Round 14 P2.2 · report.service 顶部注释升级到 7 阶段产物（8 阶段对齐）', () => {
+await test('Round 14 P2.2 · report.service 顶部注释升级到 7 阶段产物（8 阶段对齐）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'services', 'report.service.js'), 'utf8');
   assert(!/前\s*5\s*个阶段（schedule\/design\/lecture\/ppt\/video）/.test(src),
     'report.service 顶部注释仍说"前 5 个阶段"老版');
@@ -935,7 +936,7 @@ test('Round 14 P2.2 · report.service 顶部注释升级到 7 阶段产物（8 �
     'report.service 顶部注释未升级到"上游 7 个阶段产物"');
 });
 
-test('Round 14 P2.2 · report.handlers 顶部注释升级到上游 7 阶段', () => {
+await test('Round 14 P2.2 · report.handlers 顶部注释升级到上游 7 阶段', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'report.handlers.js'), 'utf8');
   assert(!/AI\s*汇总前\s*5\s*阶段产物/.test(src),
     'report.handlers 注释仍说"AI 汇总前 5 阶段产物"');
@@ -946,7 +947,7 @@ test('Round 14 P2.2 · report.handlers 顶部注释升级到上游 7 阶段', ()
 // ── 【19】Round 15 治理收口·真实报告血缘 + mock 报告吃 8 阶段 + 全工程老注释扫描 ────────
 console.log('\n【19】Round 15 治理收口·真实报告血缘 + mock 报告吃 8 阶段 + 全工程老注释扫描');
 
-test('Round 15 P1.1 · report.handlers createArtifact 写 sourceArtifactIds', () => {
+await test('Round 15 P1.1 · report.handlers createArtifact 写 sourceArtifactIds', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'report.handlers.js'), 'utf8');
   // v4.3.3 Round 16 重构后改用 collectReportUpstream helper；upstreamArtifactIds 由 upstream.ids 提供
   assert(/upstreamArtifactIds\s*=\s*upstream\.ids/.test(src)
@@ -957,7 +958,7 @@ test('Round 15 P1.1 · report.handlers createArtifact 写 sourceArtifactIds', ()
     'report.handlers createArtifact 未传 sourceArtifactIds（Codex Round 15 P1.1）');
 });
 
-test('Round 15 P1.1 · report.handlers 保留 7 个上游 artifact 对象（不只 .content）', () => {
+await test('Round 15 P1.1 · report.handlers 保留 7 个上游 artifact 对象（不只 .content）', () => {
   // v4.3.3 Round 17 helper 抽到独立文件 → 合扫两份；任一处覆盖 7 种 type 即合规
   const handlerSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'report.handlers.js'), 'utf8');
   const helperSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'report-upstream.helper.js'), 'utf8');
@@ -968,7 +969,7 @@ test('Round 15 P1.1 · report.handlers 保留 7 个上游 artifact 对象（不�
   });
 });
 
-test('Round 15 P1.2 · mock E2E generateReport 调用补传 scheduleData/quizData/homeworkData', () => {
+await test('Round 15 P1.2 · mock E2E generateReport 调用补传 scheduleData/quizData/homeworkData', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'scripts', 'e2e', 'run-e2e-v8.js'), 'utf8');
   // generateReport({...}) 块中必须包含 scheduleData / quizData / homeworkData 三个 key
   const m = src.match(/generateReport\(\{[\s\S]{0,2000}?\}\)/);
@@ -980,7 +981,7 @@ test('Round 15 P1.2 · mock E2E generateReport 调用补传 scheduleData/quizDat
   });
 });
 
-test('Round 15 P1.2 · mock E2E 后置断言 upstreamSummary hasSchedule/hasQuiz/hasHomework', () => {
+await test('Round 15 P1.2 · mock E2E 后置断言 upstreamSummary hasSchedule/hasQuiz/hasHomework', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'scripts', 'e2e', 'run-e2e-v8.js'), 'utf8');
   // 必须含 reportProduct._stats.upstreamSummary 后置检查（hasSchedule + hasQuiz + hasHomework 必有）
   assert(/reportProduct[\s\S]{0,500}upstreamSummary/.test(src),
@@ -994,7 +995,7 @@ test('Round 15 P1.2 · mock E2E 后置断言 upstreamSummary hasSchedule/hasQuiz
 // ── 【20】Round 16 治理收口·saveReport 新建分支补血缘 ───────────────────────────
 console.log('\n【20】Round 16 治理收口·saveReport 新建分支补血缘');
 
-test('Round 16/17 · report.handlers 引用 collectReportUpstream / inferReportSourceArtifactIds helper', () => {
+await test('Round 16/17 · report.handlers 引用 collectReportUpstream / inferReportSourceArtifactIds helper', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'report.handlers.js'), 'utf8');
   // v4.3.3 Round 17 起 helper 抽到独立模块 ./report-upstream.helper，只需 require + 使用
   assert(/require\(['"]\.\/report-upstream\.helper['"]\)/.test(src),
@@ -1005,7 +1006,7 @@ test('Round 16/17 · report.handlers 引用 collectReportUpstream / inferReportS
     'report.handlers 未使用 inferReportSourceArtifactIds（Codex Round 16/17）');
 });
 
-test('Round 16 · v2:saveReport 新建分支写 sourceArtifactIds（边界 bug 修复）', () => {
+await test('Round 16 · v2:saveReport 新建分支写 sourceArtifactIds（边界 bug 修复）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'report.handlers.js'), 'utf8');
   // 定位 v2:saveReport handler 主体
   const m = src.match(/ipcMain\.handle\(['"]v2:saveReport['"][\s\S]*?\n  \}\);/);
@@ -1018,7 +1019,7 @@ test('Round 16 · v2:saveReport 新建分支写 sourceArtifactIds（边界 bug �
     'v2:saveReport 新建分支 createArtifact 未传 sourceArtifactIds: inferred.ids');
 });
 
-test('Round 16 · saveReport 新建分支兜底顺序：先继承上份 report，再从 7 个上游重建', () => {
+await test('Round 16 · saveReport 新建分支兜底顺序：先继承上份 report，再从 7 个上游重建', () => {
   // v4.3.3 Round 17：helper 抽到独立模块——验证逻辑分支应在 helper 文件
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'report-upstream.helper.js'), 'utf8');
   assert(/prevReport[\s\S]{0,200}sourceArtifactIds[\s\S]{0,200}slice\(\)/.test(src),
@@ -1027,7 +1028,7 @@ test('Round 16 · saveReport 新建分支兜底顺序：先继承上份 report�
   assert(/rebuild-from-upstream/.test(src), '缺 source=rebuild-from-upstream 标记');
 });
 
-test('Round 16 · saveReport 新建分支 metadata 含血缘诊断字段', () => {
+await test('Round 16 · saveReport 新建分支 metadata 含血缘诊断字段', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'report.handlers.js'), 'utf8');
   // saveReport 段必须把 upstreamArtifactIds / upstreamSource / upstreamCount 写入 metadata
   const m = src.match(/ipcMain\.handle\(['"]v2:saveReport['"][\s\S]*?\n  \}\);/);
@@ -1052,7 +1053,7 @@ function makeMockDb(artifacts) {
   };
 }
 
-test('Round 17 · helper 模块直接 require 可用 · 导出 5 个符号', () => {
+await test('Round 17 · helper 模块直接 require 可用 · 导出 5 个符号', () => {
   const helper = require(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'report-upstream.helper'));
   ['UPSTREAM_TYPES', 'pickLatestConfirmed', 'pickLatest', 'collectReportUpstream', 'inferReportSourceArtifactIds']
     .forEach((sym) => assert(helper[sym] !== undefined, `helper 缺 export: ${sym}`));
@@ -1060,7 +1061,7 @@ test('Round 17 · helper 模块直接 require 可用 · 导出 5 个符号', () 
     `UPSTREAM_TYPES 应是长度 7 的数组（实际 ${helper.UPSTREAM_TYPES?.length}）`);
 });
 
-test('Round 17 · UPSTREAM_TYPES 覆盖完整 7 阶段（与 contracts STAGE_ORDER 前 7 个对齐）', () => {
+await test('Round 17 · UPSTREAM_TYPES 覆盖完整 7 阶段（与 contracts STAGE_ORDER 前 7 个对齐）', () => {
   const helper = require(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'report-upstream.helper'));
   const stages = helper.UPSTREAM_TYPES.map((t) => t.stage);
   ['schedule', 'design', 'ppt', 'lecture', 'quiz', 'homework', 'video'].forEach((s) => {
@@ -1068,7 +1069,7 @@ test('Round 17 · UPSTREAM_TYPES 覆盖完整 7 阶段（与 contracts STAGE_ORD
   });
 });
 
-test('Round 17 · 场景 A · 有上一份 report 时 inferReportSourceArtifactIds 继承血缘', () => {
+await test('Round 17 · 场景 A · 有上一份 report 时 inferReportSourceArtifactIds 继承血缘', async () => {
   const helper = require(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'report-upstream.helper'));
   const prevReport = {
     id: 999, type: 'implementation_report', stage: 'report',
@@ -1081,7 +1082,7 @@ test('Round 17 · 场景 A · 有上一份 report 时 inferReportSourceArtifactI
     { id: 102, type: 'design_doc', stage: 'design', createdAt: '2026-05-19T11:00:00Z' },
   ];
   const db = makeMockDb([prevReport, ...upstream]);
-  const r = helper.inferReportSourceArtifactIds(db, 1);
+  const r = await helper.inferReportSourceArtifactIds(db, 1);
   assert(r.source === 'inherit-previous-report',
     `source 应 inherit-previous-report，实际 ${r.source}`);
   assert(JSON.stringify(r.ids) === JSON.stringify([11, 22, 33, 44, 55, 66, 77]),
@@ -1092,19 +1093,19 @@ test('Round 17 · 场景 A · 有上一份 report 时 inferReportSourceArtifactI
     '继承时未 slice，污染了原 artifact.sourceArtifactIds');
 });
 
-test('Round 17 · 场景 A2 · 多份 report 时取 updatedAt/createdAt 最新的一份', () => {
+await test('Round 17 · 场景 A2 · 多份 report 时取 updatedAt/createdAt 最新的一份', async () => {
   const helper = require(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'report-upstream.helper'));
   const db = makeMockDb([
     { id: 1, type: 'implementation_report', stage: 'report', sourceArtifactIds: [1], createdAt: '2026-05-19T08:00:00Z' },
     { id: 2, type: 'implementation_report', stage: 'report', sourceArtifactIds: [2], createdAt: '2026-05-19T10:00:00Z' },
     { id: 3, type: 'implementation_report', stage: 'report', sourceArtifactIds: [3], createdAt: '2026-05-19T09:00:00Z' },
   ]);
-  const r = helper.inferReportSourceArtifactIds(db, 1);
+  const r = await helper.inferReportSourceArtifactIds(db, 1);
   assert(r.source === 'inherit-previous-report' && JSON.stringify(r.ids) === '[2]',
     `应继承 id=2 那份（最新），实际 source=${r.source}, ids=${JSON.stringify(r.ids)}`);
 });
 
-test('Round 17 · 场景 B · 无上一份 report 时从 7 阶段重建', () => {
+await test('Round 17 · 场景 B · 无上一份 report 时从 7 阶段重建', async () => {
   const helper = require(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'report-upstream.helper'));
   const db = makeMockDb([
     { id: 11, type: 'schedule_table',  stage: 'schedule', createdAt: '2026-05-19T10:00:00Z' },
@@ -1115,7 +1116,7 @@ test('Round 17 · 场景 B · 无上一份 report 时从 7 阶段重建', () => 
     { id: 16, type: 'homework_set',    stage: 'homework', createdAt: '2026-05-19T10:05:00Z' },
     { id: 17, type: 'video_prompt',    stage: 'video',    createdAt: '2026-05-19T10:06:00Z' },
   ]);
-  const r = helper.inferReportSourceArtifactIds(db, 1);
+  const r = await helper.inferReportSourceArtifactIds(db, 1);
   assert(r.source === 'rebuild-from-upstream',
     `source 应 rebuild-from-upstream，实际 ${r.source}`);
   assert(r.ids.length === 7,
@@ -1125,63 +1126,63 @@ test('Round 17 · 场景 B · 无上一份 report 时从 7 阶段重建', () => 
     `重建 ids 顺序错：${JSON.stringify(r.ids)}`);
 });
 
-test('Round 17 · 场景 B2 · 重建分支不要求 confirmed（老师 draft 状态也能恢复血缘）', () => {
+await test('Round 17 · 场景 B2 · 重建分支不要求 confirmed（老师 draft 状态也能恢复血缘）', async () => {
   const helper = require(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'report-upstream.helper'));
   const db = makeMockDb([
     { id: 21, type: 'schedule_table', stage: 'schedule', confirmed: false, createdAt: '2026-05-19T10:00:00Z' },
     { id: 22, type: 'design_doc',     stage: 'design',   confirmed: false, createdAt: '2026-05-19T10:01:00Z' },
   ]);
-  const r = helper.inferReportSourceArtifactIds(db, 1);
+  const r = await helper.inferReportSourceArtifactIds(db, 1);
   assert(r.source === 'rebuild-from-upstream',
     `confirmed=false 也应走 rebuild（实际 ${r.source}）`);
   assert(JSON.stringify(r.ids) === '[21,22]',
     `应得 [21,22]，实际 ${JSON.stringify(r.ids)}`);
 });
 
-test('Round 17 · 场景 B3 · 重建分支同 stage 多个时取最新', () => {
+await test('Round 17 · 场景 B3 · 重建分支同 stage 多个时取最新', async () => {
   const helper = require(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'report-upstream.helper'));
   const db = makeMockDb([
     { id: 31, type: 'schedule_table', stage: 'schedule', createdAt: '2026-05-19T08:00:00Z' },
     { id: 32, type: 'schedule_table', stage: 'schedule', createdAt: '2026-05-19T10:00:00Z' },  // 最新
     { id: 33, type: 'schedule_table', stage: 'schedule', createdAt: '2026-05-19T09:00:00Z' },
   ]);
-  const r = helper.inferReportSourceArtifactIds(db, 1);
+  const r = await helper.inferReportSourceArtifactIds(db, 1);
   assert(r.ids[0] === 32,
     `同 stage 多份时应取最新 id=32，实际 ${r.ids[0]}`);
 });
 
-test('Round 17 · 场景 C · 完全无上游时返回 ids=[] + source=no-upstream-found', () => {
+await test('Round 17 · 场景 C · 完全无上游时返回 ids=[] + source=no-upstream-found', async () => {
   const helper = require(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'report-upstream.helper'));
   const db = makeMockDb([
     // 只放一些无关 artifact —— 不属于 7 类上游
     { id: 91, type: 'random_other_type', stage: 'random', createdAt: '2026-05-19T10:00:00Z' },
   ]);
-  const r = helper.inferReportSourceArtifactIds(db, 1);
+  const r = await helper.inferReportSourceArtifactIds(db, 1);
   assert(r.source === 'no-upstream-found',
     `source 应 no-upstream-found，实际 ${r.source}`);
   assert(Array.isArray(r.ids) && r.ids.length === 0,
     `ids 应为空数组，实际 ${JSON.stringify(r.ids)}`);
 });
 
-test('Round 17 · 场景 D · db 缺 listArtifacts 不抛错（容错降级）', () => {
+await test('Round 17 · 场景 D · db 缺 listArtifacts 不抛错（容错降级）', async () => {
   const helper = require(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'report-upstream.helper'));
-  const r1 = helper.inferReportSourceArtifactIds({}, 1);
+  const r1 = await helper.inferReportSourceArtifactIds({}, 1);
   assert(r1.source === 'no-upstream-found' && r1.ids.length === 0,
     `db 缺 listArtifacts 应平静返回，实际 source=${r1.source}, ids=${JSON.stringify(r1.ids)}`);
   // collectReportUpstream 同样容错
-  const r2 = helper.collectReportUpstream(null, 1);
+  const r2 = await helper.collectReportUpstream(null, 1);
   assert(Array.isArray(r2.ids) && r2.ids.length === 0,
     `collectReportUpstream(null) 应平静返回空，实际 ${JSON.stringify(r2.ids)}`);
 });
 
-test('Round 17 · collectReportUpstream · 只收 confirmed=true 的上游（main 路径）', () => {
+await test('Round 17 · collectReportUpstream · 只收 confirmed=true 的上游（main 路径）', async () => {
   const helper = require(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'report-upstream.helper'));
   const db = makeMockDb([
     { id: 41, type: 'schedule_table', stage: 'schedule', confirmed: false, createdAt: '2026-05-19T10:00:00Z' },
     { id: 42, type: 'design_doc',     stage: 'design',   confirmed: true,  createdAt: '2026-05-19T10:00:00Z' },
     { id: 43, type: 'ppt_outline',    stage: 'ppt',      confirmed: true,  createdAt: '2026-05-19T10:00:00Z' },
   ]);
-  const r = helper.collectReportUpstream(db, 1);
+  const r = await helper.collectReportUpstream(db, 1);
   // schedule confirmed=false 不应进 ids
   assert(!r.ids.includes(41), 'collectReportUpstream 不应包含 confirmed=false 的 artifact');
   // design / ppt 应进
@@ -1193,7 +1194,7 @@ test('Round 17 · collectReportUpstream · 只收 confirmed=true 的上游（mai
   assert(r.objs.design?.id === 42, 'objs.design 应是完整 artifact 对象');
 });
 
-test('Round 15 P2 · 全 src/main 扫描"前 5 阶段 / 上游 5 个 artifact"残留', () => {
+await test('Round 15 P2 · 全 src/main 扫描"前 5 阶段 / 上游 5 个 artifact"残留', () => {
   // 用 glob 扫 src/main/**.{js} 的内容（不含 legacy/）
   function walk(dir) {
     const out = [];
@@ -1217,7 +1218,7 @@ test('Round 15 P2 · 全 src/main 扫描"前 5 阶段 / 上游 5 个 artifact"�
     `仍有 ${hits.length} 处文件残留"前 5 阶段 / 上游 5 个 artifact"老说法：${hits.join(', ')}`);
 });
 
-test('report.service prompt · 从"上游 5 个 artifact"升级到"上游阶段产物 hint"（8 阶段对齐）', () => {
+await test('report.service prompt · 从"上游 5 个 artifact"升级到"上游阶段产物 hint"（8 阶段对齐）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'services', 'report.service.js'), 'utf8');
   assert(!/基于上游 5 个 artifact/.test(src),
     'report.service prompt 仍是老版"上游 5 个 artifact"（Codex Round 13 P2）');
@@ -1234,7 +1235,7 @@ test('report.service prompt · 从"上游 5 个 artifact"升级到"上游阶段�
 console.log('\n【22】Round 18 治理收口·v4.3.3 测试报告 4 项修复');
 
 // ── 修复 A · web-extractor 环境守卫 ──
-test('Round 18 A · web-extractor 第 3 层加 BrowserWindow 环境守卫（非 Electron 平静降级）', () => {
+await test('Round 18 A · web-extractor 第 3 层加 BrowserWindow 环境守卫（非 Electron 平静降级）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'services', 'web-extractor.service.js'), 'utf8');
   assert(/typeof\s+BrowserWindow\s*!==\s*['"]function['"]/.test(src),
     'web-extractor 第 3 层未加 BrowserWindow 环境守卫');
@@ -1242,7 +1243,7 @@ test('Round 18 A · web-extractor 第 3 层加 BrowserWindow 环境守卫（非 
     'web-extractor 缺 errorKind=browserwindow-unavailable 标记（caller 据此识别"环境不支持"而不是网络/页面问题）');
 });
 
-test('Round 18 A · web-extractor httpGet 也加 net 环境守卫', () => {
+await test('Round 18 A · web-extractor httpGet 也加 net 环境守卫', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'services', 'web-extractor.service.js'), 'utf8');
   // net.request 之前必须有 !net 或 typeof net.request 检查
   assert(/!net\s*\|\|\s*typeof\s+net\.request\s*!==\s*['"]function['"]|electron-net-unavailable/.test(src),
@@ -1250,13 +1251,13 @@ test('Round 18 A · web-extractor httpGet 也加 net 环境守卫', () => {
 });
 
 // ── 修复 B · micro-video-word + IPC + UI 按钮 ──
-test('Round 18 B · 新增 exportMicroVideoWord 导出函数', () => {
+await test('Round 18 B · 新增 exportMicroVideoWord 导出函数', () => {
   const m = require(path.resolve(__dirname, '..', 'src', 'main', 'export', 'micro-video-word.js'));
   assert(typeof m.exportMicroVideoWord === 'function', '缺 exportMicroVideoWord 导出函数');
   assert(typeof m.assertVideoSchema === 'function', '缺 assertVideoSchema schema 守卫');
 });
 
-test('Round 18 B · IPC v2:exportMicroVideoWord 已注册', () => {
+await test('Round 18 B · IPC v2:exportMicroVideoWord 已注册', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'micro-video.handlers.js'), 'utf8');
   assert(/ipcMain\.handle\(['"]v2:exportMicroVideoWord['"]/.test(src),
     'micro-video.handlers 未注册 v2:exportMicroVideoWord');
@@ -1264,20 +1265,20 @@ test('Round 18 B · IPC v2:exportMicroVideoWord 已注册', () => {
   assert(/exportMicroVideoWord\(/.test(src), 'handler 未调 exportMicroVideoWord 渲染器');
 });
 
-test('Round 18 B · preload 暴露 exportMicroVideoWordV2', () => {
+await test('Round 18 B · preload 暴露 exportMicroVideoWordV2', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'preload', 'index.js'), 'utf8');
   assert(/exportMicroVideoWordV2:\s*\(payload\)\s*=>\s*ipcRenderer\.invoke\(['"]v2:exportMicroVideoWord['"]/.test(src),
     'preload 未暴露 exportMicroVideoWordV2');
 });
 
-test('Round 18 B（F19⑥ 改判 2026-08-26 老师拍板）· 单节导出 Word 已撤、批量导出保留', () => {
+await test('Round 18 B（F19⑥ 改判 2026-08-26 老师拍板）· 单节导出 Word 已撤、批量导出保留', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'MicroVideoStage.jsx'), 'utf8');
   // 老师拍板：微课交付物是提示词+脚本，单节 Word 按钮撤掉；归档走批量「全部导出」
   assert(!/exportMicroVideoWordV2/.test(src), 'F19⑥：单节导出按钮应已撤（不再调 exportMicroVideoWordV2）');
   assert(/batchExportStageV2/.test(src) && /全部导出 Word/.test(src), '批量「全部导出 Word」必须保留（课程库归档）');
 });
 
-test('Round 18 B · exportMicroVideoWord 缺 narrationScript 抛错（schema 守卫行为）', () => {
+await test('Round 18 B · exportMicroVideoWord 缺 narrationScript 抛错（schema 守卫行为）', () => {
   const { assertVideoSchema } = require(path.resolve(__dirname, '..', 'src', 'main', 'export', 'micro-video-word.js'));
   let threw = false;
   try { assertVideoSchema({ storyboard: [], jimengPrompts: [] }); }
@@ -1286,7 +1287,7 @@ test('Round 18 B · exportMicroVideoWord 缺 narrationScript 抛错（schema 守
 });
 
 // ── 修复 C · 3 个 export 入口 schema 守卫 ──
-test('Round 18 C · exportScheduleWord 检测老字段名 rows + lessonNumber 抛错', () => {
+await test('Round 18 C · exportScheduleWord 检测老字段名 rows + lessonNumber 抛错', () => {
   const { assertScheduleSchema } = require(path.resolve(__dirname, '..', 'src', 'main', 'export', 'schedule-word.js'));
   let threw = false;
   try { assertScheduleSchema({ rows: [{ lessonNumber: 1, theoryHours: 2, homeworkCount: 1 }] }); }
@@ -1294,13 +1295,13 @@ test('Round 18 C · exportScheduleWord 检测老字段名 rows + lessonNumber �
   assert(threw, 'assertScheduleSchema 应在检测到老字段名时抛错（防 Bug #1 静默失败）');
 });
 
-test('Round 18 C · exportScheduleWord 正确字段名通过（schedule.schedule + session/hours/homework）', () => {
+await test('Round 18 C · exportScheduleWord 正确字段名通过（schedule.schedule + session/hours/homework）', () => {
   const { assertScheduleSchema } = require(path.resolve(__dirname, '..', 'src', 'main', 'export', 'schedule-word.js'));
   assertScheduleSchema({ schedule: [{ week: 1, session: 1, content: 'x', hours: 2, homework: 0 }] });
   // 不抛错即通过
 });
 
-test('Round 18 C · exportReportWord 检测老字段名 lessonOverview/objectivesAchievement 抛错', () => {
+await test('Round 18 C · exportReportWord 检测老字段名 lessonOverview/objectivesAchievement 抛错', () => {
   const { assertReportSchema } = require(path.resolve(__dirname, '..', 'src', 'main', 'export', 'report-export.js'));
   let threw = false;
   try { assertReportSchema({ lessonOverview: 'x', objectivesAchievement: 'y', teachingHighlights: 'z' }); }
@@ -1308,13 +1309,13 @@ test('Round 18 C · exportReportWord 检测老字段名 lessonOverview/objective
   assert(threw, 'assertReportSchema 应在检测到老字段名时抛错（防交付问题 #5）');
 });
 
-test('Round 18 C · exportReportWord 正确 schema 通过（含 implementationOutcomes）', () => {
+await test('Round 18 C · exportReportWord 正确 schema 通过（含 implementationOutcomes）', () => {
   const { assertReportSchema } = require(path.resolve(__dirname, '..', 'src', 'main', 'export', 'report-export.js'));
   assertReportSchema({ implementationOutcomes: { studentEngagement: { achieved: 'x' } } });
 });
 
 // ── 修复 D · PPT Vision 一致性审核可观测 ──
-test('Round 18 D · ppt-images-pipeline 一致性审核未跑时 consistencyEnabled=false（不再默默假装 score=8）', () => {
+await test('Round 18 D · ppt-images-pipeline 一致性审核未跑时 consistencyEnabled=false（不再默默假装 score=8）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'services', 'ppt-images-pipeline.service.js'), 'utf8');
   // 旧实现：return { consistencyScore: 8, ..., skipped: true } 静默假装
   // 新实现：consistencyScore: null + consistencyEnabled: false + skipReason
@@ -1326,7 +1327,7 @@ test('Round 18 D · ppt-images-pipeline 一致性审核未跑时 consistencyEnab
     'pipeline 缺 skipReason 标记（caller/UI 无法区分"跳过原因"）');
 });
 
-test('Round 18 D · pipeline 主返回值暴露 consistencyEnabled / consistencySkipped / consistencySkipReason', () => {
+await test('Round 18 D · pipeline 主返回值暴露 consistencyEnabled / consistencySkipped / consistencySkipReason', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'services', 'ppt-images-pipeline.service.js'), 'utf8');
   ['consistencyEnabled', 'consistencySkipped', 'consistencySkipReason'].forEach((k) => {
     assert(src.includes(k), `pipeline 主返回值未暴露 ${k}`);
@@ -1336,7 +1337,7 @@ test('Round 18 D · pipeline 主返回值暴露 consistencyEnabled / consistency
 // ── 【23】Round 19 治理收口·report normalize 保留 5 段法完整字段 + micro-video 字段对齐（codex 反馈） ──
 console.log('\n【23】Round 19 治理收口·report 5 段法完整字段 + micro-video 字段对齐');
 
-test('Round 19 · report.service normalize 保留 5 段法 duration/teacherActions/studentActions', () => {
+await test('Round 19 · report.service normalize 保留 5 段法 duration/teacherActions/studentActions', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'services', 'report.service.js'), 'utf8');
   // 之前 inClassPhases map 只输出 {phase, highlight}，现在必须含完整字段
   assert(/inClassPhases\s*=\s*REQUIRED_PHASES\.map[\s\S]{0,400}teacherActions:[\s\S]{0,100}studentActions:[\s\S]{0,100}duration:/.test(src)
@@ -1344,7 +1345,7 @@ test('Round 19 · report.service normalize 保留 5 段法 duration/teacherActio
     'report.service normalizeReport 5 段法仍只保留 highlight·未保留 teacherActions/studentActions/duration');
 });
 
-test('Round 19 · report-export.js 渲染 5 段法 teacherActions / studentActions', () => {
+await test('Round 19 · report-export.js 渲染 5 段法 teacherActions / studentActions', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'export', 'report-export.js'), 'utf8');
   assert(/教师活动：\$\{ph\.teacherActions\}|ph\.teacherActions/.test(src),
     'exportReportWord 课中流程未渲染 teacherActions');
@@ -1352,25 +1353,25 @@ test('Round 19 · report-export.js 渲染 5 段法 teacherActions / studentActio
     'exportReportWord 课中流程未渲染 studentActions');
 });
 
-test('Round 19 · micro-video-word.js 受众读 targetAudience（不再 fallback 默认值）', () => {
+await test('Round 19 · micro-video-word.js 受众读 targetAudience（不再 fallback 默认值）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'export', 'micro-video-word.js'), 'utf8');
   assert(/microVideo\.targetAudience\s*\|\|/.test(src),
     'micro-video 受众未优先读 targetAudience（codex 反馈点 1）');
 });
 
-test('Round 19 · micro-video-word.js 剪辑节奏读 eg.rhythm（不再 eg.pace）', () => {
+await test('Round 19 · micro-video-word.js 剪辑节奏读 eg.rhythm（不再 eg.pace）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'export', 'micro-video-word.js'), 'utf8');
   assert(/eg\.rhythm\s*\|\|\s*eg\.pace/.test(src),
     'micro-video 节奏未优先读 rhythm（codex 反馈点 2）');
 });
 
-test('Round 19 · micro-video-word.js 平台读 eg.platforms（不再 eg.tools）', () => {
+await test('Round 19 · micro-video-word.js 平台读 eg.platforms（不再 eg.tools）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'export', 'micro-video-word.js'), 'utf8');
   assert(/eg\.platforms/.test(src),
     'micro-video 投放平台未读 platforms');
 });
 
-test('Round 19 · verify:gate 串入 verify-export-content-v8（导出物级测试已接门禁）', () => {
+await test('Round 19 · verify:gate 串入 verify-export-content-v8（导出物级测试已接门禁）', () => {
   const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'package.json'), 'utf8'));
   assert(/verify-export-content-v8/.test(pkg.scripts['verify:gate']),
     'package.json verify:gate 未串入 verify-export-content-v8');
@@ -1380,12 +1381,12 @@ test('Round 19 · verify:gate 串入 verify-export-content-v8（导出物级测�
 // ── 【24】v4.3.3 老师反馈·Bug1 在线测验找 PPT 鲁棒回退（节次匹配）─────────────
 console.log('\n【24】v4.3.3 老师反馈·Bug1 测验找 PPT 节次匹配回退');
 
-test('Bug1 · quiz.handlers 导出 pickLatestByLesson 供行为验证', () => {
+await test('Bug1 · quiz.handlers 导出 pickLatestByLesson 供行为验证', () => {
   const m = require(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'quiz.handlers.js'));
   assert(typeof m.pickLatestByLesson === 'function', 'quiz.handlers 未导出 pickLatestByLesson');
 });
 
-test('Bug1 · 精确匹配节次优先', () => {
+await test('Bug1 · 精确匹配节次优先', () => {
   const m = require(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'quiz.handlers.js'));
   const items = [
     { id: 1, type: 'ppt_outline', stage: 'ppt', metadata: { lessonNumber: 2 }, createdAt: '2026-05-01' },
@@ -1395,7 +1396,7 @@ test('Bug1 · 精确匹配节次优先', () => {
   assert(m.pickLatestByLesson(items, 'ppt_outline', 'ppt', 5)?.id === 2, '第5节应精确匹配 id=2');
 });
 
-test('Bug1 · 无节次标注时回退最新（单节/老数据场景，根治"尚无PPT"误报）', () => {
+await test('Bug1 · 无节次标注时回退最新（单节/老数据场景，根治"尚无PPT"误报）', () => {
   const m = require(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'quiz.handlers.js'));
   const noLabel = [
     { id: 3, type: 'ppt_outline', stage: 'ppt', metadata: {}, createdAt: '2026-05-03' },
@@ -1406,7 +1407,7 @@ test('Bug1 · 无节次标注时回退最新（单节/老数据场景，根治"�
     '无节次标注应回退最新 id=4（不再误报"尚无 PPT"）');
 });
 
-test('Bug1 · 有节次标注但选错节 → 返回 null（让 caller 友好报错）', () => {
+await test('Bug1 · 有节次标注但选错节 → 返回 null（让 caller 友好报错）', () => {
   const m = require(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'quiz.handlers.js'));
   const labeled = [
     { id: 5, type: 'ppt_outline', stage: 'ppt', metadata: { lessonNumber: 2 }, createdAt: '2026-05-01' },
@@ -1415,12 +1416,12 @@ test('Bug1 · 有节次标注但选错节 → 返回 null（让 caller 友好报
     '有节次标注但选错节应返回 null');
 });
 
-test('Bug1 · 一个 PPT 都没有 → 返回 null', () => {
+await test('Bug1 · 一个 PPT 都没有 → 返回 null', () => {
   const m = require(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'quiz.handlers.js'));
   assert(m.pickLatestByLesson([], 'ppt_outline', 'ppt', 1) === null, '空数组应返回 null');
 });
 
-test('Bug1 · quiz.handlers 报错提示区分"完全没PPT"和"选错节"', () => {
+await test('Bug1 · quiz.handlers 报错提示区分"完全没PPT"和"选错节"', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'quiz.handlers.js'), 'utf8');
   assert(/尚未生成任何 PPT/.test(src), '缺"完全没 PPT"的友好提示');
   assert(/选对了节次|为第.*节生成 PPT/.test(src), '缺"选错节/该节未生成"的友好提示');
@@ -1429,7 +1430,7 @@ test('Bug1 · quiz.handlers 报错提示区分"完全没PPT"和"选错节"', () 
 // ── 【25】v4.3.3 老师反馈·Bug2 微课确认不解锁报告（UI 提示修正）─────────────
 console.log('\n【25】v4.3.3 老师反馈·Bug2 报告解锁缺失项提示 + 微课确认提示修正');
 
-test('Bug2 · resolveStageState 对 report locked 显示缺失确认项（不再笼统"等待上一步"）', () => {
+await test('Bug2 · resolveStageState 对 report locked 显示缺失确认项（不再笼统"等待上一步"）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'V2App.jsx'), 'utf8');
   // report locked 分支必须计算 missing 上游并显示"还需确认："
   assert(/stage\s*===\s*['"]report['"]/.test(src), 'resolveStageState 未对 report 单独处理 locked');
@@ -1438,7 +1439,7 @@ test('Bug2 · resolveStageState 对 report locked 显示缺失确认项（不再
   assert(/upstreamOrder|upstreamTitle/.test(src), 'report locked 缺上游阶段缺失计算');
 });
 
-test('Bug2 · 微课确认提示不再无条件说"已解锁"', () => {
+await test('Bug2 · 微课确认提示不再无条件说"已解锁"', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'V2App.jsx'), 'utf8');
   // 旧的无条件 "微课视频方案已确认，实施报告阶段已解锁。" 不能再单独出现（应改为条件式）
   // 现在应按 reportUnlocked 条件分支给提示
@@ -1450,7 +1451,7 @@ test('Bug2 · 微课确认提示不再无条件说"已解锁"', () => {
 // ── 【26】v4.3.3 老师反馈·功能3 进度表整行可编辑 ────────────────────────────
 console.log('\n【26】v4.3.3 老师反馈·功能3 进度表整行可编辑');
 
-test('功能3 · ScheduleStage 进度表 6 列全部接 onRowEdit（不再只 method）', () => {
+await test('功能3 · ScheduleStage 进度表 6 列全部接 onRowEdit（不再只 method）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'ScheduleStage.jsx'), 'utf8');
   ['week', 'session', 'chapter', 'content', 'hours', 'homework'].forEach((field) => {
     assert(new RegExp(`onRowEdit\\(i,\\s*['"]${field}['"]`).test(src),
@@ -1458,14 +1459,14 @@ test('功能3 · ScheduleStage 进度表 6 列全部接 onRowEdit（不再只 me
   });
 });
 
-test('功能3 · 数字列编辑做 Number 转换（学时守恒不被字符串污染）', () => {
+await test('功能3 · 数字列编辑做 Number 转换（学时守恒不被字符串污染）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'ScheduleStage.jsx'), 'utf8');
   // week/session/hours/homework 数字列应在 onChange 里 Number(...) 转换
   assert(/onRowEdit\(i,\s*['"]hours['"][^)]*Number\(/.test(src),
     'hours 列未做 Number 转换（会导致学时守恒计算被字符串污染）');
 });
 
-test('功能3 · 表格标题提示不再误导"只能 JSON 编辑"', () => {
+await test('功能3 · 表格标题提示不再误导"只能 JSON 编辑"', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'ScheduleStage.jsx'), 'utf8');
   assert(/可直接在表格内编辑各列/.test(src), '进度表标题未更新为"可直接在表格内编辑"');
   assert(!/点表格内单元格可在 JSON 模式下编辑/.test(src), '仍残留"只能 JSON 模式编辑"老提示');
@@ -1474,7 +1475,7 @@ test('功能3 · 表格标题提示不再误导"只能 JSON 编辑"', () => {
 // ── 【27】v4.3.3 老师反馈·功能4 阶段卡卡通老师助手（刘/吕/周）─────────────
 console.log('\n【27】v4.3.3 老师反馈·功能4 阶段卡卡通老师助手');
 
-test('功能4 · StageAssistant 组件存在 + 3 张头像就位', () => {
+await test('功能4 · StageAssistant 组件存在 + 3 张头像就位', () => {
   const comp = path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'StageAssistant.jsx');
   assert(fs.existsSync(comp), 'StageAssistant.jsx 不存在');
   ['liu', 'lyu', 'zhou'].forEach((k) => {
@@ -1483,7 +1484,7 @@ test('功能4 · StageAssistant 组件存在 + 3 张头像就位', () => {
   });
 });
 
-test('功能4 · 三角色映射（会议 2026-05-31 调整：1→刘 / 2·3·4→小周 / 5·6·7→吕 / 8→刘）', () => {
+await test('功能4 · 三角色映射（会议 2026-05-31 调整：1→刘 / 2·3·4→小周 / 5·6·7→吕 / 8→刘）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'StageAssistant.jsx'), 'utf8');
   // 进度表 → 刘老师；教学设计/课件/讲稿 → 小周老师（暂用 zhouAvatar 占位）
   assert(/schedule:[\s\S]{0,80}liuAvatar/.test(src), 'schedule 未映射到刘老师');
@@ -1496,7 +1497,7 @@ test('功能4 · 三角色映射（会议 2026-05-31 调整：1→刘 / 2·3·4�
   assert(/report:[\s\S]{0,80}liuAvatar/.test(src), 'report 未映射到刘老师');
 });
 
-test('功能4 · 环节头挂头像按钮 + 弹 StageAssistant（v4.8 起头像在 StageHeader，不在九宫格）', () => {
+await test('功能4 · 环节头挂头像按钮 + 弹 StageAssistant（v4.8 起头像在 StageHeader，不在九宫格）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'V2App.jsx'), 'utf8');
   const head = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'shell', 'StageHeader.jsx'), 'utf8');
   // v4.8 三栏归位（F101）：九宫格退役，头像搬到环节头 StageHeader；点击回调仍是 V2App 的 setAssistantStage
@@ -1510,7 +1511,7 @@ test('功能4 · 环节头挂头像按钮 + 弹 StageAssistant（v4.8 起头像�
 // ── 【28】v4.3.3 老师反馈·功能5 讲稿朗读（周老师 + 语速）─────────────────────
 console.log('\n【28】v4.3.3 老师反馈·功能5 讲稿朗读');
 
-test('功能5 · LectureReader 组件存在 + 从 .mjs 工具引入分段算法（Codex R2 重构）', () => {
+await test('功能5 · LectureReader 组件存在 + 从 .mjs 工具引入分段算法（Codex R2 重构）', () => {
   const comp = path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'LectureReader.jsx');
   assert(fs.existsSync(comp), 'LectureReader.jsx 不存在');
   const src = fs.readFileSync(comp, 'utf8');
@@ -1520,7 +1521,7 @@ test('功能5 · LectureReader 组件存在 + 从 .mjs 工具引入分段算法�
   assert(/from '\.\/lecture-speech-utils\.mjs'/.test(src), 'LectureReader 未从 .mjs 工具引入');
 });
 
-test('功能5 · lecture-speech-utils.mjs 导出 cleanScriptForSpeech / splitScriptIntoChunks', () => {
+await test('功能5 · lecture-speech-utils.mjs 导出 cleanScriptForSpeech / splitScriptIntoChunks', () => {
   // 真实行为测试在 verify-export-content-v8.js（async await import）；这里查 .mjs 导出存在
   const util = path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'lecture-speech-utils.mjs');
   assert(fs.existsSync(util), 'lecture-speech-utils.mjs 不存在');
@@ -1530,7 +1531,7 @@ test('功能5 · lecture-speech-utils.mjs 导出 cleanScriptForSpeech / splitScr
   assert(/export function hardSplit/.test(src), '.mjs 未导出 hardSplit（超长句硬切）');
 });
 
-test('功能5 · LectureStage 加"周老师朗读"按钮 + 渲染 LectureReader', () => {
+await test('功能5 · LectureStage 加"周老师朗读"按钮 + 渲染 LectureReader', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'LectureStage.jsx'), 'utf8');
   assert(/周老师朗读/.test(src), 'LectureStage 缺"周老师朗读"按钮');
   assert(/setReaderOpen\(true\)/.test(src), '朗读按钮未触发 setReaderOpen');
@@ -1541,7 +1542,7 @@ test('功能5 · LectureStage 加"周老师朗读"按钮 + 渲染 LectureReader'
     '朗读按钮未限定 finalScript 存在时显示');
 });
 
-test('功能5+ · confirmed 节次经只读 modal 即可朗读（不必解锁破坏确认）2026-05-30', () => {
+await test('功能5+ · confirmed 节次经只读 modal 即可朗读（不必解锁破坏确认）2026-05-30', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'LectureStage.jsx'), 'utf8');
   // 朗读源改为 readerScript（可来自表单，也可来自 viewModal.content）
   assert(/script=\{readerScript\}/.test(src), 'LectureReader 未改用 readerScript（无法朗读只读 modal 内容）');
@@ -1551,7 +1552,7 @@ test('功能5+ · confirmed 节次经只读 modal 即可朗读（不必解锁破
     '编辑区朗读未把 finalScript 传给 readerScript');
 });
 
-test('功能5 · 语速默认档参考周老师真人录音（0.9× 标准档）', () => {
+await test('功能5 · 语速默认档参考周老师真人录音（0.9× 标准档）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'LectureReader.jsx'), 'utf8');
   assert(/标准·周老师/.test(src), '缺"标准·周老师"语速档');
   assert(/useState\(0\.9\)/.test(src), '默认语速未设为 0.9×（周老师参考档）');
@@ -1560,14 +1561,14 @@ test('功能5 · 语速默认档参考周老师真人录音（0.9× 标准档）
 // ── 【29】Codex 审计第1轮·Bug1 真根因：metadata 持久化 + 统一节次解析 ──────────
 console.log('\n【29】Codex 审计第1轮·Bug1 真根因（metadata 持久化 + 统一节次解析）');
 
-test('CodexR1 · createArtifact 现在保存 metadata 字段（Bug1 真根因）', () => {
+await test('CodexR1 · createArtifact 现在保存 metadata 字段（Bug1 真根因）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'database', 'db-simple.js'), 'utf8');
   // createArtifact item 必须含 metadata 字段
   assert(/metadata:\s*\(artifactData\.metadata/.test(src),
     'createArtifact 仍未保存 metadata（Bug1 真根因未修）');
 });
 
-test('CodexR1 · artifact-lesson.js 统一多来源节次解析', () => {
+await test('CodexR1 · artifact-lesson.js 统一多来源节次解析', () => {
   const m = require(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'artifact-lesson.js'));
   assert(typeof m.getArtifactLessonNumber === 'function', '缺 getArtifactLessonNumber');
   assert(typeof m.pickLatestArtifactByLesson === 'function', '缺 pickLatestArtifactByLesson');
@@ -1579,7 +1580,7 @@ test('CodexR1 · artifact-lesson.js 统一多来源节次解析', () => {
   assert(m.getArtifactLessonNumber({}) === null, '无节次应返回 null');
 });
 
-test('CodexR1 · 真实失败用例：无 metadata 但 content.lessonContext 有节次，选第1节不串到第2节', () => {
+await test('CodexR1 · 真实失败用例：无 metadata 但 content.lessonContext 有节次，选第1节不串到第2节', () => {
   const m = require(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'artifact-lesson.js'));
   const items = [
     { id: 1, type: 'ppt_outline', stage: 'ppt', content: { lessonContext: { lessonNumber: 1 } }, createdAt: '2026-05-01' },
@@ -1591,7 +1592,7 @@ test('CodexR1 · 真实失败用例：无 metadata 但 content.lessonContext 有
   assert(m.pickLatestArtifactByLesson(items, 'ppt_outline', 'ppt', 9) === null, '选不存在的节应 null');
 });
 
-test('CodexR1 · quiz + homework handlers 都接入统一节次解析', () => {
+await test('CodexR1 · quiz + homework handlers 都接入统一节次解析', () => {
   const q = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'quiz.handlers.js'), 'utf8');
   const h = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'homework.handlers.js'), 'utf8');
   assert(/require\(['"]\.\.\/\.\.\/v2\/artifact-lesson['"]\)/.test(q), 'quiz.handlers 未引入 artifact-lesson');
@@ -1600,7 +1601,7 @@ test('CodexR1 · quiz + homework handlers 都接入统一节次解析', () => {
     'quiz/homework 未用 pickLatestArtifactByLesson');
 });
 
-test('CodexR1 · report 按节过滤（单节防串课，问题5）', () => {
+await test('CodexR1 · report 按节过滤（单节防串课，问题5）', async () => {
   const m = require(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'report-upstream.helper.js'));
   // 构造：第1节和第2节各有 confirmed 的 ppt
   const arts = [
@@ -1609,20 +1610,20 @@ test('CodexR1 · report 按节过滤（单节防串课，问题5）', () => {
   ];
   const db = { listArtifacts: () => arts };
   // 单节模式：第1节报告只拿第1节 ppt（不拿最新的第2节）
-  const single = m.collectReportUpstream(db, 1, { lessonNumber: 1 });
+  const single = await m.collectReportUpstream(db, 1, { lessonNumber: 1 });
   assert(single.map.ppt === 11, `单节报告应拿第1节 ppt id=11，实际 ${single.map.ppt}`);
   // 整门课模式（不传 lessonNumber）：取最新
-  const whole = m.collectReportUpstream(db, 1);
+  const whole = await m.collectReportUpstream(db, 1);
   assert(whole.map.ppt === 12, `整门课报告应取最新 ppt id=12，实际 ${whole.map.ppt}`);
 });
 
-test('CodexR1 · report.handlers 透传 payload.lessonNumber', () => {
+await test('CodexR1 · report.handlers 透传 payload.lessonNumber', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'report.handlers.js'), 'utf8');
   assert(/collectReportUpstream\(db,\s*notebookId,\s*\{\s*lessonNumber/.test(src),
     'report.handlers 未把 lessonNumber 传给 collectReportUpstream');
 });
 
-test('CodexR1 · migration 005 回填 metadata.lessonNumber 存在', () => {
+await test('CodexR1 · migration 005 回填 metadata.lessonNumber 存在', () => {
   const p = path.resolve(__dirname, '..', 'src', 'main', 'migrations', '005-backfill-metadata-lessonnumber.js');
   assert(fs.existsSync(p), 'migration 005 不存在');
   const mod = require(p);
@@ -1639,7 +1640,7 @@ test('CodexR1 · migration 005 回填 metadata.lessonNumber 存在', () => {
 // ── 【30】Codex 审计第1轮·C 讲稿分段朗读 + 可见合规提醒 ──────────────────────
 console.log('\n【30】Codex 审计第1轮·LectureReader 分段朗读 + 可见合规提醒');
 
-test('CodexR1-C · LectureReader 分段队列朗读（splitScriptIntoChunks + voiceschanged）', () => {
+await test('CodexR1-C · LectureReader 分段队列朗读（splitScriptIntoChunks + voiceschanged）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'LectureReader.jsx'), 'utf8');
   assert(/splitScriptIntoChunks/.test(src), '未实现 splitScriptIntoChunks 分段');
   assert(/voiceschanged/.test(src), '未监听 voiceschanged（部分环境首次 getVoices 为空）');
@@ -1648,7 +1649,7 @@ test('CodexR1-C · LectureReader 分段队列朗读（splitScriptIntoChunks + vo
   assert(/onend\s*=\s*\(\)\s*=>\s*\{[^}]*speakChunk\(idx \+ 1/.test(src), 'onend 未链式播下一段');
 });
 
-test('CodexR1-C · 合规提醒保留在代码（UI 已按老师要求精简 2026-05-30）', () => {
+await test('CodexR1-C · 合规提醒保留在代码（UI 已按老师要求精简 2026-05-30）', () => {
   // 老师要求"其他内容解释全部去掉"，移除了弹窗内可见合规块；
   // 合规意识仍保留在文件头注释，防误用于参赛视频配音（指南"原则上不能使用软件生成逐字稿配音"）。
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'LectureReader.jsx'), 'utf8');
@@ -1658,7 +1659,7 @@ test('CodexR1-C · 合规提醒保留在代码（UI 已按老师要求精简 202
 // ── 【31】Codex 审计第2轮·讲稿朗读鲁棒性收口 ────────────────────────────────
 console.log('\n【31】Codex 审计第2轮·讲稿朗读鲁棒性（硬切 + onerror 显式 + script 停止）');
 
-test('CodexR2 · onerror 不再静默跳过（区分 interrupted + 显式 setError）', () => {
+await test('CodexR2 · onerror 不再静默跳过（区分 interrupted + 显式 setError）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'LectureReader.jsx'), 'utf8');
   // onerror 必须区分 interrupted/canceled（正常取消）+ 其它真错 setError
   assert(/onerror\s*=\s*\(e\)\s*=>/.test(src), 'onerror 未接收 error 事件参数');
@@ -1667,7 +1668,7 @@ test('CodexR2 · onerror 不再静默跳过（区分 interrupted + 显式 setErr
   assert(/setError\(/.test(src), 'onerror 真错时未 setError 显式提示（仍静默）');
 });
 
-test('CodexR2 · script 变化时停止朗读（防旧闭包进度/内容不一致）', () => {
+await test('CodexR2 · script 变化时停止朗读（防旧闭包进度/内容不一致）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'LectureReader.jsx'), 'utf8');
   assert(/useMemo\(\(\)\s*=>\s*splitScriptIntoChunks\(script\),\s*\[script\]\)/.test(src),
     'chunks 未用 useMemo 固定（script 变化不重算）');
@@ -1676,7 +1677,7 @@ test('CodexR2 · script 变化时停止朗读（防旧闭包进度/内容不一�
     'script 变化未停止当前朗读');
 });
 
-test('CodexR2 · 分段行为测试已接入 verify:export-content（真实 await import）', () => {
+await test('CodexR2 · 分段行为测试已接入 verify:export-content（真实 await import）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'scripts', 'verify-export-content-v8.js'), 'utf8');
   assert(/lecture-speech-utils\.mjs/.test(src), 'export-content 未引入 .mjs 做真实行为测试');
   assert(/所有 chunk 都 ≤ 180/.test(src), '缺"500字无标点≤180"行为断言');
@@ -1685,7 +1686,7 @@ test('CodexR2 · 分段行为测试已接入 verify:export-content（真实 awai
 // ── 【32】功能5+ 周老师真声（声音复刻）混合模式 ──────────────────────────────
 console.log('\n【32】功能5+ 周老师真声（声音复刻）· 凭据走配置 + IPC + 选段试听');
 
-test('VoiceClone · 客户端 selfCheck 通过（buildSynthesisBody/synthesizeVoice 导出）', () => {
+await test('VoiceClone · 客户端 selfCheck 通过（buildSynthesisBody/synthesizeVoice 导出）', () => {
   const mod = require(path.resolve(__dirname, '..', 'src', 'main', 'api', 'volc-voice-clone.js'));
   assert(typeof mod.synthesizeVoice === 'function', '缺 synthesizeVoice 导出');
   assert(typeof mod.buildSynthesisBody === 'function', '缺 buildSynthesisBody 导出');
@@ -1694,32 +1695,32 @@ test('VoiceClone · 客户端 selfCheck 通过（buildSynthesisBody/synthesizeVo
   assert(r && r.passed === r.total && r.total > 0, `selfCheck 未全过：${r && r.passed}/${r && r.total}`);
 });
 
-test('VoiceClone · 凭据走配置不硬编码（源码无明文 x-api-key / speakerId）', () => {
+await test('VoiceClone · 凭据走配置不硬编码（源码无明文 x-api-key / speakerId）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'api', 'volc-voice-clone.js'), 'utf8');
   // 不允许把真实凭据写死在源码（重蹈 Ark key 覆辙）
   assert(!/1c85da94-96d8-43e2-aedf-123bb9ad0ff9/.test(src), '源码硬编码了真实 x-api-key');
   assert(!/S_zxFSBjj42/.test(src), '源码硬编码了真实 speakerId');
 });
 
-test('VoiceClone · IPC handler v2:synthesizeLectureVoice 从配置读凭据', () => {
+await test('VoiceClone · IPC handler v2:synthesizeLectureVoice 从配置读凭据', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'system.handlers.js'), 'utf8');
   assert(/v2:synthesizeLectureVoice/.test(src), '缺 v2:synthesizeLectureVoice handler');
   assert(/voice_clone_api_key/.test(src) && /voice_clone_speaker_id/.test(src),
     'handler 未从配置读 voice_clone_api_key / voice_clone_speaker_id');
 });
 
-test('VoiceClone · preload 暴露 synthesizeLectureVoiceV2', () => {
+await test('VoiceClone · preload 暴露 synthesizeLectureVoiceV2', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'preload', 'index.js'), 'utf8');
   assert(/synthesizeLectureVoiceV2/.test(src), 'preload 未暴露 synthesizeLectureVoiceV2');
 });
 
-test('VoiceClone · API 配置面板含声音复刻两个字段', () => {
+await test('VoiceClone · API 配置面板含声音复刻两个字段', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'V2App.jsx'), 'utf8');
   assert(/voice_clone_api_key/.test(src) && /voice_clone_speaker_id/.test(src),
     'V2App 未保存/读取声音复刻凭据');
 });
 
-test('VoiceClone · LectureReader 选段试听走真声合成（混合模式）', () => {
+await test('VoiceClone · LectureReader 选段试听走真声合成（混合模式）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'LectureReader.jsx'), 'utf8');
   assert(/synthesizeLectureVoiceV2/.test(src), 'LectureReader 未调用 synthesizeLectureVoiceV2');
   assert(/playCloneVoice/.test(src), '缺 playCloneVoice 选段试听逻辑');
@@ -1728,7 +1729,7 @@ test('VoiceClone · LectureReader 选段试听走真声合成（混合模式）'
 // ── 【33】助手状态头像（按阶段老师 + 状态反馈）老师反馈 2026-05-30 ──────────
 console.log('\n【33】助手状态头像 · 阶段老师头像 + busy/done/error/idle 状态反馈');
 
-test('AssistantAvatar · 组件存在且按状态文案推断 4 态', () => {
+await test('AssistantAvatar · 组件存在且按状态文案推断 4 态', () => {
   const p = path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'AssistantStatusAvatar.jsx');
   assert(fs.existsSync(p), '缺 AssistantStatusAvatar.jsx');
   const src = fs.readFileSync(p, 'utf8');
@@ -1738,7 +1739,7 @@ test('AssistantAvatar · 组件存在且按状态文案推断 4 态', () => {
   assert(/stageAssistantAvatar/.test(src), '未复用 StageAssistant 的阶段老师头像映射');
 });
 
-test('AssistantAvatar · 8 个活跃阶段都换成头像组件（不再裸 🤖 字符串）', () => {
+await test('AssistantAvatar · 8 个活跃阶段都换成头像组件（不再裸 🤖 字符串）', () => {
   const dir = path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2');
   const stages = {
     'ScheduleStage.jsx': 'schedule', 'DesignStage.jsx': 'design', 'PptStage.jsx': 'ppt',
@@ -1757,7 +1758,7 @@ test('AssistantAvatar · 8 个活跃阶段都换成头像组件（不再裸 🤖
 // ── 【34】老师手动测试发现的 4 个 bug 修复（2026-05-30）──────────────────────
 console.log('\n【34】老师测试 4 bug 修复 · 测验/作业自动加载 + 卡片确认态 + 微课保存一致性');
 
-test('Bug1 · Quiz/Homework 进阶段自动加载已存内容（不再误显示"尚未生成"）', () => {
+await test('Bug1 · Quiz/Homework 进阶段自动加载已存内容（不再误显示"尚未生成"）', () => {
   const dir = path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2');
   const quiz = fs.readFileSync(path.resolve(dir, 'QuizStage.jsx'), 'utf8');
   const hw = fs.readFileSync(path.resolve(dir, 'HomeworkStage.jsx'), 'utf8');
@@ -1767,7 +1768,7 @@ test('Bug1 · Quiz/Homework 进阶段自动加载已存内容（不再误显示"
     'HomeworkStage 加载 effect 未自动 loadHomework 已存作业');
 });
 
-test('Bug2/Bug3 · Quiz/Homework 确认后通知父级刷新阶段卡（onStageDataChanged）', () => {
+await test('Bug2/Bug3 · Quiz/Homework 确认后通知父级刷新阶段卡（onStageDataChanged）', () => {
   const dir = path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2');
   const quiz = fs.readFileSync(path.resolve(dir, 'QuizStage.jsx'), 'utf8');
   const hw = fs.readFileSync(path.resolve(dir, 'HomeworkStage.jsx'), 'utf8');
@@ -1778,13 +1779,13 @@ test('Bug2/Bug3 · Quiz/Homework 确认后通知父级刷新阶段卡（onStageD
     'V2App 未给 Quiz/Homework 传 onStageDataChanged 刷新回调');
 });
 
-test('Bug3 · 阶段卡"已完成"按本阶段已确认产物判定（不靠下游解锁反推）', () => {
+await test('Bug3 · 阶段卡"已完成"按本阶段已确认产物判定（不靠下游解锁反推）', () => {
   const app = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'V2App.jsx'), 'utf8');
   assert(/const completed = confirmedCount > 0;/.test(app),
     'resolveStageState 仍用下游解锁反推 completed（会把未确认阶段误显示已完成）');
 });
 
-test('Bug4 · 微课保存把 confirmed 同步置回 false（消除 confirmed=true/status=draft 不一致）', () => {
+await test('Bug4 · 微课保存把 confirmed 同步置回 false（消除 confirmed=true/status=draft 不一致）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'micro-video.handlers.js'), 'utf8');
   assert(/updateArtifact\(artifactId, \{ content: microVideo, status: 'draft', confirmed: false \}\)/.test(src),
     'saveMicroVideo 编辑保存未把 confirmed 置回 false（留下不一致态）');
@@ -1793,7 +1794,7 @@ test('Bug4 · 微课保存把 confirmed 同步置回 false（消除 confirmed=tr
 // ── 【35】codex 审计修复（2026-05-30）：撤销确认一致性 + 跨笔记本清理 + 行为测试 ──
 console.log('\n【35】codex 审计修复 · 撤销确认状态一致性（真实 DB 行为）+ quiz/homework 残留');
 
-test('codex#1/#2 行为 · 撤销确认后真实 DB 清 confirmed/status/confirmedAt（报告不会误解锁）', () => {
+await test('codex#1/#2 行为 · 撤销确认后真实 DB 清 confirmed/status/confirmedAt（报告不会误解锁）', async () => {
   const os = require('os');
   const tmp = path.join(os.tmpdir(), 'yuke-db-test-' + Date.now() + '-' + Math.floor(Math.random() * 1e6));
   fs.mkdirSync(tmp, { recursive: true });
@@ -1804,11 +1805,11 @@ test('codex#1/#2 行为 · 撤销确认后真实 DB 清 confirmed/status/confirm
   const { isArtifactConfirmed } = require(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'contracts.js'));
   const db = new DatabaseManager();
   try {
-    const a = db.createArtifact({ notebookId: 999001, type: 'quiz_set', stage: 'quiz', content: { questions: [] }, status: 'draft', confirmed: false, metadata: { lessonNumber: 1 } });
-    const confirmed = db.updateArtifact(a.id, { confirmed: true, status: 'confirmed', confirmedAt: new Date().toISOString() });
+    const a = await db.createArtifact({ notebookId: 999001, type: 'quiz_set', stage: 'quiz', content: { questions: [] }, status: 'draft', confirmed: false, metadata: { lessonNumber: 1 } });
+    const confirmed = await db.updateArtifact(a.id, { confirmed: true, status: 'confirmed', confirmedAt: new Date().toISOString() });
     assert(isArtifactConfirmed(confirmed) === true, '确认后 isArtifactConfirmed 应为 true');
     // 编辑保存（=撤销确认路径，handler 现在会传 confirmed:false）
-    const saved = db.updateArtifact(a.id, { content: { questions: [1] }, status: 'draft', confirmed: false });
+    const saved = await db.updateArtifact(a.id, { content: { questions: [1] }, status: 'draft', confirmed: false });
     assert(saved.confirmed === false, 'save 后 confirmed 应为 false');
     assert(saved.status === 'draft', 'save 后 status 应为 draft');
     assert(!saved.confirmedAt, 'save 后顶层 confirmedAt 应清空');
@@ -1819,7 +1820,7 @@ test('codex#1/#2 行为 · 撤销确认后真实 DB 清 confirmed/status/confirm
   }
 });
 
-test('codex#1 · quiz/homework 保存把 confirmed 置回 false + 列表用 isArtifactConfirmed', () => {
+await test('codex#1 · quiz/homework 保存把 confirmed 置回 false + 列表用 isArtifactConfirmed', () => {
   const dir = path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2');
   const quiz = fs.readFileSync(path.resolve(dir, 'quiz.handlers.js'), 'utf8');
   const hw = fs.readFileSync(path.resolve(dir, 'homework.handlers.js'), 'utf8');
@@ -1833,7 +1834,7 @@ test('codex#1 · quiz/homework 保存把 confirmed 置回 false + 列表用 isAr
     'homeworkList 仍读裸 confirmed 字段（未用 isArtifactConfirmed）');
 });
 
-test('codex#3/#4 · Quiz/Homework 切笔记本清空旧态 + 进入与切换共用优先 confirmed 选取', () => {
+await test('codex#3/#4 · Quiz/Homework 切笔记本清空旧态 + 进入与切换共用优先 confirmed 选取', () => {
   const dir = path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2');
   const quiz = fs.readFileSync(path.resolve(dir, 'QuizStage.jsx'), 'utf8');
   const hw = fs.readFileSync(path.resolve(dir, 'HomeworkStage.jsx'), 'utf8');
@@ -1853,7 +1854,7 @@ test('codex#3/#4 · Quiz/Homework 切笔记本清空旧态 + 进入与切换共�
 // ── 【36】codex 复审收口（2026-05-30）：save 刷新/下游 dirty + 异步竞态 + 下拉一致 + DB 不变量 ──
 console.log('\n【36】codex 复审收口 · save 联动刷新/dirty + loadSeq 竞态防护 + 下拉一致 + DB 撤销不变量');
 
-test('codex复审#1 · quiz/homework 保存 markDownstreamDirty + autoSave 通知父级刷新', () => {
+await test('codex复审#1 · quiz/homework 保存 markDownstreamDirty + autoSave 通知父级刷新', () => {
   const ipc = path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2');
   const ui = path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2');
   const quizH = fs.readFileSync(path.resolve(ipc, 'quiz.handlers.js'), 'utf8');
@@ -1867,7 +1868,7 @@ test('codex复审#1 · quiz/homework 保存 markDownstreamDirty + autoSave 通�
   assert(/已自动保存（homework[\s\S]{0,300}onStageDataChanged\?\.\(\)/.test(hwU), 'HomeworkStage autoSave 未通知父级刷新');
 });
 
-test('codex复审#2/#3 · loadSeq 竞态防护 + 下拉文案用优先 confirmed', () => {
+await test('codex复审#2/#3 · loadSeq 竞态防护 + 下拉文案用优先 confirmed', () => {
   const ui = path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2');
   const quiz = fs.readFileSync(path.resolve(ui, 'QuizStage.jsx'), 'utf8');
   const hw = fs.readFileSync(path.resolve(ui, 'HomeworkStage.jsx'), 'utf8');
@@ -1882,7 +1883,7 @@ test('codex复审#2/#3 · loadSeq 竞态防护 + 下拉文案用优先 confirmed
     'HomeworkStage 下拉文案未用优先 confirmed');
 });
 
-test('codex复审#4 行为 · 撤销确认即使显式传 lifecycle 也强制清 confirmedAt（DB 不变量封死）', () => {
+await test('codex复审#4 行为 · 撤销确认即使显式传 lifecycle 也强制清 confirmedAt（DB 不变量封死）', async () => {
   const os = require('os');
   const tmp = path.join(os.tmpdir(), 'yuke-db-test2-' + Date.now() + '-' + Math.floor(Math.random() * 1e6));
   fs.mkdirSync(tmp, { recursive: true });
@@ -1892,10 +1893,10 @@ test('codex复审#4 行为 · 撤销确认即使显式传 lifecycle 也强制清
   const DatabaseManager = require(dbModPath);
   const db = new DatabaseManager();
   try {
-    const a = db.createArtifact({ notebookId: 999002, type: 'quiz_set', stage: 'quiz', content: {}, status: 'draft', confirmed: false, metadata: {} });
-    db.updateArtifact(a.id, { confirmed: true, status: 'confirmed', confirmedAt: new Date().toISOString() });
+    const a = await db.createArtifact({ notebookId: 999002, type: 'quiz_set', stage: 'quiz', content: {}, status: 'draft', confirmed: false, metadata: {} });
+    await db.updateArtifact(a.id, { confirmed: true, status: 'confirmed', confirmedAt: new Date().toISOString() });
     // 撤销确认但显式带了一个 lifecycle（不含 confirmedAt:null）→ 仍必须清空
-    const saved = db.updateArtifact(a.id, { status: 'draft', confirmed: false, lifecycle: { note: 'x' } });
+    const saved = await db.updateArtifact(a.id, { status: 'draft', confirmed: false, lifecycle: { note: 'x' } });
     assert(!(saved.lifecycle && saved.lifecycle.confirmedAt),
       '显式传 lifecycle 时撤销确认未强制清 lifecycle.confirmedAt（不变量未封死）');
     assert(saved.lifecycle && saved.lifecycle.note === 'x', '显式 lifecycle 其它字段应保留');
@@ -1907,7 +1908,7 @@ test('codex复审#4 行为 · 撤销确认即使显式传 lifecycle 也强制清
 // ── 【37】codex 第3轮复审（2026-05-30）：workflow 重算 + 详情竞态 + 重生成强制新建 ──
 console.log('\n【37】codex 第3轮复审 · 撤销确认重算解锁(真实DB) + 详情 loadSeq + 重生成强制新建');
 
-test('codex3轮#1 行为 · 撤销确认后 computeUnlockedStages 重算丢掉 report（save 调 sync 的依据）', () => {
+await test('codex3轮#1 行为 · 撤销确认后 computeUnlockedStages 重算丢掉 report（save 调 sync 的依据）', async () => {
   const os = require('os');
   const tmp = path.join(os.tmpdir(), 'yuke-db-test3-' + Date.now() + '-' + Math.floor(Math.random() * 1e6));
   fs.mkdirSync(tmp, { recursive: true });
@@ -1924,21 +1925,21 @@ test('codex3轮#1 行为 · 撤销确认后 computeUnlockedStages 重算丢掉 r
     for (const [stage, type] of reqs) {
       // 2026-08-17 本体合宪修正：lecture_final 确认态需 ≥100 字正文（INV4），fixture 数据补齐
       const content = type === 'lecture_final' ? { finalScript: '教师讲述：本节课堂示例正文。'.repeat(10) } : {};
-      const a = db.createArtifact({ notebookId: 999003, type, stage, content, status: 'confirmed', confirmed: true, metadata: { lessonNumber: 1 } });
+      const a = await db.createArtifact({ notebookId: 999003, type, stage, content, status: 'confirmed', confirmed: true, metadata: { lessonNumber: 1 } });
       ids[stage] = a.id;
     }
-    const arts1 = db.listArtifacts({ notebookId: 999003 });
+    const arts1 = await db.listArtifacts({ notebookId: 999003 });
     assert(computeUnlockedStages(arts1).includes('report'), '7 阶段全确认后 report 应解锁');
     // 撤销 quiz（=保存草稿路径），重算后 report 必须不再解锁
-    db.updateArtifact(ids.quiz, { status: 'draft', confirmed: false });
-    const arts2 = db.listArtifacts({ notebookId: 999003 });
+    await db.updateArtifact(ids.quiz, { status: 'draft', confirmed: false });
+    const arts2 = await db.listArtifacts({ notebookId: 999003 });
     assert(!computeUnlockedStages(arts2).includes('report'), '撤销 quiz 后 report 不应再解锁（save 必须触发重算）');
   } finally {
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) {}
   }
 });
 
-test('codex3轮#1 · quiz/homework 保存后调 syncWorkflowStageAvailability 重算解锁', () => {
+await test('codex3轮#1 · quiz/homework 保存后调 syncWorkflowStageAvailability 重算解锁', () => {
   const ipc = path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2');
   const quizH = fs.readFileSync(path.resolve(ipc, 'quiz.handlers.js'), 'utf8');
   const hwH = fs.readFileSync(path.resolve(ipc, 'homework.handlers.js'), 'utf8');
@@ -1948,7 +1949,7 @@ test('codex3轮#1 · quiz/homework 保存后调 syncWorkflowStageAvailability �
     'homeworkSave 未在保存后调 syncWorkflowStageAvailability 重算');
 });
 
-test('codex3轮#2/#3 · 详情加载 loadSeq 守卫 + 重新生成强制新建（autoSave idArg）', () => {
+await test('codex3轮#2/#3 · 详情加载 loadSeq 守卫 + 重新生成强制新建（autoSave idArg）', () => {
   const ui = path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2');
   const quiz = fs.readFileSync(path.resolve(ui, 'QuizStage.jsx'), 'utf8');
   const hw = fs.readFileSync(path.resolve(ui, 'HomeworkStage.jsx'), 'utf8');
@@ -1967,7 +1968,7 @@ test('codex3轮#2/#3 · 详情加载 loadSeq 守卫 + 重新生成强制新建�
 // ── 【38】codex 第4轮复审（2026-05-30）：同笔记本切课竞态 + 真 IPC handler 行为测试 ──
 console.log('\n【38】codex 第4轮复审 · 详情 seq 自增（同笔记本切课）+ v2:quizSave 真 handler 行为');
 
-test('codex4轮#1 · loadQuiz/loadHomework 详情 seq 自增（同笔记本切课也防乱序覆盖）', () => {
+await test('codex4轮#1 · loadQuiz/loadHomework 详情 seq 自增（同笔记本切课也防乱序覆盖）', () => {
   const ui = path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2');
   const quiz = fs.readFileSync(path.resolve(ui, 'QuizStage.jsx'), 'utf8');
   const hw = fs.readFileSync(path.resolve(ui, 'HomeworkStage.jsx'), 'utf8');
@@ -1977,7 +1978,7 @@ test('codex4轮#1 · loadQuiz/loadHomework 详情 seq 自增（同笔记本切�
     'loadHomework 详情 seq 未自增');
 });
 
-test('codex4轮#2 行为 · v2:quizSave 撤销确认后持久化 workflow 真的移除 report', () => {
+await test('codex4轮#2 行为 · v2:quizSave 撤销确认后持久化 workflow 真的移除 report', async () => {
   const os = require('os');
   const tmp = path.join(os.tmpdir(), 'yuke-db-test4-' + Date.now() + '-' + Math.floor(Math.random() * 1e6));
   fs.mkdirSync(tmp, { recursive: true });
@@ -1996,17 +1997,17 @@ test('codex4轮#2 行为 · v2:quizSave 撤销确认后持久化 workflow 真的
     for (const [stage, type] of reqs) {
       // 本体合宪：lecture_final 确认态需 ≥100 字正文（INV4）
       const content = type === 'lecture_final' ? { finalScript: '教师讲述：本节课堂示例正文。'.repeat(10) } : { questions: [] };
-      const a = db.createArtifact({ notebookId: NB, type, stage, content, status: 'confirmed', confirmed: true, metadata: { lessonNumber: 1 } });
+      const a = await db.createArtifact({ notebookId: NB, type, stage, content, status: 'confirmed', confirmed: true, metadata: { lessonNumber: 1 } });
       if (stage === 'quiz') quizArtId = a.id;
     }
     // 持久化 workflow（含 report 已解锁）——模拟之前已解锁的状态
-    db.upsertWorkflowState(NB, { currentStage: 'report', unlockedStages: ['schedule', 'design', 'ppt', 'lecture', 'quiz', 'homework', 'video', 'report'] });
-    assert((db.getWorkflowState(NB).unlockedStages || []).includes('report'), '前置：workflow 应含 report');
+    await db.upsertWorkflowState(NB, { currentStage: 'report', unlockedStages: ['schedule', 'design', 'ppt', 'lecture', 'quiz', 'homework', 'video', 'report'] });
+    assert(((await db.getWorkflowState(NB)).unlockedStages || []).includes('report'), '前置：workflow 应含 report');
     // 注入真 db + 一个走 computeUnlockedStages 重算的 sync，注册 handler 并真实调用
-    const syncWFA = (nid) => {
-      const arts = db.listArtifacts({ notebookId: nid });
+    const syncWFA = async (nid) => {
+      const arts = await db.listArtifacts({ notebookId: nid });
       const unlockedStages = computeUnlockedStages(arts);
-      return db.upsertWorkflowState(nid, { ...(db.getWorkflowState(nid) || {}), unlockedStages });
+      return await db.upsertWorkflowState(nid, { ...(await db.getWorkflowState(nid) || {}), unlockedStages });
     };
     const handlers = {};
     const ipcMain = { handle: (ch, fn) => { handlers[ch] = fn; } };
@@ -2014,15 +2015,15 @@ test('codex4轮#2 行为 · v2:quizSave 撤销确认后持久化 workflow 真的
     assert(typeof handlers['v2:quizSave'] === 'function', '未注册 v2:quizSave handler');
     // 真实调用 handler 撤销确认（编辑保存）。quizSave 内部全同步（无内部 await），
     // 调用后 db 写入即时完成，故同步检查持久化 workflow 即可（test() 仅支持同步）。
-    handlers['v2:quizSave'](null, { notebookId: NB, quizId: quizArtId, metadata: { lessonNumber: 1 }, content: { questions: [{ q: 'x' }] } });
-    const after = db.getWorkflowState(NB).unlockedStages || [];
+    await handlers['v2:quizSave'](null, { notebookId: NB, quizId: quizArtId, metadata: { lessonNumber: 1 }, content: { questions: [{ q: 'x' }] } });
+    const after = (await db.getWorkflowState(NB)).unlockedStages || [];
     assert(!after.includes('report'), 'quizSave 撤销确认后持久化 workflow 仍含 report（未触发重算）');
   } finally {
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) {}
   }
 });
 
-test('codex5轮#1 · 切到无已存内容的节也递增 seq（失效在途详情，防旧节回写空白节）', () => {
+await test('codex5轮#1 · 切到无已存内容的节也递增 seq（失效在途详情，防旧节回写空白节）', () => {
   const ui = path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2');
   const quiz = fs.readFileSync(path.resolve(ui, 'QuizStage.jsx'), 'utf8');
   const hw = fs.readFileSync(path.resolve(ui, 'HomeworkStage.jsx'), 'utf8');
@@ -2033,7 +2034,7 @@ test('codex5轮#1 · 切到无已存内容的节也递增 seq（失效在途详�
     'HomeworkStage onChange 无已存分支未递增 seq');
 });
 
-test('codex5轮#2 行为 · v2:homeworkSave 撤销确认后持久化 workflow 真的移除 report', () => {
+await test('codex5轮#2 行为 · v2:homeworkSave 撤销确认后持久化 workflow 真的移除 report', async () => {
   const os = require('os');
   const tmp = path.join(os.tmpdir(), 'yuke-db-test5-' + Date.now() + '-' + Math.floor(Math.random() * 1e6));
   fs.mkdirSync(tmp, { recursive: true });
@@ -2052,20 +2053,20 @@ test('codex5轮#2 行为 · v2:homeworkSave 撤销确认后持久化 workflow �
     for (const [stage, type] of reqs) {
       // 本体合宪：lecture_final 确认态需 ≥100 字正文（INV4）
       const content = type === 'lecture_final' ? { finalScript: '教师讲述：本节课堂示例正文。'.repeat(10) } : { tasks: [] };
-      const a = db.createArtifact({ notebookId: NB, type, stage, content, status: 'confirmed', confirmed: true, metadata: { lessonNumber: 1 } });
+      const a = await db.createArtifact({ notebookId: NB, type, stage, content, status: 'confirmed', confirmed: true, metadata: { lessonNumber: 1 } });
       if (stage === 'homework') hwArtId = a.id;
     }
-    db.upsertWorkflowState(NB, { currentStage: 'report', unlockedStages: ['schedule', 'design', 'ppt', 'lecture', 'quiz', 'homework', 'video', 'report'] });
-    assert((db.getWorkflowState(NB).unlockedStages || []).includes('report'), '前置：workflow 应含 report');
-    const syncWFA = (nid) => {
-      const arts = db.listArtifacts({ notebookId: nid });
-      return db.upsertWorkflowState(nid, { ...(db.getWorkflowState(nid) || {}), unlockedStages: computeUnlockedStages(arts) });
+    await db.upsertWorkflowState(NB, { currentStage: 'report', unlockedStages: ['schedule', 'design', 'ppt', 'lecture', 'quiz', 'homework', 'video', 'report'] });
+    assert(((await db.getWorkflowState(NB)).unlockedStages || []).includes('report'), '前置：workflow 应含 report');
+    const syncWFA = async (nid) => {
+      const arts = await db.listArtifacts({ notebookId: nid });
+      return await db.upsertWorkflowState(nid, { ...(await db.getWorkflowState(nid) || {}), unlockedStages: computeUnlockedStages(arts) });
     };
     const handlers = {};
     register({ handle: (ch, fn) => { handlers[ch] = fn; } }, () => ({ db, syncWorkflowStageAvailability: syncWFA }));
     assert(typeof handlers['v2:homeworkSave'] === 'function', '未注册 v2:homeworkSave handler');
-    handlers['v2:homeworkSave'](null, { notebookId: NB, homeworkId: hwArtId, metadata: { lessonNumber: 1 }, content: { tasks: [{ t: 'x' }] } });
-    const after = db.getWorkflowState(NB).unlockedStages || [];
+    await handlers['v2:homeworkSave'](null, { notebookId: NB, homeworkId: hwArtId, metadata: { lessonNumber: 1 }, content: { tasks: [{ t: 'x' }] } });
+    const after = (await db.getWorkflowState(NB)).unlockedStages || [];
     assert(!after.includes('report'), 'homeworkSave 撤销确认后持久化 workflow 仍含 report（未触发重算）');
   } finally {
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) {}
@@ -2075,7 +2076,7 @@ test('codex5轮#2 行为 · v2:homeworkSave 撤销确认后持久化 workflow �
 // ── 【39】报告导出不丢手填内容 + 导出守卫（老师测试 2026-05-30）──────────────
 console.log('\n【39】报告导出 · implementationOutcomes 渲染到导出物（不丢内容）+ 未保存导出守卫');
 
-test('报告导出行为 · exportReportMarkdown 把 implementationOutcomes 渲染进导出（不显示"未填"）', () => {
+await test('报告导出行为 · exportReportMarkdown 把 implementationOutcomes 渲染进导出（不显示"未填"）', () => {
   const os = require('os');
   const { exportReportMarkdown } = require(path.resolve(__dirname, '..', 'src', 'main', 'export', 'report-export.js'));
   const out = path.join(os.tmpdir(), 'yuke-report-md-' + Date.now() + '-' + Math.floor(Math.random() * 1e6) + '.md');
@@ -2097,7 +2098,7 @@ test('报告导出行为 · exportReportMarkdown 把 implementationOutcomes 渲�
   }
 });
 
-test('报告导出守卫 · 有未保存修改时先确认再导出（ReportStage onExport）', () => {
+await test('报告导出守卫 · 有未保存修改时先确认再导出（ReportStage onExport）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'ReportStage.jsx'), 'utf8');
   assert(/const onExport = async \(format\) => \{[\s\S]{0,400}if \(dirty\)[\s\S]{0,200}window\.confirm/.test(src),
     'onExport 未在 dirty 时做导出前确认守卫');
@@ -2105,7 +2106,7 @@ test('报告导出守卫 · 有未保存修改时先确认再导出（ReportStag
     'onExport 守卫未在确认后先保存（仍可能导出旧版）');
 });
 
-test('报告底部保存按钮 · 无改动时显示"已保存"（不再灰着却写"保存修改"）', () => {
+await test('报告底部保存按钮 · 无改动时显示"已保存"（不再灰着却写"保存修改"）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'ReportStage.jsx'), 'utf8');
   assert((src.match(/dirty \? '💾 保存修改' : '✓ 已保存'/g) || []).length >= 2,
     '底部保存按钮文案未随 dirty 切换（顶部+底部应一致）');
@@ -2114,7 +2115,7 @@ test('报告底部保存按钮 · 无改动时显示"已保存"（不再灰着�
 // ── 【40】老师反馈 2026-05-31：节次下拉去重 + 进度表 UI 收窄 ──────────────────
 console.log('\n【40】老师反馈 · lessonList 节次去重 + 进度表授课方式/教学内容收窄');
 
-test('节次去重 · lessonListV2 按 lessonNumber+subNumber 去重，每节只留最新一份', () => {
+await test('节次去重 · lessonListV2 按 lessonNumber+subNumber 去重，每节只留最新一份', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'lesson.handlers.js'), 'utf8');
   assert(/const byKey = new Map\(\)/.test(src), 'lessonListV2 未对节次做去重 Map');
   // codex 复审（2026-05-31）：去重键改走多来源节次解析(resolvedLn)+subNumber，
@@ -2124,7 +2125,7 @@ test('节次去重 · lessonListV2 按 lessonNumber+subNumber 去重，每节只
   assert(/byKey\.set\(key, a\)/.test(src), 'lessonListV2 去重未保留每节一份');
 });
 
-test('进度表 UI · 7 列定宽一屏显示(table-layout:fixed+colgroup)、教学内容定高(2行)', () => {
+await test('进度表 UI · 7 列定宽一屏显示(table-layout:fixed+colgroup)、教学内容定高(2行)', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'ScheduleStage.jsx'), 'utf8');
   // 老师反馈（2026-05-31 二次）：周次→作业次数 7 列必须一屏显示、不许横向滚动 →
   //   改为 table-layout:fixed + <colgroup> 比例定宽，内部输入框随列宽 100% 自适应（不再固定 px 撑溢出）。
@@ -2137,7 +2138,7 @@ test('进度表 UI · 7 列定宽一屏显示(table-layout:fixed+colgroup)、教
 // ── 【41】老师反馈 2026-05-31：测验/作业找PPT主题兜底（讲稿/PPT编号不一致）──────
 console.log('\n【41】测验主题兜底 · 讲稿编号(第1节)与PPT编号(进度表第10节)不一致也能配上');
 
-test('topicsMatch · 归一化后包含匹配（去"的/·"等），短词不误匹配', () => {
+await test('topicsMatch · 归一化后包含匹配（去"的/·"等），短词不误匹配', () => {
   const { topicsMatch } = require(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'quiz.handlers.js'));
   assert(topicsMatch('门店陈列传播的核心逻辑', '门店陈列传播核心逻辑链路构成与原理') === true, '同主题（含"的"差异）应匹配');
   assert(topicsMatch('服装快闪店与市集', '服装快闪店与市集陈列方案') === true, '前缀同主题应匹配');
@@ -2145,7 +2146,7 @@ test('topicsMatch · 归一化后包含匹配（去"的/·"等），短词不误
   assert(topicsMatch('', '门店陈列') === false, '空主题不匹配');
 });
 
-test('findPptForLesson 行为 · 节次号找不到时用本节讲稿主题兜底匹配同主题PPT', () => {
+await test('findPptForLesson 行为 · 节次号找不到时用本节讲稿主题兜底匹配同主题PPT', () => {
   const { findPptForLesson } = require(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'quiz.handlers.js'));
   const items = [
     // 讲稿：老师按自己素材编号导入为第1节
@@ -2165,7 +2166,7 @@ test('findPptForLesson 行为 · 节次号找不到时用本节讲稿主题兜�
   assert(exact && exact.id === 3, '节次号精确匹配应优先（第11节→id=3）');
 });
 
-test('阶段头像映射 · 1→刘 / 2·3·4→小周 / 5·6·7→吕 / 8→刘（会议 2026-05-31）', () => {
+await test('阶段头像映射 · 1→刘 / 2·3·4→小周 / 5·6·7→吕 / 8→刘（会议 2026-05-31）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'StageAssistant.jsx'), 'utf8');
   assert(/schedule: \{[\s\S]{0,80}teacher: '刘老师'[\s\S]{0,40}avatar: liuAvatar/.test(src), 'schedule(1) 应为刘老师/liu');
   assert(/design: \{[\s\S]{0,80}teacher: '小周老师'[\s\S]{0,40}avatar: zhouAvatar/.test(src), 'design(2) 应为小周老师/zhou');
@@ -2174,7 +2175,7 @@ test('阶段头像映射 · 1→刘 / 2·3·4→小周 / 5·6·7→吕 / 8→刘
   assert(/report: \{[\s\S]{0,80}teacher: '刘老师'[\s\S]{0,40}avatar: liuAvatar/.test(src), 'report(8) 应为刘老师/liu');
 });
 
-test('讲稿朗读 · 已移除"小周老师声音测试"（合成声）UI', () => {
+await test('讲稿朗读 · 已移除"小周老师声音测试"（合成声）UI', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'LectureReader.jsx'), 'utf8');
   assert(!/🎙 小周老师声音测试/.test(src), '讲稿朗读仍保留小周老师声音测试 UI（会议要求暂移除）');
 });
@@ -2182,7 +2183,7 @@ test('讲稿朗读 · 已移除"小周老师声音测试"（合成声）UI', () 
 // ── 【42】codex 复审（2026-05-31）：去重多来源解析 + 导出守卫判保存成功 ──────────
 console.log('\n【42】codex 复审 · 去重兼容导入讲稿(多来源节次) + 导出守卫判保存成功');
 
-test('codex#1 行为 · getArtifactLessonNumber 多来源解析（metadata 缺失时读 content）', () => {
+await test('codex#1 行为 · getArtifactLessonNumber 多来源解析（metadata 缺失时读 content）', () => {
   const { getArtifactLessonNumber } = require(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'artifact-lesson.js'));
   assert(Number(getArtifactLessonNumber({ metadata: { lessonNumber: 3 } })) === 3, '应读 metadata.lessonNumber');
   assert(Number(getArtifactLessonNumber({ content: { lessonContext: { lessonNumber: 5 } } })) === 5, '应读 content.lessonContext.lessonNumber');
@@ -2191,14 +2192,14 @@ test('codex#1 行为 · getArtifactLessonNumber 多来源解析（metadata 缺�
   assert(none == null || Number(none) === 0, '完全无节次（导入讲稿）应解析不到（不可强行归 0 合并）');
 });
 
-test('codex#1 · lessonListV2 去重用多来源解析 + 解析不到用 artifact id 保底（不误合并）', () => {
+await test('codex#1 · lessonListV2 去重用多来源解析 + 解析不到用 artifact id 保底（不误合并）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'lesson.handlers.js'), 'utf8');
   assert(/getArtifactLessonNumber/.test(src), 'lessonListV2 未用 getArtifactLessonNumber 多来源解析');
   assert(/const key = ln != null \? `\$\{ln\}-\$\{Number\(a\.metadata\?\.subNumber\) \|\| 0\}` : `id:\$\{a\.id\}`/.test(src),
     '去重键未在解析不到节次时用 artifact id 保底（会把导入讲稿全归 0-0 误删）');
 });
 
-test('codex#2 · 报告导出守卫判断保存成功（失败保 dirty + 中止导出）', () => {
+await test('codex#2 · 报告导出守卫判断保存成功（失败保 dirty + 中止导出）', () => {
   const rs = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'ReportStage.jsx'), 'utf8');
   const app = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'V2App.jsx'), 'utf8');
   // handleSaveReport 返回 boolean（失败 return false / 成功 return true）
@@ -2217,7 +2218,7 @@ test('codex#2 · 报告导出守卫判断保存成功（失败保 dirty + 中止
 // ── 【43】老师反馈（2026-05-31）：测验题量按「整节课总量」夹 3-5 题，不再每页出题膨胀到 30 ──────
 console.log('\n【43】老师反馈 · 测验题量「整节课总量」3-5 题（旧"每页×页数"会膨胀到 30 题）');
 
-test('行为 · resolveQuizCount：一次课(2课时) 出 4 题，且恒夹在 [3,5]（核心修复）', () => {
+await test('行为 · resolveQuizCount：一次课(2课时) 出 4 题，且恒夹在 [3,5]（核心修复）', () => {
   const { resolveQuizCount } = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'quiz.service.js'));
   // 一次课 = 2 课时（theory 1 + practice 1 或 theory 2）
   const r2 = resolveQuizCount({ theoryHours: 1, practiceHours: 1 }, {});
@@ -2230,7 +2231,7 @@ test('行为 · resolveQuizCount：一次课(2课时) 出 4 题，且恒夹在 [
   assert(rBig.totalQuestions <= 5, `长学时默认题量也应 ≤5，实际 ${rBig.totalQuestions}`);
 });
 
-test('行为 · resolveQuizCount：旧 questionsPerPage:2 调用折算成总量(=4)，不再逐页×页数', () => {
+await test('行为 · resolveQuizCount：旧 questionsPerPage:2 调用折算成总量(=4)，不再逐页×页数', () => {
   const { resolveQuizCount } = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'quiz.service.js'));
   // 旧 e2e/前端曾传 questionsPerPage:2 → 折算 ×2=4，夹 [3,5]，与 PPT 页数无关
   const r = resolveQuizCount({ theoryHours: 1, practiceHours: 1 }, { questionsPerPage: 2 });
@@ -2240,7 +2241,7 @@ test('行为 · resolveQuizCount：旧 questionsPerPage:2 调用折算成总量(
   assert(rExplicit.totalQuestions === 5, `显式 totalQuestions=5 应被采用，实际 ${rExplicit.totalQuestions}`);
 });
 
-test('源 · quiz.service 用 resolveQuizCount + prompt 说"整节课共"而非"每页出 X 道题"', () => {
+await test('源 · quiz.service 用 resolveQuizCount + prompt 说"整节课共"而非"每页出 X 道题"', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'services', 'quiz.service.js'), 'utf8');
   assert(/resolveQuizCount\(lessonMeta, options\)/.test(src), 'generateQuizFromPpt 未改用 resolveQuizCount');
   assert(/整节课共出 \$\{totalQuestions\} 道题/.test(src), 'systemPrompt 未改成「整节课总量」措辞');
@@ -2248,7 +2249,7 @@ test('源 · quiz.service 用 resolveQuizCount + prompt 说"整节课共"而非"
   assert(!/pptPages\.length \* questionsPerPage/.test(src), '仍残留旧"页数 × 每页题数"总量公式');
 });
 
-test('行为 · 出题依据=老师正式讲稿核心内容（讲稿主依据排在 PPT 骨架之前）', () => {
+await test('行为 · 出题依据=老师正式讲稿核心内容（讲稿主依据排在 PPT 骨架之前）', () => {
   const { buildQuizSourceContext } = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'quiz.service.js'));
   const ctx = buildQuizSourceContext(
     [{ pageNumber: 1, title: '门店陈列', keyContent: ['陈列三要素'] }],
@@ -2265,7 +2266,7 @@ test('行为 · 出题依据=老师正式讲稿核心内容（讲稿主依据排
   assert(/出题主依据是【老师正式讲课稿的核心内容】/.test(psrc), 'systemPrompt 未声明"以正式讲稿核心内容为出题主依据"');
 });
 
-test('源 · QuizStage 不再强制 questionsPerPage:2（改由 service 按学时算总量）', () => {
+await test('源 · QuizStage 不再强制 questionsPerPage:2（改由 service 按学时算总量）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'QuizStage.jsx'), 'utf8');
   assert(!/questionsPerPage:\s*2,\s*includeComprehensive:\s*true/.test(src),
     'QuizStage 仍写死 questionsPerPage:2（会让 service 按旧模型膨胀）');
@@ -2274,7 +2275,7 @@ test('源 · QuizStage 不再强制 questionsPerPage:2（改由 service 按学�
 // ── 【44】老师反馈（2026-05-31）：测验导出「课堂互动 HTML」（讲台展示 + 学生自测，单文件可投影）──
 console.log('\n【44】老师反馈 · 测验「课堂互动 HTML」导出（讲台展示 + 学生自测，单文件无依赖）');
 
-test('行为 · buildQuizClassroomHtml 产出自包含双模式 HTML（题目内联 + script 闭合）', () => {
+await test('行为 · buildQuizClassroomHtml 产出自包含双模式 HTML（题目内联 + script 闭合）', () => {
   const { buildQuizClassroomHtml } = require(path.resolve(__dirname, '..', 'src', 'main', 'export', 'quiz-classroom-html.js'));
   const html = buildQuizClassroomHtml({
     courseName: '服装产品传播', lessonNumber: 8, topic: '门店陈列',
@@ -2291,7 +2292,7 @@ test('行为 · buildQuizClassroomHtml 产出自包含双模式 HTML（题目内
   assert((html.match(/<script/g) || []).length === 1 && (html.match(/<\/script>/g) || []).length === 1, 'script 标签未正确闭合（仅应 1 对）');
 });
 
-test('行为 · normalizeForHtml 过滤空题干 + 字段规范化', () => {
+await test('行为 · normalizeForHtml 过滤空题干 + 字段规范化', () => {
   const { normalizeForHtml } = require(path.resolve(__dirname, '..', 'src', 'main', 'export', 'quiz-classroom-html.js'));
   const out = normalizeForHtml({ questions: [
     { type: 'single', stem: '有效题', correctAnswer: 'A', difficulty: 9 },   // difficulty 越界→夹到 5
@@ -2302,7 +2303,7 @@ test('行为 · normalizeForHtml 过滤空题干 + 字段规范化', () => {
   assert(out[0].type === 'single', 'type 规范化失败');
 });
 
-test('源 · quiz.handlers 注册 v2:quizExportClassroomHtml + preload 暴露 + QuizStage 有按钮', () => {
+await test('源 · quiz.handlers 注册 v2:quizExportClassroomHtml + preload 暴露 + QuizStage 有按钮', () => {
   const h = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'quiz.handlers.js'), 'utf8');
   assert(/ipcMain\.handle\('v2:quizExportClassroomHtml'/.test(h), 'quiz.handlers 未注册 v2:quizExportClassroomHtml');
   assert(/require\('\.\.\/\.\.\/export\/quiz-classroom-html'\)/.test(h), 'quiz.handlers 未引入 quiz-classroom-html 导出模块');
@@ -2312,7 +2313,7 @@ test('源 · quiz.handlers 注册 v2:quizExportClassroomHtml + preload 暴露 + 
   assert(/quizExportClassroomHtmlV2/.test(ui) && /导出课堂互动 HTML/.test(ui), 'QuizStage 缺「导出课堂互动 HTML」按钮');
 });
 
-test('行为 · 判断题判分用 judgeNorm（Codex 复审：对/错 不再恒判正确）', () => {
+await test('行为 · 判断题判分用 judgeNorm（Codex 复审：对/错 不再恒判正确）', () => {
   const { buildQuizClassroomHtml } = require(path.resolve(__dirname, '..', 'src', 'main', 'export', 'quiz-classroom-html.js'));
   const html = buildQuizClassroomHtml({ quizSet: { questions: [{ type: 'judge', stem: 'x', correctAnswer: '错', difficulty: 2 }] } });
   // 生成的 HTML 内联 JS 必须含独立的判断题归一化，且 gradeAuto/标答都按 judge 分支走（不再纯 A-Z 过滤）
@@ -2321,7 +2322,7 @@ test('行为 · 判断题判分用 judgeNorm（Codex 复审：对/错 不再恒�
   assert(/isJudge \? \(judgeNorm\(key\) === correct\)/.test(html), '揭晓答案时 judge 选项标对错未用 judgeNorm');
 });
 
-test('行为 · 导出课堂HTML 传 content 直接导出、不 autoSave 改源 artifact（Codex2复审：避免撤销确认）', () => {
+await test('行为 · 导出课堂HTML 传 content 直接导出、不 autoSave 改源 artifact（Codex2复审：避免撤销确认）', () => {
   const ui = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'QuizStage.jsx'), 'utf8');
   // 导出必须把当前在编内容 content 传给 IPC（导出即所见，且不通过 Save 改源 artifact）
   assert(/content: quizSet \|\| undefined/.test(ui), '导出未把当前内容 content 传给 IPC（仍可能导出旧版）');
@@ -2335,7 +2336,7 @@ test('行为 · 导出课堂HTML 传 content 直接导出、不 autoSave 改源 
 // ── 【45】老师反馈（2026-05-31）：课后作业导出 Word（学生版 / 教师版含评分要点+参考资料）──────
 console.log('\n【45】老师反馈 · 课后作业导出 Word（学生版 / 教师版）');
 
-test('行为 · 教师版比学生版多输出内容(评分要点+参考资料) + 空作业 throw 守卫', () => {
+await test('行为 · 教师版比学生版多输出内容(评分要点+参考资料) + 空作业 throw 守卫', () => {
   const { buildHomeworkWordChildren, assertHomeworkSchema } = require(path.resolve(__dirname, '..', 'src', 'main', 'export', 'homework-word.js'));
   const hw = { metadata: { lessonNumber: 8 }, tasks: [
     { type: 'practice', title: '设计陈列方案', description: '说明', deliverables: 'PPT', estimatedMinutes: 60,
@@ -2351,7 +2352,7 @@ test('行为 · 教师版比学生版多输出内容(评分要点+参考资料) 
   assert(threw, '空作业未触发 Schema 守卫 throw');
 });
 
-test('源 · homework.handlers 注册 v2:homeworkExportWord + preload 暴露 + HomeworkStage 双版本按钮', () => {
+await test('源 · homework.handlers 注册 v2:homeworkExportWord + preload 暴露 + HomeworkStage 双版本按钮', () => {
   const h = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'homework.handlers.js'), 'utf8');
   assert(/ipcMain\.handle\('v2:homeworkExportWord'/.test(h), 'homework.handlers 未注册 v2:homeworkExportWord');
   assert(/require\('\.\.\/\.\.\/export\/homework-word'\)/.test(h), 'homework.handlers 未引入 homework-word 模块');
@@ -2368,7 +2369,7 @@ test('源 · homework.handlers 注册 v2:homeworkExportWord + preload 暴露 + H
 // ── 【46】老师反馈（2026-05-31 · codex 复核）：导入讲稿从文件名解析节次/主题（优先级最高）──────
 console.log('\n【46】导入讲稿 · 从文件名解析"第N节·主题"写入 metadata（修复节次下拉错位到第1-4节）');
 
-test('行为 · parseLessonMetaFromFilename 正确解析吕老师 4 个真实文件名格式', () => {
+await test('行为 · parseLessonMetaFromFilename 正确解析吕老师 4 个真实文件名格式', () => {
   const { parseLessonMetaFromFilename } = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'lecture-importer.service.js'));
   const cases = [
     ['门店陈列传播核心逻辑-第7节·门店陈列传播核心逻辑链路构成与原理.docx', 7],
@@ -2389,7 +2390,7 @@ test('行为 · parseLessonMetaFromFilename 正确解析吕老师 4 个真实文
   assert(none.lessonNumber === null, '无第N节应返回 null，不应猜测');
 });
 
-test('源 · 导入后用文件名节次/主题盖进 lecture_final metadata（优先级最高、压过正文）', () => {
+await test('源 · 导入后用文件名节次/主题盖进 lecture_final metadata（优先级最高、压过正文）', () => {
   const h = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'lecture.handlers.js'), 'utf8');
   // 导入 handler 拿 db + 取 imported.lessonMeta + updateArtifact 盖 metadata
   assert(/result\?\.imported\?\.lessonMeta/.test(h), '导入 handler 未读取文件名解析的 lessonMeta');
@@ -2405,7 +2406,7 @@ test('源 · 导入后用文件名节次/主题盖进 lecture_final metadata（�
 // ── 【47】老师反馈（2026-05-31 二轮）：讲稿从正文兜底解析节次/主题，杜绝"第1节·未命名"无法出题 ──────
 console.log('\n【47】讲稿正文兜底节次/主题（修复单节"第1节·未命名"无法生成测验）');
 
-test('行为 · parseLessonMetaFromScript 从正文解析"第N节·主题·课堂讲稿"，未命名视为空', () => {
+await test('行为 · parseLessonMetaFromScript 从正文解析"第N节·主题·课堂讲稿"，未命名视为空', () => {
   const { parseLessonMetaFromScript } = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'lecture-importer.service.js'));
   const r1 = parseLessonMetaFromScript('服装产品传播 · 第8节 · 服装快闪店与市集 · 课堂讲稿\n模块1...');
   assert(r1.lessonNumber === 8 && r1.topic === '服装快闪店与市集', `应解析第8节+主题，实际 ${JSON.stringify(r1)}`);
@@ -2417,7 +2418,7 @@ test('行为 · parseLessonMetaFromScript 从正文解析"第N节·主题·课�
   assert(r3.lessonNumber === 1 && r3.topic === '', `仅未命名应留空 topic，实际 ${JSON.stringify(r3)}`);
 });
 
-test('源 · runtime saveLectureStage/confirmLectureStage 给 lecture_final 写 metadata(节次+主题兜底)', () => {
+await test('源 · runtime saveLectureStage/confirmLectureStage 给 lecture_final 写 metadata(节次+主题兜底)', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'runtime.js'), 'utf8');
   assert(/parseLessonMetaFromScript/.test(src), 'runtime 未引入正文兜底解析');
   // save + confirm 两处都把合并后的 _lectureMeta 传给 lecture_final upsert
@@ -2431,7 +2432,7 @@ test('源 · runtime saveLectureStage/confirmLectureStage 给 lecture_final 写 
 // ── 【48】老师反馈（2026-05-31 二轮）：进度表恢复"只读预览"（默认），编辑/JSON 分离 ──────
 console.log('\n【48】进度表预览/编辑分离（默认只读整洁预览，修复"只有编辑态没预览"）');
 
-test('源 · ScheduleStage 默认只读预览 + 预览/编辑/JSON 三态 + 仅编辑态传 onRowEdit', () => {
+await test('源 · ScheduleStage 默认只读预览 + 预览/编辑/JSON 三态 + 仅编辑态传 onRowEdit', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'ScheduleStage.jsx'), 'utf8');
   assert(/useState\('preview'\)/.test(src), '进度表默认未设为只读 preview（老师要求不要一进来全是输入框）');
   // F39c（2026-08-27 老师）：「JSON 编辑」按钮入口删除（老师不懂 JSON）——
@@ -2483,7 +2484,7 @@ test('源 · ScheduleStage 默认只读预览 + 预览/编辑/JSON 三态 + 仅�
 // ── 【49】老师反馈（2026-05-31 二轮）：课堂讲稿可删除（软删除）──────
 console.log('\n【49】课堂讲稿删除（软删除 + 列表/下游过滤）');
 
-test('行为 · pickLatestArtifactByLesson 排除 status=deleted（删除后不再被测验/作业选中）', () => {
+await test('行为 · pickLatestArtifactByLesson 排除 status=deleted（删除后不再被测验/作业选中）', () => {
   const { pickLatestArtifactByLesson } = require(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'artifact-lesson.js'));
   const items = [
     { id: 1, type: 'lecture_final', stage: 'lecture', metadata: { lessonNumber: 3 }, status: 'deleted', updatedAt: '2026-05-31T10:00:00Z' },
@@ -2496,7 +2497,7 @@ test('行为 · pickLatestArtifactByLesson 排除 status=deleted（删除后不�
   assert(onlyDeleted === null, '仅剩已删除时不应被选中');
 });
 
-test('源 · v2:lessonDelete 软删除 + lessonList/pick 过滤 deleted + preload + UI 删除按钮', () => {
+await test('源 · v2:lessonDelete 软删除 + lessonList/pick 过滤 deleted + preload + UI 删除按钮', () => {
   const h = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'lesson.handlers.js'), 'utf8');
   assert(/ipcMain\.handle\('v2:lessonDelete'/.test(h), 'lesson.handlers 未注册 v2:lessonDelete');
   assert(/updateArtifact\(lessonId, \{ status: 'deleted', confirmed: false \}\)/.test(h), '删除未做软删除(status=deleted)');
@@ -2512,7 +2513,7 @@ test('源 · v2:lessonDelete 软删除 + lessonList/pick 过滤 deleted + preloa
 // ── 【50】老师反馈（2026-05-31 三轮 · 视频 9-Bug）：进度表章节列质量 B-LV-01/02/03 ──────
 console.log('\n【50】进度表章节列质量（B-LV-01 空/—、B-LV-02 单字碎片、B-LV-03 编号重复）');
 
-test('行为 · normalizeSchedule 修 B-LV-01/02/03（空回填 / 碎片回填 / "·"拆分去重）', () => {
+await test('行为 · normalizeSchedule 修 B-LV-01/02/03（空回填 / 碎片回填 / "·"拆分去重）', () => {
   const svc = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'schedule.service.js'));
   const { normalizeSchedule } = svc._internal;
   const out = normalizeSchedule({ header: { totalHours: 12, hoursPerSession: 2 }, schedule: [
@@ -2539,7 +2540,7 @@ test('行为 · normalizeSchedule 修 B-LV-01/02/03（空回填 / 碎片回填 /
   assert(subAt4 === '渠道篇', `"三·渠道篇"的子标签应抽到 chapterSub，实际 "${subAt4}"`);
 });
 
-test('行为 · normalizeSchedule 学时拆分恒等总学时（老师反馈 2026-06-01：理论28+实训44+考核4=76≠72）', () => {
+await test('行为 · normalizeSchedule 学时拆分恒等总学时（老师反馈 2026-06-01：理论28+实训44+考核4=76≠72）', () => {
   const svc = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'schedule.service.js'));
   const { normalizeSchedule } = svc._internal;
   // AI 给的拆分 28+44+4=76 ≠ 总 72（不守恒）→ 必须从真实行派生，结果三者之和恒等总学时
@@ -2559,7 +2560,7 @@ test('行为 · normalizeSchedule 学时拆分恒等总学时（老师反馈 202
   assert(h.examHours >= 2, `含"路演/互评"行应计入考核学时，实际 ${h.examHours}`);
 });
 
-test('行为 · normalizeSchedule 顿号「、」章节拆分（老师反馈 2026-06-01：五、结业篇 文字穿出单元格）', () => {
+await test('行为 · normalizeSchedule 顿号「、」章节拆分（老师反馈 2026-06-01：五、结业篇 文字穿出单元格）', () => {
   const svc = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'schedule.service.js'));
   const { normalizeSchedule } = svc._internal;
   const out = normalizeSchedule({ header: { totalHours: 4, hoursPerSession: 2 }, schedule: [
@@ -2571,7 +2572,7 @@ test('行为 · normalizeSchedule 顿号「、」章节拆分（老师反馈 202
   assert(r.chapterSub === '结业篇', `"五、结业篇"子标签应为"结业篇"，实际"${r.chapterSub}"`);
 });
 
-test('行为 · 节课主题兜底从进度表取（老师反馈 2026-06-01：生成讲稿显示"第1节·未命名"）', () => {
+await test('行为 · 节课主题兜底从进度表取（老师反馈 2026-06-01：生成讲稿显示"第1节·未命名"）', () => {
   const { _internal } = require(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'lesson.handlers.js'));
   const { resolveTopicFromSchedule } = _internal;
   const sched = { schedule: [
@@ -2587,7 +2588,7 @@ test('行为 · 节课主题兜底从进度表取（老师反馈 2026-06-01：�
   assert(resolveTopicFromSchedule(sched, 99) === '', '越界节次应返回空');
 });
 
-test('行为 · 出图强制禁文字（吕老师视频0506：思维导图/图表里中文乱码根治）', () => {
+await test('行为 · 出图强制禁文字（吕老师视频0506：思维导图/图表里中文乱码根治）', () => {
   const { enforceNoTextInImage } = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'image-generator.service.js'));
   const r = enforceNoTextInImage('含门店陈列三大逻辑的思维导图，蓝色科技背景');
   // 必须追加"禁止任何文字"硬约束
@@ -2600,7 +2601,7 @@ test('行为 · 出图强制禁文字（吕老师视频0506：思维导图/图�
   assert((r2.match(/严禁出现任何文字/g) || []).length === 1, '已含约束应幂等，不重复追加');
 });
 
-test('源 · PPT 配图提示词老师可编辑：不把规则烧进 imagePrompt 字段 + 封面不无条件清空（吕老师反馈：提示词改不了一改又回来）', () => {
+await test('源 · PPT 配图提示词老师可编辑：不把规则烧进 imagePrompt 字段 + 封面不无条件清空（吕老师反馈：提示词改不了一改又回来）', () => {
   const sh = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'stage-helpers.js'), 'utf8');
   assert(/export function stripBakedImageSafety/.test(sh), '应提供 stripBakedImageSafety 剥离烧入规则');
   const fnMatch = sh.match(/export function ensurePptImagePromptForPage[\s\S]*?\n}/);
@@ -2613,7 +2614,7 @@ test('源 · PPT 配图提示词老师可编辑：不把规则烧进 imagePrompt
   assert(/forceRegenerate = \(page\.pageType === '封面'[\s\S]{0,90}_userScene\.length < 12/.test(app), '封面/路线图强制清空必须条件化(老师有自定义≥12字则不清空)');
 });
 
-test('源 · 簇B-3 多节批量面板 BatchLessonPanel 接入 PPT 阶段', () => {
+await test('源 · 簇B-3 多节批量面板 BatchLessonPanel 接入 PPT 阶段', () => {
   const panel = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'BatchLessonPanel.jsx'), 'utf8');
   assert(/runBatchSequential/.test(panel), 'BatchLessonPanel 应用 batch-runner 编排');
   assert(/重试失败的|只重试失败/.test(panel), '应支持只重试失败项');
@@ -2627,7 +2628,7 @@ test('源 · 簇B-3 多节批量面板 BatchLessonPanel 接入 PPT 阶段', () =
   assert(/handleBatchGeneratePptLesson/.test(app), 'V2App 应提供 handleBatchGeneratePptLesson');
 });
 
-test('源 · 簇B-4 批量编排核心 batch-runner（顺序+退避+续跑+失败清单+abort）', () => {
+await test('源 · 簇B-4 批量编排核心 batch-runner（顺序+退避+续跑+失败清单+abort）', () => {
   const br = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'batch-runner.js'), 'utf8');
   assert(/function runBatchSequential/.test(br), '应提供 runBatchSequential 顺序编排');
   assert(/isDone/.test(br) && /skipped/.test(br), '应支持断点续跑(isDone 跳过已完成)');
@@ -2638,7 +2639,7 @@ test('源 · 簇B-4 批量编排核心 batch-runner（顺序+退避+续跑+失�
   // 行为已通过 esbuild bundle 单测验证(5场景全过)，此处守源结构
 });
 
-test('源 · 簇B-2 报告按节子集（老师勾选 lessonNumbers → 逐节收齐组 lessonArtifacts[]）', () => {
+await test('源 · 簇B-2 报告按节子集（老师勾选 lessonNumbers → 逐节收齐组 lessonArtifacts[]）', () => {
   const rh = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'report.handlers.js'), 'utf8');
   assert(/payload\.lessonNumbers/.test(rh), 'report.handlers 应支持 payload.lessonNumbers 子集');
   assert(/selectedLessonNumbers\.length >= 2/.test(rh), '多节子集应逐节收齐');
@@ -2649,7 +2650,7 @@ test('源 · 簇B-2 报告按节子集（老师勾选 lessonNumbers → 逐节�
   assert(/单节 \/ 整门课（原逻辑）/.test(rh), '单节/整门课原逻辑应保留(向后兼容)');
 });
 
-test('行为 · 簇B-1 讲稿/视频按节取源（吕老师批量bug：36个PPT后下游不错位）', () => {
+await test('行为 · 簇B-1 讲稿/视频按节取源（吕老师批量bug：36个PPT后下游不错位）', () => {
   const { pickLatestArtifactByLesson } = require(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'artifact-lesson.js'));
   const items = [
     { type: 'ppt_outline', stage: 'ppt', metadata: { lessonNumber: 1 }, content: 'PPT-课1', updatedAt: '2026-06-01' },
@@ -2670,7 +2671,7 @@ test('行为 · 簇B-1 讲稿/视频按节取源（吕老师批量bug：36个PPT
   assert(/pickLatestArtifactByLesson/.test(mv), '微课应支持按节取 PPT');
 });
 
-test('行为 · 簇E checklist 专属页型 + 内容图嵌pptx链路（第1节安全清单/考核表代码渲染）', () => {
+await test('行为 · 簇E checklist 专属页型 + 内容图嵌pptx链路（第1节安全清单/考核表代码渲染）', () => {
   const d = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'diagram-renderer.service.js'));
   // checklist 渲染真实中文 + 识别为内容图
   const html = d.buildDiagramHtml({ diagramType: 'checklist', title: '实训室安全检查清单', items: ['用电前漏电检测', '锋利工具归位'] });
@@ -2685,7 +2686,7 @@ test('行为 · 簇E checklist 专属页型 + 内容图嵌pptx链路（第1节�
   assert(/checklist/.test(md) && /items/.test(md), 'ppt-page-detail.md diagram schema 应含 checklist/items');
 });
 
-test('行为 · 簇D lessonFacts 单一事实源（Codex②：学时/考核跨产物不一致根治）', () => {
+await test('行为 · 簇D lessonFacts 单一事实源（Codex②：学时/考核跨产物不一致根治）', () => {
   const lf = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'lesson-facts.service.js'));
   const r = lf.selfCheck();
   assert(r.passed === r.total && r.total >= 6, `lesson-facts selfCheck 应全过，实际 ${r.passed}/${r.total}`);
@@ -2699,7 +2700,7 @@ test('行为 · 簇D lessonFacts 单一事实源（Codex②：学时/考核跨�
   assert(/buildFactsPromptBlock/.test(rep), '报告生成应注入权威事实块');
 });
 
-test('行为 · 簇A-2 图片候选选优（Codex⑤：乱码否决+评分选优，替代选最后一张）', () => {
+await test('行为 · 簇A-2 图片候选选优（Codex⑤：乱码否决+评分选优，替代选最后一张）', () => {
   const sel = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'image-candidate-selector.service.js'));
   const r = sel.selfCheck();
   assert(r.passed === r.total && r.total >= 4, `selector selfCheck 应全过，实际 ${r.passed}/${r.total}`);
@@ -2709,7 +2710,7 @@ test('行为 · 簇A-2 图片候选选优（Codex⑤：乱码否决+评分选优
   assert(/visionSelect/.test(rt), 'runtime 应支持 visionSelect 开关(默认纯选择,开则Vision打分)');
 });
 
-test('源 · 簇A 文档型页强制代码渲染（吕老师bug1：证书/数据/表格类不走文生图防乱码）', () => {
+await test('源 · 簇A 文档型页强制代码渲染（吕老师bug1：证书/数据/表格类不走文生图防乱码）', () => {
   const pp = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'script', 'ppt-pipeline-v2.js'), 'utf8');
   assert(/DOC_SUBJECT_RE/.test(pp), 'ppt-pipeline-v2 应有文档型主题检测 DOC_SUBJECT_RE');
   assert(/looksDocImage/.test(pp) && /diagramType:\s*'cards'/.test(pp), '文档型 imagePrompt 应转 cards 代码渲染');
@@ -2722,7 +2723,7 @@ test('源 · 簇A 文档型页强制代码渲染（吕老师bug1：证书/数据
   assert(/禁文生图/.test(md) && /向理想课件看齐/.test(md), 'ppt-page-detail.md 应有(收窄后)禁文生图规则 + 理想课件看齐指引');
 });
 
-test('门禁 · 交付前质量门禁 verify-delivery-gate（英文key/列表/5段用时/学时一致）', () => {
+await test('门禁 · 交付前质量门禁 verify-delivery-gate（英文key/列表/5段用时/学时一致）', () => {
   const gate = require(path.resolve(__dirname, 'verify-delivery-gate.js'));
   // 英文 key 泄漏被抓 + 中文不误报
   assert(gate.checkEnglishKeyLeak('<span>knowledge</span>', 'x').length > 0, '应抓英文key泄漏');
@@ -2740,7 +2741,7 @@ test('门禁 · 交付前质量门禁 verify-delivery-gate（英文key/列表/5�
   assert(r.pass === false && r.issues.length > 0, 'checkBundle 应聚合并判不通过');
 });
 
-test('源 · keyContent列表枚举符清洗（Codex审计④：1./2. 双重编号污染）', () => {
+await test('源 · keyContent列表枚举符清洗（Codex审计④：1./2. 双重编号污染）', () => {
   const pp = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'script', 'ppt-pipeline-v2.js'), 'utf8');
   assert(/const stripEnum/.test(pp), 'ppt-pipeline-v2 应有 stripEnum 列表清洗');
   assert(/绝不裸吃数字|避免误删/.test(pp), 'stripEnum 应注明不裸吃数字(保护 3类 这类)');
@@ -2755,7 +2756,7 @@ test('源 · keyContent列表枚举符清洗（Codex审计④：1./2. 双重编�
   assert(stripEnum('3类传播内容') === '3类传播内容', '开头数字+非分隔符必须保留');
 });
 
-test('行为 · 信息图英文schema key清洗（吕老师bug3：knowledge/skill/phaseN泄漏→中文）', () => {
+await test('行为 · 信息图英文schema key清洗（吕老师bug3：knowledge/skill/phaseN泄漏→中文）', () => {
   const ig = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'infographic-card.service.js'));
   assert(typeof ig.sanitizeInfographicHtml === 'function', '应导出 sanitizeInfographicHtml');
   const out = ig.sanitizeInfographicHtml('<span>knowledge</span><li>phase1 启-导入</li><div>quality</div>');
@@ -2768,7 +2769,7 @@ test('行为 · 信息图英文schema key清洗（吕老师bug3：knowledge/skil
   assert(/中文标签铁律/.test(code), 'STYLE_SPEC 应含中文标签铁律(禁英文字段名标签)');
 });
 
-test('源 · 配图中文图注（吕老师：配图有概要又怕乱码）→ AI 输出 imageCaption + Canvas 真字体叠加', () => {
+await test('源 · 配图中文图注（吕老师：配图有概要又怕乱码）→ AI 输出 imageCaption + Canvas 真字体叠加', () => {
   // AI 输出多了 imageCaption 字段
   const pd = fs.readFileSync(path.resolve(__dirname, '..', 'prompts', 'ppt-page-detail.md'), 'utf8');
   assert(/imageCaption/.test(pd), 'ppt-page-detail.md 应输出 imageCaption（配图图注概要）');
@@ -2784,7 +2785,7 @@ test('源 · 配图中文图注（吕老师：配图有概要又怕乱码）→ 
   assert(calls >= 2, `_drawImageCaptionBar 应至少在 2 个渲染器中调用，实际 ${calls}`);
 });
 
-test('源 · 杂志编排风模板 magazine_editorial（米底/红黑/粗衬线/编号卡片）+ 渲染器 + 分发', () => {
+await test('源 · 杂志编排风模板 magazine_editorial（米底/红黑/粗衬线/编号卡片）+ 渲染器 + 分发', () => {
   for (const f of ['shared/v2-stage-helpers.js', 'renderer/src/v2/stage-helpers.js']) {
     const t = fs.readFileSync(path.resolve(__dirname, '..', 'src', ...f.split('/')), 'utf8');
     assert(/magazine_editorial\s*:/.test(t), `${f} 应含 magazine_editorial 模板`);
@@ -2799,7 +2800,7 @@ test('源 · 杂志编排风模板 magazine_editorial（米底/红黑/粗衬线/
   assert(/编号/.test(app) && /VISUAL/.test(app), '杂志渲染器应含编号卡片 + VISUAL 框图角标');
 });
 
-test('行为 · 外部参考 AI 解读服务（reference-analyzer：3类 prompt + selfCheck + 白名单）', () => {
+await test('行为 · 外部参考 AI 解读服务（reference-analyzer：3类 prompt + selfCheck + 白名单）', () => {
   const svc = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'reference-analyzer.service.js'));
   assert(typeof svc.analyzeReference === 'function', '应导出 analyzeReference');
   const r = svc.selfCheck();
@@ -2814,7 +2815,7 @@ test('行为 · 外部参考 AI 解读服务（reference-analyzer：3类 prompt 
   assert(/严禁编造|忠于原文/.test(cm), '内容素材解读 prompt 应禁编造数据');
 });
 
-test('源 · v2:analyzeReference IPC 已注册 + preload 暴露 analyzeReferenceV2（人在环确认）', () => {
+await test('源 · v2:analyzeReference IPC 已注册 + preload 暴露 analyzeReferenceV2（人在环确认）', () => {
   const h = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'reference.handlers.js'), 'utf8');
   assert(/v2:analyzeReference/.test(h), 'reference.handlers 应注册 v2:analyzeReference');
   const reg = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', '_registry.js'), 'utf8');
@@ -2823,7 +2824,7 @@ test('源 · v2:analyzeReference IPC 已注册 + preload 暴露 analyzeReference
   assert(/analyzeReferenceV2/.test(pre), 'preload 应暴露 analyzeReferenceV2');
 });
 
-test('行为 · 配图借鉴注入：buildPptLockedPrompt 支持 globalImageStyle（老师确认的参考图风格整门课生效）', () => {
+await test('行为 · 配图借鉴注入：buildPptLockedPrompt 支持 globalImageStyle（老师确认的参考图风格整门课生效）', () => {
   const { buildPptLockedPrompt } = require(path.resolve(__dirname, '..', 'src', 'shared', 'v2-stage-helpers.js'));
   const dir = '低饱和莫兰迪暖调，柔和自然光哑光质感';
   const tmpl = { variant: 'guizang', imageStyle: '默认', heroBackground: 'dark' };
@@ -2839,12 +2840,12 @@ test('行为 · 配图借鉴注入：buildPptLockedPrompt 支持 globalImageStyl
   assert(/globalImageStyle:\s*effectiveImageStyle/.test(rt), 'runtime 应按参考作用域选择有效风格指令（页级优先）');
 });
 
-test('源 · 规划 prompt 优先用老师确认的 digest（reference 人在环，非原始 8000 字）', () => {
+await test('源 · 规划 prompt 优先用老师确认的 digest（reference 人在环，非原始 8000 字）', () => {
   const pp = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'script', 'ppt-pipeline-v2.js'), 'utf8');
   assert(/老师已确认的解读结论|confirmedDigest/.test(pp), '规划 prompt 应优先注入老师确认的 digest');
 });
 
-test('源 · prompts/ppt-page-detail.md imagePrompt 铁律：纯画面禁文字/图表（吕老师视频0506）', () => {
+await test('源 · prompts/ppt-page-detail.md imagePrompt 铁律：纯画面禁文字/图表（吕老师视频0506）', () => {
   const md = fs.readFileSync(path.resolve(__dirname, '..', 'prompts', 'ppt-page-detail.md'), 'utf8');
   assert(/纯实景|纯插画/.test(md) && /严禁[\s\S]{0,40}文字/.test(md), 'imagePrompt 缺"纯画面/禁止文字"铁律');
   assert(/严禁词[\s\S]{0,120}思维导图/.test(md), '严禁词清单应含"思维导图"');
@@ -2854,7 +2855,7 @@ test('源 · prompts/ppt-page-detail.md imagePrompt 铁律：纯画面禁文字/
   assert(/diagramType/.test(md) && /mindmap/.test(md), 'imagePrompt schema 应含 diagram(diagramType/mindmap)结构化输出');
 });
 
-test('行为 · 内容图代码渲染（吕老师视频0506：思维导图/流程图真实字体零乱码）', () => {
+await test('行为 · 内容图代码渲染（吕老师视频0506：思维导图/流程图真实字体零乱码）', () => {
   const d = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'diagram-renderer.service.js'));
   const html = d.buildDiagramHtml({ diagramType: 'mindmap', center: '门店陈列核心逻辑', branches: [{ label: '视觉吸引', children: ['黄金视线区'] }] });
   // 真实中文文字进入 HTML（按真实字体渲染，物理上不可能乱码）
@@ -2870,7 +2871,7 @@ test('行为 · 内容图代码渲染（吕老师视频0506：思维导图/流�
   });
 });
 
-test('行为 · 教学设计 5 段环节用时精确加总到本节总时长（吕老师反馈：逻辑闭环图用时总数对不上）', () => {
+await test('行为 · 教学设计 5 段环节用时精确加总到本节总时长（吕老师反馈：逻辑闭环图用时总数对不上）', () => {
   const { _internal } = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'design.service.js'));
   // AI 给的不守恒用时（18+45+80+30+20=193 ≠ 160），本节 4 学时 ×40 分钟 =160
   const ai = { inClass: { phases: [
@@ -2886,7 +2887,7 @@ test('行为 · 教学设计 5 段环节用时精确加总到本节总时长（�
   assert(r2.inClass.phases[0].duration === '18 分钟', '无 totalMin 上下文时不应强改用时');
 });
 
-test('源 · prompts/schedule.md 加章节列铁律(每行必填/只放编号/唯一) + 方法论主线 + 样例不留空', () => {
+await test('源 · prompts/schedule.md 加章节列铁律(每行必填/只放编号/唯一) + 方法论主线 + 样例不留空', () => {
   const md = fs.readFileSync(path.resolve(__dirname, '..', 'prompts', 'schedule.md'), 'utf8');
   assert(/章节列铁律/.test(md) && /绝不留空/.test(md), 'prompt 缺"每行必填章节、绝不留空"铁律');
   assert(/章节号全局唯一/.test(md), 'prompt 缺"章节号唯一、不重号"约束（B-LV-03）');
@@ -2900,7 +2901,7 @@ test('源 · prompts/schedule.md 加章节列铁律(每行必填/只放编号/�
 //   校验其实检测到了，但只 console.warn 就放行——老师看不见，错误一路进下游。
 console.log('\n【硬门槛】锚定校验从"只 console.warn"升级为"拦住确认"');
 
-test('行为 · extractLessonTitlesFromMaterials 能从「第N次课 标题」明文取回标题（同行 + 换行两种排版）', () => {
+await test('行为 · extractLessonTitlesFromMaterials 能从「第N次课 标题」明文取回标题（同行 + 换行两种排版）', () => {
   const svc = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'schedule.service'));
   const NL = String.fromCharCode(10);
   const inline = svc.extractLessonTitlesFromMaterials('第1次课 课程介绍与安全教育' + NL + '第2次课 职业伦理与行业规范');
@@ -2911,7 +2912,7 @@ test('行为 · extractLessonTitlesFromMaterials 能从「第N次课 标题」�
   assert(blob.get(4) === '服装历史传播' && blob.get(5) === '服装文学传播', '整段压成一行时没兜住');
 });
 
-test('行为 · repairScheduleAnchoring 把被改写的标题按素材原文改回，且复查归零', () => {
+await test('行为 · repairScheduleAnchoring 把被改写的标题按素材原文改回，且复查归零', () => {
   const svc = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'schedule.service'));
   const ref = '使命篇（2次课） 第1次课 课程介绍与安全教育 第2次课 职业伦理与行业规范';
   const bad = { schedule: [
@@ -2926,7 +2927,7 @@ test('行为 · repairScheduleAnchoring 把被改写的标题按素材原文改�
   assert(svc.verifyContentAnchoring(fixed.schedule, ref).rewritten.length === 0, '修完复查仍报改写（自证失败）');
 });
 
-test('行为 · 篇章次课合计与实际课次数冲突时按序截断并报警（不许蒙对）', () => {
+await test('行为 · 篇章次课合计与实际课次数冲突时按序截断并报警（不许蒙对）', () => {
   const svc = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'schedule.service'));
   // 真实踩到：老师两份素材对同一篇叫法不同（见己篇 / 使命篇）→ 篇章合计多出一篇
   const ref = '见己篇（2次课） 第1次课 甲乙 第2次课 丙丁 使命篇（2次课）';
@@ -2936,7 +2937,7 @@ test('行为 · 篇章次课合计与实际课次数冲突时按序截断并报�
   assert(report.planUsed.length === 1 && report.planUsed[0].title === '见己篇', '未按实际课次数截断');
 });
 
-test('行为 · sanitizeHeaderAgainstMaterials 删掉素材查无出处的学时分解 + 教材≠标准', () => {
+await test('行为 · sanitizeHeaderAgainstMaterials 删掉素材查无出处的学时分解 + 教材≠标准', () => {
   const svc = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'schedule.service'));
   const r = svc.sanitizeHeaderAgainstMaterials(
     { header: { totalHours: '72（理论 36 + 实训 32 + 考核 4）', textbook: '2025年中等职业教育服装陈列与展示设计专业教学标准' } },
@@ -2947,14 +2948,14 @@ test('行为 · sanitizeHeaderAgainstMaterials 删掉素材查无出处的学时
   assert(r.warnings.length === 2, '清洗动作未告知老师');
 });
 
-test('行为 · ensureEvaluationSkeleton 只补结构不预填数字（H14）', () => {
+await test('行为 · ensureEvaluationSkeleton 只补结构不预填数字（H14）', () => {
   const svc = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'schedule.service'));
   const ev = svc.ensureEvaluationSkeleton({}).evaluation;
   assert(Array.isArray(ev.components) && ev.components.length === 0, '考核项被预填了（会被误当成依据）');
   assert(ev.weights && Object.keys(ev.weights).length === 0, '权重被预填——2026-08-05 就是这么把 10/30/40/20 漏进产物的');
 });
 
-test('源 · UI 硬门槛：改写未处理时禁用「保存并确认」+ 提供按原标题重排', () => {
+await test('源 · UI 硬门槛：改写未处理时禁用「保存并确认」+ 提供按原标题重排', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'ScheduleStage.jsx'), 'utf8');
   assert(/const anchorBlocked = /.test(src), '缺 anchorBlocked 判定');
   // F37（2026-08-27）：门槛从"禁用整颗按钮"改为"只拦确认半步"——旧版连保存都禁用，
@@ -2968,7 +2969,7 @@ test('源 · UI 硬门槛：改写未处理时禁用「保存并确认」+ 提�
   assert(/v2:repairScheduleAnchoring/.test(pre), 'preload 未暴露重排通道');
 });
 
-test('源 · 考核评价表无条件渲染（素材没有也要把框架搭给老师填）', () => {
+await test('源 · 考核评价表无条件渲染（素材没有也要把框架搭给老师填）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'ScheduleStage.jsx'), 'utf8');
   assert(/function EvaluationTable/.test(src), '缺 EvaluationTable 组件');
   assert(/<EvaluationTable/.test(src), '考核评价表未挂到预览里');
@@ -2994,7 +2995,7 @@ function xlsxLikeText() {
   ].join(String.fromCharCode(10));
 }
 
-test('行为 · extractScheduleTableFromMaterials 按表头名认列（不认列序号）', () => {
+await test('行为 · extractScheduleTableFromMaterials 按表头名认列（不认列序号）', () => {
   const svc = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'schedule.service'));
   const parsed = svc.extractScheduleTableFromMaterials(xlsxLikeText());
   assert(parsed && parsed.rows.length === 5, '没解析出 5 行');
@@ -3010,7 +3011,7 @@ test('行为 · extractScheduleTableFromMaterials 按表头名认列（不认列
   assert(parsed.rows[4].chapterTitle === '问道篇', '换篇后篇名未切换');
 });
 
-test('行为 · 章序号那一列表头为空时按篇名出现顺序推导（老师真表就是空表头）', () => {
+await test('行为 · 章序号那一列表头为空时按篇名出现顺序推导（老师真表就是空表头）', () => {
   const svc = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'schedule.service'));
   // 去掉「一/二」那列的值，模拟只有篇名没有章序号
   const text = xlsxLikeText().split(String.fromCharCode(10))
@@ -3021,7 +3022,7 @@ test('行为 · 章序号那一列表头为空时按篇名出现顺序推导（�
   assert(parsed.rows[4].chapter === '二', '第二篇未推导为「二」');
 });
 
-test('行为 · applyMaterialScheduleTable 覆盖 AI 的四列并如实汇报改了几处', () => {
+await test('行为 · applyMaterialScheduleTable 覆盖 AI 的四列并如实汇报改了几处', () => {
   const svc = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'schedule.service'));
   const text = xlsxLikeText();
   const bad = { schedule: Array.from({ length: 5 }, (_, i) => ({
@@ -3038,21 +3039,21 @@ test('行为 · applyMaterialScheduleTable 覆盖 AI 的四列并如实汇报改
   assert(svc.verifyContentAnchoring(fixed.schedule, text).rewritten.length === 0, '覆盖后复查仍报改写');
 });
 
-test('行为 · 认不出表结构时返回 null，绝不猜（普通段落不能被当成表）', () => {
+await test('行为 · 认不出表结构时返回 null，绝不猜（普通段落不能被当成表）', () => {
   const svc = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'schedule.service'));
   assert(svc.extractScheduleTableFromMaterials('本课程共 72 学时，分六大篇章，采用项目化教学。') === null,
     '把普通段落误判成结构表——会拿垃圾覆盖 AI 结果');
   assert(svc.extractScheduleTableFromMaterials('') === null, '空素材未返回 null');
 });
 
-test('源 · 原始素材始终拼接（语境档案不得把结构表挡在门外）', () => {
+await test('源 · 原始素材始终拼接（语境档案不得把结构表挡在门外）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'schedule.handlers.js'), 'utf8');
   assert(/rawMaterialsText/.test(src), '缺 rawMaterialsText——档案存在时原始素材会被整个跳过');
   assert(/courseContext\.referenceText = \[courseContext\.referenceText, courseContext\.rawMaterialsText\]/.test(src),
     '档案与原始素材未拼接（结构表到不了 service）');
 });
 
-test('源 · 覆盖战报要显示给老师（不能只写进终端日志）', () => {
+await test('源 · 覆盖战报要显示给老师（不能只写进终端日志）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'ScheduleStage.jsx'), 'utf8');
   assert(/materialTableApplied/.test(src), '界面没显示"哪几列是按你的表填的"');
   assert(/课程结构明细表/.test(src), '战报缺少来源说明');
@@ -3065,7 +3066,7 @@ test('源 · 覆盖战报要显示给老师（不能只写进终端日志）', (
 //   锚定校验因"无素材"返回 checked:false → 红条也不弹 → 错误一路无声通过。
 console.log('\n【素材存储】建课上传的文件必须落库，且零素材时必须大声告知');
 
-test('行为 · db.createNotebook 必须持久化 courseMaterials（白名单漏字段 = 素材静默消失）', () => {
+await test('行为 · db.createNotebook 必须持久化 courseMaterials（白名单漏字段 = 素材静默消失）', () => {
   const dbSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'database', 'db-simple.js'), 'utf8');
   const m = dbSrc.match(/createNotebook\(data\)\s*\{[\s\S]*?return notebook;/);
   assert(m, '找不到 createNotebook 实现');
@@ -3073,7 +3074,7 @@ test('行为 · db.createNotebook 必须持久化 courseMaterials（白名单漏
     'createNotebook 没把 courseMaterials 写进 notebook——建课上传的素材会被静默丢弃');
 });
 
-test('源 · 素材落库失败必须弹错不静默', () => {
+await test('源 · 素材落库失败必须弹错不静默', () => {
   // 2026-08-08 建课弹窗删除后，素材上传全部收口到 ⓪ 备课空间（MaterialStage）。
   // 断言精神不变：保存失败不得静默——素材丢了下游全是 AI 瞎编，老师却不知情。
   const ms = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'MaterialStage.jsx'), 'utf8');
@@ -3082,7 +3083,7 @@ test('源 · 素材落库失败必须弹错不静默', () => {
   assert(/没保存成功/.test(ms), '素材保存失败被静默——后面全是 AI 瞎编，老师却不知道');
 });
 
-test('源 · 零素材时界面必须显著告警（不能让老师以为 AI 读了他的文件）', () => {
+await test('源 · 零素材时界面必须显著告警（不能让老师以为 AI 读了他的文件）', () => {
   const svc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'services', 'schedule.service.js'), 'utf8');
   assert(/noMaterials: !_refText/.test(svc), 'service 未返回 noMaterials');
   const h = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'schedule.handlers.js'), 'utf8');
@@ -3101,7 +3102,7 @@ test('源 · 零素材时界面必须显著告警（不能让老师以为 AI 读
 //   quiz/homework 在 2026-05-30 补过，没推广到 schedule/design。
 console.log('\n【确认解锁】confirm 后必须重算 unlockedStages，并自动进入下一阶段');
 
-test('源 · v2:confirmSchedule 确认后重算并持久化解锁状态', () => {
+await test('源 · v2:confirmSchedule 确认后重算并持久化解锁状态', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'schedule.handlers.js'), 'utf8');
   const body = src.slice(src.indexOf("ipcMain.handle('v2:confirmSchedule'"));
   const seg = body.slice(0, body.indexOf('ipcMain.handle', 40));
@@ -3110,7 +3111,7 @@ test('源 · v2:confirmSchedule 确认后重算并持久化解锁状态', () => 
   assert(/unlockedStages: nextWorkflow\?\.unlockedStages/.test(seg), '未把最新解锁列表回给前端');
 });
 
-test('源 · v2:confirmDesign 同样要重算（与 schedule 同病）', () => {
+await test('源 · v2:confirmDesign 同样要重算（与 schedule 同病）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'design.handlers.js'), 'utf8');
   const body = src.slice(src.indexOf("ipcMain.handle('v2:confirmDesign'"));
   const seg = body.slice(0, body.indexOf('ipcMain.handle', 40));
@@ -3120,7 +3121,7 @@ test('源 · v2:confirmDesign 同样要重算（与 schedule 同病）', () => {
     'confirmDesign 没重算 unlockedStages（或跳转语义被改回了自动跳）');
 });
 
-test('源 · 确认进度表后自动进入教学设计（且不能走 selectStage 的过期闭包守卫）', () => {
+await test('源 · 确认进度表后自动进入教学设计（且不能走 selectStage 的过期闭包守卫）', () => {
   const app = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'V2App.jsx'), 'utf8');
   const seg = app.slice(app.indexOf('const handleConfirmSchedule'), app.indexOf('const handleExportScheduleWord'));
   assert(/setWorkflowStage\(\{ notebookId: selectedNotebookId, stage: 'design' \}\)/.test(seg),
@@ -3129,7 +3130,7 @@ test('源 · 确认进度表后自动进入教学设计（且不能走 selectSta
     "不能用 selectStage：它的 unlockedStages 来自旧渲染闭包，刚解锁的 design 会被自己挡回来");
 });
 
-test('源 · userData 必须显式钉定（否则开发版/安装版读两个数据库）', () => {
+await test('源 · userData 必须显式钉定（否则开发版/安装版读两个数据库）', () => {
   const idx = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'index.js'), 'utf8');
   assert(/app\.setPath\('userData'/.test(idx),
     'userData 没钉定 —— 开发版会落到 %APPDATA%\\Electron，与安装版数据互不可见');
@@ -3152,7 +3153,7 @@ test('源 · userData 必须显式钉定（否则开发版/安装版读两个数
 //     批量复核永远 0 节 / 批量导出永远 0 份 / 语境档案分支从未生效 / 按原标题重排永远失败。
 console.log('\n【db 契约】ipc 层调用的 db 方法必须真实存在，且不得静默兜底');
 
-test('契约 · ipc/v2 里调用的每个 db.xxx() 都必须在 DatabaseManager 上存在', () => {
+await test('契约 · ipc/v2 里调用的每个 db.xxx() 都必须在 DatabaseManager 上存在', () => {
   const DB = require(path.resolve(__dirname, '..', 'src', 'main', 'database', 'db-simple'));
   const proto = DB.prototype || {};
   const dir = path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2');
@@ -3176,7 +3177,7 @@ test('契约 · ipc/v2 里调用的每个 db.xxx() 都必须在 DatabaseManager 
     `调用了 DatabaseManager 上不存在的方法（会静默失效或直接崩）：\n     ${missing.join('\n     ')}`);
 });
 
-test('契约 · 不允许 `db.method ? db.method() : 兜底` 的静默降级写法', () => {
+await test('契约 · 不允许 `db.method ? db.method() : 兜底` 的静默降级写法', () => {
   const dir = path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2');
   const bad = [];
   for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.js'))) {
@@ -3191,7 +3192,7 @@ test('契约 · 不允许 `db.method ? db.method() : 兜底` 的静默降级写�
     '若确实是可选能力，请显式 if + 明确错误信息，不要用三元静默吞掉。');
 });
 
-test('行为 · getArtifactsByNotebook 真能按 notebookId 取到产物', () => {
+await test('行为 · getArtifactsByNotebook 真能按 notebookId 取到产物', () => {
   const DB = require(path.resolve(__dirname, '..', 'src', 'main', 'database', 'db-simple'));
   assert(typeof DB.prototype.getArtifactsByNotebook === 'function', '方法缺失');
   const fake = {
@@ -3204,7 +3205,7 @@ test('行为 · getArtifactsByNotebook 真能按 notebookId 取到产物', () =>
   assert(Array.isArray(out) && out.length === 2, '未返回产物列表');
 });
 
-test('源 · 批量跑完要自动重新质检（老师：跑完 5 节复核仍显示 0 节）', () => {
+await test('源 · 批量跑完要自动重新质检（老师：跑完 5 节复核仍显示 0 节）', () => {
   const bp = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'BatchLessonPanel.jsx'), 'utf8');
   assert(/onBatchFinished/.test(bp), '批量结束没有回调，复核面板不会刷新');
   const rp = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'BatchReviewPanel.jsx'), 'utf8');
@@ -3214,7 +3215,7 @@ test('源 · 批量跑完要自动重新质检（老师：跑完 5 节复核仍�
     'DesignStage 未把批量完成串到复核刷新');
 });
 
-test('源 · 数据库路径要显示在界面上（排障时不再靠猜是哪个库）', () => {
+await test('源 · 数据库路径要显示在界面上（排障时不再靠猜是哪个库）', () => {
   const wh = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'workspace.handlers.js'), 'utf8');
   assert(/dbPath/.test(wh), 'getWorkspaceRoot 未返回数据库路径');
   const rp = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'BatchReviewPanel.jsx'), 'utf8');
@@ -3224,7 +3225,7 @@ test('源 · 数据库路径要显示在界面上（排障时不再靠猜是哪�
 // ── 【H14 反模板化】prompt / 代码里不许有校名·学年·学期的默认值 ──────────────
 console.log('\n【H14】办学信息不得硬编码（2026-08-06 在 report.md 又发现一批）');
 
-test('H14 · prompt 与服务层不得出现具体校名/教师名作为默认值', () => {
+await test('H14 · prompt 与服务层不得出现具体校名/教师名作为默认值', () => {
   const files = []
     .concat(fs.readdirSync(path.resolve(__dirname, '..', 'prompts')).map((f) => ['prompts', f]))
     .concat(['schedule.service.js', 'design.service.js', 'report.service.js'].map((f) => ['src/main/services', f]));
@@ -3246,7 +3247,7 @@ test('H14 · prompt 与服务层不得出现具体校名/教师名作为默认�
 // ── 【讲稿字数】由教学设计的环节时长推导，不由 PPT 页数/全局常数决定 ──────────
 console.log('\n【讲稿字数】口播分钟 × 语速，两种课型必须给出不同预算');
 
-test('行为 · computeNarrationBudget 按环节时长与主讲占比推导字数', () => {
+await test('行为 · computeNarrationBudget 按环节时长与主讲占比推导字数', () => {
   const { computeNarrationBudget } = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'lecture-budget.service'));
   const theory = computeNarrationBudget({ inClass: { phases: [
     { phase: '导入新课', duration: '5分钟' }, { phase: '知识讲授', duration: '35分钟' },
@@ -3267,7 +3268,7 @@ test('行为 · computeNarrationBudget 按环节时长与主讲占比推导字�
   assert(theory.breakdown.length === 5, '未逐环节给出字数分配（老师无法核对来源）');
 });
 
-test('行为 · 缺环节时长时明确报不知道，绝不用常数顶上（H14）', () => {
+await test('行为 · 缺环节时长时明确报不知道，绝不用常数顶上（H14）', () => {
   const { computeNarrationBudget } = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'lecture-budget.service'));
   const r = computeNarrationBudget({ inClass: { phases: [{ phase: '导入新课' }, { phase: '讲授' }] } });
   assert(r.ok === false, '没有时长却给出了字数预算 —— 那个数字必然是编的');
@@ -3275,7 +3276,7 @@ test('行为 · 缺环节时长时明确报不知道，绝不用常数顶上（H
   assert(r.target === 0, '缺数据时 target 必须为 0');
 });
 
-test('源 · 生成端与校验端必须同源（否则生成 12000 字、校验判超标）', () => {
+await test('源 · 生成端与校验端必须同源（否则生成 12000 字、校验判超标）', () => {
   const gen = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'script', 'lecture-from-ppt-generator.js'), 'utf8');
   assert(/computeNarrationBudget/.test(gen) && /budgetBlock,/.test(gen),
     '生成器未注入字数预算块');
@@ -3287,11 +3288,11 @@ test('源 · 生成端与校验端必须同源（否则生成 12000 字、校验
   assert(/options\.designContent/.test(q) && /computeNarrationBudget/.test(q),
     '质量校验未接教学设计预算，会与生成端打架');
   const rt = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'runtime.js'), 'utf8');
-  assert(/_designForLecture/.test(rt) && (rt.match(/designContent: this\._designForLecture/g) || []).length >= 2,
+  assert(/_designForLecture/.test(rt) && (rt.match(/designContent: (await )?this\._designForLecture/g) || []).length >= 2,
     'runtime 的讲稿校验未把教学设计传下去');
 });
 
-test('源 · 讲稿 prompt 的 8000 字上限必须让位给预算', () => {
+await test('源 · 讲稿 prompt 的 8000 字上限必须让位给预算', () => {
   const md = fs.readFileSync(path.resolve(__dirname, '..', 'prompts', 'lecture-from-ppt.md'), 'utf8');
   assert(/字数预算/.test(md), 'prompt 未引用字数预算');
   assert(!/单节课讲稿 ≤ 8000 字（防止 AI 失控）/.test(md),
@@ -3304,7 +3305,7 @@ test('源 · 讲稿 prompt 的 8000 字上限必须让位给预算', () => {
 //   输入 800 字要产出 12000 字，多出来的 11000 字只能是水。
 console.log('\n【讲稿反拼凑】教材原文按环节检索 + 分段生成');
 
-test('行为 · 教材检索只在教材类素材里找，且命中相关段落', () => {
+await test('行为 · 教材检索只在教材类素材里找，且命中相关段落', () => {
   const r = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'textbook-retrieval.service'));
   const materials = [
     { kind: '教材原文', fileName: '教材.docx', text: '第三章 空间叙事\n\n动线设计三原则：入口3米内建立第一视觉焦点。\n\n第四章 色彩管理\n\n同色系渐变手法。' },
@@ -3317,7 +3318,7 @@ test('行为 · 教材检索只在教材类素材里找，且命中相关段落'
   assert(hit.passages.every((p) => p.source && p.index > 0), '缺出处标注，老师无法复核');
 });
 
-test('行为 · 没有教材 / 教材与本课不对应时必须明确拒绝，不许硬凑', () => {
+await test('行为 · 没有教材 / 教材与本课不对应时必须明确拒绝，不许硬凑', () => {
   const r = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'textbook-retrieval.service'));
   const noBook = r.retrieveForLesson([{ kind: '课程标准', fileName: 'a', text: '共 72 学时' }], { topic: '空间叙事' });
   assert(noBook.ok === false && /教材/.test(noBook.reason), '无教材时未明确告知');
@@ -3328,7 +3329,7 @@ test('行为 · 没有教材 / 教材与本课不对应时必须明确拒绝，�
   assert(mismatch.ok === false, '教材与本课无关却仍返回段落（会把无关内容写进讲稿）');
 });
 
-test('行为 · generateLectureByPhase 每个环节各调一次，且字数/教材各自独立', async () => {
+await test('行为 · generateLectureByPhase 每个环节各调一次，且字数/教材各自独立', async () => {
   const g = require(path.resolve(__dirname, '..', 'src', 'main', 'script', 'lecture-from-ppt-generator'));
   const seen = [];
   const aiClient = {
@@ -3362,7 +3363,7 @@ test('行为 · generateLectureByPhase 每个环节各调一次，且字数/教�
   assert(out.textbookUsed === true, '未标记用到教材');
 });
 
-test('行为 · 单环节失败不拖垮整节，且失败处留可见占位', async () => {
+await test('行为 · 单环节失败不拖垮整节，且失败处留可见占位', async () => {
   const g = require(path.resolve(__dirname, '..', 'src', 'main', 'script', 'lecture-from-ppt-generator'));
   let n = 0;
   const aiClient = { chat: async () => { n += 1; if (n === 2) throw new Error('限流'); return '### 段\n内容'; } };
@@ -3377,14 +3378,14 @@ test('行为 · 单环节失败不拖垮整节，且失败处留可见占位', a
   assert(/本环节生成失败/.test(out.script), '失败处没留占位 —— 老师会拿到看似完整实则缺段的稿子');
 });
 
-test('源 · 讲稿 handler 默认走分段生成，缺环节时长时回落整节', () => {
+await test('源 · 讲稿 handler 默认走分段生成，缺环节时长时回落整节', () => {
   const h = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'lecture.handlers.js'), 'utf8');
   assert(/generateLectureByPhase\(/.test(h), 'handler 未接分段生成');
   assert(/courseMaterials: _materials/.test(h), '教材素材没传给讲稿生成 —— 教材通道等于没接');
   assert(/回落整节模式/.test(h) && /generateLectureFromPpt\(/.test(h), '缺回落路径，教学设计没填时长会直接失败');
 });
 
-test('源 · 上传类型必须含「教材原文」，否则老师无处上传', () => {
+await test('源 · 上传类型必须含「教材原文」，否则老师无处上传', () => {
   // 2026-08-08：上传界面从建课弹窗（V2App）迁到 ⓪ 备课空间，断言跟着搬家
   const ms = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'MaterialStage.jsx'), 'utf8');
   assert(/MATERIAL_KINDS[\s\S]{0,300}教材原文/.test(ms), '上传类型缺「教材原文」');
@@ -3395,7 +3396,7 @@ test('源 · 上传类型必须含「教材原文」，否则老师无处上传'
 //   自动入库会作废"内容可溯源到老师认可素材"这个唯一质量抓手；讲稿内容出错是教学事故。
 console.log('\n【教材支撑度】审计 → 缺口建议 → 老师确认后入库（不许自动补料）');
 
-test('行为 · auditCoverage 逐条给出重难点溯源与环节缺口', () => {
+await test('行为 · auditCoverage 逐条给出重难点溯源与环节缺口', () => {
   const r = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'textbook-retrieval.service'));
   const { computeNarrationBudget } = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'lecture-budget.service'));
   const design = {
@@ -3415,7 +3416,7 @@ test('行为 · auditCoverage 逐条给出重难点溯源与环节缺口', () =>
     '有支撑却没给出处 —— 老师无法核对');
 });
 
-test('行为 · 没传教材时必须提示"传错文件"这个最可能的原因，而不是直接补料', () => {
+await test('行为 · 没传教材时必须提示"传错文件"这个最可能的原因，而不是直接补料', () => {
   const r = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'textbook-retrieval.service'));
   const none = r.auditCoverage([], { lessonMeta: { topic: 'X' } }, null);
   assert(none.hasTextbook === false && none.score === 0, '空素材未判 0 分');
@@ -3427,7 +3428,7 @@ test('行为 · 没传教材时必须提示"传错文件"这个最可能的原�
   assert(/传错文件/.test(weak.summary), '低支撑度时未提示最可能的原因是传错文件');
 });
 
-test('行为 · 检索建议不得重复拼接课次标题', () => {
+await test('行为 · 检索建议不得重复拼接课次标题', () => {
   const r = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'textbook-retrieval.service'));
   const a = r.auditCoverage(
     [{ kind: '教材原文', fileName: 'a', text: '无关内容' }],
@@ -3439,7 +3440,7 @@ test('行为 · 检索建议不得重复拼接课次标题', () => {
   }));
 });
 
-test('源 · 三个 IPC 齐全，且抓取必须走 web-extractor（H13）', () => {
+await test('源 · 三个 IPC 齐全，且抓取必须走 web-extractor（H13）', () => {
   const m = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'material.handlers.js'), 'utf8');
   ['v2:auditTextbookCoverage', 'v2:openSearchForGap', 'v2:adoptWebMaterial'].forEach((c) => {
     assert(m.indexOf(c) >= 0, `缺 IPC ${c}`);
@@ -3456,7 +3457,7 @@ test('源 · 三个 IPC 齐全，且抓取必须走 web-extractor（H13）', () 
   assert(/auditTextbookCoverageV2/.test(pre) && /adoptWebMaterialV2/.test(pre), 'preload 未暴露通道');
 });
 
-test('源 · 界面不得提供"自动补料"入口（人在回路是本方案的前提）', () => {
+await test('源 · 界面不得提供"自动补料"入口（人在回路是本方案的前提）', () => {
   const panel = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'TextbookCoveragePanel.jsx'), 'utf8');
   assert(/采纳入库/.test(panel), '缺老师确认入库的动作');
   assert(/openSearchForGapV2/.test(panel), '缺"打开搜索"入口（L2）');
@@ -3475,7 +3476,7 @@ test('源 · 界面不得提供"自动补料"入口（人在回路是本方案�
 //   —— 所以站点加权是必需的，不是锦上添花。
 console.log('\n【联网检索】候选清单：按真实返回结构解析 + 站点质量加权');
 
-test('行为 · extractAnnotations 从 Responses 返回里挖出引用（按真实结构）', () => {
+await test('行为 · extractAnnotations 从 Responses 返回里挖出引用（按真实结构）', () => {
   const svc = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'search.service'));
   const resp = {
     output: [
@@ -3493,7 +3494,7 @@ test('行为 · extractAnnotations 从 Responses 返回里挖出引用（按真�
   assert(svc.extractAnnotations({}).length === 0, '空返回未兜住');
 });
 
-test('行为 · 站点加权：高校/期刊加分，付费文档站与商品页减分', () => {
+await test('行为 · 站点加权：高校/期刊加分，付费文档站与商品页减分', () => {
   const svc = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'search.service'));
   const good = svc.scoreSite('https://metalib.nefu.edu.cn/x', '东北林业大学图书馆');
   const farm = svc.scoreSite('https://m.book118.com/html/x.shtm', '原创力文档');
@@ -3504,7 +3505,7 @@ test('行为 · 站点加权：高校/期刊加分，付费文档站与商品页
   assert(good.score > farm.score && good.score > shop.score, '排序会把垃圾来源排到前面');
 });
 
-test('行为 · searchCandidates 缺 key / 缺检索词时明确拒绝，不静默', async () => {
+await test('行为 · searchCandidates 缺 key / 缺检索词时明确拒绝，不静默', async () => {
   const svc = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'search.service'));
   const a = await svc.searchCandidates({ query: 'x' });
   assert(a.ok === false && /API Key/.test(a.reason), '缺 key 未明确报错');
@@ -3512,7 +3513,7 @@ test('行为 · searchCandidates 缺 key / 缺检索词时明确拒绝，不静�
   assert(b.ok === false && /检索词/.test(b.reason), '缺检索词未明确报错');
 });
 
-test('源 · 只取来源清单，丢弃模型总结正文（否则回到"老师没看过来源"的老路）', () => {
+await test('源 · 只取来源清单，丢弃模型总结正文（否则回到"老师没看过来源"的老路）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'services', 'search.service.js'), 'utf8');
   const code = src.split(String.fromCharCode(10)).filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join(String.fromCharCode(10));
   assert(/annotations/.test(code), '没解析 annotations');
@@ -3521,7 +3522,7 @@ test('源 · 只取来源清单，丢弃模型总结正文（否则回到"老师
   assert(/_cache/.test(code), '没有缓存 —— 36 节 × 多缺口会重复烧钱');
 });
 
-test('源 · 候选必须由老师采纳，界面不得自动入库', () => {
+await test('源 · 候选必须由老师采纳，界面不得自动入库', () => {
   const panel = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'TextbookCoveragePanel.jsx'), 'utf8');
   assert(/searchGapCandidatesV2/.test(panel), '界面未接候选检索');
   assert(/采纳/.test(panel) && /adoptUrl/.test(panel), '候选没有老师手动采纳的动作');
@@ -3540,7 +3541,7 @@ test('源 · 候选必须由老师采纳，界面不得自动入库', () => {
 //   叠加行内 `minWidth: 0` 压过 CSS `min-width: 500px`，才让列能塌到 0。
 console.log('\n【布局】阶段中间列不得被压塌（否则老师直接看不到功能）');
 
-test('源 · .v2-stage-center 不得再有 resize: horizontal', () => {
+await test('源 · .v2-stage-center 不得再有 resize: horizontal', () => {
   const css = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'v2.css'), 'utf8');
   const i = css.indexOf('.v2-stage-center {', css.indexOf('.v2-sidebar'));
   const seg = i >= 0 ? css.slice(i, i + 400) : '';
@@ -3548,7 +3549,7 @@ test('源 · .v2-stage-center 不得再有 resize: horizontal', () => {
     '.v2-stage-center 仍可拖拽缩放 —— 拖窄后手柄消失，老师无法恢复');
 });
 
-test('源 · 行内 minWidth 不得为 0（会压过 CSS 的 min-width 兜底）', () => {
+await test('源 · 行内 minWidth 不得为 0（会压过 CSS 的 min-width 兜底）', () => {
   const bad = [];
   ['LectureStage', 'HomeworkStage', 'QuizStage', 'DesignStage', 'PptStage'].forEach((n) => {
     const p = path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', n + '.jsx');
@@ -3566,7 +3567,7 @@ test('源 · 行内 minWidth 不得为 0（会压过 CSS 的 min-width 兜底）
 //   不至于说在讲课稿阶段，你没有上传历史教材，它审计你的相关性为 0%」
 console.log('\n【备课空间】素材按用途标签选取，不再按 kind 硬过滤');
 
-test('行为 · deriveTags：手动标签 > kind 推导 > 文件名兜底 > 留空', () => {
+await test('行为 · deriveTags：手动标签 > kind 推导 > 文件名兜底 > 留空', () => {
   const lib = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'material-library.service'));
   assert(lib.deriveTags({ tags: ['content'], kind: '课程标准' })[0] === 'content', '手动标签未优先');
   assert(lib.deriveTags({ kind: '课程标准' })[0] === 'boundary', 'kind 未推导');
@@ -3575,7 +3576,7 @@ test('行为 · deriveTags：手动标签 > kind 推导 > 文件名兜底 > 留�
     '推不出时应留空 —— 乱标会把无关素材注进讲稿，违反可溯源');
 });
 
-test('行为 · selectForPurpose 命中的排前面，未打标的兜底在后（strict 时剔除）', () => {
+await test('行为 · selectForPurpose 命中的排前面，未打标的兜底在后（strict 时剔除）', () => {
   const lib = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'material-library.service'));
   const ms = [
     { fileName: 'a.docx', kind: '课程标准', text: 'x' },
@@ -3589,7 +3590,7 @@ test('行为 · selectForPurpose 命中的排前面，未打标的兜底在后�
   assert(strict.length === 1, 'strict 未剔除不相关素材');
 });
 
-test('行为 · 老师把教材传成"其他"也不该被判 0%（旧逻辑的误伤）', () => {
+await test('行为 · 老师把教材传成"其他"也不该被判 0%（旧逻辑的误伤）', () => {
   const r = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'textbook-retrieval.service'));
   const hit = r.retrieveForLesson(
     [{ fileName: '教材.docx', kind: '其他', text: '动线设计三原则：入口3米内建立第一视觉焦点。' }],
@@ -3598,7 +3599,7 @@ test('行为 · 老师把教材传成"其他"也不该被判 0%（旧逻辑的�
   assert(hit.ok && hit.passages.length > 0, 'kind=其他 的教材被误判为无素材');
 });
 
-test('行为 · 只有"定边界"素材时仍应如实报缺（不能为了好看而放宽）', () => {
+await test('行为 · 只有"定边界"素材时仍应如实报缺（不能为了好看而放宽）', () => {
   const r = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'textbook-retrieval.service'));
   const a = r.auditCoverage(
     [{ fileName: '课标.docx', kind: '课程标准', text: '本课程共 72 学时' }],
@@ -3607,7 +3608,7 @@ test('行为 · 只有"定边界"素材时仍应如实报缺（不能为了好�
   assert(a.hasTextbook === false && a.score === 0, '只有课标却判为有讲内容素材 —— 会让老师以为有依据');
 });
 
-test('行为 · auditLibrary 逐阶段报缺料（开工前就说清）', () => {
+await test('行为 · auditLibrary 逐阶段报缺料（开工前就说清）', () => {
   const lib = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'material-library.service'));
   const a = lib.auditLibrary([{ fileName: '课标.docx', kind: '课程标准', text: 'x' }]);
   const lecture = a.stages.find((s) => s.stage === 'lecture');
@@ -3618,7 +3619,7 @@ test('行为 · auditLibrary 逐阶段报缺料（开工前就说清）', () => 
   assert(a.coverage.length === lib.PURPOSE_TAGS.length, '覆盖度未逐标签给出');
 });
 
-test('源 · 前后端标签定义必须一致（改一处漏一处会让界面与检索口径打架）', () => {
+await test('源 · 前后端标签定义必须一致（改一处漏一处会让界面与检索口径打架）', () => {
   const be = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'material-library.service'));
   const fe = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'MaterialStage.jsx'), 'utf8');
   be.PURPOSE_TAGS.forEach((t) => {
@@ -3632,7 +3633,7 @@ test('源 · 前后端标签定义必须一致（改一处漏一处会让界面�
 //   是另一份独立实现，没跟上。已抽成 file-ingest.js 唯一实现。
 console.log('\n【文件读取】唯一实现 + 文件夹上传 + 自动打标');
 
-test('源 · MaterialStage 与建课弹窗必须共用 file-ingest，不得各写一份', () => {
+await test('源 · MaterialStage 与建课弹窗必须共用 file-ingest，不得各写一份', () => {
   const ms = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'MaterialStage.jsx'), 'utf8');
   assert(/from '\.\/file-ingest'/.test(ms), 'MaterialStage 未使用共享读取模块');
   // 不允许再出现自己的 FileReader 分派（那就是副本）
@@ -3640,17 +3641,17 @@ test('源 · MaterialStage 与建课弹窗必须共用 file-ingest，不得各�
   assert(!/new FileReader\(\)/.test(msCode), 'MaterialStage 仍有自己的文件读取实现（副本）');
 });
 
-test('源 · 上传框不得设 accept（否则老师要手动切"所有文件"才看得见资料）', () => {
+await test('源 · 上传框不得设 accept（否则老师要手动切"所有文件"才看得见资料）', () => {
   const ms = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'MaterialStage.jsx'), 'utf8');
   assert(!/accept="\.[^"]*"/.test(ms), 'MaterialStage 上传框仍带 accept 白名单');
 });
 
-test('源 · 必须提供文件夹上传入口（老师：可以直接上传文件夹的）', () => {
+await test('源 · 必须提供文件夹上传入口（老师：可以直接上传文件夹的）', () => {
   const ms = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'MaterialStage.jsx'), 'utf8');
   assert(/webkitdirectory/.test(ms), '缺文件夹上传入口');
 });
 
-test('行为 · autoClassify 按文件名自动打标，推不出时留空不乱标', () => {
+await test('行为 · autoClassify 按文件名自动打标，推不出时留空不乱标', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'file-ingest.js'), 'utf8');
   // 渲染层是 ESM，这里用轻量方式验证规则表齐全（不引入打包器）
   ['课标', '人才培养', '进程表', '教材', '实训', '案例', '课件', '成绩'].forEach((k) => {
@@ -3660,7 +3661,7 @@ test('行为 · autoClassify 按文件名自动打标，推不出时留空不乱
   assert(/xlsx|xls/.test(src) && /html/.test(src), '共享实现里缺 xlsx/html 支持');
 });
 
-test('源 · 整批上传单个失败不得中断其余，且要逐条告诉老师原因', () => {
+await test('源 · 整批上传单个失败不得中断其余，且要逐条告诉老师原因', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'file-ingest.js'), 'utf8');
   assert(/failed\.push/.test(src) && /continue;/.test(src), '单个失败会中断整批');
   const ms = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'MaterialStage.jsx'), 'utf8');
@@ -3673,7 +3674,7 @@ test('源 · 整批上传单个失败不得中断其余，且要逐条告诉老�
 //   四条重难点全被过滤 → 检索词数组为空 → 必然 0 命中。
 console.log('\n【中文分词】长重难点必须能抽出检索词');
 
-test('行为 · 14–17 字的中文重难点必须抽得出检索词（旧逻辑一个都抽不出）', () => {
+await test('行为 · 14–17 字的中文重难点必须抽得出检索词（旧逻辑一个都抽不出）', () => {
   const r = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'textbook-retrieval.service'));
   const long = ['门店陈列传播核心逻辑链路的构成节点', '链路各节点之间的传导关联原理'];
   const terms = r.buildQueryTerms({ topic: '', keyPoints: long });
@@ -3682,7 +3683,7 @@ test('行为 · 14–17 字的中文重难点必须抽得出检索词（旧逻�
   assert(terms.some((t) => t.term === '构成节点'), '未按中文虚词「的」切出可命中的子串');
 });
 
-test('行为 · 长短语能命中真实教材段落，且不误伤无关章节', () => {
+await test('行为 · 长短语能命中真实教材段落，且不误伤无关章节', () => {
   const r = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'textbook-retrieval.service'));
   const book = [{
     kind: '教材原文', fileName: '教材.docx',
@@ -3697,7 +3698,7 @@ test('行为 · 长短语能命中真实教材段落，且不误伤无关章节'
     '把无关章节也捞进来了 —— 滑窗权重过高会造成分心');
 });
 
-test('行为 · 3–4 字滑窗，不用 2 字窗（中文 2 字太泛会把全书捞进来）', () => {
+await test('行为 · 3–4 字滑窗，不用 2 字窗（中文 2 字太泛会把全书捞进来）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'services', 'textbook-retrieval.service.js'), 'utf8');
   const code = src.split(String.fromCharCode(10)).filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join(String.fromCharCode(10));
   assert(/for \(let n = 4; n >= 3; n -= 1\)/.test(code), '滑窗长度不是 3–4');
@@ -3708,7 +3709,7 @@ test('行为 · 3–4 字滑窗，不用 2 字窗（中文 2 字太泛会把全�
 //   顺序即工作流顺序 —— 对应老师反复强调的"批量化生产"：先批量、再复核、最后精修。
 console.log('\n【三段式】阶段页必须有可见的步骤分段');
 
-test('源 · 六个按节阶段都要有分段标题（否则又回到"一堆平级面板"）', () => {
+await test('源 · 六个按节阶段都要有分段标题（否则又回到"一堆平级面板"）', () => {
   const need = ['DesignStage', 'LectureStage', 'PptStage', 'QuizStage', 'HomeworkStage'];
   const miss = [];
   need.forEach((n) => {
@@ -3720,7 +3721,7 @@ test('源 · 六个按节阶段都要有分段标题（否则又回到"一堆平
   assert(miss.length === 0, `这些阶段还没有分段：${miss.join('、')}`);
 });
 
-test('源 · 分段编号必须是 1/2/3 且语义固定（不许各阶段自创顺序）', () => {
+await test('源 · 分段编号必须是 1/2/3 且语义固定（不许各阶段自创顺序）', () => {
   const files = ['DesignStage', 'LectureStage', 'PptStage', 'QuizStage', 'HomeworkStage'];
   files.forEach((n) => {
     const p = path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', n + '.jsx');
@@ -3747,7 +3748,7 @@ test('源 · 分段编号必须是 1/2/3 且语义固定（不许各阶段自创
   });
 });
 
-test('源 · 折叠状态可记忆，但标题栏永远可见（不许折到看不见）', () => {
+await test('源 · 折叠状态可记忆，但标题栏永远可见（不许折到看不见）', () => {
   const p = path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'StageSection.jsx');
   const s = fs.readFileSync(p, 'utf8');
   assert(/localStorage/.test(s), '折叠状态未记忆，老师每次进来都要重新收起');
@@ -3759,7 +3760,7 @@ test('源 · 折叠状态可记忆，但标题栏永远可见（不许折到看�
 //   而批量是"每节产一份"，跑 9 节会产 9 份作业、其中 7 份是废的。
 console.log('\n【产出清单】数量以老师结构表为准 + xlsx 列对齐');
 
-test('行为 · 产出数量按结构表列算，不按节次数算', () => {
+await test('行为 · 产出数量按结构表列算，不按节次数算', () => {
   const mf = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'deliverable-manifest.service'));
   const rows = [
     { session: 1, homework: 0, microVideo: 1 },
@@ -3774,7 +3775,7 @@ test('行为 · 产出数量按结构表列算，不按节次数算', () => {
   assert(/第 3 次课/.test(hw.detail), '未标出处 —— 老师无法核对这个数字是怎么来的');
 });
 
-test('行为 · 结构表缺该列时必须标注"估算"，不能让老师以为确实是 0', () => {
+await test('行为 · 结构表缺该列时必须标注"估算"，不能让老师以为确实是 0', () => {
   const mf = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'deliverable-manifest.service'));
   const rows = [{ session: 1 }, { session: 2 }];
   const hw = mf.build(rows, [1, 2]).items.find((x) => x.stage === 'homework');
@@ -3782,13 +3783,13 @@ test('行为 · 结构表缺该列时必须标注"估算"，不能让老师以�
     '缺列时静默按 0 或按每节一份，都会误导老师');
 });
 
-test('行为 · 勾了进度表里没有的节次要告警，不静默', () => {
+await test('行为 · 勾了进度表里没有的节次要告警，不静默', () => {
   const mf = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'deliverable-manifest.service'));
   const m = mf.build([{ session: 1, homework: 0 }], [1, 99]);
   assert(m.warnings.some((w) => /99/.test(w)), '不存在的节次没有告警');
 });
 
-test('源 · xlsx 读取必须按列字母定位，且认自闭合空单元格', () => {
+await test('源 · xlsx 读取必须按列字母定位，且认自闭合空单元格', () => {
   const s = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'system.handlers.js'), 'utf8');
   const code = s.split(String.fromCharCode(10)).filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join(String.fromCharCode(10));
   assert(/cells\[colIdx\] = plain/.test(code),
@@ -3798,7 +3799,7 @@ test('源 · xlsx 读取必须按列字母定位，且认自闭合空单元格',
     'xlsx 单元格正则不认自闭合标签 —— 合并单元格产生的空格会吞掉下一格');
 });
 
-test('源 · 六个按节阶段都要把 notebookId 传给批量面板（否则算不出清单）', () => {
+await test('源 · 六个按节阶段都要把 notebookId 传给批量面板（否则算不出清单）', () => {
   const miss = [];
   ['DesignStage', 'HomeworkStage', 'LectureStage', 'MicroVideoStage', 'PptStage', 'QuizStage'].forEach((n) => {
     const p = path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', n + '.jsx');
@@ -3811,7 +3812,7 @@ test('源 · 六个按节阶段都要把 notebookId 传给批量面板（否则�
 // ── 【课程骨架】一等产物：确定性提取 + 反向确认图 + 最高锚（2026-08-07 老师拍板）──
 console.log('\n【课程骨架】提取确定性、图能标缺口、确认后成为进度表最高锚');
 
-test('行为 · 从结构表文本提取骨架：篇/次课/学时/标题全对上', () => {
+await test('行为 · 从结构表文本提取骨架：篇/次课/学时/标题全对上', () => {
   const sk = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'course-skeleton.service'));
   const text = [
     '周次 | 课次 | 章节 |  | 标题 | 说明 | 篇章 | 学时 | 授课方式 | 作业次数',
@@ -3826,7 +3827,7 @@ test('行为 · 从结构表文本提取骨架：篇/次课/学时/标题全对�
   assert(s.phases[0].lessons[0].title === '课程介绍与安全教育', '标题丢失');
 });
 
-test('行为 · 只有篇章计划没有逐课标题 → 仍出骨架并逐课报缺（不拒绝）', () => {
+await test('行为 · 只有篇章计划没有逐课标题 → 仍出骨架并逐课报缺（不拒绝）', () => {
   const sk = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'course-skeleton.service'));
   const s = sk.extractSkeleton('（一）使命篇（2次课）思政主线……（二）问道篇（3次课）', { hoursPerSession: 2 });
   assert(s.ok, '篇章计划路径被拒绝——老师会看不到缺口在哪');
@@ -3834,13 +3835,13 @@ test('行为 · 只有篇章计划没有逐课标题 → 仍出骨架并逐课�
   assert(s.gaps.length >= 5, '缺标题未逐课报出');
 });
 
-test('行为 · 什么都抽不到时明确拒绝并说补什么，不猜（H14）', () => {
+await test('行为 · 什么都抽不到时明确拒绝并说补什么，不猜（H14）', () => {
   const sk = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'course-skeleton.service'));
   const s = sk.extractSkeleton('本课程很好，欢迎学习。');
   assert(s.ok === false && /补充/.test(s.gaps[0]), '无据可依时没有明确拒绝');
 });
 
-test('行为 · 确认图 SVG：缺标题标红提示，内容全部转义', () => {
+await test('行为 · 确认图 SVG：缺标题标红提示，内容全部转义', () => {
   const sk = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'course-skeleton.service'));
   const svg = sk.renderSkeletonSvg({
     ok: true, source: 't', totalLessons: 2, totalHours: 4,
@@ -3853,7 +3854,7 @@ test('行为 · 确认图 SVG：缺标题标红提示，内容全部转义', () 
   assert(/viewBox/.test(svg) && /第1次课/.test(svg), '基本结构缺失');
 });
 
-test('源 · 确认后进度表以骨架为最高锚（含无语境档案时的作用域回退）', () => {
+await test('源 · 确认后进度表以骨架为最高锚（含无语境档案时的作用域回退）', () => {
   const h = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'schedule.handlers.js'), 'utf8');
   assert(/course_skeleton/.test(h) && /最高权威/.test(h), '进度表未消费骨架');
   assert(/if \(_skBlock\) return _skBlock;/.test(h),
@@ -3868,7 +3869,7 @@ test('源 · 确认后进度表以骨架为最高锚（含无语境档案时的�
 //   刘老师原话：「建议用这个版本，因为各种教学过程是五段法」「其他的可以考虑删除掉」。
 console.log('\n【模板收敛】教学设计信息图收敛为五段法标准版');
 
-test('行为 · 可见版式只剩 标准版 + 整门课版（其余隐藏但 spec 保留供老数据）', () => {
+await test('行为 · 可见版式只剩 标准版 + 整门课版（其余隐藏但 spec 保留供老数据）', () => {
   const mod = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'infographic-card.service'));
   const Svc = mod.InfographicCardService || mod;
   const keys = Svc.getLayouts().map((x) => x.key);
@@ -3881,7 +3882,7 @@ test('行为 · 可见版式只剩 标准版 + 整门课版（其余隐藏但 sp
   });
 });
 
-test('源 · 标准版 spec 含模板灵魂：五段带分钟、六宫格 2 列、执行清单、禁编数字', () => {
+await test('源 · 标准版 spec 含模板灵魂：五段带分钟、六宫格 2 列、执行清单、禁编数字', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'services', 'infographic-card.service.js'), 'utf8');
   const i = src.indexOf('design_lesson_v5');
   const seg = src.slice(i, i + 3000);
@@ -3891,14 +3892,14 @@ test('源 · 标准版 spec 含模板灵魂：五段带分钟、六宫格 2 列�
   assert(/一个都不许编/.test(seg), '缺 H14 禁编数字约束');
 });
 
-test('源 · 批量与单节默认版式都指向标准版', () => {
+await test('源 · 批量与单节默认版式都指向标准版', () => {
   const app = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'V2App.jsx'), 'utf8');
   assert(/useState\('design_lesson_v5'\)/.test(app), '批量默认版式未指向标准版');
 });
 // ── 【B 收尾 + D 报告】素材库铺满 + 实施数据是教学效果唯一来源（2026-08-07）──
 console.log('\n【B+D】素材库铺满六阶段；报告教学效果只用老师实测数据');
 
-test('源 · quiz/homework/micro-video/report 四个服务都接了素材检索', () => {
+await test('源 · quiz/homework/micro-video/report 四个服务都接了素材检索', () => {
   ['quiz.service.js', 'homework.service.js', 'micro-video.service.js', 'report.service.js'].forEach((f) => {
     const s = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'services', f), 'utf8');
     assert(/retrieveForLesson/.test(s), `${f} 未接素材检索`);
@@ -3906,7 +3907,7 @@ test('源 · quiz/homework/micro-video/report 四个服务都接了素材检索'
   });
 });
 
-test('源 · handler 透传不得引用作用域外变量（quiz/homework 曾盲注入 notebook 崩溃）', () => {
+await test('源 · handler 透传不得引用作用域外变量（quiz/homework 曾盲注入 notebook 崩溃）', () => {
   ['quiz', 'homework'].forEach((n) => {
     const s = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', n + '.handlers.js'), 'utf8');
     assert(/db\.getNotebookById\(notebookId\)/.test(s.slice(s.indexOf('courseMaterials:') - 600, s.indexOf('courseMaterials:') + 400)),
@@ -3914,14 +3915,14 @@ test('源 · handler 透传不得引用作用域外变量（quiz/homework 曾盲
   });
 });
 
-test('行为 · 报告实施数据：只有老师填了的字段进 prompt，空字段不出现', () => {
+await test('行为 · 报告实施数据：只有老师填了的字段进 prompt，空字段不出现', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'services', 'report.service.js'), 'utf8');
   assert(/_IMPL_LABELS/.test(src) && /filter\(\(\[, v\]\) => v\)/.test(src),
     '实施数据未过滤空字段——空字段进 prompt 会诱导 AI 补数字');
   assert(/唯一合法来源，逐字引用，禁止推算/.test(src), '缺"只许引用不许算"约束');
 });
 
-test('源 · report.md 五段式组织 + 教学效果铁律', () => {
+await test('源 · report.md 五段式组织 + 教学效果铁律', () => {
   const md = fs.readFileSync(path.resolve(__dirname, '..', 'prompts', 'report.md'), 'utf8');
   assert(/五段式/.test(md) && /PART4 教学效果/.test(md), '缺五段式组织表');
   assert(/空是诚实，编是事故/.test(md), '缺"没数据就留空"铁律');
@@ -3930,7 +3931,7 @@ test('源 · report.md 五段式组织 + 教学效果铁律', () => {
   assert(!/预计|有望/.test(mdCode), 'prompt 里不该有引导预测的措辞');
 });
 
-test('源 · implementationData 在 createNotebook 白名单里（白名单已咬过两次）', () => {
+await test('源 · implementationData 在 createNotebook 白名单里（白名单已咬过两次）', () => {
   const dbs = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'database', 'db-simple.js'), 'utf8');
   const m = dbs.match(/createNotebook\(data\)\s*\{[\s\S]*?return notebook;/);
   assert(m && /implementationData/.test(m[0]), 'implementationData 会被白名单静默丢弃');
@@ -3947,3 +3948,4 @@ if (fail > 0) {
   process.exit(1);
 }
 process.exit(0);
+})().catch((e) => { console.error(e && e.stack || e); process.exit(1); });

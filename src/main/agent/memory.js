@@ -83,13 +83,13 @@ function scoreSimilarity(memory, notebook) {
  * @param {number} successData.lectureCharCount       - 最终讲稿字数
  * @param {string} [successData.styleHints]           - 本次有效的风格提示（可选）
  */
-function saveMemory(db, notebookId, successData) {
+async function saveMemory(db, notebookId, successData) {
   if (typeof db.saveAgentMemory !== 'function') {
     console.log('[memory] db.saveAgentMemory 未实现，跳过记忆保存');
     return;
   }
 
-  const notebook = db.getNotebookById(notebookId);
+  const notebook = await db.getNotebookById(notebookId);
   if (!notebook) return;
 
   const entry = {
@@ -106,7 +106,7 @@ function saveMemory(db, notebookId, successData) {
     version: 1
   };
 
-  db.saveAgentMemory(entry);
+  await db.saveAgentMemory(entry);
   console.log(`[memory] 已保存《${entry.courseName}》记忆，关键词 ${entry.keywords.length} 个`);
 }
 
@@ -121,10 +121,10 @@ function saveMemory(db, notebookId, successData) {
  * @param {number} [limit=MAX_CONTEXT_ITEMS]
  * @returns {Array} - 相似记忆列表（含 _score 字段）
  */
-function findSimilarMemories(db, notebook, limit = MAX_CONTEXT_ITEMS) {
+async function findSimilarMemories(db, notebook, limit = MAX_CONTEXT_ITEMS) {
   if (typeof db.getAgentMemories !== 'function') return [];
 
-  const memories = db.getAgentMemories();
+  const memories = await db.getAgentMemories();
   if (!memories || memories.length === 0) return [];
 
   const candidates = memories.filter((m) => m.notebookId !== notebook.id);
@@ -146,8 +146,8 @@ function findSimilarMemories(db, notebook, limit = MAX_CONTEXT_ITEMS) {
  * @param {Object} notebook - 当前课程对象
  * @returns {string}
  */
-function buildMemoryContext(db, notebook) {
-  const memories = findSimilarMemories(db, notebook);
+async function buildMemoryContext(db, notebook) {
+  const memories = await findSimilarMemories(db, notebook);
   if (memories.length === 0) return '';
 
   const lines = memories.map((m, idx) => {

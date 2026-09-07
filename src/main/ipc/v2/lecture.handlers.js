@@ -50,7 +50,7 @@ function register(ipcMain, getDeps) {
       if (result?.success && db && lm && (lm.lessonNumber || lm.topic)) {
         const notebookId = Number(payload.notebookId);
         const latest = typeof db.getLatestArtifact === 'function'
-          ? db.getLatestArtifact(notebookId, 'lecture_final', 'lecture')
+          ? await db.getLatestArtifact(notebookId, 'lecture_final', 'lecture')
           : null;
         if (latest && typeof db.updateArtifact === 'function') {
           const oldMeta = latest.metadata || {};
@@ -61,7 +61,7 @@ function register(ipcMain, getDeps) {
             topic: String(lm.topic || '').trim() || String(oldMeta.topic || '').trim(),
             source: 'v2:importLectureArtifact(filename)',
           };
-          db.updateArtifact(latest.id, { metadata: merged });
+          await db.updateArtifact(latest.id, { metadata: merged });
           result.imported.lessonMetaApplied = { lessonNumber: merged.lessonNumber, topic: merged.topic, artifactId: latest.id };
         }
       }
@@ -85,22 +85,22 @@ function register(ipcMain, getDeps) {
 
       const notebookId = Number(payload.notebookId);
       if (!notebookId) throw new Error('缺少 notebookId');
-      const notebook = db.getNotebookById(notebookId);
+      const notebook = await db.getNotebookById(notebookId);
       if (!notebook) throw new Error(`找不到 notebook ${notebookId}`);
 
       // 取 session 上下文（v4.2.0 新增）
       const session = (typeof db.getSessionContext === 'function')
-        ? db.getSessionContext(notebookId)
+        ? await db.getSessionContext(notebookId)
         : {};
 
       // ── 1. 解析 PPT artifact ────────────────────────────────────────
       const pptArtifactId = payload.pptArtifactId || session?.activePptOutlineId;
       let pptArtifact = null;
       if (pptArtifactId) {
-        pptArtifact = db.getArtifactById(pptArtifactId);
+        pptArtifact = await db.getArtifactById(pptArtifactId);
       }
       if (!pptArtifact && typeof db.getLatestArtifact === 'function') {
-        pptArtifact = db.getLatestArtifact(notebookId, 'ppt_outline', 'ppt');
+        pptArtifact = await db.getLatestArtifact(notebookId, 'ppt_outline', 'ppt');
       }
       if (!pptArtifact) {
         return {
@@ -119,10 +119,10 @@ function register(ipcMain, getDeps) {
         || session?.activeDesignArtifactId;
       let designArtifact = null;
       if (designArtifactId) {
-        designArtifact = db.getArtifactById(designArtifactId);
+        designArtifact = await db.getArtifactById(designArtifactId);
       }
       if (!designArtifact && typeof db.getLatestArtifact === 'function') {
-        designArtifact = db.getLatestArtifact(notebookId, 'design_doc', 'design');
+        designArtifact = await db.getLatestArtifact(notebookId, 'design_doc', 'design');
       }
       const designContent = designArtifact?.content || null;
       const lessonMeta = designArtifact?.metadata

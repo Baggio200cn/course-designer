@@ -86,7 +86,7 @@ function register(ipcMain, getDeps) {
       const notebookId = Number(payload.notebookId);
       if (result?.success && Number.isFinite(notebookId) && notebookId > 0) {
         try {
-          const existing = db.getNotebookById(notebookId);
+          const existing = await db.getNotebookById(notebookId);
           const previousProject = existing?.courseProject && typeof existing.courseProject === 'object'
             ? existing.courseProject
             : {};
@@ -104,7 +104,7 @@ function register(ipcMain, getDeps) {
             lastCompiledAt: new Date().toISOString(),
             updatedAt: new Date().toISOString()
           };
-          db.updateNotebook(notebookId, {
+          await db.updateNotebook(notebookId, {
             courseRequirementsText: payload.requirementsText || '',
             coursePipeline: result.data || null,
             coursePipelineUpdatedAt: new Date().toISOString(),
@@ -126,11 +126,11 @@ function register(ipcMain, getDeps) {
     try {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
-      const notebook = db.getNotebookById(notebookId);
+      const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
-      const modules = db.getModulesByNotebook(notebookId);
-      const schedule = db.getTeachingSchedule(notebookId) || [];
-      const resources = db.listResources({ notebookId });
+      const modules = await db.getModulesByNotebook(notebookId);
+      const schedule = await db.getTeachingSchedule(notebookId) || [];
+      const resources = await db.listResources({ notebookId });
       const materialDigest = resources.slice(0, 30).map((item) => ({
         id: item.id,
         name: item.name || item.originalName || '',
@@ -169,7 +169,7 @@ function register(ipcMain, getDeps) {
           totalHours: notebook.totalHours || 0,
           grade: notebook.grade || ''
         },
-        framework: db.getCurrentFramework(notebookId)?.content || previousProject.framework || {},
+        framework: (await db.getCurrentFramework(notebookId))?.content || previousProject.framework || {},
         schedule,
         modules,
         requirementsText,
@@ -179,7 +179,7 @@ function register(ipcMain, getDeps) {
         lastCompiledAt: new Date().toISOString(),
         updatedAt: new Date().toISOString()
       };
-      db.updateNotebook(notebookId, {
+      await db.updateNotebook(notebookId, {
         courseRequirementsText: requirementsText,
         courseProject,
         coursePipeline: run.data || null,
@@ -197,11 +197,11 @@ function register(ipcMain, getDeps) {
     try {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
-      const notebook = db.getNotebookById(notebookId);
+      const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
       const discussionDraft = String(payload.discussionDraft || '');
       const comments = Array.isArray(payload.comments) ? payload.comments : [];
-      const updated = patchCourseProject(notebookId, {
+      const updated = await patchCourseProject(notebookId, {
         discussionDraft,
         discussionComments: comments,
         dirty: true,
@@ -220,10 +220,10 @@ function register(ipcMain, getDeps) {
     try {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
-      const notebook = db.getNotebookById(notebookId);
+      const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
       const patch = payload.patch && typeof payload.patch === 'object' ? payload.patch : {};
-      const updated = patchCourseProject(notebookId, {
+      const updated = await patchCourseProject(notebookId, {
         ...patch,
         dirty: true,
         dirtyReason: patch.dirtyReason || 'course-project-patch',

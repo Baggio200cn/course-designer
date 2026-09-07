@@ -22,7 +22,7 @@
     "verify:hours": "node scripts/verify-schedule-hours-conservation.js",
     "verify:boot": "node scripts/verify-boot-hardening.js",
     "verify:home-progress": "node scripts/verify-home-progress.js && node scripts/verify-doc-consistency.js",
-    "verify:gate": "node scripts/verify-contracts-v8.js && node scripts/verify-workflow-integration-v8.js && node scripts/verify-migrations-runner-v8.js && node scripts/verify-export-content-v8.js && node scripts/verify-schedule-hours-conservation.js && node scripts/verify-boot-hardening.js && node scripts/verify-home-progress.js && node scripts/verify-doc-consistency.js && node scripts/verify-workspace-canvas-v1.js && node scripts/verify-web-server.js && node scripts/verify-render-shim.js && node scripts/verify-ui-shell-v48.js && node scripts/verify-ui-seeded-v48.js",
+    "verify:gate": "node scripts/verify-contracts-v8.js && node scripts/verify-db-async.js && node scripts/verify-db-pg-parity.js && node scripts/verify-db-migration.js && node scripts/verify-workflow-integration-v8.js && node scripts/verify-migrations-runner-v8.js && node scripts/verify-export-content-v8.js && node scripts/verify-schedule-hours-conservation.js && node scripts/verify-boot-hardening.js && node scripts/verify-home-progress.js && node scripts/verify-doc-consistency.js && node scripts/verify-workspace-canvas-v1.js && node scripts/verify-web-server.js && node scripts/verify-render-shim.js && node scripts/verify-ui-shell-v48.js && node scripts/verify-ui-seeded-v48.js",
     "verify:all": "node scripts/verify-contracts-v8.js && node scripts/verify-workflow-integration-v8.js && node scripts/verify-migrations-runner-v8.js && node scripts/verify-export-content-v8.js && echo \"OK: A 类发布门禁全过\"",
     "verify:release": "node scripts/verify-contracts-v8.js && node scripts/verify-workflow-integration-v8.js && node scripts/verify-migrations-runner-v8.js && node scripts/verify-export-content-v8.js && vite build && electron-builder",
     "autopilot:nightly": "node scripts/autopilot/gap-engine.js",
@@ -31,7 +31,10 @@
     "verify:web": "node scripts/verify-web-server.js",
     "verify:ui-shell": "node scripts/verify-ui-shell-v48.js",
     "verify:ui-seeded": "node scripts/verify-ui-seeded-v48.js",
-    "verify:render": "node scripts/verify-render-shim.js"
+    "verify:db-async": "node scripts/verify-db-async.js",
+    "verify:db-migration": "node scripts/verify-db-migration.js",
+    "verify:render": "node scripts/verify-render-shim.js",
+    "verify:db-parity": "node scripts/verify-db-pg-parity.js"
   },
   "keywords": [
     "electron",
@@ -43,12 +46,16 @@
   "author": "Baggio & Claude",
   "license": "Private",
   "devDependencies": {
+    "@babel/parser": "^7.28.6",
+    "@babel/traverse": "^7.28.6",
+    "@babel/types": "^7.28.6",
     "@vitejs/plugin-react": "^4.2.1",
     "electron": "^28.3.3",
     "electron-builder": "^24.9.1",
     "vite": "^5.0.10"
   },
   "dependencies": {
+    "@electric-sql/pglite": "^0.5.8",
     "@imgly/background-removal-node": "^1.4.5",
     "antd": "^5.12.8",
     "archiver": "^6.0.1",
@@ -60,6 +67,7 @@
     "lucide-react": "^0.309.0",
     "mammoth": "^1.6.0",
     "pdf-parse": "^2.4.5",
+    "pg": "^8.23.0",
     "playwright-core": "^1.62.1",
     "pptxgenjs": "^3.12.0",
     "react": "^18.2.0",

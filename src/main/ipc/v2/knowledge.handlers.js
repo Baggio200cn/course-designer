@@ -33,11 +33,11 @@ function register(ipcMain, getDeps) {
     try {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
-      const nb = db.getNotebookById(notebookId);
+      const nb = await db.getNotebookById(notebookId);
       if (!nb) return { success: false, error: 'Notebook not found' };
       const mats = Array.isArray(nb.courseMaterials) ? nb.courseMaterials : [];
       if (!mats.length) return { success: false, error: '素材池为空——请先在「素材池」上传课程文件' };
-      const arts = db.listArtifacts({ notebookId }) || [];
+      const arts = await db.listArtifacts({ notebookId }) || [];
       const designs = latestByLesson(arts, 'design_doc');
       const sch = arts.filter((a) => a.type === 'schedule_table' && a.status !== 'deleted').sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))[0];
       // ① 文件级 + 段落级 + 数字锚点
@@ -66,7 +66,7 @@ function register(ipcMain, getDeps) {
         glossaryExtra: merged.filter((g) => g.status === 'extra').length,
         annotatedAt: new Date().toISOString(),
       };
-      db.updateNotebook(notebookId, { courseMaterials: annotated, glossary, knowledgeStats: stats });
+      await db.updateNotebook(notebookId, { courseMaterials: annotated, glossary, knowledgeStats: stats });
       console.log(`[v2:knowledgeAnnotate] ${stats.materials} 文件 · ${stats.segments} 段 · 概念命中 ${stats.segmentsWithConcepts} · 数字 ${stats.numbers} · 术语主候选 ${stats.glossaryMain}`);
       return { success: true, data: { stats, glossary } };
     } catch (e) {
@@ -79,7 +79,7 @@ function register(ipcMain, getDeps) {
   ipcMain.handle('v2:knowledgeGet', async (event, notebookId) => {
     const { db } = getDeps();
     try {
-      const nb = db.getNotebookById(Number(notebookId));
+      const nb = await db.getNotebookById(Number(notebookId));
       if (!nb) return { success: false, error: 'Notebook not found' };
       return { success: true, data: { glossary: nb.glossary || { version: 0, items: [] }, courseFacts: nb.courseFacts || null, stats: nb.knowledgeStats || null, materialsAnnotated: (nb.courseMaterials || []).filter((m) => Array.isArray(m.segments)).length } };
     } catch (e) { return { success: false, error: e.message }; }
@@ -90,7 +90,7 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       const notebookId = Number(payload.notebookId);
-      const nb = db.getNotebookById(notebookId);
+      const nb = await db.getNotebookById(notebookId);
       if (!nb) return { success: false, error: 'Notebook not found' };
       const items = Array.isArray(payload.items) ? payload.items : [];
       const cleaned = items.map((g) => ({
@@ -103,13 +103,13 @@ function register(ipcMain, getDeps) {
       const mats = (nb.courseMaterials || []).map((m) => ({ ...m, segments: Array.isArray(m.segments) ? m.segments : annotate.segmentMaterial(m) }));
       const segs = mats.flatMap((m) => m.segments);
       annotate.annotateConcepts(segs, cleaned);
-      db.updateNotebook(notebookId, { glossary, courseMaterials: mats });
+      await db.updateNotebook(notebookId, { glossary, courseMaterials: mats });
       const confirmed = cleaned.filter((g) => g.status === 'confirmed').length;
       // 2026-08-27 老师反馈「完成此阶段，课程资料显示还是空」：术语表是本阶段成品之一，
       //   确认时写一份 md 进 00-课程资料（失败不阻断保存——auto-archive 纪律 1）
       try {
         const ws = require('../../services/workspace-dir.service');
-        const dir = ws.ensureStageDir({ db, courseName: nb.name, stage: 'material' });
+        const dir = await ws.ensureStageDir({ db, courseName: nb.name, stage: 'material' });
         const main = cleaned.filter((g) => g.status !== 'rejected' && g.status !== 'extra');
         const lines = [
           `# ${nb.name || '课程'} · 术语表（v${glossary.version}）`, '',
@@ -129,7 +129,7 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       const notebookId = Number(payload.notebookId);
-      const nb = db.getNotebookById(notebookId);
+      const nb = await db.getNotebookById(notebookId);
       if (!nb) return { success: false, error: 'Notebook not found' };
       const draft = facts.buildCourseFactsDraft(nb, { existing: nb.courseFacts || null, glossaryVersion: Number(nb.glossary?.version) || 0 });
       // AI 一次性：从权威 ≥3 的素材（课标/建设报告/进程表）抽考核框架/平台/身份——老师改定前只是草稿
@@ -163,16 +163,16 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       const notebookId = Number(payload.notebookId);
-      const nb = db.getNotebookById(notebookId);
+      const nb = await db.getNotebookById(notebookId);
       if (!nb) return { success: false, error: 'Notebook not found' };
       const f = payload.facts && typeof payload.facts === 'object' ? payload.facts : null;
       if (!f) return { success: false, error: '缺 facts' };
       const saved = { ...f, confirmed: true, confirmedAt: new Date().toISOString(), version: (Number(nb.courseFacts?.version) || 0) + 1 };
-      db.updateNotebook(notebookId, { courseFacts: saved });
+      await db.updateNotebook(notebookId, { courseFacts: saved });
       // 2026-08-27 同术语表：课程级事实确认后写 md 进 00-课程资料（复用 courseFactsText 唯一实现）
       try {
         const ws = require('../../services/workspace-dir.service');
-        const dir = ws.ensureStageDir({ db, courseName: nb.name, stage: 'material' });
+        const dir = await ws.ensureStageDir({ db, courseName: nb.name, stage: 'material' });
         const body = [
           `# ${nb.name || '课程'} · 课程级事实（v${saved.version}）`, '',
           `> 确认于 ${new Date().toLocaleString('zh-CN')}——此后各环节生成时"只许引用"本表内容`, '',
@@ -189,13 +189,13 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       const notebookId = Number(payload.notebookId);
-      const nb = db.getNotebookById(notebookId);
+      const nb = await db.getNotebookById(notebookId);
       if (!nb) return { success: false, error: 'Notebook not found' };
-      const arts = db.listArtifacts({ notebookId }) || [];
+      const arts = await db.listArtifacts({ notebookId }) || [];
       const designs = [...kg.latestByLesson(arts, 'design_doc').values()];
       if (!designs.length) return { success: false, error: '还没有教学设计——知识点从已确认的教学设计里抽取，请先完成设计阶段' };
       const graph = kg.buildKnowledgeGraph({ designs, glossary: nb.glossary || null, courseFacts: nb.courseFacts || null, existing: nb.knowledgeGraph || null });
-      db.updateNotebook(notebookId, { knowledgeGraph: graph });
+      await db.updateNotebook(notebookId, { knowledgeGraph: graph });
       console.log(`[v2:knowledgeGraphBuild] v${graph.version} 节点 ${graph.stats.nodes}（提议 ${graph.stats.proposed} / 已确认 ${graph.stats.confirmed}）· 前置边 ${graph.stats.prereqEdges} · ${graph.stats.lessons} 节`);
       return { success: true, data: { graph } };
     } catch (e) { console.error('[v2:knowledgeGraphBuild]', e); return { success: false, error: e.message }; }
@@ -204,11 +204,11 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       const notebookId = Number(payload.notebookId);
-      const nb = db.getNotebookById(notebookId);
+      const nb = await db.getNotebookById(notebookId);
       if (!nb) return { success: false, error: 'Notebook not found' };
       if (!nb.knowledgeGraph) return { success: false, error: '还没有知识图谱，请先点「提议知识点」' };
       const graph = kg.applyTeacherEdits(nb.knowledgeGraph, Array.isArray(payload.edits) ? payload.edits : []);
-      db.updateNotebook(notebookId, { knowledgeGraph: graph });
+      await db.updateNotebook(notebookId, { knowledgeGraph: graph });
       console.log(`[v2:knowledgeGraphSave] 已确认 ${graph.stats.confirmed} / 否决 ${graph.stats.rejected} / 待过目 ${graph.stats.proposed}`);
       return { success: true, data: { graph } };
     } catch (e) { return { success: false, error: e.message }; }
@@ -218,12 +218,12 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       const notebookId = Number(payload.notebookId);
-      const nb = db.getNotebookById(notebookId);
+      const nb = await db.getNotebookById(notebookId);
       if (!nb) return { success: false, error: 'Notebook not found' };
       if (!nb.knowledgeGraph) return { success: false, error: '还没有知识图谱' };
-      const arts = db.listArtifacts({ notebookId }) || [];
+      const arts = await db.listArtifacts({ notebookId }) || [];
       const coverage = kg.buildCoverageMatrix({ graph: nb.knowledgeGraph, glossary: nb.glossary || null, artifacts: arts });
-      if (payload.persist !== false) db.updateNotebook(notebookId, { knowledgeCoverage: { builtAt: coverage.builtAt, stats: coverage.stats, perLesson: coverage.perLesson, gaps: coverage.gaps.slice(0, 60) } });
+      if (payload.persist !== false) await db.updateNotebook(notebookId, { knowledgeCoverage: { builtAt: coverage.builtAt, stats: coverage.stats, perLesson: coverage.perLesson, gaps: coverage.gaps.slice(0, 60) } });
       return { success: true, data: { coverage, graph: nb.knowledgeGraph } };
     } catch (e) { return { success: false, error: e.message }; }
   });

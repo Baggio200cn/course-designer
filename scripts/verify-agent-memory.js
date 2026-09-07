@@ -13,6 +13,7 @@
 
 'use strict';
 
+(async () => {
 const { extractKeywords, findSimilarMemories, buildMemoryContext } = require('../src/main/agent/memory');
 
 let passed = 0;
@@ -73,10 +74,10 @@ console.log('\n[2] 无历史记忆');
 {
   const db = makeMockDb([]);
   const nb = { id: 1, name: '纺织课', totalHours: 36 };
-  const mems = findSimilarMemories(db, nb);
+  const mems = await findSimilarMemories(db, nb);
   ok('无记忆时返回空数组', Array.isArray(mems) && mems.length === 0);
 
-  const ctx = buildMemoryContext(db, nb);
+  const ctx = await buildMemoryContext(db, nb);
   ok('无记忆时 buildMemoryContext 返回空字符串', ctx === '');
 }
 
@@ -96,7 +97,7 @@ console.log('\n[3] 自身不会成为参考');
   };
   const db = makeMockDb([selfMemory]);
   const nb = { id: 42, name: '纺织品检验', totalHours: 36 };
-  const mems = findSimilarMemories(db, nb);
+  const mems = await findSimilarMemories(db, nb);
   ok('排除自身 notebookId', mems.length === 0);
 }
 
@@ -128,7 +129,7 @@ console.log('\n[4] 相似度排序');
   ];
   const db = makeMockDb(memories);
   const nb = { id: 99, name: '纺织品色彩应用', totalHours: 36, description: '服装色彩', jobTargets: '陈列师', industryScenarios: '', softwareTools: '', grade: '' };
-  const mems = findSimilarMemories(db, nb, 3);
+  const mems = await findSimilarMemories(db, nb, 3);
   ok('有相似记忆时返回结果', mems.length > 0);
   ok('服装色彩排在网络之前', mems[0].notebookId === 10);
   ok('结果含 _score', typeof mems[0]._score === 'number');
@@ -153,7 +154,7 @@ console.log('\n[5] buildMemoryContext 格式');
   ];
   const db = makeMockDb(memories);
   const nb = { id: 55, name: '纺织技术', totalHours: 48, description: '纺织', jobTargets: '纺织技工', industryScenarios: '', softwareTools: '', grade: '' };
-  const ctx = buildMemoryContext(db, nb);
+  const ctx = await buildMemoryContext(db, nb);
   ok('返回非空字符串', typeof ctx === 'string' && ctx.length > 0);
   ok('包含历史标题行', ctx.includes('历史相似课程参考'));
   ok('包含课程名', ctx.includes('纺织工艺基础'));
@@ -189,3 +190,4 @@ if (failed === 0) {
   console.log('❌ 有测试失败，请检查 src/main/agent/memory.js');
   process.exit(1);
 }
+})().catch((e) => { console.error(e && e.stack || e); process.exit(1); });

@@ -930,7 +930,7 @@ async function generatePptPlanV2(params) {
   }
 
   // ── 阶段 1：生成大纲 ──────────────────────────────────────────────────
-  emit('outline-start', { totalHours, mode });
+  await emit('outline-start', { totalHours, mode });
   console.log(`[ppt-pipeline-v2] 阶段 1：生成 ${totalHours} 学时课程的 PPT 大纲…`);
   const outline = await generateOutline({
     aiClient,
@@ -946,7 +946,7 @@ async function generatePptPlanV2(params) {
   // 2026-09-06（准则 4 静默反模式绝育）：AI 大纲 0 页以前静默往下走，到 confirm 才报"页级框架不能为空"，错误离现场 200 秒——这里就炸
   if (!outline.pages.length) throw new Error('AI 大纲返回 0 页（模型没按 JSON 给出 pages，或教学设计内容不足）——请重试；反复出现请检查该节教学设计是否有五段法环节');
   console.log(`[ppt-pipeline-v2] 大纲完成：${outline.pages.length} 页`);
-  emit('outline-done', { totalPages: outline.pages.length });
+  await emit('outline-done', { totalPages: outline.pages.length });
 
   // ── 准备素材切片（design 优先，lecture 兜底）──────────────────────────
   let sectionSlices = {};
@@ -987,7 +987,7 @@ async function generatePptPlanV2(params) {
 
   // ── 阶段 2：并发生成每页详情 ─────────────────────────────────────────
   console.log(`[ppt-pipeline-v2] 阶段 2：并发 ${concurrency} 路生成每页详情…`);
-  emit('detail-start', { totalPages: outline.pages.length, concurrency });
+  await emit('detail-start', { totalPages: outline.pages.length, concurrency });
 
   let completedCount = 0;
   // 跨页去重：整节共享"已用素材段"集合。检索是各页任务的同步前缀（首个 await 之前），
@@ -1054,12 +1054,12 @@ async function generatePptPlanV2(params) {
         }
       }
       completedCount++;
-      emit('detail-page-done', { current: completedCount, total: outline.pages.length, pageTitle: page.title });
+      await emit('detail-page-done', { current: completedCount, total: outline.pages.length, pageTitle: page.title });
       return detail;
     } catch (e) {
       console.warn(`[ppt-pipeline-v2] 第 ${idx + 1} 页详情生成失败：${e.message}，使用兜底`);
       completedCount++;
-      emit('detail-page-done', { current: completedCount, total: outline.pages.length, pageTitle: page.title, error: e.message });
+      await emit('detail-page-done', { current: completedCount, total: outline.pages.length, pageTitle: page.title, error: e.message });
       const fallbackLayout = defaultLayoutTypeFor(page.pageType, 0);
       return {
         pageType: page.pageType,
@@ -1102,7 +1102,7 @@ async function generatePptPlanV2(params) {
     });
   }
 
-  emit('detail-all-done', { totalPages: pages.length, failedCount });
+  await emit('detail-all-done', { totalPages: pages.length, failedCount });
 
   // P6 删除（2026-05-18）：动态练习页插入整段下线
   //   v4.3 七阶段工作流：PPT 阶段只产 PPT；练习题独立到「⑤ 课堂互动测验 + 作业」stage
@@ -1112,7 +1112,7 @@ async function generatePptPlanV2(params) {
   let exerciseError = null;
   if (false) {  // 永不进入
     try {
-      emit('exercise-start', {});
+      await emit('exercise-start', {});
       const { generateDynamicExercise } = require('../services/ppt-dynamic-exercise.service');
       console.log(`[ppt-pipeline-v2] 🎯 开始生成动态练习页（${pages.length} 页教学内容作为出题素材）`);
       const exerciseStartTime = Date.now();
@@ -1142,13 +1142,13 @@ async function generatePptPlanV2(params) {
         console.log(`[ppt-pipeline-v2] 📌 动态练习页追加到末尾（未找到"谢谢"页）`);
       }
       exerciseInserted = true;
-      emit('exercise-done', { exerciseCount: exercisePage.exercises?.length || 0 });
+      await emit('exercise-done', { exerciseCount: exercisePage.exercises?.length || 0 });
     } catch (exErr) {
       exerciseError = exErr.message;
       console.error(`[ppt-pipeline-v2] ❌ 动态练习页生成失败：${exErr.message}`);
       console.error(`[ppt-pipeline-v2]    失败原因详情：`, exErr.stack || exErr);
       console.warn(`[ppt-pipeline-v2]    主流程不阻断，将插入"失败提示页"让老师看到`);
-      emit('exercise-failed', { error: exErr.message });
+      await emit('exercise-failed', { error: exErr.message });
 
       // 2026-05-16 v4.1.4 Q4：插入失败诊断 placeholder 页，不让老师以为消失了
       const placeholderPage = {
@@ -1189,7 +1189,7 @@ async function generatePptPlanV2(params) {
     }
   }
 
-  emit('all-done', { totalPages: pages.length, exerciseInserted });
+  await emit('all-done', { totalPages: pages.length, exerciseInserted });
 
   // v4.3.3 Codex Round 10 P1.3：最终 return 前再做一次 pageNumber 确定性写入
   //   保险：即使上游 page detail 生成漏掉，最终输出 100% 有 pageNumber

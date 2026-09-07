@@ -121,7 +121,7 @@ async function exportArtifactToFile(artifact, notebook, outputPath, db = null) {
           id: String(p.id || `ppt-page-${i + 1}`),
           pageNumber: Number(p.pageNumber) || i + 1,
         }));
-        pages = attachPptPageImages(db, Number(artifact.notebookId), pages, Number(meta.lessonNumber) || 0);
+        pages = await attachPptPageImages(db, Number(artifact.notebookId), pages, Number(meta.lessonNumber) || 0);
       }
       await exportCoursePpt({ notebook, framework: null, modules: [], pptPages: pages, outputPath });
       return;
@@ -159,10 +159,10 @@ function register(ipcMain, getDeps) {
       const { db } = getDeps();
       if (!db) return { success: false, error: 'Database not initialized' };
 
-      const allData = typeof db._readData === 'function' ? db._readData() : { notebooks: [], artifacts: [] };
-      const notebooks = Array.isArray(allData.notebooks) ? allData.notebooks : [];
-      const artifacts = Array.isArray(allData.artifacts) ? allData.artifacts : [];
-      const memories = (typeof db.getAgentMemories === 'function' ? db.getAgentMemories() : []) || [];
+      // 批 1（2026-09-07）：不再直翻 _readData，全部走方法（两个后端同形）
+      const notebooks = (await db.getAllNotebooks()) || [];
+      const artifacts = (await db.listArtifacts({})) || [];
+      const memories = (await db.getAgentMemories()) || [];
 
       const courseRows = notebooks.map((nb) => {
         const myArts = artifacts.filter(
@@ -282,13 +282,12 @@ function register(ipcMain, getDeps) {
     try {
       const { db } = getDeps();
       if (!db) return { success: false, error: 'Database not initialized' };
-      const data = typeof db._readData === 'function' ? db._readData() : {};
-      const list = data?.globalState?._recoverable || [];
+      const list = (await db.getGlobalState('_recoverable')) || [];
       return {
         success: true,
         data: {
           recoverable: list,
-          updatedAt: data?.globalState?._recoverableUpdatedAt || null,
+          updatedAt: (await db.getGlobalState('_recoverableUpdatedAt')) || null,
         },
       };
     } catch (e) {
@@ -308,16 +307,15 @@ function register(ipcMain, getDeps) {
       const artifactId = Number(payload.artifactId);
       if (!Number.isFinite(artifactId) || artifactId <= 0) return { success: false, error: 'artifactId 无效' };
       if (typeof db.updateArtifact !== 'function') return { success: false, error: 'db.updateArtifact 不可用' };
-      const updated = db.updateArtifact(artifactId, {
+      const updated = await db.updateArtifact(artifactId, {
         status: 'draft',
         restoredAt: new Date().toISOString(),
         restoredFrom: payload.reason || 'P0-1 数据找回',
       });
       // 同步移出 _recoverable 列表
-      const data = db._readData();
-      if (data?.globalState?._recoverable) {
-        data.globalState._recoverable = data.globalState._recoverable.filter((r) => Number(r.id) !== artifactId);
-        db._writeData(data);
+      const rec = await db.getGlobalState('_recoverable');
+      if (Array.isArray(rec)) {
+        await db.setGlobalState('_recoverable', rec.filter((r) => Number(r.id) !== artifactId));
       }
       return { success: true, data: { artifactId, status: 'draft', updated } };
     } catch (e) {
@@ -342,11 +340,7 @@ function register(ipcMain, getDeps) {
         return { success: false, error: 'notebookId / artifactId 无效' };
       }
 
-      const artifact = typeof db.getArtifactById === 'function'
-        ? db.getArtifactById(artifactId)
-        : (typeof db._readData === 'function'
-            ? (db._readData().artifacts || []).find((a) => Number(a.id) === artifactId)
-            : null);
+      const artifact = await db.getArtifactById(artifactId);
       if (!artifact) return { success: false, error: '未找到该 artifact' };
 
       const stage = artifact.stage || inferStageFromType(artifact.type);
@@ -371,7 +365,7 @@ function register(ipcMain, getDeps) {
 
       let newSession = null;
       if (typeof db.updateSessionContext === 'function' && Object.keys(patch).length > 0) {
-        newSession = db.updateSessionContext(notebookId, patch);
+        newSession = await db.updateSessionContext(notebookId, patch);
       }
 
       return {
@@ -398,12 +392,12 @@ function register(ipcMain, getDeps) {
       const { db, mainWindow } = getDeps();
       const notebookId = Number(payload.notebookId);
       const artifactId = Number(payload.artifactId);
-      const items = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId }) : [];
+      const items = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId }) : [];
       const artifact = items.find((a) => Number(a.id) === artifactId);
       if (!artifact) return { success: false, error: '找不到该产物' };
       const m = DL_META[artifact.type];
       if (!m) return { success: false, error: `暂不支持下载该类型：${artifact.type}` };
-      const notebook = db.getNotebookById(notebookId);
+      const notebook = await db.getNotebookById(notebookId);
       const picked = await dialog.showSaveDialog(mainWindow || null, {
         title: `下载${m.label}`,
         defaultPath: dlDefaultName(artifact, notebook),
@@ -426,12 +420,12 @@ function register(ipcMain, getDeps) {
       const { db, mainWindow } = getDeps();
       const notebookId = Number(payload.notebookId);
       const lessonNumber = Number(payload.lessonNumber);
-      const items = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId, type: 'ppt_outline', stage: 'ppt' }) : [];
+      const items = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId, type: 'ppt_outline', stage: 'ppt' }) : [];
       const artifact = items
         .filter((a) => a.status !== 'deleted' && Number(a.metadata?.lessonNumber) === lessonNumber)
         .sort((a, b) => Number(b.id) - Number(a.id))[0];
       if (!artifact) return { success: false, error: `第${lessonNumber}节暂无 PPT，无法下载` };
-      const notebook = db.getNotebookById(notebookId);
+      const notebook = await db.getNotebookById(notebookId);
       const picked = await dialog.showSaveDialog(mainWindow || null, {
         title: `下载第${lessonNumber}节 PPT`,
         defaultPath: dlDefaultName(artifact, notebook),

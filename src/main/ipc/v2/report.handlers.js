@@ -48,15 +48,15 @@ function register(ipcMain, getDeps) {
       try {
         const { hasUnreviewedAutoPath } = require('./autopath.handlers');
         const { STAGE_TITLE } = require('../../v2/contracts');
-        const un = hasUnreviewedAutoPath(db, notebookId);
+        const un = await hasUnreviewedAutoPath(db, notebookId);
         if (un.length) {
           return { success: false, error: `以下环节的产物是 AI 自动铺路生成、还没经你复核：${un.map((s) => STAGE_TITLE[s] || s).join('、')}。到对应环节的批量复核看一眼并点「全部确认」，再回来生成报告。` };
         }
       } catch (e) { console.warn('[v2:generateReport] 自动铺路复核检查失败（放行）：' + e.message); }
 
       const notebook = ensureNotebookWorkspaceState
-        ? ensureNotebookWorkspaceState(db.getNotebookById(notebookId))
-        : db.getNotebookById(notebookId);
+        ? await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId))
+        : await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
 
       // v4.3.3 Codex Round 16：用 collectReportUpstream 统一收集 7 阶段上游
@@ -82,11 +82,12 @@ function register(ipcMain, getDeps) {
       if (selectedLessonNumbers.length >= 2) {
         // 多节子集：逐节按节收齐
         const idSet = new Set();
-        lessonArtifacts = selectedLessonNumbers.map((ln) => {
-          const u = collectReportUpstream(db, notebookId, { lessonNumber: ln });
+        lessonArtifacts = [];
+        for (const ln of selectedLessonNumbers) {
+          const u = await collectReportUpstream(db, notebookId, { lessonNumber: ln });
           (u.ids || []).forEach((id) => idSet.add(id));
           if (!scheduleData && u.objs.schedule?.content) scheduleData = u.objs.schedule.content; // schedule 课级，取一次
-          return {
+          lessonArtifacts.push({
             lessonNumber: ln,
             designData: u.objs.design?.content || null,
             pptData: u.objs.ppt?.content || null,
@@ -94,13 +95,13 @@ function register(ipcMain, getDeps) {
             quizData: u.objs.quiz?.content || null,
             homeworkData: u.objs.homework?.content || null,
             videoData: u.objs.video?.content || null,
-          };
-        });
+          });
+        }
         upstreamArtifactIds = [...idSet];
         upstreamTypeMap = { multiLesson: selectedLessonNumbers };
       } else {
         // 单节 / 整门课（原逻辑）
-        const upstream = collectReportUpstream(db, notebookId, { lessonNumber: reportLessonNumber });
+        const upstream = await collectReportUpstream(db, notebookId, { lessonNumber: reportLessonNumber });
         upstreamTypeMap = upstream.map;
         const { schedule: scheduleArt, design: designArt, ppt: pptArt, lecture: lectureArt,
                 quiz: quizArt, homework: homeworkArt, video: microVideoArt } = upstream.objs;
@@ -136,7 +137,7 @@ function register(ipcMain, getDeps) {
       let dossier = null;
       try {
         const { buildCourseDossier } = require('../../services/report-dossier.service');
-        dossier = buildCourseDossier({ db, notebookId, notebook });
+        dossier = await buildCourseDossier({ db, notebookId, notebook });
       } catch (e) { console.warn('[v2:generateReport] dossier 构建失败(不阻断)：' + e.message); }
 
       const result = await reportSvc.generate({
@@ -163,7 +164,7 @@ function register(ipcMain, getDeps) {
       // dossier 随报告落库（导出三格式据此渲染矩阵/示例/附录；AI patch 不许改它）
       if (dossier) result.data.report.dossier = dossier;
 
-      const artifact = db.createArtifact({
+      const artifact = await db.createArtifact({
         notebookId,
         type: 'implementation_report',
         stage: 'report',
@@ -255,13 +256,13 @@ function register(ipcMain, getDeps) {
 
       let artifact;
       if (artifactId && db.updateArtifact) {
-        artifact = db.updateArtifact(artifactId, { content: report, status: 'draft' });
+        artifact = await db.updateArtifact(artifactId, { content: report, status: 'draft' });
       } else {
         // v4.3.3 Codex Round 16：新建路径必须写血缘——否则会产生 sourceArtifactIds=[] 的 invalid
         // implementation_report，触发 artifact-validator 的非空必检（之前的边界 bug）
         // 推断顺序：① 复用最近一份 implementation_report 的 sourceArtifactIds；② 从当前 7 个上游 artifact 重建
-        const inferred = inferReportSourceArtifactIds(db, notebookId);
-        artifact = db.createArtifact({
+        const inferred = await inferReportSourceArtifactIds(db, notebookId);
+        artifact = await db.createArtifact({
           notebookId,
           type: 'implementation_report',
           stage: 'report',
@@ -302,7 +303,7 @@ function register(ipcMain, getDeps) {
       if (!Number.isFinite(artifactId) || artifactId <= 0) return { success: false, error: 'artifactId 无效' };
       if (!db.updateArtifact) return { success: false, error: 'db.updateArtifact 不存在' };
 
-      db.updateArtifact(artifactId, {
+      await db.updateArtifact(artifactId, {
         confirmed: true,
         status: 'confirmed',
         confirmedAt: new Date().toISOString(),
@@ -323,7 +324,7 @@ function register(ipcMain, getDeps) {
       const id = Number(notebookId);
       if (!Number.isFinite(id) || id <= 0) return { success: false, error: 'notebookId 无效' };
 
-      const allArtifacts = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId: id }) : [];
+      const allArtifacts = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId: id }) : [];
       const reportArtifacts = allArtifacts
         .filter((a) => a.type === 'implementation_report' && a.stage === 'report')
         .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
@@ -352,7 +353,7 @@ function register(ipcMain, getDeps) {
   // 老师可选任一格式输出最终报告
   async function pickReportArtifact(notebookId) {
     const { db } = getDeps();
-    const items = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId }) : [];
+    const items = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId }) : [];
     const reports = items
       .filter((a) => a.type === 'implementation_report' && a.stage === 'report')
       .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
@@ -364,7 +365,7 @@ function register(ipcMain, getDeps) {
     if (!db) throw new Error('Database not initialized');
     const id = Number(payload.notebookId);
     if (!Number.isFinite(id) || id <= 0) return { success: false, error: 'notebookId 无效' };
-    const notebook = db.getNotebookById(id);
+    const notebook = await db.getNotebookById(id);
     if (!notebook) return { success: false, error: 'Notebook not found' };
     const reportArtifact = await pickReportArtifact(id);
     if (!reportArtifact) return { success: false, error: '尚未生成实施报告' };
@@ -383,14 +384,14 @@ function register(ipcMain, getDeps) {
       outputPath = picked.filePath.endsWith(`.${ext}`) ? picked.filePath : `${picked.filePath}.${ext}`;
     } else {
       const ws = require('../../services/workspace-dir.service');
-      const dir = ws.ensureStageDir({ db, courseName: notebook.name || '课程', stage: 'report' });
+      const dir = await ws.ensureStageDir({ db, courseName: notebook.name || '课程', stage: 'report' });
       const safe = String(notebook.name || '课程').replace(/[\\/:*?"<>|\r\n]/g, '_');
       outputPath = path.join(dir, `${safe}-教学实施报告.${ext}`);
     }
     await exportFn({ report: reportArtifact.content, outputPath });
 
     if (typeof db.createArtifact === 'function') {
-      db.createArtifact({
+      await db.createArtifact({
         notebookId: id,
         type: `report_export_${ext}`,
         stage: 'report',
@@ -446,7 +447,7 @@ function register(ipcMain, getDeps) {
         applied += 1;
       }
       if (!applied) return { success: false, error: '字段路径均未通过校验' };
-      db.updateArtifact(a.id, { content, status: 'edited' });
+      await db.updateArtifact(a.id, { content, status: 'edited' });
       console.log(`[v2:reportApplyEdits] 报告在线编辑保存：${applied} 个字段`);
       return { success: true, data: { applied } };
     } catch (e) {
@@ -461,7 +462,7 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const id = Number(payload.notebookId);
       if (!Number.isFinite(id) || id <= 0) return { success: false, error: 'notebookId 无效' };
-      const notebook = db.getNotebookById(id);
+      const notebook = await db.getNotebookById(id);
       if (!notebook) return { success: false, error: 'Notebook not found' };
       let content = (payload.content && typeof payload.content === 'object') ? payload.content : null;
       if (!content) {
@@ -522,9 +523,9 @@ function register(ipcMain, getDeps) {
       const data = {};
       KEYS.forEach((k) => { data[k] = String((payload.data && payload.data[k]) || '').trim(); });
       // 2026-08-21 证据附件（截图/文本）随实施数据保存，保存 8 项字段时不许把附件冲掉
-      const prev = (db.getNotebookById(notebookId) || {}).implementationData || {};
+      const prev = (await db.getNotebookById(notebookId) || {}).implementationData || {};
       data.attachments = Array.isArray(payload.data?.attachments) ? payload.data.attachments : (Array.isArray(prev.attachments) ? prev.attachments : []);
-      db.updateNotebook(notebookId, { implementationData: data });
+      await db.updateNotebook(notebookId, { implementationData: data });
       return { success: true, data: { implementationData: data } };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -538,13 +539,13 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
-      const nb = db.getNotebookById(notebookId);
+      const nb = await db.getNotebookById(notebookId);
       if (!nb) return { success: false, error: 'Notebook not found' };
       const name = String(payload.name || '').trim() || `附件-${Date.now()}`;
       const kind = payload.kind === 'image' ? 'image' : 'text';
       const fs3 = require('fs'); const path3 = require('path');
       const ws = require('../../services/workspace-dir.service');
-      const dir = path3.join(ws.ensureStageDir({ db, courseName: nb.name, stage: 'report' }), '证据');
+      const dir = path3.join(await ws.ensureStageDir({ db, courseName: nb.name, stage: 'report' }), '证据');
       fs3.mkdirSync(dir, { recursive: true });
       const safe = name.replace(/[\\/:*?"<>|\r\n]/g, '_');
       const id = `ev-${Date.now()}-${Math.floor(Math.random() * 1e4)}`;
@@ -568,7 +569,7 @@ function register(ipcMain, getDeps) {
       };
       const impl = { ...(nb.implementationData || {}) };
       impl.attachments = [...(Array.isArray(impl.attachments) ? impl.attachments : []), rec];
-      db.updateNotebook(notebookId, { implementationData: impl });
+      await db.updateNotebook(notebookId, { implementationData: impl });
       return { success: true, data: { attachment: rec, implementationData: impl } };
     } catch (e) {
       console.error('[v2:reportAttachEvidence]', e);
@@ -579,13 +580,13 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       const notebookId = Number(payload.notebookId);
-      const nb = db.getNotebookById(notebookId);
+      const nb = await db.getNotebookById(notebookId);
       if (!nb) return { success: false, error: 'Notebook not found' };
       const impl = { ...(nb.implementationData || {}) };
       const list = Array.isArray(impl.attachments) ? impl.attachments : [];
       const target = list.find((a) => a.id === payload.id);
       impl.attachments = list.filter((a) => a.id !== payload.id);
-      db.updateNotebook(notebookId, { implementationData: impl });
+      await db.updateNotebook(notebookId, { implementationData: impl });
       // 文件移到证据目录下的 _removed（不硬删，可找回）
       try {
         if (target?.filePath) {

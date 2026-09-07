@@ -40,7 +40,7 @@ function register(ipcMain, getDeps) {
       const stage = String(payload.stage || 'design');
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
 
-      const artifacts = db.getArtifactsByNotebook(notebookId);
+      const artifacts = await db.getArtifactsByNotebook(notebookId);
 
       // 进度表作为跨产物一致性的锚
       let scheduleRows = [];
@@ -49,7 +49,7 @@ function register(ipcMain, getDeps) {
         .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
       if (sch?.content?.schedule) scheduleRows = sch.content.schedule;
 
-      const result = reviewSvc.reviewStage({ stage, artifacts, scheduleRows, notebook: db.getNotebookById(notebookId) });
+      const result = reviewSvc.reviewStage({ stage, artifacts, scheduleRows, notebook: await db.getNotebookById(notebookId) });
 
       // 2026-08-21「AI先修老师批」：老师点过「忽略」的问题（按 节+code 精确匹配）从结果中
       //   剔除并重算节状态——老师判定"这不是问题"的，不再反复打扰（误报台账，与 reject 台账互补）
@@ -103,13 +103,13 @@ function register(ipcMain, getDeps) {
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
 
       // 用与「批量复核」完全相同的质检结果决定谁能确认（同一把尺子）
-      const artifacts = db.getArtifactsByNotebook(notebookId);
+      const artifacts = await db.getArtifactsByNotebook(notebookId);
       let scheduleRows = [];
       const sch = artifacts
         .filter((a) => a.type === 'schedule_table')
         .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
       if (sch?.content?.schedule) scheduleRows = sch.content.schedule;
-      const result = reviewSvc.reviewStage({ stage, artifacts, scheduleRows, notebook: db.getNotebookById(notebookId) });
+      const result = reviewSvc.reviewStage({ stage, artifacts, scheduleRows, notebook: await db.getNotebookById(notebookId) });
 
       const okItems = (result.items || []).filter((i) => i.status === 'ok' && i.artifactId);
       const skipped = (result.items || []).filter((i) => i.status !== 'ok')
@@ -118,11 +118,13 @@ function register(ipcMain, getDeps) {
         return { success: false, error: '没有通过质检的产物可确认（⚠/❌ 的请逐份查看后单独处理）' };
       }
 
-      okItems.forEach((i) => db.updateArtifact(Number(i.artifactId), {
-        confirmed: true, status: 'confirmed', confirmedAt: new Date().toISOString(),
-      }));
+      for (const i of okItems) {
+        await db.updateArtifact(Number(i.artifactId), {
+          confirmed: true, status: 'confirmed', confirmedAt: new Date().toISOString(),
+        });
+      }
       if (typeof db.markDownstreamDirty === 'function') {
-        try { db.markDownstreamDirty(notebookId, stage, stage + '-batch-confirmed'); } catch (_) { /* ignore */ }
+        try { await db.markDownstreamDirty(notebookId, stage, stage + '-batch-confirmed'); } catch (_) { /* ignore */ }
       }
 
       // 下一阶段按 contracts 的阶段序推（不各处硬编码 design→ppt）
@@ -134,7 +136,7 @@ function register(ipcMain, getDeps) {
       let workflowState = null;
       if (typeof syncWorkflowStageAvailability === 'function') {
         try {
-          workflowState = syncWorkflowStageAvailability(notebookId, nextStage ? { preferredStage: nextStage } : {});
+          workflowState = await syncWorkflowStageAvailability(notebookId, nextStage ? { preferredStage: nextStage } : {});
         } catch (e) { console.warn('[v2:confirmStageBatch] 解锁重算失败：' + e.message); }
       }
 
@@ -264,7 +266,7 @@ function register(ipcMain, getDeps) {
       const dryRun = payload.dryRun !== false;   // 不显式传 false 就只预览
       const wantType = payload.type ? String(payload.type) : '';
 
-      const all = db.listArtifacts({ notebookId }) || [];
+      const all = await db.listArtifacts({ notebookId }) || [];
       const live = all.filter((a) => a && a.status !== 'deleted' && (!wantType || a.type === wantType));
 
       const groups = new Map();
@@ -279,17 +281,17 @@ function register(ipcMain, getDeps) {
       const kept = [];
       const removed = [];
       const skippedConfirmed = [];
-      groups.forEach((list, key) => {
-        if (list.length < 2) return;
+      for (const [key, list] of groups) {
+        if (list.length < 2) continue;
         const sorted = list.slice().sort((x, y) => ts(y) - ts(x));
         kept.push({ key, id: sorted[0].id, at: sorted[0].updatedAt || sorted[0].createdAt });
-        sorted.slice(1).forEach((a) => {
+        for (const a of sorted.slice(1)) {
           // 老师确认过的绝不自动删——哪怕它不是最新的那份
-          if (a.confirmed) { skippedConfirmed.push({ key, id: a.id }); return; }
+          if (a.confirmed) { skippedConfirmed.push({ key, id: a.id }); continue; }
           removed.push({ key, id: a.id, at: a.updatedAt || a.createdAt });
-          if (!dryRun) db.updateArtifact(Number(a.id), { status: 'deleted' });
-        });
-      });
+          if (!dryRun) await db.updateArtifact(Number(a.id), { status: 'deleted' });
+        }
+      }
 
       return {
         success: true,
@@ -331,7 +333,7 @@ function register(ipcMain, getDeps) {
       const dryRun = payload.dryRun !== false;
       const changes = [];
 
-      const all = (db.listArtifacts({ notebookId }) || []).filter((a) => a && a.status !== 'deleted');
+      const all = (await db.listArtifacts({ notebookId }) || []).filter((a) => a && a.status !== 'deleted');
       const wText = Object.entries(weights).map(([k, v]) => `${k}${v}%`).join('、');
 
       // ① 课程级事实：结构化权重 + 证据来源标注
@@ -345,7 +347,7 @@ function register(ipcMain, getDeps) {
             const next = JSON.parse(JSON.stringify(cc.content));
             next.assessment.weights = weights;
             next.assessment._evidence = { sourceKind: '老师拍板', quote: wText, confidence: 'high' };
-            db.updateArtifact(Number(cc.id), { content: next });
+            await db.updateArtifact(Number(cc.id), { content: next });
           }
         }
       }
@@ -370,7 +372,7 @@ function register(ipcMain, getDeps) {
             c.evaluation.weights = weights;
             c.evaluation.components = Object.keys(weights);
             c.evaluation.approach = nextApproach;
-            db.updateArtifact(Number(sch.id), { content: c });
+            await db.updateArtifact(Number(sch.id), { content: c });
           }
         }
       }
@@ -408,7 +410,7 @@ function register(ipcMain, getDeps) {
       const FIELDS = ['school', 'teacher', 'className', 'semester', 'department'];
       const changes = [];
 
-      const all = (db.listArtifacts({ notebookId }) || []).filter((a) => a && a.status !== 'deleted');
+      const all = (await db.listArtifacts({ notebookId }) || []).filter((a) => a && a.status !== 'deleted');
 
       // 就地改：对象里存在该字段且值不同才改，绝不新增没有的字段
       const patchObj = (obj, where, id) => {
@@ -436,11 +438,11 @@ function register(ipcMain, getDeps) {
         if (next.header) hit = patchObj(next.header, a.type + '.header', a.id) || hit;
         if (next.course) hit = patchObj(next.course, a.type + '.course', a.id) || hit;
         if (next.dossier && next.dossier.course) hit = patchObj(next.dossier.course, a.type + '.dossier.course', a.id) || hit;
-        if (hit && !dryRun) db.updateArtifact(Number(a.id), { content: next });
+        if (hit && !dryRun) await db.updateArtifact(Number(a.id), { content: next });
       }
 
       // 笔记本本身（课程名/学校等展示信息的源头）
-      const nb = typeof db.getNotebookById === 'function' ? db.getNotebookById(notebookId) : null;
+      const nb = typeof db.getNotebookById === 'function' ? await db.getNotebookById(notebookId) : null;
       if (nb) {
         const nbNext = {};
         for (const k of FIELDS) {
@@ -452,7 +454,7 @@ function register(ipcMain, getDeps) {
           nbNext[k] = idn[k];
         }
         if (!dryRun && Object.keys(nbNext).length && typeof db.updateNotebook === 'function') {
-          db.updateNotebook(notebookId, nbNext);
+          await db.updateNotebook(notebookId, nbNext);
         }
       }
 
@@ -491,17 +493,17 @@ function register(ipcMain, getDeps) {
       const fsx = require('fs');
       const pathx = require('path');
       const ws = require('../../services/workspace-dir.service');
-      const nb = db.getNotebookById(notebookId);
+      const nb = await db.getNotebookById(notebookId);
       if (!nb) return { success: false, error: 'Notebook not found' };
 
       let courseDir = '';
       try {
         // 注意签名是 { db, courseName }，不是 notebookId
-        courseDir = ws.courseDir ? ws.courseDir({ db, courseName: nb.name || '' }) : '';
+        courseDir = ws.courseDir ? await ws.courseDir({ db, courseName: nb.name || '' }) : '';
       } catch (e) { courseDir = ''; }
       if (!courseDir) {
         // 兜底：从任一产物的 imagePath 反推课程目录
-        const any = (db.listArtifacts({ notebookId }) || [])
+        const any = (await db.listArtifacts({ notebookId }) || [])
           .map((a) => String((a.content && (a.content.imagePath || a.content.filePath)) || ''))
           .find((p) => p.includes('_生成图片'));
         if (any) courseDir = any.split('_生成图片')[0];
@@ -511,7 +513,7 @@ function register(ipcMain, getDeps) {
       if (!fsx.existsSync(imgDir)) return { success: false, error: '_生成图片 目录不存在：' + imgDir };
 
       // ── 算「在用集合」
-      const all = (db.listArtifacts({ notebookId }) || []).filter((a) => a && a.status !== 'deleted');
+      const all = (await db.listArtifacts({ notebookId }) || []).filter((a) => a && a.status !== 'deleted');
       const used = new Set();
       const addPath = (p) => {
         const str = String(p || '').trim();

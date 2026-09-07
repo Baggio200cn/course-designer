@@ -154,7 +154,7 @@ function register(ipcMain, getDeps) {
     try {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
-      const notebook = ensureNotebookWorkspaceState(db.getNotebookById(notebookId));
+      const notebook = await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId));
       if (!notebook) return { success: false, error: 'Notebook not found' };
 
       const topic = String(payload.topic || '教学模块信息图').trim();
@@ -200,7 +200,7 @@ function register(ipcMain, getDeps) {
         Number(payload.width) || 1000,
         Number(payload.height) || 1400
       );
-      const saved = infographicCardService.saveArtifacts({
+      const saved = await infographicCardService.saveArtifacts({
         html,
         pngBuffer,
         title: `${courseName}-${topic}`,
@@ -210,7 +210,7 @@ function register(ipcMain, getDeps) {
       // 追加结构化标签到素材库
       if (saved.resourceId) {
         try {
-          db.addResourceTags(saved.resourceId, [
+          await db.addResourceTags(saved.resourceId, [
             `课程:${courseName}`,
             `模块:${topic}`,
             `阶段:framework`,
@@ -261,7 +261,7 @@ function register(ipcMain, getDeps) {
     try {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
-      const notebook = ensureNotebookWorkspaceState(db.getNotebookById(notebookId));
+      const notebook = await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId));
       if (!notebook) return { success: false, error: 'Notebook not found' };
 
       const stage = String(payload.stage || 'design').trim();   // 'design' | 'lecture' | 'schedule' | ...
@@ -313,11 +313,11 @@ function register(ipcMain, getDeps) {
           ].filter(Boolean).join('\n');
 
           // 复用 infographicCardService 拿 API 配置
-          const apiKey = db.getApiKey('ark');
+          const apiKey = await db.getApiKey('ark');
           const endpointId = payload.endpointId
-            || db.getApiKey('ark_endpoint_text')
-            || db.getApiKey('ark_endpoint')
-            || db.getApiKey('ark_endpoint_text_deepseek');
+            || await db.getApiKey('ark_endpoint_text')
+            || await db.getApiKey('ark_endpoint')
+            || await db.getApiKey('ark_endpoint_text_deepseek');
           if (!apiKey || !endpointId) {
             throw new Error('Ark Endpoint 未配置，无法走模板路径');
           }
@@ -396,7 +396,7 @@ function register(ipcMain, getDeps) {
       );
       // 统一输出宽度 → 1200px，所有版式出图宽窄一致（外部查看不再有的撑满有的被裁）
       pngBuffer = await normalizeInfographicWidth(pngBuffer);
-      const saved = infographicCardService.saveArtifacts({
+      const saved = await infographicCardService.saveArtifacts({
         html,
         pngBuffer,
         title: `${courseName}-${stage}-${topic}`,
@@ -421,7 +421,7 @@ function register(ipcMain, getDeps) {
       const sourceLessonTopic = String(payload.sourceLessonTopic || '').trim() || null;
       let artifactId = null;
       if (typeof db.createArtifact === 'function') {
-        const a = db.createArtifact({
+        const a = await db.createArtifact({
           notebookId,
           type: `${stage}_infographic`,
           stage,
@@ -491,18 +491,18 @@ function register(ipcMain, getDeps) {
 
       // 同阶段同类型其他 infographic 取消 confirmed（保证只有一张是最终版）
       if (typeof db.listArtifacts === 'function') {
-        const items = db.listArtifacts({ notebookId });
+        const items = await db.listArtifacts({ notebookId });
         const target = items.find((a) => a.id === artifactId);
         if (target) {
-          items
-            .filter((a) => a.type === target.type && a.stage === target.stage && a.confirmed && a.id !== artifactId)
-            .forEach((a) => {
-              try { db.updateArtifact(a.id, { confirmed: false, status: 'generated' }); } catch (_) {}
-            });
+          const others = items
+            .filter((a) => a.type === target.type && a.stage === target.stage && a.confirmed && a.id !== artifactId);
+          for (const a of others) {
+            try { await db.updateArtifact(a.id, { confirmed: false, status: 'generated' }); } catch (_) {}
+          }
         }
       }
 
-      db.updateArtifact(artifactId, {
+      await db.updateArtifact(artifactId, {
         confirmed: true,
         status: 'confirmed',
         confirmedAt: new Date().toISOString(),
@@ -522,8 +522,8 @@ function register(ipcMain, getDeps) {
     try {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
-      const notebook = notebookId ? ensureNotebookWorkspaceState(db.getNotebookById(notebookId)) : null;
-      const modules = notebookId ? db.getModulesByNotebook(notebookId) : (payload.modules || []);
+      const notebook = notebookId ? await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId)) : null;
+      const modules = notebookId ? await db.getModulesByNotebook(notebookId) : (payload.modules || []);
       const courseName = payload.courseName || notebook?.name || '课程';
       const diagramType = String(payload.diagramType || 'hierarchy');
 
@@ -601,7 +601,7 @@ function register(ipcMain, getDeps) {
       let outputDir;
       try {
         const ws = require('../services/workspace-dir.service');
-        outputDir = path.join(ws.getRoot(db), '_参考图');
+        outputDir = path.join(await ws.getRoot(db), '_参考图');
       } catch (_) {
         const { app } = require('electron');
         outputDir = path.join(app.getPath('userData'), 'reference-images');
@@ -622,7 +622,7 @@ function register(ipcMain, getDeps) {
     const { db, imageVersionService } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      const items = imageVersionService.listImageVersions(taskId);
+      const items = await imageVersionService.listImageVersions(taskId);
       return { success: true, data: items };
     } catch (error) {
       return { success: false, error: error.message };
@@ -633,7 +633,7 @@ function register(ipcMain, getDeps) {
     const { db, imageVersionService } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      const item = imageVersionService.createImageVersion(
+      const item = await imageVersionService.createImageVersion(
         payload.taskId,
         payload.promptFinal,
         {
@@ -664,7 +664,7 @@ function register(ipcMain, getDeps) {
         taskId: payload.taskId || `structured-${Date.now()}`,
         size: payload.size
       });
-      const version = imageVersionService.createImageVersion(
+      const version = await imageVersionService.createImageVersion(
         generated.taskId,
         generated.promptFinal,
         {
@@ -698,7 +698,7 @@ function register(ipcMain, getDeps) {
         taskId: payload.taskId || `generic-${Date.now()}`,
         size: payload.size
       });
-      const version = imageVersionService.createImageVersion(
+      const version = await imageVersionService.createImageVersion(
         generated.taskId,
         generated.promptFinal,
         {
@@ -721,7 +721,7 @@ function register(ipcMain, getDeps) {
     try {
       if (!db) throw new Error('Database not initialized');
       const versionRef = payload.version ?? payload.versionId ?? payload.versionNumber ?? payload.id;
-      const item = imageVersionService.rollbackImageVersion(payload.taskId, versionRef);
+      const item = await imageVersionService.rollbackImageVersion(payload.taskId, versionRef);
       return { success: true, data: item };
     } catch (error) {
       return { success: false, error: error.message };

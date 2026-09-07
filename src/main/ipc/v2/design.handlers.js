@@ -24,24 +24,24 @@ const { _internal: lessonTopicUtil } = require('./lesson.handlers');
 //   不变式：一个 notebook 下，每个 lessonNumber 最多 1 份"活跃且未确认"的 design_doc。
 //   - 导入：分配"最小未占用"节次（顺序导入 → 1/2/3，互不冲突）
 //   - 生成/保存：若该节已有未确认草稿 → 原地更新（不另建），已确认的不动（保护老师成果）
-function _activeDesigns(db, notebookId) {
-  const all = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId }) : [];
+async function _activeDesigns(db, notebookId) {
+  const all = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId }) : [];
   return all.filter((a) => a.type === 'design_doc' && a.stage === 'design' && a.status !== 'deleted');
 }
 function _lessonNoOf(a) {
   return Number(a?.metadata?.lessonNumber ?? a?.content?.lessonMeta?.lessonNumber) || 0;
 }
-function _smallestUnusedLesson(db, notebookId) {
-  const used = new Set(_activeDesigns(db, notebookId).map(_lessonNoOf).filter((n) => n > 0));
+async function _smallestUnusedLesson(db, notebookId) {
+  const used = new Set((await _activeDesigns(db, notebookId)).map(_lessonNoOf).filter((n) => n > 0));
   let n = 1;
   while (used.has(n)) n += 1;
   return n;
 }
 // 找该节"可被覆盖"的未确认草稿（用于 upsert，避免重复）。已确认的返回 null（不覆盖）。
-function _findDraftDesignByLesson(db, notebookId, lessonNumber) {
+async function _findDraftDesignByLesson(db, notebookId, lessonNumber) {
   const n = Number(lessonNumber) || 0;
   if (n <= 0) return null;
-  return _activeDesigns(db, notebookId).find((a) => _lessonNoOf(a) === n && !a.confirmed) || null;
+  return (await _activeDesigns(db, notebookId)).find((a) => _lessonNoOf(a) === n && !a.confirmed) || null;
 }
 
 function register(ipcMain, getDeps) {
@@ -57,15 +57,15 @@ function register(ipcMain, getDeps) {
       }
 
       const notebook = ensureNotebookWorkspaceState
-        ? ensureNotebookWorkspaceState(db.getNotebookById(notebookId))
-        : db.getNotebookById(notebookId);
+        ? await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId))
+        : await db.getNotebookById(notebookId);
       if (!notebook) {
         return { success: false, error: 'Notebook not found' };
       }
 
       // 取上游 schedule artifact 作为参考（已 confirmed）
       let scheduleData = null;
-      const allArtifacts = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId }) : [];
+      const allArtifacts = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId }) : [];
       const confirmedSchedule = allArtifacts
         .filter((a) => a.type === 'schedule_table' && a.stage === 'schedule' && a.confirmed)
         .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
@@ -173,7 +173,7 @@ function register(ipcMain, getDeps) {
 
       const lm = result.data.design.lessonMeta || lessonMeta;
       // 去重不变式：该节已有未确认草稿 → 原地更新（不另建重复"第N节"）
-      const _draft = _findDraftDesignByLesson(db, notebookId, lm.lessonNumber);
+      const _draft = await _findDraftDesignByLesson(db, notebookId, lm.lessonNumber);
       const _artifactData = {
         notebookId,
         type: 'design_doc',
@@ -203,8 +203,8 @@ function register(ipcMain, getDeps) {
         },
       };
       const artifact = (_draft && typeof db.updateArtifact === 'function')
-        ? db.updateArtifact(_draft.id, _artifactData)
-        : db.createArtifact(_artifactData);
+        ? await db.updateArtifact(_draft.id, _artifactData)
+        : await db.createArtifact(_artifactData);
 
       return {
         success: true,
@@ -231,8 +231,8 @@ function register(ipcMain, getDeps) {
       const notebookId = Number(payload.notebookId);
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
       const notebook = ensureNotebookWorkspaceState
-        ? ensureNotebookWorkspaceState(db.getNotebookById(notebookId))
-        : db.getNotebookById(notebookId);
+        ? await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId))
+        : await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
 
       const rawText = String(payload.rawText || '').trim();
@@ -264,16 +264,16 @@ function register(ipcMain, getDeps) {
       //     ③ 都没有 → 回落"最小未占用"（保持顺序导入 1/2/3 不撞车的老行为）。
       //   已确认的节永不被覆盖（保护老师成果，与去重不变式一致）。
       const _formNo = Number(payload.lessonMeta?.lessonNumber) || 0;
-      const _usedNos = new Set(_activeDesigns(db, notebookId).map(_lessonNoOf).filter((n) => n > 0));
+      const _usedNos = new Set((await _activeDesigns(db, notebookId)).map(_lessonNoOf).filter((n) => n > 0));
       const _targetId = Number(payload.targetArtifactId) || 0;
       let _overwriteArtifact = null;
       if (_targetId > 0) {
-        const _hit = _activeDesigns(db, notebookId).find((a) => Number(a.id) === _targetId && !a.confirmed);
+        const _hit = (await _activeDesigns(db, notebookId)).find((a) => Number(a.id) === _targetId && !a.confirmed);
         if (_hit) _overwriteArtifact = _hit;
       }
       const assignedLessonNumber = _overwriteArtifact
-        ? (_lessonNoOf(_overwriteArtifact) || _smallestUnusedLesson(db, notebookId))
-        : ((_formNo > 0 && !_usedNos.has(_formNo)) ? _formNo : _smallestUnusedLesson(db, notebookId));
+        ? (_lessonNoOf(_overwriteArtifact) || await _smallestUnusedLesson(db, notebookId))
+        : ((_formNo > 0 && !_usedNos.has(_formNo)) ? _formNo : await _smallestUnusedLesson(db, notebookId));
 
       const result = await designSvc.structureFromText({
         aiClient,
@@ -289,7 +289,7 @@ function register(ipcMain, getDeps) {
       lm.lessonNumber = assignedLessonNumber;   // 以系统分配为准
       // F7：命中"当前停留的未确认节" → 原地填充，不再凭空多出一节
       if (_overwriteArtifact && typeof db.updateArtifact === 'function') {
-        const _updated = db.updateArtifact(_overwriteArtifact.id, {
+        const _updated = await db.updateArtifact(_overwriteArtifact.id, {
           title: `教学设计 · 第${lm.lessonNumber || 1}节「${lm.topic || '导入'}」（${lm.totalHours || '?'}学时）`,
           content: result.data.design,
           status: 'draft',
@@ -297,7 +297,7 @@ function register(ipcMain, getDeps) {
         console.log(`[v2:importDesign] F7 原地填充第 ${lm.lessonNumber} 节（artifact ${_overwriteArtifact.id}），未新建`);
         return { success: true, data: { notebookId, artifactId: _updated?.id || _overwriteArtifact.id, design: result.data.design } };
       }
-      const artifact = db.createArtifact({
+      const artifact = await db.createArtifact({
         notebookId,
         type: 'design_doc',
         stage: 'design',
@@ -345,7 +345,7 @@ function register(ipcMain, getDeps) {
       const id = Number(notebookId);
       if (!Number.isFinite(id) || id <= 0) return { success: false, error: 'notebookId 无效' };
 
-      const items = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId: id }) : [];
+      const items = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId: id }) : [];
       // 老师反馈(2026-06-01)：topic 空时从进度表对应节次取主题（第一节也能有名字，不用从第2节开始）
       const _schedContent = lessonTopicUtil.pickLatestSchedule(items);
       // 2026-05-15 P2-4：过滤掉软删除的节课（status='deleted'）
@@ -401,7 +401,7 @@ function register(ipcMain, getDeps) {
           lessons,
           totalAccumulatedHours,   // 已确认
           totalDesignedHours,       // 已设计（含未确认）
-          courseTotalHours: Number(db.getNotebookById(id)?.totalHours) || 0,   // T7
+          courseTotalHours: Number((await db.getNotebookById(id))?.totalHours) || 0,   // T7
         },
       };
     } catch (error) {
@@ -429,16 +429,16 @@ function register(ipcMain, getDeps) {
 
       let artifact;
       if (artifactId && db.updateArtifact) {
-        artifact = db.updateArtifact(artifactId, { content: design, status: 'draft' });
+        artifact = await db.updateArtifact(artifactId, { content: design, status: 'draft' });
       } else {
         // 去重不变式：未带 artifactId 的保存（如"生成信息图"前的自动落库），
         //   若该节已有未确认草稿 → 原地更新，避免再造一份重复"第N节"（老师测试发现的 bug）。
         const lnum = Number(design?.lessonMeta?.lessonNumber) || 0;
-        const draft = _findDraftDesignByLesson(db, notebookId, lnum);
+        const draft = await _findDraftDesignByLesson(db, notebookId, lnum);
         if (draft && db.updateArtifact) {
-          artifact = db.updateArtifact(draft.id, { content: design, status: 'draft' });
+          artifact = await db.updateArtifact(draft.id, { content: design, status: 'draft' });
         } else {
-          artifact = db.createArtifact({
+          artifact = await db.createArtifact({
             notebookId,
             type: 'design_doc',
             stage: 'design',
@@ -485,7 +485,7 @@ function register(ipcMain, getDeps) {
         return { success: false, error: 'db.updateArtifact 不存在' };
       }
 
-      db.updateArtifact(artifactId, {
+      await db.updateArtifact(artifactId, {
         confirmed: true,
         status: 'confirmed',
         confirmedAt: new Date().toISOString(),
@@ -496,7 +496,7 @@ function register(ipcMain, getDeps) {
 
       // v4.3.3 Codex #5：上游 design 改 → 下游 ppt 起整链标 dirty
       if (typeof db.markDownstreamDirty === 'function') {
-        try { db.markDownstreamDirty(notebookId, 'design', 'design-confirmed'); } catch (_) {}
+        try { await db.markDownstreamDirty(notebookId, 'design', 'design-confirmed'); } catch (_) {}
       }
 
       // 2026-08-06：与 v2:confirmSchedule 同一个漏洞——确认后从不重算持久化的
@@ -511,7 +511,7 @@ function register(ipcMain, getDeps) {
       let nextWorkflow = null;
       if (typeof syncWorkflowStageAvailability === 'function') {
         try {
-          nextWorkflow = syncWorkflowStageAvailability(notebookId, { preferredStage: 'design' });   // 2026-08-08 老师拍板：单节确认只解锁不跳转
+          nextWorkflow = await syncWorkflowStageAvailability(notebookId, { preferredStage: 'design' });   // 2026-08-08 老师拍板：单节确认只解锁不跳转
         } catch (e) {
           console.warn('[v2:confirmDesign] 解锁状态重算失败：' + e.message);
         }
@@ -550,7 +550,7 @@ function register(ipcMain, getDeps) {
         return { success: false, error: 'notebookId 无效' };
       }
 
-      const allArtifacts = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId: id }) : [];
+      const allArtifacts = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId: id }) : [];
       // 2026-05-15 v4.1.4 bug fix：必须过滤掉软删除（status='deleted'）的 artifact
       //   否则 loadNotebookContext 会把刚删的旧节课重新加载，覆盖刚生成的新节课
       const designArtifacts = allArtifacts
@@ -594,10 +594,10 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const id = Number(payload.notebookId);
       if (!Number.isFinite(id) || id <= 0) return { success: false, error: 'notebookId 无效' };
-      const notebook = db.getNotebookById(id);
+      const notebook = await db.getNotebookById(id);
       if (!notebook) return { success: false, error: 'Notebook not found' };
 
-      const items = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId: id }) : [];
+      const items = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId: id }) : [];
       // 吕老师0609：导出=屏幕上这份。优先级：① 前端传的当前编辑内容（payload.design，
       //   改了没点保存也照导）→ ② payload.artifactId 精确定位 → ③ 兜底取最新（向后兼容）。
       const screenDesign = payload.design && typeof payload.design === 'object' && !Array.isArray(payload.design)
@@ -632,7 +632,7 @@ function register(ipcMain, getDeps) {
       });
 
       if (typeof db.createArtifact === 'function') {
-        db.createArtifact({
+        await db.createArtifact({
           notebookId: id,
           type: 'design_export_word',
           stage: 'design',
@@ -666,7 +666,7 @@ function register(ipcMain, getDeps) {
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
       if (!Number.isFinite(artifactId) || artifactId <= 0) return { success: false, error: 'artifactId 无效' };
 
-      const all = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId }) : [];
+      const all = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId }) : [];
       const target = all.find((a) => a.id === artifactId);
       if (!target) {
         return { success: false, error: '未找到对应节课设计（可能已被删除）' };
@@ -678,7 +678,7 @@ function register(ipcMain, getDeps) {
       // 软删除：status='deleted' + metadata.deletedAt
       if (typeof db.updateArtifact === 'function') {
         const newMeta = { ...(target.metadata || {}), deletedAt: new Date().toISOString() };
-        db.updateArtifact(artifactId, { status: 'deleted', metadata: newMeta });
+        await db.updateArtifact(artifactId, { status: 'deleted', metadata: newMeta });
         console.log(`[v2:deleteDesignLesson] 软删除 artifactId=${artifactId}（可恢复）`);
 
         // ── F8 修复（2026-08-04 老师反馈「删除第1节后依然显示第2节，课次重复/排序乱」）──────
@@ -688,29 +688,30 @@ function register(ipcMain, getDeps) {
         //     否则下游产物标题里的"第N节"会与设计对不上，宁可留空洞也不制造跨阶段错位。
         let renumbered = 0;
         try {
-          const _after = (typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId }) : [])
+          const _after = (typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId }) : [])
             .filter((a) => a.status !== 'deleted');
           const _hasDownstream = _after.some((a) => a.stage && a.stage !== 'design' && a.stage !== 'schedule');
           if (!_hasDownstream) {
             const _designs = _after
               .filter((a) => a.type === 'design_doc' && a.stage === 'design')
               .sort((a, b) => (_lessonNoOf(a) - _lessonNoOf(b)) || (Number(a.id) - Number(b.id)));
-            _designs.forEach((a, idx) => {
+            for (let idx = 0; idx < _designs.length; idx++) {
+              const a = _designs[idx];
               const want = idx + 1;
-              if (_lessonNoOf(a) === want) return;
+              if (_lessonNoOf(a) === want) continue;
               const content = a.content && typeof a.content === 'object' ? { ...a.content } : a.content;
               if (content && content.lessonMeta) {
                 content.lessonMeta = { ...content.lessonMeta, lessonNumber: want };
               }
               const topic = content?.lessonMeta?.topic || a.metadata?.lessonTopic || '';
               const hrs = content?.lessonMeta?.totalHours ?? a.metadata?.lessonTotalHours ?? '?';
-              db.updateArtifact(a.id, {
+              await db.updateArtifact(a.id, {
                 content,
                 title: `教学设计 · 第${want}节「${topic}」（${hrs}学时）`,
                 metadata: { ...(a.metadata || {}), lessonNumber: want },
               });
               renumbered += 1;
-            });
+            }
             if (renumbered > 0) console.log(`[v2:deleteDesignLesson] F8 已重排 ${renumbered} 节为连续编号`);
           } else {
             console.log('[v2:deleteDesignLesson] F8 跳过重排：已有下游产物，避免跨阶段"第N节"错位');
@@ -738,7 +739,7 @@ function register(ipcMain, getDeps) {
       const nbId = Number(notebookId);
       if (!Number.isFinite(nbId) || nbId <= 0) return { success: false, error: 'notebookId 无效' };
 
-      const all = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId: nbId }) : [];
+      const all = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId: nbId }) : [];
       const deleted = all
         .filter((a) => a.stage === 'design' && a.status === 'deleted')
         .map((a) => ({
@@ -770,14 +771,14 @@ function register(ipcMain, getDeps) {
         return { success: false, error: 'DB 不支持 updateArtifact' };
       }
       // 找到 artifact 校验它当前是 deleted 状态
-      const all = typeof db.listArtifacts === 'function' ? db.listArtifacts({}) : [];
+      const all = typeof db.listArtifacts === 'function' ? await db.listArtifacts({}) : [];
       const target = all.find((a) => a.id === artifactId);
       if (!target) return { success: false, error: '未找到对应 artifact' };
       if (target.status !== 'deleted') return { success: false, error: 'artifact 不处于已删除状态' };
 
       const newMeta = { ...(target.metadata || {}) };
       delete newMeta.deletedAt;
-      db.updateArtifact(artifactId, { status: 'draft', metadata: newMeta });
+      await db.updateArtifact(artifactId, { status: 'draft', metadata: newMeta });
       console.log(`[v2:restoreDesignLesson] 恢复 artifactId=${artifactId}`);
       return { success: true, data: { artifactId, restored: true } };
     } catch (error) {

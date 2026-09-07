@@ -120,7 +120,7 @@ async function runCoverPhase(coverPage, courseName, deps, emit) {
   const { v2Runtime, qualityVisionService, notebookId, rateLimitMs = DEFAULT_RATE_LIMIT_MS } = deps;
   const pageContext = buildPageContext(coverPage, courseName);
 
-  emit('phase', { phase: PHASE.COVER, attempt: 1, message: '生成封面（深度模式）...' });
+  await emit('phase', { phase: PHASE.COVER, attempt: 1, message: '生成封面（深度模式）...' });
 
   // Phase-7.7 E1+E2（2026-04-30）：
   // - 重试次数 2 → 3（多给 1 次机会）
@@ -141,7 +141,7 @@ async function runCoverPhase(coverPage, courseName, deps, emit) {
         notebookId, page: coverPage, courseName,
       });
     } catch (e) {
-      emit('phase_error', { phase: PHASE.COVER, attempt, error: e.message });
+      await emit('phase_error', { phase: PHASE.COVER, attempt, error: e.message });
       await sleep(RETRY_BACKOFF_MS);
       continue;
     }
@@ -152,7 +152,7 @@ async function runCoverPhase(coverPage, courseName, deps, emit) {
       || candidatesResult?.candidates
       || [];
     if (candidates.length === 0) {
-      emit('phase_error', { phase: PHASE.COVER, attempt, error: '无候选生成' });
+      await emit('phase_error', { phase: PHASE.COVER, attempt, error: '无候选生成' });
       continue;
     }
 
@@ -173,7 +173,7 @@ async function runCoverPhase(coverPage, courseName, deps, emit) {
           bestAssessment = assessment;
         }
       } catch (e) {
-        emit('vision_error', { phase: PHASE.COVER, error: e.message });
+        await emit('vision_error', { phase: PHASE.COVER, error: e.message });
       }
     }
 
@@ -199,13 +199,13 @@ async function runCoverPhase(coverPage, courseName, deps, emit) {
   const coverNeedsReview = coverScore < COVER_VISION_THRESHOLD;
   if (coverNeedsReview) {
     console.warn(`[ppt-pipeline] 封面 Vision ${coverScore}/10 低于阈值 ${COVER_VISION_THRESHOLD}，标记 needsManualReview=true 但继续生成内容页`);
-    emit('cover_needs_review', { score: coverScore, attempts });
+    await emit('cover_needs_review', { score: coverScore, attempts });
   } else {
     console.log(`[ppt-pipeline] 封面 Vision ${coverScore}/10 通过阈值 ${COVER_VISION_THRESHOLD}`);
   }
 
   const styleAnchor = extractStyleAnchor(bestAssessment);
-  emit('phase_done', {
+  await emit('phase_done', {
     phase: PHASE.COVER, attempts,
     coverImagePath: bestCandidate.imagePath,
     styleAnchor: styleAnchor.slice(0, 80) + '...',
@@ -229,7 +229,7 @@ async function runContentPhase(contentPages, styleAnchor, courseName, deps, emit
 
   for (let idx = 0; idx < contentPages.length; idx++) {
     const page = contentPages[idx];
-    emit('phase', { phase: PHASE.CONTENT, pageIndex: idx, totalPages: contentPages.length, pageId: page.id });
+    await emit('phase', { phase: PHASE.CONTENT, pageIndex: idx, totalPages: contentPages.length, pageId: page.id });
 
     // 携带 styleAnchor 的 imagePrompt
     const enhancedPrompt = `${page.imagePrompt}\n\n[风格保持]：${styleAnchor}`;
@@ -248,7 +248,7 @@ async function runContentPhase(contentPages, styleAnchor, courseName, deps, emit
           courseName,
         });
       } catch (e) {
-        emit('phase_error', { phase: PHASE.CONTENT, pageId: page.id, attempt, error: e.message });
+        await emit('phase_error', { phase: PHASE.CONTENT, pageId: page.id, attempt, error: e.message });
         if (attempt < 2) await sleep(RETRY_BACKOFF_MS);
         continue;
       }
@@ -308,7 +308,7 @@ async function runContentPhase(contentPages, styleAnchor, courseName, deps, emit
       pageResult = { pageId: page.id, status: PAGE_STATUS.FAILED, attempts: 2 };
     }
     pageResults.push(pageResult);
-    emit('page_done', { pageId: page.id, status: pageResult.status, attempts: pageResult.attempts });
+    await emit('page_done', { pageId: page.id, status: pageResult.status, attempts: pageResult.attempts });
   }
 
   return { pageResults };
@@ -350,7 +350,7 @@ async function runConsistencyPhase(coverImagePath, styleAnchor, pageResults, dep
     };
   }
 
-  emit('phase', { phase: PHASE.CONSISTENCY, message: '一致性复核...' });
+  await emit('phase', { phase: PHASE.CONSISTENCY, message: '一致性复核...' });
 
   // 抽样 30%（最多 4 张）
   const sampleSize = Math.min(4, Math.max(1, Math.ceil(successPages.length * 0.3)));

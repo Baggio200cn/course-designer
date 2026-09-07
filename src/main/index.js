@@ -201,7 +201,7 @@ function ensureNotebookWorkspaceDirs(notebook) {
   return notebookRoot;
 }
 
-function ensureNotebookWorkspaceState(notebook) {
+async function ensureNotebookWorkspaceState(notebook) {
   if (!notebook || !notebook.id) return notebook;
   const ensuredPath = ensureNotebookWorkspaceDirs(notebook);
   const patch = {};
@@ -212,7 +212,7 @@ function ensureNotebookWorkspaceState(notebook) {
     patch.currentStage = 'schedule';  // v4.3.3 Codex #4: framework → schedule
   }
   if (Object.keys(patch).length > 0) {
-    return db.updateNotebook(notebook.id, patch);
+    return await db.updateNotebook(notebook.id, patch);
   }
   return notebook;
 }
@@ -237,32 +237,32 @@ function normalizeUnlockedStages(stages) {
   return Array.from(new Set([...base, ...extra.filter((s) => s && s !== 'framework')]));
 }
 
-function ensureWorkflowStateForNotebook(notebookId) {
-  const notebook = db.getNotebookById(notebookId);
+async function ensureWorkflowStateForNotebook(notebookId) {
+  const notebook = await db.getNotebookById(notebookId);
   if (!notebook) return null;
-  const existing = db.getWorkflowState(notebookId) || getDefaultWorkflowState(notebookId);
+  const existing = await db.getWorkflowState(notebookId) || getDefaultWorkflowState(notebookId);
   // v4.3.3 Codex Round 3 #4：framework 已退役，老 notebook 字段若残留也回归 schedule
   const rawCurrentStage = notebook.currentStage || existing.currentStage || 'schedule';
   const currentStage = rawCurrentStage === 'framework' ? 'schedule' : rawCurrentStage;
   const unlockedStages = normalizeUnlockedStages(existing.unlockedStages || ['schedule']);
-  const next = db.upsertWorkflowState(notebookId, {
+  const next = await db.upsertWorkflowState(notebookId, {
     ...existing,
     currentStage,
     unlockedStages
   });
   if (notebook.currentStage !== currentStage) {
-    db.updateNotebook(notebookId, { currentStage });
+    await db.updateNotebook(notebookId, { currentStage });
   }
   return next;
 }
 
-function buildFrameworkPreviewMarkdown(notebookId) {
-  const notebook = ensureNotebookWorkspaceState(db.getNotebookById(notebookId));
+async function buildFrameworkPreviewMarkdown(notebookId) {
+  const notebook = await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId));
   if (!notebook) return null;
-  const framework = db.getCurrentFramework(notebookId);
+  const framework = await db.getCurrentFramework(notebookId);
   if (!framework) return null;
-  const modules = db.getModulesByNotebook(notebookId);
-  const schedule = db.getTeachingSchedule(notebookId);
+  const modules = await db.getModulesByNotebook(notebookId);
+  const schedule = await db.getTeachingSchedule(notebookId);
   const markdown = buildFrameworkMarkdown({
     notebook,
     framework,
@@ -278,10 +278,10 @@ function buildFrameworkPreviewMarkdown(notebookId) {
   };
 }
 
-function syncFrameworkArtifacts(notebookId, options = {}) {
-  const bundle = buildFrameworkPreviewMarkdown(notebookId);
+async function syncFrameworkArtifacts(notebookId, options = {}) {
+  const bundle = await buildFrameworkPreviewMarkdown(notebookId);
   if (!bundle) return null;
-  const workflow = ensureWorkflowStateForNotebook(notebookId) || getDefaultWorkflowState(notebookId);
+  const workflow = await ensureWorkflowStateForNotebook(notebookId) || getDefaultWorkflowState(notebookId);
   const isConfirmed = Boolean(options.confirmed || (workflow.unlockedStages || []).includes('lecture'));
   // Phase-6 M2.2：用户操作触发同步时加锁
   const lockPatch = options.userInitiated === true ? { lockedByUser: true } : {};
@@ -301,7 +301,7 @@ function syncFrameworkArtifacts(notebookId, options = {}) {
   let jsonArtifact = null;
   if (currentJsonArtifactId) {
     try {
-      jsonArtifact = updateTrackedArtifact(currentJsonArtifactId, {
+      jsonArtifact = await updateTrackedArtifact(currentJsonArtifactId, {
         title: `${bundle.notebook.name}-framework-json`,
         content: bundle.framework.content || {},
         previewText: frameworkJsonSource,
@@ -323,7 +323,7 @@ function syncFrameworkArtifacts(notebookId, options = {}) {
     }
   }
   if (!jsonArtifact) {
-    jsonArtifact = createTrackedArtifact(notebookId, {
+    jsonArtifact = await createTrackedArtifact(notebookId, {
       notebookId,
       type: 'framework_json',
       stage: 'framework',
@@ -344,7 +344,7 @@ function syncFrameworkArtifacts(notebookId, options = {}) {
   let previewArtifact = null;
   if (currentPreviewArtifactId) {
     try {
-      previewArtifact = updateTrackedArtifact(currentPreviewArtifactId, {
+      previewArtifact = await updateTrackedArtifact(currentPreviewArtifactId, {
         title: `${bundle.notebook.name}-framework-preview`,
         content: bundle.markdown,
         previewText: bundle.markdown,
@@ -367,7 +367,7 @@ function syncFrameworkArtifacts(notebookId, options = {}) {
     }
   }
   if (!previewArtifact) {
-    previewArtifact = createTrackedArtifact(notebookId, {
+    previewArtifact = await createTrackedArtifact(notebookId, {
       notebookId,
       type: 'framework_preview_md',
       stage: 'framework',
@@ -389,7 +389,7 @@ function syncFrameworkArtifacts(notebookId, options = {}) {
   const unlockedStages = normalizeUnlockedStages(
     options.unlockLecture ? [...(workflow.unlockedStages || []), 'lecture'] : workflow.unlockedStages
   );
-  db.upsertWorkflowState(notebookId, {
+  await db.upsertWorkflowState(notebookId, {
     // v4.3.3 Codex Round 4 #2：framework fallback 最后一处也清掉（D14.2 触底）
     currentStage: options.nextStage || workflow.currentStage || 'schedule',
     unlockedStages,
@@ -398,7 +398,7 @@ function syncFrameworkArtifacts(notebookId, options = {}) {
       frameworkPreviewId: previewArtifact.id
     }
   });
-  const nextWorkflow = syncWorkflowStageAvailability(notebookId, {
+  const nextWorkflow = await syncWorkflowStageAvailability(notebookId, {
     preferredStage: options.nextStage || workflow.currentStage || 'schedule'  // v4.3.3 Codex #4: framework → schedule
   });
   return {
@@ -411,9 +411,9 @@ function syncFrameworkArtifacts(notebookId, options = {}) {
   };
 }
 
-function applyConfirmedModuleImagesToFramework(notebookId) {
-  const notebook = ensureNotebookWorkspaceState(db.getNotebookById(notebookId));
-  const currentFramework = db.getCurrentFramework(notebookId);
+async function applyConfirmedModuleImagesToFramework(notebookId) {
+  const notebook = await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId));
+  const currentFramework = await db.getCurrentFramework(notebookId);
   if (!notebook || !currentFramework) {
     throw new Error('Current framework not found');
   }
@@ -421,7 +421,7 @@ function applyConfirmedModuleImagesToFramework(notebookId) {
   const content = currentFramework.content || {};
   const cloned = JSON.parse(JSON.stringify(content || {}));
   const frameworkModules = Array.isArray(cloned.modules) ? cloned.modules : [];
-  const modules = db.getModulesByNotebook(notebookId);
+  const modules = await db.getModulesByNotebook(notebookId);
 
   cloned.modules = frameworkModules.map((item, index) => {
     const match = modules.find((m) => {
@@ -442,43 +442,43 @@ function applyConfirmedModuleImagesToFramework(notebookId) {
     };
   });
 
-  return db.createFramework(notebookId, cloned, 'append');
+  return await db.createFramework(notebookId, cloned, 'append');
 }
 
-function buildFrameworkStageBundle(notebookId) {
-  const notebook = ensureNotebookWorkspaceState(db.getNotebookById(notebookId));
+async function buildFrameworkStageBundle(notebookId) {
+  const notebook = await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId));
   if (!notebook) {
     throw new Error('Notebook not found');
   }
-  const syncResult = syncFrameworkArtifacts(notebookId) || {};
+  const syncResult = await syncFrameworkArtifacts(notebookId) || {};
   return {
     notebook,
-    workflowState: syncResult.workflowState || ensureWorkflowStateForNotebook(notebookId),
-    frameworkRecord: db.getCurrentFramework(notebookId),
-    frameworkVersions: db.listFrameworks(notebookId),
-    modules: db.getModulesByNotebook(notebookId),
-    schedule: db.getTeachingSchedule(notebookId) || [],
-    resources: db.listResources({ notebookId }),
+    workflowState: syncResult.workflowState || await ensureWorkflowStateForNotebook(notebookId),
+    frameworkRecord: await db.getCurrentFramework(notebookId),
+    frameworkVersions: await db.listFrameworks(notebookId),
+    modules: await db.getModulesByNotebook(notebookId),
+    schedule: await db.getTeachingSchedule(notebookId) || [],
+    resources: await db.listResources({ notebookId }),
     workspace: {
       rootPath: notebook.workspacePath || ensureNotebookWorkspaceDirs(notebook)
     },
-    artifacts: db.listArtifacts({ notebookId, stage: 'framework' })
+    artifacts: await db.listArtifacts({ notebookId, stage: 'framework' })
   };
 }
 
-function buildV2BaseBundle(notebookId) {
-  const notebook = ensureNotebookWorkspaceState(db.getNotebookById(notebookId));
+async function buildV2BaseBundle(notebookId) {
+  const notebook = await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId));
   if (!notebook) {
     throw new Error('Notebook not found');
   }
   return {
     notebook,
-    workflowState: ensureWorkflowStateForNotebook(notebookId),
-    frameworkRecord: db.getCurrentFramework(notebookId),
-    frameworkVersions: db.listFrameworks(notebookId),
-    modules: db.getModulesByNotebook(notebookId),
-    schedule: db.getTeachingSchedule(notebookId) || [],
-    resources: db.listResources({ notebookId }),
+    workflowState: await ensureWorkflowStateForNotebook(notebookId),
+    frameworkRecord: await db.getCurrentFramework(notebookId),
+    frameworkVersions: await db.listFrameworks(notebookId),
+    modules: await db.getModulesByNotebook(notebookId),
+    schedule: await db.getTeachingSchedule(notebookId) || [],
+    resources: await db.listResources({ notebookId }),
     workspace: {
       rootPath: notebook.workspacePath || ensureNotebookWorkspaceDirs(notebook)
     }
@@ -596,9 +596,9 @@ function emitBackendEvent(event = {}) {
   return emitted;
 }
 
-function syncWorkflowStageAvailability(notebookId, options = {}) {
-  const workflow = ensureWorkflowStateForNotebook(notebookId) || getDefaultWorkflowState(notebookId);
-  const artifacts = db.listArtifacts({ notebookId });
+async function syncWorkflowStageAvailability(notebookId, options = {}) {
+  const workflow = await ensureWorkflowStateForNotebook(notebookId) || getDefaultWorkflowState(notebookId);
+  const artifacts = await db.listArtifacts({ notebookId });
   const unlockedStages = normalizeUnlockedStages(computeUnlockedStages(artifacts));
   // v4.3.3 Codex Round 3 #4：framework fallback 全清，统一改 schedule
   const previousUnlocked = normalizeUnlockedStages(workflow.unlockedStages || ['schedule']);
@@ -606,11 +606,11 @@ function syncWorkflowStageAvailability(notebookId, options = {}) {
   const nextStage = unlockedStages.includes(preferredStage)
     ? preferredStage
     : unlockedStages[unlockedStages.length - 1] || 'schedule';
-  const nextWorkflow = db.upsertWorkflowState(notebookId, {
+  const nextWorkflow = await db.upsertWorkflowState(notebookId, {
     currentStage: nextStage,
     unlockedStages
   });
-  db.updateNotebook(notebookId, { currentStage: nextStage });
+  await db.updateNotebook(notebookId, { currentStage: nextStage });
 
   unlockedStages
     .filter((stage) => !previousUnlocked.includes(stage))
@@ -646,18 +646,18 @@ function collectFrameworkStructureSlots(modules = []) {
   });
 }
 
-function buildFrameworkPublicationBundle(notebookId, options = {}) {
-  const notebook = ensureNotebookWorkspaceState(db.getNotebookById(notebookId));
+async function buildFrameworkPublicationBundle(notebookId, options = {}) {
+  const notebook = await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId));
   if (!notebook) {
     throw new Error('Notebook not found');
   }
-  const framework = db.getCurrentFramework(notebookId);
+  const framework = await db.getCurrentFramework(notebookId);
   if (!framework) {
     throw new Error('Current framework not found');
   }
-  const modules = db.getModulesByNotebook(notebookId);
-  const schedule = db.getTeachingSchedule(notebookId);
-  const workflow = ensureWorkflowStateForNotebook(notebookId);
+  const modules = await db.getModulesByNotebook(notebookId);
+  const schedule = await db.getTeachingSchedule(notebookId);
+  const workflow = await ensureWorkflowStateForNotebook(notebookId);
   const structureSlots = asArray(options.structureSlots).length
     ? asArray(options.structureSlots)
     : collectFrameworkStructureSlots(modules);
@@ -665,7 +665,7 @@ function buildFrameworkPublicationBundle(notebookId, options = {}) {
     workflow?.currentArtifactRefs?.frameworkJsonId,
     workflow?.currentArtifactRefs?.frameworkPreviewId
   ].filter(Boolean);
-  const infographicArtifacts = db.listArtifacts({ notebookId, type: 'framework_infographic', stage: 'framework' })
+  const infographicArtifacts = (await db.listArtifacts({ notebookId, type: 'framework_infographic', stage: 'framework' }))
     .filter((item) => item.confirmed);
   return {
     notebook,
@@ -690,14 +690,14 @@ function buildFrameworkPublicationBundle(notebookId, options = {}) {
   };
 }
 
-function buildLecturePublicationBundle(notebookId, options = {}) {
-  const notebook = ensureNotebookWorkspaceState(db.getNotebookById(notebookId));
+async function buildLecturePublicationBundle(notebookId, options = {}) {
+  const notebook = await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId));
   if (!notebook) {
     throw new Error('Notebook not found');
   }
-  const workflow = ensureWorkflowStateForNotebook(notebookId);
-  const lectureFinalArtifact = resolveArtifactByRefOrLatest(notebookId, 'lectureFinalId', 'lecture_final', 'lecture');
-  const lectureDraftsArtifact = resolveArtifactByRefOrLatest(notebookId, 'lectureDraftsId', 'lecture_drafts', 'lecture');
+  const workflow = await ensureWorkflowStateForNotebook(notebookId);
+  const lectureFinalArtifact = await resolveArtifactByRefOrLatest(notebookId, 'lectureFinalId', 'lecture_final', 'lecture');
+  const lectureDraftsArtifact = await resolveArtifactByRefOrLatest(notebookId, 'lectureDraftsId', 'lecture_drafts', 'lecture');
   return {
     notebook,
     workflow,
@@ -715,21 +715,21 @@ function buildLecturePublicationBundle(notebookId, options = {}) {
   };
 }
 
-function buildPptPublicationBundle(notebookId, options = {}) {
-  const notebook = ensureNotebookWorkspaceState(db.getNotebookById(notebookId));
+async function buildPptPublicationBundle(notebookId, options = {}) {
+  const notebook = await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId));
   if (!notebook) {
     throw new Error('Notebook not found');
   }
-  const workflow = ensureWorkflowStateForNotebook(notebookId);
-  const modules = db.getModulesByNotebook(notebookId);
-  const framework = db.getCurrentFramework(notebookId);
+  const workflow = await ensureWorkflowStateForNotebook(notebookId);
+  const modules = await db.getModulesByNotebook(notebookId);
+  const framework = await db.getCurrentFramework(notebookId);
   // 2026-08-14 按节导出门禁错位修复（老师实测：已确认第10节，导出仍报"页级框架尚未确认"）：
   //   旧逻辑取"session ref 或全局最新"的 outline——按节导出时查的可能是**别的节**（未确认/空壳）。
   //   按节导出必须查该节自己的 outline（metadata.lessonNumber 匹配的最新一份）。
   const exportLn = Number(options.exportLessonNumber) || 0;
   let outlineArtifact = null;
   if (exportLn > 0) {
-    outlineArtifact = db.listArtifacts({ notebookId, type: 'ppt_outline', stage: 'ppt' })
+    outlineArtifact = (await db.listArtifacts({ notebookId, type: 'ppt_outline', stage: 'ppt' }))
       .filter((a) => Number(a?.metadata?.lessonNumber) === exportLn)
       .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0] || null;
     if (!outlineArtifact) {
@@ -737,10 +737,10 @@ function buildPptPublicationBundle(notebookId, options = {}) {
     }
   }
   if (!outlineArtifact) {
-    outlineArtifact = resolveArtifactByRefOrLatest(notebookId, 'pptOutlineId', 'ppt_outline', 'ppt');
+    outlineArtifact = await resolveArtifactByRefOrLatest(notebookId, 'pptOutlineId', 'ppt_outline', 'ppt');
   }
   const outlineContent = asPlainObject(outlineArtifact?.content);
-  const pageImageArtifacts = db.listArtifacts({ notebookId, type: 'ppt_page_image', stage: 'ppt' })
+  const pageImageArtifacts = (await db.listArtifacts({ notebookId, type: 'ppt_page_image', stage: 'ppt' }))
     .filter((item) => item.confirmed || item.status === 'generated');
   return {
     notebook,
@@ -762,18 +762,18 @@ function buildPptPublicationBundle(notebookId, options = {}) {
   };
 }
 
-function resolveArtifactByRefOrLatest(notebookId, refKey, type, stage) {
-  const workflow = ensureWorkflowStateForNotebook(notebookId);
+async function resolveArtifactByRefOrLatest(notebookId, refKey, type, stage) {
+  const workflow = await ensureWorkflowStateForNotebook(notebookId);
   const refId = workflow?.currentArtifactRefs?.[refKey];
   if (refId) {
-    const byRef = db.listArtifacts({ notebookId, stage }).find((item) => Number(item.id) === Number(refId));
+    const byRef = (await db.listArtifacts({ notebookId, stage })).find((item) => Number(item.id) === Number(refId));
     if (byRef) return byRef;
   }
-  return db.getLatestArtifact(notebookId, type, stage);
+  return await db.getLatestArtifact(notebookId, type, stage);
 }
 
-function upsertStageArtifact(notebookId, options = {}) {
-  const workflow = ensureWorkflowStateForNotebook(notebookId);
+async function upsertStageArtifact(notebookId, options = {}) {
+  const workflow = await ensureWorkflowStateForNotebook(notebookId);
   const refKey = String(options.refKey || '').trim();
   const evidence = buildArtifactEvidence({
     stage: options.stage || 'framework',
@@ -826,7 +826,7 @@ function upsertStageArtifact(notebookId, options = {}) {
     patch.metadata = { ...(patch.metadata || {}), lessonNumber: lessonNo };
     try {
       const existing = (typeof db.listArtifacts === 'function'
-        ? db.listArtifacts({ notebookId, type: options.type, stage: options.stage })
+        ? await db.listArtifacts({ notebookId, type: options.type, stage: options.stage })
         : [])
         .filter((a) => a.status !== 'deleted' && Number(a.metadata?.lessonNumber) === lessonNo)
         .sort((a, b) => Number(b.id) - Number(a.id))[0];
@@ -843,16 +843,16 @@ function upsertStageArtifact(notebookId, options = {}) {
     : (refKey ? workflow?.currentArtifactRefs?.[refKey] : null);
   if (refId) {
     try {
-      artifact = updateTrackedArtifact(refId, patch);
+      artifact = await updateTrackedArtifact(refId, patch);
     } catch {
       artifact = null;
     }
   }
   if (!artifact) {
-    artifact = createTrackedArtifact(notebookId, patch);
+    artifact = await createTrackedArtifact(notebookId, patch);
   }
   if (refKey) {
-    db.upsertWorkflowState(notebookId, {
+    await db.upsertWorkflowState(notebookId, {
       currentArtifactRefs: {
         [refKey]: artifact.id
       }
@@ -861,16 +861,16 @@ function upsertStageArtifact(notebookId, options = {}) {
   return artifact;
 }
 
-function createTrackedArtifact(notebookId, patch = {}) {
+async function createTrackedArtifact(notebookId, patch = {}) {
   return artifactTracker
     ? artifactTracker.create(notebookId, patch)
-    : db.createArtifact({ notebookId, ...patch });
+    : await db.createArtifact({ notebookId, ...patch });
 }
 
-function updateTrackedArtifact(artifactId, patch = {}) {
+async function updateTrackedArtifact(artifactId, patch = {}) {
   return artifactTracker
     ? artifactTracker.update(artifactId, patch)
-    : db.updateArtifact(artifactId, patch);
+    : await db.updateArtifact(artifactId, patch);
 }
 
 function summarizeLectureDrafts(drafts) {
@@ -898,13 +898,13 @@ function normalizeLectureStagePayload(payload = {}) {
   };
 }
 
-function buildLectureStageBundle(notebookId) {
-  const base = buildV2BaseBundle(notebookId);
+async function buildLectureStageBundle(notebookId) {
+  const base = await buildV2BaseBundle(notebookId);
   // D9.1（2026-05-18）：per-lesson 聚合模式
   //   旧 BUG：只读最新 1 份 lecture_final，把 4 学时一节课的 5210 字当成整门 72 学时校验 → 误报"字数严重偏少"
   //   新逻辑：把所有 per-lesson artifact（metadata.lessonNumber 标记）聚合成 1 个"门级讲稿"喂给校验器
   // 2026-08-18 烟囱测试：软删（status='deleted'）产物不算现役——不进右栏产物面板，也不进按节聚合统计
-  const allLectureArtifacts = (db.listArtifacts({ notebookId, stage: 'lecture' }) || [])
+  const allLectureArtifacts = (await db.listArtifacts({ notebookId, stage: 'lecture' }) || [])
     .filter((a) => a?.status !== 'deleted');
   const perLessonArtifacts = allLectureArtifacts.filter((a) =>
     a.type === 'lecture_final' && Number(a.metadata?.lessonNumber) > 0
@@ -957,8 +957,8 @@ function buildLectureStageBundle(notebookId) {
     };
   } else {
     // ── 老的 single-lecture 模式（向后兼容）──
-    const draftsArtifact = resolveArtifactByRefOrLatest(notebookId, 'lectureDraftsId', 'lecture_drafts', 'lecture');
-    const finalArtifact = resolveArtifactByRefOrLatest(notebookId, 'lectureFinalId', 'lecture_final', 'lecture');
+    const draftsArtifact = await resolveArtifactByRefOrLatest(notebookId, 'lectureDraftsId', 'lecture_drafts', 'lecture');
+    const finalArtifact = await resolveArtifactByRefOrLatest(notebookId, 'lectureFinalId', 'lecture_final', 'lecture');
     const draftsContent = asPlainObject(draftsArtifact?.content);
     const finalContent = asPlainObject(finalArtifact?.content);
     lectureData = {
@@ -1096,8 +1096,8 @@ function normalizePptStagePayload(payload = {}) {
 // 2026-08-08 节次感知（老师实测事故：页 id 每节都叫 ppt-page-N，纯 pageId 查找会
 //   让第2节的配图**覆盖**第1节的图片产物）。传 lessonNumber 时：先找节次一致的，
 //   其次认领无节次的旧图（顺带升级归属）；**绝不认领别节的图**。
-function findPptPageImageArtifact(notebookId, pageId, lessonNumber = 0) {
-  const hits = db.listArtifacts({ notebookId, type: 'ppt_page_image', stage: 'ppt' }).filter((item) => {
+async function findPptPageImageArtifact(notebookId, pageId, lessonNumber = 0) {
+  const hits = (await db.listArtifacts({ notebookId, type: 'ppt_page_image', stage: 'ppt' })).filter((item) => {
     const content = asPlainObject(item.content);
     return String(content.pageId || '') === String(pageId || '');
   });
@@ -1109,13 +1109,14 @@ function findPptPageImageArtifact(notebookId, pageId, lessonNumber = 0) {
     || null;
 }
 
-function upsertPptPageImageArtifacts(notebookId, pptPages, options = {}) {
+async function upsertPptPageImageArtifacts(notebookId, pptPages, options = {}) {
   const sourceArtifactIds = Array.isArray(options.sourceArtifactIds) ? options.sourceArtifactIds : [];
   const optLessonNumber = Number(options.lessonNumber) || 0;
-  return (Array.isArray(pptPages) ? pptPages : [])
-    .filter((page) => String(page.imagePath || page.imageUrl || '').trim())
-    .map((page) => {
-      const existing = findPptPageImageArtifact(notebookId, page.id, optLessonNumber);
+  const results = [];
+  const pagesWithImage = (Array.isArray(pptPages) ? pptPages : [])
+    .filter((page) => String(page.imagePath || page.imageUrl || '').trim());
+  for (const page of pagesWithImage) {
+      const existing = await findPptPageImageArtifact(notebookId, page.id, optLessonNumber);
       const patch = {
         notebookId,
         type: 'ppt_page_image',
@@ -1147,18 +1148,20 @@ function upsertPptPageImageArtifacts(notebookId, pptPages, options = {}) {
         sourceArtifactIds
       };
       if (existing?.id) {
-        return updateTrackedArtifact(existing.id, patch);
+        results.push(await updateTrackedArtifact(existing.id, patch));
+        continue;
       }
-      return createTrackedArtifact(notebookId, patch);
-    });
+      results.push(await createTrackedArtifact(notebookId, patch));
+  }
+  return results;
 }
 
-function buildPptStageBundle(notebookId) {
-  const base = buildV2BaseBundle(notebookId);
+async function buildPptStageBundle(notebookId) {
+  const base = await buildV2BaseBundle(notebookId);
   // D9.2（2026-05-18）：per-lesson 聚合模式
   //   旧 BUG：只读 1 份 PPT artifact，把单节 16 页当成整门 72 学时（建议 30-40 页）→ 误报"页数偏少"
   //   新逻辑：聚合所有 per-lesson PPT 的 pages 算总数
-  const allPptArtifacts = db.listArtifacts({ notebookId, stage: 'ppt' }) || [];
+  const allPptArtifacts = await db.listArtifacts({ notebookId, stage: 'ppt' }) || [];
   const perLessonPpts = allPptArtifacts.filter((a) =>
     a.type === 'ppt_outline' && Number(a.metadata?.lessonNumber) > 0
   );
@@ -1171,18 +1174,18 @@ function buildPptStageBundle(notebookId) {
       .sort((a, b) => (Number(a.metadata?.lessonNumber) || 0) - (Number(b.metadata?.lessonNumber) || 0));
     const aggregatedPages = [];
     const lessonList = [];   // 供前端"按节视图"选择器：[{lessonNumber, topic, pageCount}]
-    sortedPpts.forEach((a) => {
+    for (const a of sortedPpts) {
       const ln = Number(a.metadata?.lessonNumber) || 0;
       const topic = a.metadata?.topic || a.metadata?.lessonTopic || '';
       const rawPages = Array.isArray(a.content?.pages) ? a.content.pages : (Array.isArray(a.content?.pptPages) ? a.content.pptPages : []);
       // 2026-06-10 修配图断链：必须先 normalize（补全 id/pageNumber，旧数据常为空），
       //   再按 节次+页号/pageId 回贴独立 ppt_page_image —— 否则拿 undefined 主键匹配不到任何图。
       const normalized = rawPages.map((p, i) => normalizePptPage(p, aggregatedPages.length + i));
-      const pages = attachPptPageImages(db, notebookId, normalized, ln);
+      const pages = await attachPptPageImages(db, notebookId, normalized, ln);
       // 每页打节次标签（_lessonNumber），前端按节过滤"只看/只编这一节"
       pages.forEach((p) => aggregatedPages.push({ ...p, _lessonNumber: ln }));
       lessonList.push({ lessonNumber: ln, topic, pageCount: pages.length });
-    });
+    }
     const totalLessonHours = sortedPpts.reduce(
       (s, a) => s + (Number(a.metadata?.theoryHours) || 0) + (Number(a.metadata?.practiceHours) || 0),
       0
@@ -1211,10 +1214,10 @@ function buildPptStageBundle(notebookId) {
     };
   } else {
     // ── 老的 single-ppt 模式（向后兼容）──
-    const outlineArtifact = resolveArtifactByRefOrLatest(notebookId, 'pptOutlineId', 'ppt_outline', 'ppt');
+    const outlineArtifact = await resolveArtifactByRefOrLatest(notebookId, 'pptOutlineId', 'ppt_outline', 'ppt');
     const outlineContent = asPlainObject(outlineArtifact?.content);
     const pptPages = Array.isArray(outlineContent.pptPages)
-      ? attachPptPageImages(
+      ? await attachPptPageImages(
           db,
           notebookId,
           outlineContent.pptPages.map((item, index) => normalizePptPage(item, index)),
@@ -1233,7 +1236,7 @@ function buildPptStageBundle(notebookId) {
   // 2026-08-08 外部参考持久化回读：单份存于 workflowState（savePptStage 写入），
   //   重启/重载后随 bundle 回到前端——此前参考只活在渲染层内存，重启即清零。
   try {
-    const wf = ensureWorkflowStateForNotebook(notebookId);
+    const wf = await ensureWorkflowStateForNotebook(notebookId);
     pptData.externalReferences = Array.isArray(wf?.pptExternalReferences) ? wf.pptExternalReferences : [];
     // F61（2026-08-27 老师「其他学校板块为什么反黑回广纺织」）：styleMode 此前不在持久化
     //   白名单——保存/刷新即丢，前端默认值打回 gnfz。与 2026-08-08 参考清零同族事故。
@@ -1255,15 +1258,15 @@ function normalizeVideoStagePayload(payload = {}) {
   };
 }
 
-function buildVideoStageBundle(notebookId) {
-  const base = buildV2BaseBundle(notebookId);
-  const promptArtifact = resolveArtifactByRefOrLatest(notebookId, 'videoPromptId', 'video_prompt', 'video');
+async function buildVideoStageBundle(notebookId) {
+  const base = await buildV2BaseBundle(notebookId);
+  const promptArtifact = await resolveArtifactByRefOrLatest(notebookId, 'videoPromptId', 'video_prompt', 'video');
   const promptContent = asPlainObject(promptArtifact?.content);
   const videoData = {
     promptText: String(promptContent.promptText || ''),
     style: String(promptContent.style || '专业稳重'),
     engine: String(promptContent.engine || 'jimeng'),
-    artifacts: db.listArtifacts({ notebookId, stage: 'video' })
+    artifacts: await db.listArtifacts({ notebookId, stage: 'video' })
   };
   return {
     ...base,
@@ -1277,9 +1280,9 @@ function createCourseAiClient(payload = {}) {
   return createAiClientByConfig(config);
 }
 
-function patchCourseProject(notebookId, patch = {}) {
+async function patchCourseProject(notebookId, patch = {}) {
   if (!Number.isFinite(Number(notebookId)) || Number(notebookId) <= 0) return null;
-  const notebook = db.getNotebookById(Number(notebookId));
+  const notebook = await db.getNotebookById(Number(notebookId));
   if (!notebook) return null;
   const current = notebook.courseProject && typeof notebook.courseProject === 'object'
     ? notebook.courseProject
@@ -1289,12 +1292,12 @@ function patchCourseProject(notebookId, patch = {}) {
     ...patch,
     updatedAt: new Date().toISOString()
   };
-  db.updateNotebook(Number(notebookId), { courseProject: next });
+  await db.updateNotebook(Number(notebookId), { courseProject: next });
   return next;
 }
 
-function markCourseProjectDirty(notebookId, reason = '') {
-  return patchCourseProject(notebookId, {
+async function markCourseProjectDirty(notebookId, reason = '') {
+  return await patchCourseProject(notebookId, {
     dirty: true,
     dirtyReason: reason || 'changed',
     dirtyAt: new Date().toISOString()

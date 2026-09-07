@@ -63,7 +63,7 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      const resources = db.listResources(filters || {});
+      const resources = await db.listResources(filters || {});
       return { success: true, data: resources };
     } catch (error) {
       return { success: false, error: error.message };
@@ -74,7 +74,7 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      db.deleteResource(resourceId);
+      await db.deleteResource(resourceId);
       return { success: true };
     } catch (error) {
       return { success: false, error: error.message };
@@ -85,7 +85,7 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      const resource = db.getResourceById(resourceId);
+      const resource = await db.getResourceById(resourceId);
       return { success: true, data: resource };
     } catch (error) {
       return { success: false, error: error.message };
@@ -97,7 +97,7 @@ function register(ipcMain, getDeps) {
     try {
       if (!db) throw new Error('Database not initialized');
       const { resourceId, ...patch } = payload;
-      const updated = db.updateResource(resourceId, patch);
+      const updated = await db.updateResource(resourceId, patch);
       return { success: true, data: updated };
     } catch (error) {
       return { success: false, error: error.message };
@@ -110,7 +110,7 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      const updated = db.addResourceTags(payload.resourceId, payload.tags || []);
+      const updated = await db.addResourceTags(payload.resourceId, payload.tags || []);
       return { success: true, data: updated };
     } catch (error) {
       return { success: false, error: error.message };
@@ -121,7 +121,7 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      const resources = db.listResourcesByTags(payload.tags || [], {
+      const resources = await db.listResourcesByTags(payload.tags || [], {
         notebookId: payload.notebookId,
         type: payload.type
       });
@@ -135,7 +135,7 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      const resources = db.listResourcesByModule(payload.notebookId, payload.moduleRef);
+      const resources = await db.listResourcesByModule(payload.notebookId, payload.moduleRef);
       return { success: true, data: resources };
     } catch (error) {
       return { success: false, error: error.message };
@@ -146,7 +146,7 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      const tags = db.listResourceTags(notebookId || null);
+      const tags = await db.listResourceTags(notebookId || null);
       return { success: true, data: tags };
     } catch (error) {
       return { success: false, error: error.message };
@@ -210,7 +210,7 @@ function register(ipcMain, getDeps) {
         const uniqueName = `${Date.now()}-${Math.floor(Math.random() * 10000)}-${originalName}`;
         const storagePath = path.join(targetDir, uniqueName);
         fs.copyFileSync(sourcePath, storagePath);
-        const resource = db.createResource({
+        const resource = await db.createResource({
           notebookId: payload.notebookId || null,
           originalName,
           name: payload.rename || originalName,
@@ -225,7 +225,7 @@ function register(ipcMain, getDeps) {
 
       const notebookId = Number(payload.notebookId);
       if (Number.isFinite(notebookId) && notebookId > 0 && results.length > 0) {
-        markCourseProjectDirty(notebookId, 'resources-imported');
+        await markCourseProjectDirty(notebookId, 'resources-imported');
       }
       return { success: true, data: results };
     } catch (error) {
@@ -251,7 +251,7 @@ function register(ipcMain, getDeps) {
         const fullPath = path.join(root, name);
         const stat = fs.statSync(fullPath);
         if (!stat.isFile()) continue;
-        const item = db.upsertResourceByStoragePath({
+        const item = await db.upsertResourceByStoragePath({
           name,
           originalName: name,
           sourcePath: fullPath,

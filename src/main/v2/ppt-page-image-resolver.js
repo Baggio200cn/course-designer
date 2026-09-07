@@ -29,13 +29,13 @@ function asObj(v) {
  * @param {number} lessonNumber 当前节次（per-lesson 时传入；0 表示单节/未知）
  * @returns {Array} 回贴了 imagePath/imageUrl/cutout* 的新页面数组（不改原数组）
  */
-function attachPptPageImages(db, notebookId, pages, lessonNumber = 0) {
+async function attachPptPageImages(db, notebookId, pages, lessonNumber = 0) {
   const list = Array.isArray(pages) ? pages : [];
   if (!list.length || !db || typeof db.listArtifacts !== 'function') return list;
 
   let imgs = [];
   try {
-    imgs = db.listArtifacts({ notebookId, type: 'ppt_page_image', stage: 'ppt' }) || [];
+    imgs = await db.listArtifacts({ notebookId, type: 'ppt_page_image', stage: 'ppt' }) || [];
   } catch {
     imgs = [];
   }
@@ -46,7 +46,7 @@ function attachPptPageImages(db, notebookId, pages, lessonNumber = 0) {
   //   content.lessonNumber 抹掉（写侧已修），历史数据靠这条反查自愈，老师不用重新配图。
   const parentLn = new Map();
   try {
-    (db.listArtifacts({ notebookId, type: 'ppt_outline', stage: 'ppt' }) || []).forEach((o) => {
+    (await db.listArtifacts({ notebookId, type: 'ppt_outline', stage: 'ppt' }) || []).forEach((o) => {
       const oln = Number(o && o.metadata && o.metadata.lessonNumber) || 0;
       if (o && o.id && oln) parentLn.set(Number(o.id), oln);
     });

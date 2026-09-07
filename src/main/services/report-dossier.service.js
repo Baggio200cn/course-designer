@@ -60,9 +60,9 @@ function lectureExcerpt(script) {
   return excerpt(m ? m[1] : s.replace(/^#.*$/m, ''), 200);
 }
 
-function buildCourseDossier({ db, notebookId, notebook: nbIn, artifacts: artsIn, workspaceRoot = '' }) {
-  const notebook = nbIn || (db && typeof db.getNotebookById === 'function' ? db.getNotebookById(notebookId) : null) || {};
-  const artifacts = (artsIn || (db && typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId }) : []) || [])
+async function buildCourseDossier({ db, notebookId, notebook: nbIn, artifacts: artsIn, workspaceRoot = '' }) {
+  const notebook = nbIn || (db && typeof db.getNotebookById === 'function' ? await db.getNotebookById(notebookId) : null) || {};
+  const artifacts = (artsIn || (db && typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId }) : []) || [])
     .filter((a) => a && a.status !== 'deleted');
   const q = require('../v2/quality');
   const onto = require('../v2/ontology');

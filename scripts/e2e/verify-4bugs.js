@@ -30,21 +30,21 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
   R('src/main/ipc/v2/design.handlers').register(fakeIpc, getDeps);
 
   // 建笔记本 + 进度表(第1节有内容) + 教学设计第1节(topic空) + 讲稿第1节(topic空)
-  const nb = db.createNotebook({ name: '时尚传播学', totalHours: 4 });
+  const nb = await db.createNotebook({ name: '时尚传播学', totalHours: 4 });
   const nbId = nb.id;
-  db.createArtifact({
+  await db.createArtifact({
     notebookId: nbId, type: 'schedule_table', stage: 'schedule', confirmed: true,
     content: { header: { totalHours: 4 }, schedule: [
       { week: 1, session: 1, content: '课程定位与5W传播模式入门', hours: 2 },
       { week: 1, session: 2, content: '实训1：单品符号报告撰写', hours: 2 },
     ] },
   });
-  db.createArtifact({
+  await db.createArtifact({
     notebookId: nbId, type: 'design_doc', stage: 'design', confirmed: false,
     content: { lessonMeta: { lessonNumber: 1, topic: '' } },
     metadata: { lessonNumber: 1, topic: '' },
   });
-  db.createArtifact({
+  await db.createArtifact({
     notebookId: nbId, type: 'lecture_final', stage: 'lecture', confirmed: false,
     content: { finalScript: '这是 app 内生成的讲稿正文，没有"第N节·主题·课堂讲稿"标题头。' + 'x'.repeat(200) },
     metadata: { lessonNumber: 1, topic: '' },

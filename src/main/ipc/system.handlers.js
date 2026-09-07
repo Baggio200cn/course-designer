@@ -243,7 +243,7 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      const schedule = db.getTeachingSchedule(notebookId);
+      const schedule = await db.getTeachingSchedule(notebookId);
       return { success: true, data: schedule };
     } catch (error) {
       return { success: false, error: error.message };
@@ -255,8 +255,8 @@ function register(ipcMain, getDeps) {
     try {
       if (!db) throw new Error('Database not initialized');
       const normalized = normalizeScheduleInput(schedule);
-      const saved = db.saveTeachingSchedule(notebookId, normalized);
-      patchCourseProject(notebookId, {
+      const saved = await db.saveTeachingSchedule(notebookId, normalized);
+      await patchCourseProject(notebookId, {
         schedule: normalized,
         dirty: true,
         dirtyReason: 'schedule-updated',
@@ -274,7 +274,7 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      db.saveApiKey(provider, apiKey);
+      await db.saveApiKey(provider, apiKey);
       return { success: true };
     } catch (error) {
       return { success: false, error: error.message };
@@ -285,7 +285,7 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      const apiKey = db.getApiKey(provider);
+      const apiKey = await db.getApiKey(provider);
       return { success: true, data: apiKey };
     } catch (error) {
       return { success: false, error: error.message };
@@ -305,8 +305,8 @@ function register(ipcMain, getDeps) {
       if (text.length > 1000) {
         return { success: false, error: `选段过长（${text.length} 字），单次最多 1000 字。请选更短的一段（按字符计费）。` };
       }
-      const apiKey = db.getApiKey('voice_clone_api_key');
-      const speakerId = db.getApiKey('voice_clone_speaker_id');
+      const apiKey = await db.getApiKey('voice_clone_api_key');
+      const speakerId = await db.getApiKey('voice_clone_speaker_id');
       if (!apiKey || !speakerId) {
         return { success: false, error: '未配置声音复刻。请在「API 配置」填入声音复刻 API Key 和音色 ID。' };
       }
@@ -342,7 +342,7 @@ function register(ipcMain, getDeps) {
     const { db, ensureNotebookWorkspaceState, ensureNotebookWorkspaceDirs } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      const notebook = ensureNotebookWorkspaceState(db.getNotebookById(Number(notebookId)));
+      const notebook = await ensureNotebookWorkspaceState(await db.getNotebookById(Number(notebookId)));
       if (!notebook) return { success: false, error: 'Notebook not found' };
       return {
         success: true,
@@ -731,7 +731,7 @@ function register(ipcMain, getDeps) {
     const { db, ensureNotebookWorkspaceState } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      const notebook = ensureNotebookWorkspaceState(db.getNotebookById(Number(notebookId)));
+      const notebook = await ensureNotebookWorkspaceState(await db.getNotebookById(Number(notebookId)));
       if (!notebook?.workspacePath) {
         return { success: false, error: 'Notebook workspace not found' };
       }

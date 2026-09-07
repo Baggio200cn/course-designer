@@ -69,12 +69,12 @@ function pickLatest(artifacts, type, stage) {
  *   allArtifacts: Array
  * }}
  */
-function collectReportUpstream(db, notebookId, options = {}) {
+async function collectReportUpstream(db, notebookId, options = {}) {
   // v4.3.3 Codex 审计第1轮（问题5）：options.lessonNumber 传入 → 单节报告（按节过滤）；
   //   不传 → 整门课汇总（取最新 confirmed，原行为）。
   const lessonNumber = options.lessonNumber;
   const allArtifacts = (db && typeof db.listArtifacts === 'function')
-    ? (db.listArtifacts({ notebookId }) || [])
+    ? (await db.listArtifacts({ notebookId }) || [])
     : [];
   const objs = {};
   const map = {};
@@ -102,9 +102,9 @@ function collectReportUpstream(db, notebookId, options = {}) {
  * @param {number} notebookId
  * @returns {{ ids: number[], source: 'inherit-previous-report'|'rebuild-from-upstream'|'no-upstream-found' }}
  */
-function inferReportSourceArtifactIds(db, notebookId) {
+async function inferReportSourceArtifactIds(db, notebookId) {
   const allArtifacts = (db && typeof db.listArtifacts === 'function')
-    ? (db.listArtifacts({ notebookId }) || [])
+    ? (await db.listArtifacts({ notebookId }) || [])
     : [];
 
   // 1) 优先复用最近一份 implementation_report 的血缘

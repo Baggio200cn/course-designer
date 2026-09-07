@@ -11,6 +11,7 @@
  *   · 负向断言先剥注释行，防"断言匹配到自己的注释"（已自伤 4 次）
  *   · 真实路径用**生产函数本体**，不写"等价重实现"（自闭合单元格 bug 差点漏掉）
  */
+(async () => {
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -401,9 +402,9 @@ console.log('B17. 配图节次隔离');
       return [{ id: 101, metadata: { lessonNumber: 1 } }];
     },
   };
-  const l2pages = attachPptPageImages(imgDb, 1, [{ id: 'ppt-page-2', pageNumber: 2 }, { id: 'ppt-page-3', pageNumber: 3 }], 2);
+  const l2pages = await attachPptPageImages(imgDb, 1, [{ id: 'ppt-page-2', pageNumber: 2 }, { id: 'ppt-page-3', pageNumber: 3 }], 2);
   ok(l2pages.every((p) => !p.imagePath), '第2节页面不认领第1节的图（含被抹号的历史图，靠 parent 反查拦下）');
-  const l1pages = attachPptPageImages(imgDb, 1, [{ id: 'ppt-page-2', pageNumber: 2 }, { id: 'ppt-page-3', pageNumber: 3 }], 1);
+  const l1pages = await attachPptPageImages(imgDb, 1, [{ id: 'ppt-page-2', pageNumber: 2 }, { id: 'ppt-page-3', pageNumber: 3 }], 1);
   ok(l1pages.every((p) => p.imagePath), '第1节页面正常拿回自己的图（含历史抹号图自愈）');
 }
 
@@ -419,7 +420,7 @@ console.log('B18. PPT 素材检索接入');
   ok(/MATERIAL_PAGE_TYPES = \['知识讲解', '操作步骤', '验收标准', '课堂练习', '动态练习'\]/.test(pipe18),
     '页面级检索白名单页型（弱锚页不注入——变体1/2 空心暴增的教训）');
   const h18 = read('src/main/ipc/v2/ppt.handlers.js');
-  ok(/courseMaterials: \(\(\) => \{/.test(h18) && /getNotebookById\(Number\(notebookId\)\)\?\.courseMaterials/.test(h18),
+  ok(/courseMaterials: (await )?\((async )?\(\) => \{/.test(h18) && /getNotebookById\(Number\(notebookId\)\)\)?\?\.courseMaterials/.test(h18),
     'handler 服务端直取素材（不经渲染层搬运）');
   const trs = read('src/main/services/textbook-retrieval.service.js');
   ok(/usage === 'ppt'/.test(trs) && /宁可不写，也不要编造/.test(trs),
@@ -608,7 +609,7 @@ const fakeDb = {
 
   // ③ 对账：已归档识别 + 外部文件识别 + 删除后缺失识别
   fs.writeFileSync(path.join(tmpRoot, '画布验证课程', '01-教学进度表', '老师自己放的.docx'), 'x');
-  let lib = listCourseLibrary({ db: fakeDb, notebookId: 1 });
+  let lib = await listCourseLibrary({ db: fakeDb, notebookId: 1 });
   let st = lib.stages.find((s) => s.stage === 'schedule');
   const archivedName = expectedArchiveName({
     nb: { name: '画布验证课程' }, artifact: fakeDb.getArtifactsByNotebook(1)[0],
@@ -617,7 +618,7 @@ const fakeDb = {
   ok(st.files.some((f) => f.name === archivedName && f.archived && !f.external), '对账认出已归档成品');
   ok(st.files.some((f) => f.name === '老师自己放的.docx' && f.external), '对账认出外部文件');
   fs.rmSync(path.join(tmpRoot, '画布验证课程', '01-教学进度表', archivedName));
-  lib = listCourseLibrary({ db: fakeDb, notebookId: 1 });
+  lib = await listCourseLibrary({ db: fakeDb, notebookId: 1 });
   st = lib.stages.find((s) => s.stage === 'schedule');
   ok(st.missing.some((m) => m.fileName === archivedName && m.artifactId === 77),
     '删除归档文件后对账报"缺失可重归档"（删除≠事故）');
@@ -1215,7 +1216,7 @@ const fakeDb = {
           arts.push(mk('homework_set', 'homework', ln, { content: { tasks: [{ id: 'h1', title: 't', description: 'd', deliverables: 'x', evaluationCriteria: 'y', estimatedMinutes: 30 }] } }));
           arts.push(mk('video_prompt', 'video', ln, { content: { videoTopic: 'v', storyboard: [{ shotNumber: 1, duration: 70 }], jimengPrompts: [{ shotNumber: 1, prompt: 'p' }], narrationScript: { body: [{ narration: 'n' }] }, _stats: { totalDurationFromShots: 70 } } }));
         }
-        const d = ds50.buildCourseDossier({ db: null, notebookId: 1, notebook: { name: '测试课', implementationData: { attendanceRate: '95%' } }, artifacts: arts, workspaceRoot: 'D:/tmp' });
+        const d = await ds50.buildCourseDossier({ db: null, notebookId: 1, notebook: { name: '测试课', implementationData: { attendanceRate: '95%' } }, artifacts: arts, workspaceRoot: 'D:/tmp' });
         ok(d.lessons.length === 3 && d.completeness.total === 18 && d.completeness.generated === 18 && d.completeness.confirmed === 18,
           '行为：dossier 矩阵 3节×6类=18格 全生成全确认');
         ok(d.stageStats.lecture.citations === 3 && d.stageStats.lecture.pageAlignedLessons === 3 && d.stageStats.ppt.pages === 6,
@@ -1409,7 +1410,7 @@ const fakeDb = {
         const r2 = dd.pickSurvivors(twinsIn, { keepId: 1 });
         ok(r2.survivors.get(1)?.id === 1 && r2.twins[0].artifact.id === 2, '行为：指定 keepId（刚确认的那份）优先于时间');
         const writes = []; const fakeDb = { updateArtifact: (id, patch) => { writes.push({ id, ...patch }); return {}; }, listArtifacts: () => twinsIn };
-        const done = dd.dedupeNotebookDesigns(fakeDb, 9, { keepId: 2 });
+        const done = await dd.dedupeNotebookDesigns(fakeDb, 9, { keepId: 2 });
         ok(done.length === 1 && writes[0].id === 1 && writes[0].status === 'deleted' && writes[0].confirmed === false && writes[0].deletedReason === 'superseded' && writes[0].supersededBy === 2, '行为：顶旧=软删进回收站（status=deleted, deletedReason=superseded, supersededBy），可恢复不丢数据');
         const dh54 = read('src/main/ipc/v2/design.handlers.js'); const ph54 = read('src/main/ipc/v2/ppt.handlers.js');
         ok(/dedupeNotebookDesigns\(db, notebookId, \{ keepId: artifactId \}\)/.test(dh54) && /dedupeNotebookDesigns\(db, id\)/.test(ph54), '接线：confirmDesign 确认即顶旧；listConfirmedDesigns 进课件阶段自愈历史双份');
@@ -1434,7 +1435,7 @@ const fakeDb = {
         ok(p2.keyContent.includes('封装粒度取舍原则') && p2.keyContent[0] === '要点A' && /旧口播\n补讲一句/.test(p2.speakerNotes) && p2._coverageFix?.coversKp?.includes('平衡边界封装粒度'), '行为：extend 只追加不覆盖（旧要点/旧口播保留）');
         ok(ap.shifts.length === 1 && ap.shifts[0].from === 3 && ap.shifts[0].to === 4, '行为：位移表只记录旧页（谢谢页 3→4），给页图改号用');
         const imgWrites = []; const fdb = { listArtifacts: () => [{ id: 77, status: 'ok', content: { lessonNumber: 7, pageNumber: 3, imagePath: 'x.png' } }, { id: 78, status: 'ok', content: { lessonNumber: 8, pageNumber: 3, imagePath: 'y.png' } }], updateArtifact: (id, patch) => { imgWrites.push({ id, ...patch }); return {}; } };
-        const n = cf.shiftPageImages(fdb, 1, 7, ap.shifts);
+        const n = await cf.shiftPageImages(fdb, 1, 7, ap.shifts);
         ok(n === 1 && imgWrites[0].id === 77 && imgWrites[0].content.pageNumber === 4 && imgWrites[0].content._shiftedFrom === 3, '行为：只给本节的页图改号（第8节同页号不动）——防"新页顶着旧页的图"');
         // 2026-08-22 老师「第4节补漏后还是显示 AI 补漏」：修饰词归一把「常用手法」削成「手法」永远不命中 + 反复补叠 5 条
         ok(kg.textHit(kg.normLite('参数收敛常用手法：默认参数、参数对象、建造者模式'), '常用手法') === true, '行为：短标签「常用手法」用轻归一能命中（不再被去修饰词削到 <4 字）');
@@ -1512,7 +1513,7 @@ const fakeDb = {
         const mkA = (id, type, ln, conf, confirmedAt) => ({ id, type, status: conf ? 'confirmed' : 'draft', confirmed: conf, confirmedAt, createdAt: confirmedAt || '2026-08-20T00:00:00Z', metadata: { lessonNumber: ln }, content: {} });
         const pool58 = [mkA(1, 'quiz_set', 4, true, '2026-08-20T01:00:00Z'), mkA(2, 'quiz_set', 4, true, '2026-08-22T01:00:00Z'), mkA(3, 'video_prompt', 4, true, '2026-08-20T01:00:00Z'), mkA(4, 'video_prompt', 4, false, ''), mkA(5, 'video_prompt', 4, true, '2026-08-22T02:00:00Z'), mkA(6, 'quiz_set', 5, true, '2026-08-22T01:00:00Z')];
         const w58 = []; const fdb58 = { listArtifacts: () => pool58, updateArtifact: (id, patch) => { w58.push({ id, ...patch }); return {}; } };
-        const doneV = dd58.dedupeNotebookArtifacts(fdb58, 9, 'video_prompt', { keepId: 5 });
+        const doneV = await dd58.dedupeNotebookArtifacts(fdb58, 9, 'video_prompt', { keepId: 5 });
         ok(doneV.length === 2 && w58.every((x) => x.status === 'deleted' && x.deletedReason === 'superseded' && x.supersededBy === 5) && !w58.some((x) => x.id === 5) && !w58.some((x) => [1, 2, 6].includes(x.id)),
           '三期·行为：通用顶旧按类型隔离——第4节 video×3 只留刚确认的那份，quiz 不受影响');
         const dbs58 = read('src/main/database/db-simple.js');
@@ -1865,14 +1866,14 @@ const fakeDb = {
           const mkDb = (arts, nb) => ({ getNotebookById: () => nb, listArtifacts: () => arts, getWorkflowState: () => ({}) });
           const sch = { id: 10, notebookId: 1, type: 'schedule_table', stage: 'schedule', confirmed: true, status: 'confirmed', content: { schedule: [{ session: 1, content: 'a', week: 1, hours: 2 }, { session: 2, content: 'b', week: 2, hours: 2 }] } };
           const d1 = { id: 11, notebookId: 1, type: 'design_doc', stage: 'design', confirmed: true, status: 'confirmed', metadata: { lessonNumber: 1, autoPath: { reviewed: false } } };
-          const plan0 = ap102.buildPlan(mkDb([], { id: 1, name: 'x' }), 1, 'ppt');
+          const plan0 = await ap102.buildPlan(mkDb([], { id: 1, name: 'x' }), 1, 'ppt');
           ok(plan0.path.map((p) => p.stage).join(',') === 'schedule,design' && plan0.blockers.length === 2, 'F102行为：目标=课件 → 路径 schedule,design；没填学时 → 两条阻塞（不启动）');
-          const plan1 = ap102.buildPlan(mkDb([sch, d1], { id: 1, name: 'x', hoursPerSession: 2, totalHours: 4 }), 1, 'lecture');
+          const plan1 = await ap102.buildPlan(mkDb([sch, d1], { id: 1, name: 'x', hoursPerSession: 2, totalHours: 4 }), 1, 'lecture');
           ok(plan1.path.map((p) => p.stage + ':' + p.status).join(',') === 'schedule:done,design:partial,ppt:todo' && plan1.lessons === 2 && plan1.blockers.length === 0, 'F102行为：目标=讲稿 → 进度表已有、设计 1/2、课件 0/2，无阻塞');
           ok(plan1.estimate.calls === 3, `F102行为：预计调用 = 设计缺 1 + 课件缺 2 = 3（实际 ${plan1.estimate.calls}）`);
-          let threw = ''; try { ap102.buildPlan(mkDb([], { id: 1 }), 1, 'report'); } catch (e) { threw = e.message; }
+          let threw = ''; try { await ap102.buildPlan(mkDb([], { id: 1 }), 1, 'report'); } catch (e) { threw = e.message; }
           ok(/目标环节不支持/.test(threw), 'F102：report 不是合法目标（自动铺路只铺上游，报告必须老师亲手）');
-          ok(ap102.hasUnreviewedAutoPath(mkDb([sch, d1]), 1).join(',') === 'design', 'F102行为：hasUnreviewedAutoPath 只报未复核的自动铺路产物所在环节');
+          ok((await ap102.hasUnreviewedAutoPath(mkDb([sch, d1]), 1)).join(',') === 'design', 'F102行为：hasUnreviewedAutoPath 只报未复核的自动铺路产物所在环节');
           ok(/hasUnreviewedAutoPath\(db, notebookId\)/.test(read('src/main/ipc/v2/report.handlers.js')) && /还没经你复核/.test(read('src/main/ipc/v2/report.handlers.js')), 'F102：生成报告前拦"自动铺路未复核"（契约不动，闸在运行时）');
           // 自动铺路只铺上游、不生成目标；每步经 invokeHandler 调同一批 handler
           const apSrc = read('src/main/ipc/v2/autopath.handlers.js');
@@ -3283,7 +3284,7 @@ const fakeDb = {
         '复核面板「预览」直跳该节精修（标记→精读的动线闭环）');
       const brs39 = read('src/main/services/batch-review.service.js');
       ok(/function reviewLectureLesson/.test(brs39) && !/其余阶段待接入/.test(brs39)
-        && /notebook: db\.getNotebookById\(notebookId\)/.test(read('src/main/ipc/v2/review.handlers.js')),
+        && /notebook: (await )?db\.getNotebookById\(notebookId\)/.test(read('src/main/ipc/v2/review.handlers.js')),
         '讲稿批量复核接真质检（不再全 ok 空壳），handler 传素材池上下文');
       // 行为级：病稿逐项命中 / 健康稿 ok
       {
@@ -3404,3 +3405,4 @@ const fakeDb = {
   console.log(`verify-workspace-canvas-v1: ${pass} 过 / ${fail} 挂`);
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error('脚本异常：', e); process.exit(1); });
+})().catch((e) => { console.error(e && e.stack || e); process.exit(1); });

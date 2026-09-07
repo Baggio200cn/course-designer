@@ -91,7 +91,7 @@ function register(ipcMain, getDeps) {
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
       if (!Number.isFinite(lessonNumber) || lessonNumber <= 0) return { success: false, error: 'lessonNumber 无效' };
 
-      const items = db.listArtifacts({ notebookId });
+      const items = await db.listArtifacts({ notebookId });
       // v4.3.3 老师反馈（2026-05-31）：节次号找不到时按主题兜底（讲稿/PPT 编号不一致场景）
       const pptArtifact = findPptForLesson(items, lessonNumber);
       if (!pptArtifact) {
@@ -120,14 +120,14 @@ function register(ipcMain, getDeps) {
         //   ⚠ 本 handler 上文只有 notebookId 没有 notebook 对象——第一版盲注入
         //   `notebook?.courseMaterials` 直接 ReferenceError（可选链不保护未声明变量），
         //   门禁的 db 契约断言逮不到渲染前的作用域错，靠人工核对调用点抓到。就地取库。
-        courseMaterials: (() => {
+        courseMaterials: await (async () => {
           try {
-            const nb = db.getNotebookById(notebookId);
+            const nb = await db.getNotebookById(notebookId);
             return Array.isArray(nb && nb.courseMaterials) ? nb.courseMaterials : [];
           } catch (_) { return []; }
         })(),
         // 2026-08-21 本体 v2 一期（INV8）：课程级事实块（平台/考核/身份只许引用）
-        courseFactsText: (() => { try { const nb = db.getNotebookById(notebookId); return require('../../services/knowledge-graph.service').contextInjectionText(nb, Number(lessonMeta?.lessonNumber) || 0); } catch (_) { return ''; } })(),
+        courseFactsText: await (async () => { try { const nb = await db.getNotebookById(notebookId); return require('../../services/knowledge-graph.service').contextInjectionText(nb, Number(lessonMeta?.lessonNumber) || 0); } catch (_) { return ''; } })(),
         aiClient,
         lessonMeta,
         pptPages,
@@ -154,11 +154,11 @@ function register(ipcMain, getDeps) {
       const notebookId = Number(payload.notebookId);
       const lessonNumber = Number(payload.lessonNumber);
       if (!notebookId || !lessonNumber) return { success: false, error: '缺 notebookId / lessonNumber' };
-      const notebook = db.getNotebookById(notebookId);
+      const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
       const autofix = require('../../services/lecture-autofix.service');
       const reviewSvc = require('../../services/batch-review.service');
-      const artifact = (db.getArtifactsByNotebook(notebookId) || [])
+      const artifact = (await db.getArtifactsByNotebook(notebookId) || [])
         .filter((a) => a.type === 'quiz_set' && a.status !== 'deleted'
           && (Number(a.metadata?.lessonNumber) || 0) === lessonNumber)
         .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
@@ -185,7 +185,7 @@ function register(ipcMain, getDeps) {
       const check = autofix.validatePatchedQuiz(beforeQs, parsed);
       if (!check.ok) return { success: false, error: `修复稿被拒收：${check.reason}——原题未动` };
 
-      const updated = db.updateArtifact(artifact.id, {
+      const updated = await db.updateArtifact(artifact.id, {
         content: { ...(artifact.content || {}), questions: parsed.questions },
         // 2026-08-22：标题里的题数必须跟着内容走——老师看到"（4 题）"实际 8 题就是这里没刷新
         title: quizTitleOf(lessonNumber, parsed.questions),
@@ -223,22 +223,22 @@ function register(ipcMain, getDeps) {
       if (quizId && typeof db.updateArtifact === 'function') {
         // v4.3.3 修复（codex 审计 2026-05-30）：编辑保存后必须把 confirmed 置回 false，
         //   否则留下"confirmed=true 但 status=draft"不一致态——报告悄悄锁回、UI 仍显示已确认。
-        artifact = db.updateArtifact(quizId, { content, metadata, title, status: 'draft', confirmed: false });
+        artifact = await db.updateArtifact(quizId, { content, metadata, title, status: 'draft', confirmed: false });
       } else {
-        artifact = db.createArtifact({
+        artifact = await db.createArtifact({
           notebookId, type: 'quiz_set', stage: 'quiz',
           title, content, metadata, status: 'draft', confirmed: false,
         });
       }
       // v4.3.3 codex 复审（2026-05-30）：保存=改成草稿（撤销确认），下游 video/report 标 dirty。
       if (typeof db.markDownstreamDirty === 'function') {
-        try { db.markDownstreamDirty(notebookId, 'quiz', 'quiz-edited'); } catch (_) {}
+        try { await db.markDownstreamDirty(notebookId, 'quiz', 'quiz-edited'); } catch (_) {}
       }
       // v4.3.3 codex 第3轮复审（2026-05-30）：保存撤销确认后必须按 artifacts 重算 unlockedStages，
       //   否则持久化 workflow 仍含 report（报告阶段卡保持"已解锁"）。syncWorkflowStageAvailability
       //   内部走 computeUnlockedStages(artifacts) 重算，保持 currentStage 在 quiz。
       if (typeof syncWorkflowStageAvailability === 'function') {
-        try { syncWorkflowStageAvailability(notebookId, { preferredStage: 'quiz' }); } catch (_) {}
+        try { await syncWorkflowStageAvailability(notebookId, { preferredStage: 'quiz' }); } catch (_) {}
       }
       return { success: true, data: { quizId: artifact?.id, metadata } };
     } catch (e) {
@@ -254,7 +254,7 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const quizId = Number(payload.quizId);
       if (!Number.isFinite(quizId) || quizId <= 0) return { success: false, error: 'quizId 无效' };
-      const updated = db.updateArtifact(quizId, {
+      const updated = await db.updateArtifact(quizId, {
         confirmed: true, status: 'confirmed', confirmedAt: new Date().toISOString(),
       });
       const notebookId = Number(updated?.notebookId || payload.notebookId);
@@ -267,11 +267,11 @@ function register(ipcMain, getDeps) {
             .catch((e) => console.warn('[auto-archive] quiz 异步失败：' + e.message));
         } catch (e) { console.warn('[auto-archive] quiz 触发失败：' + e.message); }
         if (typeof syncWorkflowStageAvailability === 'function') {
-          try { syncWorkflowStageAvailability(notebookId, { preferredStage: 'quiz' }); } catch (_) {}   // 2026-08-08 单节确认只解锁不跳转
+          try { await syncWorkflowStageAvailability(notebookId, { preferredStage: 'quiz' }); } catch (_) {}   // 2026-08-08 单节确认只解锁不跳转
         }
         // v4.3.3 Codex #5：上游 quiz 改 → homework/video/report 标 dirty
         if (typeof db.markDownstreamDirty === 'function') {
-          try { db.markDownstreamDirty(notebookId, 'quiz', 'quiz-confirmed'); } catch (_) {}
+          try { await db.markDownstreamDirty(notebookId, 'quiz', 'quiz-confirmed'); } catch (_) {}
         }
       }
       return { success: true, data: { quizId, confirmed: true } };
@@ -288,7 +288,7 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const id = Number(notebookId);
       if (!Number.isFinite(id) || id <= 0) return { success: false, error: 'notebookId 无效' };
-      const items = db.listArtifacts({ notebookId: id });
+      const items = await db.listArtifacts({ notebookId: id });
       const quizzes = items
         .filter((a) => a.type === 'quiz_set' && a.stage === 'quiz')
         .sort((a, b) => (Number(a.metadata?.lessonNumber) || 0) - (Number(b.metadata?.lessonNumber) || 0))
@@ -315,7 +315,7 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const quizId = Number(payload.quizId);
       if (!Number.isFinite(quizId) || quizId <= 0) return { success: false, error: 'quizId 无效' };
-      const items = db.listArtifacts({});
+      const items = await db.listArtifacts({});
       const target = items.find((a) => Number(a.id) === quizId);
       if (!target) return { success: false, error: '未找到该 quiz_set' };
       return { success: true, data: { quiz: target } };
@@ -332,10 +332,10 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
-      const notebook = db.getNotebookById(notebookId);
+      const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
 
-      const items = db.listArtifacts({ notebookId });
+      const items = await db.listArtifacts({ notebookId });
       // 优先用显式 quizId；否则按节次取最新 quiz_set（仅用于取元信息 + 血缘，不修改它）
       let quizArtifact = null;
       if (Number(payload.quizId) > 0) {
@@ -368,7 +368,7 @@ function register(ipcMain, getDeps) {
       });
 
       if (typeof db.createArtifact === 'function') {
-        db.createArtifact({
+        await db.createArtifact({
           notebookId,
           type: 'quiz_export_html',
           stage: 'quiz',

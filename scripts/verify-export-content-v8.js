@@ -596,12 +596,12 @@ async function main() {
     ];
     const db = { listArtifacts: ({ notebookId }) => arts.filter((a) => a.notebookId === notebookId) };
     // 活跃设计排除 deleted
-    assert(_activeDesigns(db, 9).length === 2, '活跃设计应排除 deleted');
+    assert((await _activeDesigns(db, 9)).length === 2, '活跃设计应排除 deleted');
     // 最小未占用：L1 已用、L17 已用 → 应为 2（不是 18）
-    assert(_smallestUnusedLesson(db, 9) === 2, `最小未占用应为 2，实际 ${_smallestUnusedLesson(db, 9)}`);
+    assert(await _smallestUnusedLesson(db, 9) === 2, `最小未占用应为 2，实际 ${await _smallestUnusedLesson(db, 9)}`);
     // 找未确认草稿：L1 有未确认 → 命中 id=2；L17 已确认 → 不可覆盖返回 null
-    assert(_findDraftDesignByLesson(db, 9, 1)?.id === 2, 'L1 未确认草稿应命中 id=2（生成时原地更新不另建）');
-    assert(_findDraftDesignByLesson(db, 9, 17) === null, 'L17 已确认不应被当作可覆盖草稿（保护老师成果）');
+    assert((await _findDraftDesignByLesson(db, 9, 1))?.id === 2, 'L1 未确认草稿应命中 id=2（生成时原地更新不另建）');
+    assert(await _findDraftDesignByLesson(db, 9, 17) === null, 'L17 已确认不应被当作可覆盖草稿（保护老师成果）');
   });
 
   await test('导入已有设计 · prompt+service+IPC+preload 齐全 & 忠实结构化守卫（防回归）', async () => {

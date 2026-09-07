@@ -114,7 +114,7 @@ function register(ipcMain, getDeps) {
     try {
       const notebookId = Number(payload.notebookId);
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
-      const notebook = db.getNotebookById(notebookId);
+      const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
       const config = resolveProviderConfig({ payload, db });
       const aiClient = createAiClientByConfig(config);
@@ -154,11 +154,11 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const id = Number(notebookId);
       if (!Number.isFinite(id) || id <= 0) return { success: false, error: 'notebookId 无效' };
-      let items = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId: id }) : [];
+      let items = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId: id }) : [];
       // 2026-08-22 自愈：同节多份现役设计（历史双份）→ 只留最新确认的一份，其余进回收站；否则课件/微课面板会列出两组节次
       try {
         const healed = require('../../services/design-dedupe.service').dedupeNotebookDesigns(db, id);
-        if (healed.length) items = db.listArtifacts({ notebookId: id });
+        if (healed.length) items = await db.listArtifacts({ notebookId: id });
       } catch (e) { console.warn('[v2:listConfirmedDesigns] 去重自愈失败（不阻断）：' + e.message); }
       const designs = items
         .filter((a) => a.type === 'design_doc' && a.stage === 'design' && a.status !== 'deleted' && a.confirmed)
@@ -206,7 +206,7 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const id = Number(notebookId);
       if (!Number.isFinite(id) || id <= 0) return { success: false, error: 'notebookId 无效' };
-      const items = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId: id }) : [];
+      const items = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId: id }) : [];
       const lessons = items
         .filter((a) => a.type === 'lecture_final' && a.stage === 'lecture' && a.status !== 'deleted' && a.confirmed)
         .sort((a, b) => {
@@ -257,7 +257,7 @@ function register(ipcMain, getDeps) {
       const pageId = String(payload.pageId || '');
       const ln = Number(payload.lessonNumber) || 0;
       if (!notebookId || !pageId) return { success: false, error: '缺 notebookId / pageId' };
-      const hits = (db.listArtifacts({ notebookId, type: 'ppt_page_image', stage: 'ppt' }) || [])
+      const hits = (await db.listArtifacts({ notebookId, type: 'ppt_page_image', stage: 'ppt' }) || [])
         .filter((a) => {
           const c = a && a.content && typeof a.content === 'object' ? a.content : {};
           if (String(c.pageId || '') !== pageId) return false;
@@ -282,13 +282,13 @@ function register(ipcMain, getDeps) {
       const notebookId = Number(payload.notebookId);
       const lessons = [...new Set((Array.isArray(payload.lessons) ? payload.lessons : []).map(Number).filter(Boolean))];
       if (!notebookId || !lessons.length) return { success: false, error: '缺 notebookId / lessons' };
-      const notebook = db.getNotebookById(notebookId);
+      const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
       const aiClient = createAiClient(payload);
       if (!aiClient) return { success: false, error: '未配置 AI 客户端' };
       const { generateVisualStoryboard } = require('../../script/ppt-pipeline-v2');
       const kgSvc = require('../../services/knowledge-graph.service');
-      const arts = db.listArtifacts({ notebookId }) || [];
+      const arts = await db.listArtifacts({ notebookId }) || [];
       const byLesson = kgSvc.latestByLesson(arts, 'ppt_outline');
       const courseContext = {
         industryScenarios: notebook.industryScenarios || '', jobTargets: notebook.jobTargets || '',
@@ -328,8 +328,8 @@ function register(ipcMain, getDeps) {
     try {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
-      const notebook = notebookId ? db.getNotebookById(notebookId) : null;
-      const modules = notebookId ? db.getModulesByNotebook(notebookId) : [];
+      const notebook = notebookId ? await db.getNotebookById(notebookId) : null;
+      const modules = notebookId ? await db.getModulesByNotebook(notebookId) : [];
       const aiClient = createAiClient(payload);
 
       // 2026-05-16 v4.2.0 Phase A'：PPT 工作流顺序重构
@@ -347,7 +347,7 @@ function register(ipcMain, getDeps) {
       const wantedDesignId = payload.designId ? Number(payload.designId) : null;
       const wantedLessonId = payload.lessonId ? Number(payload.lessonId) : null;
       const allConfirmedDesigns = notebookId && typeof db.listArtifacts === 'function'
-        ? db.listArtifacts({ notebookId, type: 'design_doc', stage: 'design' })
+        ? (await db.listArtifacts({ notebookId, type: 'design_doc', stage: 'design' }))
             .filter((a) => a.confirmed && a.status !== 'deleted')
         : [];
 
@@ -355,7 +355,7 @@ function register(ipcMain, getDeps) {
         targetDesign = allConfirmedDesigns.find((a) => Number(a.id) === wantedDesignId) || null;
       }
       if (!targetDesign && typeof db.getSessionContext === 'function') {
-        const sessionCtx = db.getSessionContext(notebookId);
+        const sessionCtx = await db.getSessionContext(notebookId);
         const sessionDesignId = Number(sessionCtx?.activeDesignArtifactId) || null;
         if (sessionDesignId) {
           targetDesign = allConfirmedDesigns.find((a) => Number(a.id) === sessionDesignId) || null;
@@ -378,7 +378,7 @@ function register(ipcMain, getDeps) {
       // 老 lecture-based 兼容：若没 design 但有 lecture（v4.1.x 老用户）
       if (!targetDesign) {
         const allConfirmedLectures = notebookId && typeof db.listArtifacts === 'function'
-          ? db.listArtifacts({ notebookId, type: 'lecture_final', stage: 'lecture' })
+          ? (await db.listArtifacts({ notebookId, type: 'lecture_final', stage: 'lecture' }))
               .filter((a) => a.confirmed && a.status !== 'deleted')
           : [];
         if (wantedLessonId) {
@@ -441,7 +441,7 @@ function register(ipcMain, getDeps) {
       }
 
       // Phase-5D：跨阶段上下文注入
-      const pptCtx = notebookId ? buildPptContext(db, notebookId) : { lectureSections: [], lectureSectionSummary: '' };
+      const pptCtx = notebookId ? await buildPptContext(db, notebookId) : { lectureSections: [], lectureSectionSummary: '' };
       const lectureScriptFromPayload = String(payload.lectureScript || '');
 
       // 2026-05-16 v4.2.0 Phase A'-3：构造 pipeline input
@@ -452,7 +452,7 @@ function register(ipcMain, getDeps) {
         effectiveLectureScript = targetLesson.content?.finalScript || '';
       }
       if (!effectiveLectureScript && !targetDesign && notebookId && typeof db.getLatestArtifact === 'function') {
-        const finalArtifact = db.getLatestArtifact(notebookId, 'lecture_final', 'lecture');
+        const finalArtifact = await db.getLatestArtifact(notebookId, 'lecture_final', 'lecture');
         effectiveLectureScript = finalArtifact?.content?.finalScript || '';
       }
 
@@ -476,12 +476,12 @@ function register(ipcMain, getDeps) {
       if (notebookId && Number.isFinite(nextNo) && nextNo > 1) {
         try {
           const schedArt = typeof db.getLatestArtifact === 'function'
-            ? db.getLatestArtifact(notebookId, 'schedule_table', 'schedule') : null;
+            ? await db.getLatestArtifact(notebookId, 'schedule_table', 'schedule') : null;
           const rows = schedArt?.content?.schedule;
           const hit = Array.isArray(rows) ? rows.find((r) => Number(r?.session) === nextNo) : null;
           if (hit && String(hit.content || '').trim()) nextLessonTopic = String(hit.content).trim();
           if (!nextLessonTopic && typeof db.listArtifacts === 'function') {
-            const designs = db.listArtifacts({ notebookId, type: 'design_doc', stage: 'design' }) || [];
+            const designs = await db.listArtifacts({ notebookId, type: 'design_doc', stage: 'design' }) || [];
             const nd = designs.find((d) =>
               Number(d?.metadata?.lessonNumber ?? d?.content?.lessonMeta?.lessonNumber) === nextNo);
             const t = nd?.content?.lessonMeta?.topic;
@@ -529,8 +529,8 @@ function register(ipcMain, getDeps) {
           externalReferences: Array.isArray(payload.externalReferences) ? payload.externalReferences : [],
           // 2026-08-09 Sprint C1（审计 N-3）：备课空间素材进 PPT 管线——服务端直取，
           //   不经渲染层搬运；素材缺失=空数组，检索自会"未命中不编造"
-          courseMaterials: (() => {
-            try { return db.getNotebookById(Number(notebookId))?.courseMaterials || []; }
+          courseMaterials: await (async () => {
+            try { return (await db.getNotebookById(Number(notebookId)))?.courseMaterials || []; }
             catch (_) { return []; }
           })(),
           nextLessonTopic,   // G8：总结收束页"下节预告"的真实素材（空=不注入）
@@ -563,7 +563,7 @@ function register(ipcMain, getDeps) {
           };
           if (targetDesign) sessionPatch.activeDesignArtifactId = Number(targetDesign.id);
           if (targetLesson) sessionPatch.activeLectureArtifactId = Number(targetLesson.id);
-          db.updateSessionContext(notebookId, sessionPatch);
+          await db.updateSessionContext(notebookId, sessionPatch);
         } catch (sessionErr) {
           console.warn('[v2:generatePptPlan] 更新 session 失败：', sessionErr.message);
         }
@@ -624,14 +624,14 @@ function register(ipcMain, getDeps) {
       const notebookId = Number(payload.notebookId);
       const lessonNumber = Number(payload.lessonNumber);
       if (!notebookId || !lessonNumber) return { success: false, error: '缺 notebookId / lessonNumber' };
-      const notebook = db.getNotebookById(notebookId);
+      const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
       if (!(notebook.knowledgeGraph && Array.isArray(notebook.knowledgeGraph.nodes) && notebook.knowledgeGraph.nodes.length)) {
         return { success: false, error: '还没有知识点清单——请先到教学设计阶段「🧩 知识点清单」提议并确认' };
       }
       const kgSvc = require('../../services/knowledge-graph.service');
       const cov = require('../../services/ppt-coverage-fix.service');
-      const arts = db.listArtifacts({ notebookId }) || [];
+      const arts = await db.listArtifacts({ notebookId }) || [];
       const artifact = kgSvc.latestByLesson(arts, 'ppt_outline').get(lessonNumber);
       if (!artifact) return { success: false, error: `第 ${lessonNumber} 节没有课件产物` };
       const pages = cov.pagesOf(artifact);
@@ -662,8 +662,8 @@ function register(ipcMain, getDeps) {
       if (applied.pages.length > 40) return { success: false, error: `补漏后 ${applied.pages.length} 页超过单节上限 40（INV2）——课件未动` };
       const key = Array.isArray(artifact.content?.pptPages) ? 'pptPages' : 'pages';
       const content = { ...(artifact.content || {}), [key]: applied.pages };
-      const updated = db.updateArtifact(artifact.id, { content, status: 'edited', confirmed: false });
-      const shiftedImages = cov.shiftPageImages(db, notebookId, lessonNumber, applied.shifts);
+      const updated = await db.updateArtifact(artifact.id, { content, status: 'edited', confirmed: false });
+      const shiftedImages = await cov.shiftPageImages(db, notebookId, lessonNumber, applied.shifts);
       const afterArt = updated && updated.content ? updated : { ...artifact, content };
       const after = cov.missingKnowledgePoints(afterArt, notebook);
       const issuesAfter = cov.factsIssues(afterArt, notebook);
@@ -696,7 +696,7 @@ function register(ipcMain, getDeps) {
       if (!instruction && !referenceImageDesc) {
         return { success: false, error: '修改指令和参考图至少要有一个' };
       }
-      const notebook = notebookId ? db.getNotebookById(notebookId) : null;
+      const notebook = notebookId ? await db.getNotebookById(notebookId) : null;
       const courseName = notebook?.name || '课程';
       const aiClient = createAiClient(payload);
 
@@ -708,7 +708,7 @@ function register(ipcMain, getDeps) {
       let sectionExcerpt = '';
       try {
         if (typeof db.getLatestArtifact === 'function') {
-          const finalArtifact = db.getLatestArtifact(notebookId, 'lecture_final', 'lecture');
+          const finalArtifact = await db.getLatestArtifact(notebookId, 'lecture_final', 'lecture');
           const fullScript = finalArtifact?.content?.finalScript || '';
           if (fullScript && page.sourceSection) {
             // 简单截取该章节附近 1500 字
@@ -795,7 +795,7 @@ function register(ipcMain, getDeps) {
         return { success: false, error: 'PPT 页面为空，无法出题' };
       }
       const { db } = getDeps();
-      const notebook = notebookId && db ? db.getNotebookById(notebookId) : null;
+      const notebook = notebookId && db ? await db.getNotebookById(notebookId) : null;
       const courseName = String(payload.courseName || notebook?.name || '课程');
       const totalHours = Number(payload.totalHours) || Number(notebook?.totalHours) || 1;
 

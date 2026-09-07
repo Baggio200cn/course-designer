@@ -29,7 +29,7 @@ function register(ipcMain, getDeps) {
       const id = Number(notebookId);
       if (!Number.isFinite(id) || id <= 0) return { success: false, error: 'notebookId 无效' };
       // P6（2026-05-18）：db.getSessionContext 在 SimpleDb 没实现，兜底返回 null（不阻塞 UI）
-      const ctx = typeof db.getSessionContext === 'function' ? db.getSessionContext(id) : null;
+      const ctx = typeof db.getSessionContext === 'function' ? await db.getSessionContext(id) : null;
       return { success: true, data: ctx };
     } catch (e) {
       console.error('[v2:getSessionContext]', e);
@@ -46,7 +46,7 @@ function register(ipcMain, getDeps) {
       const patch = { ...payload };
       delete patch.notebookId;
       // P6（2026-05-18）：SimpleDb 未实现 session API，兜底
-      const ctx = typeof db.updateSessionContext === 'function' ? db.updateSessionContext(id, patch) : null;
+      const ctx = typeof db.updateSessionContext === 'function' ? await db.updateSessionContext(id, patch) : null;
       return { success: true, data: ctx };
     } catch (e) {
       console.error('[v2:updateSessionContext]', e);
@@ -65,7 +65,7 @@ function register(ipcMain, getDeps) {
       }
       // P6（2026-05-18）：SimpleDb 未实现 switchActiveLesson，兜底（不阻塞，UI 自己同步切节课）
       const ctx = typeof db.switchActiveLesson === 'function'
-        ? db.switchActiveLesson(id, lessonNumber)
+        ? await db.switchActiveLesson(id, lessonNumber)
         : { activeLessonNumber: lessonNumber };
       console.log(`[v2:switchActiveLesson] 切到第 ${lessonNumber} 节 → design=${ctx?.activeDesignArtifactId} lecture=${ctx?.activeLectureArtifactId} ppt=${ctx?.activePptOutlineId}`);
       return { success: true, data: ctx };
@@ -95,7 +95,7 @@ function register(ipcMain, getDeps) {
       };
       const field = fieldMap[kind];
       if (!field) return { success: false, error: `kind 无效：${kind}` };
-      const ctx = db.updateSessionContext(id, { [field]: artifactId });
+      const ctx = await db.updateSessionContext(id, { [field]: artifactId });
       return { success: true, data: ctx };
     } catch (e) {
       console.error('[v2:setActiveArtifact]', e);

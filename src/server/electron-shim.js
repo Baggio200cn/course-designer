@@ -141,9 +141,17 @@ function install() {
     if (request === 'electron') return electronShim;
     if (/database[\\/]db-simple(\.js)?$/.test(request) || /[\\/]db-simple(\.js)?$/.test(request)) {
       if (!RealDatabaseManager) {
-        // 用原始加载器拿到真类（它内部 require('electron') 也会拿到 shim → app.getPath 按用户）
-        const resolved = Module._resolveFilename(request, parent, isMain);
-        RealDatabaseManager = origLoad.call(this, resolved, parent, isMain);
+        if (process.env.YUKE_PG_URL) {
+          // 批 1（2026-09-07 · 账本改造）：设了 YUKE_PG_URL 就用 Postgres 适配器（同名 async 方法；
+          //   构造期 ctx.currentUserId() 即租户）。没设 → 仍是每用户一份 JSON 库（过渡期 / 本地）。
+          const pgPath = path.join(__dirname, '..', 'main', 'database', 'db-pg.js');
+          RealDatabaseManager = origLoad.call(this, pgPath, parent, isMain);
+          console.log('[db] 后端：Postgres（' + String(process.env.YUKE_PG_URL).replace(/:\/\/[^@]*@/, '://***@') + '）');
+        } else {
+          // 用原始加载器拿到真类（它内部 require('electron') 也会拿到 shim → app.getPath 按用户）
+          const resolved = Module._resolveFilename(request, parent, isMain);
+          RealDatabaseManager = origLoad.call(this, resolved, parent, isMain);
+        }
       }
       return DbProxy;
     }

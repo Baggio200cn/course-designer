@@ -1739,6 +1739,44 @@ class DatabaseManager {
     return this.updateSessionContext(id, { [field]: Number(artifactId) || null });
   }
 
+  // ═══════════════════════════════════════════════════════════════
+  //  批 1（2026-09-07 · 账本改造）：ad-hoc 集合收口为方法
+  //  此前 school-preset.service / workbench.handlers / generation-audit.service 直接翻 _readData，
+  //  任何别的存储引擎都接不上。现在两个后端（本文件 / db-pg.js）同名实现，服务层只认方法。
+  // ═══════════════════════════════════════════════════════════════
+  listSchoolPresets() {
+    const d = this._readData();
+    return Array.isArray(d.schoolPresets) ? d.schoolPresets : [];
+  }
+
+  replaceSchoolPresets(list) {
+    const d = this._readData();
+    d.schoolPresets = Array.isArray(list) ? list : [];
+    this._writeData(d);
+    return d.schoolPresets;
+  }
+
+  getGlobalState(key) {
+    const d = this._readData();
+    const g = d.globalState && typeof d.globalState === 'object' ? d.globalState : {};
+    return g[key] === undefined ? null : g[key];
+  }
+
+  setGlobalState(key, value) {
+    const d = this._readData();
+    d.globalState = d.globalState && typeof d.globalState === 'object' ? d.globalState : {};
+    d.globalState[key] = value;
+    this._writeData(d);
+    return value;
+  }
+
+  listGenerationAudit(notebookId) {
+    const d = this._readData();
+    const nb = Number(notebookId);
+    if (!Number.isFinite(nb)) return [];
+    return (Array.isArray(d.generation_audit) ? d.generation_audit : []).filter((e) => Number(e.notebookId) === nb);
+  }
+
   close() {
   }
 

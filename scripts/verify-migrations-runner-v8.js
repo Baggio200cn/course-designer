@@ -17,6 +17,7 @@
 
 'use strict';
 
+(async () => {
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -25,9 +26,9 @@ let pass = 0;
 let fail = 0;
 const failures = [];
 
-function test(name, fn) {
+async function test(name, fn) {
   try {
-    fn();
+    await fn();
     console.log(`  ✓ ${name}`);
     pass += 1;
   } catch (err) {
@@ -106,11 +107,11 @@ const stubDb = {
 
 // ── 1. runner.js 存在且 export runMigrations ─────────────────────────
 console.log('【1】runner.js 模块结构');
-test('runner.js 文件存在', () => {
+await test('runner.js 文件存在', () => {
   const runnerPath = path.resolve(__dirname, '..', 'src', 'main', 'migrations', 'runner.js');
   assert(fs.existsSync(runnerPath), 'src/main/migrations/runner.js 不存在');
 });
-test('runner.js export runMigrations 函数', () => {
+await test('runner.js export runMigrations 函数', () => {
   const runner = require(path.resolve(__dirname, '..', 'src', 'main', 'migrations', 'runner.js'));
   assert(typeof runner.runMigrations === 'function', 'runner.runMigrations 不是函数');
 });
@@ -121,16 +122,16 @@ const { runMigrations } = require(path.resolve(__dirname, '..', 'src', 'main', '
 const migrationDir = path.resolve(__dirname, '..', 'src', 'main', 'migrations');
 const silentLog = { log: () => {}, warn: () => {}, error: () => {} };
 let firstResult;
-test('runner 不报错执行', () => {
+await test('runner 不报错执行', () => {
   firstResult = runMigrations(stubDb, { migrationDir, log: silentLog });
   assert(firstResult, 'runMigrations 返回空');
   assert(firstResult.success === true, `success 应 true，实际：${firstResult.success}`);
 });
-test('runner 至少扫描到 5 个 migration（001-005，含 metadata.lessonNumber 回填）', () => {
+await test('runner 至少扫描到 5 个 migration（001-005，含 metadata.lessonNumber 回填）', () => {
   // v4.3.3 Codex 审计第1轮：新增 005-backfill-metadata-lessonnumber，total 从 4 → 5
   assert(firstResult.total >= 5, `total 应 >= 5，实际：${firstResult.total}`);
 });
-test('首次全部执行（executed === total, skipped=0）', () => {
+await test('首次全部执行（executed === total, skipped=0）', () => {
   // 改为动态：首次跑全新 db 时所有 migration 都应 executed（未来加 migration 不用改这条）
   assert(firstResult.executed === firstResult.total, `executed 应 === total(${firstResult.total})，实际：${firstResult.executed}`);
   assert(firstResult.skipped === 0, `skipped 应 0，实际：${firstResult.skipped}`);
@@ -141,38 +142,38 @@ test('首次全部执行（executed === total, skipped=0）', () => {
 console.log('\n【3】DB 数据规范化（关键 P0 验证）');
 const dbAfter = stubDb._readData();
 
-test('data.migrations 数组追加了 ≥ 4 条记录', () => {
+await test('data.migrations 数组追加了 ≥ 4 条记录', () => {
   assert(Array.isArray(dbAfter.migrations), 'migrations 不是数组');
   assert(dbAfter.migrations.length >= 4, `migrations 长度应 >= 4，实际：${dbAfter.migrations.length}`);
 });
-test('notebooks.currentStage framework → schedule (migration 004)', () => {
+await test('notebooks.currentStage framework → schedule (migration 004)', () => {
   const a = dbAfter.notebooks.find(n => n.id === 1);
   assert(a.currentStage === 'schedule', `notebook A 应是 schedule，实际：${a.currentStage}`);
   assert(a._legacyCurrentStage === 'framework', 'A 应保留 _legacyCurrentStage 标记');
 });
-test('workflowStates framework → schedule (migration 003)', () => {
+await test('workflowStates framework → schedule (migration 003)', () => {
   const w = dbAfter.workflowStates.find(w => w.notebookId === 1);
   assert(w.currentStage === 'schedule', `workflow 应 schedule，实际：${w.currentStage}`);
   assert(!w.unlockedStages.includes('framework'), 'unlockedStages 仍含 framework');
 });
-test('artifact micro_video_plan → video_prompt (migration 003)', () => {
+await test('artifact micro_video_plan → video_prompt (migration 003)', () => {
   const a = dbAfter.artifacts.find(a => a.id === 101);
   assert(a.type === 'video_prompt', `type 应 video_prompt，实际：${a.type}`);
   assert(a._legacyType === 'micro_video_plan', '应保留 _legacyType 标记');
 });
-test('所有 artifact 补齐 schemaVersion=1 + dirty=false (migration 003)', () => {
+await test('所有 artifact 补齐 schemaVersion=1 + dirty=false (migration 003)', () => {
   dbAfter.artifacts.forEach(a => {
     assert(a.schemaVersion === 1, `artifact ${a.id} schemaVersion 应 1，实际：${a.schemaVersion}`);
     assert(a.dirty === false, `artifact ${a.id} dirty 应 false，实际：${a.dirty}`);
   });
 });
-test('导入讲稿按文件名回填 lessonNumber/topic (migration 006)', () => {
+await test('导入讲稿按文件名回填 lessonNumber/topic (migration 006)', () => {
   // 老数据 metadata.lessonNumber=1（正文历史值），文件名是"第8节·快闪店运营策略" → 应被改为 8
   const a = dbAfter.artifacts.find(a => a.id === 104);
   assert(a.metadata.lessonNumber === 8, `第8节文件名应回填 lessonNumber=8，实际：${a.metadata.lessonNumber}`);
   assert(String(a.metadata.topic || '').includes('快闪店'), `topic 应从文件名补齐，实际："${a.metadata.topic}"`);
 });
-test('非导入讲稿从正文回填 topic/lessonNumber (migration 007)', () => {
+await test('非导入讲稿从正文回填 topic/lessonNumber (migration 007)', () => {
   // metadata.topic 空、正文有"第9节·三元聚焦…·课堂讲稿" → 回填 lessonNumber=9 + topic
   const a = dbAfter.artifacts.find(a => a.id === 105);
   assert(a.metadata.lessonNumber === 9, `应从正文回填 lessonNumber=9，实际：${a.metadata.lessonNumber}`);
@@ -182,33 +183,34 @@ test('非导入讲稿从正文回填 topic/lessonNumber (migration 007)', () => 
 // ── 4. 幂等性：第二次跑全 skipped ─────────────────────────────────────
 console.log('\n【4】幂等性 · 第二次跑全 skipped');
 let secondResult;
-test('第二次 runMigrations 不报错', () => {
+await test('第二次 runMigrations 不报错', () => {
   secondResult = runMigrations(stubDb, { migrationDir, log: silentLog });
 });
-test('第二次跑 skipped >= 4（不重复执行）', () => {
+await test('第二次跑 skipped >= 4（不重复执行）', () => {
   assert(secondResult.skipped >= 4, `skipped 应 >= 4，实际：${secondResult.skipped}`);
   assert(secondResult.executed === 0, `executed 应 0，实际：${secondResult.executed}`);
 });
 
 // ── 5. db 不可用时降级 ─────────────────────────────────────────────
 console.log('\n【5】db 缺失时降级（不抛错）');
-test('db=null 时 runner 返回 error 不抛异常', () => {
+await test('db=null 时 runner 返回 error 不抛异常', () => {
   const r = runMigrations(null, { migrationDir, log: silentLog });
   assert(r.success === false, 'success 应 false');
   assert(/db unavailable|unavailable/i.test(r.error || ''), '应有 db unavailable 错误');
 });
-test('db 缺 _readData 时降级', () => {
+await test('db 缺 _readData 时视为非 JSON 后端：平静跳过、不算失败（批 1：Postgres 适配器没有整库 JSON）', () => {
   const r = runMigrations({ notExist: true }, { migrationDir, log: silentLog });
-  assert(r.success === false, 'success 应 false');
+  assert(r.success === true && r.executed === 0 && r.failed === 0, 'success 应 true 且 0 执行 0 失败');
+  assert(r.note === 'non-json backend', '应标明 non-json backend');
 });
 
 // ── 6. index.js 真把 runner 接进 db init 后 ─────────────────────────
 console.log('\n【6】index.js 集成（防回归）');
 const indexSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'index.js'), 'utf8');
-test('index.js require migrations/runner', () => {
+await test('index.js require migrations/runner', () => {
   assert(/require\(['"]\.\/migrations\/runner['"]\)/.test(indexSrc), 'index.js 没 require runner');
 });
-test('index.js 调 runMigrations 在 db = new DatabaseManager() 之后', () => {
+await test('index.js 调 runMigrations 在 db = new DatabaseManager() 之后', () => {
   const dbInitIdx = indexSrc.search(/db\s*=\s*new\s+DatabaseManager/);
   const runMigIdx = indexSrc.search(/runMigrations\s*\(/);
   assert(dbInitIdx >= 0, '找不到 db = new DatabaseManager()');
@@ -216,7 +218,7 @@ test('index.js 调 runMigrations 在 db = new DatabaseManager() 之后', () => {
   assert(runMigIdx > dbInitIdx,
     `runMigrations 必须在 db init 之后 · dbInit@${dbInitIdx}, runMig@${runMigIdx}`);
 });
-test('index.js 内联 migration scan 旧代码已移除', () => {
+await test('index.js 内联 migration scan 旧代码已移除', () => {
   // 旧的代码片段：if (fs.existsSync(migrationDir)) { migrationFiles.forEach... }
   const lines = indexSrc.split('\n');
   // 寻找 "migrationFiles.forEach" 不应再出现（已挪到 runner.js）
@@ -226,7 +228,7 @@ test('index.js 内联 migration scan 旧代码已移除', () => {
 
 // ── 7. D7 防回归（2026-07-13 v4.5.0 版本测试）：confirmed 双字段语义 ─────────
 console.log('\n【7】D7·markArtifactConfirmed（confirmed 双字段一步写齐）');
-test('db.markArtifactConfirmed 一步写齐 confirmed+status', () => {
+await test('db.markArtifactConfirmed 一步写齐 confirmed+status', async () => {
   const DatabaseManager = require(path.resolve(__dirname, '..', 'src', 'main', 'database', 'db-simple.js'));
   const db = new DatabaseManager();
   const tmpDb7 = path.join(os.tmpdir(), `d7-confirm-test-${Date.now()}.json`);
@@ -237,12 +239,12 @@ test('db.markArtifactConfirmed 一步写齐 confirmed+status', () => {
   }), 'utf8');
   db.dbPath = tmpDb7;
   assert(typeof db.markArtifactConfirmed === 'function', 'markArtifactConfirmed 不存在');
-  const a = db.markArtifactConfirmed(900);
+  const a = await db.markArtifactConfirmed(900);
   assert(a.confirmed === true, 'confirmed 未置 true');
   assert(a.status === 'confirmed', `status 应为 confirmed，实际 ${a.status}`);
   try { fs.unlinkSync(tmpDb7); } catch (_) {}
 });
-test('契约语义防松动：confirmed=true 但 status=generated 不得视为已确认', () => {
+await test('契约语义防松动：confirmed=true 但 status=generated 不得视为已确认', () => {
   const contracts = require(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'contracts.js'));
   const unlocked = contracts.computeUnlockedStages([
     { id: 1, type: 'schedule_table', stage: 'schedule', confirmed: true, status: 'confirmed' },
@@ -262,3 +264,4 @@ if (fail > 0) {
   process.exit(1);
 }
 process.exit(0);
+})().catch((e) => { console.error(e && e.stack || e); process.exit(1); });

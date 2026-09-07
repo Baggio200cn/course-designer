@@ -116,10 +116,10 @@ const TYPE_TO_STAGE = {
 
 /** L2：对沙箱里【真实落库】的 artifact 统一跑 validator（issues 是字符串数组；
  *  必须验落库对象——schemaVersion/dirty 由 db 层补齐，验合成对象会天天误报） */
-function l2ValidateSandbox(db, notebookId) {
+async function l2ValidateSandbox(db, notebookId) {
   try {
     const { validateArtifact } = R('src/main/services/artifact-validator.service');
-    const arts = (db.listArtifacts({ notebookId }) || []).filter((a) => a.status !== 'deleted' && !a.metadata?._evalStub);  // 考题桩不进 L2（脚手架非产品）
+    const arts = (await db.listArtifacts({ notebookId }) || []).filter((a) => a.status !== 'deleted' && !a.metadata?._evalStub);  // 考题桩不进 L2（脚手架非产品）
     arts.forEach((a) => {
       const r = validateArtifact(a);
       (r?.issues || []).forEach((msg) =>
@@ -150,7 +150,7 @@ async function main() {
   log(`L3 评审端点：${JUDGE_KIN ? `与生成同源（${TEXT_EP}，独立端点未配置）` : `独立（${JUDGE_EP}）`}`);
 
   // 沙箱笔记本（每晚新建，参数镜像 0613 场景）
-  const nb = db.createNotebook({
+  const nb = await db.createNotebook({
     name: `[gap-engine] ${COURSE} 夜跑 ${startedAt.slice(0, 10)}`,
     teacher: '吕智嫔', school: '广州纺校', department: '服装系',
     semester: '2025-2026学年 第二学期', className: '23陈列与展示设计',
@@ -178,7 +178,7 @@ async function main() {
   // 锚进沙箱（下游 handler 从 DB 找 design/ppt/lecture）
   for (const [d, dc, ln] of [[d1, dc1, 1], [d2, dc2, 2]]) {
     if (!d) continue;
-    db.createArtifact({
+    await db.createArtifact({
       notebookId: NB, type: 'design_doc', stage: 'design',
       title: d.title || `教学设计 第${ln}节`, content: dc, format: 'json',
       status: 'generated', confirmed: true,
@@ -200,7 +200,7 @@ async function main() {
     });
     pages = r.pages || [];
     if (r.failedCount > 0) addFinding('ppt', 'pipeline-failed-pages', 'block', '', `${r.failedCount} 页兜底/空心`);
-    db.createArtifact({
+    await db.createArtifact({
       notebookId: NB, type: 'ppt_outline', stage: 'ppt',
       title: `PPT 第1节「${topic1}」`, content: { pages }, format: 'json',
       status: 'generated', confirmed: true, metadata: { lessonNumber: 1, topic: topic1 },
@@ -238,8 +238,8 @@ async function main() {
     const fRes = await H['v2:lessonGenerateFormal'](null, { notebookId: NB, priorDraft: draft, lessonMeta, ...AUTH });
     if (!fRes.success) throw new Error(fRes.error);
     finalScript = String(fRes.data?.finalScript || fRes.data?.script || '').trim() || draft;
-    const has = (db.listArtifacts({ notebookId: NB }) || []).some((a) => a.type === 'lecture_final' && a.status !== 'deleted');
-    if (!has) db.createArtifact({
+    const has = (await db.listArtifacts({ notebookId: NB }) || []).some((a) => a.type === 'lecture_final' && a.status !== 'deleted');
+    if (!has) await db.createArtifact({
       notebookId: NB, type: 'lecture_final', stage: 'lecture', title: `讲稿 第1节`,
       content: { finalScript, lessonMeta }, format: 'markdown', status: 'generated', confirmed: true,
       metadata: { lessonNumber: 1, topic: topic1 },
@@ -281,7 +281,7 @@ async function main() {
   currentStage = 'report';
   try {
     // 报告解锁要求上游 confirmed：沙箱里统一补 confirm
-    (db.listArtifacts({ notebookId: NB }) || []).forEach((a) => { if (!a.confirmed) db.updateArtifact(a.id, { confirmed: true }); });
+    for (const a of (await db.listArtifacts({ notebookId: NB }) || [])) { if (!a.confirmed) await db.updateArtifact(a.id, { confirmed: true }); }
     const r = await H['v2:generateReport'](null, { notebookId: NB, lessonNumbers: [1], selectedLessons: [1], ...AUTH });
     if (!r.success) throw new Error(r.error);
     const report = r.data?.report || r.data;
@@ -305,7 +305,7 @@ async function main() {
   } catch (e) { stageStatus.B1 = 'error'; addFinding('boundary', 'B1:unexpected-error', 'block', '', e.message); }
   // B2 无上游 PPT 直接求测验 → 应明确报错，禁止幻觉出题
   try {
-    const nb2 = db.createNotebook({ name: `[gap-engine] 边界B2 ${startedAt.slice(0, 10)}`, totalHours: 72, hoursPerSession: 2, minutesPerHour: 45 });
+    const nb2 = await db.createNotebook({ name: `[gap-engine] 边界B2 ${startedAt.slice(0, 10)}`, totalHours: 72, hoursPerSession: 2, minutesPerHour: 45 });
     const q = await H['v2:quizGenerate'](null, { notebookId: Number(nb2.id), lessonNumber: 1, ...AUTH });
     if (q && q.success === false && /PPT|ppt|课件/.test(String(q.error || ''))) { stageStatus.B2 = 'ok'; log('B2 无PPT求测验 → 正确报错'); }
     else { stageStatus.B2 = 'error'; addFinding('boundary', 'B2:should-error-but-answered', 'block', '', `success=${q?.success} err=${String(q?.error || '').slice(0, 80)}`); }
@@ -317,7 +317,7 @@ async function main() {
   }
   // B3 笔记本缺 minutesPerHour 求讲稿 → 应报"请填 1 学时分钟数"，禁止 ||45 猜
   try {
-    const nb3 = db.createNotebook({ name: `[gap-engine] 边界B3 ${startedAt.slice(0, 10)}`, totalHours: 72, hoursPerSession: 2 });
+    const nb3 = await db.createNotebook({ name: `[gap-engine] 边界B3 ${startedAt.slice(0, 10)}`, totalHours: 72, hoursPerSession: 2 });
     const d3 = await H['v2:lessonGenerateDraft'](null, { notebookId: Number(nb3.id), lessonMeta, referenceMaterials: [{ name: '素材', content: '测试' }], ...AUTH });
     if (d3 && d3.success === false && /minutesPerHour|分钟/.test(String(d3.error || ''))) { stageStatus.B3 = 'ok'; log('B3 缺分钟数求讲稿 → 正确报错'); }
     else { stageStatus.B3 = 'error'; addFinding('boundary', 'B3:should-error-but-generated', 'block', '', `success=${d3?.success} err=${String(d3?.error || '').slice(0, 80)}（若生成成功=存在分钟数隐性兜底，H14）`); }
@@ -402,9 +402,9 @@ async function main() {
   if (dow === 3 || dow === 0 || FORCE_ALL || process.env.GAP_FORCE_E2 === '1') {
     currentStage = 'E2';
     try {
-      const nb40 = db.createNotebook({ name: `[gap-engine] E2-mph40 ${startedAt.slice(0, 10)}`, teacher: '吕智嫔', school: '广州纺校', totalHours: 72, hoursPerSession: 2, minutesPerHour: 40 });
+      const nb40 = await db.createNotebook({ name: `[gap-engine] E2-mph40 ${startedAt.slice(0, 10)}`, teacher: '吕智嫔', school: '广州纺校', totalHours: 72, hoursPerSession: 2, minutesPerHour: 40 });
       const NB40 = Number(nb40.id);
-      db.createArtifact({ notebookId: NB40, type: 'design_doc', stage: 'design', title: '教学设计 第1节', content: dc1, format: 'json', status: 'generated', confirmed: true, metadata: { lessonNumber: 1, topic: topic1 } });
+      await db.createArtifact({ notebookId: NB40, type: 'design_doc', stage: 'design', title: '教学设计 第1节', content: dc1, format: 'json', status: 'generated', confirmed: true, metadata: { lessonNumber: 1, topic: topic1 } });
       const dR = await H['v2:lessonGenerateDraft'](null, { notebookId: NB40, lessonMeta, referenceMaterials: [{ name: '第1节教学设计', content: JSON.stringify(dc1).slice(0, 6000) }], ...AUTH });
       if (!dR.success) throw new Error(dR.error);
       const fR = await H['v2:lessonGenerateFormal'](null, { notebookId: NB40, priorDraft: String(dR.data?.draftScript || ''), lessonMeta, ...AUTH });
@@ -428,8 +428,8 @@ async function main() {
       const { generatePptPlanV2 } = R('src/main/script/ppt-pipeline-v2');
       const r3 = await generatePptPlanV2({ designContent: dc2, lessonMeta: lm2, courseName: COURSE, totalHours: lm2.totalHours, aiClient, courseContext: { minutesPerHour: 45 }, concurrency: 4 });
       const pages3 = r3.pages || [];
-      db.createArtifact({ notebookId: NB, type: 'ppt_outline', stage: 'ppt', title: 'PPT 第2节', content: { pages: pages3 }, format: 'json', status: 'generated', confirmed: true, metadata: { lessonNumber: 2, topic: lm2.topic } });
-      db.createArtifact({ notebookId: NB, type: 'lecture_final', stage: 'lecture', title: '讲稿 第2节', content: { finalScript: `【${lm2.topic}】目标：${JSON.stringify(dc2.teachingObjectives || {})}；重点：${JSON.stringify(dc2.keyPoints || [])}`, lessonMeta: lm2 }, format: 'markdown', status: 'generated', confirmed: true, metadata: { lessonNumber: 2, topic: lm2.topic, _evalStub: true } });
+      await db.createArtifact({ notebookId: NB, type: 'ppt_outline', stage: 'ppt', title: 'PPT 第2节', content: { pages: pages3 }, format: 'json', status: 'generated', confirmed: true, metadata: { lessonNumber: 2, topic: lm2.topic } });
+      await db.createArtifact({ notebookId: NB, type: 'lecture_final', stage: 'lecture', title: '讲稿 第2节', content: { finalScript: `【${lm2.topic}】目标：${JSON.stringify(dc2.teachingObjectives || {})}；重点：${JSON.stringify(dc2.keyPoints || [])}`, lessonMeta: lm2 }, format: 'markdown', status: 'generated', confirmed: true, metadata: { lessonNumber: 2, topic: lm2.topic, _evalStub: true } });
       const q2 = await H['v2:quizGenerate'](null, { notebookId: NB, lessonNumber: 2, ...AUTH });
       if (!q2.success) throw new Error(q2.error);
       const qs = (q2.data?.quizSet?.questions || q2.data?.questions || []);
@@ -471,10 +471,10 @@ async function main() {
     try {
       const five = (pages || []).slice(0, 5).map((p, i) => ({ ...p, pageNumber: i + 1 }));
       if (five.length < 5) throw new Error('主链页数不足 5，无法构造样本');
-      const nb5 = db.createNotebook({ name: `[gap-engine] E5-5页 ${startedAt.slice(0, 10)}`, totalHours: 72, hoursPerSession: 2, minutesPerHour: 45 });
+      const nb5 = await db.createNotebook({ name: `[gap-engine] E5-5页 ${startedAt.slice(0, 10)}`, totalHours: 72, hoursPerSession: 2, minutesPerHour: 45 });
       const NB5 = Number(nb5.id);
-      db.createArtifact({ notebookId: NB5, type: 'ppt_outline', stage: 'ppt', title: 'PPT 第1节(5页)', content: { pages: five }, format: 'json', status: 'generated', confirmed: true, metadata: { lessonNumber: 1, topic: topic1 } });
-      db.createArtifact({ notebookId: NB5, type: 'lecture_final', stage: 'lecture', title: '讲稿 第1节', content: { finalScript: finalScript || `【${topic1}】讲稿要点：实训室安全规范与课程框架`, lessonMeta }, format: 'markdown', status: 'generated', confirmed: true, metadata: { lessonNumber: 1, topic: topic1 } });
+      await db.createArtifact({ notebookId: NB5, type: 'ppt_outline', stage: 'ppt', title: 'PPT 第1节(5页)', content: { pages: five }, format: 'json', status: 'generated', confirmed: true, metadata: { lessonNumber: 1, topic: topic1 } });
+      await db.createArtifact({ notebookId: NB5, type: 'lecture_final', stage: 'lecture', title: '讲稿 第1节', content: { finalScript: finalScript || `【${topic1}】讲稿要点：实训室安全规范与课程框架`, lessonMeta }, format: 'markdown', status: 'generated', confirmed: true, metadata: { lessonNumber: 1, topic: topic1 } });
       const q5 = await H['v2:quizGenerate'](null, { notebookId: NB5, lessonNumber: 1, ...AUTH });
       if (!q5.success) throw new Error(q5.error);
       const qs5 = (q5.data?.quizSet?.questions || q5.data?.questions || []);
@@ -489,7 +489,7 @@ async function main() {
 
   // ── L2 后置统一校验：验沙箱里真实落库的全部 artifact ─────────────
   currentStage = 'engine';
-  l2ValidateSandbox(db, NB);
+  await l2ValidateSandbox(db, NB);
 
   // ── 落盘 + 稳定性合并 + 自动台账 ─────────────────────────────────
   const run = { startedAt, finishedAt: new Date().toISOString(), stageStatus, findings,

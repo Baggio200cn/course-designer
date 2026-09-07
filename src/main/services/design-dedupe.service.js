@@ -38,11 +38,11 @@ function pickSurvivors(designs, { keepId = null, type = 'design_doc' } = {}) {
 /**
  * 执行顶旧：把 twins 软删进回收站。返回处理记录（供日志/UI）。
  */
-function supersedeTwins(db, twins, { reason = 'superseded' } = {}) {
+async function supersedeTwins(db, twins, { reason = 'superseded' } = {}) {
   const done = [];
   for (const t of twins || []) {
     try {
-      db.updateArtifact(Number(t.artifact.id), { status: 'deleted', confirmed: false, deletedReason: reason, supersededBy: t.keepId, deletedAt: new Date().toISOString() });
+      await db.updateArtifact(Number(t.artifact.id), { status: 'deleted', confirmed: false, deletedReason: reason, supersededBy: t.keepId, deletedAt: new Date().toISOString() });
       done.push({ id: t.artifact.id, lessonNumber: t.lessonNumber, keepId: t.keepId });
     } catch (e) {
       console.warn(`[design-dedupe] 顶旧失败 #${t.artifact?.id}：${e.message}`);
@@ -53,20 +53,20 @@ function supersedeTwins(db, twins, { reason = 'superseded' } = {}) {
 }
 
 /** 一步到位：给某 notebook 的现役 design_doc 去重（keepId 可指定刚确认的那份） */
-function dedupeNotebookDesigns(db, notebookId, { keepId = null } = {}) {
-  const items = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId: Number(notebookId) }) : [];
+async function dedupeNotebookDesigns(db, notebookId, { keepId = null } = {}) {
+  const items = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId: Number(notebookId) }) : [];
   const { twins } = pickSurvivors(items.filter((a) => a && a.type === 'design_doc' && a.status !== 'deleted'), { keepId });
-  return supersedeTwins(db, twins);
+  return await supersedeTwins(db, twins);
 }
 
 /**
  * 2026-08-22 三期：通用版——任何按节类型（quiz_set/homework_set/video_prompt/lecture_final/ppt_outline/design_doc）
  * 确认即顶旧。审计发现第4节 quiz×2 / homework×2 / video×3 同时现役（单节路径 + 批量路径各做一份）。
  */
-function dedupeNotebookArtifacts(db, notebookId, type, { keepId = null } = {}) {
-  const items = typeof db.listArtifacts === 'function' ? db.listArtifacts({ notebookId: Number(notebookId) }) : [];
+async function dedupeNotebookArtifacts(db, notebookId, type, { keepId = null } = {}) {
+  const items = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId: Number(notebookId) }) : [];
   const { twins } = pickSurvivors(items.filter((a) => a && a.type === type && a.status !== 'deleted'), { keepId, type });
-  return supersedeTwins(db, twins);
+  return await supersedeTwins(db, twins);
 }
 
 module.exports = { pickSurvivors, supersedeTwins, dedupeNotebookDesigns, dedupeNotebookArtifacts, lessonOf };

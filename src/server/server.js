@@ -243,6 +243,7 @@ async function handle(req, res) {
       handlers: shim.handlers.size,
       version: require(path.join(ROOT, 'package.json')).version,
       commit: COMMIT,          // v4.8 第③批：线上 SHA 证据
+      db: process.env.YUKE_PG_URL ? 'pg' : 'json',   // 批 1（2026-09-07）：线上跑的是哪种账本，一个 curl 可证
       platformBaseline: (() => { try { return require(path.join(ROOT, 'src/main/agent/platform-baseline')).enabled(); } catch (_) { return null; } })(),   // 夜跑对照要能看出这一晚基线是开是关
       startedAt: STARTED_AT,
       users: { online: shim.sseClients.size, connections: sse },

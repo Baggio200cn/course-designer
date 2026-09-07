@@ -35,6 +35,11 @@ fi
 # 1) 备份数据目录（升级原则4：老师的课比新功能贵；保留最近 3 份——2026-09-03：data 2.9G 且不可压缩，原 7 份会吃 20G 盘）
 tar czf "$BACKUPS/data-$(date +%Y%m%d-%H%M%S).tgz" -C /opt/yuke data 2>/dev/null && say "✓ 数据已备份" || say "! 数据备份失败（不阻断，但要查）"
 ls -t "$BACKUPS"/data-*.tgz 2>/dev/null | tail -n +4 | xargs -r rm -f
+# 1b) 账本在 Postgres 时（cutover-pg.sh 之后 /opt/yuke/pg.env 存在）：pg_dump 一份，同样只留 3 份
+if [ -f /opt/yuke/pg.env ]; then
+  ( set -a; . /opt/yuke/pg.env; set +a; pg_dump "$YUKE_PG_URL" | gzip > "$BACKUPS/pg-$(date +%Y%m%d-%H%M%S).sql.gz" ) && say "✓ Postgres 已 dump" || say "! pg_dump 失败（不阻断，但要查）"
+  ls -t "$BACKUPS"/pg-*.sql.gz 2>/dev/null | tail -n +4 | xargs -r rm -f
+fi
 
 # 2) 拉代码（仅快进，防止服务器上出现分叉历史）
 if [ "$MODE" != "--rollback" ]; then
@@ -55,13 +60,16 @@ npm run build:web 2>&1 | tail -2 || { say "✗ 前端构建失败，部署终止
 GATE_OK=1
 node scripts/verify-web-server.js > /tmp/yuke-gate-web.log 2>&1 || GATE_OK=0
 node scripts/verify-render-shim.js > /tmp/yuke-gate-render.log 2>&1 || GATE_OK=0
+# 批 1（2026-09-07）：账本改造的两道快门禁——db 调用全部 await（静态）+ JSON/PG 差分（进程内 pglite，不碰生产库）
+node scripts/verify-db-async.js > /tmp/yuke-gate-dbasync.log 2>&1 || GATE_OK=0
+node scripts/verify-db-pg-parity.js > /tmp/yuke-gate-dbparity.log 2>&1 || GATE_OK=0
 if [ "$GATE_OK" != "1" ]; then
   say "✗ 门禁未过，部署终止（旧版继续运行）。摘要："
-  tail -4 /tmp/yuke-gate-web.log; tail -4 /tmp/yuke-gate-render.log
+  tail -4 /tmp/yuke-gate-web.log; tail -4 /tmp/yuke-gate-render.log; tail -3 /tmp/yuke-gate-dbasync.log; tail -3 /tmp/yuke-gate-dbparity.log
   printf '{"prev": "%s", "new": "%s", "when": "%s", "result": "gate-failed"}\n' "$PREV" "$NEW" "$(date '+%F %T')" > "$STATE"
   exit 1
 fi
-say "✓ 门禁全绿（web + render）"
+say "✓ 门禁全绿（web + render + db-async + db-parity）"
 
 # 6) 重启 + 复查
 systemctl restart yuke-web

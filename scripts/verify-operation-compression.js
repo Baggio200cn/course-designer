@@ -30,9 +30,9 @@ function freshDb() {
   return new Db();
 }
 
-function makeFatOperation(db, overrides = {}) {
+async function makeFatOperation(db, overrides = {}) {
   // 构造一个含大量数据的成功 operation
-  return db.createOperation({
+  return await db.createOperation({
     notebookId: 999,
     stage: 'lecture',
     action: 'save',
@@ -69,10 +69,10 @@ const cases = [];
 // 用例 1：核心字段在压缩后仍保留
 cases.push({
   name: '核心字段 id/status/summary/timestamps/outputArtifactIds 压缩后保留',
-  fn: () => {
+  fn: async () => {
     const db = freshDb();
-    const op = makeFatOperation(db);
-    const compressed = db.compressOperationDetail(op.id, { level: 'auto' });
+    const op = await makeFatOperation(db);
+    const compressed = await db.compressOperationDetail(op.id, { level: 'auto' });
     if (!compressed) throw new Error('压缩返回 null');
     if (compressed.id !== op.id) throw new Error('id 丢失');
     if (compressed.status !== 'completed') throw new Error('status 丢失');
@@ -87,10 +87,10 @@ cases.push({
 // 用例 2：input 被压缩为 byteSize 摘要
 cases.push({
   name: 'input 大对象压缩为 byteSize 摘要',
-  fn: () => {
+  fn: async () => {
     const db = freshDb();
-    const op = makeFatOperation(db);
-    const compressed = db.compressOperationDetail(op.id);
+    const op = await makeFatOperation(db);
+    const compressed = await db.compressOperationDetail(op.id);
     if (!compressed.input || !compressed.input._summary) {
       throw new Error('input 未被压缩为摘要：' + JSON.stringify(compressed.input));
     }
@@ -103,10 +103,10 @@ cases.push({
 // 用例 3：output 仅保留 boolean/number/short string 字段
 cases.push({
   name: 'output 大字符串被剔除，保留 boolean/number',
-  fn: () => {
+  fn: async () => {
     const db = freshDb();
-    const op = makeFatOperation(db);
-    const compressed = db.compressOperationDetail(op.id);
+    const op = await makeFatOperation(db);
+    const compressed = await db.compressOperationDetail(op.id);
     if (compressed.output.hasFinalScript !== true) throw new Error('boolean 字段应保留');
     if (compressed.output.wordCount !== 8123) throw new Error('number 字段应保留');
     if (compressed.output.script) throw new Error('大字符串 script 应被剔除');
@@ -116,10 +116,10 @@ cases.push({
 // 用例 4：metadata.quality 关键指标保留
 cases.push({
   name: 'metadata.quality.valid 与 checks 数字保留',
-  fn: () => {
+  fn: async () => {
     const db = freshDb();
-    const op = makeFatOperation(db);
-    const compressed = db.compressOperationDetail(op.id);
+    const op = await makeFatOperation(db);
+    const compressed = await db.compressOperationDetail(op.id);
     if (!compressed.metadata.quality) throw new Error('quality 应保留');
     if (compressed.metadata.quality.valid !== true) throw new Error('quality.valid 应保留');
     if (compressed.metadata.quality.checks?.finalNarrationCharCount !== 7800) {
@@ -132,10 +132,10 @@ cases.push({
 // 用例 5：warnings 截断到前 3 条
 cases.push({
   name: 'warnings 数组截断到前 3 条',
-  fn: () => {
+  fn: async () => {
     const db = freshDb();
-    const op = makeFatOperation(db);
-    const compressed = db.compressOperationDetail(op.id);
+    const op = await makeFatOperation(db);
+    const compressed = await db.compressOperationDetail(op.id);
     if (!Array.isArray(compressed.warnings)) throw new Error('warnings 应是数组');
     if (compressed.warnings.length !== 3) {
       throw new Error(`warnings 应截断到 3，实际 ${compressed.warnings.length}`);
@@ -146,16 +146,16 @@ cases.push({
 // 用例 6：failed 状态默认不压缩
 cases.push({
   name: 'failed operation 默认不压缩（保留全量调试信息）',
-  fn: () => {
+  fn: async () => {
     const db = freshDb();
-    const op = db.createOperation({
+    const op = await db.createOperation({
       notebookId: 999, stage: 'lecture', action: 'save', status: 'failed',
       input: { large: 'x'.repeat(500) },
       output: { script: 'BIG'.repeat(300) },
       error: 'Validation failed: 字数不足',
       finishedAt: new Date().toISOString(),
     });
-    const result = db.compressOperationDetail(op.id, { level: 'auto' });
+    const result = await db.compressOperationDetail(op.id, { level: 'auto' });
     // auto 模式下 failed 不压缩
     if (result._compressed) throw new Error('failed 不应被自动压缩');
     if (result.error !== 'Validation failed: 字数不足') throw new Error('error 应保留');
@@ -166,15 +166,15 @@ cases.push({
 // 用例 7：success_summary 强制压缩 failed
 cases.push({
   name: 'level=success_summary 强制压缩 failed',
-  fn: () => {
+  fn: async () => {
     const db = freshDb();
-    const op = db.createOperation({
+    const op = await db.createOperation({
       notebookId: 999, stage: 'lecture', action: 'save', status: 'failed',
       input: { large: 'x'.repeat(500) },
       error: 'fatal',
       finishedAt: new Date().toISOString(),
     });
-    const result = db.compressOperationDetail(op.id, { level: 'success_summary' });
+    const result = await db.compressOperationDetail(op.id, { level: 'success_summary' });
     if (result._compressed !== 'success_summary') throw new Error('应被强制压缩');
     if (result.error !== 'fatal') throw new Error('error 字段始终保留');
   },
@@ -183,10 +183,10 @@ cases.push({
 // 用例 8：archive 模式极致压缩
 cases.push({
   name: 'level=archive 清空所有可选字段',
-  fn: () => {
+  fn: async () => {
     const db = freshDb();
-    const op = makeFatOperation(db);
-    const result = db.compressOperationDetail(op.id, { level: 'archive' });
+    const op = await makeFatOperation(db);
+    const result = await db.compressOperationDetail(op.id, { level: 'archive' });
     if (result.input !== null) throw new Error('archive 应清空 input');
     if (result.output !== null) throw new Error('archive 应清空 output');
     if (!result.metadata._archived) throw new Error('metadata 应标记 _archived');
@@ -197,13 +197,13 @@ cases.push({
 // 用例 9：幂等——重复压缩不重复修改
 cases.push({
   name: '幂等：重复压缩不变 _compressed 字段',
-  fn: () => {
+  fn: async () => {
     const db = freshDb();
-    const op = makeFatOperation(db);
-    const r1 = db.compressOperationDetail(op.id);
+    const op = await makeFatOperation(db);
+    const r1 = await db.compressOperationDetail(op.id);
     const r1Stamp = r1.updatedAt;
     // 立即再压一次（同 level）应无变化
-    const r2 = db.compressOperationDetail(op.id);
+    const r2 = await db.compressOperationDetail(op.id);
     if (r2.updatedAt !== r1Stamp) {
       throw new Error('幂等失败：重复压缩 updatedAt 改变了');
     }
@@ -213,26 +213,26 @@ cases.push({
 // 用例 10：不存在的 id 返回 null
 cases.push({
   name: '不存在的 operationId 返回 null',
-  fn: () => {
+  fn: async () => {
     const db = freshDb();
-    if (db.compressOperationDetail(99999999) !== null) throw new Error('应返回 null');
+    if (await db.compressOperationDetail(99999999) !== null) throw new Error('应返回 null');
   },
 });
 
 // 用例 11：compactOperationsByNotebook 批量压缩 + 节省字节统计
 cases.push({
   name: '批量压缩：compactOperationsByNotebook 返回节省统计',
-  fn: () => {
+  fn: async () => {
     const db = freshDb();
     // 创建 5 个 fat completed operations
-    for (let i = 0; i < 5; i++) makeFatOperation(db);
+    for (let i = 0; i < 5; i++) await makeFatOperation(db);
     // 1 个 failed
-    db.createOperation({
+    await db.createOperation({
       notebookId: 999, stage: 'lecture', action: 'save', status: 'failed',
       error: 'oops',
       finishedAt: new Date().toISOString(),
     });
-    const res = db.compactOperationsByNotebook(999);
+    const res = await db.compactOperationsByNotebook(999);
     // 5 个被压缩，1 个 failed 跳过
     if (res.compressedCount !== 5) {
       throw new Error(`期望压缩 5 个，实际 ${res.compressedCount}`);
@@ -249,14 +249,14 @@ cases.push({
 // 用例 12：跨 notebook 隔离
 cases.push({
   name: 'compactOperationsByNotebook 仅影响指定 notebook',
-  fn: () => {
+  fn: async () => {
     const db = freshDb();
-    makeFatOperation(db, { notebookId: 100 });
-    makeFatOperation(db, { notebookId: 200 });
-    const res = db.compactOperationsByNotebook(100);
+    await makeFatOperation(db, { notebookId: 100 });
+    await makeFatOperation(db, { notebookId: 200 });
+    const res = await db.compactOperationsByNotebook(100);
     if (res.compressedCount !== 1) throw new Error('应只压缩 notebook=100 的');
     // notebook 200 仍未压缩
-    const allOps = db.listOperations({ notebookId: 200 });
+    const allOps = await db.listOperations({ notebookId: 200 });
     if (!allOps[0] || allOps[0]._compressed) {
       throw new Error('notebook 200 不应被压缩');
     }
@@ -282,7 +282,7 @@ cases.push({
         })
       );
       // 验证 db 中已被压缩
-      const ops = db.listOperations({ notebookId: 999 });
+      const ops = await db.listOperations({ notebookId: 999 });
       if (ops.length !== 1) throw new Error(`应有 1 条 operation，实际 ${ops.length}`);
       const op = ops[0];
       if (!op._compressed) throw new Error('成功 operation 应被自动压缩');
@@ -309,7 +309,7 @@ cases.push({
       } catch (e) {
         if (e.message === 'should have thrown') throw e;
       }
-      const ops = db.listOperations({ notebookId: 999 });
+      const ops = await db.listOperations({ notebookId: 999 });
       const op = ops[0];
       if (op.status !== 'failed') throw new Error('应为 failed');
       if (op._compressed) throw new Error('failed 不应被压缩');

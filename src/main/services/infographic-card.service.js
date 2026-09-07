@@ -902,12 +902,12 @@ class InfographicCardService {
     const systemContent = this.buildSystemPrompt(layout, visualStyle);
 
     if (provider === 'ark') {
-      const apiKey = this.db.getApiKey('ark');
+      const apiKey = await this.db.getApiKey('ark');
       const targetEndpoint =
         endpointId ||
-        this.db.getApiKey('ark_endpoint_text') ||
-        this.db.getApiKey('ark_endpoint') ||
-        this.db.getApiKey('ark_endpoint_text_deepseek');
+        await this.db.getApiKey('ark_endpoint_text') ||
+        await this.db.getApiKey('ark_endpoint') ||
+        await this.db.getApiKey('ark_endpoint_text_deepseek');
       if (!apiKey || !targetEndpoint) {
         throw new Error('请先配置 Ark 文本模型 Endpoint');
       }
@@ -928,7 +928,7 @@ class InfographicCardService {
       return extractHtmlCode(content);
     }
 
-    const apiKey = this.db.getApiKey('deepseek');
+    const apiKey = await this.db.getApiKey('deepseek');
     if (!apiKey) {
       throw new Error('请先配置 Deepseek API Key');
     }
@@ -945,7 +945,7 @@ class InfographicCardService {
     return extractHtmlCode(content);
   }
 
-  saveArtifacts({ html, pngBuffer, title, notebookId }) {
+  async saveArtifacts({ html, pngBuffer, title, notebookId }) {
     const outputDir = path.join(this.app.getPath('userData'), 'generated-infocards');
     fs.mkdirSync(outputDir, { recursive: true });
     const stamp = Date.now();
@@ -955,7 +955,7 @@ class InfographicCardService {
     fs.writeFileSync(htmlPath, html, 'utf8');
     fs.writeFileSync(imagePath, pngBuffer);
 
-    const resource = this.db.createResource({
+    const resource = await this.db.createResource({
       notebookId: notebookId || null,
       originalName: path.basename(imagePath),
       name: path.basename(imagePath),

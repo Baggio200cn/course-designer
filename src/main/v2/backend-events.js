@@ -1,12 +1,12 @@
 function createBackendEventBus({ db }) {
-  function emit(event = {}) {
+  async function emit(event = {}) {
     if (!db || typeof db.createBackendEvent !== 'function') return null;
-    return db.createBackendEvent(event);
+    return await db.createBackendEvent(event);
   }
 
-  function list(filters = {}) {
+  async function list(filters = {}) {
     if (!db || typeof db.listBackendEvents !== 'function') return [];
-    return db.listBackendEvents(filters);
+    return await db.listBackendEvents(filters);
   }
 
   return {

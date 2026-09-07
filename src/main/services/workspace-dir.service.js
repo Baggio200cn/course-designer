@@ -72,21 +72,21 @@ function defaultRoot() {
  * 读工作根目录（老师可自定义；未设则用默认）
  * @param {object} db  需实现 getApiKey/saveApiKey（复用既有设置存储，不新建表）
  */
-function getRoot(db) {
+async function getRoot(db) {
   try {
-    const saved = db && typeof db.getApiKey === 'function' ? db.getApiKey('workspace_root') : '';
+    const saved = db && typeof db.getApiKey === 'function' ? await db.getApiKey('workspace_root') : '';
     const s = String(saved || '').trim();
     if (s) return s;
   } catch (_) { /* ignore */ }
   return defaultRoot();
 }
 
-function setRoot(db, dir) {
+async function setRoot(db, dir) {
   const s = String(dir || '').trim();
   if (!s) throw new Error('目录不能为空');
   fs.mkdirSync(s, { recursive: true });          // 先验证可写，再存
   fs.accessSync(s, fs.constants.W_OK);
-  if (db && typeof db.saveApiKey === 'function') db.saveApiKey('workspace_root', s);
+  if (db && typeof db.saveApiKey === 'function') await db.saveApiKey('workspace_root', s);
   return s;
 }
 
@@ -94,8 +94,8 @@ function setRoot(db, dir) {
  * 取（并自动创建）某课程某阶段的目录
  * @returns {string} 绝对路径
  */
-function ensureStageDir({ db, courseName, stage }) {
-  const root = getRoot(db);
+async function ensureStageDir({ db, courseName, stage }) {
+  const root = await getRoot(db);
   const dirName = STAGE_DIR[stage] || `99-${safeName(stage, '其他')}`;
   const full = path.join(root, safeName(courseName, '未命名课程'), dirName);
   fs.mkdirSync(full, { recursive: true });
@@ -114,16 +114,16 @@ function lessonFileName({ lessonNumber, topic, ext = 'docx' }) {
 }
 
 /** 课程根目录（给"打开文件夹"用） */
-function courseDir({ db, courseName }) {
-  const full = path.join(getRoot(db), safeName(courseName, '未命名课程'));
+async function courseDir({ db, courseName }) {
+  const full = path.join(await getRoot(db), safeName(courseName, '未命名课程'));
   fs.mkdirSync(full, { recursive: true });
   return full;
 }
 
 /** 列出某阶段已归档的文件（供界面显示"已导出 N 份"） */
-function listStageFiles({ db, courseName, stage }) {
+async function listStageFiles({ db, courseName, stage }) {
   try {
-    const dir = ensureStageDir({ db, courseName, stage });
+    const dir = await ensureStageDir({ db, courseName, stage });
     return fs.readdirSync(dir)
       .filter((f) => !f.startsWith('.'))
       .map((f) => {

@@ -128,7 +128,7 @@ const STAGE_EXPORT = {
       //   （与 app 预览/单节导出同一实现，2026-06-10 断链家族第 3 处接通）。
       const { attachPptPageImages } = require('../v2/ppt-page-image-resolver');
       let pages = Array.isArray(c.pptPages) ? c.pptPages : [];
-      if (db) pages = attachPptPageImages(db, nb.id, pages, Number(lessonNumber) || 0);
+      if (db) pages = await attachPptPageImages(db, nb.id, pages, Number(lessonNumber) || 0);
       await exportCoursePpt({
         notebook: nb,
         pptOutline: c.pptOutline || '',
@@ -178,15 +178,15 @@ async function archiveConfirmedArtifact({ db, notebookId, stage, artifactId }) {
   try {
     const spec = STAGE_EXPORT[stage];
     if (!spec) return { ok: false, error: `阶段「${stage}」暂无归档规则` };
-    const nb = db.getNotebookById(Number(notebookId));
+    const nb = await db.getNotebookById(Number(notebookId));
     if (!nb) return { ok: false, error: 'Notebook not found' };
-    const items = db.getArtifactsByNotebook(Number(notebookId));
+    const items = await db.getArtifactsByNotebook(Number(notebookId));
     const artifact = items.find((a) => Number(a.id) === Number(artifactId));
     if (!artifact || !artifact.content) return { ok: false, error: '找不到要归档的产物' };
 
     const { getArtifactLessonNumber } = require('../v2/artifact-lesson');
     const lessonNumber = spec.courseLevel ? 0 : (getArtifactLessonNumber(artifact) || 0);
-    const dir = ws.ensureStageDir({ db, courseName: nb.name, stage });
+    const dir = await ws.ensureStageDir({ db, courseName: nb.name, stage });
     const fileName = expectedArchiveName({ nb, artifact, spec, lessonNumber });
     const outputPath = path.join(dir, fileName);
     await spec.run({ nb, artifact, outputPath, items, lessonNumber, db });
@@ -215,14 +215,15 @@ const STAGE_LABELS = {
  *   · missing   已确认但文件缺失 —— 产物确认过、磁盘上却没有（老师删了/改名了），
  *                可"重新归档"再生成，删除不视为事故
  */
-function listCourseLibrary({ db, notebookId }) {
-  const nb = db.getNotebookById(Number(notebookId));
+async function listCourseLibrary({ db, notebookId }) {
+  const nb = await db.getNotebookById(Number(notebookId));
   if (!nb) return { error: 'Notebook not found' };
-  const items = db.getArtifactsByNotebook(Number(notebookId));
+  const items = await db.getArtifactsByNotebook(Number(notebookId));
   const { getArtifactLessonNumber } = require('../v2/artifact-lesson');
 
-  const stages = Object.keys(ws.STAGE_DIR).map((stage) => {
-    const files = ws.listStageFiles({ db, courseName: nb.name, stage });
+  const stages = [];
+  for (const stage of Object.keys(ws.STAGE_DIR)) {
+    const files = await ws.listStageFiles({ db, courseName: nb.name, stage });
     const spec = STAGE_EXPORT[stage];
     const expected = new Map();   // 预期归档文件名 → artifact
     if (spec) {
@@ -245,15 +246,15 @@ function listCourseLibrary({ db, notebookId }) {
     const missing = [...expected.entries()]
       .filter(([name]) => !onDisk.has(name))
       .map(([name, a]) => ({ fileName: name, artifactId: a.id }));
-    return {
+    stages.push({
       stage,
       label: STAGE_LABELS[stage] || stage,
       dirName: ws.STAGE_DIR[stage],
-      dir: path.join(ws.getRoot(db), ws.safeName(nb.name, '未命名课程'), ws.STAGE_DIR[stage]),
+      dir: path.join(await ws.getRoot(db), ws.safeName(nb.name, '未命名课程'), ws.STAGE_DIR[stage]),
       files: fileRows,
       missing,
-    };
-  });
+    });
+  }
   return { courseName: nb.name, stages };
 }
 

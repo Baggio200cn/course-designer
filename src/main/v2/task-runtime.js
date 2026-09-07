@@ -21,12 +21,12 @@ function createTaskRuntime({ db, emitEvent }) {
     });
   }
 
-  function listStageOperations(filters = {}) {
-    return db.listOperations(filters || {});
+  async function listStageOperations(filters = {}) {
+    return await db.listOperations(filters || {});
   }
 
   async function runStageAction(config = {}, action) {
-    const operation = db.createOperation({
+    const operation = await db.createOperation({
       notebookId: Number(config.notebookId),
       stage: config.stage || 'framework',
       action: config.action || 'unknown',
@@ -42,7 +42,7 @@ function createTaskRuntime({ db, emitEvent }) {
 
     try {
       const value = await action(operation);
-      const finalOperation = db.updateOperation(operation.id, {
+      const finalOperation = await db.updateOperation(operation.id, {
         status: 'completed',
         finishedAt: new Date().toISOString(),
         output: Object.prototype.hasOwnProperty.call(value || {}, 'output') ? value.output : null,
@@ -58,7 +58,7 @@ function createTaskRuntime({ db, emitEvent }) {
       // 不影响本次 return 的 finalOperation（事件订阅者已收到原始数据）
       if (typeof db.compressOperationDetail === 'function') {
         try {
-          db.compressOperationDetail(operation.id, { level: 'auto' });
+          await db.compressOperationDetail(operation.id, { level: 'auto' });
         } catch (err) {
           // 压缩失败不影响主业务
           console.warn('[task-runtime] 日志压缩失败（非致命）:', err.message);
@@ -66,7 +66,7 @@ function createTaskRuntime({ db, emitEvent }) {
       }
       return { value, operation: finalOperation };
     } catch (error) {
-      const failedOperation = db.updateOperation(operation.id, {
+      const failedOperation = await db.updateOperation(operation.id, {
         status: 'failed',
         finishedAt: new Date().toISOString(),
         error: summarizeError(error)

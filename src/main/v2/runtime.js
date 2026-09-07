@@ -14,11 +14,11 @@ const { isContentDiagram } = require('../services/diagram-renderer.service');
 
 // 老师反馈(2026-06-01)：app 内生成的讲稿正文无"第N节·主题·课堂讲稿"标题 → parseLessonMetaFromScript 取不到主题
 //   → metadata.topic 空 → 下游显示"第N节·未命名"。兜底：从进度表对应节次的教学内容取主题（每节进度表都有 content）。
-function topicFromSchedule(db, notebookId, lessonNumber) {
+async function topicFromSchedule(db, notebookId, lessonNumber) {
   try {
     const ln = Number(lessonNumber) || 0;
     if (!ln || !db || typeof db.getLatestArtifact !== 'function') return '';
-    const sched = db.getLatestArtifact(notebookId, 'schedule_table', 'schedule');
+    const sched = await db.getLatestArtifact(notebookId, 'schedule_table', 'schedule');
     const rows = sched?.content?.schedule || [];
     const row = rows.find((r) => Number(r.session) === ln) || rows[ln - 1];
     if (!row) return '';
@@ -89,11 +89,11 @@ function createV2Runtime(deps = {}) {
     };
   }
 
-  function attachRuntimeMeta(bundle, notebookId, stage, quality = null) {
+  async function attachRuntimeMeta(bundle, notebookId, stage, quality = null) {
     return {
       ...bundle,
       quality,
-      operations: taskRuntime.listStageOperations({ notebookId, stage, limit: 20 })
+      operations: await taskRuntime.listStageOperations({ notebookId, stage, limit: 20 })
     };
   }
 
@@ -150,10 +150,10 @@ function createV2Runtime(deps = {}) {
     getFrameworkStageData(notebookId) {
       return respond(async () => {
         const safeNotebookId = Number(notebookId);
-        const bundle = buildFrameworkStageBundle(safeNotebookId);
+        const bundle = await buildFrameworkStageBundle(safeNotebookId);
         return {
           success: true,
-          data: attachRuntimeMeta(bundle, safeNotebookId, 'framework', getFrameworkQuality(bundle))
+          data: await attachRuntimeMeta(bundle, safeNotebookId, 'framework', getFrameworkQuality(bundle))
         };
       });
     },
@@ -172,7 +172,7 @@ function createV2Runtime(deps = {}) {
             scheduleCount: Array.isArray(payload.schedule) ? payload.schedule.length : 0
           }
         }, async () => {
-          const notebook = ensureNotebookWorkspaceState(db.getNotebookById(notebookId));
+          const notebook = await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId));
           if (!notebook) throw new Error('Notebook not found');
           const normalizedFramework = normalizeFrameworkContent(payload.framework || {}, notebook);
           const validation = validateFrameworkContent(normalizedFramework, notebook);
@@ -180,18 +180,18 @@ function createV2Runtime(deps = {}) {
             throw new Error(validation.errors.join('; '));
           }
 
-          const current = db.getCurrentFramework(notebookId);
-          if (current?.id) db.updateFramework(current.id, normalizedFramework);
-          else db.createFramework(notebookId, normalizedFramework, 'append');
+          const current = await db.getCurrentFramework(notebookId);
+          if (current?.id) await db.updateFramework(current.id, normalizedFramework);
+          else await db.createFramework(notebookId, normalizedFramework, 'append');
 
           if (Array.isArray(payload.modules)) {
-            db.replaceModules(notebookId, payload.modules.map((item) => normalizeModuleInput(item)));
+            await db.replaceModules(notebookId, payload.modules.map((item) => normalizeModuleInput(item)));
           }
           if (Array.isArray(payload.schedule)) {
-            db.saveTeachingSchedule(notebookId, normalizeScheduleInput(payload.schedule));
+            await db.saveTeachingSchedule(notebookId, normalizeScheduleInput(payload.schedule));
           }
 
-          patchCourseProject(notebookId, {
+          await patchCourseProject(notebookId, {
             framework: normalizedFramework,
             dirty: true,
             dirtyReason: 'v2-framework-saved',
@@ -205,7 +205,7 @@ function createV2Runtime(deps = {}) {
             reviewNeeded: Boolean(validation.reviewNeeded),
             reviewReasons: validation.reviewReasons || []
           };
-          syncFrameworkArtifacts(notebookId, {
+          await syncFrameworkArtifacts(notebookId, {
             quality,
             reviewReasons: quality.reviewReasons,
             userInitiated  // Phase-6 M2.2 透传
@@ -216,7 +216,7 @@ function createV2Runtime(deps = {}) {
             metadata: { quality },
             value: {
               success: true,
-              data: attachRuntimeMeta(buildFrameworkStageBundle(notebookId), notebookId, 'framework', quality),
+              data: await attachRuntimeMeta(await buildFrameworkStageBundle(notebookId), notebookId, 'framework', quality),
               warnings: validation.warnings || [],
               quality
             }
@@ -237,14 +237,14 @@ function createV2Runtime(deps = {}) {
           action: 'confirm',
           summary: userForceAccept ? '确认教学框架阶段（用户强制接受）' : '确认教学框架阶段'
         }, async () => {
-          const notebook = ensureNotebookWorkspaceState(db.getNotebookById(notebookId));
+          const notebook = await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId));
           if (!notebook) throw new Error('Notebook not found');
           let quality = { stage: 'framework', valid: true, errors: [], warnings: [] };
           let frameworkForceAccepted = false;
 
           if (payload.framework || payload.modules || payload.schedule) {
             const normalizedFramework = normalizeFrameworkContent(
-              payload.framework || (db.getCurrentFramework(notebookId)?.content || {}),
+              payload.framework || ((await db.getCurrentFramework(notebookId))?.content || {}),
               notebook
             );
             const validation = validateFrameworkContent(normalizedFramework, notebook);
@@ -264,18 +264,18 @@ function createV2Runtime(deps = {}) {
               throw new Error(validation.errors.join('; '));
             }
             frameworkForceAccepted = !validation.valid && userForceAccept;
-            const current = db.getCurrentFramework(notebookId);
-            if (current?.id) db.updateFramework(current.id, normalizedFramework);
-            else db.createFramework(notebookId, normalizedFramework, 'append');
+            const current = await db.getCurrentFramework(notebookId);
+            if (current?.id) await db.updateFramework(current.id, normalizedFramework);
+            else await db.createFramework(notebookId, normalizedFramework, 'append');
             if (Array.isArray(payload.modules)) {
-              db.replaceModules(notebookId, payload.modules.map((item) => normalizeModuleInput(item)));
+              await db.replaceModules(notebookId, payload.modules.map((item) => normalizeModuleInput(item)));
             }
             if (Array.isArray(payload.schedule)) {
-              db.saveTeachingSchedule(notebookId, normalizeScheduleInput(payload.schedule));
+              await db.saveTeachingSchedule(notebookId, normalizeScheduleInput(payload.schedule));
             }
           }
 
-          const syncResult = syncFrameworkArtifacts(notebookId, {
+          const syncResult = await syncFrameworkArtifacts(notebookId, {
             confirmed: true,
             unlockLecture: true,
             nextStage: 'lecture',
@@ -283,7 +283,7 @@ function createV2Runtime(deps = {}) {
             reviewReasons: quality.reviewReasons,
             userInitiated  // Phase-6 M2.2 透传
           });
-          patchCourseProject(notebookId, {
+          await patchCourseProject(notebookId, {
             dirty: false,
             dirtyReason: 'framework-confirmed',
             dirtyAt: new Date().toISOString()
@@ -293,7 +293,7 @@ function createV2Runtime(deps = {}) {
           // 把框架的教学目标 + 教学方法摘要保存，下次相似课程的 prompt 自动注入
           try {
             const memory = require('../agent/memory');
-            const fwContent = (db.getCurrentFramework(notebookId)?.content) || {};
+            const fwContent = ((await db.getCurrentFramework(notebookId))?.content) || {};
             const objectives = fwContent.objectives || {};
             const objSummary = [
               ...(Array.isArray(objectives.knowledge) ? objectives.knowledge.slice(0, 3) : []),
@@ -303,7 +303,7 @@ function createV2Runtime(deps = {}) {
             const methods = fwContent.teachingMethods || {};
             const methodSummary = [methods.primary || '', ...(Array.isArray(methods.secondary) ? methods.secondary : [])]
               .filter(Boolean).join('、');
-            memory.saveMemory(db, notebookId, {
+            await memory.saveMemory(db, notebookId, {
               frameworkObjectives: objSummary.slice(0, 500),
               frameworkTeachingMethods: methodSummary.slice(0, 200),
               lectureCharCount: 0,  // 此阶段未生成讲稿，confirmLectureStage 时会更新
@@ -325,7 +325,7 @@ function createV2Runtime(deps = {}) {
             metadata: { quality, forceAccepted: frameworkForceAccepted },
             value: {
               success: true,
-              data: attachRuntimeMeta(buildFrameworkStageBundle(notebookId), notebookId, 'framework', quality),
+              data: await attachRuntimeMeta(await buildFrameworkStageBundle(notebookId), notebookId, 'framework', quality),
               artifacts: syncResult?.artifacts || {},
               quality,
               forceAccepted: frameworkForceAccepted,
@@ -348,8 +348,8 @@ function createV2Runtime(deps = {}) {
         }, async () => {
           const moduleId = Number(payload.moduleId);
           const imageData = payload.imageData || {};
-          const updatedModule = db.setModuleStructureImage(moduleId, imageData);
-          const workflow = ensureWorkflowStateForNotebook(notebookId);
+          const updatedModule = await db.setModuleStructureImage(moduleId, imageData);
+          const workflow = await ensureWorkflowStateForNotebook(notebookId);
           const sourceArtifactIds = [
             workflow?.currentArtifactRefs?.frameworkJsonId,
             workflow?.currentArtifactRefs?.frameworkPreviewId
@@ -380,8 +380,8 @@ function createV2Runtime(deps = {}) {
             reviewFlags: [],
             blockingIssues: []
           };
-          const artifact = createTrackedArtifact(notebookId, infographicPatch);
-          applyConfirmedModuleImagesToFramework(notebookId);
+          const artifact = await createTrackedArtifact(notebookId, infographicPatch);
+          await applyConfirmedModuleImagesToFramework(notebookId);
           emitBackendEvent?.({
             notebookId,
             scope: 'artifact',
@@ -398,9 +398,9 @@ function createV2Runtime(deps = {}) {
             outputArtifactIds: artifact?.id ? [artifact.id] : [],
             value: {
               success: true,
-              data: (() => {
-                const bundle = buildFrameworkStageBundle(notebookId);
-                return attachRuntimeMeta(bundle, notebookId, 'framework', getFrameworkQuality(bundle));
+              data: await (async () => {
+                const bundle = await buildFrameworkStageBundle(notebookId);
+                return await attachRuntimeMeta(bundle, notebookId, 'framework', getFrameworkQuality(bundle));
               })()
             }
           };
@@ -412,10 +412,10 @@ function createV2Runtime(deps = {}) {
     // 2026-08-06：取本节已确认的教学设计，供讲稿字数校验推导预算。
     //   不传的话校验会回落到 2200-3000 字/学时 的旧常数，而生成端已按环节时长推导
     //   （理论课可达 12000+ 字）→ 每份理论课讲稿都会被误判"超标"。两端必须同源。
-    _designForLecture(notebookId, lessonNumber) {
+    async _designForLecture(notebookId, lessonNumber) {
       try {
         const { pickLatestArtifactByLesson } = require('./artifact-lesson');
-        const items = db.getArtifactsByNotebook(Number(notebookId)) || [];
+        const items = await db.getArtifactsByNotebook(Number(notebookId)) || [];
         const a = lessonNumber
           ? pickLatestArtifactByLesson(items, 'design_doc', 'design', Number(lessonNumber))
           : items.filter((x) => x.type === 'design_doc' && x.stage === 'design' && x.status !== 'deleted')
@@ -427,7 +427,7 @@ function createV2Runtime(deps = {}) {
     getLectureStageData(notebookId) {
       return respond(async () => {
         const safeNotebookId = Number(notebookId);
-        const bundle = buildLectureStageBundle(safeNotebookId);
+        const bundle = await buildLectureStageBundle(safeNotebookId);
         // D9.1（2026-05-18）：per-lesson 模式下用 confirmedHours 作为分母
         //   不是 notebook.totalHours（72），而是已确认节课累计学时
         //   这样"4 学时一节" → 期望字数 8800-12000，不再误报 158400 不足
@@ -441,7 +441,7 @@ function createV2Runtime(deps = {}) {
           requireFinal: false,
           totalHours: effectiveHours,
           // 与生成端同源：字数区间由教学设计的环节时长推导
-          designContent: this._designForLecture(safeNotebookId, lectureData?.activeLessonNumber),
+          designContent: await this._designForLecture(safeNotebookId, lectureData?.activeLessonNumber),
           perLessonBreakdown: lectureData.perLessonMode ? (lectureData.perLessonStats?.lessonNarrationBreakdown || []) : [],
           // 2026-08-18 审计固化：素材池全文进质检（数字锚点反编造检查的对账依据）
           materialsText: (bundle.notebook?.courseMaterials || []).map((f) => String(f?.text || '')).join('\n'),
@@ -449,7 +449,7 @@ function createV2Runtime(deps = {}) {
         });
         return {
           success: true,
-          data: attachRuntimeMeta(bundle, safeNotebookId, 'lecture', quality)
+          data: await attachRuntimeMeta(bundle, safeNotebookId, 'lecture', quality)
         };
       });
     },
@@ -464,19 +464,19 @@ function createV2Runtime(deps = {}) {
           action: 'save',
           summary: '保存讲稿阶段'
         }, async () => {
-          const notebook = ensureNotebookWorkspaceState(db.getNotebookById(notebookId));
+          const notebook = await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId));
           if (!notebook) throw new Error('Notebook not found');
           const normalized = normalizeLectureStagePayload(payload);
           const quality = validateLectureStage(normalized, {
             requireFinal: false,
             totalHours: Number(notebook.totalHours) || 1,
-            designContent: this._designForLecture(notebookId, normalized?.activeLessonNumber),
+            designContent: await this._designForLecture(notebookId, normalized?.activeLessonNumber),
           });
           const draftsPreview = ['a', 'b', 'c']
             .map((key) => `${key}:${String(normalized.drafts[key] || '').slice(0, 16)}`)
             .join(' ');
 
-          const draftsArtifact = upsertStageArtifact(notebookId, {
+          const draftsArtifact = await upsertStageArtifact(notebookId, {
             refKey: 'lectureDraftsId',
             type: 'lecture_drafts',
             stage: 'lecture',
@@ -487,7 +487,7 @@ function createV2Runtime(deps = {}) {
               selectedDraft: normalized.selectedDraft
             },
             format: 'json',
-            status: quality.reviewNeeded ? 'review_needed' : (db.getLatestArtifact(notebookId, 'lecture_drafts', 'lecture') ? 'edited' : 'generated'),
+            status: quality.reviewNeeded ? 'review_needed' : (await db.getLatestArtifact(notebookId, 'lecture_drafts', 'lecture') ? 'edited' : 'generated'),
             confirmed: false,
             previewText: draftsPreview,
             quality,
@@ -497,15 +497,15 @@ function createV2Runtime(deps = {}) {
           // 老师反馈（2026-05-31 二轮）：从正文兜底解析"第N节·主题"写进 metadata，
           //   保留已有更高优先级值（如导入文件名/生成时设的节次主题），只补空 → 杜绝"第1节·未命名"。
           const _bodyMeta = parseLessonMetaFromScript(normalized.finalScript);
-          const _prevFinalMeta = (db.getLatestArtifact(notebookId, 'lecture_final', 'lecture')?.metadata) || {};
+          const _prevFinalMeta = ((await db.getLatestArtifact(notebookId, 'lecture_final', 'lecture'))?.metadata) || {};
           const _ln = Number(_prevFinalMeta.lessonNumber) > 0 ? Number(_prevFinalMeta.lessonNumber) : (_bodyMeta.lessonNumber || 0);
           const _lectureMeta = {
             ..._prevFinalMeta,
             lessonNumber: _ln,
             // 主题优先级：已有 metadata > 正文解析 > 进度表对应节次内容(兜底，杜绝"未命名")
-            topic: String(_prevFinalMeta.topic || '').trim() || _bodyMeta.topic || topicFromSchedule(db, notebookId, _ln) || '',
+            topic: String(_prevFinalMeta.topic || '').trim() || _bodyMeta.topic || await topicFromSchedule(db, notebookId, _ln) || '',
           };
-          const finalArtifact = upsertStageArtifact(notebookId, {
+          const finalArtifact = await upsertStageArtifact(notebookId, {
             refKey: 'lectureFinalId',
             type: 'lecture_final',
             stage: 'lecture',
@@ -517,7 +517,7 @@ function createV2Runtime(deps = {}) {
             },
             format: 'json',
             metadata: _lectureMeta,
-            status: quality.reviewNeeded ? 'review_needed' : (db.getLatestArtifact(notebookId, 'lecture_final', 'lecture') ? 'edited' : 'generated'),
+            status: quality.reviewNeeded ? 'review_needed' : (await db.getLatestArtifact(notebookId, 'lecture_final', 'lecture') ? 'edited' : 'generated'),
             confirmed: false,
             previewText: String(normalized.finalScript || '').slice(0, 120),
             sourceArtifactIds: draftsArtifact?.id ? [draftsArtifact.id] : [],
@@ -527,7 +527,7 @@ function createV2Runtime(deps = {}) {
             userInitiated  // Phase-6 M2.2
           });
 
-          patchCourseProject(notebookId, {
+          await patchCourseProject(notebookId, {
             dirty: true,
             dirtyReason: 'v2-lecture-saved',
             dirtyAt: new Date().toISOString()
@@ -540,7 +540,7 @@ function createV2Runtime(deps = {}) {
             metadata: { quality },
             value: {
               success: true,
-              data: attachRuntimeMeta(buildLectureStageBundle(notebookId), notebookId, 'lecture', quality),
+              data: await attachRuntimeMeta(await buildLectureStageBundle(notebookId), notebookId, 'lecture', quality),
               artifacts: { lectureDrafts: draftsArtifact, lectureFinal: finalArtifact },
               quality
             }
@@ -561,7 +561,7 @@ function createV2Runtime(deps = {}) {
           action: 'confirm',
           summary: userForceAccept ? '确认讲稿阶段（用户强制接受）' : '确认讲稿阶段'
         }, async () => {
-          const notebook = ensureNotebookWorkspaceState(db.getNotebookById(notebookId));
+          const notebook = await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId));
           if (!notebook) throw new Error('Notebook not found');
           const normalized = normalizeLectureStagePayload(payload);
           const quality = validateLectureStage(normalized, { requireFinal: true, totalHours: Number(notebook.totalHours) || 1 });
@@ -579,7 +579,7 @@ function createV2Runtime(deps = {}) {
             .map((key) => `${key}:${String(normalized.drafts[key] || '').slice(0, 16)}`)
             .join(' ');
 
-          const draftsArtifact = upsertStageArtifact(notebookId, {
+          const draftsArtifact = await upsertStageArtifact(notebookId, {
             refKey: 'lectureDraftsId',
             type: 'lecture_drafts',
             stage: 'lecture',
@@ -599,15 +599,15 @@ function createV2Runtime(deps = {}) {
           });
           // 老师反馈（2026-05-31 二轮）：confirm 也兜底节次/主题（保留已有高优先级值，只补空）
           const _bodyMeta = parseLessonMetaFromScript(normalized.finalScript);
-          const _prevFinalMeta = (db.getLatestArtifact(notebookId, 'lecture_final', 'lecture')?.metadata) || {};
+          const _prevFinalMeta = ((await db.getLatestArtifact(notebookId, 'lecture_final', 'lecture'))?.metadata) || {};
           const _ln = Number(_prevFinalMeta.lessonNumber) > 0 ? Number(_prevFinalMeta.lessonNumber) : (_bodyMeta.lessonNumber || 0);
           const _lectureMeta = {
             ..._prevFinalMeta,
             lessonNumber: _ln,
             // 主题优先级：已有 metadata > 正文解析 > 进度表对应节次内容(兜底，杜绝"未命名")
-            topic: String(_prevFinalMeta.topic || '').trim() || _bodyMeta.topic || topicFromSchedule(db, notebookId, _ln) || '',
+            topic: String(_prevFinalMeta.topic || '').trim() || _bodyMeta.topic || await topicFromSchedule(db, notebookId, _ln) || '',
           };
-          const finalArtifact = upsertStageArtifact(notebookId, {
+          const finalArtifact = await upsertStageArtifact(notebookId, {
             refKey: 'lectureFinalId',
             type: 'lecture_final',
             stage: 'lecture',
@@ -628,7 +628,7 @@ function createV2Runtime(deps = {}) {
             sourceRefs: draftsArtifact?.id ? [{ kind: 'artifact', ref: String(draftsArtifact.id), label: 'lecture-drafts' }] : [],
             userInitiated  // Phase-6 M2.2
           });
-          db.upsertWorkflowState(notebookId, {
+          await db.upsertWorkflowState(notebookId, {
             currentArtifactRefs: {
               lectureDraftsId: draftsArtifact.id,
               lectureFinalId: finalArtifact.id
@@ -645,9 +645,9 @@ function createV2Runtime(deps = {}) {
           syncWorkflowStageAvailability?.(notebookId, { preferredStage: 'lecture' });   // 2026-08-08 单节确认只解锁不跳转
           // v4.3.3 Codex #5：上游 lecture 改 → 下游 quiz/homework/video/report 标 dirty
           if (typeof db.markDownstreamDirty === 'function') {
-            try { db.markDownstreamDirty(notebookId, 'lecture', 'lecture-confirmed'); } catch (_) {}
+            try { await db.markDownstreamDirty(notebookId, 'lecture', 'lecture-confirmed'); } catch (_) {}
           }
-          patchCourseProject(notebookId, {
+          await patchCourseProject(notebookId, {
             dirty: false,
             dirtyReason: 'lecture-confirmed',
             dirtyAt: new Date().toISOString()
@@ -662,7 +662,7 @@ function createV2Runtime(deps = {}) {
             const finalScriptText = String(normalized.finalScript || '');
             const narrationCharCount = (finalScriptText.match(/教师讲述[:：][\s\S]*?(?=##|课堂动作|$)/g) || [])
               .reduce((sum, block) => sum + block.replace(/[\s\W]/g, '').length, 0);
-            memory.saveMemory(db, notebookId, {
+            await memory.saveMemory(db, notebookId, {
               frameworkObjectives: '',  // 框架目标在 confirmFrameworkStage 已写
               frameworkTeachingMethods: '',
               lectureCharCount: narrationCharCount || finalScriptText.length,
@@ -685,7 +685,7 @@ function createV2Runtime(deps = {}) {
             metadata: { quality, forceAccepted: isForceAccepted, conflictDecision: conflictDecision.resolution },
             value: {
               success: true,
-              data: attachRuntimeMeta(buildLectureStageBundle(notebookId), notebookId, 'lecture', quality),
+              data: await attachRuntimeMeta(await buildLectureStageBundle(notebookId), notebookId, 'lecture', quality),
               artifacts: { lectureDrafts: draftsArtifact, lectureFinal: finalArtifact },
               quality,
               forceAccepted: isForceAccepted,
@@ -700,7 +700,7 @@ function createV2Runtime(deps = {}) {
     getPptStageData(notebookId) {
       return respond(async () => {
         const safeNotebookId = Number(notebookId);
-        const bundle = buildPptStageBundle(safeNotebookId);
+        const bundle = await buildPptStageBundle(safeNotebookId);
         // D9.2（2026-05-18）：per-lesson 模式下用确认节累计学时作为页数门槛分母
         //   旧 bug：16 页单节 PPT vs 72 学时建议 30-40 页 → 误报"页数偏少"
         const pptData = bundle.pptData;
@@ -713,12 +713,12 @@ function createV2Runtime(deps = {}) {
         let confirmedPptLessonNumbers = [];
         try {
           confirmedPptLessonNumbers = [...new Set((typeof db.listArtifacts === 'function'
-            ? db.listArtifacts({ notebookId: safeNotebookId, type: 'ppt_outline', stage: 'ppt' })
+            ? await db.listArtifacts({ notebookId: safeNotebookId, type: 'ppt_outline', stage: 'ppt' })
             : [])
             .filter((a) => a.confirmed && a.status !== 'deleted' && Number(a.metadata?.lessonNumber) > 0)
             .map((a) => Number(a.metadata.lessonNumber)))].sort((x, y) => x - y);
         } catch { confirmedPptLessonNumbers = []; }
-        const data = attachRuntimeMeta(bundle, safeNotebookId, 'ppt', quality);
+        const data = await attachRuntimeMeta(bundle, safeNotebookId, 'ppt', quality);
         return {
           success: true,
           data: { ...data, confirmedPptLessonNumbers },
@@ -736,13 +736,13 @@ function createV2Runtime(deps = {}) {
           action: 'save',
           summary: '保存 PPT 阶段'
         }, async () => {
-          const notebook = ensureNotebookWorkspaceState(db.getNotebookById(notebookId));
+          const notebook = await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId));
           if (!notebook) throw new Error('Notebook not found');
           const normalized = normalizePptStagePayload(payload);
           // 2026-08-08 外部参考持久化：单份存 workflowState（不随每节产物重复落盘）。
           //   null = 本次调用没带该字段（如批量确认）→ 跳过不清空。
           if (Array.isArray(normalized.externalReferences)) {
-            try { db.upsertWorkflowState(notebookId, { pptExternalReferences: normalized.externalReferences }); }
+            try { await db.upsertWorkflowState(notebookId, { pptExternalReferences: normalized.externalReferences }); }
             catch (e) { console.warn('[savePptStage] 参考持久化失败：' + e.message); }
           }
           // F61（2026-08-27 老师「其他学校板块反黑回广纺织」）：styleMode/imageStylePreset
@@ -751,7 +751,7 @@ function createV2Runtime(deps = {}) {
             const wfPatch = {};
             if (payload.styleMode === 'gnfz' || payload.styleMode === 'reference') wfPatch.pptStyleMode = payload.styleMode;
             if (typeof payload.imageStylePreset === 'string' && payload.imageStylePreset) wfPatch.pptImageStylePreset = payload.imageStylePreset;
-            if (Object.keys(wfPatch).length) db.upsertWorkflowState(notebookId, wfPatch);
+            if (Object.keys(wfPatch).length) await db.upsertWorkflowState(notebookId, wfPatch);
           } catch (e) { console.warn('[savePptStage] styleMode 持久化失败：' + e.message); }
           delete normalized.externalReferences;
           const quality = validatePptStage(normalized, { requirePages: false });
@@ -803,7 +803,7 @@ function createV2Runtime(deps = {}) {
           // size===1（页面全是同一节）同样按节写回——refKey 指针可能指向别节产物，整包写它就是污染
           if (_saveLessonNo === 0 && _lnGroups.size >= 1) {
             const existingByLn = new Map();
-            (db.listArtifacts({ notebookId, type: 'ppt_outline', stage: 'ppt' }) || [])
+            (await db.listArtifacts({ notebookId, type: 'ppt_outline', stage: 'ppt' }) || [])
               .filter((a) => a.status !== 'deleted' && Number(a.metadata?.lessonNumber) > 0)
               .sort((a, b) => Number(a.id) - Number(b.id))
               .forEach((a) => existingByLn.set(Number(a.metadata.lessonNumber), a));
@@ -818,7 +818,7 @@ function createV2Runtime(deps = {}) {
                 console.error(`[v2:savePptStage] ⛔ 第${ln}节分组 ${lessonPages.length} 页超单节上限——疑似历史污染标签回写，已跳过该节（请在①重新生成第${ln}节文本覆盖清洗）`);
                 continue;
               }
-              splitArtifacts.push(upsertStageArtifact(notebookId, {
+              splitArtifacts.push(await upsertStageArtifact(notebookId, {
                 refKey: '',                       // 不动 currentArtifactRefs（避免指针被最后一节劫持）
                 lessonNumber: ln,
                 type: 'ppt_outline',
@@ -842,7 +842,7 @@ function createV2Runtime(deps = {}) {
             outlineArtifact = splitArtifacts[splitArtifacts.length - 1];
             console.log(`[v2:savePptStage] 聚合视图按节拆分写回：${payload.pptPages.length} 页 → ${splitArtifacts.length} 节各自产物`);
           } else {
-            outlineArtifact = upsertStageArtifact(notebookId, {
+            outlineArtifact = await upsertStageArtifact(notebookId, {
               refKey: 'pptOutlineId',
               lessonNumber: _saveLessonNo,
               type: 'ppt_outline',
@@ -852,7 +852,7 @@ function createV2Runtime(deps = {}) {
                 : `${notebook.name || '课程'}-PPT页级框架`,
               content: normalized,
               format: 'json',
-              status: quality.reviewNeeded ? 'review_needed' : (db.getLatestArtifact(notebookId, 'ppt_outline', 'ppt') ? 'edited' : 'generated'),
+              status: quality.reviewNeeded ? 'review_needed' : (await db.getLatestArtifact(notebookId, 'ppt_outline', 'ppt') ? 'edited' : 'generated'),
               confirmed: false,
               previewText: normalized.pptOutline.slice(0, 120),
               quality,
@@ -872,14 +872,14 @@ function createV2Runtime(deps = {}) {
               } : undefined,
             });
           }
-          const pageArtifacts = upsertPptPageImageArtifacts(notebookId, normalized.pptPages, {
+          const pageArtifacts = await upsertPptPageImageArtifacts(notebookId, normalized.pptPages, {
             status: 'edited',
             confirmed: false,
             parentArtifactId: outlineArtifact.id,
             sourceArtifactIds: [outlineArtifact.id]
           });
 
-          patchCourseProject(notebookId, {
+          await patchCourseProject(notebookId, {
             dirty: true,
             dirtyReason: 'v2-ppt-saved',
             dirtyAt: new Date().toISOString()
@@ -892,7 +892,7 @@ function createV2Runtime(deps = {}) {
             metadata: { quality },
             value: {
               success: true,
-              data: attachRuntimeMeta(buildPptStageBundle(notebookId), notebookId, 'ppt', quality),
+              data: await attachRuntimeMeta(await buildPptStageBundle(notebookId), notebookId, 'ppt', quality),
               artifacts: { pptOutline: outlineArtifact, pageImages: pageArtifacts },
               quality
             }
@@ -913,14 +913,14 @@ function createV2Runtime(deps = {}) {
           action: 'confirm',
           summary: userForceAccept ? '确认 PPT 阶段（用户强制接受）' : '确认 PPT 阶段'
         }, async () => {
-          const notebook = ensureNotebookWorkspaceState(db.getNotebookById(notebookId));
+          const notebook = await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId));
           // 2026-08-10（老师实测「确认 PPT 阶段失败：Notebook not found」）：报错必须带上下文
           //   ——裸 not found 没法排障；带上收到的 id 一眼看出是"陈旧 id"还是"库读不到"
           if (!notebook) throw new Error(`Notebook not found（收到 notebookId=${payload.notebookId}，请切换课程后重试；若反复出现请反馈）`);
           const normalized = normalizePptStagePayload(payload);
           // 2026-08-08 外部参考持久化（与 save 同规则），产物内容不重复携带
           if (Array.isArray(normalized.externalReferences)) {
-            try { db.upsertWorkflowState(notebookId, { pptExternalReferences: normalized.externalReferences }); }
+            try { await db.upsertWorkflowState(notebookId, { pptExternalReferences: normalized.externalReferences }); }
             catch (e) { console.warn('[confirmPptStage] 参考持久化失败：' + e.message); }
           }
           // F61：confirm 路径同样持久化 styleMode/imageStylePreset（与 save 同规则）
@@ -928,7 +928,7 @@ function createV2Runtime(deps = {}) {
             const wfPatch = {};
             if (payload.styleMode === 'gnfz' || payload.styleMode === 'reference') wfPatch.pptStyleMode = payload.styleMode;
             if (typeof payload.imageStylePreset === 'string' && payload.imageStylePreset) wfPatch.pptImageStylePreset = payload.imageStylePreset;
-            if (Object.keys(wfPatch).length) db.upsertWorkflowState(notebookId, wfPatch);
+            if (Object.keys(wfPatch).length) await db.upsertWorkflowState(notebookId, wfPatch);
           } catch (e) { console.warn('[confirmPptStage] styleMode 持久化失败：' + e.message); }
           delete normalized.externalReferences;
           // 2026-05-16 v4.1.4 真 P2 修复：PPT 阶段已经按 per-lesson 模式生成（3-4 学时单节课）
@@ -941,16 +941,16 @@ function createV2Runtime(deps = {}) {
           let fallbackSource = '';
           if (lessonHours === 0) {
             // 兜底 1：会话上下文 activeDesignArtifactId
-            const session = typeof db.getSessionContext === 'function' ? db.getSessionContext(notebookId) : null;
+            const session = typeof db.getSessionContext === 'function' ? await db.getSessionContext(notebookId) : null;
             const designId = session?.activeDesignArtifactId;
-            const designArt = designId && typeof db.getArtifactById === 'function' ? db.getArtifactById(designId) : null;
+            const designArt = designId && typeof db.getArtifactById === 'function' ? await db.getArtifactById(designId) : null;
             const dlm = designArt?.metadata || {};
             const dh = (Number(dlm.theoryHours) || 0) + (Number(dlm.practiceHours) || 0);
             if (dh > 0) { lessonHours = dh; fallbackSource = `session.activeDesign #${designId}`; }
           }
           if (lessonHours === 0) {
             // 兜底 2：最新 ppt_outline artifact 的 metadata.lessonContext
-            const latest = typeof db.getLatestArtifact === 'function' ? db.getLatestArtifact(notebookId, 'ppt_outline', 'ppt') : null;
+            const latest = typeof db.getLatestArtifact === 'function' ? await db.getLatestArtifact(notebookId, 'ppt_outline', 'ppt') : null;
             const meta = latest?.metadata || {};
             const ph = Number(meta.lessonContext?.totalHours) || ((Number(meta.theoryHours) || 0) + (Number(meta.practiceHours) || 0));
             if (ph > 0) { lessonHours = ph; fallbackSource = `latest ppt_outline #${latest?.id}`; }
@@ -958,9 +958,9 @@ function createV2Runtime(deps = {}) {
           // 2026-06-07：解析本节 lessonNumber（批量按节持久化用——避免多节 PPT 互相覆盖）
           let confirmLessonNumber = Number(payload?.lessonContext?.lessonNumber) || 0;
           if (confirmLessonNumber === 0) {
-            const session = typeof db.getSessionContext === 'function' ? db.getSessionContext(notebookId) : null;
+            const session = typeof db.getSessionContext === 'function' ? await db.getSessionContext(notebookId) : null;
             const designId = session?.activeDesignArtifactId;
-            const designArt = designId && typeof db.getArtifactById === 'function' ? db.getArtifactById(designId) : null;
+            const designArt = designId && typeof db.getArtifactById === 'function' ? await db.getArtifactById(designId) : null;
             confirmLessonNumber = Number(designArt?.metadata?.lessonNumber) || 0;
           }
           // ══════════════════════════════════════════════════════════════════
@@ -1037,7 +1037,7 @@ function createV2Runtime(deps = {}) {
           }
           const pptForceAccepted = !quality.valid && userForceAccept;
 
-          const outlineArtifact = upsertStageArtifact(notebookId, {
+          const outlineArtifact = await upsertStageArtifact(notebookId, {
             refKey: 'pptOutlineId',
             // 2026-06-07：按节持久化——传 lessonNumber 后，每节得各自的 ppt_outline，
             //   批量给 N 节生成不再互相覆盖（修"批量 3 个 PPT 零完成痕迹"）。
@@ -1060,7 +1060,7 @@ function createV2Runtime(deps = {}) {
             reviewReasons: quality.reviewReasons,
             userInitiated  // Phase-6 M2.2
           });
-          const pageArtifacts = upsertPptPageImageArtifacts(notebookId, normalized.pptPages, {
+          const pageArtifacts = await upsertPptPageImageArtifacts(notebookId, normalized.pptPages, {
             status: 'confirmed',
             confirmed: true,
             // 2026-08-08 节次透传：确认路径此前不带节次，会把生成时写好的节次抹掉（跨节串图根因之一）
@@ -1068,7 +1068,7 @@ function createV2Runtime(deps = {}) {
             parentArtifactId: outlineArtifact.id,
             sourceArtifactIds: [outlineArtifact.id]
           });
-          db.upsertWorkflowState(notebookId, {
+          await db.upsertWorkflowState(notebookId, {
             currentArtifactRefs: {
               pptOutlineId: outlineArtifact.id
             }
@@ -1083,9 +1083,9 @@ function createV2Runtime(deps = {}) {
           } catch (e) { console.warn('[auto-archive] ppt 触发失败：' + e.message); }
           // v4.3.3 Codex #5：上游 ppt 改 → 下游 lecture/quiz/homework/video/report 全标 dirty
           if (typeof db.markDownstreamDirty === 'function') {
-            try { db.markDownstreamDirty(notebookId, 'ppt', 'ppt-confirmed'); } catch (_) {}
+            try { await db.markDownstreamDirty(notebookId, 'ppt', 'ppt-confirmed'); } catch (_) {}
           }
-          patchCourseProject(notebookId, {
+          await patchCourseProject(notebookId, {
             dirty: false,
             dirtyReason: 'ppt-confirmed',
             dirtyAt: new Date().toISOString()
@@ -1104,7 +1104,7 @@ function createV2Runtime(deps = {}) {
             metadata: { quality, forceAccepted: pptForceAccepted },
             value: {
               success: true,
-              data: attachRuntimeMeta(buildPptStageBundle(notebookId), notebookId, 'ppt', quality),
+              data: await attachRuntimeMeta(await buildPptStageBundle(notebookId), notebookId, 'ppt', quality),
               artifacts: { pptOutline: outlineArtifact, pageImages: pageArtifacts },
               quality,
               forceAccepted: pptForceAccepted,
@@ -1125,7 +1125,7 @@ function createV2Runtime(deps = {}) {
           action: 'generate-candidates',
           summary: '生成 PPT 页候选图'
         }, async () => {
-          const notebook = ensureNotebookWorkspaceState(db.getNotebookById(notebookId));
+          const notebook = await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId));
           if (!notebook) throw new Error('Notebook not found');
           const rawPage = normalizePptPage(payload.page || {}, 0);
           let page = rawPage;
@@ -1163,7 +1163,7 @@ function createV2Runtime(deps = {}) {
               console.log('[image-gen] 本页参考图启用（优先于整门课参考）：' + pageRefPath);
             } else {
               if (pageRefPath) console.warn('[image-gen] 本页参考图路径存在但文件缺失，回落全局参考：' + pageRefPath);
-              const wfState = typeof db.getWorkflowState === 'function' ? db.getWorkflowState(notebookId) : null;
+              const wfState = typeof db.getWorkflowState === 'function' ? await db.getWorkflowState(notebookId) : null;
               const extRefs = Array.isArray(wfState?.pptExternalReferences) ? wfState.pptExternalReferences : [];
               const styleRef = extRefs.find((r) => r && r.purpose === 'imageStyle' && r.confirmed && r.imageFilePath);
               if (styleRef && fsRef.existsSync(styleRef.imageFilePath)) {
@@ -1224,12 +1224,12 @@ function createV2Runtime(deps = {}) {
               const rendered = await imageGeneratorService.renderDiagram({
                 diagram: page.diagram, renderHtmlToPngBuffer, notebookId, taskId, sceneType: 'ppt'
               });
-              const version = imageVersionService.createImageVersion(rendered.taskId, rendered.promptFinal, {
+              const version = await imageVersionService.createImageVersion(rendered.taskId, rendered.promptFinal, {
                 model: rendered.model, sceneType: rendered.sceneType, imagePath: rendered.imagePath,
                 imageUrl: rendered.imageUrl, resourceId: rendered.resourceId, status: 'generated'
               });
               if (rendered.resourceId) {
-                try { db.addResourceTags(rendered.resourceId, [`课程:${courseName}`, `页面:P${page.pageNumber || ''}-${page.title || ''}`, `页型:${page.pageType || ''}`, '阶段:ppt', '用途:内容图(代码渲染)']); } catch {}
+                try { await db.addResourceTags(rendered.resourceId, [`课程:${courseName}`, `页面:P${page.pageNumber || ''}-${page.title || ''}`, `页型:${page.pageType || ''}`, '阶段:ppt', '用途:内容图(代码渲染)']); } catch {}
               }
               successResults.push({ ...rendered, version });
             } catch (error) {
@@ -1254,7 +1254,7 @@ function createV2Runtime(deps = {}) {
                   size: payload.size || '2560x1440',
                   referenceImage   // 2026-08-10 图生图：无参考时为 null，服务层自动忽略
                 });
-                const version = imageVersionService.createImageVersion(generated.taskId, generated.promptFinal, {
+                const version = await imageVersionService.createImageVersion(generated.taskId, generated.promptFinal, {
                   model: generated.model,
                   sceneType: generated.sceneType,
                   imagePath: generated.imagePath,
@@ -1265,7 +1265,7 @@ function createV2Runtime(deps = {}) {
                 // 给生成的图片追加结构化标签
                 if (generated.resourceId) {
                   try {
-                    db.addResourceTags(generated.resourceId, [
+                    await db.addResourceTags(generated.resourceId, [
                       `课程:${courseName}`,
                       `页面:P${page.pageNumber || ''}-${page.title || ''}`,
                       `页型:${page.pageType || ''}`,
@@ -1342,7 +1342,7 @@ function createV2Runtime(deps = {}) {
               else { console.warn(`[v2:ppt抠图] P${page.pageNumber || '?'} 去背景失败(用原图)：${r.error}`); }
             } catch (e) { console.warn('[v2:ppt抠图] 异常(用原图)：', e.message); }
           }
-          const outlineArtifact = resolveArtifactByRefOrLatest(notebookId, 'pptOutlineId', 'ppt_outline', 'ppt');
+          const outlineArtifact = await resolveArtifactByRefOrLatest(notebookId, 'pptOutlineId', 'ppt_outline', 'ppt');
           // 2026-08-08 节次前置解析：existing 查找也要带节次——否则给第2节配图会
           //   按 pageId 找到并**覆盖**第1节的同号图（页 id 每节都从 ppt-page-1 起）
           const imgLessonNumber = Number(payload?.lessonNumber)
@@ -1350,7 +1350,7 @@ function createV2Runtime(deps = {}) {
             || Number(payload?.page?.lessonNumber)
             || Number(outlineArtifact?.metadata?.lessonNumber)
             || 0;
-          const existing = findPptPageImageArtifact(notebookId, page.id, imgLessonNumber);
+          const existing = await findPptPageImageArtifact(notebookId, page.id, imgLessonNumber);
           const imageArtifactPatch = {
             notebookId,
             type: 'ppt_page_image',
@@ -1384,8 +1384,8 @@ function createV2Runtime(deps = {}) {
             sourceArtifactIds: outlineArtifact?.id ? [outlineArtifact.id] : []
           };
           const artifact = existing?.id
-            ? updateTrackedArtifact(existing.id, imageArtifactPatch)
-            : createTrackedArtifact(notebookId, imageArtifactPatch);
+            ? await updateTrackedArtifact(existing.id, imageArtifactPatch)
+            : await createTrackedArtifact(notebookId, imageArtifactPatch);
 
           return {
             output: { pageId: page.id, candidateCount: successResults.length },
@@ -1404,7 +1404,7 @@ function createV2Runtime(deps = {}) {
                   cutoutImagePath: cutoutImagePath || '',
                   imageModel: selected.model || PPT_FIXED_IMAGE_MODEL
                 },
-                versions: imageVersionService.listImageVersions(taskId),
+                versions: await imageVersionService.listImageVersions(taskId),
                 failed,
                 // F14：老师提示词被预审拦截、本次用页型默认场景出的图（提示词原文未动）
                 promptBlockedFallback,
@@ -1423,11 +1423,11 @@ function createV2Runtime(deps = {}) {
     getVideoStageData(notebookId) {
       return respond(async () => {
         const safeNotebookId = Number(notebookId);
-        const bundle = buildVideoStageBundle(safeNotebookId);
+        const bundle = await buildVideoStageBundle(safeNotebookId);
         const quality = validateVideoStage(bundle.videoData, { requirePrompt: false });
         return {
           success: true,
-          data: attachRuntimeMeta(bundle, safeNotebookId, 'video', quality)
+          data: await attachRuntimeMeta(bundle, safeNotebookId, 'video', quality)
         };
       });
     },
@@ -1442,25 +1442,25 @@ function createV2Runtime(deps = {}) {
           action: 'save',
           summary: '保存视频提示词阶段'
         }, async () => {
-          const notebook = ensureNotebookWorkspaceState(db.getNotebookById(notebookId));
+          const notebook = await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId));
           if (!notebook) throw new Error('Notebook not found');
           const normalized = normalizeVideoStagePayload(payload);
           const quality = validateVideoStage(normalized, { requirePrompt: false });
-          const promptArtifact = upsertStageArtifact(notebookId, {
+          const promptArtifact = await upsertStageArtifact(notebookId, {
             refKey: 'videoPromptId',
             type: 'video_prompt',
             stage: 'video',
             title: `${notebook.name || '课程'}-视频提示词`,
             content: normalized,
             format: 'json',
-            status: quality.reviewNeeded ? 'review_needed' : (db.getLatestArtifact(notebookId, 'video_prompt', 'video') ? 'edited' : 'generated'),
+            status: quality.reviewNeeded ? 'review_needed' : (await db.getLatestArtifact(notebookId, 'video_prompt', 'video') ? 'edited' : 'generated'),
             confirmed: false,
             previewText: normalized.promptText.slice(0, 120),
             quality,
             reviewReasons: quality.reviewReasons,
             userInitiated  // Phase-6 M2.2
           });
-          patchCourseProject(notebookId, {
+          await patchCourseProject(notebookId, {
             dirty: true,
             dirtyReason: 'v2-video-saved',
             dirtyAt: new Date().toISOString()
@@ -1473,7 +1473,7 @@ function createV2Runtime(deps = {}) {
             metadata: { quality },
             value: {
               success: true,
-              data: attachRuntimeMeta(buildVideoStageBundle(notebookId), notebookId, 'video', quality),
+              data: await attachRuntimeMeta(await buildVideoStageBundle(notebookId), notebookId, 'video', quality),
               artifacts: { videoPrompt: promptArtifact },
               quality
             }
@@ -1486,7 +1486,7 @@ function createV2Runtime(deps = {}) {
     getStageOperations(payload = {}) {
       return respond(async () => ({
         success: true,
-        data: taskRuntime.listStageOperations({
+        data: await taskRuntime.listStageOperations({
           notebookId: Number(payload.notebookId),
           stage: String(payload.stage || '').trim(),
           limit: Number(payload.limit) || 50

@@ -29,27 +29,27 @@ function lessonNumberOf(a) {
   const m = a.metadata || {};
   return Number(m.lessonNumber) || Number(m.lessonContext && m.lessonContext.lessonNumber) || Number(a.content && a.content.lessonMeta && a.content.lessonMeta.lessonNumber) || 0;
 }
-function latestConfirmedSchedule(db, notebookId) {
-  return db.listArtifacts({ notebookId }).filter((a) => a.type === 'schedule_table' && a.stage === 'schedule' && isConfirmed(a))
+async function latestConfirmedSchedule(db, notebookId) {
+  return (await db.listArtifacts({ notebookId })).filter((a) => a.type === 'schedule_table' && a.stage === 'schedule' && isConfirmed(a))
     .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0] || null;
 }
-function scheduleRows(db, notebookId) {
-  const sch = latestConfirmedSchedule(db, notebookId);
+async function scheduleRows(db, notebookId) {
+  const sch = await latestConfirmedSchedule(db, notebookId);
   const rows = sch && sch.content && Array.isArray(sch.content.schedule) ? sch.content.schedule : [];
   return rows.filter((r) => Number(r.session) > 0);
 }
-function confirmedByLesson(db, notebookId, stage) {
+async function confirmedByLesson(db, notebookId, stage) {
   const type = STAGE_PRIMARY_TYPE[stage];
   const map = new Map();
-  db.listArtifacts({ notebookId }).filter((a) => a.type === type && a.stage === stage && isConfirmed(a)).forEach((a) => {
+  (await db.listArtifacts({ notebookId })).filter((a) => a.type === type && a.stage === stage && isConfirmed(a)).forEach((a) => {
     const ln = lessonNumberOf(a);
     if (ln > 0 && (!map.has(ln) || Number(a.id) > Number(map.get(ln).id))) map.set(ln, a);
   });
   return map;
 }
-function hasUnreviewedAutoPath(db, notebookId) {
+async function hasUnreviewedAutoPath(db, notebookId) {
   const stages = new Set();
-  db.listArtifacts({ notebookId }).forEach((a) => {
+  (await db.listArtifacts({ notebookId })).forEach((a) => {
     const ap = a.metadata && a.metadata.autoPath;
     if (isLive(a) && ap && ap.reviewed !== true) stages.add(a.stage);
   });
@@ -89,27 +89,30 @@ function ensurePagePrompts(pages, courseName) {
   });
 }
 
-function buildPlan(db, notebookId, target) {
-  const notebook = db.getNotebookById(notebookId);
+async function buildPlan(db, notebookId, target) {
+  const notebook = await db.getNotebookById(notebookId);
   if (!notebook) throw new Error('Notebook not found');
   if (!ALLOWED_TARGETS.includes(target)) throw new Error(`目标环节不支持：${target}（可选：${ALLOWED_TARGETS.join('/')}）`);
   const path = upstreamStages(target);
-  const rows = scheduleRows(db, notebookId);
+  const rows = await scheduleRows(db, notebookId);
   const scheduleDone = rows.length > 0;
   const lessons = rows.map((r) => Number(r.session));
   let calls = 0; let minutes = 0;
-  const steps = path.map((stage) => {
+  const steps = [];
+  for (const stage of path) {
     if (stage === 'schedule') {
       if (!scheduleDone) { calls += EST.schedule.calls; minutes += EST.schedule.minutes; }
-      return { stage, title: STAGE_TITLE[stage] || stage, status: scheduleDone ? 'done' : 'todo', have: scheduleDone ? 1 : 0, need: 1 };
+      steps.push({ stage, title: STAGE_TITLE[stage] || stage, status: scheduleDone ? 'done' : 'todo', have: scheduleDone ? 1 : 0, need: 1 });
+      continue;
     }
-    const have = scheduleDone ? lessons.filter((ln) => confirmedByLesson(db, notebookId, stage).has(ln)).length : 0;
+    const confirmedSet = scheduleDone ? await confirmedByLesson(db, notebookId, stage) : null;
+    const have = scheduleDone ? lessons.filter((ln) => confirmedSet.has(ln)).length : 0;
     const need = scheduleDone ? lessons.length : null;
     const missing = need === null ? null : Math.max(0, need - have);
     const est = EST[stage] || { calls: 1, minutes: 1 };
     if (missing === null) { /* 进度表未定，节数未知：按未知记 */ } else { calls += est.calls * missing; minutes += est.minutes * missing; }
-    return { stage, title: STAGE_TITLE[stage] || stage, status: need !== null && have >= need ? 'done' : (have > 0 ? 'partial' : 'todo'), have, need };
-  });
+    steps.push({ stage, title: STAGE_TITLE[stage] || stage, status: need !== null && have >= need ? 'done' : (have > 0 ? 'partial' : 'todo'), have, need });
+  }
   const blockers = [];
   if (!scheduleDone && path.includes('schedule')) {
     if (!(Number(notebook.hoursPerSession) > 0)) blockers.push('缺「每次课学时」——右上角「课程信息 → 编辑上下文」填一下（例如 2）');
@@ -131,24 +134,24 @@ function snapshot(job) {
 async function runJob(job, deps) {
   const { db, emitBackendEvent, syncWorkflowStageAvailability } = deps;
   const { notebookId, target } = job;
-  const nb = db.getNotebookById(notebookId);
+  const nb = await db.getNotebookById(notebookId);
   const courseName = (nb && nb.name) || '课程';
   const say = (stage, msg, extra = {}) => {
     job.current = msg;
     try { emitBackendEvent && emitBackendEvent({ notebookId, scope: 'autopath', type: 'autopath.progress', stage, payload: { msg, jobId: job.id, ...extra } }); } catch (_) { /* best-effort */ }
   };
   const step = (o) => { job.steps.push({ at: new Date().toISOString(), ...o }); };
-  const tag = (artifactId) => {
+  const tag = async (artifactId) => {
     try {
-      const a = db.getArtifactById(Number(artifactId));
+      const a = await db.getArtifactById(Number(artifactId));
       if (!a) return;
-      db.updateArtifact(Number(artifactId), { metadata: { ...(a.metadata || {}), autoPath: { target, jobId: job.id, at: new Date().toISOString(), reviewed: false } } });
+      await db.updateArtifact(Number(artifactId), { metadata: { ...(a.metadata || {}), autoPath: { target, jobId: job.id, at: new Date().toISOString(), reviewed: false } } });
     } catch (e) { job.notes.push(`产物 #${artifactId} 打自动铺路标记失败：${e.message}`); }
   };
   const cancelled = () => { if (job.cancel) { job.status = 'cancelled'; say('', '已取消'); return true; } return false; };
 
   try {
-    const plan = buildPlan(db, notebookId, target);
+    const plan = await buildPlan(db, notebookId, target);
     if (plan.blockers.length) throw new Error(plan.blockers.join('；'));
     for (const st of plan.path) {
       if (cancelled()) return;
@@ -165,15 +168,15 @@ async function runJob(job, deps) {
         const artifactId = Number(r.data && r.data.artifactId);
         const c = await invokeHandler('v2:confirmSchedule', { notebookId, artifactId });
         if (!c || !c.success) throw new Error(`进度表确认失败：${(c && c.error) || '未知'}`);
-        tag(artifactId);
+        await tag(artifactId);
         step({ stage, ok: true, artifactId, msg: '进度表已生成并确认（AI 草稿·未复核）' });
         continue;
       }
-      const rows = scheduleRows(db, notebookId);
+      const rows = await scheduleRows(db, notebookId);
       if (!rows.length) throw new Error('没有已确认的进度表，无法按节铺路');
       // ── ② 教学设计（按节）──
       if (stage === 'design') {
-        const have = confirmedByLesson(db, notebookId, 'design');
+        const have = await confirmedByLesson(db, notebookId, 'design');
         const made = [];
         for (const row of rows) {
           if (cancelled()) return;
@@ -198,7 +201,7 @@ async function runJob(job, deps) {
             if (it && it.status !== 'ok') { step({ stage, lessonNumber: m.ln, ok: false, error: `复核未过（${it.status}），留给老师` }); job.notes.push(`第 ${m.ln} 节教学设计复核未过，没有自动确认——请到教学设计环节看一眼`); continue; }
             const c = await invokeHandler('v2:confirmDesign', { notebookId, artifactId: m.artifactId });
             if (!c || !c.success) { step({ stage, lessonNumber: m.ln, ok: false, error: `确认失败：${(c && c.error) || '未知'}` }); continue; }
-            tag(m.artifactId);
+            await tag(m.artifactId);
             step({ stage, lessonNumber: m.ln, ok: true, artifactId: m.artifactId });
           }
         }
@@ -206,10 +209,10 @@ async function runJob(job, deps) {
       }
       // ── ③ 课件（按节，需已确认设计）──
       if (stage === 'ppt') {
-        const designs = confirmedByLesson(db, notebookId, 'design');
-        const have = confirmedByLesson(db, notebookId, 'ppt');
+        const designs = await confirmedByLesson(db, notebookId, 'design');
+        const have = await confirmedByLesson(db, notebookId, 'ppt');
         if (!designs.size) throw new Error('没有任何已确认的教学设计，课件铺不了');
-        const wf = db.getWorkflowState(notebookId) || {};
+        const wf = await db.getWorkflowState(notebookId) || {};
         const templateKey = wf.pptTemplateKey || 'magazine_editorial';
         for (const [ln, d] of Array.from(designs.entries()).sort((a, b) => a[0] - b[0])) {
           if (cancelled()) return;
@@ -229,8 +232,8 @@ async function runJob(job, deps) {
               lessonContext: { lessonNumber: ln, topic: lm.topic, totalHours: (lm.theoryHours + lm.practiceHours) || undefined },
             });
             if (!c || !c.success) throw new Error((c && c.error) || '确认失败');
-            const after = confirmedByLesson(db, notebookId, 'ppt').get(ln);
-            if (after) tag(after.id);
+            const after = (await confirmedByLesson(db, notebookId, 'ppt')).get(ln);
+            if (after) await tag(after.id);
             step({ stage, lessonNumber: ln, ok: true, artifactId: after ? after.id : null });
           } catch (e) { step({ stage, lessonNumber: ln, ok: false, error: e.message }); job.notes.push(`第 ${ln} 节课件：${e.message}`); }
         }
@@ -238,9 +241,9 @@ async function runJob(job, deps) {
       }
       // ── ④ 讲稿（按节，需已确认课件 + 设计）──
       if (stage === 'lecture') {
-        const designs = confirmedByLesson(db, notebookId, 'design');
-        const ppts = confirmedByLesson(db, notebookId, 'ppt');
-        const have = confirmedByLesson(db, notebookId, 'lecture');
+        const designs = await confirmedByLesson(db, notebookId, 'design');
+        const ppts = await confirmedByLesson(db, notebookId, 'ppt');
+        const have = await confirmedByLesson(db, notebookId, 'lecture');
         if (!ppts.size) throw new Error('没有任何已确认的课件，讲稿铺不了');
         for (const ln of Array.from(ppts.keys()).sort((a, b) => a - b)) {
           if (cancelled()) return;
@@ -269,7 +272,7 @@ async function runJob(job, deps) {
             if (qmSkip) job.notes.push(`第 ${ln} 节讲稿未经 AI 审核（${(f.data.qualityMeta.reviewSkipReason) || '原因未记录'}），已按"AI 草稿·未复核"记录，请重点看`);
             const cf = await invokeHandler('v2:lessonConfirm', { notebookId, lessonId, acknowledgeSkippedReview: true });
             if (!cf || !cf.success) throw new Error((cf && cf.error) || '确认失败');
-            tag(lessonId);
+            await tag(lessonId);
             step({ stage, lessonNumber: ln, ok: true, artifactId: lessonId });
           } catch (e) { step({ stage, lessonNumber: ln, ok: false, error: e.message }); job.notes.push(`第 ${ln} 节讲稿：${e.message}`); }
         }
@@ -278,7 +281,7 @@ async function runJob(job, deps) {
       step({ stage, ok: false, error: '自动铺路暂不支持该环节' });
       job.notes.push(`${STAGE_TITLE[stage] || stage}：自动铺路暂不支持，需老师手动完成`);
     }
-    try { if (typeof syncWorkflowStageAvailability === 'function') syncWorkflowStageAvailability(notebookId, { preferredStage: target }); } catch (e) { job.notes.push('解锁重算失败：' + e.message); }
+    try { if (typeof syncWorkflowStageAvailability === 'function') await syncWorkflowStageAvailability(notebookId, { preferredStage: target }); } catch (e) { job.notes.push('解锁重算失败：' + e.message); }
     job.status = job.notes.length ? 'done_with_notes' : 'done';
     say(target, job.status === 'done' ? `铺路完成，可以从「${STAGE_TITLE[target]}」开始了` : `铺路完成，但有 ${job.notes.length} 条需要你看`);
   } catch (e) {
@@ -298,7 +301,7 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
-      return { success: true, data: buildPlan(db, notebookId, String(payload.target || '')) };
+      return { success: true, data: await buildPlan(db, notebookId, String(payload.target || '')) };
     } catch (e) { return { success: false, error: e.message }; }
   });
 
@@ -311,7 +314,7 @@ function register(ipcMain, getDeps) {
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
       const existing = JOBS.get(notebookId);
       if (existing && existing.status === 'running') return { success: false, error: '这门课已有一个自动铺路任务在跑，等它结束或先取消' };
-      const plan = buildPlan(deps.db, notebookId, target);
+      const plan = await buildPlan(deps.db, notebookId, target);
       if (plan.blockers.length) return { success: false, error: plan.blockers.join('；') };
       const job = { id: `ap-${notebookId}-${Date.now()}`, notebookId, target, status: 'running', current: '准备中…', steps: [], notes: [], error: null, cancel: false, startedAt: new Date().toISOString() };
       JOBS.set(notebookId, job);

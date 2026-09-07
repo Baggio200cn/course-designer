@@ -193,14 +193,15 @@ function applyOps(pages, ops, { stamp = Date.now() } = {}) {
  * 页图位移：byLnPage 以 (节次:页号) 为主键，插页后旧页号后移，图也得跟着改号，否则新页顶着旧页的图。
  * 从大到小改，避免撞号。
  */
-function shiftPageImages(db, notebookId, lessonNumber, shifts) {
+async function shiftPageImages(db, notebookId, lessonNumber, shifts) {
   if (!shifts.length || !db || typeof db.listArtifacts !== 'function') return 0;
-  const imgs = (db.listArtifacts({ notebookId, type: 'ppt_page_image', stage: 'ppt' }) || []).filter((a) => a && a.status !== 'deleted' && Number(a.content?.lessonNumber) === Number(lessonNumber));
+  const imgs = (await db.listArtifacts({ notebookId, type: 'ppt_page_image', stage: 'ppt' }) || []).filter((a) => a && a.status !== 'deleted' && Number(a.content?.lessonNumber) === Number(lessonNumber));
   const map = new Map(shifts.map((s) => [s.from, s.to]));
   let n = 0;
-  imgs.map((a) => ({ a, pn: Number(a.content?.pageNumber) || 0 })).filter((x) => map.has(x.pn)).sort((x, y) => y.pn - x.pn).forEach(({ a, pn }) => {
-    try { db.updateArtifact(a.id, { content: { ...(a.content || {}), pageNumber: map.get(pn), _shiftedFrom: pn } }); n += 1; } catch (e) { console.warn(`[ppt-coverage-fix] 页图改号失败 #${a.id}：${e.message}`); }
-  });
+  const ordered = imgs.map((a) => ({ a, pn: Number(a.content?.pageNumber) || 0 })).filter((x) => map.has(x.pn)).sort((x, y) => y.pn - x.pn);
+  for (const { a, pn } of ordered) {
+    try { await db.updateArtifact(a.id, { content: { ...(a.content || {}), pageNumber: map.get(pn), _shiftedFrom: pn } }); n += 1; } catch (e) { console.warn(`[ppt-coverage-fix] 页图改号失败 #${a.id}：${e.message}`); }
+  }
   return n;
 }
 

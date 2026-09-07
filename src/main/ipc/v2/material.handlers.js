@@ -19,13 +19,13 @@ const TYPE = 'course_context';
 const STAGE = 'material';
 
 function register(ipcMain, getDeps) {
-  const pickNotebook = (db, ensureState, notebookId) => {
-    const nb = ensureState ? ensureState(db.getNotebookById(notebookId)) : db.getNotebookById(notebookId);
+  const pickNotebook = async (db, ensureState, notebookId) => {
+    const nb = ensureState ? ensureState(await db.getNotebookById(notebookId)) : await db.getNotebookById(notebookId);
     return nb;
   };
 
-  const latestArtifact = (db, notebookId) => {
-    const list = db.getArtifactsByNotebook(notebookId);
+  const latestArtifact = async (db, notebookId) => {
+    const list = await db.getArtifactsByNotebook(notebookId);
     return list
       .filter((a) => a.type === TYPE)
       .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0] || null;
@@ -38,11 +38,11 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
-      const nb = pickNotebook(db, ensureNotebookWorkspaceState, notebookId);
+      const nb = await pickNotebook(db, ensureNotebookWorkspaceState, notebookId);
       if (!nb) return { success: false, error: 'Notebook not found' };
 
       const materials = Array.isArray(payload.materials) ? payload.materials : [];
-      db.updateNotebook(notebookId, { courseMaterials: materials });
+      await db.updateNotebook(notebookId, { courseMaterials: materials });
       // 2026-08-27 老师反馈「完成此阶段，课程资料显示还是空」：素材此前只进 DB，
       //   磁盘 00-课程资料 从无副本 → 课程库按磁盘实况显示永远是空。
       //   现每次保存把素材文本镜像成「素材-xx.md」；只增删本前缀的文件，
@@ -51,7 +51,7 @@ function register(ipcMain, getDeps) {
         const ws = require('../../services/workspace-dir.service');
         const fs = require('fs');
         const path = require('path');
-        const dir = ws.ensureStageDir({ db, courseName: nb.name, stage: 'material' });
+        const dir = await ws.ensureStageDir({ db, courseName: nb.name, stage: 'material' });
         const keep = new Set();
         for (const m of materials) {
           const text = String((m && m.text) || '').trim();
@@ -149,7 +149,7 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
-      const nb = pickNotebook(db, ensureNotebookWorkspaceState, notebookId);
+      const nb = await pickNotebook(db, ensureNotebookWorkspaceState, notebookId);
       if (!nb) return { success: false, error: 'Notebook not found' };
 
       const materials = Array.isArray(payload.materials) && payload.materials.length
@@ -169,7 +169,7 @@ function register(ipcMain, getDeps) {
       });
       if (!result.success) return result;
 
-      const artifact = db.createArtifact({
+      const artifact = await db.createArtifact({
         notebookId,
         type: TYPE,
         stage: STAGE,
@@ -211,7 +211,7 @@ function register(ipcMain, getDeps) {
       if (!payload.context || typeof payload.context !== 'object') return { success: false, error: 'context 无效' };
 
       // 老师改过 → 回到草稿态（与其余阶段一致：保存 = 撤销确认）
-      const artifact = db.updateArtifact(artifactId, {
+      const artifact = await db.updateArtifact(artifactId, {
         content: payload.context,
         confirmed: false,
         status: 'draft',
@@ -232,14 +232,14 @@ function register(ipcMain, getDeps) {
       const notebookId = Number(payload.notebookId);
       if (!Number.isFinite(artifactId) || artifactId <= 0) return { success: false, error: 'artifactId 无效' };
 
-      const artifact = db.updateArtifact(artifactId, { confirmed: true, status: 'confirmed' });
+      const artifact = await db.updateArtifact(artifactId, { confirmed: true, status: 'confirmed' });
 
       // 上游 material 改 → 下游整链标 dirty（与其余阶段同款，v4.3.3 Codex #5 机制）
       if (typeof db.markDownstreamDirty === 'function') {
-        try { db.markDownstreamDirty(notebookId, STAGE, 'course-context-confirmed'); } catch (_) { /* 非致命 */ }
+        try { await db.markDownstreamDirty(notebookId, STAGE, 'course-context-confirmed'); } catch (_) { /* 非致命 */ }
       }
       if (typeof syncWorkflowStageAvailability === 'function' && Number.isFinite(notebookId)) {
-        try { syncWorkflowStageAvailability(notebookId, {}); } catch (_) { /* 非致命 */ }
+        try { await syncWorkflowStageAvailability(notebookId, {}); } catch (_) { /* 非致命 */ }
       }
       return { success: true, data: { artifact } };
     } catch (error) {
@@ -255,10 +255,10 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
-      const nb = pickNotebook(db, ensureNotebookWorkspaceState, notebookId);
+      const nb = await pickNotebook(db, ensureNotebookWorkspaceState, notebookId);
       if (!nb) return { success: false, error: 'Notebook not found' };
 
-      const artifact = latestArtifact(db, notebookId);
+      const artifact = await latestArtifact(db, notebookId);
       return {
         success: true,
         data: {
@@ -293,10 +293,10 @@ function register(ipcMain, getDeps) {
       const notebookId = Number(payload.notebookId);
       const lessonNumber = Number(payload.lessonNumber) || 0;
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
-      const nb = db.getNotebookById(notebookId);
+      const nb = await db.getNotebookById(notebookId);
       if (!nb) return { success: false, error: 'Notebook not found' };
 
-      const items = db.getArtifactsByNotebook(notebookId);
+      const items = await db.getArtifactsByNotebook(notebookId);
       const { pickLatestArtifactByLesson } = require('../../v2/artifact-lesson');
       const designArt = lessonNumber
         ? pickLatestArtifactByLesson(items, 'design_doc', 'design', lessonNumber)
@@ -379,7 +379,7 @@ function register(ipcMain, getDeps) {
       const url = String(payload.url || '').trim();
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
       if (!/^https?:\/\//i.test(url)) return { success: false, error: '请粘贴 http(s) 链接' };
-      const nb = db.getNotebookById(notebookId);
+      const nb = await db.getNotebookById(notebookId);
       if (!nb) return { success: false, error: 'Notebook not found' };
 
       // H13：URL 抓取必须走 web-extractor.service.js，不允许内嵌 fetch / BrowserWindow
@@ -403,7 +403,7 @@ function register(ipcMain, getDeps) {
         chars: text.length,
         text,
       });
-      db.updateNotebook(notebookId, { courseMaterials: list });
+      await db.updateNotebook(notebookId, { courseMaterials: list });
       return { success: true, data: { count: list.length, chars: text.length, title: (res && res.title) || '' } };
     } catch (e) {
       console.error('[v2:adoptWebMaterial]', e);
@@ -447,7 +447,7 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
-      const nb = db.getNotebookById(notebookId);
+      const nb = await db.getNotebookById(notebookId);
       if (!nb) return { success: false, error: 'Notebook not found' };
       const lib = require('../../services/material-library.service');
       const report = lib.auditLibrary(Array.isArray(nb.courseMaterials) ? nb.courseMaterials : []);
@@ -469,7 +469,7 @@ function register(ipcMain, getDeps) {
     try {
       const sp = require('../../services/school-preset.service');
       const u = require('../../services/unit-system.service');
-      return { success: true, data: { presets: sp.list(db), contentPresets: u.CONTENT_PRESETS, contentLevels: u.CONTENT_LEVELS } };
+      return { success: true, data: { presets: await sp.list(db), contentPresets: u.CONTENT_PRESETS, contentLevels: u.CONTENT_LEVELS } };
     } catch (e) { return { success: false, error: e.message }; }
   });
 
@@ -477,7 +477,7 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       const sp = require('../../services/school-preset.service');
-      const r = payload.id ? sp.update(db, payload.id, payload) : sp.create(db, payload);
+      const r = payload.id ? await sp.update(db, payload.id, payload) : await sp.create(db, payload);
       if (!r.ok) return { success: false, error: r.errors.join('；') };
       return { success: true, data: { preset: r.preset } };
     } catch (e) { return { success: false, error: e.message }; }
@@ -487,7 +487,7 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       const sp = require('../../services/school-preset.service');
-      const r = sp.remove(db, payload.id);
+      const r = await sp.remove(db, payload.id);
       if (!r.ok) return { success: false, error: r.errors.join('；') };
       return { success: true };
     } catch (e) { return { success: false, error: e.message }; }
@@ -498,7 +498,7 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       const sp = require('../../services/school-preset.service');
-      const r = sp.apply(db, payload.id, { totalHours: Number(payload.totalHours) || 0 });
+      const r = await sp.apply(db, payload.id, { totalHours: Number(payload.totalHours) || 0 });
       if (!r.ok) return { success: false, error: r.errors.join('；') };
       return { success: true, data: { fields: r.fields, consistency: r.consistency } };
     } catch (e) { return { success: false, error: e.message }; }
@@ -514,7 +514,7 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
-      const nb = db.getNotebookById(notebookId);
+      const nb = await db.getNotebookById(notebookId);
       if (!nb) return { success: false, error: 'Notebook not found' };
       const mats = Array.isArray(nb.courseMaterials) ? nb.courseMaterials : [];
       const refText = mats.map((m) => String(m.text || '')).filter(Boolean).join(String.fromCharCode(10, 10));
@@ -540,7 +540,7 @@ function register(ipcMain, getDeps) {
       if (!skeleton || !Array.isArray(skeleton.phases) || !skeleton.phases.length) {
         return { success: false, error: '骨架为空，无法确认' };
       }
-      const nb = db.getNotebookById(notebookId);
+      const nb = await db.getNotebookById(notebookId);
       if (!nb) return { success: false, error: 'Notebook not found' };
       // 确认图落到课程工作目录，老师可直接拿去贴报告
       const sk = require('../../services/course-skeleton.service');
@@ -549,7 +549,7 @@ function register(ipcMain, getDeps) {
       let pngPath = '';
       try {
         const ws = require('../../services/workspace-dir.service');
-        const dir = ws.ensureStageDir({ db, courseName: nb.name, stage: 'material' });
+        const dir = await ws.ensureStageDir({ db, courseName: nb.name, stage: 'material' });
         svgPath = require('path').join(dir, '课程骨架确认图.svg');
         require('fs').writeFileSync(svgPath, svg, 'utf8');
         // 2026-08-08 老师反馈「骨架图不能预览」：Windows 双击 .svg 打不开。
@@ -561,7 +561,7 @@ function register(ipcMain, getDeps) {
           require('fs').writeFileSync(pngPath, png);
         } catch (e) { console.warn('[confirmCourseSkeleton] PNG 渲染失败（SVG 已存）：' + e.message); }
       } catch (e) { console.warn('[confirmCourseSkeleton] 确认图落盘失败（不阻断确认）：' + e.message); }
-      const artifact = db.createArtifact({
+      const artifact = await db.createArtifact({
         notebookId,
         type: 'course_skeleton',
         stage: 'material',

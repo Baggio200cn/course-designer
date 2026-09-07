@@ -15,6 +15,8 @@
  *   9. api-bridge.js 可被 new Function 编译（作用域不与 preload 冲突）
  * 不跑 AI（不花钱）；AI 路径由手工冒烟 + usage.jsonl 证据覆盖。
  */
+// 批 1（2026-09-07）：账本目标后端是 Postgres——没显式指定时用进程内 pglite 起服务，让门禁验的是新数据层
+if (!process.env.YUKE_PG_URL) process.env.YUKE_PG_URL = 'pglite://memory';
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -66,6 +68,7 @@ async function main() {
     ok(health && health.ok, `healthz ok（${health ? health.handlers : '-'} handlers）`);
     ok(health && health.handlers > 200, 'handler 数 > 200（224 个 IPC 全部收进 map）');
     ok(health && /^[0-9a-f]{7,12}$/.test(String(health.commit || '')) && typeof health.startedAt === 'string', `healthz 带 commit（线上 SHA 证据，Codex P0-1；实际 ${health && health.commit}）与 startedAt`);
+    ok(health && health.db === (process.env.YUKE_PG_URL ? 'pg' : 'json'), `healthz 带账本后端标识（批 1；期望 ${process.env.YUKE_PG_URL ? 'pg' : 'json'}，实际 ${health && health.db}）`);
 
     // 邀请码：直接写 invites.json（格式 { code: { name, quotaCNY, createdAt, disabled } }，与 server 同一数据根）
     const invPath = path.join(DATA, 'invites.json');

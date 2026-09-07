@@ -136,11 +136,11 @@ function register(ipcMain, getDeps) {
       variant: 'notebook-word'
     }, async () => {
       if (!db) throw new Error('Database not initialized');
-      const notebook = db.getNotebookById(notebookId);
+      const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
-      const modules = db.getModulesByNotebook(notebookId);
-      const schedule = db.getTeachingSchedule(notebookId);
-      const framework = db.getCurrentFramework(notebookId);
+      const modules = await db.getModulesByNotebook(notebookId);
+      const schedule = await db.getTeachingSchedule(notebookId);
+      const framework = await db.getCurrentFramework(notebookId);
       const picked = await dialog.showSaveDialog(getWin(), {
         title: '导出教学设计 Word',
         defaultPath: `${notebook.name || '课程教学设计'}.docx`,
@@ -148,7 +148,7 @@ function register(ipcMain, getDeps) {
       });
       if (picked.canceled || !picked.filePath) return { cancelled: true };
       const filePath = await exportNotebookWord({ notebook, modules, schedule, framework, outputPath: ensureExt(picked.filePath, 'docx') });
-      const artifact = createTrackedArtifact(Number(notebookId), {
+      const artifact = await createTrackedArtifact(Number(notebookId), {
         type: 'framework_export_word',
         stage: 'framework',
         title: `${notebook.name || '课程'}-教学设计Word导出`,
@@ -159,8 +159,8 @@ function register(ipcMain, getDeps) {
         storagePath: filePath,
         previewText: path.basename(filePath),
         sourceArtifactIds: [
-          resolveArtifactByRefOrLatest(Number(notebookId), 'frameworkJsonId', 'framework_json', 'framework')?.id,
-          resolveArtifactByRefOrLatest(Number(notebookId), 'frameworkPreviewId', 'framework_preview_md', 'framework')?.id
+          (await resolveArtifactByRefOrLatest(Number(notebookId), 'frameworkJsonId', 'framework_json', 'framework'))?.id,
+          (await resolveArtifactByRefOrLatest(Number(notebookId), 'frameworkPreviewId', 'framework_preview_md', 'framework'))?.id
         ].filter(Boolean),
         sourceRefs: [{ kind: 'file', ref: filePath, label: 'notebook-word-export' }]
       });
@@ -179,7 +179,7 @@ function register(ipcMain, getDeps) {
       variant: 'discussion-word'
     }, async () => {
       if (!db) throw new Error('Database not initialized');
-      const notebook = db.getNotebookById(notebookId);
+      const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
       const picked = await dialog.showSaveDialog(getWin(), {
         title: '导出讨论稿 Word',
@@ -193,7 +193,7 @@ function register(ipcMain, getDeps) {
         comments: Array.isArray(payload.comments) ? payload.comments : [],
         outputPath: ensureExt(picked.filePath, 'docx')
       });
-      const artifact = createTrackedArtifact(notebookId, {
+      const artifact = await createTrackedArtifact(notebookId, {
         type: 'discussion_export_word',
         stage: 'framework',
         title: `${notebook.name || '课程'}-讨论稿Word导出`,
@@ -214,7 +214,7 @@ function register(ipcMain, getDeps) {
     const { db, exportRuntime, createTrackedArtifact, buildLecturePublicationBundle } = getDeps();
     const notebookId = Number(payload.notebookId);
     if (!db) return { success: false, error: 'Database not initialized' };
-    const publication = buildLecturePublicationBundle(notebookId, payload);
+    const publication = await buildLecturePublicationBundle(notebookId, payload);
     return exportRuntime.run({
       notebookId,
       stage: 'lecture',
@@ -238,7 +238,7 @@ function register(ipcMain, getDeps) {
         mergeReport: publication.mergeReport,
         outputPath: ensureExt(picked.filePath, 'docx')
       });
-      const artifact = createTrackedArtifact(notebookId, {
+      const artifact = await createTrackedArtifact(notebookId, {
         type: 'lecture_export_word',
         stage: 'lecture',
         title: `${notebook.name || '课程'}-讲稿Word导出`,
@@ -272,7 +272,7 @@ function register(ipcMain, getDeps) {
     const { db, exportRuntime, createTrackedArtifact, buildPptPublicationBundle } = getDeps();
     const notebookId = Number(payload.notebookId);
     if (!db) return { success: false, error: 'Database not initialized' };
-    const publication = buildPptPublicationBundle(notebookId, payload);
+    const publication = await buildPptPublicationBundle(notebookId, payload);
     // 2026-08-08 按节导出（老师实测：导出成 163 页全课程合集，误以为配图全丢）。
     //   renderer 传 exportLessonNumber（当前按节视图的节次）→ 只导这一节；
     //   页面来源优先 payload.pptPages（带 _lessonNumber 标签的前端现势数据）。
@@ -350,7 +350,7 @@ function register(ipcMain, getDeps) {
         mainAccentColor: publication.mainAccentColor,
         outputPath: ensureExt(picked.filePath, 'pptx')
       });
-      const artifact = createTrackedArtifact(notebookId, {
+      const artifact = await createTrackedArtifact(notebookId, {
         type: 'ppt_export_file',
         stage: 'ppt',
         title: `${notebook.name || '课程'}-PPT导出`,
@@ -391,7 +391,7 @@ function register(ipcMain, getDeps) {
       variant: 'quiz-export'
     }, async () => {
       if (!db) throw new Error('Database not initialized');
-      const notebook = db.getNotebookById(notebookId);
+      const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
       const coursePipeline = notebook.courseProject?.sceneBundle || notebook.coursePipeline || {};
       const ext = format === 'json' ? 'json' : (format === 'html' ? 'html' : 'md');
@@ -402,7 +402,7 @@ function register(ipcMain, getDeps) {
       });
       if (picked.canceled || !picked.filePath) return { cancelled: true };
       const filePath = exportQuiz({ notebook, coursePipeline, outputPath: picked.filePath, format });
-      const artifact = createTrackedArtifact(notebookId, {
+      const artifact = await createTrackedArtifact(notebookId, {
         type: 'quiz_export_file',
         stage: 'framework',
         title: `${notebook.name || '课程'}-课堂测验导出`,
@@ -432,7 +432,7 @@ function register(ipcMain, getDeps) {
       variant: 'interactive-html'
     }, async () => {
       if (!db) throw new Error('Database not initialized');
-      const notebook = db.getNotebookById(notebookId);
+      const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
       const coursePipeline = notebook.courseProject?.sceneBundle || notebook.coursePipeline || {};
       const picked = await dialog.showSaveDialog(getWin(), {
@@ -442,7 +442,7 @@ function register(ipcMain, getDeps) {
       });
       if (picked.canceled || !picked.filePath) return { cancelled: true };
       const filePath = exportInteractiveHtml({ notebook, coursePipeline, outputPath: picked.filePath });
-      const artifact = createTrackedArtifact(notebookId, {
+      const artifact = await createTrackedArtifact(notebookId, {
         type: 'interactive_export_file',
         stage: 'framework',
         title: `${notebook.name || '课程'}-互动内容包导出`,
@@ -472,7 +472,7 @@ function register(ipcMain, getDeps) {
       variant: 'pbl-pack'
     }, async () => {
       if (!db) throw new Error('Database not initialized');
-      const notebook = db.getNotebookById(notebookId);
+      const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
       const coursePipeline = notebook.courseProject?.sceneBundle || notebook.coursePipeline || {};
       const picked = await dialog.showSaveDialog(getWin(), {
@@ -482,7 +482,7 @@ function register(ipcMain, getDeps) {
       });
       if (picked.canceled || !picked.filePath) return { cancelled: true };
       const filePath = exportPblPack({ notebook, coursePipeline, outputPath: picked.filePath });
-      const artifact = createTrackedArtifact(notebookId, {
+      const artifact = await createTrackedArtifact(notebookId, {
         type: 'pbl_export_file',
         stage: 'framework',
         title: `${notebook.name || '课程'}-PBL任务包导出`,
@@ -508,7 +508,7 @@ function register(ipcMain, getDeps) {
     const format = String(payload.format || 'md').toLowerCase();
     const discussionDraft = String(payload.discussionDraft || '');
     if (!db) return { success: false, error: 'Database not initialized' };
-    const publication = buildFrameworkPublicationBundle(notebookId, {
+    const publication = await buildFrameworkPublicationBundle(notebookId, {
       discussionDraft,
       structureSlots: payload.structureSlots
     });
@@ -546,7 +546,7 @@ function register(ipcMain, getDeps) {
           framework: publication.framework || {},
           outputPath: ensureExt(picked.filePath, 'docx')
         });
-        const artifact = createTrackedArtifact(notebookId, {
+        const artifact = await createTrackedArtifact(notebookId, {
           notebookId,
           type: 'framework_export_file',
           stage: 'framework',
@@ -585,7 +585,7 @@ function register(ipcMain, getDeps) {
         });
         fs.writeFileSync(picked.filePath, buffer);
         pdfWindow.destroy();
-        const artifact = createTrackedArtifact(notebookId, {
+        const artifact = await createTrackedArtifact(notebookId, {
           notebookId,
           type: 'framework_export_file',
           stage: 'framework',
@@ -628,7 +628,7 @@ function register(ipcMain, getDeps) {
           schedule: publication.schedule,
           outputPath: picked.filePath
         });
-      const artifact = createTrackedArtifact(notebookId, {
+      const artifact = await createTrackedArtifact(notebookId, {
         notebookId,
         type: 'framework_export_file',
         stage: 'framework',
@@ -664,9 +664,9 @@ function register(ipcMain, getDeps) {
       variant: 'knowledge-cards'
     }, async () => {
       if (!db) throw new Error('Database not initialized');
-      const notebook = db.getNotebookById(notebookId);
+      const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
-      const modules = db.getModulesByNotebook(notebookId);
+      const modules = await db.getModulesByNotebook(notebookId);
       if (!modules || modules.length === 0) {
         return { success: false, error: '该课程暂无模块数据，请先生成教学框架' };
       }
@@ -685,7 +685,7 @@ function register(ipcMain, getDeps) {
         style: String(payload.style || 'professional')
       });
 
-      const artifact = createTrackedArtifact(notebookId, {
+      const artifact = await createTrackedArtifact(notebookId, {
         type: 'knowledge_cards_export',
         stage: 'framework',
         title: `${notebook.name || '课程'}-知识点卡片导出`,
@@ -719,9 +719,9 @@ function register(ipcMain, getDeps) {
       variant: 'interactive-cards'
     }, async () => {
       if (!db) throw new Error('Database not initialized');
-      const notebook = db.getNotebookById(notebookId);
+      const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
-      const modules = db.getModulesByNotebook(notebookId);
+      const modules = await db.getModulesByNotebook(notebookId);
       if (!modules || modules.length === 0) {
         return { success: false, error: '该课程暂无模块数据，请先生成教学框架' };
       }
@@ -744,7 +744,7 @@ function register(ipcMain, getDeps) {
         outputPath: ensureExt(picked.filePath, 'html')
       });
 
-      const artifact = createTrackedArtifact(notebookId, {
+      const artifact = await createTrackedArtifact(notebookId, {
         type: 'interactive_cards_export',
         stage: 'framework',
         title: `${notebook.name || '课程'}-互动测试卡片导出`,
