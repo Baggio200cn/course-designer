@@ -237,8 +237,8 @@ async function handle(req, res) {
     const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
     const inv = ctx.findInvite(body.code);
     if (!inv) { json(res, 200, { ok: false, error: '邀请码无效或已停用' }); return; }
-    const userId = ctx.userIdForInvite(inv.code);
-    const token = ctx.sign({ userId, name: inv.name || '', quotaCNY: inv.quotaCNY, at: Date.now() });
+    const userId = ctx.accountIdOf(inv.code, inv);   // 批 5：码挂在哪个账号，就落到哪个租户（老码 = 自己）
+    const token = ctx.sign({ userId, name: inv.name || '', quotaCNY: inv.quotaCNY, code: inv.code, at: Date.now() });
     json(res, 200, { ok: true, userId, name: inv.name || '' }, { 'Set-Cookie': `yuke_session=${encodeURIComponent(token)}; Path=${BASE}; HttpOnly; SameSite=Lax; Max-Age=${60 * 60 * 24 * 30}` });
     return;
   }
@@ -291,7 +291,7 @@ async function handle(req, res) {
   if (p.startsWith('/api/') || p === '/files' || p === '/report-live') {   // F28：在线可编辑报告页同属登录区
     if (!sess) { json(res, 401, { __error: '未登录', __code: 'UNAUTHORIZED' }); return; }
     const userCtx = { userId: sess.userId, name: sess.name, quotaCNY: sess.quotaCNY };
-    if (p === '/api/me') { await ctx.runAs(userCtx, async () => json(res, 200, { userId: sess.userId, name: sess.name, quota: quotaView(sess.userId) })); return; }
+    if (p === '/api/me') { await ctx.runAs(userCtx, async () => json(res, 200, { userId: sess.userId, name: sess.name, code: sess.code || null, codes: ctx.invitesOfAccount(sess.userId).map((v) => ({ code: v.code, name: v.name, quotaCNY: v.quotaCNY })), quota: quotaView(sess.userId) })); return; }
     // ── 批 2 · 任务台：按单号看 / 列表 / 取消（全部按租户隔离）────────────────
     if (p === '/api/jobs' || p.startsWith('/api/jobs/')) {
       if (!JOBS_ENABLED) { json(res, 200, { __error: '任务台未启用（JSON 账本模式）' }); return; }
@@ -379,7 +379,7 @@ async function handle(req, res) {
           let q = null;
           try { q = quotaView(uid); } catch (_) { /* ignore */ }
           return {
-            code, name: inv.name || '', disabled: !!inv.disabled, createdAt: inv.createdAt,
+            code, name: inv.name || '', disabled: !!inv.disabled, createdAt: inv.createdAt, accountId: inv.accountId || null, userId: ctx.accountIdOf(code, inv),
             unlimited: Boolean(q && q.unlimited),
             quotaCNY: q && q.unlimited ? null : inv.quotaCNY,
             usedCNY: q ? Number((q.used || 0).toFixed(2)) : null,
@@ -401,8 +401,10 @@ async function handle(req, res) {
           json(res, 200, { code: body.code, disabled: true });
           return;
         }
-        const inv = ctx.createInvite({ name: String(body.name || ''), quotaCNY: Number(body.quotaCNY) || 100, ...(body.code ? { code: String(body.code) } : {}) });
-        console.log('[admin/invite] 写入邀请码 ' + inv.code + ' 额度¥' + inv.quotaCNY);
+        let inv;
+        try { inv = ctx.createInvite({ name: String(body.name || ''), quotaCNY: Number(body.quotaCNY) || 100, ...(body.code ? { code: String(body.code) } : {}), ...(body.accountId ? { accountId: String(body.accountId) } : {}) }); }
+        catch (e) { json(res, 400, { __error: e.message }); return; }
+        console.log('[admin/invite] 写入邀请码 ' + inv.code + ' 额度¥' + inv.quotaCNY + (inv.accountId ? ' → 账号 ' + inv.accountId : ''));
         json(res, 200, inv);
         return;
       }

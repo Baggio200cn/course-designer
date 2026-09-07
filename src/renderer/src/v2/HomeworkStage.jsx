@@ -342,8 +342,8 @@ export default function HomeworkStage({ selectedNotebookId, api, assistantStatus
             <span className="v2-hint">AI 基于讲稿 + PPT 出 3-5 道课后作业，每学时 30-60 分钟练习量</span>
           </div>
           <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginTop: 8 }}>
-            <label style={{ fontSize: 13, color: '#475569' }}>选择节课：</label>
-            <select
+            <label data-wb="lesson-picker" style={{ fontSize: 13, color: '#475569' }}>选择节课：</label>
+            <select data-wb="lesson-picker"
               value={selectedLesson?.lessonNumber || ''}
               onChange={(e) => {
                 const ln = Number(e.target.value);

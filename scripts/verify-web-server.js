@@ -206,6 +206,21 @@ async function main() {
       ok(apBad.json && apBad.json.__result && apBad.json.__result.success === false && /notebookId 无效/.test(apBad.json.__result.error || ''), '目标直达前置检查仍在 API 进程内联完成（坏参数立刻回错，不占 Worker）');
       const apSt = await req('POST', '/api/ipc/' + encodeURIComponent('v2:autoPathStatus'), { body: { args: [{ notebookId: 424242 }] }, cookie: ca });
       ok(apSt.json && apSt.json.__result && apSt.json.__result.success && apSt.json.__result.data && apSt.json.__result.data.status === 'idle', '没有单的课，目标直达状态 = idle（从 jobs 表读）');
+      // ── 批 5 · 账号：新码挂到已有账号 → 登录落同一租户、看到同一批课、额度累加；挂到不存在的账号 → 拒绝
+      const mkB = await req('POST', '/api/admin/invite', { body: { name: '换码老师', quotaCNY: 50, accountId: 'YK-VERIFY-A' }, cookie: cAdm });
+      ok(mkB.status === 200 && mkB.json && /^YK-/.test(mkB.json.code || '') && mkB.json.accountId === 'YK-VERIFY-A' && mkB.json.userId === 'YK-VERIFY-A', `管理面建码可挂账号（${mkB.json && mkB.json.code} → YK-VERIFY-A）`);
+      const lB = await req('POST', '/api/login', { body: { code: mkB.json && mkB.json.code } });
+      const cB = cookieOf(lB);
+      ok(lB.status === 200 && lB.json && lB.json.userId === 'YK-VERIFY-A', '新码登录后 userId = 老账号（同一租户）');
+      const meB = await req('GET', '/api/me', { cookie: cB });
+      ok(meB.json && meB.json.userId === 'YK-VERIFY-A' && meB.json.quota && meB.json.quota.quota === 150 && Array.isArray(meB.json.codes) && meB.json.codes.length === 2, `额度累加：100 + 50 = ${meB.json && meB.json.quota && meB.json.quota.quota}，名下 ${meB.json && meB.json.codes && meB.json.codes.length} 个码`);
+      const nbsB = await req('POST', '/api/ipc/' + encodeURIComponent('notebook:getAll'), { body: { args: [] }, cookie: cB });
+      const listB = nbsB.json && nbsB.json.__result && (nbsB.json.__result.data || nbsB.json.__result);
+      ok(Array.isArray(listB) && listB.some((n) => Number(n.id) === Number(nbId)), '换码后看到老账号的课（不丢课）');
+      const mkBad = await req('POST', '/api/admin/invite', { body: { name: 'x', quotaCNY: 10, accountId: 'YK-NOBODY' }, cookie: cAdm });
+      ok(mkBad.status === 400 && /不存在/.test((mkBad.json && mkBad.json.__error) || ''), '挂到不存在的账号 → 400 拒绝');
+      const invs = await req('GET', '/api/admin/invites', { cookie: cAdm });
+      ok(invs.json && Array.isArray(invs.json.invites || invs.json) && (invs.json.invites || invs.json).some((r) => r.accountId === 'YK-VERIFY-A'), '管理面码清单显示挂靠账号');
       const br = await req('GET', '/api-bridge.js');
       const brText = br.buf ? br.buf.toString('utf8') : '';
       ok(br.status === 200 && /function waitJob/.test(brText) && /__job/.test(brText), '浏览器桥会按单号轮询到终态（api.xxx() 返回形状不变）');

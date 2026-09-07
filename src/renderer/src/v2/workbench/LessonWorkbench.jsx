@@ -45,7 +45,7 @@ export default function LessonWorkbench({
   showBatch = false, onToggleBatch,
   jobs = [], issues = [], onOpenIssue, onCancelJob,
   chatHint = '', onChat, chatBusy = false, chatReply = '',
-  hostFallback = '',
+  hostFallback = '', assistantStatus = '',
   children,
 }) {
   const [genOpen, setGenOpen] = useState(false);
@@ -112,7 +112,10 @@ export default function LessonWorkbench({
         </aside>
 
         <section className="wb-work">
-          <div className="wb-phead"><h1 data-testid="wb-title">{title}</h1>{stateChip(pstate)}{busy ? <span className="wb-chip run">处理中…</span> : null}</div>
+          <div className="wb-phead-wrap">
+            <div className="wb-phead"><h1 data-testid="wb-title">{title}</h1>{stateChip(pstate)}{busy ? <span className="wb-chip run">处理中…</span> : null}</div>
+            {assistantStatus ? <div className="wb-status" data-testid="wb-status-line">{assistantStatus}</div> : null}
+          </div>
           {isLessonTab ? (
             <div className="wb-ptabs" role="tablist" data-testid="wb-ptabs">
               {PRODUCTS.map(([k, name]) => {

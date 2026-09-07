@@ -42,7 +42,7 @@ const STEP_STYLE = {
 function StageDivider({ step = 1, title, subtitle = '', id }) {
   const st = STEP_STYLE[step] || STEP_STYLE[1];
   return (
-    <div id={id} data-step={step} style={{
+    <div id={id} data-step={step} data-kind="divider" style={{
       display: 'flex', alignItems: 'center', gap: 10, marginTop: 14,
       padding: '8px 12px', borderRadius: 8,
       background: st.bg, border: `1px solid ${st.border}`,
@@ -82,9 +82,12 @@ export default function StageSection({
   }, [storeKey, open]);
 
   const st = STEP_STYLE[step] || STEP_STYLE[1];
+  // 批 4b（2026-09-07）：按节工作台里整个结果区就是"单节精修"，③④分区强制展开、标题由外壳 CSS 藏起
+  const forcedOpen = typeof window !== 'undefined' && window.__yukeLessonFirst === true && step >= 3;
+  const isOpen = forcedOpen || open;
 
   return (
-    <div id={id} data-step={step} style={{ marginTop: 14 }}>
+    <div id={id} data-step={step} data-kind="section" style={{ marginTop: 14 }}>
       <div
         onClick={() => setOpen(!open)}
         role="button"
@@ -105,10 +108,10 @@ export default function StageSection({
         {subtitle ? <span style={{ fontSize: 12, color: '#64748B' }}>{subtitle}</span> : null}
         {badge ? <span style={{ marginLeft: 4 }}>{badge}</span> : null}
         <span style={{ marginLeft: 'auto', fontSize: 12, color: st.color }}>
-          {open ? '收起 ▲' : '展开 ▼'}
+          {isOpen ? '收起 ▲' : '展开 ▼'}
         </span>
       </div>
-      {open ? <div style={{ marginTop: 8 }}>{children}</div> : null}
+      {isOpen ? <div style={{ marginTop: 8 }}>{children}</div> : null}
     </div>
   );
 }

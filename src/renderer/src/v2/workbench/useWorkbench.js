@@ -11,7 +11,7 @@ import { useJobs } from './TaskConsole.jsx';
 import { humanReason } from '../shell/StageHeader';
 
 export function useWorkbench(d) {
-  const { api, selectedNotebookId, selectedNotebook, lessonFirst, currentStage, unlockedStages, workflowState, stageArtifacts, artifactIsConfirmed, STAGE_PRIMARY_ARTIFACTS, STAGE_TITLE_MAP, scheduleState, designLessons, designState, switchDesignLesson, setPptState, pptState, videoArtifacts, microVideoBatchLessons, setMicroVideoState, microVideoState, reportState, setAssistantStatus, selectStage, handleConfirmSchedule, handleExportScheduleWord, handleGenerateSchedule, handleConfirmDesign, handleExportDesignWord, generateOneDesign, handleConfirmPpt, handleExportPpt, handleBatchGeneratePptLesson, handleConfirmMicroVideo, handleBatchGenerateMicroVideoLesson, handleMicroVideoChatPatch, handleConfirmReport, handleExportReport, handleGenerateReport, busyKey, panelBatchRunning, loadNotebookContext, setGoalPicker, arr } = d;
+  const { api, selectedNotebookId, selectedNotebook, lessonFirst, currentStage, unlockedStages, workflowState, stageArtifacts, artifactIsConfirmed, STAGE_PRIMARY_ARTIFACTS, STAGE_TITLE_MAP, scheduleState, designLessons, designState, switchDesignLesson, setPptState, pptState, videoArtifacts, microVideoBatchLessons, setMicroVideoState, microVideoState, reportState, setAssistantStatus, selectStage, handleConfirmSchedule, handleExportScheduleWord, handleGenerateSchedule, handleConfirmDesign, handleExportDesignWord, generateOneDesign, handleConfirmPpt, handleExportPpt, handleBatchGeneratePptLesson, handleConfirmMicroVideo, handleBatchGenerateMicroVideoLesson, handleMicroVideoChatPatch, handleConfirmReport, handleExportReport, handleGenerateReport, busyKey, panelBatchRunning, loadNotebookContext, setGoalPicker, arr, assistantStatus } = d;
   const [wbTab, setWbTab] = useState('lesson');
   const [wbLesson, setWbLesson] = useState(0);
   const [wbShowBatch, setWbShowBatch] = useState(false);
@@ -147,6 +147,14 @@ export function useWorkbench(d) {
   } : null;
   // 上游改了的产物：底部按钮变「重新确认」（否则 confirmed=true 的脏产物按钮是灰的，老师无法把"需重看"消掉）
   if (wbRow && wbRow.products && wbRow.products[currentStage] === 'dirty' && wbActions.confirm) { wbActions.confirmLabel = '重新确认'; wbActions.canConfirm = true; }
+  // 环节组件在 effect 里登记动作（晚一拍）：登记内容有变化才触发一次重渲染，底部按钮不会灰一下；签名不变不重渲染，避免循环
+  const [, setRegTick] = useState(0);
+  const regSig = useRef({});
+  const wbRegister = (key) => (a) => {
+    wbRegRef.current[key] = a;
+    const sig = a ? [Boolean(a.confirm), a.canConfirm, Boolean(a.chat), Boolean(a.generate), Boolean(a.exportWord)].join('|') : '';
+    if (regSig.current[key] !== sig) { regSig.current[key] = sig; setRegTick((t) => t + 1); }
+  };
   const shellProps = {
     notebook: selectedNotebook, lessons: lessonMatrix, courseStates: wbCourseStates,
     tab: wbTab, onTab: wbOnTab, lesson: wbLesson, onSelectLesson: wbSelectLesson,
@@ -157,7 +165,8 @@ export function useWorkbench(d) {
     jobs: wbJobs.jobs, issues: wbIssues, onOpenIssue: wbOpenIssue, onCancelJob: wbJobs.cancel,
     onChat: wbChat, chatBusy: wbChatBusy, chatReply: wbChatReply,
     chatHint: wbActions.chat ? '' : (wbIsPerLesson ? '这个环节直接在下面的结果里改' : ''),
+    assistantStatus: String(assistantStatus || ''),
     hostFallback: wbTab === 'lesson' && !wbIsPerLesson ? (lessonMatrix.length ? '这一样产物的环节还没解锁：先把前面的环节确认掉。' : '还没有节次：先到「课程 → 教学进度表」生成并确认进度表，节次就会出现在左边。') : '',
   };
-  return { wbLesson, wbRegRef, lessonMatrix, shellProps };
+  return { wbLesson, wbRegRef, wbRegister, lessonMatrix, shellProps };
 }

@@ -54,12 +54,35 @@ function pathsForCurrent() { const u = currentUserId(); return u ? userPaths(u) 
 const INVITES = path.join(DATA_ROOT, 'invites.json');
 function loadInvites() { try { return JSON.parse(fs.readFileSync(INVITES, 'utf8')); } catch (_) { return {}; } }
 function saveInvites(obj) { ensureDir(DATA_ROOT); fs.writeFileSync(INVITES, JSON.stringify(obj, null, 2), 'utf8'); }
-function createInvite({ name = '', quotaCNY = DEFAULT_QUOTA_CNY, code = null } = {}) {
+/**
+ * 批 5（2026-09-07 · 账号）：邀请码 = 额度凭证；账号 = 数据归属（租户 id）。
+ *   老码：accountId 缺省 → 账号就是码本身（存量数据一字不动）。
+ *   新码可挂到已有账号（accountId = 那个账号的 id）：登录后落到同一租户，看到同一批课，额度累加。
+ *   这就是"同一老师换码不丢课"的最小实现；真正的用户名/密码账号留给下一阶段。
+ */
+function accountIdOf(code, inv) {
+  const v = inv || loadInvites()[String(code || '').trim()];
+  const base = v && v.accountId ? String(v.accountId) : String(code || '');
+  return userIdForInvite(base);
+}
+function createInvite({ name = '', quotaCNY = DEFAULT_QUOTA_CNY, code = null, accountId = null } = {}) {
   const all = loadInvites();
   const c = code || ('YK-' + crypto.randomBytes(3).toString('hex').toUpperCase());
-  all[c] = { name, quotaCNY: Number(quotaCNY) || DEFAULT_QUOTA_CNY, createdAt: new Date().toISOString(), disabled: false };
+  let acct = null;
+  if (accountId) {
+    const target = String(accountId).trim();
+    const known = Object.keys(all).some((k) => k === target || (all[k] && all[k].accountId === target));
+    if (!known) throw new Error(`账号 ${target} 不存在（它应是某个已有邀请码，或已有码挂着的账号 id）`);
+    acct = target;
+  }
+  all[c] = { name, quotaCNY: Number(quotaCNY) || DEFAULT_QUOTA_CNY, createdAt: new Date().toISOString(), disabled: false, ...(acct ? { accountId: acct } : {}) };
   saveInvites(all);
-  return { code: c, ...all[c] };
+  return { code: c, ...all[c], userId: accountIdOf(c, all[c]) };
+}
+/** 某账号名下所有可用的码（额度累加、管理面展示） */
+function invitesOfAccount(userId) {
+  const all = loadInvites();
+  return Object.keys(all).filter((k) => all[k] && !all[k].disabled && accountIdOf(k, all[k]) === userId).map((k) => ({ code: k, ...all[k] }));
 }
 function findInvite(code) { const all = loadInvites(); const v = all[String(code || '').trim()]; return v && !v.disabled ? { code: String(code).trim(), ...v } : null; }
 /** 用户 id = 邀请码（一码一户，简单直观；将来换账号体系时这里改映射） */
@@ -89,7 +112,12 @@ function estimateCost({ kind, tokensIn = 0, tokensOut = 0 }) {
   if (kind === 'text') return (tokensIn / 1000) * PRICING.text_in_per_1k + (tokensOut / 1000) * PRICING.text_out_per_1k;
   return PRICING.default_per_call;
 }
-function quotaFor(userId) { const inv = findInvite(userId === userIdForInvite(userId) ? userId : ''); const s = current(); const q = (s && s.quotaCNY) || (inv && inv.quotaCNY) || DEFAULT_QUOTA_CNY; return Number(q) || DEFAULT_QUOTA_CNY; }
+function quotaFor(userId) {
+  // 批 5：账号名下所有可用码的额度之和（老师换码 = 加额度，不是另起炉灶）；没有任何码（系统上下文）→ 会话/默认
+  const mine = invitesOfAccount(userId);
+  if (mine.length) return mine.reduce((sum, v) => sum + (Number(v.quotaCNY) || 0), 0) || DEFAULT_QUOTA_CNY;
+  const s = current(); const q = (s && s.quotaCNY) || DEFAULT_QUOTA_CNY; return Number(q) || DEFAULT_QUOTA_CNY;
+}
 function quotaStatus(userId) { const used = readUsed(userId); const quota = quotaFor(userId); return { used: used.cny, quota, remaining: Math.max(0, quota - used.cny), exceeded: used.cny >= quota, calls: used.calls }; }
 
-module.exports = { als, DATA_ROOT, DATA_ROOT_EXPLICIT, setScope, currentScope, DEFAULT_QUOTA_CNY, PRICING, ensureDir, userRoot, userPaths, systemPaths, current, currentUserId, runAs, pathsForCurrent, loadInvites, saveInvites, createInvite, findInvite, userIdForInvite, sign, verify, recordUsage, readUsed, estimateCost, quotaStatus };
+module.exports = { accountIdOf, invitesOfAccount, als, DATA_ROOT, DATA_ROOT_EXPLICIT, setScope, currentScope, DEFAULT_QUOTA_CNY, PRICING, ensureDir, userRoot, userPaths, systemPaths, current, currentUserId, runAs, pathsForCurrent, loadInvites, saveInvites, createInvite, findInvite, userIdForInvite, sign, verify, recordUsage, readUsed, estimateCost, quotaStatus };

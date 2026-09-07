@@ -67,6 +67,7 @@
 .wb-work { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; min-height: 0; min-width: 0; }
 .wb-phead { display: flex; align-items: center; gap: 10px; padding: 12px 20px 0; }
 .wb-phead h1 { font-size: 18px; margin: 0; font-weight: 700; }
+.wb-status { padding: 4px 20px 0; color: var(--wb-muted); font-size: 13px; white-space: pre-wrap; }
 .wb-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--wb-line2); color: var(--wb-muted); background: var(--wb-panel); }
 .wb-chip.done { color: var(--wb-ok); border-color: transparent; background: #E3F1E8; }
 .wb-chip.draft { color: var(--wb-accent); border-color: transparent; background: var(--wb-accent-soft); }
@@ -88,6 +89,13 @@
 .wb-host { overflow: auto; padding: 14px 18px; min-height: 0; }
 /* 批量 / 复核分区默认藏起：它们的功能变成顶部「生成 ▾ → 生成全部节」与底部任务台；老师要看时展开 */
 .wb-host:not(.wb-show-batch) [data-step="1"], .wb-host:not(.wb-show-batch) [data-step="2"], .wb-host:not(.wb-show-batch) [data-wb="batch"] { display: none !important; }
+/* 批 4b：各环节自己的节次选择条 / 助手状态框 / ③④分区标题——外壳已经有了，藏起 */
+.wb-root [data-wb="lesson-picker"] { display: none !important; }
+.wb-root .wb-host .v2-status-box { display: none !important; }
+.wb-root .wb-host [data-kind="divider"][data-step="3"], .wb-root .wb-host [data-kind="divider"][data-step="4"] { display: none !important; }
+.wb-root .wb-host [data-kind="section"][data-step="3"] > [role="button"], .wb-root .wb-host [data-kind="section"][data-step="4"] > [role="button"] { display: none !important; }
+.wb-root .wb-host [data-kind="section"][data-step="3"], .wb-root .wb-host [data-kind="section"][data-step="4"] { margin-top: 0 !important; }
+.wb-root .wb-host [data-kind="section"][data-step="3"] > div, .wb-root .wb-host [data-kind="section"][data-step="4"] > div { margin-top: 0 !important; }
 /* 讲稿页的浮动「AI 改稿」按钮与外壳顶部的对话框重复：按节工作台里藏起（抽屉仍可由结果区内其他入口打开） */
 .wb-root .yk-lecture-chat-fab { display: none !important; }
 /* 现有环节组件里的"右栏"（助手/产物列表）在按节工作台里放到下方，不再挤成两列 */

@@ -355,8 +355,8 @@ export default function QuizStage({ selectedNotebookId, api, assistantStatus, se
             <span className="v2-hint">AI 基于该节 PPT 骨架 + 讲稿，整节课精选 3-5 道核心题（一次课 80 分钟题量精简，不逐页出题）</span>
           </div>
           <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginTop: 8 }}>
-            <label style={{ fontSize: 13, color: '#475569' }}>选择节课：</label>
-            <select
+            <label data-wb="lesson-picker" style={{ fontSize: 13, color: '#475569' }}>选择节课：</label>
+            <select data-wb="lesson-picker"
               value={selectedLesson?.lessonNumber || ''}
               onChange={(e) => {
                 const ln = Number(e.target.value);

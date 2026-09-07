@@ -107,8 +107,8 @@ export default function MicroVideoStage({
           {/* 2026-08-18 老师反馈「没有每节课的链接」：微课方案按节生成——目标节是第一入口 */}
           <div className="v2-grid-two">
             <div>
-              <label className="v2-label">目标节（本节讲什么，视频就讲什么）</label>
-              <select
+              <label data-wb="lesson-picker" className="v2-label">目标节（本节讲什么，视频就讲什么）</label>
+              <select data-wb="lesson-picker"
                 value={microVideoState.targetLessonNumber || ''}
                 onChange={(e) => {
                   const ln = Number(e.target.value) || null;

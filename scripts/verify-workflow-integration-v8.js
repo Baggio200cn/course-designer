@@ -3767,7 +3767,7 @@ await test('源 · 折叠状态可记忆，但标题栏永远可见（不许折�
   const s = fs.readFileSync(p, 'utf8');
   assert(/localStorage/.test(s), '折叠状态未记忆，老师每次进来都要重新收起');
   // 标题栏在 open 之外渲染 → 收起后仍在
-  assert(/\{open \? <div/.test(s), '收起时把标题栏也藏了 —— 老师将无法再展开');
+  assert(/\{(isOpen|open) \? <div/.test(s), '收起时把标题栏也藏了 —— 老师将无法再展开');   // 批 4b：isOpen = forcedOpen || open
 });
 // ── 【产出清单】产出数量由老师的结构表决定，不由节次数决定（2026-08-07）──────
 //   老师实测：「课后作业实际上是 2 个（请看截图）」——他从结构表「作业次数」列数出来。

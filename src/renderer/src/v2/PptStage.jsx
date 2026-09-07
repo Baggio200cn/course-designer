@@ -1482,7 +1482,7 @@ export default function PptStage({
         ))}
         {/* 2026-06-10 按节视图：多节合并时，选"只看哪一节" */}
         {lessonList.length > 1 ? (
-          <span style={{ marginLeft: 16, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <span data-wb="lesson-picker" style={{ marginLeft: 16, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
             <span style={{ fontSize: 12, color: '#475569', fontWeight: 600 }}>📖 当前：</span>
             <select
               value={viewLessonNumber || 'all'}

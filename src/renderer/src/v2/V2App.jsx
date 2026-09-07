@@ -1381,6 +1381,7 @@ export default function V2App() {
   const [expertMode, setExpertMode] = useState(() => readLocalStorage('yk:expertMode') === '1');
   // ── 批 4（2026-09-07）· 按节工作台 ────────────────────────────────────
   //   默认新外壳；?shell=classic 或 localStorage yk:shell=classic 回到 v4.8 三栏外壳（安全阀，观察一轮后删）。
+  useEffect(() => { try { window.__yukeLessonFirst = lessonFirst; } catch (_) { /* ignore */ } });
   const [lessonFirst] = useState(() => {
     try { const u = new URLSearchParams(window.location.search); if (u.get('shell') === 'classic') { writeLocalStorage('yk:shell', 'classic'); return false; } if (u.get('shell') === 'lesson') { writeLocalStorage('yk:shell', ''); return true; } } catch (_) { /* ignore */ }
     return readLocalStorage('yk:shell') !== 'classic';
@@ -4663,7 +4664,7 @@ export default function V2App() {
 
   // v4.3.3 D14（2026-05-18）：handleSaveRawJson 已删除（v3 framework raw JSON 编辑器入口，UI 早已下线，无 JSX 引用此函数）
 
-  const { wbLesson, wbRegRef, shellProps } = useWorkbench({ api, selectedNotebookId, selectedNotebook, lessonFirst, currentStage, unlockedStages, workflowState, stageArtifacts, artifactIsConfirmed, STAGE_PRIMARY_ARTIFACTS, STAGE_TITLE_MAP, scheduleState, designLessons, designState, switchDesignLesson, setPptState, pptState, videoArtifacts, microVideoBatchLessons, setMicroVideoState, microVideoState, reportState, setAssistantStatus, selectStage, handleConfirmSchedule, handleExportScheduleWord, handleGenerateSchedule, handleConfirmDesign, handleExportDesignWord, generateOneDesign, handleConfirmPpt, handleExportPpt, handleBatchGeneratePptLesson, handleConfirmMicroVideo, handleBatchGenerateMicroVideoLesson, handleMicroVideoChatPatch, handleConfirmReport, handleExportReport, handleGenerateReport, busyKey, panelBatchRunning, loadNotebookContext, setGoalPicker, arr });   // 批 4：按节工作台全部接线在 workbench/useWorkbench.js
+  const { wbLesson, wbRegister, shellProps } = useWorkbench({ api, selectedNotebookId, selectedNotebook, lessonFirst, currentStage, unlockedStages, workflowState, stageArtifacts, artifactIsConfirmed, STAGE_PRIMARY_ARTIFACTS, STAGE_TITLE_MAP, scheduleState, designLessons, designState, switchDesignLesson, setPptState, pptState, videoArtifacts, microVideoBatchLessons, setMicroVideoState, microVideoState, reportState, setAssistantStatus, selectStage, handleConfirmSchedule, handleExportScheduleWord, handleGenerateSchedule, handleConfirmDesign, handleExportDesignWord, generateOneDesign, handleConfirmPpt, handleExportPpt, handleBatchGeneratePptLesson, handleConfirmMicroVideo, handleBatchGenerateMicroVideoLesson, handleMicroVideoChatPatch, handleConfirmReport, handleExportReport, handleGenerateReport, busyKey, panelBatchRunning, loadNotebookContext, setGoalPicker, arr, assistantStatus });   // 批 4：按节工作台全部接线在 workbench/useWorkbench.js
 
   if (!isDesktop) {
     return <div className="v2-shell"><main className="v2-home"><div className="v2-placeholder">请在 Electron 桌面环境中运行。</div></main></div>;
@@ -4700,7 +4701,7 @@ export default function V2App() {
                 onArtifactsRefresh={() => loadNotebookContext(selectedNotebookId)}
                 onGoNextStage={goNextStage}
                 preferredLessonNumber={lessonFirst ? wbLesson : 0}
-                onRegisterActions={(a) => { wbRegRef.current.lecture = a; }}
+                onRegisterActions={wbRegister('lecture')}
               />
             ) : null}
 
@@ -4768,7 +4769,7 @@ export default function V2App() {
                 onStageDataChanged={() => loadNotebookContext(selectedNotebookId)}
                 // 2026-08-10 Sprint C3：把"我在哪一节"跨阶段带过去（课件阶段的按节视图/节次上下文）
                 preferredLessonNumber={lessonFirst ? wbLesson : (Number(pptState.viewLessonNumber) || Number(pptState.lessonContext?.lessonNumber) || 0)}
-                onRegisterActions={(a) => { wbRegRef.current.quiz = a; }}
+                onRegisterActions={wbRegister('quiz')}
               />
             ) : null}
 
@@ -4783,7 +4784,7 @@ export default function V2App() {
                 busy={busy}
                 onStageDataChanged={() => loadNotebookContext(selectedNotebookId)}
                 preferredLessonNumber={lessonFirst ? wbLesson : 0}
-                onRegisterActions={(a) => { wbRegRef.current.homework = a; }}
+                onRegisterActions={wbRegister('homework')}
               />
             ) : null}
 
@@ -4923,7 +4924,7 @@ export default function V2App() {
                 dt={dt}
                 api={api}
                 courseName={selectedNotebook?.name}
-                onRegisterActions={(a) => { wbRegRef.current.report = a; }}
+                onRegisterActions={wbRegister('report')}
               />
             ) : null}
     </>

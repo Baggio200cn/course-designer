@@ -473,6 +473,7 @@ export default function DesignStage({
             {arr(lessons).map((l) => (
               <button
                 key={l.artifactId}
+                data-wb="lesson-picker"
                 onClick={() => guardedSwitchLesson(l.artifactId)}
                 style={{
                   padding: '6px 12px', fontSize: 13, borderRadius: 6, cursor: 'pointer',
@@ -489,6 +490,7 @@ export default function DesignStage({
               </button>
             ))}
             <button
+              data-wb="lesson-picker"
               onClick={onNewLesson}
               style={{
                 padding: '6px 12px', fontSize: 13, borderRadius: 6, cursor: 'pointer',

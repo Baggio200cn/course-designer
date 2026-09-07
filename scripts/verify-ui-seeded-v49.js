@@ -178,8 +178,11 @@ async function main() {
     await page.waitForFunction(() => document.querySelector('[data-testid="wb-product-ppt"]')?.getAttribute('aria-selected') === 'true', null, { timeout: 15000 });
     await page.waitForTimeout(800);
     ok(await page.locator('[data-testid="wb-host"] [data-wb="batch"]:visible').count() === 0, '课件页：批量与复核面板默认藏起');
-    { const hd = page.locator('[data-testid="wb-host"] div[role="button"]', { hasText: '单节精修' }).first(); if (await hd.count()) { await hd.scrollIntoViewIfNeeded(); if (/展开/.test(await hd.textContent())) await hd.click(); } }
-    { const vb = page.locator('[data-testid="wb-host"] button, [data-testid="wb-host"] [role="button"], [data-testid="wb-host"] span', { hasText: '视觉预览' }).first(); if (await vb.count()) await vb.click(); }
+    // 批 4b：③④分区在按节工作台里强制展开、标题藏起——标题不可见就不点（可见时才是旧壳）
+    { const hd = page.locator('[data-testid="wb-host"] div[role="button"]', { hasText: '单节精修' }).first(); if (await hd.count() && await hd.isVisible().catch(() => false)) { await hd.scrollIntoViewIfNeeded(); if (/展开/.test(await hd.textContent())) await hd.click(); } }
+    ok(await page.locator('[data-testid="wb-host"] [data-kind="section"][data-step="4"] > [role="button"]:visible, [data-testid="wb-host"] [data-kind="divider"][data-step="3"]:visible').count() === 0, '4b：③④分区标题在按节工作台里藏起（整个结果区就是单节精修）');
+    ok(await page.locator('[data-testid="wb-host"] [data-wb="lesson-picker"]:visible').count() === 0 && await page.locator('[data-testid="wb-host"] .v2-status-box:visible').count() === 0, '4b：环节自己的节次选择条与助手状态框藏起（外壳统一）');
+    { const vb = page.locator('[data-testid="wb-host"] button:visible, [data-testid="wb-host"] [role="button"]:visible, [data-testid="wb-host"] span:visible', { hasText: '视觉预览' }).first(); if (await vb.count()) await vb.click({ timeout: 10000 }); }
     await page.waitForSelector('.ppt-thumb-card', { timeout: 20000 }).catch(() => {});
     const thumbs = await page.locator('.ppt-thumb-card').count();
     ok(thumbs === 8, `课件总览显示种子课件 8 页缩略图（实际 ${thumbs}）`);

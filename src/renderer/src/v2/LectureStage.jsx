@@ -1158,6 +1158,7 @@ export default function LectureStage({
             {lessons.map((l) => (
               <span key={l.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
                 <button
+                  data-wb="lesson-picker"
                   onClick={() => loadLesson(l.id)}
                   style={{
                     padding: '6px 14px', borderRadius: 6, fontSize: 13, cursor: 'pointer',
@@ -1172,6 +1173,7 @@ export default function LectureStage({
                 </button>
                 {/* 老师反馈（2026-05-31 二轮）：删除本节讲稿 */}
                 <button
+                  data-wb="lesson-picker"
                   onClick={(e) => handleDeleteLesson(l, e)}
                   title={`删除第 ${l.lessonNumber} 节讲稿`}
                   style={{ padding: '4px 6px', borderRadius: 6, fontSize: 12, cursor: 'pointer', background: 'transparent', border: '1px solid #fca5a5', color: '#dc2626', lineHeight: 1 }}
@@ -1179,6 +1181,7 @@ export default function LectureStage({
               </span>
             ))}
             <button
+              data-wb="lesson-picker"
               onClick={() => loadLesson(null)}
               style={{
                 padding: '6px 14px', borderRadius: 6, fontSize: 13, cursor: 'pointer',

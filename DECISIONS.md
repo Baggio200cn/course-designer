@@ -559,3 +559,9 @@ v4.8.0 更新改做到新稿——导航加 09、首屏标签带版本、STEP 9�
 - **安全阀**：`?shell=classic` / localStorage `yk:shell=classic` 回 v4.8 三栏外壳；`?shell=lesson` 切回。观察一轮后删旧壳。
 - **门禁**：`verify-ui-shell-v49`（27）/ `verify-ui-seeded-v49`（33，含：2 节两行六圆点 / 课件 8 页 16:9 / 批量分区默认藏、菜单展开 / 讲稿跟节切、新建态节次=2 / 目标直达从生成菜单进 / 重新确认进度表 → 圆点变黄 + 问题清单 3 条 + 「打开」跳设计 / 报告锁定写原因）替代 v48 两道；V2App 5640 行（阈值 5650，接线全在 useWorkbench.js）。
 - **4b 挂账**：环节组件内部仍有各自的节次条/助手状态/右栏；讲稿的浮动「AI 改稿」按钮与外壳对话框重复；设计/课件/测验/作业无 AI 改稿通道（对话框禁用并提示）；课程级「课程信息」仍走顶栏抽屉。
+
+## 2026-09-07 · 批 4b「各环节内核清理」+ 批 5「账号」落地（本机全绿，待部署）
+
+- **4b（只藏不删，旧壳仍完整）**：各环节自己的节次选择条（设计 tab 条与「新建一节」/ 讲稿 tab 条与「新建节课」🗑 / 测验·作业「选择节课」/ 课件「📖 当前」/ 微课「目标节」）打 `data-wb="lesson-picker"`，按节工作台里 CSS 藏起——节次只由左栏决定；各环节「助手状态」框藏起，外壳标题下统一显示 `assistantStatus` 一行；③④分区（单节精修 / 课件精修）标题藏起并**强制展开**（StageSection 读 `window.__yukeLessonFirst`，`isOpen = forcedOpen || open`），整个结果区就是"这一节这样产物"；讲稿浮动「AI 改稿」按钮藏起（外壳对话框同通道）。
+- **5（最小账号模型）**：邀请码 = 额度凭证，账号 = 租户。`invites.json` 条目可带 `accountId`；`ctx.accountIdOf(code)`：有 accountId 落该账号，老码落自己（存量一字不动）；登录 `userId = accountIdOf`；`quotaFor(userId)` = 名下所有可用码额度之和；`createInvite({accountId})` 校验目标账号存在；管理面 `POST /api/admin/invite` 收 `accountId`，`/api/admin/invites` 显示挂靠；`/api/me` 带 `codes`；`add-invite.js --account YK-XXXX 名字 额度`。判据：新码登录 userId=老账号、看到老账号的课、额度 100+50=150、挂到不存在的账号 400（verify-web-server 96/96）。真正的用户名/密码账号与账号表留下一阶段（先看老师是否真需要）。
+- **门禁**：verify-ui-seeded-v49 35/35（新增 4b 两条：分区标题藏、选择条/状态框藏）；workflow 断言 `isOpen|open`。
