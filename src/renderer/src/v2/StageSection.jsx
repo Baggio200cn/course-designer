@@ -42,7 +42,7 @@ const STEP_STYLE = {
 function StageDivider({ step = 1, title, subtitle = '', id }) {
   const st = STEP_STYLE[step] || STEP_STYLE[1];
   return (
-    <div id={id} style={{
+    <div id={id} data-step={step} style={{
       display: 'flex', alignItems: 'center', gap: 10, marginTop: 14,
       padding: '8px 12px', borderRadius: 8,
       background: st.bg, border: `1px solid ${st.border}`,
@@ -84,7 +84,7 @@ export default function StageSection({
   const st = STEP_STYLE[step] || STEP_STYLE[1];
 
   return (
-    <div id={id} style={{ marginTop: 14 }}>
+    <div id={id} data-step={step} style={{ marginTop: 14 }}>
       <div
         onClick={() => setOpen(!open)}
         role="button"

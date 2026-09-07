@@ -32,7 +32,7 @@ const TYPE_COLOR = {
   short_answer: '#EF4444',
 };
 
-export default function QuizStage({ selectedNotebookId, api, assistantStatus, setAssistantStatus, busy, onStageDataChanged, preferredLessonNumber = 0, onGoNextStage }) {
+export default function QuizStage({ selectedNotebookId, api, assistantStatus, setAssistantStatus, busy, onStageDataChanged, preferredLessonNumber = 0, onRegisterActions, onGoNextStage }) {
   const [lessons, setLessons] = useState([]);                  // 本笔记本所有节课
   const [selectedLesson, setSelectedLesson] = useState(null);  // {lessonNumber, topic, ...}
   const [quizSet, setQuizSet] = useState(null);                // 当前编辑中的测验题集
@@ -286,6 +286,23 @@ export default function QuizStage({ selectedNotebookId, api, assistantStatus, se
     lessonNumber: Number(l.lessonNumber) || 0, topic: l.topic || '',
     done: (savedQuizzes || []).some((q) => Number(q.lessonNumber) === Number(l.lessonNumber)),
   })).filter((l) => l.lessonNumber > 0).sort((a, b) => a.lessonNumber - b.lessonNumber);
+
+  // 批 4：外壳选了某一节 → 跟着切（与下拉框同一套"优先 confirmed"规则）
+  useEffect(() => {
+    const n = Number(preferredLessonNumber);
+    if (!n || !lessons.length) return;
+    if (selectedLesson && Number(selectedLesson.lessonNumber) === n) return;
+    const found = lessons.find((l) => Number(l.lessonNumber) === n);
+    if (!found) return;
+    setSelectedLesson(found);
+    const existing = pickPreferredQuizByLesson(savedQuizzes, n);
+    if (existing) loadQuiz(existing.id); else { ++loadSeqRef.current; setQuizSet(null); setQuizId(null); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preferredLessonNumber, lessons]);
+  useEffect(() => {
+    if (typeof onRegisterActions !== 'function') return;
+    onRegisterActions({ confirm: handleConfirm, canConfirm: Boolean(quizId), exportWord: handleExportClassroomHtml, exportLabel: '课堂测验 HTML', generate: (ln) => generateOneQuiz({ lessonNumber: Number(ln) }) });
+  });
 
   return (
     <section className="v2-stage-layout" style={{ display: 'block', minHeight: 'calc(100vh - 200px)' }}>

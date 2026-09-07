@@ -213,7 +213,7 @@ ${dir}
 
   if (!data) {
     return (
-      <div className="v2-panel">
+      <div className="v2-panel" data-wb="batch">
         <div className="v2-panel-head">
           <h3>📋 {stageLabel} · 批量复核</h3>
           <span className="v2-hint">{loading ? '正在质检…' : '暂无可复核的产物'}</span>
@@ -226,7 +226,7 @@ ${dir}
   const rejectedSet = new Set(rejects.map((r) => r.lessonNumber));
 
   return (
-    <div className="v2-panel">
+    <div className="v2-panel" data-wb="batch">
       <div className="v2-panel-head">
         <h3>📋 {stageLabel} · 批量复核（{summary.total} 节）</h3>
         <span className="v2-hint">

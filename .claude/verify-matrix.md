@@ -37,8 +37,8 @@
 14. `node scripts/verify-workspace-canvas-v1.js`
 15. `node scripts/verify-web-server.js`
 16. `node scripts/verify-render-shim.js`
-17. `node scripts/verify-ui-shell-v48.js`
-18. `node scripts/verify-ui-seeded-v48.js`
+17. `node scripts/verify-ui-shell-v49.js`
+18. `node scripts/verify-ui-seeded-v49.js`
 
 ## package.json 里全部 verify 命令（22 个）
 
@@ -59,8 +59,8 @@
 | `npm run verify:all` | `node scripts/verify-contracts-v8.js && node scripts/verify-workflow-integration-v8.js && node scripts/verify-m…` |
 | `npm run verify:release` | `node scripts/verify-contracts-v8.js && node scripts/verify-workflow-integration-v8.js && node scripts/verify-m…` |
 | `npm run verify:web` | `node scripts/verify-web-server.js` |
-| `npm run verify:ui-shell` | `node scripts/verify-ui-shell-v48.js` |
-| `npm run verify:ui-seeded` | `node scripts/verify-ui-seeded-v48.js` |
+| `npm run verify:ui-shell` | `node scripts/verify-ui-shell-v49.js` |
+| `npm run verify:ui-seeded` | `node scripts/verify-ui-seeded-v49.js` |
 | `npm run verify:db-async` | `node scripts/verify-db-async.js` |
 | `npm run verify:db-migration` | `node scripts/verify-db-migration.js` |
 | `npm run verify:jobs` | `node scripts/verify-jobs-v1.js` |
@@ -111,8 +111,8 @@
 - `scripts/verify-schedule-no-fabrication.js`
 - `scripts/verify-schedule-tolerant-parse.js`
 - `scripts/verify-task-runtime-events.js`
-- `scripts/verify-ui-seeded-v48.js`
-- `scripts/verify-ui-shell-v48.js`
+- `scripts/verify-ui-seeded-v49.js`
+- `scripts/verify-ui-shell-v49.js`
 - `scripts/verify-user-lock-migration.js`
 - `scripts/verify-web-extractor.js`
 - `scripts/verify-web-server.js`

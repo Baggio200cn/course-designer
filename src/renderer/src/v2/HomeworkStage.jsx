@@ -32,7 +32,7 @@ const TYPE_COLOR = {
   research: '#06B6D4',
 };
 
-export default function HomeworkStage({ selectedNotebookId, api, assistantStatus, setAssistantStatus, busy, onStageDataChanged, onGoNextStage }) {
+export default function HomeworkStage({ selectedNotebookId, api, assistantStatus, setAssistantStatus, busy, onStageDataChanged, onGoNextStage, preferredLessonNumber = 0, onRegisterActions }) {
   const [lessons, setLessons] = useState([]);
   const [selectedLesson, setSelectedLesson] = useState(null);
   const [homeworkSet, setHomeworkSet] = useState(null);
@@ -275,6 +275,23 @@ export default function HomeworkStage({ selectedNotebookId, api, assistantStatus
       planned, plannedNote: planned ? '' : '结构表「作业次数」列为 0',
     };
   }).filter((l) => l.lessonNumber > 0).sort((a, b) => a.lessonNumber - b.lessonNumber);
+
+  // 批 4：外壳选了某一节 → 跟着切
+  useEffect(() => {
+    const n = Number(preferredLessonNumber);
+    if (!n || !lessons.length) return;
+    if (selectedLesson && Number(selectedLesson.lessonNumber) === n) return;
+    const found = lessons.find((l) => Number(l.lessonNumber) === n);
+    if (!found) return;
+    setSelectedLesson(found);
+    const existing = pickPreferredHomeworkByLesson(savedHomeworks, n);
+    if (existing) loadHomework(existing.id); else { ++loadSeqRef.current; setHomeworkSet(null); setHomeworkId(null); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preferredLessonNumber, lessons]);
+  useEffect(() => {
+    if (typeof onRegisterActions !== 'function') return;
+    onRegisterActions({ confirm: handleConfirm, canConfirm: Boolean(homeworkId), exportWord: () => handleExportWord(), exportLabel: 'Word 文档', generate: (ln) => generateOneHomework({ lessonNumber: Number(ln) }) });
+  });
 
   return (
     <section className="v2-stage-layout" style={{ display: 'block', minHeight: 'calc(100vh - 200px)' }}>

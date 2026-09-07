@@ -455,8 +455,8 @@ console.log('B19. 失效事件总线');
     '测验默认节三级回退：上游当前节 → 最近确认节 → 第1节（不再写死 allLessons[0]）');
   ok(/confirmedAt \|\| b\.updatedAt/.test(qz) || /b\.confirmedAt \|\| b\.updatedAt/.test(qz),
     '最近确认节按确认时间排序（老师刚做完的那节）');
-  ok(/preferredLessonNumber=\{Number\(pptState\.viewLessonNumber\)/.test(read('src/renderer/src/v2/V2App.jsx')),
-    'V2App 跨阶段透传当前节次');
+  ok(/preferredLessonNumber=\{(lessonFirst \? wbLesson : \()?Number\(pptState\.viewLessonNumber\)/.test(read('src/renderer/src/v2/V2App.jsx')),
+    'V2App 跨阶段透传当前节次（批 4：按节工作台优先用左栏选中的节）');
 }
 
 // ═══ B21. Sprint C4：Markdown 课次表进骨架提取器（bug01·md 特征）═══════
@@ -1735,7 +1735,7 @@ const fakeDb = {
         // ── F106（2026-09-06 老师实测：课件精修单页预览图被压扁）──────
         ok(/\.ppt-editor-preview > div:first-child \{ height: auto !important; aspect-ratio: 16 \/ 9; flex: 0 0 auto;/.test(read('src/renderer/src/v2/v2.css')),
           'F106：精修预览卡片高度按 16:9 自算且不被 flex 压缩（真点门禁 verify-ui-seeded 量宽高比）');
-        ok(fs.existsSync(path.join(ROOT, 'scripts/verify-ui-seeded-v48.js')) && /verify-ui-seeded-v48/.test(read('package.json').split('"verify:gate"')[1] || ''), 'F107：带数据页面真点门禁（种课→课件精修量宽高比→讲稿→目标计划→失效横幅）已串进 verify:gate');
+        ok(fs.existsSync(path.join(ROOT, 'scripts/verify-ui-seeded-v49.js')) && /verify-ui-seeded-v49/.test(read('package.json').split('"verify:gate"')[1] || ''), 'F107：带数据页面真点门禁（种课→课件精修量宽高比→讲稿→目标计划→失效横幅）已串进 verify:gate');
         // ── F105（2026-09-06 老师实测：课件参考区贴链接必报"没抓到正文"）──────
         {
           // 根因：web-extractor 返回 { success, data:{ text } }，material.handlers 两处读 res.text——从 08-08 写出来起没通过过一条链接。
@@ -1930,7 +1930,7 @@ const fakeDb = {
             'F101：左 200 / 中自适应两列网格 + 覆盖式右栏抽屉 + Anthropic 风主题层 + 各环节侧列下沉（老师 09-06 三点建议）');
           const lines101 = app101.split('\n').length;
           ok(lines101 < 5650, `F101：V2App 行数 ${lines101}（< 5650；起点 5700。第①批抽外壳降到 5554，第②③④批接线各回涨几十行——拆分本体仍是挂账，阈值只许降不许升）`);
-          ok(fs.existsSync(path.join(ROOT, 'scripts/verify-ui-shell-v48.js')) && /playwright-core/.test(read('scripts/verify-ui-shell-v48.js')) && /verify-ui-shell-v48/.test(read('package.json')), 'F101（P2-3）：真实浏览器点击门禁存在并注册进 verify:gate');
+          ok(fs.existsSync(path.join(ROOT, 'scripts/verify-ui-shell-v49.js')) && /playwright-core/.test(read('scripts/verify-ui-shell-v49.js')) && /verify-ui-shell-v49/.test(read('package.json')), 'F101（P2-3）：真实浏览器点击门禁存在并注册进 verify:gate');
           // 真点门禁抓到的存量缺陷：新课没进列表，回首页看不到卡片
           ok(/setNotebooks\(\(prev\) => \(prev\.some\(\(x\) => x\.id === newId\) \? prev : \[response\.data, \.\.\.prev\]\)\)/.test(app101), 'F101：建课后新课立刻进入首页卡片列表（真点门禁抓到的存量缺陷）');
         }

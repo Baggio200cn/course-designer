@@ -1,0 +1,174 @@
+#!/usr/bin/env node
+/**
+ * verify-ui-shell-v49.js — v4.8 三栏归位 · 真实浏览器点击门禁（2026-09-06 · 第①批）
+ *
+ * 不 mock：真 spawn src/server/server.js（临时数据根 + 临时端口 + 临时邀请码），
+ * 用 playwright-core 驱动本机 chrome/edge 真点：登录 → 首页建课 → 落在备课空间 →
+ * 左栏 9 个环节 → 点 ② 进度表 → 环节头切换 → 右栏抽屉开关记住 → 页面不出现服务器路径。
+ *
+ * 前置：npm run build:web（dist/web 必须存在）。缺 dist 或缺浏览器 → 明确 skipped 并 exit 0
+ *      （与 verify-render-shim 同一策略：本机能跑就必须跑；服务器部署后必须补跑）。
+ * 产物：截图写到 --out 指定目录（默认系统临时目录），供人眼对照效果图。
+ */
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+// 批 1（2026-09-07）：账本目标后端是 Postgres——没显式指定时用进程内 pglite 起服务，让门禁验的是新数据层
+if (!process.env.YUKE_PG_URL) process.env.YUKE_PG_URL = 'pglite://memory';
+const { spawn } = require('child_process');
+
+const ROOT = path.resolve(__dirname, '..');
+const OUT = (() => { const i = process.argv.indexOf('--out'); return i > 0 ? path.resolve(process.argv[i + 1]) : fs.mkdtempSync(path.join(os.tmpdir(), 'yuke-ui-v49-')); })();
+const PORT = 8900 + Math.floor(Math.random() * 400);
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'yuke-ui-v49-data-'));
+const BASE = '/yuke';
+const ORIGIN = `http://127.0.0.1:${PORT}`;
+
+let pass = 0, fail = 0;
+const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ ' + m); } };
+
+function get(p) {
+  return new Promise((resolve, reject) => {
+    http.get(ORIGIN + p, (res) => { let b = ''; res.on('data', (d) => { b += d; }); res.on('end', () => resolve({ status: res.statusCode, body: b })); }).on('error', reject);
+  });
+}
+
+async function main() {
+  console.log('═══ verify-ui-shell-v49 · 三栏归位真点门禁 ═══');
+  if (!fs.existsSync(path.join(ROOT, 'dist/web/index.html'))) {
+    console.log('  ⚠ skipped：dist/web 不存在（先 npm run build:web）。本门禁没有真跑，不算通过。');
+    process.exit(0);
+  }
+  let chromium, exe;
+  try {
+    exe = require(path.join(ROOT, 'src/server/browser-shim.js')).findChromium();
+    chromium = require('playwright-core').chromium;
+  } catch (e) { exe = null; }
+  if (!exe || !chromium) {
+    console.log('  ⚠ skipped：本机没有 chrome/edge 或 playwright-core。本门禁没有真跑，不算通过。');
+    process.exit(0);
+  }
+  console.log(`  data=${DATA} port=${PORT} chromium=${exe} out=${OUT}`);
+  fs.mkdirSync(OUT, { recursive: true });
+  fs.writeFileSync(path.join(DATA, 'invites.json'), JSON.stringify({ 'YK-UI-V49': { name: '真点', quotaCNY: 100, createdAt: new Date().toISOString(), disabled: false } }, null, 2));
+
+  const child = spawn(process.execPath, [path.join(ROOT, 'src/server/server.js')], {
+    env: { ...process.env, YUKE_DATA_ROOT: DATA, YUKE_PORT: String(PORT) }, stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let logs = '';
+  child.stdout.on('data', (d) => { logs += d; });
+  child.stderr.on('data', (d) => { logs += d; });
+  const deadline = Date.now() + 60000;
+  let up = false;
+  while (Date.now() < deadline) {
+    try { const r = await get(BASE + '/healthz'); if (r.status === 200) { up = true; break; } } catch (_) { /* wait */ }
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  ok(up, '服务器起来了（/healthz 200）');
+  if (!up) { console.log(logs.slice(-2000)); child.kill(); process.exit(1); }
+
+  let browser;
+  try {
+    browser = await chromium.launch({ executablePath: exe, headless: true, args: ['--no-sandbox'] });
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String(e && e.message || e)));
+
+    // 1. 登录（服务器自带登录页：#code + go()）
+    await page.goto(`${ORIGIN}${BASE}/login.html`, { waitUntil: 'domcontentloaded' });
+    await page.fill('#code', 'YK-UI-V49');
+    await page.click('#go');
+    await page.waitForURL((u) => !/\/login/.test(String(u)), { timeout: 15000 }).catch(() => {});
+    await page.goto(`${ORIGIN}${BASE}/`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.yk-home-hero', { timeout: 30000 });
+    ok(true, '登录后落到「我的课程」首页');
+
+    // 2. 建课 → 按节工作台
+    await page.click('.yk-card-new');
+    await page.waitForSelector('.v2-modal input', { timeout: 10000 });
+    await page.fill('.v2-modal input', '真点课程');
+    await page.locator('.v2-modal button.v2-btn-primary').click();
+    await page.waitForSelector('[data-testid="wb-root"]', { timeout: 30000 });
+    await page.waitForSelector('.yk-splash', { state: 'detached', timeout: 15000 }).catch(() => {});
+    ok(true, '建课后进入按节工作台（wb-root 已渲染）');
+    ok(await page.locator('[data-testid="v48-rail"], .v2-pipeline, .v2-sidebar, .v2-stage-nav, [data-testid="v48-stage-header"], [data-testid="v48-steps"]').count() === 0, '旧三栏外壳（阶段轨 / 环节头 / 四段式横条）不再渲染');
+    ok(await page.locator('[data-testid="wb-tab-course"][aria-selected="true"]').count() === 1, 'F100：新课落在「课程」标签（备课资料）');
+    ok(await page.locator('[data-testid="wb-course-material"][aria-current="true"]').count() === 1, '课程标签左栏当前项 = 备课资料');
+    ok(/备课资料/.test(await page.textContent('[data-testid="wb-title"]')), '中栏标题 = 备课资料');
+    ok(await page.locator('[data-testid="wb-generate"]').count() === 1 && await page.locator('.wb-btn.primary').count() >= 1, '一屏只有一个橙色主按钮「生成 ▾」在顶行');
+    ok(await page.locator('[data-testid="wb-console"]').count() === 1 && /过程/.test(await page.textContent('[data-testid="wb-console"]')) && /问题/.test(await page.textContent('[data-testid="wb-console"]')), '底部任务台：过程 / 问题 两个标签');
+    ok(await page.locator('[data-testid="wb-chat"] input').count() === 1, '中栏有「让 AI 改」对话框');
+    await page.screenshot({ path: path.join(OUT, 'v49-A-material.png'), fullPage: false });
+
+    // 3. 课次标签：还没有节次 → 提示先做进度表
+    await page.click('[data-testid="wb-tab-lesson"]');
+    await page.waitForTimeout(400);
+    const lessonsText = await page.textContent('[data-testid="wb-lessons"]');
+    ok(/进度表/.test(lessonsText || ''), '课次标签：没有节次时提示先去进度表');
+    ok(await page.locator('[data-testid="wb-ptabs"] [role="tab"]').count() === 6, '产物页签 6 个（教学设计/课件/讲稿/测验/作业/微课）');
+    ok(await page.locator('[data-testid="wb-product-ppt"][data-locked="true"]').count() === 1, '课件页签锁定（契约未动：上游未确认）');
+
+    // 4. 课程标签 → 进度表：标题切换、底部有「确认进度表」
+    await page.click('[data-testid="wb-tab-course"]');
+    await page.click('[data-testid="wb-course-schedule"]');
+    await page.waitForFunction(() => /教学进度表/.test(document.querySelector('[data-testid="wb-title"]')?.textContent || ''), null, { timeout: 15000 });
+    ok(true, '点课程 → 教学进度表：中栏标题切换');
+    ok(await page.locator('[data-testid="wb-confirm"]').count() === 1 && await page.locator('[data-testid="wb-confirm"]').isDisabled(), '底部「确认进度表」在没有进度表时是灰的');
+    ok(await page.locator('[data-testid="wb-host"] [data-step="1"], [data-testid="wb-host"] [data-wb="batch"]').count() === 0 || !(await page.locator('[data-testid="wb-host"] [data-wb="batch"]').first().isVisible().catch(() => false)), '批量/复核分区默认藏起');
+    await page.screenshot({ path: path.join(OUT, 'v49-B-schedule.png'), fullPage: false });
+
+    // 5. 「生成 ▾」菜单：含目标直达 → 老弹窗照旧（缺学时阻塞、全流程可开始）
+    await page.click('[data-testid="wb-generate"]');
+    await page.waitForSelector('[data-testid="wb-gen-goal"]', { timeout: 5000 });
+    ok(/生成教学进度表/.test(await page.textContent('.wb-menu')), '生成菜单第一项 = 生成教学进度表（当前环节）');
+    await page.click('[data-testid="wb-gen-goal"]');
+    await page.waitForSelector('[data-testid="v48-goal"]', { timeout: 10000 });
+    ok(await page.locator('.v48-goal-card').count() === 5, '目标直达弹窗 5 个目标');
+    await page.waitForFunction(() => /教学进度表/.test(document.querySelector('[data-testid="v48-goal-path"]')?.textContent || ''), null, { timeout: 15000 });
+    ok(await page.locator('[data-testid="v48-goal-blockers"]').count() === 1 && /每次课学时/.test(await page.textContent('[data-testid="v48-goal-blockers"]')), '新课没填学时 → 阻塞提示"缺每次课学时"');
+    ok(await page.locator('[data-testid="v48-goal-go"]').isDisabled(), '有阻塞时「就这样开始」不可点');
+    await page.screenshot({ path: path.join(OUT, 'v49-C-goal.png'), fullPage: false });
+    await page.click('.v48-goal-card[data-goal="all"]');
+    await page.click('[data-testid="v48-goal-go"]');
+    await page.waitForSelector('[data-testid="v48-goal"]', { state: 'detached', timeout: 5000 });
+    await page.waitForFunction(() => /教学进度表/.test(document.querySelector('[data-testid="wb-title"]')?.textContent || ''), null, { timeout: 15000 });
+    ok(true, '全流程 → 回到进度表');
+
+    // 6. 任务台可折叠；安全：不出现服务器路径
+    await page.click('[data-testid="wb-console-toggle"]');
+    ok(await page.locator('[data-testid="wb-console"].collapsed').count() === 1, '任务台可收起');
+    const body = await page.textContent('body');
+    const dataNorm = DATA.replace(/\\/g, '/');
+    ok(!(body || '').includes('/opt/yuke') && !(body || '').replace(/\\/g, '/').includes(dataNorm), '工作区页面不出现服务器数据根路径');
+
+    // 7. 经典外壳仍可用（安全阀）：?shell=classic
+    await page.goto(`${ORIGIN}${BASE}/?shell=classic`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('[data-testid="v48-rail"], .yk-home-hero', { timeout: 30000 });
+    if (await page.locator('.yk-home-hero').count()) { await page.locator('.yk-card:not(.yk-card-new)').first().click(); await page.waitForSelector('[data-testid="v48-rail"]', { timeout: 30000 }); }
+    ok(await page.locator('[data-testid="v48-rail"]').count() === 1, '?shell=classic 回到 v4.8 三栏外壳（安全阀）');
+    await page.goto(`${ORIGIN}${BASE}/?shell=lesson`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('[data-testid="wb-root"], .yk-home-hero', { timeout: 30000 });
+    ok(true, '?shell=lesson 切回按节工作台');
+
+    // 8. 返回首页
+    if (await page.locator('.yk-back').count()) await page.click('.yk-back');
+    await page.waitForSelector('.yk-wall', { timeout: 10000 });
+    ok(await page.locator('.yk-card-del').count() >= 1, '首页课程卡片有「删除」入口');
+
+    ok(errors.length === 0, `页面无未捕获 JS 错误${errors.length ? '（' + errors.slice(0, 3).join(' | ') + '）' : ''}`);
+    await ctx.close();
+  } catch (e) {
+    fail++;
+    console.log('  ✗ 门禁自身异常：' + (e && e.message || e));
+    console.log(logs.slice(-1500));
+  } finally {
+    if (browser) await browser.close().catch(() => {});
+    child.kill();
+  }
+  console.log(`\n[verify-ui-shell-v49] ${pass} 过 / ${fail} 败 · 截图：${OUT}`);
+  process.exit(fail ? 1 : 0);
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });

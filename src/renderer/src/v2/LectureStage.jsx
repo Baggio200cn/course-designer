@@ -155,7 +155,9 @@ export default function LectureStage({
   dt,
   shorten,
   onArtifactsRefresh,   // 2026-08-20：批量完成后刷新右栏产物面板（此前停在第1节不动）
-  onGoNextStage,        // 2026-08-21：复核面板"全部确认/进入下一环节"
+  onGoNextStage,        // 2026-08-21：复核面板"全部确认/进入下一环节",
+  preferredLessonNumber = 0,   // 批 4：按节工作台指定当前节
+  onRegisterActions,            // 批 4：把本环节的确认/导出/生成/改稿动作交给外壳的底部栏与「生成」菜单
 }) {
   // ── 节课列表 + 当前编辑节课 ─────────────────────────────────────
   // v4.3.3 新版：讲稿最大化预览
@@ -987,6 +989,33 @@ export default function LectureStage({
       return { ok: true };
     } catch (e) { return { ok: false, error: e.message }; }
   };
+  // 批 4：外壳选了某一节 → 这里跟着切（有讲稿就载入那份，没有就切到新建态并预填节次）
+  useEffect(() => {
+    const n = Number(preferredLessonNumber);
+    if (!n || !lessons.length) return;
+    if (Number(lessonForm.lessonNumber) === n) return;
+    const hit = lessons.find((l) => Number(l.lessonNumber) === n);
+    if (hit) { if (currentLessonId !== hit.id) loadLesson(hit.id); }
+    else { loadLesson(null); setLessonForm((f) => ({ ...f, lessonNumber: n })); setFormStamp((x) => x + 1); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preferredLessonNumber, lessons]);
+  // 批 4：外壳的「让 AI 改」——与 LectureChatPanel 同一通道，改完立即自动保存
+  const wbChatPatch = async (instruction) => {
+    const currentScript = lessonForm.finalScript || lessonForm.draftScript || '';
+    if (!currentLessonId || !currentScript) throw new Error('这一节还没有讲稿正文，先生成或导入');
+    const res = await api.lessonChatPatchV2({
+      notebookId: selectedNotebookId,
+      lessonMeta: { lessonNumber: lessonForm.lessonNumber, topic: lessonForm.topic, chapter: lessonForm.chapter, theoryHours: lessonForm.theoryHours, practiceHours: lessonForm.practiceHours, weekRange: lessonForm.weekRange },
+      currentScript, instruction, attachments: [],
+    });
+    if (!res?.success) throw new Error(res?.error || 'AI 改稿失败');
+    const newScript = String(res.data?.newScript || '');
+    if (newScript.length < 200) throw new Error('AI 返回的讲稿过短，未采用');
+    const nextForm = { ...lessonForm, finalScript: newScript };
+    setLessonForm(nextForm); setFormStamp((x) => x + 1);
+    await autoSaveDraft(nextForm, 'AI 改稿');
+    return `已按「${instruction}」改好并自动保存，看一眼没问题就点「确认」。`;
+  };
   // 批量源 = 已确认 PPT（携带 lessonMeta）；done 取已确认讲稿；按节去重（取最新 PPT）
   const _batchLessons = (() => {
     const byLesson = new Map();
@@ -1009,8 +1038,24 @@ export default function LectureStage({
   })();
 
   // ── 渲染 ─────────────────────────────────────────────────────
+  // 批 4：把动作登记给外壳（每次渲染刷新引用，外壳读的是 ref，不触发重渲染）
+  useEffect(() => {
+    if (typeof onRegisterActions !== 'function') return;
+    onRegisterActions({
+      confirm: onConfirm,
+      exportWord: onExportWord,
+      canConfirm: Boolean(currentLessonId),
+      generate: (ln) => {
+        const l = (_batchLessons || []).find((x) => Number(x.lessonNumber) === Number(ln));
+        if (!l) return Promise.resolve({ ok: false, error: `第 ${ln} 节还没有已确认的课件——讲稿要按课件页序写` });
+        return generateOneLecture(l);
+      },
+      chat: wbChatPatch,
+    });
+  });
+
   return (
-    <section className="v2-stage-layout" style={{ display: 'flex', flexDirection: 'row', alignItems: 'stretch', minHeight: 'calc(100vh - 200px)' }}>
+    <section className="v2-stage-layout" data-lesson={lessonForm.lessonNumber} data-lesson-id={currentLessonId || ""} style={{ display: 'flex', flexDirection: 'row', alignItems: 'stretch', minHeight: 'calc(100vh - 200px)' }}>
       <div className="v2-stage-center" style={{ flex: '1 1 auto', minWidth: 560, overflow: 'auto' }}>
         {/* ══ ① 备料与批量 ══ 这一步要做多少、做哪些、料够不够 ══ */}
         <StageSection
@@ -1892,6 +1937,7 @@ export default function LectureStage({
       {!chatOpen ? (
         <button
           type="button"
+          className="yk-lecture-chat-fab"
           onClick={() => setChatOpen(true)}
           style={{
             position: 'fixed', right: 24, bottom: 96, zIndex: 60,

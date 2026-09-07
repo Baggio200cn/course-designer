@@ -549,3 +549,13 @@ v4.8.0 更新改做到新稿——导航加 09、首屏标签带版本、STEP 9�
 - **Worker 并发 4**（原 2；此前 HTTP 并发是无限的，不能退化太多）；Worker 退出时删自己的心跳行。
 - **判据**：verify-web-server 90/90（45 通道 / 进度表登记即回 / 目标直达前置检查内联 / 状态 idle）；verify-jobs 28/28；workflow 317；canvas 全过；UI 两道真点门禁。
 - **有意不做**：长通道里的中途取消仍只能在完成时生效；`v2:reviewStageBatch`/`confirmStageBatch`/导出类不进任务台（不调 AI，秒级）。
+
+## 2026-09-07 · 批 4a「按节工作台」落地（本机两道真点门禁全绿，待部署）
+
+- **外壳**（`src/renderer/src/v2/workbench/`）：`LessonWorkbench.jsx` 纯展示 + `useWorkbench.js` 接线 + `lesson-matrix.js` 节×产物矩阵 + `TaskConsole.jsx` 任务台 + `workbench.css` 灰白/橙主题。参考老师给的 CodeScroll 界面：顶行两个大标签「课次 / 课程」+ 唯一橙色「生成 ▾」；左栏一节一行六个圆点（none/running/draft/done/dirty）；中栏「第 N 节 · 主题」→ 六个产物页签 → 「让 AI 改」对话框 → 结果区 → 底部「输出 ▾ / 确认」；底部任务台「过程 / 问题」。
+- **承载策略（4a 只搬不改内核）**：现有 9 个环节组件原样塞进 `.wb-host`；它们的 ①批量 ②复核 分区（StageSection/StageDivider 打 `data-step`，BatchLessonPanel/BatchReviewPanel 打 `data-wb="batch"`）默认 CSS 藏起，「生成 ▾ → 生成全部节」才展开；右栏（.v2-stage-right）改为下沉。
+- **切节机制**：外壳选节 → 设计（switchDesignLesson）/ 课件（viewLessonNumber）/ 微课（targetLessonNumber）由 V2App 显式切；讲稿 / 测验 / 作业加 `preferredLessonNumber` prop 跟着切；三者加 `onRegisterActions` 把确认/导出/单节生成/AI 改稿登记给外壳（ref，不触发重渲染）；ReportStage 登记 AI 改稿；微课 AI 改稿可带参。
+- **数据源**：矩阵由 进度表行 ∪ 设计节 ∪ 各产物 lessonNumber ∪ 任务台在跑的单 合成；「问题」= 需重看 + AI 铺路未复核 + 失败的单，点「打开」直跳该节该产物。任务台走 `/api/jobs` + SSE `job:update`（preload 新增 `onJobUpdate`）。
+- **安全阀**：`?shell=classic` / localStorage `yk:shell=classic` 回 v4.8 三栏外壳；`?shell=lesson` 切回。观察一轮后删旧壳。
+- **门禁**：`verify-ui-shell-v49`（27）/ `verify-ui-seeded-v49`（33，含：2 节两行六圆点 / 课件 8 页 16:9 / 批量分区默认藏、菜单展开 / 讲稿跟节切、新建态节次=2 / 目标直达从生成菜单进 / 重新确认进度表 → 圆点变黄 + 问题清单 3 条 + 「打开」跳设计 / 报告锁定写原因）替代 v48 两道；V2App 5640 行（阈值 5650，接线全在 useWorkbench.js）。
+- **4b 挂账**：环节组件内部仍有各自的节次条/助手状态/右栏；讲稿的浮动「AI 改稿」按钮与外壳对话框重复；设计/课件/测验/作业无 AI 改稿通道（对话框禁用并提示）；课程级「课程信息」仍走顶栏抽屉。

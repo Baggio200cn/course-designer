@@ -1,0 +1,121 @@
+/**
+ * lesson-matrix.js — 按节工作台的数据骨架（批 4 · 2026-09-07）
+ *
+ * 老师心里的单位是"第 3 节的课件"，不是"课件环节"。这里把进度表行、教学设计节、各类产物、任务台在跑的单
+ * 合成一张"节 × 产物"矩阵：每节一行，六样产物各一个状态。纯函数，零 IPC。
+ *
+ * 状态语义（左栏圆点 / 产物页签的颜色都只认这六个词）：
+ *   none    还没有
+ *   running 任务台里有这节这样产物的单在跑
+ *   draft   有产物但没确认（含 AI 铺路的草稿）
+ *   done    已确认
+ *   dirty   上游改了，需重看
+ */
+export const PRODUCTS = [
+  ['design', '教学设计'],
+  ['ppt', '课件'],
+  ['lecture', '讲稿'],
+  ['quiz', '测验'],
+  ['homework', '作业'],
+  ['video', '微课'],
+];
+export const PRODUCT_NAME = Object.fromEntries(PRODUCTS);
+
+/** 任务通道 → 产物（用于圆点"在跑"态与任务台的中文标签） */
+export const CHANNEL_PRODUCT = {
+  'v2:generateDesign': 'design', 'v2:importDesign': 'design',
+  'v2:generatePptPlan': 'ppt', 'v2:regeneratePptPage': 'ppt', 'v2:generatePptPageCandidates': 'ppt', 'v2:pptCoverageFix': 'ppt', 'v2:regenerateDynamicExercise': 'ppt', 'v2:suggestPptDesignTokens': 'ppt', 'v2:pptStoryboardPrompts': 'ppt', 'v2:importPptOutline': 'ppt',
+  'v2:lessonGenerateDraft': 'lecture', 'v2:lessonGenerateFormal': 'lecture', 'v2:generateLectureFromPpt': 'lecture', 'v2:lectureAutoFix': 'lecture', 'v2:lessonChatPatch': 'lecture',
+  'v2:quizGenerate': 'quiz', 'v2:quizAutoFix': 'quiz',
+  'v2:homeworkGenerate': 'homework', 'v2:homeworkAutoFix': 'homework',
+  'v2:generateMicroVideo': 'video', 'v2:videoAutoFix': 'video', 'v2:microVideoChatPatch': 'video',
+  'v2:generateSchedule': 'schedule', 'v2:generateReport': 'report', 'v2:reportChatPatch': 'report',
+  'v2:extractCourseContext': 'material', 'v2:previewCourseInfoFromFiles': 'material', 'v2:courseFactsDraft': 'material',
+  'v2:autoPathRun': 'autopath',
+};
+export const CHANNEL_LABEL = {
+  'v2:generateDesign': '教学设计', 'v2:importDesign': '导入教学设计',
+  'v2:generatePptPlan': '课件框架', 'v2:regeneratePptPage': '课件单页重生', 'v2:generatePptPageCandidates': '课件配图', 'v2:pptCoverageFix': '课件补漏', 'v2:regenerateDynamicExercise': '课件练习页', 'v2:suggestPptDesignTokens': '课件配色', 'v2:pptStoryboardPrompts': '配图提示词', 'v2:importPptOutline': '导入课件',
+  'v2:lessonGenerateDraft': '讲稿草稿', 'v2:lessonGenerateFormal': '讲稿正式稿', 'v2:generateLectureFromPpt': '讲稿', 'v2:lectureAutoFix': '讲稿 AI 修复', 'v2:lessonChatPatch': '讲稿 AI 改稿',
+  'v2:quizGenerate': '测验', 'v2:quizAutoFix': '测验 AI 修复',
+  'v2:homeworkGenerate': '作业', 'v2:homeworkAutoFix': '作业 AI 修复',
+  'v2:generateMicroVideo': '微课', 'v2:videoAutoFix': '微课 AI 修复', 'v2:microVideoChatPatch': '微课 AI 改稿',
+  'v2:generateSchedule': '进度表', 'v2:generateReport': '实施报告', 'v2:reportChatPatch': '报告 AI 改稿',
+  'v2:extractCourseContext': '课程语境档案', 'v2:previewCourseInfoFromFiles': '课程信息预填', 'v2:courseFactsDraft': '课程事实',
+  'v2:autoPathRun': '目标直达（AI 铺路）', 'v2:generateStageInfographic': '信息图', 'v2:generateDiagram': '示意图',
+};
+export function jobLabel(job) {
+  const sc = (job && job.scope) || {};
+  const ln = Number(sc.lessonNumber) > 0 ? `第 ${sc.lessonNumber} 节` : '';
+  return ln + (CHANNEL_LABEL[job && job.channel] || String(job && job.channel || '').replace(/^v2:/, ''));
+}
+
+function lessonOf(a) {
+  const n = Number(a && a.metadata && a.metadata.lessonNumber);
+  if (n > 0) return n;
+  const m = Number(a && a.content && a.content.lessonMeta && a.content.lessonMeta.lessonNumber);
+  return m > 0 ? m : 0;
+}
+
+/** 一节一样产物的状态 */
+export function productState(list, isConfirmed, running) {
+  if (running) return 'running';
+  const live = (list || []).filter((a) => a && a.status !== 'deleted');
+  if (!live.length) return 'none';
+  if (live.some((a) => a.dirty === true)) return 'dirty';
+  if (live.some((a) => isConfirmed(a))) return 'done';
+  return 'draft';
+}
+
+/**
+ * @param {object} p
+ * @param {Array} p.scheduleRows   进度表行 [{session, content|topic, hours}]
+ * @param {Array} p.designLessons  设计节 [{lessonNumber, topic, totalHours}]
+ * @param {object} p.stageArtifacts {design:[...], ppt:[...], ...}
+ * @param {object} p.primaryTypes   STAGE_PRIMARY_ARTIFACTS
+ * @param {Function} p.isConfirmed  artifactIsConfirmed
+ * @param {Array} p.jobs            任务台的单 [{channel, status, scope}]
+ */
+export function buildLessonMatrix({ scheduleRows = [], designLessons = [], stageArtifacts = {}, primaryTypes = {}, isConfirmed = () => false, jobs = [] } = {}) {
+  const map = new Map();
+  const touch = (ln, patch) => {
+    const n = Number(ln); if (!(n > 0)) return null;
+    if (!map.has(n)) map.set(n, { lessonNumber: n, topic: '', hours: 0, products: {}, artifacts: {} });
+    const row = map.get(n);
+    for (const [k, v] of Object.entries(patch || {})) if (v != null && v !== '' && !row[k]) row[k] = v;
+    return row;
+  };
+  for (const r of scheduleRows || []) touch(r && r.session, { topic: String((r && (r.content || r.topic)) || '').trim(), hours: Number(r && r.hours) || 0, week: r && r.week });
+  for (const d of designLessons || []) touch(d && d.lessonNumber, { topic: String((d && d.topic) || '').trim(), hours: Number(d && d.totalHours) || 0 });
+  const running = new Set();
+  for (const j of jobs || []) {
+    if (!j || (j.status !== 'queued' && j.status !== 'running')) continue;
+    const p = CHANNEL_PRODUCT[j.channel]; const ln = Number(j.scope && j.scope.lessonNumber);
+    if (p && ln > 0) running.add(`${ln}:${p}`);
+  }
+  for (const [p] of PRODUCTS) {
+    const types = primaryTypes[p] || [];
+    const byLesson = new Map();
+    for (const a of stageArtifacts[p] || []) {
+      if (!a || !types.includes(a.type)) continue;
+      const ln = lessonOf(a); if (!(ln > 0)) continue;
+      touch(ln, { topic: String((a.metadata && (a.metadata.topic || a.metadata.lessonTopic)) || '').trim() });
+      if (!byLesson.has(ln)) byLesson.set(ln, []);
+      byLesson.get(ln).push(a);
+    }
+    for (const row of map.values()) {
+      const list = byLesson.get(row.lessonNumber) || [];
+      row.artifacts[p] = list;
+      row.products[p] = productState(list, isConfirmed, running.has(`${row.lessonNumber}:${p}`));
+    }
+  }
+  return [...map.values()].sort((a, b) => a.lessonNumber - b.lessonNumber);
+}
+
+export const STATE_LABEL = { none: '还没有', running: '生成中', draft: '待确认', done: '已确认', dirty: '上游改了 · 需重看' };
+
+/** 课程级三件事的状态（进度表 / 报告；备课资料不分状态） */
+export function courseItemState(stageArtifacts, key, isConfirmed, jobs) {
+  const running = (jobs || []).some((j) => j && (j.status === 'queued' || j.status === 'running') && CHANNEL_PRODUCT[j.channel] === key);
+  return productState(stageArtifacts[key] || [], isConfirmed, running);
+}

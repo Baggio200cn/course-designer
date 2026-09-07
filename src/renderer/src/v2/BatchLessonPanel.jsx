@@ -204,7 +204,7 @@ export default function BatchLessonPanel({
     : 0;
 
   return (
-    <div className="v2-panel" style={{ marginTop: 12, border: '1px solid #CBD5E1' }}>
+    <div className="v2-panel" data-wb="batch" style={{ marginTop: 12, border: '1px solid #CBD5E1' }}>
       <div className="v2-panel-head">
         <h3>📚 多节批量 · {stageLabel}</h3>
           {postFix ? (

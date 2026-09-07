@@ -52,6 +52,7 @@ export default function ReportStage({
   dt,
   api,
   courseName,
+  onRegisterActions,   // 批 4：外壳的「让 AI 改」
 }) {
   const report = reportState.report || null;
   // 2026-08-22 老师「先输出 html，在上面编辑，确认后刷新，再出 word/pdf」：
@@ -88,8 +89,8 @@ export default function ReportStage({
   const [chatInstruction, setChatInstruction] = useState('');
   const [chatBusy, setChatBusy] = useState(false);
   const [chatReceipt, setChatReceipt] = useState('');
-  const doChatPatch = async () => {
-    const instruction = chatInstruction.trim();
+  const doChatPatch = async (arg) => {
+    const instruction = (typeof arg === 'string' ? arg : chatInstruction).trim();
     if (!instruction || !report || typeof api?.reportChatPatchV2 !== 'function') return;
     setChatBusy(true);
     try {
@@ -725,6 +726,12 @@ const Field = ({ label, children, hint }) => (
 function ReportEditor({ report, outcomes, reflection, updatePath, updateOutcome, updateReflection }) {
   const obj = report.teachingObjectives || {};
   const kd = report.keyPointsAndDifficulties || {};
+
+  // 批 4：外壳的「让 AI 改」走同一条 reportChatPatch
+  useEffect(() => {
+    if (typeof onRegisterActions !== 'function') return;
+    onRegisterActions({ chat: async (text) => { if (!report) throw new Error('报告还没生成'); await doChatPatch(text); return '已按要求修改（未保存），满意就在下面点「保存修改」。'; } });
+  });
 
   return (
     <div style={{ padding: 8 }}>

@@ -26,7 +26,10 @@ import StageHeader from './shell/StageHeader';
 import StageFooterBar from './shell/StageFooterBar';
 import ContextDrawer from './shell/ContextDrawer';
 import GoalPicker from './shell/GoalPicker';
-import ImportReplace from './shell/ImportReplace';   // v4.8 第④批：导入替代生成   // v4.8 第②批：目标直达
+import ImportReplace from './shell/ImportReplace';
+import LessonWorkbench from './workbench/LessonWorkbench';   // 批 4（2026-09-07）：按节工作台外壳
+import { useWorkbench } from './workbench/useWorkbench';
+import './workbench/workbench.css';   // v4.8 第④批：导入替代生成   // v4.8 第②批：目标直达
 // v4.3.3 八阶段：在线测验 + 课后作业
 import QuizStage from './QuizStage';
 import HomeworkStage from './HomeworkStage';
@@ -1376,6 +1379,12 @@ export default function V2App() {
   const [showHelp, setShowHelp] = useState(false);            // v4.5.1：app 内帮助中心
   // v4.8：专家模式 = 展开右栏抽屉（课程信息/素材池/课程库/耗时）。新手默认收起，选择记住。
   const [expertMode, setExpertMode] = useState(() => readLocalStorage('yk:expertMode') === '1');
+  // ── 批 4（2026-09-07）· 按节工作台 ────────────────────────────────────
+  //   默认新外壳；?shell=classic 或 localStorage yk:shell=classic 回到 v4.8 三栏外壳（安全阀，观察一轮后删）。
+  const [lessonFirst] = useState(() => {
+    try { const u = new URLSearchParams(window.location.search); if (u.get('shell') === 'classic') { writeLocalStorage('yk:shell', 'classic'); return false; } if (u.get('shell') === 'lesson') { writeLocalStorage('yk:shell', ''); return true; } } catch (_) { /* ignore */ }
+    return readLocalStorage('yk:shell') !== 'classic';
+  });
   const toggleExpertMode = () => setExpertMode((v) => { const n = !v; writeLocalStorage('yk:expertMode', n ? '1' : ''); return n; });
   // v4.8 第②批：「这次要做什么」目标直达弹窗（备课空间确认后弹；左栏随时可开）
   const [goalPicker, setGoalPicker] = useState(false);
@@ -4249,8 +4258,8 @@ export default function V2App() {
     } finally { setBusyKey(''); }
   };
   // 2026-08-18 老师反馈「应该有AI助手进行讨论修改」：一句话指令 → AI patch 方案 → 就地更新（未保存态）
-  const handleMicroVideoChatPatch = async () => {
-    const instruction = (microVideoState.chatInstruction || '').trim();
+  const handleMicroVideoChatPatch = async (instructionArg) => {
+    const instruction = (typeof instructionArg === 'string' ? instructionArg : (microVideoState.chatInstruction || '')).trim();
     const current = microVideoState.microVideo;
     if (!instruction || !current) return;
     setBusyKey('video:chatPatch');
@@ -4654,91 +4663,14 @@ export default function V2App() {
 
   // v4.3.3 D14（2026-05-18）：handleSaveRawJson 已删除（v3 framework raw JSON 编辑器入口，UI 早已下线，无 JSX 引用此函数）
 
+  const { wbLesson, wbRegRef, shellProps } = useWorkbench({ api, selectedNotebookId, selectedNotebook, lessonFirst, currentStage, unlockedStages, workflowState, stageArtifacts, artifactIsConfirmed, STAGE_PRIMARY_ARTIFACTS, STAGE_TITLE_MAP, scheduleState, designLessons, designState, switchDesignLesson, setPptState, pptState, videoArtifacts, microVideoBatchLessons, setMicroVideoState, microVideoState, reportState, setAssistantStatus, selectStage, handleConfirmSchedule, handleExportScheduleWord, handleGenerateSchedule, handleConfirmDesign, handleExportDesignWord, generateOneDesign, handleConfirmPpt, handleExportPpt, handleBatchGeneratePptLesson, handleConfirmMicroVideo, handleBatchGenerateMicroVideoLesson, handleMicroVideoChatPatch, handleConfirmReport, handleExportReport, handleGenerateReport, busyKey, panelBatchRunning, loadNotebookContext, setGoalPicker, arr });   // 批 4：按节工作台全部接线在 workbench/useWorkbench.js
+
   if (!isDesktop) {
     return <div className="v2-shell"><main className="v2-home"><div className="v2-placeholder">请在 Electron 桌面环境中运行。</div></main></div>;
   }
 
-  return (
-   <SessionProvider api={api} notebookId={selectedNotebookId}>
-    <div className="v2-shell">
-      {/* v4.5.0 开场屏（分场景：首次/更新后 10s · 日常 1.8s · 可跳过） */}
-      {showSplash && <Splash onDone={() => setShowSplash(false)} />}
-      {/* v4.5.0：首页有自己的顶栏（yk-home-top），仅工作区显示 shell 顶栏——修 v4.4.0 双顶栏 */}
-      {selectedNotebookId && (
-      <WorkspaceTopbar
-        logo={<YkLogo size={30} />}
-        appVer={YK_APP_VER}
-        build={YK_BUILD}
-        commit={(typeof window !== 'undefined' && window.__YUKE_WEB__ && window.__YUKE_WEB__.commit) || ''}
-        notebook={selectedNotebook}
-        onBack={() => { if (!guardLeaveBatch()) return; setSelectedNotebookId(null); refreshNotebookCards(); }}
-        onHelp={() => setShowHelp(true)}
-        onSettings={() => { loadApiForm(); setShowApi(true); }}
-        drawerOpen={expertMode}
-        onToggleDrawer={toggleExpertMode}
-      />
-      )}
-
-      {!selectedNotebookId ? (
-        <HomeView notebooks={notebooks} onSelect={setSelectedNotebookId} onDelete={deleteNotebookAction} onCreateClick={() => setShowCreate(true)} onApiClick={() => { loadApiForm(); setShowApi(true); }} onHelpClick={() => setShowHelp(true)} />
-      ) : (
-        <div className={`v2-layout v48-layout${expertMode ? ' v48-drawer-open' : ''}`}>
-          {/* v4.8 三栏归位：左栏只剩一条阶段轨（原「笔记本列表 / 阶段导航 / 素材与工作区」三段与右下角浮标全部退役） */}
-          <StageRail
-            stageCards={stageCards}
-            currentStage={currentStage}
-            counts={stageCounts}
-            busyKey={busyKey}
-            reportBlockersCount={arr(workflowState?.reportBlockers).length}
-            onSelect={selectStage}
-            expertMode={expertMode}
-            onToggleExpert={toggleExpertMode}
-            onGoal={() => setGoalPicker(true)}
-          />
-          <main className="v2-main v48-main">
-            {/* 2026-05-16 v4.2.0 Phase A：会话上下文面包屑 —— 全 stage 共享 */}
-            {selectedNotebook && (currentStage === 'design' || currentStage === 'lecture' || currentStage === 'ppt' || currentStage === 'video' || currentStage === 'report') ? (
-              <SessionBreadcrumb
-                notebook={selectedNotebook}
-                currentStage={currentStage}
-                lessons={designLessons}
-                onSwitchLesson={async (lessonNumber) => {
-                  // 切节课后刷新所有 stage 数据
-                  const res = await api.switchActiveLessonV2({ notebookId: selectedNotebookId, lessonNumber });
-                  if (res?.success) {
-                    await loadNotebookContext(selectedNotebookId);
-                  }
-                }}
-              />
-            ) : null}
-            {/* v4.8 三栏归位：环节头取代原「课程标题块 + 服务器路径 + 九宫格」——中栏从第一像素起就是当前环节 */}
-            <StageHeader
-              index={STAGE_KEYS_V4.indexOf(currentStage)}
-              card={currentStageCard}
-              counts={stageCounts[currentStage]}
-              generating={busy && String(busyKey).startsWith(currentStage)}
-              avatarSrc={stageAssistantAvatar(currentStage)}
-              avatarName={stageAssistantTeacher(currentStage)}
-              onAssistant={() => setAssistantStage(currentStage)}
-              showForceUnlock={(() => {
-                // D9.3 原条件原样：非 locked 且 ≤ video 且状态 review_needed/completed/available
-                const k = currentStageCard?.state?.key;
-                return k !== 'locked' && currentStage !== 'report' && currentStage !== 'schedule' && currentStage !== 'material'
-                  && (k === 'review_needed' || k === 'completed' || k === 'available');
-              })()}
-              onForceUnlock={() => handleForceUnlockNext(currentStage)}
-              dirtyCount={stageCounts[currentStage]?.dirty || 0}
-              dirtyReason={stageCounts[currentStage]?.dirtyReason || ''}
-              autoPathCount={stageCounts[currentStage]?.autoPath || 0}
-              onImportReplace={() => setImportReplace(true)}
-              loadFails={ctxLoadFails}
-              onReloadCtx={() => { setCtxLoadFails([]); loadNotebookContext(selectedNotebookId); }}
-            />
-
-            {/* 2026-08-10 老师拍板「页面很乱，这个质量面板有存在的必要吗」：
-                独立质量检查面板删除（原 C7 面板 + ENABLE_AGENT_UI=false 的死代码 Agent 双栏一并下线）——
-                "建议"类提示在 ② 批量复核 / 确认结果里已有唯一入口，不再重复出口；
-                仅保留"需处理"红条：这些项会拦住导出，必须把原因亮给老师。 */}
+  const stageNodes = (
+    <>
             {currentStage === 'ppt' && arr(currentRuntimeMeta.quality?.errors).length > 0 ? (
               <div style={{ margin: '10px 0', padding: '10px 14px', borderRadius: 8, background: '#FEF2F2', border: '1px solid #FCA5A5', color: '#991B1B', fontSize: 13 }}>
                 <strong>⛔ 有 {arr(currentRuntimeMeta.quality.errors).length} 个问题会拦住导出：</strong>
@@ -4767,6 +4699,8 @@ export default function V2App() {
                 shorten={shorten}
                 onArtifactsRefresh={() => loadNotebookContext(selectedNotebookId)}
                 onGoNextStage={goNextStage}
+                preferredLessonNumber={lessonFirst ? wbLesson : 0}
+                onRegisterActions={(a) => { wbRegRef.current.lecture = a; }}
               />
             ) : null}
 
@@ -4833,7 +4767,8 @@ export default function V2App() {
                 busy={busy}
                 onStageDataChanged={() => loadNotebookContext(selectedNotebookId)}
                 // 2026-08-10 Sprint C3：把"我在哪一节"跨阶段带过去（课件阶段的按节视图/节次上下文）
-                preferredLessonNumber={Number(pptState.viewLessonNumber) || Number(pptState.lessonContext?.lessonNumber) || 0}
+                preferredLessonNumber={lessonFirst ? wbLesson : (Number(pptState.viewLessonNumber) || Number(pptState.lessonContext?.lessonNumber) || 0)}
+                onRegisterActions={(a) => { wbRegRef.current.quiz = a; }}
               />
             ) : null}
 
@@ -4847,6 +4782,8 @@ export default function V2App() {
                 setAssistantStatus={setAssistantStatus}
                 busy={busy}
                 onStageDataChanged={() => loadNotebookContext(selectedNotebookId)}
+                preferredLessonNumber={lessonFirst ? wbLesson : 0}
+                onRegisterActions={(a) => { wbRegRef.current.homework = a; }}
               />
             ) : null}
 
@@ -4986,8 +4923,98 @@ export default function V2App() {
                 dt={dt}
                 api={api}
                 courseName={selectedNotebook?.name}
+                onRegisterActions={(a) => { wbRegRef.current.report = a; }}
               />
             ) : null}
+    </>
+  );
+
+  return (
+   <SessionProvider api={api} notebookId={selectedNotebookId}>
+    <div className="v2-shell">
+      {/* v4.5.0 开场屏（分场景：首次/更新后 10s · 日常 1.8s · 可跳过） */}
+      {showSplash && <Splash onDone={() => setShowSplash(false)} />}
+      {/* v4.5.0：首页有自己的顶栏（yk-home-top），仅工作区显示 shell 顶栏——修 v4.4.0 双顶栏 */}
+      {selectedNotebookId && (
+      <WorkspaceTopbar
+        logo={<YkLogo size={30} />}
+        appVer={YK_APP_VER}
+        build={YK_BUILD}
+        commit={(typeof window !== 'undefined' && window.__YUKE_WEB__ && window.__YUKE_WEB__.commit) || ''}
+        notebook={selectedNotebook}
+        onBack={() => { if (!guardLeaveBatch()) return; setSelectedNotebookId(null); refreshNotebookCards(); }}
+        onHelp={() => setShowHelp(true)}
+        onSettings={() => { loadApiForm(); setShowApi(true); }}
+        drawerOpen={expertMode}
+        onToggleDrawer={toggleExpertMode}
+      />
+      )}
+
+      {!selectedNotebookId ? (
+        <HomeView notebooks={notebooks} onSelect={setSelectedNotebookId} onDelete={deleteNotebookAction} onCreateClick={() => setShowCreate(true)} onApiClick={() => { loadApiForm(); setShowApi(true); }} onHelpClick={() => setShowHelp(true)} />
+      ) : lessonFirst ? (
+        <LessonWorkbench {...shellProps}>
+          {stageNodes}
+        </LessonWorkbench>
+      ) : (
+        <div className={`v2-layout v48-layout${expertMode ? ' v48-drawer-open' : ''}`}>
+          {/* v4.8 三栏归位：左栏只剩一条阶段轨（原「笔记本列表 / 阶段导航 / 素材与工作区」三段与右下角浮标全部退役） */}
+          <StageRail
+            stageCards={stageCards}
+            currentStage={currentStage}
+            counts={stageCounts}
+            busyKey={busyKey}
+            reportBlockersCount={arr(workflowState?.reportBlockers).length}
+            onSelect={selectStage}
+            expertMode={expertMode}
+            onToggleExpert={toggleExpertMode}
+            onGoal={() => setGoalPicker(true)}
+          />
+          <main className="v2-main v48-main">
+            {/* 2026-05-16 v4.2.0 Phase A：会话上下文面包屑 —— 全 stage 共享 */}
+            {selectedNotebook && (currentStage === 'design' || currentStage === 'lecture' || currentStage === 'ppt' || currentStage === 'video' || currentStage === 'report') ? (
+              <SessionBreadcrumb
+                notebook={selectedNotebook}
+                currentStage={currentStage}
+                lessons={designLessons}
+                onSwitchLesson={async (lessonNumber) => {
+                  // 切节课后刷新所有 stage 数据
+                  const res = await api.switchActiveLessonV2({ notebookId: selectedNotebookId, lessonNumber });
+                  if (res?.success) {
+                    await loadNotebookContext(selectedNotebookId);
+                  }
+                }}
+              />
+            ) : null}
+            {/* v4.8 三栏归位：环节头取代原「课程标题块 + 服务器路径 + 九宫格」——中栏从第一像素起就是当前环节 */}
+            <StageHeader
+              index={STAGE_KEYS_V4.indexOf(currentStage)}
+              card={currentStageCard}
+              counts={stageCounts[currentStage]}
+              generating={busy && String(busyKey).startsWith(currentStage)}
+              avatarSrc={stageAssistantAvatar(currentStage)}
+              avatarName={stageAssistantTeacher(currentStage)}
+              onAssistant={() => setAssistantStage(currentStage)}
+              showForceUnlock={(() => {
+                // D9.3 原条件原样：非 locked 且 ≤ video 且状态 review_needed/completed/available
+                const k = currentStageCard?.state?.key;
+                return k !== 'locked' && currentStage !== 'report' && currentStage !== 'schedule' && currentStage !== 'material'
+                  && (k === 'review_needed' || k === 'completed' || k === 'available');
+              })()}
+              onForceUnlock={() => handleForceUnlockNext(currentStage)}
+              dirtyCount={stageCounts[currentStage]?.dirty || 0}
+              dirtyReason={stageCounts[currentStage]?.dirtyReason || ''}
+              autoPathCount={stageCounts[currentStage]?.autoPath || 0}
+              onImportReplace={() => setImportReplace(true)}
+              loadFails={ctxLoadFails}
+              onReloadCtx={() => { setCtxLoadFails([]); loadNotebookContext(selectedNotebookId); }}
+            />
+
+            {/* 2026-08-10 老师拍板「页面很乱，这个质量面板有存在的必要吗」：
+                独立质量检查面板删除（原 C7 面板 + ENABLE_AGENT_UI=false 的死代码 Agent 双栏一并下线）——
+                "建议"类提示在 ② 批量复核 / 确认结果里已有唯一入口，不再重复出口；
+                仅保留"需处理"红条：这些项会拦住导出，必须把原因亮给老师。 */}
+            {stageNodes}
             <StageFooterBar
               stageKey={currentStage}
               counts={stageCounts[currentStage]}

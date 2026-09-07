@@ -105,6 +105,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('v2:invalidate', handler);
     return () => ipcRenderer.removeListener('v2:invalidate', handler);
   },
+  // 批 4（2026-09-07）：任务台的单状态变化（Web 版由 SSE job:update 推来；桌面版无此事件）
+  onJobUpdate: (cb) => {
+    const handler = (_e, payload) => { try { cb(payload); } catch (_) { /* ignore */ } };
+    ipcRenderer.on('job:update', handler);
+    return () => ipcRenderer.removeListener('job:update', handler);
+  },
   extractWebTextV2: (payload) => ipcRenderer.invoke('v2:extractWebText', payload),
   rejectArtifactV2:   (payload) => ipcRenderer.invoke('v2:rejectArtifact', payload),
   // 2026-08-21「AI先修老师批」
