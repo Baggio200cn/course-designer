@@ -21,6 +21,31 @@ function install({ adminCodes } = {}) {
   if (installed) return;
   installed = true;
   const ADMIN_CODES = adminCodes instanceof Set ? adminCodes : new Set(String(process.env.YUKE_ADMIN_CODES || 'YK-BAGGIO').split(',').map((x) => x.trim()).filter(Boolean));
+  // 批 3（2026-09-07）：任务台的两个进程级挂钩
+  //   ① global.__yukeJobs：handler（如目标直达）在当前租户下登记/查/取消单；JSON 账本模式不存在 → handler 走进程内旧路。
+  //   ② 事件汇入：跑在单里的代码（Worker 进程，或 API 进程内 Worker）发出的 webContents.send → job_events，由 API 转推给该租户浏览器。
+  if (process.env.YUKE_PG_URL) {
+    const store = require(path.join(ROOT, 'src/main/jobs/job-store.js'));
+    const { currentJob } = require(path.join(ROOT, 'src/main/jobs/worker.js'));
+    const tenant = () => ctx.currentUserId() || '_system';
+    global.__yukeJobs = {
+      enabled: true,
+      enqueue: ({ channel, payload, idempotencyKey = null, scope = null, maxAttempts }) => store.enqueue({ tenant: tenant(), channel, payload, idempotencyKey, scope, maxAttempts }),
+      get: (id) => store.get(id, tenant()),
+      latest: async ({ notebookId = null, channel = null, live = false } = {}) => {
+        const rows = await store.list({ tenant: tenant(), notebookId, limit: 30 });
+        return rows.find((j) => (!channel || j.channel === channel) && (!live || j.status === 'queued' || j.status === 'running')) || null;
+      },
+      cancel: (id) => store.cancel(id, tenant()),
+      current: currentJob,
+    };
+    shim.setEventSink((userId, channel, payload) => {
+      const j = currentJob();
+      if (!j) return false;
+      store.appendEvent(j.id, userId || j.tenant, channel, payload).catch(() => {});
+      return true;
+    });
+  }
   shim.install();
   // AI 用量计费挂钩（ark-course-client 在每次调用后回调；无用户上下文时忽略）
   global.__yukeUsageHook = (rec) => {

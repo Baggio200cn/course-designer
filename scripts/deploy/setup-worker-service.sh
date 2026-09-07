@@ -37,7 +37,7 @@ Environment=YUKE_DATA_ROOT=$DATA
 Environment=YUKE_PORT=$PORT
 Environment=YUKE_RENDER_CONCURRENCY=2
 Environment=YUKE_ADMIN_CODES=YK-BAGGIO
-Environment=YUKE_WORKER_CONCURRENCY=2
+Environment=YUKE_WORKER_CONCURRENCY=4
 EnvironmentFile=$ENVF
 WorkingDirectory=$APP
 ExecStart=$NODE_BIN src/server/worker.js

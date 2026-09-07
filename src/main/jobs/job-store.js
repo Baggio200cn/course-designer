@@ -186,6 +186,9 @@ async function workerHeartbeat(name, info = null) {
   await client.ensureSchema();
   await client.query('INSERT INTO workers (name, info) VALUES ($1, $2::jsonb) ON CONFLICT (name) DO UPDATE SET heartbeat_at = now(), info = EXCLUDED.info', [name, J(info)]);
 }
+async function deleteWorker(name) {
+  try { await client.query('DELETE FROM workers WHERE name = $1', [name]); } catch (_) { /* 退出路径，不阻断 */ }
+}
 async function workersAlive(withinSec = 60) {
   await client.ensureSchema();
   const r = await client.query(`SELECT name, started_at, heartbeat_at, info FROM workers WHERE heartbeat_at > now() - ($1 || ' seconds')::interval ORDER BY name`, [String(withinSec)]);
@@ -201,13 +204,22 @@ async function stats() {
   return out;
 }
 
-/** 幂等键：同一课同一节同一通道同一目标产物 = 同一张单 */
+/**
+ * 幂等键：同一通道 + 同一份载荷（键排序后的稳定 JSON 的 sha1）= 同一张单。
+ * 老师连点两次同一个按钮 → 同键 → 排队/在跑时回同一张；参数不同（换了节、换了 prompt）→ 新单。
+ * 载荷里的易变字段（_ 开头 / ts / nonce / requestId / retry）不参与。
+ */
 function idempotencyKeyFor(channel, payload) {
+  const crypto = require('crypto');
   const p = payload && typeof payload === 'object' ? payload : {};
+  const stable = (v) => {
+    if (Array.isArray(v)) return v.map(stable);
+    if (v && typeof v === 'object') { const o = {}; for (const k of Object.keys(v).sort()) { if (/^_|^(ts|time|timestamp|nonce|requestId|retry|attempt)$/.test(k)) continue; o[k] = stable(v[k]); } return o; }
+    return v;
+  };
   const nb = p.notebookId != null ? Number(p.notebookId) : '';
-  const ln = p.lessonNumber != null ? p.lessonNumber : (p.lessonMeta && p.lessonMeta.lessonNumber != null ? p.lessonMeta.lessonNumber : '');
-  const target = p.lessonId || p.artifactId || p.pptId || p.designId || '';
-  return `${channel}:${nb}:${ln}:${target}`;
+  const h = crypto.createHash('sha1').update(JSON.stringify(stable(p))).digest('hex').slice(0, 16);
+  return `${channel}:${nb}:${h}`;
 }
 function scopeFor(payload) {
   const p = payload && typeof payload === 'object' ? payload : {};
@@ -215,4 +227,4 @@ function scopeFor(payload) {
   return { notebookId: Number.isFinite(nb) ? nb : null, lessonNumber: Number.isFinite(ln) ? ln : null };
 }
 
-module.exports = { enqueue, get, list, cancel, claim, heartbeat, setProgress, setCheckpoint, complete, fail, markCancelled, appendEvent, pollEvents, latestEventSeq, pollUpdated, pruneEvents, workerHeartbeat, workersAlive, stats, idempotencyKeyFor, scopeFor, TERMINAL };
+module.exports = { enqueue, get, list, cancel, claim, heartbeat, setProgress, setCheckpoint, complete, fail, markCancelled, appendEvent, pollEvents, latestEventSeq, pollUpdated, pruneEvents, workerHeartbeat, deleteWorker, workersAlive, stats, idempotencyKeyFor, scopeFor, TERMINAL };

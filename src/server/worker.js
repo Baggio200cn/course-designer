@@ -27,19 +27,20 @@ const channels = String(process.env.YUKE_JOB_CHANNELS || '').split(',').map((x) 
 
 const loop = runWorkerLoop({ handlers: HANDLERS, ctx }, {
   name: process.env.YUKE_WORKER_NAME || undefined,
-  concurrency: Number(process.env.YUKE_WORKER_CONCURRENCY) || 2,
+  concurrency: Number(process.env.YUKE_WORKER_CONCURRENCY) || 4,
   pollMs: Number(process.env.YUKE_WORKER_POLL_MS) || 1000,
   channels: channels.length ? channels : null,
 });
-console.log(`[yuke-worker] 上岗 ${loop.name}  handlers=${HANDLERS.size}  data=${ctx.DATA_ROOT}  并发=${Number(process.env.YUKE_WORKER_CONCURRENCY) || 2}`);
+console.log(`[yuke-worker] 上岗 ${loop.name}  handlers=${HANDLERS.size}  data=${ctx.DATA_ROOT}  并发=${Number(process.env.YUKE_WORKER_CONCURRENCY) || 4}`);
 
 // 优雅退出：不再领新单；正在跑的等最多 60 秒，等不到就交给租约机制
 function shutdown(sig) {
   console.log(`[yuke-worker] 收到 ${sig}，停止领单（在跑 ${loop.running} 张）`);
   loop.stop();
   const t0 = Date.now();
+  const store = require(path.join(ROOT, 'src/main/jobs/job-store.js'));
   const iv = setInterval(() => {
-    if (loop.running === 0 || Date.now() - t0 > 60000) { clearInterval(iv); process.exit(0); }
+    if (loop.running === 0 || Date.now() - t0 > 60000) { clearInterval(iv); store.deleteWorker(loop.name).then(() => process.exit(0), () => process.exit(0)); }
   }, 500);
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'));

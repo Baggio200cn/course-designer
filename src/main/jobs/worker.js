@@ -9,7 +9,11 @@
  * 也能在 API 进程内跑（pglite 单进程模式 / 本地门禁）：runWorkerLoop({ inprocess: true })。
  */
 const os = require('os');
+const { AsyncLocalStorage } = require('async_hooks');
 const store = require('./job-store');
+const jobAls = new AsyncLocalStorage();
+/** 当前正在本进程里跑的单（handler 及其调用链内可读；不在单里 → null） */
+function currentJob() { return jobAls.getStore() || null; }
 
 function makeEvent(job, hooks) {
   return {
@@ -53,11 +57,11 @@ async function runOne(job, workerName, deps, { leaseSec = 90, heartbeatMs = 3000
   const event = makeEvent(job, { cancelled: () => cancelled });
   const userCtx = job.tenant === '_system' ? { userId: null } : { userId: job.tenant };
   try {
-    const result = await ctx.runAs(userCtx, () => {
+    const result = await jobAls.run({ id: job.id, tenant: job.tenant, channel: job.channel }, () => ctx.runAs(userCtx, () => {
       const sc = job.scope || {};
       if (typeof ctx.setScope === 'function') ctx.setScope({ channel: job.channel, notebookId: sc.notebookId || null, lessonNumber: sc.lessonNumber == null ? null : sc.lessonNumber, jobId: job.id });
       return fn(event, job.payload);
-    });
+    }));
     clearInterval(hb);
     if (lost || (life && life.killed)) { console.warn(`[worker] #${job.id} 租约已不在本 Worker 手上，本次结果丢弃`); return; }
     if (cancelled) { await store.markCancelled(job.id, workerName); return; }
@@ -113,4 +117,4 @@ function runWorkerLoop(deps, opts = {}) {
   };
 }
 
-module.exports = { runWorkerLoop, runOne, makeEvent };
+module.exports = { runWorkerLoop, runOne, makeEvent, currentJob };

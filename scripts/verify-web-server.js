@@ -198,6 +198,14 @@ async function main() {
       ok(lst.json && Array.isArray(lst.json.jobs) && lst.json.jobs.some((j) => jb && j.id === jb.id), '任务列表里有这张单（刷新/重登后接着看的数据源）');
       const hz = await req('GET', '/healthz');
       ok(hz.json && hz.json.jobs && hz.json.jobs.workerMode === 'inprocess' && Array.isArray(hz.json.jobs.workersAlive) && hz.json.jobs.workersAlive.length >= 1, `healthz 报任务台：workerMode=${hz.json && hz.json.jobs && hz.json.jobs.workerMode}，活 Worker ${hz.json && hz.json.jobs && hz.json.jobs.workersAlive ? hz.json.jobs.workersAlive.length : '-'}`);
+      // 批 3：所有调 AI 的通道都进任务台（清单由脚本扫出）；目标直达在 handler 里自己登记单
+      ok(hz.json && hz.json.jobs && Array.isArray(hz.json.jobs.channels) && hz.json.jobs.channels.length >= 40 && hz.json.jobs.channels.includes('v2:generatePptPageCandidates') && hz.json.jobs.channels.includes('v2:generateSchedule') && !hz.json.jobs.channels.includes('v2:autoPathStart'), `任务台通道 ${hz.json && hz.json.jobs && hz.json.jobs.channels ? hz.json.jobs.channels.length : '-'} 个（含配图/进度表；目标直达不经 HTTP 层）`);
+      const sch = await req('POST', '/api/ipc/' + encodeURIComponent('v2:generateSchedule'), { body: { args: [{ notebookId: 0 }] }, cookie: ca });
+      ok(sch.json && sch.json.__job && sch.json.__job.id > 0, '进度表生成也是登记即回单号');
+      const apBad = await req('POST', '/api/ipc/' + encodeURIComponent('v2:autoPathStart'), { body: { args: [{ notebookId: 0, target: 'ppt' }] }, cookie: ca });
+      ok(apBad.json && apBad.json.__result && apBad.json.__result.success === false && /notebookId 无效/.test(apBad.json.__result.error || ''), '目标直达前置检查仍在 API 进程内联完成（坏参数立刻回错，不占 Worker）');
+      const apSt = await req('POST', '/api/ipc/' + encodeURIComponent('v2:autoPathStatus'), { body: { args: [{ notebookId: 424242 }] }, cookie: ca });
+      ok(apSt.json && apSt.json.__result && apSt.json.__result.success && apSt.json.__result.data && apSt.json.__result.data.status === 'idle', '没有单的课，目标直达状态 = idle（从 jobs 表读）');
       const br = await req('GET', '/api-bridge.js');
       const brText = br.buf ? br.buf.toString('utf8') : '';
       ok(br.status === 200 && /function waitJob/.test(brText) && /__job/.test(brText), '浏览器桥会按单号轮询到终态（api.xxx() 返回形状不变）');

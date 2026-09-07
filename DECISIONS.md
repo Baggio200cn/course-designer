@@ -538,3 +538,14 @@ v4.8.0 更新改做到新稿——导航加 09、首屏标签带版本、STEP 9�
 - **修**：修改器与门禁同时补可选链（同一条规则）；再扫出 110 处（含 `resolveProviderConfig` / `pickAiClient` / 各 `createAiClient` 的级联）；`video-generator` 构造函数里的取值改为懒取。静态门禁现在 511 处 db 调用 / 409 处 async 调用全对。
 - **教训（进 approaches）**：静态门禁要按 AST 节点类型穷举同义写法（CallExpression 与 OptionalCallExpression 是两种节点）；"门禁不调 AI"意味着 AI 客户端配置链路没有行为覆盖——批 3 给 `resolveProviderConfig` 加一条"返回值不含 Promise / endpoint 是字符串"的行为断言。
 - **2026-09-07 22:4x 线上实况**：单号 7 讲稿草稿 22:39:42 登记 → Worker 2m57s 完成 → 存进课程；老师切走再回来"像停了"，是页面没东西显示。补**后台任务浮标**（浏览器桥，任何页面右下角：在跑 N 张 · 第 X 节讲稿 · 用时；跑完"已生成 · 点击刷新"；订阅 job:update）——批 4 任务台之前的最小可见。verify-web-server 86/86。
+
+## 2026-09-07 · 批 3「所有长通道进任务台 + 目标直达搬进账本」落地（本机全绿，待部署）
+
+- **通道清单由脚本生成**（铁律 5）：`scripts/gen-job-channels.js` 扫 handler 正文的 AI/出图/视频/管线/编排标记 → `src/main/jobs/job-channels.json`（**45 个**通道，含配图 generatePptPageCandidates、进度表、设计、课件、讲稿正式稿、测验/作业、微课、报告、各 ChatPatch/AutoFix、OCR、网页抽取…）；`--check` 进 gate；server.js 从 json 读，env 只能追加。误报手工排除 4 个（打开外链 / 读模板 / 只是提到名字）。
+- **目标直达**：`v2:autoPathStart` 仍在 API 进程做前置检查（blockers 立刻回错），Postgres 模式下改为登记一张 `v2:autoPathRun` 的单（幂等键 autopath:<课>，一课一单）；Worker 跑 `runJob`，进度快照 ≤600ms 节流写回 `jobs.progress`；`autoPathStatus/Cancel` 从 jobs 表读/取消，前端 GoalPicker 零改动。JSON 模式仍走进程内 Map。
+- **事件汇入**：electron-shim 加 `setEventSink`；boot.js 在 Postgres 模式装 sink——跑在单里（ALS `currentJob()`）的任何 `webContents.send` 落 job_events，API 每秒转推给该租户浏览器。`global.__yukeJobs`（enqueue/get/latest/cancel，按当前租户）供 handler 用，JSON 模式为 undefined。
+- **幂等键改为载荷哈希**（同通道 + 键排序后的稳定 JSON sha1；`_`/ts/nonce/requestId/retry 不参与）：老师连点两次同一个按钮 = 同一张单；参数不同 = 新单。
+- **下载透传**：`/api/jobs/:id` 对导出类通道的 done 结果按同一套 `collectDownloadable` 给 `downloads`，桥自动下载——与内联路径行为一致。
+- **Worker 并发 4**（原 2；此前 HTTP 并发是无限的，不能退化太多）；Worker 退出时删自己的心跳行。
+- **判据**：verify-web-server 90/90（45 通道 / 进度表登记即回 / 目标直达前置检查内联 / 状态 idle）；verify-jobs 28/28；workflow 317；canvas 全过；UI 两道真点门禁。
+- **有意不做**：长通道里的中途取消仍只能在完成时生效；`v2:reviewStageBatch`/`confirmStageBatch`/导出类不进任务台（不调 AI，秒级）。

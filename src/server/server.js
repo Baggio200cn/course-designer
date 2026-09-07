@@ -90,14 +90,18 @@ require('./boot').install({ adminCodes: ADMIN_CODES });   // 批 2：启动段�
 //   Worker（独立进程 yuke-worker，或 pglite 单进程模式下在本进程内）领单调同一批 handler。
 //   没设 YUKE_PG_URL（JSON 账本）时任务台不可用，通道照旧内联跑——行为等价于批 1 之前。
 const JOBS_ENABLED = Boolean(process.env.YUKE_PG_URL);
-const JOB_CHANNELS = new Set(String(process.env.YUKE_JOB_CHANNELS || 'v2:lessonGenerateDraft').split(',').map((x) => x.trim()).filter(Boolean));
+// 批 3：通道清单由 scripts/gen-job-channels.js 从 handler 正文扫出（铁律 5），env YUKE_JOB_CHANNELS 只能追加
+const JOB_CHANNELS = new Set([
+  ...require(path.join(ROOT, 'src/main/jobs/job-channels.json')).channels,
+  ...String(process.env.YUKE_JOB_CHANNELS || '').split(',').map((x) => x.trim()).filter(Boolean),
+]);
 const jobStore = JOBS_ENABLED ? require(path.join(ROOT, 'src/main/jobs/job-store.js')) : null;
 const WORKER_MODE = !JOBS_ENABLED ? 'off' : (process.env.YUKE_WORKER || (require(path.join(ROOT, 'src/main/database/pg/client.js')).isPglite() ? 'inprocess' : 'external'));
 let inprocessWorker = null;
 if (WORKER_MODE === 'inprocess') {
   const { runWorkerLoop } = require(path.join(ROOT, 'src/main/jobs/worker.js'));
   const { HANDLERS } = require(path.join(ROOT, 'src/main/ipc/_invoke.js'));
-  inprocessWorker = runWorkerLoop({ handlers: HANDLERS, ctx }, { inprocess: true, concurrency: Number(process.env.YUKE_WORKER_CONCURRENCY) || 2, pollMs: Number(process.env.YUKE_WORKER_POLL_MS) || 1000 });
+  inprocessWorker = runWorkerLoop({ handlers: HANDLERS, ctx }, { inprocess: true, concurrency: Number(process.env.YUKE_WORKER_CONCURRENCY) || 4, pollMs: Number(process.env.YUKE_WORKER_POLL_MS) || 1000 });
   console.log('[jobs] 进程内 Worker 已启动：' + inprocessWorker.name);
 }
 // 安全阀：外部 Worker 模式下没有活着的 Worker（单元还没装 / 挂了）→ 通道退回内联执行并告警，老师的单不会永远排队。5 秒缓存一次查询。
@@ -159,7 +163,7 @@ function offEvent(channel,fn){var arr=listeners[channel]||[];for(var i=arr.lengt
 // 批 2：任务台——长任务通道回的是单号，这里按单号轮询到终态，再把 handler 的返回值原样交给上层（api.xxx() 形状不变；刷新页面任务照跑）
 function waitJob(job){var id=job.id;window.__yukeJobs=window.__yukeJobs||{};window.__yukeJobs[id]=job;
   return new Promise(function(resolve,reject){var n=0;(function poll(){n++;fetch(BASE+'/api/jobs/'+id,{credentials:'include'}).then(function(r){return r.json()}).then(function(x){var j=x&&x.job;if(!j){if(n>5)return reject(new Error('任务 #'+id+' 查不到'));return setTimeout(poll,2000);}window.__yukeJobs[id]=j;
-    if(j.status==='done'){resolve({__result:j.result});}else if(j.status==='failed'){reject(new Error(j.error||('任务 #'+id+' 失败')));}else if(j.status==='cancelled'){var e=new Error('任务 #'+id+' 已取消');e.code='CANCELLED';reject(e);}else{setTimeout(poll,j.status==='running'?2000:3000);}
+    if(j.status==='done'){resolve({__result:j.result,__downloads:x.downloads||[]});}else if(j.status==='failed'){reject(new Error(j.error||('任务 #'+id+' 失败')));}else if(j.status==='cancelled'){var e=new Error('任务 #'+id+' 已取消');e.code='CANCELLED';reject(e);}else{setTimeout(poll,j.status==='running'?2000:3000);}
   }).catch(function(){setTimeout(poll,4000);});})();});}
 var ipcRenderer={
   invoke:function(channel){var args=Array.prototype.slice.call(arguments,1);
@@ -297,7 +301,16 @@ async function handle(req, res) {
           const nb = u.searchParams.get('notebookId'); const st = u.searchParams.get('status'); const lim = u.searchParams.get('limit');
           json(res, 200, { jobs: await jobStore.list({ tenant: sess.userId, notebookId: nb ? Number(nb) : null, status: st || null, limit: lim ? Number(lim) : 50 }) }); return;
         }
-        if (m && !m[2] && req.method === 'GET') { const j = await jobStore.get(Number(m[1]), sess.userId); if (!j) { json(res, 404, { __error: '没有这张单' }); return; } json(res, 200, { job: j }); return; }
+        if (m && !m[2] && req.method === 'GET') {
+          const j = await jobStore.get(Number(m[1]), sess.userId); if (!j) { json(res, 404, { __error: '没有这张单' }); return; }
+          // 批 3：导出/归档类通道跑成单后，结果里的文件同样要能自动下载（与内联路径同一套判定）
+          let downloads;
+          if (j.status === 'done' && DOWNLOAD_CHANNEL.test(j.channel) && j.channel !== 'v2:reportExportHtml') {
+            const files = collectDownloadable(j.result, ctx.userPaths(sess.userId).root);
+            if (files.length) downloads = files.map((fp) => ({ path: fp, name: path.basename(fp), url: `${BASE}/files?p=${encodeURIComponent(fp)}&dl=1` }));
+          }
+          json(res, 200, { job: j, ...(downloads ? { downloads } : {}) }); return;
+        }
         if (m && m[2] === 'cancel' && req.method === 'POST') { const j = await jobStore.cancel(Number(m[1]), sess.userId); if (!j) { json(res, 404, { __error: '没有这张单' }); return; } json(res, 200, { job: j }); return; }
       } catch (e) { json(res, 200, { __error: String(e && e.message || e) }); return; }
       json(res, 404, { __error: 'no route' }); return;

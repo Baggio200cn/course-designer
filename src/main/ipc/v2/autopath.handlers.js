@@ -21,7 +21,9 @@ const { invokeHandler } = require('../_invoke');
 const ALLOWED_TARGETS = ['ppt', 'lecture', 'quiz', 'homework', 'video'];
 // 粗估：每节调用次数 / 分钟（写进 UI 的"预计"，不是承诺）
 const EST = { schedule: { calls: 1, minutes: 1.0 }, design: { calls: 1, minutes: 0.8 }, ppt: { calls: 1, minutes: 1.5 }, lecture: { calls: 3, minutes: 2.0 } };
-const JOBS = new Map();   // notebookId → job
+const JOBS = new Map();   // notebookId → job（JSON 账本模式的进程内旧路；Postgres 模式走 global.__yukeJobs 的 jobs 表）
+const jobsApi = () => (global.__yukeJobs && global.__yukeJobs.enabled ? global.__yukeJobs : null);
+const RUN_CHANNEL = 'v2:autoPathRun';
 
 function isLive(a) { return a && a.status !== 'deleted'; }
 function isConfirmed(a) { return isLive(a) && a.confirmed === true && ['confirmed', 'exported', 'review_needed'].includes(String(a.status || '')); }
@@ -118,11 +120,13 @@ async function buildPlan(db, notebookId, target) {
     if (!(Number(notebook.hoursPerSession) > 0)) blockers.push('缺「每次课学时」——右上角「课程信息 → 编辑上下文」填一下（例如 2）');
     if (!(Number(notebook.totalHours) > 0)) blockers.push('缺「总学时」——右上角「课程信息 → 编辑上下文」填一下');
   }
+  const ja = jobsApi();
+  const liveJob = ja ? await ja.latest({ notebookId, channel: RUN_CHANNEL, live: true }) : null;
   const running = JOBS.get(notebookId);
   return {
     target, targetTitle: STAGE_TITLE[target] || target, path: steps, lessons: scheduleDone ? lessons.length : null,
     blockers, estimate: { calls, minutes: Math.round(minutes), unknownLessons: !scheduleDone },
-    running: running && running.status === 'running' ? { id: running.id, target: running.target } : null,
+    running: liveJob ? { id: 'ap-' + liveJob.id, target: liveJob.payload && liveJob.payload.target } : (running && running.status === 'running' ? { id: running.id, target: running.target } : null),
   };
 }
 
@@ -138,9 +142,10 @@ async function runJob(job, deps) {
   const courseName = (nb && nb.name) || '课程';
   const say = (stage, msg, extra = {}) => {
     job.current = msg;
+    if (job.__onChange) job.__onChange();
     try { emitBackendEvent && emitBackendEvent({ notebookId, scope: 'autopath', type: 'autopath.progress', stage, payload: { msg, jobId: job.id, ...extra } }); } catch (_) { /* best-effort */ }
   };
-  const step = (o) => { job.steps.push({ at: new Date().toISOString(), ...o }); };
+  const step = (o) => { job.steps.push({ at: new Date().toISOString(), ...o }); if (job.__onChange) job.__onChange(); };
   const tag = async (artifactId) => {
     try {
       const a = await db.getArtifactById(Number(artifactId));
@@ -148,7 +153,7 @@ async function runJob(job, deps) {
       await db.updateArtifact(Number(artifactId), { metadata: { ...(a.metadata || {}), autoPath: { target, jobId: job.id, at: new Date().toISOString(), reviewed: false } } });
     } catch (e) { job.notes.push(`产物 #${artifactId} 打自动铺路标记失败：${e.message}`); }
   };
-  const cancelled = () => { if (job.cancel) { job.status = 'cancelled'; say('', '已取消'); return true; } return false; };
+  const cancelled = () => { if (job.cancel || (job.__isCancelled && job.__isCancelled())) { job.status = 'cancelled'; say('', '已取消'); return true; } return false; };
 
   try {
     const plan = await buildPlan(db, notebookId, target);
@@ -316,6 +321,13 @@ function register(ipcMain, getDeps) {
       if (existing && existing.status === 'running') return { success: false, error: '这门课已有一个自动铺路任务在跑，等它结束或先取消' };
       const plan = await buildPlan(deps.db, notebookId, target);
       if (plan.blockers.length) return { success: false, error: plan.blockers.join('；') };
+      // 批 3（2026-09-07）：Postgres 模式 → 登记一张 v2:autoPathRun 的单，Worker 领走跑；页面关掉照跑，刷新照看。
+      const ja = jobsApi();
+      if (ja) {
+        if (plan.running) return { success: false, error: '这门课已有一个自动铺路任务在跑，等它结束或先取消' };
+        const { job: j } = await ja.enqueue({ channel: RUN_CHANNEL, payload: { notebookId, target }, idempotencyKey: 'autopath:' + notebookId, scope: { notebookId, lessonNumber: null }, maxAttempts: 1 });
+        return { success: true, data: { jobId: 'ap-' + j.id, plan } };
+      }
       const job = { id: `ap-${notebookId}-${Date.now()}`, notebookId, target, status: 'running', current: '准备中…', steps: [], notes: [], error: null, cancel: false, startedAt: new Date().toISOString() };
       JOBS.set(notebookId, job);
       // 不 await：任务在进程内异步跑，前端轮询 v2:autoPathStatus
@@ -326,14 +338,50 @@ function register(ipcMain, getDeps) {
 
   ipcMain.handle('v2:autoPathStatus', async (event, payload = {}) => {
     const notebookId = Number(payload.notebookId);
+    const ja = jobsApi();
+    if (ja) {
+      const j = await ja.latest({ notebookId, channel: RUN_CHANNEL });
+      if (!j) return { success: true, data: { status: 'idle' } };
+      const snap = (j.progress && j.progress.id) ? { ...j.progress } : { id: 'ap-' + j.id, notebookId, target: j.payload && j.payload.target, status: 'running', current: j.status === 'queued' ? '排队中，等 Worker 领单…' : '准备中…', steps: [], notes: [], error: null, startedAt: j.startedAt, endedAt: null };
+      if (j.status === 'failed') { snap.status = 'failed'; snap.error = snap.error || j.error; snap.endedAt = snap.endedAt || j.finishedAt; }
+      else if (j.status === 'cancelled') { snap.status = 'cancelled'; snap.endedAt = snap.endedAt || j.finishedAt; }
+      else if (j.status === 'done' && !['done', 'done_with_notes', 'failed', 'cancelled'].includes(snap.status)) { snap.status = snap.notes && snap.notes.length ? 'done_with_notes' : 'done'; snap.endedAt = snap.endedAt || j.finishedAt; }
+      return { success: true, data: snap };
+    }
     return { success: true, data: snapshot(JOBS.get(notebookId)) };
   });
 
   ipcMain.handle('v2:autoPathCancel', async (event, payload = {}) => {
+    const ja = jobsApi();
+    if (ja) {
+      const j = await ja.latest({ notebookId: Number(payload.notebookId), channel: RUN_CHANNEL, live: true });
+      if (!j) return { success: false, error: '没有在跑的自动铺路任务' };
+      await ja.cancel(j.id);
+      return { success: true, data: { jobId: 'ap-' + j.id } };
+    }
     const job = JOBS.get(Number(payload.notebookId));
     if (!job || job.status !== 'running') return { success: false, error: '没有在跑的自动铺路任务' };
     job.cancel = true;
     return { success: true, data: { jobId: job.id } };
+  });
+
+  // 批 3：目标直达真正干活的那张单（Worker 领走跑）。进度快照每 ≤600ms 写回 jobs.progress，status 接口读它。
+  ipcMain.handle(RUN_CHANNEL, async (event, payload = {}) => {
+    const deps = getDeps();
+    const notebookId = Number(payload.notebookId);
+    const target = String(payload.target || '');
+    if (!deps.db || !Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+    const jb = event && event.__job;
+    const job = { id: jb ? 'ap-' + jb.id : `ap-${notebookId}-${Date.now()}`, notebookId, target, status: 'running', current: '准备中…', steps: [], notes: [], error: null, cancel: false, startedAt: new Date().toISOString() };
+    let last = 0; let pending = null;
+    const flush = async () => { if (!jb || typeof jb.setProgress !== 'function') return; try { await jb.setProgress(snapshot(job)); } catch (_) { /* 进度写不上不阻断 */ } };
+    job.__onChange = () => { const now = Date.now(); if (now - last > 500) { last = now; void flush(); } else if (!pending) { pending = setTimeout(() => { pending = null; last = Date.now(); void flush(); }, 600); } };   // 有意后台：进度快照节流写回
+    job.__isCancelled = () => Boolean(jb && typeof jb.isCancelled === 'function' && jb.isCancelled());
+    await flush();
+    await runJob(job, deps);
+    if (pending) { clearTimeout(pending); pending = null; }
+    await flush();
+    return { success: job.status !== 'failed', data: snapshot(job), ...(job.error ? { error: job.error } : {}) };
   });
 }
 

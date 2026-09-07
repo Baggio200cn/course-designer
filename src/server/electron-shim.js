@@ -25,7 +25,10 @@ const dbPool = new Map();             // userId → real DatabaseManager
 let RealDatabaseManager = null;
 const pkg = (() => { try { return require(path.join(process.cwd(), 'package.json')); } catch (_) { return { version: '0.0.0' }; } })();
 
+let eventSink = null;   // 批 3：Worker 进程里没有 SSE 客户端，事件改汇入 job_events（由 API 进程转推）
+function setEventSink(fn) { eventSink = typeof fn === 'function' ? fn : null; }
 function pushEvent(userId, channel, payload) {
+  if (eventSink && eventSink(userId, channel, payload)) return;
   const set = sseClients.get(userId); if (!set) return;
   const line = `event: ${channel}\ndata: ${JSON.stringify(payload == null ? {} : payload)}\n\n`;
   for (const res of set) { try { res.write(line); } catch (_) { /* ignore */ } }
@@ -160,5 +163,5 @@ function install() {
   return api;
 }
 
-const api = { install, handlers, pushEvent, sseClients, dbFor, electronShim, FakeBrowserWindow, BrowserWindowShim, isMainWindowOpts, fakeApp };
+const api = { install, handlers, pushEvent, setEventSink, sseClients, dbFor, electronShim, FakeBrowserWindow, BrowserWindowShim, isMainWindowOpts, fakeApp };
 module.exports = api;
