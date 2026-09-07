@@ -48,7 +48,7 @@ const REPORTS_DIR = () => { const d = path.join(ctx.DATA_ROOT, 'reports'); try {
 // 2026-09-02 B7：夜跑暂停标记（与 scripts/deploy/nightly-report.js 的 PAUSE_FLAG 同一路径）
 const NIGHTLY_PAUSE_FLAG = () => path.join(ctx.DATA_ROOT, 'nightly-paused.flag');
 const nightlyPauseState = () => { try { return fs.existsSync(NIGHTLY_PAUSE_FLAG()) ? fs.readFileSync(NIGHTLY_PAUSE_FLAG(), 'utf8').trim() : ''; } catch (_) { return ''; } };
-const JOURNAL_UNITS = new Set(['yuke-web', 'yuke-nightly', 'caddy']);   // 只许看这三个，防任意命令注入
+const JOURNAL_UNITS = new Set(['yuke-web', 'yuke-worker', 'yuke-nightly', 'caddy']);   // 批 2：Worker 日志也能经管理面看   // 只许看这三个，防任意命令注入
 const { execFile } = require('child_process');
 function execOut(cmd, args, cb) { execFile(cmd, args, { timeout: 20000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => cb(err, String(stdout || ''), String(stderr || ''))); }
 /** 用量记录 → 教学环节标签（P1 归因显示；顺序有讲究：先专名后泛名） */
@@ -83,53 +83,48 @@ const PRELOAD_SRC = path.join(ROOT, 'src/preload/index.js');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.woff': 'font/woff', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4', '.pdf': 'application/pdf', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8' };
 
 // ── 1) 装替身，再原样加载主进程（它会注册 224 个 handler、实例化服务、"创建窗口"）──
-shim.install();
-// AI 用量计费挂钩（ark-course-client 在每次调用后回调；无用户上下文时忽略）
-global.__yukeUsageHook = (rec) => {
-  try {
-    const u = ctx.currentUserId(); if (!u) return;
-    // P1（2026-08-24）：①带上归因 scope（课程/环节/节次）②不再落明文 apiKey——
-    //   usage.jsonl 在用户自己目录里可被本人下载，落全 key 等于把平台 key 白送并绕开配额。
-    const { apiKey, ...rest } = rec;
-    const sc = ctx.currentScope() || {};
-    ctx.recordUsage(u, { ...rest, key4: apiKey ? String(apiKey).slice(-4) : '', ...sc, cny: ctx.estimateCost(rec) });
-  } catch (_) { /* ignore */ }
-};
-// 配额闸：平台 key 且超额 → 拒绝（客户自填 key 不受限）
-// 平台 key（试用额度只对平台 key 计；客户自填 key 不受限）：env YUKE_PLATFORM_KEY 或 db-simple 内置默认 key
-const PLATFORM_KEYS = new Set([process.env.YUKE_PLATFORM_KEY, (() => { try { const m = fs.readFileSync(path.join(ROOT, 'src/main/database/db-simple.js'), 'utf8').match(/const apiKey = '([0-9a-f-]{20,})'/); return m ? m[1] : ''; } catch (_) { return ''; } })()].filter(Boolean));
-// Web 文件读取闸（2026-08-24）：payloadBuffer 支持按磁盘路径读文件（桌面版大文件通道）。
-//   Web 上若不设闸，任何登录用户可传 filePath=/opt/yuke/data/invites.json 越权读服务器任意文件。
-//   桌面版没有这个全局钩子，行为不变。系统上下文（启动期/夜跑本地调用）不拦。
-global.__yukeFileReadGuard = (p) => {
-  const uid = ctx.currentUserId();
-  if (!uid) return;
-  if (!inside(ctx.userPaths(uid).root, p)) throw new Error('文件路径越权：Web 版只能读取本账号目录内的文件');
-};
-// trace 归因桥：让 src/main/api/trace.js 读到当前请求的 {channel, notebookId, lessonNumber}
-//   （桌面版没有这个全局 → trace 的归因字段留空，其余照常记）
-global.__yukeScopeGetter = () => ctx.currentScope();
-global.__yukeQuotaGate = (info) => {
-  const u = ctx.currentUserId(); if (!u) return;
-  if (ADMIN_CODES.has(u)) return;   // 管理员不限额（2026-08-24 老师拍板）；用量仍照常记账供报表
-  if (info && info.apiKey && PLATFORM_KEYS.size && !PLATFORM_KEYS.has(info.apiKey)) return;   // 客户自己的 key：不限
-  const q = ctx.quotaStatus(u);
-  if (q.exceeded) { const e = new Error(`试用额度已用完（已用 ¥${q.used.toFixed(2)} / ¥${q.quota}）。请在右上角「API 配置」填写您自己的火山方舟 API Key 继续使用。`); e.code = 'QUOTA_EXCEEDED'; throw e; }
-};
-// 一次性脱敏（2026-08-24）：早期 usage.jsonl 记录过完整 apiKey；把历史行替换为末 4 位。幂等。
-try {
-  const usersDir = path.join(ctx.DATA_ROOT, 'users');
-  for (const uid of (fs.existsSync(usersDir) ? fs.readdirSync(usersDir) : [])) {
-    const uf = path.join(usersDir, uid, 'usage.jsonl');
-    if (!fs.existsSync(uf)) continue;
-    const txt = fs.readFileSync(uf, 'utf8');
-    if (!/"apiKey":"[^"]{8,}"/.test(txt)) continue;
-    fs.writeFileSync(uf, txt.replace(/"apiKey":"([^"]*)"/g, (m, k) => '"key4":"' + k.slice(-4) + '"'));
-    console.log('[boot] usage.jsonl 已脱敏：' + uid);
-  }
-} catch (e) { console.warn('[boot] usage 脱敏失败（不阻断）：', e.message); }
+require('./boot').install({ adminCodes: ADMIN_CODES });   // 批 2：启动段与 Worker 共用（见 boot.js）
 
-ctx.runAs({ userId: null }, () => { require(path.join(ROOT, 'src/main/index.js')); });
+// ── 批 2（2026-09-07）· 任务台 ─────────────────────────────────────────
+//   长任务通道不再在 HTTP 请求里跑：登记一张单立即回单号（{__job}），浏览器桥按单号轮询；
+//   Worker（独立进程 yuke-worker，或 pglite 单进程模式下在本进程内）领单调同一批 handler。
+//   没设 YUKE_PG_URL（JSON 账本）时任务台不可用，通道照旧内联跑——行为等价于批 1 之前。
+const JOBS_ENABLED = Boolean(process.env.YUKE_PG_URL);
+const JOB_CHANNELS = new Set(String(process.env.YUKE_JOB_CHANNELS || 'v2:lessonGenerateDraft').split(',').map((x) => x.trim()).filter(Boolean));
+const jobStore = JOBS_ENABLED ? require(path.join(ROOT, 'src/main/jobs/job-store.js')) : null;
+const WORKER_MODE = !JOBS_ENABLED ? 'off' : (process.env.YUKE_WORKER || (require(path.join(ROOT, 'src/main/database/pg/client.js')).isPglite() ? 'inprocess' : 'external'));
+let inprocessWorker = null;
+if (WORKER_MODE === 'inprocess') {
+  const { runWorkerLoop } = require(path.join(ROOT, 'src/main/jobs/worker.js'));
+  const { HANDLERS } = require(path.join(ROOT, 'src/main/ipc/_invoke.js'));
+  inprocessWorker = runWorkerLoop({ handlers: HANDLERS, ctx }, { inprocess: true, concurrency: Number(process.env.YUKE_WORKER_CONCURRENCY) || 2, pollMs: Number(process.env.YUKE_WORKER_POLL_MS) || 1000 });
+  console.log('[jobs] 进程内 Worker 已启动：' + inprocessWorker.name);
+}
+// 安全阀：外部 Worker 模式下没有活着的 Worker（单元还没装 / 挂了）→ 通道退回内联执行并告警，老师的单不会永远排队。5 秒缓存一次查询。
+let workerAliveCache = { at: 0, ok: false };
+async function workerAlive() {
+  if (!JOBS_ENABLED) return false;
+  if (WORKER_MODE === 'inprocess') return true;
+  if (Date.now() - workerAliveCache.at < 5000) return workerAliveCache.ok;
+  try { const alive = await jobStore.workersAlive(60); workerAliveCache = { at: Date.now(), ok: alive.length > 0 }; }
+  catch (e) { workerAliveCache = { at: Date.now(), ok: false }; }
+  if (!workerAliveCache.ok) console.warn('[jobs] 没有活着的 Worker（60 秒内无心跳）——长任务退回内联执行；请检查 yuke-worker 单元');
+  return workerAliveCache.ok;
+}
+// 转推：Worker 写进 job_events 的进度事件 → 该租户的 SSE；单状态变化 → job:update
+if (JOBS_ENABLED) {
+  let relaySeq = null; let relaySince = new Date().toISOString(); let relayBusy = false; let pruneAt = Date.now();
+  setInterval(async () => {
+    if (relayBusy) return; relayBusy = true;
+    try {
+      if (relaySeq === null) relaySeq = await jobStore.latestEventSeq();
+      for (const e of await jobStore.pollEvents(relaySeq)) { relaySeq = e.seq; shim.pushEvent(e.tenant, e.channel, e.payload); }
+      for (const j of await jobStore.pollUpdated(relaySince)) { relaySince = j.updatedAt; shim.pushEvent(j.tenant, 'job:update', { id: j.id, channel: j.channel, status: j.status, progress: j.progress, error: j.error, scope: j.scope, attempt: j.attempt }); }
+      if (Date.now() - pruneAt > 3600000) { pruneAt = Date.now(); await jobStore.pruneEvents(3600); }
+    } catch (e) { console.warn('[jobs] 转推异常：' + (e && e.message || e)); }
+    finally { relayBusy = false; }
+  }, Number(process.env.YUKE_JOB_RELAY_MS) || 1000).unref();
+}
 
 // ── 2) 工具 ────────────────────────────────────────────────────────────────
 /** 导出/归档/下载类通道：结果里本用户目录内的真实文件 → 回给浏览器自动下载（桌面版是"写到磁盘 + 打开文件夹"，Web 版没有文件夹可开） */
@@ -161,10 +156,16 @@ var listeners={};var es=null;
 function ensureSSE(){if(es)return;try{es=new EventSource(BASE+'/api/events',{withCredentials:true});es.onmessage=function(){};}catch(e){}}
 function onEvent(channel,fn){ensureSSE();if(!es)return;var h=function(ev){var data={};try{data=JSON.parse(ev.data)}catch(e){}fn({},data);};h.__orig=fn;es.addEventListener(channel,h);(listeners[channel]=listeners[channel]||[]).push(h);}
 function offEvent(channel,fn){var arr=listeners[channel]||[];for(var i=arr.length-1;i>=0;i--){if(arr[i].__orig===fn){if(es)es.removeEventListener(channel,arr[i]);arr.splice(i,1);}}}
+// 批 2：任务台——长任务通道回的是单号，这里按单号轮询到终态，再把 handler 的返回值原样交给上层（api.xxx() 形状不变；刷新页面任务照跑）
+function waitJob(job){var id=job.id;window.__yukeJobs=window.__yukeJobs||{};window.__yukeJobs[id]=job;
+  return new Promise(function(resolve,reject){var n=0;(function poll(){n++;fetch(BASE+'/api/jobs/'+id,{credentials:'include'}).then(function(r){return r.json()}).then(function(x){var j=x&&x.job;if(!j){if(n>5)return reject(new Error('任务 #'+id+' 查不到'));return setTimeout(poll,2000);}window.__yukeJobs[id]=j;
+    if(j.status==='done'){resolve({__result:j.result});}else if(j.status==='failed'){reject(new Error(j.error||('任务 #'+id+' 失败')));}else if(j.status==='cancelled'){var e=new Error('任务 #'+id+' 已取消');e.code='CANCELLED';reject(e);}else{setTimeout(poll,j.status==='running'?2000:3000);}
+  }).catch(function(){setTimeout(poll,4000);});})();});}
 var ipcRenderer={
   invoke:function(channel){var args=Array.prototype.slice.call(arguments,1);
     return fetch(BASE+'/api/ipc/'+encodeURIComponent(channel),{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({args:args})})
       .then(function(r){if(r.status===401){window.location.href=BASE+'/login.html?next='+encodeURIComponent(location.pathname+location.search);return new Promise(function(){});}return r.json();})
+      .then(function(j){if(j&&j.__job){return waitJob(j.__job);}return j;})
       .then(function(j){if(j&&j.__error){var e=new Error(j.__error);e.code=j.__code;throw e;}if(j&&j.__downloads&&j.__downloads.length){window.__yukeDownload(j.__downloads);}return j&&Object.prototype.hasOwnProperty.call(j,'__result')?j.__result:j;});},
   on:onEvent,removeListener:offEvent,send:function(){},removeAllListeners:function(c){(listeners[c]||[]).slice().forEach(function(h){offEvent(c,h.__orig)})}
 };
@@ -238,8 +239,12 @@ async function handle(req, res) {
     const rs = (() => { try { return require('./browser-shim').stats(); } catch (_) { return null; } })();
     let sse = 0; for (const set of shim.sseClients.values()) sse += set.size;
     const busy = sse > CONCURRENCY_WARN || (rs && rs.queued > 0);
+    // 批 2：任务台状态（24h 内各状态计数 / 活着的 Worker）——没有活 Worker 时老师按生成会一直排队，这里要能看出来
+    let jobsInfo = null;
+    if (JOBS_ENABLED) { try { const st = await jobStore.stats(); const alive = await jobStore.workersAlive(60); jobsInfo = { ...st, workerMode: WORKER_MODE, workersAlive: alive.map((w) => w.name), channels: [...JOB_CHANNELS] }; } catch (e) { jobsInfo = { error: String(e && e.message || e) }; } }
     json(res, 200, {
       ok: true,
+      jobs: jobsInfo,
       handlers: shim.handlers.size,
       version: require(path.join(ROOT, 'package.json')).version,
       commit: COMMIT,          // v4.8 第③批：线上 SHA 证据
@@ -263,6 +268,20 @@ async function handle(req, res) {
     if (!sess) { json(res, 401, { __error: '未登录', __code: 'UNAUTHORIZED' }); return; }
     const userCtx = { userId: sess.userId, name: sess.name, quotaCNY: sess.quotaCNY };
     if (p === '/api/me') { await ctx.runAs(userCtx, async () => json(res, 200, { userId: sess.userId, name: sess.name, quota: quotaView(sess.userId) })); return; }
+    // ── 批 2 · 任务台：按单号看 / 列表 / 取消（全部按租户隔离）────────────────
+    if (p === '/api/jobs' || p.startsWith('/api/jobs/')) {
+      if (!JOBS_ENABLED) { json(res, 200, { __error: '任务台未启用（JSON 账本模式）' }); return; }
+      const m = p.match(/^\/api\/jobs\/(\d+)(?:\/(cancel))?$/);
+      try {
+        if (p === '/api/jobs' && req.method === 'GET') {
+          const nb = u.searchParams.get('notebookId'); const st = u.searchParams.get('status'); const lim = u.searchParams.get('limit');
+          json(res, 200, { jobs: await jobStore.list({ tenant: sess.userId, notebookId: nb ? Number(nb) : null, status: st || null, limit: lim ? Number(lim) : 50 }) }); return;
+        }
+        if (m && !m[2] && req.method === 'GET') { const j = await jobStore.get(Number(m[1]), sess.userId); if (!j) { json(res, 404, { __error: '没有这张单' }); return; } json(res, 200, { job: j }); return; }
+        if (m && m[2] === 'cancel' && req.method === 'POST') { const j = await jobStore.cancel(Number(m[1]), sess.userId); if (!j) { json(res, 404, { __error: '没有这张单' }); return; } json(res, 200, { job: j }); return; }
+      } catch (e) { json(res, 200, { __error: String(e && e.message || e) }); return; }
+      json(res, 404, { __error: 'no route' }); return;
+    }
     // ── P1 用量归因汇总（2026-08-24 老师拍板：环节级成本标注的数据源）────────
     if (p === '/api/usage/summary') {
       const nbFilter = u.searchParams.get('notebookId') ? Number(u.searchParams.get('notebookId')) : null;
@@ -523,6 +542,15 @@ async function handle(req, res) {
       if (!fn) { json(res, 404, { __error: `未知通道 ${channel}` }); return; }
       let args = [];
       try { const b = (await readBody(req)).toString('utf8'); args = b ? (JSON.parse(b).args || []) : []; } catch (e) { json(res, 400, { __error: 'bad json' }); return; }
+      // 批 2：长任务通道 → 登记一张单立即回单号。同键在排队/在跑 → 回同一张（老师点两次不烧两次）。?inline=1 强制内联（调试用）。
+      if (JOBS_ENABLED && JOB_CHANNELS.has(channel) && u.searchParams.get('inline') !== '1' && await workerAlive()) {
+        const payload0 = args && args.length ? args[0] : {};
+        try {
+          const { job, reused } = await jobStore.enqueue({ tenant: userCtx.userId, channel, payload: payload0, idempotencyKey: jobStore.idempotencyKeyFor(channel, payload0), scope: jobStore.scopeFor(payload0) });
+          json(res, 200, { __job: { id: job.id, status: job.status, channel, reused, createdAt: job.createdAt } });
+        } catch (e) { json(res, 200, { __error: '登记任务失败：' + String(e && e.message || e) }); }
+        return;
+      }
       // ── F86（2026-08-29 老师批量微课 4 节全报 Failed to fetch）────────────────────
       //   根因不在两端：失败时段 Caddy 日志零错误；Node 若掐断 Caddy 必记 upstream 错误，
       //   也没有。而 26 次调用服务端全部 ok=true、产物全部落库，前端却全部失败。

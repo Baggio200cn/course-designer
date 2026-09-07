@@ -71,8 +71,9 @@ if [ "$GATE_OK" != "1" ]; then
 fi
 say "✓ 门禁全绿（web + render + db-async + db-parity）"
 
-# 6) 重启 + 复查
+# 6) 重启 + 复查（批 2：Worker 单元存在就一起重启——两个进程必须跑同一版代码）
 systemctl restart yuke-web
+if systemctl list-unit-files yuke-worker.service >/dev/null 2>&1 && systemctl is-enabled yuke-worker >/dev/null 2>&1; then systemctl restart yuke-worker && say "✓ yuke-worker 已重启"; fi
 sleep 8
 HZ="$(curl -s -m 10 "http://127.0.0.1:$PORT/yuke/healthz" || true)"
 if echo "$HZ" | grep -q '"ok":true'; then

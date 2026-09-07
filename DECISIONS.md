@@ -519,3 +519,14 @@ v4.8.0 更新改做到新稿——导航加 09、首屏标签带版本、STEP 9�
 - **教训**：修改器第一轮"看起来全改了"（745 处）实际漏 14 处 + 9 个立即调用函数返回 Promise——**改造类工作必须配一道独立的静态门禁**，不能只信改造工具自己的报告。
 - **2026-09-07 18:46 上线切换完成（Baggio 执行）**：Postgres 16 装于同机；`deploy.sh` 上线 `c0dc8e9`（healthz db:json，行为等价）；`--dry-run` 清点 5 租户 2443 条零坏记录；`cutover-pg.sh` 备份 JSON（2m16s）→ 迁移 + 反向对账 5/5 逐字段相等 → drop-in 注入 → 重启 → healthz `"db":"pg"`。JSON 文件只读留作回滚。首次密码不一致（pg.env 与库里不同）→ 用同一变量两边同写的办法一次解决。deploy.sh 在运行中被自己更新，本次快门禁仍是旧文案（web + render），下次部署起含 db-async + parity。
 - **观察项**：线上第一次真跑异步数据层——今晚夜跑（YK-NIGHTLY 经 HTTP 落 PG）是第一份真实证据；老师端真操作一轮后再谈批 2。
+
+## 2026-09-07 · 批 2「任务台」落地（本机全绿，待部署 + 装 Worker 单元）
+
+- **模型**：`jobs` / `job_events` / `workers` 三张表（schema.sql 追加）；`src/main/jobs/job-store.js`（登记即回单号 / 同键幂等（部分唯一索引，仅 queued|running）/ `FOR UPDATE SKIP LOCKED` 领单 + 90 秒租约 + 30 秒心跳 / 断点浅合并 / 失败退避 30 秒重试 ≤3 次、BAD_REQUEST 不重试 / 取消：排队立刻、在跑打标记完成时丢弃 / 终态写入按 worker 归属守卫，迟到的旧 Worker 写不进去）。
+- **Worker**：`src/main/jobs/worker.js` 循环 + `src/server/worker.js` 进程入口；与 API 共用 `src/server/boot.js`（从 server.js 原样抽出：替身 + 四个全局钩子 + 加载 index.js），调的是 `_invoke.HANDLERS` 里**同一批** handler；handler 发的 `event.sender.send` 落 job_events，API 进程每秒转推为该租户 SSE + `job:update`。`event.__job.{checkpoint,setCheckpoint,setProgress,isCancelled}` 给 handler 用。
+- **首通道**：`v2:lessonGenerateDraft`（`YUKE_JOB_CHANNELS` 可加）。handler 加断点：落库后 `setCheckpoint({savedLessonId})`，重试时带回 → 只更新不新建（Worker 崩在落库之后也只有一份）。
+- **接线**：`/api/ipc/<通道>` 对任务通道回 `{__job}`；浏览器桥 `waitJob` 按单号轮询到终态再交给上层——`api.xxx()` 形状不变，前端零改动；`GET /api/jobs[?notebookId]`、`GET /api/jobs/:id`、`POST /api/jobs/:id/cancel`，全按租户隔离；healthz `jobs:{24h 计数, workerMode, workersAlive, channels}`。
+- **模式**：pglite → 进程内 Worker（本地/门禁）；Postgres → 外部 `yuke-worker` 单元（`scripts/deploy/setup-worker-service.sh`，EnvironmentFile=pg.env，deploy.sh 随 web 一起重启）。**安全阀**：外部模式下 60 秒无 Worker 心跳 → 通道退回内联执行并告警（先部署代码、后装单元，中间老师不会卡住）。JSON 账本模式任务台整体不启用，行为等价旧版。
+- **判据**：`verify-jobs-v1` 28/28（含"落库后 kill 第一任 → 租约过期 → 第二任接手 attempt=2、断点带回、create 1 次 update 1 次、第一任迟到返回被丢弃"）；`verify-web-server` 85/85（HTTP 全链：登记 4ms 回单 → Worker 跑真 handler → 列表 → healthz → 桥）；gate 加 verify-jobs。
+- **有意不做**：handler 中途不能掐（AI 一次调用不可中断），取消只在完成时生效；autopath 仍是进程内 Map（批 3 搬）；其余 ~20 长通道批 3 加入 `YUKE_JOB_CHANNELS`。
+- **上线顺序（人做）**：`deploy.sh`（healthz 出现 jobs 字段，workerMode=external、workersAlive=[]，此时讲稿草稿走安全阀内联）→ `bash scripts/deploy/setup-worker-service.sh`（workersAlive 有名字）→ 网页生成一节讲稿草稿：应立刻回到页面可操作、任务在后台跑；生成中 `systemctl restart yuke-worker` → 90 秒后另一任接手，讲稿只有一份。

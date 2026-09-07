@@ -634,6 +634,9 @@ function register(ipcMain, getDeps) {
   // P1.1（2026-05-17）：新流程入口，AI 直接出 1 份完整讲稿，老师在右栏改后走 generateFormal
   ipcMain.handle('v2:lessonGenerateDraft', async (event, payload = {}) => {
     const { db, ensureNotebookWorkspaceState } = getDeps();
+    // 批 2（2026-09-07）：作为任务跑时，上一任 Worker 若已落库（崩在落库之后、回单之前），断点里带着 lessonId → 本次只更新那份，不再新建
+    const jobCp = event && event.__job && event.__job.checkpoint;
+    if (jobCp && jobCp.savedLessonId && !payload.lessonId) payload = { ...payload, lessonId: jobCp.savedLessonId };
     try {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
@@ -915,6 +918,7 @@ function register(ipcMain, getDeps) {
           });
           savedLessonId = created?.id || 0;
         }
+        if (savedLessonId && event && event.__job && typeof event.__job.setCheckpoint === 'function') { try { await event.__job.setCheckpoint({ savedLessonId }); } catch (_) { /* 断点记不上不阻断 */ } }
         if (savedLessonId) console.log(`[v2:lessonGenerateDraft] 服务端保底落库 lesson #${savedLessonId}（${draftText.length} 字）——前端断连也不丢`);
       } catch (e) { console.warn('[v2:lessonGenerateDraft] 保底落库失败（不阻断返回）：' + e.message); }
 

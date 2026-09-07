@@ -181,8 +181,27 @@ async function main() {
     // 管理员不限额（老师拍板：YK-BAGGIO 用量照记、额度不拦）
     const meAdm = await req('GET', '/api/me', { cookie: cAdm });
     ok(!!(meAdm.json && meAdm.json.quota && meAdm.json.quota.unlimited === true && meAdm.json.quota.remaining === null), '管理员 /api/me 显示不限额（quota.unlimited）');
-    const srv = fs.readFileSync(path.join(ROOT, 'src/server/server.js'), 'utf8');
+    const srv = fs.readFileSync(path.join(ROOT, 'src/server/server.js'), 'utf8') + fs.readFileSync(path.join(ROOT, 'src/server/boot.js'), 'utf8');   // 批 2：钩子段抽到 boot.js
     ok(/ADMIN_CODES\.has\(u\)\) return;/.test(srv) && /key4/.test(srv), '配额闸对管理员放行 + 记账不落明文 apiKey（只留末 4 位）');
+    // ── 批 2 · 任务台走 HTTP 全链：登记即回单号 → 按单号轮询到终态 → 列表 → healthz 看得到 Worker ──
+    {
+      const t0 = Date.now();
+      const enq = await req('POST', '/api/ipc/' + encodeURIComponent('v2:lessonGenerateDraft'), { body: { args: [{ notebookId: 0, lessonMeta: { lessonNumber: 1 } }] }, cookie: ca });
+      const jb = enq.json && enq.json.__job;
+      ok(enq.status === 200 && jb && jb.id > 0 && jb.status === 'queued' && Date.now() - t0 < 3000, `任务通道登记即回单号（#${jb && jb.id}，${Date.now() - t0}ms，不在请求里跑 AI）`);
+      let fin = null;
+      for (let i = 0; i < 80 && !fin; i++) { const g = await req('GET', '/api/jobs/' + (jb && jb.id), { cookie: ca }); const j = g.json && g.json.job; if (j && ['done', 'failed', 'cancelled'].includes(j.status)) fin = j; else await new Promise((r) => setTimeout(r, 250)); }
+      ok(fin && fin.status === 'done' && fin.result && fin.result.success === false && /notebookId 无效/.test(fin.result.error || ''), `Worker 领单跑了真 handler，业务失败原样进 result（${fin && fin.result && fin.result.error}）`);
+      const other = await req('GET', '/api/jobs/' + (jb && jb.id), { cookie: cAdm });
+      ok(other.status === 404, '别的账号按单号看不到（租户隔离）');
+      const lst = await req('GET', '/api/jobs?limit=10', { cookie: ca });
+      ok(lst.json && Array.isArray(lst.json.jobs) && lst.json.jobs.some((j) => jb && j.id === jb.id), '任务列表里有这张单（刷新/重登后接着看的数据源）');
+      const hz = await req('GET', '/healthz');
+      ok(hz.json && hz.json.jobs && hz.json.jobs.workerMode === 'inprocess' && Array.isArray(hz.json.jobs.workersAlive) && hz.json.jobs.workersAlive.length >= 1, `healthz 报任务台：workerMode=${hz.json && hz.json.jobs && hz.json.jobs.workerMode}，活 Worker ${hz.json && hz.json.jobs && hz.json.jobs.workersAlive ? hz.json.jobs.workersAlive.length : '-'}`);
+      const br = await req('GET', '/api-bridge.js');
+      const brText = br.buf ? br.buf.toString('utf8') : '';
+      ok(br.status === 200 && /function waitJob/.test(brText) && /__job/.test(brText), '浏览器桥会按单号轮询到终态（api.xxx() 返回形状不变）');
+    }
 
     // trace 全链路追踪（2026-08-24 AI 工程上线检查第⑤条）
     {

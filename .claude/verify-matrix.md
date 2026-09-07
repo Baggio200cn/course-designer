@@ -19,26 +19,27 @@
 | scripts/deploy/* | `ssh 到服务器跑 deploy.sh 看 healthz` | 部署脚本本身没有单测，只能真跑 |
 | CLAUDE.md / .claude/*.md | `npm run verify:docs` | 入口页 ≤200 行 / DECISIONS 入口 <700 行 / 地图无漂移 |
 
-## `npm run verify:gate` 的组成（16 步，全绿才允许部署重启）
+## `npm run verify:gate` 的组成（17 步，全绿才允许部署重启）
 
 1. `node scripts/verify-contracts-v8.js`
 2. `node scripts/verify-db-async.js`
 3. `node scripts/verify-db-pg-parity.js`
 4. `node scripts/verify-db-migration.js`
-5. `node scripts/verify-workflow-integration-v8.js`
-6. `node scripts/verify-migrations-runner-v8.js`
-7. `node scripts/verify-export-content-v8.js`
-8. `node scripts/verify-schedule-hours-conservation.js`
-9. `node scripts/verify-boot-hardening.js`
-10. `node scripts/verify-home-progress.js`
-11. `node scripts/verify-doc-consistency.js`
-12. `node scripts/verify-workspace-canvas-v1.js`
-13. `node scripts/verify-web-server.js`
-14. `node scripts/verify-render-shim.js`
-15. `node scripts/verify-ui-shell-v48.js`
-16. `node scripts/verify-ui-seeded-v48.js`
+5. `node scripts/verify-jobs-v1.js`
+6. `node scripts/verify-workflow-integration-v8.js`
+7. `node scripts/verify-migrations-runner-v8.js`
+8. `node scripts/verify-export-content-v8.js`
+9. `node scripts/verify-schedule-hours-conservation.js`
+10. `node scripts/verify-boot-hardening.js`
+11. `node scripts/verify-home-progress.js`
+12. `node scripts/verify-doc-consistency.js`
+13. `node scripts/verify-workspace-canvas-v1.js`
+14. `node scripts/verify-web-server.js`
+15. `node scripts/verify-render-shim.js`
+16. `node scripts/verify-ui-shell-v48.js`
+17. `node scripts/verify-ui-seeded-v48.js`
 
-## package.json 里全部 verify 命令（21 个）
+## package.json 里全部 verify 命令（22 个）
 
 | 命令 | 内容 |
 |---|---|
@@ -61,10 +62,11 @@
 | `npm run verify:ui-seeded` | `node scripts/verify-ui-seeded-v48.js` |
 | `npm run verify:db-async` | `node scripts/verify-db-async.js` |
 | `npm run verify:db-migration` | `node scripts/verify-db-migration.js` |
+| `npm run verify:jobs` | `node scripts/verify-jobs-v1.js` |
 | `npm run verify:render` | `node scripts/verify-render-shim.js` |
 | `npm run verify:db-parity` | `node scripts/verify-db-pg-parity.js` |
 
-## scripts/ 下全部 verify 脚本（50 个）
+## scripts/ 下全部 verify 脚本（51 个）
 
 - `scripts/verify-agent-memory.js`
 - `scripts/verify-artifact-tracker.js`
@@ -87,6 +89,7 @@
 - `scripts/verify-home-progress.js`
 - `scripts/verify-image-size-normalization.js`
 - `scripts/verify-import-lecture.js`
+- `scripts/verify-jobs-v1.js`
 - `scripts/verify-lecture-generation.js`
 - `scripts/verify-micro-video-service.js`
 - `scripts/verify-migrations-runner-v8.js`

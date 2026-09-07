@@ -1,0 +1,73 @@
+'use strict';
+/**
+ * boot.js — Web 运行时的共同启动段（批 2 · 2026-09-07 从 server.js 原样抽出）
+ *
+ * API 进程（server.js）和 Worker 进程（worker.js）都要：装 electron 替身 → 挂用量/配额/文件闸/归因四个全局钩子 →
+ * 原样加载 src/main/index.js（注册 237 个 handler）。两边共用这一份，Worker 调的就是 API 调的同一批函数。
+ */
+const fs = require('fs');
+const path = require('path');
+const shim = require('./electron-shim');
+const ctx = require('./context');
+
+const ROOT = path.resolve(__dirname, '../..');
+function inside(base, p) { const r = path.resolve(p); return r === path.resolve(base) || r.startsWith(path.resolve(base) + path.sep); }
+
+let installed = false;
+/**
+ * @param {{ adminCodes: Set<string> }} opts
+ */
+function install({ adminCodes } = {}) {
+  if (installed) return;
+  installed = true;
+  const ADMIN_CODES = adminCodes instanceof Set ? adminCodes : new Set(String(process.env.YUKE_ADMIN_CODES || 'YK-BAGGIO').split(',').map((x) => x.trim()).filter(Boolean));
+  shim.install();
+  // AI 用量计费挂钩（ark-course-client 在每次调用后回调；无用户上下文时忽略）
+  global.__yukeUsageHook = (rec) => {
+    try {
+      const u = ctx.currentUserId(); if (!u) return;
+      // P1（2026-08-24）：①带上归因 scope（课程/环节/节次）②不再落明文 apiKey——
+      //   usage.jsonl 在用户自己目录里可被本人下载，落全 key 等于把平台 key 白送并绕开配额。
+      const { apiKey, ...rest } = rec;
+      const sc = ctx.currentScope() || {};
+      ctx.recordUsage(u, { ...rest, key4: apiKey ? String(apiKey).slice(-4) : '', ...sc, cny: ctx.estimateCost(rec) });
+    } catch (_) { /* ignore */ }
+  };
+  // 配额闸：平台 key 且超额 → 拒绝（客户自填 key 不受限）
+  // 平台 key（试用额度只对平台 key 计；客户自填 key 不受限）：env YUKE_PLATFORM_KEY 或 db-simple 内置默认 key
+  const PLATFORM_KEYS = new Set([process.env.YUKE_PLATFORM_KEY, (() => { try { const m = fs.readFileSync(path.join(ROOT, 'src/main/database/db-simple.js'), 'utf8').match(/const apiKey = '([0-9a-f-]{20,})'/); return m ? m[1] : ''; } catch (_) { return ''; } })()].filter(Boolean));
+  // Web 文件读取闸（2026-08-24）：payloadBuffer 支持按磁盘路径读文件（桌面版大文件通道）。
+  //   Web 上若不设闸，任何登录用户可传 filePath=/opt/yuke/data/invites.json 越权读服务器任意文件。
+  //   桌面版没有这个全局钩子，行为不变。系统上下文（启动期/夜跑本地调用）不拦。
+  global.__yukeFileReadGuard = (p) => {
+    const uid = ctx.currentUserId();
+    if (!uid) return;
+    if (!inside(ctx.userPaths(uid).root, p)) throw new Error('文件路径越权：Web 版只能读取本账号目录内的文件');
+  };
+  // trace 归因桥：让 src/main/api/trace.js 读到当前请求的 {channel, notebookId, lessonNumber}
+  //   （桌面版没有这个全局 → trace 的归因字段留空，其余照常记）
+  global.__yukeScopeGetter = () => ctx.currentScope();
+  global.__yukeQuotaGate = (info) => {
+    const u = ctx.currentUserId(); if (!u) return;
+    if (ADMIN_CODES.has(u)) return;   // 管理员不限额（2026-08-24 老师拍板）；用量仍照常记账供报表
+    if (info && info.apiKey && PLATFORM_KEYS.size && !PLATFORM_KEYS.has(info.apiKey)) return;   // 客户自己的 key：不限
+    const q = ctx.quotaStatus(u);
+    if (q.exceeded) { const e = new Error(`试用额度已用完（已用 ¥${q.used.toFixed(2)} / ¥${q.quota}）。请在右上角「API 配置」填写您自己的火山方舟 API Key 继续使用。`); e.code = 'QUOTA_EXCEEDED'; throw e; }
+  };
+  // 一次性脱敏（2026-08-24）：早期 usage.jsonl 记录过完整 apiKey；把历史行替换为末 4 位。幂等。
+  try {
+    const usersDir = path.join(ctx.DATA_ROOT, 'users');
+    for (const uid of (fs.existsSync(usersDir) ? fs.readdirSync(usersDir) : [])) {
+      const uf = path.join(usersDir, uid, 'usage.jsonl');
+      if (!fs.existsSync(uf)) continue;
+      const txt = fs.readFileSync(uf, 'utf8');
+      if (!/"apiKey":"[^"]{8,}"/.test(txt)) continue;
+      fs.writeFileSync(uf, txt.replace(/"apiKey":"([^"]*)"/g, (m, k) => '"key4":"' + k.slice(-4) + '"'));
+      console.log('[boot] usage.jsonl 已脱敏：' + uid);
+    }
+  } catch (e) { console.warn('[boot] usage 脱敏失败（不阻断）：', e.message); }
+
+  ctx.runAs({ userId: null }, () => { require(path.join(ROOT, 'src/main/index.js')); });
+}
+
+module.exports = { install, ROOT };

@@ -159,3 +159,55 @@ CREATE TABLE IF NOT EXISTS global_state (
   value  jsonb,
   PRIMARY KEY (tenant, key)
 );
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- 批 2（2026-09-07）· 任务模型：老师按生成 → API 登记一张单立即回单号 → Worker 领单逐步做 →
+--   进度/产物/错误写回这里 → 前端按单号看，刷新重登都能接着看 → Worker 崩了租约过期自动回队列。
+-- ═══════════════════════════════════════════════════════════════════════════
+CREATE TABLE IF NOT EXISTS jobs (
+  id               bigserial PRIMARY KEY,
+  tenant           text        NOT NULL,
+  channel          text        NOT NULL,         -- 就是 IPC 通道名：Worker 调同一批 handler，不复制逻辑
+  payload          jsonb       NOT NULL,
+  idempotency_key  text,                          -- 同租户同键的单在排队/在跑时不重复登记（老师点两次=一张单）
+  status           text        NOT NULL DEFAULT 'queued',   -- queued | running | done | failed | cancelled
+  attempt          int         NOT NULL DEFAULT 0,
+  max_attempts     int         NOT NULL DEFAULT 3,
+  not_before       timestamptz NOT NULL DEFAULT now(),      -- 失败重试的退避
+  lease_until      timestamptz,                             -- 租约：过期即视为 Worker 已死，可被别人领走
+  heartbeat_at     timestamptz,
+  worker           text,
+  scope            jsonb,                                   -- {notebookId, lessonNumber}：列表过滤 + 用量归因
+  progress         jsonb,                                   -- {step, total, text}
+  checkpoint       jsonb,                                   -- handler 自己记的断点（如已落库的产物 id），重试时带回
+  result           jsonb,
+  error            text,
+  cancel_requested boolean     NOT NULL DEFAULT false,
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  started_at       timestamptz,
+  finished_at      timestamptz,
+  updated_at       timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS jobs_claim ON jobs (status, not_before, created_at);
+CREATE INDEX IF NOT EXISTS jobs_tenant_created ON jobs (tenant, created_at DESC);
+CREATE INDEX IF NOT EXISTS jobs_updated ON jobs (updated_at);
+CREATE UNIQUE INDEX IF NOT EXISTS jobs_idem_live ON jobs (tenant, idempotency_key) WHERE status IN ('queued', 'running') AND idempotency_key IS NOT NULL;
+
+-- handler 在跑的过程中发的事件（原来经 webContents.send 直推 SSE）：Worker 写这里，API 进程转推给该租户的浏览器
+CREATE TABLE IF NOT EXISTS job_events (
+  seq        bigserial PRIMARY KEY,
+  job_id     bigint      NOT NULL,
+  tenant     text        NOT NULL,
+  channel    text        NOT NULL,
+  payload    jsonb,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS job_events_job ON job_events (job_id);
+
+-- Worker 心跳：healthz 据此报"有没有活着的 Worker"
+CREATE TABLE IF NOT EXISTS workers (
+  name         text PRIMARY KEY,
+  started_at   timestamptz NOT NULL DEFAULT now(),
+  heartbeat_at timestamptz NOT NULL DEFAULT now(),
+  info         jsonb
+);

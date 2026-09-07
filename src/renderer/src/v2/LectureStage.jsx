@@ -615,7 +615,7 @@ export default function LectureStage({
       window.alert('❌ api.lessonGenerateDraftV2 不存在 — 需要完整重启 Electron（preload 已重写）');
       return;
     }
-    setAssistantStatus('🤖 正在生成讲稿草稿（约 30-90 秒，请耐心等待）...');
+    setAssistantStatus('🤖 正在生成讲稿草稿（约 1-3 分钟）。任务已登记在后台，关掉页面也会继续；回来刷新即可看到。');
     setGenBusy(true);
     try {
       const res = await api.lessonGenerateDraftV2({
@@ -1378,7 +1378,7 @@ export default function LectureStage({
                 }} />
               </div>
               <div style={{ fontSize: 12, color: '#475569', marginTop: 4 }}>
-                ⏳ AI 正在按 PPT 骨架逐段写讲稿… 已用 {genElapsed} 秒（通常 30-90 秒，超过 2 分钟可关掉重试）
+                ⏳ AI 正在按 PPT 骨架逐段写讲稿… 已用 {genElapsed} 秒（通常 1-3 分钟；任务在后台跑，关掉页面不会丢，再点一次也只会是同一张单）
               </div>
             </div>
           ) : null}
