@@ -684,3 +684,4 @@ v4.8.0 更新改做到新稿——导航加 09、首屏标签带版本、STEP 9�
 - **根因**：课程本体（notebooks.doc）揣着备课空间素材全文，这门课 1.14 MB；`notebook:getById`、讲稿 / 课件 / 微课三个 stage data 各把课程本体原样吐回浏览器（本地复现每个 746 KB），列表页每门课都吐——一次刷新 4–5 MB 出站，ECS 出口带宽一卡，所有小请求在同一条连接上排队到 4 s。本地 pglite 复现 11 个请求并发总耗时仅 101 ms，证明不是 SQL / CPU，是**出站体积**。
 - **修法**：`notebook-slim.service.js` 把 `courseMaterials[].text` 剥掉只留 `chars`，接进 getAll / getById / 三个 stage data；渲染层没有任何地方读 text（备课资料页走 `v2:getCourseContext` 单独拿全文，仍保留）。复现后 5 个接口 1–3 KB。verify-web-server 加体积断言（< 60KB）与全文通道断言。
 - **未做**：课程本体仍存全文（写路径不动）；列表页 / 上下文加载期间缺「加载中」提示，空态与加载态没区分——另立项。
+- **2026-09-08 17:12 部署被门禁拦下（673cd95）**：不是代码问题——老师在同一个 ssh 会话里跑过 `set -a; . /opt/yuke/pg.env; set +a`，`YUKE_PG_URL` 留在交互 shell 里被 deploy.sh 继承，门禁的测试服务器连上了生产 Postgres（workerMode=external 挂断言 + 往生产库写了 YK-VERIFY-A 测试租户）。修：deploy.sh 快门禁段钉死 `YUKE_PG_URL=pglite://memory`。给老师的 psql 命令以后用子 shell `( set -a; . pg.env; set +a; psql … )`，不污染会话。
