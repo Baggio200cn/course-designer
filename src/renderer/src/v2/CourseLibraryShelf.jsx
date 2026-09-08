@@ -50,6 +50,15 @@ export default function CourseLibraryShelf({ api, selectedNotebookId, dragging, 
   }, [selectedNotebookId, api]);
   useEffect(() => { refresh(); }, [refresh]);
 
+  // 2026-09-08 老师「都不能打开」：Web 端 openLibraryFile/openCourseFolder 是桌面 shell 调用，服务器上是空操作。
+  //   Web 改成下载：/files?p=<路径>&dl=1（server 校验路径在本租户根目录内）；「在文件管理器打开」在 Web 没有对应物，藏起。
+  const web = typeof window !== 'undefined' && window.__YUKE_WEB__ ? window.__YUKE_WEB__ : null;
+  const openFile = (f) => {
+    if (!web) return act('打开', () => api.openLibraryFileV2({ path: f.path }));
+    const url = (web.base || '') + '/files?p=' + encodeURIComponent(f.path) + '&dl=1';
+    try { if (typeof window.__yukeDownload === 'function') window.__yukeDownload([{ url, name: f.name }]); else window.open(url, '_blank'); } catch (_) { window.open(url, '_blank'); }
+    setTip(`已开始下载「${f.name}」，看浏览器右上角的下载列表。`);
+  };
   const act = async (label, fn) => {
     setTip('');
     const r = await fn();
@@ -153,8 +162,8 @@ export default function CourseLibraryShelf({ api, selectedNotebookId, dragging, 
           }}>
             <span style={{ fontSize: 12, fontWeight: 600, color: '#57534E', flex: 1 }}>{s.dirName}</span>
             <span className="v2-hint" style={{ fontSize: 11 }}>{s.files.length ? `${s.files.length} 份` : '空'}</span>
-            <button className="yk-mini-btn" title="在文件管理器打开"
-              onClick={() => act('打开', () => api.openCourseFolderV2({ notebookId: selectedNotebookId, stage: s.stage }))}>📂</button>
+            {web ? null : <button className="yk-mini-btn" title="在文件管理器打开"
+              onClick={() => act('打开', () => api.openCourseFolderV2({ notebookId: selectedNotebookId, stage: s.stage }))}>📂</button>}
           </div>
           {s.files.map((f) => (
             <div key={f.path} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 8px', fontSize: 12 }}>
@@ -166,8 +175,8 @@ export default function CourseLibraryShelf({ api, selectedNotebookId, dragging, 
               }}>{f.archived ? '✓已归档' : (f.external ? '外部文件' : '素材')}</span>
               <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
                 title={`${f.name} · ${fmtSize(f.size)}`}>{f.name}</span>
-              <button className="yk-mini-btn" title="打开"
-                onClick={() => act('打开', () => api.openLibraryFileV2({ path: f.path }))}>打开</button>
+              <button className="yk-mini-btn" title={web ? '下载到本机' : '打开'} data-testid="lib-open"
+                onClick={() => openFile(f)}>{web ? '下载' : '打开'}</button>
               {f.external ? (
                 <button className="yk-mini-btn" title="读取内容并加入左侧素材池（原文件不动）"
                   disabled={busyPath === f.path}

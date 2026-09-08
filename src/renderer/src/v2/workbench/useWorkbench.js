@@ -19,6 +19,20 @@ export function useWorkbench(d) {
   const [wbChatReply, setWbChatReply] = useState('');
   const wbRegRef = useRef({});
   const wbJobs = useJobs(api, selectedNotebookId);
+  // 2026-09-08 老师「显示已经生成了进度表，进去板块却还是没生成」：目标直达/批量的单跑在 Worker 里，页面状态是老的。
+  //   批 2 的浮标靠"点击刷新"兜底，批 4 藏了浮标后没人刷新。这里盯账本：这门课任何一张单从排队/在跑变成终态，
+  //   就重载课程上下文（产物、圆点、各环节表单一并更新）。只在"曾见它在跑"时触发，刷新页面时已完成的单不重载。
+  const wbLiveRef = useRef(new Set());
+  useEffect(() => {
+    const live = new Set();
+    let finished = false;
+    for (const j of wbJobs.jobs || []) {
+      if (j.status === 'queued' || j.status === 'running') live.add(j.id);
+      else if (wbLiveRef.current.has(j.id)) finished = true;
+    }
+    wbLiveRef.current = live;
+    if (finished && selectedNotebookId && typeof loadNotebookContext === 'function') { try { loadNotebookContext(selectedNotebookId); } catch (_) { /* ignore */ } }
+  }, [wbJobs.jobs]);   // eslint-disable-line react-hooks/exhaustive-deps
   // 批 4：节 × 产物矩阵（左栏圆点 / 页签 / 问题清单的唯一数据源）
   const lessonMatrix = useMemo(() => buildLessonMatrix({
     scheduleRows: arr(scheduleState?.schedule?.schedule), designLessons, stageArtifacts,

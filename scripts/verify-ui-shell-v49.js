@@ -103,7 +103,11 @@ async function main() {
     ok(/备课资料/.test(await page.textContent('[data-testid="wb-title"]')), '中栏标题 = 备课资料');
     ok(await page.locator('[data-testid="wb-generate"]').count() === 1 && await page.locator('.wb-btn.primary').count() >= 1, '一屏只有一个橙色主按钮「生成 ▾」在顶行');
     ok(await page.locator('[data-testid="wb-console"]').count() === 1 && /过程/.test(await page.textContent('[data-testid="wb-console"]')) && /问题/.test(await page.textContent('[data-testid="wb-console"]')), '底部任务台：过程 / 问题 两个标签');
-    ok(await page.locator('[data-testid="wb-chat"] input').count() === 1, '中栏有「让 AI 改」对话框');
+    ok(await page.locator('[data-testid="wb-chat"] input').count() === 0, '备课资料没有 AI 改稿通道 → 不显示「让 AI 改」栏（讲稿页有，见 seeded 门禁）');
+    const uwb = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/workbench/useWorkbench.js'), 'utf8');
+    ok(/wbLiveRef/.test(uwb) && /if \(finished && selectedNotebookId[^\n]*loadNotebookContext\(selectedNotebookId\)/.test(uwb), '账本里的单从在跑变终态 → 自动重载课程上下文（铺路/批量跑完页面不再显示旧状态）');
+    const shelf = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/CourseLibraryShelf.jsx'), 'utf8');
+    ok(/\/files\?p=' \+ encodeURIComponent\(f\.path\) \+ '&dl=1'/.test(shelf) && /\{web \? null : <button className="yk-mini-btn" title="在文件管理器打开"/.test(shelf), '备课空间：Web 端「打开」= 下载（/files 带租户校验），📂 藏起');
     await page.screenshot({ path: path.join(OUT, 'v49-A-material.png'), fullPage: false });
 
     // 3. 课次标签：还没有节次 → 提示先做进度表

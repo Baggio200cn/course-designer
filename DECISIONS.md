@@ -588,3 +588,10 @@ v4.8.0 更新改做到新稿——导航加 09、首屏标签带版本、STEP 9�
 - **B**：`course-context.service.extract` 多文件 → `extractPerFile`：每文件一调用（同 system prompt，用户段只给这一份）4 路并行，`mergeContexts` 按 prompt 的权威度表裁决（标量取高权威并记 conflicts、列表并集去重、章节取高权威结构并由同名章补学时、unresolved 只留仍空的）；顺带消灭 4 万字截断；任一份失败整单失败并点名；单文件原路；安全阀 `YUKE_CTX_PER_FILE=0`。
 - **门禁**：新增 `verify-parallel-fanout.js` 28/28 进 gate（19 步）；verify-jobs-v1 29/29（租户公平）；workflow 317/317；ui-shell 32、ui-seeded 35、web-server 100。C 类与端点换代仍未拍。
 - 手法笔记：approaches/2026-09-08-fan-out-per-item-and-deterministic-merge.md。
+
+## 2026-09-08 老师实测三条（Web 外壳）
+- **单子跑完页面不更新**（「显示已生成进度表，进去板块还是没生成」）：铺路/批量的单跑在 Worker，页面状态是老的；批 2 靠浮标「点击刷新」兜底，今天藏浮标后没人刷新。改：useWorkbench 盯账本，这门课任何一张单从在跑变终态就 `loadNotebookContext`（只在曾见其在跑时触发）。
+- **「让 AI 改」在无改稿通道的环节灰着占一行**：LessonWorkbench 没有 onChat 就不渲染该栏；CSS 三行 grid-row 写死，结果区始终占 1fr。ui-shell 断言改为备课资料页无对话框（讲稿页有，seeded 门禁保留）。
+- **备课空间「打开」都打不开**：Web 端 openLibraryFile/openCourseFolder 是桌面 shell 调用，服务器上空操作。改：Web 端按钮变「下载」走 `/files?p=…&dl=1`（server 校验路径在本租户根内），📂 藏起。
+- **门禁教训**：`npm run verify:gate | grep | tail` 的退出码是 tail 的——今天一次 canvas 1 挂被 EXIT=0 掩盖后才发现（verify-matrix.md 漂移，铁律 5 生成器已重跑）。以后 gate 输出重定向到文件再 `echo EXIT=$?`。
+- **待查**：老师「刷新重新进入，显示教学设计没有生成，其实已经生成」——铺路把 4 份设计确认并归档了 docx，但铺路计划仍 0/6、设计环节看不到。代码路径（confirm→updateArtifact 合并→listArtifacts 按 notebook_id）读不出问题，等老师贴 artifacts 表查询结果再定。

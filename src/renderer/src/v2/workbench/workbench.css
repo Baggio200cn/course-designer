@@ -84,7 +84,9 @@ html[data-yk-shell="wb"] #yuke-job-pill { display: none !important; }
 .wb-ptabs [role="tab"][data-locked="true"] { color: var(--wb-faint); }
 .wb-ptabs .wb-dot { width: 8px; height: 8px; }
 .wb-pane { margin: 0 20px; background: var(--wb-panel); border: 1px solid var(--wb-line); border-radius: 0 6px 6px 6px; display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-height: 0; }
-.wb-chat { display: flex; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--wb-line); background: var(--wb-panel2); }
+.wb-chat { grid-row: 1; display: flex; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--wb-line); background: var(--wb-panel2); }
+.wb-reply { grid-row: 2; }
+.wb-host { grid-row: 3; }   /* 对话框可不渲染：三行位置写死，结果区始终占 1fr 那一行 */
 .wb-chat .wb-who { font-size: 12px; color: var(--wb-muted); white-space: nowrap; }
 .wb-chat input { flex: 1; border: 1px solid var(--wb-line2); border-radius: 6px; padding: 7px 10px; font: inherit; font-size: 14px; background: var(--wb-panel); color: var(--wb-ink); }
 .wb-chat input:disabled { background: var(--wb-panel2); color: var(--wb-faint); }
