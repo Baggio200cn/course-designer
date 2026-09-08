@@ -26,6 +26,7 @@ export default function BatchLessonPanel({
   //   然后自动统计出23节要批量生成」。settingsSlot 用来挂阶段专属设置（如信息图版式）。
   notebookId = 0,
   settingsSlot = null,
+  concurrency = null,   // 2026-09-08：环节可指定并发（课件 2：每节内部已 4 路，先出第一节）
   preflight = null,   // 2026-09-08：开跑前一次性校验 (lessons)=>Promise<{ok,error}>，不过就直接说原因（不进退避重试）
   onBatchFinished,   // 2026-08-06：批量结束后通知父组件刷新复核面板（此前只在挂载时质检一次 → 老师跑完看到 0 节）
 }) {
@@ -34,6 +35,15 @@ export default function BatchLessonPanel({
   const [progress, setProgress] = useState(null);   // {phase, lessonNumber, index, total, attempt, waitMs, error, doneCount, failCount}
   const [result, setResult] = useState(null);       // {done, failed, skipped, aborted}
   const [preflightError, setPreflightError] = useState('');   // 2026-09-08：开跑前校验没过的原因
+  // 2026-09-08 老师「预计剩余时间」：本次已完成节的实际耗时中位数 × 剩余节数 ÷ 并发；首节完成前不猜
+  const timingRef = useRef({ start: {}, durations: [] });
+  const [eta, setEta] = useState(null);
+  const notifyDone = (r) => {
+    const msg = `批量${stageLabel}完成：成功 ${r.done.length} · 失败 ${r.failed.length}${r.aborted ? '（已中止）' : ''}`;
+    try { if (typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification('驭课 · 批量完成', { body: msg }); } catch (_) { /* ignore */ }
+    try { const ac = new (window.AudioContext || window.webkitAudioContext)(); [660, 880].forEach((f, i) => { const o = ac.createOscillator(); const g = ac.createGain(); o.frequency.value = f; g.gain.value = 0.08; o.connect(g); g.connect(ac.destination); o.start(ac.currentTime + i * 0.18); o.stop(ac.currentTime + i * 0.18 + 0.15); }); } catch (_) { /* ignore */ }
+    try { const t0 = document.title; if (!/^✅/.test(t0)) { document.title = '✅ 批量完成 · ' + t0; const back = () => { document.title = t0; window.removeEventListener('focus', back); }; window.addEventListener('focus', back); } } catch (_) { /* ignore */ }
+  };
   // 三期 #7：Shift-left——生成完立刻让 AI 按复核结果修一轮，再给老师批（默认开，记在 localStorage）
   const sfKey = 'yk.shiftLeft.' + String(stageLabel);
   const [shiftLeft, setShiftLeft] = useState(() => { try { const v = window.localStorage.getItem(sfKey); return v === null ? true : v === '1'; } catch (_) { return true; } });
@@ -136,7 +146,9 @@ export default function BatchLessonPanel({
     }
     const doneSnapshot = liveDone.slice();   // 继续时用它跳过"上次已做完"的节
     abortRef.current = new AbortController();
-    setRunning(true); setResult(null); setProgress(null);
+    setRunning(true); setResult(null); setProgress(null); setEta(null);
+    timingRef.current = { start: {}, durations: [] };
+    try { if (typeof Notification !== 'undefined' && Notification.permission === 'default') Notification.requestPermission().catch(() => {}); } catch (_) { /* ignore */ }
     try { window.dispatchEvent(new CustomEvent('yuke:batch-running', { detail: true })); } catch (_) { /* ignore */ }
     setCostBill(null);
     costBaseRef.current = await fetchUsageSummary(notebookId);   // P1：记账基线（桌面返回 null 零影响）
@@ -158,13 +170,26 @@ export default function BatchLessonPanel({
         target,
         genWithFix,
         {
-          concurrency: lessonConcurrency(),
+          concurrency: concurrency ? Math.min(Number(concurrency) || 1, lessonConcurrency()) : lessonConcurrency(),
           // 全量批量跳过 父组件已完成(l.done)；"继续"额外跳过本次会话已做完(doneSnapshot)；"重试失败项"不跳过
           // 2026-08-06：加入勾选后，"继续"也要能跳过本次已做完的节——
           //   否则勾选式批量一旦中断再继续，会把刚做完的重做一遍。
           isDone: (l) => (resume && doneSnapshot.includes(l.lessonNumber)) || (!onlyLessons && !!l.done),
           onProgress: (evt) => {
             setProgress(evt);
+            // 预计剩余：记每节开跑 / 完成时刻
+            try {
+              const tm = timingRef.current;
+              if (evt.phase === 'start' && evt.attempt === 1) tm.start[evt.lessonNumber] = Date.now();
+              if ((evt.phase === 'done' || evt.phase === 'failed') && tm.start[evt.lessonNumber]) { tm.durations.push(Date.now() - tm.start[evt.lessonNumber]); delete tm.start[evt.lessonNumber]; }
+              const finished = (evt.doneCount || 0) + (evt.failCount || 0);
+              const remaining = Math.max(0, (evt.total || 0) - finished);
+              if (tm.durations.length && remaining > 0) {
+                const sorted = tm.durations.slice().sort((a, b) => a - b); const med = sorted[Math.floor(sorted.length / 2)];
+                const lanes = Math.max(1, Math.min(remaining, (evt.active || []).length || 1));
+                setEta(Math.round(med * remaining / lanes / 60000));
+              } else setEta(remaining > 0 ? null : 0);
+            } catch (_) { /* ignore */ }
             // 每节完成即亮✓（这节就能点击预览了，不用等全部跑完）
             if (evt.phase === 'done') setLiveDone((prev) => (prev.includes(evt.lessonNumber) ? prev : [...prev, evt.lessonNumber]));
           },
@@ -174,6 +199,8 @@ export default function BatchLessonPanel({
         }
       );
       setResult(r);
+      setEta(0);
+      notifyDone(r);   // 2026-09-08 跑完提醒：系统通知 + 提示音 + 标签页标题
       // P1 账单：批量结束后取用量差值 = 本批花费（含 AI 先修；失败不阻断主流程）
       try {
         const after = await fetchUsageSummary(notebookId);
@@ -355,7 +382,7 @@ export default function BatchLessonPanel({
             {progress.phase === 'retry'
               ? `第${progress.lessonNumber}节 限流退避，第${progress.attempt}次重试，等待 ${Math.round((progress.waitMs || 0) / 1000)}s…`
               : activeList.length > 1
-                ? `⏳ 并行生成第 ${activeList.slice().sort((a, b) => a - b).join('、')} 节（同时 ${activeList.length} 节）· 已完成：成功 ${progress.doneCount} · 失败 ${progress.failCount} / 共 ${progress.total}`
+                ? `⏳ 并行生成第 ${activeList.slice().sort((a, b) => a - b).join('、')} 节（同时 ${activeList.length} 节）· 已完成：成功 ${progress.doneCount} · 失败 ${progress.failCount} / 共 ${progress.total}${eta == null ? '（首节完成后给出预计剩余）' : eta > 0 ? ` · 预计还需约 ${eta < 1 ? '不到 1' : eta} 分钟` : ''}`
                 : `⏳ 正在生成第${progress.lessonNumber}节（第 ${progress.index + 1}/${progress.total} 个）· 已完成：成功 ${progress.doneCount} · 失败 ${progress.failCount}`}
           </div>
         </div>

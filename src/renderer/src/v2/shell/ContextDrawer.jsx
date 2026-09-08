@@ -32,6 +32,7 @@ export default function ContextDrawer({
   stageDurations,
   stageTitles = {},
   dt = (v) => String(v || ''),
+  sourceModeCtl = null,   // 2026-09-08 来源契约三档：{ mode, set(mode) }
 }) {
   const chips = [];
   if (notebook?.courseCode) chips.push(['📋', notebook.courseCode]);
@@ -50,6 +51,17 @@ export default function ContextDrawer({
             {chips.map(([ic, t], i) => <span key={`c-${i}`} className="v2-chip">{ic} {t}</span>)}
             {costChip}
           </div>
+          {sourceModeCtl ? (
+            <div style={{ marginTop: 8, fontSize: 12, color: '#57534E' }} data-testid="source-mode-ctl">
+              素材依据档位：
+              <select value={sourceModeCtl.mode || 'balanced'} onChange={(e) => sourceModeCtl.set(e.target.value)} data-testid="source-mode-select" style={{ marginLeft: 6, fontSize: 12 }}>
+                <option value="textbook">以教材为本（引用率 ≥80%，缺素材留白）</option>
+                <option value="balanced">均衡（≥60%，无据标黄不留白）</option>
+                <option value="free">自由发挥（只标黄）</option>
+              </select>
+              <div style={{ color: '#94A3B8', marginTop: 2 }}>决定讲稿 / 课件"有多少内容必须来自你上传的素材"，以及不达标时是重写、留白还是只标黄。</div>
+            </div>
+          ) : null}
         </section>
 
         <section className="v48-dsec">

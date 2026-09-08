@@ -81,11 +81,27 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   ok(sc.MODES.balanced.minCitationRate === 0.6 && sc.DEFAULT_MODE === 'balanced' && sc.modeOf({}) === 'balanced' && sc.modeOf({ sourceMode: 'textbook' }) === 'textbook' && sc.modeOf({ sourceMode: 'x' }) === 'balanced', '③ 三档：默认均衡 60%（老师拍板），非法值回默认');
   process.env.YUKE_SOURCE_CONTRACT = '0'; ok(!sc.enabled(), '③ 安全阀 YUKE_SOURCE_CONTRACT=0'); delete process.env.YUKE_SOURCE_CONTRACT; ok(sc.enabled(), '③ 默认开');
 
+  // ③-b 定点重写（第 3 步，2026-09-08 老师「全部开工」）：只重写缺页 / 有证据没出处的页；教材档无据留白
+  const aiCalls = [];
+  const fakeAi = (reply) => ({ chatJson: async ({ userPrompt }) => { aiCalls.push(userPrompt); return typeof reply === 'function' ? reply(userPrompt) : reply; } });
+  const a0 = sc.auditLectureScript({ script, pages, byPage: packs.byPage, materialsText: corpus.map((p) => p.text).join('\n'), mode: 'balanced', mark: false });
+  const rw = await sc.reworkLectureScript({ script, pages, byPage: packs.byPage, audit: a0.receipt, mode: 'balanced', aiClient: fakeAi('## 第 4 页 · 《总结》\n本页小结：光电效应阈值频率〔来源：教材.md·第1段〕。'), systemPrompt: 'sys', skeletonBase: script, totalMinutes: 90 });
+  ok(aiCalls.length === 1 && /只重写第 4 页/.test(aiCalls[0]) && /含末页：写收尾/.test(aiCalls[0]) && /不写开场/.test(aiCalls[0]), '③-b 均衡档：只把缺的第 4 页发去重写（含末页收尾、不写开场）');
+  ok(rw.receipt.reworked.join(',') === '4' && rw.receipt.missingPages.length === 0 && rw.receipt.pass === true && /## 第 4 页 · 《总结》/.test(rw.script) && rw.script.indexOf('## 第 1 页') < rw.script.indexOf('## 第 4 页'), `③-b 拿回第 4 页按页序拼回，账单过（${rw.receipt.summary}）`);
+  aiCalls.length = 0;
+  const byPageNo4 = new Map([...packs.byPage].filter(([k]) => k !== 4));   // 第 4 页（案例展示）无证据；第 1 页（导入）无证据但属结构页
+  const rwT = await sc.reworkLectureScript({ script, pages, byPage: byPageNo4, audit: sc.auditLectureScript({ script, pages, byPage: byPageNo4, mode: 'textbook', mark: false }).receipt, mode: 'textbook', aiClient: { chatJson: async () => { aiCalls.push(1); throw new Error('模型超时'); } }, systemPrompt: 'sys', skeletonBase: script, totalMinutes: 90 });
+  ok(aiCalls.length === 1 && rwT.receipt.reworkTargets.join(',') === '3,4' && rwT.receipt.reworked.length === 0 && rwT.receipt.blankedPages.join(',') === '4' && /第 4 页[^\n]*\n+〔素材不足/.test(rwT.script) && /留白 4 页/.test(rwT.receipt.summary) && /## 第 1 页 · 《导入》\n同学们/.test(rwT.script), '③-b 教材档：目标 = 缺页 4 + 有据没出处的 3；重写失败保留原稿；无据内容页 4 留白，导入页 1 不留白');
+  const rwF = await sc.reworkLectureScript({ script, pages: pages.slice(0, 3), byPage: packs.byPage, audit: sc.auditLectureScript({ script, pages: pages.slice(0, 3), byPage: packs.byPage, mode: 'free', mark: false }).receipt, mode: 'free', aiClient: fakeAi('x'), systemPrompt: 'sys', skeletonBase: script });
+  ok(rwF.receipt.reworkTargets.length === 0 && rwF.receipt.reworked.length === 0 && rwF.receipt.blankedPages.length === 0, '③-b 自由档 / 已达标：不发重写、不留白');
+
   // ④ 接线
   const lh = read('src/main/ipc/v2/lesson.handlers.js');
   ok(/buildLectureEvidencePacks\(\{ materials: cmE, pages: pptOutline\.pages/.test(lh) && /pptSkeletonText = sc\.injectEvidenceIntoSkeleton\(pptSkeletonBase, evidencePacks\.byPage\)/.test(lh) && /textbookBlock = ''/.test(lh), '④ 讲稿：按课件页装配证据包，整块素材让位');
   ok(/skeletonForGroup: evidencePacks \? \(g\) => scP\.injectEvidenceIntoSkeleton\(pptSkeletonBase, evidencePacks\.byPage, new Set/.test(lh) && /skeletonForGroup = null/.test(read('src/main/services/lecture-draft-parallel.service.js')), '④ 并行版每组只带自己页的证据');
   ok(/sc\.auditLectureScript\(\{ script: draftScript/.test(lh) && /mode: sc\.modeOf\(wf\), mark: true/.test(lh) && /sourceReceipt,   \/\/ 2026-09-08 来源账单随产物落库/.test(lh) && /slice\(0, evidencePacks \? 30000 : 16000\)/.test(lh), '④ 讲稿：审计标黄 + 账单落库随返回；证据包时 prompt 上限 30000');
+  ok(/if \(!a\.receipt\.pass\) \{/.test(lh) && /sc\.reworkLectureScript\(\{ script: draftScript, pages: pptOutline\.pages/.test(lh) && /draftScript = rw\.script; sourceReceipt = rw\.receipt;/.test(lh), '④ 讲稿：审计不过 → 定点重写一轮，稿子与账单替换');
+  ok(/sourceMode = null,\s+\/\/ 2026-09-08 来源契约三档/.test(read('src/main/script/ppt-pipeline-v2.js')) && /mode: _scA\.modeOf\(\{ sourceMode \}\)/.test(read('src/main/script/ppt-pipeline-v2.js')) && /sourceMode = require\('\.\.\/\.\.\/services\/source-contract\.service'\)\.modeOf\(await db\.getWorkflowState\(notebookId\)\)/.test(read('src/main/ipc/v2/ppt.handlers.js')), '④ 课件：档位从课程设置（workflowState.sourceMode）读进管线审计');
   const pp = read('src/main/script/ppt-pipeline-v2.js');
   ok(/buildDesignEvidencePacks\(\{ materials: courseMaterials, designContent/.test(pp) && /contentPageBudget\(designContent/.test(pp) && /pageBudget \? pageBudget\.line : ''/.test(pp) && /auditPptPages\(\{ pages, designContent/.test(pp) && /rawPlan: \{ pages, mainAccentColor, sourceReceipt, pageBudget/.test(pp), '④ 提纲：按知识点证据包 + 内容预算行 + 课件审计随 rawPlan');
   ok(/rawPlan\.sourceReceipt = r\.sourceReceipt/.test(read('src/main/ipc/v2/ppt.handlers.js')) && /sourceReceipt: \(rawPlan && rawPlan\.sourceReceipt\)/.test(read('src/main/ipc/v2/ppt.handlers.js')), '④ 课件 handler：账单随 rawPlan 与返回');

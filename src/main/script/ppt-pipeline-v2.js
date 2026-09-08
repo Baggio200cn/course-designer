@@ -338,9 +338,15 @@ async function generateOutline({
           : '内容素材（可引用其中真实数据/案例）';
       // 2026-06 人在环：老师确认过解读 → 优先用 digest（更可控、老师可见可改），否则回退原始内容
       const confirmedDigest = String(r.digest || '').trim();
+      // 2026-09-08 来源契约（形式源不贡献事实）：风格 / 配图风格参考只给解读摘要与版式建议，**正文一律剥掉**——
+      //   此前没解读就回退原文 1500 字，参考 PPT 里的案例 / 数据会渗进正文。内容素材参考仍给正文。
+      const isForm = (r.purpose || 'content') === 'style' || r.purpose === 'imageStyle';
+      const ts = r.templateSuggestion && typeof r.templateSuggestion === 'object' ? r.templateSuggestion : null;
       const body = confirmedDigest
         ? `（老师已确认的解读结论，请据此对齐）${confirmedDigest}`
-        : String(r.content || '').slice(0, 1500);
+        : isForm
+          ? (ts ? `（未解读；版式建议：${ts.templateKey || ''} ${ts.accentColor || ''} ${String(ts.reason || '').slice(0, 120)}）` : '（未解读：仅作版式 / 详略参考，不提供任何文字内容）')
+          : String(r.content || '').slice(0, 1500);
       return `【参考 ${i + 1} · ${purposeLabel}】${head}\n${body}`;
     }).join('\n\n');
     externalRefBlock = [
@@ -917,6 +923,7 @@ async function generatePptPlanV2(params) {
     nextLessonTopic = '',       // G8（2026-07-04）：下一讲真实标题（handler 从 schedule/design 取；空=不注入）
     concurrency = 4,           // 第二阶段并发上限
     onProgress = null,          // 2026-05-15 P2-5：进度回调 (event) => void
+    sourceMode = null,          // 2026-09-08 来源契约三档（课程设置里选；null=均衡）
   } = params;
 
   // 进度推送辅助
@@ -1217,7 +1224,7 @@ async function generatePptPlanV2(params) {
   let sourceReceipt = null;
   try {
     const _scA = require('../services/source-contract.service');
-    if (_scA.enabled()) sourceReceipt = _scA.auditPptPages({ pages, designContent: (typeof designContent !== 'undefined' ? designContent : null), pageBudget: (outline && outline.pageBudget) || null });
+    if (_scA.enabled()) sourceReceipt = _scA.auditPptPages({ pages, designContent: (typeof designContent !== 'undefined' ? designContent : null), mode: _scA.modeOf({ sourceMode }), pageBudget: (outline && outline.pageBudget) || null });
     if (sourceReceipt) console.log('[ppt-pipeline-v2] ' + sourceReceipt.summary);
   } catch (e) { console.warn('[ppt-pipeline-v2] 来源审计失败（不阻断）：' + e.message); }
 

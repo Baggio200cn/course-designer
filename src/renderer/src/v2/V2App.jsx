@@ -5035,8 +5035,8 @@ export default function V2App() {
             open={expertMode}
             notebook={selectedNotebook}
             costChip={<CourseCostChip notebookId={selectedNotebook?.id} />}
-            onEditCtx={openEditCtx}
-            resources={resources}
+            onEditCtx={openEditCtx} resources={resources}
+            sourceModeCtl={{ mode: workflowState?.sourceMode || 'balanced', set: (m) => api.setSourceModeV2({ notebookId: selectedNotebookId, mode: m }).then(() => loadNotebookContext(selectedNotebookId)) }}
             onImport={importResources}
             onOpenResource={openResourceItem}
             onDeleteResource={deleteResource}

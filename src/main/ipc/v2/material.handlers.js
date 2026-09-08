@@ -155,6 +155,20 @@ function register(ipcMain, getDeps) {
       return job ? job.id : null;
     } catch (e) { console.warn('[material-index] 投建索引单失败（不阻断保存）：' + e.message); return null; }
   };
+  // 2026-09-08 来源契约三档（课程级）：textbook / balanced / free，存 workflowState.sourceMode
+  ipcMain.handle('v2:setSourceMode', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      const { MODES } = require('../../services/source-contract.service');
+      const mode = String(payload.mode || '');
+      if (!MODES[mode]) return { success: false, error: `档位无效：${mode}（可选 ${Object.keys(MODES).join(' / ')}）` };
+      await db.upsertWorkflowState(notebookId, { sourceMode: mode });
+      return { success: true, data: { sourceMode: mode, label: MODES[mode].label } };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
   ipcMain.handle('v2:buildMaterialIndex', async (event, payload = {}) => {
     const { db, ensureNotebookWorkspaceState } = getDeps();
     try {

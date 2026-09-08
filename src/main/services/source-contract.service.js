@@ -131,6 +131,7 @@ function contentPageBudget(designContent, { totalHours = 2, evidenceItems = 0 } 
 
 // ── 审计 ─────────────────────────────────────────────────────────────────
 const CITE_RE = /〔来源：[^〕]+〕/g;
+const NON_CONTENT_RE = /封面|目录|导入|引入|课程回顾|总结|小结|作业|预告|谢谢|结束|课堂练习|互动/;   // 结构页：无素材依据也不留白
 const NUM_RE = /(\d+(?:\.\d+)?)\s*(%|％|学时|分钟|课时|页|个|元|万|亿|mm|cm|m|kg|g|V|W|Hz|℃|°|倍|次|人|年|天|小时|秒)/g;
 function splitLectureSections(script) {
   const s = String(script || ''); const re = /^##\s*第\s*(\d+)\s*页[^\n]*$/gm; const idx = []; let m;
@@ -200,4 +201,58 @@ function auditPptPages({ pages, designContent, contentTypes = ['知识讲解', '
   return receipt;
 }
 
-module.exports = { MODES, DEFAULT_MODE, enabled, modeOf, buildLectureEvidencePacks, injectEvidenceIntoSkeleton, buildDesignEvidencePacks, renderDesignEvidencePacks, contentPageBudget, auditLectureScript, auditPptPages, splitLectureSections, EVIDENCE_RULES };
+// ── 定点返工（第 3 步）──────────────────────────────────────────────────
+/**
+ * 只重写不达标的页：缺页 ∪（引用率不够时）有证据却没标出处的页（最多 4 页，只做一轮）。
+ * 以教材为本档：重写后仍无证据的页留白「素材不足」而不是编。返回新稿 + 最终账单（含 reworked / blanked）。
+ */
+async function reworkLectureScript({ script, pages, byPage, audit, mode = DEFAULT_MODE, aiClient, systemPrompt, skeletonBase, restParts = [], totalMinutes = 90, materialsText = '', extraText = '', log = () => {} }) {
+  const list = Array.isArray(pages) ? pages : [];
+  const m = MODES[mode] || MODES[DEFAULT_MODE];
+  const sections = splitLectureSections(script);
+  const bySec = new Map(sections.map((s) => [s.n, s]));
+  const targets = new Set(audit.missingPages || []);
+  if (audit.citationRate < m.minCitationRate && byPage && byPage.size) {
+    const need = Math.ceil(m.minCitationRate * Math.max(1, sections.length)) - (audit.citedPages || 0);
+    const cand = sections.filter((s) => byPage.has(s.n) && !CITE_RE.test(s.body)).map((s) => s.n);
+    CITE_RE.lastIndex = 0;
+    for (const n of cand.slice(0, Math.max(0, Math.min(4, need)))) targets.add(n);
+  }
+  const targetList = [...targets].filter((n) => list.some((p) => Number(p.pageNumber) === n)).sort((a, b) => a - b);
+  let out = String(script || ''); let reworked = [];
+  if (targetList.length && aiClient && typeof aiClient.chatJson === 'function') {
+    const skel = injectEvidenceIntoSkeleton(skeletonBase || '', byPage || new Map(), new Set(targetList));
+    const minutes = Math.round(totalMinutes * targetList.length / Math.max(1, list.length));
+    const userPrompt = [skel, '', '## 🔁 定点重写（来源契约审计未过）', `- 只重写第 ${targetList.join('、')} 页，每页一段，标题格式「## 第 N 页 · 《…》」，页号沿用骨架 P 号；其他页一个字都不写。`, `- 这几页约 ${minutes} 分钟、≈ ${minutes * 25} 字。展开**只用该页下面的证据**，用到就标 \`〔来源：文件名·第N段〕\`；没有证据的页只讲课件要点，不补事实。`, targetList.includes(1) ? '- 含第 1 页：写开场。' : '- 不写开场。', targetList.includes(Number(list[list.length - 1].pageNumber)) ? '- 含末页：写收尾。' : '- 不写收尾。', ''].concat(restParts.filter(Boolean)).join(NL).slice(0, 30000);
+    try {
+      const text = String(await aiClient.chatJson({ systemPrompt, userPrompt, temperature: 0.5, maxTokens: Math.min(12000, 2000 + targetList.length * 900), asText: true }) || '');
+      const got = splitLectureSections(text);
+      for (const g of got) if (targets.has(g.n)) { bySec.set(g.n, { n: g.n, body: g.body, head: (text.match(new RegExp(`^##\\s*第\\s*${g.n}\\s*页[^\\n]*$`, 'm')) || [''])[0] }); reworked.push(g.n); }
+      log(`[source-contract] 定点重写 ${targetList.length} 页 → 拿回 ${reworked.length} 页`);
+    } catch (e) { log('[source-contract] 定点重写失败（保留原稿）：' + (e && e.message)); }
+  }
+  // 以教材为本：仍无证据且无出处的**内容页**留白（导入 / 封面 / 总结 / 作业这类结构页本来就不该有素材依据，不留白）
+  const blanked = [];
+  if (m.blankWhenUnsupported) {
+    for (const p of list) {
+      if (NON_CONTENT_RE.test(`${p.pageType || ''} ${p.title || ''}`)) continue;
+      const n = Number(p.pageNumber); const s = bySec.get(n);
+      const hasEv = byPage && byPage.has(n);
+      const blank = `${NL}〔素材不足：本页在备课空间里没有找到依据，未生成正文——请补充素材后重新生成，或手写。〕${NL}`;
+      if (!s) { if (!hasEv) { bySec.set(n, { n, body: blank }); blanked.push(n); } continue; }   // 重写也没拿回的缺页：无据就留白
+      const cited = CITE_RE.test(s.body); CITE_RE.lastIndex = 0;
+      if (!hasEv && !cited) { bySec.set(n, { ...s, body: blank }); blanked.push(n); }
+    }
+  }
+  if (reworked.length || blanked.length) {
+    const headOf = (n) => { const s = bySec.get(n); if (s && s.head) return s.head; const m2 = out.match(new RegExp(`^##\\s*第\\s*${n}\\s*页[^\\n]*$`, 'm')); const p = list.find((x) => Number(x.pageNumber) === n); return m2 ? m2[0] : `## 第 ${n} 页 · 《${(p && p.title) || ''}》`; };
+    const title = (out.match(/^#\s[^\n]*$/m) || [''])[0];
+    out = [title].concat(list.map((p) => Number(p.pageNumber)).filter((n) => bySec.has(n)).map((n) => `${headOf(n)}${NL}${String(bySec.get(n).body).replace(/^\n+/, '')}`)).filter(Boolean).join(NL + NL);
+  }
+  const final = auditLectureScript({ script: out, pages: list, byPage, materialsText, extraText, mode, mark: true });
+  final.receipt.reworked = reworked; final.receipt.blankedPages = blanked; final.receipt.reworkTargets = targetList;
+  final.receipt.summary += reworked.length ? ` · 定点重写 ${reworked.join('、')} 页` : ''; final.receipt.summary += blanked.length ? ` · 留白 ${blanked.join('、')} 页（素材不足）` : '';
+  return { script: final.script, receipt: final.receipt };
+}
+
+module.exports = { reworkLectureScript, MODES, DEFAULT_MODE, enabled, modeOf, buildLectureEvidencePacks, injectEvidenceIntoSkeleton, buildDesignEvidencePacks, renderDesignEvidencePacks, contentPageBudget, auditLectureScript, auditPptPages, splitLectureSections, EVIDENCE_RULES };

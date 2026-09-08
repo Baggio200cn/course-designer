@@ -1,0 +1,88 @@
+#!/usr/bin/env node
+'use strict';
+/**
+ * verify-batch-ux.js — 批量体验四小件 + 三档设置 + 形式源剥离 门禁（2026-09-08 老师「现在就全部开工」）
+ *   ① 闸门可配置：request-utils 读 YUKE_AI_MAX_INFLIGHT；Worker 单元放 8
+ *   ② 真进度条：课件管线事件 → { step, total, text }（步数 = 页数 + 2，单调递增，末步 = 总步）；
+ *      v2:generatePptPlan 把它写进 event.__job；整节单经 invokeHandlerWithEvent 把 __job 传给子步骤
+ *   ③ 预计剩余 / 跑完通知 / 课件批量并发 2（BatchLessonPanel / PptStage 接线）
+ *   ④ 三档在课程设置：v2:setSourceMode 写 workflowState.sourceMode，非法档位拒绝；抽屉选择器三档；preload 暴露
+ *   ⑤ 形式源剥离：风格 / 配图风格参考未解读时绝不回退原文
+ * 用 _invoke 注册表打桩，不调 AI、不碰库。
+ */
+const fs = require('fs');
+const path = require('path');
+const ROOT = path.resolve(__dirname, '..');
+let pass = 0; let fail = 0;
+const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ ' + m); } };
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+
+(async () => {
+  console.log('\n═══ verify-batch-ux · 批量体验四小件 / 三档设置 / 形式源剥离 ═══\n');
+
+  // ① 闸门
+  const ru = read('src/main/api/request-utils.js');
+  ok(/const MAX_INFLIGHT = Math\.max\(1, Number\(process\.env\.YUKE_AI_MAX_INFLIGHT\) \|\| 4\);/.test(ru), '① 全局闸门读 YUKE_AI_MAX_INFLIGHT（默认 4）');
+  ok(/Environment=YUKE_AI_MAX_INFLIGHT=8/.test(read('scripts/deploy/setup-worker-service.sh')), '① Worker 单元闸门 8');
+
+  // ② 真进度条
+  const { createPptProgressMapper } = require(path.join(ROOT, 'src/main/services/ppt-progress.service.js'));
+  const map = createPptProgressMapper();
+  const seq = [{ phase: 'outline-start' }, { phase: 'outline-done', totalPages: 5 }, { phase: 'detail-start', totalPages: 5, concurrency: 4 }, { phase: 'detail-page-done', current: 1, total: 5, pageTitle: '封面' }, { phase: 'detail-page-done', current: 3, total: 5, pageTitle: '正文很长很长很长很长很长很长很长很长很长很长很长很长很长' }, { phase: 'detail-page-done', current: 5, total: 5, pageTitle: 'x' }, { phase: 'detail-all-done' }, { phase: 'exercise-start' }, { phase: 'all-done', totalPages: 6 }];
+  const out = seq.map(map);
+  const steps = out.filter(Boolean).map((p) => p.step);
+  ok(out[0].step === 0 && out[1].total === 7 && out[3].step === 2 && out[4].step === 4 && out[4].text.length < 40 && out[6].step === 6 && out[7] === null && out[8].step === 7 && out[8].total === 7, '② 管线事件 → 进度：总步 = 页数 + 2，未知阶段不写，末步 = 总步');
+  ok(steps.every((s, i) => i === 0 || s >= steps[i - 1]), '② 步数单调递增');
+  const ph = read('src/main/ipc/v2/ppt.handlers.js');
+  ok(/createPptProgressMapper\(\)/.test(ph) && /const p = pptProgress\(evt\); if \(p\) jb\.setProgress\(p\)/.test(ph), '② v2:generatePptPlan：进度写进 event.__job（桌面推送保留）');
+  const { HANDLERS, invokeHandlerWithEvent, invokeHandler } = require(path.join(ROOT, 'src/main/ipc/_invoke.js'));
+  const seen = [];
+  HANDLERS.set('t:probe', async (event, payload) => { seen.push(event); return payload; });
+  const job = { setProgress: async () => {} };
+  await invokeHandlerWithEvent('t:probe', { __job: job }, 1);
+  await invokeHandlerWithEvent('t:probe', null, 2);
+  await invokeHandler('t:probe', 3);
+  ok(seen[0].__job === job && seen[0].__internal === true && !('__job' in seen[1]) && !('__job' in seen[2]), '② invokeHandlerWithEvent 只透传 __job（无单不造假字段）');
+  const bs = read('src/main/ipc/v2/batch-step.handlers.js');
+  ok(/invokeHandlerWithEvent\('v2:generatePptPlan', event, \{/.test(bs), '② 课件整节单：规划子步骤拿到同一张单');
+  // 运行时：整节单里 generatePptPlan 收到 __job
+  let gotJob = null;
+  HANDLERS.set('v2:generatePptPlan', async (event) => { gotJob = event.__job; return { success: true, data: { pages: [{ pageNumber: 1, title: 'a', keyContent: ['x'] }] } }; });
+  HANDLERS.set('v2:confirmPptStage', async () => ({ success: true }));
+  HANDLERS.set('v2:assessPptPagesQuality', async () => ({ success: true, data: { blocks: [] } }));
+  const design = { id: 1, type: 'design_doc', stage: 'design', status: 'confirmed', confirmed: true, metadata: { lessonNumber: 1, topic: 't' } };
+  require(path.join(ROOT, 'src/main/ipc/v2/batch-step.handlers.js')).register({ handle: (ch, fn) => HANDLERS.set(ch, fn) }, () => ({ db: { getNotebookById: async () => ({ id: 9, name: 'n' }), listArtifacts: async () => [design] } }));
+  const progress = [];
+  const r = await HANDLERS.get('v2:pptLessonBatchStep')({ __job: { setProgress: async (p) => { progress.push(p); } } }, { notebookId: 9, lessonNumber: 1 });
+  ok(r && r.success && r.data && r.data.ok === true && gotJob && typeof gotJob.setProgress === 'function' && progress.length >= 2, `② 整节单跑通：规划 handler 拿到 __job，单子收到 ${progress.length} 次进度`);
+
+  // ③ 面板
+  const bl = read('src/renderer/src/v2/BatchLessonPanel.jsx');
+  ok(/const timingRef = useRef\(\{ start: \{\}, durations: \[\] \}\)/.test(bl) && /setEta\(Math\.round\(med \* remaining \/ lanes \/ 60000\)\)/.test(bl) && /首节完成后给出预计剩余/.test(bl) && /预计还需约/.test(bl), '③ 预计剩余：本次已完成节耗时中位数 × 剩余 ÷ 并发，首节前不猜');
+  ok(/new Notification\('驭课 · 批量完成'/.test(bl) && /createOscillator/.test(bl) && /document\.title = '✅ 批量完成 · '/.test(bl) && /notifyDone\(r\);/.test(bl) && /Notification\.requestPermission\(\)/.test(bl), '③ 跑完通知：系统通知 + 提示音 + 标签页标题（开跑时申请权限）');
+  ok(/concurrency = null,/.test(bl) && /concurrency \? Math\.min\(Number\(concurrency\) \|\| 1, lessonConcurrency\(\)\) : lessonConcurrency\(\)/.test(bl) && /<BatchLessonPanel preflight=\{onBatchPreflight\} concurrency=\{2\}/.test(read('src/renderer/src/v2/PptStage.jsx')), '③ 课件批量并发 2（每节内部已 4 路，先出第一节）');
+
+  // ④ 三档设置
+  HANDLERS.clear();
+  const wsWrites = [];
+  require(path.join(ROOT, 'src/main/ipc/v2/material.handlers.js')).register({ handle: (ch, fn) => HANDLERS.set(ch, fn) }, () => ({ db: { upsertWorkflowState: async (id, patch) => { wsWrites.push([id, patch]); return { notebookId: id, ...patch }; } } }));
+  const s1 = await HANDLERS.get('v2:setSourceMode')({}, { notebookId: 7, mode: 'textbook' });
+  const s2 = await HANDLERS.get('v2:setSourceMode')({}, { notebookId: 7, mode: 'wild' });
+  const s3 = await HANDLERS.get('v2:setSourceMode')({}, { notebookId: 'x', mode: 'free' });
+  ok(s1.success && s1.data.label === '以教材为本' && wsWrites.length === 1 && wsWrites[0][1].sourceMode === 'textbook', '④ v2:setSourceMode 写 workflowState.sourceMode');
+  ok(!s2.success && /档位无效/.test(s2.error) && !s3.success && wsWrites.length === 1, '④ 非法档位 / 非法 notebookId 拒绝、不落库');
+  ok(/setSourceModeV2: \(payload\) => ipcRenderer\.invoke\('v2:setSourceMode', payload\)/.test(read('src/preload/index.js')), '④ preload 暴露 setSourceModeV2（Web 桥自动带上）');
+  const cd = read('src/renderer/src/v2/shell/ContextDrawer.jsx');
+  ok(/data-testid="source-mode-select"/.test(cd) && /<option value="textbook">/.test(cd) && /<option value="balanced">/.test(cd) && /<option value="free">/.test(cd) && /sourceModeCtl\.set\(e\.target\.value\)/.test(cd), '④ 语境抽屉：三档选择器');
+  const va = read('src/renderer/src/v2/V2App.jsx');
+  ok(/sourceModeCtl=\{\{ mode: workflowState\?\.sourceMode \|\| 'balanced', set: \(m\) => api\.setSourceModeV2\(/.test(va) && va.split('\n').length <= 5650, `④ V2App 接线（${va.split('\n').length} 行 ≤ 5650）`);
+
+  // ⑤ 形式源剥离
+  const pp = read('src/main/script/ppt-pipeline-v2.js');
+  ok(/const isForm = \(r\.purpose \|\| 'content'\) === 'style' \|\| r\.purpose === 'imageStyle';/.test(pp) && /（未解读：仅作版式 \/ 详略参考，不提供任何文字内容）/.test(pp) && /: String\(r\.content \|\| ''\)\.slice\(0, 1500\);/.test(pp), '⑤ 风格 / 配图风格参考未解读时给版式建议或占位，正文只给内容素材参考');
+  const m = pp.match(/const body = confirmedDigest[\s\S]*?\.slice\(0, 1500\);/);
+  ok(m && /isForm\s*\?/.test(m[0]) && m[0].indexOf('isForm') < m[0].indexOf('r.content'), '⑤ 分支顺序：先判形式源，再才允许回退正文');
+
+  console.log(`\n═══ 结果：${pass}/${pass + fail} 通过 ═══`);
+  process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error(e && e.stack || e); process.exit(1); });

@@ -28,6 +28,13 @@ async function invokeHandler(channel, ...args) {
   return fn(fakeEvent, ...args);
 }
 
+/** 带事件（含 __job）调同一批 handler：整节单里的子步骤把进度 / 断点写进同一张单 */
+async function invokeHandlerWithEvent(channel, event, ...args) {
+  const fn = HANDLERS.get(channel);
+  if (typeof fn !== 'function') throw new Error(`[invokeHandler] 未注册的 channel：${channel}`);
+  return fn({ sender: null, __internal: true, channel, ...(event && event.__job ? { __job: event.__job } : {}) }, ...args);
+}
+
 function hasHandler(channel) { return HANDLERS.has(channel); }
 
-module.exports = { wrapIpcMain, invokeHandler, hasHandler, HANDLERS };
+module.exports = { wrapIpcMain, invokeHandler, invokeHandlerWithEvent, hasHandler, HANDLERS };

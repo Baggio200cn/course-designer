@@ -156,8 +156,10 @@ function recordDevApiCall(url) {
 //   ① 同时在飞请求 ≤ MAX_INFLIGHT；
 //   ② 相邻两次请求启动间隔 ≥ MIN_GAP_MS —— 直接对应 API 给的处方
 //      "slow down traffic growth and increase requests gradually"。
-const MAX_INFLIGHT = 4;
-const MIN_GAP_MS = 150;
+// 2026-09-08 老师拍板：闸门可配置（YUKE_AI_MAX_INFLIGHT，默认 4；Worker 单元放 8）。突发保护怕的是陡增，MIN_GAP 已管起步
+const MAX_INFLIGHT = Math.max(1, Number(process.env.YUKE_AI_MAX_INFLIGHT) || 4);
+const MIN_GAP_MS = Math.max(0, Number(process.env.YUKE_AI_MIN_GAP_MS) || 150);
+if (process.env.YUKE_AI_MAX_INFLIGHT) console.log(`[request-utils] 全局闸门 MAX_INFLIGHT=${MAX_INFLIGHT}（env）`);
 let _inflight = 0;
 let _nextAllowedAt = 0;      // 下一个允许发车的时刻（原子领号用）
 const _waiters = [];

@@ -530,6 +530,9 @@ function register(ipcMain, getDeps) {
         console.log('[v2:generatePptPlan] 使用 V2 双阶段 pipeline（大纲 → 逐页详情）');
         // 2026-05-15 P2-5：通过 IPC event.sender 把进度事件推到渲染进程
         // 2026-05-16 v4.2.0 Phase A'-3：design-first 主输入，lecture 仅旧数据兜底
+        const pptProgress = require('../../services/ppt-progress.service').createPptProgressMapper();   // 2026-09-08 真进度条
+        let sourceMode = null;   // 2026-09-08 来源契约三档：课程设置（workflowState.sourceMode）
+        try { if (notebookId && typeof db.getWorkflowState === 'function') sourceMode = require('../../services/source-contract.service').modeOf(await db.getWorkflowState(notebookId)); } catch (_) { /* ignore */ }
         const r = await generatePptPlanV2({
           // ✅ v4.2.0 主输入：design-first
           designContent: designContent || null,
@@ -545,6 +548,7 @@ function register(ipcMain, getDeps) {
           lectureSectionSummary: pptCtx.lectureSectionSummary || '',
           courseContext: courseContextForPpt,
           externalReferences: Array.isArray(payload.externalReferences) ? payload.externalReferences : [],
+          sourceMode,
           // 2026-08-09 Sprint C1（审计 N-3）：备课空间素材进 PPT 管线——服务端直取，
           //   不经渲染层搬运；素材缺失=空数组，检索自会"未命中不编造"
           courseMaterials: await (async () => {
@@ -559,6 +563,8 @@ function register(ipcMain, getDeps) {
                 event.sender.send('v2:pptProgress', { notebookId, ...evt });
               }
             } catch (_) { /* ignore */ }
+            // 2026-09-08 真进度条：管线事件映射成单子进度（任务台一节一行按页走）
+            try { const jb = event && event.__job; if (jb && typeof jb.setProgress === 'function') { const p = pptProgress(evt); if (p) jb.setProgress(p).catch(() => {}); } } catch (_) { /* ignore */ }
           },
         });
         pages = r.pages; rawPlan = r.rawPlan; pageCount = r.pageCount;

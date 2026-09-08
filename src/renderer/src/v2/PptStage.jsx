@@ -2815,7 +2815,7 @@ export default function PptStage({
                 {' '}{(pptState.externalReferences || []).filter((r) => r.confirmed).length} 份参考**
                 （风格/内容进页面规划，配图风格进出图）；未确认的不会生效。
               </div>
-              <BatchLessonPanel preflight={onBatchPreflight} notebookId={selectedNotebookId} postFix={{ label: '补漏/对齐', run: (ln) => api.pptCoverageFixV2({ notebookId: selectedNotebookId, lessonNumber: ln }) }} stageLabel="教学课件" lessons={_batchLessons} generateOne={onBatchGenerateLesson} busy={busy || batchProgress.running} onPreviewLesson={onBatchPreviewLesson} onPreviewAll={onBatchPreviewAll} api={api} />
+              <BatchLessonPanel preflight={onBatchPreflight} concurrency={2} notebookId={selectedNotebookId} postFix={{ label: '补漏/对齐', run: (ln) => api.pptCoverageFixV2({ notebookId: selectedNotebookId, lessonNumber: ln }) }} stageLabel="教学课件" lessons={_batchLessons} generateOne={onBatchGenerateLesson} busy={busy || batchProgress.running} onPreviewLesson={onBatchPreviewLesson} onPreviewAll={onBatchPreviewAll} api={api} />
             </>
           ) : (
             // F49（2026-08-27 老师「明明是4节课为什么不能批量」）：批量名单=已确认的教学设计。

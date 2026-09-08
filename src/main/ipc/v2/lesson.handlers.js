@@ -931,6 +931,12 @@ function register(ipcMain, getDeps) {
           const a = sc.auditLectureScript({ script: draftScript, pages: pptOutline.pages, byPage: evidencePacks ? evidencePacks.byPage : null, materialsText: cmText, extraText: lessonContextText, mode: sc.modeOf(wf), mark: true });
           draftScript = a.script; sourceReceipt = a.receipt;
           console.log('[v2:lessonGenerateDraft] ' + a.receipt.summary);
+          // 第 3 步（老师拍板「全部开工」）：不达标只重写那几页（缺页 / 有证据没出处），一轮；以教材为本档仍无据则留白
+          if (!a.receipt.pass) {
+            const rw = await sc.reworkLectureScript({ script: draftScript, pages: pptOutline.pages, byPage: evidencePacks ? evidencePacks.byPage : null, audit: a.receipt, mode: sc.modeOf(wf), aiClient, systemPrompt, skeletonBase: pptSkeletonBase, restParts: [lessonContextText], totalMinutes, materialsText: cmText, extraText: lessonContextText, log: (m) => console.log(m) });
+            draftScript = rw.script; sourceReceipt = rw.receipt;
+            console.log('[v2:lessonGenerateDraft] 定点重写后 ' + rw.receipt.summary);
+          }
         }
       } catch (e) { console.warn('[v2:lessonGenerateDraft] 来源审计失败（不阻断）：' + e.message); }
 

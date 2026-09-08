@@ -9,7 +9,7 @@
  * 纪律：只用 invokeHandler 调**同一批** handler（不复制生成逻辑），与目标直达同一条路；结果形状对齐前端
  * generateOne 的 { ok, error, warn }，前端零判断。不替老师知情：讲稿未经审核 → 留草稿、ok:false 说明。
  */
-const { invokeHandler } = require('../_invoke');
+const { invokeHandler, invokeHandlerWithEvent } = require('../_invoke');
 const { STAGE_PRIMARY_TYPE } = require('../../v2/contracts');
 
 function isLive(a) { return a && a.status !== 'deleted'; }
@@ -59,7 +59,7 @@ function register(ipcMain, getDeps) {
       const refs = (Array.isArray(payload.externalReferences) ? payload.externalReferences : []).filter((r) => r && (styleMode === 'reference' || r.purpose !== 'style'));
       const say = async (text) => { const jb = event && event.__job; if (jb && typeof jb.setProgress === 'function') { try { await jb.setProgress({ step: 1, total: 3, text }); } catch (_) { /* ignore */ } } };
       await say(`第 ${ln} 节：规划页面…`);
-      const plan = await invokeHandler('v2:generatePptPlan', {
+      const plan = await invokeHandlerWithEvent('v2:generatePptPlan', event, {   // 2026-09-08 真进度条：规划的逐页进度写进这张单
         notebookId, designId: design.id, courseName, prevPages: [], imageAspect: '16:9',
         imageQuality: payload.imageQuality || 'medium', templateKey: payload.templateKey || 'magazine_editorial',
         mainAccentColor: payload.mainAccentColor || '', imageStylePreset: payload.imageStylePreset || 'flat', externalReferences: refs,

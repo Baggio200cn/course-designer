@@ -68,7 +68,7 @@ function loadRunner() {
   }
   // ── A2 · 面板 / 桥 / 目标直达 / 分镜 / 旧版场景 / 领单公平（源结构）──
   const panel = read('src/renderer/src/v2/BatchLessonPanel.jsx');
-  ok(/import \{ runBatch \} from '\.\/batch-runner'/.test(panel) && /concurrency: lessonConcurrency\(\)/.test(panel) && /window\.__YUKE_WEB__\.lessonConcurrency\) \|\| 4/.test(panel), 'A2 面板：Web 模式按 __YUKE_WEB__.lessonConcurrency（默认 4）并行，桌面 1');
+  ok(/import \{ runBatch \} from '\.\/batch-runner'/.test(panel) && /concurrency: concurrency \? Math\.min\(Number\(concurrency\) \|\| 1, lessonConcurrency\(\)\) : lessonConcurrency\(\)/.test(panel) && /window\.__YUKE_WEB__\.lessonConcurrency\) \|\| 4/.test(panel), 'A2 面板：Web 模式按 __YUKE_WEB__.lessonConcurrency（默认 4）并行，桌面 1');
   ok(/window\.__yukeCancelLiveJobs\(\)/.test(panel) && /activeList/.test(panel) && /并行生成第/.test(panel), 'A2 面板：停止按单号取消在飞任务；进度文案显示并行的节次');
   const srv = read('src/server/server.js');
   ok(/lessonConcurrency:\$\{Number\(process\.env\.YUKE_LESSON_CONCURRENCY\) \|\| 4\}/.test(srv) && /window\.__yukeCancelLiveJobs=function\(\)/.test(srv) && /\/api\/jobs\/'\+id\+'\/cancel'/.test(srv), 'A2 桥：并发数下发 + __yukeCancelLiveJobs 按单号 POST cancel');

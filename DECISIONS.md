@@ -668,3 +668,12 @@ v4.8.0 更新改做到新稿——导航加 09、首屏标签带版本、STEP 9�
 - **安全阀** `YUKE_SOURCE_CONTRACT=0` 回到整块素材装配。**未做**（下一步）：定点返工、三档进设置界面、形式源正文剥离、账单在 UI 显示。
 - **门禁**：verify-source-contract 22/22 进 gate（23 步）；lecture-parallel 13；canvas 954；workflow 317。
 - **判官**：这是口径改动，上线后需按 prompt-experiment 跑一轮对照（基线 = YUKE_SOURCE_CONTRACT=0）；老师已拍板先上线用真实课观察账单。
+
+## 2026-09-08 来源契约第 3–5 步 + 批量体验四小件（老师「现在就全部开工」）
+- **定点重写**（`reworkLectureScript`）：讲稿审计不过 → 只把「缺页 ∪ 有证据却没标出处的页（≤4）」发去重写一轮，prompt 只带这几页的证据，按页序拼回；重写失败保留原稿。**以教材为本档**：重写后仍无据的**内容页**留白「素材不足」（导入 / 封面 / 总结 / 作业这类结构页不留白）；均衡 / 自由档不留白只标黄。账单加 `reworked / blankedPages / reworkTargets`。课件页的定点重写**未做**（页级重写要动 storyboard，另立项）。
+- **三档进课程设置**：`v2:setSourceMode` 写 `workflowState.sourceMode`（非法档拒绝）；语境抽屉加「素材依据档位」下拉（textbook / balanced / free），V2App 只加 1 行（5650 行，顶格）。课件管线新增 `sourceMode` 入参，从课程设置读进审计（此前只用默认档）。
+- **形式源正文剥离**：风格 / 配图风格参考未解读时**不再回退原文 1500 字**，只给版式建议或占位；内容素材参考仍给正文。参考 PPT 里的案例数据从此进不了正文。
+- **闸门可配置**：`YUKE_AI_MAX_INFLIGHT`（默认 4）、`YUKE_AI_MIN_GAP_MS`；Worker 单元放 8——**老师需重跑 setup-worker-service.sh** 才生效。
+- **真进度条**：`ppt-progress.service` 把管线事件映射成 `{step,total,text}`（总步 = 页数 + 2）写进 `event.__job`；新 `invokeHandlerWithEvent` 让整节单把 `__job` 透传给规划子步骤 → 任务台一节一行按页走，不再固定 35%。
+- **预计剩余 / 跑完通知 / 课件并发 2**：面板用本次已完成节耗时中位数 × 剩余 ÷ 并发，首节前不猜；跑完系统通知 + 提示音 + 标签页标题；课件批量并发 2（每节内部已 4 路，先出第一节）。
+- 门禁：verify-batch-ux 18/18 新进 gate（24 步）；verify-source-contract 28/28。
