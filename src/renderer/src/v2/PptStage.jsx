@@ -483,6 +483,36 @@ function SlidePreview({ page, template, toLocalImgSrc, mainAccentColor }) {
 // 2026-09-08 老师「上传配图没有反应」：原来 btoa(reduce 逐字节拼串) 对几 MB 的照片是 O(n²)，主线程卡住几十秒
 //   什么都不显示。FileReader 一次转码；超 12MB 直接告诉老师压缩。
 const REF_IMAGE_MAX_MB = 12;
+const REF_IMAGE_MAX_EDGE = 1600;        // 风格参考：读色调 / 构图 / 质感，1600px 足够；模型侧也只看缩略
+const REF_IMAGE_SHRINK_OVER = 500 * 1024;   // 小于 500KB 原样传（小图缩了反而糊）
+/**
+ * 2026-09-08 老师「4.9MB 为什么传那么久」：校园网 / 家庭宽带上行常只有 1–2 Mbps，base64 后 6.5MB 要几十秒。
+ * 浏览器端先缩：长边 ≤1600px、JPEG 0.85 → 通常 200–400KB，几秒传完；PNG 带透明的仍存 PNG。
+ * @returns {Promise<{ base64: string, format: string, bytes: number, shrunk: boolean }>}
+ */
+async function shrinkImageForRef(file) {
+  const fmtOf = (f) => (f.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+  if (file.size <= REF_IMAGE_SHRINK_OVER || typeof document === 'undefined' || typeof createImageBitmap !== 'function') {
+    return { base64: await fileToBase64(file), format: fmtOf(file), bytes: file.size, shrunk: false };
+  }
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, REF_IMAGE_MAX_EDGE / Math.max(bmp.width, bmp.height));
+    const w = Math.max(1, Math.round(bmp.width * scale)); const h = Math.max(1, Math.round(bmp.height * scale));
+    const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
+    canvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
+    try { bmp.close(); } catch (_) { /* ignore */ }
+    const keepPng = file.type === 'image/png' && file.size < 2 * 1024 * 1024;   // 小 PNG（可能带透明）保留 PNG
+    const mime = keepPng ? 'image/png' : 'image/jpeg';
+    const dataUrl = canvas.toDataURL(mime, 0.85);
+    const base64 = dataUrl.split(',')[1] || '';
+    const bytes = Math.round(base64.length * 3 / 4);
+    if (!base64 || bytes >= file.size) return { base64: await fileToBase64(file), format: fmtOf(file), bytes: file.size, shrunk: false };
+    return { base64, format: keepPng ? 'png' : 'jpg', bytes, shrunk: true };
+  } catch (_) {
+    return { base64: await fileToBase64(file), format: fmtOf(file), bytes: file.size, shrunk: false };
+  }
+}
 function fileToBase64(file) {
   return new Promise((resolve, reject) => {
     const fr = new FileReader();
@@ -831,8 +861,9 @@ export default function PptStage({
       if (!/^image\//.test(file.type)) { window.alert('本页参考图请上传图片文件（.png/.jpg/.webp）'); return; }
       if (typeof api.saveRefImage !== 'function') { window.alert('请完整重启应用后再上传（新功能需要重载）'); return; }
       if (file.size > REF_IMAGE_MAX_MB * 1024 * 1024) { window.alert(`这张图 ${(file.size / 1048576).toFixed(1)} MB，超过 ${REF_IMAGE_MAX_MB} MB——请压缩后再传`); return; }
-      const imageBase64 = await fileToBase64(file);
-      const fmt = (file.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+      const shr = await shrinkImageForRef(file);
+      const imageBase64 = shr.base64;
+      const fmt = shr.format;
       const sv = await api.saveRefImage({ imageBase64, format: fmt, filename: file.name });
       if (!sv?.success) { window.alert('参考图保存失败：' + (sv?.error || '未知')); return; }
       updateCurrentPage({ referenceImagePath: sv.data.filePath, referenceImageName: file.name });
@@ -2199,9 +2230,11 @@ export default function PptStage({
         if (!/^image\//.test(file.type)) { window.alert('配图风格参考请上传图片（.png/.jpg/.webp）'); e.target.value = ''; return; }
         if (file.size > REF_IMAGE_MAX_MB * 1024 * 1024) { window.alert(`这张图 ${(file.size / 1048576).toFixed(1)} MB，超过 ${REF_IMAGE_MAX_MB} MB——请压缩后再传（参考图不需要原图分辨率）`); e.target.value = ''; return; }
         // 选完图立刻给反馈：老师此前看到的是"点了没反应"，其实在转码 + 上传
-        setPptState((prev) => ({ ...prev, _refUploading: `正在上传「${file.name}」（${(file.size / 1048576).toFixed(1)} MB）…` }));
-        const imageBase64 = await fileToBase64(file);
-        const imageFormat = (file.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+        setPptState((prev) => ({ ...prev, _refUploading: `正在压缩「${file.name}」（${(file.size / 1048576).toFixed(1)} MB）…` }));
+        const shr = await shrinkImageForRef(file);
+        setPptState((prev) => ({ ...prev, _refUploading: `正在上传「${file.name}」（${shr.shrunk ? `${(file.size / 1048576).toFixed(1)} MB → ${(shr.bytes / 1024).toFixed(0)} KB` : `${(shr.bytes / 1024).toFixed(0)} KB`}）…` }));
+        const imageBase64 = shr.base64;
+        const imageFormat = shr.format;
         // 2026-08-10 图生图（老师批准）：参考图原件落盘（base64 不持久化，重启即丢；
         //   落盘路径小、可持久化，生成侧用它做 seedream 参考图模仿）
         let imageFilePath = '';
@@ -2540,7 +2573,7 @@ export default function PptStage({
               🖼 上传参考图（.png/.jpg/.webp）
               <input type="file" accept="image/*" data-testid="ppt-imageref-input" style={{ display: 'none' }} onChange={onUploadImageRef} />
             </label>
-            {pptState._refUploading ? <span data-testid="ppt-imageref-uploading" style={{ fontSize: 12, color: '#B45309' }}>⏳ {pptState._refUploading}</span> : <span style={{ fontSize: 11, color: '#94A3B8' }}>不超过 {REF_IMAGE_MAX_MB} MB；选完图会立刻出现在下方并自动解读</span>}
+            {pptState._refUploading ? <span data-testid="ppt-imageref-uploading" style={{ fontSize: 12, color: '#B45309' }}>⏳ {pptState._refUploading}</span> : <span style={{ fontSize: 11, color: '#94A3B8' }}>不超过 {REF_IMAGE_MAX_MB} MB；大图会先在浏览器里缩到 1600px 再传，几秒即可；选完会立刻出现在下方并自动解读</span>}
           </span>
         ) : (
           <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
@@ -2729,7 +2762,7 @@ export default function PptStage({
             「✓已确认采纳」即完成，批量生产自动注入全部已确认参考。 */}
         <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px dashed #CBD5E1', fontSize: 12.5 }}>
           {confirmedCount > 0
-            ? <span style={{ color: '#16A34A', fontWeight: 600 }}>✅ 已确认 {confirmedCount} 份参考——本步骤完成。去下方「多节批量」开跑，参考会自动注入每一节。</span>
+            ? <span style={{ color: '#16A34A', fontWeight: 600 }}>✅ 已确认 {confirmedCount} 份参考——本步骤完成。{refsMode === 'only' ? '点右下角「去课次 → 课件生成」，' : '去下方「多节批量」开跑，'}参考会自动注入每一节。</span>
             : <span style={{ color: '#94A3B8' }}>尚未确认任何参考（也可以不用参考直接批量生成）。</span>}
         </div>
       </div>

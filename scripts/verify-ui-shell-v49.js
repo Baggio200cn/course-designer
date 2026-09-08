@@ -102,6 +102,8 @@ async function main() {
     ok(await page.locator('[data-testid="wb-course-material"][aria-current="true"]').count() === 1, '课程标签左栏当前项 = 备课资料');
     ok(await page.locator('[data-testid="wb-course-pptRefs"][data-locked="true"]').count() === 1, '课程栏新增「课件参考」（整门课共用）；课件未解锁时锁定');
     const pptSrc = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/PptStage.jsx'), 'utf8');
+    ok(/async function shrinkImageForRef\(file\)/.test(pptSrc) && /REF_IMAGE_MAX_EDGE = 1600/.test(pptSrc) && /const shr = await shrinkImageForRef\(file\);/.test(pptSrc) && (pptSrc.match(/shrinkImageForRef\(file\)/g) || []).length >= 2, '参考图浏览器端先缩到 1600px 再传（课程级 + 页级两处上传都走）');
+    ok(/refsMode === 'only' \? '点右下角「去课次 → 课件生成」，' : '去下方「多节批量」开跑，'/.test(pptSrc), '完成提示按显示模式指路（课程级视图指右下角按钮）');
     ok(/refsMode = 'all'/.test(pptSrc) && /if \(refsMode === 'only'\) return <div data-testid="ppt-refs-only">\{renderExternalReferences\(\)\}<\/div>;/.test(pptSrc) && /\{refsMode === 'hide' \? null : renderExternalReferences\(\)\}/.test(pptSrc), 'PptStage 三种参考显示模式：旧壳 all / 课程项 only / 节级 hide');
     ok(/备课资料/.test(await page.textContent('[data-testid="wb-title"]')), '中栏标题 = 备课资料');
     ok(await page.locator('[data-testid="wb-generate"]').count() === 1 && await page.locator('.wb-btn.primary').count() >= 1, '一屏只有一个橙色主按钮「生成 ▾」在顶行');
