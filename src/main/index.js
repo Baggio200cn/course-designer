@@ -245,7 +245,13 @@ async function ensureWorkflowStateForNotebook(notebookId) {
   const rawCurrentStage = notebook.currentStage || existing.currentStage || 'schedule';
   const currentStage = rawCurrentStage === 'framework' ? 'schedule' : rawCurrentStage;
   const unlockedStages = normalizeUnlockedStages(existing.unlockedStages || ['schedule']);
-  const next = await db.upsertWorkflowState(notebookId, {
+  // 2026-09-08 线上 [db-slow]：页面加载十几个读接口各自走到这里，每个都 upsert（FOR UPDATE 行锁）→ 串成 600 ms 一串。
+  //   读不该写：已落库且算出来一模一样时直接返回，只有真有差异（老数据补字段 / 阶段漂移）才写。
+  const same = existing && existing.notebookId != null
+    && existing.currentStage === currentStage
+    && Array.isArray(existing.unlockedStages) && existing.unlockedStages.length === unlockedStages.length
+    && existing.unlockedStages.every((x, i) => x === unlockedStages[i]);
+  const next = same ? existing : await db.upsertWorkflowState(notebookId, {
     ...existing,
     currentStage,
     unlockedStages
