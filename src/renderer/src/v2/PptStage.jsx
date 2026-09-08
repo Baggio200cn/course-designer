@@ -568,6 +568,18 @@ export default function PptStage({
   //   用"顺序+每节页数累加偏移"定位（buildPptStageBundle 按节顺序聚合 lessonList），不依赖 _lessonNumber 字段是否存活。
   const lessonList = Array.isArray(pptState.lessonList) ? pptState.lessonList : [];
   const viewLessonNumber = pptState.viewLessonNumber || null;
+  // 2026-09-08 老师「第 2 节确认完，上面还显示第 1 节」：左栏选的节（viewLessonNumber，由工作台写入）与「选目标节」下拉
+  //   （targetDesignId / targetLessonId）是两个状态；批量跑完目标节停在最后一节，左栏却停在第 1 节。现在左栏一变，目标节跟着变。
+  React.useEffect(() => {
+    const n = Number(viewLessonNumber) || 0;
+    if (!n) return;
+    const d = (pptState.confirmedDesigns || []).find((x) => Number(x.lessonNumber) === n);
+    const l = (pptState.confirmedLessons || []).find((x) => Number(x.lessonNumber) === n);
+    const patch = {};
+    if (d && Number(d.designId) && Number(pptState.targetDesignId) !== Number(d.designId)) patch.targetDesignId = Number(d.designId);
+    if (l && Number(l.lessonId) && Number(pptState.targetLessonId) !== Number(l.lessonId)) patch.targetLessonId = Number(l.lessonId);
+    if (Object.keys(patch).length) setPptState((prev) => ({ ...prev, ...patch }));
+  }, [viewLessonNumber]);   // eslint-disable-line react-hooks/exhaustive-deps
   const lessonRange = (ln) => {
     let s = 0;
     for (const l of lessonList) {
