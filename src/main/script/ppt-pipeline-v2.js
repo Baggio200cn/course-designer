@@ -1325,6 +1325,7 @@ module.exports = {
   generatePptPlanV2,
   generateOutline,
   generateVisualStoryboard,   // F59：存量课件"仅重排意象"复用（唯一实现）
+  withConcurrency,            // 2026-09-08 叙事板 4 路并行用；此前只在 _internal 里 → handler 解构到 undefined，「AI 重排」报 withConcurrency is not a function
   pickMetaphorLibrary,
   // 2026-05-16 v4.1.4 Phase 2 暴露给 export / 前端 / verify
   inferMainAccentColor,

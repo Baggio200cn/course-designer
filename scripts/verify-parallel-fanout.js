@@ -93,7 +93,7 @@ function loadRunner() {
     ok(r2.stopped && calls === 1, 'A2 runLessons 取消：开下一节前看到取消就停');
   }
   const pptH = read('src/main/ipc/v2/ppt.handlers.js');
-  ok(/await withConcurrency\(lessons, 4, async \(ln\) => \{/.test(pptH) && /generateVisualStoryboard, withConcurrency \}/.test(pptH), 'A2 分镜提示：各节 4 路并行（复用课件页面的 withConcurrency）');
+  ok(/await withConcurrency\(lessons, 4, async \(ln\) => \{/.test(pptH) && /generateVisualStoryboard, withConcurrency \}/.test(pptH) && typeof require(path.join(ROOT, 'src/main/script/ppt-pipeline-v2.js')).withConcurrency === 'function', 'A2 分镜提示：各节 4 路并行（withConcurrency 顶层导出——2026-09-08 只在 _internal 里导致「AI 重排」炸）');
   const sc = read('src/main/course/scene-generator.js');
   ok(/const scenes = new Array\(list\.length\)/.test(sc) && /Math\.min\(4, list\.length\)/.test(sc) && /scenes\[i\] = scene/.test(sc), 'A2 旧版场景生成：4 路并行，结果按原顺序回填');
   const js = read('src/main/jobs/job-store.js');
