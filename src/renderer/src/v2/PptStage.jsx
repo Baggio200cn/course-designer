@@ -1291,6 +1291,23 @@ export default function PptStage({
             </button>
           );
         })()}
+        {/* 2026-09-08 老师「锚点库改好了，想批量重新生成配图」：跨全部节重出——左栏选了节时上面那颗只管当前节，
+            这颗走同一条路（预检弹窗 → 「AI 重排」按新锚点重写提示词 → 保存并生成），已有图会被替换。 */}
+        {(() => {
+          const _all = Array.isArray(pptState.pptPages) ? pptState.pptPages : [];
+          const _need = _all.filter((p) => p.needImage).length;
+          return (
+            <button
+              className="v2-btn"
+              data-testid="ppt-regen-all-images"
+              onClick={() => { if (window.confirm(`全部节重新配图会替换 ${_need} 页已有的图（先进预检弹窗，点「AI 重排」按新锚点重写提示词，再保存生成）。继续？`)) handleBatchGenerateImages({}); }}
+              disabled={batchProgress.running || busy || _need === 0}
+              title="遍历全部节、全部需配图页重新出图（替换已有图）——锚点库 / 风格参考改了以后用"
+            >
+              🔁 全部节重新配图（{_need} 页）
+            </button>
+          );
+        })()}
       </div>
       {/* 右区 */}
       <div className="ppt-topbar-right">

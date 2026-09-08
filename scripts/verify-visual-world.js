@@ -79,6 +79,7 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const panel = read('src/renderer/src/v2/workbench/VisualWorldPanel.jsx');
   ok(/REALM_IN\[realm\] \|\| 'craft'/.test(panel) && /｜案例/.test(panel) && /制作 \{parsed\.filter/.test(panel), '③ 面板：第三段「案例」标两界，计数分开显示');
   ok(/data-testid="visual-world-text"/.test(panel) && /data-testid="visual-world-mode"/.test(panel) && /api\.saveVisualWorldV2\(\{ notebookId, anchors: parsed, mode: vw\.mode \}\)/.test(panel) && /api\.buildVisualWorldV2\(\{ notebookId, replace: true \}\)/.test(panel) && /window\.confirm\(/.test(panel) && /<VisualWorldPanel api=\{api\} notebookId=/.test(read('src/renderer/src/v2/PptStage.jsx')), '③ 面板：一行一锚点可编辑、档位下拉、AI 抽取；挂在课件参考视图（拍板③）');
+  ok(/data-testid="ppt-regen-all-images"/.test(read('src/renderer/src/v2/PptStage.jsx')) && /handleBatchGenerateImages\(\{\}\); \}\}/.test(read('src/renderer/src/v2/PptStage.jsx')), '③ 课件区有「全部节重新配图」（锚点库改后跨节重出，走预检弹窗 + AI 重排）');
   ok(/"subjects": \[/.test(read('prompts/ppt-reference-image-style.md')) && /只用于建本课取材锚点库/.test(read('prompts/ppt-reference-image-style.md')), '③ 参考图解读多 subjects（主体进锚点库，directive 仍不含具体物体）');
   const sb = read('prompts/ppt-visual-storyboard.md');
   ok(/距离适中（仅在没有「取材档」说明时适用）/.test(sb) && /"anchors": \["visual 里逐字用到的本课锚点词/.test(sb) && /限制的是"泛全景"/.test(sb), '③ 叙事板 system prompt：距离适中 / 行业场景 ≤2 页让位给取材档');
