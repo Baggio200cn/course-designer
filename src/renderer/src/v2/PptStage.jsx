@@ -480,7 +480,19 @@ function SlidePreview({ page, template, toLocalImgSrc, mainAccentColor }) {
 /* ─────────────────────────────────────────────
    主组件
 ───────────────────────────────────────────── */
+// 2026-09-08 老师「上传配图没有反应」：原来 btoa(reduce 逐字节拼串) 对几 MB 的照片是 O(n²)，主线程卡住几十秒
+//   什么都不显示。FileReader 一次转码；超 12MB 直接告诉老师压缩。
+const REF_IMAGE_MAX_MB = 12;
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result || '').split(',')[1] || '');
+    fr.onerror = () => reject(new Error('读取文件失败'));
+    fr.readAsDataURL(file);
+  });
+}
 export default function PptStage({
+  refsMode = 'all',              // 2026-09-08 老师选①：'all' 旧壳原样 / 'only' 只显示参考借鉴区（课程 → 课件参考）/ 'hide' 节级页签不显示
   pptState,
   setPptState,
   assistantStatus,
@@ -805,8 +817,8 @@ export default function PptStage({
     try {
       if (!/^image\//.test(file.type)) { window.alert('本页参考图请上传图片文件（.png/.jpg/.webp）'); return; }
       if (typeof api.saveRefImage !== 'function') { window.alert('请完整重启应用后再上传（新功能需要重载）'); return; }
-      const buffer = await file.arrayBuffer();
-      const imageBase64 = btoa(new Uint8Array(buffer).reduce((d, b) => d + String.fromCharCode(b), ''));
+      if (file.size > REF_IMAGE_MAX_MB * 1024 * 1024) { window.alert(`这张图 ${(file.size / 1048576).toFixed(1)} MB，超过 ${REF_IMAGE_MAX_MB} MB——请压缩后再传`); return; }
+      const imageBase64 = await fileToBase64(file);
       const fmt = (file.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
       const sv = await api.saveRefImage({ imageBase64, format: fmt, filename: file.name });
       if (!sv?.success) { window.alert('参考图保存失败：' + (sv?.error || '未知')); return; }
@@ -2170,8 +2182,10 @@ export default function PptStage({
       if (!file) return;
       try {
         if (!/^image\//.test(file.type)) { window.alert('配图风格参考请上传图片（.png/.jpg/.webp）'); e.target.value = ''; return; }
-        const buffer = await file.arrayBuffer();
-        const imageBase64 = btoa(new Uint8Array(buffer).reduce((d, b) => d + String.fromCharCode(b), ''));
+        if (file.size > REF_IMAGE_MAX_MB * 1024 * 1024) { window.alert(`这张图 ${(file.size / 1048576).toFixed(1)} MB，超过 ${REF_IMAGE_MAX_MB} MB——请压缩后再传（参考图不需要原图分辨率）`); e.target.value = ''; return; }
+        // 选完图立刻给反馈：老师此前看到的是"点了没反应"，其实在转码 + 上传
+        setPptState((prev) => ({ ...prev, _refUploading: `正在上传「${file.name}」（${(file.size / 1048576).toFixed(1)} MB）…` }));
+        const imageBase64 = await fileToBase64(file);
         const imageFormat = (file.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
         // 2026-08-10 图生图（老师批准）：参考图原件落盘（base64 不持久化，重启即丢；
         //   落盘路径小、可持久化，生成侧用它做 seedream 参考图模仿）
@@ -2187,6 +2201,8 @@ export default function PptStage({
         addAndAutoAnalyze({ kind: 'image', filename: file.name, imageBase64, imageFormat, imageFilePath, purpose: 'imageStyle' });
       } catch (err) {
         window.alert(`图片读取失败：${err.message}`);
+      } finally {
+        setPptState((prev) => ({ ...prev, _refUploading: '' }));
       }
       e.target.value = '';
     };
@@ -2371,6 +2387,7 @@ export default function PptStage({
           {['style', 'content', 'imageStyle'].map((t) => (
             <button
               key={t}
+              data-testid={`ppt-reftab-${t}`}
               onClick={() => setPptState(prev => ({ ...prev, _refTab: t }))}
               style={{
                 padding: '6px 14px',
@@ -2501,10 +2518,13 @@ export default function PptStage({
         {/* 上传区：图片 tab 走图片上传；编辑中时所有 tab 都显示编辑框；
             标准版式模式下风格 tab 关闭上传 */}
         {refTab === 'style' && (pptState.styleMode || 'gnfz') === 'gnfz' ? null : refTab === 'imageStyle' && !editingRef ? (
-          <label className="v2-btn v2-btn-secondary" style={{ cursor: 'pointer' }}>
-            🖼 上传参考图（.png/.jpg/.webp）
-            <input type="file" accept="image/*" style={{ display: 'none' }} onChange={onUploadImageRef} />
-          </label>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <label className="v2-btn v2-btn-secondary" style={{ cursor: 'pointer' }}>
+              🖼 上传参考图（.png/.jpg/.webp）
+              <input type="file" accept="image/*" data-testid="ppt-imageref-input" style={{ display: 'none' }} onChange={onUploadImageRef} />
+            </label>
+            {pptState._refUploading ? <span data-testid="ppt-imageref-uploading" style={{ fontSize: 12, color: '#B45309' }}>⏳ {pptState._refUploading}</span> : <span style={{ fontSize: 11, color: '#94A3B8' }}>不超过 {REF_IMAGE_MAX_MB} MB；选完图会立刻出现在下方并自动解读</span>}
+          </span>
         ) : (
           <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
             <div style={{ flex: '1 1 320px', minWidth: 280 }}>
@@ -2709,6 +2729,9 @@ export default function PptStage({
     .filter((l) => l.lessonNumber > 0)
     .sort((a, b) => a.lessonNumber - b.lessonNumber);
 
+  // 2026-09-08 老师选①：参考借鉴是课程级（存 workflowState，注入每一节）——按节工作台把它搬到「课程 → 课件参考」，这里只渲染它
+  if (refsMode === 'only') return <div data-testid="ppt-refs-only">{renderExternalReferences()}</div>;
+
   return (
     <div className="ppt-stage-root">
       {renderStatusBar()}
@@ -2725,14 +2748,14 @@ export default function PptStage({
         >
           {/* 2026-08-08 老师建议：先参考借鉴、后批量生成——版面顺序 = 工作流顺序
               （上传参考 → 解读确认 → 批量生成时自动注入全部已确认参考） */}
-          {renderExternalReferences()}
+          {refsMode === 'hide' ? null : renderExternalReferences()}
           {typeof onBatchGenerateLesson === 'function' && _batchLessons.length >= 2 ? (
             <>
               <div style={{
                 margin: '12px 0 6px', padding: '8px 12px', borderRadius: 6, fontSize: 13,
                 background: '#EFF6FF', border: '1px solid #93C5FD', color: '#1E40AF',
               }}>
-                🚀 批量生成（下一步）：逐节规划页面时会**自动注入上方已确认的
+                🚀 批量生成（下一步）：逐节规划页面时会**自动注入{refsMode === 'hide' ? '「课程 → 课件参考」里' : '上方'}已确认的
                 {' '}{(pptState.externalReferences || []).filter((r) => r.confirmed).length} 份参考**
                 （风格/内容进页面规划，配图风格进出图）；未确认的不会生效。
               </div>

@@ -100,6 +100,9 @@ async function main() {
     const pillDisp = async () => page.evaluate(() => { let e = document.getElementById('yuke-job-pill'); if (!e) { e = document.createElement('div'); e.id = 'yuke-job-pill'; document.body.appendChild(e); } e.style.display = 'block'; return getComputedStyle(e).display; });
     ok((await pillDisp()) === 'none', '按节工作台里批 2 的任务浮标藏起（任务台已接管，不再报两个时间）');
     ok(await page.locator('[data-testid="wb-course-material"][aria-current="true"]').count() === 1, '课程标签左栏当前项 = 备课资料');
+    ok(await page.locator('[data-testid="wb-course-pptRefs"][data-locked="true"]').count() === 1, '课程栏新增「课件参考」（整门课共用）；课件未解锁时锁定');
+    const pptSrc = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/PptStage.jsx'), 'utf8');
+    ok(/refsMode = 'all'/.test(pptSrc) && /if \(refsMode === 'only'\) return <div data-testid="ppt-refs-only">\{renderExternalReferences\(\)\}<\/div>;/.test(pptSrc) && /\{refsMode === 'hide' \? null : renderExternalReferences\(\)\}/.test(pptSrc), 'PptStage 三种参考显示模式：旧壳 all / 课程项 only / 节级 hide');
     ok(/备课资料/.test(await page.textContent('[data-testid="wb-title"]')), '中栏标题 = 备课资料');
     ok(await page.locator('[data-testid="wb-generate"]').count() === 1 && await page.locator('.wb-btn.primary').count() >= 1, '一屏只有一个橙色主按钮「生成 ▾」在顶行');
     ok(await page.locator('[data-testid="wb-console"]').count() === 1 && /过程/.test(await page.textContent('[data-testid="wb-console"]')) && /问题/.test(await page.textContent('[data-testid="wb-console"]')), '底部任务台：过程 / 问题 两个标签');

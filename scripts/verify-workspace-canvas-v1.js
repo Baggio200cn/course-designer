@@ -220,7 +220,7 @@ console.log('B6. 参考只注入已确认的 + 参考在前批量在后');
   const refIdx = ppt2.indexOf('{renderExternalReferences()}');
   const batchIdx = ppt2.indexOf('<BatchLessonPanel');
   ok(refIdx >= 0 && batchIdx > refIdx, '版面顺序=工作流顺序：参考借鉴在前，批量生成在后');
-  ok(/自动注入上方已确认的/.test(ppt2), '批量面板上方标明将注入几份已确认参考');
+  ok(/自动注入\{refsMode === 'hide' \? '「课程 → 课件参考」里' : '上方'\}已确认的/.test(ppt2), '批量面板上方标明将注入几份已确认参考（节级页签指路「课程 → 课件参考」）');   // 2026-09-08 参考搬到课程级
 }
 
 // ═══ B7. 链接识别清单（2026-08-08 老师拍板：勾选抓取，不全抓）══════════

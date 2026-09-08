@@ -16,6 +16,7 @@ import TaskConsole from './TaskConsole.jsx';
 const COURSE_ITEMS = [
   { key: 'material', title: '备课资料', sub: '课标 / 教材 / 案例，一次放进来' },
   { key: 'schedule', title: '教学进度表', sub: '整门课的节次与学时' },
+  { key: 'pptRefs', title: '课件参考', sub: '整门课共用；生成每一节课件时自动注入' },   // 2026-09-08 老师选①：课程级参考不再藏在某一节下面
   { key: 'report', title: '教学实施报告', sub: '全部确认后生成' },
 ];
 

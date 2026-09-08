@@ -280,6 +280,26 @@ async function main() {
     await page.waitForFunction(() => /教学进度表/.test(document.querySelector('[data-testid="wb-title"]')?.textContent || ''), null, { timeout: 15000 });
     ok(true, '课程 → 教学进度表可进');
     await shot('seeded-J-schedule.png');
+    // 2026-09-08 老师选①：课件参考是课程级 → 课程栏「课件参考」只显示参考借鉴区；节级课件页签不再显示它
+    await page.click('[data-testid="wb-course-pptRefs"]');
+    await page.waitForFunction(() => /课件参考/.test(document.querySelector('[data-testid="wb-title"]')?.textContent || ''), null, { timeout: 15000 });
+    await page.waitForSelector('[data-testid="ppt-refs-only"]', { timeout: 15000 });
+    ok(/参考借鉴/.test(await page.textContent('[data-testid="ppt-refs-only"]')) && await page.locator('[data-wb="batch"]').count() === 0, '课程 → 课件参考：只显示参考借鉴区（整门课共用），没有批量面板');
+    ok(/整门课共用/.test(await page.textContent('[data-testid="wb-foot"]')), '底部说明：参考整门课共用，生成每一节课件时自动注入');
+    await shot('seeded-K-pptrefs.png');
+    // 2026-09-08 老师「上传配图没有反应」：配图风格页签真传一张图 → 条目立刻出现（解读在后台，失败也要看得见）
+    await page.click('[data-testid="ppt-reftab-imageStyle"]');
+    await page.waitForSelector('[data-testid="ppt-imageref-input"]', { state: 'attached', timeout: 10000 });   // 隐藏的 file input：只等挂上
+    const png1x1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+    await page.setInputFiles('[data-testid="ppt-imageref-input"]', { name: 'tiny-ref.png', mimeType: 'image/png', buffer: png1x1 });
+    await page.waitForFunction(() => /tiny-ref\.png/.test(document.querySelector('[data-testid="ppt-refs-only"]')?.textContent || ''), null, { timeout: 15000 });
+    ok(true, '配图风格：选完图条目立刻出现在列表里（不再"没反应"）');
+    await shot('seeded-K2-imageref.png');
+    await page.click('[data-testid="wb-tab-lesson"]');
+    await page.click('[data-testid="wb-product-ppt"]');
+    await page.waitForFunction(() => document.querySelector('[data-testid="wb-product-ppt"]')?.getAttribute('aria-selected') === 'true', null, { timeout: 15000 });
+    await page.waitForTimeout(300);
+    ok(await page.locator('[data-testid="ppt-refs-only"]').count() === 0 && !/参考借鉴（推荐先用/.test(await page.textContent('[data-testid="wb-host"]')), '课次 → 课件：节级页签里不再出现课程级的参考借鉴区');
 
     ok(errors.length === 0, `全程无未捕获 JS 错误${errors.length ? '（' + errors.slice(0, 3).join(' | ') + '）' : ''}`);
     await ctx.close();

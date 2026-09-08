@@ -19,6 +19,8 @@ export function useWorkbench(d) {
   const [wbChatReply, setWbChatReply] = useState('');
   const wbRegRef = useRef({});
   const wbJobs = useJobs(api, selectedNotebookId);
+  // 2026-09-08 老师选①：「课程 → 课件参考」= 课件环节的课程级视图（只显示参考借鉴区）；'' = 正常
+  const [wbCourseView, setWbCourseView] = useState('');
   // 2026-09-08 老师「显示已经生成了进度表，进去板块却还是没生成」：目标直达/批量的单跑在 Worker 里，页面状态是老的。
   //   批 2 的浮标靠"点击刷新"兜底，批 4 藏了浮标后没人刷新。这里盯账本：这门课任何一张单从排队/在跑变成终态，
   //   就重载课程上下文（产物、圆点、各环节表单一并更新）。只在"曾见它在跑"时触发，刷新页面时已完成的单不重载。
@@ -45,7 +47,7 @@ export function useWorkbench(d) {
     setWbLesson(first.lessonNumber);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lessonMatrix]);
-  useEffect(() => { setWbTab(['material', 'schedule', 'report'].includes(currentStage) ? 'course' : 'lesson'); }, [currentStage]);
+  useEffect(() => { setWbTab(['material', 'schedule', 'report'].includes(currentStage) || (wbCourseView === 'pptRefs' && currentStage === 'ppt') ? 'course' : 'lesson'); }, [currentStage]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setWbShowBatch(false); setWbChatReply(''); }, [currentStage, selectedNotebookId]);
   const wbPerLesson = PRODUCTS.map(([k]) => k);
   const wbIsPerLesson = wbPerLesson.includes(currentStage);
@@ -78,7 +80,7 @@ export function useWorkbench(d) {
   };
   const wbSelectProduct = (key, locked) => {
     if (locked) { setAssistantStatus(`「${STAGE_TITLE_MAP[key] || key}」还没解锁：上游环节确认后自动开放。`); return; }
-    setWbTab('lesson');
+    setWbTab('lesson'); setWbCourseView('');
     selectStage(key).then(() => {
       // 切完环节把当前节带过去（设计/课件/微课要显式切；讲稿/测验/作业读 preferredLessonNumber）
       if (wbLesson) setTimeout(() => wbSelectLesson(wbLesson), 0);
@@ -86,20 +88,27 @@ export function useWorkbench(d) {
   };
   const wbSelectCourseItem = (key, locked) => {
     setWbTab('course');
+    if (key === 'pptRefs') {
+      if (locked || !unlockedStages.includes('ppt')) { setAssistantStatus('「课件参考」在课件环节解锁后开放：先确认至少一节教学设计。'); return; }
+      setWbCourseView('pptRefs'); selectStage('ppt'); return;
+    }
+    setWbCourseView('');
     if (locked || !unlockedStages.includes(key)) { setAssistantStatus(key === 'report' ? `「教学实施报告」还没解锁：还缺 ${arr(workflowState?.reportBlockers).length || '若干'} 个环节的确认。` : `「${STAGE_TITLE_MAP[key] || key}」还没解锁。`); return; }
     selectStage(key);
   };
-  const wbCourseLocked = { report: unlockedStages.includes('report') ? false : (arr(workflowState?.reportBlockers).length ? `还缺 ${arr(workflowState?.reportBlockers).length} 个环节的确认` : true), schedule: !unlockedStages.includes('schedule'), material: false };
+  const wbCourseLocked = { pptRefs: unlockedStages.includes('ppt') ? false : '课件环节解锁后开放', report: unlockedStages.includes('report') ? false : (arr(workflowState?.reportBlockers).length ? `还缺 ${arr(workflowState?.reportBlockers).length} 个环节的确认` : true), schedule: !unlockedStages.includes('schedule'), material: false };
   const wbLastProductRef = useRef('design');
   if (wbIsPerLesson) wbLastProductRef.current = currentStage;
   const wbOnTab = (t) => {
-    if (t === 'course') { if (!['material', 'schedule', 'report'].includes(currentStage)) selectStage('material'); else setWbTab('course'); }
+    if (t === 'course') { if (wbCourseView === 'pptRefs' && currentStage === 'ppt') setWbTab('course'); else if (!['material', 'schedule', 'report'].includes(currentStage)) { setWbCourseView(''); selectStage('material'); } else setWbTab('course'); }
     else {
-      setWbTab('lesson');   // 先切标签（没有节次/没解锁时也能看到六个页签与提示）
+      setWbTab('lesson'); setWbCourseView('');   // 先切标签（没有节次/没解锁时也能看到六个页签与提示）
       if (!wbIsPerLesson) { const want = unlockedStages.includes(wbLastProductRef.current) ? wbLastProductRef.current : wbPerLesson.find((k) => unlockedStages.includes(k)); if (want) selectStage(want).then(() => { if (wbLesson) setTimeout(() => wbSelectLesson(wbLesson), 0); }); }
     }
   };
+  const wbInPptRefs = wbCourseView === 'pptRefs' && currentStage === 'ppt';
   const wbActions = (() => {
+    if (wbInPptRefs) return { meta: '参考整门课共用：确认为正式参考后，生成每一节课件时自动注入', next: { label: '去课次 → 课件生成 →', run: () => wbSelectProduct('ppt') } };
     const reg = wbRegRef.current[currentStage] || {};
     const has = (k) => wbRow && wbRow.products && wbRow.products[currentStage] !== 'none' && wbRow.products[currentStage] !== 'running';
     switch (currentStage) {
@@ -152,7 +161,7 @@ export function useWorkbench(d) {
     if (it.product && wbPerLesson.includes(it.product)) { if (it.lessonNumber) setWbLesson(it.lessonNumber); wbSelectProduct(it.product, !unlockedStages.includes(it.product)); }
     else if (['schedule', 'report', 'material'].includes(it.product)) wbSelectCourseItem(it.product);
   };
-  const wbCourseStates = { material: 'none', schedule: courseItemState(stageArtifacts, 'schedule', artifactIsConfirmed, wbJobs.jobs), report: courseItemState(stageArtifacts, 'report', artifactIsConfirmed, wbJobs.jobs) };
+  const wbCourseStates = { material: 'none', pptRefs: arr(pptState && pptState.externalReferences).some((r) => r && r.confirmed) ? 'done' : 'none', schedule: courseItemState(stageArtifacts, 'schedule', artifactIsConfirmed, wbJobs.jobs), report: courseItemState(stageArtifacts, 'report', artifactIsConfirmed, wbJobs.jobs) };
   const wbChat = wbActions.chat ? async (text) => {
     setWbChatBusy(true); setWbChatReply('');
     try { const r = await wbActions.chat(text); setWbChatReply(typeof r === 'string' ? r : '已按要求修改，看一眼没问题就点「确认」。'); }
@@ -173,7 +182,7 @@ export function useWorkbench(d) {
     notebook: selectedNotebook, lessons: lessonMatrix, courseStates: wbCourseStates,
     tab: wbTab, onTab: wbOnTab, lesson: wbLesson, onSelectLesson: wbSelectLesson,
     product: wbIsPerLesson ? currentStage : wbLastProductRef.current, onSelectProduct: wbSelectProduct, unlocked: unlockedStages,
-    courseItem: ['material', 'schedule', 'report'].includes(currentStage) ? currentStage : 'material', onSelectCourseItem: wbSelectCourseItem, courseLocked: wbCourseLocked,
+    courseItem: wbInPptRefs ? 'pptRefs' : (['material', 'schedule', 'report'].includes(currentStage) ? currentStage : 'material'), onSelectCourseItem: wbSelectCourseItem, courseLocked: wbCourseLocked,
     busy: Boolean(busyKey) || Boolean(panelBatchRunning), actions: wbActions, generateItems: wbGenerateItems,
     showBatch: wbShowBatch, onToggleBatch: setWbShowBatch,
     jobs: wbJobs.jobs, issues: wbIssues, onOpenIssue: wbOpenIssue, onCancelJob: wbJobs.cancel,
@@ -182,5 +191,7 @@ export function useWorkbench(d) {
     assistantStatus: String(assistantStatus || ''),
     hostFallback: wbTab === 'lesson' && !wbIsPerLesson ? (lessonMatrix.length ? '这一样产物的环节还没解锁：先把前面的环节确认掉。' : '还没有节次：先到「课程 → 教学进度表」生成并确认进度表，节次就会出现在左边。') : '',
   };
-  return { wbLesson, wbRegRef, wbRegister, lessonMatrix, shellProps };
+  // PptStage 的参考借鉴区显示模式：旧壳 all；按节工作台里课程项 only、节级页签 hide
+  const wbPptRefsMode = !lessonFirst ? 'all' : (wbInPptRefs ? 'only' : 'hide');
+  return { wbPptRefsMode, wbLesson, wbRegRef, wbRegister, lessonMatrix, shellProps };
 }
