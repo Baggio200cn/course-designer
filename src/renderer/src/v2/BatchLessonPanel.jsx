@@ -12,7 +12,7 @@
  *   busy         boolean                      外部忙标志（禁用按钮）
  */
 import React, { useMemo, useRef, useState } from 'react';
-import { runBatch } from './batch-runner';
+import { runBatch as runBatchLessons } from './batch-runner';   // 2026-09-08 改名：组件内另有同名 runBatch（点击入口），此前被遮蔽 → 点开始无限递归，永远下不了单
 // 2026-09-08 老师拍板「A+B」：Web 模式每节 = 账本一张单，同时投 K 张（默认 4，与 Worker 并发和上游闸门对齐；
 //   服务器可用 YUKE_LESSON_CONCURRENCY 调）；桌面版仍一节一节（直连上游，突发限流教训仍在）。
 const lessonConcurrency = () => (typeof window !== 'undefined' && window.__YUKE_WEB__) ? (Number(window.__YUKE_WEB__.lessonConcurrency) || 4) : 1;
@@ -167,7 +167,7 @@ export default function BatchLessonPanel({
           return r;
         }
         : generateOne;
-      const r = await runBatch(
+      const r = await runBatchLessons(
         target,
         genWithFix,
         {
