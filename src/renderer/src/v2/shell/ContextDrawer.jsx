@@ -84,8 +84,13 @@ export default function ContextDrawer({
           <h4>课程库</h4>
           <p className="v2-hint">各环节「确认」后的成品自动归档到课程库。</p>
           {isWeb ? (
-            <button type="button" className="v2-btn v2-btn-xs" onClick={onDownloadZip}
-              title="把课程库（各环节「全部导出」的成品文件夹）整包打成 zip 下载到本机">📦 下载课程库 zip</button>
+            <>
+              <button type="button" className="v2-btn v2-btn-xs" onClick={() => onDownloadZip('03-教学课件')} data-testid="zip-ppt-only"
+                title="只打包课程库里的「03-教学课件」（各节确认时自动归档的 PPT 成品），不含配图原图与其他环节">📦 只下载课件 zip</button>
+              {' '}
+              <button type="button" className="v2-btn v2-btn-xs" onClick={() => onDownloadZip()}
+                title="把课程库（各环节的成品文件夹 + 配图原图）整包打成 zip 下载到本机——体量大">📦 下载整个课程库 zip</button>
+            </>
           ) : (
             <button type="button" className="v2-btn v2-btn-xs" onClick={onOpenWorkspace}>📂 打开工作区文件夹</button>
           )}

@@ -4594,9 +4594,9 @@ export default function V2App() {
   };
 
   // v4.8：课程库 zip 下载——原内联在左栏「素材与工作区」按钮里（F29 体量预告），原样搬成函数供右栏抽屉调用
-  const downloadCourseZip = async () => {
+  const downloadCourseZip = async (sub = '') => {   // 2026-09-09 老师「只要 6 个课件为什么 166 个文件」：sub='03-教学课件' 只打课件子目录
     const nb = notebooks.find((x) => x.id === selectedNotebookId);
-    const rel = 'documents/驭课课程/' + String(nb?.name || '').trim();
+    const rel = 'documents/驭课课程/' + String(nb?.name || '').trim() + (sub ? '/' + sub : '');
     if (!nb?.name) { window.alert('未找到课程名'); return; }
     let tip = '';
     try {
@@ -4607,10 +4607,10 @@ export default function V2App() {
         const minLo = Math.max(1, Math.round(mb / 60));
         const minHi = Math.max(minLo + 1, Math.round(mb / 18));
         tip = `课程库共 ${j.files} 个文件、约 ${mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : Math.ceil(mb) + ' MB'}。\n预计下载 ${minLo}-${minHi} 分钟（取决于网络）。\n\n开始下载？`;
-      } else if (r.status === 404) { window.alert('课程库还是空的——先在各环节点「全部导出」把成品写入课程库。'); return; }
+      } else if (r.status === 404) { window.alert(sub ? `课程库里还没有「${sub}」——先把对应环节确认或「全部导出」。` : '课程库还是空的——先在各环节点「全部导出」把成品写入课程库。'); return; }
     } catch (_) { tip = '开始下载课程库 zip？（体量预告获取失败，下载仍可进行）'; }
     if (!window.confirm(tip || '开始下载课程库 zip？')) return;
-    try { window.open(window.__YUKE_WEB__.base + '/api/export/zip?rel=' + encodeURIComponent(rel) + '&name=' + encodeURIComponent(nb.name + '-课程库'), '_blank', 'noopener'); } catch (_) { /* ignore */ }
+    try { window.open(window.__YUKE_WEB__.base + '/api/export/zip?rel=' + encodeURIComponent(rel) + '&name=' + encodeURIComponent(nb.name + (sub ? '-' + sub.replace(/^\d+-/, '') : '-课程库')), '_blank', 'noopener'); } catch (_) { /* ignore */ }
   };
   // v4.8：打开素材——F27：Web 端 shell.openPath 是服务器空操作，走 /files inline 预览
   const openResourceItem = (item) => {

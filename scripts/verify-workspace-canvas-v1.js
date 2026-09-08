@@ -2561,7 +2561,7 @@ const fakeDb = {
           ok(va27.includes("'/files?p=' + encodeURIComponent(item.storagePath)"),
           'F27②：素材「打开」Web 分道 /files inline 预览（shell.openPath 是服务器空操作）');
           // v4.8：按钮搬进右栏抽屉 ContextDrawer（isWeb ? 下载 zip : 打开工作区文件夹），逻辑仍在 V2App downloadCourseZip
-          ok(read('src/renderer/src/v2/shell/ContextDrawer.jsx').includes('📦 下载课程库') && va27.includes("'/api/export/zip?rel='") && /const downloadCourseZip = async/.test(va27),
+          ok(read('src/renderer/src/v2/shell/ContextDrawer.jsx').includes('📦 下载整个课程库') && va27.includes("'/api/export/zip?rel='") && /const downloadCourseZip = async/.test(va27),
           'F27③：Web 端「打开工作区」死按钮换「下载课程库」zip 整包（v4.8 位于右栏抽屉）');
           const sv27 = read('src/server/server.js');
           ok(sv27.includes("'/api/export/zip'") && sv27.includes('inside(uroot, abs)') && sv27.includes("require('archiver')"),
