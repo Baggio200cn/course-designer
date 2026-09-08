@@ -76,6 +76,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   buildMaterialIndexV2: (payload) => ipcRenderer.invoke('v2:buildMaterialIndex', payload),   // 2026-09-08 素材段落向量索引（Worker 单）
   setSourceModeV2: (payload) => ipcRenderer.invoke('v2:setSourceMode', payload),   // 2026-09-08 来源契约三档（课程级）
   saveVisualWorldV2: (payload) => ipcRenderer.invoke('v2:saveVisualWorld', payload),   // 2026-09-08 本课视觉世界（配图取材锚点库）
+  archivePptLessonsV2: (payload) => ipcRenderer.invoke('v2:archivePptLessons', payload),   // 2026-09-09 配图后按节重新归档课件成品
   buildVisualWorldV2: (payload) => ipcRenderer.invoke('v2:buildVisualWorld', payload),
   // 2026-09-08 按节批量一节一张单：生成 + 落库 + 确认在服务器端，刷新 / 关页不丢
   pptLessonBatchStepV2: (payload) => ipcRenderer.invoke('v2:pptLessonBatchStep', payload),

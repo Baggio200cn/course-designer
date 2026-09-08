@@ -29,7 +29,7 @@ import GoalPicker from './shell/GoalPicker';
 import ImportReplace from './shell/ImportReplace';
 import LessonWorkbench from './workbench/LessonWorkbench';   // 批 4（2026-09-07）：按节工作台外壳
 import { useWorkbench } from './workbench/useWorkbench';
-import { pptBatchStepWeb, pptBatchPreflight } from './workbench/batch-step';
+import { pptBatchStepWeb, pptBatchPreflight, archiveTouchedLessons } from './workbench/batch-step';
 import './workbench/workbench.css';   // v4.8 第④批：导入替代生成   // v4.8 第②批：目标直达
 // v4.3.3 八阶段：在线测验 + 课后作业
 import QuizStage from './QuizStage';
@@ -3255,6 +3255,7 @@ export default function V2App() {
     } else {
       setAssistantStatus(`🎉 批量配图完成！${succeededCount}/${pagesToGenerate.length} 页全部成功`);
     }
+    try { const m = await archiveTouchedLessons(api, selectedNotebookId, pagesToGenerate, succeededCount); if (m) setAssistantStatus(m); } catch (_) { /* ignore */ }   // 2026-09-09 配图后按节重新归档
   };
 
   // 2026-08-22 老师「第9节配图生成到 P1 就停了」：时间线与"批量进行中被 Ctrl+R 刷新/关窗"吻合（渲染层循环一刷新就静默死掉，
@@ -4685,8 +4686,7 @@ export default function V2App() {
       onImport={importResources} onOpenResource={openResourceItem} onDeleteResource={deleteResource}
       isWeb={Boolean(window.__YUKE_WEB__)} onDownloadZip={downloadCourseZip}
       onOpenWorkspace={() => api.openNotebookWorkspaceRoot(selectedNotebookId)} onWorkbench={() => setShowWorkbench(true)}
-      stageDurations={workflowState?.stageDurations}
-      stageTitles={STAGE_TITLE_MAP} dt={dt} onClose={toggleExpertMode}
+      stageDurations={workflowState?.stageDurations} stageTitles={STAGE_TITLE_MAP} dt={dt} onClose={toggleExpertMode}
     />
   );
   const stageNodes = (

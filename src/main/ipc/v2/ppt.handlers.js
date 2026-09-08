@@ -308,6 +308,30 @@ function register(ipcMain, getDeps) {
     return seeded;
   }
 
+  // 2026-09-09 老师「zip 里 2–6 节课件没配图」：课件成品在「确认」那一刻归档，批量时确认在配图之前 → 课程库里是无图版。
+  //   配图批量跑完调这里，把涉及的节按最新（含图）内容重新归档；失败不阻断。
+  ipcMain.handle('v2:archivePptLessons', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      const lessons = [...new Set((Array.isArray(payload.lessons) ? payload.lessons : []).map(Number).filter(Boolean))];
+      if (!notebookId || !lessons.length) return { success: false, error: '缺 notebookId / lessons' };
+      const kgSvc = require('../../services/knowledge-graph.service');
+      const { archiveConfirmedArtifact } = require('../../services/auto-archive.service');
+      const arts = await db.listArtifacts({ notebookId, type: 'ppt_outline', stage: 'ppt' }) || [];
+      const byLesson = kgSvc.latestByLesson(arts.filter((a) => a && a.status !== 'deleted'), 'ppt_outline');
+      const done = []; const skipped = []; const failed = [];
+      for (const ln of lessons) {
+        const a = byLesson.get(ln);
+        if (!a) { skipped.push(ln); continue; }
+        const r = await archiveConfirmedArtifact({ db, notebookId, stage: 'ppt', artifactId: a.id });
+        if (r && r.ok) done.push(ln); else failed.push({ lessonNumber: ln, error: (r && r.error) || '归档失败' });
+      }
+      return { success: true, data: { done, skipped, failed } };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
   // 2026-09-08 本课视觉世界：老师面板读 / 存 / AI 抽取
   ipcMain.handle('v2:saveVisualWorld', async (event, payload = {}) => {
     const { db } = getDeps();

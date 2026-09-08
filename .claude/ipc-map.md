@@ -1,7 +1,7 @@
 # IPC Handler 文件地图（自动生成，勿手改）
 
 > 生成：2026-09-08 · 由 `scripts/gen-knowledge-maps.js` 扫描 `src/main/ipc/` 产出。
-> 共 **28 个 handler 文件 · 246 个 channel**。改了 handler 后重跑生成脚本；`npm run verify:docs` 会比对漂移。
+> 共 **28 个 handler 文件 · 247 个 channel**。改了 handler 后重跑生成脚本；`npm run verify:docs` 会比对漂移。
 
 ## 规则（不变）
 
@@ -23,7 +23,7 @@
 | `system.handlers.js` | 15 | 系统级 handlers |
 | `workbench.handlers.js` | 6 | workbench.handlers.js — 教师日志（2026-05-16 v4.2.0 重写） |
 
-## v2 handlers（19 文件 · 165 channel）
+## v2 handlers（19 文件 · 166 channel）
 
 | 文件 | channel 数 | 用途 |
 |---|---|---|
@@ -37,7 +37,7 @@
 | `v2/lesson.handlers.js` | 13 | v2 课堂讲稿（多节课）handlers — v4.3.0 重构版 |
 | `v2/material.handlers.js` | 20 | v2 课程资料 handlers（Phase-10 · 第 0 阶段） |
 | `v2/micro-video.handlers.js` | 7 | v2 微课视频整套方案 handlers（Phase-9 阶段 C-3） |
-| `v2/ppt.handlers.js` | 23 | v2 PPT 阶段 handlers |
+| `v2/ppt.handlers.js` | 24 | v2 PPT 阶段 handlers |
 | `v2/quiz.handlers.js` | 7 | v2 在线测验 stage handlers — v4.3.3 |
 | `v2/reference.handlers.js` | 1 | reference.handlers.js — 「外部参考素材」AI 解读 IPC（2026-06 老师反馈：加人在环确认环节） |
 | `v2/report.handlers.js` | 14 | v2 教学实施报告 handlers（Phase-9 阶段 C-4 · v4.3.3 Codex Round 14 P1.1 升级 8 阶段对齐） |
@@ -67,7 +67,7 @@
 - **v2/lesson.handlers.js**：`v2:lessonRepairMetaFromTitle` · `v2:lessonList` · `v2:lessonDelete` · `v2:getLectureBootstrap` · `v2:lessonGet` · `v2:lessonChatPatch` · `v2:lessonGenerateDraft` · `v2:lessonGenerateFormal` · `v2:lessonSave` · `v2:lessonConfirm` · `v2:lectureAutoFix` · `v2:forceUnlockNextStage` · `v2:lessonExportWord`
 - **v2/material.handlers.js**：`v2:saveCourseMaterials` · `v2:previewCourseInfoFromFiles` · `v2:setSourceMode` · `v2:buildMaterialIndex` · `v2:extractCourseContext` · `v2:saveCourseContext` · `v2:confirmCourseContext` · `v2:getCourseContext` · `v2:auditTextbookCoverage` · `v2:openSearchForGap` · `v2:extractWebText` · `v2:adoptWebMaterial` · `v2:searchGapCandidates` · `v2:auditMaterialLibrary` · `v2:listSchoolPresets` · `v2:saveSchoolPreset` · `v2:deleteSchoolPreset` · `v2:applySchoolPreset` · `v2:buildCourseSkeleton` · `v2:confirmCourseSkeleton`
 - **v2/micro-video.handlers.js**：`v2:generateMicroVideo` · `v2:microVideoChatPatch` · `v2:videoAutoFix` · `v2:saveMicroVideo` · `v2:confirmMicroVideo` · `v2:getMicroVideoData` · `v2:exportMicroVideoWord`
-- **v2/ppt.handlers.js**：`v2:cancelGeneration` · `v2:getPptStageData` · `v2:savePptStage` · `v2:confirmPptStage` · `v2:assessPptPagesQuality` · `v2:generatePptPageCandidates` · `v2:suggestPptDesignTokens` · `v2:listConfirmedDesigns` · `v2:listConfirmedLessons` · `v2:pptPageImageStatus` · `v2:savePptReferences` · `v2:saveVisualWorld` · `v2:buildVisualWorld` · `v2:pptStoryboardPrompts` · `v2:generatePptPlan` · `v2:pptCoverageFix` · `v2:regeneratePptPage` · `v2:regenerateDynamicExercise` · `v2:exportExerciseHtml` · `v2:openExercisePresentation` · `v2:readFileAsBase64` · `v2:saveCompositeSlide` · `v2:rebuildExerciseHtml`
+- **v2/ppt.handlers.js**：`v2:cancelGeneration` · `v2:getPptStageData` · `v2:savePptStage` · `v2:confirmPptStage` · `v2:assessPptPagesQuality` · `v2:generatePptPageCandidates` · `v2:suggestPptDesignTokens` · `v2:listConfirmedDesigns` · `v2:listConfirmedLessons` · `v2:pptPageImageStatus` · `v2:savePptReferences` · `v2:archivePptLessons` · `v2:saveVisualWorld` · `v2:buildVisualWorld` · `v2:pptStoryboardPrompts` · `v2:generatePptPlan` · `v2:pptCoverageFix` · `v2:regeneratePptPage` · `v2:regenerateDynamicExercise` · `v2:exportExerciseHtml` · `v2:openExercisePresentation` · `v2:readFileAsBase64` · `v2:saveCompositeSlide` · `v2:rebuildExerciseHtml`
 - **v2/quiz.handlers.js**：`v2:quizGenerate` · `v2:quizAutoFix` · `v2:quizSave` · `v2:quizConfirm` · `v2:quizList` · `v2:quizGet` · `v2:quizExportClassroomHtml`
 - **v2/reference.handlers.js**：`v2:analyzeReference`
 - **v2/report.handlers.js**：`v2:generateReport` · `v2:reportChatPatch` · `v2:saveReport` · `v2:confirmReport` · `v2:getReportData` · `v2:reportApplyEdits` · `v2:reportPreviewHtml` · `v2:reportExportWord` · `v2:reportExportMarkdown` · `v2:reportExportHtml` · `v2:reportExportPdf` · `v2:saveImplementationData` · `v2:reportAttachEvidence` · `v2:reportRemoveEvidence`

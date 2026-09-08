@@ -36,3 +36,16 @@ export async function pptBatchStepWeb(api, { notebookId, lessonNumber, courseNam
   });
   return unwrap(r, '生成失败');
 }
+
+/**
+ * 2026-09-09 老师「zip 里 2–6 节课件没配图」：课件成品在「确认」那一刻归档，批量时确认在配图之前 → 课程库里是无图版。
+ * 配图批量跑完调这里，把涉及的节按最新（含图）内容重新归档。返回给状态栏的提示（无事返回 ''）。
+ */
+export async function archiveTouchedLessons(api, notebookId, pages, succeededCount) {
+  const touched = [...new Set((Array.isArray(pages) ? pages : []).map((p) => Number(p && p._lessonNumber)).filter(Boolean))];
+  if (!touched.length || !(succeededCount > 0) || !api || typeof api.archivePptLessonsV2 !== 'function' || !notebookId) return '';
+  const ar = await api.archivePptLessonsV2({ notebookId, lessons: touched });
+  if (ar && ar.success && Array.isArray(ar.data.failed) && ar.data.failed.length) return `配图完成，但第 ${ar.data.failed.map((f) => f.lessonNumber).join('、')} 节课件重新归档失败——可在③批量复核点「全部导出」`;
+  if (ar && ar.success === false) return `配图完成，但课件重新归档失败：${ar.error || '未知'}——可在③批量复核点「全部导出」`;
+  return '';
+}

@@ -77,6 +77,19 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const va = read('src/renderer/src/v2/V2App.jsx');
   ok(/sourceModeCtl=\{\{ mode: workflowState\?\.sourceMode \|\| 'balanced', set: \(m\) => api\.setSourceModeV2\(/.test(va) && va.split('\n').length <= 5650, `④ V2App 接线（${va.split('\n').length} 行 ≤ 5650）`);
 
+  // ⑥ 配图后重新归档（2026-09-09）
+  {
+    const ph6 = read('src/main/ipc/v2/ppt.handlers.js');
+    ok(/ipcMain\.handle\('v2:archivePptLessons'/.test(ph6) && /archiveConfirmedArtifact\(\{ db, notebookId, stage: 'ppt', artifactId: a\.id \}\)/.test(ph6) && /archivePptLessonsV2/.test(read('src/preload/index.js')), '⑥ v2:archivePptLessons：按节取最新课件产物重新归档；preload 暴露');
+    ok(/archiveTouchedLessons\(api, selectedNotebookId, pagesToGenerate, succeededCount\)/.test(read('src/renderer/src/v2/V2App.jsx')) && /api\.archivePptLessonsV2\(\{ notebookId, lessons: touched \}\)/.test(read('src/renderer/src/v2/workbench/batch-step.js')), '⑥ 批量配图跑完自动重新归档涉及的节（课程库文件始终带图）');
+    HANDLERS.clear();
+    require(path.join(ROOT, 'src/main/ipc/v2/ppt.handlers.js')).register({ handle: (ch, fn) => HANDLERS.set(ch, fn) }, () => ({ db: { listArtifacts: async () => [] }, v2Runtime: {}, normalizePptStagePayload: (x) => x }));
+    const r6 = await HANDLERS.get('v2:archivePptLessons')({}, { notebookId: 9, lessons: [2, 3] });
+    ok(r6.success && r6.data.skipped.join(',') === '2,3' && r6.data.done.length === 0, '⑥ 没有课件产物的节记 skipped，不报错');
+    const r7 = await HANDLERS.get('v2:archivePptLessons')({}, { notebookId: 9 });
+    ok(r7.success === false, '⑥ 缺 lessons 拒绝');
+  }
+
   // ⑤ 形式源剥离
   const pp = read('src/main/script/ppt-pipeline-v2.js');
   ok(/const isForm = \(r\.purpose \|\| 'content'\) === 'style' \|\| r\.purpose === 'imageStyle';/.test(pp) && /（未解读：仅作版式 \/ 详略参考，不提供任何文字内容）/.test(pp) && /: String\(r\.content \|\| ''\)\.slice\(0, 1500\);/.test(pp), '⑤ 风格 / 配图风格参考未解读时给版式建议或占位，正文只给内容素材参考');
