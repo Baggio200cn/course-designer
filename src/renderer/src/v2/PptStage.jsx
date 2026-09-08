@@ -734,7 +734,7 @@ export default function PptStage({
     setExerciseRetryMsg('AI 出题中（最多 3 次重试）…');
     try {
       const res = await api.regenerateDynamicExerciseV2({
-        notebookId: pptState.notebookId,
+        notebookId: selectedNotebookId || pptState.notebookId,
         pages: pages,
         courseName: pptState.lessonContext?.topic || '课程',
         totalHours: pptState.lessonContext?.totalHours || 1,
@@ -889,7 +889,7 @@ export default function PptStage({
       //   点缀色/构图）提炼成文字指令——图锚定质感、文字锚定配色构图，跟随度双保险。
       //   异步补写，解读失败不影响图参考本身。
       if (typeof api.analyzeReferenceV2 === 'function') {
-        api.analyzeReferenceV2({ notebookId: pptState.notebookId, purpose: 'imageStyle', imageBase64, imageFormat: fmt, courseName: '' })
+        api.analyzeReferenceV2({ notebookId: selectedNotebookId || pptState.notebookId, purpose: 'imageStyle', imageBase64, imageFormat: fmt, courseName: '' })
           .then((ar) => {
             const directive = ar?.success ? String(ar.data?.structured?.directive || '') : '';
             if (directive) updateCurrentPage({ referenceImageDirective: directive });
@@ -1222,7 +1222,7 @@ export default function PptStage({
               try {
                 if (typeof api.savePptStageV2 !== 'function') return;
                 const res = await api.savePptStageV2({
-                  notebookId: pptState.notebookId,
+                  notebookId: selectedNotebookId || pptState.notebookId,
                   pptOutline: { pages: [] },
                   // 2026-08-14 修「清空后节次身份丢失」：老师清空第10节重做后，outline 标题
                   //   丢节次段、lessonContext 变 undefined——变成不知道自己是第几节的孤儿，
@@ -2292,7 +2292,7 @@ export default function PptStage({
       apply({ status: 'analyzing', _err: '' });
       try {
         const res = await api.analyzeReferenceV2({
-          notebookId: pptState.notebookId,   // 2026-09-08 老师「解读时长很长」：带课程号 → 这张单进任务台，看得到用时
+          notebookId: selectedNotebookId || pptState.notebookId,   // 2026-09-08 老师「解读时长很长」：带课程号 → 这张单进任务台，看得到用时
           purpose: refObj.purpose,
           content: refObj.content,
           imageBase64: refObj.imageBase64,
