@@ -78,7 +78,9 @@ export default function GoalPicker({ api, notebookId, courseName = '', onClose, 
             <h3>{job ? 'AI 正在铺路' : '资料备好了。这次要做什么？'}</h3>
             <p>{job ? `目标：${plan?.targetTitle || GOALS.find((g) => g.key === goal)?.title || ''}` : '不用从头到尾走一遍。选一个目标，前面必需的环节由 AI 自动铺路，你直接从目标环节开始。'}</p>
           </div>
-          {!running ? <button type="button" className="v2-btn v2-btn-xs" onClick={onClose}>关闭</button> : null}
+          {/* 2026-09-08 老师「提示可以关掉，在哪里关」：批 3 起铺路是账本里的单，关窗不影响它跑，重开会自动接上（autoPathStatus）——
+              「关闭」不再因 running 而藏起 */}
+          <button type="button" className="v2-btn v2-btn-xs" data-testid="v48-goal-close" onClick={onClose}>{running ? '关闭（后台继续）' : '关闭'}</button>
         </div>
 
         {!job ? (
