@@ -166,15 +166,23 @@ export default function BatchReviewPanel({
       if (!r?.success) { window.alert(`导出失败：${r?.error || '未知'}`); return; }
       const { dir, done, total } = r.data;
       const failed = total - done;
+      // 2026-09-09 老师「导出到哪里了，如何下载」：Web 端服务器路径对老师没意义，直接指路下载入口
+      const isWebShell = typeof window !== 'undefined' && Boolean(window.__YUKE_WEB__);
       window.alert(
-        `已导出 ${done}/${total} 份到：
+        (isWebShell
+          ? `已导出 ${done}/${total} 份到课程库「${String(dir).split(/[\/]/).pop() || stage}」。
+
+下载：右上角「课程信息」→「📦 只下载课件 zip」（其他环节用「下载整个课程库 zip」）。
+
+`
+          : `已导出 ${done}/${total} 份到：
 ${dir}
 
-` +
+`) +
         (failed ? `⚠ ${failed} 份失败，详见控制台。
 
 ` : '') +
-        '文件名带课次序号，在文件管理器里按名称排序即按课次顺序。'
+        '文件名带课次序号，按名称排序即按课次顺序。'
       );
       if (typeof api?.openCourseFolderV2 === 'function') {
         await api.openCourseFolderV2({ notebookId, stage });
