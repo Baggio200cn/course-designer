@@ -594,4 +594,4 @@ v4.8.0 更新改做到新稿——导航加 09、首屏标签带版本、STEP 9�
 - **「让 AI 改」在无改稿通道的环节灰着占一行**：LessonWorkbench 没有 onChat 就不渲染该栏；CSS 三行 grid-row 写死，结果区始终占 1fr。ui-shell 断言改为备课资料页无对话框（讲稿页有，seeded 门禁保留）。
 - **备课空间「打开」都打不开**：Web 端 openLibraryFile/openCourseFolder 是桌面 shell 调用，服务器上空操作。改：Web 端按钮变「下载」走 `/files?p=…&dl=1`（server 校验路径在本租户根内），📂 藏起。
 - **门禁教训**：`npm run verify:gate | grep | tail` 的退出码是 tail 的——今天一次 canvas 1 挂被 EXIT=0 掩盖后才发现（verify-matrix.md 漂移，铁律 5 生成器已重跑）。以后 gate 输出重定向到文件再 `echo EXIT=$?`。
-- **待查**：老师「刷新重新进入，显示教学设计没有生成，其实已经生成」——铺路把 4 份设计确认并归档了 docx，但铺路计划仍 0/6、设计环节看不到。代码路径（confirm→updateArtifact 合并→listArtifacts 按 notebook_id）读不出问题，等老师贴 artifacts 表查询结果再定。
+- **已查清**：老师贴的 artifacts 表：6 份 design_doc 全在、confirmed=true、节次 1–6、无删除；第 5、6 节 id 比 1–4 晚约 25 分钟 = 第二次铺路正确跳过 1–4 只补了 5–6。「0/6」是铺路弹窗的计数只数**本次跑出来的**步骤且不含跳过，开跑瞬间必是 0；设计环节空白是页面状态陈旧（上一条已修）。改：`okN = max(plan.have, 本次 ok 步数含跳过)`，ui-shell 35/35。数据一字未丢。

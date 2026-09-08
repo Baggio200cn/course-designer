@@ -154,7 +154,9 @@ export default function GoalPicker({ api, notebookId, courseName = '', onClose, 
                       const stepsOf = (job.steps || []).filter((x) => x.stage === s.stage);
                       const doneAll = s.status === 'done' || (stepsOf.length > 0 && stepsOf.every((x) => x.ok) && (job.current || '').indexOf(s.title) < 0);
                       const active = running && (job.current || '').indexOf(s.title) >= 0;
-                      const okN = stepsOf.filter((x) => x.ok && !x.skipped).length;
+                      // 2026-09-08 老师「显示教学设计 0/6，其实已经生成了 4 节」：只数本次跑出来的，开跑瞬间是 0。
+                      //   已有的节（plan.have）和本次跳过的（已确认）都算进去：4 → 6，不再让老师以为丢了。
+                      const okN = Math.max(Number(s.have) || 0, stepsOf.filter((x) => x.ok).length);
                       return (
                         <React.Fragment key={s.stage}>
                           {i ? <span className="arrow">→</span> : null}

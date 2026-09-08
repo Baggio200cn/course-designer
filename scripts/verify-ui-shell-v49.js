@@ -135,6 +135,7 @@ async function main() {
     await page.waitForSelector('[data-testid="v48-goal"]', { timeout: 10000 });
     ok(await page.locator('.v48-goal-card').count() === 5, '目标直达弹窗 5 个目标');
     const gp = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/shell/GoalPicker.jsx'), 'utf8');
+    ok(/const okN = Math\.max\(Number\(s\.have\) \|\| 0, stepsOf\.filter\(\(x\) => x\.ok\)\.length\)/.test(gp), '铺路计数把已有的节算进去（开跑瞬间不再显示 0/N）');
     ok(gp.includes('data-testid="v48-goal-close"') && !gp.includes('{!running ? <button') && gp.includes("running ? '关闭（后台继续）'"), '铺路进行中弹窗也有「关闭（后台继续）」（脚注说能关就得真能关）');
     await page.waitForFunction(() => /教学进度表/.test(document.querySelector('[data-testid="v48-goal-path"]')?.textContent || ''), null, { timeout: 15000 });
     ok(await page.locator('[data-testid="v48-goal-blockers"]').count() === 1 && /每次课学时/.test(await page.textContent('[data-testid="v48-goal-blockers"]')), '新课没填学时 → 阻塞提示"缺每次课学时"');
