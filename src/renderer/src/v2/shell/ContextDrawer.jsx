@@ -33,6 +33,7 @@ export default function ContextDrawer({
   stageTitles = {},
   dt = (v) => String(v || ''),
   sourceModeCtl = null,   // 2026-09-08 来源契约三档：{ mode, set(mode) }
+  onClose = null,         // 2026-09-08 老师「不能关闭」：新壳里抽屉盖住了顶栏的开关按钮，抽屉自己要有关闭
 }) {
   const chips = [];
   if (notebook?.courseCode) chips.push(['📋', notebook.courseCode]);
@@ -45,6 +46,7 @@ export default function ContextDrawer({
   return (
     <aside className={`v48-drawer${open ? ' open' : ''}`} data-testid="v48-drawer" aria-hidden={!open}>
       <div className="v48-drawer-inner">
+        {onClose ? <button type="button" className="v2-btn v2-btn-xs" onClick={onClose} data-testid="v48-drawer-close" title="收起右栏" style={{ position: 'sticky', top: 0, float: 'right', zIndex: 1 }}>✕ 收起</button> : null}
         <section className="v48-dsec">
           <h4>课程信息 <button type="button" className="v48-link" onClick={onEditCtx} title="编辑软件工具、目标岗位、封面等">编辑上下文</button></h4>
           <div className="v48-chips">

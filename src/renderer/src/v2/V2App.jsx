@@ -4686,7 +4686,7 @@ export default function V2App() {
       isWeb={Boolean(window.__YUKE_WEB__)} onDownloadZip={downloadCourseZip}
       onOpenWorkspace={() => api.openNotebookWorkspaceRoot(selectedNotebookId)} onWorkbench={() => setShowWorkbench(true)}
       stageDurations={workflowState?.stageDurations}
-      stageTitles={STAGE_TITLE_MAP} dt={dt}
+      stageTitles={STAGE_TITLE_MAP} dt={dt} onClose={toggleExpertMode}
     />
   );
   const stageNodes = (
