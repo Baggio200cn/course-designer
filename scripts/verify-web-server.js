@@ -119,6 +119,22 @@ async function main() {
     const savedRefs = (wfs.json && wfs.json.__result && wfs.json.__result.data && wfs.json.__result.data.pptExternalReferences) || [];
     ok(spr.json && spr.json.__result && spr.json.__result.success && savedRefs.length === 2 && savedRefs[0].confirmed === true && !('imageBase64' in savedRefs[1]) && savedRefs[1].imageFilePath === '/tmp/b.png', `课件参考单独落库：2 条回读、confirmed 保留、imageBase64 不入库（回读 ${savedRefs.length} 条）`);
     const sprBad = await ipc('v2:savePptReferences', [{ notebookId: nbId, externalReferences: 'x' }], ca);
+    // 2026-09-08 老师「刷新后延迟严重」：课程本体揣着素材全文（1.1 MB）随 4 个读接口原样出站 → 出口带宽拖垮全部请求。
+    //   断言：存 26 万字素材后，getById / getAll / 三个 stage data 都不带 text，体积 < 60KB；备课资料页专用通道仍能拿到全文。
+    {
+      const big = '光电传感器响应时间约两毫秒，机器视觉由镜头光源相机算法协同。'.repeat(9000);
+      const crS = await ipc('notebook:create', [{ name: '门禁·瘦身专用课', totalHours: 4, hoursPerSession: 2 }], ca);
+      const nbSlim = crS.json && crS.json.__result && crS.json.__result.data && crS.json.__result.data.id;   // 单独一门课：素材索引单的用量不污染下面的用量汇总断言
+      const sv = await ipc('v2:saveCourseMaterials', [{ notebookId: nbSlim, materials: [{ id: 'm1', name: '大纲.md', kind: '专业教学进程表', text: big.slice(0, 4554) }, { id: 'm2', name: '教材.md', kind: '其他', text: big }] }], ca);
+      const sizes = {};
+      for (const [k, ch, args] of [['getById', 'notebook:getById', [nbSlim]], ['getAll', 'notebook:getAll', []], ['lecture', 'v2:getLectureStageData', [nbSlim]], ['ppt', 'v2:getPptStageData', [nbSlim]], ['video', 'v2:getVideoStageData', [nbSlim]]]) { const r = await ipc(ch, args, ca); sizes[k] = r.buf.length; }
+      const gb = await ipc('notebook:getById', [nbSlim], ca);
+      const cm = gb.json && gb.json.__result && gb.json.__result.data && gb.json.__result.data.courseMaterials;
+      ok(sv.json && sv.json.__result && sv.json.__result.success && Object.values(sizes).every((b) => b < 60 * 1024) && Array.isArray(cm) && cm.length === 2 && !('text' in cm[1]) && cm[1].chars === big.length && cm[1].textOmitted === true, `课程对象瘦身：存 ${big.length} 字素材后 5 个读接口都 < 60KB（${Object.entries(sizes).map(([k, b]) => k + '=' + Math.round(b / 1024) + 'KB').join(' ')}），courseMaterials 只留 chars`);
+      const cc = await ipc('v2:getCourseContext', [{ notebookId: nbSlim }], ca);
+      const mats = cc.json && cc.json.__result && cc.json.__result.data && cc.json.__result.data.materials;
+      ok(Array.isArray(mats) && mats.length === 2 && String(mats[1].text || '').length === big.length, '备课资料页专用通道 v2:getCourseContext 仍返回全文（编辑用）');
+    }
     ok(sprBad.json && sprBad.json.__result && sprBad.json.__result.success === false, '课件参考落库：非数组拒绝');
 
     const ws = await ipc('v2:getWorkspaceRoot', [], ca);

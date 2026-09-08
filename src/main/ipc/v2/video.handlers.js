@@ -30,7 +30,7 @@ function register(ipcMain, getDeps) {
 
   ipcMain.handle('v2:getVideoStageData', async (event, notebookId) => {
     const { v2Runtime } = getDeps();
-    return v2Runtime.getVideoStageData(notebookId);
+    return require('../../services/notebook-slim.service').slimResult(await v2Runtime.getVideoStageData(notebookId));   // 2026-09-08 瘦身：素材全文不随 stage data 出去
   });
 
   ipcMain.handle('v2:saveVideoStage', async (event, payload = {}) => {

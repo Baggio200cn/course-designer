@@ -15,6 +15,7 @@
  */
 
 const { generateResearchSuggestions } = require('../services/research.service');
+const { slimNotebook, slimResult } = require('../services/notebook-slim.service');   // 2026-09-08 素材全文不出主进程
 const { resolveProviderConfig, createAiClientByConfig } = require('../api/provider-config');
 
 // D8b 诊断日志（2026-07-14）：首页空列表这类"现场消失型"故障，事后全靠它定位。
@@ -86,7 +87,7 @@ function register(ipcMain, getDeps) {
         } catch (e) {
           logBootDiagnostic(`stageProgress 计算失败 nb=${hydrated.id}: ${e.message}`);
         }
-        notebooks.push({ ...hydrated, stageProgress });
+        notebooks.push(slimNotebook({ ...hydrated, stageProgress }));
       }
       return { success: true, data: notebooks };
     } catch (error) {
@@ -101,7 +102,7 @@ function register(ipcMain, getDeps) {
     try {
       if (!db) throw new Error('Database not initialized');
       const notebook = await ensureNotebookWorkspaceState(await db.getNotebookById(id));
-      return { success: true, data: notebook };
+      return slimResult({ success: true, data: notebook }, { dataIsNotebook: true });   // 2026-09-08 瘦身：素材全文走 v2:getCourseContext
     } catch (error) {
       return { success: false, error: error.message };
     }

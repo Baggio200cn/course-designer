@@ -678,3 +678,9 @@ v4.8.0 更新改做到新稿——导航加 09、首屏标签带版本、STEP 9�
 - **预计剩余 / 跑完通知 / 课件并发 2**：面板用本次已完成节耗时中位数 × 剩余 ÷ 并发，首节前不猜；跑完系统通知 + 提示音 + 标签页标题；课件批量并发 2（每节内部已 4 路，先出第一节）。
 - 门禁：verify-batch-ux 18/18 新进 gate（24 步）；verify-source-contract 28/28。
 - **2026-09-08 15:55 上线（Baggio 执行）**：`deploy.sh` 上线 `cf82066`（healthz commit 对上，handlers 245，db:pg）；重跑 `setup-worker-service.sh` 后单元 Environment 含 `YUKE_WORKER_CONCURRENCY=4` + `YUKE_AI_MAX_INFLIGHT=8`，Worker 日志出现「全局闸门 MAX_INFLIGHT=8（env）」。注意：`deploy.sh` 全部输出写 `/opt/yuke/data/deploy.log`，屏幕无回显是正常的；给老师的服务器命令必须先 `ssh root@…` 登录，本机 PowerShell 5.1 不认 `&&`。
+
+## 2026-09-08 「刷新后延迟严重 / 空态长等」根因与修法（老师上线 cf82066 后反馈）
+- **现象**：页面加载课程上下文的十几个请求齐刷刷 4.2 s 完成，workflow:getState 10 s；「我的课程」列表页先画「还没有课程」空态再出数据；老师以为是 bug。机器负载 0.37、无交换、服务端零报错。
+- **根因**：课程本体（notebooks.doc）揣着备课空间素材全文，这门课 1.14 MB；`notebook:getById`、讲稿 / 课件 / 微课三个 stage data 各把课程本体原样吐回浏览器（本地复现每个 746 KB），列表页每门课都吐——一次刷新 4–5 MB 出站，ECS 出口带宽一卡，所有小请求在同一条连接上排队到 4 s。本地 pglite 复现 11 个请求并发总耗时仅 101 ms，证明不是 SQL / CPU，是**出站体积**。
+- **修法**：`notebook-slim.service.js` 把 `courseMaterials[].text` 剥掉只留 `chars`，接进 getAll / getById / 三个 stage data；渲染层没有任何地方读 text（备课资料页走 `v2:getCourseContext` 单独拿全文，仍保留）。复现后 5 个接口 1–3 KB。verify-web-server 加体积断言（< 60KB）与全文通道断言。
+- **未做**：课程本体仍存全文（写路径不动）；列表页 / 上下文加载期间缺「加载中」提示，空态与加载态没区分——另立项。
