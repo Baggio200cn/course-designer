@@ -466,7 +466,7 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
   let materialBlock = '';
   try {
     const retrieval = require('./textbook-retrieval.service');
-    const hit = retrieval.retrieveForLesson(courseMaterials, {
+    const hit = await retrieval.retrieveForLessonAsync(courseMaterials, {
       topic: lessonMeta.topic || '',
       keyPoints: [],
       difficulties: [],

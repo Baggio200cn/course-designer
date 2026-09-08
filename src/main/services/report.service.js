@@ -492,7 +492,7 @@ async function generate({
   let _materialBlock = '';
   try {
     const _retrieval = require('./textbook-retrieval.service');
-    const _hit = _retrieval.retrieveForLesson(courseMaterials, {
+    const _hit = await _retrieval.retrieveForLessonAsync(courseMaterials, {
       topic: String(courseName || ''), keyPoints: [], difficulties: [], phaseName: '',
     }, { maxChars: 1500, purposes: ['outcome', 'example'] });
     if (_hit.ok && _hit.passages.length) {

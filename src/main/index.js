@@ -1575,6 +1575,7 @@ if (gotSingleInstanceLock) app.whenReady().then(() => {
     }
   });
   db = new DatabaseManager();
+  try { require('./services/textbook-retrieval.service').configure({ getDb: () => db }); } catch (e) { console.warn('[textbook-retrieval] configure 失败：' + e.message); }   // 2026-09-08 向量检索要用账本
 
   // v4.3.3 Codex Round 10 P0：migration 必须在 db 实例化后跑（曾经写在前面 → "db 不可用" 全跳过）
   try {

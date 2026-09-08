@@ -18,6 +18,7 @@
     "notebook:generateResearch": "create",
     "v2:adoptWebMaterial": "extract",
     "v2:analyzeReference": "extract",
+    "v2:buildMaterialIndex": "media",
     "v2:courseFactsDraft": "extract",
     "v2:extractCourseContext": "extract",
     "v2:extractWebText": "extract",

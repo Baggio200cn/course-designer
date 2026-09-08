@@ -289,7 +289,7 @@ async function generate({ aiClient, courseName, videoTopic = '', pptOutline = nu
   let _materialBlock = '';
   try {
     const _retrieval = require('./textbook-retrieval.service');
-    const _hit = _retrieval.retrieveForLesson(courseMaterials, {
+    const _hit = await _retrieval.retrieveForLessonAsync(courseMaterials, {
       topic: String(videoTopic || ''),
       keyPoints: [], difficulties: [], phaseName: '',
     }, { maxChars: 1800, purposes: ["example","content"] });

@@ -1687,6 +1687,32 @@ class DatabaseManagerPg {
     return r.rows.length ? r.rows[0].value : null;
   }
 
+  // 2026-09-08 素材段落向量（material-index.service）：按哈希取 / 写，IN 列表分批（不依赖数组参数绑定）
+  async listPassageVectors(hashes) {
+    await this._ready();
+    const hs = [...new Set((Array.isArray(hashes) ? hashes : []).map((h) => String(h || '')).filter(Boolean))];
+    const out = [];
+    for (let i = 0; i < hs.length; i += 500) {
+      const chunk = hs.slice(i, i + 500);
+      const ph = chunk.map((_, j) => `$${j + 2}`).join(', ');
+      const r = await client.query(`SELECT hash, dims, vec FROM passage_vectors WHERE tenant = $1 AND hash IN (${ph})`, [this.tenant, ...chunk]);
+      for (const x of r.rows) out.push({ hash: x.hash, dims: Number(x.dims), vec: Array.isArray(x.vec) ? x.vec : JSON.parse(String(x.vec)) });
+    }
+    return out;
+  }
+
+  async upsertPassageVectors(rows) {
+    const list = (Array.isArray(rows) ? rows : []).filter((r) => r && r.hash && Array.isArray(r.vec) && r.vec.length);
+    if (!list.length) return 0;
+    await this._tx(async (q) => {
+      for (const r of list) {
+        await q('INSERT INTO passage_vectors (tenant, hash, dims, vec) VALUES ($1, $2, $3, $4::jsonb) ON CONFLICT (tenant, hash) DO UPDATE SET dims = EXCLUDED.dims, vec = EXCLUDED.vec',
+          [this.tenant, String(r.hash), Number(r.dims) || r.vec.length, JSON.stringify(r.vec)]);
+      }
+    });
+    return list.length;
+  }
+
   async setGlobalState(key, value) {
     await this._tx(async (q) => {
       await q('INSERT INTO global_state (tenant, key, value) VALUES ($1, $2, $3::jsonb) ON CONFLICT (tenant, key) DO UPDATE SET value = EXCLUDED.value',

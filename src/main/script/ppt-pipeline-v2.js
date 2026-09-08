@@ -375,7 +375,7 @@ async function generateOutline({
         .concat(Array.isArray(designContent?.keyPoints) ? designContent.keyPoints : [])
         .concat(Array.isArray(designContent?.difficulties) ? designContent.difficulties : [])
         .map((k) => String(k || '')).filter(Boolean);
-      const hit = tr.retrieveForLesson(courseMaterials, {
+      const hit = await tr.retrieveForLessonAsync(courseMaterials, {
         topic: String(lessonMeta?.topic || designContent?.lessonMeta?.topic || ''),
         keyPoints: kp,
         // Graph 直连（2026-08-10）：按课命名文件（第06课_xxx.md）整篇入围，叙事段/数字锚点不再被关键词打分挤掉
@@ -665,7 +665,7 @@ async function generateOnePageDetail({
     if (Array.isArray(courseMaterials) && courseMaterials.length
       && MATERIAL_PAGE_TYPES.includes(String(page.pageType || ''))) {
       const tr = require('../services/textbook-retrieval.service');
-      const hit = tr.retrieveForLesson(courseMaterials, {
+      const hit = await tr.retrieveForLessonAsync(courseMaterials, {
         topic: String(lessonTopic || ''),
         keyPoints: [String(page.title || ''), String(page.summary || '')].filter(Boolean),
         lessonNumber: Number(lessonNumber) || 0,   // Graph 直连：按课文件整篇入围

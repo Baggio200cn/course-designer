@@ -43,6 +43,7 @@ function register(ipcMain, getDeps) {
 
       const materials = Array.isArray(payload.materials) ? payload.materials : [];
       await db.updateNotebook(notebookId, { courseMaterials: materials });
+      await scheduleIndexBuild(notebookId, materials);   // 2026-09-08 素材一变就补向量索引（Worker 里跑，不阻断保存）
       // 2026-08-27 老师反馈「完成此阶段，课程资料显示还是空」：素材此前只进 DB，
       //   磁盘 00-课程资料 从无副本 → 课程库按磁盘实况显示永远是空。
       //   现每次保存把素材文本镜像成「素材-xx.md」；只增删本前缀的文件，
@@ -142,6 +143,38 @@ function register(ipcMain, getDeps) {
     }
   });
 
+
+  // ── 2026-09-08 素材段落向量索引（老师拍板「向量检索开工」）────────────────────
+  //   素材保存后投一张单（幂等键 = 课 + 素材指纹），Worker 里逐段嵌入落库；检索时缺的段当场补（≤40 段）。
+  const scheduleIndexBuild = async (notebookId, materials) => {
+    try {
+      const ja = global.__yukeJobs && global.__yukeJobs.enabled ? global.__yukeJobs : null;
+      if (!ja) return null;
+      const { materialsFingerprint } = require('../../services/material-index.service');
+      const { job } = await ja.enqueue({ channel: 'v2:buildMaterialIndex', payload: { notebookId }, idempotencyKey: 'mindex:' + notebookId + ':' + materialsFingerprint(materials), scope: { notebookId, lessonNumber: null } });
+      return job ? job.id : null;
+    } catch (e) { console.warn('[material-index] 投建索引单失败（不阻断保存）：' + e.message); return null; }
+  };
+  ipcMain.handle('v2:buildMaterialIndex', async (event, payload = {}) => {
+    const { db, ensureNotebookWorkspaceState } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      const nb = await pickNotebook(db, ensureNotebookWorkspaceState, notebookId);
+      if (!nb) return { success: false, error: 'Notebook not found' };
+      const { createEmbeddingClient } = require('../../api/ark-embedding-client');
+      const embed = await createEmbeddingClient(db);
+      if (!embed) return { success: true, data: { skipped: true, reason: '未启用向量检索（无 API Key 或 YUKE_VECTOR_RETRIEVAL=0）' } };
+      const mi = require('../../services/material-index.service');
+      const tr = require('../../services/textbook-retrieval.service');
+      const passages = mi.passagesOf(Array.isArray(nb.courseMaterials) ? nb.courseMaterials : [], tr.splitPassages);
+      const jb = event && event.__job;
+      const r = await mi.ensureIndex({ db, embed, passages, onProgress: (done, total) => { if (jb && typeof jb.setProgress === 'function') jb.setProgress({ step: done, total, text: `嵌入 ${done}/${total} 段` }).catch(() => {}); } });
+      console.log(`[material-index] 课 ${notebookId}：${r.total} 段，已有 ${r.existing}，新嵌 ${r.embedded}，失败 ${r.failed}`);
+      return { success: r.failed === 0 || r.embedded > 0, data: r, ...(r.failed ? { error: `${r.failed} 段嵌入失败` } : {}) };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
 
   ipcMain.handle('v2:extractCourseContext', async (event, payload = {}) => {
     const { db, ensureNotebookWorkspaceState } = getDeps();
@@ -404,6 +437,7 @@ function register(ipcMain, getDeps) {
         text,
       });
       await db.updateNotebook(notebookId, { courseMaterials: list });
+      await scheduleIndexBuild(notebookId, list);   // 2026-09-08 网址素材也进向量索引
       return { success: true, data: { count: list.length, chars: text.length, title: (res && res.title) || '' } };
     } catch (e) {
       console.error('[v2:adoptWebMaterial]', e);

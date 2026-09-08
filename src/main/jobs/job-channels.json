@@ -1,7 +1,7 @@
 {
   "generatedBy": "scripts/gen-job-channels.js",
   "note": "任务台通道：登记即回单号，由 Worker 领单执行。由脚本从 handler 正文扫出，勿手改；改标记规则请改脚本。",
-  "count": 45,
+  "count": 46,
   "channels": [
     "course:generateOutlines",
     "course:generateScenes",
@@ -13,6 +13,7 @@
     "notebook:generateResearch",
     "v2:adoptWebMaterial",
     "v2:analyzeReference",
+    "v2:buildMaterialIndex",
     "v2:courseFactsDraft",
     "v2:extractCourseContext",
     "v2:extractWebText",
@@ -117,6 +118,12 @@
       "markers": [
         "\\bcreateAiClient\\b",
         "\\baiClient\\b"
+      ]
+    },
+    "v2:buildMaterialIndex": {
+      "file": "src/main/ipc/v2/material.handlers.js",
+      "markers": [
+        "\\bcreateEmbeddingClient\\"
       ]
     },
     "v2:courseFactsDraft": {

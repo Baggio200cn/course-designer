@@ -463,7 +463,7 @@ async function generateLectureByPhase(params = {}) {
     const def = phaseDefs.find((p) => String((p && (p.phase || p.name)) || '').trim() === b.phase) || {};
 
     // 按**本环节**检索教材原文——不同环节要用的原文不一样
-    const hit = retrieval.retrieveForLesson(courseMaterials, {
+    const hit = await retrieval.retrieveForLessonAsync(courseMaterials, {
       topic: lm.topic || '',
       keyPoints,
       difficulties,

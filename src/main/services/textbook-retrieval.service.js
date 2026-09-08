@@ -25,6 +25,18 @@
  *   老师复核时能一眼查到"这段话教材原文在哪"。没有出处的展开 = 可疑。
  */
 
+// ── 2026-09-08 向量检索（老师拍板）：文件头「不用向量检索」的前提是"章节标题和课次标题高度重合"，
+//   实测并非总成立（老师反馈"教材零命中"常见）。现在是**混合**：关键词打分照旧 + 段落向量与查询的余弦按名次加分
+//   （top-12：第 1 名 +10 … 第 12 名 +1），纯语义命中的段也能入围。向量来自 doubao-embedding-vision，
+//   段落按 sha1 存 passage_vectors（material-index.service）。没有向量 / 接口出错 → 与从前逐字一致。
+const crypto = require('crypto');
+const VEC_TOP_K = 12;
+const VEC_MIN_COS = 0.3;
+const hashPassage = (t) => crypto.createHash('sha1').update(String(t || '').trim()).digest('hex');
+const _cfg = { getDb: null, getEmbedder: null };
+/** 由 index.js 在 db 就绪后注入：检索服务不自己造 db */
+function configure({ getDb = null, getEmbedder = null } = {}) { _cfg.getDb = getDb; _cfg.getEmbedder = getEmbedder; }
+
 /** 归一化：只留中文/字母/数字，用于关键词命中判断 */
 function norm(s) {
   return String(s || '').replace(/[^一-龥a-zA-Z0-9]/g, '').toLowerCase();
@@ -160,6 +172,13 @@ function retrieveForLessonRaw(materials, q = {}, opts = {}) {
   //   （`${source}#${index}` 集合），已被其他页用过的段落不再入围——同一素材段只喂
   //   第一个命中它的页，页面各有各的血肉，不再同质。
   const excludeKeys = opts.excludeKeys instanceof Set ? opts.excludeKeys : null;
+  // 向量分：{ 段落哈希 → 余弦 }，只取 ≥ VEC_MIN_COS 的前 VEC_TOP_K 名按名次加分
+  const vectorScores = opts.vectorScores instanceof Map ? opts.vectorScores : null;
+  let vecRank = null; let vectorHits = 0;
+  if (vectorScores) {
+    const top = [...vectorScores.entries()].filter(([, c]) => typeof c === 'number' && c >= VEC_MIN_COS).sort((a, b) => b[1] - a[1]).slice(0, VEC_TOP_K);
+    vecRank = new Map(top.map(([h], i) => [h, i]));
+  }
 
   const scored = [];
   let totalPassages = 0;   // v4.8 第③批（P1-4）回执用
@@ -177,6 +196,13 @@ function retrieveForLessonRaw(materials, q = {}, opts = {}) {
         const k = norm(term);
         if (k && n.includes(k)) { score += weight; hits.push(term); }
       }
+      if (vecRank) {
+        const h = hashPassage(text);
+        if (vecRank.has(h)) {
+          const boost = Math.round(10 * (1 - vecRank.get(h) / VEC_TOP_K));
+          if (boost > 0) { score += boost; hits.push('语义相近 ' + Number(vectorScores.get(h)).toFixed(2)); vectorHits += 1; }
+        }
+      }
       if (score > 0) {
         scored.push({
           source, index: index + 1, text, score, hits,
@@ -186,7 +212,7 @@ function retrieveForLessonRaw(materials, q = {}, opts = {}) {
     });
   }
   if (!scored.length) {
-    return { ok: false, chars: 0, passages: [], _stats: { files: list.length, totalPassages, candidates: 0 }, reason: '教材里没有与本节主题/重难点匹配的段落（可能是教材与本课不对应）' };
+    return { ok: false, chars: 0, passages: [], _stats: { files: list.length, totalPassages, candidates: 0, vectorHits }, reason: '教材里没有与本节主题/重难点匹配的段落（可能是教材与本课不对应）' };
   }
 
   // 高分优先；同分保持原文顺序（讲课要顺着教材的叙述走，不要打乱）
@@ -263,7 +289,7 @@ function retrieveForLessonRaw(materials, q = {}, opts = {}) {
   }
   // 选完再按原文顺序还原，读起来才是连贯的
   picked.sort((a, b) => (a.source === b.source ? a.index - b.index : a.source.localeCompare(b.source)));
-  return { ok: true, chars, passages: picked, reason: '', _stats: { files: list.length, totalPassages, candidates: scored.length } };
+  return { ok: true, chars, passages: picked, reason: '', _stats: { files: list.length, totalPassages, candidates: scored.length, vectorHits } };
 }
 
 /**
@@ -284,8 +310,36 @@ function retrieveForLesson(materials, q = {}, opts = {}) {
     candidates: st.candidates,
     dropped: Math.max(0, st.candidates - (r.passages || []).length),
     reason: r.ok ? '' : String(r.reason || ''),
+    mode: opts.vectorScores instanceof Map ? 'hybrid' : 'keyword',
+    vectorHits: Number(st.vectorHits) || 0,
   };
   return r;
+}
+
+/**
+ * 混合检索（2026-09-08）：先算候选段落的向量分，再走同一套关键词打分。
+ * 任何一步不可用（没配向量端点 / 接口出错 / JSON 账本）→ 退回关键词，返回形状不变，receipt.mode 说明走了哪条。
+ */
+async function retrieveForLessonAsync(materials, q = {}, opts = {}) {
+  let vectorScores = null; let vecStat = null;
+  try {
+    const db = typeof _cfg.getDb === 'function' ? _cfg.getDb() : null;
+    if (db && typeof db.listPassageVectors === 'function' && process.env.YUKE_VECTOR_RETRIEVAL !== '0') {
+      const embed = typeof _cfg.getEmbedder === 'function' ? await _cfg.getEmbedder(db) : await require('../api/ark-embedding-client').createEmbeddingClient(db);
+      if (embed) {
+        const mi = require('./material-index.service');
+        const lib = require('./material-library.service');
+        const list = lib.selectForPurpose(materials, opts.purposes || ['content'], { strict: !!opts.strict }).filter((m) => String(m.text || '').trim());
+        const passages = mi.passagesOf(list, splitPassages);
+        const queryText = [q.topic].concat(q.keyPoints || [], q.difficulties || [], [q.phaseName]).map((s) => String(s || '').trim()).filter(Boolean).join('；');
+        const r = await mi.vectorScores({ db, embed, passages, queryText });
+        vectorScores = r.scores; vecStat = r.stat;
+      }
+    }
+  } catch (e) { console.warn('[textbook-retrieval] 向量检索不可用，退回关键词：' + (e && e.message)); vectorScores = null; vecStat = null; }
+  const out = retrieveForLesson(materials, q, vectorScores ? { ...opts, vectorScores } : opts);
+  if (out.receipt && vecStat) out.receipt.vector = vecStat;
+  return out;
 }
 
 /** 渲染成给 AI 看的块。强制要求标注出处——没出处的展开就是可疑的拼凑。 */
@@ -473,6 +527,10 @@ function buildSearchUrls(query) {
 
 module.exports = {
   retrieveForLesson,
+  retrieveForLessonAsync,
+  configure,
+  splitPassages,
+  hashPassage,
   renderTextbookBlock,
   auditCoverage,
   buildSearchUrls,

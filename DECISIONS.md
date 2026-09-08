@@ -625,3 +625,12 @@ v4.8.0 更新改做到新稿——导航加 09、首屏标签带版本、STEP 9�
 - **完成提示指错位置**：课程级视图里「去下方多节批量」下方已没有批量面板——按 refsMode 指路：课程级视图「点右下角『去课次 → 课件生成』」，旧壳仍「去下方多节批量」。
 - **门禁**：ui-shell 39/39（两条静态）；seeded 40/40；canvas 954；workflow 317。
 - **老师问「原来上传的参考还保留吗」**：取决于页面跑的是哪个构建——顶栏构建号 ≥ 97e7441 已随改动落库、保留；仍是 463e6ae 则只在内存里，刷新即丢，须先在旧版里保存一次课件页（单节生成 / 保存会带 externalReferences 落库）再刷新。
+
+## 2026-09-08 向量检索开工：素材段落向量索引 + 「关键词 + 向量」混合检索
+- **模型**：doubao-embedding-vision-250615（多模态向量，1024 维），端点全局默认（settings `ark_endpoint_embedding` → env `YUKE_ARK_EMBED_ENDPOINT` → 内置），**老师不用配**；「没配端点的账号」这一情形因此不存在，「退回关键词」只留作接口出错 / 安全阀 `YUKE_VECTOR_RETRIEVAL=0` / JSON 账本的兜底。
+- **索引粒度 = 段落，键 = 文本 sha1**（`passage_vectors(tenant, hash, dims, vec jsonb)`）：同一段在任何课里向量一样，跨课去重；检索按候选段的哈希集合取回，不必知道 notebookId → 11 处调用只需把 `retrieveForLesson` 换成 `await retrieveForLessonAsync`（services 拿不到 notebookId 的难题绕开了）。
+- **混合打分**：关键词照旧 + 余弦按名次加分（≥0.3 的前 12 名：+10 … +1），纯语义命中也能入围，hits 标「语义相近 0.xx」；receipt.mode = hybrid / keyword，receipt.vector = {indexed, inlineEmbedded, missing}。
+- **建索引**：素材保存 / 网址采用后投 `v2:buildMaterialIndex` 单（幂等键 = 课 + 素材指纹，Worker 跑，进度写单）；检索时缺的段 ≤40 当场补，首次使用不必等。查询向量进程内缓存 300 条（课件按页检索同一串词反复问）。
+- **门禁**：`verify-material-index.js` 18/18 进 gate（索引幂等、租户隔离、语义命中、当场补、三种兜底、10 处接线、单在 job-channels/ai-routing、index.js 注入）；db-pg-parity 217、db-migration 31、job-channels 46 无漂移。
+- **线上验证**：`scripts/deploy/probe-embedding.js` 探一次接口（维度 / 耗时 / 同义 vs 无关余弦）——多模态向量接口的响应形状只在真调用时可证，客户端做了两种形状容错。
+- **未做**：教材图文搜图、配图风格图搜图（客户端已有 embedImage，未接）；设置面板未加向量端点字段（全局默认即可）。

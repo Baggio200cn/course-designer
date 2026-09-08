@@ -95,7 +95,7 @@ async function generateHomeworkFromLecture({ aiClient, lessonMeta = {}, pptPages
   let _materialBlock = '';
   try {
     const _retrieval = require('./textbook-retrieval.service');
-    const _hit = _retrieval.retrieveForLesson(courseMaterials, {
+    const _hit = await _retrieval.retrieveForLessonAsync(courseMaterials, {
       topic: String(lessonMeta.topic || ''),
       keyPoints: [], difficulties: [], phaseName: '',
     }, { maxChars: 1800, purposes: ["content","example"] });

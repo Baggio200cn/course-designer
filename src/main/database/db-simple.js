@@ -1744,6 +1744,10 @@ class DatabaseManager {
   //  此前 school-preset.service / workbench.handlers / generation-audit.service 直接翻 _readData，
   //  任何别的存储引擎都接不上。现在两个后端（本文件 / db-pg.js）同名实现，服务层只认方法。
   // ═══════════════════════════════════════════════════════════════
+  // 2026-09-08 段落向量：JSON 账本（桌面 / 过渡）不建索引——返回空，检索自动退回关键词
+  async listPassageVectors() { return []; }
+  async upsertPassageVectors() { return 0; }
+
   listSchoolPresets() {
     const d = this._readData();
     return Array.isArray(d.schoolPresets) ? d.schoolPresets : [];

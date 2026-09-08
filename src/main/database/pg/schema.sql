@@ -204,6 +204,16 @@ CREATE TABLE IF NOT EXISTS job_events (
 );
 CREATE INDEX IF NOT EXISTS job_events_job ON job_events (job_id);
 
+-- 2026-09-08 素材段落向量（doubao-embedding-vision）：按租户、按段落文本 sha1 存一份，跨课自动去重
+CREATE TABLE IF NOT EXISTS passage_vectors (
+  tenant     text NOT NULL,
+  hash       text NOT NULL,
+  dims       int  NOT NULL,
+  vec        jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant, hash)
+);
+
 -- Worker 心跳：healthz 据此报"有没有活着的 Worker"
 CREATE TABLE IF NOT EXISTS workers (
   name         text PRIMARY KEY,

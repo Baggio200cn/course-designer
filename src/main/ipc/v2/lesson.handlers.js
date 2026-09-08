@@ -754,7 +754,7 @@ function register(ipcMain, getDeps) {
             .concat(Array.isArray(designData?.keyPoints) ? designData.keyPoints : [])
             .concat(Array.isArray(designData?.difficulties) ? designData.difficulties : [])
             .map((k) => String(k || '')).filter(Boolean);
-          const hit = tr.retrieveForLesson(cm, {
+          const hit = await tr.retrieveForLessonAsync(cm, {
             topic: String(lessonMeta.topic || ''),
             keyPoints: kp,
             lessonNumber: Number(lessonMeta.lessonNumber) || 0,   // Graph 直连：按课文件整篇入围
@@ -1028,7 +1028,7 @@ function register(ipcMain, getDeps) {
             .concat(Array.isArray(designData?.keyPoints) ? designData.keyPoints : [])
             .concat(Array.isArray(designData?.difficulties) ? designData.difficulties : [])
             .map((k) => String(k || '')).filter(Boolean);
-          const hit2 = tr2.retrieveForLesson(cm2, {
+          const hit2 = await tr2.retrieveForLessonAsync(cm2, {
             topic: String(lessonMeta.topic || ''),
             keyPoints: kp2,
             lessonNumber: Number(lessonMeta.lessonNumber) || 0,   // Graph 直连：按课文件整篇入围

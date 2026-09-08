@@ -20,7 +20,7 @@ const MARKERS = [
   /\bcreateAiClient\b/, /\bpickAiClient\b/, /\bresolveProviderConfig\b/, /\bcreateAiClientByConfig\b/, /\baiClient\b/,
   /\bimageGeneratorService\b/, /\bvideoGeneratorService\b/, /\binfographicCardService\b/, /\bgenerateImage\w*\(/,
   /ppt-pipeline|runPptPipeline|pptPipeline/, /\bformal-generator\b|generateFormal\(/, /\bwithQualityRetry\b/,
-  /\binvokeHandler\(/, /\bfilterByRelevance\b/, /v2Runtime\.generate\w*\(/, /\bextractWebText\b|web-extractor/, /\breviewLecture\w*\(|batch-review\.service/,
+  /\bcreateEmbeddingClient\b|material-index\.service/, /\binvokeHandler\(/, /\bfilterByRelevance\b/, /v2Runtime\.generate\w*\(/, /\bextractWebText\b|web-extractor/, /\breviewLecture\w*\(|batch-review\.service/,
 ];
 // 明确排除：读状态 / 取消 / 保存 / 纯确定性的，即使正文里碰到标记也不进（例如只是 typeof 判断）
 const EXCLUDE = new Set(['v2:autoPathStatus', 'v2:autoPathCancel', 'v2:autoPathPlan', 'v2:autoPathStart', 'v2:autoPathRun', 'system:getAiHealth',
