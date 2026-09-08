@@ -525,6 +525,7 @@ function register(ipcMain, getDeps) {
         });
         pages = r.pages; rawPlan = r.rawPlan; pageCount = r.pageCount;
         if (rawPlan) rawPlan.textbookReceipt = r.textbookReceipt || null;   // v4.8 第③批（P1-4）：回执随 rawPlan 出去
+        if (rawPlan) { rawPlan.sourceReceipt = r.sourceReceipt || null; rawPlan.pageBudget = r.pageBudget || null; }   // 2026-09-08 来源账单
       } else {
         console.log('[v2:generatePptPlan] 使用 V2 双阶段 pipeline（大纲 → 逐页详情）');
         // 2026-05-15 P2-5：通过 IPC event.sender 把进度事件推到渲染进程
@@ -562,6 +563,7 @@ function register(ipcMain, getDeps) {
         });
         pages = r.pages; rawPlan = r.rawPlan; pageCount = r.pageCount;
         if (rawPlan) rawPlan.textbookReceipt = r.textbookReceipt || null;   // v4.8 第③批（P1-4）：回执随 rawPlan 出去
+        if (rawPlan) { rawPlan.sourceReceipt = r.sourceReceipt || null; rawPlan.pageBudget = r.pageBudget || null; }   // 2026-09-08 来源账单
         if (r.failedCount > 0) {
           console.warn(`[v2:generatePptPlan] V2 pipeline 有 ${r.failedCount} 页走兜底`);
         }
@@ -592,6 +594,8 @@ function register(ipcMain, getDeps) {
           pages,
           pageCount,
           textbookReceipt: (rawPlan && rawPlan.textbookReceipt) || null,   // v4.8 第③批（P1-4）
+          sourceReceipt: (rawPlan && rawPlan.sourceReceipt) || null,   // 2026-09-08 来源账单
+          pageBudget: (rawPlan && rawPlan.pageBudget) || null,
           templateKey: payload.templateKey || 'pro_minimalist',
           // 2026-05-16 v4.1.4 Phase 2：透传给前端，UI 用来渲染预览的"主色徽章"
           mainAccentColor: rawPlan?.mainAccentColor || '',

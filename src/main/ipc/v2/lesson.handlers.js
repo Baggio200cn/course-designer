@@ -773,6 +773,21 @@ function register(ipcMain, getDeps) {
         }
       } catch (e) { console.warn('[v2:lessonGenerateDraft] 素材池检索失败(不阻断)：' + e.message); }
 
+      // 2026-09-08 来源契约（老师拍板）：证据贴着课件页装配——每页一查、跨页去重，整块素材节选让位。
+      //   并行版每组只带自己那几页的证据（skeletonForGroup）。安全阀 YUKE_SOURCE_CONTRACT=0 回到整块。
+      let evidencePacks = null;
+      const pptSkeletonBase = pptSkeletonText;
+      try {
+        const sc = require('../../services/source-contract.service');
+        const cmE = Array.isArray(notebook.courseMaterials) ? notebook.courseMaterials : [];
+        if (sc.enabled() && cmE.length && Array.isArray(pptOutline?.pages) && pptOutline.pages.length) {
+          const minutesPerPage = (lessonHours * lessonMinutesPerHour) / pptOutline.pages.length;
+          evidencePacks = await sc.buildLectureEvidencePacks({ materials: cmE, pages: pptOutline.pages, topic: lessonMeta.topic, lessonNumber: lessonMeta.lessonNumber, minutesPerPage });
+          if (evidencePacks.stats.pagesWithEvidence > 0) { textbookBlock = ''; pptSkeletonText = sc.injectEvidenceIntoSkeleton(pptSkeletonBase, evidencePacks.byPage); }
+          console.log(`[v2:lessonGenerateDraft] 证据包(按课件页)：${evidencePacks.stats.pagesWithEvidence}/${evidencePacks.stats.pages} 页有证据 · ${evidencePacks.stats.passages} 段 · ${evidencePacks.stats.chars} 字（${evidencePacks.stats.mode}）`);
+        }
+      } catch (e) { console.warn('[v2:lessonGenerateDraft] 证据包装配失败（退回整块素材）：' + e.message); evidencePacks = null; }
+
       // D6.1 系统提示词：彻底重排权重
       //   ❌ 老版：教学设计是主、PPT 没参与
       //   ✅ 新版：PPT 21 页是骨架；老师上传素材是肌肉（直接引用数据 / 案例 / 真实品牌）；设计 5 段法只对齐节奏
@@ -856,7 +871,7 @@ function register(ipcMain, getDeps) {
       }
       userPromptParts.push(lessonContextText);
       // C14：上限 14000→16000，给素材块留位（骨架 4-6k + 素材 2.5k + 上下文 6k）
-      const userPrompt = userPromptParts.join('\n').slice(0, 16000);
+      const userPrompt = userPromptParts.join('\n').slice(0, evidencePacks ? 30000 : 16000);   // 证据包按页装配后体量更大：上限放到 30000
 
       let draftScript = '';
       let parallelStats = null;
@@ -864,7 +879,9 @@ function register(ipcMain, getDeps) {
       try {
         const par = require('../../services/lecture-draft-parallel.service');
         if (par.isEnabled(payload) && pptSkeletonText && Array.isArray(pptOutline?.pages) && pptOutline.pages.length >= 4) {
-          const r = await par.generateDraftParallel({ aiClient, systemPrompt, skeletonText: pptSkeletonText, pages: pptOutline.pages, totalMinutes, restParts: [textbookBlock, lessonContextText], log: (m) => console.log(m) });
+          const scP = require('../../services/source-contract.service');
+          const r = await par.generateDraftParallel({ aiClient, systemPrompt, skeletonText: pptSkeletonText, pages: pptOutline.pages, totalMinutes, restParts: [textbookBlock, lessonContextText], log: (m) => console.log(m),
+            skeletonForGroup: evidencePacks ? (g) => scP.injectEvidenceIntoSkeleton(pptSkeletonBase, evidencePacks.byPage, new Set(g.pages.map((p) => Number(p.pageNumber)))) : null });
           draftScript = r.script; parallelStats = r.stats;
           console.log(`[v2:lessonGenerateDraft] 并行草稿：${r.stats.groups} 组 / ${r.stats.pages} 页 / ${r.stats.totalMs} ms / 缺页 ${r.stats.missingPages.length} / 重试 ${r.stats.retries}`);
         }
@@ -904,6 +921,19 @@ function register(ipcMain, getDeps) {
       //   长请求常被网关掐断（前端报 Failed to fetch / JSON 截断），服务端明明生成成功
       //   （trace 实证 168s、7321 字）稿子却因为前端没收到而**彻底丢失**，白烧一次调用。
       //   现在：生成成功即写库（有 lessonId 就更新、没有就新建），前端那次保存变成幂等覆盖。
+      // 2026-09-08 来源契约审计（确定性、零 AI）：页页对应 / 要点覆盖 / 引用率 / 无据数字标黄（老师拍板：标黄不删改）
+      let sourceReceipt = null;
+      try {
+        const sc = require('../../services/source-contract.service');
+        if (sc.enabled() && Array.isArray(pptOutline?.pages) && pptOutline.pages.length) {
+          const wf = typeof db.getWorkflowState === 'function' ? await db.getWorkflowState(notebookId) : null;
+          const cmText = (Array.isArray(notebook.courseMaterials) ? notebook.courseMaterials : []).map((m) => String((m && m.text) || '')).join('\n');
+          const a = sc.auditLectureScript({ script: draftScript, pages: pptOutline.pages, byPage: evidencePacks ? evidencePacks.byPage : null, materialsText: cmText, extraText: lessonContextText, mode: sc.modeOf(wf), mark: true });
+          draftScript = a.script; sourceReceipt = a.receipt;
+          console.log('[v2:lessonGenerateDraft] ' + a.receipt.summary);
+        }
+      } catch (e) { console.warn('[v2:lessonGenerateDraft] 来源审计失败（不阻断）：' + e.message); }
+
       let savedLessonId = Number(payload.lessonId) || 0;
       try {
         const draftText = String(draftScript).trim();
@@ -916,6 +946,7 @@ function register(ipcMain, getDeps) {
           weekRange: String(lessonMeta.weekRange || ''),
           phase: 'phase-9',
           source: 'v2:lessonGenerateDraft(autosave)',
+          sourceReceipt,   // 2026-09-08 来源账单随产物落库
         };
         const title = `第 ${meta.lessonNumber} 节·${meta.topic || '未命名'}（${meta.theoryHours + meta.practiceHours}学时）`;
         if (savedLessonId && typeof db.updateArtifact === 'function') {
@@ -939,6 +970,7 @@ function register(ipcMain, getDeps) {
         data: {
           draftScript: String(draftScript).trim(),
           experiment: parallelStats,   // C 类实验：并行草稿的分组 / 耗时 / 缺页统计（默认 null）
+          sourceReceipt,   // 2026-09-08 来源账单
           lessonId: savedLessonId || undefined,   // F81：回传 id，前端据此走幂等更新而非新建
           lessonMeta,
           // D6.1：返回元数据供 UI 显示

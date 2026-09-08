@@ -366,6 +366,7 @@ async function generateOutline({
   //   不是模型记住了谁，是没有素材时任何学校都长同一张脸。
   //   与讲稿同一套确定性检索（textbook-retrieval，唯一实现），按本节主题+重难点取段。
   let materialBlock = '';
+  let evidencePacks = null;   // 2026-09-08 来源契约：按知识点的证据包（替代整块素材节选）
   // v4.8 第③批（P1-4）：教材回执——没素材 / 零命中都要说清楚，不再是黑箱
   let textbookReceipt = { materials: 0, eligibleFiles: 0, matchedFiles: 0, matchedSegments: 0, chars: 0, candidates: 0, dropped: 0, reason: '备课空间没有素材' };
   try {
@@ -375,28 +376,45 @@ async function generateOutline({
         .concat(Array.isArray(designContent?.keyPoints) ? designContent.keyPoints : [])
         .concat(Array.isArray(designContent?.difficulties) ? designContent.difficulties : [])
         .map((k) => String(k || '')).filter(Boolean);
-      const hit = await tr.retrieveForLessonAsync(courseMaterials, {
-        topic: String(lessonMeta?.topic || designContent?.lessonMeta?.topic || ''),
-        keyPoints: kp,
-        // Graph 直连（2026-08-10）：按课命名文件（第06课_xxx.md）整篇入围，叙事段/数字锚点不再被关键词打分挤掉
-        lessonNumber: Number(lessonMeta?.lessonNumber || designContent?.lessonMeta?.lessonNumber) || 0,
-      }, { purposes: ['content', 'example'], maxChars: 2200 });
-      textbookReceipt = hit.receipt || textbookReceipt;
-      if (hit.ok && hit.passages.length) {
-        materialBlock = tr.renderTextbookBlock(hit, { usage: 'ppt', phaseName: '整节排页' });
-        console.log(`[ppt-pipeline-v2] 素材检索(大纲级)：命中 ${hit.passages.length} 段`);
+      const sc = require('../services/source-contract.service');
+      const _topic = String(lessonMeta?.topic || designContent?.lessonMeta?.topic || '');
+      const _ln = Number(lessonMeta?.lessonNumber || designContent?.lessonMeta?.lessonNumber) || 0;
+      if (sc.enabled() && designContent) {
+        // 2026-09-08 来源契约（老师拍板）：证据贴着它要支撑的知识点装配，不再堆成一大块；素材原文 > 设计陈述
+        evidencePacks = await sc.buildDesignEvidencePacks({ materials: courseMaterials, designContent, topic: _topic, lessonNumber: _ln });
+        materialBlock = sc.renderDesignEvidencePacks(evidencePacks.packs);
+        const segs = evidencePacks.packs.reduce((s, p) => s + p.passages.length, 0);
+        textbookReceipt = { ...textbookReceipt, materials: courseMaterials.length, matchedSegments: segs, chars: evidencePacks.stats.chars, mode: 'evidence-packs', reason: segs ? '' : '按知识点检索均未命中' };
+        console.log(`[ppt-pipeline-v2] 证据包(按知识点)：${evidencePacks.stats.itemsWithEvidence}/${evidencePacks.stats.items} 个知识点有证据 · ${segs} 段`);
       } else {
-        console.log(`[ppt-pipeline-v2] 素材检索(大纲级)：未命中（${hit.reason || '无对口素材'}）——按教学设计生成`);
+        const hit = await tr.retrieveForLessonAsync(courseMaterials, {
+          topic: _topic,
+          keyPoints: kp,
+          // Graph 直连（2026-08-10）：按课命名文件（第06课_xxx.md）整篇入围，叙事段/数字锚点不再被关键词打分挤掉
+          lessonNumber: _ln,
+        }, { purposes: ['content', 'example'], maxChars: 2200 });
+        textbookReceipt = hit.receipt || textbookReceipt;
+        if (hit.ok && hit.passages.length) {
+          materialBlock = tr.renderTextbookBlock(hit, { usage: 'ppt', phaseName: '整节排页' });
+          console.log(`[ppt-pipeline-v2] 素材检索(大纲级)：命中 ${hit.passages.length} 段`);
+        } else {
+          console.log(`[ppt-pipeline-v2] 素材检索(大纲级)：未命中（${hit.reason || '无对口素材'}）——按教学设计生成`);
+        }
       }
     }
   } catch (e) { console.warn('[ppt-pipeline-v2] 素材检索失败(不阻断)：' + e.message); }
 
+  // 2026-09-08 来源契约：页数由内容预算决定（知识点 / 重难点 / 实操步骤 / 有证据的知识点），不按学时套
+  const _scB = require('../services/source-contract.service');
+  const pageBudget = (_scB.enabled() && designContent) ? _scB.contentPageBudget(designContent, { totalHours: Number(totalHours) || 1, evidenceItems: evidencePacks ? evidencePacks.stats.itemsWithEvidence : 0 }) : null;
   const userPrompt = [
     `## 课程信息`,
     `- 课程名：${courseName || '未命名课程'}`,
     `- 学时：${totalHours || 1}`,
     `- 模块：${modulesSummary}`,
     '',
+    pageBudget ? pageBudget.line : '',
+    pageBudget ? '' : '',
     externalRefBlock,
     materialBlock,
     sourceBlock,
@@ -457,7 +475,7 @@ async function generateOutline({
     parsed.pages = pages;
   }
 
-  return { pages, raw: parsed, textbookReceipt };
+  return { pages, raw: parsed, textbookReceipt, pageBudget: (typeof pageBudget !== 'undefined' && pageBudget) ? { min: pageBudget.min, max: pageBudget.max, K: pageBudget.K, D: pageBudget.D, P: pageBudget.P } : null };
 }
 
 /**
@@ -1195,11 +1213,21 @@ async function generatePptPlanV2(params) {
   //   保险：即使上游 page detail 生成漏掉，最终输出 100% 有 pageNumber
   pages.forEach((p, i) => { p.pageNumber = Number(p.pageNumber) || i + 1; });
 
+  // 2026-09-08 来源契约：课件审计（知识点覆盖 / 内容页引用率 / 页数是否在内容预算内）——只出账单，不返工
+  let sourceReceipt = null;
+  try {
+    const _scA = require('../services/source-contract.service');
+    if (_scA.enabled()) sourceReceipt = _scA.auditPptPages({ pages, designContent: (typeof designContent !== 'undefined' ? designContent : null), pageBudget: (outline && outline.pageBudget) || null });
+    if (sourceReceipt) console.log('[ppt-pipeline-v2] ' + sourceReceipt.summary);
+  } catch (e) { console.warn('[ppt-pipeline-v2] 来源审计失败（不阻断）：' + e.message); }
+
   return {
     pages,
-    rawPlan: { pages, mainAccentColor },   // rawPlan.pages 同引用，避免漂移
+    rawPlan: { pages, mainAccentColor, sourceReceipt, pageBudget: (outline && outline.pageBudget) || null },   // rawPlan.pages 同引用，避免漂移
     pageCount: pages.length,
     pipeline: 'v2-two-stage',
+    sourceReceipt,
+    pageBudget: (outline && outline.pageBudget) || null,
     textbookReceipt: (outline && outline.textbookReceipt) || null,   // v4.8 第③批（P1-4）
     mode,                  // 'design-first' | 'lecture-fallback'
     failedCount,

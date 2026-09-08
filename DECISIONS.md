@@ -655,3 +655,16 @@ v4.8.0 更新改做到新稿——导航加 09、首屏标签带版本、STEP 9�
 - **顺带发现**：服务器 Worker 单元文件仍是并发 2（安装脚本模板早改 4，但部署只重启不重写）。老师重跑 `setup-worker-service.sh` 后「并发=4」。
 - **改**：BatchLessonPanel 加 `preflight`（开跑前一次性校验，不过就在面板顶部红框直说原因，不进重试）；课件 preflight 在 `workbench/batch-step.js`（参考模式门槛 + 缺设计），V2App 只加一行（5648 行守阈值）；generateOne 的确定性失败带 `noRetry:true`，runner 见 noRetry 只试一次；服务器端整节单缺设计同样 noRetry。门禁：parallel-fanout 29、batch-step 16、ui-shell 42、canvas 954、workflow 317、seeded 40。
 - **仍待做**：闸门 MAX_INFLIGHT 改 env（Worker 放 8）、课件规划把管线进度写进单（真进度条）、批量面板 ETA、跑完通知、课件并发 2（先出第一节）；页级降推理 & 页数按内容预算 → 实验立项。
+
+## 2026-09-08 来源权重设计拍板（讨论稿：.claude/candidates/2026-09-08-来源权重设计.md）
+- **推翻**「prompt 里写百分比 = 权重」。权重 = 来源分角色（骨架 / 事实 / 形式 / 约束）+ 契约 + 预算按需反推 + 证据贴着要支撑的项装配 + 生成后审计 + 定点返工 + 来源账单。
+- **老师拍板**：① 事实冲突时「素材原文 > 教学设计」成立；② 默认档位「均衡」（引用率 ≥60%，不达标重写一次，仍无据的句子标黄不留白；另有「以教材为本」80% 留白、「自由发挥」只标黄，按课可选）；③ 无据陈述默认标黄，老师手动改，不自动删改。
+- **广纺织模式**：锁模板保留（形式源固定）；按学时套页数配额推倒，页数由内容预算决定；事实/骨架契约两模式相同。
+- 实施顺序：证据包装配（课件按知识点、讲稿按课件页）→ 审计器只出账单 → 定点返工 → 三档进设置 → 形式源正文剥离。安全阀 `YUKE_SOURCE_CONTRACT=0` 回到旧装配。
+
+## 2026-09-08 来源契约落地（第 1、2 步：证据包装配 + 审计账单 + 标黄）
+- `source-contract.service.js`：三档（textbook 80% 留白 / balanced 60% 默认 / free）；`buildLectureEvidencePacks`（讲稿按课件页一页一查、跨页去重、预算 = 分钟×25×60% 且 300–900 字）→ `injectEvidenceIntoSkeleton`（证据插在骨架对应页块下，并行版每组只带自己页）；`buildDesignEvidencePacks`（课件按知识点 / 重难点各配证据，总 ≤4000 字）+ `contentPageBudget`（K/D/P/证据数 → 目标页数区间，写进提纲 prompt，不按学时套）；`auditLectureScript`（页页对应 / 要点覆盖 / 引用率 / 无据数字 → 标 `〔⚠无据·请核对〕`，老师手改）；`auditPptPages`（知识点覆盖 / 内容页引用率 / 页数在预算内）。账单随讲稿产物 metadata.sourceReceipt 与课件 rawPlan.sourceReceipt 落库并随返回。
+- **四层同改**：ppt-page-detail.md 的「课堂档 16–18 / 精讲档 10–12」推倒为「配图页 ≥65%、文本页 ≤35%、页数由内容预算决定」；quality.js 与交付门禁的档位文案同改；提纲 prompt 加内容预算行。
+- **安全阀** `YUKE_SOURCE_CONTRACT=0` 回到整块素材装配。**未做**（下一步）：定点返工、三档进设置界面、形式源正文剥离、账单在 UI 显示。
+- **门禁**：verify-source-contract 22/22 进 gate（23 步）；lecture-parallel 13；canvas 954；workflow 317。
+- **判官**：这是口径改动，上线后需按 prompt-experiment 跑一轮对照（基线 = YUKE_SOURCE_CONTRACT=0）；老师已拍板先上线用真实课观察账单。

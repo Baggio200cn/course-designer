@@ -612,7 +612,7 @@ function validatePptStage(pptData = {}, options = {}) {
       // 严重不足：仅 warning + reviewReasons，**不再 error 阻塞**（v4.2.0 改）
       const msg = `PPT 页数偏少（实际 ${pptPages.length} 页，按 ${totalHours} 学时建议 ${expectedMin}-${expectedMax} 页 · 仅参考）`;
       warnings.push(msg);
-      reviewReasons.push(`PPT 页数与学时建议有差距，请老师审核是否补充。如为 2 学时精讲档（10-12 页）属正常范围，可忽略此提示。`);
+      reviewReasons.push(`PPT 页数与学时建议有差距，请老师审核是否补充。页数由本节内容预算决定（见课件的来源账单）；内容本就少的节属正常，可忽略此提示。`);
     } else if (pptPages.length < expectedMin) {
       warnings.push(`PPT 页数偏少（实际 ${pptPages.length} 页，${totalHours} 学时建议 ${expectedMin}-${expectedMax} 页）`);
     }

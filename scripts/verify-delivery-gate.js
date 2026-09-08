@@ -318,7 +318,7 @@ function checkStyleFingerprint(pages, where = '') {
   // ③ 页数注水（理想课件 4 学时 16-18 页；> 20 视为大纲拆太碎）
   if (arr.length > 20) {
     out.push({ level: 'warn', code: 'too-many-pages', where: `${where} 整套`,
-      detail: `总页数 ${arr.length} > 20（广纺织标准 16-18 页/4学时）→ 大纲拆太碎，合并偏空的文本页` });
+      detail: `总页数 ${arr.length} > 20（页数应由内容预算决定；> 20 多半是大纲拆太碎）→ 合并偏空的文本页` });
   }
   return out;
 }

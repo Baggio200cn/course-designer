@@ -59,7 +59,7 @@ function buildGroupUserPrompt({ skeletonText, group, groupIdx, groupCount, total
  * 并行生成草稿。
  * @returns {{ script:string, stats:{ groups:number, pages:number, missingPages:number[], retries:number, msPerGroup:number[], totalMs:number } }}
  */
-async function generateDraftParallel({ aiClient, systemPrompt, skeletonText, pages, totalMinutes, restParts = [], concurrency = 4, maxPerGroup = DEFAULT_MAX_PAGES_PER_GROUP, groupCount = null, temperature = 0.5, log = () => {} }) {
+async function generateDraftParallel({ aiClient, systemPrompt, skeletonText, pages, totalMinutes, restParts = [], concurrency = 4, maxPerGroup = DEFAULT_MAX_PAGES_PER_GROUP, groupCount = null, temperature = 0.5, log = () => {}, skeletonForGroup = null }) {
   if (!aiClient || typeof aiClient.chatJson !== 'function') throw new Error('generateDraftParallel: 缺 aiClient');
   const list = Array.isArray(pages) ? pages : [];
   const groups = splitPagesIntoGroups(list, { maxPerGroup, groupCount });
@@ -67,7 +67,8 @@ async function generateDraftParallel({ aiClient, systemPrompt, skeletonText, pag
   const t0 = Date.now();
   const results = new Array(groups.length); const msPerGroup = new Array(groups.length).fill(0); let retries = 0;
   const callGroup = async (g, idx) => {
-    const userPrompt = buildGroupUserPrompt({ skeletonText, group: g, groupIdx: idx, groupCount: groups.length, totalMinutes, pagesTotal: list.length, restParts }).slice(0, 16000);
+    const skel = typeof skeletonForGroup === 'function' ? (skeletonForGroup(g) || skeletonText) : skeletonText;   // 来源契约：本组只带自己页的证据
+    const userPrompt = buildGroupUserPrompt({ skeletonText: skel, group: g, groupIdx: idx, groupCount: groups.length, totalMinutes, pagesTotal: list.length, restParts }).slice(0, 30000);
     const maxTokens = Math.min(12000, 2000 + g.pages.length * 900);
     return aiClient.chatJson({ systemPrompt, userPrompt, temperature, maxTokens, asText: true });
   };
