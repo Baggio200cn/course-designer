@@ -606,3 +606,8 @@ v4.8.0 更新改做到新稿——导航加 09、首屏标签带版本、STEP 9�
 - **根因两条**：① 选图后到条目出现之间没有任何界面反馈（转码 + 上传 + 落盘 + 起解读单，几秒到几十秒全程静默）；② base64 转码用 `btoa(Uint8Array.reduce(字符串拼接))`，对几 MB 的照片是 O(n²)，主线程卡住，看起来就是"点了没反应"。页级「本页参考图」同一写法。
 - **改**：`fileToBase64` 用 FileReader 一次转码；超 12 MB 直接提示压缩；选图即在按钮旁显示「正在上传「文件名」（x MB）…」（`pptState._refUploading`），完成或失败都清掉；页签与 file input 打 testid。
 - **门禁**：ui-seeded 39/39（新增：配图风格页签真传一张 1×1 PNG，条目立刻出现）；canvas 断言随「注入提示指路课程 → 课件参考」更新，954/954。
+
+## 2026-09-08 课件参考「历史记录为 0」：参考清单一变就单独落库
+- **根因**：参考此前只在 `savePptStage` / `confirmPptStage` 随包写进 `workflowState.pptExternalReferences`。老师只确认参考、没保存过课件页 → 5 份参考只活在页面内存，我让老师 Ctrl+F5 后全没。这 5 份**无法恢复**（从未落库）。2026-08-08 那次修的是"保存后重启不丢"，没覆盖"只确认不保存"。
+- **改**：新增 `v2:savePptReferences`（清洗与 normalizePptStagePayload 同一份：白名单、imageBase64 不入库、≤20 条；`normalizePptStagePayload` 补进 getDeps——此前只在 v2Runtime helpers 里，handler 拿不到）；PptStage 用 `refsDirtyRef` 标记用户改动（加 / 删 / 解读结果 / 确认），effect 在状态落定后落库；从库回读不标脏，不会把空列表写回。
+- **门禁**：verify-web-server 102/102（存 2 条回读 2 条、confirmed 保留、imageBase64 不入库、非数组拒绝）；ui-seeded 40/40（传图 → 刷新 → 课件参考里还在）。

@@ -113,6 +113,14 @@ async function main() {
     const spDel2 = await ipc('v2:deleteSchoolPreset', [{ id: spId }], ca);
     ok(spDel2.json && spDel2.json.__result && spDel2.json.__result.success === false && /不存在/.test(spDel2.json.__result.error || ''), '再删一次 → 预设不存在');
 
+    // 2026-09-08 课件参考单独落库（老师「历史记录为 0」：此前只确认参考不生成课件 → 刷新即丢）
+    const spr = await ipc('v2:savePptReferences', [{ notebookId: nbId, externalReferences: [{ _rid: 'r1', kind: 'text', purpose: 'style', filename: 'a.txt', content: 'x', digest: 'y', confirmed: true }, { _rid: 'r2', kind: 'image', purpose: 'imageStyle', filename: 'b.png', imageBase64: 'AAAA', imageFilePath: '/tmp/b.png', confirmed: false }] }], ca);
+    const wfs = await ipc('workflow:getState', [nbId], ca);
+    const savedRefs = (wfs.json && wfs.json.__result && wfs.json.__result.data && wfs.json.__result.data.pptExternalReferences) || [];
+    ok(spr.json && spr.json.__result && spr.json.__result.success && savedRefs.length === 2 && savedRefs[0].confirmed === true && !('imageBase64' in savedRefs[1]) && savedRefs[1].imageFilePath === '/tmp/b.png', `课件参考单独落库：2 条回读、confirmed 保留、imageBase64 不入库（回读 ${savedRefs.length} 条）`);
+    const sprBad = await ipc('v2:savePptReferences', [{ notebookId: nbId, externalReferences: 'x' }], ca);
+    ok(sprBad.json && sprBad.json.__result && sprBad.json.__result.success === false, '课件参考落库：非数组拒绝');
+
     const ws = await ipc('v2:getWorkspaceRoot', [], ca);
     const root = ws.json && ws.json.__result && ws.json.__result.data && ws.json.__result.data.root;
     ok(root && path.resolve(root).startsWith(path.resolve(DATA, 'users', 'YK-VERIFY-A')), `workspaceRoot 落在本用户目录（${root}）`);

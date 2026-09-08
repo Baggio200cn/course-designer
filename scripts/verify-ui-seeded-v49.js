@@ -295,6 +295,16 @@ async function main() {
     await page.waitForFunction(() => /tiny-ref\.png/.test(document.querySelector('[data-testid="ppt-refs-only"]')?.textContent || ''), null, { timeout: 15000 });
     ok(true, '配图风格：选完图条目立刻出现在列表里（不再"没反应"）');
     await shot('seeded-K2-imageref.png');
+    // 2026-09-08 参考一变就落库：刷新后课件参考还在（此前只确认参考不生成课件 → 刷新即丢）
+    await page.waitForTimeout(800);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('[data-testid="wb-root"]', { timeout: 30000 });
+    await page.click('[data-testid="wb-tab-course"]');
+    await page.click('[data-testid="wb-course-pptRefs"]');
+    await page.waitForSelector('[data-testid="ppt-refs-only"]', { timeout: 15000 });
+    await page.click('[data-testid="ppt-reftab-imageStyle"]');
+    await page.waitForFunction(() => /tiny-ref\.png/.test(document.querySelector('[data-testid="ppt-refs-only"]')?.textContent || ''), null, { timeout: 15000 });
+    ok(true, '刷新后课件参考还在（参考清单一变就单独落库，不再依赖课件保存）');
     await page.click('[data-testid="wb-tab-lesson"]');
     await page.click('[data-testid="wb-product-ppt"]');
     await page.waitForFunction(() => document.querySelector('[data-testid="wb-product-ppt"]')?.getAttribute('aria-selected') === 'true', null, { timeout: 15000 });

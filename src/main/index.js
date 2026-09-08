@@ -1662,6 +1662,7 @@ app.on('window-all-closed', () => {
 // getDeps：惰性求值，在 handler 调用时读取（此时 app.whenReady 已初始化 db）
 const getDeps = () => ({
   db,
+  normalizePptStagePayload,   // 2026-09-08 v2:savePptReferences 与 savePptStage 共用同一套参考清洗
   ensureNotebookWorkspaceState,
   ensureNotebookWorkspaceDirs,
   ensureWorkflowStateForNotebook,

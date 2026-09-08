@@ -275,6 +275,22 @@ function register(ipcMain, getDeps) {
     } catch (e) { return { success: false, error: e.message }; }
   });
 
+  // 2026-09-08 老师「课件参考历史记录为 0」：此前参考只随 savePptStage/confirmPptStage 落库，
+  //   老师只确认参考、没保存过课件 → 一刷新全没。参考清单单独落库；清洗规则与 normalizePptStagePayload 同一份
+  //   （白名单、imageBase64 不入库、最多 20 条）。传 [] 是老师真的删空，照写。
+  ipcMain.handle('v2:savePptReferences', async (event, payload = {}) => {
+    const { db, normalizePptStagePayload } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      if (!Array.isArray(payload.externalReferences)) return { success: false, error: 'externalReferences 必须是数组' };
+      const refs = normalizePptStagePayload({ externalReferences: payload.externalReferences }).externalReferences || [];
+      await db.upsertWorkflowState(notebookId, { pptExternalReferences: refs });
+      return { success: true, data: { count: refs.length } };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
   ipcMain.handle('v2:pptStoryboardPrompts', async (event, payload = {}) => {
     try {
       const { db } = getDeps();

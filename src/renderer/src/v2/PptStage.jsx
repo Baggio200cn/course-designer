@@ -581,6 +581,19 @@ export default function PptStage({
 
   // 2026-05-15 P2-5：监听 PPT 双阶段 pipeline 进度
   const [pipelineProgress, setPipelineProgress] = React.useState(null);
+  // 2026-09-08 老师「课件参考历史记录为 0」：参考此前只在保存/确认课件时随包落库，只确认参考不生成课件 → 刷新即丢。
+  //   现在参考清单一变（加 / 删 / 解读 / 确认）就单独落库；从库里回读不算变化，不会把空列表写回去。
+  const refsDirtyRef = React.useRef(0);
+  React.useEffect(() => {
+    if (!refsDirtyRef.current) return;
+    refsDirtyRef.current = 0;
+    const nb = Number(pptState.notebookId);
+    if (!nb || typeof api?.savePptReferencesV2 !== 'function') return;
+    const list = (pptState.externalReferences || []).map(({ imageBase64, ...r }) => r);   // base64 不上传：库里本来就不存
+    api.savePptReferencesV2({ notebookId: nb, externalReferences: list })
+      .then((r) => { if (!r?.success) console.warn('[ppt-refs] 参考落库失败：', r?.error); })
+      .catch((e) => console.warn('[ppt-refs] 参考落库异常：', e.message));
+  }, [pptState.externalReferences]);   // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => {
     if (typeof api?.onPptProgress !== 'function') return;
     const unsub = api.onPptProgress((evt) => {
@@ -2023,6 +2036,7 @@ export default function PptStage({
 
     // 按条件更新 ref：支持按下标（旧入口）或按 _rid（批量添加时下标会串号，必须用稳定 id）
     const updateRefWhere = (pred, patch) => {
+      refsDirtyRef.current += 1;   // 解读结果 / 编辑 / 退回待确认 都经这里
       setPptState((prev) => ({
         ...prev,
         externalReferences: (prev.externalReferences || []).map((r, i) => (pred(r, i) ? { ...r, ...patch } : r)),
@@ -2035,6 +2049,7 @@ export default function PptStage({
      * 不再需要手动点「让助手解读」（保留「重新解读」做重试）。
      */
     const addAndAutoAnalyze = (entry) => {
+      refsDirtyRef.current += 1;
       // 稳定 id：批量抓链接会连续加多条，闭包里的"当前长度"全是同一个值，
       // 按下标写回会互相覆盖——解读结果一律按 _rid 定位。
       const rid = 'r' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
@@ -2207,6 +2222,7 @@ export default function PptStage({
       e.target.value = '';
     };
     const removeRef = (idx) => {
+      refsDirtyRef.current += 1;
       setPptState((prev) => ({
         ...prev,
         externalReferences: (prev.externalReferences || []).filter((_, i) => i !== idx),
@@ -2320,6 +2336,7 @@ export default function PptStage({
       const applyTemplate = (pptState.styleMode || 'gnfz') === 'reference'
         && purpose === 'style' && ts && PPT_TEMPLATE_PRESETS[ts.templateKey];
       const accentOk = /^#[0-9a-fA-F]{6}$/.test(String(ts?.accentColor || ''));
+      refsDirtyRef.current += 1;
       setPptState((prev) => ({
         ...prev,
         externalReferences: (prev.externalReferences || []).map((r) => {

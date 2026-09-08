@@ -71,7 +71,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // ═══ Image / Video 共用工具 ═══
   generateStructuredImage: (payload) => ipcRenderer.invoke('images:generateStructured', payload),
   generateGenericImage: (payload) => ipcRenderer.invoke('images:generateGeneric', payload),
-  saveRefImage: (payload) => ipcRenderer.invoke('images:saveRefImage', payload),   // 2026-08-10 图生图：参考图落盘
+  saveRefImage: (payload) => ipcRenderer.invoke('images:saveRefImage', payload),
+  savePptReferencesV2: (payload) => ipcRenderer.invoke('v2:savePptReferences', payload),   // 2026-09-08 参考清单单独落库   // 2026-08-10 图生图：参考图落盘
   listImageVersions: (taskId) => ipcRenderer.invoke('images:listVersions', taskId),
   regenerateImageVersion: (payload) => ipcRenderer.invoke('images:regenerate', payload),
   rollbackImageVersion: (payload) => ipcRenderer.invoke('images:rollbackVersion', payload),
