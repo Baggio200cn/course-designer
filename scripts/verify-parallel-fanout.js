@@ -57,7 +57,15 @@ function loadRunner() {
     const ac = new AbortController(); let started = 0;
     const gen = async (l) => { started++; if (l.lessonNumber === 1) { ac.abort(); } await sleep(10); return { ok: true }; };
     const r = await runBatch(lessons, gen, { concurrency: 2, signal: ac.signal });
-    ok(r.aborted && started <= 3 && r.failed.length === 0 && r.done.length >= 1, `A1 中止：不再开新节（开跑 ${started} 节），在飞的做完这次即止，中止的节不记失败`);
+    ok(r.aborted && started <= 2 && r.failed.length === 0 && r.done.length === 0, `A1 中止：不再开新节（开跑 ${started} 节），在飞的立刻放手（2026-09-08 起不再等它回来），中止的节不记成功 / 失败`);
+  }
+  {
+    // 2026-09-08 老师「按停止不能马上停」：在飞的下单请求永远不回来（卡在网络 / 服务端），停止也必须立刻收尾
+    const ac = new AbortController(); let hung = 0;
+    const gen = () => new Promise(() => { hung++; });   // 永不 resolve
+    const t0 = Date.now(); setTimeout(() => ac.abort(), 30);
+    const r = await runBatch(lessons, gen, { concurrency: 2, signal: ac.signal });
+    ok(r.aborted && Date.now() - t0 < 1000 && hung === 2 && r.done.length === 0 && r.failed.length === 0, `A1 中止与在飞请求赛跑：请求永不返回也在 ${Date.now() - t0}ms 内停下，在飞的节不记成功 / 失败`);
   }
 
   {

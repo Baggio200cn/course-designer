@@ -49,6 +49,18 @@ function defaultIsRateLimit(err) {
  * @returns {Promise<{ done:number[], failed:{lessonNumber,error}[], skipped:number[], aborted:boolean }>}
  *   done / failed / skipped 按节次列表原顺序排列（与顺序版一致，便于断言与展示）
  */
+const ABORTED = Symbol('aborted');
+/** 在飞请求与中止信号赛跑：信号先到就返回 ABORTED（请求本身不取消——它可能是张已登记的单，由调用方另砍） */
+function raceAbort(p, signal) {
+  if (!signal) return p;
+  if (signal.aborted) return Promise.resolve(ABORTED);
+  return new Promise((resolve, reject) => {
+    const onAbort = () => resolve(ABORTED);
+    signal.addEventListener('abort', onAbort, { once: true });
+    Promise.resolve(p).then((v) => { signal.removeEventListener('abort', onAbort); resolve(v); }, (e) => { signal.removeEventListener('abort', onAbort); reject(e); });
+  });
+}
+
 async function runBatch(lessons, generateOne, opts = {}) {
   const list = Array.isArray(lessons) ? lessons : [];
   const isDone = typeof opts.isDone === 'function' ? opts.isDone : () => false;
@@ -84,7 +96,10 @@ async function runBatch(lessons, generateOne, opts = {}) {
         if (signal && signal.aborted) { result.aborted = true; abortedHere = true; break; }
         onProgress(snapshot({ phase: 'start', lessonNumber: ln, index: i, attempt }));
         try {
-          const r = await generateOne(lesson);
+          // 2026-09-08 老师「按停止不能马上停」：此前要等在飞的这一节自己回来（下单请求卡住就永远回不来）。
+          //   现在中止信号和在飞请求赛跑：一按停止立刻放手（服务端那张单由 __yukeCancelLiveJobs 另砍），本节不记成功也不记失败。
+          const r = await raceAbort(generateOne(lesson), signal);
+          if (r === ABORTED) { result.aborted = true; abortedHere = true; break; }
           if (r && r.ok === false) { lastErr = r.error || '生成失败'; if (r.noRetry) break; }   // noRetry：确定性失败（缺设计 / 参考没确认）不进退避重试
           else { ok = true; break; }
         } catch (e) { lastErr = (e && e.message) || String(e); }
