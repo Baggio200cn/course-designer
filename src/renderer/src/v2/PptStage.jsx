@@ -7,6 +7,7 @@ import StageSection from './StageSection';
 import { buildPptTextFramework, PPT_TEMPLATE_PRESETS } from './stage-helpers';
 // v4.3.3 新版 · PPT 网格最大化预览（老师反馈：视觉预览不能撑满）
 import { PreviewFullscreen, PreviewFullscreenToggle } from './PreviewFullscreen';
+import VisualWorldPanel from './workbench/VisualWorldPanel';   // 2026-09-08 本课视觉世界（配图取材锚点库）
 
 /* ─────────────────────────────────────────────
    PerPageRegenerate — 2026-05-16 v4.1.4 Phase 2
@@ -2786,7 +2787,7 @@ export default function PptStage({
     .sort((a, b) => a.lessonNumber - b.lessonNumber);
 
   // 2026-09-08 老师选①：参考借鉴是课程级（存 workflowState，注入每一节）——按节工作台把它搬到「课程 → 课件参考」，这里只渲染它
-  if (refsMode === 'only') return <div data-testid="ppt-refs-only">{renderExternalReferences()}</div>;
+  if (refsMode === 'only') return <div data-testid="ppt-refs-only">{renderExternalReferences()}<VisualWorldPanel api={api} notebookId={selectedNotebookId || pptState?.notebookId} /></div>;
 
   return (
     <div className="ppt-stage-root">
@@ -2804,7 +2805,7 @@ export default function PptStage({
         >
           {/* 2026-08-08 老师建议：先参考借鉴、后批量生成——版面顺序 = 工作流顺序
               （上传参考 → 解读确认 → 批量生成时自动注入全部已确认参考） */}
-          {refsMode === 'hide' ? null : renderExternalReferences()}
+          {refsMode === 'hide' ? null : <>{renderExternalReferences()}<VisualWorldPanel api={api} notebookId={selectedNotebookId || pptState?.notebookId} /></>}
           {typeof onBatchGenerateLesson === 'function' && _batchLessons.length >= 2 ? (
             <>
               <div style={{

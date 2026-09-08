@@ -21,6 +21,7 @@
     "v2:buildMaterialIndex": "media",
     "v2:courseFactsDraft": "extract",
     "v2:extractCourseContext": "extract",
+    "v2:buildVisualWorld": "extract",
     "v2:extractWebText": "extract",
     "v2:generateDesign": "create",
     "v2:generateDiagram": "create",

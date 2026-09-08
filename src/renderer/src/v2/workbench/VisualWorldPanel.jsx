@@ -1,0 +1,79 @@
+import React, { useEffect, useMemo, useState } from 'react';
+
+/**
+ * VisualWorldPanel — 「本课视觉世界」锚点库编辑面板（2026-09-08 老师拍板③）
+ *   放在「课程 → 课件参考」里：配图取材只从这些锚点里取；老师可增删、可改档位；「AI 抽取」从语境 / 素材 / 设计 / 参考图重建。
+ *   数据存 workflowState.visualWorld，经 v2:saveVisualWorld / v2:buildVisualWorld；读经 getWorkflowState。
+ */
+const KINDS = ['实物', '场景', '动作', '工具'];
+const MODE_OPTS = [['auto', '自动判（锚点 ≥12 个就本课优先）'], ['course', '本课优先（三类页都必须落在本课世界）'], ['balanced', '均衡（直接页优先本课，抽象页可贴近课程的类比）'], ['analogy', '类比优先（旧规则，给视觉贫瘠的课）']];
+const AUTO_MIN = 12;
+
+export default function VisualWorldPanel({ api, notebookId }) {
+  const [vw, setVw] = useState({ anchors: [], mode: 'auto' });
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState('');
+  const [tip, setTip] = useState('');
+  const canUse = Boolean(api && typeof api.saveVisualWorldV2 === 'function' && notebookId);
+
+  const load = async () => {
+    if (!canUse || typeof api.getWorkflowState !== 'function') return;
+    try {
+      const r = await api.getWorkflowState(notebookId);
+      const w = (r && r.success && r.data && r.data.visualWorld) || { anchors: [], mode: 'auto' };
+      setVw({ anchors: Array.isArray(w.anchors) ? w.anchors : [], mode: w.mode || 'auto' });
+      setText((Array.isArray(w.anchors) ? w.anchors : []).filter((a) => a && a.enabled !== false).map((a) => `${a.term}｜${a.kind || '实物'}`).join('\n'));
+    } catch (_) { /* ignore */ }
+  };
+  useEffect(() => { load(); }, [notebookId]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const parsed = useMemo(() => text.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+    const [term, kind] = l.split(/[｜|]/).map((s) => String(s || '').trim());
+    return { term, kind: KINDS.includes(kind) ? kind : '实物', from: 'teacher', enabled: true };
+  }).filter((a) => a.term), [text]);
+  const effective = vw.mode === 'auto' ? (parsed.length >= AUTO_MIN ? 'course' : 'balanced') : vw.mode;
+  const label = { course: '本课优先', balanced: '均衡', analogy: '类比优先' }[effective];
+
+  const save = async () => {
+    setBusy('save'); setTip('');
+    try {
+      const r = await api.saveVisualWorldV2({ notebookId, anchors: parsed, mode: vw.mode });
+      if (r && r.success) { setTip(`已保存 ${r.data.visualWorld.anchors.length} 个锚点 · 生效档位：${label}`); await load(); }
+      else setTip('保存失败：' + ((r && r.error) || '未知'));
+    } finally { setBusy(''); }
+  };
+  const build = async () => {
+    setBusy('build'); setTip('');
+    try {
+      const r = await api.buildVisualWorldV2({ notebookId });
+      if (r && r.success) { setTip(`AI 抽取 ${r.data.aiCount} 个 · 零 AI 种子 ${r.data.seedCount} 个 · 合并后 ${r.data.visualWorld.anchors.length} 个 · 生效档位：${label}`); await load(); }
+      else setTip('抽取失败：' + ((r && r.error) || '未知'));
+    } finally { setBusy(''); }
+  };
+  if (!canUse) return null;
+  return (
+    <section className="v2-card" data-testid="visual-world-panel" style={{ marginTop: 12 }}>
+      <h4 style={{ margin: '0 0 6px' }}>🎬 本课视觉世界 · 配图取材锚点库</h4>
+      <div className="v2-hint" style={{ marginBottom: 8 }}>
+        每页配图「画什么」只从这里取：实物 / 场景 / 动作 / 工具，一行一个，用「｜」分隔类型（如 <code>分镜工程表｜实物</code>）。
+        抽象页（学习目标 / 考评标准 / 小结）也只允许本课世界内的类比或相关联想；渲染风格另由「配图风格参考」统一，这里不管风格。
+      </div>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
+        <label style={{ fontSize: 12 }}>取材档位：
+          <select value={vw.mode} onChange={(e) => setVw({ ...vw, mode: e.target.value })} data-testid="visual-world-mode" style={{ marginLeft: 4, fontSize: 12 }}>
+            {MODE_OPTS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+          </select>
+        </label>
+        <span className="v2-chip" data-testid="visual-world-effective">当前生效：{label} · 锚点 {parsed.length} 个</span>
+      </div>
+      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(14, Math.max(5, parsed.length + 1))} data-testid="visual-world-text"
+        placeholder={'分镜工程表｜实物\n摄影棚绿幕｜场景\n手在数位板上勾线｜动作\n场记板｜工具'} style={{ width: '100%', fontSize: 12, fontFamily: 'inherit' }} />
+      <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+        <button type="button" className="v2-btn primary" disabled={!!busy} onClick={save} data-testid="visual-world-save">{busy === 'save' ? '保存中…' : '💾 保存锚点库'}</button>
+        <button type="button" className="v2-btn" disabled={!!busy} onClick={build} data-testid="visual-world-build" title="从课程语境、备课素材、已确认设计、参考图主体重建（一次 AI 调用；你手加的保留）">{busy === 'build' ? 'AI 抽取中…' : '✨ AI 抽取 / 重新抽取'}</button>
+        <button type="button" className="v2-btn" disabled={!!busy} onClick={load}>↻ 重新读取</button>
+      </div>
+      {tip ? <div className="v2-hint" style={{ marginTop: 6 }} data-testid="visual-world-tip">{tip}</div> : null}
+    </section>
+  );
+}

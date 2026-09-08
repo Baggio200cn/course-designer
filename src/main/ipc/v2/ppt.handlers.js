@@ -291,6 +291,67 @@ function register(ipcMain, getDeps) {
     } catch (e) { return { success: false, error: e.message }; }
   });
 
+  /** 本课视觉世界：有就用；没有就零 AI 种子（课程信息 + 语境档案 + 已确认设计 + 参考图主体）并落库 */
+  async function ensureVisualWorld(db, notebookId, wf, { notebook = null, designContent = null, designs = null } = {}) {
+    const vwSvc = require('../../services/visual-world.service');
+    if (!vwSvc.enabled()) return null;
+    const cur = wf && wf.visualWorld ? vwSvc.normalizeWorld(wf.visualWorld) : null;
+    if (cur && cur.anchors.length) return cur;
+    const nb = notebook || await db.getNotebookById(notebookId);
+    const arts = await db.listArtifacts({ notebookId }) || [];
+    const ctxArt = arts.filter((a) => a && a.type === 'course_context').sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))[0];
+    const ds = Array.isArray(designs) ? designs : arts.filter((a) => a && a.type === 'design_doc' && a.confirmed);
+    const refs = (wf && Array.isArray(wf.pptExternalReferences)) ? wf.pptExternalReferences.filter((r) => r && r.confirmed) : [];
+    const anchors = vwSvc.seedAnchors({ notebook: nb || {}, courseContext: ctxArt && ctxArt.content, designs: designContent ? [{ content: designContent }].concat(ds) : ds, refs });
+    const seeded = { anchors, mode: 'auto', source: 'seed', updatedAt: new Date().toISOString() };
+    try { if (anchors.length) await db.upsertWorkflowState(notebookId, { visualWorld: seeded }); } catch (_) { /* ignore */ }
+    return seeded;
+  }
+
+  // 2026-09-08 本课视觉世界：老师面板读 / 存 / AI 抽取
+  ipcMain.handle('v2:saveVisualWorld', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      const vwSvc = require('../../services/visual-world.service');
+      const wf = await db.getWorkflowState(notebookId);
+      const prev = wf && wf.visualWorld ? vwSvc.normalizeWorld(wf.visualWorld) : { anchors: [], mode: 'auto' };
+      const next = vwSvc.normalizeWorld({ anchors: Array.isArray(payload.anchors) ? payload.anchors : prev.anchors, mode: payload.mode || prev.mode, source: 'teacher', updatedAt: new Date().toISOString() });
+      await db.upsertWorkflowState(notebookId, { visualWorld: next });
+      return { success: true, data: { visualWorld: next, effectiveMode: vwSvc.effectiveMode(next) } };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+  ipcMain.handle('v2:buildVisualWorld', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      const vwSvc = require('../../services/visual-world.service');
+      const notebook = await db.getNotebookById(notebookId);
+      if (!notebook) return { success: false, error: 'Notebook not found' };
+      const wf = await db.getWorkflowState(notebookId);
+      const arts = await db.listArtifacts({ notebookId }) || [];
+      const ctxArt = arts.filter((a) => a && a.type === 'course_context').sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))[0];
+      const designs = arts.filter((a) => a && a.type === 'design_doc' && a.confirmed);
+      const refs = (wf && Array.isArray(wf.pptExternalReferences)) ? wf.pptExternalReferences.filter((r) => r && r.confirmed) : [];
+      const refSubjects = [].concat(...refs.map((r) => (r.structured && Array.isArray(r.structured.subjects)) ? r.structured.subjects : []));
+      const seed = vwSvc.seedAnchors({ notebook, courseContext: ctxArt && ctxArt.content, designs, refs });
+      let ai = null;
+      try {
+        const aiClient = await createAiClient(payload);
+        if (aiClient) ai = await vwSvc.extractWithAi({ aiClient, notebook, courseContext: ctxArt && ctxArt.content, designs, materialsDigest: vwSvc.materialsDigest(notebook.courseMaterials), refSubjects });
+      } catch (e) { console.warn('[v2:buildVisualWorld] AI 抽取失败，退回零 AI 种子：' + e.message); }
+      // 合并：AI 抽取在前（更具体），种子补漏；老师之前手加的（from=teacher）保留
+      const teacherKept = (wf && wf.visualWorld ? vwSvc.normalizeWorld(wf.visualWorld).anchors : []).filter((a) => a.from === 'teacher');
+      const next = vwSvc.normalizeWorld({ anchors: [].concat(teacherKept, ai || [], seed), mode: (wf && wf.visualWorld && wf.visualWorld.mode) || 'auto', source: ai ? 'ai' : 'seed', updatedAt: new Date().toISOString() });
+      await db.upsertWorkflowState(notebookId, { visualWorld: next });
+      return { success: true, data: { visualWorld: next, effectiveMode: vwSvc.effectiveMode(next), aiCount: ai ? ai.length : 0, seedCount: seed.length } };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
   ipcMain.handle('v2:pptStoryboardPrompts', async (event, payload = {}) => {
     try {
       const { db } = getDeps();
@@ -302,10 +363,13 @@ function register(ipcMain, getDeps) {
       if (!notebook) return { success: false, error: 'Notebook not found' };
       const aiClient = await createAiClient(payload);
       if (!aiClient) return { success: false, error: '未配置 AI 客户端' };
-      const { generateVisualStoryboard, withConcurrency } = require('../../script/ppt-pipeline-v2');
+      // F59：只返回新提示词不落库；2026-09-08 起走 generateStoryboardAudited（内部仍是 generateVisualStoryboard + 取材审计 + 定点重排）
+      const { generateStoryboardAudited, withConcurrency } = require('../../script/ppt-pipeline-v2');
       const kgSvc = require('../../services/knowledge-graph.service');
       const arts = await db.listArtifacts({ notebookId }) || [];
       const byLesson = kgSvc.latestByLesson(arts, 'ppt_outline');
+      const visualWorld = await ensureVisualWorld(db, notebookId, await db.getWorkflowState(notebookId), { notebook, designs: arts.filter((a) => a && a.type === 'design_doc' && a.confirmed) });   // 2026-09-08 本课视觉世界
+      const receipts = {};
       const courseContext = {
         industryScenarios: notebook.industryScenarios || '', jobTargets: notebook.jobTargets || '',
         softwareTools: notebook.softwareTools || '',
@@ -319,13 +383,15 @@ function register(ipcMain, getDeps) {
           : Array.isArray(artifact?.content?.pages) ? artifact.content.pages : [];
         const imgPages = pages.filter((p) => p && p.needImage);
         if (!imgPages.length) return;
-        const board = await generateVisualStoryboard({
+        const { board, receipt } = await generateStoryboardAudited({
           aiClient,
           pages: imgPages.map((p) => ({ pageNumber: p.pageNumber, pageType: p.pageType, title: p.title })),
           courseName: notebook.name || '课程',
           lessonTopic: String(artifact?.content?.lessonContext?.topic || artifact?.metadata?.topic || ''),
           courseContext,
+          visualWorld,
         });
+        if (receipt) receipts[ln] = receipt;
         if (!board) return;
         for (const p of imgPages) {
           const b = board.get(Number(p.pageNumber));
@@ -333,7 +399,7 @@ function register(ipcMain, getDeps) {
         }
       });
       if (!boardPages) return { success: false, error: '叙事板没有产出可用意象（AI 返回空或全部为代码渲染页）——请重试' };
-      return { success: true, data: { prompts, count: boardPages } };
+      return { success: true, data: { prompts, count: boardPages, receipts } };
     } catch (e) {
       console.error('[v2:pptStoryboardPrompts] 异常：', e);
       return { success: false, error: e.message };
@@ -525,14 +591,21 @@ function register(ipcMain, getDeps) {
         });
         pages = r.pages; rawPlan = r.rawPlan; pageCount = r.pageCount;
         if (rawPlan) rawPlan.textbookReceipt = r.textbookReceipt || null;   // v4.8 第③批（P1-4）：回执随 rawPlan 出去
-        if (rawPlan) { rawPlan.sourceReceipt = r.sourceReceipt || null; rawPlan.pageBudget = r.pageBudget || null; }   // 2026-09-08 来源账单
+        if (rawPlan) { rawPlan.sourceReceipt = r.sourceReceipt || null; rawPlan.pageBudget = r.pageBudget || null; rawPlan.visualReceipt = null; }   // 2026-09-08 来源账单（V1 无叙事板）
       } else {
         console.log('[v2:generatePptPlan] 使用 V2 双阶段 pipeline（大纲 → 逐页详情）');
         // 2026-05-15 P2-5：通过 IPC event.sender 把进度事件推到渲染进程
         // 2026-05-16 v4.2.0 Phase A'-3：design-first 主输入，lecture 仅旧数据兜底
         const pptProgress = require('../../services/ppt-progress.service').createPptProgressMapper();   // 2026-09-08 真进度条
         let sourceMode = null;   // 2026-09-08 来源契约三档：课程设置（workflowState.sourceMode）
-        try { if (notebookId && typeof db.getWorkflowState === 'function') sourceMode = require('../../services/source-contract.service').modeOf(await db.getWorkflowState(notebookId)); } catch (_) { /* ignore */ }
+        let visualWorld = null;  // 2026-09-08 本课视觉世界（配图取材锚点库）
+        try {
+          if (notebookId && typeof db.getWorkflowState === 'function') {
+            const wf0 = await db.getWorkflowState(notebookId);
+            sourceMode = require('../../services/source-contract.service').modeOf(wf0);
+            visualWorld = await ensureVisualWorld(db, notebookId, wf0, { notebook: await db.getNotebookById(notebookId), designContent });
+          }
+        } catch (e) { console.warn('[v2:generatePptPlan] 视觉世界读取失败（按旧规则取材）：' + e.message); }
         const r = await generatePptPlanV2({
           // ✅ v4.2.0 主输入：design-first
           designContent: designContent || null,
@@ -549,6 +622,8 @@ function register(ipcMain, getDeps) {
           courseContext: courseContextForPpt,
           externalReferences: Array.isArray(payload.externalReferences) ? payload.externalReferences : [],
           sourceMode,
+          visualWorld,
+          visualWorld,
           // 2026-08-09 Sprint C1（审计 N-3）：备课空间素材进 PPT 管线——服务端直取，
           //   不经渲染层搬运；素材缺失=空数组，检索自会"未命中不编造"
           courseMaterials: await (async () => {
@@ -569,7 +644,7 @@ function register(ipcMain, getDeps) {
         });
         pages = r.pages; rawPlan = r.rawPlan; pageCount = r.pageCount;
         if (rawPlan) rawPlan.textbookReceipt = r.textbookReceipt || null;   // v4.8 第③批（P1-4）：回执随 rawPlan 出去
-        if (rawPlan) { rawPlan.sourceReceipt = r.sourceReceipt || null; rawPlan.pageBudget = r.pageBudget || null; }   // 2026-09-08 来源账单
+        if (rawPlan) { rawPlan.sourceReceipt = r.sourceReceipt || null; rawPlan.pageBudget = r.pageBudget || null; rawPlan.visualReceipt = null; }   // 2026-09-08 来源账单（V1 无叙事板）
         if (r.failedCount > 0) {
           console.warn(`[v2:generatePptPlan] V2 pipeline 有 ${r.failedCount} 页走兜底`);
         }
