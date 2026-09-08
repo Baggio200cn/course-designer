@@ -824,7 +824,7 @@ const fakeDb = {
     ok(/effectiveImageStyle/.test(rt29) && /referenceImageDirective/.test(rt29),
       '文图双注入：页级参考启用时其解读文字替换全局风格指令（不再打架）');
     ok(/referenceImageDirective: String/.test(read('src/main/index.js'))
-      && /analyzeReferenceV2\(\{ purpose: 'imageStyle'/.test(read('src/renderer/src/v2/PptStage.jsx')),
+      && /analyzeReferenceV2\(\{ (notebookId: pptState\.notebookId, )?purpose: 'imageStyle'/.test(read('src/renderer/src/v2/PptStage.jsx')),   // 2026-09-08 起带 notebookId 进任务台
       '文图双注入：页级参考上传即 AI 解读并入白名单持久化');
     // 2026-08-12 老师反馈"新版式没生效"：合成 slide 是烘焙缓存，须提供重新合成入口
     ok(/handleRecomposePages/.test(va29) && /烘焙缓存/.test(va29),

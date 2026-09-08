@@ -32,6 +32,7 @@ export const CHANNEL_PRODUCT = {
   'v2:generateSchedule': 'schedule', 'v2:generateReport': 'report', 'v2:reportChatPatch': 'report',
   'v2:extractCourseContext': 'material', 'v2:previewCourseInfoFromFiles': 'material', 'v2:courseFactsDraft': 'material',
   'v2:autoPathRun': 'autopath',
+  'v2:analyzeReference': 'ppt', 'v2:buildMaterialIndex': 'material',   // 2026-09-08：参考解读 / 素材向量索引也进任务台
 };
 export const CHANNEL_LABEL = {
   'v2:generateDesign': '教学设计', 'v2:importDesign': '导入教学设计',
@@ -43,6 +44,7 @@ export const CHANNEL_LABEL = {
   'v2:generateSchedule': '进度表', 'v2:generateReport': '实施报告', 'v2:reportChatPatch': '报告 AI 改稿',
   'v2:extractCourseContext': '课程语境档案', 'v2:previewCourseInfoFromFiles': '课程信息预填', 'v2:courseFactsDraft': '课程事实',
   'v2:autoPathRun': '目标直达（AI 铺路）', 'v2:generateStageInfographic': '信息图', 'v2:generateDiagram': '示意图',
+  'v2:analyzeReference': '参考解读', 'v2:buildMaterialIndex': '素材向量索引',
 };
 export function jobLabel(job) {
   const sc = (job && job.scope) || {};

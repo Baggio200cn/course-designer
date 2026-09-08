@@ -638,3 +638,7 @@ v4.8.0 更新改做到新稿——导航加 09、首屏标签带版本、STEP 9�
 ## 2026-09-08 讲稿草稿并行版（C 类实验 · 开关，默认关）
 - 单元 = PPT 页（不是"五环节"：草稿本就按页出口播）。`lecture-draft-parallel.service`：每组 ≤6 页、拿完整骨架只写自己的页、开场/收尾各归首/末组、页号沿用 P 号、缺页重试一次。`v2:lessonGenerateDraft` 里 `YUKE_EXP_LECTURE_PARALLEL=1` 或 payload.experimental.parallelDraft 才走，失败退回单次，`data.experiment` 带统计。门禁 `verify-lecture-parallel.js` 13/13 进 gate。
 - 判官协议见 `.claude/candidates/2026-09-08-讲稿草稿并行实验.md`：基线夜跑 → 开关夜跑 → 三数不劣化 + L3 6/6 + 衔接专项人工 → 采纳才默认开。**一次只动一个变量**：等路由上线稳定后再跑。
+
+## 2026-09-08 向量接口线上探测通过 + 参考解读慢的可见性
+- **探测**：维度 2048、首次 274 ms、同义余弦 0.51 / 无关 0.17（VEC_MIN_COS=0.3 落在中间，合适）。多模态向量接口响应形状与客户端一致。
+- **老师「图片阶段时长很长」**：参考解读（v2:analyzeReference）是账本里的单，但 payload 没带 notebookId → 任务台按课过滤看不到它，老师只见「解读中…」无用时；解读走推理模型（路由上线后 extract 类关推理会快）。改：两处调用带 notebookId；lesson-matrix 给 analyzeReference / buildMaterialIndex 标签与产物归属；条目显示「解读中… Ns」（有条目在解读时每秒重绘）。ui-shell 41/41。

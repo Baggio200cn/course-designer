@@ -104,6 +104,9 @@ async function main() {
     const pptSrc = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/PptStage.jsx'), 'utf8');
     ok(/async function shrinkImageForRef\(file\)/.test(pptSrc) && /REF_IMAGE_MAX_EDGE = 1600/.test(pptSrc) && /const shr = await shrinkImageForRef\(file\);/.test(pptSrc) && (pptSrc.match(/shrinkImageForRef\(file\)/g) || []).length >= 2, '参考图浏览器端先缩到 1600px 再传（课程级 + 页级两处上传都走）');
     ok(/refsMode === 'only' \? '点右下角「去课次 → 课件生成」，' : '去下方「多节批量」开跑，'/.test(pptSrc), '完成提示按显示模式指路（课程级视图指右下角按钮）');
+    ok((pptSrc.match(/analyzeReferenceV2\(\{\s*notebookId: pptState\.notebookId/g) || []).length === 2 && /const \[refsTick, setRefsTick\]/.test(pptSrc) && /解读中…\$\{r\._t0/.test(pptSrc), '参考解读：单带课程号（进任务台）+ 条目显示已用秒数');
+    const lm = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/workbench/lesson-matrix.js'), 'utf8');
+    ok(/'v2:analyzeReference': '参考解读'/.test(lm) && /'v2:buildMaterialIndex': '素材向量索引'/.test(lm), '任务台：参考解读 / 素材向量索引 有中文标签');
     ok(/refsMode = 'all'/.test(pptSrc) && /if \(refsMode === 'only'\) return <div data-testid="ppt-refs-only">\{renderExternalReferences\(\)\}<\/div>;/.test(pptSrc) && /\{refsMode === 'hide' \? null : renderExternalReferences\(\)\}/.test(pptSrc), 'PptStage 三种参考显示模式：旧壳 all / 课程项 only / 节级 hide');
     ok(/备课资料/.test(await page.textContent('[data-testid="wb-title"]')), '中栏标题 = 备课资料');
     ok(await page.locator('[data-testid="wb-generate"]').count() === 1 && await page.locator('.wb-btn.primary').count() >= 1, '一屏只有一个橙色主按钮「生成 ▾」在顶行');

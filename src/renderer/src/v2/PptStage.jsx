@@ -613,6 +613,10 @@ export default function PptStage({
   const [pipelineProgress, setPipelineProgress] = React.useState(null);
   // 2026-09-08 老师「课件参考历史记录为 0」：参考此前只在保存/确认课件时随包落库，只确认参考不生成课件 → 刷新即丢。
   //   现在参考清单一变（加 / 删 / 解读 / 确认）就单独落库；从库里回读不算变化，不会把空列表写回去。
+  // 2026-09-08 「解读中」要显示已用秒数：有条目在解读时每秒重绘一次（没有就不跑）
+  const [refsTick, setRefsTick] = React.useState(Date.now());
+  const anyAnalyzing = (pptState.externalReferences || []).some((r) => r && r.status === 'analyzing');
+  React.useEffect(() => { if (!anyAnalyzing) return undefined; const t = setInterval(() => setRefsTick(Date.now()), 1000); return () => clearInterval(t); }, [anyAnalyzing]);
   const refsDirtyRef = React.useRef(0);
   React.useEffect(() => {
     if (!refsDirtyRef.current) return;
@@ -871,7 +875,7 @@ export default function PptStage({
       //   点缀色/构图）提炼成文字指令——图锚定质感、文字锚定配色构图，跟随度双保险。
       //   异步补写，解读失败不影响图参考本身。
       if (typeof api.analyzeReferenceV2 === 'function') {
-        api.analyzeReferenceV2({ purpose: 'imageStyle', imageBase64, imageFormat: fmt, courseName: '' })
+        api.analyzeReferenceV2({ notebookId: pptState.notebookId, purpose: 'imageStyle', imageBase64, imageFormat: fmt, courseName: '' })
           .then((ar) => {
             const directive = ar?.success ? String(ar.data?.structured?.directive || '') : '';
             if (directive) updateCurrentPage({ referenceImageDirective: directive });
@@ -2087,7 +2091,7 @@ export default function PptStage({
       // _scanText：链接扫描用**未截断全文**（content 为控制 prompt 预算会截到 8000 字，
       //   资源库排后面的链接会被截掉——老师实测 54 条只剩 46 条）。只用于扫描，不入状态。
       const scanText = entry._scanText || entry.content;
-      const e = { ...entry, _rid: rid, status: 'analyzing' };
+      const e = { ...entry, _rid: rid, status: 'analyzing', _t0: Date.now() };
       delete e._scanText;
       setPptState((prev) => ({
         ...prev,
@@ -2274,6 +2278,7 @@ export default function PptStage({
       apply({ status: 'analyzing', _err: '' });
       try {
         const res = await api.analyzeReferenceV2({
+          notebookId: pptState.notebookId,   // 2026-09-08 老师「解读时长很长」：带课程号 → 这张单进任务台，看得到用时
           purpose: refObj.purpose,
           content: refObj.content,
           imageBase64: refObj.imageBase64,
@@ -2686,7 +2691,7 @@ export default function PptStage({
               .map(({ r, i }) => {
               const statusBadge = r.confirmed
                 ? { t: '✓ 已确认采纳', c: '#166534', b: '#DCFCE7' }
-                : r.status === 'analyzing' ? { t: '🤖 解读中…', c: '#92400E', b: '#FEF3C7' }
+                : r.status === 'analyzing' ? { t: `🤖 解读中…${r._t0 ? ' ' + Math.max(0, Math.round((refsTick - r._t0) / 1000)) + 's' : ''}`, c: '#92400E', b: '#FEF3C7' }
                 : r.status === 'analyzed' ? { t: '待你确认', c: '#9A3412', b: '#FFEDD5' }
                 : { t: '待解读', c: '#64748B', b: '#F1F5F9' };
               return (
