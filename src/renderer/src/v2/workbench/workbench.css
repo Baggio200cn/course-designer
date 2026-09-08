@@ -140,3 +140,7 @@ html[data-yk-shell="wb"] #yuke-job-pill { display: none !important; }
 .wb-ilv.block { color: #E76A62; }
 .wb-ilv.warn { color: #E0A94B; }
 .wb-cempty { color: var(--wb-console-dim); font-family: system-ui, sans-serif; }
+
+/* 2026-09-08 新壳的右栏抽屉宿主：老壳里 .v48-drawer 绝对定位在 .v2-layout 内；新壳用一个零宽的 fixed 宿主贴右边，抽屉从它向左展开 */
+.wb-drawer-host { position: fixed; top: 0; right: 0; bottom: 0; width: 0; z-index: 60; }
+.wb-drawer-host .v48-drawer { top: 0; }

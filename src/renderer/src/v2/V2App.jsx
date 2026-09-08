@@ -4674,6 +4674,21 @@ export default function V2App() {
     return <div className="v2-shell"><main className="v2-home"><div className="v2-placeholder">请在 Electron 桌面环境中运行。</div></main></div>;
   }
 
+  // 2026-09-08 老师「课程信息打不开」：右栏抽屉此前只挂在老壳分支，新壳按钮切了 expertMode 却没有东西可显示。抽成一个元素两壳共用
+  const contextDrawerEl = (
+    <ContextDrawer
+      open={expertMode}
+      notebook={selectedNotebook}
+      costChip={<CourseCostChip notebookId={selectedNotebook?.id} />}
+      onEditCtx={openEditCtx} resources={resources}
+      sourceModeCtl={{ mode: workflowState?.sourceMode || 'balanced', set: (m) => api.setSourceModeV2({ notebookId: selectedNotebookId, mode: m }).then(() => loadNotebookContext(selectedNotebookId)) }}
+      onImport={importResources} onOpenResource={openResourceItem} onDeleteResource={deleteResource}
+      isWeb={Boolean(window.__YUKE_WEB__)} onDownloadZip={downloadCourseZip}
+      onOpenWorkspace={() => api.openNotebookWorkspaceRoot(selectedNotebookId)} onWorkbench={() => setShowWorkbench(true)}
+      stageDurations={workflowState?.stageDurations}
+      stageTitles={STAGE_TITLE_MAP} dt={dt}
+    />
+  );
   const stageNodes = (
     <>
             {currentStage === 'ppt' && arr(currentRuntimeMeta.quality?.errors).length > 0 ? (
@@ -4960,9 +4975,10 @@ export default function V2App() {
       {!selectedNotebookId ? (
         <HomeView notebooks={notebooks} onSelect={setSelectedNotebookId} onDelete={deleteNotebookAction} onCreateClick={() => setShowCreate(true)} onApiClick={() => { loadApiForm(); setShowApi(true); }} onHelpClick={() => setShowHelp(true)} />
       ) : lessonFirst ? (
-        <LessonWorkbench {...shellProps}>
-          {stageNodes}
-        </LessonWorkbench>
+        <>
+          <LessonWorkbench {...shellProps}>{stageNodes}</LessonWorkbench>
+          <div className="wb-drawer-host">{contextDrawerEl}</div>
+        </>
       ) : (
         <div className={`v2-layout v48-layout${expertMode ? ' v48-drawer-open' : ''}`}>
           {/* v4.8 三栏归位：左栏只剩一条阶段轨（原「笔记本列表 / 阶段导航 / 素材与工作区」三段与右下角浮标全部退役） */}
@@ -5031,23 +5047,7 @@ export default function V2App() {
               onNext={() => { if (v48NextStage) selectStage(v48NextStage); }}
             />
           </main>
-          <ContextDrawer
-            open={expertMode}
-            notebook={selectedNotebook}
-            costChip={<CourseCostChip notebookId={selectedNotebook?.id} />}
-            onEditCtx={openEditCtx} resources={resources}
-            sourceModeCtl={{ mode: workflowState?.sourceMode || 'balanced', set: (m) => api.setSourceModeV2({ notebookId: selectedNotebookId, mode: m }).then(() => loadNotebookContext(selectedNotebookId)) }}
-            onImport={importResources}
-            onOpenResource={openResourceItem}
-            onDeleteResource={deleteResource}
-            isWeb={Boolean(window.__YUKE_WEB__)}
-            onDownloadZip={downloadCourseZip}
-            onOpenWorkspace={() => api.openNotebookWorkspaceRoot(selectedNotebookId)}
-            onWorkbench={() => setShowWorkbench(true)}
-            stageDurations={workflowState?.stageDurations}
-            stageTitles={STAGE_TITLE_MAP}
-            dt={dt}
-          />
+          {contextDrawerEl}
         </div>
       )}
 
