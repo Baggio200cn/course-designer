@@ -267,6 +267,13 @@ export default function QuizStage({ selectedNotebookId, api, assistantStatus, se
   // 簇B-3：单节生成（不弹窗，供批量循环）—— 按节出题 + 保存
   const generateOneQuiz = async (lesson) => {
     try {
+      // 2026-09-08 Web 模式一节一张单（生成 + 保存在服务器端）；刷新不丢
+      if (typeof window !== 'undefined' && window.__YUKE_WEB__ && typeof api.quizLessonBatchStepV2 === 'function') {
+        const r = await api.quizLessonBatchStepV2({ notebookId: selectedNotebookId, lessonNumber: lesson.lessonNumber, topic: lesson.topic });
+        const list = await api.quizListV2(selectedNotebookId);
+        if (list?.success) setSavedQuizzes(list.data?.quizzes || []);
+        return r?.success ? (r.data || { ok: false, error: '空返回' }) : { ok: false, error: r?.error || '出题失败' };
+      }
       const g = await api.quizGenerateV2({ notebookId: selectedNotebookId, lessonNumber: lesson.lessonNumber, options: {} });
       if (!g?.success) return { ok: false, error: g?.error || '出题失败' };
       const qs = g.data?.quizSet;

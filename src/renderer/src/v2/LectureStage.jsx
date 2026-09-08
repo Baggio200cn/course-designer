@@ -957,6 +957,12 @@ export default function LectureStage({
       weekRange: m.weekRange || '',
     };
     try {
+      // 2026-09-08 Web 模式一节一张单（草稿 → 正式稿 → 保存 → 确认 全在服务器端）；刷新不丢，未经审核仍不代确认
+      if (typeof window !== 'undefined' && window.__YUKE_WEB__ && typeof api.lectureLessonBatchStepV2 === 'function') {
+        const r = await api.lectureLessonBatchStepV2({ notebookId: selectedNotebookId, lessonMeta, lessonId: lesson._existingId || undefined });
+        await refreshLessons();
+        return r?.success ? (r.data || { ok: false, error: '空返回' }) : { ok: false, error: r?.error || '生成失败' };
+      }
       // ① 草稿
       const d = await api.lessonGenerateDraftV2({ notebookId: selectedNotebookId, lessonMeta, referenceMaterials: [] });
       if (!d?.success) return { ok: false, error: d?.error || '草稿生成失败' };

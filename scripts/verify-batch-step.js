@@ -1,0 +1,92 @@
+#!/usr/bin/env node
+'use strict';
+/**
+ * verify-batch-step.js — 按节批量「一节一张单」门禁（2026-09-08 老师拍板）
+ *   ① 课件：规划 → 补图提示 → 确认（lessonContext 带节次/主题）→ 质检；质检有 block → ok:false；无已确认设计 → ok:false
+ *   ② 讲稿：草稿 → 正式稿 → 保存 → 确认；断点记 savedLessonId；未经审核（REVIEW_SKIPPED）→ 留草稿、ok:false 说明
+ *   ③ 测验 / 作业：生成 → 保存，metadata 带节次主题
+ *   ④ 接线：四通道在 job-channels / ai-routing / preload；四处前端 generateOne 在 Web 模式投单；任务台有标签
+ * 用 _invoke 注册表打桩，不调 AI、不碰库。
+ */
+const fs = require('fs');
+const path = require('path');
+const ROOT = path.resolve(__dirname, '..');
+let pass = 0; let fail = 0;
+const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ ' + m); } };
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+
+(async () => {
+  console.log('\n═══ verify-batch-step · 按节批量一节一张单 ═══\n');
+  const { HANDLERS } = require(path.join(ROOT, 'src/main/ipc/_invoke.js'));
+  const calls = [];
+  const stub = (ch, fn) => HANDLERS.set(ch, async (event, payload) => { calls.push({ ch, payload }); return fn(payload); });
+  stub('v2:generatePptPlan', (p) => ({ success: true, data: { pages: [{ pageNumber: 1, title: '封面', keyContent: ['a'] }, { pageNumber: 2, title: '正文', imagePrompt: '已有' }], textbookReceipt: { matchedSegments: 0, reason: '无对口素材' } } }));
+  stub('v2:confirmPptStage', () => ({ success: true }));
+  let blocks = [];
+  stub('v2:assessPptPagesQuality', () => ({ success: true, data: { blocks } }));
+  stub('v2:lessonGenerateDraft', (p) => ({ success: true, data: { draftScript: '草'.repeat(300), lessonId: p.lessonId || 501 } }));
+  stub('v2:lessonGenerateFormal', () => ({ success: true, data: { finalScript: '终稿', qualityMeta: { reviewSkipped: false } } }));
+  stub('v2:lessonSave', (p) => ({ success: true, data: { lessonId: p.lessonId || 502 } }));
+  let skipReview = false;
+  stub('v2:lessonConfirm', () => (skipReview ? { success: false, code: 'REVIEW_SKIPPED', gate: { skipReason: '审稿超时' } } : { success: true }));
+  stub('v2:quizGenerate', () => ({ success: true, data: { quizSet: { metadata: { chapter: '第一章' }, questions: [1, 2] } } }));
+  stub('v2:quizSave', () => ({ success: true, data: { quizId: 701 } }));
+  stub('v2:homeworkGenerate', (p) => ({ success: true, data: { homeworkSet: { metadata: { chapter: '第二章' }, tasks: new Array(p.options.taskCount).fill(0) } } }));
+  stub('v2:homeworkSave', () => ({ success: true, data: { homeworkId: 801 } }));
+
+  const design = { id: 42, type: 'design_doc', stage: 'design', status: 'confirmed', confirmed: true, metadata: { lessonNumber: 2, topic: '双时空色彩', theoryHours: 1, practiceHours: 1 } };
+  const db = { getNotebookById: async () => ({ id: 9, name: '漫剧课' }), listArtifacts: async () => [design] };
+  const fakeIpc = { handle: (ch, fn) => HANDLERS.set(ch, fn) };
+  require(path.join(ROOT, 'src/main/ipc/v2/batch-step.handlers.js')).register(fakeIpc, () => ({ db }));
+  const call = (ch, payload, job = null) => HANDLERS.get(ch)({ __job: job }, payload);
+
+  // ① 课件
+  const p1 = await call('v2:pptLessonBatchStep', { notebookId: 9, lessonNumber: 2, templateKey: 'tpl', styleMode: 'gnfz', externalReferences: [{ purpose: 'style', digest: 'x' }, { purpose: 'content', digest: 'y' }] });
+  const seq = calls.map((c) => c.ch);
+  const plan = calls.find((c) => c.ch === 'v2:generatePptPlan').payload; const conf = calls.find((c) => c.ch === 'v2:confirmPptStage').payload;
+  ok(p1.success && p1.data.ok === true && /未引用到备课空间教材/.test(p1.data.warn || ''), '① 课件整节：ok + 教材零命中如实 warn');
+  ok(seq.join('>') === 'v2:generatePptPlan>v2:confirmPptStage>v2:assessPptPagesQuality', `① 顺序：规划 → 确认 → 质检（${seq.join(' > ')}）`);
+  ok(plan.designId === 42 && plan.externalReferences.length === 1 && plan.externalReferences[0].purpose === 'content' && plan.templateKey === 'tpl', '① 规划用已确认设计；标准版式下风格参考不注入（与单节同规则）');
+  ok(conf.lessonContext.lessonNumber === 2 && conf.lessonContext.topic === '双时空色彩' && conf.lessonContext.totalHours === 2 && conf.pptPages.every((p) => p._lessonNumber === 2 && p.imagePrompt), '① 确认带节次身份，缺 imagePrompt 的页已补');
+  calls.length = 0; blocks = ['P3 占位'];
+  const p2 = await call('v2:pptLessonBatchStep', { notebookId: 9, lessonNumber: 2 });
+  ok(p2.success && p2.data.ok === false && /质检未过需重试/.test(p2.data.error), '① 质检有 block → ok:false 需重试（不算成功）');
+  blocks = [];
+  const p3 = await call('v2:pptLessonBatchStep', { notebookId: 9, lessonNumber: 5 });
+  ok(p3.success && p3.data.ok === false && /无已确认教学设计/.test(p3.data.error), '① 无已确认设计 → ok:false');
+
+  // ② 讲稿
+  calls.length = 0; const cps = []; const job = { checkpoint: {}, setCheckpoint: async (c) => { cps.push(c); }, setProgress: async () => {} };
+  const l1 = await call('v2:lectureLessonBatchStep', { notebookId: 9, lessonMeta: { lessonNumber: 2, topic: 't' } }, job);
+  ok(l1.success && l1.data.ok === true && l1.data.lessonId === 501 && calls.map((c) => c.ch).join('>') === 'v2:lessonGenerateDraft>v2:lessonGenerateFormal>v2:lessonSave>v2:lessonConfirm', '② 讲稿整节：草稿 → 正式稿 → 保存 → 确认');
+  ok(cps.length === 1 && cps[0].savedLessonId === 501 && calls[2].payload.lessonId === 501, '② 草稿落库即记断点 savedLessonId，保存用同一份（不重复建）');
+  calls.length = 0; skipReview = true;
+  const l2 = await call('v2:lectureLessonBatchStep', { notebookId: 9, lessonMeta: { lessonNumber: 2 } });
+  ok(l2.success && l2.data.ok === false && /未经 AI 审核（审稿超时）/.test(l2.data.error) && calls.some((c) => c.ch === 'v2:lessonSave'), '② 未经审核 → 已保存为草稿但不代确认，ok:false 说明');
+  skipReview = false;
+  const l3 = await call('v2:lectureLessonBatchStep', { notebookId: 9, lessonMeta: { lessonNumber: 2 } }, { checkpoint: { savedLessonId: 777 }, setCheckpoint: async () => {}, setProgress: async () => {} });
+  ok(l3.data.lessonId === 777 && calls.find((c) => c.ch === 'v2:lessonGenerateDraft' && c.payload.lessonId === 777), '② 上一任 Worker 已落库 → 本次只更新那份（断点续跑不重复）');
+
+  // ③ 测验 / 作业
+  calls.length = 0;
+  const q = await call('v2:quizLessonBatchStep', { notebookId: 9, lessonNumber: 2, topic: '色彩' });
+  const qs = calls.find((c) => c.ch === 'v2:quizSave').payload;
+  ok(q.success && q.data.ok === true && q.data.id === 701 && qs.metadata.lessonNumber === 2 && qs.metadata.topic === '色彩' && qs.metadata.chapter === '第一章', '③ 测验整节：生成 → 保存，metadata 带节次 / 主题 / 章');
+  const h = await call('v2:homeworkLessonBatchStep', { notebookId: 9, lessonNumber: 2, topic: '色彩' });
+  const hg = calls.find((c) => c.ch === 'v2:homeworkGenerate').payload;
+  ok(h.success && h.data.ok === true && h.data.id === 801 && hg.options.taskCount === 4, '③ 作业整节：生成（taskCount 4）→ 保存');
+
+  // ④ 接线
+  const four = ['v2:pptLessonBatchStep', 'v2:lectureLessonBatchStep', 'v2:quizLessonBatchStep', 'v2:homeworkLessonBatchStep'];
+  const jc = require(path.join(ROOT, 'src/main/jobs/job-channels.json')).channels;
+  const routing = require(path.join(ROOT, 'src/main/api/ai-routing.json')).channels;
+  const pre = read('src/preload/index.js');
+  ok(four.every((c) => jc.includes(c)) && four.every((c) => routing[c] === 'create') && four.every((c) => pre.includes(`'${c}'`)), '④ 四通道在 job-channels（Worker 单）/ ai-routing（create）/ preload');
+  ok(/pptBatchStepWeb\(api, \{/.test(read('src/renderer/src/v2/V2App.jsx')) && /api\.pptLessonBatchStepV2\(\{/.test(read('src/renderer/src/v2/workbench/batch-step.js')) && /api\.lectureLessonBatchStepV2\(\{/.test(read('src/renderer/src/v2/LectureStage.jsx')) && /api\.quizLessonBatchStepV2\(\{/.test(read('src/renderer/src/v2/QuizStage.jsx')) && /api\.homeworkLessonBatchStepV2\(\{/.test(read('src/renderer/src/v2/HomeworkStage.jsx')), '④ 四处前端 generateOne 在 Web 模式投单（桌面仍走老路）');
+  const lm = read('src/renderer/src/v2/workbench/lesson-matrix.js');
+  ok(four.every((c) => lm.includes(`'${c}': `)) && /课件（批量·整节）/.test(lm), '④ 任务台：四通道有产物归属与中文标签');
+  ok(/v2BatchStepHandlers\.register\(ipcMain, getDeps\)/.test(read('src/main/ipc/_registry.js')), '④ 注册表已挂');
+
+  console.log(`\n═══ 结果：${pass}/${pass + fail} 通过 ═══`);
+  process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error(e && e.stack || e); process.exit(1); });

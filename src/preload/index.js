@@ -73,7 +73,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   generateGenericImage: (payload) => ipcRenderer.invoke('images:generateGeneric', payload),
   saveRefImage: (payload) => ipcRenderer.invoke('images:saveRefImage', payload),
   savePptReferencesV2: (payload) => ipcRenderer.invoke('v2:savePptReferences', payload),   // 2026-09-08 参考清单单独落库
-  buildMaterialIndexV2: (payload) => ipcRenderer.invoke('v2:buildMaterialIndex', payload),   // 2026-09-08 素材段落向量索引（Worker 单）   // 2026-08-10 图生图：参考图落盘
+  buildMaterialIndexV2: (payload) => ipcRenderer.invoke('v2:buildMaterialIndex', payload),   // 2026-09-08 素材段落向量索引（Worker 单）
+  // 2026-09-08 按节批量一节一张单：生成 + 落库 + 确认在服务器端，刷新 / 关页不丢
+  pptLessonBatchStepV2: (payload) => ipcRenderer.invoke('v2:pptLessonBatchStep', payload),
+  lectureLessonBatchStepV2: (payload) => ipcRenderer.invoke('v2:lectureLessonBatchStep', payload),
+  quizLessonBatchStepV2: (payload) => ipcRenderer.invoke('v2:quizLessonBatchStep', payload),
+  homeworkLessonBatchStepV2: (payload) => ipcRenderer.invoke('v2:homeworkLessonBatchStep', payload),   // 2026-08-10 图生图：参考图落盘
   listImageVersions: (taskId) => ipcRenderer.invoke('images:listVersions', taskId),
   regenerateImageVersion: (payload) => ipcRenderer.invoke('images:regenerate', payload),
   rollbackImageVersion: (payload) => ipcRenderer.invoke('images:rollbackVersion', payload),

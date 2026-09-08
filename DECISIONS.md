@@ -642,3 +642,10 @@ v4.8.0 更新改做到新稿——导航加 09、首屏标签带版本、STEP 9�
 ## 2026-09-08 向量接口线上探测通过 + 参考解读慢的可见性
 - **探测**：维度 2048、首次 274 ms、同义余弦 0.51 / 无关 0.17（VEC_MIN_COS=0.3 落在中间，合适）。多模态向量接口响应形状与客户端一致。
 - **老师「图片阶段时长很长」**：参考解读（v2:analyzeReference）是账本里的单，但 payload 没带 notebookId → 任务台按课过滤看不到它，老师只见「解读中…」无用时；解读走推理模型（路由上线后 extract 类关推理会快）。改：两处调用带 notebookId；lesson-matrix 给 analyzeReference / buildMaterialIndex 标签与产物归属；条目显示「解读中… Ns」（有条目在解读时每秒重绘）。ui-shell 41/41。
+
+## 2026-09-08 按节批量「一节一张单」（老师问「批量还在跑，刷新会受影响吗」→ 会 → 拍板改）
+- **根因**：批量每一节两步——生成是账本里的单，"确认落库"是浏览器收到结果后再发的调用（课件 confirmPptStage、讲稿 lessonSave/Confirm、测验/作业 *Save 都不是单）。刷新 → 在跑的节后台跑完没人认领（白烧），没开始的不启动。
+- **改**：`batch-step.handlers.js` 四张单：`v2:pptLessonBatchStep`（规划 → 补图提示 → 确认 → 质检，block 判需重试）、`v2:lectureLessonBatchStep`（草稿 → 正式稿 → 保存 → 确认；断点 savedLessonId；未经审核留草稿 ok:false，不代老师知情）、`v2:quizLessonBatchStep` / `v2:homeworkLessonBatchStep`（生成 → 保存）。全用 invokeHandler 调同一批 handler（与目标直达同路，不复制逻辑）。前端四处 generateOne 在 Web 模式投单（课件那段抽到 `workbench/batch-step.js`，V2App 5648 行守住阈值），桌面仍走老路。结果形状对齐 { ok, error, warn }，批量面板零改动。
+- **通道扫描器教训**：工厂函数生成的 handle 体里看不到标记 → gen-job-channels 显式 INCLUDE 两条；job-channels 50 个。
+- **门禁**：`verify-batch-step.js` 16/16 进 gate（顺序、参考注入规则、节次身份、质检 block、无设计、断点续跑、REVIEW_SKIPPED、metadata、四处接线、任务台标签）；ai-routing 16/16；canvas 954；ui-shell 41；ui-seeded 40。
+- **上线后老师体感**：批量面板照旧点，任务台一节一行「课件（批量·整节）」计时；刷新 / 关页 / 断网都不丢；跑完回来节次圆点已变。

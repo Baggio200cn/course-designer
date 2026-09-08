@@ -250,6 +250,13 @@ export default function HomeworkStage({ selectedNotebookId, api, assistantStatus
   // 簇B-3：单节生成（不弹窗，供批量循环）—— 按节出作业 + 保存
   const generateOneHomework = async (lesson) => {
     try {
+      // 2026-09-08 Web 模式一节一张单（生成 + 保存在服务器端）；刷新不丢
+      if (typeof window !== 'undefined' && window.__YUKE_WEB__ && typeof api.homeworkLessonBatchStepV2 === 'function') {
+        const r = await api.homeworkLessonBatchStepV2({ notebookId: selectedNotebookId, lessonNumber: lesson.lessonNumber, topic: lesson.topic, options: { taskCount: 4 } });
+        const list = await api.homeworkListV2(selectedNotebookId);
+        if (list?.success) setSavedHomeworks(list.data?.homeworks || []);
+        return r?.success ? (r.data || { ok: false, error: '空返回' }) : { ok: false, error: r?.error || '出作业失败' };
+      }
       const g = await api.homeworkGenerateV2({ notebookId: selectedNotebookId, lessonNumber: lesson.lessonNumber, options: { taskCount: 4 } });
       if (!g?.success) return { ok: false, error: g?.error || '出作业失败' };
       const hs = g.data?.homeworkSet;
