@@ -859,16 +859,28 @@ function register(ipcMain, getDeps) {
       const userPrompt = userPromptParts.join('\n').slice(0, 16000);
 
       let draftScript = '';
+      let parallelStats = null;
+      // C 类实验（2026-09-08 老师拍板「做成开关」）：按 PPT 页分组并行写，默认关；开了但失败 → 退回单次
       try {
-        draftScript = await aiClient.chatJson({
-          systemPrompt,
-          userPrompt,
-          temperature: 0.5,
-          maxTokens: 12000,   // D6.1：扩 token，让 21 页讲稿一次出完
-          asText: true,
-        });
-      } catch (e) {
-        return { success: false, error: `AI 生成讲稿失败：${e.message}` };
+        const par = require('../../services/lecture-draft-parallel.service');
+        if (par.isEnabled(payload) && pptSkeletonText && Array.isArray(pptOutline?.pages) && pptOutline.pages.length >= 4) {
+          const r = await par.generateDraftParallel({ aiClient, systemPrompt, skeletonText: pptSkeletonText, pages: pptOutline.pages, totalMinutes, restParts: [textbookBlock, lessonContextText], log: (m) => console.log(m) });
+          draftScript = r.script; parallelStats = r.stats;
+          console.log(`[v2:lessonGenerateDraft] 并行草稿：${r.stats.groups} 组 / ${r.stats.pages} 页 / ${r.stats.totalMs} ms / 缺页 ${r.stats.missingPages.length} / 重试 ${r.stats.retries}`);
+        }
+      } catch (e) { console.warn('[v2:lessonGenerateDraft] 并行草稿失败，退回单次：' + e.message); draftScript = ''; parallelStats = null; }
+      if (!draftScript) {
+        try {
+          draftScript = await aiClient.chatJson({
+            systemPrompt,
+            userPrompt,
+            temperature: 0.5,
+            maxTokens: 12000,   // D6.1：扩 token，让 21 页讲稿一次出完
+            asText: true,
+          });
+        } catch (e) {
+          return { success: false, error: `AI 生成讲稿失败：${e.message}` };
+        }
       }
       if (!draftScript || String(draftScript).trim().length < 200) {
         return { success: false, error: 'AI 返回的讲稿过短，请检查 PPT 骨架 + 辅助素材是否完整' };
@@ -926,6 +938,7 @@ function register(ipcMain, getDeps) {
         success: true,
         data: {
           draftScript: String(draftScript).trim(),
+          experiment: parallelStats,   // C 类实验：并行草稿的分组 / 耗时 / 缺页统计（默认 null）
           lessonId: savedLessonId || undefined,   // F81：回传 id，前端据此走幂等更新而非新建
           lessonMeta,
           // D6.1：返回元数据供 UI 显示

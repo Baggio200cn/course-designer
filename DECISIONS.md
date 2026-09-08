@@ -634,3 +634,7 @@ v4.8.0 更新改做到新稿——导航加 09、首屏标签带版本、STEP 9�
 - **门禁**：`verify-material-index.js` 18/18 进 gate（索引幂等、租户隔离、语义命中、当场补、三种兜底、10 处接线、单在 job-channels/ai-routing、index.js 注入）；db-pg-parity 217、db-migration 31、job-channels 46 无漂移。
 - **线上验证**：`scripts/deploy/probe-embedding.js` 探一次接口（维度 / 耗时 / 同义 vs 无关余弦）——多模态向量接口的响应形状只在真调用时可证，客户端做了两种形状容错。
 - **未做**：教材图文搜图、配图风格图搜图（客户端已有 embedImage，未接）；设置面板未加向量端点字段（全局默认即可）。
+
+## 2026-09-08 讲稿草稿并行版（C 类实验 · 开关，默认关）
+- 单元 = PPT 页（不是"五环节"：草稿本就按页出口播）。`lecture-draft-parallel.service`：每组 ≤6 页、拿完整骨架只写自己的页、开场/收尾各归首/末组、页号沿用 P 号、缺页重试一次。`v2:lessonGenerateDraft` 里 `YUKE_EXP_LECTURE_PARALLEL=1` 或 payload.experimental.parallelDraft 才走，失败退回单次，`data.experiment` 带统计。门禁 `verify-lecture-parallel.js` 13/13 进 gate。
+- 判官协议见 `.claude/candidates/2026-09-08-讲稿草稿并行实验.md`：基线夜跑 → 开关夜跑 → 三数不劣化 + L3 6/6 + 衔接专项人工 → 采纳才默认开。**一次只动一个变量**：等路由上线稳定后再跑。
