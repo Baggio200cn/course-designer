@@ -312,7 +312,7 @@ function register(ipcMain, getDeps) {
           artifactId: artifact?.id || null,
           context: artifact?.content || null,
           confirmed: Boolean(artifact?.confirmed),
-          materials: Array.isArray(nb.courseMaterials) ? nb.courseMaterials : [],
+          materials: (Array.isArray(nb.courseMaterials) ? nb.courseMaterials : []).map((m) => require('../../services/notebook-slim.service').slimMaterial(m, { keepText: true })),   // 2026-09-08 编辑页要正文，不要 segments（1.9 MB）
         },
       };
     } catch (error) {

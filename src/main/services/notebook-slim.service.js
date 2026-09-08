@@ -8,16 +8,22 @@
  * 渲染层没有任何地方读 courseMaterials[].text（备课资料页走 v2:getCourseContext 单独拿全文），
  * 所以这里把 text 剥掉、留 chars，主进程内部调 db.getNotebookById 的路径不受影响。
  */
+/** 单条素材瘦身：剥 text（75 万字节）与 segments（预切段落，190 万字节——线上实测比正文还肥），只留计数 */
+function slimMaterial(m, { keepText = false } = {}) {
+  if (!m || typeof m !== 'object') return m;
+  const { text, segments, ...rest } = m;
+  const out = { ...rest, chars: typeof text === 'string' ? text.length : (Number(m.chars) || 0), segmentCount: Array.isArray(segments) ? segments.length : (Number(m.segmentCount) || 0) };
+  if (keepText) out.text = text; else out.textOmitted = true;
+  // 兜底：以后再长出别的大字段（>4KB 的字符串 / 长数组）也不许出主进程——渲染层只认计数
+  for (const k of Object.keys(out)) {
+    const v = out[k];
+    if (k !== 'text' && ((typeof v === 'string' && v.length > 4096) || (Array.isArray(v) && v.length > 64))) { out[k + 'Omitted'] = true; delete out[k]; }
+  }
+  return out;
+}
 function slimNotebook(nb) {
   if (!nb || typeof nb !== 'object' || !Array.isArray(nb.courseMaterials)) return nb;
-  return {
-    ...nb,
-    courseMaterials: nb.courseMaterials.map((m) => {
-      if (!m || typeof m !== 'object') return m;
-      const { text, ...rest } = m;
-      return { ...rest, chars: typeof text === 'string' ? text.length : (Number(m.chars) || 0), textOmitted: true };
-    }),
-  };
+  return { ...nb, courseMaterials: nb.courseMaterials.map((m) => slimMaterial(m)) };
 }
 
 /** 包 IPC 返回：{ success, data: { notebook } } 或 { success, data: notebook } */
@@ -28,4 +34,4 @@ function slimResult(r, { dataIsNotebook = false } = {}) {
   return r;
 }
 
-module.exports = { slimNotebook, slimResult };
+module.exports = { slimNotebook, slimMaterial, slimResult };
