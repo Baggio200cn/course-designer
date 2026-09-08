@@ -53,7 +53,7 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   ok(p2.success && p2.data.ok === false && /质检未过需重试/.test(p2.data.error), '① 质检有 block → ok:false 需重试（不算成功）');
   blocks = [];
   const p3 = await call('v2:pptLessonBatchStep', { notebookId: 9, lessonNumber: 5 });
-  ok(p3.success && p3.data.ok === false && /无已确认教学设计/.test(p3.data.error), '① 无已确认设计 → ok:false');
+  ok(p3.success && p3.data.ok === false && p3.data.noRetry === true && /无已确认教学设计/.test(p3.data.error), '① 无已确认设计 → ok:false + noRetry（面板不重试）');
 
   // ② 讲稿
   calls.length = 0; const cps = []; const job = { checkpoint: {}, setCheckpoint: async (c) => { cps.push(c); }, setProgress: async () => {} };

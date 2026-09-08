@@ -26,12 +26,14 @@ export default function BatchLessonPanel({
   //   然后自动统计出23节要批量生成」。settingsSlot 用来挂阶段专属设置（如信息图版式）。
   notebookId = 0,
   settingsSlot = null,
+  preflight = null,   // 2026-09-08：开跑前一次性校验 (lessons)=>Promise<{ok,error}>，不过就直接说原因（不进退避重试）
   onBatchFinished,   // 2026-08-06：批量结束后通知父组件刷新复核面板（此前只在挂载时质检一次 → 老师跑完看到 0 节）
 }) {
   const [running, setRunning] = useState(false);
   const [stopping, setStopping] = useState(false);   // 点了停止、但当前节还在收尾
   const [progress, setProgress] = useState(null);   // {phase, lessonNumber, index, total, attempt, waitMs, error, doneCount, failCount}
   const [result, setResult] = useState(null);       // {done, failed, skipped, aborted}
+  const [preflightError, setPreflightError] = useState('');   // 2026-09-08：开跑前校验没过的原因
   // 三期 #7：Shift-left——生成完立刻让 AI 按复核结果修一轮，再给老师批（默认开，记在 localStorage）
   const sfKey = 'yk.shiftLeft.' + String(stageLabel);
   const [shiftLeft, setShiftLeft] = useState(() => { try { const v = window.localStorage.getItem(sfKey); return v === null ? true : v === '1'; } catch (_) { return true; } });
@@ -126,6 +128,12 @@ export default function BatchLessonPanel({
   const runBatch = async (onlyLessons, { resume = false } = {}) => {
     if (typeof generateOne !== 'function' || running) return;
     const target = Array.isArray(onlyLessons) && onlyLessons.length ? onlyLessons : list;
+    // 2026-09-08 老师实测「处理中」其实是每节被门槛拦回后在退避重试：开跑前先校验一次，不过就直接说原因
+    setPreflightError('');
+    if (typeof preflight === 'function') {
+      try { const pf = await preflight(target); if (pf && pf.ok === false) { setPreflightError(String(pf.error || '本批现在不能开跑')); return; } }
+      catch (e) { setPreflightError('开跑前校验出错：' + (e && e.message || e)); return; }
+    }
     const doneSnapshot = liveDone.slice();   // 继续时用它跳过"上次已做完"的节
     abortRef.current = new AbortController();
     setRunning(true); setResult(null); setProgress(null);
@@ -212,6 +220,11 @@ export default function BatchLessonPanel({
 
   return (
     <div className="v2-panel" data-wb="batch" style={{ marginTop: 12, border: '1px solid #CBD5E1' }}>
+      {preflightError ? (
+        <div data-testid="batch-preflight-error" style={{ margin: '0 0 8px', padding: '8px 12px', borderRadius: 6, fontSize: 13, background: '#FEF2F2', border: '1px solid #FCA5A5', color: '#991B1B' }}>
+          ⛔ 本批没有开跑：{preflightError}
+        </div>
+      ) : null}
       <div className="v2-panel-head">
         <h3>📚 多节批量 · {stageLabel}</h3>
           {postFix ? (

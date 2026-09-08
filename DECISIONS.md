@@ -649,3 +649,9 @@ v4.8.0 更新改做到新稿——导航加 09、首屏标签带版本、STEP 9�
 - **通道扫描器教训**：工厂函数生成的 handle 体里看不到标记 → gen-job-channels 显式 INCLUDE 两条；job-channels 50 个。
 - **门禁**：`verify-batch-step.js` 16/16 进 gate（顺序、参考注入规则、节次身份、质检 block、无设计、断点续跑、REVIEW_SKIPPED、metadata、四处接线、任务台标签）；ai-routing 16/16；canvas 954；ui-shell 41；ui-seeded 40。
 - **上线后老师体感**：批量面板照旧点，任务台一节一行「课件（批量·整节）」计时；刷新 / 关页 / 断网都不丢；跑完回来节次圆点已变。
+
+## 2026-09-08 「批量课件为什么这么慢」的实地排查结论 + 开跑前校验
+- **真相**：老师贴的账本 / Worker 日志 / API 日志三方对账：Worker 活着（心跳新鲜）；12:33 部署后 API 没投过任何单、也没跑过课件管线（只有两次 switchActiveLesson）。那次「处理中」的批量在浏览器里就被门槛拦回：「其他学校参考」模式要求风格 / 内容 / 配图风格各确认 1 份，配图风格当时 0 份；每节立即失败 → 面板按"非限流错误"退避重试 3 次 → 看起来像在跑。
+- **顺带发现**：服务器 Worker 单元文件仍是并发 2（安装脚本模板早改 4，但部署只重启不重写）。老师重跑 `setup-worker-service.sh` 后「并发=4」。
+- **改**：BatchLessonPanel 加 `preflight`（开跑前一次性校验，不过就在面板顶部红框直说原因，不进重试）；课件 preflight 在 `workbench/batch-step.js`（参考模式门槛 + 缺设计），V2App 只加一行（5648 行守阈值）；generateOne 的确定性失败带 `noRetry:true`，runner 见 noRetry 只试一次；服务器端整节单缺设计同样 noRetry。门禁：parallel-fanout 29、batch-step 16、ui-shell 42、canvas 954、workflow 317、seeded 40。
+- **仍待做**：闸门 MAX_INFLIGHT 改 env（Worker 放 8）、课件规划把管线进度写进单（真进度条）、批量面板 ETA、跑完通知、课件并发 2（先出第一节）；页级降推理 & 页数按内容预算 → 实验立项。

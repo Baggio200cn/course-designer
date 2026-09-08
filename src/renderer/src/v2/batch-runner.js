@@ -85,7 +85,7 @@ async function runBatch(lessons, generateOne, opts = {}) {
         onProgress(snapshot({ phase: 'start', lessonNumber: ln, index: i, attempt }));
         try {
           const r = await generateOne(lesson);
-          if (r && r.ok === false) { lastErr = r.error || '生成失败'; }
+          if (r && r.ok === false) { lastErr = r.error || '生成失败'; if (r.noRetry) break; }   // noRetry：确定性失败（缺设计 / 参考没确认）不进退避重试
           else { ok = true; break; }
         } catch (e) { lastErr = (e && e.message) || String(e); }
         if (attempt < maxRetries) {

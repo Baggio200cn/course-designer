@@ -29,7 +29,7 @@ import GoalPicker from './shell/GoalPicker';
 import ImportReplace from './shell/ImportReplace';
 import LessonWorkbench from './workbench/LessonWorkbench';   // 批 4（2026-09-07）：按节工作台外壳
 import { useWorkbench } from './workbench/useWorkbench';
-import { pptBatchStepWeb } from './workbench/batch-step';
+import { pptBatchStepWeb, pptBatchPreflight } from './workbench/batch-step';
 import './workbench/workbench.css';   // v4.8 第④批：导入替代生成   // v4.8 第②批：目标直达
 // v4.3.3 八阶段：在线测验 + 课后作业
 import QuizStage from './QuizStage';
@@ -2646,11 +2646,11 @@ export default function V2App() {
         const _missing = [['style', '风格参考'], ['content', '内容素材'], ['imageStyle', '配图风格']]
           .filter(([p]) => !_has(p)).map(([, n]) => n);
         if (_missing.length) {
-          return { ok: false, error: `「其他学校参考」模式需先确认：${_missing.join('、')}（参考借鉴区上传→解读→确认为正式参考）` };
+          return { ok: false, noRetry: true, error: `「其他学校参考」模式需先确认：${_missing.join('、')}（参考借鉴区上传→解读→确认为正式参考）` };
         }
       }
       const design = (pptStateRef.current.confirmedDesigns || []).find((d) => Number(d.lessonNumber) === ln);
-      if (!design) return { ok: false, error: `第${ln}节无已确认教学设计` };
+      if (!design) return { ok: false, noRetry: true, error: `第${ln}节无已确认教学设计` };
       // 2026-09-08 Web 模式一节一张单（生成 + 确认 + 质检在服务器端，刷新不丢）；桌面 / 无接口时 null → 走下面老路
       const stepped = await pptBatchStepWeb(api, { notebookId: selectedNotebookId, lessonNumber: ln, courseName: selectedNotebook?.name, pptState: pptStateRef.current });
       if (stepped) return stepped;
@@ -4749,6 +4749,7 @@ export default function V2App() {
                   },
                 }}
                 onBatchGenerateLesson={handleBatchGeneratePptLesson}
+                onBatchPreflight={(lessons) => pptBatchPreflight(pptStateRef.current, lessons)}
                 onBatchPreviewLesson={handleBatchPreviewLesson}
                 onBatchPreviewAll={handleBatchPreviewAll}
                 onGoNextStage={goNextStage}

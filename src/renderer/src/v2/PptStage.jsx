@@ -541,6 +541,7 @@ export default function PptStage({
   handleBatchGenerateImages,
   batchImageControl,       // F52a：{ paused, pause(), resume(), stop() } 批量配图控制
   onBatchGenerateLesson,           // 簇B-3：单节生成函数（V2App 提供），有则显示多节批量面板
+  onBatchPreflight = null,         // 2026-09-08：批量开跑前一次性校验（V2App 提供）
   onBatchPreviewLesson,            // 2026-06-08：批量中单节完成→预览该节
   onBatchPreviewAll,               // 2026-06-08：批量全部完成→预览全部
   onGoNextStage,                   // 2026-08-08：批量确认后直接进入下一环节（课堂讲稿）
@@ -2814,7 +2815,7 @@ export default function PptStage({
                 {' '}{(pptState.externalReferences || []).filter((r) => r.confirmed).length} 份参考**
                 （风格/内容进页面规划，配图风格进出图）；未确认的不会生效。
               </div>
-              <BatchLessonPanel notebookId={selectedNotebookId} postFix={{ label: '补漏/对齐', run: (ln) => api.pptCoverageFixV2({ notebookId: selectedNotebookId, lessonNumber: ln }) }} stageLabel="教学课件" lessons={_batchLessons} generateOne={onBatchGenerateLesson} busy={busy || batchProgress.running} onPreviewLesson={onBatchPreviewLesson} onPreviewAll={onBatchPreviewAll} api={api} />
+              <BatchLessonPanel preflight={onBatchPreflight} notebookId={selectedNotebookId} postFix={{ label: '补漏/对齐', run: (ln) => api.pptCoverageFixV2({ notebookId: selectedNotebookId, lessonNumber: ln }) }} stageLabel="教学课件" lessons={_batchLessons} generateOne={onBatchGenerateLesson} busy={busy || batchProgress.running} onPreviewLesson={onBatchPreviewLesson} onPreviewAll={onBatchPreviewAll} api={api} />
             </>
           ) : (
             // F49（2026-08-27 老师「明明是4节课为什么不能批量」）：批量名单=已确认的教学设计。

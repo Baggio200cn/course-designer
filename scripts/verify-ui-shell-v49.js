@@ -107,6 +107,9 @@ async function main() {
     ok((pptSrc.match(/analyzeReferenceV2\(\{\s*notebookId: pptState\.notebookId/g) || []).length === 2 && /const \[refsTick, setRefsTick\]/.test(pptSrc) && /解读中…\$\{r\._t0/.test(pptSrc), '参考解读：单带课程号（进任务台）+ 条目显示已用秒数');
     const lm = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/workbench/lesson-matrix.js'), 'utf8');
     ok(/'v2:analyzeReference': '参考解读'/.test(lm) && /'v2:buildMaterialIndex': '素材向量索引'/.test(lm), '任务台：参考解读 / 素材向量索引 有中文标签');
+    const bsrc = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/workbench/batch-step.js'), 'utf8');
+    const blp = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/BatchLessonPanel.jsx'), 'utf8');
+    ok(/export function pptBatchPreflight\(pptState, lessons\)/.test(bsrc) && /onBatchPreflight=\{\(lessons\) => pptBatchPreflight\(pptStateRef\.current, lessons\)\}/.test(fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/V2App.jsx'), 'utf8')) && /preflight=\{onBatchPreflight\}/.test(pptSrc) && /data-testid="batch-preflight-error"/.test(blp) && /if \(r\.noRetry\) break;/.test(fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/batch-runner.js'), 'utf8')), '课件批量开跑前一次性校验（参考模式门槛 / 缺设计）直接说原因；确定性失败不进重试');
     ok(/refsMode = 'all'/.test(pptSrc) && /if \(refsMode === 'only'\) return <div data-testid="ppt-refs-only">\{renderExternalReferences\(\)\}<\/div>;/.test(pptSrc) && /\{refsMode === 'hide' \? null : renderExternalReferences\(\)\}/.test(pptSrc), 'PptStage 三种参考显示模式：旧壳 all / 课程项 only / 节级 hide');
     ok(/备课资料/.test(await page.textContent('[data-testid="wb-title"]')), '中栏标题 = 备课资料');
     ok(await page.locator('[data-testid="wb-generate"]').count() === 1 && await page.locator('.wb-btn.primary').count() >= 1, '一屏只有一个橙色主按钮「生成 ▾」在顶行');

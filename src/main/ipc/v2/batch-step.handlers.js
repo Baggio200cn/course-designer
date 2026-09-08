@@ -53,7 +53,7 @@ function register(ipcMain, getDeps) {
       if (!nb) return { success: false, error: 'Notebook not found' };
       const courseName = String(payload.courseName || nb.name || '课程');
       const design = await confirmedDesignFor(db, notebookId, ln);
-      if (!design) return bad(`第${ln}节无已确认教学设计`);
+      if (!design) return { success: true, data: { ok: false, noRetry: true, error: `第${ln}节无已确认教学设计` } };
       const lm = lessonMetaFromDesign(design);
       const styleMode = payload.styleMode === 'reference' ? 'reference' : 'gnfz';
       const refs = (Array.isArray(payload.externalReferences) ? payload.externalReferences : []).filter((r) => r && (styleMode === 'reference' || r.purpose !== 'style'));

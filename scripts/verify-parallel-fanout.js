@@ -60,6 +60,12 @@ function loadRunner() {
     ok(r.aborted && started <= 3 && r.failed.length === 0 && r.done.length >= 1, `A1 中止：不再开新节（开跑 ${started} 节），在飞的做完这次即止，中止的节不记失败`);
   }
 
+  {
+    let tries = 0;
+    const gen = async (l) => { tries++; return l.lessonNumber === 1 ? { ok: false, noRetry: true, error: '缺设计' } : { ok: true }; };
+    const r = await runBatch([{ lessonNumber: 1 }, { lessonNumber: 2 }], gen, { concurrency: 1, normalBackoffMs: 5, maxRetries: 3 });
+    ok(tries === 2 && r.failed.length === 1 && r.failed[0].error === '缺设计', 'A1 noRetry 的确定性失败只试一次（不进退避重试）');
+  }
   // ── A2 · 面板 / 桥 / 目标直达 / 分镜 / 旧版场景 / 领单公平（源结构）──
   const panel = read('src/renderer/src/v2/BatchLessonPanel.jsx');
   ok(/import \{ runBatch \} from '\.\/batch-runner'/.test(panel) && /concurrency: lessonConcurrency\(\)/.test(panel) && /window\.__YUKE_WEB__\.lessonConcurrency\) \|\| 4/.test(panel), 'A2 面板：Web 模式按 __YUKE_WEB__.lessonConcurrency（默认 4）并行，桌面 1');
