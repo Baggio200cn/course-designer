@@ -232,6 +232,11 @@ async function main() {
       ok(other.status === 404, '别的账号按单号看不到（租户隔离）');
       const lst = await req('GET', '/api/jobs?limit=10', { cookie: ca });
       ok(lst.json && Array.isArray(lst.json.jobs) && lst.json.jobs.some((j) => jb && j.id === jb.id), '任务列表里有这张单（刷新/重登后接着看的数据源）');
+      // 2026-09-08 线上真凶：列表把完整 result / payload 带出（4.1 MB / 48 s 占满 0.5 Mbps 出口）。列表只给摘要，完整结果走单号
+      const inList = lst.json.jobs.find((j) => jb && j.id === jb.id);
+      ok(inList && inList.payload === null && inList.checkpoint === null && (inList.result === null || (inList.result._slim === true && inList.result.success === false && /notebookId 无效/.test(inList.result.error || '') && Object.keys(inList.result).length <= 3)), `任务列表只带摘要：payload/checkpoint 不出、result 只留 success/error（${JSON.stringify(inList && inList.result)}）`);
+      ok(fin && fin.payload && typeof fin.payload === 'object' && fin.result && !('_slim' in fin.result), '按单号取仍是完整 result / payload（等单的人要用）');
+      ok(/data-yk-shell'\)==='wb'\)\{clearTimeout\(timer\);timer=setTimeout\(tick,60000\);return;\}/.test(fs.readFileSync(path.join(ROOT, 'src/server/server.js'), 'utf8')), '旧壳浮标在新壳下不再轮询任务列表（藏起来也不该每 15 s 拉一次）');
       const hz = await req('GET', '/healthz');
       ok(hz.json && hz.json.jobs && hz.json.jobs.workerMode === 'inprocess' && Array.isArray(hz.json.jobs.workersAlive) && hz.json.jobs.workersAlive.length >= 1, `healthz 报任务台：workerMode=${hz.json && hz.json.jobs && hz.json.jobs.workerMode}，活 Worker ${hz.json && hz.json.jobs && hz.json.jobs.workersAlive ? hz.json.jobs.workersAlive.length : '-'}`);
       // 批 3：所有调 AI 的通道都进任务台（清单由脚本扫出）；目标直达在 handler 里自己登记单

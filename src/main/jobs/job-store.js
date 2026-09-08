@@ -64,9 +64,17 @@ async function list({ tenant, notebookId = null, status = null, limit = 50 } = {
   if (notebookId != null) { params.push(Number(notebookId)); conds.push(`(scope->>'notebookId')::numeric = $${params.length}`); }
   if (status) { params.push(String(status)); conds.push(`status = $${params.length}`); }
   params.push(Math.min(500, Math.max(1, Number(limit) || 50)));
-  const r = await client.query(`SELECT * FROM jobs WHERE ${conds.join(' AND ')} ORDER BY id DESC LIMIT $${params.length}`, params);
+  // 2026-09-08 老师「刷新 15 s」真凶：任务台每 15 s 轮询 /api/jobs?limit=20，列表把每张单的完整 result / payload
+  //   （语境档案全文、网页抽取全文、参考解读原文……）整个带出——线上 4.1 MB / 48 s，一条 0.5 Mbps 出口被它长期占满，
+  //   其余请求全部排队。列表只给摘要（消费方只读 result.success / result.error）；完整结果走 get(id)。
+  const r = await client.query(`SELECT ${LIST_COLS} FROM jobs WHERE ${conds.join(' AND ')} ORDER BY id DESC LIMIT $${params.length}`, params);
   return r.rows.map(row);
 }
+const LIST_COLS = [
+  'id', 'tenant', 'channel', 'NULL::jsonb AS payload', 'idempotency_key', 'status', 'attempt', 'max_attempts', 'not_before', 'lease_until', 'heartbeat_at', 'worker', 'scope', 'progress', 'NULL::jsonb AS checkpoint',
+  "CASE WHEN result IS NULL THEN NULL ELSE jsonb_strip_nulls(jsonb_build_object('success', result->'success', 'error', left(result->>'error', 300), '_slim', true)) END AS result",
+  'error', 'cancel_requested', 'created_at', 'started_at', 'finished_at', 'updated_at',
+].join(', ');
 
 /** 取消：排队中的立刻取消；在跑的只打请求标记，Worker 在心跳处看到后丢弃结果。 */
 async function cancel(id, tenant) {
