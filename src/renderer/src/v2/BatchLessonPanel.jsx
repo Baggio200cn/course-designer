@@ -52,7 +52,7 @@ export default function BatchLessonPanel({
   const summarizeFix = (res) => {
     if (!res || !res.success) return '先修失败：' + (res && res.error ? String(res.error).slice(0, 60) : '未知');
     const d = res.data || {};
-    if (d.nothingToFix) return '无需修';
+    if (d.nothingToFix) return d.skippedReason === 'no-knowledge-list' ? '先修跳过（没有知识点清单）' : '无需修';
     const b = Array.isArray(d.before) ? d.before.length : null; const a = Array.isArray(d.after) ? d.after.length : null;
     const parts = [];
     if (b !== null && a !== null) parts.push(`问题/缺口 ${b}→${a}`);

@@ -73,7 +73,8 @@ export default function TaskConsole({ jobs = [], issues = [], onOpen, onCancel, 
           {tab === 'jobs' ? (
             shown.length ? shown.map((j) => {
               const prog = j.progress && typeof j.progress === 'object' ? j.progress : null;
-              const pct = prog && prog.total ? Math.round((Number(prog.step) || 0) / Number(prog.total) * 100) : (j.status === 'done' ? 100 : (j.status === 'running' ? 35 : 0));
+              // 2026-09-08 完成态画满：整节单最后一步「确认 / 质检」把进度写回 1/3，完成后条子只剩三分之一（老师截图）
+              const pct = (j.status === 'done' || j.status === 'failed' || j.status === 'cancelled') ? 100 : (prog && prog.total ? Math.round((Number(prog.step) || 0) / Number(prog.total) * 100) : (j.status === 'running' ? 35 : 0));
               const step = j.status === 'queued' ? '排队中' : j.status === 'cancelled' ? '已取消' : j.status === 'failed' ? ('失败 · ' + String(j.error || '').slice(0, 40)) : j.status === 'done' ? (j.result && j.result.success === false ? ('未成功 · ' + String(j.result.error || '').slice(0, 40)) : '完成') : ((prog && (prog.text || prog.current)) || '生成中');
               const t = j.startedAt ? mmss((j.finishedAt ? new Date(j.finishedAt).getTime() : now) - new Date(j.startedAt).getTime()) : '--:--';
               return (

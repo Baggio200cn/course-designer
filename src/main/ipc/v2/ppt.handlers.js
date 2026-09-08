@@ -654,7 +654,8 @@ function register(ipcMain, getDeps) {
       const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
       if (!(notebook.knowledgeGraph && Array.isArray(notebook.knowledgeGraph.nodes) && notebook.knowledgeGraph.nodes.length)) {
-        return { success: false, error: '还没有知识点清单——请先到教学设计阶段「🧩 知识点清单」提议并确认' };
+        // 2026-09-08 批量「AI 先修」在没有知识点清单的课上每节都报失败、进「问题」清单吓老师：没清单不是错，是无据可修 → 成功 + nothingToFix + 提示
+        return { success: true, data: { nothingToFix: true, skippedReason: 'no-knowledge-list', note: '还没有知识点清单——先修跳过；要按知识点补漏请先到教学设计阶段「🧩 知识点清单」提议并确认' } };
       }
       const kgSvc = require('../../services/knowledge-graph.service');
       const cov = require('../../services/ppt-coverage-fix.service');
