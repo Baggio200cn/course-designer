@@ -67,6 +67,44 @@ function stageOfUsage(rec) {
   return '其他';
 }
 /** 配额视图：管理员不限额（额度字段置 null + unlimited 标记；用量数字照常给） */
+// ── 用量账本增量聚合缓存（2026-09-08）──────────────────────────────────────
+//   key = 文件路径；记录已消费到的字节数 + 按 (notebookId → stage) 的累计。文件变短（被截断 / 轮转）就从头来。
+const USAGE_CACHE = new Map();
+const fsp = require('fs').promises;
+const zeroAgg = () => ({ calls: 0, tokensIn: 0, tokensOut: 0, cny: 0 });
+function addAgg(agg, r0) { agg.calls += 1; agg.tokensIn += Number(r0.tokensIn) || 0; agg.tokensOut += Number(r0.tokensOut) || 0; agg.cny += Number(r0.cny) || 0; }
+async function usageSummaryOf(uf, nbFilter) {
+  let st = null;
+  try { st = await fsp.stat(uf); } catch (_) { st = null; }
+  if (!st) return { total: zeroAgg(), byStage: {} };
+  let c = USAGE_CACHE.get(uf);
+  if (!c || st.size < c.offset) c = { offset: 0, rest: '', byNb: new Map() };
+  if (st.size > c.offset) {
+    const fh = await fsp.open(uf, 'r');
+    try {
+      const len = st.size - c.offset; const buf = Buffer.alloc(len);
+      await fh.read(buf, 0, len, c.offset);
+      const text = c.rest + buf.toString('utf8');
+      const lines = text.split('\n'); c.rest = lines.pop() || '';   // 最后一段可能是半行，留到下次
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        let r0; try { r0 = JSON.parse(line); } catch (_) { continue; }
+        const nb = Number(r0.notebookId) || 0; const stg = stageOfUsage(r0);
+        const m = c.byNb.get(nb) || (c.byNb.set(nb, new Map()), c.byNb.get(nb));
+        addAgg(m.get(stg) || (m.set(stg, zeroAgg()), m.get(stg)), r0);
+      }
+      c.offset = st.size;
+    } finally { await fh.close(); }
+    USAGE_CACHE.set(uf, c);
+  }
+  const total = zeroAgg(); const byStage = {};
+  for (const [nb, m] of c.byNb) {
+    if (nbFilter && nb !== nbFilter) continue;
+    for (const [stg, agg] of m) { const t = byStage[stg] || (byStage[stg] = zeroAgg()); t.calls += agg.calls; t.tokensIn += agg.tokensIn; t.tokensOut += agg.tokensOut; t.cny += agg.cny; total.calls += agg.calls; total.tokensIn += agg.tokensIn; total.tokensOut += agg.tokensOut; total.cny += agg.cny; }
+  }
+  return { total, byStage };
+}
+
 function quotaView(userId) {
   const q = ctx.quotaStatus(userId);
   if (ADMIN_CODES.has(userId)) return { ...q, quota: null, remaining: null, exceeded: false, unlimited: true };
@@ -319,23 +357,16 @@ async function handle(req, res) {
     }
     // ── P1 用量归因汇总（2026-08-24 老师拍板：环节级成本标注的数据源）────────
     if (p === '/api/usage/summary') {
+      // 2026-09-08 老师「批量点开始没反应」：此前每次都 readFileSync 整本账 + 逐行 JSON.parse——账本一大就把整个进程卡住
+      //   （页面加载十几个请求齐刷刷慢、summary 挂起、批量开始前等它等到死）。改：按文件增量读（只读新追加的字节）、
+      //   聚合结果按 (notebookId, 环节) 缓存在内存，异步 I/O，不再阻塞事件循环。
       const nbFilter = u.searchParams.get('notebookId') ? Number(u.searchParams.get('notebookId')) : null;
       const uf = path.join(ctx.userPaths(sess.userId).root, 'usage.jsonl');
-      const zero = () => ({ calls: 0, tokensIn: 0, tokensOut: 0, cny: 0 });
-      const total = zero(); const byStage = {};
-      if (fs.existsSync(uf)) {
-        for (const line of fs.readFileSync(uf, 'utf8').split('\n')) {
-          if (!line.trim()) continue;
-          let r0; try { r0 = JSON.parse(line); } catch (_) { continue; }
-          if (nbFilter && Number(r0.notebookId) !== nbFilter) continue;
-          const st = stageOfUsage(r0);
-          const tgt = byStage[st] || (byStage[st] = zero());
-          for (const [agg, src] of [[total, r0], [tgt, r0]]) {
-            agg.calls += 1; agg.tokensIn += Number(src.tokensIn) || 0; agg.tokensOut += Number(src.tokensOut) || 0; agg.cny += Number(src.cny) || 0;
-          }
-        }
-      }
-      json(res, 200, { total, byStage, quota: quotaView(sess.userId) }); return;
+      try {
+        const { total, byStage } = await usageSummaryOf(uf, nbFilter);
+        json(res, 200, { total, byStage, quota: quotaView(sess.userId) });
+      } catch (e) { json(res, 200, { __error: '用量汇总失败：' + String(e && e.message || e) }); }
+      return;
     }
     // ── 管理端点（仅管理员邀请码）────────────────────────────────────────
     if (p.startsWith('/api/admin/')) {

@@ -212,6 +212,12 @@ async function main() {
     const sum = await req('GET', `/api/usage/summary?notebookId=${nbId}`, { cookie: ca });
     const sj = sum.json || {};
     ok(sum.status === 200 && sj.total && sj.total.calls === 1 && Math.abs(sj.total.cny - 0.01) < 1e-9, '用量汇总按课程过滤（别的课的 ¥9.99 没混进来）');
+    // 2026-09-08 增量缓存：追加一行后再查，计数随之 +1（只读新追加的字节，不重读整本）；半行不算
+    fs.appendFileSync(uFile, JSON.stringify({ at: now, kind: 'text', channel: 'v2:generateDesign', notebookId: nbId, tokensIn: 10, tokensOut: 5, cny: 0.02 }) + '\n' + '{"half":');
+    const sum2 = await req('GET', `/api/usage/summary?notebookId=${nbId}`, { cookie: ca });
+    const sj2 = sum2.json;
+    ok(sj2 && sj2.total && sj2.total.calls === 2 && Math.abs(sj2.total.cny - 0.03) < 1e-9 && sj2.byStage['教学设计'] && sj2.byStage['教学设计'].calls === 1, `用量汇总增量读取：追加后 calls=${sj2 && sj2.total && sj2.total.calls}（半行不计）`);
+    ok(/Promise\.race\(\[fetchUsageSummary\(notebookId\), new Promise\(\(r\) => setTimeout\(\(\) => r\(null\), 3000\)\)\]\)/.test(fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/BatchLessonPanel.jsx'), 'utf8')), '批量开始最多等用量基线 3 秒，等不到照跑（不再卡在起跑线）');
     ok(!!(sj.byStage && sj.byStage['进度表'] && sj.byStage['进度表'].tokensIn === 100), 'channel → 环节归因正确（v2:generateSchedule → 进度表）');
     ok(!!(sj.quota && sj.quota.quota === 100), '汇总带配额（账单条"余额"数据源）');
     // 管理员不限额（老师拍板：YK-BAGGIO 用量照记、额度不拦）

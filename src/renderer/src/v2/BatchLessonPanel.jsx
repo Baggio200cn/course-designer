@@ -151,7 +151,8 @@ export default function BatchLessonPanel({
     try { if (typeof Notification !== 'undefined' && Notification.permission === 'default') Notification.requestPermission().catch(() => {}); } catch (_) { /* ignore */ }
     try { window.dispatchEvent(new CustomEvent('yuke:batch-running', { detail: true })); } catch (_) { /* ignore */ }
     setCostBill(null);
-    costBaseRef.current = await fetchUsageSummary(notebookId);   // P1：记账基线（桌面返回 null 零影响）
+    // 2026-09-08 老师「点开始没反应」：记账基线此前是硬等——服务端账本一慢批量就卡在起跑线。现在最多等 3 秒，等不到就不记账单，照跑
+    costBaseRef.current = await Promise.race([fetchUsageSummary(notebookId), new Promise((r) => setTimeout(() => r(null), 3000))]);   // P1：记账基线（桌面返回 null 零影响）
     if (!resume) setLiveDone([]);   // 继续=保留已完成记忆；全新开始=清空重做
     try {
       // Shift-left：包一层——生成成功后立刻跑 AI 先修（失败不影响"已生成"判定）
@@ -203,7 +204,7 @@ export default function BatchLessonPanel({
       notifyDone(r);   // 2026-09-08 跑完提醒：系统通知 + 提示音 + 标签页标题
       // P1 账单：批量结束后取用量差值 = 本批花费（含 AI 先修；失败不阻断主流程）
       try {
-        const after = await fetchUsageSummary(notebookId);
+        const after = await Promise.race([fetchUsageSummary(notebookId), new Promise((r) => setTimeout(() => r(null), 5000))]);
         if (after && costBaseRef.current) {
           const b0 = costBaseRef.current.total; const a1 = after.total;
           const bill = {
