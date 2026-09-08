@@ -117,11 +117,17 @@ async function resolveProviderConfig({ payload = {}, db, purpose }) {
     );
   }
 
+  // 2026-09-08 推理档位路由：显式 purpose 优先，否则读当前 scope 的通道（ai-routing.js）
+  const route = require('./ai-routing').routeFor({ purpose });
+  if (route.effort) console.log(`[provider-config] reasoning_effort=${route.effort}（${route.cls} · ${route.via}）`);
+
   return {
     provider,
     model,
     endpointId,
     apiKey,
+    reasoningEffort: route.effort,
+    _route: route,
     // B5：把命中来源也返回出去，调用方需要诊断时可以打日志
     _endpointTrace: trace.source,
   };
@@ -133,7 +139,8 @@ function createAiClientByConfig(config) {
   if (!config.endpointId) return null;
   return new ArkCourseClient({
     apiKey: config.apiKey,
-    endpointId: config.endpointId
+    endpointId: config.endpointId,
+    reasoningEffort: config.reasoningEffort || null,   // 2026-09-08 按用途的推理档位（extract=minimal，其余不发）
   });
 }
 

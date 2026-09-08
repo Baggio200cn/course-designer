@@ -31,12 +31,28 @@ function extractJsonObject(text) {
 async function postJson(url, apiKey, body) {
   return postJsonWithRetry(url, apiKey, body, { retries: 2 });
 }
+/** 2026-09-08：带推理档位发；老端点（如 doubao-1.5）不认这个参数就去掉重试一次，不让路由把旧端点弄挂 */
+async function postJsonWithEffort(url, apiKey, body, effort) {
+  if (!effort) return postJson(url, apiKey, body);
+  try {
+    return await postJson(url, apiKey, { ...body, reasoning_effort: effort });
+  } catch (err) {
+    const msg = String(err && err.message || '');
+    if (/reasoning_effort|thinking|unknown\s*(parameter|field)|invalid\s*parameter|不支持/i.test(msg)) {
+      console.warn(`[ark] 端点 ${body.model} 不认 reasoning_effort=${effort}，去掉重试：${msg.slice(0, 120)}`);
+      return postJson(url, apiKey, body);
+    }
+    throw err;
+  }
+}
 
 class ArkCourseClient {
-  constructor({ apiKey, endpointId, baseURL = 'https://ark.cn-beijing.volces.com/api/v3' }) {
+  constructor({ apiKey, endpointId, baseURL = 'https://ark.cn-beijing.volces.com/api/v3', reasoningEffort = null }) {
     this.apiKey = apiKey;
     this.endpointId = endpointId;
     this.baseURL = baseURL;
+    // 2026-09-08 推理档位（Ark reasoning_effort：minimal/low/medium/high）；null = 不发，模型默认
+    this.reasoningEffort = /^(minimal|low|medium|high)$/.test(String(reasoningEffort || '')) ? String(reasoningEffort) : null;
   }
 
   /**
@@ -67,7 +83,7 @@ class ArkCourseClient {
     }
 
     try {
-      const response = await postJson(`${this.baseURL}/chat/completions`, this.apiKey, body);
+      const response = await postJsonWithEffort(`${this.baseURL}/chat/completions`, this.apiKey, body, this.reasoningEffort);
       return response?.choices?.[0]?.message?.content || '';
     } catch (err) {
       const msg = String(err?.message || '');
@@ -111,7 +127,7 @@ class ArkCourseClient {
       ? imageData
       : `data:image/${imageFormat};base64,${imageData}`;
 
-    const response = await postJson(`${this.baseURL}/chat/completions`, this.apiKey, {
+    const response = await postJsonWithEffort(`${this.baseURL}/chat/completions`, this.apiKey, {
       model: this.endpointId,
       messages: [
         { role: 'system', content: injectBaseline(systemPrompt) },
@@ -125,7 +141,7 @@ class ArkCourseClient {
       ],
       temperature,
       max_tokens: maxTokens
-    });
+    }, this.reasoningEffort);
     return response?.choices?.[0]?.message?.content || '';
   }
 

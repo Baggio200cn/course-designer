@@ -611,3 +611,11 @@ v4.8.0 更新改做到新稿——导航加 09、首屏标签带版本、STEP 9�
 - **根因**：参考此前只在 `savePptStage` / `confirmPptStage` 随包写进 `workflowState.pptExternalReferences`。老师只确认参考、没保存过课件页 → 5 份参考只活在页面内存，我让老师 Ctrl+F5 后全没。这 5 份**无法恢复**（从未落库）。2026-08-08 那次修的是"保存后重启不丢"，没覆盖"只确认不保存"。
 - **改**：新增 `v2:savePptReferences`（清洗与 normalizePptStagePayload 同一份：白名单、imageBase64 不入库、≤20 条；`normalizePptStagePayload` 补进 getDeps——此前只在 v2Runtime helpers 里，handler 拿不到）；PptStage 用 `refsDirtyRef` 标记用户改动（加 / 删 / 解读结果 / 确认），effect 在状态落定后落库；从库回读不标脏，不会把空列表写回。
 - **门禁**：verify-web-server 102/102（存 2 条回读 2 条、confirmed 保留、imageBase64 不入库、非数组拒绝）；ui-seeded 40/40（传图 → 刷新 → 课件参考里还在）。
+
+## 2026-09-08 推理档位按用途路由（老师拍板：抽取类用不到推理）
+- **讨论稿**：`.claude/candidates/2026-09-08-模型路由与多模态策略.md`。查证：默认文本端点 = doubao-seed-2.0-pro（推理，ep-m 多模态）一个端点干所有活；45 通道只有 3 处传 purpose；B8 的 `ark_endpoint_purpose_<用途>` 机制在但没人接；Ark 客户端不发 `reasoning_effort` / `thinking`。
+- **做法**：不逐个调用点打标（59 处必漏），**按 IPC 通道路由**——每次 handler 调用（API 内联 / Worker）都已 `ctx.setScope({channel})`，`ai-routing.js` 顺着读；`ai-routing.json` 给 45 个通道分五类（extract / create / review / schedule / media），显式 purpose 优先。现阶段 **只有 extract 发 `reasoning_effort=minimal`**（语境档案、课程信息预填、课程事实、参考解读、分镜提示、OCR、导入结构化…），其余不发 = 模型默认，行为与从前逐字一致。换档 = 换口径，须走 H15。端点不认该参数（400）→ 去掉重试一次；安全阀 `YUKE_AI_ROUTING=0`。
+- **不用模型侧 auto**：seed-2.0 没有 auto 只有四档；auto 让同一用途结果时深时浅，判官无法校准。表是确定性的、可测。
+- **门禁**：`verify-ai-routing.js` 16/16 进 gate（完整性 vs job-channels.json、只有 extract 关推理、scope 通道 → 请求体带参、创作通道不带、purpose 优先、400 回退、无 scope 不路由、安全阀）。
+- **老师给的多模态模型**：doubao-embedding-vision-250615（`ep-m-20260907175121-ssclp`）= 多模态向量模型 → 走检索路线（素材按节向量取用 / 教材图文搜图 / 配图风格图搜图），下一步立项。
+- **上线后要看的**：语境档案时长（预期从 ~5 min 明显下降）与 unresolved 数不增；`journalctl -u yuke-worker` 里 `reasoning_effort=minimal` 与「不认参数去掉重试」是否出现。
