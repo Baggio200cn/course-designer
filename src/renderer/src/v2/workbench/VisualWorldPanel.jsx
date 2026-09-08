@@ -45,9 +45,10 @@ export default function VisualWorldPanel({ api, notebookId }) {
     } finally { setBusy(''); }
   };
   const build = async () => {
+    if (parsed.length && !window.confirm(`重新抽取会用 AI 抽出的新锚点整个替换现有 ${parsed.length} 条（含你手改的），抽完再在下面改。继续？`)) return;
     setBusy('build'); setTip('');
     try {
-      const r = await api.buildVisualWorldV2({ notebookId });
+      const r = await api.buildVisualWorldV2({ notebookId, replace: true });
       if (r && r.success) { setTip(`AI 抽取 ${r.data.aiCount} 个 · 零 AI 种子 ${r.data.seedCount} 个 · 合并后 ${r.data.visualWorld.anchors.length} 个 · 生效档位：${label}`); await load(); }
       else setTip('抽取失败：' + ((r && r.error) || '未知'));
     } finally { setBusy(''); }
@@ -73,7 +74,7 @@ export default function VisualWorldPanel({ api, notebookId }) {
         placeholder={'分镜工程表｜实物\n摄影棚绿幕｜场景\n手在数位板上勾线｜动作\n场记板｜工具\n前世灵堂｜场景｜案例'} style={{ width: '100%', fontSize: 12, fontFamily: 'inherit' }} />
       <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
         <button type="button" className="v2-btn primary" disabled={!!busy} onClick={save} data-testid="visual-world-save">{busy === 'save' ? '保存中…' : '💾 保存锚点库'}</button>
-        <button type="button" className="v2-btn" disabled={!!busy} onClick={build} data-testid="visual-world-build" title="从课程语境、备课素材、已确认设计、参考图主体重建（一次 AI 调用；你手加的保留）">{busy === 'build' ? 'AI 抽取中…' : '✨ AI 抽取 / 重新抽取'}</button>
+        <button type="button" className="v2-btn" disabled={!!busy} onClick={build} data-testid="visual-world-build" title="从课程语境、备课素材、已确认设计、参考图主体重建（一次 AI 调用；整个替换现有锚点，抽完再手改）">{busy === 'build' ? 'AI 抽取中…' : '✨ AI 抽取（替换全部）'}</button>
         <button type="button" className="v2-btn" disabled={!!busy} onClick={load}>↻ 重新读取</button>
       </div>
       {tip ? <div className="v2-hint" style={{ marginTop: 6 }} data-testid="visual-world-tip">{tip}</div> : null}

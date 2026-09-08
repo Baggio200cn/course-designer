@@ -344,8 +344,9 @@ function register(ipcMain, getDeps) {
         const aiClient = await createAiClient(payload);
         if (aiClient) ai = await vwSvc.extractWithAi({ aiClient, notebook, courseContext: ctxArt && ctxArt.content, designs, materialsDigest: vwSvc.materialsDigest(notebook.courseMaterials), refSubjects });
       } catch (e) { console.warn('[v2:buildVisualWorld] AI 抽取失败，退回零 AI 种子：' + e.message); }
-      // 合并：AI 抽取在前（更具体），种子补漏；老师之前手加的（from=teacher）保留
-      const teacherKept = (wf && wf.visualWorld ? vwSvc.normalizeWorld(wf.visualWorld).anchors : []).filter((a) => a.from === 'teacher');
+      // 合并：AI 抽取在前（更具体），种子补漏。2026-09-08 老师第二版锚点：上一版 39 条旧锚点因老师点过「保存」全成了 from=teacher 被保留，
+      //   垃圾清不掉 → 「重新抽取」默认整个替换（payload.replace !== false），抽完老师再手改；只有明确 replace:false 才保留手加的。
+      const teacherKept = payload.replace === false ? (wf && wf.visualWorld ? vwSvc.normalizeWorld(wf.visualWorld).anchors : []).filter((a) => a.from === 'teacher') : [];
       const next = vwSvc.normalizeWorld({ anchors: [].concat(teacherKept, ai || [], seed), mode: (wf && wf.visualWorld && wf.visualWorld.mode) || 'auto', source: ai ? 'ai' : 'seed', updatedAt: new Date().toISOString() });
       await db.upsertWorkflowState(notebookId, { visualWorld: next });
       return { success: true, data: { visualWorld: next, effectiveMode: vwSvc.effectiveMode(next), aiCount: ai ? ai.length : 0, seedCount: seed.length } };
