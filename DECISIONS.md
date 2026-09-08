@@ -644,3 +644,4 @@ v4.8.0 更新改做到新稿——导航加 09、首屏标签带版本、STEP 9�
 - 接线：`generateStoryboardAudited`（规划管线 + 「AI 重排」共用）；规划 / 重排读锚点库，没有就零 AI 种子落库；参考图解读 prompt 多 `subjects`（主体进锚点库，directive 仍只写风格）；叙事板 system prompt「距离适中 / 行业场景 ≤2 页」让位给取材档。面板 `VisualWorldPanel` 挂在「课程 → 课件参考」（一行一锚点、档位下拉、AI 抽取）。通道 `v2:saveVisualWorld` / `v2:buildVisualWorld`（extract 路由）。安全阀 `YUKE_VISUAL_WORLD=0`。
 - 门禁 verify-visual-world 21/21 进 gate（25 步）。DECISIONS 入口回到 <700 行（09-04 两条归档 .claude/archive/decisions-2026-09-04.md）。
 - **未做 / 待判官**：老课件的存量提示词不自动重排（老师点「AI 重排」才动）；配图账单在 UI 显示；口径改动须按 prompt-experiment 跑对照（基线 = YUKE_VISUAL_WORLD=0）。
+- **2026-09-08 锚点库第一版复盘（老师贴回 39 个锚点）**：两处抽取偏差——① 把备课素材里示例剧本的剧情（沈逸尘遗像 / 前世灵堂 / 萧清语落泪）当成课程世界的主体；② 种子把设计要点抽象名词（情绪参数规范 / 声画节奏的精准匹配与融合）与软件名（deepseek / 豆包）当实物。修：锚点分两界 realm=craft（制作世界，首选 ≥2/3）/ story（案例故事，只用于案例 / 情境页 ≤1/3，注入块分组、AI 抽取封顶）；加「人物」类型；词尾抽象词过滤 + 软件名过滤（`looksDrawable`）；种子不再收设计要点与软件名（交 AI 翻译成实体载体）。面板第三段写「案例」标界。

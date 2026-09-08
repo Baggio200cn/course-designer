@@ -19,7 +19,15 @@ const MODES = {
   balanced: { label: '均衡' },
   analogy: { label: '类比优先（旧规则）' },
 };
-const KINDS = ['实物', '场景', '动作', '工具'];
+const KINDS = ['实物', '场景', '动作', '工具', '人物'];
+const REALMS = ['craft', 'story'];   // craft=制作世界（首选）；story=案例故事世界（只用于案例 / 情境页，≤1/3）
+const REALM_LABEL = { craft: '制作世界', story: '案例故事' };
+// 2026-09-08 老师看第一版锚点：设计要点里的抽象名词（情绪参数规范 / 声画节奏的精准匹配与融合）与软件名（deepseek / 豆包）被当成实物。
+//   画不出来的词一律挡在门外；软件名交给 AI 抽取写成实体载体（数位板 / 监视器）。
+//   只看词尾（「标准分镜工程表」是实物，「情绪参数规范」不是）
+const ABSTRACT_RE = /(规范|匹配|融合|参数|标准|精准|逻辑|管理|策略|方法|体系|流程|意识|能力|原则|要求|概念|理论|思维|素养|目标|评价|考核|机制|模型|框架|规律|特征|技巧|技法|要点|关系|结构|一致性|协同|优化|拆解|设计|资产|矩阵|场次|序列|微动|节奏|插值|规划|分析|转译|搭建|工程|实训|包装|架构)$/;
+const SOFTWARE_RE = /^(deepseek|豆包|kimi|seedance|midjourney|stable ?diffusion|comfyui|runway|pika|sora|即梦|可灵|剪映|capcut|premiere|ae|ps|photoshop|figma|canva|gpt|chatgpt|claude|gemini|文心|通义|讯飞|智谱|glm|qwen)[\w.\-]*$/i;
+const looksDrawable = (t) => { const s = String(t || ''); return s.length >= 2 && s.length <= 12 && !/^\d+$/.test(s) && !ABSTRACT_RE.test(s) && !SOFTWARE_RE.test(s); };
 const enabled = () => process.env.YUKE_VISUAL_WORLD !== '0';
 const norm = (s) => String(s || '').replace(/[\s·、，,。.（）()【】\[\]「」《》:：;；!！?？\-—_/\\'"“”‘’]/g, '').toLowerCase();
 
@@ -31,7 +39,7 @@ function normalizeWorld(vw) {
     const term = String((a && a.term) || (typeof a === 'string' ? a : '')).trim();
     if (!term || term.length > 24) continue;
     const key = norm(term); if (!key || seen.has(key)) continue; seen.add(key);
-    anchors.push({ term, kind: KINDS.includes(a && a.kind) ? a.kind : '实物', from: String((a && a.from) || 'teacher'), enabled: !(a && a.enabled === false) });
+    anchors.push({ term, kind: KINDS.includes(a && a.kind) ? a.kind : '实物', realm: REALMS.includes(a && a.realm) ? a.realm : 'craft', from: String((a && a.from) || 'teacher'), enabled: !(a && a.enabled === false) });
   }
   const mode = MODES[raw.mode] ? raw.mode : 'auto';
   return { anchors: anchors.slice(0, 60), mode, updatedAt: raw.updatedAt || null, source: raw.source || null };
@@ -45,18 +53,16 @@ function effectiveMode(vw) {
 
 // ── 零 AI 种子：语境档案 + 课程信息 + 设计要点里的短语 ─────────────────────
 const SPLIT_RE = /[、，,；;／/|\n]+/;
-function seedAnchors({ notebook = {}, courseContext = null, designs = [], refs = [] } = {}) {
+function seedAnchors({ notebook = {}, courseContext = null, designs = [], refs = [] } = {}) {   // designs 保留入参（AI 抽取用），种子不再取
   const out = [];
-  const push = (t, kind, from) => { const s = String(t || '').trim(); if (s && s.length >= 2 && s.length <= 12 && !/^\d+$/.test(s)) out.push({ term: s, kind, from, enabled: true }); };
+  const push = (t, kind, from, realm = 'craft') => { const s = String(t || '').trim(); if (looksDrawable(s)) out.push({ term: s, kind, from, realm, enabled: true }); };
+  // 只收"本来就是实物 / 场景"的来源：课程信息的行业场景、语境档案的场景 / 设备、实践项里能画的、参考图主体。
+  //   设计要点 / 难点（抽象概念）与软件名不再进种子——它们由 AI 抽取翻译成实体载体。
   for (const t of String(notebook.industryScenarios || '').split(SPLIT_RE)) push(t, '场景', '课程信息');
-  for (const t of String(notebook.softwareTools || '').split(SPLIT_RE)) push(t, '工具', '课程信息');
   const cc = courseContext && typeof courseContext === 'object' ? courseContext : {};
-  for (const t of [].concat(cc.industryScenarios || [], cc.equipment || [], cc.tools || [], cc.scenes || [])) push(t, '场景', '语境档案');
+  for (const t of [].concat(cc.industryScenarios || [], cc.scenes || [])) push(t, '场景', '语境档案');
+  for (const t of [].concat(cc.equipment || [], cc.tools || [])) push(t, '工具', '语境档案');
   for (const ch of Array.isArray(cc.chapters) ? cc.chapters : []) for (const p of Array.isArray(ch && ch.practiceItems) ? ch.practiceItems : []) push(p, '实物', '语境档案');
-  for (const d of Array.isArray(designs) ? designs : []) {
-    const c = (d && d.content) || d || {};
-    for (const k of [].concat(c.keyPoints || [], c.difficulties || [])) push(k, '实物', '教学设计');
-  }
   for (const r of Array.isArray(refs) ? refs : []) {
     const subs = r && r.structured && Array.isArray(r.structured.subjects) ? r.structured.subjects : [];
     for (const s of subs) push(s, '实物', '参考图');
@@ -80,11 +86,13 @@ function buildExtractPrompt({ notebook = {}, courseContext = null, designs = [],
     materialsDigest ? `## 备课素材节选\n${materialsDigest}` : '',
     '',
     '## 任务',
-    '为这门课建一份「视觉世界锚点库」：列出 15–30 个**本课世界里可拍摄 / 可绘制的具体事物**，配图取材只从这里面取。',
-    '- kind 四选一：实物（道具 / 器材 / 成品 / 文件实物）、场景（工作现场 / 教室 / 棚 / 车间）、动作（正在做的关键动作，写成"手在做什么"）、工具（软件界面之外的实体工具；软件只写其实体载体如"数位板"）。',
-    '- 要具体到能画：写「分镜工程表」不写「流程」；写「场记板」不写「管理」。不要抽象名词、不要课程术语本身、不要文字 / 图表 / UI。',
+    '为这门课建一份「视觉世界锚点库」：列出 18–30 个**本课世界里可拍摄 / 可绘制的具体事物**，配图取材只从这里面取。分两界：',
+    '- realm=craft **制作世界（主体，≥ 2/3）**：这门课的人在工作时手边真实存在的东西——道具 / 器材 / 成品实物 / 工作现场 / 关键动作。漫剧课是分镜工程表、数位板、场记板、角色四宫格立绘、时间线监视器；机械课是车床、卡尺、图纸；服装课是人台、面料、剪刀。',
+    '- realm=story **案例故事世界（≤ 1/3）**：备课素材里示例作品 / 案例剧本里的人物、场景、道具（如某个角色、某个故事场景）。它们只用于案例页和情境导入页，不代表课程本身。',
+    '- kind 五选一：实物、场景、动作（写成"手在做什么"）、工具（实体工具；软件只写其实体载体如"数位板 / 监视器"，不写软件名）、人物（角色或职业人物）。',
+    '- 要具体到能画：写「分镜工程表」不写「流程」；写「场记板」不写「管理」。不要抽象名词（规范 / 参数 / 逻辑 / 标准 / 能力）、不要课程术语本身、不要文字 / 图表 / UI、不要软件名。',
     '- 参考图主体优先收录；素材里反复出现的实物优先。',
-    '- 只输出 JSON：{ "anchors": [ { "term": "≤12字", "kind": "实物|场景|动作|工具", "why": "≤15字" } ] }',
+    '- 只输出 JSON：{ "anchors": [ { "term": "≤12字", "kind": "实物|场景|动作|工具|人物", "realm": "craft|story", "why": "≤15字" } ] }',
   ].filter(Boolean).join('\n');
 }
 async function extractWithAi({ aiClient, ...ctx }) {
@@ -93,7 +101,10 @@ async function extractWithAi({ aiClient, ...ctx }) {
   const raw = await aiClient.chatJson({ systemPrompt, userPrompt: buildExtractPrompt(ctx), temperature: 0.3, maxTokens: 1500 });
   const parsed = raw && typeof raw === 'object' ? raw : JSON.parse(String(raw || '{}').replace(/^```(?:json)?/m, '').replace(/```$/m, ''));
   const list = Array.isArray(parsed && parsed.anchors) ? parsed.anchors : [];
-  return normalizeWorld({ anchors: list.map((a) => ({ term: a && a.term, kind: a && a.kind, from: 'ai' })), mode: 'auto', source: 'ai' }).anchors;
+  const cleaned = list.filter((a) => a && looksDrawable(String(a.term || '').trim())).map((a) => ({ term: a.term, kind: a.kind, realm: a.realm, from: 'ai' }));
+  // 案例故事世界封顶 1/3：多出来的按顺序丢
+  const craft = cleaned.filter((a) => a.realm !== 'story'); const story = cleaned.filter((a) => a.realm === 'story').slice(0, Math.max(3, Math.floor(craft.length / 2)));
+  return normalizeWorld({ anchors: craft.concat(story), mode: 'auto', source: 'ai' }).anchors;
 }
 /** 素材节选：每份素材头 1200 字 + 高频 2–4 字片段（零 AI），总 ≤ 6000 字 */
 function materialsDigest(materials = [], cap = 6000) {
@@ -107,12 +118,12 @@ function materialsDigest(materials = [], cap = 6000) {
 }
 
 // ── 页型 / 注入块 / 审计 / 定点重排 ───────────────────────────────────────
-const ABSTRACT_RE = /目标|考评|考核|评价|标准|小结|总结|作业|反思|回顾|导入|预告|要求|规范/;
+const PAGE_ABSTRACT_RE = /目标|考评|考核|评价|标准|小结|总结|作业|反思|回顾|导入|预告|要求|规范/;
 const STRUCTURE_RE = /封面|目录|过渡|章节页|结束|谢谢|路线图/;
 function classifyPage(page) {
   const s = `${(page && page.pageType) || ''} ${(page && page.title) || ''}`;
   if (STRUCTURE_RE.test(s)) return 'structure';
-  if (ABSTRACT_RE.test(s)) return 'abstract';
+  if (PAGE_ABSTRACT_RE.test(s)) return 'abstract';
   return 'direct';
 }
 const CLASS_LABEL = { direct: '直接可视化页', abstract: '抽象页', structure: '结构页' };
@@ -121,11 +132,13 @@ function renderAnchorBlock(vw, mode) {
   const anchors = activeAnchors(vw);
   const m = mode || effectiveMode(vw);
   if (m === 'analogy' || !anchors.length) return '';
-  const byKind = {};
-  for (const a of anchors) (byKind[a.kind] || (byKind[a.kind] = [])).push(a.term);
+  const group = (list) => { const byKind = {}; for (const a of list) (byKind[a.kind] || (byKind[a.kind] = [])).push(a.term); return KINDS.filter((k) => byKind[k]).map((k) => `- ${k}：${byKind[k].join('、')}`); };
+  const craft = anchors.filter((a) => a.realm !== 'story'); const story = anchors.filter((a) => a.realm === 'story');
   const lines = [
     `## 取材档：${MODES[m].label}（本课视觉世界锚点 ${anchors.length} 个）`,
-    ...KINDS.filter((k) => byKind[k]).map((k) => `- ${k}：${byKind[k].join('、')}`),
+    `### 制作世界（首选——这门课的人工作时手边真实存在的东西）`,
+    ...group(craft),
+    ...(story.length ? [`### 案例故事世界（只用于案例页 / 情境导入页，整节 ≤ 1/3 页；不代表课程本身）`, ...group(story)] : []),
     '',
     m === 'course'
       ? [
@@ -198,4 +211,4 @@ async function reworkStoryboard({ board, pages, vw, mode, generate, log = () => 
   return { board, receipt: final };
 }
 
-module.exports = { MODES, KINDS, AUTO_MIN, enabled, normalizeWorld, activeAnchors, effectiveMode, seedAnchors, buildExtractPrompt, extractWithAi, materialsDigest, classifyPage, CLASS_LABEL, renderAnchorBlock, findAnchorsIn, auditStoryboard, reworkStoryboard };
+module.exports = { MODES, KINDS, REALMS, REALM_LABEL, looksDrawable, AUTO_MIN, enabled, normalizeWorld, activeAnchors, effectiveMode, seedAnchors, buildExtractPrompt, extractWithAi, materialsDigest, classifyPage, CLASS_LABEL, renderAnchorBlock, findAnchorsIn, auditStoryboard, reworkStoryboard };
