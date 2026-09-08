@@ -68,16 +68,17 @@ export default function ContextDrawer({
 
         <section className="v48-dsec">
           <h4>素材池 <button type="button" className="v48-link" onClick={onImport}>导入</button></h4>
-          {resources.length ? resources.map((item) => (
+          {/* 2026-09-09 老师「一串未命名素材」：配图 / 信息图生成的图片也登记在 resources（tags 含 AI生成），它们是成品不是素材——素材池不列；名字兜底到 name */}
+          {(() => { const pool = resources.filter((r) => !(Array.isArray(r && r.tags) && r.tags.includes('AI生成'))); return pool.length ? pool.map((item) => (
             <div key={item.id} className="v48-file">
-              <strong title={item.title || item.fileName || ''}>{item.title || item.fileName || '未命名素材'}</strong>
+              <strong title={item.title || item.fileName || item.name || ''}>{item.title || item.fileName || item.name || item.originalName || '未命名素材'}</strong>
               <span>{dt(item.updatedAt || item.createdAt)}</span>
               <span className="v48-file-act">
                 <button type="button" className="v2-btn v2-btn-xs" onClick={() => onOpenResource && onOpenResource(item)}>打开</button>
                 <button type="button" className="v2-btn v2-btn-xs" onClick={() => onDeleteResource && onDeleteResource(item.id)}>删除</button>
               </span>
             </div>
-          )) : <p className="v2-hint">当前还没有素材。备课空间里拖进来的资料会出现在这里。</p>}
+          )) : <p className="v2-hint">当前还没有素材。备课空间里拖进来的资料会出现在这里。</p>; })()}
         </section>
 
         <section className="v48-dsec">
