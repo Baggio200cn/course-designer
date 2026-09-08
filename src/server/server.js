@@ -628,11 +628,15 @@ async function handle(req, res) {
         const a0 = args && args.length ? args[0] : null;
         const scopeNb = typeof a0 === 'number' ? a0 : ((a0 && typeof a0 === 'object' && Number(a0.notebookId)) || null);
         const scopeLn = (a0 && typeof a0 === 'object' && a0.lessonNumber != null) ? a0.lessonNumber : null;
+        const tIpc0 = Date.now();
         const result = await ctx.runAs(userCtx, () => {
           ctx.setScope({ channel, notebookId: scopeNb, lessonNumber: scopeLn });
           return fn({ sender: { send(ch, payload) { shim.pushEvent(userCtx.userId, ch, payload); } } }, ...args);
         });
         const out = { __result: result === undefined ? null : result };
+        // 2026-09-08 老师「刷新 15 秒」：线上没有任何按请求的计时，只能靠猜。> 1 s 的 IPC 一律记日志（通道 / 耗时 / 出站 KB / 池状态）
+        const ipcMs = Date.now() - tIpc0;
+        if (ipcMs > 1000) { let kb = 0; try { kb = Math.round(JSON.stringify(out).length / 1024); } catch (_) { /* ignore */ } console.log(`[ipc-slow] ${channel} ${ipcMs}ms 出站≈${kb}KB nb=${scopeNb || '-'}${(() => { try { const s = require('../main/database/pg/client').poolStats(); return s ? ` 池 total=${s.total} idle=${s.idle} waiting=${s.waiting}` : ''; } catch (_) { return ''; } })()}`); }
         // 2026-08-26 F28：HTML 互动版是「在线打开」型交付（/files inline + 课程库/zip 都有档），
         //   自动推下载=老师以为“还是要下载才能看”——排除出自动下载；Word/PDF/MD 仍自动下。
         const NO_AUTO_DL = channel === 'v2:reportExportHtml';

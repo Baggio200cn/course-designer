@@ -51,24 +51,40 @@ function createBackend() {
     const pg = require('pg');
     // int8(OID 20) 默认回字符串；库里 id/notebook_id/count(*) 都是 bigint，统一转 Number
     pg.types.setTypeParser(20, (v) => (v === null ? null : Number(v)));
-    const pool = new pg.Pool({ connectionString: url });
+    const pool = new pg.Pool({ connectionString: url, max: Math.max(4, Number(process.env.YUKE_PG_POOL_MAX) || 10) });
     pool.on('error', (e) => console.error('[db-pg] 连接池空闲连接出错：' + e.message));
+    // 2026-09-08 慢 SQL 观测：> 500ms 的语句记日志（语句头 80 字 + 耗时 + 池状态）；慢事务 > 1000ms 同记
+    const SLOW_MS = Math.max(100, Number(process.env.YUKE_PG_SLOW_MS) || 500);
+    const stats = () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount });
+    const timed = (run) => async (text, params) => {
+      const t = Date.now();
+      try { return await run(text, params || []); } finally {
+        const ms = Date.now() - t;
+        if (ms > SLOW_MS) { const s = stats(); console.log(`[db-slow] ${ms}ms ${String(text).replace(/\s+/g, ' ').slice(0, 80)} 池 total=${s.total} idle=${s.idle} waiting=${s.waiting}`); }
+      }
+    };
     return {
       kind: 'pg',
       pool,
-      query: (text, params) => pool.query(text, params || []),
+      poolStats: stats,
+      query: timed((text, params) => pool.query(text, params)),
       exec: (sql) => pool.query(sql),       // 无参数 → simple query 协议，允许多语句
       async withClient(fn) {
         const c = await pool.connect();
         try { return await fn(c); } finally { c.release(); }
       },
       async transaction(fn) {
+        const tw = Date.now();
         const c = await pool.connect();
-        const q = (text, params) => c.query(text, params || []);
+        const waitMs = Date.now() - tw;
+        const q = timed((text, params) => c.query(text, params));
+        const t0 = Date.now();
         try {
           await c.query('BEGIN');
           const out = await txStore.run({ q }, () => fn(q));
           await c.query('COMMIT');
+          const ms = Date.now() - t0;
+          if (ms > SLOW_MS * 2 || waitMs > SLOW_MS) { const s = stats(); console.log(`[db-slow-tx] 事务 ${ms}ms（等连接 ${waitMs}ms）池 total=${s.total} idle=${s.idle} waiting=${s.waiting}`); }
           return out;
         } catch (e) {
           try { await c.query('ROLLBACK'); } catch (_) { /* 连接已坏，忽略 */ }
@@ -164,4 +180,7 @@ async function closeAll() {
   if (b) await b.close();
 }
 
-module.exports = { getPool, query, withClient, transaction, inTransaction, ensureSchema, closeAll, isPglite };
+/** 连接池状态（pg 才有；pglite 回 null）——[ipc-slow] 日志用 */
+function poolStats() { try { const h = getPool(); return h && typeof h.poolStats === 'function' ? h.poolStats() : null; } catch (_) { return null; } }
+
+module.exports = { getPool, query, withClient, transaction, inTransaction, ensureSchema, closeAll, isPglite, poolStats };
