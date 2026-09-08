@@ -1,6 +1,10 @@
 /* workbench.css — 按节工作台（批 4 · 2026-09-07）
    参考老师给的 CodeScroll 界面：灰白底、一个橙色主按钮、左清单右详情、底部深色控制台。
    现有环节组件在 .wb-host 里原样承载；这里只把它们的主题变量收敛到灰白 + 橙。 */
+/* 2026-09-08（老师「00:21 是什么」）：批 2 的右下角任务浮标在按节工作台里藏起——任务台已接管在跑/时长/完成三件事，
+   浮标只在自己轮询回来时才重写文字，页面切到后台或服务器忙时就落后于任务台，两个时间打架。
+   旧壳 ?shell=classic 没有任务台，仍显示。浮标挂在 body 上，靠 <html data-yk-shell> 判外壳。 */
+html[data-yk-shell="wb"] #yuke-job-pill { display: none !important; }
 .wb-root {
   --wb-bg: #F4F4F1; --wb-panel: #FFFFFF; --wb-panel2: #FAFAF8; --wb-line: #E3E1DB; --wb-line2: #CFCCC4;
   --wb-ink: #1A1A18; --wb-muted: #6E6D68; --wb-faint: #A3A29B; --wb-accent: #E4622A; --wb-accent-soft: #FBE9DF;

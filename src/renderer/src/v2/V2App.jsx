@@ -1381,7 +1381,7 @@ export default function V2App() {
   const [expertMode, setExpertMode] = useState(() => readLocalStorage('yk:expertMode') === '1');
   // ── 批 4（2026-09-07）· 按节工作台 ────────────────────────────────────
   //   默认新外壳；?shell=classic 或 localStorage yk:shell=classic 回到 v4.8 三栏外壳（安全阀，观察一轮后删）。
-  useEffect(() => { try { window.__yukeLessonFirst = lessonFirst; } catch (_) { /* ignore */ } });
+  useEffect(() => { try { window.__yukeLessonFirst = lessonFirst; document.documentElement.setAttribute('data-yk-shell', lessonFirst ? 'wb' : 'classic'); } catch (_) { /* ignore */ } });
   const [lessonFirst] = useState(() => {
     try { const u = new URLSearchParams(window.location.search); if (u.get('shell') === 'classic') { writeLocalStorage('yk:shell', 'classic'); return false; } if (u.get('shell') === 'lesson') { writeLocalStorage('yk:shell', ''); return true; } } catch (_) { /* ignore */ }
     return readLocalStorage('yk:shell') !== 'classic';

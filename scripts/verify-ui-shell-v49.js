@@ -97,6 +97,8 @@ async function main() {
     ok(true, '建课后进入按节工作台（wb-root 已渲染）');
     ok(await page.locator('[data-testid="v48-rail"], .v2-pipeline, .v2-sidebar, .v2-stage-nav, [data-testid="v48-stage-header"], [data-testid="v48-steps"]').count() === 0, '旧三栏外壳（阶段轨 / 环节头 / 四段式横条）不再渲染');
     ok(await page.locator('[data-testid="wb-tab-course"][aria-selected="true"]').count() === 1, 'F100：新课落在「课程」标签（备课资料）');
+    const pillDisp = async () => page.evaluate(() => { let e = document.getElementById('yuke-job-pill'); if (!e) { e = document.createElement('div'); e.id = 'yuke-job-pill'; document.body.appendChild(e); } e.style.display = 'block'; return getComputedStyle(e).display; });
+    ok((await pillDisp()) === 'none', '按节工作台里批 2 的任务浮标藏起（任务台已接管，不再报两个时间）');
     ok(await page.locator('[data-testid="wb-course-material"][aria-current="true"]').count() === 1, '课程标签左栏当前项 = 备课资料');
     ok(/备课资料/.test(await page.textContent('[data-testid="wb-title"]')), '中栏标题 = 备课资料');
     ok(await page.locator('[data-testid="wb-generate"]').count() === 1 && await page.locator('.wb-btn.primary').count() >= 1, '一屏只有一个橙色主按钮「生成 ▾」在顶行');
@@ -150,6 +152,9 @@ async function main() {
     await page.waitForSelector('[data-testid="v48-rail"], .yk-home-hero', { timeout: 30000 });
     if (await page.locator('.yk-home-hero').count()) { await page.locator('.yk-card:not(.yk-card-new)').first().click(); await page.waitForSelector('[data-testid="v48-rail"]', { timeout: 30000 }); }
     ok(await page.locator('[data-testid="v48-rail"]').count() === 1, '?shell=classic 回到 v4.8 三栏外壳（安全阀）');
+    ok((await pillDisp()) === 'block', '旧壳没有任务台，任务浮标仍显示');
+    const srv = fs.readFileSync(path.join(ROOT, 'src/server/server.js'), 'utf8');
+    ok(srv.includes("if(/未启用/.test(String(x.__error)))stopped=true;else{clearTimeout(timer);timer=setTimeout(tick,10000);}"), '浮标碰到服务器报错 10 秒后再试，不再永久停（只有 401 / 未启用才停）');
     await page.goto(`${ORIGIN}${BASE}/?shell=lesson`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('[data-testid="wb-root"], .yk-home-hero', { timeout: 30000 });
     ok(true, '?shell=lesson 切回按节工作台');
