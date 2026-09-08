@@ -132,6 +132,18 @@ handlers.set('test:slow', async (event) => { await sleep(600); return { success:
   ok(after.status === 'done' && after.worker === 'w3' && after.attempt === 2, '④ 第一任迟到的返回被丢弃（租约已归 w3），状态不被改写');
   w3.stop();
 
+  // 2026-09-08 租户公平：T1 先投 3 张慢单、T2 再投 1 张 → 2 个槽先各给一个租户，不让 T1 独占
+  let holdAll = null; const holdP = new Promise((r) => { holdAll = r; });
+  handlers.set('test:holdall', async () => { await holdP; return { success: true }; });
+  for (let i = 0; i < 3; i++) await store.enqueue({ tenant: 'T1', channel: 'test:holdall', payload: { i } });
+  const fB = (await store.enqueue({ tenant: 'T2', channel: 'test:holdall', payload: { i: 9 } })).job.id;
+  const w4 = runWorkerLoop({ handlers, ctx }, { name: 'w4', pollMs: 40, leaseSec: 5, heartbeatMs: 300, concurrency: 2, log: () => {} });
+  const two = await until(async () => { const l = (await store.list({ tenant: 'T1', status: 'running' })).concat(await store.list({ tenant: 'T2', status: 'running' })); return l.length === 2 ? l : null; });
+  ok(two && two.some((j) => j.tenant === 'T1') && two.some((j) => j.tenant === 'T2'), '租户公平：T1 投 3 张在前，2 个槽仍是 T1、T2 各一张（在跑越少的租户先领）');
+  holdAll();
+  await until(async () => (await store.list({ tenant: 'T1' })).filter((j) => j.status === 'done').length === 3 && (await store.get(fB)).status === 'done');
+  w4.stop();
+
   // 统计
   const stt = await store.stats();
   ok(stt.done >= 4 && stt.failed >= 3 && stt.cancelled >= 2 && stt.live === 0, `stats：done=${stt.done} failed=${stt.failed} cancelled=${stt.cancelled} live=${stt.live}`);

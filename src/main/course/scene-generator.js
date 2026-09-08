@@ -113,18 +113,19 @@ async function generateFullScenes(outlines, options = {}) {
   } = options;
 
   const list = Array.isArray(outlines) ? outlines : [];
-  const scenes = [];
-
-  for (let i = 0; i < list.length; i += 1) {
-    const outline = list[i];
-    const scene = await generateSingleScene(outline, aiClient, logger);
-    scenes.push(scene);
-    callbacks.onProgress?.({
-      current: i + 1,
-      total: list.length,
-      sceneId: scene.id
-    });
+  const scenes = new Array(list.length);
+  // 2026-09-08 老师拍板「A+B」：各场景只读自己的提纲，互不依赖 → 4 路并行，结果按原顺序回填
+  let cursor = 0; let finished = 0;
+  async function lane() {
+    while (cursor < list.length) {
+      const i = cursor++;
+      const scene = await generateSingleScene(list[i], aiClient, logger);
+      scenes[i] = scene;
+      finished += 1;
+      callbacks.onProgress?.({ current: finished, total: list.length, sceneId: scene.id });
+    }
   }
+  await Promise.all(Array.from({ length: Math.min(4, list.length) }, () => lane()));
 
   const checked = validateSceneList(scenes);
   return {

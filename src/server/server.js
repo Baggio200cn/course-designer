@@ -173,6 +173,8 @@ var ipcRenderer={
       .then(function(j){if(j&&j.__error){var e=new Error(j.__error);e.code=j.__code;throw e;}if(j&&j.__downloads&&j.__downloads.length){window.__yukeDownload(j.__downloads);}return j&&Object.prototype.hasOwnProperty.call(j,'__result')?j.__result:j;});},
   on:onEvent,removeListener:offEvent,send:function(){},removeAllListeners:function(c){(listeners[c]||[]).slice().forEach(function(h){offEvent(c,h.__orig)})}
 };
+// 2026-09-08 批量并行：面板「停止」要把在飞的单按单号取消（它们跑在 Worker 进程，cancelGeneration 砍不到）
+window.__yukeCancelLiveJobs=function(){var m=window.__yukeJobs||{};var n=0;Object.keys(m).forEach(function(id){var j=m[id];if(j&&(j.status==='queued'||j.status==='running')){n++;fetch(BASE+'/api/jobs/'+id+'/cancel',{method:'POST',credentials:'include'}).catch(function(){});}});return n;};
 window.__yukeDownload=function(list){try{list.slice(0,3).forEach(function(d,i){setTimeout(function(){var a=document.createElement('a');a.href=d.url;a.download=d.name||'';a.style.display='none';document.body.appendChild(a);a.click();setTimeout(function(){a.remove();},2000);},i*600);});}catch(e){}};
 // 批 2（2026-09-07 老师实测"切走再回来讲稿像停了"）：后台任务浮标——任务在 Worker 里照跑，但页面切走/刷新后
 //   原来那条进度条没了。这里每几秒问一次 /api/jobs：在跑的显示"后台 N 张单在跑 · 第 X 节讲稿 · 用时"，
@@ -211,7 +213,7 @@ var console_log=console.log;console.log=function(){var a=arguments[0];if(typeof 
 ${src}
 })(__require,__module,__module.exports);
 console.log=console_log;
-window.__YUKE_WEB__={base:BASE,version:${JSON.stringify(require(path.join(ROOT, 'package.json')).version)},commit:${JSON.stringify(COMMIT)}};
+window.__YUKE_WEB__={base:BASE,version:${JSON.stringify(require(path.join(ROOT, 'package.json')).version)},commit:${JSON.stringify(COMMIT)},lessonConcurrency:${Number(process.env.YUKE_LESSON_CONCURRENCY) || 4}};
 })();`;
 }
 

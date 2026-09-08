@@ -286,7 +286,7 @@ function register(ipcMain, getDeps) {
       if (!notebook) return { success: false, error: 'Notebook not found' };
       const aiClient = await createAiClient(payload);
       if (!aiClient) return { success: false, error: '未配置 AI 客户端' };
-      const { generateVisualStoryboard } = require('../../script/ppt-pipeline-v2');
+      const { generateVisualStoryboard, withConcurrency } = require('../../script/ppt-pipeline-v2');
       const kgSvc = require('../../services/knowledge-graph.service');
       const arts = await db.listArtifacts({ notebookId }) || [];
       const byLesson = kgSvc.latestByLesson(arts, 'ppt_outline');
@@ -296,12 +296,13 @@ function register(ipcMain, getDeps) {
       };
       const prompts = {};
       let boardPages = 0;
-      for (const ln of lessons) {
+      // 2026-09-08 老师拍板「A+B」：各节叙事板互不依赖 → 4 路并行（与课件页面并行同一个 withConcurrency）
+      await withConcurrency(lessons, 4, async (ln) => {
         const artifact = byLesson.get(ln);
         const pages = Array.isArray(artifact?.content?.pptPages) ? artifact.content.pptPages
           : Array.isArray(artifact?.content?.pages) ? artifact.content.pages : [];
         const imgPages = pages.filter((p) => p && p.needImage);
-        if (!imgPages.length) continue;
+        if (!imgPages.length) return;
         const board = await generateVisualStoryboard({
           aiClient,
           pages: imgPages.map((p) => ({ pageNumber: p.pageNumber, pageType: p.pageType, title: p.title })),
@@ -309,12 +310,12 @@ function register(ipcMain, getDeps) {
           lessonTopic: String(artifact?.content?.lessonContext?.topic || artifact?.metadata?.topic || ''),
           courseContext,
         });
-        if (!board) continue;
+        if (!board) return;
         for (const p of imgPages) {
           const b = board.get(Number(p.pageNumber));
           if (b && b.visual && !/代码渲染页/.test(b.visual)) { prompts[p.id] = b.visual; boardPages++; }
         }
-      }
+      });
       if (!boardPages) return { success: false, error: '叙事板没有产出可用意象（AI 返回空或全部为代码渲染页）——请重试' };
       return { success: true, data: { prompts, count: boardPages } };
     } catch (e) {

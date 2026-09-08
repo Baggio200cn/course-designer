@@ -24,6 +24,21 @@ const EST = { schedule: { calls: 1, minutes: 1.0 }, design: { calls: 1, minutes:
 const JOBS = new Map();   // notebookId → job（JSON 账本模式的进程内旧路；Postgres 模式走 global.__yukeJobs 的 jobs 表）
 const jobsApi = () => (global.__yukeJobs && global.__yukeJobs.enabled ? global.__yukeJobs : null);
 const RUN_CHANNEL = 'v2:autoPathRun';
+// 2026-09-08 老师拍板「A+B」：按节的三个阶段（设计 / 课件 / 讲稿）K 路并行，各节互不依赖；
+//   上游全局闸门 MAX_INFLIGHT=4 是硬上限，K 与它对齐。取消：每开一节前看一次。
+const LESSON_CONCURRENCY = Math.max(1, Number(process.env.YUKE_LESSON_CONCURRENCY) || 4);
+async function runLessons(items, fn, { concurrency = LESSON_CONCURRENCY, shouldStop = () => false } = {}) {
+  let cursor = 0; let stopped = false;
+  async function lane() {
+    while (cursor < items.length) {
+      if (shouldStop()) { stopped = true; return; }
+      const i = cursor++;
+      await fn(items[i], i);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, () => lane()));
+  return { stopped };
+}
 
 function isLive(a) { return a && a.status !== 'deleted'; }
 function isConfirmed(a) { return isLive(a) && a.confirmed === true && ['confirmed', 'exported', 'review_needed'].includes(String(a.status || '')); }
@@ -183,19 +198,23 @@ async function runJob(job, deps) {
       if (stage === 'design') {
         const have = await confirmedByLesson(db, notebookId, 'design');
         const made = [];
-        for (const row of rows) {
-          if (cancelled()) return;
+        const todoRows = rows.filter((row) => { const ln = Number(row.session); if (have.has(ln)) { step({ stage, lessonNumber: ln, ok: true, skipped: true }); return false; } return true; });
+        const inFlight = new Set();
+        const sayActive = () => say(stage, inFlight.size > 1 ? `并行生成第 ${[...inFlight].sort((a, b) => a - b).join('、')} 节教学设计…（同时 ${inFlight.size} 节）` : `正在生成第 ${[...inFlight][0] || ''} 节教学设计…`, { lessonNumber: [...inFlight][0] || null });
+        const { stopped: dStop } = await runLessons(todoRows, async (row) => {
           const ln = Number(row.session);
-          if (have.has(ln)) { step({ stage, lessonNumber: ln, ok: true, skipped: true }); continue; }
-          say(stage, `正在生成第 ${ln} 节教学设计…`, { lessonNumber: ln });
           const lessonForm = lessonFormFromRow(row);
-          if (!lessonForm.topic) { step({ stage, lessonNumber: ln, ok: false, error: '进度表这一行缺主题' }); job.notes.push(`第 ${ln} 节：进度表缺主题，跳过`); continue; }
+          if (!lessonForm.topic) { step({ stage, lessonNumber: ln, ok: false, error: '进度表这一行缺主题' }); job.notes.push(`第 ${ln} 节：进度表缺主题，跳过`); return; }
+          inFlight.add(ln); sayActive();
           try {
             const r = await invokeHandler('v2:generateDesign', { notebookId, courseName, lessonMeta: lessonForm });
             if (!r || !r.success) throw new Error((r && r.error) || '未知');
             made.push({ ln, artifactId: Number(r.data && r.data.artifactId) });
           } catch (e) { step({ stage, lessonNumber: ln, ok: false, error: e.message }); job.notes.push(`第 ${ln} 节教学设计生成失败：${e.message}`); }
-        }
+          finally { inFlight.delete(ln); }
+        }, { shouldStop: cancelled });
+        if (dStop) return;
+        made.sort((a, b) => a.ln - b.ln);
         if (made.length) {
           say(stage, '教学设计零 AI 复核中…');
           const rv = await invokeHandler('v2:reviewStageBatch', { notebookId, stage: 'design' });
@@ -219,10 +238,11 @@ async function runJob(job, deps) {
         if (!designs.size) throw new Error('没有任何已确认的教学设计，课件铺不了');
         const wf = await db.getWorkflowState(notebookId) || {};
         const templateKey = wf.pptTemplateKey || 'magazine_editorial';
-        for (const [ln, d] of Array.from(designs.entries()).sort((a, b) => a[0] - b[0])) {
-          if (cancelled()) return;
-          if (have.has(ln)) { step({ stage, lessonNumber: ln, ok: true, skipped: true }); continue; }
-          say(stage, `正在生成第 ${ln} 节课件骨架…`, { lessonNumber: ln });
+        const pptTodo = Array.from(designs.entries()).sort((a, b) => a[0] - b[0]).filter(([ln]) => { if (have.has(ln)) { step({ stage, lessonNumber: ln, ok: true, skipped: true }); return false; } return true; });
+        const pptFlight = new Set();
+        const pptSay = () => say(stage, pptFlight.size > 1 ? `并行生成第 ${[...pptFlight].sort((a, b) => a - b).join('、')} 节课件骨架…（同时 ${pptFlight.size} 节）` : `正在生成第 ${[...pptFlight][0] || ''} 节课件骨架…`, { lessonNumber: [...pptFlight][0] || null });
+        const { stopped: pStop } = await runLessons(pptTodo, async ([ln, d]) => {
+          pptFlight.add(ln); pptSay();
           try {
             const lm = lessonMetaFromDesign(d);
             const plan = await invokeHandler('v2:generatePptPlan', {
@@ -241,7 +261,9 @@ async function runJob(job, deps) {
             if (after) await tag(after.id);
             step({ stage, lessonNumber: ln, ok: true, artifactId: after ? after.id : null });
           } catch (e) { step({ stage, lessonNumber: ln, ok: false, error: e.message }); job.notes.push(`第 ${ln} 节课件：${e.message}`); }
-        }
+          finally { pptFlight.delete(ln); }
+        }, { shouldStop: cancelled });
+        if (pStop) return;
         continue;
       }
       // ── ④ 讲稿（按节，需已确认课件 + 设计）──
@@ -250,12 +272,13 @@ async function runJob(job, deps) {
         const ppts = await confirmedByLesson(db, notebookId, 'ppt');
         const have = await confirmedByLesson(db, notebookId, 'lecture');
         if (!ppts.size) throw new Error('没有任何已确认的课件，讲稿铺不了');
-        for (const ln of Array.from(ppts.keys()).sort((a, b) => a - b)) {
-          if (cancelled()) return;
-          if (have.has(ln)) { step({ stage, lessonNumber: ln, ok: true, skipped: true }); continue; }
+        const lecTodo = Array.from(ppts.keys()).sort((a, b) => a - b).filter((ln) => { if (have.has(ln)) { step({ stage, lessonNumber: ln, ok: true, skipped: true }); return false; } return true; });
+        const lecFlight = new Set();
+        const lecSay = () => say(stage, lecFlight.size > 1 ? `并行生成第 ${[...lecFlight].sort((a, b) => a - b).join('、')} 节讲稿（草稿→正式稿）…（同时 ${lecFlight.size} 节）` : `正在生成第 ${[...lecFlight][0] || ''} 节讲稿（草稿→正式稿）…`, { lessonNumber: [...lecFlight][0] || null });
+        const { stopped: lStop } = await runLessons(lecTodo, async (ln) => {
           const d = designs.get(ln);
-          if (!d) { step({ stage, lessonNumber: ln, ok: false, error: '缺该节已确认教学设计' }); continue; }
-          say(stage, `正在生成第 ${ln} 节讲稿（草稿→正式稿）…`, { lessonNumber: ln });
+          if (!d) { step({ stage, lessonNumber: ln, ok: false, error: '缺该节已确认教学设计' }); return; }
+          lecFlight.add(ln); lecSay();
           try {
             const lessonMeta = lessonMetaFromDesign(d);
             const dr = await invokeHandler('v2:lessonGenerateDraft', { notebookId, lessonMeta, referenceMaterials: [] });
@@ -280,7 +303,9 @@ async function runJob(job, deps) {
             await tag(lessonId);
             step({ stage, lessonNumber: ln, ok: true, artifactId: lessonId });
           } catch (e) { step({ stage, lessonNumber: ln, ok: false, error: e.message }); job.notes.push(`第 ${ln} 节讲稿：${e.message}`); }
-        }
+          finally { lecFlight.delete(ln); }
+        }, { shouldStop: cancelled });
+        if (lStop) return;
         continue;
       }
       step({ stage, ok: false, error: '自动铺路暂不支持该环节' });
@@ -385,4 +410,4 @@ function register(ipcMain, getDeps) {
   });
 }
 
-module.exports = { register, buildPlan, hasUnreviewedAutoPath, lessonFormFromRow, ensurePagePrompts, ALLOWED_TARGETS, _JOBS: JOBS };
+module.exports = { register, buildPlan, hasUnreviewedAutoPath, lessonFormFromRow, ensurePagePrompts, ALLOWED_TARGETS, LESSON_CONCURRENCY, runLessons, _JOBS: JOBS };

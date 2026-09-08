@@ -2616,7 +2616,7 @@ await test('源 · PPT 配图提示词老师可编辑：不把规则烧进 image
 
 await test('源 · 簇B-3 多节批量面板 BatchLessonPanel 接入 PPT 阶段', () => {
   const panel = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'BatchLessonPanel.jsx'), 'utf8');
-  assert(/runBatchSequential/.test(panel), 'BatchLessonPanel 应用 batch-runner 编排');
+  assert(/runBatch(Sequential)?\b/.test(panel), 'BatchLessonPanel 应用 batch-runner 编排（2026-09-08 起 runBatch 带并发）');
   assert(/重试失败的|只重试失败/.test(panel), '应支持只重试失败项');
   assert(/停止批量|abort/.test(panel) || /stop/.test(panel), '应支持停止批量');
   // PptStage 已 import + 渲染面板

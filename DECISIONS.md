@@ -582,3 +582,9 @@ v4.8.0 更新改做到新稿——导航加 09、首屏标签带版本、STEP 9�
 - **老师拍板「A+B」**：A = 批量与目标直达按节投单（前置：workflow_state 读改写加锁；配套：每租户同时在跑上限）、分镜提示并行、旧版场景并行；B = 语境档案 / 课程信息预填改分文件并行抽取 + 确定性合并（顺带消灭 4 万字截断）。不碰任何生成口径。
 - **未拍**：C 类（讲稿草稿提纲→环节并行、正式稿按环节改、测验作业分组、进度表按章）与「抽取类用途换非推理端点」。两者都改口径/换模型，须走 prompt-experiment + H15，等老师另行拍板。
 - **顺带修**：铺路弹窗脚注写着「生成中可以关掉这个窗口」但 running 时「关闭」按钮被藏起——改为始终可关（running 时文案「关闭（后台继续）」，重开自动接上），verify-ui-shell-v49 32/32。
+
+## 2026-09-08 A+B 落地：批量与目标直达按节并行、语境档案分文件并行合并
+- **A**：`batch-runner.runBatch(K)`（`runBatchSequential = K=1`，桌面逐字不变）；面板 Web 模式 K=`__YUKE_WEB__.lessonConcurrency`（服务器 `YUKE_LESSON_CONCURRENCY`，默认 4 = 上游闸门 MAX_INFLIGHT），进度显示「并行生成第 2、3、4 节」，停止按单号 `__yukeCancelLiveJobs` 取消（cancelGeneration 砍不到 Worker 进程）；目标直达设计/课件/讲稿三个按节阶段走 `runLessons`（每开一节前看取消）；分镜提示 `withConcurrency(4)`；旧版场景 4 路按序回填；领单 `ORDER BY 该租户在跑数 ASC, created_at`（一位老师不堵别人，独占仍吃满槽）。前置检查：workflow_state 局部 patch + FOR UPDATE、artifact 主键撞车重试、六个 generateOne 只读 ref/纯 API——并行落库不丢更新，无需新锁。
+- **B**：`course-context.service.extract` 多文件 → `extractPerFile`：每文件一调用（同 system prompt，用户段只给这一份）4 路并行，`mergeContexts` 按 prompt 的权威度表裁决（标量取高权威并记 conflicts、列表并集去重、章节取高权威结构并由同名章补学时、unresolved 只留仍空的）；顺带消灭 4 万字截断；任一份失败整单失败并点名；单文件原路；安全阀 `YUKE_CTX_PER_FILE=0`。
+- **门禁**：新增 `verify-parallel-fanout.js` 28/28 进 gate（19 步）；verify-jobs-v1 29/29（租户公平）；workflow 317/317；ui-shell 32、ui-seeded 35、web-server 100。C 类与端点换代仍未拍。
+- 手法笔记：approaches/2026-09-08-fan-out-per-item-and-deterministic-merge.md。

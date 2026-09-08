@@ -12,7 +12,10 @@
  *   busy         boolean                      外部忙标志（禁用按钮）
  */
 import React, { useMemo, useRef, useState } from 'react';
-import { runBatchSequential } from './batch-runner';
+import { runBatch } from './batch-runner';
+// 2026-09-08 老师拍板「A+B」：Web 模式每节 = 账本一张单，同时投 K 张（默认 4，与 Worker 并发和上游闸门对齐；
+//   服务器可用 YUKE_LESSON_CONCURRENCY 调）；桌面版仍一节一节（直连上游，突发限流教训仍在）。
+const lessonConcurrency = () => (typeof window !== 'undefined' && window.__YUKE_WEB__) ? (Number(window.__YUKE_WEB__.lessonConcurrency) || 4) : 1;
 import { fetchUsageSummary, BatchCostBill } from './usage-cost';   // P1 环节账单（仅 Web 生效）
 
 export default function BatchLessonPanel({
@@ -143,10 +146,11 @@ export default function BatchLessonPanel({
           return r;
         }
         : generateOne;
-      const r = await runBatchSequential(
+      const r = await runBatch(
         target,
         genWithFix,
         {
+          concurrency: lessonConcurrency(),
           // 全量批量跳过 父组件已完成(l.done)；"继续"额外跳过本次会话已做完(doneSnapshot)；"重试失败项"不跳过
           // 2026-08-06：加入勾选后，"继续"也要能跳过本次已做完的节——
           //   否则勾选式批量一旦中断再继续，会把刚做完的重做一遍。
@@ -194,13 +198,16 @@ export default function BatchLessonPanel({
     setStopping(true);
     if (abortRef.current) abortRef.current.abort();
     try { api?.cancelGenerationV2?.(); } catch { /* ignore */ }
+    // Web：在飞的节各是账本里一张单，跑在 Worker 进程——上面那条砍不到它们，要按单号取消
+    try { if (typeof window !== 'undefined' && typeof window.__yukeCancelLiveJobs === 'function') window.__yukeCancelLiveJobs(); } catch { /* ignore */ }
   };
 
   // 2026-08-08 老师反馈「刚开跑进度条就满了」：原来按"开始到第几节"算（index+1）/total，
   //   单选 1 节时 start 即 100%，是撒谎。改按**已完成数**算，进行中的那节给一半权重
   //   （单节生成 60-120 秒无子进度，半格表示"正在做"比 0% 或 100% 都诚实）。
+  const activeList = (progress && Array.isArray(progress.active)) ? progress.active : (progress && progress.lessonNumber ? [progress.lessonNumber] : []);
   const pct = progress && progress.total
-    ? Math.min(100, Math.round((((progress.doneCount || 0) + (progress.failCount || 0) + 0.5) / progress.total) * 100))
+    ? Math.min(100, Math.round((((progress.doneCount || 0) + (progress.failCount || 0) + 0.5 * Math.max(1, activeList.length)) / progress.total) * 100))
     : 0;
 
   return (
@@ -236,7 +243,7 @@ export default function BatchLessonPanel({
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 4 }}>
         {list.map((l) => {
           const failed = result && result.failed && result.failed.find((f) => f.lessonNumber === l.lessonNumber);
-          const cur = progress && progress.lessonNumber === l.lessonNumber && running;
+          const cur = running && activeList.includes(l.lessonNumber);
           const isDone = l.done || liveDone.includes(l.lessonNumber);
           const st = failed ? { t: '✗', c: '#dc2626', b: '#FEE2E2' }
             : cur ? { t: '⏳', c: '#92400E', b: '#FEF3C7' }
@@ -334,7 +341,9 @@ export default function BatchLessonPanel({
           <div style={{ fontSize: 12, color: '#475569', marginTop: 4 }}>
             {progress.phase === 'retry'
               ? `第${progress.lessonNumber}节 限流退避，第${progress.attempt}次重试，等待 ${Math.round((progress.waitMs || 0) / 1000)}s…`
-              : `⏳ 正在生成第${progress.lessonNumber}节（第 ${progress.index + 1}/${progress.total} 个）· 已完成：成功 ${progress.doneCount} · 失败 ${progress.failCount}`}
+              : activeList.length > 1
+                ? `⏳ 并行生成第 ${activeList.slice().sort((a, b) => a - b).join('、')} 节（同时 ${activeList.length} 节）· 已完成：成功 ${progress.doneCount} · 失败 ${progress.failCount} / 共 ${progress.total}`
+                : `⏳ 正在生成第${progress.lessonNumber}节（第 ${progress.index + 1}/${progress.total} 个）· 已完成：成功 ${progress.doneCount} · 失败 ${progress.failCount}`}
           </div>
         </div>
       ) : null}

@@ -97,7 +97,8 @@ async function claim(workerName, { leaseSec = 90, channels = null } = {}) {
     if (Array.isArray(channels) && channels.length) { params.push(channels); chanCond = ` AND channel = ANY($${params.length})`; }
     const r = await q(
       `SELECT * FROM jobs WHERE ((status = 'queued' AND not_before <= now()) OR (status = 'running' AND lease_until IS NOT NULL AND lease_until < now()))${chanCond}
-       ORDER BY created_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED`, params);
+       ORDER BY (SELECT count(*) FROM jobs r WHERE r.tenant = jobs.tenant AND r.status = 'running' AND r.lease_until > now()) ASC, created_at ASC
+       LIMIT 1 FOR UPDATE SKIP LOCKED`, params);   // 2026-09-08 租户公平：在跑越少的租户先领（批量并行后一位老师不堵别人；独占时仍吃满槽）
     if (!r.rows.length) return null;
     const j = row(r.rows[0]);
     const expired = j.status === 'running';
