@@ -2440,7 +2440,7 @@ export default function PptStage({
 
     const tabMeta = {
       style:      { color: '#1E40AF', bg: '#DBEAFE', line: '#2563EB', label: '🎨 风格参考', tip: '传一份你喜欢的示例 PPT / 设计案例，AI 学版面布局、文字详略、配色，但绝不抄文字内容' },
-      content:    { color: '#166534', bg: '#DCFCE7', line: '#15803D', label: '📊 内容素材', tip: '传行业数据 / 真实案例 / 学情资料，AI 可在 PPT 里引用其中真实数字、品牌、事实' },
+      content:    { color: '#166534', bg: '#DCFCE7', line: '#15803D', label: '📊 内容素材', tip: '传行业数据 / 真实案例 / 学情资料，AI 可引用其中真实数字、品牌、事实。确认后对课件、讲稿、测验、作业都生效（风格参考与配图风格只管课件）' },
       imageStyle: { color: '#9A3412', bg: '#FFEDD5', line: '#EA580C', label: '🖼 配图风格', tip: '传一张你喜欢的参考图，助手读懂它的色调/构图/质感，整门课配图都向它看齐' },
     };
 

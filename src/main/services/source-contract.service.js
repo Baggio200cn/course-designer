@@ -201,6 +201,31 @@ function auditPptPages({ pages, designContent, contentTypes = ['知识讲解', '
   return receipt;
 }
 
+// ── 课程级事实源（2026-09-09 老师反馈）────────────────────────────────────
+// 病根：老师在「课件参考」里确认的 4 条**内容素材**，只有课件环节读得到——讲稿 / 测验 / 作业
+//   都只读 notebook.courseMaterials，作用域被 UI 位置绑死了。按来源契约，风格 / 配图风格是形式源
+//   （只对课件有意义），而**内容素材是事实源**，与备课空间素材同级，应对所有内容生成环节生效。
+/** 已确认的内容素材参考 → material 形状（可直接并进 courseMaterials，走同一套证据包与来源标注） */
+function refsAsMaterials(workflowState) {
+  const refs = workflowState && Array.isArray(workflowState.pptExternalReferences) ? workflowState.pptExternalReferences : [];
+  const out = [];
+  for (const r of refs) {
+    if (!r || !r.confirmed) continue;
+    if ((r.purpose || 'content') !== 'content') continue;   // 形式源（style / imageStyle）不贡献事实
+    const text = String(r.content || '').trim() || String(r.digest || '').trim();   // 原文优先；抓不到正文时用解读兜底
+    if (text.length < 20) continue;
+    const name = String(r.filename || '').trim() || '课件参考素材';
+    out.push({ id: `ref:${r._rid || name}`, fileName: name, name, kind: '课件参考·内容素材', text, chars: text.length, _fromPptRef: true });
+  }
+  return out;
+}
+/** 课程素材池 = 备课空间素材 + 已确认的内容素材参考（按 fileName 去重，备课空间优先） */
+function mergeCourseMaterials(courseMaterials, workflowState) {
+  const base = Array.isArray(courseMaterials) ? courseMaterials : [];
+  const seen = new Set(base.map((m) => String((m && (m.fileName || m.name)) || '').trim()).filter(Boolean));
+  return base.concat(refsAsMaterials(workflowState).filter((m) => !seen.has(m.fileName)));
+}
+
 // ── 定点返工（第 3 步）──────────────────────────────────────────────────
 /**
  * 只重写不达标的页：缺页 ∪（引用率不够时）有证据却没标出处的页（最多 4 页，只做一轮）。
@@ -255,4 +280,4 @@ async function reworkLectureScript({ script, pages, byPage, audit, mode = DEFAUL
   return { script: final.script, receipt: final.receipt };
 }
 
-module.exports = { reworkLectureScript, MODES, DEFAULT_MODE, enabled, modeOf, buildLectureEvidencePacks, injectEvidenceIntoSkeleton, buildDesignEvidencePacks, renderDesignEvidencePacks, contentPageBudget, auditLectureScript, auditPptPages, splitLectureSections, EVIDENCE_RULES };
+module.exports = { refsAsMaterials, mergeCourseMaterials, reworkLectureScript, MODES, DEFAULT_MODE, enabled, modeOf, buildLectureEvidencePacks, injectEvidenceIntoSkeleton, buildDesignEvidencePacks, renderDesignEvidencePacks, contentPageBudget, auditLectureScript, auditPptPages, splitLectureSections, EVIDENCE_RULES };

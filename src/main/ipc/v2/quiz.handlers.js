@@ -156,6 +156,11 @@ function register(ipcMain, getDeps) {
       if (!notebookId || !lessonNumber) return { success: false, error: '缺 notebookId / lessonNumber' };
       const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
+      // 2026-09-09：内容素材参考并入素材池（与讲稿同口径）
+      try {
+        const _wf = typeof db.getWorkflowState === 'function' ? await db.getWorkflowState(notebookId) : null;
+        if (_wf) notebook.courseMaterials = require('../../services/source-contract.service').mergeCourseMaterials(notebook.courseMaterials, _wf);
+      } catch (e) { console.warn('[v2] 并入内容素材参考失败：' + e.message); }
       const autofix = require('../../services/lecture-autofix.service');
       const reviewSvc = require('../../services/batch-review.service');
       const artifact = (await db.getArtifactsByNotebook(notebookId) || [])

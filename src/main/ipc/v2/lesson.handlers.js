@@ -645,6 +645,11 @@ function register(ipcMain, getDeps) {
         ? await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId))
         : await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
+      // 2026-09-09：内容素材参考是事实源，与备课空间素材同池（形式源不并入）。只在内存中合并，不写回库
+      try {
+        const _wf = typeof db.getWorkflowState === 'function' ? await db.getWorkflowState(notebookId) : null;
+        if (notebook && _wf) notebook.courseMaterials = require('../../services/source-contract.service').mergeCourseMaterials(notebook.courseMaterials, _wf);
+      } catch (e) { console.warn('[v2] 并入内容素材参考失败（按备课空间素材继续）：' + e.message); }
 
       const lessonMeta = payload.lessonMeta || {};
       let referenceMaterials = arr(payload.referenceMaterials);
@@ -1005,6 +1010,11 @@ function register(ipcMain, getDeps) {
         ? await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId))
         : await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
+      // 2026-09-09：内容素材参考是事实源，与备课空间素材同池（形式源不并入）。只在内存中合并，不写回库
+      try {
+        const _wf = typeof db.getWorkflowState === 'function' ? await db.getWorkflowState(notebookId) : null;
+        if (notebook && _wf) notebook.courseMaterials = require('../../services/source-contract.service').mergeCourseMaterials(notebook.courseMaterials, _wf);
+      } catch (e) { console.warn('[v2] 并入内容素材参考失败（按备课空间素材继续）：' + e.message); }
 
       const lessonMeta = payload.lessonMeta || {};
       // P1.1（2026-05-17）：新流程入参从 drafts/preferred 改为 priorDraft（老师改后的 1 稿）
