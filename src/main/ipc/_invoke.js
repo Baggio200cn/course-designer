@@ -12,9 +12,19 @@
  */
 const HANDLERS = new Map();
 
+// 2026-09-11 商用计量：Web 版在 boot 里装 global.__yukeMeter（学校额度池 · 按节 Credit，见 src/server/credit.js）。
+//   这里是全部 handler 的唯一注册口——前端直调、Worker 领单、批量 / 目标直达里的 invokeHandler 子步骤都经过它。
+//   桌面版没有这个全局 → 原样调用，零影响。
+function metered(channel, fn) {
+  return function yukeMetered(event, ...args) {
+    const m = global.__yukeMeter;
+    return m && m.watches(channel) ? m.run(channel, event, args, fn) : fn(event, ...args);
+  };
+}
+
 function wrapIpcMain(ipcMain) {
   return {
-    handle(channel, fn) { HANDLERS.set(channel, fn); return ipcMain.handle(channel, fn); },
+    handle(channel, fn) { const w = metered(channel, fn); HANDLERS.set(channel, w); return ipcMain.handle(channel, w); },
     on(...args) { return ipcMain.on ? ipcMain.on(...args) : undefined; },
     removeHandler(channel) { HANDLERS.delete(channel); return ipcMain.removeHandler ? ipcMain.removeHandler(channel) : undefined; },
   };

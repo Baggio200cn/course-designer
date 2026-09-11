@@ -35,7 +35,8 @@ export function StageStatsTable({ stats, usage }) {
   if (!stats) return null;
   // stage id → usage.jsonl 聚合桶名（server stageOfUsage 的中文键）
   const USAGE_KEY = { material: '备课', schedule: '进度表', design: '教学设计', ppt: '课件', lecture: '讲稿', quiz: '测验', homework: '作业', video: '微课', report: '报告' };
-  const hasCny = !!(usage && usage.total);
+  // 2026-09-11：学校订阅账号（quota.mode==='credit'）服务端不下发 ¥——这里也不显示 ¥ 列
+  const hasCny = !!(usage && usage.total && usage.total.cny != null && !(usage.quota && usage.quota.mode === 'credit'));
   const cnyOf = (stage) => { const v = usage?.byStage?.[USAGE_KEY[stage]]; return v ? Number(v.cny) || 0 : 0; };
   const imgCny = usage?.byStage?.['配图'];
   const otherCny = usage?.byStage?.['其他'];
@@ -136,8 +137,10 @@ export function CourseCostChip({ notebookId }) {
         title="点击查看各环节耗时 · AI 调用 · tokens · 预估费用（点开即拉取最新）"
         style={{ cursor: 'pointer' }}
       >
-        💰 本课程 ¥{s.total.cny.toFixed(2)} · {fmtW((s.total.tokensIn || 0) + (s.total.tokensOut || 0))} tokens
-        {s.quota && s.quota.unlimited ? ' · 不限额' : (s.quota && s.quota.remaining != null ? ` · 余 ¥${s.quota.remaining.toFixed(1)}` : '')}
+        {s.quota && s.quota.mode === 'credit'
+          ? `🎫 本课程已用 ${Number((s.credit && s.credit.courseUsed) || 0).toLocaleString()} Credit · 学校余 ${Number(s.quota.remaining || 0).toLocaleString()} Credit（约 ${s.quota.lessonsLeft || 0} 节）`
+          : <>💰 本课程 ¥{(Number(s.total.cny) || 0).toFixed(2)} · {fmtW((s.total.tokensIn || 0) + (s.total.tokensOut || 0))} tokens
+            {s.quota && s.quota.unlimited ? ' · 不限额' : (s.quota && s.quota.remaining != null ? ` · 余 ¥${s.quota.remaining.toFixed(1)}` : '')}</>}
         {' '}{open ? '▲' : '▼'}
       </span>
       {open ? (
@@ -162,6 +165,14 @@ export function CourseCostChip({ notebookId }) {
 /** 批量完成后的账单条（BatchLessonPanel 在结果区渲染） */
 export function BatchCostBill({ bill }) {
   if (!IS_WEB || !bill || !bill.calls) return null;
+  if (bill.creditMode) {
+    return (
+      <div style={{ marginTop: 8, padding: '8px 12px', background: '#F0F9FF', border: '1px solid #BAE6FD', borderRadius: 8, fontSize: 13, color: '#075985' }}>
+        🎫 本批扣费：<strong>{bill.credit != null ? `${bill.credit} Credit` : '—'}</strong>（重新生成不扣）
+        {bill.remaining != null ? ` ｜ 学校剩余 ${Number(bill.remaining).toLocaleString()} Credit（约 ${Math.floor(Number(bill.remaining) / 100)} 节）` : ''}
+      </div>
+    );
+  }
   return (
     <div style={{ marginTop: 8, padding: '8px 12px', background: '#F0F9FF', border: '1px solid #BAE6FD', borderRadius: 8, fontSize: 13, color: '#075985' }}>
       💰 本批 AI 账单：调用 {bill.calls} 次 · tokens {fmtW(bill.tokensIn)} / {fmtW(bill.tokensOut)} · <strong>约 ¥{bill.cny.toFixed(2)}</strong>

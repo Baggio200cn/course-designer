@@ -47,6 +47,11 @@ function install({ adminCodes } = {}) {
     });
   }
   shim.install();
+  // 2026-09-11 商用计量：学校额度池 + 按节 Credit（src/server/credit.js）。开关 YUKE_CREDIT_METER=1，网页与 Worker 两个单元要一致。
+  //   __yukeMeter 由 _invoke.wrapIpcMain 在每个生成通道外面调用（生成前占用、成功扣、失败放）。
+  const credit = require('./credit');
+  credit.setAdminCodes(ADMIN_CODES);
+  if (credit.enabled()) { global.__yukeMeter = credit.meter; console.log('[credit] 学校额度池计量已开启'); }
   // AI 用量计费挂钩（ark-course-client 在每次调用后回调；无用户上下文时忽略）
   global.__yukeUsageHook = (rec) => {
     try {
@@ -56,6 +61,9 @@ function install({ adminCodes } = {}) {
       const { apiKey, ...rest } = rec;
       const sc = ctx.currentScope() || {};
       ctx.recordUsage(u, { ...rest, key4: apiKey ? String(apiKey).slice(-4) : '', ...sc, cny: ctx.estimateCost(rec) });
+      // 学校账号的配图计数（每节超 60 张后每满 50 张扣 25 Credit）；异步落 Postgres，失败只记日志不影响生成
+      const ownKey = apiKey && PLATFORM_KEYS.size && !PLATFORM_KEYS.has(apiKey);
+      if (rec.kind === 'image' && !ownKey && credit.enabled()) credit.imageAfter(u, sc).catch((e) => console.warn('[credit] 配图计数失败：' + e.message));
     } catch (_) { /* ignore */ }
   };
   // 配额闸：平台 key 且超额 → 拒绝（客户自填 key 不受限）
@@ -72,10 +80,16 @@ function install({ adminCodes } = {}) {
   // trace 归因桥：让 src/main/api/trace.js 读到当前请求的 {channel, notebookId, lessonNumber}
   //   （桌面版没有这个全局 → trace 的归因字段留空，其余照常记）
   global.__yukeScopeGetter = () => ctx.currentScope();
-  global.__yukeQuotaGate = (info) => {
+  // 2026-09-11 起为 async：学校额度池要查 Postgres。唯一调用方 request-utils.postJsonWithRetry 已 await（抛错语义不变）
+  global.__yukeQuotaGate = async (info) => {
     const u = ctx.currentUserId(); if (!u) return;
     if (ADMIN_CODES.has(u)) return;   // 管理员不限额（2026-08-24 老师拍板）；用量仍照常记账供报表
     if (info && info.apiKey && PLATFORM_KEYS.size && !PLATFORM_KEYS.has(info.apiKey)) return;   // 客户自己的 key：不限
+    // 2026-09-11：挂了学校的账号走学校额度池——环节额度由计量层在生成前占用，这里只管配图超额
+    if (credit.enabled() && credit.schoolOfTenant(u)) {
+      if (/images\/generations/.test(String((info && info.url) || ''))) await credit.imageGate(u, ctx.currentScope() || {});
+      return;
+    }
     const q = ctx.quotaStatus(u);
     if (q.exceeded) { const e = new Error(`试用额度已用完（已用 ¥${q.used.toFixed(2)} / ¥${q.quota}）。请在右上角「API 配置」填写您自己的火山方舟 API Key 继续使用。`); e.code = 'QUOTA_EXCEEDED'; throw e; }
   };

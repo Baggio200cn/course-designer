@@ -18,6 +18,7 @@ const path = require('path');
 const { URL } = require('url');
 const ctx = require('./context');
 const shim = require('./electron-shim');
+const credit = require('./credit');   // 2026-09-11 商用计量：学校额度池 + 按节 Credit
 
 // 启动闸（2026-08-23）：数据根必须显式指定。生产上数据绝不能落在代码目录里，
 //   否则 git pull 会和老师的课程库打架，备份也容易漏掉。
@@ -109,6 +110,19 @@ function quotaView(userId) {
   const q = ctx.quotaStatus(userId);
   if (ADMIN_CODES.has(userId)) return { ...q, quota: null, remaining: null, exceeded: false, unlimited: true };
   return q;
+}
+/** 2026-09-11：挂了学校的账号显示学校额度池（Credit）；其余照旧（元额度 / 管理员不限额） */
+async function quotaViewAsync(userId) {
+  const base = quotaView(userId);
+  if (base.unlimited || !credit.enabled()) return base;
+  const sc = credit.schoolOfTenant(userId);
+  if (!sc) return base;
+  try {
+    const b = await credit.balance(sc.schoolId);
+    if (!b) return base;
+    const rem = Math.max(0, b.remaining);
+    return { mode: 'credit', unit: 'Credit', school: { id: b.schoolId, name: b.name, tier: b.tier, validTo: b.validTo, expired: b.expired }, quota: b.total, used: b.used + b.held, remaining: rem, lessonsLeft: b.lessonsLeft, exceeded: rem <= 0, calls: base.calls };
+  } catch (e) { console.warn('[credit] 读学校余额失败：' + e.message); return base; }
 }
 const CONCURRENCY_WARN = Number(process.env.YUKE_CONCURRENCY_WARN) || 10;   // 老师拍板：>10 并发要提醒
 const ROOT = path.resolve(__dirname, '../..');
@@ -244,6 +258,13 @@ try{fetch(BASE+'/api/morning/status',{credentials:'include'}).then(function(r){r
   b.onclick=function(){fetch(BASE+'/api/morning/seen',{method:'POST',credentials:'include'});b.textContent='🌅 晨报';b.style.color='#e5e7eb';window.open(BASE+'/morning','_blank');};
   var mount=function(){if(document.body)document.body.appendChild(b);else setTimeout(mount,300);};mount();
 }).catch(function(){});}catch(e){}
+// 2026-09-11 学校管理员入口：本账号是学校管理员 → 左下角「🏫 学校管理」（新标签打开 /school）
+try{fetch(BASE+'/api/me',{credentials:'include'}).then(function(r){return r.json()}).then(function(me){
+  if(!me||!me.school||me.school.role!=='school_admin')return;
+  var a=document.createElement('a');a.href=BASE+'/school';a.target='_blank';a.rel='noopener';a.textContent='🏫 学校管理';
+  a.style.cssText='position:fixed;left:14px;bottom:14px;z-index:99999;background:#1f2937;color:#e5e7eb;padding:6px 12px;border-radius:16px;font:13px system-ui;text-decoration:none;box-shadow:0 2px 8px rgba(0,0,0,.35);opacity:.92';
+  var mount=function(){if(document.body)document.body.appendChild(a);else setTimeout(mount,300);};mount();
+}).catch(function(){});}catch(e){}
 var __cb={exposeInMainWorld:function(k,obj){window[k]=obj;}};
 var __module={exports:{}};var __require=function(n){if(n==='electron')return {contextBridge:__cb,ipcRenderer:ipcRenderer};throw new Error('web bridge: no module '+n);};
 var console_log=console.log;console.log=function(){var a=arguments[0];if(typeof a==='string'&&a.indexOf('[preload]')===0)return;console_log.apply(console,arguments);};
@@ -264,6 +285,94 @@ small{display:block;margin-top:14px;color:#6B655B;font-size:12px}</style></head>
 <input id="code" placeholder="邀请码，如 YK-3F9A1C" autocomplete="off"><button id="go">进入</button><div class="err" id="err"></div><small>每个邀请码含试用额度（默认 ¥100 AI 用量）；用完可在右上角「API 配置」填写自己的火山方舟 Key 继续。</small></div>
 <script>var BASE=${JSON.stringify(BASE)};function go(){var c=document.getElementById('code').value.trim();if(!c)return;fetch(BASE+'/api/login',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:c})}).then(function(r){return r.json()}).then(function(j){if(j.ok){var u=new URLSearchParams(location.search).get('next');location.href=u||(BASE+'/');}else{document.getElementById('err').textContent=j.error||'邀请码无效';}}).catch(function(){document.getElementById('err').textContent='网络错误';});}
 document.getElementById('go').onclick=go;document.getElementById('code').addEventListener('keydown',function(e){if(e.key==='Enter')go();});</script></body></html>`;
+
+// 2026-09-11 学校管理员自助页（服务端直出，不进前端打包）：额度概览 / 老师账号（开号、停用）/ 扣费明细 / 下载报表
+const SCHOOL_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>驭课 · 学校管理</title>
+<style>
+:root{--bg:#F5F0E8;--ink:#161616;--mut:#6B655B;--acc:#E4622A;--ok:#2F7D4F;--line:#DDD5C7;--card:#FFFFFF;--soft:#F3EEE5}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 "PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:1080px;margin:0 auto;padding:28px 20px 60px}
+header{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;justify-content:space-between;margin-bottom:18px}
+h1{font-size:24px;margin:0;text-wrap:balance}h1 small{font-size:13px;color:var(--mut);font-weight:400;margin-left:10px}
+.sub{color:var(--mut);font-size:13px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-bottom:18px}
+.tile{background:var(--card);border:1.5px solid var(--ink);border-radius:12px;padding:14px 16px}
+.tile b{display:block;font-size:26px;font-variant-numeric:tabular-nums;line-height:1.25}.tile span{color:var(--mut);font-size:12px;letter-spacing:.02em}
+.tile.main{box-shadow:5px 5px 0 var(--ink)}.tile.main b{color:var(--acc)}
+.bar{height:8px;background:#EFE8DC;border-radius:99px;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;background:var(--acc)}
+section{background:var(--card);border:1.5px solid var(--ink);border-radius:14px;padding:18px 18px 14px;margin-bottom:18px}
+section h2{font-size:16px;margin:0 0 10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}.sp{flex:1}
+.tbl{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--mut);font-weight:600;font-size:12px}td.n{text-align:right;font-variant-numeric:tabular-nums}
+code{font-family:ui-monospace,Consolas,monospace;background:var(--soft);padding:1px 6px;border-radius:5px}
+button,.btn{font:inherit;font-size:13px;padding:6px 14px;border-radius:999px;border:1.5px solid var(--ink);background:#fff;cursor:pointer;color:var(--ink);text-decoration:none;display:inline-block}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}button:disabled{opacity:.55;cursor:default}
+button:focus-visible,.btn:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #F2B08C;outline-offset:2px}
+textarea,select{font:inherit;border:1.5px solid var(--ink);border-radius:8px;padding:8px 10px;background:#fff;color:var(--ink)}textarea{width:100%;min-height:78px;margin-top:4px}
+.tag{font-size:12px;padding:1px 8px;border-radius:99px;background:#EAF4EE;color:var(--ok)}.tag.off{background:#F3E4E1;color:#A2432F}.tag.adm{background:#EDE7F6;color:#5B3F99}
+.msg{margin-top:8px;font-size:13px}.err{color:#B3412E}.new{background:#FFF6EE;border:1px dashed var(--acc);border-radius:8px;padding:10px 12px;margin-top:10px;line-height:1.9}
+.rules{color:var(--mut);font-size:13px;margin:0;padding-left:18px;max-width:72ch}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body><div class="wrap">
+<header><div><h1 id="nm">学校管理</h1><div class="sub" id="meta">加载中…</div></div><div><a class="btn" id="dl">⬇ 下载用量报表</a> <a class="btn" href="${BASE}/">返回驭课</a></div></header>
+<div class="tiles" id="tiles"></div>
+<section><h2>老师账号<span class="sp"></span><span class="sub" id="acctCount"></span></h2>
+<div class="tbl"><table><thead><tr><th>老师</th><th>邀请码（登录用）</th><th>状态</th><th>本期已用</th><th>做过的节数</th><th>产物确认率</th><th>最近使用</th><th></th></tr></thead><tbody id="accts"></tbody></table></div>
+<div style="margin-top:14px"><label class="sub" for="names">新开账号：一行填一位老师的姓名，可以一次填多位</label><textarea id="names" placeholder="王老师&#10;李老师"></textarea>
+<div style="margin-top:8px"><button class="pri" id="add">生成邀请码</button></div><div id="addMsg"></div></div></section>
+<section><h2>扣费明细（本期）<span class="sp"></span><select id="who" aria-label="按老师筛选"><option value="">全部老师</option></select></h2>
+<div class="tbl"><table><thead><tr><th>时间</th><th>老师</th><th>课程</th><th>节次</th><th>项目</th><th>Credit</th></tr></thead><tbody id="rows"></tbody></table></div></section>
+<section><h2>计费规则</h2><ul class="rules">
+<li>1 节课 = 100 Credit，按环节扣：教学设计 10、教学课件 50、课堂讲稿 15、在线测验 10、课后作业 5、微课 10；备课资料、进度表、实施报告不扣。</li>
+<li>某一节的某个环节第一次生成成功时扣一次；之后重新生成、生成失败都不扣。</li>
+<li>课件「清空重做」后再次生成，扣 30。</li>
+<li>每节配图累计（含重新生成）超过 60 张后，每满 50 张扣 25。</li>
+<li>额度不够时，生成前就会拦下并提示，不会做到一半失败。需要追加额度请联系服务方购买加油包。</li></ul></section>
+</div><script>
+var BASE=${JSON.stringify(BASE)};
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function fmt(n){return Number(n||0).toLocaleString('zh-CN');}
+function day(s){if(!s)return '—';var d=new Date(s);return isNaN(d)?'—':d.toLocaleDateString('zh-CN');}
+function tm(s){if(!s)return '—';var d=new Date(s);return isNaN(d)?'—':d.toLocaleString('zh-CN',{hour12:false});}
+function api(p,body){return fetch(BASE+p,body?{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{credentials:'include'})
+  .then(function(r){if(r.status===401){location.href=BASE+'/login.html?next='+encodeURIComponent(BASE+'/school');return new Promise(function(){});}return r.json();})
+  .then(function(j){if(j&&j.__error)throw new Error(j.__error);return j;});}
+var ACCTS=[],MAXA=null;
+function loadOverview(){return api('/api/school/overview').then(function(j){var s=j.school;MAXA=s.maxAccounts;
+  document.getElementById('nm').innerHTML=esc(s.name)+'<small>'+esc(s.tier)+'</small>';
+  document.getElementById('meta').textContent='有效期 '+day(s.validFrom)+' — '+day(s.validTo)+(s.expired?'（已到期，请联系服务方续费）':'')+(j.meterOn?'':' · 计量尚未开启');
+  var pct=s.total?Math.min(100,Math.round((s.used+s.held)/s.total*100)):0;
+  document.getElementById('tiles').innerHTML='<div class="tile main"><span>剩余额度</span><b>'+fmt(s.remaining)+'</b><span>Credit · 约 '+fmt(s.lessonsLeft)+' 节课</span><div class="bar"><i style="width:'+pct+'%"></i></div></div>'
+   +'<div class="tile"><span>本期总额度</span><b>'+fmt(s.total)+'</b><span>年度 '+fmt(s.grant)+(s.pack?' · 加油包 '+fmt(s.pack):'')+(s.carry?' · 结转 '+fmt(s.carry):'')+'</span></div>'
+   +'<div class="tile"><span>本期已用</span><b>'+fmt(s.used)+'</b><span>'+(s.held?'另有 '+fmt(s.held)+' 正在生成中':'Credit')+'</span></div>'
+   +'<div class="tile" id="acctTile"><span>老师账号</span><b>—</b><span></span></div>';});}
+function loadAccts(){return api('/api/school/teachers').then(function(j){ACCTS=j.accounts||[];
+  var n=ACCTS.filter(function(a){return a.role!=='school_admin'&&!a.disabled;}).length;
+  document.getElementById('acctTile').innerHTML='<span>老师账号</span><b>'+n+(MAXA!=null?' / '+MAXA:'')+'</b><span>'+(MAXA!=null?'在用 / 上限':'账号数不限')+'</span>';
+  document.getElementById('acctCount').textContent='共 '+ACCTS.length+' 个（含管理员）';
+  document.getElementById('accts').innerHTML=ACCTS.map(function(a){
+    var st=a.role==='school_admin'?'<span class="tag adm">管理员</span>':(a.disabled?'<span class="tag off">已停用</span>':'<span class="tag">正常</span>');
+    var op=a.role==='school_admin'?'':'<button data-code="'+esc(a.code)+'" data-off="'+(a.disabled?'0':'1')+'">'+(a.disabled?'启用':'停用')+'</button>';
+    return '<tr><td>'+esc(a.name)+'</td><td><code>'+esc(a.code)+'</code></td><td>'+st+'</td><td class="n">'+fmt(a.used)+'</td><td class="n">'+fmt(a.lessons)+'</td><td class="n">'+(a.confirmRate==null?'—':a.confirmRate+'%')+'</td><td>'+tm(a.lastAt)+'</td><td>'+op+'</td></tr>';
+  }).join('')||'<tr><td colspan="8" class="sub">还没有老师账号，在下面新开。</td></tr>';
+  var sel=document.getElementById('who');var cur=sel.value;
+  sel.innerHTML='<option value="">全部老师</option>'+ACCTS.map(function(a){return '<option value="'+esc(a.tenant)+'">'+esc(a.name)+'</option>';}).join('');sel.value=cur;});}
+function loadRows(){var t=document.getElementById('who').value;return api('/api/school/usage'+(t?'?tenant='+encodeURIComponent(t):'')).then(function(j){var rows=j.rows||[];
+  document.getElementById('rows').innerHTML=rows.map(function(r){return '<tr><td>'+tm(r.at)+'</td><td>'+esc(r.teacher)+'</td><td>'+esc(r.course)+'</td><td>'+(r.lesson?'第 '+r.lesson+' 节':'')+'</td><td>'+esc(r.item)+(r.note?' <span class="sub">'+esc(r.note)+'</span>':'')+'</td><td class="n">'+fmt(r.credits)+'</td></tr>';}).join('')||'<tr><td colspan="6" class="sub">本期还没有扣费记录。</td></tr>';});}
+function all(){return loadOverview().then(loadAccts).then(loadRows).catch(function(e){document.getElementById('meta').innerHTML='<span class="err">加载失败：'+esc(e.message)+'</span>';});}
+document.getElementById('accts').addEventListener('click',function(ev){var b=ev.target.closest('button[data-code]');if(!b)return;var off=b.getAttribute('data-off')==='1';
+  if(off&&!confirm('停用后这位老师将无法登录，已做的课程会保留。确定停用？'))return;b.disabled=true;
+  api('/api/school/teacher/toggle',{code:b.getAttribute('data-code'),disabled:off}).then(all).catch(function(e){alert(e.message);b.disabled=false;});});
+document.getElementById('who').addEventListener('change',loadRows);
+document.getElementById('add').addEventListener('click',function(){var btn=this;var names=document.getElementById('names').value.split('\\n').map(function(s){return s.trim();}).filter(Boolean);var box=document.getElementById('addMsg');
+  if(!names.length){box.innerHTML='<div class="msg err">请先填写老师姓名</div>';return;}btn.disabled=true;
+  api('/api/school/teacher',{names:names}).then(function(j){var made=j.created||[];
+    box.innerHTML='<div class="new"><b>已生成 '+made.length+' 个邀请码</b>，请分别发给老师，老师在登录页输入即可进入：<br>'+made.map(function(c){return esc(c.name)+'：<code>'+esc(c.code)+'</code>';}).join('<br>')+((j.errors&&j.errors.length)?'<div class="msg err">'+j.errors.map(esc).join('<br>')+'</div>':'')+'</div>';
+    document.getElementById('names').value='';return all();}).catch(function(e){box.innerHTML='<div class="msg err">'+esc(e.message)+'</div>';}).then(function(){btn.disabled=false;});});
+document.getElementById('dl').href=BASE+'/api/school/report.csv';
+all();
+</script></body></html>`;
+const NOT_SCHOOL_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>驭课 · 学校管理</title></head><body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#F5F0E8;font:15px/1.7 'PingFang SC','Microsoft YaHei',sans-serif;color:#161616"><div style="background:#fff;border:1.5px solid #161616;border-radius:14px;padding:26px 30px;max-width:440px"><h1 style="font-size:20px;margin:0 0 8px">这个页面只对学校管理员开放</h1><p style="margin:0 0 14px;color:#6B655B">当前登录的是老师账号。需要开新账号、查看全校用量，请联系本校的驭课管理员。</p><a href="${BASE}/" style="color:#E4622A">返回驭课</a></div></body></html>`;
 
 // ── 3) 路由 ────────────────────────────────────────────────────────────────
 async function handle(req, res) {
@@ -328,10 +437,18 @@ async function handle(req, res) {
   }
 
   // 以下需要登录
-  if (p.startsWith('/api/') || p === '/files' || p === '/report-live') {   // F28：在线可编辑报告页同属登录区
+  if (p === '/school' && !sess) { res.writeHead(302, { Location: `${BASE}/login.html?next=${encodeURIComponent(BASE + '/school')}` }); res.end(); return; }
+  if (p.startsWith('/api/') || p === '/files' || p === '/report-live' || p === '/school') {   // F28：在线可编辑报告页同属登录区；2026-09-11 学校管理页同属
     if (!sess) { json(res, 401, { __error: '未登录', __code: 'UNAUTHORIZED' }); return; }
+    // 2026-09-11：学校管理员停用某位老师 → 立即失效（登录 cookie 有效期 30 天，不能等它自然过期）
+    if (sess.code) { const ci = credit.codeInfo(sess.code); if (ci && ci.disabled) { json(res, 401, { __error: '该账号已被学校管理员停用', __code: 'UNAUTHORIZED' }, { 'Set-Cookie': `yuke_session=; Path=${BASE}; Max-Age=0` }); return; } }
     const userCtx = { userId: sess.userId, name: sess.name, quotaCNY: sess.quotaCNY };
-    if (p === '/api/me') { await ctx.runAs(userCtx, async () => json(res, 200, { userId: sess.userId, name: sess.name, code: sess.code || null, codes: ctx.invitesOfAccount(sess.userId).map((v) => ({ code: v.code, name: v.name, quotaCNY: v.quotaCNY })), quota: quotaView(sess.userId) })); return; }
+    if (p === '/api/me') {
+      const ci = sess.code ? credit.codeInfo(sess.code) : null;
+      const quota = await quotaViewAsync(sess.userId);
+      await ctx.runAs(userCtx, async () => json(res, 200, { userId: sess.userId, name: sess.name, code: sess.code || null, codes: ctx.invitesOfAccount(sess.userId).map((v) => ({ code: v.code, name: v.name, quotaCNY: v.quotaCNY })), quota, school: ci ? { id: ci.schoolId, role: ci.role } : null }));
+      return;
+    }
     // ── 批 2 · 任务台：按单号看 / 列表 / 取消（全部按租户隔离）────────────────
     if (p === '/api/jobs' || p.startsWith('/api/jobs/')) {
       if (!JOBS_ENABLED) { json(res, 200, { __error: '任务台未启用（JSON 账本模式）' }); return; }
@@ -364,8 +481,58 @@ async function handle(req, res) {
       const uf = path.join(ctx.userPaths(sess.userId).root, 'usage.jsonl');
       try {
         const { total, byStage } = await usageSummaryOf(uf, nbFilter);
-        json(res, 200, { total, byStage, quota: quotaView(sess.userId) });
+        const quota = await quotaViewAsync(sess.userId);
+        // 2026-09-11：学校订阅账号只看 Credit，不下发我方成本价（¥）
+        let creditInfo = null;
+        if (quota.mode === 'credit') {
+          delete total.cny; for (const k of Object.keys(byStage)) delete byStage[k].cny;
+          creditInfo = { courseUsed: nbFilter ? await credit.courseUsed(sess.userId, nbFilter).catch(() => null) : null };
+        }
+        json(res, 200, { total, byStage, quota, ...(creditInfo ? { credit: creditInfo } : {}) });
       } catch (e) { json(res, 200, { __error: '用量汇总失败：' + String(e && e.message || e) }); }
+      return;
+    }
+    // ── 2026-09-11 学校管理员自助（邀请码 role=school_admin）：开号 / 停用 / 看用量 / 下载报表 ──────
+    if (p === '/school' || p.startsWith('/api/school/')) {
+      const ci = sess.code ? credit.codeInfo(sess.code) : null;
+      const isSA = Boolean(ci && ci.role === 'school_admin' && !ci.disabled);
+      if (p === '/school') { send(res, isSA ? 200 : 403, isSA ? SCHOOL_HTML : NOT_SCHOOL_HTML, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); return; }
+      if (!isSA) { json(res, 403, { __error: '需要学校管理员账号' }); return; }
+      if (!credit.pgReady()) { json(res, 501, { __error: '学校额度池需要 Postgres 账本' }); return; }
+      const sid = ci.schoolId;
+      try {
+        if (p === '/api/school/overview') { json(res, 200, { school: await credit.balance(sid), meterOn: credit.enabled() }); return; }
+        if (p === '/api/school/teachers') { json(res, 200, { accounts: await credit.accountSummary(sid) }); return; }
+        if (p === '/api/school/teacher' && req.method === 'POST') {
+          const body = JSON.parse((await readBody(req, 1024 * 1024)).toString('utf8') || '{}');
+          const names = (Array.isArray(body.names) ? body.names : [body.name]).map((x) => String(x || '').trim()).filter(Boolean).slice(0, 200);
+          const created = []; const errors = [];
+          for (const nm of names) { try { created.push(await credit.createSchoolInvite(sid, { name: nm })); } catch (e) { errors.push(`${nm}：${e.message}`); break; } }
+          console.log(`[school] ${sid} 管理员 ${sess.code} 新开账号 ${created.length} 个`);
+          json(res, 200, { created, errors });
+          return;
+        }
+        if (p === '/api/school/teacher/toggle' && req.method === 'POST') {
+          const body = JSON.parse((await readBody(req, 1024 * 1024)).toString('utf8') || '{}');
+          const r = credit.setInviteDisabled(sid, String(body.code || ''), Boolean(body.disabled));
+          console.log(`[school] ${sid} 管理员 ${sess.code} ${r.disabled ? '停用' : '启用'} ${r.code}`);
+          json(res, 200, r);
+          return;
+        }
+        if (p === '/api/school/usage') {
+          const t = String(u.searchParams.get('tenant') || '');
+          if (t && !credit.accountsOf(sid).some((a) => a.tenant === t)) { json(res, 403, { __error: '该账号不属于本校' }); return; }
+          json(res, 200, { rows: await credit.usageRows(sid, { tenant: t || null, limit: Number(u.searchParams.get('limit')) || 300 }) });
+          return;
+        }
+        if (p === '/api/school/report.csv') {
+          const csv = await credit.reportCsv(sid);
+          const fname = `驭课用量报表-${sid}-${new Date().toISOString().slice(0, 10)}.csv`;
+          send(res, 200, csv, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(fname)}`, 'Cache-Control': 'no-store' });
+          return;
+        }
+      } catch (e) { json(res, 200, { __error: String(e && e.message || e) }); return; }
+      json(res, 404, { __error: 'no route' });
       return;
     }
     // ── 管理端点（仅管理员邀请码）────────────────────────────────────────
@@ -401,6 +568,23 @@ async function handle(req, res) {
         })();
         return;
       }
+      // 2026-09-11 学校额度池管理（平台管理员）：建校 / 学校账号 / 加油包 / 续期 / 调整 / 报表。
+      //   服务器上等价的命令行：scripts/deploy/school.js
+      if (p === '/api/admin/schools' || p.startsWith('/api/admin/school/') || p === '/api/admin/school') {
+        if (!credit.pgReady()) { json(res, 501, { __error: '学校额度池需要 Postgres 账本' }); return; }
+        try {
+          const body = req.method === 'POST' ? JSON.parse((await readBody(req, 1024 * 1024)).toString('utf8') || '{}') : {};
+          if (p === '/api/admin/schools') { json(res, 200, { schools: await credit.listSchools(), tiers: credit.TIERS, meterOn: credit.enabled() }); return; }
+          if (p === '/api/admin/school' && req.method === 'POST') { json(res, 200, { school: await credit.createSchool(body) }); return; }
+          if (p === '/api/admin/school/invite' && req.method === 'POST') { json(res, 200, await credit.createSchoolInvite(String(body.schoolId || ''), { name: body.name, role: body.role === 'school_admin' ? 'school_admin' : 'teacher' })); return; }
+          if (p === '/api/admin/school/pack' && req.method === 'POST') { json(res, 200, { school: await credit.addPack(String(body.schoolId || ''), body) }); return; }
+          if (p === '/api/admin/school/renew' && req.method === 'POST') { json(res, 200, await credit.renew(String(body.schoolId || ''), body)); return; }
+          if (p === '/api/admin/school/adjust' && req.method === 'POST') { json(res, 200, { school: await credit.adjust(String(body.schoolId || ''), body.credits, body.note) }); return; }
+          if (p === '/api/admin/school/report.csv') { send(res, 200, await credit.reportCsv(String(u.searchParams.get('schoolId') || '')), { 'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'no-store' }); return; }
+        } catch (e) { json(res, 400, { __error: String(e && e.message || e) }); return; }
+        json(res, 404, { __error: 'no route' });
+        return;
+      }
       // 2026-08-26 F32：邀请码管理——列出（含各账号用量/剩余额度）与创建
       if (p === '/api/admin/invites') {
         // F32b：显示走 quotaView——管理员（YK-BAGGIO）是"不限额"，此前直接显示配置里的
@@ -412,7 +596,7 @@ async function handle(req, res) {
           let q = null;
           try { q = quotaView(uid); } catch (_) { /* ignore */ }
           return {
-            code, name: inv.name || '', disabled: !!inv.disabled, createdAt: inv.createdAt, accountId: inv.accountId || null, userId: ctx.accountIdOf(code, inv),
+            code, name: inv.name || '', disabled: !!inv.disabled, createdAt: inv.createdAt, accountId: inv.accountId || null, userId: ctx.accountIdOf(code, inv), schoolId: inv.schoolId || null, role: inv.role || null,
             unlimited: Boolean(q && q.unlimited),
             quotaCNY: q && q.unlimited ? null : inv.quotaCNY,
             usedCNY: q ? Number((q.used || 0).toFixed(2)) : null,
@@ -613,6 +797,9 @@ async function handle(req, res) {
       // 批 2：长任务通道 → 登记一张单立即回单号。同键在排队/在跑 → 回同一张（老师点两次不烧两次）。?inline=1 强制内联（调试用）。
       if (JOBS_ENABLED && JOB_CHANNELS.has(channel) && u.searchParams.get('inline') !== '1' && await workerAlive()) {
         const payload0 = args && args.length ? args[0] : {};
+        // 2026-09-11：学校额度不够 → 当场告诉老师，不登记一张注定失败的单（执行时计量层还会再拦一次）
+        try { const why = await credit.precheck(channel, payload0, userCtx.userId); if (why) { json(res, 200, { __error: why, __code: 'QUOTA_EXCEEDED' }); return; } }
+        catch (e) { console.warn('[credit] 预检失败（放行，执行时再拦）：' + e.message); }
         try {
           const { job, reused } = await jobStore.enqueue({ tenant: userCtx.userId, channel, payload: payload0, idempotencyKey: jobStore.idempotencyKeyFor(channel, payload0), scope: jobStore.scopeFor(payload0) });
           json(res, 200, { __job: { id: job.id, status: job.status, channel, reused, createdAt: job.createdAt } });

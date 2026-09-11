@@ -214,6 +214,9 @@ export default function BatchLessonPanel({
             cny: a1.cny - b0.cny,
             remaining: after.quota && after.quota.remaining != null ? after.quota.remaining : null,
             perLesson: r.done.length ? (a1.cny - b0.cny) / r.done.length : null,
+            // 2026-09-11：学校订阅账号按 Credit 显示（服务端不下发 ¥）
+            creditMode: Boolean(after.quota && after.quota.mode === 'credit'),
+            credit: (after.credit && costBaseRef.current.credit && after.credit.courseUsed != null && costBaseRef.current.credit.courseUsed != null) ? after.credit.courseUsed - costBaseRef.current.credit.courseUsed : null,
           };
           if (bill.calls > 0) { setCostBill(bill); try { window.dispatchEvent(new Event('yuke:cost-updated')); } catch (_) { /* ignore */ } }
         }

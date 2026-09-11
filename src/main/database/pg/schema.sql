@@ -221,3 +221,49 @@ CREATE TABLE IF NOT EXISTS workers (
   heartbeat_at timestamptz NOT NULL DEFAULT now(),
   info         jsonb
 );
+
+-- 2026-09-11 商用计量（src/server/credit.js）：学校额度池 + 按节 Credit。
+--   余额 = 未过期的入账（年度额度 / 加油包 / 结转）− 本期已扣（charged）− 生成中占用（held，180 分钟内）
+CREATE TABLE IF NOT EXISTS credit_schools (
+  id            text PRIMARY KEY,
+  name          text        NOT NULL,
+  tier          text        NOT NULL,
+  max_accounts  int,
+  valid_from    timestamptz NOT NULL,
+  valid_to      timestamptz NOT NULL,
+  period_start  timestamptz NOT NULL,
+  status        text        NOT NULL DEFAULT 'active',
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  updated_at    timestamptz NOT NULL DEFAULT now()
+);
+-- 流水：入账为正（grant 年度额度 / pack 加油包 / carry 结转 / pack_carry / adjust），扣减为负（stage 环节 / rebuild 清空重做 / image 配图超额）
+CREATE TABLE IF NOT EXISTS credit_ledger (
+  id          bigserial PRIMARY KEY,
+  school_id   text        NOT NULL,
+  tenant      text,
+  notebook_id bigint,
+  lesson      int,
+  stage       text,
+  kind        text        NOT NULL,
+  credits     int         NOT NULL,
+  status      text        NOT NULL DEFAULT 'charged',
+  idem_key    text,
+  note        text,
+  expires_at  timestamptz,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS credit_ledger_idem ON credit_ledger (idem_key);
+CREATE INDEX IF NOT EXISTS credit_ledger_school ON credit_ledger (school_id, created_at);
+-- 每节的配图计数与清空重做状态
+CREATE TABLE IF NOT EXISTS credit_lesson_meter (
+  tenant          text    NOT NULL,
+  notebook_id     bigint  NOT NULL,
+  lesson          int     NOT NULL,
+  school_id       text,
+  images          int     NOT NULL DEFAULT 0,
+  rebuilds        int     NOT NULL DEFAULT 0,
+  rebuild_pending boolean NOT NULL DEFAULT false,
+  updated_at      timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant, notebook_id, lesson)
+);

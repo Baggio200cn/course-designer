@@ -203,7 +203,8 @@ function getAiHealth() { return JSON.parse(JSON.stringify(_aiHealth)); }
 async function postJsonWithRetry(url, apiKey, body, options = {}) {
   // 2026-08-23 Phase-11 Web 版：配额闸 + 用量计费钩子（桌面版不设置这两个全局 → 零影响）。
   //   老师拍板：邀请码试用额度默认 ¥100，超出后请客户自填 key；这里是全部 AI 调用的单一咽喉。
-  if (typeof global.__yukeQuotaGate === 'function') global.__yukeQuotaGate({ url, apiKey });
+  //   2026-09-11：闸可能是异步的（学校额度池在 Postgres 里查配图超额），这里 await——同步返回的旧闸 await 也等价。
+  if (typeof global.__yukeQuotaGate === 'function') await global.__yukeQuotaGate({ url, apiKey });
   recordDevApiCall(url);
   await _acquireGate();
   // 2026-08-24 AI 工程上线检查第⑤条：全链路 trace。本函数是**全部 AI 调用的单一咽喉**，

@@ -48,6 +48,8 @@ function runAs(ctx, fn) { return als.run(ctx, fn); }
 // 记账钩子读它——每笔 AI 花费从此知道"是哪门课哪个环节花的"。
 function setScope(obj) { const st = als.getStore(); if (st) st.scope = obj; }
 function currentScope() { const st = als.getStore(); return (st && st.scope) || null; }
+/** 在现有归因上补字段（计量层认出节次后补 lessonNumber，让这次调用里的配图记到这一节） */
+function patchScope(obj) { const st = als.getStore(); if (st) st.scope = { ...(st.scope || {}), ...obj }; }
 function pathsForCurrent() { const u = currentUserId(); return u ? userPaths(u) : systemPaths(); }
 
 // ── 邀请码 ───────────────────────────────────────────────────────────────
@@ -65,7 +67,7 @@ function accountIdOf(code, inv) {
   const base = v && v.accountId ? String(v.accountId) : String(code || '');
   return userIdForInvite(base);
 }
-function createInvite({ name = '', quotaCNY = DEFAULT_QUOTA_CNY, code = null, accountId = null } = {}) {
+function createInvite({ name = '', quotaCNY = DEFAULT_QUOTA_CNY, code = null, accountId = null, schoolId = null, role = null } = {}) {
   const all = loadInvites();
   const c = code || ('YK-' + crypto.randomBytes(3).toString('hex').toUpperCase());
   let acct = null;
@@ -75,7 +77,8 @@ function createInvite({ name = '', quotaCNY = DEFAULT_QUOTA_CNY, code = null, ac
     if (!known) throw new Error(`账号 ${target} 不存在（它应是某个已有邀请码，或已有码挂着的账号 id）`);
     acct = target;
   }
-  all[c] = { name, quotaCNY: Number(quotaCNY) || DEFAULT_QUOTA_CNY, createdAt: new Date().toISOString(), disabled: false, ...(acct ? { accountId: acct } : {}) };
+  // 2026-09-11 商用计量：schoolId = 这个码扣哪所学校的额度池（credit.js）；role = teacher | school_admin
+  all[c] = { name, quotaCNY: Number(quotaCNY) || DEFAULT_QUOTA_CNY, createdAt: new Date().toISOString(), disabled: false, ...(acct ? { accountId: acct } : {}), ...(schoolId ? { schoolId: String(schoolId), role: role || 'teacher' } : {}) };
   saveInvites(all);
   return { code: c, ...all[c], userId: accountIdOf(c, all[c]) };
 }
@@ -120,4 +123,4 @@ function quotaFor(userId) {
 }
 function quotaStatus(userId) { const used = readUsed(userId); const quota = quotaFor(userId); return { used: used.cny, quota, remaining: Math.max(0, quota - used.cny), exceeded: used.cny >= quota, calls: used.calls }; }
 
-module.exports = { accountIdOf, invitesOfAccount, als, DATA_ROOT, DATA_ROOT_EXPLICIT, setScope, currentScope, DEFAULT_QUOTA_CNY, PRICING, ensureDir, userRoot, userPaths, systemPaths, current, currentUserId, runAs, pathsForCurrent, loadInvites, saveInvites, createInvite, findInvite, userIdForInvite, sign, verify, recordUsage, readUsed, estimateCost, quotaStatus };
+module.exports = { INVITES_FILE: INVITES, patchScope, accountIdOf, invitesOfAccount, als, DATA_ROOT, DATA_ROOT_EXPLICIT, setScope, currentScope, DEFAULT_QUOTA_CNY, PRICING, ensureDir, userRoot, userPaths, systemPaths, current, currentUserId, runAs, pathsForCurrent, loadInvites, saveInvites, createInvite, findInvite, userIdForInvite, sign, verify, recordUsage, readUsed, estimateCost, quotaStatus };
