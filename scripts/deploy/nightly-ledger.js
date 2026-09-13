@@ -1,0 +1,177 @@
+'use strict';
+/**
+ * nightly-ledger.js — 夜跑的"积攒 → 整理 → 出批次"纯函数层（2026-09-13）
+ *
+ * 为什么单独成模块：nightly-report.js 跑在服务器 systemd 里，本机测不了；
+ * 把日志聚类 / 缺陷台账 / 修复批次这三件"算法"抽成纯函数，本机 node 直接喂合成输入验证。
+ *
+ * 夜跑的定位（2026-09-13 用户拍板）：不是每天体检完就算，而是
+ *   ① 积攒：每晚的产品缺陷 + 仪器故障 + 服务日志簇 进同一本台账（nightly-ledger.json）
+ *   ② 整理：连续 2 晚出现 = stable；消失 = resolved（证明环在闭合）
+ *   ③ 出批次：stable ≥ BATCH_MIN 条 或 任一 stable ≥ BATCH_AGE 晚 → 写 fix-batch-<日期>.md，
+ *      建议下一个补丁版本号；同一批（stable 键集合不变）只写一次
+ *
+ * 仪器（🟠）与产品（🔴）永远分开：仪器坏了 = 盲判，当晚必须修仪器，不进产品统计。
+ */
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const BATCH_MIN = 3;   // 稳定缺陷条数阈值
+const BATCH_AGE = 5;   // 任一稳定缺陷连续晚数阈值
+const PRUNE_AFTER = 14; // 连续 14 次运行没再出现 → 从台账移除
+
+/** 归一化 code：数字→#、路径→…，让"1 道题"和"3 道题"合并成同一簇 */
+function normKey(s) {
+  return String(s || '')
+    .replace(/\d+/g, '#')
+    .replace(/[A-Za-z]:\\[^\s'"]+|\/[^\s'"]+/g, '…')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 90);
+}
+
+/**
+ * 服务日志提炼：journalctl 文本 → 错误簇 + 重启次数
+ * @param {string} text  journalctl -u yuke-web --since "24 hours ago" -o short-iso 的原文
+ */
+function digestJournal(text) {
+  const lines = String(text || '').split('\n').filter(Boolean);
+  const NOISE = /verify|门禁|失败[：: ]*0|failed["\s:]*0|migrations|provider-config|\[nightly\]|晨报|考卷|完成：\d+ 页（失败 0/;
+  const ERR = /异常|ERROR|Error|错误|失败|✗|timeout|ETIMEDOUT|ECONN|socket hang|unhandled|TypeError|ReferenceError|Failed with result/i;
+  const clusters = new Map();
+  const pids = new Set();
+  let failedUnits = 0;
+  for (const l of lines) {
+    const m = l.match(/node\[(\d+)\]/); if (m) pids.add(m[1]);
+    if (/Failed with result/.test(l)) failedUnits++;
+    if (!ERR.test(l) || NOISE.test(l)) continue;
+    const ts = (l.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})/) || [])[1] || '';
+    const body = l.replace(/^\S+\s+\S+\s+node\[\d+\]:\s*/, '').replace(/^\S+\s+\S+\s+systemd\[\d+\]:\s*/, 'systemd: ');
+    const tag = (body.match(/^\[([^\]]{1,40})\]/) || [])[1] || body.slice(0, 28);
+    const key = tag + ' | ' + normKey(body.replace(/^\[[^\]]*\]\s*/, '').slice(0, 70));
+    const c = clusters.get(key) || { tag, key, n: 0, first: ts, last: ts, sample: body.slice(0, 170) };
+    c.n++; if (ts) { if (!c.first || ts < c.first) c.first = ts; if (ts > c.last) c.last = ts; }
+    clusters.set(key, c);
+  }
+  const top = [...clusters.values()].sort((a, b) => b.n - a.n).slice(0, 8);
+  return { total: lines.length, errorLines: [...clusters.values()].reduce((s, c) => s + c.n, 0), clusters: top, restarts: pids.size, failedUnits };
+}
+
+function loadLedger(file) {
+  try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); if (j && j.items) return j; } catch (_) { /* fresh */ }
+  return { items: {}, runs: [], lastBatchHash: '' };
+}
+
+/**
+ * 台账升降级。
+ * @param {object} ledger   loadLedger 结果（原地修改并返回）
+ * @param {string} today    YYYY-MM-DD
+ * @param {Array<{section:string, code:string, level:'block'|'warn'|'instr', detail:string}>} findings 本晚全部发现
+ */
+function upsertLedger(ledger, today, findings) {
+  const prevRun = ledger.runs.length ? ledger.runs[ledger.runs.length - 1] : null;
+  if (prevRun !== today) ledger.runs.push(today);
+  ledger.runs = ledger.runs.slice(-60);
+  const seen = new Set();
+  for (const f of findings) {
+    const key = `${f.section}|${normKey(f.code)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const it = ledger.items[key] || { section: f.section, code: String(f.code).slice(0, 120), level: f.level, detail: '', firstSeen: today, nights: [] };
+    it.level = f.level; it.detail = String(f.detail || '').slice(0, 220); it.lastSeen = today;
+    if (!it.nights.includes(today)) it.nights.push(today);
+    it.nights = it.nights.slice(-60);
+    ledger.items[key] = it;
+  }
+  const runsIdx = (d) => ledger.runs.indexOf(d);
+  const stable = [], observing = [], resolved = [], instr = [];
+  for (const [key, it] of Object.entries(ledger.items)) {
+    const isToday = it.lastSeen === today;
+    const consecutive = isToday && prevRun && it.nights.includes(prevRun);
+    if (it.level === 'instr') { if (isToday) instr.push({ key, ...it }); continue; }
+    if (isToday && consecutive) stable.push({ key, ...it, streak: streakOf(it.nights, ledger.runs, today) });
+    else if (isToday) observing.push({ key, ...it });
+    else if (prevRun && it.lastSeen === prevRun) resolved.push({ key, ...it });
+    else if (runsIdx(today) - runsIdx(it.lastSeen) > PRUNE_AFTER) delete ledger.items[key];
+  }
+  stable.sort((a, b) => b.streak - a.streak || (a.level === 'block' ? -1 : 1));
+  return { stable, observing, resolved, instr, prevRun };
+}
+
+/** 从今晚倒数，连续出现的晚数（按实际运行序列，不按日历） */
+function streakOf(nights, runs, today) {
+  let n = 0;
+  for (let i = runs.indexOf(today); i >= 0; i--) { if (nights.includes(runs[i])) n++; else break; }
+  return n;
+}
+
+function shouldBatch(stable) {
+  return stable.length >= BATCH_MIN || stable.some((s) => s.streak >= BATCH_AGE);
+}
+
+function bumpPatch(version) {
+  const m = String(version || '0.0.0').match(/^(\d+)\.(\d+)\.(\d+)/);
+  return m ? `${m[1]}.${m[2]}.${Number(m[3]) + 1}` : version;
+}
+
+/**
+ * 修复批次文件（同一 stable 键集合只写一次）。返回 { written, file, hash, version }
+ */
+function maybeWriteFixBatch({ ledger, stable, digest, reportsDir, today, currentVersion }) {
+  if (!shouldBatch(stable)) return { written: false, reason: `未达阈值（稳定 ${stable.length}/${BATCH_MIN} 条；最长连续 ${Math.max(0, ...stable.map((s) => s.streak))}/${BATCH_AGE} 晚）` };
+  const hash = crypto.createHash('sha1').update(stable.map((s) => s.key).sort().join('\n')).digest('hex').slice(0, 10);
+  const version = bumpPatch(currentVersion);
+  const file = path.join(reportsDir, `fix-batch-${today}.md`);
+  if (ledger.lastBatchHash === hash && fs.existsSync(path.join(reportsDir, ledger.lastBatchFile || ''))) {
+    return { written: false, reason: `批次未变（${ledger.lastBatchFile}），无需重写`, file: ledger.lastBatchFile, hash, version };
+  }
+  const bySection = {};
+  for (const s of stable) (bySection[s.section] = bySection[s.section] || []).push(s);
+  const L = [];
+  L.push(`# 修复批次 · ${today} · 建议版本 v${version}`);
+  L.push('');
+  L.push(`> 由夜跑自动整理（nightly-ledger）。规则：连续 2 晚出现 = 稳定缺陷；稳定 ≥ ${BATCH_MIN} 条或任一 ≥ ${BATCH_AGE} 晚 → 出批次。`);
+  L.push(`> 批次指纹 ${hash}；同一集合不重复生成。处理方式：开一个修复会话，按下表逐条复现 → 修根因 → verify → 发版 v${version}。`);
+  L.push('');
+  L.push(`## 稳定缺陷（${stable.length} 条，按连续晚数排序）`);
+  L.push('');
+  L.push('| 环节 | 级别 | 连续 | 首现 | 缺陷 | 最近一次详情 |');
+  L.push('|---|---|---|---|---|---|');
+  for (const s of stable) L.push(`| ${s.section} | ${s.level} | ${s.streak} 晚 | ${s.firstSeen} | \`${s.code.replace(/\|/g, '/')}\` | ${s.detail.replace(/\|/g, '/').slice(0, 160)} |`);
+  L.push('');
+  L.push('## 按环节分组');
+  L.push('');
+  for (const [sec, arr] of Object.entries(bySection)) { L.push(`- **${sec}**：${arr.length} 条 — ${arr.map((a) => a.code.slice(0, 50)).join('；')}`); }
+  L.push('');
+  if (digest && digest.clusters && digest.clusters.length) {
+    L.push('## 同期服务日志簇（近 24h，供定位根因）');
+    L.push('');
+    for (const c of digest.clusters) L.push(`- ×${c.n} \`[${c.tag}]\` ${c.sample.slice(0, 140)}`);
+    L.push('');
+    L.push(`- 进程重启 ${digest.restarts} 次（不同 PID）· systemd 失败 ${digest.failedUnits} 次`);
+    L.push('');
+  }
+  L.push('## 出口条件');
+  L.push('');
+  L.push(`- 本批全部条目在夜跑台账中变为「已消失」（连续 2 晚不再出现）→ 批次关闭 → 发版 v${version}`);
+  L.push('- 修不了 / 不值得修的条目：在 gap-ledger.md 写明理由并标 ignore，夜跑下次自动剔除');
+  fs.writeFileSync(file, L.join('\n'));
+  ledger.lastBatchHash = hash; ledger.lastBatchFile = path.basename(file); ledger.lastBatchAt = today; ledger.lastBatchVersion = version;
+  return { written: true, file: path.basename(file), hash, version };
+}
+
+/** 晨报里的台账段（Markdown 行数组） */
+function renderLedgerSection({ stable, observing, resolved, instr, batch, prevRun }) {
+  const L = [];
+  L.push('## E · 缺陷积攒台账（连续 2 晚 = 稳定；消失 = 已闭环）');
+  L.push(`- 🔴 稳定缺陷 ${stable.length} 条 · 👁 观察中 ${observing.length} 条 · ✅ 已消失 ${resolved.length} 条${prevRun ? `（对比上次运行 ${prevRun}）` : '（首次运行，无对比）'}`);
+  for (const s of stable) L.push(`  - 🔴 [${s.section}] \`${s.code.slice(0, 80)}\` · 连续 ${s.streak} 晚 · 首现 ${s.firstSeen} · ${s.detail.slice(0, 120)}`);
+  for (const o of observing) L.push(`  - 👁 [${o.section}] \`${o.code.slice(0, 80)}\` · ${o.detail.slice(0, 120)}`);
+  for (const r of resolved) L.push(`  - ✅ [${r.section}] \`${r.code.slice(0, 80)}\` · 上次还在，今晚消失`);
+  if (batch && batch.written) L.push(`- 📦 **修复批次已生成：${batch.file}**（${stable.length} 条稳定缺陷，建议版本 v${batch.version}）——开修复会话按批次逐条修，全部消失后发版`);
+  else if (batch) L.push(`- 📦 修复批次：${batch.reason}`);
+  return L;
+}
+
+module.exports = { digestJournal, loadLedger, upsertLedger, shouldBatch, maybeWriteFixBatch, renderLedgerSection, normKey, bumpPatch, BATCH_MIN, BATCH_AGE };

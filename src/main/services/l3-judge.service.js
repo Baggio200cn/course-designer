@@ -30,11 +30,23 @@ function loadJudgePrompt() {
 
 /** 从 AI 回复文本里抠 JSON（与 pipeline 同风格的宽容解析） */
 function parseJudgeJson(rawText) {
-  const text = String(rawText || '').trim();
+  // 2026-09-13 仪器修复：夜跑连续多晚「judge 回复中未找到 JSON」——模型偶尔带 ```json 围栏、
+  //   前后加解释、或尾部多一个 }。原实现只取首 { 到末 }，围栏/尾巴一多就炸 → PPT L3 盲判。
+  //   现在：去围栏 → 首 { 起做括号配平取第一个完整对象 → 失败再退回首尾切法；报错带回复头，便于定位。
+  const text = String(rawText || '').replace(/```(?:json)?/gi, '').trim();
   const start = text.indexOf('{');
+  if (start < 0) throw new Error(`judge 回复中未找到 JSON（回复头：${text.slice(0, 80)}）`);
+  let depth = 0, inStr = false, esc = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
+    if (ch === '"') inStr = true;
+    else if (ch === '{') depth++;
+    else if (ch === '}') { depth--; if (depth === 0) { try { return JSON.parse(text.slice(start, i + 1)); } catch (_) { break; } } }
+  }
   const end = text.lastIndexOf('}');
-  if (start < 0 || end <= start) throw new Error('judge 回复中未找到 JSON');
-  return JSON.parse(text.slice(start, end + 1));
+  if (end <= start) throw new Error(`judge 回复中未找到 JSON（回复头：${text.slice(0, 80)}）`);
+  try { return JSON.parse(text.slice(start, end + 1)); } catch (e) { throw new Error(`judge JSON 解析失败：${e.message}（回复头：${text.slice(0, 80)}）`); }
 }
 
 /** 压缩页面 JSON 给 judge 看（去掉与判定无关的重字段，省 token） */

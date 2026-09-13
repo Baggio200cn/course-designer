@@ -29,6 +29,8 @@
 //   控制台总调用数 − 本台账 = 外部（老师/比赛现场）真实使用量。必须在 require 任何 api 模块前设置。
 process.env.YUKE_DEV_ACCOUNTING = '1';
 process.env.YUKE_DEV_TAG = process.env.YUKE_DEV_TAG || 'nightly';
+// 2026-09-13 仪器修复：纯 node 进程没有 electron app，trace.js 落盘改走此目录（否则每晚刷 getPath 假缺陷）
+process.env.YUKE_TRACE_DIR = process.env.YUKE_TRACE_DIR || 'C:/Users/Zhaol/AppData/Roaming/驭课 Agent';
 
 const fs = require('fs');
 const path = require('path');
@@ -480,6 +482,9 @@ async function main() {
       const qs5 = (q5.data?.quizSet?.questions || q5.data?.questions || []);
       const bad = qs5.filter((q) => Number(q.sourcePageNumber) > 5);
       if (bad.length) addFinding('E5', 'E5:page-out-of-range', 'block', '', `${bad.length} 题引用页>5（G10 钳制失效）`);
+      // 2026-09-13：quiz.service 的「sourcePageNumber 不在 PPT 页范围内」console.warn 正是 G10 钳制
+      //   在工作（E5 考题期望内的行为），此前被收割成 warn 连续多晚刷成假稳定缺陷 → 降为 info（机制信号）
+      findings.forEach((f) => { if (f.stage === 'E5' && /sourcePageNumber 不在 PPT 页/.test(f.detail)) f.level = 'info'; });
       stageStatus.E5 = bad.length ? 'error' : 'ok';
       log(`E5 越界页码 ${qs5.length} 题 · 越界=${bad.length}`);
     } catch (e) { stageStatus.E5 = 'error'; addFinding('E5', 'stage-error', 'block', '', e.message); }
