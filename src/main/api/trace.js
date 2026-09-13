@@ -28,8 +28,15 @@ let warned = false;
 
 /** trace 文件位置：桌面=userData；Web=当前用户目录（electron-shim 按 ALS 解析） */
 function traceFile() {
-  const { app } = require('electron');
-  const dir = app.getPath('userData');
+  // 2026-09-13 仪器修复：桌面差距引擎用纯 node 跑（无 electron app），这里连续多晚
+  //   「Cannot read properties of undefined (reading 'getPath')」刷成假稳定缺陷。
+  //   兜底顺序：electron userData → YUKE_TRACE_DIR → 系统临时目录；行为对 Electron/Web 路径不变。
+  let dir = null;
+  try { const { app } = require('electron'); if (app && typeof app.getPath === 'function') dir = app.getPath('userData'); } catch (_) { /* 非 electron 进程 */ }
+  if (!dir) {
+    dir = process.env.YUKE_TRACE_DIR || path.join(require('os').tmpdir(), 'yuke-trace');
+    try { fs.mkdirSync(dir, { recursive: true }); } catch (_) { /* ignore */ }
+  }
   return path.join(dir, 'trace.jsonl');
 }
 

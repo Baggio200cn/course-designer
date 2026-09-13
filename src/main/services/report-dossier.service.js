@@ -210,7 +210,10 @@ async function buildCourseDossier({ db, notebookId, notebook: nbIn, artifacts: a
 
   // ── 附录：产物清单（文件名与目录按归档规则推导，不创建目录）──
   let root = workspaceRoot;
-  try { if (!root && db) root = require('./workspace-dir.service').getRoot(db); } catch (_) { root = root || ''; }
+  // 2026-09-13 仪器修复：Web 路径下 getRoot 可能返回 Promise（electron-shim 异步解析用户目录），
+  //   直接喂 path.join 报「path argument must be string, received Promise」——夜跑连续多晚稳定复现。
+  try { if (!root && db) { const r = require('./workspace-dir.service').getRoot(db); root = (r && typeof r.then === 'function') ? await r : r; } } catch (_) { root = root || ''; }
+  if (typeof root !== 'string') root = '';
   const safeName = (s) => String(s || '').replace(/[\\/:*?"<>|\r\n]/g, '_').trim() || '未命名';
   const courseRoot = root ? path.join(root, safeName(course.name)) : '';
   const artifactsIndex = [];
