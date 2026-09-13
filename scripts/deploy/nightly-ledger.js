@@ -58,51 +58,65 @@ function digestJournal(text) {
   return { total: lines.length, errorLines: [...clusters.values()].reduce((s, c) => s + c.n, 0), clusters: top, restarts: pids.size, failedUnits };
 }
 
+const LEDGER_VERSION = 2;
 function loadLedger(file) {
-  try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); if (j && j.items) return j; } catch (_) { /* fresh */ }
-  return { items: {}, runs: [], lastBatchHash: '' };
+  try {
+    const j = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (j && j.items && j.version === LEDGER_VERSION) return j;
+    if (j && j.items) return { version: LEDGER_VERSION, items: {}, runs: [], lastBatchHash: '', migratedFrom: j.version || 1 };   // 旧格式（按日期单轨）→ 重置，v2 重新计数
+  } catch (_) { /* fresh */ }
+  return { version: LEDGER_VERSION, items: {}, runs: [], lastBatchHash: '' };
 }
 
 /**
- * 台账升降级。
+ * 台账升降级（v2，2026-09-13 同日重跑教训）。
+ * "晚"按日期算：同一天多次运行，**最新一次覆盖当日**；稳定 = 今天最新一次 ∧ 上一个日期的最后一次都出现。
  * @param {object} ledger   loadLedger 结果（原地修改并返回）
  * @param {string} today    YYYY-MM-DD
- * @param {Array<{section:string, code:string, level:'block'|'warn'|'instr', detail:string}>} findings 本晚全部发现
+ * @param {Array<{section:string, code:string, level:'block'|'warn'|'instr', detail:string}>} findings 本次全部发现
+ * @param {string} [runId]  本次运行 id（默认当前时刻 ISO）
  */
-function upsertLedger(ledger, today, findings) {
-  const prevRun = ledger.runs.length ? ledger.runs[ledger.runs.length - 1] : null;
-  if (prevRun !== today) ledger.runs.push(today);
-  ledger.runs = ledger.runs.slice(-60);
+function upsertLedger(ledger, today, findings, runId) {
+  const cur = { id: runId || new Date().toISOString(), date: today };
+  ledger.runs.push(cur);
+  ledger.runs = ledger.runs.slice(-200);
   const seen = new Set();
   for (const f of findings) {
     const key = `${f.section}|${normKey(f.code)}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const it = ledger.items[key] || { section: f.section, code: String(f.code).slice(0, 120), level: f.level, detail: '', firstSeen: today, nights: [] };
+    const it = ledger.items[key] || { section: f.section, code: String(f.code).slice(0, 120), level: f.level, detail: '', firstSeen: today, seen: [] };
     it.level = f.level; it.detail = String(f.detail || '').slice(0, 220); it.lastSeen = today;
-    if (!it.nights.includes(today)) it.nights.push(today);
-    it.nights = it.nights.slice(-60);
+    it.seen.push(cur.id); it.seen = it.seen.slice(-200);
     ledger.items[key] = it;
   }
-  const runsIdx = (d) => ledger.runs.indexOf(d);
+  // 每个日期的"最后一次运行"= 该晚的正式结论
+  const lastRunOfDate = {};
+  for (const r of ledger.runs) lastRunOfDate[r.date] = r.id;
+  const dates = Object.keys(lastRunOfDate).sort();
+  const prevDate = dates.filter((d) => d < today).pop() || null;
+  const prevRunId = prevDate ? lastRunOfDate[prevDate] : null;
   const stable = [], observing = [], resolved = [], instr = [];
   for (const [key, it] of Object.entries(ledger.items)) {
-    const isToday = it.lastSeen === today;
-    const consecutive = isToday && prevRun && it.nights.includes(prevRun);
-    if (it.level === 'instr') { if (isToday) instr.push({ key, ...it }); continue; }
-    if (isToday && consecutive) stable.push({ key, ...it, streak: streakOf(it.nights, ledger.runs, today) });
-    else if (isToday) observing.push({ key, ...it });
-    else if (prevRun && it.lastSeen === prevRun) resolved.push({ key, ...it });
-    else if (runsIdx(today) - runsIdx(it.lastSeen) > PRUNE_AFTER) delete ledger.items[key];
+    const seenNow = it.seen.includes(cur.id);
+    const seenPrev = Boolean(prevRunId && it.seen.includes(prevRunId));
+    if (it.level === 'instr') { if (seenNow) instr.push({ key, ...it }); continue; }
+    if (seenNow && seenPrev) stable.push({ key, ...it, streak: streakOf(it, lastRunOfDate, dates, today) });
+    else if (seenNow) observing.push({ key, ...it });
+    else if (seenPrev) resolved.push({ key, ...it });
+    else {
+      const lastIdx = dates.indexOf(it.lastSeen);
+      if (lastIdx >= 0 && dates.length - 1 - lastIdx > PRUNE_AFTER) delete ledger.items[key];
+    }
   }
   stable.sort((a, b) => b.streak - a.streak || (a.level === 'block' ? -1 : 1));
-  return { stable, observing, resolved, instr, prevRun };
+  return { stable, observing, resolved, instr, prevRun: prevDate, migrated: ledger.migratedFrom ? `台账已升级到 v${LEDGER_VERSION}（同日重跑按最新一次计），重新计数` : '' };
 }
 
-/** 从今晚倒数，连续出现的晚数（按实际运行序列，不按日历） */
-function streakOf(nights, runs, today) {
+/** 从今天倒数，按"每个日期的最后一次运行"连续出现的晚数 */
+function streakOf(it, lastRunOfDate, dates, today) {
   let n = 0;
-  for (let i = runs.indexOf(today); i >= 0; i--) { if (nights.includes(runs[i])) n++; else break; }
+  for (let i = dates.indexOf(today); i >= 0; i--) { if (it.seen.includes(lastRunOfDate[dates[i]])) n++; else break; }
   return n;
 }
 
@@ -162,10 +176,11 @@ function maybeWriteFixBatch({ ledger, stable, digest, reportsDir, today, current
 }
 
 /** 晨报里的台账段（Markdown 行数组） */
-function renderLedgerSection({ stable, observing, resolved, instr, batch, prevRun }) {
+function renderLedgerSection({ stable, observing, resolved, instr, batch, prevRun, migrated }) {
   const L = [];
-  L.push('## E · 缺陷积攒台账（连续 2 晚 = 稳定；消失 = 已闭环）');
-  L.push(`- 🔴 稳定缺陷 ${stable.length} 条 · 👁 观察中 ${observing.length} 条 · ✅ 已消失 ${resolved.length} 条${prevRun ? `（对比上次运行 ${prevRun}）` : '（首次运行，无对比）'}`);
+  L.push('## E · 缺陷积攒台账（连续 2 晚 = 稳定；消失 = 已闭环；同日重跑按最新一次计）');
+  if (migrated) L.push(`- ℹ ${migrated}`);
+  L.push(`- 🔴 稳定缺陷 ${stable.length} 条 · 👁 观察中 ${observing.length} 条 · ✅ 已消失 ${resolved.length} 条${prevRun ? `（对比上一晚 ${prevRun} 的最后一次）` : '（首晚，无上一晚可比）'}`);
   for (const s of stable) L.push(`  - 🔴 [${s.section}] \`${s.code.slice(0, 80)}\` · 连续 ${s.streak} 晚 · 首现 ${s.firstSeen} · ${s.detail.slice(0, 120)}`);
   for (const o of observing) L.push(`  - 👁 [${o.section}] \`${o.code.slice(0, 80)}\` · ${o.detail.slice(0, 120)}`);
   for (const r of resolved) L.push(`  - ✅ [${r.section}] \`${r.code.slice(0, 80)}\` · 上次还在，今晚消失`);
