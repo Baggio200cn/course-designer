@@ -40,7 +40,27 @@ const LEDGER = path.join(REPORTS, 'nightly-ledger.json');
 const traceFileOf = (uid) => { const a = path.join(DATA, 'users', uid, 'userData', 'trace.jsonl'); return fs.existsSync(a) ? a : path.join(DATA, 'users', uid, 'trace.jsonl'); };
 const lineCount = (f) => { try { return fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).length; } catch (_) { return 0; } };
 
-function req(method, p, { body, cookie } = {}) {
+// 2026-09-13 仪器修复（新格式晨报首晚就抓到的）：生产在 09-11..13 上了作业台（Postgres + 外部 Worker），
+//   长任务通道 POST /api/ipc/<ch> 立即回 {__job:{id}}，结果要按单号轮询 GET /api/jobs/:id 到终态。
+//   夜跑仍按同步读 __result → 所有生成"0.0s 失败"、trace 记录仪误报。这里包一层：见单号就等到 done/failed，
+//   再还原成 {__result} 形状，下游（含 nightly-eval）不用改。上限 15 分钟。
+async function req(method, p, opts = {}) {
+  const r = await reqRaw(method, p, opts);
+  const job = r && r.json && r.json.__job;
+  if (!(method === 'POST' && String(p).startsWith('/api/ipc/') && job && job.id)) return r;
+  const t0 = Date.now();
+  for (;;) {
+    if (Date.now() - t0 > 15 * 60 * 1000) return { status: 200, json: { __error: `任务 #${job.id} 超过 15 分钟未完成（${job.channel || ''}）` }, text: '', headers: r.headers };
+    await new Promise((res) => setTimeout(res, 2500));
+    let s; try { s = await reqRaw('GET', `/api/jobs/${job.id}`, { cookie: opts.cookie }); } catch (_) { continue; }
+    const j = s && s.json && s.json.job;
+    if (!j) continue;
+    if (j.status === 'done') return { status: 200, json: { __result: j.result }, text: '', headers: r.headers, jobMs: Date.now() - t0 };
+    if (j.status === 'failed') return { status: 200, json: { __error: j.error || `任务 #${job.id} 失败` }, text: '', headers: r.headers, jobMs: Date.now() - t0 };
+    if (j.status === 'cancelled') return { status: 200, json: { __error: `任务 #${job.id} 已取消` }, text: '', headers: r.headers, jobMs: Date.now() - t0 };
+  }
+}
+function reqRaw(method, p, { body, cookie } = {}) {
   return new Promise((resolve, reject) => {
     const data = body == null ? null : Buffer.from(JSON.stringify(body));
     const r = http.request(`${BASE}${p}`, { method, headers: { ...(data ? { 'Content-Type': 'application/json', 'Content-Length': data.length } : {}), ...(cookie ? { Cookie: cookie } : {}) } }, (res) => {
