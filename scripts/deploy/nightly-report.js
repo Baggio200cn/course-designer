@@ -189,6 +189,17 @@ async function main() {
         const m = l.match(/^\s*- ✗\s*([^：:（(]+)/);
         F('A2·考卷', (m ? m[1] : l).trim().slice(0, 60), 'block', l.replace(/^\s*- ✗\s*/, '').slice(0, 200));
       });
+      // 2026-09-13 第三次补跑教训：通过的考题里 "L2 block N warn N [code,code]" 只进总评不进台账——
+      //   而这些码（unanchored-numbers / no-source-page…）才是真正的质量信号。逐码收进台账积攒。
+      ev.lines.filter((l) => /^\s*- ✓ (C\d-[a-z]|C\d)\b.*L2 block \d+ warn \d+/.test(l)).forEach((l) => {
+        const st = (l.match(/^\s*- ✓ (C\d-[a-z]|C\d)/) || [])[1] || 'C?';
+        const blockN = Number((l.match(/L2 block (\d+)/) || [])[1] || 0);
+        const warnN = Number((l.match(/warn (\d+)/) || [])[1] || 0);
+        const codes = ((l.match(/\[([^\]]+)\]/) || [])[1] || '').split(/[,，\s]+/).filter(Boolean);
+        if (!blockN && !warnN) return;
+        if (!codes.length) { F('A2·考卷', `${st}:l2-${blockN ? 'block' : 'warn'}`, blockN ? 'block' : 'warn', l.replace(/^\s*- ✓\s*/, '').slice(0, 200)); return; }
+        codes.forEach((c) => F('A2·考卷', `${st}:${c}`, blockN ? 'block' : 'warn', l.replace(/^\s*- ✓\s*/, '').slice(0, 200)));
+      });
       if (ev.stats && ev.stats.pending && ev.stats.pending.length) pendingCases = ev.stats.pending.slice();
     } else { add('### A2 · 考卷'); add('- ✗ 考卷登录失败，本晚跳过'); worse('🟡'); F('A2·考卷', 'login-failed', 'block', ''); }
   } catch (e) { add('### A2 · 考卷'); add(`- ✗ 考卷引擎异常：${e.message}`); worse('🟡'); F('A2·考卷', 'engine-exception', 'block', e.message); }
