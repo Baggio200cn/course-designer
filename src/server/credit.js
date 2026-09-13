@@ -56,7 +56,34 @@ const CLEAR_CHANNEL = 'v2:savePptStage';   // 课件「清空重做」= 以空�
 
 let ADMIN = new Set();
 function setAdminCodes(set) { ADMIN = new Set(set || []); }
-function enabled() { return process.env.YUKE_CREDIT_METER === '1' && Boolean(process.env.YUKE_PG_URL); }
+// 开关（2026-09-13）：env YUKE_CREDIT_METER=1 强制开、=0 强制关；没设时看数据目录里的标记文件 credit-meter.on
+//   （管理面 POST /api/admin/credit-meter 写 / 删它；网页与 Worker 共用同一个数据目录 → 两个进程天然一致，不用重启）。
+//   为什么要文件开关：服务器 ssh 常年不可用（F63），改 pg.env 必须登录服务器。
+const METER_FLAG = () => require('path').join(ctx.DATA_ROOT, 'credit-meter.on');
+let flagCache = { at: 0, on: false };
+function flagOn() {
+  if (Date.now() - flagCache.at < 3000) return flagCache.on;
+  let on = false; try { on = fs.existsSync(METER_FLAG()); } catch (_) { on = false; }
+  flagCache = { at: Date.now(), on };
+  return on;
+}
+function enabled() {
+  if (!process.env.YUKE_PG_URL) return false;
+  const env = process.env.YUKE_CREDIT_METER;
+  if (env === '1') return true;
+  if (env === '0') return false;
+  return flagOn();
+}
+function meterState() {
+  const env = process.env.YUKE_CREDIT_METER;
+  return { on: enabled(), source: env === '1' || env === '0' ? 'env' : 'flag', pg: Boolean(process.env.YUKE_PG_URL), flag: flagOn() };
+}
+function setMeterFlag(on, who = '') {
+  if (on) fs.writeFileSync(METER_FLAG(), `${new Date().toISOString()} on by ${who}\n`);
+  else { try { fs.unlinkSync(METER_FLAG()); } catch (_) { /* 本来就没有 */ } }
+  flagCache = { at: 0, on: false };
+  return meterState();
+}
 function pgReady() { return Boolean(process.env.YUKE_PG_URL); }
 function pg() { return require('../main/database/pg/client'); }
 const toInt = (v) => Number(v) || 0;
@@ -473,7 +500,7 @@ async function reportCsv(schoolId) {
 
 module.exports = {
   STAGE_WEIGHTS, STAGE_LABEL, TIERS, PACKS, CHANNEL_STAGE, CLEAR_CHANNEL, CREDITS_PER_LESSON, REBUILD_CREDITS, IMAGE_FREE, IMAGE_BLOCK, IMAGE_BLOCK_CREDITS, CARRY_RATE,
-  enabled, pgReady, setAdminCodes, schoolOfTenant, codeInfo, balance, getSchool,
+  enabled, meterState, setMeterFlag, pgReady, setAdminCodes, schoolOfTenant, codeInfo, balance, getSchool,
   holdStage, commitStage, releaseStage, markRebuild, imageGate, imageAfter, precheck, meter,
   createSchool, addPack, adjust, renew, listSchools, accountsOf, createSchoolInvite, setInviteDisabled,
   usageRows, accountSummary, reportCsv, courseUsed,

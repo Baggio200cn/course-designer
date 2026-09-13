@@ -51,7 +51,8 @@ function install({ adminCodes } = {}) {
   //   __yukeMeter 由 _invoke.wrapIpcMain 在每个生成通道外面调用（生成前占用、成功扣、失败放）。
   const credit = require('./credit');
   credit.setAdminCodes(ADMIN_CODES);
-  if (credit.enabled()) { global.__yukeMeter = credit.meter; console.log('[credit] 学校额度池计量已开启'); }
+  //   2026-09-13：有 Postgres 就挂上计量层；是否真计量每次调用时看开关（env 或数据目录标记文件，管理面可在线开关、无需重启）
+  if (credit.pgReady()) { global.__yukeMeter = credit.meter; console.log(credit.enabled() ? '[credit] 学校额度池计量已开启' : '[credit] 学校额度池计量待开启（开关关闭）'); }
   // AI 用量计费挂钩（ark-course-client 在每次调用后回调；无用户上下文时忽略）
   global.__yukeUsageHook = (rec) => {
     try {

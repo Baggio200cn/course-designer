@@ -167,6 +167,18 @@ async function partA() {
   global.__yukeMeter = delete1;
   ok(r0 && r0.success && Number((await client.query('SELECT COUNT(*)::int AS n FROM credit_ledger')).rows[0].n) === after, '⑥ 桌面版（没有 __yukeMeter）→ handler 原样调用');
 
+  // ⑥b 网页开关（数据目录标记文件；env 设了以 env 为准）
+  delete process.env.YUKE_CREDIT_METER;
+  credit.setMeterFlag(false);
+  const offByDefault = !credit.enabled();
+  credit.setMeterFlag(true, 'verify');
+  const onByFlag = credit.enabled() && credit.meterState().source === 'flag';
+  process.env.YUKE_CREDIT_METER = '0';
+  const envWins = !credit.enabled();
+  credit.setMeterFlag(false);
+  process.env.YUKE_CREDIT_METER = '1';
+  ok(offByDefault && onByFlag && envWins, '⑥b 开关：没设 env 默认关 → 写标记文件即开（不重启）→ env=0 强制关优先');
+
   // ⑦ 加油包 / 续期 / 报表
   const bp = await credit.addPack(A.schoolId, { lessons: 20 });
   ok(bp.pack === 2000 && bp.total === 8000, '⑦ 加 20 节加油包 → 总额度 6000 + 2000');
@@ -208,19 +220,23 @@ async function partB() {
   fs.writeFileSync(path.join(DATA2, 'invites.json'), JSON.stringify({ 'YK-VERIFY-ADMIN': { name: '平台管理员', quotaCNY: 100, createdAt: new Date().toISOString(), disabled: false } }));
   const base = `http://127.0.0.1:${PORT}/yuke`;
   const child = spawn(process.execPath, [path.join(ROOT, 'src/server/server.js')], {
-    env: { ...process.env, YUKE_DATA_ROOT: DATA2, YUKE_PORT: String(PORT), YUKE_ADMIN_CODES: 'YK-VERIFY-ADMIN', YUKE_PG_URL: 'pglite://memory', YUKE_CREDIT_METER: '1' },
+    env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'YUKE_CREDIT_METER')), YUKE_DATA_ROOT: DATA2, YUKE_PORT: String(PORT), YUKE_ADMIN_CODES: 'YK-VERIFY-ADMIN', YUKE_PG_URL: 'pglite://memory' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let logs = ''; child.stdout.on('data', (d) => { logs += d; }); child.stderr.on('data', (d) => { logs += d; });
   try {
     const deadline = Date.now() + 90000; let up = false;
     while (Date.now() < deadline) { try { const r = await req(base, 'GET', '/healthz'); if (r.status === 200) { up = true; break; } } catch (_) { /* 未起 */ } await sleep(500); }
-    ok(up, '服务起来了（pglite 内存库 + 计量开关打开）');
+    ok(up, '服务起来了（pglite 内存库，不设 env 开关）');
     if (!up) { console.log(logs.slice(-3000)); return; }
-    ok(/学校额度池计量已开启/.test(logs), '启动日志：学校额度池计量已开启');
+    ok(/学校额度池计量待开启/.test(logs), '启动日志：计量层已挂上、开关关闭（和线上现状一致）');
 
     const loginAs = async (code) => cookieOf(await req(base, 'POST', '/api/login', { body: { code } }));
     const admin = await loginAs('YK-VERIFY-ADMIN');
+    const st0 = await req(base, 'GET', '/api/admin/credit-meter', { cookie: admin });
+    const st1 = await req(base, 'POST', '/api/admin/credit-meter', { cookie: admin, body: { on: true } });
+    ok(st0.json && st0.json.on === false && st1.json && st1.json.on === true && st1.json.source === 'flag' && fs.existsSync(path.join(DATA2, 'credit-meter.on')),
+      '平台管理员网页开关：关 → POST on:true → 开（写数据目录标记文件，免 ssh、免重启）');
     const cs = await req(base, 'POST', '/api/admin/school', { cookie: admin, body: { name: '验证职业技术学院', tier: '专业群版' } });
     const sid = cs.json && cs.json.school && cs.json.school.schoolId;
     ok(sid && cs.json.school.total === 20000 && cs.json.school.maxAccounts === 30, `平台管理员建校：专业群版 20000 Credit、30 个账号（${sid}）`);
@@ -246,7 +262,8 @@ async function partB() {
     const noLogin = await req(base, 'GET', '/school');
     ok(noLogin.status === 302 && /login\.html/.test(String(noLogin.headers.location || '')), '没登录打开 /school → 跳登录页');
     const tAdmin = await req(base, 'GET', '/api/admin/schools', { cookie: saCookie });
-    ok(tAdmin.status === 403, '学校管理员碰不到平台管理接口（403）');
+    const tMeter = await req(base, 'POST', '/api/admin/credit-meter', { cookie: saCookie, body: { on: false } });
+    ok(tAdmin.status === 403 && tMeter.status === 403, '学校管理员碰不到平台管理接口与计量开关（403）');
     const dis = await req(base, 'POST', '/api/school/teacher/toggle', { cookie: saCookie, body: { code: tCode, disabled: true } });
     const me2 = await req(base, 'GET', '/api/me', { cookie: tCookie });
     ok(dis.json && dis.json.disabled === true && me2.status === 401, '学校管理员停用 → 老师原有登录立即失效（401）');

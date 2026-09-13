@@ -436,3 +436,4 @@
 - **门禁**：`scripts/verify-credit-meter.js`（A 段 29 条规则 + B 段 17 条真起服务全流程）并入 verify:gate。
 - **上线**：代码走 deploy.sh；开关 `YUKE_CREDIT_METER=1` 写进 /opt/yuke/pg.env（网页与 Worker 两个单元都读它，必须一致）后重启两个单元；不开开关 = 旧行为。
 - **门禁实况（2026-09-11，如实记录）**：第三轮 verify:gate（Git Bash）前 24 步全绿（canvas 954/0、web-server 109/0、credit-meter 46/0），第 25 步 verify-render-shim 本机无头 Chrome 启动即退（环境偶发，与计量无关）→ 门禁中断；我误把后台任务外层 exit 0 当作通过，先提交推送了 987ae75。随后单独重跑剩余三步：render-shim 41/0、ui-shell-v49 44/0、ui-seeded-v49 40/0，全部 EXIT=0。**教训**：后台跑门禁只认日志里打印的 `EXIT=`，不认外层任务状态；门禁一律在 Git Bash 下跑（PowerShell 的 bash 解析到 WSL 启动器，F99 钩子测试会误报）。
+- **2026-09-13 线上部署 + 计量网页开关**：老师经浏览器控制台调 /api/admin/deploy 上线 98c509c（门禁全绿、Worker 在线）；ssh root 密码被拒（F63 老问题），改 pg.env 做不到 → 计量开关改为「env 优先（1 强开 / 0 强关），未设时看数据目录标记文件 credit-meter.on」，平台管理员 `GET/POST /api/admin/credit-meter {on}` 在线开关，网页与 Worker 共用数据目录天然一致、免重启；boot 有 PG 就挂计量层，每次调用时判开关。门禁：credit-meter 48/0；全量 gate 前 26 步全绿，ui-shell-v49 首跑 1 条点击超时（38/1），单独重跑 44/0，ui-seeded 40/0。

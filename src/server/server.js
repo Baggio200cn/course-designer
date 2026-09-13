@@ -570,6 +570,19 @@ async function handle(req, res) {
       }
       // 2026-09-11 学校额度池管理（平台管理员）：建校 / 学校账号 / 加油包 / 续期 / 调整 / 报表。
       //   服务器上等价的命令行：scripts/deploy/school.js
+      // 2026-09-13 计量开关（网页开关，免 ssh）：GET 看状态；POST {on:true|false}。env YUKE_CREDIT_METER 设了则以 env 为准
+      if (p === '/api/admin/credit-meter') {
+        if (req.method === 'POST') {
+          let on = false;
+          try { on = Boolean((JSON.parse((await readBody(req, 1024 * 16)).toString('utf8') || '{}')).on); } catch (_) { json(res, 400, { __error: 'bad json' }); return; }
+          const st = credit.setMeterFlag(on, sess.userId);
+          console.log(`[credit] 管理员 ${sess.userId} ${on ? '打开' : '关闭'}计量开关 → 实际 ${st.on ? '开' : '关'}（${st.source}）`);
+          json(res, 200, st);
+          return;
+        }
+        json(res, 200, credit.meterState());
+        return;
+      }
       if (p === '/api/admin/schools' || p.startsWith('/api/admin/school/') || p === '/api/admin/school') {
         if (!credit.pgReady()) { json(res, 501, { __error: '学校额度池需要 Postgres 账本' }); return; }
         try {
