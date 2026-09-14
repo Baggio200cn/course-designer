@@ -17,6 +17,8 @@ const fs = require('fs');
 const path = require('path');
 const { URL } = require('url');
 const ctx = require('./context');
+const access = require('./access-log');          // 2026-09-14 账号控制台一期：访问记录（IP/UA）
+const adminConsole = require('./admin-console');
 const shim = require('./electron-shim');
 const credit = require('./credit');   // 2026-09-11 商用计量：学校额度池 + 按节 Credit
 
@@ -282,7 +284,7 @@ const LOGIN_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8
 input{width:100%;box-sizing:border-box;font-size:16px;padding:10px 12px;border:1.5px solid #161616;border-radius:8px;margin-bottom:12px;font-family:ui-monospace,monospace;letter-spacing:.08em}
 button{width:100%;font-size:16px;padding:11px;border:0;border-radius:999px;background:#E4622A;color:#fff;cursor:pointer;font-weight:700}.err{color:#C05B4D;font-size:13px;min-height:18px;margin-top:8px}
 small{display:block;margin-top:14px;color:#6B655B;font-size:12px}</style></head><body><div class="card"><h1>驭课 Agent <span style="color:#E4622A">Web</span></h1><p>职业院校课程开发工作流 · 输入邀请码进入</p>
-<input id="code" placeholder="邀请码，如 YK-3F9A1C" autocomplete="off"><button id="go">进入</button><div class="err" id="err"></div><small>每个邀请码含试用额度（默认 ¥100 AI 用量）；用完可在右上角「API 配置」填写自己的火山方舟 Key 继续。</small></div>
+<input id="code" placeholder="邀请码，如 YK-3F9A1C" autocomplete="off"><button id="go">进入</button><div class="err" id="err"></div><small>每个邀请码含试用额度（默认 ¥100 AI 用量）；用完可在右上角「API 配置」填写自己的火山方舟 Key 继续。</small><small>为保障账号安全与排查故障，系统会记录登录 IP 与浏览器类型，保留 90 天，仅平台管理员可见，不用于其他用途。</small></div>
 <script>var BASE=${JSON.stringify(BASE)};function go(){var c=document.getElementById('code').value.trim();if(!c)return;fetch(BASE+'/api/login',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:c})}).then(function(r){return r.json()}).then(function(j){if(j.ok){var u=new URLSearchParams(location.search).get('next');location.href=u||(BASE+'/');}else{document.getElementById('err').textContent=j.error||'邀请码无效';}}).catch(function(){document.getElementById('err').textContent='网络错误';});}
 document.getElementById('go').onclick=go;document.getElementById('code').addEventListener('keydown',function(e){if(e.key==='Enter')go();});</script></body></html>`;
 
@@ -385,8 +387,9 @@ async function handle(req, res) {
   if (p === '/api/login' && req.method === 'POST') {
     const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
     const inv = ctx.findInvite(body.code);
-    if (!inv) { json(res, 200, { ok: false, error: '邀请码无效或已停用' }); return; }
+    if (!inv) { access.record({ kind: 'login_failed', ip: access.clientIp(req), ua: req.headers['user-agent'], code: String(body.code || '').slice(0, 24) }); json(res, 200, { ok: false, error: '邀请码无效或已停用' }); return; }
     const userId = ctx.accountIdOf(inv.code, inv);   // 批 5：码挂在哪个账号，就落到哪个租户（老码 = 自己）
+    access.record({ kind: 'login', tenant: userId, code: inv.code, ip: access.clientIp(req), ua: req.headers['user-agent'] });
     const token = ctx.sign({ userId, name: inv.name || '', quotaCNY: inv.quotaCNY, code: inv.code, at: Date.now() });
     json(res, 200, { ok: true, userId, name: inv.name || '' }, { 'Set-Cookie': `yuke_session=${encodeURIComponent(token)}; Path=${BASE}; HttpOnly; SameSite=Lax; Max-Age=${60 * 60 * 24 * 30}` });
     return;
@@ -437,8 +440,8 @@ async function handle(req, res) {
   }
 
   // 以下需要登录
-  if (p === '/school' && !sess) { res.writeHead(302, { Location: `${BASE}/login.html?next=${encodeURIComponent(BASE + '/school')}` }); res.end(); return; }
-  if (p.startsWith('/api/') || p === '/files' || p === '/report-live' || p === '/school') {   // F28：在线可编辑报告页同属登录区；2026-09-11 学校管理页同属
+  if ((p === '/school' || p === '/admin') && !sess) { res.writeHead(302, { Location: `${BASE}/login.html?next=${encodeURIComponent(BASE + p)}` }); res.end(); return; }
+  if (p.startsWith('/api/') || p === '/files' || p === '/report-live' || p === '/school' || p === '/admin') {   // F28：在线可编辑报告页同属登录区；2026-09-11 学校管理页同属
     if (!sess) { json(res, 401, { __error: '未登录', __code: 'UNAUTHORIZED' }); return; }
     // 2026-09-11：学校管理员停用某位老师 → 立即失效（登录 cookie 有效期 30 天，不能等它自然过期）
     if (sess.code) { const ci = credit.codeInfo(sess.code); if (ci && ci.disabled) { json(res, 401, { __error: '该账号已被学校管理员停用', __code: 'UNAUTHORIZED' }, { 'Set-Cookie': `yuke_session=; Path=${BASE}; Max-Age=0` }); return; } }
@@ -536,8 +539,15 @@ async function handle(req, res) {
       return;
     }
     // ── 管理端点（仅管理员邀请码）────────────────────────────────────────
+    // 2026-09-14 账号控制台页面（平台管理员）；学校管理员走 /school，且学校侧永不下发 IP
+    if (p === '/admin' || p === '/admin/') {
+      const isAdmin = ADMIN_CODES.has(sess.userId);
+      send(res, isAdmin ? 200 : 403, isAdmin ? adminConsole.ADMIN_HTML : adminConsole.NOT_ADMIN_HTML, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      return;
+    }
     if (p.startsWith('/api/admin/')) {
       if (!ADMIN_CODES.has(sess.userId)) { json(res, 403, { __error: '需要管理员邀请码' }); return; }
+      try { if (await adminConsole.handleApi({ p, u, req, res, sess, json })) return; } catch (e) { json(res, 200, { __error: '控制台：' + String(e && e.message || e) }); return; }
       if (p === '/api/admin/logs') {
         const unit = String(u.searchParams.get('unit') || 'yuke-web');
         const nLines = Math.min(500, Math.max(10, Number(u.searchParams.get('n')) || 200));
@@ -766,6 +776,7 @@ async function handle(req, res) {
       json(res, 200, { ok: true }); return;
     }
     if (p === '/api/events') {
+      access.record({ kind: 'active', tenant: sess.userId, code: sess.code || '', ip: access.clientIp(req), ua: req.headers['user-agent'] });
       res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
       res.write(': connected\n\n');
       if (!shim.sseClients.has(sess.userId)) shim.sseClients.set(sess.userId, new Set());
@@ -803,6 +814,7 @@ async function handle(req, res) {
     }
     if (p.startsWith('/api/ipc/') && req.method === 'POST') {
       const channel = decodeURIComponent(p.slice('/api/ipc/'.length));
+      access.record({ kind: 'active', tenant: sess.userId, code: sess.code || '', ip: access.clientIp(req), ua: req.headers['user-agent'] });
       const fn = shim.handlers.get(channel);
       if (!fn) { json(res, 404, { __error: `未知通道 ${channel}` }); return; }
       let args = [];

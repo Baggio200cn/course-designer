@@ -267,3 +267,30 @@ CREATE TABLE IF NOT EXISTS credit_lesson_meter (
   updated_at      timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant, notebook_id, lesson)
 );
+
+-- 2026-09-14 管理员账号控制台一期（src/server/access-log.js）：账号 × 码 × IP × 日期 一行，UPSERT 累计
+CREATE TABLE IF NOT EXISTS access_events (
+  tenant   text NOT NULL DEFAULT '',        -- 登录失败时为空串
+  code     text NOT NULL DEFAULT '',        -- 用的哪个邀请码（一账号多码时区分）
+  kind     text NOT NULL,                   -- login | login_failed | active
+  ip       text NOT NULL,
+  ua       text,
+  day      date NOT NULL DEFAULT current_date,
+  first_at timestamptz NOT NULL DEFAULT now(),
+  last_at  timestamptz NOT NULL DEFAULT now(),
+  hits     int  NOT NULL DEFAULT 1,
+  PRIMARY KEY (kind, tenant, code, ip, day)
+);
+CREATE INDEX IF NOT EXISTS access_events_tenant ON access_events (tenant, last_at DESC);
+CREATE INDEX IF NOT EXISTS access_events_ip ON access_events (ip, last_at DESC);
+
+-- 管理员查看留痕：谁、看了哪个账号、看了什么（保留 180 天）
+CREATE TABLE IF NOT EXISTS admin_audit (
+  id     bigserial PRIMARY KEY,
+  admin  text NOT NULL,
+  target text NOT NULL DEFAULT '',
+  what   text NOT NULL,
+  ip     text,
+  at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS admin_audit_at ON admin_audit (at DESC);
