@@ -70,7 +70,7 @@ function teacherQualityPages(nextTopic) {
   // 内容已被换掉的题。校准样本必须冻结——G7 漂移收尾页按台账记录形态重建。
   const r6Pages = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'fixtures/l3-calibration-C-drift.json'), 'utf8'));
 
-  const aiClient = new ArkCourseClient({ apiKey: API_KEY, endpointId: JUDGE_EP });
+  const aiClient = new ArkCourseClient({ apiKey: API_KEY, endpointId: JUDGE_EP, reasoningEffort: R('src/main/services/l3-judge.service').JUDGE_REASONING_EFFORT });
   console.log(`[verify-l3-judge] 校准端点：${JUDGE_EP}${JUDGE_EP === TEXT_EP ? '（与生成同源）' : '（独立评审端点）'}`);
   const lessonMeta = { lessonNumber: LESSON, topic, totalHours: designContent.lessonMeta?.totalHours || 2 };
   const common = { aiClient, designContent, lessonMeta, courseName: '服装产品传播', nextLessonTopic: nextTopic };

@@ -22,6 +22,10 @@ const fs = require('fs');
 const path = require('path');
 
 const JUDGE_ITEM_IDS = ['J-P1', 'J-P3', 'J-P4', 'J-P6', 'J-P8', 'J-P9'];
+// 判官输出预算：6 项 × (evidence ≤300 字 + fix_hint ≤200 字) ≈ 1500 token 正文，再给推理型端点留思考余量
+const JUDGE_MAX_TOKENS = 6000;
+// 判官客户端建议的推理档位（gap-engine / 校准脚本用它建客户端）：low = 留少量思考给语义判定，不让思考吞预算
+const JUDGE_REASONING_EFFORT = 'low';
 
 function loadJudgePrompt() {
   const p = path.join(__dirname, '../../../prompts/l3-judge-ppt.md');
@@ -126,12 +130,26 @@ async function judgePptLesson({ aiClient, designContent, pages, lessonMeta = {},
     `请按 system 指令逐条判定 6 项并输出严格 JSON。`,
   ].join('\n');
 
+  // 2026-09-15 仪器修复（夜跑 09-10 → 09-14 连续四晚判官"未找到 JSON"，trace 坐实）：
+  //   判官端点是推理型模型，思考也算输出 token；原预算 2200 被思考吃光 → 正文 0 字（09-14 tokensOut=2201），
+  //   或吃掉一半 → JSON 在第 345 / 671 字符截断（09-10 / 09-11）。09-13 只修了解析容错，没修预算，所以照挂。
+  //   现在：预算 2200 → JUDGE_MAX_TOKENS；回复被截断 / 为空 → 抛**仪器错误**（带 finish_reason 与 token 数），
+  //   不再让下游报"未找到 JSON"这种指向错误方向的话。推理档位由调用方在客户端上设（gap-engine / 校准脚本）。
   const rawText = await aiClient.chatJson({
     systemPrompt,
     userPrompt,
     temperature: 0.1,   // judge 要稳定，不要创造性
-    maxTokens: 2200,
+    maxTokens: JUDGE_MAX_TOKENS,
   });
+  const meta = aiClient.lastMeta || null;
+  if (!String(rawText || '').trim() || (meta && meta.finishReason === 'length')) {
+    const e = new Error(`L3 判官仪器错误：模型输出${meta && meta.finishReason === 'length' ? '被截断（finish_reason=length）' : '为空'}`
+      + (meta ? `，tokensOut=${meta.tokensOut}/${meta.maxTokens}${meta.reasoningTokens ? `（其中思考 ${meta.reasoningTokens}）` : ''}` : '')
+      + '——提高预算或降低推理档位后重跑，本次判定作废');
+    e.code = 'JUDGE_TRUNCATED';
+    e.instrument = true;
+    throw e;
+  }
   const result = normalizeJudgeResult(parseJudgeJson(rawText));
   result._meta = {
     judgedAt: new Date().toISOString(),
@@ -142,4 +160,4 @@ async function judgePptLesson({ aiClient, designContent, pages, lessonMeta = {},
   return result;
 }
 
-module.exports = { judgePptLesson, JUDGE_ITEM_IDS, compactPagesForJudge, normalizeJudgeResult };
+module.exports = { judgePptLesson, JUDGE_ITEM_IDS, JUDGE_MAX_TOKENS, JUDGE_REASONING_EFFORT, compactPagesForJudge, normalizeJudgeResult, parseJudgeJson };

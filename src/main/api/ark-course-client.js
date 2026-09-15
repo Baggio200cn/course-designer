@@ -84,7 +84,7 @@ class ArkCourseClient {
 
     try {
       const response = await postJsonWithEffort(`${this.baseURL}/chat/completions`, this.apiKey, body, this.reasoningEffort);
-      return response?.choices?.[0]?.message?.content || '';
+      return this._noteResponse(response, maxTokens);
     } catch (err) {
       const msg = String(err?.message || '');
       // Phase-9 兼容修复（2026-05-10）：
@@ -100,10 +100,31 @@ class ArkCourseClient {
         const fallbackBody = { ...body };
         delete fallbackBody.response_format;
         const response = await postJson(`${this.baseURL}/chat/completions`, this.apiKey, fallbackBody);
-        return response?.choices?.[0]?.message?.content || '';
+        return this._noteResponse(response, maxTokens);
       }
       throw err;
     }
+  }
+
+  /**
+   * 2026-09-15 仪器修复：记下最近一次回复的元信息（finish_reason / token 数 / 正文长度 / 预算）。
+   *   背景：夜跑 L3 判官连续四晚"未找到 JSON"，trace 坐实是推理型端点的思考吃光了 2200 的输出预算
+   *   （tokensOut=2201、正文 0 字），而 chatJson 只回正文字符串，调用方看不出"被截断"还是"没答"。
+   *   只记录不改行为：调用方按需读 `lastMeta`（判官据此把截断判为仪器错误，而不是报解析失败）。
+   */
+  _noteResponse(response, maxTokens) {
+    const choice = response?.choices?.[0] || {};
+    const content = choice?.message?.content || '';
+    const usage = response?.usage || {};
+    this.lastMeta = {
+      finishReason: String(choice.finish_reason || ''),
+      tokensIn: Number(usage.prompt_tokens) || 0,
+      tokensOut: Number(usage.completion_tokens) || 0,
+      reasoningTokens: Number(usage.completion_tokens_details && usage.completion_tokens_details.reasoning_tokens) || 0,
+      contentChars: content.length,
+      maxTokens: Number(maxTokens) || 0,
+    };
+    return content;
   }
 
   /**

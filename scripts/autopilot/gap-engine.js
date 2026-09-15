@@ -148,7 +148,8 @@ async function main() {
   const { ArkCourseClient } = R('src/main/api/ark-course-client');
   const aiClient = new ArkCourseClient({ apiKey: API_KEY, endpointId: TEXT_EP });
   // 判官独立客户端（去亲缘）：同源时也单独实例，防止未来给生成端加状态殃及评审
-  const judgeClient = new ArkCourseClient({ apiKey: API_KEY, endpointId: JUDGE_EP });
+  // 2026-09-15：推理档位显式设 low + 预算在 judge 服务里提到 6000——推理端点默认思考吃光 2200 预算的四晚盲判到此为止
+  const judgeClient = new ArkCourseClient({ apiKey: API_KEY, endpointId: JUDGE_EP, reasoningEffort: R('src/main/services/l3-judge.service').JUDGE_REASONING_EFFORT });
   log(`L3 评审端点：${JUDGE_KIN ? `与生成同源（${TEXT_EP}，独立端点未配置）` : `独立（${JUDGE_EP}）`}`);
 
   // 沙箱笔记本（每晚新建，参数镜像 0613 场景）
