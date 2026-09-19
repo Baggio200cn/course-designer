@@ -413,6 +413,21 @@ async function main() {
     // 2026-09-19 文案更新（事故：老师看着「仍在进行」干等 225 秒，其实单子在排队）：超时仍如实改口，并指向任务台的排队状态
     ok(/比预计久/.test(msSrc) && /「排队中」= 还没轮到执行/.test(msSrc), '超过预计时诚实改口（不假装仍在区间内），并指明「排队中」不是卡住');
 
+    // 2026-09-19 退出登录（老师：登过管理员码之后打开地址直接进管理员页，回不到邀请码登录页——界面上从来没有退出入口）
+    {
+      const lo = await req('POST', '/api/logout', { cookie: ca });
+      const cleared = (lo.headers['set-cookie'] || []).join(';');
+      ok(lo.status === 200 && /yuke_session=;/.test(cleared) && /Max-Age=0/.test(cleared), '/api/logout 清掉登录 cookie（Max-Age=0）');
+      const lp = await req('GET', '/login.html', { cookie: ca });
+      ok(lp.status === 200 && /邀请码/.test(lp.buf.toString('utf8')), '已登录状态下也能打开 /login.html（换邀请码登录会覆盖旧登录态）');
+      const chip = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/shell/AccountChip.jsx'), 'utf8');
+      const top = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/shell/WorkspaceTopbar.jsx'), 'utf8');
+      const app = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/V2App.jsx'), 'utf8');
+      const homeActions = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/shell/HomeActions.jsx'), 'utf8');
+      ok(/api\/logout/.test(chip) && /login\.html/.test(chip) && /退出/.test(chip) && /<AccountChip \/>/.test(top) && /<HomeActions /.test(app) && /<AccountChip \/>/.test(homeActions),
+        '界面有退出入口：课程列表页与工作台顶栏都挂了「👤 账号名 · 退出」（显示当前是谁 + 回登录页）');
+    }
+
     // 启动闸：不显式指定数据根就必须拒绝启动（防止老师数据写进代码目录、被 git pull 冲掉）
     const guard = await new Promise((resolve) => {
       const env = { ...process.env };

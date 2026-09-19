@@ -20,7 +20,7 @@ import DesignStage from './DesignStage';
 import MicroVideoStage from './MicroVideoStage';
 import ReportStage from './ReportStage';
 // v4.8 三栏归位（2026-09-06 学校端反馈 4）：外壳五件从本文件抽出，只搬不改逻辑，不新增 IPC
-import WorkspaceTopbar from './shell/WorkspaceTopbar';
+import WorkspaceTopbar, { HomeActions } from './shell/WorkspaceTopbar';
 import StageRail from './shell/StageRail';
 import StageHeader from './shell/StageHeader';
 import StageFooterBar from './shell/StageFooterBar';
@@ -1282,11 +1282,7 @@ function HomeView({ notebooks, onSelect, onDelete, onCreateClick, onApiClick, on
           <YkLogo size={34} />
           <h1>驭课 <span className="v2-title-agent">Agent</span> <span className="v2-title-version">{YK_APP_VER}</span> <span className="yk-build-stamp" title="本次构建时间——用于确认你打开的是不是最新代码">构建 {YK_BUILD}</span></h1>
         </div>
-        <div className="v2-inline-actions">
-          <button className="v2-btn v2-btn-secondary" onClick={onHelpClick} title="使用指南 / API 配置指南 / 常见问题">❓ 帮助</button>
-          <button className="v2-btn v2-btn-secondary" onClick={onApiClick}>API 配置</button>
-          <button className="v2-btn v2-btn-primary" onClick={onCreateClick}>＋ 新建课程</button>
-        </div>
+        <HomeActions onHelp={onHelpClick} onApi={onApiClick} onCreate={onCreateClick} />
       </div>
       <section className="yk-home-hero">
         <h2>我的课程</h2>

@@ -8,6 +8,9 @@
  * 沿用 .v2-topbar / .v2-brand / .v2-topbar-actions 既有样式，零新 CSS。
  */
 import React from 'react';
+import AccountChip from './AccountChip';
+import HomeActions from './HomeActions';
+export { AccountChip, HomeActions };   // 2026-09-19：当前账号 + 退出登录（此前界面没有退出入口，登过管理员码就回不到登录页）
 
 export default function WorkspaceTopbar({
   logo = null,
@@ -47,6 +50,7 @@ export default function WorkspaceTopbar({
           onClick={onToggleDrawer}
           title={drawerOpen ? '收起右栏（课程信息 / 素材池 / 课程库）' : '展开右栏（课程信息 / 素材池 / 课程库）'}
         >▤ 课程信息</button>
+        <AccountChip />
       </div>
     </header>
   );
