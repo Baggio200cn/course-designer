@@ -38,6 +38,37 @@ const fakeEmbedder = { embedText: async (t) => { calls.embed += 1; return fakeVe
   const passages = mi.passagesOf(materials, tr.splitPassages);
   ok(passages.length === 3 && passages.every((p) => /^[0-9a-f]{40}$/.test(p.hash)), '① 素材切成 3 段，段落键 = sha1');
 
+  // ①b 嵌入窗口（2026-09-19：整本语文教材切出 2 万多段、平均 40 字，7 天 7.1 万次嵌入调用 → 只在算向量这一层合并短段）
+  {
+    const embedCalls0 = calls.embed;   // 本块结束时还原计数，不干扰下面按总次数写的旧断言
+    ok(passages.every((p) => p.vhash === p.hash && p.vtext === p.text), '①b 空行分隔的三段互不合并（空行 = 语义边界），单成员窗口 vhash = hash（旧向量原样复用）');
+    const poem = Array.from({ length: 120 }, (_, i) => `第${i + 1}行诗句，明月松间照清泉石上流。`).join('\n');   // 逐行短文本，单换行
+    const long = '长段落。'.repeat(80);                                                                             // 320 字，自己成窗
+    const text = ['第三单元', poem, '', long, '', '单元小结', '本单元学习了山水田园诗的意象与情感。'].join('\n');
+    const plain = tr.splitPassages(text);
+    const ps = mi.passagesOf([{ fileName: '必修下.md', text }], tr.splitPassages);
+    ok(ps.length === plain.length && ps.every((p, i) => p.text === plain[i] && p.index === i + 1), `①b 段落与段号一字不动：${ps.length} 段，index 仍是 splitPassages 的 1 起序号（引用段号契约）`);
+    const nonblank = text.split(/\n/).filter((s) => s.trim());
+    ok(plain.length === nonblank.length && plain.every((t, i) => t === nonblank[i].trim()), '①b 无超长行时「第 N 段」= 第 N 个非空行（与引用校验 CIT2 / CIT3 的口径一致）');
+    const wins = new Set(ps.map((p) => p.vhash));
+    ok(wins.size <= Math.ceil(ps.length / 5) && wins.size >= 10, `①b ${ps.length} 个短段 → ${wins.size} 个嵌入窗口（≥ 5 倍压缩）`);
+    const winLens = [...new Map(ps.map((p) => [p.vhash, p.vtext])).values()].map((t) => t.length);
+    ok(Math.max(...winLens) <= mi.WINDOW_MAX + 40, `①b 窗口不超过上限（最大 ${Math.max(...winLens)} 字）`);
+    const head = ps.find((p) => p.text === '单元小结'); const body = ps.find((p) => /山水田园诗/.test(p.text));
+    ok(head && body && head.vhash === body.vhash && ps.find((p) => p.text === long).vhash === mi.hashPassage(long), '①b 单独成块的小标题并进后一块；长段自己成窗');
+    const before = calls.embed;
+    const dbw = DatabaseManagerPg.fromTenant('vec-window');
+    const rw = await mi.ensureIndex({ db: dbw, embed: fakeEmbedder, passages: ps });
+    ok(rw.embedded === wins.size && calls.embed - before === wins.size, `①b 建索引按窗口嵌入：${calls.embed - before} 次调用（不是 ${ps.length} 次）`);
+    const vs = await mi.vectorScores({ db: dbw, embed: fakeEmbedder, passages: ps, queryText: '明月松间照' });
+    ok(vs.scores.size === ps.length && vs.stat.windows === wins.size && vs.stat.passages === ps.length, '①b 每个段落都拿得到分（共用所在窗口的余弦），对外仍按段落 hash 给分');
+    const tied = new Map([[mi.hashPassage('a'), 0.9], [mi.hashPassage('b'), 0.9], [mi.hashPassage('c'), 0.9], [mi.hashPassage('d'), 0.8]]);
+    const hyT = tr.retrieveForLesson([{ fileName: 't.md', purposes: ['content'], text: 'a\n\nb\n\nc\n\nd' }], { topic: 'zzz', keyPoints: [], difficulties: [], phaseName: '' }, { maxChars: 2000, purposes: ['content'], vectorScores: tied });
+    const boostOf = (t) => { const p = (hyT.passages || []).find((x) => x.text === t); return p ? p.score : 0; };
+    ok(boostOf('a') === boostOf('b') && boostOf('b') === boostOf('c') && boostOf('d') > 0 && boostOf('d') < boostOf('a'), '①b 同窗口（余弦相同）并列同一名次，不挤占后面窗口的名额');
+    calls.embed = embedCalls0; mi._qCache.clear();
+  }
+
   // ① 索引
   const r1 = await mi.ensureIndex({ db, embed: fakeEmbedder, passages });
   const r2 = await mi.ensureIndex({ db, embed: fakeEmbedder, passages });

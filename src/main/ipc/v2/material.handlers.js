@@ -192,7 +192,7 @@ function register(ipcMain, getDeps) {
         const mats = Array.isArray(cur.courseMaterials) ? cur.courseMaterials : [];
         const fp = mi.materialsFingerprint(mats);
         const passages = mi.passagesOf(mats, tr.splitPassages);
-        console.log(`[material-index] 课 ${notebookId} 第 ${round} 轮：${passages.length} 段待核对`);
+        console.log(`[material-index] 课 ${notebookId} 第 ${round} 轮：${passages.length} 段 → ${new Set(passages.map((p) => p.vhash || p.hash)).size} 个嵌入窗口待核对`);
         r = await mi.ensureIndex({ db, embed, passages, onProgress });
         sum.total = r.total; sum.existing = r.existing; sum.embedded += r.embedded; sum.failed = r.failed; sum.rounds = round;
         if (jb && typeof jb.isCancelled === 'function' && jb.isCancelled()) break;

@@ -176,8 +176,11 @@ function retrieveForLessonRaw(materials, q = {}, opts = {}) {
   const vectorScores = opts.vectorScores instanceof Map ? opts.vectorScores : null;
   let vecRank = null; let vectorHits = 0;
   if (vectorScores) {
-    const top = [...vectorScores.entries()].filter(([, c]) => typeof c === 'number' && c >= VEC_MIN_COS).sort((a, b) => b[1] - a[1]).slice(0, VEC_TOP_K);
-    vecRank = new Map(top.map(([h], i) => [h, i]));
+    // 2026-09-19 并列排名：短段合并成嵌入窗口后，同一窗口的成员段余弦相同——按条目取前 K 会让一个 8 行的窗口
+    //   独占 8 个名额、把别的内容挤出去。改为相同余弦并列同一名次，取前 K **个名次**（未合并的段余弦各不相同，行为与从前一致）。
+    const sorted = [...vectorScores.entries()].filter(([, c]) => typeof c === 'number' && c >= VEC_MIN_COS).sort((a, b) => b[1] - a[1]);
+    vecRank = new Map(); let rank = -1; let last = null;
+    for (const [h, c] of sorted) { if (c !== last) { rank += 1; last = c; } if (rank >= VEC_TOP_K) break; vecRank.set(h, rank); }
   }
 
   const scored = [];
