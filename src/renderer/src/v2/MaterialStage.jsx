@@ -661,7 +661,7 @@ export default function MaterialStage({
             {extracting
               ? (extractSec <= extractEta
                 ? `正在提取… ${extractSec}s / 预计约 ${extractEta}s`
-                : `正在提取… 已 ${extractSec}s（比预计久一点，仍在进行）`)
+                : `正在提取… 已 ${extractSec}s（比预计久：看底部任务台，「排队中」= 还没轮到执行，不是卡住）`)
               : '🔍 从文件提取'}
           </button>
         </div>

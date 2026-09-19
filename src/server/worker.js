@@ -30,6 +30,15 @@ const loop = runWorkerLoop({ handlers: HANDLERS, ctx }, {
   concurrency: Number(process.env.YUKE_WORKER_CONCURRENCY) || 4,
   pollMs: Number(process.env.YUKE_WORKER_POLL_MS) || 1000,
   channels: channels.length ? channels : null,
+  // 2026-09-19 有序自愈：内存水位过线 / 弃用的卡死单过多 → 排空后以**非零码**退出。
+  //   单元是 Restart=on-failure，exit(0) 不会被拉起；用 75（EX_TEMPFAIL）让 systemd 3 秒后重启。在跑的单靠租约机制由下一任接手。
+  onDrainExit: ({ reason, running, waitedMs }) => {
+    console.error(`[yuke-worker] ♻ 有序重启：${reason}（排空等了 ${Math.round(waitedMs / 1000)} 秒，仍在跑 ${running} 张交给租约接手）`);
+    const store = require(path.join(ROOT, 'src/main/jobs/job-store.js'));
+    const bye = () => process.exit(75);
+    store.deleteWorker(loop.name).then(bye, bye);
+    setTimeout(bye, 5000).unref();
+  },
 });
 console.log(`[yuke-worker] 上岗 ${loop.name}  handlers=${HANDLERS.size}  data=${ctx.DATA_ROOT}  并发=${Number(process.env.YUKE_WORKER_CONCURRENCY) || 4}`);
 

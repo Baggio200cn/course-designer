@@ -169,6 +169,40 @@ async function workerAlive() {
   if (!workerAliveCache.ok) console.warn('[jobs] 没有活着的 Worker（60 秒内无心跳）——长任务退回内联执行；请检查 yuke-worker 单元');
   return workerAliveCache.ok;
 }
+// ── 2026-09-19 队列停摆探测 + 自动解卡（事故：4 张卡死的单占满槽位 3 小时，健康检查还显示"不繁忙"）────────
+//   queueState()：5 秒缓存的队列事实（排队 / 在跑 / 最老排队多久 / 多久没有单结束 / stalled），healthz、任务台、管理面共用。
+//   看门狗每分钟看一次：stalled → 每 5 分钟打一条 ERROR 日志；外部 Worker 模式下停摆超过 YUKE_STALL_RESTART_SEC（默认 900）
+//   → `systemctl restart yuke-worker`（卡死的单靠租约由新进程接手），30 分钟内最多一次；YUKE_STALL_AUTORESTART=0 关闭。
+let queueCache = { at: 0, v: null };
+async function queueState() {
+  if (!JOBS_ENABLED) return null;
+  if (Date.now() - queueCache.at < 5000 && queueCache.v) return queueCache.v;
+  try { const s = await jobStore.stats(); queueCache = { at: Date.now(), v: { queued: s.queued, running: s.running, oldestQueuedSec: s.oldestQueuedSec, sinceLastFinishSec: s.sinceLastFinishSec, oldestRunningSec: s.oldestRunningSec, stalled: Boolean(s.stalled) } }; }
+  catch (_) { /* 沿用旧值 */ }
+  return queueCache.v;
+}
+const stallWatch = { since: 0, lastLogAt: 0, lastRestartAt: 0, restarts: 0 };
+function restartWorkerUnit(why, cb) {
+  stallWatch.lastRestartAt = Date.now(); stallWatch.restarts += 1;
+  console.error(`[jobs] ♻ 重启 yuke-worker：${why}`);
+  execOut('systemctl', ['restart', 'yuke-worker'], (err, out, errOut) => {
+    if (err) console.error('[jobs] 重启 yuke-worker 失败：' + String(errOut || err.message).slice(0, 200));
+    if (typeof cb === 'function') cb(err, out, errOut);
+  });
+}
+if (JOBS_ENABLED) {
+  setInterval(async () => {
+    const q = await queueState(); if (!q) return;
+    if (!q.stalled) { if (stallWatch.since) console.log('[jobs] ✓ 队列恢复流动'); stallWatch.since = 0; return; }
+    if (!stallWatch.since) stallWatch.since = Date.now();
+    const mins = Math.round(q.oldestQueuedSec / 60);
+    if (Date.now() - stallWatch.lastLogAt > 300000) { stallWatch.lastLogAt = Date.now(); console.error(`[jobs] ⚠ 队列停摆：排队 ${q.queued} 张、在跑 ${q.running} 张，最老的单已等 ${mins} 分钟，期间没有任何一张单结束`); }
+    const auto = WORKER_MODE === 'external' && process.env.YUKE_STALL_AUTORESTART !== '0';
+    const limitSec = Math.max(300, Number(process.env.YUKE_STALL_RESTART_SEC) || 900);
+    if (auto && q.oldestQueuedSec > limitSec && Date.now() - stallWatch.lastRestartAt > 30 * 60000) restartWorkerUnit(`队列停摆 ${mins} 分钟（排队 ${q.queued} / 在跑 ${q.running}）`);
+  }, 60000).unref();
+}
+
 // 转推：Worker 写进 job_events 的进度事件 → 该租户的 SSE；单状态变化 → job:update
 if (JOBS_ENABLED) {
   let relaySeq = null; let relaySince = new Date().toISOString(); let relayBusy = false; let pruneAt = Date.now();
@@ -414,7 +448,9 @@ async function handle(req, res) {
     //   sse：当前连着的浏览器数 ≈ 在线老师数
     const rs = (() => { try { return require('./browser-shim').stats(); } catch (_) { return null; } })();
     let sse = 0; for (const set of shim.sseClients.values()) sse += set.size;
-    const busy = sse > CONCURRENCY_WARN || (rs && rs.queued > 0);
+    const qs = await queueState();
+    const stalledNow = Boolean(qs && qs.stalled);
+    const busy = sse > CONCURRENCY_WARN || (rs && rs.queued > 0) || stalledNow;
     // 批 2：任务台状态（24h 内各状态计数 / 活着的 Worker）——没有活 Worker 时老师按生成会一直排队，这里要能看出来
     let jobsInfo = null;
     if (JOBS_ENABLED) { try { const st = await jobStore.stats(); const alive = await jobStore.workersAlive(60); jobsInfo = { ...st, workerMode: WORKER_MODE, workersAlive: alive.map((w) => w.name), channels: [...JOB_CHANNELS] }; } catch (e) { jobsInfo = { error: String(e && e.message || e) }; } }
@@ -434,7 +470,8 @@ async function handle(req, res) {
       busy,
       // 2026-08-27 B6（审计🟡⑦）：AI 端点健康——text/image 连续失败≥3 标 degraded（告警通道）
       aiHealth: (() => { try { return require(path.join(ROOT, 'src/main/api/request-utils')).getAiHealth(); } catch (_) { return null; } })(),
-      ...(busy ? { warn: `当前在线 ${shim.sseClients.size} 人、渲染排队 ${rs ? rs.queued : 0} 个——超过 ${CONCURRENCY_WARN} 人同时用建议升配 ECS` } : {}),
+      ...(stalledNow ? { warn: `任务队列停摆：排队 ${qs.queued} 张、在跑 ${qs.running} 张，最老的单已等 ${Math.round(qs.oldestQueuedSec / 60)} 分钟且期间没有任何单结束——检查 yuke-worker（自动解卡 ${process.env.YUKE_STALL_AUTORESTART === '0' ? '已关闭' : '已开启'}，已重启 ${stallWatch.restarts} 次）` }
+        : busy ? { warn: `当前在线 ${shim.sseClients.size} 人、渲染排队 ${rs ? rs.queued : 0} 个——超过 ${CONCURRENCY_WARN} 人同时用建议升配 ECS` } : {}),
     });
     return;
   }
@@ -459,7 +496,8 @@ async function handle(req, res) {
       try {
         if (p === '/api/jobs' && req.method === 'GET') {
           const nb = u.searchParams.get('notebookId'); const st = u.searchParams.get('status'); const lim = u.searchParams.get('limit');
-          json(res, 200, { jobs: await jobStore.list({ tenant: sess.userId, notebookId: nb ? Number(nb) : null, status: st || null, limit: lim ? Number(lim) : 50 }) }); return;
+          // 2026-09-19：带上全平台队列事实（排队几张 / 是否停摆）——任务台据此告诉老师"在排队"还是"执行服务异常"，不再干等
+          json(res, 200, { jobs: await jobStore.list({ tenant: sess.userId, notebookId: nb ? Number(nb) : null, status: st || null, limit: lim ? Number(lim) : 50 }), queue: await queueState() }); return;
         }
         if (m && !m[2] && req.method === 'GET') {
           const j = await jobStore.get(Number(m[1]), sess.userId); if (!j) { json(res, 404, { __error: '没有这张单' }); return; }
@@ -580,6 +618,29 @@ async function handle(req, res) {
       }
       // 2026-09-11 学校额度池管理（平台管理员）：建校 / 学校账号 / 加油包 / 续期 / 调整 / 报表。
       //   服务器上等价的命令行：scripts/deploy/school.js
+      // 2026-09-19 任务总览（事故复盘：管理面看不到全局队列，谁投了 212 张、哪 4 张卡着只能翻日志）
+      //   GET  /api/admin/jobs                → 在跑逐张 / 排队按账号×通道 / 近 24h 按账号×状态 / 近 24h 失败 / Worker 心跳（含内存）
+      //   POST /api/admin/jobs/cancel         → { ids | tenant | channel | olderThanMin, includeRunning }（至少一个条件）
+      //   POST /api/admin/jobs/restart-worker → 手动解卡（免 ssh）
+      if (p === '/api/admin/jobs' || p.startsWith('/api/admin/jobs/')) {
+        if (!JOBS_ENABLED) { json(res, 501, { __error: '任务台未启用（JSON 账本模式）' }); return; }
+        try {
+          if (p === '/api/admin/jobs' && req.method === 'GET') { json(res, 200, { ...(await jobStore.overview()), workerMode: WORKER_MODE, stallWatch: { since: stallWatch.since || null, restarts: stallWatch.restarts, lastRestartAt: stallWatch.lastRestartAt || null, auto: process.env.YUKE_STALL_AUTORESTART !== '0' } }); return; }
+          if (p === '/api/admin/jobs/cancel' && req.method === 'POST') {
+            const body = JSON.parse((await readBody(req, 1024 * 64)).toString('utf8') || '{}');
+            const r = await jobStore.cancelMany(body);
+            queueCache = { at: 0, v: null };
+            console.log(`[admin/jobs] ${sess.userId} 批量取消：${JSON.stringify(body).slice(0, 200)} → 取消 ${r.cancelled}、标记在跑 ${r.flaggedRunning}`);
+            json(res, 200, r); return;
+          }
+          if (p === '/api/admin/jobs/restart-worker' && req.method === 'POST') {
+            if (WORKER_MODE !== 'external') { json(res, 400, { __error: '当前是进程内 Worker，没有独立单元可重启' }); return; }
+            restartWorkerUnit(`管理员 ${sess.userId} 手动触发`, (err, out, errOut) => json(res, 200, err ? { ok: false, error: String(errOut || err.message).slice(0, 200) } : { ok: true }));
+            return;
+          }
+        } catch (e) { json(res, 400, { __error: String(e && e.message || e) }); return; }
+        json(res, 404, { __error: 'no route' }); return;
+      }
       // 2026-09-13 计量开关（网页开关，免 ssh）：GET 看状态；POST {on:true|false}。env YUKE_CREDIT_METER 设了则以 env 为准
       if (p === '/api/admin/credit-meter') {
         if (req.method === 'POST') {

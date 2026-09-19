@@ -112,6 +112,16 @@ async function main() {
     const rq = (hz0 && hz0.render) || {};
     add(`- 渲染队列：active ${rq.active || 0} · queued ${rq.queued || 0} · limit ${rq.limit || '?'}${(rq.queued || 0) > 0 ? '（03:30 仍有排队，异常）' : ''}`);
     if ((rq.queued || 0) > 0) { instrBad(); F('仪器', 'render-queue-stuck', 'instr', `queued=${rq.queued}`); }
+    // 2026-09-19 事故（作业台停摆 3 小时无人知）：夜跑开考前先看队列——停摆 / 有单跑了超过 1 小时 / 没有活着的 Worker，当晚的考试结果都不可信
+    const jq = (hz0 && hz0.jobs) || null;
+    if (jq && !jq.error) {
+      const oldRunMin = Math.round((jq.oldestRunningSec || 0) / 60);
+      const noWorker = jq.workerMode === 'external' && !(Array.isArray(jq.workersAlive) && jq.workersAlive.length);
+      add(`- 作业台：排队 ${jq.queued || 0} · 在跑 ${jq.running || 0} · 最老在跑 ${oldRunMin} 分钟 · Worker ${noWorker ? '✗ 无心跳' : '✓'}${jq.stalled ? ' · ✗ **队列停摆**（最老排队 ' + Math.round((jq.oldestQueuedSec || 0) / 60) + ' 分钟，期间无单结束）' : ''}`);
+      if (jq.stalled) { instrBad(); F('仪器', 'job-queue-stalled', 'instr', `queued=${jq.queued} running=${jq.running} oldestQueuedSec=${jq.oldestQueuedSec}`); }
+      if (oldRunMin > 60) { instrBad(); F('仪器', 'job-running-too-long', 'instr', `最老在跑 ${oldRunMin} 分钟（单张任务时限应已兜住，超过即时限失效）`); }
+      if (noWorker) { instrBad(); F('仪器', 'job-no-worker', 'instr', '外部 Worker 模式下 60 秒内无心跳'); }
+    }
   } catch (e) { add(`- ✗ healthz 不可达：${e.message}`); instrBad(); F('仪器', 'healthz-unreachable', 'instr', e.message); }
   try {
     const gate = require(path.join(ROOT, 'scripts/verify-delivery-gate'));

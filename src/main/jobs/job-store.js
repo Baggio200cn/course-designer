@@ -210,7 +210,55 @@ async function stats() {
   for (const x of r.rows) out[x.status] = Number(x.n) || 0;
   const live = await client.query(`SELECT count(*)::int AS n FROM jobs WHERE status IN ('queued', 'running')`);
   out.live = Number(live.rows[0].n) || 0;
+  // 2026-09-19 停摆探测（事故：4 张卡死的单占满槽位，212 张排队 3 小时无人知）：
+  //   有单排队超过 STALL_SEC 而这段时间里没有任何一张单结束 → stalled。只看事实，不猜原因。
+  const s = await client.query(`SELECT
+      COALESCE(EXTRACT(EPOCH FROM (now() - MIN(created_at) FILTER (WHERE status = 'queued' AND not_before <= now()))), 0)::int AS oldest_queued_sec,
+      COALESCE(EXTRACT(EPOCH FROM (now() - MAX(finished_at))), -1)::int AS since_finish_sec,
+      COALESCE(EXTRACT(EPOCH FROM (now() - MIN(started_at) FILTER (WHERE status = 'running'))), 0)::int AS oldest_running_sec
+    FROM jobs WHERE status IN ('queued', 'running') OR finished_at > now() - interval '24 hours'`);
+  const x = s.rows[0] || {};
+  out.oldestQueuedSec = Number(x.oldest_queued_sec) || 0;
+  out.sinceLastFinishSec = Number(x.since_finish_sec);
+  out.oldestRunningSec = Number(x.oldest_running_sec) || 0;
+  out.stalled = out.queued > 0 && out.oldestQueuedSec > STALL_SEC && (out.sinceLastFinishSec < 0 || out.sinceLastFinishSec > STALL_SEC);
   return out;
+}
+const STALL_SEC = Math.max(60, Number(process.env.YUKE_JOB_STALL_SEC) || 600);
+
+/** 平台管理员任务总览（2026-09-19）：在跑的逐张列出；排队的按账号 × 通道汇总；近 24 小时按状态汇总 */
+async function overview() {
+  await client.ensureSchema();
+  const running = (await client.query(`SELECT id, tenant, channel, attempt, worker, scope, progress, started_at, heartbeat_at, lease_until, cancel_requested,
+      EXTRACT(EPOCH FROM (now() - started_at))::int AS age_sec FROM jobs WHERE status = 'running' ORDER BY started_at ASC LIMIT 100`)).rows
+    .map((r) => ({ id: Number(r.id), tenant: r.tenant, channel: r.channel, attempt: Number(r.attempt), worker: r.worker, scope: r.scope || null, progress: r.progress || null,
+      startedAt: iso(r.started_at), heartbeatAt: iso(r.heartbeat_at), ageSec: Number(r.age_sec) || 0, cancelRequested: Boolean(r.cancel_requested) }));
+  const queued = (await client.query(`SELECT tenant, channel, count(*)::int AS n, MIN(created_at) AS oldest, EXTRACT(EPOCH FROM (now() - MIN(created_at)))::int AS oldest_sec
+      FROM jobs WHERE status = 'queued' GROUP BY tenant, channel ORDER BY n DESC, oldest ASC LIMIT 200`)).rows
+    .map((r) => ({ tenant: r.tenant, channel: r.channel, n: Number(r.n), oldest: iso(r.oldest), oldestSec: Number(r.oldest_sec) || 0 }));
+  const recent = (await client.query(`SELECT tenant, status, count(*)::int AS n FROM jobs WHERE created_at > now() - interval '24 hours' GROUP BY tenant, status ORDER BY n DESC LIMIT 300`)).rows
+    .map((r) => ({ tenant: r.tenant, status: r.status, n: Number(r.n) }));
+  const failed = (await client.query(`SELECT id, tenant, channel, left(error, 200) AS error, finished_at FROM jobs WHERE status = 'failed' AND finished_at > now() - interval '24 hours' ORDER BY finished_at DESC LIMIT 30`)).rows
+    .map((r) => ({ id: Number(r.id), tenant: r.tenant, channel: r.channel, error: r.error, finishedAt: iso(r.finished_at) }));
+  return { stats: await stats(), workers: await workersAlive(60), running, queued, recent, failed };
+}
+
+/**
+ * 管理员批量取消：排队的立刻取消；在跑的打取消标记（Worker 在心跳处看到后丢弃结果）。
+ * 必须给至少一个过滤条件（ids / tenant / channel / olderThanMin），防止误清全库。
+ */
+async function cancelMany({ ids = null, tenant = null, channel = null, olderThanMin = null, includeRunning = false } = {}) {
+  const conds = []; const params = [];
+  if (Array.isArray(ids) && ids.length) { params.push(ids.map(Number).filter((n) => n > 0)); conds.push(`id = ANY($${params.length}::bigint[])`); }
+  if (tenant) { params.push(String(tenant)); conds.push(`tenant = $${params.length}`); }
+  if (channel) { params.push(String(channel)); conds.push(`channel = $${params.length}`); }
+  if (olderThanMin != null && Number(olderThanMin) >= 0) { params.push(String(Math.floor(Number(olderThanMin) * 60))); conds.push(`created_at < now() - ($${params.length} || ' seconds')::interval`); }
+  if (!conds.length) throw new Error('批量取消必须至少给一个条件（ids / tenant / channel / olderThanMin）');
+  const where = conds.join(' AND ');
+  const q1 = await client.query(`UPDATE jobs SET status = 'cancelled', cancel_requested = true, finished_at = now(), updated_at = now(), error = COALESCE(error, '') || '（管理员批量取消）' WHERE status = 'queued' AND ${where} RETURNING id`, params);
+  let flagged = 0;
+  if (includeRunning) { const q2 = await client.query(`UPDATE jobs SET cancel_requested = true, updated_at = now() WHERE status = 'running' AND ${where} RETURNING id`, params); flagged = q2.rows.length; }
+  return { cancelled: q1.rows.length, flaggedRunning: flagged };
 }
 
 /**
@@ -236,4 +284,4 @@ function scopeFor(payload) {
   return { notebookId: Number.isFinite(nb) ? nb : null, lessonNumber: Number.isFinite(ln) ? ln : null };
 }
 
-module.exports = { enqueue, get, list, cancel, claim, heartbeat, setProgress, setCheckpoint, complete, fail, markCancelled, appendEvent, pollEvents, latestEventSeq, pollUpdated, pruneEvents, workerHeartbeat, deleteWorker, workersAlive, stats, idempotencyKeyFor, scopeFor, TERMINAL };
+module.exports = { enqueue, get, list, cancel, claim, heartbeat, setProgress, setCheckpoint, complete, fail, markCancelled, appendEvent, pollEvents, latestEventSeq, pollUpdated, pruneEvents, workerHeartbeat, deleteWorker, workersAlive, stats, overview, cancelMany, STALL_SEC, idempotencyKeyFor, scopeFor, TERMINAL };

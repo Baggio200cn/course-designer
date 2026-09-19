@@ -356,8 +356,33 @@ function normalizeErrorMessage(error) {
   return String(error.message || error.detail || '未知错误');
 }
 
+/**
+ * 2026-09-19 带超时的下载（事故：夜跑配图单 `fetch(imageUrl)` 无超时，对端不回数据 → 卡死 9 小时占一个执行槽）。
+ *   超时覆盖**整个下载**（含读 body），不只是拿到响应头。失败按退避重试；返回 { ok, status, buffer }，不抛 HTTP 状态错。
+ */
+async function downloadWithTimeout(url, { timeoutMs = 60000, retries = 2, backoffMs = 1500, headers = undefined } = {}) {
+  let lastErr = null;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => { try { ctrl.abort(); } catch (_) { /* ignore */ } }, timeoutMs);
+    try {
+      const res = await fetch(url, { signal: ctrl.signal, ...(headers ? { headers } : {}) });
+      if (!res.ok) { clearTimeout(timer); if (res.status >= 500 && attempt < retries) { await delay(backoffMs * (attempt + 1)); continue; } return { ok: false, status: res.status, buffer: null }; }
+      const buffer = Buffer.from(await res.arrayBuffer());
+      clearTimeout(timer);
+      return { ok: true, status: res.status, buffer };
+    } catch (e) {
+      clearTimeout(timer);
+      lastErr = ctrl.signal.aborted ? new Error(`下载超时（${Math.round(timeoutMs / 1000)} 秒内未完成）`) : e;
+      if (attempt < retries) await delay(backoffMs * (attempt + 1));
+    }
+  }
+  throw lastErr || new Error('下载失败');
+}
+
 module.exports = {
   postJsonWithRetry,
+  downloadWithTimeout,
   getAiHealth,
   normalizeErrorMessage,
   isNetworkError,   // P0-D: 供上层 service 识别网络错误后做"暂停"决策

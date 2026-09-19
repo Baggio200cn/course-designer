@@ -13,6 +13,16 @@ import { jobLabel } from './lesson-matrix.js';
 const BASE = () => (typeof window !== 'undefined' && window.__YUKE_WEB__ && window.__YUKE_WEB__.base) || '';
 const isWeb = () => typeof window !== 'undefined' && Boolean(window.__YUKE_WEB__);
 
+// 2026-09-19 全平台队列事实（/api/jobs 顺带回的 queue：排队几张 / 在跑几张 / 是否停摆）。
+//   事故：执行服务卡死 3 小时，老师只看到「排队中」干等。useJobs 拉到就存这里，任务台订阅显示——不穿 props。
+let lastQueue = null; const queueSubs = new Set();
+function publishQueue(q) { lastQueue = q || null; queueSubs.forEach((fn) => { try { fn(lastQueue); } catch (_) { /* ignore */ } }); }
+function useQueue() {
+  const [q, setQ] = useState(lastQueue);
+  useEffect(() => { queueSubs.add(setQ); setQ(lastQueue); return () => { queueSubs.delete(setQ); }; }, []);
+  return q;
+}
+
 /** 拉本课的单：SSE job:update 到了就刷；有在跑的单每 4 秒刷，否则 20 秒 */
 export function useJobs(api, notebookId) {
   const [jobs, setJobs] = useState([]);
@@ -27,6 +37,7 @@ export function useJobs(api, notebookId) {
       if (!alive.current) return;
       const list = Array.isArray(x && x.jobs) ? x.jobs : [];
       setJobs(list);
+      publishQueue(x && x.queue);
       const live = list.some((j) => j.status === 'queued' || j.status === 'running');
       clearTimeout(timer.current);
       timer.current = setTimeout(tick, live ? 4000 : 20000);
@@ -60,12 +71,19 @@ export default function TaskConsole({ jobs = [], issues = [], onOpen, onCancel, 
   const live = jobs.filter((j) => j.status === 'queued' || j.status === 'running');
   const now = Date.now();
   const shown = jobs.slice(0, 12);
+  const queue = useQueue();
+  const myQueued = jobs.filter((j) => j.status === 'queued').length;
+  const othersQueued = queue ? Math.max(0, (Number(queue.queued) || 0) - myQueued) : 0;
+  const stalled = Boolean(queue && queue.stalled);
+  const stallMin = queue ? Math.round((Number(queue.oldestQueuedSec) || 0) / 60) : 0;
   return (
     <footer className={`wb-console${open ? '' : ' collapsed'}`} data-testid="wb-console">
       <div className="wb-cbar">
         <button type="button" className={tab === 'jobs' ? 'on' : ''} data-testid="wb-console-jobs" onClick={() => { setTab('jobs'); setOpen(true); }}>过程<span className="wb-badge">{live.length}</span></button>
         <button type="button" className={tab === 'issues' ? 'on' : ''} data-testid="wb-console-issues" onClick={() => { setTab('issues'); setOpen(true); }}>问题<span className={`wb-badge${issues.length ? ' bad' : ''}`}>{issues.length}</span></button>
-        <span className="wb-clive">{live.length ? <><i /> {live.length} 张单在跑 · 关掉页面也不会丢</> : (isWeb() ? '空闲 · 单号从账本读，刷新不丢' : '桌面模式：无任务台')}</span>
+        <span className="wb-clive" data-testid="wb-console-live">{stalled && myQueued
+          ? <span style={{ color: '#F87171' }}>⚠ 执行服务异常：已有 {stallMin} 分钟没有任务完成。你的单不会丢，系统会自动重启执行服务；超过 20 分钟仍未恢复请联系管理员</span>
+          : live.length ? <><i /> {live.length} 张单在跑 · 关掉页面也不会丢{myQueued && othersQueued ? ` · 全平台另有 ${othersQueued} 张在排队，按账号轮流执行` : ''}</> : (isWeb() ? '空闲 · 单号从账本读，刷新不丢' : '桌面模式：无任务台')}</span>
         <button type="button" className="wb-ctoggle" data-testid="wb-console-toggle" onClick={() => setOpen((v) => !v)} title="收起/展开">{open ? '▾' : '▴'}</button>
       </div>
       {open ? (
@@ -75,7 +93,7 @@ export default function TaskConsole({ jobs = [], issues = [], onOpen, onCancel, 
               const prog = j.progress && typeof j.progress === 'object' ? j.progress : null;
               // 2026-09-08 完成态画满：整节单最后一步「确认 / 质检」把进度写回 1/3，完成后条子只剩三分之一（老师截图）
               const pct = (j.status === 'done' || j.status === 'failed' || j.status === 'cancelled') ? 100 : (prog && prog.total ? Math.round((Number(prog.step) || 0) / Number(prog.total) * 100) : (j.status === 'running' ? 35 : 0));
-              const step = j.status === 'queued' ? '排队中' : j.status === 'cancelled' ? '已取消' : j.status === 'failed' ? ('失败 · ' + String(j.error || '').slice(0, 40)) : j.status === 'done' ? (j.result && j.result.success === false ? ('未成功 · ' + String(j.result.error || '').slice(0, 40)) : '完成') : ((prog && (prog.text || prog.current)) || '生成中');
+              const step = j.status === 'queued' ? (stalled ? '排队中 · 执行服务异常，等待自动恢复' : (othersQueued ? `排队中 · 全平台 ${Number(queue.queued) || 0} 张在排` : '排队中')) : j.status === 'cancelled' ? '已取消' : j.status === 'failed' ? ('失败 · ' + String(j.error || '').slice(0, 40)) : j.status === 'done' ? (j.result && j.result.success === false ? ('未成功 · ' + String(j.result.error || '').slice(0, 40)) : '完成') : ((prog && (prog.text || prog.current)) || '生成中');
               const t = j.startedAt ? mmss((j.finishedAt ? new Date(j.finishedAt).getTime() : now) - new Date(j.startedAt).getTime()) : '--:--';
               return (
                 <div key={j.id} className={`wb-job ${j.status}`} data-testid="wb-job">

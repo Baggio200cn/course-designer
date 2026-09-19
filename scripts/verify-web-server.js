@@ -410,7 +410,8 @@ async function main() {
     // F3 进度真实化（2026-08-25 老师测试中点名）：提取预计时长按素材字数动态估算
     const msSrc = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/MaterialStage.jsx'), 'utf8');
     ok(!/约 20-60 秒/.test(msSrc) && /extractEta/.test(msSrc) && /extractSec/.test(msSrc), '提取按钮：写死的 20-60 秒已换成动态预计 + 真实已用秒数');
-    ok(/比预计久一点，仍在进行/.test(msSrc), '超过预计时诚实改口（不假装仍在区间内）');
+    // 2026-09-19 文案更新（事故：老师看着「仍在进行」干等 225 秒，其实单子在排队）：超时仍如实改口，并指向任务台的排队状态
+    ok(/比预计久/.test(msSrc) && /「排队中」= 还没轮到执行/.test(msSrc), '超过预计时诚实改口（不假装仍在区间内），并指明「排队中」不是卡住');
 
     // 启动闸：不显式指定数据根就必须拒绝启动（防止老师数据写进代码目录、被 git pull 冲掉）
     const guard = await new Promise((resolve) => {

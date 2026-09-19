@@ -430,10 +430,10 @@ class VideoGeneratorService {
       if (parsed.videoBase64) {
         fs.writeFileSync(segmentPath, Buffer.from(parsed.videoBase64, 'base64'));
       } else {
-        const res = await fetch(parsed.videoUrl);
+        // 2026-09-19：带超时的下载（同 image-generator：裸 fetch 无时限会卡死执行槽）
+        const res = await require('../api/request-utils').downloadWithTimeout(parsed.videoUrl, { timeoutMs: 180000, retries: 2 });
         if (!res.ok) throw new Error(`Download video failed (${res.status})`);
-        const arrayBuffer = await res.arrayBuffer();
-        fs.writeFileSync(segmentPath, Buffer.from(arrayBuffer));
+        fs.writeFileSync(segmentPath, res.buffer);
       }
       segmentPaths.push(segmentPath);
     }

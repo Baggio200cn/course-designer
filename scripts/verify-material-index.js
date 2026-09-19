@@ -94,7 +94,10 @@ const fakeEmbedder = { embedText: async (t) => { calls.embed += 1; return fakeVe
   const routing = require(path.join(ROOT, 'src/main/api/ai-routing.json')).channels;
   ok(jc.includes('v2:buildMaterialIndex') && routing['v2:buildMaterialIndex'] === 'media', '④ 建索引单在 job-channels（Worker 跑）与 ai-routing（media，不发推理档位）');
   const mh = read('src/main/ipc/v2/material.handlers.js');
-  ok((mh.match(/await scheduleIndexBuild\(notebookId, (materials|list)\)/g) || []).length === 2 && /idempotencyKey: 'mindex:' \+ notebookId \+ ':' \+ materialsFingerprint\(materials\)/.test(mh), '④ 素材保存 / 网址素材采用后都投建索引单（幂等键 = 课 + 素材指纹）');
+  // 2026-09-19 规则变更（事故：同一门课每传一份文件指纹就变 → 并行好几张索引单各自重嵌整本教材，填满全部执行槽）：
+  //   幂等键由「课 + 素材指纹」改为「一门课一张」；单子收尾时自己复查指纹、期间素材变过就在同一张单里补一轮。
+  ok((mh.match(/await scheduleIndexBuild\(notebookId, (materials|list)\)/g) || []).length === 2 && /idempotencyKey: 'mindex:' \+ notebookId,/.test(mh) && /materialsFingerprint\(/.test(mh) && /round <= 3/.test(mh),
+    '④ 素材保存 / 网址素材采用后都投建索引单（幂等键 = 一门课一张；收尾复查指纹补轮）');
   ok(/configure\(\{ getDb: \(\) => db \}\)/.test(read('src/main/index.js')), '④ index.js 在 db 就绪后注入检索服务');
   const ec = read('src/main/api/ark-embedding-client.js');
   ok(/embeddings\/multimodal/.test(ec) && /DEFAULT_EMBED_ENDPOINT = 'ep-m-/.test(ec) && /YUKE_ARK_EMBED_ENDPOINT/.test(ec), '④ 向量客户端：多模态向量接口；端点全局默认（settings → env → 内置），老师不用配');

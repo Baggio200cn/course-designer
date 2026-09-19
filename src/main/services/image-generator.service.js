@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const { postJsonWithRetry } = require('../api/request-utils');
+const { postJsonWithRetry, downloadWithTimeout } = require('../api/request-utils');
 
 const MIN_IMAGE_PIXELS = 3686400;
 const SIZE_PRESETS = [
@@ -167,12 +167,12 @@ class ImageGeneratorService {
 
     if (imageUrl) {
       try {
-        const response = await fetch(imageUrl);
+        // 2026-09-19：带超时的下载（裸 fetch 无时限，夜跑配图单曾在这里卡死 9 小时）
+        const response = await downloadWithTimeout(imageUrl, { timeoutMs: 60000, retries: 2 });
         if (!response.ok) {
           return { filePath: '', sourceUrl: imageUrl, downloadError: `Download image failed (${response.status})` };
         }
-        const arrayBuffer = await response.arrayBuffer();
-        fs.writeFileSync(filePath, Buffer.from(arrayBuffer));
+        fs.writeFileSync(filePath, response.buffer);
         return { filePath, sourceUrl: imageUrl, downloadError: null };
       } catch (error) {
         return {

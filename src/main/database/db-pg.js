@@ -1688,6 +1688,19 @@ class DatabaseManagerPg {
   }
 
   // 2026-09-08 素材段落向量（material-index.service）：按哈希取 / 写，IN 列表分批（不依赖数组参数绑定）
+  /** 只查"哪些 hash 已有向量"（2026-09-19：建索引查缺用；不把向量本体读回内存） */
+  async listPassageHashes(hashes) {
+    await this._ready();
+    const hs = [...new Set((Array.isArray(hashes) ? hashes : []).map((h) => String(h || '')).filter(Boolean))];
+    const out = [];
+    for (let i = 0; i < hs.length; i += 1000) {
+      const chunk = hs.slice(i, i + 1000);
+      const r = await client.query('SELECT hash FROM passage_vectors WHERE tenant = $1 AND hash = ANY($2::text[])', [this.tenant, chunk]);
+      for (const x of r.rows) out.push(x.hash);
+    }
+    return out;
+  }
+
   async listPassageVectors(hashes) {
     await this._ready();
     const hs = [...new Set((Array.isArray(hashes) ? hashes : []).map((h) => String(h || '')).filter(Boolean))];

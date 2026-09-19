@@ -150,8 +150,10 @@ function register(ipcMain, getDeps) {
     try {
       const ja = global.__yukeJobs && global.__yukeJobs.enabled ? global.__yukeJobs : null;
       if (!ja) return null;
-      const { materialsFingerprint } = require('../../services/material-index.service');
-      const { job } = await ja.enqueue({ channel: 'v2:buildMaterialIndex', payload: { notebookId }, idempotencyKey: 'mindex:' + notebookId + ':' + materialsFingerprint(materials), scope: { notebookId, lessonNumber: null } });
+      // 2026-09-19：幂等键改为「一门课一张」（原来带素材指纹：老师每传一份文件指纹就变 → 同一门课并行好几张单，
+      //   各自把整本教材重嵌一遍，事故当天 4 张同课索引单填满了全部执行槽）。在排队 / 在跑时再保存 → 复用同一张；
+      //   单子收尾时自己复查指纹，期间素材变过就在同一张单里补一轮（见 handler）。
+      const { job } = await ja.enqueue({ channel: 'v2:buildMaterialIndex', payload: { notebookId }, idempotencyKey: 'mindex:' + notebookId, scope: { notebookId, lessonNumber: null } });
       return job ? job.id : null;
     } catch (e) { console.warn('[material-index] 投建索引单失败（不阻断保存）：' + e.message); return null; }
   };
@@ -182,11 +184,23 @@ function register(ipcMain, getDeps) {
       if (!embed) return { success: true, data: { skipped: true, reason: '未启用向量检索（无 API Key 或 YUKE_VECTOR_RETRIEVAL=0）' } };
       const mi = require('../../services/material-index.service');
       const tr = require('../../services/textbook-retrieval.service');
-      const passages = mi.passagesOf(Array.isArray(nb.courseMaterials) ? nb.courseMaterials : [], tr.splitPassages);
       const jb = event && event.__job;
-      const r = await mi.ensureIndex({ db, embed, passages, onProgress: (done, total) => { if (jb && typeof jb.setProgress === 'function') jb.setProgress({ step: done, total, text: `嵌入 ${done}/${total} 段` }).catch(() => {}); } });
-      console.log(`[material-index] 课 ${notebookId}：${r.total} 段，已有 ${r.existing}，新嵌 ${r.embedded}，失败 ${r.failed}`);
-      return { success: r.failed === 0 || r.embedded > 0, data: r, ...(r.failed ? { error: `${r.failed} 段嵌入失败` } : {}) };
+      const onProgress = (done, total) => { if (done % 10 === 0 || done === total) { if (jb && typeof jb.setProgress === 'function') jb.setProgress({ step: done, total, text: `嵌入 ${done}/${total} 段` }).catch(() => {}); } };
+      // 一门课同一时间只有一张索引单（幂等键 = 课）；跑的过程中老师又传了素材 → 收尾时指纹变了 → 同一张单里再补一轮（最多 3 轮）
+      let cur = nb; let r = null; const sum = { total: 0, existing: 0, embedded: 0, failed: 0, rounds: 0 };
+      for (let round = 1; round <= 3; round += 1) {
+        const mats = Array.isArray(cur.courseMaterials) ? cur.courseMaterials : [];
+        const fp = mi.materialsFingerprint(mats);
+        const passages = mi.passagesOf(mats, tr.splitPassages);
+        console.log(`[material-index] 课 ${notebookId} 第 ${round} 轮：${passages.length} 段待核对`);
+        r = await mi.ensureIndex({ db, embed, passages, onProgress });
+        sum.total = r.total; sum.existing = r.existing; sum.embedded += r.embedded; sum.failed = r.failed; sum.rounds = round;
+        if (jb && typeof jb.isCancelled === 'function' && jb.isCancelled()) break;
+        cur = await pickNotebook(db, ensureNotebookWorkspaceState, notebookId);
+        if (!cur || mi.materialsFingerprint(Array.isArray(cur.courseMaterials) ? cur.courseMaterials : []) === fp) break;
+      }
+      console.log(`[material-index] 课 ${notebookId}：${sum.total} 段，已有 ${sum.existing}，新嵌 ${sum.embedded}，失败 ${sum.failed}（${sum.rounds} 轮）`);
+      return { success: sum.failed === 0 || sum.embedded > 0, data: sum, ...(sum.failed ? { error: `${sum.failed} 段嵌入失败` } : {}) };
     } catch (e) { return { success: false, error: e.message }; }
   });
 
