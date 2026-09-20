@@ -54,6 +54,15 @@ function overlayScript(mask) {
       try {
         // 构建号固定成首批片段录制时的值：中途部署过修复（09-20 22:20 · 215ca45），不遮的话前后片段顶栏不一致
         document.querySelectorAll('[data-testid="v48-topbar"] *').forEach((n) => { if (n.children.length === 0 && /^构建 /.test(n.textContent) && n.textContent !== BUILD_STAMP) n.textContent = BUILD_STAMP; });
+        // 服务器路径（批量复核面板标题下「…账号目录（/opt/yuke/data/users/<账号>/…）」「数据库：…json」两行）：公开视频里不许出现账号名与服务器路径。
+        //   09-20 第 08 集首录才发现，06 集 clip-00b / 07 集 clip-00 也拍到了（已裁 / 重录）。MutationObserver 回调在绘制前执行，不会闪出一帧。
+        { const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let nd; const hits = [];
+          while ((nd = tw.nextNode())) { if (nd.nodeValue.indexOf('/opt/yuke/') >= 0 || nd.nodeValue.indexOf('YK-') >= 0) hits.push(nd); }
+          hits.forEach((t) => { const v = t.nodeValue;
+            if (v.indexOf('course-designer-data') >= 0 || (t.parentElement && /数据库[:：]/.test(t.parentElement.textContent) && t.parentElement.textContent.length < 160)) { if (t.parentElement) t.parentElement.style.display = 'none'; t.nodeValue = ''; return; }
+            let out = ''; let i = 0;
+            while (i < v.length) { const a = v.indexOf('/opt/yuke/', i); if (a < 0) { out += v.slice(i); break; } let b = a; while (b < v.length && ' ）)，。；'.indexOf(v[b]) < 0) b += 1; out += v.slice(i, a) + '云端课程库'; i = b; }
+            out = out.split('YK-BAGGIO').join('演示账号'); if (out !== v) t.nodeValue = out; }); }
         if (MASK.accountName) document.querySelectorAll('[data-testid="yk-account-chip"]').forEach((b) => { const t = '👤 ' + MASK.accountName + ' · 退出'; if (b.textContent !== t) { b.textContent = t; b.title = ''; } });
         if (MASK.hideText) { const re = new RegExp(MASK.hideText); document.querySelectorAll('.v2-chip, .wb-clive, span, small').forEach((n) => { if (n.children.length === 0 && re.test(n.textContent)) n.textContent = n.textContent.replace(re, ''); }); }
         if (MASK.onlyCourses && MASK.onlyCourses.length) document.querySelectorAll('.yk-wall > *').forEach((card) => { const txt = card.textContent || ''; const keep = MASK.onlyCourses.some((k) => txt.includes(k)) || /新建|＋/.test(txt.slice(0, 12)); card.style.display = keep ? '' : 'none'; });
