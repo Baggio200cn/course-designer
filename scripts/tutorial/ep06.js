@@ -231,5 +231,51 @@ async function waitIdle(page, maxMin, label) {
     await sleep(3000); await snap(page, 'F4');
   }
 
+  // G：部署 215ca45（批量守护）后的新关键镜头——批量中断与一键续跑。替代 clip-01 后半段"关掉页面任务还在"的旧说法
+  if (stages.has('G')) {
+    await enterLesson(page, 1, 'ppt'); await page.mouse.move(900, 500);
+    const clip = await R.startClip(page, EP, 'clip-05-批量中断与一键续跑');
+    const fill = btn(page, /全部节补缺配图/);
+    clip.shot(15, `其余几节还缺图：点「${(await fill.innerText()).trim()}」→ 预检 → 保存并开始生成`); await click(page, fill, { before: 1200, after: 1500 });
+    await page.locator('text=/配图提示词预检/').first().waitFor({ timeout: 180000 }); await sleep(3000);
+    await click(page, btn(page, /保存并开始生成/), { before: 1500, after: 5000 });
+    clip.shot(16, '状态栏如实提示：批量进行中请保持本页打开、电脑不要合盖（系统已自动申请屏幕常亮）');
+    try { await moveTo(page, id(page, 'wb-status-line'), { settle: 3500 }); } catch (_) { /* 无状态栏 */ }
+    await click(page, id(page, 'wb-console-jobs'), { before: 600, after: 800 });
+    try { await moveTo(page, id(page, 'wb-job'), { settle: 2500 }); } catch (_) { /* 还没出现 */ }
+    await sleep(40000);
+    await snap(page, 'G1');
+    clip.shot(17, '【关键镜头】万一页面被关了（或电脑睡着了）：关页面前浏览器会先弹提醒（原生提示框，录屏里看不到，后期加字幕）'); await sleep(1500);
+    await page.goto('about:blank'); await sleep(6000);
+    clip.shot(18, '重新打开，回到这门课的课件页');
+    await page.goto(`${R.BASE}/`, { waitUntil: 'networkidle' }); await sleep(3000);
+    try { const back = page.locator('button.yk-back').first(); if (await back.isVisible({ timeout: 1500 })) { await click(page, back, { before: 600, after: 2500 }); } } catch (_) { /* 首页 */ }
+    await click(page, page.locator('.yk-wall > *', { hasText: '·演示' }).first(), { before: 1000, after: 5000 });
+    if (!(await id(page, 'wb-lesson-1').isVisible().catch(() => false))) await click(page, id(page, 'wb-tab-lesson'), { before: 600, after: 1500 });
+    await click(page, id(page, 'wb-lesson-1'), { before: 600, after: 1500 }); await click(page, id(page, 'wb-product-ppt'), { before: 800, after: 4000 });
+    const banner = id(page, 'ppt-images-interrupted');
+    const seen = await banner.isVisible().catch(() => false);
+    console.log('  续跑横幅：' + (seen ? (await banner.innerText()).replace(/\s+/g, ' ').slice(0, 120) : '【没出现】'));
+    await snap(page, 'G2');
+    if (seen) {
+      await bringIntoView(page, banner);
+      clip.shot(19, '橙色横幅：上次批量配图中途停了，还有 N 页没图；已经出好的图都在，不会重做'); await moveTo(page, banner, { settle: 4000 });
+      const go = banner.getByRole('button', { name: /继续配图/ }).first();
+      clip.shot(20, `点「${(await go.innerText()).trim()}」→ 预检 → 保存并开始生成，接着跑`); await click(page, go, { before: 1200, after: 1500 });
+      await page.locator('text=/配图提示词预检/').first().waitFor({ timeout: 180000 }); await sleep(2500);
+      await click(page, btn(page, /保存并开始生成/), { before: 1500, after: 6000 });
+      await click(page, id(page, 'wb-console-jobs'), { before: 600, after: 800 });
+      try { await moveTo(page, id(page, 'wb-job'), { settle: 3000 }); } catch (_) { /* 还没出现 */ }
+      await sleep(10000);
+    } else clip.shot(19, '（续跑横幅没出现——录后排查）');
+    await snap(page, 'G3');
+    await clip.stop();
+    if (!seen) throw new Error('续跑横幅没出现');
+    const sec = await waitIdle(page, 90, '续跑补缺配图'); console.log(`  （不录）续跑补缺配图跑完：${sec} 秒`);
+    await sleep(3000); await snap(page, 'G4');
+    const left = await btn(page, /全部节补缺配图/).innerText().catch(() => '');
+    console.log('  跑完后按钮：' + left.trim());
+  }
+
   await context.close();
 })().catch(async (e) => { console.error('✗ ' + (e && e.stack || e)); process.exit(1); });

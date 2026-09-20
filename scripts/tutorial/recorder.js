@@ -30,6 +30,7 @@ function overlayScript(mask) {
   return `(() => {
     if (window.__ykRec) return; window.__ykRec = true;
     const MASK = ${JSON.stringify(mask || {})};
+    const BUILD_STAMP = '构建 09/20 15:43 · b94494b';
     const css = document.createElement('style');
     css.textContent = [
       '#yk-rec-cursor{position:fixed;left:0;top:0;width:26px;height:26px;z-index:2147483647;pointer-events:none;transform:translate(-100px,-100px);transition:transform .04s linear}',
@@ -51,6 +52,8 @@ function overlayScript(mask) {
     // 遮挡：文本替换（账号名等）+ 课程卡片白名单。DOM 会反复重渲染，用 MutationObserver 持续处理
     const swap = () => {
       try {
+        // 构建号固定成首批片段录制时的值：中途部署过修复（09-20 22:20 · 215ca45），不遮的话前后片段顶栏不一致
+        document.querySelectorAll('[data-testid="v48-topbar"] *').forEach((n) => { if (n.children.length === 0 && /^构建 /.test(n.textContent) && n.textContent !== BUILD_STAMP) n.textContent = BUILD_STAMP; });
         if (MASK.accountName) document.querySelectorAll('[data-testid="yk-account-chip"]').forEach((b) => { const t = '👤 ' + MASK.accountName + ' · 退出'; if (b.textContent !== t) { b.textContent = t; b.title = ''; } });
         if (MASK.hideText) { const re = new RegExp(MASK.hideText); document.querySelectorAll('.v2-chip, .wb-clive, span, small').forEach((n) => { if (n.children.length === 0 && re.test(n.textContent)) n.textContent = n.textContent.replace(re, ''); }); }
         if (MASK.onlyCourses && MASK.onlyCourses.length) document.querySelectorAll('.yk-wall > *').forEach((card) => { const txt = card.textContent || ''; const keep = MASK.onlyCourses.some((k) => txt.includes(k)) || /新建|＋/.test(txt.slice(0, 12)); card.style.display = keep ? '' : 'none'; });
