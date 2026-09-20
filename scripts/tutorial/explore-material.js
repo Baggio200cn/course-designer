@@ -12,7 +12,8 @@ const id = (page, t) => page.locator(`[data-testid="${t}"]`).first();
   try { const back = page.locator('button.yk-back').first(); if (await back.isVisible({ timeout: 1500 })) { await back.click(); await sleep(2500); } } catch (_) { /* 首页 */ }
   await page.locator('.yk-wall > *', { hasText: process.argv[2] || '现代都市漫剧' }).first().click(); await sleep(5000);
   await id(page, 'wb-tab-course').click(); await sleep(1500);
-  for (const [tid, tag] of [['wb-course-material', 'material'], ['wb-course-schedule', 'schedule']]) {
+  const pages = (process.argv[3] || 'material,schedule').split(',').map((t) => [`wb-course-${t}`, t]);   // 第二个参数：课程级页面，如 pptRefs
+  for (const [tid, tag] of pages) {
     await id(page, tid).click(); await sleep(3500);
     const host = id(page, 'wb-host');
     const info = await host.evaluate((el) => { const sc = [el, ...el.querySelectorAll('*')].find((n) => n.scrollHeight > n.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(n).overflowY)); return { sh: sc ? sc.scrollHeight : 0, ch: sc ? sc.clientHeight : 0, cls: sc ? sc.className : '' }; });
