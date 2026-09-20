@@ -95,7 +95,13 @@ async function startClip(page, episodeDir, name) {
   // 首帧：静止页面不一定立刻推帧，先抓一张兜底
   try { const shot = await page.screenshot({ type: 'jpeg', quality: 92 }); if (!last) last = shot; } catch (_) { /* ignore */ }
   const t0 = Date.now();
-  const timer = setInterval(() => { if (last && ff.stdin.writable) { ff.stdin.write(last); frames += 1; } }, Math.round(1000 / FPS));
+  // 按真实流逝时间补帧：定时器会被事件循环拖慢（实测 6 秒只写出 4.9 秒的帧），那样视频比真实操作快、
+  //   镜头记录表的时间也对不上。每次触发时算"到现在应该写了多少帧"，缺几帧补几帧。
+  const timer = setInterval(() => {
+    if (!last || !ff.stdin.writable) return;
+    const due = Math.floor(((Date.now() - t0) / 1000) * FPS);
+    while (frames < due) { ff.stdin.write(last); frames += 1; }
+  }, 20);
   const log = [];
   const clip = {
     file,
