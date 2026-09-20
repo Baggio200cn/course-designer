@@ -94,26 +94,32 @@ const stages = new Set((process.argv[2] || '').split(',').map((s) => s.trim().to
 
   if (stages.has('D')) {
     await enterLesson(page, 1, 'ppt'); await page.mouse.move(900, 500);
-    const dlDir = path.join(R.OUT_ROOT, EP, '_下载'); fs.mkdirSync(dlDir, { recursive: true });
     const clip = await R.startClip(page, EP, 'clip-04-课程库与下载');
-    clip.shot(7, '成品在哪里拿？右上角「▤ 课程信息」'); await click(page, id(page, 'v48-drawer-toggle'), { before: 1200, after: 2800 });
-    const zipPpt = id(page, 'zip-ppt-only'); await bringIntoView(page, zipPpt);
-    clip.shot(7, '往下到「课程库」：确认过的材料已经自动归档在这里了'); await moveTo(page, zipPpt, { settle: 3000 });
-    await snap(page, 'D1');
-    clip.shot(8, '两个下载按钮。只要课件，点「📦 只下载课件 zip」——包小、下载快（会先告诉你多少文件、多大）');
-    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 180000 }).catch(() => null), click(page, zipPpt, { before: 1200, after: 3000 })]);
-    if (dl) { const f = path.join(dlDir, dl.suggestedFilename()); await dl.saveAs(f); console.log(`  已下载：${f}（${Math.round(fs.statSync(f).size / 1024)} KB）`); } else console.log('  没有触发下载');
-    await sleep(2500);
-    const full = page.getByRole('button', { name: /下载整个课程库/ }).first();
-    if (await full.count()) { clip.shot(9, '要全套交付，点「📦 下载整个课程库 zip」：包含全部环节和配图原图，会大很多，点之前系统会告诉你有多少文件、多大、要下多久（这里不点）'); await bringIntoView(page, full); await moveTo(page, full, { settle: 4000 }); }
-    await snap(page, 'D2');
-    await click(page, id(page, 'v48-drawer-close'), { before: 900, after: 1800 });
-    await id(page, 'wb-generate').click(); await sleep(800); await id(page, 'wb-gen-batch').click(); await sleep(3500);
-    const expAll = btn(page, /📁 全部导出/);
-    if (await expAll.count()) { await bringIntoView(page, expAll); clip.shot(11, '最后一个提醒：如果你刚重新配过图，先到批量复核这里点一次「📁 全部导出」，再去下载，拿到的才是带新图的版本'); await moveTo(page, expAll, { settle: 4500 }); }
-    await snap(page, 'D3');
+    try {
+      clip.shot(7, '成品在哪里拿？右上角「▤ 课程信息」'); await click(page, id(page, 'v48-drawer-toggle'), { before: 1200, after: 2800 });
+      const zipPpt = id(page, 'zip-ppt-only'); await bringIntoView(page, zipPpt);
+      clip.shot(7, '往下到「课程库」：确认过的材料已经自动归档在这里了'); await moveTo(page, zipPpt, { settle: 3000 });
+      await snap(page, 'D1');
+      const full = page.getByRole('button', { name: /下载整个课程库/ }).first();
+      if (await full.count()) { clip.shot(9, '两个下载按钮。要全套交付，点「📦 下载整个课程库 zip」：包含全部环节和配图原图，会大很多，点之前系统会告诉你有多少文件、多大、要下多久（这里不点）'); await bringIntoView(page, full); await moveTo(page, full, { settle: 4000 }); }
+      // 点下载放在最后：应用用"当前页跳转到 zip 地址"的方式下载，无头浏览器里这一跳会把页面带走（09-21 两次首录都断在这里）
+      clip.shot(8, '只要课件，点「📦 只下载课件 zip」——包小、下载快。会先弹一个提示：「课程库共 6 个文件、约 44 MB，预计下载 1-2 分钟，开始下载？」（原生提示框，录屏里看不到，后期加字幕），点确定就开始下载');
+      await moveTo(page, zipPpt, { settle: 1500 });
+      page.waitForEvent('download', { timeout: 60000 }).then((dl) => { console.log('  已触发下载：' + dl.suggestedFilename()); return dl.cancel(); }).catch(() => {});
+      await zipPpt.click().catch(() => {}); await sleep(4000);
+    } catch (e) { console.log('  （片段内异常：' + String(e.message).slice(0, 80) + '）'); }
+    await clip.stop().catch(() => {});
+  }
+
+  if (stages.has('E')) {
+    await enterLesson(page, 1, 'ppt'); await openBatchQuiet(page);
+    const expAll = btn(page, /📁 全部导出/); await bringIntoView(page, expAll); await hoverHost(page);
+    const clip = await R.startClip(page, EP, 'clip-05-重新配图后先全部导出');
+    clip.shot(11, '最后一个提醒：如果你刚重新配过图，先到课件的批量复核这里点一次「📁 全部导出」，再去下载，拿到的才是带新图的版本'); await moveTo(page, expAll, { settle: 5000 });
+    await snap(page, 'E1');
     await clip.stop();
   }
 
-  await context.close();
+  await Promise.race([context.close().catch(() => {}), new Promise((r) => setTimeout(r, 8000))]);
+  process.exit(0);
 })().catch(async (e) => { console.error('✗ ' + (e && e.stack || e)); process.exit(1); });

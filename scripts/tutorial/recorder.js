@@ -120,7 +120,8 @@ async function startClip(page, episodeDir, name) {
     shot(n, note = '') { const sec = (Date.now() - t0) / 1000; log.push({ at: Number(sec.toFixed(1)), shot: n, note }); console.log(`  [${name} ${sec.toFixed(1)}s] 镜头 ${n} ${note}`); },
     async stop() {
       clearInterval(timer);
-      try { await cdp.send('Page.stopScreencast'); } catch (_) { /* ignore */ }
+      // 页面可能已经没了（如「下载 zip」用当前页跳转，无头浏览器里页面被带走）：停止指令永远等不到回应，09-21 因此整个进程挂死、mp4 没收尾。最多等 3 秒
+      try { await Promise.race([cdp.send('Page.stopScreencast'), new Promise((r) => setTimeout(r, 3000))]); } catch (_) { /* ignore */ }
       await new Promise((resolve) => { ff.on('close', resolve); ff.stdin.end(); });
       const dur = (Date.now() - t0) / 1000;
       const logFile = path.join(dir, '镜头记录表.md');
