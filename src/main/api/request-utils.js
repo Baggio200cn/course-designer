@@ -79,9 +79,9 @@ function buildApiErrorMessage({ status, detail, requestId, retries = 0 }) {
       + `建议：等待 1-2 分钟再点生成；避免同时生成多个产物（如一边生成信息图一边生成课件）。`
       + `这不是你的操作错误，也不会丢失已保存的内容。`;
   } else if (status === 429) {
-    message = `文本服务当前繁忙${retrySuffix}，请稍后再试。`;
+    message = `AI 服务当前繁忙${retrySuffix}，请稍后再试。`;   // 2026-09-20：此函数文本 / 出图共用，原文案「文本服务」出现在配图失败里，老师看不懂
   } else if ([500, 502, 503, 504].includes(status)) {
-    message = `文本服务暂时不可用${retrySuffix}，请稍后再试。`;
+    message = `AI 服务暂时不可用${retrySuffix}，请稍后再试。`;
   } else if (status === 401 || status === 403) {
     message = `接口鉴权失败（${status}），请检查 API Key 和 Endpoint 配置。`;
   } else if (status === 404) {
@@ -320,7 +320,9 @@ async function _postJsonWithRetryInner(url, apiKey, body, options = {}) {
       //   其余可重试错误 → 也从线性升为指数（0.7s / 1.4s 对 500/503 偏短）。
       //   抖动防止多个并发请求在同一时刻齐步重试（那本身就是新的 burst）。
       const burst = isBurstProtection(detail, response.status);
-      const base = burst ? 3000 : backoffMs;
+      // 2026-09-20 录屏实测：普通 429（上游容量满）此前只等 0.7s / 1.4s 就放弃——出图一张要 30-50 秒，容量不可能在 2 秒内腾出来，
+      //   首轮 11 张失败 7 张。429 起步改 4 秒（4s / 8s）；5xx 仍按调用方给的 backoffMs。
+      const base = burst ? 3000 : (response.status === 429 ? Math.max(4000, backoffMs) : backoffMs);
       const factor = burst ? Math.pow(3, attempt) : Math.pow(2, attempt);
       const jitter = Math.floor(Math.random() * 400);
       const waitMs = Math.min(30000, base * factor) + jitter;
@@ -382,6 +384,7 @@ async function downloadWithTimeout(url, { timeoutMs = 60000, retries = 2, backof
 
 module.exports = {
   postJsonWithRetry,
+  buildApiErrorMessage,   // 2026-09-20：供门禁断言「页面端重试正则认得服务端文案」
   downloadWithTimeout,
   getAiHealth,
   normalizeErrorMessage,

@@ -30,6 +30,7 @@ import ImportReplace from './shell/ImportReplace';
 import LessonWorkbench from './workbench/LessonWorkbench';   // 批 4（2026-09-07）：按节工作台外壳
 import { useWorkbench } from './workbench/useWorkbench';
 import { pptBatchStepWeb, pptBatchPreflight, archiveTouchedLessons } from './workbench/batch-step';
+import { beginBatch, BATCH_KEEP_OPEN_HINT } from './workbench/batch-guard';   // 2026-09-20 批量守护
 import './workbench/workbench.css';   // v4.8 第④批：导入替代生成   // v4.8 第②批：目标直达
 // v4.3.3 八阶段：在线测验 + 课后作业
 import QuizStage from './QuizStage';
@@ -3078,8 +3079,8 @@ export default function V2App() {
     batchImageCtlRef.current = { pause: false, stop: false };
     setBatchImagePaused(false);
     setBatchProgress({ current: 0, total: pagesToGenerate.length, running: true });
-    setAssistantStatus(`批量配图开始，共 ${pagesToGenerate.length} 页，请勿关闭窗口…`);
-
+    setAssistantStatus(`批量配图开始，共 ${pagesToGenerate.length} 页——${BATCH_KEEP_OPEN_HINT}`);
+    const _endGuard = beginBatch({ notebookId: selectedNotebookId, kind: 'images', total: pagesToGenerate.length });   // 2026-09-20 常亮锁 + 关页提醒 + 中断记录
     let currentPages = [...allPages];
     // P6 修复（2026-05-18）：accurate 计数，不再无脑"批量配图完成"误导老师
     let succeededCount = 0;
@@ -3136,11 +3137,6 @@ export default function V2App() {
             imageQuality: page.imageQuality || pptState.imageQuality || 'medium'
           }
         );
-        // Phase-9 调试：打印实际生成的 imagePrompt，方便老师诊断"图为何相似"
-        console.log(`[batch-image] P${page.pageNumber} 标题=「${page.title}」`);
-        console.log(`[batch-image] P${page.pageNumber} prompt=`, normalizedPage.imagePrompt);
-        console.log(`[batch-image] P${page.pageNumber} prompt 含"视觉概念引导":`, /本页视觉概念引导/.test(normalizedPage.imagePrompt || ''));
-        console.log(`[batch-image] P${page.pageNumber} prompt 含本页标题语义:`, (normalizedPage.imagePrompt || '').includes(String(page.title || '').slice(0, 8)));
         // 2026-08-22 老师「第9节配图只生成了 1 张就停了」：生图 API 限流/网络抖动时退避重试 3 次，不让一节整体断掉
         const callImage = () => api.generatePptPageCandidatesV2({
           notebookId: selectedNotebookId,
@@ -3150,7 +3146,7 @@ export default function V2App() {
           // 2026-06 配图借鉴：批量配图统一注入老师确认的「配图风格参考」
           globalImageStyle: (arr(pptStateRef.current?.externalReferences).find((r) => (r.purpose === 'imageStyle') && r.confirmed)?.imageStyleDirective) || ''
         });
-        const RETRYABLE = /限流|429|rate|too many|quota|并发|超时|timeout|ECONNRESET|fetch failed|network|503|502/i;
+        const RETRYABLE = /限流|繁忙|暂时不可用|请求过多|429|rate|too many|quota|并发|超时|timeout|ECONNRESET|fetch failed|network|503|502/i;   // 2026-09-20：补「繁忙 / 暂时不可用 / 请求过多」——服务端 429/5xx 的中文文案此前一个词都不匹配，退避重试从未生效
         // F62a：失败先核对服务端落库——生图 40-105s 长尾常被网关超时掐断，服务端其实已
         //   成功落 ppt_page_image（2026-08-27 实锤：前端报 6 失败、服务端 30 调用 0 失败）。
         //   命中且时间新于本次调用 → 按成功回收；否则才走原重试（不再重复烧钱）。
@@ -3230,7 +3226,7 @@ export default function V2App() {
     };
     // F64b：2 路并发跑完 + 收尾强制落库一次（节流欠账在这里补齐）
     await Promise.all(Array.from({ length: Math.min(2, pagesToGenerate.length) }, () => _runWorker()));
-    await _saveNow();
+    await _saveNow(); _endGuard({ finished: true });
     if (batchImageCtlRef.current.stop) {
       setAssistantStatus(`⏹ 批量配图已停止：完成 ${succeededCount} 张、剩余 ${pagesToGenerate.length - _completed} 张未生成（已生成的均已保存，可随时用「补缺配图」续跑）`);
     }

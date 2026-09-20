@@ -16,7 +16,8 @@ import { runBatch as runBatchLessons } from './batch-runner';   // 2026-09-08 �
 // 2026-09-08 老师拍板「A+B」：Web 模式每节 = 账本一张单，同时投 K 张（默认 4，与 Worker 并发和上游闸门对齐；
 //   服务器可用 YUKE_LESSON_CONCURRENCY 调）；桌面版仍一节一节（直连上游，突发限流教训仍在）。
 const lessonConcurrency = () => (typeof window !== 'undefined' && window.__YUKE_WEB__) ? (Number(window.__YUKE_WEB__.lessonConcurrency) || 4) : 1;
-import { fetchUsageSummary, BatchCostBill } from './usage-cost';   // P1 环节账单（仅 Web 生效）
+import { fetchUsageSummary, BatchCostBill } from './usage-cost';
+import { beginBatch, pendingBatch, clearPending, BATCH_KEEP_OPEN_HINT } from './workbench/batch-guard';   // 2026-09-20 批量守护：常亮锁 + 关页提醒 + 中断续跑   // P1 环节账单（仅 Web 生效）
 
 export default function BatchLessonPanel({
   stageLabel = '本阶段', lessons = [], generateOne, busy = false,
@@ -34,9 +35,13 @@ export default function BatchLessonPanel({
   const [stopping, setStopping] = useState(false);   // 点了停止、但当前节还在收尾
   const [progress, setProgress] = useState(null);   // {phase, lessonNumber, index, total, attempt, waitMs, error, doneCount, failCount}
   const [result, setResult] = useState(null);       // {done, failed, skipped, aborted}
-  const [preflightError, setPreflightError] = useState('');   // 2026-09-08：开跑前校验没过的原因
+  const [preflightError, setPreflightError] = useState('');
+  // 2026-09-20 录屏实测：批量由页面端登记，关页面 / 电脑休眠会让没开始的节停下——回来时据本机记录提示一键续跑
+  const [interrupted, setInterrupted] = useState(() => pendingBatch(notebookId, { kind: 'lessons', stage: stageLabel }));
+  React.useEffect(() => { setInterrupted(pendingBatch(notebookId, { kind: 'lessons', stage: stageLabel })); }, [notebookId, stageLabel]);   // 2026-09-08：开跑前校验没过的原因
   // 2026-09-08 老师「预计剩余时间」：本次已完成节的实际耗时中位数 × 剩余节数 ÷ 并发；首节完成前不猜
   const timingRef = useRef({ start: {}, durations: [] });
+  const stopAskedRef = useRef(false);   // 老师主动点了「停止批量」（区别于被动中止）
   const [eta, setEta] = useState(null);
   const notifyDone = (r) => {
     const msg = `批量${stageLabel}完成：成功 ${r.done.length} · 失败 ${r.failed.length}${r.aborted ? '（已中止）' : ''}`;
@@ -145,6 +150,8 @@ export default function BatchLessonPanel({
       catch (e) { setPreflightError('开跑前校验出错：' + (e && e.message || e)); return; }
     }
     const doneSnapshot = liveDone.slice();   // 继续时用它跳过"上次已做完"的节
+    setInterrupted(null); stopAskedRef.current = false; let batchResult = null;
+    const endGuard = beginBatch({ notebookId, kind: 'lessons', stage: stageLabel, lessons: target.map((l) => l.lessonNumber) });
     abortRef.current = new AbortController();
     setRunning(true); setResult(null); setProgress(null); setEta(null);
     timingRef.current = { start: {}, durations: [] };
@@ -199,7 +206,7 @@ export default function BatchLessonPanel({
           signal: abortRef.current.signal,
         }
       );
-      setResult(r);
+      setResult(r); batchResult = r;
       setEta(0);
       notifyDone(r);   // 2026-09-08 跑完提醒：系统通知 + 提示音 + 标签页标题
       // P1 账单：批量结束后取用量差值 = 本批花费（含 AI 先修；失败不阻断主流程）
@@ -224,6 +231,8 @@ export default function BatchLessonPanel({
       // 批量一结束就让复核面板重新质检——否则老师跑完 5 节，复核面板还停在挂载时的"0 节"
       if (typeof onBatchFinished === 'function') { try { onBatchFinished(r); } catch (_) { /* 不阻断 */ } }
     } finally {
+      // 跑完、或老师主动点了停止 → 清续跑记录；被动中止（切走导致组件卸载 / 异常）→ 留着，回来提示续跑。页面被关 / 休眠冻结根本走不到这里，记录自然留下
+      endGuard({ finished: Boolean(batchResult) && (!batchResult.aborted || stopAskedRef.current) });
       setRunning(false);
       setStopping(false);
       try { window.dispatchEvent(new CustomEvent('yuke:batch-running', { detail: false })); } catch (_) { /* ignore */ }
@@ -234,6 +243,7 @@ export default function BatchLessonPanel({
   //   砍掉所有在飞 AI/出图 fetch + 开取消窗口，让"当前正在生成的这一节"立即中止（不再做完）。
   const stop = () => {
     if (stopping) return;
+    stopAskedRef.current = true;
     setStopping(true);
     if (abortRef.current) abortRef.current.abort();
     try { api?.cancelGenerationV2?.(); } catch { /* ignore */ }
@@ -392,6 +402,18 @@ export default function BatchLessonPanel({
         </div>
       ) : null}
 
+      {running ? <div data-testid="batch-keep-open" style={{ fontSize: 12, color: '#92400E', background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: 6, padding: '6px 10px', marginBottom: 8 }}>💡 {BATCH_KEEP_OPEN_HINT}</div> : null}
+      {!running && interrupted && Array.isArray(interrupted.lessons) ? (() => {
+        const left = list.filter((l) => interrupted.lessons.includes(l.lessonNumber) && !l.done && !liveDone.includes(l.lessonNumber));
+        if (!left.length) { clearPending(notebookId); return null; }
+        return (
+          <div data-testid="batch-interrupted" style={{ fontSize: 13, color: '#9A3412', background: '#FFF7ED', border: '1px solid #FDBA74', borderRadius: 6, padding: '8px 12px', marginBottom: 8, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span>⚠ 上次批量{stageLabel}中途停了（页面被关闭或电脑休眠）：还剩第 {left.map((l) => l.lessonNumber).join('、')} 节没做。已完成的不会重做。</span>
+            <button className="v2-btn v2-btn-primary v2-btn-xs" disabled={busy} onClick={() => runBatch(left)}>▶ 继续上次批量（{left.length} 节）</button>
+            <button className="v2-btn v2-btn-xs" onClick={() => { clearPending(notebookId); setInterrupted(null); }}>不用了</button>
+          </div>
+        );
+      })() : null}
       {/* 操作按钮 */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {!running ? (

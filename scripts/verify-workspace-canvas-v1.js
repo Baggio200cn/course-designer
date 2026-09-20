@@ -1445,7 +1445,8 @@ const fakeDb = {
         ok(ap2.pages[0].keyContent.length === 2, '行为：extend 跳过近似重复要点（≥0.85 相似只保留一条）');
         // 2026-08-22 老师「第9节配图只生成了 1 张就停」：批量配图三重保护——限流/网络退避重试、失败按节弹窗汇总、进行中拦刷新/关闭
         const v2b = read('src/renderer/src/v2/V2App.jsx');
-        ok(v2b.includes('const RETRYABLE = /限流|429|rate') && v2b.includes('for (let attempt = 0; attempt < 4; attempt++)') && v2b.includes('const waitS = [5, 15, 30][attempt]'), '批量配图三重保护①：生图 API 限流/网络错误退避重试（5/15/30s，最多 4 次）');
+        // 2026-09-20 改：原断言只钉了正则开头「限流|429|rate」，没验证它认不认得服务端真实文案——「AI/文本服务当前繁忙」一个词都不匹配，重试对 429 从未生效（verify-batch-ux ⑦ 现用真实文案喂正则）
+        ok(v2b.includes('const RETRYABLE = /限流|繁忙|暂时不可用|请求过多|429|rate') && v2b.includes('for (let attempt = 0; attempt < 4; attempt++)') && v2b.includes('const waitS = [5, 15, 30][attempt]'), '批量配图三重保护①：生图 API 限流/网络错误退避重试（5/15/30s，最多 4 次）');
         ok(v2b.includes('处理：稍后点「全部节补缺配图」——只重做没图的页') && v2b.includes('byLesson[ln]'), '批量配图三重保护②：失败页按节弹窗汇总并指路"全部节补缺配图"');
         ok(v2b.includes('window.onbeforeunload = (e) =>') && v2b.includes('unloadArmedRef') && v2b.includes('批量配图进行中'), '批量配图三重保护③：进行中拦一次刷新/关闭并说明，10 秒内再按放行');
         // 2026-08-22 老师「在线测验输出应该是 html 互动页面，现在输出的是 .md」：归档/批量导出改走互动 HTML；

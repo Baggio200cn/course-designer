@@ -96,6 +96,27 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const m = pp.match(/const body = confirmedDigest[\s\S]*?\.slice\(0, 1500\);/);
   ok(m && /isForm\s*\?/.test(m[0]) && m[0].indexOf('isForm') < m[0].indexOf('r.content'), '⑤ 分支顺序：先判形式源，再才允许回退正文');
 
+  // ⑦ 批量守护 + 重试识别（2026-09-20 录屏实测：电脑休眠 2 小时，补缺 54 张停在第 24 张；首轮 11 张失败 7 张）
+  {
+    const bg = read('src/renderer/src/v2/workbench/batch-guard.js');
+    ok(/navigator\.wakeLock\.request\('screen'\)/.test(bg) && /visibilitychange/.test(bg) && /beforeunload/.test(bg) && /localStorage\.setItem\(KEY\(meta\.notebookId\)/.test(bg), '⑦ batch-guard：常亮锁 + 切回前台重申请 + 关页提醒 + 本机记录');
+    const bl = read('src/renderer/src/v2/BatchLessonPanel.jsx');
+    ok(/beginBatch\(\{ notebookId, kind: 'lessons', stage: stageLabel, lessons: target\.map/.test(bl) && /finished: Boolean\(batchResult\) && \(!batchResult\.aborted \|\| stopAskedRef\.current\)/.test(bl), '⑦ 按节批量：开跑登记；只有跑完 / 老师主动停才清续跑记录（被动中止保留）');
+    ok(/data-testid="batch-interrupted"/.test(bl) && /继续上次批量/.test(bl) && /data-testid="batch-keep-open"/.test(bl), '⑦ 面板：中断横幅一键续跑 + 进行中如实提示');
+    const va7 = read('src/renderer/src/v2/V2App.jsx');
+    ok(/beginBatch\(\{ notebookId: selectedNotebookId, kind: 'images'/.test(va7) && /_endGuard\(\{ finished: true \}\)/.test(va7), '⑦ 批量配图：同一套守护');
+    ok(/data-testid="ppt-images-interrupted"/.test(read('src/renderer/src/v2/PptStage.jsx')), '⑦ 课件页：配图中断横幅');
+    const m7 = va7.match(/const RETRYABLE = (\/.+?\/i);/);
+    const RETRY = m7 ? eval(m7[1]) : /$^/;   // eslint-disable-line no-eval
+    const { buildApiErrorMessage } = require(path.join(ROOT, 'src/main/api/request-utils.js'));
+    const e429 = buildApiErrorMessage({ status: 429, detail: 'The service is currently unable to handle additional requests', requestId: 'x', retries: 2 });
+    const e503 = buildApiErrorMessage({ status: 503, detail: '', requestId: '', retries: 2 });
+    const eBurst = buildApiErrorMessage({ status: 429, detail: 'System protection triggered by request burst.', requestId: '', retries: 2 });
+    ok(RETRY.test(e429) && RETRY.test(e503) && RETRY.test(eBurst), `⑦ 页面端重试正则认得服务端 429 / 503 / 突发保护的中文文案（「${e429.slice(0, 18)}…」）`);
+    ok(!/文本服务/.test(e429 + e503), '⑦ 文本 / 出图共用的报错不再写「文本服务」');
+    ok(/response\.status === 429 \? Math\.max\(4000, backoffMs\)/.test(read('src/main/api/request-utils.js')), '⑦ 普通 429 退避起步 ≥ 4 秒（原 0.7s / 1.4s）');
+  }
+
   console.log(`\n═══ 结果：${pass}/${pass + fail} 通过 ═══`);
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e && e.stack || e); process.exit(1); });

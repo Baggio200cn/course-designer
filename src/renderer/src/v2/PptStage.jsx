@@ -1,4 +1,5 @@
 import React from 'react';
+import { pendingBatch, clearPending } from './workbench/batch-guard';   // 2026-09-20 批量中断续跑提示
 import AssistantStatusAvatar from './AssistantStatusAvatar';
 import BatchLessonPanel from './BatchLessonPanel';   // 簇B-3：多节批量面板
 import BatchReviewPanel from './BatchReviewPanel';   // 2026-08-08：② 批量复核（B 项接入兑现）
@@ -1289,6 +1290,21 @@ export default function PptStage({
             >
               🖼🖼 全部节补缺配图{_missingAll > 0 ? `（缺 ${_missingAll} 页）` : '（无缺图）'}
             </button>
+          );
+        })()}
+        {/* 2026-09-20 录屏实测：批量配图由页面端逐页登记，关页面 / 电脑休眠会让剩下的页停掉——回来时如实提示并一键续跑 */}
+        {(() => {
+          if (batchProgress.running) return null;
+          const _pend = pendingBatch(selectedNotebookId, { kind: 'images' });
+          const _left = (Array.isArray(pptState.pptPages) ? pptState.pptPages : []).filter((p) => p.needImage && !String(p.imagePath || p.imageUrl || '').trim()).length;
+          if (!_pend) return null;
+          if (!_left) { clearPending(selectedNotebookId); return null; }
+          return (
+            <div data-testid="ppt-images-interrupted" style={{ flexBasis: '100%', fontSize: 13, color: '#9A3412', background: '#FFF7ED', border: '1px solid #FDBA74', borderRadius: 6, padding: '8px 12px', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+              <span>⚠ 上次批量配图中途停了（页面被关闭或电脑休眠）：还有 {_left} 页没图。已经出好的图都在，不会重做。</span>
+              <button className="v2-btn v2-btn-primary v2-btn-xs" disabled={busy} onClick={() => handleBatchGenerateImages({ skipExisting: true })}>▶ 继续配图（补 {_left} 页）</button>
+              <button className="v2-btn v2-btn-xs" onClick={() => { clearPending(selectedNotebookId); setPptState((prev) => ({ ...prev })); }}>不用了</button>
+            </div>
           );
         })()}
         {/* 2026-09-08 老师「锚点库改好了，想批量重新生成配图」：跨全部节重出——左栏选了节时上面那颗只管当前节，
