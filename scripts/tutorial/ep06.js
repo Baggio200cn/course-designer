@@ -6,7 +6,10 @@
  *   P2 （不录）等 5 节设计跑完
  *   P3 clip-00b 批量复核：✅⚠❌ → 「✅ 全部确认」→ 左栏第一个圆点全绿
  *   A  clip-01 课件页 →「生成全部节的教学课件」→ 开始批量 → 任务台每节一行 → 关掉页面再打开，任务还在
- *   B  （不录）等 6 节课件跑完
+ *   B  （不录）等 6 节课件跑完（页面必须开着；关过页面要回面板续跑）
+ *   C  clip-02 看第 1 节课件：三个视图 → 点一页进精修 → 改副标题 → 保存 → 返回总览
+ *   D  clip-03 本节批量配图 → 配图提示词预检 → 改一页 → 保存并开始生成；（不录）等出图
+ *   F  clip-04 视觉预览看图 → 三个配图按钮 → 全部节补缺配图；（不录）等出图
  * 用法：node scripts/tutorial/ep06.js [P1,P2,P3,A,B]
  */
 const path = require('path');
@@ -144,6 +147,88 @@ async function waitIdle(page, maxMin, label) {
     await sleep(8000);
     const sec = await waitIdle(page, 120, '批量课件'); console.log(`  （不录）批量课件跑完：${sec} 秒`);
     await sleep(3000); await snap(page, 'B1');
+  }
+
+  if (stages.has('C')) {
+    await enterLesson(page, 1, 'ppt'); await page.mouse.move(900, 500);
+    const clip = await R.startClip(page, EP, 'clip-02-看课件与单页精修');
+    clip.shot(8, '点开第 1 节课件：13 页，每页有标题、要点，右上角标着「待配图」。页数不固定，由这节课的内容量决定'); await sleep(2500);
+    await scrollBy(page, 420, { steps: 12, pause: 120 }); await sleep(2500); await scrollBy(page, -420, { steps: 10, pause: 100 });
+    clip.shot(8, '三个视图：信息卡片 / 列表表格 / 视觉预览');
+    await click(page, btn(page, /📊 列表表格/), { before: 900, after: 3000 });
+    await click(page, btn(page, /🖼 视觉预览/), { before: 900, after: 3500 });
+    await click(page, btn(page, /📋 信息卡片/), { before: 900, after: 2000 });
+    clip.shot(8, '文字不满意：点任意一页进入精修（这里点 P4）'); await click(page, btn(page, /^P4 /), { before: 1000, after: 3500 });
+    const flow = page.locator('text=/本页编辑流程/').first();
+    try { await moveTo(page, flow, { settle: 3000 }); } catch (_) { /* 无流程提示 */ }
+    const sub = page.locator('xpath=//*[normalize-space(text())="副标题"]/following::input[1]').first();
+    try { await click(page, sub, { before: 800, after: 300 }); await page.keyboard.press('End'); await sub.pressSequentially('（对照往届样例）', { delay: 110 }); await sleep(1200); } catch (_) { clip.shot(8, '（没找到副标题输入框）'); }
+    await snap(page, 'C1');
+    const save = btn(page, /^💾 保存$/);
+    try { await bringIntoView(page, save); clip.shot(8, '改完点「💾 保存」——不保存，切到别的页修改会丢'); await click(page, save, { before: 900, after: 2500 }); } catch (_) { /* 无保存 */ }
+    await click(page, btn(page, /← 返回总览/), { before: 900, after: 2500 });
+    await snap(page, 'C2');
+    await clip.stop();
+  }
+
+  if (stages.has('D')) {
+    await enterLesson(page, 1, 'ppt'); await page.mouse.move(900, 500);
+    const clip = await R.startClip(page, EP, 'clip-03-配图预检并开始出图');
+    const one = btn(page, /本节批量配图/);
+    clip.shot(9, '文字定稿之后再配图——先改字后配图，不然图白配了'); await moveTo(page, one, { settle: 2500 });
+    clip.shot(10, '点「🖼 本节批量配图」：先弹出「配图提示词预检」，每页打算画什么都列在这里'); await click(page, one, { before: 800, after: 1500 });
+    const modalTitle = page.locator('text=/配图提示词预检/').first();
+    await modalTitle.waitFor({ timeout: 120000 }); await sleep(2500);
+    const first = page.locator('textarea').filter({ hasText: /画面无任何文字|无任何文字/ }).first();
+    await moveTo(page, first, { settle: 2000 });
+    const box = await first.boundingBox(); await page.mouse.move(box.x + box.width / 2, box.y + box.height + 60, { steps: 8 }); await scrollBy(page, 600, { steps: 14, pause: 130 }); await sleep(2200); await scrollBy(page, -600, { steps: 10, pause: 90 });
+    clip.shot(11, '可以直接改某一页的描述：在 P1 末尾加一句'); await click(page, first, { before: 800, after: 300 });
+    await page.keyboard.press('Control+End'); await first.pressSequentially('，桌角立着一块写有场次号的小场记板', { delay: 90 }); await sleep(1500);
+    clip.shot(11, '右上角「AI 重排意象（仅提示词）」：改过锚点库之后用，让它按新的重写一遍——不出图、不花出图额度（这里不点）'); await moveTo(page, btn(page, /AI 重排意象/), { settle: 3000 });
+    await snap(page, 'D1');
+    const go = btn(page, /保存并开始生成/);
+    clip.shot(11, `满意了，点「${(await go.innerText()).trim()}」`); await click(page, go, { before: 1200, after: 5000 });
+    clip.shot(12, '任务台里出现配图任务，逐页出图'); await click(page, id(page, 'wb-console-jobs'), { before: 600, after: 800 });
+    try { await moveTo(page, id(page, 'wb-job'), { settle: 3000 }); } catch (_) { /* 还没出现 */ }
+    await sleep(12000); await snap(page, 'D2');
+    await clip.stop();
+    console.log('  任务台：' + (await jobRows(page)).slice(0, 4).join(' ‖ '));
+    const sec = await waitIdle(page, 40, '第 1 节配图'); console.log(`  （不录）第 1 节配图跑完：${sec} 秒`);
+    await sleep(3000); await snap(page, 'D3');
+  }
+
+  if (stages.has('D2')) {   // （不录）第 1 节补缺重试：上游繁忙导致部分页失败时用
+    await enterLesson(page, 1, 'ppt');
+    const one = btn(page, /本节批量配图/); await one.scrollIntoViewIfNeeded(); await one.click();
+    await page.locator('text=/配图提示词预检/').first().waitFor({ timeout: 120000 }); await sleep(2500);
+    const go = btn(page, /保存并开始生成/); console.log('  点：' + (await go.innerText()).trim()); await go.click(); await sleep(8000);
+    const sec = await waitIdle(page, 40, '第 1 节补缺'); console.log(`  （不录）第 1 节补缺跑完：${sec} 秒`);
+    await sleep(3000); await snap(page, 'D4');
+    console.log('  任务台：' + (await jobRows(page)).slice(0, 8).map((t) => t.slice(0, 40)).join(' ‖ '));
+  }
+
+  if (stages.has('F')) {
+    await enterLesson(page, 1, 'ppt'); await page.mouse.move(900, 500);
+    const clip = await R.startClip(page, EP, 'clip-04-看配图与三个配图按钮');
+    clip.shot(12, '第 1 节的图出齐了：切到「🖼 视觉预览」逐页看——画面里是分镜稿、场记板、数位板，是这门课的东西'); await click(page, btn(page, /🖼 视觉预览/), { before: 1000, after: 4000 });
+    for (let i = 0; i < 5; i += 1) { await scrollBy(page, 520, { steps: 14, pause: 120 }); await sleep(2600); }
+    await snap(page, 'F1');
+    await id(page, 'wb-host').evaluate((el) => { const sc = [el, ...el.querySelectorAll('*')].find((n) => n.scrollHeight > n.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(n).overflowY)); if (sc) sc.scrollTo({ top: 0, behavior: 'smooth' }); }); await sleep(1800);
+    clip.shot(13, '以后要换图，认准这三个按钮：①本节批量配图——只配这一节');
+    await moveTo(page, btn(page, /本节批量配图/), { settle: 2600 });
+    clip.shot(13, '②全部节补缺配图——只给还没图的页配'); await moveTo(page, btn(page, /全部节补缺配图/), { settle: 2600 });
+    clip.shot(13, '③全部节重新配图——把已有的图全换掉，改了锚点库之后才用'); await moveTo(page, btn(page, /全部节重新配图/), { settle: 2600 });
+    const fill = btn(page, /全部节补缺配图/);
+    clip.shot(14, `其余 5 节一次配完：点「${(await fill.innerText()).trim()}」→ 预检 → 保存并开始生成`); await click(page, fill, { before: 900, after: 1500 });
+    await page.locator('text=/配图提示词预检/').first().waitFor({ timeout: 180000 }); await sleep(3000);
+    await snap(page, 'F2');
+    const go = btn(page, /保存并开始生成/);
+    await click(page, go, { before: 2000, after: 6000 });
+    await click(page, id(page, 'wb-console-jobs'), { before: 600, after: 800 }); await sleep(8000);
+    await snap(page, 'F3');
+    await clip.stop();
+    const sec = await waitIdle(page, 120, '全部节补缺配图'); console.log(`  （不录）全部节补缺配图跑完：${sec} 秒`);
+    await sleep(3000); await snap(page, 'F4');
   }
 
   await context.close();
