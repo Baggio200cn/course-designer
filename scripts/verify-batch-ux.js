@@ -117,6 +117,18 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
     ok(/response\.status === 429 \? Math\.max\(4000, backoffMs\)/.test(read('src/main/api/request-utils.js')), '⑦ 普通 429 退避起步 ≥ 4 秒（原 0.7s / 1.4s）');
   }
 
+  // ⑧ 2026-09-22 录屏缺陷台账 B11 / B12
+  {
+    const br = read('src/renderer/src/v2/BatchReviewPanel.jsx');
+    const webBranch = (br.match(/window\.__YUKE_WEB__\s*\n?\s*\? <>([^<]*)<\/>/) || [])[1] || '';
+    ok(webBranch.length > 10 && !/\{wsRoot\}/.test(webBranch) && /课程库/.test(webBranch), '⑧ B11：批量复核面板 Web 分支不渲染 wsRoot（服务器绝对路径 + 账号目录）');
+    ok(/\{dbPath && !\(typeof window !== 'undefined' && window\.__YUKE_WEB__\)/.test(br), '⑧ B11：数据库路径行只在桌面版显示');
+    const ps = read('src/renderer/src/v2/PptStage.jsx');
+    ok(/const _clearLn = Number\(viewLessonNumber\) \|\| 0;/.test(ps) && /const _clearOwn = _clearLn \? visiblePages : pages;/.test(ps), '⑧ B12：「清空重做」按左栏选中的节计数（不再写全课页数）');
+    ok(/lessonContext: _clearCtx,/.test(ps) && !/pptOutline: \{ pages: \[\] \},[\s\S]{0,400}lessonContext: pptState\.lessonContext \|\| null,/.test(ps), '⑧ B12：清空时 lessonContext 按选中节现配，不沿用可能陈旧的 pptState.lessonContext');
+    ok(/filter\(\(pg\) => Number\(pg\._lessonNumber\) !== _clearLn\)/.test(ps) && /其他节不受影响/.test(ps) && /清空\{_clearLn \? `第 \$\{_clearLn\} 节的` : ''\} \{_clearOwn\.length\} 页重做/.test(ps), '⑧ B12：清完只从画面去掉这一节；按钮与确认框写明「第 N 节的 M 页」');
+  }
+
   console.log(`\n═══ 结果：${pass}/${pass + fail} 通过 ═══`);
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e && e.stack || e); process.exit(1); });

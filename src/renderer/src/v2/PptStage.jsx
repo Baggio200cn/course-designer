@@ -604,6 +604,15 @@ export default function PptStage({
     : pages;
   // 选了某节却切不出页 = 前端数据没刷新到该节（批量刚跑完常见）
   const viewLessonMissing = !!viewLessonNumber && visiblePages.length === 0;
+  // 2026-09-22「清空重做」的作用范围（台账 B12）：左栏选了节 → 只算 / 只清这一节，lessonContext 按这一节现配（与 setViewLesson 同规则），
+  //   不沿用可能陈旧的 pptState.lessonContext；没选节（全课视图）→ 保持原行为。
+  const _clearLn = Number(viewLessonNumber) || 0;
+  const _clearOwn = _clearLn ? visiblePages : pages;
+  const _clearCtx = (() => {
+    if (!_clearLn) return pptState.lessonContext || null;
+    const d = (pptState.confirmedDesigns || []).find((x) => Number(x.lessonNumber) === _clearLn);
+    return d ? { lessonNumber: _clearLn, topic: d.topic || '', totalHours: Number(d.totalHours) || 0 } : { ...(pptState.lessonContext || {}), lessonNumber: _clearLn };
+  })();
   // 2026-08-08：切换按节视图时同步矫正 lessonContext——保存/确认的"归属节"以它为准，
   //   陈旧的 lessonContext 会让精修保存落错节（反污染过滤依赖它指对节）。
   const setViewLesson = (ln) => setPptState((prev) => {
@@ -1213,13 +1222,17 @@ export default function PptStage({
           >
             ✨ AI 规划页面（重新生成本节文字骨架）
           </button>
-        {/* D5.3：已有 pages 时显示「清空重做」按钮 */}
-        {Array.isArray(pages) && pages.length > 0 ? (
+        {/* D5.3：已有 pages 时显示「清空重做」按钮
+            2026-09-22 录屏实测（台账 B12）：它挂在「重做本节」下，文案和确认框却写全课页数（"清空 77 页"），
+              清哪一节取的是 pptState.lessonContext（可能与左栏选中的节不一致），清完还把所有节的页面从画面上抹掉。
+              服务端本来就按节保存——这里把三处对齐：数的是本节、清的是左栏这一节、画面只去掉这一节。 */}
+        {Array.isArray(_clearOwn) && _clearOwn.length > 0 ? (
           <button
             className="v2-btn"
+            data-testid="ppt-clear-lesson"
             style={{ background: '#FEF3C7', color: '#92400E', border: '1px solid #F59E0B' }}
             onClick={async () => {
-              if (!window.confirm(`确定清空当前 ${pages.length} 页 PPT？\n\n清空后可重新「✨ AI 规划页面」生成新版本。\n（不会影响已确认的教学设计）`)) return;
+              if (!window.confirm(`确定清空${_clearLn ? `第 ${_clearLn} 节的` : '当前'} ${_clearOwn.length} 页 PPT？${_clearLn ? '其他节不受影响。' : ''}\n\n清空后可重新「✨ AI 规划页面」生成新版本。\n（不会影响已确认的教学设计）`)) return;
               try {
                 if (typeof api.savePptStageV2 !== 'function') return;
                 const res = await api.savePptStageV2({
@@ -1228,10 +1241,12 @@ export default function PptStage({
                   // 2026-08-14 修「清空后节次身份丢失」：老师清空第10节重做后，outline 标题
                   //   丢节次段、lessonContext 变 undefined——变成不知道自己是第几节的孤儿，
                   //   是节次错位事故（讲稿配不上课件）的温床。清页面必须保身份。
-                  lessonContext: pptState.lessonContext || null,
+                  lessonContext: _clearCtx,
                 });
                 if (res?.success) {
-                  setPptState(prev => ({ ...prev, pptPages: [], pptOutline: { pages: [] } }));
+                  setPptState(prev => (_clearLn
+                    ? { ...prev, pptPages: (prev.pptPages || []).filter((pg) => Number(pg._lessonNumber) !== _clearLn) }
+                    : { ...prev, pptPages: [], pptOutline: { pages: [] } }));
                   if (setAssistantStatus) setAssistantStatus('🗑 已清空 PPT 页面，可重新点「✨ AI 规划页面」生成');
                 } else {
                   window.alert(`清空失败：${res?.error || '未知'}`);
@@ -1241,7 +1256,7 @@ export default function PptStage({
               }
             }}
             title="清空已生成的所有 PPT 页面（教学设计不受影响），方便重新规划"
-          >🗑 清空 {pages.length} 页重做</button>
+          >🗑 清空{_clearLn ? `第 ${_clearLn} 节的` : ''} {_clearOwn.length} 页重做</button>
         ) : null}
           </div>
         </details>

@@ -375,7 +375,8 @@ async function main() {
     {
       const brp = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/BatchReviewPanel.jsx'), 'utf8');
       ok(brp.indexOf("openCourseFolderV2 === 'function' && !(typeof window") >= 0 && brp.indexOf("pickWorkspaceRootV2 === 'function' && !(typeof window") >= 0, 'Web 端隐藏「打开文件夹/存放位置」死按钮（桌面版保留）');
-      ok(brp.indexOf('云端你的账号目录') >= 0, 'Web 端存放位置提示改云端口径（不再误导改 D 盘）');
+      // 2026-09-22 改：原钉「云端你的账号目录」字面——那句后面跟着服务器绝对路径 + 账号 ID（台账 B11），新文案改为不带路径的「云端课程库」
+      ok(brp.indexOf('归档到云端课程库') >= 0 && brp.indexOf('云端你的账号目录') < 0, 'Web 端存放位置提示改云端口径（不再误导改 D 盘，也不再显示服务器路径）');
     }
 
     // F9（2026-08-25）：撤外部打开死按钮 + 信息图容器占位高度防抖动

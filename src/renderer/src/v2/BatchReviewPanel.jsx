@@ -260,11 +260,11 @@ ${dir}
         <div className="v2-hint" style={{ fontSize: 11, marginTop: 4 }}>
           {/* 2026-08-25 F10：Web 端文件在云端账号目录，"改到 D 盘"是桌面口径，按环境分话术 */}
           {typeof window !== 'undefined' && window.__YUKE_WEB__
-            ? <>☁ 成品已自动归档在云端你的账号目录（{wsRoot}）——用「全部导出」下载到本机；在线浏览与整包下载即将上线</>
+            ? <>☁ 成品已自动归档到云端课程库——右上角「▤ 课程信息 → 课程库」里下载 zip；这里的「全部导出」可重新归档一次（如刚重新配过图）</>   /* 2026-09-22 台账 B11：Web 端不显示服务器绝对路径（含账号目录），老师截图 / 录屏会带出去 */
             : <>📁 文件存放位置：{wsRoot}（可点「存放位置」改到 D 盘等非系统盘）</>}
         </div>
       ) : null}
-      {dbPath ? (
+      {dbPath && !(typeof window !== 'undefined' && window.__YUKE_WEB__) ? (   /* 2026-09-22 B11：数据库路径只对桌面版有意义；Web 端是服务器路径，不显示 */
         <div className="v2-hint" style={{ fontSize: 11, marginTop: 2, color: '#94a3b8' }}>
           🗄 数据库：{dbPath}
         </div>
