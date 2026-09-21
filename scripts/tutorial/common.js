@@ -16,9 +16,12 @@ async function toHome(page) {
   try { const sp = page.locator('.yk-splash').first(); if (await sp.isVisible({ timeout: 1200 })) { await sp.click(); await sleep(1200); } } catch (_) { /* 无开屏 */ }
   try { const back = page.locator('button.yk-back').first(); if (await back.isVisible({ timeout: 1500 })) { await back.click(); await sleep(2500); } } catch (_) { /* 首页 */ }
 }
+/** 抽屉的开 / 关状态会被记住：上一段录制若停在抽屉打开（如 08 集下载镜头页面被带走），下一段一进课它就挡着右边 1/5 画面（09-21 第 10 集首录两段全废） */
+async function closeDrawer(page) { try { const c = id(page, 'v48-drawer-close'); if (await c.isVisible({ timeout: 800 })) { await c.click(); await sleep(900); } } catch (_) { /* 本来就关着 */ } }
 async function enterLesson(page, n, product) {
   await toHome(page);
   await page.locator('.yk-wall > *', { hasText: '·演示' }).first().click(); await sleep(5000);
+  await closeDrawer(page);
   await id(page, 'wb-tab-lesson').click(); await sleep(1500);
   await id(page, `wb-lesson-${n}`).click(); await sleep(2000);
   await id(page, `wb-product-${product}`).click(); await sleep(3500);
@@ -60,4 +63,4 @@ async function dumpHost(page, tag) {
 
 function attachDialogLog(page) { page.on('dialog', async (d) => { console.log('  [弹窗] ' + d.message().replace(/\s+/g, ' ').slice(0, 200)); await d.accept().catch(() => {}); }); }
 
-module.exports = { R, COURSE, MASK, SCRATCH, id, btn, snapper, toHome, enterLesson, hoverHost, bringIntoView, jobRows, waitIdle, openBatch, openBatchQuiet, dumpHost, attachDialogLog };
+module.exports = { closeDrawer, R, COURSE, MASK, SCRATCH, id, btn, snapper, toHome, enterLesson, hoverHost, bringIntoView, jobRows, waitIdle, openBatch, openBatchQuiet, dumpHost, attachDialogLog };
