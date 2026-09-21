@@ -63,6 +63,8 @@ function overlayScript(mask) {
             let out = ''; let i = 0;
             while (i < v.length) { const a = v.indexOf('/opt/yuke/', i); if (a < 0) { out += v.slice(i); break; } let b = a; while (b < v.length && ' ）)，。；'.indexOf(v[b]) < 0) b += 1; out += v.slice(i, a) + '云端课程库'; i = b; }
             out = out.split('YK-BAGGIO').join('演示账号'); if (out !== v) t.nodeValue = out; }); }
+        // 录制者自己操作失误留下的失败单（如 09 集备课漏填必填项导致的那张），不属于教程内容：按文字隐藏那一行
+        if (MASK.hideJobText) document.querySelectorAll('[data-testid="wb-job"], [data-testid="wb-issue"]').forEach((r) => { if (r.textContent.indexOf(MASK.hideJobText) >= 0 && r.style.display !== 'none') r.style.display = 'none'; });
         if (MASK.accountName) document.querySelectorAll('[data-testid="yk-account-chip"]').forEach((b) => { const t = '👤 ' + MASK.accountName + ' · 退出'; if (b.textContent !== t) { b.textContent = t; b.title = ''; } });
         if (MASK.hideText) { const re = new RegExp(MASK.hideText); document.querySelectorAll('.v2-chip, .wb-clive, span, small').forEach((n) => { if (n.children.length === 0 && re.test(n.textContent)) n.textContent = n.textContent.replace(re, ''); }); }
         if (MASK.onlyCourses && MASK.onlyCourses.length) document.querySelectorAll('.yk-wall > *').forEach((card) => { const txt = card.textContent || ''; const keep = MASK.onlyCourses.some((k) => txt.includes(k)) || /新建|＋/.test(txt.slice(0, 12)); card.style.display = keep ? '' : 'none'; });

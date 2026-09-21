@@ -20,7 +20,7 @@ async function toHome(page) {
 async function closeDrawer(page) { try { const c = id(page, 'v48-drawer-close'); if (await c.isVisible({ timeout: 800 })) { await c.click(); await sleep(900); } } catch (_) { /* 本来就关着 */ } }
 async function enterLesson(page, n, product) {
   await toHome(page);
-  await page.locator('.yk-wall > *', { hasText: '·演示' }).first().click(); await sleep(5000);
+  await page.locator('.yk-wall > *', { hasText: COURSE }).first().click(); await sleep(5000);   // 09-22 起有两门「·演示」课（第 09 集新建了一门小课），必须用全名
   await closeDrawer(page);
   await id(page, 'wb-tab-lesson').click(); await sleep(1500);
   await id(page, `wb-lesson-${n}`).click(); await sleep(2000);
