@@ -15,7 +15,7 @@ build_cuts.py — 按《口播定稿》把原始录屏剪成可直接上时间�
   · 标题卡：深蓝底大字 3 秒（第 10 集每则问题一张）
 用法：python build_cuts.py <口播定稿.md> <录屏根目录> [只做某集号 如 06]
 """
-import os, re, sys, io, subprocess, glob, shutil
+import os, re, sys, io, subprocess, glob, shutil, json
 
 FONT = 'C\\:/Windows/Fonts/msyh.ttc'
 FONT_B = 'C\\:/Windows/Fonts/msyhbd.ttc'
@@ -117,13 +117,13 @@ def parse_notes(notes, shot_in):
     return caps, fast, cut, hl, card, cardsec
 
 
-def build_shot(ep, shot, root, out_file, idx, tmp):
+def build_shot(ep, shot, root, out_file, idx, tmp, target=None):
     segs = parse_src(shot['src'], ep['num'])
     caps, fast, cut, hl, card, cardsec = parse_notes(shot['notes'], 0)
-    need = cjk_len(shot['text']) / RATE + PAD
+    need = target if target else (cjk_len(shot['text']) / RATE + PAD)   # target：按老师真声对齐得到的目标片长（align_voice.py）
     if segs is None:   # 标题卡
         title = card[0] if card else (re.findall(r'「([^」]+)」', shot['scene']) or [shot['scene']])[0]
-        dur = max(cardsec, need) if cjk_len(shot['text']) else cardsec
+        dur = target if target else (max(cardsec, need) if cjk_len(shot['text']) else cardsec)
         # 多行卡：<br> 换行；行数多则字号缩小。这版 ffmpeg 的 drawtext 会把换行符当字画成方块（09-22 实验：三种字体都一样），
         #   所以一行一个 drawtext，行距自己算；空行只占位不画。
         text_lines = strip_emoji(title).split('<br>'); nlines = len(text_lines)
@@ -149,16 +149,29 @@ def build_shot(ep, shot, root, out_file, idx, tmp):
             sp = next((k for fa, fb, k in fast if fa <= s and e <= fb), 1)
             parts.append((ii, s, e, sp))
     out_dur = sum((e - s) / sp for _, s, e, sp in parts)
+    fit = 1.0
+    if target and out_dur > target + 0.15:
+        ratio = out_dur / target
+        if ratio <= 2.5: fit = ratio                                   # 整段匀速加快到正好装下
+        else:                                                          # 太长：先加快 2.5 倍，剩下的从尾部裁掉
+            fit = 2.5; budget = target * fit; acc = 0.0; kept = []
+            for (ii, s0, e0, sp) in parts:
+                d = (e0 - s0) / sp
+                if acc + d <= budget: kept.append((ii, s0, e0, sp)); acc += d
+                else: kept.append((ii, s0, s0 + (budget - acc) * sp, sp)); break
+            parts = kept
+        parts = [(ii, s0, e0, sp * fit) for (ii, s0, e0, sp) in parts]
+        out_dur = sum((e - s) / sp for _, s, e, sp in parts)
     hold = max(0.0, need - out_dur)
     # 输出时间线上的快进区间（角标用）
     fast_spans = []; t = 0.0
     for _, s, e, sp in parts:
         d = (e - s) / sp
-        if sp > 1: fast_spans.append((t, t + d, sp))
+        if sp > 1.5: fast_spans.append((t, t + d, sp))   # 轻微加速不打角标
         t += d
     fc = []
     for i, (ii, s, e, sp) in enumerate(parts):
-        fc.append('[%d:v]trim=%.3f:%.3f,setpts=(PTS-STARTPTS)/%d[p%d]' % (ii, s, e, sp, i))
+        fc.append('[%d:v]trim=%.3f:%.3f,setpts=(PTS-STARTPTS)/%.4f[p%d]' % (ii, s, e, sp, i))
     fc.append(''.join('[p%d]' % i for i in range(len(parts))) + 'concat=n=%d:v=1:a=0[c0]' % len(parts))
     cur = 'c0'; n = 0
     if hold > 0.05:
@@ -166,7 +179,7 @@ def build_shot(ep, shot, root, out_file, idx, tmp):
     total = out_dur + hold
     ov = []
     for a, b, sp in fast_spans:
-        ov.append("drawtext=fontfile='%s':text='%s':fontcolor=white:fontsize=34:box=1:boxcolor=0xE4622A@0.9:boxborderw=10:x=w-text_w-40:y=130:enable='between(t,%.2f,%.2f)'" % (FONT_B, esc('>> %d倍速' % sp), a, b))
+        ov.append("drawtext=fontfile='%s':text='%s':fontcolor=white:fontsize=34:box=1:boxcolor=0xE4622A@0.9:boxborderw=10:x=w-text_w-40:y=130:enable='between(t,%.2f,%.2f)'" % (FONT_B, esc('>> %d倍速' % round(sp)), a, b))
     baked = []
     if hl and REGIONS[hl][2] > 0:
         x0, y0, x1, y1 = REGIONS[hl]
@@ -177,7 +190,8 @@ def build_shot(ep, shot, root, out_file, idx, tmp):
         y = H - 96 - j * 70
         ov.append("drawtext=fontfile='%s':textfile='%s':fontcolor=white:fontsize=40:box=1:boxcolor=black@0.62:boxborderw=14:x=(w-text_w)/2:y=%d" % (FONT_B, esc(tf.replace('\\', '/')), y))
         baked.append('字幕条「%s」' % strip_emoji(cap))
-    if fast_spans: baked.append('快进 ' + '、'.join('%d倍' % sp for _, _, sp in fast_spans))
+    if fast_spans: baked.append('快进 ' + '、'.join('%.1f倍' % sp for _, _, sp in fast_spans))
+    if fit > 1.0: baked.append('整段加快 %.2f 倍以装进语音时长' % fit)
     if hold > 0.05: baked.append('结尾定格 %.1f 秒' % hold)
     if ov: fc.append('[%s]%s[vo]' % (cur, ','.join(ov))); cur = 'vo'
     args = ['ffmpeg', '-y', '-loglevel', 'error']
@@ -193,8 +207,9 @@ def fmt(t):
 
 def main():
     md, root = sys.argv[1], sys.argv[2]; only = sys.argv[3] if len(sys.argv) > 3 else None
+    targets = json.load(io.open(sys.argv[4], encoding='utf-8')) if len(sys.argv) > 4 else {}   # align_voice.py 产出：镜头号 → 目标秒数
     tmp = os.path.join(root, '_剪辑临时'); os.makedirs(tmp, exist_ok=True)
-    out_root = os.path.join(root, '成片素材'); os.makedirs(out_root, exist_ok=True)
+    out_root = os.environ.get('YUKE_CUTS_OUT') or os.path.join(root, '成片素材'); os.makedirs(out_root, exist_ok=True)   # 环境变量可改输出目录（如对齐版另存）
     for ep in parse_md(md):
         if only and ep['num'] != only: continue
         name = re.sub(r'[\\/*?:\[\]（）]', '', ep['title'].split('（')[0].replace('第 ', '').replace(' 集 · ', '-'))
@@ -207,7 +222,7 @@ def main():
             safe = re.sub(r'[^\w一-鿿]', '', shot['no'])[:6]
             out = os.path.join(d, '%02d-镜头%s.mp4' % (i, safe))
             # 标注里写了「标题卡」但片段不是标题卡（第 10 集各则）：先出一张 3 秒问题卡，文字＝标注给的，否则取口播里的第一个问句
-            if '标题卡' in shot['notes'] and not shot['src'].startswith('标题卡'):
+            if '标题卡' in shot['notes'] and not shot['src'].startswith('标题卡') and not targets:
                 q = (re.findall(r'标题卡「([^」]+)」', shot['notes']) or re.findall(r'^([^？?]{2,40}[？?])', shot['text'].lstrip()) or [shot['scene'][:30]])[0]
                 card_out = os.path.join(d, '%02da-标题卡%s.mp4' % (i, safe))
                 try:
@@ -218,7 +233,7 @@ def main():
                 except Exception as e:
                     print('  ✗ %s 标题卡 %s：%s' % (ep['num'], shot['no'], str(e)[-200:]))
             try:
-                r = build_shot(ep, shot, root, out, i, tmp)
+                r = build_shot(ep, shot, root, out, i, tmp, targets.get(shot['no']))
             except Exception as e:
                 print('  ✗ %s 镜头 %s：%s' % (ep['num'], shot['no'], str(e)[-300:])); continue
             files.append(out)
