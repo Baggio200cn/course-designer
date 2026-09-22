@@ -84,11 +84,11 @@ def clip_path(root, num, clip):
 def parse_src(src, cur):
     """→ [(file_num, clip, in, out)] 或 None（标题卡）"""
     if src.startswith('标题卡'): return None
-    num = cur; m = re.match(r'借用 (\d\d) 集 (.*)', src)
-    if m: num, src = m.group(1), m.group(2)
-    segs = []; clip = None
+    segs = []; clip = None; num = cur
     for part in src.split('+'):
         part = part.strip()
+        m = re.match(r'借用 (\d\d) 集 (.*)', part)   # 每一段都可以各自「借用 NN 集」（第 00 集跨集拼）
+        if m: num, part = m.group(1), m.group(2).strip()
         m2 = re.match(r'(clip-\d\d[a-z]?)?\s*·?\s*(\d+(?:\.\d+)?)[–-](\d+(?:\.\d+)?)s', part)   # clip-00a / clip-00b 带字母
         if not m2: continue
         if m2.group(1): clip = m2.group(1)
@@ -123,9 +123,18 @@ def build_shot(ep, shot, root, out_file, idx, tmp):
     need = cjk_len(shot['text']) / RATE + PAD
     if segs is None:   # 标题卡
         title = card[0] if card else (re.findall(r'「([^」]+)」', shot['scene']) or [shot['scene']])[0]
-        dur = max(cardsec, need)
-        tf = os.path.join(tmp, 'card%02d.txt' % idx); io.open(tf, 'w', encoding='utf-8').write(strip_emoji(title))
-        vf = "drawtext=fontfile='%s':textfile='%s':fontcolor=white:fontsize=64:x=(w-text_w)/2:y=(h-text_h)/2" % (FONT_B, esc(tf.replace('\\', '/')))
+        dur = max(cardsec, need) if cjk_len(shot['text']) else cardsec
+        # 多行卡：<br> 换行；行数多则字号缩小。这版 ffmpeg 的 drawtext 会把换行符当字画成方块（09-22 实验：三种字体都一样），
+        #   所以一行一个 drawtext，行距自己算；空行只占位不画。
+        text_lines = strip_emoji(title).split('<br>'); nlines = len(text_lines)
+        fs = 64 if nlines <= 2 else (52 if nlines <= 5 else 40); lh = int(fs * 1.55)
+        y0 = (H - nlines * lh) // 2
+        dts = []
+        for k, ln in enumerate(text_lines):
+            if not ln.strip(): continue
+            tf = os.path.join(tmp, 'card%02d_%d.txt' % (idx, k)); io.open(tf, 'w', encoding='utf-8', newline='').write(ln.strip())
+            dts.append("drawtext=fontfile='%s':textfile='%s':fontcolor=white:fontsize=%d:x=(w-text_w)/2:y=%d" % (FONT_B, esc(tf.replace('\\', '/')), fs, y0 + k * lh))
+        vf = ','.join(dts) if dts else 'null'
         sh(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=0x1F2A44:s=%dx%d:r=25:d=%.2f' % (W, H, dur), '-vf', vf, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', out_file])
         return {'dur': dur, 'baked': ['标题卡「%s」%.0f 秒' % (strip_emoji(title), dur)]}
     # 源片段 → 子段（含快进 / 剪掉）
@@ -164,7 +173,7 @@ def build_shot(ep, shot, root, out_file, idx, tmp):
         ov.append("drawbox=x=%d:y=%d:w=%d:h=%d:color=0xE4622A@0.95:t=5:enable='between(t,0.3,%.2f)'" % (x0 - 6, y0 - 6, x1 - x0 + 12, y1 - y0 + 12, min(total, HL_SECONDS + 0.3)))
         baked.append('圈注' + hl)
     for j, cap in enumerate(caps):
-        tf = os.path.join(tmp, 'cap%02d_%d.txt' % (idx, j)); io.open(tf, 'w', encoding='utf-8').write(strip_emoji(cap))
+        tf = os.path.join(tmp, 'cap%02d_%d.txt' % (idx, j)); io.open(tf, 'w', encoding='utf-8', newline='').write(strip_emoji(cap))
         y = H - 96 - j * 70
         ov.append("drawtext=fontfile='%s':textfile='%s':fontcolor=white:fontsize=40:box=1:boxcolor=black@0.62:boxborderw=14:x=(w-text_w)/2:y=%d" % (FONT_B, esc(tf.replace('\\', '/')), y))
         baked.append('字幕条「%s」' % strip_emoji(cap))
