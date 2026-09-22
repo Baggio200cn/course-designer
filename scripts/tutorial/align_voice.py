@@ -21,9 +21,9 @@ def norm(t):
 
 
 def main():
-    md, tj, audio, out = sys.argv[1:5]
+    md, tj, audio, out = sys.argv[1:5]; epnum = sys.argv[5] if len(sys.argv) > 5 else None
     os.makedirs(out, exist_ok=True)
-    ep = parse_md(md)[0]
+    eps = parse_md(md); ep = next((e for e in eps if e['num'] == epnum), eps[0]) if epnum else eps[0]   # 第 5 个参数：集号（定稿里有多集时）
     tr = json.load(io.open(tj, encoding='utf-8'))
     # 识别结果：字 → 时间
     chars, times = [], []
@@ -55,7 +55,7 @@ def main():
             if len(missed) >= 3: missing[i] = missed
         pos += n
     # 新时间线：片头固定 → 逐段按语音 + 压缩停顿
-    report = ['# 第 00 集 · 配音对齐报告', '', '| 镜头 | 语音起止（原） | 原画面 | 新画面 | 说明 |', '|---|---|---|---|---|']
+    report = ['# %s · 配音对齐报告' % ep['title'].split('（')[0], '', '| 镜头 | 语音起止（原） | 原画面 | 新画面 | 说明 |', '|---|---|---|---|---|']
     keep = []      # 原音轨要保留的区间
     targets = {}   # 镜头号 → 新时长
     T = 0.0        # 新时间线游标
@@ -98,7 +98,7 @@ def main():
     wav = os.path.join(out, 'voice_tight.wav')
     r = subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', audio, '-filter_complex', ';'.join(fc), '-map', '[out]', '-t', '%.2f' % (T + 0.1), '-ar', '48000', '-ac', '2', wav], capture_output=True, text=True)
     if r.returncode: raise SystemExit(r.stderr[-800:])
-    report += ['', '新时间线总长 **%.1f 秒**（原画面轨 297.8 秒，原配音含停顿 235.3 秒）。' % T, '识别文本里的"错字"（一夜一夜 / 声称 / 指挥 / 一句 / 代步 / 十几）都是语音识别的误听，不是你读错，对齐不受影响。']
+    report += ['', '新时间线总长 **%.1f 秒**（原配音 %.1f 秒，含停顿）。' % (T, tr[-1]['end'] if tr else 0), '识别文本里的错字多为语音识别误听，不影响定位；「疑似漏读」处请自己听一下。']
     io.open(os.path.join(out, '对齐报告.md'), 'w', encoding='utf-8', newline='\n').write('\n'.join(report) + '\n')
     print('\n'.join(report))
 
