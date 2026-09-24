@@ -35,6 +35,7 @@ REGIONS = {
     '「保存」': (1774, 512, 1852, 548), '「进入」': (0, 0, 0, 0),
 }
 HL_SECONDS = 3.5
+CARD_IN_TARGET = 3.0   # 真声对齐版：每则问题标题卡固定 3 秒，从该则目标时长里扣
 
 
 def sh(args):
@@ -79,6 +80,15 @@ def clip_path(root, num, clip):
     f = glob.glob(os.path.join(d, clip + '-*.mp4')) + glob.glob(os.path.join(d, clip + '.mp4'))
     if not f: raise FileNotFoundError('%s/%s' % (d, clip))
     return f[0]
+
+
+_DUR = {}
+def clip_dur(f):
+    """源片段实际时长（缓存）。脚本里写的区间可能超过片长（09-24 第 10 集：clip-03 要到 420s，实际 391s），必须按真长截。"""
+    if f not in _DUR:
+        r = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f], capture_output=True, text=True)
+        _DUR[f] = float(r.stdout.strip() or 0)
+    return _DUR[f]
 
 
 def parse_src(src, cur):
@@ -141,6 +151,8 @@ def build_shot(ep, shot, root, out_file, idx, tmp, target=None):
     files = []; parts = []   # parts: (input_idx, a, b, speed)
     for (num, clip, a, b) in segs:
         f = clip_path(root, num, clip)
+        b = min(b, clip_dur(f))
+        if b - a < 0.2: continue   # 区间整个在片尾之外
         if f not in files: files.append(f)
         ii = files.index(f)
         marks = sorted({a, b} | {x for r in fast for x in r[:2] if a <= x <= b} | {x for r in cut for x in r if a <= x <= b})
@@ -222,18 +234,21 @@ def main():
             safe = re.sub(r'[^\w一-鿿]', '', shot['no'])[:6]
             out = os.path.join(d, '%02d-镜头%s.mp4' % (i, safe))
             # 标注里写了「标题卡」但片段不是标题卡（第 10 集各则）：先出一张 3 秒问题卡，文字＝标注给的，否则取口播里的第一个问句
-            if '标题卡' in shot['notes'] and not shot['src'].startswith('标题卡') and not targets:
+            tgt = targets.get(shot['no'])
+            if '标题卡' in shot['notes'] and not shot['src'].startswith('标题卡'):
                 q = (re.findall(r'标题卡「([^」]+)」', shot['notes']) or re.findall(r'^([^？?]{2,40}[？?])', shot['text'].lstrip()) or [shot['scene'][:30]])[0]
                 card_out = os.path.join(d, '%02da-标题卡%s.mp4' % (i, safe))
                 try:
-                    rc = build_shot(ep, {'no': shot['no'] + 'a', 'src': '标题卡', 'scene': '「' + q + '」', 'text': '', 'notes': '标题卡「' + q + '」'}, root, card_out, i * 10, tmp)
+                    card_dur = CARD_IN_TARGET if tgt else None          # 对齐版：卡占前 3 秒（正好是老师念问句的时间），从该则目标里扣
+                    rc = build_shot(ep, {'no': shot['no'] + 'a', 'src': '标题卡', 'scene': '「' + q + '」', 'text': '', 'notes': '标题卡「' + q + '」'}, root, card_out, i * 10, tmp, card_dur)
+                    if tgt: tgt = max(tgt - rc['dur'], 2.0)
                     files.append(card_out)
                     lines.append('| %sa | %s – %s | %.1fs | %s | （标题卡，不念） | %s |' % (shot['no'], fmt(t), fmt(t + rc['dur']), rc['dur'], os.path.basename(card_out), '；'.join(rc['baked'])))
                     t += rc['dur']
                 except Exception as e:
                     print('  ✗ %s 标题卡 %s：%s' % (ep['num'], shot['no'], str(e)[-200:]))
             try:
-                r = build_shot(ep, shot, root, out, i, tmp, targets.get(shot['no']))
+                r = build_shot(ep, shot, root, out, i, tmp, tgt)
             except Exception as e:
                 print('  ✗ %s 镜头 %s：%s' % (ep['num'], shot['no'], str(e)[-300:])); continue
             files.append(out)
