@@ -144,7 +144,7 @@ export default function StageHeader({
       {autoPathCount > 0 ? (
         <div className="v48-banner auto" role="status" data-testid="v48-autopath-banner">
           <span>🤖 这一环节的 {autoPathCount} 份产物由 AI 自动铺路生成，还没经你复核。</span>
-          <span className="v48-banner-sub">到批量复核看一眼；点确认就算复核过。实施报告要求全部复核过。</span>
+          <span className="v48-banner-sub">看一眼没问题，点右下角「我看过了」（已自动确认的）或「确认」（复核有提醒的）。实施报告要求全部看过。</span>
         </div>
       ) : null}
       {/* 阻塞卡：原「阻塞行动卡」，去掉已下线的 Agent 一键生成按钮 */}

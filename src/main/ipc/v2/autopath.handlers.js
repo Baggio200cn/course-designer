@@ -114,6 +114,9 @@ async function buildPlan(db, notebookId, target) {
   const rows = await scheduleRows(db, notebookId);
   const scheduleDone = rows.length > 0;
   const lessons = rows.map((r) => Number(r.session));
+  // 2026-09-26 台账 B13③：进度表未定时不再写「若干」——用基本信息 总学时 ÷ 每次课学时 先估节数（与 schedule.service / BasicInfoPanel 同一公式）
+  const estLessons = (!scheduleDone && Number(notebook.totalHours) > 0 && Number(notebook.hoursPerSession) > 0)
+    ? Math.floor(Number(notebook.totalHours) / Number(notebook.hoursPerSession)) : 0;
   let calls = 0; let minutes = 0;
   const steps = [];
   for (const stage of path) {
@@ -125,22 +128,26 @@ async function buildPlan(db, notebookId, target) {
     const confirmedSet = scheduleDone ? await confirmedByLesson(db, notebookId, stage) : null;
     const have = scheduleDone ? lessons.filter((ln) => confirmedSet.has(ln)).length : 0;
     const need = scheduleDone ? lessons.length : null;
-    const missing = need === null ? null : Math.max(0, need - have);
+    const missing = need === null ? (estLessons || null) : Math.max(0, need - have);
     const est = EST[stage] || { calls: 1, minutes: 1 };
-    if (missing === null) { /* 进度表未定，节数未知：按未知记 */ } else { calls += est.calls * missing; minutes += est.minutes * missing; }
+    if (missing === null) { /* 进度表未定且基本信息也估不出节数：按未知记 */ } else { calls += est.calls * missing; minutes += est.minutes * missing; }
     steps.push({ stage, title: STAGE_TITLE[stage] || stage, status: need !== null && have >= need ? 'done' : (have > 0 ? 'partial' : 'todo'), have, need });
   }
   const blockers = [];
+  // 2026-09-26 台账 B13①：字段现在在「备课资料 → 课程基本信息」；每学时分钟数原来不在预检里，点开始后进度表立刻失败「缺少 1 学时分钟数」
+  const WHERE = '——到「备课资料 → 课程基本信息」填一下';
   if (!scheduleDone && path.includes('schedule')) {
-    if (!(Number(notebook.hoursPerSession) > 0)) blockers.push('缺「每次课学时」——右上角「课程信息 → 编辑上下文」填一下（例如 2）');
-    if (!(Number(notebook.totalHours) > 0)) blockers.push('缺「总学时」——右上角「课程信息 → 编辑上下文」填一下');
+    if (!(Number(notebook.hoursPerSession) > 0)) blockers.push('缺「每次课学时」' + WHERE + '（例如 2）');
+    if (!(Number(notebook.totalHours) > 0)) blockers.push('缺「总学时」' + WHERE);
   }
+  if (!(Number(notebook.minutesPerHour) > 0)) blockers.push('缺「每学时分钟数」' + WHERE + '（按学校标准 40 / 45 / 50；进度表、教学设计、讲稿都要它）');
   const ja = jobsApi();
   const liveJob = ja ? await ja.latest({ notebookId, channel: RUN_CHANNEL, live: true }) : null;
   const running = JOBS.get(notebookId);
   return {
     target, targetTitle: STAGE_TITLE[target] || target, path: steps, lessons: scheduleDone ? lessons.length : null,
-    blockers, estimate: { calls, minutes: Math.round(minutes), unknownLessons: !scheduleDone },
+    lessonsEstimated: scheduleDone ? null : (estLessons || null),
+    blockers, estimate: { calls, minutes: Math.round(minutes), unknownLessons: !scheduleDone && !estLessons },
     running: liveJob ? { id: 'ap-' + liveJob.id, target: liveJob.payload && liveJob.payload.target } : (running && running.status === 'running' ? { id: running.id, target: running.target } : null),
   };
 }
@@ -161,11 +168,11 @@ async function runJob(job, deps) {
     try { emitBackendEvent && emitBackendEvent({ notebookId, scope: 'autopath', type: 'autopath.progress', stage, payload: { msg, jobId: job.id, ...extra } }); } catch (_) { /* best-effort */ }
   };
   const step = (o) => { job.steps.push({ at: new Date().toISOString(), ...o }); if (job.__onChange) job.__onChange(); };
-  const tag = async (artifactId) => {
+  const tag = async (artifactId, extra = {}) => {
     try {
       const a = await db.getArtifactById(Number(artifactId));
       if (!a) return;
-      await db.updateArtifact(Number(artifactId), { metadata: { ...(a.metadata || {}), autoPath: { target, jobId: job.id, at: new Date().toISOString(), reviewed: false } } });
+      await db.updateArtifact(Number(artifactId), { metadata: { ...(a.metadata || {}), autoPath: { target, jobId: job.id, at: new Date().toISOString(), reviewed: false, ...extra } } });
     } catch (e) { job.notes.push(`产物 #${artifactId} 打自动铺路标记失败：${e.message}`); }
   };
   const cancelled = () => { if (job.cancel || (job.__isCancelled && job.__isCancelled())) { job.status = 'cancelled'; say('', '已取消'); return true; } return false; };
@@ -222,7 +229,8 @@ async function runJob(job, deps) {
           for (const m of made) {
             if (cancelled()) return;
             const it = items.find((x) => Number(x.artifactId) === m.artifactId) || items.find((x) => Number(x.lessonNumber) === m.ln);
-            if (it && it.status !== 'ok') { step({ stage, lessonNumber: m.ln, ok: false, error: `复核未过（${it.status}），留给老师` }); job.notes.push(`第 ${m.ln} 节教学设计复核未过，没有自动确认——请到教学设计环节看一眼`); continue; }
+            // 2026-09-26 台账 B13②：复核未过的节原来只写进 notes（弹窗关了就没人知道），问题页签只列出自动确认的那些节——现在也打标（pendingConfirm），问题页签按节列出
+            if (it && it.status !== 'ok') { step({ stage, lessonNumber: m.ln, ok: false, error: `复核未过（${it.status}），留给老师` }); job.notes.push(`第 ${m.ln} 节教学设计复核未过，没有自动确认——请到教学设计环节看一眼`); await tag(m.artifactId, { pendingConfirm: true, reason: `复核 ${it.status}` }); continue; }
             const c = await invokeHandler('v2:confirmDesign', { notebookId, artifactId: m.artifactId });
             if (!c || !c.success) { step({ stage, lessonNumber: m.ln, ok: false, error: `确认失败：${(c && c.error) || '未知'}` }); continue; }
             await tag(m.artifactId);
@@ -358,6 +366,27 @@ function register(ipcMain, getDeps) {
       // 不 await：任务在进程内异步跑，前端轮询 v2:autoPathStatus
       runJob(job, deps).catch((e) => { job.status = 'failed'; job.error = e.message; });
       return { success: true, data: { jobId: job.id, plan } };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  // 2026-09-26 台账 B13②：铺路产物已自动确认（confirmed=true）→ 底部「确认」是灰的，老师没有任何入口把「还没复核」消掉。
+  //   这里只把 metadata.autoPath.reviewed 置 true：不翻 confirmed、不走 confirmX（那会 markDownstreamDirty 把下游全标脏）。
+  ipcMain.handle('v2:autoPathMarkReviewed', async (event, payload = {}) => {
+    const deps = getDeps();
+    try {
+      if (!deps.db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      const stage = payload.stage ? String(payload.stage) : null;
+      const lessonNumber = Number(payload.lessonNumber) || 0;
+      const ids = new Set((Array.isArray(payload.artifactIds) ? payload.artifactIds : []).map(Number).filter((n) => n > 0));
+      const arts = (await deps.db.listArtifacts({ notebookId })).filter((a) => isLive(a) && a.metadata && a.metadata.autoPath && a.metadata.autoPath.reviewed !== true)
+        .filter((a) => (ids.size ? ids.has(Number(a.id)) : true))
+        .filter((a) => (stage ? a.stage === stage : true))
+        .filter((a) => (lessonNumber ? lessonNumberOf(a) === lessonNumber : true));
+      const at = new Date().toISOString();
+      for (const a of arts) await deps.db.updateArtifact(Number(a.id), { metadata: { ...(a.metadata || {}), autoPath: { ...(a.metadata.autoPath || {}), reviewed: true, reviewedAt: at, reviewedBy: 'teacher' } } });
+      return { success: true, data: { count: arts.length, artifactIds: arts.map((a) => Number(a.id)) } };
     } catch (e) { return { success: false, error: e.message }; }
   });
 

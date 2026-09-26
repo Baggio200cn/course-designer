@@ -42,6 +42,8 @@ const DEFAULT_LESSON = {
   drafts: { a: '', b: '', c: '' },
   selectedDraft: 'a',
   audit: null,
+  qualityMeta: null,        // 2026-09-26 台账 B9：审核元数据要随表单走，否则自动保存会把库里的抹掉
+  referenceFilterAudit: null,
 };
 
 const DRAFT_META = {
@@ -329,6 +331,10 @@ export default function LectureStage({
           drafts: l.content?.drafts || { a: '', b: '', c: '' },
           selectedDraft: l.content?.selectedDraft || 'a',
           audit: l.content?.audit || null,
+          // 2026-09-26 台账 B9：原来这里没带 qualityMeta / referenceFilterAudit，
+          //   点确认前的 autoSaveDraft 把 content 整体写回 → 库里的审核元数据被抹成 undefined → lessonConfirm 读到 null → 弹「本稿未经 AI 审核」
+          qualityMeta: l.content?.qualityMeta || null,
+          referenceFilterAudit: l.content?.referenceFilterAudit || null,
           confirmed: l.confirmed,
         });
         setFormStamp((s) => s + 1);

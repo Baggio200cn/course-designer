@@ -50,7 +50,7 @@ function register(ipcMain, getDeps) {
         const { STAGE_TITLE } = require('../../v2/contracts');
         const un = await hasUnreviewedAutoPath(db, notebookId);
         if (un.length) {
-          return { success: false, error: `以下环节的产物是 AI 自动铺路生成、还没经你复核：${un.map((s) => STAGE_TITLE[s] || s).join('、')}。到对应环节的批量复核看一眼并点「全部确认」，再回来生成报告。` };
+          return { success: false, error: `以下环节的产物是 AI 自动铺路生成、还没经你复核：${un.map((s) => STAGE_TITLE[s] || s).join('、')}。到对应环节看一眼：已自动确认的点右下角「我看过了」，复核有提醒的点「确认」，再回来生成报告。` };
         }
       } catch (e) { console.warn('[v2:generateReport] 自动铺路复核检查失败（放行）：' + e.message); }
 

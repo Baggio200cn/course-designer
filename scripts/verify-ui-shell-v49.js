@@ -101,6 +101,7 @@ async function main() {
     ok((await pillDisp()) === 'none', '按节工作台里批 2 的任务浮标藏起（任务台已接管，不再报两个时间）');
     ok(await page.locator('[data-testid="wb-course-material"][aria-current="true"]').count() === 1, '课程标签左栏当前项 = 备课资料');
     ok(await page.locator('[data-testid="wb-course-pptRefs"][data-locked="true"]').count() === 1, '课程栏新增「课件参考」（整门课共用）；课件未解锁时锁定');
+    ok(await page.locator('[data-testid="wb-course-pptRefs"] .wb-dot[data-state="done"]').count() === 0, '2026-09-26 B7：新课课件参考不是绿点（锁着时绝不显示已确认）');
     const pptSrc = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/PptStage.jsx'), 'utf8');
     ok(/async function shrinkImageForRef\(file\)/.test(pptSrc) && /REF_IMAGE_MAX_EDGE = 1600/.test(pptSrc) && /const shr = await shrinkImageForRef\(file\);/.test(pptSrc) && (pptSrc.match(/shrinkImageForRef\(file\)/g) || []).length >= 2, '参考图浏览器端先缩到 1600px 再传（课程级 + 页级两处上传都走）');
     ok(/refsMode === 'only' \? '点右下角「去课次 → 课件生成」，' : '去下方「多节批量」开跑，'/.test(pptSrc), '完成提示按显示模式指路（课程级视图指右下角按钮）');

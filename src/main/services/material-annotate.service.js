@@ -102,7 +102,7 @@ function similarity(a, b) {
 
 /** 复合句原子化（老师拍板 1）：按 顿号/与/和/及/斜杠 拆，拆出来的每段 ≥4 字才算 */
 // 注意："能力图谱"的"能"不是动词前缀（干跑抓到"力图谱"）→ 能(?!力)；"会展"同理 → 会(?!展|议)
-const LEAD_VERBS = /^(掌握|理解|了解|熟悉|学会|认识|明确|能够|能(?!力)|会(?!展|议)|运用|应用|建立|培养|形成|具备|树立|熟记|识别|分析|完成|独立|准确|正确)+/;
+const LEAD_VERBS = /^(掌握|理解|了解|熟悉|学会|认识|明确|确立|能够|能(?!力)|会(?!展|议)|运用|应用|建立|培养|形成|具备|树立|熟记|识别|分析|完成|独立|准确|正确)+/;   // 2026-09-26 C2：+确立
 /** 去掉目标句的动词前缀："掌握服装历史文化的核心传播载体类型" → "服装历史文化的核心传播载体类型" */
 function stripLeadVerb(s) {
   let t = String(s || '').replace(/〔[^〕]*〕/g, '').trim();
@@ -135,8 +135,9 @@ const TERM_STOP = /^(学习目标|教学目标|教学重点|教学难点|课程�
 function mineSegmentTerms(segments = []) {
   const out = [];
   const push = (text, weight) => {
-    const t = String(text || '').replace(/^[\s·、。：:，,*#-]+|[\s·、。：:，,*#-]+$/g, '');
-    if (t.length < 4 || t.length > 16) return;                 // 与聚类的 key≥4 过滤保持一致
+    // 2026-09-26 台账 C2：带英文对照 / 定义句的术语先去动词前缀（"确立戏剧节拍" → "戏剧节拍"）；有强证据（weight≥2）时 2–3 字也收（效价 / 立场 / 视位）
+    const t = (weight >= 2 ? stripLeadVerb(text) : String(text || '')).replace(/^[\s·、。：:，,*#-]+|[\s·、。：:，,*#-]+$/g, '');
+    if (t.length < (weight >= 2 ? 2 : 4) || t.length > 16) return;   // 与聚类的 key≥4 过滤保持一致（强证据例外）
     if (TERM_STOP.test(t) || isSkillSentence(t)) return;
     if (/^[\d一二三四五六七八九十第（(]/.test(t)) return;      // 序号开头=结构行不是术语
     if (!/[\u4e00-\u9fa5]/.test(t) && !/^[A-Za-z][A-Za-z\s-]{2,15}$/.test(t)) return;
@@ -156,6 +157,10 @@ function mineSegmentTerms(segments = []) {
     // ⑤ markdown 标题（去编号后的名词短语）
     const hm = txt.match(/^#{1,4}\s*(.{2,30})$/m);
     if (hm) push(hm[1].replace(/^[第]?[0-9一二三四五六七八九十]+[、.．:：章节课讲部分单元\s]*/, ''), 1);
+    // ⑥ 2026-09-26 C2：纯文本大纲的结构行——「第 N 课时：剧本节拍拆解与时空场次划分」「模块二 · 步骤三：…」，按 与/和/、 拆成原子
+    for (const m of txt.matchAll(/^(?:第\s*[0-9一二三四五六七八九十]+\s*(?:课时|次课|讲|节|单元)|模块[^：:\n]{0,12})\s*[：:]\s*(.{4,40})$/gm)) {
+      for (const part of String(m[1]).split(/[、与和及\/／]/)) push(part.replace(/[（(][^）)]*[）)]/g, ''), 1);
+    }
   }
   return out;
 }
@@ -217,7 +222,11 @@ function buildGlossaryCandidates({ designs = [], scheduleRows = [], segments = [
   // 收敛到 30-60 条：每节最多 6 条（按分数），prefLabel 5-20 字（"传播特点/赋能路径"类碎片降为备选）；
   //   多余的标 status=extra，不进确认页默认视图但可展开
   const byLesson = new Map();
-  cands.forEach((c) => { if (c.prefLabel.length < 5 || c.prefLabel.length > 20) c.status = 'extra'; });
+  // 2026-09-26 C2：4 字术语若有定义句 / 英文对照（weight≥2）的证据，进主候选（原 5 字线把 构图重构 / 单帧微动 这类真术语全压成备选）
+  cands.forEach((c) => {
+    const strong = (c.items || []).some((i) => Number(i.weight) >= 2);
+    if (c.prefLabel.length < (strong ? 4 : 5) || c.prefLabel.length > 20) c.status = 'extra';
+  });
   const sorted = cands.filter((c) => c.status !== 'extra').sort((a, b) => b.score - a.score);
   // 2026-08-25 F5：lesson=0 桶（素材冷启动候选没有节次归属）放宽到 30——原来"每节≤6"会把
   //   冷启动挖出的几十条压到只剩 6 条主候选；有节次归属的仍维持每节 ≤6。

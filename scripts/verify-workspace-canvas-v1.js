@@ -1868,8 +1868,9 @@ const fakeDb = {
           const sch = { id: 10, notebookId: 1, type: 'schedule_table', stage: 'schedule', confirmed: true, status: 'confirmed', content: { schedule: [{ session: 1, content: 'a', week: 1, hours: 2 }, { session: 2, content: 'b', week: 2, hours: 2 }] } };
           const d1 = { id: 11, notebookId: 1, type: 'design_doc', stage: 'design', confirmed: true, status: 'confirmed', metadata: { lessonNumber: 1, autoPath: { reviewed: false } } };
           const plan0 = await ap102.buildPlan(mkDb([], { id: 1, name: 'x' }), 1, 'ppt');
-          ok(plan0.path.map((p) => p.stage).join(',') === 'schedule,design' && plan0.blockers.length === 2, 'F102行为：目标=课件 → 路径 schedule,design；没填学时 → 两条阻塞（不启动）');
-          const plan1 = await ap102.buildPlan(mkDb([sch, d1], { id: 1, name: 'x', hoursPerSession: 2, totalHours: 4 }), 1, 'lecture');
+          // 2026-09-26 台账 B13①：每学时分钟数也进阻塞项（原来只拦两条，点开始后进度表立刻失败「缺少 1 学时分钟数」）
+          ok(plan0.path.map((p) => p.stage).join(',') === 'schedule,design' && plan0.blockers.length === 3 && plan0.blockers.some((b) => /每学时分钟数/.test(b)) && plan0.blockers.every((b) => /备课资料 → 课程基本信息/.test(b)), 'F102行为：目标=课件 → 路径 schedule,design；没填学时 → 三条阻塞（含每学时分钟数，指到备课资料）');
+          const plan1 = await ap102.buildPlan(mkDb([sch, d1], { id: 1, name: 'x', hoursPerSession: 2, totalHours: 4, minutesPerHour: 45 }), 1, 'lecture');
           ok(plan1.path.map((p) => p.stage + ':' + p.status).join(',') === 'schedule:done,design:partial,ppt:todo' && plan1.lessons === 2 && plan1.blockers.length === 0, 'F102行为：目标=讲稿 → 进度表已有、设计 1/2、课件 0/2，无阻塞');
           ok(plan1.estimate.calls === 3, `F102行为：预计调用 = 设计缺 1 + 课件缺 2 = 3（实际 ${plan1.estimate.calls}）`);
           let threw = ''; try { await ap102.buildPlan(mkDb([], { id: 1 }), 1, 'report'); } catch (e) { threw = e.message; }
@@ -1901,6 +1902,73 @@ const fakeDb = {
           const gp102 = read('src/renderer/src/v2/shell/GoalPicker.jsx');
           ok(/autoPathPlanV2/.test(gp102) && /autoPathStartV2/.test(gp102) && /autoPathStatusV2/.test(gp102) && /setInterval/.test(gp102), 'F102：目标弹窗 = 算路径 → 启动 → 轮询进度');
           ok(/blockers\.length > 0/.test(gp102), 'F102：有阻塞（缺学时）时"就这样开始"不可点');
+        }
+        // ── F108（2026-09-26 录屏缺陷台账 B 类 / C 类集中修 + 夜测重复项）──────
+        {
+          const ap108 = require(path.join(ROOT, 'src/main/ipc/v2/autopath.handlers.js'));
+          const mkDb8 = (arts, nb) => ({ getNotebookById: () => nb, listArtifacts: () => arts, getWorkflowState: () => ({}) });
+          // B13③ 进度表未定 → 用 总学时 ÷ 每次课学时 估节数，不再「若干」
+          const p8 = await ap108.buildPlan(mkDb8([], { id: 1, name: 'x', totalHours: 4, hoursPerSession: 2, minutesPerHour: 45 }), 1, 'ppt');
+          ok(p8.lessonsEstimated === 2 && p8.estimate.unknownLessons === false && p8.estimate.calls === 1 + 2 * 1 && p8.blockers.length === 0, `F108/B13③：进度表未定按基本信息估 2 节 → 预计调用 3（实际 ${p8.estimate.calls}）`);
+          ok(/lessonsEstimated \? `进度表未定，按总学时 ÷ 每次课学时估/.test(read('src/renderer/src/v2/shell/GoalPicker.jsx')), 'F108/B13③：弹窗显示估算节数');
+          // B13① 只缺每学时分钟数也阻塞（进度表已有也拦：设计 / 讲稿都要它）
+          const sch8 = { id: 10, notebookId: 1, type: 'schedule_table', stage: 'schedule', confirmed: true, status: 'confirmed', content: { schedule: [{ session: 1, content: 'a', week: 1, hours: 2 }] } };
+          const p8b = await ap108.buildPlan(mkDb8([sch8], { id: 1, name: 'x', totalHours: 2, hoursPerSession: 2 }), 1, 'ppt');
+          ok(p8b.blockers.length === 1 && /每学时分钟数/.test(p8b.blockers[0]), 'F108/B13①：进度表已有但缺每学时分钟数 → 仍阻塞（教学设计 / 讲稿也要它）');
+          // B13② 「我看过了」：新 IPC 只改 reviewed，不翻 confirmed、不走 markDownstreamDirty
+          const apSrc8 = read('src/main/ipc/v2/autopath.handlers.js');
+          const mr = apSrc8.split("ipcMain.handle('v2:autoPathMarkReviewed'")[1].split('ipcMain.handle(')[0];
+          ok(mr && /reviewed: true, reviewedAt: at, reviewedBy: 'teacher'/.test(mr) && !/confirmed/.test(mr) && !/markDownstreamDirty|confirmDesign|confirmSchedule/.test(mr), 'F108/B13②：v2:autoPathMarkReviewed 只置 reviewed，不动 confirmed、不标脏下游');
+          ok(/pendingConfirm: true, reason: `复核 \$\{it\.status\}`/.test(apSrc8), 'F108/B13②：复核未过的节也打铺路标记（问题页签按节列出，不只留在 notes）');
+          ok(/autoPathMarkReviewedV2:/.test(read('src/preload/index.js')), 'F108/B13②：preload 暴露 autoPathMarkReviewedV2');
+          const uw8 = read('src/renderer/src/v2/workbench/useWorkbench.js');
+          ok(/wbActions\.confirmLabel = '我看过了'; wbActions\.canConfirm = true;/.test(uw8) && /api\.autoPathMarkReviewedV2\(\{ notebookId: selectedNotebookId, artifactIds: apUnread\.map/.test(uw8), 'F108/B13②：铺路已自动确认的产物 → 底部按钮「我看过了」（原来灰的「已确认」永远消不掉提醒）');
+          ok(/text: `第 \$\{row\.lessonNumber\} 节 \$\{name\}：\$\{pending \?/.test(uw8) && /教学进度表：AI 铺路生成并自动确认/.test(uw8), 'F108/B13②：问题页签按节写明、进度表（课程级）也列');
+          ok(/我看过了/.test(read('src/renderer/src/v2/shell/StageHeader.jsx')) && /我看过了/.test(read('src/main/ipc/v2/report.handlers.js')), 'F108/B13②：横幅 / 报告拦截文案与按钮一致');
+          // B6 保存基本信息：必填缺失如实提示；总学时进必填名单；数字框失焦落库 + 红框
+          const bi8 = read('src/renderer/src/v2/BasicInfoPanel.jsx');
+          ok(/\['totalHours', '总学时'\]/.test(bi8) && /还有 \$\{m\.length\} 个必填项没填/.test(bi8) && /onBlur=\{\(\) => save\(\{\}\)\}\n\s+style=\{req && !\(Number\(form\[k\]\) > 0\)/.test(bi8), 'F108/B6：保存后必填为空 → 「已保存 · 还有 N 个必填项没填」；数字必填框红框 + 失焦落库');
+          ok(/onBlur,\s+\/\/ 2026-09-26 B6/.test(read('src/renderer/src/v2/NumInput.jsx')) && /onBlur=\{onBlur\}/.test(read('src/renderer/src/v2/NumInput.jsx')), 'F108/B6：NumInput 透传 onBlur');
+          // B9 讲稿单节确认误报「未经 AI 审核」：加载带回 qualityMeta；后端保存不抹审核元数据；手贴稿需知情
+          const ls8 = read('src/renderer/src/v2/LectureStage.jsx');
+          ok(/qualityMeta: l\.content\?\.qualityMeta \|\| null,/.test(ls8) && /referenceFilterAudit: l\.content\?\.referenceFilterAudit \|\| null,/.test(ls8) && /^  qualityMeta: null,/m.test(ls8), 'F108/B9：loadLesson 带回 qualityMeta / referenceFilterAudit（原来丢掉 → 自动保存把库里的抹成 undefined）');
+          ok(/if \(content\.qualityMeta === undefined && existingArtifact\.content\.qualityMeta\) content\.qualityMeta = existingArtifact\.content\.qualityMeta;/.test(read('src/main/ipc/v2/lesson.handlers.js')), 'F108/B9：lessonSave 调用方没带 qualityMeta 时沿用库里的（后端兜底）');
+          const rg8 = require(path.join(ROOT, 'src/main/services/review.service.js')).reviewGate;
+          ok(rg8({ manualOverride: true }).gate === 'acknowledge' && rg8({ reviewSkipped: false, manualOverride: true }).gate === 'pass', 'F108/B9：手贴 / 上传稿（manualOverride 无 reviewSkipped）→ 知情确认，不再被当成审过');
+          // B1 / B2 / B3 / B4 / B7 / B8 / B10
+          ok(/scheduleFieldLabel\(c\.field\)/.test(read('src/renderer/src/v2/ScheduleStage.jsx')) && /scheduleFieldLabel\(c\.field\)/.test(read('src/renderer/src/v2/V2App.jsx')) && /theoryHours: '理论学时'/.test(read('src/renderer/src/v2/stage-helpers.js')) && !/theoryHours: '理论学时'/.test(read('src/shared/v2-stage-helpers.js')), 'F108/B1：反编造绿框 / 状态栏字段名走中文映射（单一来源 renderer/stage-helpers；只有渲染端用，shared 不重复放一份）');
+          // lesson-matrix 是 ESM（export）且零 import：去掉 export 后当普通脚本求值
+          const lm8 = new Function(read('src/renderer/src/v2/workbench/lesson-matrix.js').replace(/^export (const|function) /gm, '$1 ') + ';return { courseItemState, productState };')();
+          const old8 = { id: 1, type: 'schedule_table', status: 'confirmed', confirmed: true, updatedAt: '2026-09-01' }; const exp8 = { id: 2, type: 'schedule_export_word', status: 'exported', confirmed: true, updatedAt: '2026-09-02' }; const new8 = { id: 3, type: 'schedule_table', status: 'draft', confirmed: false, updatedAt: '2026-09-03' };
+          const isC8 = (a) => a.confirmed === true && ['confirmed', 'exported'].includes(a.status);
+          ok(lm8.courseItemState({ schedule: [old8, exp8, new8] }, 'schedule', isC8, [], ['schedule_table']) === 'draft' && lm8.courseItemState({ schedule: [old8, exp8, new8] }, 'schedule', isC8, []) === 'done', 'F108/B3行为：课程级状态只看最新一份主产物 → 重新生成后是「待确认」（不传类型仍是旧行为，兼容）');
+          ok(/courseItemState\(stageArtifacts, 'schedule', artifactIsConfirmed, wbJobs\.jobs, arr\(STAGE_PRIMARY_ARTIFACTS && STAGE_PRIMARY_ARTIFACTS\.schedule\)\)/.test(uw8), 'F108/B3：工作台进度表 / 报告状态传主产物类型');
+          ok(/if \(!lessonFirst \|\| currentStage !== 'ppt' \|\| !wbLesson\) return;/.test(uw8) && /setPptState\(\(prev\) => applyPptViewLesson\(prev, wbLesson\)\);/.test(uw8) && /\}, \[viewLessonNumber, pptState\.confirmedDesigns, pptState\.confirmedLessons\]\);/.test(read('src/renderer/src/v2/PptStage.jsx')), 'F108/B4：进课件页时目标节跟左栏选中节；设计列表到达后再同步一次');
+          ok(/pptRefsOwn && arr\(pptState && pptState\.externalReferences\)\.some/.test(uw8) && /unlockedStages\.includes\('ppt'\) && pptRefsOwn/.test(uw8), 'F108/B7：课件参考绿点 = 课件已解锁 + 参考属于本课 + 有已确认');
+          const va8 = read('src/renderer/src/v2/V2App.jsx');
+          ok(/\(prev\.externalReferences \|\| \[\]\)\.length && Number\(prev\.notebookId\) === Number\(notebookId\)/.test(va8) && /notebookId,   \/\/ P6/.test(va8), 'F108/B7根治：切课不带上一门课的参考 / 风格；pptState.notebookId 用函数参数');
+          ok(/🖼 等待配图/.test(read('src/renderer/src/v2/PptStage.jsx')), 'F108/B8：image-bleed 无图时有占位角标与要点');
+          const bp8 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
+          ok(/export function UpstreamPendingNote\(\{ pending \}\)/.test(bp8) && /data-testid="batch-upstream-pending"/.test(bp8) && /upstreamPending = null,/.test(bp8), 'F108/B10：批量面板有「上游没确认的节」提示组件');
+          ['QuizStage', 'HomeworkStage'].forEach((f) => { const t = read(`src/renderer/src/v2/${f}.jsx`); ok(/setLecturePending\(/.test(t) && /upstreamPending=\{\{ label: '讲稿', lessons: lecturePending, action:/.test(t) && /<UpstreamPendingNote pending=\{\{ label: '讲稿', lessons: lecturePending \}\} \/>/.test(t), `F108/B10：${f} 讲稿没确认的节明说 + 一键放行`); });
+          // C1 / C3
+          const mh8 = read('src/main/ipc/v2/material.handlers.js');
+          ok(/perSessionEvidence/.test(mh8) && /if \(c\.hoursPerSession && perSessionEvidence\) form\.hoursPerSession/.test(mh8) && /unresolved: \[\]\.concat\(c\.unresolved \|\| \[\], hpsUnresolved\)/.test(mh8), 'F108/C1：AI 填「每次课学时」要有素材证据，否则留空并进 unresolved（H14）');
+          ok(/素材里有 \{chapterCount\} 个篇章 \/ 模块/.test(bi8), 'F108/C1：篇章数与「将生成 N 次课」不一致标黄');
+          const cf8 = require(path.join(ROOT, 'src/main/services/course-facts.service.js'));
+          const md8 = '| 课时 | 教学内容 | 学时 |\n|---|---|---|\n| 1 | 剧本节拍拆解 | 2 |\n│ 2 │ 分镜工程表 │ 2 │';
+          const pr8 = cf8.parseScheduleMaterial ? cf8.parseScheduleMaterial(md8) : null;
+          ok(pr8 && pr8.rows.length === 2 && pr8.rows[1].content === '分镜工程表', `F108/C3行为：Markdown / 制表符表格也能解析（${pr8 ? pr8.rows.length : 'n/a'} 行）`);
+          ok(/未识别到表格式的《教学进程表》/.test(read('src/renderer/src/v2/KnowledgePanel.jsx')), 'F108/C3：没解析到进程表时明说，不显示「共 0 次课」');
+          // N2 微课总时长以镜头合计为准
+          const mv8 = require(path.join(ROOT, 'src/main/services/micro-video.service.js'))._internal;
+          const r8 = mv8.normalizeMicroVideo({ duration: 120, storyboard: Array.from({ length: 6 }, (_, i) => ({ shotNumber: i + 1, duration: 15 })), jimengPrompts: Array.from({ length: 6 }, (_, i) => ({ shotNumber: i + 1, duration: 15 })) });
+          ok(r8.durationSec === 90 && r8._stats.declaredDuration === 120, `F108/N2行为：模型声称 120s、镜头合计 90s → durationSec=90（声称值留 _stats）`);
+          // N1 / N6 引擎
+          const ge8 = read('scripts/autopilot/gap-engine.js');
+          ok((ge8.match(/instrument:l3-judge/g) || []).length >= 2 && /blocked-by-upstream/.test(ge8) && /type: 'ppt_outline', stage: 'ppt', title: '课件 第1节'/.test(ge8), 'F108/N1+N6：judge 失败记仪器噪音不计课件；下游缺上游记 info 跳过；E2 夹具补课件骨架');
+          // C4 安全项
+          ok(/封面\|目录\|过渡\|章节页\|结束\|谢谢\|感谢\|路线图/.test(read('src/main/services/visual-world.service.js')), 'F108/C4：「感谢观看」算结构页，不塞锚点');
         }
         // ── F101（2026-09-06 学校端反馈 4 · v4.8 第①批「三栏归位」：外壳从 V2App 抽出，只搬不改逻辑）──────
         {
@@ -3162,8 +3230,9 @@ const fakeDb = {
           'F61：savePptStage 两处保存点都持久化 styleMode（未带字段跳过不覆盖）');
           ok(read('src/main/index.js').includes("pptData.styleMode = (wf?.pptStyleMode === 'reference')"),
           'F61：bundle 回读 styleMode——刷新/重启后不再默认反黑 gnfz');
-          ok(read('src/renderer/src/v2/V2App.jsx').includes("styleMode: prev.styleMode || data.pptData?.styleMode || 'gnfz'"),
-          'F61：前端恢复 styleMode（会话内切换优先，其次库存值）');
+          // 2026-09-26 台账 B7：会话内的 styleMode 只在同一门课内沿用（切课不带上一门课的风格）
+          ok(read('src/renderer/src/v2/V2App.jsx').includes("styleMode: (Number(prev.notebookId) === Number(notebookId) && prev.styleMode) || data.pptData?.styleMode || 'gnfz'"),
+          'F61：前端恢复 styleMode（同课会话内切换优先，其次库存值）');
         }
         // ── F62（老师「批量失败是不是你改的」实锤误报 + 抖动全面整治第一批）────────
         {

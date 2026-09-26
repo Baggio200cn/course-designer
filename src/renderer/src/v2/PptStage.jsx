@@ -328,7 +328,14 @@ function SlidePreview({ page, template, toLocalImgSrc, mainAccentColor }) {
         {imgSrc ? (
           <img src={toLocalImgSrc(imgSrc)} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />
         ) : (
-          <div style={{ position: 'absolute', inset: 0, background: `linear-gradient(135deg, ${accent}, ${accent}80)` }} />
+          <>
+            <div style={{ position: 'absolute', inset: 0, background: `linear-gradient(135deg, ${accent}, ${accent}80)` }} />
+            {/* 2026-09-26 台账 B8：等图期间只有一块渐变，看不出这页讲什么——占位角标 + 前三条要点，配图后自动被图覆盖 */}
+            <div style={{ position: 'absolute', top: 10, right: 10, fontSize: 9, color: '#fff', background: 'rgba(0,0,0,0.45)', padding: '2px 6px', borderRadius: 3 }}>🖼 等待配图</div>
+            <div style={{ position: 'absolute', left: 14, right: 14, top: 14, color: 'rgba(255,255,255,0.92)', fontSize: 9, lineHeight: 1.4 }}>
+              {(Array.isArray(page.keyContent) ? page.keyContent : (Array.isArray(page.keyPoints) ? page.keyPoints : [])).slice(0, 3).map((k, i) => <div key={i}>· {typeof k === 'string' ? k : (k && (k.text || k.title)) || ''}</div>)}
+            </div>
+          </>
         )}
         {/* 底部深色浮层 */}
         <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '55%', background: 'linear-gradient(to top, rgba(0,0,0,0.85), transparent)' }} />
@@ -580,7 +587,8 @@ export default function PptStage({
     if (d && Number(d.designId) && Number(pptState.targetDesignId) !== Number(d.designId)) patch.targetDesignId = Number(d.designId);
     if (l && Number(l.lessonId) && Number(pptState.targetLessonId) !== Number(l.lessonId)) patch.targetLessonId = Number(l.lessonId);
     if (Object.keys(patch).length) setPptState((prev) => ({ ...prev, ...patch }));
-  }, [viewLessonNumber]);   // eslint-disable-line react-hooks/exhaustive-deps
+    // 2026-09-26 台账 B4：挂载时 confirmedDesigns 还没到，原来只依赖 viewLessonNumber → 设计列表到了也不再同步
+  }, [viewLessonNumber, pptState.confirmedDesigns, pptState.confirmedLessons]);   // eslint-disable-line react-hooks/exhaustive-deps
   const lessonRange = (ln) => {
     let s = 0;
     for (const l of lessonList) {

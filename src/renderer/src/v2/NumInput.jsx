@@ -29,6 +29,7 @@ export default function NumInput({
   className = '',
   disabled = false,
   title = '',
+  onBlur,          // 2026-09-26 B6：数字框失焦也要落库（原来只有文本框失焦才保存，数字只改不保存）
 }) {
   const handle = (e) => {
     const raw = String(e.target.value ?? '');
@@ -51,6 +52,7 @@ export default function NumInput({
       placeholder={placeholder}
       style={style}
       onChange={handle}
+      onBlur={onBlur}
       // 双保险：滚轮永远不改值（type=text 本就不会，但防以后有人改回 number）
       onWheel={(e) => { e.currentTarget.blur(); }}
     />

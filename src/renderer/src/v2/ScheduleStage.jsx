@@ -9,6 +9,7 @@
  *   - 老师可视化预览 + 编辑 + 保存 + 确认（解锁 design）+ 导出 Word
  */
 import React, { useState } from 'react';
+import { scheduleFieldLabel } from './stage-helpers';   // 2026-09-26 B1
 import NumInput from './NumInput';   // 2026-08-06：统一数字输入（禁滚轮改值 / 无 stepper）
 import AssistantStatusAvatar from './AssistantStatusAvatar';
 import ArtifactPanel from './ArtifactPanel';
@@ -254,7 +255,7 @@ export default function ScheduleStage({
               <ul style={{ margin: '6px 0 0 16px', padding: 0 }}>
                 {scheduleState.fabricationAudit.corrections.map((c, i) => (
                   <li key={i} style={{ marginTop: 2 }}>
-                    <code style={{ background: '#f3f4f6', padding: '1px 6px', borderRadius: 3 }}>{c.field}</code>
+                    <strong>{scheduleFieldLabel(c.field)}</strong>
                     {' '}：AI 想填 <span style={{ textDecoration: 'line-through', color: '#991b1b' }}>「{c.aiValue}」</span>
                     {' → '}已改为 <strong style={{ color: '#166534' }}>「{c.correctedTo}」</strong>
                   </li>

@@ -111,7 +111,13 @@ function register(ipcMain, getDeps) {
       if (c.teacher) form.teacher = c.teacher;
       if (c.school) form.school = c.school;
       if (c.totalHours) form.totalHours = String(c.totalHours);
-      if (c.hoursPerSession) form.hoursPerSession = String(c.hoursPerSession);
+      // 2026-09-26 台账 C1：大纲写「第 1–12 课时」、每模块 2 课时，AI 把每次课学时填成 1 → 排出 12 次课。
+      //   素材里没有"每次 / 每节 N 学时"这类明说时不回填（H14：读不到就留空让老师补），并写进 unresolved。
+      const allText = materials.map((m) => String(m.text || '')).join('\n');
+      const perSessionEvidence = /每(次课?|节课?|讲|周)[^。\n]{0,10}?\d+\s*(学时|课时)|\d+\s*(学时|课时)\s*[\/／]\s*(次|节|周)|连堂|每次\s*\d+\s*(学时|课时)/.test(allText);
+      const hpsUnresolved = [];
+      if (c.hoursPerSession && perSessionEvidence) form.hoursPerSession = String(c.hoursPerSession);
+      else if (c.hoursPerSession) hpsUnresolved.push({ field: 'hoursPerSession', askTeacher: `素材没有明说"每次课几学时"（AI 猜的是 ${c.hoursPerSession}），请按课表填：每次课 1 学时还是 2 学时？` });
       if (c.minutesPerHour) form.minutesPerHour = String(c.minutesPerHour);
       if (res.textbook) form.textbook = res.textbook;
       if (join(res.softwareTools)) form.softwareTools = join(res.softwareTools);
@@ -133,7 +139,7 @@ function register(ipcMain, getDeps) {
           form,
           filledKeys: Object.keys(form),
           chapters: (c.chapters || []).map((x) => ({ no: x.no, title: x.title, hours: x.hours })),
-          unresolved: c.unresolved || [],
+          unresolved: [].concat(c.unresolved || [], hpsUnresolved),
           _context: c,          // 建课后可直接存为档案，省一次 AI 调用
         },
       };

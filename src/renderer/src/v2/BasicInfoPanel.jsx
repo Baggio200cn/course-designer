@@ -36,14 +36,19 @@ const AREA_FIELDS = [
   ['learnerProfile', '学情说明', '年级、已修课程、认知特征'],
 ];
 // 进度表生成的硬性前置——缺了就在这里亮出来，不等老师跑到进度表才发现
+// 2026-09-26 台账 B6：总学时也是进度表硬前置（schedule.service 会拒），原来漏在名单外
 const REQUIRED = [['name', '课程名称'], ['teacher', '任课教师'], ['className', '授课班级'],
-  ['hoursPerSession', '每次课学时'], ['minutesPerHour', '每学时分钟数']];
+  ['totalHours', '总学时'], ['hoursPerSession', '每次课学时'], ['minutesPerHour', '每学时分钟数']];
+const missingOf = (f) => REQUIRED.filter(([k]) => !String((f || {})[k] || '').trim());
+// 保存提示：成功但仍缺必填 → 黄色「已保存 · 还缺 N 项」；失败 → 红
+const tipColor = (tip) => (tip.startsWith('✅') ? (tip.includes('⚠') ? '#B45309' : '#047857') : '#B91C1C');
 
 export default function BasicInfoPanel({ api, selectedNotebookId, materials = [] }) {
   const [form, setForm] = useState(null);
   const [savedTip, setSavedTip] = useState('');
   const [filling, setFilling] = useState(false);
   const [fillReport, setFillReport] = useState(null);
+  const [chapterCount, setChapterCount] = useState(0);   // 2026-09-26 C1：AI 读到的篇章 / 模块数，用来校「将生成 N 次课」
 
   const load = useCallback(async () => {
     if (!selectedNotebookId || typeof api?.getNotebookById !== 'function') return;
@@ -68,7 +73,11 @@ export default function BasicInfoPanel({ api, selectedNotebookId, materials = []
     const data = { ...next };
     NUM_FIELDS.forEach(([k]) => { data[k] = Number(next[k]) || 0; });
     const r = await api.updateNotebook(selectedNotebookId, data);
-    setSavedTip(r?.success ? '✅ 已保存' : ('保存失败：' + (r?.error || '未知')));
+    // 2026-09-26 台账 B6：必填为空时原来照样只说「✅ 已保存」，老师以为齐了，跑到目标直达 / 进度表才被拒
+    const m = missingOf(next);
+    setSavedTip(r?.success
+      ? (m.length ? `✅ 已保存 · ⚠ 还有 ${m.length} 个必填项没填：${m.map(([, l]) => l).join(' / ')}` : '✅ 已保存')
+      : ('保存失败：' + (r?.error || '未知')));
   };
   // 输入过程中只更新本地；失焦时落库（每敲一键就写库会拖慢输入）
   const set = (k, v) => { setForm((prev) => ({ ...(prev || {}), [k]: v })); setSavedTip(''); };
@@ -82,6 +91,7 @@ export default function BasicInfoPanel({ api, selectedNotebookId, materials = []
       const r = await api.previewCourseInfoV2({ materials: list });
       if (!r?.success) { setFillReport({ error: r?.error || '读取失败' }); return; }
       const incoming = r.data.form || {};
+      setChapterCount(Array.isArray(r.data.chapters) ? r.data.chapters.length : 0);
       const applied = [];
       const skipped = [];
       const next = { ...(form || {}) };
@@ -101,7 +111,7 @@ export default function BasicInfoPanel({ api, selectedNotebookId, materials = []
   };
 
   if (!form) return null;
-  const missing = REQUIRED.filter(([k]) => !String(form[k] || '').trim());
+  const missing = missingOf(form);
 
   return (
     <div className="v2-panel">
@@ -139,7 +149,7 @@ export default function BasicInfoPanel({ api, selectedNotebookId, materials = []
           {filling ? '⏳ AI 读取中…' : '✨ 让 AI 从上方素材读取并填表'}
         </button>
         <span className="v2-hint" style={{ fontSize: 12 }}>只填空白，不覆盖你已填的；读不到的留空等你补（H14）</span>
-        {savedTip ? <span style={{ fontSize: 12, color: savedTip.startsWith('✅') ? '#047857' : '#B91C1C' }}>{savedTip}</span> : null}
+        {savedTip ? <span style={{ fontSize: 12, color: tipColor(savedTip) }}>{savedTip}</span> : null}
       </div>
 
       {fillReport ? (
@@ -173,11 +183,20 @@ export default function BasicInfoPanel({ api, selectedNotebookId, materials = []
           <div key={k}>
             <label className="v2-label">{label}{req ? <span style={{ color: '#dc2626' }}> *</span> : null}</label>
             <NumInput value={form[k] || ''} placeholder={ph} allowDecimal={k === 'hoursPerSession'}
-              onChange={(v) => set(k, v)} />
+              onChange={(v) => set(k, v)} onBlur={() => save({})}
+              style={req && !(Number(form[k]) > 0) ? { borderColor: '#fca5a5', background: '#fef2f2' } : {}} />
             {k === 'hoursPerSession' ? (
               <span className="v2-hint" style={{ fontSize: 11 }} onBlur={() => save({})}>
                 {Number(form.totalHours) > 0 && Number(form.hoursPerSession) > 0
-                  ? `将生成 ${Math.floor(Number(form.totalHours) / Number(form.hoursPerSession))} 次课`
+                  ? (() => {
+                    const n = Math.floor(Number(form.totalHours) / Number(form.hoursPerSession));
+                    // 2026-09-26 C1：素材有 K 个篇章 / 模块而按当前填写会排 N≠K 次课 → 标黄提醒（AI 把每次课学时填成 1 的事故）
+                    if (chapterCount > 0 && n !== chapterCount) {
+                      const sug = Number(form.totalHours) / chapterCount;
+                      return <span style={{ color: '#B45309' }}>⚠ 将生成 {n} 次课，但素材里有 {chapterCount} 个篇章 / 模块——若每篇一次课，每次课学时应为 {Number.isInteger(sug) ? sug : sug.toFixed(1)}</span>;
+                    }
+                    return `将生成 ${n} 次课`;
+                  })()
                   : ''}
               </span>
             ) : null}
@@ -199,7 +218,7 @@ export default function BasicInfoPanel({ api, selectedNotebookId, materials = []
       <div className="v2-inline-actions" style={{ alignItems: 'center', gap: 10 }}>
         <button className="v2-btn v2-btn-xs" onClick={() => save({})}>💾 保存基本信息</button>
         {savedTip ? (
-          <span style={{ fontSize: 13, fontWeight: 600, color: savedTip.startsWith('✅') ? '#047857' : '#B91C1C' }}>
+          <span style={{ fontSize: 13, fontWeight: 600, color: tipColor(savedTip) }}>
             {savedTip}
           </span>
         ) : null}

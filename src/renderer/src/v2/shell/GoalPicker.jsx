@@ -118,7 +118,7 @@ export default function GoalPicker({ api, notebookId, courseName = '', onClose, 
                     <span className="c you">👩‍🏫 {plan.targetTitle}</span>
                   </div>
                   <div className="v48-goal-meta">
-                    {plan.lessons != null ? `进度表 ${plan.lessons} 次课 · ` : '进度表未定，节数以生成结果为准 · '}
+                    {plan.lessons != null ? `进度表 ${plan.lessons} 次课 · ` : (plan.lessonsEstimated ? `进度表未定，按总学时 ÷ 每次课学时估 ${plan.lessonsEstimated} 次课 · ` : '进度表未定，节数以生成结果为准 · ')}
                     预计调用 AI {plan.estimate.unknownLessons ? '若干' : plan.estimate.calls} 次、约 {plan.estimate.unknownLessons ? '若干' : plan.estimate.minutes} 分钟（粗估，不是承诺）。
                   </div>
                   {plan.blockers.length ? (

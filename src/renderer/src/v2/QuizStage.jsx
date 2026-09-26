@@ -13,7 +13,7 @@ import AssistantStatusAvatar from './AssistantStatusAvatar';
 // 2026-08-07：统一三段式分段标题（老师：「工作流很乱」）。
 //   ① 备料与批量 → ② 批量复核 → ③ 单节精修，顺序即工作流顺序。
 import { StageDivider } from './StageSection';
-import BatchLessonPanel from './BatchLessonPanel';   // 簇B-3：多节批量面板
+import BatchLessonPanel, { UpstreamPendingNote } from './BatchLessonPanel';   // 簇B-3：多节批量面板
 import BatchReviewPanel from './BatchReviewPanel';   // 2026-08-21 第3批：②批量复核+AI修复
 
 const TYPE_LABEL = {
@@ -33,7 +33,8 @@ const TYPE_COLOR = {
 };
 
 export default function QuizStage({ selectedNotebookId, api, assistantStatus, setAssistantStatus, busy, onStageDataChanged, preferredLessonNumber = 0, onRegisterActions, onGoNextStage }) {
-  const [lessons, setLessons] = useState([]);                  // 本笔记本所有节课
+  const [lessons, setLessons] = useState([]);
+  const [lecturePending, setLecturePending] = useState([]);   // 2026-09-26 B10                  // 本笔记本所有节课
   const [selectedLesson, setSelectedLesson] = useState(null);  // {lessonNumber, topic, ...}
   const [quizSet, setQuizSet] = useState(null);                // 当前编辑中的测验题集
   const [quizId, setQuizId] = useState(null);                  // 已保存的 quiz artifact id
@@ -68,6 +69,7 @@ export default function QuizStage({ selectedNotebookId, api, assistantStatus, se
       if (lectureRes?.success) {
         const allLessons = (lectureRes.data?.lessons || []).filter((l) => l.confirmed);
         setLessons(allLessons);
+        setLecturePending((lectureRes.data?.lessons || []).filter((l) => !l.confirmed && Number(l.lessonNumber) > 0).map((l) => Number(l.lessonNumber)));   // 2026-09-26 B10：讲稿没确认的节，面板上明说
         // 2026-08-10 Sprint C3（审计 bug10）：默认节三级回退，不再写死第 1 节。
         //   老师在第 6 节做完讲稿切过来，UI 自作主张回到列表第一节 = 丢了"我在哪"。
         //   ① 上游阶段带过来的当前节 → ② 最近确认的讲稿节（老师刚做完的那节）→ ③ 列表第一节
@@ -317,7 +319,7 @@ export default function QuizStage({ selectedNotebookId, api, assistantStatus, se
         <StageDivider step={1} title="备料与批量" subtitle="一次把多节在线测验做完" />
         {_batchLessons.length >= 2 ? (
           <>
-            <BatchLessonPanel notebookId={selectedNotebookId} postFix={{ label: 'AI 先修', run: (ln) => api.quizAutoFixV2({ notebookId: selectedNotebookId, lessonNumber: ln }) }} stageLabel="在线测验" lessons={_batchLessons} generateOne={generateOneQuiz} busy={busy || generating} api={api}
+            <BatchLessonPanel notebookId={selectedNotebookId} postFix={{ label: 'AI 先修', run: (ln) => api.quizAutoFixV2({ notebookId: selectedNotebookId, lessonNumber: ln }) }} upstreamPending={{ label: '讲稿', lessons: lecturePending, action: { label: '✅ 一键放行质检通过的讲稿', run: async () => { const r = await api.confirmStageBatchV2({ notebookId: selectedNotebookId, stage: 'lecture' }); if (!r?.success) { window.alert(`放行失败：${r?.error || '未知'}`); return; } setLessonsReloadToken((t) => t + 1); onStageDataChanged?.(); } } }} stageLabel="在线测验" lessons={_batchLessons} generateOne={generateOneQuiz} busy={busy || generating} api={api}
               onBatchFinished={() => { setReviewToken((t) => t + 1); onStageDataChanged?.(); }} />
             <div className="v2-inline-actions" style={{ marginTop: 8 }}>
               <button className="v2-btn v2-btn-secondary" disabled={busy || generating}
@@ -332,6 +334,7 @@ export default function QuizStage({ selectedNotebookId, api, assistantStatus, se
           </>
         ) : (
           <div className="v2-hint" style={{ padding: '4px 12px' }}>
+            <UpstreamPendingNote pending={{ label: '讲稿', lessons: lecturePending }} />
             批量面板需要 ≥2 节<strong>已确认讲稿</strong>（测验依据讲稿出题）。
             若讲稿刚做过 AI 修复（修复稿默认"未确认"等你审批），不用来回跳——
             {/* 2026-08-21 就地行动：跨环节断链不让老师自己导航去补，一键放行质检通过的讲稿 */}

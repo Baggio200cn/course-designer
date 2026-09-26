@@ -85,6 +85,15 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   ok(/距离适中（仅在没有「取材档」说明时适用）/.test(sb) && /"anchors": \["visual 里逐字用到的本课锚点词/.test(sb) && /限制的是"泛全景"/.test(sb), '③ 叙事板 system prompt：距离适中 / 行业场景 ≤2 页让位给取材档');
   ok(/"v2:buildVisualWorld": "extract"/.test(read('src/main/api/ai-routing.json')) && /"v2:buildVisualWorld"/.test(read('src/main/jobs/job-channels.json')), '③ 新通道进任务通道表与路由表（抽取类）');
 
+  // 2026-09-26 台账 B2：Worker 注册的每个通道都必须在 lesson-matrix CHANNEL_LABEL 里有中文名（任务台曾显示英文 buildVisualWorld）
+  {
+    const chans = require(path.join(ROOT, 'src/main/jobs/job-channels.json')).channels.concat(['v2:autoPathRun']);
+    const lmSrc = read('src/renderer/src/v2/workbench/lesson-matrix.js');
+    const block = lmSrc.split('export const CHANNEL_LABEL = {')[1].split('};')[0];
+    const labels = {}; for (const m of block.matchAll(/'([^']+)': '([^']+)'/g)) labels[m[1]] = m[2];
+    const missing = chans.filter((c) => !labels[c] || !/[一-鿿]/.test(labels[c]));
+    ok(missing.length === 0, `④ 任务台：job-channels.json 的 ${chans.length} 个通道都有中文名（缺：${missing.join(', ') || '无'}）`);
+  }
   console.log(`\n═══ 结果：${pass}/${pass + fail} 通过 ═══`);
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e && e.stack || e); process.exit(1); });

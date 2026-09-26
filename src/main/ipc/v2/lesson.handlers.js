@@ -1223,6 +1223,11 @@ function register(ipcMain, getDeps) {
             : null)
         : null;
       const existingMeta = existingArtifact?.metadata || {};
+      // 2026-09-26 台账 B9（后端兜底）：调用方没带 qualityMeta / referenceFilterAudit 时沿用库里的，不许把审核元数据静默抹掉
+      if (existingArtifact && existingArtifact.content) {
+        if (content.qualityMeta === undefined && existingArtifact.content.qualityMeta) content.qualityMeta = existingArtifact.content.qualityMeta;
+        if (content.referenceFilterAudit === undefined && existingArtifact.content.referenceFilterAudit) content.referenceFilterAudit = existingArtifact.content.referenceFilterAudit;
+      }
 
       const pickNum = (next, prev) => {
         const n = Number(next);

@@ -19,6 +19,18 @@ const lessonConcurrency = () => (typeof window !== 'undefined' && window.__YUKE_
 import { fetchUsageSummary, BatchCostBill } from './usage-cost';
 import { beginBatch, pendingBatch, clearPending, BATCH_KEEP_OPEN_HINT } from './workbench/batch-guard';   // 2026-09-20 批量守护：常亮锁 + 关页提醒 + 中断续跑   // P1 环节账单（仅 Web 生效）
 
+/** 2026-09-26 台账 B10：上游没确认的节不在名单里——在面板顶部把节号说清楚（F49 同色）。两处（面板内 / 不足 2 节的提示）共用 */
+export function UpstreamPendingNote({ pending }) {
+  const ls = (pending && Array.isArray(pending.lessons) ? pending.lessons : []).filter((n) => Number(n) > 0);
+  if (!ls.length) return null;
+  return (
+    <div data-testid="batch-upstream-pending" style={{ margin: '0 0 8px', padding: '8px 12px', borderRadius: 6, fontSize: 13, background: '#FFFBEB', border: '1px solid #FDBA74', color: '#9A3412' }}>
+      ⚠ 第 {ls.join('、')} 节的<b>{pending.label || '上游产物'}</b>还没确认，不在下面的名单里——{pending.hint || '先去对应环节的批量复核里处理'}
+      {pending.action ? <button className="v2-btn v2-btn-xs" style={{ marginLeft: 8 }} onClick={pending.action.run}>{pending.action.label}</button> : null}
+    </div>
+  );
+}
+
 export default function BatchLessonPanel({
   stageLabel = '本阶段', lessons = [], generateOne, busy = false,
   postFix = null,     // 2026-08-22 三期 #7 Shift-left：{ label, run:(lessonNumber)=>Promise<res> } 生成后自动 AI 先修一轮（可关）
@@ -30,6 +42,7 @@ export default function BatchLessonPanel({
   concurrency = null,   // 2026-09-08：环节可指定并发（课件 2：每节内部已 4 路，先出第一节）
   preflight = null,   // 2026-09-08：开跑前一次性校验 (lessons)=>Promise<{ok,error}>，不过就直接说原因（不进退避重试）
   onBatchFinished,   // 2026-08-06：批量结束后通知父组件刷新复核面板（此前只在挂载时质检一次 → 老师跑完看到 0 节）
+  upstreamPending = null,   // 2026-09-26 台账 B10：{ label:'讲稿', lessons:[3,5], action?:{label,run} } 上游没确认的节——原来直接从名单里消失，没有任何说明
 }) {
   const [running, setRunning] = useState(false);
   const [stopping, setStopping] = useState(false);   // 点了停止、但当前节还在收尾
@@ -266,6 +279,7 @@ export default function BatchLessonPanel({
           ⛔ 本批没有开跑：{preflightError}
         </div>
       ) : null}
+      <UpstreamPendingNote pending={upstreamPending} />
       <div className="v2-panel-head">
         <h3>📚 多节批量 · {stageLabel}</h3>
           {postFix ? (

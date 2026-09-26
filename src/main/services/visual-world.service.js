@@ -119,7 +119,7 @@ function materialsDigest(materials = [], cap = 6000) {
 
 // ── 页型 / 注入块 / 审计 / 定点重排 ───────────────────────────────────────
 const PAGE_ABSTRACT_RE = /目标|考评|考核|评价|标准|小结|总结|作业|反思|回顾|导入|预告|要求|规范/;
-const STRUCTURE_RE = /封面|目录|过渡|章节页|结束|谢谢|路线图/;
+const STRUCTURE_RE = /封面|目录|过渡|章节页|结束|谢谢|感谢|路线图/;   // 2026-09-26 C4：「感谢观看」页原来落到 direct，被要求塞锚点（参考图里的人物就此上了封底）
 function classifyPage(page) {
   const s = `${(page && page.pageType) || ''} ${(page && page.title) || ''}`;
   if (STRUCTURE_RE.test(s)) return 'structure';

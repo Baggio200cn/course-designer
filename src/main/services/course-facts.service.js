@@ -11,13 +11,15 @@ const num = (x) => { const n = Number(String(x || '').replace(/[^\d.]/g, '')); r
 
 /** 解析《课程结构明细表》xlsx 文本（每行 " | " 分列；首个含"课次"的行为表头）*/
 function parseScheduleMaterial(text) {
-  const lines = String(text || '').split(/\r?\n/).map((x) => x.trim()).filter((x) => x && x.includes(' | '));
-  const headerIdx = lines.findIndex((l) => /课次|次课/.test(l));
+  // 2026-09-26 台账 C3：也认 Markdown / 制表符画的表（│ 或 | 分隔、首尾竖线），表头「课时」也算
+  const SEP = / *[|│] */;
+  const lines = String(text || '').split(/\r?\n/).map((x) => x.trim().replace(/^[|│]|[|│]$/g, '').trim()).filter((x) => x && SEP.test(x) && !/^[-:| │]+$/.test(x));
+  const headerIdx = lines.findIndex((l) => /课次|次课|课时/.test(l));
   if (headerIdx < 0) return { headers: [], rows: [] };
-  const headers = lines[headerIdx].split(' | ').map((h) => h.trim());
+  const headers = lines[headerIdx].split(SEP).map((h) => h.trim());
   const col = (names) => headers.findIndex((h) => names.some((n) => h.includes(n)));
   const C = {
-    week: col(['周次']), session: col(['课次', '次课']), chapter: col(['章节']), title: col(['标题']), content: col(['教学内容', '内容']),
+    week: col(['周次']), session: col(['课次', '次课', '课时']), chapter: col(['章节']), title: col(['标题']), content: col(['教学内容', '内容']),
     part: col(['篇章']), hours: col(['学时']), method: col(['授课方式', '方法']), homework: col(['作业']), microVideo: col(['微课']),
     caseCol: col(['案例']), threeTeachers: col(['三师']), recording: col(['录制']),
   };
@@ -25,7 +27,7 @@ function parseScheduleMaterial(text) {
   // xlsx 合并单元格：篇章/章节/周次只在每组第一行出现，后续行为空 → 向下填充（forward-fill）
   let lastPart = '', lastChapter = '', lastWeek = '';
   for (const l of lines.slice(headerIdx + 1)) {
-    const cells = l.split(' | ').map((c) => c.trim());
+    const cells = l.split(SEP).map((c) => c.trim());
     const session = C.session >= 0 ? num(cells[C.session]) : 0;
     if (!session) continue;
     const get = (k) => (C[k] >= 0 ? String(cells[C[k]] || '') : '');

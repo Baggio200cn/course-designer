@@ -195,7 +195,9 @@ export default function KnowledgePanel({ api, selectedNotebookId, busy, onGoNext
             ))}
             <button className="v2-btn v2-btn-xs" onClick={() => setFact('assessment.components', [...(facts.assessment?.components || []), { name: '', weight: '', criteria: '' }])}>+ 加一项</button>
             <div style={{ marginTop: 8 }} className="v2-hint">
-              篇章结构（进程表解析）：{(facts.parts || []).map((p) => `${p.name}（第${p.sessions?.[0]}–${p.sessions?.[p.sessions.length - 1]}次课）`).join('；') || '—'}　·　共 {(facts.lessons || []).length} 次课
+              {(facts.lessons || []).length
+                ? <>篇章结构（进程表解析）：{(facts.parts || []).map((p) => `${p.name}（第${p.sessions?.[0]}–${p.sessions?.[p.sessions.length - 1]}次课）`).join('；') || '—'}　·　共 {(facts.lessons || []).length} 次课</>
+                : <>篇章结构：未识别到表格式的《教学进程表》（Markdown 大纲不算），篇章以课程语境档案为准，不影响后续生成</>}
             </div>
             <div style={{ display: 'flex', gap: 8, marginTop: 8, alignItems: 'center', flexWrap: 'wrap' }}>
               <button className="v2-btn v2-btn-xs v2-btn-primary" onClick={saveFacts} disabled={factsSaving}>

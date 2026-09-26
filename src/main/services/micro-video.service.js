@@ -194,7 +194,10 @@ function normalizeMicroVideo(parsed, ctx = {}) {
 
   // ── 计算总时长 + 校验 ──
   const totalDurationFromShots = storyboard.reduce((s, sh) => s + sh.duration, 0);
-  const declaredDuration = Number(safe.duration) || totalDurationFromShots;
+  // 2026-09-26 夜测 N2（17 次复现）：模型声称 120 秒但镜头合计只有 70–90 秒，Word 里印的总时长和分镜对不上、L2 校验必挂。
+  //   镜头才是真内容（每镜 ≤15s 硬约束），总时长以镜头合计为准；模型声称值留在 _stats.declaredDuration 备查。prompt 不动（2026-07-28 老师拍板）。
+  const modelDeclared = Number(safe.duration) || null;
+  const declaredDuration = totalDurationFromShots > 0 ? totalDurationFromShots : (modelDeclared || 0);
 
   // 2026-08-26 F24：平台甄别 sanitize——AI 判定为主，缺失/非法时确定性规则兜底（老师拍板①）
   const paRaw = safe.platformAdvice || {};
@@ -226,7 +229,7 @@ function normalizeMicroVideo(parsed, ctx = {}) {
     shootingGuide,
     editingGuide,
     platformAdvice,   // F24：{target:'jimeng'|'jojo', reason, mixNote}（AI 判定或规则兜底）
-    _stats: {
+    _stats: { declaredDuration: modelDeclared,
       shotCount: storyboard.length,
       promptCount: jimengPrompts.length,
       totalDurationFromShots,

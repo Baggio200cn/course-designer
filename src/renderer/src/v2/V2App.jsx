@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { scheduleFieldLabel } from './stage-helpers';   // 2026-09-26 B1
 import { createPortal } from 'react-dom';   // 2026-08-06：弹窗必须挂到 body，见下方 showCreate 处注释
 import NumInput from './NumInput';
 import { CourseCostChip } from './usage-cost';   // P1 本课程累计 AI 花费（仅 Web 显示）   // 2026-08-06：统一数字输入（禁滚轮改值 / 无 stepper）
@@ -1803,7 +1804,7 @@ export default function V2App() {
       updateStageRuntimeMeta('ppt', data);
       setPptState((prev) => ({
         ...prev,
-        notebookId: selectedNotebookId,   // P6（2026-05-18）：必传，否则 PptStage 内的 IPC 调用拿 null 报"没有 design"
+        notebookId,   // P6（2026-05-18）：必传，否则 PptStage 内的 IPC 调用拿 null 报"没有 design"；2026-09-26 B7：用函数参数，闭包里的 selectedNotebookId 切课时可能是旧值
         templateKey,
         pptOutline: data.pptData?.pptOutline || '',
         pptPages: normalizedPages,
@@ -1814,12 +1815,12 @@ export default function V2App() {
         confirmedPptLessonNumbers: Array.isArray(data.confirmedPptLessonNumbers) ? data.confirmedPptLessonNumbers : [],
         // 2026-08-08 外部参考回读：本会话内存里已有就保留（可能含未保存的编辑），
         //   否则用持久化副本——重启后确认过的参考不再清零
-        externalReferences: (prev.externalReferences || []).length
+        externalReferences: (prev.externalReferences || []).length && Number(prev.notebookId) === Number(notebookId)   // 2026-09-26 B7：只在同一门课内保留内存副本，切课不带上一门课的参考
           ? prev.externalReferences
           : (Array.isArray(data.pptData?.externalReferences) ? data.pptData.externalReferences : []),
         // F61：styleMode 持久化回读——会话内已切换的保留，否则用库里存的（不再反黑回 gnfz）
-        styleMode: prev.styleMode || data.pptData?.styleMode || 'gnfz',
-        ...(prev.imageStylePreset ? {} : (data.pptData?.imageStylePreset ? { imageStylePreset: data.pptData.imageStylePreset } : {})),
+        styleMode: (Number(prev.notebookId) === Number(notebookId) && prev.styleMode) || data.pptData?.styleMode || 'gnfz',   // B7：同课才沿用
+        ...((Number(prev.notebookId) === Number(notebookId) && prev.imageStylePreset) ? {} : (data.pptData?.imageStylePreset ? { imageStylePreset: data.pptData.imageStylePreset } : { imageStylePreset: null })),
       }));
       setPptArtifacts(arr(data.pptData?.artifacts));
     }
@@ -3539,7 +3540,7 @@ export default function V2App() {
       //   否则 loadNotebookContext 末尾的"已加载《...》"会覆盖"生成成功"提示
       await loadNotebookContext(selectedNotebookId);
       if (audit) {
-        const fieldList = audit.corrections.map((c) => c.field).join(' / ');
+        const fieldList = audit.corrections.map((c) => scheduleFieldLabel(c.field)).join(' / ');   // 2026-09-26 B1：中文字段名
         setAssistantStatus(`✅ 教学进度表已生成（系统已修正 AI 编造的 ${audit.count} 处字段：${fieldList}）`);
       } else {
         setAssistantStatus('✅ 教学进度表已生成。');

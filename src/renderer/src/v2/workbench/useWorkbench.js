@@ -58,6 +58,14 @@ export function useWorkbench(d) {
     const d = (prev.confirmedDesigns || []).find((x) => Number(x.lessonNumber) === n);
     return { ...prev, viewLessonNumber: n, lessonContext: d ? { lessonNumber: n, topic: d.topic || '', totalHours: Number(d.totalHours) || 0 } : { ...(prev.lessonContext || {}), lessonNumber: n } };
   };
+  // 2026-09-26 台账 B4：批量设计确认后自动跳到课件页，「选目标节」停在最后一节而左栏是第 1 节——
+  //   goNextStage 只切环节不写 viewLessonNumber；这里在进入课件页 / 左栏节变化时把左栏节同步进 pptState。
+  useEffect(() => {
+    if (!lessonFirst || currentStage !== 'ppt' || !wbLesson) return;
+    if (Number(pptState && pptState.viewLessonNumber) === Number(wbLesson)) return;
+    setPptState((prev) => applyPptViewLesson(prev, wbLesson));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentStage, wbLesson]);
   const wbSelectVideoLesson = (ln) => {
     const existing = arr(videoArtifacts).filter((a) => a.type === 'video_prompt' && a.status !== 'deleted' && Number(a.metadata?.lessonNumber) === Number(ln))
       .sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0))[0];
@@ -147,21 +155,37 @@ export function useWorkbench(d) {
       for (const [p, name] of PRODUCTS) {
         const st = row.products[p]; const arts = row.artifacts[p] || [];
         if (st === 'dirty') out.push({ lessonNumber: row.lessonNumber, product: p, productName: name, level: 'warn', text: `${name}：${humanReason((arts.find((a) => a.dirty) || {}).dirtyReason) || '上游改了，需重看'}` });
-        const ap = arts.filter((a) => a.status !== 'deleted' && a.metadata?.autoPath && a.metadata.autoPath.reviewed !== true).length;
-        if (ap) out.push({ lessonNumber: row.lessonNumber, product: p, productName: name, level: 'warn', text: `${name}：AI 铺路的草稿还没复核（${ap} 份）——看一眼点确认` });
+        // 2026-09-26 台账 B13②：按节写清楚；已自动确认的 → 「我看过了」；复核未过没确认的 → 「看过后点确认」
+        const apArts = arts.filter((a) => a.status !== 'deleted' && a.metadata?.autoPath && a.metadata.autoPath.reviewed !== true);
+        if (apArts.length) {
+          const pending = apArts.some((a) => a.metadata.autoPath.pendingConfirm || !a.confirmed);
+          out.push({ lessonNumber: row.lessonNumber, product: p, productName: name, level: 'warn', text: `第 ${row.lessonNumber} 节 ${name}：${pending ? 'AI 铺路生成、复核有提醒，还没确认——看一眼点「确认」' : 'AI 铺路生成并自动确认，还没经你看过——看一眼点「我看过了」'}` });
+        }
       }
     }
+    // 课程级：进度表也可能是铺路生成的（PRODUCTS 里没有 schedule，原来只拦报告、不提示）
+    const schAp = arr(stageArtifacts && stageArtifacts.schedule).filter((a) => a && a.status !== 'deleted' && a.metadata?.autoPath && a.metadata.autoPath.reviewed !== true);
+    if (schAp.length) out.push({ lessonNumber: 0, product: 'schedule', productName: '教学进度表', level: 'warn', text: '教学进度表：AI 铺路生成并自动确认，还没经你看过——看一眼点「我看过了」' });
     for (const j of wbJobs.jobs) {
       const bad = j.status === 'failed' || (j.status === 'done' && j.result && j.result.success === false);
       if (bad) out.push({ lessonNumber: Number(j.scope?.lessonNumber) || 0, product: CHANNEL_PRODUCT[j.channel], productName: CHANNEL_LABEL[j.channel] || j.channel, level: 'block', text: `${jobLabel(j)}：${j.error || (j.result && j.result.error) || '失败'}` });
     }
     return out;
-  }, [lessonMatrix, wbJobs.jobs]);
+  }, [lessonMatrix, wbJobs.jobs, stageArtifacts]);
   const wbOpenIssue = (it) => {
     if (it.product && wbPerLesson.includes(it.product)) { if (it.lessonNumber) setWbLesson(it.lessonNumber); wbSelectProduct(it.product, !unlockedStages.includes(it.product)); }
     else if (['schedule', 'report', 'material'].includes(it.product)) wbSelectCourseItem(it.product);
   };
-  const wbCourseStates = { material: 'none', pptRefs: arr(pptState && pptState.externalReferences).some((r) => r && r.confirmed) ? 'done' : 'none', schedule: courseItemState(stageArtifacts, 'schedule', artifactIsConfirmed, wbJobs.jobs), report: courseItemState(stageArtifacts, 'report', artifactIsConfirmed, wbJobs.jobs) };
+  // 2026-09-26 台账 B7：新课课件还锁着时「课件参考」就是绿点——pptState 切课不清空，上一门课的已确认参考留在内存里。
+  //   绿点条件：课件已解锁 + 参考属于本课（pptState.notebookId 对得上）+ 至少一份已确认。
+  const pptRefsOwn = Number(pptState && pptState.notebookId) === Number(selectedNotebookId);
+  const wbCourseStates = {
+    material: 'none',
+    pptRefs: unlockedStages.includes('ppt') && pptRefsOwn && arr(pptState && pptState.externalReferences).some((r) => r && r.confirmed) ? 'done' : 'none',
+    // B3：只看最新一份主产物（STAGE_PRIMARY_ARTIFACTS），不被旧版 / 导出记录带成「已确认」
+    schedule: courseItemState(stageArtifacts, 'schedule', artifactIsConfirmed, wbJobs.jobs, arr(STAGE_PRIMARY_ARTIFACTS && STAGE_PRIMARY_ARTIFACTS.schedule)),
+    report: courseItemState(stageArtifacts, 'report', artifactIsConfirmed, wbJobs.jobs, arr(STAGE_PRIMARY_ARTIFACTS && STAGE_PRIMARY_ARTIFACTS.report)),
+  };
   const wbChat = wbActions.chat ? async (text) => {
     setWbChatBusy(true); setWbChatReply('');
     try { const r = await wbActions.chat(text); setWbChatReply(typeof r === 'string' ? r : '已按要求修改，看一眼没问题就点「确认」。'); }
@@ -170,6 +194,21 @@ export function useWorkbench(d) {
   } : null;
   // 上游改了的产物：底部按钮变「重新确认」（否则 confirmed=true 的脏产物按钮是灰的，老师无法把"需重看"消掉）
   if (wbRow && wbRow.products && wbRow.products[currentStage] === 'dirty' && wbActions.confirm) { wbActions.confirmLabel = '重新确认'; wbActions.canConfirm = true; }
+  // 2026-09-26 台账 B13②：铺路产物已自动确认（confirmed=true）→ 按钮原来是灰的「已确认」，「还没复核」永远消不掉。
+  //   改为「我看过了」：只把 autoPath.reviewed 置 true（v2:autoPathMarkReviewed），不重新确认、不把下游标脏。
+  {
+    const apUnread = (currentStage === 'schedule'
+      ? arr(stageArtifacts && stageArtifacts.schedule)
+      : arr(wbRow && wbRow.artifacts && wbRow.artifacts[currentStage]))
+      .filter((a) => a && a.status !== 'deleted' && a.confirmed && a.metadata?.autoPath && a.metadata.autoPath.reviewed !== true);
+    if (apUnread.length && (!wbActions.canConfirm || wbActions.confirmLabel === '已确认')) {
+      wbActions.confirmLabel = '我看过了'; wbActions.canConfirm = true;
+      wbActions.confirm = async () => {
+        try { await api.autoPathMarkReviewedV2({ notebookId: selectedNotebookId, artifactIds: apUnread.map((a) => a.id) }); }
+        finally { loadNotebookContext(selectedNotebookId); }
+      };
+    }
+  }
   // 环节组件在 effect 里登记动作（晚一拍）：登记内容有变化才触发一次重渲染，底部按钮不会灰一下；签名不变不重渲染，避免循环
   const [, setRegTick] = useState(0);
   const regSig = useRef({});

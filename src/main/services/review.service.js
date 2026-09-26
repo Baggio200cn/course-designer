@@ -309,9 +309,10 @@ async function reviewAndRevise({ script, notebookContext = {}, aiClient, autoRev
  */
 function reviewGate(qualityMeta) {
   const qm = qualityMeta && typeof qualityMeta === 'object' ? qualityMeta : null;
-  const reviewSkipped = qm ? qm.reviewSkipped === true : true;
+  // 2026-09-26 台账 B9 附带：手贴 / 上传的稿（manualOverride）没有 reviewSkipped 字段，原来被当成"审过"放行
+  const reviewSkipped = qm ? (qm.reviewSkipped === true || (qm.manualOverride === true && qm.reviewSkipped === undefined)) : true;
   const skipReason = qm
-    ? (reviewSkipped ? String(qm.reviewSkipReason || '未记录原因') : '')
+    ? (reviewSkipped ? String(qm.reviewSkipReason || (qm.manualOverride ? '老师手贴 / 上传的稿，未经 AI 审核' : '未记录原因')) : '')
     : '没有质量元数据（导入稿或旧数据，未经 AI 审核）';
   return { reviewed: !reviewSkipped, reviewSkipped, skipReason, gate: reviewSkipped ? 'acknowledge' : 'pass' };
 }

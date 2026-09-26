@@ -1189,3 +1189,11 @@ export function inferPlatformAdvice(mv) {
     ? { target: 'jojo', reason: '内容涉及「' + m[0] + '」等仿真演示对象（规则兜底判定）', mixNote: '', inferred: true }
     : { target: 'jimeng', reason: '内容以场景叙事/案例导入为主（规则兜底判定）', mixNote: '', inferred: true };
 }
+
+// 2026-09-26 台账 B1：进度表反编造字段名的中文映射，单一来源在 shared/v2-stage-helpers（CJS，主进程也用）；这里只再导出给渲染端
+export const SCHEDULE_FIELD_LABEL = {
+  theoryHours: '理论学时', practiceHours: '实践学时', examHours: '考核学时',
+  teacher: '任课教师', className: '授课班级', semester: '学期', textbook: '教材', courseName: '课程名称', department: '教学部', school: '学校',
+  totalHours: '总学时', hoursPerSession: '每次课学时', minutesPerHour: '每学时分钟数',
+};
+export const scheduleFieldLabel = (f) => SCHEDULE_FIELD_LABEL[f] || String(f || '');

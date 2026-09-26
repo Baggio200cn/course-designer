@@ -217,15 +217,18 @@ async function main() {
       .filter((i) => !NO_IMAGE_EXPECTED.has(i.code))
       .forEach((i) => addFinding('ppt', `l2:${i.code}`, i.level, i.where, i.detail));
     // L3：语义 judge（独立质检员）
+    //   2026-09-26 夜测 N1（21 次「judge 回复中未找到 JSON」）：judge 是仪器，它坏了不等于课件坏了——此前与生成同一个 try，
+    //   judge 抛错就把 ppt 记成 block 级 stage-error。现在单独 try：judge 失败记 engine/instrument:l3-judge（warn），ppt 仍按 L2 结果计。
     const { judgePptLesson } = R('src/main/services/l3-judge.service');
-    const j = await judgePptLesson({
-      aiClient: judgeClient, designContent: dc1, pages, lessonMeta, courseName: COURSE, nextLessonTopic: nextTopic,
-    });
-    j.items.filter((it) => !it.pass).forEach((it) =>
-      addFinding('ppt', `l3:${it.id}`, it.severity === '致命' ? 'block' : 'warn', '', `${it.evidence}｜修复方向:${it.fix_hint}`));
-    if (j.driftDetected) addFinding('ppt', 'l3:drift', 'block', '', '课程级漂移（G7 型）');
+    let j = null;
+    try {
+      j = await judgePptLesson({ aiClient: judgeClient, designContent: dc1, pages, lessonMeta, courseName: COURSE, nextLessonTopic: nextTopic });
+      j.items.filter((it) => !it.pass).forEach((it) =>
+        addFinding('ppt', `l3:${it.id}`, it.severity === '致命' ? 'block' : 'warn', '', `${it.evidence}｜修复方向:${it.fix_hint}`));
+      if (j.driftDetected) addFinding('ppt', 'l3:drift', 'block', '', '课程级漂移（G7 型）');
+    } catch (e) { addFinding('engine', 'instrument:l3-judge', 'warn', 'ppt', `L3 judge 失败（仪器噪音，不计课件）：${e.message}`); }
     stageStatus.ppt = 'ok';
-    log(`③ ppt ${pages.length} 页 · L3 verdict=${j.lessonVerdict} drift=${j.driftDetected}`);
+    log(`③ ppt ${pages.length} 页 · L3 ${j ? `verdict=${j.lessonVerdict} drift=${j.driftDetected}` : '仪器失败'}`);
   } catch (e) { stageStatus.ppt = 'error'; addFinding('ppt', 'stage-error', 'block', '', e.message); log(`③ ppt 失败：${e.message}`); }
 
   // ── ④lecture：真实 handler 草稿→正式稿 ─────────────────────────
@@ -274,6 +277,13 @@ async function main() {
   ]) {
     try {
       currentStage = stage;
+      // 2026-09-26 夜测 N6：上游（课件 / 讲稿）没产出时，下游的「先去生成课件」是正确拒答，不是本环节缺陷——
+      //   查的是产物是否存在（judge 失败会把 stageStatus.ppt 记 error 但课件其实已存），缺则 info 级 blocked-by-upstream 并跳过。
+      const artsNow = (await db.listArtifacts({ notebookId: NB })) || [];
+      const hasPpt = artsNow.some((a) => a.type === 'ppt_outline' && a.status !== 'deleted');
+      const hasLecture = artsNow.some((a) => a.type === 'lecture_final' && a.status !== 'deleted');
+      const needs = { quiz: hasPpt, homework: hasLecture, video: true }[stage];
+      if (needs === false) { stageStatus[stage] = 'skipped'; addFinding(stage, `blocked-by-upstream`, 'info', '', `上游产物缺失（${stage === 'quiz' ? '课件' : '讲稿'}），本环节跳过`); log(`${stage} 跳过：上游缺`); continue; }
       const info = await run();
       stageStatus[stage] = 'ok';
       log(`${stage} ${info}`);
@@ -356,12 +366,15 @@ async function main() {
         .filter((i) => !NO_IMG2.has(i.code))
         .forEach((i) => addFinding('C2', `l2:${i.code}`, i.level, i.where, i.detail));
       const { judgePptLesson } = R('src/main/services/l3-judge.service');
-      const j2 = await judgePptLesson({ aiClient: judgeClient, designContent: dc2, pages: pages2, lessonMeta: lm2, courseName: COURSE, nextLessonTopic: '' });
-      j2.items.filter((it) => !it.pass).forEach((it) =>
-        addFinding('C2', `l3:${it.id}`, it.severity === '致命' ? 'block' : 'warn', '', `${it.evidence}｜${it.fix_hint}`));
-      if (j2.driftDetected) addFinding('C2', 'l3:drift', 'block', '', '课程级漂移');
+      let j2 = null;
+      try {
+        j2 = await judgePptLesson({ aiClient: judgeClient, designContent: dc2, pages: pages2, lessonMeta: lm2, courseName: COURSE, nextLessonTopic: '' });
+        j2.items.filter((it) => !it.pass).forEach((it) =>
+          addFinding('C2', `l3:${it.id}`, it.severity === '致命' ? 'block' : 'warn', '', `${it.evidence}｜${it.fix_hint}`));
+        if (j2.driftDetected) addFinding('C2', 'l3:drift', 'block', '', '课程级漂移');
+      } catch (e) { addFinding('engine', 'instrument:l3-judge', 'warn', 'C2', `L3 judge 失败（仪器噪音，不计课件）：${e.message}`); }   // N1 同上
       stageStatus.C2 = 'ok';
-      log(`C2 第2节深检 ${pages2.length} 页 · L3 verdict=${j2.lessonVerdict} drift=${j2.driftDetected}`);
+      log(`C2 第2节深检 ${pages2.length} 页 · L3 ${j2 ? `verdict=${j2.lessonVerdict} drift=${j2.driftDetected}` : '仪器失败'}`);
     } catch (e) { stageStatus.C2 = 'error'; addFinding('C2', 'stage-error', 'block', '', e.message); }
   }
 
@@ -408,6 +421,11 @@ async function main() {
       const nb40 = await db.createNotebook({ name: `[gap-engine] E2-mph40 ${startedAt.slice(0, 10)}`, teacher: '吕智嫔', school: '广州纺校', totalHours: 72, hoursPerSession: 2, minutesPerHour: 40 });
       const NB40 = Number(nb40.id);
       await db.createArtifact({ notebookId: NB40, type: 'design_doc', stage: 'design', title: '教学设计 第1节', content: dc1, format: 'json', status: 'generated', confirmed: true, metadata: { lessonNumber: 1, topic: topic1 } });
+      // 2026-09-26 夜测 N6：讲稿 handler 自 2026-08-10 起要求本节有已确认课件骨架（按页序展开）；夹具此前只给了教学设计 → 每周三 / 周日必挂。
+      //   用主链刚生成的课件页；主链课件失败（pages 空）则本题跳过而不是记 block。
+      const pagesForE2 = Array.isArray(pages) ? pages : [];
+      if (!pagesForE2.length) { stageStatus.E2 = 'skipped'; addFinding('E2', 'blocked-by-upstream', 'info', '', '主链课件未产出，E2 跳过'); throw Object.assign(new Error('__skip__'), { skip: true }); }
+      await db.createArtifact({ notebookId: NB40, type: 'ppt_outline', stage: 'ppt', title: '课件 第1节', content: { pages: pagesForE2 }, format: 'json', status: 'generated', confirmed: true, metadata: { lessonNumber: 1, topic: topic1 } });
       const dR = await H['v2:lessonGenerateDraft'](null, { notebookId: NB40, lessonMeta, referenceMaterials: [{ name: '第1节教学设计', content: JSON.stringify(dc1).slice(0, 6000) }], ...AUTH });
       if (!dR.success) throw new Error(dR.error);
       const fR = await H['v2:lessonGenerateFormal'](null, { notebookId: NB40, priorDraft: String(dR.data?.draftScript || ''), lessonMeta, ...AUTH });
@@ -420,7 +438,7 @@ async function main() {
       if (maxEnd > 84) addFinding('E2', 'E2:timeline-not-40', 'block', '', `时间轴最大 ${maxEnd} 分钟 > 80（2学时×40），疑似仍按45算`);
       stageStatus.E2 = (!fell && maxEnd <= 84) ? 'ok' : 'error';
       log(`E2 mph=40 讲稿 ${script40.length} 字 · 时间轴max=${maxEnd}min · 回退=${fell ? '有' : '无'}`);
-    } catch (e) { stageStatus.E2 = 'error'; addFinding('E2', 'stage-error', 'block', '', e.message); }
+    } catch (e) { if (!e.skip) { stageStatus.E2 = 'error'; addFinding('E2', 'stage-error', 'block', '', e.message); } }
   }
 
   // ── E3 轮转考题：两节同沙箱防串课（周四；曾翻车：quiz/homework 串课 CodexR1-A）──

@@ -34,6 +34,7 @@ export const CHANNEL_PRODUCT = {
   'v2:autoPathRun': 'autopath',
   'v2:analyzeReference': 'ppt', 'v2:buildMaterialIndex': 'material',   // 2026-09-08：参考解读 / 素材向量索引也进任务台
   'v2:pptLessonBatchStep': 'ppt', 'v2:lectureLessonBatchStep': 'lecture', 'v2:quizLessonBatchStep': 'quiz', 'v2:homeworkLessonBatchStep': 'homework',
+  'v2:buildVisualWorld': 'ppt', 'v2:adoptWebMaterial': 'material', 'v2:extractWebText': 'material', 'v2:readImageOcr': 'material', 'v2:searchGapCandidates': 'material', 'v2:generateFrameworkInfographic': 'design',
 };
 export const CHANNEL_LABEL = {
   'v2:generateDesign': '教学设计', 'v2:importDesign': '导入教学设计',
@@ -47,6 +48,10 @@ export const CHANNEL_LABEL = {
   'v2:autoPathRun': '目标直达（AI 铺路）', 'v2:generateStageInfographic': '信息图', 'v2:generateDiagram': '示意图',
   'v2:analyzeReference': '参考解读', 'v2:buildMaterialIndex': '素材向量索引',
   'v2:pptLessonBatchStep': '课件（批量·整节）', 'v2:lectureLessonBatchStep': '讲稿（批量·整节）', 'v2:quizLessonBatchStep': '测验（批量·整节）', 'v2:homeworkLessonBatchStep': '作业（批量·整节）',
+  // 2026-09-26 台账 B2：以下通道原来没有中文名，任务台显示英文 buildVisualWorld；门禁 verify-visual-world 断言 job-channels.json 里每个通道都在这张表里
+  'v2:buildVisualWorld': '本课视觉世界抽取', 'v2:adoptWebMaterial': '网页素材收录', 'v2:extractWebText': '网页正文抽取', 'v2:generateFrameworkInfographic': '框架信息图', 'v2:readImageOcr': '图片文字识别', 'v2:searchGapCandidates': '补漏检索',
+  'course:generateOutlines': '微课脚本大纲', 'course:generateScenes': '微课分镜', 'course:rebuildSingleFlow': '微课单镜重建', 'course:runPipeline': '微课管线',
+  'images:generateGeneric': '配图生成', 'images:generateStructured': '结构化配图', 'infocard:generate': '信息卡', 'notebook:generateResearch': '课程调研', 'videos:generateT2V': '文生视频',
 };
 export function jobLabel(job) {
   const sc = (job && job.scope) || {};
@@ -119,7 +124,15 @@ export function buildLessonMatrix({ scheduleRows = [], designLessons = [], stage
 export const STATE_LABEL = { none: '还没有', running: '生成中', draft: '待确认', done: '已确认', dirty: '上游改了 · 需重看' };
 
 /** 课程级三件事的状态（进度表 / 报告；备课资料不分状态） */
-export function courseItemState(stageArtifacts, key, isConfirmed, jobs) {
+export function courseItemState(stageArtifacts, key, isConfirmed, jobs, types = null) {
   const running = (jobs || []).some((j) => j && (j.status === 'queued' || j.status === 'running') && CHANNEL_PRODUCT[j.channel] === key);
-  return productState(stageArtifacts[key] || [], isConfirmed, running);
+  let list = stageArtifacts[key] || [];
+  // 2026-09-26 台账 B3：重新生成进度表后页头仍「已确认」——列表里混着旧版确认表和 schedule_export_word（status=exported 也算确认），
+  //   productState 见到任一确认就报 done。改为：只看指定类型里最新的一份（老师眼前那份）。
+  if (Array.isArray(types) && types.length) {
+    const live = list.filter((a) => a && a.status !== 'deleted' && types.includes(a.type));
+    const latest = live.slice().sort((a, b) => String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || '')) || (Number(b.id) - Number(a.id)))[0];
+    list = latest ? [latest] : [];
+  }
+  return productState(list, isConfirmed, running);
 }
