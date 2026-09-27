@@ -65,7 +65,7 @@ function seedAnchors({ notebook = {}, courseContext = null, designs = [], refs =
   for (const ch of Array.isArray(cc.chapters) ? cc.chapters : []) for (const p of Array.isArray(ch && ch.practiceItems) ? ch.practiceItems : []) push(p, '实物', '语境档案');
   for (const r of Array.isArray(refs) ? refs : []) {
     const subs = r && r.structured && Array.isArray(r.structured.subjects) ? r.structured.subjects : [];
-    for (const s of subs) push(s, '实物', '参考图');
+    for (const s of subs) if (!looksLikePerson(s)) push(s, '实物', '参考图');   // 2026-09-27 C4-b：参考图只学画风与实物，人物 / 角色不进锚点
   }
   return normalizeWorld({ anchors: out, mode: 'auto', source: 'seed' }).anchors;
 }
@@ -82,7 +82,7 @@ function buildExtractPrompt({ notebook = {}, courseContext = null, designs = [],
     notebook.softwareTools ? `工具软件：${notebook.softwareTools}` : '',
     Array.isArray(cc.chapters) && cc.chapters.length ? `章节：${cc.chapters.map((c) => c && c.title).filter(Boolean).slice(0, 20).join('；')}` : '',
     kps.length ? `教学设计要点：${kps.join('；')}` : '',
-    refSubjects.length ? `老师上传的参考图里出现的主体：${refSubjects.join('；')}` : '',
+    refSubjects.length ? `老师上传的参考图里出现的主体（已去掉人物 / 角色）：${refSubjects.join('；')}` : '',
     materialsDigest ? `## 备课素材节选\n${materialsDigest}` : '',
     '',
     '## 任务',
@@ -91,7 +91,7 @@ function buildExtractPrompt({ notebook = {}, courseContext = null, designs = [],
     '- realm=story **案例故事世界（≤ 1/3）**：备课素材里示例作品 / 案例剧本里的人物、场景、道具（如某个角色、某个故事场景）。它们只用于案例页和情境导入页，不代表课程本身。',
     '- kind 五选一：实物、场景、动作（写成"手在做什么"）、工具（实体工具；软件只写其实体载体如"数位板 / 监视器"，不写软件名）、人物（角色或职业人物）。',
     '- 要具体到能画：写「分镜工程表」不写「流程」；写「场记板」不写「管理」。不要抽象名词（规范 / 参数 / 逻辑 / 标准 / 能力）、不要课程术语本身、不要文字 / 图表 / UI、不要软件名。',
-    '- 参考图主体优先收录；素材里反复出现的实物优先。',
+    '- 参考图主体里的实物 / 场景优先收录；参考图里的人物 / 角色一律不收（参考图只用来学画风）；素材里反复出现的实物优先。',
     '- 只输出 JSON：{ "anchors": [ { "term": "≤12字", "kind": "实物|场景|动作|工具|人物", "realm": "craft|story", "why": "≤15字" } ] }',
   ].filter(Boolean).join('\n');
 }
@@ -120,6 +120,9 @@ function materialsDigest(materials = [], cap = 6000) {
 // ── 页型 / 注入块 / 审计 / 定点重排 ───────────────────────────────────────
 const PAGE_ABSTRACT_RE = /目标|考评|考核|评价|标准|小结|总结|作业|反思|回顾|导入|预告|要求|规范/;
 const STRUCTURE_RE = /封面|目录|过渡|章节页|结束|谢谢|感谢|路线图/;   // 2026-09-26 C4：「感谢观看」页原来落到 direct，被要求塞锚点（参考图里的人物就此上了封底）
+/** 2026-09-27 台账 C4（老师拍板 b）：参考图解读出的主体里，人物 / 角色一律不进锚点库——否则风格参考图里的女主角会被当成"本课该画的东西"每页都画 */
+const PERSON_RE = /人物|角色|主角|女主|男主|少女|少年|女孩|男孩|女生|男生|女性|男性|美女|帅哥|人像|头像|肖像|半身像|全身像|模特|演员|老师|教师|学生|学员|孩子|儿童|青年|老人|老者|工人|师傅|职员|店员|顾客|路人|士兵|战士|公主|王子|新娘|新郎|女子|男子|小姐|先生|夫人|(?:^|[^自])画像/;
+function looksLikePerson(s) { return PERSON_RE.test(String(s || '')); }
 function classifyPage(page) {
   const s = `${(page && page.pageType) || ''} ${(page && page.title) || ''}`;
   if (STRUCTURE_RE.test(s)) return 'structure';
@@ -211,4 +214,4 @@ async function reworkStoryboard({ board, pages, vw, mode, generate, log = () => 
   return { board, receipt: final };
 }
 
-module.exports = { MODES, KINDS, REALMS, REALM_LABEL, looksDrawable, AUTO_MIN, enabled, normalizeWorld, activeAnchors, effectiveMode, seedAnchors, buildExtractPrompt, extractWithAi, materialsDigest, classifyPage, CLASS_LABEL, renderAnchorBlock, findAnchorsIn, auditStoryboard, reworkStoryboard };
+module.exports = { looksLikePerson, MODES, KINDS, REALMS, REALM_LABEL, looksDrawable, AUTO_MIN, enabled, normalizeWorld, activeAnchors, effectiveMode, seedAnchors, buildExtractPrompt, extractWithAi, materialsDigest, classifyPage, CLASS_LABEL, renderAnchorBlock, findAnchorsIn, auditStoryboard, reworkStoryboard };

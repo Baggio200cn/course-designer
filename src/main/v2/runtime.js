@@ -1163,15 +1163,14 @@ function createV2Runtime(deps = {}) {
               console.log('[image-gen] 本页参考图启用（优先于整门课参考）：' + pageRefPath);
             } else {
               if (pageRefPath) console.warn('[image-gen] 本页参考图路径存在但文件缺失，回落全局参考：' + pageRefPath);
+              // 2026-09-27 台账 C4（老师拍板「两个都做」之 a）：整门课的「配图风格参考」不再作为图生图输入——
+              //   原来每页都把整张参考图递给画图模型、只靠一句"不要搬人物"隔离（概率性），人物设定图里的角色就此画进了课件封底。
+              //   现在全课风格只走文字风格指令（解读得到的 directive，确定性）；老师给某一页指定的页级参考图仍按上面的分支带图。
               const wfState = typeof db.getWorkflowState === 'function' ? await db.getWorkflowState(notebookId) : null;
               const extRefs = Array.isArray(wfState?.pptExternalReferences) ? wfState.pptExternalReferences : [];
-              const styleRef = extRefs.find((r) => r && r.purpose === 'imageStyle' && r.confirmed && r.imageFilePath);
-              if (styleRef && fsRef.existsSync(styleRef.imageFilePath)) {
-                referenceImage = { filePath: styleRef.imageFilePath };
-                referenceUsed = { scope: 'global', name: String(styleRef.fileName || styleRef.name || pathRef.basename(styleRef.imageFilePath)) };
-                console.log('[image-gen] 整门课参考图模仿已启用：' + styleRef.imageFilePath);
-              } else if (extRefs.some((r) => r && r.purpose === 'imageStyle' && r.confirmed)) {
-                console.log('[image-gen] 配图风格参考已确认但无落盘原件（旧参考请重新上传或重新确认一次），本次仅文字风格指令生效');
+              if (extRefs.some((r) => r && r.purpose === 'imageStyle' && r.confirmed)) {
+                referenceUsed = { scope: 'global-text', name: '' };
+                console.log('[image-gen] 配图风格参考已确认：只用文字风格指令，不把参考图交给画图模型（防主体泄漏，2026-09-27）');
               }
             }
           } catch (refErr) { console.warn('[image-gen] 参考图解析失败(不阻断)：' + refErr.message); }

@@ -704,8 +704,9 @@ const fakeDb = {
       '图生图：参考图落盘 IPC + preload 暴露（base64 不入库，只存路径）');
     ok(/imageFilePath: String\(r\.imageFilePath/.test(read('src/main/index.js')),
       '图生图：imageFilePath 进持久化白名单（重启后参考仍生效）');
-    ok(/参考图模仿已启用/.test(read('src/main/v2/runtime.js')),
-      '图生图：服务端单一卡点读已确认参考（单页/批量/pipeline 全路径生效）');
+    // 2026-09-27 台账 C4-a（老师拍板）：整门课风格参考不再带图，只页级参考带图；卡点仍在 runtime 单一处
+    ok(/本页参考图启用（优先于整门课参考）/.test(read('src/main/v2/runtime.js')) && /只用文字风格指令，不把参考图交给画图模型/.test(read('src/main/v2/runtime.js')),
+      '图生图：服务端单一卡点——页级参考带图；整门课风格参考只文字指令（2026-09-27 起）');
     ok((read('src/renderer/src/v2/PptStage.jsx').match(/saveRefImage/g) || []).length >= 2,
       '图生图：上传即落盘 + 老参考重确认时补落盘');
     // 2026-08-10 老师实测 osnews 抓取失败：链接活的、抓取器功能正常，是瞬时网络波动
@@ -1969,6 +1970,13 @@ const fakeDb = {
           ok((ge8.match(/instrument:l3-judge/g) || []).length >= 2 && /blocked-by-upstream/.test(ge8) && /type: 'ppt_outline', stage: 'ppt', title: '课件 第1节'/.test(ge8), 'F108/N1+N6：judge 失败记仪器噪音不计课件；下游缺上游记 info 跳过；E2 夹具补课件骨架');
           // C4 安全项
           ok(/封面\|目录\|过渡\|章节页\|结束\|谢谢\|感谢\|路线图/.test(read('src/main/services/visual-world.service.js')), 'F108/C4：「感谢观看」算结构页，不塞锚点');
+          // 2026-09-27 老师拍板「两个都做」
+          const rtC4 = read('src/main/v2/runtime.js');
+          ok(!/整门课参考图模仿已启用/.test(rtC4) && /scope: 'global-text'/.test(rtC4) && /本页参考图启用（优先于整门课参考）/.test(rtC4), 'F108/C4-a：整门课风格参考图不再作图生图输入（只文字风格指令）；页级参考图仍带图');
+          const vwC4 = require(path.join(ROOT, 'src/main/services/visual-world.service.js'));
+          const seedC4 = vwC4.seedAnchors({ notebook: {}, courseContext: {}, designs: [], refs: [{ confirmed: true, purpose: 'imageStyle', structured: { subjects: ['场记板', '女主角设定图', '穿校服的少女'] } }] }).map((a) => a.term);
+          ok(seedC4.includes('场记板') && !seedC4.some((t) => /女主角|少女/.test(t)) && vwC4.looksLikePerson('闹事醉汉的画像') && !vwC4.looksLikePerson('自画像练习本'), 'F108/C4-b行为：参考图主体里的人物 / 角色不进锚点，实物照收');
+          ok(/filter\(\(s\) => !vwSvc\.looksLikePerson\(s\)\)/.test(read('src/main/ipc/v2/ppt.handlers.js')) && /参考图里的人物 \/ 角色一律不收/.test(read('src/main/services/visual-world.service.js')), 'F108/C4-b：AI 抽取的参考主体同样过滤人物；抽取提示词改口');
         }
         // ── F101（2026-09-06 学校端反馈 4 · v4.8 第①批「三栏归位」：外壳从 V2App 抽出，只搬不改逻辑）──────
         {
