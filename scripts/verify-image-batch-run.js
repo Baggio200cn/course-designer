@@ -1,0 +1,171 @@
+#!/usr/bin/env node
+'use strict';
+/**
+ * verify-image-batch-run.js — 服务端托管化第三批门禁（2026-09-27）：配图批量 + 合成搬到服务端
+ *
+ *   ① 调度：两路逐页、可重试错误等 5/15/30 秒、每页最多 4 次、不可重试直接判败、已完成跳过、停止不开新页
+ *   ② 与页面端同一条可重试判定正则（逐字比对 V2App 里桌面版循环那份）
+ *   ③ 运行单本体：出图 → 写回该节课件（只改配图字段、同一份课件串行写回不丢页）→ 合成 → 断点 → 按节重新归档
+ *   ④ 登记 / 续跑：按原页清单续（去掉已完成的）、同课一张在跑、没有任务台时 NO_SERVER_BATCH
+ *   ⑤ 保存保护：服务器配图在跑时，页面整页保存缺图的页用库里的图
+ *   ⑥ 合成模块：零 import 纯函数；V2App 不再自带合成；服务器端注入无头 Chrome 真渲染一张 1920×1080 PNG（本机无浏览器则跳过并提示）
+ *   ⑦ 页面接线：Web 有任务台交给服务器、盯进度、只留停止、续跑横幅、关页面不拦
+ * 零 AI：pglite 内存库 + 进程内假 handler。
+ */
+if (!process.env.YUKE_PG_URL) process.env.YUKE_PG_URL = 'pglite://memory';
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const ROOT = path.resolve(__dirname, '..');
+const client = require(path.join(ROOT, 'src/main/database/pg/client.js'));
+const store = require(path.join(ROOT, 'src/main/jobs/job-store.js'));
+const ib = require(path.join(ROOT, 'src/main/ipc/v2/image-batch-run.handlers.js'));
+const wb = require(path.join(ROOT, 'src/main/services/ppt-page-writeback.service.js'));
+const sc = require(path.join(ROOT, 'src/main/services/slide-composite.service.js'));
+const { HANDLERS } = require(path.join(ROOT, 'src/main/ipc/_invoke.js'));
+
+let pass = 0; let fail = 0; let skip = 0;
+const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ ' + m); } };
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+// 1×1 PNG
+const PNG1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+
+function fakeDb(outlines) {
+  const arts = outlines.map((o, i) => ({ id: 100 + i, type: 'ppt_outline', stage: 'ppt', status: 'confirmed', confirmed: true, metadata: { lessonNumber: o.ln }, content: { pptPages: o.pages, lessonContext: { lessonNumber: o.ln } } }));
+  const updates = [];
+  return {
+    arts, updates,
+    listArtifacts: async () => arts,
+    getArtifactById: async (id) => arts.find((a) => a.id === id) || null,
+    updateArtifact: async (id, patch) => { await new Promise((r) => setTimeout(r, 5)); const a = arts.find((x) => x.id === id); updates.push({ id, patch }); if (a && patch.content) a.content = patch.content; return a; },
+    getNotebookById: async () => ({ id: 7, name: '漫剧课' }),
+  };
+}
+
+(async () => {
+  console.log('\n═══ verify-image-batch-run · 配图批量与合成搬到服务端 ═══\n');
+  await client.ensureSchema();
+
+  // ── ① 调度 ────────────────────────────────────────────────────
+  const waits = []; const calls = [];
+  const st = await ib.scheduleImages([{ id: 'a', pageNumber: 1 }, { id: 'b', pageNumber: 2 }, { id: 'c', pageNumber: 3 }, { id: 'd', pageNumber: 4 }, { id: 'e', pageNumber: 5 }], {
+    hooks: {
+      isDone: (id) => id === 'a',
+      sleepMs: async (ms) => { waits.push(ms); return true; },
+      runPage: async (p, attempt) => {
+        calls.push(p.id + attempt);
+        if (p.id === 'b' && attempt < 3) return { ok: false, error: '文本服务当前繁忙' };
+        if (p.id === 'c') return { ok: false, error: '内容安全拦截' };
+        if (p.id === 'd') return { ok: false, error: '429 too many' };
+        return { ok: true };
+      },
+    },
+  });
+  ok(st.done.sort().join() === 'b,e' && st.failed.map((f) => f.pageId).sort().join() === 'c,d', '① 已完成跳过；繁忙重试后成功；不可重试 / 重试用尽判败');
+  ok(!calls.includes('c2') && calls.filter((c) => c.startsWith('d')).length === 4, '① 不可重试的不重试；可重试的每页最多 4 次');
+  ok(waits.slice(0, 2).join() === '5000,15000' && waits.includes(30000), `① 等待 5 / 15 / 30 秒（实际 ${waits.join('/')}）`);
+  let n = 0;
+  const st2 = await ib.scheduleImages([1, 2, 3, 4].map((i) => ({ id: String(i) })), { lanes: 1, hooks: { shouldStop: () => n >= 2, runPage: async () => { n += 1; return { ok: true }; } } });
+  ok(st2.aborted && st2.done.length === 2, '① 停止后不再开新页');
+
+  // ── ② 规则一致 ───────────────────────────────────────────────
+  const v2 = read('src/renderer/src/v2/V2App.jsx');
+  const pageRe = (v2.match(/const RETRYABLE = (\/[^\n]+?\/i);/) || [])[1];
+  ok(pageRe === String(ib.RETRYABLE), `② 可重试判定正则与页面端逐字一致（${pageRe ? '一致' : '页面端没找到'}）`);
+  ok(ib.WAITS_S.join() === '5,15,30' && ib.MAX_ATTEMPTS === 4 && /const waitS = \[5, 15, 30\]\[attempt\]/.test(v2) && /for \(let attempt = 0; attempt < 4; attempt\+\+\)/.test(v2), '② 等待秒数与次数与页面端一致');
+
+  // ── ③ 运行单本体 ──────────────────────────────────────────────
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'yuke-img-run-'));
+  const imgA = path.join(tmp, 'a.png'); fs.writeFileSync(imgA, PNG1);
+  const db = fakeDb([
+    { ln: 1, pages: [{ id: 'p1', pageNumber: 1, title: '封面', _lessonNumber: 1, needImage: true }, { id: 'p2', pageNumber: 2, title: '导入', _lessonNumber: 1, needImage: true, imagePath: '' }] },
+    { ln: 2, pages: [{ id: 'q1', pageNumber: 1, title: '实操', _lessonNumber: 2, needImage: true }] },
+  ]);
+  const regs = new Map();
+  ib.register({ handle: (ch, fn) => { regs.set(ch, fn); HANDLERS.set(ch, fn); } }, () => ({ db, app: { getPath: () => tmp } }));
+  const genCalls = []; const archived = [];
+  HANDLERS.set('v2:generatePptPageCandidates', async (event, payload) => { genCalls.push({ id: payload.page.id, course: payload.courseName, style: payload.globalImageStyle, job: Boolean(event.__job) }); return { success: true, data: { page: { imagePath: imgA, imageUrl: '' } } }; });
+  HANDLERS.set('v2:archivePptLessons', async (event, payload) => { archived.push(payload.lessons.join(',')); return { success: true, data: { failed: [] } }; });
+  const runEvs = []; global.__yukeJobs = { enabled: true, runEvent: async (e) => { runEvs.push(e); return true; } };
+  let cp = { donePageIds: ['p0'] };   // 重领前已画完的一页
+  const progress = [];
+  const job = { id: 77, attempt: 1, checkpoint: cp, setProgress: async (p) => progress.push(p), setCheckpoint: async (o) => { cp = { ...cp, ...o }; }, isCancelled: () => false };
+  const pages = [{ id: 'p0', pageNumber: 9, _lessonNumber: 1, needImage: true, imagePrompt: '早就画完' }, { id: 'p1', pageNumber: 1, _lessonNumber: 1, needImage: true, imagePrompt: '场记板特写' }, { id: 'p2', pageNumber: 2, _lessonNumber: 1, needImage: true, imagePrompt: '分镜工程表' }, { id: 'q1', pageNumber: 1, _lessonNumber: 2, needImage: true, imagePrompt: '数位板' }];
+  const r1 = await regs.get('v2:imageBatchRun')({ __job: job }, { notebookId: 7, pages, templateKey: 'magazine_editorial', template: { variant: 'magazine' }, courseName: '', globalImageStyle: '暖色扁平' });
+  ok(r1.success && r1.data.done === 4 && genCalls.length === 3 && !genCalls.some((c) => c.id === 'p0') && genCalls.every((c) => c.course === '漫剧课' && c.style === '暖色扁平' && c.job), '③ 逐页调现有出图 handler（重领前画完的跳过；课程名缺省用服务器上的真名、带配图风格）');
+  const l1 = db.arts[0].content.pptPages;
+  ok(l1[0].imagePath === imgA && l1[1].imagePath === imgA && l1[1].imagePrompt === '分镜工程表' && l1[0].title === '封面' && db.arts[1].content.pptPages[0].imagePath === imgA, '③ 写回该节课件：只改配图字段，文字不动；同一节两页并发写回都在（不丢页）');
+  ok(db.arts[0].confirmed === true && db.updates.every((u) => Object.keys(u.patch).join() === 'content'), '③ 写回不动确认状态');
+  ok(cp.donePageIds.includes('p1') && cp.donePageIds.includes('q1') && cp.donePageIds.includes('p0'), '③ 每画完一页写断点（保留重领前的已完成页）');
+  ok(archived.join('|') === '1,2', '③ 跑完按节重新归档课程库（涉及第 1、2 节）');
+  const lastP = progress[progress.length - 1];
+  ok(lastP && lastP.kind === 'images' && lastP.total === 4 && lastP.doneCount === 4 && lastP.step === 4 && /配图已完成 4\/4/.test(lastP.text), '③ 进度形状：kind=images、step/total、文字人话');
+  ok(['started', 'page.done', 'finished'].every((t) => runEvs.some((e) => e.type === t)), '③ 经过事件：开始 / 每页完成 / 结束');
+  const noWin = await sc.compositeOnServer({ page: { id: 'x', needImage: true }, template: {}, imagePath: imgA, outDir: tmp });
+  ok(noWin === '', '③ 纯 Node 环境拿不到浏览器 → 只跳过合成（配图照算成功，不误判失败）');
+
+  // ── ④ 登记 / 续跑 ────────────────────────────────────────────
+  delete global.__yukeJobs;
+  ok((await regs.get('v2:imageBatchRunStart')({}, { notebookId: 7, pages })).code === 'NO_SERVER_BATCH', '④ 没有任务台 → NO_SERVER_BATCH（页面走页面端循环）');
+  const T = 'TI';
+  global.__yukeJobs = { enabled: true, enqueue: (o) => store.enqueue({ tenant: T, ...o }), latest: (o) => store.latest({ tenant: T, ...o }), cancel: (id) => store.cancel(id, T), get: (id) => store.get(id, T) };
+  const s1 = await regs.get('v2:imageBatchRunStart')({}, { notebookId: 7, pages: [...pages, pages[0], { id: 'z', imageBase64: 'x'.repeat(100) }], templateKey: 'k', template: { variant: 'magazine' }, scope: { lessonNumber: 0, skipExisting: false } });
+  const j1 = s1.success ? await store.get(s1.data.runId, T) : null;
+  ok(j1 && j1.payload.pages.length === 5 && !('imageBase64' in j1.payload.pages[4]) && j1.maxAttempts === 3 && j1.scope.stage === 'images', '④ 登记配图运行单：页去重、剥掉 base64、maxAttempts 3');
+  ok((await regs.get('v2:imageBatchRunStart')({}, { notebookId: 7, pages })).data.reused === true, '④ 同课一张在跑 → 返回那张');
+  await store.cancel(j1.id, T);
+  await client.query("UPDATE jobs SET checkpoint = $2::jsonb WHERE id = $1", [j1.id, JSON.stringify({ donePageIds: ['p0', 'p1', 'p2'] })]);
+  const s2 = await regs.get('v2:imageBatchRunStart')({}, { notebookId: 7, resumeRunId: j1.id });
+  const j2 = s2.success ? await store.get(s2.data.runId, T) : null;
+  ok(j2 && j2.payload.pages.map((p) => p.id).join() === 'q1,z' && j2.payload.resumedFrom === j1.id && j2.payload.template && j2.payload.template.variant === 'magazine', '④ 续跑：按上一张的原页清单去掉已完成的（范围、模板都保留——中断的"全部节重新配图"也续得回来）');
+  const stat = await regs.get('v2:imageBatchRunStatus')({}, { notebookId: 7 });
+  ok(stat.success && stat.data.runId === j2.id && stat.data.total === 2 && stat.data.remaining === 2, '④ 状态：总页数与剩余页数（续跑横幅用）');
+  const can = await regs.get('v2:imageBatchRunCancel')({}, { notebookId: 7 });
+  ok(can.success && can.data.cancelled && (await store.get(j2.id, T)).status === 'cancelled', '④ 停止只取消这一张配图运行单');
+
+  // ── ⑤ 保存保护 ───────────────────────────────────────────────
+  const db2 = fakeDb([{ ln: 1, pages: [{ id: 'p1', imagePath: '/srv/new.png', compositeImagePath: '/srv/c.png' }, { id: 'p2', imagePath: '/srv/b.png' }] }]);
+  const incoming = [{ id: 'p1', imagePath: '', compositeImagePath: '' }, { id: 'p2', imagePath: '/teacher/replaced.png' }, { id: 'p3', imagePath: '' }];
+  const kept = await wb.preserveServerImages(db2, 7, incoming);
+  ok(kept === 1 && incoming[0].imagePath === '/srv/new.png' && incoming[0].compositeImagePath === '/srv/c.png' && incoming[1].imagePath === '/teacher/replaced.png', '⑤ 缺图的页用库里服务器刚写的图；老师自己换过图的页不动');
+  const rt = read('src/main/v2/runtime.js');
+  const saveFn = rt.slice(rt.indexOf('    savePptStage(payload = {}) {'), rt.indexOf('    savePptStage(payload = {}) {') + 4000);
+  ok(/_ja\.latest\(\{ notebookId, channel: 'v2:imageBatchRun', live: true \}\)/.test(saveFn) && /preserveServerImages\(db, notebookId, normalized\.pptPages\)/.test(saveFn), '⑤ 保护只在服务器配图运行单在跑时生效（接在 savePptStage 里）');
+  const wr = await wb.patchPptPage(db2, { notebookId: 7, lessonNumber: 9, pageId: 'p1', patch: {} });
+  ok(wr.ok === false && /第 9 节还没有课件/.test(wr.reason), '⑤ 写回找不到那节课件时如实说明（不乱写别的节）');
+
+  // ── ⑥ 合成模块 ───────────────────────────────────────────────
+  const comp = read('src/renderer/src/v2/slide-compositor.js');
+  ok(!/^\s*import\s/m.test(comp) && !/\brequire\(/.test(comp) && /export async function compositeFromDataUrl\(/.test(comp) && /export async function compositePageSlide\(/.test(comp), '⑥ 合成模块零 import，导出纯合成与页面端外壳');
+  ok(!/function _renderMagazineSlide\(/.test(v2) && !/async function compositePageSlide\(/.test(v2) && /import \{ compositePageSlide \} from '\.\/slide-compositor'/.test(v2), '⑥ V2App 不再自带合成（只 import 一份）');
+  ok(v2.split('\n').length < 5200, `⑥ V2App 瘦身到 ${v2.split('\n').length} 行（原 5641）`);
+  const script = sc.compositorScript();
+  ok(!/^export /m.test(script) && /async function compositeFromDataUrl\(/.test(script), '⑥ 服务器端注入脚本：去掉 export 后可在浏览器直接执行');
+  let bs = null; try { bs = require(path.join(ROOT, 'src/server/browser-shim.js')); } catch (_) { bs = null; }
+  const chrome = bs && typeof bs.findChromium === 'function' ? bs.findChromium() : null;
+  if (!chrome) { skip++; console.log('  ○ 跳过：本机没有 chrome / chromium——真渲染合成未验（服务器上必须补跑）'); }
+  else {
+    const out = await sc.compositeOnServer({ page: { id: 'real-1', pageNumber: 3, title: '分镜工程表的四个格子', subtitle: '把剧本拆成可拍的镜头', keyContent: ['景别', '机位', '时长'], pageType: '知识讲解', needImage: true, imageCaption: '分镜示意' }, template: { variant: 'magazine', accentColor: '#C0392B', background: '#F2ECE1' }, imagePath: imgA, outDir: tmp, BrowserWindow: bs.PwBrowserWindow });
+    let size = null;
+    if (out && fs.existsSync(out)) { try { const sharp = require('sharp'); const m = await sharp(out).metadata(); size = `${m.width}x${m.height}`; } catch (e) { size = 'sharp:' + e.message; } }
+    ok(Boolean(out) && size === '1920x1080', `⑥ 服务器端无头 Chrome 真渲染一张合成图（${size || '没出图'}）`);
+    try { await bs.shutdown(); } catch (_) { /* ignore */ }
+  }
+
+  // ── ⑦ 页面接线 ───────────────────────────────────────────────
+  const ibm = read('src/renderer/src/v2/workbench/image-batch.js');
+  ok(/export function normalizeBatchImagePage\(/.test(ibm) && /normalizeBatchImagePage\(page, \{ courseName: selectedNotebook\?\.name \|\| '课程'/.test(v2) && /pages: pagesToGenerate\.map\(\(p\) => normalizeBatchImagePage\(p,/.test(v2), '⑦ 页面端循环与服务器提交用同一份提示词归一');
+  ok(/if \(isServerImageRun\(api\)\) \{/.test(v2) && /startServerImageRun\(api, \{/.test(v2) && /watchServerImageRun\(api, selectedNotebookId, \{/.test(v2), '⑦ Web 有任务台 → 交给服务器，并盯进度（任何设备打开都能接着看）');
+  ok(/batchImageControl=\{batchProgress\.server \? \{\s*\n\s*paused: false, pause: null, resume: null,/.test(v2) && /api\.imageBatchRunCancelV2\(\{ notebookId: selectedNotebookId \}\)/.test(v2) && /if \(!batchProgress\.running \|\| batchProgress\.server\) \{ window\.onbeforeunload = null;/.test(v2), '⑦ 服务器在配图：只留停止（取消这一张运行单）；关页面不拦');
+  const ps = read('src/renderer/src/v2/PptStage.jsx');
+  ok(/data-testid="image-run-resume"/.test(ps) && /handleBatchGenerateImages\(\{ resumeRunId: imageRunResume\.runId \}\)/.test(ps) && /\{!batchImageControl\.pause \? null :/.test(ps), '⑦ 续跑横幅按原页清单续；不支持暂停时不显示暂停按钮');
+  const { CHANNEL_MAX_MIN } = require(path.join(ROOT, 'src/main/jobs/worker.js'));
+  ok(CHANNEL_MAX_MIN['v2:imageBatchRun'] === 360 && /v2ImageBatchRunHandlers\.register\(ipcMain, getDeps\)/.test(read('src/main/ipc/_registry.js')) && ['imageBatchRunStartV2', 'imageBatchRunStatusV2', 'imageBatchRunCancelV2'].every((k) => read('src/preload/index.js').includes(k + ':')), '⑦ 接线：Worker 360 分钟 / 注册表 / preload');
+  ok(/'v2:imageBatchRun', 'v2:imageBatchRunStart', 'v2:imageBatchRunStatus', 'v2:imageBatchRunCancel'/.test(read('scripts/gen-job-channels.js')) && /'v2:imageBatchRun': '配图运行单'/.test(read('src/renderer/src/v2/workbench/lesson-matrix.js')), '⑦ 不走 HTTP 自动投单；任务台中文名');
+  ok(/verify-image-batch-run\.js/.test(read('package.json').split('"verify:gate"')[1] || ''), '本门禁已串进 verify:gate');
+
+  console.log(`\n═══ 结果：${pass}/${pass + fail} 通过${skip ? `（跳过 ${skip}）` : ''} ═══`);
+  try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) { /* ignore */ }
+  try { await client.closeAll(); } catch (_) { /* ignore */ }
+  process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error(e && e.stack || e); process.exit(1); });

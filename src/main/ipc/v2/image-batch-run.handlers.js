@@ -1,0 +1,210 @@
+/**
+ * image-batch-run.handlers.js — 配图批量运行单（2026-09-27 服务端托管化第二块）
+ *
+ * 为什么：每一页出图早已是服务器任务单，但整批的循环、失败重试、把图片路径写回课件、合成（标题要点画到图上）
+ *   都在老师的浏览器里——页面一停配图就停（09-20 补缺 54 张跑到第 24 张，电脑休眠后剩下 30 张没人登记）。
+ *
+ * 现在：页面做完「提示词预检」后只提交一次（每页已按页面端同一套规则归一好的 page + 模板），服务器登记一张
+ *   v2:imageBatchRun，Worker 领走：两路并发逐页 → 调**现有的** v2:generatePptPageCandidates 出图（不复制生成逻辑）
+ *   → 服务器写回该节课件（ppt-page-writeback，只改配图字段、按产物串行）→ 服务器端合成（slide-composite：
+ *   注入无头 Chrome 执行与页面端同一份 slide-compositor.js）→ 记断点（donePageIds）。全部跑完按节重新归档课程库。
+ *   · 重试：与页面端同一条可重试判定正则、等 5 / 15 / 30 秒、每页最多 4 次（门禁逐字比对正则）。
+ *   · 续跑：按原来的页清单续（中断的「全部节重新配图」也续得回来——原来一律退化成"补缺"）。
+ *   · 停止：不再开新页，在画的那一张画完即止。
+ * 桌面版 / JSON 账本模式没有任务表 → start 返回 NO_SERVER_BATCH，页面走原来的页面端循环。
+ */
+const path = require('path');
+const { invokeHandler, invokeHandlerWithEvent } = require('../_invoke');
+const writeback = require('../../services/ppt-page-writeback.service');
+const composite = require('../../services/slide-composite.service');
+
+const RUN_CHANNEL = 'v2:imageBatchRun';
+const jobsApi = () => (global.__yukeJobs && global.__yukeJobs.enabled ? global.__yukeJobs : null);
+// —— 与页面端 V2App.handleBatchGenerateImages 同一套（门禁逐字比对）——
+const RETRYABLE = /限流|繁忙|暂时不可用|请求过多|429|rate|too many|quota|并发|超时|timeout|ECONNRESET|fetch failed|network|503|502/i;
+const WAITS_S = [5, 15, 30];
+const MAX_ATTEMPTS = 4;
+const LANES = 2;
+const MAX_PAGES = 400;
+const HEAVY = ['imageBase64', 'imageDataUri', 'dataUri', 'base64', '_preview'];
+
+const sleep = (ms, shouldStop) => new Promise((resolve) => {
+  const t0 = Date.now();
+  const tick = () => { if (shouldStop && shouldStop()) return resolve(false); if (Date.now() - t0 >= ms) return resolve(true); setTimeout(tick, Math.min(1000, ms)); };
+  tick();
+});
+function cleanPage(p) { const o = { ...(p || {}) }; for (const k of HEAVY) delete o[k]; return o; }
+
+/** 纯调度（门禁可直接喂假 hooks）：LANES 路逐页，每页最多 4 次，可重试错误等 5/15/30 秒 */
+async function scheduleImages(pages, { hooks, lanes = LANES }) {
+  const state = { done: [], failed: [], active: [], retry: null, aborted: false };
+  let cursor = 0;
+  const shouldStop = () => Boolean(hooks.shouldStop && hooks.shouldStop());
+  const doSleep = hooks.sleepMs || ((ms) => sleep(ms, shouldStop));
+  async function runOne(page) {
+    const id = String(page.id);
+    if (hooks.isDone && hooks.isDone(id)) return;
+    state.active.push(id);
+    let res = null;
+    try {
+      for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+        if (shouldStop()) { state.aborted = true; res = null; break; }
+        try { res = await hooks.runPage(page, attempt + 1); } catch (e) { res = { ok: false, error: (e && e.message) || String(e) }; }
+        if (res.ok) break;
+        if (!RETRYABLE.test(String(res.error || '')) || attempt === MAX_ATTEMPTS - 1) break;
+        const waitMs = WAITS_S[attempt] * 1000;
+        state.retry = { pageNumber: page.pageNumber, lessonNumber: Number(page._lessonNumber) || null, waitMs, error: String(res.error || '').slice(0, 200) };
+        hooks.onEvent && hooks.onEvent('page.retry', page, state.retry);
+        const slept = await doSleep(waitMs);
+        state.retry = null;
+        if (slept === false) { state.aborted = true; res = null; break; }
+      }
+    } finally { const k = state.active.indexOf(id); if (k >= 0) state.active.splice(k, 1); }
+    if (res === null) return;
+    if (res.ok) { state.done.push(id); hooks.onEvent && hooks.onEvent('page.done', page, { composite: res.composite !== false }); }
+    else { state.failed.push({ pageId: id, pageNumber: page.pageNumber, lessonNumber: Number(page._lessonNumber) || null, error: String(res.error || '失败').slice(0, 300) }); hooks.onEvent && hooks.onEvent('page.fail', page, { error: res.error }); }
+  }
+  async function lane() {
+    while (cursor < pages.length) {
+      if (shouldStop()) { state.aborted = true; return; }
+      await runOne(pages[cursor++]);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(lanes, pages.length)) }, () => lane()));
+  return state;
+}
+
+function register(ipcMain, getDeps) {
+  ipcMain.handle('v2:imageBatchRunStart', async (event, payload = {}) => {
+    try {
+      const ja = jobsApi();
+      if (!ja) return { success: false, code: 'NO_SERVER_BATCH', error: '服务器端配图需要任务台（Postgres），本环境走页面端配图' };
+      const notebookId = Number(payload.notebookId);
+      if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      const running = await ja.latest({ notebookId, channel: RUN_CHANNEL, live: true });
+      if (running) return { success: true, data: { runId: running.id, reused: true } };
+      let base = payload;
+      let pages = Array.isArray(payload.pages) ? payload.pages : [];
+      // 续跑：按上一张运行单的原页清单，去掉已完成的（中断的「全部节重新配图」也续得回来）
+      if (payload.resumeRunId) {
+        const old = await ja.get(Number(payload.resumeRunId));
+        if (!old || old.channel !== RUN_CHANNEL || Number(old.payload && old.payload.notebookId) !== notebookId) return { success: false, error: '找不到上次的配图批量' };
+        const done = new Set(((old.checkpoint && old.checkpoint.donePageIds) || []).map(String));
+        base = old.payload || {};
+        pages = (Array.isArray(base.pages) ? base.pages : []).filter((p) => !done.has(String(p.id)));
+        if (!pages.length) return { success: false, error: '上次的配图已经全部完成，没有要续的' };
+      }
+      pages = pages.filter((p) => p && p.id != null).map(cleanPage);
+      const seen = new Set(); pages = pages.filter((p) => (seen.has(String(p.id)) ? false : (seen.add(String(p.id)), true)));
+      if (!pages.length) return { success: false, error: '没有要配图的页面' };
+      if (pages.length > MAX_PAGES) return { success: false, error: `一次最多 ${MAX_PAGES} 页，请按节分批` };
+      const { job, reused } = await ja.enqueue({
+        channel: RUN_CHANNEL,
+        payload: {
+          notebookId, pages, templateKey: String(base.templateKey || ''), template: base.template && typeof base.template === 'object' ? base.template : null,
+          courseName: String(base.courseName || ''), globalImageStyle: String(base.globalImageStyle || ''), scope: base.scope || null,
+          resumedFrom: payload.resumeRunId ? Number(payload.resumeRunId) : null,
+        },
+        idempotencyKey: `imagerun:${notebookId}`,
+        scope: { notebookId, lessonNumber: null, stage: 'images' },
+        maxAttempts: 3,
+      });
+      return { success: true, data: { runId: job.id, reused, total: pages.length } };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  ipcMain.handle('v2:imageBatchRunStatus', async (event, payload = {}) => {
+    try {
+      const ja = jobsApi();
+      if (!ja) return { success: true, data: { status: 'unsupported' } };
+      const notebookId = Number(payload.notebookId);
+      const j = await ja.latest({ notebookId, channel: RUN_CHANNEL });
+      if (!j) return { success: true, data: { status: 'idle' } };
+      const total = j.payload && Array.isArray(j.payload.pages) ? j.payload.pages.length : 0;
+      const doneIds = (j.checkpoint && j.checkpoint.donePageIds) || [];
+      return { success: true, data: { runId: j.id, status: j.status, progress: j.progress || null, error: j.error || '', total, remaining: Math.max(0, total - doneIds.length), scope: (j.payload && j.payload.scope) || null, finishedAt: j.finishedAt } };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  ipcMain.handle('v2:imageBatchRunCancel', async (event, payload = {}) => {
+    try {
+      const ja = jobsApi();
+      if (!ja) return { success: false, error: '本环境没有服务器端配图' };
+      const j = await ja.latest({ notebookId: Number(payload.notebookId), channel: RUN_CHANNEL, live: true });
+      if (!j) return { success: true, data: { cancelled: false } };
+      await ja.cancel(j.id);
+      return { success: true, data: { cancelled: true, runId: j.id } };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  ipcMain.handle(RUN_CHANNEL, async (event, payload = {}) => {
+    const { db, app } = getDeps();
+    const jb = event && event.__job;
+    const notebookId = Number(payload.notebookId);
+    if (!db || !(notebookId > 0)) return { success: false, error: '配图运行单参数无效' };
+    const pages = Array.isArray(payload.pages) ? payload.pages : [];
+    const cp = { donePageIds: [], ...((jb && jb.checkpoint) || {}) };
+    const doneSet = new Set((cp.donePageIds || []).map(String));
+    const ja = jobsApi();
+    const ev = (type, page, p) => { try { if (ja && typeof ja.runEvent === 'function') void ja.runEvent({ type, lessonNumber: Number(page && page._lessonNumber) || null, payload: { stage: 'images', pageNumber: page && page.pageNumber, ...(p || {}) } }); } catch (_) { /* best-effort */ } };
+    const shouldStop = () => Boolean(jb && typeof jb.isCancelled === 'function' && jb.isCancelled());
+    const courseName = payload.courseName || ((await db.getNotebookById(notebookId)) || {}).name || '课程';
+    let outDir = '';
+    try { outDir = path.join(app.getPath('userData'), 'generated-composites', String(notebookId)); } catch (_) { outDir = ''; }
+    const touchedLessons = new Set();
+    let state = null; let last = 0; let pending = null;
+    const progressOf = () => {
+      const s = state || { done: [], failed: [], active: [] };
+      const done = doneSet.size; const failCount = s.failed.length;
+      return { kind: 'images', step: done + failCount, total: pages.length, text: `配图已完成 ${done}/${pages.length}${failCount ? ` · 失败 ${failCount}` : ''}`, doneCount: done, failCount, failed: s.failed.slice(-50), active: s.active.length, retry: s.retry || null };
+    };
+    const flush = async () => { if (jb && typeof jb.setProgress === 'function') { try { await jb.setProgress(progressOf()); } catch (_) { /* ignore */ } } };
+    const bump = () => { const now = Date.now(); if (now - last > 800) { last = now; void flush(); } else if (!pending) { pending = setTimeout(() => { pending = null; last = Date.now(); void flush(); }, 900); } };
+    const saveCp = async () => { if (jb && typeof jb.setCheckpoint === 'function') { try { await jb.setCheckpoint({ donePageIds: [...doneSet] }); } catch (_) { /* ignore */ } } };
+    const childEvent = () => ({ __job: jb ? { id: jb.id, attempt: jb.attempt, checkpoint: null, setProgress: async () => {}, setCheckpoint: async () => {}, isCancelled: () => shouldStop() } : undefined });
+
+    ev('started', null, { total: pages.length, resumed: doneSet.size > 0, scope: payload.scope || null });
+    await flush();
+    state = await scheduleImages(pages, {
+      hooks: {
+        isDone: (id) => doneSet.has(String(id)),
+        shouldStop,
+        onEvent: (type, page, p) => { ev(type, page, p); bump(); },
+        runPage: async (page) => {
+          const r = await invokeHandlerWithEvent('v2:generatePptPageCandidates', childEvent(), {
+            notebookId, templateKey: payload.templateKey, courseName, page, globalImageStyle: payload.globalImageStyle || '',
+          });
+          if (!r || !r.success) return { ok: false, error: (r && r.error) || '出图失败' };
+          const got = (r.data && r.data.page) || {};
+          const imagePath = got.imagePath || ''; const imageUrl = got.imageUrl || '';
+          if (!imagePath && !imageUrl) return { ok: false, error: '出图成功但没有图片路径' };
+          const merged = { ...page, ...got };
+          let compositeImagePath = '';
+          if (merged.needImage !== false && imagePath && outDir) compositeImagePath = await composite.compositeOnServer({ page: merged, template: payload.template, imagePath, outDir });
+          const wb = await writeback.patchPptPage(db, { notebookId, lessonNumber: page._lessonNumber, pageId: page.id, pageNumber: page.pageNumber, patch: { imagePath, imageUrl, imagePrompt: page.imagePrompt, compositeImagePath } });
+          if (!wb.ok) ev('note', page, { text: `第 ${page.pageNumber} 页图已生成，但写回课件失败：${wb.reason}（刷新后会按图片库补回）` });
+          doneSet.add(String(page.id));
+          if (Number(page._lessonNumber) > 0) touchedLessons.add(Number(page._lessonNumber));
+          await saveCp();
+          return { ok: true, composite: Boolean(compositeImagePath) };
+        },
+      },
+    });
+    if (pending) { clearTimeout(pending); pending = null; }
+    await flush();
+    // 配图后按节重新归档课程库（原来页面端 archiveTouchedLessons 做的事）
+    let archiveNote = '';
+    if (touchedLessons.size) {
+      try {
+        const ar = await invokeHandler('v2:archivePptLessons', { notebookId, lessons: [...touchedLessons].sort((a, b) => a - b) });
+        if (ar && ar.success === false) archiveNote = `课件重新归档失败：${ar.error || '未知'}`;
+        else if (ar && ar.data && Array.isArray(ar.data.failed) && ar.data.failed.length) archiveNote = `第 ${ar.data.failed.map((f) => f.lessonNumber).join('、')} 节重新归档失败`;
+      } catch (e) { archiveNote = '课件重新归档异常：' + e.message; }
+    }
+    const status = state.aborted ? 'cancelled' : (state.failed.length ? 'done_with_notes' : 'done');
+    ev('finished', null, { status, done: doneSet.size, failed: state.failed.length, archiveNote });
+    return { success: true, data: { status, done: doneSet.size, total: pages.length, failed: state.failed, aborted: state.aborted, archiveNote } };
+  });
+}
+
+module.exports = { register, scheduleImages, RUN_CHANNEL, RETRYABLE, WAITS_S, MAX_ATTEMPTS, LANES };

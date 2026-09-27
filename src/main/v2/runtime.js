@@ -739,6 +739,15 @@ function createV2Runtime(deps = {}) {
           const notebook = await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId));
           if (!notebook) throw new Error('Notebook not found');
           const normalized = normalizePptStagePayload(payload);
+          // 2026-09-27 服务端托管化第二块：服务器配图运行单在跑时，页面整页保存可能带着"还没有新图"的旧页——
+          //   来的页缺图、库里同一页有图 → 用库里的（只在运行单在跑时生效，平时保存语义不变）
+          try {
+            const _ja = global.__yukeJobs;
+            if (_ja && _ja.enabled && Array.isArray(normalized.pptPages) && normalized.pptPages.length && await _ja.latest({ notebookId, channel: 'v2:imageBatchRun', live: true })) {
+              const _kept = await require('../services/ppt-page-writeback.service').preserveServerImages(db, notebookId, normalized.pptPages);
+              if (_kept) console.log(`[savePptStage] 服务器配图进行中：${_kept} 页保留了服务器刚写回的图（页面内存里还是旧的）`);
+            }
+          } catch (e) { console.warn('[savePptStage] 服务器配图保存保护失败（放行）：' + e.message); }
           // 2026-08-08 外部参考持久化：单份存 workflowState（不随每节产物重复落盘）。
           //   null = 本次调用没带该字段（如批量确认）→ 跳过不清空。
           if (Array.isArray(normalized.externalReferences)) {

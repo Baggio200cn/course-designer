@@ -2609,9 +2609,10 @@ await test('源 · PPT 配图提示词老师可编辑：不把规则烧进 image
   // 不再"调用"把安全规则烧进可编辑字段的 enhanceAiImagePromptWithSafety(注释提及不算)
   assert(!/enhanceAiImagePromptWithSafety\s*\(/.test(fnMatch[0]), 'ensurePptImagePromptForPage 不应再调用 enhanceAiImagePromptWithSafety(把规则烧进字段)');
   assert(/stripBakedImageSafety/.test(fnMatch[0]), 'ensurePptImagePromptForPage 应用 stripBakedImageSafety 还原纯场景');
-  const app = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'V2App.jsx'), 'utf8');
+  // 2026-09-27：批量配图的提示词归一抽到 workbench/image-batch.js（页面端循环与服务器配图提交共用一份）
+  const app = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'workbench', 'image-batch.js'), 'utf8');
   // 封面/路线图强制清空必须条件化（老师有自定义则尊重）
-  assert(/forceRegenerate = \(page\.pageType === '封面'[\s\S]{0,90}_userScene\.length < 12/.test(app), '封面/路线图强制清空必须条件化(老师有自定义≥12字则不清空)');
+  assert(/forceRegenerate = \(page\.pageType === '封面'[\s\S]{0,90}userScene\.length < 12/.test(app), '封面/路线图强制清空必须条件化(老师有自定义≥12字则不清空)');
 });
 
 await test('源 · 簇B-3 多节批量面板 BatchLessonPanel 接入 PPT 阶段', () => {
@@ -2778,7 +2779,8 @@ await test('源 · 配图中文图注（吕老师：配图有概要又怕乱码�
   const pp = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'script', 'ppt-pipeline-v2.js'), 'utf8');
   assert(/imageCaption:\s*String\(parsed\.imageCaption/.test(pp), 'ppt-pipeline-v2 应解析透传 imageCaption');
   // Canvas 真字体叠加（非 seedream 画字）
-  const app = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'V2App.jsx'), 'utf8');
+  // 2026-09-27 服务端托管化第二块：Canvas 合成从 V2App 搬到 slide-compositor.js（页面端 / 服务器端同源）
+  const app = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'slide-compositor.js'), 'utf8');
   assert(/function _drawImageCaptionBar\s*\(/.test(app), 'V2App 应有 _drawImageCaptionBar（Canvas 真字体图注条）');
   // 至少在杂志风 + guizang content 两处调用
   const calls = (app.match(/_drawImageCaptionBar\s*\(\s*ctx\s*,\s*page\.imageCaption/g) || []).length;
@@ -2792,7 +2794,7 @@ await test('源 · 杂志编排风模板 magazine_editorial（米底/红黑/粗�
     const m = t.match(/magazine_editorial\s*:\s*\{[\s\S]*?variant:\s*'magazine'/);
     assert(m, `${f} magazine_editorial 应 variant:'magazine'`);
   }
-  const app = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'V2App.jsx'), 'utf8');
+  const app = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'slide-compositor.js'), 'utf8');   // 2026-09-27 合成搬出 V2App
   assert(/function _renderMagazineSlide\s*\(/.test(app), 'V2App 应有 _renderMagazineSlide 渲染器');
   // 分发分支：variant==='magazine' → 杂志渲染
   assert(/template\?\.variant === 'magazine'[\s\S]{0,120}_renderMagazineSlide/.test(app), 'compositePageSlide 应对 magazine 变体分发到 _renderMagazineSlide');

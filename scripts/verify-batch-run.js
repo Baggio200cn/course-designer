@@ -126,6 +126,7 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const bl = read('src/renderer/src/v2/BatchLessonPanel.jsx');
   ok(/const serverMode = Boolean\(serverRun && serverRun\.stage && typeof window !== 'undefined' && window\.__YUKE_WEB__ && api && typeof api\.batchRunStartV2 === 'function'/.test(bl) && /if \(serverMode\) \{ const handled = await runServerBatch\(target, \{ resume, onlyLessons \}\); if \(handled\) return; \}/.test(bl), '⑤ Web 有任务台 → 整批交给服务器；NO_SERVER_BATCH 时退回页面端');
   ok(/if \(serverMode && srvRef\.current\.live\) \{ api\.batchRunCancelV2\(\{ notebookId, stage: serverRun\.stage \}\)/.test(bl) && /return \(\) => clearTimeout\(srvTimer\.current\);   \/\/ 卸载只停轮询/.test(bl), '⑤ 停止只取消这一张运行单；离开页面只停轮询（批量照跑）');
+  ok(/if \(costBaseRef\.current\) \{\s*const base0 = costBaseRef\.current; costBaseRef\.current = null;/.test(bl) && /setCostBill\(bill\)/.test(bl.split('const pollServer')[0]), '⑤ 服务器批量跑完也出本批账单（本页从头开着时；与页面端同口径）');
   ok(/data-testid="batch-server-run"/.test(bl) && /interrupted\.server \? interrupted\.reason/.test(bl), '⑤ 服务器在跑时如实说「关页面也不影响」；续跑横幅从服务器读（任何设备）');
   const sites = { 'PptStage.jsx': "stage: 'ppt'", 'LectureStage.jsx': "stage: 'lecture'", 'QuizStage.jsx': "stage: 'quiz'", 'HomeworkStage.jsx': "stage: 'homework'", 'DesignStage.jsx': "stage: 'design'", 'MicroVideoStage.jsx': "stage: 'video'" };
   const missing = Object.entries(sites).filter(([f, k]) => !read('src/renderer/src/v2/' + f).includes('serverRun={') || !read('src/renderer/src/v2/' + f).includes(k)).map(([f]) => f);

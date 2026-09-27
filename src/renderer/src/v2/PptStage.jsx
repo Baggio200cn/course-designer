@@ -552,6 +552,7 @@ export default function PptStage({
   batchImageControl,       // F52a：{ paused, pause(), resume(), stop() } 批量配图控制
   onBatchGenerateLesson,           // 簇B-3：单节生成函数（V2App 提供），有则显示多节批量面板
   onBatchPreflight = null,         // 2026-09-08：批量开跑前一次性校验（V2App 提供）
+  imageRunResume = null,           // 2026-09-27：服务器配图被停 / 出错时的续跑信息 { runId, remaining, reason }
   onBatchPreviewLesson,            // 2026-06-08：批量中单节完成→预览该节
   onBatchPreviewAll,               // 2026-06-08：批量全部完成→预览全部
   onGoNextStage,                   // 2026-08-08：批量确认后直接进入下一环节（课堂讲稿）
@@ -1006,7 +1007,7 @@ export default function PptStage({
           {/* F52a（2026-08-27 老师）：批量配图暂停/停止——当前这张画完即生效，已生成的都已保存 */}
           {batchProgress.running && batchImageControl ? (
             <span style={{ display: 'flex', gap: 6 }}>
-              {batchImageControl.paused
+              {!batchImageControl.pause ? null : batchImageControl.paused
                 ? <button className="v2-btn v2-btn-xs v2-btn-primary" onClick={batchImageControl.resume}>▶ 继续</button>
                 : <button className="v2-btn v2-btn-xs" onClick={batchImageControl.pause} title="当前这张画完后暂停，不浪费已开始的一张">⏸ 暂停</button>}
               <button className="v2-btn v2-btn-xs" style={{ color: '#DC2626', border: '1px solid #FCA5A5' }}
@@ -1319,6 +1320,15 @@ export default function PptStage({
         {/* 2026-09-20 录屏实测：批量配图由页面端逐页登记，关页面 / 电脑休眠会让剩下的页停掉——回来时如实提示并一键续跑 */}
         {(() => {
           if (batchProgress.running) return null;
+          // 2026-09-27：服务器配图被停 / 出错 → 按原页清单续跑（任何设备都看得到）
+          if (imageRunResume && !batchProgress.running) {
+            return (
+              <div data-testid="image-run-resume" style={{ fontSize: 13, color: '#9A3412', background: '#FFF7ED', border: '1px solid #FDBA74', borderRadius: 6, padding: '8px 12px', margin: '6px 0', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                <span>⚠ 上次服务器配图中途停了（{imageRunResume.reason}）：还剩 {imageRunResume.remaining} 张没画。已画好的不会重画。</span>
+                <button className="v2-btn v2-btn-primary v2-btn-xs" disabled={busy} onClick={() => handleBatchGenerateImages({ resumeRunId: imageRunResume.runId })}>▶ 继续配图（{imageRunResume.remaining} 张）</button>
+              </div>
+            );
+          }
           const _pend = pendingBatch(selectedNotebookId, { kind: 'images' });
           const _left = (Array.isArray(pptState.pptPages) ? pptState.pptPages : []).filter((p) => p.needImage && !String(p.imagePath || p.imageUrl || '').trim()).length;
           if (!_pend) return null;

@@ -122,6 +122,22 @@ export default function BatchLessonPanel({
     if (pg && (wasLive || isNewRun)) setResult(r);
     if (wasLive && s.seenLive) {
       notifyDone(r);
+      // 本批账单：开跑时记过基线（本页从头开着）才算；换设备 / 刷新后回来的不算（与页面端批量同一口径）
+      if (costBaseRef.current) {
+        const base0 = costBaseRef.current; costBaseRef.current = null;
+        Promise.race([fetchUsageSummary(notebookId), new Promise((res) => setTimeout(() => res(null), 5000))]).then((after) => {
+          if (!after || !base0) return;
+          const b0 = base0.total; const a1 = after.total;
+          const bill = {
+            calls: a1.calls - b0.calls, tokensIn: a1.tokensIn - b0.tokensIn, tokensOut: a1.tokensOut - b0.tokensOut, cny: a1.cny - b0.cny,
+            remaining: after.quota && after.quota.remaining != null ? after.quota.remaining : null,
+            perLesson: r.done.length ? (a1.cny - b0.cny) / r.done.length : null,
+            creditMode: Boolean(after.quota && after.quota.mode === 'credit'),
+            credit: (after.credit && base0.credit && after.credit.courseUsed != null && base0.credit.courseUsed != null) ? after.credit.courseUsed - base0.credit.courseUsed : null,
+          };
+          if (bill.calls > 0) { setCostBill(bill); try { window.dispatchEvent(new Event('yuke:cost-updated')); } catch (_) { /* ignore */ } }
+        }).catch(() => {});
+      }
       if (typeof onBatchFinished === 'function') { try { onBatchFinished(r); } catch (_) { /* 不阻断 */ } }
       try { window.dispatchEvent(new CustomEvent('yuke:batch-running', { detail: false })); } catch (_) { /* ignore */ }
     }

@@ -817,7 +817,8 @@ const fakeDb = {
       '全库体检命令就位（交付前一键体检）');
     // 2026-08-11 老师二次拍板：渐变遮罩（方案A）+ 文图双注入
     const va29 = read('src/renderer/src/v2/V2App.jsx');
-    ok(/heroGrad/.test(va29) && /panelGrad/.test(va29) && !/rgba\(\$\{hr\},\$\{hg\},\$\{hb\},0\.86\)`;\n  ctx\.fillRect/.test(va29),
+    const sc29 = read('src/renderer/src/v2/slide-compositor.js');   // 2026-09-27 合成从 V2App 搬到 slide-compositor.js
+    ok(/heroGrad/.test(sc29) && /panelGrad/.test(sc29) && !/rgba\(\$\{hr\},\$\{hg\},\$\{hb\},0\.86\)`;\n  ctx\.fillRect/.test(sc29),
       '渐变遮罩：hero 86% 全幅压暗与 content 93% 实心面板均改三段渐变（图透出来）');
     ok(/transparency: 72/.test(read('src/main/export/ppt.js')) && /transparency: 52/.test(read('src/main/export/ppt.js')),
       '渐变遮罩：导出层全幅覆层改阶梯透明度（pptxgenjs 无真渐变的模拟）');
