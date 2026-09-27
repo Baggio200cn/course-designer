@@ -952,9 +952,10 @@ export default function LectureStage({
   };
 
   // ── 簇B-3：单节讲稿生成（草稿→正式→保存→确认，全程不依赖 form state，供批量循环）──
-  const generateOneLecture = async (lesson) => {
+  // 2026-09-27：一节的 lessonMeta 单独成函数——一节一张单 与 批量运行单 共用同一份
+  const lectureMetaOf = (lesson) => {
     const m = lesson._meta || {};
-    const lessonMeta = {
+    return {
       lessonNumber: lesson.lessonNumber,
       topic: m.topic || lesson.topic || '',
       chapter: m.chapter || '',
@@ -962,6 +963,9 @@ export default function LectureStage({
       practiceHours: m.practiceHours || 0,
       weekRange: m.weekRange || '',
     };
+  };
+  const generateOneLecture = async (lesson) => {
+    const lessonMeta = lectureMetaOf(lesson);
     try {
       // 2026-09-08 Web 模式一节一张单（草稿 → 正式稿 → 保存 → 确认 全在服务器端）；刷新不丢，未经审核仍不代确认
       if (typeof window !== 'undefined' && window.__YUKE_WEB__ && typeof api.lectureLessonBatchStepV2 === 'function') {
@@ -1094,6 +1098,7 @@ export default function LectureStage({
               busy={busy}
               api={api}
               onBatchFinished={() => { refreshLessons(); onArtifactsRefresh?.(); setReviewToken((t) => t + 1); }}
+              serverRun={{ stage: 'lecture', item: (l) => ({ lessonMeta: lectureMetaOf(l), lessonId: l._existingId || undefined }) }}
             />
             {/* 2026-08-20 老师问「在哪里批量输出」：全部节讲稿一键导出 Word 到课程库
                 （单节确认也会自动归档到 04-课堂讲稿；这个按钮用于随时整批重导） */}

@@ -404,6 +404,7 @@ export default function DesignStage({
             /* 2026-08-06 老师：「我要跑的肯定是批量的合成完信息图的文件」→ 信息图设置放在批量面板里。
                放这里而不是单节里的原因：36 节逐节设置等于没有批量。单节页仍可换版式覆盖个别节。 */
             onBatchFinished={() => setReviewRefresh((x) => x + 1)}
+            serverRun={batchInfographic ? null : { stage: 'design', item: () => ({}) }}
             settingsSlot={(
               <div style={{ border: '1px solid #CBD5E1', borderRadius: 8, padding: '8px 10px', background: '#F8FAFC' }}>
                 <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>📊 信息图（随批量一起产出）</div>

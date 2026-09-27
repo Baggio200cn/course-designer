@@ -82,7 +82,7 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const routing = require(path.join(ROOT, 'src/main/api/ai-routing.json')).channels;
   const pre = read('src/preload/index.js');
   ok(four.every((c) => jc.includes(c)) && four.every((c) => routing[c] === 'create') && four.every((c) => pre.includes(`'${c}'`)), '④ 四通道在 job-channels（Worker 单）/ ai-routing（create）/ preload');
-  ok(/pptBatchStepWeb\(api, \{/.test(read('src/renderer/src/v2/V2App.jsx')) && /api\.pptLessonBatchStepV2\(\{/.test(read('src/renderer/src/v2/workbench/batch-step.js')) && /api\.lectureLessonBatchStepV2\(\{/.test(read('src/renderer/src/v2/LectureStage.jsx')) && /api\.quizLessonBatchStepV2\(\{/.test(read('src/renderer/src/v2/QuizStage.jsx')) && /api\.homeworkLessonBatchStepV2\(\{/.test(read('src/renderer/src/v2/HomeworkStage.jsx')), '④ 四处前端 generateOne 在 Web 模式投单（桌面仍走老路）');
+  ok(/pptBatchStepWeb\(api, \{/.test(read('src/renderer/src/v2/V2App.jsx')) && /api\.pptLessonBatchStepV2\((\{|pptBatchStepPayload\()/.test(read('src/renderer/src/v2/workbench/batch-step.js')) && /api\.lectureLessonBatchStepV2\(\{/.test(read('src/renderer/src/v2/LectureStage.jsx')) && /api\.quizLessonBatchStepV2\(\{/.test(read('src/renderer/src/v2/QuizStage.jsx')) && /api\.homeworkLessonBatchStepV2\(\{/.test(read('src/renderer/src/v2/HomeworkStage.jsx')), '④ 四处前端 generateOne 在 Web 模式投单（桌面仍走老路）');
   const lm = read('src/renderer/src/v2/workbench/lesson-matrix.js');
   ok(four.every((c) => lm.includes(`'${c}': `)) && /课件（批量·整节）/.test(lm), '④ 任务台：四通道有产物归属与中文标签');
   ok(/v2BatchStepHandlers\.register\(ipcMain, getDeps\)/.test(read('src/main/ipc/_registry.js')), '④ 注册表已挂');

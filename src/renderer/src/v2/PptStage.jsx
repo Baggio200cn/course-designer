@@ -6,6 +6,7 @@ import BatchReviewPanel from './BatchReviewPanel';   // 2026-08-08：② 批量�
 // 2026-08-07：与讲稿阶段统一三段式。老师原话「课件模块环节也是一样的（乱）」
 import StageSection from './StageSection';
 import { buildPptTextFramework, PPT_TEMPLATE_PRESETS } from './stage-helpers';
+import { pptBatchStepPayload } from './workbench/batch-step';   // 2026-09-27 批量运行单：一节的请求体与一节一张单同源
 // v4.3.3 新版 · PPT 网格最大化预览（老师反馈：视觉预览不能撑满）
 import { PreviewFullscreen, PreviewFullscreenToggle } from './PreviewFullscreen';
 import VisualWorldPanel from './workbench/VisualWorldPanel';   // 2026-09-08 本课视觉世界（配图取材锚点库）
@@ -1321,12 +1322,12 @@ export default function PptStage({
           const _pend = pendingBatch(selectedNotebookId, { kind: 'images' });
           const _left = (Array.isArray(pptState.pptPages) ? pptState.pptPages : []).filter((p) => p.needImage && !String(p.imagePath || p.imageUrl || '').trim()).length;
           if (!_pend) return null;
-          if (!_left) { clearPending(selectedNotebookId); return null; }
+          if (!_left) { clearPending(selectedNotebookId, { kind: 'images' }); return null; }
           return (
             <div data-testid="ppt-images-interrupted" style={{ flexBasis: '100%', fontSize: 13, color: '#9A3412', background: '#FFF7ED', border: '1px solid #FDBA74', borderRadius: 6, padding: '8px 12px', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
               <span>⚠ 上次批量配图中途停了（页面被关闭或电脑休眠）：还有 {_left} 页没图。已经出好的图都在，不会重做。</span>
               <button className="v2-btn v2-btn-primary v2-btn-xs" disabled={busy} onClick={() => handleBatchGenerateImages({ skipExisting: true })}>▶ 继续配图（补 {_left} 页）</button>
-              <button className="v2-btn v2-btn-xs" onClick={() => { clearPending(selectedNotebookId); setPptState((prev) => ({ ...prev })); }}>不用了</button>
+              <button className="v2-btn v2-btn-xs" onClick={() => { clearPending(selectedNotebookId, { kind: 'images' }); setPptState((prev) => ({ ...prev })); }}>不用了</button>
             </div>
           );
         })()}
@@ -2884,7 +2885,8 @@ export default function PptStage({
                 {' '}{(pptState.externalReferences || []).filter((r) => r.confirmed).length} 份参考**
                 （风格/内容进页面规划，配图风格进出图）；未确认的不会生效。
               </div>
-              <BatchLessonPanel preflight={onBatchPreflight} concurrency={2} notebookId={selectedNotebookId} postFix={{ label: '补漏/对齐', run: (ln) => api.pptCoverageFixV2({ notebookId: selectedNotebookId, lessonNumber: ln }) }} stageLabel="教学课件" lessons={_batchLessons} generateOne={onBatchGenerateLesson} busy={busy || batchProgress.running} onPreviewLesson={onBatchPreviewLesson} onPreviewAll={onBatchPreviewAll} api={api} />
+              <BatchLessonPanel preflight={onBatchPreflight} concurrency={2} notebookId={selectedNotebookId} postFix={{ label: '补漏/对齐', run: (ln) => api.pptCoverageFixV2({ notebookId: selectedNotebookId, lessonNumber: ln }) }} stageLabel="教学课件" lessons={_batchLessons} generateOne={onBatchGenerateLesson} busy={busy || batchProgress.running} onPreviewLesson={onBatchPreviewLesson} onPreviewAll={onBatchPreviewAll} api={api}
+                serverRun={{ stage: 'ppt', item: (l) => pptBatchStepPayload({ notebookId: selectedNotebookId, lessonNumber: l.lessonNumber, courseName: pptState.courseName || '', pptState }) }} />
             </>
           ) : (
             // F49（2026-08-27 老师「明明是4节课为什么不能批量」）：批量名单=已确认的教学设计。

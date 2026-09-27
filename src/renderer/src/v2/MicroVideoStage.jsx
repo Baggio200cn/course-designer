@@ -59,6 +59,7 @@ export default function MicroVideoStage({
         {Array.isArray(batchLessons) && batchLessons.length >= 2 && typeof onBatchGenerateLesson === 'function' ? (
           <BatchLessonPanel notebookId={notebookId} postFix={{ label: 'AI 先修', run: (ln) => api.videoAutoFixV2({ notebookId: notebookId, lessonNumber: ln }) }} stageLabel="微课视频" lessons={batchLessons} generateOne={onBatchGenerateLesson} busy={busy} api={api}
             onBatchFinished={() => setReviewToken((t) => t + 1)}
+            serverRun={{ stage: 'video', courseName: courseName || '', item: (l) => ({ courseName: courseName || '', videoTopic: l.topic || '', style: microVideoState.style || '写实教学风' }) }}
             settingsSlot={(
               /* 2026-08-26 F19④：风格前置——批量生成前先定风格，整批统一（此前下拉在精修区且没接线） */
               <div className="v2-inline-actions" style={{ alignItems: 'center', gap: 8, margin: '6px 0' }}>

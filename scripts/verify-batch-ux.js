@@ -99,7 +99,7 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   // ⑦ 批量守护 + 重试识别（2026-09-20 录屏实测：电脑休眠 2 小时，补缺 54 张停在第 24 张；首轮 11 张失败 7 张）
   {
     const bg = read('src/renderer/src/v2/workbench/batch-guard.js');
-    ok(/navigator\.wakeLock\.request\('screen'\)/.test(bg) && /visibilitychange/.test(bg) && /beforeunload/.test(bg) && /localStorage\.setItem\(KEY\(meta\.notebookId\)/.test(bg), '⑦ batch-guard：常亮锁 + 切回前台重申请 + 关页提醒 + 本机记录');
+    ok(/navigator\.wakeLock\.request\('screen'\)/.test(bg) && /visibilitychange/.test(bg) && /beforeunload/.test(bg) && /localStorage\.setItem\(KEY\(meta\.notebookId, meta\.kind, meta\.stage\)/.test(bg), '⑦ batch-guard：常亮锁 + 切回前台重申请 + 关页提醒 + 本机记录（2026-09-27 起按 种类 + 环节 分键）');
     const bl = read('src/renderer/src/v2/BatchLessonPanel.jsx');
     ok(/beginBatch\(\{ notebookId, kind: 'lessons', stage: stageLabel, lessons: target\.map/.test(bl) && /finished: Boolean\(batchResult\) && \(!batchResult\.aborted \|\| stopAskedRef\.current\)/.test(bl), '⑦ 按节批量：开跑登记；只有跑完 / 老师主动停才清续跑记录（被动中止保留）');
     ok(/data-testid="batch-interrupted"/.test(bl) && /继续上次批量/.test(bl) && /data-testid="batch-keep-open"/.test(bl), '⑦ 面板：中断横幅一键续跑 + 进行中如实提示');

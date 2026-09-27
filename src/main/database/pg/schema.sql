@@ -204,6 +204,22 @@ CREATE TABLE IF NOT EXISTS job_events (
 );
 CREATE INDEX IF NOT EXISTS job_events_job ON job_events (job_id);
 
+-- 2026-09-27 服务端托管化第三块：运行事件日志——一批生成（目标直达 / 按节批量 / 配图批量）的"经过"，按运行单号串起来，保留 90 天。
+--   job_events 是给浏览器转推的临时通道（1 小时清）；这张表是给老师和维护工程师回看的（src/main/jobs/run-events.js）。
+CREATE TABLE IF NOT EXISTS run_events (
+  seq           bigserial PRIMARY KEY,
+  run_id        bigint      NOT NULL,     -- 运行单 = 那张 jobs.id（目标直达 / 批量运行单）
+  job_id        bigint,                   -- 实际写这条事件的单（运行单内同进程执行时等于 run_id）
+  tenant        text        NOT NULL,
+  notebook_id   bigint,
+  lesson_number int,
+  type          text        NOT NULL,     -- started / step / lesson.done / lesson.fail / finished …
+  payload       jsonb,                    -- 摘要（>4000 字截断）
+  created_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS run_events_run ON run_events (run_id, seq);
+CREATE INDEX IF NOT EXISTS run_events_created ON run_events (created_at);
+
 -- 2026-09-08 素材段落向量（doubao-embedding-vision）：按租户、按段落文本 sha1 存一份，跨课自动去重
 CREATE TABLE IF NOT EXISTS passage_vectors (
   tenant     text NOT NULL,

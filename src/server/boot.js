@@ -26,15 +26,21 @@ function install({ adminCodes } = {}) {
   //   ② 事件汇入：跑在单里的代码（Worker 进程，或 API 进程内 Worker）发出的 webContents.send → job_events，由 API 转推给该租户浏览器。
   if (process.env.YUKE_PG_URL) {
     const store = require(path.join(ROOT, 'src/main/jobs/job-store.js'));
+    const runEvents = require(path.join(ROOT, 'src/main/jobs/run-events.js'));
     const { currentJob } = require(path.join(ROOT, 'src/main/jobs/worker.js'));
     const tenant = () => ctx.currentUserId() || '_system';
     global.__yukeJobs = {
       enabled: true,
       enqueue: ({ channel, payload, idempotencyKey = null, scope = null, maxAttempts }) => store.enqueue({ tenant: tenant(), channel, payload, idempotencyKey, scope, maxAttempts }),
       get: (id) => store.get(id, tenant()),
-      latest: async ({ notebookId = null, channel = null, live = false } = {}) => {
-        const rows = await store.list({ tenant: tenant(), notebookId, limit: 30 });
-        return rows.find((j) => (!channel || j.channel === channel) && (!live || j.status === 'queued' || j.status === 'running')) || null;
+      // 2026-09-27 P0-2 / P0-3：一条 SQL 取本课该通道最新一张（整行带 payload）；原来只扫最新 30 张且 payload 为空
+      latest: ({ notebookId = null, channel = null, live = false, stage = null } = {}) => store.latest({ tenant: tenant(), notebookId, channel, live, stage }),
+      // 2026-09-27 服务端托管化第三块：在单里跑的代码记一条运行事件（run_id 默认 = 当前单；批量运行单内同进程执行时由 scope.runId 指定）
+      runEvent: ({ type, payload = null, lessonNumber = null, runId = null } = {}) => {
+        const j = currentJob(); if (!j || !type) return Promise.resolve(false);
+        const sc = ctx.currentScope() || {};
+        return runEvents.append({ runId: runId || sc.runId || j.id, jobId: j.id, tenant: j.tenant, notebookId: sc.notebookId || null, lessonNumber, type, payload })
+          .then(() => true).catch((e) => { console.warn('[run-events] 记录失败（不影响生成）：' + e.message); return false; });
       },
       cancel: (id) => store.cancel(id, tenant()),
       current: currentJob,

@@ -320,7 +320,8 @@ export default function QuizStage({ selectedNotebookId, api, assistantStatus, se
         {_batchLessons.length >= 2 ? (
           <>
             <BatchLessonPanel notebookId={selectedNotebookId} postFix={{ label: 'AI 先修', run: (ln) => api.quizAutoFixV2({ notebookId: selectedNotebookId, lessonNumber: ln }) }} upstreamPending={{ label: '讲稿', lessons: lecturePending, action: { label: '✅ 一键放行质检通过的讲稿', run: async () => { const r = await api.confirmStageBatchV2({ notebookId: selectedNotebookId, stage: 'lecture' }); if (!r?.success) { window.alert(`放行失败：${r?.error || '未知'}`); return; } setLessonsReloadToken((t) => t + 1); onStageDataChanged?.(); } } }} stageLabel="在线测验" lessons={_batchLessons} generateOne={generateOneQuiz} busy={busy || generating} api={api}
-              onBatchFinished={() => { setReviewToken((t) => t + 1); onStageDataChanged?.(); }} />
+              onBatchFinished={() => { setReviewToken((t) => t + 1); onStageDataChanged?.(); api.quizListV2(selectedNotebookId).then((x) => { if (x?.success) setSavedQuizzes(x.data?.quizzes || []); }).catch(() => {}); }}
+              serverRun={{ stage: 'quiz', item: (l) => ({ topic: l.topic }) }} />
             <div className="v2-inline-actions" style={{ marginTop: 8 }}>
               <button className="v2-btn v2-btn-secondary" disabled={busy || generating}
                 onClick={async () => {

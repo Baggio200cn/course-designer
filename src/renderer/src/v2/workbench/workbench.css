@@ -145,3 +145,10 @@ html[data-yk-shell="wb"] #yuke-job-pill { display: none !important; }
 .wb-drawer-host { position: fixed; top: 57px; right: 0; bottom: 0; width: 0; z-index: 60; pointer-events: none; }   /* 57px = 顶栏高，抽屉不盖住顶栏的「课程信息」开关 */
 .wb-drawer-host .v48-drawer { pointer-events: auto; }
 .wb-drawer-host .v48-drawer { top: 0; }
+
+/* 2026-09-27 运行事件日志「经过」 */
+.wb-runev { margin: 2px 0 8px 76px; padding: 6px 10px; border-left: 2px solid #3F3F3A; font-size: 12px; max-height: 220px; overflow-y: auto; }
+.wb-runev-row { display: grid; grid-template-columns: 70px 1fr; gap: 8px; padding: 1px 0; color: #D6D3CB; }
+.wb-runev-row.bad { color: #F87171; }
+.wb-runev-row.warn { color: #FBBF24; }
+.wb-runev-t { color: #8A877E; font-variant-numeric: tabular-nums; }

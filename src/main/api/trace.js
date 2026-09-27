@@ -128,6 +128,9 @@ function record(rec = {}) {
       channel: scope.channel || '',
       notebookId: scope.notebookId || null,
       lessonNumber: scope.lessonNumber == null ? null : scope.lessonNumber,
+      // 2026-09-27 服务端托管化第三块：哪张单 / 哪一批（Worker 在 scope 里放 jobId；批量运行单内同进程执行时另有 runId）
+      jobId: scope.jobId || null,
+      runId: scope.runId || scope.jobId || null,
       // —— 模型侧 ——
       endpoint: String((rec.body && rec.body.model) || ''),
       urlTail: String(rec.url || '').split('/').slice(-2).join('/'),

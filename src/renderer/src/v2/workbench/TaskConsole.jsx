@@ -9,6 +9,7 @@
  */
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { jobLabel } from './lesson-matrix.js';
+import { RUN_CHANNELS, describeRunEvent, runEventLevel } from './run-events-view.js';   // 2026-09-27 运行事件日志「经过」
 
 const BASE = () => (typeof window !== 'undefined' && window.__YUKE_WEB__ && window.__YUKE_WEB__.base) || '';
 const isWeb = () => typeof window !== 'undefined' && Boolean(window.__YUKE_WEB__);
@@ -63,8 +64,43 @@ export function useJobs(api, notebookId) {
 
 function mmss(ms) { const s = Math.max(0, Math.round(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; }
 
+/** 2026-09-27 服务端托管化第三块：一张运行单（目标直达 / 批量）的经过——点开时拉一次，在跑时每 5 秒增量拉 */
+function RunEvents({ jobId, live }) {
+  const [events, setEvents] = useState([]);
+  const [err, setErr] = useState('');
+  const seqRef = useRef(0);
+  useEffect(() => {
+    let alive = true; let t = null; seqRef.current = 0; setEvents([]); setErr('');
+    const pull = async () => {
+      try {
+        const r = await fetch(`${BASE()}/api/runs/${jobId}/events?after=${seqRef.current}`, { credentials: 'include' });
+        const x = await r.json();
+        if (!alive) return;
+        if (x && x.__error) setErr(x.__error);
+        const list = Array.isArray(x && x.events) ? x.events : [];
+        if (list.length) { seqRef.current = list[list.length - 1].seq; setEvents((prev) => prev.concat(list)); }
+      } catch (e) { if (alive) setErr(String(e && e.message || e)); }
+      if (alive && live) t = setTimeout(pull, 5000);
+    };
+    pull();
+    return () => { alive = false; clearTimeout(t); };
+  }, [jobId, live]);
+  return (
+    <div className="wb-runev" data-testid="wb-run-events">
+      {err ? <div className="wb-runev-row bad">读取经过失败：{err}</div> : null}
+      {events.length ? events.map((e) => (
+        <div key={e.seq} className={`wb-runev-row ${runEventLevel(e)}`}>
+          <span className="wb-runev-t">{e.at ? new Date(e.at).toLocaleTimeString('zh-CN', { hour12: false }) : ''}</span>
+          <span>{describeRunEvent(e)}</span>
+        </div>
+      )) : (!err ? <div className="wb-runev-row">{live ? '刚开始，还没有记录…' : '这张单没有记录经过（早于 2026-09-27 的单不记）'}</div> : null)}
+    </div>
+  );
+}
+
 export default function TaskConsole({ jobs = [], issues = [], onOpen, onCancel, defaultOpen = true }) {
   const [tab, setTab] = useState('jobs');
+  const [runOpen, setRunOpen] = useState(0);   // 展开「经过」的那张运行单
   const [open, setOpen] = useState(defaultOpen);
   const [, force] = useState(0);
   useEffect(() => { const t = setInterval(() => force((x) => x + 1), 1000); return () => clearInterval(t); }, []);
@@ -96,13 +132,19 @@ export default function TaskConsole({ jobs = [], issues = [], onOpen, onCancel, 
               const step = j.status === 'queued' ? (stalled ? '排队中 · 执行服务异常，等待自动恢复' : (othersQueued ? `排队中 · 全平台 ${Number(queue.queued) || 0} 张在排` : '排队中')) : j.status === 'cancelled' ? '已取消' : j.status === 'failed' ? ('失败 · ' + String(j.error || '').slice(0, 40)) : j.status === 'done' ? (j.result && j.result.success === false ? ('未成功 · ' + String(j.result.error || '').slice(0, 40)) : '完成') : ((prog && (prog.text || prog.current)) || '生成中');
               const t = j.startedAt ? mmss((j.finishedAt ? new Date(j.finishedAt).getTime() : now) - new Date(j.startedAt).getTime()) : '--:--';
               return (
-                <div key={j.id} className={`wb-job ${j.status}`} data-testid="wb-job">
+                <React.Fragment key={j.id}>
+                <div className={`wb-job ${j.status}`} data-testid="wb-job">
                   <span className="wb-jid">#{j.id}</span>
                   <span className="wb-jlabel">{jobLabel(j)}</span>
                   <span><span className="wb-jstep">{step}</span><span className="wb-jbar"><i style={{ width: `${pct}%` }} /></span></span>
                   <span className="wb-jt">{t}</span>
-                  <span>{(j.status === 'queued' || j.status === 'running') && onCancel ? <button type="button" onClick={() => onCancel(j.id)}>取消</button> : null}</span>
+                  <span>
+                    {(j.status === 'queued' || j.status === 'running') && onCancel ? <button type="button" onClick={() => onCancel(j.id)}>取消</button> : null}
+                    {RUN_CHANNELS.includes(j.channel) && isWeb() ? <button type="button" data-testid="wb-run-toggle" onClick={() => setRunOpen((v) => (v === j.id ? 0 : j.id))}>{runOpen === j.id ? '收起' : '经过'}</button> : null}
+                  </span>
                 </div>
+                {runOpen === j.id ? <RunEvents jobId={j.id} live={j.status === 'queued' || j.status === 'running'} /> : null}
+                </React.Fragment>
               );
             }) : <div className="wb-cempty">还没有任务。点右上角「生成」试试。</div>
           ) : (

@@ -309,7 +309,8 @@ export default function HomeworkStage({ selectedNotebookId, api, assistantStatus
         {_batchLessons.length >= 2 ? (
           <>
             <BatchLessonPanel notebookId={selectedNotebookId} postFix={{ label: 'AI 先修', run: (ln) => api.homeworkAutoFixV2({ notebookId: selectedNotebookId, lessonNumber: ln }) }} upstreamPending={{ label: '讲稿', lessons: lecturePending, action: { label: '✅ 一键放行质检通过的讲稿', run: async () => { const r = await api.confirmStageBatchV2({ notebookId: selectedNotebookId, stage: 'lecture' }); if (!r?.success) { window.alert(`放行失败：${r?.error || '未知'}`); return; } setLessonsReloadToken((t) => t + 1); onStageDataChanged?.(); } } }} stageLabel="课后作业" lessons={_batchLessons} generateOne={generateOneHomework} busy={busy || generating} api={api}
-              onBatchFinished={() => { setReviewToken((t) => t + 1); onStageDataChanged?.(); }} />
+              onBatchFinished={() => { setReviewToken((t) => t + 1); onStageDataChanged?.(); api.homeworkListV2(selectedNotebookId).then((x) => { if (x?.success) setSavedHomeworks(x.data?.homeworks || []); }).catch(() => {}); }}
+              serverRun={{ stage: 'homework', item: (l) => ({ topic: l.topic, options: { taskCount: 4 } }) }} />
             <div className="v2-inline-actions" style={{ marginTop: 8 }}>
               <button className="v2-btn v2-btn-secondary" disabled={busy || generating}
                 onClick={async () => {

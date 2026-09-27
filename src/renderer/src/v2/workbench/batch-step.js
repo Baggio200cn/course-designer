@@ -24,16 +24,21 @@ export function pptBatchPreflight(pptState, lessons) {
   return { ok: true };
 }
 
-/** 课件：规划 + 补图提示 + 确认 + 质检 全在服务器端 */
-export async function pptBatchStepWeb(api, { notebookId, lessonNumber, courseName, pptState }) {
-  if (!isWebBatchStep(api, 'pptLessonBatchStepV2')) return null;
+/** 课件一节的请求体（一节一张单 与 2026-09-27 批量运行单 共用同一份，不各拼各的） */
+export function pptBatchStepPayload({ notebookId, lessonNumber, courseName, pptState }) {
   const st = pptState || {};
-  const r = await api.pptLessonBatchStepV2({
+  return {
     notebookId, lessonNumber, courseName: courseName || '课程',
     templateKey: st.templateKey || 'magazine_editorial', imageQuality: st.imageQuality || 'medium', mainAccentColor: st.mainAccentColor || '',
     imageStylePreset: st.imageStylePreset || 'flat', styleMode: st.styleMode || 'gnfz',
     externalReferences: (st.externalReferences || []).map(({ imageBase64, ...x }) => x),   // base64 不上传：服务器端本来就不存
-  });
+  };
+}
+
+/** 课件：规划 + 补图提示 + 确认 + 质检 全在服务器端 */
+export async function pptBatchStepWeb(api, { notebookId, lessonNumber, courseName, pptState }) {
+  if (!isWebBatchStep(api, 'pptLessonBatchStepV2')) return null;
+  const r = await api.pptLessonBatchStepV2(pptBatchStepPayload({ notebookId, lessonNumber, courseName, pptState }));
   return unwrap(r, '生成失败');
 }
 

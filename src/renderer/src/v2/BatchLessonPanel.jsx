@@ -43,6 +43,9 @@ export default function BatchLessonPanel({
   preflight = null,   // 2026-09-08：开跑前一次性校验 (lessons)=>Promise<{ok,error}>，不过就直接说原因（不进退避重试）
   onBatchFinished,   // 2026-08-06：批量结束后通知父组件刷新复核面板（此前只在挂载时质检一次 → 老师跑完看到 0 节）
   upstreamPending = null,   // 2026-09-26 台账 B10：{ label:'讲稿', lessons:[3,5], action?:{label,run} } 上游没确认的节——原来直接从名单里消失，没有任何说明
+  // 2026-09-27 服务端托管化第一块：{ stage, item:(lesson)=>payload, courseName? }。Web 版有任务台时，整批交给服务器上的「批量运行单」跑——
+  //   关页面 / 合盖 / 换电脑都不影响；进度、名单、续跑都从服务器读。桌面版 / 无任务台时照旧走页面端 runBatch。
+  serverRun = null,
 }) {
   const [running, setRunning] = useState(false);
   const [stopping, setStopping] = useState(false);   // 点了停止、但当前节还在收尾
@@ -82,6 +85,89 @@ export default function BatchLessonPanel({
   const [costBill, setCostBill] = useState(null);   // P1：本批 AI 账单（Web）
   const costBaseRef = useRef(null);      // 本次批量已完成节次（边跑边亮✓，可点预览）
   const abortRef = useRef(null);
+
+  // ── 2026-09-27 服务器端批量（批量运行单）────────────────────────────────
+  const serverMode = Boolean(serverRun && serverRun.stage && typeof window !== 'undefined' && window.__YUKE_WEB__ && api && typeof api.batchRunStartV2 === 'function' && typeof api.batchRunStatusV2 === 'function');
+  const srvRef = useRef({ runId: 0, live: false, seenLive: false, doneCount: -1 });
+  const srvTimer = useRef(null);
+  const dismissKey = `yuke:batchrun-dismissed:${notebookId}:${serverRun && serverRun.stage}`;
+  const applyServerStatus = (d) => {
+    if (!d || !d.runId) return;
+    const pg = d.progress && d.progress.kind === 'batch' ? d.progress : null;
+    const live = d.status === 'queued' || d.status === 'running';
+    const s = srvRef.current;
+    const isNewRun = s.runId !== d.runId;
+    s.runId = d.runId;
+    if (pg) {
+      const active = Array.isArray(pg.active) ? pg.active : [];
+      setProgress({
+        phase: pg.retry ? 'retry' : 'start', lessonNumber: pg.retry ? pg.retry.lessonNumber : (active[0] || null), attempt: pg.retry ? pg.retry.attempt : 1,
+        waitMs: pg.retry ? pg.retry.waitMs : 0, error: pg.retry ? pg.retry.error : '', total: pg.total || (d.lessons || []).length,
+        doneCount: pg.doneCount || 0, failCount: pg.failCount || 0, active, index: (pg.doneCount || 0) + (pg.failCount || 0),
+      });
+      setLiveDone(Array.isArray(pg.done) ? pg.done : []);
+      if (pg.fixNotes && typeof pg.fixNotes === 'object') setFixNotes(pg.fixNotes);
+      // 预计剩余：服务器记的每节实际耗时中位数 × 剩余 ÷ 并发（首节完成前不猜）
+      const durs = Array.isArray(pg.durations) ? pg.durations.slice().sort((a, b) => a - b) : [];
+      const remaining = Math.max(0, (pg.total || 0) - (pg.doneCount || 0) - (pg.failCount || 0));
+      setEta(durs.length && remaining > 0 ? Math.round(durs[Math.floor(durs.length / 2)] * remaining / Math.max(1, Math.min(remaining, active.length || 1)) / 60000) : (remaining > 0 ? null : 0));
+      if (s.doneCount >= 0 && (pg.doneCount || 0) > s.doneCount && typeof onBatchFinished === 'function') { try { onBatchFinished({ partial: true }); } catch (_) { /* 不阻断 */ } }   // 每完成一节刷新一次名单 / 复核
+      s.doneCount = pg.doneCount || 0;
+    }
+    if (live) { s.live = true; s.seenLive = true; setRunning(true); setInterrupted(null); return; }
+    // 终态
+    const wasLive = s.live; s.live = false;
+    setRunning(false); setStopping(false);
+    const r = { done: pg && Array.isArray(pg.done) ? pg.done : [], failed: pg && Array.isArray(pg.failed) ? pg.failed : [], skipped: pg && Array.isArray(pg.skipped) ? pg.skipped : [], aborted: d.status === 'cancelled' };
+    if (pg && (wasLive || isNewRun)) setResult(r);
+    if (wasLive && s.seenLive) {
+      notifyDone(r);
+      if (typeof onBatchFinished === 'function') { try { onBatchFinished(r); } catch (_) { /* 不阻断 */ } }
+      try { window.dispatchEvent(new CustomEvent('yuke:batch-running', { detail: false })); } catch (_) { /* ignore */ }
+    }
+    // 上次没做完（被停 / 失败 / 中途出错）→ 续跑横幅：还剩哪些节（已完成的不重做）
+    let dismissed = ''; try { dismissed = window.localStorage.getItem(dismissKey) || ''; } catch (_) { /* ignore */ }
+    const left = (d.lessons || []).filter((n) => !r.done.includes(n));
+    if ((d.status === 'cancelled' || d.status === 'failed') && left.length && String(d.runId) !== dismissed) setInterrupted({ lessons: left, server: true, runId: d.runId, reason: d.status === 'failed' ? (d.error || '运行单出错') : '被停止' });
+  };
+  const pollServer = async () => {
+    clearTimeout(srvTimer.current);
+    if (!serverMode || !notebookId) return;
+    try {
+      const st = await api.batchRunStatusV2({ notebookId, stage: serverRun.stage });
+      if (st && st.success && st.data) applyServerStatus(st.data);
+    } catch (_) { /* 网络抖动：下一轮再看 */ }
+    srvTimer.current = setTimeout(pollServer, srvRef.current.live ? 3000 : 20000);
+  };
+  React.useEffect(() => {
+    if (!serverMode) return undefined;
+    srvRef.current = { runId: 0, live: false, seenLive: false, doneCount: -1 };
+    pollServer();
+    return () => clearTimeout(srvTimer.current);   // 卸载只停轮询——批量在服务器上照跑，回来接着看
+  }, [serverMode, notebookId, serverRun && serverRun.stage]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const runServerBatch = async (target, { resume = false, onlyLessons = null } = {}) => {
+    const doneSnapshot = liveDone.slice();
+    const todo = target.filter((l) => !((resume && doneSnapshot.includes(l.lessonNumber)) || (!onlyLessons && !!l.done)));
+    if (!todo.length) { setPreflightError('选中的节都已完成，没有要做的'); return true; }
+    let items;
+    try { items = todo.map((l) => ({ lessonNumber: l.lessonNumber, payload: typeof serverRun.item === 'function' ? (serverRun.item(l) || {}) : {} })); }
+    catch (e) { setPreflightError('准备批量参数出错：' + (e && e.message || e)); return true; }
+    costBaseRef.current = await Promise.race([fetchUsageSummary(notebookId), new Promise((r) => setTimeout(() => r(null), 3000))]);
+    const cc = concurrency ? Math.min(Number(concurrency) || 1, lessonConcurrency()) : lessonConcurrency();
+    const st = await api.batchRunStartV2({ notebookId, stage: serverRun.stage, items, fix: Boolean(shiftLeft && postFix), concurrency: cc, courseName: serverRun.courseName || '' });
+    if (st && st.code === 'NO_SERVER_BATCH') return false;   // 本环境没有任务台 → 调用方走页面端老路
+    if (!st || !st.success) { setPreflightError('批量没能提交：' + ((st && st.error) || '未知')); return true; }
+    try { window.localStorage.removeItem(dismissKey); } catch (_) { /* ignore */ }
+    setInterrupted(null); setResult(null); setCostBill(null);
+    if (!resume) setLiveDone([]);
+    srvRef.current = { runId: st.data.runId, live: true, seenLive: true, doneCount: 0 };
+    setRunning(true); setProgress({ phase: 'start', total: items.length, doneCount: 0, failCount: 0, active: [], index: 0 });
+    try { if (typeof Notification !== 'undefined' && Notification.permission === 'default') Notification.requestPermission().catch(() => {}); } catch (_) { /* ignore */ }
+    try { window.dispatchEvent(new CustomEvent('yuke:batch-running', { detail: true })); } catch (_) { /* ignore */ }
+    srvTimer.current = setTimeout(pollServer, 1500);
+    return true;
+  };
 
   const list = Array.isArray(lessons) ? lessons : [];
   // 已完成 = 父组件标记(l.done) ∪ 本次会话刚做完(liveDone) —— 这样"继续"能正确跳过刚做完的节
@@ -162,6 +248,7 @@ export default function BatchLessonPanel({
       try { const pf = await preflight(target); if (pf && pf.ok === false) { setPreflightError(String(pf.error || '本批现在不能开跑')); return; } }
       catch (e) { setPreflightError('开跑前校验出错：' + (e && e.message || e)); return; }
     }
+    if (serverMode) { const handled = await runServerBatch(target, { resume, onlyLessons }); if (handled) return; }   // 2026-09-27：整批交给服务器
     const doneSnapshot = liveDone.slice();   // 继续时用它跳过"上次已做完"的节
     setInterrupted(null); stopAskedRef.current = false; let batchResult = null;
     const endGuard = beginBatch({ notebookId, kind: 'lessons', stage: stageLabel, lessons: target.map((l) => l.lessonNumber) });
@@ -258,6 +345,8 @@ export default function BatchLessonPanel({
     if (stopping) return;
     stopAskedRef.current = true;
     setStopping(true);
+    // 2026-09-27 服务器端批量：只取消这一张运行单（不再取消本页见过的所有在跑任务）；在做的那一节做完这一次就停
+    if (serverMode && srvRef.current.live) { api.batchRunCancelV2({ notebookId, stage: serverRun.stage }).catch(() => {}).finally(() => { clearTimeout(srvTimer.current); srvTimer.current = setTimeout(pollServer, 1500); }); return; }
     if (abortRef.current) abortRef.current.abort();
     try { api?.cancelGenerationV2?.(); } catch { /* ignore */ }
     // Web：在飞的节各是账本里一张单，跑在 Worker 进程——上面那条砍不到它们，要按单号取消
@@ -416,15 +505,16 @@ export default function BatchLessonPanel({
         </div>
       ) : null}
 
-      {running ? <div data-testid="batch-keep-open" style={{ fontSize: 12, color: '#92400E', background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: 6, padding: '6px 10px', marginBottom: 8 }}>💡 {BATCH_KEEP_OPEN_HINT}</div> : null}
+      {running && serverMode ? <div data-testid="batch-server-run" style={{ fontSize: 12, color: '#166534', background: '#F0FDF4', border: '1px solid #86EFAC', borderRadius: 6, padding: '6px 10px', marginBottom: 8 }}>☁ 这一批已交给服务器在跑：关掉页面、合上电脑、换一台电脑都不影响，回来打开这一页就能看到进度。任务台「经过」可看每一节的情况。</div> : null}
+      {running && !serverMode ? <div data-testid="batch-keep-open" style={{ fontSize: 12, color: '#92400E', background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: 6, padding: '6px 10px', marginBottom: 8 }}>💡 {BATCH_KEEP_OPEN_HINT}</div> : null}
       {!running && interrupted && Array.isArray(interrupted.lessons) ? (() => {
         const left = list.filter((l) => interrupted.lessons.includes(l.lessonNumber) && !l.done && !liveDone.includes(l.lessonNumber));
-        if (!left.length) { clearPending(notebookId); return null; }
+        if (!left.length) { if (!interrupted.server) clearPending(notebookId, { kind: 'lessons', stage: stageLabel }); return null; }
         return (
           <div data-testid="batch-interrupted" style={{ fontSize: 13, color: '#9A3412', background: '#FFF7ED', border: '1px solid #FDBA74', borderRadius: 6, padding: '8px 12px', marginBottom: 8, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-            <span>⚠ 上次批量{stageLabel}中途停了（页面被关闭或电脑休眠）：还剩第 {left.map((l) => l.lessonNumber).join('、')} 节没做。已完成的不会重做。</span>
+            <span>⚠ 上次批量{stageLabel}中途停了（{interrupted.server ? interrupted.reason : '页面被关闭或电脑休眠'}）：还剩第 {left.map((l) => l.lessonNumber).join('、')} 节没做。已完成的不会重做。</span>
             <button className="v2-btn v2-btn-primary v2-btn-xs" disabled={busy} onClick={() => runBatch(left)}>▶ 继续上次批量（{left.length} 节）</button>
-            <button className="v2-btn v2-btn-xs" onClick={() => { clearPending(notebookId); setInterrupted(null); }}>不用了</button>
+            <button className="v2-btn v2-btn-xs" onClick={() => { if (interrupted.server) { try { window.localStorage.setItem(dismissKey, String(interrupted.runId)); } catch (_) { /* ignore */ } } else clearPending(notebookId, { kind: 'lessons', stage: stageLabel }); setInterrupted(null); }}>不用了</button>
           </div>
         );
       })() : null}

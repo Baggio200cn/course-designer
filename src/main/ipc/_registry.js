@@ -51,7 +51,8 @@ const v2HomeworkHandlers = require('./v2/homework.handlers');     // v4.3.3 Step
 const v2SessionHandlers = require('./v2/session.handlers');       // 2026-05-16 v4.2.0 Phase A：会话上下文
 const v2ReferenceHandlers = require('./v2/reference.handlers');
 const v2BatchStepHandlers = require('./v2/batch-step.handlers');   // 2026-09-08：按节批量一节一张单（生成+落库+确认在服务器端）
-const v2AutoPathHandlers = require('./v2/autopath.handlers');   // v4.8 第②批：目标直达 · AI 自动铺路   // 2026-06：外部参考素材 AI 解读（人在环确认）
+const v2AutoPathHandlers = require('./v2/autopath.handlers');
+const v2BatchRunHandlers = require('./v2/batch-run.handlers');   // 2026-09-27 服务端托管化第一块：批量运行单   // v4.8 第②批：目标直达 · AI 自动铺路   // 2026-06：外部参考素材 AI 解读（人在环确认）
 const v2ImportReplaceHandlers = require('./v2/import-replace.handlers');   // v4.8 第④批：导入替代生成（课件）
 const exportHandlers = require('./export.handlers');
 const resourceHandlers = require('./resource.handlers');
@@ -89,7 +90,8 @@ function registerAll(rawIpcMain, getDeps) {
   v2SessionHandlers.register(ipcMain, getDeps);   // 会话上下文（跨 stage 实体绑定）
   v2ReferenceHandlers.register(ipcMain, getDeps); // 外部参考素材 AI 解读（人在环确认）
   v2AutoPathHandlers.register(ipcMain, getDeps);  // 目标直达 · AI 自动铺路（v4.8 第②批）
-  v2BatchStepHandlers.register(ipcMain, getDeps);  // 按节批量一节一张单（课件 / 讲稿 / 测验 / 作业）
+  v2BatchStepHandlers.register(ipcMain, getDeps);
+  v2BatchRunHandlers.register(ipcMain, getDeps);  // 批量整批登记到服务端（运行单在 Worker 里按节跑，断点续跑）  // 按节批量一节一张单（课件 / 讲稿 / 测验 / 作业）
   v2ImportReplaceHandlers.register(ipcMain, getDeps);  // 导入替代生成（v4.8 第④批）
   exportHandlers.register(ipcMain, getDeps);
   resourceHandlers.register(ipcMain, getDeps);

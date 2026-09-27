@@ -76,6 +76,23 @@ const LIST_COLS = [
   'error', 'cancel_requested', 'created_at', 'started_at', 'finished_at', 'updated_at',
 ].join(', ');
 
+/**
+ * 2026-09-27 先修 P0-2 / P0-3：本课某通道最新一张单（可只要在跑的），整行返回（带 payload）。
+ *   原来 boot.latest() 先 list() 最新 30 张再在内存里找——一门课单多了就找不到自己那张；list() 又把 payload 置空，
+ *   目标直达的 target 永远读不到。这里一条 SQL 按条件取一张。
+ */
+async function latest({ tenant, notebookId = null, channel = null, live = false, stage = null } = {}) {
+  if (!tenant) return null;
+  await client.ensureSchema();
+  const conds = ['tenant = $1']; const params = [tenant];
+  if (notebookId != null) { params.push(Number(notebookId)); conds.push(`(scope->>'notebookId')::numeric = $${params.length}`); }
+  if (channel) { params.push(String(channel)); conds.push(`channel = $${params.length}`); }
+  if (stage) { params.push(String(stage)); conds.push(`scope->>'stage' = $${params.length}`); }   // 批量运行单按环节区分
+  if (live) conds.push("status IN ('queued', 'running')");
+  const r = await client.query(`SELECT * FROM jobs WHERE ${conds.join(' AND ')} ORDER BY id DESC LIMIT 1`, params);
+  return row(r.rows[0]);
+}
+
 /** 取消：排队中的立刻取消；在跑的只打请求标记，Worker 在心跳处看到后丢弃结果。 */
 async function cancel(id, tenant) {
   const n = Number(id);
@@ -284,4 +301,4 @@ function scopeFor(payload) {
   return { notebookId: Number.isFinite(nb) ? nb : null, lessonNumber: Number.isFinite(ln) ? ln : null };
 }
 
-module.exports = { enqueue, get, list, cancel, claim, heartbeat, setProgress, setCheckpoint, complete, fail, markCancelled, appendEvent, pollEvents, latestEventSeq, pollUpdated, pruneEvents, workerHeartbeat, deleteWorker, workersAlive, stats, overview, cancelMany, STALL_SEC, idempotencyKeyFor, scopeFor, TERMINAL };
+module.exports = { enqueue, get, list, latest, cancel, claim, heartbeat, setProgress, setCheckpoint, complete, fail, markCancelled, appendEvent, pollEvents, latestEventSeq, pollUpdated, pruneEvents, workerHeartbeat, deleteWorker, workersAlive, stats, overview, cancelMany, STALL_SEC, idempotencyKeyFor, scopeFor, TERMINAL };

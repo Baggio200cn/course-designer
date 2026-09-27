@@ -150,6 +150,7 @@ const JOB_CHANNELS = new Set([
   ...String(process.env.YUKE_JOB_CHANNELS || '').split(',').map((x) => x.trim()).filter(Boolean),
 ]);
 const jobStore = JOBS_ENABLED ? require(path.join(ROOT, 'src/main/jobs/job-store.js')) : null;
+const runEvents = JOBS_ENABLED ? require(path.join(ROOT, 'src/main/jobs/run-events.js')) : null;   // 2026-09-27 运行事件日志
 const WORKER_MODE = !JOBS_ENABLED ? 'off' : (process.env.YUKE_WORKER || (require(path.join(ROOT, 'src/main/database/pg/client.js')).isPglite() ? 'inprocess' : 'external'));
 let inprocessWorker = null;
 if (WORKER_MODE === 'inprocess') {
@@ -205,7 +206,7 @@ if (JOBS_ENABLED) {
 
 // 转推：Worker 写进 job_events 的进度事件 → 该租户的 SSE；单状态变化 → job:update
 if (JOBS_ENABLED) {
-  let relaySeq = null; let relaySince = new Date().toISOString(); let relayBusy = false; let pruneAt = Date.now();
+  let relaySeq = null; let relaySince = new Date().toISOString(); let relayBusy = false; let pruneAt = Date.now(); let runPruneAt = 0;
   setInterval(async () => {
     if (relayBusy) return; relayBusy = true;
     try {
@@ -213,6 +214,7 @@ if (JOBS_ENABLED) {
       for (const e of await jobStore.pollEvents(relaySeq)) { relaySeq = e.seq; shim.pushEvent(e.tenant, e.channel, e.payload); }
       for (const j of await jobStore.pollUpdated(relaySince)) { relaySince = j.updatedAt; shim.pushEvent(j.tenant, 'job:update', { id: j.id, channel: j.channel, status: j.status, progress: j.progress, error: j.error, scope: j.scope, attempt: j.attempt }); }
       if (Date.now() - pruneAt > 3600000) { pruneAt = Date.now(); await jobStore.pruneEvents(3600); }
+      if (Date.now() - runPruneAt > 86400000) { runPruneAt = Date.now(); await runEvents.prune(); }   // 2026-09-27 运行事件保留 90 天
     } catch (e) { console.warn('[jobs] 转推异常：' + (e && e.message || e)); }
     finally { relayBusy = false; }
   }, Number(process.env.YUKE_JOB_RELAY_MS) || 1000).unref();
@@ -490,6 +492,18 @@ async function handle(req, res) {
       return;
     }
     // ── 批 2 · 任务台：按单号看 / 列表 / 取消（全部按租户隔离）────────────────
+    // ── 2026-09-27 服务端托管化第三块：一批生成的"经过"（按运行单号，按租户隔离）──────────
+    if (p.startsWith('/api/runs/')) {
+      if (!JOBS_ENABLED) { json(res, 200, { __error: '任务台未启用（JSON 账本模式）' }); return; }
+      const m = p.match(/^\/api\/runs\/(\d+)\/events$/);
+      if (!m || req.method !== 'GET') { json(res, 404, { __error: 'no route' }); return; }
+      try {
+        const run = await jobStore.get(Number(m[1]), sess.userId); if (!run) { json(res, 404, { __error: '没有这张单' }); return; }
+        const after = Number(u.searchParams.get('after')) || 0;
+        json(res, 200, { run: { id: run.id, channel: run.channel, status: run.status, scope: run.scope, startedAt: run.startedAt, finishedAt: run.finishedAt, error: run.error }, events: await runEvents.list(run.id, sess.userId, { afterSeq: after }) });
+      } catch (e) { json(res, 200, { __error: String(e && e.message || e) }); }
+      return;
+    }
     if (p === '/api/jobs' || p.startsWith('/api/jobs/')) {
       if (!JOBS_ENABLED) { json(res, 200, { __error: '任务台未启用（JSON 账本模式）' }); return; }
       const m = p.match(/^\/api\/jobs\/(\d+)(?:\/(cancel))?$/);

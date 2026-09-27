@@ -12,7 +12,9 @@
  *   ② 关页面 / 刷新前弹浏览器原生提醒；
  *   ③ 把"这批要做哪些"记在本机（localStorage），正常跑完即清；中断后回来，面板据此提示一键续跑。
  */
-const KEY = (notebookId) => `yuke:batch-pending:${notebookId || '_'}`;
+// 2026-09-27 P0-4：原来一门课只有一个键——讲稿批量、配图批量、别的环节批量互相覆盖，「继续上次批量」可能续错。改为 种类 + 环节 分键。
+const KEY = (notebookId, kind = '', stage = '') => `yuke:batch-pending:${notebookId || '_'}:${kind || '_'}:${stage || '_'}`;
+const LEGACY_KEY = (notebookId) => `yuke:batch-pending:${notebookId || '_'}`;
 const MAX_AGE_MS = 24 * 3600 * 1000;
 
 let active = 0;
@@ -39,7 +41,7 @@ export function beginBatch(meta = {}) {
     acquire();
     try { document.addEventListener('visibilitychange', onVisible); window.addEventListener('beforeunload', onBeforeUnload); } catch (_) { /* ignore */ }
   }
-  try { localStorage.setItem(KEY(meta.notebookId), JSON.stringify({ ...meta, startedAt: Date.now() })); } catch (_) { /* 无痕 / 配额满 */ }
+  try { localStorage.setItem(KEY(meta.notebookId, meta.kind, meta.stage), JSON.stringify({ ...meta, startedAt: Date.now() })); } catch (_) { /* 无痕 / 配额满 */ }
   let ended = false;
   return function end({ finished = true } = {}) {
     if (ended) return; ended = true;
@@ -48,23 +50,29 @@ export function beginBatch(meta = {}) {
       release();
       try { document.removeEventListener('visibilitychange', onVisible); window.removeEventListener('beforeunload', onBeforeUnload); } catch (_) { /* ignore */ }
     }
-    if (finished) clearPending(meta.notebookId);
+    if (finished) clearPending(meta.notebookId, { kind: meta.kind, stage: meta.stage });
   };
 }
 
 /** 上次没跑完的批量（24 小时内）；没有返回 null。kind / stage 给了就按它过滤。 */
 export function pendingBatch(notebookId, { kind, stage } = {}) {
   try {
-    const raw = localStorage.getItem(KEY(notebookId)); if (!raw) return null;
+    let raw = localStorage.getItem(KEY(notebookId, kind, stage));
+    if (!raw) {   // 旧版单键记录：种类 / 环节对得上才认，认了就搬到新键
+      const old = localStorage.getItem(LEGACY_KEY(notebookId));
+      const op = old ? JSON.parse(old) : null;
+      if (op && (!kind || op.kind === kind) && (!stage || !op.stage || op.stage === stage)) { raw = old; localStorage.setItem(KEY(notebookId, op.kind, op.stage), old); localStorage.removeItem(LEGACY_KEY(notebookId)); }
+    }
+    if (!raw) return null;
     const p = JSON.parse(raw);
-    if (!p || !p.startedAt || Date.now() - p.startedAt > MAX_AGE_MS) { clearPending(notebookId); return null; }
+    if (!p || !p.startedAt || Date.now() - p.startedAt > MAX_AGE_MS) { clearPending(notebookId, { kind, stage }); return null; }
     if (kind && p.kind !== kind) return null;
     if (stage && p.stage && p.stage !== stage) return null;
     return p;
   } catch (_) { return null; }
 }
 
-export function clearPending(notebookId) { try { localStorage.removeItem(KEY(notebookId)); } catch (_) { /* ignore */ } }
+export function clearPending(notebookId, { kind = '', stage = '' } = {}) { try { localStorage.removeItem(KEY(notebookId, kind, stage)); localStorage.removeItem(LEGACY_KEY(notebookId)); } catch (_) { /* ignore */ } }
 
 /** 面板上的如实说明（两处共用，避免各写各的） */
 export const BATCH_KEEP_OPEN_HINT = '批量进行中请保持本页打开、电脑不要合盖或休眠（系统已自动申请屏幕常亮）。已经开始的节不受影响；万一中断，回到这里点「继续上次批量」，做完的不会重做。';

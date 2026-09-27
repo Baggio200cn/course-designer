@@ -167,7 +167,10 @@ async function runJob(job, deps) {
     if (job.__onChange) job.__onChange();
     try { emitBackendEvent && emitBackendEvent({ notebookId, scope: 'autopath', type: 'autopath.progress', stage, payload: { msg, jobId: job.id, ...extra } }); } catch (_) { /* best-effort */ }
   };
-  const step = (o) => { job.steps.push({ at: new Date().toISOString(), ...o }); if (job.__onChange) job.__onChange(); };
+  // 2026-09-27 服务端托管化第三块：铺路每一步也写进运行事件日志（任务台「经过」可回看；无任务表时静默跳过）
+  const runEv = (type, payload, lessonNumber = null) => { try { const ja = jobsApi(); if (ja && typeof ja.runEvent === 'function') void ja.runEvent({ type, payload, lessonNumber }); } catch (_) { /* best-effort */ } };
+  const step = (o) => { job.steps.push({ at: new Date().toISOString(), ...o }); if (job.__onChange) job.__onChange(); runEv('step', o, o && o.lessonNumber != null ? o.lessonNumber : null); };
+  runEv('started', { target, courseName });
   const tag = async (artifactId, extra = {}) => {
     try {
       const a = await db.getArtifactById(Number(artifactId));
@@ -328,6 +331,7 @@ async function runJob(job, deps) {
     say('', `铺路中断：${e.message}`);
   } finally {
     job.endedAt = new Date().toISOString();
+    runEv('finished', { status: job.status, error: job.error || '', notes: (job.notes || []).slice(0, 30) });
     try { emitBackendEvent && emitBackendEvent({ notebookId, scope: 'autopath', type: 'autopath.finished', stage: target, payload: { jobId: job.id, status: job.status, error: job.error } }); } catch (_) { /* ignore */ }
   }
 }
@@ -439,4 +443,4 @@ function register(ipcMain, getDeps) {
   });
 }
 
-module.exports = { register, buildPlan, hasUnreviewedAutoPath, lessonFormFromRow, ensurePagePrompts, ALLOWED_TARGETS, LESSON_CONCURRENCY, runLessons, _JOBS: JOBS };
+module.exports = { register, scheduleRows, buildPlan, hasUnreviewedAutoPath, lessonFormFromRow, ensurePagePrompts, ALLOWED_TARGETS, LESSON_CONCURRENCY, runLessons, _JOBS: JOBS };

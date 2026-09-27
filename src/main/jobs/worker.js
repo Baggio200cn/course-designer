@@ -46,7 +46,8 @@ const CHANNEL_MAX_MIN = {
   'v2:generatePptPlan': 40, 'v2:generateReport': 40, 'v2:generateMicroVideo': 40, 'course:runPipeline': 60,
   'v2:buildMaterialIndex': 60,           // 整本教材首次建索引；分批落库，超时重试从断点接着嵌
   'v2:generatePptPageCandidates': 15, 'v2:regeneratePptPage': 15, 'images:generateGeneric': 15, 'images:generateStructured': 15,
-  'v2:autopathRun': 180,
+  'v2:autoPathRun': 180,
+  'v2:batchRun': 240,   // 2026-09-27 批量运行单：整批在一张单里跑（超时 → 重领按断点续跑）   // 2026-09-27 P0-1：原来拼成 v2:autopathRun，目标直达实际按默认 25 分钟就被判超时失败（门禁 verify-run-events 断言每个键都是已注册通道）
 };
 function maxRunMsFor(channel, override = null) {
   if (override && Number(override[channel]) > 0) return Number(override[channel]);
