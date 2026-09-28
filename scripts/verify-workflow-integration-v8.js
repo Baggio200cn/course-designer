@@ -2735,6 +2735,15 @@ await test('门禁 · 交付前质量门禁 verify-delivery-gate（英文key/列
   // 5段用时：80=2×40 通过，82错被抓
   assert(gate.checkPhaseSum({ lessonMeta: { totalHours: 2 }, inClass: { phases: ['8', '20', '32', '12', '8'].map((d) => ({ duration: d })) } }, 'x').length === 0, '80分钟(2×40)应通过');
   assert(gate.checkPhaseSum({ lessonMeta: { totalHours: 2 }, inClass: { phases: [{ duration: '8' }, { duration: '20' }, { duration: '82' }] } }, 'x').length > 0, '用时合计错应被抓');
+  // 2026-09-29 老师反馈（FDE 课 1 学时=60 分钟，120 分钟被误报「2节×40/45 不符」）：按课程配置的每学时分钟数核对
+  const _fde = { lessonMeta: { totalHours: 2 }, inClass: { phases: ['24', '30', '36', '30'].map((d) => ({ duration: d })) } };
+  assert(gate.checkPhaseSum(_fde, 'x', { minutesPerHour: 60 }).length === 0, '120分钟(2学时×60)按课程配置应通过');
+  assert(gate.checkPhaseSum(_fde, 'x', { minutesPerHour: 40 }).length > 0, '课程配置 40 分钟时 120 分钟应被抓');
+  const _br = require(path.join(__dirname, '..', 'src/main/services/batch-review.service.js'));
+  const _brRes = _br.reviewDesignLesson({ ..._fde, teachingObjectives: { knowledge: ['k'] }, ideologicalElements: ['i'],
+    inClass: { phaseMode: 'flexible', phases: _fde.inClass.phases.map((p, i) => ({ ...p, phase: `环节${i + 1}`, teacherActions: 't' })) } },
+    null, { notebook: { school: '中国移动人工智能研究室', name: 'FDE', minutesPerHour: 60 } });
+  assert(!_brRes.findings.some((f) => f.code === 'phase-sum-mismatch'), '批量复核：FDE 课 2×60=120 不报用时不符（notebook.minutesPerHour 接线）');
   // 学时跨产物不一致被抓
   assert(gate.checkHoursConsistency({ design: { lessonMeta: { totalHours: 2 } }, pptMeta: { totalHours: 4 } }).length > 0, '学时不一致应被抓');
   // checkBundle 聚合

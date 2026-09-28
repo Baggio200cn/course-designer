@@ -48,14 +48,22 @@ function checkListPollution(keyContent, where) {
 
 /** ③ 5 段教学法用时合计 = 总时长 */
 function parseMin(d) { const m = String(d || '').match(/(\d+)/); return m ? Number(m[1]) : 0; }
-function checkPhaseSum(design, where) {
+function checkPhaseSum(design, where, { minutesPerHour } = {}) {
   const phases = design?.inClass?.phases || [];
   if (phases.length === 0) return [];
   const sum = phases.reduce((s, p) => s + parseMin(p.duration), 0);
   const totalHours = Number(design?.lessonMeta?.totalHours) || 0;
-  // 1 节=40 或 45 分钟都允许：总分钟 = totalHours*40 或 *45
   if (!totalHours) return [];
-  const ok = [40, 45].some((per) => Math.abs(sum - totalHours * per) <= 2);
+  // 2026-09-29 老师反馈（FDE 课 1 学时 = 60 分钟，120 分钟被误报「与 2节×40/45 不符」）：
+  //   H14——每学时分钟数是老师在课程基本信息里填的学校标准，调用方有 notebook 时必须传进来按它核对。
+  //   只有拿不到课程配置的旧调用方才回落到历史口径 40/45（广纺织 40 分钟，行为不变）。
+  const per = Number(minutesPerHour) || 0;
+  if (per > 0) {
+    const expect = totalHours * per;
+    return Math.abs(sum - expect) <= 2 ? [] : [{ level: 'block', code: 'phase-sum-mismatch', where,
+      detail: `教学环节用时合计 ${sum} 分钟，与本节总时长不符（${totalHours} 学时 × ${per} 分钟 = ${expect} 分钟）` }];
+  }
+  const ok = [40, 45].some((p) => Math.abs(sum - totalHours * p) <= 2);
   return ok ? [] : [{ level: 'block', code: 'phase-sum-mismatch', where, detail: `5段用时合计 ${sum} 分钟，与总时长(${totalHours}节×40/45)不符` }];
 }
 
@@ -357,7 +365,7 @@ function checkBundle(bundle) {
   const issues = [];
   const L = bundle.lessonLabel || '';
   if (bundle.design) {
-    issues.push(...checkPhaseSum(bundle.design, `${L} design`));
+    issues.push(...checkPhaseSum(bundle.design, `${L} design`, { minutesPerHour: bundle.minutesPerHour }));
   }
   (bundle.pptPages || []).forEach((p, i) => {
     issues.push(...checkListPollution(p.keyContent, `${L} PPT P${p.pageNumber || i + 1}`));

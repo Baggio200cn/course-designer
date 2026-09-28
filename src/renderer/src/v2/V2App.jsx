@@ -3151,7 +3151,10 @@ export default function V2App() {
         lessonForm: { ...prev.lessonForm, ...(res.data.lessonMeta || {}) },
       }));
       // 状态消息在 loadNotebookContext 之后设置，否则被它的"已加载《...》"覆盖
-      setAssistantStatus(`✅ 第 ${lm.lessonNumber} 节教学设计已生成（${(d?.objective || '').length} 字目标 · ${(d?.inClass?.phases || []).length} 段教学法）`);
+      // 2026-09-29 老师截图「0 字目标 · 5 段教学法」：d.objective 字段不存在（目标在 teachingObjectives 三类数组里）；
+      //   环节数按实际计，不再写死「段教学法」措辞（非广纺织课程环节由 AI 自拟）
+      const _objN = ['knowledge', 'skill', 'emotion'].reduce((s, k) => s + (Array.isArray(d?.teachingObjectives?.[k]) ? d.teachingObjectives[k].length : 0), 0);
+      setAssistantStatus(`✅ 第 ${lm.lessonNumber} 节教学设计已生成（${_objN} 条教学目标 · ${(d?.inClass?.phases || []).length} 个教学环节）`);
       // 2026-08-06：把产物直接回传给调用方。批量链路要立刻拿它去生成信息图，
       //   不能等 setDesignState 生效——批量是循环，闭包里读到的永远是上一轮的旧值。
       return { ok: true, design: d, artifactId: res.data.artifactId, lessonMeta: res.data.lessonMeta || null };

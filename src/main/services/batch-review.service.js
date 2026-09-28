@@ -44,7 +44,8 @@ function reviewDesignLesson(design, scheduleRow, { notebook = null } = {}) {
   const where = `第${design?.lessonMeta?.lessonNumber || '?'}节`;
 
   // ── 复用交付门禁的确定性检查 ────────────────────────────────
-  try { findings.push(...gate.checkPhaseSum(design, where)); } catch (_) { /* 非致命 */ }
+  // 2026-09-29：按课程配置的每学时分钟数核对（FDE 课 60 分钟曾被 40/45 写死口径误报）
+  try { findings.push(...gate.checkPhaseSum(design, where, { minutesPerHour: notebook?.minutesPerHour })); } catch (_) { /* 非致命 */ }
   try { findings.push(...gate.checkEnglishKeyLeak(JSON.stringify(design || {}), where)); } catch (_) { /* 非致命 */ }
 
   // ── 必填字段（缺了老师一定要补，属 block）──────────────────
