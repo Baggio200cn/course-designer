@@ -61,6 +61,9 @@ function _serializePptPagesForPrompt(pages = []) {
   }).join('\n\n');
 }
 
+// 2026-09-28：五段法只用于广纺织——拿不到课程上下文，按设计产物标记选文案（广纺织/存量设计逐字不变）
+const { designUsesFivePhase, phaseTerm } = require('../../shared/teaching-mode');
+
 // ── 把教学设计上下文序列化成精简块 ──────────────────────────────────────
 function _serializeDesignDigest(designContent = {}, lessonMeta = {}) {
   if (!designContent || typeof designContent !== 'object') return '';
@@ -81,7 +84,7 @@ function _serializeDesignDigest(designContent = {}, lessonMeta = {}) {
 
   const phases = designContent.inClass?.phases || [];
   if (phases.length) {
-    lines.push('5 段法节奏：');
+    lines.push(`${phaseTerm(designUsesFivePhase(designContent))}节奏：`);
     phases.forEach((p) => {
       lines.push(`  · ${p.phase || ''}（${p.duration || ''}）`);
     });
@@ -200,6 +203,7 @@ async function generateLectureFromPpt(params = {}) {
   const systemPrompt = loadPrompt(promptName);
   const pptListBlock = _serializePptPagesForPrompt(pptPages);
   const designBlock = _serializeDesignDigest(designContent, lessonMeta);
+  const _five = designUsesFivePhase(designContent);   // 2026-09-28：非广纺织设计不再要求按五段组织讲稿
 
   // ══════════════════════════════════════════════════════════════════════
   // 2026-08-06：讲稿字数由**教学设计的环节时长**推导，不再由 PPT 页数或全局常数决定。
@@ -243,7 +247,9 @@ async function generateLectureFromPpt(params = {}) {
     ctxLines.length ? `- 上下文：${ctxLines.join(' | ')}` : '',
     '',
     budgetBlock,
-    designBlock ? `## 教学设计完整内容（讲稿章节必须按 5 段法 phases 组织）\n${designBlock}` : '',
+    designBlock ? (_five
+      ? `## 教学设计完整内容（讲稿章节必须按 5 段法 phases 组织）\n${designBlock}`
+      : `## 教学设计完整内容（讲稿章节必须按教学设计的各教学环节 phases 组织）\n${designBlock}`) : '',
     referenceBlock,
     styleRubricText ? `## 老师风格 Rubric（口播语气参考）\n${String(styleRubricText).slice(0, 1500)}` : '',
     '',
@@ -251,7 +257,9 @@ async function generateLectureFromPpt(params = {}) {
     pptListBlock,
     '',
     `## 输出要求`,
-    `1. 严格按 5 段法（启-导入 / 授-讲授 / 创-实操 / 展-反馈 / 拓-总结）组织讲稿章节`,
+    _five
+      ? `1. 严格按 5 段法（启-导入 / 授-讲授 / 创-实操 / 展-反馈 / 拓-总结）组织讲稿章节`
+      : `1. 严格按教学设计里的各教学环节组织讲稿章节（环节名与顺序照搬 phases，不要改成固定分段模板）`,
     `2. 每章节含「教师讲述」（连续口播 400-1500 字）+「课堂动作附栏」（教师/学生动作列表）`,
     _budget.ok
       ? `3. **总字数目标 ${_budget.target} 字（区间 ${_budget.min}–${_budget.max}）** —— 依据上方字数预算，按环节分配，不足不许灌水`
@@ -269,7 +277,7 @@ async function generateLectureFromPpt(params = {}) {
     ctxLines.length ? `- 上下文：${ctxLines.join(' | ')}` : '',
     '',
     budgetBlock,
-    designBlock ? `## 教学设计上下文（节课目标 / 重难点 / 5 段法节奏）\n${designBlock}` : '',
+    designBlock ? `## 教学设计上下文（节课目标 / 重难点 / ${phaseTerm(_five)}节奏）\n${designBlock}` : '',
     '',
     styleRubricText ? `## 老师风格 Rubric（口播语气参考）\n${String(styleRubricText).slice(0, 1500)}` : '',
     '',

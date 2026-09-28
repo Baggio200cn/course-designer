@@ -201,7 +201,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   generateStageInfographicV2: (payload) => ipcRenderer.invoke('v2:generateStageInfographic', payload),
   confirmStageInfographicV2: (payload) => ipcRenderer.invoke('v2:confirmStageInfographic', payload),
   generateDiagramV2: (payload) => ipcRenderer.invoke('v2:generateDiagram', payload),
-  getInfographicOptionsV2: () => ipcRenderer.invoke('v2:getInfographicOptions'),
+  getInfographicOptionsV2: (payload) => ipcRenderer.invoke('v2:getInfographicOptions', payload || {}),
 
   // ═══ ③ PPT 课件 ═══
   getPptStageDataV2: (notebookId) => ipcRenderer.invoke('v2:getPptStageData', notebookId),

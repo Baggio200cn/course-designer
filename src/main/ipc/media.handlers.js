@@ -42,6 +42,8 @@ async function normalizeInfographicWidth(pngBuffer, targetWidth = INFOGRAPHIC_OU
   }
 }
 const { PPT_FIXED_IMAGE_MODEL } = require('../../shared/v2-stage-helpers');
+// 2026-09-28：五段法只用于广纺织——信息图版式/文案按同一判定分支
+const { isFivePhaseCourse, teachingModeOf, lessonInfographicLayout, LESSON_LAYOUT } = require('../../shared/teaching-mode');
 const { generateDiagram } = require('../services/diagram.service');
 const { resolveProviderConfig, createAiClientByConfig } = require('../api/provider-config');
 const { InfographicCardService } = require('../services/infographic-card.service');
@@ -270,7 +272,13 @@ function register(ipcMain, getDeps) {
       if (!content) return { success: false, error: '信息图正文（content）必填' };
 
       const courseName = notebook.name || '课程';
-      const layout = String(payload.layout || 'magazine_module');
+      // 2026-09-28：本节视角版式以课程判定为准（广纺织 = 五段法标准版，其它 = 本节教学环节版）——
+      //   前端传哪个本节版式都在这里收口，防止旧前端/批量默认值把五段法版式用到别的学校
+      const fivePhase = isFivePhaseCourse(notebook);
+      const _reqLayout = String(payload.layout || 'magazine_module');
+      const layout = (stage === 'design' && Object.values(LESSON_LAYOUT).includes(_reqLayout))
+        ? lessonInfographicLayout(fivePhase)
+        : _reqLayout;
       const visualStyle = String(payload.visualStyle || 'magazine_module');
 
       const softwareContext = notebook.softwareTools
@@ -366,7 +374,8 @@ function register(ipcMain, getDeps) {
             software_context: softwareContext,
             job_context: jobContext,
             layout,
-            visualStyle
+            visualStyle,
+            fivePhase,
           });
 
         html = await infographicCardService.generateHtml({
@@ -374,7 +383,8 @@ function register(ipcMain, getDeps) {
           endpointId: payload.endpointId || null,
           promptFinal,
           layout,
-          visualStyle
+          visualStyle,
+          fivePhase,
         });
       }
       // 2026-05-15 v4.1.4 bug fix：magazine_module/design_overview 画布是 1200×1900+，
@@ -579,12 +589,31 @@ function register(ipcMain, getDeps) {
   });
 
   // 获取信息图布局/风格选项列表（供前端渲染选择器）
-  ipcMain.handle('v2:getInfographicOptions', async () => {
+  //   2026-09-28：可带 { notebookId }——按课程判定返回本节版式与教学模式（渲染端不自写判定正则）；
+  //   不带 notebookId 时返回与改动前一致的列表（旧调用方不受影响）。
+  ipcMain.handle('v2:getInfographicOptions', async (event, payload = {}) => {
+    const notebookId = Number(payload && payload.notebookId);
+    let notebook = null;
+    if (Number.isFinite(notebookId) && notebookId > 0) {
+      try { const { db } = getDeps(); notebook = db ? await db.getNotebookById(notebookId) : null; } catch (_) { notebook = null; }
+    }
+    if (!notebook) {
+      return {
+        success: true,
+        data: {
+          layouts: InfographicCardService.getLayouts(),
+          styles: InfographicCardService.getStyles()
+        }
+      };
+    }
+    const fivePhase = isFivePhaseCourse(notebook);
     return {
       success: true,
       data: {
-        layouts: InfographicCardService.getLayouts(),
-        styles: InfographicCardService.getStyles()
+        layouts: InfographicCardService.getLayouts({ fivePhase }),
+        styles: InfographicCardService.getStyles(),
+        teachingMode: teachingModeOf(notebook),
+        lessonLayout: lessonInfographicLayout(fivePhase),
       }
     };
   });

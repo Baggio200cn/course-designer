@@ -69,7 +69,11 @@ const ul = (items, empty = '（未填）') => arr(items).length ? `<ul>${arr(ite
  *   可编辑=老师写的话；血缘矩阵/KPI/知识图谱/覆盖矩阵/产物清单/证据画廊等**系统汇编的真实数字一律锁定**，
  *   守住"报告每个数字都可追溯"（H14 精神）。
  */
+// 2026-09-28：五段法只用于广纺织——文案按报告产物标记选（广纺织沿用原词）
+const { reportUsesFivePhase } = require('../../shared/teaching-mode');
+
 function buildReportHtml2(report, opts = {}) {
+  const _five = reportUsesFivePhase(report);
   const EDIT = Boolean(opts && opts.editable);
   const MEDIA = (opts && opts.mediaMode) || (EDIT ? 'local' : 'embed');   // 预览默认引用，导出默认内嵌
   // 单值文本：失焦回传 { field, kind:'text', value }
@@ -121,7 +125,7 @@ function buildReportHtml2(report, opts = {}) {
         const src = embed(s.imagePath);
         return `${src ? `<img src="${src}" alt="课件页" style="width:100%;border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.18)">` : ''}<p class="cap">第${ln}节 · P${s.pageNumber}《${esc(s.title)}》${s.pageType ? ` · ${esc(s.pageType)}` : ''}</p>`;
       }
-      case 'design': return `<p><b>《${esc(s.topic)}》</b></p>${arr(s.knowledge).length ? `<p class="cap">知识目标</p>${ul(s.knowledge)}` : ''}${arr(s.phases).length ? `<p class="cap">五段法环节：${s.phases.map(esc).join(' → ')}</p>` : ''}`;
+      case 'design': return `<p><b>《${esc(s.topic)}》</b></p>${arr(s.knowledge).length ? `<p class="cap">知识目标</p>${ul(s.knowledge)}` : ''}${arr(s.phases).length ? `<p class="cap">${_five ? '五段法环节' : '教学环节'}：${s.phases.map(esc).join(' → ')}</p>` : ''}`;
       case 'lecture': return `<p class="quote">${esc(s.excerpt)}</p><p class="cap">口播约 ${num(s.narrationChars)} 字 · 逐页对齐课件</p>`;
       case 'quiz': return `<p><b>共 ${num(s.count)} 题</b> · 示例：${esc(s.stem)}</p>${arr(s.options).length ? `<ul class="opts">${s.options.map((o) => `<li>${esc(o)}</li>`).join('')}</ul>` : ''}`;
       case 'homework': return `<p><b>共 ${num(s.count)} 项 · 约 ${num(s.minutes)} 分钟</b></p><p>示例：《${esc(s.title)}》</p><p class="cap">交付：${esc(s.deliverables)}</p>`;
@@ -168,7 +172,7 @@ function buildReportHtml2(report, opts = {}) {
 
   // ── 开发流水线 ──
   const pipeline = ['课标/素材', '教学进度表', '教学设计', '教学课件', '课堂讲稿', '测验·作业', '微课视频', '实施报告'];
-  const pipelineNotes = ['老师上传', '学时总账', '按节目标/五段法', '页序=骨架', '逐页口播+引用锚点', '据讲稿出题', '据课件分镜', '成果自证'];
+  const pipelineNotes = ['老师上传', '学时总账', (_five ? '按节目标/五段法' : '按节目标/教学环节'), '页序=骨架', '逐页口播+引用锚点', '据讲稿出题', '据课件分镜', '成果自证'];
   const pipelineHtml = `<div class="pipe">${pipeline.map((p, i) => `<div class="node"><div class="dot">${i + 1}</div><div class="nm">${esc(p)}</div><div class="nt">${esc(pipelineNotes[i])}</div></div>${i < pipeline.length - 1 ? '<div class="arrow"><span></span></div>' : ''}`).join('')}</div>`;
 
   // ── 指标看板 ──
@@ -404,7 +408,7 @@ function buildReportHtml2(report, opts = {}) {
     </div>
     ${(report.overallArrangement || EDIT) ? `<p class="reveal">${edText(report.overallArrangement, 'overallArrangement', '（总体教学安排：点此填写）')}</p>` : ''}
     ${arr(report.teachingMethods).length ? `<div class="reveal"><table class="plain"><thead><tr><th>教学方法</th><th>适用环节</th></tr></thead><tbody>${arr(report.teachingMethods).map((m) => `<tr><td>${esc(m.name || '')}</td><td>${esc(m.applicable || '通用')}</td></tr>`).join('')}</tbody></table></div>` : ''}
-    ${arr(flow.inClassPhases).length ? `<div class="reveal"><p class="cap">课中五段法</p><div class="pipe">${flow.inClassPhases.map((ph, i) => `<div class="node"><div class="dot">${i + 1}</div><div class="nm">${esc(ph.phase)}</div><div class="nt">${esc(ph.highlight || ph.duration || '')}</div></div>${i < flow.inClassPhases.length - 1 ? '<div class="arrow"><span></span></div>' : ''}`).join('')}</div></div>` : ''}
+    ${arr(flow.inClassPhases).length ? `<div class="reveal"><p class="cap">${_five ? '课中五段法' : '课中教学环节'}</p><div class="pipe">${flow.inClassPhases.map((ph, i) => `<div class="node"><div class="dot">${i + 1}</div><div class="nm">${esc(ph.phase)}</div><div class="nt">${esc(ph.highlight || ph.duration || '')}</div></div>${i < flow.inClassPhases.length - 1 ? '<div class="arrow"><span></span></div>' : ''}`).join('')}</div></div>` : ''}
     ${info.platform || arr(info.tools).length ? `<p class="reveal cap">信息化：${esc(info.platform || '')}${arr(info.tools).length ? ' · ' + info.tools.map(esc).join('、') : ''}${info.purpose ? ' · ' + esc(info.purpose) : ''}</p>` : ''}
 
     <h2 class="sec reveal" id="stages">三、各环节交付展示</h2>

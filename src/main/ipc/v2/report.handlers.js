@@ -229,7 +229,12 @@ function register(ipcMain, getDeps) {
       }
       // 规整保 schema，手填区/档案原样带回（AI 不许动）
       const normalizeFn = (reportSvc._internal && reportSvc._internal.normalizeReport) || reportSvc.normalizeReport;
-      const normalized = typeof normalizeFn === 'function' ? normalizeFn(parsed, {}) : parsed;
+      // 2026-09-28：广纺织仍补齐 5 段（原行为）；其它课程保留实际环节——判定走 shared/teaching-mode
+      let _nbForMode = null;
+      try { _nbForMode = await db.getNotebookById(notebookId); } catch (_) { _nbForMode = null; }
+      const { isFivePhaseCourse } = require('../../../shared/teaching-mode');
+      const _fivePhase = isFivePhaseCourse(_nbForMode || { school: current.school, courseName: current.courseName });
+      const normalized = typeof normalizeFn === 'function' ? normalizeFn(parsed, { fivePhase: _fivePhase }) : parsed;
       const patched = {
         ...normalized,
         implementationOutcomes: current.implementationOutcomes,

@@ -35,6 +35,8 @@ const { isGenerationCancelled, makeCancelledError } = require('../api/request-ut
 
 const PROMPT_DIR = path.join(__dirname, '../../../prompts');
 
+const { designUsesFivePhase } = require('../../shared/teaching-mode');   // 2026-09-28
+
 function loadPrompt(name) {
   return fs.readFileSync(path.join(PROMPT_DIR, `${name}.md`), 'utf8').trim();
 }
@@ -127,6 +129,61 @@ function _sliceLectureBySection(lectureScript, sectionTitles) {
  *
  * 每个 slice 是给阶段 2 单页详情生成的"素材源"，AI 据此提炼 keyContent / dataPoint / caseExample。
  */
+function _renderPhaseSlice(p, phaseName) {
+  return [
+    `【${phaseName}】${p.duration ? `（${p.duration}）` : ''}`,
+    p.teacherActions ? `教师动作：${p.teacherActions}` : '',
+    p.studentActions ? `学生动作：${p.studentActions}` : '',
+    p.designIntent ? `设计意图：${p.designIntent}` : '',
+    p.itEnabler ? `信息化手段：${p.itEnabler}` : '',
+    p.materials ? `所需素材：${p.materials}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+// ── 2026-09-28 非五段课程：按设计实际的 N 个教学环节组织课件 ───────────────
+//   key 形如 phases.环节1..N（与 prompts/ppt-outline-flexible.md 表格同源；序号 = 设计里的环节顺序）
+const FLEX_PHASE_KEY_PREFIX = 'phases.环节';
+/** 非五段设计的环节清单：[{ index, key, name, duration, phase }]（跳过无名环节，序号连续） */
+function flexPhaseList(designContent) {
+  const phases = Array.isArray(designContent?.inClass?.phases) ? designContent.inClass.phases : [];
+  return phases
+    .map((p) => ({ p, name: String((p && (p.phase || p.name)) || '').trim() }))
+    .filter((x) => x.name)
+    .map((x, i) => ({ index: i + 1, key: `${FLEX_PHASE_KEY_PREFIX}${i + 1}`, name: x.name, duration: String(x.p.duration || ''), phase: x.p }));
+}
+/** AI 偶尔写成 phases.1 / 环节1 / phases.环节 1 → 归一成 phases.环节1（超出 1..n 的原样返回） */
+function normalizeFlexSectionKey(key, n) {
+  const m = String(key || '').trim().match(/^(?:phases?\s*[.．]\s*)?(?:环节)?\s*(\d+)$/);
+  if (!m) return String(key || '').trim();
+  const i = Number(m[1]);
+  return i >= 1 && i <= n ? `${FLEX_PHASE_KEY_PREFIX}${i}` : String(key || '').trim();
+}
+
+/** 大纲页对设计环节的覆盖：covered/missing 为环节名；legacyKeyPages = 锚到 phases.启-导入 等五槽 key 的页码 */
+function summarizeFlexPhaseCoverage(pages, flexPhases) {
+  const list = Array.isArray(pages) ? pages : [];
+  const keys = new Set(list.map((p) => String(p.sourceDesignSection || '')));
+  // 环节 i 没有页直接锚 phases.环节i，但它前后两个环节的页之间夹着知识类页（keyPoints / difficulties / teachingObjectives.* 等，
+  //   ppt-outline-flexible.md 允许讲授型环节的知识点页这样锚）→ 记为「按位置承载」，与真缺页区分开
+  const posOf = (k) => list.map((p, i) => (String(p.sourceDesignSection || '') === k ? i : -1)).filter((i) => i >= 0);
+  const CONTENT_KEY_RE = /^(keyPoints|difficulties|teachingObjectives\.|teachingMethods|assessment)/;
+  const coveredByPosition = [];
+  flexPhases.forEach((x, idx) => {
+    if (keys.has(x.key)) return;
+    const before = flexPhases.slice(0, idx).flatMap((y) => posOf(y.key));
+    const after = flexPhases.slice(idx + 1).flatMap((y) => posOf(y.key));
+    const lo = before.length ? Math.max(...before) : -1;
+    const hi = after.length ? Math.min(...after) : list.length;
+    if (list.slice(lo + 1, hi).some((p) => CONTENT_KEY_RE.test(String(p.sourceDesignSection || '')))) coveredByPosition.push(x.name);
+  });
+  return {
+    covered: flexPhases.filter((x) => keys.has(x.key)).map((x) => x.name),
+    coveredByPosition,
+    missing: flexPhases.filter((x) => !keys.has(x.key) && !coveredByPosition.includes(x.name)).map((x) => x.name),
+    legacyKeyPages: list.filter((p) => /^phases\.[启授创展拓]-/.test(String(p.sourceDesignSection || ''))).map((p) => p.pageNumber),
+  };
+}
+
 function _sliceDesignBySection(designContent, lessonMeta = {}) {
   const slices = {};
   if (!designContent || typeof designContent !== 'object') return slices;
@@ -184,22 +241,22 @@ function _sliceDesignBySection(designContent, lessonMeta = {}) {
     { key: 'phases.展-反馈', re: /展|反馈|互查|展示|点评/ },
     { key: 'phases.拓-总结', re: /拓|总结|拓展|延伸|收束/ },
   ];
-  phases.forEach((p) => {
-    const phaseName = String(p.phase || '').trim();
-    if (!phaseName) return;
-    const match = phaseRules.find((r) => r.re.test(phaseName));
-    if (!match) return;
-    const text = [
-      `【${phaseName}】${p.duration ? `（${p.duration}）` : ''}`,
-      p.teacherActions ? `教师动作：${p.teacherActions}` : '',
-      p.studentActions ? `学生动作：${p.studentActions}` : '',
-      p.designIntent ? `设计意图：${p.designIntent}` : '',
-      p.itEnabler ? `信息化手段：${p.itEnabler}` : '',
-      p.materials ? `所需素材：${p.materials}` : '',
-    ].filter(Boolean).join('\n');
-    if (slices[match.key]) slices[match.key] += '\n\n' + text;
-    else slices[match.key] = text;
-  });
+  // 2026-09-28（老师拍板「后面的教学板块内容逻辑也不采用五段法」）：非五段设计（phaseMode='flexible'）
+  //   不再归进 5 个槽——设计有 N 个环节就切 N 组，key = phases.环节1..N（与 ppt-outline-flexible.md 同源），
+  //   课件页面按这 N 个环节组织。广纺织/存量设计（无标记）走下方原五槽逻辑，逐字不变（对不上关键词仍跳过）。
+  if (!designUsesFivePhase(designContent)) {
+    flexPhaseList(designContent).forEach(({ key, name, phase }) => { slices[key] = _renderPhaseSlice(phase, name); });
+  } else {
+    phases.forEach((p) => {
+      const phaseName = String(p.phase || '').trim();
+      if (!phaseName) return;
+      const match = phaseRules.find((r) => r.re.test(phaseName));
+      if (!match) return;
+      const text = _renderPhaseSlice(p, phaseName);
+      if (slices[match.key]) slices[match.key] += '\n\n' + text;
+      else slices[match.key] = text;
+    });
+  }
 
   // ── assessment ───────────────────────────────────────────────────────
   const assess = designContent.assessment || {};
@@ -236,6 +293,16 @@ function _sliceDesignBySection(designContent, lessonMeta = {}) {
 function _buildDesignDigestForOutline(designContent, lessonMeta = {}) {
   if (!designContent || typeof designContent !== 'object') return '';
   const slices = _sliceDesignBySection(designContent, lessonMeta);
+  if (!designUsesFivePhase(designContent)) {
+    // 2026-09-28 非五段：环节按设计原序排在重难点 / 方法之后（与五段版的位置一致），有几个列几个
+    const order = ['lessonMeta', 'teachingObjectives.knowledge', 'teachingObjectives.skill', 'teachingObjectives.emotion',
+      'keyPoints', 'difficulties', 'teachingMethods',
+      ...flexPhaseList(designContent).map((x) => x.key),
+      'assessment', 'ideologicalElements'];
+    const out = ['## 本节教学设计（design.content）— PPT 选材唯一依据'];
+    order.forEach((key) => { if (slices[key]) out.push('', `### sourceDesignSection: ${key}`, slices[key]); });
+    return out.join('\n');
+  }
   const sectionsOrder = [
     'lessonMeta',
     'teachingObjectives.knowledge',
@@ -293,7 +360,9 @@ async function generateOutline({
     throw new Error('design 与 lecture 都为空，无法生成 PPT 大纲');
   }
 
-  const systemPrompt = loadPrompt('ppt-outline');
+  // 2026-09-28：非五段设计（非广纺织）用按环节组织版大纲 prompt；广纺织/存量设计用原件（逐字不变）
+  const flexPhases = (hasDesign && !designUsesFivePhase(designContent)) ? flexPhaseList(designContent) : null;
+  const systemPrompt = loadPrompt(flexPhases ? 'ppt-outline-flexible' : 'ppt-outline');
   const modulesSummary = (modules || []).map((m, i) =>
     `模块${i + 1}：${m.name || ''}（${(m.knowledgePoints || []).length}个知识点）`
   ).join('；') || '（无模块信息）';
@@ -412,7 +481,12 @@ async function generateOutline({
 
   // 2026-09-08 来源契约：页数由内容预算决定（知识点 / 重难点 / 实操步骤 / 有证据的知识点），不按学时套
   const _scB = require('../services/source-contract.service');
-  const pageBudget = (_scB.enabled() && designContent) ? _scB.contentPageBudget(designContent, { totalHours: Number(totalHours) || 1, evidenceItems: evidencePacks ? evidencePacks.stats.itemsWithEvidence : 0 }) : null;
+  const pageBudget = (_scB.enabled() && designContent) ? _scB.contentPageBudget(designContent, { totalHours: Number(totalHours) || 1, evidenceItems: evidencePacks ? evidencePacks.stats.itemsWithEvidence : 0, ...(flexPhases ? { fivePhase: false } : {}) }) : null;
+  // 2026-09-28 非五段：把本节 N 个环节显式列成清单（页面按此顺序组织；sourceDesignSection 只能用清单里的 key）
+  const flexPhaseBlock = flexPhases && flexPhases.length
+    ? [`## 本节教学环节（共 ${flexPhases.length} 个 · 课件页面按此顺序组织，每个环节至少 1 页；不要套五段模板）`,
+      ...flexPhases.map((x) => `${x.index}. \`${x.key}\` = ${x.name}${x.duration ? `（${x.duration}）` : ''}`)].join('\n')
+    : '';
   const userPrompt = [
     `## 课程信息`,
     `- 课程名：${courseName || '未命名课程'}`,
@@ -420,6 +494,7 @@ async function generateOutline({
     `- 模块：${modulesSummary}`,
     '',
     pageBudget ? pageBudget.line : '',
+    flexPhaseBlock,
     pageBudget ? '' : '',
     externalRefBlock,
     materialBlock,
@@ -452,7 +527,8 @@ async function generateOutline({
     const pageType = String(p.pageType || '知识讲解');
     const title = String(p.title || `第${i + 1}页`).slice(0, 30);
     // v4.2.0：AI 返回 sourceDesignSection，回退到 sourceSection 兼容旧 prompt
-    const sourceDesignSection = String(p.sourceDesignSection || p.sourceSection || '').trim();
+    const _sdsRaw = String(p.sourceDesignSection || p.sourceSection || '').trim();
+    const sourceDesignSection = flexPhases ? normalizeFlexSectionKey(_sdsRaw, flexPhases.length) : _sdsRaw;
     // 兼容字段：保留 sourceSection 以让下游旧代码（exports / 渲染）继续工作
     const sourceSection = sourceDesignSection;
 
@@ -481,7 +557,16 @@ async function generateOutline({
     parsed.pages = pages;
   }
 
-  return { pages, raw: parsed, textbookReceipt, pageBudget: (typeof pageBudget !== 'undefined' && pageBudget) ? { min: pageBudget.min, max: pageBudget.max, K: pageBudget.K, D: pageBudget.D, P: pageBudget.P } : null };
+  // 2026-09-28 非五段：环节覆盖回执（哪个设计环节没有页承载 / 页锚到了五槽旧 key）——只记录不改页，可核查
+  const phaseCoverage = flexPhases ? summarizeFlexPhaseCoverage(pages, flexPhases) : null;
+  if (phaseCoverage) {
+    console.log(`[ppt-pipeline-v2] 教学环节覆盖：${phaseCoverage.covered.length}/${flexPhases.length} 个环节直接锚页`
+      + (phaseCoverage.coveredByPosition.length ? `，${phaseCoverage.coveredByPosition.length} 个按位置承载（${phaseCoverage.coveredByPosition.join('、')}）` : '')
+      + (phaseCoverage.missing.length ? `（缺：${phaseCoverage.missing.join('、')}）` : '')
+      + (phaseCoverage.legacyKeyPages.length ? `；⚠ ${phaseCoverage.legacyKeyPages.length} 页锚到五槽旧 key` : ''));
+  }
+
+  return { pages, raw: parsed, textbookReceipt, pageBudget: (typeof pageBudget !== 'undefined' && pageBudget) ? { min: pageBudget.min, max: pageBudget.max, K: pageBudget.K, D: pageBudget.D, P: pageBudget.P } : null, ...(phaseCoverage ? { phaseCoverage } : {}) };
 }
 
 /**
@@ -724,12 +809,13 @@ async function generateOnePageDetail({
   usedImageMotifs = null,  // 2026-08-14 反雷同变量C：整节共享的"已用画面主体"集合（防配图撞意象）
   storyboardEntry = null,  // 方案A：叙事板给本页指定的意象 { method, concept, visual, hook }
   storyboardOthers = '',   // 方案A：本节其余页意象一览（禁撞车参照）
+  fivePhase = true,        // 2026-09-28：false = 非五段设计（非广纺织）→ 按本节教学环节组织版 prompt；默认 true 保持原行为
 }) {
   if (!aiClient || typeof aiClient.chatJson !== 'function') {
     throw new Error('未提供有效的 AI 客户端');
   }
 
-  const systemPrompt = loadPrompt('ppt-page-detail');
+  const systemPrompt = loadPrompt(fivePhase ? 'ppt-page-detail' : 'ppt-page-detail-flexible');
 
   // ── Sprint C1 页面级素材检索：确定性、零 AI ──────────────────────────
   //   变体3（两轮重考实证）：改**白名单**——只给真正吃案例/数据的页型注入素材块。
@@ -989,9 +1075,11 @@ async function generatePptPlanV2(params) {
   const hasDesign = designContent && typeof designContent === 'object'
     && (designContent.teachingObjectives || designContent.inClass || designContent.keyPoints);
   const mode = hasDesign ? 'design-first' : 'lecture-fallback';
+  // 2026-09-28：非五段设计（phaseMode='flexible'，非广纺织）→ 课件按设计实际的 N 个环节组织（大纲 / 单页 / 路线图摘要）
+  const _flexDesign = Boolean(hasDesign && !designUsesFivePhase(designContent));
   console.log(`[ppt-pipeline-v2] 输入模式：${mode}（design=${hasDesign ? 'Y' : 'N'} / lecture=${lectureScript ? 'Y' : 'N'}）`);
 
-  // 能力边界 B1（2026-07-06 老师定标）：五段法 phases 与教学目标【同时缺失】= 必须拒，
+  // 能力边界 B1（2026-07-06 老师定标）：教学环节 phases 与教学目标【同时缺失】= 必须拒，
   //   显式报错让老师补素材，禁止编造教学内容硬出一套 PPT（H14 精神：缺就报，不许猜）。
   //   只缺其一 = 可生成，console.warn 标注缺失（差距引擎收割；prompt 缺锚规则兜内容质量）。
   if (hasDesign) {
@@ -1001,9 +1089,9 @@ async function generatePptPlanV2(params) {
     const noObjectives = !String(to.knowledge || '').trim() && !String(to.skill || '').trim() && !String(to.emotion || '').trim()
       && !(Array.isArray(to) && to.length);
     if (noPhases && noObjectives) {
-      throw new Error('教学设计缺少「五段法教学环节」和「教学目标」，无法生成课件——请老师先补全教学设计（缺一不可编造）');
+      throw new Error('教学设计缺少「教学环节」和「教学目标」，无法生成课件——请老师先补全教学设计（缺一不可编造）');
     }
-    if (noPhases) console.warn('[ppt-pipeline-v2] ⚠ 教学设计缺五段法环节，已按现有素材生成（内容以目标/重难点为锚）');
+    if (noPhases) console.warn('[ppt-pipeline-v2] ⚠ 教学设计缺教学环节，已按现有素材生成（内容以目标/重难点为锚）');
     if (noObjectives) console.warn('[ppt-pipeline-v2] ⚠ 教学设计缺教学目标，已按现有素材生成（内容以环节/重难点为锚）');
   }
 
@@ -1022,7 +1110,7 @@ async function generatePptPlanV2(params) {
   // 秒停：大纲阶段被取消 → 直接中止
   if (isGenerationCancelled()) throw makeCancelledError();
   // 2026-09-06（准则 4 静默反模式绝育）：AI 大纲 0 页以前静默往下走，到 confirm 才报"页级框架不能为空"，错误离现场 200 秒——这里就炸
-  if (!outline.pages.length) throw new Error('AI 大纲返回 0 页（模型没按 JSON 给出 pages，或教学设计内容不足）——请重试；反复出现请检查该节教学设计是否有五段法环节');
+  if (!outline.pages.length) throw new Error('AI 大纲返回 0 页（模型没按 JSON 给出 pages，或教学设计内容不足）——请重试；反复出现请检查该节教学设计是否有教学环节');
   console.log(`[ppt-pipeline-v2] 大纲完成：${outline.pages.length} 页`);
   await emit('outline-done', { totalPages: outline.pages.length });
 
@@ -1084,7 +1172,13 @@ async function generatePptPlanV2(params) {
     }
     // J-P1（2026-07-06 晨报稳定缺陷·与 G7 同型根因）：路线图页锚点只有"启-导入"切片，
     //   模型看不见其余环节 → 概览只列 1 条。把五段法全部切片的摘要喂给它（给信息，不喊口号）。
-    if (String(page.pageType || '').includes('路线图')) {
+    if (String(page.pageType || '').includes('路线图') && _flexDesign) {
+      // 2026-09-28 非五段：按设计实际的 N 个环节给摘要（有几个列几个，不凑 ≥4、不套五段）
+      const brief = flexPhaseList(designContent)
+        .map((x) => (sectionSlices[x.key] ? String(sectionSlices[x.key]).slice(0, 200) : ''))   // 切片首行已是「【环节名】（时长）」
+        .filter(Boolean).join('\n');
+      if (brief) excerpt = `${excerpt}\n\n【本节全部教学环节摘要（路线图页必须按顺序逐环节列出并带时间，环节名照搬）】\n${brief}`;
+    } else if (String(page.pageType || '').includes('路线图')) {
       const phaseKeys = ['phases.启-导入', 'phases.授-讲授', 'phases.创-实操', 'phases.展-反馈', 'phases.拓-总结'];
       const brief = phaseKeys
         .map((k) => (sectionSlices[k] ? `【${k.split('.')[1]}】${String(sectionSlices[k]).slice(0, 200)}` : ''))
@@ -1107,6 +1201,7 @@ async function generatePptPlanV2(params) {
         usedImageMotifs,                                // 反雷同变量C：跨页意象去重
         storyboardEntry: storyboard ? storyboard.get(Number(page.pageNumber || idx + 1)) || null : null,   // 方案A
         storyboardOthers: storyboardOthersFor(page.pageNumber || idx + 1),
+        fivePhase: !_flexDesign,
       }), `第 ${idx + 1} 页详情`);
       // rubric-ppt P2：产出后就地质检——空心页带升级指令重试 1 次，仍空心则标记 _hollow
       //   计入 failedCount（批量质量隔离标"需重试"，导出门禁 checkEchoPages 二道拦截）。
@@ -1126,6 +1221,7 @@ async function generatePptPlanV2(params) {
           usedImageMotifs,                                       // 反雷同变量C
           storyboardEntry: storyboard ? storyboard.get(Number(page.pageNumber || idx + 1)) || null : null,   // 方案A
           storyboardOthers: storyboardOthersFor(page.pageNumber || idx + 1),
+          fivePhase: !_flexDesign,
         }), `第 ${idx + 1} 页空心重试`);
         if (isHollowDetail(page, detail)) {
           detail._hollow = true;
@@ -1284,12 +1380,13 @@ async function generatePptPlanV2(params) {
 
   return {
     pages,
-    rawPlan: { pages, mainAccentColor, sourceReceipt, visualReceipt: (typeof visualReceipt !== 'undefined' ? visualReceipt : null), pageBudget: (outline && outline.pageBudget) || null },   // rawPlan.pages 同引用，避免漂移
+    rawPlan: { pages, mainAccentColor, sourceReceipt, visualReceipt: (typeof visualReceipt !== 'undefined' ? visualReceipt : null), pageBudget: (outline && outline.pageBudget) || null, ...(outline && outline.phaseCoverage ? { phaseCoverage: outline.phaseCoverage } : {}) },   // rawPlan.pages 同引用，避免漂移；phaseCoverage 仅非五段课程有
     pageCount: pages.length,
     pipeline: 'v2-two-stage',
     sourceReceipt,
     pageBudget: (outline && outline.pageBudget) || null,
     textbookReceipt: (outline && outline.textbookReceipt) || null,   // v4.8 第③批（P1-4）
+    ...(outline && outline.phaseCoverage ? { phaseCoverage: outline.phaseCoverage } : {}),   // 2026-09-28 非五段：设计环节覆盖回执
     mode,                  // 'design-first' | 'lecture-fallback'
     failedCount,
     exerciseInserted,
@@ -1394,6 +1491,9 @@ module.exports = {
   _internal: {
     _sliceLectureBySection,
     _sliceDesignBySection,            // 2026-05-16 v4.2.0 Phase A'-3
+    flexPhaseList,                    // 2026-09-28 非五段：按设计 N 个环节组织课件
+    normalizeFlexSectionKey,
+    summarizeFlexPhaseCoverage,
     _buildDesignDigestForOutline,     // 2026-05-16 v4.2.0 Phase A'-3
     withConcurrency,
     parseJsonFromText,

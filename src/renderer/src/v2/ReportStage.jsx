@@ -658,7 +658,7 @@ function ReportPreview({ report }) {
         {flow.preClass?.tasks?.length ? <><strong>课前任务</strong><List items={flow.preClass.tasks} ordered /></> : null}
         {flow.preClass?.outcome ? <p>预期成果：{flow.preClass.outcome}</p> : null}
         {flow.inClassPhases?.length ? (
-          <><strong>课中（5 段法）</strong>
+          <><strong>{flow.phaseMode === 'flexible' ? '课中（教学环节）' : '课中（5 段法）'}</strong>
           <ul style={{ paddingLeft: 18 }}>
             {flow.inClassPhases.map((ph, i) => <li key={i}><strong>{ph.phase}</strong>：{ph.highlight || '—'}</li>)}
           </ul></>

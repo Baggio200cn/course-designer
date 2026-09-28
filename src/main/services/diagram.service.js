@@ -163,7 +163,9 @@ async function generateDiagram({ aiClient, modules, courseName, diagramType = 'h
     }
     const phases = design.inClass?.phases || [];
     if (phases.length) {
-      lines.push('', '### 5 段法节奏（必须用真实 phase 名 + duration）');
+      // 2026-09-28：五段法只用于广纺织——按设计产物标记选文案（广纺织/存量设计逐字不变）
+      const { designUsesFivePhase, phaseTerm } = require('../../shared/teaching-mode');
+      lines.push('', `### ${phaseTerm(designUsesFivePhase(design))}节奏（必须用真实 phase 名 + duration）`);
       phases.forEach((p, i) => {
         lines.push(`- 第 ${i + 1} 段：${p.phase || '?'}（${p.duration || '?'}）`);
       });

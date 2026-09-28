@@ -26,6 +26,9 @@
  *   而不是写死在代码里。默认值只作为"老师没设定时的起点"，并在界面上标明来源。
  */
 
+// 2026-09-28：五段法只用于广纺织——提示文案按设计产物标记选（广纺织/存量设计逐字不变）
+const { designUsesFivePhase, phaseTerm } = require('../../shared/teaching-mode');
+
 /** 中文教学语速默认值（字/分钟）。课堂比日常慢：要留停顿、板书、目光交流、随口提问。 */
 const DEFAULT_SPEAKING_RATE = 220;
 
@@ -102,11 +105,12 @@ function computeNarrationBudget(design = {}, opts = {}) {
   // 教学设计里没有可用时长 → 明确说不知道，让上层决定（绝不用常数顶上）
   if (!breakdown.length) {
     const fallbackMin = Number(opts.lessonMinutes) || 0;
+    const _term = phaseTerm(designUsesFivePhase(design));
     return {
       ok: false,
       reason: fallbackMin
-        ? `教学设计的 5 段法没有填写各环节时长，无法推导字数预算（本节共 ${fallbackMin} 分钟）。请先在教学设计里补齐每段时长。`
-        : '教学设计缺少 5 段法环节时长，无法推导讲稿字数预算。请先补齐教学设计。',
+        ? `教学设计的 ${_term}没有填写各环节时长，无法推导字数预算（本节共 ${fallbackMin} 分钟）。请先在教学设计里补齐每段时长。`
+        : `教学设计缺少 ${_term}环节时长，无法推导讲稿字数预算。请先补齐教学设计。`,
       talkMinutes: 0, totalMinutes: 0, speakingRate: rate,
       target: 0, min: 0, max: 0, breakdown: [],
     };

@@ -428,6 +428,41 @@ SVG 用同一个 1400×1220 viewBox 叠在最底层（z-index:0），盒子叠�
 - **所有数字（学时/分钟/权重%）必须来自传入内容，一个都不许编**（H14）
 `
   },
+  // ══ 2026-09-28 老师反馈「除广纺织外不采用五段法」═══════════════════════
+  //   非广纺织课程的本节版式：骨架与 design_lesson_v5 相同（六宫格 + 执行清单 + takeaway），
+  //   只把卡4 / 执行清单从「固定五段」改成「按教学设计里的实际 N 个环节」。
+  //   广纺织仍用 design_lesson_v5（刘老师拍板，逐字不变）。版式选择由 shared/teaching-mode 判定。
+  design_lesson_flex: {
+    label: '教学设计标准版（本节教学环节）',
+    spec: `**教学设计标准版骨架（按本节实际教学环节）**——逐区严格复刻
+
+画布固定宽度 1000px，高度自适应（1300-1650px），白底。**结构骨架（顺序与分区必须严格）**：
+
+1. **顶部 HERO 深蓝横条**（h≈110，深蓝渐变 #1D4ED8→#1E3A8A，圆角 12px）：
+   - 左侧小圆头像位 + 白字标题（20-22px）：「课程名-第N节·课次标题」
+   - 标题下白色小字（12px）：章节 · 周次 · 学时（理论X+实践Y=Z学时）
+2. **核心原则细条**（h≈34，深蓝底白字 13px）：一句话本节核心原则（从教学目标提炼，禁止编造）
+3. **六宫格主体（严格 2 列 × 3 行，白卡 + 细描边 + 圆角 8px）**，每卡标题为「序号. 名称」（14px 加粗）：
+   - 卡1 本节学习目标：知识/技能/素养 三组，每条前带小色块（蓝/绿/橙）
+   - 卡2 本节重难点：重点（红点）/ 难点（橙点）逐条
+   - 卡3 教学方法卡：每法一行「方法名 — 一句适用说明」
+   - 卡4 **本节教学环节节奏**：按传入内容里的教学环节**逐个**列出「环节名 · X分钟 · 一句该环节要点」，
+     环节名、个数、顺序**完全照搬传入内容**（有几个画几个），**每个环节必须带分钟数**，合计=本节总分钟
+   - 卡5 考核维度+权重：每维度一行「名称 + 横向色条 + 百分比」，条长与百分比成正比
+   - 卡6 思政元素：2-4 条，每条前红色小点
+4. **执行清单深蓝横条**（h≈70）：左侧白字「执行清单」，右侧按环节个数画圆形序号（彩色圆底白字）
+   横向排列，各带「环节名 + X分钟」小字——与卡4 的环节一一对应，个数相同
+5. **底部 takeaway 蓝条**（h≈46，圆角）：🎯 图标 + 白字一句「学完后能……」（从技能目标凝练）
+6. 页脚一行灰色小字（10px）：本节使用软件工具（仅当传入内容里有，无则省略整行）
+
+**视觉签名（缺一不可）**：
+- 六宫格严格 2 列，不许 3 列或单列堆叠
+- 卡4 每个环节必须显示分钟数；执行清单圆形序号个数 = 卡4 环节个数
+- **环节名只能用传入内容里的原名**，不许替换成任何固定环节模板名，不许补出传入内容里没有的环节
+- 全图只用 深蓝主色 + 六宫格内的功能色点缀，禁止大面积杂色
+- **所有数字（学时/分钟/权重%）必须来自传入内容，一个都不许编**（H14）
+`
+  },
   design_overview: {
     label: '教学设计逻辑闭环（整门课版）',
     selfContained: true,
@@ -663,6 +698,45 @@ const STYLE_SPECS = {
   }
 };
 
+// ══ 2026-09-28：非广纺织课程的整门课版（design_overview）去掉「固定五段」——
+//   版式 key 不变（前端按 key 区分整门课视角），只在构建 prompt 时换成下面这份去五段的 spec。
+//   由原 spec 定点替换得到（单一来源，改原 spec 时这里跟着走）；替换没命中会被 verify-teaching-mode 抓到。
+const FLEX_SPEC_REPLACEMENTS = {
+  layout_design_overview: [
+    ['"课前 → 课中（5 段法横向流程）→ 课后"完整学习路径', '"课前 → 课中（本课程实际教学环节横向流程）→ 课后"完整学习路径'],
+    ['- 中间 5 圆环连成横向链条（带 → 箭头）：', '- 中间按传入内容里的教学环节画圆环，连成横向链条（带 → 箭头）：'],
+    ['  - 导入新课（黄 #FBBF24）→ 知识讲授（橙 #FB923C）→ 实操练习（绿 #22C55E）→ 互查反馈（蓝 #3B82F6）→ 总结升华（紫 #A855F7）',
+      '  - 环节名、个数、顺序完全照搬传入内容（有几个画几个），颜色按顺序依次取 #FBBF24 / #FB923C / #22C55E / #3B82F6 / #A855F7 / #0EA5E9'],
+    ['  - 每圆 r=36，圆内白色数字 1-5', '  - 每圆 r=36，圆内白色序号'],
+    ['3. **5 段法必须横向流程链**（不允许表格、不允许 2×3 网格）', '3. **教学环节必须横向流程链**（不允许表格、不允许 2×3 网格；环节名只用传入内容里的原名）'],
+  ],
+  style_design_overview: [
+    ['- 5 段法圆环（按顺序）：导入 #FBBF24 / 讲授 #FB923C / 实操 #22C55E / 互查 #3B82F6 / 总结 #A855F7',
+      '- 教学环节圆环（按顺序依次取色）：#FBBF24 / #FB923C / #22C55E / #3B82F6 / #A855F7 / #0EA5E9'],
+    ['- 5 段法环节名：14px / 600', '- 教学环节名：14px / 600'],
+    ['圆形（5 段法圆环 r=32）', '圆形（教学环节圆环 r=32）'],
+    ['- 5 段法时长比例条 h=12 圆角 6px', '- 教学环节时长比例条 h=12 圆角 6px'],
+  ],
+};
+function applyReplacements(text, pairs) {
+  return pairs.reduce((acc, [from, to]) => acc.split(from).join(to), String(text || ''));
+}
+const FLEX_LAYOUT_SPECS = {
+  design_overview: { ...LAYOUT_SPECS.design_overview, spec: applyReplacements(LAYOUT_SPECS.design_overview.spec, FLEX_SPEC_REPLACEMENTS.layout_design_overview) },
+};
+const FLEX_STYLE_SPECS = {
+  design_overview: { ...STYLE_SPECS.design_overview, spec: applyReplacements(STYLE_SPECS.design_overview.spec, FLEX_SPEC_REPLACEMENTS.style_design_overview) },
+};
+/** fivePhase === false 时取去五段版 spec；其余（含未传）原样——广纺织与旧调用方逐字不变 */
+function resolveLayoutSpec(key, fivePhase) {
+  if (fivePhase === false && FLEX_LAYOUT_SPECS[key]) return FLEX_LAYOUT_SPECS[key];
+  return LAYOUT_SPECS[key];
+}
+function resolveStyleSpec(key, fivePhase) {
+  if (fivePhase === false && FLEX_STYLE_SPECS[key]) return FLEX_STYLE_SPECS[key];
+  return STYLE_SPECS[key];
+}
+
 function sanitizeFileName(value) {
   return String(value || 'infocard')
     .replace(/[\\/:*?"<>|]+/g, '-')
@@ -687,10 +761,16 @@ const SCHEMA_KEY_ZH = {
 const SCHEMA_KEY_RE = new RegExp(
   '\\b(' + Object.keys(SCHEMA_KEY_ZH).join('|') + ')\\b', 'gi'
 );
-function sanitizeInfographicHtml(html) {
+function sanitizeInfographicHtml(html, opts = {}) {
   let s = String(html || '');
   if (!s) return s;
-  const map = (kRaw) => SCHEMA_KEY_ZH[String(kRaw).toLowerCase()] || '';
+  // 2026-09-28：非五段课程漏出 phaseN 时译成「环节N」，不再译成「启·导入」这类五段名（opts.fivePhase === false 才生效）
+  const _flex = opts && opts.fivePhase === false;
+  const map = (kRaw) => {
+    const k = String(kRaw).toLowerCase();
+    if (_flex && /^phase[1-9]$/.test(k)) return `环节${k.slice(5)}`;
+    return SCHEMA_KEY_ZH[k] || '';
+  };
   // 形态A：元素可见文本整体就是 key —— >knowledge< / > phase1 <
   s = s.replace(/>(\s*)([A-Za-z][A-Za-z0-9]*)(\s*)</g, (m, a, key, b) => {
     const zh = map(key);
@@ -704,7 +784,7 @@ function sanitizeInfographicHtml(html) {
   return s;
 }
 
-function extractHtmlCode(text) {
+function extractHtmlCode(text, opts = {}) {
   const raw = String(text || '').trim();
   if (!raw) return '';
   const fenced = raw.match(/```html\s*([\s\S]*?)```/i) || raw.match(/```\s*([\s\S]*?)```/i);
@@ -712,7 +792,7 @@ function extractHtmlCode(text) {
   if (!/<html[\s>]|<!doctype html/i.test(html)) {
     html = `<!doctype html><html><head><meta charset="utf-8"></head><body>${html}</body></html>`;
   }
-  return sanitizeInfographicHtml(html);   // 单一卡点：清洗英文 schema key 标签
+  return sanitizeInfographicHtml(html, opts);   // 单一卡点：清洗英文 schema key 标签
 }
 
 function replaceVars(input, params) {
@@ -800,8 +880,8 @@ class InfographicCardService {
   buildEnhancedPrompt(params) {
     const layoutKey = params.layout || 'grid_cards';
     const styleKey = params.visualStyle || 'professional';
-    const layoutSpec = LAYOUT_SPECS[layoutKey] || LAYOUT_SPECS.grid_cards;
-    const styleSpec = STYLE_SPECS[styleKey] || STYLE_SPECS.professional;
+    const layoutSpec = resolveLayoutSpec(layoutKey, params.fivePhase) || LAYOUT_SPECS.grid_cards;
+    const styleSpec = resolveStyleSpec(styleKey, params.fivePhase) || STYLE_SPECS.professional;
 
     // 将布局和风格规格注入到 style 变量中，扩充原有 prompt
     const enhancedParams = {
@@ -820,11 +900,14 @@ class InfographicCardService {
    *  2026-05-16 v4.1.4 方案 B：UI 只暴露 4 个 layout（精选 + 强辨识度）
    *  其它 LAYOUT_SPECS 条目（linear_flow/hub_spoke/comparison/timeline）保留供老 artifact 渲染兼容
    */
-  static getLayouts() {
+  static getLayouts({ fivePhase } = {}) {
     // 2026-08-07 收敛（刘老师：「就采用这个模板，其他的可以考虑删除掉」）：
     //   本节视角只保留标准版；design_overview 是整门课视角，另算。
     //   grid_cards/mindmap/magazine_module 的 spec 保留（老 artifact 引用），仅从下拉隐藏。
-    const VISIBLE_LAYOUTS = ['design_lesson_v5', 'design_overview'];
+    // 2026-09-28：非广纺织课程（fivePhase === false）本节视角换成 design_lesson_flex（无五段法）
+    const VISIBLE_LAYOUTS = fivePhase === false
+      ? ['design_lesson_flex', 'design_overview']
+      : ['design_lesson_v5', 'design_overview'];
     return VISIBLE_LAYOUTS
       .filter((key) => LAYOUT_SPECS[key])
       .map((key) => ({ key, label: LAYOUT_SPECS[key].label }));
@@ -846,9 +929,9 @@ class InfographicCardService {
    * 根据 layout 和 visualStyle 动态构建 system prompt
    * 替代旧的硬编码固定规则，确保布局/风格参数真正生效
    */
-  buildSystemPrompt(layout = 'grid_cards', visualStyle = 'professional') {
-    const layoutSpec = LAYOUT_SPECS[layout] || LAYOUT_SPECS.grid_cards;
-    const styleSpec = STYLE_SPECS[visualStyle] || STYLE_SPECS.professional;
+  buildSystemPrompt(layout = 'grid_cards', visualStyle = 'professional', { fivePhase } = {}) {
+    const layoutSpec = resolveLayoutSpec(layout, fivePhase) || LAYOUT_SPECS.grid_cards;
+    const styleSpec = resolveStyleSpec(visualStyle, fivePhase) || STYLE_SPECS.professional;
     // Phase-9 C-2：selfContained layout 自带完整 spec，跳过通用强制规范
     // 避免通用规范里的"右侧模块编号 / 主标题摘要"等硬编码污染整门课版面
     const isSelfContained = Boolean(layoutSpec.selfContained);
@@ -892,14 +975,14 @@ class InfographicCardService {
     return lines.join('\n');
   }
 
-  async generateHtml({ provider = 'ark', endpointId, promptFinal, layout = 'grid_cards', visualStyle = 'professional' }) {
+  async generateHtml({ provider = 'ark', endpointId, promptFinal, layout = 'grid_cards', visualStyle = 'professional', fivePhase }) {
     const prompt = String(promptFinal || '').trim();
     if (!prompt) {
       throw new Error('信息卡 Prompt 不能为空');
     }
 
     // 动态构建 system prompt，确保布局/风格优先级最高
-    const systemContent = this.buildSystemPrompt(layout, visualStyle);
+    const systemContent = this.buildSystemPrompt(layout, visualStyle, { fivePhase });
 
     if (provider === 'ark') {
       const apiKey = await this.db.getApiKey('ark');
@@ -925,7 +1008,7 @@ class InfographicCardService {
         max_tokens: 12000
       });
       const content = response.choices?.[0]?.message?.content || '';
-      return extractHtmlCode(content);
+      return extractHtmlCode(content, { fivePhase });
     }
 
     const apiKey = await this.db.getApiKey('deepseek');
@@ -942,7 +1025,7 @@ class InfographicCardService {
       max_tokens: 12000
     });
     const content = response.choices?.[0]?.message?.content || '';
-    return extractHtmlCode(content);
+    return extractHtmlCode(content, { fivePhase });
   }
 
   async saveArtifacts({ html, pngBuffer, title, notebookId }) {
@@ -981,5 +1064,5 @@ module.exports = {
   InfographicCardService,
   sanitizeInfographicHtml,          // 吕老师bug3：清洗英文 schema key 标签（门禁/测试复用）
   SCHEMA_KEY_ZH,
-  _internal: { extractHtmlCode }
+  _internal: { extractHtmlCode, resolveLayoutSpec, resolveStyleSpec, LAYOUT_SPECS, STYLE_SPECS, FLEX_SPEC_REPLACEMENTS }
 };

@@ -123,7 +123,7 @@ const STAGES = [
   //   可跳过：不传课标也能直接进 ① 教学进度表（立项风险①：做成硬门槛＝试用即死）。
   { key: 'material', title: '教师备课空间', hint: '开工前把料备齐：课标/教材/案例/往期教案一次放进来，后面每个环节都会自动用到（可跳过）' },
   { key: 'schedule', title: '教学进度表', hint: '按周排课、章节、实训类目' },
-  { key: 'design',   title: '教学设计',   hint: '整门课级别 5 段教学法 + 考核权重' },
+  { key: 'design',   title: '教学设计',   hint: '按节教学环节 + 考核权重' },
   { key: 'ppt',      title: '教学课件',   hint: '基于教学设计的页级框架 + 配图 + 导出' },
   { key: 'lecture',  title: '课堂讲稿',   hint: '基于 PPT 逐页的教师口播稿' },
   // v4.3.3 八阶段：新增 quiz / homework
@@ -3273,7 +3273,7 @@ export default function V2App() {
         return `  ${parts.join('；')}`;
       }),
       '',
-      '【5 段法流程】',
+      d?.inClass?.phaseMode === 'flexible' ? '【教学环节流程】' : '【5 段法流程】',   // 2026-09-28：五段法仅广纺织（按设计产物标记）
       ...phases.map((p, i) => `  第${i + 1}段 ${p.phase} · ${p.duration || '—'}`),
       '',
       '【思政元素】',
@@ -3617,7 +3617,7 @@ export default function V2App() {
           return `  ${parts.join('；')}`;
         }),
         '',
-        '【5 段法流程】',
+        d?.inClass?.phaseMode === 'flexible' ? '【教学环节流程】' : '【5 段法流程】',   // 2026-09-28：五段法仅广纺织
         ...phases.map((p, i) => `  第${i + 1}段 ${p.phase} · ${p.duration || '—'}`),
         '',
         '【考核维度】',
@@ -3944,7 +3944,8 @@ export default function V2App() {
 
   // 2026-08-06：批量是否顺带出信息图（老师"我要跑的肯定是合成完信息图的文件"→ 默认开）
   const [batchInfographic, setBatchInfographic] = useState(true);
-  // 2026-08-07 收敛：刘老师拍板的五段法标准版是本节视角唯一版式
+  // 2026-08-07 收敛：本节视角唯一版式。2026-09-28：广纺织 = 五段法标准版，其它课程 = 本节教学环节版——
+  //   初值只是占位，DesignStage 拉到后端判定后回写；后端生成信息图时还会按课程再收口一次
   const [batchInfographicLayout, setBatchInfographicLayout] = useState('design_lesson_v5');
 
   // F100（学校端反馈）：慢网络下点"创建"没反应→老师连点/连按 Enter→同名课建了 5 份。

@@ -20,7 +20,9 @@
 const path = require('path');
 const fs = require('fs');
 const designSvc = require(path.resolve(__dirname, '..', 'src/main/services/design.service.js'));
-const { normalizeDesign } = designSvc._internal;
+// 2026-09-28：五段法只用于广纺织课程。本脚本全部用例都是五段语义（启·前缀识别 / 5 段位置），
+//   所以统一带广纺织五段上下文调用；非五段模式的断言在 verify-teaching-mode.js。
+const normalizeDesign = (d, ctx = {}) => designSvc._internal.normalizeDesign(d, { fivePhase: true, ...ctx });
 
 function runCases() {
   const cases = [];

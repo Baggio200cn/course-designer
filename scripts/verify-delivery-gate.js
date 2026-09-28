@@ -256,8 +256,15 @@ function checkOverviewSections(pages, where = '') {
   const overview = asArray(pages).find((p) => /overview|agenda|目录|概览|导航|纲要/.test(String(p?.pageType || '') + String(p?.title || '')));
   if (!overview) return [];   // 无概览页 → 不强求（有的设计不放概览）
   const n = Array.isArray(overview.keyContent) ? overview.keyContent.filter((x) => String(x || '').trim()).length : 0;
-  return n > 0 && n < 4
-    ? [{ level: 'block', code: 'overview-too-few', where: `${where} 概览`, detail: `概览页仅 ${n} 个教学环节（<4），结构过薄` }]
+  // 2026-09-28：非五段课程（非广纺织）课件页锚到 phases.环节1..N——设计本身只有 3 个环节时，概览列 3 条是完整的，
+  //   门槛取 min(4, 页面锚到的最大环节序号)。无 phases.环节N 锚点（广纺织 / 存量）→ 仍是 4（逐字不变）。
+  const flexMaxPhase = asArray(pages).reduce((m, p) => {
+    const mm = String(p?.sourceDesignSection || '').match(/^phases\.环节(\d+)$/);
+    return mm ? Math.max(m, Number(mm[1])) : m;
+  }, 0);
+  const minSections = flexMaxPhase > 0 ? Math.min(4, flexMaxPhase) : 4;
+  return n > 0 && n < minSections
+    ? [{ level: 'block', code: 'overview-too-few', where: `${where} 概览`, detail: `概览页仅 ${n} 个教学环节（<${minSections}），结构过薄` }]
     : [];
 }
 

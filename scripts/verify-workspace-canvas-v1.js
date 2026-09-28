@@ -171,7 +171,8 @@ console.log('B4. 反馈修复：版式收敛 / 批量确认进下一环节 / 称
     '单节信息图的骨架×皮肤下拉已移除（与批量锁定一致）');
   ok(/const selectedStyle = 'professional';/.test(ds), '皮肤锁定 professional');
   ok(/useState\('design_lesson_v5'\)/.test(ds), '本节默认五段法标准版');
-  ok(/本节 · 五段法标准版/.test(ds) && /整门课 · 课程总览/.test(ds), '只剩本节/整门课两个视角切换');
+  // 2026-09-28（老师：除广纺织外不用五段法）：本节按钮文案按课程判定——广纺织仍显示「五段法标准版」，其它课程「本节教学环节版」
+  ok(/📖 本节 · \{lessonLayoutLabel\}/.test(ds) && /fiveMode \? '五段法标准版' : '本节教学环节版'/.test(ds) && /整门课 · 课程总览/.test(ds), '只剩本节/整门课两个视角切换（本节文案按课程判定）');
   ok(/确认本节（解锁教学课件）/.test(ds) && !/解锁 PPT/.test(code(ds)),
     '确认按钮改称「教学课件」（老师：不是 PPT 称呼）');
 

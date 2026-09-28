@@ -1,6 +1,6 @@
 # 验证矩阵（自动生成，勿手改）
 
-> 生成：2026-09-27 · 由 `scripts/gen-knowledge-maps.js` 扫描 `package.json` 与 `scripts/` 产出。
+> 生成：2026-09-28 · 由 `scripts/gen-knowledge-maps.js` 扫描 `package.json` 与 `scripts/` 产出。
 > 原则：**修了什么 → 必须跑什么**。不确定就把改动范围告诉用户，让用户决定。门禁只加不删（H4）。
 
 ## 改了什么 → 跑什么
@@ -19,7 +19,7 @@
 | scripts/deploy/* | `ssh 到服务器跑 deploy.sh 看 healthz` | 部署脚本本身没有单测，只能真跑 |
 | CLAUDE.md / .claude/*.md | `npm run verify:docs` | 入口页 ≤200 行 / DECISIONS 入口 <700 行 / 地图无漂移 |
 
-## `npm run verify:gate` 的组成（33 步，全绿才允许部署重启）
+## `npm run verify:gate` 的组成（34 步，全绿才允许部署重启）
 
 1. `node scripts/verify-contracts-v8.js`
 2. `node scripts/verify-db-async.js`
@@ -36,26 +36,27 @@
 13. `node scripts/verify-lecture-parallel.js`
 14. `node scripts/verify-batch-step.js`
 15. `node scripts/verify-source-contract.js`
-16. `node scripts/verify-credit-meter.js`
-17. `node scripts/verify-l3-judge-budget.js`
-18. `node scripts/verify-batch-ux.js`
-19. `node scripts/verify-visual-world.js`
-20. `node scripts/gen-job-channels.js --check`
-21. `node scripts/verify-workflow-integration-v8.js`
-22. `node scripts/verify-migrations-runner-v8.js`
-23. `node scripts/verify-export-content-v8.js`
-24. `node scripts/verify-schedule-hours-conservation.js`
-25. `node scripts/verify-boot-hardening.js`
-26. `node scripts/verify-home-progress.js`
-27. `node scripts/verify-doc-consistency.js`
-28. `node scripts/verify-workspace-canvas-v1.js`
-29. `node scripts/verify-web-server.js`
-30. `node scripts/verify-render-shim.js`
-31. `node scripts/verify-ui-shell-v49.js`
-32. `node scripts/verify-ui-seeded-v49.js`
-33. `npm run verify:admin-console`
+16. `node scripts/verify-teaching-mode.js`
+17. `node scripts/verify-credit-meter.js`
+18. `node scripts/verify-l3-judge-budget.js`
+19. `node scripts/verify-batch-ux.js`
+20. `node scripts/verify-visual-world.js`
+21. `node scripts/gen-job-channels.js --check`
+22. `node scripts/verify-workflow-integration-v8.js`
+23. `node scripts/verify-migrations-runner-v8.js`
+24. `node scripts/verify-export-content-v8.js`
+25. `node scripts/verify-schedule-hours-conservation.js`
+26. `node scripts/verify-boot-hardening.js`
+27. `node scripts/verify-home-progress.js`
+28. `node scripts/verify-doc-consistency.js`
+29. `node scripts/verify-workspace-canvas-v1.js`
+30. `node scripts/verify-web-server.js`
+31. `node scripts/verify-render-shim.js`
+32. `node scripts/verify-ui-shell-v49.js`
+33. `node scripts/verify-ui-seeded-v49.js`
+34. `npm run verify:admin-console`
 
-## package.json 里全部 verify 命令（24 个）
+## package.json 里全部 verify 命令（25 个）
 
 | 命令 | 内容 |
 |---|---|
@@ -83,8 +84,9 @@
 | `npm run verify:render` | `node scripts/verify-render-shim.js` |
 | `npm run verify:db-parity` | `node scripts/verify-db-pg-parity.js` |
 | `npm run verify:admin-console` | `node scripts/verify-admin-console.js` |
+| `npm run verify:teaching-mode` | `node scripts/verify-teaching-mode.js` |
 
-## scripts/ 下全部 verify 脚本（66 个）
+## scripts/ 下全部 verify 脚本（67 个）
 
 - `scripts/verify-admin-console.js`
 - `scripts/verify-agent-memory.js`
@@ -142,6 +144,7 @@
 - `scripts/verify-schedule-tolerant-parse.js`
 - `scripts/verify-source-contract.js`
 - `scripts/verify-task-runtime-events.js`
+- `scripts/verify-teaching-mode.js`
 - `scripts/verify-ui-seeded-v49.js`
 - `scripts/verify-ui-shell-v49.js`
 - `scripts/verify-user-lock-migration.js`

@@ -113,7 +113,7 @@ function renderDesignEvidencePacks(packs) {
  * 内容预算 → 目标页数区间（页数由内容决定，不按学时套）。
  * 规则来自 ppt-outline 的分页法：导入 1–2、讲授一点一页（K+D）、实操 1–3、互评 1、总结 1；结果落进学时的合理区间。
  */
-function contentPageBudget(designContent, { totalHours = 2, evidenceItems = 0 } = {}) {
+function contentPageBudget(designContent, { totalHours = 2, evidenceItems = 0, fivePhase = true } = {}) {
   const d = designContent || {};
   const K = (d.keyPoints || []).filter(Boolean).length;
   const D = (d.difficulties || []).filter(Boolean).length;
@@ -125,7 +125,12 @@ function contentPageBudget(designContent, { totalHours = 2, evidenceItems = 0 } 
   const hourMin = totalHours <= 1 ? 7 : totalHours <= 2 ? 9 : 15;
   const hourMax = totalHours <= 1 ? 10 : totalHours <= 2 ? 16 : 20;
   const min = clamp(target - 1, hourMin, hourMax); const max = clamp(target + 2, hourMin, hourMax);
-  const line = `## 📐 本节内容预算（页数由此决定，不按学时套固定页数）${NL}- 知识点 ${K} 个、重难点 ${D} 个、实操步骤 ${P} 步、有证据的知识点 ${evidenceItems} 个 → **目标 ${min}–${max} 页**（导入 1–2 / 讲授 ${teach} / 实操 ${P} / 互评 1 / 总结 1）。内容多就多、少就少；连续多节页数完全相同要回头检查是不是套了模板。`;
+  // 2026-09-28：非五段课程（fivePhase=false，非广纺织）括号里不再列「导入/讲授/实操/互评/总结」五段配比，改为按本节教学环节分配；
+  //   页数区间算法不变（仍由知识点 / 重难点 / 实操步骤决定）。广纺织（默认 true）逐字不变。
+  const split = fivePhase
+    ? `（导入 1–2 / 讲授 ${teach} / 实操 ${P} / 互评 1 / 总结 1）`
+    : `（按本节 ${phases.length || '各'} 个教学环节分配：讲授型环节按知识点逐点约 ${teach} 页，动手型环节约 ${P} 页，每个环节至少 1 页）`;
+  const line = `## 📐 本节内容预算（页数由此决定，不按学时套固定页数）${NL}- 知识点 ${K} 个、重难点 ${D} 个、实操步骤 ${P} 步、有证据的知识点 ${evidenceItems} 个 → **目标 ${min}–${max} 页**${split}。内容多就多、少就少；连续多节页数完全相同要回头检查是不是套了模板。`;
   return { K, D, P, teach, target, min, max, line };
 }
 

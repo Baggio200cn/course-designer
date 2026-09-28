@@ -20,6 +20,8 @@
  *   零 AI 调用、零成本、可在批量生成后立即出结果。
  */
 const gate = require('../../../scripts/verify-delivery-gate');
+// 2026-09-28：五段法只用于广纺织课程——复核口径按同一判定分支
+const { isFivePhaseCourse } = require('../../shared/teaching-mode');
 
 const STAGE_TYPE = {
   design: 'design_doc',
@@ -37,7 +39,7 @@ const num = (x) => { const n = Number(x); return Number.isFinite(n) ? n : 0; };
  * @param {object} design       design_doc 内容
  * @param {object} scheduleRow  进度表对应行（跨产物一致性的锚）
  */
-function reviewDesignLesson(design, scheduleRow) {
+function reviewDesignLesson(design, scheduleRow, { notebook = null } = {}) {
   const findings = [];
   const where = `第${design?.lessonMeta?.lessonNumber || '?'}节`;
 
@@ -59,10 +61,13 @@ function reviewDesignLesson(design, scheduleRow) {
   //   结果 23/23 全被误报「师生活动均为空」，是检查器的 bug，不是产物问题。
   //   **写校验前必须先看一份真实产物**，否则质检本身会制造噪音、消耗老师信任。
   const phases = design?.inClass?.phases || [];
+  // 2026-09-28：广纺织（五段法课程）口径不变；其它课程环节数由 AI 按内容自拟，不查"应为 5 段"
+  //   拿不到课程（notebook 为空）→ 按非五段处理（宁可少报一条 warn，也不把五段法强加给别的学校）
+  const fivePhase = isFivePhaseCourse({ school: notebook?.school, courseName: notebook?.name });
   if (!phases.length) {
-    findings.push({ level: 'block', code: 'missing-phases', where, detail: '五段教学法环节为空' });
+    findings.push({ level: 'block', code: 'missing-phases', where, detail: fivePhase ? '五段教学法环节为空' : '教学环节为空' });
   } else {
-    if (phases.length < 5) {
+    if (fivePhase && phases.length < 5) {
       findings.push({ level: 'warn', code: 'phases-incomplete', where, detail: `五段教学法只有 ${phases.length} 段（应为 5 段）` });
     }
     const emptyPhase = phases.find((p) =>
@@ -531,7 +536,7 @@ function reviewStage({ stage, artifacts = [], scheduleRows = [], notebook = null
     .map(([lessonNumber, artifact]) => {
       const content = artifact.content || {};
       const r = stage === 'design'
-        ? reviewDesignLesson(content, rowBySession.get(lessonNumber))
+        ? reviewDesignLesson(content, rowBySession.get(lessonNumber), { notebook })
         : stage === 'lecture'
           ? reviewLectureLesson(artifact, { scheduleRow: rowBySession.get(lessonNumber), notebook, allArtifacts: artifacts })
           : stage === 'quiz'

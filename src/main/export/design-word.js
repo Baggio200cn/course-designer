@@ -24,6 +24,8 @@ const {
   VerticalAlign, BorderStyle, ShadingType, PageOrientation,
 } = require('docx');
 
+const { designUsesFivePhase, phaseTerm } = require('../../shared/teaching-mode');
+
 const FONT_NAME = 'Microsoft YaHei';
 const FONT = {
   title: { font: FONT_NAME, size: 36, bold: true },
@@ -252,7 +254,8 @@ async function exportDesignWord({ courseName, design, outputPath, infographicPat
   // ── ⑦ 课中 5 段法教学过程 ──────────────────────────
   const phases = arr(design.inClass?.phases);
   if (phases.length) {
-    children.push(p('六、课中教学过程（5 段法）', FONT.sectionTitle));
+    // 2026-09-28：五段法只用于广纺织——按设计产物标记选文案（广纺织/存量设计沿用「5 段法」原词）
+    children.push(p(`六、课中教学过程（${phaseTerm(designUsesFivePhase(design))}）`, FONT.sectionTitle));
     const phaseRows = [
       new TableRow({
         tableHeader: true,

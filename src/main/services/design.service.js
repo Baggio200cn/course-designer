@@ -9,7 +9,7 @@
  *   - 使用 prompts/design.md 作为 system prompt（H5）
  *   - 不修改 quality.js / contracts.js（H1 / H3）
  *   - assessment.components 的 weight 总和必须 = 100，否则视为生成失败
- *   - inClass.phases 必须严格 5 段
+ *   - inClass.phases：广纺织课程严格 5 段（五段法）；其它课程由 AI 自拟 3-6 个环节（2026-09-28）
  *
  * 数据流：
  *   IPC handler (v2:generateDesign) → 本 service.generate(...) → AI chatJson →
@@ -18,6 +18,8 @@
 
 const fs = require('fs');
 const path = require('path');
+// 2026-09-28：五段法只用于广纺织课程——判定的唯一权威
+const { isFivePhaseCourse } = require('../../shared/teaching-mode');
 
 const PROMPT_DIR = path.join(__dirname, '../../../prompts');
 
@@ -140,43 +142,21 @@ function normalizeDesign(parsed, ctx = {}) {
     expectedOutcome: String(pre.expectedOutcome || '').trim(),
   };
 
-  // inClass.phases —— 严格 5 段，按 REQUIRED_PHASES 顺序兜底
-  const inClassPhases = Array.isArray(safe.inClass?.phases) ? safe.inClass.phases : [];
-  const phasesByName = {};
-  inClassPhases.forEach((p) => {
-    if (p && p.phase) phasesByName[String(p.phase).trim()] = p;
-  });
-  // 2026-05-15 v4.1.4：phase 名称带前缀（启/授/创/展/拓）也认作合法（向后兼容老数据）
-  const phasesByPrefix = {};
-  inClassPhases.forEach((p) => {
-    if (!p?.phase) return;
-    const trimmed = String(p.phase).trim();
-    // 去掉前缀 "启·" "授·" "创·" "展·" "拓·" 取核心名
-    const core = trimmed.replace(/^[启授创展拓]\s*[·．\.]\s*/, '');
-    phasesByPrefix[core] = p;
-    phasesByPrefix[trimmed] = p;     // 也按原名映射
-  });
-  const phases = REQUIRED_PHASES.map((requiredName, idx) => {
-    const p = phasesByPrefix[requiredName] || phasesByName[requiredName] || {};
-    // 2026-05-15 v4.1.4：evaluation → designIntent 重命名，含向后兼容
-    //   优先用新字段 designIntent；老数据还在 evaluation 里 → 自动迁移
-    const designIntent = String(p.designIntent || p.evaluation || '').trim();
-    // 推荐 phase 名（带动作前缀，与 prompt 对齐）
-    const RECOMMENDED_PREFIXES = ['启', '授', '创', '展', '拓'];
-    const displayPhase = String(p.phase || '').trim() || `${RECOMMENDED_PREFIXES[idx] || ''}·${requiredName}`;
-    return {
-      phase: displayPhase,
-      duration: String(p.duration || '—').trim(),
-      teacherActions: String(p.teacherActions || '').trim(),
-      studentActions: String(p.studentActions || '').trim(),
-      designIntent,                                 // 2026-05-15 v4.1.4：新字段
-      evaluation: designIntent,                     // 2026-05-15 v4.1.4：保留 evaluation 别名供下游兼容
-    };
-  });
+  // 2026-09-28（老师反馈：除广纺织外不采用五段法）：环节结构按课程分两种模式——
+  //   五段模式（广纺织，ctx.fivePhase === true）：下方原逻辑逐字保留，严格 5 段 + 启授创展拓；
+  //   非五段模式（其它课程 / 判定不出）：忠实保留 AI（或老师原文）给的环节名与顺序，只清洗空项、上限 8。
+  //   判定只在 src/shared/teaching-mode.js 做，这里只认调用方传进来的布尔值。
+  const fivePhase = ctx.fivePhase === true;
+  const phases = fivePhase
+    ? normalizeFivePhases(safe.inClass?.phases)
+    : normalizeFlexiblePhases(safe.inClass?.phases);
 
   // 吕老师反馈(2026-06)：教学设计"逻辑闭环图"里 5 段环节用时加起来 ≠ 本节总时长（AI 各段独立估、不守恒）。
   //   校正：解析 AI 各段用时(取区间中点)，按相对权重缩放到精确加总 = 本节总分钟数，末段吃余数保证恒等。
   //   AI 没给有效数字时，用 5 段法标准百分比兜底(导入10/讲授25/实操40/反馈15/总结10)。
+  //   2026-09-28 非五段模式：AI 没给有效数字时按环节数**均分**。这不违反 H14——H14 禁的是硬编码
+  //   教学参数（学时/分钟数/页数…）；这里的总分钟数仍来自老师配置（学时 × 1 学时分钟数），
+  //   均分只是"把老师给定的总数分到 AI 自拟的 N 个环节上"的守恒重分配规则，不引入任何新数字。
   const _totalMin = Number(ctx.totalMin) || 0;
   if (_totalMin > 0 && phases.length) {
     const parseMin = (s) => {
@@ -188,13 +168,15 @@ function normalizeDesign(parsed, ctx = {}) {
     let raw = phases.map((p) => parseMin(p.duration));
     let sumRaw = raw.reduce((s, x) => s + x, 0);
     if (sumRaw <= 0) {
-      raw = [0.10, 0.25, 0.40, 0.15, 0.10].map((pct) => _totalMin * pct);
+      raw = fivePhase
+        ? [0.10, 0.25, 0.40, 0.15, 0.10].map((pct) => _totalMin * pct)
+        : phases.map(() => 1);   // 非五段：按环节数均分（守恒重分配，见上方 H14 说明）
       sumRaw = raw.reduce((s, x) => s + x, 0) || 1;
     }
     let acc = 0;
     phases.forEach((p, i) => {
       let m;
-      if (i === phases.length - 1) m = Math.max(1, _totalMin - acc);   // 末段吃余数 → 5 段精确加总 = 总分钟数
+      if (i === phases.length - 1) m = Math.max(1, _totalMin - acc);   // 末段吃余数 → 各段精确加总 = 总分钟数
       else { m = Math.max(1, Math.round(_totalMin * raw[i] / sumRaw)); acc += m; }
       p.duration = `${m} 分钟`;
     });
@@ -269,7 +251,8 @@ function normalizeDesign(parsed, ctx = {}) {
     teachingMethods,
     teachingResources,
     preClass,
-    inClass: { phases },
+    // 非五段产物打标 phaseMode='flexible'（下游拿不到课程上下文时据此选文案）；五段产物不写，保持与改动前逐字一致
+    inClass: fivePhase ? { phases } : { phases, phaseMode: 'flexible' },
     postClass,
     informatization,
     assessment: finalAssessment,
@@ -287,6 +270,67 @@ function normalizeDesign(parsed, ctx = {}) {
       generatedAt: new Date().toISOString(),
     },
   };
+}
+
+// 五段模式：原「严格 5 段，按 REQUIRED_PHASES 顺序兜底」逻辑，逐字搬出（广纺织回归红线，勿改）
+function normalizeFivePhases(rawPhases) {
+  // inClass.phases —— 严格 5 段，按 REQUIRED_PHASES 顺序兜底
+  const inClassPhases = Array.isArray(rawPhases) ? rawPhases : [];
+  const phasesByName = {};
+  inClassPhases.forEach((p) => {
+    if (p && p.phase) phasesByName[String(p.phase).trim()] = p;
+  });
+  // 2026-05-15 v4.1.4：phase 名称带前缀（启/授/创/展/拓）也认作合法（向后兼容老数据）
+  const phasesByPrefix = {};
+  inClassPhases.forEach((p) => {
+    if (!p?.phase) return;
+    const trimmed = String(p.phase).trim();
+    // 去掉前缀 "启·" "授·" "创·" "展·" "拓·" 取核心名
+    const core = trimmed.replace(/^[启授创展拓]\s*[·．\.]\s*/, '');
+    phasesByPrefix[core] = p;
+    phasesByPrefix[trimmed] = p;     // 也按原名映射
+  });
+  return REQUIRED_PHASES.map((requiredName, idx) => {
+    const p = phasesByPrefix[requiredName] || phasesByName[requiredName] || {};
+    // 2026-05-15 v4.1.4：evaluation → designIntent 重命名，含向后兼容
+    //   优先用新字段 designIntent；老数据还在 evaluation 里 → 自动迁移
+    const designIntent = String(p.designIntent || p.evaluation || '').trim();
+    // 推荐 phase 名（带动作前缀，与 prompt 对齐）
+    const RECOMMENDED_PREFIXES = ['启', '授', '创', '展', '拓'];
+    const displayPhase = String(p.phase || '').trim() || `${RECOMMENDED_PREFIXES[idx] || ''}·${requiredName}`;
+    return {
+      phase: displayPhase,
+      duration: String(p.duration || '—').trim(),
+      teacherActions: String(p.teacherActions || '').trim(),
+      studentActions: String(p.studentActions || '').trim(),
+      designIntent,                                 // 2026-05-15 v4.1.4：新字段
+      evaluation: designIntent,                     // 2026-05-15 v4.1.4：保留 evaluation 别名供下游兼容
+    };
+  });
+}
+
+// 非五段模式（2026-09-28）：忠实保留环节名与顺序；只清洗空项（无名且无任何内容）、上限 8；
+//   不注入任何固定环节名或「启·」类前缀。字段别名（teacherActivity/studentActivity/intent）
+//   一并接住——导入老师原文时常见这种写法，丢了就是静默丢内容。
+const MAX_FLEXIBLE_PHASES = 8;
+function normalizeFlexiblePhases(rawPhases) {
+  const list = Array.isArray(rawPhases) ? rawPhases : [];
+  return list
+    .filter((p) => p && typeof p === 'object')
+    .map((p) => {
+      const designIntent = String(p.designIntent || p.evaluation || p.intent || '').trim();
+      return {
+        phase: String(p.phase || p.name || '').trim(),
+        duration: String(p.duration || '—').trim(),
+        teacherActions: String(p.teacherActions || p.teacherActivity || '').trim(),
+        studentActions: String(p.studentActions || p.studentActivity || '').trim(),
+        designIntent,
+        evaluation: designIntent,                   // 与五段模式同 shape：下游 Word 导出兼容
+      };
+    })
+    .filter((p) => p.phase || p.teacherActions || p.studentActions || p.designIntent)
+    .slice(0, MAX_FLEXIBLE_PHASES)
+    .map((p, i) => (p.phase ? p : { ...p, phase: `环节 ${i + 1}` }));
 }
 
 // 数组工具
@@ -356,7 +400,10 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
     console.warn('[design.service] lesson hours warnings:', hourCheck.warnings.join(' / '));
   }
 
-  const systemPrompt = loadPrompt('design');
+  // 2026-09-28：五段法仅限广纺织（school / 课程名 / course-profile 判定，见 shared/teaching-mode）
+  const fivePhase = isFivePhaseCourse({ school: courseContext.school, courseName, domain: courseContext.domain });
+  // 五段课程沿用 design.md（逐字不变）；其它课程用 design-flexible.md（环节自拟，无五段模板）
+  const systemPrompt = loadPrompt(fivePhase ? 'design' : 'design-flexible');
   // T8 修复（2026-05-17）：1 学时 = N 分钟由老师按学校标准配置，无兜底（H14 反模板化）
   const minutesPerHour = Number(courseContext.minutesPerHour) || 0;
   if (minutesPerHour <= 0) {
@@ -375,7 +422,9 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
     lessonMeta.weekRange ? `周次范围：${lessonMeta.weekRange}` : '',
     `本节学时：理论 ${hourCheck.theory} + 实践 ${hourCheck.practice} = ${hourCheck.total} 学时（按 1 学时 = ${minutesPerHour} 分钟换算 = ${totalMin} 分钟）`,
     `⚠ 重要：本课程 1 学时 = ${minutesPerHour} 分钟（学校标准，不要假设 45 或 90）`,
-    '⚠ 本设计仅覆盖【这一节课】，不要写整门课的内容！教学目标 / 重难点 / 5 段法 / 考核都围绕本节展开。',
+    fivePhase
+      ? '⚠ 本设计仅覆盖【这一节课】，不要写整门课的内容！教学目标 / 重难点 / 5 段法 / 考核都围绕本节展开。'
+      : '⚠ 本设计仅覆盖【这一节课】，不要写整门课的内容！教学目标 / 重难点 / 教学环节 / 考核都围绕本节展开。',
     '',
     courseContext.totalHours ? `（整门课总学时：${courseContext.totalHours}，仅供参考；本设计只针对上面这一节）` : '',
     courseContext.textbook ? `教材：${courseContext.textbook}` : '',
@@ -515,8 +564,15 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
     '',
     '严格遵守：',
     '- 本设计仅覆盖【本节课】，不要写整学期内容',
-    '- inClass.phases 必须 5 段（导入新课/知识讲授/实操练习/互查反馈/总结升华）',
-    `- 5 段法总时长约等于 ${totalMin} 分钟（教学过程加起来 = 本节时长）`,
+    ...(fivePhase
+      ? [
+        '- inClass.phases 必须 5 段（导入新课/知识讲授/实操练习/互查反馈/总结升华）',
+        `- 5 段法总时长约等于 ${totalMin} 分钟（教学过程加起来 = 本节时长）`,
+      ]
+      : [
+        '- inClass.phases 由你按本节内容与老师进度表指定的授课方式自拟 3-6 个教学环节，环节名自定、贴合本节真实活动；不要套用任何固定环节模板或单字动作前缀',
+        `- 各环节时长加起来 = ${totalMin} 分钟（教学过程加起来 = 本节时长）`,
+      ]),
     '- 单段时长 ≤ 30 分钟（学生注意力极限，超过必须拆分）',
     '- assessment.components 的 weight 总和必须 = 100',
     '- ideologicalElements 必须 2-4 条',
@@ -554,6 +610,7 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
     lessonMeta,
     // 吕老师反馈(2026-06)：逻辑闭环图"环节用时总数对不上"——把本节总分钟数传入，校正 5 段用时精确加总
     totalMin,
+    fivePhase,   // 2026-09-28：非广纺织课程保留 AI 自拟环节，不再重排成 5 段
   });
 
   // v4.3.3 Codex Round 10 P1.2：data.product 是新主路径 · design 保留作 legacy alias
@@ -578,7 +635,9 @@ async function structureFromText({ aiClient, courseName, rawText, lessonMeta = {
   }
 
   courseContext = resolveCourseContext({ notebook, courseContext });
-  const systemPrompt = loadPrompt('design-import');
+  // 2026-09-28：导入同样按课程分流——广纺织对齐 5 段（原行为），其它课程忠实保留原文环节
+  const fivePhase = isFivePhaseCourse({ school: courseContext.school, courseName, domain: courseContext.domain });
+  const systemPrompt = loadPrompt(fivePhase ? 'design-import' : 'design-import-flexible');
   const userPrompt = [
     `## 课程名称\n${courseName}`,
     lessonMeta.topic ? `\n## 本节主题（老师已指定，以此为准）\n${lessonMeta.topic}` : '',
@@ -612,14 +671,15 @@ async function structureFromText({ aiClient, courseName, rawText, lessonMeta = {
   const totalHoursNum = Number(mergedMeta.totalHours) || 0;
   const totalMin = (minutesPerHour > 0 && totalHoursNum > 0) ? totalHoursNum * minutesPerHour : 0;
 
-  const design = normalizeDesign(parsed, { textbook: courseContext.textbook, lessonMeta: mergedMeta, totalMin });
+  const design = normalizeDesign(parsed, { textbook: courseContext.textbook, lessonMeta: mergedMeta, totalMin, fivePhase });
 
   // 标记导入来源 + 缺字段提示（供前端标红让老师补）
   const missing = [];
   if (!(design.ideologicalElements || []).filter(Boolean).length) missing.push('思政元素');
   const comps = design.assessment?.components || [];
   if (!comps.length || comps.every((c) => !Number(c.weight))) missing.push('考核权重');
-  if ((design.inClass?.phases || []).some((p) => !String(p.teacherActivity || '').trim())) missing.push('部分教学环节内容');
+  //   2026-09-28：同时认 teacherActions（normalize 的真实输出字段）；五段导入该字段恒为空，结果与改动前一致
+  if ((design.inClass?.phases || []).some((p) => !String(p.teacherActions || p.teacherActivity || '').trim())) missing.push('部分教学环节内容');
 
   return {
     success: true,
@@ -668,16 +728,17 @@ function selfCheck() {
     })(),
   });
 
+  // 2026-09-28：「严格 5 段 / 顺序固定」是广纺织（五段法课程）专属语义——显式带五段上下文
   checks.push({
-    name: 'normalizeDesign inClass.phases 严格 5 段',
+    name: 'normalizeDesign inClass.phases 严格 5 段（广纺织五段模式）',
     pass: (() => {
-      const r = normalizeDesign({ inClass: { phases: [{ phase: '导入新课', duration: '10' }] } });
-      return r.inClass.phases.length === 5;
+      const r = normalizeDesign({ inClass: { phases: [{ phase: '导入新课', duration: '10' }] } }, { fivePhase: true });
+      return r.inClass.phases.length === 5 && r.inClass.phaseMode === undefined;
     })(),
   });
 
   checks.push({
-    name: 'normalizeDesign phases 顺序固定',
+    name: 'normalizeDesign phases 顺序固定（广纺织五段模式）',
     pass: (() => {
       // AI 输出顺序乱了，应按 REQUIRED_PHASES 重排
       const r = normalizeDesign({
@@ -687,8 +748,24 @@ function selfCheck() {
             { phase: '导入新课', duration: '10' },
           ],
         },
-      });
+      }, { fivePhase: true });
       return r.inClass.phases[0].phase === '导入新课' && r.inClass.phases[4].phase === '总结升华';
+    })(),
+  });
+
+  checks.push({
+    name: 'normalizeDesign 非五段模式保留 AI 自拟环节原名原序 + 时长守恒',
+    pass: (() => {
+      const r = normalizeDesign({
+        inClass: { phases: [
+          { phase: '需求澄清', duration: '20' }, { phase: '方案演示', duration: '30' },
+          { phase: '动手实操', duration: '30' }, { phase: '复盘', duration: '10' },
+        ] },
+      }, { totalMin: 90 });
+      const ps = r.inClass.phases;
+      const sum = ps.reduce((s, p) => s + (parseInt(p.duration, 10) || 0), 0);
+      return ps.map((p) => p.phase).join('/') === '需求澄清/方案演示/动手实操/复盘'
+        && sum === 90 && r.inClass.phaseMode === 'flexible';
     })(),
   });
 

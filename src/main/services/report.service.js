@@ -48,6 +48,9 @@ function parseReportJson(rawText) {
 // ── 规整与守卫 ──────────────────────────────────────────────────────────
 
 const REQUIRED_PHASES = ['导入新课', '知识讲授', '实操练习', '互查反馈', '总结升华'];
+// 2026-09-28：五段法只用于广纺织课程——判定的唯一权威
+const { isFivePhaseCourse } = require('../../shared/teaching-mode');
+const MAX_FLEXIBLE_PHASES = 8;
 
 const TEACHER_FILL_OUTCOME_KEYS = [
   'studentEngagement',
@@ -120,8 +123,10 @@ function normalizeReport(parsed, ctx = {}) {
   const pre = flow.preClass || {};
   const post = flow.postClass || {};
 
-  // inClassPhases 严格 5 段
+  // inClassPhases：广纺织（ctx.fivePhase === true）严格 5 段（原逻辑不变）；
+  //   2026-09-28 其它课程按教学设计的实际环节输出——保留 AI 给的环节名与顺序，清洗空项，上限 8
   const inPhases = Array.isArray(flow.inClassPhases) ? flow.inClassPhases : [];
+  const _fivePhase = ctx.fivePhase === true;
   const phasesByName = {};
   inPhases.forEach((p) => {
     if (p && p.phase) phasesByName[String(p.phase).trim()] = p;
@@ -130,7 +135,7 @@ function normalizeReport(parsed, ctx = {}) {
   //   旧 normalize 只保留 phase+highlight，老师从教学设计阶段填的
   //   duration/teacherActions/studentActions 全部被砍掉，最终报告 docx 5 段法只显示一句话。
   //   现在 normalize 完整保留这些字段，让 export 能渲染含教师活动+学生活动+段时长的完整 5 段法。
-  const inClassPhases = REQUIRED_PHASES.map((name) => {
+  const inClassPhases = _fivePhase ? REQUIRED_PHASES.map((name) => {
     const p = phasesByName[name] || {};
     return {
       phase: name,
@@ -139,7 +144,17 @@ function normalizeReport(parsed, ctx = {}) {
       teacherActions: String(p.teacherActions || '').trim(),
       studentActions: String(p.studentActions || '').trim(),
     };
-  });
+  }) : inPhases
+    .filter((p) => p && typeof p === 'object')
+    .map((p) => ({
+      phase: String(p.phase || '').trim(),
+      highlight: String(p.highlight || '').trim(),
+      duration: String(p.duration || '').trim(),
+      teacherActions: String(p.teacherActions || '').trim(),
+      studentActions: String(p.studentActions || '').trim(),
+    }))
+    .filter((p) => p.phase || p.highlight || p.teacherActions || p.studentActions)
+    .slice(0, MAX_FLEXIBLE_PHASES);
 
   const preInClassPostFlow = {
     preClass: {
@@ -151,6 +166,8 @@ function normalizeReport(parsed, ctx = {}) {
       homework: arr(post.homework, 8),
       feedback: String(post.feedback || '').trim(),
     },
+    // 2026-09-28：非五段课程打标（导出器据此选文案）；广纺织不写，保持与改动前逐字一致
+    ...(_fivePhase ? {} : { phaseMode: 'flexible' }),
   };
 
   // ── 信息化 ──
@@ -338,7 +355,10 @@ async function generate({
     }
   }
 
-  const systemPrompt = loadPrompt('report');
+  // 2026-09-28：五段法仅限广纺织。报告的「国赛五段式 PART1-5」是报告篇章结构（DECISIONS 2026-08-07），
+  //   两种课程都保留；区别只在 PART3 教学过程 / inClassPhases 是否强制成五段法。
+  const fivePhase = isFivePhaseCourse({ school: courseContext.school, courseName, domain: courseContext.domain });
+  const systemPrompt = loadPrompt(fivePhase ? 'report' : 'report-flexible');
 
   // ── 把上游 artifact 拼成 hint 块 ──
   const hintBlocks = [];
@@ -519,7 +539,14 @@ async function generate({
     '- 缺失的上游阶段（如本节未生成 quiz/homework）允许相关汇总字段留空，**不得编造**',
     '- implementationOutcomes 5 项的 achieved/evidence **保持空字符串**（老师手填）',
     '- reflectionAndImprovement 4 项保持**空数组**（老师手填）',
-    '- inClassPhases 严格 5 段（导入新课/知识讲授/实操练习/互查反馈/总结升华）',
+    ...(fivePhase
+      ? ['- inClassPhases 严格 5 段（导入新课/知识讲授/实操练习/互查反馈/总结升华）']
+      : [(() => {
+        const _ph = Array.isArray(designData?.inClass?.phases) ? designData.inClass.phases.filter((p) => p && p.phase) : [];
+        return _ph.length
+          ? `- inClassPhases 按教学设计的实际环节逐一输出（环节名与顺序照搬）：${_ph.map((p) => `${p.phase}${p.duration ? `(${p.duration})` : ''}`).join(' → ')}`
+          : '- inClassPhases 按上游教学设计里的实际教学环节输出（环节名与顺序照搬，不要套用固定分段模板）';
+      })()]),
     '',
     '## 严格输出要求',
     '只返回 JSON 对象，以 { 开头，以 } 结尾。',
@@ -545,6 +572,7 @@ async function generate({
   }
 
   const report = normalizeReport(parsed, {
+    fivePhase,   // 2026-09-28：非广纺织按实际环节输出，不补齐成 5 段
     courseName,
     school: courseContext.school,
     academicYear: courseContext.academicYear,
@@ -611,10 +639,20 @@ function selfCheck() {
   });
 
   checks.push({
-    name: 'normalizeReport inClassPhases 严格 5 段',
+    name: 'normalizeReport inClassPhases 严格 5 段（广纺织五段模式）',
     pass: (() => {
-      const r = normalizeReport({ preInClassPostFlow: { inClassPhases: [{ phase: '导入新课' }] } });
+      const r = normalizeReport({ preInClassPostFlow: { inClassPhases: [{ phase: '导入新课' }] } }, { fivePhase: true });
       return r.preInClassPostFlow.inClassPhases.length === 5;
+    })(),
+  });
+
+  checks.push({
+    name: 'normalizeReport 非五段模式按实际环节输出（不补齐 5 段）',
+    pass: (() => {
+      const r = normalizeReport({ preInClassPostFlow: { inClassPhases: [
+        { phase: '需求澄清' }, { phase: '方案演示' }, { phase: '动手实操' }, { phase: '复盘' },
+      ] } });
+      return r.preInClassPostFlow.inClassPhases.map((p) => p.phase).join('/') === '需求澄清/方案演示/动手实操/复盘';
     })(),
   });
 

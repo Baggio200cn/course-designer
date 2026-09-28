@@ -126,6 +126,9 @@ function assertReportSchema(report) {
   }
 }
 
+// 2026-09-28：五段法只用于广纺织——文案按报告产物标记选（广纺织沿用「5 段法」原词）
+const { reportUsesFivePhase, phaseTerm } = require('../../shared/teaching-mode');
+
 async function exportReportWord({ report, outputPath }) {
   assertReportSchema(report);
   if (!outputPath) throw new Error('[exportReportWord] outputPath 必填');
@@ -174,7 +177,7 @@ async function exportReportWord({ report, outputPath }) {
     if (flow.preClass.outcome) children.push(p(`预期成果：${flow.preClass.outcome}`, FONT.body));
   }
   if (flow.inClassPhases?.length) {
-    children.push(p('课中（5 段法）', FONT.subTitle));
+    children.push(p(`课中（${phaseTerm(reportUsesFivePhase(report))}）`, FONT.subTitle));
     // v4.3.3 Round 19 修复（codex 反馈 · 2026-05-20）：
     //   渲染 5 段法的完整内容（duration / teacherActions / studentActions），不再只一行 highlight。
     flow.inClassPhases.forEach((ph) => {
@@ -347,7 +350,7 @@ function exportReportMarkdown({ report, outputPath }) {
     if (flow.preClass.outcome) lines.push(`> 预期成果：${flow.preClass.outcome}`);
   }
   if (flow.inClassPhases?.length) {
-    lines.push('### 课中（5 段法）');
+    lines.push(`### 课中（${phaseTerm(reportUsesFivePhase(report))}）`);
     flow.inClassPhases.forEach((ph) => lines.push(`- **${ph.phase}**：${ph.highlight || '—'}`));
   }
   if (flow.postClass?.homework?.length) {
@@ -474,7 +477,7 @@ ${flow.preClass?.tasks?.length ? `
 ${olList(flow.preClass.tasks)}
 ${flow.preClass.outcome ? `<p><span class="label">预期成果：</span>${esc(flow.preClass.outcome)}</p>` : ''}` : ''}
 ${flow.inClassPhases?.length ? `
-<h3>课中（5 段法）</h3>
+<h3>课中（${phaseTerm(reportUsesFivePhase(report))}）</h3>
 <ul>${flow.inClassPhases.map((ph) => `<li><strong>${esc(ph.phase)}</strong>：${esc(ph.highlight || '—')}</li>`).join('')}</ul>` : ''}
 ${flow.postClass?.homework?.length ? `
 <h3>课后任务</h3>

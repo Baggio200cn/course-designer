@@ -27,8 +27,14 @@ const JUDGE_MAX_TOKENS = 6000;
 // 判官客户端建议的推理档位（gap-engine / 校准脚本用它建客户端）：low = 留少量思考给语义判定，不让思考吞预算
 const JUDGE_REASONING_EFFORT = 'low';
 
-function loadJudgePrompt() {
-  const p = path.join(__dirname, '../../../prompts/l3-judge-ppt.md');
+// 2026-09-28：非五段课程（设计带 phaseMode='flexible'，非广纺织）J-P1 按设计实际环节判齐，不按「四类齐」判；
+//   广纺织 / 存量设计（无标记）仍用原件（逐字不变，L3 校准集不受影响）。判定只看产物标记，唯一权威 shared/teaching-mode。
+const { designUsesFivePhase } = require('../../shared/teaching-mode');
+function judgePromptFile(designContent) {
+  return designUsesFivePhase(designContent) ? 'l3-judge-ppt.md' : 'l3-judge-ppt-flexible.md';
+}
+function loadJudgePrompt(designContent) {
+  const p = path.join(__dirname, '../../../prompts', judgePromptFile(designContent));
   return fs.readFileSync(p, 'utf8');
 }
 
@@ -113,7 +119,7 @@ async function judgePptLesson({ aiClient, designContent, pages, lessonMeta = {},
   if (!designContent) throw new Error('judgePptLesson: 缺教学设计原文——没有锚，judge 只能判"像不像真的"，拒绝空判');
   if (!Array.isArray(pages) || !pages.length) throw new Error('judgePptLesson: 页面为空');
 
-  const systemPrompt = loadJudgePrompt();
+  const systemPrompt = loadJudgePrompt(designContent);
   const userPrompt = [
     `## 元信息`,
     `- 课程名：${courseName || '未知'}`,
@@ -155,9 +161,9 @@ async function judgePptLesson({ aiClient, designContent, pages, lessonMeta = {},
     judgedAt: new Date().toISOString(),
     pageCount: pages.length,
     lessonNumber: lessonMeta.lessonNumber || null,
-    promptFile: 'prompts/l3-judge-ppt.md',
+    promptFile: 'prompts/' + judgePromptFile(designContent),
   };
   return result;
 }
 
-module.exports = { judgePptLesson, JUDGE_ITEM_IDS, JUDGE_MAX_TOKENS, JUDGE_REASONING_EFFORT, compactPagesForJudge, normalizeJudgeResult, parseJudgeJson };
+module.exports = { judgePptLesson, judgePromptFile, JUDGE_ITEM_IDS, JUDGE_MAX_TOKENS, JUDGE_REASONING_EFFORT, compactPagesForJudge, normalizeJudgeResult, parseJudgeJson };

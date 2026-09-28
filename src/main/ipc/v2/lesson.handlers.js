@@ -46,6 +46,8 @@ function pickPptForLesson(items, lessonNumber) {
 //   - reviewAndRevise：9 维度审核（含 referenceFusionDepth / fiveStepTransform / timelineConsistency）+ 自动修订
 const { generateWithRetry } = require('../../agent/retry-loop');
 const { reviewAndRevise } = require('../../services/review.service');
+// 2026-09-28：五段法只用于广纺织课程——判定的唯一权威
+const { isFivePhaseCourse, phaseTerm } = require('../../../shared/teaching-mode');
 
 async function pickAiClient(payload, db) {
   const config = await resolveProviderConfig({ payload, db });
@@ -71,7 +73,9 @@ function courseFactsTextFor(nb, lessonNumber, artifacts = []) {
   try { return require('../../services/knowledge-graph.service').contextInjectionText(nb, Number(lessonNumber) || 0, { artifacts }); } catch (_) { return ''; }
 }
 
-function buildLessonContextText({ lessonMeta, scheduleData, designData, referenceMaterials, courseName, minutesPerHour }) {
+// 2026-09-28：fivePhase = 本课程是否用五段法（广纺织），由调用方用 shared/teaching-mode 判定后传入；
+//   不传（undefined）按非五段处理——五段时长建议只给广纺织课程，不强加给别的学校。
+function buildLessonContextText({ lessonMeta, scheduleData, designData, referenceMaterials, courseName, minutesPerHour, fivePhase = false }) {
   if (!minutesPerHour || minutesPerHour <= 0) {
     throw new Error('buildLessonContextText: 缺少 minutesPerHour（请到「⓪ 备课空间 → 课程基本信息」填学校的"1 学时分钟数"）');
   }
@@ -137,20 +141,31 @@ function buildLessonContextText({ lessonMeta, scheduleData, designData, referenc
   lines.push('');
 
   // ═══ 5 段法时长约束（codex review 反馈点 ③） ═══
+  //   2026-09-28：五段时长建议只对广纺织（五段法课程）；其它课程按教学设计里各环节的时长展开
   lines.push('## ⏱ 课中模块时长约束');
-  lines.push(`本节总时长 ${totalLessonMinutes} 分钟，必须按 5 段法拆分（每段时长建议）：`);
-  if (totalLessonMinutes >= 160) {
-    lines.push('  - 导入新课：15-20 分钟');
-    lines.push('  - 知识讲授：35-45 分钟（可拆 2 个子模块，每子模块 ≤ 25 分钟）');
-    lines.push('  - 实操练习：60-80 分钟（可拆 2-3 轮，每轮 ≤ 30 分钟 + 中间穿插点评）');
-    lines.push('  - 互查反馈：20-25 分钟');
-    lines.push('  - 总结升华：10-15 分钟');
+  if (fivePhase) {
+    lines.push(`本节总时长 ${totalLessonMinutes} 分钟，必须按 5 段法拆分（每段时长建议）：`);
+    if (totalLessonMinutes >= 160) {
+      lines.push('  - 导入新课：15-20 分钟');
+      lines.push('  - 知识讲授：35-45 分钟（可拆 2 个子模块，每子模块 ≤ 25 分钟）');
+      lines.push('  - 实操练习：60-80 分钟（可拆 2-3 轮，每轮 ≤ 30 分钟 + 中间穿插点评）');
+      lines.push('  - 互查反馈：20-25 分钟');
+      lines.push('  - 总结升华：10-15 分钟');
+    } else {
+      lines.push('  - 导入新课：10 分钟左右');
+      lines.push('  - 知识讲授：20-25 分钟');
+      lines.push('  - 实操练习：30-40 分钟');
+      lines.push('  - 互查反馈：15 分钟');
+      lines.push('  - 总结升华：5-10 分钟');
+    }
   } else {
-    lines.push('  - 导入新课：10 分钟左右');
-    lines.push('  - 知识讲授：20-25 分钟');
-    lines.push('  - 实操练习：30-40 分钟');
-    lines.push('  - 互查反馈：15 分钟');
-    lines.push('  - 总结升华：5-10 分钟');
+    lines.push(`本节总时长 ${totalLessonMinutes} 分钟，按教学设计里的各环节时长展开（环节名与顺序以教学设计为准，不要改成固定的分段模板）：`);
+    const _flexPhases = arr(designData?.inClass?.phases);
+    if (_flexPhases.length) {
+      _flexPhases.forEach((p) => lines.push(`  - ${p.phase || '（未命名环节）'}：${p.duration || '—'}`));
+    } else {
+      lines.push('  - （教学设计暂无环节时长——请按本节内容合理分配，各段合计 = 本节总时长）');
+    }
   }
   lines.push('  ⚠ 单段时长**绝对不能超过 30 分钟连续讲述**，超过必须拆分（学生注意力极限）');
   lines.push('');
@@ -171,8 +186,10 @@ function buildLessonContextText({ lessonMeta, scheduleData, designData, referenc
     if (arr(obj.emotion).length) lines.push(`素养目标：${arr(obj.emotion).join(' / ')}`);
     if (arr(designData.keyPoints).length) lines.push(`整门课重点：${arr(designData.keyPoints).join(' / ')}`);
     const phases = arr(designData.inClass?.phases);
-    if (phases.length === 5) {
+    if (fivePhase && phases.length === 5) {
       lines.push(`5 段法参考：${phases.map((p) => `${p.phase}(${p.duration || '—'})`).join(' → ')}`);
+    } else if (!fivePhase && phases.length) {
+      lines.push(`教学环节参考：${phases.map((p) => `${p.phase}(${p.duration || '—'})`).join(' → ')}`);
     }
     lines.push('');
   }
@@ -708,6 +725,7 @@ function register(ipcMain, getDeps) {
         lessonMeta, scheduleData, designData, referenceMaterials,
         courseName: notebook.name || '课程',
         minutesPerHour: lessonMinutesPerHour,
+        fivePhase: isFivePhaseCourse(notebook),   // 2026-09-28：五段时长建议仅广纺织
       }), courseFactsTextFor(notebook, lessonMeta.lessonNumber, (typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId: Number(notebook.id) }) : []))].filter(Boolean).join('\n\n');
 
       // D6.1（2026-05-18）：PPT 骨架文本（主权重）
@@ -797,6 +815,8 @@ function register(ipcMain, getDeps) {
       //   ❌ 老版：教学设计是主、PPT 没参与
       //   ✅ 新版：PPT 21 页是骨架；老师上传素材是肌肉（直接引用数据 / 案例 / 真实品牌）；设计 5 段法只对齐节奏
       const totalMinutes = lessonHours * lessonMinutesPerHour;
+      // 2026-09-28：广纺织沿用「5 段法」原词（逐字不变），其它课程用中性词「教学环节」
+      const _phaseTerm = phaseTerm(isFivePhaseCourse(notebook));
       const systemPrompt = [
         '你是资深的职业教育课堂讲稿专家。',
         '任务：把【PPT 21 页骨架】扩写成老师可直接照念的完整课堂讲稿，并把【教学辅助素材】里的真实案例 / 数据 / 观点深度融入。',
@@ -822,11 +842,11 @@ function register(ipcMain, getDeps) {
         '   - ✅ 正例：事实块写「过程性考核 50%；结果性考核 30%；平时表现 20%」→ 讲稿就说"过程性考核占 50%，结果性考核占 30%，平时表现占 20%"。',
         '   - ❌ 反例（2026-08-27 实测翻车稿）："课堂表现占一定权重…实操作品占比最高…第三个是课后作业，占剩余权重…具体我课后会发在学习通公告里" —— 把老师填好的真数据虚化成空话。',
         '   - 仅当事实块该字段**确实留空**时，才说"权重以老师课堂公布为准"。',
-        '4. **教学设计 5 段法（中权重 · 30% 节奏对齐）**：仅用于确认讲稿不破坏 design.inClass.phases 的节奏。',
+        `4. **教学设计 ${_phaseTerm}（中权重 · 30% 节奏对齐）**：仅用于确认讲稿不破坏 design.inClass.phases 的节奏。`,
         '5. **lessonMeta（低权重 · 仅校验）**：确认本节学时 / 主题范围。',
         '',
         '## 📐 结构（按 PPT 页序展开）',
-        '不再按 5 段法机械拆分，而是按 PPT 21 页的真实节奏：',
+        `不再按 ${_phaseTerm}机械拆分，而是按 PPT 21 页的真实节奏：`,
         '- 每页 PPT → 一段教师口播（含【教师讲述】 + 【课堂动作】）',
         '- 段首标注「## 第 N 页 · 《页标题》（约 X 分钟）」',
         '- 段内：教师讲述 ≥ 200 字（口语化、引用素材数据、有过渡到下一页的钩子）',
@@ -866,7 +886,7 @@ function register(ipcMain, getDeps) {
         userPromptParts.push('');
       } else {
         userPromptParts.push('⚠ 当前没有已生成的 PPT 大纲。请回 PPT 阶段先生成 + 确认 PPT，再回来生成讲稿。');
-        userPromptParts.push('（无 PPT 时本次按教学设计 5 段法兜底，但讲稿质量会打折）');
+        userPromptParts.push(`（无 PPT 时本次按教学设计 ${_phaseTerm}兜底，但讲稿质量会打折）`);
         userPromptParts.push('');
       }
       // C14：素材池节选紧跟 PPT 骨架（权重 2），排在设计/进度上下文之前
@@ -1075,6 +1095,7 @@ function register(ipcMain, getDeps) {
         lessonMeta, scheduleData, designData, referenceMaterials,
         courseName: notebook.name || '课程',
         minutesPerHour: lessonMinutesPerHour2,
+        fivePhase: isFivePhaseCourse(notebook),   // 2026-09-28：五段时长建议仅广纺织
       }), courseFactsTextFor(notebook, lessonMeta.lessonNumber, (typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId: Number(notebook.id) }) : []))].filter(Boolean).join('\n\n');
 
       // C14（2026-08-10）：正式稿链路同样挂素材池——审核修订时也要看得到教材原文出处，
@@ -1528,4 +1549,4 @@ function register(ipcMain, getDeps) {
   });
 }
 
-module.exports = { register, _internal: { resolveTopicFromSchedule, pickLatestSchedule } };
+module.exports = { register, _internal: { resolveTopicFromSchedule, pickLatestSchedule, buildLessonContextText } };

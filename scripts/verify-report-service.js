@@ -112,10 +112,12 @@ function test(name, fn) {
   // ── 契约组 4：inClassPhases 严格 5 段 ────────────────────────
   console.log('\n▸ 契约组 4：inClassPhases');
 
+  // 2026-09-28：「严格 5 段 / 顺序固定 / 5 段兜底」是广纺织（五段法课程）专属语义——显式带五段上下文
+  const GZ = { fivePhase: true };
   await test('严格 5 段（AI 只给 1 段）', () => {
     const r = normalizeReport({
       preInClassPostFlow: { inClassPhases: [{ phase: '导入新课', highlight: 'A' }] },
-    });
+    }, GZ);
     if (r.preInClassPostFlow.inClassPhases.length !== 5) {
       throw new Error(`应 5 段，实际 ${r.preInClassPostFlow.inClassPhases.length}`);
     }
@@ -130,7 +132,7 @@ function test(name, fn) {
           { phase: '实操练习', highlight: '3' },
         ],
       },
-    });
+    }, GZ);
     const names = r.preInClassPostFlow.inClassPhases.map((p) => p.phase);
     if (JSON.stringify(names) !== JSON.stringify(REQUIRED_PHASES)) {
       throw new Error(`顺序错：${JSON.stringify(names)}`);
@@ -151,13 +153,28 @@ function test(name, fn) {
   });
 
   await test('完全无 phases → 5 段空内容兜底', () => {
-    const r = normalizeReport({});
+    const r = normalizeReport({}, GZ);
     if (r.preInClassPostFlow.inClassPhases.length !== 5) {
       throw new Error('空时应返回 5 段空内容');
     }
     if (r.preInClassPostFlow.inClassPhases[0].phase !== '导入新课') {
       throw new Error('第一段应是导入新课');
     }
+  });
+
+  // 2026-09-28：非广纺织课程——按实际环节输出，不补齐成 5 段、不重排
+  await test('非五段课程：保留 AI 的 4 个实际环节原名原序', () => {
+    const r = normalizeReport({
+      preInClassPostFlow: { inClassPhases: [
+        { phase: '需求澄清', highlight: 'a' }, { phase: '方案演示', highlight: 'b' },
+        { phase: '动手实操', highlight: 'c' }, { phase: '复盘', highlight: 'd' },
+      ] },
+    });
+    const names = r.preInClassPostFlow.inClassPhases.map((p) => p.phase);
+    if (JSON.stringify(names) !== JSON.stringify(['需求澄清', '方案演示', '动手实操', '复盘'])) {
+      throw new Error(`应原样保留，实际 ${JSON.stringify(names)}`);
+    }
+    if (r.preInClassPostFlow.phaseMode !== 'flexible') throw new Error('非五段报告应打 phaseMode=flexible 标记');
   });
 
   // ── 契约组 5：implementationOutcomes 强制清空（核心契约） ─────

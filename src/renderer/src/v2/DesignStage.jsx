@@ -26,7 +26,10 @@ import ArtifactPanel from './ArtifactPanel';
 // v4.3.3 新版 · 预览全屏 + 排版升级（老师反馈）
 import { PreviewFullscreen, PreviewFullscreenToggle } from './PreviewFullscreen';
 
-const REQUIRED_PHASES = ['导入新课', '知识讲授', '实操练习', '互查反馈', '总结升华'];
+// 2026-09-28：原五段固定名常量已删——前端未使用，且五段法只属于广纺织课程。
+//   课程是否用五段法由后端 shared/teaching-mode 判定，经 v2:getInfographicOptions 带回（teachingMode / lessonLayout）；
+//   设计产物本身带 inClass.phaseMode === 'flexible' 标记（非五段）。渲染端不自写判定正则。
+const isFlexibleDesign = (d) => d?.inClass?.phaseMode === 'flexible';
 
 function arr(v) { return Array.isArray(v) ? v : []; }
 function arrToText(v) { return Array.isArray(v) ? v.join('\n') : ''; }
@@ -135,6 +138,8 @@ export default function DesignStage({
   // 2026-08-08 老师反馈：「单节精修模块还存在信息图的选择，批量模块已经锁定一个模式」。
   //   版式全面收敛（与批量一致）：本节 = design_lesson_v5 五段法标准版（刘老师拍板），
   //   整门课 = design_overview 总览；皮肤统一 professional。不再提供骨架×皮肤下拉。
+  // 2026-09-28：本节版式按课程判定（广纺织 = design_lesson_v5 五段法标准版，其它 = design_lesson_flex）；
+  //   初值只是占位，拉到 v2:getInfographicOptions 后切成后端判定的版式（后端生成时也会再收口一次）
   const [selectedLayout, setSelectedLayout] = useState('design_lesson_v5');
   const selectedStyle = 'professional';
   const [infographicBusy, setInfographicBusy] = useState(false);
@@ -169,11 +174,22 @@ export default function DesignStage({
   useEffect(() => {
     (async () => {
       try {
-        const res = await api.getInfographicOptionsV2?.();
-        if (res?.success) setInfoOptions(res.data);
+        const res = await api.getInfographicOptionsV2?.({ notebookId: selectedNotebookId });
+        if (res?.success) {
+          setInfoOptions(res.data);
+          const lessonLayout = res.data?.lessonLayout;
+          if (lessonLayout) {
+            setSelectedLayout((prev) => (prev === 'design_overview' ? prev : lessonLayout));
+            onChangeBatchInfographicLayout?.(lessonLayout);   // 批量默认版式与课程判定一致
+          }
+        }
       } catch (_) {/* ignore */}
     })();
-  }, [api]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, selectedNotebookId]);
+  // 取不到判定（旧后端/未选课程）一律按非五段显示文案——五段法不强加给别的学校
+  const fiveMode = infoOptions?.teachingMode === 'five_phase';
+  const lessonLayoutLabel = fiveMode ? '五段法标准版' : '本节教学环节版';
 
   // 当 artifactId 变化（重新生成、切换笔记本、加载完成）时，清掉 dirty 标记
   useEffect(() => {
@@ -778,7 +794,7 @@ export default function DesignStage({
         <div className="v2-panel">
           <div className="v2-panel-head">
             <h3>AI 生成本节教学设计</h3>
-            <span className="v2-hint">仅针对本节（≤ 4 学时） · 5 段法 · 考核权重 100% · 思政 2-4 条</span>
+            <span className="v2-hint">仅针对本节（≤ 4 学时） · {fiveMode ? '5 段法' : '教学环节按本节内容自拟'} · 考核权重 100% · 思政 2-4 条</span>
           </div>
           <div className="v2-status-box">
             <span>助手状态</span>
@@ -821,7 +837,7 @@ export default function DesignStage({
             <h3>📊 教学设计信息图（AI 生成）</h3>
             {/* 2026-08-08 收敛（老师反馈：单节还有选择，批量已锁定一个模式）：
                 版式不再可选——本节=五段法标准版，整门课=总览，皮肤统一专业正式，与批量完全一致 */}
-            <span className="v2-hint">版式已统一：本节 = 五段法标准版 · 整门课 = 课程总览（与批量生成同款）</span>
+            <span className="v2-hint">版式已统一：本节 = {lessonLayoutLabel} · 整门课 = 课程总览（与批量生成同款）</span>
           </div>
 
           {/* 视角提示卡 */}
@@ -864,9 +880,9 @@ export default function DesignStage({
             <button
               type="button"
               className={`v2-btn v2-btn-xs ${!isCourseLevel ? 'v2-btn-primary' : ''}`}
-              onClick={() => setSelectedLayout('design_lesson_v5')}
+              onClick={() => setSelectedLayout(infoOptions?.lessonLayout || 'design_lesson_v5')}
             >
-              📖 本节 · 五段法标准版
+              📖 本节 · {lessonLayoutLabel}
             </button>
             <button
               type="button"
@@ -1151,7 +1167,9 @@ export default function DesignStage({
           <div className="v2-summary-box">
             <p><strong>课程：</strong>{courseName || '—'}</p>
             <p><strong>教学目标：</strong>{objectivesCount} 条</p>
-            <p><strong>5 段法：</strong>{phases.length}/5 {phases.length === 5 ? '✓' : '⚠'}</p>
+            {isFlexibleDesign(design)
+              ? <p><strong>教学环节：</strong>{phases.length} 个 {phases.length ? '✓' : '⚠'}</p>
+              : <p><strong>5 段法：</strong>{phases.length}/5 {phases.length === 5 ? '✓' : '⚠'}</p>}
             <p><strong>考核权重：</strong>{totalWeight}/100 {totalWeight === 100 ? '✓' : '⚠'}</p>
             <p><strong>思政元素：</strong>{(design?.ideologicalElements || []).length} 条</p>
             <p><strong>已确认：</strong>{designState.confirmed ? '是' : '否'}</p>
@@ -1267,7 +1285,7 @@ function DesignTextView({ design }) {
         )}
       </Section>
 
-      <Section title="④ 课中 5 段法（教学过程）">
+      <Section title={isFlexibleDesign(design) ? '④ 课中教学环节（教学过程）' : '④ 课中 5 段法（教学过程）'}>
         {phases.length === 0 ? <p style={hintStyle}>未生成</p> : (
           <table style={tableStyle}>
             <thead>
@@ -1349,7 +1367,9 @@ function DesignEditor({ design, updateField }) {
         </div>
       </Section>
 
-      <Section title="课中 5 段法 · 老师可改各段时长 / 教师活动 / 学生活动 / 设计意图">
+      <Section title={isFlexibleDesign(design)
+        ? '课中教学环节 · 老师可改各段时长 / 教师活动 / 学生活动 / 设计意图'
+        : '课中 5 段法 · 老师可改各段时长 / 教师活动 / 学生活动 / 设计意图'}>
         {/* 2026-05-15 老师反馈 4.5：原 1×4 横排太挤（每列只有 ~150px），改为 卡片标题 + 段时长一行 + 三列大块 textarea */}
         {arr(design.inClass?.phases).map((ph, i) => (
           <div key={i} style={{
