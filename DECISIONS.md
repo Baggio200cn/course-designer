@@ -611,3 +611,12 @@
 - 第三批：配图批量搬到服务端 v2:imageBatchRun——服务器出图、写回该节课件（只改配图字段，按产物串行）、服务器合成（slide-compositor.js 零 import，页面 import / 服务器注入无头 Chrome 同一份，V2App 5641→5079 行）、按节重新归档；续跑按原页清单；服务器配图在跑时页面整页保存缺图的页用库里的图。
 - 门禁：新增 verify-run-events（26）/ verify-batch-run（36）/ verify-image-batch-run（35，含本机 Chrome 真渲染 1920×1080），全量 GATE_EXIT=0。
 - 未验证、留给上线后手测：真 Worker + 真 AI 的端到端（本地门禁全用假 handler）；服务器思源字体下的合成图换行效果；桌面版行为理论上不变（无任务台时全部回落页面端老路）。
+
+## 2026-09-28 · 讲解稿云端托管版：老师拍板
+- 方案稿：`.claude/candidates/2026-09-28-讲解稿云端托管版改版方案.md`。主标题「合上电脑，这门课还在做」+ 三次演进主线 + 8 节（未提异议，按推荐）。
+- 成品：**新做一份 PPT 演示稿**，HTML 讲解页（yuke2006）与它同结构、同视觉；两者都嵌入同一条 3D 讲解视频（three.js + HyperFrames 渲染 + ffmpeg 合成）。
+- 旁白：通用合成声（不用老师真声）。背景音乐：等老师登录 HeyGen 后从曲库取，之前用占位音乐。口径：提中国移动 MoMA 算力支撑，不写任何钱数。
+- 源码位置：视频工程 `reports/讲解稿-2026-09-28/video/`，页面 `reports/讲解稿-2026-09-28/index.html`，PPT 生成器 `scripts/deck/cloud_deck.py`；旧 09-03 版保留不动。
+- 2026-09-28 补：背景音乐改用老师团队自己创作的《思考梳理背景纯音乐》（不用 HeyGen 曲库、不用《Clear Tutorial Path》）；HeyGen 官方命令行只有 macOS / Linux 版，本机 WSL 未装系统，暂不接。
+- 2026-09-28 交付：成片 3:04（云扬合成声，按 CER 4.6% 选定；音乐从第 16.5 秒起播，旁白下压约 19 dB；字幕 61 条烧录）；PPT 12 页两版（内嵌视频 ≈50 MB / 轻量无视频 ≈5.6 MB）；讲解页素材 `assets/cloud/`（网页版视频 16 MB）。上传由老师执行（命令见该目录 README）。
+- PPT 标题字体：本机真实系统里**没装得意黑**（我看到的用户级字体目录是 Claude 影子目录，PowerPoint 看不见）→ 标题用系统自带、可内嵌的 HarmonyOS Sans SC 粗体；讲解页和视频仍用得意黑。老师若想 PPT 也用得意黑：双击 `video/fonts/SmileySans-Oblique.ttf` 选「为所有用户安装」，再重跑 `cloud_deck.py` + `embed_fonts.py`，脚本会自动切过去。
