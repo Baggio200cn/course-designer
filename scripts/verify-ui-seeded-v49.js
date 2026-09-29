@@ -246,6 +246,28 @@ async function main() {
     await page.click('[data-testid="v48-goal"] .v2-btn-xs');
     await page.waitForSelector('[data-testid="v48-goal"]', { state: 'detached', timeout: 5000 });
 
+    // 2026-09-30 桌面版删除第 2 批：**不刷新页面**验 SSE 推送——从页面外（同账号 HTTP，等同另一个标签页 / Worker）确认第 2 节课件，
+    //   浏览器要经 /api/events 收到本课 v2:invalidate，并在不 reload 的情况下自己把左栏第 2 节课件圆点刷成「已确认」。
+    //   这条链靠 index.js 的隐藏广播窗口（shim 只向带 preload 的窗口广播）；删了它，下面两条会挂（变异自测过）。
+    //   注：选"确认课件"而不是"重新确认进度表"——后者在不新解锁环节时本来就不发失效事件（存量行为，见 DECISIONS 2026-09-30 第 2 批）。
+    await page.evaluate(() => {
+      window.__ykInv = [];
+      if (window.electronAPI && typeof window.electronAPI.onInvalidate === 'function') window.electronAPI.onInvalidate((e) => window.__ykInv.push(e));
+      if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();   // 输入框聚焦时刷新会顺延，排除干扰
+    });
+    await page.click('[data-testid="wb-tab-lesson"]').catch(() => {});
+    await page.waitForSelector('[data-testid="wb-lesson-2"]', { timeout: 15000 });
+    const dot2 = () => page.locator('[data-testid="wb-lesson-2"] .wb-dot').evaluateAll((els) => els.map((e) => e.getAttribute('data-state')));
+    const dotsLiveBefore = await dot2();
+    const pages2 = ['电厂水处理基础', '水质指标', '本节小结'].map((t, i) => ({ pageNumber: i + 1, pageType: i === 0 ? '封面页' : (i === 2 ? '总结页' : '内容页'), title: t, keyContent: [`取水样与水质分析（${i + 1}）`, `按 GB/T 12145 监督水汽指标（${i + 1}）`], summary: `${t}的一段说明文字`, imagePrompt: `${t}：教学插画，无文字`, needImage: false, _lessonNumber: 2 }));
+    await ipc('v2:confirmPptStage', { notebookId: nbId, pptPages: pages2, templateKey: 'magazine_editorial', lessonContext: { lessonNumber: 2, topic: '电厂水处理基础', totalHours: 2 }, userForceAccept: true }, cookie);
+    const gotInv = await page.waitForFunction((id) => (window.__ykInv || []).some((e) => Number(e && e.notebookId) === Number(id)), nbId, { timeout: 10000 }).then(() => true, () => false);
+    const invTypes = await page.evaluate(() => Array.from(new Set((window.__ykInv || []).map((e) => e && e.type))).join(','));
+    ok(gotInv, `页面外确认第 2 节课件 → 浏览器经 SSE 收到本课 v2:invalidate（${invTypes || '无'}）`);
+    const liveDone = await page.waitForFunction(() => document.querySelectorAll('[data-testid="wb-lesson-2"] .wb-dot')[1]?.getAttribute('data-state') === 'done', null, { timeout: 15000 }).then(() => true, () => false);
+    const dotsLive = await dot2();
+    ok(dotsLiveBefore[1] === 'none' && liveDone, `不刷新页面，下游面板自己刷新：左栏第 2 节课件圆点 ${dotsLiveBefore[1]} → ${dotsLive[1]}（期望 none → done）`);
+
     // 失效传播：重新确认进度表 → 第 1 节设计圆点变黄 + 问题清单出现
     await ipc('v2:confirmSchedule', { notebookId: nbId, artifactId: seedInfo.scheduleArtifactId }, cookie);
     await page.reload({ waitUntil: 'domcontentloaded' });

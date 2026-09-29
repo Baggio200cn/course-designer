@@ -87,7 +87,7 @@ IPC 拆分已完成（Phase-5A），所有 handler 在 `src/main/ipc/` 文件里
 | 触发原因 | 这些脚本是回归防护网，删除/重命名会让 CI 跑不通且无人发现 |
 | 负责人 | Baggio |
 | 过期条件 | 当对应功能彻底移除时（需 Baggio 显式批准） |
-| **已知例外** | 2026-09-29 桌面版删除（Baggio 显式批准，DECISIONS 同日「桌面版删除——老师拍板」①）：删 `scripts/e2e/verify-ui-inputs.js`（Electron 真点，被 `verify:ui-shell` / `verify:ui-seeded` 网页真点取代，见 H16）；`verify-boot-hardening.js` 不删、改写为 Web 启动硬化（第 2 批）。未来再删仍需重新批准 |
+| **已知例外** | 2026-09-29 桌面版删除（Baggio 显式批准，DECISIONS 同日「桌面版删除——老师拍板」①）：删 `scripts/e2e/verify-ui-inputs.js`（Electron 真点，被 `verify:ui-shell` / `verify:ui-seeded` 网页真点取代，见 H16）；`verify-boot-hardening.js` 不删、改写为 Web 启动硬化（第 2 批，2026-09-30 已落地：6 条桌面断言 → 14 条 Web 启动断言，门禁位与 `verify:boot` 名不变）。未来再删仍需重新批准 |
 
 **⛔ 只能增加脚本，不能删除或重命名已有脚本。**
 

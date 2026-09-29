@@ -120,6 +120,7 @@
 ### 启动期硬化（真机故障复盘 → 工程化防御）
 - 🛡 **白屏防御**：`app.disableHardwareAcceleration()`——最大化崩渲染进程会写坏着色器缓存导致永久白屏（老旧核显易中招），禁 GPU 合成后无缓存可损坏
 - 🔒 **单实例锁**：`requestSingleInstanceLock()`——第二个实例秒退并聚焦已开窗口，根治"多实例并发写 JSON 库把好数据盖掉"
+- （历史记录：以上两条随桌面版于 2026-09-30 删除；`verify:boot` 改守 Web 启动硬化，见「验证套件职责」）
 - 📊 **首页进度环修复**：X/8 按"已确认主产物的阶段数"计（与详情阶段卡同判据），不再用 currentStage 下标（回看早期阶段会误归零）；「进行到」取最远已确认阶段
 
 ### 帮助中心
@@ -275,7 +276,7 @@ npm run verify:integration      # 231/231 · 工作流集成 + 治理收口防�
 npm run verify:migrations       # 21/21 · 数据迁移行为验证（runner + 迁移 + D7 confirm 语义）
 npm run verify:export-content   # 32/32 · 导出物级正文断言
 npm run verify:hours            # 12/12 · 学时守恒（D1 拒存 + D3 拆分派生）⭐ v4.5.1
-npm run verify:boot             # 6/6 · 启动硬化（白屏防御 + 单实例锁）⭐ v4.5.1
+npm run verify:boot             # 14/14 · Web 启动硬化（数据根 / PG 闸 · 初始化顺序 · 广播窗口 SSE）⭐ 2026-09-30 改写
 npm run verify:home-progress    # 11/11 · 首页进度环判据 ⭐ v4.5.1
 npm run verify:e2e:mock         # mock 8 阶段闭环 + artifact validator strict 模式
 ```
@@ -289,7 +290,7 @@ npm run verify:e2e:mock         # mock 8 阶段闭环 + artifact validator stric
 | `verify:migrations` | 跨版本升级数据不丢 | `verify-migrations-runner-v8.js` |
 | `verify:export-content` | docx 正文真实含老师填的字段 | `verify-export-content-v8.js` |
 | `verify:hours` ⭐ | 老师填的学时被静默改动 | `verify-schedule-hours-conservation.js` |
-| `verify:boot` ⭐ | 白屏防御 / 单实例锁被误删 | `verify-boot-hardening.js` |
+| `verify:boot` ⭐ | Web 启动闸被挪位（缺 YUKE_DATA_ROOT / Worker 缺 Postgres 仍启动）、初始化顺序乱、隐藏广播窗口被删致 v2:invalidate 静默消失、桌面启动段回流 | `verify-boot-hardening.js` |
 | `verify:home-progress` ⭐ | 首页 X/8 环退回 currentStage 老判据 | `verify-home-progress.js` |
 | `verify:e2e:mock` | 8 阶段端到端能跑通 | `scripts/e2e/run-e2e-v8.js` |
 
@@ -314,7 +315,7 @@ course-designer/
 │   ├── verify-migrations-runner-v8.js
 │   ├── verify-export-content-v8.js        ← 导出物级正文断言
 │   ├── verify-schedule-hours-conservation.js ← 学时守恒（D1/D3）⭐ v4.5.1
-│   ├── verify-boot-hardening.js           ← 白屏防御 + 单实例锁 ⭐ v4.5.1
+│   ├── verify-boot-hardening.js           ← Web 启动硬化（数据根 / PG 闸 + 初始化顺序 + 广播窗口）
 │   ├── verify-home-progress.js            ← 首页进度环判据 ⭐ v4.5.1
 │   ├── verify-delivery-gate.js            ← L2 交付门禁（拦空心页/占位话术）
 │   ├── verify-web-server.js               ← Web 服务门禁 31 断言（真 spawn 服务打 HTTP）⭐ Web

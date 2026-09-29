@@ -8,7 +8,7 @@
 
 | 项 | 状态 |
 |---|---|
-| 当前版本 | **v4.8.0**（2026-09-07 发版），生产形态已是 **Web 版**（2026-08-24 上线 https://115.190.155.2/yuke/），**Web 版是唯一形态**——桌面版 2026-09-29 老师拍板删除（分批：第 1 批文件级已落地，第 2 批 index.js 精简、第 3 批卸 electron 待做） |
+| 当前版本 | **v4.8.0**（2026-09-07 发版），生产形态已是 **Web 版**（2026-08-24 上线 https://115.190.155.2/yuke/），**Web 版是唯一形态**——桌面版 2026-09-29 老师拍板删除（分批：第 1 批文件级、第 2 批 index.js 精简 + 隐藏广播窗口 + Web 启动硬化门禁已落地；第 3 批卸 electron 待做） |
 | 工作流 | 8 阶段：schedule → design → ppt → lecture → quiz → homework → video → report；每阶段四段式 |
 | 运行时 | Web 单运行时：`src/server/{server,context,electron-shim,browser-shim}.js` 承载 `src/main` 的全部 IPC handler（业务代码经 electron-shim 复用；实测计数见生成的 `.claude/ipc-map.md`）；多租户数据根 `/opt/yuke/data` 在代码目录之外 |
 | 质量体系 | `verify:gate` 11 步全绿（canvas 819+ 断言 / integration / export-content / contracts / web / render / docs）；地图（ipc-map / verify-matrix / key-files）**改为脚本生成**，`--check` 串进 `verify:docs` |

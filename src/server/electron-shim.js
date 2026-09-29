@@ -8,7 +8,10 @@
  *   - app.getPath → 按当前用户（AsyncLocalStorage）返回每用户目录；启动期无用户 → _system
  *   - BrowserWindow → 假窗口：webContents.send 变成每用户 SSE 事件；离屏渲染/打印 PDF 在 W1 接 playwright
  *   - dialog → 不弹窗：保存对话框返回用户 downloads 下的路径；打开对话框返回"请用上传"提示
- *   - shell/Menu/protocol/net → no-op
+ *   - shell → no-op；net.fetch → 全局 fetch
+ *   （2026-09-30 桌面版删除第 2 批：index.js 的桌面启动段已删，Menu / protocol / clipboard / nativeImage / screen / session
+ *    六个顶层空桩全仓零引用，一并删除——再有人取它们会拿到 undefined（顶层对象不是 proxy）；
+ *    fakeApp 的 whenReady / requestSingleInstanceLock / disableHardwareAcceleration 等桌面生命周期桩同删，app 仍是 noopProxy，漏网调用得到空函数）
  *   - DatabaseManager → Proxy：每次调用按当前用户解析到各自的 JSON 库（多租户）
  */
 const Module = require('module');
@@ -59,11 +62,12 @@ FakeBrowserWindow._all = [];
 
 // ── BrowserWindow 分流工厂（Phase-11 W1，2026-08-23）────────────────────────
 // 代码里的 BrowserWindow 有两种用途，必须分开顶：
-//   ① 主窗口——index.js 用它往渲染层广播 v2:invalidate；判据：webPreferences.preload 存在。
+//   ① 广播窗口——index.js 用它往渲染层广播 v2:invalidate；判据：webPreferences.preload 存在。
 //      → FakeBrowserWindow（send 转成本用户 SSE，不开真浏览器，零内存）
 //   ② 离屏渲染窗口——页图合成 / 报告 PDF / SVG→PNG / 网页抓取；它们从不带 preload。
 //      → PwBrowserWindow（playwright 驱动 chromium，带并发闸）
-// 这条判据是查过全部 9 个调用点确认的，不是猜的：只有 index.js:1491 的主窗口传了 preload。
+// 这条判据是查过全部 9 个调用点确认的，不是猜的：只有 index.js 的 createBroadcastWindow（隐藏广播窗口，
+//   2026-09-30 由桌面主窗口缩成）传了 preload——门禁 verify-render-shim「带 preload 的 BrowserWindow 恰好 1 处」守着。
 function isMainWindowOpts(opts) { return !!(opts && opts.webPreferences && opts.webPreferences.preload); }
 function BrowserWindowShim(opts = {}) {
   if (isMainWindowOpts(opts)) return new FakeBrowserWindow(opts);
@@ -88,9 +92,8 @@ const fakeApp = {
     return p.root;
   },
   getVersion() { return pkg.version; }, getName() { return 'yuke-web'; }, getAppPath() { return process.cwd(); },
-  isPackaged: false, disableHardwareAcceleration() {}, requestSingleInstanceLock() { return true; },
-  whenReady() { return Promise.resolve(); }, on() { return this; }, once() { return this; }, quit() {}, exit() {},
-  setAppUserModelId() {}, commandLine: { appendSwitch() {} },
+  isPackaged: false,   // strict-write（db-simple / db-pg）依赖 !isPackaged，勿动
+  on() { return this; }, once() { return this; }, quit() {}, exit() {},
 };
 const fakeDialog = {
   async showSaveDialog(win, opts = {}) {
@@ -104,12 +107,8 @@ const fakeDialog = {
 };
 const fakeShell = { openPath: async () => '', showItemInFolder() {}, openExternal: async () => {}, trashItem: async () => {} };
 const fakeIpcMain = { handle(channel, fn) { handlers.set(channel, fn); }, on() {}, removeHandler(c) { handlers.delete(c); } };
-const fakeMenu = { setApplicationMenu() {}, buildFromTemplate() { return {}; } };
-const fakeProtocol = { registerSchemesAsPrivileged() {}, handle() {}, registerFileProtocol() {} };
 const fakeNet = { fetch: (...a) => globalThis.fetch(...a) };
-const fakeClipboard = { writeText() {}, readText() { return ''; } };
-const fakeNativeImage = { createFromPath() { return { toPNG() { return Buffer.alloc(0); } }; } };
-const electronShim = { app: noopProxy(fakeApp, 'app'), BrowserWindow: BrowserWindowShim, Menu: noopProxy(fakeMenu, 'Menu'), ipcMain: fakeIpcMain, dialog: noopProxy(fakeDialog, 'dialog'), shell: noopProxy(fakeShell, 'shell'), protocol: noopProxy(fakeProtocol, 'protocol'), net: fakeNet, clipboard: noopProxy(fakeClipboard, 'clipboard'), nativeImage: noopProxy(fakeNativeImage, 'nativeImage'), session: noopProxy({ defaultSession: noopProxy({}, 'session') }, 'session'), screen: noopProxy({ getPrimaryDisplay() { return { workAreaSize: { width: 1440, height: 900 } }; } }, 'screen'), contextBridge: { exposeInMainWorld() {} }, ipcRenderer: { invoke: async () => null, on() {}, removeListener() {} } };
+const electronShim = { app: noopProxy(fakeApp, 'app'), BrowserWindow: BrowserWindowShim, ipcMain: fakeIpcMain, dialog: noopProxy(fakeDialog, 'dialog'), shell: noopProxy(fakeShell, 'shell'), net: fakeNet, contextBridge: { exposeInMainWorld() {} }, ipcRenderer: { invoke: async () => null, on() {}, removeListener() {} } };
 
 // ── DB 多租户代理 ─────────────────────────────────────────────────────────
 function dbFor(userId) {

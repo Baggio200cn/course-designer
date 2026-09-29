@@ -168,6 +168,47 @@ async function main() {
     });
     ok(got.includes('v2:invalidate'), `SSE 收到 v2:invalidate（${got.join(',') || '无'}）`);
 
+    // 2026-09-30 桌面版删除第 2 批：index.js 的主窗口缩成"隐藏广播窗口"——它是 v2:invalidate 推到浏览器的唯一通路
+    //   （shim 只把带 preload 的窗口放进广播名单）。以后谁删了它，推送会静默消失、页面不再自动刷新。
+    //   真路径：A、B 两个租户各开一条 SSE → A 在单独一门课里保存并**确认**一份进度表产物 → A 收到带该课 notebookId 的
+    //   v2:invalidate，B 一条都收不到。浏览器侧"收到后下游面板真的刷新"由 verify-ui-seeded-v49 真点覆盖。
+    {
+      const openSse = (cookie) => {
+        const evs = [];
+        const r = http.request(`${BASE}/api/events`, { headers: { Cookie: cookie } }, (res) => {
+          res.setEncoding('utf8');
+          let buf = '';
+          res.on('data', (chunk) => {
+            buf += chunk;
+            let i;
+            while ((i = buf.indexOf('\n\n')) >= 0) {
+              const block = buf.slice(0, i); buf = buf.slice(i + 2);
+              const ev = (block.match(/^event: (.+)$/m) || [])[1];
+              const data = (block.match(/^data: (.+)$/m) || [])[1];
+              if (ev) { let d = null; try { d = JSON.parse(data); } catch (_) { /* ignore */ } evs.push({ ev, d }); }
+            }
+          });
+        });
+        r.on('error', () => {});
+        r.end();
+        return { evs, close: () => r.destroy() };
+      };
+      const crI = await ipc('notebook:create', [{ name: '门禁·广播专用课', totalHours: 4, hoursPerSession: 2 }], ca);
+      const nbInv = crI.json && crI.json.__result && crI.json.__result.data && crI.json.__result.data.id;
+      const sch = await ipc('v2:saveSchedule', [{ notebookId: nbInv, schedule: { header: { totalHours: 4, hoursPerSession: 2, courseName: '门禁·广播专用课' }, schedule: [{ week: 1, session: 1, content: '命名的艺术', hours: 2, chapter: '1', chapterTitle: '第一章' }, { week: 2, session: 2, content: '函数要短小', hours: 2, chapter: '1', chapterTitle: '第一章' }] } }], ca);
+      const schData = sch.json && sch.json.__result && sch.json.__result.data;
+      const schArtId = Number((schData && (schData.artifactId || (schData.artifact && schData.artifact.id))) || 0);
+      const sa = openSse(ca); const sb = openSse(cb);
+      await new Promise((r) => setTimeout(r, 500));
+      const cf = await ipc('v2:confirmSchedule', [{ notebookId: nbInv, artifactId: schArtId }], ca);
+      await new Promise((r) => setTimeout(r, 1000));
+      sa.close(); sb.close();
+      const aInv = sa.evs.filter((e) => e.ev === 'v2:invalidate' && e.d && Number(e.d.notebookId) === Number(nbInv));
+      ok(Boolean(nbInv) && schArtId > 0 && cf.json && cf.json.__result && cf.json.__result.success && aInv.length >= 1,
+        `确认进度表产物 → 本租户 SSE 收到 v2:invalidate（notebookId=${nbInv}，${aInv.length} 条：${aInv.map((e) => e.d.type).join(',') || '无'}）——隐藏广播窗口在岗`);
+      ok(!sb.evs.some((e) => e.ev === 'v2:invalidate'), `别的租户 SSE 收不到这次确认的失效事件（B 收到 ${sb.evs.filter((e) => e.ev === 'v2:invalidate').length} 条）`);
+    }
+
     const forb = await req('GET', `/files?p=${encodeURIComponent(path.join(DATA, 'invites.json'))}`, { cookie: ca });
     ok(forb.status === 403, '/files 越权读用户目录外文件 → 403');
 
