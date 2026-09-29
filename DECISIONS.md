@@ -655,3 +655,25 @@
 - **断言**：新增 `scripts/verify-ppt-reference-gate.js`（64 条，进 verify:gate，另设 `npm run verify:ppt-reference-gate`；含关闸变异自测：去掉拦截即 4 条挂）；改口 verify-batch-step（+1 条闸门 noRetry）、verify-workspace-canvas-v1（B12 / F61 / 问2 的源码正则改为新写法）、verify-ui-shell-v49（预检签名）。ipc-map / verify-matrix 由 gen-knowledge-maps 重生成。
 - **门禁**：build:web 后 Git Bash `npm run verify:gate` → EXIT=0（ui-shell 45/0、ui-seeded 40/0）。`npm run verify:ui` 14/19，失败 5 条全在建课弹窗 / UITEST 清理（旧脚本，未触及）。
 - **仍可能翻车**：真 Worker + 真 Postgres + 真浏览器未跑；老师点完「确认为正式参考」立刻点生成时，参考落库（异步）与生成读库存在毫秒级竞态（理论上会误拦一次，重点即过）；v2:pptCoverageFix / regeneratePptPage（改已有课件）不经闸门；非广纺织存量已生成的广纺织版式课件需老师确认参考后重新生成；DesignStage/LectureStage 的 docx 导入仍按解析器 5000 字截断（既有行为，未改）。
+
+## 2026-09-29 课程会话重构（一门课 = 一个托管会话）——老师拍板
+- 方案：`.claude/candidates/2026-09-29-课程会话重构方案.md`；顺序 A（已提交 9f62299）→ B（三屏试点）→ C（学校规范包）→ D（偏好记忆 + 一句话引导），全部做完再统一推送与部署。
+- 10 项细节全部按推荐：①样章默认不配图（可勾选）；②每件重做上限 3；③验收第一版不接 L3；④各批跨文件改动按方案清单批准（H6 例外）；⑤非广纺课程课件导出主题按规范包定，不再强制 gft_standard；⑥进度表缺学时不再 `|| 2` 兜底，改显式提示；⑦作业题数不再写死 4，从进度表读、缺则问；⑧FDE 课试点，B4 验收通过后新课才默认进课程会话；⑨界面验证以网页版 Playwright 真点门禁为准，Electron verify:ui 不再作门禁；⑩桌面版不提供课程会话。
+- **老师追加：把桌面版的内容全部删除**（Electron 打包/入口/桌面专属脚本与文档）。src/main 业务代码经 electron-shim 供 Web 服务复用，不属于"桌面版内容"，保留。具体边界见后续记录。
+
+## 2026-09-29 桌面版删除——老师拍板（按推荐）
+- 清单：`.claude/candidates/2026-09-29-桌面版删除清单.md`。
+- ①删除 scripts/e2e/verify-ui-inputs.js（H4 批准）；verify-boot-hardening.js 改写为 Web 启动硬化检查（不删门禁位）。②卸载 electron / electron-builder（H8 批准），第 3 批做，先加宿主适配层。③JSON 账本（db-simple.js）本次不删，单独立项。④createWindow 缩成最小隐藏广播窗口（带 preload、不加载 URL），保住 v2:invalidate SSE 推送。
+- 批次：1 文件级 → 2 index.js 精简 → 3 卸 electron；4 JSON 账本另立项；5（可选）renderer 桌面分支后议。第 1 批在 B1 合入后开工，避免 package.json 冲突。
+
+## 2026-09-29 课程会话重构 B1 落地：会话账本 + 状态机（纯后端，无 UI、无 AI）
+- **表**：`course_flows`（方案 §2.1 共 19 列，rev 乐观锁每写 +1）+ 部分唯一索引 `course_flows_live`（done/abandoned 之外一课一行）；`run_events.flow_id` + `run_events_flow`。全部 IF NOT EXISTS，已上线库启动时 ensureSchema 自动补（门禁验过"老库删列重跑即补回"）。读写只经 `src/main/jobs/flow-store.js`（直连 pg/client，每条 SQL 带 tenant）。
+- **状态机** `src/main/v2/course-flow-machine.js`（纯函数）：20 条规则 / 37 个（状态,动作）对；10 态、12 个老师动作 + 2 个内部段事件（segmentDone/segmentFailed，Act 不接）。无规则 → BAD_TRANSITION，守卫不过 → GUARD_FAILED（点名守卫），二者都整体回滚、库不变。事实守卫 7 条由 handler 读库算（零 AI）；pause/段失败记 `resume_to` + `cursor.resumeActivity`，resume 重登记那一段；重做上限按拍板② 3 次（`plan.maxReworkPerItem`）。
+- **段**：一段一张 `v2:courseFlowStep` 单，幂等键 `flow:<flowId>:<rev>:<kind>:<stage>`；段归属只认 `activity.jobId`（前端直调 WORKER_ONLY，别处投的同通道单 stale）；段结束在一个事务里锁行 → 转移 → 登记下一段 → rev+1。B1 全是空段（`src/main/v2/course-flow-segments.js`，forEachSection 记断点，B2 挂业务体）。自愈：读时（Get）+ API 进程 stallWatch 每分钟巡检，"在跑却无活单"补恰好一张；上一张 failed/cancelled 或同一段补过 3 次 → 判中断（segment_failed，交老师继续）。
+- **通道**（`src/main/ipc/v2/course-flow.handlers.js`，经 _registry）：Get / Open / IntakeCheck / Act / Step / Timeline；preload 暴露 5 个（Step 不暴露）；Worker 时限 `v2:courseFlowStep: 360`；gen-job-channels EXCLUDE 6 个（比任务单多排除 Step——它由 Act/自愈登记，同 autoPathRun/batchRun 惯例），job-channels.json 仍 51 个无变化。
+- **互斥**：batchRunStart / autoPathStart 遇同课托管（blueprint_pending…acceptance，按 plan.stages + 进度表）→ `FLOW_HOSTED`「这门课正由课程会话托管」；反向 Act 要开段而本课有手动 batchRun/autoPathRun 在跑 → `MANUAL_RUN_LIVE`。paused/failed/intake 让出给高级模式。
+- **额度**：会话通道不进 CHANNEL_STAGE；新增只读 `credit.estimateFlow`（挂在 `__yukeMeter` 上），approveSample 的 creditEnough 守卫用它。
+- **拍板⑥**：`lessonFormFromRow` 缺学时（空/0）抛 `LESSON_HOURS_MISSING`「第 N 次课缺学时，请到进度表补」；buildPlan blockers 与 IntakeCheck 缺项同调 `src/main/v2/intake-blockers.hoursBlockers`（逐字同源，门禁比对），只拦还没有确认设计的节。**行为变更（含广纺织）**：目标直达预检遇缺学时的次课直接拦（原来按 2 学时生成）；批量运行单设计环节该节 noRetry 判败并写明原因。未碰任何 prompt。
+- **boot**：`__yukeJobs` 抽成 `makeJobsApi()`（门禁用同一份）+ `tenant()`；runEvent 从 scope 带 flowId（Worker setScope 带 flowId）；会话级事件 run_id=0 + flow_id。
+- **断言**：新增 `scripts/verify-course-flow.js` 101 条（进 verify:gate，`npm run verify:course-flow`），pglite 真 SQL + 真 runOne/runWorkerLoop；变异自测：去掉 pause 取消段单 → 6 条挂，去掉事务内 rev 锁 → 并发条挂。Git Bash `npm run verify:gate` → **EXIT=0**；gen-knowledge-maps 重生成、--check 无漂移。
+- **遗留 / 可能翻车**：deferred 副作用（markReviewed / snapshotSample / computeOutcome / proposePrefs / recordPreference / unlockReport）B1 只记事件不执行，B2 实现；acceptItems / finish 守卫是保守近似（已确认 + 未脏 + 自动铺路已复核），B2 换 batch-review 红黄绿；并发只在 pglite（单连接串行）验过，真 Postgres 多连接下 FOR UPDATE + 幂等键的行为未实测；自愈也 rev+1，前端拿旧 rev 会 REV_CONFLICT 需刷新（B3 处理）；学校预设项只认 schoolPresetId / normPackRef，存量课需老师点选一次；前端 V2App.jsx 两处 `|| 2` 与 lecture-autofix.service `|| 2` 未改（renderer 禁区 / 不在本批）。

@@ -18,6 +18,7 @@
  */
 const { invokeHandler, invokeHandlerWithEvent } = require('../_invoke');
 const { checkPptReferenceGate } = require('../../services/ppt-reference-gate.service');   // 2026-09-29 课件参考闸门
+const flowStore = require('../../jobs/flow-store');   // 2026-09-29 课程会话 B1：同课同环节被会话托管时不接手动批量
 
 const RUN_CHANNEL = 'v2:batchRun';
 const jobsApi = () => (global.__yukeJobs && global.__yukeJobs.enabled ? global.__yukeJobs : null);
@@ -132,6 +133,9 @@ function register(ipcMain, getDeps) {
         const g = await checkPptReferenceGate(getDeps().db, notebookId);
         if (!g.ok) return { success: false, code: g.code, noRetry: true, error: g.error, data: { missing: g.missing } };
       }
+      // 2026-09-29 课程会话 B1：同课同环节正由课程会话托管 → 不登记手动批量（会话那边也不在手动批量在跑时开段，两边互斥）
+      const hosted = await flowStore.hostedBlock(typeof ja.tenant === 'function' ? ja.tenant() : null, notebookId, [stage]);
+      if (hosted) return hosted;
       const seen = new Set(); const uniq = items.filter((it) => (seen.has(it.lessonNumber) ? false : (seen.add(it.lessonNumber), true)));
       const concurrency = Math.max(1, Math.min(LESSON_CONCURRENCY, Number(payload.concurrency) || LESSON_CONCURRENCY));
       const running = await ja.latest({ notebookId, channel: RUN_CHANNEL, live: true, stage });
@@ -193,7 +197,7 @@ function register(ipcMain, getDeps) {
     if (stage === 'design') {
       const ap = require('./autopath.handlers');
       const designRows = await ap.scheduleRows(db, notebookId);
-      buildDesign = (ln) => { const row = designRows.find((r) => Number(r.session) === Number(ln)); return row ? ap.lessonFormFromRow(row) : null; };
+      buildDesign = (ln) => { const row = designRows.find((r) => Number(r.session) === Number(ln)); return row ? ap.lessonFormFromRow(row) : null; };   // 缺学时抛 LESSON_HOURS_MISSING（老师拍板⑥，不再按 2 学时兜底）
     }
 
     let state = null;
@@ -242,7 +246,8 @@ function register(ipcMain, getDeps) {
           const ln = Number(item.lessonNumber);
           let r;
           if (stage === 'design') {
-            const lessonForm = buildDesign(ln);
+            let lessonForm = null;
+            try { lessonForm = buildDesign(ln); } catch (e) { return { ok: false, noRetry: true, error: e.message }; }
             if (!lessonForm || !lessonForm.topic) return { ok: false, noRetry: true, error: `进度表里找不到第 ${ln} 次课或缺主题` };
             r = await invokeHandler(spec.channel, { notebookId, courseName, lessonMeta: lessonForm });
           } else {

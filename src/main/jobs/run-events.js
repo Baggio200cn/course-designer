@@ -30,18 +30,24 @@ function row(r) {
     seq: Number(r.seq), runId: Number(r.run_id), jobId: r.job_id == null ? null : Number(r.job_id), tenant: r.tenant,
     notebookId: r.notebook_id == null ? null : Number(r.notebook_id), lessonNumber: r.lesson_number == null ? null : Number(r.lesson_number),
     type: r.type, payload: r.payload == null ? null : r.payload, at: iso(r.created_at),
+    flowId: r.flow_id == null ? null : Number(r.flow_id),
   };
 }
 
-/** 记一条事件。写不进去只打日志，绝不影响生成本身。 */
-async function append({ runId, jobId = null, tenant, notebookId = null, lessonNumber = null, type, payload = null }) {
+/**
+ * 记一条事件。写不进去只打日志，绝不影响生成本身。
+ * 2026-09-29 课程会话 B1：可带 flowId（会话号）。会话级事件（老师动作 / 巡检，不在任何单里）没有运行单 → runId=0 且必须带 flowId。
+ */
+async function append({ runId, jobId = null, tenant, notebookId = null, lessonNumber = null, type, payload = null, flowId = null }) {
   const rid = Number(runId);
-  if (!Number.isSafeInteger(rid) || rid <= 0 || !tenant || !type) return null;
+  const fid = flowId == null || flowId === '' ? null : Number(flowId);
+  const fidOk = Number.isSafeInteger(fid) && fid > 0;
+  if (!Number.isSafeInteger(rid) || rid < 0 || (rid === 0 && !fidOk) || !tenant || !type) return null;
   await client.ensureSchema();
   const r = await client.query(
-    'INSERT INTO run_events (run_id, job_id, tenant, notebook_id, lesson_number, type, payload) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb) RETURNING *',
+    'INSERT INTO run_events (run_id, job_id, tenant, notebook_id, lesson_number, type, payload, flow_id) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8) RETURNING *',
     [rid, jobId == null ? null : Number(jobId), String(tenant), notebookId == null ? null : Number(notebookId),
-      lessonNumber == null || lessonNumber === '' ? null : Number(lessonNumber), String(type).slice(0, 40), JSON.stringify(slim(payload))]);
+      lessonNumber == null || lessonNumber === '' ? null : Number(lessonNumber), String(type).slice(0, 40), JSON.stringify(slim(payload)), fidOk ? fid : null]);
   return row(r.rows[0]);
 }
 
@@ -56,6 +62,17 @@ async function list(runId, tenant, { afterSeq = 0, limit = 500 } = {}) {
   return r.rows.map(row);
 }
 
+/** 按课程会话取事件（会话级 + 段内 + 段里子步骤；按租户隔离；afterSeq 增量拉）。 */
+async function listByFlow(flowId, tenant, { afterSeq = 0, limit = 500 } = {}) {
+  const fid = Number(flowId);
+  if (!Number.isSafeInteger(fid) || fid <= 0 || !tenant) return [];
+  await client.ensureSchema();
+  const r = await client.query(
+    'SELECT * FROM run_events WHERE flow_id = $1 AND tenant = $2 AND seq > $3 ORDER BY seq ASC LIMIT $4',
+    [fid, String(tenant), Number(afterSeq) || 0, Math.min(2000, Math.max(1, Number(limit) || 500))]);
+  return r.rows.map(row);
+}
+
 /** 清理超过保留期的事件（API 进程每天调一次）。 */
 async function prune(days = KEEP_DAYS) {
   await client.ensureSchema();
@@ -63,4 +80,4 @@ async function prune(days = KEEP_DAYS) {
   return Number(r.rowCount) || 0;
 }
 
-module.exports = { append, list, prune, KEEP_DAYS, MAX_PAYLOAD_CHARS, _slim: slim };
+module.exports = { append, list, listByFlow, prune, KEEP_DAYS, MAX_PAYLOAD_CHARS, _slim: slim };

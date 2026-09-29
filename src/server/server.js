@@ -151,6 +151,7 @@ const JOB_CHANNELS = new Set([
 ]);
 const jobStore = JOBS_ENABLED ? require(path.join(ROOT, 'src/main/jobs/job-store.js')) : null;
 const runEvents = JOBS_ENABLED ? require(path.join(ROOT, 'src/main/jobs/run-events.js')) : null;   // 2026-09-27 运行事件日志
+const flowStore = JOBS_ENABLED ? require(path.join(ROOT, 'src/main/jobs/flow-store.js')) : null;   // 2026-09-29 课程会话账本（巡检自愈）
 const WORKER_MODE = !JOBS_ENABLED ? 'off' : (process.env.YUKE_WORKER || (require(path.join(ROOT, 'src/main/database/pg/client.js')).isPglite() ? 'inprocess' : 'external'));
 let inprocessWorker = null;
 if (WORKER_MODE === 'inprocess') {
@@ -193,6 +194,8 @@ function restartWorkerUnit(why, cb) {
 }
 if (JOBS_ENABLED) {
   setInterval(async () => {
+    // 2026-09-29 课程会话 B1：每分钟巡检「在跑却无活单」的会话，补登记恰好一张段单（不阻塞停摆探测）
+    if (flowStore) flowStore.patrol().then((r) => { if (r.healed.length) console.log(`[flow] 巡检自愈 ${r.healed.length} 个会话：${r.healed.map((h) => '#' + h.flowId + ' ' + h.action).join('，')}`); }).catch((e) => console.warn('[flow] 巡检失败：' + e.message));
     const q = await queueState(); if (!q) return;
     if (!q.stalled) { if (stallWatch.since) console.log('[jobs] ✓ 队列恢复流动'); stallWatch.since = 0; return; }
     if (!stallWatch.since) stallWatch.since = Date.now();

@@ -316,6 +316,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   imageBatchRunStartV2: (payload) => ipcRenderer.invoke('v2:imageBatchRunStart', payload),   // 2026-09-27 配图批量交给服务器
   imageBatchRunStatusV2: (payload) => ipcRenderer.invoke('v2:imageBatchRunStatus', payload),
   imageBatchRunCancelV2: (payload) => ipcRenderer.invoke('v2:imageBatchRunCancel', payload),   // 2026-09-26 B13②：「我看过了」
+  // 2026-09-29 课程会话（一门课 = 一个托管会话）B1：账本 + 状态机；v2:courseFlowStep 只给 Worker，不暴露
+  courseFlowGetV2: (payload) => ipcRenderer.invoke('v2:courseFlowGet', payload),
+  courseFlowOpenV2: (payload) => ipcRenderer.invoke('v2:courseFlowOpen', payload),
+  courseFlowIntakeCheckV2: (payload) => ipcRenderer.invoke('v2:courseFlowIntakeCheck', payload),
+  courseFlowActV2: (payload) => ipcRenderer.invoke('v2:courseFlowAct', payload),
+  courseFlowTimelineV2: (payload) => ipcRenderer.invoke('v2:courseFlowTimeline', payload),
   // v4.8 第④批：导入替代生成（老师的 .pptx → 课件页骨架，走同一确认入口）
   importPptOutlineV2: (payload) => ipcRenderer.invoke('v2:importPptOutline', payload),
   getSessionContextV2: (notebookId) => ipcRenderer.invoke('v2:getSessionContext', notebookId),

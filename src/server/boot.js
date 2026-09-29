@@ -13,6 +13,34 @@ const ctx = require('./context');
 const ROOT = path.resolve(__dirname, '../..');
 function inside(base, p) { const r = path.resolve(p); return r === path.resolve(base) || r.startsWith(path.resolve(base) + path.sep); }
 
+/**
+ * global.__yukeJobs 的实现（2026-09-29 抽成函数：门禁 verify-course-flow 直接用同一份，不另写替身）。
+ *   tenant()：当前租户（课程会话 flow-store 按租户隔离要显式传）；runEvent 从 scope 带 flowId（课程会话段单）。
+ */
+function makeJobsApi() {
+  const store = require(path.join(ROOT, 'src/main/jobs/job-store.js'));
+  const runEvents = require(path.join(ROOT, 'src/main/jobs/run-events.js'));
+  const { currentJob } = require(path.join(ROOT, 'src/main/jobs/worker.js'));
+  const tenant = () => ctx.currentUserId() || '_system';
+  return {
+    enabled: true,
+    tenant,
+    enqueue: ({ channel, payload, idempotencyKey = null, scope = null, maxAttempts }) => store.enqueue({ tenant: tenant(), channel, payload, idempotencyKey, scope, maxAttempts }),
+    get: (id) => store.get(id, tenant()),
+    // 2026-09-27 P0-2 / P0-3：一条 SQL 取本课该通道最新一张（整行带 payload）；原来只扫最新 30 张且 payload 为空
+    latest: ({ notebookId = null, channel = null, live = false, stage = null } = {}) => store.latest({ tenant: tenant(), notebookId, channel, live, stage }),
+    // 2026-09-27 服务端托管化第三块：在单里跑的代码记一条运行事件（run_id 默认 = 当前单；批量运行单内同进程执行时由 scope.runId 指定）
+    runEvent: ({ type, payload = null, lessonNumber = null, runId = null } = {}) => {
+      const j = currentJob(); if (!j || !type) return Promise.resolve(false);
+      const sc = ctx.currentScope() || {};
+      return runEvents.append({ runId: runId || sc.runId || j.id, jobId: j.id, tenant: j.tenant, notebookId: sc.notebookId || null, lessonNumber, type, payload, flowId: sc.flowId || null })
+        .then(() => true).catch((e) => { console.warn('[run-events] 记录失败（不影响生成）：' + e.message); return false; });
+    },
+    cancel: (id) => store.cancel(id, tenant()),
+    current: currentJob,
+  };
+}
+
 let installed = false;
 /**
  * @param {{ adminCodes: Set<string> }} opts
@@ -26,25 +54,8 @@ function install({ adminCodes } = {}) {
   //   ② 事件汇入：跑在单里的代码（Worker 进程，或 API 进程内 Worker）发出的 webContents.send → job_events，由 API 转推给该租户浏览器。
   if (process.env.YUKE_PG_URL) {
     const store = require(path.join(ROOT, 'src/main/jobs/job-store.js'));
-    const runEvents = require(path.join(ROOT, 'src/main/jobs/run-events.js'));
     const { currentJob } = require(path.join(ROOT, 'src/main/jobs/worker.js'));
-    const tenant = () => ctx.currentUserId() || '_system';
-    global.__yukeJobs = {
-      enabled: true,
-      enqueue: ({ channel, payload, idempotencyKey = null, scope = null, maxAttempts }) => store.enqueue({ tenant: tenant(), channel, payload, idempotencyKey, scope, maxAttempts }),
-      get: (id) => store.get(id, tenant()),
-      // 2026-09-27 P0-2 / P0-3：一条 SQL 取本课该通道最新一张（整行带 payload）；原来只扫最新 30 张且 payload 为空
-      latest: ({ notebookId = null, channel = null, live = false, stage = null } = {}) => store.latest({ tenant: tenant(), notebookId, channel, live, stage }),
-      // 2026-09-27 服务端托管化第三块：在单里跑的代码记一条运行事件（run_id 默认 = 当前单；批量运行单内同进程执行时由 scope.runId 指定）
-      runEvent: ({ type, payload = null, lessonNumber = null, runId = null } = {}) => {
-        const j = currentJob(); if (!j || !type) return Promise.resolve(false);
-        const sc = ctx.currentScope() || {};
-        return runEvents.append({ runId: runId || sc.runId || j.id, jobId: j.id, tenant: j.tenant, notebookId: sc.notebookId || null, lessonNumber, type, payload })
-          .then(() => true).catch((e) => { console.warn('[run-events] 记录失败（不影响生成）：' + e.message); return false; });
-      },
-      cancel: (id) => store.cancel(id, tenant()),
-      current: currentJob,
-    };
+    global.__yukeJobs = makeJobsApi();
     shim.setEventSink((userId, channel, payload) => {
       const j = currentJob();
       if (!j) return false;
@@ -116,4 +127,4 @@ function install({ adminCodes } = {}) {
   ctx.runAs({ userId: null }, () => { require(path.join(ROOT, 'src/main/index.js')); });
 }
 
-module.exports = { install, ROOT };
+module.exports = { install, makeJobsApi, ROOT };
