@@ -32,7 +32,7 @@ const fs = require('fs');
 const path = require('path');
 
 let _app = null;
-try { _app = require('electron').app; } catch (_) { /* 非 Electron 环境（脚本/测试） */ }
+try { _app = require('../host/electron').app; } catch (_) { /* 非 Electron 环境（脚本/测试） */ }
 
 /** 阶段 → 目录名（序号与 STAGE_ORDER 对齐，改序号要同步 contracts.js） */
 const STAGE_DIR = {

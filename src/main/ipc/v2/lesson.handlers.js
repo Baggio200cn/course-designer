@@ -22,7 +22,7 @@
  */
 
 const path = require('path');
-const { dialog } = require('electron');
+const { dialog } = require('../../host/electron');
 // P1.1（2026-05-17）：abc-generator 已删除，统一走新流程
 const { exportLectureWord } = require('../../export/word');
 const { resolveProviderConfig, createAiClientByConfig } = require('../../api/provider-config');
@@ -1354,6 +1354,8 @@ function register(ipcMain, getDeps) {
           console.warn('[v2:lessonConfirm] syncWorkflowStageAvailability 失败:', syncErr.message);
         }
       }
+      // 2026-09-30：确认全部落库（含脏标 / 解锁重算）后恰好发一次失效事件——别的标签页 / 会话里的「需重看」不用手动刷新（唯一入口见 v2/confirm-invalidate.js）
+      require('../../v2/confirm-invalidate').emitConfirmInvalidate(getDeps(), { notebookId, stage: 'lecture', artifactId: lessonId, channel: 'v2:lessonConfirm' });
       return { success: true, data: { lessonId, confirmed: true } };
     } catch (e) {
       console.error('[v2:lessonConfirm] 异常：', e);

@@ -149,6 +149,8 @@ function register(ipcMain, getDeps) {
           .catch((e) => console.warn('[auto-archive] 批量归档失败：' + e.message)));
       } catch (e) { console.warn('[auto-archive] 批量归档触发失败：' + e.message); }
 
+      // 2026-09-30：确认全部落库（含脏标 / 解锁重算）后恰好发一次失效事件——别的标签页 / 会话里的「需重看」不用手动刷新（唯一入口见 v2/confirm-invalidate.js）
+      require('../../v2/confirm-invalidate').emitConfirmInvalidate(getDeps(), { notebookId, stage, channel: 'v2:confirmStageBatch', count: okItems.length });
       return {
         success: true,
         data: { confirmed: okItems.length, skipped, nextStage, workflowState },

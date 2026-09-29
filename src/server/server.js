@@ -244,7 +244,7 @@ function sessionOf(req) { const c = parseCookies(req); const s = ctx.verify(c.yu
 function inside(base, p) { const r = path.resolve(p); return r === path.resolve(base) || r.startsWith(path.resolve(base) + path.sep); }
 function serveStatic(res, file, opts = {}) { if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) return false; const ext = path.extname(file).toLowerCase(); const extra = opts.download ? { 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(path.basename(file))}` } : {}; send(res, 200, fs.readFileSync(file), { ...extra, 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=3600' }); return true; }
 
-/** 把 preload 源码包成浏览器可执行的桥：require('electron') → HTTP 版 ipcRenderer */
+/** 把 preload 源码包成浏览器可执行的桥：preload 里取 electron 包的那一句 → HTTP 版 ipcRenderer（preload 不在 node 里跑） */
 function bridgeScript() {
   const src = fs.readFileSync(PRELOAD_SRC, 'utf8');
   return `(function(){

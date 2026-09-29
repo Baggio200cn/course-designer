@@ -52,8 +52,6 @@
     "@babel/traverse": "^7.28.6",
     "@babel/types": "^7.28.6",
     "@vitejs/plugin-react": "^4.2.1",
-    "electron": "^28.3.3",
-    "electron-builder": "^24.9.1",
     "vite": "^5.0.10"
   },
   "dependencies": {

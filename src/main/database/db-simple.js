@@ -1,6 +1,6 @@
 ﻿const fs = require('fs');
 const path = require('path');
-const { app } = require('electron');
+const { app } = require('../host/electron');
 // F100：起点集合唯一真源（material/schedule 永远解锁；从 contracts 行为推导，contracts 本身不改）
 const { START_STAGES } = require('../v2/stage-starts');
 
@@ -295,7 +295,7 @@ class DatabaseManager {
       const msg = '[strict-write] createNotebook 收到白名单外字段（会被丢弃）：' + _unknown.join(', ')
         + ' —— 新字段请加进 db-simple.createNotebook 白名单';
       let strict = process.env.YUKE_STRICT === '1';
-      try { strict = strict || !require('electron').app.isPackaged; } catch (_) { /* 非 Electron 环境按 env */ }
+      try { strict = strict || !require('../host/electron').app.isPackaged; } catch (_) { /* 非 Electron 环境按 env */ }
       if (strict) throw new Error(msg);
       console.error(msg);
     }

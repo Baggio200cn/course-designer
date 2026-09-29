@@ -13,7 +13,7 @@
 'use strict';
 
 const path = require('path');
-const { dialog } = require('electron');
+const { dialog } = require('../../host/electron');
 const { generateHomeworkFromLecture } = require('../../services/homework.service');
 const { resolveProviderConfig, createAiClientByConfig } = require('../../api/provider-config');
 // v4.3.3 老师反馈（2026-05-31）：课后作业导出 Word（学生版 / 教师版）。
@@ -243,6 +243,8 @@ function register(ipcMain, getDeps) {
           try { await db.markDownstreamDirty(notebookId, 'homework', 'homework-confirmed'); } catch (_) {}
         }
       }
+      // 2026-09-30：确认全部落库（含脏标 / 解锁重算）后恰好发一次失效事件——别的标签页 / 会话里的「需重看」不用手动刷新（唯一入口见 v2/confirm-invalidate.js）
+      require('../../v2/confirm-invalidate').emitConfirmInvalidate(getDeps(), { notebookId, stage: 'homework', artifactId: homeworkId, channel: 'v2:homeworkConfirm' });
       return { success: true, data: { homeworkId, confirmed: true } };
     } catch (e) {
       console.error('[v2:homeworkConfirm]', e);

@@ -18,7 +18,7 @@
 
 const path = require('path');
 const fs = require('fs');
-const { BrowserWindow, dialog, shell, app } = require('electron');
+const { BrowserWindow, dialog, shell, app } = require('../host/electron');
 
 // ── 本地工具（纯函数，不依赖运行时状态） ─────────────────────────────────────
 

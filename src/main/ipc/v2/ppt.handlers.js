@@ -1004,7 +1004,7 @@ function register(ipcMain, getDeps) {
         return { success: false, error: 'exerciseHtml 为空或损坏' };
       }
       const title = String(payload.title || '课堂动态练习');
-      const { dialog } = require('electron');
+      const { dialog } = require('../../host/electron');
       const picked = await dialog.showSaveDialog({
         title: '导出课堂练习交互页',
         defaultPath: `${title.replace(/[\\/:*?"<>|]+/g, '-')}.html`,
@@ -1028,7 +1028,7 @@ function register(ipcMain, getDeps) {
    */
   ipcMain.handle('v2:openExercisePresentation', async (event, payload = {}) => {
     try {
-      const { BrowserWindow } = require('electron');
+      const { BrowserWindow } = require('../../host/electron');
       const html = String(payload.exerciseHtml || '').trim();
       if (!html) return { success: false, error: '动态练习 HTML 为空，请先生成题目' };
 

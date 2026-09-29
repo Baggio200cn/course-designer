@@ -13,7 +13,7 @@
 const fs = require('fs');
 const { writeFileSafe } = require('./write-safe');   // 2026-08-22 目标被 Word 占用时自动改名另存
 const path = require('path');
-const { BrowserWindow } = require('electron');
+const { BrowserWindow } = require('../host/electron');
 const {
   Document, Packer, Paragraph, HeadingLevel, TextRun,
   Table, TableRow, TableCell, WidthType, AlignmentType,

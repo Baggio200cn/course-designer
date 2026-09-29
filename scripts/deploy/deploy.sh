@@ -48,7 +48,7 @@ fi
 NEW="$(git rev-parse --short HEAD)"
 say "代码：$PREV → $NEW"
 
-# 3) 依赖（全量装：构建前端需要 vite；--ignore-scripts 铁则——onnxruntime/electron
+# 3) 依赖（全量装：构建前端需要 vite；--ignore-scripts 铁则——onnxruntime 等
 #    的装后脚本都要去 GitHub 下载二进制，国内必挂且失败会整体回滚 node_modules）
 npm install --ignore-scripts --no-audit --no-fund 2>&1 | tail -2 || { say "✗ npm install 失败，部署终止（旧版继续运行）"; exit 1; }
 

@@ -207,6 +207,49 @@ async function main() {
       ok(Boolean(nbInv) && schArtId > 0 && cf.json && cf.json.__result && cf.json.__result.success && aInv.length >= 1,
         `确认进度表产物 → 本租户 SSE 收到 v2:invalidate（notebookId=${nbInv}，${aInv.length} 条：${aInv.map((e) => e.d.type).join(',') || '无'}）——隐藏广播窗口在岗`);
       ok(!sb.evs.some((e) => e.ev === 'v2:invalidate'), `别的租户 SSE 收不到这次确认的失效事件（B 收到 ${sb.evs.filter((e) => e.ev === 'v2:invalidate').length} 条）`);
+      const aConf1 = aInv.filter((e) => e.d.type === 'stage.confirmed');
+      ok(aConf1.length === 1 && aConf1[0].d.stage === 'schedule', `首次确认进度表：「确认完成」失效事件恰好 1 条（stage.confirmed，实测 ${aConf1.length} 条），不随解锁环节数重复`);
+
+      // 2026-09-30 存量缺陷修复：**重新**确认进度表（没有新解锁环节）以前一条 v2:invalidate 都不发——syncWorkflowStageAvailability
+      //   只在新解锁时发事件，别的标签页 / 课程会话里下游「需重看」要手动刷新才出现。现在确认类 handler 落库完成后经
+      //   v2/confirm-invalidate.js 恰好发一次 stage.confirmed。真路径：A、B 各开 SSE → A 重新确认同一份进度表 → A 收到
+      //   带本课 notebookId 的 v2:invalidate（且不含 stage.unlocked——证明确实"无新解锁"），B 零条。
+      const sa2 = openSse(ca); const sb2 = openSse(cb);
+      await new Promise((r) => setTimeout(r, 500));
+      const cf2 = await ipc('v2:confirmSchedule', [{ notebookId: nbInv, artifactId: schArtId }], ca);
+      await new Promise((r) => setTimeout(r, 1000));
+      sa2.close(); sb2.close();
+      const aInv2 = sa2.evs.filter((e) => e.ev === 'v2:invalidate' && e.d && Number(e.d.notebookId) === Number(nbInv));
+      const aConf2 = aInv2.filter((e) => e.d.type === 'stage.confirmed');
+      ok(cf2.json && cf2.json.__result && cf2.json.__result.success && !aInv2.some((e) => e.d.type === 'stage.unlocked') && aConf2.length === 1,
+        `重新确认进度表（无新解锁）→ 本租户 SSE 恰好收到 1 条 stage.confirmed 失效事件（notebookId=${nbInv}；全部：${aInv2.map((e) => e.d.type).join(',') || '无'}）`);
+      ok(!sb2.evs.some((e) => e.ev === 'v2:invalidate'), `重新确认进度表 → 别的租户 SSE 收不到（B 收到 ${sb2.evs.filter((e) => e.ev === 'v2:invalidate').length} 条）`);
+    }
+
+    // 静态：确认类 handler 全部挂上失效广播，且每个恰好一处（避免同一次确认重复发）
+    //   runStageAction 包着的两个（confirmPptStage / confirmLectureStage）由 task-runtime 在动作体完成后发 operation.completed，不再重复发。
+    {
+      const ipcDir = path.join(ROOT, 'src', 'main', 'ipc');
+      const files = [];
+      const walkIpc = (d) => { for (const ent of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, ent.name); if (ent.isDirectory()) walkIpc(p); else if (ent.name.endsWith('.handlers.js')) files.push(p); } };
+      walkIpc(ipcDir);
+      const VIA_RUNTIME = new Set(['v2:confirmPptStage', 'v2:confirmLectureStage']);
+      const bad = []; const covered = [];
+      for (const f of files) {
+        const src = fs.readFileSync(f, 'utf8');
+        const re = /ipcMain\.handle\('([^']+)'/g; const marks = []; let m;
+        while ((m = re.exec(src))) marks.push({ ch: m[1], at: m.index });
+        marks.forEach((mk, i) => {
+          if (!/^v2:(confirm[A-Z]\w*|\w+Confirm)$/.test(mk.ch)) return;   // 确认类：v2:confirmXxx / v2:xxxConfirm（listConfirmedXxx 等读接口不算）
+          const body = src.slice(mk.at, i + 1 < marks.length ? marks[i + 1].at : src.length);
+          const n = (body.match(/emitConfirmInvalidate\(/g) || []).length;
+          if (VIA_RUNTIME.has(mk.ch)) { if (n !== 0 || !/v2Runtime\.confirm/.test(body)) bad.push(`${mk.ch}(runtime:${n})`); else covered.push(mk.ch + '·runtime'); return; }
+          if (n !== 1) bad.push(`${mk.ch}(${n})`); else covered.push(mk.ch);
+        });
+      }
+      ok(covered.length >= 13 && bad.length === 0, `确认类 handler 都在落库后发一次失效事件（${covered.length} 个${bad.length ? '；不合格：' + bad.join('、') : ''}）`);
+      const trSrc = fs.readFileSync(path.join(ROOT, 'src', 'main', 'v2', 'task-runtime.js'), 'utf8');
+      ok(/const value = await action\(operation\);[\s\S]*?publish\('operation\.completed'/.test(trSrc), 'runStageAction 白名单成立的前提：task-runtime 在动作体完成之后才发 operation.completed');
     }
 
     const forb = await req('GET', `/files?p=${encodeURIComponent(path.join(DATA, 'invites.json'))}`, { cookie: ca });

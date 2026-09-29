@@ -32,7 +32,7 @@ function traceFile() {
   //   「Cannot read properties of undefined (reading 'getPath')」刷成假稳定缺陷。
   //   兜底顺序：electron userData → YUKE_TRACE_DIR → 系统临时目录；行为对 Electron/Web 路径不变。
   let dir = null;
-  try { const { app } = require('electron'); if (app && typeof app.getPath === 'function') dir = app.getPath('userData'); } catch (_) { /* 非 electron 进程 */ }
+  try { const { app } = require('../host/electron'); if (app && typeof app.getPath === 'function') dir = app.getPath('userData'); } catch (_) { /* 非 electron 进程 */ }
   if (!dir) {
     dir = process.env.YUKE_TRACE_DIR || path.join(require('os').tmpdir(), 'yuke-trace');
     try { fs.mkdirSync(dir, { recursive: true }); } catch (_) { /* ignore */ }

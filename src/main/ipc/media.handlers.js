@@ -24,7 +24,7 @@
 const path = require('path');
 const fs = require('fs');
 const sharp = require('sharp');   // 2026-06-07：信息图输出宽度归一化（统一 1200px）
-const { BrowserWindow } = require('electron');
+const { BrowserWindow } = require('../host/electron');
 
 // 2026-06-07：信息图统一输出宽度。不同版式画布宽度不一（grid 1000 / 杂志 1200 / mindmap 1400），
 //   高 DPI 捕获后 PNG 像素宽更是 1350~1750 参差不齐 → 外部查看器里有的撑满有的被裁观感。
@@ -517,6 +517,8 @@ function register(ipcMain, getDeps) {
         status: 'confirmed',
         confirmedAt: new Date().toISOString(),
       });
+      // 2026-09-30：确认全部落库（含脏标 / 解锁重算）后恰好发一次失效事件——别的标签页 / 会话里的「需重看」不用手动刷新（唯一入口见 v2/confirm-invalidate.js）
+      require('../v2/confirm-invalidate').emitConfirmInvalidate(getDeps(), { notebookId, stage: String(payload.stage || ''), artifactId, channel: 'v2:confirmStageInfographic' });
       return { success: true, data: { notebookId, artifactId, confirmed: true } };
     } catch (error) {
       console.error('[v2:confirmStageInfographic] 异常：', error);
@@ -632,7 +634,7 @@ function register(ipcMain, getDeps) {
         const ws = require('../services/workspace-dir.service');
         outputDir = path.join(await ws.getRoot(db), '_参考图');
       } catch (_) {
-        const { app } = require('electron');
+        const { app } = require('../host/electron');
         outputDir = path.join(app.getPath('userData'), 'reference-images');
       }
       fs.mkdirSync(outputDir, { recursive: true });

@@ -45,9 +45,9 @@ async function compositeOnServer({ page, template, imagePath, outDir, BrowserWin
   if (!page || !page.id || !imagePath || !fs.existsSync(imagePath)) return '';
   let win = null;
   try {
-    // Web / Worker：electron-shim 把 require('electron').BrowserWindow 换成 browser-shim 的无头 Chrome；桌面版是真 Electron。
+    // Web / Worker：宿主适配层 host/electron 的 BrowserWindow 由 electron-shim 提供 = browser-shim 的无头 Chrome（桌面版 2026-09-29 已删）。
     //   拿不到窗口（纯 Node 环境）→ 只跳过合成，不能把已经成功的配图判成失败。门禁可注入 BrowserWindow。
-    const Ctor = BrowserWindow || (() => { try { const e = require('electron'); return e && typeof e === 'object' ? e.BrowserWindow : null; } catch (_) { return null; } })();
+    const Ctor = BrowserWindow || (() => { try { const e = require('../host/electron'); return e && typeof e === 'object' ? e.BrowserWindow : null; } catch (_) { return null; } })();
     if (typeof Ctor !== 'function') return '';
     const dataUrl = `data:${mimeOf(imagePath)};base64,${fs.readFileSync(imagePath).toString('base64')}`;
     win = new Ctor({ show: false, width: 1920, height: 1080, useContentSize: true, backgroundColor: '#ffffff', webPreferences: { sandbox: false, offscreen: false } });

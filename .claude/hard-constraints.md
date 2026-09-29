@@ -151,7 +151,7 @@ IPC 拆分已完成（Phase-5A），所有 handler 在 `src/main/ipc/` 文件里
 |------|------|
 | 适用范围 | `package.json` 的 `dependencies` / `devDependencies` |
 | 引入日期 | 2026-04-22 |
-| 最后审查 | 2026-05-02 |
+| 最后审查 | 2026-09-30（登记卸载 electron / electron-builder） |
 | 触发原因 | 新增依赖会扩大攻击面、增大体积、可能与现有依赖冲突 |
 | 负责人 | Baggio |
 | 过期条件 | 永不过期（依赖治理原则） |
@@ -165,9 +165,14 @@ IPC 拆分已完成（Phase-5A），所有 handler 在 `src/main/ipc/` 文件里
 | 日期 | 包 | 体积 | 用途 | 批准依据 |
 |---|---|---|---|---|
 | 2026-08-23 | `playwright-core@1.62` | 14MB（不含浏览器本体） | Web 版离屏渲染替身：页图合成 / 报告 PDF / SVG→PNG / 网页抓取（服务器没有 Electron 窗口）。替身集中在 `src/server/browser-shim.js`，9 个业务文件零改动 | Baggio 原话「加依赖要你点头（H8），我表示同意」 |
+| 2026-09-30 | **卸载** `electron@^28.3.3`、`electron-builder@^24.9.1`（devDependencies） | node_modules −452MB（2,562,674,553 → 2,110,607,152 字节，文件 152,593 → 148,208）；本地 lock 698 → 429 条（连带移除 269 条：`@electron/*`、electron-publish、app-builder-lib / app-builder-bin、dmg-builder、builder-util 等） | 桌面版删除第 3 批：Electron 壳已删；业务代码改经宿主适配层 `src/main/host/electron.js` 取 Electron 形状 API（Web 运行时 = electron-shim.install() 注册的替身；纯 node 门禁 = 空桩）。`electron-to-chromium` 是 browserslist 的间接依赖，保留 | 老师 2026-09-29 拍板「桌面版删除」②：卸载 electron / electron-builder（H8 批准），见 DECISIONS 同日记录 |
 
 例外的代价也要一起记：playwright-core 只是遥控器，**服务器还须 apt 装 chromium + 中文字体**
 （见 `scripts/deploy/install-server.sh`）；引入时桌面版不受影响（Electron 自带内核，不加载 playwright）——桌面版已于 2026-09-29 删除，playwright-core 现同时承担 H16 网页真点门禁。
+
+卸载 electron 的代价也记：①以后任何代码**直接** `require` electron 包都会 MODULE_NOT_FOUND——必须经 `src/main/host/electron.js`（门禁 verify-render-shim【E】静态扫描 src/ + scripts/，preload 例外）；
+②electron-shim 不再在 `Module._load` 里拦包名，gitignore 里的旧一次性脚本（reports/、.vid-analysis/ 等真 Electron 脚本）与 `scripts/legacy/smoke-boot.js`（拦 `_resolveFilename`）已不可用；
+③`package-lock.json` 在 .gitignore 里，服务器 `npm install --ignore-scripts` 按 package.json 重新解析并清掉多余包，不经本地 lock。
 
 ---
 

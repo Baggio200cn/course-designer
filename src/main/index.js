@@ -1,7 +1,8 @@
 ﻿// 2026-09-30 桌面版删除第 2 批：本文件只由 Web 运行时加载（src/server/boot.js → electron-shim 替身），
 //   只做"建账本 → 迁移 → 服务 → 注册 handler"。桌面启动段（GPU 开关 / 单实例锁 / 菜单 / 协议 / 加载页面）已删，
-//   'electron' 只剩 shim 真正实现的三样：app.getPath/getVersion、BrowserWindow（分流）、ipcMain。
-const { app, BrowserWindow, ipcMain } = require('electron');
+//   宿主 API 只剩 shim 真正实现的三样：app.getPath/getVersion、BrowserWindow（分流）、ipcMain。
+//   第 3 批（2026-09-30）：electron 包已卸载，经宿主适配层 host/electron 取（shim.install 注册宿主）。
+const { app, BrowserWindow, ipcMain } = require('./host/electron');
 
 const fs = require('fs');
 const path = require('path');
@@ -530,7 +531,7 @@ function emitBackendEvent(event = {}) {
   //   广播失败绝不影响事件本身（best-effort）。
   // ══════════════════════════════════════════════════════════════════════
   try {
-    const { BrowserWindow } = require('electron');
+    const { BrowserWindow } = require('./host/electron');
     BrowserWindow.getAllWindows().forEach((w) => {
       if (!w.isDestroyed()) {
         w.webContents.send('v2:invalidate', {

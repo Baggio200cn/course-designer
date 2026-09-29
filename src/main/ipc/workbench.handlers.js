@@ -73,7 +73,7 @@ function inferStageFromType(type) {
 
 // ── 教师日志枢纽 · 下载（2026-06-10 P1）──────────────────────────────────────
 //   把任意 artifact 按类型路由到对应导出器，导成真实成品文件（弹保存框选位置）。
-const { dialog } = require('electron');
+const { dialog } = require('../host/electron');
 const fsx = require('fs');
 const { exportCoursePpt } = require('../export/ppt');
 const { exportDesignWord } = require('../export/design-word');

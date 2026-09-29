@@ -2,8 +2,12 @@
 /**
  * electron-shim.js — 让 src/main/index.js 原样跑在 Node 服务里（Phase-11 W0，2026-08-23）
  *
- * 思路：业务（224 个 handler / 服务 / 本体 / 门禁）一行不动；只给 `require('electron')` 和
+ * 思路：业务（handler / 服务 / 本体 / 门禁）一行不动；只给宿主适配层 `src/main/host/electron.js` 和
  *   `require('./database/db-simple')` 换替身：
+ *   （2026-09-30 桌面版删除第 3 批：electron / electron-builder 已卸载。业务代码不再直接 require 那个包名，
+ *    一律经 host/electron 取；install() 把下面的 electronShim 注册成宿主（__setHost）。
+ *    原来在 Module._load 里拦包名的做法删除——包已不在，再有人直接 require 它会当场 MODULE_NOT_FOUND，
+ *    门禁 verify-render-shim【E】静态扫描也会先挂。）
  *   - ipcMain.handle → 收进 map，HTTP 路由按 channel 调用
  *   - app.getPath → 按当前用户（AsyncLocalStorage）返回每用户目录；启动期无用户 → _system
  *   - BrowserWindow → 假窗口：webContents.send 变成每用户 SSE 事件；离屏渲染/打印 PDF 在 W1 接 playwright
@@ -138,9 +142,9 @@ let installed = false;
 function install() {
   if (installed) return api;
   installed = true;
+  require('../main/host/electron').__setHost(electronShim);   // 业务代码经宿主适配层拿到替身（第 3 批）
   const origLoad = Module._load;
   Module._load = function (request, parent, isMain) {
-    if (request === 'electron') return electronShim;
     if (/database[\\/]db-simple(\.js)?$/.test(request) || /[\\/]db-simple(\.js)?$/.test(request)) {
       if (!RealDatabaseManager) {
         if (process.env.YUKE_PG_URL) {
@@ -150,7 +154,7 @@ function install() {
           RealDatabaseManager = origLoad.call(this, pgPath, parent, isMain);
           console.log('[db] 后端：Postgres（' + String(process.env.YUKE_PG_URL).replace(/:\/\/[^@]*@/, '://***@') + '）');
         } else {
-          // 用原始加载器拿到真类（它内部 require('electron') 也会拿到 shim → app.getPath 按用户）
+          // 用原始加载器拿到真类（它内部经 host/electron 取 app，也会拿到 shim → app.getPath 按用户）
           const resolved = Module._resolveFilename(request, parent, isMain);
           RealDatabaseManager = origLoad.call(this, resolved, parent, isMain);
         }

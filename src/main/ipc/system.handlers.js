@@ -18,7 +18,7 @@
  */
 
 const path = require('path');
-const { app, shell, net, BrowserWindow } = require('electron');
+const { app, shell, net, BrowserWindow } = require('../host/electron');
 const mammoth = require('mammoth');
 
 // Phase-8 M0+（2026-05-02）：URL 抓取改走统一 web-extractor service

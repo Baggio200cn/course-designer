@@ -21,7 +21,7 @@
 
 const path = require('path');
 const fs = require('fs');
-const { BrowserWindow, dialog } = require('electron');
+const { BrowserWindow, dialog } = require('../host/electron');
 const { exportNotebookWord, exportDiscussionWord, exportLectureWord } = require('../export/word');
 const {
   exportFrameworkMarkdown,

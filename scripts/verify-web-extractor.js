@@ -352,8 +352,8 @@ function test(name, fn) {
   let isElectronRuntime = false;
   try {
     // eslint-disable-next-line global-require
-    const electron = require('electron');
-    // 在 Electron runtime 里，electron 是个对象；纯 node 里只是字符串路径
+    // 2026-09-30 第 3 批：electron 包已卸载，经宿主适配层取；纯 node（未装宿主）时是空桩 → 跳过集成组
+    const electron = require('../src/main/host/electron');
     isElectronRuntime = typeof electron === 'object' && typeof electron.BrowserWindow === 'function';
   } catch {
     isElectronRuntime = false;

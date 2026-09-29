@@ -11,7 +11,7 @@
  * 设计对齐 schedule.handlers.js（同构：generate / save / confirm / get），
  * 数据持久化同样直接走 db.createArtifact / updateArtifact（runtime 不动策略）。
  */
-const { shell } = require('electron');
+const { shell } = require('../../host/electron');
 const courseCtxSvc = require('../../services/course-context.service');
 const { resolveProviderConfig, createAiClientByConfig } = require('../../api/provider-config');
 
@@ -308,6 +308,8 @@ function register(ipcMain, getDeps) {
       if (typeof syncWorkflowStageAvailability === 'function' && Number.isFinite(notebookId)) {
         try { await syncWorkflowStageAvailability(notebookId, {}); } catch (_) { /* 非致命 */ }
       }
+      // 2026-09-30：确认全部落库（含脏标 / 解锁重算）后恰好发一次失效事件——别的标签页 / 会话里的「需重看」不用手动刷新（唯一入口见 v2/confirm-invalidate.js）
+      require('../../v2/confirm-invalidate').emitConfirmInvalidate(getDeps(), { notebookId, stage: STAGE, artifactId, channel: 'v2:confirmCourseContext' });
       return { success: true, data: { artifact } };
     } catch (error) {
       console.error('[v2:confirmCourseContext]', error);
@@ -640,6 +642,8 @@ function register(ipcMain, getDeps) {
         storagePath: pngPath || svgPath || undefined,
         metadata: { source: skeleton.source, gaps: skeleton.gaps || [], svgPath },
       });
+      // 2026-09-30：确认全部落库（含脏标 / 解锁重算）后恰好发一次失效事件——别的标签页 / 会话里的「需重看」不用手动刷新（唯一入口见 v2/confirm-invalidate.js）
+      require('../../v2/confirm-invalidate').emitConfirmInvalidate(getDeps(), { notebookId, stage: 'material', artifactId: artifact && artifact.id, channel: 'v2:confirmCourseSkeleton' });
       return { success: true, data: { artifactId: artifact && artifact.id, svgPath, pngPath } };
     } catch (e) {
       console.error('[v2:confirmCourseSkeleton]', e);

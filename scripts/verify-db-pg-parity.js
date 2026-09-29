@@ -18,18 +18,14 @@ if (!process.env.YUKE_PG_URL) process.env.YUKE_PG_URL = 'pglite://memory';
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const Module = require('module');
 
-// ── electron 替身：db-simple 顶部 require('electron') 拿 app.getPath / isPackaged ──
+// ── electron 替身：db-simple 顶部经宿主适配层 host/electron 拿 app.getPath / isPackaged ──
+//    （2026-09-30 第 3 批：electron 包已卸载，原 Module._load 拦包名改为向适配层注册宿主）
 const tmpRoot = path.join(os.tmpdir(), 'yuke-db-parity-' + Date.now() + '-' + Math.floor(Math.random() * 1e6));
 fs.mkdirSync(tmpRoot, { recursive: true });
 process.env.ELECTRON_USER_DATA = tmpRoot;
 const electronStub = { app: { getPath: () => tmpRoot, isPackaged: false } };
-const origLoad = Module._load;
-Module._load = function (request, parent, isMain) {
-  if (request === 'electron') return electronStub;
-  return origLoad.call(this, request, parent, isMain);
-};
+require(path.resolve(__dirname, '..', 'src', 'main', 'host', 'electron.js')).__setHost(electronStub);
 
 const DatabaseManagerJson = require(path.resolve(__dirname, '..', 'src', 'main', 'database', 'db-simple.js'));
 const DatabaseManagerPg = require(path.resolve(__dirname, '..', 'src', 'main', 'database', 'db-pg.js'));

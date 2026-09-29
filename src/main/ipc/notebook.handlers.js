@@ -24,7 +24,7 @@ function logBootDiagnostic(message) {
   try {
     const fs = require('fs');
     const path = require('path');
-    const { app } = require('electron');
+    const { app } = require('../host/electron');
     const file = path.join(app.getPath('userData'), 'boot-diagnostic.log');
     fs.appendFileSync(file, `[${new Date().toISOString()}] ${message}\n`, 'utf8');
     console.error('[boot-diagnostic]', message);

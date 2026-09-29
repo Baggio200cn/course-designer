@@ -142,8 +142,9 @@ async function main() {
     ];
     const hits = banned.filter(([, re]) => re.test(idxCode)).map(([n]) => n);
     check(hits.length === 0, `⑥ index.js 可执行代码里没有桌面启动段（whenReady / 单实例锁 / GPU / 加载页面 / 协议 / 菜单 / 生命周期）${hits.length ? '——回流：' + hits.join('、') : ''}`);
-    check(/^const \{ app, BrowserWindow, ipcMain \} = require\('electron'\);$/m.test(idxCode),
-      "⑥ index.js 只从 'electron' 取 app / BrowserWindow / ipcMain（shim 真实现的三样）");
+    // 2026-09-30 第 3 批：electron 包已卸载，index.js 改经宿主适配层 host/electron 取（改写不删）
+    check(/^const \{ app, BrowserWindow, ipcMain \} = require\('\.\/host\/electron'\);$/m.test(idxCode),
+      "⑥ index.js 只从宿主适配层 host/electron 取 app / BrowserWindow / ipcMain（shim 真实现的三样）");
   }
 
   console.log(`═══ 结果：${pass}/${pass + fail} 通过 ═══`);

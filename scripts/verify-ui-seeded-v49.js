@@ -249,7 +249,7 @@ async function main() {
     // 2026-09-30 桌面版删除第 2 批：**不刷新页面**验 SSE 推送——从页面外（同账号 HTTP，等同另一个标签页 / Worker）确认第 2 节课件，
     //   浏览器要经 /api/events 收到本课 v2:invalidate，并在不 reload 的情况下自己把左栏第 2 节课件圆点刷成「已确认」。
     //   这条链靠 index.js 的隐藏广播窗口（shim 只向带 preload 的窗口广播）；删了它，下面两条会挂（变异自测过）。
-    //   注：选"确认课件"而不是"重新确认进度表"——后者在不新解锁环节时本来就不发失效事件（存量行为，见 DECISIONS 2026-09-30 第 2 批）。
+    //   注：这里验"确认课件"（走 artifactTracker）；"重新确认进度表"的实时推送在下面单独验（2026-09-30 存量缺陷已修）。
     await page.evaluate(() => {
       window.__ykInv = [];
       if (window.electronAPI && typeof window.electronAPI.onInvalidate === 'function') window.electronAPI.onInvalidate((e) => window.__ykInv.push(e));
@@ -269,7 +269,19 @@ async function main() {
     ok(dotsLiveBefore[1] === 'none' && liveDone, `不刷新页面，下游面板自己刷新：左栏第 2 节课件圆点 ${dotsLiveBefore[1]} → ${dotsLive[1]}（期望 none → done）`);
 
     // 失效传播：重新确认进度表 → 第 1 节设计圆点变黄 + 问题清单出现
+    // 2026-09-30 存量缺陷修复：重新确认进度表（无新解锁环节）以前不发 v2:invalidate，别的标签页里「需重看」要手动刷新才出现。
+    //   现在确认类 handler 落库后恰好发一次 stage.confirmed。真点：页面外（同账号 HTTP = 另一个标签页）重新确认进度表，
+    //   **不刷新页面**，左栏第 1 节教学设计圆点自己变成「需重看」。修复前这条会超时挂（变异自测：去掉 confirmSchedule 里那一行即挂）。
+    await page.evaluate(() => { window.__ykInv = []; if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); });
+    const dot1 = () => page.locator('[data-testid="wb-lesson-1"] .wb-dot').evaluateAll((els) => els.map((e) => e.getAttribute('data-state')));
+    const dots1Before = await dot1();
     await ipc('v2:confirmSchedule', { notebookId: nbId, artifactId: seedInfo.scheduleArtifactId }, cookie);
+    const gotConf = await page.waitForFunction((id) => (window.__ykInv || []).some((e) => e && Number(e.notebookId) === Number(id) && e.type === 'stage.confirmed'), nbId, { timeout: 10000 }).then(() => true, () => false);
+    const invTypes2 = await page.evaluate(() => Array.from(new Set((window.__ykInv || []).map((e) => e && e.type))).join(','));
+    ok(gotConf && !/stage\.unlocked/.test(invTypes2), `页面外重新确认进度表（无新解锁）→ 浏览器经 SSE 收到本课 stage.confirmed 失效事件（${invTypes2 || '无'}）`);
+    const liveDirty = await page.waitForFunction(() => document.querySelectorAll('[data-testid="wb-lesson-1"] .wb-dot')[0]?.getAttribute('data-state') === 'dirty', null, { timeout: 15000 }).then(() => true, () => false);
+    const dots1Live = await dot1();
+    ok(dots1Before[0] !== 'dirty' && liveDirty, `不刷新页面，「需重看」自动出现：左栏第 1 节教学设计圆点 ${dots1Before[0]} → ${dots1Live[0]}（期望 → dirty）`);
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForSelector('[data-testid="wb-root"]', { timeout: 30000 });
     await page.waitForSelector('.yk-splash', { state: 'detached', timeout: 15000 }).catch(() => {});
