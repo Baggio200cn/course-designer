@@ -50,7 +50,9 @@ async function generateHomeworkFromLecture({ aiClient, lessonMeta = {}, pptPages
     return { success: false, error: 'pptPages 和 lectureScript 都为空，无素材出作业' };
   }
 
-  const taskCount = Math.max(2, Math.min(6, options.taskCount || 4));
+  // 老师拍板 ⑦（2026-09-29）：不再 `|| 4` 兜底（H14）——题数由 v2:homeworkGenerate 从进度表「作业次数」读好传进来
+  if (!(Number(options.taskCount) > 0)) return { success: false, code: 'HOMEWORK_COUNT_MISSING', error: '缺作业题数（应从进度表「作业次数」读）' };
+  const taskCount = Math.max(2, Math.min(6, Number(options.taskCount)));
   const lessonHours = (Number(lessonMeta.theoryHours) || 0) + (Number(lessonMeta.practiceHours) || 0);
   // 作业总耗时建议 = 课堂学时 × 30-60 分钟（每学时课后 30-60 分钟练习是合理量）
   const targetMinutesMin = Math.round(lessonHours * 30);

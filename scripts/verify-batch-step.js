@@ -31,7 +31,8 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   stub('v2:lessonConfirm', () => (skipReview ? { success: false, code: 'REVIEW_SKIPPED', gate: { skipReason: '审稿超时' } } : { success: true }));
   stub('v2:quizGenerate', () => ({ success: true, data: { quizSet: { metadata: { chapter: '第一章' }, questions: [1, 2] } } }));
   stub('v2:quizSave', () => ({ success: true, data: { quizId: 701 } }));
-  stub('v2:homeworkGenerate', (p) => ({ success: true, data: { homeworkSet: { metadata: { chapter: '第二章' }, tasks: new Array(p.options.taskCount).fill(0) } } }));
+  let hwMissing = false;
+  stub('v2:homeworkGenerate', (p) => (hwMissing ? { success: false, code: 'HOMEWORK_COUNT_MISSING', noRetry: true, error: '第 2 节进度表缺作业次数，请补' } : { success: true, data: { homeworkSet: { metadata: { chapter: '第二章' }, tasks: [0, 0, 0] } } }));
   stub('v2:homeworkSave', () => ({ success: true, data: { homeworkId: 801 } }));
 
   const design = { id: 42, type: 'design_doc', stage: 'design', status: 'confirmed', confirmed: true, metadata: { lessonNumber: 2, topic: '双时空色彩', theoryHours: 1, practiceHours: 1 } };
@@ -69,7 +70,7 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   ok(cps.length === 1 && cps[0].savedLessonId === 501 && calls[2].payload.lessonId === 501, '② 草稿落库即记断点 savedLessonId，保存用同一份（不重复建）');
   calls.length = 0; skipReview = true;
   const l2 = await call('v2:lectureLessonBatchStep', { notebookId: 9, lessonMeta: { lessonNumber: 2 } });
-  ok(l2.success && l2.data.ok === false && /未经 AI 审核（审稿超时）/.test(l2.data.error) && calls.some((c) => c.ch === 'v2:lessonSave'), '② 未经审核 → 已保存为草稿但不代确认，ok:false 说明');
+  ok(l2.success && l2.data.ok === false && l2.data.noRetry === true && /未经 AI 审核（审稿超时）/.test(l2.data.error) && calls.some((c) => c.ch === 'v2:lessonSave'), '② 未经审核 → 已保存为草稿但不代确认，ok:false 说明；noRetry（等老师看，不把整节重生成 3 次）');
   skipReview = false;
   const l3 = await call('v2:lectureLessonBatchStep', { notebookId: 9, lessonMeta: { lessonNumber: 2 } }, { checkpoint: { savedLessonId: 777 }, setCheckpoint: async () => {}, setProgress: async () => {} });
   ok(l3.data.lessonId === 777 && calls.find((c) => c.ch === 'v2:lessonGenerateDraft' && c.payload.lessonId === 777), '② 上一任 Worker 已落库 → 本次只更新那份（断点续跑不重复）');
@@ -81,7 +82,11 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   ok(q.success && q.data.ok === true && q.data.id === 701 && qs.metadata.lessonNumber === 2 && qs.metadata.topic === '色彩' && qs.metadata.chapter === '第一章', '③ 测验整节：生成 → 保存，metadata 带节次 / 主题 / 章');
   const h = await call('v2:homeworkLessonBatchStep', { notebookId: 9, lessonNumber: 2, topic: '色彩' });
   const hg = calls.find((c) => c.ch === 'v2:homeworkGenerate').payload;
-  ok(h.success && h.data.ok === true && h.data.id === 801 && hg.options.taskCount === 4, '③ 作业整节：生成（taskCount 4）→ 保存');
+  ok(h.success && h.data.ok === true && h.data.id === 801 && hg.options.taskCount === undefined, '③ 作业整节：生成（2026-09-29 拍板⑦：不再写死 taskCount 4，题数由 v2:homeworkGenerate 从进度表读）→ 保存');
+  hwMissing = true;
+  const h2 = await call('v2:homeworkLessonBatchStep', { notebookId: 9, lessonNumber: 2, topic: '色彩' });
+  hwMissing = false;
+  ok(h2.success && h2.data.ok === false && h2.data.noRetry === true && h2.data.error === '第 2 节进度表缺作业次数，请补', '③ ⑦ 进度表缺作业次数 → 该节作业显式失败、noRetry（批量不退避重试）');
 
   // ④ 接线
   const four = ['v2:pptLessonBatchStep', 'v2:lectureLessonBatchStep', 'v2:quizLessonBatchStep', 'v2:homeworkLessonBatchStep'];

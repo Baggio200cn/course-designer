@@ -139,7 +139,12 @@ async function applyTransition({ tenant, flowId, event, facts = {}, args = {}, e
     const t = machine.transition(cur, event, facts, { ...(args || {}), now: new Date().toISOString() });
     if (!t.ok) throw new FlowError(t.code, t.error, { guard: t.guard, rule: t.rule, flow: cur });
     const patch = { ...t.patch };
-    if (extraPatch) for (const k of ['plan', 'sampleLesson']) if (extraPatch[k] !== undefined) patch[k] = extraPatch[k];
+    // B2：段 / 老师动作算好的副作用结果与转移同一事务落库（snapshotSample / computeOutcome / 偏好记录 / 缺项清单）
+    if (extraPatch) {
+      for (const k of ['plan', 'sampleLesson', 'sampleSnapshot', 'outcome', 'segments']) if (extraPatch[k] !== undefined) patch[k] = extraPatch[k];
+      if (extraPatch.requiredAction !== undefined) patch.requiredAction = extraPatch.requiredAction;
+      else if (Array.isArray(extraPatch.requiredActionItems) && patch.requiredAction && typeof patch.requiredAction === 'object') patch.requiredAction = { ...patch.requiredAction, items: extraPatch.requiredActionItems };
+    }
     const newRev = cur.rev + 1;
     let cancelled = [];
     if (t.effects.some((e) => e.kind === 'cancelSegments')) cancelled = await cancelSegments(cur);
@@ -147,7 +152,7 @@ async function applyTransition({ tenant, flowId, event, facts = {}, args = {}, e
     if (t.newActivity) {
       const { job: j } = await enqueueSegment(cur, t.newActivity, newRev);
       job = j;
-      patch.activity = { ...t.newActivity, jobId: j.id };
+      patch.activity = { ...t.newActivity, ...(extraPatch && extraPatch.activityArgs ? { args: extraPatch.activityArgs } : {}), jobId: j.id };
     }
     const params = [cur.id, cur.tenant, cur.rev];
     const sets = setClause(patch, params);
@@ -155,6 +160,15 @@ async function applyTransition({ tenant, flowId, event, facts = {}, args = {}, e
     if (!u.rows.length) throw new FlowError('REV_CONFLICT', '会话已被别处更新，请刷新后再操作');
     return { flow: row(u.rows[0]), transition: t, job, cancelled };
   });
+}
+
+/** 只改 required_action（守卫不过但要把缺什么告诉老师，如 credit_short）：rev 乐观锁 +1，状态 / 段不动 */
+async function setRequiredAction({ tenant, flowId, expectedRev, requiredAction }) {
+  need(); await client.ensureSchema();
+  const u = await client.query(`UPDATE course_flows SET required_action = $4::jsonb, rev = rev + 1, updated_at = now() WHERE id = $1 AND tenant = $2 AND rev = $3 RETURNING *`,
+    [Number(flowId), String(tenant), Number(expectedRev), J(requiredAction)]);
+  if (!u.rows.length) throw new FlowError('REV_CONFLICT', '会话已被别处更新，请刷新后再操作');
+  return row(u.rows[0]);
 }
 
 /**
@@ -235,6 +249,6 @@ async function logEvent({ tenant, flowId, notebookId = null, type, payload = nul
 }
 
 module.exports = {
-  STEP_CHANNEL, MAX_HEALS, FlowError, enabled, get, getLive, latest, liveJobs, create, applyTransition, heal, patrol, hostedBlock, logEvent,
+  STEP_CHANNEL, MAX_HEALS, FlowError, enabled, get, getLive, latest, liveJobs, create, applyTransition, setRequiredAction, heal, patrol, hostedBlock, logEvent,
   segmentKey, segmentPayload, _row: row,
 };

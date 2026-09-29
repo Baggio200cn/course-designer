@@ -22,7 +22,7 @@ function lessonNumberOf(a) {
 async function confirmedDesignFor(db, notebookId, lessonNumber) {
   const type = STAGE_PRIMARY_TYPE.design;
   return (await db.listArtifacts({ notebookId })).filter((a) => a.type === type && a.stage === 'design' && isConfirmed(a) && lessonNumberOf(a) === Number(lessonNumber))
-    .sort((a, b) => Number(b.id) - Number(a.id))[0] || null;
+    .sort((a, b) => (require('./autopath.handlers').newerArtifact(a, b) ? -1 : 1))[0] || null;   // 2026-09-29：按创建时间取最新（id 带随机抖动）
 }
 function lessonMetaFromDesign(a) {
   const m = a.metadata || {}; const lm = (a.content && a.content.lessonMeta) || {};
@@ -125,7 +125,8 @@ function register(ipcMain, getDeps) {
       await say(4, `第 ${ln} 节：确认…`);
       const cf = await invokeHandler('v2:lessonConfirm', { notebookId, lessonId: savedId });
       if (!cf || !cf.success) {
-        if (cf && cf.code === 'REVIEW_SKIPPED') return bad(`已保存为草稿但未确认：未经 AI 审核（${(cf.gate && cf.gate.skipReason) || ''}），请到单节页看一遍后再确认`);
+        // 2026-09-29 课程会话 B2：未经审核是"等老师看"的确定性结果，不是抖动——noRetry（原来批量会把整节讲稿重生成 3 次）
+        if (cf && cf.code === 'REVIEW_SKIPPED') return { success: true, data: { ok: false, noRetry: true, code: 'REVIEW_SKIPPED', lessonId: savedId, error: `已保存为草稿但未确认：未经 AI 审核（${(cf.gate && cf.gate.skipReason) || ''}），请到单节页看一遍后再确认` } };
         return bad((cf && cf.error) || '确认失败');
       }
       return good({ lessonId: savedId });
@@ -142,6 +143,8 @@ function register(ipcMain, getDeps) {
         const notebookId = Number(payload.notebookId); const ln = Number(payload.lessonNumber);
         if (!Number.isFinite(notebookId) || notebookId <= 0 || !(ln > 0)) return { success: false, error: 'notebookId / lessonNumber 无效' };
         const g = await invokeHandler(genChannel, { notebookId, lessonNumber: ln, options: { ...(options || {}), ...((payload.options && typeof payload.options === 'object') ? payload.options : {}) } });
+        // 确定性失败（如 ⑦ 进度表缺作业次数）：noRetry，批量不退避重试 3 次，原话给老师
+        if (g && g.success === false && g.noRetry) return { success: true, data: { ok: false, noRetry: true, code: g.code, error: String(g.error || `${label}生成失败`) } };
         if (!g || !g.success) return bad((g && g.error) || `${label}生成失败`);
         const set = g.data && g.data[setKey];
         if (!set) return bad(`无${label}`);
@@ -154,7 +157,7 @@ function register(ipcMain, getDeps) {
     };
   };
   ipcMain.handle('v2:quizLessonBatchStep', setStepImpl({ genChannel: 'v2:quizGenerate', saveChannel: 'v2:quizSave', setKey: 'quizSet', label: '题集', options: {} }));
-  ipcMain.handle('v2:homeworkLessonBatchStep', setStepImpl({ genChannel: 'v2:homeworkGenerate', saveChannel: 'v2:homeworkSave', setKey: 'homeworkSet', label: '作业集', options: { taskCount: 4 } }));
+  ipcMain.handle('v2:homeworkLessonBatchStep', setStepImpl({ genChannel: 'v2:homeworkGenerate', saveChannel: 'v2:homeworkSave', setKey: 'homeworkSet', label: '作业集', options: {} }));   // ⑦ 题数不写死：v2:homeworkGenerate 从进度表该节「作业次数」读，缺则显式失败
 }
 
 module.exports = { register, confirmedDesignFor, lessonMetaFromDesign, ensurePagePrompts };

@@ -30,7 +30,7 @@
 | `v2/autopath.handlers.js` | 5 | autopath.handlers.js — 目标直达 · AI 自动铺路（v4.8 第②批 · 2026-09-06 老师拍板 A 方案） |
 | `v2/batch-run.handlers.js` | 3 | batch-run.handlers.js — 批量运行单（2026-09-27 服务端托管化第一块，老师拍板方案 a） |
 | `v2/batch-step.handlers.js` | 4 | batch-step.handlers.js — 按节批量的「一节一张单」（2026-09-08 老师拍板） |
-| `v2/course-flow.handlers.js` | 6 | course-flow.handlers.js — 课程会话（一门课 = 一个托管会话）· 2026-09-29 课程会话重构 B1：会话账本 + 状态机（无 UI、无 AI） |
+| `v2/course-flow.handlers.js` | 6 | course-flow.handlers.js — 课程会话（一门课 = 一个托管会话）· 2026-09-29 课程会话重构 B1：会话账本 + 状态机；B2：编排段 + 副作用落地 |
 | `v2/design.handlers.js` | 10 | v2 教学设计 handlers（Phase-9 阶段 C-2） |
 | `v2/homework.handlers.js` | 7 | v2 课后作业 stage handlers — v4.3.3 |
 | `v2/image-batch-run.handlers.js` | 3 | image-batch-run.handlers.js — 配图批量运行单（2026-09-27 服务端托管化第二块） |

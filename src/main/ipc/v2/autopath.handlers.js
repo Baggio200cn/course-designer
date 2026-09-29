@@ -58,12 +58,18 @@ async function scheduleRows(db, notebookId) {
   const rows = sch && sch.content && Array.isArray(sch.content.schedule) ? sch.content.schedule : [];
   return rows.filter((r) => Number(r.session) > 0);
 }
+// 2026-09-29 课程会话 B2：产物 id = Date.now() + 0~9999 随机数，10 秒内先后建的两份按 id 比会随机颠倒（重做后可能取到旧版）——
+//   先比创建时间，同一毫秒再比 id
+function newerArtifact(a, b) {
+  const ta = new Date(a && a.createdAt || 0).getTime() || 0; const tb = new Date(b && b.createdAt || 0).getTime() || 0;
+  return ta !== tb ? ta > tb : Number(a.id) > Number(b.id);
+}
 async function confirmedByLesson(db, notebookId, stage) {
   const type = STAGE_PRIMARY_TYPE[stage];
   const map = new Map();
   (await db.listArtifacts({ notebookId })).filter((a) => a.type === type && a.stage === stage && isConfirmed(a)).forEach((a) => {
     const ln = lessonNumberOf(a);
-    if (ln > 0 && (!map.has(ln) || Number(a.id) > Number(map.get(ln).id))) map.set(ln, a);
+    if (ln > 0 && (!map.has(ln) || newerArtifact(a, map.get(ln)))) map.set(ln, a);
   });
   return map;
 }
@@ -466,4 +472,4 @@ function register(ipcMain, getDeps) {
   });
 }
 
-module.exports = { register, scheduleRows, confirmedByLesson, buildPlan, hasUnreviewedAutoPath, lessonFormFromRow, ensurePagePrompts, ALLOWED_TARGETS, LESSON_CONCURRENCY, runLessons, _JOBS: JOBS };
+module.exports = { register, scheduleRows, confirmedByLesson, newerArtifact, buildPlan, hasUnreviewedAutoPath, lessonFormFromRow, ensurePagePrompts, ALLOWED_TARGETS, LESSON_CONCURRENCY, runLessons, _JOBS: JOBS };

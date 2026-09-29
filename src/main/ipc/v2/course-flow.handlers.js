@@ -1,12 +1,14 @@
 /**
- * course-flow.handlers.js — 课程会话（一门课 = 一个托管会话）· 2026-09-29 课程会话重构 B1：会话账本 + 状态机（无 UI、无 AI）
+ * course-flow.handlers.js — 课程会话（一门课 = 一个托管会话）· 2026-09-29 课程会话重构 B1：会话账本 + 状态机；B2：编排段 + 副作用落地
  *
  * 通道（经 _registry 注册，守 H2）：
  *   v2:courseFlowGet          只读 + 读时自愈（在跑却无活单 → 补登记恰好一张段单）
  *   v2:courseFlowOpen         新建或 bootstrap 接入现有课程：按产物落到等待态，绝不自动开跑
  *   v2:courseFlowIntakeCheck  开课检查（零 AI）：学校预设 / 学时三项（与目标直达 buildPlan 同一份缺项文案）/ 素材 / 参考三类 / 特殊要求
  *   v2:courseFlowAct          老师动作 {flowId, rev, action, args}：rev 对不上 REV_CONFLICT；非法 BAD_TRANSITION；守卫不过 GUARD_FAILED
- *   v2:courseFlowStep         Worker 专用：跑一段（B1 全是空段），段结束一个事务里推进 rev + 写状态 + 登记下一段
+ *   v2:courseFlowStep         Worker 专用：跑一段（B2 业务体见 v2/course-flow-segments），段结束一个事务里推进 rev + 写状态（含快照 / outcome）+ 登记下一段
+ * B2 副作用（状态机 effects）全部执行：markReviewed（v2:autoPathMarkReviewed，只翻 reviewed）/ snapshotSample / computeOutcome（batch-review 红黄绿）/
+ *   proposePrefs · recordPreference（D 批前只把老师原话记进 flow.segments.prefsLog）/ unlockReport（报告闸按 hasUnreviewedAutoPath 自然解锁，这里只回报）。
  *   v2:courseFlowTimeline     按 flow_id 读运行事件
  * 纪律：会话代码零 force 确认 / 零"知情跳过审核"（H10，门禁静态断言）；只经现有确认 handler 写 confirmed（B2 起）；
  *   会话通道不进 credit.CHANNEL_STAGE（子调用走已计量 handler，同一幂等键只扣一次）。
@@ -19,6 +21,8 @@ const runEvents = require('../../jobs/run-events');
 const { hoursBlockers } = require('../../v2/intake-blockers');
 const { checkPptReferenceGate } = require('../../services/ppt-reference-gate.service');
 const ap = require('./autopath.handlers');
+const outcomeLib = require('../../v2/course-flow-outcome');
+const { invokeHandler } = require('../_invoke');
 
 const { FlowError } = flowStore;
 
@@ -96,19 +100,19 @@ async function bootstrap(db, notebookId, plan, args) {
   return { status: 'blueprint_pending', requiredAction: { kind: 'confirm_blueprint', items: [] }, sampleLesson: picked, reason: '进度表与每节设计已确认 → 蓝图待确认' };
 }
 
-// ── 事实守卫（读库，零 AI）。B1：验收两项是保守近似（确认 + 未脏 + 已复核），B2 接 batch-review.reviewStage 红黄绿 ──
+// ── 事实守卫（读库，零 AI）。B2：样章不通过 / 验收红黄绿都按 batch-review.reviewStage（经 v2:reviewStageBatch）算 outcome ──
 async function estimateFor(tenant, flow, lessons, stages) {
   const m = global.__yukeMeter;
   if (m && typeof m.estimateFlow === 'function') return m.estimateFlow(tenant, flow.notebookId, lessons, stages);
   return { ok: true, metered: false, need: 0 };
 }
-const artOk = (a) => Boolean(a) && !a.dirty && !(a.metadata && a.metadata.autoPath && a.metadata.autoPath.pendingConfirm);
+const itemKeys = (args) => (Array.isArray(args && args.items) ? args.items : []).map((x) => (typeof x === 'string' ? x : outcomeLib.keyOf(Number(x && x.lessonNumber), String((x && x.stage) || ''))));
 async function computeFacts(db, tenant, flow, action, args) {
   const f = {};
   const nbId = flow.notebookId;
   const plan = flow.plan || defaultPlan();
   const stages = Array.isArray(plan.stages) ? plan.stages : machine.DEFAULT_STAGES.slice();
-  if (action === 'submitIntake') f.intakeOk = (await intakeCheck(db, nbId, { plan, args })).ok;
+  if (action === 'submitIntake') { const ic = await intakeCheck(db, nbId, { plan, args }); f.intakeOk = ic.ok; f._intake = ic; }
   if (action === 'confirmBlueprint') {
     const rows = await ap.scheduleRows(db, nbId);
     const d = await ap.confirmedByLesson(db, nbId, 'design');
@@ -118,24 +122,19 @@ async function computeFacts(db, tenant, flow, action, args) {
     const ln = Number(flow.sampleLesson);
     const maps = {}; for (const st of stages) maps[st] = await ap.confirmedByLesson(db, nbId, st);
     f.sampleComplete = ln > 0 && stages.every((st) => maps[st].has(ln));
-    f.failuresHandled = f.sampleComplete && stages.every((st) => artOk(maps[st].get(ln)));
+    const oc = f.sampleComplete ? await segments.computeOutcome(db, flow) : null;
+    f.failuresHandled = Boolean(oc) && stages.every((st) => { const c = oc.cells[outcomeLib.keyOf(ln, st)]; return c && c.color !== 'red'; });
+    f._sampleRed = oc ? stages.map((st) => oc.cells[outcomeLib.keyOf(ln, st)]).filter((c) => c && c.color === 'red').map((c) => ({ lessonNumber: c.lessonNumber, stage: c.stage, reason: c.reasons.join('；') })) : [];
     const rows = await ap.scheduleRows(db, nbId);
     const est = await estimateFor(tenant, flow, rows.map((r) => Number(r.session)).filter((n) => n !== ln), machine.batchStagesOf(flow));
     f.creditEnough = Boolean(est && est.ok);
     f._estimate = est;
   }
-  if (action === 'acceptItems') {
-    const items = (Array.isArray(args.items) ? args.items : []).map((x) => ({ ln: Number(x && x.lessonNumber), st: String((x && x.stage) || '') })).filter((x) => x.ln > 0 && stages.includes(x.st));
-    const maps = {}; for (const st of stages) maps[st] = await ap.confirmedByLesson(db, nbId, st);
-    f.selectedNoRed = items.length > 0 && items.every((x) => artOk(maps[x.st].get(x.ln)));
-  }
-  if (action === 'finish') {
-    const rows = await ap.scheduleRows(db, nbId);
-    const maps = {}; for (const st of stages) maps[st] = await ap.confirmedByLesson(db, nbId, st);
-    f.allReviewedNoRed = rows.length > 0 && rows.every((r) => stages.every((st) => {
-      const a = maps[st].get(Number(r.session));
-      return artOk(a) && !(a.metadata && a.metadata.autoPath && a.metadata.autoPath.reviewed !== true);
-    }));
+  if (action === 'acceptItems' || action === 'finish') {
+    const oc = await segments.computeOutcome(db, flow);
+    if (action === 'acceptItems') f.selectedNoRed = outcomeLib.selectionHasNoRed(oc, itemKeys(args));
+    else f.allReviewedNoRed = outcomeLib.finishable(oc);
+    f._outcome = oc;
   }
   return f;
 }
@@ -147,8 +146,27 @@ function extraPatchFor(flow, action, args) {
     out.plan = plan;
   }
   if (action === 'confirmBlueprint' && Number(args.sampleLesson) > 0) out.sampleLesson = Number(args.sampleLesson);
+  if (action === 'reviseBlueprint') out.activityArgs = { text: String(args.text || '').slice(0, 1000), lessonNumbers: (Array.isArray(args.lessonNumbers) ? args.lessonNumbers : (args.lessonNumber ? [args.lessonNumber] : [])).map(Number).filter((n) => n > 0) };
+  if (action === 'steer') out.activityArgs = { item: String(args.item || ''), text: String(args.text || '').slice(0, 1000) };
+  // proposePrefs / recordPreference（D 批前只记录）：老师原话记进 flow.segments.prefsLog，不写任何偏好、不影响生成
+  const said = String(args.reason || args.text || '').trim();
+  if ((action === 'approveSample' || action === 'steer') && said) {
+    const segs = { ...(flow.segments || {}) };
+    segs.prefsLog = [...(Array.isArray(segs.prefsLog) ? segs.prefsLog : []), { at: new Date().toISOString(), action, item: action === 'steer' ? String(args.item || '') : null, text: said.slice(0, 1000), status: 'recorded' }].slice(-100);
+    out.segments = segs;
+  }
   return out;
 }
+/** steer 参数校验（B2 只支持：该节该件无文字重做；教学设计带文字重做）。不合法 → 错误文案；合法 → null */
+function steerProblem(flow, args) {
+  const it = outcomeLib.parseKey(args && args.item);
+  const stages = (flow.plan && Array.isArray(flow.plan.stages)) ? flow.plan.stages : machine.DEFAULT_STAGES;
+  if (!it || !stages.includes(it.stage)) return '没指明要重做哪一件（item 形如 L3:ppt）';
+  if (String((args && args.text) || '').trim() && it.stage !== 'design') return '课程会话这一版只支持「重做该节该件（不带文字）」和「教学设计带文字重做」；其它件要按意见改，请到高级模式手改';
+  if (flow.status === 'sample_review' && it.lessonNumber !== Number(flow.sampleLesson)) return `样章阶段只能重做样章第 ${flow.sampleLesson} 节的件`;
+  return null;
+}
+const REWORK_LIMIT_TEXT = '重做次数已达上限，请到高级模式手改';
 /** 手动批量 / 目标直达还在跑 → 会话不登记段单（与 batch-run / autopath 里的托管守卫互为两面） */
 async function manualRunLive(ja, notebookId) {
   const b = await ja.latest({ notebookId, channel: 'v2:batchRun', live: true });
@@ -157,7 +175,8 @@ async function manualRunLive(ja, notebookId) {
   if (a) return { id: a.id, channel: 'v2:autoPathRun' };
   return null;
 }
-const EXECUTED_EFFECTS = new Set(['cancelSegments', 'enqueueSegment']);
+const EXECUTED_EFFECTS = new Set(['cancelSegments', 'enqueueSegment', 'markReviewed', 'snapshotSample', 'computeOutcome', 'proposePrefs', 'recordPreference', 'unlockReport']);
+const segLog = (flow, entry) => { const segs = { ...(flow.segments || {}) }; segs.log = [...(Array.isArray(segs.log) ? segs.log : []), { at: new Date().toISOString(), ...entry }].slice(-60); return segs; };
 
 function register(ipcMain, getDeps) {
   ipcMain.handle('v2:courseFlowGet', async (event, payload = {}) => {
@@ -218,7 +237,7 @@ function register(ipcMain, getDeps) {
       const { ja, tenant } = need();
       const flowId = Number(payload.flowId);
       const action = String(payload.action || '');
-      const args = obj(payload.args);
+      const args = { ...obj(payload.args) };
       if (!machine.TEACHER_EVENTS.includes(action)) return errOut(new FlowError('BAD_TRANSITION', `不支持的动作：${action || '（空）'}`));
       if (!Number.isInteger(Number(payload.rev)) || payload.rev === null || payload.rev === '') return { success: false, code: 'BAD_REQUEST', error: '缺 rev（乐观锁）' };
       const rev = Number(payload.rev);
@@ -226,18 +245,67 @@ function register(ipcMain, getDeps) {
       if (!flow) return { success: false, code: 'NOT_FOUND', error: '会话不存在（或不属于本账号）' };
       if (flow.rev !== rev) return errOut(new FlowError('REV_CONFLICT', '会话已被别处更新，请刷新后再操作', { flow }));
       const { db } = getDeps();
+      // 样章节默认 = 进度表最小节次（从数据推出，老师可改）
+      if (action === 'confirmBlueprint' && !(Number(args.sampleLesson) > 0) && !(Number(flow.sampleLesson) > 0)) {
+        const rows = await ap.scheduleRows(db, flow.notebookId);
+        if (rows.length) args.sampleLesson = Math.min(...rows.map((r) => Number(r.session)));
+      }
+      if (action === 'steer' && ['sample_review', 'acceptance'].includes(flow.status)) {
+        const bad = steerProblem(flow, args);
+        if (bad) return { success: false, code: 'BAD_REQUEST', noRetry: true, error: bad, data: { flow } };
+      }
       const facts = await computeFacts(db, tenant, flow, action, args);
       const preview = machine.transition(flow, action, facts, args);
-      if (!preview.ok) return errOut(new FlowError(preview.code, preview.error, { guard: preview.guard, flow }));
+      if (!preview.ok) {
+        const out = errOut(new FlowError(preview.code, preview.error, { guard: preview.guard, flow }));
+        if (preview.guard === 'intakeOk' && facts._intake) { out.error = facts._intake.missing.join('；') || out.error; out.data = { ...(out.data || {}), missing: facts._intake.missing, items: facts._intake.items }; }
+        if (preview.guard === 'underReworkLimit' && args.item) out.error = REWORK_LIMIT_TEXT;
+        if (preview.guard === 'failuresHandled') out.data = { ...(out.data || {}), red: facts._sampleRed || [] };
+        if ((preview.guard === 'selectedNoRed' || preview.guard === 'allReviewedNoRed') && facts._outcome) out.data = { ...(out.data || {}), red: facts._outcome.red, unreviewed: facts._outcome.unreviewed };
+        if (preview.guard === 'creditEnough' && facts._estimate) {
+          // 额度不够：把缺多少写进 required_action（credit_short），状态不动
+          const est = facts._estimate;
+          const ra = { kind: 'credit_short', items: [`跑完整课还需 ${est.need} Credit，学校当前剩余 ${Math.max(0, Number(est.remaining) || 0)} Credit——请联系学校管理员购买加油包后再点「样章通过」`], need: est.need, remaining: est.remaining };
+          try { out.data = { ...(out.data || {}), flow: await flowStore.setRequiredAction({ tenant, flowId, expectedRev: rev, requiredAction: ra }), estimate: est }; } catch (e) { out.data = { ...(out.data || {}), estimate: est }; }
+          out.code = 'CREDIT_SHORT';
+          out.error = ra.items[0];
+        }
+        return out;
+      }
       if (preview.newActivity) {
         const m = await manualRunLive(ja, flow.notebookId);
         if (m) return { success: false, code: 'MANUAL_RUN_LIVE', noRetry: true, error: `这门课有一个手动${m.channel === 'v2:batchRun' ? '批量' : '目标直达'}任务（#${m.id}）还在跑，会话先不开段；等它结束或先停掉`, data: { flow, run: m } };
       }
-      const { _estimate, ...factsOnly } = facts;
-      const out = await flowStore.applyTransition({ tenant, flowId, event: action, facts: factsOnly, args, expectedRev: rev, extraPatch: extraPatchFor(flow, action, args) });
+      const { _estimate, _intake, _outcome, _sampleRed, ...factsOnly } = facts;   // eslint-disable-line no-unused-vars
+      const extraPatch = extraPatchFor(flow, action, args);
+      const executed = [];
+      // 逐件通过：先只翻 reviewed（v2:autoPathMarkReviewed，不翻 confirmed、不标下游脏），再重算 outcome，与转移同一事务落库
+      if (action === 'acceptItems') {
+        for (const k of itemKeys(args)) {
+          const it = outcomeLib.parseKey(k);
+          if (it) await invokeHandler('v2:autoPathMarkReviewed', { notebookId: flow.notebookId, stage: it.stage, lessonNumber: it.lessonNumber });
+        }
+        executed.push('markReviewed');
+      }
+      if (preview.effects.some((e) => e.kind === 'computeOutcome')) { extraPatch.outcome = await segments.computeOutcome(db, flow); executed.push('computeOutcome'); }
+      if (action === 'finish' && _outcome) extraPatch.outcome = _outcome;
+      if (preview.effects.some((e) => e.kind === 'proposePrefs' || e.kind === 'recordPreference')) executed.push(action === 'steer' ? 'recordPreference' : 'proposePrefs');
+      const out = await flowStore.applyTransition({ tenant, flowId, event: action, facts: factsOnly, args, expectedRev: rev, extraPatch });
+      // 蓝图确认：进度表与全部设计只翻 reviewed（老师看过蓝图 = 复核过；不翻 confirmed、不走 confirmX，下游不标脏）
+      if (action === 'confirmBlueprint') {
+        for (const st of ['schedule', 'design']) await invokeHandler('v2:autoPathMarkReviewed', { notebookId: flow.notebookId, stage: st });
+        executed.push('markReviewed');
+      }
+      let report = null;
+      if (action === 'finish') {
+        // unlockReport：报告闸（report.handlers → hasUnreviewedAutoPath）自然解锁；这里只如实回报还剩哪些环节有未复核的自动产物
+        const pending = await ap.hasUnreviewedAutoPath(db, flow.notebookId);
+        report = { unlocked: pending.length === 0, pendingStages: pending };
+        executed.push('unlockReport');
+      }
       const deferred = out.transition.effects.filter((e) => !EXECUTED_EFFECTS.has(e.kind)).map((e) => e.kind);
-      await flowStore.logEvent({ tenant, flowId, notebookId: flow.notebookId, type: 'flow.act', payload: { action, rule: out.transition.rule, from: out.transition.from, to: out.transition.to, jobId: out.job ? out.job.id : null, cancelled: out.cancelled, deferred } });
-      return { success: true, data: { flow: out.flow, transition: { rule: out.transition.rule, from: out.transition.from, to: out.transition.to }, job: out.job ? { id: out.job.id, status: out.job.status } : null, cancelled: out.cancelled, deferredEffects: deferred, allowed: machine.allowedEvents(out.flow), ...(_estimate ? { estimate: _estimate } : {}) } };
+      await flowStore.logEvent({ tenant, flowId, notebookId: flow.notebookId, type: 'flow.act', payload: { action, rule: out.transition.rule, from: out.transition.from, to: out.transition.to, jobId: out.job ? out.job.id : null, cancelled: out.cancelled, executed, deferred } });
+      return { success: true, data: { flow: out.flow, transition: { rule: out.transition.rule, from: out.transition.from, to: out.transition.to }, job: out.job ? { id: out.job.id, status: out.job.status } : null, cancelled: out.cancelled, executedEffects: executed, deferredEffects: deferred, allowed: machine.allowedEvents(out.flow), ...(_estimate ? { estimate: _estimate } : {}), ...(report ? { report } : {}) } };
     } catch (e) { return errOut(e); }
   });
 
@@ -254,8 +322,9 @@ function register(ipcMain, getDeps) {
     const log = (type, p) => flowStore.logEvent({ tenant, flowId, notebookId: flow.notebookId, type, payload: { segment: act ? act.kind : null, stage: act ? act.stage || null : null, ...(p || {}) }, runId: jb.id, jobId: jb.id });
     if (!act || Number(act.jobId) !== Number(jb.id)) { await log('segment.stale', { status: flow.status }); return { success: true, data: { stale: true, status: flow.status } }; }
     await log('segment.start', { attempt: jb.attempt, resumedFrom: (jb.checkpoint && Array.isArray(jb.checkpoint.done)) ? jb.checkpoint.done.length : 0 });
+    const { db } = getDeps();
     const sctx = {
-      flow, activity: act, kind: act.kind, stage: act.stage || null, checkpoint: jb.checkpoint || {},
+      db, job: jb, flow, activity: act, kind: act.kind, stage: act.stage || null, checkpoint: jb.checkpoint || {},
       setCheckpoint: (p) => (typeof jb.setCheckpoint === 'function' ? jb.setCheckpoint(p) : Promise.resolve(null)),
       isCancelled: () => Boolean(typeof jb.isCancelled === 'function' && jb.isCancelled()),
       setProgress: (p) => (typeof jb.setProgress === 'function' ? jb.setProgress(p) : Promise.resolve()),
@@ -265,10 +334,28 @@ function register(ipcMain, getDeps) {
     try { res = await segments.runSegment(act.kind, sctx); } catch (e) { await log('segment.error', { attempt: jb.attempt, error: String(e && e.message || e).slice(0, 300) }); throw e; }   // 抛 → Worker 退避重试，断点带回
     if (sctx.isCancelled()) { await log('segment.cancelled'); return { success: true, data: { cancelled: true } }; }
     const ev = res && res.ok ? 'segmentDone' : 'segmentFailed';
+    // 段结束的副作用（snapshotSample / computeOutcome）先算好，与转移同一事务落库
+    const rp = (res && res.patch) || {};
+    const extraPatch = {};
+    const entry = { kind: act.kind, stage: act.stage || null, jobId: jb.id, ok: ev === 'segmentDone', summary: String((res && (res.summary || res.error)) || '').slice(0, 300) };
+    let segs = segLog(flow, entry);
+    if (res && res.segmentsLog && res.segmentsLog.stage) segs = { ...segs, batch: { ...(segs.batch || {}), [res.segmentsLog.stage]: { ...res.segmentsLog, at: new Date().toISOString() } } };
+    extraPatch.segments = segs;
+    if (ev === 'segmentDone') {
+      if (Array.isArray(rp.requiredActionItems)) extraPatch.requiredActionItems = rp.requiredActionItems;
+      if (Number(rp.sampleLesson) > 0 && !(Number(flow.sampleLesson) > 0)) extraPatch.sampleLesson = Number(rp.sampleLesson);
+      if (rp.sampleSnapshot) extraPatch.sampleSnapshot = rp.sampleSnapshot;
+      const pv = machine.transition(flow, ev, {}, {});
+      if (pv.ok) {
+        const withSegs = { ...flow, segments: segs };
+        if (pv.effects.some((e) => e.kind === 'snapshotSample')) extraPatch.sampleSnapshot = await segments.snapshotSample(db, withSegs);
+        if (pv.effects.some((e) => e.kind === 'computeOutcome')) extraPatch.outcome = await segments.computeOutcome(db, withSegs);
+      }
+    } else if (rp.requiredAction) extraPatch.requiredAction = rp.requiredAction;   // 如参考闸门拦下 → fix_refs（列缺项）
     try {
-      const out = await flowStore.applyTransition({ tenant, flowId, event: ev, ownerJobId: jb.id, args: { error: res && res.error } });
-      await log(ev === 'segmentDone' ? 'segment.done' : 'segment.fail', { to: out.flow.status, nextJobId: out.job ? out.job.id : null, summary: (res && res.summary) || '', error: (res && res.error) || '' });
-      return { success: ev === 'segmentDone', data: { status: out.flow.status, rev: out.flow.rev, nextJobId: out.job ? out.job.id : null }, ...(ev === 'segmentFailed' ? { error: (res && res.error) || '段失败' } : {}) };
+      const out = await flowStore.applyTransition({ tenant, flowId, event: ev, ownerJobId: jb.id, args: { error: res && res.error }, extraPatch });
+      await log(ev === 'segmentDone' ? 'segment.done' : 'segment.fail', { to: out.flow.status, nextJobId: out.job ? out.job.id : null, summary: (res && res.summary) || '', error: (res && res.error) || '', requiredAction: out.flow.requiredAction ? out.flow.requiredAction.kind : null });
+      return { success: ev === 'segmentDone', data: { status: out.flow.status, rev: out.flow.rev, nextJobId: out.job ? out.job.id : null }, ...(ev === 'segmentFailed' ? { error: (res && res.error) || '段失败', noRetry: true } : {}) };
     } catch (e) {
       if (e && e.code === 'STALE_SEGMENT') { await log('segment.stale', { at: 'finish' }); return { success: true, data: { stale: true } }; }
       throw e;

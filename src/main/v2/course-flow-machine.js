@@ -102,9 +102,9 @@ const TRANSITIONS = Object.freeze([
   { id: 'T13', from: ['acceptance'], event: 'steer', guards: ['noSegment', 'underReworkLimit'], to: 'acceptance', activity: seg('rework'), required: null, countRework: true,
     effects: [{ kind: 'recordPreference' }], desc: '验收一句话改：重做本节下游' },
   { id: 'T14', from: ['acceptance'], event: 'segmentDone', segment: ['rework'], to: 'acceptance', activity: null, required: { kind: 'accept', items: [] },
-    effects: [], desc: '验收重做结束 → 回到验收' },
+    effects: [{ kind: 'computeOutcome' }], desc: '验收重做结束 → 重算 outcome，回到验收' },
   { id: 'T15', from: ['acceptance'], event: 'acceptItems', guards: ['noSegment', 'selectedNoRed'], to: 'acceptance',
-    effects: [{ kind: 'markReviewed', scope: 'selected' }], desc: '逐件通过：只翻 reviewed（不翻 confirmed）' },
+    effects: [{ kind: 'markReviewed', scope: 'selected' }, { kind: 'computeOutcome' }], desc: '逐件通过：只翻 reviewed（不翻 confirmed），重算 outcome' },
   { id: 'T16', from: ['acceptance'], event: 'finish', guards: ['noSegment', 'allReviewedNoRed'], to: 'done', activity: null, required: null, finished: true,
     effects: [{ kind: 'unlockReport' }], desc: '结束验收（H11：无红且全已复核）→ 报告闸解锁' },
   { id: 'T17', from: ['paused', 'failed'], event: 'resume', guards: ['hasResumeTo'], to: (flow) => flow.resumeTo, activity: 'restore', required: null, clearResume: true,
@@ -112,7 +112,7 @@ const TRANSITIONS = Object.freeze([
   { id: 'T18', from: ABANDONABLE, event: 'abandon', to: 'abandoned', activity: null, required: null, finished: true,
     effects: [{ kind: 'cancelSegments' }], desc: '放弃：产物保留，高级模式可用' },
   { id: 'T19', from: ['done'], event: 'reopen', to: 'acceptance', activity: null, required: { kind: 'accept', items: [] }, finished: false,
-    effects: [], desc: '重开验收' },
+    effects: [{ kind: 'computeOutcome' }], desc: '重开验收（重算 outcome）' },
   { id: 'T20', from: RUNNING_FROM, event: 'segmentFailed', segment: SEGMENT_KINDS.slice(), to: 'failed', resumeTo: 'from', activity: null,
     required: 'failure', effects: [], desc: '段失败 → 中断（resume 重跑该段）' },
 ]);
@@ -164,7 +164,7 @@ function build(t, flow, event, args) {
   if (t.activity === null) patch.activity = null;
   else if (t.activity === 'restore') {
     const saved = flow.cursor && flow.cursor.resumeActivity;
-    newActivity = saved && saved.kind ? { kind: saved.kind, ...(saved.stage ? { stage: saved.stage } : {}), since: now, jobId: null } : null;
+    newActivity = saved && saved.kind ? { kind: saved.kind, ...(saved.stage ? { stage: saved.stage } : {}), ...(saved.args ? { args: saved.args } : {}), since: now, jobId: null } : null;
     patch.activity = newActivity;
   } else if (t.activity && t.activity.kind) {
     const stage = t.activity.stageFn ? t.activity.stageFn(flow) : null;
@@ -177,7 +177,7 @@ function build(t, flow, event, args) {
   if (t.resumeTo === 'from') {
     patch.resumeTo = flow.status;
     const a = flow.activity;
-    cursor = { ...(cursor || {}), resumeActivity: a && a.kind ? { kind: a.kind, ...(a.stage ? { stage: a.stage } : {}) } : null };
+    cursor = { ...(cursor || {}), resumeActivity: a && a.kind ? { kind: a.kind, ...(a.stage ? { stage: a.stage } : {}), ...(a.args ? { args: a.args } : {}) } : null };   // B2：重做 / 改蓝图的参数随段一起记，resume 原样重跑
   }
   if (t.clearResume) {
     patch.resumeTo = null;

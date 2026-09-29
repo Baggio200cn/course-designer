@@ -44,4 +44,16 @@ function hoursBlockers({ notebook, rows = [], designDone = null, needSchedule = 
   return out;
 }
 
-module.exports = { basicInfoBlockers, lessonHoursMissingText, lessonHoursBlockers, hoursBlockers, WHERE };
+/**
+ * 老师拍板 ⑦（2026-09-29 · B2）：作业题数不再写死 4（H14）——从进度表该节「作业次数」读；缺失（空 / 0）→ 显式失败让老师补。
+ *   批量一节一张单、批量运行单、课程会话、单节生成全走 v2:homeworkGenerate 里的同一处判定（homework.handlers.resolveHomeworkTaskCount）。
+ */
+function homeworkCountMissingText(lessonNumber) {
+  return `第 ${lessonNumber} 节进度表缺作业次数，请补`;
+}
+function homeworkCountOfRow(row) {
+  const n = Number(row && row.homework);
+  return n > 0 ? n : 0;
+}
+
+module.exports = { basicInfoBlockers, lessonHoursMissingText, lessonHoursBlockers, hoursBlockers, homeworkCountMissingText, homeworkCountOfRow, WHERE };
