@@ -9,7 +9,7 @@
 |---|---|---|
 | src/server/*（server / context / shim） | `npm run verify:web` | 真实 spawn 服务：登录 / 隔离 / 401 / SSE / bridge |
 | src/server/browser-shim.js / 任何出图相关 | `npm run verify:render` | 真开 chromium：SVG→PNG / 页图 / PDF / 并发闸 / 字体 |
-| src/renderer/**（任何 UI） | `npm run verify:ui` | H16：真实 mouseDown/mouseUp/char，不是给 input.value 赋值 |
+| src/renderer/**（任何 UI） | `npm run build:web → npm run verify:ui-shell + npm run verify:ui-seeded` | H16：Playwright 网页真点 + elementFromPoint 命中测试，不是给 input.value 赋值（2026-09-29 拍板⑨，Electron verify:ui 已删） |
 | src/main/v2/contracts.js（H1 只读） | `npm run verify:contracts` | 阶段链 / 解锁 / 主产物类型 |
 | src/main/v2/quality.js / ontology.js | `npm run verify:gate` | 质检与不变量是全链路的，跑全门禁 |
 | src/main/export/* | `npm run verify:export-content` | 导出内容非空壳 / 文件名与内容一致 |
@@ -58,7 +58,7 @@
 35. `node scripts/verify-ui-seeded-v49.js`
 36. `npm run verify:admin-console`
 
-## package.json 里全部 verify 命令（27 个）
+## package.json 里全部 verify 命令（26 个）
 
 | 命令 | 内容 |
 |---|---|
@@ -68,7 +68,6 @@
 | `npm run verify:export-content` | `node scripts/verify-export-content-v8.js` |
 | `npm run verify:e2e:mock` | `node scripts/e2e/run-e2e-v8.js --dry-run --out-dir=./scripts/e2e/.test-out --lessons=1` |
 | `npm run verify:delivery` | `node scripts/verify-delivery-gate.js` |
-| `npm run verify:ui` | `electron scripts/e2e/verify-ui-inputs.js` |
 | `npm run verify:docs` | `node scripts/verify-doc-consistency.js && node scripts/gen-knowledge-maps.js --check` |
 | `npm run verify:hours` | `node scripts/verify-schedule-hours-conservation.js` |
 | `npm run verify:boot` | `node scripts/verify-boot-hardening.js` |
@@ -162,11 +161,9 @@
 - `scripts/verify-workflow-integration-v8.js`
 - `scripts/verify-workspace-canvas-v1.js`
 
-## scripts/e2e/（55 个）
+## scripts/e2e/（52 个）
 
 - `scripts/e2e/capture-manual-v48.js`
-- `scripts/e2e/capture-v461-ui.js`
-- `scripts/e2e/drive-real-ui.js`
 - `scripts/e2e/e2e-4lessons-parallel-real.js`
 - `scripts/e2e/e2e-claude-test.js`
 - `scripts/e2e/e2e-continue-stage3to8-real.js`
@@ -214,7 +211,6 @@
 - `scripts/e2e/verify-l3-judge.js`
 - `scripts/e2e/verify-mooc-ref-regression.js`
 - `scripts/e2e/verify-r2-ppt-real.js`
-- `scripts/e2e/verify-ui-inputs.js`
 - `scripts/e2e/web-intro-video-v450.js`
 - `scripts/e2e/web-proposal-v433.js`
 - `scripts/e2e/web-proposal-v450.js`

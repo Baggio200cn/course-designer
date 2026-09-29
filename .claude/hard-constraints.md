@@ -87,6 +87,7 @@ IPC 拆分已完成（Phase-5A），所有 handler 在 `src/main/ipc/` 文件里
 | 触发原因 | 这些脚本是回归防护网，删除/重命名会让 CI 跑不通且无人发现 |
 | 负责人 | Baggio |
 | 过期条件 | 当对应功能彻底移除时（需 Baggio 显式批准） |
+| **已知例外** | 2026-09-29 桌面版删除（Baggio 显式批准，DECISIONS 同日「桌面版删除——老师拍板」①）：删 `scripts/e2e/verify-ui-inputs.js`（Electron 真点，被 `verify:ui-shell` / `verify:ui-seeded` 网页真点取代，见 H16）；`verify-boot-hardening.js` 不删、改写为 Web 启动硬化（第 2 批）。未来再删仍需重新批准 |
 
 **⛔ 只能增加脚本，不能删除或重命名已有脚本。**
 
@@ -166,7 +167,7 @@ IPC 拆分已完成（Phase-5A），所有 handler 在 `src/main/ipc/` 文件里
 | 2026-08-23 | `playwright-core@1.62` | 14MB（不含浏览器本体） | Web 版离屏渲染替身：页图合成 / 报告 PDF / SVG→PNG / 网页抓取（服务器没有 Electron 窗口）。替身集中在 `src/server/browser-shim.js`，9 个业务文件零改动 | Baggio 原话「加依赖要你点头（H8），我表示同意」 |
 
 例外的代价也要一起记：playwright-core 只是遥控器，**服务器还须 apt 装 chromium + 中文字体**
-（见 `scripts/deploy/install-server.sh`）；桌面版不受影响（Electron 自带内核，不加载 playwright）。
+（见 `scripts/deploy/install-server.sh`）；引入时桌面版不受影响（Electron 自带内核，不加载 playwright）——桌面版已于 2026-09-29 删除，playwright-core 现同时承担 H16 网页真点门禁。
 
 ---
 
@@ -335,16 +336,18 @@ IPC 拆分已完成（Phase-5A），所有 handler 在 `src/main/ipc/` 文件里
 
 ---
 
-## H16：UI 改动必须用真实鼠标键盘验证（2026-08-06 新增）
+## H16：UI 改动必须用真实鼠标键盘验证（2026-08-06 新增；2026-09-29 改为网页真点）
 
 | 项 | 内容 |
 |---|---|
-| **约束** | 任何触及渲染层（`src/renderer/`）的改动，交付前必须跑 `npm run verify:ui`。**给 `input.value` 赋值不算验证**，必须走 `webContents.sendInputEvent` 的真实 mouseDown/mouseUp/char，并对每个输入框做 `document.elementFromPoint` 命中测试。 |
+| **约束** | 任何触及渲染层（`src/renderer/`）的改动，交付前必须 `npm run build:web` 后跑 `npm run verify:ui-shell` 与 `npm run verify:ui-seeded`（Playwright 网页真点 + `elementFromPoint` 命中测试：`locator.click()` 真发鼠标事件，且点击点的命中元素必须是目标本身，被遮挡即失败）。**给 `input.value` 赋值不算验证**；门禁里不许用 `force: true` / `dispatchEvent` / `evaluate(el => el.click())` 绕开命中检查。 |
 | **适用范围** | `src/renderer/**` 下的 jsx / css |
 | **引入日期** | 2026-08-06 |
+| **最后审查** | 2026-09-29（老师拍板⑨：界面验证以网页版 Playwright 真点门禁为准，Electron `verify:ui` 不再作门禁；随桌面版删除第 1 批，`scripts/e2e/verify-ui-inputs.js` 经 H4 批准删除） |
 | **触发原因** | 建课弹窗被 z-index 10000 的残留全屏层盖住，老师连续 3 轮"打不了字"。348 条断言全过，因为它们全部直接调 IPC 校数据，绕开点击路径。我用 JS 赋值做的"实测"也全绿，同样绕开了点击。 |
-| **判据** | `npm run verify:ui` 全过；且该脚本自身要能在故障重现时失败（已自证：z-index 改回 1000 → 11 项只过 5 项）。 |
-| **过期条件** | 有更完整的 UI 自动化（如 Playwright + Electron）覆盖全部阶段页面后，本条并入其中。 |
+| **判据** | `verify:ui-shell` 与 `verify:ui-seeded` 全过且**不是 skipped**（缺 `dist/web` 或缺浏览器会 skipped 并 exit 0，这不算过）。原 Electron 版曾自证故障重现会失败（z-index 改回 1000 → 11 项只过 5 项）；网页版同等变异自测尚未补。 |
+| **过期条件** | Playwright 网页真点门禁覆盖全部阶段页面（含建课 / 学校预设弹窗等原 Electron 版覆盖的输入路径）后，本条并入其中。 |
+| **修订记录** | 2026-08-06 引入（Electron `webContents.sendInputEvent` 真实 mouseDown/mouseUp/char + `elementFromPoint`）→ 2026-09-29 改为网页版 Playwright 真点（老师拍板⑨，桌面版删除） |
 
 **新增模态框的硬性要求**：必须 `createPortal` 到 `document.body`，mask 用 `.v2-modal-mask`（z-index 100000）。
 不允许内联渲染在业务组件树里——应用内已有 3 个 z-index ≥ 9999 的全屏层会把它压住。

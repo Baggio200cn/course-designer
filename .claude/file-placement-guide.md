@@ -1,7 +1,8 @@
 # 文件归属决策指南
 
 > **每次新建文件 / 写总结前，先查这份指南。**
-> **核心铁律：项目根目录 `/` 只放入口与构建必需文件**——CLAUDE.md / CONTEXT.md / DECISIONS.md / README.md / package.json / package-lock.json / vite.config.cjs / vite.config.web.cjs / run-latest.ps1（老师桌面快捷方式指向的启动脚本，Baggio 拍板留根）+ LICENSE / .gitignore 等点文件。**其他任何 .md / 实验脚本 / 报告 / 截图 / 笔记不允许直接放根目录**——pre-commit 钩子按同一份允许清单阻断（2026-09-04 起含二进制）。
+> **核心铁律：项目根目录 `/` 只放入口与构建必需文件**——CLAUDE.md / CONTEXT.md / DECISIONS.md / README.md / package.json / package-lock.json / vite.config.web.cjs + LICENSE / .gitignore 等点文件。**其他任何 .md / 实验脚本 / 报告 / 截图 / 笔记不允许直接放根目录**——pre-commit 钩子按同一份允许清单阻断（2026-09-04 起含二进制）。
+> 2026-09-29 桌面版删除（老师拍板）：原桌面启动器与桌面渲染构建配置已从根目录删除并移出允许清单，产品只剩 Web 版。
 
 ---
 
@@ -9,7 +10,7 @@
 
 | 位置 | 放什么 | 不放什么 |
 |------|------|--------|
-| **项目根 `/`** | 入口：CLAUDE.md / CONTEXT.md / DECISIONS.md / README.md；构建必需：package.json / package-lock.json / vite.config(.web).cjs；启动器：run-latest.ps1；点文件 | ❌ 任何业务 .md（除上述）<br>❌ 临时脚本、实验输出、调研报告、**截图/二进制**、TODO、NOTES（钩子 `ROOT_ALLOW` 清单同步维护） |
+| **项目根 `/`** | 入口：CLAUDE.md / CONTEXT.md / DECISIONS.md / README.md；构建必需：package.json / package-lock.json / vite.config.web.cjs；点文件 | ❌ 任何业务 .md（除上述）<br>❌ 临时脚本、实验输出、调研报告、**截图/二进制**、TODO、NOTES（钩子 `ROOT_ALLOW` 清单同步维护） |
 | **`.claude/`**（治理知识库）| 静态规则：硬约束、文件地图、验证矩阵、关键文件速查、规范说明 | ❌ 运行时日志<br>❌ AI 生成的中间产物<br>❌ 老师面向的文档 |
 | **`.claude/notes/`** | 临时笔记：出现 1 次的现象/问题，文件名 `YYYY-MM-DD-xxx.md` | ❌ 已升级为正式约束的内容<br>❌ 长期参考资料 |
 | **`.claude/candidates/`** | 候选规则：重复出现 2-3 次、即将升级为正式 H 的草稿 | ❌ 一次性问题（应在 notes/） |
@@ -21,7 +22,7 @@
 | **`scripts/deploy/`** | 服务器部署资产：install-server.sh、fontconfig 字体别名、deploy.sh（W3） | ❌ 业务代码、密钥/证书 |
 | **`prompts/`** | AI Prompt 模板（.md 格式）| ❌ 通用文档 |
 | **`src/`** | 生产代码 | ❌ 文档（除代码注释）|
-| **`dist/`** | 构建产物 + 老师面向交付物（安装包、电子杂志、使用指南）| 📌 注意：构建+交付混合区 |
+| **`dist/`** | 构建产物（`dist/web/`）+ 老师面向交付物（`dist/anzhuang/` Web 使用手册、电子杂志、使用指南）| 📌 注意：构建+交付混合区 |
 | **`docs/`**（如需要）| 正式用户文档：商业资料、长期手册 | ❌ 开发期临时文档（在 .claude/）|
 | **`CONTEXT.md`**（项目根，唯一例外）| 当前阶段进行中状态快照 | ❌ 历史阶段（在 .claude/phases/）|
 
@@ -78,7 +79,7 @@
 | 今天遇到 firecrawl 404 错误 | 加 console.log 然后忘了 | `.claude/notes/2026-05-02-firecrawl-404.md` |
 | 发现知乎反爬模式（已遇到 2 次） | 直接改代码 | `.claude/candidates/anti-bot-zhihu.md` |
 | 调研 ML 模型选型 | 邮件发给项目方 | `reports/ml-model-selection-2026-05-02.md` + 邮件附件 |
-| 写"老师如何用 URL 抓取"使用指南 | 塞进 CLAUDE.md | `dist/老师桌面安装指南.md` 加节 或独立 `dist/url-fetch-guide.md` |
+| 写"老师如何用 URL 抓取"使用指南 | 塞进 CLAUDE.md | `dist/anzhuang/` 使用手册加节 或独立 `dist/url-fetch-guide.md` |
 | 记一个"今天测试发现的奇怪现象" | 群里发完就完事 | `.claude/notes/2026-05-02-test-finding.md` |
 | 写"商业化推进 6 周路线图" | 私聊发同事 | `.claude/phases/roadmap.md` + 链接给同事 |
 | 完成一项功能要写发布说明 | RELEASE-NOTES.md 进根目录 | `.claude/phases/phase-X.md` 含发布章节 |

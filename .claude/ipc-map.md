@@ -6,7 +6,7 @@
 ## 规则（不变）
 
 - `src/main/index.js` 只做启动 + 注册（H2）；新 handler 按业务领域进对应文件，通过 `_registry.js` 注册。
-- Web 版 `src/server/electron-shim.js` 会收集这里全部 handler，浏览器经 `POST /api/ipc/<channel>` 调用——**桌面与 Web 同一份 handler**。
+- Web 版 `src/server/electron-shim.js` 会收集这里全部 handler，浏览器经 `POST /api/ipc/<channel>` 调用——**Web 服务直接复用这里的 handler**（桌面版已于 2026-09-29 删除，src/main 业务代码经 shim 在 Node 服务里运行）。
 - 新加 handler 五步：选对文件 → 文件末尾 `ipcMain.handle` → `_registry.js` 注册 → `src/preload/index.js` 暴露 → 真实点测。
 
 ## v1 handlers（9 文件 · 81 channel）

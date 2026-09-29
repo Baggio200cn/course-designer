@@ -194,8 +194,10 @@ Electron 主进程全部 CommonJS，引入 TS 需要 ts-node 或 tsc，增加构
 
 ## 五、环境与部署要点
 
-- **开发启动**：`npm run dev`（scripts/dev.js 同时启动 Vite + Electron）
-- **打包**：`npm run build`（先 Vite build → 再 electron-builder）
+> ⚠ 2026-09-29 桌面版删除（老师拍板）：`npm run dev` / `npm run build`（electron-builder 打包）与 scripts/dev.js 已删，本节以下各条为桌面时代历史。当前开发 / 构建 / 部署见 README「给开发者」与 `.claude/release-principles.md`（`npm run build:web` → `npm run serve:web`；上线走 `scripts/deploy/deploy.sh`）。
+
+- ~~**开发启动**：`npm run dev`（scripts/dev.js 同时启动 Vite + Electron）~~（已删）
+- ~~**打包**：`npm run build`（先 Vite build → 再 electron-builder）~~（已删）
 - **打包输出**：`dist/刘老师课程助手v2版-setup.exe`
 - **SQLite 数据库**：用户数据存在 Electron `userData` 目录，不在项目目录
 - **API Key 存储**：存在 Electron store（不是 .env），通过 `settings:saveApiKey` 接口写入

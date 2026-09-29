@@ -2,14 +2,14 @@
 
 > 2026-08-24 经 Baggio 拍板生效（原话「升级原则草案六条,同意」）。
 > 执行体：`scripts/deploy/deploy.sh`（一键部署）+ `POST /yuke/api/admin/deploy`（Claude 可触发）。
-> 与桌面版发版纪律（release-checklist skill、H15）并行不悖；本文件管 **Web 生产站** 的升级。
+> 本文件管 **Web 生产站** 的升级（桌面版已于 2026-09-29 删除，Web 是唯一形态）；逐项打勾的发版顺序见 `.claude/skills/release-checklist/SKILL.md`，模型/端点变更另受 H15 约束。
 
 ## 一、六条原则
 
 | # | 原则 | 执行落点 |
 |---|---|---|
 | 1 | **升级分三级**：补丁（修 bug，随时发）/ 功能（新能力，攒批发）/ 重大（动 prompt、模型、端点、架构 → 必须走 H15 全卷重考） | 提交信息写清级别；重大级发版前跑 eval 考卷三数不劣化 |
-| 2 | **门禁绿是底线**：verify 不过，部署自动终止，**旧版继续服务**，绝不带病上线 | deploy.sh 第 5 步：verify-web-server + verify-render-shim 任一红 → 不重启 |
+| 2 | **门禁绿是底线**：verify 不过，部署自动终止，**旧版继续服务**，绝不带病上线 | deploy.sh 第 5 步：verify-web-server / verify-render-shim / verify-db-async / verify-db-pg-parity 任一红 → 不重启 |
 | 3 | **避开教学时段**：自动/例行部署放夜间窗口；白天只允许老师知情的紧急热修（重启约 10 秒，会打断正在生成中的请求） | 例行更新随夜跑窗口；紧急热修由 Claude 经管理端点触发并告知老师 |
 | 4 | **数据永远向前兼容**：迁移脚本幂等；每次部署前自动打包备份数据目录（保留最近 3 份） | deploy.sh 第 1 步自动 tar；migrations runner 已有幂等纪律 |
 | 5 | **凡升级必可回滚**：记录上一版提交号；回滚 = 一条命令 | deploy-state.json 记 prev/new；`bash deploy.sh --rollback` |
@@ -35,7 +35,7 @@
 Claude 修完代码 → verify:gate 全绿 → git push
   → POST /yuke/api/admin/deploy（Claude 自己触发，或老师在服务器跑 deploy.sh）
     → 备份数据 → git pull → npm install --ignore-scripts → 服务器端构建前端
-    → 快速门禁（web 21 断言 + render 39 断言）
+    → 快速门禁（verify-web-server / verify-render-shim / verify-db-async / verify-db-pg-parity，进程内 pglite）
     → 绿：重启 + healthz 复查 + 记录版本对 → 红：旧版继续跑，日志留痕
   → Claude 经 GET /api/admin/deploy/log 确认结果，经外网 curl 复验
 ```
@@ -48,4 +48,4 @@ GitHub 下二进制，国内必挂且失败会让 npm 回滚删光 node_modules�
 
 - 自动轮询部署（cron 每 5 分钟对比远程 main → 夜间窗口自动 deploy.sh）——等本轮实测稳定后再开，
   实测期间保持"Claude 触发式"部署，人盯着更稳。
-- 桌面版 autoUpdater 不做——生产已转 Web，桌面版降级为离线备用。
+- 桌面版 autoUpdater 不做——桌面版已于 2026-09-29 按老师拍板删除，Web 是唯一形态。

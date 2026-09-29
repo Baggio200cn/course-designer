@@ -2074,10 +2074,18 @@ const fakeDb = {
           ok(/^# 项目上下文（2026-(09-(0[4-9]|[12]\d|3[01])|1[0-2]-\d\d)/.test(read('CONTEXT.md')), 'F99：CONTEXT.md 快照日期 ≥ 2026-09-04（不再是 08-22 的旧快照；快照会继续往前走）');
           ok(/Web 版/.test(read('CONTEXT.md')) && /course-agent-web-dev/.test(read('CONTEXT.md')), 'F99：CONTEXT.md 反映生产已是 Web 版且 skill 已蒸馏');
 
-          // ③ run-latest.ps1 在指南与钩子里同时登记（两处任缺一处就会再被当成杂物）
-          ok(/run-latest\.ps1/.test(read('.claude/file-placement-guide.md')), 'F99：file-placement-guide 登记了 run-latest.ps1 为根目录允许项');
+          // ③ 2026-09-29 桌面版删除第 1 批（老师拍板）：原断言「run-latest.ps1 在指南与钩子里同时登记」
+          //    转为防回归——桌面启动器已删，文件不许回到根目录，指南与钩子允许清单也不许再登记它
+          //    （vite.config.cjs 桌面渲染构建同理；Web 构建 vite.config.web.cjs 仍须放行）。
+          ok(!fs99.existsSync(path.join(ROOT, 'run-latest.ps1')) && !fs99.existsSync(path.join(ROOT, 'vite.config.cjs')),
+          'F99：桌面启动器 run-latest.ps1 与桌面构建 vite.config.cjs 已从根目录删除（桌面版删除，防回归）');
+          ok(!/run-latest\.ps1/.test(read('.claude/file-placement-guide.md')), 'F99：file-placement-guide 不再登记 run-latest.ps1 为根目录允许项');
           const hookSrc = read('scripts/git-hooks/pre-commit');
-          ok(/run-latest\\\.ps1/.test(hookSrc), 'F99：钩子 ROOT_ALLOW 同样登记了 run-latest.ps1');
+          const allowM99 = hookSrc.match(/^ROOT_ALLOW='([^']+)'/m);
+          const allowRe99 = allowM99 ? new RegExp(allowM99[1]) : null;
+          ok(!!allowRe99 && !allowRe99.test('run-latest.ps1') && !allowRe99.test('vite.config.cjs')
+            && allowRe99.test('vite.config.web.cjs') && allowRe99.test('package.json') && allowRe99.test('DECISIONS.md'),
+          'F99：钩子 ROOT_ALLOW 实测拒收 run-latest.ps1 / vite.config.cjs，仍放行 vite.config.web.cjs / package.json / DECISIONS.md');
 
           // ④ 钩子：根目录检查从「只查 .md」升级为「允许清单」，且源文件 == 已安装
           ok(/ROOT_ALLOW=/.test(hookSrc) && /grep -E '\^\[\^\/\]\+\$'/.test(hookSrc),

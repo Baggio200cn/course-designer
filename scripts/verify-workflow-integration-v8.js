@@ -482,7 +482,7 @@ await test('package.json 含 verify:release（gate + build 串联）', () => {
   const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'package.json'), 'utf8'));
   const cmd = pkg.scripts && pkg.scripts['verify:release'];
   assert(cmd, 'package.json 缺 verify:release');
-  // 必须串联 contracts + integration + build (vite + electron-builder)
+  // 必须串联 contracts + integration + build（2026-09-29 桌面版删除后 build = vite build --config vite.config.web.cjs，不再有 electron-builder）
   assert(cmd.includes('verify-contracts-v8'), 'verify:release 缺 verify-contracts-v8');
   assert(cmd.includes('verify-workflow-integration-v8'), 'verify:release 缺 verify-workflow-integration-v8');
   assert(cmd.includes('vite build') || cmd.includes('electron-builder'),

@@ -1,71 +1,67 @@
 ---
 name: release-checklist
-description: 驭课发版前检查清单。当用户说"打包"、"出安装包"、"发版"、"release"或要求给老师出新版本时使用。按固化纪律逐项核对：门禁全绿→H15 重考判定→文档口径→版本号→打包→真机 smoke→交付物清单。任何一项不过，停下来报告，不许带病打包。
+description: 驭课 Web 版发版前检查清单。当用户说"发版"、"上线"、"部署新版本"、"release"或要求把新版本推到生产站时使用。按固化纪律逐项核对：门禁全绿→H15 重考判定→夜跑证据→文档口径→推送与部署（deploy.sh）→线上复查→回滚预案。任何一项不过，停下来报告，不许带病上线。
 ---
 
-# release-checklist — 发版前检查清单（2026-08-03 建立，兑现 7-21 挂账）
+# release-checklist — Web 版发版前检查清单
 
-> 依据：DECISIONS.md 已落盘纪律（H7/H9/H15/MSIX 双世界/白屏防御）。本 skill 只固化流程，不新增规则。
-> **铁律：清单任何一项不过 → 停下来报告用户，不许带病打包。**
+> 2026-08-03 建立（原为桌面安装包清单）；**2026-09-29 桌面版删除（老师拍板）后改写为 Web 版**——不再打安装包、不再真机装机 smoke。
+> 升级原则与部署流水线的唯一出处：`.claude/release-principles.md`（六条原则 + 流水线）；执行体：`scripts/deploy/deploy.sh`。本 skill 只把它们排成可逐项打勾的顺序，不新增规则。
+> **铁律：清单任何一项不过 → 停下来报告用户，不许带病上线。**
 
-## 第一步：代码质量门禁（全绿才继续）
+## 第一步：本机门禁（全绿才继续）
+
+在 **Git Bash** 里跑（PowerShell 的 `bash` 是 WSL 启动器，会让部分断言误报）：
 
 ```bash
-npm run verify:gate
+npm run build:web && npm run verify:gate > gate.log 2>&1; echo EXIT=$? >> gate.log
 ```
-- 含 contracts / workflow-integration / migrations / export-content / hours / boot-hardening / home-progress / **doc-consistency**；
-- doc-consistency 黄线（CONTEXT.md >45 天）发版前必须清掉——发版时快照必须是新的。
+- 只认 `gate.log` 末尾的 `EXIT=0`；`verify:ui-shell` / `verify:ui-seeded`（H16 网页真点）若打印 skipped 不算过；
+- doc-consistency 黄线（CONTEXT.md >45 天）发版前必须清掉；
+- `npm run verify:release`（四套核心 verify + Web 前端构建）可作快速自检，但它不含全量 gate，不能替代上面这一条。
 
 ## 第二步：H15 判定（模型/端点是否变过）
 
-- 对比上一版发版记录（DECISIONS.md）与当前 `provider-config` / `judge-endpoint.txt`：
+- 对比上一版发版记录（DECISIONS.md）与当前 `provider-config` / `.claude/autopilot/judge-endpoint.txt`：
   - **没变** → 跳过；
   - **变了** → 必须先完成 H15 三件套：全卷重考三数不劣化 + `node scripts/e2e/verify-l3-judge.js` 6/6 + prompt 复审。没做完不许发版。
+- 升级级别按 release-principles 原则 1 定（补丁 / 功能 / 重大），写进提交信息。
 
 ## 第三步：生成质量近况（夜跑证据）
 
-- 读 `.claude/autopilot/gap-ledger-auto.md` 近 3 次运行：
+- 读晨报（`/yuke/morning` 或 `.claude/autopilot/gap-ledger-auto.md`）近 3 次运行：
   - 无 stable 交付级缺陷；质量类 block=0（judge JSON 解析失败类 infra 噪音单列，不算）；
-  - 若发版包含 prompt/管线改动 → 确认对应实验已按 prompt-experiment 纪律裁决"采纳"并落盘。
+  - 若本版包含 prompt/管线改动 → 确认对应实验已按 prompt-experiment 纪律裁决"采纳"并落盘。
 
-## 第四步：文档与版本口径（发版最容易漂的地方）
+## 第四步：文档与版本口径
 
-- [ ] `package.json` version 已 bump；
-- [ ] README.md「当前版本/当前安装包」行更新（版本号 + 打包日期 + 体积待打包后回填）；
-- [ ] CLAUDE.md 头部 + 版本快讯同步；
-- [ ] CONTEXT.md 快照重写为发版日状态；
-- [ ] `node scripts/verify-doc-consistency.js` 重跑全绿（四处版本一致是它的断言①）；
-- [ ] DECISIONS.md 落一条发版记录（版本号/日期/主要变更/已知挂账）。
+- [ ] `package.json` version 已 bump（版本唯一来源，界面经 `__APP_VERSION__` 跟随）；
+- [ ] README.md「当前版本」行、CLAUDE.md 头部 + 版本快讯同步；
+- [ ] CONTEXT.md 快照重写为发版日状态（原则 6：一句人话的更新说明）；
+- [ ] `npm run verify:docs` 全绿（四处版本一致 + 生成地图 `--check` 无漂移）；
+- [ ] DECISIONS.md 落一条发版记录（版本号 / 日期 / 主要变更 / 已知挂账 / 回滚提交号）。
 
-## 第五步：打包
+## 第五步：推送与部署（按 release-principles 第三节）
 
-```bash
-npm run dist
-```
-- 产物：`dist/驭课Agent-v<版本>-setup.exe`；
-- 打包机必须是当前开发机（node_modules 原生依赖 sharp/sqlite 平台绑定）；
-- ⚠ `verify:release` 脚本 = 四个 verify + build，可作替代入口，但它不含 doc-consistency——第一步已覆盖。
+- [ ] 老师明确同意推送与部署（commit / push / 部署都要老师点头）；
+- [ ] 避开教学时段（原则 3）：例行更新放夜间；白天只做老师知情的紧急热修；
+- [ ] 触发 `scripts/deploy/deploy.sh`（服务器上 `bash /opt/yuke/app/scripts/deploy/deploy.sh`，或管理端点 `POST /yuke/api/admin/deploy`）。它依次：备份数据（+ Postgres dump）→ `git pull --ff-only` → `npm install --ignore-scripts` → `npm run build:web` → 快速门禁（web / render / db-async / db-parity，钉死进程内 pglite）→ 绿才重启 yuke-web（与 yuke-worker）→ healthz 复查 → 写 `deploy-state.json`。
+- ⚠ 服务器 npm 永远 `--ignore-scripts`（见 release-principles 第三节末）。
 
-## 第六步：真机 smoke（H9：mock 过 ≠ 就绪）
+## 第六步：线上复查（H9：门禁绿 ≠ 线上好）
 
-安装包在**干净路径**实测（教训：v4.5.1 白屏 = 旧 userData 缓存损坏才暴露）：
+- [ ] 读部署日志（`/opt/yuke/data/deploy.log` 或 `GET /yuke/api/admin/deploy/log`）确认"✓ 上线成功"；
+- [ ] 外网 `curl https://<站点>/yuke/healthz`：`ok:true` 且 `commit` 是本次提交；
+- [ ] 浏览器用演示邀请码登录，走一遍本版改动涉及的页面（界面改动以 H16 网页真点门禁为准，人眼只做补充）；
+- [ ] 老师侧真实测试由老师自己做，问题走反馈表。
 
-- [ ] 双击安装 → 首启不白屏（disableHardwareAcceleration 防御在位）；
-- [ ] 二次启动正常（单实例锁：二启秒退聚焦已开窗口）；
-- [ ] 新建笔记本 → 8 阶段卡可见、解锁链正确；
-- [ ] 配 API key 后任选一阶段真实生成一次（真实 API 路径通）；
-- [ ] 已有旧版数据的机器：升级安装后旧课程可见（migrations 生效）。
-- ⚠ **MSIX 双世界**：在 Claude 内启动的实例读的是影子 AppData——真机验证必须**用户亲手双击**或 schtasks 无包身份启动，Claude 自己启动的实例不算数。
+## 第七步：回滚预案（原则 5）
 
-## 第七步：交付物清单（给老师的包裹）
-
-- [ ] 安装包 exe（回填 README 体积）；
-- [ ] 《安装说明》docx 版本号同步（桌面"驭课复盘-专利申请基础材料搜集/驭课Agent-v<版本>-安装说明.docx"为上版模板）;
-- [ ] 升级注意事项一句话（是否需卸载旧版/数据是否自动迁移）；
-- [ ] 新反馈表（若本版有行为变化，反馈表题目对准变化点——如双档化后加"10 页精讲档是否够用"）。
+- healthz 不通或线上出现阻断级问题 → `bash /opt/yuke/app/scripts/deploy/deploy.sh --rollback`（回到 `deploy-state.json` 记录的上一版提交）；
+- 回滚后同样 healthz 复查，并在 DECISIONS.md 记录原因。
 
 ## 收尾
 
-- git tag 版本号 + commit 发版记录；
-- DECISIONS.md 发版条目补齐安装包体积/打包时间；
-- 把本次发版暴露的新问题写进 `.claude/notes/`（一次性）或 candidates/（重复出现）。
+- git tag 版本号；
+- DECISIONS.md 发版条目补齐部署时间与 healthz commit；
+- 把本次发版暴露的新问题写进 `.claude/notes/`（一次性）或 `.claude/candidates/`（重复出现）。

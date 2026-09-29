@@ -68,7 +68,7 @@
 | H13 | URL 抓取必须走 web-extractor.service.js | 不允许内嵌 fetch / BrowserWindow |
 | H14 | 反模板化铁律（v4.3.0 新增 2026-05-17）| 任何教学参数（学时/周/章/班/学期/PPT 页数/讲稿字数/产出物数）禁止在代码/prompt example/IPC 兜底里硬编码默认值；AI 必须从老师上传素材实时读取，缺失则上层显式报错让老师补，不允许猜测；常被违反的兜底关键字：`\|\| 72` / `\|\| 4` / `\|\| 45` / `\|\| 60` / "广州纺校" / "周成锦" / "23级流行资讯" |
 | H15 | 模型/端点变更必须重考（2026-07-21 新增）| 更换任何 AI endpoint/模型（生成侧或评审侧）→ 发版前必须：全卷重考（10 道 eval）三数不劣化 + L3 校准集重跑通过 + prompt 复审；评审端点变更还须防"仪器换了没人校准"。校准 fixture 必须冻结（scripts/e2e/fixtures/），禁读共享输出目录 |
-| H16 | UI 改动必须真实鼠标键盘验证（2026-08-06 新增）| 触及 `src/renderer/` 的改动交付前必须跑 `npm run verify:ui`——给 `input.value` 赋值不算验证，必须走 `webContents.sendInputEvent` 的真实 mouseDown/mouseUp/char + `elementFromPoint` 命中测试。新增模态框必须 `createPortal` 到 body 且 mask 用 `.v2-modal-mask`（应用内已有 3 个 z-index ≥ 9999 的全屏层会压住内联弹窗）|
+| H16 | UI 改动必须真实鼠标键盘验证（2026-08-06 新增；2026-09-29 老师拍板⑨改为网页真点）| 触及 `src/renderer/` 的改动交付前必须 `npm run build:web` 后跑 `npm run verify:ui-shell` 与 `npm run verify:ui-seeded`（Playwright 网页真点 + `elementFromPoint` 命中测试）——给 `input.value` 赋值不算验证；Electron `verify:ui` 已随桌面版删除，不再作门禁。新增模态框必须 `createPortal` 到 body 且 mask 用 `.v2-modal-mask`（应用内已有 3 个 z-index ≥ 9999 的全屏层会压住内联弹窗）|
 
 **完整说明 + 元数据**（适用范围 / 引入日期 / 触发原因 / 过期条件）→ `.claude/hard-constraints.md`
 
