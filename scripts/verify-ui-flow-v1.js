@@ -110,8 +110,8 @@ function designOf(ln) {
 }
 const ROWS = [1, 2].map((n) => ({ week: n, session: n, content: TOPICS[n - 1], hours: 2, homework: 1, chapter: '1', chapterTitle: '第一章 光电检测基础' }));
 
-async function mkCourse(cookie, name, { hours = true } = {}) {
-  const nb = await ipc('notebook:create', { name, school: '真点测试校', className: '光电 25 级', teacher: '真点老师', schoolPresetId: 'sp_ui_flow', ...(hours ? { totalHours: 4, hoursPerSession: 2, minutesPerHour: 45 } : {}) }, cookie);
+async function mkCourse(cookie, name, { hours = true, preset = true } = {}) {
+  const nb = await ipc('notebook:create', { name, school: '真点测试校', className: '光电 25 级', teacher: '真点老师', ...(preset ? { schoolPresetId: 'sp_ui_flow' } : {}), ...(hours ? { totalHours: 4, hoursPerSession: 2, minutesPerHour: 45 } : {}) }, cookie);
   return Number(nb.id);
 }
 async function seedSchedule(cookie, nb) {
@@ -185,7 +185,9 @@ async function seed(cookie) {
   S.Dvideo = await seedVideo(cookie, S.D, 1, { confirm: false, tag: '（重做稿）' });   // 第 1 节微课更新的一份草稿：复核 warn 未确认 → 黄且待确认
   // E 首页卡片入口：还没有会话
   S.E = await mkCourse(cookie, '会话·卡片入口课');
-  for (const k of ['A', 'B', 'C', 'D']) {
+  // F 开课选包（C3）：没选学校预设 / 规范包，学时已填（每学时 45，选 cmri-fde 后必须保持 45）
+  S.F = await mkCourse(cookie, '会话·选包课', { preset: false });
+  for (const k of ['A', 'B', 'C', 'D', 'F']) {
     const o = await ipc('v2:courseFlowOpen', { notebookId: S[k] }, cookie);
     S[k + 'flow'] = o.flow;
   }
@@ -291,6 +293,25 @@ async function main() {
     ok(Number(nbA.totalHours) === 4 && Number(nbA.hoursPerSession) === 2 && Number(nbA.minutesPerHour) === 45, '学时三项真落库（4 / 2 / 45）');
     await noHScroll('开课信息');
     await shot('flow-1-intake.png');
+
+    // ── 开课选包（C3）：「学校规范包」一项缺 → 真点 NormPackPicker「选用」cmri-fde → 该项变绿；库里写引用 + 快照，老师填的 45 分钟不动 ──
+    await openCard('会话·选包课');
+    await page.waitForSelector('[data-testid="flow-root"][data-screen="intake"] [data-testid="flow-intake-normPack"]', { timeout: 20000 });
+    ok(await page.getAttribute('[data-testid="flow-intake-normPack"]', 'data-state') === 'missing', '选包课：清单「学校规范包 / 学校预设」一项为缺');
+    if ((await page.getAttribute('[data-testid="flow-intake-toggle-normPack"]', 'aria-expanded')) !== 'true') await page.click('[data-testid="flow-intake-toggle-normPack"]');
+    await page.waitForSelector('[data-testid="normpack-apply-cmri-fde"]', { timeout: 15000 });
+    const npItems = await page.locator('[data-testid="normpack-picker"] .np-item').count();
+    ok(npItems >= 3 && await page.locator('[data-testid="normpack-item-gztextile"]').count() === 1 && await page.locator('[data-testid="normpack-item-generic-flexible"]').count() === 1, `选包列表来自 v2:normPackList（${npItems} 个，含广纺织 / 通用 / cmri-fde）`);
+    ok(await hit('[data-testid="normpack-apply-cmri-fde"]') === 'ok', '「选用」cmri-fde 按钮 elementFromPoint 命中');
+    await page.click('[data-testid="normpack-apply-cmri-fde"]');
+    await page.waitForFunction(() => document.querySelector('[data-testid="flow-intake-normPack"]')?.getAttribute('data-state') === 'ok', null, { timeout: 20000 }).catch(() => {});
+    ok(await page.getAttribute('[data-testid="flow-intake-normPack"]', 'data-state') === 'ok', '真点选包后清单「学校规范包」一项变绿（v2:courseFlowIntakeCheck 认 normPackRef）');
+    ok(/已选用/.test(await page.textContent('[data-testid="normpack-tip"]').catch(() => '')) && /已选用/.test(await page.textContent('[data-testid="normpack-apply-cmri-fde"]')), '选包提示「已选用…」，按钮变「已选用」');
+    const nbF = await ipc('notebook:getById', S.F, cookie);
+    ok(nbF.normPackRef && nbF.normPackRef.id === 'cmri-fde' && nbF.normPack && nbF.normPack.teachingMode === 'flexible' && nbF.normPack.extraRules.length === 2 && Number(nbF.minutesPerHour) === 45,
+      '库里：normPackRef=cmri-fde@1 + 快照（2 条追加规范已落成文字）；老师填的每学时 45 分钟没被包的 60 覆盖');
+    await noHScroll('开课选包');
+    await shot('flow-1b-normpack.png');
 
     // ── 蓝图：卡片数 = 节数；真键入改目标失焦落库；去补课件参考；确认 → sample_running → fix_refs ──
     await openCard('会话·蓝图课');

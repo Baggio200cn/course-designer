@@ -357,7 +357,7 @@ async function generate({
 
   // 2026-09-28：五段法仅限广纺织。报告的「国赛五段式 PART1-5」是报告篇章结构（DECISIONS 2026-08-07），
   //   两种课程都保留；区别只在 PART3 教学过程 / inClassPhases 是否强制成五段法。
-  const fivePhase = isFivePhaseCourse({ school: courseContext.school, courseName, domain: courseContext.domain });
+  const fivePhase = isFivePhaseCourse({ school: courseContext.school, courseName, domain: courseContext.domain, normPack: courseContext.normPack });
   const systemPrompt = loadPrompt(fivePhase ? 'report' : 'report-flexible');
 
   // ── 把上游 artifact 拼成 hint 块 ──

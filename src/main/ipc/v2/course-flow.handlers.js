@@ -64,9 +64,10 @@ async function intakeCheck(db, notebookId, { plan = null, args = {} } = {}) {
   const designDone = scheduleDone ? new Set((await ap.confirmedByLesson(db, notebookId, 'design')).keys()) : null;
   const intake = { ...obj(plan && plan.intake), ...(args.noMaterials !== undefined ? { noMaterials: args.noMaterials === true } : {}), ...(args.specialRequirements !== undefined ? { specialRequirements: String(args.specialRequirements || '') } : {}) };
   const items = [];
-  // ① 学校规范包 / 学校预设：只认老师显式点选过（school-preset.apply 写 schoolPresetId；规范包 C 批写 normPackRef）
-  const presetOk = Boolean(String(nb.normPackRef || '').trim() || String(nb.schoolPresetId || '').trim());
-  items.push({ key: 'normPack', label: '学校规范包 / 学校预设', ok: presetOk, missing: presetOk ? [] : ['还没选学校预设——到「备课资料 → 课程基本信息」点选本校预设（不替你猜学校口径）'] });
+  // ① 学校规范包 / 学校预设：只认老师显式点选过（school-preset.apply 写 schoolPresetId；规范包 v2:normPackApply 写 normPackRef={id,version}）
+  const packRef = nb.normPackRef && typeof nb.normPackRef === 'object' ? String(nb.normPackRef.id || '').trim() : String(nb.normPackRef || '').trim();
+  const presetOk = Boolean(packRef || String(nb.schoolPresetId || '').trim());
+  items.push({ key: 'normPack', label: '学校规范包 / 学校预设', ok: presetOk, packId: packRef || null, missing: presetOk ? [] : ['还没选学校规范包——在下面点选本校规范包（或到「备课资料 → 课程基本信息」选学校预设；不替你猜学校口径）'] });
   // ② 学时三项 + 进度表缺学时的次课：与目标直达 buildPlan blockers 同一个函数（逐字同源）
   const hours = hoursBlockers({ notebook: nb, rows, designDone, needSchedule: !scheduleDone, needLessonHours: true });
   items.push({ key: 'hours', label: '总学时 / 每次课学时 / 每学时分钟数', ok: !hours.length, missing: hours });

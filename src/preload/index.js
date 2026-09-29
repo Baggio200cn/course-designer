@@ -322,6 +322,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   courseFlowIntakeCheckV2: (payload) => ipcRenderer.invoke('v2:courseFlowIntakeCheck', payload),
   courseFlowActV2: (payload) => ipcRenderer.invoke('v2:courseFlowAct', payload),
   courseFlowTimelineV2: (payload) => ipcRenderer.invoke('v2:courseFlowTimeline', payload),
+  // 2026-09-30 C3 学校规范包：列出可选包 / 老师显式选包（写引用 + 快照）/ 已绑课程升级到最新版
+  normPackListV2: () => ipcRenderer.invoke('v2:normPackList'),
+  normPackApplyV2: (payload) => ipcRenderer.invoke('v2:normPackApply', payload),
+  normPackUpgradeV2: (payload) => ipcRenderer.invoke('v2:normPackUpgrade', payload),
   // v4.8 第④批：导入替代生成（老师的 .pptx → 课件页骨架，走同一确认入口）
   importPptOutlineV2: (payload) => ipcRenderer.invoke('v2:importPptOutline', payload),
   getSessionContextV2: (notebookId) => ipcRenderer.invoke('v2:getSessionContext', notebookId),

@@ -431,6 +431,7 @@ function resolveCourseContext({ notebook = null, courseContext = {} } = {}) {
       'minutesPerHour', 'totalHours', 'hoursPerSession',
       'school', 'teacher', 'semester', 'className', 'textbook',
       'industryScenarios', 'jobTargets', 'learnerProfile', 'softwareTools',
+      'normPack',   // C2（2026-09-30）：课程规范包快照（老师显式选包才有）→ 五段 / 自拟环节判定可达
     ];
     FIELDS.forEach((k) => {
       if (merged[k] === undefined || merged[k] === null || merged[k] === '') {
@@ -465,7 +466,7 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
   }
 
   // 2026-09-28：五段法仅限广纺织（school / 课程名 / course-profile 判定，见 shared/teaching-mode）
-  const fivePhase = isFivePhaseCourse({ school: courseContext.school, courseName, domain: courseContext.domain });
+  const fivePhase = isFivePhaseCourse({ school: courseContext.school, courseName, domain: courseContext.domain, normPack: courseContext.normPack });
   // 五段课程沿用 design.md（逐字不变）；其它课程用 design-flexible.md（环节自拟，无五段模板）
   const systemPrompt = loadPrompt(fivePhase ? 'design' : 'design-flexible');
   // T8 修复（2026-05-17）：1 学时 = N 分钟由老师按学校标准配置，无兜底（H14 反模板化）
@@ -699,7 +700,7 @@ async function structureFromText({ aiClient, courseName, rawText, lessonMeta = {
 
   courseContext = resolveCourseContext({ notebook, courseContext });
   // 2026-09-28：导入同样按课程分流——广纺织对齐 5 段（原行为），其它课程忠实保留原文环节
-  const fivePhase = isFivePhaseCourse({ school: courseContext.school, courseName, domain: courseContext.domain });
+  const fivePhase = isFivePhaseCourse({ school: courseContext.school, courseName, domain: courseContext.domain, normPack: courseContext.normPack });
   const systemPrompt = loadPrompt(fivePhase ? 'design-import' : 'design-import-flexible');
   const userPrompt = [
     `## 课程名称\n${courseName}`,

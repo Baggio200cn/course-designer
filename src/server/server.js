@@ -671,6 +671,24 @@ async function handle(req, res) {
         json(res, 200, credit.meterState());
         return;
       }
+      // 2026-09-30 课程会话重构 C3：学校规范包（平台管理员）。GET 列表（内置包 + 库内全部版本）；
+      //   POST 新建 / 新版本（版本不可变：同 id 再 POST = version+1，旧版本原样保留；内置包 id 不许用）。
+      //   存取只经 services/norm-pack-store；老师侧选包走 v2:normPackList / v2:normPackApply。
+      if (p === '/api/admin/norm-packs') {
+        const nps = require(path.join(ROOT, 'src/main/services/norm-pack-store.service.js'));
+        try {
+          if (req.method === 'POST') {
+            const body = JSON.parse((await readBody(req, 1024 * 256)).toString('utf8') || '{}');
+            const pack = await nps.createPack(body, { createdBy: sess.userId });
+            console.log(`[admin/norm-packs] ${sess.userId} 新建规范包 ${pack.id} 第 ${pack.version} 版（${pack.teachingMode}，追加规则 ${pack.extraRulesCount} 条）`);
+            json(res, 200, { pack });
+            return;
+          }
+          if (req.method !== 'GET') { json(res, 405, { __error: '只支持 GET / POST' }); return; }
+          json(res, 200, { packs: await nps.listAll(), storeOn: nps.pgOn() });
+        } catch (e) { json(res, e && e.code === 'NO_PACK_STORE' ? 501 : 400, { __error: String(e && e.message || e), code: (e && e.code) || 'ERROR' }); }
+        return;
+      }
       if (p === '/api/admin/schools' || p.startsWith('/api/admin/school/') || p === '/api/admin/school') {
         if (!credit.pgReady()) { json(res, 501, { __error: '学校额度池需要 Postgres 账本' }); return; }
         try {

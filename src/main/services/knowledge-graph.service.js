@@ -266,11 +266,28 @@ function usedOpenings(artifacts, exceptLesson) {
   return out;
 }
 
-/** 六条生成链路统一注入：课程级事实 + 本节知识层 */
+/**
+ * 学校教学规范块（C3 · 2026-09-30 课程会话重构方案 §2.4）：课程规范包快照的 extraRules（老师显式选包时落成文字）。
+ *   为空（没选包 / 广纺织 / 通用包）→ ''，对注入结果零影响（广纺织金样逐字不变，verify-norm-golden）。
+ *   块标题放 prompts/norm-packs/extra-rules-block.md（H5）；规则文字来自包数据（内置包的文字在 prompts/norm-packs/<id>/*.md，
+ *   管理员新建的包存平台表 norm_packs）。取规则只经 shared/teaching-mode.normExtraRulesOf（单一入口）。
+ */
+let _rulesHeader = null;
+function normRulesBlock(notebook) {
+  const rules = require('../../shared/teaching-mode').normExtraRulesOf(notebook || {});
+  if (!rules.length) return '';
+  if (_rulesHeader === null) {
+    _rulesHeader = require('fs').readFileSync(require('path').join(__dirname, '../../../prompts/norm-packs/extra-rules-block.md'), 'utf8').replace(/\r\n/g, '\n').trim();
+  }
+  return [_rulesHeader, ...rules.map((r) => `- ${r}`)].join('\n');
+}
+
+/** 六条生成链路统一注入：课程级事实 + 本节知识层 + 学校教学规范（C3，为空不输出） */
 function contextInjectionText(notebook, lessonNumber, opts = {}) {
   const parts = [];
   try { parts.push(factsSvc.courseFactsText(notebook?.courseFacts, lessonNumber)); } catch (_) { /* ignore */ }
   try { parts.push(lessonKnowledgeText(notebook, lessonNumber, opts)); } catch (_) { /* ignore */ }
+  try { parts.push(normRulesBlock(notebook)); } catch (_) { /* ignore */ }
   return parts.filter(Boolean).join('\n\n');
 }
 
@@ -322,6 +339,6 @@ function knowledgeCoverageChecks(stage, artifact, notebook, where, opts = {}) {
 module.exports = {
   STAGES, STAGE_TYPE, STAGE_TITLE,
   proposeKnowledgePoints, buildKnowledgeGraph, applyTeacherEdits, buildCoverageMatrix,
-  lessonKnowledgeText, contextInjectionText, knowledgeCoverageChecks,
+  lessonKnowledgeText, contextInjectionText, normRulesBlock, knowledgeCoverageChecks,
   latestByLesson, unitsOf, flatText, textHit, keysFor, labelOf, activeNodes, normLite, openingLineOf, usedOpenings,
 };

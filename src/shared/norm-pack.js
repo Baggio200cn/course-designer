@@ -3,7 +3,8 @@
  *
  * 规范包 = 一所学校（一个租户）的教学规范**数据**：教学模式（五段法 / 自拟环节）、课件默认版式、导出主题、
  *   信息图本节版式、开课参考要求、学时换算（units）、追加规则（extraRules）。
- *   内置包：src/main/norm-packs/gztextile.json（广纺织 · 五段法）、generic-flexible.json（通用 · 兜底）。
+ *   内置包：src/main/norm-packs/gztextile.json（广纺织 · 五段法）、generic-flexible.json（通用 · 兜底）；
+ *   cmri-fde.json（C3，只供老师显式选用，match=null 不参与兼容判定）。新学校包存平台表 norm_packs（services/norm-pack-store）。
  *
  * resolveNormPack(ctx)（同步、零 AI、零 IO 以外的副作用）：
  *   ① ctx.normPack 是合法快照（老师显式选包时写进课程，C3 起）→ 用快照；
@@ -38,6 +39,11 @@ const clone = (o) => JSON.parse(JSON.stringify(o));
 const BUILTIN_PACKS = deepFreeze([
   clone(require('../main/norm-packs/gztextile.json')),
   clone(require('../main/norm-packs/generic-flexible.json')),
+]);
+// 只供老师显式选用的内置包（C3 · 2026-09-30）：match=null，**不参与**兼容判定——
+//   没选包的课程判定结论与 C1 逐字相同；选了才经课程快照（notebook.normPack）生效。
+const EXPLICIT_PACKS = deepFreeze([
+  clone(require('../main/norm-packs/cmri-fde.json')),
 ]);
 
 const _reCache = new Map();
@@ -116,10 +122,13 @@ function resolveNormPack(ctx = {}) {
 }
 
 function listBuiltinPacks() { return BUILTIN_PACKS.slice(); }
+/** 老师可选的全部内置包（兼容判定包 + 只供显式选用的包），开课选包列表用 */
+function listSelectablePacks() { return BUILTIN_PACKS.concat(EXPLICIT_PACKS); }
 
 module.exports = {
   resolveNormPack,
   listBuiltinPacks,
+  listSelectablePacks,
   packById,
   packForMode,
   DEFAULT_PACK_ID,

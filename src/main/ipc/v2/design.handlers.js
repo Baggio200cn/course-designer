@@ -110,6 +110,7 @@ function register(ipcMain, getDeps) {
         industryScenarios: notebook.industryScenarios || '',
         learnerProfile: notebook.learnerProfile || '',
         courseGoal: notebook.description || '',
+        normPack: notebook.normPack || null,   // C2（2026-09-30）：课程规范包快照 → 五段 / 自拟环节判定可达（不进 prompt）
       };
 
       // ── Phase-10 打通（2026-08-05）：教学设计读「课程语境档案」──────────────
@@ -253,6 +254,7 @@ function register(ipcMain, getDeps) {
         industryScenarios: notebook.industryScenarios || '',
         learnerProfile: notebook.learnerProfile || '',
         courseGoal: notebook.description || '',
+        normPack: notebook.normPack || null,   // C2（2026-09-30）：同上（导入按课程分流）
       };
 
       // ── F7 修复（2026-08-04 老师反馈「按导入并结构化就另外生成一节新课」）────────────

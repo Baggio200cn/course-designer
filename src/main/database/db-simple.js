@@ -289,6 +289,7 @@ class DatabaseManager {
       'learnerProfile', 'teachingMaterials', 'linkedResources', 'researchNotes',
       'courseMaterials', 'schoolFullName', 'schoolPresetId', 'termsPerYear',
       'weeksPerTerm', 'sessionsPerWeek', 'contentLevelKey', 'implementationData',
+      'normPackRef', 'normPack',   // 2026-09-30 C3：学校规范包（老师显式选包才有；白名单第三次咬人前补上，两个后端同步）
     ]);
     const _unknown = Object.keys(data || {}).filter((k) => !_knownKeys.has(k));
     if (_unknown.length) {
@@ -358,6 +359,8 @@ class DatabaseManager {
       contentLevelKey: data.contentLevelKey || '',
       // 2026-08-07：实施数据（报告教学效果的唯一来源）。白名单已咬过两次，新字段同步加。
       implementationData: data.implementationData || null,
+      // 2026-09-30 C3：规范包引用 + 快照——只在显式选包时才有这两个键；没选包的课程 notebook 字段集与改动前逐字相同
+      ...(data.normPackRef && typeof data.normPackRef === 'object' ? { normPackRef: data.normPackRef, normPack: data.normPack || null } : {}),
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
     };

@@ -169,7 +169,7 @@ const FORCED_FIVE_RE = /必须 5 段|严格 5 段|必须\*\*严格 5 段|5 段�
   ok(allFromsHit, '⑦ 信息图：去五段替换表每一条都命中原 spec（原 spec 改了没同步会在这里挂）');
   ok(ig.sanitizeInfographicHtml('<p>phase1</p>') === '<p>启·导入</p>' && ig.sanitizeInfographicHtml('<p>phase1</p>', { fivePhase: false }) === '<p>环节1</p>', '⑦ 信息图：非五段课程漏出 phaseN 译「环节N」，广纺织仍译「启·导入」');
   const mh = read('src/main/ipc/media.handlers.js');
-  ok(/lessonInfographicLayout\(fivePhase\)/.test(mh) && /Object\.values\(LESSON_LAYOUT\)\.includes\(_reqLayout\)/.test(mh) && /lessonLayout: lessonInfographicLayout\(fivePhase\)/.test(mh), '⑦ 信息图：后端按课程收口本节版式 + options 带回 lessonLayout / teachingMode');
+  ok(/lessonInfographicLayout\(notebook\)/.test(mh) && /Object\.values\(LESSON_LAYOUT\)\.includes\(_reqLayout\)/.test(mh) && /lessonLayout: lessonInfographicLayout\(notebook\)/.test(mh), '⑦ 信息图：后端按课程收口本节版式 + options 带回 lessonLayout / teachingMode（C2 改口：实参由 fivePhase 布尔改为课程对象，规范包快照可达）');
 
   const pp = require(path.join(ROOT, 'src/main/script/ppt-pipeline-v2.js'));
   const sl = pp._internal._sliceDesignBySection;

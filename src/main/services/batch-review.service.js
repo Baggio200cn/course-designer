@@ -64,7 +64,8 @@ function reviewDesignLesson(design, scheduleRow, { notebook = null } = {}) {
   const phases = design?.inClass?.phases || [];
   // 2026-09-28：广纺织（五段法课程）口径不变；其它课程环节数由 AI 按内容自拟，不查"应为 5 段"
   //   拿不到课程（notebook 为空）→ 按非五段处理（宁可少报一条 warn，也不把五段法强加给别的学校）
-  const fivePhase = isFivePhaseCourse({ school: notebook?.school, courseName: notebook?.name });
+  //   C2（2026-09-30）：带上课程规范包快照（notebook.normPack），老师显式选的包压过按校名判定
+  const fivePhase = isFivePhaseCourse({ school: notebook?.school, courseName: notebook?.name, normPack: notebook?.normPack });
   if (!phases.length) {
     findings.push({ level: 'block', code: 'missing-phases', where, detail: fivePhase ? '五段教学法环节为空' : '教学环节为空' });
   } else {

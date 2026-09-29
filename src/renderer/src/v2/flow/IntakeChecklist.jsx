@@ -2,13 +2,14 @@
  * IntakeChecklist.jsx — 开课检查清单（2026-09-29 课程会话重构 B3）
  *
  * 一行一项，结论全部来自后端 v2:courseFlowIntakeCheck（零 AI；学时缺项与目标直达 buildPlan 逐字同源），缺项就地展开输入：
- *   学校预设 → SchoolPresetPicker（点「选用」才写，H14）；学时三项 → NumInput 数值框，失焦即存（api.updateNotebook）；
+ *   学校规范包 → NormPackPicker（C3：点「选用」才写 normPackRef + 快照，学时换算只填空项，H14），并列保留学校预设 SchoolPresetPicker；学时三项 → NumInput 数值框，失焦即存（api.updateNotebook）；
  *   素材 → 现有「备课资料」上传区原样嵌进来（MaterialStage，读文件走 file-ingest），或显式勾「无素材，按课标 / 进度表来」；
  *   课件参考 / 作业次数 → 待补项（不拦开课），给直达按钮。
  */
 import React, { useEffect, useState } from 'react';
 import NumInput from '../NumInput';
 import SchoolPresetPicker from '../SchoolPresetPicker';
+import NormPackPicker from './NormPackPicker';
 
 const HOUR_FIELDS = [
   ['totalHours', '总学时', '如 36'],
@@ -79,6 +80,11 @@ export default function IntakeChecklist({ api, notebookId, check, noMaterials, o
                 {(it.missing || []).length > 1 ? <ul className="flow-list">{it.missing.map((m, i) => <li key={i}>{m}</li>)}</ul> : null}
                 {it.hint ? <div className="flow-hint">{it.hint}</div> : null}
                 {it.key === 'normPack' ? (
+                  <NormPackPicker api={api} notebookId={notebookId} compact onApplied={() => onRecheck()} />
+                ) : null}
+                {it.key === 'normPack' ? (
+                  <details className="flow-alt" data-testid="flow-intake-preset-alt">
+                    <summary className="flow-hint">或者只选学校预设（只带出学时换算，不改教学规范）</summary>
                   <SchoolPresetPicker api={api} totalHours={0} onApply={async (fields, contentKey) => {
                     // 与 BasicInfoPanel 选用预设同一组字段；预设里没有的项不写（不拿空值盖掉老师已填的）
                     const patch = { schoolFullName: fields.schoolFullName || '', schoolPresetId: fields.schoolPresetId || '', contentLevelKey: contentKey || '' };
@@ -87,6 +93,7 @@ export default function IntakeChecklist({ api, notebookId, check, noMaterials, o
                     await api.updateNotebook(notebookId, patch).catch(() => {});
                     onRecheck();
                   }} />
+                  </details>
                 ) : null}
                 {it.key === 'hours' ? (
                   <>

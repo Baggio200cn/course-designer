@@ -125,6 +125,13 @@ async function runScenario(db, readAudit) {
   await step('updateNotebook', async () => await db.updateNotebook(nb1.id, { teacher: '李老师', description: '课程简介', totalHours: 72 }));
   await step('updateNotebook 不存在 → null', async () => await db.updateNotebook(123, { teacher: 'x' }));
   await step('getAllNotebooks 更新后排序', async () => await db.getAllNotebooks());
+  // 2026-09-30 C3 学校规范包：白名单补 normPackRef / normPack（原来建课带上会被静默丢弃）；没选包的课程两个键都不出现
+  const PACK_SNAP = { id: 'test-school', version: 1, name: '测试校规范包', teachingMode: 'flexible', ppt: { defaultStyleMode: 'reference', exportTheme: null }, extraRules: [{ id: 'r1', text: '测试校规范：先讲验收标准' }] };
+  const nb3 = await step('createNotebook nb3（显式选包：normPackRef + normPack 快照）', async () => await db.createNotebook({ name: '规范包课', totalHours: 8, normPackRef: { id: 'test-school', version: 1 }, normPack: PACK_SNAP }));
+  await step('getNotebookById nb3（快照持久化）', async () => await db.getNotebookById(nb3.id));
+  await step('nb2 没选包 → 无 normPackRef / normPack 键', async () => { const x = await db.getNotebookById(nb2.id); return { hasRef: 'normPackRef' in x, hasPack: 'normPack' in x }; });
+  await step('updateNotebook nb3 升级快照（v2）', async () => await db.updateNotebook(nb3.id, { normPackRef: { id: 'test-school', version: 2 }, normPack: { ...PACK_SNAP, version: 2 } }));
+  await step('updateNotebook nb2 选包（normPackRef + normPack）', async () => await db.updateNotebook(nb2.id, { normPackRef: { id: 'cmri-fde', version: 1 }, normPack: { id: 'cmri-fde', version: 1, teachingMode: 'flexible' } }));
 
   // 2. 工作流状态
   await step('getWorkflowState 已有', async () => await db.getWorkflowState(nb1.id));

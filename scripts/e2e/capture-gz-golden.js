@@ -47,6 +47,13 @@ const CASES = [
   { id: 'fde', school: '中国移动人工智能研究室', name: '中国移动 AI 研究室 FDE 培训课', minutesPerHour: 60, topics: ['需求澄清与方案设计', '部署托管智能体'], refs: true },
 ];
 
+// 金样之外的对照用例（C2 · 2026-09-30）：不进金样、不写 fixtures，只给 verify-norm-pack-store 用 `--cases bound --out <dir>` 捕获。
+//   gz-bound-fde：广纺织学校 + 广纺织课程名，但老师**显式选了** cmri-fde（flexible）包——全部链必须走 flexible（与 fde 例同一组 prompt 变体），
+//     且 prompt 带 cmri-fde 的追加规范。任何一个消费点把 normPack 快照丢了，就会按校名落回五段法，这里立刻看得出来。
+const EXTRA_CASES = [
+  { id: 'gz-bound-fde', school: '广州市纺织服装职业学校', name: '服装产品传播', minutesPerHour: 40, topics: ['服装产品传播起源', '服装产品传播渠道'], refs: true, normPackId: 'cmri-fde', materialOf: 'gz-full' },
+];
+
 const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const lf = (s) => String(s).replace(/\r\n/g, '\n');
 
@@ -166,7 +173,7 @@ function installFakeFetch(responder) {
 // ════════════════════════════════════════════════════════════════════════
 // 运行器（真 boot + 真 handler）
 // ════════════════════════════════════════════════════════════════════════
-async function runCapture({ responder, log = () => {} } = {}) {
+async function runCapture({ responder, log = () => {}, cases = CASES } = {}) {
   // 环境无关：清掉全部 YUKE_* 开关（来源契约 / 平台基线 / 路由 / 视觉世界 / 并行草稿等都会改 prompt），只留本捕获器显式设的
   for (const k of Object.keys(process.env)) if (/^YUKE_/.test(k) && k !== 'YUKE_GOLDEN_MUTATE' && k !== 'YUKE_GOLDEN_DEBUG' && k !== 'YUKE_GOLDEN_VERBOSE') delete process.env[k];
   const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'yuke-golden-'));
@@ -198,7 +205,7 @@ async function runCapture({ responder, log = () => {} } = {}) {
     try { return await h({ sender: {} }, payload); } catch (e) { return { success: false, error: `throw: ${e && e.message}` }; }
   });
   try {
-    for (const c of CASES) {
+    for (const c of cases) {
       const tenant = `YK-GOLDEN-${c.id}`;
       const res = {};
       const chain = async (name, fn) => {
@@ -390,10 +397,12 @@ async function runCase({ c, tenant, chain, call, Pg }) {
     return d.createNotebook({
       name: c.name, school: c.school, totalHours: 4, hoursPerSession: 2, minutesPerHour: c.minutesPerHour,
       teacher: '金样老师', className: '金样班', description: `${c.name}课程目标：学生能完成本课程核心任务。`,
-      courseMaterials: [{ fileName: `${c.name}·教材节选.md`, tags: ['content'], text: MATERIAL_TEXT[c.id] }],
+      courseMaterials: [{ fileName: `${c.name}·教材节选.md`, tags: ['content'], text: MATERIAL_TEXT[c.materialOf || c.id] }],
     });
   });
   const nbId = Number(nb && nb.id);
+  // 对照用例：老师显式选包（真通道 v2:normPackApply，写 normPackRef + 快照）；金样 4 例没有这一步
+  if (c.normPackId) await chain('norm-pack-apply', async () => call(tenant, 'v2:normPackApply', { notebookId: nbId, id: c.normPackId }));
   const notebook = await chain('notebook', async () => db().getNotebookById(nbId));
 
   // ── 判定类结论（零 AI）──
@@ -443,7 +452,7 @@ async function runCase({ c, tenant, chain, call, Pg }) {
     return { import: r, artifact: art && { content: art.content, metadata: art.metadata } };
   });
   await chain('normalize-design', async () => {
-    const fivePhase = tm.isFivePhaseCourse({ school: notebook.school, courseName: notebook.name });
+    const fivePhase = tm.isFivePhaseCourse({ school: notebook.school, courseName: notebook.name, normPack: notebook.normPack });
     const nd = ds._internal.normalizeDesign;
     const five = fakeDesign('主题：规范化样例 总时长约等于 80 分钟', true);
     const four = fakeDesign('主题：规范化样例 加起来 = 120 分钟', false);
@@ -589,19 +598,22 @@ function loadGolden(dir) {
   return { version: manifest.version, violations: manifest.violations, unknownPrompts: manifest.unknownPrompts, cases, texts };
 }
 
-async function captureGolden() {
+async function captureGolden({ cases = CASES } = {}) {
   installDeterminism();
   installPromptMutation(process.env.YUKE_GOLDEN_MUTATE || '');
-  return finalize(await runCapture({ responder: defaultResponder }));
+  return finalize(await runCapture({ responder: defaultResponder, cases }));
 }
 
-module.exports = { CASES, FIXTURE_DIR, GOLDEN_VERSION, canon, sha256, callSha, lf, captureGolden, writeGolden, loadGolden, finalize, defaultResponder, fakeDesign };
+module.exports = { CASES, EXTRA_CASES, FIXTURE_DIR, GOLDEN_VERSION, canon, sha256, callSha, lf, captureGolden, writeGolden, loadGolden, finalize, defaultResponder, fakeDesign };
 
 if (require.main === module) {
   const args = process.argv.slice(2);
   const outIdx = args.indexOf('--out');
+  const casesIdx = args.indexOf('--cases');
+  const bound = casesIdx >= 0 && args[casesIdx + 1] === 'bound';
+  if (bound && args.includes('--write')) { process.stderr.write('--cases bound 不进金样，不许 --write\n'); process.exit(2); }
   const target = args.includes('--write') ? FIXTURE_DIR : (outIdx >= 0 ? path.resolve(args[outIdx + 1]) : null);
-  captureGolden().then((g) => {
+  captureGolden({ cases: bound ? EXTRA_CASES : CASES }).then((g) => {
     if (target) writeGolden(target, g);
     const summary = Object.entries(g.cases).map(([cid, ch]) => `${cid}: ` + Object.entries(ch).map(([n, v]) => `${n}=${v.callCount}`).join(' ')).join('\n');
     process.stdout.write(`[capture-gz-golden] ${target ? '写入 ' + target : '（未写盘）'}\n${summary}\nviolations=${g.violations.length} unknownPrompts=${g.unknownPrompts.length}\n`);

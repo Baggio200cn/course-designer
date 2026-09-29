@@ -277,7 +277,7 @@ function register(ipcMain, getDeps) {
       const fivePhase = isFivePhaseCourse(notebook);
       const _reqLayout = String(payload.layout || 'magazine_module');
       const layout = (stage === 'design' && Object.values(LESSON_LAYOUT).includes(_reqLayout))
-        ? lessonInfographicLayout(fivePhase)
+        ? lessonInfographicLayout(notebook)   // C2：传课程对象 → 规范包 infographic.lessonLayout（快照可达）
         : _reqLayout;
       const visualStyle = String(payload.visualStyle || 'magazine_module');
 
@@ -615,7 +615,7 @@ function register(ipcMain, getDeps) {
         layouts: InfographicCardService.getLayouts({ fivePhase }),
         styles: InfographicCardService.getStyles(),
         teachingMode: teachingModeOf(notebook),
-        lessonLayout: lessonInfographicLayout(fivePhase),
+        lessonLayout: lessonInfographicLayout(notebook),   // C2：传课程对象（快照可达）
       }
     };
   });

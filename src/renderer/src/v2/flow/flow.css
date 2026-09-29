@@ -147,3 +147,18 @@
   .flow-side { max-height: none; }
 }
 .flow-seen { color: var(--fl-muted); font-size: 11px; }
+
+/* NormPackPicker（2026-09-30 C3）：开课向导与课程基本信息共用，变量带兜底（课程基本信息不在 .flow-root 里） */
+.np-picker { border: 1px solid var(--fl-line, #E3E1DB); border-radius: 8px; padding: 10px 12px; margin: 8px 0; background: var(--fl-panel, #fff); min-width: 0; }
+.np-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+.np-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.np-item { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--fl-line, #E3E1DB); border-radius: 6px; background: var(--fl-panel2, #FAFAF8); min-width: 0; }
+.np-item.is-on { border-color: var(--fl-ok, #2E7D4F); background: var(--fl-ok-soft, #E7F3EC); }
+.np-main { flex: 1; min-width: 0; }
+.np-name { font-weight: 600; overflow-wrap: anywhere; }
+.np-ver { margin-left: 8px; font-weight: 400; font-size: 12px; color: var(--fl-muted, #6E6D68); }
+.np-meta, .np-desc { font-size: 12px; color: var(--fl-muted, #6E6D68); line-height: 1.6; overflow-wrap: anywhere; }
+.np-btn { flex: none; padding: 4px 12px; border-radius: 6px; border: 1px solid var(--fl-accent, #E4622A); background: #fff; color: var(--fl-accent, #E4622A); cursor: pointer; font-size: 13px; }
+.np-btn:disabled { opacity: .55; cursor: default; }
+.np-item.is-on .np-btn { border-color: var(--fl-ok, #2E7D4F); color: var(--fl-ok, #2E7D4F); }
+.np-err { color: var(--fl-bad, #C8322B); font-size: 12px; margin-top: 6px; }

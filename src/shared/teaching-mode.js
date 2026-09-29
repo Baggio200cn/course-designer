@@ -82,8 +82,14 @@ const LESSON_LAYOUT = Object.freeze({
   FIVE_PHASE: normPack.packForMode(TEACHING_MODE.FIVE_PHASE).infographic.lessonLayout,   // design_lesson_v5
   FLEXIBLE: normPack.packForMode(TEACHING_MODE.FLEXIBLE).infographic.lessonLayout,       // design_lesson_flex
 });
-function lessonInfographicLayout(fivePhase) {
-  return fivePhase ? LESSON_LAYOUT.FIVE_PHASE : LESSON_LAYOUT.FLEXIBLE;
+/**
+ * @param {boolean|Object} arg  布尔（旧签名：是否五段课程）或课程上下文（notebook / { school, courseName, normPack }）。
+ *   C2（2026-09-30）：传课程上下文时直接取规范包 infographic.lessonLayout——课程快照（normPack）可达；
+ *   传布尔仍按内置包的代表版式（旧调用方零改动，结论不变）。
+ */
+function lessonInfographicLayout(arg) {
+  if (arg && typeof arg === 'object') return normPack.resolveNormPack(arg).infographic.lessonLayout;
+  return arg ? LESSON_LAYOUT.FIVE_PHASE : LESSON_LAYOUT.FLEXIBLE;
 }
 
 /**
@@ -127,6 +133,34 @@ function pptStyleModePatch(payload = {}, wf = null) {
   return { pptStyleMode: p.styleMode };
 }
 
+/**
+ * 导出主题（C2 · 2026-09-30 · 老师拍板⑤）：规范包 ppt.exportTheme。
+ *   广纺织包 = 'gft_standard'（导出强制广纺织标准，与改动前逐字相同）；通用 / 其它包 = null（按老师所选模板，未选 magazine_editorial，主色不强制）。
+ *   消费方：export/ppt.js · resolveExportStyle（只读这里，不自己判学校）。
+ */
+function exportThemeOf(ctx = {}) {
+  const t = normPack.resolveNormPack(ctx).ppt.exportTheme;
+  return typeof t === 'string' && t.trim() ? t.trim() : null;
+}
+
+/**
+ * 学校追加规则（C3 · 2026-09-30）：规范包 extraRules 里已经落成文字的条目（老师选包时快照解析好，见 services/norm-pack-store）。
+ *   只认快照里的文字，不在这里读文件；内置广纺织 / 通用包为空 → []（广纺织 prompt 逐字不变）。
+ *   消费方：knowledge-graph.service · contextInjectionText（六条生成链唯一上下文注入口）。
+ */
+function normExtraRulesOf(ctx = {}) {
+  const rules = normPack.resolveNormPack(ctx).extraRules;
+  return (Array.isArray(rules) ? rules : [])
+    .map((r) => (typeof r === 'string' ? r : (r && typeof r.text === 'string' ? r.text : '')))
+    .map((t) => String(t || '').trim())
+    .filter(Boolean);
+}
+
+/** 老师可选的内置包目录（开课选包 / 管理接口列表用；只读、深冻结） */
+function normPackCatalog() {
+  return normPack.listSelectablePacks();
+}
+
 module.exports = {
   TEACHING_MODE,
   LESSON_LAYOUT,
@@ -141,6 +175,10 @@ module.exports = {
   reportUsesFivePhase,
   phaseTerm,
   lessonInfographicLayout,
+  exportThemeOf,
+  normExtraRulesOf,
+  normPackCatalog,
+  TEACHING_MODES: normPack.TEACHING_MODES,
   resolveNormPack: normPack.resolveNormPack,   // 方案 §2.4：teaching-mode.resolveNormPack(ctx)（实现在 shared/norm-pack）
   _internal: { GZTEXTILE_RE, GZTEXTILE_DOMAIN, detectDomain },
 };
