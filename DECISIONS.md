@@ -582,3 +582,18 @@
   - 广纺织（服装产品传播，40 分钟/学时，无素材）：17.7 分钟；49 次 / 31.9 万入 / 5.6 万出，估 ¥0.37。老师动作同样补了第 1 节作业次数。outcome 绿 11 / 红 1（第 2 节测验复核 warn → 未自动确认）。**回归**：两节设计仍为启授创展拓五段（无 phaseMode 标记），课件各含互评页（第 11 页）。
   - 另有两次中断的尝试未计入上表：第 1 次发现"先修把讲稿落回未确认"后主动停掉修复；第 2 次 FDE 跑到批量讲稿时本机网络中断进程退出。当日 experiment 台账从 1809 → 2653 次（仅最后一次 FDE）。
 - **遗留 / 可能翻车**：① 讲稿 AI 审核"返回无法解析为 JSON"两次真跑都出现，REVIEW_SKIPPED 会让整节下游受阻——需单独查审核 prompt / 解析；② 复核 warn 一律不自动确认 → 验收红，老师要逐件处理（广纺织测验、FDE 微课都中招），是否放宽待拍板；③ AI 生成的进度表常缺「作业次数」，⑦ 之后样章作业必挡，建议 B3 开课检查里提前提示；④ 并发只在 pglite 验过；⑤ 配图分支只接线未真跑；⑥ 老师在高级模式的确认会把 autoPath.reviewed 置真（db 层规则），验收"未复核"计数会随之变少——语义上算老师看过。
+
+## 2026-09-29 B3 前两项拍板（按推荐）
+- ①验收红黄口径：只有 block（必改）/ 生成失败 / 上游受阻 = 红；复核只有 warn（提醒）的件 = 黄，验收页提供「我看过了，全部确认」一键确认黄项（经现有确认 handler，不绕复核）；红项仍不可直接通过。
+- ②作业题数：放宽到 1–6 道，严格按进度表「作业次数」出题（原 service 下限 2 取消）。
+- 开课向导提前检查进度表「作业次数」缺项（B2 真跑发现 AI 生成的进度表常缺此项）。
+
+## 2026-09-29 B2 遗留①：讲稿 AI 审核「返回无法解析为 JSON」根因 = 截断（修解析 + 预算 + 重试一次，prompt 一字不动）
+- **根因（B2 真跑 trace 坐实）**：FDE 第 2 节审核调用 `tokensOut=1200` = `review.service` 写死的 `maxTokens: 1200`，回复 2593 字、开头就是 `{`（无围栏、无前后缀、无中文引号），尾巴停在字符串中间 `"text": "我们之前跑过21个场景，` → `JSON.parse` 挂 → `mkSkip` → REVIEW_SKIPPED → 第 2 节测验 / 作业 / 微课受阻。同课另一次审核 1062 token 也贴着上限。审核回复约 2.2 字/token；有素材的课 shallow_reference 条目多（FDE 1062 / ≥1200），广纺织 389–547。端点无思考 token（reasoning=0），不是 09-15 判官那种思考吃预算。**另一处误导**：formal 日志对"没审"也打「AI 审核通过：score=0 subscores={}」。
+- **接线**：生产路径 = 批量整节单 `v2:lectureLessonBatchStep` → `v2:lessonGenerateFormal` → `review.service.reviewAndRevise`（审核 prompt 在 review.service 内）→ qualityMeta.reviewSkipped → `v2:lessonConfirm` 的 `reviewGate` 判 `REVIEW_SKIPPED` → 整节单 ok:false + noRetry → `lesson.fail` 事件（error 截 300 字进 run_events）。真 API 复现：同草稿把审核预算压到 400 → finish_reason=length → 旧代码 REVIEW_SKIPPED。
+- **修法（review.service / l3-judge.service / lesson.handlers 三处）**：① 预算 1200 → `REVIEW_MAX_TOKENS = 4000`；② 解析复用 `l3-judge.parseJudgeJson`（09-13 括号配平），给它补"字符串外去尾逗号"（只放宽失败路径，原来能解的结果不变）；③ `finish_reason=length` 一律判"被截断"作废（与 09-15 判官同口径：不拿半截当结论）；缺 score / score 非数字也判解析失败（原来 `Number(score) || 5` 会默认 5 分）；④ 解析失败**只重试审核一次**（同一请求，不重生成讲稿），两次都失败才 skip，skipReason = 「审核返回无法解析为 JSON（共 2 次均失败；末次：原因；回复尾「…」）」≤230 字；qualityMeta 新增 `reviewAttempts` / `reviewParseFailures`（每次 finish_reason / token / 回复首尾 200 字）；formal 日志对 reviewed=false 改打「AI 审核未完成」。审核调用失败（网络等）仍立即 skip、不重试（行为未变）。H10/H11：解析失败永远 reviewed=false。
+- **广纺织红线**：审核 system / user prompt 未改一字——改动前用 mock 捕获广纺织与 FDE 两种上下文的 prompt sha256，门禁逐字比对；变化只有 max_tokens 与解析。
+- **门禁**：新 `scripts/verify-review-parse.js` 28 条入 gate（l3-judge-budget 之后），另设 `npm run verify:review-parse`；冻结 fixture `scripts/e2e/fixtures/review-reply-b2-fde.json`（sha256 锁在脚本里；含 B2 trace 两条原记录 + 真 API 截断原文 + 真 API 完整原文；B2 当时的完整原文 trace 只留首尾 340 字，未落盘）。变异自测：去掉重试 → 7 挂；预算改回 1200 → 1 挂；不判 length → 4 挂。gen-knowledge-maps 重生成 verify-matrix（gate 37 步）。
+- **gate**：主目录 Git Bash `npm run verify:gate` EXIT=1——两轮分别挂在 verify-course-flow（第 1 轮）与 canvas 3 条（F100 建课守卫 / 目标弹窗，第 2 轮），均为另一会话同时在改的 B3 文件（course-flow / intake / V2App / CreateCourseModal），本次改动未触及；review-parse 28/0。干净 worktree（HEAD + 仅本次改动，LF 检出）：前 32 步全绿，canvas 987/2 仅挂 F99 两条（worktree 的 `.git` 是文件、钩子路径不存在，环境产物），web / render / ui-shell / ui-seeded / admin-console 全绿。
+- **真 API 复验**（开发 key，tag=experiment，pglite 文件库，FDE 第 2 节同一份草稿 10907 字，只跑正式稿 + 审核）：改前 3/3 审过（544–650 token，这份草稿没触发截断）；改后 3/3 审过（405–566 token，预算 4000，attempts=1）；强制首次截断（首审预算 400）→ 第 2 次按 4000 成功，attempts=2，1/1。全部花费（含两次备料：素材索引 / 语境 / 进度表 / 设计 / 课件 / 草稿）883 次调用 / 55.3 万入 / 8.0 万出，约 ¥0.60；其中改后 3 次复验 ¥0.071。
+- **顺带发现（未修）**：备料时 FDE 第 2 节教学设计连续两次「JSON 解析失败：Expected ',' or '}' after property value」（第 3 次才过），设计生成也有 JSON 脆弱性，待单独查。

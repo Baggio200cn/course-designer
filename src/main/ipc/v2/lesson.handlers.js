@@ -1168,8 +1168,11 @@ function register(ipcMain, getDeps) {
           if (reviewMeta?.revised_success && reviewMeta.revised) {
             console.log(`[v2:lessonGenerateFormal] AI 审核触发自动修订（原 ${finalScript.length} 字 → 修订后 ${reviewMeta.revised.length} 字）`);
             finalScript = reviewMeta.revised;
+          } else if (reviewMeta && reviewMeta.reviewed === false) {
+            // 2026-09-29 B2 遗留①：原来这里对"没审"也打「AI 审核通过：score=0」，日志把 REVIEW_SKIPPED 伪装成通过
+            console.warn(`[v2:lessonGenerateFormal] AI 审核未完成（未经审核，确认前需老师知情）：${reviewMeta.skipReason}`);
           } else {
-            console.log(`[v2:lessonGenerateFormal] AI 审核通过：score=${reviewMeta?.score} subscores=${JSON.stringify(reviewMeta?.subscores || {})}`);
+            console.log(`[v2:lessonGenerateFormal] AI 审核通过：score=${reviewMeta?.score} attempts=${reviewMeta?.attempts || 1} subscores=${JSON.stringify(reviewMeta?.subscores || {})}`);
           }
         } catch (e) {
           console.warn(`[v2:lessonGenerateFormal] reviewAndRevise 失败（不阻断）：${e.message}`);
@@ -1209,6 +1212,9 @@ function register(ipcMain, getDeps) {
             //   reviewed=false 时 reviewSkipped=true + 原因，前端据此显示"⚠ 本稿未经 AI 审核"。
             reviewSkipped: reviewMeta ? reviewMeta.reviewed === false : true,
             reviewSkipReason: reviewMeta?.skipReason || (reviewMeta ? '' : '未启用审核'),
+            // 2026-09-29 B2 遗留①：审核调用次数（解析失败重试一次）+ 每次失败的诊断（原因 / finish_reason / token / 回复首尾 200 字）
+            reviewAttempts: reviewMeta?.attempts || 0,
+            reviewParseFailures: Array.isArray(reviewMeta?.parseFailures) ? reviewMeta.parseFailures : [],
             reviewSuggestions: reviewMeta?.suggestions || [],
             // 2026-05-15 v4.1.4：把 review issues 也带给前端，否则老师看不到 AI 具体指出哪里有问题
             reviewIssues: Array.isArray(reviewMeta?.issues) ? reviewMeta.issues : [],

@@ -1,0 +1,48 @@
+{
+ "_readme": "冻结 fixture（H15 纪律：只读考题，禁止被管线重跑覆写）。来源：2026-09-29 课程会话 B2 真 API 实跑 FDE 课（中国移动人工智能研究室）讲稿审核 REVIEW_SKIPPED 复盘。b2Trace = B2 真跑 trace.jsonl 里两条讲稿审核调用的原记录（trace 只存首 220 + 尾 120 字摘要，完整原文未落盘）；第 2 条 tokensOut=1200 恰好等于当时 max_tokens=1200，尾巴停在字符串中间 = 截断。capturedTruncated = 同一门课第 2 节草稿、原审核 prompt 逐字不变、只把审核预算压到 400 在真 API 上逼出的 finish_reason=length 截断原文（完整）。capturedComplete = 同一草稿、原预算 1200 下的真 API 完整审核回复（finish_reason=stop）。围栏 / 尾逗号两例由门禁在 capturedComplete 上确定性变形得到。",
+ "b2BudgetAtFailure": 1200,
+ "b2Trace": [
+  {
+   "at": "2026-09-29T10:59:33.428Z",
+   "ok": true,
+   "ms": 21413,
+   "tokensIn": 7950,
+   "tokensOut": 1062,
+   "outputChars": 2255,
+   "outputDigest": "{\n  \"score\": 5,\n  \"shouldRevise\": true,\n  \"referenceFusionDepth\": 4,\n  \"fiveStepTransform\": 3,\n  \"timelineConsistency\": 8,\n  \"copyrightSafety\": 8,\n  \"topicCoherence\": 7,\n  \"issues\": [\n    {\n      \"type\": \"shallow_referen\n…〔省略 1915 字〕…\nxploration目录名的对应内容。\"\n    }\n  ],\n  \"summary\": \"讲稿整体主题贴合课程要求、课时逻辑基本通顺，但存在大量素材未覆盖的无效引用，未完整落地五段式教学转化要求，需修正无效引用并补充结构化教学环节。\"\n}"
+  },
+  {
+   "at": "2026-09-29T11:10:16.786Z",
+   "ok": true,
+   "ms": 25293,
+   "tokensIn": 7623,
+   "tokensOut": 1200,
+   "outputChars": 2593,
+   "outputDigest": "{\n  \"score\": 5,\n  \"shouldRevise\": true,\n  \"referenceFusionDepth\": 5,\n  \"fiveStepTransform\": 3,\n  \"timelineConsistency\": 7,\n  \"copyrightSafety\": 6,\n  \"topicCoherence\": 8,\n  \"issues\": [\n    {\n      \"type\": \"shallow_referen\n…〔省略 2253 字〕…\n免编造未授权平台名称。\"\n    },\n    {\n      \"type\": \"shallow_reference\",\n      \"location\": \"第5页 教师讲述部分\",\n      \"text\": \"我们之前跑过21个场景，"
+  }
+ ],
+ "capturedTruncated": {
+  "meta": {
+   "finishReason": "length",
+   "tokensIn": 7644,
+   "tokensOut": 400,
+   "reasoningTokens": 0,
+   "contentChars": 910,
+   "maxTokens": 400
+  },
+  "requestMaxTokens": 400,
+  "raw": "{\n  \"score\": 4,\n  \"shouldRevise\": true,\n  \"referenceFusionDepth\": 4,\n  \"fiveStepTransform\": 2,\n  \"timelineConsistency\": 7,\n  \"copyrightSafety\": 8,\n  \"topicCoherence\": 5,\n  \"issues\": [\n    {\n      \"type\": \"shallow_reference\",\n      \"location\": \"第1页 教师讲述部分\",\n      \"text\": \"〔来源：03-ship-your-first-managed-agent.md·第29段〕\",\n      \"fix\": \"该引用素材未在给定reference_excerpt中提供，属于无效引用，删除该段相关内容，替换为给定素材内的合规知识点。\"\n    },\n    {\n      \"type\": \"shallow_reference\",\n      \"location\": \"第4页 梳理部署风险点部分\",\n      \"text\": \"装依赖的时候用国内pip源就能顺利跑通\",\n      \"fix\": \"给定素材未提及pip源相关内容，属于超出素材范围内容，删除该表述，替换为素材规定的bun环境离线替代方案。\"\n    },\n    {\n      \"type\": \"missing_five_step\",\n      \"location\": \"所有实操模块\",\n      \"text\": \"无五段式教学结构，无量化评价标准\",\n      \"fix\": \"每个核心实操知识点补充五段式结构：投影素材原文、指定观察细节、讲解素材内参数、明确学生操作、设置4-6项可量化10分制评价指标。\"\n    },\n    {\n      \"type\": \"topic_drift\",\n      \"location\": \"第6页 排查依赖下载异常部分\",\n      \"text\": \"针对requirements.txt里的4个依赖下限场景\",\n      \"fix"
+ },
+ "capturedComplete": {
+  "meta": {
+   "finishReason": "stop",
+   "tokensIn": 7644,
+   "tokensOut": 577,
+   "reasoningTokens": 0,
+   "contentChars": 1255,
+   "maxTokens": 1200
+  },
+  "requestMaxTokens": 1200,
+  "raw": "{\n  \"score\": 5,\n  \"shouldRevise\": true,\n  \"referenceFusionDepth\": 4,\n  \"fiveStepTransform\": 3,\n  \"timelineConsistency\": 8,\n  \"copyrightSafety\": 7,\n  \"topicCoherence\": 7,\n  \"issues\": [\n    {\n      \"type\": \"shallow_reference\",\n      \"location\": \"第1页《环境部署实操》\",\n      \"text\": \"〔来源：03-ship-your-first-managed-agent.md·第29段〕\",\n      \"fix\": \"该引用素材未在给定reference_excerpt中提供，需删除，替换为素材内已有的合规相关内容，如数据出境、脱敏要求相关表述。\"\n    },\n    {\n      \"type\": \"shallow_reference\",\n      \"location\": \"第2页《明确学习目标》\",\n      \"text\": \"〔来源：01-how-we-claude-code.md·第570段、第571段〕\",\n      \"fix\": \"给定素材无该段落内容，需删除无效引用，直接对应素材里的5个既定教学环节时长要求表述。\"\n    },\n    {\n      \"type\": \"missing_five_step\",\n      \"location\": \"全讲稿各实操模块\",\n      \"text\": \"无完整五段式教学结构，无量化评价标准\",\n      \"fix\": \"每个核心实操知识点补充投影素材、学生观察、教师讲解、学生操作、10分制可量化评价标准的五段结构，删除通用话术。\"\n    },\n    {\n      \"type\": \"missing_steps\",\n      \"location\": \"第7页《调用验证接口》\",\n      \"text\": \"接口调用操作步骤未写完，内容中断\",\n      \"fix\": \"补全调用`window.__verify`下`manifest()`/`current()`/`runAll()`的完整操作路径，明确输出结果要求。\"\n    },\n    {\n      \"type\": \"shallow_reference\",\n      \"location\": \"第5页《安装项目依赖》\",\n      \"text\": \"课件实测用的bun版本是1.3.12\",\n      \"fix\": \"素材禁止编造软件版本号，需删除具体版本号，替换为「输入`bun --version`确认环境正常即可」。\"\n    }\n  ],\n  \"summary\": \"讲稿存在无效素材引用、编造软件版本、实操内容中断、未完成五段式教学转化等问题，需补充完善合规内容与完整实操流程。\"\n}"
+ }
+}

@@ -38,7 +38,28 @@ function loadJudgePrompt(designContent) {
   return fs.readFileSync(p, 'utf8');
 }
 
-/** 从 AI 回复文本里抠 JSON（与 pipeline 同风格的宽容解析） */
+/** 去掉字符串外的尾逗号（`,}` / `,]`）；字符串内原样保留。2026-09-29 讲稿审核复用本解析时补上 */
+function stripTrailingCommas(s) {
+  let out = ''; let inStr = false; let esc = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (inStr) { out += ch; if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
+    if (ch === '"') { inStr = true; out += ch; continue; }
+    if (ch === ',') { let j = i + 1; while (j < s.length && /\s/.test(s[j])) j++; if (s[j] === '}' || s[j] === ']') continue; }
+    out += ch;
+  }
+  return out;
+}
+function parseLenient(slice) {
+  try { return JSON.parse(slice); } catch (e) {
+    const fixed = stripTrailingCommas(slice);
+    if (fixed !== slice) return JSON.parse(fixed);
+    throw e;
+  }
+}
+
+/** 从 AI 回复文本里抠 JSON（与 pipeline 同风格的宽容解析）
+ *  2026-09-29：讲稿审核（review.service）复用本函数（唯一宽容解析实现）；严格解析失败再试"去尾逗号"——只放宽失败路径，原来能解析的结果不变。 */
 function parseJudgeJson(rawText) {
   // 2026-09-13 仪器修复：夜跑连续多晚「judge 回复中未找到 JSON」——模型偶尔带 ```json 围栏、
   //   前后加解释、或尾部多一个 }。原实现只取首 { 到末 }，围栏/尾巴一多就炸 → PPT L3 盲判。
@@ -52,11 +73,11 @@ function parseJudgeJson(rawText) {
     if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
     if (ch === '"') inStr = true;
     else if (ch === '{') depth++;
-    else if (ch === '}') { depth--; if (depth === 0) { try { return JSON.parse(text.slice(start, i + 1)); } catch (_) { break; } } }
+    else if (ch === '}') { depth--; if (depth === 0) { try { return parseLenient(text.slice(start, i + 1)); } catch (_) { break; } } }
   }
   const end = text.lastIndexOf('}');
   if (end <= start) throw new Error(`judge 回复中未找到 JSON（回复头：${text.slice(0, 80)}）`);
-  try { return JSON.parse(text.slice(start, end + 1)); } catch (e) { throw new Error(`judge JSON 解析失败：${e.message}（回复头：${text.slice(0, 80)}）`); }
+  try { return parseLenient(text.slice(start, end + 1)); } catch (e) { throw new Error(`judge JSON 解析失败：${e.message}（回复头：${text.slice(0, 80)}）`); }
 }
 
 /** 压缩页面 JSON 给 judge 看（去掉与判定无关的重字段，省 token） */
