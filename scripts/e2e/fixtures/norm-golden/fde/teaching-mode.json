@@ -1,0 +1,17 @@
+{
+ "calls": [],
+ "result": {
+  "defaultPptStyleMode": "reference",
+  "isFivePhaseByCtx": false,
+  "isFivePhaseCourse": false,
+  "lessonInfographicLayout": "design_lesson_flex",
+  "phaseTerm": "教学环节",
+  "resolvePptStyleMode": {
+   "gnfzExplicit": "gnfz",
+   "gnfzImplicit": "reference",
+   "none": "reference",
+   "reference": "reference"
+  },
+  "teachingModeOf": "flexible"
+ }
+}

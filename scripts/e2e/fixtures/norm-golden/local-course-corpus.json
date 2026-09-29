@@ -1,0 +1,91 @@
+{
+ "note": "本机存量课程（school, 课程名）语料：2026-09-30 从 %APPDATA%/*/course-designer-data.json 读取（7 个数据目录，去重），脱敏规则：「X老师」→「某老师」。只读取，未改动任何数据文件。verify-norm-pack 用它做新旧判定逐一相等。",
+ "source": "local-appdata",
+ "count": 21,
+ "pairs": [
+  {
+   "school": "",
+   "courseName": " 匠心于形、传播有声——服装POP海报创意设计"
+  },
+  {
+   "school": "",
+   "courseName": "第一节 服装产品传播起源"
+  },
+  {
+   "school": "",
+   "courseName": "店铺三维表现"
+  },
+  {
+   "school": "",
+   "courseName": "服装产品传播"
+  },
+  {
+   "school": "",
+   "courseName": "服装产品传播模型"
+  },
+  {
+   "school": "",
+   "courseName": "服装陈列基础"
+  },
+  {
+   "school": "",
+   "courseName": "服装快闪店陈列技巧"
+  },
+  {
+   "school": "",
+   "courseName": "服装POP海报创意设计"
+  },
+  {
+   "school": "广州纺校",
+   "courseName": "服装产品传播"
+  },
+  {
+   "school": "广州纺校",
+   "courseName": "服装产品传播-第7节门店陈列传播核心逻辑-录屏测试"
+  },
+  {
+   "school": "广州纺校",
+   "courseName": "服装产品传播（某老师真测0613）"
+  },
+  {
+   "school": "广州纺校",
+   "courseName": "门店陈列传播核心逻辑"
+  },
+  {
+   "school": "广州市纺织服装职业学校",
+   "courseName": "服装产品传播"
+  },
+  {
+   "school": "广州市纺织服装职业学校",
+   "courseName": "服装产品传播（端到端 4 节并行测试）"
+  },
+  {
+   "school": "",
+   "courseName": "匠心于形、传播有声——服装POP海报创意设计"
+  },
+  {
+   "school": "",
+   "courseName": "菊花LED补光电路装置"
+  },
+  {
+   "school": "",
+   "courseName": "时尚是个圈"
+  },
+  {
+   "school": "",
+   "courseName": "图文排版"
+  },
+  {
+   "school": "驭课测试学校",
+   "courseName": "机器视觉技术（第2章·光学与成像基础）"
+  },
+  {
+   "school": "中山火炬职业院校",
+   "courseName": "中山市“湾区光谷”光学产业要素分析暨职业院校相关专业课程的优化"
+  },
+  {
+   "school": "UI9168",
+   "courseName": "服装产品传播"
+  }
+ ]
+}

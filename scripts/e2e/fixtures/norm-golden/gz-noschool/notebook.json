@@ -1,0 +1,48 @@
+{
+ "calls": [],
+ "result": {
+  "className": "金样班",
+  "contentLevelKey": "",
+  "courseCode": null,
+  "courseMaterials": [
+   {
+    "fileName": "服装陈列与展示设计·教材节选.md",
+    "tags": [
+     "content"
+    ],
+    "text": "陈列的基本原则包括对称、重复与节奏。第一段：橱窗展示设计需确定主题、色彩与道具。第二段：服装陈列要考虑动线与视线高度。第三段：案例——某快时尚门店通过色彩分区陈列提升连带销售。"
+   }
+  ],
+  "currentFrameworkId": null,
+  "currentStage": "material",
+  "department": "",
+  "description": "服装陈列与展示设计课程目标：学生能完成本课程核心任务。",
+  "grade": null,
+  "hoursPerSession": 2,
+  "implementationData": null,
+  "industryScenarios": "",
+  "jobTargets": "",
+  "learnerProfile": "",
+  "linkedResources": [],
+  "minutesPerHour": 40,
+  "name": "服装陈列与展示设计",
+  "practiceHours": 0,
+  "prerequisite": null,
+  "researchNotes": null,
+  "school": "",
+  "schoolFullName": "",
+  "schoolPresetId": "",
+  "semester": "",
+  "sessionsPerWeek": 0,
+  "softwareTools": "",
+  "teacher": "金样老师",
+  "teachingMaterials": "",
+  "teachingSchedule": null,
+  "termsPerYear": 0,
+  "textbook": "",
+  "theoryHours": 0,
+  "totalHours": 4,
+  "weeksPerTerm": 0,
+  "workspacePath": null
+ }
+}

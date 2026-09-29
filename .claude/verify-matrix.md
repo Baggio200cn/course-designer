@@ -19,7 +19,7 @@
 | scripts/deploy/* | `ssh 到服务器跑 deploy.sh 看 healthz` | 部署脚本本身没有单测，只能真跑 |
 | CLAUDE.md / .claude/*.md | `npm run verify:docs` | 入口页 ≤200 行 / DECISIONS 入口 <700 行 / 地图无漂移 |
 
-## `npm run verify:gate` 的组成（39 步，全绿才允许部署重启）
+## `npm run verify:gate` 的组成（41 步，全绿才允许部署重启）
 
 1. `node scripts/verify-contracts-v8.js`
 2. `node scripts/verify-db-async.js`
@@ -37,31 +37,33 @@
 14. `node scripts/verify-batch-step.js`
 15. `node scripts/verify-source-contract.js`
 16. `node scripts/verify-teaching-mode.js`
-17. `node scripts/verify-ppt-reference-gate.js`
-18. `node scripts/verify-course-flow.js`
-19. `node scripts/verify-credit-meter.js`
-20. `node scripts/verify-l3-judge-budget.js`
-21. `node scripts/verify-review-parse.js`
-22. `node scripts/verify-design-parse.js`
-23. `node scripts/verify-batch-ux.js`
-24. `node scripts/verify-visual-world.js`
-25. `node scripts/gen-job-channels.js --check`
-26. `node scripts/verify-workflow-integration-v8.js`
-27. `node scripts/verify-migrations-runner-v8.js`
-28. `node scripts/verify-export-content-v8.js`
-29. `node scripts/verify-schedule-hours-conservation.js`
-30. `node scripts/verify-boot-hardening.js`
-31. `node scripts/verify-home-progress.js`
-32. `node scripts/verify-doc-consistency.js`
-33. `node scripts/verify-workspace-canvas-v1.js`
-34. `node scripts/verify-web-server.js`
-35. `node scripts/verify-render-shim.js`
-36. `node scripts/verify-ui-shell-v49.js`
-37. `node scripts/verify-ui-seeded-v49.js`
-38. `node scripts/verify-ui-flow-v1.js`
-39. `npm run verify:admin-console`
+17. `node scripts/verify-norm-golden.js`
+18. `node scripts/verify-norm-pack.js`
+19. `node scripts/verify-ppt-reference-gate.js`
+20. `node scripts/verify-course-flow.js`
+21. `node scripts/verify-credit-meter.js`
+22. `node scripts/verify-l3-judge-budget.js`
+23. `node scripts/verify-review-parse.js`
+24. `node scripts/verify-design-parse.js`
+25. `node scripts/verify-batch-ux.js`
+26. `node scripts/verify-visual-world.js`
+27. `node scripts/gen-job-channels.js --check`
+28. `node scripts/verify-workflow-integration-v8.js`
+29. `node scripts/verify-migrations-runner-v8.js`
+30. `node scripts/verify-export-content-v8.js`
+31. `node scripts/verify-schedule-hours-conservation.js`
+32. `node scripts/verify-boot-hardening.js`
+33. `node scripts/verify-home-progress.js`
+34. `node scripts/verify-doc-consistency.js`
+35. `node scripts/verify-workspace-canvas-v1.js`
+36. `node scripts/verify-web-server.js`
+37. `node scripts/verify-render-shim.js`
+38. `node scripts/verify-ui-shell-v49.js`
+39. `node scripts/verify-ui-seeded-v49.js`
+40. `node scripts/verify-ui-flow-v1.js`
+41. `npm run verify:admin-console`
 
-## package.json 里全部 verify 命令（29 个）
+## package.json 里全部 verify 命令（31 个）
 
 | 命令 | 内容 |
 |---|---|
@@ -90,12 +92,14 @@
 | `npm run verify:db-parity` | `node scripts/verify-db-pg-parity.js` |
 | `npm run verify:admin-console` | `node scripts/verify-admin-console.js` |
 | `npm run verify:teaching-mode` | `node scripts/verify-teaching-mode.js` |
+| `npm run verify:norm-golden` | `node scripts/verify-norm-golden.js` |
+| `npm run verify:norm-pack` | `node scripts/verify-norm-pack.js` |
 | `npm run verify:ppt-reference-gate` | `node scripts/verify-ppt-reference-gate.js` |
 | `npm run verify:course-flow` | `node scripts/verify-course-flow.js` |
 | `npm run verify:review-parse` | `node scripts/verify-review-parse.js` |
 | `npm run verify:design-parse` | `node scripts/verify-design-parse.js` |
 
-## scripts/ 下全部 verify 脚本（72 个）
+## scripts/ 下全部 verify 脚本（74 个）
 
 - `scripts/verify-admin-console.js`
 - `scripts/verify-agent-memory.js`
@@ -135,6 +139,8 @@
 - `scripts/verify-material-index.js`
 - `scripts/verify-micro-video-service.js`
 - `scripts/verify-migrations-runner-v8.js`
+- `scripts/verify-norm-golden.js`
+- `scripts/verify-norm-pack.js`
 - `scripts/verify-operation-compression.js`
 - `scripts/verify-parallel-fanout.js`
 - `scripts/verify-ppt-dynamic-exercise.js`
@@ -170,8 +176,9 @@
 - `scripts/verify-workflow-integration-v8.js`
 - `scripts/verify-workspace-canvas-v1.js`
 
-## scripts/e2e/（52 个）
+## scripts/e2e/（53 个）
 
+- `scripts/e2e/capture-gz-golden.js`
 - `scripts/e2e/capture-manual-v48.js`
 - `scripts/e2e/e2e-4lessons-parallel-real.js`
 - `scripts/e2e/e2e-claude-test.js`

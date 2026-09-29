@@ -1,0 +1,20 @@
+{
+  "id": "generic-flexible",
+  "version": 1,
+  "name": "通用 · 按本节内容自拟教学环节",
+  "match": null,
+  "teachingMode": "flexible",
+  "units": null,
+  "ppt": {
+    "defaultStyleMode": "reference",
+    "exportTheme": null
+  },
+  "courseProfileMap": null,
+  "infographic": {
+    "lessonLayout": "design_lesson_flex"
+  },
+  "intake": {
+    "pptReferences": "required"
+  },
+  "extraRules": []
+}

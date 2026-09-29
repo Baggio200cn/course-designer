@@ -1,0 +1,737 @@
+{
+ "calls": [
+  {
+   "sha256": "d1352f0412402b88672402ca185f347fcb93ca05ca413dcc266b3ea7c3a151f6",
+   "endpoint": "/api/v3/chat/completions",
+   "model": "ep-golden-text",
+   "temperature": 0.2,
+   "max_tokens": 4500,
+   "response_format": null,
+   "reasoning_effort": null,
+   "extraKeys": [],
+   "systemSha": "b10ab4bd7a06d748649e0296508fd531f38a6cd6ca3495e2f1eb206938abc0e6",
+   "userSha": "54caa03ab70fced5326ceffdb9ed40a45df1f6837d1b2882ab355a24f0c75643"
+  }
+ ],
+ "result": {
+  "data": {
+   "report": {
+    "_stats": {
+     "teacherFillProgress": {
+      "filled": 0,
+      "ratio": 0,
+      "totalSlots": 9
+     },
+     "upstreamCount": 4,
+     "upstreamSummary": {
+      "hasDesign": true,
+      "hasHomework": false,
+      "hasLecture": true,
+      "hasMicroVideo": false,
+      "hasPpt": true,
+      "hasQuiz": false,
+      "hasSchedule": true
+     }
+    },
+    "academicYear": "",
+    "courseName": "中国移动 AI 研究室 FDE 培训课",
+    "dossier": {
+     "artifactsIndex": [
+      {
+       "confirmed": true,
+       "dir": "<DATA>/users/YK-GOLDEN-fde/documents/驭课课程/中国移动 AI 研究室 FDE 培训课/01-教学进度表",
+       "fileName": "中国移动 AI 研究室 FDE 培训课-教学进度表.docx",
+       "lessonNumber": 0,
+       "stage": "schedule",
+       "stageTitle": "教学进度表",
+       "title": "4 学时教学进度表",
+       "type": "schedule_table"
+      },
+      {
+       "confirmed": true,
+       "dir": "<DATA>/users/YK-GOLDEN-fde/documents/驭课课程/中国移动 AI 研究室 FDE 培训课/02-教学设计",
+       "fileName": "第01次课-需求澄清与方案设计.docx",
+       "lessonNumber": 1,
+       "stage": "design",
+       "stageTitle": "教学设计",
+       "title": "教学设计 · 第1节「需求澄清与方案设计」（2学时）",
+       "type": "design_doc"
+      },
+      {
+       "confirmed": true,
+       "dir": "<DATA>/users/YK-GOLDEN-fde/documents/驭课课程/中国移动 AI 研究室 FDE 培训课/02-教学设计",
+       "fileName": "第02次课-部署托管智能体.docx",
+       "lessonNumber": 2,
+       "stage": "design",
+       "stageTitle": "教学设计",
+       "title": "教学设计 · 第2节「部署托管智能体」（2学时）",
+       "type": "design_doc"
+      },
+      {
+       "confirmed": false,
+       "dir": "<DATA>/users/YK-GOLDEN-fde/documents/驭课课程/中国移动 AI 研究室 FDE 培训课/02-教学设计",
+       "fileName": "第03次课-未命名.docx",
+       "lessonNumber": 3,
+       "stage": "design",
+       "stageTitle": "教学设计",
+       "title": "教学设计 · 第3节「导入」（?学时）",
+       "type": "design_doc"
+      },
+      {
+       "confirmed": true,
+       "dir": "<DATA>/users/YK-GOLDEN-fde/documents/驭课课程/中国移动 AI 研究室 FDE 培训课/03-教学课件",
+       "fileName": "第01次课-需求澄清与方案设计.pptx",
+       "lessonNumber": 1,
+       "stage": "ppt",
+       "stageTitle": "教学课件",
+       "title": "中国移动 AI 研究室 FDE 培训课-第1节-PPT页级框架",
+       "type": "ppt_outline"
+      },
+      {
+       "confirmed": true,
+       "dir": "<DATA>/users/YK-GOLDEN-fde/documents/驭课课程/中国移动 AI 研究室 FDE 培训课/04-课堂讲稿",
+       "fileName": "第01次课-需求澄清与方案设计.docx",
+       "lessonNumber": 1,
+       "stage": "lecture",
+       "stageTitle": "课堂讲稿",
+       "title": "第 1 节·需求澄清与方案设计（2学时）",
+       "type": "lecture_final"
+      },
+      {
+       "confirmed": false,
+       "dir": "<DATA>/users/YK-GOLDEN-fde/documents/驭课课程/中国移动 AI 研究室 FDE 培训课/05-在线测验",
+       "fileName": "第01次课-需求澄清与方案设计.html",
+       "lessonNumber": 1,
+       "stage": "quiz",
+       "stageTitle": "在线测验",
+       "title": "第 1 节·在线测验（4 题）",
+       "type": "quiz_set"
+      },
+      {
+       "confirmed": false,
+       "dir": "<DATA>/users/YK-GOLDEN-fde/documents/驭课课程/中国移动 AI 研究室 FDE 培训课/06-课后作业",
+       "fileName": "第01次课-需求澄清与方案设计.docx",
+       "lessonNumber": 1,
+       "stage": "homework",
+       "stageTitle": "课后作业",
+       "title": "第 1 节·课后作业（1 道）",
+       "type": "homework_set"
+      },
+      {
+       "confirmed": false,
+       "dir": "<DATA>/users/YK-GOLDEN-fde/documents/驭课课程/中国移动 AI 研究室 FDE 培训课/07-微课视频",
+       "fileName": "第01次课-需求澄清与方案设计.docx",
+       "lessonNumber": 1,
+       "stage": "video",
+       "stageTitle": "微课视频",
+       "title": "第1节·微课视频方案：本节微课速览",
+       "type": "video_prompt"
+      }
+     ],
+     "completeness": {
+      "confirmed": 4,
+      "generated": 8,
+      "reviewOk": 6,
+      "total": 18
+     },
+     "course": {
+      "className": "金样班",
+      "industryScenarios": "",
+      "jobTargets": "",
+      "learnerProfile": "",
+      "materialCount": 1,
+      "name": "中国移动 AI 研究室 FDE 培训课",
+      "school": "中国移动人工智能研究室",
+      "semester": "",
+      "softwareTools": "",
+      "teacher": "金样老师",
+      "textbook": "",
+      "totalHours": 4
+     },
+     "implementation": {},
+     "knowledge": null,
+     "lessons": [
+      {
+       "lessonNumber": 1,
+       "topic": "需求澄清与方案设计",
+       "totalHours": 2
+      },
+      {
+       "lessonNumber": 2,
+       "topic": "部署托管智能体",
+       "totalHours": 2
+      },
+      {
+       "lessonNumber": 3,
+       "topic": "",
+       "totalHours": 0
+      }
+     ],
+     "matrix": {
+      "rows": [
+       {
+        "cells": {
+         "design": {
+          "review": "ok",
+          "state": "confirmed"
+         },
+         "homework": {
+          "review": "warn",
+          "state": "generated"
+         },
+         "lecture": {
+          "review": "ok",
+          "state": "confirmed"
+         },
+         "ppt": {
+          "review": "ok",
+          "state": "confirmed"
+         },
+         "quiz": {
+          "review": "ok",
+          "state": "generated"
+         },
+         "video": {
+          "review": "warn",
+          "state": "generated"
+         }
+        },
+        "lessonNumber": 1,
+        "topic": "需求澄清与方案设计"
+       },
+       {
+        "cells": {
+         "design": {
+          "review": "ok",
+          "state": "confirmed"
+         },
+         "homework": {
+          "review": null,
+          "state": "missing"
+         },
+         "lecture": {
+          "review": null,
+          "state": "missing"
+         },
+         "ppt": {
+          "review": null,
+          "state": "missing"
+         },
+         "quiz": {
+          "review": null,
+          "state": "missing"
+         },
+         "video": {
+          "review": null,
+          "state": "missing"
+         }
+        },
+        "lessonNumber": 2,
+        "topic": "部署托管智能体"
+       },
+       {
+        "cells": {
+         "design": {
+          "review": "ok",
+          "state": "generated"
+         },
+         "homework": {
+          "review": null,
+          "state": "missing"
+         },
+         "lecture": {
+          "review": null,
+          "state": "missing"
+         },
+         "ppt": {
+          "review": null,
+          "state": "missing"
+         },
+         "quiz": {
+          "review": null,
+          "state": "missing"
+         },
+         "video": {
+          "review": null,
+          "state": "missing"
+         }
+        },
+        "lessonNumber": 3,
+        "topic": ""
+       }
+      ],
+      "stages": [
+       {
+        "stage": "design",
+        "title": "教学设计"
+       },
+       {
+        "stage": "ppt",
+        "title": "教学课件"
+       },
+       {
+        "stage": "lecture",
+        "title": "课堂讲稿"
+       },
+       {
+        "stage": "quiz",
+        "title": "在线测验"
+       },
+       {
+        "stage": "homework",
+        "title": "课后作业"
+       },
+       {
+        "stage": "video",
+        "title": "微课视频"
+       }
+      ]
+     },
+     "quality": {
+      "ledgers": {
+       "ignored": 0,
+       "rejected": 0
+      },
+      "ontology": {
+       "checked": 9,
+       "hard": 0,
+       "soft": 0
+      },
+      "perStage": {
+       "design": {
+        "bad": 0,
+        "ok": 3,
+        "total": 3,
+        "warn": 0
+       },
+       "homework": {
+        "bad": 0,
+        "ok": 0,
+        "total": 1,
+        "warn": 1
+       },
+       "lecture": {
+        "bad": 0,
+        "ok": 1,
+        "total": 1,
+        "warn": 0
+       },
+       "ppt": {
+        "bad": 0,
+        "ok": 1,
+        "total": 1,
+        "warn": 0
+       },
+       "quiz": {
+        "bad": 0,
+        "ok": 1,
+        "total": 1,
+        "warn": 0
+       },
+       "video": {
+        "bad": 0,
+        "ok": 0,
+        "total": 1,
+        "warn": 1
+       }
+      }
+     },
+     "samples": {
+      "design": [
+       {
+        "knowledge": [
+         "理解需求澄清与方案设计的核心概念与三条基本规律",
+         "掌握需求澄清与方案设计的典型分析方法"
+        ],
+        "lessonNumber": 1,
+        "phases": [
+         "场景导入",
+         "原理讲解",
+         "动手实操",
+         "验收复盘"
+        ],
+        "topic": "需求澄清与方案设计"
+       },
+       {
+        "knowledge": [
+         "理解部署托管智能体的核心概念与三条基本规律",
+         "掌握部署托管智能体的典型分析方法"
+        ],
+        "lessonNumber": 2,
+        "phases": [
+         "场景导入",
+         "原理讲解",
+         "动手实操",
+         "验收复盘"
+        ],
+        "topic": "部署托管智能体"
+       },
+       {
+        "knowledge": [
+         "理解本节主题的核心概念与三条基本规律",
+         "掌握本节主题的典型分析方法"
+        ],
+        "lessonNumber": 3,
+        "phases": [
+         "场景导入",
+         "原理讲解",
+         "动手实操",
+         "验收复盘"
+        ],
+        "topic": ""
+       }
+      ],
+      "homework": [
+       {
+        "count": 1,
+        "deliverables": "图文记录一份",
+        "lessonNumber": 1,
+        "minutes": 40,
+        "title": "本节作业 1：完成一份实操记录"
+       }
+      ],
+      "lecture": [
+       {
+        "excerpt": "【P1】教师讲述：同学们，我们来看第 1 页。这一页讲的是本节的一个关键要点，我先给大家讲一个真实的例子，然后请大家对照任务单把关键词写下来。写完以后两人一组互相复述，我会请两组同学来分享。好，我们带着这个问题进入下一页。 【P2】教师讲述：同学们，我们来看第 2 页。这一页讲的是本节的一个关键要点，我先给大家讲一个真实的例子，然后请大家对照任务单把关键词写下来。写完以后两人一组互相复述，我会请两…",
+        "lessonNumber": 1,
+        "narrationChars": 0
+       }
+      ],
+      "ppt": [],
+      "quiz": [
+       {
+        "count": 4,
+        "lessonNumber": 1,
+        "options": [
+         "A. 选项甲",
+         "B. 选项乙",
+         "C. 选项丙",
+         "D. 选项丁"
+        ],
+        "stem": "关于本节第 1 个知识点，下列说法正确的是？"
+       }
+      ],
+      "video": [
+       {
+        "duration": 75,
+        "lessonNumber": 1,
+        "shots": [
+         {
+          "desc": "镜头1：教师在实训室展示样品",
+          "duration": 15,
+          "type": "intro"
+         },
+         {
+          "desc": "镜头2：教师在实训室展示样品",
+          "duration": 15,
+          "type": "content"
+         },
+         {
+          "desc": "镜头3：教师在实训室展示样品",
+          "duration": 15,
+          "type": "content"
+         },
+         {
+          "desc": "镜头4：教师在实训室展示样品",
+          "duration": 15,
+          "type": "content"
+         },
+         {
+          "desc": "镜头5：教师在实训室展示样品",
+          "duration": 15,
+          "type": "content"
+         }
+        ],
+        "topic": "本节微课速览"
+       }
+      ]
+     },
+     "stageDurations": {
+      "stages": [
+       {
+        "count": 0,
+        "done": false,
+        "spanMs": 0,
+        "spanText": "—",
+        "stage": "material",
+        "title": "教师备课空间",
+        "types": [
+         "course_material",
+         "course_context",
+         "course_skeleton"
+        ]
+       },
+       {
+        "confirmedCount": 1,
+        "count": 1,
+        "done": true,
+        "endAt": "<ts>",
+        "spanMs": 73,
+        "spanText": "不足 1 分钟",
+        "stage": "schedule",
+        "startAt": "<ts>",
+        "title": "教学进度表"
+       },
+       {
+        "confirmedCount": 2,
+        "count": 3,
+        "done": true,
+        "endAt": "<ts>",
+        "spanMs": 615,
+        "spanText": "不足 1 分钟",
+        "stage": "design",
+        "startAt": "<ts>",
+        "title": "教学设计"
+       },
+       {
+        "confirmedCount": 1,
+        "count": 1,
+        "done": true,
+        "endAt": "<ts>",
+        "spanMs": 0,
+        "spanText": "—",
+        "stage": "ppt",
+        "startAt": "<ts>",
+        "title": "教学课件"
+       },
+       {
+        "confirmedCount": 1,
+        "count": 1,
+        "done": true,
+        "endAt": "<ts>",
+        "spanMs": 270,
+        "spanText": "不足 1 分钟",
+        "stage": "lecture",
+        "startAt": "<ts>",
+        "title": "课堂讲稿"
+       },
+       {
+        "confirmedCount": 0,
+        "count": 1,
+        "done": false,
+        "endAt": "<ts>",
+        "spanMs": 0,
+        "spanText": "—",
+        "stage": "quiz",
+        "startAt": "<ts>",
+        "title": "在线测验"
+       },
+       {
+        "confirmedCount": 0,
+        "count": 1,
+        "done": false,
+        "endAt": "<ts>",
+        "spanMs": 0,
+        "spanText": "—",
+        "stage": "homework",
+        "startAt": "<ts>",
+        "title": "课后作业"
+       },
+       {
+        "confirmedCount": 0,
+        "count": 1,
+        "done": false,
+        "endAt": "<ts>",
+        "spanMs": 0,
+        "spanText": "—",
+        "stage": "video",
+        "startAt": "<ts>",
+        "title": "微课视频"
+       },
+       {
+        "count": 0,
+        "done": false,
+        "spanMs": 0,
+        "spanText": "—",
+        "stage": "report",
+        "title": "教学实施报告",
+        "types": [
+         "implementation_report"
+        ]
+       }
+      ],
+      "totalSpanMs": 3516,
+      "totalSpanText": "不足 1 分钟"
+     },
+     "stageStats": {
+      "design": {
+       "confirmed": 2,
+       "lessons": 3,
+       "review": {
+        "bad": 0,
+        "ok": 3,
+        "total": 3,
+        "warn": 0
+       }
+      },
+      "homework": {
+       "confirmed": 0,
+       "lessons": 1,
+       "minutesTotal": 40,
+       "review": {
+        "bad": 0,
+        "ok": 0,
+        "total": 1,
+        "warn": 1
+       },
+       "tasks": 1
+      },
+      "lecture": {
+       "citations": 0,
+       "confirmed": 1,
+       "lessons": 1,
+       "narrationCharsAvg": 0,
+       "narrationCharsTotal": 0,
+       "pageAlignedLessons": 1,
+       "review": {
+        "bad": 0,
+        "ok": 1,
+        "total": 1,
+        "warn": 0
+       }
+      },
+      "ppt": {
+       "confirmed": 1,
+       "imagePages": 0,
+       "imageRate": 0,
+       "lessons": 1,
+       "pages": 7,
+       "review": {
+        "bad": 0,
+        "ok": 1,
+        "total": 1,
+        "warn": 0
+       }
+      },
+      "quiz": {
+       "confirmed": 0,
+       "lessons": 1,
+       "questions": 4,
+       "review": {
+        "bad": 0,
+        "ok": 1,
+        "total": 1,
+        "warn": 0
+       }
+      },
+      "schedule": {
+       "confirmed": true,
+       "present": true,
+       "rows": 2
+      },
+      "video": {
+       "confirmed": 0,
+       "durationAvg": 75,
+       "inRange": 1,
+       "lessons": 1,
+       "review": {
+        "bad": 0,
+        "ok": 0,
+        "total": 1,
+        "warn": 1
+       },
+       "shots": 5
+      }
+     },
+     "version": "2.0"
+    },
+    "featuresAndReflection": {
+     "evidence": [],
+     "frameworkNarrative": "",
+     "highlights": [],
+     "methodology": []
+    },
+    "implementationOutcomes": {
+     "ideologicalImpact": {
+      "achieved": "",
+      "evidence": ""
+     },
+     "industryAlignment": {
+      "achieved": "",
+      "evidence": ""
+     },
+     "skillTransfer": {
+      "achieved": "",
+      "evidence": ""
+     },
+     "studentEngagement": {
+      "achieved": "",
+      "evidence": ""
+     },
+     "workCompletion": {
+      "achieved": "",
+      "evidence": ""
+     }
+    },
+    "informatization": {
+     "platform": "学习通",
+     "purpose": "",
+     "tools": []
+    },
+    "keyPointsAndDifficulties": {
+     "difficulties": [],
+     "keyPoints": []
+    },
+    "microVideoUsage": "",
+    "overallArrangement": "",
+    "preInClassPostFlow": {
+     "inClassPhases": [
+      {
+       "duration": "24 分钟",
+       "highlight": "",
+       "phase": "环节名与顺序照搬）：场景导入",
+       "studentActions": "",
+       "teacherActions": ""
+      },
+      {
+       "duration": "36 分钟",
+       "highlight": "",
+       "phase": "原理讲解",
+       "studentActions": "",
+       "teacherActions": ""
+      },
+      {
+       "duration": "36 分钟",
+       "highlight": "",
+       "phase": "动手实操",
+       "studentActions": "",
+       "teacherActions": ""
+      },
+      {
+       "duration": "24 分钟",
+       "highlight": "",
+       "phase": "验收复盘",
+       "studentActions": "",
+       "teacherActions": ""
+      }
+     ],
+     "phaseMode": "flexible",
+     "postClass": {
+      "feedback": "",
+      "homework": []
+     },
+     "preClass": {
+      "outcome": "",
+      "tasks": []
+     }
+    },
+    "reflectionAndImprovement": {
+     "achievements": [],
+     "futurePlans": [],
+     "improvements": [],
+     "issues": []
+    },
+    "school": "中国移动人工智能研究室",
+    "teacher": "金样老师",
+    "teachingMethods": [],
+    "teachingObjectives": {
+     "emotion": [],
+     "knowledge": [],
+     "skill": []
+    },
+    "term": ""
+   }
+  },
+  "success": true
+ }
+}

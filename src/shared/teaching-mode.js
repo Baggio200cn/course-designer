@@ -1,5 +1,5 @@
 /**
- * teaching-mode.js — 「五段法课程」单一权威判定（2026-09-28 老师反馈缺陷修复）
+ * teaching-mode.js — 「五段法课程」判定门面（2026-09-28 老师反馈缺陷修复；2026-09-30 C1 起判定数据迁入学校规范包）
  *
  * 老师原话：「除了广纺织模块外，在教学设计中不采用五段法，包括后面的教学板块内容逻辑，
  *            请删除这个教学手段。」
@@ -7,63 +7,54 @@
  *       导入新课 / 知识讲授 / 实操练习 / 互查反馈 / 总结升华（启授创展拓）五段。
  *
  * 规则（拍板，勿改方向）：满足任一即为五段法课程——
- *   ① school 或 courseName 命中 /广州市纺织服装职业学校|广纺织|广纺校|广州纺校/
+ *   ① school 或 courseName 命中广纺织学校正则（原文见 src/main/norm-packs/gztextile.json · match.schoolPattern）
  *      （「广州纺校」是拍板规则之外补的别名：本机存量数据里 4 门广纺织课程 school 就写的「广州纺校」，
  *        不补则它们只能靠课程名撞 course-profile 关键词——撞不上就会从五段法掉出去，触碰回归红线）
  *   ② **school 为空时**，course-profile 识别出 domain === 'gztextile_fashion'（调用方可显式传 domain；
- *      不传时本函数按 courseName 自行识别，保证各消费点口径一致）。填了非广纺学校 → 一律非五段。
+ *      不传时按 courseName 自行识别，保证各消费点口径一致）。填了非广纺学校 → 一律非五段。
  * 其余课程一律不用五段法：教学设计由 AI 按本节内容与老师指定的授课方式自拟 3-6 个环节。
  *
- * 纪律：所有消费点只调这里，**禁止各处自写正则**（同名副本多处定义 = Phase-9 经验 1）。
+ * 2026-09-30 课程会话重构 C1：本文件改为**学校规范包的门面**——判定数据（学校正则 / 领域 / 教学模式 / 课件默认版式 /
+ *   信息图本节版式）住在 src/main/norm-packs/*.json，解析在 shared/norm-pack.resolveNormPack（课程快照优先 → 内置包兼容判定）。
+ *   本文件所有导出函数签名不变，14 个消费文件零改动；新旧判定由 verify-norm-pack（≥200 组语料 × 冻结的旧实现）逐一比对，
+ *   广纺织全链 prompt / 产物由 verify-norm-golden 逐字比对。
+ *
+ * 纪律：所有消费点只调这里，**禁止各处自写正则**（同名副本多处定义 = Phase-9 经验 1；全局铁律 6）。
  *   渲染端不直接 import 本文件（Vite 不转译 src/ 下的 CJS），由后端经
  *   v2:getInfographicOptions 把判定结果带给前端；课件版式模式由 buildPptStageBundle（pptData.styleMode /
  *   styleModeDefault）与 v2:pptReferenceGate 带给前端。
  */
 'use strict';
 
-const GZTEXTILE_RE = /广州市纺织服装职业学校|广纺织|广纺校|广州纺校/;
-const GZTEXTILE_DOMAIN = 'gztextile_fashion';
+const normPack = require('./norm-pack');
 
 const TEACHING_MODE = Object.freeze({
   FIVE_PHASE: 'five_phase',   // 广纺织：五段法（启授创展拓）
   FLEXIBLE: 'flexible',       // 其它课程：AI 按本节内容自拟教学环节
 });
 
-function detectDomain(courseName) {
-  try {
-    // 懒加载：course-profile 只在主进程可用；拿不到就只按正则判
-    const cp = require('../main/script/course-profile');
-    const profile = cp.detectCourseProfile({ courseName: String(courseName || '') });
-    return cp.getCourseProfileLexicon(profile)?.domain || '';
-  } catch (_) {
-    return '';
-  }
-}
+// 兼容旧 _internal 出口（判定数据以规范包为准，这里只是从包里读出来）
+const _gzPack = normPack.packForMode(TEACHING_MODE.FIVE_PHASE);
+const GZTEXTILE_RE = normPack._internal.schoolRegexOf(_gzPack);
+const GZTEXTILE_DOMAIN = _gzPack.match.courseProfileDomain;
+const detectDomain = normPack._internal.detectDomain;
 
 /**
  * @param {Object} ctx
  * @param {string} [ctx.school]
  * @param {string} [ctx.courseName]   也接受 ctx.name（notebook 对象可直接传入）
  * @param {string} [ctx.domain]       course-profile 识别出的 domain（不传则按 courseName 识别）
+ * @param {Object} [ctx.normPack]     课程的规范包快照（老师显式选包后才有；优先于内置判定）
  * @returns {boolean} true = 五段法课程（广纺织）
  */
 function isFivePhaseCourse(ctx = {}) {
-  const c = ctx || {};
-  const school = String(c.school || '').trim();
-  const courseName = String(c.courseName || c.name || '').trim();
-  if (GZTEXTILE_RE.test(school) || GZTEXTILE_RE.test(courseName)) return true;
-  // 2026-09-28 收紧（老师拍板）：填了学校且不是广纺 → 一律非五段。
-  //   course-profile 的广纺织关键词很宽（品牌/直播/营销/新媒体/摄影…），实测「某职校 · 直播营销」被误判五段；
-  //   所以 domain 识别只在 school 为空时作补充判断。
-  if (school) return false;
-  const domain = c.domain !== undefined && c.domain !== null && c.domain !== ''
-    ? String(c.domain)
-    : (courseName ? detectDomain(courseName) : '');
-  return domain === GZTEXTILE_DOMAIN;
+  // 2026-09-28 收紧（老师拍板）：填了学校且不是广纺 → 一律非五段（domain 识别只在 school 为空时作补充判断）——
+  //   这条现在是 gztextile.json 的 match.domainOnlyWhenSchoolEmpty，解析在 norm-pack.resolveNormPack。
+  return normPack.resolveNormPack(ctx).teachingMode === TEACHING_MODE.FIVE_PHASE;
 }
 
 function teachingModeOf(ctx = {}) {
-  return isFivePhaseCourse(ctx) ? TEACHING_MODE.FIVE_PHASE : TEACHING_MODE.FLEXIBLE;
+  return normPack.resolveNormPack(ctx).teachingMode;
 }
 
 /**
@@ -86,8 +77,11 @@ function phaseTerm(fivePhase) {
   return fivePhase ? '5 段法' : '教学环节';
 }
 
-/** 本节信息图版式：五段课程 = 五段法标准版；其它课程 = 通用本节版 */
-const LESSON_LAYOUT = Object.freeze({ FIVE_PHASE: 'design_lesson_v5', FLEXIBLE: 'design_lesson_flex' });
+/** 本节信息图版式：五段课程 = 五段法标准版；其它课程 = 通用本节版（C1 起取自规范包 infographic.lessonLayout） */
+const LESSON_LAYOUT = Object.freeze({
+  FIVE_PHASE: normPack.packForMode(TEACHING_MODE.FIVE_PHASE).infographic.lessonLayout,   // design_lesson_v5
+  FLEXIBLE: normPack.packForMode(TEACHING_MODE.FLEXIBLE).infographic.lessonLayout,       // design_lesson_flex
+});
 function lessonInfographicLayout(fivePhase) {
   return fivePhase ? LESSON_LAYOUT.FIVE_PHASE : LESSON_LAYOUT.FLEXIBLE;
 }
@@ -102,9 +96,9 @@ function lessonInfographicLayout(fivePhase) {
 const PPT_STYLE_MODE = Object.freeze({ GNFZ: 'gnfz', REFERENCE: 'reference' });
 function isPptStyleMode(m) { return m === PPT_STYLE_MODE.GNFZ || m === PPT_STYLE_MODE.REFERENCE; }
 
-/** 默认版式模式：广纺织（同 isFivePhaseCourse 判定）→ gnfz；其它学校 → reference */
+/** 默认版式模式：广纺织（同 isFivePhaseCourse 判定）→ gnfz；其它学校 → reference（C1 起取自规范包 ppt.defaultStyleMode） */
 function defaultPptStyleMode(ctx = {}) {
-  return isFivePhaseCourse(ctx) ? PPT_STYLE_MODE.GNFZ : PPT_STYLE_MODE.REFERENCE;
+  return normPack.resolveNormPack(ctx).ppt.defaultStyleMode;
 }
 
 /**
@@ -147,5 +141,6 @@ module.exports = {
   reportUsesFivePhase,
   phaseTerm,
   lessonInfographicLayout,
+  resolveNormPack: normPack.resolveNormPack,   // 方案 §2.4：teaching-mode.resolveNormPack(ctx)（实现在 shared/norm-pack）
   _internal: { GZTEXTILE_RE, GZTEXTILE_DOMAIN, detectDomain },
 };

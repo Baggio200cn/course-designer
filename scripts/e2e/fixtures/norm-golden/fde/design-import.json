@@ -1,0 +1,353 @@
+{
+ "calls": [
+  {
+   "sha256": "95a9bfdf1e8ef06aa456bf251e54bfdcc6bd527627d9310e60cccf12d07906a1",
+   "endpoint": "/api/v3/chat/completions",
+   "model": "ep-golden-text",
+   "temperature": 0.1,
+   "max_tokens": 6000,
+   "response_format": null,
+   "reasoning_effort": null,
+   "extraKeys": [],
+   "systemSha": "d0e5b5cea9d34de972438bdb2aa3781d7a8341012b66f26ed31486f51f4dfcd1",
+   "userSha": "029530a1d9fd2a6feafe955e78a2da33351f09f95674acba47d84e204c83c994"
+  }
+ ],
+ "result": {
+  "artifact": {
+   "content": {
+    "_stats": {
+     "assessmentTotalWeight": 100,
+     "ideologicalCount": 1,
+     "lessonHoursWarnings": [
+      "总学时 0 < 1，建议至少 1 学时"
+     ],
+     "lessonTotalHours": 0,
+     "methodsCount": 2,
+     "objectivesCount": 4
+    },
+    "assessment": {
+     "approach": "过程考核为主",
+     "components": [
+      {
+       "criteria": "课堂参与",
+       "name": "日常表现",
+       "weight": 30
+      },
+      {
+       "criteria": "作品质量",
+       "name": "项目作品",
+       "weight": 70
+      }
+     ]
+    },
+    "difficulties": [
+     "把本节主题迁移到真实任务"
+    ],
+    "ideologicalElements": [
+     "工匠精神"
+    ],
+    "inClass": {
+     "phaseMode": "flexible",
+     "phases": [
+      {
+       "designIntent": "1. 通过场景导入让学生把「本节主题」的知识转化为可迁移的能力，形成完整的学习闭环。",
+       "duration": "2 分钟",
+       "evaluation": "1. 通过场景导入让学生把「本节主题」的知识转化为可迁移的能力，形成完整的学习闭环。",
+       "phase": "场景导入",
+       "studentActions": "1. 学生在场景导入中按要求完成任务，小组讨论并记录要点，展示阶段成果并互相提出改进意见。",
+       "teacherActions": "1. 教师围绕「本节主题」组织场景导入活动，给出情境与任务要求，示范关键步骤并巡视指导，及时点评学生表现。"
+      },
+      {
+       "designIntent": "1. 通过原理讲解让学生把「本节主题」的知识转化为可迁移的能力，形成完整的学习闭环。",
+       "duration": "3 分钟",
+       "evaluation": "1. 通过原理讲解让学生把「本节主题」的知识转化为可迁移的能力，形成完整的学习闭环。",
+       "phase": "原理讲解",
+       "studentActions": "1. 学生在原理讲解中按要求完成任务，小组讨论并记录要点，展示阶段成果并互相提出改进意见。",
+       "teacherActions": "1. 教师围绕「本节主题」组织原理讲解活动，给出情境与任务要求，示范关键步骤并巡视指导，及时点评学生表现。"
+      },
+      {
+       "designIntent": "1. 通过动手实操让学生把「本节主题」的知识转化为可迁移的能力，形成完整的学习闭环。",
+       "duration": "3 分钟",
+       "evaluation": "1. 通过动手实操让学生把「本节主题」的知识转化为可迁移的能力，形成完整的学习闭环。",
+       "phase": "动手实操",
+       "studentActions": "1. 学生在动手实操中按要求完成任务，小组讨论并记录要点，展示阶段成果并互相提出改进意见。",
+       "teacherActions": "1. 教师围绕「本节主题」组织动手实操活动，给出情境与任务要求，示范关键步骤并巡视指导，及时点评学生表现。"
+      },
+      {
+       "designIntent": "1. 通过验收复盘让学生把「本节主题」的知识转化为可迁移的能力，形成完整的学习闭环。",
+       "duration": "2 分钟",
+       "evaluation": "1. 通过验收复盘让学生把「本节主题」的知识转化为可迁移的能力，形成完整的学习闭环。",
+       "phase": "验收复盘",
+       "studentActions": "1. 学生在验收复盘中按要求完成任务，小组讨论并记录要点，展示阶段成果并互相提出改进意见。",
+       "teacherActions": "1. 教师围绕「本节主题」组织验收复盘活动，给出情境与任务要求，示范关键步骤并巡视指导，及时点评学生表现。"
+      }
+     ]
+    },
+    "informatization": {
+     "industryPlatforms": [
+      "行业平台"
+     ],
+     "platform": "学习通",
+     "purpose": "实现教学评全流程数字化",
+     "tools": [
+      "思维导图工具"
+     ]
+    },
+    "keyPoints": [
+     "本节主题的核心要素",
+     "本节主题的分析步骤"
+    ],
+    "lessonMeta": {
+     "chapter": "",
+     "hoursValid": false,
+     "hoursWarnings": [
+      "总学时 0 < 1，建议至少 1 学时"
+     ],
+     "lessonNumber": 3,
+     "practiceHours": 0,
+     "theoryHours": 0,
+     "topic": "",
+     "totalHours": 0,
+     "weekRange": ""
+    },
+    "postClass": {
+     "feedback": "线上提交作品，教师批阅并在群内反馈典型问题",
+     "homework": [
+      "完成本节实训作业"
+     ],
+     "platforms": [
+      "学习通"
+     ]
+    },
+    "preClass": {
+     "expectedOutcome": "学生带着具体问题进入课堂",
+     "tasks": [
+      "教师发布预习任务单",
+      "学生完成预习并提交疑问"
+     ]
+    },
+    "teachingMethods": [
+     {
+      "applicable": "讲授环节",
+      "desc": "用真实案例引出概念",
+      "name": "案例教学法"
+     },
+     {
+      "applicable": "实操环节",
+      "desc": "围绕实操任务分解步骤",
+      "name": "任务驱动法"
+     }
+    ],
+    "teachingObjectives": {
+     "emotion": [
+      "养成精益求精的职业习惯"
+     ],
+     "knowledge": [
+      "理解本节主题的核心概念与三条基本规律",
+      "掌握本节主题的典型分析方法"
+     ],
+     "skill": [
+      "能独立完成一份本节主题的实操作品"
+     ]
+    },
+    "teachingResources": {
+     "platform": "学习通",
+     "softwareTools": [
+      "思维导图工具"
+     ],
+     "supplementary": [
+      "行业案例集"
+     ],
+     "textbook": "校本教材",
+     "venues": [
+      "一体化教室"
+     ]
+    }
+   },
+   "metadata": {
+    "chapter": "",
+    "generatedBy": "design.service.structureFromText",
+    "importedFromText": true,
+    "lessonChapter": "",
+    "lessonNumber": 3,
+    "lessonTopic": "",
+    "lessonTotalHours": 0,
+    "phase": "phase-9.5",
+    "practiceHours": 0,
+    "theoryHours": 0,
+    "topic": "",
+    "weekRange": ""
+   }
+  },
+  "import": {
+   "data": {
+    "design": {
+     "_stats": {
+      "assessmentTotalWeight": 100,
+      "ideologicalCount": 1,
+      "lessonHoursWarnings": [
+       "总学时 0 < 1，建议至少 1 学时"
+      ],
+      "lessonTotalHours": 0,
+      "methodsCount": 2,
+      "objectivesCount": 4
+     },
+     "assessment": {
+      "approach": "过程考核为主",
+      "components": [
+       {
+        "criteria": "课堂参与",
+        "name": "日常表现",
+        "weight": 30
+       },
+       {
+        "criteria": "作品质量",
+        "name": "项目作品",
+        "weight": 70
+       }
+      ]
+     },
+     "difficulties": [
+      "把本节主题迁移到真实任务"
+     ],
+     "ideologicalElements": [
+      "工匠精神"
+     ],
+     "inClass": {
+      "phaseMode": "flexible",
+      "phases": [
+       {
+        "designIntent": "1. 通过场景导入让学生把「本节主题」的知识转化为可迁移的能力，形成完整的学习闭环。",
+        "duration": "2 分钟",
+        "evaluation": "1. 通过场景导入让学生把「本节主题」的知识转化为可迁移的能力，形成完整的学习闭环。",
+        "phase": "场景导入",
+        "studentActions": "1. 学生在场景导入中按要求完成任务，小组讨论并记录要点，展示阶段成果并互相提出改进意见。",
+        "teacherActions": "1. 教师围绕「本节主题」组织场景导入活动，给出情境与任务要求，示范关键步骤并巡视指导，及时点评学生表现。"
+       },
+       {
+        "designIntent": "1. 通过原理讲解让学生把「本节主题」的知识转化为可迁移的能力，形成完整的学习闭环。",
+        "duration": "3 分钟",
+        "evaluation": "1. 通过原理讲解让学生把「本节主题」的知识转化为可迁移的能力，形成完整的学习闭环。",
+        "phase": "原理讲解",
+        "studentActions": "1. 学生在原理讲解中按要求完成任务，小组讨论并记录要点，展示阶段成果并互相提出改进意见。",
+        "teacherActions": "1. 教师围绕「本节主题」组织原理讲解活动，给出情境与任务要求，示范关键步骤并巡视指导，及时点评学生表现。"
+       },
+       {
+        "designIntent": "1. 通过动手实操让学生把「本节主题」的知识转化为可迁移的能力，形成完整的学习闭环。",
+        "duration": "3 分钟",
+        "evaluation": "1. 通过动手实操让学生把「本节主题」的知识转化为可迁移的能力，形成完整的学习闭环。",
+        "phase": "动手实操",
+        "studentActions": "1. 学生在动手实操中按要求完成任务，小组讨论并记录要点，展示阶段成果并互相提出改进意见。",
+        "teacherActions": "1. 教师围绕「本节主题」组织动手实操活动，给出情境与任务要求，示范关键步骤并巡视指导，及时点评学生表现。"
+       },
+       {
+        "designIntent": "1. 通过验收复盘让学生把「本节主题」的知识转化为可迁移的能力，形成完整的学习闭环。",
+        "duration": "2 分钟",
+        "evaluation": "1. 通过验收复盘让学生把「本节主题」的知识转化为可迁移的能力，形成完整的学习闭环。",
+        "phase": "验收复盘",
+        "studentActions": "1. 学生在验收复盘中按要求完成任务，小组讨论并记录要点，展示阶段成果并互相提出改进意见。",
+        "teacherActions": "1. 教师围绕「本节主题」组织验收复盘活动，给出情境与任务要求，示范关键步骤并巡视指导，及时点评学生表现。"
+       }
+      ]
+     },
+     "informatization": {
+      "industryPlatforms": [
+       "行业平台"
+      ],
+      "platform": "学习通",
+      "purpose": "实现教学评全流程数字化",
+      "tools": [
+       "思维导图工具"
+      ]
+     },
+     "keyPoints": [
+      "本节主题的核心要素",
+      "本节主题的分析步骤"
+     ],
+     "lessonMeta": {
+      "chapter": "",
+      "hoursValid": false,
+      "hoursWarnings": [
+       "总学时 0 < 1，建议至少 1 学时"
+      ],
+      "lessonNumber": 3,
+      "practiceHours": 0,
+      "theoryHours": 0,
+      "topic": "",
+      "totalHours": 0,
+      "weekRange": ""
+     },
+     "postClass": {
+      "feedback": "线上提交作品，教师批阅并在群内反馈典型问题",
+      "homework": [
+       "完成本节实训作业"
+      ],
+      "platforms": [
+       "学习通"
+      ]
+     },
+     "preClass": {
+      "expectedOutcome": "学生带着具体问题进入课堂",
+      "tasks": [
+       "教师发布预习任务单",
+       "学生完成预习并提交疑问"
+      ]
+     },
+     "teachingMethods": [
+      {
+       "applicable": "讲授环节",
+       "desc": "用真实案例引出概念",
+       "name": "案例教学法"
+      },
+      {
+       "applicable": "实操环节",
+       "desc": "围绕实操任务分解步骤",
+       "name": "任务驱动法"
+      }
+     ],
+     "teachingObjectives": {
+      "emotion": [
+       "养成精益求精的职业习惯"
+      ],
+      "knowledge": [
+       "理解本节主题的核心概念与三条基本规律",
+       "掌握本节主题的典型分析方法"
+      ],
+      "skill": [
+       "能独立完成一份本节主题的实操作品"
+      ]
+     },
+     "teachingResources": {
+      "platform": "学习通",
+      "softwareTools": [
+       "思维导图工具"
+      ],
+      "supplementary": [
+       "行业案例集"
+      ],
+      "textbook": "校本教材",
+      "venues": [
+       "一体化教室"
+      ]
+     }
+    },
+    "lessonMeta": {
+     "chapter": "",
+     "hoursValid": false,
+     "hoursWarnings": [
+      "总学时 0 < 1，建议至少 1 学时"
+     ],
+     "lessonNumber": 3,
+     "practiceHours": 0,
+     "theoryHours": 0,
+     "topic": "",
+     "totalHours": 0,
+     "weekRange": ""
+    },
+    "missingFields": []
+   },
+   "success": true
+  }
+ }
+}

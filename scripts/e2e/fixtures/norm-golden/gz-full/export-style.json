@@ -1,0 +1,471 @@
+{
+ "calls": [],
+ "result": [
+  {
+   "forced": true,
+   "in": {
+    "mainAccentColor": "",
+    "styleOverride": null,
+    "templateKey": ""
+   },
+   "log": "[ppt.js] 广纺织课件标准 gft_standard（统一 navy+cyan，强制不按节挑色）",
+   "mainAccentColor": "3BB4E5",
+   "style": {
+    "accent": "3BB4E5",
+    "accentLight": "15466E",
+    "bg": "0F2A44",
+    "bodyFont": "Microsoft YaHei",
+    "decorColor": "5BC5EE",
+    "gradientEnd": "1A1A2E",
+    "panel": "173A5C",
+    "sub": "B8CBE0",
+    "title": "FFFFFF",
+    "titleFont": "Microsoft YaHei"
+   }
+  },
+  {
+   "forced": true,
+   "in": {
+    "mainAccentColor": "#2563EB",
+    "styleOverride": null,
+    "templateKey": ""
+   },
+   "log": "[ppt.js] 广纺织课件标准 gft_standard（统一 navy+cyan，强制不按节挑色）",
+   "mainAccentColor": "3BB4E5",
+   "style": {
+    "accent": "3BB4E5",
+    "accentLight": "15466E",
+    "bg": "0F2A44",
+    "bodyFont": "Microsoft YaHei",
+    "decorColor": "5BC5EE",
+    "gradientEnd": "1A1A2E",
+    "panel": "173A5C",
+    "sub": "B8CBE0",
+    "title": "FFFFFF",
+    "titleFont": "Microsoft YaHei"
+   }
+  },
+  {
+   "forced": false,
+   "in": {
+    "mainAccentColor": "",
+    "styleOverride": {
+     "accent": "#123456",
+     "bg": "#FFFFFF"
+    },
+    "templateKey": ""
+   },
+   "log": "[ppt.js] styleOverride · accent=#123456 bg=#FFFFFF",
+   "mainAccentColor": "",
+   "style": {
+    "accent": "#123456",
+    "accentLight": "15466E",
+    "bg": "#FFFFFF",
+    "bodyFont": "Microsoft YaHei",
+    "decorColor": "5BC5EE",
+    "gradientEnd": "1A1A2E",
+    "panel": "173A5C",
+    "sub": "B8CBE0",
+    "title": "FFFFFF",
+    "titleFont": "Microsoft YaHei"
+   }
+  },
+  {
+   "forced": false,
+   "in": {
+    "mainAccentColor": "#2563EB",
+    "styleOverride": {
+     "accent": "#123456",
+     "bg": "#FFFFFF"
+    },
+    "templateKey": ""
+   },
+   "log": "[ppt.js] styleOverride · accent=#123456 bg=#FFFFFF",
+   "mainAccentColor": "#2563EB",
+   "style": {
+    "accent": "#123456",
+    "accentLight": "15466E",
+    "bg": "#FFFFFF",
+    "bodyFont": "Microsoft YaHei",
+    "decorColor": "5BC5EE",
+    "gradientEnd": "1A1A2E",
+    "panel": "173A5C",
+    "sub": "B8CBE0",
+    "title": "FFFFFF",
+    "titleFont": "Microsoft YaHei"
+   }
+  },
+  {
+   "forced": true,
+   "in": {
+    "mainAccentColor": "",
+    "styleOverride": null,
+    "templateKey": "pro_minimalist"
+   },
+   "log": "[ppt.js] 广纺织课件标准 gft_standard（统一 navy+cyan，强制不按节挑色）",
+   "mainAccentColor": "3BB4E5",
+   "style": {
+    "accent": "3BB4E5",
+    "accentLight": "15466E",
+    "bg": "0F2A44",
+    "bodyFont": "Microsoft YaHei",
+    "decorColor": "5BC5EE",
+    "gradientEnd": "1A1A2E",
+    "panel": "173A5C",
+    "sub": "B8CBE0",
+    "title": "FFFFFF",
+    "titleFont": "Microsoft YaHei"
+   }
+  },
+  {
+   "forced": true,
+   "in": {
+    "mainAccentColor": "#2563EB",
+    "styleOverride": null,
+    "templateKey": "pro_minimalist"
+   },
+   "log": "[ppt.js] 广纺织课件标准 gft_standard（统一 navy+cyan，强制不按节挑色）",
+   "mainAccentColor": "3BB4E5",
+   "style": {
+    "accent": "3BB4E5",
+    "accentLight": "15466E",
+    "bg": "0F2A44",
+    "bodyFont": "Microsoft YaHei",
+    "decorColor": "5BC5EE",
+    "gradientEnd": "1A1A2E",
+    "panel": "173A5C",
+    "sub": "B8CBE0",
+    "title": "FFFFFF",
+    "titleFont": "Microsoft YaHei"
+   }
+  },
+  {
+   "forced": false,
+   "in": {
+    "mainAccentColor": "",
+    "styleOverride": {
+     "accent": "#123456",
+     "bg": "#FFFFFF"
+    },
+    "templateKey": "pro_minimalist"
+   },
+   "log": "[ppt.js] styleOverride · accent=#123456 bg=#FFFFFF",
+   "mainAccentColor": "",
+   "style": {
+    "accent": "#123456",
+    "accentLight": "15466E",
+    "bg": "#FFFFFF",
+    "bodyFont": "Microsoft YaHei",
+    "decorColor": "5BC5EE",
+    "gradientEnd": "1A1A2E",
+    "panel": "173A5C",
+    "sub": "B8CBE0",
+    "title": "FFFFFF",
+    "titleFont": "Microsoft YaHei"
+   }
+  },
+  {
+   "forced": false,
+   "in": {
+    "mainAccentColor": "#2563EB",
+    "styleOverride": {
+     "accent": "#123456",
+     "bg": "#FFFFFF"
+    },
+    "templateKey": "pro_minimalist"
+   },
+   "log": "[ppt.js] styleOverride · accent=#123456 bg=#FFFFFF",
+   "mainAccentColor": "#2563EB",
+   "style": {
+    "accent": "#123456",
+    "accentLight": "15466E",
+    "bg": "#FFFFFF",
+    "bodyFont": "Microsoft YaHei",
+    "decorColor": "5BC5EE",
+    "gradientEnd": "1A1A2E",
+    "panel": "173A5C",
+    "sub": "B8CBE0",
+    "title": "FFFFFF",
+    "titleFont": "Microsoft YaHei"
+   }
+  },
+  {
+   "forced": true,
+   "in": {
+    "mainAccentColor": "",
+    "styleOverride": null,
+    "templateKey": "gft_standard"
+   },
+   "log": "[ppt.js] 广纺织课件标准 gft_standard（统一 navy+cyan，强制不按节挑色）",
+   "mainAccentColor": "3BB4E5",
+   "style": {
+    "accent": "3BB4E5",
+    "accentLight": "15466E",
+    "bg": "0F2A44",
+    "bodyFont": "Microsoft YaHei",
+    "decorColor": "5BC5EE",
+    "gradientEnd": "1A1A2E",
+    "panel": "173A5C",
+    "sub": "B8CBE0",
+    "title": "FFFFFF",
+    "titleFont": "Microsoft YaHei"
+   }
+  },
+  {
+   "forced": true,
+   "in": {
+    "mainAccentColor": "#2563EB",
+    "styleOverride": null,
+    "templateKey": "gft_standard"
+   },
+   "log": "[ppt.js] 广纺织课件标准 gft_standard（统一 navy+cyan，强制不按节挑色）",
+   "mainAccentColor": "3BB4E5",
+   "style": {
+    "accent": "3BB4E5",
+    "accentLight": "15466E",
+    "bg": "0F2A44",
+    "bodyFont": "Microsoft YaHei",
+    "decorColor": "5BC5EE",
+    "gradientEnd": "1A1A2E",
+    "panel": "173A5C",
+    "sub": "B8CBE0",
+    "title": "FFFFFF",
+    "titleFont": "Microsoft YaHei"
+   }
+  },
+  {
+   "forced": false,
+   "in": {
+    "mainAccentColor": "",
+    "styleOverride": {
+     "accent": "#123456",
+     "bg": "#FFFFFF"
+    },
+    "templateKey": "gft_standard"
+   },
+   "log": "[ppt.js] styleOverride · accent=#123456 bg=#FFFFFF",
+   "mainAccentColor": "",
+   "style": {
+    "accent": "#123456",
+    "accentLight": "15466E",
+    "bg": "#FFFFFF",
+    "bodyFont": "Microsoft YaHei",
+    "decorColor": "5BC5EE",
+    "gradientEnd": "1A1A2E",
+    "panel": "173A5C",
+    "sub": "B8CBE0",
+    "title": "FFFFFF",
+    "titleFont": "Microsoft YaHei"
+   }
+  },
+  {
+   "forced": false,
+   "in": {
+    "mainAccentColor": "#2563EB",
+    "styleOverride": {
+     "accent": "#123456",
+     "bg": "#FFFFFF"
+    },
+    "templateKey": "gft_standard"
+   },
+   "log": "[ppt.js] styleOverride · accent=#123456 bg=#FFFFFF",
+   "mainAccentColor": "#2563EB",
+   "style": {
+    "accent": "#123456",
+    "accentLight": "15466E",
+    "bg": "#FFFFFF",
+    "bodyFont": "Microsoft YaHei",
+    "decorColor": "5BC5EE",
+    "gradientEnd": "1A1A2E",
+    "panel": "173A5C",
+    "sub": "B8CBE0",
+    "title": "FFFFFF",
+    "titleFont": "Microsoft YaHei"
+   }
+  },
+  {
+   "forced": false,
+   "in": {
+    "mainAccentColor": "",
+    "styleOverride": null,
+    "templateKey": "magazine_editorial"
+   },
+   "log": "[ppt.js] 显式 templateKey=magazine_editorial",
+   "mainAccentColor": "",
+   "style": {
+    "accent": "C0392B",
+    "accentLight": "EDE5D8",
+    "bg": "F2ECE1",
+    "bodyFont": "Microsoft YaHei",
+    "decorColor": "C0392B",
+    "gradientEnd": "EFE7DA",
+    "title": "1A1A1A",
+    "titleFont": "SimSun"
+   }
+  },
+  {
+   "forced": false,
+   "in": {
+    "mainAccentColor": "#2563EB",
+    "styleOverride": null,
+    "templateKey": "magazine_editorial"
+   },
+   "log": "[ppt.js] 显式 templateKey=magazine_editorial",
+   "mainAccentColor": "#2563EB",
+   "style": {
+    "accent": "C0392B",
+    "accentLight": "EDE5D8",
+    "bg": "F2ECE1",
+    "bodyFont": "Microsoft YaHei",
+    "decorColor": "C0392B",
+    "gradientEnd": "EFE7DA",
+    "title": "1A1A1A",
+    "titleFont": "SimSun"
+   }
+  },
+  {
+   "forced": false,
+   "in": {
+    "mainAccentColor": "",
+    "styleOverride": {
+     "accent": "#123456",
+     "bg": "#FFFFFF"
+    },
+    "templateKey": "magazine_editorial"
+   },
+   "log": "[ppt.js] styleOverride · accent=#123456 bg=#FFFFFF",
+   "mainAccentColor": "",
+   "style": {
+    "accent": "#123456",
+    "accentLight": "15466E",
+    "bg": "#FFFFFF",
+    "bodyFont": "Microsoft YaHei",
+    "decorColor": "5BC5EE",
+    "gradientEnd": "1A1A2E",
+    "panel": "173A5C",
+    "sub": "B8CBE0",
+    "title": "FFFFFF",
+    "titleFont": "Microsoft YaHei"
+   }
+  },
+  {
+   "forced": false,
+   "in": {
+    "mainAccentColor": "#2563EB",
+    "styleOverride": {
+     "accent": "#123456",
+     "bg": "#FFFFFF"
+    },
+    "templateKey": "magazine_editorial"
+   },
+   "log": "[ppt.js] styleOverride · accent=#123456 bg=#FFFFFF",
+   "mainAccentColor": "#2563EB",
+   "style": {
+    "accent": "#123456",
+    "accentLight": "15466E",
+    "bg": "#FFFFFF",
+    "bodyFont": "Microsoft YaHei",
+    "decorColor": "5BC5EE",
+    "gradientEnd": "1A1A2E",
+    "panel": "173A5C",
+    "sub": "B8CBE0",
+    "title": "FFFFFF",
+    "titleFont": "Microsoft YaHei"
+   }
+  },
+  {
+   "forced": false,
+   "in": {
+    "mainAccentColor": "",
+    "styleOverride": null,
+    "templateKey": "no_such_template"
+   },
+   "log": "[ppt.js] 显式 templateKey=no_such_template",
+   "mainAccentColor": "",
+   "style": {
+    "accent": "3BB4E5",
+    "accentLight": "15466E",
+    "bg": "0F2A44",
+    "bodyFont": "Microsoft YaHei",
+    "decorColor": "5BC5EE",
+    "gradientEnd": "1A1A2E",
+    "panel": "173A5C",
+    "sub": "B8CBE0",
+    "title": "FFFFFF",
+    "titleFont": "Microsoft YaHei"
+   }
+  },
+  {
+   "forced": false,
+   "in": {
+    "mainAccentColor": "#2563EB",
+    "styleOverride": null,
+    "templateKey": "no_such_template"
+   },
+   "log": "[ppt.js] 显式 templateKey=no_such_template",
+   "mainAccentColor": "#2563EB",
+   "style": {
+    "accent": "3BB4E5",
+    "accentLight": "15466E",
+    "bg": "0F2A44",
+    "bodyFont": "Microsoft YaHei",
+    "decorColor": "5BC5EE",
+    "gradientEnd": "1A1A2E",
+    "panel": "173A5C",
+    "sub": "B8CBE0",
+    "title": "FFFFFF",
+    "titleFont": "Microsoft YaHei"
+   }
+  },
+  {
+   "forced": false,
+   "in": {
+    "mainAccentColor": "",
+    "styleOverride": {
+     "accent": "#123456",
+     "bg": "#FFFFFF"
+    },
+    "templateKey": "no_such_template"
+   },
+   "log": "[ppt.js] styleOverride · accent=#123456 bg=#FFFFFF",
+   "mainAccentColor": "",
+   "style": {
+    "accent": "#123456",
+    "accentLight": "15466E",
+    "bg": "#FFFFFF",
+    "bodyFont": "Microsoft YaHei",
+    "decorColor": "5BC5EE",
+    "gradientEnd": "1A1A2E",
+    "panel": "173A5C",
+    "sub": "B8CBE0",
+    "title": "FFFFFF",
+    "titleFont": "Microsoft YaHei"
+   }
+  },
+  {
+   "forced": false,
+   "in": {
+    "mainAccentColor": "#2563EB",
+    "styleOverride": {
+     "accent": "#123456",
+     "bg": "#FFFFFF"
+    },
+    "templateKey": "no_such_template"
+   },
+   "log": "[ppt.js] styleOverride · accent=#123456 bg=#FFFFFF",
+   "mainAccentColor": "#2563EB",
+   "style": {
+    "accent": "#123456",
+    "accentLight": "15466E",
+    "bg": "#FFFFFF",
+    "bodyFont": "Microsoft YaHei",
+    "decorColor": "5BC5EE",
+    "gradientEnd": "1A1A2E",
+    "panel": "173A5C",
+    "sub": "B8CBE0",
+    "title": "FFFFFF",
+    "titleFont": "Microsoft YaHei"
+   }
+  }
+ ]
+}

@@ -1,0 +1,148 @@
+{
+ "calls": [
+  {
+   "sha256": "011d4b3c2f397978eef8cc150238e1ae0b5a2548806f5076a2847afb215e1377",
+   "endpoint": "/api/v3/chat/completions",
+   "model": "ep-golden-text",
+   "temperature": 0.4,
+   "max_tokens": 14000,
+   "response_format": {
+    "type": "json_object"
+   },
+   "reasoning_effort": null,
+   "extraKeys": [],
+   "systemSha": "2d449d81001a5dc27f11afbb13a46605c0c4742fe8768027e48dea9ccaec4e4d",
+   "userSha": "4ea3daa568ea0ede19efd0930683d02735c3f9ff0aa2770bc96ffa1deea16e39"
+  }
+ ],
+ "result": {
+  "artifact": {
+   "content": {
+    "metadata": {
+     "totalQuestions": 4
+    },
+    "questions": [
+     {
+      "correctAnswer": "A",
+      "difficulty": 2,
+      "explanation": "答案来自 PPT 第 1 页",
+      "id": "q1",
+      "knowledgePoint": "知识点1",
+      "options": [
+       {
+        "key": "A",
+        "text": "选项甲"
+       },
+       {
+        "key": "B",
+        "text": "选项乙"
+       },
+       {
+        "key": "C",
+        "text": "选项丙"
+       },
+       {
+        "key": "D",
+        "text": "选项丁"
+       }
+      ],
+      "sourcePageNumber": 1,
+      "stem": "关于本节第 1 个知识点，下列说法正确的是？",
+      "type": "single"
+     },
+     {
+      "correctAnswer": "A",
+      "difficulty": 2,
+      "explanation": "答案来自 PPT 第 2 页",
+      "id": "q2",
+      "knowledgePoint": "知识点2",
+      "options": [
+       {
+        "key": "A",
+        "text": "选项甲"
+       },
+       {
+        "key": "B",
+        "text": "选项乙"
+       },
+       {
+        "key": "C",
+        "text": "选项丙"
+       },
+       {
+        "key": "D",
+        "text": "选项丁"
+       }
+      ],
+      "sourcePageNumber": 2,
+      "stem": "关于本节第 2 个知识点，下列说法正确的是？",
+      "type": "single"
+     },
+     {
+      "correctAnswer": "A",
+      "difficulty": 2,
+      "explanation": "答案来自 PPT 第 3 页",
+      "id": "q3",
+      "knowledgePoint": "知识点3",
+      "options": [
+       {
+        "key": "A",
+        "text": "选项甲"
+       },
+       {
+        "key": "B",
+        "text": "选项乙"
+       },
+       {
+        "key": "C",
+        "text": "选项丙"
+       },
+       {
+        "key": "D",
+        "text": "选项丁"
+       }
+      ],
+      "sourcePageNumber": 3,
+      "stem": "关于本节第 3 个知识点，下列说法正确的是？",
+      "type": "single"
+     },
+     {
+      "correctAnswer": "A",
+      "difficulty": 2,
+      "explanation": "答案来自 PPT 第 4 页",
+      "id": "q4",
+      "knowledgePoint": "知识点4",
+      "options": [
+       {
+        "key": "A",
+        "text": "选项甲"
+       },
+       {
+        "key": "B",
+        "text": "选项乙"
+       },
+       {
+        "key": "C",
+        "text": "选项丙"
+       },
+       {
+        "key": "D",
+        "text": "选项丁"
+       }
+      ],
+      "sourcePageNumber": 4,
+      "stem": "关于本节第 4 个知识点，下列说法正确的是？",
+      "type": "single"
+     }
+    ]
+   },
+   "type": "quiz_set"
+  },
+  "step": {
+   "data": {
+    "ok": true
+   },
+   "success": true
+  }
+ }
+}

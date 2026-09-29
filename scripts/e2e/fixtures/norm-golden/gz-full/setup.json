@@ -1,0 +1,48 @@
+{
+ "calls": [],
+ "result": {
+  "className": "金样班",
+  "contentLevelKey": "",
+  "courseCode": null,
+  "courseMaterials": [
+   {
+    "fileName": "服装产品传播·教材节选.md",
+    "tags": [
+     "content"
+    ],
+    "text": "服装产品传播起源于集市叫卖与橱窗陈列。第一段：传播的三要素是信息源、渠道与受众。第二段：服装产品的传播渠道包括门店、社交平台与直播间。第三段：优秀案例——某国货品牌用新中式短视频三个月涨粉百万。"
+   }
+  ],
+  "currentFrameworkId": null,
+  "currentStage": "material",
+  "department": "",
+  "description": "服装产品传播课程目标：学生能完成本课程核心任务。",
+  "grade": null,
+  "hoursPerSession": 2,
+  "implementationData": null,
+  "industryScenarios": "",
+  "jobTargets": "",
+  "learnerProfile": "",
+  "linkedResources": [],
+  "minutesPerHour": 40,
+  "name": "服装产品传播",
+  "practiceHours": 0,
+  "prerequisite": null,
+  "researchNotes": null,
+  "school": "广州市纺织服装职业学校",
+  "schoolFullName": "",
+  "schoolPresetId": "",
+  "semester": "",
+  "sessionsPerWeek": 0,
+  "softwareTools": "",
+  "teacher": "金样老师",
+  "teachingMaterials": "",
+  "teachingSchedule": null,
+  "termsPerYear": 0,
+  "textbook": "",
+  "theoryHours": 0,
+  "totalHours": 4,
+  "weeksPerTerm": 0,
+  "workspacePath": null
+ }
+}

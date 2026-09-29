@@ -1,0 +1,59 @@
+{
+ "calls": [
+  {
+   "sha256": "c79578c50c5c31abf0368c8ff4461a1080264a34bfa09fc031ec82408026e29d",
+   "endpoint": "/api/v3/chat/completions",
+   "model": "ep-golden-text",
+   "temperature": 0.5,
+   "max_tokens": 8000,
+   "response_format": {
+    "type": "json_object"
+   },
+   "reasoning_effort": null,
+   "extraKeys": [],
+   "systemSha": "2278e34f0b1c3900628265e3cbd542ad27db30ec76a981cc3ad38ea4b82e665a",
+   "userSha": "301176faede0c7429c27e9238dbac4886df301c4908689d76ec692929f96d34d"
+  }
+ ],
+ "result": {
+  "artifact": {
+   "content": {
+    "metadata": {
+     "chapter": "一",
+     "estimatedHours": 0.7,
+     "lessonNumber": 1,
+     "topic": "需求澄清与方案设计",
+     "totalEstimatedMinutes": 40,
+     "totalTasks": 1
+    },
+    "tasks": [
+     {
+      "deliverables": "图文记录一份",
+      "description": "按课堂步骤独立完成并提交记录",
+      "estimatedMinutes": 40,
+      "evaluationCriteria": [
+       "步骤完整",
+       "表达清楚"
+      ],
+      "id": "hw1",
+      "knowledgePoints": [
+       "知识点1"
+      ],
+      "referenceMaterials": [
+       "课堂讲义"
+      ],
+      "title": "本节作业 1：完成一份实操记录",
+      "type": "practice"
+     }
+    ]
+   },
+   "type": "homework_set"
+  },
+  "step": {
+   "data": {
+    "ok": true
+   },
+   "success": true
+  }
+ }
+}

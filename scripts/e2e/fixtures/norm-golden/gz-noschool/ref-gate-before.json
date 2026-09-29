@@ -1,0 +1,14 @@
+{
+ "calls": [],
+ "result": {
+  "applicable": true,
+  "defaultMode": "gnfz",
+  "error": "",
+  "explicit": false,
+  "missing": [],
+  "missingLabels": [],
+  "mode": "gnfz",
+  "ok": true,
+  "refs": []
+ }
+}

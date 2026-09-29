@@ -1,0 +1,177 @@
+{
+ "calls": [],
+ "result": {
+  "design": {
+   "data": {
+    "items": [
+     {
+      "blockCount": 0,
+      "confirmed": true,
+      "findings": [],
+      "lessonNumber": 1,
+      "status": "ok",
+      "topic": "需求澄清与方案设计",
+      "warnCount": 0
+     },
+     {
+      "blockCount": 0,
+      "confirmed": true,
+      "findings": [],
+      "lessonNumber": 2,
+      "status": "ok",
+      "topic": "部署托管智能体",
+      "warnCount": 0
+     },
+     {
+      "blockCount": 0,
+      "confirmed": false,
+      "findings": [],
+      "lessonNumber": 3,
+      "status": "ok",
+      "topic": "教学设计 · 第3节「导入」（?学时）",
+      "warnCount": 0
+     }
+    ],
+    "rejects": [],
+    "summary": {
+     "bad": 0,
+     "ok": 3,
+     "total": 3,
+     "warn": 0
+    }
+   },
+   "success": true
+  },
+  "homework": {
+   "data": {
+    "items": [
+     {
+      "blockCount": 0,
+      "confirmed": false,
+      "findings": [
+       {
+        "code": "minutes-out-of-range",
+        "detail": "总练习量 40 分钟超出 2 学时建议区间（60-120 分钟）",
+        "fixable": true,
+        "level": "warn",
+        "where": "第1节"
+       }
+      ],
+      "lessonNumber": 1,
+      "status": "warn",
+      "topic": "第 1 节·课后作业（1 道）",
+      "warnCount": 1
+     }
+    ],
+    "rejects": [],
+    "summary": {
+     "bad": 0,
+     "ok": 0,
+     "total": 1,
+     "warn": 1
+    }
+   },
+   "success": true
+  },
+  "lecture": {
+   "data": {
+    "items": [
+     {
+      "blockCount": 0,
+      "confirmed": true,
+      "findings": [],
+      "lessonNumber": 1,
+      "status": "ok",
+      "topic": "第 1 节·需求澄清与方案设计（2学时）",
+      "warnCount": 0
+     }
+    ],
+    "rejects": [],
+    "summary": {
+     "bad": 0,
+     "ok": 1,
+     "total": 1,
+     "warn": 0
+    }
+   },
+   "success": true
+  },
+  "ppt": {
+   "data": {
+    "items": [
+     {
+      "blockCount": 0,
+      "confirmed": true,
+      "findings": [],
+      "lessonNumber": 1,
+      "status": "ok",
+      "topic": "中国移动 AI 研究室 FDE 培训课-第1节-PPT页级框架",
+      "warnCount": 0
+     }
+    ],
+    "rejects": [],
+    "summary": {
+     "bad": 0,
+     "ok": 1,
+     "total": 1,
+     "warn": 0
+    }
+   },
+   "success": true
+  },
+  "quiz": {
+   "data": {
+    "items": [
+     {
+      "blockCount": 0,
+      "confirmed": false,
+      "findings": [],
+      "lessonNumber": 1,
+      "status": "ok",
+      "topic": "第 1 节·在线测验（4 题）",
+      "warnCount": 0
+     }
+    ],
+    "rejects": [],
+    "summary": {
+     "bad": 0,
+     "ok": 1,
+     "total": 1,
+     "warn": 0
+    }
+   },
+   "success": true
+  },
+  "video": {
+   "data": {
+    "items": [
+     {
+      "blockCount": 0,
+      "confirmed": false,
+      "findings": [
+       {
+        "code": "duration-out-of-range",
+        "detail": "总时长 75 秒不在 90-150 秒区间（片头导入视频 1 分半-2 分半）",
+        "fixable": true,
+        "level": "warn",
+        "where": "第1节"
+       }
+      ],
+      "lessonNumber": 1,
+      "status": "warn",
+      "topic": "第1节·微课视频方案：本节微课速览",
+      "warnCount": 1
+     }
+    ],
+    "rejects": [],
+    "summary": {
+     "bad": 0,
+     "ok": 0,
+     "total": 1,
+     "warn": 1
+    }
+   },
+   "success": true
+  }
+ }
+}

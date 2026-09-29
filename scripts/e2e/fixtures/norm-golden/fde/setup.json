@@ -1,0 +1,48 @@
+{
+ "calls": [],
+ "result": {
+  "className": "金样班",
+  "contentLevelKey": "",
+  "courseCode": null,
+  "courseMaterials": [
+   {
+    "fileName": "中国移动 AI 研究室 FDE 培训课·教材节选.md",
+    "tags": [
+     "content"
+    ],
+    "text": "托管智能体（managed agent）把模型、工具与运行环境打包交付。第一段：需求澄清要先写清验收标准。第二段：部署时用会话记录追踪每次调用。第三段：案例——某客服团队用托管智能体把工单首响时间从 4 小时降到 10 分钟。"
+   }
+  ],
+  "currentFrameworkId": null,
+  "currentStage": "material",
+  "department": "",
+  "description": "中国移动 AI 研究室 FDE 培训课课程目标：学生能完成本课程核心任务。",
+  "grade": null,
+  "hoursPerSession": 2,
+  "implementationData": null,
+  "industryScenarios": "",
+  "jobTargets": "",
+  "learnerProfile": "",
+  "linkedResources": [],
+  "minutesPerHour": 60,
+  "name": "中国移动 AI 研究室 FDE 培训课",
+  "practiceHours": 0,
+  "prerequisite": null,
+  "researchNotes": null,
+  "school": "中国移动人工智能研究室",
+  "schoolFullName": "",
+  "schoolPresetId": "",
+  "semester": "",
+  "sessionsPerWeek": 0,
+  "softwareTools": "",
+  "teacher": "金样老师",
+  "teachingMaterials": "",
+  "teachingSchedule": null,
+  "termsPerYear": 0,
+  "textbook": "",
+  "theoryHours": 0,
+  "totalHours": 4,
+  "weeksPerTerm": 0,
+  "workspacePath": null
+ }
+}
