@@ -52,7 +52,8 @@ async function generateHomeworkFromLecture({ aiClient, lessonMeta = {}, pptPages
 
   // 老师拍板 ⑦（2026-09-29）：不再 `|| 4` 兜底（H14）——题数由 v2:homeworkGenerate 从进度表「作业次数」读好传进来
   if (!(Number(options.taskCount) > 0)) return { success: false, code: 'HOMEWORK_COUNT_MISSING', error: '缺作业题数（应从进度表「作业次数」读）' };
-  const taskCount = Math.max(2, Math.min(6, Number(options.taskCount)));
+  // B3 拍板②（2026-09-29）：放宽到 1–6 道，严格按进度表「作业次数」出题（原下限 2 取消：进度表写 1 次就出 1 道）
+  const taskCount = Math.max(1, Math.min(6, Math.floor(Number(options.taskCount))));
   const lessonHours = (Number(lessonMeta.theoryHours) || 0) + (Number(lessonMeta.practiceHours) || 0);
   // 作业总耗时建议 = 课堂学时 × 30-60 分钟（每学时课后 30-60 分钟练习是合理量）
   const targetMinutesMin = Math.round(lessonHours * 30);
@@ -63,7 +64,7 @@ async function generateHomeworkFromLecture({ aiClient, lessonMeta = {}, pptPages
     '设计原则（必须严格遵守）：',
     `1. 共出 ${taskCount} 道作业，覆盖本节核心知识点。`,
     `2. 总耗时建议 ${targetMinutesMin}-${targetMinutesMax} 分钟（本节 ${lessonHours} 学时，每学时课后 30-60 分钟练习）。`,
-    '3. 题型组合（必须包含 ≥ 3 种）：',
+    taskCount >= 3 ? '3. 题型组合（必须包含 ≥ 3 种）：' : `3. 题型（共 ${taskCount} 道，从下列题型中选最贴合本节的${taskCount > 1 ? '，两道题型不同' : ''}）：`,
     '   - reading（阅读延伸）',
     '   - short_answer（简答 / 思考题）',
     '   - practice（实操 · 软件操作 / 案例分析）',
@@ -153,7 +154,7 @@ async function generateHomeworkFromLecture({ aiClient, lessonMeta = {}, pptPages
       knowledgePoints: Array.isArray(t.knowledgePoints) ? t.knowledgePoints.filter(Boolean).map(String) : [],
       evaluationCriteria: Array.isArray(t.evaluationCriteria) ? t.evaluationCriteria.filter(Boolean).map(String) : [],
       referenceMaterials: Array.isArray(t.referenceMaterials) ? t.referenceMaterials.filter(Boolean).map(String) : [],
-    })).filter((t) => t.title.length > 0);
+    })).filter((t) => t.title.length > 0).slice(0, taskCount);   // B3 拍板②：严格按作业次数，AI 多出的题不收
 
     const totalMinutes = normalized.reduce((s, t) => s + t.estimatedMinutes, 0);
     const homeworkSet = {

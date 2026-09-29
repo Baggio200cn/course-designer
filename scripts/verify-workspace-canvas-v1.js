@@ -134,7 +134,8 @@ console.log('B3. 反馈修复：预填新鲜化 / 骨架图可看 / 阶段衔接
   ok(/setNotebooks\(\(prev\) => prev\.map\(\(item\) => \(item\.id === notebook\.id/.test(app2),
     '加载后同步刷新侧栏列表（修"0 学时"陈旧显示）');
   // v4.8 第②批：确认后先弹「这次要做什么」；选全流程仍走 selectStage('schedule')（意图不变：不用上翻找模块）
-  ok(/onContextConfirmed=\{\(\) => setGoalPicker\(true\)\}/.test(app2) && /onAll=\{\(\) => \{ setGoalPicker\(false\); try \{ selectStage\('schedule'\)/.test(app2),
+  // 2026-09-29 B3：课程会话托管的课（中栏是会话三屏）确认素材后不弹目标直达（会话自己排），其余照旧弹
+  ok(/onContextConfirmed=\{\(\) => setGoalPicker\(flowEntry\.view !== 'flow'\)\}/.test(app2) && /onAll=\{\(\) => \{ setGoalPicker\(false\); try \{ selectStage\('schedule'\)/.test(app2),
     '备课空间「已确认」→ 目标弹窗；选全流程直接跳到进度表（v4.8 起）');
   // v4.8 三栏归位（F101）：右下角浮标退役，"下一阶段"改为中栏底部常驻栏 StageFooterBar——意图不变（全阶段通用衔接）
   ok(/<StageFooterBar[\s\S]*?onNext=\{\(\) => \{ if \(v48NextStage\) selectStage\(v48NextStage\); \}\}/.test(app2)
@@ -2010,7 +2011,7 @@ const fakeDb = {
           ok(/\.v48-layout \{[^}]*grid-template-columns: 200px minmax\(0, 1fr\) !important/.test(css101) && /v4\.8 主题：Anthropic 风/.test(css101) && /\.v2-stage-layout \{ grid-template-columns: minmax\(0, 1fr\) !important/.test(css101) && /\.v48-drawer \{ position: absolute; top: 0; right: 0; bottom: 0; width: 320px/.test(css101) && /\.v48-drawer-inner \{ width: 100%; box-sizing: border-box/.test(css101),
             'F101：左 200 / 中自适应两列网格 + 覆盖式右栏抽屉 + Anthropic 风主题层 + 各环节侧列下沉（老师 09-06 三点建议）');
           const lines101 = app101.split('\n').length;
-          ok(lines101 < 5650, `F101：V2App 行数 ${lines101}（< 5650；起点 5700。第①批抽外壳降到 5554，第②③④批接线各回涨几十行——拆分本体仍是挂账，阈值只许降不许升）`);
+          ok(lines101 <= 4965, `F101：V2App 行数 ${lines101}（≤ 4965；起点 5700。第①批抽外壳降到 5554，第②③④批接线各回涨几十行；2026-09-29 B3 课程会话入口只加一个分支、建课弹窗搬到 shell/CreateCourseModal.jsx，5071 → 4965——拆分本体仍是挂账，阈值只许降不许升）`);
           ok(fs.existsSync(path.join(ROOT, 'scripts/verify-ui-shell-v49.js')) && /playwright-core/.test(read('scripts/verify-ui-shell-v49.js')) && /verify-ui-shell-v49/.test(read('package.json')), 'F101（P2-3）：真实浏览器点击门禁存在并注册进 verify:gate');
           // 真点门禁抓到的存量缺陷：新课没进列表，回首页看不到卡片
           ok(/setNotebooks\(\(prev\) => \(prev\.some\(\(x\) => x\.id === newId\) \? prev : \[response\.data, \.\.\.prev\]\)\)/.test(app101), 'F101：建课后新课立刻进入首页卡片列表（真点门禁抓到的存量缺陷）');
@@ -2048,9 +2049,10 @@ const fakeDb = {
           ok(/const unlockedStages = Array\.from\(new Set\(\[\s*'material', 'schedule',/.test(app100),
             'F100：前端 unlockedStages 永远并入起点集合（存量记录怎么写都不许把备课空间判成未解锁）');
           ok(!/unlockedStages: \['schedule'\]/.test(app100), 'F100：V2App 不再残留 unlockedStages: [schedule]');
-          ok(/const creatingRef = useRef\(false\);/.test(app100) && /if \(creatingRef\.current\) return;/.test(app100),
-            'F100：createNotebook 有 ref 级并发守卫（慢网络连点不再建 N 份同名课）');
-          ok(/disabled=\{!createForm\.name\?\.trim\(\) \|\| creating\}/.test(app100), 'F100：创建按钮创建中禁用');
+          const ccm100 = read('src/renderer/src/v2/shell/CreateCourseModal.jsx');   // 2026-09-29 B3：建课弹窗原样搬出 V2App，断言跟着改读新文件
+          ok(/const creatingRef = useRef\(false\);/.test(ccm100) && /if \(creatingRef\.current\) return;/.test(ccm100) && /<CreateCourseModal /.test(app100),
+            'F100：createNotebook 有 ref 级并发守卫（慢网络连点不再建 N 份同名课；B3 起在 shell/CreateCourseModal.jsx）');
+          ok(/disabled=\{!createForm\.name\?\.trim\(\) \|\| creating\}/.test(ccm100), 'F100：创建按钮创建中禁用');
           ok(/const deleteNotebookAction = async \(item\)/.test(app100) && /api\.deleteNotebook\(item\.id\)/.test(app100),
             'F100：首页卡片有删课入口，走既有 notebook:delete IPC');
           ok(/window\.confirm\(`确定删除课程「\$\{item\.name\}」/.test(app100), 'F100：删课前二次确认并说明只删记录不删课程库文件');

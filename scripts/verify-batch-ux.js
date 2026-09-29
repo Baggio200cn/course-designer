@@ -75,7 +75,7 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const cd = read('src/renderer/src/v2/shell/ContextDrawer.jsx');
   ok(/data-testid="source-mode-select"/.test(cd) && /<option value="textbook">/.test(cd) && /<option value="balanced">/.test(cd) && /<option value="free">/.test(cd) && /sourceModeCtl\.set\(e\.target\.value\)/.test(cd), '④ 语境抽屉：三档选择器');
   const va = read('src/renderer/src/v2/V2App.jsx');
-  ok(/sourceModeCtl=\{\{ mode: workflowState\?\.sourceMode \|\| 'balanced', set: \(m\) => api\.setSourceModeV2\(/.test(va) && va.split('\n').length <= 5650, `④ V2App 接线（${va.split('\n').length} 行 ≤ 5650）`);
+  ok(/sourceModeCtl=\{\{ mode: workflowState\?\.sourceMode \|\| 'balanced', set: \(m\) => api\.setSourceModeV2\(/.test(va) && va.split('\n').length <= 4965, `④ V2App 接线（${va.split('\n').length} 行 ≤ 4965；B3 收紧，只降不升）`);
 
   // ⑥ 配图后重新归档（2026-09-09）
   {

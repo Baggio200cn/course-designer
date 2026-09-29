@@ -56,4 +56,11 @@ function homeworkCountOfRow(row) {
   return n > 0 ? n : 0;
 }
 
-module.exports = { basicInfoBlockers, lessonHoursMissingText, lessonHoursBlockers, hoursBlockers, homeworkCountMissingText, homeworkCountOfRow, WHERE };
+/** B3（2026-09-29）开课检查的「进度表缺作业次数」待补项：按节列出，文案与 v2:homeworkGenerate 拦下时逐字相同（同一个 homeworkCountMissingText） */
+function homeworkBlockers(rows) {
+  return (Array.isArray(rows) ? rows : [])
+    .filter((r) => r && Number(r.session) > 0 && !(homeworkCountOfRow(r) > 0))
+    .map((r) => homeworkCountMissingText(Number(r.session)));
+}
+
+module.exports = { basicInfoBlockers, lessonHoursMissingText, lessonHoursBlockers, hoursBlockers, homeworkCountMissingText, homeworkCountOfRow, homeworkBlockers, WHERE };

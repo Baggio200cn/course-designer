@@ -87,15 +87,15 @@ async function liveJobs(tenant, flowId) {
 
 // ── 建 ─────────────────────────────────────────────────────────────────────
 /** 新建会话（落在等待态，activity 恒为 null——绝不自动开跑）。同课已有在跑会话 → 回那一个（reused） */
-async function create({ tenant, notebookId, status = 'intake', requiredAction = null, plan = null, sampleLesson = null, cursor = null }) {
+async function create({ tenant, notebookId, status = 'intake', requiredAction = null, plan = null, sampleLesson = null, cursor = null, outcome = null }) {
   need(); await client.ensureSchema();
   if (!tenant || !(Number(notebookId) > 0)) throw new FlowError('BAD_REQUEST', '缺 tenant / notebookId');
   if (!machine.STATES.includes(status) || machine.TERMINAL.includes(status)) throw new FlowError('BAD_REQUEST', `新会话不能落在「${status}」`);
   try {
     const r = await client.query(
-      `INSERT INTO course_flows (tenant, notebook_id, status, activity, required_action, plan, sample_lesson, cursor, rework_counts)
-       VALUES ($1, $2, $3, NULL, $4::jsonb, $5::jsonb, $6, $7::jsonb, '{}'::jsonb) RETURNING *`,
-      [String(tenant), Number(notebookId), status, J(requiredAction), J(plan), sampleLesson == null ? null : Number(sampleLesson), J(cursor)]);
+      `INSERT INTO course_flows (tenant, notebook_id, status, activity, required_action, plan, sample_lesson, cursor, rework_counts, outcome)
+       VALUES ($1, $2, $3, NULL, $4::jsonb, $5::jsonb, $6, $7::jsonb, '{}'::jsonb, $8::jsonb) RETURNING *`,
+      [String(tenant), Number(notebookId), status, J(requiredAction), J(plan), sampleLesson == null ? null : Number(sampleLesson), J(cursor), J(outcome)]);   // B3：bootstrap 直接落验收时带上 outcome（否则验收页没东西可看）
     return { flow: row(r.rows[0]), reused: false };
   } catch (e) {
     if (e && e.code === '23505') { const live = await getLive(tenant, notebookId); if (live) return { flow: live, reused: true }; }

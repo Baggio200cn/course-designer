@@ -5,13 +5,16 @@
  * 输入全部由调用方读好（零 IO、零 AI，H3 同精神：验收判定不依赖生成模型）：
  *   confirmed[stage] = Map(节 → 该节最新一份已确认产物)（autopath.confirmedByLesson 同一口径）
  *   reviews[stage]   = Map(节 → v2:reviewStageBatch 的逐节结论 {status: ok|warn|bad, artifactId, …})（batch-review.reviewStage 同一把尺子）
- * 红 / 黄 / 绿（逐节逐件，key = `L<节>:<环节>`，与 steer 的 item 同一写法）：
- *   红：没有已确认产物（生成失败 / 复核没过留草稿 / 讲稿未经审核留草稿）、复核 bad、本节上游在它之后又改过（真脏）；
- *   黄：复核 warn；绿：复核 ok。
+ * 红 / 黄 / 绿（逐节逐件，key = `L<节>:<环节>`，与 steer 的 item 同一写法）——B3 拍板①（2026-09-29）口径：
+ *   红：复核 block（bad）/ 生成失败（没有产物，或草稿复核不是 warn：讲稿未经审核 / 确认失败）/ 上游受阻（failed 里记的「上游 … 还没确认」）；
+ *       另：本节上游在它之后又改过（真脏）仍判红——内容与上游已不一致，「看过了」不能消掉它，必须重做或到高级模式重新确认；
+ *   黄：复核只有 warn（提醒）的件——已确认的黄只差老师看过；没确认的黄（草稿，pendingConfirm）经 acceptItems 走现有确认 handler 确认；
+ *   绿：复核 ok。
  * 脏标记单列「需重看」（dirty[]）：stage-graph 的 markDownstreamDirty 按环节不按节（方案 §6）——
  *   批量给第 2 节确认课件会把样章第 1 节的讲稿也标脏。这里按节判：同一节的上游产物确认时间晚于本件才算真脏（sameLesson=true → 红），
  *   否则只是别的节触发的环节级噪音（sameLesson=false → 列出、不算红）。
- * finish 守卫（H11）：red 为空 且 unreviewed 为空（每件已确认产物的 metadata.autoPath.reviewed 都为 true，老师亲手确认的无标记件算已复核）。
+ * finish 守卫（H11）：red 为空 且 unreviewed 为空（每件已确认产物的 metadata.autoPath.reviewed 都为 true，老师亲手确认的无标记件算已复核；
+ *   没确认的黄草稿也在 unreviewed 里——必须先经 acceptItems 确认）。
  */
 const { upstreamStages } = require('./stage-graph');
 
@@ -42,9 +45,18 @@ function buildOutcome({ lessons = [], stages = [], confirmed = {}, reviews = {},
       let color = 'green';
       let sameLessonDirty = false;
       let reviewed = false;
+      let pendingConfirm = false;
       if (!a) {
-        color = 'red';
-        reasons.push(failedBy.get(key) || '没有已确认产物');
+        // 没有已确认产物：只有「最新草稿复核只有 warn、且没有记为失败 / 受阻」才是黄（待老师确认），其余一律红
+        if (review === 'warn' && !failedBy.has(key) && it && it.artifactId != null) {
+          color = 'yellow'; pendingConfirm = true;
+          reasons.push('复核有提醒，草稿待你确认');
+          unreviewed.push(key);
+        } else {
+          color = 'red';
+          reasons.push(failedBy.get(key) || '没有已确认产物');
+          if (review === 'bad' && !failedBy.has(key)) reasons.push('草稿复核不通过');
+        }
       } else {
         reviewed = isReviewed(a);
         if (a.dirty) {
@@ -56,13 +68,17 @@ function buildOutcome({ lessons = [], stages = [], confirmed = {}, reviews = {},
         }
         if (review === 'bad') { color = 'red'; reasons.push('复核不通过'); }
         else if (sameLessonDirty) { color = 'red'; reasons.push('本节上游在它之后又改过，需重看'); }
-        else if (review === 'warn') { color = 'yellow'; reasons.push('复核有提醒'); }
-        if (!reviewed) unreviewed.push(key);
+        else if (review === 'warn') {
+          color = 'yellow'; reasons.push('复核有提醒');
+          // 复核看的是更新的一份草稿（重做出来还没确认）→ 同样待老师确认
+          if (it && it.artifactId != null && Number(it.artifactId) !== Number(a.id)) { pendingConfirm = true; reasons.push('新草稿待你确认'); }
+        }
+        if (!reviewed || pendingConfirm) unreviewed.push(key);
       }
       cells[key] = {
         lessonNumber: ln, stage: st, color, review, reasons,
         artifactId: a ? Number(a.id) : null, reviewArtifactId: it && it.artifactId != null ? Number(it.artifactId) : null,
-        confirmed: Boolean(a), reviewed, dirty: Boolean(a && a.dirty), sameLessonDirty,
+        confirmed: Boolean(a), reviewed, dirty: Boolean(a && a.dirty), sameLessonDirty, pendingConfirm,
         blockCount: it ? Number(it.blockCount) || 0 : 0, warnCount: it ? Number(it.warnCount) || 0 : 0,
       };
       (color === 'red' ? red : (color === 'yellow' ? yellow : green)).push(key);
@@ -89,4 +105,7 @@ function selectionHasNoRed(outcome, keys) {
   return list.every((k) => outcome.cells[k] && outcome.cells[k].color !== 'red');
 }
 
-module.exports = { buildOutcome, finishable, selectionHasNoRed, keyOf, parseKey };
+/** 验收页「我看过了，全部确认」的对象：全部黄项（B3 拍板①） */
+function yellowKeys(outcome) { return outcome && Array.isArray(outcome.yellow) ? outcome.yellow.slice() : []; }
+
+module.exports = { buildOutcome, finishable, selectionHasNoRed, yellowKeys, keyOf, parseKey };

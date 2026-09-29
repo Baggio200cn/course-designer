@@ -269,6 +269,29 @@ async function reconfirmAfterFix(sx, stage, art, ln, pptCtx) {
   return { ok: false, error: '未确认' };
 }
 
+/**
+ * B3 拍板①：验收「我看过了，全部确认」对黄草稿（复核只有 warn、还没确认）的确认——只经该环节现有确认 handler：
+ *   设计 / 测验 / 作业 / 微课 = CONFIRM_SPEC；讲稿 = v2:lessonConfirm（自带审核闸，未经审核照样拒）；课件 = v2:confirmPptStage 整节确认。
+ *   零强制确认、零"知情跳过审核"（门禁静态断言）；红项根本到不了这里（acceptItems 守卫 selectedNoRed）。
+ */
+async function confirmDraft(db, notebookId, stage, artifactId) {
+  const art = await db.getArtifactById(Number(artifactId));
+  if (!art || art.status === 'deleted') return { ok: false, error: '草稿不存在（可能已被删除）' };
+  const ln = lessonNumberOf(art);
+  const spec = CONFIRM_SPEC[stage];
+  if (spec) {
+    const c = await invokeHandler(spec.channel, spec.args(notebookId, art));
+    return c && c.success ? { ok: true, artifactId: Number(art.id) } : { ok: false, error: `确认失败：${(c && c.error) || '未知'}` };
+  }
+  if (stage === 'lecture' || stage === 'ppt') {
+    let pptCtx = null;
+    if (stage === 'ppt') { const wf = (await db.getWorkflowState(notebookId)) || {}; pptCtx = { templateKey: wf.pptTemplateKey || await persistedPptTemplateKey(db, notebookId, 'magazine_editorial') }; }
+    const r = await reconfirmAfterFix({ db, notebookId }, stage, art, ln, pptCtx);
+    return r.ok ? r : { ok: false, error: String(r.error || '确认失败').replace(/^AI 先修后/, '') };
+  }
+  return { ok: false, error: `不支持确认的环节：${stage}` };
+}
+
 /** 配图（拍板①：样章默认不配，plan.withImages === true 才跑）：进程内 v2:imageBatchRun，按该节已确认课件需要配图的页 */
 async function runImages(sx, ln) {
   const { db, notebookId } = sx;
@@ -499,6 +522,6 @@ function setSegmentImpl(kind, fn) {
 
 module.exports = {
   SEGMENT_KINDS, runSegment, forEachSection, setSegmentImpl, emptySegment, DEFAULT_IMPLS,
-  runStage, runLessonChain, redoDesign, blueprintProblems, snapshotSample, computeOutcome, pptPayloadFromDb, orderedStages, planStagesOf, latestArtifact,
+  runStage, runLessonChain, redoDesign, blueprintProblems, snapshotSample, computeOutcome, confirmDraft, pptPayloadFromDb, orderedStages, planStagesOf, latestArtifact,
   CONFIRM_SPEC, REVIEW_THEN_CONFIRM,
 };

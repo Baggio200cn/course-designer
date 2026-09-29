@@ -40,7 +40,9 @@ function register(ipcMain, getDeps) {
       const stage = String(payload.stage || 'design');
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
 
-      const artifacts = await db.getArtifactsByNotebook(notebookId);
+      // 2026-09-29 B3 真点门禁抓到：回收站里的产物（status=deleted）没滤掉——「确认即顶旧」把旧版删掉时会刷新它的 updatedAt，
+      //   复核就按"最新"挑中这份已删的旧版，验收里新确认的那份永远显示「新草稿待确认」。只复核现役产物。
+      const artifacts = ((await db.getArtifactsByNotebook(notebookId)) || []).filter((a) => a && a.status !== 'deleted');
 
       // 进度表作为跨产物一致性的锚
       let scheduleRows = [];

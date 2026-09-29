@@ -18,7 +18,8 @@ const machine = require('../../v2/course-flow-machine');
 const segments = require('../../v2/course-flow-segments');
 const flowStore = require('../../jobs/flow-store');
 const runEvents = require('../../jobs/run-events');
-const { hoursBlockers } = require('../../v2/intake-blockers');
+const { hoursBlockers, homeworkBlockers } = require('../../v2/intake-blockers');
+const { pilotOf } = require('../../v2/flow-pilot');
 const { checkPptReferenceGate } = require('../../services/ppt-reference-gate.service');
 const ap = require('./autopath.handlers');
 const outcomeLib = require('../../v2/course-flow-outcome');
@@ -74,13 +75,19 @@ async function intakeCheck(db, notebookId, { plan = null, args = {} } = {}) {
   const ctxOk = arts.some((a) => a && a.type === 'course_context' && a.stage === 'material' && a.confirmed === true && a.status !== 'deleted');
   const matOk = ctxOk || intake.noMaterials === true;
   items.push({ key: 'materials', label: '课程素材', ok: matOk, noMaterials: intake.noMaterials === true, missing: matOk ? [] : ['素材还没确认——到「备课资料」上传并确认课程语境；确实没有素材请勾选「无素材」'] });
-  // ④ 课件参考三类（非广纺织课程；与 v2:generatePptPlan 同一道闸）
+  // ④ 课件参考三类（非广纺织课程；与 v2:generatePptPlan 同一道闸）。
+  //   B3（2026-09-29）改为「待补项」不拦开课：参考区（课程 → 课件参考）要等第一节教学设计确认、课件环节解锁后才能进，
+  //   开课就拦 = 新课永远过不了开课（死锁）。真正的闸在样章课件前（段失败 → required_action=fix_refs，给「去补课件参考」直达）。
   const gate = await checkPptReferenceGate(db, notebookId, { notebook: nb });
-  items.push({ key: 'pptRefs', label: '课件参考三类', ok: gate.ok, mode: gate.mode, missing: gate.ok ? [] : [gate.error] });
-  // ⑤ 特殊要求：可选
+  items.push({ key: 'pptRefs', label: '课件参考三类', ok: gate.ok, blocking: false, mode: gate.mode, missing: gate.ok ? [] : [gate.error], hint: gate.ok ? '' : '生成样章课件前要补齐（蓝图确认前可先去「课程 → 课件参考」补）' });
+  // ⑤ 进度表「作业次数」（B3：老师拍板⑦之后缺了样章作业必挡，提前按节列出；待补项，不拦开课——进度表还没生成时查不了）
+  const hw = homeworkBlockers(rows);
+  items.push({ key: 'homework', label: '进度表「作业次数」', ok: !hw.length, blocking: false, missing: hw, hint: hw.length ? '到「课程 → 教学进度表」每节填上作业次数（1–6）' : (scheduleDone ? '' : '进度表生成后再查') });
+  // ⑥ 特殊要求：可选
   items.push({ key: 'special', label: '特殊要求（可选）', ok: true, optional: true, value: String(intake.specialRequirements || '') });
-  const missing = items.filter((i) => !i.ok).reduce((a, i) => a.concat(i.missing), []);
-  return { ok: missing.length === 0, items, missing, scheduleDone };
+  const missing = items.filter((i) => !i.ok && i.blocking !== false).reduce((a, i) => a.concat(i.missing), []);
+  const todo = items.filter((i) => !i.ok && i.blocking === false).reduce((a, i) => a.concat(i.missing), []);
+  return { ok: missing.length === 0, items, missing, todo, scheduleDone };
 }
 
 // ── bootstrap：现有课程按产物映射到等待态（activity 恒为 null）────────────────────
@@ -152,7 +159,8 @@ function extraPatchFor(flow, action, args) {
   const said = String(args.reason || args.text || '').trim();
   if ((action === 'approveSample' || action === 'steer') && said) {
     const segs = { ...(flow.segments || {}) };
-    segs.prefsLog = [...(Array.isArray(segs.prefsLog) ? segs.prefsLog : []), { at: new Date().toISOString(), action, item: action === 'steer' ? String(args.item || '') : null, text: said.slice(0, 1000), status: 'recorded' }].slice(-100);
+    const scope = args.scope === 'course' ? 'course' : 'lesson';   // B3 SteerBox「仅这节 / 全课」——D 批前只记录，不影响生成
+    segs.prefsLog = [...(Array.isArray(segs.prefsLog) ? segs.prefsLog : []), { at: new Date().toISOString(), action, item: action === 'steer' ? String(args.item || '') : null, scope, reasons: (Array.isArray(args.reasons) ? args.reasons : []).map(String).slice(0, 6), text: said.slice(0, 1000), status: 'recorded' }].slice(-100);
     out.segments = segs;
   }
   return out;
@@ -182,11 +190,15 @@ function register(ipcMain, getDeps) {
   ipcMain.handle('v2:courseFlowGet', async (event, payload = {}) => {
     try {
       const { tenant } = need();
+      const pilot = pilotOf(tenant);   // B3：前端入口按服务器结论显示，不硬编码白名单
       const flowId = Number(payload.flowId) || 0;
       const notebookId = nbIdOf(payload);
-      if (!flowId && !notebookId) return { success: false, code: 'BAD_REQUEST', error: '缺 flowId / notebookId' };
+      if (!flowId && !notebookId) {
+        if (payload.pilot === true) return { success: true, data: { flow: null, pilot } };
+        return { success: false, code: 'BAD_REQUEST', error: '缺 flowId / notebookId' };
+      }
       let flow = flowId ? await flowStore.get(flowId, tenant) : await flowStore.latest(tenant, notebookId);
-      if (!flow) return { success: true, data: { flow: null } };
+      if (!flow) return { success: true, data: { flow: null, pilot } };
       let healed = null;
       if (flow.activity && machine.HOSTING_STATES.includes(flow.status)) {
         const h = await flowStore.heal(tenant, flow.id);
@@ -197,7 +209,16 @@ function register(ipcMain, getDeps) {
         }
       }
       const jobs = await flowStore.liveJobs(tenant, flow.id);
-      return { success: true, data: { flow, statusLabel: machine.STATUS_LABEL[flow.status] || flow.status, allowed: machine.allowedEvents(flow), liveJobs: jobs.map((j) => ({ id: j.id, status: j.status })), healed } };
+      // B3：样章待审时顺带回整课预估（「样章通过 → 开始批量（预计 X Credit）」），与 approveSample 的 creditEnough 守卫同一个 estimateFlow
+      let estimate = null;
+      if (payload.withEstimate === true && flow.status === 'sample_review') {
+        try {
+          const { db } = getDeps();
+          const rows = await ap.scheduleRows(db, flow.notebookId);
+          estimate = await estimateFor(tenant, flow, rows.map((r) => Number(r.session)).filter((n) => n !== Number(flow.sampleLesson)), machine.batchStagesOf(flow));
+        } catch (e) { estimate = { ok: true, metered: false, need: 0, error: e.message }; }
+      }
+      return { success: true, data: { flow, statusLabel: machine.STATUS_LABEL[flow.status] || flow.status, allowed: machine.allowedEvents(flow), liveJobs: jobs.map((j) => ({ id: j.id, status: j.status })), healed, pilot, ...(estimate ? { estimate } : {}) } };
     } catch (e) { return errOut(e); }
   });
 
@@ -208,13 +229,20 @@ function register(ipcMain, getDeps) {
       if (!notebookId) return { success: false, code: 'BAD_REQUEST', error: 'notebookId 无效' };
       const { db } = getDeps();
       if (!db) throw new Error('Database not initialized');
-      if (!(await db.getNotebookById(notebookId))) return { success: false, code: 'NOT_FOUND', error: '课程不存在' };
+      const nbRow = await db.getNotebookById(notebookId);
+      if (!nbRow) return { success: false, code: 'NOT_FOUND', error: '课程不存在' };
+      // B3 试点：只有白名单租户能新开会话、把课程标成 flowMode='flow'（服务器判，不信前端）
+      const pilot = pilotOf(tenant);
+      if (!pilot.allowed) return { success: false, code: 'FLOW_NOT_PILOT', noRetry: true, error: pilot.reason };
+      if (nbRow.flowMode !== 'flow') await db.updateNotebook(notebookId, { flowMode: 'flow' });
       const live = await flowStore.getLive(tenant, notebookId);
       if (live) return { success: true, data: { flow: live, reused: true, allowed: machine.allowedEvents(live) } };
       const args = obj(payload.args);
       const plan = defaultPlan(args);
       const b = await bootstrap(db, notebookId, plan, args);
-      const { flow, reused } = await flowStore.create({ tenant, notebookId, status: b.status, requiredAction: b.requiredAction, plan, sampleLesson: b.sampleLesson });
+      // B3：现有课程 bootstrap 直接落到验收 → 当场算一次 outcome（与 T11 同一个 computeOutcome），验收页才有红黄绿可看
+      const outcome = b.status === 'acceptance' ? await segments.computeOutcome(db, { notebookId, plan, segments: {} }) : null;
+      const { flow, reused } = await flowStore.create({ tenant, notebookId, status: b.status, requiredAction: b.requiredAction, plan, sampleLesson: b.sampleLesson, outcome });
       if (!reused) await flowStore.logEvent({ tenant, flowId: flow.id, notebookId, type: 'flow.open', payload: { status: flow.status, reason: b.reason } });
       return { success: true, data: { flow, reused, bootstrap: b.reason, allowed: machine.allowedEvents(flow) } };
     } catch (e) { return errOut(e); }
@@ -280,10 +308,19 @@ function register(ipcMain, getDeps) {
       const extraPatch = extraPatchFor(flow, action, args);
       const executed = [];
       // 逐件通过：先只翻 reviewed（v2:autoPathMarkReviewed，不翻 confirmed、不标下游脏），再重算 outcome，与转移同一事务落库
+      // B3 拍板①：黄草稿（复核只有 warn、还没确认）先经该环节现有确认 handler 确认（segments.confirmDraft，不绕复核、零强制），确认不了的不翻 reviewed、如实回报
+      const acceptFailures = [];
       if (action === 'acceptItems') {
         for (const k of itemKeys(args)) {
           const it = outcomeLib.parseKey(k);
-          if (it) await invokeHandler('v2:autoPathMarkReviewed', { notebookId: flow.notebookId, stage: it.stage, lessonNumber: it.lessonNumber });
+          if (!it) continue;
+          const cell = _outcome && _outcome.cells[k];
+          if (cell && cell.pendingConfirm && cell.reviewArtifactId) {
+            const c = await segments.confirmDraft(db, flow.notebookId, it.stage, cell.reviewArtifactId);
+            if (!c.ok) { acceptFailures.push({ item: k, error: c.error }); continue; }
+            if (!executed.includes('confirmDraft')) executed.push('confirmDraft');
+          }
+          await invokeHandler('v2:autoPathMarkReviewed', { notebookId: flow.notebookId, stage: it.stage, lessonNumber: it.lessonNumber });
         }
         executed.push('markReviewed');
       }
@@ -305,7 +342,7 @@ function register(ipcMain, getDeps) {
       }
       const deferred = out.transition.effects.filter((e) => !EXECUTED_EFFECTS.has(e.kind)).map((e) => e.kind);
       await flowStore.logEvent({ tenant, flowId, notebookId: flow.notebookId, type: 'flow.act', payload: { action, rule: out.transition.rule, from: out.transition.from, to: out.transition.to, jobId: out.job ? out.job.id : null, cancelled: out.cancelled, executed, deferred } });
-      return { success: true, data: { flow: out.flow, transition: { rule: out.transition.rule, from: out.transition.from, to: out.transition.to }, job: out.job ? { id: out.job.id, status: out.job.status } : null, cancelled: out.cancelled, executedEffects: executed, deferredEffects: deferred, allowed: machine.allowedEvents(out.flow), ...(_estimate ? { estimate: _estimate } : {}), ...(report ? { report } : {}) } };
+      return { success: true, data: { flow: out.flow, transition: { rule: out.transition.rule, from: out.transition.from, to: out.transition.to }, job: out.job ? { id: out.job.id, status: out.job.status } : null, cancelled: out.cancelled, executedEffects: executed, deferredEffects: deferred, allowed: machine.allowedEvents(out.flow), ...(_estimate ? { estimate: _estimate } : {}), ...(report ? { report } : {}), ...(acceptFailures.length ? { acceptFailures } : {}) } };
     } catch (e) { return errOut(e); }
   });
 

@@ -19,6 +19,11 @@
  *     环节断点隔离 + kill 续跑 / 课件 payload 字段集 == 页面端 / 参考闸门 → fix_refs / 环节顺序满足 stage-graph / 已确认节跳过 /
  *     不通过件零 confirm / 零 force 字面量 / outcome 与 reviewStageBatch 逐节一致 / finish 守卫 / 计量每节每环节 1 行、重做 3 次仍 1 行、第 4 次拒 /
  *     托管互斥 / 拍板⑦作业题数 / 拍板⑤导出主题（广纺织逐字不变）/ 报告闸对会话产物生效
+ *
+ *   H B3 两项拍板 + 开课待补项 + 试点白名单（2026-09-29）：
+ *     ① 验收红黄：只有 block / 生成失败 / 上游受阻 = 红，复核只有 warn = 黄；acceptItems 对黄草稿经现有确认 handler 确认（讲稿审核闸照样拒）、红项拒；finish = 无红 + 全已复核
+ *     ② 作业题数 1–6，严格按进度表作业次数（prompt / 截断）；③ 开课检查「进度表缺作业次数」按节列出（待补项，文案与生成拦截逐字同源）
+ *     试点：YUKE_FLOW_PILOT 唯一判定入口 flow-pilot.pilotOf；白名单外 Open → FLOW_NOT_PILOT；Open 写 notebook.flowMode='flow'；Get 回 pilot / estimate
  * 零外部依赖：pglite 内存库；A–F 段把段换成空段测账本，G 段用真段 + 假生成 handler（不调 AI、不花钱）。
  */
 const os = require('os');
@@ -31,6 +36,7 @@ const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'yuke-flow-verify-'));
 process.env.YUKE_DATA_ROOT = DATA;
 process.env.YUKE_PG_URL = 'pglite://memory';   // 强制内存库：门禁绝不连生产库
 process.env.YUKE_CREDIT_METER = '1';
+process.env.YUKE_FLOW_PILOT = '*';   // B3 试点白名单：本门禁默认全开，H 段单独测白名单外被拒
 
 const ctx = require(path.join(ROOT, 'src/server/context.js'));
 const boot = require(path.join(ROOT, 'src/server/boot.js'));
@@ -669,6 +675,7 @@ async function partG() {
     { key: 'preset', o: { name: 'G 缺预设课', context: true, refs: true, preset: false } },
     { key: 'materials', o: { name: 'G 缺素材课', refs: true } },
   ];
+  const BLOCKING = ['hours', 'preset', 'materials'];   // B3 起课件参考三类是待补项（不拦开课），闸在样章课件前（G⑧）
   const got = {};
   for (const c of cases) {
     const nb = await mkCourse(T, c.o);
@@ -679,10 +686,13 @@ async function partG() {
     const g = await ctx.runAs({ userId: T }, () => refGate.checkPptReferenceGate(dbOf(T), nb.id));
     got[c.key] = { r, ic, bp, g, rev0: f.rev, rev1: (await rowOf(f.id)).rev };
   }
-  ok(Object.values(got).every((x) => x.r.code === 'GUARD_FAILED' && x.r.guard === 'intakeOk' && x.r.error === x.r.data.missing.join('；') && x.rev0 === Number(x.rev1) && JSON.stringify(x.r.data.missing) === JSON.stringify(x.ic.missing)),
-    'G① 四类缺项各开一门课：submitIntake 全被拒（intakeOk），报错 = 缺项清单原话，与 IntakeCheck 逐字相同，库不变');
+  ok(BLOCKING.map((k) => got[k]).every((x) => x.r.code === 'GUARD_FAILED' && x.r.guard === 'intakeOk' && x.r.error === x.r.data.missing.join('；') && x.rev0 === Number(x.rev1) && JSON.stringify(x.r.data.missing) === JSON.stringify(x.ic.missing)),
+    'G① 三类必填缺项各开一门课：submitIntake 全被拒（intakeOk），报错 = 缺项清单原话，与 IntakeCheck 逐字相同，库不变');
   ok(got.hours.bp.blockers.length === 1 && JSON.stringify(got.hours.r.data.missing) === JSON.stringify(got.hours.bp.blockers), `G① 学时类缺项与目标直达 buildPlan blockers 逐字相同（${got.hours.bp.blockers[0].slice(0, 16)}…）`);
-  ok(!got.refs.g.ok && got.refs.r.data.missing.length === 1 && got.refs.r.data.missing[0] === got.refs.g.error, 'G① 参考三类缺项与 checkPptReferenceGate().error 逐字相同（同一道闸）');
+  const refIt = got.refs.ic.items.find((i) => i.key === 'pptRefs');
+  ok(!got.refs.g.ok && got.refs.r.success && got.refs.r.data.flow.status === 'blueprint_pending' && got.refs.ic.ok && refIt && !refIt.ok && refIt.blocking === false && refIt.missing.length === 1 && refIt.missing[0] === got.refs.g.error && got.refs.ic.todo.includes(got.refs.g.error),
+    'G① B3 改口：参考三类缺 → 待补项不拦开课（新课开课时课件环节没解锁、进不了参考区，拦了 = 死锁），文案与 checkPptReferenceGate().error 逐字相同；样章课件处再拦（G⑧ fix_refs）');
+  await act(T, got.refs.r.data.flow, 'abandon');
   ok(got.preset.r.data.missing.length === 1 && /学校预设/.test(got.preset.r.data.missing[0]) && got.materials.r.data.missing.length === 1 && /无素材/.test(got.materials.r.data.missing[0]), 'G① 学校预设 / 素材缺项各自单列');
 
   // ── ② 蓝图段：调用序列 == autoPathRun(target='ppt')，零课件 / 讲稿；复核不通过的节列入 required_action ──
@@ -939,8 +949,123 @@ async function partG() {
   ok(Object.keys(segments.DEFAULT_IMPLS).sort().join() === machine.SEGMENT_KINDS.slice().sort().join(), 'G⑫ 5 种段都有 B2 业务体（不再是空段）');
 }
 
+async function partH() {
+  console.log('\n═══ H 段 · B3 两项拍板 + 开课待补项 + 试点白名单 ═══\n');
+  const T = 'YK-FLOW-H';
+  const act = (flow, action, args) => call(T, 'v2:courseFlowAct', { flowId: flow.id, rev: flow.rev, action, args });
+  const fresh = (id) => flowStore.get(id, T);
+  const db = () => dbOf(T);
+  const confirmedOf = async (nbId, stage) => ctx.runAs({ userId: T }, () => ap.confirmedByLesson(db(), nbId, stage));
+  const TY = { design: 'design_doc', ppt: 'ppt_outline', lecture: 'lecture_final', quiz: 'quiz_set', homework: 'homework_set', video: 'video_prompt' };
+  const mkDraft = (nbId, ln, stage) => ctx.runAs({ userId: T }, async () => { await sleep(3); return db().createArtifact({ notebookId: nbId, type: TY[stage], stage, confirmed: false, status: 'draft', content: { lessonMeta: { lessonNumber: ln, topic: 't' + ln } }, metadata: { lessonNumber: ln, autoPath: { target: 'flow', reviewed: false, pendingConfirm: true, reason: '复核 warn' } } }); });
+
+  // ── ① 纯函数口径 ──
+  const M1 = (a) => new Map([[1, a]]);
+  const bo = (o) => outcomeLib.buildOutcome({ lessons: [1], stages: ['quiz'], ...o });
+  const yDraft = bo({ confirmed: {}, reviews: { quiz: M1({ status: 'warn', artifactId: 7 }) } });
+  const rOkDraft = bo({ confirmed: {}, reviews: { quiz: M1({ status: 'ok', artifactId: 7 }) } });
+  const rBadDraft = bo({ confirmed: {}, reviews: { quiz: M1({ status: 'bad', artifactId: 7 }) } });
+  const rBlocked = bo({ confirmed: {}, reviews: { quiz: M1({ status: 'warn', artifactId: 7 }) }, failed: [{ lessonNumber: 1, stage: 'quiz', error: '上游 lecture 还没确认' }] });
+  const yConf = bo({ confirmed: { quiz: M1({ id: 7, metadata: {} }) }, reviews: { quiz: M1({ status: 'warn', artifactId: 7 }) } });
+  const yNewer = bo({ confirmed: { quiz: M1({ id: 5, metadata: {} }) }, reviews: { quiz: M1({ status: 'warn', artifactId: 9 }) } });
+  const c = (o) => o.cells['L1:quiz'];
+  ok(c(yDraft).color === 'yellow' && c(yDraft).pendingConfirm && yDraft.unreviewed.includes('L1:quiz') && !outcomeLib.finishable(yDraft), '① 没确认的草稿复核只有 warn → 黄（待老师确认，pendingConfirm），计入未复核 → 不可结束');
+  ok(c(rOkDraft).color === 'red' && c(rBadDraft).color === 'red' && c(rBadDraft).reasons.includes('草稿复核不通过') && c(rBlocked).color === 'red' && c(rBlocked).reasons[0] === '上游 lecture 还没确认', '① 红 = 生成失败（草稿复核 ok 却没确认上 = 确认失败）/ 复核 block / 上游受阻（失败记录优先，哪怕草稿复核是 warn）');
+  ok(c(yConf).color === 'yellow' && !c(yConf).pendingConfirm && outcomeLib.finishable(yConf) && c(yNewer).color === 'yellow' && c(yNewer).pendingConfirm && yNewer.unreviewed.includes('L1:quiz'), '① 已确认 + warn → 黄（只差看过）；复核看的是更新的一份草稿 → 黄且待确认');
+  ok(outcomeLib.yellowKeys(yDraft).join() === 'L1:quiz' && outcomeLib.selectionHasNoRed(yDraft, ['L1:quiz']) && !outcomeLib.selectionHasNoRed(rBadDraft, ['L1:quiz']), '① 「我看过了，全部确认」对象 = 全部黄项；红项进不了 acceptItems');
+
+  // ── ① 通道：验收里黄草稿经现有确认 handler 确认、讲稿审核闸照拒、红项拒、finish 守卫 ──
+  const rows = [1, 2].map((n) => ({ session: n, content: '主题' + n, week: n, hours: 2, homework: 1 }));
+  const A = await mkCourse(T, { name: 'H 验收红黄课', rows, context: true, refs: true });
+  for (const n of [1, 2]) for (const st of ['design', 'ppt', 'lecture', 'quiz', 'homework', 'video']) await mkProduct(T, A.id, n, st);
+  let fA = (await call(T, 'v2:courseFlowOpen', { notebookId: A.id })).data.flow;
+  ok(fA.status === 'acceptance' && fA.outcome && fA.outcome.summary.total === 12, 'H 验收课 bootstrap 到验收，当场算好 outcome（2 节 × 6 件；否则验收页空白）');
+  const nbA = await ctx.runAs({ userId: T }, () => db().getNotebookById(A.id));
+  ok(nbA.flowMode === 'flow', '试点：v2:courseFlowOpen 在服务器端把课程标成 flowMode="flow"');
+  const q2 = await mkDraft(A.id, 2, 'quiz');                                     // 已确认旧版 + 更新的 warn 草稿
+  const hwOld = (await confirmedOf(A.id, 'homework')).get(2);
+  await ctx.runAs({ userId: T }, () => db().updateArtifact(hwOld.id, { status: 'deleted' }));
+  const h2 = await mkDraft(A.id, 2, 'homework');                                 // 只有 warn 草稿
+  const l2 = await mkDraft(A.id, 2, 'lecture');                                  // 讲稿 warn 草稿，但未经审核
+  FK.reviewStatus[`${A.id}:quiz:2`] = 'warn'; FK.reviewStatus[`${A.id}:homework:2`] = 'warn'; FK.reviewStatus[`${A.id}:lecture:2`] = 'warn';
+  FK.reviewStatus[`${A.id}:video:1`] = 'bad';
+  FK.reviewSkipped.add(`${A.id}:2`);
+  const red = await act(fA, 'acceptItems', { items: ['L1:video', 'L2:quiz'] });
+  ok(red.code === 'GUARD_FAILED' && red.guard === 'selectedNoRed' && red.data.red.includes('L1:video'), '① 所选含红项（L1 微课复核 block）→ acceptItems 拒绝（红项没有「通过」）');
+  const i0 = FK.calls.length;
+  const yel = await act(fA, 'acceptItems', { items: ['L2:quiz', 'L2:homework', 'L2:lecture'] });
+  const cl = FK.calls.slice(i0).filter((x) => Number(x.p && x.p.notebookId) === A.id);
+  fA = yel.data.flow;
+  const q2c = (await confirmedOf(A.id, 'quiz')).get(2); const h2c = (await confirmedOf(A.id, 'homework')).get(2); const l2c = (await confirmedOf(A.id, 'lecture')).get(2);
+  ok(yel.success && cl.filter((x) => x.ch === 'v2:quizConfirm' && Number(x.p.quizId) === Number(q2.id)).length === 1 && cl.filter((x) => x.ch === 'v2:homeworkConfirm' && Number(x.p.homeworkId) === Number(h2.id)).length === 1 && q2c && Number(q2c.id) === Number(q2.id) && h2c && Number(h2c.id) === Number(h2.id),
+    '① 「我看过了，全部确认」：测验 / 作业黄草稿各经现有确认 handler（v2:quizConfirm / v2:homeworkConfirm）确认一次，确认的正是复核的那一份');
+  ok(yel.data.acceptFailures && yel.data.acceptFailures.length === 1 && yel.data.acceptFailures[0].item === 'L2:lecture' && /审核/.test(yel.data.acceptFailures[0].error) && (!l2c || Number(l2c.id) !== Number(l2.id)) && yel.data.executedEffects.includes('confirmDraft'),
+    '① 讲稿黄草稿经 v2:lessonConfirm（自带审核闸）→ 未经审核照样拒，如实回报 acceptFailures，不绕复核');
+  ok(fA.outcome.cells['L2:quiz'].color === 'yellow' && fA.outcome.cells['L2:quiz'].reviewed && !fA.outcome.cells['L2:quiz'].pendingConfirm && fA.outcome.unreviewed.includes('L2:lecture'), '① 确认后黄项只剩提醒、已复核；没确认上的讲稿仍在未复核里');
+  const f1 = await act(fA, 'finish');
+  ok(f1.code === 'GUARD_FAILED' && f1.guard === 'allReviewedNoRed', '① finish 守卫：还有红（L1 微课）/ 未复核（L2 讲稿）→ 拒');
+  // 老师在高级模式放弃这份没审过的讲稿草稿、把微课改好（复核 ok）→ 没有红、全部看过 → 可以结束（讲稿后确认会把本节测验 / 作业标成真脏，这里不走那条）
+  FK.reviewSkipped.delete(`${A.id}:2`); FK.reviewStatus[`${A.id}:video:1`] = 'ok';
+  await ctx.runAs({ userId: T }, () => db().updateArtifact(l2.id, { status: 'deleted' }));
+  fA = await fresh(fA.id);
+  const f2 = await act(fA, 'finish');
+  ok(f2.success && f2.data.flow.status === 'done' && f2.data.flow.outcome.red.length === 0 && f2.data.flow.outcome.unreviewed.length === 0, '① 红项处理掉、没确认上的草稿处理掉 → 无红 + 全已复核 → finish → done');
+  const src = read('src/main/v2/course-flow-segments.js');
+  ok(/async function confirmDraft\(/.test(src) && /CONFIRM_SPEC\[stage\]/.test(src.slice(src.indexOf('async function confirmDraft('), src.indexOf('async function confirmDraft(') + 1400)) && !/userForceAccept|acknowledgeSkippedReview/.test(src), '① confirmDraft 只走 CONFIRM_SPEC / v2:lessonConfirm / v2:confirmPptStage，零强制字面量');
+
+  // ── ② 作业题数 1–6 严格按作业次数 ──
+  const hwSvc = require(path.join(ROOT, 'src/main/services/homework.service.js'));
+  const fakeAi = (n) => { const box = { prompt: '' }; box.client = { chatJson: async ({ systemPrompt }) => { box.prompt = systemPrompt; return { tasks: Array.from({ length: n }, (_, i) => ({ id: 'h' + i, type: 'practice', title: '题' + i, description: 'd', deliverables: 'x', estimatedMinutes: 30, evaluationCriteria: ['a', 'b', 'c'] })) }; } }; return box; };
+  const b1 = fakeAi(4); const r1 = await hwSvc.generateHomeworkFromLecture({ aiClient: b1.client, lessonMeta: { lessonNumber: 1, theoryHours: 1, practiceHours: 1 }, lectureScript: '讲稿', options: { taskCount: 1 } });
+  const b3 = fakeAi(3); await hwSvc.generateHomeworkFromLecture({ aiClient: b3.client, lessonMeta: { lessonNumber: 1 }, lectureScript: '讲稿', options: { taskCount: 3 } });
+  const b9 = fakeAi(8); const r9 = await hwSvc.generateHomeworkFromLecture({ aiClient: b9.client, lessonMeta: { lessonNumber: 1 }, lectureScript: '讲稿', options: { taskCount: 9 } });
+  ok(r1.success && r1.homeworkSet.tasks.length === 1 && /共出 1 道作业/.test(b1.prompt) && !/必须包含 ≥ 3 种/.test(b1.prompt), '② 进度表 1 次 → prompt「共出 1 道」、不再要求 ≥3 种题型，AI 多给的题截掉（实际 1 道）');
+  ok(/共出 3 道作业/.test(b3.prompt) && /3\. 题型组合（必须包含 ≥ 3 种）：/.test(b3.prompt) && r9.homeworkSet.tasks.length === 6 && /共出 6 道作业/.test(b9.prompt), '② ≥3 道时 prompt 原文不变（广纺织逐字）；超过 6 → 6 道');
+  const hs = read('src/main/services/homework.service.js');
+  ok(/Math\.max\(1, Math\.min\(6,/.test(hs) && !/Math\.max\(2, Math\.min\(6/.test(hs), '② service 下限 2 → 1（1–6）');
+
+  // ── ③ 开课检查：进度表缺作业次数按节列出（待补项，不拦开课；文案与生成拦截逐字同源）──
+  const HW = await mkCourse(T, { name: 'H 缺作业次数课', rows: [{ session: 1, content: 'a', week: 1, hours: 2 }, { session: 2, content: 'b', week: 2, hours: 2, homework: 2 }, { session: 3, content: 'c', week: 3, hours: 2, homework: 0 }], context: true, refs: true });
+  const icH = (await call(T, 'v2:courseFlowIntakeCheck', { notebookId: HW.id })).data;
+  const hwIt = icH.items.find((i) => i.key === 'homework');
+  const miss1 = await ctx.runAs({ userId: T }, () => hwh.resolveHomeworkTaskCount(db(), HW.id, 1, {}));
+  ok(hwIt && !hwIt.ok && hwIt.blocking === false && hwIt.missing.join('|') === '第 1 节进度表缺作业次数，请补|第 3 节进度表缺作业次数，请补' && hwIt.missing[0] === miss1.error && icH.ok && icH.todo.length === 2,
+    '③ 开课检查按节列出缺作业次数（第 1、3 节），文案与 v2:homeworkGenerate 拦下时逐字相同；待补项不拦开课');
+  ok(JSON.stringify(blockersLib.homeworkBlockers([{ session: 4, homework: '' }, { session: 5, homework: 1 }])) === JSON.stringify(['第 4 节进度表缺作业次数，请补']), '③ intake-blockers.homeworkBlockers 纯函数');
+
+  // ── 试点白名单：唯一判定入口 ──
+  const pilot = require(path.join(ROOT, 'src/main/v2/flow-pilot.js'));
+  ok(!pilot.pilotOf('a', {}).allowed && pilot.pilotOf('a', { YUKE_FLOW_PILOT: 'a, b' }).allowed && !pilot.pilotOf('c', { YUKE_FLOW_PILOT: 'a,b' }).allowed && pilot.pilotOf('z', { YUKE_FLOW_PILOT: '*' }).allowed, '试点：不设 = 谁都不开；列表内开；列表外不开；* = 全开');
+  const P = await mkCourse(T, { name: 'H 白名单外课', rows, context: true, refs: true });
+  process.env.YUKE_FLOW_PILOT = 'SOMEONE-ELSE';
+  const denied = await call(T, 'v2:courseFlowOpen', { notebookId: P.id });
+  const probe = await call(T, 'v2:courseFlowGet', { pilot: true });
+  const nbP = await ctx.runAs({ userId: T }, () => db().getNotebookById(P.id));
+  process.env.YUKE_FLOW_PILOT = '*';
+  const probe2 = await call(T, 'v2:courseFlowGet', { pilot: true });
+  ok(denied.code === 'FLOW_NOT_PILOT' && denied.noRetry && nbP.flowMode !== 'flow' && !(await flowStore.getLive(T, P.id)) && probe.success && probe.data.pilot.allowed === false && probe2.data.pilot.allowed === true,
+    '试点：白名单外 Open → FLOW_NOT_PILOT（不建会话、不标 flowMode）；Get{pilot:true} 回服务器结论（前端据此显示入口）');
+  const srcFiles = [];
+  const walk = (d) => { for (const f of fs.readdirSync(path.join(ROOT, d), { withFileTypes: true })) { const rel = d + '/' + f.name; if (f.isDirectory()) walk(rel); else if (/\.(js|jsx|mjs)$/.test(f.name)) srcFiles.push(rel); } };
+  walk('src');
+  const readers = srcFiles.filter((f) => /YUKE_FLOW_PILOT/.test(read(f)));
+  ok(readers.length === 1 && readers[0] === 'src/main/v2/flow-pilot.js', `试点：YUKE_FLOW_PILOT 只在 flow-pilot.js 里读（铁律 6 单一判定入口；读到它的文件：${readers.join(',')}）`);
+
+  // ── Get 带预估 / steer 范围记录 ──
+  const S = await mkCourse(T, { name: 'H 样章课', rows, context: true, refs: true });
+  for (const n of [1, 2]) await mkProduct(T, S.id, n, 'design');
+  for (const st of ['ppt', 'lecture', 'quiz', 'homework', 'video']) await mkProduct(T, S.id, 1, st);
+  let fS = (await call(T, 'v2:courseFlowOpen', { notebookId: S.id })).data.flow;
+  const gS = await call(T, 'v2:courseFlowGet', { notebookId: S.id, withEstimate: true });
+  ok(fS.status === 'sample_review' && gS.data.estimate && typeof gS.data.estimate.need === 'number' && gS.data.pilot.allowed === true, `样章待审 Get{withEstimate} 回整课预估（need=${gS.data.estimate && gS.data.estimate.need}，与 approveSample 额度守卫同一个 estimateFlow）`);
+  const stS = await act(fS, 'steer', { item: 'L1:design', text: '案例换成本地企业', scope: 'course', reasons: ['case-too-generic'] });
+  const lastP = stS.data.flow.segments.prefsLog.slice(-1)[0];
+  ok(stS.success && stS.data.flow.activity.kind === 'rework' && lastP.scope === 'course' && lastP.reasons.join() === 'case-too-generic' && lastP.text === '案例换成本地企业', 'SteerBox：一句话 + 范围（全课）+ 点选原因 → activity=rework；原话 / 范围 / 原因只记进 prefsLog（D 批前不影响生成）');
+  await act(await fresh(fS.id), 'pause');
+}
+
 (async () => {
-  console.log('\n═══ verify-course-flow · 课程会话 B1 会话账本 + 状态机 · B2 编排段 ═══');
+  console.log('\n═══ verify-course-flow · 课程会话 B1 会话账本 + 状态机 · B2 编排段 · B3 拍板 ═══');
   await client.ensureSchema();
   await partA();
   await partB();
@@ -949,6 +1074,7 @@ async function partG() {
   await partE();
   await partF();
   await partG();
+  await partH();
   console.log(`\n═══ 结果：${pass}/${pass + fail} 通过 ═══`);
   try { await client.closeAll(); } catch (_) { /* ignore */ }
   try { fs.rmSync(DATA, { recursive: true, force: true }); } catch (_) { /* ignore */ }
