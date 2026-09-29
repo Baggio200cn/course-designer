@@ -19,7 +19,7 @@
 | scripts/deploy/* | `ssh 到服务器跑 deploy.sh 看 healthz` | 部署脚本本身没有单测，只能真跑 |
 | CLAUDE.md / .claude/*.md | `npm run verify:docs` | 入口页 ≤200 行 / DECISIONS 入口 <700 行 / 地图无漂移 |
 
-## `npm run verify:gate` 的组成（34 步，全绿才允许部署重启）
+## `npm run verify:gate` 的组成（35 步，全绿才允许部署重启）
 
 1. `node scripts/verify-contracts-v8.js`
 2. `node scripts/verify-db-async.js`
@@ -37,26 +37,27 @@
 14. `node scripts/verify-batch-step.js`
 15. `node scripts/verify-source-contract.js`
 16. `node scripts/verify-teaching-mode.js`
-17. `node scripts/verify-credit-meter.js`
-18. `node scripts/verify-l3-judge-budget.js`
-19. `node scripts/verify-batch-ux.js`
-20. `node scripts/verify-visual-world.js`
-21. `node scripts/gen-job-channels.js --check`
-22. `node scripts/verify-workflow-integration-v8.js`
-23. `node scripts/verify-migrations-runner-v8.js`
-24. `node scripts/verify-export-content-v8.js`
-25. `node scripts/verify-schedule-hours-conservation.js`
-26. `node scripts/verify-boot-hardening.js`
-27. `node scripts/verify-home-progress.js`
-28. `node scripts/verify-doc-consistency.js`
-29. `node scripts/verify-workspace-canvas-v1.js`
-30. `node scripts/verify-web-server.js`
-31. `node scripts/verify-render-shim.js`
-32. `node scripts/verify-ui-shell-v49.js`
-33. `node scripts/verify-ui-seeded-v49.js`
-34. `npm run verify:admin-console`
+17. `node scripts/verify-ppt-reference-gate.js`
+18. `node scripts/verify-credit-meter.js`
+19. `node scripts/verify-l3-judge-budget.js`
+20. `node scripts/verify-batch-ux.js`
+21. `node scripts/verify-visual-world.js`
+22. `node scripts/gen-job-channels.js --check`
+23. `node scripts/verify-workflow-integration-v8.js`
+24. `node scripts/verify-migrations-runner-v8.js`
+25. `node scripts/verify-export-content-v8.js`
+26. `node scripts/verify-schedule-hours-conservation.js`
+27. `node scripts/verify-boot-hardening.js`
+28. `node scripts/verify-home-progress.js`
+29. `node scripts/verify-doc-consistency.js`
+30. `node scripts/verify-workspace-canvas-v1.js`
+31. `node scripts/verify-web-server.js`
+32. `node scripts/verify-render-shim.js`
+33. `node scripts/verify-ui-shell-v49.js`
+34. `node scripts/verify-ui-seeded-v49.js`
+35. `npm run verify:admin-console`
 
-## package.json 里全部 verify 命令（25 个）
+## package.json 里全部 verify 命令（26 个）
 
 | 命令 | 内容 |
 |---|---|
@@ -85,8 +86,9 @@
 | `npm run verify:db-parity` | `node scripts/verify-db-pg-parity.js` |
 | `npm run verify:admin-console` | `node scripts/verify-admin-console.js` |
 | `npm run verify:teaching-mode` | `node scripts/verify-teaching-mode.js` |
+| `npm run verify:ppt-reference-gate` | `node scripts/verify-ppt-reference-gate.js` |
 
-## scripts/ 下全部 verify 脚本（67 个）
+## scripts/ 下全部 verify 脚本（68 个）
 
 - `scripts/verify-admin-console.js`
 - `scripts/verify-agent-memory.js`
@@ -130,6 +132,7 @@
 - `scripts/verify-ppt-layouts.js`
 - `scripts/verify-ppt-pipeline-v2.js`
 - `scripts/verify-ppt-progress.js`
+- `scripts/verify-ppt-reference-gate.js`
 - `scripts/verify-prompt-assembly.js`
 - `scripts/verify-publication-contracts.js`
 - `scripts/verify-quality-vision.js`

@@ -17,6 +17,7 @@
 const { STAGE_ORDER, STAGE_TITLE, STAGE_PRIMARY_TYPE } = require('../../v2/contracts');
 const { upstreamStages } = require('../../v2/stage-graph');
 const { invokeHandler } = require('../_invoke');
+const { checkPptReferenceGate, persistedPptTemplateKey, GATE_CODE } = require('../../services/ppt-reference-gate.service');   // 2026-09-29 课件参考闸门
 
 const ALLOWED_TARGETS = ['ppt', 'lecture', 'quiz', 'homework', 'video'];
 // 粗估：每节调用次数 / 分钟（写进 UI 的"预计"，不是承诺）
@@ -141,13 +142,20 @@ async function buildPlan(db, notebookId, target) {
     if (!(Number(notebook.totalHours) > 0)) blockers.push('缺「总学时」' + WHERE);
   }
   if (!(Number(notebook.minutesPerHour) > 0)) blockers.push('缺「每学时分钟数」' + WHERE + '（按学校标准 40 / 45 / 50；进度表、教学设计、讲稿都要它）');
+  // 2026-09-29 课件参考闸门预告：要铺课件且「其他学校参考」三类没确认齐 → 先说清（铺到课件阶段会停下，不继续铺讲稿）
+  const warnings = [];
+  const pptStep = steps.find((x) => x.stage === 'ppt');
+  if (pptStep && pptStep.status !== 'done') {
+    const g = await checkPptReferenceGate(db, notebookId, { notebook });
+    if (!g.ok) warnings.push(`铺到课件时会停下：${g.error}`);
+  }
   const ja = jobsApi();
   const liveJob = ja ? await ja.latest({ notebookId, channel: RUN_CHANNEL, live: true }) : null;
   const running = JOBS.get(notebookId);
   return {
     target, targetTitle: STAGE_TITLE[target] || target, path: steps, lessons: scheduleDone ? lessons.length : null,
     lessonsEstimated: scheduleDone ? null : (estLessons || null),
-    blockers, estimate: { calls, minutes: Math.round(minutes), unknownLessons: !scheduleDone && !estLessons },
+    blockers, warnings, estimate: { calls, minutes: Math.round(minutes), unknownLessons: !scheduleDone && !estLessons },
     running: liveJob ? { id: 'ap-' + liveJob.id, target: liveJob.payload && liveJob.payload.target } : (running && running.status === 'running' ? { id: running.id, target: running.target } : null),
   };
 }
@@ -248,8 +256,17 @@ async function runJob(job, deps) {
         const have = await confirmedByLesson(db, notebookId, 'ppt');
         if (!designs.size) throw new Error('没有任何已确认的教学设计，课件铺不了');
         const wf = await db.getWorkflowState(notebookId) || {};
-        const templateKey = wf.pptTemplateKey || 'magazine_editorial';
+        // 2026-09-29：模板 / 配图风格 / 版式模式 / 参考一律读库里老师确认过的（原来模板读一个从没人写过的键、参考写死为空）
+        const templateKey = wf.pptTemplateKey || await persistedPptTemplateKey(db, notebookId, 'magazine_editorial');
         const pptTodo = Array.from(designs.entries()).sort((a, b) => a[0] - b[0]).filter(([ln]) => { if (have.has(ln)) { step({ stage, lessonNumber: ln, ok: true, skipped: true }); return false; } return true; });
+        // 2026-09-29 课件参考闸门（与 v2:generatePptPlan 同一条规则）：「其他学校参考」三类没确认齐 → 停在课件阶段，
+        //   任务台 / 运行事件写明缺哪类，不静默跳过、不继续铺讲稿。
+        const refGate = pptTodo.length ? await checkPptReferenceGate(db, notebookId, { notebook: nb, wf }) : { ok: true, refs: [] };
+        if (!refGate.ok) {
+          step({ stage, ok: false, code: refGate.code, missing: refGate.missing, error: refGate.error });
+          throw new Error(`课件阶段停下：${refGate.error}`);
+        }
+        let gateHit = '';
         const pptFlight = new Set();
         const pptSay = () => say(stage, pptFlight.size > 1 ? `并行生成第 ${[...pptFlight].sort((a, b) => a - b).join('、')} 节课件骨架…（同时 ${pptFlight.size} 节）` : `正在生成第 ${[...pptFlight][0] || ''} 节课件骨架…`, { lessonNumber: [...pptFlight][0] || null });
         const { stopped: pStop } = await runLessons(pptTodo, async ([ln, d]) => {
@@ -258,8 +275,9 @@ async function runJob(job, deps) {
             const lm = lessonMetaFromDesign(d);
             const plan = await invokeHandler('v2:generatePptPlan', {
               notebookId, designId: d.id, courseName, prevPages: [], imageAspect: '16:9', imageQuality: 'medium',
-              templateKey, mainAccentColor: '', imageStylePreset: wf.pptImageStylePreset || 'flat', externalReferences: [],
+              templateKey, mainAccentColor: '', imageStylePreset: wf.pptImageStylePreset || 'flat', externalReferences: refGate.refs,
             });
+            if (plan && plan.success === false && plan.code === GATE_CODE) gateHit = plan.error;   // 铺路中途老师改了模式 / 删了参考
             if (!plan || !plan.success) throw new Error((plan && plan.error) || '大纲生成失败');
             const raw = plan.data && (Array.isArray(plan.data.pages) && plan.data.pages.length ? plan.data.pages : plan.data.pptPages);
             const pages = ensurePagePrompts(raw, courseName).map((p) => ({ ...p, _lessonNumber: ln }));
@@ -275,6 +293,7 @@ async function runJob(job, deps) {
           finally { pptFlight.delete(ln); }
         }, { shouldStop: cancelled });
         if (pStop) return;
+        if (gateHit) throw new Error(`课件阶段停下：${gateHit}`);
         continue;
       }
       // ── ④ 讲稿（按节，需已确认课件 + 设计）──

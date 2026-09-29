@@ -309,12 +309,12 @@ console.log('B11. 链接清单可甄别');
 console.log('B12. 版式模式 + 按节配图');
 {
   const p12 = read('src/renderer/src/v2/PptStage.jsx');
-  ok(/styleMode: 'gnfz'/.test(p12) && /styleMode: 'reference'/.test(p12), '版式两模式开关存在');
+  ok(/setPptMode\('gnfz'\)/.test(p12) && /setPptMode\('reference'\)/.test(p12), '版式两模式开关存在（2026-09-29 改口：切换即显式选择并落库）');
   // 2026-08-12 老师拍板改名：「跟随我上传的风格参考」→「其他学校参考」
   ok(/广纺织标准版式（统一模板）/.test(p12) && /其他学校参考（跟随你上传的参考）/.test(p12), '开关文案齐');
-  ok(/refTab === 'style' && \(pptState\.styleMode \|\| 'gnfz'\) === 'gnfz' \? null/.test(p12),
+  ok(/refTab === 'style' && pptMode === 'gnfz' \? null/.test(p12),
     '标准模式下风格上传入口整体关闭（老师：点它就不能上传）');
-  ok(/\(pptState\.styleMode \|\| 'gnfz'\) !== 'gnfz'\) return;/.test(p12),
+  ok(/if \(pptMode !== 'gnfz'\) return;/.test(p12),
     '强制 navy+cyan 只在标准模式生效（跟随模式放行参考主色）');
   ok(/templateSuggestion/.test(p12) && /PPT_TEMPLATE_PRESETS\[ts\.templateKey\]/.test(p12),
     '确认风格参考时套用解析出的模板+主色（同意即吸纳）');
@@ -325,8 +325,8 @@ console.log('B12. 版式模式 + 按节配图');
   ok(/lessonFilter \|\| Number\(p\._lessonNumber\) === lessonFilter/.test(appB), '批量配图支持按节过滤');
   ok(/张配图待生成/.test(appB) && /每张约 15-30 秒，预计/.test(appB) && /window\.confirm\(/.test(appB),
     '配图开跑前有成本预估确认（方案A；2026-08-20 文案拆分支后正则同步）');
-  ok((appB.match(/styleMode \|\| 'gnfz'\) === 'reference' \|\| r\.purpose !== 'style'/g) || []).length >= 2,
-    '标准模式下风格参考不注入生成（单节+批量两条路径）');
+  ok((appB.match(/pptStyleModeOf\((?:pptStateRef\.current|pptState)\) === 'reference' \|\| r\.purpose !== 'style'/g) || []).length >= 2,
+    '标准模式下风格参考不注入生成（单节+批量两条路径；2026-09-29 起模式读后端判定，服务器按库再过滤一次）');
 
   const promptMd = read('prompts/ppt-reference-style.md');
   ok(/templateSuggestion/.test(promptMd) && /magazine_editorial/.test(promptMd) && /pro_minimalist/.test(promptMd),
@@ -842,9 +842,11 @@ const fakeDb = {
       '问6：重做级操作（AI规划/清空）收进折叠区，与流程级操作分离');
     ok(/const statPages\s+= viewLessonNumber \? visiblePages : pages/.test(ps30),
       '问6：按节视图统计只数当前节（不再显示全课聚合"67页"）');
-    ok((ps30.match(/其他学校参考」模式下?，?生成前需要先确认/g) || []).length >= 1
-      && /「其他学校参考」模式需先确认/.test(va29),
-      '问2：其他学校参考模式三类参考门槛（单节+批量两个入口都拦）');
+    // 2026-09-29 改口：三类门槛收口到服务器单一闸门（ppt-reference-gate · v2:generatePptPlan 必经），单节按钮与批量预检都问服务器；行为断言见 verify-ppt-reference-gate
+    ok(/const gv = await askRefGate\(\);/.test(ps30)
+      && /noRetry: planRes\?\.code === 'PPT_REFS_MISSING'/.test(va29)
+      && /「其他学校参考」模式需先确认/.test(read('src/main/services/ppt-reference-gate.service.js')),
+      '问2：其他学校参考模式三类参考门槛（单节+批量两个入口都拦；2026-09-29 起规则只在服务器一份）');
     ok(/已自动切到下一节/.test(va29), '问7：确认本节后自动跳下一个未确认节');
     ok(/全部 \{ds\.length\} 节课件已确认/.test(ps30) && /🎉 全部 \$\{designs2\.length\} 节课件已确认/.test(va29),
       '问8：全部节完成横幅（归档去向+下一步指引）');
@@ -3236,12 +3238,12 @@ const fakeDb = {
         // ── F61（老师「其他学校板块反黑回广纺织」：styleMode 不在持久化白名单）──────
         {
           const rt61 = read('src/main/v2/runtime.js');
-          ok((rt61.match(/pptStyleMode = payload\.styleMode|wfPatch\.pptStyleMode/g) || []).length >= 2,
+          ok((rt61.match(/pptStyleModePatch\(payload/g) || []).length >= 2,
           'F61：savePptStage 两处保存点都持久化 styleMode（未带字段跳过不覆盖）');
-          ok(read('src/main/index.js').includes("pptData.styleMode = (wf?.pptStyleMode === 'reference')"),
-          'F61：bundle 回读 styleMode——刷新/重启后不再默认反黑 gnfz');
+          ok(read('src/main/index.js').includes("pptData.styleMode = _tmPpt.resolvePptStyleMode(wf, base.notebook || {})"),
+          'F61：bundle 回读 styleMode——刷新/重启后不再默认反黑 gnfz（2026-09-29：显式选择优先，否则按学校判定）');
           // 2026-09-26 台账 B7：会话内的 styleMode 只在同一门课内沿用（切课不带上一门课的风格）
-          ok(read('src/renderer/src/v2/V2App.jsx').includes("styleMode: (Number(prev.notebookId) === Number(notebookId) && prev.styleMode) || data.pptData?.styleMode || 'gnfz'"),
+          ok(read('src/renderer/src/v2/V2App.jsx').includes("styleMode: (Number(prev.notebookId) === Number(notebookId) && prev.styleMode) || data.pptData?.styleMode || data.pptData?.styleModeDefault,"),
           'F61：前端恢复 styleMode（同课会话内切换优先，其次库存值）');
         }
         // ── F62（老师「批量失败是不是你改的」实锤误报 + 抖动全面整治第一批）────────

@@ -23,6 +23,9 @@ const { suggestAccentColors, suggestImageStyle, IMAGE_STYLE_PRESETS } = require(
 const { buildExerciseHtml } = require('../../services/ppt-dynamic-exercise.service');
 const { resolveProviderConfig, createAiClientByConfig } = require('../../api/provider-config');
 const { buildPptContext } = require('../../agent/context-builder');  // Phase-5D：讲稿→PPT 跨阶段上下文
+// 2026-09-29：课件参考服务器端单一闸门 + 版式模式单一判定
+const { checkPptReferenceGate } = require('../../services/ppt-reference-gate.service');
+const { pptStyleModePatch, isPptStyleMode } = require('../../../shared/teaching-mode');
 
 /**
  * 2026-05-16 v4.2.0 Phase A'-3：serializeDesignAsScript 已退休
@@ -284,10 +287,32 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
-      if (!Array.isArray(payload.externalReferences)) return { success: false, error: 'externalReferences 必须是数组' };
-      const refs = normalizePptStagePayload({ externalReferences: payload.externalReferences }).externalReferences || [];
-      await db.upsertWorkflowState(notebookId, { pptExternalReferences: refs });
-      return { success: true, data: { count: refs.length } };
+      // 2026-09-29：老师点版式模式切换时即刻落库（带 styleModeExplicit）——此前只随整页保存/确认落库，
+      //   服务器闸门按库判定，切完立刻点生成会读到旧模式。只传 styleMode 时不要求 externalReferences。
+      const hasMode = payload.styleMode !== undefined;
+      if (hasMode && !isPptStyleMode(payload.styleMode)) return { success: false, error: 'styleMode 只能是 gnfz / reference' };
+      if (!Array.isArray(payload.externalReferences) && !hasMode) return { success: false, error: 'externalReferences 必须是数组' };
+      const patch = {};
+      let count = null;
+      if (Array.isArray(payload.externalReferences)) {
+        const refs = normalizePptStagePayload({ externalReferences: payload.externalReferences }).externalReferences || [];
+        patch.pptExternalReferences = refs; count = refs.length;
+      }
+      if (hasMode) Object.assign(patch, pptStyleModePatch(payload, typeof db.getWorkflowState === 'function' ? await db.getWorkflowState(notebookId) : null));
+      if (Object.keys(patch).length) await db.upsertWorkflowState(notebookId, patch);
+      return { success: true, data: { count, ...(hasMode ? { gate: gateView(await checkPptReferenceGate(db, notebookId)) } : {}) } };
+    } catch (e) { return { success: false, error: e.message }; }
+  });
+
+  // 2026-09-29 只读：本课课件参考闸门结论（前端批量开跑前的一次性校验调这里，与服务器生成入口同一条规则，不再自写一套）
+  function gateView(g) { return { ok: g.ok, applicable: g.applicable, mode: g.mode, defaultMode: g.defaultMode, explicit: g.explicit, missing: g.missing, missingLabels: g.missingLabels, error: g.error }; }
+  ipcMain.handle('v2:pptReferenceGate', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      if (!db) throw new Error('Database not initialized');
+      const notebookId = Number(payload.notebookId);
+      if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      return { success: true, data: gateView(await checkPptReferenceGate(db, notebookId)) };
     } catch (e) { return { success: false, error: e.message }; }
   });
 
@@ -437,6 +462,13 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
       const notebook = notebookId ? await db.getNotebookById(notebookId) : null;
+      // 2026-09-29 服务器端单一闸门（老师实测「课件参考没确认完，课件就开工了」）：单节 / 一节一张单 / 批量运行单 /
+      //   目标直达都经这里。模式与参考从库里读；「其他学校参考」三类缺任一 → 直接返回，不建 AI 客户端、不扣费。
+      const refGate = await checkPptReferenceGate(db, notebookId, { notebook, payloadRefs: payload.externalReferences });
+      if (!refGate.ok) {
+        console.warn(`[v2:generatePptPlan] 参考闸门拦截（notebook=${notebookId}，缺 ${refGate.missingLabels.join('、')}）`);
+        return { success: false, code: refGate.code, noRetry: true, error: refGate.error, data: { missing: refGate.missing } };
+      }
       const modules = notebookId ? await db.getModulesByNotebook(notebookId) : [];
       const aiClient = await createAiClient(payload);
 
@@ -645,7 +677,7 @@ function register(ipcMain, getDeps) {
           lectureSections: pptCtx.lectureSections || [],
           lectureSectionSummary: pptCtx.lectureSectionSummary || '',
           courseContext: courseContextForPpt,
-          externalReferences: Array.isArray(payload.externalReferences) ? payload.externalReferences : [],
+          externalReferences: refGate.refs,   // 2026-09-29：库为准（库里从未存过参考清单才用 payload 兼容），按模式过滤
           sourceMode,
           visualWorld,
           visualWorld,

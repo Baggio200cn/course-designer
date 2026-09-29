@@ -1241,12 +1241,19 @@ async function buildPptStageBundle(notebookId) {
   }
   // 2026-08-08 外部参考持久化回读：单份存于 workflowState（savePptStage 写入），
   //   重启/重载后随 bundle 回到前端——此前参考只活在渲染层内存，重启即清零。
+  // 2026-09-29：默认版式模式按学校判定（shared/teaching-mode 单一判定；广纺织 gnfz，其它学校 reference），
+  //   前端所有 `|| 'gnfz'` 兜底改读这里带回的 styleMode / styleModeDefault。
+  const _tmPpt = require('../shared/teaching-mode');
+  pptData.styleModeDefault = _tmPpt.defaultPptStyleMode(base.notebook || {});
+  pptData.styleMode = pptData.styleModeDefault;
   try {
     const wf = await ensureWorkflowStateForNotebook(notebookId);
     pptData.externalReferences = Array.isArray(wf?.pptExternalReferences) ? wf.pptExternalReferences : [];
     // F61（2026-08-27 老师「其他学校板块为什么反黑回广纺织」）：styleMode 此前不在持久化
     //   白名单——保存/刷新即丢，前端默认值打回 gnfz。与 2026-08-08 参考清零同族事故。
-    pptData.styleMode = (wf?.pptStyleMode === 'reference') ? 'reference' : 'gnfz';
+    // 2026-09-29：老师显式选过优先，否则按判定（存量无 explicit 标记的 'gnfz' 视为默认写入）
+    pptData.styleMode = _tmPpt.resolvePptStyleMode(wf, base.notebook || {});
+    pptData.styleModeExplicit = wf?.pptStyleModeExplicit === true;
     if (wf?.pptImageStylePreset) pptData.imageStylePreset = String(wf.pptImageStylePreset);
   } catch (_) { pptData.externalReferences = []; }
   return {

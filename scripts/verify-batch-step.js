@@ -46,7 +46,14 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const plan = calls.find((c) => c.ch === 'v2:generatePptPlan').payload; const conf = calls.find((c) => c.ch === 'v2:confirmPptStage').payload;
   ok(p1.success && p1.data.ok === true && /未引用到备课空间教材/.test(p1.data.warn || ''), '① 课件整节：ok + 教材零命中如实 warn');
   ok(seq.join('>') === 'v2:generatePptPlan>v2:confirmPptStage>v2:assessPptPagesQuality', `① 顺序：规划 → 确认 → 质检（${seq.join(' > ')}）`);
-  ok(plan.designId === 42 && plan.externalReferences.length === 1 && plan.externalReferences[0].purpose === 'content' && plan.templateKey === 'tpl', '① 规划用已确认设计；标准版式下风格参考不注入（与单节同规则）');
+  ok(plan.designId === 42 && plan.externalReferences.length === 2 && plan.templateKey === 'tpl' && !/payload\.styleMode === 'reference' \? 'reference' : 'gnfz'/.test(read('src/main/ipc/v2/batch-step.handlers.js')),
+    '① 规划用已确认设计；版式模式 / 参考不在整节单里判定（2026-09-29 改口：页面传的参考原样转给 v2:generatePptPlan 作兼容，模式与注入由它按库判定，见 verify-ppt-reference-gate）');
+  calls.length = 0;
+  HANDLERS.set('v2:generatePptPlan', async () => ({ success: false, code: 'PPT_REFS_MISSING', noRetry: true, error: '「其他学校参考」模式需先确认：风格参考、内容素材、配图风格（缺 配图风格）。' }));
+  const pg = await call('v2:pptLessonBatchStep', { notebookId: 9, lessonNumber: 2 });
+  ok(pg.success && pg.data.ok === false && pg.data.noRetry === true && pg.data.code === 'PPT_REFS_MISSING' && /缺 配图风格/.test(pg.data.error) && !calls.some((c) => c.ch === 'v2:confirmPptStage'),
+    '① 参考闸门拦截 → ok:false + noRetry（批量不退避重试），原话带缺项，不落库');
+  stub('v2:generatePptPlan', (p) => ({ success: true, data: { pages: [{ pageNumber: 1, title: '封面', keyContent: ['a'] }, { pageNumber: 2, title: '正文', imagePrompt: '已有' }], textbookReceipt: { matchedSegments: 0, reason: '无对口素材' } } }));
   ok(conf.lessonContext.lessonNumber === 2 && conf.lessonContext.topic === '双时空色彩' && conf.lessonContext.totalHours === 2 && conf.pptPages.every((p) => p._lessonNumber === 2 && p.imagePrompt), '① 确认带节次身份，缺 imagePrompt 的页已补');
   calls.length = 0; blocks = ['P3 占位'];
   const p2 = await call('v2:pptLessonBatchStep', { notebookId: 9, lessonNumber: 2 });

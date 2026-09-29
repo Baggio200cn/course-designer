@@ -9,14 +9,31 @@
 export const isWebBatchStep = (api, key) => typeof window !== 'undefined' && Boolean(window.__YUKE_WEB__) && typeof api?.[key] === 'function';
 const unwrap = (r, fallback) => (r?.success ? (r.data || { ok: false, error: '空返回' }) : { ok: false, error: r?.error || fallback });
 
-/** 课件批量开跑前校验：与 handleBatchGeneratePptLesson 的两道门槛同规则，只是提前一次说清 */
-export function pptBatchPreflight(pptState, lessons) {
+/**
+ * 课件版式模式（2026-09-29 老师实测「课件参考没确认完，课件就开工了」）：原来十几处 `|| 'gnfz'` 兜底 → 所有学校默认广纺织。
+ * 现在只读后端结论：styleMode（老师显式选过的，或按学校判定的）→ styleModeDefault（后端判定）→ 都没拿到时按「需参考」显示
+ * （生成与否由服务器闸门按库判定，不以前端这一值为准）。渲染端不 import src/shared（CJS），判定在后端 teaching-mode。
+ */
+const PPT_MODES = ['gnfz', 'reference'];
+export function pptStyleModeOf(st) {
+  const s = st || {};
+  if (PPT_MODES.includes(s.styleMode)) return s.styleMode;
+  if (PPT_MODES.includes(s.styleModeDefault)) return s.styleModeDefault;
+  return 'reference';
+}
+
+/**
+ * 课件批量开跑前校验：参考门槛问服务器（v2:pptReferenceGate，与生成入口 v2:generatePptPlan 同一条规则、按库判定），
+ * 前端不再自写一套三类检查；缺设计仍在这里提前说清。
+ */
+export async function pptBatchPreflight(pptState, lessons, api) {
   const st = pptState || {};
-  if ((st.styleMode || 'gnfz') === 'reference') {
-    const refs = Array.isArray(st.externalReferences) ? st.externalReferences : [];
-    const has = (p) => refs.some((r) => r && r.confirmed && (r.purpose || 'content') === p);
-    const missing = [['style', '风格参考'], ['content', '内容素材'], ['imageStyle', '配图风格']].filter(([p]) => !has(p)).map(([, n]) => n);
-    if (missing.length) return { ok: false, error: `「其他学校参考」模式需先确认：${missing.join('、')}。去「课程 → 课件参考」对应页签上传 → 解读 → 点「确认为正式参考」；或切回「广纺织标准版式」直接生成。` };
+  const nb = Number(st.notebookId);
+  if (nb && typeof api?.pptReferenceGateV2 === 'function') {
+    try {
+      const g = await api.pptReferenceGateV2({ notebookId: nb });
+      if (g?.success && g.data && g.data.ok === false) return { ok: false, error: g.data.error };
+    } catch (_) { /* 问不到就交给服务器生成入口的同一闸门兜底 */ }
   }
   const designs = new Set((st.confirmedDesigns || []).map((d) => Number(d.lessonNumber)));
   const noDesign = (Array.isArray(lessons) ? lessons : []).map((l) => Number(l.lessonNumber)).filter((n) => n > 0 && !designs.has(n));
@@ -30,7 +47,7 @@ export function pptBatchStepPayload({ notebookId, lessonNumber, courseName, pptS
   return {
     notebookId, lessonNumber, courseName: courseName || '课程',
     templateKey: st.templateKey || 'magazine_editorial', imageQuality: st.imageQuality || 'medium', mainAccentColor: st.mainAccentColor || '',
-    imageStylePreset: st.imageStylePreset || 'flat', styleMode: st.styleMode || 'gnfz',
+    imageStylePreset: st.imageStylePreset || 'flat', styleMode: pptStyleModeOf(st),
     externalReferences: (st.externalReferences || []).map(({ imageBase64, ...x }) => x),   // base64 不上传：服务器端本来就不存
   };
 }

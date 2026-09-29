@@ -11,6 +11,7 @@
  */
 const { invokeHandler, invokeHandlerWithEvent } = require('../_invoke');
 const { STAGE_PRIMARY_TYPE } = require('../../v2/contracts');
+const { GATE_CODE } = require('../../services/ppt-reference-gate.service');   // 2026-09-29 课件参考闸门
 
 function isLive(a) { return a && a.status !== 'deleted'; }
 function isConfirmed(a) { return isLive(a) && a.confirmed === true && ['confirmed', 'exported', 'review_needed'].includes(String(a.status || '')); }
@@ -55,8 +56,9 @@ function register(ipcMain, getDeps) {
       const design = await confirmedDesignFor(db, notebookId, ln);
       if (!design) return { success: true, data: { ok: false, noRetry: true, error: `第${ln}节无已确认教学设计` } };
       const lm = lessonMetaFromDesign(design);
-      const styleMode = payload.styleMode === 'reference' ? 'reference' : 'gnfz';
-      const refs = (Array.isArray(payload.externalReferences) ? payload.externalReferences : []).filter((r) => r && (styleMode === 'reference' || r.purpose !== 'style'));
+      // 2026-09-29：版式模式与参考不在这里判定——v2:generatePptPlan 按库里的模式 / 已确认参考过单一闸门并决定注入哪些；
+      //   页面传来的参考只作兼容（库里从未存过参考清单时才用）。
+      const refs = Array.isArray(payload.externalReferences) ? payload.externalReferences : [];
       const say = async (text) => { const jb = event && event.__job; if (jb && typeof jb.setProgress === 'function') { try { await jb.setProgress({ step: 1, total: 3, text }); } catch (_) { /* ignore */ } } };
       await say(`第 ${ln} 节：规划页面…`);
       const plan = await invokeHandlerWithEvent('v2:generatePptPlan', event, {   // 2026-09-08 真进度条：规划的逐页进度写进这张单
@@ -64,6 +66,8 @@ function register(ipcMain, getDeps) {
         imageQuality: payload.imageQuality || 'medium', templateKey: payload.templateKey || 'magazine_editorial',
         mainAccentColor: payload.mainAccentColor || '', imageStylePreset: payload.imageStylePreset || 'flat', externalReferences: refs,
       });
+      // 参考闸门拦截是确定性失败：noRetry（批量不退避重试 3 次），原话给老师
+      if (plan && plan.success === false && plan.code === GATE_CODE) return { success: true, data: { ok: false, noRetry: true, code: GATE_CODE, error: `第${ln}节未开工：${plan.error}` } };
       if (!plan || !plan.success) return bad((plan && plan.error) || '大纲生成失败');
       const tkr = (plan.data && plan.data.textbookReceipt) || null;
       const warnParts = [];

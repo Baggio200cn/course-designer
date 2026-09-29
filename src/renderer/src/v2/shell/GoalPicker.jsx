@@ -126,6 +126,11 @@ export default function GoalPicker({ api, notebookId, courseName = '', onClose, 
                       {plan.blockers.map((b, i) => <li key={i}>⛔ {b}</li>)}
                     </ul>
                   ) : null}
+                  {Array.isArray(plan.warnings) && plan.warnings.length ? (
+                    <ul className="v48-goal-blockers" data-testid="v48-goal-warnings">
+                      {plan.warnings.map((w, i) => <li key={i}>⚠ {w}</li>)}
+                    </ul>
+                  ) : null}
                 </>
               ) : null}
             </div>

@@ -32,7 +32,8 @@ import GoalPicker from './shell/GoalPicker';
 import ImportReplace from './shell/ImportReplace';
 import LessonWorkbench from './workbench/LessonWorkbench';   // 批 4（2026-09-07）：按节工作台外壳
 import { useWorkbench } from './workbench/useWorkbench';
-import { pptBatchStepWeb, pptBatchPreflight, archiveTouchedLessons } from './workbench/batch-step';
+import { pptBatchStepWeb, pptBatchPreflight, archiveTouchedLessons, pptStyleModeOf } from './workbench/batch-step';
+import { readFileToText } from './file-ingest';   // 2026-09-29：上传读文件唯一实现（>20MB 走 /api/upload）
 import { beginBatch, BATCH_KEEP_OPEN_HINT } from './workbench/batch-guard';   // 2026-09-20 批量守护
 import './workbench/workbench.css';   // v4.8 第④批：导入替代生成   // v4.8 第②批：目标直达
 // v4.3.3 八阶段：在线测验 + 课后作业
@@ -1234,7 +1235,9 @@ export default function V2App() {
           ? prev.externalReferences
           : (Array.isArray(data.pptData?.externalReferences) ? data.pptData.externalReferences : []),
         // F61：styleMode 持久化回读——会话内已切换的保留，否则用库里存的（不再反黑回 gnfz）
-        styleMode: (Number(prev.notebookId) === Number(notebookId) && prev.styleMode) || data.pptData?.styleMode || 'gnfz',   // B7：同课才沿用
+        // 2026-09-29：默认模式按学校由后端判定（styleModeDefault），不再 `|| 'gnfz'`；老师显式切换过的（styleModeExplicit）随整页保存带回
+        styleMode: (Number(prev.notebookId) === Number(notebookId) && prev.styleMode) || data.pptData?.styleMode || data.pptData?.styleModeDefault,   // B7：同课才沿用
+        styleModeDefault: data.pptData?.styleModeDefault, styleModeExplicit: (Number(prev.notebookId) === Number(notebookId) && prev.styleModeExplicit) || data.pptData?.styleModeExplicit === true,
         ...((Number(prev.notebookId) === Number(notebookId) && prev.imageStylePreset) ? {} : (data.pptData?.imageStylePreset ? { imageStylePreset: data.pptData.imageStylePreset } : { imageStylePreset: null })),
       }));
       setPptArtifacts(arr(data.pptData?.artifacts));
@@ -1894,17 +1897,12 @@ export default function V2App() {
         // 纯文本直接读
         extractedText = await file.text();
       } else if (lowerName.endsWith('.docx')) {
-        // .docx 走主进程 mammoth 解析
-        const arrayBuffer = await file.arrayBuffer();
-        const bytes = new Uint8Array(arrayBuffer);
-        let binary = '';
-        bytes.forEach((b) => { binary += String.fromCharCode(b); });
-        const base64 = window.btoa(binary);
-        const res = await api.readDocxContent({ base64, filename: file.name });
-        if (res?.success && res.data?.text) {
-          extractedText = res.data.text;
+        // .docx 走主进程 mammoth 解析（2026-09-29：读文件统一走 file-ingest，不再逐字节拼 base64；上限沿用解析器默认 5000 字）
+        const res = await readFileToText(file, api, { maxChars: 5000 });
+        if (res.ok && res.text) {
+          extractedText = res.text;
         } else {
-          window.alert(`解析失败：${res?.error || '无法读取文档，请手动复制粘贴'}`);
+          window.alert(res.ok ? '解析失败：无法读取文档，请手动复制粘贴' : res.error);
           return;
         }
       } else {
@@ -2052,16 +2050,7 @@ export default function V2App() {
   const handleBatchGeneratePptLesson = async (lesson) => {
     try {
       const ln = Number(lesson?.lessonNumber);
-      // 2026-08-12 第2批（老师拍板）：「其他学校参考」模式门槛——三类参考各确认 1 份才放行批量
-      if ((pptStateRef.current.styleMode || 'gnfz') === 'reference') {
-        const _refs = arr(pptStateRef.current.externalReferences);
-        const _has = (p) => _refs.some((r) => r.confirmed && (r.purpose || 'content') === p);
-        const _missing = [['style', '风格参考'], ['content', '内容素材'], ['imageStyle', '配图风格']]
-          .filter(([p]) => !_has(p)).map(([, n]) => n);
-        if (_missing.length) {
-          return { ok: false, noRetry: true, error: `「其他学校参考」模式需先确认：${_missing.join('、')}（参考借鉴区上传→解读→确认为正式参考）` };
-        }
-      }
+      // 「其他学校参考」三类门槛：2026-09-29 起由服务器 v2:generatePptPlan 单一闸门按库判定（原来这里自写一套，只管浏览器这条路）
       const design = (pptStateRef.current.confirmedDesigns || []).find((d) => Number(d.lessonNumber) === ln);
       if (!design) return { ok: false, noRetry: true, error: `第${ln}节无已确认教学设计` };
       // 2026-09-08 Web 模式一节一张单（生成 + 确认 + 质检在服务器端，刷新不丢）；桌面 / 无接口时 null → 走下面老路
@@ -2080,9 +2069,9 @@ export default function V2App() {
         imageStylePreset: pptStateRef.current.imageStylePreset || 'flat',
         // 2026-08-08 版式模式：广纺织标准模式下风格参考不注入（与单节生成同规则）
         externalReferences: (pptStateRef.current.externalReferences || [])
-          .filter((r) => (pptStateRef.current.styleMode || 'gnfz') === 'reference' || r.purpose !== 'style'),
+          .filter((r) => pptStyleModeOf(pptStateRef.current) === 'reference' || r.purpose !== 'style'),
       });
-      if (!planRes?.success) return { ok: false, error: planRes?.error || '大纲生成失败' };
+      if (!planRes?.success) return { ok: false, noRetry: planRes?.code === 'PPT_REFS_MISSING', error: planRes?.error || '大纲生成失败' };   // 参考闸门拦截＝确定性失败，不重试
       // v4.8 第③批（P1-4）：教材零命中要说出来，不让"按设计生成"冒充"引用了教材"
       const tkr = planRes.data?.textbookReceipt || null;
       const tkrWarn = tkr && !(tkr.matchedSegments > 0) ? `第${ln}节课件未引用到备课空间教材（${tkr.reason || '无对口素材'}），按教学设计生成` : '';
@@ -2174,10 +2163,10 @@ export default function V2App() {
         imageStylePreset: pptState.imageStylePreset || 'flat',
         // v4.3.3 D3（2026-05-18）：拆 styleReferences vs contentReferences
         // 2026-08-08 版式模式（老师拍板）：广纺织标准模式下风格参考不参与生成
-        styleReferences: (pptState.externalReferences || []).filter(r => (r.purpose || 'content') === 'style' && (pptState.styleMode || 'gnfz') === 'reference'),
+        styleReferences: (pptState.externalReferences || []).filter(r => (r.purpose || 'content') === 'style' && pptStyleModeOf(pptState) === 'reference'),
         contentReferences: (pptState.externalReferences || []).filter(r => (r.purpose || 'content') === 'content'),
         // 兼容老调用方
-        externalReferences: (pptState.externalReferences || []).filter(r => (pptState.styleMode || 'gnfz') === 'reference' || r.purpose !== 'style'),
+        externalReferences: (pptState.externalReferences || []).filter(r => pptStyleModeOf(pptState) === 'reference' || r.purpose !== 'style'),
       });
       if (!response?.success) {
         setAssistantStatus(`AI 页面规划失败：${response?.error || '未知错误'}`);
@@ -4198,7 +4187,7 @@ export default function V2App() {
                   },
                 }}
                 onBatchGenerateLesson={handleBatchGeneratePptLesson}
-                onBatchPreflight={(lessons) => pptBatchPreflight(pptStateRef.current, lessons)}
+                onBatchPreflight={(lessons) => pptBatchPreflight(pptStateRef.current, lessons, api)}
                 onBatchPreviewLesson={handleBatchPreviewLesson}
                 onBatchPreviewAll={handleBatchPreviewAll}
                 onGoNextStage={goNextStage}

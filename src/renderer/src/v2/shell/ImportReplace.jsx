@@ -5,6 +5,7 @@
  * 教学设计 / 讲稿：这两个环节页面里早有导入区，这里只指路，不再造第二个入口。
  */
 import React, { useState } from 'react';
+import { fileToParserPayload } from '../file-ingest';
 
 const GUIDE = {
   design: { title: '教学设计已有文件？', body: '本页下方单节区有「导入并结构化」：把你的教案（Word / 粘贴正文）放进去，AI 忠实结构化成本节设计，不另生成。' },
@@ -12,21 +13,11 @@ const GUIDE = {
 };
 
 async function fileToPayload(file) {
-  // ≤20MB 走 base64；更大：Web 端先流式上传拿服务器路径，桌面端用 File.path（与 file-ingest 同一护栏）
-  if (file.size <= 20 * 1024 * 1024) {
-    const base64 = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1] || ''); fr.onerror = rej; fr.readAsDataURL(file); });
-    return { base64 };
-  }
-  let diskPath = String(file.path || '');
-  if (!diskPath && typeof window !== 'undefined' && window.__YUKE_WEB__) {
-    const base = window.__YUKE_WEB__.base || '/yuke';
-    const up = await fetch(base + '/api/upload?name=' + encodeURIComponent(file.name), { method: 'POST', credentials: 'include', body: file });
-    const uj = await up.json().catch(() => null);
-    if (!up.ok || !uj || !uj.path) throw new Error(`大文件上传失败：${(uj && uj.error) || ('HTTP ' + up.status)}`);
-    diskPath = uj.path;
-  }
-  if (!diskPath) throw new Error('文件超过 20MB 且拿不到磁盘路径，请先压缩');
-  return { filePath: diskPath };
+  // ≤20MB 走 base64；更大：Web 端先流式上传 /api/upload 拿服务器路径，桌面端用 File.path。
+  //   2026-09-29：实现收口到 file-ingest.fileToParserPayload（全渲染端唯一整文件转码点），这里不再自写一份。
+  const p = await fileToParserPayload(file);
+  if (!p.ok) throw new Error(p.error);
+  return p.filePath ? { filePath: p.filePath } : { base64: p.base64 };
 }
 
 export default function ImportReplace({ api, notebookId, stage, lessons = [], templateKey = 'magazine_editorial', onClose, onDone }) {

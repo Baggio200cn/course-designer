@@ -73,6 +73,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   generateGenericImage: (payload) => ipcRenderer.invoke('images:generateGeneric', payload),
   saveRefImage: (payload) => ipcRenderer.invoke('images:saveRefImage', payload),
   savePptReferencesV2: (payload) => ipcRenderer.invoke('v2:savePptReferences', payload),   // 2026-09-08 参考清单单独落库
+  pptReferenceGateV2: (payload) => ipcRenderer.invoke('v2:pptReferenceGate', payload),   // 2026-09-29 课件参考闸门结论（只读，与服务器生成入口同一规则）
   buildMaterialIndexV2: (payload) => ipcRenderer.invoke('v2:buildMaterialIndex', payload),   // 2026-09-08 素材段落向量索引（Worker 单）
   setSourceModeV2: (payload) => ipcRenderer.invoke('v2:setSourceMode', payload),   // 2026-09-08 来源契约三档（课程级）
   saveVisualWorldV2: (payload) => ipcRenderer.invoke('v2:saveVisualWorld', payload),   // 2026-09-08 本课视觉世界（配图取材锚点库）
