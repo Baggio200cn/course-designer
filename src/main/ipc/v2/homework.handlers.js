@@ -13,7 +13,7 @@
 'use strict';
 
 const path = require('path');
-const { dialog } = require('electron');
+const { dialog } = require('../../host/electron');
 const { generateHomeworkFromLecture } = require('../../services/homework.service');
 const { resolveProviderConfig, createAiClientByConfig } = require('../../api/provider-config');
 // v4.3.3 老师反馈（2026-05-31）：课后作业导出 Word（学生版 / 教师版）。
@@ -29,6 +29,24 @@ const { findPptForLesson } = require('./quiz.handlers');
 
 function pickLatestByLessonAndType(items, lessonNumber, type, stage) {
   return pickLatestArtifactByLesson(items, type, stage, lessonNumber);
+}
+
+/**
+ * 老师拍板 ⑦（2026-09-29 · 课程会话 B2）：作业题数的唯一判定入口。
+ *   原来 batch-step `taskCount: 4` + 前端四处 `taskCount: 4` + service `|| 4` 写死（H14）。
+ *   现在：调用方显式给了题数（老师在界面上指定）→ 用它；否则读已确认进度表该节「作业次数」；缺失（空 / 0 / 没有进度表）→
+ *   显式失败「第 N 节进度表缺作业次数，请补」（noRetry：批量不退避重试，原话给老师）。零 AI、在建 AI 客户端之前判定（不扣费）。
+ */
+async function resolveHomeworkTaskCount(db, notebookId, lessonNumber, options = {}) {
+  const { homeworkCountOfRow, homeworkCountMissingText } = require('../../v2/intake-blockers');
+  const explicit = Number(options && options.taskCount);
+  if (explicit > 0) return { ok: true, taskCount: explicit, source: 'payload' };
+  let rows = [];
+  try { rows = await require('./autopath.handlers').scheduleRows(db, notebookId); } catch (_) { rows = []; }
+  const row = rows.find((r) => Number(r.session) === Number(lessonNumber));
+  const n = homeworkCountOfRow(row);
+  if (n > 0) return { ok: true, taskCount: n, source: 'schedule' };
+  return { ok: false, code: 'HOMEWORK_COUNT_MISSING', error: homeworkCountMissingText(Number(lessonNumber)) };
 }
 
 function register(ipcMain, getDeps) {
@@ -62,6 +80,10 @@ function register(ipcMain, getDeps) {
         ? lectureArtifact.metadata
         : (lectureArtifact.content?.lessonMeta || {});
 
+      // 老师拍板 ⑦：题数从进度表读，缺则显式失败（在建 AI 客户端之前：不调 AI、不扣费）
+      const tc = await resolveHomeworkTaskCount(db, notebookId, lessonNumber, payload.options || {});
+      if (!tc.ok) return { success: false, code: tc.code, noRetry: true, error: tc.error };
+
       const aiClient = await createAiClient(payload);
       const result = await generateHomeworkFromLecture({
         // 2026-08-07（B 项）：素材库透传。
@@ -75,15 +97,15 @@ function register(ipcMain, getDeps) {
           } catch (_) { return []; }
         })(),
         // 2026-08-21 本体 v2 一期（INV8）：课程级事实块（平台/考核/身份只许引用）
-        courseFactsText: await (async () => { try { const nb = await db.getNotebookById(notebookId); return require('../../services/knowledge-graph.service').contextInjectionText(nb, Number(lessonMeta?.lessonNumber) || 0); } catch (_) { return ''; } })(),
+        courseFactsText: await (async () => { try { const nb = await db.getNotebookById(notebookId); return require('../../services/knowledge-graph.service').contextInjectionText(nb, Number(lessonMeta?.lessonNumber) || 0, { stage: 'homework' }); } catch (_) { return ''; } })(),
         aiClient,
         lessonMeta,
         pptPages,
         lectureScript: String(lectureArtifact?.content?.finalScript || lectureArtifact?.content?.draftScript || ''),
-        options: payload.options || {},
+        options: { ...(payload.options || {}), taskCount: tc.taskCount },
       });
       if (!result.success) return result;
-      return { success: true, data: { homeworkSet: result.homeworkSet } };
+      return { success: true, data: { homeworkSet: result.homeworkSet, taskCount: tc.taskCount, taskCountSource: tc.source } };
     } catch (e) {
       console.error('[v2:homeworkGenerate]', e);
       return { success: false, error: e.message };
@@ -221,6 +243,8 @@ function register(ipcMain, getDeps) {
           try { await db.markDownstreamDirty(notebookId, 'homework', 'homework-confirmed'); } catch (_) {}
         }
       }
+      // 2026-09-30：确认全部落库（含脏标 / 解锁重算）后恰好发一次失效事件——别的标签页 / 会话里的「需重看」不用手动刷新（唯一入口见 v2/confirm-invalidate.js）
+      require('../../v2/confirm-invalidate').emitConfirmInvalidate(getDeps(), { notebookId, stage: 'homework', artifactId: homeworkId, channel: 'v2:homeworkConfirm' });
       return { success: true, data: { homeworkId, confirmed: true } };
     } catch (e) {
       console.error('[v2:homeworkConfirm]', e);
@@ -340,4 +364,4 @@ function register(ipcMain, getDeps) {
   });
 }
 
-module.exports = { register };
+module.exports = { register, resolveHomeworkTaskCount };

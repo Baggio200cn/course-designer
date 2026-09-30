@@ -158,18 +158,41 @@ function buildRevisePrompt(script, issues, notebookContext = {}) {
 }
 
 // ── JSON 解析 ────────────────────────────────────────────────────────────────
+// 2026-09-29 B2 遗留①（FDE 讲稿两次 REVIEW_SKIPPED「审核返回无法解析为 JSON」）根因 = **截断**：
+//   B2 trace：审核 tokensOut=1200 恰好顶满 max_tokens=1200，回复 2593 字、开头就是 `{`（无围栏无前缀），
+//   尾巴停在字符串中间 `"text": "我们之前跑过21个场景，`。审核回复约 2.2 字/token；有素材的课（FDE）
+//   shallow_reference 问题条目多，实测 1062 / ≥1200 token；广纺织 389–547；复验 544–650。
+//   修法（只改解析与预算，审核 prompt 一字不动——广纺织回归红线）：
+//     ① 预算 1200 → REVIEW_MAX_TOKENS（≈8600 字 ≈ 40 条问题，远超实测最大值）；
+//     ② 解析复用 l3-judge 的 parseJudgeJson（09-13 括号配平容错：围栏 / 前后缀 / 尾部多余 }，外加尾逗号），不另写一套；
+//     ③ finish_reason=length 的回复一律判"被截断"作废（与 09-15 判官预算修复同口径：不拿半截结果当审核结论）；
+//     ④ 解析失败只**重试审核一次**（不重生成讲稿）；两次都失败才 skip，skipReason 带失败原因 + 回复尾巴，便于诊断。
+//   H10/H11：解析失败永远是 reviewed=false（skip），绝不当"审核通过"；score 缺失 / 非数字同样判解析失败。
+const { parseJudgeJson } = require('./l3-judge.service');
+const REVIEW_MAX_TOKENS = 4000;
+const REVIEW_MAX_ATTEMPTS = 2;   // 首次 + 解析失败重试 1 次
 
-function parseReviewResult(text) {
-  try {
-    const fenced = text.match(/```json\s*([\s\S]*?)\s*```/i) || text.match(/```\s*([\s\S]*?)\s*```/i);
-    const raw = fenced ? fenced[1] : text.trim();
-    const start = raw.indexOf('{');
-    const end = raw.lastIndexOf('}');
-    if (start < 0 || end < start) return null;
-    return JSON.parse(raw.slice(start, end + 1));
-  } catch {
-    return null;
+/**
+ * 解析一次审核回复。meta = 客户端 lastMeta（可缺）。
+ * @returns {{ data: object } | { error: string }}
+ */
+function parseReviewResult(text, meta = null) {
+  const raw = String(text || '');
+  if (meta && meta.finishReason === 'length') {
+    return { error: `被截断（finish_reason=length，tokensOut=${meta.tokensOut}/${meta.maxTokens}）` };
   }
+  if (!raw.trim()) return { error: '空回复' + (meta ? `（finish_reason=${meta.finishReason || '?'}，tokensOut=${meta.tokensOut}）` : '') };
+  let obj;
+  try { obj = parseJudgeJson(raw); } catch (e) { return { error: String(e && e.message || e).replace(/^judge /, '').slice(0, 120) }; }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { error: '顶层不是 JSON 对象' };
+  if (obj.score === undefined || obj.score === null || obj.score === '' || !Number.isFinite(Number(obj.score))) return { error: '缺 score 字段或不是数字' };
+  return { data: obj };
+}
+
+/** 原始回复的诊断片段（首 / 尾），写进 skipReason 与 qualityMeta，便于从错误信息 / run_events 直接看出坏在哪 */
+function replySnippet(text, n) {
+  const t = String(text || '').replace(/\s+/g, ' ').trim();
+  return t.length <= n ? t : t.slice(-n);
 }
 
 // ── 主函数 ───────────────────────────────────────────────────────────────────
@@ -206,23 +229,45 @@ async function reviewAndRevise({ script, notebookContext = {}, aiClient, autoRev
   if (!script) return mkSkip('script 为空');
   if (!aiClient || typeof aiClient.chatJson !== 'function') return mkSkip('aiClient 不可用');
 
-  // ── Step 1: 审核 ──────────────────────────────────────────────────────────
+  // ── Step 1: 审核（解析失败只重试审核一次，不重生成讲稿）──────────────────
   let reviewData = null;
-  try {
-    const reviewText = await aiClient.chatJson({
-      systemPrompt: REVIEW_SYSTEM_PROMPT,
-      userPrompt: buildReviewPrompt(script, notebookContext),
-      temperature: 0.1,  // 极低温度，保证审核稳定
-      maxTokens: 1200
+  const parseFailures = [];
+  for (let attempt = 1; attempt <= REVIEW_MAX_ATTEMPTS && !reviewData; attempt++) {
+    let reviewText = '';
+    try {
+      reviewText = await aiClient.chatJson({
+        systemPrompt: REVIEW_SYSTEM_PROMPT,
+        userPrompt: buildReviewPrompt(script, notebookContext),
+        temperature: 0.1,  // 极低温度，保证审核稳定
+        maxTokens: REVIEW_MAX_TOKENS
+      });
+    } catch (e) {
+      // 不影响主流程（讲稿照常交付），但失效必须可见：带原因返回 + 打日志
+      console.warn('[review.service] 审核调用失败，本次未审：' + e.message);
+      return { ...mkSkip('审核 AI 调用失败：' + e.message), attempts: attempt, parseFailures };
+    }
+    const meta = aiClient.lastMeta && typeof aiClient.lastMeta === 'object' ? { ...aiClient.lastMeta } : null;
+    const parsed = parseReviewResult(reviewText, meta);
+    if (parsed.data) { reviewData = parsed.data; reviewData.__attempts = attempt; break; }
+    const raw = String(reviewText || '');
+    parseFailures.push({
+      attempt, reason: parsed.error, chars: raw.length,
+      finishReason: meta ? meta.finishReason : null, tokensOut: meta ? meta.tokensOut : null, maxTokens: meta ? meta.maxTokens : REVIEW_MAX_TOKENS,
+      head: raw.slice(0, 200), tail: raw.slice(-200),
     });
-    reviewData = parseReviewResult(String(reviewText || ''));
-  } catch (e) {
-    // 不影响主流程（讲稿照常交付），但失效必须可见：带原因返回 + 打日志
-    console.warn('[review.service] 审核调用失败，本次未审：' + e.message);
-    return mkSkip('审核 AI 调用失败：' + e.message);
+    console.warn(`[review.service] 审核回复解析失败（第 ${attempt}/${REVIEW_MAX_ATTEMPTS} 次）：${parsed.error}；回复 ${raw.length} 字，尾「${replySnippet(raw, 80)}」`);
   }
 
-  if (!reviewData) return mkSkip('审核返回无法解析为 JSON');
+  if (!reviewData) {
+    const last = parseFailures[parseFailures.length - 1] || {};
+    return {
+      ...mkSkip(`审核返回无法解析为 JSON（共 ${parseFailures.length} 次均失败；末次：${last.reason || '未知'}；回复尾「${replySnippet(last.tail, 60)}」）`),
+      attempts: parseFailures.length,
+      parseFailures,
+    };
+  }
+  const attemptsUsed = reviewData.__attempts || 1;
+  delete reviewData.__attempts;
 
   const score = Number(reviewData.score) || 5;
   const issues = Array.isArray(reviewData.issues) ? reviewData.issues : [];
@@ -260,6 +305,8 @@ async function reviewAndRevise({ script, notebookContext = {}, aiClient, autoRev
 
   const baseResult = {
     reviewed: true,
+    attempts: attemptsUsed,          // 2026-09-29：1 = 首次即解析成功；2 = 首次解析失败、重试后成功
+    parseFailures,                   // 失败那次的诊断（成功时为空数组）
     score,
     shouldRevise,
     issues,
@@ -317,4 +364,4 @@ function reviewGate(qualityMeta) {
   return { reviewed: !reviewSkipped, reviewSkipped, skipReason, gate: reviewSkipped ? 'acknowledge' : 'pass' };
 }
 
-module.exports = { reviewAndRevise, reviewGate };
+module.exports = { reviewAndRevise, reviewGate, parseReviewResult, REVIEW_MAX_TOKENS, REVIEW_MAX_ATTEMPTS };

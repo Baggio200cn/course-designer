@@ -266,11 +266,37 @@ function usedOpenings(artifacts, exceptLesson) {
   return out;
 }
 
-/** 六条生成链路统一注入：课程级事实 + 本节知识层 */
+/**
+ * 学校教学规范块（C3 · 2026-09-30 课程会话重构方案 §2.4）：课程规范包快照的 extraRules（老师显式选包时落成文字）。
+ *   为空（没选包 / 广纺织 / 通用包）→ ''，对注入结果零影响（广纺织金样逐字不变，verify-norm-golden）。
+ *   块标题放 prompts/norm-packs/extra-rules-block.md（H5）；规则文字来自包数据（内置包的文字在 prompts/norm-packs/<id>/*.md，
+ *   管理员新建的包存平台表 norm_packs）。取规则只经 shared/teaching-mode.normExtraRulesOf（单一入口）。
+ */
+let _rulesHeader = null;
+function normRulesBlock(notebook) {
+  const rules = require('../../shared/teaching-mode').normExtraRulesOf(notebook || {});
+  if (!rules.length) return '';
+  if (_rulesHeader === null) {
+    _rulesHeader = require('fs').readFileSync(require('path').join(__dirname, '../../../prompts/norm-packs/extra-rules-block.md'), 'utf8').replace(/\r\n/g, '\n').trim();
+  }
+  return [_rulesHeader, ...rules.map((r) => `- ${r}`)].join('\n');
+}
+
+/**
+ * 六条生成链路统一注入：课程级事实 + 本节知识层 + 学校教学规范（C3，为空不输出）+ 老师偏好（D1，为空不输出）
+ * @param {Object} opts  { artifacts?（讲稿：其他节开场句）, stage?（本链环节：design / ppt / lecture / quiz / homework / video——
+ *   D1 老师偏好按环节过滤；不传只注入「全部环节」的偏好）,
+ *   prefsLessonNumber?（D2：只给老师偏好的「按节」过滤用的本节节次——课件 / 测验两处调用传的 lessonNumber 历来是 0
+ *   〔generatePptPlan 按 designId 取设计、测验按课件 metadata 取 lessonMeta，都不带节次〕，按节偏好在那两条链上永远对不上；
+ *   只修偏好这一处，不动前三块用的 lessonNumber——否则课程事实 / 本节知识层的注入也会变，广纺织金样与存量课 prompt 都会动）}
+ */
 function contextInjectionText(notebook, lessonNumber, opts = {}) {
   const parts = [];
   try { parts.push(factsSvc.courseFactsText(notebook?.courseFacts, lessonNumber)); } catch (_) { /* ignore */ }
   try { parts.push(lessonKnowledgeText(notebook, lessonNumber, opts)); } catch (_) { /* ignore */ }
+  try { parts.push(normRulesBlock(notebook)); } catch (_) { /* ignore */ }
+  // D1（2026-09-30 · 方案 §2.5）：老师偏好块放最后；没有适用的生效偏好 → ''（广纺织金样逐字不变，verify-teacher-prefs）
+  try { parts.push(require('./teacher-prefs.service').prefsBlock(notebook, { stage: (opts && opts.stage) || null, lessonNumber: Number((opts && opts.prefsLessonNumber) || lessonNumber) || 0 })); } catch (_) { /* ignore */ }
   return parts.filter(Boolean).join('\n\n');
 }
 
@@ -322,6 +348,6 @@ function knowledgeCoverageChecks(stage, artifact, notebook, where, opts = {}) {
 module.exports = {
   STAGES, STAGE_TYPE, STAGE_TITLE,
   proposeKnowledgePoints, buildKnowledgeGraph, applyTeacherEdits, buildCoverageMatrix,
-  lessonKnowledgeText, contextInjectionText, knowledgeCoverageChecks,
+  lessonKnowledgeText, contextInjectionText, normRulesBlock, knowledgeCoverageChecks,
   latestByLesson, unitsOf, flatText, textHit, keysFor, labelOf, activeNodes, normLite, openingLineOf, usedOpenings,
 };

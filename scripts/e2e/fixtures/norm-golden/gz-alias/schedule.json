@@ -1,0 +1,271 @@
+{
+ "calls": [
+  {
+   "sha256": "a963f787b5edbc71a504199905d32ab45d50b76fed2cba09433320b39b99ce91",
+   "endpoint": "/api/v3/chat/completions",
+   "model": "ep-golden-text",
+   "temperature": 0.2,
+   "max_tokens": 6000,
+   "response_format": null,
+   "reasoning_effort": null,
+   "extraKeys": [],
+   "systemSha": "0e7b37a9848e4351c30d96bf1bbb77f81c2bd724a6ec3533efcef04b5eef417f",
+   "userSha": "175f2c5b913c1d31ebc2b2620257dce38ee0f06d545fa84ac716d255e8c2825e"
+  }
+ ],
+ "result": {
+  "artifact": {
+   "_fabricationAudit": {
+    "checkedFields": [
+     "courseName",
+     "teacher",
+     "school",
+     "department",
+     "semester",
+     "className",
+     "textbook",
+     "theoryHours",
+     "practiceHours",
+     "examHours"
+    ],
+    "corrections": [
+     {
+      "aiValue": "0",
+      "correctedTo": "4",
+      "field": "practiceHours"
+     },
+     {
+      "aiValue": "4",
+      "correctedTo": "0",
+      "field": "examHours"
+     }
+    ],
+    "count": 2,
+    "status": "corrected"
+   },
+   "_stats": {
+    "actualTotalHours": 4,
+    "chapterUniqueCount": 1,
+    "expectedRowCount": 2,
+    "expectedTotalHours": 4,
+    "hoursPerSession": 2,
+    "rowCountMatch": true,
+    "scheduleRowCount": 2,
+    "totalHoursMatch": true
+   },
+   "additionalNotes": "",
+   "difficulties": [],
+   "evaluation": {
+    "approach": "",
+    "components": [
+     "考勤",
+     "作业",
+     "课堂表现"
+    ],
+    "weights": {}
+   },
+   "experimentTopics": [],
+   "header": {
+    "className": "金样班",
+    "courseName": "品牌视觉营销",
+    "department": "",
+    "examHours": 0,
+    "hoursPerSession": 2,
+    "minutesPerHour": 40,
+    "practiceHours": 4,
+    "school": "广州纺校",
+    "semester": "",
+    "teacher": "金样老师",
+    "textbook": "",
+    "theoryHours": 0,
+    "totalHours": 4
+   },
+   "keyPoints": [],
+   "methods": [
+    "讲授法"
+   ],
+   "objective": "",
+   "schedule": [
+    {
+     "_methodReasoning": "",
+     "chapter": "一",
+     "chapterDisplay": "一",
+     "chapterSub": "",
+     "chapterTitle": "",
+     "content": "品牌视觉识别",
+     "homework": 1,
+     "hours": 2,
+     "method": "讲授+实操",
+     "methodAlternatives": [],
+     "session": 1,
+     "week": 1
+    },
+    {
+     "_methodReasoning": "",
+     "chapter": "一",
+     "chapterDisplay": "一",
+     "chapterSub": "",
+     "chapterTitle": "",
+     "content": "橱窗视觉营销",
+     "homework": 1,
+     "hours": 2,
+     "method": "讲授+实操",
+     "methodAlternatives": [],
+     "session": 2,
+     "week": 2
+    }
+   ]
+  },
+  "confirm": {
+   "data": {
+    "confirmed": true,
+    "unlockedStages": [
+     "material",
+     "schedule",
+     "design"
+    ],
+    "workflowState": {
+     "currentArtifactRefs": {},
+     "currentStage": "design",
+     "unlockedStages": [
+      "material",
+      "schedule",
+      "design"
+     ]
+    }
+   },
+   "success": true
+  },
+  "generate": {
+   "data": {
+    "anchorBlocking": false,
+    "anchorCheck": {
+     "aiDrafted": [],
+     "checked": true,
+     "sourceHasChapterTitles": false,
+     "total": 0,
+     "unverified": []
+    },
+    "anchorRepairable": false,
+    "contentCheck": {
+     "aiDrafted": [],
+     "checked": true,
+     "rewritten": [],
+     "sourceHasLessonTitles": false,
+     "total": 2
+    },
+    "headerWarnings": [],
+    "materialTableApplied": {
+     "fields": {},
+     "matched": 0,
+     "missingSessions": [],
+     "used": false
+    },
+    "noMaterials": false,
+    "schedule": {
+     "_fabricationAudit": {
+      "checkedFields": [
+       "courseName",
+       "teacher",
+       "school",
+       "department",
+       "semester",
+       "className",
+       "textbook",
+       "theoryHours",
+       "practiceHours",
+       "examHours"
+      ],
+      "corrections": [
+       {
+        "aiValue": "0",
+        "correctedTo": "4",
+        "field": "practiceHours"
+       },
+       {
+        "aiValue": "4",
+        "correctedTo": "0",
+        "field": "examHours"
+       }
+      ],
+      "count": 2,
+      "status": "corrected"
+     },
+     "_stats": {
+      "actualTotalHours": 4,
+      "chapterUniqueCount": 1,
+      "expectedRowCount": 2,
+      "expectedTotalHours": 4,
+      "hoursPerSession": 2,
+      "rowCountMatch": true,
+      "scheduleRowCount": 2,
+      "totalHoursMatch": true
+     },
+     "additionalNotes": "",
+     "difficulties": [],
+     "evaluation": {
+      "approach": "",
+      "components": [
+       "考勤",
+       "作业",
+       "课堂表现"
+      ],
+      "weights": {}
+     },
+     "experimentTopics": [],
+     "header": {
+      "className": "金样班",
+      "courseName": "品牌视觉营销",
+      "department": "",
+      "examHours": 0,
+      "hoursPerSession": 2,
+      "minutesPerHour": 40,
+      "practiceHours": 4,
+      "school": "广州纺校",
+      "semester": "",
+      "teacher": "金样老师",
+      "textbook": "",
+      "theoryHours": 0,
+      "totalHours": 4
+     },
+     "keyPoints": [],
+     "methods": [
+      "讲授法"
+     ],
+     "objective": "",
+     "schedule": [
+      {
+       "_methodReasoning": "",
+       "chapter": "一",
+       "chapterDisplay": "一",
+       "chapterSub": "",
+       "chapterTitle": "",
+       "content": "品牌视觉识别",
+       "homework": 1,
+       "hours": 2,
+       "method": "讲授+实操",
+       "methodAlternatives": [],
+       "session": 1,
+       "week": 1
+      },
+      {
+       "_methodReasoning": "",
+       "chapter": "一",
+       "chapterDisplay": "一",
+       "chapterSub": "",
+       "chapterTitle": "",
+       "content": "橱窗视觉营销",
+       "homework": 1,
+       "hours": 2,
+       "method": "讲授+实操",
+       "methodAlternatives": [],
+       "session": 2,
+       "week": 2
+      }
+     ]
+    }
+   },
+   "success": true
+  }
+ }
+}

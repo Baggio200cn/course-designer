@@ -119,6 +119,28 @@ async function readFileToText(file, api, { maxChars = 60000 } = {}) {
     return { ok: true, text };
   }
 
+  const call = pickParser(ext, api);
+  if (!call) return { ok: false, error: `不支持 .${ext}${String.fromCharCode(10, 10)}${SUPPORT_HINT}` };
+  const pl = await fileToParserPayload(file);
+  if (!pl.ok) return { ok: false, error: pl.error };
+  if (pl.filePath) {
+    const r = await call({ filePath: pl.filePath, filename: file.name, maxChars });
+    if (!r?.success) return { ok: false, error: `「${file.name}」解析失败：${r?.error || '未知'}` };
+    return { ok: true, text: String(r.data?.text || '') };
+  }
+  const base64 = pl.base64;
+  return parseBase64ToText(file.name, base64, api, { maxChars });
+}
+
+/**
+ * fileToParserPayload — 把一个 File 变成主进程解析器的取料参数：{ base64 } 或 { filePath }。
+ * **全 src/renderer 唯一的整文件转码点**（2026-09-29 老师「大 PPT 参考上传一直不成功」后收口；门禁 verify-ppt-reference-gate 锁定）：
+ *   · ≤20MB：FileReader 一次转 base64（不许 reduce(String.fromCharCode) 逐字节拼串——O(n²)，几十 MB 直接卡死浏览器）；
+ *   · >20MB：桌面用 Electron File.path；Web 版流式传 /api/upload（货运通道，上限 200MB），拿服务器路径——
+ *     base64 膨胀 1.33 倍塞进 JSON 会撞 /api/ipc 的 50MB 请求上限。
+ * @returns {Promise<{ok:true, base64?:string, filePath?:string}|{ok:false, error:string}>} error 是给老师看的原话
+ */
+async function fileToParserPayload(file) {
   if (file.size > 20 * 1024 * 1024) {
     let diskPath = String(file.path || '');
     // Web 版（2026-08-24）：浏览器出于安全设计不给磁盘路径 → 把原文件流式传到服务器
@@ -138,20 +160,15 @@ async function readFileToText(file, api, { maxChars = 60000 } = {}) {
       // 极少数拿不到路径的来源（理论上 Electron 的选择框/拖放都有 path）
       return { ok: false, error: `「${file.name}」超过 20MB 且无法取得磁盘路径，请先压缩或拆分` };
     }
-    const call = pickParser(ext, api);
-    if (!call) return { ok: false, error: `不支持 .${ext}${String.fromCharCode(10, 10)}${SUPPORT_HINT}` };
-    const r = await call({ filePath: diskPath, filename: file.name, maxChars });
-    if (!r?.success) return { ok: false, error: `「${file.name}」解析失败：${r?.error || '未知'}` };
-    return { ok: true, text: String(r.data?.text || '') };
+    return { ok: true, filePath: diskPath };
   }
-
   const base64 = await new Promise((res, rej) => {
     const fr = new FileReader();
     fr.onload = () => res(String(fr.result).split(',')[1] || '');
     fr.onerror = rej;
     fr.readAsDataURL(file);
   });
-  return parseBase64ToText(file.name, base64, api, { maxChars });
+  return { ok: true, base64 };
 }
 
 /**
@@ -285,7 +302,7 @@ async function ingestFiles(files, api, { maxChars = 60000, onProgress } = {}) {
 }
 
 export {
-  readFileToText, parseBase64ToText, expandDataTransfer, ingestFiles,
+  readFileToText, parseBase64ToText, fileToParserPayload, expandDataTransfer, ingestFiles,
   autoClassify, stripMarkup, SUPPORT_HINT, TEXT_EXT, IMG_EXT,
 };
 

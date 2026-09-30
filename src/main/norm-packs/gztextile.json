@@ -1,0 +1,32 @@
+{
+  "id": "gztextile",
+  "version": 1,
+  "visibleTo": ["广州市纺织服装职业学校"],
+  "name": "广州市纺织服装职业学校 · 五段法（启授创展拓）",
+  "match": {
+    "schoolPattern": "广州市纺织服装职业学校|广纺织|广纺校|广州纺校",
+    "matchCourseName": true,
+    "courseProfileDomain": "gztextile_fashion",
+    "domainOnlyWhenSchoolEmpty": true
+  },
+  "teachingMode": "five_phase",
+  "units": {
+    "termsPerYear": 2,
+    "weeksPerTerm": 18,
+    "sessionsPerWeek": 2,
+    "hoursPerSession": 2,
+    "minutesPerHour": 40
+  },
+  "ppt": {
+    "defaultStyleMode": "gnfz",
+    "exportTheme": "gft_standard"
+  },
+  "courseProfileMap": "gztextile-course-map.json",
+  "infographic": {
+    "lessonLayout": "design_lesson_v5"
+  },
+  "intake": {
+    "pptReferences": "not_required"
+  },
+  "extraRules": []
+}

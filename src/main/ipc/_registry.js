@@ -55,6 +55,9 @@ const v2AutoPathHandlers = require('./v2/autopath.handlers');
 const v2BatchRunHandlers = require('./v2/batch-run.handlers');
 const v2ImageBatchRunHandlers = require('./v2/image-batch-run.handlers');   // 2026-09-27 服务端托管化第二块：配图运行单   // 2026-09-27 服务端托管化第一块：批量运行单   // v4.8 第②批：目标直达 · AI 自动铺路   // 2026-06：外部参考素材 AI 解读（人在环确认）
 const v2ImportReplaceHandlers = require('./v2/import-replace.handlers');   // v4.8 第④批：导入替代生成（课件）
+const v2CourseFlowHandlers = require('./v2/course-flow.handlers');        // 2026-09-29 课程会话重构 B1：会话账本 + 状态机
+const v2NormPackHandlers = require('./v2/norm-pack.handlers');            // 2026-09-30 课程会话重构 C3：学校规范包选包 / 升级
+const v2TeacherPrefsHandlers = require('./v2/teacher-prefs.handlers');    // 2026-09-30 课程会话重构 D1：老师偏好记忆（列表 / 增改停删）
 const exportHandlers = require('./export.handlers');
 const resourceHandlers = require('./resource.handlers');
 const mediaHandlers = require('./media.handlers');
@@ -95,6 +98,9 @@ function registerAll(rawIpcMain, getDeps) {
   v2BatchRunHandlers.register(ipcMain, getDeps);
   v2ImageBatchRunHandlers.register(ipcMain, getDeps);  // 配图批量 + 写回 + 合成 + 归档在服务器  // 批量整批登记到服务端（运行单在 Worker 里按节跑，断点续跑）  // 按节批量一节一张单（课件 / 讲稿 / 测验 / 作业）
   v2ImportReplaceHandlers.register(ipcMain, getDeps);  // 导入替代生成（v4.8 第④批）
+  v2CourseFlowHandlers.register(ipcMain, getDeps);     // 课程会话（一门课 = 一个托管会话）
+  v2NormPackHandlers.register(ipcMain, getDeps);       // 学校规范包（开课选包 / 升级）
+  v2TeacherPrefsHandlers.register(ipcMain, getDeps);   // 老师偏好记忆（D1）
   exportHandlers.register(ipcMain, getDeps);
   resourceHandlers.register(ipcMain, getDeps);
   mediaHandlers.register(ipcMain, getDeps);

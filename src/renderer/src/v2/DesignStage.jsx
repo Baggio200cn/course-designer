@@ -14,6 +14,7 @@
  *   📝 文字预览 / ✏️ 编辑 / { } JSON
  */
 import React, { useState, useEffect } from 'react';
+import { readFileToText } from './file-ingest';   // 2026-09-29：上传读文件唯一实现
 import NumInput from './NumInput';   // 2026-08-06：统一数字输入（禁滚轮改值 / 无 stepper）
 import AssistantStatusAvatar from './AssistantStatusAvatar';
 // 2026-08-07：统一三段式分段标题（老师：「工作流很乱」）。
@@ -88,9 +89,9 @@ export default function DesignStage({
     try {
       const lower = file.name.toLowerCase();
       if (lower.endsWith('.docx')) {
-        const buf = await file.arrayBuffer();
-        const base64 = btoa(new Uint8Array(buf).reduce((d, b) => d + String.fromCharCode(b), ''));
-        const res = await api.readDocxContent({ base64, filename: file.name });
+        // 2026-09-29：读文件走 file-ingest 唯一实现（不再逐字节拼 base64；>20MB 走 /api/upload）；上限沿用解析器原默认
+        const _rf = await readFileToText(file, api, { maxChars: 5000 });
+        const res = _rf.ok ? { success: true, data: { text: _rf.text } } : { success: false, error: _rf.error };
         if (!res?.success) { window.alert(`解析失败：${res?.error || '未知'}`); return; }
         setImportText(String(res.data?.text || ''));
       } else if (lower.endsWith('.txt') || lower.endsWith('.md')) {

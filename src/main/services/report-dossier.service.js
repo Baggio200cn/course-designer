@@ -263,9 +263,11 @@ async function buildCourseDossier({ db, notebookId, notebook: nbIn, artifacts: a
   };
 }
 
-/** 忽略/不满意台账条数（过程留痕证据；文件不存在即 0）*/
+/** 忽略/不满意台账条数（过程留痕证据；文件不存在即 0）
+ *  2026-09-30 D0：台账改以 Postgres teacher_feedback 为准（按租户），JSONL 保留一版双写——这里仍数 JSONL（目录与存取模块同一处，
+ *  YUKE_FEEDBACK_JSONL_DIR 可改），计数口径与改动前一致。 */
 function readLedgers(notebookId) {
-  const base = path.join(__dirname, '../../../.claude/autopilot');
+  const base = require('./teacher-feedback-store.service').jsonlDir();
   const count = (file) => {
     try {
       return fs.readFileSync(path.join(base, file), 'utf8').split('\n').filter(Boolean)

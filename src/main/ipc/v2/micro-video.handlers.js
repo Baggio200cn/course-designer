@@ -14,7 +14,7 @@
  */
 
 const path = require('path');
-const { dialog } = require('electron');
+const { dialog } = require('../../host/electron');
 const microVideoSvc = require('../../services/micro-video.service');
 const { resolveProviderConfig, createAiClientByConfig } = require('../../api/provider-config');
 const { exportMicroVideoWord } = require('../../export/micro-video-word');
@@ -64,7 +64,7 @@ function register(ipcMain, getDeps) {
         audience: notebook.audience || notebook.className || '',
         industryScenarios: notebook.industryScenarios || '',
         // 2026-08-21 本体 v2 一期（INV8）：课程级事实单点注入
-        courseFactsText: (() => { try { return require('../../services/knowledge-graph.service').contextInjectionText(notebook, _ln || 0); } catch (_) { return ''; } })(),
+        courseFactsText: (() => { try { return require('../../services/knowledge-graph.service').contextInjectionText(notebook, _ln || 0, { stage: 'video' }); } catch (_) { return ''; } })(),
       };
 
       const result = await microVideoSvc.generate({
@@ -287,6 +287,8 @@ function register(ipcMain, getDeps) {
         archiveConfirmedArtifact({ db, notebookId, stage: 'video', artifactId: artifactId })
           .catch((e) => console.warn('[auto-archive] video 异步失败：' + e.message));
       } catch (e) { console.warn('[auto-archive] video 触发失败：' + e.message); }
+      // 2026-09-30：确认全部落库（含脏标 / 解锁重算）后恰好发一次失效事件——别的标签页 / 会话里的「需重看」不用手动刷新（唯一入口见 v2/confirm-invalidate.js）
+      require('../../v2/confirm-invalidate').emitConfirmInvalidate(getDeps(), { notebookId, stage: 'video', artifactId, channel: 'v2:confirmMicroVideo' });
       return { success: true, data: { notebookId, artifactId, confirmed: true } };
     } catch (error) {
       console.error('[v2:confirmMicroVideo] 异常：', error);

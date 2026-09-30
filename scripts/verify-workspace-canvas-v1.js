@@ -134,7 +134,8 @@ console.log('B3. 反馈修复：预填新鲜化 / 骨架图可看 / 阶段衔接
   ok(/setNotebooks\(\(prev\) => prev\.map\(\(item\) => \(item\.id === notebook\.id/.test(app2),
     '加载后同步刷新侧栏列表（修"0 学时"陈旧显示）');
   // v4.8 第②批：确认后先弹「这次要做什么」；选全流程仍走 selectStage('schedule')（意图不变：不用上翻找模块）
-  ok(/onContextConfirmed=\{\(\) => setGoalPicker\(true\)\}/.test(app2) && /onAll=\{\(\) => \{ setGoalPicker\(false\); try \{ selectStage\('schedule'\)/.test(app2),
+  // 2026-09-29 B3：课程会话托管的课（中栏是会话三屏）确认素材后不弹目标直达（会话自己排），其余照旧弹
+  ok(/onContextConfirmed=\{\(\) => setGoalPicker\(flowEntry\.view !== 'flow'\)\}/.test(app2) && /onAll=\{\(\) => \{ setGoalPicker\(false\); try \{ selectStage\('schedule'\)/.test(app2),
     '备课空间「已确认」→ 目标弹窗；选全流程直接跳到进度表（v4.8 起）');
   // v4.8 三栏归位（F101）：右下角浮标退役，"下一阶段"改为中栏底部常驻栏 StageFooterBar——意图不变（全阶段通用衔接）
   ok(/<StageFooterBar[\s\S]*?onNext=\{\(\) => \{ if \(v48NextStage\) selectStage\(v48NextStage\); \}\}/.test(app2)
@@ -309,12 +310,12 @@ console.log('B11. 链接清单可甄别');
 console.log('B12. 版式模式 + 按节配图');
 {
   const p12 = read('src/renderer/src/v2/PptStage.jsx');
-  ok(/styleMode: 'gnfz'/.test(p12) && /styleMode: 'reference'/.test(p12), '版式两模式开关存在');
+  ok(/setPptMode\('gnfz'\)/.test(p12) && /setPptMode\('reference'\)/.test(p12), '版式两模式开关存在（2026-09-29 改口：切换即显式选择并落库）');
   // 2026-08-12 老师拍板改名：「跟随我上传的风格参考」→「其他学校参考」
   ok(/广纺织标准版式（统一模板）/.test(p12) && /其他学校参考（跟随你上传的参考）/.test(p12), '开关文案齐');
-  ok(/refTab === 'style' && \(pptState\.styleMode \|\| 'gnfz'\) === 'gnfz' \? null/.test(p12),
+  ok(/refTab === 'style' && pptMode === 'gnfz' \? null/.test(p12),
     '标准模式下风格上传入口整体关闭（老师：点它就不能上传）');
-  ok(/\(pptState\.styleMode \|\| 'gnfz'\) !== 'gnfz'\) return;/.test(p12),
+  ok(/if \(pptMode !== 'gnfz'\) return;/.test(p12),
     '强制 navy+cyan 只在标准模式生效（跟随模式放行参考主色）');
   ok(/templateSuggestion/.test(p12) && /PPT_TEMPLATE_PRESETS\[ts\.templateKey\]/.test(p12),
     '确认风格参考时套用解析出的模板+主色（同意即吸纳）');
@@ -325,8 +326,8 @@ console.log('B12. 版式模式 + 按节配图');
   ok(/lessonFilter \|\| Number\(p\._lessonNumber\) === lessonFilter/.test(appB), '批量配图支持按节过滤');
   ok(/张配图待生成/.test(appB) && /每张约 15-30 秒，预计/.test(appB) && /window\.confirm\(/.test(appB),
     '配图开跑前有成本预估确认（方案A；2026-08-20 文案拆分支后正则同步）');
-  ok((appB.match(/styleMode \|\| 'gnfz'\) === 'reference' \|\| r\.purpose !== 'style'/g) || []).length >= 2,
-    '标准模式下风格参考不注入生成（单节+批量两条路径）');
+  ok((appB.match(/pptStyleModeOf\((?:pptStateRef\.current|pptState)\) === 'reference' \|\| r\.purpose !== 'style'/g) || []).length >= 2,
+    '标准模式下风格参考不注入生成（单节+批量两条路径；2026-09-29 起模式读后端判定，服务器按库再过滤一次）');
 
   const promptMd = read('prompts/ppt-reference-style.md');
   ok(/templateSuggestion/.test(promptMd) && /magazine_editorial/.test(promptMd) && /pro_minimalist/.test(promptMd),
@@ -842,9 +843,11 @@ const fakeDb = {
       '问6：重做级操作（AI规划/清空）收进折叠区，与流程级操作分离');
     ok(/const statPages\s+= viewLessonNumber \? visiblePages : pages/.test(ps30),
       '问6：按节视图统计只数当前节（不再显示全课聚合"67页"）');
-    ok((ps30.match(/其他学校参考」模式下?，?生成前需要先确认/g) || []).length >= 1
-      && /「其他学校参考」模式需先确认/.test(va29),
-      '问2：其他学校参考模式三类参考门槛（单节+批量两个入口都拦）');
+    // 2026-09-29 改口：三类门槛收口到服务器单一闸门（ppt-reference-gate · v2:generatePptPlan 必经），单节按钮与批量预检都问服务器；行为断言见 verify-ppt-reference-gate
+    ok(/const gv = await askRefGate\(\);/.test(ps30)
+      && /noRetry: planRes\?\.code === 'PPT_REFS_MISSING'/.test(va29)
+      && /「其他学校参考」模式需先确认/.test(read('src/main/services/ppt-reference-gate.service.js')),
+      '问2：其他学校参考模式三类参考门槛（单节+批量两个入口都拦；2026-09-29 起规则只在服务器一份）');
     ok(/已自动切到下一节/.test(va29), '问7：确认本节后自动跳下一个未确认节');
     ok(/全部 \{ds\.length\} 节课件已确认/.test(ps30) && /🎉 全部 \$\{designs2\.length\} 节课件已确认/.test(va29),
       '问8：全部节完成横幅（归档去向+下一步指引）');
@@ -1040,7 +1043,8 @@ const fakeDb = {
       ok(/v2:lectureAutoFix/.test(lh32) && /validatePatchedScript/.test(lh32) && /confirmed: false/.test(lh32),
         'autofix IPC：修后校验拒收改坏稿+落库置未确认（内容变了必须重确认）');
       const rh41 = read('src/main/ipc/v2/review.handlers.js');
-      ok(/v2:reviewIgnoreFinding/.test(rh41) && /IGNORE_LEDGER/.test(rh41) && /ignored\.has\(`\$\{it\.lessonNumber\}:\$\{f\.code\}`\)/.test(rh41),
+      // 2026-09-30 D0 改口：忽略台账不再是 review.handlers 里的 IGNORE_LEDGER 文件常量，改经 teacher-feedback-store（按租户，JSONL 双写）
+      ok(/v2:reviewIgnoreFinding/.test(rh41) && /feedback\.list\('ignore', \{ notebookId, stage \}\)/.test(rh41) && /feedback\.record\('ignore', rec\)/.test(rh41) && /ignored\.has\(`\$\{it\.lessonNumber\}:\$\{f\.code\}`\)/.test(rh41),
         '忽略台账：按节+code精确忽略并重算节状态（不做全局蒙蔽）');
       ok(/hours \* 2000/.test(read('src/main/services/batch-review.service.js'))
         && /2000 \* totalHours/.test(read('src/main/v2/quality.js')),
@@ -1541,7 +1545,8 @@ const fakeDb = {
         const af58 = require(path.join(ROOT, 'src/main/services/lecture-autofix.service.js'));
         ok(af58.isFixable('INV10-next') && af58.isFixable('INV11-opening') && /预告/.test(af58.buildFixInstruction({ code: 'INV10-next', detail: 'x' })) && /开场/.test(af58.buildFixInstruction({ code: 'INV11-opening', detail: 'x' })), '三期：INV10-next / INV11-opening 可自动修（补预告 / 改写开场）');
         const br58 = read('src/main/services/batch-review.service.js'); const lh58 = read('src/main/ipc/v2/lesson.handlers.js');
-        ok(br58.includes('allArtifacts: artifacts }') && br58.includes('{ artifacts: allArtifacts }') && br58.includes('课件也查课程级事实') && lh58.includes('{ artifacts }') && (lh58.match(/courseFactsTextFor\(notebook, lessonMeta\.lessonNumber, /g) || []).length >= 2,
+        // 2026-09-30 D1 改口：讲稿注入的 opts 多了本链环节（{ artifacts, stage: 'lecture' }，老师偏好按环节过滤）
+        ok(br58.includes('allArtifacts: artifacts }') && br58.includes('{ artifacts: allArtifacts }') && br58.includes('课件也查课程级事实') && /\{ artifacts(, stage: 'lecture')? \}/.test(lh58) && (lh58.match(/courseFactsTextFor\(notebook, lessonMeta\.lessonNumber, /g) || []).length >= 2,
           '三期：复核把全部产物传给讲稿检查（INV11 需要）；课件复核接 INV8/INV13；讲稿生成注入带其他节开场句');
         // 术语正式名：更短子串优先
         const ma58 = require(path.join(ROOT, 'src/main/services/material-annotate.service.js'));
@@ -2008,7 +2013,7 @@ const fakeDb = {
           ok(/\.v48-layout \{[^}]*grid-template-columns: 200px minmax\(0, 1fr\) !important/.test(css101) && /v4\.8 主题：Anthropic 风/.test(css101) && /\.v2-stage-layout \{ grid-template-columns: minmax\(0, 1fr\) !important/.test(css101) && /\.v48-drawer \{ position: absolute; top: 0; right: 0; bottom: 0; width: 320px/.test(css101) && /\.v48-drawer-inner \{ width: 100%; box-sizing: border-box/.test(css101),
             'F101：左 200 / 中自适应两列网格 + 覆盖式右栏抽屉 + Anthropic 风主题层 + 各环节侧列下沉（老师 09-06 三点建议）');
           const lines101 = app101.split('\n').length;
-          ok(lines101 < 5650, `F101：V2App 行数 ${lines101}（< 5650；起点 5700。第①批抽外壳降到 5554，第②③④批接线各回涨几十行——拆分本体仍是挂账，阈值只许降不许升）`);
+          ok(lines101 <= 4965, `F101：V2App 行数 ${lines101}（≤ 4965；起点 5700。第①批抽外壳降到 5554，第②③④批接线各回涨几十行；2026-09-29 B3 课程会话入口只加一个分支、建课弹窗搬到 shell/CreateCourseModal.jsx，5071 → 4965——拆分本体仍是挂账，阈值只许降不许升）`);
           ok(fs.existsSync(path.join(ROOT, 'scripts/verify-ui-shell-v49.js')) && /playwright-core/.test(read('scripts/verify-ui-shell-v49.js')) && /verify-ui-shell-v49/.test(read('package.json')), 'F101（P2-3）：真实浏览器点击门禁存在并注册进 verify:gate');
           // 真点门禁抓到的存量缺陷：新课没进列表，回首页看不到卡片
           ok(/setNotebooks\(\(prev\) => \(prev\.some\(\(x\) => x\.id === newId\) \? prev : \[response\.data, \.\.\.prev\]\)\)/.test(app101), 'F101：建课后新课立刻进入首页卡片列表（真点门禁抓到的存量缺陷）');
@@ -2046,9 +2051,10 @@ const fakeDb = {
           ok(/const unlockedStages = Array\.from\(new Set\(\[\s*'material', 'schedule',/.test(app100),
             'F100：前端 unlockedStages 永远并入起点集合（存量记录怎么写都不许把备课空间判成未解锁）');
           ok(!/unlockedStages: \['schedule'\]/.test(app100), 'F100：V2App 不再残留 unlockedStages: [schedule]');
-          ok(/const creatingRef = useRef\(false\);/.test(app100) && /if \(creatingRef\.current\) return;/.test(app100),
-            'F100：createNotebook 有 ref 级并发守卫（慢网络连点不再建 N 份同名课）');
-          ok(/disabled=\{!createForm\.name\?\.trim\(\) \|\| creating\}/.test(app100), 'F100：创建按钮创建中禁用');
+          const ccm100 = read('src/renderer/src/v2/shell/CreateCourseModal.jsx');   // 2026-09-29 B3：建课弹窗原样搬出 V2App，断言跟着改读新文件
+          ok(/const creatingRef = useRef\(false\);/.test(ccm100) && /if \(creatingRef\.current\) return;/.test(ccm100) && /<CreateCourseModal /.test(app100),
+            'F100：createNotebook 有 ref 级并发守卫（慢网络连点不再建 N 份同名课；B3 起在 shell/CreateCourseModal.jsx）');
+          ok(/disabled=\{!createForm\.name\?\.trim\(\) \|\| creating\}/.test(ccm100), 'F100：创建按钮创建中禁用');
           ok(/const deleteNotebookAction = async \(item\)/.test(app100) && /api\.deleteNotebook\(item\.id\)/.test(app100),
             'F100：首页卡片有删课入口，走既有 notebook:delete IPC');
           ok(/window\.confirm\(`确定删除课程「\$\{item\.name\}」/.test(app100), 'F100：删课前二次确认并说明只删记录不删课程库文件');
@@ -2072,10 +2078,18 @@ const fakeDb = {
           ok(/^# 项目上下文（2026-(09-(0[4-9]|[12]\d|3[01])|1[0-2]-\d\d)/.test(read('CONTEXT.md')), 'F99：CONTEXT.md 快照日期 ≥ 2026-09-04（不再是 08-22 的旧快照；快照会继续往前走）');
           ok(/Web 版/.test(read('CONTEXT.md')) && /course-agent-web-dev/.test(read('CONTEXT.md')), 'F99：CONTEXT.md 反映生产已是 Web 版且 skill 已蒸馏');
 
-          // ③ run-latest.ps1 在指南与钩子里同时登记（两处任缺一处就会再被当成杂物）
-          ok(/run-latest\.ps1/.test(read('.claude/file-placement-guide.md')), 'F99：file-placement-guide 登记了 run-latest.ps1 为根目录允许项');
+          // ③ 2026-09-29 桌面版删除第 1 批（老师拍板）：原断言「run-latest.ps1 在指南与钩子里同时登记」
+          //    转为防回归——桌面启动器已删，文件不许回到根目录，指南与钩子允许清单也不许再登记它
+          //    （vite.config.cjs 桌面渲染构建同理；Web 构建 vite.config.web.cjs 仍须放行）。
+          ok(!fs99.existsSync(path.join(ROOT, 'run-latest.ps1')) && !fs99.existsSync(path.join(ROOT, 'vite.config.cjs')),
+          'F99：桌面启动器 run-latest.ps1 与桌面构建 vite.config.cjs 已从根目录删除（桌面版删除，防回归）');
+          ok(!/run-latest\.ps1/.test(read('.claude/file-placement-guide.md')), 'F99：file-placement-guide 不再登记 run-latest.ps1 为根目录允许项');
           const hookSrc = read('scripts/git-hooks/pre-commit');
-          ok(/run-latest\\\.ps1/.test(hookSrc), 'F99：钩子 ROOT_ALLOW 同样登记了 run-latest.ps1');
+          const allowM99 = hookSrc.match(/^ROOT_ALLOW='([^']+)'/m);
+          const allowRe99 = allowM99 ? new RegExp(allowM99[1]) : null;
+          ok(!!allowRe99 && !allowRe99.test('run-latest.ps1') && !allowRe99.test('vite.config.cjs')
+            && allowRe99.test('vite.config.web.cjs') && allowRe99.test('package.json') && allowRe99.test('DECISIONS.md'),
+          'F99：钩子 ROOT_ALLOW 实测拒收 run-latest.ps1 / vite.config.cjs，仍放行 vite.config.web.cjs / package.json / DECISIONS.md');
 
           // ④ 钩子：根目录检查从「只查 .md」升级为「允许清单」，且源文件 == 已安装
           ok(/ROOT_ALLOW=/.test(hookSrc) && /grep -E '\^\[\^\/\]\+\$'/.test(hookSrc),
@@ -3236,12 +3250,12 @@ const fakeDb = {
         // ── F61（老师「其他学校板块反黑回广纺织」：styleMode 不在持久化白名单）──────
         {
           const rt61 = read('src/main/v2/runtime.js');
-          ok((rt61.match(/pptStyleMode = payload\.styleMode|wfPatch\.pptStyleMode/g) || []).length >= 2,
+          ok((rt61.match(/pptStyleModePatch\(payload/g) || []).length >= 2,
           'F61：savePptStage 两处保存点都持久化 styleMode（未带字段跳过不覆盖）');
-          ok(read('src/main/index.js').includes("pptData.styleMode = (wf?.pptStyleMode === 'reference')"),
-          'F61：bundle 回读 styleMode——刷新/重启后不再默认反黑 gnfz');
+          ok(read('src/main/index.js').includes("pptData.styleMode = _tmPpt.resolvePptStyleMode(wf, base.notebook || {})"),
+          'F61：bundle 回读 styleMode——刷新/重启后不再默认反黑 gnfz（2026-09-29：显式选择优先，否则按学校判定）');
           // 2026-09-26 台账 B7：会话内的 styleMode 只在同一门课内沿用（切课不带上一门课的风格）
-          ok(read('src/renderer/src/v2/V2App.jsx').includes("styleMode: (Number(prev.notebookId) === Number(notebookId) && prev.styleMode) || data.pptData?.styleMode || 'gnfz'"),
+          ok(read('src/renderer/src/v2/V2App.jsx').includes("styleMode: (Number(prev.notebookId) === Number(notebookId) && prev.styleMode) || data.pptData?.styleMode || data.pptData?.styleModeDefault,"),
           'F61：前端恢复 styleMode（同课会话内切换优先，其次库存值）');
         }
         // ── F62（老师「批量失败是不是你改的」实锤误报 + 抖动全面整治第一批）────────

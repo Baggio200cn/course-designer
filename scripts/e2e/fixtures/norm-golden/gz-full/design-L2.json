@@ -1,0 +1,381 @@
+{
+ "calls": [
+  {
+   "sha256": "a0443a171751fd365e2c473bf92c18d05e9d53a19d5a8bff49c3bd859e6dac79",
+   "endpoint": "/api/v3/chat/completions",
+   "model": "ep-golden-text",
+   "temperature": 0.2,
+   "max_tokens": 12000,
+   "response_format": null,
+   "reasoning_effort": null,
+   "extraKeys": [],
+   "systemSha": "01369c1b0e709d622481b2fc1067a8bdd42b0815e5ec40353286f517567844e9",
+   "userSha": "65a3ca19e693b975dbb706523b557b85e87fdcebaeab47141d1738014c1af87e"
+  }
+ ],
+ "result": {
+  "artifact": {
+   "content": {
+    "_stats": {
+     "assessmentTotalWeight": 100,
+     "ideologicalCount": 1,
+     "lessonHoursWarnings": [],
+     "lessonTotalHours": 2,
+     "methodsCount": 2,
+     "objectivesCount": 4
+    },
+    "assessment": {
+     "approach": "过程考核为主",
+     "components": [
+      {
+       "criteria": "课堂参与",
+       "name": "日常表现",
+       "weight": 30
+      },
+      {
+       "criteria": "作品质量",
+       "name": "项目作品",
+       "weight": 70
+      }
+     ]
+    },
+    "difficulties": [
+     "把服装产品传播渠道迁移到真实任务"
+    ],
+    "ideologicalElements": [
+     "工匠精神"
+    ],
+    "inClass": {
+     "phases": [
+      {
+       "designIntent": "1. 通过启·导入新课让学生把「服装产品传播渠道」的知识转化为可迁移的能力，形成完整的学习闭环。",
+       "duration": "8 分钟",
+       "evaluation": "1. 通过启·导入新课让学生把「服装产品传播渠道」的知识转化为可迁移的能力，形成完整的学习闭环。",
+       "phase": "启·导入新课",
+       "studentActions": "1. 学生在启·导入新课中按要求完成任务，小组讨论并记录要点，展示阶段成果并互相提出改进意见。",
+       "teacherActions": "1. 教师围绕「服装产品传播渠道」组织启·导入新课活动，给出情境与任务要求，示范关键步骤并巡视指导，及时点评学生表现。"
+      },
+      {
+       "designIntent": "1. 通过授·知识讲授让学生把「服装产品传播渠道」的知识转化为可迁移的能力，形成完整的学习闭环。",
+       "duration": "20 分钟",
+       "evaluation": "1. 通过授·知识讲授让学生把「服装产品传播渠道」的知识转化为可迁移的能力，形成完整的学习闭环。",
+       "phase": "授·知识讲授",
+       "studentActions": "1. 学生在授·知识讲授中按要求完成任务，小组讨论并记录要点，展示阶段成果并互相提出改进意见。",
+       "teacherActions": "1. 教师围绕「服装产品传播渠道」组织授·知识讲授活动，给出情境与任务要求，示范关键步骤并巡视指导，及时点评学生表现。"
+      },
+      {
+       "designIntent": "1. 通过创·实操练习让学生把「服装产品传播渠道」的知识转化为可迁移的能力，形成完整的学习闭环。",
+       "duration": "32 分钟",
+       "evaluation": "1. 通过创·实操练习让学生把「服装产品传播渠道」的知识转化为可迁移的能力，形成完整的学习闭环。",
+       "phase": "创·实操练习",
+       "studentActions": "1. 学生在创·实操练习中按要求完成任务，小组讨论并记录要点，展示阶段成果并互相提出改进意见。",
+       "teacherActions": "1. 教师围绕「服装产品传播渠道」组织创·实操练习活动，给出情境与任务要求，示范关键步骤并巡视指导，及时点评学生表现。"
+      },
+      {
+       "designIntent": "1. 通过展·互查反馈让学生把「服装产品传播渠道」的知识转化为可迁移的能力，形成完整的学习闭环。",
+       "duration": "12 分钟",
+       "evaluation": "1. 通过展·互查反馈让学生把「服装产品传播渠道」的知识转化为可迁移的能力，形成完整的学习闭环。",
+       "phase": "展·互查反馈",
+       "studentActions": "1. 学生在展·互查反馈中按要求完成任务，小组讨论并记录要点，展示阶段成果并互相提出改进意见。",
+       "teacherActions": "1. 教师围绕「服装产品传播渠道」组织展·互查反馈活动，给出情境与任务要求，示范关键步骤并巡视指导，及时点评学生表现。"
+      },
+      {
+       "designIntent": "1. 通过拓·总结升华让学生把「服装产品传播渠道」的知识转化为可迁移的能力，形成完整的学习闭环。",
+       "duration": "8 分钟",
+       "evaluation": "1. 通过拓·总结升华让学生把「服装产品传播渠道」的知识转化为可迁移的能力，形成完整的学习闭环。",
+       "phase": "拓·总结升华",
+       "studentActions": "1. 学生在拓·总结升华中按要求完成任务，小组讨论并记录要点，展示阶段成果并互相提出改进意见。",
+       "teacherActions": "1. 教师围绕「服装产品传播渠道」组织拓·总结升华活动，给出情境与任务要求，示范关键步骤并巡视指导，及时点评学生表现。"
+      }
+     ]
+    },
+    "informatization": {
+     "industryPlatforms": [
+      "行业平台"
+     ],
+     "platform": "学习通",
+     "purpose": "实现教学评全流程数字化",
+     "tools": [
+      "思维导图工具"
+     ]
+    },
+    "keyPoints": [
+     "服装产品传播渠道的核心要素",
+     "服装产品传播渠道的分析步骤"
+    ],
+    "lessonMeta": {
+     "chapter": "一",
+     "hoursValid": true,
+     "hoursWarnings": [],
+     "lessonNumber": 2,
+     "practiceHours": 1,
+     "theoryHours": 1,
+     "topic": "服装产品传播渠道",
+     "totalHours": 2,
+     "weekRange": "第 2 周"
+    },
+    "postClass": {
+     "feedback": "线上提交作品，教师批阅并在群内反馈典型问题",
+     "homework": [
+      "完成本节实训作业"
+     ],
+     "platforms": [
+      "学习通"
+     ]
+    },
+    "preClass": {
+     "expectedOutcome": "学生带着具体问题进入课堂",
+     "tasks": [
+      "教师发布预习任务单",
+      "学生完成预习并提交疑问"
+     ]
+    },
+    "teachingMethods": [
+     {
+      "applicable": "讲授环节",
+      "desc": "用真实案例引出概念",
+      "name": "案例教学法"
+     },
+     {
+      "applicable": "实操环节",
+      "desc": "围绕实操任务分解步骤",
+      "name": "任务驱动法"
+     }
+    ],
+    "teachingObjectives": {
+     "emotion": [
+      "养成精益求精的职业习惯"
+     ],
+     "knowledge": [
+      "理解服装产品传播渠道的核心概念与三条基本规律",
+      "掌握服装产品传播渠道的典型分析方法"
+     ],
+     "skill": [
+      "能独立完成一份服装产品传播渠道的实操作品"
+     ]
+    },
+    "teachingResources": {
+     "platform": "学习通",
+     "softwareTools": [
+      "思维导图工具"
+     ],
+     "supplementary": [
+      "行业案例集"
+     ],
+     "textbook": "校本教材",
+     "venues": [
+      "一体化教室"
+     ]
+    }
+   },
+   "metadata": {
+    "chapter": "一",
+    "generatedBy": "design.service",
+    "lessonChapter": "一",
+    "lessonNumber": 2,
+    "lessonTopic": "服装产品传播渠道",
+    "lessonTotalHours": 2,
+    "methodsCount": 2,
+    "objectivesCount": 4,
+    "phase": "phase-9.5",
+    "practiceHours": 1,
+    "theoryHours": 1,
+    "topic": "服装产品传播渠道",
+    "weekRange": "第 2 周"
+   },
+   "title": "教学设计 · 第2节「服装产品传播渠道」（2学时）"
+  },
+  "confirm": {
+   "data": {
+    "confirmed": true,
+    "superseded": {},
+    "unlockedStages": [
+     "material",
+     "schedule",
+     "design",
+     "ppt"
+    ],
+    "workflowState": {
+     "currentArtifactRefs": {},
+     "currentStage": "design",
+     "unlockedStages": [
+      "material",
+      "schedule",
+      "design",
+      "ppt"
+     ]
+    }
+   },
+   "success": true
+  },
+  "generate": {
+   "data": {
+    "design": {
+     "_stats": {
+      "assessmentTotalWeight": 100,
+      "ideologicalCount": 1,
+      "lessonHoursWarnings": [],
+      "lessonTotalHours": 2,
+      "methodsCount": 2,
+      "objectivesCount": 4
+     },
+     "assessment": {
+      "approach": "过程考核为主",
+      "components": [
+       {
+        "criteria": "课堂参与",
+        "name": "日常表现",
+        "weight": 30
+       },
+       {
+        "criteria": "作品质量",
+        "name": "项目作品",
+        "weight": 70
+       }
+      ]
+     },
+     "difficulties": [
+      "把服装产品传播渠道迁移到真实任务"
+     ],
+     "ideologicalElements": [
+      "工匠精神"
+     ],
+     "inClass": {
+      "phases": [
+       {
+        "designIntent": "1. 通过启·导入新课让学生把「服装产品传播渠道」的知识转化为可迁移的能力，形成完整的学习闭环。",
+        "duration": "8 分钟",
+        "evaluation": "1. 通过启·导入新课让学生把「服装产品传播渠道」的知识转化为可迁移的能力，形成完整的学习闭环。",
+        "phase": "启·导入新课",
+        "studentActions": "1. 学生在启·导入新课中按要求完成任务，小组讨论并记录要点，展示阶段成果并互相提出改进意见。",
+        "teacherActions": "1. 教师围绕「服装产品传播渠道」组织启·导入新课活动，给出情境与任务要求，示范关键步骤并巡视指导，及时点评学生表现。"
+       },
+       {
+        "designIntent": "1. 通过授·知识讲授让学生把「服装产品传播渠道」的知识转化为可迁移的能力，形成完整的学习闭环。",
+        "duration": "20 分钟",
+        "evaluation": "1. 通过授·知识讲授让学生把「服装产品传播渠道」的知识转化为可迁移的能力，形成完整的学习闭环。",
+        "phase": "授·知识讲授",
+        "studentActions": "1. 学生在授·知识讲授中按要求完成任务，小组讨论并记录要点，展示阶段成果并互相提出改进意见。",
+        "teacherActions": "1. 教师围绕「服装产品传播渠道」组织授·知识讲授活动，给出情境与任务要求，示范关键步骤并巡视指导，及时点评学生表现。"
+       },
+       {
+        "designIntent": "1. 通过创·实操练习让学生把「服装产品传播渠道」的知识转化为可迁移的能力，形成完整的学习闭环。",
+        "duration": "32 分钟",
+        "evaluation": "1. 通过创·实操练习让学生把「服装产品传播渠道」的知识转化为可迁移的能力，形成完整的学习闭环。",
+        "phase": "创·实操练习",
+        "studentActions": "1. 学生在创·实操练习中按要求完成任务，小组讨论并记录要点，展示阶段成果并互相提出改进意见。",
+        "teacherActions": "1. 教师围绕「服装产品传播渠道」组织创·实操练习活动，给出情境与任务要求，示范关键步骤并巡视指导，及时点评学生表现。"
+       },
+       {
+        "designIntent": "1. 通过展·互查反馈让学生把「服装产品传播渠道」的知识转化为可迁移的能力，形成完整的学习闭环。",
+        "duration": "12 分钟",
+        "evaluation": "1. 通过展·互查反馈让学生把「服装产品传播渠道」的知识转化为可迁移的能力，形成完整的学习闭环。",
+        "phase": "展·互查反馈",
+        "studentActions": "1. 学生在展·互查反馈中按要求完成任务，小组讨论并记录要点，展示阶段成果并互相提出改进意见。",
+        "teacherActions": "1. 教师围绕「服装产品传播渠道」组织展·互查反馈活动，给出情境与任务要求，示范关键步骤并巡视指导，及时点评学生表现。"
+       },
+       {
+        "designIntent": "1. 通过拓·总结升华让学生把「服装产品传播渠道」的知识转化为可迁移的能力，形成完整的学习闭环。",
+        "duration": "8 分钟",
+        "evaluation": "1. 通过拓·总结升华让学生把「服装产品传播渠道」的知识转化为可迁移的能力，形成完整的学习闭环。",
+        "phase": "拓·总结升华",
+        "studentActions": "1. 学生在拓·总结升华中按要求完成任务，小组讨论并记录要点，展示阶段成果并互相提出改进意见。",
+        "teacherActions": "1. 教师围绕「服装产品传播渠道」组织拓·总结升华活动，给出情境与任务要求，示范关键步骤并巡视指导，及时点评学生表现。"
+       }
+      ]
+     },
+     "informatization": {
+      "industryPlatforms": [
+       "行业平台"
+      ],
+      "platform": "学习通",
+      "purpose": "实现教学评全流程数字化",
+      "tools": [
+       "思维导图工具"
+      ]
+     },
+     "keyPoints": [
+      "服装产品传播渠道的核心要素",
+      "服装产品传播渠道的分析步骤"
+     ],
+     "lessonMeta": {
+      "chapter": "一",
+      "hoursValid": true,
+      "hoursWarnings": [],
+      "lessonNumber": 2,
+      "practiceHours": 1,
+      "theoryHours": 1,
+      "topic": "服装产品传播渠道",
+      "totalHours": 2,
+      "weekRange": "第 2 周"
+     },
+     "postClass": {
+      "feedback": "线上提交作品，教师批阅并在群内反馈典型问题",
+      "homework": [
+       "完成本节实训作业"
+      ],
+      "platforms": [
+       "学习通"
+      ]
+     },
+     "preClass": {
+      "expectedOutcome": "学生带着具体问题进入课堂",
+      "tasks": [
+       "教师发布预习任务单",
+       "学生完成预习并提交疑问"
+      ]
+     },
+     "teachingMethods": [
+      {
+       "applicable": "讲授环节",
+       "desc": "用真实案例引出概念",
+       "name": "案例教学法"
+      },
+      {
+       "applicable": "实操环节",
+       "desc": "围绕实操任务分解步骤",
+       "name": "任务驱动法"
+      }
+     ],
+     "teachingObjectives": {
+      "emotion": [
+       "养成精益求精的职业习惯"
+      ],
+      "knowledge": [
+       "理解服装产品传播渠道的核心概念与三条基本规律",
+       "掌握服装产品传播渠道的典型分析方法"
+      ],
+      "skill": [
+       "能独立完成一份服装产品传播渠道的实操作品"
+      ]
+     },
+     "teachingResources": {
+      "platform": "学习通",
+      "softwareTools": [
+       "思维导图工具"
+      ],
+      "supplementary": [
+       "行业案例集"
+      ],
+      "textbook": "校本教材",
+      "venues": [
+       "一体化教室"
+      ]
+     }
+    },
+    "lessonMeta": {
+     "chapter": "一",
+     "hoursValid": true,
+     "hoursWarnings": [],
+     "lessonNumber": 2,
+     "practiceHours": 1,
+     "theoryHours": 1,
+     "topic": "服装产品传播渠道",
+     "totalHours": 2,
+     "weekRange": "第 2 周"
+    }
+   },
+   "success": true
+  }
+ }
+}

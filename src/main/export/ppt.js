@@ -1571,6 +1571,48 @@ function addLectureSlides(pptx, pages, modules, style, lectureSections = [], qua
   });
 }
 
+/**
+ * 导出主题判定（纯函数 · 2026-09-29 老师拍板⑤ · 课程会话 B2；2026-09-30 C2 改读学校规范包）
+ *   原来：templateKey 为空 / pro_minimalist / gft_standard 且没传 styleOverride → **所有学校**强制广纺织 gft_standard（navy+cyan）。
+ *   现在：主题由课程的规范包 ppt.exportTheme 决定（shared/teaching-mode.exportThemeOf，单一权威；课程快照 notebook.normPack 优先）：
+ *     · 包规定了导出主题（广纺织 = gft_standard）→ 照旧强制——广纺织逐字不变（门禁与改动前逻辑逐项比对 + 金样 export-style 链）；
+ *     · 包没规定（通用 / 其它学校 = null）→ 按课程已选模板 / AI 给的 style：styleOverride → 用它；templateKey 在模板表里 → 用该模板（不强制主色）；
+ *       没选模板（空）→ 应用默认模板 magazine_editorial（与课件生成默认一致，不再落到广纺织标准）。
+ *   notebook 必须是库里的课程对象（带 school / name / normPack），不要拆成 { school, courseName }——拆了快照就丢了（C2 静态断言）。
+ */
+const LEGACY_DEFAULT_KEYS = new Set(['', 'pro_minimalist', 'gft_standard']);
+const NON_GZ_DEFAULT_TEMPLATE = 'magazine_editorial';
+function resolveExportStyle({ notebook, templateKey, styleOverride, mainAccentColor } = {}) {
+  const { exportThemeOf } = require('../../shared/teaching-mode');
+  const packTheme = exportThemeOf(notebook || {});
+  const theme = packTheme && TEMPLATE_STYLE[packTheme] ? packTheme : null;
+  const key = String(templateKey || '');
+  if (theme) {
+    // ── 包规定导出主题（广纺织 gft_standard）：与改动前逐字相同 ──
+    const forceTheme = !styleOverride && LEGACY_DEFAULT_KEYS.has(key);
+    if (forceTheme) {
+      const style = TEMPLATE_STYLE[theme];
+      const log = theme === 'gft_standard'
+        ? '[ppt.js] 广纺织课件标准 gft_standard（统一 navy+cyan，强制不按节挑色）'
+        : `[ppt.js] 学校规范包导出主题 ${theme}（强制，不按节挑色）`;
+      return { style, mainAccentColor: style.accent, forced: true, log };
+    }
+    if (styleOverride && typeof styleOverride === 'object') {
+      const style = { ...TEMPLATE_STYLE.gft_standard, ...styleOverride };
+      return { style, mainAccentColor, forced: false, log: `[ppt.js] styleOverride · accent=${style.accent} bg=${style.bg}` };
+    }
+    return { style: TEMPLATE_STYLE[templateKey] || TEMPLATE_STYLE[theme], mainAccentColor, forced: false, log: `[ppt.js] 显式 templateKey=${templateKey}` };
+  }
+  // ── 包没规定导出主题（通用 / 其它学校）：不强制广纺织标准 ──
+  const fallback = TEMPLATE_STYLE[NON_GZ_DEFAULT_TEMPLATE];
+  if (styleOverride && typeof styleOverride === 'object') {
+    const style = { ...TEMPLATE_STYLE.gft_standard, ...styleOverride };   // 只为补齐缺字段防渲染崩（与改动前同），主题由 AI 给的 style 决定
+    return { style, mainAccentColor, forced: false, log: `[ppt.js] styleOverride · accent=${style.accent} bg=${style.bg}` };
+  }
+  const style = (key && TEMPLATE_STYLE[key]) || fallback;
+  return { style, mainAccentColor, forced: false, log: `[ppt.js] 课程模板 templateKey=${key || '（未选 → ' + NON_GZ_DEFAULT_TEMPLATE + '）'}` };
+}
+
 async function exportCoursePpt({
   notebook,
   framework,
@@ -1598,23 +1640,10 @@ async function exportCoursePpt({
     throw err;
   }
 
-  let style;
-  // 广纺织课件标准（2026-06-10）：默认强制统一 navy+cyan，老师不再按节挑色。
-  //   仅当显式传入"非默认"的具体模板键 / styleOverride 时才尊重（向后兼容特殊导出）。
-  const LEGACY_DEFAULT_KEYS = new Set(['', 'pro_minimalist', 'gft_standard']);
-  const forceGft = !styleOverride && LEGACY_DEFAULT_KEYS.has(String(templateKey || ''));
-  if (forceGft) {
-    style = TEMPLATE_STYLE.gft_standard;
-    mainAccentColor = style.accent;   // 强制统一青色，忽略传入的 per-节 accent（不再按节发散）
-    console.log('[ppt.js] 广纺织课件标准 gft_standard（统一 navy+cyan，强制不按节挑色）');
-  } else if (styleOverride && typeof styleOverride === 'object') {
-    // AI 给完整 style：用它，缺字段从广纺织标准兜底（避免渲染崩溃）
-    style = { ...TEMPLATE_STYLE.gft_standard, ...styleOverride };
-    console.log(`[ppt.js] styleOverride · accent=${style.accent} bg=${style.bg}`);
-  } else {
-    style = TEMPLATE_STYLE[templateKey] || TEMPLATE_STYLE.gft_standard;
-    console.log(`[ppt.js] 显式 templateKey=${templateKey}`);
-  }
+  const resolved = resolveExportStyle({ notebook, templateKey, styleOverride, mainAccentColor });
+  const style = resolved.style;
+  mainAccentColor = resolved.mainAccentColor;
+  console.log(resolved.log);
   const moduleList = normalizeModuleList(framework, modules);
   const pageList = splitDensePages(polishPageList(normalizePageList(pptPages)));
 
@@ -1647,5 +1676,7 @@ async function exportCoursePpt({
 }
 
 module.exports = {
-  exportCoursePpt
+  exportCoursePpt,
+  resolveExportStyle,
+  TEMPLATE_STYLE,
 };

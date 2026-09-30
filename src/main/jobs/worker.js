@@ -48,6 +48,7 @@ const CHANNEL_MAX_MIN = {
   'v2:generatePptPageCandidates': 15, 'v2:regeneratePptPage': 15, 'images:generateGeneric': 15, 'images:generateStructured': 15,
   'v2:autoPathRun': 180,
   'v2:batchRun': 240,
+  'v2:courseFlowStep': 360,   // 2026-09-29 课程会话段单：一段 = 一个环节整课（超时 → 重领按段断点续跑）
   'v2:imageBatchRun': 360,   // 2026-09-27 配图运行单：全课几十上百张（超时 → 重领按 donePageIds 续跑）   // 2026-09-27 批量运行单：整批在一张单里跑（超时 → 重领按断点续跑）   // 2026-09-27 P0-1：原来拼成 v2:autopathRun，目标直达实际按默认 25 分钟就被判超时失败（门禁 verify-run-events 断言每个键都是已注册通道）
 };
 function maxRunMsFor(channel, override = null) {
@@ -83,7 +84,8 @@ async function runOne(job, workerName, deps, { leaseSec = 90, heartbeatMs = 3000
   try {
     const work = jobAls.run({ id: job.id, tenant: job.tenant, channel: job.channel }, () => ctx.runAs(userCtx, () => {
       const sc = job.scope || {};
-      if (typeof ctx.setScope === 'function') ctx.setScope({ channel: job.channel, notebookId: sc.notebookId || null, lessonNumber: sc.lessonNumber == null ? null : sc.lessonNumber, jobId: job.id });
+      // flowId：课程会话段单（2026-09-29）——段里子步骤记的运行事件据此带上 flow_id（boot.runEvent 读 scope）
+      if (typeof ctx.setScope === 'function') ctx.setScope({ channel: job.channel, notebookId: sc.notebookId || null, lessonNumber: sc.lessonNumber == null ? null : sc.lessonNumber, jobId: job.id, ...(sc.flowId ? { flowId: sc.flowId } : {}) });
       return fn(event, job.payload);
     }));
     const result = await Promise.race([work, deadline]);

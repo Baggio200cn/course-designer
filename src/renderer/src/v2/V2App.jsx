@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { compositePageSlide } from './slide-compositor';   // 2026-09-27 合成模块（页面端 / 服务器端同源）
 import { normalizeBatchImagePage, isServerImageRun, startServerImageRun, watchServerImageRun, imageRunSummary } from './workbench/image-batch';   // 2026-09-27 配图批量交给服务器
 import { scheduleFieldLabel } from './stage-helpers';   // 2026-09-26 B1
-import { createPortal } from 'react-dom';   // 2026-08-06：弹窗必须挂到 body，见下方 showCreate 处注释
 import NumInput from './NumInput';
 import { CourseCostChip } from './usage-cost';   // P1 本课程累计 AI 花费（仅 Web 显示）   // 2026-08-06：统一数字输入（禁滚轮改值 / 无 stepper）
 // 2026-08-07：建课时选学校预设，一次带出周/次课/学时/分钟的换算规则（刘老师建议）
@@ -30,9 +29,13 @@ import StageFooterBar from './shell/StageFooterBar';
 import ContextDrawer from './shell/ContextDrawer';
 import GoalPicker from './shell/GoalPicker';
 import ImportReplace from './shell/ImportReplace';
+import CreateCourseModal from './shell/CreateCourseModal';   // B3（2026-09-29）：建课弹窗搬出（createPortal + .v2-modal-mask 在里面）
+import CourseFlowShell, { FlowAdvancedBanner, FlowCardAction } from './flow/CourseFlowShell';   // B3 课程会话三屏
+import { useFlowEntry } from './flow/useFlowEntry';
 import LessonWorkbench from './workbench/LessonWorkbench';   // 批 4（2026-09-07）：按节工作台外壳
 import { useWorkbench } from './workbench/useWorkbench';
-import { pptBatchStepWeb, pptBatchPreflight, archiveTouchedLessons } from './workbench/batch-step';
+import { pptBatchStepWeb, pptBatchPreflight, archiveTouchedLessons, pptStyleModeOf } from './workbench/batch-step';
+import { readFileToText } from './file-ingest';   // 2026-09-29：上传读文件唯一实现（>20MB 走 /api/upload）
 import { beginBatch, BATCH_KEEP_OPEN_HINT } from './workbench/batch-guard';   // 2026-09-20 批量守护
 import './workbench/workbench.css';   // v4.8 第④批：导入替代生成   // v4.8 第②批：目标直达
 // v4.3.3 八阶段：在线测验 + 课后作业
@@ -60,37 +63,6 @@ import {
 
 const api = window.electronAPI;
 
-// Phase-9（驭课 Agent v4.0.0）：新建教学进度表表单——按广州纺校真实样例字段
-//   旧字段（课程代码 / 理论学时 / 实践学时 / 先修课程）已移除：
-//   - 学时拆分由 schedule.service 默认（理论 32 + 实训 36 + 考核 4 = 72）
-//   - 课程代码不影响任何阶段
-//   - 先修课程并入"课程描述"
-const NOTEBOOK_FORM = {
-  name: '',
-  // 教学进度表 header 必填项（与 prompts/schedule.md 严格对齐）
-  teacher: '',
-  // P6 修复（2026-05-18）：删硬编码默认值（H14 反编造铁律）—— 老师自填，AI 不再用模板锚定
-  school: '',
-  department: '',
-  semester: '',
-  className: '',
-  textbook: '',
-  totalHours: '',                  // P2（2026-05-17）：删硬编码 72，AI 从老师上传素材识别 → 老师可校对
-  // 2026-05-15 v4.1.4：每次课学时数（必填，无默认）—— 老师可自定义
-  hoursPerSession: '',
-  // P2（2026-05-17）：每学时分钟数（老师按学校标准填，必填，无默认）
-  minutesPerHour: '',
-  description: '',
-  // 富上下文字段（用于提升 AI 生成质量，跨 6 阶段共用）
-  softwareTools: '',
-  jobTargets: '',
-  industryScenarios: '',
-  learnerProfile: '',
-  // F4（2026-08-04 老师三次强调「上传功能要放在最开始」）：建课素材池。
-  //   结构与 Phase-10「课程语境档案」的 sources[] 对齐，届时第 0 阶段直接复用，不重构。
-  //   [{ id, fileName, kind, text, chars, uploadedAt }]
-  courseMaterials: [],
-};
 
 // F4：老师手上真实存在的四层文件（2026-01-19 微信群即已提供，此前无入口进入产品）
 //   国家专业教学标准（750105 等国标 PDF）→ 学校人才培养方案 → 专业教学进程表 → 课程标准
@@ -691,7 +663,7 @@ function Splash({ onDone }) {
   );
 }
 
-function HomeView({ notebooks, onSelect, onDelete, onCreateClick, onApiClick, onHelpClick }) {
+function HomeView({ notebooks, onSelect, onDelete, onCreateClick, onApiClick, onHelpClick, flowEntry }) {
   return (
     <main className="yk-home">
       <div className="yk-home-top">
@@ -747,6 +719,7 @@ function HomeView({ notebooks, onSelect, onDelete, onCreateClick, onApiClick, on
                         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onDelete(item); } }}
                       >🗑 删除</span>
                     ) : null}
+                    <FlowCardAction entry={flowEntry} item={item} onEnter={onSelect} />
                     <span className="go">继续 →</span>
                   </span>
                 </div>
@@ -774,7 +747,6 @@ export default function V2App() {
   const [resources, setResources] = useState([]);
   const [workspace, setWorkspace] = useState(null);
   const [showCreate, setShowCreate] = useState(false);
-  const [createForm, setCreateForm] = useState(NOTEBOOK_FORM);
   const [showEditCtx, setShowEditCtx] = useState(false);     // 编辑现有笔记本富上下文
   const [editCtxForm, setEditCtxForm] = useState({});        // 正在编辑的笔记本上下文字段
   // P1.1d（2026-05-17）：Agent 自动模式已废，state 仅保留 stub 让 dead UI 引用不崩；ENABLE_AGENT_UI=false 永不渲染
@@ -1234,7 +1206,9 @@ export default function V2App() {
           ? prev.externalReferences
           : (Array.isArray(data.pptData?.externalReferences) ? data.pptData.externalReferences : []),
         // F61：styleMode 持久化回读——会话内已切换的保留，否则用库里存的（不再反黑回 gnfz）
-        styleMode: (Number(prev.notebookId) === Number(notebookId) && prev.styleMode) || data.pptData?.styleMode || 'gnfz',   // B7：同课才沿用
+        // 2026-09-29：默认模式按学校由后端判定（styleModeDefault），不再 `|| 'gnfz'`；老师显式切换过的（styleModeExplicit）随整页保存带回
+        styleMode: (Number(prev.notebookId) === Number(notebookId) && prev.styleMode) || data.pptData?.styleMode || data.pptData?.styleModeDefault,   // B7：同课才沿用
+        styleModeDefault: data.pptData?.styleModeDefault, styleModeExplicit: (Number(prev.notebookId) === Number(notebookId) && prev.styleModeExplicit) || data.pptData?.styleModeExplicit === true,
         ...((Number(prev.notebookId) === Number(notebookId) && prev.imageStylePreset) ? {} : (data.pptData?.imageStylePreset ? { imageStylePreset: data.pptData.imageStylePreset } : { imageStylePreset: null })),
       }));
       setPptArtifacts(arr(data.pptData?.artifacts));
@@ -1894,17 +1868,12 @@ export default function V2App() {
         // 纯文本直接读
         extractedText = await file.text();
       } else if (lowerName.endsWith('.docx')) {
-        // .docx 走主进程 mammoth 解析
-        const arrayBuffer = await file.arrayBuffer();
-        const bytes = new Uint8Array(arrayBuffer);
-        let binary = '';
-        bytes.forEach((b) => { binary += String.fromCharCode(b); });
-        const base64 = window.btoa(binary);
-        const res = await api.readDocxContent({ base64, filename: file.name });
-        if (res?.success && res.data?.text) {
-          extractedText = res.data.text;
+        // .docx 走主进程 mammoth 解析（2026-09-29：读文件统一走 file-ingest，不再逐字节拼 base64；上限沿用解析器默认 5000 字）
+        const res = await readFileToText(file, api, { maxChars: 5000 });
+        if (res.ok && res.text) {
+          extractedText = res.text;
         } else {
-          window.alert(`解析失败：${res?.error || '无法读取文档，请手动复制粘贴'}`);
+          window.alert(res.ok ? '解析失败：无法读取文档，请手动复制粘贴' : res.error);
           return;
         }
       } else {
@@ -2052,16 +2021,7 @@ export default function V2App() {
   const handleBatchGeneratePptLesson = async (lesson) => {
     try {
       const ln = Number(lesson?.lessonNumber);
-      // 2026-08-12 第2批（老师拍板）：「其他学校参考」模式门槛——三类参考各确认 1 份才放行批量
-      if ((pptStateRef.current.styleMode || 'gnfz') === 'reference') {
-        const _refs = arr(pptStateRef.current.externalReferences);
-        const _has = (p) => _refs.some((r) => r.confirmed && (r.purpose || 'content') === p);
-        const _missing = [['style', '风格参考'], ['content', '内容素材'], ['imageStyle', '配图风格']]
-          .filter(([p]) => !_has(p)).map(([, n]) => n);
-        if (_missing.length) {
-          return { ok: false, noRetry: true, error: `「其他学校参考」模式需先确认：${_missing.join('、')}（参考借鉴区上传→解读→确认为正式参考）` };
-        }
-      }
+      // 「其他学校参考」三类门槛：2026-09-29 起由服务器 v2:generatePptPlan 单一闸门按库判定（原来这里自写一套，只管浏览器这条路）
       const design = (pptStateRef.current.confirmedDesigns || []).find((d) => Number(d.lessonNumber) === ln);
       if (!design) return { ok: false, noRetry: true, error: `第${ln}节无已确认教学设计` };
       // 2026-09-08 Web 模式一节一张单（生成 + 确认 + 质检在服务器端，刷新不丢）；桌面 / 无接口时 null → 走下面老路
@@ -2080,9 +2040,9 @@ export default function V2App() {
         imageStylePreset: pptStateRef.current.imageStylePreset || 'flat',
         // 2026-08-08 版式模式：广纺织标准模式下风格参考不注入（与单节生成同规则）
         externalReferences: (pptStateRef.current.externalReferences || [])
-          .filter((r) => (pptStateRef.current.styleMode || 'gnfz') === 'reference' || r.purpose !== 'style'),
+          .filter((r) => pptStyleModeOf(pptStateRef.current) === 'reference' || r.purpose !== 'style'),
       });
-      if (!planRes?.success) return { ok: false, error: planRes?.error || '大纲生成失败' };
+      if (!planRes?.success) return { ok: false, noRetry: planRes?.code === 'PPT_REFS_MISSING', error: planRes?.error || '大纲生成失败' };   // 参考闸门拦截＝确定性失败，不重试
       // v4.8 第③批（P1-4）：教材零命中要说出来，不让"按设计生成"冒充"引用了教材"
       const tkr = planRes.data?.textbookReceipt || null;
       const tkrWarn = tkr && !(tkr.matchedSegments > 0) ? `第${ln}节课件未引用到备课空间教材（${tkr.reason || '无对口素材'}），按教学设计生成` : '';
@@ -2174,10 +2134,10 @@ export default function V2App() {
         imageStylePreset: pptState.imageStylePreset || 'flat',
         // v4.3.3 D3（2026-05-18）：拆 styleReferences vs contentReferences
         // 2026-08-08 版式模式（老师拍板）：广纺织标准模式下风格参考不参与生成
-        styleReferences: (pptState.externalReferences || []).filter(r => (r.purpose || 'content') === 'style' && (pptState.styleMode || 'gnfz') === 'reference'),
+        styleReferences: (pptState.externalReferences || []).filter(r => (r.purpose || 'content') === 'style' && pptStyleModeOf(pptState) === 'reference'),
         contentReferences: (pptState.externalReferences || []).filter(r => (r.purpose || 'content') === 'content'),
         // 兼容老调用方
-        externalReferences: (pptState.externalReferences || []).filter(r => (pptState.styleMode || 'gnfz') === 'reference' || r.purpose !== 'style'),
+        externalReferences: (pptState.externalReferences || []).filter(r => pptStyleModeOf(pptState) === 'reference' || r.purpose !== 'style'),
       });
       if (!response?.success) {
         setAssistantStatus(`AI 页面规划失败：${response?.error || '未知错误'}`);
@@ -3951,44 +3911,19 @@ export default function V2App() {
   //   初值只是占位，DesignStage 拉到后端判定后回写；后端生成信息图时还会按课程再收口一次
   const [batchInfographicLayout, setBatchInfographicLayout] = useState('design_lesson_v5');
 
-  // F100（学校端反馈）：慢网络下点"创建"没反应→老师连点/连按 Enter→同名课建了 5 份。
-  //   ref 守卫拦住并发（state 更新异步、拦不住同一 tick 的第二次点击），state 只管按钮文案。
-  const creatingRef = useRef(false);
-  const [creating, setCreating] = useState(false);
-  const createNotebook = async () => {
-    // 2026-08-08 快建：只验课程名。教师/班级/学时等必填校验已移到进度表生成处
-    //   （数据在哪一步被用，就在哪一步拦）——建课不再是一堵表单墙。
-    const payload = { ...createForm, name: String(createForm.name || '').trim() };
-    if (!payload.name) { window.alert('请填写课程名称'); return; }
-    if (creatingRef.current) return;
-    creatingRef.current = true;
-    setCreating(true);
-    let response = null;
-    try { response = await api.createNotebook(payload); }
-    catch (e) { response = { success: false, error: String(e?.message || e) }; }
-    if (!response?.success) {
-      creatingRef.current = false;
-      setCreating(false);
-      window.alert(`创建课程失败：${response?.error || '未知错误'}`);
-      return;
-    }
-    setShowCreate(false);
-    setCreateForm(NOTEBOOK_FORM);
+  // 建课弹窗（含 F100 并发守卫）搬到 shell/CreateCourseModal.jsx（B3）；这里只做建完之后的落地——
+  //   先把阶段落库再加载上下文（顺序反了 workflow:getState 会把 material 盖回 schedule）；试点勾了「课程会话」就先开会话（服务器判白名单）
+  const onCourseCreated = async (response, { flow } = {}) => {
     const newId = Number(response.data?.id);
     // v4.8 真点门禁抓到的存量缺陷：新课没有进 notebooks 列表，回首页看不到刚建的卡片（要刷新才出现）
     if (response.data && Number.isFinite(newId)) setNotebooks((prev) => (prev.some((x) => x.id === newId) ? prev : [response.data, ...prev]));
-    if (Number.isFinite(newId) && newId > 0) {
-      // 先把阶段落库再加载上下文——顺序反了会有竞态：loadNotebookContext 里的
-      //   workflow:getState 读到建课默认的 schedule，晚于 setStage 返回就把 material 盖掉
-      //   （verify:ui 真实复现过：创建后落在进度表页而不是备课空间）。
-      const sw = await api.setWorkflowStage({ notebookId: newId, stage: 'material' });
-      setSelectedNotebookId(newId);
-      await loadNotebookContext(newId);
-      if (sw?.success) setWorkflowState(sw.data);
-      setAssistantStatus('✅ 课程已创建 —— 把资料整个文件夹拖进来，AI 会自动分类并回填课程信息。');
-    }
-    creatingRef.current = false;
-    setCreating(false);
+    if (!(Number.isFinite(newId) && newId > 0)) return;
+    if (flow) { const r = await flowEntry.open(newId); if (!r?.success) window.alert(`课程已建好，但课程会话没开起来（可在高级模式继续）：${r?.error || '未知'}`); }
+    const sw = await api.setWorkflowStage({ notebookId: newId, stage: 'material' });
+    setSelectedNotebookId(newId);
+    await loadNotebookContext(newId);
+    if (sw?.success) setWorkflowState(sw.data);
+    setAssistantStatus('✅ 课程已创建 —— 把资料整个文件夹拖进来，AI 会自动分类并回填课程信息。');
   };
 
   // F100：首页卡片可删课程（此前 IPC notebook:delete 一直存在，只是没有任何入口）。
@@ -4100,6 +4035,7 @@ export default function V2App() {
   // v4.3.3 D14（2026-05-18）：handleSaveRawJson 已删除（v3 framework raw JSON 编辑器入口，UI 早已下线，无 JSX 引用此函数）
 
   const { wbPptRefsMode, wbLesson, wbRegister, shellProps } = useWorkbench({ api, selectedNotebookId, selectedNotebook, lessonFirst, currentStage, unlockedStages, workflowState, stageArtifacts, artifactIsConfirmed, STAGE_PRIMARY_ARTIFACTS, STAGE_TITLE_MAP, scheduleState, designLessons, designState, switchDesignLesson, setPptState, pptState, videoArtifacts, microVideoBatchLessons, setMicroVideoState, microVideoState, reportState, setAssistantStatus, selectStage, handleConfirmSchedule, handleExportScheduleWord, handleGenerateSchedule, handleConfirmDesign, handleExportDesignWord, generateOneDesign, handleConfirmPpt, handleExportPpt, handleBatchGeneratePptLesson, handleConfirmMicroVideo, handleBatchGenerateMicroVideoLesson, handleMicroVideoChatPatch, handleConfirmReport, handleExportReport, handleGenerateReport, busyKey, panelBatchRunning, loadNotebookContext, setGoalPicker, arr, assistantStatus });   // 批 4：按节工作台全部接线在 workbench/useWorkbench.js
+  const flowEntry = useFlowEntry({ api, notebookId: selectedNotebookId, notebook: selectedNotebook });   // B3：课程会话入口判定全在 flow/useFlowEntry.js
 
   if (!isDesktop) {
     return <div className="v2-shell"><main className="v2-home"><div className="v2-placeholder">请在 Electron 桌面环境中运行。</div></main></div>;
@@ -4198,7 +4134,7 @@ export default function V2App() {
                   },
                 }}
                 onBatchGenerateLesson={handleBatchGeneratePptLesson}
-                onBatchPreflight={(lessons) => pptBatchPreflight(pptStateRef.current, lessons)}
+                onBatchPreflight={(lessons) => pptBatchPreflight(pptStateRef.current, lessons, api)}
                 onBatchPreviewLesson={handleBatchPreviewLesson}
                 onBatchPreviewAll={handleBatchPreviewAll}
                 onGoNextStage={goNextStage}
@@ -4279,7 +4215,7 @@ export default function V2App() {
                 // 2026-08-08 老师反馈：点「已确认」应直接进下一阶段，不要再上翻找模块。
                 //   selectStage 内部会重新加载上下文（进度表预填因此拿到刚确认的档案）。
                 // v4.8 第②批：确认后先问「这次要做什么」——全流程仍走 selectStage('schedule')，目标直达走自动铺路
-                onContextConfirmed={() => setGoalPicker(true)}
+                onContextConfirmed={() => setGoalPicker(flowEntry.view !== 'flow')}
               />
             ) : null}
 
@@ -4405,9 +4341,12 @@ export default function V2App() {
         onToggleDrawer={toggleExpertMode}
       />
       )}
+      {selectedNotebookId ? <FlowAdvancedBanner entry={flowEntry} /> : null}
 
       {!selectedNotebookId ? (
-        <HomeView notebooks={notebooks} onSelect={setSelectedNotebookId} onDelete={deleteNotebookAction} onCreateClick={() => setShowCreate(true)} onApiClick={() => { loadApiForm(); setShowApi(true); }} onHelpClick={() => setShowHelp(true)} />
+        <HomeView notebooks={notebooks} onSelect={setSelectedNotebookId} onDelete={deleteNotebookAction} onCreateClick={() => setShowCreate(true)} onApiClick={() => { loadApiForm(); setShowApi(true); }} onHelpClick={() => setShowHelp(true)} flowEntry={flowEntry} />
+      ) : flowEntry.view === 'flow' ? (
+        <CourseFlowShell api={api} entry={flowEntry} workbench={{ shellProps, stageNodes }} />
       ) : lessonFirst ? (
         <>
           <LessonWorkbench {...shellProps}>{stageNodes}</LessonWorkbench>
@@ -4584,65 +4523,8 @@ export default function V2App() {
         />
       ) : null}
 
-      {/* ══════════════════════════════════════════════════════════════════
-          2026-08-06 建课弹窗「打不了字」事故的根因修复。
-          老师连续 3 轮反馈"表格不能编辑"，我前两轮都修错了地方（查 readOnly、
-          换掉 type=number）。真实原因是**层级**：
-            · 本弹窗原来内联渲染在 V2App 的组件树里，mask 只有 z-index: 1000；
-            · 同一个应用里有三个 `position:fixed; inset:0` 的全屏层，
-              开场屏 .yk-splash = 9999、预览全屏 .v2-preview-fullscreen = 9999、
-              助手浮层 .v2-assistant-overlay = 10000；
-            · 其中任意一个还挂在树上（哪怕 opacity 已经是 0、肉眼看不见），
-              就整片盖在弹窗之上，把每一次点击都吃掉 → 老师的感受就是"填不进去"。
-          此前有人（我）在 `.v2-modal input` 上加了 `z-index: 3` 想救，
-          那是无效补丁：输入框在低层级的 stacking context 内部，抬多高都出不来。
-          根治 = ① 用 createPortal 把弹窗挂到 document.body（脱离一切父级层叠上下文）
-                 ② mask 提到 z-index 100000（高于上述所有全屏层）
-          排查方法记一下：在页面上对输入框中心点调 document.elementFromPoint(x, y)，
-          返回的不是这个 input 本身，就说明被别的元素盖住了——比看截图猜快一百倍。
-          ══════════════════════════════════════════════════════════════════ */}
-      {/* ══════════════════════════════════════════════════════════════════
-          2026-08-08 建课弹窗瘦身（老师拍板：「把新建课程这个模块删除掉，
-          全部在建课空间模块里一起体现」）。
-          原来这里是 360 行的巨型表单弹窗——上传、AI 填表、学校预设、16 个字段
-          全挤在一个要滚动的 modal 里，滚轮改值/整列压塌/alert 冻结/白名单丢素材
-          四类事故全发生在它身上。弹窗是坏容器，大工作流塞不进去。
-          现在：只填课程名 → 创建 → 直接进 ⓪ 教师备课空间，
-          上传/学校预设/基本信息/AI 回填全部在那里完成（页面而非弹窗，随时可改）。
-          必填校验从"卡建课"移到"卡进度表生成"——数据在哪一步被用，就在哪一步拦。
-          ══════════════════════════════════════════════════════════════════ */}
-      {showCreate ? createPortal((
-        <div className="v2-modal-mask v2-modal-mask--top">
-          <div className="v2-modal v2-modal--sm">
-            <div className="v2-panel-head">
-              <h3>新建课程</h3>
-              <button className="v2-btn v2-btn-xs" onClick={() => setShowCreate(false)}>关闭</button>
-            </div>
-            {/* 快建：只填课程名，其余信息进入备课空间后再补（AI 会从你上传的文件回填大半） */}
-            <label className="v2-label">课程名称</label>
-            <input
-              autoFocus
-              value={createForm.name || ''}
-              placeholder="如：服装产品传播（也可以先随便起，进去后能改）"
-              onChange={(e) => setCreateForm((prev) => ({ ...prev, name: e.target.value }))}
-              onKeyDown={(e) => { if (e.key === 'Enter' && createForm.name?.trim() && !creating) createNotebook(); }}
-            />
-            <div className="v2-hint" style={{ marginTop: 6 }}>
-              创建后直接进入「⓪ 教师备课空间」：把这门课的资料整个文件夹拖进去，
-              AI 自动分类打标并回填课程信息，你只补空白。
-            </div>
-            <div className="v2-inline-actions v2-field-top-gap">
-              <button
-                className="v2-btn v2-btn-primary"
-                onClick={createNotebook}
-                disabled={!createForm.name?.trim() || creating}
-              >
-                {creating ? '⏳ 创建中…（请勿重复点击）' : '✚ 创建并进入备课空间'}
-              </button>
-            </div>
-          </div>
-        </div>
-      ), document.body) : null}
+      {/* 建课弹窗（2026-08-06 打不了字 → createPortal + .v2-modal-mask；2026-08-08 瘦身；F100 并发守卫）全部在 shell/CreateCourseModal.jsx */}
+      <CreateCourseModal api={api} open={showCreate} onClose={() => setShowCreate(false)} onCreated={onCourseCreated} flowPilot={Boolean(flowEntry.pilot.allowed)} />
 
       {showEditCtx ? (
         <div className="v2-modal-mask">

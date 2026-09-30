@@ -64,7 +64,7 @@ function renderIpcMap({ rows, total }) {
     '## 规则（不变）',
     '',
     '- `src/main/index.js` 只做启动 + 注册（H2）；新 handler 按业务领域进对应文件，通过 `_registry.js` 注册。',
-    '- Web 版 `src/server/electron-shim.js` 会收集这里全部 handler，浏览器经 `POST /api/ipc/<channel>` 调用——**桌面与 Web 同一份 handler**。',
+    '- Web 版 `src/server/electron-shim.js` 会收集这里全部 handler，浏览器经 `POST /api/ipc/<channel>` 调用——**Web 服务直接复用这里的 handler**（桌面版已于 2026-09-29 删除，src/main 业务代码经 shim 在 Node 服务里运行）。',
     '- 新加 handler 五步：选对文件 → 文件末尾 `ipcMain.handle` → `_registry.js` 注册 → `src/preload/index.js` 暴露 → 真实点测。',
     '',
     `## v1 handlers（${v1.length} 文件 · ${v1.reduce((s, r) => s + r.n, 0)} channel）`,
@@ -105,7 +105,7 @@ function scanVerify() {
 const CHANGE_TO_VERIFY = [
   ['src/server/*（server / context / shim）', 'npm run verify:web', '真实 spawn 服务：登录 / 隔离 / 401 / SSE / bridge'],
   ['src/server/browser-shim.js / 任何出图相关', 'npm run verify:render', '真开 chromium：SVG→PNG / 页图 / PDF / 并发闸 / 字体'],
-  ['src/renderer/**（任何 UI）', 'npm run verify:ui', 'H16：真实 mouseDown/mouseUp/char，不是给 input.value 赋值'],
+  ['src/renderer/**（任何 UI）', 'npm run build:web → npm run verify:ui-shell + npm run verify:ui-seeded', 'H16：Playwright 网页真点 + elementFromPoint 命中测试，不是给 input.value 赋值（2026-09-29 拍板⑨，Electron verify:ui 已删）'],
   ['src/main/v2/contracts.js（H1 只读）', 'npm run verify:contracts', '阶段链 / 解锁 / 主产物类型'],
   ['src/main/v2/quality.js / ontology.js', 'npm run verify:gate', '质检与不变量是全链路的，跑全门禁'],
   ['src/main/export/*', 'npm run verify:export-content', '导出内容非空壳 / 文件名与内容一致'],

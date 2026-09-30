@@ -73,6 +73,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   generateGenericImage: (payload) => ipcRenderer.invoke('images:generateGeneric', payload),
   saveRefImage: (payload) => ipcRenderer.invoke('images:saveRefImage', payload),
   savePptReferencesV2: (payload) => ipcRenderer.invoke('v2:savePptReferences', payload),   // 2026-09-08 参考清单单独落库
+  pptReferenceGateV2: (payload) => ipcRenderer.invoke('v2:pptReferenceGate', payload),   // 2026-09-29 课件参考闸门结论（只读，与服务器生成入口同一规则）
   buildMaterialIndexV2: (payload) => ipcRenderer.invoke('v2:buildMaterialIndex', payload),   // 2026-09-08 素材段落向量索引（Worker 单）
   setSourceModeV2: (payload) => ipcRenderer.invoke('v2:setSourceMode', payload),   // 2026-09-08 来源契约三档（课程级）
   saveVisualWorldV2: (payload) => ipcRenderer.invoke('v2:saveVisualWorld', payload),   // 2026-09-08 本课视觉世界（配图取材锚点库）
@@ -315,6 +316,19 @@ contextBridge.exposeInMainWorld('electronAPI', {
   imageBatchRunStartV2: (payload) => ipcRenderer.invoke('v2:imageBatchRunStart', payload),   // 2026-09-27 配图批量交给服务器
   imageBatchRunStatusV2: (payload) => ipcRenderer.invoke('v2:imageBatchRunStatus', payload),
   imageBatchRunCancelV2: (payload) => ipcRenderer.invoke('v2:imageBatchRunCancel', payload),   // 2026-09-26 B13②：「我看过了」
+  // 2026-09-29 课程会话（一门课 = 一个托管会话）B1：账本 + 状态机；v2:courseFlowStep 只给 Worker，不暴露
+  courseFlowGetV2: (payload) => ipcRenderer.invoke('v2:courseFlowGet', payload),
+  courseFlowOpenV2: (payload) => ipcRenderer.invoke('v2:courseFlowOpen', payload),
+  courseFlowIntakeCheckV2: (payload) => ipcRenderer.invoke('v2:courseFlowIntakeCheck', payload),
+  courseFlowActV2: (payload) => ipcRenderer.invoke('v2:courseFlowAct', payload),
+  courseFlowTimelineV2: (payload) => ipcRenderer.invoke('v2:courseFlowTimeline', payload),
+  // 2026-09-30 C3 学校规范包：列出可选包 / 老师显式选包（写引用 + 快照）/ 已绑课程升级到最新版
+  normPackListV2: (payload) => ipcRenderer.invoke('v2:normPackList', payload),   // D 前拍板②：带 { notebookId } 才按本课程可见性列
+  normPackApplyV2: (payload) => ipcRenderer.invoke('v2:normPackApply', payload),
+  normPackUpgradeV2: (payload) => ipcRenderer.invoke('v2:normPackUpgrade', payload),
+  // 2026-09-30 D1 老师偏好记忆：列表（带上限与注入预览）/ 增改停删（op = add | update | status | delete）
+  teacherPrefsListV2: (payload) => ipcRenderer.invoke('v2:teacherPrefsList', payload),
+  teacherPrefsSaveV2: (payload) => ipcRenderer.invoke('v2:teacherPrefsSave', payload),
   // v4.8 第④批：导入替代生成（老师的 .pptx → 课件页骨架，走同一确认入口）
   importPptOutlineV2: (payload) => ipcRenderer.invoke('v2:importPptOutline', payload),
   getSessionContextV2: (notebookId) => ipcRenderer.invoke('v2:getSessionContext', notebookId),

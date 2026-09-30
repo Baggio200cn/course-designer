@@ -6,9 +6,10 @@ import BatchReviewPanel from './BatchReviewPanel';   // 2026-08-08：② 批量�
 // 2026-08-07：与讲稿阶段统一三段式。老师原话「课件模块环节也是一样的（乱）」
 import StageSection from './StageSection';
 import { buildPptTextFramework, PPT_TEMPLATE_PRESETS } from './stage-helpers';
-import { pptBatchStepPayload } from './workbench/batch-step';   // 2026-09-27 批量运行单：一节的请求体与一节一张单同源
+import { pptBatchStepPayload, pptStyleModeOf } from './workbench/batch-step';   // 2026-09-27 批量运行单：一节的请求体与一节一张单同源
 // v4.3.3 新版 · PPT 网格最大化预览（老师反馈：视觉预览不能撑满）
 import { PreviewFullscreen, PreviewFullscreenToggle } from './PreviewFullscreen';
+import { readFileToText, IMG_EXT } from './file-ingest';   // 2026-09-29：参考文件读取走唯一实现（>20MB 走 /api/upload 货运通道）
 import VisualWorldPanel from './workbench/VisualWorldPanel';   // 2026-09-08 本课视觉世界（配图取材锚点库）
 
 /* ─────────────────────────────────────────────
@@ -40,8 +41,8 @@ function PerPageRegenerate({ api, currentPage, updateCurrentPage, mainAccentColo
       window.alert('只支持图片文件');
       return;
     }
-    const buffer = await file.arrayBuffer();
-    const base64 = btoa(new Uint8Array(buffer).reduce((d, b) => d + String.fromCharCode(b), ''));
+    // 2026-09-29：逐字节拼串（O(n²)）改为 FileReader 一次转码（同文件下方 fileToBase64，产物逐字节相同）
+    const base64 = await fileToBase64(file);
     setReferenceImage({
       name: file.name,
       base64: `data:${file.type};base64,${base64}`,
@@ -574,6 +575,20 @@ export default function PptStage({
   shorten,
 }) {
   const pages   = Array.isArray(pptState.pptPages) ? pptState.pptPages : [];
+  // 2026-09-29：版式模式只读后端结论（老师显式选过的 / 按学校判定的），不再 `|| 'gnfz'` 把所有学校当广纺织
+  const pptMode = pptStyleModeOf(pptState);
+  // 老师点切换 = 显式选择：即刻落库（服务器闸门按库判定，切完立刻生成也读得到）
+  const setPptMode = (m) => {
+    setPptState((prev) => ({ ...prev, styleMode: m, styleModeExplicit: true, ...(m === 'gnfz' ? { _styleAppliedNote: '' } : {}) }));
+    const nb = Number(pptState.notebookId) || Number(selectedNotebookId);
+    if (nb && typeof api?.savePptReferencesV2 === 'function') api.savePptReferencesV2({ notebookId: nb, styleMode: m, styleModeExplicit: true }).then((r) => { if (!r?.success) console.warn('[ppt-mode] 版式模式落库失败：', r?.error); }).catch((e) => console.warn('[ppt-mode] 版式模式落库异常：', e.message));
+  };
+  // 参考门槛问服务器（与生成入口同一闸门，按库判定）；问不到返回 null，交给生成入口兜底
+  const askRefGate = async () => {
+    const nb = Number(pptState.notebookId) || Number(selectedNotebookId);
+    if (!nb || typeof api?.pptReferenceGateV2 !== 'function') return null;
+    try { const r = await api.pptReferenceGateV2({ notebookId: nb }); return r?.success ? r.data : null; } catch (_) { return null; }
+  };
   // 2026-06-10 按节视图：多节合并时，可只看/只编"当前选中的那一节"。viewLessonNumber=null → 看全部。
   //   用"顺序+每节页数累加偏移"定位（buildPptStageBundle 按节顺序聚合 lessonList），不依赖 _lessonNumber 字段是否存活。
   const lessonList = Array.isArray(pptState.lessonList) ? pptState.lessonList : [];
@@ -682,9 +697,9 @@ export default function PptStage({
   //   「跟随风格参考」模式放行——主色由确认的参考解析结果决定。
   React.useEffect(() => {
     if (!setPptState) return;
-    if ((pptState.styleMode || 'gnfz') !== 'gnfz') return;
+    if (pptMode !== 'gnfz') return;
     setPptState(prev => (prev.mainAccentColor === '#3BB4E5' ? prev : { ...prev, mainAccentColor: '#3BB4E5' }));
-  }, [pptState.styleMode]);
+  }, [pptMode]);
 
   // 2026-08-08 老师拍板「素材优先级：备课空间池内 → 本地上传 → 网上抓取」：
   //   参考借鉴面板顶部列出池内对口素材（学样式→风格参考 / 举例子+讲内容→内容素材），
@@ -1181,18 +1196,10 @@ export default function PptStage({
           </div>
           <button
             className="v2-btn v2-btn-primary"
-            onClick={() => {
-              // 2026-08-12 第2批（老师拍板）：「其他学校参考」模式门槛——三类参考各确认 1 份才放行
-              if ((pptState.styleMode || 'gnfz') === 'reference') {
-                const _refs = pptState.externalReferences || [];
-                const _has = (p) => _refs.some((r) => r.confirmed && (r.purpose || 'content') === p);
-                const _missing = [['style', '风格参考'], ['content', '内容素材'], ['imageStyle', '配图风格']]
-                  .filter(([p]) => !_has(p)).map(([, n]) => n);
-                if (_missing.length) {
-                  window.alert(`「其他学校参考」模式下，生成前需要先确认这些参考：${_missing.join('、')}。\n\n请在「参考借鉴」区对应 tab 上传 → AI 解读 → 点「确认为正式参考」。\n（或切回「广纺织标准版式」直接生成）`);
-                  return;
-                }
-              }
+            onClick={async () => {
+              // 「其他学校参考」三类门槛：2026-09-29 起问服务器（与 v2:generatePptPlan 同一闸门、按库判定），不再在这里自写一套
+              const gv = await askRefGate();
+              if (gv && gv.ok === false) { window.alert(gv.error); return; }
               // D5.1 防误触：弹 confirm
               const td = pptState.confirmedDesigns?.find(d => d.designId === pptState.targetDesignId);
               const tl = pptState.confirmedLessons?.find(l => l.lessonId === pptState.targetLessonId);
@@ -1211,7 +1218,7 @@ export default function PptStage({
                 '即将 AI 规划 PPT，请确认参数：',
                 '',
                 `🎯 目标设计：${targetLabel}`,
-                `🎨 课件风格：${(pptState.styleMode || 'gnfz') === 'reference'
+                `🎨 课件风格：${pptMode === 'reference'
                   ? `跟随风格参考（模板 ${(templates[pptState.templateKey] || {}).name || pptState.templateKey} · 主色 ${pptState.mainAccentColor || '默认'}）`
                   : '广纺织标准（统一 navy+cyan 全幅实景图）'}`,
                 `📚 外部参考：风格 ${styleRefs} 份 / 内容 ${contentRefs} 份`,
@@ -2269,43 +2276,34 @@ export default function PptStage({
         });
       } finally { setPptState((prev) => ({ ...prev, _urlBusy: false })); }
     };
+    // 2026-09-29 老师「大 PPT 参考上传一直不成功」：原来整文件 reduce(String.fromCharCode) 逐字节拼串再 btoa 塞进 JSON 走 /api/ipc——
+    //   几十 MB 的课件在浏览器里 O(n²) 拼串卡死，base64 膨胀 1.33 倍还撞 /api/ipc 的 50MB 请求上限。
+    //   现在走备课资料同一条读文件实现（file-ingest.readFileToText）：≤20MB 一次转码，>20MB 流式传 /api/upload（上限 200MB）、
+    //   服务器按路径解析。语义不变：链接扫描用未截断全文（_scanText），入参考清单的正文仍截 8000 字。
     const onUploadRef = async (e, purposeArg) => {
       const file = e.target.files?.[0];
       if (!file) return;
       const lowerName = file.name.toLowerCase();
       const ext = lowerName.substring(lowerName.lastIndexOf('.') + 1);
+      e.target.value = '';
+      if (IMG_EXT.includes(ext)) { window.alert('图片请到「配图风格」页签上传；这里接收文档：.pptx / .docx / .pdf / .txt / .md / .csv / .json'); return; }
+      const mb = (file.size / 1048576).toFixed(1);
+      const big = file.size > 20 * 1024 * 1024;
+      setPptState((prev) => ({ ...prev, _refUploading: big ? `正在上传「${file.name}」（${mb} MB，大文件走服务器通道，可能要几十秒到几分钟，别关页面）…` : `正在读取「${file.name}」（${mb} MB）…` }));
       try {
-        let content = '';
-        if (ext === 'docx') {
-          const buffer = await file.arrayBuffer();
-          const base64 = btoa(new Uint8Array(buffer).reduce((d, b) => d + String.fromCharCode(b), ''));
-          const res = await api.readDocxContent({ base64, filename: file.name });
-          if (!res?.success) { window.alert(`解析失败：${res?.error || '未知'}`); e.target.value = ''; return; }
-          content = res.data?.text || '';
-        } else if (ext === 'pptx') {
-          if (typeof api.readPptxContent !== 'function') {
-            window.alert('请重启 Electron 让 .pptx 解析功能生效'); e.target.value = ''; return;
-          }
-          const buffer = await file.arrayBuffer();
-          const base64 = btoa(new Uint8Array(buffer).reduce((d, b) => d + String.fromCharCode(b), ''));
-          const res = await api.readPptxContent({ base64, filename: file.name });
-          if (!res?.success) { window.alert(`PPT 解析失败：${res?.error || '未知'}`); e.target.value = ''; return; }
-          content = res.data?.text || '';
-        } else if (['txt', 'md', 'csv', 'json'].includes(ext)) {
-          content = await file.text();
-        } else {
-          window.alert('外部参考支持的格式：.pptx / .docx / .txt / .md / .csv / .json\n\n如有 .pdf，请先转 docx 或截图后粘贴。');
-          e.target.value = '';
-          return;
-        }
+        const r = await readFileToText(file, api, { maxChars: 60000 });
+        if (!r.ok) { window.alert(`参考文件没有加上：${r.error}`); return; }
+        let content = String(r.text || '');
+        if (!content.trim()) { window.alert(`「${file.name}」里没读到文字（扫描件 / 纯图片课件请改传文字版，或截图到「配图风格」）`); return; }
         const fullText = content;
         if (content.length > 8000) content = content.slice(0, 8000) + '…（已截断 8000 字）';
         // 2026-08-08：上传即自动解读（老师反馈的统一工作流）；链接扫描用未截断全文
         addAndAutoAnalyze({ kind: 'file', filename: file.name, content, _scanText: fullText, purpose: purposeArg || 'content' });
       } catch (err) {
-        window.alert(`解析失败：${err.message}`);
+        window.alert(`「${file.name}」读取失败：${err.message}——可重试一次；仍失败请检查网络`);
+      } finally {
+        setPptState((prev) => ({ ...prev, _refUploading: '' }));
       }
-      e.target.value = '';
     };
     // 配图风格参考：上传图片 → base64
     const onUploadImageRef = async (e) => {
@@ -2452,7 +2450,7 @@ export default function PptStage({
       }
       const purpose = targetRef?.purpose;
       const ts = targetRef?.templateSuggestion;
-      const applyTemplate = (pptState.styleMode || 'gnfz') === 'reference'
+      const applyTemplate = pptMode === 'reference'
         && purpose === 'style' && ts && PPT_TEMPLATE_PRESETS[ts.templateKey];
       const accentOk = /^#[0-9a-fA-F]{6}$/.test(String(ts?.accentColor || ''));
       refsDirtyRef.current += 1;
@@ -2556,20 +2554,20 @@ export default function PptStage({
             <div style={{ display: 'flex', gap: 8 }}>
               <button
                 type="button"
-                className={`v2-btn v2-btn-xs ${(pptState.styleMode || 'gnfz') === 'gnfz' ? 'v2-btn-primary' : ''}`}
-                onClick={() => setPptState((prev) => ({ ...prev, styleMode: 'gnfz', _styleAppliedNote: '' }))}
+                className={`v2-btn v2-btn-xs ${pptMode === 'gnfz' ? 'v2-btn-primary' : ''}`}
+                onClick={() => setPptMode('gnfz')}
               >
                 🏫 广纺织标准版式（统一模板）
               </button>
               <button
                 type="button"
-                className={`v2-btn v2-btn-xs ${(pptState.styleMode || 'gnfz') === 'reference' ? 'v2-btn-primary' : ''}`}
-                onClick={() => setPptState((prev) => ({ ...prev, styleMode: 'reference' }))}
+                className={`v2-btn v2-btn-xs ${pptMode === 'reference' ? 'v2-btn-primary' : ''}`}
+                onClick={() => setPptMode('reference')}
               >
                 🏫 其他学校参考（跟随你上传的参考）
               </button>
             </div>
-            {(pptState.styleMode || 'gnfz') === 'gnfz' ? (
+            {pptMode === 'gnfz' ? (
               <div style={{ marginTop: 6, padding: '6px 10px', borderRadius: 6, fontSize: 12, background: '#F1F5F9', color: '#64748B' }}>
                 🔒 当前锁定广纺织标准版式（navy+cyan 统一模板），风格参考不参与生成。
                 想让课件跟随其他学校/你上传的参考版式，切换到右边的「其他学校参考」。
@@ -2588,7 +2586,7 @@ export default function PptStage({
             池内对口素材按用途标签匹配：学样式→风格参考，举例子/讲内容→内容素材。 */}
         {(() => {
           if (refTab === 'imageStyle') return null;   // 素材池目前只存文本，配图风格仍走图片上传
-          if (refTab === 'style' && (pptState.styleMode || 'gnfz') === 'gnfz') return null;   // 标准模式：风格上传入口整体关闭
+          if (refTab === 'style' && pptMode === 'gnfz') return null;   // 标准模式：风格上传入口整体关闭
           const wantTags = refTab === 'style' ? ['style'] : ['example', 'content'];
           const pool = poolMaterials.filter((m) => Array.isArray(m.tags) && m.tags.some((t) => wantTags.includes(t)));
           if (!pool.length) {
@@ -2641,7 +2639,7 @@ export default function PptStage({
 
         {/* 编辑中横幅：解读完成后自动装进下方编辑框（老师拍板的正流程——不再复制粘贴）。
             标准版式模式下风格 tab 不展示编辑/上传（入口整体关闭）。 */}
-        {refTab === 'style' && (pptState.styleMode || 'gnfz') === 'gnfz' ? null : editingRef ? (
+        {refTab === 'style' && pptMode === 'gnfz' ? null : editingRef ? (
           <div style={{
             margin: '0 0 8px', padding: '8px 12px', borderRadius: 6, fontSize: 12.5,
             background: '#FEF3C7', border: '1px solid #F59E0B', color: '#92400E', fontWeight: 600,
@@ -2653,7 +2651,7 @@ export default function PptStage({
 
         {/* 上传区：图片 tab 走图片上传；编辑中时所有 tab 都显示编辑框；
             标准版式模式下风格 tab 关闭上传 */}
-        {refTab === 'style' && (pptState.styleMode || 'gnfz') === 'gnfz' ? null : refTab === 'imageStyle' && !editingRef ? (
+        {refTab === 'style' && pptMode === 'gnfz' ? null : refTab === 'imageStyle' && !editingRef ? (
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <label className="v2-btn v2-btn-secondary" style={{ cursor: 'pointer' }}>
               🖼 上传参考图（.png/.jpg/.webp）
@@ -2689,9 +2687,10 @@ export default function PptStage({
             {!editingRef ? (
               <label className="v2-btn v2-btn-secondary" style={{ alignSelf: 'flex-start', cursor: 'pointer' }}>
                 📎 上传文件
-                <input type="file" accept=".docx,.pptx,.txt,.md,.csv,.json" style={{ display: 'none' }} onChange={(e) => onUploadRef(e, currentPurpose)} />
+                <input type="file" accept=".docx,.pptx,.pdf,.txt,.md,.csv,.json" data-testid="ppt-ref-file-input" style={{ display: 'none' }} onChange={(e) => onUploadRef(e, currentPurpose)} />
               </label>
             ) : null}
+            {!editingRef && pptState._refUploading ? <span data-testid="ppt-ref-uploading" style={{ fontSize: 12, color: '#B45309', alignSelf: 'center' }}>⏳ {pptState._refUploading}</span> : null}
           </div>
         )}
 

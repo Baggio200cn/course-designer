@@ -1,6 +1,6 @@
 /**
  * vite.config.web.cjs — 驭课 Web 版前端构建（Phase-11 W0，2026-08-23）
- *   与桌面版同一份 React 源码；区别只有两点：
+ *   与原桌面版同一份 React 源码；区别只有两点（2026-09-29 桌面版删除后，本文件是唯一的前端构建配置）：
  *   ① base=/yuke/（挂在 Caddy 子路径下）② index.html 前置注入 /yuke/api-bridge.js（在浏览器里定义 window.electronAPI）
  *   用法：npx vite build --config vite.config.web.cjs   → dist/web/
  */

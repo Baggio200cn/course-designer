@@ -85,9 +85,11 @@ fi
 #       源多了 H4 迁 legacy 检查、装的多了 DECISIONS 白名单，谁都不是超集。2026-09-04 在此合并。
 #   2026-09-04 F99：从「只查根目录 .md」升级为「根目录允许清单」——一个 1.6MB 截图曾直接混进
 #     提交，旧检查只匹配 \.md$ 放行了。现在根目录任何非清单文件（含二进制）一律阻断。
-#     清单 = 4 个入口 md + 构建/依赖必需 + run-latest.ps1（老师桌面快捷方式指向，Baggio 拍板留根）+ 常见点文件。
+#     清单 = 4 个入口 md + 构建/依赖必需 + 常见点文件。
+#   2026-09-29 桌面版删除第 1 批（老师拍板）：run-latest.ps1（桌面启动器）与 vite.config.cjs（桌面渲染构建）已删，
+#     移出清单——根目录再出现它们即阻断（F99③ 改为防回归断言）。
 #     改钩子只改本源文件，然后 node scripts/install-git-hooks.js；禁止直接改 .git/hooks/。
-ROOT_ALLOW='^(CLAUDE|CONTEXT|README|LICENSE|CHANGELOG|DECISIONS)\.md$|^package(-lock)?\.json$|^vite\.config(\.web)?\.cjs$|^run-latest\.ps1$|^\.(gitignore|gitattributes|npmrc|editorconfig|nvmrc|prettierrc.*|eslintrc.*)$'
+ROOT_ALLOW='^(CLAUDE|CONTEXT|README|LICENSE|CHANGELOG|DECISIONS)\.md$|^package(-lock)?\.json$|^vite\.config\.web\.cjs$|^\.(gitignore|gitattributes|npmrc|editorconfig|nvmrc|prettierrc.*|eslintrc.*)$'
 ROOT_NEW=$(echo "$STAGED" | grep -E '^[^/]+$' | grep -vE "$ROOT_ALLOW" || true)
 if [ -n "$ROOT_NEW" ]; then
   err "文件归属违反：根目录只允许入口/构建必需文件，以下不在清单："

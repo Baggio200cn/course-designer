@@ -310,3 +310,35 @@ CREATE TABLE IF NOT EXISTS admin_audit (
   at     timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS admin_audit_at ON admin_audit (at DESC);
+
+-- 2026-09-29 课程会话重构 B1（一门课 = 一个托管会话，方案 .claude/candidates/2026-09-29-课程会话重构方案.md §2.1）
+--   会话不拥有产物：产物仍在 artifacts；这里只记"这门课走到哪一步、在等谁"。状态机见 src/main/v2/course-flow-machine.js，
+--   读写只经 src/main/jobs/flow-store.js（乐观锁 rev；每次写 rev+1）。JSON 账本 / 桌面版没有这张表 → 通道回 NO_SERVER_FLOW。
+--   全部 IF NOT EXISTS：已上线库启动时 ensureSchema 自动补表 / 补列 / 补索引，不动存量数据。
+CREATE TABLE IF NOT EXISTS course_flows (
+  id               bigserial   PRIMARY KEY,
+  tenant           text        NOT NULL,
+  notebook_id      bigint      NOT NULL,
+  status           text        NOT NULL,   -- intake|blueprint_pending|sample_running|sample_review|batch_running|acceptance|done|paused|failed|abandoned
+  activity         jsonb,                  -- null = 等老师；{kind:'blueprint_gen'|'blueprint_revise'|'sample'|'batch'|'rework', stage?, jobId, since}
+  required_action  jsonb,                  -- {kind:'intake_missing'|'submit_intake'|'confirm_blueprint'|'review_sample'|'accept'|'segment_failed'|…, items:[…]}
+  sample_lesson    int,
+  plan             jsonb,
+  norm_pack        jsonb,
+  cursor           jsonb,
+  segments         jsonb,
+  sample_snapshot  jsonb,
+  outcome          jsonb,
+  rework_counts    jsonb,
+  resume_to        text,
+  rev              int         NOT NULL DEFAULT 0,
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  updated_at       timestamptz NOT NULL DEFAULT now(),
+  finished_at      timestamptz
+);
+-- 一课一个在跑会话（done / abandoned 之外同课只能有一行）
+CREATE UNIQUE INDEX IF NOT EXISTS course_flows_live ON course_flows (tenant, notebook_id) WHERE status NOT IN ('done', 'abandoned');
+CREATE INDEX IF NOT EXISTS course_flows_tenant_nb ON course_flows (tenant, notebook_id, id);
+-- 运行事件按会话串起来（会话级事件 run_id = 0；段内事件 run_id = 段单号）
+ALTER TABLE run_events ADD COLUMN IF NOT EXISTS flow_id bigint;
+CREATE INDEX IF NOT EXISTS run_events_flow ON run_events (flow_id, seq);

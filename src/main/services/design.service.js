@@ -27,9 +27,20 @@ function loadPrompt(name) {
   return fs.readFileSync(path.join(PROMPT_DIR, `${name}.md`), 'utf8').trim();
 }
 
-// ── JSON 解析（同 schedule.service 模式） ──────────────────────────────────────
+// ── JSON 解析 ────────────────────────────────────────────────────────────────
+// 2026-09-30 FDE 第 2 节设计「JSON 解析失败：Expected ',' or '}' after property value」根因（真 API 复现 3/6，
+//   原文冻结于 scripts/e2e/fixtures/design-reply-fde-l2.json）：**字符串内未转义的 ASCII 双引号**——
+//   素材里满是代码与英文引文，模型写出 `出现"看起来会了实际没做"的`、`grep -c "order_items"`；finish_reason=stop，
+//   tokensOut≈3500/12000，不是截断，也不是尾逗号。修法（设计 prompt 一字不动——广纺织回归红线）：
+//     ① 先走原解析（逐字保留）：原来能解的回复，结果与改动前完全相同；
+//     ② 失败才走 l3-judge.parseJudgeJson（唯一宽容解析：围栏 / 括号配平 / 尾逗号）+ repairQuotes（字符串内未转义引号 / 裸换行）；
+//     ③ finish_reason=length 一律判"被截断"作废（不拿半截设计落库）；
+//     ④ 解析失败只重试生成一次（同一请求），两次都失败才报错，错误带原因 + 回复尾巴（≤230 字）。AI 调用异常不重试（行为未变）。
+const { parseJudgeJson } = require('./l3-judge.service');
+const DESIGN_MAX_ATTEMPTS = 2;   // 首次 + 解析失败重试 1 次
 
-function parseDesignJson(rawText) {
+/** 改动前的解析，逐字保留（合法回复走这里，产物与改动前逐字相同） */
+function parseDesignJsonStrict(rawText) {
   if (!rawText) throw new Error('AI 返回内容为空');
   const trimmed = String(rawText).trim();
   const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
@@ -44,6 +55,59 @@ function parseDesignJson(rawText) {
   } catch (e) {
     throw new Error(`JSON 解析失败：${e.message}`);
   }
+}
+
+/**
+ * 解析一次设计回复。meta = 客户端 lastMeta（可缺；contentChars 与回复长度对不上视为别次调用的旧值，不用）。
+ * 失败抛错，message 即原因。
+ */
+function parseDesignJson(rawText, meta = null) {
+  const raw = String(rawText || '');
+  const m = (meta && typeof meta === 'object' && (meta.contentChars === undefined || meta.contentChars === raw.length)) ? meta : null;
+  if (m && m.finishReason === 'length') {
+    throw new Error(`被截断（finish_reason=length，tokensOut=${m.tokensOut}/${m.maxTokens}）`);
+  }
+  if (!raw.trim()) throw new Error('AI 返回内容为空');
+  let strictErr;
+  try { return parseDesignJsonStrict(raw); } catch (e) { strictErr = e; }
+  let obj;
+  try { obj = parseJudgeJson(raw, { repairQuotes: true }); } catch (_) { throw strictErr; }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('顶层不是 JSON 对象');
+  return obj;
+}
+
+/** 回复尾巴（压空白），写进错误信息 */
+function replyTail(text, n) {
+  const t = String(text || '').replace(/\s+/g, ' ').trim();
+  return t.length <= n ? t : t.slice(-n);
+}
+
+/**
+ * 调 AI 生成设计 JSON：解析失败只重试一次（同一请求）。AI 调用异常直接抛（调用方包成「AI 调用失败」，不重试）。
+ * @returns {{ ok: true, parsed, raw, attempts, parseFailures } | { ok: false, error, raw, attempts, parseFailures }}
+ */
+async function chatDesignJson(aiClient, request) {
+  const parseFailures = [];
+  let lastRaw = '';
+  for (let attempt = 1; attempt <= DESIGN_MAX_ATTEMPTS; attempt++) {
+    const raw = await aiClient.chatJson(request);
+    lastRaw = String(raw || '');
+    const meta = aiClient.lastMeta && typeof aiClient.lastMeta === 'object' ? { ...aiClient.lastMeta } : null;
+    try {
+      return { ok: true, parsed: parseDesignJson(raw, meta), raw, attempts: attempt, parseFailures };
+    } catch (e) {
+      const reason = String(e && e.message || e).slice(0, 120);
+      parseFailures.push({
+        attempt, reason, chars: lastRaw.length,
+        finishReason: meta ? meta.finishReason : null, tokensOut: meta ? meta.tokensOut : null, maxTokens: meta ? meta.maxTokens : request.maxTokens,
+        head: lastRaw.slice(0, 200), tail: lastRaw.slice(-200),
+      });
+      console.warn(`[design.service] 设计回复解析失败（第 ${attempt}/${DESIGN_MAX_ATTEMPTS} 次）：${reason}；回复 ${lastRaw.length} 字，尾「${replyTail(lastRaw, 80)}」`);
+    }
+  }
+  const last = parseFailures[parseFailures.length - 1] || {};
+  const error = `JSON 解析失败：教学设计回复共 ${parseFailures.length} 次均无法解析（末次：${last.reason || '未知'}；回复尾「${replyTail(last.tail, 60)}」）`.slice(0, 230);
+  return { ok: false, error, raw: lastRaw.slice(0, 500), attempts: parseFailures.length, parseFailures };
 }
 
 // ── 数据规整 + 兜底 ─────────────────────────────────────────────────────────
@@ -367,6 +431,7 @@ function resolveCourseContext({ notebook = null, courseContext = {} } = {}) {
       'minutesPerHour', 'totalHours', 'hoursPerSession',
       'school', 'teacher', 'semester', 'className', 'textbook',
       'industryScenarios', 'jobTargets', 'learnerProfile', 'softwareTools',
+      'normPack',   // C2（2026-09-30）：课程规范包快照（老师显式选包才有）→ 五段 / 自拟环节判定可达
     ];
     FIELDS.forEach((k) => {
       if (merged[k] === undefined || merged[k] === null || merged[k] === '') {
@@ -401,7 +466,7 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
   }
 
   // 2026-09-28：五段法仅限广纺织（school / 课程名 / course-profile 判定，见 shared/teaching-mode）
-  const fivePhase = isFivePhaseCourse({ school: courseContext.school, courseName, domain: courseContext.domain });
+  const fivePhase = isFivePhaseCourse({ school: courseContext.school, courseName, domain: courseContext.domain, normPack: courseContext.normPack });
   // 五段课程沿用 design.md（逐字不变）；其它课程用 design-flexible.md（环节自拟，无五段模板）
   const systemPrompt = loadPrompt(fivePhase ? 'design' : 'design-flexible');
   // T8 修复（2026-05-17）：1 学时 = N 分钟由老师按学校标准配置，无兜底（H14 反模板化）
@@ -582,9 +647,10 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
     '只返回 JSON 对象，以 { 开头，以 } 结尾。不需要 lessonMeta 字段（前端会注入）。',
   ].filter(Boolean).join('\n');
 
-  let rawText;
+  // 2026-09-30：解析失败只重试一次（见文件头 chatDesignJson）；请求参数与改动前逐字相同
+  let got;
   try {
-    rawText = await aiClient.chatJson({
+    got = await chatDesignJson(aiClient, {
       systemPrompt,
       userPrompt,
       temperature: 0.2,
@@ -596,13 +662,11 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
   } catch (e) {
     return { success: false, error: `AI 调用失败：${e.message}` };
   }
-
-  let parsed;
-  try {
-    parsed = parseDesignJson(rawText);
-  } catch (e) {
-    return { success: false, error: e.message, raw: String(rawText || '').slice(0, 500) };
+  if (!got.ok) {
+    return { success: false, error: got.error, raw: got.raw, parseAttempts: got.attempts, parseFailures: got.parseFailures };
   }
+  const rawText = got.raw;
+  const parsed = got.parsed;
 
   const design = normalizeDesign(parsed, {
     textbook: courseContext.textbook,
@@ -614,7 +678,7 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
   });
 
   // v4.3.3 Codex Round 10 P1.2：data.product 是新主路径 · design 保留作 legacy alias
-  return { success: true, data: { product: design, design, raw: rawText } };
+  return { success: true, data: { product: design, design, raw: rawText, parseAttempts: got.attempts, parseFailures: got.parseFailures } };
 }
 
 // ── 导入已有教学设计：忠实结构化（不是生成）────────────────────────────────
@@ -636,7 +700,7 @@ async function structureFromText({ aiClient, courseName, rawText, lessonMeta = {
 
   courseContext = resolveCourseContext({ notebook, courseContext });
   // 2026-09-28：导入同样按课程分流——广纺织对齐 5 段（原行为），其它课程忠实保留原文环节
-  const fivePhase = isFivePhaseCourse({ school: courseContext.school, courseName, domain: courseContext.domain });
+  const fivePhase = isFivePhaseCourse({ school: courseContext.school, courseName, domain: courseContext.domain, normPack: courseContext.normPack });
   const systemPrompt = loadPrompt(fivePhase ? 'design-import' : 'design-import-flexible');
   const userPrompt = [
     `## 课程名称\n${courseName}`,
@@ -646,18 +710,18 @@ async function structureFromText({ aiClient, courseName, rawText, lessonMeta = {
     text.slice(0, 12000),
   ].filter(Boolean).join('\n');
 
-  let raw;
+  // 2026-09-30：与生成同口径——解析失败只重试一次、截断作废、宽容解析（请求参数逐字不变）
+  let got;
   try {
-    raw = await aiClient.chatJson({ systemPrompt, userPrompt, temperature: 0.1, maxTokens: 6000 });
+    got = await chatDesignJson(aiClient, { systemPrompt, userPrompt, temperature: 0.1, maxTokens: 6000 });
   } catch (e) {
     return { success: false, error: `AI 调用失败：${e.message}` };
   }
-  let parsed;
-  try {
-    parsed = parseDesignJson(raw);
-  } catch (e) {
-    return { success: false, error: e.message, raw: String(raw || '').slice(0, 500) };
+  if (!got.ok) {
+    return { success: false, error: got.error, raw: got.raw, parseAttempts: got.attempts, parseFailures: got.parseFailures };
   }
+  const raw = got.raw;
+  const parsed = got.parsed;
 
   // 合并 lessonMeta：老师表单显式填的优先，其余用 AI 从原文提取的（忠实）
   const aiMeta = parsed.lessonMeta || {};
@@ -683,7 +747,7 @@ async function structureFromText({ aiClient, courseName, rawText, lessonMeta = {
 
   return {
     success: true,
-    data: { product: design, design, raw, importedFromText: true, missingFields: missing },
+    data: { product: design, design, raw, importedFromText: true, missingFields: missing, parseAttempts: got.attempts, parseFailures: got.parseFailures },
   };
 }
 
@@ -844,5 +908,6 @@ module.exports = {
   validateLessonHours,    // Phase-9.5：供前端/handler 学时校验复用
   normalizeLessonMeta,
   resolveCourseContext,   // v4.3.3 Codex Round 10 P1.1：供其他 service / handler 复用
-  _internal: { parseDesignJson, normalizeDesign, loadPrompt },
+  DESIGN_MAX_ATTEMPTS,
+  _internal: { parseDesignJson, parseDesignJsonStrict, chatDesignJson, normalizeDesign, loadPrompt },
 };

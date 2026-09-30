@@ -6,7 +6,7 @@
 
 ## 触发时机
 
-App 启动时（`src/main/index.js` `app.whenReady()`）自动扫描本目录所有 `.js`，按文件名字母序执行。
+服务启动时（`src/server/boot.js` 加载 `src/main/index.js`，在 `db = new DatabaseManager()` 之后同步调 `runMigrations`；API 与 Worker 两个进程都会跑）自动扫描本目录所有 `.js`，按文件名字母序执行。Postgres 账本（db-pg）下 runner 判为非 JSON 后端直接跳过。
 
 ## 规则
 

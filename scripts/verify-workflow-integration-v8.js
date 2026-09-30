@@ -482,7 +482,7 @@ await test('package.json 含 verify:release（gate + build 串联）', () => {
   const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'package.json'), 'utf8'));
   const cmd = pkg.scripts && pkg.scripts['verify:release'];
   assert(cmd, 'package.json 缺 verify:release');
-  // 必须串联 contracts + integration + build (vite + electron-builder)
+  // 必须串联 contracts + integration + build（2026-09-29 桌面版删除后 build = vite build --config vite.config.web.cjs，不再有 electron-builder）
   assert(cmd.includes('verify-contracts-v8'), 'verify:release 缺 verify-contracts-v8');
   assert(cmd.includes('verify-workflow-integration-v8'), 'verify:release 缺 verify-workflow-integration-v8');
   assert(cmd.includes('vite build') || cmd.includes('electron-builder'),
@@ -3141,19 +3141,18 @@ await test('源 · 确认进度表后自动进入教学设计（且不能走 sel
     "不能用 selectStage：它的 unlockedStages 来自旧渲染闭包，刚解锁的 design 会被自己挡回来");
 });
 
-await test('源 · userData 必须显式钉定（否则开发版/安装版读两个数据库）', () => {
+// 2026-09-30 桌面版删除第 2 批改写（原断言「index.js 显式 setPath('userData')」只对 Electron 桌面版有意义）：
+//   Web 版每个租户一份 userData，唯一来源 = electron-shim 的 app.getPath → ctx.pathsForCurrent()。
+//   index.js 若再写 setPath('userData') 会在 shim 里静默成空操作，看起来"钉定了"实际没有——所以反过来断言它不存在。
+await test('源 · userData 唯一来源 = shim 按租户给路径（index.js 不再自己钉 userData）', () => {
   const idx = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'index.js'), 'utf8');
-  assert(/app\.setPath\('userData'/.test(idx),
-    'userData 没钉定 —— 开发版会落到 %APPDATA%\\Electron，与安装版数据互不可见');
-  // 只看真正会执行的代码行——注释里也写着 getPath('userData')，不能算数
   const codeOnly = idx.split(String.fromCharCode(10))
     .map((l) => (/^\s*(\/\/|\*|\/\*)/.test(l) ? '' : l))
     .join(String.fromCharCode(10));
-  const setPathAt = codeOnly.indexOf("app.setPath('userData'");
-  const firstGet = codeOnly.indexOf("getPath('userData')");
-  assert(setPathAt > 0, 'setPath 不在可执行代码里');
-  assert(firstGet < 0 || firstGet > setPathAt,
-    'setPath 必须在任何 getPath(userData) 之前调用，否则 Electron 已把路径定死、改不动了');
+  assert(!/app\.setPath\(\s*'userData'/.test(codeOnly), 'index.js 又在钉 userData——Web 版 shim 里 setPath 是空操作，会让人误以为路径已固定');
+  const shimSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'server', 'electron-shim.js'), 'utf8');
+  assert(/const p = ctx\.pathsForCurrent\(\);\s*if \(name === 'userData'\) return p\.userData;/.test(shimSrc),
+    'electron-shim 的 app.getPath(userData) 不再按当前租户（ctx.pathsForCurrent）返回——多租户账本会串');
 });
 
 // ── 【db 方法必须真实存在】静默兜底会把 bug 变成"永远返回空"（2026-08-06 老师实测）──

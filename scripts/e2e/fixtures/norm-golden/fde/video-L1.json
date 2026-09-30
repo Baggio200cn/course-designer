@@ -1,0 +1,205 @@
+{
+ "calls": [
+  {
+   "sha256": "014d0a1291dcf4c7066aaa7127d3979ae9de76b2c7796400c85bbc936738e6c2",
+   "endpoint": "/api/v3/chat/completions",
+   "model": "ep-golden-text",
+   "temperature": 0.4,
+   "max_tokens": 6000,
+   "response_format": null,
+   "reasoning_effort": null,
+   "extraKeys": [],
+   "systemSha": "e5b095a35bcf5ba0fe3a71723aac81d1e4e96f2fb5023f0cae0d3ddb0ab10604",
+   "userSha": "af73ddeba8abfd7662739a614f476daf3749b4b60374096710eca292cd1ee17c"
+  }
+ ],
+ "result": {
+  "generate": {
+   "data": {
+    "microVideo": {
+     "_stats": {
+      "declaredDuration": 75,
+      "durationInRange": false,
+      "promptCount": 5,
+      "shotCount": 5,
+      "shotPromptMatch": true,
+      "shotsOver15": 0,
+      "totalDurationFromShots": 75
+     },
+     "courseTitle": "中国移动 AI 研究室 FDE 培训课",
+     "duration": 75,
+     "durationSec": 75,
+     "editingGuide": {
+      "music": {
+       "type": "轻快",
+       "volume": "人声前置"
+      },
+      "platforms": [
+       "学习通"
+      ],
+      "rhythm": "开头快 → 中间稳 → 结尾收",
+      "subtitles": {
+       "keyPoints": "关键名词强调",
+       "style": "白底黑字方块字幕，置于画面下 1/4"
+      },
+      "transitions": [
+       "横向滑动",
+       "渐隐切换"
+      ]
+     },
+     "jimengPrompts": [
+      {
+       "aspectRatio": "9:16",
+       "duration": 15,
+       "negativePrompt": "文字",
+       "prompt": "实训室里教师手持样品向镜头讲解，柔和侧光，中景缓慢推近，写实教学风格，镜头1",
+       "shotNumber": 1,
+       "style": "写实教学风"
+      },
+      {
+       "aspectRatio": "9:16",
+       "duration": 15,
+       "negativePrompt": "文字",
+       "prompt": "实训室里教师手持样品向镜头讲解，柔和侧光，中景缓慢推近，写实教学风格，镜头2",
+       "shotNumber": 2,
+       "style": "写实教学风"
+      },
+      {
+       "aspectRatio": "9:16",
+       "duration": 15,
+       "negativePrompt": "文字",
+       "prompt": "实训室里教师手持样品向镜头讲解，柔和侧光，中景缓慢推近，写实教学风格，镜头3",
+       "shotNumber": 3,
+       "style": "写实教学风"
+      },
+      {
+       "aspectRatio": "9:16",
+       "duration": 15,
+       "negativePrompt": "文字",
+       "prompt": "实训室里教师手持样品向镜头讲解，柔和侧光，中景缓慢推近，写实教学风格，镜头4",
+       "shotNumber": 4,
+       "style": "写实教学风"
+      },
+      {
+       "aspectRatio": "9:16",
+       "duration": 15,
+       "negativePrompt": "文字",
+       "prompt": "实训室里教师手持样品向镜头讲解，柔和侧光，中景缓慢推近，写实教学风格，镜头5",
+       "shotNumber": 5,
+       "style": "写实教学风"
+      }
+     ],
+     "narrationScript": {
+      "body": [
+       {
+        "duration": 18,
+        "narration": "第1个知识点：用一个真实案例说明它为什么重要，以及课堂上我们会怎么练。",
+        "section": "知识点1"
+       },
+       {
+        "duration": 18,
+        "narration": "第2个知识点：用一个真实案例说明它为什么重要，以及课堂上我们会怎么练。",
+        "section": "知识点2"
+       },
+       {
+        "duration": 18,
+        "narration": "第3个知识点：用一个真实案例说明它为什么重要，以及课堂上我们会怎么练。",
+        "section": "知识点3"
+       }
+      ],
+      "intro": {
+       "duration": 12,
+       "text": "你有没有想过，一件好作品是怎么被看见的？",
+       "tone": "提问式"
+      },
+      "outro": {
+       "callToAction": "打开任务单",
+       "duration": 9,
+       "text": "带着这个问题，我们正式开始今天的课。"
+      }
+     },
+     "platformAdvice": {
+      "mixNote": "",
+      "reason": "本节以情境画面为主",
+      "target": "jimeng"
+     },
+     "shootingGuide": {
+      "equipmentRecommendation": [
+       "手机",
+       "补光灯"
+      ],
+      "lightingTips": "侧光为主",
+      "location": "实训室",
+      "presenterTips": "眼神看镜头",
+      "soundTips": "领夹麦"
+     },
+     "storyboard": [
+      {
+       "cameraAngle": "中景",
+       "duration": 15,
+       "lighting": "柔光",
+       "linkedNarration": "片段1",
+       "props": [
+        "样品"
+       ],
+       "shotNumber": 1,
+       "type": "intro",
+       "visualDescription": "镜头1：教师在实训室展示样品"
+      },
+      {
+       "cameraAngle": "中景",
+       "duration": 15,
+       "lighting": "柔光",
+       "linkedNarration": "片段2",
+       "props": [
+        "样品"
+       ],
+       "shotNumber": 2,
+       "type": "content",
+       "visualDescription": "镜头2：教师在实训室展示样品"
+      },
+      {
+       "cameraAngle": "中景",
+       "duration": 15,
+       "lighting": "柔光",
+       "linkedNarration": "片段3",
+       "props": [
+        "样品"
+       ],
+       "shotNumber": 3,
+       "type": "content",
+       "visualDescription": "镜头3：教师在实训室展示样品"
+      },
+      {
+       "cameraAngle": "中景",
+       "duration": 15,
+       "lighting": "柔光",
+       "linkedNarration": "片段4",
+       "props": [
+        "样品"
+       ],
+       "shotNumber": 4,
+       "type": "content",
+       "visualDescription": "镜头4：教师在实训室展示样品"
+      },
+      {
+       "cameraAngle": "中景",
+       "duration": 15,
+       "lighting": "柔光",
+       "linkedNarration": "片段5",
+       "props": [
+        "样品"
+       ],
+       "shotNumber": 5,
+       "type": "content",
+       "visualDescription": "镜头5：教师在实训室展示样品"
+      }
+     ],
+     "targetAudience": "中职学生",
+     "videoTopic": "本节微课速览"
+    }
+   },
+   "success": true
+  }
+ }
+}

@@ -1,0 +1,280 @@
+{
+ "calls": [
+  {
+   "sha256": "b22726db707cf057ce4d02f54481058636269a041dd9db8b6b8be14905a24c7f",
+   "endpoint": "/api/v3/chat/completions",
+   "model": "ep-golden-text",
+   "temperature": 0.2,
+   "max_tokens": 6000,
+   "response_format": null,
+   "reasoning_effort": null,
+   "extraKeys": [],
+   "systemSha": "0e7b37a9848e4351c30d96bf1bbb77f81c2bd724a6ec3533efcef04b5eef417f",
+   "userSha": "9d0bf6d2f7c3aa46eb8c0c9bdf557f521bda5b7a365556bbdada6a7b41538a69"
+  }
+ ],
+ "result": {
+  "artifact": {
+   "_fabricationAudit": {
+    "checkedFields": [
+     "courseName",
+     "teacher",
+     "school",
+     "department",
+     "semester",
+     "className",
+     "textbook",
+     "theoryHours",
+     "practiceHours",
+     "examHours"
+    ],
+    "corrections": [
+     {
+      "aiValue": "0",
+      "correctedTo": "4",
+      "field": "practiceHours"
+     },
+     {
+      "aiValue": "4",
+      "correctedTo": "0",
+      "field": "examHours"
+     }
+    ],
+    "count": 2,
+    "status": "corrected"
+   },
+   "_stats": {
+    "actualTotalHours": 4,
+    "chapterUniqueCount": 1,
+    "expectedRowCount": 2,
+    "expectedTotalHours": 4,
+    "hoursPerSession": 2,
+    "rowCountMatch": true,
+    "scheduleRowCount": 2,
+    "totalHoursMatch": true
+   },
+   "additionalNotes": "",
+   "difficulties": [],
+   "evaluation": {
+    "approach": "",
+    "components": [
+     "考勤",
+     "作业",
+     "课堂表现"
+    ],
+    "weights": {}
+   },
+   "experimentTopics": [],
+   "header": {
+    "className": "金样班",
+    "courseName": "中国移动 AI 研究室 FDE 培训课",
+    "department": "",
+    "examHours": 0,
+    "hoursPerSession": 2,
+    "minutesPerHour": 60,
+    "practiceHours": 4,
+    "school": "中国移动人工智能研究室",
+    "semester": "",
+    "teacher": "金样老师",
+    "textbook": "",
+    "theoryHours": 0,
+    "totalHours": 4
+   },
+   "keyPoints": [],
+   "methods": [
+    "讲授法"
+   ],
+   "objective": "",
+   "schedule": [
+    {
+     "_methodReasoning": "",
+     "chapter": "一",
+     "chapterDisplay": "一",
+     "chapterSub": "",
+     "chapterTitle": "",
+     "content": "需求澄清与方案设计",
+     "homework": 1,
+     "hours": 2,
+     "method": "讲授+实操",
+     "methodAlternatives": [],
+     "session": 1,
+     "week": 1
+    },
+    {
+     "_methodReasoning": "",
+     "chapter": "一",
+     "chapterDisplay": "一",
+     "chapterSub": "",
+     "chapterTitle": "",
+     "content": "部署托管智能体",
+     "homework": 1,
+     "hours": 2,
+     "method": "讲授+实操",
+     "methodAlternatives": [],
+     "session": 2,
+     "week": 2
+    }
+   ]
+  },
+  "confirm": {
+   "data": {
+    "confirmed": true,
+    "unlockedStages": [
+     "material",
+     "schedule",
+     "design"
+    ],
+    "workflowState": {
+     "currentArtifactRefs": {},
+     "currentStage": "design",
+     "unlockedStages": [
+      "material",
+      "schedule",
+      "design"
+     ]
+    }
+   },
+   "success": true
+  },
+  "generate": {
+   "data": {
+    "anchorBlocking": false,
+    "anchorCheck": {
+     "aiDrafted": [],
+     "checked": true,
+     "sourceHasChapterTitles": false,
+     "total": 0,
+     "unverified": []
+    },
+    "anchorRepairable": false,
+    "contentCheck": {
+     "aiDrafted": [
+      {
+       "content": "需求澄清与方案设计",
+       "session": 1
+      },
+      {
+       "content": "部署托管智能体",
+       "session": 2
+      }
+     ],
+     "checked": true,
+     "rewritten": [],
+     "sourceHasLessonTitles": false,
+     "total": 2
+    },
+    "headerWarnings": [],
+    "materialTableApplied": {
+     "fields": {},
+     "matched": 0,
+     "missingSessions": [],
+     "used": false
+    },
+    "noMaterials": false,
+    "schedule": {
+     "_fabricationAudit": {
+      "checkedFields": [
+       "courseName",
+       "teacher",
+       "school",
+       "department",
+       "semester",
+       "className",
+       "textbook",
+       "theoryHours",
+       "practiceHours",
+       "examHours"
+      ],
+      "corrections": [
+       {
+        "aiValue": "0",
+        "correctedTo": "4",
+        "field": "practiceHours"
+       },
+       {
+        "aiValue": "4",
+        "correctedTo": "0",
+        "field": "examHours"
+       }
+      ],
+      "count": 2,
+      "status": "corrected"
+     },
+     "_stats": {
+      "actualTotalHours": 4,
+      "chapterUniqueCount": 1,
+      "expectedRowCount": 2,
+      "expectedTotalHours": 4,
+      "hoursPerSession": 2,
+      "rowCountMatch": true,
+      "scheduleRowCount": 2,
+      "totalHoursMatch": true
+     },
+     "additionalNotes": "",
+     "difficulties": [],
+     "evaluation": {
+      "approach": "",
+      "components": [
+       "考勤",
+       "作业",
+       "课堂表现"
+      ],
+      "weights": {}
+     },
+     "experimentTopics": [],
+     "header": {
+      "className": "金样班",
+      "courseName": "中国移动 AI 研究室 FDE 培训课",
+      "department": "",
+      "examHours": 0,
+      "hoursPerSession": 2,
+      "minutesPerHour": 60,
+      "practiceHours": 4,
+      "school": "中国移动人工智能研究室",
+      "semester": "",
+      "teacher": "金样老师",
+      "textbook": "",
+      "theoryHours": 0,
+      "totalHours": 4
+     },
+     "keyPoints": [],
+     "methods": [
+      "讲授法"
+     ],
+     "objective": "",
+     "schedule": [
+      {
+       "_methodReasoning": "",
+       "chapter": "一",
+       "chapterDisplay": "一",
+       "chapterSub": "",
+       "chapterTitle": "",
+       "content": "需求澄清与方案设计",
+       "homework": 1,
+       "hours": 2,
+       "method": "讲授+实操",
+       "methodAlternatives": [],
+       "session": 1,
+       "week": 1
+      },
+      {
+       "_methodReasoning": "",
+       "chapter": "一",
+       "chapterDisplay": "一",
+       "chapterSub": "",
+       "chapterTitle": "",
+       "content": "部署托管智能体",
+       "homework": 1,
+       "hours": 2,
+       "method": "讲授+实操",
+       "methodAlternatives": [],
+       "session": 2,
+       "week": 2
+      }
+     ]
+    }
+   },
+   "success": true
+  }
+ }
+}

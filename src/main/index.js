@@ -1,16 +1,11 @@
-﻿const { app, BrowserWindow, Menu, ipcMain, dialog, shell, protocol, net } = require('electron');
-
-// v4.5.1 白屏防御（2026-07-14）：禁用 GPU 硬件合成。
-//   根因：窗口最大化时渲染进程崩溃 → Chromium 着色器/GPU 缓存被写坏 →
-//         之后每次启动 DOM 排版正常但合成器不上色，永久白屏，老师无自助恢复途径。
-//   职校常见老旧 Intel 核显 + 老驱动最易命中。本工具是文本/文档类，不吃 GPU 加速，
-//   关掉合成走软件光栅化 → 没有着色器缓存可损坏，代价可忽略。
-//   ⚠️ 必须在 app ready 之前调用，否则无效。禁止挪到 whenReady 里。
-app.disableHardwareAcceleration();
+﻿// 2026-09-30 桌面版删除第 2 批：本文件只由 Web 运行时加载（src/server/boot.js → electron-shim 替身），
+//   只做"建账本 → 迁移 → 服务 → 注册 handler"。桌面启动段（GPU 开关 / 单实例锁 / 菜单 / 协议 / 加载页面）已删，
+//   宿主 API 只剩 shim 真正实现的三样：app.getPath/getVersion、BrowserWindow（分流）、ipcMain。
+//   第 3 批（2026-09-30）：electron 包已卸载，经宿主适配层 host/electron 取（shim.install 注册宿主）。
+const { app, BrowserWindow, ipcMain } = require('./host/electron');
 
 const fs = require('fs');
 const path = require('path');
-const { pathToFileURL } = require('url');
 const DatabaseManager = require('./database/db-simple');
 const { exportNotebookWord, exportDiscussionWord, exportMergedDiscussionWord, exportLectureWord } = require('./export/word');
 const {
@@ -75,38 +70,6 @@ const {
 const { createV2Runtime } = require('./v2/runtime');
 const { attachPptPageImages } = require('./v2/ppt-page-image-resolver');
 
-const DEV_SERVER_URL = process.env.VITE_DEV_SERVER_URL || 'http://localhost:5173';
-protocol.registerSchemesAsPrivileged([
-  {
-    scheme: 'local-img',
-    privileges: {
-      standard: true,
-      secure: true,
-      supportFetchAPI: true,
-      stream: true
-    }
-  }
-]);
-// 2026-05-16 v4.1.4：把旧品牌"广纺织课程助手@liu"统一改成"驭课 Agent"
-app.setName('驭课 Agent');
-// ══════════════════════════════════════════════════════════════════════════
-// 2026-08-06：把 userData 显式钉死，否则开发版和安装版读**两个不同的数据库**。
-//   实测（scripts 里跑 app.getPath('userData')）：
-//     · 打包版  → %APPDATA%\驭课 Agent          （app.getName 已生效）
-//     · 开发版  → %APPDATA%\Electron            （Electron 在启动瞬间就定死了路径，
-//                                                上面那行 setName 来得太晚，改不动）
-//   后果：老师用 run-latest 快捷方式测"最新代码"时，看到的是一个空的平行世界；
-//   我按 %APPDATA%\驭课 Agent 查库诊断，查的又是另一个世界——
-//   本次排障里连续几轮结论失真，根源就在这。
-//   setPath 必须在任何 getPath('userData') 之前调用（此处位于 app ready 之前）。
-try {
-  const _os = require('path');
-  app.setPath('userData', _os.join(app.getPath('appData'), '驭课 Agent'));
-} catch (e) {
-  console.warn('[boot] userData 钉定失败，将使用 Electron 默认路径：' + e.message);
-}
-console.log('[boot] userData =', app.getPath('userData'));
-
 // Detached Windows launches may have broken stdout/stderr pipes.
 if (process.stdout && typeof process.stdout.on === 'function') {
   process.stdout.on('error', () => {});
@@ -134,24 +97,6 @@ const ensureDb = () => {
 };
 const logInfo = () => {};
 const logError = () => {};
-let mainWindow;
-
-// v4.5.1 单实例锁（2026-07-14）：防第二个实例并发写库把好数据盖成空/旧。
-//   根因：db 是单个 JSON 文件，多实例各持内存快照，最后退出者刷盘——空库/旧库实例
-//   退出时会盖掉好数据（本会话曾两次触发，有备份救回）。第二个实例直接退出并聚焦
-//   已开窗口；只有持锁实例才继续初始化（见下方 app.whenReady 守卫）。
-//   ⚠️ 必须在 app ready 之前请求锁；whenReady 的初始化体必须用 gotSingleInstanceLock 守卫。
-const gotSingleInstanceLock = app.requestSingleInstanceLock();
-if (!gotSingleInstanceLock) {
-  app.quit();
-} else {
-  app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
-  });
-}
 
 function inferInfocardStyle(courseName, topic, content) {
   const all = `${courseName} ${topic} ${content}`.toLowerCase();
@@ -586,7 +531,7 @@ function emitBackendEvent(event = {}) {
   //   广播失败绝不影响事件本身（best-effort）。
   // ══════════════════════════════════════════════════════════════════════
   try {
-    const { BrowserWindow } = require('electron');
+    const { BrowserWindow } = require('./host/electron');
     BrowserWindow.getAllWindows().forEach((w) => {
       if (!w.isDestroyed()) {
         w.webContents.send('v2:invalidate', {
@@ -1241,12 +1186,19 @@ async function buildPptStageBundle(notebookId) {
   }
   // 2026-08-08 外部参考持久化回读：单份存于 workflowState（savePptStage 写入），
   //   重启/重载后随 bundle 回到前端——此前参考只活在渲染层内存，重启即清零。
+  // 2026-09-29：默认版式模式按学校判定（shared/teaching-mode 单一判定；广纺织 gnfz，其它学校 reference），
+  //   前端所有 `|| 'gnfz'` 兜底改读这里带回的 styleMode / styleModeDefault。
+  const _tmPpt = require('../shared/teaching-mode');
+  pptData.styleModeDefault = _tmPpt.defaultPptStyleMode(base.notebook || {});
+  pptData.styleMode = pptData.styleModeDefault;
   try {
     const wf = await ensureWorkflowStateForNotebook(notebookId);
     pptData.externalReferences = Array.isArray(wf?.pptExternalReferences) ? wf.pptExternalReferences : [];
     // F61（2026-08-27 老师「其他学校板块为什么反黑回广纺织」）：styleMode 此前不在持久化
     //   白名单——保存/刷新即丢，前端默认值打回 gnfz。与 2026-08-08 参考清零同族事故。
-    pptData.styleMode = (wf?.pptStyleMode === 'reference') ? 'reference' : 'gnfz';
+    // 2026-09-29：老师显式选过优先，否则按判定（存量无 explicit 标记的 'gnfz' 视为默认写入）
+    pptData.styleMode = _tmPpt.resolvePptStyleMode(wf, base.notebook || {});
+    pptData.styleModeExplicit = wf?.pptStyleModeExplicit === true;
     if (wf?.pptImageStylePreset) pptData.imageStylePreset = String(wf.pptImageStylePreset);
   } catch (_) { pptData.externalReferences = []; }
   return {
@@ -1498,175 +1450,99 @@ const normalizeScheduleInput = (schedule) => {
     return { week, topic, hours, methods, assignment };
   });
 };
-function createWindow() {
-  // v4.5.1：隐藏原生英文菜单栏（File/Edit/View/Window/Help）——运营版改用 app 内中文「❓ 帮助」中心。
-  //   仍保留 F12 / Ctrl+Shift+I 开发者工具、Ctrl+R 刷新（供老师自查控制台报错）。
-  Menu.setApplicationMenu(null);
-
-  mainWindow = new BrowserWindow({
-    title: `驭课 Agent v${app.getVersion()}`,   // 版本随 package.json（运营版 UI：开场屏 + 缰绳环 + 帮助中心）
-    width: 1400,
-    height: 900,
-    minWidth: 1200,
-    minHeight: 800,
-    autoHideMenuBar: true,       // 双保险：即便有菜单也默认隐藏
-    icon: path.join(__dirname, '../../resources/icons/icon.png'),
-    webPreferences: {
-      nodeIntegration: false,
-      contextIsolation: true,
-      preload: path.join(__dirname, '../preload/index.js')
-    }
-  });
-  const isDev = !app.isPackaged || process.env.NODE_ENV === 'development';
-  if (isDev) {
-    mainWindow.loadURL(DEV_SERVER_URL).catch(() => {
-      const localRenderer = path.join(__dirname, '../../dist/renderer/index.html');
-      mainWindow.loadFile(localRenderer).catch(() => {});
-    });
-    mainWindow.webContents.openDevTools();
-  } else {
-    mainWindow.loadFile(path.join(__dirname, '../../dist/renderer/index.html'));
-  }
-
-  // v4.5.1：菜单隐藏后，手动补回开发者工具 / 刷新快捷键（老师自查控制台报错用）。
-  mainWindow.webContents.on('before-input-event', (event, input) => {
-    if (input.type !== 'keyDown') return;
-    const key = (input.key || '').toLowerCase();
-    if (key === 'f12' || (input.control && input.shift && key === 'i')) {
-      mainWindow.webContents.toggleDevTools();
-      event.preventDefault();
-    } else if (input.control && key === 'r') {
-      mainWindow.webContents.reload();
-      event.preventDefault();
-    }
-  });
-
-  mainWindow.on('closed', () => {
-    mainWindow = null;
+// ─── 广播窗口（2026-09-30 桌面版删除第 2 批，老师拍板④）────────────────────────
+// Web 版没有真窗口。这里只建一个"隐藏广播窗口"：electron-shim 按 webPreferences.preload 分流，
+//   带 preload → FakeBrowserWindow（进 getAllWindows 广播名单，webContents.send = 当前租户 SSE）。
+//   emitBackendEvent 的 v2:invalidate 就是靠它推到浏览器——删掉它，推送会静默消失
+//   （门禁：verify-web-server「确认产物 → 浏览器收到 v2:invalidate」真实 SSE 断言）。
+//   不加载任何页面、无菜单无图标；title 保留（verify-doc-consistency 断言版本唯一来源 app.getVersion()）。
+function createBroadcastWindow() {
+  return new BrowserWindow({
+    title: `驭课 Agent v${app.getVersion()}`,
+    show: false,
+    webPreferences: { preload: path.join(__dirname, '../preload/index.js') }
   });
 }
-// v4.5.1：只有持单实例锁的实例才初始化（建窗 / 建 db / 跑迁移）——
-//   没抢到锁的第二个实例上面已 app.quit()，绝不能再跑 db 初始化，否则就是要防的并发写库。
-if (gotSingleInstanceLock) app.whenReady().then(() => {
-  // v4.3.3 Codex Round 10 P0 修复（2026-05-19）：
-  //   migration 必须在 db 实例化之后跑（原先这里 db 是 undefined → 全部跳过）
-  //   实际执行点已挪到 db = new DatabaseManager() 之后（见下文 line ~1384）
-  protocol.handle('local-img', async (request) => {
-    try {
-      const urlObj = new URL(String(request.url || ''));
-      let rawPath = '';
 
-      if (/^[A-Za-z]$/.test(urlObj.hostname || '')) {
-        // Format: local-img://c/Users/...  ->  C:/Users/...
-        rawPath = `${urlObj.hostname.toUpperCase()}:${decodeURIComponent(urlObj.pathname || '')}`;
-      } else {
-        rawPath = decodeURIComponent(
-          String(request.url || '').replace(/^local-img:\/\/\/?/i, '')
-        );
-      }
+// ─── 共用初始化（API 进程与 Worker 进程都经 src/server/boot.js 加载本文件）──────
+// 原 whenReady 外壳已拆（shim 的 whenReady 本就立即 resolve）：加载即同步初始化，
+//   初始化抛错直接冒到 boot 的 require → 进程拒绝启动，而不是变成一个 Promise rejection。
+//   顺序（verify-boot-hardening 守）：db → 迁移 → 服务 / v2Runtime → 广播窗口 → registerAll。
+db = new DatabaseManager();
+try { require('./services/textbook-retrieval.service').configure({ getDb: () => db }); } catch (e) { console.warn('[textbook-retrieval] configure 失败：' + e.message); }   // 2026-09-08 向量检索要用账本
 
-      if (/^[A-Za-z]\//.test(rawPath)) {
-        // Fallback for c/Users/... (missing colon)
-        rawPath = `${rawPath.slice(0, 1).toUpperCase()}:${rawPath.slice(1)}`;
-      }
-      if (/^\/[A-Za-z]:\//.test(rawPath)) rawPath = rawPath.slice(1);
+// v4.3.3 Codex Round 10 P0：migration 必须在 db 实例化后跑（曾经写在前面 → "db 不可用" 全跳过）
+try {
+  const { runMigrations } = require('./migrations/runner');
+  const migrationDir = path.join(__dirname, 'migrations');
+  const result = runMigrations(db, { migrationDir, log: console });
+  console.log('[migrations] runner result:', JSON.stringify({
+    success: result.success, total: result.total,
+    executed: result.executed, skipped: result.skipped, failed: result.failed,
+  }));
+} catch (e) {
+  console.error('[migrations] runner 加载失败（不阻塞 app）:', e.message);
+}
 
-      const filePath = rawPath.replace(/\//g, path.sep);
-      if (!filePath || !fs.existsSync(filePath)) {
-        return new Response('Not Found', { status: 404 });
-      }
-      return net.fetch(pathToFileURL(filePath).toString());
-    } catch (error) {
-      return new Response(String(error?.message || 'Bad Request'), { status: 400 });
-    }
-  });
-  db = new DatabaseManager();
-  try { require('./services/textbook-retrieval.service').configure({ getDb: () => db }); } catch (e) { console.warn('[textbook-retrieval] configure 失败：' + e.message); }   // 2026-09-08 向量检索要用账本
-
-  // v4.3.3 Codex Round 10 P0：migration 必须在 db 实例化后跑（曾经写在前面 → "db 不可用" 全跳过）
-  try {
-    const { runMigrations } = require('./migrations/runner');
-    const migrationDir = path.join(__dirname, 'migrations');
-    const result = runMigrations(db, { migrationDir, log: console });
-    console.log('[migrations] runner result:', JSON.stringify({
-      success: result.success, total: result.total,
-      executed: result.executed, skipped: result.skipped, failed: result.failed,
-    }));
-  } catch (e) {
-    console.error('[migrations] runner 加载失败（不阻塞 app）:', e.message);
-  }
-
-  backendEventBus = createBackendEventBus({ db });
-  artifactTracker = createArtifactTracker({
-    db,
-    emitEvent: emitBackendEvent
-  });
-  exportRuntime = createExportRuntime({
-    emitEvent: emitBackendEvent
-  });
-  promptTemplateService = new PromptTemplateService(db);
-  imageVersionService = new ImageVersionService(db);
-  promptAdvisorService = new PromptAdvisorService();
-  imageGeneratorService = new ImageGeneratorService(db, app);
-  infographicCardService = new InfographicCardService(db, app);
-  videoGeneratorService = new VideoGeneratorService(db, app);
-  v2Runtime = createV2Runtime({
-    db,
-    imageGeneratorService,
-    imageVersionService,
-    helpers: {
-      ensureDb,
-      ensureNotebookWorkspaceState,
-      normalizeFrameworkContent,
-      validateFrameworkContent,
-      normalizeModuleInput,
-      normalizeScheduleInput,
-      patchCourseProject,
-      syncFrameworkArtifacts,
-      buildFrameworkStageBundle,
-      buildLectureStageBundle,
-      buildPptStageBundle,
-      buildVideoStageBundle,
-      normalizeLectureStagePayload,
-      upsertStageArtifact,
-      normalizePptStagePayload,
-      upsertPptPageImageArtifacts,
-      resolveArtifactByRefOrLatest,
-      normalizePptPage,
-      findPptPageImageArtifact,
-      applyConfirmedModuleImagesToFramework,
-      normalizeUnlockedStages,
-      ensureWorkflowStateForNotebook,
-      normalizeVideoStagePayload,
-      syncWorkflowStageAvailability,
-      emitBackendEvent,
-      createTrackedArtifact,
-      updateTrackedArtifact
-    },
-    constants: {
-      PPT_TEMPLATE_PRESETS,
-      PPT_FIXED_IMAGE_MODEL,
-      ensurePptImagePromptForPage,
-      buildPptLockedPrompt,
-      getPptPageTaskId
-    }
-  });
-  logInfo('Database initialized');
-  logInfo('Electron main process started');
-  createWindow();
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
-    }
-  });
+backendEventBus = createBackendEventBus({ db });
+artifactTracker = createArtifactTracker({
+  db,
+  emitEvent: emitBackendEvent
 });
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit();
+exportRuntime = createExportRuntime({
+  emitEvent: emitBackendEvent
+});
+promptTemplateService = new PromptTemplateService(db);
+imageVersionService = new ImageVersionService(db);
+promptAdvisorService = new PromptAdvisorService();
+imageGeneratorService = new ImageGeneratorService(db, app);
+infographicCardService = new InfographicCardService(db, app);
+videoGeneratorService = new VideoGeneratorService(db, app);
+v2Runtime = createV2Runtime({
+  db,
+  imageGeneratorService,
+  imageVersionService,
+  helpers: {
+    ensureDb,
+    ensureNotebookWorkspaceState,
+    normalizeFrameworkContent,
+    validateFrameworkContent,
+    normalizeModuleInput,
+    normalizeScheduleInput,
+    patchCourseProject,
+    syncFrameworkArtifacts,
+    buildFrameworkStageBundle,
+    buildLectureStageBundle,
+    buildPptStageBundle,
+    buildVideoStageBundle,
+    normalizeLectureStagePayload,
+    upsertStageArtifact,
+    normalizePptStagePayload,
+    upsertPptPageImageArtifacts,
+    resolveArtifactByRefOrLatest,
+    normalizePptPage,
+    findPptPageImageArtifact,
+    applyConfirmedModuleImagesToFramework,
+    normalizeUnlockedStages,
+    ensureWorkflowStateForNotebook,
+    normalizeVideoStagePayload,
+    syncWorkflowStageAvailability,
+    emitBackendEvent,
+    createTrackedArtifact,
+    updateTrackedArtifact
+  },
+  constants: {
+    PPT_TEMPLATE_PRESETS,
+    PPT_FIXED_IMAGE_MODEL,
+    ensurePptImagePromptForPage,
+    buildPptLockedPrompt,
+    getPptPageTaskId
   }
 });
+logInfo('Database initialized');
+createBroadcastWindow();
 // ─── IPC Handler 注册（Phase-5A 逐步迁移）────────────────────────────────────
-// getDeps：惰性求值，在 handler 调用时读取（此时 app.whenReady 已初始化 db）
+// getDeps：惰性求值，在 handler 调用时读取（此时上方共用初始化已建好 db）
 const getDeps = () => ({
   db,
   normalizePptStagePayload,   // 2026-09-08 v2:savePptReferences 与 savePptStage 共用同一套参考清洗
@@ -1688,7 +1564,7 @@ const getDeps = () => ({
   buildFrameworkPublicationBundle,
   buildLecturePublicationBundle,
   buildPptPublicationBundle,
-  mainWindow,
+  mainWindow: null,   // 2026-09-30：只当 dialog 父窗口传给 10 个导出/导入 handler，shim 的 dialog 忽略它
   // resource group
   markCourseProjectDirty,
   // media group

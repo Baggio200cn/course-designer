@@ -12,6 +12,7 @@
  *   ④ A/B/C 候选 → 正式稿 → 确认 → 导出
  */
 import React, { useState, useEffect, useMemo } from 'react';
+import { readFileToText } from './file-ingest';   // 2026-09-29：上传读文件唯一实现
 import NumInput from './NumInput';   // 2026-08-06：统一数字输入（禁滚轮改值 / 无 stepper）
 import AssistantStatusAvatar from './AssistantStatusAvatar';
 import ArtifactPanel from './ArtifactPanel';
@@ -505,9 +506,9 @@ export default function LectureStage({
 
       if (ext === 'docx') {
         // mammoth 提取纯文本
-        const buffer = await file.arrayBuffer();
-        const base64 = btoa(new Uint8Array(buffer).reduce((data, byte) => data + String.fromCharCode(byte), ''));
-        const res = await api.readDocxContent({ base64, filename: file.name });
+        // 2026-09-29：读文件走 file-ingest 唯一实现（不再逐字节拼 base64；>20MB 走 /api/upload）；上限沿用解析器原默认
+        const _rf = await readFileToText(file, api, { maxChars: 5000 });
+        const res = _rf.ok ? { success: true, data: { text: _rf.text } } : { success: false, error: _rf.error };
         if (!res?.success) { window.alert(`解析失败：${res?.error || '未知'}`); e.target.value = ''; setAssistantStatus(''); return; }
         text = res.data?.text || '';
       } else if (ext === 'pdf') {
@@ -516,9 +517,9 @@ export default function LectureStage({
           window.alert('❌ PDF 解析未启用 — 请完整重启 Electron（preload 改了）');
           e.target.value = ''; setAssistantStatus(''); return;
         }
-        const buffer = await file.arrayBuffer();
-        const base64 = btoa(new Uint8Array(buffer).reduce((data, byte) => data + String.fromCharCode(byte), ''));
-        const res = await api.readPdfContent({ base64, filename: file.name });
+        // 2026-09-29：读文件走 file-ingest 唯一实现（不再逐字节拼 base64；>20MB 走 /api/upload）；上限沿用解析器原默认
+        const _rf = await readFileToText(file, api, { maxChars: 8000 });
+        const res = _rf.ok ? { success: true, data: { text: _rf.text } } : { success: false, error: _rf.error };
         if (!res?.success) {
           window.alert(`PDF 解析失败：${res?.error || '未知'}\n\n如果是扫描版 PDF，请用截图 + 右侧 AI 对话框上传走 OCR。`);
           e.target.value = ''; setAssistantStatus(''); return;
@@ -530,9 +531,9 @@ export default function LectureStage({
           window.alert('❌ PPTX 解析未启用 — 请完整重启 Electron');
           e.target.value = ''; setAssistantStatus(''); return;
         }
-        const buffer = await file.arrayBuffer();
-        const base64 = btoa(new Uint8Array(buffer).reduce((data, byte) => data + String.fromCharCode(byte), ''));
-        const res = await api.readPptxContent({ base64, filename: file.name });
+        // 2026-09-29：读文件走 file-ingest 唯一实现（不再逐字节拼 base64；>20MB 走 /api/upload）；上限沿用解析器原默认
+        const _rf = await readFileToText(file, api, { maxChars: 8000 });
+        const res = _rf.ok ? { success: true, data: { text: _rf.text } } : { success: false, error: _rf.error };
         if (!res?.success) { window.alert(`PPTX 解析失败：${res?.error || '未知'}`); e.target.value = ''; setAssistantStatus(''); return; }
         text = res.data?.text || '';
       } else if (['txt', 'md', 'csv', 'json', 'log'].includes(ext)) {
@@ -874,9 +875,9 @@ export default function LectureStage({
       if (lowerName.endsWith('.docx')) {
         // 2026-05-15 v4.1.4 bug fix：原代码传 {buffer: Array}，但 IPC handler 期望 {base64, filename}
         //   所以 docx 上传一直返回"文件内容为空"。修正为 base64。
-        const buffer = await file.arrayBuffer();
-        const base64 = btoa(new Uint8Array(buffer).reduce((data, byte) => data + String.fromCharCode(byte), ''));
-        const res = await api.readDocxContent({ base64, filename: file.name });
+        // 2026-09-29：读文件走 file-ingest 唯一实现（不再逐字节拼 base64；>20MB 走 /api/upload）；上限沿用解析器原默认
+        const _rf = await readFileToText(file, api, { maxChars: 5000 });
+        const res = _rf.ok ? { success: true, data: { text: _rf.text } } : { success: false, error: _rf.error };
         if (!res?.success) { window.alert(`解析失败：${res?.error || '未知'}`); return; }
         text = res.data?.text || '';
       } else if (lowerName.endsWith('.txt') || lowerName.endsWith('.md')) {

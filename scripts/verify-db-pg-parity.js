@@ -18,18 +18,14 @@ if (!process.env.YUKE_PG_URL) process.env.YUKE_PG_URL = 'pglite://memory';
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const Module = require('module');
 
-// ── electron 替身：db-simple 顶部 require('electron') 拿 app.getPath / isPackaged ──
+// ── electron 替身：db-simple 顶部经宿主适配层 host/electron 拿 app.getPath / isPackaged ──
+//    （2026-09-30 第 3 批：electron 包已卸载，原 Module._load 拦包名改为向适配层注册宿主）
 const tmpRoot = path.join(os.tmpdir(), 'yuke-db-parity-' + Date.now() + '-' + Math.floor(Math.random() * 1e6));
 fs.mkdirSync(tmpRoot, { recursive: true });
 process.env.ELECTRON_USER_DATA = tmpRoot;
 const electronStub = { app: { getPath: () => tmpRoot, isPackaged: false } };
-const origLoad = Module._load;
-Module._load = function (request, parent, isMain) {
-  if (request === 'electron') return electronStub;
-  return origLoad.call(this, request, parent, isMain);
-};
+require(path.resolve(__dirname, '..', 'src', 'main', 'host', 'electron.js')).__setHost(electronStub);
 
 const DatabaseManagerJson = require(path.resolve(__dirname, '..', 'src', 'main', 'database', 'db-simple.js'));
 const DatabaseManagerPg = require(path.resolve(__dirname, '..', 'src', 'main', 'database', 'db-pg.js'));
@@ -129,6 +125,20 @@ async function runScenario(db, readAudit) {
   await step('updateNotebook', async () => await db.updateNotebook(nb1.id, { teacher: '李老师', description: '课程简介', totalHours: 72 }));
   await step('updateNotebook 不存在 → null', async () => await db.updateNotebook(123, { teacher: 'x' }));
   await step('getAllNotebooks 更新后排序', async () => await db.getAllNotebooks());
+  // 2026-09-30 C3 学校规范包：白名单补 normPackRef / normPack（原来建课带上会被静默丢弃）；没选包的课程两个键都不出现
+  const PACK_SNAP = { id: 'test-school', version: 1, name: '测试校规范包', teachingMode: 'flexible', ppt: { defaultStyleMode: 'reference', exportTheme: null }, extraRules: [{ id: 'r1', text: '测试校规范：先讲验收标准' }] };
+  const nb3 = await step('createNotebook nb3（显式选包：normPackRef + normPack 快照）', async () => await db.createNotebook({ name: '规范包课', totalHours: 8, normPackRef: { id: 'test-school', version: 1 }, normPack: PACK_SNAP }));
+  await step('getNotebookById nb3（快照持久化）', async () => await db.getNotebookById(nb3.id));
+  await step('nb2 没选包 → 无 normPackRef / normPack 键', async () => { const x = await db.getNotebookById(nb2.id); return { hasRef: 'normPackRef' in x, hasPack: 'normPack' in x }; });
+  await step('updateNotebook nb3 升级快照（v2）', async () => await db.updateNotebook(nb3.id, { normPackRef: { id: 'test-school', version: 2 }, normPack: { ...PACK_SNAP, version: 2 } }));
+  await step('updateNotebook nb2 选包（normPackRef + normPack）', async () => await db.updateNotebook(nb2.id, { normPackRef: { id: 'cmri-fde', version: 1 }, normPack: { id: 'cmri-fde', version: 1, teachingMode: 'flexible' } }));
+  // 2026-09-30 D1 老师偏好：白名单补 teacherPrefs；没带的课程无此键；updateNotebook 整体替换 items
+  const PREFS = { v: 1, items: [{ id: 'tp_1', text: '每页要点不超过 3 条', stages: ['ppt'], lessonScope: null, source: { kind: 'manual', lessonNumber: null, stage: null, artifactId: null, reasons: [], at: '2026-09-30T00:00:00.000Z' }, status: 'active', hits: 1, createdAt: '2026-09-30T00:00:00.000Z', updatedAt: '2026-09-30T00:00:00.000Z' }] };
+  const nb4 = await step('createNotebook nb4（带 teacherPrefs）', async () => await db.createNotebook({ name: '偏好课', totalHours: 8, teacherPrefs: PREFS }));
+  await step('getNotebookById nb4（偏好持久化）', async () => { const x = await db.getNotebookById(nb4.id); return x.teacherPrefs; });
+  await step('nb2 没带偏好 → 无 teacherPrefs 键', async () => { const x = await db.getNotebookById(nb2.id); return { has: 'teacherPrefs' in x }; });
+  await step('updateNotebook nb4 偏好（加一条 proposed、第一条停用）', async () => { const x = await db.updateNotebook(nb4.id, { teacherPrefs: { v: 1, items: [{ ...PREFS.items[0], status: 'retired' }, { ...PREFS.items[0], id: 'tp_2', text: '案例要具体到真实品牌', stages: ['*'], lessonScope: [2], status: 'proposed' }] } }); return x.teacherPrefs; });
+  await step('getNotebookById nb4（更新后）', async () => (await db.getNotebookById(nb4.id)).teacherPrefs);
 
   // 2. 工作流状态
   await step('getWorkflowState 已有', async () => await db.getWorkflowState(nb1.id));

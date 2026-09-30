@@ -168,6 +168,90 @@ async function main() {
     });
     ok(got.includes('v2:invalidate'), `SSE 收到 v2:invalidate（${got.join(',') || '无'}）`);
 
+    // 2026-09-30 桌面版删除第 2 批：index.js 的主窗口缩成"隐藏广播窗口"——它是 v2:invalidate 推到浏览器的唯一通路
+    //   （shim 只把带 preload 的窗口放进广播名单）。以后谁删了它，推送会静默消失、页面不再自动刷新。
+    //   真路径：A、B 两个租户各开一条 SSE → A 在单独一门课里保存并**确认**一份进度表产物 → A 收到带该课 notebookId 的
+    //   v2:invalidate，B 一条都收不到。浏览器侧"收到后下游面板真的刷新"由 verify-ui-seeded-v49 真点覆盖。
+    {
+      const openSse = (cookie) => {
+        const evs = [];
+        const r = http.request(`${BASE}/api/events`, { headers: { Cookie: cookie } }, (res) => {
+          res.setEncoding('utf8');
+          let buf = '';
+          res.on('data', (chunk) => {
+            buf += chunk;
+            let i;
+            while ((i = buf.indexOf('\n\n')) >= 0) {
+              const block = buf.slice(0, i); buf = buf.slice(i + 2);
+              const ev = (block.match(/^event: (.+)$/m) || [])[1];
+              const data = (block.match(/^data: (.+)$/m) || [])[1];
+              if (ev) { let d = null; try { d = JSON.parse(data); } catch (_) { /* ignore */ } evs.push({ ev, d }); }
+            }
+          });
+        });
+        r.on('error', () => {});
+        r.end();
+        return { evs, close: () => r.destroy() };
+      };
+      const crI = await ipc('notebook:create', [{ name: '门禁·广播专用课', totalHours: 4, hoursPerSession: 2 }], ca);
+      const nbInv = crI.json && crI.json.__result && crI.json.__result.data && crI.json.__result.data.id;
+      const sch = await ipc('v2:saveSchedule', [{ notebookId: nbInv, schedule: { header: { totalHours: 4, hoursPerSession: 2, courseName: '门禁·广播专用课' }, schedule: [{ week: 1, session: 1, content: '命名的艺术', hours: 2, chapter: '1', chapterTitle: '第一章' }, { week: 2, session: 2, content: '函数要短小', hours: 2, chapter: '1', chapterTitle: '第一章' }] } }], ca);
+      const schData = sch.json && sch.json.__result && sch.json.__result.data;
+      const schArtId = Number((schData && (schData.artifactId || (schData.artifact && schData.artifact.id))) || 0);
+      const sa = openSse(ca); const sb = openSse(cb);
+      await new Promise((r) => setTimeout(r, 500));
+      const cf = await ipc('v2:confirmSchedule', [{ notebookId: nbInv, artifactId: schArtId }], ca);
+      await new Promise((r) => setTimeout(r, 1000));
+      sa.close(); sb.close();
+      const aInv = sa.evs.filter((e) => e.ev === 'v2:invalidate' && e.d && Number(e.d.notebookId) === Number(nbInv));
+      ok(Boolean(nbInv) && schArtId > 0 && cf.json && cf.json.__result && cf.json.__result.success && aInv.length >= 1,
+        `确认进度表产物 → 本租户 SSE 收到 v2:invalidate（notebookId=${nbInv}，${aInv.length} 条：${aInv.map((e) => e.d.type).join(',') || '无'}）——隐藏广播窗口在岗`);
+      ok(!sb.evs.some((e) => e.ev === 'v2:invalidate'), `别的租户 SSE 收不到这次确认的失效事件（B 收到 ${sb.evs.filter((e) => e.ev === 'v2:invalidate').length} 条）`);
+      const aConf1 = aInv.filter((e) => e.d.type === 'stage.confirmed');
+      ok(aConf1.length === 1 && aConf1[0].d.stage === 'schedule', `首次确认进度表：「确认完成」失效事件恰好 1 条（stage.confirmed，实测 ${aConf1.length} 条），不随解锁环节数重复`);
+
+      // 2026-09-30 存量缺陷修复：**重新**确认进度表（没有新解锁环节）以前一条 v2:invalidate 都不发——syncWorkflowStageAvailability
+      //   只在新解锁时发事件，别的标签页 / 课程会话里下游「需重看」要手动刷新才出现。现在确认类 handler 落库完成后经
+      //   v2/confirm-invalidate.js 恰好发一次 stage.confirmed。真路径：A、B 各开 SSE → A 重新确认同一份进度表 → A 收到
+      //   带本课 notebookId 的 v2:invalidate（且不含 stage.unlocked——证明确实"无新解锁"），B 零条。
+      const sa2 = openSse(ca); const sb2 = openSse(cb);
+      await new Promise((r) => setTimeout(r, 500));
+      const cf2 = await ipc('v2:confirmSchedule', [{ notebookId: nbInv, artifactId: schArtId }], ca);
+      await new Promise((r) => setTimeout(r, 1000));
+      sa2.close(); sb2.close();
+      const aInv2 = sa2.evs.filter((e) => e.ev === 'v2:invalidate' && e.d && Number(e.d.notebookId) === Number(nbInv));
+      const aConf2 = aInv2.filter((e) => e.d.type === 'stage.confirmed');
+      ok(cf2.json && cf2.json.__result && cf2.json.__result.success && !aInv2.some((e) => e.d.type === 'stage.unlocked') && aConf2.length === 1,
+        `重新确认进度表（无新解锁）→ 本租户 SSE 恰好收到 1 条 stage.confirmed 失效事件（notebookId=${nbInv}；全部：${aInv2.map((e) => e.d.type).join(',') || '无'}）`);
+      ok(!sb2.evs.some((e) => e.ev === 'v2:invalidate'), `重新确认进度表 → 别的租户 SSE 收不到（B 收到 ${sb2.evs.filter((e) => e.ev === 'v2:invalidate').length} 条）`);
+    }
+
+    // 静态：确认类 handler 全部挂上失效广播，且每个恰好一处（避免同一次确认重复发）
+    //   runStageAction 包着的两个（confirmPptStage / confirmLectureStage）由 task-runtime 在动作体完成后发 operation.completed，不再重复发。
+    {
+      const ipcDir = path.join(ROOT, 'src', 'main', 'ipc');
+      const files = [];
+      const walkIpc = (d) => { for (const ent of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, ent.name); if (ent.isDirectory()) walkIpc(p); else if (ent.name.endsWith('.handlers.js')) files.push(p); } };
+      walkIpc(ipcDir);
+      const VIA_RUNTIME = new Set(['v2:confirmPptStage', 'v2:confirmLectureStage']);
+      const bad = []; const covered = [];
+      for (const f of files) {
+        const src = fs.readFileSync(f, 'utf8');
+        const re = /ipcMain\.handle\('([^']+)'/g; const marks = []; let m;
+        while ((m = re.exec(src))) marks.push({ ch: m[1], at: m.index });
+        marks.forEach((mk, i) => {
+          if (!/^v2:(confirm[A-Z]\w*|\w+Confirm)$/.test(mk.ch)) return;   // 确认类：v2:confirmXxx / v2:xxxConfirm（listConfirmedXxx 等读接口不算）
+          const body = src.slice(mk.at, i + 1 < marks.length ? marks[i + 1].at : src.length);
+          const n = (body.match(/emitConfirmInvalidate\(/g) || []).length;
+          if (VIA_RUNTIME.has(mk.ch)) { if (n !== 0 || !/v2Runtime\.confirm/.test(body)) bad.push(`${mk.ch}(runtime:${n})`); else covered.push(mk.ch + '·runtime'); return; }
+          if (n !== 1) bad.push(`${mk.ch}(${n})`); else covered.push(mk.ch);
+        });
+      }
+      ok(covered.length >= 13 && bad.length === 0, `确认类 handler 都在落库后发一次失效事件（${covered.length} 个${bad.length ? '；不合格：' + bad.join('、') : ''}）`);
+      const trSrc = fs.readFileSync(path.join(ROOT, 'src', 'main', 'v2', 'task-runtime.js'), 'utf8');
+      ok(/const value = await action\(operation\);[\s\S]*?publish\('operation\.completed'/.test(trSrc), 'runStageAction 白名单成立的前提：task-runtime 在动作体完成之后才发 operation.completed');
+    }
+
     const forb = await req('GET', `/files?p=${encodeURIComponent(path.join(DATA, 'invites.json'))}`, { cookie: ca });
     ok(forb.status === 403, '/files 越权读用户目录外文件 → 403');
 
@@ -320,6 +404,39 @@ async function main() {
     const nrSrc = fs.readFileSync(path.join(ROOT, 'scripts/deploy/nightly-report.js'), 'utf8');
     ok(/nightly-paused\.flag/.test(nrSrc) && /YUKE_NIGHTLY_FORCE/.test(nrSrc), '夜跑脚本启动即检查暂停 flag 并认 FORCE 绕过');
     ok(/morning-\$\{TODAY\}\.T\$\{?/.test(nrSrc) || /\.T\$\{hhmmss\}/.test(nrSrc), '晨报落盘前先归档同日旧报（防同名覆盖丢 SPC 证据）');
+
+    // ── 2026-09-30 部署准备：课程会话试点开关网页化（照 credit-meter 先例）——真实 HTTP 往返 ──
+    const fpA = await req('GET', '/api/admin/flow-pilot', { cookie: ca });
+    const fpA2 = await req('POST', '/api/admin/flow-pilot', { cookie: ca, body: { all: true } });
+    const pilotFile = path.join(DATA, 'flow-pilot.json');
+    ok(fpA.status === 403 && fpA2.status === 403 && !fs.existsSync(pilotFile), '试点开关：普通邀请码 GET / POST /api/admin/flow-pilot → 403，且不写标记文件');
+    const envPilotSet = Boolean(String(process.env.YUKE_FLOW_PILOT || '').trim());
+    const fp0 = await req('GET', '/api/admin/flow-pilot', { cookie: cAdm });
+    const fp1 = await req('POST', '/api/admin/flow-pilot', { cookie: cAdm, body: { tenants: ['YK-VERIFY-A', 'YK-VERIFY-A', ''] } });
+    const fpDisk = fs.existsSync(pilotFile) ? JSON.parse(fs.readFileSync(pilotFile, 'utf8')) : null;
+    ok(fp0.status === 200 && fp0.json && fp0.json.flag && fp0.json.flag.exists === false && fp1.status === 200 && fpDisk && JSON.stringify(fpDisk.tenants) === '["YK-VERIFY-A"]' && fpDisk.by === 'YK-VERIFY-ADMIN' && fp1.json.source === (envPilotSet ? 'env' : 'flag'),
+      `试点开关：管理员 POST {tenants} → 数据目录写 flow-pilot.json（去重去空、记操作人），回状态（来源 ${fp1.json && fp1.json.source}）`);
+    // 网页与 Worker 同读：另起进程（= yuke-worker，同 YUKE_DATA_ROOT、不带试点 env）判同一租户
+    const wEnv = { ...process.env, YUKE_DATA_ROOT: DATA }; delete wEnv.YUKE_FLOW_PILOT;
+    const pilotJs = JSON.stringify(path.join(ROOT, 'src/main/v2/flow-pilot.js'));
+    const wRun = (code, env) => { const r = require('child_process').spawnSync(process.execPath, ['-e', `const p=require(${pilotJs});process.stdout.write(JSON.stringify(${code}))`], { env, encoding: 'utf8', timeout: 30000 }); try { return JSON.parse(r.stdout); } catch (_) { return {}; } };
+    const wA = wRun("p.pilotOf('YK-VERIFY-A')", wEnv); const wB = wRun("p.pilotOf('YK-VERIFY-B')", wEnv);
+    ok(wA.allowed === true && wA.source === 'flag' && wB.allowed === false, '试点开关：网页写的名单，另一个进程（模拟 Worker，同数据目录）立即读到——A 开、B 不开（免重启）');
+    const fp2 = await req('POST', '/api/admin/flow-pilot', { cookie: cAdm, body: { all: true } });
+    const wB2 = wRun("p.pilotOf('YK-VERIFY-B')", wEnv);
+    const fp3 = await req('POST', '/api/admin/flow-pilot', { cookie: cAdm, body: {} });
+    const fpBad = await req('POST', '/api/admin/flow-pilot', { cookie: cAdm, body: { tenants: ['x'.repeat(90)] } });
+    ok(fp2.status === 200 && fp2.json.flag.all === true && wB2.allowed === true && fp3.status === 200 && !fs.existsSync(pilotFile) && fp3.json.flag.exists === false && fpBad.status === 400 && fpBad.json.code === 'BAD_TENANT',
+      '试点开关：POST {all:true} → 全开（Worker 侧 B 也开）；POST {} → 关闭并删文件；租户 id 超长 → 400 BAD_TENANT');
+    // env 优先：另起进程带 env，标记文件写了 A 也以 env 为准
+    await req('POST', '/api/admin/flow-pilot', { cookie: cAdm, body: { tenants: ['YK-VERIFY-A'] } });
+    const envRes = wRun("{a:p.pilotOf('YK-VERIFY-A'),b:p.pilotOf('YK-VERIFY-B'),s:p.pilotState()}", { ...wEnv, YUKE_FLOW_PILOT: 'YK-VERIFY-B' });
+    ok(envRes.a && envRes.a.allowed === false && envRes.b.allowed === true && envRes.s.source === 'env' && envRes.s.flag.tenants.includes('YK-VERIFY-A'), '试点开关：服务器 env 设了就以 env 为准（标记文件里的 A 不生效，env 里的 B 生效），state 两边都如实列出');
+    await req('POST', '/api/admin/flow-pilot', { cookie: cAdm, body: {} });
+    // 旧反馈 JSONL 自动导入回执：普通码 403；管理员能看
+    const fiA = await req('GET', '/api/admin/feedback-import', { cookie: ca });
+    const fiAdm = await req('GET', '/api/admin/feedback-import', { cookie: cAdm });
+    ok(fiA.status === 403 && fiAdm.status === 200 && fiAdm.json && ('ok' in fiAdm.json), `旧反馈导入回执：普通码 403；管理员 GET /api/admin/feedback-import → 200（${JSON.stringify(fiAdm.json || {}).slice(0, 60)}）`);
 
     // ── B7：图片通道 trace 补 prompt —— 图片是真实用户翻车最多的通道 ───────────
     //   T2I 走 images/generations，body 是 { model, prompt }（不是 chat 的 messages），

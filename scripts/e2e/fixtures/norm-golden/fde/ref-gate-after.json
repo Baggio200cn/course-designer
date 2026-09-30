@@ -1,0 +1,33 @@
+{
+ "calls": [],
+ "result": {
+  "applicable": true,
+  "defaultMode": "reference",
+  "error": "",
+  "explicit": false,
+  "missing": [],
+  "missingLabels": [],
+  "mode": "reference",
+  "ok": true,
+  "refs": [
+   {
+    "confirmed": true,
+    "digest": "深色科技风，标题左对齐，每页一张示意图。",
+    "name": "风格参考.pptx",
+    "purpose": "style"
+   },
+   {
+    "confirmed": true,
+    "digest": "托管智能体上线清单：验收标准、会话记录、回滚预案。",
+    "name": "内容素材.md",
+    "purpose": "content"
+   },
+   {
+    "confirmed": true,
+    "digest": "扁平插画，蓝紫主色。",
+    "name": "配图风格.png",
+    "purpose": "imageStyle"
+   }
+  ]
+ }
+}

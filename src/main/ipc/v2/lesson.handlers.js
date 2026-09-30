@@ -22,7 +22,7 @@
  */
 
 const path = require('path');
-const { dialog } = require('electron');
+const { dialog } = require('../../host/electron');
 // P1.1（2026-05-17）：abc-generator 已删除，统一走新流程
 const { exportLectureWord } = require('../../export/word');
 const { resolveProviderConfig, createAiClientByConfig } = require('../../api/provider-config');
@@ -70,7 +70,7 @@ function arr(v) { return Array.isArray(v) ? v : []; }
 // 2026-08-21 本体 v2 一期（INV8）：课程级事实块——讲稿 draft/formal 共用，考核/平台/身份/下节主题只许引用
 function courseFactsTextFor(nb, lessonNumber, artifacts = []) {
   // 三期：带上其他节讲稿 → 注入"已用开场句禁复用"（审计：第4/8节开场相同）
-  try { return require('../../services/knowledge-graph.service').contextInjectionText(nb, Number(lessonNumber) || 0, { artifacts }); } catch (_) { return ''; }
+  try { return require('../../services/knowledge-graph.service').contextInjectionText(nb, Number(lessonNumber) || 0, { artifacts, stage: 'lecture' }); } catch (_) { return ''; }
 }
 
 // 2026-09-28：fivePhase = 本课程是否用五段法（广纺织），由调用方用 shared/teaching-mode 判定后传入；
@@ -1168,8 +1168,11 @@ function register(ipcMain, getDeps) {
           if (reviewMeta?.revised_success && reviewMeta.revised) {
             console.log(`[v2:lessonGenerateFormal] AI 审核触发自动修订（原 ${finalScript.length} 字 → 修订后 ${reviewMeta.revised.length} 字）`);
             finalScript = reviewMeta.revised;
+          } else if (reviewMeta && reviewMeta.reviewed === false) {
+            // 2026-09-29 B2 遗留①：原来这里对"没审"也打「AI 审核通过：score=0」，日志把 REVIEW_SKIPPED 伪装成通过
+            console.warn(`[v2:lessonGenerateFormal] AI 审核未完成（未经审核，确认前需老师知情）：${reviewMeta.skipReason}`);
           } else {
-            console.log(`[v2:lessonGenerateFormal] AI 审核通过：score=${reviewMeta?.score} subscores=${JSON.stringify(reviewMeta?.subscores || {})}`);
+            console.log(`[v2:lessonGenerateFormal] AI 审核通过：score=${reviewMeta?.score} attempts=${reviewMeta?.attempts || 1} subscores=${JSON.stringify(reviewMeta?.subscores || {})}`);
           }
         } catch (e) {
           console.warn(`[v2:lessonGenerateFormal] reviewAndRevise 失败（不阻断）：${e.message}`);
@@ -1209,6 +1212,9 @@ function register(ipcMain, getDeps) {
             //   reviewed=false 时 reviewSkipped=true + 原因，前端据此显示"⚠ 本稿未经 AI 审核"。
             reviewSkipped: reviewMeta ? reviewMeta.reviewed === false : true,
             reviewSkipReason: reviewMeta?.skipReason || (reviewMeta ? '' : '未启用审核'),
+            // 2026-09-29 B2 遗留①：审核调用次数（解析失败重试一次）+ 每次失败的诊断（原因 / finish_reason / token / 回复首尾 200 字）
+            reviewAttempts: reviewMeta?.attempts || 0,
+            reviewParseFailures: Array.isArray(reviewMeta?.parseFailures) ? reviewMeta.parseFailures : [],
             reviewSuggestions: reviewMeta?.suggestions || [],
             // 2026-05-15 v4.1.4：把 review issues 也带给前端，否则老师看不到 AI 具体指出哪里有问题
             reviewIssues: Array.isArray(reviewMeta?.issues) ? reviewMeta.issues : [],
@@ -1348,6 +1354,8 @@ function register(ipcMain, getDeps) {
           console.warn('[v2:lessonConfirm] syncWorkflowStageAvailability 失败:', syncErr.message);
         }
       }
+      // 2026-09-30：确认全部落库（含脏标 / 解锁重算）后恰好发一次失效事件——别的标签页 / 会话里的「需重看」不用手动刷新（唯一入口见 v2/confirm-invalidate.js）
+      require('../../v2/confirm-invalidate').emitConfirmInvalidate(getDeps(), { notebookId, stage: 'lecture', artifactId: lessonId, channel: 'v2:lessonConfirm' });
       return { success: true, data: { lessonId, confirmed: true } };
     } catch (e) {
       console.error('[v2:lessonConfirm] 异常：', e);

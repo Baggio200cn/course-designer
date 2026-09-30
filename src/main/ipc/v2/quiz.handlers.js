@@ -13,7 +13,7 @@
 'use strict';
 
 const path = require('path');
-const { dialog } = require('electron');
+const { dialog } = require('../../host/electron');
 const { generateQuizFromPpt } = require('../../services/quiz.service');
 const { resolveProviderConfig, createAiClientByConfig } = require('../../api/provider-config');
 // v4.3.3 老师反馈（2026-05-31）：在线测验导出「课堂互动 HTML」（讲台展示 + 学生自测，单文件无依赖）。
@@ -127,7 +127,7 @@ function register(ipcMain, getDeps) {
           } catch (_) { return []; }
         })(),
         // 2026-08-21 本体 v2 一期（INV8）：课程级事实块（平台/考核/身份只许引用）
-        courseFactsText: await (async () => { try { const nb = await db.getNotebookById(notebookId); return require('../../services/knowledge-graph.service').contextInjectionText(nb, Number(lessonMeta?.lessonNumber) || 0); } catch (_) { return ''; } })(),
+        courseFactsText: await (async () => { try { const nb = await db.getNotebookById(notebookId); return require('../../services/knowledge-graph.service').contextInjectionText(nb, Number(lessonMeta?.lessonNumber) || 0, { stage: 'quiz', prefsLessonNumber: lessonNumber }); } catch (_) { return ''; } })(),   // D2：按节偏好用本次出题的节次（课件 metadata 里常不带节次）
         aiClient,
         lessonMeta,
         pptPages,
@@ -279,6 +279,8 @@ function register(ipcMain, getDeps) {
           try { await db.markDownstreamDirty(notebookId, 'quiz', 'quiz-confirmed'); } catch (_) {}
         }
       }
+      // 2026-09-30：确认全部落库（含脏标 / 解锁重算）后恰好发一次失效事件——别的标签页 / 会话里的「需重看」不用手动刷新（唯一入口见 v2/confirm-invalidate.js）
+      require('../../v2/confirm-invalidate').emitConfirmInvalidate(getDeps(), { notebookId, stage: 'quiz', artifactId: quizId, channel: 'v2:quizConfirm' });
       return { success: true, data: { quizId, confirmed: true } };
     } catch (e) {
       console.error('[v2:quizConfirm]', e);

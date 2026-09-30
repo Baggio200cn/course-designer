@@ -1,0 +1,70 @@
+{
+ "calls": [
+  {
+   "sha256": "2c685a12493999cc864900062ab47fb55d7aee3497fdfabad40272449b70a7d0",
+   "endpoint": "/api/v3/chat/completions",
+   "model": "ep-golden-judge",
+   "temperature": 0.1,
+   "max_tokens": 6000,
+   "response_format": null,
+   "reasoning_effort": null,
+   "extraKeys": [],
+   "systemSha": "dca0a16bc114537df9267e8aed8f614412cc31b607f38b6aa8a14413a68b2f1f",
+   "userSha": "08f57bb77591ad3258068e9db7b9fea7dbbcf333ef589a3e7f0b3a0c48167bae"
+  }
+ ],
+ "result": {
+  "_meta": {
+   "lessonNumber": 1,
+   "pageCount": 8,
+   "promptFile": "prompts/l3-judge-ppt.md"
+  },
+  "driftDetected": false,
+  "items": [
+   {
+    "evidence": "金样：假判官一律通过",
+    "fix_hint": "",
+    "id": "J-P1",
+    "pass": true,
+    "severity": "致命"
+   },
+   {
+    "evidence": "金样：假判官一律通过",
+    "fix_hint": "",
+    "id": "J-P3",
+    "pass": true,
+    "severity": "致命"
+   },
+   {
+    "evidence": "金样：假判官一律通过",
+    "fix_hint": "",
+    "id": "J-P4",
+    "pass": true,
+    "severity": "致命"
+   },
+   {
+    "evidence": "金样：假判官一律通过",
+    "fix_hint": "",
+    "id": "J-P6",
+    "pass": true,
+    "severity": "致命"
+   },
+   {
+    "evidence": "金样：假判官一律通过",
+    "fix_hint": "",
+    "id": "J-P8",
+    "pass": true,
+    "severity": "重要"
+   },
+   {
+    "evidence": "金样：假判官一律通过",
+    "fix_hint": "",
+    "id": "J-P9",
+    "pass": true,
+    "severity": "重要"
+   }
+  ],
+  "lessonVerdict": "pass",
+  "summary": "金样假判官"
+ }
+}

@@ -6,7 +6,7 @@
  *   notebook:update（更新富上下文字段），
  *   notebook:generateResearch（AI 课程研究建议，Phase-5B）
  *
- * getDeps() 每次调用时求值（惰性），保证拿到 app.whenReady 之后已初始化的 db。
+ * getDeps() 每次调用时求值（惰性），保证拿到 index.js 共用初始化建好的 db。
  * getDeps 返回：{ db, ensureNotebookWorkspaceState }
  *
  * 直接 require（稳定依赖）：
@@ -24,7 +24,7 @@ function logBootDiagnostic(message) {
   try {
     const fs = require('fs');
     const path = require('path');
-    const { app } = require('electron');
+    const { app } = require('../host/electron');
     const file = path.join(app.getPath('userData'), 'boot-diagnostic.log');
     fs.appendFileSync(file, `[${new Date().toISOString()}] ${message}\n`, 'utf8');
     console.error('[boot-diagnostic]', message);

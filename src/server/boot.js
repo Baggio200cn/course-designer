@@ -3,7 +3,8 @@
  * boot.js — Web 运行时的共同启动段（批 2 · 2026-09-07 从 server.js 原样抽出）
  *
  * API 进程（server.js）和 Worker 进程（worker.js）都要：装 electron 替身 → 挂用量/配额/文件闸/归因四个全局钩子 →
- * 原样加载 src/main/index.js（注册 237 个 handler）。两边共用这一份，Worker 调的就是 API 调的同一批函数。
+ * 加载 src/main/index.js（同步建账本 → 迁移 → 服务 → 隐藏广播窗口 → 注册全部 handler，实测计数见生成的 .claude/ipc-map.md）。
+ * 两边共用这一份，Worker 调的就是 API 调的同一批函数。
  */
 const fs = require('fs');
 const path = require('path');
@@ -12,6 +13,34 @@ const ctx = require('./context');
 
 const ROOT = path.resolve(__dirname, '../..');
 function inside(base, p) { const r = path.resolve(p); return r === path.resolve(base) || r.startsWith(path.resolve(base) + path.sep); }
+
+/**
+ * global.__yukeJobs 的实现（2026-09-29 抽成函数：门禁 verify-course-flow 直接用同一份，不另写替身）。
+ *   tenant()：当前租户（课程会话 flow-store 按租户隔离要显式传）；runEvent 从 scope 带 flowId（课程会话段单）。
+ */
+function makeJobsApi() {
+  const store = require(path.join(ROOT, 'src/main/jobs/job-store.js'));
+  const runEvents = require(path.join(ROOT, 'src/main/jobs/run-events.js'));
+  const { currentJob } = require(path.join(ROOT, 'src/main/jobs/worker.js'));
+  const tenant = () => ctx.currentUserId() || '_system';
+  return {
+    enabled: true,
+    tenant,
+    enqueue: ({ channel, payload, idempotencyKey = null, scope = null, maxAttempts }) => store.enqueue({ tenant: tenant(), channel, payload, idempotencyKey, scope, maxAttempts }),
+    get: (id) => store.get(id, tenant()),
+    // 2026-09-27 P0-2 / P0-3：一条 SQL 取本课该通道最新一张（整行带 payload）；原来只扫最新 30 张且 payload 为空
+    latest: ({ notebookId = null, channel = null, live = false, stage = null } = {}) => store.latest({ tenant: tenant(), notebookId, channel, live, stage }),
+    // 2026-09-27 服务端托管化第三块：在单里跑的代码记一条运行事件（run_id 默认 = 当前单；批量运行单内同进程执行时由 scope.runId 指定）
+    runEvent: ({ type, payload = null, lessonNumber = null, runId = null } = {}) => {
+      const j = currentJob(); if (!j || !type) return Promise.resolve(false);
+      const sc = ctx.currentScope() || {};
+      return runEvents.append({ runId: runId || sc.runId || j.id, jobId: j.id, tenant: j.tenant, notebookId: sc.notebookId || null, lessonNumber, type, payload, flowId: sc.flowId || null })
+        .then(() => true).catch((e) => { console.warn('[run-events] 记录失败（不影响生成）：' + e.message); return false; });
+    },
+    cancel: (id) => store.cancel(id, tenant()),
+    current: currentJob,
+  };
+}
 
 let installed = false;
 /**
@@ -26,25 +55,8 @@ function install({ adminCodes } = {}) {
   //   ② 事件汇入：跑在单里的代码（Worker 进程，或 API 进程内 Worker）发出的 webContents.send → job_events，由 API 转推给该租户浏览器。
   if (process.env.YUKE_PG_URL) {
     const store = require(path.join(ROOT, 'src/main/jobs/job-store.js'));
-    const runEvents = require(path.join(ROOT, 'src/main/jobs/run-events.js'));
     const { currentJob } = require(path.join(ROOT, 'src/main/jobs/worker.js'));
-    const tenant = () => ctx.currentUserId() || '_system';
-    global.__yukeJobs = {
-      enabled: true,
-      enqueue: ({ channel, payload, idempotencyKey = null, scope = null, maxAttempts }) => store.enqueue({ tenant: tenant(), channel, payload, idempotencyKey, scope, maxAttempts }),
-      get: (id) => store.get(id, tenant()),
-      // 2026-09-27 P0-2 / P0-3：一条 SQL 取本课该通道最新一张（整行带 payload）；原来只扫最新 30 张且 payload 为空
-      latest: ({ notebookId = null, channel = null, live = false, stage = null } = {}) => store.latest({ tenant: tenant(), notebookId, channel, live, stage }),
-      // 2026-09-27 服务端托管化第三块：在单里跑的代码记一条运行事件（run_id 默认 = 当前单；批量运行单内同进程执行时由 scope.runId 指定）
-      runEvent: ({ type, payload = null, lessonNumber = null, runId = null } = {}) => {
-        const j = currentJob(); if (!j || !type) return Promise.resolve(false);
-        const sc = ctx.currentScope() || {};
-        return runEvents.append({ runId: runId || sc.runId || j.id, jobId: j.id, tenant: j.tenant, notebookId: sc.notebookId || null, lessonNumber, type, payload })
-          .then(() => true).catch((e) => { console.warn('[run-events] 记录失败（不影响生成）：' + e.message); return false; });
-      },
-      cancel: (id) => store.cancel(id, tenant()),
-      current: currentJob,
-    };
+    global.__yukeJobs = makeJobsApi();
     shim.setEventSink((userId, channel, payload) => {
       const j = currentJob();
       if (!j) return false;
@@ -76,16 +88,16 @@ function install({ adminCodes } = {}) {
   // 配额闸：平台 key 且超额 → 拒绝（客户自填 key 不受限）
   // 平台 key（试用额度只对平台 key 计；客户自填 key 不受限）：env YUKE_PLATFORM_KEY 或 db-simple 内置默认 key
   const PLATFORM_KEYS = new Set([process.env.YUKE_PLATFORM_KEY, (() => { try { const m = fs.readFileSync(path.join(ROOT, 'src/main/database/db-simple.js'), 'utf8').match(/const apiKey = '([0-9a-f-]{20,})'/); return m ? m[1] : ''; } catch (_) { return ''; } })()].filter(Boolean));
-  // Web 文件读取闸（2026-08-24）：payloadBuffer 支持按磁盘路径读文件（桌面版大文件通道）。
+  // Web 文件读取闸（2026-08-24）：payloadBuffer 支持按磁盘路径读文件（原桌面版的大文件通道，Web 上传后仍按服务器路径走它）。
   //   Web 上若不设闸，任何登录用户可传 filePath=/opt/yuke/data/invites.json 越权读服务器任意文件。
-  //   桌面版没有这个全局钩子，行为不变。系统上下文（启动期/夜跑本地调用）不拦。
+  //   钩子未挂（纯 node 门禁脚本直接 require handler）时不设闸；系统上下文（启动期/夜跑本地调用）不拦。
   global.__yukeFileReadGuard = (p) => {
     const uid = ctx.currentUserId();
     if (!uid) return;
     if (!inside(ctx.userPaths(uid).root, p)) throw new Error('文件路径越权：Web 版只能读取本账号目录内的文件');
   };
   // trace 归因桥：让 src/main/api/trace.js 读到当前请求的 {channel, notebookId, lessonNumber}
-  //   （桌面版没有这个全局 → trace 的归因字段留空，其余照常记）
+  //   （未挂此全局的纯 node 脚本 → trace 的归因字段留空，其余照常记）
   global.__yukeScopeGetter = () => ctx.currentScope();
   // 2026-09-11 起为 async：学校额度池要查 Postgres。唯一调用方 request-utils.postJsonWithRetry 已 await（抛错语义不变）
   global.__yukeQuotaGate = async (info) => {
@@ -116,4 +128,4 @@ function install({ adminCodes } = {}) {
   ctx.runAs({ userId: null }, () => { require(path.join(ROOT, 'src/main/index.js')); });
 }
 
-module.exports = { install, ROOT };
+module.exports = { install, makeJobsApi, ROOT };

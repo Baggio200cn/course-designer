@@ -5,6 +5,10 @@
  *   v2:reviewStageBatch    某阶段全部节课的确定性质检（零 AI 调用，秒出）
  *   v2:rejectArtifact      老师标「不满意」+ 原因 → 进否决台账
  *   v2:getRejectLedger     读否决台账（供晨报算「机器通过率 vs 老师通过率」失准度）
+ *   v2:reviewIgnoreFinding 老师判定"这不是问题"（误报台账）
+ *
+ * 台账存取（2026-09-30 课程会话重构 D0）：只经 services/teacher-feedback-store——服务器账本（Postgres）按租户隔离为准、
+ *   JSONL 双写一版；JSON 账本行为与改动前逐字一致（门禁 verify-feedback-ledger 用冻结的旧实现对拍）。三个通道名与返回形状不变。
  *
  * 为什么否决台账重要（老师原话引出的设计）：
  *   老师问「机器认为合格但老师不满意，如何补救」。补救分两层——
@@ -12,13 +16,9 @@
  *   所以每次否决都要留下"哪方面不满意"，同类累计 2 次进 rubric 候选、3 次进 eval 永久考题。
  *   这是把老师意见沉淀成标准的账本，不是智能纠错。
  */
-const path = require('path');
-const fs = require('fs');
 const reviewSvc = require('../../services/batch-review.service');
-
-const LEDGER = path.join(__dirname, '../../../../.claude/autopilot/reject-ledger.jsonl');
-// 2026-08-21「AI先修老师批」：忽略台账（老师判定"这不是问题"的误报记录，与 reject 互补）
-const IGNORE_LEDGER = path.join(__dirname, '../../../../.claude/autopilot/review-ignore-ledger.jsonl');
+// 2026-09-30 D0：两本台账（不满意 reject / 忽略 ignore〔2026-08-21「AI先修老师批」误报记录，与 reject 互补〕）改经存取模块
+const feedback = require('../../services/teacher-feedback-store.service');
 
 // 预设否决原因（UI 点选，老师不用写作文；"其他"可留空）
 const REJECT_REASONS = [
@@ -40,7 +40,9 @@ function register(ipcMain, getDeps) {
       const stage = String(payload.stage || 'design');
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
 
-      const artifacts = await db.getArtifactsByNotebook(notebookId);
+      // 2026-09-29 B3 真点门禁抓到：回收站里的产物（status=deleted）没滤掉——「确认即顶旧」把旧版删掉时会刷新它的 updatedAt，
+      //   复核就按"最新"挑中这份已删的旧版，验收里新确认的那份永远显示「新草稿待确认」。只复核现役产物。
+      const artifacts = ((await db.getArtifactsByNotebook(notebookId)) || []).filter((a) => a && a.status !== 'deleted');
 
       // 进度表作为跨产物一致性的锚
       let scheduleRows = [];
@@ -49,18 +51,17 @@ function register(ipcMain, getDeps) {
         .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
       if (sch?.content?.schedule) scheduleRows = sch.content.schedule;
 
-      const result = reviewSvc.reviewStage({ stage, artifacts, scheduleRows, notebook: await db.getNotebookById(notebookId) });
+      const nbForReview = await db.getNotebookById(notebookId);
+      const result = reviewSvc.reviewStage({ stage, artifacts, scheduleRows, notebook: nbForReview });
+      // 2026-09-30 D0：服务器账本下这门课没记过反馈就不查库（标记见 teacher-feedback-store.mayHaveFeedback）
+      const hasFeedback = feedback.mayHaveFeedback(nbForReview);
 
       // 2026-08-21「AI先修老师批」：老师点过「忽略」的问题（按 节+code 精确匹配）从结果中
       //   剔除并重算节状态——老师判定"这不是问题"的，不再反复打扰（误报台账，与 reject 台账互补）
       try {
-        if (fs.existsSync(IGNORE_LEDGER)) {
-          const ignored = new Set(
-            fs.readFileSync(IGNORE_LEDGER, 'utf8').split('\n').filter(Boolean)
-              .map((l) => { try { return JSON.parse(l); } catch { return null; } })
-              .filter((r) => r && r.notebookId === notebookId && r.stage === stage)
-              .map((r) => `${r.lessonNumber}:${r.code}`)
-          );
+        {
+          // 本租户、本课、本环节（JSON 账本：与改动前同一份 JSONL 同一过滤）
+          const ignored = new Set((hasFeedback ? await feedback.list('ignore', { notebookId, stage }) : []).map((r) => `${r.lessonNumber}:${r.code}`));
           if (ignored.size) {
             result.items = result.items.map((it) => {
               const kept = (it.findings || []).filter((f) => !ignored.has(`${it.lessonNumber}:${f.code}`));
@@ -77,11 +78,7 @@ function register(ipcMain, getDeps) {
       // 附上该 notebook 已有的否决记录，前端可标出"老师曾否决过"
       let rejects = [];
       try {
-        if (fs.existsSync(LEDGER)) {
-          rejects = fs.readFileSync(LEDGER, 'utf8').split('\n').filter(Boolean)
-            .map((l) => { try { return JSON.parse(l); } catch { return null; } })
-            .filter((r) => r && r.notebookId === notebookId && r.stage === stage);
-        }
+        rejects = hasFeedback ? await feedback.list('reject', { notebookId, stage }) : [];
       } catch (_) { /* 台账读失败不影响质检 */ }
 
       return { success: true, data: { ...result, rejects } };
@@ -147,6 +144,8 @@ function register(ipcMain, getDeps) {
           .catch((e) => console.warn('[auto-archive] 批量归档失败：' + e.message)));
       } catch (e) { console.warn('[auto-archive] 批量归档触发失败：' + e.message); }
 
+      // 2026-09-30：确认全部落库（含脏标 / 解锁重算）后恰好发一次失效事件——别的标签页 / 会话里的「需重看」不用手动刷新（唯一入口见 v2/confirm-invalidate.js）
+      require('../../v2/confirm-invalidate').emitConfirmInvalidate(getDeps(), { notebookId, stage, channel: 'v2:confirmStageBatch', count: okItems.length });
       return {
         success: true,
         data: { confirmed: okItems.length, skipped, nextStage, workflowState },
@@ -175,12 +174,18 @@ function register(ipcMain, getDeps) {
       };
       if (!rec.notebookId || !rec.stage) return { success: false, error: '缺 notebookId / stage' };
 
-      fs.mkdirSync(path.dirname(LEDGER), { recursive: true });
-      fs.appendFileSync(LEDGER, JSON.stringify(rec) + '\n', 'utf8');
+      await feedback.record('reject', rec);
+      try { await feedback.markNotebook(getDeps().db, rec.notebookId); } catch (e) { console.warn('[reject-ledger] 课程反馈标记写入失败：' + e.message); }
+      // 2026-09-30 D1：勾的原因按确定性映射表（prompts/teacher-prefs/reject-reasons.md，零 AI）+ 老师写的那句话 → 本课程的偏好提议（proposed，不注入，
+      //   老师在偏好面板里「采纳」才生效）。失败只告警，不影响台账与返回（通道返回形状不变）。
+      try {
+        const inputs = require('../../services/teacher-prefs.service').rejectReasonPrefs({ reasons: rec.reasons, note: rec.note, stage: rec.stage, lessonNumber: rec.lessonNumber, artifactId: rec.artifactId, kind: 'reject_ledger', at: rec.at });
+        if (inputs.length) await require('../../services/teacher-prefs.service').proposeMany(getDeps().db, rec.notebookId, inputs, { now: rec.at });
+      } catch (e) { console.warn('[reject-ledger] 偏好提议写入失败（台账已记）：' + e.message); }
 
       // 同类否决计数 —— 达阈值时提示（2 次进 rubric 候选 / 3 次进 eval 考题）
-      const all = fs.readFileSync(LEDGER, 'utf8').split('\n').filter(Boolean)
-        .map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+      //   服务器账本只数本租户；JSON 账本数整本 JSONL（与改动前一致）
+      const all = await feedback.list('reject');
       const counts = {};
       all.forEach((r) => (r.reasons || []).forEach((k) => { counts[k] = (counts[k] || 0) + 1; }));
       const escalate = Object.entries(counts)
@@ -213,8 +218,8 @@ function register(ipcMain, getDeps) {
         detail: String(payload.detail || '').slice(0, 200),
       };
       if (!rec.notebookId || !rec.stage || !rec.code) return { success: false, error: '缺 notebookId / stage / code' };
-      fs.mkdirSync(path.dirname(IGNORE_LEDGER), { recursive: true });
-      fs.appendFileSync(IGNORE_LEDGER, JSON.stringify(rec) + '\n', 'utf8');
+      await feedback.record('ignore', rec);
+      try { await feedback.markNotebook(getDeps().db, rec.notebookId); } catch (e) { console.warn('[ignore-ledger] 课程反馈标记写入失败：' + e.message); }
       console.log(`[ignore-ledger] 第${rec.lessonNumber}节 ${rec.code} 已忽略（${rec.detail.slice(0, 40)}）`);
       return { success: true, data: rec };
     } catch (error) {
@@ -226,9 +231,10 @@ function register(ipcMain, getDeps) {
   // ── 读台账 ──────────────────────────────────────────────────
   ipcMain.handle('v2:getRejectLedger', async () => {
     try {
-      if (!fs.existsSync(LEDGER)) return { success: true, data: { records: [], stats: null } };
-      const records = fs.readFileSync(LEDGER, 'utf8').split('\n').filter(Boolean)
-        .map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+      // 与改动前一致：台账还没有（JSON 账本：文件不存在；服务器账本：本租户一条都没记过）→ stats 为 null
+      if (!feedback.pgOn() && !require('fs').existsSync(feedback.jsonlPath('reject'))) return { success: true, data: { records: [], stats: null } };
+      const records = await feedback.list('reject');
+      if (feedback.pgOn() && !records.length) return { success: true, data: { records: [], stats: null } };
       const byReason = {};
       records.forEach((r) => (r.reasons || []).forEach((k) => { byReason[k] = (byReason[k] || 0) + 1; }));
       const machineOkButRejected = records.filter((r) => r.machineStatus === 'ok').length;

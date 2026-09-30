@@ -17,6 +17,9 @@
 const { STAGE_ORDER, STAGE_TITLE, STAGE_PRIMARY_TYPE } = require('../../v2/contracts');
 const { upstreamStages } = require('../../v2/stage-graph');
 const { invokeHandler } = require('../_invoke');
+const { checkPptReferenceGate, persistedPptTemplateKey, GATE_CODE } = require('../../services/ppt-reference-gate.service');   // 2026-09-29 课件参考闸门
+const { hoursBlockers, lessonHoursMissingText } = require('../../v2/intake-blockers');   // 2026-09-29 缺项文案唯一出处（课程会话开课检查同源）
+const flowStore = require('../../jobs/flow-store');   // 2026-09-29 课程会话 B1：同课被会话托管时不接目标直达
 
 const ALLOWED_TARGETS = ['ppt', 'lecture', 'quiz', 'homework', 'video'];
 // 粗估：每节调用次数 / 分钟（写进 UI 的"预计"，不是承诺）
@@ -55,12 +58,18 @@ async function scheduleRows(db, notebookId) {
   const rows = sch && sch.content && Array.isArray(sch.content.schedule) ? sch.content.schedule : [];
   return rows.filter((r) => Number(r.session) > 0);
 }
+// 2026-09-29 课程会话 B2：产物 id = Date.now() + 0~9999 随机数，10 秒内先后建的两份按 id 比会随机颠倒（重做后可能取到旧版）——
+//   先比创建时间，同一毫秒再比 id
+function newerArtifact(a, b) {
+  const ta = new Date(a && a.createdAt || 0).getTime() || 0; const tb = new Date(b && b.createdAt || 0).getTime() || 0;
+  return ta !== tb ? ta > tb : Number(a.id) > Number(b.id);
+}
 async function confirmedByLesson(db, notebookId, stage) {
   const type = STAGE_PRIMARY_TYPE[stage];
   const map = new Map();
   (await db.listArtifacts({ notebookId })).filter((a) => a.type === type && a.stage === stage && isConfirmed(a)).forEach((a) => {
     const ln = lessonNumberOf(a);
-    if (ln > 0 && (!map.has(ln) || Number(a.id) > Number(map.get(ln).id))) map.set(ln, a);
+    if (ln > 0 && (!map.has(ln) || newerArtifact(a, map.get(ln)))) map.set(ln, a);
   });
   return map;
 }
@@ -73,8 +82,10 @@ async function hasUnreviewedAutoPath(db, notebookId) {
   return STAGE_ORDER.filter((s) => stages.has(s));
 }
 // 与前端 V2App.generateOneDesign 的 lessonForm 构造同字段（canvas 断言锁两边字段集一致）
+// 2026-09-29 老师拍板⑥：进度表缺学时不再按 2 学时兜底（H14）——抛 LESSON_HOURS_MISSING，文案「第 N 次课缺学时，请到进度表补」
 function lessonFormFromRow(row, fallbackTopic = '') {
-  const hours = Number(row.hours) || 2;
+  const hours = Number(row.hours);
+  if (!(hours > 0)) { const e = new Error(lessonHoursMissingText(Number(row.session))); e.code = 'LESSON_HOURS_MISSING'; e.noRetry = true; throw e; }
   const theory = Math.round((hours / 2) * 2) / 2;
   return {
     lessonNumber: Number(row.session),
@@ -119,6 +130,7 @@ async function buildPlan(db, notebookId, target) {
     ? Math.floor(Number(notebook.totalHours) / Number(notebook.hoursPerSession)) : 0;
   let calls = 0; let minutes = 0;
   const steps = [];
+  let designDone = null;   // 已有确认设计的节不再需要学时（缺学时只拦还要生成设计的节）
   for (const stage of path) {
     if (stage === 'schedule') {
       if (!scheduleDone) { calls += EST.schedule.calls; minutes += EST.schedule.minutes; }
@@ -126,6 +138,7 @@ async function buildPlan(db, notebookId, target) {
       continue;
     }
     const confirmedSet = scheduleDone ? await confirmedByLesson(db, notebookId, stage) : null;
+    if (stage === 'design' && confirmedSet) designDone = new Set(confirmedSet.keys());
     const have = scheduleDone ? lessons.filter((ln) => confirmedSet.has(ln)).length : 0;
     const need = scheduleDone ? lessons.length : null;
     const missing = need === null ? (estLessons || null) : Math.max(0, need - have);
@@ -133,21 +146,23 @@ async function buildPlan(db, notebookId, target) {
     if (missing === null) { /* 进度表未定且基本信息也估不出节数：按未知记 */ } else { calls += est.calls * missing; minutes += est.minutes * missing; }
     steps.push({ stage, title: STAGE_TITLE[stage] || stage, status: need !== null && have >= need ? 'done' : (have > 0 ? 'partial' : 'todo'), have, need });
   }
-  const blockers = [];
   // 2026-09-26 台账 B13①：字段现在在「备课资料 → 课程基本信息」；每学时分钟数原来不在预检里，点开始后进度表立刻失败「缺少 1 学时分钟数」
-  const WHERE = '——到「备课资料 → 课程基本信息」填一下';
-  if (!scheduleDone && path.includes('schedule')) {
-    if (!(Number(notebook.hoursPerSession) > 0)) blockers.push('缺「每次课学时」' + WHERE + '（例如 2）');
-    if (!(Number(notebook.totalHours) > 0)) blockers.push('缺「总学时」' + WHERE);
+  // 2026-09-29：文案收进 v2/intake-blockers（课程会话开课检查调同一个函数，逐字同源）；老师拍板⑥ 进度表缺学时的次课也进 blockers
+  const blockers = hoursBlockers({ notebook, rows, designDone, needSchedule: !scheduleDone && path.includes('schedule'), needLessonHours: path.includes('design') });
+  // 2026-09-29 课件参考闸门预告：要铺课件且「其他学校参考」三类没确认齐 → 先说清（铺到课件阶段会停下，不继续铺讲稿）
+  const warnings = [];
+  const pptStep = steps.find((x) => x.stage === 'ppt');
+  if (pptStep && pptStep.status !== 'done') {
+    const g = await checkPptReferenceGate(db, notebookId, { notebook });
+    if (!g.ok) warnings.push(`铺到课件时会停下：${g.error}`);
   }
-  if (!(Number(notebook.minutesPerHour) > 0)) blockers.push('缺「每学时分钟数」' + WHERE + '（按学校标准 40 / 45 / 50；进度表、教学设计、讲稿都要它）');
   const ja = jobsApi();
   const liveJob = ja ? await ja.latest({ notebookId, channel: RUN_CHANNEL, live: true }) : null;
   const running = JOBS.get(notebookId);
   return {
     target, targetTitle: STAGE_TITLE[target] || target, path: steps, lessons: scheduleDone ? lessons.length : null,
     lessonsEstimated: scheduleDone ? null : (estLessons || null),
-    blockers, estimate: { calls, minutes: Math.round(minutes), unknownLessons: !scheduleDone && !estLessons },
+    blockers, warnings, estimate: { calls, minutes: Math.round(minutes), unknownLessons: !scheduleDone && !estLessons },
     running: liveJob ? { id: 'ap-' + liveJob.id, target: liveJob.payload && liveJob.payload.target } : (running && running.status === 'running' ? { id: running.id, target: running.target } : null),
   };
 }
@@ -213,7 +228,8 @@ async function runJob(job, deps) {
         const sayActive = () => say(stage, inFlight.size > 1 ? `并行生成第 ${[...inFlight].sort((a, b) => a - b).join('、')} 节教学设计…（同时 ${inFlight.size} 节）` : `正在生成第 ${[...inFlight][0] || ''} 节教学设计…`, { lessonNumber: [...inFlight][0] || null });
         const { stopped: dStop } = await runLessons(todoRows, async (row) => {
           const ln = Number(row.session);
-          const lessonForm = lessonFormFromRow(row);
+          let lessonForm;
+          try { lessonForm = lessonFormFromRow(row); } catch (e) { step({ stage, lessonNumber: ln, ok: false, code: e.code, error: e.message }); job.notes.push(e.message); return; }
           if (!lessonForm.topic) { step({ stage, lessonNumber: ln, ok: false, error: '进度表这一行缺主题' }); job.notes.push(`第 ${ln} 节：进度表缺主题，跳过`); return; }
           inFlight.add(ln); sayActive();
           try {
@@ -248,8 +264,17 @@ async function runJob(job, deps) {
         const have = await confirmedByLesson(db, notebookId, 'ppt');
         if (!designs.size) throw new Error('没有任何已确认的教学设计，课件铺不了');
         const wf = await db.getWorkflowState(notebookId) || {};
-        const templateKey = wf.pptTemplateKey || 'magazine_editorial';
+        // 2026-09-29：模板 / 配图风格 / 版式模式 / 参考一律读库里老师确认过的（原来模板读一个从没人写过的键、参考写死为空）
+        const templateKey = wf.pptTemplateKey || await persistedPptTemplateKey(db, notebookId, 'magazine_editorial');
         const pptTodo = Array.from(designs.entries()).sort((a, b) => a[0] - b[0]).filter(([ln]) => { if (have.has(ln)) { step({ stage, lessonNumber: ln, ok: true, skipped: true }); return false; } return true; });
+        // 2026-09-29 课件参考闸门（与 v2:generatePptPlan 同一条规则）：「其他学校参考」三类没确认齐 → 停在课件阶段，
+        //   任务台 / 运行事件写明缺哪类，不静默跳过、不继续铺讲稿。
+        const refGate = pptTodo.length ? await checkPptReferenceGate(db, notebookId, { notebook: nb, wf }) : { ok: true, refs: [] };
+        if (!refGate.ok) {
+          step({ stage, ok: false, code: refGate.code, missing: refGate.missing, error: refGate.error });
+          throw new Error(`课件阶段停下：${refGate.error}`);
+        }
+        let gateHit = '';
         const pptFlight = new Set();
         const pptSay = () => say(stage, pptFlight.size > 1 ? `并行生成第 ${[...pptFlight].sort((a, b) => a - b).join('、')} 节课件骨架…（同时 ${pptFlight.size} 节）` : `正在生成第 ${[...pptFlight][0] || ''} 节课件骨架…`, { lessonNumber: [...pptFlight][0] || null });
         const { stopped: pStop } = await runLessons(pptTodo, async ([ln, d]) => {
@@ -258,8 +283,9 @@ async function runJob(job, deps) {
             const lm = lessonMetaFromDesign(d);
             const plan = await invokeHandler('v2:generatePptPlan', {
               notebookId, designId: d.id, courseName, prevPages: [], imageAspect: '16:9', imageQuality: 'medium',
-              templateKey, mainAccentColor: '', imageStylePreset: wf.pptImageStylePreset || 'flat', externalReferences: [],
+              templateKey, mainAccentColor: '', imageStylePreset: wf.pptImageStylePreset || 'flat', externalReferences: refGate.refs,
             });
+            if (plan && plan.success === false && plan.code === GATE_CODE) gateHit = plan.error;   // 铺路中途老师改了模式 / 删了参考
             if (!plan || !plan.success) throw new Error((plan && plan.error) || '大纲生成失败');
             const raw = plan.data && (Array.isArray(plan.data.pages) && plan.data.pages.length ? plan.data.pages : plan.data.pptPages);
             const pages = ensurePagePrompts(raw, courseName).map((p) => ({ ...p, _lessonNumber: ln }));
@@ -275,6 +301,7 @@ async function runJob(job, deps) {
           finally { pptFlight.delete(ln); }
         }, { shouldStop: cancelled });
         if (pStop) return;
+        if (gateHit) throw new Error(`课件阶段停下：${gateHit}`);
         continue;
       }
       // ── ④ 讲稿（按节，需已确认课件 + 设计）──
@@ -361,6 +388,8 @@ function register(ipcMain, getDeps) {
       // 批 3（2026-09-07）：Postgres 模式 → 登记一张 v2:autoPathRun 的单，Worker 领走跑；页面关掉照跑，刷新照看。
       const ja = jobsApi();
       if (ja) {
+        const hosted = await flowStore.hostedBlock(typeof ja.tenant === 'function' ? ja.tenant() : null, notebookId, upstreamStages(target));   // 课程会话托管中 → 互斥
+        if (hosted) return hosted;
         if (plan.running) return { success: false, error: '这门课已有一个自动铺路任务在跑，等它结束或先取消' };
         const { job: j } = await ja.enqueue({ channel: RUN_CHANNEL, payload: { notebookId, target }, idempotencyKey: 'autopath:' + notebookId, scope: { notebookId, lessonNumber: null }, maxAttempts: 1 });
         return { success: true, data: { jobId: 'ap-' + j.id, plan } };
@@ -443,4 +472,4 @@ function register(ipcMain, getDeps) {
   });
 }
 
-module.exports = { register, scheduleRows, buildPlan, hasUnreviewedAutoPath, lessonFormFromRow, ensurePagePrompts, ALLOWED_TARGETS, LESSON_CONCURRENCY, runLessons, _JOBS: JOBS };
+module.exports = { register, scheduleRows, confirmedByLesson, newerArtifact, buildPlan, hasUnreviewedAutoPath, lessonFormFromRow, ensurePagePrompts, ALLOWED_TARGETS, LESSON_CONCURRENCY, runLessons, _JOBS: JOBS };

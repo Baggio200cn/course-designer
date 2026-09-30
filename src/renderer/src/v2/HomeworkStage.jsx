@@ -133,7 +133,7 @@ export default function HomeworkStage({ selectedNotebookId, api, assistantStatus
       const res = await api.homeworkGenerateV2({
         notebookId: selectedNotebookId,
         lessonNumber: selectedLesson.lessonNumber,
-        options: { taskCount: 4 },
+        options: {},   // 老师拍板 ⑦：题数由服务器从进度表该节「作业次数」读，缺则明说（不再写死 4）
       });
       if (!res?.success) {
         window.alert(`生成失败：${res?.error || '未知'}`);
@@ -254,12 +254,12 @@ export default function HomeworkStage({ selectedNotebookId, api, assistantStatus
     try {
       // 2026-09-08 Web 模式一节一张单（生成 + 保存在服务器端）；刷新不丢
       if (typeof window !== 'undefined' && window.__YUKE_WEB__ && typeof api.homeworkLessonBatchStepV2 === 'function') {
-        const r = await api.homeworkLessonBatchStepV2({ notebookId: selectedNotebookId, lessonNumber: lesson.lessonNumber, topic: lesson.topic, options: { taskCount: 4 } });
+        const r = await api.homeworkLessonBatchStepV2({ notebookId: selectedNotebookId, lessonNumber: lesson.lessonNumber, topic: lesson.topic, options: {} });
         const list = await api.homeworkListV2(selectedNotebookId);
         if (list?.success) setSavedHomeworks(list.data?.homeworks || []);
         return r?.success ? (r.data || { ok: false, error: '空返回' }) : { ok: false, error: r?.error || '出作业失败' };
       }
-      const g = await api.homeworkGenerateV2({ notebookId: selectedNotebookId, lessonNumber: lesson.lessonNumber, options: { taskCount: 4 } });
+      const g = await api.homeworkGenerateV2({ notebookId: selectedNotebookId, lessonNumber: lesson.lessonNumber, options: {} });
       if (!g?.success) return { ok: false, error: g?.error || '出作业失败' };
       const hs = g.data?.homeworkSet;
       if (!hs) return { ok: false, error: '无作业集' };
@@ -310,7 +310,7 @@ export default function HomeworkStage({ selectedNotebookId, api, assistantStatus
           <>
             <BatchLessonPanel notebookId={selectedNotebookId} postFix={{ label: 'AI 先修', run: (ln) => api.homeworkAutoFixV2({ notebookId: selectedNotebookId, lessonNumber: ln }) }} upstreamPending={{ label: '讲稿', lessons: lecturePending, action: { label: '✅ 一键放行质检通过的讲稿', run: async () => { const r = await api.confirmStageBatchV2({ notebookId: selectedNotebookId, stage: 'lecture' }); if (!r?.success) { window.alert(`放行失败：${r?.error || '未知'}`); return; } setLessonsReloadToken((t) => t + 1); onStageDataChanged?.(); } } }} stageLabel="课后作业" lessons={_batchLessons} generateOne={generateOneHomework} busy={busy || generating} api={api}
               onBatchFinished={() => { setReviewToken((t) => t + 1); onStageDataChanged?.(); api.homeworkListV2(selectedNotebookId).then((x) => { if (x?.success) setSavedHomeworks(x.data?.homeworks || []); }).catch(() => {}); }}
-              serverRun={{ stage: 'homework', item: (l) => ({ topic: l.topic, options: { taskCount: 4 } }) }} />
+              serverRun={{ stage: 'homework', item: (l) => ({ topic: l.topic, options: {} }) }} />
             <div className="v2-inline-actions" style={{ marginTop: 8 }}>
               <button className="v2-btn v2-btn-secondary" disabled={busy || generating}
                 onClick={async () => {

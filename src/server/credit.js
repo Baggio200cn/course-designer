@@ -327,7 +327,32 @@ async function precheck(channel, payload, tenant) {
   if (b && b.expired) return `学校订阅已于 ${new Date(b.validTo).toLocaleDateString('zh-CN')} 到期，请联系学校管理员续费。`;
   return `学校额度不足：${ln ? `第 ${ln} 节` : ''}「${STAGE_LABEL[stage]}」需要 ${STAGE_WEIGHTS[stage]} Credit，学校当前剩余 ${Math.max(0, b ? b.remaining : 0)} Credit。请联系学校管理员购买加油包。`;
 }
-const meter = { watches, run };
+/**
+ * 课程会话预估（只读 · 2026-09-29 B1）：lessons × stages 里还没扣过（也没在占用）的环节权重累加，与学校余额比较。
+ *   会话通道本身不进 CHANNEL_STAGE（子调用走已计量的 handler，同一幂等键只扣一次）；这里只在样章通过 / 批量开跑前算够不够。
+ *   没开计量 / 老码 / 管理员 → { metered:false, ok:true }。
+ */
+async function estimateFlow(tenant, notebookId, lessons, stages) {
+  const nb = toInt(notebookId);
+  const ls = [...new Set((Array.isArray(lessons) ? lessons : []).map(toInt).filter((n) => n > 0))];
+  const st = [...new Set((Array.isArray(stages) ? stages : []).filter((s) => Object.prototype.hasOwnProperty.call(STAGE_WEIGHTS, s)))];
+  const base = { metered: false, ok: true, need: 0, remaining: null, items: [] };
+  if (!enabled() || !tenant || !(nb > 0)) return base;
+  const sch = schoolOfTenant(tenant); if (!sch) return base;
+  const keys = [];
+  for (const ln of ls) for (const s of st) keys.push({ ln, s, key: stageKey(tenant, nb, ln, s) });
+  const have = new Set();
+  if (keys.length) {
+    const r = await pg().query(`SELECT idem_key FROM credit_ledger WHERE idem_key = ANY($1) AND (status = 'charged' OR (status = 'held' AND updated_at > now() - interval '${HOLD_TTL_MIN} minutes'))`, [keys.map((k) => k.key)]);
+    for (const x of r.rows) have.add(x.idem_key);
+  }
+  const items = keys.filter((k) => !have.has(k.key)).map((k) => ({ lessonNumber: k.ln, stage: k.s, credits: STAGE_WEIGHTS[k.s] }));
+  const need = items.reduce((a, b) => a + b.credits, 0);
+  const b = await balance(sch.schoolId);
+  const remaining = b ? b.remaining : 0;
+  return { metered: true, ok: remaining >= need, need, remaining, items, schoolId: sch.schoolId };
+}
+const meter = { watches, run, estimateFlow };
 
 // ── 管理：建校 / 加油包 / 续期 / 调整 ─────────────────────────────────────
 const dayStart = (s) => { const d = s ? new Date(s + (String(s).length <= 10 ? 'T00:00:00+08:00' : '')) : new Date(); if (Number.isNaN(d.getTime())) throw new Error('日期格式应为 YYYY-MM-DD：' + s); return d; };
@@ -501,7 +526,7 @@ async function reportCsv(schoolId) {
 module.exports = {
   STAGE_WEIGHTS, STAGE_LABEL, TIERS, PACKS, CHANNEL_STAGE, CLEAR_CHANNEL, CREDITS_PER_LESSON, REBUILD_CREDITS, IMAGE_FREE, IMAGE_BLOCK, IMAGE_BLOCK_CREDITS, CARRY_RATE,
   enabled, meterState, setMeterFlag, pgReady, setAdminCodes, schoolOfTenant, codeInfo, balance, getSchool,
-  holdStage, commitStage, releaseStage, markRebuild, imageGate, imageAfter, precheck, meter,
+  holdStage, commitStage, releaseStage, markRebuild, imageGate, imageAfter, precheck, estimateFlow, meter,
   createSchool, addPack, adjust, renew, listSchools, accountsOf, createSchoolInvite, setInviteDisabled,
   usageRows, accountSummary, reportCsv, courseUsed,
 };

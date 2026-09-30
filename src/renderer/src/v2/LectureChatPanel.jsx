@@ -8,6 +8,7 @@
  *   - 修改历史可回滚
  */
 import React, { useState, useRef } from 'react';
+import { readFileToText } from './file-ingest';   // 2026-09-29：上传读文件唯一实现
 
 const api = window.electronAPI;
 
@@ -43,32 +44,32 @@ export default function LectureChatPanel({
       let content = '';
       let kind = 'text';
       if (ext === 'docx') {
-        const buf = await file.arrayBuffer();
-        const base64 = btoa(new Uint8Array(buf).reduce((d, b) => d + String.fromCharCode(b), ''));
-        const res = await api.readDocxContent({ base64, filename: file.name });
+        // 2026-09-29：读文件走 file-ingest 唯一实现（不再逐字节拼 base64；>20MB 走 /api/upload）；上限沿用解析器原默认
+        const _rf = await readFileToText(file, api, { maxChars: 5000 });
+        const res = _rf.ok ? { success: true, data: { text: _rf.text } } : { success: false, error: _rf.error };
         if (!res?.success) throw new Error(res?.error || 'docx 解析失败');
         content = res.data?.text || '';
         kind = 'docx';
       } else if (ext === 'pptx') {
-        const buf = await file.arrayBuffer();
-        const base64 = btoa(new Uint8Array(buf).reduce((d, b) => d + String.fromCharCode(b), ''));
-        const res = await api.readPptxContent({ base64, filename: file.name });
+        // 2026-09-29：读文件走 file-ingest 唯一实现（不再逐字节拼 base64；>20MB 走 /api/upload）；上限沿用解析器原默认
+        const _rf = await readFileToText(file, api, { maxChars: 8000 });
+        const res = _rf.ok ? { success: true, data: { text: _rf.text } } : { success: false, error: _rf.error };
         if (!res?.success) throw new Error(res?.error || 'pptx 解析失败');
         content = res.data?.text || '';
         kind = 'pptx';
       } else if (ext === 'pdf') {
         if (typeof api.readPdfContent !== 'function') throw new Error('PDF 解析尚未启用（D6.4 待加）');
-        const buf = await file.arrayBuffer();
-        const base64 = btoa(new Uint8Array(buf).reduce((d, b) => d + String.fromCharCode(b), ''));
-        const res = await api.readPdfContent({ base64, filename: file.name });
+        // 2026-09-29：读文件走 file-ingest 唯一实现（不再逐字节拼 base64；>20MB 走 /api/upload）；上限沿用解析器原默认
+        const _rf = await readFileToText(file, api, { maxChars: 8000 });
+        const res = _rf.ok ? { success: true, data: { text: _rf.text } } : { success: false, error: _rf.error };
         if (!res?.success) throw new Error(res?.error || 'pdf 解析失败');
         content = res.data?.text || '';
         kind = 'pdf';
       } else if (['png', 'jpg', 'jpeg', 'webp', 'bmp'].includes(ext)) {
         if (typeof api.readImageOcr !== 'function') throw new Error('图片 OCR 尚未启用（D6.4 待加 vision endpoint）');
-        const buf = await file.arrayBuffer();
-        const base64 = btoa(new Uint8Array(buf).reduce((d, b) => d + String.fromCharCode(b), ''));
-        const res = await api.readImageOcr({ base64, filename: file.name });
+        // 2026-09-29：读文件走 file-ingest 唯一实现（不再逐字节拼 base64；>20MB 走 /api/upload）；上限沿用解析器原默认
+        const _rf = await readFileToText(file, api, { maxChars: 8000 });
+        const res = _rf.ok ? { success: true, data: { text: _rf.text } } : { success: false, error: _rf.error };
         if (!res?.success) throw new Error(res?.error || '图片 OCR 失败');
         content = res.data?.text || '';
         kind = 'image-ocr';

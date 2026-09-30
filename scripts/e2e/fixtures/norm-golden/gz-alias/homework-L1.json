@@ -1,0 +1,59 @@
+{
+ "calls": [
+  {
+   "sha256": "d4f2d90f58437002a6e3997c1df0fada848f49c2502b0644a55d07d718105f33",
+   "endpoint": "/api/v3/chat/completions",
+   "model": "ep-golden-text",
+   "temperature": 0.5,
+   "max_tokens": 8000,
+   "response_format": {
+    "type": "json_object"
+   },
+   "reasoning_effort": null,
+   "extraKeys": [],
+   "systemSha": "2278e34f0b1c3900628265e3cbd542ad27db30ec76a981cc3ad38ea4b82e665a",
+   "userSha": "607d8314adad0c0de591d2ee7728e51a49a24f056c8e7f6932cc91850c13a6b9"
+  }
+ ],
+ "result": {
+  "artifact": {
+   "content": {
+    "metadata": {
+     "chapter": "一",
+     "estimatedHours": 0.7,
+     "lessonNumber": 1,
+     "topic": "品牌视觉识别",
+     "totalEstimatedMinutes": 40,
+     "totalTasks": 1
+    },
+    "tasks": [
+     {
+      "deliverables": "图文记录一份",
+      "description": "按课堂步骤独立完成并提交记录",
+      "estimatedMinutes": 40,
+      "evaluationCriteria": [
+       "步骤完整",
+       "表达清楚"
+      ],
+      "id": "hw1",
+      "knowledgePoints": [
+       "知识点1"
+      ],
+      "referenceMaterials": [
+       "课堂讲义"
+      ],
+      "title": "本节作业 1：完成一份实操记录",
+      "type": "practice"
+     }
+    ]
+   },
+   "type": "homework_set"
+  },
+  "step": {
+   "data": {
+    "ok": true
+   },
+   "success": true
+  }
+ }
+}

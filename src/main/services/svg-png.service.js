@@ -8,7 +8,7 @@
  * 实现：隐藏 BrowserWindow 装载 SVG 后整页截图。项目里已有 3 份 renderHtmlToPngBuffer
  * 副本（Phase-9 经验 1 的反面教材）——本文件是 SVG→PNG 的**唯一实现**，别再复制。
  */
-const { BrowserWindow } = require('electron');
+const { BrowserWindow } = require('../host/electron');
 
 /**
  * @param {string} svg 完整 <svg> 文本（需带 width/height 或 viewBox）

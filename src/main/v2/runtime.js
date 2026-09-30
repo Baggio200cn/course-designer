@@ -758,7 +758,8 @@ function createV2Runtime(deps = {}) {
           //   入持久化白名单——此前保存即丢，前端默认值打回 gnfz。未带字段时跳过不覆盖。
           try {
             const wfPatch = {};
-            if (payload.styleMode === 'gnfz' || payload.styleMode === 'reference') wfPatch.pptStyleMode = payload.styleMode;
+            // 2026-09-29：模式写入走单一规则（老师显式切换带 explicit 标记；随整页保存的当前值不覆盖老师的显式选择）
+            Object.assign(wfPatch, require('../../shared/teaching-mode').pptStyleModePatch(payload, typeof db.getWorkflowState === 'function' ? await db.getWorkflowState(notebookId) : null));
             if (typeof payload.imageStylePreset === 'string' && payload.imageStylePreset) wfPatch.pptImageStylePreset = payload.imageStylePreset;
             if (Object.keys(wfPatch).length) await db.upsertWorkflowState(notebookId, wfPatch);
           } catch (e) { console.warn('[savePptStage] styleMode 持久化失败：' + e.message); }
@@ -935,7 +936,8 @@ function createV2Runtime(deps = {}) {
           // F61：confirm 路径同样持久化 styleMode/imageStylePreset（与 save 同规则）
           try {
             const wfPatch = {};
-            if (payload.styleMode === 'gnfz' || payload.styleMode === 'reference') wfPatch.pptStyleMode = payload.styleMode;
+            // 2026-09-29：模式写入走单一规则（老师显式切换带 explicit 标记；随整页保存的当前值不覆盖老师的显式选择）
+            Object.assign(wfPatch, require('../../shared/teaching-mode').pptStyleModePatch(payload, typeof db.getWorkflowState === 'function' ? await db.getWorkflowState(notebookId) : null));
             if (typeof payload.imageStylePreset === 'string' && payload.imageStylePreset) wfPatch.pptImageStylePreset = payload.imageStylePreset;
             if (Object.keys(wfPatch).length) await db.upsertWorkflowState(notebookId, wfPatch);
           } catch (e) { console.warn('[confirmPptStage] styleMode 持久化失败：' + e.message); }

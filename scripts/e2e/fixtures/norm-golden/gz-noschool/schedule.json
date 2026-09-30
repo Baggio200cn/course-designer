@@ -1,0 +1,271 @@
+{
+ "calls": [
+  {
+   "sha256": "047c3b36a1be6102bacd5de86c4418438a2f16d8ba10f2e9d6fe09f080ef70db",
+   "endpoint": "/api/v3/chat/completions",
+   "model": "ep-golden-text",
+   "temperature": 0.2,
+   "max_tokens": 6000,
+   "response_format": null,
+   "reasoning_effort": null,
+   "extraKeys": [],
+   "systemSha": "0e7b37a9848e4351c30d96bf1bbb77f81c2bd724a6ec3533efcef04b5eef417f",
+   "userSha": "0009e725a0f9358a53f9decefc00bd7ab2e07ca57b5257f543a234106c6e1e5e"
+  }
+ ],
+ "result": {
+  "artifact": {
+   "_fabricationAudit": {
+    "checkedFields": [
+     "courseName",
+     "teacher",
+     "school",
+     "department",
+     "semester",
+     "className",
+     "textbook",
+     "theoryHours",
+     "practiceHours",
+     "examHours"
+    ],
+    "corrections": [
+     {
+      "aiValue": "0",
+      "correctedTo": "4",
+      "field": "practiceHours"
+     },
+     {
+      "aiValue": "4",
+      "correctedTo": "0",
+      "field": "examHours"
+     }
+    ],
+    "count": 2,
+    "status": "corrected"
+   },
+   "_stats": {
+    "actualTotalHours": 4,
+    "chapterUniqueCount": 1,
+    "expectedRowCount": 2,
+    "expectedTotalHours": 4,
+    "hoursPerSession": 2,
+    "rowCountMatch": true,
+    "scheduleRowCount": 2,
+    "totalHoursMatch": true
+   },
+   "additionalNotes": "",
+   "difficulties": [],
+   "evaluation": {
+    "approach": "",
+    "components": [
+     "考勤",
+     "作业",
+     "课堂表现"
+    ],
+    "weights": {}
+   },
+   "experimentTopics": [],
+   "header": {
+    "className": "金样班",
+    "courseName": "服装陈列与展示设计",
+    "department": "",
+    "examHours": 0,
+    "hoursPerSession": 2,
+    "minutesPerHour": 40,
+    "practiceHours": 4,
+    "school": "",
+    "semester": "",
+    "teacher": "金样老师",
+    "textbook": "",
+    "theoryHours": 0,
+    "totalHours": 4
+   },
+   "keyPoints": [],
+   "methods": [
+    "讲授法"
+   ],
+   "objective": "",
+   "schedule": [
+    {
+     "_methodReasoning": "",
+     "chapter": "一",
+     "chapterDisplay": "一",
+     "chapterSub": "",
+     "chapterTitle": "",
+     "content": "陈列的基本原则",
+     "homework": 1,
+     "hours": 2,
+     "method": "讲授+实操",
+     "methodAlternatives": [],
+     "session": 1,
+     "week": 1
+    },
+    {
+     "_methodReasoning": "",
+     "chapter": "一",
+     "chapterDisplay": "一",
+     "chapterSub": "",
+     "chapterTitle": "",
+     "content": "橱窗展示设计",
+     "homework": 1,
+     "hours": 2,
+     "method": "讲授+实操",
+     "methodAlternatives": [],
+     "session": 2,
+     "week": 2
+    }
+   ]
+  },
+  "confirm": {
+   "data": {
+    "confirmed": true,
+    "unlockedStages": [
+     "material",
+     "schedule",
+     "design"
+    ],
+    "workflowState": {
+     "currentArtifactRefs": {},
+     "currentStage": "design",
+     "unlockedStages": [
+      "material",
+      "schedule",
+      "design"
+     ]
+    }
+   },
+   "success": true
+  },
+  "generate": {
+   "data": {
+    "anchorBlocking": false,
+    "anchorCheck": {
+     "aiDrafted": [],
+     "checked": true,
+     "sourceHasChapterTitles": false,
+     "total": 0,
+     "unverified": []
+    },
+    "anchorRepairable": false,
+    "contentCheck": {
+     "aiDrafted": [],
+     "checked": true,
+     "rewritten": [],
+     "sourceHasLessonTitles": false,
+     "total": 2
+    },
+    "headerWarnings": [],
+    "materialTableApplied": {
+     "fields": {},
+     "matched": 0,
+     "missingSessions": [],
+     "used": false
+    },
+    "noMaterials": false,
+    "schedule": {
+     "_fabricationAudit": {
+      "checkedFields": [
+       "courseName",
+       "teacher",
+       "school",
+       "department",
+       "semester",
+       "className",
+       "textbook",
+       "theoryHours",
+       "practiceHours",
+       "examHours"
+      ],
+      "corrections": [
+       {
+        "aiValue": "0",
+        "correctedTo": "4",
+        "field": "practiceHours"
+       },
+       {
+        "aiValue": "4",
+        "correctedTo": "0",
+        "field": "examHours"
+       }
+      ],
+      "count": 2,
+      "status": "corrected"
+     },
+     "_stats": {
+      "actualTotalHours": 4,
+      "chapterUniqueCount": 1,
+      "expectedRowCount": 2,
+      "expectedTotalHours": 4,
+      "hoursPerSession": 2,
+      "rowCountMatch": true,
+      "scheduleRowCount": 2,
+      "totalHoursMatch": true
+     },
+     "additionalNotes": "",
+     "difficulties": [],
+     "evaluation": {
+      "approach": "",
+      "components": [
+       "考勤",
+       "作业",
+       "课堂表现"
+      ],
+      "weights": {}
+     },
+     "experimentTopics": [],
+     "header": {
+      "className": "金样班",
+      "courseName": "服装陈列与展示设计",
+      "department": "",
+      "examHours": 0,
+      "hoursPerSession": 2,
+      "minutesPerHour": 40,
+      "practiceHours": 4,
+      "school": "",
+      "semester": "",
+      "teacher": "金样老师",
+      "textbook": "",
+      "theoryHours": 0,
+      "totalHours": 4
+     },
+     "keyPoints": [],
+     "methods": [
+      "讲授法"
+     ],
+     "objective": "",
+     "schedule": [
+      {
+       "_methodReasoning": "",
+       "chapter": "一",
+       "chapterDisplay": "一",
+       "chapterSub": "",
+       "chapterTitle": "",
+       "content": "陈列的基本原则",
+       "homework": 1,
+       "hours": 2,
+       "method": "讲授+实操",
+       "methodAlternatives": [],
+       "session": 1,
+       "week": 1
+      },
+      {
+       "_methodReasoning": "",
+       "chapter": "一",
+       "chapterDisplay": "一",
+       "chapterSub": "",
+       "chapterTitle": "",
+       "content": "橱窗展示设计",
+       "homework": 1,
+       "hours": 2,
+       "method": "讲授+实操",
+       "methodAlternatives": [],
+       "session": 2,
+       "week": 2
+      }
+     ]
+    }
+   },
+   "success": true
+  }
+ }
+}

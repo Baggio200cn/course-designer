@@ -17,6 +17,8 @@
  * 桌面版 / JSON 账本模式没有任务表：batchRunStart 返回 code:'NO_SERVER_BATCH'，页面走原来的页面端批量。
  */
 const { invokeHandler, invokeHandlerWithEvent } = require('../_invoke');
+const { checkPptReferenceGate } = require('../../services/ppt-reference-gate.service');   // 2026-09-29 课件参考闸门
+const flowStore = require('../../jobs/flow-store');   // 2026-09-29 课程会话 B1：同课同环节被会话托管时不接手动批量
 
 const RUN_CHANNEL = 'v2:batchRun';
 const jobsApi = () => (global.__yukeJobs && global.__yukeJobs.enabled ? global.__yukeJobs : null);
@@ -126,6 +128,14 @@ function register(ipcMain, getDeps) {
         .map((it) => ({ lessonNumber: Number(it && it.lessonNumber), payload: (it && it.payload && typeof it.payload === 'object') ? it.payload : {} }))
         .filter((it) => it.lessonNumber > 0);
       if (!items.length) return { success: false, error: '一节都没选' };
+      // 2026-09-29 课件参考闸门：「其他学校参考」模式三类没确认齐 → 不登记运行单（与 v2:generatePptPlan 同一条规则，库为准）
+      if (stage === 'ppt') {
+        const g = await checkPptReferenceGate(getDeps().db, notebookId);
+        if (!g.ok) return { success: false, code: g.code, noRetry: true, error: g.error, data: { missing: g.missing } };
+      }
+      // 2026-09-29 课程会话 B1：同课同环节正由课程会话托管 → 不登记手动批量（会话那边也不在手动批量在跑时开段，两边互斥）
+      const hosted = await flowStore.hostedBlock(typeof ja.tenant === 'function' ? ja.tenant() : null, notebookId, [stage]);
+      if (hosted) return hosted;
       const seen = new Set(); const uniq = items.filter((it) => (seen.has(it.lessonNumber) ? false : (seen.add(it.lessonNumber), true)));
       const concurrency = Math.max(1, Math.min(LESSON_CONCURRENCY, Number(payload.concurrency) || LESSON_CONCURRENCY));
       const running = await ja.latest({ notebookId, channel: RUN_CHANNEL, live: true, stage });
@@ -187,7 +197,7 @@ function register(ipcMain, getDeps) {
     if (stage === 'design') {
       const ap = require('./autopath.handlers');
       const designRows = await ap.scheduleRows(db, notebookId);
-      buildDesign = (ln) => { const row = designRows.find((r) => Number(r.session) === Number(ln)); return row ? ap.lessonFormFromRow(row) : null; };
+      buildDesign = (ln) => { const row = designRows.find((r) => Number(r.session) === Number(ln)); return row ? ap.lessonFormFromRow(row) : null; };   // 缺学时抛 LESSON_HOURS_MISSING（老师拍板⑥，不再按 2 学时兜底）
     }
 
     let state = null;
@@ -215,6 +225,14 @@ function register(ipcMain, getDeps) {
       } : undefined,
     });
 
+    // 2026-09-29 课件参考闸门：登记后老师又切了模式 / 删了参考 → 整批不开工，事件里写明缺哪类（每节在 v2:generatePptPlan 还会再过一次同一闸门）
+    if (stage === 'ppt') {
+      const g = await checkPptReferenceGate(db, notebookId);
+      if (!g.ok) {
+        ev('finished', null, { status: 'blocked', code: g.code, missing: g.missing, error: g.error });
+        return { success: false, code: g.code, error: g.error, data: { status: 'blocked', missing: g.missing, done: [...doneSet], failed: [], skipped: [] } };
+      }
+    }
     ev('started', null, { total: items.length, resumed: doneSet.size > 0, done: [...doneSet], fix: Boolean(payload.fix) });
     await flush();
     const concurrency = Math.max(1, Math.min(LESSON_CONCURRENCY, Number(payload.concurrency) || 1));
@@ -228,7 +246,8 @@ function register(ipcMain, getDeps) {
           const ln = Number(item.lessonNumber);
           let r;
           if (stage === 'design') {
-            const lessonForm = buildDesign(ln);
+            let lessonForm = null;
+            try { lessonForm = buildDesign(ln); } catch (e) { return { ok: false, noRetry: true, error: e.message }; }
             if (!lessonForm || !lessonForm.topic) return { ok: false, noRetry: true, error: `进度表里找不到第 ${ln} 次课或缺主题` };
             r = await invokeHandler(spec.channel, { notebookId, courseName, lessonMeta: lessonForm });
           } else {

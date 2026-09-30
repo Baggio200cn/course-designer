@@ -13,6 +13,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import NumInput from './NumInput';
 import SchoolPresetPicker from './SchoolPresetPicker';
+import NormPackPicker from './flow/NormPackPicker';   // 2026-09-30 C3：高级模式的选包入口（与开课向导同一组件）
 
 const TEXT_FIELDS = [
   ['name', '课程名称', '如：服装产品传播', true],
@@ -123,6 +124,9 @@ export default function BasicInfoPanel({ api, selectedNotebookId, materials = []
             : '✅ 进度表生成所需信息已齐'}
         </span>
       </div>
+
+      {/* 学校规范包（C3）：教学模式 / 课件版式 / 追加规范；学时换算只填空项。选完重读表单，避免旧表单值回写 */}
+      <NormPackPicker api={api} notebookId={selectedNotebookId} compact onApplied={() => load()} />
 
       {/* 学校预设：一次带出 周/次课/学时/分钟 全套换算（刘老师的单位换算规则） */}
       <SchoolPresetPicker

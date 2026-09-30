@@ -26,6 +26,10 @@ const bs = require(path.join(ROOT, 'src/server/browser-shim'));
 
 async function main() {
   console.log('═══ verify-render-shim · Web 版出图替身 ═══\n');
+  // 【E】的"未装宿主"半场必须在任何 shim.install() 之前取证（B 组会 install）
+  const hostAdapter = require(path.join(ROOT, 'src/main/host/electron'));
+  const preInstall = { hasHost: hostAdapter.__hasHost(), app: hostAdapter.app, dialog: hostAdapter.dialog, BrowserWindow: hostAdapter.BrowserWindow, net: hostAdapter.net };
+  let preAppThrows = false; try { void hostAdapter.app.isPackaged; } catch (_) { preAppThrows = true; }
 
   // ── A1. printToPDF 参数翻译（Electron 和 playwright 字段名/单位都不同）──────
   console.log('【A1】Electron printToPDF 选项 → playwright page.pdf 选项');
@@ -71,8 +75,8 @@ async function main() {
     console.log('     安装：sudo bash scripts/deploy/install-server.sh');
   } else {
     console.log(`  （chromium = ${exe}）`);
-    shim.install();   // 装上 require('electron') 劫持，业务代码才能拿到替身
-    const { BrowserWindow } = require('electron');
+    shim.install();   // 向宿主适配层 host/electron 注册替身，业务代码才能拿到（2026-09-30 第 3 批：不再劫持 electron 包名）
+    const { BrowserWindow } = require(path.join(ROOT, 'src/main/host/electron'));
     const OUT = fs.mkdtempSync(path.join(os.tmpdir(), 'yuke-render-verify-'));
     try {
       // B1 自检：中文字形在不在
@@ -168,6 +172,44 @@ async function main() {
   }
   const missing = [...usedFonts].filter((f) => !conf.includes(`<string>${f}</string>`));
   ok(missing.length === 0, `代码中用到的 ${usedFonts.size} 种字体全部有映射${missing.length ? '（缺：' + missing.join('、') + '）' : ''}`);
+
+  // ── E. 宿主适配层（2026-09-30 桌面版删除第 3 批：electron / electron-builder 已卸载）────────
+  //   业务代码一律经 src/main/host/electron.js 取 app / BrowserWindow / dialog / shell / net / ipcMain；
+  //   Web 运行时由 electron-shim.install() 注册宿主；纯 node 门禁拿到空桩（成员全 undefined，与旧"包路径字符串"行为等价）。
+  console.log('\n【E】宿主适配层：业务代码不直接 require electron 包');
+  ok(preInstall.hasHost === false && preInstall.app === undefined && preInstall.dialog === undefined && preInstall.BrowserWindow === undefined && preInstall.net === undefined,
+    '未装宿主（纯 node 门禁）→ 适配层是空桩：app / dialog / BrowserWindow / net 全为 undefined，不抛 MODULE_NOT_FOUND');
+  ok(preAppThrows, '空桩上取 app.isPackaged 抛 TypeError（db-simple / db-pg 的 strict 判定靠原有 try/catch 回落到 env，行为不变）');
+  shim.install();
+  ok(hostAdapter.__hasHost() === true && hostAdapter.BrowserWindow === shim.BrowserWindowShim && hostAdapter.dialog === shim.electronShim.dialog
+    && hostAdapter.ipcMain === shim.electronShim.ipcMain && hostAdapter.app === shim.electronShim.app,
+    'shim.install() 后适配层返回 shim 的 BrowserWindow（分流工厂）/ dialog / ipcMain / app——Web 运行时业务代码拿到的是替身');
+  ok(hostAdapter.app.isPackaged === false, '经适配层取到 app.isPackaged === false（strict-write 依赖，勿动）');
+  const pkgJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  const allDeps = Object.assign({}, pkgJson.dependencies || {}, pkgJson.devDependencies || {}, pkgJson.optionalDependencies || {});
+  ok(!('electron' in allDeps) && !('electron-builder' in allDeps), 'package.json 不再声明 electron / electron-builder（H8：老师 2026-09-29 批准卸载）');
+  let resolvable = null; try { resolvable = require.resolve('electr' + 'on'); } catch (_) { resolvable = null; }
+  ok(resolvable === null, `node_modules 里没有 electron 包（require.resolve 应失败${resolvable ? '；实测解析到 ' + resolvable + '——跑 npm ci / npm prune' : ''}）`);
+  let bareThrows = false; try { require('electr' + 'on'); } catch (e) { bareThrows = !!e && e.code === 'MODULE_NOT_FOUND'; }
+  ok(bareThrows, '装了 shim 后直接 require 包名仍 MODULE_NOT_FOUND（shim 不再劫持包名：漏网代码当场暴露，而不是静默拿到替身）');
+  // 防回归：src/ 与 scripts/ 里除适配层外禁止直接 require electron 包
+  //   （preload 例外：它不在 node 里跑，server.js 按文本把它包成浏览器桥）
+  const BARE = /\brequire\(\s*['"`]electron['"`]\s*\)|\bfrom\s+['"]electron['"]|\bimport\(\s*['"]electron['"]\s*\)/;
+  const ALLOW = new Set(['src/main/host/electron.js', 'src/preload/index.js']);
+  const offenders = [];
+  const walk = (rel) => {
+    for (const ent of fs.readdirSync(path.join(ROOT, rel), { withFileTypes: true })) {
+      const r = rel + '/' + ent.name;
+      if (ent.isDirectory()) { if (ent.name !== 'node_modules' && !ent.name.startsWith('.')) walk(r); continue; }
+      if (!/\.(c|m)?jsx?$/.test(ent.name) || ALLOW.has(r)) continue;
+      fs.readFileSync(path.join(ROOT, r), 'utf8').split(/\r?\n/).forEach((ln, i) => { if (BARE.test(ln)) offenders.push(`${r}:${i + 1}`); });
+    }
+  };
+  walk('src'); walk('scripts');
+  ok(offenders.length === 0, `src/ 与 scripts/ 里除 host/electron.js、preload 外没有直接 require electron 包${offenders.length ? '——违规：' + offenders.slice(0, 8).join('、') : ''}（新代码请 require 宿主适配层）`);
+  const preloadSrc = fs.readFileSync(path.join(ROOT, 'src/preload/index.js'), 'utf8');
+  const serverSrc = fs.readFileSync(path.join(ROOT, 'src/server/server.js'), 'utf8');
+  ok(BARE.test(preloadSrc) && /n===['"]electron['"]/.test(serverSrc), 'preload 例外成立的前提：server.js 的浏览器桥按文本接管 preload 里的 electron 取用（preload 从不在 node 里 require）');
 
   console.log(`\n[verify-render-shim] ${pass} 过 / ${fail} 败 / ${skip} 跳过`);
   if (skip) console.log('⚠ 有跳过项：服务器部署后必须补跑一次，跳过不等于通过');

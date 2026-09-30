@@ -138,7 +138,7 @@ function fakeDb(outlines) {
   const comp = read('src/renderer/src/v2/slide-compositor.js');
   ok(!/^\s*import\s/m.test(comp) && !/\brequire\(/.test(comp) && /export async function compositeFromDataUrl\(/.test(comp) && /export async function compositePageSlide\(/.test(comp), '⑥ 合成模块零 import，导出纯合成与页面端外壳');
   ok(!/function _renderMagazineSlide\(/.test(v2) && !/async function compositePageSlide\(/.test(v2) && /import \{ compositePageSlide \} from '\.\/slide-compositor'/.test(v2), '⑥ V2App 不再自带合成（只 import 一份）');
-  ok(v2.split('\n').length < 5200, `⑥ V2App 瘦身到 ${v2.split('\n').length} 行（原 5641）`);
+  ok(v2.split('\n').length <= 4965, `⑥ V2App 瘦身到 ${v2.split('\n').length} 行（原 5641；B3 收紧到 4965，只降不升）`);
   const script = sc.compositorScript();
   ok(!/^export /m.test(script) && /async function compositeFromDataUrl\(/.test(script), '⑥ 服务器端注入脚本：去掉 export 后可在浏览器直接执行');
   let bs = null; try { bs = require(path.join(ROOT, 'src/server/browser-shim.js')); } catch (_) { bs = null; }

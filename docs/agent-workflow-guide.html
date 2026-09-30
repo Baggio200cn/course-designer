@@ -91,7 +91,7 @@
   <div class="kicker">AGENT ENGINEERING PLAYBOOK · 2026-07</div>
   <h1>Agent 开发：技术框架确认<em>通用工作流</em></h1>
   <p class="sub">以「驭课 Agent」v4.5.2 的真实开发史为标本——每条规则都能指到一次真实翻车，每个"做对了"都有验证数据。对的错的全部公开，供其他 Agent 开发者少付学费。</p>
-  <div class="meta-line">样本项目：8 阶段课程开发 Agent · Electron + doubao · <b>348</b> 条门禁断言 · <b>10</b> 道 eval 考卷 · L1/L2/L3 三层裁判</div>
+  <div class="meta-line">样本项目：8 阶段课程开发 Agent · Web 版（Node 服务 + React）+ doubao（起步于 Electron 桌面版，2026-09-29 桌面版已删）· <b>348</b> 条门禁断言 · <b>10</b> 道 eval 考卷 · L1/L2/L3 三层裁判</div>
 </div></div>
 
 <nav><div class="wrap">
@@ -109,7 +109,7 @@
     <div class="flip" onclick="this.classList.toggle('flipped')">
       <div class="inner">
         <div class="face front"><span class="tag">来源 ①</span><h3>技术框架的现实约束</h3><p>框架替你定的规则，没有讨论空间。先问：我选的框架禁止什么、残缺什么？</p><div class="hint">点击看驭课实例 →</div></div>
-        <div class="face back"><span class="tag">驭课实例</span><h3>CommonJS 一统</h3><p>Electron 28 主进程对 ESM 支持残缺 → 全项目 require/module.exports，禁混用；ESM-only 库走动态 import 懒加载。混用模块体系是 Electron 经典炸点。</p></div>
+        <div class="face back"><span class="tag">驭课实例</span><h3>CommonJS 一统</h3><p>起步时 Electron 28 主进程对 ESM 支持残缺 → 全项目 require/module.exports，禁混用；ESM-only 库走动态 import 懒加载。混用模块体系是 Electron 经典炸点。2026-09-29 桌面壳删除后，同一份业务代码在 Node Web 服务里跑，这条规矩照旧。</p></div>
       </div>
     </div>
     <div class="flip" onclick="this.classList.toggle('flipped')">
@@ -165,7 +165,7 @@ const STAGES = [
   b:"早期认知是『verify 全过 = 完成』——直到 5 个 verify 脚本 134/134 全绿、应用一启动就炸（mock 永不触发真实 IPC/DB 失败），才立了 H9：mock 通过 ≠ 功能就绪。",
   l:"判据必须含真实路径证据，mock 只能当回归网，不能当验收。"},
  {n:"1",t:"技术选型 + 写下已知代价",r:"选型文档里『已知代价』清单与『选择理由』同等重要——代价迟早到账。",
-  g:"Electron + React + doubao 匹配『中国职校老师 / 离线桌面 / 中文生态』的真实约束，不追时髦栈。",
+  g:"Electron + React + doubao 匹配『中国职校老师 / 离线桌面 / 中文生态』的真实约束，不追时髦栈。约束变了选型也跟着变：安装包不利于客户试用 → 2026-08 生产转 Web，2026-09-29 桌面版删除。",
   b:"单 JSON 文件当数据库，选型时没写下『多实例并发互相覆盖』的代价——后来双实例两次盖掉 7 门课的好库，才补单实例锁。",
   l:"到账时不该是惊讶。每个『图简单』的选型旁边写清它欠的债。"},
  {n:"2",t:"架构契约显式化 + 只读",r:"把命脉结构（阶段依赖 / 数据 schema）写成一个契约文件，默认只读。",

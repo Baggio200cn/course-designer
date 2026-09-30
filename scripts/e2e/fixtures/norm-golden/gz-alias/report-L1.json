@@ -1,0 +1,746 @@
+{
+ "calls": [
+  {
+   "sha256": "ca26facb7dbe15fe398a15d16df3157128ce88028d024d500139901d93dc06ac",
+   "endpoint": "/api/v3/chat/completions",
+   "model": "ep-golden-text",
+   "temperature": 0.2,
+   "max_tokens": 4500,
+   "response_format": null,
+   "reasoning_effort": null,
+   "extraKeys": [],
+   "systemSha": "7f8017f789ecd6672eebd7085d11db0861e548848666a9e653e5a09bb56c5dc5",
+   "userSha": "c221e1995b8323434ab7585bae932febfc14b5fc4085ddce8935afb58a5ba21f"
+  }
+ ],
+ "result": {
+  "data": {
+   "report": {
+    "_stats": {
+     "teacherFillProgress": {
+      "filled": 0,
+      "ratio": 0,
+      "totalSlots": 9
+     },
+     "upstreamCount": 4,
+     "upstreamSummary": {
+      "hasDesign": true,
+      "hasHomework": false,
+      "hasLecture": true,
+      "hasMicroVideo": false,
+      "hasPpt": true,
+      "hasQuiz": false,
+      "hasSchedule": true
+     }
+    },
+    "academicYear": "",
+    "courseName": "品牌视觉营销",
+    "dossier": {
+     "artifactsIndex": [
+      {
+       "confirmed": true,
+       "dir": "<DATA>/users/YK-GOLDEN-gz-alias/documents/驭课课程/品牌视觉营销/01-教学进度表",
+       "fileName": "品牌视觉营销-教学进度表.docx",
+       "lessonNumber": 0,
+       "stage": "schedule",
+       "stageTitle": "教学进度表",
+       "title": "4 学时教学进度表",
+       "type": "schedule_table"
+      },
+      {
+       "confirmed": true,
+       "dir": "<DATA>/users/YK-GOLDEN-gz-alias/documents/驭课课程/品牌视觉营销/02-教学设计",
+       "fileName": "第01次课-品牌视觉识别.docx",
+       "lessonNumber": 1,
+       "stage": "design",
+       "stageTitle": "教学设计",
+       "title": "教学设计 · 第1节「品牌视觉识别」（2学时）",
+       "type": "design_doc"
+      },
+      {
+       "confirmed": true,
+       "dir": "<DATA>/users/YK-GOLDEN-gz-alias/documents/驭课课程/品牌视觉营销/02-教学设计",
+       "fileName": "第02次课-橱窗视觉营销.docx",
+       "lessonNumber": 2,
+       "stage": "design",
+       "stageTitle": "教学设计",
+       "title": "教学设计 · 第2节「橱窗视觉营销」（2学时）",
+       "type": "design_doc"
+      },
+      {
+       "confirmed": false,
+       "dir": "<DATA>/users/YK-GOLDEN-gz-alias/documents/驭课课程/品牌视觉营销/02-教学设计",
+       "fileName": "第03次课-未命名.docx",
+       "lessonNumber": 3,
+       "stage": "design",
+       "stageTitle": "教学设计",
+       "title": "教学设计 · 第3节「导入」（?学时）",
+       "type": "design_doc"
+      },
+      {
+       "confirmed": true,
+       "dir": "<DATA>/users/YK-GOLDEN-gz-alias/documents/驭课课程/品牌视觉营销/03-教学课件",
+       "fileName": "第01次课-品牌视觉识别.pptx",
+       "lessonNumber": 1,
+       "stage": "ppt",
+       "stageTitle": "教学课件",
+       "title": "品牌视觉营销-第1节-PPT页级框架",
+       "type": "ppt_outline"
+      },
+      {
+       "confirmed": true,
+       "dir": "<DATA>/users/YK-GOLDEN-gz-alias/documents/驭课课程/品牌视觉营销/04-课堂讲稿",
+       "fileName": "第01次课-品牌视觉识别.docx",
+       "lessonNumber": 1,
+       "stage": "lecture",
+       "stageTitle": "课堂讲稿",
+       "title": "第 1 节·品牌视觉识别（2学时）",
+       "type": "lecture_final"
+      },
+      {
+       "confirmed": false,
+       "dir": "<DATA>/users/YK-GOLDEN-gz-alias/documents/驭课课程/品牌视觉营销/05-在线测验",
+       "fileName": "第01次课-品牌视觉识别.html",
+       "lessonNumber": 1,
+       "stage": "quiz",
+       "stageTitle": "在线测验",
+       "title": "第 1 节·在线测验（4 题）",
+       "type": "quiz_set"
+      },
+      {
+       "confirmed": false,
+       "dir": "<DATA>/users/YK-GOLDEN-gz-alias/documents/驭课课程/品牌视觉营销/06-课后作业",
+       "fileName": "第01次课-品牌视觉识别.docx",
+       "lessonNumber": 1,
+       "stage": "homework",
+       "stageTitle": "课后作业",
+       "title": "第 1 节·课后作业（1 道）",
+       "type": "homework_set"
+      },
+      {
+       "confirmed": false,
+       "dir": "<DATA>/users/YK-GOLDEN-gz-alias/documents/驭课课程/品牌视觉营销/07-微课视频",
+       "fileName": "第01次课-品牌视觉识别.docx",
+       "lessonNumber": 1,
+       "stage": "video",
+       "stageTitle": "微课视频",
+       "title": "第1节·微课视频方案：本节微课速览",
+       "type": "video_prompt"
+      }
+     ],
+     "completeness": {
+      "confirmed": 4,
+      "generated": 8,
+      "reviewOk": 6,
+      "total": 18
+     },
+     "course": {
+      "className": "金样班",
+      "industryScenarios": "",
+      "jobTargets": "",
+      "learnerProfile": "",
+      "materialCount": 1,
+      "name": "品牌视觉营销",
+      "school": "广州纺校",
+      "semester": "",
+      "softwareTools": "",
+      "teacher": "金样老师",
+      "textbook": "",
+      "totalHours": 4
+     },
+     "implementation": {},
+     "knowledge": null,
+     "lessons": [
+      {
+       "lessonNumber": 1,
+       "topic": "品牌视觉识别",
+       "totalHours": 2
+      },
+      {
+       "lessonNumber": 2,
+       "topic": "橱窗视觉营销",
+       "totalHours": 2
+      },
+      {
+       "lessonNumber": 3,
+       "topic": "",
+       "totalHours": 0
+      }
+     ],
+     "matrix": {
+      "rows": [
+       {
+        "cells": {
+         "design": {
+          "review": "ok",
+          "state": "confirmed"
+         },
+         "homework": {
+          "review": "warn",
+          "state": "generated"
+         },
+         "lecture": {
+          "review": "ok",
+          "state": "confirmed"
+         },
+         "ppt": {
+          "review": "ok",
+          "state": "confirmed"
+         },
+         "quiz": {
+          "review": "ok",
+          "state": "generated"
+         },
+         "video": {
+          "review": "warn",
+          "state": "generated"
+         }
+        },
+        "lessonNumber": 1,
+        "topic": "品牌视觉识别"
+       },
+       {
+        "cells": {
+         "design": {
+          "review": "ok",
+          "state": "confirmed"
+         },
+         "homework": {
+          "review": null,
+          "state": "missing"
+         },
+         "lecture": {
+          "review": null,
+          "state": "missing"
+         },
+         "ppt": {
+          "review": null,
+          "state": "missing"
+         },
+         "quiz": {
+          "review": null,
+          "state": "missing"
+         },
+         "video": {
+          "review": null,
+          "state": "missing"
+         }
+        },
+        "lessonNumber": 2,
+        "topic": "橱窗视觉营销"
+       },
+       {
+        "cells": {
+         "design": {
+          "review": "ok",
+          "state": "generated"
+         },
+         "homework": {
+          "review": null,
+          "state": "missing"
+         },
+         "lecture": {
+          "review": null,
+          "state": "missing"
+         },
+         "ppt": {
+          "review": null,
+          "state": "missing"
+         },
+         "quiz": {
+          "review": null,
+          "state": "missing"
+         },
+         "video": {
+          "review": null,
+          "state": "missing"
+         }
+        },
+        "lessonNumber": 3,
+        "topic": ""
+       }
+      ],
+      "stages": [
+       {
+        "stage": "design",
+        "title": "教学设计"
+       },
+       {
+        "stage": "ppt",
+        "title": "教学课件"
+       },
+       {
+        "stage": "lecture",
+        "title": "课堂讲稿"
+       },
+       {
+        "stage": "quiz",
+        "title": "在线测验"
+       },
+       {
+        "stage": "homework",
+        "title": "课后作业"
+       },
+       {
+        "stage": "video",
+        "title": "微课视频"
+       }
+      ]
+     },
+     "quality": {
+      "ledgers": {
+       "ignored": 0,
+       "rejected": 0
+      },
+      "ontology": {
+       "checked": 9,
+       "hard": 0,
+       "soft": 0
+      },
+      "perStage": {
+       "design": {
+        "bad": 0,
+        "ok": 3,
+        "total": 3,
+        "warn": 0
+       },
+       "homework": {
+        "bad": 0,
+        "ok": 0,
+        "total": 1,
+        "warn": 1
+       },
+       "lecture": {
+        "bad": 0,
+        "ok": 1,
+        "total": 1,
+        "warn": 0
+       },
+       "ppt": {
+        "bad": 0,
+        "ok": 1,
+        "total": 1,
+        "warn": 0
+       },
+       "quiz": {
+        "bad": 0,
+        "ok": 1,
+        "total": 1,
+        "warn": 0
+       },
+       "video": {
+        "bad": 0,
+        "ok": 0,
+        "total": 1,
+        "warn": 1
+       }
+      }
+     },
+     "samples": {
+      "design": [
+       {
+        "knowledge": [
+         "理解品牌视觉识别的核心概念与三条基本规律",
+         "掌握品牌视觉识别的典型分析方法"
+        ],
+        "lessonNumber": 1,
+        "phases": [
+         "启·导入新课",
+         "授·知识讲授",
+         "创·实操练习",
+         "展·互查反馈",
+         "拓·总结升华"
+        ],
+        "topic": "品牌视觉识别"
+       },
+       {
+        "knowledge": [
+         "理解橱窗视觉营销的核心概念与三条基本规律",
+         "掌握橱窗视觉营销的典型分析方法"
+        ],
+        "lessonNumber": 2,
+        "phases": [
+         "启·导入新课",
+         "授·知识讲授",
+         "创·实操练习",
+         "展·互查反馈",
+         "拓·总结升华"
+        ],
+        "topic": "橱窗视觉营销"
+       },
+       {
+        "knowledge": [
+         "理解本节主题的核心概念与三条基本规律",
+         "掌握本节主题的典型分析方法"
+        ],
+        "lessonNumber": 3,
+        "phases": [
+         "启·导入新课",
+         "授·知识讲授",
+         "创·实操练习",
+         "展·互查反馈",
+         "拓·总结升华"
+        ],
+        "topic": ""
+       }
+      ],
+      "homework": [
+       {
+        "count": 1,
+        "deliverables": "图文记录一份",
+        "lessonNumber": 1,
+        "minutes": 40,
+        "title": "本节作业 1：完成一份实操记录"
+       }
+      ],
+      "lecture": [
+       {
+        "excerpt": "【P1】教师讲述：同学们，我们来看第 1 页。这一页讲的是本节的一个关键要点，我先给大家讲一个真实的例子，然后请大家对照任务单把关键词写下来。写完以后两人一组互相复述，我会请两组同学来分享。好，我们带着这个问题进入下一页。 【P2】教师讲述：同学们，我们来看第 2 页。这一页讲的是本节的一个关键要点，我先给大家讲一个真实的例子，然后请大家对照任务单把关键词写下来。写完以后两人一组互相复述，我会请两…",
+        "lessonNumber": 1,
+        "narrationChars": 0
+       }
+      ],
+      "ppt": [],
+      "quiz": [
+       {
+        "count": 4,
+        "lessonNumber": 1,
+        "options": [
+         "A. 选项甲",
+         "B. 选项乙",
+         "C. 选项丙",
+         "D. 选项丁"
+        ],
+        "stem": "关于本节第 1 个知识点，下列说法正确的是？"
+       }
+      ],
+      "video": [
+       {
+        "duration": 75,
+        "lessonNumber": 1,
+        "shots": [
+         {
+          "desc": "镜头1：教师在实训室展示样品",
+          "duration": 15,
+          "type": "intro"
+         },
+         {
+          "desc": "镜头2：教师在实训室展示样品",
+          "duration": 15,
+          "type": "content"
+         },
+         {
+          "desc": "镜头3：教师在实训室展示样品",
+          "duration": 15,
+          "type": "content"
+         },
+         {
+          "desc": "镜头4：教师在实训室展示样品",
+          "duration": 15,
+          "type": "content"
+         },
+         {
+          "desc": "镜头5：教师在实训室展示样品",
+          "duration": 15,
+          "type": "content"
+         }
+        ],
+        "topic": "本节微课速览"
+       }
+      ]
+     },
+     "stageDurations": {
+      "stages": [
+       {
+        "count": 0,
+        "done": false,
+        "spanMs": 0,
+        "spanText": "—",
+        "stage": "material",
+        "title": "教师备课空间",
+        "types": [
+         "course_material",
+         "course_context",
+         "course_skeleton"
+        ]
+       },
+       {
+        "confirmedCount": 1,
+        "count": 1,
+        "done": true,
+        "endAt": "<ts>",
+        "spanMs": 73,
+        "spanText": "不足 1 分钟",
+        "stage": "schedule",
+        "startAt": "<ts>",
+        "title": "教学进度表"
+       },
+       {
+        "confirmedCount": 2,
+        "count": 3,
+        "done": true,
+        "endAt": "<ts>",
+        "spanMs": 621,
+        "spanText": "不足 1 分钟",
+        "stage": "design",
+        "startAt": "<ts>",
+        "title": "教学设计"
+       },
+       {
+        "confirmedCount": 1,
+        "count": 1,
+        "done": true,
+        "endAt": "<ts>",
+        "spanMs": 0,
+        "spanText": "—",
+        "stage": "ppt",
+        "startAt": "<ts>",
+        "title": "教学课件"
+       },
+       {
+        "confirmedCount": 1,
+        "count": 1,
+        "done": true,
+        "endAt": "<ts>",
+        "spanMs": 271,
+        "spanText": "不足 1 分钟",
+        "stage": "lecture",
+        "startAt": "<ts>",
+        "title": "课堂讲稿"
+       },
+       {
+        "confirmedCount": 0,
+        "count": 1,
+        "done": false,
+        "endAt": "<ts>",
+        "spanMs": 0,
+        "spanText": "—",
+        "stage": "quiz",
+        "startAt": "<ts>",
+        "title": "在线测验"
+       },
+       {
+        "confirmedCount": 0,
+        "count": 1,
+        "done": false,
+        "endAt": "<ts>",
+        "spanMs": 0,
+        "spanText": "—",
+        "stage": "homework",
+        "startAt": "<ts>",
+        "title": "课后作业"
+       },
+       {
+        "confirmedCount": 0,
+        "count": 1,
+        "done": false,
+        "endAt": "<ts>",
+        "spanMs": 0,
+        "spanText": "—",
+        "stage": "video",
+        "startAt": "<ts>",
+        "title": "微课视频"
+       },
+       {
+        "count": 0,
+        "done": false,
+        "spanMs": 0,
+        "spanText": "—",
+        "stage": "report",
+        "title": "教学实施报告",
+        "types": [
+         "implementation_report"
+        ]
+       }
+      ],
+      "totalSpanMs": 3492,
+      "totalSpanText": "不足 1 分钟"
+     },
+     "stageStats": {
+      "design": {
+       "confirmed": 2,
+       "lessons": 3,
+       "review": {
+        "bad": 0,
+        "ok": 3,
+        "total": 3,
+        "warn": 0
+       }
+      },
+      "homework": {
+       "confirmed": 0,
+       "lessons": 1,
+       "minutesTotal": 40,
+       "review": {
+        "bad": 0,
+        "ok": 0,
+        "total": 1,
+        "warn": 1
+       },
+       "tasks": 1
+      },
+      "lecture": {
+       "citations": 0,
+       "confirmed": 1,
+       "lessons": 1,
+       "narrationCharsAvg": 0,
+       "narrationCharsTotal": 0,
+       "pageAlignedLessons": 1,
+       "review": {
+        "bad": 0,
+        "ok": 1,
+        "total": 1,
+        "warn": 0
+       }
+      },
+      "ppt": {
+       "confirmed": 1,
+       "imagePages": 0,
+       "imageRate": 0,
+       "lessons": 1,
+       "pages": 8,
+       "review": {
+        "bad": 0,
+        "ok": 1,
+        "total": 1,
+        "warn": 0
+       }
+      },
+      "quiz": {
+       "confirmed": 0,
+       "lessons": 1,
+       "questions": 4,
+       "review": {
+        "bad": 0,
+        "ok": 1,
+        "total": 1,
+        "warn": 0
+       }
+      },
+      "schedule": {
+       "confirmed": true,
+       "present": true,
+       "rows": 2
+      },
+      "video": {
+       "confirmed": 0,
+       "durationAvg": 75,
+       "inRange": 1,
+       "lessons": 1,
+       "review": {
+        "bad": 0,
+        "ok": 0,
+        "total": 1,
+        "warn": 1
+       },
+       "shots": 5
+      }
+     },
+     "version": "2.0"
+    },
+    "featuresAndReflection": {
+     "evidence": [],
+     "frameworkNarrative": "",
+     "highlights": [],
+     "methodology": []
+    },
+    "implementationOutcomes": {
+     "ideologicalImpact": {
+      "achieved": "",
+      "evidence": ""
+     },
+     "industryAlignment": {
+      "achieved": "",
+      "evidence": ""
+     },
+     "skillTransfer": {
+      "achieved": "",
+      "evidence": ""
+     },
+     "studentEngagement": {
+      "achieved": "",
+      "evidence": ""
+     },
+     "workCompletion": {
+      "achieved": "",
+      "evidence": ""
+     }
+    },
+    "informatization": {
+     "platform": "学习通",
+     "purpose": "",
+     "tools": []
+    },
+    "keyPointsAndDifficulties": {
+     "difficulties": [],
+     "keyPoints": []
+    },
+    "microVideoUsage": "",
+    "overallArrangement": "",
+    "preInClassPostFlow": {
+     "inClassPhases": [
+      {
+       "duration": "10 分钟",
+       "highlight": "",
+       "phase": "导入新课",
+       "studentActions": "",
+       "teacherActions": ""
+      },
+      {
+       "duration": "",
+       "highlight": "",
+       "phase": "知识讲授",
+       "studentActions": "",
+       "teacherActions": ""
+      },
+      {
+       "duration": "",
+       "highlight": "",
+       "phase": "实操练习",
+       "studentActions": "",
+       "teacherActions": ""
+      },
+      {
+       "duration": "",
+       "highlight": "",
+       "phase": "互查反馈",
+       "studentActions": "",
+       "teacherActions": ""
+      },
+      {
+       "duration": "",
+       "highlight": "",
+       "phase": "总结升华",
+       "studentActions": "",
+       "teacherActions": ""
+      }
+     ],
+     "postClass": {
+      "feedback": "",
+      "homework": []
+     },
+     "preClass": {
+      "outcome": "",
+      "tasks": []
+     }
+    },
+    "reflectionAndImprovement": {
+     "achievements": [],
+     "futurePlans": [],
+     "improvements": [],
+     "issues": []
+    },
+    "school": "广州纺校",
+    "teacher": "金样老师",
+    "teachingMethods": [],
+    "teachingObjectives": {
+     "emotion": [],
+     "knowledge": [],
+     "skill": []
+    },
+    "term": ""
+   }
+  },
+  "success": true
+ }
+}

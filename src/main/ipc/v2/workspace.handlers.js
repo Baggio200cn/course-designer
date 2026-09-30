@@ -14,7 +14,7 @@
  */
 const path = require('path');
 const fs = require('fs');
-const { dialog, shell } = require('electron');
+const { dialog, shell } = require('../../host/electron');
 const ws = require('../../services/workspace-dir.service');
 const { exportDesignWord } = require('../../export/design-word');
 
@@ -35,7 +35,7 @@ function register(ipcMain, getDeps) {
       //   路径显示在界面上 = 老师一眼可读、我一问就知道，不用再靠猜。
       let dbPath = '';
       try {
-        const { app } = require('electron');
+        const { app } = require('../../host/electron');
         dbPath = require('path').join(app.getPath('userData'), 'course-designer-data.json');
       } catch (_) { /* 拿不到就留空，不影响主功能 */ }
       return { success: true, data: { root, isDefault: root === ws.defaultRoot(), defaultRoot: ws.defaultRoot(), dbPath } };

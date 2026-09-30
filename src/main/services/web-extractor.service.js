@@ -19,7 +19,7 @@
  *   - 老师零配置、零下载、零等待
  */
 
-const { net, BrowserWindow } = require('electron');
+const { net, BrowserWindow } = require('../host/electron');
 const TurndownService = require('turndown');
 
 // defuddle/node 是 ESM-only，CommonJS 项目用动态 import 懒加载 + 缓存
@@ -249,7 +249,7 @@ function httpGet(url) {
     const done = (fn, val) => { if (!settled) { settled = true; fn(val); } };
 
     // v4.3.3 测试报告 Bug #2 修复 · 2026-05-20：环境守卫
-    //   非 Electron 环境 require('electron') 返回字符串，net=undefined → net.request 抛
+    //   纯 node（未装宿主）时适配层 host/electron 是空桩，net=undefined → net.request 抛
     //   "Cannot read properties of undefined" 而不是友好提示。这里平静抛出可识别错误。
     if (!net || typeof net.request !== 'function') {
       // 2026-08-27 F33b（老师实测链接抓取全超时的真根因）：Web 替身的 fakeNet 没有

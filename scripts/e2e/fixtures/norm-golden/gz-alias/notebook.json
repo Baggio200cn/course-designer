@@ -1,0 +1,48 @@
+{
+ "calls": [],
+ "result": {
+  "className": "金样班",
+  "contentLevelKey": "",
+  "courseCode": null,
+  "courseMaterials": [
+   {
+    "fileName": "品牌视觉营销·教材节选.md",
+    "tags": [
+     "content"
+    ],
+    "text": "品牌视觉识别由标志、标准色与辅助图形构成。第一段：橱窗视觉营销要围绕一个主题讲一个故事。第二段：陈列道具与灯光决定顾客停留时间。第三段：案例——某童装品牌季节橱窗让进店率提升两成。"
+   }
+  ],
+  "currentFrameworkId": null,
+  "currentStage": "material",
+  "department": "",
+  "description": "品牌视觉营销课程目标：学生能完成本课程核心任务。",
+  "grade": null,
+  "hoursPerSession": 2,
+  "implementationData": null,
+  "industryScenarios": "",
+  "jobTargets": "",
+  "learnerProfile": "",
+  "linkedResources": [],
+  "minutesPerHour": 40,
+  "name": "品牌视觉营销",
+  "practiceHours": 0,
+  "prerequisite": null,
+  "researchNotes": null,
+  "school": "广州纺校",
+  "schoolFullName": "",
+  "schoolPresetId": "",
+  "semester": "",
+  "sessionsPerWeek": 0,
+  "softwareTools": "",
+  "teacher": "金样老师",
+  "teachingMaterials": "",
+  "teachingSchedule": null,
+  "termsPerYear": 0,
+  "textbook": "",
+  "theoryHours": 0,
+  "totalHours": 4,
+  "weeksPerTerm": 0,
+  "workspacePath": null
+ }
+}

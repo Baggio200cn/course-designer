@@ -21,7 +21,7 @@
  *   withTimeout, renderHtmlToPngBuffer
  */
 
-const { BrowserWindow } = require('electron');
+const { BrowserWindow } = require('../host/electron');
 
 // ── 是否禁用 Legacy Prompt API（与 index.js 中的 LEGACY_IPC_DISABLED 对应）──
 const LEGACY_DISABLED = true;
