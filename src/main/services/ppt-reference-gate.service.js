@@ -38,6 +38,18 @@ function gateMessage(missingLabels) {
     + '去「课程 → 课件参考」对应页签上传 → 解读 → 点「确认为正式参考」；或在「风格参考」页签切回「广纺织标准版式」。';
 }
 
+/**
+ * 三类各有几份已确认（2026-09-30 参考可改用途：改完计数随库里的 purpose 变）。
+ * 只给只读通道 v2:pptReferenceGate / v2:savePptReferences 的返回用——**不并进 checkPptReferenceGate 的结论**
+ * （广纺织金样 verify-norm-golden 冻结了那份结论的逐字形状）。
+ */
+function confirmedCounts(refs) {
+  const list = Array.isArray(refs) ? refs : [];
+  const out = {};
+  for (const k of REF_KINDS) out[k.purpose] = list.filter((r) => r && r.confirmed && purposeOf(r) === k.purpose).length;
+  return out;
+}
+
 /** 纯规则：模式 + 参考清单 → 结论 */
 function evaluatePptReferenceGate({ mode, refs } = {}) {
   const m = mode === tm.PPT_STYLE_MODE.GNFZ ? tm.PPT_STYLE_MODE.GNFZ : tm.PPT_STYLE_MODE.REFERENCE;
@@ -88,4 +100,4 @@ async function persistedPptTemplateKey(db, notebookId, fallback) {
   } catch (_) { return fallback; }
 }
 
-module.exports = { GATE_CODE, REF_KINDS, missingRefKinds, evaluatePptReferenceGate, refsForGeneration, checkPptReferenceGate, persistedPptTemplateKey };
+module.exports = { GATE_CODE, REF_KINDS, missingRefKinds, confirmedCounts, evaluatePptReferenceGate, refsForGeneration, checkPptReferenceGate, persistedPptTemplateKey };

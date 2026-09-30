@@ -11,6 +11,7 @@ import { pptBatchStepPayload, pptStyleModeOf } from './workbench/batch-step';   
 import { PreviewFullscreen, PreviewFullscreenToggle } from './PreviewFullscreen';
 import { readFileToText, IMG_EXT } from './file-ingest';   // 2026-09-29：参考文件读取走唯一实现（>20MB 走 /api/upload 货运通道）
 import VisualWorldPanel from './workbench/VisualWorldPanel';   // 2026-09-08 本课视觉世界（配图取材锚点库）
+import { poolCandidates, usedPoolKeys, usedKey, changeRefPurpose, REF_PURPOSE_LABEL } from './workbench/ref-purpose';   // 2026-09-30 参考改用途 / 已选用按用途 / 未标用途候选
 
 /* ─────────────────────────────────────────────
    PerPageRegenerate — 2026-05-16 v4.1.4 Phase 2
@@ -2344,6 +2345,14 @@ export default function PptStage({
         externalReferences: (prev.externalReferences || []).filter((_, i) => i !== idx),
       }));
     };
+    // 2026-09-30 参考改用途（风格参考 ⇄ 内容素材）：只改 purpose，确认状态不变；规则在 workbench/ref-purpose，落库走参考清单同一条保存路径
+    const changePurpose = (idx, to) => {
+      setPptState((prev) => {
+        const res = changeRefPurpose(prev.externalReferences || [], (_, i) => i === idx, to);
+        if (res.ok) refsDirtyRef.current += 1;   // 只有真改了才落库（没改时不留脏标记，免得把库里回读的清单写回去）
+        return res.ok ? { ...prev, externalReferences: res.refs, _refPurposeNote: '✓ ' + res.note } : { ...prev, _refPurposeNote: '⚠ ' + res.note };
+      });
+    };
     // 解读实现：refObj 由调用方直接给（新加条目 setState 尚未落地时也能立刻解读，
     // 不吃 stale closure）。target 为 number（下标，旧入口）或 string（_rid，批量安全）。
     const analyzeEntry = async (target, refObj) => {
@@ -2506,12 +2515,13 @@ export default function PptStage({
         {(() => {
           const pending = (pptState.externalReferences || []).filter((r) => !r.confirmed);
           return pending.length ? (
-            <div style={{
+            <div data-testid="ppt-refs-pending" style={{
               margin: '0 0 10px', padding: '8px 12px', borderRadius: 6, fontSize: 13,
               background: '#FFFBEB', border: '1px solid #FCD34D', color: '#92400E',
             }}>
               ⚠ 有 <b>{pending.length}</b> 份参考还没点「确认为正式参考」——<b>未确认的参考生成时完全不会生效</b>（不是权重低，是没参与）。
-              待确认：{pending.map((r) => r.fileName || r.name || '未命名').join('、')}
+              {/* 2026-09-30 老师截图「待确认：未命名、未命名…」：参考条目的名字字段是 filename（池内选用 / 上传都是），此前读 fileName 永远取不到 */}
+              待确认：{pending.map((r) => r.filename || r.sourceUrl || r.fileName || r.name || (r.kind === 'text' ? '粘贴文本' : '未命名')).join('、')}
             </div>
           ) : null;
         })()}
@@ -2587,8 +2597,15 @@ export default function PptStage({
         {(() => {
           if (refTab === 'imageStyle') return null;   // 素材池目前只存文本，配图风格仍走图片上传
           if (refTab === 'style' && pptMode === 'gnfz') return null;   // 标准模式：风格上传入口整体关闭
-          const wantTags = refTab === 'style' ? ['style'] : ['example', 'content'];
-          const pool = poolMaterials.filter((m) => Array.isArray(m.tags) && m.tags.some((t) => wantTags.includes(t)));
+          // 2026-09-30 老师线上反馈（9 份课程 md 被当成风格参考）：候选规则收口到 workbench/ref-purpose——
+          //   风格页签只列「学样式」；内容页签先列「举例子 / 讲内容」，再列未标用途的（排后面、标「未标用途」）
+          const tagWord = refTab === 'style' ? '学样式' : '举例子 / 讲内容';
+          const tagHint = (
+            <>改法：回「⓪ 备课空间」→「🧺 素材池」文件列表 → 每份素材<b>文件名下方
+              有一排「用途：」小圆钮</b> → 点亮「{tagWord}」即可（点了即保存），
+              回到这里就能一键选用，不用重复上传。</>
+          );
+          const pool = poolCandidates(poolMaterials, refTab);
           if (!pool.length) {
             // 2026-08-10 Sprint C6（老师反馈 bug06）：空态不许静默消失——
             //   池里有素材但没打对口标签时，说清缺什么、去哪补（静默反模式第4变体的解药）
@@ -2596,32 +2613,37 @@ export default function PptStage({
             return (
               <div style={{ margin: '0 0 10px', border: '1px dashed #CBD5E1', background: '#F8FAFC', borderRadius: 8, padding: '8px 12px', fontSize: 12.5, color: '#64748B' }}>
                 📦 备课空间有 {poolMaterials.length} 份素材，但没有标
-                「{refTab === 'style' ? '学样式' : '举例子 / 讲内容'}」标签的。
+                「{tagWord}」标签的。
                 {/* F46（2026-08-27 老师「回到备课空间看不到修改的地方」）：指路要指到按钮 */}
-                <br />改法：回「⓪ 备课空间」→「🧺 素材池」文件列表 → 每份素材<b>文件名下方
-                有一排「用途：」小圆钮</b> → 点亮「{refTab === 'style' ? '学样式' : '举例子 / 讲内容'}」即可（点了即保存），
-                回到这里就能一键选用，不用重复上传。
+                <br />{tagHint}
               </div>
             );
           }
-          const usedNames = new Set(refs.filter((r) => r.kind === 'pool').map((r) => r.filename));
+          const used = usedPoolKeys(refs);   // 已选用按 (用途, 文件名) 判：同一份素材可作风格参考、内容素材各选一次
+          const otherTab = refTab === 'style' ? 'content' : 'style';
+          const nTagged = pool.filter((x) => !x.untagged).length;
+          const nUntagged = pool.length - nTagged;
           return (
-            <div style={{ margin: '0 0 10px', border: '1px dashed #86EFAC', background: '#F0FDF4', borderRadius: 8, padding: '8px 12px' }}>
+            <div data-testid="ppt-pool-candidates" style={{ margin: '0 0 10px', border: '1px dashed #86EFAC', background: '#F0FDF4', borderRadius: 8, padding: '8px 12px' }}>
               <div style={{ fontSize: 12.5, fontWeight: 700, color: '#166534', marginBottom: 4 }}>
-                📦 备课空间已有 {pool.length} 份对口素材（{refTab === 'style' ? '标了「学样式」' : '标了「举例子/讲内容」'}）
+                📦 备课空间已有 {nTagged} 份对口素材（标了「{tagWord}」）{nUntagged ? `，另有 ${nUntagged} 份未标用途（排在后面）` : ''}
                 ——<b>优先选用</b>，不用重复上传；不合适再走下方上传/网址。
                 这些是候选，还没进参考：点「选用」→ AI 解读 → 「确认为正式参考」后，上方计数才会 +1
               </div>
-              {pool.map((m) => (
-                <div key={m.id || m.fileName} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '3px 0', fontSize: 12.5 }}>
+              {pool.map(({ m, untagged, tagLabels }) => (
+                <div key={m.id || m.fileName} data-testid="ppt-pool-row" data-untagged={untagged ? 'true' : 'false'} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '3px 0', fontSize: 12.5 }}>
                   <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={m.fileName}>
                     📄 {m.fileName}
                   </span>
+                  <span style={{ fontSize: 11, flexShrink: 0, padding: '0 6px', borderRadius: 8, background: untagged ? '#FEF3C7' : '#E0F2FE', color: untagged ? '#92400E' : '#075985' }}>
+                    {untagged ? '未标用途' : `用途：${tagLabels.join(' / ')}`}
+                  </span>
                   <span className="v2-hint" style={{ fontSize: 11, flexShrink: 0 }}>{m.chars} 字</span>
-                  {usedNames.has(m.fileName) ? (
+                  {used.has(usedKey(m.fileName, otherTab)) ? <span style={{ fontSize: 11, color: '#64748B', flexShrink: 0 }}>（已作{REF_PURPOSE_LABEL[otherTab]}）</span> : null}
+                  {used.has(usedKey(m.fileName, refTab)) ? (
                     <span style={{ fontSize: 11, color: '#16A34A', flexShrink: 0 }}>✓ 已选用</span>
                   ) : (
-                    <button className="v2-btn v2-btn-xs" style={{ flexShrink: 0 }}
+                    <button className="v2-btn v2-btn-xs" style={{ flexShrink: 0 }} data-testid="ppt-pool-use"
                       onClick={() => addAndAutoAnalyze({
                         kind: 'pool', filename: m.fileName,
                         content: String(m.text || '').slice(0, 8000),
@@ -2633,6 +2655,7 @@ export default function PptStage({
                   )}
                 </div>
               ))}
+              <div style={{ marginTop: 4, fontSize: 11.5, color: '#64748B' }}>用途标错了？{tagHint}已选成{REF_PURPOSE_LABEL[refTab]}的，也可以在下方列表里点「改为：{REF_PURPOSE_LABEL[otherTab]}」。</div>
             </div>
           );
         })()}
@@ -2775,7 +2798,7 @@ export default function PptStage({
                 : r.status === 'analyzed' ? { t: '待你确认', c: '#9A3412', b: '#FFEDD5' }
                 : { t: '待解读', c: '#64748B', b: '#F1F5F9' };
               return (
-                <div key={i} style={{ border: '1px solid #E2E8F0', borderRadius: 8, padding: '10px 12px', background: '#FAFAFA' }}>
+                <div key={i} data-testid="ppt-ref-card" data-purpose={r.purpose || 'content'} style={{ border: '1px solid #E2E8F0', borderRadius: 8, padding: '10px 12px', background: '#FAFAFA' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <span style={{ fontSize: 12, color: '#374151', fontWeight: 600 }}>
                       {r.kind === 'image' ? `🖼 ${r.filename || '参考图'}`
@@ -2792,6 +2815,17 @@ export default function PptStage({
                         {r.status === 'analyzed' ? '🔄 重新解读' : '🔍 让助手解读'}
                       </button>
                     ) : null}
+                    {/* 2026-09-30 改用途（草稿 / 已确认都可）：风格参考 ⇄ 内容素材；配图风格是图片，不参与文本互转 */}
+                    {r.kind !== 'image' && ['style', 'content'].includes(r.purpose || 'content') ? (() => {
+                      const to = (r.purpose || 'content') === 'style' ? 'content' : 'style';
+                      return (
+                        <button className="v2-btn v2-btn-xs" data-testid={`ppt-ref-purpose-to-${to}`} disabled={r.status === 'analyzing'}
+                          title={r.status === 'analyzing' ? '解读完再改用途' : `只改用途分类，内容${r.confirmed ? '与「已确认」状态' : ''}不变`}
+                          onClick={() => changePurpose(i, to)}>
+                          改为：{REF_PURPOSE_LABEL[to]}
+                        </button>
+                      );
+                    })() : null}
                     <button onClick={() => removeRef(i)} style={{ background: 'transparent', border: 'none', color: '#dc2626', cursor: 'pointer', fontSize: 11 }}>× 删除</button>
                   </div>
 
@@ -2849,6 +2883,7 @@ export default function PptStage({
           {confirmedCount > 0
             ? <span style={{ color: '#16A34A', fontWeight: 600 }}>✅ 已确认 {confirmedCount} 份参考——本步骤完成。{refsMode === 'only' ? '点右下角「去课次 → 课件生成」，' : '去下方「多节批量」开跑，'}参考会自动注入每一节。</span>
             : <span style={{ color: '#94A3B8' }}>尚未确认任何参考（也可以不用参考直接批量生成）。</span>}
+          {pptState._refPurposeNote ? <div data-testid="ppt-ref-purpose-note" style={{ marginTop: 6, color: /^⚠/.test(pptState._refPurposeNote) ? '#B45309' : '#1E40AF' }}>{pptState._refPurposeNote}</div> : null}
         </div>
       </div>
     );

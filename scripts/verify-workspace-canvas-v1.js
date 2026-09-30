@@ -269,7 +269,8 @@ console.log('B9. 备课空间素材优先选用');
   const ppt9 = read('src/renderer/src/v2/PptStage.jsx');
   ok(/poolMaterials/.test(ppt9) && /getCourseContextV2\(\{ notebookId: selectedNotebookId \}\)/.test(ppt9),
     '参考借鉴面板读取备课空间素材池（只读不改）');
-  ok(/wantTags = refTab === 'style' \? \['style'\] : \['example', 'content'\]/.test(ppt9),
+  // 2026-09-30 改口：候选规则收口到 workbench/ref-purpose.poolCandidates（内容页签另列未标用途；行为断言见 verify-ppt-reference-gate ⑧）
+  ok(/const want = refTab === 'style' \? \['style'\] : \['example', 'content'\]/.test(read('src/renderer/src/v2/workbench/ref-purpose.js')) && /const pool = poolCandidates\(poolMaterials, refTab\)/.test(ppt9),
     '按用途标签匹配：学样式→风格参考，举例子/讲内容→内容素材');
   ok(/优先选用/.test(ppt9) && /kind: 'pool'/.test(ppt9), '池内素材一键选用进解读确认流');
   ok(/已选用/.test(ppt9), '已选用的池内素材不重复入列');

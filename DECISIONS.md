@@ -269,17 +269,9 @@
 - 2026-09-09 · 帮助中心更新到 v4.8 按节工作台口径 → .claude/archive/decisions-2026-09-09.md
 - 2026-09-09 · 内容素材参考提升为课程级事实源（老师：课件参考里确认的 4 条链接，讲稿读不到） → .claude/archive/decisions-2026-09-09.md
 - 2026-09-10 · 报价与毛利测算（讨论稿，未拍板；含 09-11 口径再纠正与订阅价格表定稿） → .claude/archive/decisions-2026-09-10.md
+- 2026-09-11 · 商用计量改造拍板：学校额度池 + 按节 Credit + 配图公平使用 + 学校用量汇总 + 学校管理员自助页 → .claude/archive/decisions-2026-09-11.md
 
 ## 最近条目（全文）
-
-## 2026-09-11 商用计量改造拍板：学校额度池 + 按节 Credit + 配图公平使用 + 学校用量汇总 + 学校管理员自助页
-- 老师拍板四条：①**按环节权重扣**：设计 10 / 课件 50 / 讲稿 15 / 测验 10 / 作业 5 / 微课 10 = 100/节；课程级（备课、进度表、实施报告）不扣；②**首次生成成功时扣**（同一节同一环节只扣一次，重新生成、失败不扣；清空重做扣 30）；③**额度用完直接拦**（生成前拦，不透支）；④**学校管理员自助页面本期一起做**。
-- 设计：Credit 账本进 Postgres（学校表 + 加油包 + 流水，余额 = 流水合计，幂等键防重复扣）；元用量账本保留作成本凭证；没挂学校的老码 / 试用码照旧按元扣；管理员不限额；功能开关默认关，关掉即回到旧行为。
-- **实现落地（2026-09-11）**：`src/server/credit.js`（唯一实现）+ schema 三张表（credit_schools / credit_ledger / credit_lesson_meter）。计量挂在 `_invoke.wrapIpcMain`（全部 handler 唯一注册口）：前端直调、Worker 领单、批量单与目标直达里的 invokeHandler 子步骤都经过——同一节同一环节幂等键只扣一次（批量单嵌套子通道不重扣）。节次：payload.lessonNumber / lessonMeta / lessonContext → 否则按 designId / pptArtifactId 查 artifacts.lesson_number → 否则成功后从结果认。生成前在事务里锁学校行、算余额、写 held 占用（并发不透支），成功转 charged、失败删占用。清空重做 = 以空页面 `v2:savePptStage` → 标记，下次课件成功扣 30 并清零配图计数。配图计数在用量钩子里原子 +1，第 61/111/… 张扣 25；配图超额闸在 AI 调用闸（`__yukeQuotaGate` 改 async，request-utils 已 await）。任务登记前 `precheck` 当场报「额度不足」。学校账号 `/api/me`、`/api/usage/summary` 改 Credit 视图且**不下发 ¥ 成本价**。停用的码：原登录立即 401。学校管理员自助页 `/school`（服务端直出）+ `/api/school/*`；平台管理 `/api/admin/school*`；命令行 `scripts/deploy/school.js`（list/create/admin/teachers/pack/renew/adjust/report）。续期结转 = min(年度额度+结转的剩余, 年度额度×20%)，消耗顺序先年度后加油包，加油包剩余按原有效期带过去。
-- **门禁**：`scripts/verify-credit-meter.js`（A 段 29 条规则 + B 段 17 条真起服务全流程）并入 verify:gate。
-- **上线**：代码走 deploy.sh；开关 `YUKE_CREDIT_METER=1` 写进 /opt/yuke/pg.env（网页与 Worker 两个单元都读它，必须一致）后重启两个单元；不开开关 = 旧行为。
-- **门禁实况（2026-09-11，如实记录）**：第三轮 verify:gate（Git Bash）前 24 步全绿（canvas 954/0、web-server 109/0、credit-meter 46/0），第 25 步 verify-render-shim 本机无头 Chrome 启动即退（环境偶发，与计量无关）→ 门禁中断；我误把后台任务外层 exit 0 当作通过，先提交推送了 987ae75。随后单独重跑剩余三步：render-shim 41/0、ui-shell-v49 44/0、ui-seeded-v49 40/0，全部 EXIT=0。**教训**：后台跑门禁只认日志里打印的 `EXIT=`，不认外层任务状态；门禁一律在 Git Bash 下跑（PowerShell 的 bash 解析到 WSL 启动器，F99 钩子测试会误报）。
-- **2026-09-13 线上部署 + 计量网页开关**：老师经浏览器控制台调 /api/admin/deploy 上线 98c509c（门禁全绿、Worker 在线）；ssh root 密码被拒（F63 老问题），改 pg.env 做不到 → 计量开关改为「env 优先（1 强开 / 0 强关），未设时看数据目录标记文件 credit-meter.on」，平台管理员 `GET/POST /api/admin/credit-meter {on}` 在线开关，网页与 Worker 共用数据目录天然一致、免重启；boot 有 PG 就挂计量层，每次调用时判开关。门禁：credit-meter 48/0；全量 gate 前 26 步全绿，ui-shell-v49 首跑 1 条点击超时（38/1），单独重跑 44/0，ui-seeded 40/0。
 
 ## 2026-09-13 《学校开户操作手册》v1（第一种订阅 / 第二种独立部署 / 第三部分 MoMA 接入）
 - 文件：`reports/学校开户操作手册-2026-09-13/学校开户操作手册.md`（内部操作材料，不含任何真实邀请码 / 密钥）。订阅开户七步（计量开关 → 建校 → 学校管理员 → 老师 → 交付 → 开户验收 → 台账），命令行与浏览器两种方式等价；独立部署：七件前置确认 + 选型 + 七阶段 + 九条验收（新增"计量正确"）+ 运维分工，SLA 不含学校机房网络原因。
@@ -695,3 +687,11 @@
 - **根因**：预览/去修 → switchDesignLesson 切到第 N 节（getDesignDataV2 带 artifactId，正确）；随后 SSE 失效事件 1.2s 防抖触发 loadNotebookContext，里面 `getDesignDataV2(notebookId)` 不带 artifactId → 后端回「最新更新的一份」（第 9 节）覆盖了刚切的节。每次点击都会触发一次失效事件，所以表现为「点哪节都跳到第 9 节」。
 - **修复**：V2App 加 designKeepRef（同课时记住当前设计 artifactId），loadNotebookContext 重载设计时带上它；换课或当前节已删，后端照旧回落最新。V2App 行数不增（4965）。
 - **断言**：verify-workspace-canvas-v1 F136（源码守卫）。ui-seeded 种子只有 1 节设计，行为级真点未覆盖，挂账。gate EXIT=0。
+
+## 2026-09-30 课件参考：池内素材被当成风格参考 → 参考可改用途 + 已选用按用途 + 未标用途候选（老师线上反馈，未提交）
+- **现象**：9 份课程 md（01-how-we-claude-code.md … 09-agent-battle.md）想当内容素材，风格页签横幅「9 份对口素材（标了学样式）」，选用后全成风格参考（已确认 1 · 8 待确认），内容素材 0；内容页签同一批全显示「✓ 已选用」没法再选；参考列表没有改用途入口；待确认横幅全是「未命名」。
+- **「学样式」从哪来（核实部分 / 推断部分分开）**：全仓给素材写 tags 只有三处——上传与课程库转入时 `file-ingest.autoClassify(文件名)`、素材池「🏷 用途（点选可改）」圆钮（MaterialStage，老师手点即存）、网址素材 `['网页链接']`；服务器端（saveCourseMaterials / adoptWebMaterial / knowledge 标注）只原样存或展开，不写 tags；NAME_RULES 自 08-23 入库未改。实测 9 个文件名不命中任何规则（autoClassify 回空、autoTagged=false）；老师截图里它们同时出现在内容页签（= 同时带 style 与 content/example），autoClassify 从不产出这种组合 → **最可能是老师在素材池圆钮上手动点亮了「学样式」（连同讲内容/举例子）**。未上生产库核对；可看这 9 条是否 `autoTagged:false` 且 tags 含 style 来坐实。
+- **修**：新增 `src/renderer/src/v2/workbench/ref-purpose.js`（纯规则唯一一份）：`changeRefPurpose` 风格参考⇄内容素材只改 purpose，内容 / 解读 / 已确认不变；改成风格参考且已确认时沿用「风格参考只留一份」把旧的退回待确认；解读中 / 配图风格 / 目标用途已有同一份 → 拒并说明原因；`usedPoolKeys` 已选用按 (用途, 文件名)；`poolCandidates` 风格页签只列学样式，内容页签先举例子/讲内容、后未标用途（标「未标用途」），候选行显示当前用途并复用「去素材池改标签」指路。PptStage 参考卡片加「改为：…」（走参考清单同一条 `v2:savePptReferences` 落库，状态行提示「仍是已确认」）；待确认横幅改读 `filename`（原读 fileName 永远取不到）。服务器闸门结论形状不动（广纺织金样冻结了它，首版把 counts 并进结论即被 norm-golden 拦 25/26，已撤回），只在 `v2:pptReferenceGate` / `v2:savePptReferences` 返回里多带 `counts`（`confirmedCounts`）。V2App 未动。
+- **断言**：verify-ppt-reference-gate 64→85（⑧ 21 条：改用途纯规则 7 / 已选用与候选 4 / 落库后服务器计数 风格-1 内容+1、结论改缺风格参考、真 generatePptPlan 读库被拦、改回复原 5 / 真清洗白名单保留 purpose 与 confirmed / 接线与横幅源码 4）；verify-ui-seeded-v49 44→68（种三份池素材、解读走路由桩不调 AI，真点 + elementFromPoint：风格选用确认 → 改为内容素材 → 两页签计数与服务器计数随之变；内容页签未标用途可见且排最后；同一素材两页签各选一次；横幅显示文件名；刷新后照旧）。
+- **门禁**：Git Bash `npm run build:web && npm run verify:gate > gate.log 2>&1; echo EXIT=$? >> gate.log` → **EXIT=0**（2026-09-30 12:28:11 开跑、12:35:19 结束，晚于全部源码改动；gate.log 零 ✗）：ppt-reference-gate 85/0、norm-golden 26/26、canvas 990/0（B9 源码正则改口 1 条：规则收口到 ref-purpose，首跑被它拦下 989/1）、web-server 125/0、ui-shell 45/0、ui-seeded 68/0、ui-flow 84/0；gen-knowledge-maps / gen-job-channels `--check` 无漂移。DECISIONS 超 700 行前把 2026-09-11 一条移到 `.claude/archive/decisions-2026-09-11.md`（原文一字未改）。
+- **仍可能翻车**：改用途后解读仍按原用途写（风格解读当内容素材用信息量偏少，状态行提示可「✎ 重新编辑」重写）；只标「学样式」的素材仍不进内容页签候选（要么在参考列表改用途、要么去素材池改标签）；改用途按数组下标定位，与同一帧的解读回写理论上可能错位（沿用 removeRef 同一做法，未实测到）。
