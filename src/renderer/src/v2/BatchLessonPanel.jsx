@@ -511,7 +511,10 @@ export default function BatchLessonPanel({
               ? `第${progress.lessonNumber}节 限流退避，第${progress.attempt}次重试，等待 ${Math.round((progress.waitMs || 0) / 1000)}s…`
               : activeList.length > 1
                 ? `⏳ 并行生成第 ${activeList.slice().sort((a, b) => a - b).join('、')} 节（同时 ${activeList.length} 节）· 已完成：成功 ${progress.doneCount} · 失败 ${progress.failCount} / 共 ${progress.total}${eta == null ? '（首节完成后给出预计剩余）' : eta > 0 ? ` · 预计还需约 ${eta < 1 ? '不到 1' : eta} 分钟` : ''}`
-                : `⏳ 正在生成第${progress.lessonNumber}节（第 ${progress.index + 1}/${progress.total} 个）· 已完成：成功 ${progress.doneCount} · 失败 ${progress.failCount}`}
+                : progress.lessonNumber
+                  ? `⏳ 正在生成第${progress.lessonNumber}节（第 ${progress.index + 1}/${progress.total} 个）· 已完成：成功 ${progress.doneCount} · 失败 ${progress.failCount}`
+                  // 2026-09-30 老师截图「正在生成第null节」：服务器运行单两节之间 / 停止收尾时 active 为空，没有"当前节"
+                  : `⏳ ${stopping ? '正在收尾' : '准备下一节'}… · 已完成：成功 ${progress.doneCount} · 失败 ${progress.failCount} / 共 ${progress.total}`}
           </div>
         </div>
       ) : null}
@@ -561,18 +564,22 @@ export default function BatchLessonPanel({
         ) : stopping ? (
           <button className="v2-btn" disabled
             style={{ background: '#FEF3C7', color: '#92400E', border: '1px solid #F59E0B', cursor: 'not-allowed' }}>
-            ⏳ 正在停止…（已砍掉当前节，正在收尾）
+            {serverMode ? '⏳ 正在停止…（服务器做完手上这一节就停）' : '⏳ 正在停止…（已砍掉当前节，正在收尾）'}
           </button>
         ) : (
           <button className="v2-btn" style={{ background: '#FEE2E2', color: '#991B1B', border: '1px solid #F87171' }} onClick={stop}
-            title="秒停：立即砍掉当前正在生成的节 + 不再做后面的节">
+            title={serverMode ? '服务器做完正在做的节后停止，不再开新节；已做完的保留' : '秒停：立即砍掉当前正在生成的节 + 不再做后面的节'}>
             ⏹ 停止批量
           </button>
         )}
       </div>
       {stopping ? (
         <div style={{ marginTop: 6, fontSize: 12, color: '#92400E' }}>
-          已秒停 —— 当前正在生成的这一节已被中止（砍掉在飞 AI 请求），后面的节也不再继续。当前节不会落库为成品。
+          {/* 2026-09-30 老师「按停止键为什么需要这么长时间」：服务器运行单按节停——在做的那一节（最多同时 2 节）会做完并保存，
+              不开新节；每节课件约 1–3 分钟。原文案「已秒停、砍掉在飞 AI 请求、不会落库」只对页面端批量成立，服务器模式下是错的。 */}
+          {serverMode
+            ? '已通知服务器停止 —— 正在做的节会做完并保存（每节约 1–3 分钟），之后不再开新节；已做完的都保留。停完后可点「继续批量」接着做剩下的。'
+            : '已秒停 —— 当前正在生成的这一节已被中止（砍掉在飞 AI 请求），后面的节也不再继续。当前节不会落库为成品。'}
         </div>
       ) : null}
 
