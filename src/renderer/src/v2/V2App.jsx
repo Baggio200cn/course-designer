@@ -920,7 +920,7 @@ export default function V2App() {
     video: { quality: null, operations: [] },
     report: { quality: null, operations: [] }
   });
-  const notebookLoadSeqRef = useRef(0);
+  const notebookLoadSeqRef = useRef(0); const designKeepRef = useRef(null); useEffect(() => { designKeepRef.current = { nb: selectedNotebookId, id: designState.artifactId }; }, [selectedNotebookId, designState.artifactId]);   // 2026-09-30 老师「批量复核点哪节都跳到第 9 节」：重载时保留当前节（失效事件触发的 loadNotebookContext 曾把设计重置成最新一份）
   const lectureEditRef = useRef({ notebookId: null, editedAt: 0 });
   // Phase-9：老笔记本（v3.x）的 currentStage 可能是 'framework'，新流程已没有这个阶段——静默矫正为 'schedule'
   const rawCurrentStage = workflowState?.currentStage || selectedNotebook?.currentStage || 'schedule';
@@ -1115,7 +1115,7 @@ export default function V2App() {
       perfTimed('getVideoStageDataV2', api.getVideoStageDataV2(notebookId)),  // legacy
       // Phase-9 4 个新阶段
       api.getScheduleDataV2 ? perfTimed('getScheduleDataV2', api.getScheduleDataV2(notebookId)) : Promise.resolve({ success: false }),
-      api.getDesignDataV2 ? perfTimed('getDesignDataV2', api.getDesignDataV2(notebookId)) : Promise.resolve({ success: false }),
+      api.getDesignDataV2 ? perfTimed('getDesignDataV2', api.getDesignDataV2(designKeepRef.current && Number(designKeepRef.current.nb) === Number(notebookId) && designKeepRef.current.id ? { notebookId, artifactId: designKeepRef.current.id } : notebookId)) : Promise.resolve({ success: false }),
       api.getMicroVideoDataV2 ? perfTimed('getMicroVideoDataV2', api.getMicroVideoDataV2(notebookId)) : Promise.resolve({ success: false }),
       api.getReportDataV2 ? perfTimed('getReportDataV2', api.getReportDataV2(notebookId)) : Promise.resolve({ success: false }),
     ]);
