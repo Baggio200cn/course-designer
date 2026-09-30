@@ -2021,6 +2021,15 @@ const fakeDb = {
             && /api\.getDesignDataV2\(designKeepRef\.current && Number\(designKeepRef\.current\.nb\) === Number\(notebookId\) && designKeepRef\.current\.id \? \{ notebookId, artifactId: designKeepRef\.current\.id \} : notebookId\)/.test(app101)
             && !/perfTimed\('getDesignDataV2', api\.getDesignDataV2\(notebookId\)\)/.test(app101),
             'F136：课程重载时教学设计保留当前节（带 artifactId；同课才保留，换课 / 当前节已删则后端回落最新）——防「点哪节都跳回最新一节」');
+          // 2026-09-30 老师「点重新开始按钮不能用」：开跑前校验拦下的原因原来渲染在批量面板最顶部，老师在按钮处看不见。
+          {
+            const blp = read('src/renderer/src/v2/BatchLessonPanel.jsx');
+            const iErr = blp.indexOf('data-testid="batch-preflight-error"');
+            const iBtn = blp.indexOf('{/* 操作按钮 */}');
+            const iHead = blp.indexOf('<div className="v2-panel-head">');
+            ok(iErr > 0 && iBtn > iErr && iErr > iHead && blp.split('data-testid="batch-preflight-error"').length === 2 && (iBtn - iErr) < 600,
+              'F137：批量「开跑前校验」拦截原因紧贴操作按钮上方显示（唯一一处），不再藏在面板顶部——防「按钮点了没反应」');
+          }
           ok(fs.existsSync(path.join(ROOT, 'scripts/verify-ui-shell-v49.js')) && /playwright-core/.test(read('scripts/verify-ui-shell-v49.js')) && /verify-ui-shell-v49/.test(read('package.json')), 'F101（P2-3）：真实浏览器点击门禁存在并注册进 verify:gate');
           // 真点门禁抓到的存量缺陷：新课没进列表，回首页看不到卡片
           ok(/setNotebooks\(\(prev\) => \(prev\.some\(\(x\) => x\.id === newId\) \? prev : \[response\.data, \.\.\.prev\]\)\)/.test(app101), 'F101：建课后新课立刻进入首页卡片列表（真点门禁抓到的存量缺陷）');

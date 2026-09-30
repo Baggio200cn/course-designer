@@ -379,11 +379,6 @@ export default function BatchLessonPanel({
 
   return (
     <div className="v2-panel" data-wb="batch" style={{ marginTop: 12, border: '1px solid #CBD5E1' }}>
-      {preflightError ? (
-        <div data-testid="batch-preflight-error" style={{ margin: '0 0 8px', padding: '8px 12px', borderRadius: 6, fontSize: 13, background: '#FEF2F2', border: '1px solid #FCA5A5', color: '#991B1B' }}>
-          ⛔ 本批没有开跑：{preflightError}
-        </div>
-      ) : null}
       <UpstreamPendingNote pending={upstreamPending} />
       <div className="v2-panel-head">
         <h3>📚 多节批量 · {stageLabel}</h3>
@@ -534,6 +529,13 @@ export default function BatchLessonPanel({
           </div>
         );
       })() : null}
+      {/* 2026-09-30 老师「点重新开始按钮不能用」：开跑前校验拦下时，提示原来渲染在面板最顶部，老师滚到按钮处看不见，以为按钮坏了。
+          改为紧贴操作按钮上方显示（点了哪个按钮，原因就在它眼前）。 */}
+      {preflightError ? (
+        <div data-testid="batch-preflight-error" role="alert" style={{ margin: '0 0 8px', padding: '8px 12px', borderRadius: 6, fontSize: 13, background: '#FEF2F2', border: '1px solid #FCA5A5', color: '#991B1B' }}>
+          ⛔ 本批没有开跑：{preflightError}
+        </div>
+      ) : null}
       {/* 操作按钮 */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {!running ? (
