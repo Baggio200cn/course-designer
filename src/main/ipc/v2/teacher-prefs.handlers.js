@@ -4,7 +4,7 @@
  *
  * 通道（经 _registry 注册，守 H2；全部秒级读写、零 AI——gen-job-channels EXCLUDE）：
  *   v2:teacherPrefsList { notebookId }
- *     → { prefs: { v:1, items }, limits: { maxActive, maxBlockChars, maxText, activeCount, blockChars, full }, preview, note }
+ *     → { prefs: { v:1, items }, limits: { maxActive（每条链）, maxBlockChars（每条链）, maxActiveTotal（全课）, maxText, activeCount（全课生效数）, chainCount / blockChars（最满那条链）, worstChain, full }, preview, note }
  *   v2:teacherPrefsSave { notebookId, op, … }
  *     op='add'    { text, stages?, lessonScope?, status? }   老师手填（超 120 字报错；与已有同义 → 并入那条、hits+1）
  *     op='update' { id, text?, stages?, lessonScope? }       改写

@@ -92,6 +92,52 @@ function partPure() {
   const rawBlock = P.prefsBlock(nbWith(raw), { stage: 'ppt', lessonNumber: 1 });
   ok(rawBlock.length <= 600 && rawBlock.split('\n').length - 1 <= 10, `库里被写进 12 条超长生效偏好（绕过通道）→ 注入块仍 ≤ 600 字（${rawBlock.length}）、≤ 10 条（${rawBlock.split('\n').length - 1}）`);
 
+  // ── 2026-09-30 部署准备：上限按链算（某节 × 某环节实际注入的条数 ≤10、字数 ≤600；全课生效另设宽上限 60）──
+  //   steer 写的就是这种形状：{ stages:[该件环节], lessonScope:[该节], status:'active', source.kind:'steer' }（course-flow.handlers.steerPrefInput）
+  const steerIn = (n, stage, text) => ({ text, stages: [stage], lessonScope: [n], status: 'active', source: { kind: 'steer', lessonNumber: n, stage } });
+  const NINE = ['课件', '讲稿', '测验', '作业', '微课', '设计', '互评', '实训', '案例'];
+  let nine = P.emptyPrefs(); const nineNotices = [];
+  for (let n = 1; n <= 9; n++) {
+    for (const [k, stage] of [[0, 'ppt'], [1, n % 2 ? 'quiz' : 'ppt']]) {
+      const rr = P.addItem(nine, steerIn(n, stage, `第${n}节${NINE[n - 1]}${k ? '再补一个真实场景' : '每页只留三条要点'}${'甲乙丙丁戊己庚辛壬'[n - 1]}`), { now: NOW });
+      nine = rr.prefs; if (rr.notice || rr.item.status !== 'active') nineNotices.push(rr.notice || rr.item.status);
+    }
+  }
+  const nineLim = P.limitsOf(nine);
+  const nineAct = nine.items.filter((x) => x.status === 'active').length;
+  const nb9 = nbWith(nine.items);
+  const inj9 = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => P.prefsBlock(nb9, { stage: 'ppt', lessonNumber: n }).split('\n').length - 1);
+  ok(nineNotices.length === 0 && nineAct === 18 && nineLim.activeCount === 18 && nineLim.chainCount === 2 && nineLim.full === false && inj9.every((c) => c >= 1 && c <= 2),
+    `9 节各 steer 2 次（共 18 条按节生效偏好）不触发上限：全课生效 ${nineAct}/${P.MAX_ACTIVE_TOTAL}、最满一条链 ${nineLim.chainCount}/${P.MAX_ACTIVE} 条（旧口径全课共用 10 条，第 11 次 steer 就会 PREFS_LIMIT）；每节课件链实际注入 ${inj9.join('/')} 条`);
+  // 同一节同一环节第 11 条 → 触发
+  let same = nine; let eleventhSame = null;
+  for (let i = 1; i <= 9; i++) { eleventhSame = P.addItem(same, steerIn(3, 'quiz', `第三节测验追加要求编号${i}${'子丑寅卯辰巳午未申'[i - 1]}题型`), { now: NOW }); same = eleventhSame.prefs; }
+  const tenOk = same.items.filter((x) => x.status === 'active' && x.stages.includes('quiz') && (x.lessonScope || []).includes(3)).length;
+  eleventhSame = P.addItem(same, steerIn(3, 'quiz', '第三节测验第十一条不该生效的要求'), { now: NOW });
+  const otherLesson = P.addItem(eleventhSame.prefs, steerIn(4, 'quiz', '第四节测验照样能加一条'), { now: NOW });
+  ok(tenOk === 10 && eleventhSame.item.status === 'proposed' && /第 3 节·测验/.test(eleventhSame.notice || '') && /11 条/.test(eleventhSame.notice || '') && otherLesson.item.status === 'active',
+    `同一节同一环节（第 3 节·测验）第 11 条 → 留在提议（notice「${String(eleventhSame.notice || '').slice(0, 34)}…」）；别的节同环节照样能生效`);
+  let limErr11 = null; try { P.setStatus(eleventhSame.prefs, eleventhSame.item.id, 'active', { now: NOW }); } catch (x) { limErr11 = x; }
+  ok(limErr11 && limErr11.code === 'PREFS_LIMIT' && /每条链上限 10 条/.test(limErr11.message), '同一节同一环节第 11 条：手动采纳也被拦（PREFS_LIMIT）');
+  // 不限节的条目进它所在环节的每一节：某节已有 10 条按节课件偏好时，一条「全课·课件」偏好会让那节到 11 条 → 拦
+  let wide = P.emptyPrefs();
+  for (let i = 1; i <= 10; i++) wide = P.addItem(wide, steerIn(5, 'ppt', `第五节课件要求序号${i}${'一二三四五六七八九十'[i - 1]}页面`), { now: NOW }).prefs;
+  const wideCourse = P.addItem(wide, { text: '全课课件都用深色底', stages: ['ppt'], lessonScope: null, status: 'active' }, { now: NOW });
+  const wideQuiz = P.addItem(wide, { text: '全课测验都要有情境题', stages: ['quiz'], lessonScope: null, status: 'active' }, { now: NOW });
+  ok(wideCourse.item.status === 'proposed' && /第 5 节·课件/.test(wideCourse.notice || '') && wideQuiz.item.status === 'active',
+    '不限节的偏好按它进入的每一节算：第 5 节课件已有 10 条 → 「全课·课件」一条被拦（点名第 5 节·课件）；「全课·测验」不进那条链 → 照样生效');
+  // 全课宽上限 60
+  let many = P.emptyPrefs();
+  for (let i = 0; i < 60; i++) many = P.addItem(many, steerIn(1 + (i % 12), P.STAGES[Math.floor(i / 12) % 6], `宽上限测试第${i}条${String.fromCharCode(0x4e00 + i * 7)}${String.fromCharCode(0x4f00 + i * 5)}`), { now: NOW }).prefs;
+  const n60 = many.items.filter((x) => x.status === 'active').length;
+  const r61 = P.addItem(many, steerIn(20, 'video', '第六十一条全课总数超了'), { now: NOW });
+  ok(n60 === 60 && P.limitsOf(many).full === true && r61.item.status === 'proposed' && /60 条/.test(r61.notice || '') && P.limitsOf(many).chainCount <= 10,
+    `全课生效宽上限：60 条都在不同链上时可全部生效（最满一条链 ${P.limitsOf(many).chainCount} 条），第 61 条留在提议（「${String(r61.notice || '').slice(0, 20)}…」）`);
+  // 改写：把一条挪进已满的链 → 拦
+  const seven = P.addItem(wide, steerIn(7, 'ppt', '第七节课件一条可以挪的要求'), { now: NOW });
+  let mvErr = null; try { P.rewrite(seven.prefs, seven.item.id, { lessonScope: [5] }, { now: NOW }); } catch (x) { mvErr = x; }
+  ok(seven.item.status === 'active' && mvErr && mvErr.code === 'PREFS_LIMIT' && /改完后「第 5 节·课件」/.test(mvErr.message), '改写把一条生效偏好挪进已有 10 条的第 5 节·课件 → PREFS_LIMIT（按改后会进入的链判）');
+
   // 过滤：按节 / 按环节 / 状态
   const mix = [
     { id: 'a', text: '全部环节都要的要求', stages: ['*'], lessonScope: null, status: 'active' },

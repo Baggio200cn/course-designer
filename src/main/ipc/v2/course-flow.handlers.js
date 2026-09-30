@@ -18,7 +18,7 @@
  *   · 一句话引导全环节化：steer{item, note, reasons} → 先写一条按节的**生效**偏好（lessonScope=[该节]、stages=[该件环节]、来源 steer；
  *     原话 + 原因规范句合成一条）→ 再登记重做该件（+ 本节下游）；生成时经 contextInjectionText 的偏好块带上这句话（生成器签名不变）。
  *     设计照旧另走 teacherInstruction（同一句话）。「升为全课」= 该偏好 lessonScope 改 null（v2:teacherPrefsSave update）。
- *     偏好写不进生效（10 条 / 600 字上限）→ PREFS_LIMIT，不登记重做（不然重做时 AI 看不到这句话）；转移落库失败 → 偏好回滚。
+ *     偏好写不进生效（这一节这一环节那条链 10 条 / 600 字上限，或全课 60 条）→ PREFS_LIMIT，不登记重做（不然重做时 AI 看不到这句话）；转移落库失败 → 偏好回滚。
  * 纪律：会话代码零 force 确认 / 零"知情跳过审核"（H10，门禁静态断言）；只经现有确认 handler 写 confirmed（B2 起）；
  *   会话通道不进 credit.CHANNEL_STAGE（子调用走已计量 handler，同一幂等键只扣一次）。
  * 桌面版 / JSON 账本：一律 code:'NO_SERVER_FLOW'（老师拍板⑩：桌面版不提供课程会话）。
@@ -213,7 +213,8 @@ function steerPrefInput(flow, args = {}, at = null) {
 async function writeSteerPref(db, flow, steer, at) {
   const { prefs: before } = await prefsSvc.loadPrefs(db, flow.notebookId);
   const r = prefsSvc.addItem(before, steer.input, { now: at });
-  if (r.item.status !== 'active') throw new prefsSvc.PrefsError('PREFS_LIMIT', `生效偏好已满（最多 ${prefsSvc.MAX_ACTIVE} 条、整块 ${prefsSvc.MAX_BLOCK_CHARS} 字）——这句话生效不了、重做时 AI 看不到它，所以先没登记重做；请在「老师偏好」里停用一条再点「按这句话重做」`);
+  // 2026-09-30 部署准备：上限按链算（这一节这一环节实际注入的条目 ≤10 条 ≤600 字；全课生效另有宽上限 60）——判定只在 teacher-prefs.limitProblem 一处
+  if (r.item.status !== 'active') throw new prefsSvc.PrefsError('PREFS_LIMIT', `生效偏好已满：${r.notice || `每条链最多 ${prefsSvc.MAX_ACTIVE} 条、整块 ${prefsSvc.MAX_BLOCK_CHARS} 字`}。这句话生效不了、重做时 AI 看不到它，所以先没登记重做；请在「老师偏好」里停用一条再点「按这句话重做」`);
   await prefsSvc.savePrefs(db, flow.notebookId, r.prefs);
   const it = r.item;
   return { before, pref: { id: it.id, text: it.text, stages: it.stages, lessonScope: it.lessonScope, status: it.status, action: r.action, ...(r.mergedFrom ? { mergedFrom: r.mergedFrom } : {}), ...(steer.dropped.length ? { dropped: steer.dropped } : {}) } };

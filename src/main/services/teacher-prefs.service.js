@@ -11,7 +11,10 @@
  *   · 规范化去重：NFKC（全半角统一）→ 小写 → 去标点 / 符号 / 空白，相同即重复；
  *     否则字二元组 Jaccard ≥ 0.8 视为同义——合并成一条：保留新的文字与来源、hits + 1（已生效的不降级）。
  *     只和同一作用范围（环节 + 节次）的、没停用的条目比。
- *   · 注入上限：生效（active）≤ 10 条、整块（含标题）≤ 600 字；超出的留在提议（proposed），列表里提示原因。
+ *   · 注入上限（2026-09-30 部署准备改口径）：**按链算**——任一次注入（某节 × 某环节）实际会进入该链的生效条目 ≤ 10 条、
+ *     整块（含标题）≤ 600 字；全课生效总数另设宽上限 60 条防失控。超出的留在提议（proposed），列表里提示原因。
+ *     原口径（D1）是"全部生效条目拼成一块"算（最坏情况：全都注入同一条链）——按节 steer 的条目永远不会同时进同一条链却占名额，
+ *     老师 9 节课各 steer 两次就撞 PREFS_LIMIT（D2 遗留①）。
  *   · 语义冲突（两条意思相反）不自动判——列表里全部列出，由老师停用其中一条。
  *   · 老师点「不满意」勾的原因 → 规范句：prompts/teacher-prefs/reject-reasons.md 的确定性映射表（H5），生成 proposed 条目。
  *   · D2（2026-09-30）一句话引导：原话 + 勾的原因（同一张映射表）→ composeSteerText 合成一条文字，由课程会话写成按节的**生效**偏好
@@ -26,8 +29,9 @@ const fs = require('fs');
 const path = require('path');
 
 const MAX_TEXT = 120;
-const MAX_ACTIVE = 10;
-const MAX_BLOCK_CHARS = 600;
+const MAX_ACTIVE = 10;            // 每条链（节 × 环节）实际注入的生效条目上限
+const MAX_BLOCK_CHARS = 600;      // 每条链注入块（含标题）字数上限
+const MAX_ACTIVE_TOTAL = 60;      // 全课生效总数的宽上限（防失控）
 const SYN_JACCARD = 0.8;
 const STAGES = Object.freeze(['design', 'ppt', 'lecture', 'quiz', 'homework', 'video']);
 const STATUSES = Object.freeze(['proposed', 'active', 'retired']);
@@ -177,8 +181,44 @@ function prefsBlock(notebook, at = {}) {
   return blockOf(prefs.items.filter((it) => appliesTo(it, at)));
 }
 
-// ── 上限 ───────────────────────────────────────────────────────────────────
-/** 全部生效条目（不分环节 / 节次）拼成的整块——上限按它算（最坏情况：全部都注入进同一条链） */
+// ── 上限（按链算：某节 × 某环节实际会注入的条目）────────────────────────────
+/** 一条链（环节 stage、第 lessonNumber 节）实际注入的生效条目数与块字数（与 prefsBlock 同一个 appliesTo 过滤） */
+function chainLoad(items, stage, lessonNumber) {
+  const act = items.filter((it) => appliesTo(it, { stage, lessonNumber }));
+  return { stage, lessonNumber: Number(lessonNumber) || 0, count: act.length, chars: act.length ? [blockHeader(), ...act.map(lineOf)].join('\n').length : 0 };
+}
+/** 生效条目里出现过的节次 + 0（0 代表"没有任何按节条目的节"：那些节注入的只有不限节的条目，结果都一样） */
+function lessonUniverse(items) {
+  const s = new Set([0]);
+  for (const it of items) if (it.status === 'active' && it.lessonScope) for (const n of it.lessonScope) s.add(n);
+  return [...s].sort((a, b) => a - b);
+}
+/** 条目 it 会进入的全部链：环节（'*' = 六个环节）× 节次（按节条目 = 那几节；不限节 = 全部节次） */
+function chainsOf(it, items) {
+  const stages = it.stages.includes('*') ? STAGES : it.stages.filter((s) => STAGES.includes(s));
+  const lessons = it.lessonScope ? it.lessonScope : lessonUniverse(items);
+  const out = [];
+  for (const st of stages) for (const n of lessons) out.push([st, n]);
+  return out;
+}
+/** 一组链里条数最多 / 字数最多的那条 */
+function worstOf(items, chains) {
+  let byCount = null; let byChars = null;
+  for (const [st, n] of chains) {
+    const c = chainLoad(items, st, n);
+    if (!byCount || c.count > byCount.count) byCount = c;
+    if (!byChars || c.chars > byChars.chars) byChars = c;
+  }
+  return { byCount: byCount || { stage: null, lessonNumber: 0, count: 0, chars: 0 }, byChars: byChars || { stage: null, lessonNumber: 0, count: 0, chars: 0 } };
+}
+const chainName = (c) => `${c.lessonNumber ? `第 ${c.lessonNumber} 节` : '不限节'}·${STAGE_LABEL[c.stage] || c.stage}`;
+/** 全课所有链里最满的那条（面板显示用） */
+function worstChain(items) {
+  const chains = [];
+  for (const st of STAGES) for (const n of lessonUniverse(items)) chains.push([st, n]);
+  return worstOf(items, chains);
+}
+/** 兼容旧导出：全部生效条目拼成一块的字数（D1 口径；现在只作参考，不再用于判上限） */
 function activeBlockChars(items) {
   const act = items.filter((it) => it.status === 'active');
   if (!act.length) return 0;
@@ -187,17 +227,36 @@ function activeBlockChars(items) {
 function limitsOf(prefs) {
   const items = prefs.items;
   const activeCount = items.filter((it) => it.status === 'active').length;
-  const blockChars = activeBlockChars(items);
-  return { maxActive: MAX_ACTIVE, maxBlockChars: MAX_BLOCK_CHARS, maxText: MAX_TEXT, activeCount, blockChars, full: activeCount >= MAX_ACTIVE };
+  const w = worstChain(items);
+  return {
+    maxActive: MAX_ACTIVE, maxBlockChars: MAX_BLOCK_CHARS, maxActiveTotal: MAX_ACTIVE_TOTAL, maxText: MAX_TEXT,
+    activeCount,                       // 全课生效总数（上限 maxActiveTotal）
+    chainCount: w.byCount.count,       // 最满的一条链实际注入几条（上限 maxActive）
+    blockChars: w.byChars.chars,       // 最满的一条链注入块几字（上限 maxBlockChars）
+    worstChain: w.byCount.count ? { stage: w.byCount.stage, lessonNumber: w.byCount.lessonNumber, label: chainName(w.byCount) } : null,
+    full: activeCount >= MAX_ACTIVE_TOTAL,
+  };
+}
+/**
+ * items 里 id 这条（已按 active 放进 items）会不会让它进入的某条链超上限；checkTotal 时再看全课总数。超 → 原因文字。
+ *   只看这条会进入的链：它不进的链不因它变化。
+ */
+function limitProblem(items, id, { checkTotal = true, prefix = '' } = {}) {
+  const it = items.find((x) => x.id === id);
+  if (!it || it.status !== 'active') return null;
+  if (checkTotal) {
+    const n = items.filter((x) => x.status === 'active').length;
+    if (n > MAX_ACTIVE_TOTAL) return `全课生效偏好已有 ${MAX_ACTIVE_TOTAL} 条（全课上限）——这条先留在提议里；停用几条不再需要的再采纳`;
+  }
+  const w = worstOf(items, chainsOf(it, items));
+  if (w.byCount.count > MAX_ACTIVE) return `${prefix}「${chainName(w.byCount)}」这条链生效偏好会到 ${w.byCount.count} 条（每条链上限 ${MAX_ACTIVE} 条）——这条先留在提议里；停用这一节这一环节的一条再采纳`;
+  if (w.byChars.chars > MAX_BLOCK_CHARS) return `${prefix}「${chainName(w.byChars)}」这条链生效偏好整块会到 ${w.byChars.chars} 字（每条链上限 ${MAX_BLOCK_CHARS} 字）——这条先留在提议里；停用或改短一条再采纳`;
+  return null;
 }
 /** 把 id 这条设成 active 是否超上限（超 → 返回原因文字） */
 function activationProblem(items, id) {
   const next = items.map((it) => (it.id === id ? { ...it, status: 'active' } : it));
-  const n = next.filter((it) => it.status === 'active').length;
-  if (n > MAX_ACTIVE) return `生效偏好已有 ${MAX_ACTIVE} 条（上限）——这条先留在提议里；停用一条再采纳`;
-  const chars = activeBlockChars(next);
-  if (chars > MAX_BLOCK_CHARS) return `生效偏好整块会到 ${chars} 字（上限 ${MAX_BLOCK_CHARS} 字）——这条先留在提议里；停用或改短一条再采纳`;
-  return null;
+  return limitProblem(next, id);
 }
 
 // ── 纯函数编辑（入参不改；返回新 prefs）──────────────────────────────────────
@@ -281,8 +340,9 @@ function rewrite(prefs0, id, patch = {}, { now = new Date().toISOString() } = {}
   if (dup && dup.how === 'duplicate') throw new PrefsError('DUPLICATE', `和已有的一条重复：「${dup.item.text}」`);
   items[idx] = next;
   if (next.status === 'active') {
-    const chars = activeBlockChars(items);
-    if (chars > MAX_BLOCK_CHARS) throw new PrefsError('PREFS_LIMIT', `改完生效偏好整块会到 ${chars} 字（上限 ${MAX_BLOCK_CHARS} 字）——写短些，或先停用一条`);
+    // 改写可能改了文字长短 / 环节 / 节次 → 按改后会进入的链重判（条数与字数；全课总数不变不再判）
+    const p = limitProblem(items, id, { checkTotal: false, prefix: '改完后' });
+    if (p) throw new PrefsError('PREFS_LIMIT', p);
   }
   return { prefs: { v: 1, items }, item: next };
 }
@@ -369,15 +429,15 @@ function listPayload(prefs) {
   return {
     prefs: { v: 1, items: prefs.items },
     limits: lim,
-    preview: blockOf(act),   // 全部生效条目拼成的块（各链实际只注入适用的那几条）
+    preview: blockOf(act),   // 全部生效条目拼成的块（各链实际只注入适用的那几条；每条链 ≤10 条 ≤600 字另算，见 limits）
     note: '偏好之间意思相反时系统不自动判断——请停用其中一条；与课程事实冲突时以课程事实为准。',
   };
 }
 
 module.exports = {
-  MAX_TEXT, MAX_ACTIVE, MAX_BLOCK_CHARS, SYN_JACCARD, STAGES, STATUSES, SOURCE_KINDS, STAGE_LABEL, PrefsError,
+  MAX_TEXT, MAX_ACTIVE, MAX_BLOCK_CHARS, MAX_ACTIVE_TOTAL, SYN_JACCARD, STAGES, STATUSES, SOURCE_KINDS, STAGE_LABEL, PrefsError,
   normKey, jaccard, bigrams, cleanText, normalizeItem, readPrefs, emptyPrefs,
-  prefsBlock, blockOf, appliesTo, lineOf, blockHeader, limitsOf, activationProblem,
+  prefsBlock, blockOf, appliesTo, lineOf, blockHeader, limitsOf, activationProblem, limitProblem, chainLoad, chainsOf, worstChain, activeBlockChars,
   addItem, setStatus, rewrite, removeItem, findSimilar,
   rejectReasonMap, rejectReasonPrefs, composeSteerText,
   loadPrefs, savePrefs, proposeMany, listPayload,

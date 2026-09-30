@@ -61,7 +61,7 @@ export default function PrefsPanel({ api, notebookId, refreshKey = 0, compact = 
     <div className={`tp-panel${compact ? ' is-compact' : ''}`} data-testid="prefs-panel">
       <div className="tp-head">
         <strong>老师偏好</strong>
-        {lim ? <span className={`tp-lim${lim.full ? ' is-full' : ''}`} data-testid="prefs-limits">生效 {lim.activeCount}/{lim.maxActive} 条 · {lim.blockChars}/{lim.maxBlockChars} 字</span> : null}
+        {lim ? <span className={`tp-lim${lim.full ? ' is-full' : ''}`} data-testid="prefs-limits" title="上限按每次生成实际带上的条目算：同一节同一环节最多 10 条、600 字；全课生效另有 60 条总上限">生效 {lim.activeCount}/{lim.maxActiveTotal || lim.maxActive} 条 · 最满一处 {lim.chainCount != null ? lim.chainCount : lim.activeCount}/{lim.maxActive} 条、{lim.blockChars}/{lim.maxBlockChars} 字</span> : null}
       </div>
       <div className="flow-hint">采纳后，之后生成的相应环节会带上这些要求；提议不影响生成。{data.note || ''}</div>
 

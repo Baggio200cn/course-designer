@@ -405,6 +405,39 @@ async function main() {
     ok(/nightly-paused\.flag/.test(nrSrc) && /YUKE_NIGHTLY_FORCE/.test(nrSrc), '夜跑脚本启动即检查暂停 flag 并认 FORCE 绕过');
     ok(/morning-\$\{TODAY\}\.T\$\{?/.test(nrSrc) || /\.T\$\{hhmmss\}/.test(nrSrc), '晨报落盘前先归档同日旧报（防同名覆盖丢 SPC 证据）');
 
+    // ── 2026-09-30 部署准备：课程会话试点开关网页化（照 credit-meter 先例）——真实 HTTP 往返 ──
+    const fpA = await req('GET', '/api/admin/flow-pilot', { cookie: ca });
+    const fpA2 = await req('POST', '/api/admin/flow-pilot', { cookie: ca, body: { all: true } });
+    const pilotFile = path.join(DATA, 'flow-pilot.json');
+    ok(fpA.status === 403 && fpA2.status === 403 && !fs.existsSync(pilotFile), '试点开关：普通邀请码 GET / POST /api/admin/flow-pilot → 403，且不写标记文件');
+    const envPilotSet = Boolean(String(process.env.YUKE_FLOW_PILOT || '').trim());
+    const fp0 = await req('GET', '/api/admin/flow-pilot', { cookie: cAdm });
+    const fp1 = await req('POST', '/api/admin/flow-pilot', { cookie: cAdm, body: { tenants: ['YK-VERIFY-A', 'YK-VERIFY-A', ''] } });
+    const fpDisk = fs.existsSync(pilotFile) ? JSON.parse(fs.readFileSync(pilotFile, 'utf8')) : null;
+    ok(fp0.status === 200 && fp0.json && fp0.json.flag && fp0.json.flag.exists === false && fp1.status === 200 && fpDisk && JSON.stringify(fpDisk.tenants) === '["YK-VERIFY-A"]' && fpDisk.by === 'YK-VERIFY-ADMIN' && fp1.json.source === (envPilotSet ? 'env' : 'flag'),
+      `试点开关：管理员 POST {tenants} → 数据目录写 flow-pilot.json（去重去空、记操作人），回状态（来源 ${fp1.json && fp1.json.source}）`);
+    // 网页与 Worker 同读：另起进程（= yuke-worker，同 YUKE_DATA_ROOT、不带试点 env）判同一租户
+    const wEnv = { ...process.env, YUKE_DATA_ROOT: DATA }; delete wEnv.YUKE_FLOW_PILOT;
+    const pilotJs = JSON.stringify(path.join(ROOT, 'src/main/v2/flow-pilot.js'));
+    const wRun = (code, env) => { const r = require('child_process').spawnSync(process.execPath, ['-e', `const p=require(${pilotJs});process.stdout.write(JSON.stringify(${code}))`], { env, encoding: 'utf8', timeout: 30000 }); try { return JSON.parse(r.stdout); } catch (_) { return {}; } };
+    const wA = wRun("p.pilotOf('YK-VERIFY-A')", wEnv); const wB = wRun("p.pilotOf('YK-VERIFY-B')", wEnv);
+    ok(wA.allowed === true && wA.source === 'flag' && wB.allowed === false, '试点开关：网页写的名单，另一个进程（模拟 Worker，同数据目录）立即读到——A 开、B 不开（免重启）');
+    const fp2 = await req('POST', '/api/admin/flow-pilot', { cookie: cAdm, body: { all: true } });
+    const wB2 = wRun("p.pilotOf('YK-VERIFY-B')", wEnv);
+    const fp3 = await req('POST', '/api/admin/flow-pilot', { cookie: cAdm, body: {} });
+    const fpBad = await req('POST', '/api/admin/flow-pilot', { cookie: cAdm, body: { tenants: ['x'.repeat(90)] } });
+    ok(fp2.status === 200 && fp2.json.flag.all === true && wB2.allowed === true && fp3.status === 200 && !fs.existsSync(pilotFile) && fp3.json.flag.exists === false && fpBad.status === 400 && fpBad.json.code === 'BAD_TENANT',
+      '试点开关：POST {all:true} → 全开（Worker 侧 B 也开）；POST {} → 关闭并删文件；租户 id 超长 → 400 BAD_TENANT');
+    // env 优先：另起进程带 env，标记文件写了 A 也以 env 为准
+    await req('POST', '/api/admin/flow-pilot', { cookie: cAdm, body: { tenants: ['YK-VERIFY-A'] } });
+    const envRes = wRun("{a:p.pilotOf('YK-VERIFY-A'),b:p.pilotOf('YK-VERIFY-B'),s:p.pilotState()}", { ...wEnv, YUKE_FLOW_PILOT: 'YK-VERIFY-B' });
+    ok(envRes.a && envRes.a.allowed === false && envRes.b.allowed === true && envRes.s.source === 'env' && envRes.s.flag.tenants.includes('YK-VERIFY-A'), '试点开关：服务器 env 设了就以 env 为准（标记文件里的 A 不生效，env 里的 B 生效），state 两边都如实列出');
+    await req('POST', '/api/admin/flow-pilot', { cookie: cAdm, body: {} });
+    // 旧反馈 JSONL 自动导入回执：普通码 403；管理员能看
+    const fiA = await req('GET', '/api/admin/feedback-import', { cookie: ca });
+    const fiAdm = await req('GET', '/api/admin/feedback-import', { cookie: cAdm });
+    ok(fiA.status === 403 && fiAdm.status === 200 && fiAdm.json && ('ok' in fiAdm.json), `旧反馈导入回执：普通码 403；管理员 GET /api/admin/feedback-import → 200（${JSON.stringify(fiAdm.json || {}).slice(0, 60)}）`);
+
     // ── B7：图片通道 trace 补 prompt —— 图片是真实用户翻车最多的通道 ───────────
     //   T2I 走 images/generations，body 是 { model, prompt }（不是 chat 的 messages），
     //   旧 extractPrompt 只认 messages → 图片失败恒为 promptChars:0，查不到哪段词触发预审。

@@ -671,6 +671,36 @@ async function handle(req, res) {
         json(res, 200, credit.meterState());
         return;
       }
+      // 2026-09-30 部署准备：课程会话试点开关（网页开关，免 ssh；照上面计量开关的先例）。GET 看状态；POST {tenants?:[], all?:bool} 整份替换名单，
+      //   两样都空 = 关闭。服务器环境变量设了则以环境变量为准（GET 的 source / note 会写明）。读写只经唯一判定入口 src/main/v2/flow-pilot.js（铁律 6）。
+      if (p === '/api/admin/flow-pilot') {
+        const fp = require(path.join(ROOT, 'src/main/v2/flow-pilot.js'));
+        if (req.method === 'POST') {
+          let body = {};
+          try { body = JSON.parse((await readBody(req, 1024 * 64)).toString('utf8') || '{}'); } catch (_) { json(res, 400, { __error: 'bad json' }); return; }
+          try {
+            const st = fp.setPilotFlag(body, sess.userId);
+            console.log(`[flow-pilot] 管理员 ${sess.userId} 设置试点名单：${st.flag.all ? '全部开放' : (st.flag.tenants.length ? st.flag.tenants.join(',') : '关闭')} → 实际来源 ${st.source}`);
+            json(res, 200, st);
+          } catch (e) { json(res, 400, { __error: String(e && e.message || e), code: (e && e.code) || 'ERROR' }); }
+          return;
+        }
+        if (req.method !== 'GET') { json(res, 405, { __error: '只支持 GET / POST' }); return; }
+        json(res, 200, fp.pilotState());
+        return;
+      }
+      // 2026-09-30 部署准备：旧反馈 JSONL 自动导入的回执（boot 时自动跑一次，见文件末尾 autoImportFeedbackJsonl）。
+      //   GET 看最近一次导入的结果（数据目录 feedback-jsonl-import.json）；POST 立即重跑一次（忽略指纹，按内容去重，重复跑条数不变）。
+      if (p === '/api/admin/feedback-import') {
+        const imp = require(path.join(ROOT, 'scripts/deploy/import-feedback-jsonl.js'));
+        if (req.method === 'POST') {
+          try { json(res, 200, await imp.autoImport({ dataRoot: ctx.DATA_ROOT, force: true, who: sess.userId })); }
+          catch (e) { json(res, 200, { ok: false, error: String(e && e.message || e) }); }
+          return;
+        }
+        json(res, 200, imp.lastImport(ctx.DATA_ROOT) || { ok: null, note: '还没有导入记录（JSON 账本模式不导入；服务器账本下启动后几秒内自动跑一次）' });
+        return;
+      }
       // 2026-09-30 课程会话重构 C3：学校规范包（平台管理员）。GET 列表（内置包 + 库内全部版本）；
       //   POST 新建 / 新版本（版本不可变：同 id 再 POST = version+1，旧版本原样保留；内置包 id 不许用）。
       //   存取只经 services/norm-pack-store；老师侧选包走 v2:normPackList / v2:normPackApply。
@@ -1104,5 +1134,20 @@ async function handle(req, res) {
 const server = http.createServer((req, res) => { handle(req, res).catch((e) => { try { json(res, 500, { __error: String(e && e.message || e) }); } catch (_) { /* ignore */ } }); });
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`[yuke-web] listening http://127.0.0.1:${PORT}${BASE}  handlers=${shim.handlers.size}  data=${ctx.DATA_ROOT}  dist=${WEB_DIST}`);
+  autoImportFeedbackJsonl();
 });
+// 2026-09-30 部署准备：旧反馈台账 JSONL（代码目录 .claude/autopilot/）→ teacher_feedback，启动后自动导一次（免 ssh 跑脚本）。
+//   只在 API 进程跑（Worker 不跑，免两进程抢）；只在服务器账本（YUKE_PG_URL）下跑；幂等（JSONL 指纹没变直接跳过 + 逐条按内容去重）；
+//   失败只告警、不阻断启动。YUKE_FEEDBACK_AUTOIMPORT=0 可关。手动入口：scripts/deploy/import-feedback-jsonl.js / POST /api/admin/feedback-import。
+function autoImportFeedbackJsonl() {
+  if (!process.env.YUKE_PG_URL || process.env.YUKE_FEEDBACK_AUTOIMPORT === '0') return;
+  const run = () => {
+    try {
+      require(path.join(ROOT, 'scripts/deploy/import-feedback-jsonl.js')).autoImport({ dataRoot: ctx.DATA_ROOT, who: 'boot' })
+        .then((r) => { if (r && r.ok === false) console.warn('[feedback-import] ⚠ 启动自动导入失败（不影响服务）：' + r.error); })
+        .catch((e) => console.warn('[feedback-import] ⚠ 启动自动导入失败（不影响服务）：' + (e && e.message || e)));
+    } catch (e) { console.warn('[feedback-import] ⚠ 启动自动导入失败（不影响服务）：' + (e && e.message || e)); }
+  };
+  setTimeout(run, Math.max(0, Number(process.env.YUKE_FEEDBACK_AUTOIMPORT_DELAY_MS) || 3000)).unref();
+}
 module.exports = { server };

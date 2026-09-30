@@ -18,7 +18,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const Module = require('module');
-const { spawnSync } = require('child_process');
+const { spawnSync, spawn } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const LEGACY = path.join(ROOT, 'scripts/e2e/fixtures/feedback-ledger/legacy-review.handlers.js.txt');
@@ -194,6 +194,73 @@ async function partPg() {
     && jsonlLines(OLD, 'reject-ledger.jsonl').length === 3 && jsonlLines(JDIR, 'reject-ledger.jsonl').length === 3,
   `存量迁移 import-feedback-jsonl：演练不写库；--apply 导入 ${app1.imported} 条（多租户同 id ${app1.ambiguous.length} / 找不到课 ${app1.noOwner.length} 跳过）、打课程标记；再跑 0 条（幂等）；导入后旧忽略生效、旧不满意可读；JSONL 一行未加`);
   try { fs.rmSync(OLD, { recursive: true, force: true }); } catch (_) { /* ignore */ }
+
+  // ── 2026-09-30 部署准备：启动自动导入 autoImport（server.js listen 后调；免 ssh 跑脚本）──
+  //   幂等两层：数据目录回执 feedback-jsonl-import.json 记 JSONL 指纹（没变整趟跳过）+ 逐条按内容去重（跑两次条数不变）；失败不抛、只回执
+  const { autoImport, lastImport, MARK_NAME } = require(path.join(ROOT, 'scripts/deploy/import-feedback-jsonl.js'));
+  const nbAuto = Number((await ctx.runAs({ userId: A }, () => db(A).createNotebook({ name: '自动导入课', totalHours: 4 }))).id);
+  await seedDesign(A, nbAuto);
+  const AUTO = tmp('yuke-feedback-auto-');
+  const MARKD = tmp('yuke-feedback-mark-');
+  const autoRej = { at: '2026-09-02T01:02:03.456Z', notebookId: nbAuto, stage: 'design', lessonNumber: 1, artifactId: 0, machineStatus: 'ok', reasons: ['other'], note: '自动导入的不满意' };
+  const autoIg = { at: '2026-09-02T01:02:04.000Z', notebookId: nbAuto, stage: 'design', lessonNumber: 1, code: finding.code, detail: '自动导入的忽略' };
+  fs.writeFileSync(path.join(AUTO, 'reject-ledger.jsonl'), JSON.stringify(autoRej) + '\n');
+  fs.writeFileSync(path.join(AUTO, 'review-ignore-ledger.jsonl'), JSON.stringify(autoIg) + '\n');
+  process.env.YUKE_FEEDBACK_JSONL_DIR = AUTO;
+  const cntAuto = async () => (await ctx.runAs({ userId: A }, () => feedback.list('reject', { notebookId: nbAuto }))).length + (await ctx.runAs({ userId: A }, () => feedback.list('ignore', { notebookId: nbAuto }))).length;
+  const a1 = await autoImport({ dataRoot: MARKD, who: 'verify', log: quietLog });
+  const c1 = await cntAuto();
+  const a2 = await autoImport({ dataRoot: MARKD, who: 'verify', log: quietLog });
+  const c2 = await cntAuto();
+  const a3 = await autoImport({ dataRoot: MARKD, force: true, who: 'verify', log: quietLog });
+  const c3 = await cntAuto();
+  const mk1 = lastImport(MARKD);
+  ok(a1.ok === true && a1.report.imported === 2 && c1 === 2 && a2.skipped === 'unchanged' && c2 === 2 && a3.ok === true && a3.report.imported === 0 && a3.report.duplicate === 2 && c3 === 2
+    && fs.existsSync(path.join(MARKD, MARK_NAME)) && mk1 && mk1.ok === true && mk1.fingerprint === a1.fingerprint && mk1.dir === AUTO,
+  `启动自动导入：首次导入 ${a1.report && a1.report.imported} 条；再跑（指纹没变）整趟跳过；强制重跑按内容去重 0 条新增（重复 ${a3.report && a3.report.duplicate}）——三次后库里条数都是 ${c3}；回执记指纹与 JSONL 目录`);
+  // 双写追加了新行（部署后老师又点了「不满意」）→ 指纹变 → 只导新的那一条
+  fs.appendFileSync(path.join(AUTO, 'reject-ledger.jsonl'), JSON.stringify({ ...autoRej, at: '2026-09-03T00:00:00.000Z', note: '部署后双写的新一条' }) + '\n');
+  const a4 = await autoImport({ dataRoot: MARKD, who: 'verify', log: quietLog });
+  const c4 = await cntAuto();
+  ok(a4.ok === true && !a4.skipped && a4.report.imported === 1 && a4.report.duplicate === 2 && c4 === 3 && lastImport(MARKD).fingerprint === a4.fingerprint && a4.fingerprint !== a1.fingerprint,
+    'JSONL 追加一行（双写）→ 指纹变 → 只导新增的 1 条，已导的 2 条按内容去重跳过');
+  // 失败只回执、不抛：把 reject-ledger.jsonl 换成目录（读它必失败）
+  const BAD = tmp('yuke-feedback-bad-');
+  fs.mkdirSync(path.join(BAD, 'reject-ledger.jsonl'));
+  process.env.YUKE_FEEDBACK_JSONL_DIR = BAD;
+  let threw = null; let aBad = null;
+  try { aBad = await autoImport({ dataRoot: MARKD, who: 'verify', log: quietLog }); } catch (e) { threw = e; }
+  const mkBad = lastImport(MARKD);
+  process.env.YUKE_FEEDBACK_JSONL_DIR = AUTO;
+  const aAfter = await autoImport({ dataRoot: MARKD, who: 'verify', log: quietLog });
+  ok(!threw && aBad && aBad.ok === false && /EISDIR|illegal operation|directory/i.test(aBad.error || '') && mkBad.ok === false && !mkBad.fingerprint && aAfter.ok === true && !aAfter.skipped && (await cntAuto()) === 3,
+    `导入失败（${String(aBad && aBad.error || '').slice(0, 40)}）→ 不抛异常、回执记 ok:false 且不记指纹（下次启动会再试）；恢复后再跑成功、条数不变`);
+  process.env.YUKE_FEEDBACK_JSONL_DIR = JDIR;
+  // 真起 server.js：导入失败不阻断启动（healthz 照通、回执 ok:false、日志只告警）；JSON 账本模式不导入
+  const bootProbe = async (extraEnv) => {
+    const port = 9100 + Math.floor(Math.random() * 600);
+    const bdata = tmp('yuke-feedback-boot-');
+    const child = spawn(process.execPath, [path.join(ROOT, 'src/server/server.js')], { env: { ...process.env, YUKE_DATA_ROOT: bdata, YUKE_PORT: String(port), YUKE_ADMIN_CODES: 'YK-FB-ADMIN', YUKE_FEEDBACK_AUTOIMPORT_DELAY_MS: '1', ...extraEnv }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let logs = ''; child.stdout.on('data', (d) => { logs += d; }); child.stderr.on('data', (d) => { logs += d; });
+    let hz = null; const t0 = Date.now();
+    while (Date.now() - t0 < 60000) {
+      try { hz = await fetch(`http://127.0.0.1:${port}/yuke/healthz`).then((r) => r.json()); if (hz && hz.ok) break; } catch (_) { /* not yet */ }
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    let mark = null; const t1 = Date.now();
+    while (Date.now() - t1 < 8000) { mark = lastImport(bdata); if (mark) break; await new Promise((r) => setTimeout(r, 200)); }
+    await new Promise((r) => setTimeout(r, 300));
+    child.kill();
+    await new Promise((r) => setTimeout(r, 300));
+    try { fs.rmSync(bdata, { recursive: true, force: true }); } catch (_) { /* ignore */ }
+    return { hz, mark, logs };
+  };
+  const bFail = await bootProbe({ YUKE_PG_URL: 'pglite://memory', YUKE_FEEDBACK_JSONL_DIR: BAD });
+  ok(bFail.hz && bFail.hz.ok === true && bFail.mark && bFail.mark.ok === false && bFail.mark.by === 'boot' && /启动自动导入失败（不影响服务）/.test(bFail.logs),
+    '真起 server.js、导入必失败：healthz 照通（ok）、回执 ok:false（by boot）、日志只告警——失败不阻断启动');
+  const bJson = await bootProbe({ YUKE_PG_URL: '', YUKE_FEEDBACK_JSONL_DIR: AUTO });
+  ok(bJson.hz && bJson.hz.ok === true && bJson.hz.db === 'json' && bJson.mark === null, 'JSON 账本模式启动：不跑自动导入（本来就读 JSONL），不写回执');
+  for (const d of [AUTO, MARKD, BAD]) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) { /* ignore */ } }
 }
 
 // ════════════════════════════════════════════════════════════════════════

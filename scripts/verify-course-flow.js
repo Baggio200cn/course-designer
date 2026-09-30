@@ -1057,6 +1057,50 @@ async function partH() {
   const readers = srcFiles.filter((f) => /YUKE_FLOW_PILOT/.test(read(f)));
   ok(readers.length === 1 && readers[0] === 'src/main/v2/flow-pilot.js', `试点：YUKE_FLOW_PILOT 只在 flow-pilot.js 里读（铁律 6 单一判定入口；读到它的文件：${readers.join(',')}）`);
 
+  // ── 2026-09-30 部署准备：试点开关网页化（env 优先 + 数据目录标记文件 flow-pilot.json，照 credit-meter 先例）──
+  const flagOf = (o) => () => ({ exists: true, all: false, tenants: [], error: null, ...o });
+  ok(pilot.pilotOf('a', {}, flagOf({ tenants: ['a'] })).allowed && pilot.pilotOf('a', {}, flagOf({ tenants: ['a'] })).source === 'flag' && !pilot.pilotOf('b', {}, flagOf({ tenants: ['a'] })).allowed
+    && pilot.pilotOf('z', {}, flagOf({ all: true })).allowed && !pilot.pilotOf('a', {}, flagOf({ all: true, error: '坏 JSON' })).allowed && !pilot.pilotOf('a', {}, () => ({ exists: false })).allowed,
+  '试点（部署准备）：env 未设时按标记文件——名单内开 / 名单外不开 / all=true 全开 / 文件坏了按没有 / 没文件谁都不开');
+  ok(!pilot.pilotOf('a', { YUKE_FLOW_PILOT: 'b' }, flagOf({ tenants: ['a'] })).allowed && pilot.pilotOf('b', { YUKE_FLOW_PILOT: 'b' }, flagOf({ tenants: ['a'] })).source === 'env' && !pilot.pilotOf('a', { YUKE_FLOW_PILOT: 'b' }, flagOf({ all: true })).allowed && pilot.pilotOf('a', { YUKE_FLOW_PILOT: '  ' }, flagOf({ tenants: ['a'] })).allowed,
+    '试点（部署准备）：env 设了（非空）就以 env 为准——标记文件写了 a / all=true 也不生效；env 只有空白 = 没设');
+  delete process.env.YUKE_FLOW_PILOT;
+  const st1 = pilot.setPilotFlag({ tenants: [T, ' ', T] }, 'verify');
+  const flagFile = path.join(DATA, 'flow-pilot.json');
+  const onDisk = JSON.parse(fs.readFileSync(flagFile, 'utf8'));
+  const gF = await call(T, 'v2:courseFlowGet', { pilot: true });
+  const oF = await call(T, 'v2:courseFlowOpen', { notebookId: P.id });
+  const nbPF = await ctx.runAs({ userId: T }, () => db().getNotebookById(P.id));
+  ok(st1.source === 'flag' && JSON.stringify(onDisk.tenants) === JSON.stringify([T]) && onDisk.by === 'verify' && gF.data.pilot.allowed === true && gF.data.pilot.source === 'flag' && oF.success && nbPF.flowMode === 'flow',
+    '试点（部署准备）：env 未设 + 标记文件列了本租户（去重去空）→ Get 回 allowed（来源 flag）、Open 建会话并标 flowMode（免重启：同进程下一次调用即生效）');
+  // 网页与 Worker 同读：另起一个进程（= Worker，同一个 YUKE_DATA_ROOT、不带试点 env）读到同一结论
+  const childEnv = { ...process.env, YUKE_DATA_ROOT: DATA }; delete childEnv.YUKE_FLOW_PILOT;
+  const probeChild = (tenant) => { const r = spawnSync(process.execPath, ['-e', `const p=require(${JSON.stringify(path.join(ROOT, 'src/main/v2/flow-pilot.js'))});process.stdout.write(JSON.stringify(p.pilotOf(${JSON.stringify(tenant)})))`], { env: childEnv, encoding: 'utf8', timeout: 30000 }); try { return JSON.parse(r.stdout); } catch (_) { return { err: r.stderr }; } };
+  const w1 = probeChild(T); const w2 = probeChild('SOMEONE-ELSE');
+  ok(w1.allowed === true && w1.source === 'flag' && w2.allowed === false, `试点（部署准备）：另一个进程（模拟 Worker，同数据目录）读到同一名单——本租户开、别人不开（${JSON.stringify(w1).slice(0, 60)}）`);
+  pilot.setPilotFlag({ tenants: ['SOMEONE-ELSE'] }, 'verify');
+  const P2 = await mkCourse(T, { name: 'H 标记文件名单外课', rows, context: true, refs: true });
+  const oF2 = await call(T, 'v2:courseFlowOpen', { notebookId: P2.id });
+  const w3 = probeChild(T);
+  ok(oF2.code === 'FLOW_NOT_PILOT' && w3.allowed === false, '试点（部署准备）：标记文件改成别人 → 本租户 Open 被拒（FLOW_NOT_PILOT），另一个进程也同时变');
+  pilot.setPilotFlag({ tenants: [T] }, 'verify');
+  process.env.YUKE_FLOW_PILOT = 'SOMEONE-ELSE';
+  const gE = await call(T, 'v2:courseFlowGet', { pilot: true });
+  const stE = pilot.pilotState();
+  ok(gE.data.pilot.allowed === false && gE.data.pilot.source === 'env' && stE.source === 'env' && stE.flag.tenants.includes(T) && /以环境变量为准/.test(stE.note), '试点（部署准备）：env 设了 → 标记文件里的本租户不生效（env 优先），state 写明"以环境变量为准"');
+  delete process.env.YUKE_FLOW_PILOT;
+  fs.writeFileSync(flagFile, '{ 坏掉的 json');
+  pilot._resetCache();
+  const stBad = pilot.pilotState();
+  ok(!pilot.pilotOf(T).allowed && stBad.source === 'none' && /不是合法 JSON/.test(stBad.flag.error || ''), '试点（部署准备）：标记文件坏了 → 按"没开"算（安全默认），state 如实报错');
+  const stOff = pilot.setPilotFlag({}, 'verify');
+  ok(!fs.existsSync(flagFile) && stOff.source === 'none' && !pilot.pilotOf(T).allowed, '试点（部署准备）：POST 空名单 = 关闭（删标记文件）');
+  let badT = null; try { pilot.setPilotFlag({ tenants: ['x'.repeat(81)] }, 'verify'); } catch (e) { badT = e; }
+  ok(badT && badT.code === 'BAD_TENANT' && !fs.existsSync(flagFile), '试点（部署准备）：租户 id 超 80 字 → BAD_TENANT，不写文件');
+  const flagReaders = srcFiles.filter((f) => /flow-pilot\.json/.test(read(f)));
+  ok(flagReaders.length === 1 && flagReaders[0] === 'src/main/v2/flow-pilot.js', `试点（部署准备）：标记文件名只在 flow-pilot.js 里出现（铁律 6；${flagReaders.join(',')}）`);
+  process.env.YUKE_FLOW_PILOT = '*';
+
   // ── Get 带预估 / steer 范围记录 ──
   const S = await mkCourse(T, { name: 'H 样章课', rows, context: true, refs: true });
   for (const n of [1, 2]) await mkProduct(T, S.id, n, 'design');
@@ -1272,6 +1316,22 @@ async function partI() {
   const fl1 = await fresh(f.id);
   ok(rl.code === 'PREFS_LIMIT' && /10 条/.test(rl.error) && !fl1.activity && fl1.rev === fl0.rev && fl1.reworkCounts['L2:video'] === 1 && (await prefsOf(C.id)).length === 10,
     `D2④ 生效偏好已满（10 条）→ PREFS_LIMIT「${String(rl.error).slice(0, 24)}…」：不登记重做、不计次数、不写偏好（否则重做时 AI 看不到这句话）`);
+  // 2026-09-30 部署准备：上限按链算——别的 9 节各已有 2 条按节生效偏好（= 老师 9 节各 steer 2 次，共 18 条），本节本环节 steer 照样生效
+  const nineOther = { v: 1, items: [] };
+  for (let n = 3; n <= 11; n++) for (const st of ['ppt', 'quiz']) nineOther.items.push({ id: `nine${n}${st}`, text: `第${n}节${st === 'ppt' ? '课件' : '测验'}按节偏好${'甲乙丙丁戊己庚辛壬'[n - 3]}`, stages: [st], lessonScope: [n], status: 'active', hits: 1, createdAt: TS, updatedAt: TS, source: { kind: 'steer', at: TS } });
+  await ctx.runAs({ userId: T }, () => db().updateNotebook(C.id, { teacherPrefs: nineOther }));
+  const rNine = await act(await fresh(f.id), 'steer', { item: 'L2:video', note: '九节都引导过也还能再加的一句话' });
+  f = await stepFlow(T, f.id);
+  const nineAfter = await prefsOf(C.id);
+  ok(rNine.success && rNine.data.steerPref && rNine.data.steerPref.status === 'active' && nineAfter.filter((x) => x.status === 'active').length === 19 && f.reworkCounts['L2:video'] === 2,
+    `部署准备·上限新口径：9 节各 steer 过 2 次（18 条按节生效偏好）后，第 2 节微课 steer 仍写成生效偏好并登记重做（全课生效 ${nineAfter.filter((x) => x.status === 'active').length} 条；旧口径第 11 条即 PREFS_LIMIT）`);
+  const tenSame = { v: 1, items: Array.from({ length: 10 }, (_, k) => ({ id: `same${k}`, text: `第二节微课已有的第${k}条按节偏好${'子丑寅卯辰巳午未申酉'[k]}`, stages: ['video'], lessonScope: [2], status: 'active', hits: 1, createdAt: TS, updatedAt: TS, source: { kind: 'steer', at: TS } })).concat(nineOther.items) };
+  await ctx.runAs({ userId: T }, () => db().updateNotebook(C.id, { teacherPrefs: tenSame }));
+  const fs0 = await fresh(f.id);
+  const rSame = await act(fs0, 'steer', { item: 'L2:video', note: '同一节同一环节第十一条' });
+  const fs1 = await fresh(f.id);
+  ok(rSame.code === 'PREFS_LIMIT' && /第 2 节·微课/.test(rSame.error) && /每条链上限 10 条/.test(rSame.error) && !fs1.activity && fs1.rev === fs0.rev && fs1.reworkCounts['L2:video'] === 2 && (await prefsOf(C.id)).length === 28,
+    `部署准备·上限新口径：同一节同一环节（第 2 节·微课）第 11 条 → PREFS_LIMIT「${String(rSame.error).slice(0, 40)}…」（点名那条链），不登记重做、不写偏好`);
   // 转移落库失败 → 偏好回滚
   await ctx.runAs({ userId: T }, () => db().updateNotebook(C.id, { teacherPrefs: saved }));
   const origApply = flowStore.applyTransition;
