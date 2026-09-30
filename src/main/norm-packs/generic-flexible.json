@@ -1,6 +1,7 @@
 {
   "id": "generic-flexible",
   "version": 1,
+  "visibleTo": ["*"],
   "name": "通用 · 按本节内容自拟教学环节",
   "match": null,
   "teachingMode": "flexible",

@@ -263,41 +263,13 @@
 - 2026-09-08 · 「刷新后延迟严重 / 空态长等」根因与修法（老师上线 cf82066 后反馈） → .claude/archive/decisions-2026-09-08.md
 - 2026-09-08 · 配图取材改「本课视觉世界」优先（老师拍板；讨论稿 .claude/candidates/2026-09-08-配图取材按课程世界.md） → .claude/archive/decisions-2026-09-08.md
 - 2026-09-08 · 配图取材「本课视觉世界」落地（老师三条拍板：自动判 / 抽象页只许本课世界内类比 / 锚点库老师可编辑） → .claude/archive/decisions-2026-09-08.md
+- 2026-09-09 · 商用前总结落盘 + 对外两站改版方案（待拍板） → .claude/archive/decisions-2026-09-09.md
+- 2026-09-09 · 安装手册重写（v4.8 按节工作台口径） → .claude/archive/decisions-2026-09-09.md
+- 2026-09-09 · 讲解稿改版落地（八幕 · 老师七条拍板后开工） → .claude/archive/decisions-2026-09-09.md
+- 2026-09-09 · 帮助中心更新到 v4.8 按节工作台口径 → .claude/archive/decisions-2026-09-09.md
+- 2026-09-09 · 内容素材参考提升为课程级事实源（老师：课件参考里确认的 4 条链接，讲稿读不到） → .claude/archive/decisions-2026-09-09.md
 
 ## 最近条目（全文）
-
-## 2026-09-09 商用前总结落盘 + 对外两站改版方案（待拍板）
-- **总结**：`.claude/notes/2026-09-09-商用前架构总结.md`——外审四点→六批施工的分层对照（账本 / 任务层 / 进程模型 / 运行时 / 外壳 / 账号 / 观测 / 部署八项逐项前后对比）；「为什么更稳」按四类事故（刷新杀任务 / 重复烧钱 / 双进程互覆盖 / 长请求被掐）逐条给机制与判据，并写明三条诚实边界（AI 时长不变、换了一批新失败模式、地基稳后问题上浮到出站体积 / 同步 I/O / 函数遮蔽）；可复制资产分 A 抄文件 / B 抄方法 / C 纪律三类，投放形式分七层（硬约束 / 状态快照 / 已决结论 / **可执行判据** / Skill / 推理笔记 / 生成器），核心判断是「能写成机器可判定判据的，一律不要写成文档给人读」。
-- **对外两站方案**：`.claude/candidates/2026-09-09-对外两站改版方案.md`。讲解稿（yuke2006）给三个叙事框架 A 隐喻升级 / **B 交付一门课的时间线（推荐）** / C 双线，附公开边界表（可以说「关掉页面不会丢」，不说 Postgres / jobs / 门禁脚本名；踩过的坑一律不进客户材料）与四个待拍板问题；案例区按老师指定加电影学院漫剧课（三张图：五段法设计 / 带本课世界配图的课件 / 带〔来源〕标注的讲稿），AI Engineering Skills Map 沿用，《整洁代码之道》降为数据引用。安装手册（anzhuang）给差距清单——**按九阶段一步一图的组织方式本身已过时**（新界面按节组织），7 处🔴不符 + 任务台 / 目标直达 / 素材依据档位三项核心缺失 + 「离开页面会弹确认框」说反了 → 判断为重写而非修订；新结构八章、13 张截图必须老师用**演示账号**重拍（F95 教训：不得用管理员账号，脱敏由我逐张核）。
-- **开工顺序**：先手册（文字我可立刻开工，截图后补）后讲解稿（等四问拍板）。
-
-## 2026-09-09 安装手册重写（v4.8 按节工作台口径）
-- **判定重写而非修订**：旧手册按「九个阶段一步一图」组织，而新界面按「一节课」组织；实测 7 处🔴不符（三栏工作台 / 九宫格 / 批量入口 / 课件参考位置 / 下载入口 / 「离开页面会弹确认框」说反了），任务台 / 目标直达 / 素材依据档位三项核心功能完全缺失。
-- **新结构八章 18 步**：开工前 → 登录 → 认识工作台（课次 / 课程两条线 + 左栏六圆点）→ **任务台（关掉页面也不会丢）** → 三种开工方式（单节 / 批量 / 目标直达）→ 批量面板 → ⓪–⑧ 九环节（课件拆成「备料」与「生成配图」两步）→ 成品去哪里拿 → 常见问题。写进真实耗时（每节课件 6.5 min、77 页配图 20–30 min、6 节设计 32 min）与今天踩的坑（找不到批量入口 / 清空与重新配图的区别 / zip 里没图要先全部导出）。
-- **截图**：老师用演示账号拍了 12 张（`C:\Users\Zhaol\Desktop\漫剧重生\`），逐张脱敏核过（无管理员码、无服务器路径）；登录页两张沿用原脱敏假账号图；讲稿 / 测验 / 作业 / 微课沿用旧图。全部改语义化命名，删掉 11 张过时的数字命名图。
-- **验证**：本地起静态服务真开浏览器渲染——18 步 / 18 目录项 / 21 张图零加载失败 / 11 个表格 / 无横向溢出；补 `.warn` 与 `code` 样式（正文在用但 CSS 没定义）。
-- **上线方式**：手册由 Node 服务直接从仓库 `dist/anzhuang/` 提供（server.js:289），**`git pull` 即生效，不需要 scp**。
-
-## 2026-09-09 讲解稿改版落地（八幕 · 老师七条拍板后开工）
-- **定位**（老师第 1 条）：「**课程材料生产线 + 算力资源政策性支撑**」；受众锁定专业带头人与一线老师。技术实现不进稿（老师同意），另做《技术答疑备查》。
-- **八幕**（原九幕删「下一步」）：一个真问题 → 一门课跑下来 → 四条差异 → **微课互动演示** → 医院挂号比喻 → 成本与 MoMA → 两个极端案例 → 谁来负责。每幕对应一个决策障碍（不相信 / 不知道对我有什么用 / 怕麻烦怕风险）。
-- **耗时重估**（老师要求按无 bug 正式版重算，不用带调试的旧数据）：**老师投入约 3 小时、机器约 1.5 小时（可关页面）**，逐环节拆表；并写明四条前提（素材齐全 / 不含推倒重来 / 第一次更慢 / 机器时间可与复核错开）。
-- **第四幕演示**：核过素材——`cgt-*.mp4` 5.06s/1280×718 的首尾帧**确认就是** frame-07（醉汉抓腕）与 frame-08（少年推开），正好是课程第 5 节「首尾帧动作插值」。做成三步：分镜提示词 → 首帧/尾帧切换 → 5 秒成片。**边界写在旁边**：驭课出方案，图片与视频生成请参考即梦 / 可灵（老师第 4 条）。
-- **体积**（0.5 Mbps 硬约束）：8 张关键帧 38.1MB → 1.17MB（1280 宽 JPEG82），视频 5.57MB → 0.79MB（CRF26 + faststart），UI 图 9 张 → 551KB；**整页不含视频 1.68MB，assets 合计 2.6MB**，视频 `preload="none"`。
-- **底部信息披露**（老师定稿）：两栏——「真实素材提供：北京先知博勒软件技术公司 · 阿凡达网络科技 · 北京移动 AI 研究室」「技术审计：Meta 技术负责人 元 · 以个人专业身份提供建议」。「以个人专业身份」由我提出、老师采纳，避免被读成 Meta 公司为本项目背书。
-- **修的两个 CSS 层叠事故**（真开浏览器量出来的，不是看出来的）：`.hero` 与 `section` 的 padding 简写把 `.wrap` 的左右 28px 压成 0（文字贴边）；`.wrap`(0,1,0) 又压过 `section`(0,0,1) 的 padding-top → 提到 `section.wrap`。**教训：同一元素挂两个类时，后写的简写属性会静默吃掉前一个类的分量属性。**
-- **位置**：`reports/讲解稿-2026-09-09/`（reports/ 按既定规则不入库）；旧稿 `讲解稿-2026-09-03/` 保留作回退。
-- **《技术答疑备查》**（`reports/讲解稿-2026-09-09/技术答疑备查.md`，**不公开**，老师宣讲时带着）：十二节 + 附录——系统形态 / 四层架构 / 数据在哪谁能看到 / 模型与数据流向 / 可用性与故障恢复 / 备份与导出 / **并发与容量（如实写：单机 2C4G、建议 10 人以内、出口约 0.5 Mbps 是第一约束、规模化需升配但架构留了口子）** / 安全边界（做了什么 + ⚠️ 自签证书·无双因素·无操作审计·不做内容二次审查）/ 私有化与对接（❓ 无开放接口、无 SSO，属定制）/ 责任划分 / 追问速查表 / **不适合现场深答的五类问题与转移话术**。原则：⚠️ 标真实限制、❓ 标未验证项，「现场编答案是最坏的选项」。
-
-## 2026-09-09 帮助中心更新到 v4.8 按节工作台口径
-- 旧帮助讲的还是「走 ⓪→⑧ 各阶段 / 每个阶段确认后解锁下一步」的三栏时代口径，老师照着找不到入口。改：分栏加「🖥 认识工作台」（顶部课次/课程两条线 · 左栏六圆点四色 · 中间六页签 · 底部任务台「关掉页面也不会丢」· 右上抽屉）；快速上手重写为登录 → 备料 → 开工三步 + **三种开工方式**（单节 / 批量 / 目标直达，并写明「批量面板默认收起、从生成▾打开」）；环节说明按新口径改四条（②知识点清单三步操作 / ③先备料再生成与三个配图按钮 / ④来源标注与素材依据档位 / ⑧课程级）；FAQ 新增 6 条（找不到批量入口 / 关页面会不会丢 / 「问题」是不是故障 / 配图不像这门课 / 清空与重新配图的区别 / zip 里没图）；「关于」加「任务不会跑丢」。
-- **真点验证**（起本地服务、真登录、真点六个分栏）：分栏 6 个齐全、快速上手含三种开工方式、工作台四块、环节含本课视觉世界与〔来源〕、FAQ 14 条且新 6 条在最前、关于含任务不会跑丢。
-
-## 2026-09-09 内容素材参考提升为课程级事实源（老师：课件参考里确认的 4 条链接，讲稿读不到）
-- **查明**：讲稿 / 测验 / 作业**只读** `notebook.courseMaterials`，`pptExternalReferences` 全仓只有课件环节（ppt.handlers / runtime / index）读——老师在「课件参考」里确认的内容素材，作用域被 UI 位置绑死了。**是设计缺口不是 bug**：按来源契约，风格参考与配图风格是形式源（只对课件有意义），而**内容素材是事实源，与备课空间素材同级**，应对所有内容生成环节生效。
-- **修法**（老师采纳「提升作用域 + 加说明，不搬位置」）：`source-contract.service` 加 `refsAsMaterials(wf)`（只收 confirmed 且 purpose='content'；正文优先、抓不到时用 digest 兜底；<20 字丢弃；标 kind='课件参考·内容素材'）与 `mergeCourseMaterials(courseMaterials, wf)`（按 fileName 去重、备课空间优先）；讲稿草稿 / 正式稿 / 测验 / 作业四处入口读完 notebook 立刻并池——**只在内存里合并，不写回库**，后续所有 `notebook.courseMaterials` 的用法（证据包、来源标注、审计）自动受益，不用改 6 处调用点。界面在「📊 内容素材」的提示里写明「确认后对课件、讲稿、测验、作业都生效（风格参考与配图风格只管课件）」。
-- **门禁**：verify-source-contract 新增 5 条（形式源不进 / 未确认不进 / digest 兜底 / 并池去重与优先级 / 空值安全 / 四处接线 + 界面文案），33/33；全量 gate 26 步全绿。
-- **《校园私有化部署方案》草稿**（`reports/讲解稿-2026-09-09/校园私有化部署方案-草稿.md`，给学校信息中心）：九节——部署形态 / **三档选型**（试点 2C4G≤10 人为现网实测阈值，标准 4C8G、规模 8C16G+独立库为按比例推算并标注未压测）/ 存储估算（一门课含配图约 120MB 实测）/ **带宽 ⚠️**（校内千兆即可，公网需 ≥10Mbps，现网低带宽踩过坑）/ 环境要求（Ubuntu + Node22+ + PG14+ + Chromium + 中文字体别名）/ **信息中心必须先确认的七件事**（出网策略最优先，不能出网就要改方案）/ 步骤与分工（半天，七阶段）/ **八条验收判据**（含"关页面任务不丢"与"备份验证能恢复而不是只看有文件"，第 3 条要求用学校真实教材）/ 运维分工与责任边界 / **风险如实列**（无自动故障转移、无双因素、无操作审计、无教务对接接口）。
 
 ## 2026-09-10 报价与毛利测算（讨论稿，未拍板）
 - 文件：`reports/报价测算-2026-09-10/驭课成本毛利与报价-讨论稿.md`（内部，reports/ 不入库）。依据：协议备注说明原文 + 单节成本模型（实测 ¥8/13/43 每节）+ 2026 公开采购（宣城 59 万/19 门≈3.1 万/门；江西高级技工 180 万/3 年；长春汽车职大 200 万）。
@@ -669,3 +641,37 @@
 - **门禁**：Git Bash `npm run build:web && npm run verify:gate` → **EXIT=0**（gate.log 零 ✗；norm-golden 25/25、norm-pack 32/32、norm-pack-store 55/55、course-flow 188/188、ui-flow 63/0、ui-seeded 44/0、admin-console 35/0）；gen-knowledge-maps --check / gen-job-channels --check 无漂移。
 - **真 API**（开发 key，tag=experiment，pglite + 真 handler，各 1 节设计 + 课件整节单，不配图，无素材）：广纺织课绑 gztextile——设计启授创展拓 5 段、课件 13 页含「展示互评反馈」页、大纲走五段原件、prompt 零规范块（0/15）；16 次调用 / 11.9 万入 / 1.0 万出 / ≈¥0.116 / 2.5 分钟。FDE 课绑 cmri-fde——units 带出每学时 60 / 每次课 2；设计 4 个自拟环节（概念讲解 / 部署演示 / 分步实操 / 核验点评）、课件 11 页无互评页、含「验收标准」页、设计与课件请求 11/13 带追加规范；14 次 / 10.2 万入 / 0.9 万出 / ≈¥0.099 / 2.0 分钟。合计 30 次 ≈ ¥0.215。
 - **仍可能翻车**：① 广纺织学校但选了 flexible 包的课，course-profile 的服装领域词表仍按课程名注入（不是五段，标志词计数与 fde 相同，但行业措辞偏服装）——课程画像表未迁入包；② v2:normPackList 对所有老师列出全平台库内包（学校名互相可见），多校上线前要按学校过滤；③ 快照在选包时解析规则文字，内置包规则文件改了已绑课程不会自动变（需升级；内置包版本号要跟着涨，否则 upgrade 判"已是最新"）；④ 真 Postgres 多进程首次并发建表只按错误文案重试一次，未实测；⑤ 选包不改 school 字段，老师填的校名与包不一致时以包为准（判定走快照），界面没提示；⑥ 金样仪器缺陷见上，未修。
+
+## 2026-09-30 D 前两项拍板（按推荐）
+- ①金样检测器：信息图链 promptSha 改对规范化文本（去时间戳等易变量）计算；老师批准只重写这 4 个哈希值，prompt 原文与其它金样一字不动。重写经 `capture-gz-golden.js --write` 执行并在本条下记录执行结果。
+  - **执行结果（2026-09-30 D0/D1 会话）**：先备份旧金样，并用改动前代码重捕获一次——与旧金样逐字节相同（81 个链文件 + manifest + texts）。`capture-gz-golden.js` 信息图链改为 `promptSha: sha256(canonString(prompt))`（canonString 即 texts 全文用的规范化：CRLF→LF、ISO 时间戳→`<ts>`、本机路径→`<DATA>/<ROOT>/<TMP>`，并导出）；`verify-norm-golden` ① 新增一条自检：每例 `promptSha === sha256(result.prompt)` 且 prompt 已是规范化后的文本（再规范化一次不变）。随后 `--write`。**一次性核对**（scratchpad `golden-rewrite-check.js`，前后逐键比 manifest）：manifest 247 个键里只变 4 个——`cases.{gz-full,gz-alias,gz-noschool,fde}.infographic.resultSha256`；texts.json 逐字节相同（618,449 字节）；81 个链文件只有 4 个 `infographic.json` 不同，差别只在 `promptSha`（去掉它其余逐字相同）。prompt 原文、其它金样一字未动。
+  - **新表不再让金样变化（用 D0 新表实测）**：代码不动（review.handlers 用改动前版本）、只把 teacher_feedback 的 DDL 临时追加进 schema.sql 重捕获 → 4 例 × 20 链与新金样**逐字相等**（C3 当时同样操作会让这 4 个哈希变）；schema.sql 已恢复，D0 仍按需建表。
+  - **另一处仍敏感（如实报）**：D0 初版在只读的 `v2:reviewStageBatch` 里每次多查两次库（哪怕只查目录表、或表已在 schema.sql 里），其后 3 例的报告 `spanMs / totalSpanMs` 差 1ms——pglite 每次写文件都取一次假钟时间，**查询次数**会改变其后的时间刻度。D0 改为"课程没记过反馈就不查库"（课程标记 `hasTeacherFeedback`）后金样逐字相等。若以后某条链必须多一次查询，要么同样避开，要么请老师批准把报告里由假钟算出的耗时字段也纳入规范化（会再动报告链的 4 个结果哈希）——这次**没有**扩大规范化范围。
+- ②规范包可见性：`v2:normPackList` 只列 内置通用包 + 本校可见的包 + 本课程已选用的包；平台管理员新建学校包时指定 `visibleTo`（学校 / 租户列表）。放进 D0 一起做。
+
+## 2026-09-30 D 前拍板②落地：规范包可见性（visibleTo）
+- **规则（唯一判定入口 `shared/norm-pack.packVisibility`，经 `teaching-mode.normPackVisibility` 调；铁律 6）**：本课程已选用的包一律可见（便于升级）→ visibleTo 含 `*` → 课程学校名在 visibleTo 里，或学校命中该包 `match.schoolPattern`（内置广纺织含存量别名「广州纺校」；只看学校、不看课程名）→ 租户 id 在 visibleTo 里；都不中 = 看不到。visibleTo 空 = 仅平台管理员可见。
+- **内置包补字段**（版本号不涨：可见性不改课程行为）：generic-flexible `["*"]`、gztextile `["广州市纺织服装职业学校"]`、cmri-fde `["中国移动人工智能研究室"]`。
+- **通道**：`v2:normPackList{notebookId?}` 只列看得到的（不带 notebookId 只按租户 id 判 → 一般只剩通用包）；老师侧不回 visibleTo 名单；`v2:normPackApply` 也按可见性拦——硬选看不到的包回 `PACK_NOT_FOUND`，与「不存在」同一句，不带包名。`/api/admin/norm-packs` POST 接受 visibleTo（数组或逗号 / 顿号 / 换行分隔，去重，单项 ≤80 字、≤50 项），GET / POST 回带 visibleTo。**visibleTo 不进课程快照**（别校名单不留在课程里）。preload `normPackListV2(payload)`；NormPackPicker 传 notebookId。
+- **改口 2 处**：capture-gz-golden 的对照用例 gz-bound-fde（广纺织学校 + cmri-fde）改走服务层 `applyToNotebook`（= 平台侧绑定；它测的是"快照压过校名"，广纺织学校的老师现在看不到 cmri-fde）；verify-ui-flow-v1 课 F 的学校改为中国移动人工智能研究室，断言由「列表含广纺织 / 通用 / cmri-fde」改为「只有通用 / cmri-fde，页面上不出现广纺织校名」。
+- **断言**：verify-norm-pack-store 55 → 77（⑥ 可见性 19 条：甲 / 乙 / 广纺织 / 别名 / 空学校 / 中国移动 / 租户 id / 已选用 × 2 / 空名单仅管理员 / 老师列表无名单 / 校验 / 真通道甲校看得到乙校看不到 / 硬选拦 / 快照无名单 / 新版收窄后已选用仍可见可升级 / 无课程只剩通用 / 单一入口；④ HTTP 改口 + 3 条：A 校（中国移动）老师看不到 B 校包名、硬选拦、已绑课程列最新版）。
+
+## 2026-09-30 课程会话重构 D0 落地：反馈台账入库（teacher_feedback · 租户隔离 · JSONL 双写，未提交）
+- **表**：`teacher_feedback(id bigserial, tenant, notebook_id bigint, kind reject|ignore|steer|sample_edit, lesson_number, stage, artifact_id, reasons jsonb, text, meta jsonb, created_at)` + 两个索引；DDL `src/main/database/pg/schema-teacher-feedback.sql`，存取模块 `src/main/services/teacher-feedback-store.service.js` **首次写入**时幂等建表（读路径不建表）；每条 SQL 带 tenant。
+- **三个通道名与返回形状不变**（review.handlers）：`v2:rejectArtifact`（escalate / totalRejects / machineMissed，服务器账本只数本租户）、`v2:getRejectLedger`（records 最近 200 条 + stats；本租户一条没有 → `{records:[], stats:null}`，同旧"文件不存在"）、`v2:reviewIgnoreFinding`（回旧记录形状）；`v2:reviewStageBatch` 的忽略过滤与附带 rejects 按租户。库行还原的记录键与键序同旧 JSONL，门禁验证与双写那一行逐字相等（含 at）。
+- **只读复核不查库的条件**：课程标记 `notebook.hasTeacherFeedback`（记第一条反馈时写上）；没标记就不查——省查询，也是金样必需（见上条①「另一处仍敏感」）。B 校同 notebookId 的课没有 A 校写的标记，天然隔离。
+- **JSONL 双写一版**：reject / ignore 仍追加到 `.claude/autopilot/*.jsonl`（只追加、不改写既有行；目录可用 `YUKE_FEEDBACK_JSONL_DIR` 改，门禁全部写临时目录）。**依赖查清**：`report-dossier.readLedgers`（:267，过程留痕计数）读 JSONL——改为取存取模块的同一目录，计数口径不变；夜跑 `gap-engine` 实查**不读**这两本（它读 gap-runs/ 与 dev-api-usage.jsonl），无依赖。steer / sample_edit 只进库。JSON 账本（db-simple）：只读写 JSONL、不打标记、不碰库，与改动前一致。
+- **存量迁移**：新 `scripts/deploy/import-feedback-jsonl.js`（默认演练，`--apply` 写库）：旧 JSONL 无租户字段，按 notebookId 在 notebooks 表找**唯一**拥有者才导，多租户同 id / 找不到课 → 跳过并列出；幂等；导入后给课打标记；不重复追加 JSONL。**部署后需老师在服务器跑一次**，否则部署前点过的「忽略」会重新冒出来。
+- **断言**：新 `scripts/verify-feedback-ledger.js` 26 条（进 gate，course-flow 之后；`npm run verify:feedback-ledger`）：① pglite 两租户同 notebookId（忽略 / 不满意 / 复核 rejects / 统计互不影响，第三租户同 id 也看不到）、形状、双写逐字、只读复核不建表、标记、steer 只进库、存量导入（演练 / 导入 / 幂等 / 跳过多租户与找不到）；② JSON 账本子进程：13 步操作喂给**冻结的旧 handler**（`fixtures/feedback-ledger/legacy-review.handlers.js.txt` = 1cc2e18 版，sha256 锁）与新 handler，返回值与 JSONL 内容（去 at）逐项相等；③ 接线。变异自测：去掉 list 的租户条件 → 5 条挂。改口 1 条：verify-workspace-canvas-v1「忽略台账按节+code 精确忽略」的源码正则由 `IGNORE_LEDGER` 改认 `feedback.list('ignore', …)` / `feedback.record('ignore', rec)`。
+
+## 2026-09-30 课程会话重构 D1 落地：老师偏好存取 + 注入（未提交）
+- **存取**：`src/main/services/teacher-prefs.service.js`（除 load / save / proposeMany 三个薄 IO 外全是纯函数）；`notebook.teacherPrefs = {v:1, items}`，条目字段按方案 §2.5；db-pg / db-simple createNotebook 白名单加 `teacherPrefs`（只在带了才写，没带的课程字段集不变），verify-db-pg-parity +5 步。规范化去重（NFKC 全半角 → 小写 → 去标点 / 符号 / 空白）；字二元组 Jaccard ≥ 0.8 同义合并（保留新的文字与来源、hits+1、已生效不降级；只比同作用范围、未停用的）；生效 ≤10 条、整块 ≤600 字（按"全部生效条目拼成一块"算），超出留 proposed 并回原因；注入时再兜一次（数据绕过通道也 ≤10 条 ≤600 字）；语义冲突不判，面板提示老师停用其一。
+- **映射（零 AI，H5）**：`prompts/teacher-prefs/reject-reasons.md`（REJECT_REASONS 5 个码 → 规范句，other 不映射，零数字）；块标题 `prompts/teacher-prefs/block-header.md` 逐字为方案原文。不满意（v2:rejectArtifact）→ 规范句 + 老师原话写成 proposed（来源 reject_ledger，环节 = 被否决那件，不限节）。
+- **注入**：`knowledge-graph.contextInjectionText` 末尾追加 `prefsBlock`（唯一入口）；opts 新增 `stage`，**7 处调用**（设计 / 作业 / 测验 / 讲稿 / 微课 / 课件大纲+单页 / 课件补漏）都带本链环节；只注入 active、按环节过滤、lessonScope 只在该节、每条带【环节】标签；为空返回 ''。读偏好路径不取时间（金样捕获器是假钟）。
+- **通道**：新 `src/main/ipc/v2/teacher-prefs.handlers.js`（经 _registry）：`v2:teacherPrefsList`、`v2:teacherPrefsSave{op: add|update|status|delete}`（手填超 120 字 TEXT_TOO_LONG；采纳超上限 PREFS_LIMIT）；gen-job-channels EXCLUDE（job-channels.json 仍 51）；preload `teacherPrefsListV2 / teacherPrefsSaveV2`；gen-knowledge-maps 重生成（33 文件 / 266 channel，gate 44 步）。
+- **课程会话**：approveSample / steer 在转移落库后（原来只记 `segments.prefsLog`，保留）同时写 proposed 偏好 + 反馈台账一行：样章通过的理由 = `sample_edit`（全部环节、全课）；样章阶段一句话改 = `sample_reject`、验收阶段 = `steer`（环节 = 该件，「仅这节」→ lessonScope=[该节]）；勾的原因走映射表，老师原话另成一条。SteerBox 新传 `note`（老师自己那句话，与原因标签分开）；Act 返回多一个 `prefsProposed`。**我的解读**：指令「source 对应 sample_reject / steer」没说样章通过的理由归哪类，我归为 sample_edit。
+- **前端**：新 `src/renderer/src/v2/flow/PrefsPanel.jsx`（提议：采纳 / 改写 / 丢弃；生效：改写 / 停用；已停用：放回提议 / 删除；手加一条；改写弹窗走 FlowModal = createPortal + .v2-modal-mask），接样章右栏（替换原「偏好提议」只读列表）与验收页页尾；前端不写通配符（「全部环节」发 `stages: []`，后端规整）。V2App 未动。
+- **断言**：新 `scripts/verify-teacher-prefs.js` 43 条（进 gate，feedback-ledger 之后；`npm run verify:teacher-prefs`）：纯函数 19 条；**金样对照**（capture-gz-golden 新增两个对照用例，不进金样、不许 --write）：`gz-prefs-empty`（只有停用 / 提议）→ 20 链 22 个请求与金样 gz-full 逐字相等；`gz-prefs`（4 条生效 + 停用 + 提议）→ 6 条注入链 userPrompt 都含偏好块且 `after.replace(块,'')` 后与金样逐字相等（块 = 该链原有包装 + prefsBlock：设计 / 微课 `\n…\n`、课件 `- 上下文：…\n`、讲稿 `\n\n…`、测验 / 作业 `…\n`——原来 contextInjectionText 为空时这些包装也不出现），其余链逐字相等，停用 / 提议零出现，按节 / 按环节正确；产物除课程对象多了 teacherPrefs、报告里假钟耗时（pglite 写得多）外全等；两个后端真通道 11 步逐步一致；接线。变异自测：去掉「只注入 active」→ 6 条挂；Jaccard 阈值改 0.6 → 2 条挂。verify-ui-flow-v1 63 → 67：样章 SteerBox 真点「不满意」（原因 + 原话，全课）→ 后端 2 条 proposed（sample_reject / 教学设计 / 全课）→ 面板里「采纳 / 改写 / 丢弃」命中 → 真点「采纳」→ 面板变生效、库里 active、预览含这条 → 「改写」弹窗挂 body + .v2-modal-mask。改口 1 条：canvas「讲稿生成注入带其他节开场句」源码正则认 `{ artifacts, stage: 'lecture' }`。
+- **真 API**（开发 key，tag=experiment；pglite + 真 handler；FDE 课 = 中国移动人工智能研究室 + cmri-fde，第 1 节设计 + 课件整节单 ×2，不配图，三类参考同 C3，其中风格参考写着「每页 3–5 条要点」）：对照（无偏好）12 页 keyContent = 3/5/3/3/3/3/3/4/4/3/4/3，**4 页超 3 条**、最多 5；经真通道加生效偏好「每页要点不超过 3 条」（stages:['ppt']）后重生成同一节：12/14 个请求带偏好块，12 页 = 3/3/3/2/3/3/3/3/3/3/3/3，**0 页超 3 条**。设计请求不带偏好块（偏好只给课件）。共 29 次调用 / 21.8 万入 / 1.6 万出 / ≈¥0.206 / 3.9 分钟（对照课件 ¥0.099、加偏好课件 ¥0.098）。样本只有 1 次对照，偏好与风格参考冲突时模型这次听了偏好，不代表每次都听。
+- **门禁（D0 + D1 + 两项拍板一起）**：Git Bash `npm run build:web && npm run verify:gate > gate.log 2>&1; echo EXIT=$? >> gate.log` → **EXIT=0**（2026-09-30 08:46，gate.log 零 ✗，晚于全部源码改动；norm-golden 26/26、feedback-ledger 26/26、teacher-prefs 43/43、norm-pack-store 77/77、course-flow 188/188、db-pg-parity 通过、canvas 989/0、web-server 119/0、ui-shell 45/0、ui-seeded 44/0、ui-flow 67/0、admin-console 35/0）。第一轮 EXIT=1：verify-db-async 抓到 `teacher-prefs.savePrefs` 里 `db.updateNotebook` 未 await，补 await 后重跑。gen-knowledge-maps / gen-job-channels `--check` 无漂移。
+- **仍可能翻车**：①真 Postgres 多进程下 teacher_feedback 首次并发建表只按错误文案重试一次（同 norm_packs），未实测；②部署后不跑 `import-feedback-jsonl.js --apply`，老师以前点过的「忽略」会重新出现；③偏好只进 userPrompt，L3 判官 / 校准集没覆盖"带偏好块"的 prompt（H15 视角：老师采纳偏好 = 改了该课的 prompt，判官口径没跟着校）；④同义合并阈值 0.8 偏严（「每页要点不超过三条 / 不要超过三条」0.70 不合并），面板会出现近义两条，靠老师丢弃；⑤偏好与课件参考 / 课程事实冲突时只靠块标题一句话约束，真 API 只验了 1 次；⑥课程标记 hasTeacherFeedback 靠记反馈时写课程，若写标记失败（只告警）复核不会读到那条反馈；⑦可见性的「租户 id」匹配只在 visibleTo 写了租户 id 时生效，没有接学校额度池的 schoolId。

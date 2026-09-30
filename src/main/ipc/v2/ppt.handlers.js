@@ -604,7 +604,7 @@ function register(ipcMain, getDeps) {
         industryScenarios: notebook?.industryScenarios || '',
         learnerProfile: notebook?.learnerProfile || '',
         // 2026-08-21 本体 v2 一期（INV8）：课程级事实单点注入（考核/平台/身份只许引用）
-        courseFactsText: (() => { try { return require('../../services/knowledge-graph.service').contextInjectionText(notebook, Number(payload?.lessonNumber || payload?.lessonContext?.lessonNumber || payload?.lessonMeta?.lessonNumber) || 0); } catch (_) { return ''; } })(),
+        courseFactsText: (() => { try { return require('../../services/knowledge-graph.service').contextInjectionText(notebook, Number(payload?.lessonNumber || payload?.lessonContext?.lessonNumber || payload?.lessonMeta?.lessonNumber) || 0, { stage: 'ppt' }); } catch (_) { return ''; } })(),
       };
 
       // G8（2026-07-04）：下节预告素材——从真实上游取下一讲标题，取不到就不注入
@@ -804,7 +804,7 @@ function register(ipcMain, getDeps) {
       const systemPrompt = fsx.readFileSync(pathx.join(__dirname, '../../../../prompts/ppt-coverage-fix.md'), 'utf8');
       const lc = artifact.content?.lessonContext || {};
       const lessonMeta = { lessonNumber, topic: lc.topic || artifact.metadata?.topic || '', totalHours: Number(lc.totalHours) || (Number(lc.theoryHours) || 0) + (Number(lc.practiceHours) || 0) || 0 };
-      const injection = kgSvc.contextInjectionText(notebook, lessonNumber);
+      const injection = kgSvc.contextInjectionText(notebook, lessonNumber, { stage: 'ppt' });
       const userPrompt = cov.buildUserPrompt({ courseName: notebook.name, lessonMeta, missing, pages, injection, issues });
       let raw;
       try { raw = await aiClient.chatJson({ systemPrompt, userPrompt, temperature: 0.3, maxTokens: 2600 }); }

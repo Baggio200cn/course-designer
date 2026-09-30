@@ -166,7 +166,7 @@ function partCapture() {
   ok(diffMark.length === 0, `五段标志词（${MARK.join(' / ')}）在每条链的出现次数与 fde 例相同（覆盖讲稿 / 测验 / 作业 / 微课等代码内联 prompt）${diffMark.length ? ' ← 不同：' + diffMark.join(', ') : ''}`);
   const ap = bound['norm-pack-apply'] && bound['norm-pack-apply'].result;
   ok(ap && ap.success === true && ap.data.normPackRef.id === 'cmri-fde' && ap.data.normPackRef.version === 1 && ap.data.unitsApplied.length === 0 && ap.data.unitsKept.join() === 'hoursPerSession,minutesPerHour',
-    '选包走真通道 v2:normPackApply：引用 cmri-fde@1；老师已填的每次课学时 / 每学时分钟数（40）不被包的 2 / 60 覆盖');
+    '选包（服务层 applyToNotebook = 平台侧绑定；老师通道按可见性拦，见 ⑥）：引用 cmri-fde@1；老师已填的每次课学时 / 每学时分钟数（40）不被包的 2 / 60 覆盖');
   const tmr = bound['teaching-mode'].result;
   ok(tmr.isFivePhaseCourse === false && tmr.isFivePhaseByCtx === true && tmr.teachingModeOf === 'flexible' && tmr.defaultPptStyleMode === 'reference' && tmr.lessonInfographicLayout === 'design_lesson_flex',
     '判定：带快照 → 非五段 / flexible / reference / flex 版式；只传 {school, courseName}（丢快照）→ 五段——静态扫描要拦的正是这种丢法');
@@ -315,19 +315,31 @@ global.fetch = async (url, init = {}) => {
     if (!up) { console.log(logs.slice(-2000)); return; }
     const admin = cookieOf(await req(base, 'POST', '/api/login', { body: { code: 'YK-NP-ADMIN' } }));
     const teacher = cookieOf(await req(base, 'POST', '/api/login', { body: { code: 'YK-NP-T1' } }));
-    const PACK = { id: 'test-school', name: '测试校规范包', description: '门禁：管理接口新建', teachingMode: 'flexible', units: { minutesPerHour: 40, hoursPerSession: 2 }, extraRules: ['测试校规范：每个环节结束前用一句话复述本环节验收标准。'] };
+    // D 前拍板②：管理员新建时指定 visibleTo（这里给广纺织学校看）；空 = 仅平台管理员可见
+    const PACK = { id: 'test-school', name: '测试校规范包', description: '门禁：管理接口新建', teachingMode: 'flexible', units: { minutesPerHour: 40, hoursPerSession: 2 }, extraRules: ['测试校规范：每个环节结束前用一句话复述本环节验收标准。'], visibleTo: '广州市纺织服装职业学校，广州市纺织服装职业学校' };
     const g403 = await req(base, 'GET', '/api/admin/norm-packs', { cookie: teacher });
     const p403 = await req(base, 'POST', '/api/admin/norm-packs', { cookie: teacher, body: PACK });
     ok(g403.status === 403 && p403.status === 403, `非平台管理员 GET / POST /api/admin/norm-packs → 403 / 403（实得 ${g403.status} / ${p403.status}）`);
     const c1 = await req(base, 'POST', '/api/admin/norm-packs', { cookie: admin, body: PACK });
     const cBad = await req(base, 'POST', '/api/admin/norm-packs', { cookie: admin, body: { ...PACK, id: 'gztextile' } });
-    ok(c1.status === 200 && c1.json.pack.id === 'test-school' && c1.json.pack.version === 1 && cBad.status === 400 && /内置包/.test(cBad.json.__error), '管理员 POST 新建测试校包 → 第 1 版；用内置 id → 400');
+    ok(c1.status === 200 && c1.json.pack.id === 'test-school' && c1.json.pack.version === 1 && JSON.stringify(c1.json.pack.visibleTo) === JSON.stringify(['广州市纺织服装职业学校']) && cBad.status === 400 && /内置包/.test(cBad.json.__error),
+      '管理员 POST 新建测试校包 → 第 1 版；visibleTo 接受逗号分隔字符串（去重）；用内置 id → 400');
     const ipc = async (ch, arg, extra = '') => { const r = await req(base, 'POST', `/api/ipc/${encodeURIComponent(ch)}${extra}`, { cookie: teacher, body: { args: [arg] } }); return (r.json && r.json.__result) || r.json; };
-    const lst = await ipc('v2:normPackList', {});
-    const tp = lst && lst.success && lst.data.packs.find((p) => p.id === 'test-school');
-    ok(tp && tp.version === 1 && tp.extraRulesCount === 1 && tp.teachingMode === 'flexible' && !tp.builtin, '老师 v2:normPackList 看得到新包（src 零改动：包是数据）');
     const nb = await ipc('notebook:create', { name: '服装产品传播', school: '广州市纺织服装职业学校', totalHours: 4, minutesPerHour: 45, teacher: '测试老师', className: '测试班' });
     const nbId = nb.data.id;
+    const lst = await ipc('v2:normPackList', { notebookId: nbId });
+    const tp = lst && lst.success && lst.data.packs.find((p) => p.id === 'test-school');
+    ok(tp && tp.version === 1 && tp.extraRulesCount === 1 && tp.teachingMode === 'flexible' && !tp.builtin && !('visibleTo' in tp), '老师 v2:normPackList{notebookId} 看得到新包（visibleTo 命中本课学校；src 零改动：包是数据；老师侧不回 visibleTo 名单）');
+    const other = await ipc('notebook:create', { name: 'FDE 培训', school: '中国移动人工智能研究室', totalHours: 4 });
+    const lo = await ipc('v2:normPackList', { notebookId: other.data.id });
+    const ids = (lo && lo.success ? lo.data.packs : []).map((p) => p.id);
+    const loText = JSON.stringify(lo);
+    ok(ids.includes('cmri-fde') && ids.includes('generic-flexible') && !ids.includes('test-school') && !ids.includes('gztextile') && !loText.includes('测试校规范包') && !loText.includes('广州市纺织服装职业学校'),
+      `A 校（中国移动）老师看不到 B 校包名：列表 ${ids.join(' / ')}，回包里不出现「测试校规范包」「广州市纺织服装职业学校」`);
+    const steal = await ipc('v2:normPackApply', { notebookId: other.data.id, id: 'test-school' });
+    const ghost = await ipc('v2:normPackApply', { notebookId: other.data.id, id: 'no-such-pack' });
+    ok(steal && steal.success === false && steal.code === 'PACK_NOT_FOUND' && ghost.code === 'PACK_NOT_FOUND' && steal.error.replace('test-school', 'X') === ghost.error.replace('no-such-pack', 'X') && !/测试校规范包/.test(steal.error),
+      '按 id 硬选看不到的包 → PACK_NOT_FOUND，回答与"不存在"同一句（不泄露包名）');
     const ap = await ipc('v2:normPackApply', { notebookId: nbId, id: 'test-school', version: 1 });
     ok(ap && ap.success && ap.data.normPackRef.id === 'test-school' && ap.data.notebook.normPack.extraRules[0].text === PACK.extraRules[0] && Number(ap.data.notebook.minutesPerHour) === 45 && Number(ap.data.notebook.hoursPerSession) === 2,
       '老师 v2:normPackApply：引用 + 快照写进课程；每学时 45（老师填的）不动，每次课学时补 2');
@@ -347,6 +359,8 @@ global.fetch = async (url, init = {}) => {
     ok(ga.status === 200 && ga.json.packs.filter((p) => p.id === 'test-school').map((p) => p.version).join() === '1,2' && ga.json.storeOn === true, '管理员 GET：两个版本都在（不可变，旧版不被覆盖）');
     const upg = await ipc('v2:normPackUpgrade', { notebookId: nbId });
     ok(upg && upg.success && upg.data.upgraded && upg.data.to.version === 2 && upg.data.notebook.normPack.extraRules[0].text.includes('第二版'), '老师 v2:normPackUpgrade → 快照换第 2 版');
+    const lsel = await ipc('v2:normPackList', { notebookId: nbId });
+    ok(lsel.success && lsel.data.packs.filter((p) => p.id === 'test-school').map((p) => p.version).join() === '2', '已绑课程的列表里该包显示最新版（第 2 版，可升级）');
     const plain = await ipc('notebook:create', { name: '没选包的课', school: '中国移动人工智能研究室', totalHours: 4 });
     ok(plain.success && !('normPackRef' in plain.data) && !('normPack' in plain.data), '经 HTTP 建课不选包：notebook 无 normPackRef / normPack');
   } finally {
@@ -395,12 +409,73 @@ function partWiring() {
   ok(gate.indexOf('verify-norm-pack-store.js') > gate.indexOf('verify-norm-pack.js') && gate.indexOf('verify-norm-pack.js') > gate.indexOf('verify-norm-golden.js'), 'verify:gate：norm-golden → norm-pack → norm-pack-store');
 }
 
+// ════════════════════════════════════════════════════════════════════════
+// ⑥ 规范包可见性（2026-09-30 D 前拍板②）：老师侧只列 / 只许选「看得到」的包
+// ════════════════════════════════════════════════════════════════════════
+async function partVisibility() {
+  console.log('\n⑥ D 前拍板② 规范包可见性（pglite · 存取层 + 真通道）');
+  const store = require(path.join(ROOT, 'src/main/services/norm-pack-store.service.js'));
+  const tm = require(path.join(ROOT, 'src/shared/teaching-mode.js'));
+  const Pg = require(path.join(ROOT, 'src/main/database/db-pg.js'));
+  const builtin = Object.fromEntries(['gztextile', 'generic-flexible', 'cmri-fde'].map((id) => [id, JSON.parse(read(`src/main/norm-packs/${id}.json`))]));
+  ok(JSON.stringify(builtin.gztextile.visibleTo) === '["广州市纺织服装职业学校"]' && JSON.stringify(builtin['generic-flexible'].visibleTo) === '["*"]' && JSON.stringify(builtin['cmri-fde'].visibleTo) === '["中国移动人工智能研究室"]'
+    && Object.values(builtin).every((p) => p.version === 1), '内置包补 visibleTo：广纺织 = 本校 / 通用 = * / cmri-fde = 中国移动人工智能研究室（版本号不涨：可见性不改课程行为）');
+  await store.createPack({ id: 'vis-a', name: '甲校专用包', teachingMode: 'flexible', visibleTo: ['甲校'] }, { createdBy: 'YK-ADMIN' });
+  await store.createPack({ id: 'vis-t', name: '租户专用包', teachingMode: 'flexible', visibleTo: ['YK-TENANT-9'] }, { createdBy: 'YK-ADMIN' });
+  await store.createPack({ id: 'vis-none', name: '未开放包', teachingMode: 'flexible' }, { createdBy: 'YK-ADMIN' });
+  const ids = async (viewer) => (await store.listVisibleFor(viewer)).map((p) => p.id).filter((id) => ['gztextile', 'generic-flexible', 'cmri-fde', 'vis-a', 'vis-t', 'vis-none'].includes(id)).join(',');
+  const cases = [
+    [{ school: '甲校' }, 'generic-flexible,vis-a', '甲校：通用 + 本校包'],
+    [{ school: '乙校' }, 'generic-flexible', '乙校：只有通用包（看不到甲校包名）'],
+    [{ school: '广州市纺织服装职业学校' }, 'gztextile,generic-flexible', '广纺织：广纺织包 + 通用'],
+    [{ school: '广州纺校' }, 'gztextile,generic-flexible', '广纺织存量别名「广州纺校」：命中本包学校正则也可见'],
+    [{ school: '', tenant: '' }, 'generic-flexible', '学校空（课程名是服装课也不看）：只有通用'],
+    [{ school: '中国移动人工智能研究室' }, 'generic-flexible,cmri-fde', '中国移动：通用 + cmri-fde'],
+    [{ school: '乙校', tenant: 'YK-TENANT-9' }, 'generic-flexible,vis-t', '租户 id 在 visibleTo 里：可见'],
+    [{ school: '乙校', selectedId: 'cmri-fde' }, 'generic-flexible,cmri-fde', '已选用 cmri-fde（不在 visibleTo 里）：一律可见（便于升级）'],
+    [{ school: '乙校', selectedId: 'vis-none' }, 'generic-flexible,vis-none', '已选用「未开放包」：可见'],
+  ];
+  for (const [viewer, want, label] of cases) { const got = await ids(viewer); ok(got === want, `${label} → ${got}`); }
+  const all = await store.listAll();
+  ok(all.find((p) => p.id === 'vis-none').visibleTo.length === 0 && all.find((p) => p.id === 'vis-a').visibleTo[0] === '甲校' && all.find((p) => p.id === 'cmri-fde').visibleTo[0] === '中国移动人工智能研究室',
+    'visibleTo 空 = 仅平台管理员可见：管理员 listAll 列得到并带 visibleTo；老师列表（上面各例）一个都没有');
+  const sel = await store.listVisibleFor({ school: '乙校' });
+  ok(sel.every((p) => !('visibleTo' in p)), '老师侧列表不回 visibleTo 名单');
+  const errs = store.validateDoc({ id: 'vis-b', name: 'x', teachingMode: 'flexible', visibleTo: ['a'.repeat(81)] });
+  const ok2 = store.validateDoc({ id: 'vis-b', name: 'x', teachingMode: 'flexible', visibleTo: '甲校、乙校，甲校\nYK-1' });
+  ok(!errs.ok && /超过 80 字/.test(errs.errors.join()) && ok2.ok && JSON.stringify(ok2.doc.visibleTo) === '["甲校","乙校","YK-1"]', 'visibleTo 校验：数组或逗号 / 顿号 / 换行分隔都收，去空去重；单项超 80 字拒收');
+  // 真通道：老师侧 v2:normPackList / v2:normPackApply（经 _registry 注册的 handler，按当前租户 + 课程学校判）
+  const reg = new Map();
+  require(path.join(ROOT, 'src/main/ipc/v2/norm-pack.handlers.js')).register({ handle: (ch, fn) => reg.set(ch, fn) }, () => ({ db: Pg.fromTenant('vis-tenant') }));
+  const db = Pg.fromTenant('vis-tenant');
+  const nbA = await db.createNotebook({ name: '甲校课', school: '甲校', totalHours: 4 });
+  const nbB = await db.createNotebook({ name: '乙校课', school: '乙校', totalHours: 4 });
+  const L = async (nbId) => { const r = await reg.get('v2:normPackList')({}, { notebookId: nbId }); return r.success ? r.data.packs.map((p) => p.id) : ['ERR:' + r.error]; };
+  const la = await L(nbA.id); const lb = await L(nbB.id);
+  ok(la.includes('vis-a') && !lb.includes('vis-a') && !JSON.stringify(lb).includes('甲校'), `v2:normPackList：甲校课看得到「甲校专用包」、乙校课看不到（${lb.join(' / ')}）`);
+  const steal = await reg.get('v2:normPackApply')({}, { notebookId: nbB.id, id: 'vis-a' });
+  ok(steal.success === false && steal.code === 'PACK_NOT_FOUND' && !/甲校/.test(steal.error), '乙校课按 id 硬选甲校包 → PACK_NOT_FOUND（与不存在同一句，不带包名）');
+  const mine = await reg.get('v2:normPackApply')({}, { notebookId: nbA.id, id: 'vis-a' });
+  const nbA2 = await db.getNotebookById(nbA.id);
+  ok(mine.success && nbA2.normPackRef.id === 'vis-a' && !('visibleTo' in nbA2.normPack), '甲校课选甲校包 → 成功；课程快照里不留 visibleTo 名单');
+  // 已选用的包：之后管理员收窄可见范围（新版本 visibleTo 不含甲校）→ 甲校课仍列得到（最新版，可升级）
+  await store.createPack({ id: 'vis-a', name: '甲校专用包', teachingMode: 'flexible', visibleTo: ['丙校'] }, { createdBy: 'YK-ADMIN' });
+  const la2 = (await reg.get('v2:normPackList')({}, { notebookId: nbA.id })).data.packs.find((p) => p.id === 'vis-a');
+  const up = await reg.get('v2:normPackUpgrade')({}, { notebookId: nbA.id });
+  ok(la2 && la2.version === 2 && up.success && up.data.upgraded && up.data.to.version === 2, '已选用的包即使新版不在 visibleTo 里也看得到（第 2 版）且能升级');
+  const noNb = await reg.get('v2:normPackList')({}, {});
+  ok(noNb.success && noNb.data.packs.map((p) => p.id).join() === 'generic-flexible', '不带 notebookId（没有课程上下文、租户不在任何 visibleTo 里）→ 只有通用包');
+  ok(tm.normPackVisibility === require(path.join(ROOT, 'src/shared/norm-pack.js')).packVisibility && !/new RegExp|schoolPattern/.test(read('src/main/services/norm-pack-store.service.js').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')),
+    '单一判定入口：可见性只在 shared/norm-pack.packVisibility（经 teaching-mode 门面）；存取层不自写学校正则');
+}
+
 (async () => {
   console.log('═══ verify-norm-pack-store · 课程会话重构 C2 + C3 ═══');
   partStatic();
   partCapture();
   await partStore();
   await partHttp();
+  await partVisibility();
   partWiring();
   console.log(`\n═══ 结果：${pass}/${pass + fail} 通过 ═══`);
   try { await require(path.join(ROOT, 'src/main/database/db-pg.js')).closeAll(); } catch (_) { /* ignore */ }

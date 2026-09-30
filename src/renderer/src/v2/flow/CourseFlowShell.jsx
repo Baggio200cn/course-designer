@@ -110,8 +110,8 @@ export default function CourseFlowShell({ api, entry, workbench }) {
       <div className="flow-body">
         {screen === 'intake' ? <IntakeWizard api={api} flow={flow} act={cf.act} busy={busy} workbench={workbench} onGoRefs={goRefs} onGoSchedule={goSchedule} /> : null}
         {screen === 'blueprint' ? <BlueprintView api={api} flow={flow} act={cf.act} busy={busy} onGoRefs={goRefs} onGoSchedule={goSchedule} refsUnlocked={unlocked.includes('ppt')} /> : null}
-        {screen === 'sample' ? <SampleReview flow={flow} estimate={cf.estimate} act={cf.act} busy={busy} workbench={workbench} /> : null}
-        {screen === 'acceptance' ? <AcceptanceBoard flow={flow} act={cf.act} busy={busy} onDrill={drill} /> : null}
+        {screen === 'sample' ? <SampleReview api={api} flow={flow} estimate={cf.estimate} act={cf.act} busy={busy} workbench={workbench} /> : null}
+        {screen === 'acceptance' ? <AcceptanceBoard api={api} flow={flow} act={cf.act} busy={busy} onDrill={drill} /> : null}
         {screen === 'stopped' ? (
           <section className="flow-screen" data-testid="flow-stopped">
             <header className="flow-screen-head"><h2>{flow.status === 'paused' ? '已暂停' : '这一段没跑完'}</h2><p>处理好上面的事，点「继续」从停下的地方接着跑；已经做好的件不会重做。</p></header>

@@ -674,13 +674,14 @@ async function handle(req, res) {
       // 2026-09-30 课程会话重构 C3：学校规范包（平台管理员）。GET 列表（内置包 + 库内全部版本）；
       //   POST 新建 / 新版本（版本不可变：同 id 再 POST = version+1，旧版本原样保留；内置包 id 不许用）。
       //   存取只经 services/norm-pack-store；老师侧选包走 v2:normPackList / v2:normPackApply。
+      //   2026-09-30 D 前拍板②：POST 接受 visibleTo（学校名或租户 id 列表，数组或逗号分隔；空 = 仅平台管理员可见），GET 带回每个包的 visibleTo。
       if (p === '/api/admin/norm-packs') {
         const nps = require(path.join(ROOT, 'src/main/services/norm-pack-store.service.js'));
         try {
           if (req.method === 'POST') {
             const body = JSON.parse((await readBody(req, 1024 * 256)).toString('utf8') || '{}');
             const pack = await nps.createPack(body, { createdBy: sess.userId });
-            console.log(`[admin/norm-packs] ${sess.userId} 新建规范包 ${pack.id} 第 ${pack.version} 版（${pack.teachingMode}，追加规则 ${pack.extraRulesCount} 条）`);
+            console.log(`[admin/norm-packs] ${sess.userId} 新建规范包 ${pack.id} 第 ${pack.version} 版（${pack.teachingMode}，追加规则 ${pack.extraRulesCount} 条，可见 ${(pack.visibleTo || []).length ? pack.visibleTo.join('/') : '仅平台管理员'}）`);
             json(res, 200, { pack });
             return;
           }

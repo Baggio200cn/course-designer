@@ -1043,7 +1043,8 @@ const fakeDb = {
       ok(/v2:lectureAutoFix/.test(lh32) && /validatePatchedScript/.test(lh32) && /confirmed: false/.test(lh32),
         'autofix IPC：修后校验拒收改坏稿+落库置未确认（内容变了必须重确认）');
       const rh41 = read('src/main/ipc/v2/review.handlers.js');
-      ok(/v2:reviewIgnoreFinding/.test(rh41) && /IGNORE_LEDGER/.test(rh41) && /ignored\.has\(`\$\{it\.lessonNumber\}:\$\{f\.code\}`\)/.test(rh41),
+      // 2026-09-30 D0 改口：忽略台账不再是 review.handlers 里的 IGNORE_LEDGER 文件常量，改经 teacher-feedback-store（按租户，JSONL 双写）
+      ok(/v2:reviewIgnoreFinding/.test(rh41) && /feedback\.list\('ignore', \{ notebookId, stage \}\)/.test(rh41) && /feedback\.record\('ignore', rec\)/.test(rh41) && /ignored\.has\(`\$\{it\.lessonNumber\}:\$\{f\.code\}`\)/.test(rh41),
         '忽略台账：按节+code精确忽略并重算节状态（不做全局蒙蔽）');
       ok(/hours \* 2000/.test(read('src/main/services/batch-review.service.js'))
         && /2000 \* totalHours/.test(read('src/main/v2/quality.js')),
@@ -1544,7 +1545,8 @@ const fakeDb = {
         const af58 = require(path.join(ROOT, 'src/main/services/lecture-autofix.service.js'));
         ok(af58.isFixable('INV10-next') && af58.isFixable('INV11-opening') && /预告/.test(af58.buildFixInstruction({ code: 'INV10-next', detail: 'x' })) && /开场/.test(af58.buildFixInstruction({ code: 'INV11-opening', detail: 'x' })), '三期：INV10-next / INV11-opening 可自动修（补预告 / 改写开场）');
         const br58 = read('src/main/services/batch-review.service.js'); const lh58 = read('src/main/ipc/v2/lesson.handlers.js');
-        ok(br58.includes('allArtifacts: artifacts }') && br58.includes('{ artifacts: allArtifacts }') && br58.includes('课件也查课程级事实') && lh58.includes('{ artifacts }') && (lh58.match(/courseFactsTextFor\(notebook, lessonMeta\.lessonNumber, /g) || []).length >= 2,
+        // 2026-09-30 D1 改口：讲稿注入的 opts 多了本链环节（{ artifacts, stage: 'lecture' }，老师偏好按环节过滤）
+        ok(br58.includes('allArtifacts: artifacts }') && br58.includes('{ artifacts: allArtifacts }') && br58.includes('课件也查课程级事实') && /\{ artifacts(, stage: 'lecture')? \}/.test(lh58) && (lh58.match(/courseFactsTextFor\(notebook, lessonMeta\.lessonNumber, /g) || []).length >= 2,
           '三期：复核把全部产物传给讲稿检查（INV11 需要）；课件复核接 INV8/INV13；讲稿生成注入带其他节开场句');
         // 术语正式名：更短子串优先
         const ma58 = require(path.join(ROOT, 'src/main/services/material-annotate.service.js'));

@@ -70,7 +70,7 @@ function arr(v) { return Array.isArray(v) ? v : []; }
 // 2026-08-21 本体 v2 一期（INV8）：课程级事实块——讲稿 draft/formal 共用，考核/平台/身份/下节主题只许引用
 function courseFactsTextFor(nb, lessonNumber, artifacts = []) {
   // 三期：带上其他节讲稿 → 注入"已用开场句禁复用"（审计：第4/8节开场相同）
-  try { return require('../../services/knowledge-graph.service').contextInjectionText(nb, Number(lessonNumber) || 0, { artifacts }); } catch (_) { return ''; }
+  try { return require('../../services/knowledge-graph.service').contextInjectionText(nb, Number(lessonNumber) || 0, { artifacts, stage: 'lecture' }); } catch (_) { return ''; }
 }
 
 // 2026-09-28：fivePhase = 本课程是否用五段法（广纺织），由调用方用 shared/teaching-mode 判定后传入；

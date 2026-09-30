@@ -8,7 +8,8 @@
  *   v2:courseFlowAct          老师动作 {flowId, rev, action, args}：rev 对不上 REV_CONFLICT；非法 BAD_TRANSITION；守卫不过 GUARD_FAILED
  *   v2:courseFlowStep         Worker 专用：跑一段（B2 业务体见 v2/course-flow-segments），段结束一个事务里推进 rev + 写状态（含快照 / outcome）+ 登记下一段
  * B2 副作用（状态机 effects）全部执行：markReviewed（v2:autoPathMarkReviewed，只翻 reviewed）/ snapshotSample / computeOutcome（batch-review 红黄绿）/
- *   proposePrefs · recordPreference（D 批前只把老师原话记进 flow.segments.prefsLog）/ unlockReport（报告闸按 hasUnreviewedAutoPath 自然解锁，这里只回报）。
+ *   proposePrefs · recordPreference（老师原话记进 flow.segments.prefsLog；D1 起同时写成本课程的 proposed 偏好 + 反馈台账一行，见 proposeFlowPrefs）/
+ *   unlockReport（报告闸按 hasUnreviewedAutoPath 自然解锁，这里只回报）。
  *   v2:courseFlowTimeline     按 flow_id 读运行事件
  * 纪律：会话代码零 force 确认 / 零"知情跳过审核"（H10，门禁静态断言）；只经现有确认 handler 写 confirmed（B2 起）；
  *   会话通道不进 credit.CHANNEL_STAGE（子调用走已计量 handler，同一幂等键只扣一次）。
@@ -23,6 +24,8 @@ const { pilotOf } = require('../../v2/flow-pilot');
 const { checkPptReferenceGate } = require('../../services/ppt-reference-gate.service');
 const ap = require('./autopath.handlers');
 const outcomeLib = require('../../v2/course-flow-outcome');
+const prefsSvc = require('../../services/teacher-prefs.service');
+const feedback = require('../../services/teacher-feedback-store.service');
 const { invokeHandler } = require('../_invoke');
 
 const { FlowError } = flowStore;
@@ -176,6 +179,32 @@ function steerProblem(flow, args) {
   return null;
 }
 const REWORK_LIMIT_TEXT = '重做次数已达上限，请到高级模式手改';
+/**
+ * D1（2026-09-30）：样章通过的理由 / 一句话改 → 本课程的偏好**提议**（proposed，不注入；老师在偏好面板「采纳」才生效）+ 反馈台账一行。
+ *   来源：样章通过 = sample_edit（全部环节、全课）；样章阶段的一句话改 = sample_reject；验收阶段 = steer。
+ *   一句话改：环节 = 该件的环节；「仅这节」→ lessonScope=[该节]，「全课」→ 不限节。勾的原因按确定性映射表转规范句（零 AI），老师原话另成一条。
+ *   老师原话优先取 args.note（SteerBox 单独传的那句话）；旧前端没有 note 时退回 reason / text。
+ * 在转移落库之后调用；失败只告警，不影响会话。
+ */
+async function proposeFlowPrefs(db, tenant, flow, action, args) {
+  const reasons = (Array.isArray(args.reasons) ? args.reasons : []).map(String).slice(0, 6);
+  const own = String(args.note !== undefined ? args.note : (args.reason || args.text || '')).trim();
+  if (!own && !reasons.length) return null;
+  let stage = null; let lessonNumber = null; let lessonScope = null;
+  if (action === 'steer') {
+    const it = outcomeLib.parseKey(args.item);
+    if (it) { stage = it.stage; lessonNumber = it.lessonNumber; }
+    if (args.scope !== 'course' && lessonNumber) lessonScope = [lessonNumber];
+  }
+  const kind = action === 'approveSample' ? 'sample_edit' : (flow.status === 'sample_review' ? 'sample_reject' : 'steer');
+  const at = new Date().toISOString();
+  const inputs = prefsSvc.rejectReasonPrefs({ reasons, note: own, stage, lessonNumber, artifactId: null, kind, lessonScope, at });
+  const r = await prefsSvc.proposeMany(db, flow.notebookId, inputs, { now: at });
+  try {
+    await feedback.record(action === 'approveSample' ? 'sample_edit' : 'steer', { notebookId: flow.notebookId, lessonNumber, stage, reasons, text: own, meta: { flowId: flow.id, action, item: args.item || null, scope: args.scope || null, prefKind: kind }, at }, { tenant });
+  } catch (e) { console.warn('[course-flow] 反馈台账写入失败（偏好提议已写）：' + e.message); }
+  return { added: r.added, merged: r.merged, ids: r.items.map((x) => x.id) };
+}
 /** 手动批量 / 目标直达还在跑 → 会话不登记段单（与 batch-run / autopath 里的托管守卫互为两面） */
 async function manualRunLive(ja, notebookId) {
   const b = await ja.latest({ notebookId, channel: 'v2:batchRun', live: true });
@@ -343,7 +372,11 @@ function register(ipcMain, getDeps) {
       }
       const deferred = out.transition.effects.filter((e) => !EXECUTED_EFFECTS.has(e.kind)).map((e) => e.kind);
       await flowStore.logEvent({ tenant, flowId, notebookId: flow.notebookId, type: 'flow.act', payload: { action, rule: out.transition.rule, from: out.transition.from, to: out.transition.to, jobId: out.job ? out.job.id : null, cancelled: out.cancelled, executed, deferred } });
-      return { success: true, data: { flow: out.flow, transition: { rule: out.transition.rule, from: out.transition.from, to: out.transition.to }, job: out.job ? { id: out.job.id, status: out.job.status } : null, cancelled: out.cancelled, executedEffects: executed, deferredEffects: deferred, allowed: machine.allowedEvents(out.flow), ...(_estimate ? { estimate: _estimate } : {}), ...(report ? { report } : {}), ...(acceptFailures.length ? { acceptFailures } : {}) } };
+      let prefsProposed = null;
+      if (action === 'approveSample' || action === 'steer') {
+        try { prefsProposed = await proposeFlowPrefs(db, tenant, flow, action, args); } catch (e) { console.warn('[course-flow] 偏好提议写入失败：' + e.message); }
+      }
+      return { success: true, data: { flow: out.flow, ...(prefsProposed ? { prefsProposed } : {}), transition: { rule: out.transition.rule, from: out.transition.from, to: out.transition.to }, job: out.job ? { id: out.job.id, status: out.job.status } : null, cancelled: out.cancelled, executedEffects: executed, deferredEffects: deferred, allowed: machine.allowedEvents(out.flow), ...(_estimate ? { estimate: _estimate } : {}), ...(report ? { report } : {}), ...(acceptFailures.length ? { acceptFailures } : {}) } };
     } catch (e) { return errOut(e); }
   });
 

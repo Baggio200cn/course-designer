@@ -110,8 +110,8 @@ function designOf(ln) {
 }
 const ROWS = [1, 2].map((n) => ({ week: n, session: n, content: TOPICS[n - 1], hours: 2, homework: 1, chapter: '1', chapterTitle: '第一章 光电检测基础' }));
 
-async function mkCourse(cookie, name, { hours = true, preset = true } = {}) {
-  const nb = await ipc('notebook:create', { name, school: '真点测试校', className: '光电 25 级', teacher: '真点老师', ...(preset ? { schoolPresetId: 'sp_ui_flow' } : {}), ...(hours ? { totalHours: 4, hoursPerSession: 2, minutesPerHour: 45 } : {}) }, cookie);
+async function mkCourse(cookie, name, { hours = true, preset = true, school = '真点测试校' } = {}) {
+  const nb = await ipc('notebook:create', { name, school, className: '光电 25 级', teacher: '真点老师', ...(preset ? { schoolPresetId: 'sp_ui_flow' } : {}), ...(hours ? { totalHours: 4, hoursPerSession: 2, minutesPerHour: 45 } : {}) }, cookie);
   return Number(nb.id);
 }
 async function seedSchedule(cookie, nb) {
@@ -186,7 +186,8 @@ async function seed(cookie) {
   // E 首页卡片入口：还没有会话
   S.E = await mkCourse(cookie, '会话·卡片入口课');
   // F 开课选包（C3）：没选学校预设 / 规范包，学时已填（每学时 45，选 cmri-fde 后必须保持 45）
-  S.F = await mkCourse(cookie, '会话·选包课', { preset: false });
+  //   D 前拍板②：规范包按可见性列——F 的学校是中国移动人工智能研究室，才看得到 cmri-fde（看不到广纺织包）
+  S.F = await mkCourse(cookie, '会话·选包课', { preset: false, school: '中国移动人工智能研究室' });
   for (const k of ['A', 'B', 'C', 'D', 'F']) {
     const o = await ipc('v2:courseFlowOpen', { notebookId: S[k] }, cookie);
     S[k + 'flow'] = o.flow;
@@ -301,7 +302,9 @@ async function main() {
     if ((await page.getAttribute('[data-testid="flow-intake-toggle-normPack"]', 'aria-expanded')) !== 'true') await page.click('[data-testid="flow-intake-toggle-normPack"]');
     await page.waitForSelector('[data-testid="normpack-apply-cmri-fde"]', { timeout: 15000 });
     const npItems = await page.locator('[data-testid="normpack-picker"] .np-item').count();
-    ok(npItems >= 3 && await page.locator('[data-testid="normpack-item-gztextile"]').count() === 1 && await page.locator('[data-testid="normpack-item-generic-flexible"]').count() === 1, `选包列表来自 v2:normPackList（${npItems} 个，含广纺织 / 通用 / cmri-fde）`);
+    const npText = await page.textContent('[data-testid="normpack-picker"]').catch(() => '');
+    ok(npItems === 2 && await page.locator('[data-testid="normpack-item-gztextile"]').count() === 0 && await page.locator('[data-testid="normpack-item-generic-flexible"]').count() === 1 && !/广州市纺织服装职业学校/.test(npText),
+      `选包列表来自 v2:normPackList{notebookId}，只列本课看得到的（${npItems} 个：通用 / cmri-fde）——中国移动的课看不到广纺织包名（D 前拍板②）`);
     ok(await hit('[data-testid="normpack-apply-cmri-fde"]') === 'ok', '「选用」cmri-fde 按钮 elementFromPoint 命中');
     await page.click('[data-testid="normpack-apply-cmri-fde"]');
     await page.waitForFunction(() => document.querySelector('[data-testid="flow-intake-normPack"]')?.getAttribute('data-state') === 'ok', null, { timeout: 20000 }).catch(() => {});
@@ -410,6 +413,33 @@ async function main() {
     const lastPref = steerRes && steerRes.data && steerRes.data.flow.segments.prefsLog.slice(-1)[0];
     ok(steerRes && steerRes.success && steerRes.data.flow.activity && steerRes.data.flow.activity.kind === 'rework' && steerRes.data.flow.activity.args.item === 'L1:design' && lastPref.scope === 'course' && /本地企业产线/.test(lastPref.text) && lastPref.reasons.includes('case-too-generic'),
       'SteerBox 真键入提交 → activity=rework（L1:design，带原话）；范围「全课」与点选原因记进偏好原话');
+    // D1（2026-09-30）：样章里点「不满意」→ 偏好面板出现 proposed（原因规范句 + 老师原话）→ 真点「采纳」→ active（库里也是）
+    {
+      const mapLine = fs.readFileSync(path.join(ROOT, 'prompts/teacher-prefs/reject-reasons.md'), 'utf8').split(/\r?\n/).find((l) => /^- case-too-generic：/.test(l.trim()));
+      const mapped = mapLine ? mapLine.trim().replace(/^- case-too-generic：/, '').trim() : '';
+      const pl0 = await ipcRaw('v2:teacherPrefsList', { notebookId: S.C }, cookie);
+      const items0 = (pl0 && pl0.success && pl0.data.prefs.items) || [];
+      const pm = items0.find((x) => x.text === mapped);
+      const po = items0.find((x) => /本地企业产线/.test(x.text));
+      ok(steerRes && steerRes.data && steerRes.data.prefsProposed && steerRes.data.prefsProposed.added === 2 && pm && po && [pm, po].every((x) => x.status === 'proposed' && x.source.kind === 'sample_reject' && x.stages.join() === 'design' && x.lessonScope === null),
+        `样章「不满意」→ 后端写成 2 条 proposed 偏好（原因规范句「${mapped.slice(0, 12)}…」+ 老师原话；来源 sample_reject、环节=教学设计、全课）${pm && po ? '' : ' ← ' + JSON.stringify({ proposed: steerRes && steerRes.data && steerRes.data.prefsProposed, list: pl0 && (pl0.success ? items0.map((x) => [x.text.slice(0, 16), x.status, x.source.kind, x.stages.join()]) : pl0.error) })}`);
+      if (pm) {
+        await page.waitForSelector(`[data-testid="pref-${pm.id}"][data-status="proposed"]`, { timeout: 20000 });
+        ok(await hit(`[data-testid="pref-adopt-${pm.id}"]`) === 'ok' && await hit(`[data-testid="pref-rewrite-${pm.id}"]`) === 'ok' && await hit(`[data-testid="pref-discard-${pm.id}"]`) === 'ok', '偏好面板里这条提议的「采纳 / 改写 / 丢弃」elementFromPoint 命中');
+        await page.click(`[data-testid="pref-adopt-${pm.id}"]`);
+        await page.waitForSelector(`[data-testid="pref-${pm.id}"][data-status="active"]`, { timeout: 15000 });
+        const pl1 = await ipcRaw('v2:teacherPrefsList', { notebookId: S.C }, cookie);
+        const now = pl1 && pl1.success && pl1.data.prefs.items.find((x) => x.id === pm.id);
+        ok(now && now.status === 'active' && pl1.data.limits.activeCount === 1 && /老师偏好/.test(pl1.data.preview) && pl1.data.preview.includes(mapped), '真点「采纳」→ 面板里变「生效」、库里 status=active、注入预览含这条（生效 1/10）');
+        // 改写弹窗：createPortal 挂 body、mask 是 .v2-modal-mask
+        await page.click(`[data-testid="pref-rewrite-${po.id}"]`);
+        await page.waitForSelector('[data-testid="prefs-rewrite-modal"]', { timeout: 5000 });
+        const pm2 = await page.evaluate(() => { const m = document.querySelector('[data-testid="prefs-rewrite-modal-mask"]'); return m ? { body: m.parentElement === document.body, mask: m.classList.contains('v2-modal-mask') } : null; });
+        ok(pm2 && pm2.body && pm2.mask && await hit('[data-testid="prefs-rewrite-save"]') === 'ok', '「改写」弹窗 createPortal 挂 body、mask 是 .v2-modal-mask，「保存」命中');
+        await page.click('[data-testid="prefs-rewrite-modal-close"]');
+        await page.waitForSelector('[data-testid="prefs-rewrite-modal"]', { state: 'detached', timeout: 5000 });
+      }
+    }
 
     // ── 验收：只看红黄行数 = red + yellow；红项无通过；黄项一键确认生效 ──
     await openCard('会话·验收课');

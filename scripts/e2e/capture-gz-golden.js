@@ -54,6 +54,27 @@ const EXTRA_CASES = [
   { id: 'gz-bound-fde', school: '广州市纺织服装职业学校', name: '服装产品传播', minutesPerHour: 40, topics: ['服装产品传播起源', '服装产品传播渠道'], refs: true, normPackId: 'cmri-fde', materialOf: 'gz-full' },
 ];
 
+// 老师偏好对照用例（D1 · 2026-09-30）：不进金样，只给 verify-teacher-prefs 用 `--cases prefs --out <dir>` 捕获。
+//   gz-prefs = gz-full 原样（同租户名、同素材、同课程字段），只多带 notebook.teacherPrefs——
+//   六条注入链的 userPrompt 去掉偏好块后必须与金样 gz-full 逐字相等；其余链（进度表 / 导入 / 判官 / 报告）逐字相等。
+const PREFS_AT = '2026-09-30T01:00:00.000Z';
+const pref = (id, text, stages, lessonScope, status) => ({ id, text, stages, lessonScope, status, hits: 1, createdAt: PREFS_AT, updatedAt: PREFS_AT,
+  source: { kind: 'manual', lessonNumber: null, stage: null, artifactId: null, reasons: [], at: PREFS_AT } });
+const PREFS_CASES = [
+  { ...CASES[0], id: 'gz-prefs', tenantAs: 'gz-full', materialOf: 'gz-full', teacherPrefs: { v: 1, items: [
+    pref('tp_all', '案例要具体到真实的品牌、人物或场景，不要用泛泛而谈的例子', ['*'], null, 'active'),
+    pref('tp_ppt', '每页要点不超过三条', ['ppt'], null, 'active'),
+    pref('tp_l2', '第二节多安排一次课堂小测', ['*'], [2], 'active'),
+    pref('tp_quiz', '测验题干不要出现否定句', ['quiz'], null, 'active'),
+    pref('tp_retired', '这条已停用的偏好不应出现在任何提示词里', ['*'], null, 'retired'),
+    pref('tp_proposed', '这条还在提议中的偏好不应出现在任何提示词里', ['*'], null, 'proposed'),
+  ] } },
+];
+// 只有停用 / 提议条目（没有生效的）→ 注入块为空，全部请求必须与金样 gz-full 逐字相等（「为空不输出」）
+const PREFS_EMPTY_CASES = [
+  { ...CASES[0], id: 'gz-prefs-empty', tenantAs: 'gz-full', materialOf: 'gz-full', teacherPrefs: { v: 1, items: PREFS_CASES[0].teacherPrefs.items.filter((x) => x.status !== 'active') } },
+];
+
 const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const lf = (s) => String(s).replace(/\r\n/g, '\n');
 
@@ -206,7 +227,7 @@ async function runCapture({ responder, log = () => {}, cases = CASES } = {}) {
   });
   try {
     for (const c of cases) {
-      const tenant = `YK-GOLDEN-${c.id}`;
+      const tenant = `YK-GOLDEN-${c.tenantAs || c.id}`;   // 对照用例可借用金样用例的租户名（产物里的数据目录路径逐字相同）
       const res = {};
       const chain = async (name, fn) => {
         REC.chain = `${c.id}/${name}`;
@@ -398,11 +419,20 @@ async function runCase({ c, tenant, chain, call, Pg }) {
       name: c.name, school: c.school, totalHours: 4, hoursPerSession: 2, minutesPerHour: c.minutesPerHour,
       teacher: '金样老师', className: '金样班', description: `${c.name}课程目标：学生能完成本课程核心任务。`,
       courseMaterials: [{ fileName: `${c.name}·教材节选.md`, tags: ['content'], text: MATERIAL_TEXT[c.materialOf || c.id] }],
+      ...(c.teacherPrefs ? { teacherPrefs: c.teacherPrefs } : {}),   // 只有偏好对照用例带；金样 4 例没有这个键
     });
   });
   const nbId = Number(nb && nb.id);
-  // 对照用例：老师显式选包（真通道 v2:normPackApply，写 normPackRef + 快照）；金样 4 例没有这一步
-  if (c.normPackId) await chain('norm-pack-apply', async () => call(tenant, 'v2:normPackApply', { notebookId: nbId, id: c.normPackId }));
+  // 对照用例：显式绑包（写 normPackRef + 快照）；金样 4 例没有这一步。
+  //   2026-09-30 D 前拍板②起老师通道 v2:normPackApply 只许选「看得到」的包（广纺织学校看不到 cmri-fde），
+  //   对照用例改走服务层绑定（= 平台侧绑定，同一个 applyToNotebook，不带 viewer）——它要测的是"快照压过校名"，不是可见性。
+  if (c.normPackId) {
+    await chain('norm-pack-apply', async () => {
+      const nps = require(path.join(ROOT, 'src/main/services/norm-pack-store.service.js'));
+      const r = await nps.applyToNotebook(db(), nbId, { id: c.normPackId });
+      return { success: true, data: { normPackRef: r.normPackRef, unitsApplied: r.unitsApplied, unitsKept: r.unitsKept, pack: r.pack } };
+    });
+  }
   const notebook = await chain('notebook', async () => db().getNotebookById(nbId));
 
   // ── 判定类结论（零 AI）──
@@ -527,7 +557,9 @@ async function runCase({ c, tenant, chain, call, Pg }) {
     const svc = new ig.InfographicCardService({ db: db() });
     const content = design1 ? JSON.stringify(design1.content).slice(0, 4000) : '';
     const prompt = svc.buildEnhancedPrompt({ course_name: c.name, topic: lm1.topic, content, style: '', software_context: '', job_context: '', layout, visualStyle: 'magazine_module', fivePhase });
-    return { options: opts, layout, promptSha: sha256(lf(prompt)), prompt };
+    // promptSha 对**规范化后**文本求哈希（与 texts 全文同一规范化：时间戳 / 本机路径占位）——2026-09-30 D 前拍板①：
+    //   原来对未规范化原文求哈希，design1.content 里的时间戳随假钟前移（例如 schema 多建一张表）就会让它变，而 prompt 语义一字未变。
+    return { options: opts, layout, promptSha: sha256(canonString(prompt)), prompt };
   });
 
   // ── 批量复核结论（reviewStage 经生产通道 v2:reviewStageBatch）──
@@ -604,16 +636,18 @@ async function captureGolden({ cases = CASES } = {}) {
   return finalize(await runCapture({ responder: defaultResponder, cases }));
 }
 
-module.exports = { CASES, EXTRA_CASES, FIXTURE_DIR, GOLDEN_VERSION, canon, sha256, callSha, lf, captureGolden, writeGolden, loadGolden, finalize, defaultResponder, fakeDesign };
+module.exports = { CASES, EXTRA_CASES, PREFS_CASES, PREFS_EMPTY_CASES, FIXTURE_DIR, GOLDEN_VERSION, canon, canonString, sha256, callSha, lf, captureGolden, writeGolden, loadGolden, finalize, defaultResponder, fakeDesign };
 
 if (require.main === module) {
   const args = process.argv.slice(2);
   const outIdx = args.indexOf('--out');
   const casesIdx = args.indexOf('--cases');
   const bound = casesIdx >= 0 && args[casesIdx + 1] === 'bound';
-  if (bound && args.includes('--write')) { process.stderr.write('--cases bound 不进金样，不许 --write\n'); process.exit(2); }
+  const prefsCase = casesIdx >= 0 && args[casesIdx + 1] === 'prefs';
+  const prefsEmpty = casesIdx >= 0 && args[casesIdx + 1] === 'prefs-empty';
+  if ((bound || prefsCase || prefsEmpty) && args.includes('--write')) { process.stderr.write('--cases bound / prefs / prefs-empty 不进金样，不许 --write\n'); process.exit(2); }
   const target = args.includes('--write') ? FIXTURE_DIR : (outIdx >= 0 ? path.resolve(args[outIdx + 1]) : null);
-  captureGolden({ cases: bound ? EXTRA_CASES : CASES }).then((g) => {
+  captureGolden({ cases: bound ? EXTRA_CASES : (prefsCase ? PREFS_CASES : (prefsEmpty ? PREFS_EMPTY_CASES : CASES)) }).then((g) => {
     if (target) writeGolden(target, g);
     const summary = Object.entries(g.cases).map(([cid, ch]) => `${cid}: ` + Object.entries(ch).map(([n, v]) => `${n}=${v.callCount}`).join(' ')).join('\n');
     process.stdout.write(`[capture-gz-golden] ${target ? '写入 ' + target : '（未写盘）'}\n${summary}\nviolations=${g.violations.length} unknownPrompts=${g.unknownPrompts.length}\n`);

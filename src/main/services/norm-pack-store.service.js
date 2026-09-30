@@ -19,6 +19,12 @@
  *   · 判定只经 shared/teaching-mode（本文件不判五段、不判版式）；本文件零 AI。
  *   · extraRules 文字是包数据：内置包放 prompts/norm-packs/<id>/*.md（H5），库内包存在 doc 里（管理员录入的数据，不是代码里的 prompt）。
  *   · JSON 账本（没有 YUKE_PG_URL）：只列内置包、可选内置包；新建库内包回 NO_PACK_STORE。
+ *
+ * 可见性（2026-09-30 D 前拍板②）：包带 visibleTo（学校名或租户 id 列表；'*' = 所有人；空 = 仅平台管理员可见）。
+ *   老师侧只经 listVisibleFor / applyToNotebook({ viewer }) 看到、选到「看得到」的包——判定唯一入口 shared/norm-pack.packVisibility
+ *   （经 teaching-mode.normPackVisibility）：内置通用包人人可见；内置广纺织包只对学校命中广纺织（或已选用）的课程可见；
+ *   cmri-fde 只对 visibleTo 命中（中国移动人工智能研究室）或已选用的课程可见；库内包按 visibleTo；本课程已选用的包一律可见（便于升级）。
+ *   visibleTo 不进课程快照（快照里不留别校名单）；只有平台管理员的列表（listAll）带它。
  */
 const fs = require('fs');
 const path = require('path');
@@ -32,6 +38,8 @@ const PPT_REFS = ['required', 'not_required'];
 const ID_RE = /^[a-z0-9][a-z0-9-]{1,47}$/;
 const MAX_RULES = 20;
 const MAX_RULE_CHARS = 1000;
+const MAX_VISIBLE = 50;
+const MAX_VISIBLE_CHARS = 80;
 
 class PackError extends Error {
   constructor(code, message) { super(message); this.code = code; }
@@ -86,13 +94,14 @@ function resolvedRules(pack) {
 /** 课程快照：包全文（extraRules 落成文字），课程只存它——之后包再出新版本也不影响这门课 */
 function snapshotOf(pack) {
   const doc = clone(pack);
+  delete doc.visibleTo;   // D 前拍板②：可见名单是平台数据，不进课程快照（不在别校课程里留名单）
   doc.extraRules = resolvedRules(pack);
   doc.snapshotAt = new Date().toISOString();
   return doc;
 }
 
 /** 列表摘要（老师选包用：id、version、名称、简介、教学模式） */
-function summaryOf(pack, { builtin = false, status = 'active', createdAt = null, createdBy = null } = {}) {
+function summaryOf(pack, { builtin = false, status = 'active', createdAt = null, createdBy = null, withVisibility = false } = {}) {
   let rules = 0;
   try { rules = resolvedRules(pack).length; } catch (_) { rules = 0; }
   return {
@@ -102,7 +111,25 @@ function summaryOf(pack, { builtin = false, status = 'active', createdAt = null,
     pptReferences: pack.intake && pack.intake.pptReferences, extraRulesCount: rules,
     unitFields: obj(pack.units) ? UNIT_FIELDS.filter((k) => Number(pack.units[k]) > 0) : [],
     builtin, status, createdAt, createdBy,
+    ...(withVisibility ? { visibleTo: visibleToOf(pack) } : {}),   // 只给平台管理员（listAll）
   };
+}
+function visibleToOf(pack) { return Array.isArray(pack && pack.visibleTo) ? pack.visibleTo.map((x) => String(x == null ? '' : x).trim()).filter(Boolean) : []; }
+
+/** 管理员录入的 visibleTo：数组或以逗号 / 顿号 / 换行分隔的字符串 → 去空、去重、限长 */
+function parseVisibleTo(v, errors) {
+  if (v === undefined || v === null || v === '') return [];
+  const raw = Array.isArray(v) ? v : (typeof v === 'string' ? v.split(/[,，、;；\n]/) : null);
+  if (!raw) { errors.push('visibleTo 必须是学校名 / 租户 id 列表（数组，或用逗号分隔的字符串）'); return []; }
+  const out = [];
+  for (const x of raw) {
+    const s = String(x == null ? '' : x).trim();
+    if (!s) continue;
+    if (s.length > MAX_VISIBLE_CHARS) { errors.push(`visibleTo 里「${s.slice(0, 20)}…」超过 ${MAX_VISIBLE_CHARS} 字`); continue; }
+    if (!out.includes(s)) out.push(s);
+  }
+  if (out.length > MAX_VISIBLE) errors.push(`visibleTo 最多 ${MAX_VISIBLE} 项`);
+  return out.slice(0, MAX_VISIBLE);
 }
 
 // ── 校验（管理员新建 / 新版本）──────────────────────────────────────────────
@@ -159,8 +186,9 @@ function validateDoc(input = {}) {
       extraRules.push({ id: (obj(r) && r.id && String(r.id).slice(0, 40)) || `r${extraRules.length + 1}`, text });
     });
   }
+  const visibleTo = parseVisibleTo(src.visibleTo, errors);   // 空 = 仅平台管理员可见（老师列表里没有）
   const doc = {
-    id, name, description: String(src.description || '').trim().slice(0, 400),
+    id, name, description: String(src.description || '').trim().slice(0, 400), visibleTo,
     match: null,   // 库内包只经显式选包生效（不参与按校名的兼容判定）
     teachingMode, units, ppt: { defaultStyleMode: ppt.defaultStyleMode, exportTheme: ppt.exportTheme },
     courseProfileMap: null, infographic: { lessonLayout: infographic.lessonLayout },
@@ -188,11 +216,26 @@ async function listSelectable() {
   return out;
 }
 
-/** 管理员：内置包 + 库内全部版本 */
+/** 管理员：内置包 + 库内全部版本（带 visibleTo） */
 async function listAll() {
-  const out = builtinPacks().map((p) => summaryOf(p, { builtin: true }));
+  const out = builtinPacks().map((p) => summaryOf(p, { builtin: true, withVisibility: true }));
   const rows = await dbRows('SELECT id, version, doc, status, created_by, created_at FROM norm_packs ORDER BY id, version');
-  for (const x of rows) out.push(summaryOf(x.pack, { status: x.status, createdAt: x.createdAt, createdBy: x.createdBy }));
+  for (const x of rows) out.push(summaryOf(x.pack, { status: x.status, createdAt: x.createdAt, createdBy: x.createdBy, withVisibility: true }));
+  return out;
+}
+
+/** 看这门课的人（老师）：{ school, tenant, selectedId }——selectedId = 本课程已选用的包 id */
+function viewerOf(notebook, tenant = '') {
+  const ref = refOf(notebook);
+  return { school: String((notebook && notebook.school) || '').trim(), tenant: String(tenant || ''), selectedId: ref ? ref.id : '' };
+}
+const visibleFor = (pack, viewer) => Boolean(tm.normPackVisibility(pack, viewer || {}));
+
+/** 老师侧选包列表：内置包 + 库内各 id 最新 active 版，只留 viewer 看得到的（D 前拍板②） */
+async function listVisibleFor(viewer = {}) {
+  const out = builtinPacks().filter((p) => visibleFor(p, viewer)).map((p) => summaryOf(p, { builtin: true }));
+  const rows = await dbRows(`SELECT DISTINCT ON (id) id, version, doc, status, created_by, created_at FROM norm_packs WHERE status = 'active' ORDER BY id, version DESC`);
+  for (const x of rows) if (visibleFor(x.pack, viewer)) out.push(summaryOf(x.pack, { status: x.status, createdAt: x.createdAt, createdBy: x.createdBy }));
   return out;
 }
 
@@ -226,7 +269,7 @@ async function createPack(input, { createdBy = '' } = {}) {
         const version = Number(cur.rows[0] && cur.rows[0].v) + 1;
         const doc = { ...v.doc, version };
         await q('INSERT INTO norm_packs (id, version, doc, status, created_by) VALUES ($1, $2, $3::jsonb, $4, $5)', [doc.id, version, JSON.stringify(doc), 'active', String(createdBy || '')]);
-        return summaryOf(doc, { createdBy: String(createdBy || '') });
+        return summaryOf(doc, { createdBy: String(createdBy || ''), withVisibility: true });   // 管理员看得到自己设的 visibleTo
       });
     } catch (e) {
       if (/duplicate key|unique/i.test(String(e && e.message)) && attempt < 2) continue;   // 两个管理员同时提交同一 id：重取版本号
@@ -239,10 +282,15 @@ async function createPack(input, { createdBy = '' } = {}) {
 // ── 课程绑定（老师显式选包）──────────────────────────────────────────────────
 const refOf = (nb) => (obj(nb && nb.normPackRef) && nb.normPackRef.id ? { id: String(nb.normPackRef.id), version: Number(nb.normPackRef.version) || 1 } : null);
 
-async function applyToNotebook(db, notebookId, { id, version = null } = {}) {
+/**
+ * @param {{ id, version?, viewer? }} opts  viewer 传了（老师通道）→ 只许选看得到的包；看不到与不存在同一个回答（不泄露包名）。
+ *   不传 viewer = 服务层 / 平台侧绑定（门禁、对照用例）。
+ */
+async function applyToNotebook(db, notebookId, { id, version = null, viewer = null } = {}) {
   const nb = await db.getNotebookById(Number(notebookId));
   if (!nb) throw new PackError('NOT_FOUND', '课程不存在');
   const { pack } = await getPack(id, version);
+  if (viewer && !visibleFor(pack, viewer)) throw new PackError('PACK_NOT_FOUND', `找不到规范包「${String(id || '').trim()}」${version != null ? `第 ${version} 版` : ''}`);
   const patch = { normPackRef: { id: pack.id, version: Number(pack.version) || 1 }, normPack: snapshotOf(pack) };
   // units：只在老师显式选包这一步写入，且只填老师没填的（H14；与 school-preset.service.apply 同纪律）
   const applied = []; const kept = [];
@@ -273,6 +321,6 @@ async function upgradeNotebook(db, notebookId) {
 
 module.exports = {
   PackError, UNIT_FIELDS, pgOn,
-  listSelectable, listAll, getPack, createPack, validateDoc,
+  listSelectable, listAll, listVisibleFor, viewerOf, visibleToOf, getPack, createPack, validateDoc,
   applyToNotebook, upgradeNotebook, snapshotOf, summaryOf, resolvedRules, isBuiltinId, refOf,
 };

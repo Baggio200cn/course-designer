@@ -1,7 +1,7 @@
 # IPC Handler 文件地图（自动生成，勿手改）
 
-> 生成：2026-09-29 · 由 `scripts/gen-knowledge-maps.js` 扫描 `src/main/ipc/` 产出。
-> 共 **32 个 handler 文件 · 264 个 channel**。改了 handler 后重跑生成脚本；`npm run verify:docs` 会比对漂移。
+> 生成：2026-09-30 · 由 `scripts/gen-knowledge-maps.js` 扫描 `src/main/ipc/` 产出。
+> 共 **33 个 handler 文件 · 266 个 channel**。改了 handler 后重跑生成脚本；`npm run verify:docs` 会比对漂移。
 
 ## 规则（不变）
 
@@ -23,7 +23,7 @@
 | `system.handlers.js` | 15 | 系统级 handlers |
 | `workbench.handlers.js` | 6 | workbench.handlers.js — 教师日志（2026-05-16 v4.2.0 重写） |
 
-## v2 handlers（23 文件 · 183 channel）
+## v2 handlers（24 文件 · 185 channel）
 
 | 文件 | channel 数 | 用途 |
 |---|---|---|
@@ -48,6 +48,7 @@
 | `v2/review.handlers.js` | 9 | v2 批量复核 handlers（Phase-10 配套 · 2026-08-05 老师需求） |
 | `v2/schedule.handlers.js` | 8 | v2 教学进度表 handlers（Phase-9 阶段 C-1） |
 | `v2/session.handlers.js` | 5 | session.handlers.js — 2026-05-16 v4.2.0 Phase A |
+| `v2/teacher-prefs.handlers.js` | 2 | teacher-prefs.handlers.js — 老师偏好记忆：列表 / 增改停删（2026-09-30 课程会话重构 D1 · 方案 §2.5） |
 | `v2/video.handlers.js` | 7 | v2 视频阶段 + 工作流状态 handlers |
 | `v2/workspace.handlers.js` | 12 | v2 工作目录 handlers（2026-08-05） |
 
@@ -82,6 +83,7 @@
 - **v2/review.handlers.js**：`v2:reviewStageBatch` · `v2:confirmStageBatch` · `v2:rejectArtifact` · `v2:reviewIgnoreFinding` · `v2:getRejectLedger` · `v2:dedupeArtifacts` · `v2:normalizeAssessment` · `v2:normalizeCourseIdentity` · `v2:cleanupUnusedImages`
 - **v2/schedule.handlers.js**：`v2:generateSchedule` · `v2:repairScheduleAnchoring` · `v2:saveSchedule` · `v2:validateScheduleJson` · `v2:confirmSchedule` · `v2:getScheduleData` · `v2:exportScheduleWord` · `v2:buildDeliverableManifest`
 - **v2/session.handlers.js**：`v2:getSessionContext` · `v2:updateSessionContext` · `v2:switchActiveLesson` · `v2:setActiveArtifact` · `v2:getStageContracts`
+- **v2/teacher-prefs.handlers.js**：`v2:teacherPrefsList` · `v2:teacherPrefsSave`
 - **v2/video.handlers.js**：`v2:getVideoStageData` · `v2:saveVideoStage` · `v2:getStageOperations` · `workflow:getState` · `workflow:setStage` · `backend:listEvents` · `artifact:list`
 - **v2/workspace.handlers.js**：`v2:getWorkspaceRoot` · `v2:setWorkspaceRoot` · `v2:pickWorkspaceRoot` · `v2:openCourseFolder` · `v2:listCourseLibrary` · `v2:courseStageStats` · `v2:openLibraryFile` · `v2:revealLibraryFile` · `v2:deleteLibraryFile` · `v2:rearchiveArtifact` · `v2:readLibraryFileBase64` · `v2:batchExportStage`
 - **workbench.handlers.js**：`workbench:getStats` · `workbench:listRecoverable` · `workbench:restoreArtifact` · `workbench:openHistoryArtifact` · `workbench:downloadArtifact` · `workbench:downloadLessonPpt`

@@ -121,6 +121,33 @@ function resolveNormPack(ctx = {}) {
   return packById(DEFAULT_PACK_ID);
 }
 
+/**
+ * 规范包可见性（2026-09-30 D 前拍板②）：老师侧选包列表只列「看得到」的包——唯一判定入口（全局铁律 6），
+ *   消费方经 shared/teaching-mode.normPackVisibility 调（norm-pack-store.listVisibleFor / applyToNotebook）。
+ *   pack.visibleTo：学校名或租户 id 列表；'*' = 所有人（内置通用包）；空 = 仅平台管理员可见（管理接口看得到，老师看不到）。
+ *   判定顺序：本课程已选用（selectedId）→ 一律可见（便于升级）；visibleTo 含 '*'；学校名在 visibleTo 里，
+ *     或学校命中本包 match.schoolPattern（内置广纺织：含存量别名「广州纺校」等；只看学校，不看课程名）；租户 id 在 visibleTo 里。
+ * @param {Object} pack
+ * @param {{ school?: string, tenant?: string, selectedId?: string }} viewer
+ * @returns {'selected'|'public'|'school'|'tenant'|null}
+ */
+function packVisibility(pack, viewer = {}) {
+  if (!pack || !pack.id) return null;
+  const v = viewer || {};
+  if (v.selectedId && String(v.selectedId) === String(pack.id)) return 'selected';
+  const list = Array.isArray(pack.visibleTo) ? pack.visibleTo.map((x) => String(x == null ? '' : x).trim()).filter(Boolean) : [];
+  if (list.includes('*')) return 'public';
+  const school = String(v.school || '').trim();
+  if (school) {
+    if (list.includes(school)) return 'school';
+    const re = schoolRegexOf(pack);
+    if (re && re.test(school)) return 'school';
+  }
+  const tenant = String(v.tenant || '').trim();
+  if (tenant && list.includes(tenant)) return 'tenant';
+  return null;
+}
+
 function listBuiltinPacks() { return BUILTIN_PACKS.slice(); }
 /** 老师可选的全部内置包（兼容判定包 + 只供显式选用的包），开课选包列表用 */
 function listSelectablePacks() { return BUILTIN_PACKS.concat(EXPLICIT_PACKS); }
@@ -131,6 +158,7 @@ module.exports = {
   listSelectablePacks,
   packById,
   packForMode,
+  packVisibility,
   DEFAULT_PACK_ID,
   TEACHING_MODES,
   _internal: { detectDomain, schoolRegexOf, normalizeSnapshot, BUILTIN_PACKS },

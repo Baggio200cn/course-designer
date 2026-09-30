@@ -82,7 +82,7 @@ function register(ipcMain, getDeps) {
 
       const courseContext = {
         // 2026-08-21 本体 v2 一期（INV8）：课程级事实单点注入——考核框架/平台/身份只许引用
-        courseFactsText: (() => { try { return require('../../services/knowledge-graph.service').contextInjectionText(notebook, Number(payload.lessonMeta?.lessonNumber || payload.lessonNumber) || 0); } catch (_) { return ''; } })(),
+        courseFactsText: (() => { try { return require('../../services/knowledge-graph.service').contextInjectionText(notebook, Number(payload.lessonMeta?.lessonNumber || payload.lessonNumber) || 0, { stage: 'design' }); } catch (_) { return ''; } })(),
         // T7 修复（2026-05-17）：删硬编码兜底
         school: payload.school || notebook.school || '',
         totalHours: Number(payload.totalHours || notebook.totalHours) || 0,

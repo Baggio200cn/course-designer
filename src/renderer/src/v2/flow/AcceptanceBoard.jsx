@@ -6,11 +6,13 @@
  *   黄 = 复核只有 warn → 「我看过了，全部确认」一键确认（后端经现有确认 handler，不绕复核）；绿 = 复核 ok。
  * 默认「只看红黄」：一行一件，行数 = red + yellow（门禁断言）；「看全部」= 节 × 产物矩阵（行 / 列复用 workbench/lesson-matrix.js 的 PRODUCTS）。
  * 点格子：去高级模式对应节 / 产物（shellProps.onSelectLesson + onSelectProduct），或弹窗一句话重做（steer）。
+ * 页尾：老师偏好面板（D1 · PrefsPanel）——验收里「一句话改」写成的提议在这里采纳 / 改写 / 丢弃，生效的偏好随时停用。
  */
 import React, { useState } from 'react';
 import { PRODUCTS, PRODUCT_NAME } from '../workbench/lesson-matrix.js';
 import SteerBox from './SteerBox';
 import FlowModal from './FlowModal';
+import PrefsPanel from './PrefsPanel';
 import { itemLabel, stageName } from './flow-labels';
 
 const COLOR_TEXT = { red: '必改', yellow: '提醒', green: '通过' };
@@ -35,7 +37,7 @@ function BatchProgress({ flow }) {
   );
 }
 
-export default function AcceptanceBoard({ flow, act, busy, onDrill }) {
+export default function AcceptanceBoard({ api, flow, act, busy, onDrill }) {
   const oc = flow.outcome;
   const [mode, setMode] = useState('issues');
   const [steerFor, setSteerFor] = useState('');
@@ -131,6 +133,7 @@ export default function AcceptanceBoard({ flow, act, busy, onDrill }) {
           </tbody>
         </table>
       )}
+      <div className="flow-acc-prefs" data-testid="flow-acc-prefs"><PrefsPanel api={api} notebookId={flow.notebookId} refreshKey={flow.rev} /></div>
       {steerFor ? (
         <FlowModal title={`${itemLabel(steerFor)}：怎么处理`} onClose={() => setSteerFor('')} testid="flow-steer-modal">
           <p className="flow-p">{((cells[steerFor] || {}).reasons || []).join('；') || '通过'}</p>

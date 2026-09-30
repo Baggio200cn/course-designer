@@ -178,6 +178,7 @@ module.exports = {
   exportThemeOf,
   normExtraRulesOf,
   normPackCatalog,
+  normPackVisibility: normPack.packVisibility,   // 2026-09-30 D 前拍板②：规范包可见性（唯一判定在 shared/norm-pack.packVisibility）
   TEACHING_MODES: normPack.TEACHING_MODES,
   resolveNormPack: normPack.resolveNormPack,   // 方案 §2.4：teaching-mode.resolveNormPack(ctx)（实现在 shared/norm-pack）
   _internal: { GZTEXTILE_RE, GZTEXTILE_DOMAIN, detectDomain },

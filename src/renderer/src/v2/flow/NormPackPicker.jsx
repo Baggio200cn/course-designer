@@ -2,7 +2,7 @@
  * NormPackPicker.jsx — 学校规范包选包（2026-09-30 课程会话重构 C3）
  *
  * 用在两处：开课向导 IntakeChecklist 的「学校规范包」一项、高级模式「课程基本信息」（最小改动入口）。
- * 数据全部来自后端：v2:normPackList（可选包：内置 + 平台管理员入库的新学校包）、v2:normPackApply（老师点「选用」才写）、
+ * 数据全部来自后端：v2:normPackList（可选包：内置 + 平台管理员入库的新学校包；2026-09-30 起只列本课程看得到的——别校的包名不出现）、v2:normPackApply（老师点「选用」才写）、
  *   v2:normPackUpgrade（已绑课程升级到该包最新版）。前端不判学校、不猜包（H14：没点「选用」一个字段都不写）。
  * 选包后后端只填老师没填的学时换算项；返回里 unitsApplied / unitsKept 原样告诉老师。
  * 无弹窗（纯行内列表，不涉及 H16 的 createPortal 要求）；按钮都是真 <button>，门禁用真鼠标点 + elementFromPoint。
@@ -23,7 +23,7 @@ export default function NormPackPicker({ api, notebookId, onApplied, compact = f
   const load = useCallback(async () => {
     if (typeof api?.normPackListV2 !== 'function') { setErr('当前版本不支持学校规范包'); setPacks([]); return; }
     const [l, nb] = await Promise.all([
-      api.normPackListV2().catch((e) => ({ success: false, error: e.message })),
+      api.normPackListV2(notebookId ? { notebookId } : {}).catch((e) => ({ success: false, error: e.message })),   // 只列本课程看得到的包（D 前拍板②）
       notebookId && typeof api.getNotebookById === 'function' ? api.getNotebookById(notebookId).catch(() => null) : Promise.resolve(null),
     ]);
     if (l?.success) setPacks(l.data.packs || []); else { setErr(l?.error || '读取规范包失败'); setPacks([]); }

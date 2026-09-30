@@ -118,6 +118,14 @@ function printDiffs(diffs, limit = 40) {
   let badRes = 0;
   for (const chains of Object.values(gold.cases)) for (const v of Object.values(chains)) if (G.sha256(JSON.stringify(v.result)) !== v.resultSha256) badRes++;
   ok(badText === 0 && badCall === 0 && badRes === 0, `sha256 与全文一致（texts ${Object.keys(gold.texts).length} 条 / 请求 / 结论；坏 ${badText}/${badCall}/${badRes}）——金样没被手改`);
+  // 2026-09-30 D 前拍板①：信息图链 promptSha 对规范化后文本求哈希（与 texts 同一规范化：去时间戳 / 本机路径）。
+  //   result.prompt 已经过 canon；promptSha 必须等于它的 sha256，且规范化是幂等的（再规范化一次不变）——
+  //   时间戳随假钟前移（例如 schema 多建一张表）不会再让金样变化。
+  const igBad = Object.entries(gold.cases).filter(([, ch]) => {
+    const r = ch.infographic && ch.infographic.result;
+    return !r || typeof r.prompt !== 'string' || r.promptSha !== G.sha256(r.prompt) || G.canonString(r.prompt) !== r.prompt;
+  }).map(([cid]) => cid);
+  ok(igBad.length === 0, `信息图链 promptSha = sha256(规范化后 prompt)（${Object.keys(gold.cases).length} 例）${igBad.length ? ' ← 不符：' + igBad.join(', ') : ''}`);
 
   // ── ② 语义钉子 ──
   console.log('\n② 语义钉子（防把回归写成金样）');

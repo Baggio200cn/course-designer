@@ -326,6 +326,7 @@ class DatabaseManagerPg {
       'courseMaterials', 'schoolFullName', 'schoolPresetId', 'termsPerYear',
       'weeksPerTerm', 'sessionsPerWeek', 'contentLevelKey', 'implementationData',
       'normPackRef', 'normPack',   // 2026-09-30 C3：学校规范包（老师显式选包才有；白名单第三次咬人前补上，两个后端同步）
+      'teacherPrefs',              // 2026-09-30 D1：老师偏好记忆 { v:1, items }（只在带了才写；两个后端同步，verify-db-pg-parity 覆盖）
     ]);
     const _unknown = Object.keys(data || {}).filter((k) => !_knownKeys.has(k));
     if (_unknown.length) {
@@ -376,6 +377,8 @@ class DatabaseManagerPg {
       implementationData: data.implementationData || null,
       // 2026-09-30 C3：规范包引用 + 快照——只在显式选包时才有这两个键；没选包的课程 notebook 字段集与改动前逐字相同
       ...(data.normPackRef && typeof data.normPackRef === 'object' ? { normPackRef: data.normPackRef, normPack: data.normPack || null } : {}),
+      // 2026-09-30 D1：老师偏好——只在带了才有这个键；没带的课程 notebook 字段集与改动前逐字相同
+      ...(data.teacherPrefs && typeof data.teacherPrefs === 'object' ? { teacherPrefs: data.teacherPrefs } : {}),
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
     };

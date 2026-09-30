@@ -1,16 +1,18 @@
 /**
  * FlowSidePanel.jsx — 样章右栏（2026-09-29 课程会话重构 B3）
  *
- * 改过的件 + 每件一句理由（老师原话，flow.segments.prefsLog）、「不满意一句话」（SteerBox）、偏好提议列表
- * （D 批前只展示已记录的原话，不写偏好、不影响生成）、「样章通过 → 开始批量（预计 X Credit）」——预计值来自
+ * 改过的件 + 每件一句理由（老师原话，flow.segments.prefsLog）、「不满意一句话」（SteerBox）、老师偏好面板
+ * （D1 · PrefsPanel：不满意 / 一句话改 / 样章通过的理由由后端写成 proposed 提议，老师「采纳」后才进生成）、
+ * 「样章通过 → 开始批量（预计 X Credit）」——预计值来自
  * v2:courseFlowGet 的 estimate（与后端 approveSample 的额度守卫同一个 credit.estimateFlow），点了先弹窗确认。
  */
 import React, { useState } from 'react';
 import SteerBox from './SteerBox';
 import FlowModal from './FlowModal';
+import PrefsPanel from './PrefsPanel';
 import { itemLabel, actionItemText, stageName } from './flow-labels';
 
-export default function FlowSidePanel({ flow, estimate, act, busy, currentProduct }) {
+export default function FlowSidePanel({ api, flow, estimate, act, busy, currentProduct }) {
   const ln = Number(flow.sampleLesson);
   const stages = (flow.plan && Array.isArray(flow.plan.stages)) ? flow.plan.stages : ['design', 'ppt', 'lecture', 'quiz', 'homework', 'video'];
   const items = stages.map((s) => ({ key: `L${ln}:${s}`, label: `第 ${ln} 节 ${stageName(s)}` }));
@@ -52,14 +54,7 @@ export default function FlowSidePanel({ flow, estimate, act, busy, currentProduc
         ) : <div className="flow-hint">还没改过</div>}
       </div>
       <SteerBox items={items} defaultItem={defaultItem} busy={busy || running} onSubmit={(args) => act('steer', args)} />
-      <div className="flow-side-sec">
-        <div className="flow-side-sub">偏好提议 <small>（下一批起才参与生成；现在只记下你的原话）</small></div>
-        {prefs.length ? (
-          <ul className="flow-list" data-testid="flow-prefs">
-            {prefs.slice(0, 8).map((p, i) => <li key={i}>「{p.text}」<small> · {p.scope === 'course' ? '全课' : '仅这节'}{p.item ? ` · ${itemLabel(p.item)}` : ''}</small></li>)}
-          </ul>
-        ) : <div className="flow-hint">还没有</div>}
-      </div>
+      <PrefsPanel api={api} notebookId={flow.notebookId} refreshKey={flow.rev} compact />
       <div className="flow-side-foot">
         <button type="button" className="wb-btn primary" disabled={busy || running || flow.status !== 'sample_review'} onClick={() => setApproving(true)} data-testid="flow-approve">
           样章通过 → 开始批量（预计 {need} Credit）
@@ -71,7 +66,7 @@ export default function FlowSidePanel({ flow, estimate, act, busy, currentProduc
           <p className="flow-p">其余各节按样章的做法逐环节生成（课件 → 讲稿 → 测验 → 作业 → 微课），一段一段在后台跑，可以关掉页面。</p>
           <p className="flow-p" data-testid="flow-estimate">预计 <b>{need}</b> Credit{estimate && estimate.metered ? `（学校剩余 ${estimate.remaining} Credit）` : '（本服务器未启用 Credit 计量，不扣费）'}{estimate && estimate.metered && !estimate.ok ? ' —— 不够，后端会拦下并写明还差多少' : ''}</p>
           <label className="flow-field flow-field--block">
-            <span>满意在哪？（可选，一句话，记成偏好提议）</span>
+            <span>满意在哪？（可选，一句话，记成偏好提议——采纳后整课生成才带上）</span>
             <textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="flow-approve-reason" />
           </label>
           {err ? <div className="flow-error">{err}</div> : null}

@@ -323,9 +323,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   courseFlowActV2: (payload) => ipcRenderer.invoke('v2:courseFlowAct', payload),
   courseFlowTimelineV2: (payload) => ipcRenderer.invoke('v2:courseFlowTimeline', payload),
   // 2026-09-30 C3 学校规范包：列出可选包 / 老师显式选包（写引用 + 快照）/ 已绑课程升级到最新版
-  normPackListV2: () => ipcRenderer.invoke('v2:normPackList'),
+  normPackListV2: (payload) => ipcRenderer.invoke('v2:normPackList', payload),   // D 前拍板②：带 { notebookId } 才按本课程可见性列
   normPackApplyV2: (payload) => ipcRenderer.invoke('v2:normPackApply', payload),
   normPackUpgradeV2: (payload) => ipcRenderer.invoke('v2:normPackUpgrade', payload),
+  // 2026-09-30 D1 老师偏好记忆：列表（带上限与注入预览）/ 增改停删（op = add | update | status | delete）
+  teacherPrefsListV2: (payload) => ipcRenderer.invoke('v2:teacherPrefsList', payload),
+  teacherPrefsSaveV2: (payload) => ipcRenderer.invoke('v2:teacherPrefsSave', payload),
   // v4.8 第④批：导入替代生成（老师的 .pptx → 课件页骨架，走同一确认入口）
   importPptOutlineV2: (payload) => ipcRenderer.invoke('v2:importPptOutline', payload),
   getSessionContextV2: (notebookId) => ipcRenderer.invoke('v2:getSessionContext', notebookId),

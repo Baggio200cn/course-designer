@@ -282,12 +282,18 @@ function normRulesBlock(notebook) {
   return [_rulesHeader, ...rules.map((r) => `- ${r}`)].join('\n');
 }
 
-/** 六条生成链路统一注入：课程级事实 + 本节知识层 + 学校教学规范（C3，为空不输出） */
+/**
+ * 六条生成链路统一注入：课程级事实 + 本节知识层 + 学校教学规范（C3，为空不输出）+ 老师偏好（D1，为空不输出）
+ * @param {Object} opts  { artifacts?（讲稿：其他节开场句）, stage?（本链环节：design / ppt / lecture / quiz / homework / video——
+ *   D1 老师偏好按环节过滤；不传只注入「全部环节」的偏好）}
+ */
 function contextInjectionText(notebook, lessonNumber, opts = {}) {
   const parts = [];
   try { parts.push(factsSvc.courseFactsText(notebook?.courseFacts, lessonNumber)); } catch (_) { /* ignore */ }
   try { parts.push(lessonKnowledgeText(notebook, lessonNumber, opts)); } catch (_) { /* ignore */ }
   try { parts.push(normRulesBlock(notebook)); } catch (_) { /* ignore */ }
+  // D1（2026-09-30 · 方案 §2.5）：老师偏好块放最后；没有适用的生效偏好 → ''（广纺织金样逐字不变，verify-teacher-prefs）
+  try { parts.push(require('./teacher-prefs.service').prefsBlock(notebook, { stage: (opts && opts.stage) || null, lessonNumber: Number(lessonNumber) || 0 })); } catch (_) { /* ignore */ }
   return parts.filter(Boolean).join('\n\n');
 }
 

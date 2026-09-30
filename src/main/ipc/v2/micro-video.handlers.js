@@ -64,7 +64,7 @@ function register(ipcMain, getDeps) {
         audience: notebook.audience || notebook.className || '',
         industryScenarios: notebook.industryScenarios || '',
         // 2026-08-21 本体 v2 一期（INV8）：课程级事实单点注入
-        courseFactsText: (() => { try { return require('../../services/knowledge-graph.service').contextInjectionText(notebook, _ln || 0); } catch (_) { return ''; } })(),
+        courseFactsText: (() => { try { return require('../../services/knowledge-graph.service').contextInjectionText(notebook, _ln || 0, { stage: 'video' }); } catch (_) { return ''; } })(),
       };
 
       const result = await microVideoSvc.generate({

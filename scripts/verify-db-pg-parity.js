@@ -132,6 +132,13 @@ async function runScenario(db, readAudit) {
   await step('nb2 没选包 → 无 normPackRef / normPack 键', async () => { const x = await db.getNotebookById(nb2.id); return { hasRef: 'normPackRef' in x, hasPack: 'normPack' in x }; });
   await step('updateNotebook nb3 升级快照（v2）', async () => await db.updateNotebook(nb3.id, { normPackRef: { id: 'test-school', version: 2 }, normPack: { ...PACK_SNAP, version: 2 } }));
   await step('updateNotebook nb2 选包（normPackRef + normPack）', async () => await db.updateNotebook(nb2.id, { normPackRef: { id: 'cmri-fde', version: 1 }, normPack: { id: 'cmri-fde', version: 1, teachingMode: 'flexible' } }));
+  // 2026-09-30 D1 老师偏好：白名单补 teacherPrefs；没带的课程无此键；updateNotebook 整体替换 items
+  const PREFS = { v: 1, items: [{ id: 'tp_1', text: '每页要点不超过 3 条', stages: ['ppt'], lessonScope: null, source: { kind: 'manual', lessonNumber: null, stage: null, artifactId: null, reasons: [], at: '2026-09-30T00:00:00.000Z' }, status: 'active', hits: 1, createdAt: '2026-09-30T00:00:00.000Z', updatedAt: '2026-09-30T00:00:00.000Z' }] };
+  const nb4 = await step('createNotebook nb4（带 teacherPrefs）', async () => await db.createNotebook({ name: '偏好课', totalHours: 8, teacherPrefs: PREFS }));
+  await step('getNotebookById nb4（偏好持久化）', async () => { const x = await db.getNotebookById(nb4.id); return x.teacherPrefs; });
+  await step('nb2 没带偏好 → 无 teacherPrefs 键', async () => { const x = await db.getNotebookById(nb2.id); return { has: 'teacherPrefs' in x }; });
+  await step('updateNotebook nb4 偏好（加一条 proposed、第一条停用）', async () => { const x = await db.updateNotebook(nb4.id, { teacherPrefs: { v: 1, items: [{ ...PREFS.items[0], status: 'retired' }, { ...PREFS.items[0], id: 'tp_2', text: '案例要具体到真实品牌', stages: ['*'], lessonScope: [2], status: 'proposed' }] } }); return x.teacherPrefs; });
+  await step('getNotebookById nb4（更新后）', async () => (await db.getNotebookById(nb4.id)).teacherPrefs);
 
   // 2. 工作流状态
   await step('getWorkflowState 已有', async () => await db.getWorkflowState(nb1.id));

@@ -127,7 +127,7 @@ function register(ipcMain, getDeps) {
           } catch (_) { return []; }
         })(),
         // 2026-08-21 本体 v2 一期（INV8）：课程级事实块（平台/考核/身份只许引用）
-        courseFactsText: await (async () => { try { const nb = await db.getNotebookById(notebookId); return require('../../services/knowledge-graph.service').contextInjectionText(nb, Number(lessonMeta?.lessonNumber) || 0); } catch (_) { return ''; } })(),
+        courseFactsText: await (async () => { try { const nb = await db.getNotebookById(notebookId); return require('../../services/knowledge-graph.service').contextInjectionText(nb, Number(lessonMeta?.lessonNumber) || 0, { stage: 'quiz' }); } catch (_) { return ''; } })(),
         aiClient,
         lessonMeta,
         pptPages,
