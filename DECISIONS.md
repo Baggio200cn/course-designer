@@ -695,3 +695,7 @@
 - **断言**：verify-ppt-reference-gate 64→85（⑧ 21 条：改用途纯规则 7 / 已选用与候选 4 / 落库后服务器计数 风格-1 内容+1、结论改缺风格参考、真 generatePptPlan 读库被拦、改回复原 5 / 真清洗白名单保留 purpose 与 confirmed / 接线与横幅源码 4）；verify-ui-seeded-v49 44→68（种三份池素材、解读走路由桩不调 AI，真点 + elementFromPoint：风格选用确认 → 改为内容素材 → 两页签计数与服务器计数随之变；内容页签未标用途可见且排最后；同一素材两页签各选一次；横幅显示文件名；刷新后照旧）。
 - **门禁**：Git Bash `npm run build:web && npm run verify:gate > gate.log 2>&1; echo EXIT=$? >> gate.log` → **EXIT=0**（2026-09-30 12:28:11 开跑、12:35:19 结束，晚于全部源码改动；gate.log 零 ✗）：ppt-reference-gate 85/0、norm-golden 26/26、canvas 990/0（B9 源码正则改口 1 条：规则收口到 ref-purpose，首跑被它拦下 989/1）、web-server 125/0、ui-shell 45/0、ui-seeded 68/0、ui-flow 84/0；gen-knowledge-maps / gen-job-channels `--check` 无漂移。DECISIONS 超 700 行前把 2026-09-11 一条移到 `.claude/archive/decisions-2026-09-11.md`（原文一字未改）。
 - **仍可能翻车**：改用途后解读仍按原用途写（风格解读当内容素材用信息量偏少，状态行提示可「✎ 重新编辑」重写）；只标「学样式」的素材仍不进内容页签候选（要么在参考列表改用途、要么去素材池改标签）；改用途按数组下标定位，与同一帧的解读回写理论上可能错位（沿用 removeRef 同一做法，未实测到）。
+
+## 2026-09-30 批量「重新开始」按钮点了没反应
+- 根因：按钮有响应，但开跑前校验（FDE 课为参考模式，课件参考三类未确认齐）把本批拦下；拦截原因 `batch-preflight-error` 渲染在批量面板最顶部，老师滚到按钮处看不见，以为按钮坏了。
+- 修复：拦截原因改为紧贴操作按钮上方显示（唯一一处，role=alert）。canvas F137 源码守卫。gate EXIT=0。
