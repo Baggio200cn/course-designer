@@ -74,6 +74,21 @@ const PREFS_CASES = [
 const PREFS_EMPTY_CASES = [
   { ...CASES[0], id: 'gz-prefs-empty', tenantAs: 'gz-full', materialOf: 'gz-full', teacherPrefs: { v: 1, items: PREFS_CASES[0].teacherPrefs.items.filter((x) => x.status !== 'active') } },
 ];
+// 一句话引导对照用例（D2 · 2026-09-30）：不进金样，只给 verify-teacher-prefs 用 `--cases steer --out <dir>` 捕获。
+//   gz-steer = gz-full 原样（金样 20 条链不带偏好、必须与金样逐字相等），全链跑完后逐环节模拟「第 1 节该件 steer 一句话」：
+//   偏好由课程会话同一个函数 course-flow.handlers.steerPrefInput 构造（按节 lessonScope=[1]、stages=[该环节]、生效）→ 写进课程 →
+//   重跑第 1 节该环节（steer-<环节>-L1）与第 2 节该环节（steer-<环节>-L2）；最后把课件那条「升为全课」再跑第 2 节课件（steer-ppt-L2-course）。
+const STEER_SAY = {
+  design: '实操环节全部改成客户现场的真实任务',
+  ppt: '每页加一个客户现场的真实场景',
+  lecture: '讲稿多用第二人称和学生对话',
+  quiz: '题目全部改成情境题',
+  homework: '作业要交一份现场检测照片',
+  video: '微课开头先放一个故障现象',
+};
+const STEER_CASES = [
+  { ...CASES[0], id: 'gz-steer', tenantAs: 'gz-full', materialOf: 'gz-full', steer: true },
+];
 
 const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const lf = (s) => String(s).replace(/\r\n/g, '\n');
@@ -568,6 +583,53 @@ async function runCase({ c, tenant, chain, call, Pg }) {
     for (const stage of ['design', 'ppt', 'lecture', 'quiz', 'homework', 'video']) out[stage] = await call(tenant, 'v2:reviewStageBatch', { notebookId: nbId, stage });
     return out;
   });
+
+  if (c.steer) await runSteer({ c, tenant, chain, call, db, nbId, rows, ap, bs, segs, refGate });
+}
+
+/** D2 一句话引导对照（只在 gz-steer 例跑，金样 4 例不经过这里）：各环节一条按节偏好 → 重跑第 1 / 2 节该环节 */
+async function runSteer({ c, tenant, chain, call, db, nbId, rows, ap, bs, segs, refGate }) {
+  const cf = require(path.join(ROOT, 'src/main/ipc/v2/course-flow.handlers.js'));
+  const prefsSvc = require(path.join(ROOT, 'src/main/services/teacher-prefs.service.js'));
+  const setPrefs = async (inputs) => {
+    let prefs = prefsSvc.emptyPrefs();
+    for (const x of inputs) prefs = prefsSvc.addItem(prefs, x, { now: PREFS_AT }).prefs;
+    await db().updateNotebook(nbId, { teacherPrefs: prefs });
+    return prefs;
+  };
+  const steerOf = (st, ln = 1, extra = {}) => cf.steerPrefInput({ status: 'acceptance' }, { item: `L${ln}:${st}`, note: STEER_SAY[st], ...extra }, PREFS_AT);
+  const lmOf = async (ln) => { const d = await bs.confirmedDesignFor(db(), nbId, ln); return d ? bs.lessonMetaFromDesign(d) : { lessonNumber: ln, topic: c.topics[ln - 1] }; };
+  const runPpt = async (ln) => {
+    const notebook = await db().getNotebookById(nbId);
+    const wf = (await db().getWorkflowState(nbId)) || {};
+    const gate = await refGate.checkPptReferenceGate(db(), nbId, { notebook, wf });
+    if (!gate.ok) return { gate };
+    const templateKey = wf.pptTemplateKey || await refGate.persistedPptTemplateKey(db(), nbId, 'magazine_editorial');
+    return { step: await call(tenant, 'v2:pptLessonBatchStep', segs.pptPayloadFromDb({ notebookId: nbId, lessonNumber: ln, courseName: c.name, wf, notebook, templateKey, refs: gate.refs })) };
+  };
+  const RUN = {
+    design: async (ln, s) => {
+      const row = rows.find((r) => Number(r.session) === ln);
+      if (!row) return { error: `进度表缺第 ${ln} 次课` };
+      // 与课程会话重做设计同一做法（segments.redoDesign）：第 1 节带 teacherInstruction = 同一句话；第 2 节不带
+      return { generate: await call(tenant, 'v2:generateDesign', { notebookId: nbId, courseName: c.name, lessonMeta: ap.lessonFormFromRow(row), ...(s ? { teacherInstruction: s.text } : {}) }) };
+    },
+    ppt: (ln) => runPpt(ln),
+    lecture: async (ln) => ({ step: await call(tenant, 'v2:lectureLessonBatchStep', { notebookId: nbId, lessonNumber: ln, courseName: c.name, lessonMeta: await lmOf(ln) }) }),
+    quiz: async (ln) => ({ step: await call(tenant, 'v2:quizLessonBatchStep', { notebookId: nbId, lessonNumber: ln, courseName: c.name, topic: (await lmOf(ln)).topic }) }),
+    homework: async (ln) => ({ step: await call(tenant, 'v2:homeworkLessonBatchStep', { notebookId: nbId, lessonNumber: ln, courseName: c.name, topic: (await lmOf(ln)).topic }) }),
+    video: async (ln) => ({ generate: await call(tenant, 'v2:generateMicroVideo', { notebookId: nbId, lessonNumber: ln, courseName: c.name, videoTopic: (await lmOf(ln)).topic }) }),
+  };
+  for (const st of ['design', 'ppt', 'lecture', 'quiz', 'homework', 'video']) {
+    const s = steerOf(st);
+    await setPrefs([s.input]);
+    await chain(`steer-${st}-L1`, async () => ({ pref: s.input, run: await RUN[st](1, s) }));
+    await chain(`steer-${st}-L2`, async () => ({ run: await RUN[st](2, null) }));
+  }
+  const course = steerOf('ppt', 1, { scope: 'course' });   // 「升为全课」后的同一条（lessonScope=null）
+  await setPrefs([course.input]);
+  await chain('steer-ppt-L2-course', async () => ({ pref: course.input, run: await runPpt(2) }));
+  await db().updateNotebook(nbId, { teacherPrefs: prefsSvc.emptyPrefs() });
 }
 
 // 一条请求的指纹：固定字段顺序（落盘 / 读回后键序不同也算同一条）
@@ -636,7 +698,7 @@ async function captureGolden({ cases = CASES } = {}) {
   return finalize(await runCapture({ responder: defaultResponder, cases }));
 }
 
-module.exports = { CASES, EXTRA_CASES, PREFS_CASES, PREFS_EMPTY_CASES, FIXTURE_DIR, GOLDEN_VERSION, canon, canonString, sha256, callSha, lf, captureGolden, writeGolden, loadGolden, finalize, defaultResponder, fakeDesign };
+module.exports = { CASES, EXTRA_CASES, PREFS_CASES, PREFS_EMPTY_CASES, STEER_CASES, STEER_SAY, FIXTURE_DIR, GOLDEN_VERSION, canon, canonString, sha256, callSha, lf, captureGolden, writeGolden, loadGolden, finalize, defaultResponder, fakeDesign };
 
 if (require.main === module) {
   const args = process.argv.slice(2);
@@ -645,9 +707,10 @@ if (require.main === module) {
   const bound = casesIdx >= 0 && args[casesIdx + 1] === 'bound';
   const prefsCase = casesIdx >= 0 && args[casesIdx + 1] === 'prefs';
   const prefsEmpty = casesIdx >= 0 && args[casesIdx + 1] === 'prefs-empty';
-  if ((bound || prefsCase || prefsEmpty) && args.includes('--write')) { process.stderr.write('--cases bound / prefs / prefs-empty 不进金样，不许 --write\n'); process.exit(2); }
+  const steerCase = casesIdx >= 0 && args[casesIdx + 1] === 'steer';
+  if ((bound || prefsCase || prefsEmpty || steerCase) && args.includes('--write')) { process.stderr.write('--cases bound / prefs / prefs-empty / steer 不进金样，不许 --write\n'); process.exit(2); }
   const target = args.includes('--write') ? FIXTURE_DIR : (outIdx >= 0 ? path.resolve(args[outIdx + 1]) : null);
-  captureGolden({ cases: bound ? EXTRA_CASES : (prefsCase ? PREFS_CASES : (prefsEmpty ? PREFS_EMPTY_CASES : CASES)) }).then((g) => {
+  captureGolden({ cases: bound ? EXTRA_CASES : (prefsCase ? PREFS_CASES : (prefsEmpty ? PREFS_EMPTY_CASES : (steerCase ? STEER_CASES : CASES))) }).then((g) => {
     if (target) writeGolden(target, g);
     const summary = Object.entries(g.cases).map(([cid, ch]) => `${cid}: ` + Object.entries(ch).map(([n, v]) => `${n}=${v.callCount}`).join(' ')).join('\n');
     process.stdout.write(`[capture-gz-golden] ${target ? '写入 ' + target : '（未写盘）'}\n${summary}\nviolations=${g.violations.length} unknownPrompts=${g.unknownPrompts.length}\n`);

@@ -11,9 +11,11 @@
  *      gz-prefs（6 条生效 / 停用 / 提议混合）→ 6 条注入链（设计 / 课件 / 讲稿 / 测验 / 作业 / 微课）的 userPrompt 都含偏好块，
  *      且 after.replace(块, '') 后与金样逐字相等（块 = 该链包装 + prefsBlock 原文）；其余链请求逐字相等。
  *   ③ 两个数据后端（pglite / JSON 账本）经真通道 v2:teacherPrefsList / Save 同一串操作，持久化结果一致；verify-db-pg-parity 覆盖白名单。
- *   ④ 接线：不满意（v2:rejectArtifact）→ proposed；课程会话 steer / approveSample → proposed + 反馈台账；注入唯一入口；
+ *   ④ 接线：不满意（v2:rejectArtifact）→ proposed；课程会话 approveSample → proposed + 反馈台账，steer → 按节生效偏好（D2）；注入唯一入口；
  *      7 处 contextInjectionText 调用都带环节；_registry / preload / EXCLUDE / gate。
  */
+//   ⑤ D2 一句话引导（capture --cases steer）：写偏好前 20 条链 = 金样；课件 / 讲稿 / 测验 / 作业 / 微课 / 设计各一条按节偏好 → 第 1 节该环节 userPrompt 含这句话、
+//      第 2 节零出现、去块后与金样逐字相等、调用次数同金样（零新增 AI）；升为全课后第 2 节也带上。
 const os = require('os');
 const fs = require('fs');
 const path = require('path');
@@ -126,6 +128,15 @@ function partPure() {
   let tl = null; try { P.addItem(P.emptyPrefs(), { text: '长'.repeat(121) }, { now: NOW, strict: true }); } catch (x) { tl = x; }
   const auto = P.addItem(P.emptyPrefs(), { text: '长'.repeat(300) }, { now: NOW });
   ok(tl && tl.code === 'TEXT_TOO_LONG' && auto.item.text.length === 120, '老师手填超 120 字 → TEXT_TOO_LONG；自动提议截到 120 字');
+  // D2 一句话引导：原话 + 原因规范句合成一条（零 AI）
+  const cs1 = P.composeSteerText({ note: '  每页加一个客户现场的真实场景 ', reasons: ['case-too-generic', 'other', 'no-such', 'case-too-generic'] });
+  const cs2 = P.composeSteerText({ note: '', reasons: ['practice-unclear'] });
+  const cs3 = P.composeSteerText({ note: map['case-too-generic'] + '。', reasons: ['case-too-generic'] });
+  const cs4 = P.composeSteerText({ note: '长'.repeat(110), reasons: ['case-too-generic', 'ideological-stiff'] });
+  let cs5 = null; try { P.composeSteerText({ note: '长'.repeat(121) }); } catch (x) { cs5 = x; }
+  ok(cs1.text === `每页加一个客户现场的真实场景；${map['case-too-generic']}` && cs2.text === map['practice-unclear'] && cs3.text === map['case-too-generic'] + '。' && cs4.text === '长'.repeat(110) && cs4.dropped.length === 2
+    && cs5 && cs5.code === 'TEXT_TOO_LONG' && P.composeSteerText({ note: '', reasons: ['other'] }).text === '' && JSON.stringify(P.composeSteerText({ note: 'a', reasons: ['practice-unclear'] })) === JSON.stringify(P.composeSteerText({ note: 'a', reasons: ['practice-unclear'] })),
+  'D2 一句话合成（composeSteerText）：原话在前 + 原因规范句（D1 同一张映射表；去重、跳过 other / 未知码、与原话相同的不重复）→ 一条 ≤120 字；只点原因 = 规范句；原话超 120 字 TEXT_TOO_LONG（不截老师的话）；放不下的原因句丢掉并回报；确定性');
   const frozen = deepFreeze(JSON.parse(JSON.stringify(s.prefs)));
   let threw = null; try { P.addItem(frozen, { text: '新加一条', stages: ['*'] }, { now: NOW }); P.setStatus(frozen, frozen.items[0].id, 'active', { now: NOW }); P.rewrite(frozen, frozen.items[0].id, { text: '改写后的文字' }, { now: NOW }); P.removeItem(frozen, frozen.items[0].id); } catch (x) { threw = x; }
   ok(!threw, '纯函数不改入参（深冻结的偏好上跑 add / status / rewrite / remove 不抛）');
@@ -287,8 +298,14 @@ function partWiring() {
   const gj = read('scripts/gen-job-channels.js'); const jc = JSON.parse(read('src/main/jobs/job-channels.json'));
   ok(['v2:teacherPrefsList', 'v2:teacherPrefsSave'].every((c) => gj.includes(`'${c}'`) && !jc.channels.includes(c)), 'gen-job-channels EXCLUDE 两个秒级通道，job-channels.json 不含它们');
   const cf = stripComments(read('src/main/ipc/v2/course-flow.handlers.js'));
-  ok(/async function proposeFlowPrefs/.test(cf) && /'sample_edit' : \(flow\.status === 'sample_review' \? 'sample_reject' : 'steer'\)/.test(cf) && /prefsSvc\.proposeMany\(/.test(cf) && /feedback\.record\(/.test(cf) && /action === 'approveSample' \|\| action === 'steer'/.test(cf),
-    '课程会话：approveSample / steer 在转移落库后写 proposed 偏好（来源 sample_edit / sample_reject / steer）+ 反馈台账');
+  // D2 改口（2026-09-30）：D1 的 proposeFlowPrefs（样章通过 / steer 都写 proposed）拆成两条——样章通过仍写 proposed（总理由 + 逐件理由，来源 sample_edit）；
+  //   steer 改为在登记重做之前写一条按节**生效**偏好（来源 steer），不再写 sample_reject 提议。
+  ok(/async function proposeApprovePrefs/.test(cf) && /kind: 'sample_edit'/.test(cf) && /prefsSvc\.proposeMany\(/.test(cf) && /feedback\.record\('sample_edit'/.test(cf) && /feedback\.record\('steer'/.test(cf)
+    && /async function writeSteerPref/.test(cf) && /status: 'active'/.test(cf) && /source: \{ kind: 'steer'/.test(cf) && !/sample_reject/.test(cf),
+  '课程会话：样章通过在转移落库后写 proposed（sample_edit：总理由 + 逐件理由）+ 反馈台账；steer 在登记重做前写按节生效偏好（steer）+ 台账；不再产出 sample_reject');
+  const kgs = stripComments(read('src/main/services/knowledge-graph.service.js'));
+  ok(/lessonNumber: Number\(\(opts && opts\.prefsLessonNumber\) \|\| lessonNumber\) \|\| 0/.test(kgs) && /prefsLessonNumber: Number\(lessonMeta && lessonMeta\.lessonNumber\) \|\| 0/.test(read('src/main/ipc/v2/ppt.handlers.js')) && /prefsLessonNumber: lessonNumber \}/.test(read('src/main/ipc/v2/quiz.handlers.js')),
+    'D2 顺修：课件 / 测验两处注入的节次历来是 0 → 按节偏好对不上；只给偏好块传真节次（prefsLessonNumber），课程事实 / 知识层仍用原 lessonNumber（金样不动）');
   const rh = stripComments(read('src/main/ipc/v2/review.handlers.js'));
   ok(/rejectReasonPrefs\(/.test(rh) && /proposeMany\(/.test(rh), 'v2:rejectArtifact：不满意 → 映射表 → proposed');
   const svc = stripComments(read('src/main/services/teacher-prefs.service.js'));
@@ -300,9 +317,47 @@ function partWiring() {
   ok(/verify-teacher-prefs\.js/.test(gate) && /verify-teacher-prefs\.js/.test(JSON.parse(read('package.json')).scripts['verify:teacher-prefs'] || ''), '进 verify:gate，另设 npm run verify:teacher-prefs');
 }
 
+// ════════════════════════════════════════════════════════════════════════
+// ⑤ D2 一句话引导 · 真 prompt 层（capture --cases steer：真 boot + 真 handler + 假 fetch）
+// ════════════════════════════════════════════════════════════════════════
+function partSteer() {
+  console.log('\n⑤ D2 一句话引导：各环节 steer → 该环节该节的 userPrompt 含这句话、其它节不含（真 handler，假 fetch）');
+  const gold = G.loadGolden(G.FIXTURE_DIR).cases['gz-full'];
+  const S = capture('steer');
+  if (S.error) { ok(false, S.error); return; }
+  const cur = S.g.cases['gz-steer'];
+  const diff = Object.keys(gold).filter((ch) => JSON.stringify(gold[ch].callShas) !== JSON.stringify((cur[ch] || {}).callShas));
+  ok(diff.length === 0, `steer 用例在写偏好之前的 ${Object.keys(gold).length} 条链与金样 gz-full 逐字相等（空偏好 = 金样）${diff.length ? ' ← 不同：' + diff.join(', ') : ''}`);
+  const cf = require(path.join(ROOT, 'src/main/ipc/v2/course-flow.handlers.js'));
+  const lines = [];
+  let bad = [];
+  for (const st of ['ppt', 'lecture', 'quiz', 'homework', 'video']) {
+    const say = G.STEER_SAY[st];
+    const sIn = cf.steerPrefInput({}, { item: `L1:${st}`, note: say });
+    const block = P.prefsBlock({ teacherPrefs: P.addItem(P.emptyPrefs(), sIn.input, { now: NOW }).prefs }, { stage: st, lessonNumber: 1 });
+    const [pre, post] = WRAP[st];
+    const l1 = cur[`steer-${st}-L1`].calls; const l2 = cur[`steer-${st}-L2`].calls;
+    const withSay = l1.filter((x) => x.user.includes(say)).length;
+    const restored = l1.map((x) => ({ ...x, user: x.user.replace(pre + block + post, '') })).map((x) => G.callSha(x)).sort();
+    const same = JSON.stringify(restored) === JSON.stringify(gold[`${st}-L1`].callShas.slice().sort());
+    lines.push(`${st} ${withSay}/${l1.length}`);
+    if (!(withSay >= 1 && block.includes(`【${P.STAGE_LABEL[st]}·本节】${say}`) && !l2.some((x) => x.user.includes(say)) && same && l1.length === gold[`${st}-L1`].callCount)) bad.push(`${st}（含 ${withSay}/${l1.length}，第 2 节含 ${l2.filter((x) => x.user.includes(say)).length}，去块后同金样 ${same}）`);
+  }
+  ok(bad.length === 0, `课件 / 讲稿 / 测验 / 作业 / 微课各一条 steer：第 1 节该环节 userPrompt 含这句话（${lines.join('、')} 次调用），第 2 节零出现；去掉偏好块后与金样逐字相等、调用次数与金样相同（零新增 AI 调用）${bad.length ? ' ← ' + bad.join('；') : ''}`);
+  const dl1 = cur['steer-design-L1'].calls; const dl2 = cur['steer-design-L2'].calls;
+  const dsay = G.STEER_SAY.design;
+  ok(dl1.length === gold['design-L1'].callCount && dl1.every((x) => x.user.split(dsay).length - 1 >= 2) && !dl2.some((x) => x.user.includes(dsay)),
+    '教学设计 steer：第 1 节 userPrompt 里这句话出现两处（teacherInstruction + 偏好块，两处一致），第 2 节零出现；调用次数同金样');
+  const pc = cur['steer-ppt-L2-course'].calls;
+  ok(pc.filter((x) => x.user.includes(G.STEER_SAY.ppt)).length === cur['steer-ppt-L1'].calls.filter((x) => x.user.includes(G.STEER_SAY.ppt)).length && pc.length === gold['ppt-L1'].callCount,
+    `「升为全课」（lessonScope=null）后第 2 节课件也带上这句话（${pc.filter((x) => x.user.includes(G.STEER_SAY.ppt)).length}/${pc.length} 次调用：单页详情带、大纲规划与视觉叙事板本来就不走注入口）`);
+  try { fs.rmSync(S.out, { recursive: true, force: true }); } catch (_) { /* ignore */ }
+}
+
 (async () => {
   partPure();
   partGolden();
+  partSteer();
   await partBackends();
   partWiring();
   console.log(`\n═══ 结果：${pass}/${pass + fail} 通过 ═══`);

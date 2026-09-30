@@ -6,7 +6,8 @@
  *   黄 = 复核只有 warn → 「我看过了，全部确认」一键确认（后端经现有确认 handler，不绕复核）；绿 = 复核 ok。
  * 默认「只看红黄」：一行一件，行数 = red + yellow（门禁断言）；「看全部」= 节 × 产物矩阵（行 / 列复用 workbench/lesson-matrix.js 的 PRODUCTS）。
  * 点格子：去高级模式对应节 / 产物（shellProps.onSelectLesson + onSelectProduct），或弹窗一句话重做（steer）。
- * 页尾：老师偏好面板（D1 · PrefsPanel）——验收里「一句话改」写成的提议在这里采纳 / 改写 / 丢弃，生效的偏好随时停用。
+ * 页尾：老师偏好面板（D1 · PrefsPanel）——提议在这里采纳 / 改写 / 丢弃，生效的偏好随时停用。
+ * D2：「重做…」弹窗里的一句话 = 这一节这一件的生效偏好 + 重做（任何环节）；写成偏好后弹窗不关，给「升为全课」。整课生成中的进度页也挂偏好面板（样章通过时的提议可边跑边采纳）。
  */
 import React, { useState } from 'react';
 import { PRODUCTS, PRODUCT_NAME } from '../workbench/lesson-matrix.js';
@@ -42,12 +43,14 @@ export default function AcceptanceBoard({ api, flow, act, busy, onDrill }) {
   const [mode, setMode] = useState('issues');
   const [steerFor, setSteerFor] = useState('');
   const [msg, setMsg] = useState('');
+  const [prefsBump, setPrefsBump] = useState(0);
   const running = Boolean(flow.activity);
   if (flow.status === 'batch_running' || (!oc && running)) {
     return (
       <section className="flow-screen flow-accept" data-testid="flow-accept">
         <header className="flow-screen-head"><h2>整课生成中</h2><p>一个环节一段，跑完自动接下一段；可以关掉页面，回来接着看。</p></header>
         <BatchProgress flow={flow} />
+        <div className="flow-acc-prefs" data-testid="flow-batch-prefs"><PrefsPanel api={api} notebookId={flow.notebookId} refreshKey={flow.rev} /></div>
       </section>
     );
   }
@@ -133,7 +136,7 @@ export default function AcceptanceBoard({ api, flow, act, busy, onDrill }) {
           </tbody>
         </table>
       )}
-      <div className="flow-acc-prefs" data-testid="flow-acc-prefs"><PrefsPanel api={api} notebookId={flow.notebookId} refreshKey={flow.rev} /></div>
+      <div className="flow-acc-prefs" data-testid="flow-acc-prefs"><PrefsPanel api={api} notebookId={flow.notebookId} refreshKey={`${flow.rev}:${prefsBump}`} /></div>
       {steerFor ? (
         <FlowModal title={`${itemLabel(steerFor)}：怎么处理`} onClose={() => setSteerFor('')} testid="flow-steer-modal">
           <p className="flow-p">{((cells[steerFor] || {}).reasons || []).join('；') || '通过'}</p>
@@ -141,7 +144,8 @@ export default function AcceptanceBoard({ api, flow, act, busy, onDrill }) {
             <button type="button" className="wb-btn sm" onClick={() => { const c = cells[steerFor] || {}; setSteerFor(''); onDrill(c.lessonNumber, c.stage); }} data-testid="flow-steer-modal-drill">去高级模式看这一件</button>
             <button type="button" className="wb-btn sm" disabled={busy || running} onClick={async () => { const k = steerFor; const r = await act('steer', { item: k }); if (r && r.success) setSteerFor(''); else setMsg(`${itemLabel(k)} 没登记上重做：${(r && r.error) || '未知'}`); }} data-testid="flow-steer-modal-redo">直接重做（该件 + 本节下游）</button>
           </div>
-          <SteerBox items={[{ key: steerFor }]} defaultItem={steerFor} busy={busy || running} compact onSubmit={async (args) => { const r = await act('steer', args); if (r && r.success) setSteerFor(''); return r; }} />
+          <SteerBox api={api} notebookId={flow.notebookId} items={[{ key: steerFor }]} defaultItem={steerFor} busy={busy || running} compact onPrefsChanged={() => setPrefsBump((n) => n + 1)}
+            onSubmit={async (args) => { const r = await act('steer', args); if (r && r.success) { setPrefsBump((n) => n + 1); if (!(r.data && r.data.steerPref)) setSteerFor(''); } return r; }} />
         </FlowModal>
       ) : null}
     </section>

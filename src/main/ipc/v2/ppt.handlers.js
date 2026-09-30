@@ -604,7 +604,7 @@ function register(ipcMain, getDeps) {
         industryScenarios: notebook?.industryScenarios || '',
         learnerProfile: notebook?.learnerProfile || '',
         // 2026-08-21 本体 v2 一期（INV8）：课程级事实单点注入（考核/平台/身份只许引用）
-        courseFactsText: (() => { try { return require('../../services/knowledge-graph.service').contextInjectionText(notebook, Number(payload?.lessonNumber || payload?.lessonContext?.lessonNumber || payload?.lessonMeta?.lessonNumber) || 0, { stage: 'ppt' }); } catch (_) { return ''; } })(),
+        courseFactsText: (() => { try { return require('../../services/knowledge-graph.service').contextInjectionText(notebook, Number(payload?.lessonNumber || payload?.lessonContext?.lessonNumber || payload?.lessonMeta?.lessonNumber) || 0, { stage: 'ppt', prefsLessonNumber: Number(lessonMeta && lessonMeta.lessonNumber) || 0 }); } catch (_) { return ''; } })(),   // D2：按节偏好用设计里的节次（payload 走 designId 时不带节次）
       };
 
       // G8（2026-07-04）：下节预告素材——从真实上游取下一讲标题，取不到就不注入

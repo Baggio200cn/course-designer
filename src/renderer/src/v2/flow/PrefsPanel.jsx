@@ -18,7 +18,7 @@ const STAGE_OPTS = [['', '全部环节'], ['design', '教学设计'], ['ppt', '�
 const STAGE_TEXT = Object.fromEntries(STAGE_OPTS.filter(([v]) => v));
 const stageOf = (it) => { const s = (it && it.stages && it.stages[0]) || ''; return STAGE_TEXT[s] ? s : ''; };
 const stagesArg = (v) => (v ? [v] : []);
-const SOURCE_TEXT = { sample_reject: '样章不满意', sample_edit: '样章通过时说的', steer: '验收一句话改', reject_ledger: '标「不满意」', manual: '自己加的', intake: '开课时说的' };
+const SOURCE_TEXT = { sample_reject: '样章不满意', sample_edit: '样章里改过 / 通过时说的', steer: '一句话改', reject_ledger: '标「不满意」', manual: '自己加的', intake: '开课时说的' };
 const tagOf = (it) => `${(it.stages || []).map((s) => STAGE_TEXT[s] || '全部环节').join('/') || '全部环节'}${it.lessonScope ? ` · 第 ${it.lessonScope.join('、')} 节` : ''}`;
 
 export default function PrefsPanel({ api, notebookId, refreshKey = 0, compact = false }) {

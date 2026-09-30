@@ -108,4 +108,33 @@ function selectionHasNoRed(outcome, keys) {
 /** 验收页「我看过了，全部确认」的对象：全部黄项（B3 拍板①） */
 function yellowKeys(outcome) { return outcome && Array.isArray(outcome.yellow) ? outcome.yellow.slice() : []; }
 
-module.exports = { buildOutcome, finishable, selectionHasNoRed, yellowKeys, keyOf, parseKey };
+/**
+ * 样章改动识别（2026-09-30 D2 · 纯函数、零 IO、零 AI）：进入样章待审时记的快照 before 与现在的快照 after 逐件比对，
+ *   列出「老师改过的件」（件 = 节 × 环节，key 与 steer 的 item 同一写法）。一件算改过 ⇔ 满足其一：
+ *   ① 现役件（已确认优先，否则最新草稿）换了一份（artifactId 变）或内容哈希变了；
+ *   ② 最新一份（不论是否确认）换了一份或哈希变了——老师在高级模式里改完只存草稿、还没确认，也算改过
+ *      （快照里没有 latestId 的旧快照只按 ①）；
+ *   ③ 快照时这一件还没有、现在有了（老师自己补的）→ kind:'added'。
+ *   课程会话自己的重做（steer）会在重做段结束时刷新快照里那几件，所以不会被当成老师改的。
+ * @returns {Array<{ item, lessonNumber, stage, kind:'edited'|'added', before, after }>}  按 after.items 的环节顺序
+ */
+function diffSampleSnapshot(before, after) {
+  const out = [];
+  if (!before || !after || !before.items || !after.items) return out;
+  const ln = Number(before.lessonNumber || after.lessonNumber) || 0;
+  if (!(ln > 0) || (Number(after.lessonNumber) > 0 && Number(after.lessonNumber) !== ln)) return out;
+  const pick = (x) => (x ? { artifactId: Number(x.artifactId) || 0, hash: String(x.hash || ''), confirmed: Boolean(x.confirmed) } : null);
+  for (const st of Object.keys(after.items)) {
+    if (!Object.prototype.hasOwnProperty.call(before.items, st)) continue;   // 快照里根本没记这一环节（不知道原来什么样）：不猜
+    const a = before.items[st]; const b = after.items[st];
+    if (!b) continue;                                            // 现在没有这一件（被删了）：不是「改」，交给验收 / 样章不齐守卫
+    if (!a) { out.push({ item: keyOf(ln, st), lessonNumber: ln, stage: st, kind: 'added', before: null, after: pick(b) }); continue; }
+    const live = Number(a.artifactId) !== Number(b.artifactId) || String(a.hash) !== String(b.hash);
+    const hasLatest = a.latestId != null && b.latestId != null;
+    const latest = hasLatest && (Number(a.latestId) !== Number(b.latestId) || String(a.latestHash || '') !== String(b.latestHash || ''));
+    if (live || latest) out.push({ item: keyOf(ln, st), lessonNumber: ln, stage: st, kind: 'edited', before: pick(a), after: pick(b) });
+  }
+  return out;
+}
+
+module.exports = { buildOutcome, finishable, selectionHasNoRed, yellowKeys, keyOf, parseKey, diffSampleSnapshot };

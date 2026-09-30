@@ -13,7 +13,9 @@
  *   sample           样章节按环节顺序（stage-graph 拓扑序）ppt →（配图，plan.withImages 才跑）→ lecture → quiz → homework → video，
  *                    每环节进程内调 v2:batchRun{stage, items:[样章], fix:true}
  *   batch            一个环节一段：items = 剩余节次（每次从产物推出：该环节该节没有已确认产物、且本节上游已确认）
- *   rework           重做某节某件 + 本节内下游（B2 只支持"无文字重做"与"设计带文字重做"）
+ *   rework           重做某节某件 + 本节内下游。D2（2026-09-30）起任何环节都可带一句话：Act 先把这句话写成按节的生效偏好
+ *                    （lessonScope=[该节]、stages=[该环节]），重做时各生成链经 contextInjectionText 的偏好块自然带上——本文件不改、生成器签名不改；
+ *                    设计另外照旧把这句话当 teacherInstruction（两处一致）
  * 断点（方案 §1 batch-run 坑）：每个环节的 v2:batchRun 拿到的是自己的子断点 checkpoint.stages[stage]——ppt 的 done 不会让 lecture 跳过；
  *   复核 / 确认 / 打标的后处理记在 checkpoint.post[stage]。Worker 被杀 → 重领后原样带回，已完成的节不重做。
  * 纪律（H10 / H11 / 方案 §2.3）：会话不拥有产物；只经现有确认 handler 写 confirmed（零直写 confirmed）；复核不是 ok 的一律不确认，
@@ -474,7 +476,10 @@ async function reworkSegment(sctx) {
 
 // ── 副作用：样章快照 / 验收 outcome（由 course-flow.handlers 在段结束 / 老师动作时调用，结果与转移同一事务落库）──
 const hashOf = (content) => crypto.createHash('sha1').update(JSON.stringify(content === undefined ? null : content)).digest('hex');
-/** 样章各件 {artifactId, hash, confirmed}（D 批据此比对老师改了哪里）；only = 只刷新这些环节 */
+/**
+ * 样章各件 {artifactId, hash, confirmed, latestId, latestHash}：artifactId / hash = 现役件（已确认优先，否则最新草稿）；
+ *   latestId / latestHash = 该节该环节最新一份（不论是否确认）——D2 据此比对老师改了哪里（改完只存草稿也认得出）。only = 只刷新这些环节。
+ */
 async function snapshotSample(db, flow, { only = null, base = null } = {}) {
   const ln = Number(flow.sampleLesson);
   const stages = orderedStages(planStagesOf(flow));
@@ -482,10 +487,19 @@ async function snapshotSample(db, flow, { only = null, base = null } = {}) {
   for (const st of stages) {
     if (only && !only.includes(st)) continue;
     const c = (await ap().confirmedByLesson(db, flow.notebookId, st)).get(ln);
-    const a = c || await latestArtifact(db, flow.notebookId, st, ln);
-    items[st] = a ? { artifactId: Number(a.id), hash: hashOf(a.content), confirmed: Boolean(c) } : null;
+    const latest = await latestArtifact(db, flow.notebookId, st, ln);
+    const a = c || latest;
+    items[st] = a ? { artifactId: Number(a.id), hash: hashOf(a.content), confirmed: Boolean(c), latestId: latest ? Number(latest.id) : Number(a.id), latestHash: hashOf((latest || a).content) } : null;
   }
   return { lessonNumber: ln, at: new Date().toISOString(), items };
+}
+
+/** D2 样章改动识别：现在的快照 vs 进入样章待审时记的快照（纯比对在 course-flow-outcome.diffSampleSnapshot；零 AI） */
+async function sampleEdits(db, flow) {
+  const snap = flow && flow.sampleSnapshot;
+  if (!snap || !snap.items || !(Number(snap.lessonNumber || flow.sampleLesson) > 0)) return [];
+  const cur = await snapshotSample(db, { ...flow, sampleLesson: Number(snap.lessonNumber || flow.sampleLesson) });
+  return outcomeLib.diffSampleSnapshot(snap, cur);
 }
 
 /** 验收 outcome：各环节 reviewStageBatch（红 / 黄 / 绿逐节）+ 脏标记 + 失败 */
@@ -522,6 +536,6 @@ function setSegmentImpl(kind, fn) {
 
 module.exports = {
   SEGMENT_KINDS, runSegment, forEachSection, setSegmentImpl, emptySegment, DEFAULT_IMPLS,
-  runStage, runLessonChain, redoDesign, blueprintProblems, snapshotSample, computeOutcome, confirmDraft, pptPayloadFromDb, orderedStages, planStagesOf, latestArtifact,
+  runStage, runLessonChain, redoDesign, blueprintProblems, snapshotSample, sampleEdits, computeOutcome, confirmDraft, pptPayloadFromDb, orderedStages, planStagesOf, latestArtifact,
   CONFIRM_SPEC, REVIEW_THEN_CONFIRM,
 };

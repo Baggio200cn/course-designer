@@ -14,6 +14,8 @@
  *   · 注入上限：生效（active）≤ 10 条、整块（含标题）≤ 600 字；超出的留在提议（proposed），列表里提示原因。
  *   · 语义冲突（两条意思相反）不自动判——列表里全部列出，由老师停用其中一条。
  *   · 老师点「不满意」勾的原因 → 规范句：prompts/teacher-prefs/reject-reasons.md 的确定性映射表（H5），生成 proposed 条目。
+ *   · D2（2026-09-30）一句话引导：原话 + 勾的原因（同一张映射表）→ composeSteerText 合成一条文字，由课程会话写成按节的**生效**偏好
+ *     （lessonScope=[该节]、stages=[该环节]、来源 steer）——重做时经同一个注入口带进该环节 prompt，不改任何生成器签名。
  *
  * 注入（唯一入口 prefsBlock，只被 knowledge-graph.contextInjectionText 调用）：
  *   块标题 prompts/teacher-prefs/block-header.md；每条带【环节】标签；只注入 active；按环节过滤（stages 含 '*' 或本链环节）；
@@ -313,6 +315,29 @@ function rejectReasonPrefs({ reasons = [], note = '', stage = null, lessonNumber
   return out;
 }
 
+/**
+ * 一句话引导（2026-09-30 D2）：老师原话 + 勾的原因（按上面同一张映射表转规范句）合成**一条**偏好文字（零 AI）。
+ *   原话在前，原因规范句随后（规范化后与已有部分相同的不重复），用「；」连接；整条 ≤ 120 字：
+ *   原话本身超 120 字 → TEXT_TOO_LONG（不截老师的话——截了重做时 prompt 里就没有这句话）；原因句放不下的丢掉并回报 dropped。
+ *   只点原因不写字 → 只用规范句；都没有（或只勾 other）→ text=''（纯重做，不写偏好）。入参不改。
+ * @returns {{ text: string, dropped: string[] }}
+ */
+function composeSteerText({ note = '', reasons = [] } = {}) {
+  const map = rejectReasonMap();
+  const own = cleanText(note);
+  if (own.length > MAX_TEXT) throw new PrefsError('TEXT_TOO_LONG', `一句话最多 ${MAX_TEXT} 字（现在 ${own.length} 字）——写短些，或拆成两次`);
+  const parts = own && normKey(own) ? [own] : [];
+  const keys = new Set(parts.map(normKey));
+  const dropped = [];
+  for (const code of (Array.isArray(reasons) ? reasons : [])) {
+    const t = map[String(code)];
+    if (!t || keys.has(normKey(t))) continue;
+    if ([...parts, t].join('；').length > MAX_TEXT) { dropped.push(t); continue; }
+    parts.push(t); keys.add(normKey(t));
+  }
+  return { text: parts.join('；'), dropped };
+}
+
 // ── 薄 IO（经现有 db 接口：getNotebookById / updateNotebook；两个后端同名）──────────
 async function loadPrefs(db, notebookId) {
   const nb = await db.getNotebookById(Number(notebookId));
@@ -354,6 +379,6 @@ module.exports = {
   normKey, jaccard, bigrams, cleanText, normalizeItem, readPrefs, emptyPrefs,
   prefsBlock, blockOf, appliesTo, lineOf, blockHeader, limitsOf, activationProblem,
   addItem, setStatus, rewrite, removeItem, findSimilar,
-  rejectReasonMap, rejectReasonPrefs,
+  rejectReasonMap, rejectReasonPrefs, composeSteerText,
   loadPrefs, savePrefs, proposeMany, listPayload,
 };

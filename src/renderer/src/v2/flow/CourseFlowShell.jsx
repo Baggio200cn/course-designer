@@ -5,6 +5,7 @@
  *   暂停 / 中断单独一屏（给「继续」与待办）。顶栏「课程会话 · 第 N/4 步」+ 右上「高级模式」（视图切换，不动会话）。
  * 等待态文案按 required_action.kind 对齐（flow-labels.REQUIRED_ACTION_TEXT）；fix_refs 给「去补课件参考」直达
  *   （= 切到高级模式的「课程 → 课件参考」，就是现有的参考借鉴区组件）。
+ * D2：暂停 / 中断屏也挂老师偏好面板（样章通过时写的提议，停着也能采纳，继续后的生成就带上）。
  * 纪律：停止只经 Act pause（后端只取消本会话段单）；本目录禁止调全局取消（静态断言）。
  */
 import React, { useRef, useState } from 'react';
@@ -13,6 +14,7 @@ import BlueprintView from './BlueprintView';
 import SampleReview from './SampleReview';
 import AcceptanceBoard from './AcceptanceBoard';
 import FlowModal from './FlowModal';
+import PrefsPanel from './PrefsPanel';
 import { STEPS, stepOf, screenOf, REQUIRED_ACTION_TEXT, activityText, actionItemText } from './flow-labels';
 import './flow.css';
 
@@ -110,11 +112,12 @@ export default function CourseFlowShell({ api, entry, workbench }) {
       <div className="flow-body">
         {screen === 'intake' ? <IntakeWizard api={api} flow={flow} act={cf.act} busy={busy} workbench={workbench} onGoRefs={goRefs} onGoSchedule={goSchedule} /> : null}
         {screen === 'blueprint' ? <BlueprintView api={api} flow={flow} act={cf.act} busy={busy} onGoRefs={goRefs} onGoSchedule={goSchedule} refsUnlocked={unlocked.includes('ppt')} /> : null}
-        {screen === 'sample' ? <SampleReview api={api} flow={flow} estimate={cf.estimate} act={cf.act} busy={busy} workbench={workbench} /> : null}
+        {screen === 'sample' ? <SampleReview api={api} flow={flow} estimate={cf.estimate} act={cf.act} busy={busy} workbench={workbench} sampleEdits={cf.sampleEdits} onRefresh={cf.refresh} /> : null}
         {screen === 'acceptance' ? <AcceptanceBoard api={api} flow={flow} act={cf.act} busy={busy} onDrill={drill} /> : null}
         {screen === 'stopped' ? (
           <section className="flow-screen" data-testid="flow-stopped">
             <header className="flow-screen-head"><h2>{flow.status === 'paused' ? '已暂停' : '这一段没跑完'}</h2><p>处理好上面的事，点「继续」从停下的地方接着跑；已经做好的件不会重做。</p></header>
+            <div className="flow-acc-prefs" data-testid="flow-stopped-prefs"><PrefsPanel api={api} notebookId={flow.notebookId} refreshKey={flow.rev} /></div>
           </section>
         ) : null}
       </div>

@@ -24,6 +24,9 @@
  *     ① 验收红黄：只有 block / 生成失败 / 上游受阻 = 红，复核只有 warn = 黄；acceptItems 对黄草稿经现有确认 handler 确认（讲稿审核闸照样拒）、红项拒；finish = 无红 + 全已复核
  *     ② 作业题数 1–6，严格按进度表作业次数（prompt / 截断）；③ 开课检查「进度表缺作业次数」按节列出（待补项，文案与生成拦截逐字同源）
  *     试点：YUKE_FLOW_PILOT 唯一判定入口 flow-pilot.pilotOf；白名单外 Open → FLOW_NOT_PILOT；Open 写 notebook.flowMode='flow'；Get 回 pilot / estimate
+ *   I D2 样章改动 → 偏好 + 一句话引导全环节化（2026-09-30）：快照比对口径（纯函数）/ 改 2 件恰好列 2 件 / 每条理由 1 条 proposed / 无理由不生成 /
+ *     改完只存草稿也认得出 / bootstrap 落样章待审当场记快照 / 课件·讲稿·测验·作业·微课各一条 steer（按节生效偏好 → 该件重做 1 次 → 注入探针：本节本环节含、别节别环节不含）/
+ *     升为全课 / 原因点选合并 / 只点原因用规范句 / 设计 teacherInstruction 同一句 / 带字与不带字调用序列相同（零新增 AI）/ 上限第 4 次拒 / PREFS_LIMIT / 转移失败回滚
  * 零外部依赖：pglite 内存库；A–F 段把段换成空段测账本，G 段用真段 + 假生成 handler（不调 AI、不花钱）。
  */
 const os = require('os');
@@ -752,8 +755,11 @@ async function partG() {
   const unrev = await ctx.runAs({ userId: T }, () => ap.hasUnreviewedAutoPath(dbOf(T), M.id));
   ok(['ppt', 'lecture', 'quiz', 'homework', 'video'].every((s) => unrev.includes(s)), `G③ 报告闸对会话产物生效：hasUnreviewedAutoPath 列出 ${unrev.join(',')}`);
   const stBad = await act(T, fM, 'steer', { item: 'L2:ppt' });
-  const stTxt = await act(T, fM, 'steer', { item: 'L1:ppt', text: '换个配色' });
-  ok(stBad.code === 'BAD_REQUEST' && /样章第 1 节/.test(stBad.error) && stTxt.code === 'BAD_REQUEST' && /高级模式/.test(stTxt.error), 'G③ steer 限制：样章阶段只改样章节；非设计件带文字 → 明说只支持无文字重做 / 设计带文字（B2 范围）');
+  const stTxt = await act(T, fM, 'steer', { item: 'L1:ppt', note: '长'.repeat(121) });   // D2 改口：非设计件也能带一句话；这里改测「原话超 120 字」
+  const fM3 = await fresh(T, fM.id);
+  const nbM3 = await ctx.runAs({ userId: T }, () => dbOf(T).getNotebookById(M.id));
+  ok(stBad.code === 'BAD_REQUEST' && /样章第 1 节/.test(stBad.error) && stTxt.code === 'TEXT_TOO_LONG' && !fM3.activity && !(fM3.reworkCounts || {})['L1:ppt'] && fM3.rev === fM.rev && !(nbM3.teacherPrefs && nbM3.teacherPrefs.items && nbM3.teacherPrefs.items.length),
+    'G③ steer 限制：样章阶段只改样章节；D2 起非设计件也可带一句话，但原话超 120 字 → TEXT_TOO_LONG（不登记重做、不计次数、不写偏好、rev 不动）');
 
   // ── ④ 样章通过 → 批量段：剩余节次从产物推出、已确认节跳过、不通过件零 confirm、托管互斥 ──
   await mkProduct(T, M.id, 2, 'quiz');                  // 第 2 节测验老师早就手做确认了 → 批量测验段应跳过
@@ -1064,6 +1070,242 @@ async function partH() {
   await act(await fresh(fS.id), 'pause');
 }
 
+// ═══ I 段 · D2 样章改动 → 偏好 · 一句话引导全环节化（2026-09-30 · 方案 §5 D2 判据）═══
+//   假生成叶子之外全用真的（课程会话 Act / Worker 段 / 批量运行单 / 整节单 / 偏好服务 / 反馈台账）。
+//   注入探针：每个生成叶子被调时，用真生成器同一个注入口（knowledge-graph.contextInjectionText）按该节该环节算一遍——
+//   真生成器把它原样放进 userPrompt（D1 金样对照已证）；真 prompt 层面的逐字检查在 verify-teacher-prefs ⑤（capture --cases steer）。
+const STAGE_CN = { design: '教学设计', ppt: '课件', lecture: '讲稿', quiz: '测验', homework: '作业', video: '微课' };
+async function partI() {
+  console.log('\n═══ I 段 · D2 样章改动 → 偏好 · 一句话引导全环节化 ═══\n');
+  const T = 'YK-FLOW-I';
+  const prefsSvc = require(path.join(ROOT, 'src/main/services/teacher-prefs.service.js'));
+  const kg = require(path.join(ROOT, 'src/main/services/knowledge-graph.service.js'));
+  const feedback = require(path.join(ROOT, 'src/main/services/teacher-feedback-store.service.js'));
+  require(path.join(ROOT, 'src/main/ipc/v2/teacher-prefs.handlers.js')).register(ipc, getDeps);
+  const act = (flow, action, args) => call(T, 'v2:courseFlowAct', { flowId: flow.id, rev: flow.rev, action, args });
+  const fresh = (id) => flowStore.get(id, T);
+  const db = () => dbOf(T);
+  const since = () => FK.calls.length;
+  const callsFrom = (i, nb) => FK.calls.slice(i).filter((c) => Number(c.p && c.p.notebookId) === Number(nb));
+  const lnOfCall = (c) => Number((c.p && (c.p.lessonNumber || (c.p.lessonMeta && c.p.lessonMeta.lessonNumber) || (c.p.lessonContext && c.p.lessonContext.lessonNumber)))) || 0;
+  const nbOf = (id) => ctx.runAs({ userId: T }, () => db().getNotebookById(id));
+  const prefsOf = async (id) => prefsSvc.readPrefs(await nbOf(id)).items;
+  const confirmedOf = async (nbId, stage) => ctx.runAs({ userId: T }, () => ap.confirmedByLesson(db(), nbId, stage));
+  const map = prefsSvc.rejectReasonMap();
+  // 零新增 AI：除假生成 handler 外，任何对模型端点的真请求都记数（应恒为 0）
+  let aiFetch = 0;
+  const realFetch = global.fetch;
+  global.fetch = async (u, init) => { if (/chat\/completions|embeddings/.test(String(u))) aiFetch++; return realFetch ? realFetch(u, init) : { ok: false, status: 599, json: async () => ({}), text: async () => '' }; };
+  const GEN = new Set(['v2:generateSchedule', 'v2:generateDesign', 'v2:generatePptPlan', 'v2:lessonGenerateDraft', 'v2:lessonGenerateFormal', 'v2:quizGenerate', 'v2:homeworkGenerate', 'v2:generateMicroVideo', 'v2:pptCoverageFix', 'v2:lectureAutoFix', 'v2:quizAutoFix', 'v2:homeworkAutoFix', 'v2:videoAutoFix', 'v2:imageBatchRun']);
+  const genCalls = (i, nb) => callsFrom(i, nb).filter((c) => GEN.has(c.ch));
+  // 注入探针（包在生成叶子外层）
+  const INJ = [];
+  const PROBE = { ...LEAF, design: 'v2:generateDesign' };
+  const restore = [];
+  for (const [st, ch] of Object.entries(PROBE)) {
+    const orig = inv.HANDLERS.get(ch);
+    restore.push([ch, orig]);
+    inv.HANDLERS.set(ch, async (ev, ...a) => {
+      const p = a[0] || {}; const ln = lnOfCall({ p });
+      try { const nb = await getDeps().db.getNotebookById(Number(p.notebookId)); INJ.push({ nb: Number(p.notebookId), stage: st, ln, text: kg.contextInjectionText(nb, ln, { stage: st }) }); } catch (e) { INJ.push({ nb: Number(p.notebookId), stage: st, ln, text: '', error: e.message }); }
+      return orig(ev, ...a);
+    });
+  }
+
+  // ── ⓪ 纯函数：快照比对口径 ──
+  const snap = (o) => ({ lessonNumber: 1, items: o });
+  const it = (id, h, lid, lh) => ({ artifactId: id, hash: h, confirmed: true, ...(lid ? { latestId: lid, latestHash: lh } : {}) });
+  const d0 = outcomeLib.diffSampleSnapshot(snap({ ppt: it(1, 'a', 1, 'a'), quiz: it(2, 'b', 2, 'b'), video: it(3, 'c', 3, 'c') }), snap({ ppt: it(1, 'a', 1, 'a'), quiz: it(2, 'b', 9, 'z'), video: it(3, 'c2', 3, 'c2') }));
+  const d1 = outcomeLib.diffSampleSnapshot(snap({ ppt: null, lecture: it(4, 'd') }), snap({ ppt: it(5, 'e', 5, 'e'), lecture: it(4, 'd', 4, 'd'), quiz: it(6, 'f', 6, 'f') }));
+  const d2 = outcomeLib.diffSampleSnapshot(snap({ ppt: it(1, 'a', 1, 'a') }), { lessonNumber: 2, items: { ppt: it(7, 'x', 7, 'x') } });
+  const d3 = outcomeLib.diffSampleSnapshot(snap({ ppt: it(1, 'a', 1, 'a') }), snap({ ppt: null }));
+  ok(d0.map((e) => e.item).join() === 'L1:quiz,L1:video' && d0.every((e) => e.kind === 'edited') && d1.map((e) => `${e.item}/${e.kind}`).join() === 'L1:ppt/added' && d2.length === 0 && d3.length === 0 && outcomeLib.diffSampleSnapshot(null, snap({})).length === 0,
+    'D2⓪ 快照比对（纯函数）：现役件换份 / 哈希变 / 只存草稿（最新一份变）= 改过；快照记为「没有」、现在有 = 你补的；快照没记的环节 / 换了节 / 被删 → 不算（不猜）');
+
+  // ── ① 样章改动识别 + 理由 → proposed ──
+  const C = await mkCourse(T, { name: 'I 样章改动课', rows: rows2(), context: true, refs: true });
+  for (const n of [1, 2]) await mkProduct(T, C.id, n, 'design');
+  let f = (await call(T, 'v2:courseFlowOpen', { notebookId: C.id })).data.flow;
+  f = (await act(f, 'confirmBlueprint')).data.flow;
+  f = await stepFlow(T, f.id);
+  const g0 = await call(T, 'v2:courseFlowGet', { notebookId: C.id });
+  ok(f.status === 'sample_review' && Array.isArray(g0.data.sampleEdits) && g0.data.sampleEdits.length === 0 && f.sampleSnapshot.items.quiz.latestId > 0 && /^[0-9a-f]{40}$/.test(f.sampleSnapshot.items.quiz.latestHash),
+    'D2① 进入样章待审：Get 回 sampleEdits=[]（快照刚记）；快照每件多记 latestId / latestHash（改完只存草稿也认得出）');
+  const vid = (await confirmedOf(C.id, 'video')).get(1);
+  await ctx.runAs({ userId: T }, () => db().updateArtifact(vid.id, { metadata: { ...(vid.metadata || {}), note: '只动 metadata' } }));
+  await call(T, 'v2:reviewStageBatch', { notebookId: C.id, stage: 'quiz' });
+  const qz = (await confirmedOf(C.id, 'quiz')).get(1);
+  await ctx.runAs({ userId: T }, () => db().updateArtifact(qz.id, { content: { ...(qz.content || {}), questions: [{ q: '老师改过的题干' }] } }));
+  await sleep(3);
+  const hs = await call(T, 'v2:homeworkSave', { notebookId: C.id, content: { tasks: [{ t: '老师重写的作业' }] }, metadata: { lessonNumber: 1, topic: 't1' } });
+  await call(T, 'v2:homeworkConfirm', { notebookId: C.id, homeworkId: hs.data.homeworkId });
+  const g1 = await call(T, 'v2:courseFlowGet', { notebookId: C.id });
+  const E1 = g1.data.sampleEdits;
+  ok(E1.map((e) => e.item).join() === 'L1:quiz,L1:homework' && E1.every((e) => e.kind === 'edited') && E1[0].before.artifactId === E1[0].after.artifactId && E1[0].before.hash !== E1[0].after.hash && E1[1].after.artifactId === Number(hs.data.homeworkId),
+    `D2① 样章改了 2 件（测验原地改内容 · 作业另存一份并确认）→ 恰好列出这 2 件（${E1.map((e) => e.item).join('、')}）；只动 metadata 的微课、只读复核都不算改动`);
+  let i0 = since(); let a0 = aiFetch;
+  f = await fresh(f.id);
+  const apR = await act(f, 'approveSample', { edits: [{ item: 'L1:quiz', reason: '题干都改成企业真实情境' }, { item: 'L1:homework', reason: '   ' }, { item: 'L1:ppt', reason: '没改这件却写了理由' }] });
+  const P1 = await prefsOf(C.id);
+  ok(apR.success && apR.data.flow.status === 'batch_running' && apR.data.prefsProposed && apR.data.prefsProposed.added === 1 && apR.data.prefsProposed.edits === 2 && apR.data.prefsProposed.fromEdits.length === 1 && apR.data.prefsProposed.fromEdits[0].item === 'L1:quiz' && JSON.stringify(apR.data.prefsProposed.ignored) === '["L1:ppt"]',
+    'D2① 样章通过：服务器重算改动清单（2 件）；写了理由的 1 条 → 1 条提议；空白理由不算；不在改动清单里的理由（L1:ppt）不采信（ignored）');
+  const q1 = P1[0];
+  ok(P1.length === 1 && q1.status === 'proposed' && q1.text === '题干都改成企业真实情境' && q1.stages.join() === 'quiz' && q1.lessonScope === null && q1.source.kind === 'sample_edit' && q1.source.stage === 'quiz' && q1.source.lessonNumber === 1 && q1.source.artifactId === Number(qz.id),
+    'D2① 那条偏好：proposed · source.kind=sample_edit · stages=[该件环节 quiz] · lessonScope=null · 来源件 = 被改的测验');
+  ok(prefsSvc.prefsBlock(await nbOf(C.id), { stage: 'quiz', lessonNumber: 2 }) === '', 'D2① 提议不注入（老师在偏好面板「采纳」后才进生成）');
+  const segE = apR.data.flow.segments.sampleEdits;
+  const fb = await ctx.runAs({ userId: T }, () => feedback.list('sample_edit', { notebookId: C.id }));
+  ok(segE && segE.items.map((x) => `${x.item}:${x.reason}`).join('|') === 'L1:quiz:题干都改成企业真实情境|L1:homework:' && fb.length === 2 && fb.find((x) => x.meta.item === 'L1:quiz').meta.hasReason === true && fb.find((x) => x.meta.item === 'L1:homework').meta.hasReason === false,
+    'D2① 审计：会话 segments.sampleEdits 记 2 件 + 理由；反馈台账每件一行（有无理由都记，hasReason 区分）');
+  ok(genCalls(i0, C.id).length === 0 && aiFetch === a0, `D2① 样章通过（改动识别 + 理由成偏好）零 AI：生成类调用 ${genCalls(i0, C.id).length} 次、模型端点请求 ${aiFetch - a0} 次（第一版不做 AI 归纳）`);
+
+  // 无理由不生成 + 改完只存草稿也认得出
+  const K = await mkCourse(T, { name: 'I 无理由课', rows: rows2(), context: true, refs: true });
+  for (const n of [1, 2]) await mkProduct(T, K.id, n, 'design');
+  let fk = (await call(T, 'v2:courseFlowOpen', { notebookId: K.id })).data.flow;
+  fk = (await act(fk, 'confirmBlueprint')).data.flow;
+  fk = await stepFlow(T, fk.id);
+  await sleep(3);
+  await ctx.runAs({ userId: T }, () => db().createArtifact({ notebookId: K.id, type: 'lecture_final', stage: 'lecture', status: 'draft', confirmed: false, content: { finalScript: '老师在高级模式改了讲稿，只存了草稿' }, metadata: { lessonNumber: 1, topic: 't1' } }));
+  FK.reviewStatus[`${K.id}:lecture:1`] = 'warn';   // 草稿复核 warn → 黄（不挡样章通过）
+  const gk = await call(T, 'v2:courseFlowGet', { notebookId: K.id });
+  ok(gk.data.sampleEdits.map((e) => e.item).join() === 'L1:lecture', `D2① 老师改完只存草稿（没确认）→ 也列为改过（比最新一份的哈希）：${gk.data.sampleEdits.map((e) => e.item).join(',')}`);
+  i0 = since(); a0 = aiFetch;
+  const apK = await act(await fresh(fk.id), 'approveSample', {});
+  const fbK = await ctx.runAs({ userId: T }, () => feedback.list('sample_edit', { notebookId: K.id }));
+  ok(apK.success && apK.data.prefsProposed.added === 0 && (await prefsOf(K.id)).length === 0 && fbK.length === 1 && fbK[0].meta.hasReason === false && genCalls(i0, K.id).length === 0 && aiFetch === a0,
+    `D2① 改了但没写理由 → 只列出 / 记台账，零偏好（提议 0 条），零 AI${apK.success ? '' : ' ← ' + apK.error}`);
+  if (apK.success) await act(await fresh(fk.id), 'pause');
+  // 现有课程 bootstrap 直接落样章待审 → 当场记快照（否则认不出老师改了哪件）
+  const B = await mkCourse(T, { name: 'I bootstrap 样章课', rows: rows2(), context: true, refs: true });
+  for (const n of [1, 2]) await mkProduct(T, B.id, n, 'design');
+  for (const st of ['ppt', 'lecture', 'quiz', 'homework', 'video']) await mkProduct(T, B.id, 1, st);
+  const fb0 = (await call(T, 'v2:courseFlowOpen', { notebookId: B.id })).data.flow;
+  const bppt = (await confirmedOf(B.id, 'ppt')).get(1);
+  await ctx.runAs({ userId: T }, () => db().updateArtifact(bppt.id, { content: { ...(bppt.content || {}), pages: [{ title: '老师改的页' }] } }));
+  const gb = await call(T, 'v2:courseFlowGet', { notebookId: B.id });
+  ok(fb0.status === 'sample_review' && fb0.sampleSnapshot && Object.keys(fb0.sampleSnapshot.items).length === 6 && gb.data.sampleEdits.map((e) => e.item).join() === 'L1:ppt',
+    'D2① 现有课程 bootstrap 直接落样章待审 → 当场记 6 件快照；之后改课件 → 列出 L1:ppt');
+  await act(await fresh(fb0.id), 'abandon');
+
+  // ── ② 一句话引导全环节化：课件 / 讲稿 / 测验 / 作业 / 微课各一条 steer 链路 ──
+  for (let k = 0; k < 5; k++) f = await stepFlow(T, f.id);
+  f = await fresh(f.id);
+  ok(f.status === 'acceptance', `D2② 主线课批量跑完 → 验收（${f.status}）`);
+  const SAY = { ppt: '每页加一个客户现场的真实场景', lecture: '讲稿多用第二人称和学生对话', quiz: '题目全部改成情境题', homework: '作业要交一份现场检测照片', video: '微课开头先放一个故障现象' };
+  const R = {};
+  for (const st of Object.keys(SAY)) {
+    const cur = await fresh(f.id);
+    const n0 = INJ.length; const i1 = since(); const a1 = aiFetch;
+    const r = await act(cur, 'steer', { item: `L2:${st}`, note: SAY[st] });
+    const p = (await prefsOf(C.id)).find((x) => x.text === SAY[st]);
+    f = await stepFlow(T, f.id);
+    const rc = callsFrom(i1, C.id);
+    const inj = INJ.slice(n0).filter((x) => x.nb === C.id);
+    const nbNow = await nbOf(C.id);
+    R[st] = {
+      act: Boolean(r.success && r.data.flow.activity && r.data.flow.activity.kind === 'rework' && r.data.flow.activity.args.item === `L2:${st}` && r.data.steerPref && p && r.data.steerPref.id === p.id),
+      pref: Boolean(p && p.status === 'active' && JSON.stringify(p.lessonScope) === '[2]' && p.stages.join() === st && p.source.kind === 'steer' && p.source.lessonNumber === 2),
+      once: rc.filter((c) => c.ch === LEAF[st] && lnOfCall(c) === 2).length === 1 && !rc.some((c) => Object.values(LEAF).includes(c.ch) && lnOfCall(c) === 1),
+      injOwn: inj.filter((x) => x.stage === st && x.ln === 2).length >= 1 && inj.filter((x) => x.stage === st && x.ln === 2).every((x) => x.text.includes(SAY[st])),
+      injOther: !inj.some((x) => !(x.stage === st && x.ln === 2) && x.text.includes(SAY[st])),
+      l1: !kg.contextInjectionText(nbNow, 1, { stage: st }).includes(SAY[st]),
+      ai: aiFetch - a1, back: f.status === 'acceptance' && !f.activity, err: r.success ? '' : r.error,
+    };
+  }
+  for (const st of Object.keys(SAY)) {
+    const x = R[st];
+    const good = x.act && x.pref && x.once && x.injOwn && x.injOther && x.l1 && x.ai === 0 && x.back;
+    ok(good, `D2② ${STAGE_CN[st]} steer「${SAY[st]}」→ 先写 1 条按节生效偏好（lessonScope=[2]、stages=[${st}]、来源 steer）→ 该节该件重做 1 次（第 1 节零调用）→ 重做时本环节第 2 节注入块含这句话、下游环节与第 1 节不含 → 回验收；模型端点 0 次${good ? '' : ' ← ' + JSON.stringify(x)}`);
+  }
+  f = await fresh(f.id);
+  ok(Object.keys(SAY).every((st) => f.reworkCounts[`L2:${st}`] === 1) && f.segments.prefsLog.filter((p) => p.action === 'steer').length >= 5, 'D2② 各件 rework_counts=1；原话照旧记进 prefsLog（审计）');
+
+  // 升为全课
+  const pptPref = (await prefsOf(C.id)).find((x) => x.text === SAY.ppt);
+  const up = await call(T, 'v2:teacherPrefsSave', { notebookId: C.id, op: 'update', id: pptPref.id, lessonScope: null });
+  const nbUp = await nbOf(C.id);
+  const pptPref2 = (await prefsOf(C.id)).find((x) => x.id === pptPref.id);
+  ok(up.success && pptPref2.lessonScope === null && pptPref2.status === 'active' && kg.contextInjectionText(nbUp, 1, { stage: 'ppt' }).includes(SAY.ppt) && !kg.contextInjectionText(nbUp, 1, { stage: 'quiz' }).includes(SAY.ppt),
+    'D2② 「升为全课」= v2:teacherPrefsSave update lessonScope=null → 第 1 节课件注入块也含这句话（其它环节仍不含）');
+
+  // 原因点选 + 文字合并成一条；只点原因 = 规范句；设计照旧 teacherInstruction（同一句）
+  let n0 = INJ.length;
+  let r = await act(await fresh(f.id), 'steer', { item: 'L2:design', note: '案例换成本地企业', reasons: ['case-too-generic', 'other', 'practice-unclear'] });
+  const want = `案例换成本地企业；${map['case-too-generic']}；${map['practice-unclear']}`;
+  f = await stepFlow(T, f.id);
+  const dp = (await prefsOf(C.id)).find((x) => x.stages.join() === 'design');
+  const di = FK.designInstr.filter((d) => d.ln === 2).pop();
+  const dinj = INJ.slice(n0).filter((x) => x.nb === C.id && x.stage === 'design' && x.ln === 2);
+  ok(r.success && r.data.steerPref.text === want && dp && dp.text === want && JSON.stringify(dp.lessonScope) === '[2]' && di && di.text === want && dinj.length === 1 && dinj[0].text.includes(want),
+    'D2③ 原因点选 + 老师文字 → 按 D1 映射表转规范句、与原话合并成同一条偏好（other 不映射）；设计照旧把同一句当 teacherInstruction，注入块里也有（两处一致）');
+  r = await act(await fresh(f.id), 'steer', { item: 'L1:quiz', note: '', reasons: ['case-too-generic'] });
+  f = await stepFlow(T, f.id);
+  const rq = (await prefsOf(C.id)).find((x) => x.stages.join() === 'quiz' && JSON.stringify(x.lessonScope) === '[1]');
+  ok(r.success && rq && rq.text === map['case-too-generic'] && rq.status === 'active' && rq.source.reasons.join() === 'case-too-generic', 'D2③ 只点原因不写字 → 用规范句写成这一节这一件的生效偏好');
+
+  // 零新增 AI：同一件「带一句话重做」与「不带字重做」的调用序列完全相同
+  const seqOf = (i) => callsFrom(i, C.id).map((c) => c.ch).join('>');
+  let i2 = since();
+  r = await act(await fresh(f.id), 'steer', { item: 'L2:homework' });
+  f = await stepFlow(T, f.id);
+  const seqPlain = seqOf(i2);
+  i2 = since(); a0 = aiFetch;
+  r = await act(await fresh(f.id), 'steer', { item: 'L2:homework', note: '作业再加一张评分表' });
+  f = await stepFlow(T, f.id);
+  const seqText = seqOf(i2);
+  ok(r.success && seqPlain.length > 0 && seqPlain === seqText && aiFetch === a0 && R.homework.ai === 0, `D2④ 零新增 AI 调用（mock 计数）：同一件带一句话重做与不带字重做的调用序列逐项相同（${seqText.split('>').length} 次调用），模型端点 0 次`);
+  const before4 = JSON.stringify(await prefsOf(C.id));
+  const r4 = await act(await fresh(f.id), 'steer', { item: 'L2:homework', note: '第四次不该生效的一句话' });
+  f = await fresh(f.id);
+  ok(r4.code === 'GUARD_FAILED' && r4.guard === 'underReworkLimit' && r4.error === '重做次数已达上限，请到高级模式手改' && f.reworkCounts['L2:homework'] === 3 && JSON.stringify(await prefsOf(C.id)) === before4 && !f.activity,
+    'D2④ 重做上限仍生效：同一件第 4 次 → 拒（上限 3），且这句话不写偏好、不登记重做');
+  ok(!FK.calls.some((c) => c.ch === 'v2:savePptStage' && Number(c.p && c.p.notebookId) === C.id), 'D2④ 课件 steer 重做走整节单，零 savePptStage（不触发清空重做扣费）');
+
+  // 生效偏好已满 → PREFS_LIMIT，不登记重做
+  const TS = '2026-09-30T00:00:00.000Z';
+  const full = { v: 1, items: Array.from({ length: 10 }, (_, k) => ({ id: `full${k}`, text: `占满的第${k}条生效偏好甲乙`, stages: ['*'], lessonScope: null, status: 'active', hits: 1, createdAt: TS, updatedAt: TS, source: { kind: 'manual', at: TS } })) };
+  const saved = (await nbOf(C.id)).teacherPrefs;
+  await ctx.runAs({ userId: T }, () => db().updateNotebook(C.id, { teacherPrefs: full }));
+  const fl0 = await fresh(f.id);
+  const rl = await act(fl0, 'steer', { item: 'L2:video', note: '满了还想加的一句话' });
+  const fl1 = await fresh(f.id);
+  ok(rl.code === 'PREFS_LIMIT' && /10 条/.test(rl.error) && !fl1.activity && fl1.rev === fl0.rev && fl1.reworkCounts['L2:video'] === 1 && (await prefsOf(C.id)).length === 10,
+    `D2④ 生效偏好已满（10 条）→ PREFS_LIMIT「${String(rl.error).slice(0, 24)}…」：不登记重做、不计次数、不写偏好（否则重做时 AI 看不到这句话）`);
+  // 转移落库失败 → 偏好回滚
+  await ctx.runAs({ userId: T }, () => db().updateNotebook(C.id, { teacherPrefs: saved }));
+  const origApply = flowStore.applyTransition;
+  flowStore.applyTransition = async () => { throw new Error('模拟转移落库失败'); };
+  const before5 = JSON.stringify(await prefsOf(C.id));
+  const rb = await act(await fresh(f.id), 'steer', { item: 'L2:video', note: '落库失败时要回滚的一句话' });
+  flowStore.applyTransition = origApply;
+  ok(!rb.success && /模拟转移落库失败/.test(rb.error) && JSON.stringify(await prefsOf(C.id)) === before5 && !(await fresh(f.id)).activity, 'D2④ 偏好先写、转移落库失败 → 偏好回滚到写之前（不留孤儿偏好）');
+
+  // 样章阶段 steer（非设计件带字）→ 按样章节写偏好
+  const S2 = await mkCourse(T, { name: 'I 样章 steer 课', rows: rows2(), context: true, refs: true });
+  for (const n of [1, 2]) await mkProduct(T, S2.id, n, 'design');
+  let fs2 = (await call(T, 'v2:courseFlowOpen', { notebookId: S2.id })).data.flow;
+  fs2 = (await act(fs2, 'confirmBlueprint')).data.flow;
+  fs2 = await stepFlow(T, fs2.id);
+  n0 = INJ.length;
+  const rs = await act(fs2, 'steer', { item: 'L1:lecture', note: '讲稿多举产线上的例子' });
+  fs2 = await stepFlow(T, fs2.id);
+  const sp = (await prefsOf(S2.id))[0];
+  const sinj = INJ.slice(n0).filter((x) => x.nb === S2.id && x.stage === 'lecture' && x.ln === 1);
+  ok(rs.success && sp && sp.status === 'active' && JSON.stringify(sp.lessonScope) === '[1]' && sp.stages.join() === 'lecture' && sp.source.kind === 'steer' && sinj.length === 1 && sinj[0].text.includes('讲稿多举产线上的例子') && fs2.status === 'sample_review' && fs2.sampleSnapshot.items.lecture.artifactId > 0,
+    'D2② 样章阶段对讲稿 steer（非设计件带字）→ 样章节的生效偏好 + 重做，重做时注入块含这句话；回样章待审');
+  const gs = await call(T, 'v2:courseFlowGet', { notebookId: S2.id });
+  ok(gs.data.sampleEdits.length === 0, `D2② 会话自己的重做（快照刷新）不算「老师改过」（sampleEdits：${gs.data.sampleEdits.map((e) => e.item).join(',') || '空'}）`);
+  await act(await fresh(fs2.id), 'abandon');
+
+  // ── ⑤ 接线 / 静态 ──
+  const cfSrc = read('src/main/ipc/v2/course-flow.handlers.js');
+  ok(cfSrc.indexOf('writeSteerPref(db, flow, steer, at)') > 0 && cfSrc.indexOf('writeSteerPref(db, flow, steer, at)') < cfSrc.indexOf('out = await flowStore.applyTransition') && /savePrefs\(db, flow\.notebookId, steerWrite\.before\)/.test(cfSrc), 'D2⑤ 源码：steer 偏好在登记重做（applyTransition）之前写；失败回滚');
+  ok(!/createAiClient|aiClient|chatJson/.test(cfSrc) && /segments\.sampleEdits\(db, flow\)/.test(cfSrc) && /diffSampleSnapshot/.test(read('src/main/v2/course-flow-segments.js')), 'D2⑤ 源码：改动识别只比哈希（sampleEdits → diffSampleSnapshot），会话代码零 AI 客户端');
+  for (const [ch, orig] of restore) inv.HANDLERS.set(ch, orig);
+  global.fetch = realFetch;
+}
+
 (async () => {
   console.log('\n═══ verify-course-flow · 课程会话 B1 会话账本 + 状态机 · B2 编排段 · B3 拍板 ═══');
   await client.ensureSchema();
@@ -1075,6 +1317,7 @@ async function partH() {
   await partF();
   await partG();
   await partH();
+  await partI();
   console.log(`\n═══ 结果：${pass}/${pass + fail} 通过 ═══`);
   try { await client.closeAll(); } catch (_) { /* ignore */ }
   try { fs.rmSync(DATA, { recursive: true, force: true }); } catch (_) { /* ignore */ }

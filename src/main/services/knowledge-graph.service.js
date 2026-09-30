@@ -285,7 +285,10 @@ function normRulesBlock(notebook) {
 /**
  * 六条生成链路统一注入：课程级事实 + 本节知识层 + 学校教学规范（C3，为空不输出）+ 老师偏好（D1，为空不输出）
  * @param {Object} opts  { artifacts?（讲稿：其他节开场句）, stage?（本链环节：design / ppt / lecture / quiz / homework / video——
- *   D1 老师偏好按环节过滤；不传只注入「全部环节」的偏好）}
+ *   D1 老师偏好按环节过滤；不传只注入「全部环节」的偏好）,
+ *   prefsLessonNumber?（D2：只给老师偏好的「按节」过滤用的本节节次——课件 / 测验两处调用传的 lessonNumber 历来是 0
+ *   〔generatePptPlan 按 designId 取设计、测验按课件 metadata 取 lessonMeta，都不带节次〕，按节偏好在那两条链上永远对不上；
+ *   只修偏好这一处，不动前三块用的 lessonNumber——否则课程事实 / 本节知识层的注入也会变，广纺织金样与存量课 prompt 都会动）}
  */
 function contextInjectionText(notebook, lessonNumber, opts = {}) {
   const parts = [];
@@ -293,7 +296,7 @@ function contextInjectionText(notebook, lessonNumber, opts = {}) {
   try { parts.push(lessonKnowledgeText(notebook, lessonNumber, opts)); } catch (_) { /* ignore */ }
   try { parts.push(normRulesBlock(notebook)); } catch (_) { /* ignore */ }
   // D1（2026-09-30 · 方案 §2.5）：老师偏好块放最后；没有适用的生效偏好 → ''（广纺织金样逐字不变，verify-teacher-prefs）
-  try { parts.push(require('./teacher-prefs.service').prefsBlock(notebook, { stage: (opts && opts.stage) || null, lessonNumber: Number(lessonNumber) || 0 })); } catch (_) { /* ignore */ }
+  try { parts.push(require('./teacher-prefs.service').prefsBlock(notebook, { stage: (opts && opts.stage) || null, lessonNumber: Number((opts && opts.prefsLessonNumber) || lessonNumber) || 0 })); } catch (_) { /* ignore */ }
   return parts.filter(Boolean).join('\n\n');
 }
 

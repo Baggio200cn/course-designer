@@ -13,6 +13,8 @@
  *   验收：「只看红黄」行数 = red + yellow；红项无可点「通过」；黄项「我看过了，全部确认」生效（库里 reviewed）
  *   高级模式来回切两边都渲染（横幅「回到会话」）；中栏无横向溢出；静态：V2App 行数 < 5071、flow/ 零 __yukeCancelLiveJobs、
  *   弹窗都走 FlowModal（createPortal + .v2-modal-mask）、等待态文案覆盖后端会写出的每一种 required_action.kind
+ *   D2（2026-09-30）：样章改动课 G：改一件（作业）→ 真点「刷新」→ 列表恰好 1 行 → 真键入理由 → 真点样章通过 → 偏好面板出现 proposed → 真点「采纳」；
+ *     SteerBox 一句话 + 原因 → 这一节这一件的生效偏好 →「升为全课」；验收里对一件点「重做…」→ 真键入 → activity=rework → 弹窗里「升为全课」
  * 前置：npm run build:web；缺 dist / 浏览器 → skipped 并 exit 0（不算过）。截图：--out <目录>（默认临时目录）。
  */
 const fs = require('fs');
@@ -80,11 +82,17 @@ function staticChecks() {
   const block = labels.slice(labels.indexOf('REQUIRED_ACTION_TEXT'), labels.indexOf('};', labels.indexOf('REQUIRED_ACTION_TEXT')));
   const have = new Set((block.match(/^\s+([a-z_]+):/gm) || []).map((x) => x.trim().replace(':', '')));
   const machine = require(path.join(ROOT, 'src/main/v2/course-flow-machine.js'));
-  const NOT_RA = new Set([...machine.SEGMENT_KINDS, 'flow', 'markReviewed', 'snapshotSample', 'computeOutcome', 'proposePrefs', 'recordPreference', 'unlockReport', 'cancelSegments', 'enqueueSegment']);
+  // D2：handler 里 `kind: 'steer' / 'sample_edit'` 是偏好来源（teacher-prefs SOURCE_KINDS），不是 required_action，一并排除
+  const NOT_RA = new Set([...machine.SEGMENT_KINDS, ...require(path.join(ROOT, 'src/main/services/teacher-prefs.service.js')).SOURCE_KINDS, 'flow', 'markReviewed', 'snapshotSample', 'computeOutcome', 'proposePrefs', 'recordPreference', 'unlockReport', 'cancelSegments', 'enqueueSegment']);
   const src = ['src/main/v2/course-flow-machine.js', 'src/main/v2/course-flow-segments.js', 'src/main/ipc/v2/course-flow.handlers.js'].map(read).join('\n');
   const kinds = [...new Set((src.match(/kind: '([a-z_]+)'/g) || []).map((m) => m.slice(7, -1)))].filter((k) => !NOT_RA.has(k));
   const lack = kinds.filter((k) => !have.has(k));
   ok(kinds.length >= 8 && lack.length === 0, `等待态文案覆盖后端写出的 ${kinds.length} 种 required_action.kind（${kinds.join(' / ')}；缺：${lack.join(',') || '无'}）`);
+  // D2（2026-09-30）
+  const steerSrc = read(`${dir}/SteerBox.jsx`); const sideSrc = read(`${dir}/FlowSidePanel.jsx`);
+  ok(/onSubmit\(\{ item: cur, note: text\.trim\(\), reasons \}\)/.test(steerSrc) && /teacherPrefsSaveV2\(\{ notebookId, op: 'update', id: made\.id, lessonScope: null \}\)/.test(steerSrc) && !/flow-scope-course|name="flow-steer-scope"/.test(steerSrc),
+    'D2 SteerBox：只交 {item, note, reasons}（原因规范句合成在后端）；「升为全课」= teacherPrefsSave update lessonScope=null；「仅这节 / 全课」单选去掉');
+  ok(/sampleEdits/.test(sideSrc) && /edits: withReason\.map/.test(sideSrc) && /flow-edits-refresh/.test(sideSrc) && !/diff|hash/i.test(sideSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')), 'D2 FlowSidePanel：「你改过的件」来自后端 sampleEdits（前端不比哈希）；样章通过把逐件理由随 edits 交给后端');
   const pkg = JSON.parse(read('package.json'));
   ok(/verify-ui-flow-v1\.js/.test(pkg.scripts['verify:gate'] || '') && /verify-ui-flow-v1\.js/.test(pkg.scripts['verify:ui-flow'] || ''), '进 verify:gate，另设 npm run verify:ui-flow');
 }
@@ -188,7 +196,11 @@ async function seed(cookie) {
   // F 开课选包（C3）：没选学校预设 / 规范包，学时已填（每学时 45，选 cmri-fde 后必须保持 45）
   //   D 前拍板②：规范包按可见性列——F 的学校是中国移动人工智能研究室，才看得到 cmri-fde（看不到广纺织包）
   S.F = await mkCourse(cookie, '会话·选包课', { preset: false, school: '中国移动人工智能研究室' });
-  for (const k of ['A', 'B', 'C', 'D', 'F']) {
+  // G 样章改动（D2）：与 C 同样种法（第 1 节 6 件齐）→ bootstrap 到样章待审（当场记快照）；门禁里改一件 → 列表 → 写理由 → 样章通过 → 偏好面板
+  S.G = await mkCourse(cookie, '会话·样章改动课');
+  await seedSchedule(cookie, S.G); for (const n of [1, 2]) await seedDesign(cookie, S.G, n);
+  await seedPpt(cookie, S.G, 1); await seedLecture(cookie, S.G, 1); await seedQuiz(cookie, S.G, 1, [Q(1), Q(2), Q(3)]); await seedHomework(cookie, S.G, 1); await seedVideo(cookie, S.G, 1);
+  for (const k of ['A', 'B', 'C', 'D', 'F', 'G']) {
     const o = await ipc('v2:courseFlowOpen', { notebookId: S[k] }, cookie);
     S[k + 'flow'] = o.flow;
   }
@@ -399,46 +411,88 @@ async function main() {
     await page.waitForSelector('.yk-splash', { state: 'detached', timeout: 15000 }).catch(() => {});
     await page.waitForSelector('[data-testid="flow-root"]', { timeout: 30000 });
     ok(await page.getAttribute('[data-testid="flow-root"]', 'data-screen') === 'sample', '刷新页面后停在同一屏（样章；状态在服务器、选中课程在 localStorage）');
-    // SteerBox：真键入 + 点选原因 + 范围 → 提交 → activity=rework
+    // SteerBox（D2 改口：一句话 = 这一节这一件的生效偏好 + 重做；范围单选去掉，改成提交后「升为全课」）：真键入 + 点选原因 → 提交 → activity=rework
     await page.waitForSelector('[data-testid="flow-steer-text"]', { timeout: 15000 });
     await page.selectOption('[data-testid="flow-steer-item"]', 'L1:design');
     await page.click('[data-testid="flow-steer-text"]');
     await page.keyboard.type('案例换成本地企业产线的真实检测工位', { delay: 15 });
     await page.click('[data-testid="flow-reason-case-too-generic"]');
-    await page.click('[data-testid="flow-scope-course"]');
     ok(await hit('[data-testid="flow-steer-submit"]') === 'ok', 'SteerBox「按这句话重做」elementFromPoint 命中');
+    const mapLine = fs.readFileSync(path.join(ROOT, 'prompts/teacher-prefs/reject-reasons.md'), 'utf8').split(/\r?\n/).find((l) => /^- case-too-generic：/.test(l.trim()));
+    const mapped = mapLine ? mapLine.trim().replace(/^- case-too-generic：/, '').trim() : '';
     const pSteer = actResp();
     await page.click('[data-testid="flow-steer-submit"]');
     const steerRes = await pSteer;
     const lastPref = steerRes && steerRes.data && steerRes.data.flow.segments.prefsLog.slice(-1)[0];
-    ok(steerRes && steerRes.success && steerRes.data.flow.activity && steerRes.data.flow.activity.kind === 'rework' && steerRes.data.flow.activity.args.item === 'L1:design' && lastPref.scope === 'course' && /本地企业产线/.test(lastPref.text) && lastPref.reasons.includes('case-too-generic'),
-      'SteerBox 真键入提交 → activity=rework（L1:design，带原话）；范围「全课」与点选原因记进偏好原话');
-    // D1（2026-09-30）：样章里点「不满意」→ 偏好面板出现 proposed（原因规范句 + 老师原话）→ 真点「采纳」→ active（库里也是）
+    const sp = steerRes && steerRes.data && steerRes.data.steerPref;
+    ok(steerRes && steerRes.success && steerRes.data.flow.activity && steerRes.data.flow.activity.kind === 'rework' && steerRes.data.flow.activity.args.item === 'L1:design' && /本地企业产线/.test(lastPref.text) && lastPref.reasons.includes('case-too-generic'),
+      'SteerBox 真键入提交 → activity=rework（L1:design）；原话与点选原因记进 prefsLog');
+    ok(sp && sp.status === 'active' && JSON.stringify(sp.lessonScope) === '[1]' && sp.stages.join() === 'design' && sp.text === `案例换成本地企业产线的真实检测工位；${mapped}`,
+      `D2：这句话 + 点选原因（按映射表转规范句）合成一条「这一节这一件」的生效偏好（lessonScope=[1]、stages=[design]）${sp ? '' : ' ← ' + JSON.stringify(steerRes && steerRes.data && Object.keys(steerRes.data))}`);
+    await page.waitForSelector('[data-testid="flow-steer-promote"]', { timeout: 10000 }).catch(() => {});
+    ok(await hit('[data-testid="flow-steer-promote"]') === 'ok', 'D2：提交后出现「升为全课」按钮（elementFromPoint 命中）');
+    await page.click('[data-testid="flow-steer-promote"]');
+    await page.waitForSelector('[data-testid="flow-steer-course"]', { timeout: 10000 }).catch(() => {});
+    const plC = await ipcRaw('v2:teacherPrefsList', { notebookId: S.C }, cookie);
+    const spNow = plC && plC.success && sp && plC.data.prefs.items.find((x) => x.id === sp.id);
+    ok(spNow && spNow.lessonScope === null && spNow.status === 'active' && plC.data.prefs.items.every((x) => x.source.kind !== 'sample_reject'), '真点「升为全课」→ 库里这条偏好 lessonScope=null（仍生效）；D2 起 steer 不再产出 sample_reject 提议');
+    if (sp) {
+      await page.waitForSelector(`[data-testid="pref-${sp.id}"][data-status="active"]`, { timeout: 15000 }).catch(() => {});
+      ok(await page.locator(`[data-testid="pref-${sp.id}"][data-status="active"]`).count() === 1, '偏好面板里这条显示为「生效」');
+    }
+
+    // ── 样章改动（D2）：改一件 → 列表出现 → 写理由 → 样章通过 → 偏好面板出现 proposed → 真点「采纳」──
+    await openCard('会话·样章改动课');
+    await page.waitForSelector('[data-testid="flow-root"][data-screen="sample"] [data-testid="flow-edits"]', { timeout: 20000 });
+    await page.waitForFunction(() => document.querySelector('[data-testid="flow-edits"]')?.getAttribute('data-count') === '0', null, { timeout: 15000 }).catch(() => {});
+    ok(await page.getAttribute('[data-testid="flow-edits"]', 'data-count') === '0' && S.Gflow.sampleSnapshot && S.Gflow.sampleSnapshot.items.homework, '样章改动课：bootstrap 落样章待审时记了快照；右栏「你改过的 0 件」');
+    // 老师在高级模式里改了作业（用页面同一套保存 / 确认接口改；UI 的编辑本身不在本门禁范围）
     {
-      const mapLine = fs.readFileSync(path.join(ROOT, 'prompts/teacher-prefs/reject-reasons.md'), 'utf8').split(/\r?\n/).find((l) => /^- case-too-generic：/.test(l.trim()));
-      const mapped = mapLine ? mapLine.trim().replace(/^- case-too-generic：/, '').trim() : '';
-      const pl0 = await ipcRaw('v2:teacherPrefsList', { notebookId: S.C }, cookie);
-      const items0 = (pl0 && pl0.success && pl0.data.prefs.items) || [];
-      const pm = items0.find((x) => x.text === mapped);
-      const po = items0.find((x) => /本地企业产线/.test(x.text));
-      ok(steerRes && steerRes.data && steerRes.data.prefsProposed && steerRes.data.prefsProposed.added === 2 && pm && po && [pm, po].every((x) => x.status === 'proposed' && x.source.kind === 'sample_reject' && x.stages.join() === 'design' && x.lessonScope === null),
-        `样章「不满意」→ 后端写成 2 条 proposed 偏好（原因规范句「${mapped.slice(0, 12)}…」+ 老师原话；来源 sample_reject、环节=教学设计、全课）${pm && po ? '' : ' ← ' + JSON.stringify({ proposed: steerRes && steerRes.data && steerRes.data.prefsProposed, list: pl0 && (pl0.success ? items0.map((x) => [x.text.slice(0, 16), x.status, x.source.kind, x.stages.join()]) : pl0.error) })}`);
-      if (pm) {
-        await page.waitForSelector(`[data-testid="pref-${pm.id}"][data-status="proposed"]`, { timeout: 20000 });
-        ok(await hit(`[data-testid="pref-adopt-${pm.id}"]`) === 'ok' && await hit(`[data-testid="pref-rewrite-${pm.id}"]`) === 'ok' && await hit(`[data-testid="pref-discard-${pm.id}"]`) === 'ok', '偏好面板里这条提议的「采纳 / 改写 / 丢弃」elementFromPoint 命中');
-        await page.click(`[data-testid="pref-adopt-${pm.id}"]`);
-        await page.waitForSelector(`[data-testid="pref-${pm.id}"][data-status="active"]`, { timeout: 15000 });
-        const pl1 = await ipcRaw('v2:teacherPrefsList', { notebookId: S.C }, cookie);
-        const now = pl1 && pl1.success && pl1.data.prefs.items.find((x) => x.id === pm.id);
-        ok(now && now.status === 'active' && pl1.data.limits.activeCount === 1 && /老师偏好/.test(pl1.data.preview) && pl1.data.preview.includes(mapped), '真点「采纳」→ 面板里变「生效」、库里 status=active、注入预览含这条（生效 1/10）');
-        // 改写弹窗：createPortal 挂 body、mask 是 .v2-modal-mask
-        await page.click(`[data-testid="pref-rewrite-${po.id}"]`);
-        await page.waitForSelector('[data-testid="prefs-rewrite-modal"]', { timeout: 5000 });
-        const pm2 = await page.evaluate(() => { const m = document.querySelector('[data-testid="prefs-rewrite-modal-mask"]'); return m ? { body: m.parentElement === document.body, mask: m.classList.contains('v2-modal-mask') } : null; });
-        ok(pm2 && pm2.body && pm2.mask && await hit('[data-testid="prefs-rewrite-save"]') === 'ok', '「改写」弹窗 createPortal 挂 body、mask 是 .v2-modal-mask，「保存」命中');
-        await page.click('[data-testid="prefs-rewrite-modal-close"]');
-        await page.waitForSelector('[data-testid="prefs-rewrite-modal"]', { state: 'detached', timeout: 5000 });
-      }
+      const tasks = [{ id: 'h1', type: 'practice', title: '搭建光敏电阻检测电路（老师改：加一张评分表）', description: '按课堂电路图搭建并记录三种光照下的阻值，对照评分表自评', deliverables: '电路照片 + 数据表 + 自评表', estimatedMinutes: 90, knowledgePoints: ['光敏电阻'], evaluationCriteria: ['电路正确', '数据完整', '结论合理'] }];
+      const r = await ipc('v2:homeworkSave', { notebookId: S.G, metadata: { lessonNumber: 1, topic: TOPICS[0], theoryHours: 1, practiceHours: 1 }, content: { tasks } }, cookie);
+      await ipc('v2:homeworkConfirm', { notebookId: S.G, homeworkId: Number(r.homeworkId) }, cookie);
+    }
+    ok(await hit('[data-testid="flow-edits-refresh"]') === 'ok', '「你改过的件」刷新按钮 elementFromPoint 命中');
+    await page.click('[data-testid="flow-edits-refresh"]');
+    await page.waitForSelector('[data-testid="flow-edit-L1:homework"]', { timeout: 15000 }).catch(() => {});
+    const editRows = await page.locator('[data-testid="flow-edits"] li').count();
+    ok(editRows === 1 && await page.getAttribute('[data-testid="flow-edits"]', 'data-count') === '1' && /第 1 节 作业/.test(await page.textContent('[data-testid="flow-edit-L1:homework"]').catch(() => '')), `改一件（作业）→ 真点「刷新」→ 列表恰好 1 行「第 1 节 作业 · 你改过」（${editRows} 行）`);
+    const whySel = '[data-testid="flow-edit-reason-L1:homework"]';
+    ok(await hit(whySel) === 'ok', '理由输入框 elementFromPoint 命中');
+    await page.click(whySel);
+    await page.keyboard.type('作业都要附一张评分表让学生自评', { delay: 15 });
+    await page.click('[data-testid="flow-approve"]');
+    await page.waitForSelector('[data-testid="flow-approve-modal"]', { timeout: 10000 });
+    ok(/改过 1 件，写了理由的 1 条/.test(await page.textContent('[data-testid="flow-approve-edits"]')), '样章通过弹窗写明「你改过 1 件，写了理由的 1 条会记成偏好提议」');
+    await page.click('[data-testid="flow-approve-reason"]');
+    await page.keyboard.type('样章整体节奏很好', { delay: 15 });
+    const pAp = actResp();
+    await page.click('[data-testid="flow-approve-go"]');
+    const apRes = await pAp;
+    const pp = apRes && apRes.data && apRes.data.prefsProposed;
+    ok(apRes && apRes.success && pp && pp.added === 2 && pp.edits === 1 && pp.fromEdits.length === 1 && pp.fromEdits[0].item === 'L1:homework', `真点「开始批量」→ 样章通过：改动 1 件、理由 1 条 → 1 条逐件提议 + 1 条「满意在哪」提议${apRes && apRes.success ? '' : ' ← ' + (apRes && apRes.error)}`);
+    const plG = await ipcRaw('v2:teacherPrefsList', { notebookId: S.G }, cookie);
+    const itemsG = (plG && plG.success && plG.data.prefs.items) || [];
+    const pe = itemsG.find((x) => x.text === '作业都要附一张评分表让学生自评');
+    const pg = itemsG.find((x) => x.text === '样章整体节奏很好');
+    ok(pe && pe.status === 'proposed' && pe.source.kind === 'sample_edit' && pe.stages.join() === 'homework' && pe.lessonScope === null && pg && pg.status === 'proposed' && pg.stages.join() === '*',
+      '库里：逐件理由 → proposed（sample_edit、stages=[homework]、不限节）；满意在哪 → proposed（全部环节）');
+    if (pe && pg) {
+      await page.waitForSelector(`[data-testid="pref-${pe.id}"][data-status="proposed"]`, { timeout: 30000 }).catch(() => {});
+      ok(await page.locator(`[data-testid="pref-${pe.id}"][data-status="proposed"]`).count() === 1, `样章通过后（${await page.getAttribute('[data-testid="flow-root"]', 'data-screen').catch(() => '?')} 屏）偏好面板出现这条 proposed`);
+      ok(await hit(`[data-testid="pref-adopt-${pe.id}"]`) === 'ok' && await hit(`[data-testid="pref-rewrite-${pe.id}"]`) === 'ok' && await hit(`[data-testid="pref-discard-${pe.id}"]`) === 'ok', '偏好面板里这条提议的「采纳 / 改写 / 丢弃」elementFromPoint 命中');
+      await page.click(`[data-testid="pref-adopt-${pe.id}"]`);
+      await page.waitForSelector(`[data-testid="pref-${pe.id}"][data-status="active"]`, { timeout: 15000 }).catch(() => {});
+      const pl1 = await ipcRaw('v2:teacherPrefsList', { notebookId: S.G }, cookie);
+      const now = pl1 && pl1.success && pl1.data.prefs.items.find((x) => x.id === pe.id);
+      ok(now && now.status === 'active' && pl1.data.limits.activeCount === 1 && /老师偏好/.test(pl1.data.preview) && pl1.data.preview.includes('作业都要附一张评分表') && await page.locator(`[data-testid="pref-${pe.id}"][data-status="active"]`).count() === 1,
+        '真点「采纳」→ 面板里变「生效」、库里 status=active、注入预览含这条（生效 1/10）');
+      await page.click(`[data-testid="pref-rewrite-${pg.id}"]`);
+      await page.waitForSelector('[data-testid="prefs-rewrite-modal"]', { timeout: 5000 });
+      const pm2 = await page.evaluate(() => { const m = document.querySelector('[data-testid="prefs-rewrite-modal-mask"]'); return m ? { body: m.parentElement === document.body, mask: m.classList.contains('v2-modal-mask') } : null; });
+      ok(pm2 && pm2.body && pm2.mask && await hit('[data-testid="prefs-rewrite-save"]') === 'ok', '「改写」弹窗 createPortal 挂 body、mask 是 .v2-modal-mask，「保存」命中');
+      await page.click('[data-testid="prefs-rewrite-modal-close"]');
+      await page.waitForSelector('[data-testid="prefs-rewrite-modal"]', { state: 'detached', timeout: 5000 });
     }
 
     // ── 验收：只看红黄行数 = red + yellow；红项无通过；黄项一键确认生效 ──
@@ -479,6 +533,28 @@ async function main() {
     ok(await page.getAttribute('[data-testid="wb-product-quiz"]', 'aria-selected') === 'true' && await page.getAttribute('[data-testid="wb-root"]', 'data-lesson') === '2', '下钻到高级模式第 2 节测验');
     await page.click('[data-testid="flow-back-to-flow"]');
     await page.waitForSelector('[data-testid="flow-root"][data-screen="acceptance"]', { timeout: 15000 });
+
+    // D2：验收里对一件点「重做…」→ 弹窗里真键入一句话 → activity=rework；写成该节该件的生效偏好；弹窗里「升为全课」
+    await page.waitForSelector('[data-testid="flow-acc-row"][data-key="L2:quiz"] [data-testid="flow-acc-steer"]', { timeout: 15000 });
+    await page.click('[data-testid="flow-acc-row"][data-key="L2:quiz"] [data-testid="flow-acc-steer"]');
+    await page.waitForSelector('[data-testid="flow-steer-modal"] [data-testid="flow-steer-text"]', { timeout: 5000 });
+    await page.click('[data-testid="flow-steer-modal"] [data-testid="flow-steer-text"]');
+    await page.keyboard.type('题目全部改成情境题', { delay: 15 });
+    ok(await hit('[data-testid="flow-steer-modal"] [data-testid="flow-steer-submit"]') === 'ok', '验收「重做…」弹窗里的「按这句话重做」elementFromPoint 命中');
+    const pAccSteer = actResp();
+    await page.click('[data-testid="flow-steer-modal"] [data-testid="flow-steer-submit"]');
+    const accSteer = await pAccSteer;
+    const asp = accSteer && accSteer.data && accSteer.data.steerPref;
+    ok(accSteer && accSteer.success && accSteer.data.flow.activity && accSteer.data.flow.activity.kind === 'rework' && accSteer.data.flow.activity.args.item === 'L2:quiz' && asp && asp.text === '题目全部改成情境题' && JSON.stringify(asp.lessonScope) === '[2]' && asp.stages.join() === 'quiz' && asp.status === 'active',
+      `验收里对第 2 节测验点 steer → 真键入 → activity=rework；这句话写成第 2 节测验的生效偏好${accSteer && accSteer.success ? '' : ' ← ' + (accSteer && accSteer.error)}`);
+    await page.waitForSelector('[data-testid="flow-steer-modal"] [data-testid="flow-steer-promote"]', { timeout: 10000 }).catch(() => {});
+    ok(await page.locator('[data-testid="flow-steer-modal"]').count() === 1 && await hit('[data-testid="flow-steer-modal"] [data-testid="flow-steer-promote"]') === 'ok', '写成偏好后弹窗不关，给「升为全课」（命中）');
+    await page.click('[data-testid="flow-steer-modal"] [data-testid="flow-steer-promote"]');
+    await page.waitForSelector('[data-testid="flow-steer-modal"] [data-testid="flow-steer-course"]', { timeout: 10000 }).catch(() => {});
+    const plD = await ipcRaw('v2:teacherPrefsList', { notebookId: S.D }, cookie);
+    const dNow = plD && plD.success && asp && plD.data.prefs.items.find((x) => x.id === asp.id);
+    ok(dNow && dNow.lessonScope === null && dNow.stages.join() === 'quiz', '真点「升为全课」→ 库里 lessonScope=null（之后各节测验都带上；不重做其它节）');
+    await page.click('[data-testid="flow-steer-modal-close"]').catch(() => {});
 
     ok(errors.length === 0, `全程无未捕获 JS 错误${errors.length ? '（' + errors.slice(0, 3).join(' | ') + '）' : ''}`);
     await bctx.close();

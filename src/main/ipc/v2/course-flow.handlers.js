@@ -11,6 +11,14 @@
  *   proposePrefs · recordPreference（老师原话记进 flow.segments.prefsLog；D1 起同时写成本课程的 proposed 偏好 + 反馈台账一行，见 proposeFlowPrefs）/
  *   unlockReport（报告闸按 hasUnreviewedAutoPath 自然解锁，这里只回报）。
  *   v2:courseFlowTimeline     按 flow_id 读运行事件
+ * D2（2026-09-30，零新增 AI 调用）：
+ *   · 样章改动 → 偏好：Get 在样章待审时回 sampleEdits（进入样章待审时的快照 vs 现在，逐件比哈希；件 = 节 × 环节）；
+ *     approveSample{edits:[{item, reason}]} 服务器重算改动清单，**每条老师亲口写的理由**写成一条 proposed 偏好
+ *     （source.kind='sample_edit'、stages=[该件环节]、lessonScope=null）；没写理由的改动只列出 / 记台账，不生成偏好；不在改动清单里的理由不采信。
+ *   · 一句话引导全环节化：steer{item, note, reasons} → 先写一条按节的**生效**偏好（lessonScope=[该节]、stages=[该件环节]、来源 steer；
+ *     原话 + 原因规范句合成一条）→ 再登记重做该件（+ 本节下游）；生成时经 contextInjectionText 的偏好块带上这句话（生成器签名不变）。
+ *     设计照旧另走 teacherInstruction（同一句话）。「升为全课」= 该偏好 lessonScope 改 null（v2:teacherPrefsSave update）。
+ *     偏好写不进生效（10 条 / 600 字上限）→ PREFS_LIMIT，不登记重做（不然重做时 AI 看不到这句话）；转移落库失败 → 偏好回滚。
  * 纪律：会话代码零 force 确认 / 零"知情跳过审核"（H10，门禁静态断言）；只经现有确认 handler 写 confirmed（B2 起）；
  *   会话通道不进 credit.CHANNEL_STAGE（子调用走已计量 handler，同一幂等键只扣一次）。
  * 桌面版 / JSON 账本：一律 code:'NO_SERVER_FLOW'（老师拍板⑩：桌面版不提供课程会话）。
@@ -149,7 +157,8 @@ async function computeFacts(db, tenant, flow, action, args) {
   }
   return f;
 }
-function extraPatchFor(flow, action, args) {
+/** ctx（D2）：{ steerText?（steer 合成的那句话）, segments?（approveSample 已带上改动清单的 segments）} */
+function extraPatchFor(flow, action, args, ctx = null) {
   const out = {};
   if (action === 'submitIntake' && (args.noMaterials !== undefined || args.specialRequirements !== undefined)) {
     const plan = { ...(flow.plan || defaultPlan()) };
@@ -158,52 +167,104 @@ function extraPatchFor(flow, action, args) {
   }
   if (action === 'confirmBlueprint' && Number(args.sampleLesson) > 0) out.sampleLesson = Number(args.sampleLesson);
   if (action === 'reviseBlueprint') out.activityArgs = { text: String(args.text || '').slice(0, 1000), lessonNumbers: (Array.isArray(args.lessonNumbers) ? args.lessonNumbers : (args.lessonNumber ? [args.lessonNumber] : [])).map(Number).filter((n) => n > 0) };
-  if (action === 'steer') out.activityArgs = { item: String(args.item || ''), text: String(args.text || '').slice(0, 1000) };
-  // proposePrefs / recordPreference（D 批前只记录）：老师原话记进 flow.segments.prefsLog，不写任何偏好、不影响生成
-  const said = String(args.reason || args.text || '').trim();
+  if (action === 'steer') out.activityArgs = { item: String(args.item || ''), text: String((ctx && ctx.steerText) || '').slice(0, 1000) };   // D2：设计重做的 teacherInstruction = 与偏好同一句
+  // proposePrefs / recordPreference：老师原话记进 flow.segments.prefsLog（审计留痕；偏好本身在 notebook.teacherPrefs，见 D1 / D2）
+  const own = String(action === 'steer' && args.note !== undefined ? args.note : (args.reason || args.text || '')).trim();
+  const said = own || (action === 'steer' && ctx && ctx.steerText ? ctx.steerText : '');
+  const segs0 = (ctx && ctx.segments) || null;
   if ((action === 'approveSample' || action === 'steer') && said) {
-    const segs = { ...(flow.segments || {}) };
-    const scope = args.scope === 'course' ? 'course' : 'lesson';   // B3 SteerBox「仅这节 / 全课」——D 批前只记录，不影响生成
-    segs.prefsLog = [...(Array.isArray(segs.prefsLog) ? segs.prefsLog : []), { at: new Date().toISOString(), action, item: action === 'steer' ? String(args.item || '') : null, scope, reasons: (Array.isArray(args.reasons) ? args.reasons : []).map(String).slice(0, 6), text: said.slice(0, 1000), status: 'recorded' }].slice(-100);
+    const segs = { ...(segs0 || flow.segments || {}) };
+    const scope = args.scope === 'course' ? 'course' : 'lesson';
+    segs.prefsLog = [...(Array.isArray(segs.prefsLog) ? segs.prefsLog : []), { at: new Date().toISOString(), action, item: action === 'steer' ? String(args.item || '') : null, scope, reasons: (Array.isArray(args.reasons) ? args.reasons : []).map(String).slice(0, 6), text: said.slice(0, 1000), ...(action === 'steer' && ctx && ctx.steerText ? { prefText: ctx.steerText } : {}), status: 'recorded' }].slice(-100);
     out.segments = segs;
-  }
+  } else if (segs0) out.segments = segs0;
   return out;
 }
-/** steer 参数校验（B2 只支持：该节该件无文字重做；教学设计带文字重做）。不合法 → 错误文案；合法 → null */
+/** steer 参数校验：要指明哪一件；样章阶段只改样章节。D2 起任何环节都可以带一句话（写成按节偏好） */
 function steerProblem(flow, args) {
   const it = outcomeLib.parseKey(args && args.item);
   const stages = (flow.plan && Array.isArray(flow.plan.stages)) ? flow.plan.stages : machine.DEFAULT_STAGES;
   if (!it || !stages.includes(it.stage)) return '没指明要重做哪一件（item 形如 L3:ppt）';
-  if (String((args && args.text) || '').trim() && it.stage !== 'design') return '课程会话这一版只支持「重做该节该件（不带文字）」和「教学设计带文字重做」；其它件要按意见改，请到高级模式手改';
   if (flow.status === 'sample_review' && it.lessonNumber !== Number(flow.sampleLesson)) return `样章阶段只能重做样章第 ${flow.sampleLesson} 节的件`;
   return null;
 }
 const REWORK_LIMIT_TEXT = '重做次数已达上限，请到高级模式手改';
+
 /**
- * D1（2026-09-30）：样章通过的理由 / 一句话改 → 本课程的偏好**提议**（proposed，不注入；老师在偏好面板「采纳」才生效）+ 反馈台账一行。
- *   来源：样章通过 = sample_edit（全部环节、全课）；样章阶段的一句话改 = sample_reject；验收阶段 = steer。
- *   一句话改：环节 = 该件的环节；「仅这节」→ lessonScope=[该节]，「全课」→ 不限节。勾的原因按确定性映射表转规范句（零 AI），老师原话另成一条。
- *   老师原话优先取 args.note（SteerBox 单独传的那句话）；旧前端没有 note 时退回 reason / text。
- * 在转移落库之后调用；失败只告警，不影响会话。
+ * D2 一句话引导 → 一条按节的**生效**偏好的输入（纯函数，零 AI）：
+ *   文字 = 老师原话（args.note；旧前端没有 note 时退回 text / reason）+ 勾的原因规范句（D1 同一张映射表），合成一条（teacher-prefs.composeSteerText）；
+ *   环节 = 该件环节；lessonScope = [该节]（args.scope === 'course' = 已「升为全课」→ 不限节）；来源 steer。
+ *   没字也没可映射的原因 → null（纯重做，不写偏好）；原话超 120 字 → 抛 PrefsError TEXT_TOO_LONG。
  */
-async function proposeFlowPrefs(db, tenant, flow, action, args) {
+function steerPrefInput(flow, args = {}, at = null) {
+  const it = outcomeLib.parseKey(args && args.item);
+  if (!it) return null;
+  const note = args.note !== undefined ? args.note : (args.text !== undefined ? args.text : (args.reason || ''));
+  const reasons = (Array.isArray(args.reasons) ? args.reasons : []).map(String).slice(0, 6);
+  const { text, dropped } = prefsSvc.composeSteerText({ note, reasons });
+  if (!text) return null;
+  return {
+    text, dropped, item: outcomeLib.keyOf(it.lessonNumber, it.stage), lessonNumber: it.lessonNumber, stage: it.stage, reasons,
+    input: { text, stages: [it.stage], lessonScope: args.scope === 'course' ? null : [it.lessonNumber], status: 'active',
+      source: { kind: 'steer', lessonNumber: it.lessonNumber, stage: it.stage, artifactId: null, reasons, ...(at ? { at } : {}) } },
+  };
+}
+/** 把 steer 偏好写成生效（登记重做之前）。写不进生效（上限）→ 抛 PREFS_LIMIT，一个字都不落库。返回 { before（回滚用）, pref } */
+async function writeSteerPref(db, flow, steer, at) {
+  const { prefs: before } = await prefsSvc.loadPrefs(db, flow.notebookId);
+  const r = prefsSvc.addItem(before, steer.input, { now: at });
+  if (r.item.status !== 'active') throw new prefsSvc.PrefsError('PREFS_LIMIT', `生效偏好已满（最多 ${prefsSvc.MAX_ACTIVE} 条、整块 ${prefsSvc.MAX_BLOCK_CHARS} 字）——这句话生效不了、重做时 AI 看不到它，所以先没登记重做；请在「老师偏好」里停用一条再点「按这句话重做」`);
+  await prefsSvc.savePrefs(db, flow.notebookId, r.prefs);
+  const it = r.item;
+  return { before, pref: { id: it.id, text: it.text, stages: it.stages, lessonScope: it.lessonScope, status: it.status, action: r.action, ...(r.mergedFrom ? { mergedFrom: r.mergedFrom } : {}), ...(steer.dropped.length ? { dropped: steer.dropped } : {}) } };
+}
+/** approveSample 的逐件理由：[{item, reason}] 或 {item: reason} → { item: reason } */
+function editReasonsOf(args) {
+  const out = {};
+  const e = args && args.edits;
+  if (Array.isArray(e)) { for (const x of e) if (x && x.item) out[String(x.item)] = String(x.reason == null ? '' : x.reason); }
+  else if (e && typeof e === 'object') { for (const [k, v] of Object.entries(e)) out[String(k)] = String(v == null ? '' : v); }
+  return out;
+}
+/**
+ * 样章通过 → 偏好**提议**（proposed，不注入；老师在偏好面板「采纳」才生效）+ 反馈台账。在转移落库之后调用；失败只告警，不影响会话。
+ *   D1：「满意在哪」一句话（args.note / reason，可选）→ 一条全部环节、全课的提议（来源 sample_edit）；勾的原因按映射表转规范句。
+ *   D2：服务器算出的「改过的件」逐件对老师写的理由——每条理由一条提议（stages=[该件环节]、lessonScope=null、来源 sample_edit）；
+ *       没写理由的只记台账不生成偏好；理由对应的件不在改动清单里 → 不采信（回 ignored）。第一版不做 AI 归纳（零 AI）。
+ */
+async function proposeApprovePrefs(db, tenant, flow, args, edits, at) {
   const reasons = (Array.isArray(args.reasons) ? args.reasons : []).map(String).slice(0, 6);
   const own = String(args.note !== undefined ? args.note : (args.reason || args.text || '')).trim();
-  if (!own && !reasons.length) return null;
-  let stage = null; let lessonNumber = null; let lessonScope = null;
-  if (action === 'steer') {
-    const it = outcomeLib.parseKey(args.item);
-    if (it) { stage = it.stage; lessonNumber = it.lessonNumber; }
-    if (args.scope !== 'course' && lessonNumber) lessonScope = [lessonNumber];
+  const inputs = (own || reasons.length) ? prefsSvc.rejectReasonPrefs({ reasons, note: own, stage: null, lessonNumber: null, artifactId: null, kind: 'sample_edit', lessonScope: null, at }) : [];
+  const nGeneric = inputs.length;
+  const given = editReasonsOf(args);
+  const editItems = new Set((edits || []).map((e) => e.item));
+  const withReason = [];
+  for (const e of (edits || [])) {
+    const why = prefsSvc.cleanText(given[e.item]);
+    if (!why) continue;
+    withReason.push(e.item);
+    inputs.push({ text: why, stages: [e.stage], lessonScope: null, status: 'proposed', source: { kind: 'sample_edit', lessonNumber: e.lessonNumber, stage: e.stage, artifactId: (e.after && e.after.artifactId) || null, reasons: [], at } });
   }
-  const kind = action === 'approveSample' ? 'sample_edit' : (flow.status === 'sample_review' ? 'sample_reject' : 'steer');
-  const at = new Date().toISOString();
-  const inputs = prefsSvc.rejectReasonPrefs({ reasons, note: own, stage, lessonNumber, artifactId: null, kind, lessonScope, at });
-  const r = await prefsSvc.proposeMany(db, flow.notebookId, inputs, { now: at });
+  const ignored = Object.keys(given).filter((k) => prefsSvc.cleanText(given[k]) && !editItems.has(k));
+  const r = inputs.length ? await prefsSvc.proposeMany(db, flow.notebookId, inputs, { now: at }) : { added: 0, merged: 0, items: [] };
   try {
-    await feedback.record(action === 'approveSample' ? 'sample_edit' : 'steer', { notebookId: flow.notebookId, lessonNumber, stage, reasons, text: own, meta: { flowId: flow.id, action, item: args.item || null, scope: args.scope || null, prefKind: kind }, at }, { tenant });
+    if (own || reasons.length) await feedback.record('sample_edit', { notebookId: flow.notebookId, lessonNumber: null, stage: null, reasons, text: own, meta: { flowId: flow.id, action: 'approveSample', item: null, prefKind: 'sample_edit' }, at }, { tenant });
+    for (const e of (edits || [])) {
+      await feedback.record('sample_edit', { notebookId: flow.notebookId, lessonNumber: e.lessonNumber, stage: e.stage, artifactId: (e.after && e.after.artifactId) || null, reasons: [], text: prefsSvc.cleanText(given[e.item]), meta: { flowId: flow.id, action: 'approveSample', item: e.item, edit: e.kind, before: e.before, after: e.after, hasReason: withReason.includes(e.item) }, at }, { tenant });
+    }
   } catch (e) { console.warn('[course-flow] 反馈台账写入失败（偏好提议已写）：' + e.message); }
-  return { added: r.added, merged: r.merged, ids: r.items.map((x) => x.id) };
+  const ids = r.items.map((x) => x.id);
+  return { added: r.added, merged: r.merged, ids, edits: (edits || []).length, fromEdits: withReason.map((item, i) => ({ item, id: ids[nGeneric + i] })), ...(ignored.length ? { ignored } : {}) };
+}
+/** steer 的反馈台账一行（偏好已在登记重做前写好）；失败只告警 */
+async function recordSteer(tenant, flow, args, steer, steerPref, at) {
+  const reasons = (Array.isArray(args.reasons) ? args.reasons : []).map(String).slice(0, 6);
+  const it = outcomeLib.parseKey(args.item) || {};
+  if (!steer && !reasons.length) return;
+  try {
+    await feedback.record('steer', { notebookId: flow.notebookId, lessonNumber: it.lessonNumber || null, stage: it.stage || null, reasons, text: steer ? steer.text : '', meta: { flowId: flow.id, action: 'steer', item: args.item || null, scope: args.scope || null, prefKind: 'steer', prefId: steerPref ? steerPref.id : null, status: flow.status }, at }, { tenant });
+  } catch (e) { console.warn('[course-flow] 反馈台账写入失败（偏好已写）：' + e.message); }
 }
 /** 手动批量 / 目标直达还在跑 → 会话不登记段单（与 batch-run / autopath 里的托管守卫互为两面） */
 async function manualRunLive(ja, notebookId) {
@@ -248,7 +309,12 @@ function register(ipcMain, getDeps) {
           estimate = await estimateFor(tenant, flow, rows.map((r) => Number(r.session)).filter((n) => n !== Number(flow.sampleLesson)), machine.batchStagesOf(flow));
         } catch (e) { estimate = { ok: true, metered: false, need: 0, error: e.message }; }
       }
-      return { success: true, data: { flow, statusLabel: machine.STATUS_LABEL[flow.status] || flow.status, allowed: machine.allowedEvents(flow), liveJobs: jobs.map((j) => ({ id: j.id, status: j.status })), healed, pilot, ...(estimate ? { estimate } : {}) } };
+      // D2：样章待审时回「老师改过的件」（快照 vs 现在逐件比哈希，零 AI）；与 approveSample 生成偏好时服务器重算的是同一个函数
+      let sampleEdits = null;
+      if (flow.status === 'sample_review') {
+        try { const { db } = getDeps(); sampleEdits = flow.sampleSnapshot ? await segments.sampleEdits(db, flow) : []; } catch (e) { sampleEdits = null; }
+      }
+      return { success: true, data: { flow, statusLabel: machine.STATUS_LABEL[flow.status] || flow.status, allowed: machine.allowedEvents(flow), liveJobs: jobs.map((j) => ({ id: j.id, status: j.status })), healed, pilot, ...(estimate ? { estimate } : {}), ...(sampleEdits ? { sampleEdits, snapshotAt: (flow.sampleSnapshot && flow.sampleSnapshot.at) || null } : {}) } };
     } catch (e) { return errOut(e); }
   });
 
@@ -272,7 +338,9 @@ function register(ipcMain, getDeps) {
       const b = await bootstrap(db, notebookId, plan, args);
       // B3：现有课程 bootstrap 直接落到验收 → 当场算一次 outcome（与 T11 同一个 computeOutcome），验收页才有红黄绿可看
       const outcome = b.status === 'acceptance' ? await segments.computeOutcome(db, { notebookId, plan, segments: {} }) : null;
-      const { flow, reused } = await flowStore.create({ tenant, notebookId, status: b.status, requiredAction: b.requiredAction, plan, sampleLesson: b.sampleLesson, outcome });
+      // D2：直接落样章待审 → 当场记样章快照（与 T05 同一个 snapshotSample），之后老师改了哪件才认得出
+      const sampleSnapshot = b.status === 'sample_review' && Number(b.sampleLesson) > 0 ? await segments.snapshotSample(db, { notebookId, plan, sampleLesson: b.sampleLesson }) : null;
+      const { flow, reused } = await flowStore.create({ tenant, notebookId, status: b.status, requiredAction: b.requiredAction, plan, sampleLesson: b.sampleLesson, outcome, sampleSnapshot });
       if (!reused) await flowStore.logEvent({ tenant, flowId: flow.id, notebookId, type: 'flow.open', payload: { status: flow.status, reason: b.reason } });
       return { success: true, data: { flow, reused, bootstrap: b.reason, allowed: machine.allowedEvents(flow) } };
     } catch (e) { return errOut(e); }
@@ -308,9 +376,15 @@ function register(ipcMain, getDeps) {
         const rows = await ap.scheduleRows(db, flow.notebookId);
         if (rows.length) args.sampleLesson = Math.min(...rows.map((r) => Number(r.session)));
       }
+      const at = new Date().toISOString();
+      let steer = null;   // D2：一句话 → 按节生效偏好（校验在转移之前：原话超 120 字直接拒，不计重做次数）
       if (action === 'steer' && ['sample_review', 'acceptance'].includes(flow.status)) {
         const bad = steerProblem(flow, args);
         if (bad) return { success: false, code: 'BAD_REQUEST', noRetry: true, error: bad, data: { flow } };
+        try { steer = steerPrefInput(flow, args, at); } catch (e) {
+          if (e instanceof prefsSvc.PrefsError) return { success: false, code: e.code, noRetry: true, error: e.message, data: { flow } };
+          throw e;
+        }
       }
       const facts = await computeFacts(db, tenant, flow, action, args);
       const preview = machine.transition(flow, action, facts, args);
@@ -335,7 +409,14 @@ function register(ipcMain, getDeps) {
         if (m) return { success: false, code: 'MANUAL_RUN_LIVE', noRetry: true, error: `这门课有一个手动${m.channel === 'v2:batchRun' ? '批量' : '目标直达'}任务（#${m.id}）还在跑，会话先不开段；等它结束或先停掉`, data: { flow, run: m } };
       }
       const { _estimate, _intake, _outcome, _sampleRed, ...factsOnly } = facts;   // eslint-disable-line no-unused-vars
-      const extraPatch = extraPatchFor(flow, action, args);
+      // D2 样章通过：服务器重算「改过的件」（不信前端的清单），随转移记进 segments.sampleEdits（审计），转移后逐条理由写提议
+      let edits = null; let segsWithEdits = null;
+      if (action === 'approveSample') {
+        edits = flow.sampleSnapshot ? await segments.sampleEdits(db, flow) : [];
+        const given = editReasonsOf(args);
+        segsWithEdits = { ...(flow.segments || {}), sampleEdits: { at, items: edits.map((e) => ({ item: e.item, stage: e.stage, kind: e.kind, reason: prefsSvc.cleanText(given[e.item]).slice(0, 120) })) } };
+      }
+      const extraPatch = extraPatchFor(flow, action, args, { steerText: steer ? steer.text : '', segments: segsWithEdits });
       const executed = [];
       // 逐件通过：先只翻 reviewed（v2:autoPathMarkReviewed，不翻 confirmed、不标下游脏），再重算 outcome，与转移同一事务落库
       // B3 拍板①：黄草稿（复核只有 warn、还没确认）先经该环节现有确认 handler 确认（segments.confirmDraft，不绕复核、零强制），确认不了的不翻 reviewed、如实回报
@@ -357,7 +438,21 @@ function register(ipcMain, getDeps) {
       if (preview.effects.some((e) => e.kind === 'computeOutcome')) { extraPatch.outcome = await segments.computeOutcome(db, flow); executed.push('computeOutcome'); }
       if (action === 'finish' && _outcome) extraPatch.outcome = _outcome;
       if (preview.effects.some((e) => e.kind === 'proposePrefs' || e.kind === 'recordPreference')) executed.push(action === 'steer' ? 'recordPreference' : 'proposePrefs');
-      const out = await flowStore.applyTransition({ tenant, flowId, event: action, facts: factsOnly, args, expectedRev: rev, extraPatch });
+      // D2：先把这句话写成生效偏好，再登记重做（段单一登记 Worker 就可能领走——偏好必须先在库里）；转移落库失败 → 偏好回滚
+      let steerWrite = null;
+      if (steer) {
+        try { steerWrite = await writeSteerPref(db, flow, steer, at); } catch (e) {
+          if (e instanceof prefsSvc.PrefsError) return { success: false, code: e.code, noRetry: true, error: e.message, data: { flow } };
+          throw e;
+        }
+      }
+      let out;
+      try {
+        out = await flowStore.applyTransition({ tenant, flowId, event: action, facts: factsOnly, args, expectedRev: rev, extraPatch });
+      } catch (e) {
+        if (steerWrite) { try { await prefsSvc.savePrefs(db, flow.notebookId, steerWrite.before); } catch (e2) { console.warn('[course-flow] steer 偏好回滚失败：' + e2.message); } }
+        throw e;
+      }
       // 蓝图确认：进度表与全部设计只翻 reviewed（老师看过蓝图 = 复核过；不翻 confirmed、不走 confirmX，下游不标脏）
       if (action === 'confirmBlueprint') {
         for (const st of ['schedule', 'design']) await invokeHandler('v2:autoPathMarkReviewed', { notebookId: flow.notebookId, stage: st });
@@ -373,10 +468,11 @@ function register(ipcMain, getDeps) {
       const deferred = out.transition.effects.filter((e) => !EXECUTED_EFFECTS.has(e.kind)).map((e) => e.kind);
       await flowStore.logEvent({ tenant, flowId, notebookId: flow.notebookId, type: 'flow.act', payload: { action, rule: out.transition.rule, from: out.transition.from, to: out.transition.to, jobId: out.job ? out.job.id : null, cancelled: out.cancelled, executed, deferred } });
       let prefsProposed = null;
-      if (action === 'approveSample' || action === 'steer') {
-        try { prefsProposed = await proposeFlowPrefs(db, tenant, flow, action, args); } catch (e) { console.warn('[course-flow] 偏好提议写入失败：' + e.message); }
+      if (action === 'approveSample') {
+        try { prefsProposed = await proposeApprovePrefs(db, tenant, flow, args, edits || [], at); } catch (e) { console.warn('[course-flow] 偏好提议写入失败：' + e.message); }
       }
-      return { success: true, data: { flow: out.flow, ...(prefsProposed ? { prefsProposed } : {}), transition: { rule: out.transition.rule, from: out.transition.from, to: out.transition.to }, job: out.job ? { id: out.job.id, status: out.job.status } : null, cancelled: out.cancelled, executedEffects: executed, deferredEffects: deferred, allowed: machine.allowedEvents(out.flow), ...(_estimate ? { estimate: _estimate } : {}), ...(report ? { report } : {}), ...(acceptFailures.length ? { acceptFailures } : {}) } };
+      if (action === 'steer') await recordSteer(tenant, flow, args, steer, steerWrite && steerWrite.pref, at);
+      return { success: true, data: { flow: out.flow, ...(prefsProposed ? { prefsProposed } : {}), ...(steerWrite ? { steerPref: steerWrite.pref } : {}), ...(edits ? { sampleEdits: edits } : {}), transition: { rule: out.transition.rule, from: out.transition.from, to: out.transition.to }, job: out.job ? { id: out.job.id, status: out.job.status } : null, cancelled: out.cancelled, executedEffects: executed, deferredEffects: deferred, allowed: machine.allowedEvents(out.flow), ...(_estimate ? { estimate: _estimate } : {}), ...(report ? { report } : {}), ...(acceptFailures.length ? { acceptFailures } : {}) } };
     } catch (e) { return errOut(e); }
   });
 
@@ -443,4 +539,4 @@ function register(ipcMain, getDeps) {
   });
 }
 
-module.exports = { register, intakeCheck, bootstrap, computeFacts, defaultPlan };
+module.exports = { register, intakeCheck, bootstrap, computeFacts, defaultPlan, steerPrefInput, editReasonsOf };
