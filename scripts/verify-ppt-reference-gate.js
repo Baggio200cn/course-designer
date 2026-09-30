@@ -15,6 +15,8 @@
  *   ⑤ 目标直达：参考不齐 → 课件阶段失败写明缺项、讲稿不开工；源码无空数组字面量；三类齐时参考 / 模板读库
  *   ⑥ 接线与防回归：无 `|| 'gnfz'` 兜底；前端不再自写三类规则；preload；闸门在建 AI 客户端之前
  *   ⑦ 上传：PptStage 不再整文件拼串；>20MB 走 /api/upload（mock fetch 行为）；全渲染端只 file-ingest 一处整文件转码（图片白名单）
+ *   ⑧ 参考改用途（2026-09-30 老师线上反馈）：风格参考 ⇄ 内容素材只改 purpose、确认状态不变；落库后服务器计数 / 结论随之变；
+ *      已选用按 (用途, 文件名)；内容页签列未标用途候选；待确认横幅取 filename
  * 不调真 AI、不碰真库。
  */
 const fs = require('fs');
@@ -294,6 +296,85 @@ async function importEsm(rel) {
     const r4 = await fi.readFileToText({ name: 'huge.pptx', size: 250 * 1024 * 1024 }, api, {});
     ok(r4.ok === false && /超过 200MB/.test(r4.error), '⑦ >200MB 前端直接拦（不白传）');
     delete global.window; delete global.fetch; delete global.FileReader;
+  }
+
+  // ── ⑧ 参考改用途 / 已选用按用途 / 未标用途候选（2026-09-30 老师线上反馈） ──
+  //   9 份课程 md 想当内容素材，素材池里标了「学样式」→ 全进了风格参考（已确认 1、8 份待确认），内容素材 0，
+  //   且参考列表没有改用途入口、内容页签全显示「✓ 已选用」无法再选、待确认横幅全是「未命名」。
+  console.log('\n⑧ 参考改用途（风格参考 ⇄ 内容素材）· 已选用按用途 · 未标用途候选');
+  {
+    const rp = await importEsm('src/renderer/src/v2/workbench/ref-purpose.js');
+    const P = (fn, purpose, confirmed, extra = {}) => ({ _rid: 'p-' + fn + '-' + purpose, kind: 'pool', purpose, filename: fn, sourceUrl: '', digest: fn + ' 解读', content: fn + ' 正文', imageStyleDirective: '', imageFilePath: '', templateSuggestion: null, confirmed, status: confirmed ? 'confirmed' : 'analyzed', ...extra });
+    // 纯规则：改用途只动 purpose
+    const base = [P('01-how-we-claude-code.md', 'style', true), P('02-agent-decomposition.md', 'style', false), REF('imageStyle')];
+    const c1 = rp.changeRefPurpose(base, (r) => r.filename === '01-how-we-claude-code.md', 'content');
+    const moved = c1.refs.find((r) => r.filename === '01-how-we-claude-code.md');
+    ok(c1.ok && moved.purpose === 'content' && moved.confirmed === true && moved.status === 'confirmed' && moved.digest === base[0].digest && moved.content === base[0].content && /仍是已确认/.test(c1.note),
+      '⑧ 已确认的风格参考改为内容素材：只改 purpose，内容 / 解读 / 已确认状态不变，提示「仍是已确认」');
+    ok(JSON.stringify(c1.refs.filter((r) => r.filename !== '01-how-we-claude-code.md')) === JSON.stringify(base.filter((r) => r.filename !== '01-how-we-claude-code.md')), '⑧ 其它参考一字不动');
+    const c2 = rp.changeRefPurpose(base, (r) => r.filename === '02-agent-decomposition.md', 'content');
+    ok(c2.ok && c2.refs[1].purpose === 'content' && c2.refs[1].confirmed === false && /仍待确认/.test(c2.note), '⑧ 草稿（待确认）也能改用途，改后仍待确认');
+    const c3 = rp.changeRefPurpose(base, (r) => r.purpose === 'imageStyle', 'content');
+    ok(!c3.ok && c3.refs === base && /配图风格是图片/.test(c3.note), '⑧ 配图风格（图片）不参与文本互转');
+    const c4 = rp.changeRefPurpose([P('a.md', 'style', false, { status: 'analyzing' })], () => true, 'content');
+    ok(!c4.ok && /解读中/.test(c4.note), '⑧ 解读中不许改（解读结果按原用途回写）');
+    const twin = [P('a.md', 'style', true), P('a.md', 'content', false)];
+    const c5 = rp.changeRefPurpose(twin, (r, i) => i === 0, 'content');
+    ok(!c5.ok && /已经有一条内容素材/.test(c5.note), '⑧ 目标用途里已有同一份素材 → 不再造第二条，提示删掉这一条即可');
+    const c6 = rp.changeRefPurpose([P('old-style.pptx', 'style', true), P('b.md', 'content', true)], (r, i) => i === 1, 'style');
+    ok(c6.ok && c6.refs[1].purpose === 'style' && c6.refs[1].confirmed === true && c6.refs[0].confirmed === false && c6.refs[0].status === 'analyzed' && c6.demoted.join() === 'old-style.pptx' && /风格参考只保留一份/.test(c6.note),
+      '⑧ 已确认的内容素材改为风格参考：沿用「风格参考只保留一份」——旧的已确认风格参考退回待确认，状态行点名');
+    // 已选用按 (用途, 文件名)
+    const used = rp.usedPoolKeys([P('01-how-we-claude-code.md', 'style', true), { ...P('x.md', 'style', true), kind: 'file' }]);
+    ok(used.has(rp.usedKey('01-how-we-claude-code.md', 'style')) && !used.has(rp.usedKey('01-how-we-claude-code.md', 'content')) && !used.has(rp.usedKey('x.md', 'style')),
+      '⑧ 「✓ 已选用」按 (用途, 文件名) 判：风格页签选过的素材，内容页签仍可再选；只认池内选用的条目');
+    // 池内候选
+    const pool = [
+      { fileName: '样式范例.md', tags: ['style'] },
+      { fileName: '01-how-we-claude-code.md', tags: [] },
+      { fileName: '网页素材', tags: ['网页链接'] },
+      { fileName: '行业案例.md', tags: ['example'] },
+      { fileName: '双用途.md', tags: ['style', 'content'] },
+      { fileName: '课标.docx', tags: ['boundary'] },
+    ];
+    const cs = rp.poolCandidates(pool, 'style');
+    const cc = rp.poolCandidates(pool, 'content');
+    ok(cs.map((x) => x.m.fileName).join('|') === '样式范例.md|双用途.md' && cs.every((x) => !x.untagged), '⑧ 风格页签候选仍只列「学样式」');
+    ok(cc.map((x) => x.m.fileName).join('|') === '行业案例.md|双用途.md|01-how-we-claude-code.md|网页素材' && cc.slice(2).every((x) => x.untagged) && cc.slice(0, 2).every((x) => !x.untagged),
+      '⑧ 内容页签候选：先「举例子 / 讲内容」，后未标用途（非用途标签如「网页链接」按未标用途算）；定边界 / 纯学样式不列');
+    ok(cc[1].tagLabels.join('/') === '学样式/讲内容' && rp.poolCandidates(pool, 'imageStyle').length === 0, '⑧ 候选行带当前用途标签；配图风格页签不列文本素材');
+    // 服务器闸门：改用途落库后三类计数 / 结论随之变
+    DB = makeDb(FDE, { pptExternalReferences: [P('01-how-we-claude-code.md', 'style', true), P('02-agent-decomposition.md', 'style', false), REF('content'), REF('imageStyle')] });
+    const gBefore = await HANDLERS.get('v2:pptReferenceGate')({}, { notebookId: 9 });
+    ok(gBefore.success && gBefore.data.ok === true && gBefore.data.counts.style === 1 && gBefore.data.counts.content === 1 && gBefore.data.counts.imageStyle === 1, '⑧ 改前：闸门放行，已确认计数 风格 1 / 内容 1 / 配图 1');
+    const ch = rp.changeRefPurpose(DB.st.wf.pptExternalReferences, (r) => r.filename === '01-how-we-claude-code.md', 'content');
+    const sv = await HANDLERS.get('v2:savePptReferences')({}, { notebookId: 9, externalReferences: ch.refs });
+    const gAfter = await HANDLERS.get('v2:pptReferenceGate')({}, { notebookId: 9 });
+    ok(sv.success && sv.data.counts.style === 0 && sv.data.counts.content === 2 && gAfter.data.counts.style === 0 && gAfter.data.counts.content === 2 && gAfter.data.counts.imageStyle === 1,
+      '⑧ style→content 落库后：服务器计数 风格 -1、内容 +1（已确认改用途仍计已确认）');
+    ok(gAfter.data.ok === false && gAfter.data.missing.join(',') === 'style' && /缺 风格参考/.test(gAfter.data.error), '⑧ 闸门结论随之更新：风格参考没了 → 生成被拦、写明缺风格参考');
+    // ⑤ 把 v2:generatePptPlan 换成了桩——这里重新登记真 handler（同一假库 / 计数 AI 客户端）
+    require(path.join(ROOT, 'src/main/ipc/v2/ppt.handlers.js')).register({ handle: (c, fn) => HANDLERS.set(c, fn) }, () => ({ db: DB, v2Runtime: {}, normalizePptStagePayload }));
+    reset();
+    const blocked = await plan({});
+    ok(blocked.success === false && blocked.code === 'PPT_REFS_MISSING' && aiCount === 0, '⑧ 真生成入口 v2:generatePptPlan 读库得同一结论（AI 0 次）');
+    const back = rp.changeRefPurpose(DB.st.wf.pptExternalReferences, (r) => r.filename === '01-how-we-claude-code.md', 'style');
+    await HANDLERS.get('v2:savePptReferences')({}, { notebookId: 9, externalReferences: back.refs });
+    const gBack = await HANDLERS.get('v2:pptReferenceGate')({}, { notebookId: 9 });
+    ok(back.ok && gBack.data.ok === true && gBack.data.counts.style === 1 && gBack.data.counts.content === 1, '⑧ 再改回风格参考：计数与放行结论复原');
+    // 真清洗白名单保留 purpose / confirmed（门禁用的是桩，这里钉住 index.js 那份）
+    const idx = read('src/main/index.js');
+    const i0 = idx.indexOf('const externalReferences = Array.isArray(payload.externalReferences)');
+    const norm = idx.slice(i0, idx.indexOf('return {', i0));
+    ok(i0 > 0 && /purpose: String\(r\.purpose \|\| 'content'\)/.test(norm) && /confirmed: r\.confirmed === true/.test(norm), '⑧ 真实落库清洗（normalizePptStagePayload）保留 purpose 与 confirmed——改用途能原样入库');
+    // 接线：PptStage 只调 ref-purpose；旧的「按文件名判已选用」与自写标签过滤已删；横幅取 filename
+    const pst = read('src/renderer/src/v2/PptStage.jsx');
+    ok(/import \{[^}]*changeRefPurpose[^}]*\} from '\.\/workbench\/ref-purpose'/.test(pst) && /const pool = poolCandidates\(poolMaterials, refTab\)/.test(pst) && /const used = usedPoolKeys\(refs\)/.test(pst) && /used\.has\(usedKey\(m\.fileName, refTab\)\)/.test(pst),
+      '⑧ PptStage：候选 / 已选用都走 ref-purpose（同一套规则）');
+    ok(!/usedNames/.test(code(pst)) && !/m\.tags\.some\(\(t\) => wantTags\.includes\(t\)\)/.test(code(pst)), '⑧ 旧「按文件名判已选用」与页面自写标签过滤已删');
+    ok(/changeRefPurpose\(prev\.externalReferences \|\| \[\], \(_, i\) => i === idx, to\)/.test(pst) && /if \(res\.ok\) refsDirtyRef\.current \+= 1/.test(pst) && /data-testid=\{`ppt-ref-purpose-to-\$\{to\}`\}/.test(pst) && /data-testid="ppt-ref-purpose-note"/.test(pst),
+      '⑧ 参考卡片「改为：…」按钮 → 改用途并经参考清单同一条保存路径落库；状态行提示');
+    ok(/pending\.map\(\(r\) => r\.filename \|\| /.test(pst) && !/pending\.map\(\(r\) => r\.fileName \|\| r\.name \|\| '未命名'\)/.test(pst), '⑧ 待确认横幅取参考的 filename（此前读 fileName，池内选用 / 上传的全显示「未命名」）');
   }
 
   console.log(`\n═══ verify-ppt-reference-gate：${pass} 通过 / ${fail} 失败 ═══\n`);

@@ -10,6 +10,8 @@
  * 再真开浏览器点进去：首页进度环 → 左栏状态 → 课件总览/精修（量预览宽高比 ≈ 16:9）→ 讲稿页 →
  * 目标弹窗（上游全已有 → "直接去"）→ 重新确认进度表 → 下游"需重看"横幅 → 报告锁定文案。
  * 每页截图 + 检查中栏无横向溢出。
+ * 2026-09-30 追加：课程 → 课件参考种三份池素材（学样式 / 未标 / 学样式+举例子；解读走路由桩）→ 风格页签选用确认 →
+ *   参考列表「改为：内容素材」→ 两页签计数与服务器闸门计数随之变；内容页签列未标用途；同一素材两页签各选一次；横幅显示文件名。
  *
  * 前置：npm run build:web；缺 dist/浏览器 → skipped 并 exit 0（不算过）。
  */
@@ -339,6 +341,101 @@ async function main() {
     await page.click('[data-testid="ppt-reftab-imageStyle"]');
     await page.waitForFunction(() => /tiny-ref\.png/.test(document.querySelector('[data-testid="ppt-refs-only"]')?.textContent || ''), null, { timeout: 15000 });
     ok(true, '刷新后课件参考还在（参考清单一变就单独落库，不再依赖课件保存）');
+    // ── 2026-09-30 老师线上反馈：池内素材想当内容素材却成了风格参考、没法改用途、两页签只能选一次、横幅「未命名」 ──
+    //   种三份池素材（打「学样式」/ 未打标签 / 学样式+举例子），解读用路由桩（不调 AI），全程真点 + elementFromPoint 命中
+    {
+      const mat = (id, fileName, tags) => { const text = LONG(`${fileName} 的课程正文：Agent 拆解与评测驱动开发`, 6); return { id, fileName, relPath: '', kind: '其他', tags, autoTagged: false, text, chars: text.length, uploadedAt: new Date().toISOString() }; };
+      await ipc('v2:saveCourseMaterials', { notebookId: nbId, materials: [mat('m_ui_style', '样式范例.md', ['style']), mat('m_ui_plain', '01-how-we-claude-code.md', []), mat('m_ui_both', '双用途.md', ['style', 'example'])] }, cookie);
+      const analyzeMatch = (u) => /\/api\/ipc\/v2(%3A|:)analyzeReference/.test(String(u));
+      await page.route(analyzeMatch, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ __result: { success: true, data: { digest: '（门禁桩解读）这份素材可引用的要点：Agent 拆解、评测驱动。', structured: {} } } }) }));
+      const realClick = async (loc, label) => {
+        await loc.scrollIntoViewIfNeeded();
+        const b = await loc.boundingBox();
+        const x = b.x + b.width / 2; const y = b.y + b.height / 2;
+        const hit = await loc.evaluate((el, p) => { const h = document.elementFromPoint(p.x, p.y); return !!h && (h === el || el.contains(h)); }, { x, y });
+        ok(hit, `${label}：elementFromPoint 命中按钮本身（没被遮挡）`);
+        await page.mouse.click(x, y);
+      };
+      const tabText = async (t) => String(await page.textContent(`[data-testid="ppt-reftab-${t}"]`) || '');
+      const waitTab = (t, re) => page.waitForFunction(([tt, src]) => new RegExp(src).test(document.querySelector(`[data-testid="ppt-reftab-${tt}"]`)?.textContent || ''), [t, re.source], { timeout: 15000 });
+      const poolRow = (name) => page.locator('[data-testid="ppt-pool-row"]').filter({ hasText: name });
+      const confirmBtn = page.getByRole('button', { name: '✓ 确认为正式参考' });
+      const useAndConfirm = async (name, label) => {
+        await realClick(poolRow(name).locator('[data-testid="ppt-pool-use"]'), `${label}「选用」`);
+        await confirmBtn.waitFor({ state: 'visible', timeout: 15000 });
+        await realClick(confirmBtn, `${label}「确认为正式参考」`);
+      };
+      const gateCounts = async (want) => {
+        let last = null;
+        for (let k = 0; k < 20; k += 1) { last = await ipc('v2:pptReferenceGate', { notebookId: nbId }, cookie); if (last && last.counts && Object.keys(want).every((key) => last.counts[key] === want[key])) return last; await page.waitForTimeout(300); }
+        return last;
+      };
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('[data-testid="wb-root"]', { timeout: 30000 });
+      await page.click('[data-testid="wb-tab-course"]');
+      await page.click('[data-testid="wb-course-pptRefs"]');
+      await page.waitForSelector('[data-testid="ppt-refs-only"]', { timeout: 15000 });
+      await page.click('[data-testid="ppt-reftab-style"]');
+      await page.waitForSelector('[data-testid="ppt-pool-candidates"]', { timeout: 15000 });
+      const styleRows = await page.locator('[data-testid="ppt-pool-row"]').allTextContents();
+      ok(styleRows.length === 2 && styleRows.some((t) => /样式范例\.md/.test(t) && /用途：学样式/.test(t)) && styleRows.some((t) => /双用途\.md/.test(t)) && !styleRows.some((t) => /01-how-we-claude-code/.test(t)),
+        `风格页签候选只列标了「学样式」的（2 份，行内显示当前用途），未打标签的不列（实际：${styleRows.map((t) => t.split(' ')[1] || t).join('、')}）`);
+      // ① 风格页签选用 → 确认 → 改为内容素材
+      await useAndConfirm('样式范例.md', '风格页签·样式范例.md');
+      await waitTab('style', /已确认 1/);
+      ok(/已确认 1/.test(await tabText('style')) && /已确认 0/.test(await tabText('content')), '风格页签选用并确认：风格参考 已确认 1、内容素材 已确认 0');
+      const g0 = await gateCounts({ style: 1, content: 0 });
+      ok(g0 && g0.counts.style === 1 && g0.counts.content === 0, '服务器闸门计数：风格 1 / 内容 0');
+      const card = page.locator('[data-testid="ppt-ref-card"]').filter({ hasText: '样式范例.md' });
+      await realClick(card.locator('[data-testid="ppt-ref-purpose-to-content"]'), '参考列表「改为：内容素材」');
+      await waitTab('content', /已确认 1/);
+      ok(/已确认 0/.test(await tabText('style')) && /已确认 1/.test(await tabText('content')), '改为内容素材后：风格参考 已确认 0（-1）、内容素材 已确认 1（+1）——已确认的改用途仍是已确认');
+      ok(/改为内容素材（仍是已确认/.test(await page.textContent('[data-testid="ppt-ref-purpose-note"]')), '状态行提示改了用途且仍是已确认');
+      const g1 = await gateCounts({ style: 0, content: 1 });
+      ok(g1 && g1.counts.style === 0 && g1.counts.content === 1 && g1.ok === false && (g1.missing || []).includes('style'), '服务器闸门随之更新：计数 风格 0 / 内容 1，结论改为缺风格参考');
+      await shot('seeded-L-ref-purpose.png');
+      // ② 内容页签：未打标签的素材可见（排后面、标「未标用途」）；选用时待确认横幅显示文件名
+      await page.click('[data-testid="ppt-reftab-content"]');
+      await page.waitForSelector('[data-testid="ppt-pool-candidates"]', { timeout: 15000 });
+      const contentRows = await page.locator('[data-testid="ppt-pool-row"]').allTextContents();
+      const untaggedRow = poolRow('01-how-we-claude-code.md');
+      ok(await untaggedRow.count() === 1 && await untaggedRow.getAttribute('data-untagged') === 'true' && /未标用途/.test(await untaggedRow.textContent()) && /01-how-we-claude-code/.test(contentRows[contentRows.length - 1] || ''),
+        '内容页签候选里未打标签的素材可见，排在最后并标「未标用途」');
+      ok(!contentRows.some((t) => /样式范例\.md/.test(t)) && contentRows.some((t) => /双用途\.md/.test(t) && /用途：学样式 \/ 举例子/.test(t)), '内容页签：只标「学样式」的不列；学样式+举例子的列出并显示两个标签');
+      await realClick(untaggedRow.locator('[data-testid="ppt-pool-use"]'), '内容页签·未标用途素材「选用」');
+      await page.waitForFunction(() => /01-how-we-claude-code\.md/.test(document.querySelector('[data-testid="ppt-refs-pending"]')?.textContent || ''), null, { timeout: 15000 }).catch(() => {});
+      const pend = String(await page.locator('[data-testid="ppt-refs-pending"]').textContent().catch(() => '') || '');
+      ok(/待确认：.*01-how-we-claude-code\.md/.test(pend) && !/未命名/.test(pend), `待确认横幅显示文件名，不再是「未命名」（实际：${pend.slice(pend.indexOf('待确认：'), pend.indexOf('待确认：') + 40)}）`);
+      await confirmBtn.waitFor({ state: 'visible', timeout: 15000 });
+      await realClick(confirmBtn, '内容页签·未标用途素材「确认为正式参考」');
+      await waitTab('content', /已确认 2/);
+      ok(/已确认 2/.test(await tabText('content')), '未标用途素材作内容素材选用并确认：内容素材 已确认 2');
+      // ③ 同一份素材两页签各选一次都生效（已选用按用途判）
+      await page.click('[data-testid="ppt-reftab-style"]');
+      await page.waitForSelector('[data-testid="ppt-pool-candidates"]', { timeout: 15000 });
+      await useAndConfirm('双用途.md', '风格页签·双用途.md');
+      await waitTab('style', /已确认 1/);
+      await page.click('[data-testid="ppt-reftab-content"]');
+      await page.waitForSelector('[data-testid="ppt-pool-candidates"]', { timeout: 15000 });
+      const bothRow = poolRow('双用途.md');
+      ok(await bothRow.locator('[data-testid="ppt-pool-use"]').count() === 1 && /已作风格参考/.test(await bothRow.textContent()), '风格页签选过的「双用途.md」在内容页签仍可选用（标注已作风格参考，不再一律「✓ 已选用」）');
+      await useAndConfirm('双用途.md', '内容页签·双用途.md');
+      await waitTab('content', /已确认 3/);
+      ok(/✓ 已选用/.test(await poolRow('双用途.md').textContent()), '内容页签选用后该行变「✓ 已选用」');
+      await page.click('[data-testid="ppt-reftab-style"]');
+      await page.waitForSelector('[data-testid="ppt-pool-candidates"]', { timeout: 15000 });
+      ok(/✓ 已选用/.test(await poolRow('双用途.md').textContent()) && /已确认 1/.test(await tabText('style')), '风格页签那一次仍在（✓ 已选用、风格参考 已确认 1）——同一份素材两个用途各一条');
+      const g2 = await gateCounts({ style: 1, content: 3 });
+      ok(g2 && g2.counts.style === 1 && g2.counts.content === 3, '服务器闸门计数：风格 1 / 内容 3（刷新前已落库）');
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('[data-testid="wb-root"]', { timeout: 30000 });
+      await page.click('[data-testid="wb-tab-course"]');
+      await page.click('[data-testid="wb-course-pptRefs"]');
+      await page.waitForSelector('[data-testid="ppt-refs-only"]', { timeout: 15000 });
+      await waitTab('content', /已确认 3/).catch(() => {});
+      ok(/已确认 3/.test(await tabText('content')) && /已确认 1/.test(await tabText('style')), '刷新后用途与计数照旧（改用途经参考清单同一条保存路径落库）');
+      await page.unroute(analyzeMatch).catch(() => {});
+    }
     await page.click('[data-testid="wb-tab-lesson"]');
     await page.click('[data-testid="wb-product-ppt"]');
     await page.waitForFunction(() => document.querySelector('[data-testid="wb-product-ppt"]')?.getAttribute('aria-selected') === 'true', null, { timeout: 15000 });

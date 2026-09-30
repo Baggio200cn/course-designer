@@ -24,7 +24,7 @@ const { buildExerciseHtml } = require('../../services/ppt-dynamic-exercise.servi
 const { resolveProviderConfig, createAiClientByConfig } = require('../../api/provider-config');
 const { buildPptContext } = require('../../agent/context-builder');  // Phase-5D：讲稿→PPT 跨阶段上下文
 // 2026-09-29：课件参考服务器端单一闸门 + 版式模式单一判定
-const { checkPptReferenceGate } = require('../../services/ppt-reference-gate.service');
+const { checkPptReferenceGate, confirmedCounts } = require('../../services/ppt-reference-gate.service');
 const { pptStyleModePatch, isPptStyleMode } = require('../../../shared/teaching-mode');
 
 /**
@@ -300,19 +300,24 @@ function register(ipcMain, getDeps) {
       }
       if (hasMode) Object.assign(patch, pptStyleModePatch(payload, typeof db.getWorkflowState === 'function' ? await db.getWorkflowState(notebookId) : null));
       if (Object.keys(patch).length) await db.upsertWorkflowState(notebookId, patch);
-      return { success: true, data: { count, ...(hasMode ? { gate: gateView(await checkPptReferenceGate(db, notebookId)) } : {}) } };
+      return { success: true, data: { count, ...(hasMode ? { gate: gateView(await checkPptReferenceGate(db, notebookId)) } : {}), ...(Array.isArray(payload.externalReferences) ? { counts: confirmedCounts(patch.pptExternalReferences) } : {}) } };
     } catch (e) { return { success: false, error: e.message }; }
   });
 
   // 2026-09-29 只读：本课课件参考闸门结论（前端批量开跑前的一次性校验调这里，与服务器生成入口同一条规则，不再自写一套）
   function gateView(g) { return { ok: g.ok, applicable: g.applicable, mode: g.mode, defaultMode: g.defaultMode, explicit: g.explicit, missing: g.missing, missingLabels: g.missingLabels, error: g.error }; }
+  // 2026-09-30 参考可改用途：只读通道多带三类已确认计数（从库里的参考清单数；闸门结论本身形状不变——金样冻结）
+  async function gateViewWithCounts(db, notebookId) {
+    const wf = typeof db.getWorkflowState === 'function' ? await db.getWorkflowState(notebookId) : null;
+    return { ...gateView(await checkPptReferenceGate(db, notebookId, { wf })), counts: confirmedCounts(wf && wf.pptExternalReferences) };
+  }
   ipcMain.handle('v2:pptReferenceGate', async (event, payload = {}) => {
     const { db } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
-      return { success: true, data: gateView(await checkPptReferenceGate(db, notebookId)) };
+      return { success: true, data: await gateViewWithCounts(db, notebookId) };
     } catch (e) { return { success: false, error: e.message }; }
   });
 
