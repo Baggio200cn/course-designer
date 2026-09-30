@@ -2014,6 +2014,12 @@ const fakeDb = {
             'F101：左 200 / 中自适应两列网格 + 覆盖式右栏抽屉 + Anthropic 风主题层 + 各环节侧列下沉（老师 09-06 三点建议）');
           const lines101 = app101.split('\n').length;
           ok(lines101 <= 4965, `F101：V2App 行数 ${lines101}（≤ 4965；起点 5700。第①批抽外壳降到 5554，第②③④批接线各回涨几十行；2026-09-29 B3 课程会话入口只加一个分支、建课弹窗搬到 shell/CreateCourseModal.jsx，5071 → 4965——拆分本体仍是挂账，阈值只许降不许升）`);
+          // 2026-09-30 老师「批量复核点哪一节都跳到第 9 节」：预览切到第 N 节后，失效事件触发 loadNotebookContext，
+          //   getDesignDataV2(notebookId) 不带 artifactId → 后端回最新一份（第 9 节）覆盖了刚切的节。重载必须带上当前节的 artifactId。
+          ok(/designKeepRef\.current = \{ nb: selectedNotebookId, id: designState\.artifactId \}/.test(app101)
+            && /api\.getDesignDataV2\(designKeepRef\.current && Number\(designKeepRef\.current\.nb\) === Number\(notebookId\) && designKeepRef\.current\.id \? \{ notebookId, artifactId: designKeepRef\.current\.id \} : notebookId\)/.test(app101)
+            && !/perfTimed\('getDesignDataV2', api\.getDesignDataV2\(notebookId\)\)/.test(app101),
+            'F136：课程重载时教学设计保留当前节（带 artifactId；同课才保留，换课 / 当前节已删则后端回落最新）——防「点哪节都跳回最新一节」');
           ok(fs.existsSync(path.join(ROOT, 'scripts/verify-ui-shell-v49.js')) && /playwright-core/.test(read('scripts/verify-ui-shell-v49.js')) && /verify-ui-shell-v49/.test(read('package.json')), 'F101（P2-3）：真实浏览器点击门禁存在并注册进 verify:gate');
           // 真点门禁抓到的存量缺陷：新课没进列表，回首页看不到卡片
           ok(/setNotebooks\(\(prev\) => \(prev\.some\(\(x\) => x\.id === newId\) \? prev : \[response\.data, \.\.\.prev\]\)\)/.test(app101), 'F101：建课后新课立刻进入首页卡片列表（真点门禁抓到的存量缺陷）');
