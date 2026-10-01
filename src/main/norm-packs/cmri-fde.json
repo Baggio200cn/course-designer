@@ -15,7 +15,8 @@
   },
   "ppt": {
     "defaultStyleMode": "reference",
-    "exportTheme": null
+    "exportTheme": null,
+    "layoutByPageType": { "验收标准": "table", "路线图": "diagram-center", "操作步骤": "image-bleed" }
   },
   "courseProfileMap": null,
   "infographic": {

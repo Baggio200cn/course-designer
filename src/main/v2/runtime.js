@@ -1193,6 +1193,7 @@ function createV2Runtime(deps = {}) {
             ? String(page.referenceImageDirective || '').trim()
             : String(payload.globalImageStyle || '').trim();
 
+          const imageTextContext = { school: String(notebook.school || ''), courseNames: [String(notebook.name || ''), courseName] };
           const promptLocked = buildPptLockedPrompt({
             courseName,
             page,
@@ -1201,7 +1202,8 @@ function createV2Runtime(deps = {}) {
             quality: page.imageQuality || 'low',
             customRequirements: String(page.imagePrompt || '').trim(),
             // 2026-06：配图借鉴 directive 注入（2026-08-11 起页级参考优先替换）
-            globalImageStyle: effectiveImageStyle
+            globalImageStyle: effectiveImageStyle,
+            textContext: imageTextContext   // 2026-10-01 出图前消毒：课程名 / 学校名从课程信息取
           });
           // 2026-08-10 图生图（老师批准）：老师确认的「配图风格参考」若已落盘原件，
           //   直接作为 seedream 参考图传入（比文字转述的风格指令保真得多）。
@@ -1306,7 +1308,8 @@ function createV2Runtime(deps = {}) {
                 aspect: page.imageAspect || '16:9',
                 quality: page.imageQuality || 'low',
                 customRequirements: '',
-                globalImageStyle: effectiveImageStyle
+                globalImageStyle: effectiveImageStyle,
+                textContext: imageTextContext
               });
               await runCandidateLoop(fallbackLocked, '兜底');
               if (successResults.length) promptBlockedFallback = true;

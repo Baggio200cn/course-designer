@@ -19,7 +19,8 @@
   },
   "ppt": {
     "defaultStyleMode": "gnfz",
-    "exportTheme": "gft_standard"
+    "exportTheme": "gft_standard",
+    "layoutByPageType": { "验收标准": "table", "路线图": "diagram-center", "操作步骤": "diagram-center" }
   },
   "courseProfileMap": "gztextile-course-map.json",
   "infographic": {

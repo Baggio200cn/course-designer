@@ -1,0 +1,51 @@
+{
+ "note": "广纺织课件页型默认版式金样（2026-10-01 冻结，HEAD df4ec98 的 defaultLayoutTypeFor + generateOnePageDetail，AI 未给 layoutType 时的兜底）。规范包 ppt.layoutByPageType 迁移后广纺织必须逐字相同。",
+ "head": "df4ec98",
+ "defaults": {
+  "封面": "hero",
+  "课程导入": "image-bleed",
+  "路线图": "diagram-center",
+  "模块导入": "image-bleed",
+  "知识讲解": "image-bleed",
+  "案例展示": "image-bleed",
+  "操作步骤": "diagram-center",
+  "验收标准": "table",
+  "课堂练习": "image-bleed",
+  "动态练习": "image-bleed",
+  "互查反馈": "image-bleed",
+  "总结收束": "hero",
+  "谢谢": "hero",
+  "内容页": "image-bleed",
+  "": "image-bleed"
+ },
+ "details": {
+  "操作步骤": {
+   "layoutType": "diagram-center",
+   "needImage": true,
+   "themeMode": "light",
+   "imagePrompt": "实训台上整齐摆放的工具与材料，柔和自然光",
+   "diagram": null
+  },
+  "验收标准": {
+   "layoutType": "table",
+   "needImage": true,
+   "themeMode": "light",
+   "imagePrompt": "实训台上整齐摆放的工具与材料，柔和自然光",
+   "diagram": null
+  },
+  "路线图": {
+   "layoutType": "diagram-center",
+   "needImage": true,
+   "themeMode": "light",
+   "imagePrompt": "实训台上整齐摆放的工具与材料，柔和自然光",
+   "diagram": null
+  },
+  "知识讲解": {
+   "layoutType": "image-bleed",
+   "needImage": true,
+   "themeMode": "dark",
+   "imagePrompt": "实训台上整齐摆放的工具与材料，柔和自然光",
+   "diagram": null
+  }
+ }
+}

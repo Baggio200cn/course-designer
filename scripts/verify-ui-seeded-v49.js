@@ -436,6 +436,45 @@ async function main() {
       ok(/已确认 3/.test(await tabText('content')) && /已确认 1/.test(await tabText('style')), '刷新后用途与计数照旧（改用途经参考清单同一条保存路径落库）');
       await page.unroute(analyzeMatch).catch(() => {});
     }
+    // ── 2026-10-01 老师线上缺陷（封面画出「驭课」「cwc workshops」）之锚点保存校验：真点「锚点编辑区粘贴含品牌词条目 → 保存 → 显示被拒原因」 ──
+    //   存量：先存一条合格锚点「示范工位」，再把学校改名成「示范工位」——它就成了"库里已有、含学校名"的存量条目（不静默删，标黄）
+    {
+      const vwClick = async (loc, label) => {
+        await loc.scrollIntoViewIfNeeded();
+        const b = await loc.boundingBox();
+        const x = b.x + Math.min(b.width / 2, 120); const y = b.y + Math.min(b.height / 2, 20);
+        const hit = await loc.evaluate((el, p) => { const h = document.elementFromPoint(p.x, p.y); return !!h && (h === el || el.contains(h)); }, { x, y });
+        ok(hit, `${label}：elementFromPoint 命中目标本身（没被遮挡）`);
+        await page.mouse.click(x, y);
+      };
+      await ipc('v2:saveVisualWorld', { notebookId: nbId, anchors: [{ term: '示范工位', kind: '场景' }], mode: 'auto' }, cookie);
+      await ipc('notebook:update', { id: nbId, data: { school: '示范工位' } }, cookie);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('[data-testid="wb-root"]', { timeout: 30000 });
+      await page.click('[data-testid="wb-tab-course"]');
+      await page.click('[data-testid="wb-course-pptRefs"]');
+      await page.waitForSelector('[data-testid="visual-world-panel"]', { timeout: 15000 });
+      await page.waitForSelector('[data-testid="visual-world-flagged"]', { timeout: 15000 }).catch(() => {});
+      const flag0 = String(await page.locator('[data-testid="visual-world-flagged"]').textContent().catch(() => '') || '');
+      ok(/示范工位/.test(flag0) && /名字\/文字不要写进去/.test(flag0), `锚点编辑区：库里已有的含学校名条目「示范工位」标黄提示改名（没被删）（实际：${flag0.slice(0, 60)}）`);
+      const ta = page.locator('[data-testid="visual-world-text"]');
+      await vwClick(ta, '锚点编辑区文本框');
+      await page.keyboard.press('Control+End');
+      await page.keyboard.type('\n驭课方块吉祥物｜实物\ncwc 工作台｜工具\n深蓝方块小机器人｜实物');
+      await vwClick(page.locator('[data-testid="visual-world-save"]'), '「💾 保存锚点库」');
+      await page.waitForSelector('[data-testid="visual-world-rejected"]', { timeout: 15000 }).catch(() => {});
+      const rej = String(await page.locator('[data-testid="visual-world-rejected"]').textContent().catch(() => '') || '');
+      const rejItems = await page.locator('[data-testid="visual-world-rejected-item"]').allTextContents();
+      ok(/锚点只写画面里的东西，名字\/文字不要写进去/.test(rej) && rejItems.length === 2 && /^✗ 「驭课方块吉祥物」含名字「驭课」/.test(rejItems[0]) && /^✗ 「cwc 工作台」含英文「cwc」/.test(rejItems[1]), `保存后被拒条目与原因显示在锚点编辑区（${rejItems.map((t) => t.replace(/^✗ /, '').slice(0, 24)).join(' / ')}）`);
+      ok(/2 条没保存/.test(String(await page.textContent('[data-testid="visual-world-tip"]') || '')), '状态行写明「2 条没保存（原因见下方）」');
+      const wfNow = await ipc('workflow:getState', nbId, cookie);
+      const termsNow = ((wfNow && wfNow.visualWorld && wfNow.visualWorld.anchors) || []).map((a) => a.term);
+      ok(termsNow.includes('深蓝方块小机器人') && termsNow.includes('示范工位') && !termsNow.includes('驭课方块吉祥物') && !termsNow.includes('cwc 工作台'), `服务器库：合格条目落库、被拒条目没进库、存量条目保留（${termsNow.join('、')}）`);
+      const taText = await ta.inputValue();
+      ok(/深蓝方块小机器人/.test(taText) && !/驭课方块吉祥物/.test(taText) && /示范工位/.test(String(await page.locator('[data-testid="visual-world-flagged"]').textContent().catch(() => '') || '')), '保存后重新读取：文本框是库里的锚点，存量条目仍标黄');
+      await shot('seeded-M-anchor-reject.png');
+      await ipc('notebook:update', { id: nbId, data: { school: '真点测试校' } }, cookie);
+    }
     await page.click('[data-testid="wb-tab-lesson"]');
     await page.click('[data-testid="wb-product-ppt"]');
     await page.waitForFunction(() => document.querySelector('[data-testid="wb-product-ppt"]')?.getAttribute('aria-selected') === 'true', null, { timeout: 15000 });

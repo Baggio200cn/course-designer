@@ -348,5 +348,6 @@ class ImageGeneratorService {
 module.exports = {
   ImageGeneratorService,
   normalizeImageSize,
-  enforceNoTextInImage   // 老师反馈(吕老师视频0506)：导出供门禁断言"出图禁文字"
+  enforceNoTextInImage,   // 老师反馈(吕老师视频0506)：导出供门禁断言"出图禁文字"
+  NO_TEXT_DIRECTIVE       // 2026-10-01：verify-image-prompt-sanitize 断言消毒后末尾仍是这条硬约束
 };

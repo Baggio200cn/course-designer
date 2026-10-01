@@ -25,7 +25,7 @@ const { resolveProviderConfig, createAiClientByConfig } = require('../../api/pro
 const { buildPptContext } = require('../../agent/context-builder');  // Phase-5D：讲稿→PPT 跨阶段上下文
 // 2026-09-29：课件参考服务器端单一闸门 + 版式模式单一判定
 const { checkPptReferenceGate, confirmedCounts } = require('../../services/ppt-reference-gate.service');
-const { pptStyleModePatch, isPptStyleMode } = require('../../../shared/teaching-mode');
+const { pptStyleModePatch, isPptStyleMode, pptLayoutByPageType } = require('../../../shared/teaching-mode');
 
 /**
  * 2026-05-16 v4.2.0 Phase A'-3：serializeDesignAsScript 已退休
@@ -372,9 +372,15 @@ function register(ipcMain, getDeps) {
       const vwSvc = require('../../services/visual-world.service');
       const wf = await db.getWorkflowState(notebookId);
       const prev = wf && wf.visualWorld ? vwSvc.normalizeWorld(wf.visualWorld) : { anchors: [], mode: 'auto' };
-      const next = vwSvc.normalizeWorld({ anchors: Array.isArray(payload.anchors) ? payload.anchors : prev.anchors, mode: payload.mode || prev.mode, source: 'teacher', updatedAt: new Date().toISOString() });
+      // 2026-10-01 锚点保存校验：含品牌 / 课程 / 学校名、引号、英文的新条目拒收并说明原因；存量不静默删，标黄提示改名
+      const actx = vwSvc.anchorCtxOf(typeof db.getNotebookById === 'function' ? await db.getNotebookById(notebookId) : null);
+      if (payload.checkOnly === true) {   // 面板读取时只查不写：库里存量的不合格条目
+        return { success: true, data: { visualWorld: prev, effectiveMode: vwSvc.effectiveMode(prev), rejected: [], flagged: vwSvc.anchorIssues(prev.anchors, actx) } };
+      }
+      const screened = vwSvc.screenTeacherAnchors({ incoming: Array.isArray(payload.anchors) ? payload.anchors : prev.anchors, prev: prev.anchors, ctx: actx });
+      const next = vwSvc.normalizeWorld({ anchors: screened.anchors, mode: payload.mode || prev.mode, source: 'teacher', updatedAt: new Date().toISOString() });
       await db.upsertWorkflowState(notebookId, { visualWorld: next });
-      return { success: true, data: { visualWorld: next, effectiveMode: vwSvc.effectiveMode(next) } };
+      return { success: true, data: { visualWorld: next, effectiveMode: vwSvc.effectiveMode(next), rejected: screened.rejected, flagged: screened.flagged } };
     } catch (e) { return { success: false, error: e.message }; }
   });
   ipcMain.handle('v2:buildVisualWorld', async (event, payload = {}) => {
@@ -686,6 +692,8 @@ function register(ipcMain, getDeps) {
           sourceMode,
           visualWorld,
           visualWorld,
+          // 2026-10-01 步骤页版式迁进学校规范包：页型 → 默认版式按本课程的规范包（课程快照优先 → 内置判定），只经 teaching-mode 门面
+          pptLayoutByPageType: pptLayoutByPageType(notebook || {}),
           // 2026-08-09 Sprint C1（审计 N-3）：备课空间素材进 PPT 管线——服务端直取，
           //   不经渲染层搬运；素材缺失=空数组，检索自会"未命中不编造"
           courseMaterials: await (async () => {

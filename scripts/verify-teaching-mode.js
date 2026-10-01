@@ -292,7 +292,9 @@ const FORCED_FIVE_RE = /必须 5 段|严格 5 段|必须\*\*严格 5 段|5 段�
     const ALLOW = /五段|5 段|五环节|互评|互查|导入|环节|实操|phases\.|启|拓|四类|样例|课型|总结|^# |^<!--|^\s*$/;
     [['prompts/ppt-outline.md', 'prompts/ppt-outline-flexible.md'], ['prompts/ppt-page-detail.md', 'prompts/ppt-page-detail-flexible.md'], ['prompts/l3-judge-ppt.md', 'prompts/l3-judge-ppt-flexible.md']].forEach(([o, f]) => {
       const fl = new Set(read(f).replace(/\r/g, '').split('\n'));
-      const extra = read(o).replace(/\r/g, '').split('\n').filter((l) => !fl.has(l) && !ALLOW.test(l));
+      // 2026-10-01 老师拍板 B（步骤页版式迁进学校规范包）：单页详情 flexible 副本另允许「操作步骤」相关行不同（全幅配图 + 步骤叠字），广纺织原件不动
+      const allowExtra = f === 'prompts/ppt-page-detail-flexible.md' ? /操作步骤/ : null;
+      const extra = read(o).replace(/\r/g, '').split('\n').filter((l) => !fl.has(l) && !ALLOW.test(l) && !(allowExtra && allowExtra.test(l)));
       const note = /<!-- 维护注记（2026-09-28）：非五段课程（非广纺织）专用。本文件与 /.test(read(f));
       ok(extra.length === 0 && note, `⑨ 防漂移：${f} 与原件只差「环节/页面结构」相关行 + 带维护注记${extra.length ? ' ← 漂移：' + extra.slice(0, 2).join(' | ') : ''}`);
     });
