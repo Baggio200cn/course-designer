@@ -950,6 +950,8 @@ function normalizePptPage(page = {}, index = 0) {
   }
   // _coverageFix：AI 补漏角标（精修区「新增·补漏」徽标 + 知识图谱认这页已覆盖，补漏才幂等）
   if (page._coverageFix != null) { if (isPlainObject(page._coverageFix)) extras._coverageFix = page._coverageFix; else dropBadType('_coverageFix', page._coverageFix); }
+  // _compositeStale：文字改了、旧合成图已作废（ppt-page-writeback.applyCompositeStale 写；前端显示「文字已改，合成图将按新文字重画」）
+  if (page._compositeStale != null) { if (isPlainObject(page._compositeStale)) extras._compositeStale = page._compositeStale; else dropBadType('_compositeStale', page._compositeStale); }
   return {
     id: String(page.id || `ppt-page-${index + 1}`),
     pageKey: String(page.pageKey || page.id || `ppt-page-${index + 1}`),

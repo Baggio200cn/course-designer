@@ -116,12 +116,14 @@ async function partServer() {
   const w2 = await dbq((db) => wb.patchPptPage(db, { notebookId: nb, lessonNumber: 1, pageId: 'ppt-page-2', patch: { imagePath: '/srv/img/p2.png', imageUrl: '/files/p2.png', compositeImagePath: '/srv/comp/p2.png', imagePrompt: PAGES()[1].imagePrompt } }));
   ok(w1.ok && w2.ok, '服务器写回第 1 节两页的配图（imagePath / imageUrl / compositeImagePath）');
   // 页面内存里的旧页（没有任何配图字段），且此时没有运行单在跑
-  const stale = PAGES().map((p) => ({ ...p, subtitle: p.subtitle + '（老师刚改）' }));
+  // 2026-10-01 改口：原来改的是副标题；老师拍板「改了标题 / 副标题 / 要点 / 版式 → 合成图作废」后，副标题改动会（正确地）清掉合成图，
+  //   本段要验的是「只补配图、不回滚老师改的文字」，改用不烤进合成图的讲者备注（作废规则见 verify-ppt-save-fields ⑧）
+  const stale = PAGES().map((p) => ({ ...p, speakerNotes: '讲者备注（老师刚改）' }));
   r = await call('v2:savePptStage', { notebookId: nb, pptPages: stale, lessonContext: LC1, templateKey: 'pro_minimalist' });
   let s1 = await storedPages(nb, 1);
   ok(r.success && s1.length === 2 && s1[0].imagePath === '/srv/img/p1.png' && s1[1].imagePath === '/srv/img/p2.png' && s1[0].imageUrl === '/files/p1.png', `用不带配图的旧页保存（运行单已跑完）→ 库里 imagePath / imageUrl 仍在${r.success ? '' : '：' + r.error}`);
   ok(s1[0].compositeImagePath === '/srv/comp/p1.png' && s1[1].compositeImagePath === '/srv/comp/p2.png', '合成图 compositeImagePath 也保住（保存白名单本来不留它）');
-  ok(/（老师刚改）/.test(s1[0].subtitle), '老师在旧页上改的文字照常落库（只补配图字段，不回滚文字）');
+  ok(/（老师刚改）/.test(s1[0].speakerNotes), '老师在旧页上改的文字照常落库（只补配图字段，不回滚文字）');
   const s2 = await storedPages(nb, 2);
   ok(s2.length === 1 && !s2[0].imagePath, '第 2 节同 id（ppt-page-1）的页没被串补第 1 节的图');
   // 确认同样保护

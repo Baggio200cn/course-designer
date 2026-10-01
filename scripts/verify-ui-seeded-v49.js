@@ -93,6 +93,10 @@ async function seed(cookie) {
   const titles = ['能源化学 · 课程导学', '明确学习目标', '导入岗位认知', '电厂化学岗位职责', '课程体系与岗位对接', '化验岗一日案例', '个人学习规划', '本节小结'];
   const pptPages = titles.map((t, i) => ({ pageNumber: i + 1, pageType: i === 0 ? '封面页' : (i === titles.length - 1 ? '总结页' : '内容页'), title: t, keyContent: [`化验岗每日取水样并做水质分析（${i + 1}）`, `运行岗按 GB/T 12145 监督水汽指标（${i + 1}）`, `质检员核对报表并签字归档（${i + 1}）`], summary: `${t}的一段说明文字`, imagePrompt: `${t}：教学插画，无文字`, needImage: false, _lessonNumber: 1 }));
   await ipc('v2:confirmPptStage', { notebookId, pptPages, templateKey: 'magazine_editorial', lessonContext: { lessonNumber: 1, topic: TOPIC, totalHours: 2 }, userForceAccept: true }, cookie);
+  // 2026-10-01 合成图随文字作废：第 2 页先带一张合成图确认，再改标题确认（页面内存还拿着旧合成图）→ 服务器清合成图、打作废标记
+  const withComp = pptPages.map((p, i) => (i === 1 ? { ...p, compositeImagePath: '/seed/comp-p2.png' } : p));
+  await ipc('v2:confirmPptStage', { notebookId, pptPages: withComp, templateKey: 'magazine_editorial', lessonContext: { lessonNumber: 1, topic: TOPIC, totalHours: 2 }, userForceAccept: true }, cookie);
+  await ipc('v2:confirmPptStage', { notebookId, pptPages: withComp.map((p, i) => (i === 1 ? { ...p, title: '明确本节学习目标' } : p)), templateKey: 'magazine_editorial', lessonContext: { lessonNumber: 1, topic: TOPIC, totalHours: 2 }, userForceAccept: true }, cookie);
   // ④ 第 1 节讲稿
   const finalScript = LONG('教师讲述：同学们，今天我们从电厂化学岗位说起。化验岗每天要做的第一件事是取水样，第二件事是做水质分析', 12);
   const sv = await ipc('v2:lessonSave', { notebookId, lessonMeta, content: { draftScript: finalScript, finalScript, drafts: { a: finalScript, b: '', c: '' }, selectedDraft: 'a', referenceMaterials: [], qualityMeta: { reviewSkipped: false, reviewScore: 8 } } }, cookie);
@@ -188,6 +192,15 @@ async function main() {
     await page.waitForSelector('.ppt-thumb-card', { timeout: 20000 }).catch(() => {});
     const thumbs = await page.locator('.ppt-thumb-card').count();
     ok(thumbs === 8, `课件总览显示种子课件 8 页缩略图（实际 ${thumbs}）`);
+    if (thumbs) {
+      // 2026-10-01 合成图随文字作废：种子第 2 页改过标题、旧合成图已被服务器作废 → 缩略图显示提示条、按新文字实时排版（不铺旧合成图）
+      const card2 = page.locator('.ppt-thumb-card').nth(1);
+      const staleTag = card2.locator('[data-testid="ppt-composite-stale"]');
+      const tagOk = (await staleTag.count()) === 1 && await staleTag.isVisible() && /文字已改，合成图将按新文字重画/.test(await staleTag.textContent());
+      const oldComp = await card2.locator('img[src*="comp-p2"]').count();
+      const otherTags = await page.locator('.ppt-thumb-card [data-testid="ppt-composite-stale"]').count();
+      ok(tagOk && oldComp === 0 && otherTags === 1 && /明确本节学习目标/.test(await card2.textContent()), `改了标题的第 2 页缩略图显示「文字已改，合成图将按新文字重画」、不再铺旧合成图、只这一页有（提示 ${otherTags} 处 / 旧合成图 ${oldComp} 张）`);
+    }
     await noHScroll('课件总览');
     if (thumbs) await page.locator('.ppt-grid').scrollIntoViewIfNeeded();
     await shot('seeded-D-ppt-overview.png');

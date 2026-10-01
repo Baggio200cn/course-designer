@@ -227,6 +227,13 @@ function SlidePreview({ page, template, toLocalImgSrc, mainAccentColor }) {
         {page.pageType ? <span style={{ background: isDark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.06)', color: sub, fontSize: 8, padding: '1px 5px', borderRadius: 3 }}>{page.pageType}</span> : null}
       </div>
       <div style={{ position: 'absolute', bottom: 4, right: 6, color: isDark ? 'rgba(255,255,255,0.5)' : '#94A3B8', fontSize: 8 }}>P{page.pageNumber}</div>
+      {/* 2026-10-01 合成图随文字作废：服务器保存时发现标题 / 副标题 / 要点 / 版式改了，旧合成图已清掉（底图还在），这里按新文字实时排版 */}
+      {page._compositeStale && !page.compositeImagePath ? (
+        <div data-testid="ppt-composite-stale" title="合成图烤的是旧文字，已作废；导出按底图 + 新文字排版。点「重新合成」可按新文字重画合成图。"
+          style={{ position: 'absolute', bottom: 4, left: 6, background: '#B45309', color: '#fff', fontSize: 8, padding: '1px 5px', borderRadius: 3, fontWeight: 700 }}>
+          文字已改，合成图将按新文字重画
+        </div>
+      ) : null}
     </>
   );
 
