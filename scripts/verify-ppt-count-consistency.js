@@ -159,6 +159,8 @@ function partNormalize() {
   const s = read('src/main/index.js');
   const a = s.indexOf('function normalizePptPage('); const b = s.indexOf('function normalizePptStagePayload');
   const PPT_FIXED_IMAGE_MODEL = 'x'; // eslint-disable-line no-unused-vars
+  // 2026-10-01：被切出的 normalizePptPage 末尾调 applyDiagramNeedImage（老师拍板 D，判定唯一入口在 diagram-renderer）——eval 上下文里同名提供真函数
+  const { applyDiagramNeedImage } = require(path.join(ROOT, 'src/main/services/diagram-renderer.service.js')); // eslint-disable-line no-unused-vars
   // eslint-disable-next-line no-eval
   const normalizePptPage = eval(`(${s.slice(a, b).trim()})`);
   const withFix = normalizePptPage({ id: 'p', title: 't', countFix: [{ field: 'subtitle', from: 3, to: 4, counter: '项' }] }, 0);

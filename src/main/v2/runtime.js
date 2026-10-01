@@ -1443,6 +1443,9 @@ function createV2Runtime(deps = {}) {
                   cutoutMode: Boolean(page.cutoutMode),
                   cutoutImagePath: cutoutImagePath || '',
                   imageModel: selected.model || PPT_FIXED_IMAGE_MODEL,
+                  // 2026-10-01 老师拍板 E：配图来源——diagram 代码渲染的流程图记 'diagram'（导出 / 合成图单独排版：标题条 + 整块流程图、不叠要点面板）；
+                  //   文生图显式写 ''（前端按字段合并，删键盖不掉旧标记）
+                  imageSource: selected.isDiagram ? 'diagram' : '',
                   // 2026-10-01 保存白名单现在保留合成图：出了新图 → 旧合成图（烤的是旧图）作废，由调用方重新合成后再写
                   //   （页面单页 / 批量都是先存新图、再合成、再存；合成失败时不能让旧合成图跟着新图落库）
                   compositeImagePath: '',

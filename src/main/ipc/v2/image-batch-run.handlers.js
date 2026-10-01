@@ -181,7 +181,7 @@ function register(ipcMain, getDeps) {
           const merged = { ...page, ...got };
           let compositeImagePath = '';
           if (merged.needImage !== false && imagePath && outDir) compositeImagePath = await composite.compositeOnServer({ page: merged, template: payload.template, imagePath, outDir });
-          const wb = await writeback.patchPptPage(db, { notebookId, lessonNumber: page._lessonNumber, pageId: page.id, pageNumber: page.pageNumber, patch: { imagePath, imageUrl, imagePrompt: page.imagePrompt, compositeImagePath } });
+          const wb = await writeback.patchPptPage(db, { notebookId, lessonNumber: page._lessonNumber, pageId: page.id, pageNumber: page.pageNumber, patch: { imagePath, imageUrl, imagePrompt: page.imagePrompt, compositeImagePath, imageSource: got.imageSource === 'diagram' ? 'diagram' : '' } });
           if (!wb.ok) ev('note', page, { text: `第 ${page.pageNumber} 页图已生成，但写回课件失败：${wb.reason}（刷新后会按图片库补回）` });
           doneSet.add(String(page.id));
           if (Number(page._lessonNumber) > 0) touchedLessons.add(Number(page._lessonNumber));

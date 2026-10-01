@@ -9,7 +9,8 @@
  *      整页保存会把服务器刚写的图抹掉（后写者赢）、导出会漏图。保存与导出都调这里：来的页没有图而库里同一页有 → 用库里的。
  *      （2026-09-27 起只在运行单在跑时生效；2026-10-01 起常开，「同一页」判定见下方）
  */
-const IMAGE_FIELDS = ['imagePath', 'imageUrl', 'compositeImagePath'];
+// 2026-10-01：imageSource（配图来源，diagram = 代码渲染流程图）与图同组写回 / 补回——图换了来源标记跟着换
+const IMAGE_FIELDS = ['imagePath', 'imageUrl', 'compositeImagePath', 'imageSource'];
 const locks = new Map();   // 产物 id → Promise 链
 
 function withLock(key, fn) {

@@ -48,6 +48,8 @@ function sliceNormalize(src) {
   return eval(`(${src.slice(a, b).trim()})`);
 }
 const PPT_FIXED_IMAGE_MODEL = 'seedream';   // 被切出函数引用的模块常量（值不参与断言）
+// 2026-10-01：被切出的 normalizePptPage 末尾调 applyDiagramNeedImage（老师拍板 D，判定唯一入口在 diagram-renderer）——eval 上下文里同名提供真函数
+const { applyDiagramNeedImage } = require(path.join(ROOT, 'src/main/services/diagram-renderer.service.js')); // eslint-disable-line no-unused-vars
 const normalizePptPage = sliceNormalize(read('src/main/index.js'));
 // 改动前的函数体（变异自证用）：取合并基 main 上的 index.js；取不到就用内置的最小旧形状
 let normalizeBefore = null;
@@ -181,7 +183,9 @@ function generatorFields() {
 }
 
 function inWhitelist(field) {
-  const sample = { diagram: DIAGRAM(), _coverageFix: COVFIX(), _compositeStale: { path: '/c.png', fields: ['title'] }, countFix: [{ field: 'subtitle', from: 3, to: 4 }], exercises: [], keyContent: ['a'] };
+  const sample = { diagram: DIAGRAM(), _coverageFix: COVFIX(), _compositeStale: { path: '/c.png', fields: ['title'] }, countFix: [{ field: 'subtitle', from: 3, to: 4 }], exercises: [], keyContent: ['a'],
+    // 2026-10-01 成品保真 E / D：imageSource 只收 'diagram'（配图是代码渲染流程图）、_needImageAuto 只收 'diagram'（自动需要配图只判一次的标记）——探针用合法值
+    imageSource: 'diagram', _needImageAuto: 'diagram' };
   const probe = { id: 'probe', [field]: Object.prototype.hasOwnProperty.call(sample, field) ? sample[field] : 'v' };
   const r = captureWarn(() => normalizePptPage(probe, 0));
   return Boolean(r.out) && Object.prototype.hasOwnProperty.call(r.out, field);

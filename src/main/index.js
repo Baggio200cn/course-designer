@@ -39,6 +39,8 @@ const { ImageVersionService } = require('./services/image-version.service');
 const { PromptAdvisorService } = require('./services/prompt-advisor.service');
 const { ImageGeneratorService } = require('./services/image-generator.service');
 const { InfographicCardService } = require('./services/infographic-card.service');
+// 2026-10-01 老师拍板 D：带合法 diagram 的步骤页 / 路线图页自动需要配图（normalizePptPage 里调；判定唯一入口 diagramRenderDecision）
+const { applyDiagramNeedImage } = require('./services/diagram-renderer.service');
 const { VideoGeneratorService } = require('./services/video-generator.service');
 const {
   normalizeFrameworkContent,
@@ -952,7 +954,11 @@ function normalizePptPage(page = {}, index = 0) {
   if (page._coverageFix != null) { if (isPlainObject(page._coverageFix)) extras._coverageFix = page._coverageFix; else dropBadType('_coverageFix', page._coverageFix); }
   // _compositeStale：文字改了、旧合成图已作废（ppt-page-writeback.applyCompositeStale 写；前端显示「文字已改，合成图将按新文字重画」）
   if (page._compositeStale != null) { if (isPlainObject(page._compositeStale)) extras._compositeStale = page._compositeStale; else dropBadType('_compositeStale', page._compositeStale); }
-  return {
+  // 2026-10-01 老师拍板 E：imageSource='diagram'（配图是 diagram 代码渲染的流程图，导出 / 合成图单独排版）；D：_needImageAuto（自动需要配图只判一次的标记）
+  if (page.imageSource === 'diagram') extras.imageSource = 'diagram';
+  if (page._needImageAuto === 'diagram') extras._needImageAuto = 'diagram';
+  // D：带合法 diagram 的步骤页 / 路线图页自动 needImage=true（判定唯一入口 diagram-renderer.applyDiagramNeedImage → diagramRenderDecision）
+  return applyDiagramNeedImage({
     id: String(page.id || `ppt-page-${index + 1}`),
     pageKey: String(page.pageKey || page.id || `ppt-page-${index + 1}`),
     pageNumber: Number(page.pageNumber) || index + 1,
@@ -1003,7 +1009,7 @@ function normalizePptPage(page = {}, index = 0) {
     // 2026-10-01 生成时「数字与要点条数」自动改过的记录（批量复核据此报 warn）；没改过的页不带这个键（不改变旧页形状）
     ...(Array.isArray(page.countFix) && page.countFix.length ? { countFix: page.countFix.slice(0, 6) } : {}),
     ...extras,
-  };
+  });
 }
 
 function normalizePptStagePayload(payload = {}) {
@@ -1604,6 +1610,10 @@ const getDeps = () => ({
   // P1.1f（2026-05-17）：renderHtmlToPngBuffer / inferInfocardStyle 原为 agent.handlers 注入，agent 已下线，保留依赖供 stage infographic 用
   renderHtmlToPngBuffer,
   inferInfocardStyle,
+  // 2026-10-01 老师拍板 F：宿主 app（Web 版 = electron-shim，app.getPath 按当前用户返回目录）——v2:saveCompositeSlide 与服务器配图运行单
+  //   取 userData/generated-composites 落合成图。此前 getDeps 没带 app，两处一取 getPath 就抛错，Web 版合成图从没落过盘。
+  //   合成图只给预览用；导出仍是「底图 + 可编辑文字」（ppt.js 不读 compositeImagePath）。
+  app,
   // prompt group
   promptTemplateService,
   promptAdvisorService

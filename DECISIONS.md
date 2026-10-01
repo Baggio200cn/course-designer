@@ -283,43 +283,13 @@
 - 2026-09-20 · 视频教程第 01–03 集实录完成：真实流程与分镜稿 v1 的四处出入（已改稿） → .claude/archive/decisions-2026-09-20.md
 - 2026-09-20 · 录屏实测：批量生成"关掉页面任务还在跑"只对已登记的任务成立（待老师拍板：改产品还是改解说） → .claude/archive/decisions-2026-09-20.md
 - 2026-09-20 · 批量断裂查实并修复（老师拍板：录屏中的 bug 逐条记台账；批量配图断裂先修再重录） → .claude/archive/decisions-2026-09-20.md
+- 2026-09-21 · 视频教程后续工序（老师拍板的顺序，跨会话照此执行） → .claude/archive/decisions-2026-09-21.md
+- 2026-09-22 · 视频教程第 01–10 集录屏素材收尾（第 00 集尚未开始） → .claude/archive/decisions-2026-09-22.md
+- 2026-09-22 · 教程上线前先修的两条（老师拍板：修完、过门禁、部署，再做第 00 集） → .claude/archive/decisions-2026-09-22.md
+- 2026-09-22 · 视频教程后期流程定型：老师真声 → 语音对齐 → 画面按声音重排（第 00 集已跑通） → .claude/archive/decisions-2026-09-22.md
+- 2026-09-22 · 第 00 集已在 B 站发布；后续三线并行（老师安排） → .claude/archive/decisions-2026-09-22.md
 
 ## 最近条目（全文）
-
-## 2026-09-21 视频教程后续工序（老师拍板的顺序，跨会话照此执行）
-1. 先把第 01–10 集全部录完（截至此刻：01–07 完成，08 进行中，09、10 未录）。
-2. **第 00 集最后做**：老师提供了整个 Agent 的介绍页 `https://115.190.155.2/yuke2006/`（本地镜像＝仓库 `deck/`），要结合这份项目介绍**重新整合第 00 集的内容与口播脚本**，不沿用分镜稿 v1 的第 00 集。
-3. 然后逐集讨论：11 条视频的口播脚本如何与已录画面**完整匹配**（以各集《镜头记录表.md》的片内秒数为准）。
-4. 指导老师在**剪映**里做后期（老师本人真声解说、手动剪）。
-5. 11 条视频各配一段背景音乐：老师打算在 sunnet.cn 上用 AI 创作，需要我**分别给出 11 条的音乐生成提示词**。
-6. 指导老师在 B 站个人账号里建合集（文件集）、上传、发布。
-- 录屏素材红线（发布前必须复核）：`_含路径原片/`、`_profile/`、`_下载/`、`_素材/` 不发布；全部录完后提醒老师删除 `_profile`（内含管理员登录态）。
-
-## 2026-09-22 视频教程第 01–10 集录屏素材收尾（第 00 集尚未开始）
-- **交付**：`D:\驭课教程录屏1909\` 10 集 · 40 段 · 原始素材 33 分 41 秒，全部可播放；每集有《镜头记录表.md》（片内秒数 → 分镜号 + 剪辑说明），根目录《素材总清单.md》由 `scripts/tutorial/inventory.py` 扫目录生成（不手写）。分镜脚本第 02–10 集均已补「v1.1 实录出入」说明。
-- **隐私复核**：批量复核面板会显示服务器路径与账号目录（台账 B11）——录制工具加了页面内遮挡；已拍到的 4 段用 `redact_paths.py` 逐帧模板匹配打码；最终复扫 40 段 0 命中。第 09 集 clip-01 里我备课漏填必填项留下的失败单用 `redact_row.py` 盖掉。**不发布**：`_含路径原片`、`_profile`、`_素材`、`_下载`、`_自检`。
-- **第 09 集**：老师同意后新建了第二门小课《漫剧分镜入门·演示》（4 学时 / 2 节）。实测：目标直达是服务器端的一张单（关窗不影响），2 分 54 秒铺完进度表 + 2 节设计；铺路产物**自动确认**（绿点），不是分镜稿 v1 写的"橙色待确认"，解说已改。
-- **缺陷台账现状**（`reports/视频教程-2026-09-19/录屏缺陷台账.md`）：A 阻断级 3 条已修并上线（215ca45）；B 画面 / 体验级 13 条、C 质量级 5 条待最终集中修。其中 **B12 优先级最高**：课件页「⚠ 重做本节」菜单里的按钮是「清空 77 页重做」（77＝全课页数），页面端提交的是整份空大纲——疑似误删整门课课件，上 B 站引流前必须先查清并修。B11（面板显示服务器路径）同样应在公开推广前修。
-- **管理员账号下现有两门演示课**：《现代都市漫剧创作与数字视听全流程实训·演示》（6 节，设计 / 课件含 65 图 / 讲稿 / 测验齐，作业仅第 6 节，微课未做）、《漫剧分镜入门·演示》（2 节，仅设计）。教程发布后是否保留由老师定。
-- **下一步（按老师 09-21 定的工序）**：结合 `https://115.190.155.2/yuke2006/`（本地 `deck/`）重写第 00 集 → 11 条口播与画面逐段对齐 → 剪映后期指导 → 11 条背景音乐提示词 → B 站合集建立 / 上传 / 发布指导。全部做完提醒老师删除 `_profile`。
-
-## 2026-09-22 教程上线前先修的两条（老师拍板：修完、过门禁、部署，再做第 00 集）
-- **B12「清空 77 页重做」查实**：服务端 `runtime.js savePptStage` 本来就按 `lessonContext.lessonNumber` 落到单节产物（空页时也只写那一节），**不会清整门课**；问题全在页面端——按钮与确认框写的是全课 `pages.length`，清哪一节取的是可能陈旧的 `pptState.lessonContext`（与左栏选中节不一定一致），清完把所有节的页面从画面上抹掉（刷新才回来）。修法：按左栏选中节计数 / 现配 lessonContext / 只从画面去掉这一节，文案写明「第 N 节的 M 页，其他节不受影响」。
-- **B11 服务器路径**：`BatchReviewPanel` Web 分支改为「成品已自动归档到云端课程库——右上角课程信息里下载」，数据库路径行 Web 端不显示。
-- 门禁：verify-batch-ux ⑧ 5 条断言；verify-web-server 一条旧断言钉着旧文案字面（"云端你的账号目录"），按规则带日期更新；前 25 步首跑通过，第 26 步更新后 26–30 步补跑 GATE_EXIT=0。
-- 台账 B 类其余 11 条与 C 类 5 条仍待教程发布后集中修。
-
-## 2026-09-22 视频教程后期流程定型：老师真声 → 语音对齐 → 画面按声音重排（第 00 集已跑通）
-- **口播确认为老师真声**（老师先试了剪映数字人，最终第 00 集用本人配音）。流程：老师对着《集NN-画面轨.mp4》录旁白导出 → `transcribe_voice.py`（faster-whisper small，CPU 82 秒/4 分钟）转带时间戳文字 → `align_voice.py` 字级对齐定稿、得到每镜头目标时长并压掉 >1.4 秒的停顿 → `build_cuts.py … targets.json` 按目标时长重排画面（超长整段匀速加快 ≤2.5 倍，不足定格）→ ffmpeg 合成「画面与真声对齐.mp4」。老师只加音乐和字幕。
-- 第 00 集实测：老师语速约 5 字/秒（预剪按 4 字/秒留的画面偏长 30%）；原配音 235 秒含一处 13 秒等画面的空白；对齐后 3 分 48 秒。老师配音与定稿 16 段全部一致，仅"第几段"三字识别不到待老师确认。
-- 输出另存 `成片素材-配音对齐版/`（老师剪映里占用着原画面轨，覆盖会失败）。
-- 第 00 集口径按老师拍板：不提钱数与算力、批量口径与 06 集一致、不放微课演示、案例一句带过、片头用应用开屏动画；第 00 集画面轨与纯文案已交付。
-- 待办不变：老师部署 `1ad6dd5`；音乐提示词其余 10 集等老师定风格后统一出；全部做完提醒删 `_profile`。
-
-## 2026-09-22 第 00 集已在 B 站发布；后续三线并行（老师安排）
-- **B 站**：第 00 集已发布（封面用 `封面/封面-00`，11 张封面同模板已生成；简介与时间轴按对齐版 3:48 写）。01–10 集老师在剪映逐集做真声，做好一集我按 00 集流程对齐一集。
-- **领导版 PPT**：给学校课程开发负责领导的 15 页汇报稿，视觉参考老师给的暖米白 + 橙 + 像素风样图；字体方案：得意黑 / 思源黑体 / Space Grotesk / JetBrains Mono，PPT 内嵌字体。四项待老师拍板（费用页放算力实测不放报价；视频嵌入 + 另存轻量版；案例二有无素材；"九月实测与打磨"页去留），拍板后先出封面 + 成品课件页看风格。
-- **服务器端**：①`1ad6dd5` 待部署（清空重做作用范围、路径隐私）；②录屏台账 B 类 13 条待集中修（优先：目标直达必填预检、铺路草稿复核提醒无法清除、讲稿单节确认误报未审核）；③立项级：按节批量服务器端登记（配图需先把 Canvas 合成挪到服务器）、质量 C 类 5 条走 prompt-experiment。顺序：先部署 ① → PPT 后修 ② → 教程发布后排 ③。
 
 ## 2026-09-23 · 第 01 / 09 集真声对齐完成，对齐流程做成一键脚本
 - 老师在剪映配好真声后，只需一条命令：`bash scripts/tutorial/align_episode.sh <集号> <配音 mp4>`（抽音 → faster-whisper 识别 → 按定稿逐段对齐 → build_cuts 重排画面 → 合成）。`align_voice.py` 新增第 5 个参数「集号」，从 `口播定稿-01至10集.md` 里选集，不再默认取第一集。
@@ -677,3 +647,17 @@
 - **真实验证（H9，不调真 AI）**：本地起 `server.js`（pglite + 进程内 Worker），HTTP 登录 → 建课（广纺织）→ 存 c1 一节 16 页真 AI 课件副本 → 配图运行单：原样步骤页 → 失败「不需要配图」（即上面 ③）；把步骤 / 路线图 / 验收标准三页标 needImage=true → 3/3 代码渲染 PNG 写回课件、合成为空（即上面 ④）→ 导出 PPTX 第 9 / 10 页嵌入了流程图 / 对比表（LibreOffice 转图），第 2 页路线图仍走原生路线排版。产物与前后对照截图：scratchpad `diagram-render/`（real-P9-操作步骤.png、export-before/after-slide9/10.png、gate-worker-composite.png 等）。
 - **门禁**：Git Bash `npm run build:web && npm run verify:gate > gate.log 2>&1; echo EXIT=$? >> gate.log` → **EXIT=0**（2026-10-01 16:14:29 开跑、16:18:19 结束，晚于全部源码改动；gate.log 零 ✗）：diagram-render 52/52、ppt-save-fields 69/69、norm-golden 26/26、integration 317/317、canvas 992/0、web-server 125/0、ui-shell 45/0、ui-seeded 76/0、ui-flow 84/0；gen-knowledge-maps --check 无漂移（gate 50 步）。前三轮 EXIT=1：①verify-db-migration 偶发「backendEvents id 重复」（JSON 账本按毫秒时间戳取 id 撞号，与本批无关，单跑 3/3 过）；②③两条旧源码断言写死了 runtime 里的 `isContentDiagram(page.diagram)` 字样（integration 簇E、canvas「单页显式提示词优先于 diagram 渲染」），改口为认唯一判定 diagramRenderDecision，语义不变。DECISIONS 超 700 行前把 2026-09-20 四条移到 `.claude/archive/decisions-2026-09-20.md`（原文一字未改，逐行比对相同）。
 - **仍可能翻车**：①生产服务器 chromium 若未装 / 字体缺，diagram 页回落文生图（日志有原因），需部署后看一次日志或跑 `verify:diagram-render`；②流程图 PNG 固定 1280×840，4 步只占上 60%，下方留白，导出时被底部要点面板盖住的正是留白、但顶部自带标题被标题条压住；③没跑真生产数据，存量课件 diagram 从未落库（PR #16 前），要重新生成该节才有 diagram；④老师手改步骤页要点后库里 diagram 仍是旧的（PR #16 已记）。
+
+## 2026-10-01 课件成品保真：要点不切不丢不截 / 成品回读体检 / 封面与备注换来源 / 步骤页自动配图 / 流程图页单独排版 / 合成图只修预览（老师拍板 A–F，一批完成，未合并）
+- **证据**：老师导出的 FDE 第 1 节 15 页 PPTX 回读（冻结 `scripts/e2e/fixtures/ppt-render-fidelity/fde-l1-readback-before.txt`）。根因查实：①`export/ppt.js · compactPoints` >34 字且含 ，；, 的要点按标点切碎再 `slice(0,4)`，`normalizePointText` 截 38 字加「…」；`uniqueTexts` 默认只留 4 条；合成器 `slice(0,4/5)` + `cTrunc`；②封面主标题取封面页 AI 标题（「Claude开发课」）、元信息拼 `notebook.softwareTools` 整串；③`normalizePageList` 白名单从 Phase-5D 起就**不带 speakerNotes**（备注永远是模板「【教学目标】围绕本页核心点展开讲解…」），讲稿只按关键词粗匹配、而页面传来的讲稿还是「讲稿阶段当前打开的那一节」；④同一白名单不带 `layoutType` / `compositeImagePath`——**导出里的 AI 版式分发（ppt-layouts）与整页合成图分支自 Phase-5D 起从没被调到过**（本批不改 layoutType，见「仍可能翻车」）。
+- **A 要点（唯一规则 `src/shared/slide-point-plan.js`）**：一条要点 = 一个条目（只按数组元素 / 换行拆，清残渣与行首编号，去完全重复，不限条数、不截断）；「要点：说明」（冒号前 2–26 字、≤20em、无句读；10:30 / 网址不拆）→ 同一文本框里主句加粗 + 换行小字说明。放不下按「缩字号（下限 12pt）→ 两栏 → 拆『标题（续）』页」，续页编号接着排、条目一条不少。ppt.js 删 `compactPoints / truncateText / titleSafe / compactPageForSlide / splitDensePages`，换 `layoutPages`（按每页实际排版路 fullbleed / bullet / closing 的盒子规划）+ `drawPointItems`（唯一画法，形状名 `yk-item-N` 供回读）；标题 / 副标题 / lead / 路线图环节一律按盒子缩字号不截断；删三句空话兜底（「本页展示核心内容提炼」「回顾重点、提示作业、衔接下次课」「形成阶段成果」）；cards / compare 两个变体只在有图时用而有图页一律走全幅——从未被调到，删除。**合成器零 import 不变**：plan-core 段由新 `scripts/gen-compositor-shared.js` 生成进 `slide-compositor.js` 标记区（`--check` 漂移即挂，进 gate；铁律 5/6）；三套合成版式要点都走 `spPlanPoints`，放不下画第一块并标「续 → 另 N 条在下一页」（与导出续页对应），标题 / 图注不再加「…」。`ppt-count-consistency.keyContentCount` 改调同一份 `pointItems`（= 最终渲染条目数），仍只改 title / subtitle 数字。
+- **B 成品回读体检（新 `src/main/export/ppt-render-check.js`，零 AI、warn 不拦）**：`exportCoursePpt` 写完文件后用 jszip 读回成品 slideN.xml，按形状名 + 渲染日志（第几张 ← 原始第几页 / 第几块续页 / 排版路）对账：标题副标题「N项 / N个 / N大…」与可见条数（复用 `inspectPage` 拿不准不判口径；流程图页按 diagram 节点数）、「…」截断（库里原文没有才算）、残片、库里有成品没有、封面元信息 > 40 字。结果经 `renderReport` 回 `ppt:exportCourse` 的 `data.renderCheck / renderCheckLines`，页面导出完成提示逐条「第 N 页：…」（`stage-helpers.pptExportDoneMessage`，V2App 只改 1 行，行数仍 4964）。**残片规则校准**：老师给的词表里「为」去掉（36 份老师手做课件 4988 段里「为X搭建 / 撰写…」正常任务句 19 条误报），「仅」收窄为「仅需」，「及」排除「及时」；广纺织 137 页 + FDE 第 3 节真 AI 页 + 金样课件页共 600 条要点零误报；老师旧成品 5 个残片抓到 4 个（漏「为后续方案输出提供统一依据」，宁漏勿误）。旧成品回读样本过体检：S5/S11/S13「3项配 4 条」、S7/S13/S14 等丢条、S2/S5 截断、S5/S7/S8 残片、封面超长全部报出；广纺织真 AI 课件 5 节（数字先按生成端规则对齐；另 2 节被既有交付门禁「概览 <4 环节」拦下）体检零提醒——未对齐前报的 4 处正是 PR #15 人工核过的 expectedFixes。
+- **C 封面与备注（唯一实现 `src/main/services/ppt-export-context.service.js`，三条出 PPTX 的路都调：`ppt:exportCourse` / 课程库归档 / 教师日志下载）**：封面主标题 = 本节标题（课件绑定的 `lessonContext.topic`），副标题 =「第 N 节 · X 学时」（缺就不写，H14），元信息只放课程名（≤32 字）· 授课对象（≤24 字），软件工具 / 总学时不进封面；没有本节上下文（整课合集 / 老脚本）回落封面页自己的标题副标题（与改动前同）。**广纺织封面走同一个 `addCoverSlide`，同规则修**（主标题从 AI 短标题如「服装传播起源」变为进度表本节标题；副标题「第2节 · 4学时（理论2学时+实操2学时）」变为「第 2 节 · 4 学时」）。讲者备注 = 讲稿里这一页的段落：讲稿段首「## 第 N 页 · 《页标题》」（lesson.handlers 生成约定；`source-contract.splitLectureSections` 是唯一切分器，本批只给它加 `title` 字段），页标题唯一匹配优先、其次本节页号（按节导出重排页码前记 `_lecturePageNo`）；没有讲稿段 → 页上 speakerNotes → 模板（只写页上真有的内容，不再出现「围绕本页核心点展开讲解」）；备注不截断、不限 12 行；封面也挂备注。按节导出以库里本节最新 `lecture_final` 为准（页面传来的是讲稿阶段当前那节）。
+- **D 步骤页自动配图**：`diagram-renderer.applyDiagramNeedImage / diagramAutoNeedImage`——只经 `diagramRenderDecision`（PR #17 唯一入口）+ 只认步骤类结构（flowchart / timeline / process）+ 排除 `layoutType: table`；记 `_needImageAuto:'diagram'` 只判一次（之后老师关掉「需要配图」不翻回）。生成端 `v2:generatePptPlan` 落库前过它；存量页经 `normalizePptPage`（保存 / 确认 / 读回 / 出图四入口）过它——读回即被页面批量配图选上、出图入口不再拒绝。查实广纺织 c1 有 3 页**知识讲解 + cards 图**（two-column），按「步骤类」口径不在本条范围（不变）。FDE 课 image-bleed 页一页不动（第 3 节真 AI 页只有 diagram-center 的路线图 / 操作步骤 2 页被认）。
+- **E 流程图页**：出图入口回传页记 `imageSource:'diagram'`（文生图显式写 ''），进 `normalizePptPage` 白名单（只收 diagram）、配图写回 `IMAGE_FIELDS` 成组补回、运行单 patch、PR #16 字段台账（verify-ppt-save-fields 探针改合法值）；单页重生没了 diagram → 来源标记作废。认定 = 来源标记 + 文件名是代码渲染产物（`*diagram-render*`），老师换成自己照片即回到全幅 + 要点。导出 `renderDiagramSlide`：顶部标题条 + 白底卡等比放流程图（读 PNG 宽高，顶对齐），不叠底部要点面板；`buildDiagramHtml(d,{showTitle:false})` 课件页不画自带标题，`renderDiagram` 按内容高度渲染（下限 240，原固定 840；广纺织 4 步实测 1280×524）。合成器同版式（`slimPage` 带 imageSource / imagePath）。
+- **F 合成图**：`index.js getDeps` 补 `app`（electron-shim 按用户返回目录）→ `v2:saveCompositeSlide` 与服务器配图运行单合成落盘（verify-diagram-render Worker 路径实测 1920×1080 落盘）；导出删掉封面 / 内容页两处「整页嵌合成图」分支（本就因白名单从没走到）——导出 = 底图 + 可编辑文字，合成图只给预览。
+- **金样**：norm-golden 先 25/26，只有 4 例 report-L1 的假钟耗时 `totalSpanMs` +10ms——查实是课程库归档（auto-archive）导 PPTX 前多查一次本节讲稿（pglite 查询推假钟）；把 auto-archive 临时换回 HEAD 版重跑 → 26/26，坐实只此一处。备份后 `capture-gz-golden.js --write`：git diff 5 文件 8 行 = 4 个 totalSpanMs + 4 个 manifest resultSha；87 条请求全文、texts.json、全部课件页逐字不变 → 26/26。
+- **广纺织影响清单**（同一导出 / 合成代码，对所有学校生效）：①5 条要点的页第 5 条不再丢（137 页样本 12 页）；广纺织要点都 ≤34 字，按标点切从没触发过（0/551），这条对广纺织无变化；②封面同 C；③讲者备注改取讲稿段；④步骤页 / 路线图页（diagram-center + flowchart / timeline）自动需要配图 → 批量配图出代码流程图，导出该页 = 标题条 + 流程图、无底部要点面板（原「全幅底图 + 顶部标题条 + 底部要点面板」，流程图标题被压、步骤重复）；验收标准 table 页、知识讲解 cards 页不变；⑤三句空话兜底不再出现；⑥合成图开始真的落盘（预览可见），导出不用它。
+- **断言**：新 `scripts/verify-ppt-render-fidelity.js` 94 条（进 gate，diagram-render 之后；`npm run verify:ppt-render-fidelity`）：①共享规则 11；②第 1 节真导出读回 12（S7 三类 / S13 三维度 / S14 下节预告 / 无「…」/ 无残片 / 库里要点全在 / 封面 / 备注 15 页都是讲稿段 / 体检零提醒）；③续页 5；④体检抓旧成品 + 人为构造「3项配4条」与残片 10；⑤校准 3；⑥广纺织 3；⑦条数 4；⑧D 12；⑨E 11；⑩F 5；⑪合成器 6（含无头 Chrome 真合成 12 条超长要点页 / 流程图页）；⑫真 boot + 真 `ppt:exportCourse` 按节导出 7（封面取本节上下文、备注取库里本节讲稿而非页面传来的别节讲稿、回体检结果）；⑬变异自证 5（子进程改 ppt.js 源码：恢复按标点切 + 4 条 + 截 38 字 / 副标题截断 / 封面塞回工具清单 / 备注不取讲稿 / 流程图页不单独排版 → 对应判据全挂）。改口 4 处：verify-diagram-render（PNG 高度按内容、getDeps 带 app → 合成落盘 + imageSource、步骤页 needImage=false 现自动认需要配图、table 页仍拒，52→54）；verify-ppt-save-fields（探针合法值 + eval 上下文提供 applyDiagramNeedImage，68/68）；verify-ppt-count-consistency（eval 上下文同上，43/43）；verify-workspace-canvas-v1 四条源码正则（maxPointLen 70 / truncateText(point,70) / routeLead 截 72 / 空话兜底两处副本 → 认「不截断 + 共享规则」，语义更严）。gen-knowledge-maps 重生成 verify-matrix。
+- **门禁**：Git Bash `npm run build:web && npm run verify:gate > gate.log 2>&1; echo EXIT=$? >> gate.log` → **EXIT=0**（2026-10-01 17:27:34 开跑、17:31:30 结束，晚于全部源码改动〔最后一次改代码 17:25〕；gate.log 零 ✗）：ppt-render-fidelity 94/94、diagram-render 54/54、ppt-save-fields 68/68、ppt-count-consistency 43/43、ppt-image-keep 30/30、image-batch-run 35/35、norm-golden 26/26、integration 317/317、canvas 992/0、web-server 125/0、ui-shell 45/0、ui-seeded 76/0、ui-flow 84/0、admin-console 35/0；gen-compositor-shared --check、gen-knowledge-maps --check、gen-job-channels --check 无漂移。DECISIONS 超 700 行前把 2026-09-21 / 09-22 五条移到 `.claude/archive/decisions-2026-09-2{1,2}.md`（原文一字未改，逐字比对相同）。样例：scratchpad `render-fidelity/`（修复后第 1 节 PPTX、S1/S2/S7/S13/S14 预览、广纺织流程图页 S9 预览、合成图预览）。
+- **仍可能翻车**：①导出仍不带 `layoutType`，FDE image-bleed / 广纺织 two-column 等页实际都走「全幅底图 + 要点面板」老路，ppt-layouts 的 AI 版式分发在导出里是死代码（自 Phase-5D）——要不要接通是方向性问题，本批未动，待拍板；②字宽是估算（中文 1em、拉丁 0.56em、行高 1.3），PowerPoint / WPS 实际换行可能多一行，极端长句可能略溢出文本框（全文都在，不丢不截）；③「3类」这类量词不在 ppt-count-consistency 的计数量词里（项/个/条/大/种/点/步），S7「3类」配错条数时体检不报；④流程图图片内部 diagram-renderer 仍会把超长步骤截断加「…」（图片里，体检读不到）；⑤续页的讲者备注复用原页讲稿段；⑥封面副标题丢掉了「（理论2学时+实操2学时）」这类细分；⑦残片规则漏报「为…」开头的半句；⑧没跑真 API / 真浏览器复测（H9）：需老师线上「重新导出第 1 节 → 看 S7 / S13 / S14、讲者备注」与「广纺织一节批量配图 → 导出步骤页」各确认一次；⑨存量课件 diagram 从未落库（PR #16 前），旧课件要重新生成该节才有流程图页。

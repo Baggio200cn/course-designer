@@ -641,12 +641,15 @@ const fakeDb = {
     ok(/每条 25-60 字完整叙事句/.test(pipe) && !/每条 10-28 字/.test(pipe),
       '空心驳回重写指令与 C15 信息形态一致（不再自相矛盾）');
     const exp24 = read('src/main/export/ppt.js');
-    ok(/maxPointLen\) \|\| 70/.test(exp24) && !/maxPointLen: 28/.test(exp24),
-      '导出 compact 层：maxPointLen 默认 70，拆页分支同步');
+    // 2026-10-01 改口（成品保真 A，老师拍板）：导出层不再按字数截断要点（原 maxPointLen 70 / 38 字加「…」）——
+    //   一条要点 = 一个条目，放不下靠缩字号 / 两栏 / 续页（共享规则 slide-point-plan），语义「不再截成半句话」更严
+    ok(!/function truncateText|truncateText\(/.test(exp24) && /keyContent: sp\.pointItems\(item\.keyContent\)/.test(exp24) && !/maxPointLen: 28/.test(exp24),
+      '导出 compact 层：要点不截断（truncateText 已删，拆条只走共享 pointItems）');
     ok(/pointChars > 240/.test(exp24) && /longestPoint > 70/.test(exp24),
       '拥挤度阈值按叙事句放大（不再每页误判 crowded）');
-    ok(/truncateText\(point, 70\)/.test(exp24) && !/truncateText\(point, 34\)/.test(exp24),
-      '全幅覆层要点：70 字上限 + 长句降字号加高文本框');
+    // 2026-10-01 改口：全幅覆层要点不设字数上限——按共享规则的高度估算放文本框、缩字号（下限 12）
+    ok(/function drawPointItems\(/.test(exp24) && /sp\.itemHeight\(it, size, colW \* IN, cfg\)/.test(exp24) && !/truncateText\(point/.test(exp24),
+      '全幅覆层要点：不截断，长句降字号 + 按估算高度加高文本框');
     const dbs24 = read('src/main/database/db-simple.js');
     ok(/JSON\.stringify\(data\);/.test(dbs24) && !/JSON\.stringify\(data, null, 2\)/.test(dbs24),
       '写路径去 pretty-print（10MB 库全量写提速）');
@@ -741,8 +744,8 @@ const fakeDb = {
       && !/polishSummary\(page\.narrativeGoal \|\| page\.summary, page\.subtitle\)/.test(ex27)
       && !/polishSummary\(page\.summary, page\.subtitle\)/.test(ex27),
       '三处 subtitle 兜底链已剪断（页头画过的句子不再从后门灌回正文）');
-    ok(/const routeLead = truncateText\(page\.summary, 72\)/.test(ex27) && /if \(routeLead\)/.test(ex27),
-      '路线图页 lead 空则不画（也不画通用空话）');
+    ok(/const routeLead = cleanText\(page\.summary\)/.test(ex27) && /if \(routeLead\)/.test(ex27),
+      '路线图页 lead 空则不画（也不画通用空话；2026-10-01 起不再截 72 字）');
     // 2026-08-11 硬拦误报挖出的旧雷：骨架读 artifact.pages，真实存储是 content.pptPages
     const lh27 = read('src/main/ipc/v2/lesson.handlers.js');
     ok(/pptArtifact\?\.content\?\.pptPages/.test(lh27) && /pptPagesArr\.length \? \{ pages: pptPagesArr \} : null/.test(lh27),
@@ -1017,7 +1020,9 @@ const fakeDb = {
       const pptEx38 = read('src/main/export/ppt.js');
       ok(!/fallback \|\| '本页围绕/.test(pptEx38) && !/: \[truncateText\('围绕课堂目标/.test(pptEx38)
         && !/points : \['围绕课堂目标/.test(pptEx38)
-        && (pptEx38.match(/page\.subtitle \|\| page\.narrativeGoal \|\| page\.title/g) || []).length >= 2,
+        // 2026-10-01 改口：两处副本里 compactPageForSlide 已随截断一起删除，只剩 polishPageList 一处兜底；另查几句旧空话兜底都不在了
+        && (pptEx38.match(/page\.subtitle \|\| page\.narrativeGoal \|\| page\.title/g) || []).length >= 1
+        && !/本页展示核心内容提炼|回顾重点、提示作业、衔接下次课|'形成阶段成果'|本页讲解课堂重点与任务要求/.test(code(pptEx38)),
         '导出层通用空话兜底已删（两处副本都绝育）——summary缺失留空显性化，keyContent用页面真实信息兜底');
       ok(/【下节预告（末页总结时使用）】/.test(lh32) && /课程阶段收官/.test(lh32)
         && /不要编造下节主题/.test(lh32),

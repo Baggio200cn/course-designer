@@ -1,0 +1,72 @@
+{
+  "note": "2026-10-01 冻结：老师导出的 FDE 课第 1 节 15 页 PPTX（cwc工作室智能体课程系列-anthropic团队提供-第1节-教学课件.pptx）回读 fde-l1-readback-before.txt 反推的库内页数据——把被 compactPoints 按 ，；切碎的残片按原顺序拼回一条，把被 38 字截断加「…」的句尾补全；回读里整条丢失（slice(0,4) 丢掉）的条目按标题补写，列在每页 _reconstructed 里（不是老师原文，只为让「库里有 / 成品里没有」能被检出）。讲稿 lecture 为按「## 第 N 页 · 《页标题》」约定构造的样本（不是老师原稿）。配图 imagePath 由断言脚本运行时生成纯色 PNG 填入。",
+  "notebook": {
+    "name": "cwc工作室智能体课程系列-anthropic团队提供",
+    "school": "中国移动人工智能研究室",
+    "totalHours": 18,
+    "softwareTools": "Claude Code（CLI）/ Claude Managed Agents API（Anthropic Python 与 TypeScript SDK）/ ant CLI / Claude Console / Python 3.12+ / Node.js + npm / Bun / Next.js + React / Vite / Streamlit / Vitest / Docker / Git / WSL2（Windows 学员）/ tau2-bench 评测框架 / MCP（Model Context Protocol）"
+  },
+  "lessonContext": { "lessonNumber": 1, "topic": "我们如何用Claude Code：从访谈到可验证交付", "theoryHours": 1, "practiceHours": 1, "totalHours": 2 },
+  "pages": [
+    { "pageNumber": 1, "pageType": "封面", "title": "Claude开发课", "subtitle": "我们如何用Claude Code：从访谈到可验证交付 · 第1节 · 2学时", "keyContent": [] },
+    { "pageNumber": 2, "pageType": "知识讲解", "title": "学习目标", "subtitle": "3项核心能力 · 2学时当堂掌握Claude Code交付流程", "keyContent": [
+      "掌握Claude Code通过AskUserQuestion工具辅助政企需求访谈、自动产出spec文档的方法",
+      "理解可验证组件架构的data-verify契约规则与多角色统一运行时验收逻辑",
+      "熟悉Claude Code读取spec文档生成多套前端原型设计方案的具体操作流程"], "_reconstructed": ["第 1 条句尾「求访谈、自动产出spec文档的方法」", "第 3 条句尾「作流程」"] },
+    { "pageNumber": 3, "pageType": "课程导入", "title": "POC痛点引入", "subtitle": "政企POC交付三大共性痛点 · 10分钟经验分享", "keyContent": [
+      "政企POC交付常遇客户需求边界模糊，多轮调整后仍偏离初始诉求的问题",
+      "方案迭代效率低下，原本约定1周交付的POC常因反复改需求延误2倍时长",
+      "验收口径不统一，交付成果难以被客户逐条确认，返工成本居高不下"], "_reconstructed": ["第 3 条（回读只剩 4 个残片 = 前两条，第三痛点被丢）"] },
+    { "pageNumber": 4, "pageType": "知识讲解", "title": "全链路工作流", "subtitle": "访谈→spec生成→验证交付 政企POC全流程4个核心环节", "keyContent": [
+      "需求访谈：基于Claude Code完成客户需求访谈，自动生成标准化spec文档，为后续方案输出提供统一依据",
+      "原型生成：Claude Code读取spec一次产出多套前端原型，客户当场挑选方向",
+      "可验证开发：按照可验证交付架构规则开发，每个可验证单元配一份验证文件",
+      "验收交付：启动验证仪表盘一键跑全量验证，验收结果客户可逐条复核"], "_reconstructed": ["第 2–4 条（回读只剩第 1、4 条的残片）", "第 1 条「需求访谈：」与第 3 条后半句"] },
+    { "pageNumber": 5, "pageType": "知识讲解", "title": "合规风险防控", "subtitle": "Claude调用3项核心合规要求 · 规避数据出境风险", "keyContent": [
+      "单位网络访问Claude海外服务必须严格遵守中国移动网络与信息安全管理相关规定",
+      "所有提示词、fixtures测试用例禁止放入客户真实敏感数据，一律采用合成或脱敏数据",
+      "AI生成的交付spec必须经FDE与客户逐条确认"], "_reconstructed": ["第 1 条句尾「规定」"] },
+    { "pageNumber": 6, "pageType": "操作步骤", "title": "访谈方法演示", "subtitle": "25分钟实操演示 · 4步掌握智能体访谈核心逻辑", "keyContent": [
+      "拆解PROMPT.MD核心结构",
+      "掌握提示词三个核心动作的设计逻辑",
+      "实操运行提示词",
+      "观察Claude Code自动开展访谈生成spec的完整流程"] },
+    { "pageNumber": 7, "pageType": "知识讲解", "title": "工具场景适配", "subtitle": "3类核心适配要点，覆盖业务逻辑与合规风险", "keyContent": [
+      "AskUserQuestion工具适配客户访谈场景：自动梳理需求分类，减少人工初筛工作量",
+      "data-verify契约映射业务需求：新增验证器仅需注册即可生效，无需修改现有业务组件",
+      "合规风险适配：访谈记录与spec一律使用合成或脱敏数据，交付前经FDE与客户逐条确认"], "_reconstructed": ["第 3 条「合规风险」类（回读整条丢失）"] },
+    { "pageNumber": 8, "pageType": "知识讲解", "title": "Spec生成方法", "subtitle": "基于Claude Code访谈的三阶段Spec生成核心规则", "keyContent": [
+      "用Claude Code的AskUserQuestion访谈功能梳理需求，访谈产出的spec.md是阶段1核心产出",
+      "spec需明确给谁用、做什么、不做什么边界",
+      "每个可验证单元对应一个*.verify.ts文件"], "_reconstructed": ["第 1 条中段「访谈产出的spec.md」"] },
+    { "pageNumber": 9, "pageType": "操作步骤", "title": "验证架构演示", "subtitle": "启动phase-3-verify项目 · 4步完成验证操作 · 25分钟实操", "keyContent": [
+      "启动phase-3-verify项目",
+      "在浏览器打开/verify路径进入验证仪表盘",
+      "打开浏览器控制台",
+      "调用window.__verify接口触发全量验证"] },
+    { "pageNumber": 10, "pageType": "知识讲解", "title": "契约映射逻辑", "subtitle": "将业务需求映射为data-verify*可验证契约的核心规则", "keyContent": [
+      "前端组件将自身运行状态写入data-verify-*自定义属性，验证工具仅读取该层契约，不触碰组件内部实现逻辑",
+      "人工验收与自动验收走同一条runFixture()执行路径，结果口径一致"], "_reconstructed": ["第 2 条前半句与句尾"] },
+    { "pageNumber": 11, "pageType": "知识讲解", "title": "迁移落地要点", "subtitle": "政企POC场景智能体落地3项核心调整规则", "keyContent": [
+      "迁移时将政策性知识移入按需加载Skills",
+      "替换大表格塞上下文方式为沙箱代码执行",
+      "把返回散文的子智能体替换为返回强类型JSON的子智能体，部署在CMA平台运行"] },
+    { "pageNumber": 12, "pageType": "课堂练习", "title": "实操任务布置", "subtitle": "25分钟分层实操 · 按网络条件选任务 · 当堂输出成果", "keyContent": [
+      "有网络的学员运行phase-1提示词完成需求访谈产出spec，启动phase-3项目查看验证仪表盘",
+      "无网络的学员两两结对，一人扮演AI访谈者完成模拟访谈手写spec"] },
+    { "pageNumber": 13, "pageType": "验收标准", "title": "实操验收规则", "subtitle": "3项考核维度 当堂验证可交付成果", "keyContent": [
+      "课堂表现占30%权重，考察考勤、课堂参与度及实操任务完成进度",
+      "当堂实操成果占40%权重，考察spec产出质量与可验证交付操作熟练度",
+      "课后作业占30%权重，考察spec初稿完整度与可验证单元覆盖情况"], "_reconstructed": ["第 3 个考核维度「课后作业」（回读整条丢失）"] },
+    { "pageNumber": 14, "pageType": "总结收束", "title": "总结与作业", "subtitle": "20分钟核心梳理 · 1项实战作业 · 下节内容预告", "keyContent": [
+      "回顾Claude Code全链路三阶段、需求访谈方法、可验证交付核心规则",
+      "结合自身负责的政企POC项目梳理需求清单，产出spec初稿上传至MoMA平台",
+      "可验证交付方法是政企AI智能体项目POC顺利通过的核心前提",
+      "下节预告：第2节学习按任务选对模型，提前准备一个真实业务场景"], "_reconstructed": ["第 4 条「下节预告」（回读整条丢失）"] },
+    { "pageNumber": 15, "pageType": "谢谢", "title": "感谢聆听", "subtitle": "我们如何用Claude Code · 第1节 · 2学时", "keyContent": [
+      "回顾Claude Code从访谈到可验证交付全流程要点",
+      "完成MoMA平台配套实操任务并按要求提交",
+      "有操作或业务疑问可在班级群随时咨询答疑"] }
+  ],
+  "lecture": "# cwc工作室智能体课程系列 · 第 1 节 · 我们如何用Claude Code · 课堂讲稿\n## 第 1 页 · 《Claude开发课》（约3分钟）\n**教师讲述：**\n各位同事好，这一节我们一起看 Claude Code 在政企 POC 里是怎么从一次客户访谈走到可验证交付的。[P1讲稿]\n**课堂动作附栏：**\n- 教师：展示本节路线\n## 第 2 页 · 《学习目标》（约5分钟）\n**教师讲述：**\n这节课结束时，大家要能用 AskUserQuestion 带着客户把需求访谈做完，并且读懂 data-verify 契约。[P2讲稿]\n## 第 3 页 · 《POC痛点引入》（约10分钟）\n**教师讲述：**\n先请大家回忆一个自己做过的 POC：需求是不是越改越偏？[P3讲稿]\n## 第 4 页 · 《全链路工作流》（约8分钟）\n**教师讲述：**\n整条链路分四段：访谈、原型、可验证开发、验收交付。[P4讲稿]\n## 第 5 页 · 《合规风险防控》（约6分钟）\n**教师讲述：**\n合规不是最后补的一步，从第一条提示词开始就要用脱敏数据。[P5讲稿]\n## 第 6 页 · 《访谈方法演示》（约25分钟）\n**教师讲述：**\n我们打开 PROMPT.MD，一起拆它的三个核心动作。[P6讲稿]\n## 第 7 页 · 《工具场景适配》（约8分钟）\n**教师讲述：**\n三类适配要点：访谈场景、契约映射、合规风险，我们逐个看。[P7讲稿]\n**课堂动作附栏：**\n- 提问：你们项目里哪一类最容易出问题？\n## 第 8 页 · 《Spec生成方法》（约8分钟）\n**教师讲述：**\nspec 不是需求的复述，它要写清给谁用、做什么、不做什么。[P8讲稿]\n## 第 9 页 · 《验证架构演示》（约25分钟）\n**教师讲述：**\n现在启动 phase-3-verify，大家跟着我在浏览器里打开 /verify。[P9讲稿]\n## 第 10 页 · 《契约映射逻辑》（约6分钟）\n**教师讲述：**\n组件只把状态写进 data-verify-* 属性，验证工具只读这一层。[P10讲稿]\n## 第 11 页 · 《迁移落地要点》（约6分钟）\n**教师讲述：**\n迁移到政企场景有三项调整，第一项是把政策知识做成按需加载的 Skills。[P11讲稿]\n## 第 12 页 · 《实操任务布置》（约25分钟）\n**教师讲述：**\n按网络条件分两组，有网络的跑 phase-1，没网络的两两结对模拟访谈。[P12讲稿]\n## 第 13 页 · 《实操验收规则》（约5分钟）\n**教师讲述：**\n考核分三项：课堂表现 30%、当堂实操 40%、课后作业 30%。[P13讲稿]\n## 第 14 页 · 《总结与作业》（约20分钟）\n**教师讲述：**\n我们回顾一下全链路三阶段，然后布置作业，最后预告下一节。[P14讲稿]\n## 第 15 页 · 《感谢聆听》（约2分钟）\n**教师讲述：**\n谢谢大家，有问题随时在班级群里问。[P15讲稿]\n"
+}

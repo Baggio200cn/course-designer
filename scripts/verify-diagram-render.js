@@ -17,8 +17,9 @@
  *      没 diagram → 文生图、无多余日志；FDE（通用包）image-bleed 操作步骤页即使 AI 多写了 diagram → 文生图 + 日志原因
  *   ⑤ Worker 路径：进程内跑 runWorkerLoop（worker.js / server 进程内 Worker 同一个函数、同一批 HANDLERS）→ v2:imageBatchRun 配图运行单 →
  *      代码渲染 PNG 写回该节课件；合成器在无头 Chrome 里能把它合成为 1920×1080；
- *      现状锁定：getDeps 不带 app → 运行单 / 页面端合成都取不到输出目录、从不合成（待拍板）
- *   ⑥ 现状锁定（待老师拍板，不在本批改）：真 AI 课件的 diagram 页 needImage=false → 出图入口拒绝「不需要配图」、页面批量也不选它
+ *      2026-10-01 改口（老师拍板 F）：getDeps 补了 app → 运行单合成落盘（合成图只给预览；导出仍是底图 + 可编辑文字）
+ *   ⑥ 2026-10-01 改口（老师拍板 D）：真 AI 课件的 diagram 步骤页 needImage=false → 出图入口（normalizePptPage → applyDiagramNeedImage）自动认需要配图、
+ *      出代码流程图；验收标准表格页（table）不变，仍「不需要配图」
  *   ⑦ 变异自证：子进程里把 index.js 的注入那一行去掉 → 启动告警「未注入」、步骤页回落文生图、③ 的核心断言必挂；静态断言对去掉注入的源码必挂
  *
  * 本机没有 chrome / chromium 时 ③⑤⑦ 的真渲染项跳过并提示（服务器部署后必须补跑）。
@@ -203,7 +204,7 @@ async function pngCheck(file, accentRgb = null) {
 const FLOW_ACCENT = [0x3a, 0x88, 0x91];   // diagram-renderer flowchart 默认主色 PALETTE[1]
 const isRenderPng = (p) => /diagram-render/.test(path.basename(String(p || '')));
 /** ③ 的核心判据（⑦ 变异时同一函数必须判挂） */
-const renderedOk = (g, chk) => g.r.success && isRenderPng(g.page.imagePath) && g.t2iCalls === 0 && chk.exists && chk.width === 1280 && chk.height >= 600 && chk.height <= 2000 && chk.nonWhite > 0.03 && chk.nonWhite < 0.9;
+const renderedOk = (g, chk) => g.r.success && isRenderPng(g.page.imagePath) && g.t2iCalls === 0 && chk.exists && chk.width === 1280 && chk.height >= 240 && chk.height < 840 && chk.nonWhite > 0.03 && chk.nonWhite < 0.9;
 
 let CHROME = null;
 async function partNoChromium(nb) {
@@ -231,7 +232,8 @@ async function partRealRender() {
   const g = await genImage(nb, need(GZ_STEP()));
   const chk = await pngCheck(g.page.imagePath, FLOW_ACCENT);
   ok(g.r.success && isRenderPng(g.page.imagePath) && g.t2iCalls === 0, `操作步骤页 → 代码渲染（文件名带 diagram-render）、文生图 0 次${g.r.success ? '' : '：' + g.r.error + ' ' + g.failed}`);
-  ok(chk.exists && chk.width === 1280 && chk.height >= 600 && chk.height <= 2000, `PNG 落盘、尺寸合理（${chk.width}×${chk.height}，${chk.bytes} 字节）`);
+  // 2026-10-01 改口（老师拍板 E）：课件页流程图按内容高度渲染（原固定 1280×840、4 步只占上 60%），不画自带标题
+  ok(chk.exists && chk.width === 1280 && chk.height >= 240 && chk.height < 840, `PNG 落盘、按内容高度裁掉下方空白（${chk.width}×${chk.height}，${chk.bytes} 字节；原固定 840 高）`);
   ok(chk.nonWhite > 0.03 && chk.nonWhite < 0.9, `非全白：抽样非白像素 ${(chk.nonWhite * 100).toFixed(1)}%`);
   ok(chk.accent > 0.002, `画出了流程图主色（#3a8891 占 ${(chk.accent * 100).toFixed(2)}%）`);
   ok(renderedOk(g, chk), '③ 核心判据成立（⑦ 变异时同一判据必须挂）');
@@ -299,23 +301,25 @@ async function partWorker() {
   const compPath = await sc.compositeOnServer({ page: { ...stored, needImage: true }, template: { variant: 'magazine', accentColor: '#C0392B', background: '#F2ECE1' }, imagePath: stored.imagePath, outDir: compDir, BrowserWindow: bs.PwBrowserWindow });
   const cc = await pngCheck(compPath);
   ok(cc.exists && cc.width === 1920 && cc.height === 1080 && cc.nonWhite > 0.05, `合成器在无头 Chrome 里把流程图 PNG 合成为 ${cc.width}×${cc.height}（合成本身可用）`);
-  // 现状锁定（2026-10-01 查实，待老师拍板，不在本批改）：index.js 的 getDeps 里没有 app →
-  //   v2:imageBatchRun 取 outDir 时 app.getPath 抛错被吞 → outDir='' → 运行单从不合成；页面端 v2:saveCompositeSlide 同因失败。
-  //   修好（getDeps 补 app）后这两条翻转，届时改断言。
+  // 2026-10-01 改口（老师拍板 F）：index.js 的 getDeps 补了 app → v2:imageBatchRun 取得到输出目录 → 运行单合成落盘（合成图只给预览用）
   const idx = read('src/main/index.js');
   const depsSrc = (idx.match(/\nconst getDeps = \(\) => \(\{([\s\S]*?)\n\}\);/) || [])[1] || '';
-  ok(!/^\s*app,/m.test(depsSrc) && /const \{ db, app \} = getDeps\(\);/.test(read('src/main/ipc/v2/image-batch-run.handlers.js')),
-    '现状：getDeps 不带 app，运行单 / 页面端合成取 app.getPath 失败（待拍板）');
-  ok(stored.compositeImagePath === '', '现状：运行单写回的 compositeImagePath 为空（合成被跳过；导出 diagram-center 页走原生「圆圈步骤链」排版，不用这张 PNG）');
+  ok(/^\s*app,/m.test(depsSrc) && /const \{ db, app \} = getDeps\(\);/.test(read('src/main/ipc/v2/image-batch-run.handlers.js')),
+    'getDeps 带 app（运行单 / 页面端 v2:saveCompositeSlide 取 app.getPath 落合成图）');
+  const sc2 = await pngCheck(stored.compositeImagePath);
+  ok(Boolean(stored.compositeImagePath) && sc2.exists && sc2.width === 1920 && sc2.height === 1080, `运行单写回的 compositeImagePath 已落盘（${sc2.width}×${sc2.height}）——供预览；导出不读它`);
+  ok(stored.imageSource === 'diagram', '运行单写回配图来源 imageSource=diagram（导出 / 合成图按流程图页单独排版）');
   return { stepPng: stored.imagePath, compositePng: compPath };
 }
 
 async function partNeedImageStatus(nb) {
-  console.log('\n⑥ 现状锁定（待老师拍板，不在本批改）：真 AI 课件的 diagram 页 needImage=false');
+  console.log('\n⑥ 2026-10-01 改口（老师拍板 D）：真 AI 课件的 diagram 步骤页 needImage=false → 自动需要配图');
   const g = await genImage(nb, GZ_STEP());
-  ok(!g.r.success && /does not require image/.test(String(g.r.error)), '原样的真 AI 步骤页（needImage=false）→ 出图入口拒绝「不需要配图」（批量配图也不会选它）');
+  ok(g.r.success && (!CHROME || isRenderPng(g.page.imagePath)) && g.page.needImage === true && g.page._needImageAuto === 'diagram', `原样的真 AI 步骤页（needImage=false）→ 出图入口自动认需要配图（_needImageAuto=diagram）${CHROME ? '、出代码流程图' : ''}${g.r.success ? '' : '：' + g.r.error}`);
+  const gt = await genImage(nb, GZ_TABLE());
+  ok(!gt.r.success && /does not require image/.test(String(gt.r.error)), '验收标准表格页（table）不变：原样 needImage=false → 仍「不需要配图」');
   const v2 = read('src/renderer/src/v2/V2App.jsx');
-  ok(/const pagesToGenerate = allPages\.filter\(\(p\) => p\.needImage/.test(v2), '页面批量配图按 needImage 选页（diagram 页 needImage=false 不进批量）——要让真 AI 课件的步骤页出代码流程图还差这一步，见 DECISIONS');
+  ok(/const pagesToGenerate = allPages\.filter\(\(p\) => p\.needImage/.test(v2), '页面批量配图按 needImage 选页——存量 diagram 页读回时已经 normalizePptPage 认了需要配图，会被选上');
 }
 
 async function runChild() {

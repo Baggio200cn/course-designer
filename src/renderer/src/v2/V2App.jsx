@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { compositePageSlide } from './slide-compositor';   // 2026-09-27 合成模块（页面端 / 服务器端同源）
 import { normalizeBatchImagePage, isServerImageRun, startServerImageRun, watchServerImageRun, imageRunSummary } from './workbench/image-batch';   // 2026-09-27 配图批量交给服务器
-import { scheduleFieldLabel } from './stage-helpers';   // 2026-09-26 B1
+import { scheduleFieldLabel, pptExportDoneMessage } from './stage-helpers';   // 2026-09-26 B1；2026-10-01 导出完成提示
 import NumInput from './NumInput';
 import { CourseCostChip } from './usage-cost';   // P1 本课程累计 AI 花费（仅 Web 显示）   // 2026-08-06：统一数字输入（禁滚轮改值 / 无 stepper）
 // 2026-08-07：建课时选学校预设，一次带出周/次课/学时/分钟的换算规则（刘老师建议）
@@ -2812,7 +2812,7 @@ export default function V2App() {
       return;
     }
     await loadNotebookContext(selectedNotebookId);
-    if (response.data?.filePath) setAssistantStatus(`PPT 已导出：${response.data.filePath}`);
+    if (response.data?.filePath) { const done = pptExportDoneMessage(response.data); setAssistantStatus(done.status); if (done.alert) window.alert(done.alert); }   // 2026-10-01 成品回读体检（warn 不拦）：列「第 N 页：…」
   };
 
   const saveVideoStage = async (nextState) => {

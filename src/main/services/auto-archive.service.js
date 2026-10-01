@@ -129,8 +129,15 @@ const STAGE_EXPORT = {
       const { attachPptPageImages } = require('../v2/ppt-page-image-resolver');
       let pages = Array.isArray(c.pptPages) ? c.pptPages : [];
       if (db) pages = await attachPptPageImages(db, nb.id, pages, Number(lessonNumber) || 0);
+      // 2026-10-01 成品保真 C：封面用本节上下文、讲者备注用本节讲稿（与页面导出同一份 ppt-export-context）
+      const ectx = require('./ppt-export-context.service');
+      const lessonContext = ectx.lessonContextOf(artifact);
+      let lectureScript = '';
+      try { if (db) lectureScript = await ectx.lessonLectureScript(db, nb.id, Number(lessonNumber) || ectx.lessonOfArtifact(artifact)); } catch (_) { /* 备注回落页上 / 模板 */ }
       await exportCoursePpt({
         notebook: nb,
+        lessonContext,
+        lectureScript,
         pptOutline: c.pptOutline || '',
         pptPages: pages,
         templateKey: c.templateKey || 'pro_minimalist',

@@ -180,8 +180,13 @@ function checklistBody({ title, items = [], accentColor }) {
 
 const NORMALIZE_TYPE = { mindmap: 'mindmap', 'mind-map': 'mindmap', hierarchy: 'mindmap', tree: 'mindmap', flowchart: 'flowchart', flow: 'flowchart', process: 'flowchart', timeline: 'flowchart', compare: 'compare', comparison: 'compare', cards: 'cards', card: 'cards', infographic: 'cards', grid: 'cards', checklist: 'checklist', checkbox: 'checklist', list: 'checklist' };
 
-function buildDiagramHtml(diagram) {
-  const d = diagram && typeof diagram === 'object' ? diagram : {};
+/**
+ * @param opts.showTitle 默认 true；课件页（sceneType 'ppt'）传 false——2026-10-01 老师拍板 E：
+ *   导出 / 合成图的流程图页顶部已有标题条，流程图自带标题会被标题条压住、与页标题重复。
+ */
+function buildDiagramHtml(diagram, opts = {}) {
+  const d0 = diagram && typeof diagram === 'object' ? diagram : {};
+  const d = opts && opts.showTitle === false ? { ...d0, title: '' } : d0;
   const type = NORMALIZE_TYPE[String(d.diagramType || '').toLowerCase()] || 'cards';
   let body;
   if (type === 'mindmap') body = mindmapBody(d);
@@ -234,4 +239,28 @@ function diagramRenderDecision(page) {
   return { render: true, reason: '' };
 }
 
-module.exports = { buildDiagramHtml, isContentDiagram, diagramRenderDecision, PHOTO_LAYOUTS, NORMALIZE_TYPE };
+/**
+ * 2026-10-01 老师拍板 D：带合法 diagram 的步骤页 / 路线图页自动 needImage=true——判定只经 diagramRenderDecision（唯一入口）
+ *   + 只认步骤类结构（flowchart / timeline / process，即 NORMALIZE_TYPE → flowchart；知识讲解页的 cards / mindmap 不在本条范围）
+ *   + 排除验收标准表格页（layoutType table，老师定「不变」）；image-bleed（FDE / 通用包操作步骤）diagramRenderDecision 本就不渲染 → 不受影响。
+ *   改之前：广纺织真 AI 课件 diagram 页 9/9 needImage=false，批量配图不选它、出图入口直接拒绝，代码流程图永远出不来。
+ */
+function diagramAutoNeedImage(page) {
+  const p = page && typeof page === 'object' ? page : {};
+  if (String(p.layoutType || '').trim().toLowerCase() === 'table') return false;
+  const kind = NORMALIZE_TYPE[String((p.diagram && p.diagram.diagramType) || '').toLowerCase()];
+  if (kind !== 'flowchart') return false;
+  return diagramRenderDecision(p).render === true;
+}
+
+/**
+ * 生成端落库前 / 存量页读回与出图入口（normalizePptPage）都调这一份：符合 D 的页 → needImage=true，并记 _needImageAuto:'diagram'。
+ *   只判一次：页上有了标记，之后老师在精修区手动关掉「需要配图」就尊重老师，不再翻回 true。
+ */
+function applyDiagramNeedImage(page) {
+  if (!page || typeof page !== 'object' || page._needImageAuto) return page;
+  if (!diagramAutoNeedImage(page)) return page;
+  return { ...page, needImage: true, _needImageAuto: 'diagram' };
+}
+
+module.exports = { buildDiagramHtml, isContentDiagram, diagramRenderDecision, diagramAutoNeedImage, applyDiagramNeedImage, PHOTO_LAYOUTS, NORMALIZE_TYPE };
