@@ -721,7 +721,7 @@ const fakeDb = {
     // 2026-08-10 老师反馈：单页配图两 bug（表格页提示词被无视 / 生成后跳回第1页）
     const rt27 = read('src/main/v2/runtime.js');
     ok(/teacherWantsT2i/.test(rt27) && /respectImagePrompt === true/.test(rt27)
-      && /!teacherWantsT2i && isContentDiagram/.test(rt27),
+      && /!teacherWantsT2i && diagramPlan\.render/.test(rt27),   // 2026-10-01 改口：判定收口到 diagramRenderDecision
       '单页显式提示词优先于 diagram 渲染（批量路径无标志，防乱码线不动）');
     ok(/respectImagePrompt: true/.test(read('src/renderer/src/v2/V2App.jsx')),
       '单页按钮带 respectImagePrompt 标志（老师显式动作）');

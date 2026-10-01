@@ -1387,6 +1387,10 @@ const renderHtmlToPngBuffer = async (html, width = 1000, height = 1400) => {
   //   1. 等 fonts.ready + 1000ms（原 300ms 不够）
   //   2. 拿真实 contentSize 后**显式 setContentSize** 到内容尺寸
   //   3. capturePage(rect) 显式传 {x,y,width,height} 截全 content
+  // 2026-10-01：没装宿主（纯 node 脚本、没经 boot 装 electron-shim）时 BrowserWindow 是 undefined——说清楚，不抛看不懂的 TypeError
+  if (typeof BrowserWindow !== 'function') {
+    throw new Error('离屏渲染不可用：当前进程没有宿主 BrowserWindow（Web 版须经 src/server/boot.js 装 electron-shim，由 browser-shim 驱动无头 Chrome）');
+  }
   const win = new BrowserWindow({
     show: false,
     width,
@@ -1524,6 +1528,9 @@ v2Runtime = createV2Runtime({
   db,
   imageGeneratorService,
   imageVersionService,
+  // 2026-10-01 接通（老师拍板 A）：diagram 页（步骤 / 路线图等）代码渲染流程图用的离屏渲染。runtime 头注释一直写「index.js 注入」，
+  //   实际从没传 → 一调就「未注入」回落文生图。Web API 与 Worker 都经 boot 加载本文件，BrowserWindow = browser-shim 的无头 Chrome。
+  renderHtmlToPngBuffer,
   helpers: {
     ensureDb,
     ensureNotebookWorkspaceState,
