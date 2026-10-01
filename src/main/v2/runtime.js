@@ -1427,7 +1427,10 @@ function createV2Runtime(deps = {}) {
                   // 配图重平衡B：透明抠图路径回传给前端 → 持久化到 outline page → 渲染层摆主题底色面板
                   cutoutMode: Boolean(page.cutoutMode),
                   cutoutImagePath: cutoutImagePath || '',
-                  imageModel: selected.model || PPT_FIXED_IMAGE_MODEL
+                  imageModel: selected.model || PPT_FIXED_IMAGE_MODEL,
+                  // 2026-10-01 保存白名单现在保留合成图：出了新图 → 旧合成图（烤的是旧图）作废，由调用方重新合成后再写
+                  //   （页面单页 / 批量都是先存新图、再合成、再存；合成失败时不能让旧合成图跟着新图落库）
+                  compositeImagePath: '',
                 },
                 versions: await imageVersionService.listImageVersions(taskId),
                 failed,

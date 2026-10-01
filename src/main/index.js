@@ -933,6 +933,25 @@ async function buildLectureStageBundle(notebookId) {
 }
 
 function normalizePptPage(page = {}, index = 0) {
+  // 2026-10-01 保存白名单补漏（老师拍板「修」）：生成端写、下游在读、这里却没收的字段——保存 / 确认 / 读回课件都经这里，
+  //   以前一过就丢（步骤页的 diagram 没了 → 批量配图不再代码渲染流程图；图注、合成图、补漏角标同样丢）。
+  //   有值才带键（不改变旧页形状）；类型不对丢弃并 warn，不抛错。逐字段理由与「故意不收」清单见 scripts/verify-ppt-save-fields.js。
+  const extras = {};
+  const dropBadType = (key, v) => console.warn(`[normalizePptPage] P${index + 1} ${key} 类型不对（${Array.isArray(v) ? 'array' : typeof v}），已丢弃`);
+  const isPlainObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+  // diagram：步骤页 / diagram-center 版式的结构化流程图数据（diagram-renderer 代码渲染出图、数字条数一致、L3 判官都读它）
+  if (page.diagram != null) { if (isPlainObject(page.diagram)) extras.diagram = page.diagram; else dropBadType('diagram', page.diagram); }
+  // imageCaption：配图图注（合成层叠真字体）；compositeImagePath：合成整页图（导出优先嵌入、预览显示）；
+  //   sourceDesignSection：本页对应的教学设计字段（新流程权威字段，讲稿按 PPT 生成时读）
+  for (const key of ['imageCaption', 'compositeImagePath', 'sourceDesignSection']) {
+    const v = page[key];
+    if (v == null || v === '') continue;
+    if (typeof v === 'string') { if (v.trim()) extras[key] = v; } else dropBadType(key, v);
+  }
+  // _coverageFix：AI 补漏角标（精修区「新增·补漏」徽标 + 知识图谱认这页已覆盖，补漏才幂等）
+  if (page._coverageFix != null) { if (isPlainObject(page._coverageFix)) extras._coverageFix = page._coverageFix; else dropBadType('_coverageFix', page._coverageFix); }
+  // _compositeStale：文字改了、旧合成图已作废（ppt-page-writeback.applyCompositeStale 写；前端显示「文字已改，合成图将按新文字重画」）
+  if (page._compositeStale != null) { if (isPlainObject(page._compositeStale)) extras._compositeStale = page._compositeStale; else dropBadType('_compositeStale', page._compositeStale); }
   return {
     id: String(page.id || `ppt-page-${index + 1}`),
     pageKey: String(page.pageKey || page.id || `ppt-page-${index + 1}`),
@@ -983,6 +1002,7 @@ function normalizePptPage(page = {}, index = 0) {
     _failureReason: String(page._failureReason || ''),
     // 2026-10-01 生成时「数字与要点条数」自动改过的记录（批量复核据此报 warn）；没改过的页不带这个键（不改变旧页形状）
     ...(Array.isArray(page.countFix) && page.countFix.length ? { countFix: page.countFix.slice(0, 6) } : {}),
+    ...extras,
   };
 }
 

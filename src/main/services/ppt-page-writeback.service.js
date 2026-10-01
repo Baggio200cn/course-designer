@@ -43,6 +43,7 @@ async function patchPptPage(db, { notebookId, lessonNumber, pageId, pageNumber =
     const clean = {};
     for (const k of [...IMAGE_FIELDS, 'imagePrompt']) if (patch[k] !== undefined) clean[k] = patch[k];
     const nextPages = pages.slice(); nextPages[idx] = { ...pages[idx], ...clean };
+    if (norm(clean.compositeImagePath)) delete nextPages[idx]._compositeStale;   // 2026-10-01 写回了新合成图 → 作废标记解除
     const key = Array.isArray(content.pptPages) ? 'pptPages' : 'pages';
     await db.updateArtifact(Number(fresh.id), { content: { ...content, [key]: nextPages } });
     return { ok: true, artifactId: Number(fresh.id), index: idx };
@@ -73,28 +74,70 @@ function samePageForImage(incoming, stored) {
     && norm(incoming.title) === norm(stored.title)
     && norm(incoming.imagePrompt) === norm(stored.imagePrompt);
 }
-/** storedByLesson: Map<节次, Page[]>；lessonOf(page, i) → 该来页的节次（0 = 不明）。返回补了几页（就地改 pages）。 */
+/**
+ * 2026-10-01 合成图随文字作废（老师拍板，PR #16 合并前补）：合成图把标题 / 副标题 / 要点 / 版式烤进了一张图。
+ *   保存白名单现在保留合成图后，老师改了这些文字却没点「重新合成」，预览和导出都会是旧文字。规则（与库内同节同 id 的页比）：
+ *   - 这些字段任一变了（layoutType / themeMode 只在两边都有值时比）且来页拿的是旧合成图（空或与库里同一张）→ 清空合成图，
+ *     底图 imagePath 照留，页上记 _compositeStale { path: 作废的那张, fields, at }，前端据此显示「文字已改，合成图将按新文字重画」；
+ *   - 来页还拿着已作废的那张（页面内存没刷新）→ 照样清空，标记延续；
+ *   - 来页带了一张新的合成图（老师点了重新合成 / 运行单写回）→ 收下，去掉标记；
+ *   - 下面的配图补齐（preserveServerImages）不会把刚作废的合成图从库里补回来。
+ *   只改无关字段（讲者备注 / 配图提示词…）→ 合成图不动。
+ */
+const COMPOSITE_TEXT_FIELDS = ['title', 'subtitle', 'keyContent', 'layoutType', 'themeMode'];
+const OPTIONAL_TEXT_FIELDS = new Set(['layoutType', 'themeMode']);
+const textOf = (v) => (Array.isArray(v) ? v : String(v == null ? '' : v).split(/\n+/)).map(norm).filter(Boolean).join('\n');
+function compositeTextChanges(incoming, stored) {
+  return COMPOSITE_TEXT_FIELDS.filter((k) => {
+    const a = textOf(incoming && incoming[k]); const b = textOf(stored && stored[k]);
+    if (OPTIONAL_TEXT_FIELDS.has(k) && (!a || !b)) return false;
+    return a !== b;
+  });
+}
+const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+/** 就地处理一页的合成图作废；返回 true = 本页合成图按作废处理（调用方不得再从库里补合成图）。 */
+function applyCompositeStale(p, stored, now = () => new Date().toISOString()) {
+  if (!p) return false;
+  if (!stored) { if (norm(p.compositeImagePath)) delete p._compositeStale; return false; }
+  delete p._compositeStale;   // 标记只以库里为准，下面按规则重新给
+  const marker = isObj(stored._compositeStale) ? stored._compositeStale : null;
+  const stalePath = norm(marker && marker.path);
+  const inComp = norm(p.compositeImagePath); const stComp = norm(stored.compositeImagePath);
+  if (inComp && stalePath && inComp === stalePath) { p.compositeImagePath = ''; p._compositeStale = marker; return true; }
+  const changed = compositeTextChanges(p, stored);
+  if (changed.length && (inComp || stComp) && (!inComp || inComp === stComp)) {
+    p.compositeImagePath = ''; p._compositeStale = { path: inComp || stComp, fields: changed, at: now() }; return true;
+  }
+  if (!inComp && !stComp && marker) { p._compositeStale = marker; return true; }
+  return false;   // 有效合成图（新合成的 / 文字没变的）或本来就没有合成图
+}
+/** storedByLesson: Map<节次, Page[]>；lessonOf(page, i) → 该来页的节次（0 = 不明）。返回从库里补了配图的页数（就地改 pages；合成图作废就地处理，不计数）。 */
 function mergeStoredImageFields(pages, storedByLesson, lessonOf = () => 0) {
   if (!Array.isArray(pages) || !pages.length || !storedByLesson) return 0;
   const all = [];
   for (const [ln, ps] of storedByLesson) for (const s of ps || []) all.push({ ln, s });
+  const pick = (ln, test) => {
+    if (ln) return (storedByLesson.get(ln) || []).find(test) || null;
+    const hits = all.filter((x) => test(x.s));
+    return hits.length === 1 ? hits[0].s : null;
+  };
   let n = 0;
   pages.forEach((p, i) => {
     if (!p || p.id == null) return;
     const ln = Number(lessonOf(p, i)) || 0;
-    let s = null;
-    if (ln) s = (storedByLesson.get(ln) || []).find((x) => samePageForImage(p, x)) || null;
-    else {
-      const hits = all.filter((x) => samePageForImage(p, x.s));
-      s = hits.length === 1 ? hits[0].s : null;
-    }
-    if (!s || !norm(s.imagePath) && !norm(s.imageUrl)) return;
     let touched = false;
-    const inImg = norm(p.imagePath); const inUrl = norm(p.imageUrl);
-    if (!inImg && !inUrl) {
-      for (const k of IMAGE_FIELDS) if (norm(s[k])) { p[k] = s[k]; touched = true; }
-    } else if (inImg && inImg === norm(s.imagePath) && !norm(p.compositeImagePath) && norm(s.compositeImagePath)) {
-      p.compositeImagePath = s.compositeImagePath; touched = true;
+    // ① 合成图是否因文字变化作废：按同节同 id 认库里那一页（标题变了也是这一页）
+    const sameId = pick(ln, (x) => norm(x.id) === norm(p.id));
+    const stale = applyCompositeStale(p, sameId);   // 作废不计入返回数（返回数 = 从库里补了配图的页数）
+    // ② 以服务器为准补配图字段（同一页才补；作废了的合成图不补回）
+    const s = pick(ln, (x) => samePageForImage(p, x));
+    if (s && (norm(s.imagePath) || norm(s.imageUrl))) {
+      const inImg = norm(p.imagePath); const inUrl = norm(p.imageUrl);
+      if (!inImg && !inUrl) {
+        for (const k of IMAGE_FIELDS) if (norm(s[k]) && !(stale && k === 'compositeImagePath')) { p[k] = s[k]; touched = true; }
+      } else if (!stale && inImg && inImg === norm(s.imagePath) && !norm(p.compositeImagePath) && norm(s.compositeImagePath)) {
+        p.compositeImagePath = s.compositeImagePath; touched = true;
+      }
     }
     if (touched) n += 1;
   });
@@ -126,4 +169,4 @@ async function preserveServerImages(db, notebookId, pages, opts = {}) {
   return mergeStoredImageFields(pages, byLn, (p, i) => Number(p && p._lessonNumber) || Number(lns[i]) || fallback);
 }
 
-module.exports = { patchPptPage, preserveServerImages, mergeStoredImageFields, samePageForImage, outlineFor, IMAGE_FIELDS, _withLock: withLock };
+module.exports = { patchPptPage, preserveServerImages, mergeStoredImageFields, samePageForImage, applyCompositeStale, compositeTextChanges, COMPOSITE_TEXT_FIELDS, outlineFor, IMAGE_FIELDS, _withLock: withLock };

@@ -952,6 +952,12 @@ function register(ipcMain, getDeps) {
       }
 
       let merged = { ...page, ...parsed };
+      // 2026-10-01 保存白名单补漏后，旧页带着 diagram / 图注 / 合成图进来：重生 prompt 不产出它们，沿用旧值就是「新文字配旧图」——
+      //   diagram 是按旧要点画的（还会被下面的条数检查当成实际条数）、合成图烤着旧文字、图注描述的是旧提示词的图。
+      //   显式置空（前端按字段合并，删键盖不掉内存里的旧值）；AI 自己给了就用 AI 的。与补漏前「这些字段落库即丢」的效果一致。
+      if (!Object.prototype.hasOwnProperty.call(parsed, 'diagram')) merged.diagram = null;
+      if (!Object.prototype.hasOwnProperty.call(parsed, 'compositeImagePath')) merged.compositeImagePath = '';
+      if (!Object.prototype.hasOwnProperty.call(parsed, 'imageCaption') && String(merged.imagePrompt || '') !== String(page.imagePrompt || '')) merged.imageCaption = '';
       // 2026-10-01 单页重生同样过「数字与要点条数一致」（与 v2:generatePptPlan 同一份实现）
       try { merged = require('../../../shared/ppt-count-consistency').fixPagesCountMismatch([merged]).pages[0]; } catch (_) { /* 放行 */ }
       return { success: true, data: { page: merged } };
