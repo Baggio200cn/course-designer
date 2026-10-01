@@ -87,9 +87,13 @@ function diagramCount(d) {
   for (const k of order) { const n = listLen(d[k]); if (n) return n; }
   return 0;
 }
+/**
+ * 2026-10-01（成品保真 A）：条数 = 「最终渲染的条目」数——与导出 / 合成图同一份拆条规则 slide-point-plan.pointItems
+ *   （只按数组元素 / 换行拆、清残渣、去空去重；不再按标点切、不再截 4 条）。改之前导出会把一条切成两条或丢掉第 5 条，
+ *   这里数的和成品上看到的不是一回事；现在两边一致。仍只改 title / subtitle 里的数字，keyContent 一字不动。
+ */
 function keyContentCount(kc) {
-  if (Array.isArray(kc)) return listLen(kc);
-  if (typeof kc === 'string') return kc.split(/\n+/).map((x) => x.trim()).filter(Boolean).length;
+  if (Array.isArray(kc) || typeof kc === 'string') return require('./slide-point-plan').pointItems(kc).length;
   return 0;
 }
 /** 本页实际条数（0 = 数不出来，不判）与依据字段 */

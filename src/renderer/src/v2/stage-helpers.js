@@ -1197,3 +1197,14 @@ export const SCHEDULE_FIELD_LABEL = {
   totalHours: '总学时', hoursPerSession: '每次课学时', minutesPerHour: '每学时分钟数',
 };
 export const scheduleFieldLabel = (f) => SCHEDULE_FIELD_LABEL[f] || String(f || '');
+
+// 2026-10-01 成品回读体检（老师拍板 B，warn 不拦）：导出完成提示——服务器 ppt:exportCourse 回的 renderCheckLines 逐条列「第 N 页：…」
+export function pptExportDoneMessage(data = {}) {
+  const lines = Array.isArray(data.renderCheckLines) ? data.renderCheckLines : [];
+  const n = (Array.isArray(data.renderCheck) ? data.renderCheck.length : 0) || lines.length;
+  if (!lines.length) return { status: `PPT 已导出：${data.filePath || ''}｜成品体检未发现问题`, alert: '' };
+  return {
+    status: `PPT 已导出：${data.filePath || ''}｜成品体检 ${n} 条提醒：${lines.join('；')}`,
+    alert: `PPT 已导出。成品体检发现 ${n} 处需要看一眼（不影响使用）：\n\n${lines.join('\n')}`,
+  };
+}

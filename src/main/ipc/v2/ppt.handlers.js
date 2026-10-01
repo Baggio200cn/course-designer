@@ -733,6 +733,14 @@ function register(ipcMain, getDeps) {
           console.log(`[v2:generatePptPlan] 数字与要点条数不一致，已自动改 ${cc.fixes.length} 处：` + cc.fixes.map((f) => `P${f.pageNumber} ${f.field} ${f.from}→${f.to}${f.counter}`).join('；'));
         }
       } catch (e) { console.warn('[v2:generatePptPlan] 数字条数一致性检查失败（放行）：' + e.message); }
+      // 2026-10-01 老师拍板 D：带合法 diagram 的步骤页 / 路线图页自动 needImage=true（唯一判定 diagram-renderer.applyDiagramNeedImage）
+      try {
+        const dr = require('../../services/diagram-renderer.service');
+        const before = pages.map((p) => Boolean(p && p.needImage));
+        pages = pages.map((p) => dr.applyDiagramNeedImage(p));
+        const flipped = pages.filter((p, i) => p && p.needImage && !before[i]).map((p) => `P${p.pageNumber}`);
+        if (flipped.length) console.log(`[v2:generatePptPlan] diagram 页自动设为需要配图：${flipped.join('、')}`);
+      } catch (e) { console.warn('[v2:generatePptPlan] diagram 页自动配图标记失败（放行）：' + e.message); }
 
       // 2026-05-16 v4.2.0 Phase A'：PPT 绑定到 design（主流程）或 lecture（兼容老数据）
       //   下次进 PPT 阶段 → session 仍指向同一节课的 design / lecture
@@ -956,6 +964,8 @@ function register(ipcMain, getDeps) {
       //   diagram 是按旧要点画的（还会被下面的条数检查当成实际条数）、合成图烤着旧文字、图注描述的是旧提示词的图。
       //   显式置空（前端按字段合并，删键盖不掉内存里的旧值）；AI 自己给了就用 AI 的。与补漏前「这些字段落库即丢」的效果一致。
       if (!Object.prototype.hasOwnProperty.call(parsed, 'diagram')) merged.diagram = null;
+      // 2026-10-01：diagram 没了，旧流程图配图的「来源=diagram」标记一并作废（导出回到全幅底图 + 要点面板，新要点照样看得见）
+      if (merged.diagram == null && merged.imageSource === 'diagram') merged.imageSource = '';
       if (!Object.prototype.hasOwnProperty.call(parsed, 'compositeImagePath')) merged.compositeImagePath = '';
       if (!Object.prototype.hasOwnProperty.call(parsed, 'imageCaption') && String(merged.imagePrompt || '') !== String(page.imagePrompt || '')) merged.imageCaption = '';
       // 2026-10-01 单页重生同样过「数字与要点条数一致」（与 v2:generatePptPlan 同一份实现）

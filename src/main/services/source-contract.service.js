@@ -140,8 +140,9 @@ const NON_CONTENT_RE = /封面|目录|导入|引入|课程回顾|总结|小结|�
 const NUM_RE = /(\d+(?:\.\d+)?)\s*(%|％|学时|分钟|课时|页|个|元|万|亿|mm|cm|m|kg|g|V|W|Hz|℃|°|倍|次|人|年|天|小时|秒)/g;
 function splitLectureSections(script) {
   const s = String(script || ''); const re = /^##\s*第\s*(\d+)\s*页[^\n]*$/gm; const idx = []; let m;
-  while ((m = re.exec(s))) idx.push({ n: Number(m[1]), at: m.index, end: m.index + m[0].length });
-  return idx.map((h, i) => ({ n: h.n, body: s.slice(h.end, i + 1 < idx.length ? idx[i + 1].at : s.length) }));
+  while ((m = re.exec(s))) idx.push({ n: Number(m[1]), at: m.index, end: m.index + m[0].length, heading: m[0] });
+  // 2026-10-01 加 title（段首「## 第 N 页 · 《页标题》」里的页标题）——导出讲者备注按页认讲稿段用；n / body 不变
+  return idx.map((h, i) => ({ n: h.n, title: ((/《([^》]+)》/.exec(h.heading) || [])[1] || '').trim(), body: s.slice(h.end, i + 1 < idx.length ? idx[i + 1].at : s.length) }));
 }
 /**
  * 讲稿审计（确定性，零 AI）：页页对应 / 要点覆盖 / 引用率 / 无据数字（标黄）。

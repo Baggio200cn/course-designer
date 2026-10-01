@@ -1,0 +1,230 @@
+{
+ "note": "2026-10-01 冻结：FDE 课第 3 节真 AI 课件页（2026-09-30 C3 真 API 实测 run-fde/ppt.json，cmri-fde 包），只留排版与体检用到的字段；供残片规则零误报校准",
+ "pages": [
+  {
+   "pageNumber": 1,
+   "pageType": "封面",
+   "layoutType": "hero",
+   "title": "上线托管智能体",
+   "subtitle": "上线你的第一个托管智能体：SRE 故障定位助手 · 第3节 · 2学时",
+   "keyContent": [
+    "搭建故障定位智能体",
+    "完成托管部署全流程",
+    "掌握SRE运维新工具"
+   ],
+   "diagram": null
+  },
+  {
+   "pageNumber": 2,
+   "pageType": "路线图",
+   "layoutType": "diagram-center",
+   "title": "明确学习目标",
+   "subtitle": "4个教学环节 · 合计120分钟实操实训",
+   "keyContent": [
+    "电商故障告警场景导入：拆解凌晨告警痛点 · 24分钟",
+    "托管智能体开发讲解：梳理源码与调用规则 · 30分钟",
+    "智能体部署实操演练：完成agent.py编写与调试 · 36分钟",
+    "功能验证成果验收：模拟告警场景核验智能体效果 · 30分钟"
+   ],
+   "diagram": {
+    "diagramType": "timeline",
+    "title": "本节课学习全流程",
+    "center": "",
+    "branches": [],
+    "steps": [
+     {
+      "title": "电商故障告警场景导入",
+      "desc": "24分钟 · 拆解人工排查痛点"
+     },
+     {
+      "title": "托管智能体开发讲解",
+      "desc": "30分钟 · 梳理源码调用规则"
+     },
+     {
+      "title": "智能体部署实操演练",
+      "desc": "36分钟 · 完成代码编写调试"
+     },
+     {
+      "title": "功能验证成果验收",
+      "desc": "30分钟 · 核验智能体运行效果"
+     }
+    ],
+    "columns": [],
+    "cards": [],
+    "items": []
+   }
+  },
+  {
+   "pageNumber": 3,
+   "pageType": "课程导入",
+   "layoutType": "image-bleed",
+   "title": "电商告警场景",
+   "subtitle": "凌晨2点电商告警，checkout服务p99延迟从62ms暴涨至3638ms",
+   "keyContent": [
+    "凌晨2点电商触发PagerDuty告警，checkout服务p99延迟从62ms暴涨至3638ms",
+    "演示离线状态Streamlit事故看板，SRE Agent聊天面板当前处于不可用状态",
+    "明确本节课目标：将离线面板的SRE故障定位托管智能体正式上线"
+   ],
+   "diagram": null
+  },
+  {
+   "pageNumber": 4,
+   "pageType": "知识讲解",
+   "layoutType": "image-bleed",
+   "title": "托管智能体定义",
+   "subtitle": "官方定义核心三要素：运行循环、沙箱、会话状态云托管",
+   "keyContent": [
+    "托管智能体是官方托管运行循环、沙箱和会话状态的云服务",
+    "用户仅需调用对应API即可快速接入使用，无需从零搭建底层能力",
+    "本节课目标就是让离线的SRE Agent聊天面板正式上线可用"
+   ],
+   "diagram": null
+  },
+  {
+   "pageNumber": 5,
+   "pageType": "知识讲解",
+   "layoutType": "image-bleed",
+   "title": "API调用核心流程",
+   "subtitle": "7个函数对应托管智能体概念，日志分析全链路对齐",
+   "keyContent": [
+    "补全agent.py中7个对应托管智能体概念的函数，参考答案约38行实测60行有效代码",
+    "提交查询后智能体在云端沙箱分析69740行日志，联动本地程序拉取指标与部署记录",
+    "挂载路径需与系统提示词指定的/mnt/session/uploads/下路径完全一致，否则智能体找不到目标文件"
+   ],
+   "diagram": null
+  },
+  {
+   "pageNumber": 6,
+   "pageType": "知识讲解",
+   "layoutType": "image-bleed",
+   "title": "部署步骤拆解",
+   "subtitle": "5个核心环节+5类常见部署坑点梳理",
+   "keyContent": [
+    "按命名规则生成唯一标识 sre-agent-xxxxxx 智能体实例",
+    "调用 agents.retrieve 接口拉取已注册智能体的 Skill 配置信息",
+    "配置 Skill 排查顺序，明确 SRE 故障定位助手的执行流程",
+    "处理 custom_tool_use 回调逻辑，避免界面卡住无响应",
+    "对照5类常见失败模式逐一校验，规避部署踩坑"
+   ],
+   "diagram": null
+  },
+  {
+   "pageNumber": 7,
+   "pageType": "知识讲解",
+   "layoutType": "image-bleed",
+   "title": "看板对接调试",
+   "subtitle": "掌握智能体与故障看板对接的核心调试要点",
+   "keyContent": [
+    "智能体按SKILL.md顺序调用工具，对齐部署时间与p99延迟告警节点完成故障定位",
+    "通过指定环境配置参数创建专属沙箱，获取返回的env.id完成对接前置准备",
+    "自定义get_error_samples工具并声明输入 schema，实现从本地日志读取指定服务错误行"
+   ],
+   "diagram": {
+    "diagramType": "cards",
+    "title": "看板对接调试",
+    "cards": [
+     {
+      "title": "智能体按SKILL.md顺序调用工具，对",
+      "points": []
+     },
+     {
+      "title": "通过指定环境配置参数创建专属沙箱，获取返",
+      "points": []
+     },
+     {
+      "title": "自定义get_error_samples",
+      "points": []
+     }
+    ]
+   }
+  },
+  {
+   "pageNumber": 8,
+   "pageType": "知识讲解",
+   "layoutType": "image-bleed",
+   "title": "技能挂载配置",
+   "subtitle": "两次调用完成技能上传与Agent绑定",
+   "keyContent": [
+    "先调用skills.create上传故障排查Runbook，再调用agents.create完成技能挂载",
+    "参考incident-triage-runbook/SKILL.md，自定义客户专属故障处理规程",
+    "挂载前需提前脱敏设备日志敏感信息，评估数据出境合规要求"
+   ],
+   "diagram": null
+  },
+  {
+   "pageNumber": 9,
+   "pageType": "操作步骤",
+   "layoutType": "diagram-center",
+   "title": "实操任务布置",
+   "subtitle": "36分钟分步完成智能体部署全流程",
+   "keyContent": [
+    "编写agent.py代码，完成智能体实例创建与故障排查技能挂载",
+    "运行代码后刷新Streamlit看板，确认聊天面板显示已挂载skill_id",
+    "测试新建会话与消息发送，验证会话列表加载逻辑符合预期"
+   ],
+   "diagram": {
+    "diagramType": "flowchart",
+    "title": "实操三步流程",
+    "center": "",
+    "branches": [],
+    "steps": [
+     {
+      "title": "1. 编写agent.py代码",
+      "desc": "完成实例创建、参数配置、技能挂载"
+     },
+     {
+      "title": "2. 验证面板状态",
+      "desc": "刷新看板确认skill_id正常显示"
+     },
+     {
+      "title": "3. 调试会话功能",
+      "desc": "测试新建会话与历史加载逻辑"
+     }
+    ],
+    "columns": [],
+    "cards": [],
+    "items": []
+   }
+  },
+  {
+   "pageNumber": 10,
+   "pageType": "验收标准",
+   "layoutType": "table",
+   "title": "功能验证要求",
+   "subtitle": "3个考核维度，权重合计100%",
+   "keyContent": [
+    "课堂实操表现占比40%，核查代码编写进度、问题排查能力与课堂参与度",
+    "智能体部署成果占比40%，核查SRE智能体上线状态、功能完整度与运行稳定性",
+    "预习与课后作业占比20%，核查预习任务完成质量与课后实训报告完整性"
+   ],
+   "diagram": null
+  },
+  {
+   "pageNumber": 11,
+   "pageType": "总结收束",
+   "layoutType": "hero",
+   "title": "总结与作业",
+   "subtitle": "梳理托管智能体全链路要点，完成功能验证实训收尾",
+   "keyContent": [
+    "回顾托管智能体从创建、挂载技能到对接看板全流程核心要点",
+    "完成SRE故障定位助手告警场景模拟验证，提交功能测试结果",
+    "沉淀实操问题处理经验，形成可复用的智能运维部署思路",
+    "智能运维能力是FDE工程师核心岗位竞争力的重要组成部分"
+   ],
+   "diagram": null
+  },
+  {
+   "pageNumber": 12,
+   "pageType": "谢谢",
+   "layoutType": "hero",
+   "title": "感谢观看",
+   "subtitle": "上线你的第一个托管智能体：SRE 故障定位助手 · 第3节 · 2学时",
+   "keyContent": [
+    "完成首个SRE故障定位智能体部署",
+    "掌握托管智能体核心上线流程",
+    "后续进阶内容待持续解锁"
+   ],
+   "diagram": null
+  }
+ ]
+}

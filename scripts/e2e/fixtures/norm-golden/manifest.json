@@ -126,7 +126,7 @@
     "callShas": [
      "0506a194e2374b6110bef001d64bac5374369e901a3d237328358418317224d9"
     ],
-    "resultSha256": "674e906a6abe4447637a0ca7f90f862224312e0c4dbb86a4ff6c3c6a931120b7"
+    "resultSha256": "52247bc45af2f00a0ddb3e66752cd9b6790a913a2cfc920ca45fff26ff61855c"
    },
    "infographic": {
     "callCount": 0,
@@ -261,7 +261,7 @@
     "callShas": [
      "ca26facb7dbe15fe398a15d16df3157128ce88028d024d500139901d93dc06ac"
     ],
-    "resultSha256": "43a233ca7b1dc77c1a2431fc7d6901941572506073c2f764e74ffc9dc7eff53e"
+    "resultSha256": "a4767001705527584cbff40183cfcb3b5d613adb558f3121baf89304c72914ea"
    },
    "infographic": {
     "callCount": 0,
@@ -396,7 +396,7 @@
     "callShas": [
      "dabb1ba1b75113822b573e6f846bd5008c6dd52028eed6d4c25c2e36080624a2"
     ],
-    "resultSha256": "2817b0403928207a0c62dfd38a9398bda349be1c614d6e89a36a0bb42f0a30f3"
+    "resultSha256": "44038e28076b8c62a2d592c664a530f6a85119303a47290062724453a1b1bf33"
    },
    "infographic": {
     "callCount": 0,
@@ -535,7 +535,7 @@
     "callShas": [
      "d1352f0412402b88672402ca185f347fcb93ca05ca413dcc266b3ea7c3a151f6"
     ],
-    "resultSha256": "239ed63b0e0480ab07ebe900483dcd0846a4cbffb26436f6f1368835cf4dc32f"
+    "resultSha256": "bbca80370abd4523f2ae4bb631d4fc7849c02aac3e44ef7d352c59c8c6c34015"
    },
    "infographic": {
     "callCount": 0,
