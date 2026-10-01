@@ -19,7 +19,7 @@
 | scripts/deploy/* | `ssh 到服务器跑 deploy.sh 看 healthz` | 部署脚本本身没有单测，只能真跑 |
 | CLAUDE.md / .claude/*.md | `npm run verify:docs` | 入口页 ≤200 行 / DECISIONS 入口 <700 行 / 地图无漂移 |
 
-## `npm run verify:gate` 的组成（46 步，全绿才允许部署重启）
+## `npm run verify:gate` 的组成（48 步，全绿才允许部署重启）
 
 1. `node scripts/verify-contracts-v8.js`
 2. `node scripts/verify-db-async.js`
@@ -52,23 +52,25 @@
 29. `node scripts/verify-visual-world.js`
 30. `node scripts/verify-image-prompt-sanitize.js`
 31. `node scripts/verify-ppt-layout-pack.js`
-32. `node scripts/gen-job-channels.js --check`
-33. `node scripts/verify-workflow-integration-v8.js`
-34. `node scripts/verify-migrations-runner-v8.js`
-35. `node scripts/verify-export-content-v8.js`
-36. `node scripts/verify-schedule-hours-conservation.js`
-37. `node scripts/verify-boot-hardening.js`
-38. `node scripts/verify-home-progress.js`
-39. `node scripts/verify-doc-consistency.js`
-40. `node scripts/verify-workspace-canvas-v1.js`
-41. `node scripts/verify-web-server.js`
-42. `node scripts/verify-render-shim.js`
-43. `node scripts/verify-ui-shell-v49.js`
-44. `node scripts/verify-ui-seeded-v49.js`
-45. `node scripts/verify-ui-flow-v1.js`
-46. `npm run verify:admin-console`
+32. `node scripts/verify-ppt-count-consistency.js`
+33. `node scripts/verify-ppt-image-keep.js`
+34. `node scripts/gen-job-channels.js --check`
+35. `node scripts/verify-workflow-integration-v8.js`
+36. `node scripts/verify-migrations-runner-v8.js`
+37. `node scripts/verify-export-content-v8.js`
+38. `node scripts/verify-schedule-hours-conservation.js`
+39. `node scripts/verify-boot-hardening.js`
+40. `node scripts/verify-home-progress.js`
+41. `node scripts/verify-doc-consistency.js`
+42. `node scripts/verify-workspace-canvas-v1.js`
+43. `node scripts/verify-web-server.js`
+44. `node scripts/verify-render-shim.js`
+45. `node scripts/verify-ui-shell-v49.js`
+46. `node scripts/verify-ui-seeded-v49.js`
+47. `node scripts/verify-ui-flow-v1.js`
+48. `npm run verify:admin-console`
 
-## package.json 里全部 verify 命令（36 个）
+## package.json 里全部 verify 命令（38 个）
 
 | 命令 | 内容 |
 |---|---|
@@ -99,6 +101,8 @@
 | `npm run verify:teaching-mode` | `node scripts/verify-teaching-mode.js` |
 | `npm run verify:image-prompt-sanitize` | `node scripts/verify-image-prompt-sanitize.js` |
 | `npm run verify:ppt-layout-pack` | `node scripts/verify-ppt-layout-pack.js` |
+| `npm run verify:ppt-count-consistency` | `node scripts/verify-ppt-count-consistency.js` |
+| `npm run verify:ppt-image-keep` | `node scripts/verify-ppt-image-keep.js` |
 | `npm run verify:norm-golden` | `node scripts/verify-norm-golden.js` |
 | `npm run verify:norm-pack` | `node scripts/verify-norm-pack.js` |
 | `npm run verify:norm-pack-store` | `node scripts/verify-norm-pack-store.js` |
@@ -109,7 +113,7 @@
 | `npm run verify:feedback-ledger` | `node scripts/verify-feedback-ledger.js` |
 | `npm run verify:teacher-prefs` | `node scripts/verify-teacher-prefs.js` |
 
-## scripts/ 下全部 verify 脚本（79 个）
+## scripts/ 下全部 verify 脚本（81 个）
 
 - `scripts/verify-admin-console.js`
 - `scripts/verify-agent-memory.js`
@@ -156,7 +160,9 @@
 - `scripts/verify-norm-pack.js`
 - `scripts/verify-operation-compression.js`
 - `scripts/verify-parallel-fanout.js`
+- `scripts/verify-ppt-count-consistency.js`
 - `scripts/verify-ppt-dynamic-exercise.js`
+- `scripts/verify-ppt-image-keep.js`
 - `scripts/verify-ppt-layout-pack.js`
 - `scripts/verify-ppt-layouts.js`
 - `scripts/verify-ppt-pipeline-v2.js`

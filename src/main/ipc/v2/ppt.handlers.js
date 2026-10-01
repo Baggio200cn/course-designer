@@ -724,6 +724,16 @@ function register(ipcMain, getDeps) {
         }
       }
 
+      // 2026-10-01 标题 / 副标题里的数字与本页要点条数一致（零 AI，唯一实现 src/shared/ppt-count-consistency）：
+      //   单节 / 批量 / 目标直达都经这里落库 → 在这里把「3项核心能力」+ 4 条改成「4项」，页上记 countFix 供批量复核报出来
+      try {
+        const cc = require('../../../shared/ppt-count-consistency').fixPagesCountMismatch(pages);
+        if (cc.fixes.length) {
+          pages = cc.pages;
+          console.log(`[v2:generatePptPlan] 数字与要点条数不一致，已自动改 ${cc.fixes.length} 处：` + cc.fixes.map((f) => `P${f.pageNumber} ${f.field} ${f.from}→${f.to}${f.counter}`).join('；'));
+        }
+      } catch (e) { console.warn('[v2:generatePptPlan] 数字条数一致性检查失败（放行）：' + e.message); }
+
       // 2026-05-16 v4.2.0 Phase A'：PPT 绑定到 design（主流程）或 lecture（兼容老数据）
       //   下次进 PPT 阶段 → session 仍指向同一节课的 design / lecture
       if (notebookId && typeof db.updateSessionContext === 'function') {
@@ -941,7 +951,9 @@ function register(ipcMain, getDeps) {
         return { success: false, error: `AI 返回的 JSON 解析失败：${parseErr.message}` };
       }
 
-      const merged = { ...page, ...parsed };
+      let merged = { ...page, ...parsed };
+      // 2026-10-01 单页重生同样过「数字与要点条数一致」（与 v2:generatePptPlan 同一份实现）
+      try { merged = require('../../../shared/ppt-count-consistency').fixPagesCountMismatch([merged]).pages[0]; } catch (_) { /* 放行 */ }
       return { success: true, data: { page: merged } };
     } catch (error) {
       console.error('[v2:regeneratePptPage] 异常：', error);

@@ -1,0 +1,2002 @@
+{
+ "note": "2026-10-01 冻结：广纺织真 AI 课件页（2026-05-17 整课实测 5 节 + 视频分析期 c1 课件 + r2 真机输出），只留 title/subtitle/keyContent/pageType/layoutType/diagram 供「数字与要点条数」规则回归；expectedFixes 为逐条人工核对过的改动（其余页必须原样）",
+ "sources": [
+  {
+   "source": ".test-run-20260517/json/03-ppt-pages-L1.json",
+   "pages": [
+    {
+     "pageNumber": 1,
+     "pageType": "封面",
+     "layoutType": "hero",
+     "title": "服装传播起源",
+     "subtitle": "第2节 · 4学时（理论2学时+实操2学时）",
+     "keyContent": [
+      "梳理服装传播发展核心脉络",
+      "拆解主流传播场景运作逻辑",
+      "学习传播方案基础制作方法"
+     ]
+    },
+    {
+     "pageNumber": 2,
+     "pageType": "路线图",
+     "layoutType": "diagram-center",
+     "title": "学习路径一览",
+     "subtitle": "25分钟导入环节 · 3步完成概念初识+任务认领",
+     "keyContent": [
+      "观看中外古代服饰对比短视频",
+      "讨论归纳服装传播核心属性",
+      "认领时尚研究员探究任务"
+     ]
+    },
+    {
+     "pageNumber": 3,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "明确学习目标",
+     "subtitle": "3个核心知识目标，覆盖发展、逻辑、差异三个维度",
+     "keyContent": [
+      "服装传播起源三大核心发展节点",
+      "服装传播底层逻辑：身份表达与价值传递",
+      "中西方服装传播起源核心差异"
+     ]
+    },
+    {
+     "pageNumber": 4,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "明确能力要求",
+     "subtitle": "2项核心技能要求 覆盖时间轴思维导图+1分钟短视频脚本",
+     "keyContent": [
+      "独立绘制服装传播起源时间轴思维导图",
+      "完成1分钟服装起源趣味短视频脚本构思"
+     ]
+    },
+    {
+     "pageNumber": 5,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "提升职业素养",
+     "subtitle": "对接服装传播岗位要求，养成2项核心职业素养",
+     "keyContent": [
+      "感知中华传统服饰文化传播魅力",
+      "养成追根溯源的专业探究精神"
+     ]
+    },
+    {
+     "pageNumber": 6,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "理清学习重点",
+     "subtitle": "2大核心学习模块 · 涵盖3个服装传播发展关键节点",
+     "keyContent": [
+      "梳理服装传播3大核心发展节点",
+      "掌握服装传播身份表达核心属性"
+     ]
+    },
+    {
+     "pageNumber": 7,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "突破学习难点",
+     "subtitle": "2个核心学习难点拆解，扫清创意转化前置障碍",
+     "keyContent": [
+      "对比中西方服装传播起源差异",
+      "掌握起源转传播创意的方法"
+     ]
+    },
+    {
+     "pageNumber": 8,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "了解教学方法",
+     "subtitle": "4类教学方法覆盖理论+实操全授课环节",
+     "keyContent": [
+      "案例教学法解析中西服饰起源案例",
+      "任务驱动法开展脚本设计实训任务",
+      "小组讨论法探究中西传播差异",
+      "示范教学法教授XMind绘制技巧"
+     ]
+    },
+    {
+     "pageNumber": 9,
+     "pageType": "课程导入",
+     "layoutType": "image-bleed",
+     "title": "古今服饰对比",
+     "subtitle": "秦俑VS古罗马托加 25分钟探究服饰传播属性",
+     "keyContent": [
+      "对比中西古代服饰外观差异",
+      "归纳服装非实用传播功能",
+      "明确时尚研究员探究身份"
+     ]
+    },
+    {
+     "pageNumber": 10,
+     "pageType": "课程导入",
+     "layoutType": "image-bleed",
+     "title": "初识传播属性",
+     "subtitle": "25分钟导入：中外古服饰对比+1分钟小组讨论",
+     "keyContent": [
+      "对比秦俑与古罗马服饰功能差异",
+      "归纳服饰非实用类传播属性",
+      "明确时尚研究员身份及探究任务"
+     ]
+    },
+    {
+     "pageNumber": 11,
+     "pageType": "知识讲解",
+     "layoutType": "bullet-list",
+     "title": "梳理发展节点",
+     "subtitle": "3大历史发展节点 搭配中西方服饰传播案例对照",
+     "keyContent": [
+      "梳理原始社会身份标识萌芽特征",
+      "拆解奴隶社会等级传播固化逻辑",
+      "总结封建社会时尚传播雏形表现",
+      "对比中西方服饰传播典型案例",
+      "理解服装传播底层核心逻辑"
+     ]
+    },
+    {
+     "pageNumber": 12,
+     "pageType": "验收标准",
+     "layoutType": "table",
+     "title": "明确实训标准",
+     "subtitle": "2项实训任务验收标准，思维导图≥5个核心节点",
+     "keyContent": [
+      "思维导图需含≥5个核心节点",
+      "中西方对比维度清晰明确",
+      "短视频脚本具备创意性",
+      "内容符合服装传播逻辑"
+     ]
+    },
+    {
+     "pageNumber": 13,
+     "pageType": "模块导入",
+     "layoutType": "image-bleed",
+     "title": "发布实训任务",
+     "subtitle": "60分钟实操实训：2项核心任务，3个执行阶段",
+     "keyContent": [
+      "1. 绘制服装传播起源时间轴思维导图",
+      "2. 构思1分钟服装冷知识短视频脚本",
+      "3. 20分钟完成思维导图初稿",
+      "4. 25分钟讨论产出脚本创意",
+      "5. 15分钟完善作品待展示"
+     ]
+    },
+    {
+     "pageNumber": 14,
+     "pageType": "操作步骤",
+     "layoutType": "diagram-center",
+     "title": "绘制思维导图",
+     "subtitle": "20分钟独立完成 · 含5个核心节点+中西方对比",
+     "keyContent": [
+      "1. 梳理服装传播起源核心知识点",
+      "2. 筛选至少5个关键时间节点",
+      "3. 补充中西方传播发展对比内容",
+      "4. 用XMind完成思维导图绘制",
+      "5. 核对知识点查漏补缺"
+     ]
+    },
+    {
+     "pageNumber": 15,
+     "pageType": "课堂练习",
+     "layoutType": "bullet-list",
+     "title": "实操作业指导",
+     "subtitle": "60分钟实训 · 2项任务 3阶段分步完成指引",
+     "keyContent": [
+      "独立绘制服装传播起源思维导图",
+      "小组构思1分钟冷知识短视频脚本",
+      "按三阶段时间节点完成任务",
+      "遇问题主动请教老师或组员"
+     ]
+    },
+    {
+     "pageNumber": 16,
+     "pageType": "动态练习",
+     "layoutType": "bullet-list",
+     "title": "作品展示互评",
+     "subtitle": "3组作品分享+互评打分，共40分钟环节",
+     "keyContent": [
+      "1. 上台展示思维导图与短视频脚本",
+      "2. 对照标准填写互评打分表",
+      "3. 每条评价需写1优1改进建议",
+      "4. 记录点评内容明确优化方向"
+     ]
+    },
+    {
+     "pageNumber": 17,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "典型问题点评",
+     "subtitle": "3类服装传播创作共性问题拆解与优化指引",
+     "keyContent": [
+      "修正思维导图节点遗漏问题",
+      "补齐短视频脚本创意短板",
+      "梳理内容逻辑不通顺问题",
+      "明确作品后续优化方向"
+     ]
+    },
+    {
+     "pageNumber": 18,
+     "pageType": "验收标准",
+     "layoutType": "table",
+     "title": "明确考核标准",
+     "subtitle": "4项考核维度 总权重100% 覆盖全学习流程",
+     "keyContent": [
+      "1. 课前预习（20%）：任务+思考题质量",
+      "2. 课堂表现（30%）：考勤+参与+讨论表现",
+      "3. 实训作品（40%）：思维导图+脚本质量",
+      "4. 课后作业（10%）：质量+提交及时性"
+     ]
+    },
+    {
+     "pageNumber": 19,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "融入思政元素",
+     "subtitle": "3类核心思政元素融入服装传播全流程",
+     "keyContent": [
+      "结合传统服饰案例渗透文化自信",
+      "打磨实训作品践行工匠精神",
+      "恪守传播准则筑牢职业道德"
+     ]
+    },
+    {
+     "pageNumber": 20,
+     "pageType": "总结收束",
+     "layoutType": "hero",
+     "title": "梳理核心知识",
+     "subtitle": "3大核心知识点复盘 · 1项作业 + 1个预习任务",
+     "keyContent": [
+      "梳理服装传播3大起源节点",
+      "掌握传播逻辑及中西方差异",
+      "理解传统服饰传播文化价值",
+      "完善思维导图与短视频脚本",
+      "收集品牌传播案例做预习"
+     ]
+    },
+    {
+     "pageNumber": 21,
+     "pageType": "总结收束",
+     "layoutType": "hero",
+     "title": "布置课后作业",
+     "subtitle": "3项课后任务+1项预习要求，下节课做案例分享",
+     "keyContent": [
+      "完善思维导图与短视频脚本",
+      "将作业上传至学习通平台",
+      "预习下节服装传播内涵内容",
+      "收集1个服装品牌传播案例"
+     ]
+    },
+    {
+     "pageNumber": 22,
+     "pageType": "动态练习",
+     "layoutType": "bullet-list",
+     "title": "随堂知识测验",
+     "subtitle": "4类考核维度 · 覆盖课前/课中/实训/课后全流程",
+     "keyContent": [
+      "1. 课前预习占考核权重20%",
+      "2. 课堂表现占考核权重30%",
+      "3. 实训作品占考核权重40%",
+      "4. 课后作业占考核权重10%"
+     ]
+    },
+    {
+     "pageNumber": 23,
+     "pageType": "谢谢",
+     "layoutType": "hero",
+     "title": "感谢聆听",
+     "subtitle": "第2节·服装产品传播起源·4学时课程结束",
+     "keyContent": [
+      "1. 梳理传播起源核心知识点",
+      "2. 完成XMind思维导图作业",
+      "3. 预习下节传播渠道内容"
+     ]
+    }
+   ]
+  },
+  {
+   "source": ".test-run-20260517/json/03-ppt-pages-L2.json",
+   "pages": [
+    {
+     "pageNumber": 1,
+     "pageType": "封面",
+     "layoutType": "hero",
+     "title": "时尚圈实训",
+     "subtitle": "第6节 · 4学时全实操 · 实训1：我的时尚圈思维导图",
+     "keyContent": [
+      "1. 梳理个人时尚圈资源图谱",
+      "2. 掌握XMind思维导图制作方法",
+      "3. 对接服装传播岗位实操需求"
+     ]
+    },
+    {
+     "pageNumber": 2,
+     "pageType": "路线图",
+     "layoutType": "diagram-center",
+     "title": "实训全流程",
+     "subtitle": "20分钟导入环节 · 3步完成实训前置准备",
+     "keyContent": [
+      "分享关注的时尚圈层账号认知",
+      "观摩优秀时尚思维导图结构亮点",
+      "明确本次实训任务及评分标准",
+      "打开XMind做好实训前期准备"
+     ]
+    },
+    {
+     "pageNumber": 3,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "明确学习目标",
+     "subtitle": "3项核心知识目标，覆盖工具应用+圈层分类+传播链路",
+     "keyContent": [
+      "思维导图时尚传播应用逻辑",
+      "时尚圈层核心分类与特征",
+      "服装产品传播圈层链路逻辑"
+     ]
+    },
+    {
+     "pageNumber": 4,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "把握实训重点",
+     "subtitle": "2个核心实训重点 · 覆盖工具实操与行业逻辑",
+     "keyContent": [
+      "梳理思维导图结构与内在逻辑",
+      "梳理时尚圈层分类与传播链路"
+     ]
+    },
+    {
+     "pageNumber": 5,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "攻克实训难点",
+     "subtitle": "2项核心实训难点拆解，掌握避坑核心逻辑",
+     "keyContent": [
+      "梳理时尚传播各圈层逻辑关联",
+      "平衡个性化表达与专业逻辑"
+     ]
+    },
+    {
+     "pageNumber": 6,
+     "pageType": "课程导入",
+     "layoutType": "image-bleed",
+     "title": "设问激趣导入",
+     "subtitle": "20分钟导入环节，3步进入时尚编辑实训准备状态",
+     "keyContent": [
+      "结合刷短视频经验回答圈层问题",
+      "观察3份优秀思维导图作品亮点",
+      "明确时尚编辑专属实训任务要求"
+     ]
+    },
+    {
+     "pageNumber": 7,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "案例启发思路",
+     "subtitle": "3份优秀时尚圈思维导图解析，明确实训产出标准",
+     "keyContent": [
+      "梳理关注的时尚账号所属圈层",
+      "学习优秀思维导图结构优势",
+      "明确本次实训时尚编辑身份",
+      "掌握时尚圈导图梳理要求"
+     ]
+    },
+    {
+     "pageNumber": 8,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "导图制作方法",
+     "subtitle": "3大核心要素+3类常见误区+4项评分标准",
+     "keyContent": [
+      "掌握导图三大核心构成要素",
+      "按时尚圈层逻辑搭建分支",
+      "规避3类常见制作误区",
+      "对标4项实训评分标准"
+     ]
+    },
+    {
+     "pageNumber": 9,
+     "pageType": "验收标准",
+     "layoutType": "table",
+     "title": "评分标准解读",
+     "subtitle": "4项评分维度 对标时尚编辑岗位实操要求",
+     "keyContent": [
+      "结构完整性占20%分值",
+      "逻辑合理性占30%分值",
+      "内容丰富度占30%分值",
+      "创意性占20%分值"
+     ]
+    },
+    {
+     "pageNumber": 10,
+     "pageType": "操作步骤",
+     "layoutType": "diagram-center",
+     "title": "发布实训任务",
+     "subtitle": "90分钟实操，3阶段完成「我的时尚圈」思维导图搭建",
+     "keyContent": [
+      "确定「我的时尚圈」中心主题",
+      "搭建4个一级圈层分类分支",
+      "每个分支配3个二级节点内容",
+      "30分钟搭框架60分钟填内容",
+      "排版美化后提交至学习通"
+     ]
+    },
+    {
+     "pageNumber": 11,
+     "pageType": "课堂练习",
+     "layoutType": "bullet-list",
+     "title": "搭建导图框架",
+     "subtitle": "30分钟完成 · 4个一级分支 + 3个二级节点要求",
+     "keyContent": [
+      "确定中心主题「我的时尚圈」",
+      "搭建至少4个一级圈层分支",
+      "每个分支配置3个二级节点",
+      "梳理逻辑规避分类重叠问题",
+      "遇疑问及时举手咨询老师"
+     ]
+    },
+    {
+     "pageNumber": 12,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "共性问题示范",
+     "subtitle": "每30分钟集中演示1-2项典型错误修改方法",
+     "keyContent": [
+      "分支逻辑重叠问题修正方法",
+      "内容空泛问题整改示范",
+      "排版可读性优化技巧",
+      "节点信息真实性校验"
+     ]
+    },
+    {
+     "pageNumber": 13,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "作品展示活动",
+     "subtitle": "30分钟互查反馈 · 3环节完成教-学-做-评闭环",
+     "keyContent": [
+      "参与时尚圈画廊作品展示",
+      "完成3位同学作品互评打分",
+      "撰写1条优点1条改进建议",
+      "聆听典型作品3维度点评"
+     ]
+    },
+    {
+     "pageNumber": 14,
+     "pageType": "总结收束",
+     "layoutType": "hero",
+     "title": "核心知识梳理",
+     "subtitle": "15分钟总结：3个核心知识点+1项课后拓展任务",
+     "keyContent": [
+      "梳理思维导图制作核心要素",
+      "回顾时尚圈层分类逻辑",
+      "掌握传播链路梳理方法",
+      "理解国潮传播文化价值",
+      "完成课后拓展调研作业"
+     ]
+    },
+    {
+     "pageNumber": 15,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "思政素养升华",
+     "subtitle": "4项核心素养培养方向 对接时尚行业职业要求",
+     "keyContent": [
+      "深挖国潮内容，增强文化自信",
+      "打磨思维导图，培养工匠精神",
+      "开展互评交流，提升协作意识",
+      "梳理正版内容，强化产权意识"
+     ]
+    },
+    {
+     "pageNumber": 16,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "考核维度说明",
+     "subtitle": "4项考核维度 · 覆盖课堂到课后全学习环节",
+     "keyContent": [
+      "课堂表现占20%：考勤+互动+预习",
+      "思维导图占50%：结构+逻辑+内容",
+      "互评表现占20%：客观评价+合理建议",
+      "课后作业占10%：完善度+拓展质量"
+     ]
+    },
+    {
+     "pageNumber": 17,
+     "pageType": "总结收束",
+     "layoutType": "hero",
+     "title": "实训复盘总结",
+     "subtitle": "15分钟核心知识点梳理+2项课后拓展作业安排",
+     "keyContent": [
+      "梳理3个核心知识点强化记忆",
+      "结合国潮内容提升职业责任感",
+      "按点评意见完善思维导图",
+      "调研陌生时尚圈层补充导图"
+     ]
+    },
+    {
+     "pageNumber": 18,
+     "pageType": "动态练习",
+     "layoutType": "bullet-list",
+     "title": "拓展实操任务",
+     "subtitle": "4项考核维度 覆盖课堂-作品-互评-作业全环节",
+     "keyContent": [
+      "遵守课堂考勤及互动要求",
+      "保障思维导图结构逻辑完整",
+      "互评给出客观合理评价建议",
+      "课后完善作品补充拓展内容"
+     ]
+    },
+    {
+     "pageNumber": 19,
+     "pageType": "谢谢",
+     "layoutType": "hero",
+     "title": "感谢聆听",
+     "subtitle": "第6节 实训1：我的时尚圈 4学时实训完结",
+     "keyContent": [
+      "1. 按时提交思维导图实训作业",
+      "2. 预习下节短视频拍摄内容"
+     ]
+    }
+   ]
+  },
+  {
+   "source": ".test-run-20260517/json/03-ppt-pages-L3.json",
+   "pages": [
+    {
+     "pageNumber": 1,
+     "pageType": "封面",
+     "layoutType": "hero",
+     "title": "传统媒体渠道",
+     "subtitle": "第12节 · 4学时理论 服装传播传统渠道全拆解",
+     "keyContent": [
+      "梳理服装传统媒体核心类别",
+      "掌握各渠道传播适配规则",
+      "学习渠道组合搭配方法"
+     ]
+    },
+    {
+     "pageNumber": 2,
+     "pageType": "路线图",
+     "layoutType": "diagram-center",
+     "title": "学习路径概览",
+     "subtitle": "25分钟导入·3步完成经验激活到任务明确",
+     "keyContent": [
+      "1. 分享接触过的服装品牌传统广告",
+      "2. 对比不同广告形式的传播差异",
+      "3. 明确服装传播专员职业身份",
+      "4. 锁定传统媒体渠道学习目标"
+     ]
+    },
+    {
+     "pageNumber": 3,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "明确知识目标",
+     "subtitle": "3项核心知识目标，覆盖类型、场景、逻辑对比",
+     "keyContent": [
+      "服装传播传统媒体类型与核心特点",
+      "传统媒体服装传播适用场景梳理",
+      "新旧媒体传播逻辑差异化分析"
+     ]
+    },
+    {
+     "pageNumber": 4,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "掌握技能要求",
+     "subtitle": "2项核心技能达标要求，对接时尚传播岗位需求",
+     "keyContent": [
+      "分析服装品牌传统传播案例优劣势",
+      "匹配服装品牌与传统媒体适配方案"
+     ]
+    },
+    {
+     "pageNumber": 5,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "树立素养方向",
+     "subtitle": "2项服装传播岗位核心职业素养培养要求",
+     "keyContent": [
+      "尊重传统媒体专业传播价值",
+      "建立全渠道传播思维认知",
+      "增强国货服装品牌认同感"
+     ]
+    },
+    {
+     "pageNumber": 6,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "把握学习重点",
+     "subtitle": "2大核心学习要点 · 覆盖服装传统媒体传播场景与案例",
+     "keyContent": [
+      "梳理服装传统传播媒体类型与应用场景",
+      "解析服装品牌传统媒体传播典型案例"
+     ]
+    },
+    {
+     "pageNumber": 7,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "攻克学习难点",
+     "subtitle": "2大核心学习难点 · 拆解服装传播适配逻辑",
+     "keyContent": [
+      "传统媒体服装传播价值判断方法",
+      "传统媒体与品牌定位适配逻辑"
+     ]
+    },
+    {
+     "pageNumber": 8,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "了解教学方法",
+     "subtitle": "4类服装传播教学方法 适配理论/实操/互动全环节",
+     "keyContent": [
+      "用案例教学法解析国货投放案例",
+      "用小组讨论法研讨媒体优劣势",
+      "用讲授法梳理传统媒体知识点",
+      "用情景模拟法演练投放决策流程"
+     ]
+    },
+    {
+     "pageNumber": 9,
+     "pageType": "课程导入",
+     "layoutType": "image-bleed",
+     "title": "生活案例引入",
+     "subtitle": "25分钟互动导入，3大国货服装广告案例解析",
+     "keyContent": [
+      "分享见过的服装品牌传统广告案例",
+      "对比新旧媒体服装广告体验差异",
+      "识别传统媒体传播形式核心特征",
+      "明确服装传播专员岗位职业身份"
+     ]
+    },
+    {
+     "pageNumber": 10,
+     "pageType": "课程导入",
+     "layoutType": "image-bleed",
+     "title": "职业场景设定",
+     "subtitle": "25分钟导入环节·化身服装品牌传播专员对接投放需求",
+     "keyContent": [
+      "分享生活中见过的服装品牌广告",
+      "观察国货服装品牌投放案例差异",
+      "明确本课服装传播专员职业身份"
+     ]
+    },
+    {
+     "pageNumber": 11,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "媒体类型梳理",
+     "subtitle": "4类传统媒体+3个品牌案例+3个分析维度",
+     "keyContent": [
+      "明确四大传统媒体核心分类",
+      "掌握各媒体受众、优势、成本属性",
+      "理解品牌媒体投放适配逻辑",
+      "熟记三维度案例分析评价标准"
+     ]
+    },
+    {
+     "pageNumber": 12,
+     "pageType": "课堂练习",
+     "layoutType": "bullet-list",
+     "title": "发布实操任务",
+     "subtitle": "4人成组 35分钟完成国货服装品牌传播分析任务",
+     "keyContent": [
+      "1. 4人分组领取指定国货服装品牌",
+      "2. 按三步法梳理投放优劣势",
+      "3. 输出1条可落地传播优化建议",
+      "4. 整理发言提纲推选分享代表"
+     ]
+    },
+    {
+     "pageNumber": 13,
+     "pageType": "操作步骤",
+     "layoutType": "diagram-center",
+     "title": "实操步骤指引",
+     "subtitle": "4人分组·3步分析·35分钟完成国货品牌投放优化",
+     "keyContent": [
+      "1. 梳理指定国货品牌目标受众画像",
+      "2. 匹配对应传统媒体投放类型",
+      "3. 分析投放问题给出可落地优化建议"
+     ]
+    },
+    {
+     "pageNumber": 14,
+     "pageType": "动态练习",
+     "layoutType": "bullet-list",
+     "title": "小组成果展示",
+     "subtitle": "30分钟展评环节 · 每组3分钟分享 · 互评提1优1改进",
+     "keyContent": [
+      "1. 每组派代表上台分享成果",
+      "2. 单组分享时长控制在3分钟内",
+      "3. 互评提1个优点+1个改进建议",
+      "4. 记录共性问题锚定核心知识点"
+     ]
+    },
+    {
+     "pageNumber": 15,
+     "pageType": "动态练习",
+     "layoutType": "bullet-list",
+     "title": "互评优化建议",
+     "subtitle": "30分钟互评环节：提1个具体优点+1个可落地改进建议",
+     "keyContent": [
+      "1. 每组派代表3分钟内分享成果",
+      "2. 按3个评价维度提具体优点",
+      "3. 提出1条可落地优化建议",
+      "4. 对照教师点评修正方案"
+     ]
+    },
+    {
+     "pageNumber": 16,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "思政价值升华",
+     "subtitle": "国货服装案例拆解，3项职业素养与价值导向",
+     "keyContent": [
+      "拆解国货传播案例，建立民族文化自信",
+      "小组协作分析任务，强化沟通协作意识",
+      "深耕专业能力，培育严谨职业敬畏心"
+     ]
+    },
+    {
+     "pageNumber": 17,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "考核标准解析",
+     "subtitle": "4个考核维度，覆盖课前课中课后全学习环节",
+     "keyContent": [
+      "课前预习占20%，含考勤自测案例收集",
+      "课堂表现占30%，含参与发言协作表现",
+      "小组成果占35%，含逻辑创新知识应用",
+      "课后作业占15%，含导图案例分析质量"
+     ]
+    },
+    {
+     "pageNumber": 18,
+     "pageType": "总结收束",
+     "layoutType": "hero",
+     "title": "核心内容梳理",
+     "subtitle": "4类核心知识梳理，2项课后任务，思政价值引导",
+     "keyContent": [
+      "梳理传统媒体核心知识框架",
+      "掌握品牌传播适配逻辑方法",
+      "理解国货传播思政意义",
+      "完成XMind作业与案例收集"
+     ]
+    },
+    {
+     "pageNumber": 19,
+     "pageType": "总结收束",
+     "layoutType": "hero",
+     "title": "课后任务布置",
+     "subtitle": "2项课后任务+3个本土品牌案例 · 下节课抽查分享",
+     "keyContent": [
+      "梳理本节课知识点，制作XMind思维导图",
+      "收集3个广州本土服装品牌传播案例",
+      "分析案例优劣势，整理分享内容",
+      "标记存疑知识点，课后找老师答疑"
+     ]
+    },
+    {
+     "pageNumber": 20,
+     "pageType": "谢谢",
+     "layoutType": "hero",
+     "title": "感谢聆听",
+     "subtitle": "服装产品传播第12节 · 4学时传统媒体渠道授课完成",
+     "keyContent": [
+      "整理传统媒体渠道分类笔记",
+      "预习新媒体渠道相关内容",
+      "搜集1个服装传播案例备用"
+     ]
+    }
+   ]
+  },
+  {
+   "source": ".test-run-20260517/json/03-ppt-pages-L4.json",
+   "pages": [
+    {
+     "pageNumber": 1,
+     "pageType": "封面",
+     "layoutType": "hero",
+     "title": "排版实训开课",
+     "subtitle": "第15节·图文排版实训 4学时做自我介绍短视频",
+     "keyContent": [
+      "4学时：1h理论+3h实操",
+      "实训主题：自我介绍短视频",
+      "核心技能：服装类图文排版"
+     ]
+    },
+    {
+     "pageNumber": 2,
+     "pageType": "路线图",
+     "layoutType": "diagram-center",
+     "title": "学习路径一览",
+     "subtitle": "20分钟导入 · 3步搭建服装短视频排版学习框架",
+     "keyContent": [
+      "1. 分享服装短视频前3秒吸引点",
+      "2. 正反案例对比归纳排版标准",
+      "3. 明确服装传播新人实训要求"
+     ]
+    },
+    {
+     "pageNumber": 3,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "掌握排版规范",
+     "subtitle": "3项核心排版规范，覆盖工具操作+风格适配",
+     "keyContent": [
+      "服装类短视频图文排版核心规范",
+      "剪映/AE排版工具操作方法",
+      "图文风格与服装定位适配逻辑"
+     ]
+    },
+    {
+     "pageNumber": 4,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "练就排版技能",
+     "subtitle": "掌握2项核心技能 适配15秒服装短视频传播需求",
+     "keyContent": [
+      "1. 完成15秒服装短视频图文排版",
+      "2. 评估同类排版作品优劣",
+      "3. 制定排版优化调整方案"
+     ]
+    },
+    {
+     "pageNumber": 5,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "培养职业素养",
+     "subtitle": "2项核心职业素养 · 匹配服装传播岗位要求",
+     "keyContent": [
+      "养成精细化打磨作品的工匠精神",
+      "树立服装传播从业者身份认同感"
+     ]
+    },
+    {
+     "pageNumber": 6,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "明确学习重点",
+     "subtitle": "2个核心学习重点 · 覆盖理论规则+工具实操两大模块",
+     "keyContent": [
+      "掌握服装短视频图文排版适配原则",
+      "掌握剪映/AE排版工具实操方法"
+     ]
+    },
+    {
+     "pageNumber": 7,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "攻克学习难点",
+     "subtitle": "2个服装传播核心难点拆解 · 适配岗位实操要求",
+     "keyContent": [
+      "排版风格匹配对应服装定位",
+      "掌握动态图文播放节奏技巧"
+     ]
+    },
+    {
+     "pageNumber": 8,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "教学方法介绍",
+     "subtitle": "4种针对性教学法，覆盖讲授+实操全教学环节",
+     "keyContent": [
+      "案例教学法解析头部博主短视频案例",
+      "任务驱动法推进自我介绍短视频实训",
+      "示范教学法演示软件操作排版技巧",
+      "分层指导法提供差异化实操指导"
+     ]
+    },
+    {
+     "pageNumber": 9,
+     "pageType": "课程导入",
+     "layoutType": "image-bleed",
+     "title": "案例对比分析",
+     "subtitle": "2组服装短视频正反案例对比，梳理3个排版优劣判断点",
+     "keyContent": [
+      "回忆短视频3秒停留的吸引点",
+      "对比2组服装短视频排版差异",
+      "归纳3个以上排版优劣判断点",
+      "明确本节课实训任务要求"
+     ]
+    },
+    {
+     "pageNumber": 10,
+     "pageType": "模块导入",
+     "layoutType": "image-bleed",
+     "title": "明确实训任务",
+     "subtitle": "20分钟导入，正反案例对比，明确短视频排版实训要求",
+     "keyContent": [
+      "分析短视频前3秒吸睛核心要素",
+      "对比服装短视频正反排版案例",
+      "明确服装传播新人实训身份",
+      "梳理个人定位及工具准备清单"
+     ]
+    },
+    {
+     "pageNumber": 11,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "排版原则讲解",
+     "subtitle": "服装类短视频图文排版3大核心原则 附正反案例对比",
+     "keyContent": [
+      "明确信息层级，主次内容清晰区分",
+      "排版风格匹配账号/产品定位",
+      "动态节奏符合视频总时长要求"
+     ]
+    },
+    {
+     "pageNumber": 12,
+     "pageType": "操作步骤",
+     "layoutType": "diagram-center",
+     "title": "工具操作演示",
+     "subtitle": "剪映+AE实操，4步完成服装短视频动态排版",
+     "keyContent": [
+      "1. 制作文字动画效果",
+      "2. 搭配适配主题贴纸",
+      "3. 调整图文摆放位置",
+      "4. 完成内容节奏卡点"
+     ]
+    },
+    {
+     "pageNumber": 13,
+     "pageType": "验收标准",
+     "layoutType": "table",
+     "title": "评价标准公布",
+     "subtitle": "4项考核维度 · 100分权重分配规则公示",
+     "keyContent": [
+      "课前预习：权重10%，查完成度与疑问质量",
+      "课堂参与：权重20%，考勤互动实操表现",
+      "实训作品：权重60%，4项创作指标考核",
+      "互评自评：权重10%，评价客观建议合理"
+     ]
+    },
+    {
+     "pageNumber": 14,
+     "pageType": "模块导入",
+     "layoutType": "image-bleed",
+     "title": "实操任务发布",
+     "subtitle": "80分钟实操 · 完成15秒服装自我介绍短视频排版",
+     "keyContent": [
+      "梳理3项核心信息准备素材",
+      "分三阶段完成排版加动效",
+      "对照标准优化细节调节奏",
+      "遇问题先查资料再求助"
+     ]
+    },
+    {
+     "pageNumber": 15,
+     "pageType": "操作步骤",
+     "layoutType": "diagram-center",
+     "title": "实操阶段指引",
+     "subtitle": "80分钟实训，分3阶段完成15秒服装短视频排版",
+     "keyContent": [
+      "1. 梳理个人服装定位，整理3项核心信息",
+      "2. 准备照片、服装素材、背景音乐等资源",
+      "3. 搭建图文结构，添加动态效果",
+      "4. 调整节奏细节，导出MP4格式成片"
+     ]
+    },
+    {
+     "pageNumber": 16,
+     "pageType": "课堂练习",
+     "layoutType": "bullet-list",
+     "title": "细节优化调整",
+     "subtitle": "第三阶段实操：30分钟打磨15秒短视频细节",
+     "keyContent": [
+      "核对3项核心信息呈现清晰度",
+      "调整文字样式与动画时长参数",
+      "校准播放节奏匹配15秒要求",
+      "对照评价标准完成自检优化"
+     ]
+    },
+    {
+     "pageNumber": 17,
+     "pageType": "模块导入",
+     "layoutType": "image-bleed",
+     "title": "作品展示互评",
+     "subtitle": "30分钟展评环节 · 4维度互评 + 教师综合点评",
+     "keyContent": [
+      "上传作品至学习通作业区",
+      "按4维度打分写双项评价",
+      "聆听点评记录优化方向",
+      "主动分享个人评价观点"
+     ]
+    },
+    {
+     "pageNumber": 18,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "共性问题点评",
+     "subtitle": "10份抽测作品共性问题梳理+优化方法指导",
+     "keyContent": [
+      "抽取10份展示作品逐一点评",
+      "明确4个评价维度打分逻辑",
+      "梳理典型共性问题及易错点",
+      "讲解对应优化调整方法"
+     ]
+    },
+    {
+     "pageNumber": 19,
+     "pageType": "知识讲解",
+     "layoutType": "bullet-list",
+     "title": "知识点全梳理",
+     "subtitle": "3大排版原则·4个核心操作·4类评价维度全汇总",
+     "keyContent": [
+      "梳理3大排版原则核心要点",
+      "掌握4个排版核心操作步骤",
+      "牢记4个作品质量评价维度",
+      "明确服装传播3项职业素养",
+      "落实课后实训及预习任务"
+     ]
+    },
+    {
+     "pageNumber": 20,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "素养理念升华",
+     "subtitle": "3项核心素养要求 贯穿服装传播全流程",
+     "keyContent": [
+      "打磨作品培养精益求精工匠精神",
+      "分析国风案例增强民族文化自信",
+      "学习合规要求养成版权保护意识"
+     ]
+    },
+    {
+     "pageNumber": 21,
+     "pageType": "动态练习",
+     "layoutType": "bullet-list",
+     "title": "课后任务布置",
+     "subtitle": "4项考核维度清晰，实训作品权重占比60%",
+     "keyContent": [
+      "1. 课前完成预习并提交疑问",
+      "2. 课堂考勤达标积极参与互动",
+      "3. 实训作品符合四项评审标准",
+      "4. 互评自评客观给出合理建议"
+     ]
+    },
+    {
+     "pageNumber": 22,
+     "pageType": "总结收束",
+     "layoutType": "hero",
+     "title": "课程内容复盘",
+     "subtitle": "3大核心知识点+3项职业素养+课后任务梳理",
+     "keyContent": [
+      "梳理3大排版原则核心要点",
+      "回顾4步操作4个评价维度",
+      "明确服装传播3项岗位素养",
+      "完成实训作品优化任务",
+      "预习下节课短视频剪辑内容"
+     ]
+    },
+    {
+     "pageNumber": 23,
+     "pageType": "谢谢",
+     "layoutType": "hero",
+     "title": "感谢聆听",
+     "subtitle": "第15节实训课 | 作业3日内提交至学习通",
+     "keyContent": [
+      "1. 3日内提交实训作业至学习通",
+      "2. 班级群可咨询实操相关问题",
+      "3. 下节课学习短视频剪辑进阶"
+     ]
+    }
+   ]
+  },
+  {
+   "source": ".test-run-20260517/json/03-ppt-pages-L5.json",
+   "pages": [
+    {
+     "pageNumber": 1,
+     "pageType": "封面",
+     "layoutType": "hero",
+     "title": "短视频创作实训",
+     "subtitle": "第18节 | 4学时全实操 服装传播短视频专项实训",
+     "keyContent": [
+      "4学时全实操无理论讲授",
+      "产出合格服装传播短视频成品",
+      "按实训要求提交最终作业"
+     ]
+    },
+    {
+     "pageNumber": 2,
+     "pageType": "路线图",
+     "layoutType": "diagram-center",
+     "title": "实训流程概览",
+     "subtitle": "20分钟导入环节 · 3步完成实训启动与任务明确",
+     "keyContent": [
+      "分享课前搜集的优质服装短视频案例",
+      "拆解百万播放服装短视频爆款特征",
+      "认领国潮品牌30秒推广短视频任务"
+     ]
+    },
+    {
+     "pageNumber": 3,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "掌握核心知识",
+     "subtitle": "3个核心知识模块，覆盖脚本、剪辑、评估全流程",
+     "keyContent": [
+      "服装短视频脚本核心撰写要素",
+      "服装短视频镜头语言与剪辑规范",
+      "服装短视频传播效果评估维度"
+     ]
+    },
+    {
+     "pageNumber": 4,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "练就实操技能",
+     "subtitle": "掌握2款剪辑软件操作，独立完成30秒服装短视频制作",
+     "keyContent": [
+      "独立制作30秒服装新品推广短视频",
+      "用剪映/PR优化短视频特效与配乐"
+     ]
+    },
+    {
+     "pageNumber": 5,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "培育职业素养",
+     "subtitle": "2项核心职业素养要求，适配服装传播全岗位",
+     "keyContent": [
+      "养成内容创作严谨细致职业习惯",
+      "树立正向主流时尚传播价值观"
+     ]
+    },
+    {
+     "pageNumber": 6,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "把握教学重点",
+     "subtitle": "2大核心教学重点 覆盖服装短视频全制作流程",
+     "keyContent": [
+      "掌握服装短视频脚本策划核心要点",
+      "掌握服装短视频实拍操作技巧",
+      "掌握服装短视频剪辑风格适配方法"
+     ]
+    },
+    {
+     "pageNumber": 7,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "攻克学习难点",
+     "subtitle": "2大核心学习难点拆解 · 逐个突破",
+     "keyContent": [
+      "短视频内容与服装卖点精准匹配",
+      "传播性与艺术感的平衡把控"
+     ]
+    },
+    {
+     "pageNumber": 8,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "了解教学方法",
+     "subtitle": "4种适配服装传播场景的实操性教学方法",
+     "keyContent": [
+      "案例教学法拆解品牌爆款短视频",
+      "任务驱动法分解短视频推广任务",
+      "示范教学法演示剪映操作避坑",
+      "小组协作法2人分工完成创作"
+     ]
+    },
+    {
+     "pageNumber": 9,
+     "pageType": "课程导入",
+     "layoutType": "image-bleed",
+     "title": "爆款案例拆解",
+     "subtitle": "3条百万播放爆款拆解 · 20分钟明确实训方向",
+     "keyContent": [
+      "分享课前搜集的服装短视频案例",
+      "拆解百万播放爆款内容共性特征",
+      "明确国潮品牌短视频实训任务"
+     ]
+    },
+    {
+     "pageNumber": 10,
+     "pageType": "模块导入",
+     "layoutType": "image-bleed",
+     "title": "明确实训任务",
+     "subtitle": "20分钟导入+3个爆款案例解析+国潮品牌实训任务",
+     "keyContent": [
+      "分享印象深刻的服装短视频案例",
+      "拆解3条百万播放爆款短视频特征",
+      "明确国潮品牌30秒短视频实训任务",
+      "代入服装新媒体运营专员身份"
+     ]
+    },
+    {
+     "pageNumber": 11,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "脚本撰写要点",
+     "subtitle": "3类核心撰写技巧+正反案例对照，适配短视频平台要求",
+     "keyContent": [
+      "运用黄金3秒法则抓用户注意力",
+      "掌握3种服装卖点常用呈现方式",
+      "匹配剪辑节奏与服装风格调性",
+      "规避素材版权风险合规创作"
+     ]
+    },
+    {
+     "pageNumber": 12,
+     "pageType": "操作步骤",
+     "layoutType": "diagram-center",
+     "title": "剪映操作示范",
+     "subtitle": "字幕/转场/调色3项操作演示 双平台导出规范讲解",
+     "keyContent": [
+      "1. 调用剪映常用字幕特效",
+      "2. 应用适配风格的转场效果",
+      "3. 调整服装短视频调色参数",
+      "4. 掌握素材版权规避方法",
+      "5. 导出双平台适配规格视频"
+     ]
+    },
+    {
+     "pageNumber": 13,
+     "pageType": "验收标准",
+     "layoutType": "table",
+     "title": "知晓评分规则",
+     "subtitle": "4项考核维度 总分100% 实训作品占比最高",
+     "keyContent": [
+      "课前预习表现 权重占比20%",
+      "课堂参与度 权重占比20%",
+      "实训作品质量 权重占比50%",
+      "互评与自评质量 权重占比10%"
+     ]
+    },
+    {
+     "pageNumber": 14,
+     "pageType": "模块导入",
+     "layoutType": "image-bleed",
+     "title": "实操任务发布",
+     "subtitle": "2人分组协作，75分钟完成服装传播短视频全流程制作",
+     "keyContent": [
+      "2人分组明确脚本、剪辑分工",
+      "40分钟内完成脚本撰写与拍摄",
+      "30分钟内完成剪辑优化导出",
+      "遇问题先自查再请教师生"
+     ]
+    },
+    {
+     "pageNumber": 15,
+     "pageType": "操作步骤",
+     "layoutType": "diagram-center",
+     "title": "实操流程指引",
+     "subtitle": "2人分组，75分钟完成服装传播短视频全流程制作",
+     "keyContent": [
+      "1. 2人组队完成分工匹配",
+      "2. 40分钟完成脚本撰写拍摄",
+      "3. 30分钟完成剪辑优化",
+      "4. 提交作品自查修改调整"
+     ]
+    },
+    {
+     "pageNumber": 16,
+     "pageType": "课堂练习",
+     "layoutType": "bullet-list",
+     "title": "分组创作实训",
+     "subtitle": "2人分工协作，75分钟完成服装传播短视频创作",
+     "keyContent": [
+      "2人分工负责策划拍摄与剪辑",
+      "40分钟完成脚本撰写与素材拍摄",
+      "30分钟完成视频剪辑与优化",
+      "遇问题先自查再请教师生"
+     ]
+    },
+    {
+     "pageNumber": 17,
+     "pageType": "模块导入",
+     "layoutType": "image-bleed",
+     "title": "作品展示互评",
+     "subtitle": "35分钟展评环节 · 4维度互评+典型作品综评",
+     "keyContent": [
+      "1. 每组2分钟内展示短视频作品",
+      "2. 按4维度写优缺点互评建议",
+      "3. 3份典型作品教师集中点评",
+      "4. 对照反馈明确优化方向"
+     ]
+    },
+    {
+     "pageNumber": 18,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "典型作品点评",
+     "subtitle": "3类典型作品对标4项评价维度逐一点评",
+     "keyContent": [
+      "对标4项评价维度梳理作品优缺",
+      "优秀样本核心亮点拆解",
+      "中等作品共性问题定位",
+      "待改进作品优化方向明确"
+     ]
+    },
+    {
+     "pageNumber": 19,
+     "pageType": "知识讲解",
+     "layoutType": "bullet-list",
+     "title": "核心内容梳理",
+     "subtitle": "3项创作核心知识+职业素养引导+课后作业安排",
+     "keyContent": [
+      "梳理服装短视频创作全流程",
+      "牢记脚本剪辑评价三大要点",
+      "树立版权意识正向审美导向",
+      "课后优化作品上传学习通",
+      "预习短视频平台数据指标"
+     ]
+    },
+    {
+     "pageNumber": 20,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "思政元素融入",
+     "subtitle": "4类核心思政要点 全链路嵌入传播创作流程",
+     "keyContent": [
+      "打磨短视频细节 践行工匠精神",
+      "融入国风元素 讲好中国品牌故事",
+      "树立版权意识 合法使用创作素材",
+      "传播正向审美 抵制低俗传播内容"
+     ]
+    },
+    {
+     "pageNumber": 21,
+     "pageType": "总结收束",
+     "layoutType": "hero",
+     "title": "课程内容回顾",
+     "subtitle": "3个核心知识点梳理·3项职业素养+课后作业安排",
+     "keyContent": [
+      "梳理服装短视频完整创作流程",
+      "掌握脚本剪辑评价核心要点",
+      "明确服装传播核心职业素养",
+      "落实课后短视频优化作业",
+      "知晓下节课预习任务要求"
+     ]
+    },
+    {
+     "pageNumber": 22,
+     "pageType": "动态练习",
+     "layoutType": "bullet-list",
+     "title": "课后任务布置",
+     "subtitle": "4项考核维度 · 总权重100% · 实训作品占比50%",
+     "keyContent": [
+      "按时完成课前预习及案例搜集",
+      "积极参与课堂互动和小组协作",
+      "打磨实训作品符合质量要求",
+      "客观针对性开展自评与互评"
+     ]
+    },
+    {
+     "pageNumber": 23,
+     "pageType": "谢谢",
+     "layoutType": "hero",
+     "title": "谢谢观看",
+     "subtitle": "第18节 实训3：短视频创作 · 4学时实操课结束",
+     "keyContent": [
+      "按时提交短视频实训作业至班级群",
+      "下次课提前准备拍摄相关道具",
+      "有疑问可随时咨询授课教师"
+     ]
+    }
+   ]
+  },
+  {
+   "source": ".vid-analysis/c1-ppt-b2.json",
+   "pages": [
+    {
+     "pageNumber": 1,
+     "pageType": "封面",
+     "layoutType": "hero",
+     "title": "课程开篇导学",
+     "subtitle": "第1节 · 开学安全与课程介绍 · 2学时（1理1实）",
+     "keyContent": [
+      "掌握实训环节安全操作规范",
+      "了解课程整体内容框架",
+      "明确学期学习考核要求"
+     ]
+    },
+    {
+     "pageNumber": 2,
+     "pageType": "路线图",
+     "layoutType": "diagram-center",
+     "title": "内容总览速览",
+     "subtitle": "8分钟导入梳理本次课程4大核心学习模块",
+     "keyContent": [
+      "服装产品传播核心定义",
+      "三类主流传播渠道拆解",
+      "爆款传播实战案例复盘",
+      "随堂实操任务说明"
+     ],
+     "diagram": {
+      "diagramType": "timeline",
+      "title": "本次课学习路线",
+      "center": "",
+      "branches": [],
+      "steps": [
+       {
+        "title": "模块1：核心定义",
+        "desc": "明确服装产品传播基本逻辑"
+       },
+       {
+        "title": "模块2：渠道拆解",
+        "desc": "梳理3类主流传播渠道玩法"
+       },
+       {
+        "title": "模块3：案例复盘",
+        "desc": "拆解爆款服装传播实战案例"
+       },
+       {
+        "title": "模块4：实操练习",
+        "desc": "完成传播方案随堂小任务"
+       }
+      ],
+      "columns": [],
+      "cards": [],
+      "items": []
+     }
+    },
+    {
+     "pageNumber": 3,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "知晓知识目标",
+     "subtitle": "3项核心知识目标 · 覆盖安全、框架、考核全维度",
+     "keyContent": [
+      "服装传播实训室安全操作规范",
+      "《服装产品传播》课程整体框架",
+      "本课考核规则与学习路径要求"
+     ],
+     "diagram": {
+      "diagramType": "cards",
+      "title": "知识目标清单",
+      "center": "",
+      "branches": [],
+      "steps": [],
+      "columns": [],
+      "cards": [
+       {
+        "title": "安全操作规范",
+        "points": [
+         "掌握服装传播实训室操作安全要求"
+        ]
+       },
+       {
+        "title": "课程整体框架",
+        "points": [
+         "了解《服装产品传播》完整知识体系"
+        ]
+       },
+       {
+        "title": "考核路径要求",
+        "points": [
+         "明确本课考核规则与学习路径安排"
+        ]
+       }
+      ],
+      "items": []
+     }
+    },
+    {
+     "pageNumber": 4,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "明确能力素养",
+     "subtitle": "2项核心技能目标 · 覆盖安全与学习规划",
+     "keyContent": [
+      "排查实训室常见安全隐患",
+      "制定个人课程学习小目标"
+     ]
+    },
+    {
+     "pageNumber": 5,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "理清重难要点",
+     "subtitle": "2项核心重点 涵盖操作规范与岗位考核规则",
+     "keyContent": [
+      "实训室安全操作规范与课程框架",
+      "本课考核规则与岗位对接逻辑"
+     ],
+     "diagram": {
+      "diagramType": "cards",
+      "title": "本课核心重难要点",
+      "center": "",
+      "branches": [],
+      "steps": [],
+      "columns": [],
+      "cards": [
+       {
+        "title": "教学重点1",
+        "points": [
+         "实训室安全操作规范与课程框架"
+        ]
+       },
+       {
+        "title": "教学重点2",
+        "points": [
+         "本课考核规则与岗位对接逻辑"
+        ]
+       }
+      ],
+      "items": []
+     }
+    },
+    {
+     "pageNumber": 6,
+     "pageType": "课程导入",
+     "layoutType": "image-bleed",
+     "title": "安全案例引入",
+     "subtitle": "8分钟导入：服装传播安全风险典型案例解析",
+     "keyContent": [
+      "复盘服装传播违规典型案例",
+      "明确内容传播合规核心红线",
+      "建立传播风险前置防控意识"
+     ]
+    },
+    {
+     "pageNumber": 7,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "熟记安全规范",
+     "subtitle": "服装传播全流程4项核心安全操作要求",
+     "keyContent": [
+      "面料存储远离明火及供电线路",
+      "拍摄道具定期排查尖锐部件隐患",
+      "直播用电线路规范走线防漏电",
+      "样衣仓储做好防火防潮防护"
+     ]
+    },
+    {
+     "pageNumber": 8,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "知晓授课方法",
+     "subtitle": "3类教学方法，结合服装岗位场景落地教学",
+     "keyContent": [
+      "案例教学法：结合服装岗位真实案例",
+      "互动讨论法：分组探讨传播落地痛点",
+      "任务驱动法：完成传播方案实操任务"
+     ],
+     "diagram": {
+      "diagramType": "cards",
+      "title": "本课程核心教学方法",
+      "center": "",
+      "branches": [],
+      "steps": [],
+      "columns": [],
+      "cards": [
+       {
+        "title": "案例教学法",
+        "points": [
+         "结合服装岗位真实案例讲解知识点"
+        ]
+       },
+       {
+        "title": "互动讨论法",
+        "points": [
+         "分组讨论服装传播落地痛点难点"
+        ]
+       },
+       {
+        "title": "任务驱动法",
+        "points": [
+         "布置传播方案制定类实操任务"
+        ]
+       }
+      ],
+      "items": []
+     }
+    },
+    {
+     "pageNumber": 9,
+     "pageType": "操作步骤",
+     "layoutType": "diagram-center",
+     "title": "实操步骤指引",
+     "subtitle": "32分钟实操练习，4步完成服装传播方案初稿",
+     "keyContent": [
+      "梳理目标服装产品核心卖点",
+      "匹配3个适配的传播场景",
+      "撰写150字以内传播话术",
+      "搭建传播物料初稿框架"
+     ],
+     "diagram": {
+      "diagramType": "flowchart",
+      "title": "服装传播实操四步流程",
+      "center": "",
+      "branches": [],
+      "steps": [
+       {
+        "title": "1. 梳理服装产品核心卖点",
+        "desc": "提取面料、设计、定位3类核心卖点"
+       },
+       {
+        "title": "2. 匹配适配传播场景",
+        "desc": "结合产品受众选择线上/线下场景"
+       },
+       {
+        "title": "3. 撰写短平快传播话术",
+        "desc": "控制在150字以内，突出记忆点"
+       },
+       {
+        "title": "4. 搭建传播物料初稿框架",
+        "desc": "包含主视觉、文案、投放渠道三部分"
+       }
+      ],
+      "columns": [],
+      "cards": [],
+      "items": []
+     }
+    },
+    {
+     "pageNumber": 10,
+     "pageType": "验收标准",
+     "layoutType": "table",
+     "title": "实操验收规则",
+     "subtitle": "3项考核维度，总权重100%，综合评定课程成绩",
+     "keyContent": [
+      "日常表现占考核权重30%",
+      "项目作品占考核权重40%",
+      "考试评价占考核权重30%"
+     ],
+     "diagram": {
+      "diagramType": "compare",
+      "title": "服装产品传播课程考核标准",
+      "center": "",
+      "branches": [],
+      "steps": [],
+      "columns": [
+       {
+        "header": "考核维度",
+        "points": [
+         "日常表现",
+         "项目作品",
+         "考试评价"
+        ]
+       },
+       {
+        "header": "权重占比",
+        "points": [
+         "30%",
+         "40%",
+         "30%"
+        ]
+       },
+       {
+        "header": "考核内容",
+        "points": [
+         "考勤+课堂参与",
+         "实训作品质量",
+         "期末考试"
+        ]
+       }
+      ],
+      "cards": [],
+      "items": []
+     }
+    },
+    {
+     "pageNumber": 11,
+     "pageType": "课堂练习",
+     "layoutType": "quote",
+     "title": "制定学习目标",
+     "subtitle": "32分钟实操，制定个性化课程学习目标",
+     "keyContent": [
+      "梳理服装传播核心能力要求",
+      "对标个人现有能力短板",
+      "制定可量化阶段学习目标",
+      "标注目标验收时间节点"
+     ]
+    },
+    {
+     "pageNumber": 12,
+     "pageType": "动态练习",
+     "layoutType": "bullet-list",
+     "title": "互查学习成果",
+     "subtitle": "12分钟 peer review 环节，交叉核查传播方案",
+     "keyContent": [
+      "交换本组传播方案作业",
+      "对照评分标准逐项核查",
+      "标注3个可落地优化建议",
+      "口头反馈核心问题点"
+     ]
+    },
+    {
+     "pageNumber": 13,
+     "pageType": "知识讲解",
+     "layoutType": "two-column",
+     "title": "培育职业素养",
+     "subtitle": "3项核心素养要求 · 适配服装行业岗位标准",
+     "keyContent": [
+      "树立安全第一的责任意识",
+      "培育爱岗敬业守规则的职业观",
+      "建立合理规划踏实求学的态度"
+     ]
+    },
+    {
+     "pageNumber": 14,
+     "pageType": "总结收束",
+     "layoutType": "hero",
+     "title": "内容复盘总结",
+     "subtitle": "8分钟核心要点复盘 · 3类传播逻辑梳理",
+     "keyContent": [
+      "梳理服装传播3类核心渠道",
+      "掌握用户画像匹配传播策略",
+      "牢记传播素材3项审核标准",
+      "复盘实操环节高频易错点"
+     ]
+    },
+    {
+     "pageNumber": 15,
+     "pageType": "动态练习",
+     "layoutType": "bullet-list",
+     "title": "随堂小测检验",
+     "subtitle": "课程考核3大维度·权重占比明确公示",
+     "keyContent": [
+      "日常表现占30%：考勤+课堂参与",
+      "项目作品占40%：实训作品质量",
+      "考试评价占30%：期末考试"
+     ]
+    },
+    {
+     "pageNumber": 16,
+     "pageType": "谢谢",
+     "layoutType": "hero",
+     "title": "感谢聆听",
+     "subtitle": "服装产品传播第1节 · 2学时教学内容全部完成",
+     "keyContent": [
+      "课后预习传播核心基础概念",
+      "下次课携带课程练习手册",
+      "学习疑问可随时私信咨询"
+     ]
+    }
+   ]
+  },
+  {
+   "source": "scripts/e2e/.r2-ppt-out/pages.json",
+   "pages": [
+    {
+     "pageNumber": 1,
+     "pageType": "封面",
+     "layoutType": "hero",
+     "title": "服装产品传播",
+     "subtitle": "开学安全教育与课程整体介绍 · 第 1 节 · 2 学时",
+     "keyContent": [
+      "了解开学安全要点",
+      "熟悉课程整体安排"
+     ]
+    },
+    {
+     "pageNumber": 2,
+     "pageType": "路线图",
+     "layoutType": "diagram-center",
+     "title": "课程总览",
+     "subtitle": "9 分钟开启开学安全教育与课程介绍",
+     "keyContent": [
+      "了解课程整体安排",
+      "明确开学安全要点"
+     ],
+     "diagram": {
+      "diagramType": "flowchart",
+      "title": "课程总览流程",
+      "steps": [
+       {
+        "title": "开学安全教育",
+        "desc": "讲解开学期间安全注意要点"
+       },
+       {
+        "title": "课程整体介绍",
+        "desc": "介绍服装产品传播课程安排"
+       }
+      ]
+     }
+    },
+    {
+     "pageNumber": 3,
+     "pageType": "知识讲解",
+     "layoutType": "image-bleed",
+     "title": "教学目标",
+     "subtitle": "掌握 3 个教学目标要点",
+     "keyContent": [
+      "掌握实训室安全规范",
+      "了解课程整体框架",
+      "明确考核与学习要求"
+     ]
+    },
+    {
+     "pageNumber": 4,
+     "pageType": "知识讲解",
+     "layoutType": "image-bleed",
+     "title": "教学重难点",
+     "subtitle": "2 个教学重点，明确学习方向",
+     "keyContent": [
+      "实训室安全操作规范",
+      "课程框架与考核规则",
+      "岗位对接逻辑"
+     ]
+    },
+    {
+     "pageNumber": 5,
+     "pageType": "课程导入",
+     "layoutType": "image-bleed",
+     "title": "课程导入",
+     "subtitle": "9 分钟开启开学安全教育与课程介绍",
+     "keyContent": [
+      "了解课程整体安排",
+      "聚焦开学安全教育"
+     ]
+    },
+    {
+     "pageNumber": 6,
+     "pageType": "知识讲解",
+     "layoutType": "image-bleed",
+     "title": "安全规范讲解",
+     "subtitle": "用电、工具、应急三大安全规范",
+     "keyContent": [
+      "用电安全规范",
+      "工具使用安全",
+      "应急处理措施"
+     ]
+    },
+    {
+     "pageNumber": 7,
+     "pageType": "操作步骤",
+     "layoutType": "diagram-center",
+     "title": "隐患排查操作",
+     "subtitle": "36 分钟完成隐患排查实操练习",
+     "keyContent": [
+      "开启隐患排查实操练习"
+     ],
+     "diagram": {
+      "diagramType": "flowchart",
+      "title": "",
+      "steps": [
+       {
+        "title": "开启隐患排查实操练习",
+        "desc": "用时 36 分钟完成操作练习"
+       }
+      ]
+     }
+    },
+    {
+     "pageNumber": 8,
+     "pageType": "验收标准",
+     "layoutType": "table",
+     "title": "实操验收标准",
+     "subtitle": "36 分钟实操练习的验收要点",
+     "keyContent": [
+      "实操时间需控制在 36 分钟内",
+      "严格遵守实操练习的安全规范",
+      "确保实操成果符合课程要求"
+     ]
+    },
+    {
+     "pageNumber": 9,
+     "pageType": "课堂练习",
+     "layoutType": "image-bleed",
+     "title": "安全知识问答",
+     "subtitle": "36 分钟完成安全知识问答练习",
+     "keyContent": [
+      "回答用电安全相关问题",
+      "解答工具使用安全疑问",
+      "完成应急安全知识作答"
+     ]
+    },
+    {
+     "pageNumber": 10,
+     "pageType": "展-反馈",
+     "layoutType": "image-bleed",
+     "title": "互查与反馈",
+     "subtitle": "14 分钟完成互查与反馈",
+     "keyContent": [
+      "开展互查工作",
+      "及时反馈问题"
+     ]
+    },
+    {
+     "pageNumber": 11,
+     "pageType": "动态练习",
+     "layoutType": "table",
+     "title": "考核模拟练习",
+     "subtitle": "3 大考核维度及对应权重",
+     "keyContent": [
+      "日常表现占比 30%",
+      "项目作品占比 40%",
+      "考试评价占比 30%"
+     ],
+     "diagram": {
+      "diagramType": "compare",
+      "title": "课程考核维度对比",
+      "columns": [
+       {
+        "header": "考核维度",
+        "points": [
+         "日常表现",
+         "项目作品",
+         "考试评价"
+        ]
+       },
+       {
+        "header": "权重",
+        "points": [
+         "30%",
+         "40%",
+         "30%"
+        ]
+       },
+       {
+        "header": "考核内容",
+        "points": [
+         "考勤 + 课堂参与",
+         "实训作品质量",
+         "期末考试"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "pageNumber": 12,
+     "pageType": "总结收束",
+     "layoutType": "hero",
+     "title": "总结与作业",
+     "subtitle": "回顾安全要点，完成测试作业，展望下节内容",
+     "keyContent": [
+      "回顾开学安全教育核心要点",
+      "完成学习通安全测试作业",
+      "树立安全是职业素养的意识",
+      "预告下节个人学习档案建立"
+     ]
+    },
+    {
+     "pageNumber": 13,
+     "pageType": "谢谢",
+     "layoutType": "hero",
+     "title": "谢谢观看",
+     "subtitle": "开学安全教育与课程整体介绍 · 第 1 节 · 2 学时",
+     "keyContent": [
+      "了解开学安全知识",
+      "熟悉课程整体介绍"
+     ]
+    }
+   ]
+  }
+ ],
+ "expectedFixes": [
+  {
+   "source": ".test-run-20260517/json/03-ppt-pages-L2.json",
+   "pageNumber": 2,
+   "field": "subtitle",
+   "after": "20分钟导入环节 · 4步完成实训前置准备"
+  },
+  {
+   "source": ".test-run-20260517/json/03-ppt-pages-L3.json",
+   "pageNumber": 2,
+   "field": "subtitle",
+   "after": "25分钟导入·4步完成经验激活到任务明确"
+  },
+  {
+   "source": ".test-run-20260517/json/03-ppt-pages-L3.json",
+   "pageNumber": 5,
+   "field": "subtitle",
+   "after": "3项服装传播岗位核心职业素养培养要求"
+  },
+  {
+   "source": ".test-run-20260517/json/03-ppt-pages-L4.json",
+   "pageNumber": 4,
+   "field": "subtitle",
+   "after": "掌握3项核心技能 适配15秒服装短视频传播需求"
+  },
+  {
+   "source": ".test-run-20260517/json/03-ppt-pages-L5.json",
+   "pageNumber": 6,
+   "field": "subtitle",
+   "after": "3大核心教学重点 覆盖服装短视频全制作流程"
+  },
+  {
+   "source": "scripts/e2e/.r2-ppt-out/pages.json",
+   "pageNumber": 4,
+   "field": "subtitle",
+   "after": "3 个教学重点，明确学习方向"
+  }
+ ]
+}

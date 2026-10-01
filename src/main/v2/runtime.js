@@ -122,6 +122,21 @@ function createV2Runtime(deps = {}) {
     }
   }
 
+  // 2026-10-01 保存 / 确认课件时以服务器为准补配图字段（唯一实现在 ppt-page-writeback.preserveServerImages）。
+  //   normalize 会洗掉 _lessonNumber，节次按原始 payload 同序传；best-effort：保护自身出错不挡保存。
+  async function keepServerImagesOnSave(payload, normalized, tag) {
+    try {
+      if (!Array.isArray(normalized.pptPages) || !normalized.pptPages.length) return 0;
+      const raw = Array.isArray(payload.pptPages) ? payload.pptPages : [];
+      const kept = await require('../services/ppt-page-writeback.service').preserveServerImages(db, Number(payload.notebookId), normalized.pptPages, {
+        lessonNumbers: raw.map((p) => Number(p && p._lessonNumber) || 0),
+        lessonNumber: Number(payload.lessonContext && payload.lessonContext.lessonNumber) || 0,
+      });
+      if (kept) console.log(`[${tag}] ${kept} 页保留了服务器写回的配图（页面内存里还是旧的）`);
+      return kept;
+    } catch (e) { console.warn(`[${tag}] 服务器配图保存保护失败（放行）：` + e.message); return 0; }
+  }
+
   function unwrapOperationResult(result, operation) {
     const root = result && typeof result === 'object' ? result : {};
     const payload = root.value && typeof root.value === 'object' ? { ...root.value } : { ...root };
@@ -740,14 +755,10 @@ function createV2Runtime(deps = {}) {
           if (!notebook) throw new Error('Notebook not found');
           const normalized = normalizePptStagePayload(payload);
           // 2026-09-27 服务端托管化第二块：服务器配图运行单在跑时，页面整页保存可能带着"还没有新图"的旧页——
-          //   来的页缺图、库里同一页有图 → 用库里的（只在运行单在跑时生效，平时保存语义不变）
-          try {
-            const _ja = global.__yukeJobs;
-            if (_ja && _ja.enabled && Array.isArray(normalized.pptPages) && normalized.pptPages.length && await _ja.latest({ notebookId, channel: 'v2:imageBatchRun', live: true })) {
-              const _kept = await require('../services/ppt-page-writeback.service').preserveServerImages(db, notebookId, normalized.pptPages);
-              if (_kept) console.log(`[savePptStage] 服务器配图进行中：${_kept} 页保留了服务器刚写回的图（页面内存里还是旧的）`);
-            }
-          } catch (e) { console.warn('[savePptStage] 服务器配图保存保护失败（放行）：' + e.message); }
+          //   来的页缺图、库里同一页有图 → 用库里的。
+          // 2026-10-01 常开（老师导出无图）：运行单在页面打开期间跑完了，页面那份照样没有新图——不再只在运行单在跑时生效；
+          //   同节 + 同 id + 同标题 + 同提示词才算同一页（清空重做 / 重新规划 / 改提示词都不会被误补，见 ppt-page-writeback）
+          await keepServerImagesOnSave(payload, normalized, 'savePptStage');
           // 2026-08-08 外部参考持久化：单份存 workflowState（不随每节产物重复落盘）。
           //   null = 本次调用没带该字段（如批量确认）→ 跳过不清空。
           if (Array.isArray(normalized.externalReferences)) {
@@ -928,6 +939,7 @@ function createV2Runtime(deps = {}) {
           //   ——裸 not found 没法排障；带上收到的 id 一眼看出是"陈旧 id"还是"库读不到"
           if (!notebook) throw new Error(`Notebook not found（收到 notebookId=${payload.notebookId}，请切换课程后重试；若反复出现请反馈）`);
           const normalized = normalizePptStagePayload(payload);
+          await keepServerImagesOnSave(payload, normalized, 'confirmPptStage');   // 2026-10-01 与 save 同一保护（页面确认也带着内存里的旧页）
           // 2026-08-08 外部参考持久化（与 save 同规则），产物内容不重复携带
           if (Array.isArray(normalized.externalReferences)) {
             try { await db.upsertWorkflowState(notebookId, { pptExternalReferences: normalized.externalReferences }); }

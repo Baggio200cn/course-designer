@@ -338,6 +338,11 @@ function checkStyleFingerprint(pages, where = '') {
   return out;
 }
 
+/** 2026-10-01 标题 / 副标题里「3项核心能力」与本页要点条数不一致（warn，只报不改；规则唯一实现在 src/shared/ppt-count-consistency） */
+function checkCountConsistency(pages, where = '') {
+  return require('../src/shared/ppt-count-consistency').checkPagesCountMismatch(pages, where);
+}
+
 /**
  * 对一组 PPT 页做"导出前内容质检"（纯静态，不调 AI，符合 H3）。
  * 供生产 publication-contract 在导出前调用 → 把 block 项灌进 blockingIssues 硬拦截。
@@ -354,6 +359,7 @@ function checkPptPagesForExport(pages, lessonLabel = '', opts = {}) {
     ...checkOverviewSections(pages, lessonLabel),
     ...checkPageAnchors(pages, lessonLabel),
     ...checkStyleFingerprint(pages, lessonLabel),   // 配图重平衡D：配图丰富度风格指纹
+    ...checkCountConsistency(pages, lessonLabel),   // 2026-10-01 标题/副标题数字 ≠ 要点条数（warn，只报不改）
   ];
 }
 
@@ -439,4 +445,6 @@ module.exports = {
   pageHasRenderedImage, pageDeclaresDiagram,
   // G5（2026-07-04）：页数量纲 warn
   checkPageCountSanity,
+  // 2026-10-01：标题/副标题数字与要点条数一致（只报不改）
+  checkCountConsistency,
 };
