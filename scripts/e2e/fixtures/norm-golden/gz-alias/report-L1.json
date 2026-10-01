@@ -480,7 +480,7 @@
         "count": 3,
         "done": true,
         "endAt": "<ts>",
-        "spanMs": 621,
+        "spanMs": 620,
         "spanText": "不足 1 分钟",
         "stage": "design",
         "startAt": "<ts>",
@@ -553,7 +553,7 @@
         ]
        }
       ],
-      "totalSpanMs": 3492,
+      "totalSpanMs": 3502,
       "totalSpanText": "不足 1 分钟"
      },
      "stageStats": {

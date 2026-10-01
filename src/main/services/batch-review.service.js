@@ -506,7 +506,16 @@ function reviewPptLesson(artifact, { notebook, allArtifacts } = {}) {
   try { findings.push(...require('./knowledge-graph.service').knowledgeCoverageChecks('ppt', artifact, notebook, where)); } catch (_) { /* ignore */ }
   // 三期：课件也查课程级事实/术语（审计：10 节课件里考核权重 15/30/40、20/60、30/50/20… 各自为政，而课程级事实考核为空）
   try { const kgx = require('./knowledge-graph.service'); findings.push(...courseFactsChecks(kgx.unitsOf('ppt', artifact).map((u) => u.text).join('\n'), notebook, where)); } catch (_) { /* ignore */ }
-  return { status: 'ok', blockCount: 0, warnCount: 0, findings: findings.map((f) => ({ ...f, fixable: false })) };
+  // 2026-10-01 标题 / 副标题数字与要点条数（老师实测「3项核心能力」下面 4 条）：生成时已自动改的报 warn 告诉老师改了什么；
+  //   之后又不一致的（多半是老师手改）只报不改。规则唯一实现在 src/shared/ppt-count-consistency。
+  let countWarns = 0;
+  try {
+    const cc = require('../../shared/ppt-count-consistency');
+    const pg = Array.isArray(artifact?.content?.pptPages) ? artifact.content.pptPages : (Array.isArray(artifact?.content?.pages) ? artifact.content.pages : []);
+    for (const d of cc.describeAutoFixes(pg, where)) { findings.push({ level: 'warn', code: 'PPT-count-autofixed', where, fixable: false, detail: d }); countWarns += 1; }
+    for (const f of cc.checkPagesCountMismatch(pg, where)) { findings.push({ level: 'warn', code: 'PPT-count-mismatch', where: f.where, fixable: false, detail: f.detail }); countWarns += 1; }
+  } catch (_) { /* ignore */ }
+  return { status: countWarns ? 'warn' : 'ok', blockCount: 0, warnCount: countWarns, findings: findings.map((f) => ({ ...f, fixable: false })) };
 }
 
 /**

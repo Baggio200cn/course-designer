@@ -980,7 +980,9 @@ function normalizePptPage(page = {}, index = 0) {
     exerciseHtml: String(page.exerciseHtml || ''),
     // 失败标记（Q4 fix 时 placeholder page 带的字段，也要保留）
     _generationFailed: Boolean(page._generationFailed),
-    _failureReason: String(page._failureReason || '')
+    _failureReason: String(page._failureReason || ''),
+    // 2026-10-01 生成时「数字与要点条数」自动改过的记录（批量复核据此报 warn）；没改过的页不带这个键（不改变旧页形状）
+    ...(Array.isArray(page.countFix) && page.countFix.length ? { countFix: page.countFix.slice(0, 6) } : {}),
   };
 }
 

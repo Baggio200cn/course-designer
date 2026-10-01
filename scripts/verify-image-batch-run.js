@@ -130,7 +130,9 @@ function fakeDb(outlines) {
   ok(kept === 1 && incoming[0].imagePath === '/srv/new.png' && incoming[0].compositeImagePath === '/srv/c.png' && incoming[1].imagePath === '/teacher/replaced.png', '⑤ 缺图的页用库里服务器刚写的图；老师自己换过图的页不动');
   const rt = read('src/main/v2/runtime.js');
   const saveFn = rt.slice(rt.indexOf('    savePptStage(payload = {}) {'), rt.indexOf('    savePptStage(payload = {}) {') + 4000);
-  ok(/_ja\.latest\(\{ notebookId, channel: 'v2:imageBatchRun', live: true \}\)/.test(saveFn) && /preserveServerImages\(db, notebookId, normalized\.pptPages\)/.test(saveFn), '⑤ 保护只在服务器配图运行单在跑时生效（接在 savePptStage 里）');
+  // 2026-10-01 口径改：运行单在页面打开期间跑完，页面那份照样没有新图 → 保护常开（同节 + 同 id + 同标题 + 同提示词才补），
+  //   行为级断言见 verify-ppt-image-keep（真 boot 保存 / 确认 / 导出 + 显式清图 + 变异自证）
+  ok(/keepServerImagesOnSave\(payload, normalized, 'savePptStage'\)/.test(saveFn) && /preserveServerImages\(db, Number\(payload\.notebookId\), normalized\.pptPages/.test(rt), '⑤ 保护接在 savePptStage 里且常开（2026-10-01 起不再只在运行单在跑时）');
   const wr = await wb.patchPptPage(db2, { notebookId: 7, lessonNumber: 9, pageId: 'p1', patch: {} });
   ok(wr.ok === false && /第 9 节还没有课件/.test(wr.reason), '⑤ 写回找不到那节课件时如实说明（不乱写别的节）');
 

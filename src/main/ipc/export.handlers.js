@@ -307,12 +307,21 @@ function register(ipcMain, getDeps) {
         };
       }
     }
+    // 2026-10-01「导出时浏览器旧数据覆盖服务器配图」：前端现势页可能是配图运行单跑完之前的旧页（没有新图）——
+    //   按节次 + id + 标题 + 提示词认同一页，用库里服务器写回的配图字段补齐（与保存同一份实现 preserveServerImages）。
+    try {
+      const filled = await require('../services/ppt-page-writeback.service').preserveServerImages(db, notebookId, publication.pptPages, { lessonNumber: exportLessonNumber });
+      if (filled) console.log(`[ppt:exportCourse] ${filled} 页用库里服务器写回的配图补齐（前端那份还是旧的）`);
+    } catch (e) { console.warn('[ppt:exportCourse] 服务器配图补齐失败（放行）：', e.message); }
     // 簇P0-2：导出前内容质检——占位话术/封面缺主题/概览<4环节/版式单调/design-first 页无锚点。
     //   block 项并入 blockingIssues → exportRuntime 拦下导出不写文件，错误串含问题页清单（UI 红字）。
     //   方案=只标记不自动重生成（老师按节点重试）。best-effort：门禁异常绝不阻断导出。
     let gateBlocks = [];
     try {
-      gateBlocks = deliveryGate.checkPptPagesForExport(publication.pptPages, 'PPT')
+      const gateIssues = deliveryGate.checkPptPagesForExport(publication.pptPages, 'PPT');
+      // 2026-10-01 标题 / 副标题数字与要点条数不一致：导出前只报不改（生成时已自动改过；这里多半是老师后来手改的）
+      gateIssues.filter((it) => it.code === 'count-mismatch').forEach((it) => console.warn(`[ppt:exportCourse] 导出前提示 [${it.where}] ${it.detail}`));
+      gateBlocks = gateIssues
         .filter((it) => it.level === 'block')
         .map((it) => `[${it.where}] ${it.detail}`);
     } catch (e) {
