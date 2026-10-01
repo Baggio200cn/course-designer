@@ -10,7 +10,8 @@ const { resolveConflict, CONFLICT_TYPE } = require('../agent/conflict-policy');
 //   （否则单节显示"第1节·未命名"、测验主题兜底失效、无法出题）
 const { parseLessonMetaFromScript } = require('../services/lecture-importer.service');
 // 吕老师视频0506 根治：内容图（思维导图/流程图/对比/卡片）走结构化数据→代码渲染，不走文生图
-const { isContentDiagram } = require('../services/diagram-renderer.service');
+//   2026-10-01：出图时走不走代码渲染改为唯一判定入口 diagramRenderDecision（合法 diagram + 版式不是 image-bleed）
+const { diagramRenderDecision } = require('../services/diagram-renderer.service');
 
 // 老师反馈(2026-06-01)：app 内生成的讲稿正文无"第N节·主题·课堂讲稿"标题 → parseLessonMetaFromScript 取不到主题
 //   → metadata.topic 空 → 下游显示"第N节·未命名"。兜底：从进度表对应节次的教学内容取主题（每节进度表都有 content）。
@@ -35,10 +36,15 @@ function createV2Runtime(deps = {}) {
     db,
     imageGeneratorService,
     imageVersionService,
-    renderHtmlToPngBuffer,   // 吕老师视频0506：内容图代码渲染（HTML/SVG→PNG）用，index.js 注入
+    // 吕老师视频0506：内容图代码渲染（HTML/SVG→PNG）用。2026-10-01 起 index.js 真的注入了（此前头注释这么写、实际从没传，
+    //   diagram 页一调就「未注入」回落文生图）；Web / Worker 都经 boot 加载同一份 index.js，BrowserWindow = browser-shim 的无头 Chrome。
+    renderHtmlToPngBuffer,
     helpers = {},
     constants = {}
   } = deps;
+  if (typeof renderHtmlToPngBuffer !== 'function') {
+    console.warn('[v2Runtime] 未注入 renderHtmlToPngBuffer：带 diagram 的课件页（步骤 / 路线图等）出图时会报「未注入」并回落文生图');
+  }
   const taskRuntime = createTaskRuntime({ db, emitEvent: helpers.emitBackendEvent });
   const {
     ensureDb,
@@ -1240,14 +1246,21 @@ function createV2Runtime(deps = {}) {
           //   respectImagePrompt 且老师框里有提示词 → 尊重老师意图走文生图。批量路径无此标志，防线不动。
           const teacherWantsT2i = payload.respectImagePrompt === true
             && Boolean(String((payload.page || {}).imagePrompt || '').trim());
-          if (teacherWantsT2i && isContentDiagram(page.diagram)) {
+          // 2026-10-01 接通离屏渲染（老师拍板 A）：走不走代码渲染只问唯一判定入口 diagramRenderDecision
+          //   （合法 diagram 且版式不是 image-bleed 全幅实景）；不渲染 / 渲染失败都说清原因再回落文生图，不静默。
+          const diagramPlan = diagramRenderDecision(page);
+          const pTag = `P${page.pageNumber || '?'}「${page.title || ''}」`;
+          if (teacherWantsT2i && diagramPlan.render) {
             console.log('[image-gen] 本页为内容图（diagram），但老师手写了图片提示词——按老师意图走文生图');
+          } else if (!diagramPlan.render && diagramPlan.reason) {
+            console.log(`[image-gen] ${pTag} ${diagramPlan.reason} → 文生图`);
           }
-          if (!teacherWantsT2i && isContentDiagram(page.diagram) && typeof imageGeneratorService.renderDiagram === 'function') {
+          if (!teacherWantsT2i && diagramPlan.render && typeof imageGeneratorService.renderDiagram === 'function') {
             try {
               const rendered = await imageGeneratorService.renderDiagram({
                 diagram: page.diagram, renderHtmlToPngBuffer, notebookId, taskId, sceneType: 'ppt'
               });
+              if (!rendered || !rendered.imagePath) throw new Error(`渲染出的 PNG 没有落盘${rendered && rendered.downloadError ? '：' + rendered.downloadError : ''}`);
               const version = await imageVersionService.createImageVersion(rendered.taskId, rendered.promptFinal, {
                 model: rendered.model, sceneType: rendered.sceneType, imagePath: rendered.imagePath,
                 imageUrl: rendered.imageUrl, resourceId: rendered.resourceId, status: 'generated'
@@ -1257,7 +1270,9 @@ function createV2Runtime(deps = {}) {
               }
               successResults.push({ ...rendered, version });
             } catch (error) {
-              failed.push(`内容图渲染失败：${getErrorMessage(error)}`);
+              const why = getErrorMessage(error);
+              console.warn(`[image-gen] ${pTag} 内容图代码渲染失败，回落文生图：${why}`);
+              failed.push(`内容图渲染失败（已回落文生图）：${why}`);
             }
           }
 

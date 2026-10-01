@@ -207,4 +207,31 @@ function isContentDiagram(diagram) {
   );
 }
 
-module.exports = { buildDiagramHtml, isContentDiagram, NORMALIZE_TYPE };
+/**
+ * 出图时这一页走不走「diagram 代码渲染」——唯一判定入口（2026-10-01 接通离屏渲染，老师拍板 A）。
+ *   runtime 的出图入口（v2:generatePptPageCandidates：单页按钮 / 批量 / 服务器配图运行单都经它）只调这一个函数，
+ *   不许别处另写一套「有 diagram 就代码渲染」的判断（verify-diagram-render 静态断言守着）。
+ *
+ * 规则：合法 diagram（isContentDiagram：认识的类型 + 有结构化数据）且版式不是全幅实景配图 → 代码渲染；
+ *   image-bleed = 「全幅实景照片 + 文字叠在图上」（flexible / FDE 包的操作步骤页、各包的导入 / 知识讲解页），
+ *   把流程图铺满全幅再叠字不成立 → 即使 AI 多写了 diagram 也走文生图（与接通前的结果相同）。
+ *   版式由规范包 ppt.layoutByPageType 决定、落在页上的 layoutType 里；这里只看页上的版式，不认学校。
+ *   老数据没有 layoutType → 按 diagram 判（与 2026-05 设计一致）。
+ * @returns {{ render: boolean, reason: string }} reason：不渲染时为什么（有 diagram 才有，供日志）
+ */
+const PHOTO_LAYOUTS = new Set(['image-bleed']);
+function diagramRenderDecision(page) {
+  const p = page && typeof page === 'object' ? page : {};
+  const d = p.diagram;
+  if (!isContentDiagram(d)) {
+    if (d && typeof d === 'object' && d.diagramType) {
+      return { render: false, reason: `diagram 不可渲染（类型「${String(d.diagramType)}」不认识或没有结构化数据）` };
+    }
+    return { render: false, reason: '' };
+  }
+  const lt = String(p.layoutType || '').trim().toLowerCase();
+  if (PHOTO_LAYOUTS.has(lt)) return { render: false, reason: `版式 ${lt} 是全幅实景配图，diagram 不走代码渲染` };
+  return { render: true, reason: '' };
+}
+
+module.exports = { buildDiagramHtml, isContentDiagram, diagramRenderDecision, PHOTO_LAYOUTS, NORMALIZE_TYPE };

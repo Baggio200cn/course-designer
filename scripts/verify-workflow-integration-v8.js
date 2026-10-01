@@ -2682,7 +2682,8 @@ await test('行为 · 簇E checklist 专属页型 + 内容图嵌pptx链路（第
   assert(d.NORMALIZE_TYPE.timeline === 'flowchart', 'timeline 应归一到 flowchart(5段时间轴)');
   // 内容图嵌pptx链路：runtime 渲染 diagram→imagePath，export 按 imagePath 全幅嵌入
   const rt = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'runtime.js'), 'utf8');
-  assert(/renderDiagram/.test(rt) && /isContentDiagram\(page\.diagram\)/.test(rt), 'runtime 内容图页应走 renderDiagram');
+  // 2026-10-01 改口：出图入口改问唯一判定 diagramRenderDecision（内部仍是 isContentDiagram + 排除 image-bleed 全幅实景版式）
+  assert(/renderDiagram/.test(rt) && /diagramRenderDecision\(page\)/.test(rt) && d.diagramRenderDecision({ diagram: { diagramType: 'checklist', items: ['a'] } }).render === true, 'runtime 内容图页应走 renderDiagram');
   const md = fs.readFileSync(path.resolve(__dirname, '..', 'prompts', 'ppt-page-detail.md'), 'utf8');
   assert(/checklist/.test(md) && /items/.test(md), 'ppt-page-detail.md diagram schema 应含 checklist/items');
 });

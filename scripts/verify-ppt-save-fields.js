@@ -14,8 +14,8 @@
  *      v2:confirmPptStage（用读回的页，即页面真实发回的形状）→ 库里在 → ppt:exportCourse 交给导出器的页在；
  *      坏类型 diagram 保存成功、该字段丢弃、其余字段照留
  *   ④ 出图入口拿得到 diagram：批量配图（v2:generatePptPageCandidates，不带 respectImagePrompt）对 diagram 页进代码渲染分支
- *      （渲染器打桩）；出新图时回传的页把旧合成图置空；现状锁定：runtime 未注入 renderHtmlToPngBuffer → 真渲染失败回落文生图
- *      （与补漏前同一结果；接通离屏渲染待老师拍板，接通时改这一条）
+ *      （渲染器打桩）；出新图时回传的页把旧合成图置空；2026-10-01 接通后：真渲染器出代码渲染 PNG（本机无 chromium 则报原因回落文生图），
+ *      详测见 verify-diagram-render
  *   ⑤ 单页重生：AI 没给 diagram / 合成图 → 置空（防「新文字配旧流程图」被条数检查当真）；提示词变了图注置空；AI 给了就用 AI 的
  *   ⑥ 单一实现：白名单只在 index.js 一处；别处不另写一套页规整
  *   ⑦ 变异自证：改动前（HEAD~ 冻结的旧函数体）→ ①③ 的核心断言必须复现老师现象；去掉任一字段 → ② 必挂
@@ -311,13 +311,18 @@ async function partConsumers(nb) {
   imgCalls.render = 0; imgCalls.t2i = 0;
   r = await call('v2:generatePptPageCandidates', { notebookId: nb, templateKey: 'pro_minimalist', courseName: '服装缝制基础', page: { ...stepPage, imagePrompt: '老师手写：车间里的平缝机特写' }, respectImagePrompt: true });
   ok(r.success && imgCalls.render === 0 && imgCalls.t2i >= 1, '老师单页按钮带 respectImagePrompt + 手写提示词 → 按老师意图文生图（既有例外不变）');
-  // 现状（2026-10-01 查实，待老师拍板）：createV2Runtime 没注入 renderHtmlToPngBuffer → 真 renderDiagram 抛「未注入」→ 回落文生图。
-  //   本断言锁的是「不比补漏前更差」：diagram 页照样拿到一张图、不出空页。以后接通离屏渲染时改这一条。
+  // 2026-10-01 接通（老师拍板 A，verify-diagram-render 详测）：index.js 已向 createV2Runtime 注入 renderHtmlToPngBuffer →
+  //   真 renderDiagram 经 browser-shim 无头 Chrome 出代码渲染 PNG；本机没有 chrome / chromium 时报「未找到 chromium」回落文生图（不出空页）。
   IGS.prototype.renderDiagram = realRenderDiagram;
   imgCalls.render = 0; imgCalls.t2i = 0;
   r = await call('v2:generatePptPageCandidates', { notebookId: nb, templateKey: 'pro_minimalist', courseName: '服装缝制基础', page: stepPage });
   const failedMsgs = ((r.data && r.data.failed) || []).join(' ');
-  ok(r.success && imgCalls.t2i >= 1 && /未注入 renderHtmlToPngBuffer/.test(failedMsgs) && /t2i-/.test(String(r.data.page.imagePath)), '现状：真渲染器因 runtime 未注入离屏渲染而失败 → 回落文生图，步骤页照样有图（与补漏前同一结果，不出空页）');
+  const hasChrome = Boolean(require(path.join(ROOT, 'src/server/browser-shim.js')).findChromium());
+  if (hasChrome) {
+    ok(r.success && imgCalls.t2i === 0 && /diagram-render/.test(String(r.data.page.imagePath)) && !failedMsgs, `接通后：真渲染器出代码渲染 PNG、文生图 0 次${failedMsgs ? '（failed：' + failedMsgs + '）' : ''}`);
+  } else {
+    ok(r.success && imgCalls.t2i >= 1 && /未找到 chromium/.test(failedMsgs) && /t2i-/.test(String(r.data.page.imagePath)), '本机没有 chromium：真渲染器报「未找到 chromium」→ 回落文生图，步骤页照样有图');
+  }
   void g;
 }
 
