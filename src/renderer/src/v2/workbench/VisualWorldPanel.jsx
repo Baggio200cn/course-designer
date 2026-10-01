@@ -16,6 +16,9 @@ export default function VisualWorldPanel({ api, notebookId }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState('');
   const [tip, setTip] = useState('');
+  // 2026-10-01 锚点保存校验（规则在后端唯一一份）：rejected = 本次新写的被拒条目（没落库）；flagged = 库里存量的不合格条目（仍在用，标黄提示改名）
+  const [rejected, setRejected] = useState([]);
+  const [flagged, setFlagged] = useState([]);
   const canUse = Boolean(api && typeof api.saveVisualWorldV2 === 'function' && notebookId);
 
   const load = async () => {
@@ -25,6 +28,8 @@ export default function VisualWorldPanel({ api, notebookId }) {
       const w = (r && r.success && r.data && r.data.visualWorld) || { anchors: [], mode: 'auto' };
       setVw({ anchors: Array.isArray(w.anchors) ? w.anchors : [], mode: w.mode || 'auto' });
       setText((Array.isArray(w.anchors) ? w.anchors : []).filter((a) => a && a.enabled !== false).map((a) => `${a.term}｜${a.kind || '实物'}${a.realm === 'story' ? '｜案例' : ''}`).join('\n'));
+      const c = await api.saveVisualWorldV2({ notebookId, checkOnly: true });   // 只查不写
+      setFlagged((c && c.success && c.data && Array.isArray(c.data.flagged)) ? c.data.flagged : []);
     } catch (_) { /* ignore */ }
   };
   useEffect(() => { load(); }, [notebookId]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -40,7 +45,11 @@ export default function VisualWorldPanel({ api, notebookId }) {
     setBusy('save'); setTip('');
     try {
       const r = await api.saveVisualWorldV2({ notebookId, anchors: parsed, mode: vw.mode });
-      if (r && r.success) { setTip(`已保存 ${r.data.visualWorld.anchors.length} 个锚点 · 生效档位：${label}`); await load(); }
+      if (r && r.success) {
+        const rej = Array.isArray(r.data.rejected) ? r.data.rejected : [];
+        setTip(`已保存 ${r.data.visualWorld.anchors.length} 个锚点 · 生效档位：${label}${rej.length ? ` · ${rej.length} 条没保存（原因见下方）` : ''}`);
+        await load(); setRejected(rej);
+      }
       else setTip('保存失败：' + ((r && r.error) || '未知'));
     } finally { setBusy(''); }
   };
@@ -49,7 +58,7 @@ export default function VisualWorldPanel({ api, notebookId }) {
     setBusy('build'); setTip('');
     try {
       const r = await api.buildVisualWorldV2({ notebookId, replace: true });
-      if (r && r.success) { setTip(`AI 抽取 ${r.data.aiCount} 个 · 零 AI 种子 ${r.data.seedCount} 个 · 合并后 ${r.data.visualWorld.anchors.length} 个 · 生效档位：${label}`); await load(); }
+      if (r && r.success) { setRejected([]); setTip(`AI 抽取 ${r.data.aiCount} 个 · 零 AI 种子 ${r.data.seedCount} 个 · 合并后 ${r.data.visualWorld.anchors.length} 个 · 生效档位：${label}`); await load(); }
       else setTip('抽取失败：' + ((r && r.error) || '未知'));
     } finally { setBusy(''); }
   };
@@ -78,6 +87,18 @@ export default function VisualWorldPanel({ api, notebookId }) {
         <button type="button" className="v2-btn" disabled={!!busy} onClick={load}>↻ 重新读取</button>
       </div>
       {tip ? <div className="v2-hint" style={{ marginTop: 6 }} data-testid="visual-world-tip">{tip}</div> : null}
+      {rejected.length ? (
+        <div role="alert" data-testid="visual-world-rejected" style={{ marginTop: 8, padding: '8px 10px', borderRadius: 8, background: '#FEF2F2', border: '1px solid #FCA5A5', color: '#991B1B', fontSize: 12 }}>
+          <div style={{ fontWeight: 600, marginBottom: 4 }}>以下 {rejected.length} 条没有保存——锚点只写画面里的东西，名字/文字不要写进去：</div>
+          {rejected.map((x) => <div key={'r' + x.term} data-testid="visual-world-rejected-item">✗ 「{x.term}」{x.reason}</div>)}
+        </div>
+      ) : null}
+      {flagged.length ? (
+        <div data-testid="visual-world-flagged" style={{ marginTop: 8, padding: '8px 10px', borderRadius: 8, background: '#FEFCE8', border: '1px solid #FDE047', color: '#854D0E', fontSize: 12 }}>
+          <div style={{ fontWeight: 600, marginBottom: 4 }}>⚠ 库里已有 {flagged.length} 条锚点含名字/文字（仍在用、没有删），请在上面改成外观描述后保存：</div>
+          {flagged.map((x) => <div key={'f' + x.term} data-testid="visual-world-flagged-item">「{x.term}」{x.reason}</div>)}
+        </div>
+      ) : null}
     </section>
   );
 }

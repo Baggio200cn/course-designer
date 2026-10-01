@@ -1,6 +1,6 @@
 # IPC Handler 文件地图（自动生成，勿手改）
 
-> 生成：2026-09-30 · 由 `scripts/gen-knowledge-maps.js` 扫描 `src/main/ipc/` 产出。
+> 生成：2026-10-01 · 由 `scripts/gen-knowledge-maps.js` 扫描 `src/main/ipc/` 产出。
 > 共 **33 个 handler 文件 · 266 个 channel**。改了 handler 后重跑生成脚本；`npm run verify:docs` 会比对漂移。
 
 ## 规则（不变）

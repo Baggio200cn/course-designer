@@ -138,6 +138,20 @@ function pptStyleModePatch(payload = {}, wf = null) {
  *   广纺织包 = 'gft_standard'（导出强制广纺织标准，与改动前逐字相同）；通用 / 其它包 = null（按老师所选模板，未选 magazine_editorial，主色不强制）。
  *   消费方：export/ppt.js · resolveExportStyle（只读这里，不自己判学校）。
  */
+/**
+ * 课件页型 → 默认版式（2026-10-01 老师拍板：步骤页版式迁进学校规范包 ppt.layoutByPageType）
+ *   广纺织包 = 原「广纺织标准（2026-06-10）」：验收标准 → table、路线图 / 操作步骤 → diagram-center（逐字不变）；
+ *   通用 / cmri-fde 包 = 老师选 B：操作步骤 → image-bleed（全幅配图 + 步骤文字叠在图上），路线图 / 验收标准不变。
+ *   只在 AI 没给或给了非法 layoutType 时兜底（AI 的合法选择不覆盖）；未列出的页型由 ppt-pipeline 走 image-bleed / hero 通则。
+ * @param {boolean|Object} arg  课程上下文（notebook / { school, courseName, normPack }）；或布尔（是否五段课程，只拿到设计标记的调用方用）
+ * @returns {Object} 冻结的 { 页型: layoutType }
+ */
+function pptLayoutByPageType(arg) {
+  const pack = (arg && typeof arg === 'object') ? normPack.resolveNormPack(arg) : normPack.packForMode(arg ? TEACHING_MODE.FIVE_PHASE : TEACHING_MODE.FLEXIBLE);
+  const m = pack && pack.ppt && pack.ppt.layoutByPageType;
+  return m && typeof m === 'object' && !Array.isArray(m) ? m : Object.freeze({});
+}
+
 function exportThemeOf(ctx = {}) {
   const t = normPack.resolveNormPack(ctx).ppt.exportTheme;
   return typeof t === 'string' && t.trim() ? t.trim() : null;
@@ -176,6 +190,7 @@ module.exports = {
   phaseTerm,
   lessonInfographicLayout,
   exportThemeOf,
+  pptLayoutByPageType,
   normExtraRulesOf,
   normPackCatalog,
   normPackVisibility: normPack.packVisibility,   // 2026-09-30 D 前拍板②：规范包可见性（唯一判定在 shared/norm-pack.packVisibility）

@@ -550,9 +550,22 @@ function buildPptLockedPrompt({
   aspect,
   quality,
   customRequirements,
-  globalImageStyle    // 2026-06：老师确认的「配图风格参考」directive，整门课统一注入（配图借鉴）
+  globalImageStyle,   // 2026-06：老师确认的「配图风格参考」directive，整门课统一注入（配图借鉴）
+  textContext         // 2026-10-01 出图前消毒：{ school, courseNames, extraTerms }（课程信息里的学校名 / 课程名）
 }) {
-  const _globalStyle = String(globalImageStyle || '').trim();
+  // 2026-10-01 老师线上缺陷（封面画出「驭课」与巨大的「cwc workshops」）：老师 / AI 写的「画什么」与风格指令
+  //   先过唯一一份消毒规则（src/shared/image-prompt-sanitize.js）——删引号片段、要求画字的短句、否定句、品牌 / 课程 / 学校名、英文单词串；
+  //   系统骨架（sceneMap / 人物规则 / 零文字铁律）不过消毒。不含这些东西的提示词原样不变（广纺织回归样本逐字比对）。
+  const _san = require('./image-prompt-sanitize');
+  const _sanCtx = { ...(textContext && typeof textContext === 'object' ? textContext : {}), courseName };
+  const _subj = _san.sanitizeImageSubject(String(customRequirements || '').trim(), _sanCtx);
+  const _sty = _san.sanitizeImageStyle(String(globalImageStyle || '').trim(), _sanCtx);
+  if (_subj.changed || _sty.changed) {
+    console.log(`[image-prompt-sanitize] P${(page && page.pageNumber) || '?'} 消毒：${_san.describeRemoved([].concat(_subj.removed, _sty.removed))}${_subj.emptied ? ' ｜ 主体删空 → 页型默认场景' : ''}`);
+  }
+  // 主体删空：回落页型默认场景（sceneMap = 本页页型 × 课程主题的教学场景，即「页面主题相关的教学场景」），不报错
+  customRequirements = _subj.emptied ? '' : _subj.text;
+  const _globalStyle = String(_sty.text || '').trim();
   // ⚠️ 重要：本函数故意不把 page.title / page.summary 送入图像 prompt。
   // 将中文文字内容注入图像提示词会导致 Seedream 把文字烧进背景图。
   // 文字由 Canvas 程序化叠加层负责，图片只生成纯视觉背景。

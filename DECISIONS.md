@@ -270,46 +270,13 @@
 - 2026-09-09 · 内容素材参考提升为课程级事实源（老师：课件参考里确认的 4 条链接，讲稿读不到） → .claude/archive/decisions-2026-09-09.md
 - 2026-09-10 · 报价与毛利测算（讨论稿，未拍板；含 09-11 口径再纠正与订阅价格表定稿） → .claude/archive/decisions-2026-09-10.md
 - 2026-09-11 · 商用计量改造拍板：学校额度池 + 按节 Credit + 配图公平使用 + 学校用量汇总 + 学校管理员自助页 → .claude/archive/decisions-2026-09-11.md
+- 2026-09-13 · 《学校开户操作手册》v1（第一种订阅 / 第二种独立部署 / 第三部分 MoMA 接入） → .claude/archive/decisions-2026-09-13.md
+- 2026-09-13 · 夜跑重定位：仪器/产品分报 + 缺陷积攒台账 + 达阈值自动出修复批次（无效即删） → .claude/archive/decisions-2026-09-13.md
+- 2026-09-14 · 管理员账号控制台一期：IP / tokens / 失败 按账号看（老师四项拍板 + H8 依赖批准） → .claude/archive/decisions-2026-09-14.md
+- 2026-09-15 · 学生端方案讨论稿（未拍板、未开工） → .claude/archive/decisions-2026-09-15.md
+- 2026-09-15 · 晨报判读（桌面夜跑 09-10 → 09-14 四晚 + 服务器台账口径） → .claude/archive/decisions-2026-09-15.md
 
 ## 最近条目（全文）
-
-## 2026-09-13 《学校开户操作手册》v1（第一种订阅 / 第二种独立部署 / 第三部分 MoMA 接入）
-- 文件：`reports/学校开户操作手册-2026-09-13/学校开户操作手册.md`（内部操作材料，不含任何真实邀请码 / 密钥）。订阅开户七步（计量开关 → 建校 → 学校管理员 → 老师 → 交付 → 开户验收 → 台账），命令行与浏览器两种方式等价；独立部署：七件前置确认 + 选型 + 七阶段 + 九条验收（新增"计量正确"）+ 运维分工，SLA 不含学校机房网络原因。
-- **查明（写进手册 3.3）**：系统目前**只能调火山方舟**——接口地址写死在至少 7 处（ark-course-client / image-generator / infographic-card / media.handlers / search.service（responses 联网工具）/ ark-embedding-client / video-generator），设置键全是 `ark` / `ark_endpoint_*`。接 MoMA 需一批适配：地址收口成服务商配置（火山保留回退）、按用途配模型名、文生图参数适配、联网搜索 / 视频缺能力时明确提示、成本单价对齐、连通性探测，**并按 H15 全卷重考 + 配图风格对照**。未拍板开工，等 MoMA 测试密钥与模型清单。
-
-## 2026-09-13 夜跑重定位：仪器/产品分报 + 缺陷积攒台账 + 达阈值自动出修复批次（无效即删）
-- **触发**：读 Alexandr Wang（Meta）YC 对谈帖后三问（Evals 合理性 / Agentic Loop / 夜跑意义）。查明：**服务器生产路径没接 L3 判官**（`judgePptLesson` 仅桌面差距引擎调用），晨报"L3 端点 ✅"指的是桌面那套；桌面台账 5 条"稳定缺陷"里 3 条是仪器坏（judge JSON 解析 / trace getPath / dossier Promise），PPT L3 盲判多晚无人知；差距数 4→5→4→5→4→5→7 不收敛——环只有前半段（感知+裁判），后半段（修+验）靠人触发。
-- **老师拍板**：先修"仪器体检"，其余按序修；夜跑目标改为**积攒缺陷 → 到阈值整理总结 → 修复 → 出新版本**，服务器日志提炼合进同一晨报；**明早要看到效果，没效果直接删**。
-- **落地（同日）**：新模块 `scripts/deploy/nightly-ledger.js`（纯函数：journal 聚类 / 台账升降级 / 修复批次），`nightly-report.js` 接线：0·仪器体检（上游降级 / 渲染队列 / L2 可加载 / L3 未接线明示 / 磁盘 / trace 记录仪实测 / 24h 重启次数 ≥3 报仪器）→ A/A2 单晚失败只算 🟡 → D·日志提炼（簇+重启）→ C 出图体检改仪器 → E·台账（连续 2 晚 = 🔴 稳定；消失 = 已闭环；稳定 ≥3 条或任一 ≥5 晚 → `fix-batch-<日期>.md` + 建议补丁版本，同集合不重复）。总评改为"产品 X · 仪器 Y"。仪器修复三处：`parseJudgeJson` 括号配平容错、`trace.js` 非 Electron 兜底（`YUKE_TRACE_DIR`）、`report-dossier` 对 `getRoot` 可能返回 Promise 做 await；`gap-engine` 把 E5 页码越界 warn 降为机制信号 info。
-- **验证**：nightly-ledger 三晚推演（观察→稳定→出批次 v4.8.1）通过；判官解析 4 种脏格式通过；trace 纯 node 落盘通过；6 文件 `node --check` 通过；verify:gate 见下条实况。
-- **删除条件**（老师定）：明早晨报若 E 段没有可用信息（台账为空或全是噪声）、或仪器体检误报 → 整段回滚到 44ee285 的 nightly-report.js。
-- **首晚实况（2026-09-13 12:21 手动补跑，e710261）**：新格式七段齐全，总评"产品 🟡 · 仪器 🟠"。**仪器体检当场抓到一条真问题**：进度表 / C1-a / 图片探针全部"0.0s 失败"，trace 记录仪报没新行——查明生产在 09-11..13 上了作业台（Postgres + 外部 Worker），长任务通道改为立即回 `{__job}` 单号，夜跑仍按同步读 `__result`。Worker 事后确实把三张单跑完（trace 44s / 27s / 9.6s 三行 ok），**坏的是夜跑这台仪器，不是产品**——正是"仪器与产品分报"要防的误判。修复：PR #5（66715cf）夜跑客户端见单号轮询 `GET /api/jobs/:id` 到终态再还原 `{__result}`，nightly-eval 复用同一客户端。
-- **同日重跑教训（12:28 第二次补跑）**：作业台适配后 C1 全链 a–e 五段全过（43s/113s/311s/218s/43s），但台账把第一次的失败当"上一晚也在"误判 🔴（写着"连续 1 晚"自相矛盾）。台账 v2（PR #6，a7def72）："晚"按日期计，每个日期取最后一次运行为该晚结论，同日重跑覆盖当日；旧台账自动重置并在晨报注明。今晚 03:30 是 v2 的第一个正式夜，明早 E 段应为"首晚"口径；后天起才有 🔴/✅。注意：D 段"24h 内重启 ≥3"今晚仍会报 🟠（今天部署 4 次），属实。
-- **收口（13:20，第 4 次补跑，6ab7a4e）**：PR #7 把通过考题里的 L2 码逐码收进台账；补跑 C1 全链 5/5 过（45s/113s/241s/201s/38s，整趟 711s），E 段首次出现真实质量信号 👁 `C1-d:unanchored-numbers`（讲稿数字无锚，连续出现即升 🔴）。今日共部署 5 次、补跑 4 次，服务器不再动，今晚 03:30 为 v2 台账第一个正式夜。**明早判读三件事**：① 0 段仪器是否 🟢（今天的重启会滚出 24h 窗口）；② E 段是否仍有 `C1-d:unanchored-numbers`（连续 2 晚 → 🔴 → 第一条真立项候选）；③ 有无新 👁。三者皆无信息量 → 按删除条件回滚。
-
-## 2026-09-14 管理员账号控制台一期：IP / tokens / 失败 按账号看（老师四项拍板 + H8 依赖批准）
-- **需求**：管理员查看各测试账号的使用情况——IP、tokens 消耗、日志里的 bug。摸底：tokens 已有两本账；失败在 jobs 表与 trace；**IP 完全没记**（Caddy 后面、登录不落库）；journal 不带账号；浏览器报错不上报。设计稿 `.claude/notes/2026-09-13-admin-account-console-design.md`。
-- **老师拍板（09-14）**：① IP 保留 90 天；② 列表遮最后一段、详情可见全；③ 学校管理员不能看 IP；④ 一期显示城市 → **批准新依赖 `ip2region@2.3.0`（H8）**，MIT，离线，数据文件可放服务器 `DATA/geo/`（`YUKE_GEO_DB4/DB6` 覆盖），老师 IP 不外传。
-- **落地**：`src/server/access-log.js`（取 IP 只信回环来源的 XFF 最后一跳；active 10 分钟节流；PG `access_events` UPSERT 一天一行 / 无 PG 退化 jsonl；90 天清理；掩码 / 指纹 / UA 摘要 / 城市；聚合 + 确定性标记：转发 ≥5 网段、撞码同 IP 1h 失败 ≥10、体验差失败率 ≥30%）；`src/server/admin-console.js`（`/admin` 页 + `/api/admin/accounts`、`/api/admin/account/<t>/access|usage|failures`；每次看账号写 `admin_audit`）；server.js 只加挂钩（登录成功/失败、IPC、SSE、路由名单）；登录页加告知文案；schema 加两表。
-- **门禁**：`scripts/verify-admin-console.js` 入 gate（A 段 15 条纯函数含伪造 XFF 忽略、B 段 20 条真起服务含学校接口无 IP 字段）35/0。发现并修：`/admin` 不在登录区名单被静态兜底截走。
-- **上线后必做（H9）**：外网带伪造 `X-Forwarded-For: 1.2.3.4` 登录一次，控制台里记下的必须是真实出口 IP。
-- 二期（日志打标 + 前端报错上报 + 复现包）、三期（真实失败簇进夜跑台账）未开工。
-- **上线实况（2026-09-14 08:52，2b70556）**：服务器 `added 1 package`（ip2region 装上）；门禁全绿。H9：带伪造 `X-Forwarded-For: 1.2.3.4` 登录 → 明细记的是真实出口 59.33.60.179（广东省·中山市 电信），伪造值未出现，Caddy 追加最后一跳的假设成立。`/admin` 200；总览 19 个账号，管理员行 7 日 4315 次调用 ¥39.24、失败 8。**首条观察**：部署重启后 1 秒有一条 YK-BAGGIO 的 active 来自 207.174.5.75（科罗拉多）——很可能是老师浏览器走了海外代理（SSE 重连），待老师确认；这正是控制台要抓的"同账号多地"信号。
-
-## 2026-09-15 学生端方案讨论稿（未拍板、未开工）
-- 学校端反馈五项（看课件 / 看讲稿 / 在线作业 / 测验回顾 / 留言提问）→ 讨论稿 `.claude/candidates/2026-09-15-学生端方案.md`。复核 a8b17cb 后的关键事实：身份只有邀请码单 cookie、产物全在老师租户、`/files` 限本账号目录、讲稿含课堂动作与来源标注、测验 HTML 已有自测模式但不落库、作业已分学生版 / 教师版、实施报告成效靠手填、教师包 875 KB、现网出口 0.5 Mbps。
-- 建议骨架：**老师显式「发布」→ 学生只读快照**（新表 publications），学生独立角色 / 独立 cookie / 独立 `/yuke/s/*` 入口（手机优先，不挂教师包），签名链接放图，学生写入三表（作答 / 提交 / 帖子），AI 答疑与预批经 `_invoke` 走计量，学情回流实施报告。生成链、作业台、Credit 核心不动。
-- 分期估算：一期 25–35 人日（能用）、二期 15–20（AI）、三期定制。**前提：平台先迁 MoMA + 对象存储 + 升配**。待拍板五件：发布模型 / 学生身份 / AI 是否一期与扣费 / 提交形式 / 前置条件。
-- **2026-09-15 出口带宽实测**：老师把 ECS 出口调到 5 Mbps 后，从公网下载 /anzhuang 公开截图实测——单文件 0.4–1.7 MB/s，顺序下 3.4 MB 稳态 **9.9 Mbps**，8 路并发合计 **10.3 Mbps**（每路 0.76 MB 约等 4.9 s）。比此前约 0.5 Mbps 高约 20 倍（实测高于 5 Mbps 标称，疑为突发额度或实际配置更高，以控制台为准）。**"出口带宽是第一瓶颈"这条结论作废**；学生端小班试点的容量前提由"必须先迁移"降为"图片先做缩略图 + 缓存头即可试点"。待同步口径的文档：技术答疑备查 §并发与容量、校园私有化部署方案 §2.3、报价讨论稿 §1.2、学生端方案 §一（均为 reports/candidates，非代码）。
-
-## 2026-09-15 晨报判读（桌面夜跑 09-10 → 09-14 四晚 + 服务器台账口径）
-- **🔴 ppt `stage-error` 判官无 JSON——根因已从 trace 坐实，是仪器不是产品**：09-14 判官调用记录 `tokensOut = 2201`（恰好 = max_tokens 2200 顶满）、`outputChars = 0`、耗时 52 s。判官端点 `ep-m-20260628072122-2qpsz` 是推理型模型，思考内容（reasoning_content）吃光了 2200 的输出预算，正文为空；09-10 / 09-11 的"JSON 在第 345 / 671 字符截断"是同一根因的另一种表现（预算被部分吃掉、正文被截）。09-13 的 `parseJudgeJson` 容错修的是解析，没修预算，所以 09-14 仍挂。**修法**（三处、一次改齐）：judge 客户端显式 `reasoningEffort: 'minimal'`（或该端点关闭思考）；`maxTokens` 2200 → 6000；`chatJson` 读到 `finish_reason === 'length'` 或正文为空时抛"输出被截断 / 空回复（tokensOut=…）"的仪器错误，不再让下游报"未找到 JSON"。改动只涉及判官（不换生成端点），不触发 H15 全卷重考，但要跑一次 L3 校准集 6/6。
-- **🔴 video `l2:validator` 分镜总时长 85–90 s vs 声明 120 s（09-10/11/12 三晚 block，09-14 未复现）——产品缺陷，根因是"冲突"**：`micro-video.service` 提示词写"总和 90–150 秒"，模型按下限出 90 s 分镜、却把 `duration` 声明成 120；服务层 `declaredDuration = Number(safe.duration) || totalDurationFromShots` 信声明不信实际；校验器再按 ±20% 比对两者 → 必挂。属四类失效里的**冲突**（prompt 区间 vs 校验容差 vs 声明值三层口径不一）。**修法**：`durationSec` 一律以分镜实际合计为准（声明值只作提示），提示词把区间收成"目标 120 ± 15 秒"，校验改为对分镜合计做区间检查；跨层一次改齐，走 prompt-experiment 纪律。
-- **🟠 仪器类已修待复核**：trace `getPath`（09-13 已加非 Electron 兜底，09-14 未再出现 ✅）、report dossier `path` 收到 Promise（09-13 已 await，09-14 未再出现 ✅）。E5 `sourcePageNumber` 越界已降为机制信号 info（quiz.service 会把越界页码归零为综合题，不影响交付）。
-- **👁 观察 / 考卷问题，不立项**：E2 "第 1 节没有已确认 PPT"（09-12 单晚，考卷传参类，同 09-06 结论）；C2 `J-P8` 作业提交方式缺失（单晚 warn，prompt 打磨候选，等连续复现）；schedule `no-anchor` 是场景设计（导入设计跳过进度表），非缺陷。
-- **优先级**：① 判官预算（今天修，否则 PPT L3 持续盲判，台账对 PPT 质量说不出话）；② 微课时长冲突（下一个补丁批次）；③ 其余不动。服务器台账（v2 首个正式夜）明早再看 `C1-d:unanchored-numbers` 是否升 🔴。
-- **判官预算修复落地（2026-09-15）**：`ark-course-client.chatJson` 记 `lastMeta`（finish_reason / tokens / 思考 token / 正文长度 / 预算，只记录不改行为）；`l3-judge.service` 预算 2200 → `JUDGE_MAX_TOKENS = 6000`，正文为空或 `finish_reason=length` → 抛 `JUDGE_TRUNCATED` 仪器错误（带 tokensOut/预算），不再报"未找到 JSON"；判官客户端（gap-engine / 校准脚本）显式 `reasoningEffort = JUDGE_REASONING_EFFORT ('low')`。**证据**：校准集 6/6 通过（A pass 无漂移 / B 挂 J-P1、J-P6 / C 抓到 G7 漂移）；三次判官调用实际输出 3287–4211 token、正文 1299–1471 字——原 2200 预算下每次必截，四晚盲判就是这么来的。新门禁 `verify-l3-judge-budget.js` 11/0 入 gate。未换生成端点，不触发 H15 全卷重考。
-- **上线实况（2026-09-15 13:10，老师经浏览器控制台触发）**：服务器 2b70556 → b55c33d，门禁全绿、yuke-worker 重启、healthz ok。服务器夜跑仍未接 L3 判官，本次修复直接生效的是本机夜跑；**明早看本机晨报 ppt 那条 🔴 是否消失、E 段是否出现真实 6 项判定**。微课时长冲突待拍板进下一补丁批次。
 
 ## 2026-09-19 线上事故：作业台停摆约 3 小时（老师反馈"一节课的语境提炼 225 秒还在转"）
 - **现场**：12:25 healthz `queued 212 / running 4 / done(24h) 10`，连续 100 秒无变化；老师的 #562 素材向量索引、#563 课程语境档案一直"排队中"。**与带宽无关**（出口已约 10 Mbps）。
@@ -699,3 +666,20 @@
 ## 2026-09-30 批量「重新开始」按钮点了没反应
 - 根因：按钮有响应，但开跑前校验（FDE 课为参考模式，课件参考三类未确认齐）把本批拦下；拦截原因 `batch-preflight-error` 渲染在批量面板最顶部，老师滚到按钮处看不见，以为按钮坏了。
 - 修复：拦截原因改为紧贴操作按钮上方显示（唯一一处，role=alert）。canvas F137 源码守卫。gate EXIT=0。
+
+## 2026-10-01 课件封面配图画出「驭课」与巨大的「cwc workshops」→ 出图前提示词消毒 + 锚点保存校验（老师拍板，未合并）
+- **根因（四条）**：①提示词显式要求画字（「请用 cwc workshops 英文字样替代」）；②否定句里引号包着要禁止的词（「不要出现"驭课"的中文文本字样」——绘图模型对否定理解差，反而画出来）；③锚点名含品牌词「驭课方块吉祥物」（锚点库是主会话给老师的）；④配图风格参考的解读可能带「标题 / 字体」描述。原有 enforceNoTextInImage 只剥「思维导图 / 图表」类词再追加零文字硬约束，拦不住①②③。
+- **消毒（唯一实现 `src/shared/image-prompt-sanitize.js`，唯一调用点 `v2-stage-helpers.buildPptLockedPrompt`——所有课件配图都经它拼 prompt 再进 enforceNoTextInImage）**：逐短句处理，**没有规则命中就原样返回**。整句删：否定句（不要 / 避免 / 禁止 / 严禁 / 不得…+出现 / 有 / 画 / 写…，或否定词后 15 字内提到文字类；「分别 / 区别」里的「别」不算）、要求画字的短句（字样 / 写着 / 写有 / 印有 / 标注为 / 标语 / 用…替代 / 替换为…）。片段删：成对引号 "" “” ‘’ '' 「」 『』 里的内容；书名号《》连内容删（证据：本仓库里《》只包书名 / 教材名 / 页标题，画进图就是印着书名的书）；≥2 个连续拉丁字母词（白名单 3D / 2D / AI / VR / AR / MR / XR / LED 保留；单个拉丁词如 XMind、T台 不动）；产品名「驭课 / Yuke」（常量，理由：它出现在给老师的锚点库与示例里，永远不该画进任何学校的课件）、课程名（notebook.name ≥4 字，连同「（…）/ -…」前的主名）、学校名（notebook.school ≥3 字）——学校 / 课程不硬编码，runtime 两处拼装（主拼装 + 预审拦截降级）从 notebook 取。主体删空 → 回落本页页型的默认教学场景（sceneMap，即「页面主题相关的教学场景」；sanitizer 单独调用时返回「页面主题相关的教学场景插画」），不报错。系统骨架（sceneMap / 人物规则 / 零文字铁律 / NO_TEXT_DIRECTIVE）不过消毒。消毒前后差异写日志 `[image-prompt-sanitize] P{页} 消毒：规则：被删片段…`（不进图）。
+- **风格附加文字**：生成时附加的风格只有 globalImageStyle（整门课「配图风格参考」解读 directive）与页级 referenceImageDirective（同一个变量 effectiveImageStyle），同样过消毒，另删含 标题 / 字体 / 字号 / 排版 / 大字 / 衬线 / 粗体 / 书法 / 艺术字 / logo / 水印 的短句（「无任何文字」这类纯否定描述保留）；删空 → 回落模板默认风格。visual-world 没有单独的风格层（头注释：渲染层就是 directive）；模板自带 imageStyle 是系统骨架，未动。
+- **锚点保存校验**：`v2:saveVisualWorld` 用同一份规则（anchorTermIssue：品牌 / 课程 / 学校名、引号、白名单外的拉丁字母词）——新写进来的不合格条目拒收不落库，返回 `rejected:[{term, reason}]`，原因「锚点只写画面里的东西，名字/文字不要写进去」+ 具体哪一处；库里已有的不合格条目（存量）**保留**并返回 `flagged`；`checkOnly:true` 只查不写（面板读取时取存量标记，不新增 IPC 通道）。VisualWorldPanel：红框列被拒条目与原因（role=alert），黄框列存量需改名条目。AI 抽取 / 零 AI 种子不过校验（改了会动广纺织金样里的叙事板锚点块；品牌词靠出图消毒兜底）。
+- **广纺织回归**：金样不覆盖出图链 → 新冻结 `scripts/e2e/fixtures/image-prompt-sanitize/gz-samples.json`：153 条广纺织配图提示词（2026-05-17 真 AI 整课实测 5 节、视频分析期 c1 课件、r2 真机输出、L3 校准集 C、C0 金样 3 例课件页）+ 改动前（HEAD df4ec98）两套模板的整段出图 prompt。结果：**124 条逐字不变**；29 条有删，逐条核过都合理——课程名 27 处（24 条是批量补提示词模板 `课程名·页标题：…` 的前缀；3 条真样本「摆放着服装产品传播思维导图」「分享服装产品传播方案」「粉色系服装产品传播课程知识点思维导图」——课程名在这些句里就是要画在导图 / 方案上的标题字）、引号「我的时尚圈」1 处（思维导图中心主题文字）、英文串「Adobe AE」1 处（软件 logo 字）；306 段整段 prompt 除被删片段外逐字相同；真风格解读样本不变。
+- **断言**：新 `scripts/verify-image-prompt-sanitize.js` 50 条（进 gate）：老师原提示词经生产拼装后不含 驭课 / cwc / workshops / 字样 / 不要出现、保留 米白点阵画布 / 3D节点网络、末尾 NO_TEXT_DIRECTIVE、日志有差异；规则逐条；锚点三拒两过 + 保存通道（新拒 / 存量留 / checkOnly 不写）；广纺织 153 条；单一实现 + 接线；变异自测 8 种全挂 + 对照。ui-seeded 68→75（真点：存量「示范工位」标黄 → 文本框键盘输入「驭课方块吉祥物 / cwc 工作台 / 深蓝方块小机器人」→ 点保存 → 红框显示两条被拒与原因、库里只进了合格的）。
+- **仍可能翻车**：单个拉丁词（如单独写「cwc」「XMind」）不删（老师定的是 ≥2 个连续词；锚点里单词会被拒）；「吉祥物 / 名牌 / 对话气泡 / 提示词卡片」这类会诱导画字的画面词不删；课程名 <4 字不删（防误伤普通词）；`images:generateGeneric / generateStructured` 两条通道不经 buildPptLockedPrompt（前端当前无人调用，门禁锁住）；没跑真 API 出图复测（H9：需老师线上重新生成这一页确认）。
+
+## 2026-10-01 步骤页版式迁进学校规范包（老师拍板 B，与上一条同一 PR）
+- **根因**：`ppt-pipeline-v2.defaultLayoutTypeFor` 注释写「广纺织标准（2026-06-10）」却对所有学校生效（操作步骤 / 路线图 → diagram-center，验收标准 → table）；且 `prompts/ppt-page-detail-flexible.md` 版式表与铁律也写「操作步骤 → diagram-center，必须用 diagram，imagePrompt 留空」——FDE 课两页「访谈演示」「验证演示」没配图，主因是后者（默认值只在 AI 没给 / 给错 layoutType 时才用，AI 的合法选择不覆盖——已实测确认并加断言）。
+- **改**：规范包加 `ppt.layoutByPageType`：gztextile = { 验收标准 table, 路线图 diagram-center, 操作步骤 diagram-center }（现状）；generic-flexible / cmri-fde = 操作步骤 image-bleed（全幅配图 + 步骤叠字，needImage=true），路线图 / 验收标准不变（路线图是本节环节总览，未查到老师缺图反馈，保持）。门面 `teaching-mode.pptLayoutByPageType(ctx|布尔)`；`v2:generatePptPlan`（单节 / 批量 / 目标直达都经这里）按 notebook 取（课程快照优先 → 内置判定；老 cmri-fde 快照没有该字段 → 从同模式底包补 = image-bleed）；管线首轮 + 空心重试 + 兜底页用同一份映射；不传包的直接调用按设计标记（五段 → 广纺织包，与改动前相同）。defaultLayoutTypeFor 里不再有页型 → 版式硬编码。`ppt-page-detail-flexible.md` 4 行：操作步骤 → image-bleed + 例外说明 + 维护注记（广纺织原件一字不动）；ppt-outline-flexible.md 无「操作步骤用流程图」措辞，未改。叠字可读性：导出优先用合成图，magazine 合成 keyContent 最多 4 条编号卡片、其它模板最多 4 条且操作步骤用数字角标（现有规则，未新增版式）；没合成图时 ppt-layouts 的 image-bleed 只画标题 / 副标题（既有行为）。
+- **金样**：norm-golden 先挂 24/26（FDE 单页详情 system prompt 变了）→ 备份后 `capture-gz-golden.js --write`，一次性核对：manifest 251 键只变 `cases.fde.ppt-L1.callShas` 9 个（按哈希排序，位置挪动）；texts.json 107 条只换 1 条（单页详情 flexible system prompt，差异正是那 4 行）；fde ppt-L1 链 9 次调用把旧 system 映射成新 system 后逐项相同、产物相同；广纺织三例全部链逐字节相同 → 26/26。广纺织页型默认版式另冻结 `fixtures/ppt-layout-pack/gz-layout-golden.json`（HEAD 的 15 个页型默认版式 + 4 类单页兜底产物，金样里假 AI 总给 bullet-list 覆盖不到默认分支）。
+- **断言**：新 `scripts/verify-ppt-layout-pack.js` 29 条（进 gate）：包数据、门面 6 种上下文、广纺织逐字（按包 / 不传包）、FDE 操作步骤 image-bleed + needImage（单页 / 整节管线两页 / 兜底页）、验收标准两边 table、AI 合法选择不覆盖、prompt 两份、静态扫描无硬编码、变异自测 3 种（内存里改包）+ 对照。verify-teaching-mode 防漂移断言改口 1 处：单页详情 flexible 副本另允许「操作步骤」行不同。
+- **仍可能翻车**：AI 仍可能给操作步骤页写 diagram / 选 diagram-center（prompt 已改，代码不强制覆盖）；存量 FDE 课件要老师重新生成课件才变；库里新学校包（norm-pack-store）保存时 ppt 只留 defaultStyleMode / exportTheme，版式按教学模式取底包；前端预览缺 layoutType 的老页仍按页型画流程图（PptStage 渲染兜底，只影响无 layoutType 的旧数据）。
+- **门禁（两条一起）**：Git Bash `npm run build:web && npm run verify:gate > gate.log 2>&1; echo EXIT=$? >> gate.log` → **EXIT=0**（2026-10-01 11:29:02 开跑、11:32:26 结束，晚于全部源码改动；gate.log 零 ✗）：image-prompt-sanitize 50/50、ppt-layout-pack 29/29、norm-golden 26/26、norm-pack 32/32、teaching-mode 88/88、visual-world 29/29、canvas 991/0、web-server 125/0、ui-shell 45/0、ui-seeded 75/0、ui-flow 84/0；gen-knowledge-maps 重生成 verify-matrix（gate 46 步），--check 无漂移。首轮 EXIT=0 但 ui-seeded 一条断言消息里打印了含「✗」的界面文字（假阳性），改消息后重跑。DECISIONS 超 700 行前把 2026-09-13 / 09-14 / 09-15 五条移到 `.claude/archive/decisions-2026-09-1{3,4,5}.md`（原文一字未改，逐行比对相同）。

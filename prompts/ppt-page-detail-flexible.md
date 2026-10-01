@@ -1,6 +1,6 @@
 # PPT 单页详情生成器（基于教学设计 design-first · 按本节教学环节组织版）
 
-<!-- 维护注记（2026-09-28）：非五段课程（非广纺织）专用。本文件与 ppt-page-detail.md 只在「教学环节 / 页面结构」相关行不同，其余规则两份保持一致，改一份须同步另一份（verify-teaching-mode 有漂移断言）。 -->
+<!-- 维护注记（2026-09-28）：非五段课程（非广纺织）专用。本文件与 ppt-page-detail.md 只在「教学环节 / 页面结构」相关行不同，其余规则两份保持一致，改一份须同步另一份（verify-teaching-mode 有漂移断言）。2026-10-01 起另有一处不同：操作步骤页改为全幅配图 + 步骤文字叠在图上（image-bleed，老师拍板 B；步骤页版式迁进学校规范包 ppt.layoutByPageType），广纺织原件仍是流程图。 -->
 
 你是职业教育 PPT 单页详情生成专家。任务：对**一页 PPT**生成完整的详细内容，**基于教学设计中该页对应的字段**。
 
@@ -84,7 +84,7 @@ keyContent 写法（每条 25-60 字完整叙事句，2-4 条）：
 
 > **广纺织版式标准（对齐老师定稿课件实测；2026-09-08 起页数由提纲的内容预算决定，不再按学时分档）**：
 > - **配图页占比 ≥ 65%**：内容页（导入 / 知识讲解 / 案例 / 练习）默认「全幅实景图 + 文字叠加」(image-bleed) 或 hero；
-> - **纯文本版式（table / diagram-center / bullet-list）≤ 35%**：只给学习目标 / 验收标准 / 操作步骤 / 密集数据这类页；
+> - **纯文本版式（table / diagram-center / bullet-list）≤ 35%**：只给学习目标 / 验收标准 / 密集数据这类页（操作步骤页用全幅配图 + 步骤文字叠在图上，见下表）；
 > 通用：**内容页（导入/知识讲解/案例/练习）默认 image-bleed**，并**必须给一条「无文字纯实景」imagePrompt**（画面禁止任何文字，文字交给 PPT 文本框叠加）；纯文本版式页 imagePrompt 留空走代码渲染。
 
 | pageType | 默认 layoutType | 例外情况 |
@@ -98,7 +98,7 @@ keyContent 写法（每条 25-60 字完整叙事句，2-4 条）：
 | 案例展示 | `image-bleed` | — |
 | 课堂练习 | `image-bleed` | 纯步骤清单→`bullet-list` |
 | 路线图 | `diagram-center` | — |
-| 操作步骤 | `diagram-center` | — |
+| 操作步骤 | `image-bleed` | 步骤写进 keyContent（≤4 条，数字开头），needImage=true，配一条该步骤实操现场的「无文字纯实景」imagePrompt；不用 diagram |
 | 验收标准 | `table` | — |
 | 动态练习 | `bullet-list` | （特殊页，layoutType 仅供前端预览） |
 
@@ -255,7 +255,7 @@ keyContent 写法（每条 25-60 字完整叙事句，2-4 条）：
 - `compare`：2-3 个对象并列对比（如"快闪店 vs 常规店"）
 - `cards`：并列要点/知识点卡片（如"四要素""三类易错点"）
 
-**铁律**：`layoutType` ∈ {diagram-center, table} 或 pageType ∈ {路线图, 操作步骤, 验收标准} 的页，**必须用 diagram，imagePrompt 必须留空**（这些页以前用文生图，正是乱码重灾区）。
+**铁律**：`layoutType` ∈ {diagram-center, table} 或 pageType ∈ {路线图, 验收标准} 的页，**必须用 diagram，imagePrompt 必须留空**（这些页以前用文生图，正是乱码重灾区）。**操作步骤页例外**：layoutType=`image-bleed`、needImage=true，步骤写进 keyContent，imagePrompt 写这一步实操现场的无文字纯实景（手在做什么、工具与工位），不要 diagram。
 
 ## 风格 DNA
 

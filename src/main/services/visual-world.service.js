@@ -44,6 +44,33 @@ function normalizeWorld(vw) {
   const mode = MODES[raw.mode] ? raw.mode : 'auto';
   return { anchors: anchors.slice(0, 60), mode, updatedAt: raw.updatedAt || null, source: raw.source || null };
 }
+// ── 2026-10-01 锚点保存校验（老师线上缺陷：主会话给的锚点库里有「驭课方块吉祥物」，名字被画成名牌 / 气泡）──
+//   规则只有一份：src/shared/image-prompt-sanitize.anchorTermIssue（品牌 / 课程 / 学校名、引号、白名单外的英文）。
+//   老师保存时：新写进来的不合格条目拒收（不落库，返回原因）；库里本来就有的不合格条目（存量）不静默删除——保留并标黄提示改名。
+const promptSanitize = require('../../shared/image-prompt-sanitize');
+function anchorCtxOf(notebook) { const nb = notebook && typeof notebook === 'object' ? notebook : {}; return { courseName: String(nb.name || ''), school: String(nb.school || '') }; }
+/** 每个不合格锚点一条 { term, reason } */
+function anchorIssues(anchors, ctx = {}) {
+  const out = [];
+  for (const a of Array.isArray(anchors) ? anchors : []) {
+    const term = String((a && a.term) || (typeof a === 'string' ? a : '')).trim();
+    const reason = promptSanitize.anchorTermIssue(term, ctx);
+    if (term && reason) out.push({ term, reason });
+  }
+  return out;
+}
+/** 老师保存：返回 { anchors（要落库的）, rejected（新条目被拒）, flagged（存量保留但需改名）} */
+function screenTeacherAnchors({ incoming = [], prev = [], ctx = {} } = {}) {
+  const prevKeys = new Set((Array.isArray(prev) ? prev : []).map((a) => norm((a && a.term) || a)));
+  const anchors = []; const rejected = []; const flagged = [];
+  for (const a of Array.isArray(incoming) ? incoming : []) {
+    const term = String((a && a.term) || (typeof a === 'string' ? a : '')).trim();
+    const reason = term ? promptSanitize.anchorTermIssue(term, ctx) : '';
+    if (!reason) { anchors.push(a); continue; }
+    if (prevKeys.has(norm(term))) { anchors.push(a); flagged.push({ term, reason }); } else rejected.push({ term, reason });
+  }
+  return { anchors, rejected, flagged };
+}
 function activeAnchors(vw) { return normalizeWorld(vw).anchors.filter((a) => a.enabled); }
 function effectiveMode(vw) {
   const w = normalizeWorld(vw);
@@ -214,4 +241,4 @@ async function reworkStoryboard({ board, pages, vw, mode, generate, log = () => 
   return { board, receipt: final };
 }
 
-module.exports = { looksLikePerson, MODES, KINDS, REALMS, REALM_LABEL, looksDrawable, AUTO_MIN, enabled, normalizeWorld, activeAnchors, effectiveMode, seedAnchors, buildExtractPrompt, extractWithAi, materialsDigest, classifyPage, CLASS_LABEL, renderAnchorBlock, findAnchorsIn, auditStoryboard, reworkStoryboard };
+module.exports = { anchorCtxOf, anchorIssues, screenTeacherAnchors, looksLikePerson, MODES, KINDS, REALMS, REALM_LABEL, looksDrawable, AUTO_MIN, enabled, normalizeWorld, activeAnchors, effectiveMode, seedAnchors, buildExtractPrompt, extractWithAi, materialsDigest, classifyPage, CLASS_LABEL, renderAnchorBlock, findAnchorsIn, auditStoryboard, reworkStoryboard };

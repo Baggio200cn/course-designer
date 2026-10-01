@@ -1,6 +1,6 @@
 # 验证矩阵（自动生成，勿手改）
 
-> 生成：2026-09-30 · 由 `scripts/gen-knowledge-maps.js` 扫描 `package.json` 与 `scripts/` 产出。
+> 生成：2026-10-01 · 由 `scripts/gen-knowledge-maps.js` 扫描 `package.json` 与 `scripts/` 产出。
 > 原则：**修了什么 → 必须跑什么**。不确定就把改动范围告诉用户，让用户决定。门禁只加不删（H4）。
 
 ## 改了什么 → 跑什么
@@ -19,7 +19,7 @@
 | scripts/deploy/* | `ssh 到服务器跑 deploy.sh 看 healthz` | 部署脚本本身没有单测，只能真跑 |
 | CLAUDE.md / .claude/*.md | `npm run verify:docs` | 入口页 ≤200 行 / DECISIONS 入口 <700 行 / 地图无漂移 |
 
-## `npm run verify:gate` 的组成（44 步，全绿才允许部署重启）
+## `npm run verify:gate` 的组成（46 步，全绿才允许部署重启）
 
 1. `node scripts/verify-contracts-v8.js`
 2. `node scripts/verify-db-async.js`
@@ -50,23 +50,25 @@
 27. `node scripts/verify-design-parse.js`
 28. `node scripts/verify-batch-ux.js`
 29. `node scripts/verify-visual-world.js`
-30. `node scripts/gen-job-channels.js --check`
-31. `node scripts/verify-workflow-integration-v8.js`
-32. `node scripts/verify-migrations-runner-v8.js`
-33. `node scripts/verify-export-content-v8.js`
-34. `node scripts/verify-schedule-hours-conservation.js`
-35. `node scripts/verify-boot-hardening.js`
-36. `node scripts/verify-home-progress.js`
-37. `node scripts/verify-doc-consistency.js`
-38. `node scripts/verify-workspace-canvas-v1.js`
-39. `node scripts/verify-web-server.js`
-40. `node scripts/verify-render-shim.js`
-41. `node scripts/verify-ui-shell-v49.js`
-42. `node scripts/verify-ui-seeded-v49.js`
-43. `node scripts/verify-ui-flow-v1.js`
-44. `npm run verify:admin-console`
+30. `node scripts/verify-image-prompt-sanitize.js`
+31. `node scripts/verify-ppt-layout-pack.js`
+32. `node scripts/gen-job-channels.js --check`
+33. `node scripts/verify-workflow-integration-v8.js`
+34. `node scripts/verify-migrations-runner-v8.js`
+35. `node scripts/verify-export-content-v8.js`
+36. `node scripts/verify-schedule-hours-conservation.js`
+37. `node scripts/verify-boot-hardening.js`
+38. `node scripts/verify-home-progress.js`
+39. `node scripts/verify-doc-consistency.js`
+40. `node scripts/verify-workspace-canvas-v1.js`
+41. `node scripts/verify-web-server.js`
+42. `node scripts/verify-render-shim.js`
+43. `node scripts/verify-ui-shell-v49.js`
+44. `node scripts/verify-ui-seeded-v49.js`
+45. `node scripts/verify-ui-flow-v1.js`
+46. `npm run verify:admin-console`
 
-## package.json 里全部 verify 命令（34 个）
+## package.json 里全部 verify 命令（36 个）
 
 | 命令 | 内容 |
 |---|---|
@@ -95,6 +97,8 @@
 | `npm run verify:db-parity` | `node scripts/verify-db-pg-parity.js` |
 | `npm run verify:admin-console` | `node scripts/verify-admin-console.js` |
 | `npm run verify:teaching-mode` | `node scripts/verify-teaching-mode.js` |
+| `npm run verify:image-prompt-sanitize` | `node scripts/verify-image-prompt-sanitize.js` |
+| `npm run verify:ppt-layout-pack` | `node scripts/verify-ppt-layout-pack.js` |
 | `npm run verify:norm-golden` | `node scripts/verify-norm-golden.js` |
 | `npm run verify:norm-pack` | `node scripts/verify-norm-pack.js` |
 | `npm run verify:norm-pack-store` | `node scripts/verify-norm-pack-store.js` |
@@ -105,7 +109,7 @@
 | `npm run verify:feedback-ledger` | `node scripts/verify-feedback-ledger.js` |
 | `npm run verify:teacher-prefs` | `node scripts/verify-teacher-prefs.js` |
 
-## scripts/ 下全部 verify 脚本（77 个）
+## scripts/ 下全部 verify 脚本（79 个）
 
 - `scripts/verify-admin-console.js`
 - `scripts/verify-agent-memory.js`
@@ -136,6 +140,7 @@
 - `scripts/verify-golden-samples.js`
 - `scripts/verify-home-progress.js`
 - `scripts/verify-image-batch-run.js`
+- `scripts/verify-image-prompt-sanitize.js`
 - `scripts/verify-image-size-normalization.js`
 - `scripts/verify-import-lecture.js`
 - `scripts/verify-jobs-resilience.js`
@@ -152,6 +157,7 @@
 - `scripts/verify-operation-compression.js`
 - `scripts/verify-parallel-fanout.js`
 - `scripts/verify-ppt-dynamic-exercise.js`
+- `scripts/verify-ppt-layout-pack.js`
 - `scripts/verify-ppt-layouts.js`
 - `scripts/verify-ppt-pipeline-v2.js`
 - `scripts/verify-ppt-progress.js`

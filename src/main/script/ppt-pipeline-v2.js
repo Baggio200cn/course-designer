@@ -35,7 +35,7 @@ const { isGenerationCancelled, makeCancelledError } = require('../api/request-ut
 
 const PROMPT_DIR = path.join(__dirname, '../../../prompts');
 
-const { designUsesFivePhase } = require('../../shared/teaching-mode');   // 2026-09-28
+const { designUsesFivePhase, pptLayoutByPageType } = require('../../shared/teaching-mode');   // 2026-09-28
 
 function loadPrompt(name) {
   return fs.readFileSync(path.join(PROMPT_DIR, `${name}.md`), 'utf8').trim();
@@ -610,15 +610,16 @@ function inferMainAccentColor({ courseName = '', courseContext = {}, lessonTopic
 const VALID_LAYOUT_TYPES = new Set([
   'hero', 'two-column', 'image-bleed', 'diagram-center', 'quote', 'table', 'bullet-list',
 ]);
-function defaultLayoutTypeFor(pageType, keyContentCount = 0) {
+function defaultLayoutTypeFor(pageType, keyContentCount = 0, layoutByPageType = null) {
   const pt = String(pageType || '').trim();
   if (pt === '封面' || pt === '谢谢') return 'hero';
   if (pt === '总结收束') return 'hero';
-  // 广纺织标准（2026-06-10）：对齐理想课件「≥75% 页全幅实景图 + 文字叠加」。
-  //   大部分内容页（导入/知识讲解/案例/练习）默认 image-bleed；
-  //   仅"密集数据 / 流程步骤"页保留纯文本版式（表格 / 流程图），约占 3-4 页。
-  if (pt === '验收标准') return 'table';                              // 评价标准/学时表等密集数据
-  if (pt === '路线图' || pt === '操作步骤') return 'diagram-center';   // 流程/步骤
+  // 对齐理想课件「≥75% 页全幅实景图 + 文字叠加」：大部分内容页（导入/知识讲解/案例/练习）默认 image-bleed。
+  // 2026-10-01 老师拍板：「密集数据 / 流程步骤」页的版式是学校规范（原注释「广纺织标准（2026-06-10）」却对所有学校生效，
+  //   FDE 课「访谈演示 / 验证演示」两页因此没配图）→ 迁进规范包 ppt.layoutByPageType，经 teaching-mode 门面取；这里不再写页型 → 版式。
+  //   没传（直接调用的脚本 / 自测）→ 按广纺织包（与改动前逐字相同）。
+  const m = layoutByPageType && typeof layoutByPageType === 'object' ? layoutByPageType : pptLayoutByPageType(true);
+  if (VALID_LAYOUT_TYPES.has(m[pt])) return m[pt];
   return 'image-bleed';                                              // 其余一律全幅实景图
 }
 
@@ -810,6 +811,7 @@ async function generateOnePageDetail({
   storyboardEntry = null,  // 方案A：叙事板给本页指定的意象 { method, concept, visual, hook }
   storyboardOthers = '',   // 方案A：本节其余页意象一览（禁撞车参照）
   fivePhase = true,        // 2026-09-28：false = 非五段设计（非广纺织）→ 按本节教学环节组织版 prompt；默认 true 保持原行为
+  layoutByPageType = null, // 2026-10-01：规范包 ppt.layoutByPageType（页型 → 默认版式）；null = 按 fivePhase 取内置包
 }) {
   if (!aiClient || typeof aiClient.chatJson !== 'function') {
     throw new Error('未提供有效的 AI 客户端');
@@ -949,8 +951,9 @@ async function generateOnePageDetail({
 
   // 2026-05-16 v4.1.4 Phase 2：layoutType / accentColor / themeMode 兜底
   let layoutType = String(parsed.layoutType || '').trim().toLowerCase();
+  const _layoutMap = layoutByPageType || pptLayoutByPageType(fivePhase);
   if (!VALID_LAYOUT_TYPES.has(layoutType)) {
-    layoutType = defaultLayoutTypeFor(page.pageType, keyContent.length);
+    layoutType = defaultLayoutTypeFor(page.pageType, keyContent.length, _layoutMap);
   }
   let accentColor = String(parsed.accentColor || '').trim();
   if (accentColor && !/^#[0-9A-Fa-f]{6}$/.test(accentColor)) accentColor = '';  // 非法 hex → 走主色
@@ -1063,6 +1066,7 @@ async function generatePptPlanV2(params) {
     onProgress = null,          // 2026-05-15 P2-5：进度回调 (event) => void
     sourceMode = null,          // 2026-09-08 来源契约三档（课程设置里选；null=均衡）
     visualWorld = null,         // 2026-09-08 本课视觉世界（配图取材锚点库；null=旧规则）
+    pptLayoutByPageType: layoutByPageTypeParam = null,   // 2026-10-01 规范包 ppt.layoutByPageType（handler 按课程取）；null = 按设计标记取内置包
   } = params;
 
   // 进度推送辅助
@@ -1077,6 +1081,7 @@ async function generatePptPlanV2(params) {
   const mode = hasDesign ? 'design-first' : 'lecture-fallback';
   // 2026-09-28：非五段设计（phaseMode='flexible'，非广纺织）→ 课件按设计实际的 N 个环节组织（大纲 / 单页 / 路线图摘要）
   const _flexDesign = Boolean(hasDesign && !designUsesFivePhase(designContent));
+  const _layoutMap = layoutByPageTypeParam || pptLayoutByPageType(!_flexDesign);   // 2026-10-01 页型 → 默认版式（规范包）
   console.log(`[ppt-pipeline-v2] 输入模式：${mode}（design=${hasDesign ? 'Y' : 'N'} / lecture=${lectureScript ? 'Y' : 'N'}）`);
 
   // 能力边界 B1（2026-07-06 老师定标）：教学环节 phases 与教学目标【同时缺失】= 必须拒，
@@ -1202,6 +1207,7 @@ async function generatePptPlanV2(params) {
         storyboardEntry: storyboard ? storyboard.get(Number(page.pageNumber || idx + 1)) || null : null,   // 方案A
         storyboardOthers: storyboardOthersFor(page.pageNumber || idx + 1),
         fivePhase: !_flexDesign,
+        layoutByPageType: _layoutMap,
       }), `第 ${idx + 1} 页详情`);
       // rubric-ppt P2：产出后就地质检——空心页带升级指令重试 1 次，仍空心则标记 _hollow
       //   计入 failedCount（批量质量隔离标"需重试"，导出门禁 checkEchoPages 二道拦截）。
@@ -1222,6 +1228,7 @@ async function generatePptPlanV2(params) {
           storyboardEntry: storyboard ? storyboard.get(Number(page.pageNumber || idx + 1)) || null : null,   // 方案A
           storyboardOthers: storyboardOthersFor(page.pageNumber || idx + 1),
           fivePhase: !_flexDesign,
+          layoutByPageType: _layoutMap,
         }), `第 ${idx + 1} 页空心重试`);
         if (isHollowDetail(page, detail)) {
           detail._hollow = true;
@@ -1235,7 +1242,7 @@ async function generatePptPlanV2(params) {
       console.warn(`[ppt-pipeline-v2] 第 ${idx + 1} 页详情生成失败：${e.message}，使用兜底`);
       completedCount++;
       await emit('detail-page-done', { current: completedCount, total: outline.pages.length, pageTitle: page.title, error: e.message });
-      const fallbackLayout = defaultLayoutTypeFor(page.pageType, 0);
+      const fallbackLayout = defaultLayoutTypeFor(page.pageType, 0, _layoutMap);
       return {
         pageType: page.pageType,
         title: page.title,
