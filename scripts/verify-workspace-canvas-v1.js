@@ -2029,6 +2029,11 @@ const fakeDb = {
             const iHead = blp.indexOf('<div className="v2-panel-head">');
             ok(iErr > 0 && iBtn > iErr && iErr > iHead && blp.split('data-testid="batch-preflight-error"').length === 2 && (iBtn - iErr) < 600,
               'F137：批量「开跑前校验」拦截原因紧贴操作按钮上方显示（唯一一处），不再藏在面板顶部——防「按钮点了没反应」');
+            // 2026-09-30 老师「按停止键为什么需要这么长时间」+「正在生成第null节」：服务器运行单按节停（在做的节做完并保存），
+            //   文案不许再对服务器模式说「秒停 / 砍掉在飞请求 / 不会落库」；没有当前节时不许拼出「第null节」
+            ok(/serverMode\s*\?\s*'已通知服务器停止/.test(blp) && /serverMode \? '⏳ 正在停止…（服务器做完手上这一节就停）'/.test(blp)
+              && /progress\.lessonNumber\s*\?\s*`⏳ 正在生成第\$\{progress\.lessonNumber\}节/.test(blp),
+              'F138：服务器批量的停止文案如实（做完手上这一节再停、已做完保留）；无当前节时不显示「第null节」');
           }
           ok(fs.existsSync(path.join(ROOT, 'scripts/verify-ui-shell-v49.js')) && /playwright-core/.test(read('scripts/verify-ui-shell-v49.js')) && /verify-ui-shell-v49/.test(read('package.json')), 'F101（P2-3）：真实浏览器点击门禁存在并注册进 verify:gate');
           // 真点门禁抓到的存量缺陷：新课没进列表，回首页看不到卡片
