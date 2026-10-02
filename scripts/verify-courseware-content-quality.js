@@ -1,0 +1,133 @@
+#!/usr/bin/env node
+/**
+ * verify-courseware-content-quality.js — 课件内容质量四项系统修复门禁（2026-10-02 老师「你现在就开始系统来修」；零 AI）
+ *
+ * 老师核查 FDE 第 1 节成品发现：
+ *   E 封面画出两个小学生——配图人物规则写「中国学生/教师/职业人员」，出图模型把「学生 + 课程」画成中小学生
+ *   A 致谢页下节预告「核心命令实操」与总结页「选对模型」矛盾——致谢页没拿到进度表里的下节标题
+ *   B 六页副标题各写「25 分钟」合计 150 > 120——同一环节拆成几页，每页都抄环节时长
+ *   F 副标题 10.5pt 强调色压深灰底、页型标签 10pt 斜体、要点 15.5pt——投影看不清
+ *
+ *   ① E 人物规则：唯一判定 teaching-mode.imagePersonRuleOf；广纺织 null（prompt 原件逐字不动）；其余成年人 + 禁儿童
+ *   ② A/B 页间一致性：shared/ppt-closing-consistency 行为（用第 1 节真文字）；生成端只在非五段课程调用
+ *   ③ 下节标题唯一实现 nextLessonTopicOf（生成端与导出端体检共用，ppt.handlers 不再自己查进度表）
+ *   ④ F 导出版式字号 / 对比度
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const ROOT = path.resolve(__dirname, '..');
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+
+let pass = 0; let fail = 0;
+const ok = (c, m) => { if (c) { pass += 1; console.log(`  ✓ ${m}`); } else { fail += 1; console.log(`  ✗ ${m}`); } };
+
+const tm = require(path.join(ROOT, 'src/shared/teaching-mode.js'));
+const helpers = require(path.join(ROOT, 'src/shared/v2-stage-helpers.js'));
+const cc = require(path.join(ROOT, 'src/shared/ppt-closing-consistency.js'));
+
+const GZ = { school: '广州市纺织服装职业学校', name: '服装产品传播' };
+const FDE = { school: '中国移动人工智能研究室', name: 'cwc工作室智能体课程系列-anthropic团队提供' };
+const ORIGINAL_RULE_HEAD = '【人物构图规则】①画面以环境/物品/场景为主体，人物面积不超过画面总面积的20%；②人物如出现，必须是东亚面孔（中国学生/教师/职业人员）';
+
+function partPerson() {
+  console.log('\n① E 配图人物规则按受众（广纺织原件不动）');
+  ok(tm.imagePersonRuleOf(GZ) === null, '广纺织（五段法）→ null，走原人物规则');
+  const fdeRule = tm.imagePersonRuleOf(FDE);
+  ok(typeof fdeRule === 'string' && /成年人/.test(fdeRule) && /严禁儿童、中小学生、校服/.test(fdeRule) && !/中国学生/.test(fdeRule), 'FDE / 其他学校 → 成年人规则，明确禁儿童 / 中小学生 / 校服，不再出现「中国学生」');
+  ok(tm.imagePersonRuleOf({ school: '', name: '' }) === tm.ADULT_PERSON_RULE, '学校空、课程名无领域特征 → 通用包 → 成年人规则');
+  const page = { pageType: '封面', pageNumber: 1, title: 't', imagePrompt: '课程开场：学员围坐讨论\n' + ORIGINAL_RULE_HEAD + '，严禁欧美白人；' };
+  const args = (personRule) => ({ courseName: '服装产品传播', page, template: {}, aspect: '16:9', quality: 'low', customRequirements: page.imagePrompt, globalImageStyle: '', textContext: { school: GZ.school, courseNames: [GZ.name], personRule } });
+  const gzNo = helpers.buildPptLockedPrompt(args(undefined));
+  const gzNull = helpers.buildPptLockedPrompt(args(tm.imagePersonRuleOf(GZ) || ''));
+  ok(gzNo === gzNull && gzNull.includes(ORIGINAL_RULE_HEAD), '广纺织：传 null 与不传完全相同（逐字），原人物规则保留');
+  const fdeP = helpers.buildPptLockedPrompt(args(fdeRule));
+  ok(fdeP.includes('严禁儿童') && !fdeP.includes('中国学生'), 'FDE：系统人物规则换成成年人版，提示词里早先烤进去的旧人物规则也一并换掉');
+  ok(/personRule: require\('\.\.\/\.\.\/shared\/teaching-mode'\)\.imagePersonRuleOf\(notebook\)/.test(read('src/main/v2/runtime.js')),
+    '服务端出图唯一卡点（v2:generatePptPageCandidates → buildPptLockedPrompt）按课程取人物规则');
+  const bad = ['src/main', 'src/shared', 'src/renderer/src'].flatMap((d) => walk(path.join(ROOT, d)))
+    .filter((f) => /\.(js|mjs|jsx)$/.test(f) && !/teaching-mode\.js$/.test(f))
+    .filter((f) => /严禁儿童、中小学生/.test(fs.readFileSync(f, 'utf8')));
+  ok(bad.length === 0, `成年人人物规则只在 teaching-mode 一处定义（别处自写 ${bad.length} 处）`);
+}
+
+function walk(dir) {
+  const out = [];
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (e.name === 'node_modules' || e.name.startsWith('.')) continue;
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) out.push(...walk(p)); else out.push(p);
+  }
+  return out;
+}
+
+function partClosing() {
+  console.log('\n② A/B 页间一致性（第 1 节真文字）');
+  const T = '选对模型：用评测做质量-成本-时延权衡';
+  const pages = [
+    { pageNumber: 12, pageType: '总结收束', subtitle: '回顾Claude Code全链路 · 完成POC需求spec初稿 · 下节讲评测权衡', keyContent: ['回顾Claude Code全链路三阶段', '下节主题：选对模型：用评测做质量-成本-时延权衡'], speakerNotes: '有疑问现在可以提，下节课讲大家关心的模型选型权衡。' },
+    { pageNumber: 13, pageType: '谢谢', subtitle: '我们如何用 Claude Code · 第1节 · 2学时', keyContent: ['课后可登录平台下载素材', '下节课我们将学习Claude Code核心命令的实操应用'], speakerNotes: '本节课我们讲完了全流程。下节课我们带着问题做实操练习，有问题随时留言。' },
+  ];
+  const warn = cc.checkNextLessonPreview(pages, { nextLessonTopic: T });
+  ok(warn.length === 2 && warn.every((w) => w.pageNumber === 13), '只报 S13 的两处错预告（要点 + 备注）；S12 写对的（含意译「模型选型权衡」「讲评测权衡」）不误报');
+  const changes = cc.alignNextLessonPreview(pages, { nextLessonTopic: T });
+  ok(changes.length === 2 && pages[1].keyContent[1] === `下节预告：${T}` && pages[1].speakerNotes === `本节课我们讲完了全流程。下节课我们学习「${T}」。`
+    && pages[0].keyContent[1] === `下节主题：${T}` && pages[1].keyContent[0] === '课后可登录平台下载素材', '对齐：错的两处换成进度表真标题，其余一字不动');
+  ok(cc.alignNextLessonPreview([{ pageNumber: 13, pageType: '谢谢', keyContent: ['下节课学习别的'] }], { nextLessonTopic: '' }).length === 0, '取不到下节标题（最后一节）→ 不动，不编造');
+  ok(cc.checkNextLessonPreview([{ pageNumber: 5, pageType: '知识讲解', keyContent: ['下节课学习别的'] }], { nextLessonTopic: T }).length === 0, '只管收尾页（谢谢 / 总结收束 / 总结 / 封底），正文页不碰');
+  const sp = [
+    { pageNumber: 3, sourceDesignSection: 'A', subtitle: '政企POC交付共性痛点梳理 · 环节1 · 25分钟' },
+    { pageNumber: 4, sourceDesignSection: 'A', subtitle: 'Claude Code全链路3阶段+合规要求 · 25分钟讲解' },
+    { pageNumber: 5, sourceDesignSection: 'A', subtitle: 'Claude使用需严格遵守单位信息安全规定' },
+    { pageNumber: 6, sourceDesignSection: 'B', subtitle: '3步核心动作 + 政企需求调研适配方案 · 25分钟教学' },
+    { pageNumber: 7, sourceDesignSection: 'B', subtitle: '25分钟需求访谈方法演示，含3个核心动作+离线替代方案' },
+  ];
+  const d = cc.dedupeSectionDurations(sp);
+  ok(d.map((x) => x.pageNumber).join() === '4,7' && sp[0].subtitle === '政企POC交付共性痛点梳理 · 环节1 · 25分钟' && sp[1].subtitle === 'Claude Code全链路3阶段+合规要求'
+    && sp[3].subtitle.includes('25分钟') && sp[4].subtitle === '需求访谈方法演示，含3个核心动作+离线替代方案' && sp[2].subtitle === 'Claude使用需严格遵守单位信息安全规定',
+    '同一环节多页只留第一页「25分钟」，后面页删时长（其余文字不动）；不同环节各自保留');
+  const pipe = read('src/main/script/ppt-pipeline-v2.js');
+  ok(/if \(_flexDesign\) \{\s*const _cc = require\('\.\.\/\.\.\/shared\/ppt-closing-consistency'\);\s*const _prev = _cc\.alignNextLessonPreview\(pages, \{ nextLessonTopic \}\);\s*const _dur = _cc\.dedupeSectionDurations\(pages\);/.test(pipe),
+    '生成端：只对非五段课程收口（广纺织产物逐字不变，铁律 6）');
+  ok(/if \(_flexDesign && \/谢谢\|感谢\/\.test\(String\(page\.pageType \|\| ''\)\)\) \{[\s\S]{0,200}【致谢页写作约束】/.test(pipe) && /不要编造平台名称、答疑时效、助教安排/.test(pipe),
+    '生成端：非五段课程致谢页喂进度表真标题 + 不许编平台 / 答疑时效承诺');
+}
+
+function partNextTopic() {
+  console.log('\n③ 下节标题唯一实现');
+  const ph = read('src/main/ipc/v2/ppt.handlers.js');
+  ok(/nextLessonTopicOf\(db, notebookId, lessonMeta\?\.lessonNumber\)/.test(ph) && !/schedule_table/.test(ph), 'v2:generatePptPlan 调 nextLessonTopicOf，不再自己查进度表');
+  const eh = read('src/main/ipc/export.handlers.js');
+  ok(/ectx\.nextLessonTopicOf\(db, notebookId, exportLessonNumber\)/.test(eh) && /checkNextLessonPreview\(publication\.pptPages/.test(eh), '导出端体检同一份：错预告列进导出完成提示（只报不改）');
+}
+
+async function partNextTopicBehavior() {
+  const ectx = require(path.join(ROOT, 'src/main/services/ppt-export-context.service.js'));
+  const db = {
+    getLatestArtifact: async () => ({ content: { schedule: [{ session: 2, content: '选对模型：用评测做质量-成本-时延权衡' }] } }),
+    listArtifacts: async () => [{ metadata: { lessonNumber: 3 }, content: { lessonMeta: { topic: '上线你的第一个托管智能体' } } }],
+  };
+  ok(await ectx.nextLessonTopicOf(db, 1, 1) === '选对模型：用评测做质量-成本-时延权衡' && await ectx.nextLessonTopicOf(db, 1, 2) === '上线你的第一个托管智能体' && await ectx.nextLessonTopicOf(db, 1, 9) === '',
+    '行为：进度表优先、下一节设计兜底、都没有返回空');
+}
+
+function partLayout() {
+  console.log('\n④ F 导出版式字号 / 对比度');
+  const ppt = read('src/main/export/ppt.js');
+  ok(/fullbleed: \{ size: 17, minSize: 12/.test(ppt), '全幅配图页要点 15.5 → 17pt（放不下照旧缩字号 → 两栏 → 续页）');
+  ok(/fontSize: fitFont\(subtitle, 10\.3, 0\.36, 13, 10, 1\)[\s\S]{0,80}color: 'E2E8F0'/.test(ppt), '副标题 10.5pt 强调色 → 13pt 浅灰白');
+  ok(/fontSize: 12, fontFace: style\.bodyFont,\s*color: 'CBD5E1', italic: false/.test(ppt), '页型标签 10pt 斜体 → 12pt 浅灰');
+  ok(/transparency: 55 \}/.test(ppt) && /transparency: 40 \}/.test(ppt) && /transparency: 30 \}/.test(ppt), '要点底板加深（72/52/38 → 55/40/30），第一行不再压在配图上看不清');
+}
+
+(async () => {
+  console.log('\n═══ verify-courseware-content-quality · 课件内容质量四项系统修复 ═══');
+  partPerson();
+  partClosing();
+  partNextTopic();
+  await partNextTopicBehavior();
+  partLayout();
+  ok(/verify-courseware-content-quality\.js/.test(read('package.json').split('"verify:gate"')[1] || ''), '本门禁已串进 verify:gate');
+  console.log(`\n═══ 结果：${pass}/${pass + fail} 通过 ═══`);
+  process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error(e && e.stack || e); process.exit(1); });

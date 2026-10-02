@@ -618,29 +618,10 @@ function register(ipcMain, getDeps) {
         courseFactsText: (() => { try { return require('../../services/knowledge-graph.service').contextInjectionText(notebook, Number(payload?.lessonNumber || payload?.lessonContext?.lessonNumber || payload?.lessonMeta?.lessonNumber) || 0, { stage: 'ppt', prefsLessonNumber: Number(lessonMeta && lessonMeta.lessonNumber) || 0 }); } catch (_) { return ''; } })(),   // D2：按节偏好用设计里的节次（payload 走 designId 时不带节次）
       };
 
-      // G8（2026-07-04）：下节预告素材——从真实上游取下一讲标题，取不到就不注入
-      //   （prompt 侧已守"无素材严禁编造下节预告"，这里负责把真素材喂进去）
-      //   来源①：schedule_table.content.schedule[] 按 session=N+1 取 content
-      //   来源②：下一节 design_doc 的 lessonMeta.topic（0613 类"跳过进度表直接导设计"的本子靠它）
-      let nextLessonTopic = '';
+      // G8（2026-07-04）：下节预告素材——从真实上游取下一讲标题，取不到就不注入（来源与顺序见 ppt-export-context.nextLessonTopicOf）
       const nextNo = Number(lessonMeta?.lessonNumber) + 1;
-      if (notebookId && Number.isFinite(nextNo) && nextNo > 1) {
-        try {
-          const schedArt = typeof db.getLatestArtifact === 'function'
-            ? await db.getLatestArtifact(notebookId, 'schedule_table', 'schedule') : null;
-          const rows = schedArt?.content?.schedule;
-          const hit = Array.isArray(rows) ? rows.find((r) => Number(r?.session) === nextNo) : null;
-          if (hit && String(hit.content || '').trim()) nextLessonTopic = String(hit.content).trim();
-          if (!nextLessonTopic && typeof db.listArtifacts === 'function') {
-            const designs = await db.listArtifacts({ notebookId, type: 'design_doc', stage: 'design' }) || [];
-            const nd = designs.find((d) =>
-              Number(d?.metadata?.lessonNumber ?? d?.content?.lessonMeta?.lessonNumber) === nextNo);
-            const t = nd?.content?.lessonMeta?.topic;
-            if (t) nextLessonTopic = String(t).trim();
-          }
-          if (nextLessonTopic) console.log(`[v2:generatePptPlan] G8 下节预告素材：第 ${nextNo} 节「${nextLessonTopic}」`);
-        } catch (_) { /* 任一来源取失败都静默——不注入即可，绝不编造 */ }
-      }
+      const nextLessonTopic = await require('../../services/ppt-export-context.service').nextLessonTopicOf(db, notebookId, lessonMeta?.lessonNumber);   // 2026-10-02 唯一实现（导出端体检同一份）
+      if (nextLessonTopic) console.log(`[v2:generatePptPlan] G8 下节预告素材：第 ${nextNo} 节「${nextLessonTopic}」`);
 
       let pages, rawPlan, pageCount;
       if (usePptV1) {

@@ -621,7 +621,11 @@ function buildPptLockedPrompt({
   // 之前 bug：customRequirements 只被取最后一行 + 截断 80 字 → 用户改的 99% 内容被丢弃
   // 现在：判断是否是"用户实质性自定义"（≥30 字），是则用它替代 sceneMap 主场景
   //       但仍保留人物规则 + 零文字铁律（这些是不可破坏的硬约束）
-  const userCustom = String(customRequirements || '').trim();
+  // 2026-10-02：非广纺织课程的人物规则（成年人、禁儿童 / 中小学生）——老师/系统早先烤进提示词里的旧人物规则一并换掉
+  const _personRule = textContext && typeof textContext.personRule === 'string' && textContext.personRule.trim() ? textContext.personRule.trim() : '';
+  const userCustom = _personRule
+    ? String(customRequirements || '').replace(/【人物构图规则】[^\n]*/g, _personRule).trim()
+    : String(customRequirements || '').trim();
   // F52c：同上，30→12 字与渲染端统一（老师改了就生效，不再静默丢弃短场景）
   const userHasMeaningfulCustom = userCustom.length >= 12
     // 排除"明显是 buildPptPageImagePrompt 默认输出"的情况——
@@ -645,7 +649,7 @@ function buildPptLockedPrompt({
       : `视觉风格：${safeTemplate.imageStyle || '现代扁平化插图风格，色块分明，线条清晰'}。`,
     `色彩方向：主色调以${colorCodeToNatural(safeTemplate.accentColor)}为强调色，与${colorCodeToNatural(safeTemplate.background)}色调协调。`,
     '',
-    '【人物构图规则】①画面以环境/物品/场景为主体，人物面积不超过画面总面积的20%；②人物如出现，必须是东亚面孔（中国学生/教师/职业人员），严禁欧美白人；③严禁正面人物头像特写、半身证件照式构图；④人物须以远景或侧身背景配角形式出现。',
+    _personRule || '【人物构图规则】①画面以环境/物品/场景为主体，人物面积不超过画面总面积的20%；②人物如出现，必须是东亚面孔（中国学生/教师/职业人员），严禁欧美白人；③严禁正面人物头像特写、半身证件照式构图；④人物须以远景或侧身背景配角形式出现。',   // 2026-10-02 人物规则按受众（唯一判定 teaching-mode.imagePersonRuleOf；广纺织 null = 原件不动）
     '【零文字铁律——绝对执行，无任何例外】',
     '- 画面内禁止出现任何文字符号：中文汉字、拼音字母、英文字母、数字、标签、说明文字、品牌LOGO、水印、技术参数——全部禁止。',
     '- 禁止水墨画、水彩画、油画、铅笔素描风格；禁止UI面板截图；禁止拓扑框线图；禁止模仿杂志封面版式。',

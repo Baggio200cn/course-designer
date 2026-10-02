@@ -183,7 +183,7 @@ const allPass = (list) => list.every(([c]) => c);
     const users = srcFiles.filter((f) => /image-prompt-sanitize'\)/.test(read(f))).sort();
     ok(users.join() === 'src/main/services/visual-world.service.js,src/shared/v2-stage-helpers.js', `调用点：出图拼装（v2-stage-helpers.buildPptLockedPrompt）+ 锚点校验（visual-world.service）（实际：${users.join('、')}）`);
     const rt = read('src/main/v2/runtime.js');
-    ok((rt.match(/textContext: imageTextContext/g) || []).length === 2 && /const imageTextContext = \{ school: String\(notebook\.school \|\| ''\), courseNames: \[String\(notebook\.name \|\| ''\), courseName\] \};/.test(rt), 'runtime.generatePptPageCandidates：主拼装与「预审拦截降级」两处都带课程信息（学校名 / 课程名取自 notebook）');
+    ok((rt.match(/textContext: imageTextContext/g) || []).length === 2 && /const imageTextContext = \{ school: String\(notebook\.school \|\| ''\), courseNames: \[String\(notebook\.name \|\| ''\), courseName\], personRule: require\('\.\.\/\.\.\/shared\/teaching-mode'\)\.imagePersonRuleOf\(notebook\) \|\| '' \};/.test(rt), 'runtime.generatePptPageCandidates：主拼装与「预审拦截降级」两处都带课程信息（学校名 / 课程名取自 notebook）');
     const sh = read('src/shared/v2-stage-helpers.js');
     ok(/_san\.sanitizeImageSubject\(String\(customRequirements/.test(sh) && /_san\.sanitizeImageStyle\(String\(globalImageStyle/.test(sh), 'buildPptLockedPrompt：老师 / AI 写的主体与风格指令都先消毒，系统骨架不过消毒');
     const genericCallers = srcFiles.filter((f) => f.startsWith('src/renderer/') && /generate(Generic|Structured)Image\(/.test(read(f)));
