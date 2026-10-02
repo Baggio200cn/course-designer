@@ -9,6 +9,7 @@ import { buildPptTextFramework, PPT_TEMPLATE_PRESETS } from './stage-helpers';
 import { pptBatchStepPayload, pptStyleModeOf } from './workbench/batch-step';   // 2026-09-27 批量运行单：一节的请求体与一节一张单同源
 // v4.3.3 新版 · PPT 网格最大化预览（老师反馈：视觉预览不能撑满）
 import { PreviewFullscreen, PreviewFullscreenToggle } from './PreviewFullscreen';
+import { applyPptViewLesson } from './workbench/active-lesson.mjs';   // 2026-10-02 当前节唯一判定：切节时选中页一起收回本节
 import { readFileToText, IMG_EXT } from './file-ingest';   // 2026-09-29：参考文件读取走唯一实现（>20MB 走 /api/upload 货运通道）
 import VisualWorldPanel from './workbench/VisualWorldPanel';   // 2026-09-08 本课视觉世界（配图取材锚点库）
 import { poolCandidates, usedPoolKeys, usedKey, changeRefPurpose, REF_PURPOSE_LABEL } from './workbench/ref-purpose';   // 2026-09-30 参考改用途 / 已选用按用途 / 未标用途候选
@@ -554,6 +555,7 @@ export default function PptStage({
   handleGeneratePptPlan,
   savePptStage,
   handleConfirmPpt,
+  onGoLesson = null,              // 2026-10-02：工作台模式下「去第 N 节 →」走左栏切节（左栏与课件视图一起换）
   handleExportPpt,
   handleGenerateCurrentPageCandidates,
   handleRecomposePages,   // 2026-08-12：按最新版式重画合成 slide（烘焙缓存刷新）
@@ -648,18 +650,8 @@ export default function PptStage({
   })();
   // 2026-08-08：切换按节视图时同步矫正 lessonContext——保存/确认的"归属节"以它为准，
   //   陈旧的 lessonContext 会让精修保存落错节（反污染过滤依赖它指对节）。
-  const setViewLesson = (ln) => setPptState((prev) => {
-    const n = Number(ln) || 0;
-    if (!n) return { ...prev, viewLessonNumber: null };
-    const d = (prev.confirmedDesigns || []).find((x) => Number(x.lessonNumber) === n);
-    return {
-      ...prev,
-      viewLessonNumber: n,
-      lessonContext: d
-        ? { lessonNumber: n, topic: d.topic || '', totalHours: Number(d.totalHours) || 0 }
-        : { ...(prev.lessonContext || {}), lessonNumber: n },
-    };
-  });
+  // 切换按节视图同步矫正 lessonContext + 选中页（防精修保存 / 确认 / 导出落错节）——唯一实现 workbench/active-lesson.mjs
+  const setViewLesson = (ln) => setPptState((prev) => applyPptViewLesson(prev, ln));
   const template = templates[pptState.templateKey] || currentTemplate || PPT_TEMPLATE_PRESETS.pro_minimalist;
   const accent   = template?.accentColor || '#2563EB';
 
@@ -1041,6 +1033,18 @@ export default function PptStage({
       ) : null}
       {/* 左区 */}
       <div className="ppt-topbar-left">
+        {/* 2026-10-02 老师拍板 2A：确认后不自动跳节，原地提示可输出本节 + 下一节由老师点 */}
+        {pptState.pptConfirmedHint && Number(pptState.pptConfirmedHint.lessonNumber) === Number(viewLessonNumber) ? (
+          <div data-testid="ppt-confirmed-hint" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '4px 10px', background: '#DCFCE7', border: '1px solid #16A34A', borderRadius: 6, fontSize: 12, color: '#166534' }}>
+            <span>✅ 第 {pptState.pptConfirmedHint.lessonNumber} 节已确认，可以「输出」本节</span>
+            {pptState.pptConfirmedHint.next ? (
+              <button className="v2-btn" style={{ padding: '2px 8px', fontSize: 12 }}
+                onClick={() => { const n = Number(pptState.pptConfirmedHint.next.lessonNumber); setPptState((prev) => ({ ...prev, pptConfirmedHint: null })); if (onGoLesson) onGoLesson(n); else setViewLesson(n); }}>
+                去第 {pptState.pptConfirmedHint.next.lessonNumber} 节 →
+              </button>
+            ) : null}
+          </div>
+        ) : null}
         {/* P6 增强（2026-05-18）：目标设计选择器
             老师反馈："如果在教学设计阶段做了多个，PPT 阶段是否能下拉选哪节生成"
             答：能。下面下拉显示所有已确认设计，老师挑哪节就生成哪节的 PPT */}

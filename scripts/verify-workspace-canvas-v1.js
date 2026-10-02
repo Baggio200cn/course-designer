@@ -367,8 +367,8 @@ console.log('B15. 反污染 + 按节导出');
   const appC = read('src/renderer/src/v2/V2App.jsx');
   ok(/exportLessonNumber: _exportLn/.test(appC), '导出入口透传当前节次');
   const p15 = read('src/renderer/src/v2/PptStage.jsx');
-  ok(/setViewLesson = \(ln\) => setPptState\(\(prev\) => \{/.test(p15) && /lessonContext: d/.test(p15),
-    '切换按节视图同步矫正 lessonContext（防精修保存落错节）');
+  ok(/setViewLesson = \(ln\) => setPptState\(\(prev\) => applyPptViewLesson\(prev, ln\)\)/.test(p15) && /lessonContext: activeLessonContext\(/.test(read('src/renderer/src/v2/workbench/active-lesson.mjs')),
+    '切换按节视图同步矫正 lessonContext（防精修保存落错节；2026-10-02 起唯一实现 active-lesson.applyPptViewLesson）');
 }
 
 // ═══ B16. 批量自修复缺失插图提示词（2026-08-08 第3节连败两次）══════════
@@ -783,8 +783,8 @@ const fakeDb = {
     ok(/导出前置链瘦身/.test(va28b) && !/\/\/ 再确认\n    await api\.confirmPptStageV2/.test(va28b)
       && /存盘对话框马上弹出/.test(va28b),
       '导出前置链瘦身：砍掉confirm整套重活+就地状态提示（存盘框不再被堵在队列后）');
-    ok(/自动跳进空房间/.test(va28b) && /genLns2/.test(va28b),
-      '确认自动跳只跳"已生成课件"的节（不再把老师扔进0页空视图）');
+    ok(/nextUnconfirmedLesson\(pptStateRef\.current, _cLn\)/.test(va28b) && /gen\.size === 0 \|\| gen\.has\(/.test(read('src/renderer/src/v2/workbench/active-lesson.mjs')),
+      '确认后「下一节」只指已生成课件的节（不把老师指进0页空视图；2026-10-02 起只提示不自动跳）');
     // 2026-08-14 老师实测「已确认第10节，导出仍报页级框架尚未确认」：门禁查错对象
     ok(/按节导出门禁错位修复/.test(read('src/main/index.js'))
       && /Number\(a\?\.metadata\?\.lessonNumber\) === exportLn/.test(read('src/main/index.js')),
@@ -795,12 +795,12 @@ const fakeDb = {
       && /if \(ownIdx\.length === 0\) \{/.test(rt28c),
       '确认反污染 0 命中时拒绝确认并指路（空节确认不再静默写入聚合整包）');
     // 2026-08-16 交付前根治：导出/确认的节次以页面标签为单一真相源（视图残留不再骗门禁）
-    ok(/_tagLns/.test(va28b) && /_curTagLns/.test(va28b)
+    ok(/resolveActivePptLesson\(latestPptState, \{ mode: 'export' \}\)/.test(va28b) && /resolveActivePptLesson\(latest\)/.test(va28b)
       && /生成成功即同步视图节次/.test(va28b),
       '节次单一真相源：生成同步视图 + 导出/确认按眼前页面标签定节（视图-内容-导出三者一致）');
     // 2026-08-17 老师实测"确认后导出仍被拦"：聚合视图下精修某页，确认/导出以当前页所属节为最高优先
-    ok(/_selLn/.test(va28b) && /_cSelLn/.test(va28b) && /effectiveLessonContext/.test(va28b),
-      '确认/导出最高优先=当前打开页的节次（聚合视图下精修不再落错节）');
+    ok(/source: 'selected'/.test(read('src/renderer/src/v2/workbench/active-lesson.mjs')) && /effectiveLessonContext/.test(va28b),
+      '聚合视图（没选节）下确认/导出按当前打开页的节次（2026-10-02 起：按节视图优先，见 F139）');
     ok(/尚未确认（不影响导出）/.test(read('src/main/v2/publication-contracts.js'))
       && /blocking: false,[\s\S]{0,30}message: '本节课件尚未确认/.test(read('src/main/v2/publication-contracts.js')),
       '"未确认"门禁降级为提示（导出永远放行，真正的质量问题仍照拦）');
@@ -852,8 +852,8 @@ const fakeDb = {
       && /noRetry: planRes\?\.code === 'PPT_REFS_MISSING'/.test(va29)
       && /「其他学校参考」模式需先确认/.test(read('src/main/services/ppt-reference-gate.service.js')),
       '问2：其他学校参考模式三类参考门槛（单节+批量两个入口都拦；2026-09-29 起规则只在服务器一份）');
-    ok(/已自动切到下一节/.test(va29), '问7：确认本节后自动跳下一个未确认节');
-    ok(/全部 \{ds\.length\} 节课件已确认/.test(ps30) && /🎉 全部 \$\{designs2\.length\} 节课件已确认/.test(va29),
+    ok(!/已自动切到下一节/.test(va29) && /去第 \$\{_next\.lessonNumber\} 节 →/.test(va29), '问7（2026-10-02 老师改 2A）：确认后不自动跳节，原地提示下一节、由老师点');
+    ok(/全部 \{ds\.length\} 节课件已确认/.test(ps30) && /🎉 全部课件已确认/.test(va29),
       '问8：全部节完成横幅（归档去向+下一步指引）');
     // 2026-08-12 老师追加拍板：顶栏徽章删除 + 确认/导出迁到精修尾部
     ok(!/广纺织课件标准 · navy\+cyan 全幅图/.test(code(ps30)),
@@ -2039,6 +2039,41 @@ const fakeDb = {
             ok(/serverMode\s*\?\s*'已通知服务器停止/.test(blp) && /serverMode \? '⏳ 正在停止…（服务器做完手上这一节就停）'/.test(blp)
               && /progress\.lessonNumber\s*\?\s*`⏳ 正在生成第\$\{progress\.lessonNumber\}节/.test(blp),
               'F138：服务器批量的停止文案如实（做完手上这一节再停、已做完保留）；无当前节时不显示「第null节」');
+          }
+          // ── F139（2026-10-02 老师「确认完第1节跳到第4节，切回第1节导出成 200 多 k、没有配图」）──────
+          //   线上取证：第1节 13 页 12 张本地图全在；真因 = 当前节以「选中页所在节」最高优先，而各节页 id 都叫 ppt-page-N，
+          //   第1节重做 15→13 页后老师停留的 ppt-page-14 在聚合里成了第2节的页 → 确认落第2节、导出导第2节（15 页无图）。
+          {
+            const al = await import(require('url').pathToFileURL(path.join(ROOT, 'src/renderer/src/v2/workbench/active-lesson.mjs')).href);
+            const mk = (ln, n, idOf) => Array.from({ length: n }, (_, i) => ({ id: idOf(i + 1), pageNumber: i + 1, _lessonNumber: ln, title: `L${ln}P${i + 1}` }));
+            const agg = [...mk(1, 13, (k) => `ppt-page-${k}`), ...mk(2, 15, (k) => (k <= 13 ? `ppt-dedup-${13 + k}-page-${k}` : `ppt-page-${k}`)), ...mk(3, 14, (k) => `ppt-dedup-${28 + k}-x`), ...mk(4, 13, (k) => `ppt-dedup-${42 + k}-y`)];
+            const designs = Array.from({ length: 9 }, (_, i) => ({ designId: 100 + i, lessonNumber: i + 1, topic: `第${i + 1}节主题`, totalHours: 2 }));
+            const st = { pptPages: agg, viewLessonNumber: 1, selectedPageId: 'ppt-page-14', lessonContext: { lessonNumber: 1 }, confirmedDesigns: designs, confirmedPptLessonNumbers: [2, 3] };
+            ok(al.resolveActivePptLesson(st).lessonNumber === 1 && al.resolveActivePptLesson(st, { mode: 'export' }).lessonNumber === 1,
+              'F139 复现：按节视图第1节、选中页 id 落在第2节（重做后页数变少）→ 确认与导出都判第1节（旧规则判第2节）');
+            ok(al.applyPptViewLesson(st, 1).selectedPageId === 'ppt-page-1' && al.applyPptViewLesson({ ...st, selectedPageId: 'ppt-page-5' }, 1).selectedPageId === 'ppt-page-5'
+              && al.applyPptViewLesson(st, 1).lessonContext.topic === '第1节主题',
+              'F139：切节 / 重载时选中页收回本节（不在本节 → 本节第1页；在本节 → 不动），lessonContext 换成该节设计');
+            ok(al.resolveActivePptLesson({ ...st, viewLessonNumber: null, selectedPageId: 'ppt-dedup-30-x' }).lessonNumber === 3
+              && al.resolveActivePptLesson({ ...st, viewLessonNumber: null, selectedPageId: '' }, { mode: 'export' }).lessonNumber === 0
+              && al.resolveActivePptLesson({ pptPages: mk(4, 5, (k) => `p${k}`), viewLessonNumber: 10, selectedPageId: '' }).lessonNumber === 4,
+              'F139：没选节（聚合）按打开页的节；聚合无选中导出 = 整课合集；残留视图节不在页面里 → 按页面唯一节（2026-08-16 规则保留）');
+            ok(JSON.stringify(al.nextUnconfirmedLesson(st, 1)) === JSON.stringify({ lessonNumber: 4, topic: '第4节主题' }) && al.nextUnconfirmedLesson({ ...st, confirmedPptLessonNumbers: [2, 3, 4] }, 1) === null,
+              'F139：确认第1节后「下一节」= 第4节（第2、3节已确认），只提示不跳');
+            const app139 = read('src/renderer/src/v2/V2App.jsx');
+            const confirmBody = app139.slice(app139.indexOf('const handleConfirmPpt = async'), app139.indexOf('const saveVideoStage = async'));
+            ok(!/selectedPageId\)/.test(confirmBody) && (confirmBody.match(/resolveActivePptLesson\(/g) || []).length === 2
+              && !/setPptState\(\(prev\) => \(\{\s*\.\.\.prev,\s*targetDesignId: nextDesign/.test(confirmBody),
+              'F139：确认 / 导出不再自己用 selectedPageId 定节，只调唯一入口 resolveActivePptLesson；确认后不再改视图节');
+            ok(/applyPptViewLesson/.test(read('src/renderer/src/v2/PptStage.jsx')) && !/const applyPptViewLesson = /.test(read('src/renderer/src/v2/workbench/useWorkbench.js'))
+              && /pageIdForLesson\(\{ pptPages: normalizedPages/.test(app139) && /data-testid="ppt-confirmed-hint"/.test(read('src/renderer/src/v2/PptStage.jsx')),
+              'F139：PptStage「选目标节」/ 工作台左栏 / 课程重载三处切节都走 active-lesson（无本地重复实现）；确认后原地「去第 N 节 →」');
+            const wb139 = require(path.join(ROOT, 'src/main/services/ppt-page-writeback.service.js'));
+            const pg = [{ title: 'a', keyContent: ['x'], needImage: true, imagePath: '/i/1.png' }, { title: 'b', keyContent: ['y'] }];
+            ok(wb139.pptPagesContentEqual(pg, JSON.parse(JSON.stringify(pg))) && !wb139.pptPagesContentEqual(pg, [{ ...pg[0], title: 'a2' }, pg[1]])
+              && !wb139.pptPagesContentEqual(pg, [pg[0]]) && !wb139.pptPagesContentEqual(pg, [{ ...pg[0], imagePath: '' }, pg[1]])
+              && /status: _keepConfirmed \? 'confirmed'/.test(read('src/main/v2/runtime.js')) && /confirmed: _keepConfirmed,/.test(read('src/main/v2/runtime.js')),
+              'F139（老师 3A）：导出前保存内容没改 → 保留本节已确认；改了标题 / 页数 / 图任一项 → 照旧待确认');
           }
           ok(fs.existsSync(path.join(ROOT, 'scripts/verify-ui-shell-v49.js')) && /playwright-core/.test(read('scripts/verify-ui-shell-v49.js')) && /verify-ui-shell-v49/.test(read('package.json')), 'F101（P2-3）：真实浏览器点击门禁存在并注册进 verify:gate');
           // 真点门禁抓到的存量缺陷：新课没进列表，回首页看不到卡片

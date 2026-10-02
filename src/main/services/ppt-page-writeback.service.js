@@ -170,4 +170,21 @@ async function preserveServerImages(db, notebookId, pages, opts = {}) {
   return mergeStoredImageFields(pages, byLn, (p, i) => Number(p && p._lessonNumber) || Number(lns[i]) || fallback);
 }
 
-module.exports = { patchPptPage, preserveServerImages, mergeStoredImageFields, samePageForImage, applyCompositeStale, compositeTextChanges, COMPOSITE_TEXT_FIELDS, outlineFor, IMAGE_FIELDS, _withLock: withLock };
+/**
+ * 2026-10-02 老师拍板 3A「确认后导出，本节又变回待确认」：导出前的保存（savePptStage）原来一律写 confirmed:false。
+ *   规则：库里本节是已确认的，且这次来的页与库里逐页内容相同（页数 + 下列字段）→ 保存不降级确认状态；
+ *   改了任何一个字段 → 照旧按「编辑过、待确认」存（改过的内容需要老师重新确认）。
+ */
+const CONFIRM_KEEP_FIELDS = ['pageType', 'title', 'subtitle', 'keyContent', 'speakerNotes', 'imagePrompt', 'imageCaption', 'layoutType', 'imagePath', 'imageUrl', 'compositeImagePath', 'imageSource'];
+function pptPagesContentEqual(a, b) {
+  const x = Array.isArray(a) ? a : []; const y = Array.isArray(b) ? b : [];
+  if (!x.length || x.length !== y.length) return false;
+  return x.every((p, i) => {
+    const q = y[i] || {};
+    if (Boolean(p && p.needImage) !== Boolean(q.needImage)) return false;
+    if (JSON.stringify((p && p.diagram) || null) !== JSON.stringify(q.diagram || null)) return false;
+    return CONFIRM_KEEP_FIELDS.every((k) => textOf(p && p[k]) === textOf(q[k]));
+  });
+}
+
+module.exports = { pptPagesContentEqual, patchPptPage, preserveServerImages, mergeStoredImageFields, samePageForImage, applyCompositeStale, compositeTextChanges, COMPOSITE_TEXT_FIELDS, outlineFor, IMAGE_FIELDS, _withLock: withLock };

@@ -869,6 +869,16 @@ function createV2Runtime(deps = {}) {
             outlineArtifact = splitArtifacts[splitArtifacts.length - 1];
             console.log(`[v2:savePptStage] 聚合视图按节拆分写回：${payload.pptPages.length} 页 → ${splitArtifacts.length} 节各自产物`);
           } else {
+            // 2026-10-02 老师拍板 3A：库里本节已确认、这次来的页内容没变（导出前的保存）→ 不降级确认状态
+            let _keepConfirmed = false;
+            if (_saveLessonNo > 0) {
+              try {
+                const wb = require('../services/ppt-page-writeback.service');
+                const ex = await wb.outlineFor(db, notebookId, _saveLessonNo);
+                _keepConfirmed = Boolean(ex && ex.confirmed && wb.pptPagesContentEqual(normalized.pptPages, ex.content && (ex.content.pptPages || ex.content.pages)));
+                if (_keepConfirmed) console.log(`[v2:savePptStage] 第${_saveLessonNo}节内容未改 → 保留已确认状态（导出前保存不再取消确认）`);
+              } catch (e) { console.warn('[v2:savePptStage] 确认状态比对失败（按编辑过处理）：' + e.message); }
+            }
             outlineArtifact = await upsertStageArtifact(notebookId, {
               refKey: 'pptOutlineId',
               lessonNumber: _saveLessonNo,
@@ -879,8 +889,8 @@ function createV2Runtime(deps = {}) {
                 : `${notebook.name || '课程'}-PPT页级框架`,
               content: normalized,
               format: 'json',
-              status: quality.reviewNeeded ? 'review_needed' : (await db.getLatestArtifact(notebookId, 'ppt_outline', 'ppt') ? 'edited' : 'generated'),
-              confirmed: false,
+              status: _keepConfirmed ? 'confirmed' : (quality.reviewNeeded ? 'review_needed' : (await db.getLatestArtifact(notebookId, 'ppt_outline', 'ppt') ? 'edited' : 'generated')),
+              confirmed: _keepConfirmed,
               previewText: normalized.pptOutline.slice(0, 120),
               quality,
               reviewReasons: quality.reviewReasons,
