@@ -32,28 +32,31 @@ function missingKnowledgePoints(artifact, notebook) {
  */
 function factsIssues(artifact, notebook) {
   const facts = notebook?.courseFacts; if (!facts) return [];
-  const comps = facts.assessment?.components || [];
-  const weights = new Set(comps.map((c) => String(c.weight)).filter((w) => w && w !== 'null' && w !== 'undefined'));
+  return pagesOf(artifact).flatMap((p) => pageFactsIssues(p, facts));
+}
+
+/**
+ * 单页的课程级事实不符项。考核百分比走 cf.assessmentIssue（2026-10-04 唯一入口，与复核 INV8 同一把尺）——
+ * 此前这里是旧口径「整页有百分比 AND 整页有考核字样」，复核早已改成 60 字窗口 + 免责句放行：
+ * 老师实测第 8 节「不符页 1 → 1」，AI 写了"权重以老师课堂公布为准"仍判不符，按钮修完一直亮。
+ */
+function pageFactsIssues(p, facts) {
+  if (!facts) return [];
+  const text = kg.flatText(p);
   const out = [];
-  for (const p of pagesOf(artifact)) {
-    const text = kg.flatText(p);
-    const pcts = [...new Set([...text.matchAll(/(\d{1,3})\s*%/g)].map((m) => m[1]))].filter((w) => Number(w) < 100 && Number(w) >= 5);
-    if (weights.size) {
-      // F56：改走 course-facts.service 唯一实现（考核语境窗口+criteria 算框架内+免责句放行）
-      //   ——与 batch-review INV8-assessment 同口径。旧口径把内容数据"RAG失败73%"当考核权重
-      //   喂给 AI 修，AI 修了就是破坏内容。
-      const bad = cf.outOfFrameworkPcts(text, facts) || [];
-      if (bad.length) out.push({ pageNumber: Number(p.pageNumber), kind: 'assessment', found: bad, detail: `P${p.pageNumber} 考核语境中出现框架外百分比 ${bad.map((w) => w + '%').join('、')}（框架：${comps.map((c) => `${c.name} ${c.weight}%`).join('、')}）` });
-    } else if (facts.confirmed && pcts.length && /考核|评价|成绩|占比|权重/.test(text)) {
-      out.push({ pageNumber: Number(p.pageNumber), kind: 'assessment-unset', found: pcts, detail: `P${p.pageNumber} 写了考核百分比 ${pcts.map((w) => w + '%').join('、')}，但课程级事实尚未确定考核权重` });
-    }
-    if (facts.platform) {
-      const others = cf.conflictingPlatforms(text, facts.platform);
-      if (others.length) out.push({ pageNumber: Number(p.pageNumber), kind: 'platform', found: others, detail: `P${p.pageNumber} 平台名「${others.join('、')}」≠ 课程级事实「${facts.platform}」` });
-    }
+  const comps = facts.assessment?.components || [];
+  const a = cf.assessmentIssue(text, facts);
+  if (a && a.kind === 'assessment') out.push({ pageNumber: Number(p.pageNumber), kind: 'assessment', found: a.found, detail: `P${p.pageNumber} 考核语境中出现框架外百分比 ${a.found.map((w) => w + '%').join('、')}（框架：${comps.map((c) => `${c.name} ${c.weight}%`).join('、')}）` });
+  if (a && a.kind === 'assessment-unset') out.push({ pageNumber: Number(p.pageNumber), kind: 'assessment-unset', found: a.found, detail: `P${p.pageNumber} 写了考核百分比 ${a.found.map((w) => w + '%').join('、')}，但课程级事实尚未确定考核权重` });
+  if (facts.platform) {
+    const others = cf.conflictingPlatforms(text, facts.platform);
+    if (others.length) out.push({ pageNumber: Number(p.pageNumber), kind: 'platform', found: others, detail: `P${p.pageNumber} 平台名「${others.join('、')}」≠ 课程级事实「${facts.platform}」` });
   }
   return out;
 }
+
+/** rewrite 可改的字段：要点 + 口播 + 这几个正文字段（标题 / 排版 / 配图不动）——2026-10-04 旧百分比藏在副标题/数据点里时，只换要点改不干净 */
+const REWRITE_TEXT_FIELDS = ['subtitle', 'dataPoint', 'caseExample', 'interactionPrompt'];
 
 function buildUserPrompt({ courseName, lessonMeta, missing, pages, injection, issues = [] }) {
   const lines = [
@@ -67,6 +70,15 @@ function buildUserPrompt({ courseName, lessonMeta, missing, pages, injection, is
     issues.length ? '' : '',
     issues.length ? `## 与课程级事实不符的页（用 rewrite op 改，coversIssue 填 "P<页号>:<kind>"）` : '',
     ...issues.map((x, i) => `${i + 1}. P${x.pageNumber}:${x.kind} —— ${x.detail}`),
+    // 2026-10-04：不符页给全文——旧百分比/平台名常藏在副标题、数据点里，只看要点摘要的 AI 改不干净（第 8 节「不符页 1 → 1」）
+    issues.length ? '' : '',
+    issues.length ? `## 不符页全文（rewrite 要把下面每个字段里的问题都改掉；副标题/数据点/案例/互动提示有问题时，用 rewrite 的 fields 给出改后全文）` : '',
+    ...[...new Set(issues.map((x) => Number(x.pageNumber)))].map((pn) => {
+      const p = pages.find((y) => Number(y.pageNumber) === pn) || {};
+      const kc = (Array.isArray(p.keyContent) ? p.keyContent : []).map((k) => kg.flatText(k)).join('；');
+      return [`- P${pn} 标题：${p.title || ''}`, p.subtitle ? `  副标题(subtitle)：${kg.flatText(p.subtitle)}` : '', `  要点(keyContent)：${kc}`, p.speakerNotes ? `  口播(speakerNotes)：${kg.flatText(p.speakerNotes).slice(0, 600)}` : '',
+        ...REWRITE_TEXT_FIELDS.filter((f) => f !== 'subtitle' && p[f]).map((f) => `  ${f}：${kg.flatText(p[f]).slice(0, 300)}`)].filter(Boolean).join('\n');
+    }),
     '',
     `## 现有课件页面（共 ${pages.length} 页）`,
     ...pages.map((p) => `- P${p.pageNumber} [${p.pageType || ''}] ${p.title || ''}｜要点：${(Array.isArray(p.keyContent) ? p.keyContent : []).slice(0, 4).join('；').slice(0, 120)}｜layout=${p.layoutType || ''}`),
@@ -90,7 +102,6 @@ function validateOps(parsed, pages, missing, { issues = [], facts = null } = {})
   const pageNos = new Set(pages.map((p) => Number(p.pageNumber)));
   const labels = new Set(missing.map((m) => m.label));
   const issueKeys = new Set(issues.map((x) => `P${x.pageNumber}:${x.kind}`));
-  const allowedW = new Set(((facts && facts.assessment && facts.assessment.components) || []).map((c) => String(c.weight)).filter((w) => w && w !== 'null' && w !== 'undefined'));
   const covered = new Set();
   let inserts = 0;
   const clean = [];
@@ -108,15 +119,24 @@ function validateOps(parsed, pages, missing, { issues = [], facts = null } = {})
       const kc = (Array.isArray(op.keyContent) ? op.keyContent : []).map((x) => String(x || '').trim()).filter(Boolean);
       const notes = String(op.speakerNotes || '').trim();
       if (!kc.length) { drop(`rewrite P${pn} 没给新的 keyContent`); continue; }
-      const text = [...kc, notes].join('\n');
-      // 2026-08-25 F13：与复核端 INV8 同口径 —— 考核框架未定时，只管"考核语境下的百分比"，
-      //   不再把"完播率 80%"这类教学数据当成编造的考核权重一并拒收。
-      const pcts = cf.percentsIn(text);
-      const badPct = allowedW.size ? pcts.filter((w) => !allowedW.has(w)) : (cf.isAssessmentContext(text) ? pcts : []);
-      if (badPct.length) { drop(`rewrite P${pn} 改后仍有${allowedW.size ? '框架外' : '考核语境的'}百分比 ${badPct.join('/')}%`); continue; }
-      const badPl = facts && facts.platform ? cf.conflictingPlatforms(text, facts.platform) : [];
-      if (badPl.length) { drop(`rewrite P${pn} 仍含非课程级事实的平台名「${badPl.join('、')}」`); continue; }
-      clean.push({ op: 'rewrite', pageNumber: pn, coversIssue: key, keyContent: kc.slice(0, 8), speakerNotes: notes });
+      const src = op.fields && typeof op.fields === 'object' ? op.fields : op;
+      const fields = {};
+      REWRITE_TEXT_FIELDS.forEach((f) => { if (typeof src[f] === 'string') fields[f] = src[f].trim(); });
+      // 2026-10-04：改后校验 = 把改动套到整页上，用与复核同一把尺（pageFactsIssues → cf.assessmentIssue）复检。
+      //   旧实现只查 AI 新给的要点+口播：副标题/数据点里残留的旧百分比查不到，落库后复核照报，「不符页 1 → 1」。
+      const orig = pages.find((p) => Number(p.pageNumber) === pn) || {};
+      const sim = { ...orig, keyContent: kc.slice(0, 8), ...(notes ? { speakerNotes: notes } : {}), ...fields };
+      const left = pageFactsIssues(sim, facts).filter((x) => `P${pn}:${x.kind}` === key || !issueKeys.has(`P${pn}:${x.kind}`));
+      if (left.length) {
+        const x = left[0];
+        const where = ['title', 'subtitle', 'keyContent', 'speakerNotes', 'dataPoint', 'caseExample', 'interactionPrompt']
+          .filter((f) => x.found.some((w) => kg.flatText(sim[f]).includes(x.kind === 'platform' ? w : `${w}%`) || (x.kind !== 'platform' && kg.flatText(sim[f]).includes(`${w} %`))));
+        const fieldTip = where.length ? `（在 ${where.join('/')} 里）` : '';
+        if (x.kind === 'platform') drop(`rewrite P${pn} 仍含非课程级事实的平台名「${x.found.join('、')}」${fieldTip}`);
+        else drop(`rewrite P${pn} 改后仍有${x.kind === 'assessment' ? '框架外' : '考核语境的'}百分比 ${x.found.join('/')}%${fieldTip}`);
+        continue;
+      }
+      clean.push({ op: 'rewrite', pageNumber: pn, coversIssue: key, keyContent: kc.slice(0, 8), speakerNotes: notes, fields });
       fixedIssues.add(key);
       continue;
     }
@@ -159,6 +179,7 @@ function applyOps(pages, ops, { stamp = Date.now() } = {}) {
     const p = list.find((x) => Number(x.pageNumber) === op.pageNumber); if (!p) continue;
     p.keyContent = op.keyContent.slice();
     if (op.speakerNotes) p.speakerNotes = op.speakerNotes;
+    Object.entries(op.fields || {}).forEach(([f, v]) => { if (REWRITE_TEXT_FIELDS.includes(f)) p[f] = v; });
     p._factsFix = { ...(p._factsFix || {}), at: new Date(stamp).toISOString(), issue: op.coversIssue };
     rewritten.push({ pageNumber: op.pageNumber, issue: op.coversIssue });
   }
@@ -205,4 +226,17 @@ async function shiftPageImages(db, notebookId, lessonNumber, shifts) {
   return n;
 }
 
-module.exports = { MAX_INSERT, PAGE_FIELDS, pagesOf, missingKnowledgePoints, factsIssues, buildUserPrompt, parseOps, validateOps, applyOps, shiftPageImages };
+/**
+ * 本节「AI 补漏/对齐」此刻能修什么（2026-10-04：复核面板按钮只在 total>0 时亮）。
+ * 与 handler 用同一对函数算——按钮亮 ⇔ 点了真有东西可修；修不动的（如 INV8-weight-dup）不再让按钮常亮。
+ * @returns {{ missing: string[], issues: string[], total: number }}
+ */
+function fixableSummary(artifact, notebook) {
+  let missing = [];
+  try { if (notebook?.knowledgeGraph?.nodes?.length) missing = missingKnowledgePoints(artifact, notebook).map((m) => m.label); } catch (_) { missing = []; }
+  const iss = factsIssues(artifact, notebook);
+  // codes 与复核 finding.code 对齐（INV9-coverage / INV8-<kind>），复核 handler 据此扣掉老师点过「忽略」的项
+  return { missing, issues: iss.map((x) => x.detail), codes: iss.map((x) => `INV8-${x.kind}`), total: missing.length + iss.length };
+}
+
+module.exports = { MAX_INSERT, PAGE_FIELDS, REWRITE_TEXT_FIELDS, pagesOf, missingKnowledgePoints, factsIssues, pageFactsIssues, fixableSummary, buildUserPrompt, parseOps, validateOps, applyOps, shiftPageImages };

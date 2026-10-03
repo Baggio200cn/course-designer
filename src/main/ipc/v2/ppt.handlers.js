@@ -804,10 +804,7 @@ function register(ipcMain, getDeps) {
       if (!notebookId || !lessonNumber) return { success: false, error: '缺 notebookId / lessonNumber' };
       const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
-      if (!(notebook.knowledgeGraph && Array.isArray(notebook.knowledgeGraph.nodes) && notebook.knowledgeGraph.nodes.length)) {
-        // 2026-09-08 批量「AI 先修」在没有知识点清单的课上每节都报失败、进「问题」清单吓老师：没清单不是错，是无据可修 → 成功 + nothingToFix + 提示
-        return { success: true, data: { nothingToFix: true, skippedReason: 'no-knowledge-list', note: '还没有知识点清单——先修跳过；要按知识点补漏请先到教学设计阶段「🧩 知识点清单」提议并确认' } };
-      }
+      const hasKg = Boolean(notebook.knowledgeGraph && Array.isArray(notebook.knowledgeGraph.nodes) && notebook.knowledgeGraph.nodes.length);
       const kgSvc = require('../../services/knowledge-graph.service');
       const cov = require('../../services/ppt-coverage-fix.service');
       const arts = await db.listArtifacts({ notebookId }) || [];
@@ -815,9 +812,14 @@ function register(ipcMain, getDeps) {
       if (!artifact) return { success: false, error: `第 ${lessonNumber} 节没有课件产物` };
       const pages = cov.pagesOf(artifact);
       if (!pages.length) return { success: false, error: `第 ${lessonNumber} 节课件是空壳（0 页）` };
-      const missing = cov.missingKnowledgePoints(artifact, notebook);
+      // 2026-10-04：没有知识点清单时只跳过「补漏」，「对齐课程级事实」照做（此前整个提前返回，考核/平台不符也修不了）
+      const missing = hasKg ? cov.missingKnowledgePoints(artifact, notebook) : [];
       const issues = cov.factsIssues(artifact, notebook);   // 三期 #5：课程级事实不符页（考核权重/平台名）
-      if (!missing.length && !issues.length) return { success: true, data: { nothingToFix: true, lessonNumber, pageCount: pages.length } };
+      if (!missing.length && !issues.length) {
+        // 2026-09-08 批量「AI 先修」在没有知识点清单的课上每节都报失败、进「问题」清单吓老师：没清单不是错，是无据可修 → 成功 + nothingToFix + 提示
+        if (!hasKg) return { success: true, data: { nothingToFix: true, skippedReason: 'no-knowledge-list', note: '还没有知识点清单——先修跳过；要按知识点补漏请先到教学设计阶段「🧩 知识点清单」提议并确认' } };
+        return { success: true, data: { nothingToFix: true, lessonNumber, pageCount: pages.length } };
+      }
       const aiClient = await createAiClient(payload);
       if (!aiClient) return { success: false, error: '未配置 AI 客户端' };
       const systemPrompt = fsx.readFileSync(pathx.join(__dirname, '../../../../prompts/ppt-coverage-fix.md'), 'utf8');

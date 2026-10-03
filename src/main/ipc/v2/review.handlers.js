@@ -65,6 +65,13 @@ function register(ipcMain, getDeps) {
           if (ignored.size) {
             result.items = result.items.map((it) => {
               const kept = (it.findings || []).filter((f) => !ignored.has(`${it.lessonNumber}:${f.code}`));
+              // 2026-10-04：「AI 补漏/对齐」可修项也扣掉老师忽略的（按钮只在仍有可修项时亮）
+              if (it.coverageFix) {
+                const c = it.coverageFix; const ign = (code) => ignored.has(`${it.lessonNumber}:${code}`);
+                const missing = ign('INV9-coverage') ? [] : (c.missing || []);
+                const keep = (c.codes || []).map((code, i) => [code, (c.issues || [])[i]]).filter(([code]) => !ign(code));
+                it = { ...it, coverageFix: { missing, issues: keep.map((x) => x[1]), codes: keep.map((x) => x[0]), total: missing.length + keep.length } };
+              }
               if (kept.length === (it.findings || []).length) return it;
               const blocks = kept.filter((f) => f.level === 'block').length;
               const warns = kept.filter((f) => f.level === 'warn').length;
