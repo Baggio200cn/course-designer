@@ -8,6 +8,7 @@
  * 纯展示；所有回调来自 V2App 现有函数。
  */
 import React from 'react';
+import LibraryCleanup from './LibraryCleanup';   // 2026-10-04 课程库历史文件清理（老师选方案 A）
 
 function fmtMin(ms) {
   const m = Math.round((Number(ms) || 0) / 60000);
@@ -36,6 +37,7 @@ export default function ContextDrawer({
   sourceModeCtl = null,   // 2026-09-08 来源契约三档：{ mode, set(mode) }
   onClose = null,         // 2026-09-08 老师「不能关闭」：新壳里抽屉盖住了顶栏的开关按钮，抽屉自己要有关闭
 }) {
+  const [showCleanup, setShowCleanup] = React.useState(false);
   const chips = [];
   if (notebook?.courseCode) chips.push(['📋', notebook.courseCode]);
   if (Number(notebook?.totalHours) > 0) chips.push(['⏱', `${notebook.totalHours} 学时`]);
@@ -85,6 +87,13 @@ export default function ContextDrawer({
         <section className="v48-dsec">
           <h4>课程库</h4>
           <p className="v2-hint">各环节「确认」后的成品自动归档到课程库。</p>
+          {notebook && notebook.id ? (
+            <div style={{ marginBottom: 6 }}>
+              <button type="button" className="v2-btn v2-btn-xs" data-testid="library-cleanup-open" onClick={() => setShowCleanup(true)}
+                title="列出课程库旧版本与配图废图，确认后移进回收站（7 天内可恢复，到期服务器自动删除）">🧹 清理历史文件</button>
+            </div>
+          ) : null}
+          {showCleanup ? <LibraryCleanup notebookId={notebook.id} onClose={() => setShowCleanup(false)} /> : null}
           {isWeb ? (
             <>
               {/* 2026-10-04 老师：下载 zip 要包含配图、设计、课件、讲稿、测验、作业、微课提示词——交付包（推荐） */}
