@@ -714,6 +714,13 @@ function register(ipcMain, getDeps) {
           console.log(`[v2:generatePptPlan] 数字与要点条数不一致，已自动改 ${cc.fixes.length} 处：` + cc.fixes.map((f) => `P${f.pageNumber} ${f.field} ${f.from}→${f.to}${f.counter}`).join('；'));
         }
       } catch (e) { console.warn('[v2:generatePptPlan] 数字条数一致性检查失败（放行）：' + e.message); }
+      // 2026-10-03 第二批「课件对照教学设计」AI 审查（唯一实现 ppt-design-review.service）：非五段课程每节 1 次，只报不改（记到页 _designReview，批量复核列出）
+      try {
+        if (designContent && !require('../../../shared/teaching-mode').designUsesFivePhase(designContent)) {
+          const issues = await require('../../services/ppt-design-review.service').reviewPagesAgainstDesign({ aiClient, designContent, pages, lessonMeta, learners: String((notebook && notebook.learnerProfile) || '') });
+          if (issues.length) console.log(`[v2:generatePptPlan] 课件对照设计审查：${issues.length} 处提醒（${issues.map((i) => `P${i.page}`).join('、')}）`);
+        }
+      } catch (e) { console.warn('[v2:generatePptPlan] 课件对照设计审查失败（放行）：' + e.message); }
       // 2026-10-01 老师拍板 D：带合法 diagram 的步骤页 / 路线图页自动 needImage=true（唯一判定 diagram-renderer.applyDiagramNeedImage）
       try {
         const dr = require('../../services/diagram-renderer.service');

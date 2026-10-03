@@ -514,6 +514,11 @@ function reviewPptLesson(artifact, { notebook, allArtifacts } = {}) {
     const pg = Array.isArray(artifact?.content?.pptPages) ? artifact.content.pptPages : (Array.isArray(artifact?.content?.pages) ? artifact.content.pages : []);
     for (const d of cc.describeAutoFixes(pg, where)) { findings.push({ level: 'warn', code: 'PPT-count-autofixed', where, fixable: false, detail: d }); countWarns += 1; }
     for (const f of cc.checkPagesCountMismatch(pg, where)) { findings.push({ level: 'warn', code: 'PPT-count-mismatch', where: f.where, fixable: false, detail: f.detail }); countWarns += 1; }
+    // 2026-10-03 课件对照教学设计：生成时已自动对齐的（_designFix）告诉老师改了什么；AI 审查出的不一致（_designReview）请老师确认
+    pg.forEach((p) => {
+      (Array.isArray(p && p._designFix) ? p._designFix : []).forEach((d) => { findings.push({ level: 'warn', code: 'PPT-design-autofixed', where: `${where} P${p.pageNumber}`, fixable: false, detail: String(d) }); countWarns += 1; });
+      (Array.isArray(p && p._designReview) ? p._designReview : []).forEach((d) => { findings.push({ level: 'warn', code: 'PPT-design-review', where: `${where} P${p.pageNumber}`, fixable: false, detail: `与教学设计不一致：${String(d)}` }); countWarns += 1; });
+    });
   } catch (_) { /* ignore */ }
   return { status: countWarns ? 'warn' : 'ok', blockCount: 0, warnCount: countWarns, findings: findings.map((f) => ({ ...f, fixable: false })) };
 }

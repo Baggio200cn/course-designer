@@ -219,6 +219,47 @@ function partCapDedupe() {
     'prompt：非五段副本加「页间不重叠 / 不顺带重复提醒」；广纺织原件不动');
 }
 
+async function partDesignAlignment() {
+  console.log('\n⑨ 课件对齐教学设计（2026-10-03 FDE 第 1 节第 6 轮真实课件：重难点复述三页 / 路线图冒充学习目标 / 作业与设计不符）');
+  const al = require(path.join(ROOT, 'src/shared/ppt-design-alignment.js'));
+  const fx = JSON.parse(read('scripts/e2e/fixtures/ppt-design-alignment/fde-l1-round6.json'));
+  const pages = JSON.parse(JSON.stringify(fx.pages));
+  const r = al.alignPagesToDesign(pages, fx.design);
+  const titles = r.pages.map((p) => p.title);
+  ok(r.report.recapDropped.map((c) => c.title).join() === '架构落地,合规使用' && titles.includes('工具适配') && !titles.includes('架构落地') && !titles.includes('合规使用'),
+    'S5 / S9 / S12 都是 3 条难点的复述 → 只留第一张 S5，S9「架构落地」S12「合规使用」删掉；其余页一张不少');
+  const remind = r.pages.filter((p) => p.title !== '学习目标').flatMap((p) => (p.keyContent || []).filter((x) => al.REMINDER_RE.test(String(x))).map(() => p.title));   // 目标页的素养目标「合规交付意识」是设计原文，不算重复提醒
+  ok(remind.length === 1 && remind[0] === '痛点导入', `合规 / 脱敏提醒只在第一次出现处（痛点导入）讲一次（原来 ${fx.pages.flatMap((p) => p.keyContent.filter((x) => al.REMINDER_RE.test(x))).length} 处）`);
+  ok(r.pages[1].title === '学习目标' && r.pages[1].keyContent.length === 3 && /^知识目标：/.test(r.pages[1].keyContent[0]) && /^素养目标：/.test(r.pages[1].keyContent[2]) && r.pages[2].title === '本节流程',
+    '路线图页标题「学习目标」→「本节流程」；封面后按设计补一页真正的学习目标（知识 / 技能 / 素养）');
+  const sum = r.pages.find((p) => p.pageType === '总结收束');
+  ok(sum && sum.keyContent.some((x) => /^课后作业：完成Claude Code访谈实操，产出1份政企场景POC需求spec；梳理1个智慧客服或运维场景的可验证交付改造方案/.test(x)) && !sum.keyContent.some((x) => /形成1页要点文档/.test(x)),
+    '总结页作业换成教学设计课后作业原文（原来「形成 1 页要点文档」）');
+  ok(r.pages.every((p, i) => p.pageNumber === i + 1) && r.pages.length === fx.pages.length - 2 + 1, '页号按顺序重排（删 2 补 1）');
+  ok(r.pages.filter((p) => Array.isArray(p._designFix) && p._designFix.length).length >= 4, '每处自动改动记在页上 _designFix（批量复核据此告诉老师改了什么）');
+  const gzLike = [{ pageNumber: 1, pageType: '封面', title: '服装传播', keyContent: [] }, { pageNumber: 2, pageType: '知识讲解', title: '学习目标', keyContent: ['a', 'b', 'c'] }];
+  ok(al.ensureObjectivesPage(gzLike, fx.design) === null, '已经有真正的学习目标页 → 不再补');
+  const pipe = read('src/main/script/ppt-pipeline-v2.js');
+  ok(/alignPagesToDesign\(pages, designContent\)/.test(pipe) && pipe.indexOf('alignPagesToDesign(pages, designContent)') > pipe.indexOf('if (_flexDesign) {\n    const _cc'), '生成端只在非五段收口里调用（广纺织不调）');
+  ok(/【本节课后作业（教学设计原文，写作业只能照此写，不得另编）】/.test(pipe) && /if \(_flexDesign && \/总结\/\.test/.test(pipe), '总结页生成时带上设计课后作业原文（原来没切片，只能编）');
+  ok(/教学重点 \/ 难点不单独做「复述页」/.test(read('prompts/ppt-outline-flexible.md')) && !/复述页/.test(read('prompts/ppt-outline.md')), 'prompt：非五段大纲副本「重难点不单独做复述页 / 路线图不冒充目标」；广纺织原件不动');
+  ok(/_designFix: page\._designFix/.test(read('src/main/index.js')) && /_designReview: page\._designReview/.test(read('src/main/index.js'))
+    && /PPT-design-autofixed/.test(read('src/main/services/batch-review.service.js')) && /PPT-design-review/.test(read('src/main/services/batch-review.service.js')), '落库白名单保留 _designFix / _designReview；批量复核列出');
+
+  console.log('\n⑩ AI 审查：课件对照教学设计（只报不改）');
+  const rv = require(path.join(ROOT, 'src/main/services/ppt-design-review.service.js'));
+  const pp = JSON.parse(JSON.stringify(fx.pages));
+  let seenPrompt = null;
+  const ai = { chatJson: async (a) => { seenPrompt = a; return '{"issues":[{"page":14,"problem":"写「当堂完成环境部署」，设计把环境部署放在课前任务","suggestion":"改为课前完成环境部署"},{"page":99,"problem":"不存在的页","suggestion":"x"}]}'; } };
+  const issues = await rv.reviewPagesAgainstDesign({ aiClient: ai, designContent: fx.design, pages: pp, lessonMeta: { lessonNumber: 1, topic: '我们如何用 Claude Code' }, learners: '中国移动人工智能研究室业务 FDE（在职工程师）' });
+  ok(issues.length === 1 && issues[0].page === 14 && /课前任务/.test(pp.find((p) => p.pageNumber === 14)._designReview[0]), '问题记到对应页 _designReview；页号不存在的（AI 幻觉）丢掉');
+  ok(/课前任务：.*环境校验/.test(seenPrompt.userPrompt) && /课后作业：/.test(seenPrompt.userPrompt) && /教学环节：情境导入与课程总览（15分钟）/.test(seenPrompt.userPrompt) && /学员：中国移动/.test(seenPrompt.userPrompt) && /只报这四类/.test(seenPrompt.systemPrompt),
+    '审查输入带设计的环节时长 / 课前任务 / 课后作业 / 学员身份（审查依据齐全）');
+  ok((await rv.reviewPagesAgainstDesign({ aiClient: { chatJson: async () => { throw new Error('429'); } }, designContent: fx.design, pages: JSON.parse(JSON.stringify(fx.pages)) })).length === 0, 'AI 调用失败 → 不报、不抛错（不阻断生成）');
+  const ph = read('src/main/ipc/v2/ppt.handlers.js');
+  ok(/!require\('\.\.\/\.\.\/\.\.\/shared\/teaching-mode'\)\.designUsesFivePhase\(designContent\)/.test(ph) && /reviewPagesAgainstDesign\(\{ aiClient, designContent, pages, lessonMeta/.test(ph), '生成课件落库前调用一次；五段法（广纺织）不调');
+}
+
 (async () => {
   console.log('\n═══ verify-courseware-content-quality · 课件内容质量四项系统修复 ═══');
   partPerson();
@@ -228,6 +269,7 @@ function partCapDedupe() {
   partLayout();
   await partReattach();
   partCapDedupe();
+  await partDesignAlignment();
   ok(/verify-courseware-content-quality\.js/.test(read('package.json').split('"verify:gate"')[1] || ''), '本门禁已串进 verify:gate');
   console.log(`\n═══ 结果：${pass}/${pass + fail} 通过 ═══`);
   process.exit(fail ? 1 : 0);

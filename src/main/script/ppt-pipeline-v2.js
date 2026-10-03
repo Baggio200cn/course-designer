@@ -1178,6 +1178,11 @@ async function generatePptPlanV2(params) {
       excerpt = `${excerpt}\n\n【下节预告素材（来自真实进度表/教学设计，可写入下节预告）】下一节主题：${nextLessonTopic}`;
     }
     // 2026-10-02 老师核查第1节：致谢页没拿到下节标题只能编（「核心命令实操」与总结页「选对模型」矛盾）——非五段课程致谢页同样喂真标题（广纺织 prompt 原样）
+    // 2026-10-03 设计的课后作业原来没切片喂给课件（总结页只能编）——非五段课程总结页带上设计原文
+    if (_flexDesign && /总结/.test(String(page.pageType || ''))) {
+      const _hw = require('../../shared/ppt-design-alignment').homeworkOf(designContent);
+      if (_hw.length) excerpt = `${excerpt}\n\n【本节课后作业（教学设计原文，写作业只能照此写，不得另编）】\n${_hw.map((h, i) => `${i + 1}. ${h}`).join('\n')}`;
+    }
     if (_flexDesign && /谢谢|感谢/.test(String(page.pageType || ''))) {
       excerpt = `${excerpt}\n\n【致谢页写作约束】${nextLessonTopic ? `若写下节预告，只能写真实进度表里的下一节：${nextLessonTopic}；` : '没有下节信息，不写下节预告；'}不要编造平台名称、答疑时效、助教安排等素材里没有的承诺。`;
     }
@@ -1272,7 +1277,7 @@ async function generatePptPlanV2(params) {
 
   // 秒停：本节生成期间被取消 → 直接中止整节（不落任何兜底页，交由上层标记"已停止"）
   if (isGenerationCancelled()) throw makeCancelledError();
-  const pages = results.map((r) => r.ok ? r.value : r);
+  let pages = results.map((r) => r.ok ? r.value : r);   // 2026-10-03 let：对齐教学设计会删复述页 / 补目标页
   // failedCount 由三部分组成：
   //   (a) withConcurrency 内部失败（极少，因为 generateOnePageDetail 自己 catch 了）
   //   (b) 返回值里带 _generateError 标记（兜底页）
@@ -1306,6 +1311,16 @@ async function generatePptPlanV2(params) {
     // 2026-10-03 跨页去重（唯一实现 shared/ppt-page-dedupe）：讲解页里与前面页重复的要点删掉（步骤 / 验收 / 总结页不动，每页至少留 2 条）
     const _dd = require('../../shared/ppt-page-dedupe').dedupeAcrossPages(pages);
     if (_dd.length) console.log(`[ppt-pipeline-v2] 跨页去重：删 ${_dd.length} 条（${_dd.map((c) => `P${c.pageNumber}≈P${c.like.pageNumber}`).join('、')}）`);
+    // 2026-10-03 课件对齐教学设计（唯一实现 shared/ppt-design-alignment）：重难点复述页只留一张、合规提醒只讲一次、路线图不冒充学习目标、
+    //   没有目标页就按设计三维目标补、总结页作业用设计课后作业原文
+    try {
+      const _al = require('../../shared/ppt-design-alignment').alignPagesToDesign(pages, designContent);
+      if (_al.report) {
+        pages = _al.pages;
+        const rp = _al.report;
+        console.log(`[ppt-pipeline-v2] 对齐教学设计：删复述页 ${rp.recapDropped.length}（${rp.recapDropped.map((c) => c.title).join('、')}）· 删重复合规提醒 ${rp.remindersDropped.length} · 路线图改名 ${rp.routeRenamed.length} · 补目标页 ${rp.objectivesAdded ? 1 : 0} · 作业对齐 ${rp.homework ? 1 : 0}`);
+      }
+    } catch (e) { console.warn('[ppt-pipeline-v2] 对齐教学设计失败（放行）：' + e.message); }
   }
 
   await emit('detail-all-done', { totalPages: pages.length, failedCount });

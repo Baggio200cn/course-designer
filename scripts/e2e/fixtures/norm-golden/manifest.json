@@ -479,7 +479,7 @@
     "resultSha256": "45719d40892b69e0fe3c856c75d6e0b57f018a857199bf2a49f42d9a837a39f7"
    },
    "ppt-L1": {
-    "callCount": 9,
+    "callCount": 10,
     "callShas": [
      "21dc29fe245dd0cd3d47b0a863d0f8a11465563b5318a4ca9bd70ab8a8399c97",
      "21e105409bac66567d7abe1edc67d110ed3b148e59a946aeb4a7ccc9237bd18c",
@@ -487,55 +487,56 @@
      "5115a2690df0a669b8ed5693a4a9d1f188889090f426a5e8288f081948e33ea9",
      "5cce2cd7e6c09c97d2b6d4a8c94fbb6e333fe0619b5ea4094170c7ca5cb5061c",
      "a1abd59824b4755d80234a2847f92dd6d2d1fb6293916364d93f6bef82fbf034",
-     "ad6f4a8518459a843eb40c7e8ae7dede77650b5d0d03150d4e238d8edc68da5c",
      "ba525a158a00939e7576a44ece504c9b7d3d3ff75e1ef20bf9e7083e730791f9",
-     "bab07ca44ac9027de8858ff16083c0ad5bc99f2558fa0fbf394cea1c43df5637"
+     "bab07ca44ac9027de8858ff16083c0ad5bc99f2558fa0fbf394cea1c43df5637",
+     "e239ce4f07a5b7f01126f74ea1a1cbd1bddcf5f50d6fbe9560d55c9b10acb975",
+     "f752987fef0494ecc94b6e3fa3cf5cd89d38d7561b698bcf6fd26dc398c94645"
     ],
-    "resultSha256": "18667c012910d23c6f6b1854a1afe0f6cda032e2e1cee5a7d98b9d5203084dc8"
+    "resultSha256": "0d748529fab8e3005ffd8b4d37d64c6de51be18eb34d95781652cb4153ade13b"
    },
    "l3-judge-L1": {
     "callCount": 1,
     "callShas": [
-     "0dfedf73a6438eeff75fd573239676fd99f8ef3c4257841caed4040df25d5ef9"
+     "4af68c4c7645acefa0a2be4aba0dbe51e41a0bb3d72b1b7847fa3d4932e53f50"
     ],
-    "resultSha256": "c8e1ef4804e9623eb98e006a3f3e60214b6de8b5fc7f5a9a28b40d7e6e17d90f"
+    "resultSha256": "eaf8d967146a0866099577b1def8d664e30e647d855846d0843a528b11884b36"
    },
    "lecture-L1": {
     "callCount": 3,
     "callShas": [
-     "0ab628f3053e3d0469bc1233c998a4e18d43592b630c895f683b108cda3d6d1b",
-     "2029762a78526f11ecdfc6654120d252bfb9a4385955fcf41f4575e5728ffdf5",
-     "658db26ba6a102e1fdcfe819826d794bdf87461ec8914250a870c043c626cf3e"
+     "393ed3e39041de993b1681ef404075235bef20601add790cf90e83f022e6d4bb",
+     "7ef40fb1ee6dc581699ea09185593790b3ae06cb1197fd2824c566eea5f98536",
+     "f4dc83dde7c62457ddd94bd3673de6fdf4e772136354b085bce33c90f3115743"
     ],
-    "resultSha256": "2b7028e6e7d7ee1f0c6abbf5ee11e9586ce67e6c34e9b3f5bf52457bc0908141"
+    "resultSha256": "932baf53ee36779a5e39c273dae7b8fcc54159797fcdfb53638ca79033848e16"
    },
    "quiz-L1": {
     "callCount": 1,
     "callShas": [
-     "7b564a117e2ef62145dd7144e5dc572200b318bac0abe1ad353d689799918ac1"
+     "2753032813534e3f052b5fde0adfb6bbe23155c36be3de2ac682a7d47901f714"
     ],
     "resultSha256": "88b9d6f07addf1bb2ca40eaad7a7a144ceea8e29ceeabaeaf9482876d4bc9544"
    },
    "homework-L1": {
     "callCount": 1,
     "callShas": [
-     "bd82b72d2522f020b2c77fe69e3733aca0ee5d9ba58aa2df4ab8211b5f61d535"
+     "53d1ef1db24fc2f3c778d05f432528999995352a6e847cbd3919e7278ac0a48f"
     ],
     "resultSha256": "74b566b2dfd736d8a64fce8117c151615cc4fa7ddce18e38674df275e3b7aebb"
    },
    "video-L1": {
     "callCount": 1,
     "callShas": [
-     "014d0a1291dcf4c7066aaa7127d3979ae9de76b2c7796400c85bbc936738e6c2"
+     "4a60a677347ebe9e24e4125648e5a50d6bf3a4c1642f4057c186c4510677a838"
     ],
     "resultSha256": "9425d5785015580f15b20465179902cfcd556e7ef0b7cbb0b4ae76d7d81950dc"
    },
    "report-L1": {
     "callCount": 1,
     "callShas": [
-     "d1352f0412402b88672402ca185f347fcb93ca05ca413dcc266b3ea7c3a151f6"
+     "8268000e78121abc9f45b55b3f240503a12624f6e1abbe6be754f32fde32bcfd"
     ],
-    "resultSha256": "bbca80370abd4523f2ae4bb631d4fc7849c02aac3e44ef7d352c59c8c6c34015"
+    "resultSha256": "d90c1f45345964796c9734f9bbd4eb0bb42694eeb1e375c523a01d4046e8bbd3"
    },
    "infographic": {
     "callCount": 0,
@@ -545,7 +546,7 @@
    "review-stage": {
     "callCount": 0,
     "callShas": [],
-    "resultSha256": "82b2fe8d3c40db2c846acfd2059d099599a92ff7df1fd20e7ff2987d3c5e172e"
+    "resultSha256": "f4baa1a85c482278723272b5529b4174d8e9641f08cc42532c353fac1970b990"
    }
   }
  }

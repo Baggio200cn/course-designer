@@ -1008,6 +1008,9 @@ function normalizePptPage(page = {}, index = 0) {
     _failureReason: String(page._failureReason || ''),
     // 2026-10-01 生成时「数字与要点条数」自动改过的记录（批量复核据此报 warn）；没改过的页不带这个键（不改变旧页形状）
     ...(Array.isArray(page.countFix) && page.countFix.length ? { countFix: page.countFix.slice(0, 6) } : {}),
+    // 2026-10-03 生成时「对齐教学设计」改过的记录 / AI 对照设计审查的提醒（批量复核据此报 warn）；没有的页不带这两个键
+    ...(Array.isArray(page._designFix) && page._designFix.length ? { _designFix: page._designFix.slice(0, 6).map(String) } : {}),
+    ...(Array.isArray(page._designReview) && page._designReview.length ? { _designReview: page._designReview.slice(0, 6).map(String) } : {}),
     ...extras,
   });
 }

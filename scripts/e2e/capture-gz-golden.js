@@ -389,6 +389,7 @@ function defaultResponder(call) {
   if (sys.includes('参考资料相关性评判')) return P({ results: [] });
   if (sys.includes('资深的职业教育课堂讲稿专家')) return fakeLecture(user);
   if (sys.includes('"script"')) return P({ script: fakeLecture(user) });
+  if (sys.includes('职业培训课件的审稿人')) return P({ issues: [] });   // 2026-10-03 课件对照教学设计审查（prompts/ppt-design-review.md，仅非五段）
   UNKNOWN.push({ chain: REC.chain, sys: sys.slice(0, 120), user: user.slice(0, 200) });
   return '{}';
 }
