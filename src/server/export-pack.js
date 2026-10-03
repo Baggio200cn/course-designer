@@ -58,6 +58,7 @@ function stageZipEntries(absDir, baseName = path.basename(absDir)) {
   if (STAGE_DIR_RE.test(top)) return latestOnly(filesWithMtime(absDir)).map((f) => ({ ...f, name: path.join(baseName, path.relative(absDir, f.abs)).replace(/\\/g, '/') }));
   const out = [];
   for (const name of fs.existsSync(absDir) ? fs.readdirSync(absDir) : []) {
+    if (name === '_回收站') continue;   // 2026-10-04 回收站里是老师清理掉的历史文件，任何下载都不打
     const fp = path.join(absDir, name);
     let st; try { st = fs.statSync(fp); } catch (_) { continue; }
     if (st.isDirectory()) out.push(...stageZipEntries(fp, path.join(baseName, name)));

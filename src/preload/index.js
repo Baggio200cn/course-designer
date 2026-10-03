@@ -315,7 +315,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   batchRunCancelV2: (payload) => ipcRenderer.invoke('v2:batchRunCancel', payload),
   imageBatchRunStartV2: (payload) => ipcRenderer.invoke('v2:imageBatchRunStart', payload),   // 2026-09-27 配图批量交给服务器
   imageBatchRunStatusV2: (payload) => ipcRenderer.invoke('v2:imageBatchRunStatus', payload),
-  imageBatchRunCancelV2: (payload) => ipcRenderer.invoke('v2:imageBatchRunCancel', payload),   // 2026-09-26 B13②：「我看过了」
+  imageBatchRunCancelV2: (payload) => ipcRenderer.invoke('v2:imageBatchRunCancel', payload),
+  // 2026-10-04 课程库历史文件清理（老师选方案 A：清单 → 老师确认 → 回收站 7 天可恢复 → 到期清空）
+  libraryCleanupScanV2: (payload) => ipcRenderer.invoke('v2:libraryCleanupScan', payload),
+  libraryCleanupApplyV2: (payload) => ipcRenderer.invoke('v2:libraryCleanupApply', payload),
+  libraryRecycleListV2: (payload) => ipcRenderer.invoke('v2:libraryRecycleList', payload),
+  libraryRecycleRestoreV2: (payload) => ipcRenderer.invoke('v2:libraryRecycleRestore', payload),   // 2026-09-26 B13②：「我看过了」
   // 2026-09-29 课程会话（一门课 = 一个托管会话）B1：账本 + 状态机；v2:courseFlowStep 只给 Worker，不暴露
   courseFlowGetV2: (payload) => ipcRenderer.invoke('v2:courseFlowGet', payload),
   courseFlowOpenV2: (payload) => ipcRenderer.invoke('v2:courseFlowOpen', payload),
