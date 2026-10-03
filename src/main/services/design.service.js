@@ -585,6 +585,7 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
       keyPoints: [],
       difficulties: [],
       phaseName: '',
+      lessonNumber: Number(lessonMeta.lessonNumber) || 0,   // 2026-10-03 老师拍板 A：别节编号素材不参与（设计是课件的上游，串节从这里开始）
     }, { maxChars: 2200, purposes: ['content', 'example'] });
     if (hit.ok && hit.passages.length) {
       const NL = String.fromCharCode(10);

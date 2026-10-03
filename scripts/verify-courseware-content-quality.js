@@ -182,6 +182,27 @@ function partCapDedupe() {
   ];
   ok(dd.dedupeAcrossPages(goals).length === 0 && goals[1].keyContent.length === 3 && goals[2].keyContent.length === 3,
     '2026-10-03 回归：封面隐藏要点 / 学习目标页预告了后面内容，不算「讲过」——S2 学习目标保住 3 条，后面展开的页也不被删');
+  console.log('\n⑦ 素材按文件名编号对应节次（2026-10-03 老师拍板 A：第 1 节 S12 混进第 2 节的 tau2-bench）');
+  const tr = require(path.join(ROOT, 'src/main/services/textbook-retrieval.service.js'));
+  ok(tr.lessonOfFileName('01-how-we-claude-code.md') === 1 && tr.lessonOfFileName('02-rightmodel.md') === 2 && tr.lessonOfFileName('第06课_函数下.md') === 6
+    && tr.lessonOfFileName('第 6 节 教案.docx') === 6 && tr.lessonOfFileName('10-agent.md') === 10 && tr.lessonOfFileName('2026年行业报告.pdf') === 0 && tr.lessonOfFileName('课程标准.pdf') === 0,
+    '文件名开头的节次识别（01- / 第06课 / 第 6 节 / 10-）；「2026年…」「课程标准」这类不算编号');
+  const mats = [
+    { fileName: '01-how-we-claude-code.md', kind: '教材原文', purposes: ['content'], text: '本节考核：课堂表现占30%，当堂实操成果占40%，课后作业占30%。验收以 spec 产出质量为准。' },
+    { fileName: '02-rightmodel.md', kind: '教材原文', purposes: ['content'], text: '考核与验收：没有自有评测集的学员，采用 tau2-bench 航空客服域作为评测替身。' },
+    { fileName: '课程标准.pdf', kind: '教材原文', purposes: ['content'], text: '课程考核原则：过程性评价与结果性评价结合，验收标准公开。' },
+  ];
+  const hit = tr.retrieveForLesson(mats, { topic: '实操验收标准', keyPoints: ['考核', '验收'], lessonNumber: 1 }, { purposes: ['content'] });
+  const srcs = new Set((hit.passages || []).map((p) => p.source));
+  ok(hit.ok && srcs.has('01-how-we-claude-code.md') && srcs.has('课程标准.pdf') && !srcs.has('02-rightmodel.md') && !/tau2/.test(JSON.stringify(hit.passages)),
+    '第 1 节检索：本节文件 + 通用文件入围，第 2 节编号文件（tau2-bench）不参与');
+  const hit2 = tr.retrieveForLesson(mats, { topic: '实操验收标准', keyPoints: ['考核', '验收'], lessonNumber: 2 }, { purposes: ['content'] });
+  ok(hit2.ok && !(hit2.passages || []).some((p) => p.source === '01-how-we-claude-code.md'), '第 2 节检索同理：不用第 1 节文件');
+  const hit0 = tr.retrieveForLesson(mats, { topic: '实操验收标准', keyPoints: ['考核', '验收'] }, { purposes: ['content'] });
+  ok(hit0.ok && new Set((hit0.passages || []).map((p) => p.source)).size === 3, '没有节次的检索（整门课层面）→ 三个文件都可用（原样）');
+  const callers = ['src/main/services/design.service.js', 'src/main/services/quiz.service.js', 'src/main/services/homework.service.js'];
+  ok(callers.every((f) => /lessonNumber: Number\(lessonMeta\.lessonNumber\) \|\| 0,   \/\/ 2026-10-03 老师拍板 A/.test(read(f))),
+    '教学设计 / 测验 / 作业的素材检索都带本节节次（课件、讲稿原来就带）——串节的上游（设计）一并堵住');
   ok(/const _dd = require\('\.\.\/\.\.\/shared\/ppt-page-dedupe'\)\.dedupeAcrossPages\(pages\);/.test(pipe) && pipe.indexOf('const _dd =') > pipe.indexOf('if (_flexDesign) {\n    const _cc') , '生成端：跨页去重只在非五段课程收口里调用（广纺织产物逐字不变）');
   ok(/页与页讲的内容不能重叠/.test(read('prompts/ppt-outline-flexible.md')) && /不顺带重复别页的提醒/.test(read('prompts/ppt-page-detail-flexible.md'))
     && !/页与页讲的内容不能重叠/.test(read('prompts/ppt-outline.md')) && !/不顺带重复别页的提醒/.test(read('prompts/ppt-page-detail.md')),
