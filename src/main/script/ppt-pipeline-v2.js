@@ -945,8 +945,10 @@ async function generateOnePageDetail({
   // 2026-08-10 C15 契约对齐：prompt 要求 25-60 字完整叙事句，此处旧的 slice(0,30) 会把句子
   //   拦腰砍断（老师实测：'加gette' / '改' 等半句，数字锚点全在被砍掉的后半句里）。
   //   上限放到 70（60 字 + 缓冲），仅防 AI 失控灌水，不再参与"信息形态"裁决。
+  // 2026-10-03 老师核查 FDE 第 1 节 S6 第 1 条止于「……挖掘模糊」：70 字硬切仍会拦腰截断——改为 120 字内在标点处断开
+  //   （唯一实现 shared/ppt-page-dedupe.capPoint；导出端本来就会缩字号 → 两栏 → 续页）
   const keyContent = Array.isArray(parsed.keyContent)
-    ? parsed.keyContent.filter(Boolean).map((x) => stripEnum(x).slice(0, 70)).filter(Boolean).slice(0, 5)
+    ? parsed.keyContent.filter(Boolean).map((x) => require('../../shared/ppt-page-dedupe').capPoint(stripEnum(x))).filter(Boolean).slice(0, 5)
     : [];
 
   // 2026-05-16 v4.1.4 Phase 2：layoutType / accentColor / themeMode 兜底
@@ -1296,6 +1298,9 @@ async function generatePptPlanV2(params) {
     const _dur = _cc.dedupeSectionDurations(pages);
     if (_prev.length) console.log(`[ppt-pipeline-v2] 下节预告对齐进度表：改 ${_prev.length} 处（${_prev.map((c) => `P${c.pageNumber}.${c.field}`).join('、')}）`);
     if (_dur.length) console.log(`[ppt-pipeline-v2] 同一环节只留第一页时长：${_dur.map((c) => `P${c.pageNumber}`).join('、')}`);
+    // 2026-10-03 跨页去重（唯一实现 shared/ppt-page-dedupe）：讲解页里与前面页重复的要点删掉（步骤 / 验收 / 总结页不动，每页至少留 2 条）
+    const _dd = require('../../shared/ppt-page-dedupe').dedupeAcrossPages(pages);
+    if (_dd.length) console.log(`[ppt-pipeline-v2] 跨页去重：删 ${_dd.length} 条（${_dd.map((c) => `P${c.pageNumber}≈P${c.like.pageNumber}`).join('、')}）`);
   }
 
   await emit('detail-all-done', { totalPages: pages.length, failedCount });

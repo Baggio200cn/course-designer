@@ -155,6 +155,32 @@ async function partReattach() {
   ok(/attachPptPageImages\(db, notebookId, rawPages, lessonNumber\)/.test(read('src/main/ipc/v2/image-batch-run.handlers.js')), '配图查字体检读页图与课件读取同一份回贴（outline 里本身不存图路径）');
 }
 
+function partCapDedupe() {
+  console.log('\n⑥ 要点不硬切 + 跨页去重（2026-10-03 FDE 第 1 节第 4 轮 S6 / S8）');
+  const dd = require(path.join(ROOT, 'src/shared/ppt-page-dedupe.js'));
+  const long = 'phase-1-exploration的PROMPT.MD包含三个核心动作：头脑风暴受众、用AskUserQuestion工具访谈、挖掘模糊点产出spec';
+  ok(dd.capPoint(long) === long && long.length > 70, `${long.length} 字的要点原样保留（原来 70 字硬切成「……挖掘模糊」）`);
+  const huge = '甲'.repeat(90) + '，' + '乙'.repeat(60);
+  ok(dd.capPoint(huge) === '甲'.repeat(90) && dd.capPoint('丙'.repeat(150)).length === 120, '超过 120 字：在标点处断开；没有合适标点才硬切 120');
+  const pipe = read('src/main/script/ppt-pipeline-v2.js');
+  ok(/require\('\.\.\/\.\.\/shared\/ppt-page-dedupe'\)\.capPoint\(stripEnum\(x\)\)/.test(pipe) && !/stripEnum\(x\)\.slice\(0, 70\)/.test(pipe), '生成端页详情归一走 capPoint（不再 slice(0, 70)）');
+  const pages = [
+    { pageNumber: 6, pageType: '知识讲解', keyContent: ['phase-1-exploration的PROMPT.MD包含三个核心动作', '运行提示词后Claude Code会弹出选择题开展访谈', '无法访问Claude的学员可采用两两结对模拟访谈的替代方案，同样能完成需求梳理与规格输出', '该提示词设计方法可直接用于政企客户需求调研会前自我校验，提前排查需求漏项提升调研效率'] },
+    { pageNumber: 7, pageType: '操作步骤', keyContent: ['拆解PROMPT.MD核心结构', '运行提示词演示自动访谈', '讲解无法访问Claude时的两两结对模拟访谈替代方案'] },
+    { pageNumber: 8, pageType: '知识讲解', keyContent: ['这套Claude Code访谈方法可直接用于政企客户需求调研会前自我校验，提前排查需求漏项，大幅提升调研效率', '针对无法访问Claude的网络受限场景，可采用两两结对模拟访谈的替代方案落地实施', 'AI生成的访谈spec需经FDE与客户逐条确认，不得直接作为合同附件使用'] },
+    { pageNumber: 9, pageType: '知识讲解', keyContent: ['组件输出带data-verify-*属性的机器可读契约', 'PASS/FAIL/BLOCKED/SKIP四类状态对应明确判定规则', '同一条runFixture()执行路径同时服务三类消费者'] },
+  ];
+  const ch = dd.dedupeAcrossPages(pages);
+  ok(ch.length === 1 && ch[0].pageNumber === 8 && ch[0].like.pageNumber === 6 && pages[2].keyContent.length === 2 && /合同附件/.test(pages[2].keyContent[1]),
+    'FDE 第 1 节真文字：S8「调研会前自我校验」与 S6 重复（0.82）→ 从 S8 删掉；S8 至少留 2 条');
+  ok(pages[1].keyContent.length === 3 && pages[3].keyContent.length === 3, '操作步骤页不动（步骤要连贯）；讲同一主题但不重复的页（S9）不误删');
+  ok(dd.dedupeAcrossPages([{ pageNumber: 1, pageType: '知识讲解', keyContent: ['甲乙丙丁戊己', 'x'] }, { pageNumber: 2, pageType: '总结收束', keyContent: ['甲乙丙丁戊己', 'y', 'z'] }]).length === 0, '总结页回顾前面内容是本分，不删');
+  ok(/const _dd = require\('\.\.\/\.\.\/shared\/ppt-page-dedupe'\)\.dedupeAcrossPages\(pages\);/.test(pipe) && pipe.indexOf('const _dd =') > pipe.indexOf('if (_flexDesign) {\n    const _cc') , '生成端：跨页去重只在非五段课程收口里调用（广纺织产物逐字不变）');
+  ok(/页与页讲的内容不能重叠/.test(read('prompts/ppt-outline-flexible.md')) && /不顺带重复别页的提醒/.test(read('prompts/ppt-page-detail-flexible.md'))
+    && !/页与页讲的内容不能重叠/.test(read('prompts/ppt-outline.md')) && !/不顺带重复别页的提醒/.test(read('prompts/ppt-page-detail.md')),
+    'prompt：非五段副本加「页间不重叠 / 不顺带重复提醒」；广纺织原件不动');
+}
+
 (async () => {
   console.log('\n═══ verify-courseware-content-quality · 课件内容质量四项系统修复 ═══');
   partPerson();
@@ -163,6 +189,7 @@ async function partReattach() {
   await partNextTopicBehavior();
   partLayout();
   await partReattach();
+  partCapDedupe();
   ok(/verify-courseware-content-quality\.js/.test(read('package.json').split('"verify:gate"')[1] || ''), '本门禁已串进 verify:gate');
   console.log(`\n═══ 结果：${pass}/${pass + fail} 通过 ═══`);
   process.exit(fail ? 1 : 0);
