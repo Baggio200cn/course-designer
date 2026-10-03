@@ -101,6 +101,7 @@ async function generateHomeworkFromLecture({ aiClient, lessonMeta = {}, pptPages
     const _hit = await _retrieval.retrieveForLessonAsync(courseMaterials, {
       topic: String(lessonMeta.topic || ''),
       keyPoints: [], difficulties: [], phaseName: '',
+      lessonNumber: Number(lessonMeta.lessonNumber) || 0,   // 2026-10-03 老师拍板 A：别节编号素材不参与
     }, { maxChars: 1800, purposes: ["content","example"] });
     if (_hit.ok && _hit.passages.length) {
       const NL = String.fromCharCode(10);

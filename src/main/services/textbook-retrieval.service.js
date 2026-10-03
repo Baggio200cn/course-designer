@@ -34,6 +34,26 @@ const VEC_TOP_K = 12;
 const VEC_MIN_COS = 0.3;
 const hashPassage = (t) => crypto.createHash('sha1').update(String(t || '').trim()).digest('hex');
 const _cfg = { getDb: null, getEmbedder: null };
+/**
+ * 2026-10-03 老师拍板 A（FDE 第 1 节 S12 写进了第 2 节素材里的 tau2-bench，备注引「02-rightmodel.md·第9段」）：
+ *   素材按文件名编号对应节次——文件名开头写了节次（01- / 1_ / 06. / 第6课 / 第06讲 / 第 6 节）→ 只给那一节用；
+ *   没写节次的文件 = 全课通用，每节都能用。原来同节文件只是 +8 分，别节的编号文件照样参与竞争（考核 / 验收这类话题每节都写，最容易串）。
+ *   唯一实现：所有检索（设计 / 课件 / 讲稿 / 测验 / 作业 / 微课 / 报告）都经 retrieveForLessonRaw / retrieveForLessonAsync。
+ */
+const LESSON_FILE_RE = /^\s*第\s*0*(\d{1,2})\s*[课节讲]|^\s*0*(\d{1,2})[_.\-\s]/;
+function lessonOfFileName(name) {
+  const base = String(name || '').split(/[\/]/).pop();
+  const m = base.match(LESSON_FILE_RE);
+  const n = m ? Number(m[1] || m[2]) : 0;
+  return n > 0 && n < 100 ? n : 0;
+}
+/** 本节可用的素材：同节编号文件 + 无编号的通用文件；lessonNumber 缺省 → 原样 */
+function materialsForLesson(list, lessonNumber) {
+  const ln = Number(lessonNumber) || 0;
+  if (!ln || !Array.isArray(list)) return Array.isArray(list) ? list : [];
+  return list.filter((m) => { const f = lessonOfFileName(m && m.fileName); return !f || f === ln; });
+}
+
 /** 由 index.js 在 db 就绪后注入：检索服务不自己造 db */
 function configure({ getDb = null, getEmbedder = null } = {}) { _cfg.getDb = getDb; _cfg.getEmbedder = getEmbedder; }
 
@@ -147,8 +167,8 @@ function retrieveForLessonRaw(materials, q = {}, opts = {}) {
   // ══════════════════════════════════════════════════════════════════════
   const lib = require('./material-library.service');
   const purposes = opts.purposes || ['content'];
-  const list = lib.selectForPurpose(materials, purposes, { strict: !!opts.strict })
-    .filter((m) => String(m.text || '').trim());
+  const list = materialsForLesson(lib.selectForPurpose(materials, purposes, { strict: !!opts.strict })
+    .filter((m) => String(m.text || '').trim()), q.lessonNumber);   // 2026-10-03 别节编号文件不参与（老师拍板 A）
   if (!list.length) {
     return {
       ok: false, chars: 0, passages: [], _stats: { files: 0, totalPassages: 0, candidates: 0 },
@@ -332,7 +352,7 @@ async function retrieveForLessonAsync(materials, q = {}, opts = {}) {
       if (embed) {
         const mi = require('./material-index.service');
         const lib = require('./material-library.service');
-        const list = lib.selectForPurpose(materials, opts.purposes || ['content'], { strict: !!opts.strict }).filter((m) => String(m.text || '').trim());
+        const list = materialsForLesson(lib.selectForPurpose(materials, opts.purposes || ['content'], { strict: !!opts.strict }).filter((m) => String(m.text || '').trim()), q.lessonNumber);
         const passages = mi.passagesOf(list, splitPassages);
         const queryText = [q.topic].concat(q.keyPoints || [], q.difficulties || [], [q.phaseName]).map((s) => String(s || '').trim()).filter(Boolean).join('；');
         const r = await mi.vectorScores({ db, embed, passages, queryText });
@@ -529,6 +549,8 @@ function buildSearchUrls(query) {
 }
 
 module.exports = {
+  lessonOfFileName,
+  materialsForLesson,
   retrieveForLesson,
   retrieveForLessonAsync,
   configure,
