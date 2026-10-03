@@ -443,7 +443,9 @@ function parseRouteItemsFromText(raw) {
 function normalizePageList(pptPages) {
   return toList(pptPages)
     .filter((item) => item && item.title)
-    .map((item, index) => ({
+    .map((item, index) => ({ item, index, dropDiagram: String(item.imageSource || '') === 'diagram' && !sp.diagramOwnsPage(item) }))
+    // 2026-10-03：存量的非步骤类代码图（如总结页卡片图）不用——要点照常显示（唯一判定 slide-point-plan.diagramOwnsPage）
+    .map(({ item, index, dropDiagram }) => ({
       id: item.id || `ppt-page-${index + 1}`,
       pageNumber: Number(item.pageNumber) || index + 1,
       // 讲稿按「本节页号」分段：按节导出时调用方先把库里的本节页号记在 _lecturePageNo 再重排页码
@@ -460,12 +462,12 @@ function normalizePageList(pptPages) {
       layout: item.layout || '',
       moduleId: item.moduleId || '',
       needImage: typeof item.needImage === 'boolean' ? item.needImage : true,
-      imagePath: item.imagePath || '',
-      imageUrl: item.imageUrl || '',
+      imagePath: dropDiagram ? '' : (item.imagePath || ''),
+      imageUrl: dropDiagram ? '' : (item.imageUrl || ''),
       // 2026-10-01：原白名单漏了 speakerNotes（导出备注永远是模板）；imageSource 供流程图页单独排版（E）。
       //   compositeImagePath / layoutType 仍故意不带：导出 = 底图 + 可编辑文字（F），AI 版式分发不在本批范围
       speakerNotes: String(item.speakerNotes || ''),
-      imageSource: String(item.imageSource || ''),
+      imageSource: dropDiagram ? '' : String(item.imageSource || ''),
     }));
 }
 

@@ -62,7 +62,10 @@ function alignNextLessonPreview(pages, { nextLessonTopic = '' } = {}) {
         const segs = String(p.subtitle).split(/\s*[·｜|]\s*/).map((seg) => (NEXT_RE.test(seg) && !mentionsTopic(seg, topic) ? `下节：${topic}` : seg));
         const to = segs.join(' · '); changes.push({ pageNumber: p.pageNumber, field: 'subtitle', from: p.subtitle, to }); p.subtitle = to;
       } else {
-        const to = `下节课我们学习「${topic}」。`;
+        // 2026-10-03 FDE 第 1 节 S15 备注被整句换掉只剩 29 字：只换说错下节的那一小句（逗号 / 分号分隔），句里其余的话保留
+        const to = spot.text.split(/(?<=[，,；;])/).map((cl) => (NEXT_RE.test(cl) && !mentionsTopic(cl, topic)
+          ? cl.replace(/(下一?节课?|下次课|下一?讲)[^，,；;。！？!?]*/, `下节课我们学习「${topic}」`)
+          : cl)).join('');
         p.speakerNotes = String(p.speakerNotes).replace(spot.text, to); changes.push({ pageNumber: p.pageNumber, field: 'speakerNotes', from: spot.text, to });
       }
     }
