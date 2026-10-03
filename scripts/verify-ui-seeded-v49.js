@@ -228,12 +228,17 @@ async function main() {
     await shot('seeded-F-lecture.png');
 
     // 展开批量面板（生成 ▾ → 生成全部节）
+    // 2026-10-04 老师「生成全部教学设计没有反应」：当时滚在正文里，面板开在屏幕上方 3000+ 像素——先滚到底再开，面板必须进视野
+    await page.evaluate(() => { const h = document.querySelector('[data-testid="wb-host"]'); if (h) h.scrollTop = h.scrollHeight; });
     await page.click('[data-testid="wb-generate"]');
     await page.waitForSelector('[data-testid="wb-gen-batch"]', { timeout: 5000 });
     ok(/生成第 1 节的.{0,4}讲稿/.test(await page.textContent('.wb-menu')), '生成菜单第一项 = 生成第 1 节的讲稿');
     await page.click('[data-testid="wb-gen-batch"]');
     await page.waitForTimeout(300);
     { const dbg = await page.evaluate(() => { const h = document.querySelector('[data-testid="wb-host"]'); return { cls: h && h.className, steps: Array.from(h ? h.querySelectorAll('[data-step]') : []).map((e) => e.getAttribute('data-step') + ':' + getComputedStyle(e).display), batch: Array.from(h ? h.querySelectorAll('[data-wb]') : []).map((e) => getComputedStyle(e).display) }; }); console.log('    [debug] 批量展开：' + JSON.stringify(dbg)); }
+    await page.waitForTimeout(600);
+    { const r = await page.evaluate(() => { const el = document.querySelector('[data-testid="wb-host"] [data-wb="batch"]') || document.querySelector('[data-testid="wb-host"] [data-step="1"]'); if (!el) return null; const b = el.getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom), vh: window.innerHeight }; });
+      ok(r && r.bottom > 0 && r.top < r.vh, `「生成全部节」打开批量面板后自动滚进视野（滚在正文底部时也一样；面板 top=${r && r.top}，屏高 ${r && r.vh}）`); }
     ok(await page.locator('[data-testid="wb-host"] [data-step="1"]:visible').count() >= 1 && await page.locator('[data-testid="wb-batch-off"]').count() === 1, '选「生成全部节」→ 批量分区展开（全确认的课分区头可见、内容可折叠）');
     await page.click('[data-testid="wb-batch-off"]');
     await page.waitForTimeout(200);
