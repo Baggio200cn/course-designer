@@ -35,6 +35,7 @@ import { useFlowEntry } from './flow/useFlowEntry';
 import LessonWorkbench from './workbench/LessonWorkbench';   // 批 4（2026-09-07）：按节工作台外壳
 import { useWorkbench } from './workbench/useWorkbench';
 import { pptBatchStepWeb, pptBatchPreflight, archiveTouchedLessons, pptStyleModeOf } from './workbench/batch-step';
+import { resolveActivePptLesson, activeLessonContext, pageIdForLesson, nextUnconfirmedLesson } from './workbench/active-lesson.mjs';   // 2026-10-02 当前节唯一判定
 import { readFileToText } from './file-ingest';   // 2026-09-29：上传读文件唯一实现（>20MB 走 /api/upload）
 import { beginBatch, BATCH_KEEP_OPEN_HINT } from './workbench/batch-guard';   // 2026-09-20 批量守护
 import './workbench/workbench.css';   // v4.8 第④批：导入替代生成   // v4.8 第②批：目标直达
@@ -1186,8 +1187,7 @@ export default function V2App() {
       // 2026-08-10 老师反馈「单页生成配图后自动跳回第1页」：invalidate 重载用了库里的
       //   selectedPageId 覆盖本地——老师正在看第9页却被拽回第1页。本地正在看的页优先。
       const savedSelectedId = pptStateRef.current?.selectedPageId || data.pptData?.selectedPageId || '';
-      const validSelectedId = normalizedPages.find((p) => p.id === savedSelectedId)?.id
-        || normalizedPages[0]?.id || '';
+      const validSelectedId = pageIdForLesson({ pptPages: normalizedPages, selectedPageId: normalizedPages.find((p) => p.id === savedSelectedId)?.id || normalizedPages[0]?.id || '' }, pptStateRef.current?.viewLessonNumber);   // 2026-10-02 重载后选中页收回当前节（各节页 id 重名）
       updateStageRuntimeMeta('ppt', data);
       setPptState((prev) => ({
         ...prev,
@@ -2694,21 +2694,10 @@ export default function V2App() {
     }
     setBusyKey('ppt-confirm');
     try {
-      // 2026-08-17 与导出同源（老师实测：确认落错节导致后续导出报"尚未确认"）：
-      //   确认目标节以**当前打开的页所属节**为最高优先，视图/上下文残留值不再骗确认
-      const _cSelPage = (latest.pptPages || []).find((p) => p.id === latest.selectedPageId);
-      const _cSelLn = Number(_cSelPage?._lessonNumber) || 0;
-      const _cDesign = _cSelLn
-        ? arr(latest.confirmedDesigns).find((d) => Number(d.lessonNumber) === _cSelLn)
-        : null;
-      const effectiveLessonContext = _cSelLn
-        ? {
-            lessonId: latest.lessonContext?.lessonId || null,
-            lessonNumber: _cSelLn,
-            topic: _cDesign?.topic || latest.lessonContext?.topic || '',
-            totalHours: _cDesign?.totalHours || latest.lessonContext?.totalHours || 0,
-          }
-        : (latest.lessonContext || null);
+      // 2026-10-02 当前节唯一判定（workbench/active-lesson.mjs，与导出同一份）：各节页 id 重名，旧「选中页所在节最高优先」把第1节确认到了第2节
+      const _cLn = resolveActivePptLesson(latest).lessonNumber;
+      const effectiveLessonContext = _cLn ? activeLessonContext(latest, _cLn) : (latest.lessonContext || null);
+      setAssistantStatus(_cLn ? `正在确认第 ${_cLn} 节${effectiveLessonContext?.topic ? '《' + effectiveLessonContext.topic + '》' : ''}…` : '正在确认课件…');
       const normalizedState = {
         ...latest,
         lessonContext: effectiveLessonContext,
@@ -2723,40 +2712,14 @@ export default function V2App() {
         return;
       }
       await loadNotebookContext(selectedNotebookId);
-      // 2026-08-12 老师拍板（工作流问7/问8）：确认本节后自动跳到下一个未确认节；
-      //   全部节确认完 → 完成提示（归档位置 + 指引进入课堂讲稿）
-      const latest2 = pptStateRef.current;
-      const designs2 = arr(latest2.confirmedDesigns);
-      // 2026-08-16 与导出同源：当前节以页面标签为准（单一节标签），视图/上下文只做回退
-      const _curTagLns = [...new Set(arr(latest2.pptPages).map((p) => Number(p._lessonNumber)).filter(Boolean))];
-      const curLn2 = (_curTagLns.length === 1 ? _curTagLns[0] : 0)
-        || Number(latest2.lessonContext?.lessonNumber) || Number(latest2.viewLessonNumber) || 0;
-      const confirmedLns2 = [...new Set([...arr(latest2.confirmedPptLessonNumbers).map(Number), curLn2])];
-      // 2026-08-14 修「自动跳进空房间」：老师被跳到未生成课件的第5节（P1/0 空视图）。
-      //   自动跳只跳"已生成课件且未确认"的节；全生成节都确认了就走完成提示。
-      const genLns2 = new Set(arr(latest2.pptPages).map((p) => Number(p._lessonNumber)).filter(Boolean));
-      const nextDesign = designs2.find((d) => !confirmedLns2.includes(Number(d.lessonNumber))
-        && (genLns2.size === 0 || genLns2.has(Number(d.lessonNumber))));
-      if (nextDesign) {
-        setPptState((prev) => ({
-          ...prev,
-          targetDesignId: nextDesign.designId,
-          viewLessonNumber: nextDesign.lessonNumber,
-          lessonContext: {
-            lessonNumber: nextDesign.lessonNumber,
-            topic: nextDesign.topic || '',
-            totalHours: nextDesign.totalHours || 0,
-          },
-        }));
-        setAssistantStatus(`✅ 第 ${curLn2} 节已确认归档 → 已自动切到下一节：第 ${nextDesign.lessonNumber} 节·${nextDesign.topic || ''}（配图/精修后点「确认 PPT」继续推进）。`);
-      } else if (designs2.length > 0) {
-        const remainingNotGen2 = designs2.filter((d) => !confirmedLns2.includes(Number(d.lessonNumber))).length;
-        setAssistantStatus(remainingNotGen2 > 0
-          ? `✅ 已生成的节全部确认完毕；还有 ${remainingNotGen2} 节设计未做课件（想做去①批量生成），也可直接点右下角进入课堂讲稿。`
-          : `🎉 全部 ${designs2.length} 节课件已确认，成品已归档到课程库「03-教学课件」。可点右下角「下一阶段：课堂讲稿」继续。`);
-      } else {
-        setAssistantStatus('✅ 本节课件已确认，成品已自动归档到课程库「03-教学课件」。');
-      }
+      // 2026-10-02 老师拍板 2A：确认后不再自动跳节（确认完常要接着导出本节，被跳走就导错节）——原地提示，下一节由老师点「去第 N 节 →」
+      const _next = nextUnconfirmedLesson(pptStateRef.current, _cLn);
+      const _left = arr(pptStateRef.current.confirmedDesigns).filter((d) => ![...arr(pptStateRef.current.confirmedPptLessonNumbers).map(Number), _cLn].includes(Number(d.lessonNumber))).length;
+      setPptState((prev) => ({ ...prev, pptConfirmedHint: _cLn ? { lessonNumber: _cLn, next: _next } : null }));
+      setAssistantStatus(!_cLn ? '✅ 本节课件已确认，成品已自动归档到课程库「03-教学课件」。'
+        : _next ? `✅ 第 ${_cLn} 节已确认归档，现在可以「输出」本节；下一节待确认：第 ${_next.lessonNumber} 节·${_next.topic}（点上方「去第 ${_next.lessonNumber} 节 →」）。`
+        : _left > 0 ? `✅ 第 ${_cLn} 节已确认；已生成的节全部确认完毕，还有 ${_left} 节设计未做课件（想做去①批量生成），也可进入课堂讲稿。`
+        : `🎉 全部课件已确认，成品已归档到课程库「03-教学课件」。可「输出」本节，或点「下一阶段：课堂讲稿」继续。`);
     } finally {
       setBusyKey('');
     }
@@ -2770,11 +2733,12 @@ export default function V2App() {
       template: PPT_TEMPLATE_PRESETS[latestPptState.templateKey] || currentTemplate,
       courseName: selectedNotebook?.name || '课程'
     });
-    const stateToExport = { ...latestPptState, pptPages: latestPages };
+    const _exportLn = resolveActivePptLesson(latestPptState, { mode: 'export' }).lessonNumber;   // 2026-10-02 与确认同一份判定（导出前保存也按这一节）
+    const stateToExport = { ...latestPptState, pptPages: latestPages, lessonContext: _exportLn ? activeLessonContext(latestPptState, _exportLn) : latestPptState.lessonContext };
     // 2026-08-14 老师反馈「导出延迟特别厉害，存盘框一直不弹」：导出前置链瘦身——
     //   旧链 = 保存 + 确认整套（重活，还触发 invalidate 全量重载堵住 IPC 队列）+ 聚合 + 质检，
     //   存盘框排在四步重活之后。导出只需"现势落库"，确认有自己的独立按钮，砍掉。
-    setAssistantStatus('📥 正在准备导出（保存 + 质检），存盘对话框马上弹出…');
+    setAssistantStatus(`📥 正在准备导出${_exportLn ? `第 ${_exportLn} 节` : '整门课合集'}（保存 + 质检），存盘对话框马上弹出…`);
     // 先保存
     const saveOk = await savePptStage(stateToExport);
     if (!saveOk) return;
@@ -2783,21 +2747,7 @@ export default function V2App() {
     (stateToExport.pptPages || []).forEach((p, i) => {
       console.log(`  P${i + 1} [${p.pageType}] imagePath=${p.imagePath ? p.imagePath.slice(-50) : '(空)'}`);
     });
-    // 最后导出
-    // 2026-08-16 交付前根治：导出节次以**眼前页面的真实标签**为单一真相源——
-    //   视图残留值（viewLessonNumber）曾指向老师上次待的节，导致"导第4节按第10节查门禁"。
-    //   当前载入页全部同属一节 → 导该节；混合多节（聚合视图）→ 整课导出；无标签才回退视图值。
-    // 2026-08-17 老师实测（确认后导出仍被拦）：聚合视图下精修某页时，"本节"必须以
-    //   **当前打开的页属于哪节**为最高优先——这是精修语境下唯一不会骗人的来源。
-    const _selPage = (stateToExport.pptPages || []).find((p) => p.id === latestPptState.selectedPageId);
-    const _selLn = Number(_selPage?._lessonNumber) || 0;
-    const _tagLns = [...new Set(
-      (stateToExport.pptPages || []).map((p) => Number(p._lessonNumber)).filter(Boolean)
-    )];
-    const _exportLn = _selLn
-      || (_tagLns.length === 1 ? _tagLns[0] : 0)
-      || (_tagLns.length > 1 ? 0 : (Number(latestPptState.viewLessonNumber)
-        || Number(latestPptState.lessonContext?.lessonNumber) || 0));
+    // 最后导出（节次 = 上面 resolveActivePptLesson；2026-08-16/17 的「眼前页面标签 / 打开页所属节」规则已并入该唯一入口）
     const response = await api.exportCoursePpt({
       notebookId: selectedNotebookId,
       templateKey: stateToExport.templateKey,
@@ -4107,7 +4057,7 @@ export default function V2App() {
                 handleGeneratePptOutline={handleGeneratePptOutline}
                 handleGeneratePptPlan={handleGeneratePptPlan}
                 savePptStage={savePptStage}
-                handleConfirmPpt={handleConfirmPpt}
+                handleConfirmPpt={handleConfirmPpt} onGoLesson={lessonFirst ? shellProps?.onSelectLesson : null}
                 handleExportPpt={handleExportPpt}
                 handleGenerateCurrentPageCandidates={handleGenerateCurrentPageCandidates}
                 handleRecomposePages={handleRecomposePages}

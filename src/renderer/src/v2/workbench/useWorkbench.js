@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { PRODUCTS, CHANNEL_PRODUCT, CHANNEL_LABEL, jobLabel, courseItemState, buildLessonMatrix } from './lesson-matrix.js';
 import { useJobs } from './TaskConsole.jsx';
 import { humanReason } from '../shell/StageHeader';
+import { applyPptViewLesson } from './active-lesson.mjs';   // 2026-10-02 切节唯一实现（视图节 + lessonContext + 选中页一起换）
 
 export function useWorkbench(d) {
   const { api, selectedNotebookId, selectedNotebook, lessonFirst, currentStage, unlockedStages, workflowState, stageArtifacts, artifactIsConfirmed, STAGE_PRIMARY_ARTIFACTS, STAGE_TITLE_MAP, scheduleState, designLessons, designState, switchDesignLesson, setPptState, pptState, videoArtifacts, microVideoBatchLessons, setMicroVideoState, microVideoState, reportState, setAssistantStatus, selectStage, handleConfirmSchedule, handleExportScheduleWord, handleGenerateSchedule, handleConfirmDesign, handleExportDesignWord, generateOneDesign, handleConfirmPpt, handleExportPpt, handleBatchGeneratePptLesson, handleConfirmMicroVideo, handleBatchGenerateMicroVideoLesson, handleMicroVideoChatPatch, handleConfirmReport, handleExportReport, handleGenerateReport, busyKey, panelBatchRunning, loadNotebookContext, setGoalPicker, arr, assistantStatus } = d;
@@ -52,12 +53,6 @@ export function useWorkbench(d) {
   const wbPerLesson = PRODUCTS.map(([k]) => k);
   const wbIsPerLesson = wbPerLesson.includes(currentStage);
   const wbRow = lessonMatrix.find((l) => l.lessonNumber === wbLesson) || null;
-  const applyPptViewLesson = (prev, ln) => {
-    const n = Number(ln) || 0;
-    if (!n) return { ...prev, viewLessonNumber: null };
-    const d = (prev.confirmedDesigns || []).find((x) => Number(x.lessonNumber) === n);
-    return { ...prev, viewLessonNumber: n, lessonContext: d ? { lessonNumber: n, topic: d.topic || '', totalHours: Number(d.totalHours) || 0 } : { ...(prev.lessonContext || {}), lessonNumber: n } };
-  };
   // 2026-09-26 台账 B4：批量设计确认后自动跳到课件页，「选目标节」停在最后一节而左栏是第 1 节——
   //   goNextStage 只切环节不写 viewLessonNumber；这里在进入课件页 / 左栏节变化时把左栏节同步进 pptState。
   useEffect(() => {
