@@ -127,6 +127,13 @@ export function useWorkbench(d) {
       default: return {};
     }
   })();
+  // 2026-10-04 老师「生成全部教学设计没有反应、看不到批量页面」：面板在工作区最顶上，老师当时滚在某节设计正文里（实测面板在屏幕上方 3000+ 像素）——
+  //   打开时把面板滚进视野（「生成 ▾ → 生成全部节」与左栏「收起 / 展开批量面板」都经这里）
+  const openBatchPanel = () => {
+    setWbShowBatch(true);
+    const go = () => { try { const el = document.querySelector('[data-testid="wb-host"] [data-wb="batch"]') || document.querySelector('[data-testid="wb-host"] [data-step="1"]'); if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (_) { /* ignore */ } };
+    setTimeout(go, 60); setTimeout(go, 400);   // 面板挂载 / 数据到位后各对一次位置
+  };
   const wbGenerateItems = (() => {
     const name = STAGE_TITLE_MAP[currentStage] || currentStage;
     const items = [];
@@ -139,7 +146,7 @@ export function useWorkbench(d) {
     };
     if (wbIsPerLesson) items.push({ key: 'one', title: `生成第 ${wbLesson || '?'} 节的${name}`, sub: wbActions.generate ? '在后台跑，可以切走；底部任务台看进度' : '这个环节在结果区里点生成', disabled: !wbActions.generate || !wbLesson || Boolean(busyKey), run: runGen });
     else if (wbActions.generate) items.push({ key: 'one', title: `生成${name}`, sub: '在后台跑，可以切走', disabled: Boolean(busyKey), run: runGen });
-    if (wbIsPerLesson) items.push({ key: 'batch', title: `生成全部节的${name}`, sub: '打开批量面板：勾选节次、一键跑完，跑完在批量复核里看', run: () => { setWbShowBatch(true); } });
+    if (wbIsPerLesson) items.push({ key: 'batch', title: `生成全部节的${name}`, sub: '打开批量面板：勾选节次、一键跑完，跑完在批量复核里看', run: openBatchPanel });
     items.push({ hr: true });
     items.push({ key: 'goal', title: '只要课件 / 讲稿 / 测验作业 / 微课…', sub: '选一个目标，缺的上游由 AI 铺路（目标直达）', run: () => setGoalPicker(true) });
     return items;
@@ -218,7 +225,7 @@ export function useWorkbench(d) {
     product: wbIsPerLesson ? currentStage : wbLastProductRef.current, onSelectProduct: wbSelectProduct, unlocked: unlockedStages,
     courseItem: wbInPptRefs ? 'pptRefs' : (['material', 'schedule', 'report'].includes(currentStage) ? currentStage : 'material'), onSelectCourseItem: wbSelectCourseItem, courseLocked: wbCourseLocked,
     busy: Boolean(busyKey) || Boolean(panelBatchRunning), actions: wbActions, generateItems: wbGenerateItems,
-    showBatch: wbShowBatch, onToggleBatch: setWbShowBatch,
+    showBatch: wbShowBatch, onToggleBatch: (v) => (v ? openBatchPanel() : setWbShowBatch(false)),
     jobs: wbJobs.jobs, issues: wbIssues, onOpenIssue: wbOpenIssue, onCancelJob: wbJobs.cancel,
     onChat: wbChat, chatBusy: wbChatBusy, chatReply: wbChatReply,
     chatHint: wbActions.chat ? '' : (wbIsPerLesson ? '这个环节直接在下面的结果里改' : ''),
