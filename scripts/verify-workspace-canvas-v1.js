@@ -2039,6 +2039,50 @@ const fakeDb = {
             ok(/serverMode\s*\?\s*'已通知服务器停止/.test(blp) && /serverMode \? '⏳ 正在停止…（服务器做完手上这一节就停）'/.test(blp)
               && /progress\.lessonNumber\s*\?\s*`⏳ 正在生成第\$\{progress\.lessonNumber\}节/.test(blp),
               'F138：服务器批量的停止文案如实（做完手上这一节再停、已做完保留）；无当前节时不显示「第null节」');
+            // 2026-10-04 老师「生成全部教学设计没有反应」：9 节都做过 → 默认一节不勾 → 开始按钮灰着像坏了
+            ok(/data-testid="batch-none-selected"/.test(blp) && /selectedLessons\.length === 0 && list\.length > 0/.test(blp) && /跳过已过关的第 1 节/.test(blp)
+              && blp.indexOf('data-testid="batch-none-selected"') < blp.indexOf('{/* 操作按钮 */}'),
+              'F140：一节都没勾时，按钮上方如实提示怎么重做（全做过 → 填范围「选中」或全选；有未做 → 只选未做）');
+            const cdw = read('src/renderer/src/v2/shell/ContextDrawer.jsx');
+            ok(/onDownloadZip\('02-教学设计'\)/.test(cdw) && /onDownloadZip\('04-课堂讲稿'\)/.test(cdw) && /data-testid="zip-design-only"/.test(cdw) && /data-testid="zip-lecture-only"/.test(cdw),
+              'F140：课程库按环节下载——只下载教学设计 / 讲稿 zip（与课件同一个下载函数，子目录名取 workspace-dir STAGE_DIR）');
+            // 2026-10-04 老师：课程库 zip 要含配图 + 设计 / 课件 / 讲稿 / 测验 / 作业 / 微课提示词 → 交付包（唯一清单 src/server/export-pack.js）
+            {
+              const pk = require(path.join(ROOT, 'src/server/export-pack.js'));
+              const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'yk-pack-'));
+              const course = path.join(tmp, 'documents', '驭课课程', '测试课');
+              ['00-课程资料', '01-教学进度表', '02-教学设计', '03-教学课件', '04-课堂讲稿', '05-在线测验', '06-课后作业', '07-微课视频', '08-教学实施报告'].forEach((d) => { fs.mkdirSync(path.join(course, d), { recursive: true }); fs.writeFileSync(path.join(course, d, 'a.txt'), d); });
+              fs.mkdirSync(path.join(course, '_生成图片'), { recursive: true });
+              fs.writeFileSync(path.join(course, '_生成图片', 'used.png'), 'x'); fs.writeFileSync(path.join(course, '_生成图片', 'old-unused.png'), 'y');
+              const inside = (root, p) => { const r = path.relative(path.resolve(root), path.resolve(p)); return !!r && !r.startsWith('..') && !path.isAbsolute(r); };
+              const pages = [{ _lessonNumber: 1, pageNumber: 3, title: '痛点/导入', imagePath: path.join(course, '_生成图片', 'used.png') }, { _lessonNumber: 1, pageNumber: 4, title: '无图页', imagePath: '' }, { _lessonNumber: 2, pageNumber: 1, title: '越权', imagePath: 'C:/Windows/win.ini' }];
+              const r = pk.packEntries({ uroot: tmp, courseDir: course, pages, inside });
+              ok(r.dirs.map((d) => d.name).join() === '02-教学设计,03-教学课件,04-课堂讲稿,05-在线测验,06-课后作业,07-微课视频',
+                'F141 交付包：设计 / 课件 / 讲稿 / 测验 / 作业 / 微课（提示词）六个环节；不含课程资料原件 / 进度表 / 报告');
+              ok(r.images.length === 1 && r.images[0].name === '配图/第1节/P03-痛点_导入.png' && r.missingImages === 1 && !r.images.some((x) => /old-unused/.test(x.abs)),
+                'F141 交付包：配图只打当前课件正在用的图，按「配图/第N节/P页-标题」命名；历次废图不打；用户目录外的路径不打');
+              ok(r.files === 7 && r.bytes > 0, `F141 交付包：文件数 / 体量与下载同一份清单（${r.files} 个）`);
+              // 2026-10-04 老师「只下载最新的覆盖文件，历史文件不要合在一起下载」：同一节标题改过 → 旧名文件留在目录里
+              const dd = path.join(course, '02-教学设计');
+              const mk = (n, t) => { const f = path.join(dd, n); fs.writeFileSync(f, n); fs.utimesSync(f, t, t); };
+              mk('第01次课-旧标题.docx', new Date('2026-10-01')); mk('第01次课-新标题.docx', new Date('2026-10-03')); mk('第02次课-第二节.docx', new Date('2026-10-02'));
+              mk('第01次课-新标题.pdf', new Date('2026-09-01'));
+              fs.writeFileSync(path.join(course, '00-课程资料', '第01次课-素材A.md'), 'a'); fs.writeFileSync(path.join(course, '00-课程资料', '第01次课-素材B.md'), 'b');
+              const r2 = pk.packEntries({ uroot: tmp, courseDir: course, pages: [], inside });
+              const n02 = r2.stageFiles.filter((f) => /^02-教学设计\//.test(f.name)).map((f) => f.name.replace('02-教学设计/', '')).sort();
+              ok(n02.join() === ['a.txt', '第01次课-新标题.docx', '第01次课-新标题.pdf', '第02次课-第二节.docx'].sort().join(),
+                `F141 只下载最新版：同一节同一种文件只留最新修改的一份（旧标题那份不打）；不同扩展名、无节次文件各自保留（${n02.join('、')}）`);
+              const all = pk.stageZipEntries(course, '测试课').map((f) => f.name);
+              ok(all.includes('测试课/00-课程资料/第01次课-素材A.md') && all.includes('测试课/00-课程资料/第01次课-素材B.md') && all.includes('测试课/_生成图片/old-unused.png') && !all.includes('测试课/02-教学设计/第01次课-旧标题.docx'),
+                'F141 整个课程库 zip：环节目录取最新版；00-课程资料（老师素材）与 _生成图片（配图原图）原样');
+              const sv2 = read('src/server/server.js');
+              ok((sv2.match(/stageZipEntries\(abs\)/g) || []).length === 2 && /pk\.stageFiles\.forEach\(\(x\) => arch\.file/.test(sv2) && !/arch\.directory\(/.test(sv2),
+                'F141 三个下载口（单环节 / 整个课程库 / 交付包）与体量预告都走同一份清单，不再整目录打包');
+              const sv = read('src/server/server.js');
+              ok(/p === '\/api\/export\/pack-info' \|\| p === '\/api\/export\/pack'/.test(sv) && /!inside\(uroot, courseDir\)\) \{ json\(res, 403/.test(sv) && /ctx\.runAs\(userCtx, \(\) => fn\(/.test(sv),
+                'F141 交付包接口：体量预告与下载同一入口、越权目录 403、按登录老师身份读课件配图');
+              ok(/data-testid="zip-pack"/.test(read('src/renderer/src/v2/shell/ContextDrawer.jsx')) && /downloadPackZip\(\{ notebook: selectedNotebook/.test(read('src/renderer/src/v2/V2App.jsx')), 'F141 课程库面板「下载交付包 zip（含配图）」按钮接线');
+            }
           }
           // ── F139（2026-10-02 老师「确认完第1节跳到第4节，切回第1节导出成 200 多 k、没有配图」）──────
           //   线上取证：第1节 13 页 12 张本地图全在；真因 = 当前节以「选中页所在节」最高优先，而各节页 id 都叫 ppt-page-N，

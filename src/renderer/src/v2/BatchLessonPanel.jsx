@@ -532,6 +532,14 @@ export default function BatchLessonPanel({
           </div>
         );
       })() : null}
+      {/* 2026-10-04 老师「生成全部教学设计没有反应」：所有节都做过时默认一节都不勾，开始按钮灰着像坏了——如实告诉老师怎么重做 */}
+      {!running && selectedLessons.length === 0 && list.length > 0 ? (
+        <div data-testid="batch-none-selected" style={{ margin: '0 0 8px', padding: '8px 12px', borderRadius: 6, fontSize: 13, background: '#FFFBEB', border: '1px solid #FCD34D', color: '#92400E' }}>
+          {pendingCount === 0
+            ? <>所有节都已经有{stageLabel}了，所以默认一节都没勾。要重做：在上面「到」两侧填节次范围后点「选中」（例如填 2 到 {list[list.length - 1].lessonNumber}，跳过已过关的第 1 节），或点「全选」（会覆盖全部节）。</>
+            : <>还没有勾选节次：点「只选未做」，或填节次范围后点「选中」。</>}
+        </div>
+      ) : null}
       {/* 2026-09-30 老师「点重新开始按钮不能用」：开跑前校验拦下时，提示原来渲染在面板最顶部，老师滚到按钮处看不见，以为按钮坏了。
           改为紧贴操作按钮上方显示（点了哪个按钮，原因就在它眼前）。 */}
       {preflightError ? (

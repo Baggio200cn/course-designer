@@ -27,6 +27,7 @@ export default function ContextDrawer({
   onDeleteResource,
   isWeb = false,
   onDownloadZip,
+  onDownloadPack,   // 2026-10-04 交付包 zip
   onOpenWorkspace,
   onWorkbench,
   stageDurations,
@@ -86,8 +87,22 @@ export default function ContextDrawer({
           <p className="v2-hint">各环节「确认」后的成品自动归档到课程库。</p>
           {isWeb ? (
             <>
+              {/* 2026-10-04 老师：下载 zip 要包含配图、设计、课件、讲稿、测验、作业、微课提示词——交付包（推荐） */}
+              {typeof onDownloadPack === 'function' ? (
+                <div style={{ marginBottom: 6 }}>
+                  <button type="button" className="v2-btn v2-btn-primary v2-btn-xs" onClick={onDownloadPack} data-testid="zip-pack"
+                    title="教学设计 + 教学课件 + 课堂讲稿 + 在线测验 + 课后作业 + 微课提示词，外加当前课件各页正在用的配图（按「第N节/P页-标题」命名）；不含课程资料原件、进度表、报告和历次废图">📦 下载交付包 zip（含配图）</button>
+                </div>
+              ) : null}
               <button type="button" className="v2-btn v2-btn-xs" onClick={() => onDownloadZip('03-教学课件')} data-testid="zip-ppt-only"
                 title="只打包课程库里的「03-教学课件」（各节确认时自动归档的 PPT 成品），不含配图原图与其他环节">📦 只下载课件 zip</button>
+              {' '}
+              {/* 2026-10-04 老师「批量教学设计如何输出」：按环节只打一个子目录（与课件同一个下载函数） */}
+              <button type="button" className="v2-btn v2-btn-xs" onClick={() => onDownloadZip('02-教学设计')} data-testid="zip-design-only"
+                title="只打包课程库里的「02-教学设计」（各节确认时自动归档的 Word；要最新版先在批量复核点「全部导出」）">📦 只下载教学设计 zip</button>
+              {' '}
+              <button type="button" className="v2-btn v2-btn-xs" onClick={() => onDownloadZip('04-课堂讲稿')} data-testid="zip-lecture-only"
+                title="只打包课程库里的「04-课堂讲稿」（各节确认时自动归档的 Word）">📦 只下载讲稿 zip</button>
               {' '}
               <button type="button" className="v2-btn v2-btn-xs" onClick={() => onDownloadZip()}
                 title="把课程库（各环节的成品文件夹 + 配图原图）整包打成 zip 下载到本机——体量大">📦 下载整个课程库 zip</button>

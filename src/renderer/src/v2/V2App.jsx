@@ -36,7 +36,8 @@ import LessonWorkbench from './workbench/LessonWorkbench';   // 批 4（2026-09-
 import { useWorkbench } from './workbench/useWorkbench';
 import { pptBatchStepWeb, pptBatchPreflight, archiveTouchedLessons, pptStyleModeOf } from './workbench/batch-step';
 import { resolveActivePptLesson, activeLessonContext, pageIdForLesson, nextUnconfirmedLesson } from './workbench/active-lesson.mjs';   // 2026-10-02 当前节唯一判定
-import { readFileToText } from './file-ingest';   // 2026-09-29：上传读文件唯一实现（>20MB 走 /api/upload）
+import { readFileToText } from './file-ingest';
+import { downloadPackZip } from './shell/download-pack';   // 2026-10-04 课程库交付包 zip（设计·课件·讲稿·测验·作业·微课提示词·配图）   // 2026-09-29：上传读文件唯一实现（>20MB 走 /api/upload）
 import { beginBatch, BATCH_KEEP_OPEN_HINT } from './workbench/batch-guard';   // 2026-09-20 批量守护
 import './workbench/workbench.css';   // v4.8 第④批：导入替代生成   // v4.8 第②批：目标直达
 // v4.3.3 八阶段：在线测验 + 课后作业
@@ -4000,7 +4001,7 @@ export default function V2App() {
       onEditCtx={openEditCtx} resources={resources}
       sourceModeCtl={{ mode: workflowState?.sourceMode || 'balanced', set: (m) => api.setSourceModeV2({ notebookId: selectedNotebookId, mode: m }).then(() => loadNotebookContext(selectedNotebookId)) }}
       onImport={importResources} onOpenResource={openResourceItem} onDeleteResource={deleteResource}
-      isWeb={Boolean(window.__YUKE_WEB__)} onDownloadZip={downloadCourseZip}
+      isWeb={Boolean(window.__YUKE_WEB__)} onDownloadZip={downloadCourseZip} onDownloadPack={() => downloadPackZip({ notebook: selectedNotebook, base: window.__YUKE_WEB__.base })}
       onOpenWorkspace={() => api.openNotebookWorkspaceRoot(selectedNotebookId)} onWorkbench={() => setShowWorkbench(true)}
       stageDurations={workflowState?.stageDurations} stageTitles={STAGE_TITLE_MAP} dt={dt} onClose={toggleExpertMode}
     />
