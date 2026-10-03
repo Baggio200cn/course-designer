@@ -175,6 +175,13 @@ function partCapDedupe() {
     'FDE 第 1 节真文字：S8「调研会前自我校验」与 S6 重复（0.82）→ 从 S8 删掉；S8 至少留 2 条');
   ok(pages[1].keyContent.length === 3 && pages[3].keyContent.length === 3, '操作步骤页不动（步骤要连贯）；讲同一主题但不重复的页（S9）不误删');
   ok(dd.dedupeAcrossPages([{ pageNumber: 1, pageType: '知识讲解', keyContent: ['甲乙丙丁戊己', 'x'] }, { pageNumber: 2, pageType: '总结收束', keyContent: ['甲乙丙丁戊己', 'y', 'z'] }]).length === 0, '总结页回顾前面内容是本分，不删');
+  const goals = [
+    { pageNumber: 1, pageType: '封面', keyContent: ['掌握Claude Code用AskUserQuestion工具做需求访谈、产出spec初稿的完整流程', '理解可验证交付的data-verify契约规则', '熟悉生成多套HTML原型方案'] },
+    { pageNumber: 2, pageType: '知识讲解', title: '学习目标', keyContent: ['掌握Claude Code借助AskUserQuestion工具辅助需求访谈、产出可评审spec的核心流程', '理解可验证交付核心逻辑与data-verify契约规则，确保交付成果可量化核验', '熟悉Claude Code基于需求规范生成多套HTML原型方案的操作路径'] },
+    { pageNumber: 8, pageType: '知识讲解', title: '可验证架构', keyContent: ['理解可验证交付核心逻辑与data-verify契约规则，确保交付成果可量化核验', '验证仪表盘含PASS/FAIL/BLOCKED/SKIP四种状态', '验证逻辑仅读取DOM契约字段不涉内部实现'] },
+  ];
+  ok(dd.dedupeAcrossPages(goals).length === 0 && goals[1].keyContent.length === 3 && goals[2].keyContent.length === 3,
+    '2026-10-03 回归：封面隐藏要点 / 学习目标页预告了后面内容，不算「讲过」——S2 学习目标保住 3 条，后面展开的页也不被删');
   ok(/const _dd = require\('\.\.\/\.\.\/shared\/ppt-page-dedupe'\)\.dedupeAcrossPages\(pages\);/.test(pipe) && pipe.indexOf('const _dd =') > pipe.indexOf('if (_flexDesign) {\n    const _cc') , '生成端：跨页去重只在非五段课程收口里调用（广纺织产物逐字不变）');
   ok(/页与页讲的内容不能重叠/.test(read('prompts/ppt-outline-flexible.md')) && /不顺带重复别页的提醒/.test(read('prompts/ppt-page-detail-flexible.md'))
     && !/页与页讲的内容不能重叠/.test(read('prompts/ppt-outline.md')) && !/不顺带重复别页的提醒/.test(read('prompts/ppt-page-detail.md')),
