@@ -1175,6 +1175,10 @@ async function generatePptPlanV2(params) {
     if (nextLessonTopic && String(page.pageType || '').includes('总结收束')) {
       excerpt = `${excerpt}\n\n【下节预告素材（来自真实进度表/教学设计，可写入下节预告）】下一节主题：${nextLessonTopic}`;
     }
+    // 2026-10-02 老师核查第1节：致谢页没拿到下节标题只能编（「核心命令实操」与总结页「选对模型」矛盾）——非五段课程致谢页同样喂真标题（广纺织 prompt 原样）
+    if (_flexDesign && /谢谢|感谢/.test(String(page.pageType || ''))) {
+      excerpt = `${excerpt}\n\n【致谢页写作约束】${nextLessonTopic ? `若写下节预告，只能写真实进度表里的下一节：${nextLessonTopic}；` : '没有下节信息，不写下节预告；'}不要编造平台名称、答疑时效、助教安排等素材里没有的承诺。`;
+    }
     // J-P1（2026-07-06 晨报稳定缺陷·与 G7 同型根因）：路线图页锚点只有"启-导入"切片，
     //   模型看不见其余环节 → 概览只列 1 条。把五段法全部切片的摘要喂给它（给信息，不喊口号）。
     if (String(page.pageType || '').includes('路线图') && _flexDesign) {
@@ -1282,6 +1286,16 @@ async function generatePptPlanV2(params) {
         p.imagePrompt = prevPages[i].imagePrompt || p.imagePrompt;
       }
     });
+  }
+
+  // 2026-10-02 页间一致性确定性收口（唯一实现 shared/ppt-closing-consistency）：收尾页下节预告对齐进度表；同一环节多页只留第一页时长。
+  //   只对非五段课程（广纺织产物与改动前逐字一致，铁律 6）
+  if (_flexDesign) {
+    const _cc = require('../../shared/ppt-closing-consistency');
+    const _prev = _cc.alignNextLessonPreview(pages, { nextLessonTopic });
+    const _dur = _cc.dedupeSectionDurations(pages);
+    if (_prev.length) console.log(`[ppt-pipeline-v2] 下节预告对齐进度表：改 ${_prev.length} 处（${_prev.map((c) => `P${c.pageNumber}.${c.field}`).join('、')}）`);
+    if (_dur.length) console.log(`[ppt-pipeline-v2] 同一环节只留第一页时长：${_dur.map((c) => `P${c.pageNumber}`).join('、')}`);
   }
 
   await emit('detail-all-done', { totalPages: pages.length, failedCount });

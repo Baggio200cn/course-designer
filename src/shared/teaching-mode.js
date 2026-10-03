@@ -53,6 +53,17 @@ function isFivePhaseCourse(ctx = {}) {
   return normPack.resolveNormPack(ctx).teachingMode === TEACHING_MODE.FIVE_PHASE;
 }
 
+/**
+ * 2026-10-02 老师「这个课程的内容为什么会出现儿童的形象」：配图人物规则写的是「中国学生/教师/职业人员」，
+ *   出图模型把「学生 + 课程」理解成中小学生——中国移动 FDE（成年工程师）的封面画出了两个小学生。
+ * 规则（唯一判定入口，铁律 6）：五段法课程（广纺织，学员是中职学生）→ 返回 null，配图提示词原件一字不动；
+ *   其余课程 → 人物一律是成年人，并明确禁止儿童 / 中小学生 / 校服形象。
+ */
+const ADULT_PERSON_RULE = '【人物构图规则】①画面以环境/物品/场景为主体，人物面积不超过画面总面积的20%；②人物如出现，必须是东亚面孔的成年人（企业员工/工程师/讲师/成年学员），严禁欧美白人；③严禁儿童、中小学生、校服、少年形象；④严禁正面人物头像特写、半身证件照式构图；⑤人物须以远景或侧身背景配角形式出现。';
+function imagePersonRuleOf(ctx = {}) {
+  return isFivePhaseCourse(ctx) ? null : ADULT_PERSON_RULE;
+}
+
 function teachingModeOf(ctx = {}) {
   return normPack.resolveNormPack(ctx).teachingMode;
 }
@@ -184,6 +195,8 @@ module.exports = {
   resolvePptStyleMode,
   pptStyleModePatch,
   isFivePhaseCourse,
+  imagePersonRuleOf,
+  ADULT_PERSON_RULE,
   teachingModeOf,
   designUsesFivePhase,
   reportUsesFivePhase,

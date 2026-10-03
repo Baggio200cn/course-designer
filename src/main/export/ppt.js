@@ -494,7 +494,7 @@ function pageRoute(page) {
 
 /** 要点区（英寸）+ 字号上下限：拆页规划与真正画字用同一个盒子 */
 const POINT_STYLE = {
-  fullbleed: { size: 15.5, minSize: 12, indent: 0.46, colGap: 0.3 },
+  fullbleed: { size: 17, minSize: 12, indent: 0.46, colGap: 0.3 },   // 2026-10-02 老师核查：15.5pt 投影偏小 → 17（放不下照旧缩字号 → 两栏 → 续页）
   bullet: { size: 16, minSize: 12, indent: 0.3, colGap: 0.45 },
   closing: { size: 16, minSize: 12, indent: 0.3, colGap: 0.45 },
 };
@@ -767,17 +767,17 @@ function addFullBleedHeader(slide, style, title, pageType, subtitle) {
   // 副标题（如有；不截断，下限 9）
   if (subtitle) {
     slide.addText(String(subtitle), withTextBoxDefaults(style, {
-      x: 0.3, y: 0.88, w: 10.3, h: 0.3,
-      fontSize: fitFont(subtitle, 10.3, 0.3, 10.5, 9, 1), fontFace: style.bodyFont,
-      color: style.accent, bold: false, valign: 'mid', objectName: 'yk-subtitle'
+      x: 0.3, y: 0.86, w: 10.3, h: 0.36,
+      fontSize: fitFont(subtitle, 10.3, 0.36, 13, 10, 1), fontFace: style.bodyFont,
+      color: 'E2E8F0', bold: false, valign: 'mid', objectName: 'yk-subtitle'   // 2026-10-02：10.5pt 强调色压深灰底看不清 → 13pt 浅灰白
     }));
   }
   // 右上角页型标签
   if (pageType) {
     slide.addText(String(pageType), withTextBoxDefaults(style, {
-      x: 10.8, y: 0.4, w: 2.2, h: 0.26,
-      fontSize: 10, fontFace: style.bodyFont,
-      color: style.accent, italic: true, align: 'right'
+      x: 10.8, y: 0.4, w: 2.2, h: 0.3,
+      fontSize: 12, fontFace: style.bodyFont,
+      color: 'CBD5E1', italic: false, align: 'right'   // 2026-10-02：10pt 斜体强调色 → 12pt 浅灰
     }));
   }
 }
@@ -797,17 +797,17 @@ function addFullBleedContent(slide, style, page) {
   slide.addShape('rect', {
     x: 0, y: PANEL_Y, w: SLIDE.w, h: 0.5,
     line: { pt: 0 },
-    fill: { color: '050505', transparency: 72 }
+    fill: { color: '050505', transparency: 55 }   // 2026-10-02：72 → 55，第一行要点压在配图上看不清
   });
   slide.addShape('rect', {
     x: 0, y: PANEL_Y + 0.5, w: SLIDE.w, h: 0.5,
     line: { pt: 0 },
-    fill: { color: '050505', transparency: 52 }
+    fill: { color: '050505', transparency: 40 }
   });
   slide.addShape('rect', {
     x: 0, y: PANEL_Y + 1.0, w: SLIDE.w, h: PANEL_H - 1.0,
     line: { pt: 0 },
-    fill: { color: '050505', transparency: 38 }
+    fill: { color: '050505', transparency: 30 }
   });
   // 顶部强调分隔线
   slide.addShape('rect', {

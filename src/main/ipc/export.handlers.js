@@ -400,7 +400,15 @@ function register(ipcMain, getDeps) {
         sourceRefs: [...publication.sourceRefs, { kind: 'file', ref: filePath, label: 'ppt-export' }]
       });
       // 2026-10-01 成品回读体检（warn，不拦）：导出完成提示里逐条列「第 N 页：…」
-      const renderCheck = Array.isArray(renderReport.findings) ? renderReport.findings : [];
+      const renderCheck = Array.isArray(renderReport.findings) ? renderReport.findings.slice() : [];
+      // 2026-10-02 收尾页下节预告与进度表不一致（只报不改；生成端对非五段课程已自动对齐，这里多半是存量课件或老师手改）
+      if (exportLessonNumber > 0) {
+        try {
+          const _next = await ectx.nextLessonTopicOf(db, notebookId, exportLessonNumber);
+          require('../../shared/ppt-closing-consistency').checkNextLessonPreview(publication.pptPages, { nextLessonTopic: _next })
+            .forEach((w) => renderCheck.push({ where: `第 ${w.pageNumber} 页`, detail: `下节预告写的是「${String(w.text).slice(0, 30)}」，进度表里下一节是「${_next}」` }));
+        } catch (e) { console.warn('[ppt:exportCourse] 下节预告体检未运行（放行）：' + e.message); }
+      }
       const renderCheckLines = require('../export/ppt-render-check').describeFindings(renderCheck);
       return {
         data: { filePath, renderCheck, renderCheckLines },

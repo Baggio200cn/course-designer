@@ -826,8 +826,8 @@ const fakeDb = {
     const sc29 = read('src/renderer/src/v2/slide-compositor.js');   // 2026-09-27 合成从 V2App 搬到 slide-compositor.js
     ok(/heroGrad/.test(sc29) && /panelGrad/.test(sc29) && !/rgba\(\$\{hr\},\$\{hg\},\$\{hb\},0\.86\)`;\n  ctx\.fillRect/.test(sc29),
       '渐变遮罩：hero 86% 全幅压暗与 content 93% 实心面板均改三段渐变（图透出来）');
-    ok(/transparency: 72/.test(read('src/main/export/ppt.js')) && /transparency: 52/.test(read('src/main/export/ppt.js')),
-      '渐变遮罩：导出层全幅覆层改阶梯透明度（pptxgenjs 无真渐变的模拟）');
+    ok(/transparency: 55 \}/.test(read('src/main/export/ppt.js')) && /transparency: 40 \}/.test(read('src/main/export/ppt.js')) && /transparency: 30 \}/.test(read('src/main/export/ppt.js')),
+      '渐变遮罩：导出层全幅覆层改阶梯透明度（pptxgenjs 无真渐变的模拟；2026-10-02 老师核查看不清 → 72/52/38 加深为 55/40/30，仍上浅下深）');
     const rt29 = read('src/main/v2/runtime.js');
     ok(/effectiveImageStyle/.test(rt29) && /referenceImageDirective/.test(rt29),
       '文图双注入：页级参考启用时其解读文字替换全局风格指令（不再打架）');

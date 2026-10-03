@@ -54,4 +54,26 @@ async function lectureScriptsByLesson(db, notebookId, pages) {
   return out;
 }
 
-module.exports = { lessonContextOf, lessonLectureScript, lectureScriptsByLesson, lessonOfArtifact };
+/**
+ * 下一节真实标题（G8，2026-07-04；2026-10-02 抽成唯一实现，生成端 v2:generatePptPlan 与导出端体检共用）：
+ *   ① 进度表 schedule_table.content.schedule[] 按 session = N+1 取 content；② 下一节 design_doc 的 lessonMeta.topic。取不到返回 ''（不编造）。
+ */
+async function nextLessonTopicOf(db, notebookId, lessonNumber) {
+  const nextNo = Number(lessonNumber) + 1;
+  if (!db || !notebookId || !Number.isFinite(nextNo) || nextNo <= 1) return '';
+  try {
+    const schedArt = typeof db.getLatestArtifact === 'function' ? await db.getLatestArtifact(notebookId, 'schedule_table', 'schedule') : null;
+    const rows = schedArt && schedArt.content && schedArt.content.schedule;
+    const hit = Array.isArray(rows) ? rows.find((r) => Number(r && r.session) === nextNo) : null;
+    if (hit && String(hit.content || '').trim()) return String(hit.content).trim();
+    if (typeof db.listArtifacts === 'function') {
+      const designs = await db.listArtifacts({ notebookId, type: 'design_doc', stage: 'design' }) || [];
+      const nd = designs.find((d) => Number((d && d.metadata && d.metadata.lessonNumber) ?? (d && d.content && d.content.lessonMeta && d.content.lessonMeta.lessonNumber)) === nextNo);
+      const t = nd && nd.content && nd.content.lessonMeta && nd.content.lessonMeta.topic;
+      if (t) return String(t).trim();
+    }
+  } catch (_) { /* 任一来源取失败都静默——不注入即可，绝不编造 */ }
+  return '';
+}
+
+module.exports = { nextLessonTopicOf, lessonContextOf, lessonLectureScript, lectureScriptsByLesson, lessonOfArtifact };

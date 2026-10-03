@@ -1221,7 +1221,7 @@ function createV2Runtime(deps = {}) {
             ? String(page.referenceImageDirective || '').trim()
             : String(payload.globalImageStyle || '').trim();
 
-          const imageTextContext = { school: String(notebook.school || ''), courseNames: [String(notebook.name || ''), courseName] };
+          const imageTextContext = { school: String(notebook.school || ''), courseNames: [String(notebook.name || ''), courseName], personRule: require('../../shared/teaching-mode').imagePersonRuleOf(notebook) || '' };   // 2026-10-02 人物规则按受众（FDE 成年人不画小学生）
           const promptLocked = buildPptLockedPrompt({
             courseName,
             page,
