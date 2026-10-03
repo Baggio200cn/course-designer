@@ -236,6 +236,8 @@ function diagramRenderDecision(page) {
   }
   const lt = String(p.layoutType || '').trim().toLowerCase();
   if (PHOTO_LAYOUTS.has(lt)) return { render: false, reason: `版式 ${lt} 是全幅实景配图，diagram 不走代码渲染` };
+  // 2026-10-03 老师拍板：代码图独占整页只给步骤类流程图、清单与表格版式页（唯一判定 slide-point-plan.diagramOwnsPage）；其余走文生图、照常显示要点
+  if (!require('../../shared/slide-point-plan').diagramOwnsPage(p)) return { render: false, reason: `「${String(d.diagramType)}」不是步骤类流程图 / 清单、版式也不是表格——代码图会占满整页、要点不显示，改走文生图` };
   return { render: true, reason: '' };
 }
 

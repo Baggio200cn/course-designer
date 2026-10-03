@@ -190,6 +190,15 @@ function spPlanPoints(points, box) {
   return { chunks, total: items.length };
 }
 
+/** 2026-10-03 老师拍板（FDE 第 1 节 S14 总结页只剩 4 张被截成「…」的卡片、要点全没了）：
+ *  代码渲染的图「独占整页」（标题条 + 整块图、不显示要点）只给三类页——步骤类流程图（flowchart / flow / process / timeline）、清单（checklist，簇E 安全清单 / 考核表）与表格版式页（验收标准，老师定「不变」）。
+ *  其余（总结 / 知识卡片 cards / 思维导图 mindmap / 非表格版式的对比 compare）照常显示要点：生成端不再代码渲染（走文生图），导出端遇到存量的这类代码图就不用它、显示要点。唯一判定。 */
+const SP_DIAGRAM_OWN_RE = /^(flowchart|flow|process|timeline|checklist|checkbox)$/i;   // 清单（簇E 安全清单 / 考核表专属页）保留
+function spDiagramOwnsPage(page) {
+  const p = page || {};
+  if (String(p.layoutType || '').trim().toLowerCase() === 'table') return true;
+  return SP_DIAGRAM_OWN_RE.test(String((p.diagram && p.diagram.diagramType) || '').trim());
+}
 /** 这页的配图是不是 diagram 代码渲染的流程图（导出 / 合成图单独排版：顶部标题条 + 整块流程图，不叠要点面板）。
  *  双重认定：页上来源标记 imageSource==='diagram'（出图入口写）且图片文件确是代码渲染产物（*diagram-render*）——老师后来换成自己的照片时标记失效。 */
 function spIsDiagramImagePage(page) {

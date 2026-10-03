@@ -71,8 +71,23 @@ function partClosing() {
   const warn = cc.checkNextLessonPreview(pages, { nextLessonTopic: T });
   ok(warn.length === 2 && warn.every((w) => w.pageNumber === 13), '只报 S13 的两处错预告（要点 + 备注）；S12 写对的（含意译「模型选型权衡」「讲评测权衡」）不误报');
   const changes = cc.alignNextLessonPreview(pages, { nextLessonTopic: T });
-  ok(changes.length === 2 && pages[1].keyContent[1] === `下节预告：${T}` && pages[1].speakerNotes === `本节课我们讲完了全流程。下节课我们学习「${T}」。`
-    && pages[0].keyContent[1] === `下节主题：${T}` && pages[1].keyContent[0] === '课后可登录平台下载素材', '对齐：错的两处换成进度表真标题，其余一字不动');
+  ok(changes.length === 2 && pages[1].keyContent[1] === `下节预告：${T}` && pages[1].speakerNotes === `本节课我们讲完了全流程。下节课我们学习「${T}」，有问题随时留言。`
+    && pages[0].keyContent[1] === `下节主题：${T}` && pages[1].keyContent[0] === '课后可登录平台下载素材', '对齐：错的两处换成进度表真标题，备注只换说错下节的那一小句（2026-10-03 S15 备注被整句换掉只剩 29 字），其余一字不动');
+  console.log('\n②b 代码图独占整页只给步骤类流程图 / 表格版式（2026-10-03 FDE 第 1 节 S14 总结页）');
+  const spp = require(path.join(ROOT, 'src/shared/slide-point-plan.js'));
+  const dr = require(path.join(ROOT, 'src/main/services/diagram-renderer.service.js'));
+  const STEP = { pageType: '操作步骤', layoutType: 'diagram-center', diagram: { diagramType: 'flowchart', steps: [{ title: 'a' }, { title: 'b' }] } };
+  const TBL = { pageType: '验收标准', layoutType: 'table', diagram: { diagramType: 'compare', columns: [{ title: 'a', items: ['1'] }, { title: 'b', items: ['2'] }] } };
+  const SUM = { pageType: '总结收束', diagram: { diagramType: 'cards', cards: [{ title: 'A', desc: 'x' }, { title: 'B', desc: 'y' }] } };
+  ok(dr.diagramRenderDecision(STEP).render && dr.diagramRenderDecision(TBL).render && dr.diagramRenderDecision({ ...STEP, diagram: { diagramType: 'timeline', steps: [{ title: 'a' }, { title: 'b' }] } }).render,
+    '步骤类流程图 / 时间线、表格版式页 → 照旧代码渲染');
+  ok(!dr.diagramRenderDecision(SUM).render && /改走文生图/.test(dr.diagramRenderDecision(SUM).reason), '总结页卡片图 → 不代码渲染，改走文生图（要点照常显示）');
+  const ppt = require(path.join(ROOT, 'src/main/export/ppt.js'));
+  const norm = ppt._internal && ppt._internal.normalizePageList ? ppt._internal.normalizePageList : null;
+  ok(/dropDiagram: String\(item\.imageSource \|\| ''\) === 'diagram' && !sp\.diagramOwnsPage\(item\)/.test(read('src/main/export/ppt.js')) && /imagePath: dropDiagram \? '' :/.test(read('src/main/export/ppt.js')),
+    '导出端：存量的非步骤类代码图（如今天 S14）不用，按要点页排（不必重新生成）');
+  ok(spp.diagramOwnsPage(STEP) && spp.diagramOwnsPage(TBL) && !spp.diagramOwnsPage(SUM) && /SP_DIAGRAM_OWN_RE/.test(read('src/renderer/src/v2/slide-compositor.js')), '唯一判定 diagramOwnsPage（合成图共享规则区已同步生成）');
+  void norm;
   ok(cc.alignNextLessonPreview([{ pageNumber: 13, pageType: '谢谢', keyContent: ['下节课学习别的'] }], { nextLessonTopic: '' }).length === 0, '取不到下节标题（最后一节）→ 不动，不编造');
   ok(cc.checkNextLessonPreview([{ pageNumber: 5, pageType: '知识讲解', keyContent: ['下节课学习别的'] }], { nextLessonTopic: T }).length === 0, '只管收尾页（谢谢 / 总结收束 / 总结 / 封底），正文页不碰');
   const sp = [
