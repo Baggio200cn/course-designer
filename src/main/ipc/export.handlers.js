@@ -317,6 +317,12 @@ function register(ipcMain, getDeps) {
     // 簇P0-2：导出前内容质检——占位话术/封面缺主题/概览<4环节/版式单调/design-first 页无锚点。
     //   block 项并入 blockingIssues → exportRuntime 拦下导出不写文件，错误串含问题页清单（UI 红字）。
     //   方案=只标记不自动重生成（老师按节点重试）。best-effort：门禁异常绝不阻断导出。
+    // 2026-10-03 封面标题是占位词（「课程封面」）→ 门禁前用本节主题补上（导出封面本来就显示本节标题）
+    try {
+      const _topic = (exportLessonNumber > 0 && ((require('../services/ppt-export-context.service').lessonContextOf(publication.outlineArtifact) || {}).topic || exportTopic)) || '';
+      const fc = deliveryGate.fillGenericCoverTitle(publication.pptPages, _topic);
+      if (fc.changed) console.log(`[ppt:exportCourse] 封面标题「${fc.from}」是占位词 → 用本节主题「${fc.to}」`);
+    } catch (e) { console.warn('[ppt:exportCourse] 封面标题补齐失败（放行）：' + e.message); }
     let gateBlocks = [];
     try {
       const gateIssues = deliveryGate.checkPptPagesForExport(publication.pptPages, 'PPT');

@@ -200,6 +200,16 @@ function partCapDedupe() {
   ok(hit2.ok && !(hit2.passages || []).some((p) => p.source === '01-how-we-claude-code.md'), '第 2 节检索同理：不用第 1 节文件');
   const hit0 = tr.retrieveForLesson(mats, { topic: '实操验收标准', keyPoints: ['考核', '验收'] }, { purposes: ['content'] });
   ok(hit0.ok && new Set((hit0.passages || []).map((p) => p.source)).size === 3, '没有节次的检索（整门课层面）→ 三个文件都可用（原样）');
+  console.log('\n⑧ 封面标题是占位词 → 用本节主题（2026-10-03 老师导出被拦「封面缺具体课程主题（当前="课程封面"）」）');
+  const dg = require(path.join(ROOT, 'scripts/verify-delivery-gate.js'));
+  const cv = [{ pageType: '封面', title: '课程封面' }, { pageType: '知识讲解', title: '学习目标' }];
+  const r1 = dg.fillGenericCoverTitle(cv, '我们如何用 Claude Code：从访谈到可验证交付');
+  ok(r1.changed && cv[0].title === '我们如何用 Claude Code：从访谈到可验证交付' && dg.checkCoverHasTopic(cv).length === 0, '占位词「课程封面」→ 本节主题，导出门禁随之放行');
+  const cv2 = [{ pageType: '封面', title: '服装产品传播的起源' }];
+  ok(!dg.fillGenericCoverTitle(cv2, '别的主题').changed && cv2[0].title === '服装产品传播的起源', '正常封面标题不动（广纺织等）');
+  ok(!dg.fillGenericCoverTitle([{ pageType: '封面', title: '课程封面' }], '').changed, '没有本节主题 → 不动（门禁照常拦，提示老师）');
+  ok(/deliveryGate\.fillGenericCoverTitle\(publication\.pptPages, _topic\)/.test(read('src/main/ipc/export.handlers.js')) && read('src/main/ipc/export.handlers.js').indexOf('fillGenericCoverTitle') < read('src/main/ipc/export.handlers.js').indexOf('let gateBlocks = [];')
+    && /fillGenericCoverTitle\(pages, lessonMeta && lessonMeta\.topic\)/.test(read('src/main/script/ppt-pipeline-v2.js')), '导出端（门禁之前，存量课件不必重新生成）与生成端都调这一份');
   const callers = ['src/main/services/design.service.js', 'src/main/services/quiz.service.js', 'src/main/services/homework.service.js'];
   ok(callers.every((f) => /lessonNumber: Number\(lessonMeta\.lessonNumber\) \|\| 0,   \/\/ 2026-10-03 老师拍板 A/.test(read(f))),
     '教学设计 / 测验 / 作业的素材检索都带本节节次（课件、讲稿原来就带）——串节的上游（设计）一并堵住');

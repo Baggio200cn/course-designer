@@ -1290,6 +1290,11 @@ async function generatePptPlanV2(params) {
     });
   }
 
+  // 2026-10-03 老师导出被拦「封面缺具体课程主题（当前="课程封面"）」：封面标题是占位词 → 用本节主题（与导出门禁同一份规则；只改占位词，正常标题不动）
+  try {
+    const fc = require('../../../scripts/verify-delivery-gate').fillGenericCoverTitle(pages, lessonMeta && lessonMeta.topic);
+    if (fc.changed) console.log(`[ppt-pipeline-v2] 封面标题「${fc.from}」是占位词 → 用本节主题「${fc.to}」`);
+  } catch (e) { console.warn('[ppt-pipeline-v2] 封面标题补齐失败（放行）：' + e.message); }
   // 2026-10-02 页间一致性确定性收口（唯一实现 shared/ppt-closing-consistency）：收尾页下节预告对齐进度表；同一环节多页只留第一页时长。
   //   只对非五段课程（广纺织产物与改动前逐字一致，铁律 6）
   if (_flexDesign) {

@@ -249,6 +249,18 @@ function pickCoverPage(pages) {
   const arr = asArray(pages);
   return arr.find((p) => /cover|封面|标题/.test(String(p?.pageType || ''))) || arr[0] || null;
 }
+/**
+ * 2026-10-03 老师导出被拦「封面缺具体课程主题（当前="课程封面"）」：AI 偶尔把封面标题写成占位词；导出时封面本来就显示本节标题（成品保真 C），
+ *   这里在门禁前用本节主题补上（判定与 checkCoverHasTopic 同一份规则）。返回 { changed, from, to }。
+ */
+function fillGenericCoverTitle(pages, topic) {
+  const t = String(topic || '').trim();
+  const cover = pickCoverPage(pages);
+  if (!t || !cover || !checkCoverHasTopic(pages).length) return { changed: false };
+  const from = String(cover.title || '');
+  cover.title = t;
+  return { changed: true, from, to: t };
+}
 function checkCoverHasTopic(pages, where = '') {
   const cover = pickCoverPage(pages);
   if (!cover) return [];
@@ -438,7 +450,7 @@ module.exports = {
   checkBundle, checkEnglishKeyLeak, checkListPollution, checkPhaseSum, checkHoursConsistency, SCHEMA_KEYS,
   // 簇P0-2（Codex 第2轮）：导出前 PPT 页内容质检
   checkPptPagesForExport, checkPlaceholderPages, checkLayoutMonotony,
-  checkCoverHasTopic, checkOverviewSections, checkPageAnchors, checkEmptyContentPages, checkStyleFingerprint, PLACEHOLDER_RE,
+  checkCoverHasTopic, fillGenericCoverTitle, checkOverviewSections, checkPageAnchors, checkEmptyContentPages, checkStyleFingerprint, PLACEHOLDER_RE,
   // rubric-ppt P2 双空心（2026-06-26）：回声空心检测 + 空心谓词（pipeline 生成侧复用同一把尺）
   checkEchoPages, substantivePointCount, pageIsHollow, ANCHOR_EXEMPT_RE,
   // G3（2026-07-03）：diagram 渲染覆盖判据
