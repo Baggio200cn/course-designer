@@ -1063,22 +1063,45 @@ async function handle(req, res) {
     //   批量文件"的答案。rel 相对用户根目录，inside 校验保证多租户隔离；archiver（既有
     //   依赖）流式打包直出，不落临时文件。
     // 2026-08-26 F29：下载前体量预告——目录遍历求文件数与总字节，前端 confirm 告知
+    // 2026-10-04 老师：课程库「交付包」zip = 设计 / 课件 / 讲稿 / 测验 / 作业 / 微课提示词 + 当前课件正在用的配图（唯一清单 export-pack.packEntries）
+    if (p === '/api/export/pack-info' || p === '/api/export/pack') {
+      const relq = String(u.searchParams.get('rel') || '').replace(/\\/g, '/');
+      const nbId = Number(u.searchParams.get('nb')) || 0;
+      const uroot = ctx.userPaths(sess.userId).root;
+      const courseDir = path.join(uroot, relq);
+      if (!relq || !nbId || !inside(uroot, courseDir)) { json(res, 403, { __error: 'forbidden' }); return; }
+      let pages = [];
+      try {
+        const fn = shim.handlers.get('v2:getPptStageData');
+        const r = fn ? await ctx.runAs(userCtx, () => fn({ sender: { send() {} } }, nbId)) : null;
+        const d = (r && r.data) || {};
+        pages = (d.pptData && d.pptData.pptPages) || d.pptPages || [];
+      } catch (e) { console.warn('[export/pack] 读课件配图失败（只打环节成品）：' + e.message); }
+      const pk = require('./export-pack').packEntries({ uroot, courseDir, pages, inside });
+      if (p === '/api/export/pack-info') { json(res, 200, { files: pk.files, bytes: pk.bytes, dirs: pk.dirs.map((x) => x.name), images: pk.images.length, missingImages: pk.missingImages }); return; }
+      if (!pk.files) { json(res, 404, { __error: '课程库里还没有可打包的成品——先在各环节点「确认」或批量复核「全部导出」' }); return; }
+      const zname = (String(u.searchParams.get('name') || '交付包').replace(/[\\/:*?"<>|]/g, '_') || '交付包') + '.zip';
+      let archiver;
+      try { archiver = require('archiver'); } catch (e) { json(res, 501, { __error: 'zip 组件不可用：' + e.message }); return; }
+      res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(zname)}` });
+      const arch = archiver('zip', { zlib: { level: 0 }, store: true });   // 同 F29：png/docx 本身已压缩，store 让速度回到带宽上限
+      arch.on('error', (e) => { console.warn('[export/pack] ' + e.message); try { res.destroy(); } catch (_) { /* ignore */ } });
+      arch.pipe(res);
+      pk.stageFiles.forEach((x) => arch.file(x.abs, { name: x.name }));   // 2026-10-04 每节只取最新版
+      pk.images.forEach((x) => arch.file(x.abs, { name: x.name }));
+      arch.finalize();
+      return;
+    }
     if (p === '/api/export/zip-info') {
       const relq = String(u.searchParams.get('rel') || '').replace(/\\/g, '/');
       const uroot = ctx.userPaths(sess.userId).root;
       const abs = path.join(uroot, relq);
       if (!relq || !inside(uroot, abs)) { json(res, 403, { __error: 'forbidden' }); return; }
       if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) { json(res, 404, { __error: '目录不存在' }); return; }
-      let files = 0; let bytes = 0;
-      const walk = (d, depth) => {
-        if (depth > 12) return;
-        for (const name of fs.readdirSync(d)) {
-          const fp = path.join(d, name);
-          try { const st = fs.statSync(fp); if (st.isDirectory()) walk(fp, depth + 1); else { files += 1; bytes += st.size; } } catch (_) { /* ignore */ }
-        }
-      };
-      try { walk(abs, 0); } catch (e) { json(res, 500, { __error: e.message }); return; }
-      json(res, 200, { files, bytes });
+      // 2026-10-04 老师「只下载最新的覆盖文件」：与下载同一份清单（环节目录里每节只取最新版，export-pack.stageZipEntries）
+      let entries;
+      try { entries = require('./export-pack').stageZipEntries(abs); } catch (e) { json(res, 500, { __error: e.message }); return; }
+      json(res, 200, { files: entries.length, bytes: entries.reduce((s, f) => s + (f.size || 0), 0) });
       return;
     }
     if (p === '/api/export/zip') {
@@ -1096,7 +1119,7 @@ async function handle(req, res) {
       const arch = archiver('zip', { zlib: { level: 0 }, store: true });
       arch.on('error', (e) => { console.warn('[export/zip] ' + e.message); try { res.destroy(); } catch (_) { /* ignore */ } });
       arch.pipe(res);
-      arch.directory(abs, path.basename(abs));
+      require('./export-pack').stageZipEntries(abs).forEach((f) => arch.file(f.abs, { name: f.name }));   // 2026-10-04 环节目录每节只取最新版，历史文件不打
       arch.finalize();
       return;
     }
