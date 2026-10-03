@@ -636,8 +636,8 @@ const fakeDb = {
   console.log('B24. keyContent 长度契约三层对齐 + 写路径延迟');
   {
     const pipe = read('src/main/script/ppt-pipeline-v2.js');
-    ok(/stripEnum\(x\)\.slice\(0, 70\)/.test(pipe) && !/stripEnum\(x\)\.slice\(0, 30\)/.test(pipe),
-      'normalize 层：keyContent 上限 70（60 字叙事句 + 缓冲），30 字腰斩已除');
+    ok(/ppt-page-dedupe'\)\.capPoint\(stripEnum\(x\)\)/.test(pipe) && !/stripEnum\(x\)\.slice\(0, (30|70)\)/.test(pipe),
+      'normalize 层：keyContent 不再硬切（2026-10-03 起 120 字内在标点处断开，capPoint；30 / 70 字腰斩已除）');
     ok(/每条 25-60 字完整叙事句/.test(pipe) && !/每条 10-28 字/.test(pipe),
       '空心驳回重写指令与 C15 信息形态一致（不再自相矛盾）');
     const exp24 = read('src/main/export/ppt.js');
