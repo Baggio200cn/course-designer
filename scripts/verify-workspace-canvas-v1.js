@@ -1646,7 +1646,8 @@ const fakeDb = {
           const un15b = q15.unanchoredRiskNumbers('转化率达到 37%', '排品配比遵循 3:5:2 原则{}');
           ok(un15b.includes('37%'), 'F15②行为：真无据数字（37% 无锚）仍然抓得住');
         }
-        ok(brSrc15.includes('以(老师)?课堂公布为准') && brSrc15.includes('m.index - 60'),
+        // 2026-10-04：窗口判定收归 course-facts.unsetAssessmentPcts（复核/补漏同调 cf.assessmentIssue，见 verify-coverage-fix-ruler）
+        ok(brSrc15.includes('cf.assessmentIssue(s, facts)') && read('src/main/services/course-facts.service.js').includes('以(老师)?课堂公布为准') && read('src/main/services/course-facts.service.js').includes('m.index - 60'),
         'F15③：INV8-assessment-unset 改 60 字窗口共现 + 免责句放行——选品百分比与千字外"考核"不再被凑成考核权重');
         // ── F16（2026-08-25 老师实测「浮标说已解锁、点了报前置产物缺失」）────────────
         // 根因：存量 unlockedStages 只增不减（宽松显示），setStage 却实时严校验——
@@ -3036,8 +3037,10 @@ const fakeDb = {
           'F56行为：免责句窗口内放行');
           ok(cf56.outOfFrameworkPcts('考核 40%', { assessment: { components: [] } }) === null,
           'F56行为：框架未定权重返回 null（归 assessment-unset 分支管）');
-          ok(read('src/main/services/batch-review.service.js').includes('cf.outOfFrameworkPcts(s, facts)')
-            && read('src/main/services/ppt-coverage-fix.service.js').includes('cf.outOfFrameworkPcts(text, facts)'),
+          // 2026-10-04：两端改同调 cf.assessmentIssue（内部即 outOfFrameworkPcts + unsetAssessmentPcts）
+          ok(read('src/main/services/batch-review.service.js').includes('cf.assessmentIssue(s, facts)')
+            && read('src/main/services/ppt-coverage-fix.service.js').includes('cf.assessmentIssue(text, facts)')
+            && /function assessmentIssue[\s\S]{0,400}outOfFrameworkPcts\(text, facts\)/.test(read('src/main/services/course-facts.service.js')),
           'F56：质检层与修复层同走唯一实现（F15/F22 元教训——同一把尺）');
         }
         // ── F57（老师拍板方案A：视觉叙事板前置——配图创意/相关性/反雷同的根修）────

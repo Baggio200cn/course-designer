@@ -138,10 +138,11 @@ function courseFactsChecks(text, notebook, where) {
   // F56（2026-08-27 老师实测误报"73%"实为内容数据）：改走 course-facts.service 唯一实现——
   //   只查考核语境 60 字窗口内的百分比；criteria 细分百分比算框架内；免责句放行。
   //   与 ppt-coverage-fix.factsIssues 同口径（F15/F22 元教训：质检层与修复层必须同一把尺）。
-  const found = cf.outOfFrameworkPcts(s, facts);
-  if (found && found.length) {
+  //   2026-10-04：考核百分比两个分支（框架外 / 框架未定）统一走 cf.assessmentIssue，补漏修复端同调。
+  const asmt = cf.assessmentIssue(s, facts);
+  if (asmt && asmt.kind === 'assessment') {
     const weights = comps.map((c) => String(c.weight)).filter((w) => w && w !== 'null' && w !== 'undefined');
-    out.push({ level: 'info', code: 'INV8-assessment', where, detail: `考核语境中出现框架之外的百分比 ${found.map((w) => w + '%').join('、')}（提示级；框架权重：${weights.join('/')}）`, fixable: false });
+    out.push({ level: 'info', code: 'INV8-assessment', where, detail: `考核语境中出现框架之外的百分比 ${asmt.found.map((w) => w + '%').join('、')}（提示级；框架权重：${weights.join('/')}）`, fixable: false });
   }
   // F76（2026-08-27 老师实测）：权重语义错位——同一权重值套在两组不同维度名上
   //   （先正确引用"随堂实操占50%"，又自编"实操作品占50%"）。数字有据所以
@@ -152,20 +153,10 @@ function courseFactsChecks(text, notebook, where) {
     out.push({ level: 'info', code: 'INV8-weight-dup', where, detail: `疑似考核权重维度错位：${brief}——同一权重被套到两组不同维度上，请核对是否重复表述（提示级）`, fixable: false });
   }
   // 2026-08-22 三期：课程级事实已确认但考核框架为空时，产物里却出现"考核/评价 + 百分比" → 提示（10 节课件 9 套权重的根因）
-  const _hasFrameworkWeights = comps.some((c) => c.weight !== '' && c.weight != null && String(c.weight) !== 'null' && String(c.weight) !== 'undefined');
-  if (facts && facts.confirmed && !_hasFrameworkWeights) {
-    // 2026-08-25 F15③：改"全文 AND"为 60 字窗口共现——32节"30/50/20选品配比"与
-    //   千字外的"考核维度"被凑成"写了考核权重"的误报实证；且窗口内出现
-    //   "以(老师)?课堂公布为准"免责句（本规则自己建议的改法）即放行
-    const nearPcts = [];
-    for (const m of s.matchAll(/(\d{1,3})\s*%/g)) {
-      const w = m[1];
-      if (Number(w) >= 100 || Number(w) < 5) continue;
-      const win = s.slice(Math.max(0, m.index - 60), m.index + 60);
-      if (/考核|评价|成绩|权重/.test(win) && !/以(老师)?课堂公布为准/.test(win)) nearPcts.push(w);
-    }
-    const pcts = [...new Set(nearPcts)];
-    if (pcts.length) out.push({ level: 'info', code: 'INV8-assessment-unset', where, detail: `课程级事实尚未确定考核权重，产物却写了 ${pcts.slice(0, 5).map((w) => w + '%').join('、')}（提示级：先在课程资料阶段填考核框架，或把百分比改为"权重以老师课堂公布为准"）`, fixable: false });
+  //   2026-08-25 F15③ 的 60 字窗口共现 + 免责句放行，已收归 cf.unsetAssessmentPcts（经 cf.assessmentIssue 调用）
+  if (asmt && asmt.kind === 'assessment-unset') {
+    const pcts = asmt.found;
+    out.push({ level: 'info', code: 'INV8-assessment-unset', where, detail: `课程级事实尚未确定考核权重，产物却写了 ${pcts.slice(0, 5).map((w) => w + '%').join('、')}（提示级：先在课程资料阶段填考核框架，或把百分比改为"权重以老师课堂公布为准"）`, fixable: false });
   }
   const items = notebook?.glossary?.items || [];
   const aliasHits = [];
@@ -520,7 +511,11 @@ function reviewPptLesson(artifact, { notebook, allArtifacts } = {}) {
       (Array.isArray(p && p._designReview) ? p._designReview : []).forEach((d) => { findings.push({ level: 'warn', code: 'PPT-design-review', where: `${where} P${p.pageNumber}`, fixable: false, detail: `与教学设计不一致：${String(d)}` }); countWarns += 1; });
     });
   } catch (_) { /* ignore */ }
-  return { status: countWarns ? 'warn' : 'ok', blockCount: 0, warnCount: countWarns, findings: findings.map((f) => ({ ...f, fixable: false })) };
+  // 2026-10-04 老师：「补漏/对齐后按钮还是亮的，是什么意思？」——按钮此前看「有无 INV9/INV8 发现」，
+  //   含修复端根本不处理的 INV8-weight-dup，修完照亮。改为直接问修复端此刻能修什么（同一对函数），按钮只在 total>0 时亮。
+  let coverageFix = { missing: [], issues: [], total: 0 };
+  try { coverageFix = require('./ppt-coverage-fix.service').fixableSummary(artifact, notebook); } catch (_) { /* ignore */ }
+  return { status: countWarns ? 'warn' : 'ok', blockCount: 0, warnCount: countWarns, findings: findings.map((f) => ({ ...f, fixable: false })), coverageFix };
 }
 
 /**

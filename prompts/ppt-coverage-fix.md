@@ -28,7 +28,8 @@
 ```
 - `coversIssue` 逐字用输入里"与课程级事实不符的页"的 `P<页号>:<kind>`。
 - **assessment**：考核百分比只许用课程级事实给的那一套（名称与数字都用原文）；**assessment-unset**：课程级事实没定权重，就把百分比全部去掉，写"权重以老师课堂公布为准"；**platform**：平台名一律改成课程级事实里的名字。
-- 只改 keyContent/speakerNotes，页标题/排版/配图不动；其他与考核无关的要点原样保留。
+- 改 keyContent/speakerNotes；输入「不符页全文」里副标题 / dataPoint / caseExample / interactionPrompt 也有问题时，在 rewrite 里加 `"fields": { "subtitle": "改后全文" }`（只放有问题的字段）。页标题/排版/配图不动；其他与考核无关的要点、内容数据（如"80% 的请求是重复问题"）原样保留。
+- 改后系统会按整页复检：任何字段残留问题，这条 rewrite 会被拒收。
 
 ## 规则
 

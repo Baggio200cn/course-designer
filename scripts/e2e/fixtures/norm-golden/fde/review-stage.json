@@ -102,6 +102,12 @@
      {
       "blockCount": 0,
       "confirmed": true,
+      "coverageFix": {
+       "codes": [],
+       "issues": [],
+       "missing": [],
+       "total": 0
+      },
       "findings": [
        {
         "code": "PPT-design-autofixed",

@@ -100,10 +100,13 @@ export default function BatchReviewPanel({
       const r = await api.pptCoverageFixV2({ notebookId, lessonNumber: it.lessonNumber });
       if (!r?.success) { window.alert(`补漏失败：${r?.error || '未知'}`); return; }
       const d = r.data || {};
-      if (d.nothingToFix) { setRefineTip(`第 ${it.lessonNumber} 节没有缺失的知识点，不需要补。`); return; }
+      if (d.nothingToFix) { await load(); setRefineTip(`第 ${it.lessonNumber} 节没有缺失的知识点，也没有与课程级事实不符的页——「AI 补漏/对齐」这里没有可修的；其余问题看「N 个问题」清单手改。`); return; }
       await load();
       try { window.dispatchEvent(new CustomEvent('yuke:confirm-rolled-back')); } catch (_) { /* ignore */ }   // F16
-      const msg = `🧩 第 ${it.lessonNumber} 节补漏/对齐完成：扩写 ${(d.extended || []).length} 页、新增 ${(d.inserted || []).length} 页、改写 ${(d.rewritten || []).length} 页（考核/平台对齐课程级事实${(d.issuesBefore || []).length ? `，不符页 ${(d.issuesBefore || []).length} → ${(d.issuesAfter || []).length}` : ''}）（${(d.inserted || []).map((x) => `P${x.pageNumber}「${x.title}」`).join('、') || '无新增'}），缺口 ${(d.before || []).length} → ${(d.after || []).length}${d.shiftedImages ? `，页图已跟着改号 ${d.shiftedImages} 张` : ''}。${d.note ? 'AI 思路：' + d.note + ' ' : ''}本节已转为未确认——请在下方精修区逐页审「新增·补漏」角标页，改完确认；新页的配图到「批量配图」补缺。`;
+      // 2026-10-04 老师：修完按钮还亮是什么意思——修不动的剩余项写明，不让老师反复点
+      const left = [...(d.after || []).map((x) => `知识点「${x}」`), ...(d.issuesAfter || [])];
+      const leftTip = left.length ? ` ⚠ 还剩 ${left.length} 处这次没修掉，请在精修区手改：${left.slice(0, 4).join('；')}${left.length > 4 ? '…' : ''}${(d.rejected || []).length ? `（AI 的改法被拒：${d.rejected.slice(0, 2).join('；')}）` : ''}。` : '';
+      const msg = `🧩 第 ${it.lessonNumber} 节补漏/对齐完成：扩写 ${(d.extended || []).length} 页、新增 ${(d.inserted || []).length} 页、改写 ${(d.rewritten || []).length} 页（考核/平台对齐课程级事实${(d.issuesBefore || []).length ? `，不符页 ${(d.issuesBefore || []).length} → ${(d.issuesAfter || []).length}` : ''}）（${(d.inserted || []).map((x) => `P${x.pageNumber}「${x.title}」`).join('、') || '无新增'}），缺口 ${(d.before || []).length} → ${(d.after || []).length}${d.shiftedImages ? `，页图已跟着改号 ${d.shiftedImages} 张` : ''}。${d.note ? 'AI 思路：' + d.note + ' ' : ''}${leftTip}本节已转为未确认——请在下方精修区逐页审「新增·补漏」角标页，改完确认；新页的配图到「批量配图」补缺。`;
       goRefine(it, msg);
     } finally { setCovFixingLn(0); }
   };
@@ -398,10 +401,12 @@ ${r.data.root}`); }
                     {fixingLn === it.lessonNumber ? '修复中…' : '🔧 AI修复'}
                   </button>
                 ) : null}
-                {stage === 'ppt' && (it.findings || []).some((f) => f.code === 'INV9-coverage' || /^INV8-/.test(String(f.code))) && typeof api?.pptCoverageFixV2 === 'function' ? (
+                {/* 2026-10-04：只在修复端此刻真有可修项时亮（it.coverageFix 由复核用修复端同一对函数算出）；
+                    此前看「有无 INV9/INV8 发现」，含修不了的 INV8-weight-dup，修完照亮、老师反复点 0→0 */}
+                {stage === 'ppt' && (it.coverageFix?.total || 0) > 0 && typeof api?.pptCoverageFixV2 === 'function' ? (
                   <button className="yk-mini-btn" style={{ color: '#6D28D9', fontWeight: 600 }}
                     disabled={covFixingLn === it.lessonNumber || Boolean(batchFix)}
-                    title="按缺失的知识点让 AI 扩写现有页或新增页（落库未确认），然后跳到精修区审"
+                    title={`可修 ${it.coverageFix.total} 处：${[...(it.coverageFix.missing || []).map((x) => `缺知识点「${x}」`), ...(it.coverageFix.issues || [])].slice(0, 5).join('；')}——AI 扩写/新增页或改写不符页（落库未确认），然后跳到精修区审`}
                     onClick={() => doCoverageFix(it)}>
                     {covFixingLn === it.lessonNumber ? '补漏/对齐中…' : '🧩 AI 补漏/对齐'}
                   </button>

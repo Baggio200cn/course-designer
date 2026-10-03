@@ -219,8 +219,46 @@ function duplicatedWeightDimensions(text, facts) {
   return out;
 }
 
+/** 课程级事实是否已定考核权重（框架内有任一非空权重） */
+function hasFrameworkWeights(facts) {
+  const comps = (facts && facts.assessment && facts.assessment.components) || [];
+  return comps.some((c) => c && c.weight !== '' && c.weight != null && String(c.weight) !== 'null' && String(c.weight) !== 'undefined');
+}
+
+/**
+ * 课程级事实已确认、但考核权重还没定时：文本里「考核语境 60 字窗口内」的百分比（免责句放行）。
+ * 不归本分支（未确认 / 已定权重）返回 null。口径即复核端 F15③（全文 AND 改窗口共现）。
+ */
+function unsetAssessmentPcts(text, facts) {
+  if (!facts || !facts.confirmed || hasFrameworkWeights(facts)) return null;
+  const s = String(text || '');
+  const found = [];
+  for (const m of s.matchAll(/(\d{1,3})\s*%/g)) {
+    const w = m[1];
+    if (Number(w) >= 100 || Number(w) < 5) continue;
+    const win = s.slice(Math.max(0, m.index - 60), m.index + 60);
+    if (/考核|评价|成绩|权重/.test(win) && !/以(老师)?课堂公布为准/.test(win)) found.push(w);
+  }
+  return [...new Set(found)];
+}
+
+/**
+ * assessmentIssue — 一段文本的「考核百分比与课程级事实不符」判定（2026-10-04 唯一入口）。
+ * 复核 INV8-assessment / INV8-assessment-unset、补漏修复端 factsIssues、rewrite 改后校验 三处同调。
+ * 老师实测第 8 节「补漏/对齐」结果「不符页 1 → 1」：修复端还是旧口径（整页有百分比 AND 整页有考核字样），
+ * 页里写了"权重以老师课堂公布为准"、另有内容数据"80% 请求是重复问题"照判不符——AI 怎么改都过不了，按钮一直亮。
+ * @returns {{ kind:'assessment'|'assessment-unset', found:string[] } | null}
+ */
+function assessmentIssue(text, facts) {
+  const out = outOfFrameworkPcts(text, facts);
+  if (out && out.length) return { kind: 'assessment', found: out };
+  const un = unsetAssessmentPcts(text, facts);
+  if (un && un.length) return { kind: 'assessment-unset', found: un };
+  return null;
+}
+
 module.exports = {
   parseScheduleMaterial, partsFromRows, buildCourseFactsDraft, courseFactsText,
   KNOWN_PLATFORMS, conflictingPlatforms, isAssessmentContext, percentsIn, outOfFrameworkPcts,
-  duplicatedWeightDimensions,
+  duplicatedWeightDimensions, hasFrameworkWeights, unsetAssessmentPcts, assessmentIssue,
 };
