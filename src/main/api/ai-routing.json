@@ -36,6 +36,7 @@
     "v2:homeworkAutoFix": "review",
     "v2:homeworkGenerate": "create",
     "v2:importDesign": "extract",
+    "v2:imageTextCheckLesson": "extract",
     "v2:importPptOutline": "extract",
     "v2:lectureAutoFix": "review",
     "v2:lessonChatPatch": "create",

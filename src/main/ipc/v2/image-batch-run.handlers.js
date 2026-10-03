@@ -183,6 +183,9 @@ function register(ipcMain, getDeps) {
           if (merged.needImage !== false && imagePath && outDir) compositeImagePath = await composite.compositeOnServer({ page: merged, template: payload.template, imagePath, outDir });
           const wb = await writeback.patchPptPage(db, { notebookId, lessonNumber: page._lessonNumber, pageId: page.id, pageNumber: page.pageNumber, patch: { imagePath, imageUrl, imagePrompt: page.imagePrompt, compositeImagePath, imageSource: got.imageSource === 'diagram' ? 'diagram' : '' } });
           if (!wb.ok) ev('note', page, { text: `第 ${page.pageNumber} 页图已生成，但写回课件失败：${wb.reason}（刷新后会按图片库补回）` });
+          // 2026-10-02 图内文字检测：重画一次后图里仍有字 → 记一条提醒（图照常写回，老师可改提示词后单页重画）
+          const tc = r.data && r.data.textCheck;
+          if (tc && tc.stillText) ev('note', page, { text: `第 ${page.pageNumber} 页图里仍有字「${(tc.textsAfter && tc.textsAfter.length ? tc.textsAfter : tc.texts || []).join('、')}」（已自动重画一次），建议改提示词后单页重画` });
           doneSet.add(String(page.id));
           if (Number(page._lessonNumber) > 0) touchedLessons.add(Number(page._lessonNumber));
           await saveCp();
@@ -204,6 +207,28 @@ function register(ipcMain, getDeps) {
     const status = state.aborted ? 'cancelled' : (state.failed.length ? 'done_with_notes' : 'done');
     ev('finished', null, { status, done: doneSet.size, failed: state.failed.length, archiveNote });
     return { success: true, data: { status, done: doneSet.size, total: pages.length, failed: state.failed, aborted: state.aborted, archiveNote } };
+  });
+
+  // 2026-10-02 图内文字检测·只读体检：查某节已有配图里有没有画出字（不重画、不写库；每张图 1 次视觉调用）。
+  //   用途：上线后拿第 1 节已知答案的 13 张图核准确率；老师也可用来找存量课件里的问题图。
+  ipcMain.handle('v2:imageTextCheckLesson', async (event, payload = {}) => {
+    try {
+      const { db } = getDeps();
+      const notebookId = Number(payload.notebookId); const lessonNumber = Number(payload.lessonNumber);
+      if (!db || !notebookId || !lessonNumber) return { success: false, error: 'notebookId / lessonNumber 无效' };
+      const itc = require('../../services/image-text-check.service');
+      const art = await writeback.outlineFor(db, notebookId, lessonNumber);
+      if (!art) return { success: false, error: `第 ${lessonNumber} 节还没有课件` };
+      const pages = ((art.content && (art.content.pptPages || art.content.pages)) || []).filter((p) => p && p.imagePath && p.imageSource !== 'diagram');
+      const aiClient = await itc.visionClientFor(db);
+      if (!aiClient) return { success: false, error: '未配置视觉模型（文本类 Endpoint）' };
+      const out = [];
+      for (const p of pages.slice(0, 60)) {
+        const r = await itc.checkImageForText(p.imagePath, { aiClient });
+        out.push({ pageNumber: p.pageNumber, title: p.title || '', checked: r.checked, hasText: r.hasText, texts: r.texts, error: r.error || '' });
+      }
+      return { success: true, data: { lessonNumber, pages: out } };
+    } catch (e) { return { success: false, error: (e && e.message) || String(e) }; }
   });
 }
 

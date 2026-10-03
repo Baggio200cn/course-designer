@@ -1291,6 +1291,7 @@ function createV2Runtime(deps = {}) {
           //   （如"羊绒工厂＋生产车间"同现）就会被 ML 语义审核误判，删词法不可靠。
           const isSensitiveBlock = (msg) => /sensitive information/i.test(String(msg || ''));
           let promptBlockedFallback = false;
+          let usedLockedPrompt = promptLocked;   // 2026-10-02 图内文字检测：重画沿用这张图实际用的提示词
           const runCandidateLoop = async (lockedPrompt, tag) => {
             for (let i = 0; i < variantHints.length; i += 1) {
               try {
@@ -1349,7 +1350,7 @@ function createV2Runtime(deps = {}) {
                 textContext: imageTextContext
               });
               await runCandidateLoop(fallbackLocked, '兜底');
-              if (successResults.length) promptBlockedFallback = true;
+              if (successResults.length) { promptBlockedFallback = true; usedLockedPrompt = fallbackLocked; }
             }
           }
 
@@ -1379,6 +1380,23 @@ function createV2Runtime(deps = {}) {
           } catch (e) {
             console.warn('[v2:ppt候选选优] 选优失败，回退默认候选：', e.message);
           }
+          // 2026-10-02 老师拍板「要做」：出图后看图——画面里画出了字（WONT / Skill / 技能…）→ 带去字要求重画一次（唯一实现 image-text-check.service；
+          //   只查文生图，代码渲染的流程图不查；best-effort，查不成就用原图，绝不阻断出图；YUKE_IMAGE_TEXT_CHECK=0 关闭）
+          let textCheck = null;
+          try {
+            const itc = require('../services/image-text-check.service');
+            if (itc.enabled() && !selected.isDiagram) {
+              const visionAi = await itc.visionClientFor(db);
+              const r = await itc.checkAndRedraw({
+                selected,
+                check: (img) => itc.checkImageForText(img && img.imagePath, { aiClient: visionAi }),
+                redraw: async (hint) => { const before = successResults.length; await runCandidateLoop(`${usedLockedPrompt}\n${hint}`, '去字重画'); return successResults[before] || null; },
+              });
+              selected = r.selected; textCheck = r.textCheck;
+              if (textCheck.hadText) console.log(`[image-text-check] P${page.pageNumber || '?'} 图里画出了字「${textCheck.texts.join('、')}」→ ${textCheck.retried ? (textCheck.stillText ? `重画后仍有「${textCheck.textsAfter.join('、')}」` : '重画后干净') : '重画失败，用原图'}`);
+              if (textCheck.stillText) failed.push(`图里仍有字：${(textCheck.textsAfter.length ? textCheck.textsAfter : textCheck.texts).join('、')}（建议改提示词后单页重画）`);
+            }
+          } catch (e) { console.warn('[image-text-check] 检测异常（用原图）：' + e.message); }
           // 配图重平衡B（2026-06-08）：抠图对象页 → 生图后去背景，得透明抠图（渲染层摆主题底色面板）。
           //   隔离进程跑(主进程不碰 @imgly)；best-effort：去背失败就用原图，绝不阻断生成。
           let cutoutImagePath = '';
@@ -1464,6 +1482,8 @@ function createV2Runtime(deps = {}) {
                 failed,
                 // F14：老师提示词被预审拦截、本次用页型默认场景出的图（提示词原文未动）
                 promptBlockedFallback,
+                // 2026-10-02 图内文字检测结果：{ checked, hadText, texts, retried, stillText, textsAfter }（null = 没查）
+                textCheck,
                 taskId,
                 artifact,
                 // 2026-08-11 参考回执：'page'=本页参考 / 'global'=整门课参考 / 'none'=无参考纯文生图
