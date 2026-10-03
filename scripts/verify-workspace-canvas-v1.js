@@ -2039,6 +2039,13 @@ const fakeDb = {
             ok(/serverMode\s*\?\s*'已通知服务器停止/.test(blp) && /serverMode \? '⏳ 正在停止…（服务器做完手上这一节就停）'/.test(blp)
               && /progress\.lessonNumber\s*\?\s*`⏳ 正在生成第\$\{progress\.lessonNumber\}节/.test(blp),
               'F138：服务器批量的停止文案如实（做完手上这一节再停、已做完保留）；无当前节时不显示「第null节」');
+            // 2026-10-04 老师「生成全部教学设计没有反应」：9 节都做过 → 默认一节不勾 → 开始按钮灰着像坏了
+            ok(/data-testid="batch-none-selected"/.test(blp) && /selectedLessons\.length === 0 && list\.length > 0/.test(blp) && /跳过已过关的第 1 节/.test(blp)
+              && blp.indexOf('data-testid="batch-none-selected"') < blp.indexOf('{/* 操作按钮 */}'),
+              'F140：一节都没勾时，按钮上方如实提示怎么重做（全做过 → 填范围「选中」或全选；有未做 → 只选未做）');
+            const cdw = read('src/renderer/src/v2/shell/ContextDrawer.jsx');
+            ok(/onDownloadZip\('02-教学设计'\)/.test(cdw) && /onDownloadZip\('04-课堂讲稿'\)/.test(cdw) && /data-testid="zip-design-only"/.test(cdw) && /data-testid="zip-lecture-only"/.test(cdw),
+              'F140：课程库按环节下载——只下载教学设计 / 讲稿 zip（与课件同一个下载函数，子目录名取 workspace-dir STAGE_DIR）');
           }
           // ── F139（2026-10-02 老师「确认完第1节跳到第4节，切回第1节导出成 200 多 k、没有配图」）──────
           //   线上取证：第1节 13 页 12 张本地图全在；真因 = 当前节以「选中页所在节」最高优先，而各节页 id 都叫 ppt-page-N，
