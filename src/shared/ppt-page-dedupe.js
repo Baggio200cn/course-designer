@@ -47,7 +47,7 @@ function dedupeAcrossPages(pages, { threshold = 0.65, minKeep = 2 } = {}) {
   const seen = [];   // { pageNumber, text }
   for (const p of pages) {
     const items = Array.isArray(p && p.keyContent) ? p.keyContent : [];
-    if (p && !PROTECTED_RE.test(String(p.pageType || '')) && items.length > minKeep) {
+    if (p && !PROTECTED_RE.test(String(p.pageType || '')) && !isOverviewPage(p) && items.length > minKeep) {
       const dup = items.map((it, i) => {
         let best = null;
         for (const s of seen) { const sim = pointSimilarity(pointText(it), s.text); if (sim >= threshold && (!best || sim > best.sim)) best = { sim, s }; }
@@ -59,9 +59,14 @@ function dedupeAcrossPages(pages, { threshold = 0.65, minKeep = 2 } = {}) {
         p.keyContent = items.filter((_, i) => !drop.has(i));
       }
     }
-    (Array.isArray(p && p.keyContent) ? p.keyContent : []).forEach((it) => seen.push({ pageNumber: p.pageNumber, text: pointText(it) }));
+    // 2026-10-03 老师核查第 1 节第 5 轮：S2「学习目标」第 1 条被删、只剩 2 条——封面隐藏要点（导出不显示）复述了三个目标，被当成「前面讲过」。
+    //   概括全课的页（封面 / 路线图 / 学习目标 / 内容总览 / 谢谢…）本来就是在预告后面的内容，不作为「讲过」的依据；它们自己的要点也不删。
+    if (!isOverviewPage(p)) (Array.isArray(p && p.keyContent) ? p.keyContent : []).forEach((it) => seen.push({ pageNumber: p.pageNumber, text: pointText(it) }));
   }
   return changes;
 }
+const OVERVIEW_TYPE_RE = /封面|封底|路线图|谢谢|感谢/;
+const OVERVIEW_TITLE_RE = /学习目标|教学目标|本节目标|课程目标|内容总览|课程概览|本节概览|目录/;
+function isOverviewPage(p) { return Boolean(p) && (OVERVIEW_TYPE_RE.test(String(p.pageType || '')) || OVERVIEW_TITLE_RE.test(String(p.title || ''))); }
 
-module.exports = { capPoint, dedupeAcrossPages, pointSimilarity, CAP, PROTECTED_RE };
+module.exports = { capPoint, dedupeAcrossPages, pointSimilarity, isOverviewPage, CAP, PROTECTED_RE };

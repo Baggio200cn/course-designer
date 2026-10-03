@@ -491,20 +491,20 @@
      "ba525a158a00939e7576a44ece504c9b7d3d3ff75e1ef20bf9e7083e730791f9",
      "bab07ca44ac9027de8858ff16083c0ad5bc99f2558fa0fbf394cea1c43df5637"
     ],
-    "resultSha256": "33921f77ad272da0c380cdd39751d87e8be815b20aed45fd12f9774f66a00620"
+    "resultSha256": "18667c012910d23c6f6b1854a1afe0f6cda032e2e1cee5a7d98b9d5203084dc8"
    },
    "l3-judge-L1": {
     "callCount": 1,
     "callShas": [
-     "8bff3eea46975e2594819fae7282672eefc7ff3c588466ea77f0df474ee70594"
+     "0dfedf73a6438eeff75fd573239676fd99f8ef3c4257841caed4040df25d5ef9"
     ],
     "resultSha256": "c8e1ef4804e9623eb98e006a3f3e60214b6de8b5fc7f5a9a28b40d7e6e17d90f"
    },
    "lecture-L1": {
     "callCount": 3,
     "callShas": [
-     "0bf13045dc5661182520d8389cd0706f6758cbed645392904ab55fe721501ef7",
-     "35aa3eb4123e5e9aa96f1c67911c0059d7fb8b62a5f49678ffdb563350ea9386",
+     "0ab628f3053e3d0469bc1233c998a4e18d43592b630c895f683b108cda3d6d1b",
+     "2029762a78526f11ecdfc6654120d252bfb9a4385955fcf41f4575e5728ffdf5",
      "658db26ba6a102e1fdcfe819826d794bdf87461ec8914250a870c043c626cf3e"
     ],
     "resultSha256": "2b7028e6e7d7ee1f0c6abbf5ee11e9586ce67e6c34e9b3f5bf52457bc0908141"
@@ -512,14 +512,14 @@
    "quiz-L1": {
     "callCount": 1,
     "callShas": [
-     "5b744b8ce78911094e3b7c5db3014a831a984d6b83a2b80083a1234e8d8bed96"
+     "7b564a117e2ef62145dd7144e5dc572200b318bac0abe1ad353d689799918ac1"
     ],
     "resultSha256": "88b9d6f07addf1bb2ca40eaad7a7a144ceea8e29ceeabaeaf9482876d4bc9544"
    },
    "homework-L1": {
     "callCount": 1,
     "callShas": [
-     "87e0085338a7e04916364b21b7147d3560d89df2fe0eea4c04ff26177b6eb4e5"
+     "bd82b72d2522f020b2c77fe69e3733aca0ee5d9ba58aa2df4ab8211b5f61d535"
     ],
     "resultSha256": "74b566b2dfd736d8a64fce8117c151615cc4fa7ddce18e38674df275e3b7aebb"
    },
