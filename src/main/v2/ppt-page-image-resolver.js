@@ -16,10 +16,20 @@
  *     1) lessonNumber + pageNumber 同时匹配     —— 主匹配（per-lesson 唯一可靠键）
  *     2) content.pageId === page.id            —— 单节场景兜底（节内 id 唯一）
  *     3) 仅 pageNumber                          —— 单节旧数据无 lessonNumber 时的最后兜底
+ *   2026-10-03 老师线上实测（FDE 第 1 节重新生成后 S6「可验证架构」顶着旧 S6「访谈方法」那张画了 WONT 的图）：
+ *     课件重新生成后页号还是 1..N，旧页图按「节次 + 页号」被贴到内容完全不同的新页上；这些页因"已有图"被补缺配图跳过，查字也轮不到。
+ *     规则：图记录里有页标题、页面也有标题，两者（去空白标点后）不同 → 不是同一页，不回贴（三级匹配都过这一道）。
+ *     记录或页面没有标题（历史数据）→ 维持原匹配。
  */
 
 function asObj(v) {
   return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+}
+const normTitle = (t) => String(t == null ? '' : t).replace(/[\s·•\-—|，,。.:：;；()（）《》「」"'“”、!！?？…]/g, '').toLowerCase();
+/** 图记录与页面是不是同一页（都有标题时标题须相同） */
+function samePageTitle(rec, page) {
+  const a = normTitle(rec && rec.title); const b = normTitle(page && page.title);
+  return !a || !b || a === b;
 }
 
 /**
@@ -67,6 +77,7 @@ async function attachPptPageImages(db, notebookId, pages, lessonNumber = 0) {
       imageUrl,
       cutoutMode: Boolean(c.cutoutMode),
       cutoutImagePath: String(c.cutoutImagePath || '').trim(),
+      title: String(c.title || '').trim(),
       _ln: imgLn,
     };
     if (c.pageId) byPageId.set(String(c.pageId), rec);
@@ -82,14 +93,15 @@ async function attachPptPageImages(db, notebookId, pages, lessonNumber = 0) {
     const pn = Number(p && p.pageNumber) || 0;
     // 1) per-lesson 主匹配（id 跨节会撞，节次+页号才唯一）
     let rec = (ln && pn) ? byLnPage.get(ln + ':' + pn) : null;
+    if (rec && !samePageTitle(rec, p)) rec = null;   // 2026-10-03 重新生成后页号相同、内容不同 → 不贴旧图
     // 2) 节内 pageId 兜底——⚠ 必须节次不冲突才认（页 id 每节都从 ppt-page-1 起，
     //    无条件兜底就是"第2节顶着第1节的图"的直接凶手）
     if (!rec) {
       const cand = byPageId.get(String(p && p.id));
-      if (cand && (!ln || !cand._ln || cand._ln === ln)) rec = cand;
+      if (cand && (!ln || !cand._ln || cand._ln === ln) && samePageTitle(cand, p)) rec = cand;
     }
     // 3) 仅页号兜底（单节旧数据，全局无节次时）
-    if (!rec && !ln && pn) rec = byPage.get(pn);
+    if (!rec && !ln && pn) { const cand = byPage.get(pn); if (cand && samePageTitle(cand, p)) rec = cand; }
     if (!rec) return p;
     return {
       ...p,
@@ -101,4 +113,4 @@ async function attachPptPageImages(db, notebookId, pages, lessonNumber = 0) {
   });
 }
 
-module.exports = { attachPptPageImages };
+module.exports = { attachPptPageImages, samePageTitle };

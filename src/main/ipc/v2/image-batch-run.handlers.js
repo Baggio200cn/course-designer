@@ -219,7 +219,10 @@ function register(ipcMain, getDeps) {
       const itc = require('../../services/image-text-check.service');
       const art = await writeback.outlineFor(db, notebookId, lessonNumber);
       if (!art) return { success: false, error: `第 ${lessonNumber} 节还没有课件` };
-      const pages = ((art.content && (art.content.pptPages || art.content.pages)) || []).filter((p) => p && p.imagePath && p.imageSource !== 'diagram');
+      // 2026-10-03：课件 outline 里本身常不存图路径，图是读取时从页图记录回贴的——与课件读取同一份回贴（attachPptPageImages）
+      const rawPages = (art.content && (art.content.pptPages || art.content.pages)) || [];
+      const pages = (await require('../../v2/ppt-page-image-resolver').attachPptPageImages(db, notebookId, rawPages, lessonNumber))
+        .filter((p) => p && p.imagePath && p.imageSource !== 'diagram');
       const aiClient = await itc.visionClientFor(db);
       if (!aiClient) return { success: false, error: '未配置视觉模型（文本类 Endpoint）' };
       const out = [];

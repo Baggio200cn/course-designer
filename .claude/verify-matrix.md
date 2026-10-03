@@ -1,6 +1,6 @@
 # 验证矩阵（自动生成，勿手改）
 
-> 生成：2026-10-02 · 由 `scripts/gen-knowledge-maps.js` 扫描 `package.json` 与 `scripts/` 产出。
+> 生成：2026-10-03 · 由 `scripts/gen-knowledge-maps.js` 扫描 `package.json` 与 `scripts/` 产出。
 > 原则：**修了什么 → 必须跑什么**。不确定就把改动范围告诉用户，让用户决定。门禁只加不删（H4）。
 
 ## 改了什么 → 跑什么

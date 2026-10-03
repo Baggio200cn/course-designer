@@ -120,6 +120,26 @@ function partLayout() {
   ok(/transparency: 55 \}/.test(ppt) && /transparency: 40 \}/.test(ppt) && /transparency: 30 \}/.test(ppt), '要点底板加深（72/52/38 → 55/40/30），第一行不再压在配图上看不清');
 }
 
+async function partReattach() {
+  console.log('\n⑤ 重新生成后旧页图不贴到内容不同的新页（2026-10-03 FDE 第 1 节 S6 / S8 / S11）');
+  const r = require(path.join(ROOT, 'src/main/v2/ppt-page-image-resolver.js'));
+  const db = { listArtifacts: async ({ type }) => (type === 'ppt_page_image'
+    ? [{ id: 1, parentArtifactId: 9, content: { pageId: 'ppt-page-6', pageNumber: 6, lessonNumber: 1, title: '访谈方法', imagePath: '/old6.png' } },
+      { id: 2, parentArtifactId: 9, content: { pageId: 'ppt-page-2', pageNumber: 2, lessonNumber: 1, title: '学习目标', imagePath: '/old2.png' } },
+      { id: 3, parentArtifactId: 9, content: { pageId: 'ppt-page-3', pageNumber: 3, lessonNumber: 1, imagePath: '/old3.png' } }]
+    : [{ id: 9, metadata: { lessonNumber: 1 } }]) };
+  const out = await r.attachPptPageImages(db, 1, [
+    { id: 'ppt-page-6', pageNumber: 6, title: '可验证架构' },
+    { id: 'ppt-page-2', pageNumber: 2, title: '学习 目标' },
+    { id: 'ppt-page-3', pageNumber: 3, title: '痛点引入' },
+  ], 1);
+  ok(!out[0].imagePath && out[1].imagePath === '/old2.png' && out[2].imagePath === '/old3.png',
+    '页号相同、标题不同（重新生成）→ 不贴旧图（页面显示待配图，补缺会重画并查字）；同标题（忽略空白）照贴；图记录无标题的历史数据维持原匹配');
+  ok(r.samePageTitle({ title: '访谈方法' }, { title: '可验证架构' }) === false && r.samePageTitle({ title: '' }, { title: 'x' }) === true, 'samePageTitle：都有标题才比');
+  ok(/title: page\.title \|\| '',/.test(read('src/main/v2/runtime.js')), '写侧：页图记录本来就存页标题（读侧据此判断）');
+  ok(/attachPptPageImages\(db, notebookId, rawPages, lessonNumber\)/.test(read('src/main/ipc/v2/image-batch-run.handlers.js')), '配图查字体检读页图与课件读取同一份回贴（outline 里本身不存图路径）');
+}
+
 (async () => {
   console.log('\n═══ verify-courseware-content-quality · 课件内容质量四项系统修复 ═══');
   partPerson();
@@ -127,6 +147,7 @@ function partLayout() {
   partNextTopic();
   await partNextTopicBehavior();
   partLayout();
+  await partReattach();
   ok(/verify-courseware-content-quality\.js/.test(read('package.json').split('"verify:gate"')[1] || ''), '本门禁已串进 verify:gate');
   console.log(`\n═══ 结果：${pass}/${pass + fail} 通过 ═══`);
   process.exit(fail ? 1 : 0);
