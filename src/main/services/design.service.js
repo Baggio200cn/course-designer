@@ -493,8 +493,12 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
     '',
     courseContext.totalHours ? `（整门课总学时：${courseContext.totalHours}，仅供参考；本设计只针对上面这一节）` : '',
     courseContext.textbook ? `教材：${courseContext.textbook}` : '',
+    // 2026-10-04 老师验收：第 1 节设计的教学资源把整门课工具（tau2-bench 属第 8 节）全抄了进去，讲稿跟着讲。
+    //   非五段课程：这是整门课的工具清单，本节只写本节素材 / 任务实际用到的；广纺织原句一字不动（铁律 6）
     courseContext.softwareTools
-      ? `软件工具（**只能用这些，禁止出现清单外的工具名**）：${courseContext.softwareTools}`
+      ? (fivePhase
+        ? `软件工具（**只能用这些，禁止出现清单外的工具名**）：${courseContext.softwareTools}`
+        : `整门课的软件工具清单（**只能从中选，禁止出现清单外的工具名**；本节的教学资源 / 信息化工具只写本节素材和本节任务实际用到的那几个，不要把整张清单都抄进本节）：${courseContext.softwareTools}`)
       : '',
     courseContext.jobTargets ? `面向岗位：${courseContext.jobTargets}` : '',
     courseContext.industryScenarios ? `行业场景：${courseContext.industryScenarios}` : '',

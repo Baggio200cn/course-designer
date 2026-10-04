@@ -215,6 +215,15 @@ function reviewLectureLesson(artifact, { scheduleRow, notebook, allArtifacts } =
       let adult = false;
       try { adult = require('../../shared/teaching-mode').isAdultLearners(notebook || {}); } catch (_) { adult = false; }
       lfx.auditTopicLecture(script, { adultLearners: adult }).issues.forEach((d) => findings.push({ level: 'warn', code: 'LEC-topic-audit', where, detail: d }));
+      // 2026-10-04 无据数字（时长 / 天数 / 场景数 / 百分比…）：与生成端同一份核对依据（lecture-topic.anchorTextOf）
+      try {
+        const lt = require('./lecture-topic.service');
+        const ln = Number(meta.lessonNumber) || 0;
+        const design = (allArtifacts || []).filter((a) => a && a.type === 'design_doc' && a.status !== 'deleted' && Number(a.metadata && a.metadata.lessonNumber) === ln)
+          .sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0))[0];
+        const nums = lt.unsupportedNumbers(script, lt.anchorTextOf({ notebook: notebook || {}, designData: design && design.content, lessonNumber: ln }));
+        if (nums.length) findings.push({ level: 'warn', code: 'LEC-unsupported-numbers', where, detail: `无据数字 ${nums.length} 处：${[...new Set(nums.map((x) => x.token))].slice(0, 6).join('、')}（本节素材 / 设计里找不到）` });
+      } catch (_) { /* 数字核对失败不阻断复核 */ }
     } else
     // ── 页级骨架（讲稿必须逐页对齐课件）──
     if (!/第\s*\d+\s*页/.test(script)) {

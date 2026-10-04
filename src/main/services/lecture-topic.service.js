@@ -87,9 +87,74 @@ function nextLessonText(artifacts, lessonNumber) {
 }
 
 /** AI 原稿 → 读者版 + 体检回执 */
-function finalize(raw, { adultLearners = false } = {}) {
+/**
+ * 无据数字（2026-10-04 第 1 节实测：「12 分钟」「不超过 15 分钟」「3 天 / 200 多个场景 / 5 分钟 / 准确率 100%」都是编的）。
+ *   quality.unanchoredRiskNumbers 只查 万 / 亿 / 元 / % / 周 / 年，查不到时长与次数——讲稿另起一份：
+ *   正文里「数字 + 时长 / 倍数 / 次数 / 百分比 / 金额」在本节素材 + 教学设计 + 课程级事实 + 课件里找不到（去空白后比）→ 无据。
+ *   写成「假设 / 设想 / 假如」的句子放行；代码块不查。
+ */
+const NUM_RE = /(\d+(?:\.\d+)?)\s*(分钟|小时|天|周|个月|年|倍|%|％|万|亿|元|多个场景|个场景|次)/g;
+function unsupportedNumbers(text, anchorText) {
+  const anchor = String(anchorText || '').replace(/\s+/g, '');
+  if (!anchor) return [];
+  const out = []; const seen = new Set();
+  for (const s of lf.sentencesOf(lf.bodyOf(text).replace(/```[\s\S]*?```/g, ''))) {
+    if (/假设|设想|假如/.test(s)) continue;
+    for (const m of s.matchAll(NUM_RE)) {
+      const unit = m[2] === '％' ? '%' : m[2];
+      if (anchor.includes(m[1] + unit) || anchor.includes(m[1] + unit.replace(/^多个/, '个'))) continue;
+      const token = m[1] + unit;
+      if (seen.has(s + token)) continue;
+      seen.add(s + token);
+      out.push({ token, sentence: s });
+    }
+  }
+  return out;
+}
+
+/** 核对依据：本节素材（按节限定）+ 教学设计 + 课程级事实 + 课件页 */
+function anchorTextOf({ notebook = {}, designData = null, pptPages = [], lessonNumber = 0 } = {}) {
+  let mats = arr(notebook && notebook.courseMaterials);
+  try { mats = require('./textbook-retrieval.service').materialsForLesson(mats, lessonNumber); } catch (_) { /* 全量兜底 */ }
+  const j = (v) => { try { return JSON.stringify(v || ''); } catch (_) { return ''; } };
+  return [mats.map((m) => String((m && m.text) || '')).join('\n'), j(designData), j(notebook && notebook.courseFacts), j(pptPages)].join('\n');
+}
+
+/** 可疑处清单：亲历 / 虚构案例 + 无据数字（按句去重） */
+function suspectsOf(raw, anchorText) {
+  const map = new Map();
+  lf.fabricationSuspects(raw).forEach((s) => map.set(s, '编造的亲历或虚构案例'));
+  unsupportedNumbers(raw, anchorText).forEach((x) => { if (!map.has(x.sentence)) map.set(x.sentence, `数字「${x.token}」在素材 / 设计里找不到`); });
+  return [...map.entries()].map(([sentence, reason]) => ({ sentence, reason }));
+}
+
+/**
+ * 定点改写一轮（老师 2026-10-04 拍板「禁编造 + 自动核查 + 定点改写」）：只改可疑句，其余一字不动；
+ *   改坏（缩水超 30% / 板块变少）就不采用，保留原稿交给体检标出。
+ * @returns {Promise<{ raw:string, repaired:boolean, before:number }>}
+ */
+async function repairSuspects({ aiClient, raw, suspects }) {
+  if (!aiClient || !arr(suspects).length) return { raw, repaired: false, before: 0 };
+  const systemPrompt = [
+    '你是讲稿修订助手。下面列出的句子没有素材依据（编造的亲历、虚构的客户案例、或素材里找不到的数字）。',
+    '逐句处理：直接删掉；或改写成不带具体数字、不冒充亲历的表述；需要举例时改成明确的假设（"假设你要……"）。',
+    '只改列出的句子，其余内容一字不动；保留全部〔来源：…〕标注与 Markdown 标题结构；不要新增任何数字和案例。',
+    '只输出修订后的讲稿全文，不要任何解释。',
+  ].join('\n');
+  const userPrompt = ['## 要处理的句子', ...suspects.map((x, i) => `${i + 1}. 「${x.sentence}」——${x.reason}`), '', '## 讲稿全文', raw].join('\n');
+  let out = '';
+  try { out = String(await aiClient.chatJson({ systemPrompt, userPrompt, temperature: 0.2, maxTokens: 12000, asText: true }) || '').trim(); } catch (_) { return { raw, repaired: false, before: suspects.length }; }
+  const secs = (t) => (String(t).match(/^##\s+/mg) || []).length;
+  if (out.length < raw.length * 0.7 || secs(out) < secs(raw)) return { raw, repaired: false, before: suspects.length };
+  return { raw: out, repaired: true, before: suspects.length };
+}
+
+function finalize(raw, { adultLearners = false, anchorText = '' } = {}) {
   const script = lf.toReaderVersion(String(raw || '').replace(/^```(?:markdown|md)?\s*\n/i, '').replace(/\n```\s*$/, ''));
   const audit = lf.auditTopicLecture(script, { adultLearners });
+  const nums = unsupportedNumbers(script, anchorText);
+  audit.unsupportedNumbers = nums.map((x) => x.token);
+  if (nums.length) audit.issues.push(`无据数字 ${nums.length} 处：${[...new Set(nums.map((x) => x.token))].slice(0, 6).join('、')}（素材 / 设计里找不到）`);
   return { script, audit };
 }
 
@@ -104,4 +169,4 @@ function qualityMetaOf(audit) {
   };
 }
 
-module.exports = { charBudget, systemPromptOf, titleOf, designBackboneText, pptDigestText, nextLessonText, finalize, qualityMetaOf };
+module.exports = { charBudget, systemPromptOf, titleOf, designBackboneText, pptDigestText, nextLessonText, unsupportedNumbers, anchorTextOf, suspectsOf, repairSuspects, finalize, qualityMetaOf };
