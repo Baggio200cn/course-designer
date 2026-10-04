@@ -125,6 +125,13 @@
       },
       "findings": [
        {
+        "code": "PPT-unsupported-numbers",
+        "detail": "课件里的无据数字 17 处：P1「18%」、P1「31%」、P1「8分钟」、P3「18%」、P3「31%」、P3「8分钟」（本节素材 / 设计里找不到）——请删掉或改成不带数字的说法",
+        "fixable": false,
+        "level": "warn",
+        "where": "第1节"
+       },
+       {
         "code": "PPT-design-autofixed",
         "detail": "本页由系统按教学设计的三维教学目标补出（课件原来没有目标页）",
         "fixable": false,
@@ -135,7 +142,7 @@
       "lessonNumber": 1,
       "status": "warn",
       "topic": "中国移动 AI 研究室 FDE 培训课-第1节-PPT页级框架",
-      "warnCount": 1
+      "warnCount": 2
      }
     ],
     "rejects": [],

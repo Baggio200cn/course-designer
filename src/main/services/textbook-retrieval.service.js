@@ -71,6 +71,41 @@ function crossLessonCitations(text, lessonNumber) {
   return [...out];
 }
 
+/**
+ * 别节专有名词（2026-10-04 第三轮验收：第 8、9 节设计写了 tau2-bench——它只在第 2 节素材里出现，第 8、9 节素材与原始仓库都没有；
+ *   prompt 里「只写本节用到的工具」拦不住，改成数据判定）。
+ * 专有名词 = 带数字或连字符 / 下划线 / 点的英文标识（tau2-bench、gpt-4o、ant-cli、claude_code 等）；
+ * 「别节专有」= 在别的编号素材里出现 ≥ minCount 次、在本节编号素材里 0 次。没有本节编号素材 → 不判（无据可判）。
+ * @returns {string[]} 按出现次数降序，最多 limit 个
+ */
+const TERM_RE = /[A-Za-z][A-Za-z0-9]*(?:[-_.][A-Za-z0-9]+)+|[A-Za-z]+\d[A-Za-z0-9]*/g;
+function foreignTermsOf(materials, lessonNumber, { minCount = 3, limit = 20 } = {}) {
+  const ln = Number(lessonNumber) || 0;
+  const list = Array.isArray(materials) ? materials : [];
+  const own = list.filter((m) => lessonOfFileName(m && m.fileName) === ln);
+  if (!ln || !own.length) return [];
+  const ownText = own.map((m) => String((m && m.text) || '')).join('\n').toLowerCase();
+  const counts = new Map();
+  for (const m of list) {
+    const n = lessonOfFileName(m && m.fileName);
+    if (!n || n === ln || Math.abs(n - ln) === 1) continue;   // 相邻节放行：开场回顾上一节、小结预告下一节会正当提到（第 2 节回顾第 1 节的 data-verify）
+    for (const t of String((m && m.text) || '').match(TERM_RE) || []) {
+      const k = t.toLowerCase();
+      if (/^\d|\.(md|js|ts|tsx|py|json|txt)$/.test(k) || k.length < 4) continue;
+      counts.set(k, (counts.get(k) || 0) + 1);
+    }
+  }
+  // 只认「工具 / 项目名」形态：带连字符、不含下划线和点（tau2-bench / phase-3-verify / claude-opus-4-7）；
+  //   session_id、user.message 这类代码标识是别节的实现细节，拿来「禁写」会误伤，不收
+  return [...counts.entries()].filter(([k, c]) => c >= minCount && k.includes('-') && !/[._]/.test(k) && !ownText.includes(k))
+    .sort((a, b) => b[1] - a[1]).slice(0, limit).map(([k]) => k);
+}
+/** 产物文本里出现的别节专有名词（复核用，与 foreignTermsOf 同一判定） */
+function crossLessonTerms(text, materials, lessonNumber) {
+  const t = String(text || '').toLowerCase();
+  return foreignTermsOf(materials, lessonNumber, { limit: 200 }).filter((k) => t.includes(k));
+}
+
 /** 由 index.js 在 db 就绪后注入：检索服务不自己造 db */
 function configure({ getDb = null, getEmbedder = null } = {}) { _cfg.getDb = getDb; _cfg.getEmbedder = getEmbedder; }
 
@@ -568,6 +603,8 @@ function buildSearchUrls(query) {
 module.exports = {
   lessonOfFileName,
   crossLessonCitations,
+  foreignTermsOf,
+  crossLessonTerms,
   materialsForLesson,
   retrieveForLesson,
   retrieveForLessonAsync,

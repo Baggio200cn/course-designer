@@ -63,7 +63,8 @@ function dropRecapPages(pages, design) {
  *      要点其余内容保留（「课堂表现：考勤、参与度及合规遵守情况」→「课堂表现：考勤、参与度」）；删完不成句的整条去掉，但每页至少留 1 条。
  */
 const CLAUSE_SEP_RE = /(?<=[，,；;。])/;
-const TOKEN_SEP_RE = /(、|以及|及|和|与|并)/;
+// 2026-10-04 讲稿实测：「涉及」的「及」被当并列连接词切开，剩「如果访谈内容涉。」——词内的及 / 和 / 与 / 并不切
+const TOKEN_SEP_RE = /(、|以及|(?<![涉普波触企顾危以提论累])及|(?<![总调缓平温饱柔共])和|(?<![参给赋授])与|(?<![合吞兼归])并)/;
 function stripReminder(s) {
   const out = String(s == null ? '' : s).split(CLAUSE_SEP_RE).map((clause) => {
     if (!REMINDER_RE.test(clause)) return clause;

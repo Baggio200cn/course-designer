@@ -69,10 +69,17 @@ function imagePersonRuleOf(ctx = {}) {
  *   五段法（广纺织中职生）→ 否；填了单位且不是学校（如「中国移动人工智能研究室」）→ 是；没填单位 → 否（按学校学生处理，保守）。
  */
 const SCHOOL_NAME_RE = /学校|学院|大学|中学|小学|职校|技校|中专|高职|技师|学堂/;
+// 2026-10-04 第三轮验收：FDE 课进度表学校填的是「移动智能体培训学校」——带「学校」被判成在校生，讲者备注 6 节称「同学们」。
+//   补两条：单位是培训 / 进修 / 研修机构 → 成人；学情写在职 / 员工 / 工程师 / 从业人员（且没写学生）→ 成人。
+const TRAINING_ORG_RE = /培训|进修|研修|继续教育/;
+const ADULT_PROFILE_RE = /在职|员工|职工|从业人员|工程师|企业学员/;
+const STUDENT_PROFILE_RE = /学生|中职|高职|本科|专科|大一|大二|大三|大四|高一|高二|高三/;
 function isAdultLearners(ctx = {}) {
   if (isFivePhaseCourse(ctx)) return false;
   const school = String((ctx && ctx.school) || '').trim();
-  return Boolean(school) && !SCHOOL_NAME_RE.test(school);
+  if (school && (!SCHOOL_NAME_RE.test(school) || TRAINING_ORG_RE.test(school))) return true;
+  const profile = String((ctx && ctx.learnerProfile) || '');
+  return ADULT_PROFILE_RE.test(profile) && !STUDENT_PROFILE_RE.test(profile);
 }
 
 function teachingModeOf(ctx = {}) {

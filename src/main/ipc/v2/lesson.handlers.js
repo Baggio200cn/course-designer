@@ -698,7 +698,8 @@ function register(ipcMain, getDeps) {
         const systemPromptT = lt.systemPromptOf({ title, hours: lessonHours, adultLearners });
         // 2026-08-20 九节审计靶3 沿用：下一讲主题从同库 design_doc 序列按节次取（批量路径 lessonMeta 不带课程骨架）；最后一节明示收官，不许编
         const nextLessonText = lt.nextLessonText(allArtifacts, _ln);
-        const userPromptT = [lt.designBackboneText(designData), lt.pptDigestText(pptPagesArr), materialBlock, lessonContextText, nextLessonText].filter(Boolean).join('\n\n').slice(0, 30000);
+        const userPromptT = [lt.designBackboneText(designData), lt.pptDigestText(pptPagesArr), materialBlock, lessonContextText, nextLessonText,
+          lt.foreignTermsText(notebook.courseMaterials, lessonMeta.lessonNumber)].filter(Boolean).join('\n\n').slice(0, 30000);   // 2026-10-04 别节专有名词点名禁写
         let raw = '';
         try { raw = await aiClient.chatJson({ systemPrompt: systemPromptT, userPrompt: userPromptT, temperature: 0.5, maxTokens: 12000, asText: true }); }
         catch (e) { return { success: false, error: `AI 生成讲稿失败：${e.message}` }; }

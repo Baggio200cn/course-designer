@@ -43,11 +43,23 @@ const num = (x) => { const n = Number(x); return Number.isFinite(n) ? n : 0; };
  * 引用了别节编号素材（〔来源：03-xxx.md·…〕出现在第 2 节）→ warn。判定唯一实现 textbook-retrieval.crossLessonCitations
  *   （与检索的 materialsForLesson 同一个 lessonOfFileName）。多半是「素材按节限定」上线前生成的旧版，提示重新生成。
  */
-function crossLessonFindings(text, lessonNumber, where, what) {
+/** 设计 / 课件的新增素材核对（别节专有名词、无据数字）只对非五段课程：广纺织返回空素材 = 不查（铁律 6，讲稿是老师同意的例外） */
+function flexOnlyMaterials(notebook) {
+  try { if (require('../../shared/teaching-mode').isFivePhaseCourse(notebook || {})) return []; } catch (_) { return []; }
+  return Array.isArray(notebook && notebook.courseMaterials) ? notebook.courseMaterials : [];
+}
+
+function crossLessonFindings(text, lessonNumber, where, what, materials = []) {
+  const tr = require('./textbook-retrieval.service');
   let files = [];
-  try { files = require('./textbook-retrieval.service').crossLessonCitations(text, lessonNumber); } catch (_) { files = []; }
-  if (!files.length) return [];
-  return [{ level: 'warn', code: 'SRC-cross-lesson', where, fixable: false, detail: `${what}引用了别节的素材：${files.slice(0, 4).join('、')}——多半是旧版生成的，建议用新版重新生成本节` }];
+  try { files = tr.crossLessonCitations(text, lessonNumber); } catch (_) { files = []; }
+  const out = [];
+  if (files.length) out.push({ level: 'warn', code: 'SRC-cross-lesson', where, fixable: false, detail: `${what}引用了别节的素材：${files.slice(0, 4).join('、')}——多半是旧版生成的，建议用新版重新生成本节` });
+  // 2026-10-04 第三轮验收：第 8、9 节设计写了第 2 节的 tau2-bench（本节素材没有）——别节专有名词混入（判定唯一实现 textbook-retrieval.foreignTermsOf）
+  let terms = [];
+  try { terms = tr.crossLessonTerms(text, materials, lessonNumber); } catch (_) { terms = []; }
+  if (terms.length) out.push({ level: 'warn', code: 'SRC-cross-lesson-term', where, fixable: false, detail: `${what}出现了别节素材专有的工具 / 项目名：${terms.slice(0, 4).join('、')}（本节素材里没有）——请删掉或换成本节素材里的内容` });
+  return out;
 }
 
 function reviewDesignLesson(design, scheduleRow, { notebook = null } = {}) {
@@ -120,7 +132,7 @@ function reviewDesignLesson(design, scheduleRow, { notebook = null } = {}) {
   if (!hasIdeo) findings.push({ level: 'warn', code: 'missing-ideological', where, detail: '缺思政/素养元素' });
 
   // 2026-10-04 老师批量验收：第 2–9 节设计是 9-30 的旧版（素材按节限定之前生成），引用了别节素材，课件跟着继承
-  findings.push(...crossLessonFindings(JSON.stringify(design || {}), design?.lessonMeta?.lessonNumber || scheduleRow?.session, where, '教学设计'));
+  findings.push(...crossLessonFindings(JSON.stringify(design || {}), design?.lessonMeta?.lessonNumber || scheduleRow?.session, where, '教学设计', flexOnlyMaterials(notebook)));
 
   const blocks = findings.filter((f) => f.level === 'block');
   const warns = findings.filter((f) => f.level === 'warn');
@@ -215,6 +227,7 @@ function reviewLectureLesson(artifact, { scheduleRow, notebook, allArtifacts } =
       let adult = false;
       try { adult = require('../../shared/teaching-mode').isAdultLearners(notebook || {}); } catch (_) { adult = false; }
       lfx.auditTopicLecture(script, { adultLearners: adult }).issues.forEach((d) => findings.push({ level: 'warn', code: 'LEC-topic-audit', where, detail: d }));
+      findings.push(...crossLessonFindings(script, meta.lessonNumber, where, '讲稿', notebook?.courseMaterials || []));
       // 2026-10-04 无据数字（时长 / 天数 / 场景数 / 百分比…）：与生成端同一份核对依据（lecture-topic.anchorTextOf）
       try {
         const lt = require('./lecture-topic.service');
@@ -536,7 +549,18 @@ function reviewPptLesson(artifact, { notebook, allArtifacts } = {}) {
     for (const d of cc.describeAutoFixes(pg, where)) { findings.push({ level: 'warn', code: 'PPT-count-autofixed', where, fixable: false, detail: d }); countWarns += 1; }
     for (const f of cc.checkPagesCountMismatch(pg, where)) { findings.push({ level: 'warn', code: 'PPT-count-mismatch', where: f.where, fixable: false, detail: f.detail }); countWarns += 1; }
     // 2026-10-03 课件对照教学设计：生成时已自动对齐的（_designFix）告诉老师改了什么；AI 审查出的不一致（_designReview）请老师确认
-    for (const f of crossLessonFindings(JSON.stringify(pg), meta.lessonNumber, where, '课件')) { findings.push(f); countWarns += 1; }
+    for (const f of crossLessonFindings(JSON.stringify(pg), meta.lessonNumber, where, '课件', flexOnlyMaterials(notebook))) { findings.push(f); countWarns += 1; }
+    // 2026-10-04 第三轮验收：课件要点 / 副标题里的无据数字（第 1 节「12 分钟」）——与讲稿同一判定（lecture-topic.unsupportedNumbers + anchorTextOf）
+    if (flexOnlyMaterials(notebook).length) try {   // 只对非五段课程（铁律 6）
+      const lt = require('./lecture-topic.service');
+      const ln = Number(meta.lessonNumber) || 0;
+      const design = (allArtifacts || []).filter((a) => a && a.type === 'design_doc' && a.status !== 'deleted' && Number(a.metadata && a.metadata.lessonNumber) === ln)
+        .sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0))[0];
+      const anchor = lt.anchorTextOf({ notebook: notebook || {}, designData: design && design.content, lessonNumber: ln });
+      const hits = [];
+      pg.forEach((p) => { const t = [p && p.subtitle, ...((p && p.keyContent) || []).map((x) => (typeof x === 'string' ? x : (x && (x.text || x.main)) || ''))].filter(Boolean).join('。'); lt.unsupportedNumbers(t, anchor).forEach((x) => hits.push(`P${p.pageNumber}「${x.token}」`)); });
+      if (hits.length && design) { findings.push({ level: 'warn', code: 'PPT-unsupported-numbers', where, fixable: false, detail: `课件里的无据数字 ${hits.length} 处：${[...new Set(hits)].slice(0, 6).join('、')}（本节素材 / 设计里找不到）——请删掉或改成不带数字的说法` }); countWarns += 1; }
+    } catch (_) { /* 数字核对失败不阻断复核 */ }
     pg.forEach((p) => {
       (Array.isArray(p && p._designFix) ? p._designFix : []).forEach((d) => { findings.push({ level: 'warn', code: 'PPT-design-autofixed', where: `${where} P${p.pageNumber}`, fixable: false, detail: String(d) }); countWarns += 1; });
       (Array.isArray(p && p._designReview) ? p._designReview : []).forEach((d) => { findings.push({ level: 'warn', code: 'PPT-design-review', where: `${where} P${p.pageNumber}`, fixable: false, detail: `与教学设计不一致：${String(d)}` }); countWarns += 1; });
