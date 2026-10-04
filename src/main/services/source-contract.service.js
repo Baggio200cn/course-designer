@@ -3,7 +3,7 @@
  * source-contract.service.js — 来源契约（2026-09-08 老师拍板，讨论稿 .claude/candidates/2026-09-08-来源权重设计.md）
  *
  * 推翻「prompt 里写百分比 = 权重」。权重 = 四件可执行的事：
- *   ① 分角色：骨架源（课件←教学设计；讲稿←课件逐页）/ 事实源（素材 + 课程级事实）/ 形式源 / 约束源；
+ *   ① 分角色：骨架源（课件←教学设计；讲稿←教学设计，2026-10-04 起不再按课件逐页）/ 事实源（素材 + 课程级事实）/ 形式源 / 约束源；
  *   ② 证据贴着它要支撑的那一项装配（课件按知识点、讲稿按课件页），预算按要写多少反推；
  *   ③ 生成后审计：结构覆盖 / 事实引用率 / 无据陈述（默认标黄，老师手改）；
  *   ④ 来源账单：老师看得见这节是素材写的还是模型写的。
@@ -24,32 +24,6 @@ const norm = (s) => String(s || '').replace(/[^一-龥a-zA-Z0-9]/g, '').toLowerC
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const keyContentOf = (p) => (Array.isArray(p && p.keyContent) ? p.keyContent : String((p && p.keyContent) || '').split('\n')).map((s) => String(s || '').trim()).filter(Boolean);
 
-// ── 讲稿：按课件页装配证据包 ─────────────────────────────────────────────
-/**
- * 每页一查：查询 = 页标题 + 要点；预算 = 分钟 × 25 字 × 60%（300–900 字）；跨页去重。
- * @returns {{ byPage: Map<number, Array>, stats: { pages, pagesWithEvidence, passages, chars, mode } }}
- */
-async function buildLectureEvidencePacks({ materials, pages, topic, lessonNumber, minutesPerPage = 4, retrieve }) {
-  const tr = retrieve ? { retrieveForLessonAsync: retrieve } : require('./textbook-retrieval.service');
-  const byPage = new Map(); const used = new Set();
-  let passages = 0; let chars = 0; let mode = 'keyword';
-  const list = Array.isArray(pages) ? pages : [];
-  const budget = clamp(Math.round(minutesPerPage * 25 * 0.6), 300, 900);
-  for (const p of list) {
-    const n = Number(p && p.pageNumber) || 0; if (!n) continue;
-    const kps = [String((p && p.title) || '')].concat(keyContentOf(p)).filter(Boolean);
-    try {
-      const hit = await tr.retrieveForLessonAsync(materials, { topic: String(topic || ''), keyPoints: kps, lessonNumber: Number(lessonNumber) || 0 }, { purposes: ['content', 'example'], maxChars: budget, minPassages: 1, excludeKeys: used });
-      if (hit && hit.ok && hit.passages.length) {
-        byPage.set(n, hit.passages); passages += hit.passages.length; chars += hit.chars || 0;
-        hit.passages.forEach((x) => used.add(`${x.source}#${x.index}`));
-        if (hit.receipt && hit.receipt.mode === 'hybrid') mode = 'hybrid';
-      }
-    } catch (_) { /* 单页检索失败不阻断 */ }
-  }
-  return { byPage, stats: { pages: list.length, pagesWithEvidence: byPage.size, passages, chars, mode, budgetPerPage: budget } };
-}
-
 const EVIDENCE_RULES = [
   '## 📎 证据使用规则（来源契约）',
   '- 每页口播的知识性展开（定义 / 参数 / 步骤 / 案例 / 数据）**只用该页下面的证据**，用口语重讲，不照读。',
@@ -58,29 +32,6 @@ const EVIDENCE_RULES = [
 ].join(NL);
 
 /** 把证据行插进 serializePptPagesForLecture 生成的骨架：每个「▶ Pn」块末尾追加该页证据；onlyPages 限定只插这些页 */
-function injectEvidenceIntoSkeleton(skeleton, byPage, onlyPages = null) {
-  if (!byPage || !byPage.size) return skeleton;
-  const lines = String(skeleton || '').split(NL);
-  const out = []; let cur = 0;
-  const flush = () => {
-    if (!cur) return;
-    if (onlyPages && !onlyPages.has(cur)) { cur = 0; return; }
-    const ev = byPage.get(cur);
-    if (ev && ev.length) {
-      out.push('  📎 本页证据（展开只用这些）：');
-      for (const p of ev) out.push(`    〔来源：${p.source}·第${p.index}段〕${String(p.text).slice(0, 320)}`);
-    }
-    cur = 0;
-  };
-  for (const ln of lines) {
-    const m = ln.match(/^▶ P(\d+)\b/);
-    if (m) { flush(); cur = Number(m[1]); out.push(ln); continue; }
-    if (cur && ln.trim() === '') { flush(); out.push(ln); continue; }
-    out.push(ln);
-  }
-  flush();
-  return out.join(NL) + NL + NL + EVIDENCE_RULES;
-}
 
 // ── 课件：按教学设计知识点装配证据包 + 内容预算 ──────────────────────────
 async function buildDesignEvidencePacks({ materials, designContent, topic, lessonNumber, retrieve, totalCap = 4000 }) {
@@ -148,42 +99,7 @@ function splitLectureSections(script) {
  * 讲稿审计（确定性，零 AI）：页页对应 / 要点覆盖 / 引用率 / 无据数字（标黄）。
  * @returns {{ script, receipt }}
  */
-function auditLectureScript({ script, pages, byPage, materialsText = '', extraText = '', mode = DEFAULT_MODE, mark = true }) {
-  const list = Array.isArray(pages) ? pages : [];
-  const sections = splitLectureSections(script);
-  const have = new Set(sections.map((x) => x.n));
-  const missingPages = list.map((p) => Number(p.pageNumber)).filter((n) => n && !have.has(n));
-  const known = norm(materialsText) + norm(extraText) + norm(list.map((p) => [p.title, ...keyContentOf(p), p.dataPoint || ''].join(' ')).join(' '));
-  let covered = 0; let kpTotal = 0; let citedPages = 0; const unsupported = [];
-  let out = String(script || '');
-  for (const sec of sections) {
-    const page = list.find((p) => Number(p.pageNumber) === sec.n);
-    const bodyN = norm(sec.body);
-    if (page) { const kps = keyContentOf(page); kpTotal += kps.length; covered += kps.filter((k) => norm(k) && bodyN.includes(norm(k).slice(0, 12))).length; }
-    if ((sec.body.match(CITE_RE) || []).length) citedPages += 1;
-    let m; const re = new RegExp(NUM_RE.source, 'g');
-    while ((m = re.exec(sec.body))) {
-      const token = norm(m[0]);
-      if (!known.includes(token) && !known.includes(norm(m[1]))) unsupported.push({ page: sec.n, text: m[0].trim() });
-    }
-  }
-  if (mark && unsupported.length) {
-    const seen = new Set();
-    for (const u of unsupported) { if (seen.has(u.text)) continue; seen.add(u.text); out = out.replace(u.text, `${u.text}〔⚠无据·请核对〕`); }
-  }
-  const pagesWithEvidence = byPage ? byPage.size : 0;
-  const citationRate = sections.length ? citedPages / sections.length : 0;
-  const receipt = {
-    kind: 'lecture', mode, modeLabel: MODES[mode].label,
-    pages: list.length, sections: sections.length, missingPages,
-    keyCoverage: kpTotal ? Number((covered / kpTotal).toFixed(2)) : null,
-    pagesWithEvidence, citedPages, citationRate: Number(citationRate.toFixed(2)),
-    unsupported: unsupported.slice(0, 40), unsupportedCount: unsupported.length, marked: Boolean(mark && unsupported.length),
-    pass: missingPages.length === 0 && citationRate >= MODES[mode].minCitationRate,
-  };
-  receipt.summary = `来源账单：页页对应 ${sections.length}/${list.length}${missingPages.length ? `（缺 ${missingPages.join('、')}）` : ''} · 要点覆盖 ${receipt.keyCoverage == null ? '—' : Math.round(receipt.keyCoverage * 100) + '%'} · 有证据的页 ${pagesWithEvidence} · 标了出处的页 ${citedPages}/${sections.length}（${Math.round(citationRate * 100)}%，${MODES[mode].label}档要求 ≥${Math.round(MODES[mode].minCitationRate * 100)}%）· 无据数字 ${unsupported.length} 处${unsupported.length ? '已标黄' : ''}`;
-  return { script: out, receipt };
-}
+
 /** 课件审计：知识点覆盖（设计每个知识点在某页标题 / 要点里出现）+ 内容页引用率（speakerNotes 有出处） */
 function auditPptPages({ pages, designContent, contentTypes = ['知识讲解', '操作步骤', '验收标准', '课堂练习', '案例展示'], mode = DEFAULT_MODE, pageBudget = null }) {
   const list = Array.isArray(pages) ? pages : [];
@@ -237,53 +153,6 @@ function mergeCourseMaterials(courseMaterials, workflowState) {
  * 只重写不达标的页：缺页 ∪（引用率不够时）有证据却没标出处的页（最多 4 页，只做一轮）。
  * 以教材为本档：重写后仍无证据的页留白「素材不足」而不是编。返回新稿 + 最终账单（含 reworked / blanked）。
  */
-async function reworkLectureScript({ script, pages, byPage, audit, mode = DEFAULT_MODE, aiClient, systemPrompt, skeletonBase, restParts = [], totalMinutes = 90, materialsText = '', extraText = '', log = () => {} }) {
-  const list = Array.isArray(pages) ? pages : [];
-  const m = MODES[mode] || MODES[DEFAULT_MODE];
-  const sections = splitLectureSections(script);
-  const bySec = new Map(sections.map((s) => [s.n, s]));
-  const targets = new Set(audit.missingPages || []);
-  if (audit.citationRate < m.minCitationRate && byPage && byPage.size) {
-    const need = Math.ceil(m.minCitationRate * Math.max(1, sections.length)) - (audit.citedPages || 0);
-    const cand = sections.filter((s) => byPage.has(s.n) && !CITE_RE.test(s.body)).map((s) => s.n);
-    CITE_RE.lastIndex = 0;
-    for (const n of cand.slice(0, Math.max(0, Math.min(4, need)))) targets.add(n);
-  }
-  const targetList = [...targets].filter((n) => list.some((p) => Number(p.pageNumber) === n)).sort((a, b) => a - b);
-  let out = String(script || ''); let reworked = [];
-  if (targetList.length && aiClient && typeof aiClient.chatJson === 'function') {
-    const skel = injectEvidenceIntoSkeleton(skeletonBase || '', byPage || new Map(), new Set(targetList));
-    const minutes = Math.round(totalMinutes * targetList.length / Math.max(1, list.length));
-    const userPrompt = [skel, '', '## 🔁 定点重写（来源契约审计未过）', `- 只重写第 ${targetList.join('、')} 页，每页一段，标题格式「## 第 N 页 · 《…》」，页号沿用骨架 P 号；其他页一个字都不写。`, `- 这几页约 ${minutes} 分钟、≈ ${minutes * 25} 字。展开**只用该页下面的证据**，用到就标 \`〔来源：文件名·第N段〕\`；没有证据的页只讲课件要点，不补事实。`, targetList.includes(1) ? '- 含第 1 页：写开场。' : '- 不写开场。', targetList.includes(Number(list[list.length - 1].pageNumber)) ? '- 含末页：写收尾。' : '- 不写收尾。', ''].concat(restParts.filter(Boolean)).join(NL).slice(0, 30000);
-    try {
-      const text = String(await aiClient.chatJson({ systemPrompt, userPrompt, temperature: 0.5, maxTokens: Math.min(12000, 2000 + targetList.length * 900), asText: true }) || '');
-      const got = splitLectureSections(text);
-      for (const g of got) if (targets.has(g.n)) { bySec.set(g.n, { n: g.n, body: g.body, head: (text.match(new RegExp(`^##\\s*第\\s*${g.n}\\s*页[^\\n]*$`, 'm')) || [''])[0] }); reworked.push(g.n); }
-      log(`[source-contract] 定点重写 ${targetList.length} 页 → 拿回 ${reworked.length} 页`);
-    } catch (e) { log('[source-contract] 定点重写失败（保留原稿）：' + (e && e.message)); }
-  }
-  // 以教材为本：仍无证据且无出处的**内容页**留白（导入 / 封面 / 总结 / 作业这类结构页本来就不该有素材依据，不留白）
-  const blanked = [];
-  if (m.blankWhenUnsupported) {
-    for (const p of list) {
-      if (NON_CONTENT_RE.test(`${p.pageType || ''} ${p.title || ''}`)) continue;
-      const n = Number(p.pageNumber); const s = bySec.get(n);
-      const hasEv = byPage && byPage.has(n);
-      const blank = `${NL}〔素材不足：本页在备课空间里没有找到依据，未生成正文——请补充素材后重新生成，或手写。〕${NL}`;
-      if (!s) { if (!hasEv) { bySec.set(n, { n, body: blank }); blanked.push(n); } continue; }   // 重写也没拿回的缺页：无据就留白
-      const cited = CITE_RE.test(s.body); CITE_RE.lastIndex = 0;
-      if (!hasEv && !cited) { bySec.set(n, { ...s, body: blank }); blanked.push(n); }
-    }
-  }
-  if (reworked.length || blanked.length) {
-    const headOf = (n) => { const s = bySec.get(n); if (s && s.head) return s.head; const m2 = out.match(new RegExp(`^##\\s*第\\s*${n}\\s*页[^\\n]*$`, 'm')); const p = list.find((x) => Number(x.pageNumber) === n); return m2 ? m2[0] : `## 第 ${n} 页 · 《${(p && p.title) || ''}》`; };
-    const title = (out.match(/^#\s[^\n]*$/m) || [''])[0];
-    out = [title].concat(list.map((p) => Number(p.pageNumber)).filter((n) => bySec.has(n)).map((n) => `${headOf(n)}${NL}${String(bySec.get(n).body).replace(/^\n+/, '')}`)).filter(Boolean).join(NL + NL);
-  }
-  const final = auditLectureScript({ script: out, pages: list, byPage, materialsText, extraText, mode, mark: true });
-  final.receipt.reworked = reworked; final.receipt.blankedPages = blanked; final.receipt.reworkTargets = targetList;
-  final.receipt.summary += reworked.length ? ` · 定点重写 ${reworked.join('、')} 页` : ''; final.receipt.summary += blanked.length ? ` · 留白 ${blanked.join('、')} 页（素材不足）` : '';
-  return { script: final.script, receipt: final.receipt };
-}
 
-module.exports = { refsAsMaterials, mergeCourseMaterials, reworkLectureScript, MODES, DEFAULT_MODE, enabled, modeOf, buildLectureEvidencePacks, injectEvidenceIntoSkeleton, buildDesignEvidencePacks, renderDesignEvidencePacks, contentPageBudget, auditLectureScript, auditPptPages, splitLectureSections, EVIDENCE_RULES };
+// 2026-10-04 逐页讲稿形式取消：讲稿的按页证据包 / 骨架注入 / 按页审计 / 定点返工四个函数随旧链路删除；splitLectureSections 保留（导出课件读旧逐页讲稿数据）
+module.exports = { refsAsMaterials, mergeCourseMaterials, MODES, DEFAULT_MODE, enabled, modeOf, buildDesignEvidencePacks, renderDesignEvidencePacks, contentPageBudget, auditPptPages, splitLectureSections, EVIDENCE_RULES };

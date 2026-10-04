@@ -519,89 +519,11 @@ export default function LectureStage({
     }
   };
 
-  // ── ② 生成正式稿（基于老师改后的 priorDraft）─────────────
-  // P1.1e 重构（2026-05-17）：入参从 drafts/preferred 改为 priorDraft
-  /**
-   * @param {string} [scriptOverride] F77b（2026-08-28 老师实测"没有生成"）：串联调用时
-   *   直接把刚出的稿传进来。此前只从 lessonForm 读——而 setLessonForm 是异步的，
-   *   出稿后立刻调本函数时 state 还没刷新，读到空串 → 弹"请先点生成讲稿"（经典 React
-   *   闭包陷阱）。老师看到的正是：稿子明明在预览里，却提示没有稿。
-   */
-  const onGenerateFormal = async (scriptOverride) => {
-    if (!selectedNotebookId) return;
-    if (typeof api.lessonGenerateFormalV2 !== 'function') {
-      window.alert('❌ api.lessonGenerateFormalV2 不存在 — 需要完整重启 Electron');
-      return;
-    }
-    // v4.3.0 D6.2：质检入参优先取 finalScript（一步出稿后即写入），回退 draftScript / 老 drafts
-    const priorDraft = String(
-      (typeof scriptOverride === 'string' && scriptOverride)
-      || lessonForm.finalScript || lessonForm.draftScript || lessonForm.drafts?.[lessonForm.selectedDraft || 'a'] || ''
-    ).trim();
-    if (!priorDraft || priorDraft.length < 200) {
-      window.alert('请先点「🤖 生成讲稿」生成正式稿后，再走 9 维度质检');
-      return;
-    }
-    setAssistantStatus('🤖 正在生成正式稿（含 9 维度质量审核，约 30-90 秒）...');
-    try {
-      const res = await api.lessonGenerateFormalV2({
-        notebookId: selectedNotebookId,
-        lessonMeta: {
-          lessonNumber: lessonForm.lessonNumber,
-          topic: lessonForm.topic,
-          chapter: lessonForm.chapter,
-          theoryHours: lessonForm.theoryHours,
-          practiceHours: lessonForm.practiceHours,
-          weekRange: lessonForm.weekRange,
-        },
-        priorDraft,
-        referenceMaterials: lessonForm.referenceMaterials,
-      });
-      if (!res?.success) {
-        window.alert(`生成失败：${res?.error || '未知'}`);
-        setAssistantStatus(`❌ 生成失败：${res?.error || '未知'}`);
-        return;
-      }
-      setLessonForm((prev) => ({
-        ...prev,
-        finalScript: res.data?.finalScript || '',
-        audit: res.data?.audit || prev.audit,
-        qualityMeta: res.data?.qualityMeta || null,
-        referenceFilterAudit: res.data?.referenceFilterAudit || prev.referenceFilterAudit,
-      }));
-      const q = res.data?.qualityMeta || {};
-      const reviewScore = q.reviewScore || 0;
-      setAssistantStatus(
-        `✅ 正式稿已生成（${(res.data?.finalScript || '').length} 字）` +
-        (reviewScore ? `，质量分 ${reviewScore}/10` : '') +
-        (q.revisedByReview ? '（AI 已自动修订）' : '') +
-        (q.attempts > 1 ? `（重试 ${q.attempts} 次）` : '')
-      );
-    } catch (e) {
-      console.error('[onGenerateFormal] 异常:', e);
-      window.alert(`💥 异常：${e.message}\n\n查看 DevTools 控制台`);
-      setAssistantStatus(`💥 异常：${e.message}`);
-    }
-  };
-
   // P1.1e（2026-05-17）：向后兼容老 UI 引用名 onGenerateABC
   const onGenerateABC = onGenerateDraft;
 
-  /**
-   * F77（2026-08-27 老师「缩减成一个生成讲稿按钮，全部按照9维度质量审核」）：
-   * 出稿 + 质检串联。此前拆成两个按钮（主按钮出稿、折叠区里再点一次质检），
-   * 老师要一步到位。draft 结尾已 autoSaveDraft 落库，formal 读的正是库里的稿，
-   * 因此串行调用即可；draft 失败则不进质检（避免拿空稿去审）。
-   */
-  const onGenerateWithReview = async () => {
-    const script = await onGenerateDraft();
-    // F77b：出稿失败(false)或稿子过短 → 不进质检；成功则把稿子直接传给质检，
-    //   不等 setLessonForm 刷新（老师实测"没有生成"就是卡在这个异步时序上）
-    if (!script || typeof script !== 'string' || script.trim().length < 200) return;
-    // 2026-10-04 专题讲义（没有「教师讲述」标记；权威判定在 shared/lecture-format，渲染端不引 CJS）一步出稿，不再走 9 维审改
-    if (!/教师讲述/.test(script)) return;
-    await onGenerateFormal(script);
-  };
+  // 2026-10-04 讲稿专题讲义：一次出稿（生成端已落库 + 体检）。逐页讲稿形式取消，「正式稿 / 9 维审改」串联随之删除
+  const onGenerateWithReview = onGenerateDraft;
 
   // D8（2026-05-18）：共用的"静默自动保存"helper，避免 generate/patch/paste 三处重复
   const autoSaveDraft = async (formSnapshot, reasonLabel = '自动保存') => {
@@ -778,44 +700,19 @@ export default function LectureStage({
   const generateOneLecture = async (lesson) => {
     const lessonMeta = lectureMetaOf(lesson);
     try {
-      // 2026-09-08 Web 模式一节一张单（草稿 → 正式稿 → 保存 → 确认 全在服务器端）；刷新不丢，未经审核仍不代确认
+      // 2026-09-08 Web 模式一节一张单（服务器端生成并落库）；刷新不丢；2026-10-04 起停在待确认，不代确认
       if (typeof window !== 'undefined' && window.__YUKE_WEB__ && typeof api.lectureLessonBatchStepV2 === 'function') {
         const r = await api.lectureLessonBatchStepV2({ notebookId: selectedNotebookId, lessonMeta, lessonId: lesson._existingId || undefined });
         await refreshLessons();
         return r?.success ? (r.data || { ok: false, error: '空返回' }) : { ok: false, error: r?.error || '生成失败' };
       }
-      // ① 草稿
       const d = await api.lessonGenerateDraftV2({ notebookId: selectedNotebookId, lessonMeta, referenceMaterials: [] });
       if (!d?.success) return { ok: false, error: d?.error || '草稿生成失败' };
       const draftScript = String(d.data?.draftScript || '');
       if (draftScript.length < 200) return { ok: false, error: '草稿过短' };
       // 2026-10-04 专题讲义：生成端已落库 + 体检，停在待确认（老师审阅后确认，批量不代确认）
-      if (d.data?.lectureFormat === 'topic') { await refreshLessons(); return { ok: true, awaitingConfirm: true }; }
-      // ② 正式稿（9 维质检）
-      const f = await api.lessonGenerateFormalV2({ notebookId: selectedNotebookId, lessonMeta, priorDraft: draftScript, referenceMaterials: [] });
-      if (!f?.success) return { ok: false, error: f?.error || '正式稿生成失败' };
-      const finalScript = String(f.data?.finalScript || '');
-      if (!finalScript) return { ok: false, error: '正式稿为空' };
-      // ③ 保存（已存在则更新该节，避免重复 artifact）
-      const sv = await api.lessonSaveV2({
-        notebookId: selectedNotebookId,
-        lessonId: lesson._existingId || undefined,
-        lessonMeta,   // 2026-08-10 同键名失配根治：后端读 payload.lessonMeta，原 `metadata:` 从没存上
-        content: {
-          draftScript, finalScript,
-          drafts: { a: draftScript, b: '', c: '' }, selectedDraft: 'a',
-          referenceMaterials: [],
-          qualityMeta: f.data?.qualityMeta || null,
-        },
-      });
-      if (!sv?.success) return { ok: false, error: sv?.error || '保存失败' };
-      // ④ 确认（解锁下游测验/作业）
-      const cf = await api.lessonConfirmV2({ lessonId: sv.data?.lessonId || lesson._existingId });
-      // v4.8 第③批：批量不替老师知情——未经审核的稿子留草稿，请老师到单节页看一遍再确认
-      if (!cf?.success && cf?.code === 'REVIEW_SKIPPED') return { ok: false, error: `已保存为草稿但未确认：未经 AI 审核（${cf.gate?.skipReason || ''}），请到单节页看一遍后手动确认` };
-      if (!cf?.success) return { ok: false, error: cf?.error || '确认失败' };
       await refreshLessons();
-      return { ok: true };
+      return { ok: true, awaitingConfirm: true };
     } catch (e) { return { ok: false, error: e.message }; }
   };
   // 批 4：外壳选了某一节 → 这里跟着切（有讲稿就载入那份，没有就切到新建态并预填节次）

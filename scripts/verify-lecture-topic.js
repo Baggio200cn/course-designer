@@ -85,11 +85,26 @@ ok(!af.validatePatchedScript(longR, longR.replace(/## 三、搬进政企项目[\
 
 console.log('④ 接线');
 const lh = read('src/main/ipc/v2/lesson.handlers.js');
-ok(/lt\.lectureFormatOf\(\) === lt\.FORMAT\.TOPIC[\s\S]{0,400}还没有教学设计/.test(lh) && /lt\.finalize\(raw, \{ adultLearners \}\)/.test(lh) && /lectureFormat: 'topic'/.test(lh), '生成入口：专题讲义一步出稿（按教学设计，不要求逐页骨架）→ 整理成读者版 → 体检 → 落库');
-ok(/YUKE_LECTURE_FORMAT === 'page'/.test(read('src/main/services/lecture-topic.service.js')) && /serializePptPagesForLecture\(pptOutline/.test(lh), '安全阀：YUKE_LECTURE_FORMAT=page 回到原样保留的逐页链路');
-ok(/不走 9 维审改[\s\S]{0,600}isTopicLecture\(priorDraft\)/.test(lh), '正式稿：专题讲义不走 9 维审改（它按课堂五段式改稿，会改回指令稿）');
+ok(/const lt = require\('\.\.\/\.\.\/services\/lecture-topic\.service'\);[\s\S]{0,400}还没有教学设计/.test(lh) && /lt\.finalize\(raw, \{ adultLearners \}\)/.test(lh) && /lectureFormat: 'topic'/.test(lh), '生成入口：专题讲义一步出稿（按教学设计，不要求逐页骨架）→ 整理成读者版 → 体检 → 落库');
+// 2026-10-04 老师「现在就删」：逐页讲稿形式取消，旧链路与应急开关不许再出现
+const leftovers = [
+  [/serializePptPagesForLecture|buildLectureEvidencePacks|injectEvidenceIntoSkeleton|reworkLectureScript|auditLectureScript|lecture-draft-parallel|reviewAndRevise|YUKE_LECTURE_FORMAT|lectureFormatOf/, lh, 'lesson.handlers'],
+  [/YUKE_LECTURE_FORMAT|lectureFormatOf/, read('src/main/services/lecture-topic.service.js'), 'lecture-topic.service'],
+  [/buildLectureEvidencePacks|injectEvidenceIntoSkeleton|reworkLectureScript|auditLectureScript/, read('src/main/services/source-contract.service.js'), 'source-contract'],
+  [/generateLectureFromPpt/, read('src/preload/index.js') + read('src/server/credit.js') + read('src/main/api/ai-routing.json') + read('src/renderer/src/v2/workbench/lesson-matrix.js'), '登记表'],
+  [/onGenerateFormal|lessonGenerateFormalV2/, read('src/renderer/src/v2/LectureStage.jsx'), 'LectureStage'],
+].filter(([re, src]) => re.test(src)).map((x) => x[2]);
+const goneFiles = ['src/main/script/lecture-from-ppt-generator.js', 'src/main/services/lecture-draft-parallel.service.js', 'prompts/lecture-from-ppt.md', 'prompts/lecture-full-script.md', 'prompts/lecture-phase.md'].filter((p) => fs.existsSync(path.join(ROOT, p)));
+ok(!leftovers.length && !goneFiles.length, `逐页讲稿链路已删干净：无应急开关 / 逐页骨架 / 按页证据包 / 返工 / 并行 / 9 维审改 / 旧通道与生成器（残留：${[...leftovers, ...goneFiles].join('、') || '无'}）`);
+ok(/不走 9 维审改[\s\S]{0,1200}lt\.finalize\(text, \{ adultLearners: isAdultLearners\(notebook\) \}\)/.test(lh), '正式稿：只做清洗 + 读者版整理 + 体检，不再 AI 审改（它按课堂五段式改稿，会改回指令稿）');
 ok(/if \(lfx\.isTopicLecture\(currentScript\)\) newScript = lfx\.toReaderVersion\(newScript\)/.test(lh) && /if \(topicLecture\) patched = lfx\.toReaderVersion\(patched\)/.test(lh), '对话改稿 / 自动修复：新标注归到文末');
-ok(/lectureFormat === 'topic'[\s\S]{0,200}awaitingConfirm: true/.test(read('src/main/ipc/v2/batch-step.handlers.js')), '批量：一步出稿后停在待确认，不代确认');
+{
+  const bs = read('src/main/ipc/v2/batch-step.handlers.js');
+  const lec = bs.slice(bs.indexOf("ipcMain.handle('v2:lectureLessonBatchStep'"), bs.indexOf('// ── 测验 / 作业'));
+  ok(/if \(payload\.autoConfirm !== true\) \{[\s\S]{0,200}awaitingConfirm: true/.test(lec) && !/v2:lessonGenerateFormal|v2:lessonSave/.test(lec)
+    && /lessonMeta: meta, autoConfirm: true/.test(read('src/main/v2/course-flow-segments.js')) && !/autoConfirm/.test(read('src/renderer/src/v2/LectureStage.jsx')),
+  '批量：页面手动批量一次生成后停在待确认；只有课程会话托管带 autoConfirm 才确认（体检未过留草稿）；不再走正式稿 / 另存');
+}
 
 console.log('⑤ 界面 3 步');
 const ls = read('src/renderer/src/v2/LectureStage.jsx');

@@ -7,14 +7,11 @@
  *   参考范本：极客时间专栏文稿；适用全部课程（含广纺织，老师明确同意，铁律 6 对讲稿格式的例外）。
  *
  * 输入权重：教学设计（重难点 / 目标 / 作业 = 骨架）> 素材（事实唯一来源）> 课程级事实 > 课件提纲（只核对覆盖，不按页写）。
- * 安全阀：YUKE_LECTURE_FORMAT=page → 回到旧的逐页讲稿（lesson.handlers 里旧链路原样保留）。
+ * 逐页讲稿形式已取消（老师 2026-10-04「现在就删」）：旧逐页生成链路、按页证据包、来源返工、并行分组、9 维审改与应急开关一并删除。
  */
 const fs = require('fs');
 const path = require('path');
 const lf = require('../../shared/lecture-format');
-
-const FORMAT = Object.freeze({ TOPIC: 'topic', PAGE: 'page' });
-function lectureFormatOf() { return process.env.YUKE_LECTURE_FORMAT === 'page' ? FORMAT.PAGE : FORMAT.TOPIC; }
 
 const arr = (v) => (Array.isArray(v) ? v : []);
 const str = (v) => (v == null ? '' : typeof v === 'string' ? v : (v.text || v.name || v.content || JSON.stringify(v)));
@@ -73,6 +70,22 @@ function pptDigestText(pages) {
     ...list.map((p) => `- ${str(p.title)}：${arr(p.keyContent).map(str).filter(Boolean).slice(0, 3).join('；').slice(0, 120)}`)].join('\n');
 }
 
+/**
+ * 下一讲预告素材（2026-08-20 九节审计靶3「下节预告 9 节全缺 / 编造」沿用到专题讲义）：
+ *   同库 design_doc 序列按节次取下一节主题；取不到 = 本节是已排课的最后一节 → 明示收官，不许编。
+ */
+function nextLessonText(artifacts, lessonNumber) {
+  try {
+    const next = arr(artifacts)
+      .filter((a) => a && a.type === 'design_doc' && a.status !== 'deleted' && Number(a.metadata && a.metadata.lessonNumber) === Number(lessonNumber) + 1)
+      .sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0))[0];
+    const topic = String((next && next.metadata && next.metadata.topic) || '').trim();
+    return topic
+      ? `## 【下一讲】\n下一讲主题：「${topic}」——「小结」末尾用一两句自然预告，不展开内容。`
+      : '## 【下一讲】\n本节是当前已排课的最后一讲（或下一讲的教学设计还没生成）——「小结」按阶段收官写，不要编造下一讲主题。';
+  } catch (_) { return ''; }
+}
+
 /** AI 原稿 → 读者版 + 体检回执 */
 function finalize(raw, { adultLearners = false } = {}) {
   const script = lf.toReaderVersion(String(raw || '').replace(/^```(?:markdown|md)?\s*\n/i, '').replace(/\n```\s*$/, ''));
@@ -91,4 +104,4 @@ function qualityMetaOf(audit) {
   };
 }
 
-module.exports = { FORMAT, lectureFormatOf, charBudget, systemPromptOf, titleOf, designBackboneText, pptDigestText, finalize, qualityMetaOf };
+module.exports = { charBudget, systemPromptOf, titleOf, designBackboneText, pptDigestText, nextLessonText, finalize, qualityMetaOf };

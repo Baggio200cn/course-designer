@@ -173,7 +173,7 @@ const KEY_FILES = [
   ['AI 与 Prompt', [
     ['AI 客户端', 'src/main/api/ark-course-client.js', 'chatJson 自动降级 json_object'],
     ['Prompt 装配器（H12）', 'src/main/agent/prompt-assembler.js', 'systemPrompt 必须走装配'],
-    ['讲稿生成', 'src/main/ipc/v2/lesson.handlers.js', '⚠ 真正生效的讲稿 prompt 在这里，不在 prompts/lecture-full-script.md'],
+    ['讲稿生成', 'src/main/ipc/v2/lesson.handlers.js', '讲稿生成入口 v2:lessonGenerateDraft（专题讲义，prompt 在 prompts/lecture-topic.md；格式唯一实现 src/shared/lecture-format.js）'],
     ['URL 抓取单一咽喉（H13）', 'src/main/services/web-extractor.service.js', '4 层策略，零云依赖'],
   ]],
   ['导出', [

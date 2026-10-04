@@ -157,7 +157,8 @@ async function itemPayload(sx, stage, ln, { ppt = null, redo = false } = {}) {
   if (stage === 'lecture') {
     if (!meta) return { __blocked: `第 ${ln} 节没有已确认教学设计` };
     const existing = await latestArtifact(db, notebookId, 'lecture', ln);
-    return { lessonMeta: meta, ...(existing && (redo || existing.confirmed !== true) ? { lessonId: Number(existing.id) } : {}) };
+    // 2026-10-04 讲稿专题讲义：页面手动批量停在待确认；课程会话托管沿用「整节单确认（未经审核留草稿）」——显式带 autoConfirm
+    return { lessonMeta: meta, autoConfirm: true, ...(existing && (redo || existing.confirmed !== true) ? { lessonId: Number(existing.id) } : {}) };
   }
   if (stage === 'quiz' || stage === 'homework') return { topic };
   if (stage === 'video') return { courseName: sx.courseName, videoTopic: topic };

@@ -26,7 +26,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
   ok(extra.length === 0 && badCls.length === 0, `① 没有多余通道 / 非法类别（多余：${extra.join(',') || '无'}；非法：${badCls.map((x) => x[0]).join(',') || '无'}）`);
   ok(routing.CLASS_EFFORT.extract === 'minimal' && Object.entries(routing.CLASS_EFFORT).filter(([k, v]) => k !== 'extract' && v).length === 0, '② 只有 extract 关推理（minimal），其余不发参数');
   for (const c of ['v2:extractCourseContext', 'v2:previewCourseInfoFromFiles', 'v2:courseFactsDraft', 'v2:analyzeReference']) ok(routing.classForChannel(c) === 'extract', `② ${c} 归 extract`);
-  ok(routing.classForChannel('v2:lessonGenerateDraft') === 'create' && routing.classForChannel('v2:lessonGenerateFormal') === 'review' && routing.classForChannel('v2:generateSchedule') === 'schedule', '② 讲稿草稿 create / 正式稿 review / 进度表 schedule');
+  ok(routing.classForChannel('v2:lessonGenerateDraft') === 'create' && !('v2:lessonGenerateFormal' in (routing.CHANNEL_CLASS || {})) && /* 2026-10-04 正式稿不再调 AI（只清洗 + 整理 + 体检），移出路由表 */ routing.classForChannel('v2:generateSchedule') === 'schedule', '② 讲稿草稿 create / 正式稿 review / 进度表 schedule');
 
   // ③ 行为：monkeypatch 网络层
   const ru = require(path.join(ROOT, 'src/main/api/request-utils.js'));

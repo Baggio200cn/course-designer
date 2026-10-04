@@ -266,7 +266,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   saveLectureStageV2: (payload) => ipcRenderer.invoke('v2:saveLectureStage', payload),
   confirmLectureStageV2: (payload) => ipcRenderer.invoke('v2:confirmLectureStage', payload),
   importLectureArtifactV2: (payload) => ipcRenderer.invoke('v2:importLectureArtifact', payload),
-  generateLectureFromPptV2: (payload) => ipcRenderer.invoke('v2:generateLectureFromPpt', payload),
   listConfirmedLessonsV2: (notebookId) => ipcRenderer.invoke('v2:listConfirmedLessons', notebookId),
 
   // ═══ ⑤ 课堂互动测验 + 作业（基于讲稿生成）═══

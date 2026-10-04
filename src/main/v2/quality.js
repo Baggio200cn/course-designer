@@ -509,40 +509,7 @@ function validateLectureStage(lectureData = {}, options = {}) {
     }
   }
 
-  // ── 2026-05-16 v4.2.0 Phase A'-7：PPT 页覆盖率校验 ──────────────────────
-  // 仅当 options.pptPages 提供时启用（design-first / lecture-from-ppt 流程）
-  // 老 v4.1.x lecture-only 流程 options 不带 pptPages，此段跳过保证向后兼容
-  let pptCoverageResult = null;
-  if (Array.isArray(options.pptPages) && options.pptPages.length > 0 && finalScript) {
-    // 用 lecture-from-ppt-generator 暴露的 checkPptCoverage 做校验
-    try {
-      const { checkPptCoverage } = require('../script/lecture-from-ppt-generator');
-      pptCoverageResult = checkPptCoverage(finalScript, options.pptPages);
-
-      if (pptCoverageResult.missingSlides.length > 0) {
-        const message = `讲稿缺失 ${pptCoverageResult.missingSlides.length} 张 PPT 页对应段落（缺：SLIDE-${pptCoverageResult.missingSlides.slice(0, 5).join(', SLIDE-')}${pptCoverageResult.missingSlides.length > 5 ? '...' : ''}）`;
-        if (requireFinal) errors.push(message);
-        else warnings.push(message);
-        reviewReasons.push(`讲稿与 PPT 不对齐：${pptCoverageResult.missingSlides.length} 张 PPT 页没有对应口播段，建议重新生成或人工补齐。`);
-      }
-      if (pptCoverageResult.duplicateSlides.length > 0) {
-        const message = `讲稿出现重复 SLIDE 编号：${pptCoverageResult.duplicateSlides.join(', ')}`;
-        if (requireFinal) errors.push(message);
-        else warnings.push(message);
-        reviewReasons.push('讲稿出现重复 SLIDE 编号，可能造成讲述顺序混乱。');
-      }
-      if (pptCoverageResult.outOfRange.length > 0) {
-        warnings.push(`讲稿存在超出 PPT 页数范围的 SLIDE 编号：${pptCoverageResult.outOfRange.join(', ')}`);
-        reviewReasons.push('讲稿中存在超出 PPT 总页数的 SLIDE 编号，建议清理。');
-      }
-      if (pptCoverageResult.tooShort.length > 0) {
-        warnings.push(`讲稿有 ${pptCoverageResult.tooShort.length} 张 SLIDE 段落过短（<30 字），可能是空话`);
-        reviewReasons.push(`讲稿中部分 SLIDE 段落过短（SLIDE-${pptCoverageResult.tooShort.slice(0, 3).join(', SLIDE-')}），建议补充实质讲述内容。`);
-      }
-    } catch (_) {
-      // 加载失败不影响主流程
-    }
-  }
+  // 2026-10-04 逐页讲稿形式取消：原「PPT 页覆盖率（SLIDE-N 对应）」校验随旧生成器一并删除
 
   return {
     stage: 'lecture',
@@ -565,7 +532,7 @@ function validateLectureStage(lectureData = {}, options = {}) {
       transitionCoverage: transitions,
       questionCount: questions,
       // v4.2.0 Phase A'-7：PPT 覆盖率（仅 design-first 流程注入 pptPages 时有值）
-      pptCoverage: pptCoverageResult,
+      pptCoverage: null,   // 2026-10-04 逐页覆盖校验已删，保留字段兼容旧读取方
     }
   };
 }

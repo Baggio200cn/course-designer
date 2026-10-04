@@ -94,7 +94,7 @@
    "lecture-L1": {
     "callCount": 1,
     "callShas": [
-     "067639866a051f3a0d5588e04af9551a70e119be78da2cefc7c4ae40f7319750"
+     "c6de8363c89c4d1f897691680078ef5314791c7b2b997f83aa29c11f79ea7017"
     ],
     "resultSha256": "25aa53b4ee4527e71989bd9c2396bb1b0e6b6ffb736c727d4f07a4fb15c152d8"
    },
@@ -227,7 +227,7 @@
    "lecture-L1": {
     "callCount": 1,
     "callShas": [
-     "4d6ee197583c407b1a464727abfb2472c8fcb25f5e276e87742299954e6ea56d"
+     "28a49dd4fc90476196762ab20eb60e99904bd998b83368983340f6724f4f1ad6"
     ],
     "resultSha256": "507ba809944cf1f105875f306aef2c24df832a2ae2b7466ad63b732e3afae0b7"
    },
@@ -360,7 +360,7 @@
    "lecture-L1": {
     "callCount": 1,
     "callShas": [
-     "02e0a8af39559d1414c523ce07d4946866ed7057e78a0b50c1a0c6db2390e7f7"
+     "05f28c70da44446445740bee240491f39bbcf3e8ce5b0895e1e3e96b6dd207f9"
     ],
     "resultSha256": "36181b6c11a50658a99c55de843b78031dec67d2257d5298470eae2ed9760484"
    },
@@ -498,7 +498,7 @@
    "lecture-L1": {
     "callCount": 1,
     "callShas": [
-     "ca1014770c1f7fe6df0b0c0106020934ed43048e004b330a2ec11bba6eb2ac64"
+     "a987ba4862f3aa3bd93e1bd95e6469c6255981de8e93d0f94cc1425ac1d7fda4"
     ],
     "resultSha256": "5092f22bc57551d1544b93620c9b6d6650ba38568b147cdbed43c6737675c16b"
    },
