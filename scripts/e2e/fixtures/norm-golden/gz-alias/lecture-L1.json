@@ -1,7 +1,7 @@
 {
  "calls": [
   {
-   "sha256": "6f575b29a66d17e7728d4e985b4ff1bbcad3a8beb3d95d4eac94981879eb2f28",
+   "sha256": "1887f7fd98872169eb9c38ee0d3fb761e72115fe2c135a22df763cf59f1683a9",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.5,
@@ -9,8 +9,8 @@
    "response_format": null,
    "reasoning_effort": null,
    "extraKeys": [],
-   "systemSha": "3ed861ab9c9d54616a702cd8fd9842b537edec37c430336fe2949835c6381574",
-   "userSha": "78aea149e513a873f4190a0a19c01030ebbfcc688ce478a26c66c2f78b4cf40e"
+   "systemSha": "e59057e9688cebe3cefeed820b5c8cbe305498fb50eeb1fff54fe67d65a5de2e",
+   "userSha": "37c2ea287e771cec716fabfb09f0b40c47bf3e56cffc9e12bb3a4150122834db"
   }
  ],
  "result": {
@@ -34,8 +34,11 @@
       "chars": 194,
       "classroom": [],
       "endnotes": 1,
+      "exampleTerms": [],
       "inlineCites": 0,
       "issues": [],
+      "learnerProfile": [],
+      "methodGaps": [],
       "reminders": 0,
       "sections": 6,
       "studentAddress": 0,

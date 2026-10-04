@@ -1,6 +1,6 @@
 # 关键文件速查（表手写于 gen-knowledge-maps.js，路径自动核验）
 
-> 生成：2026-10-03。表格内容维护在 `scripts/gen-knowledge-maps.js` 的 `KEY_FILES` 常量里——**改表就改那里再重跑**，不要直接编辑本文件。
+> 生成：2026-10-04。表格内容维护在 `scripts/gen-knowledge-maps.js` 的 `KEY_FILES` 常量里——**改表就改那里再重跑**，不要直接编辑本文件。
 > 标 ⚠ 的路径在生成时不存在，说明文件已迁移或改名，需要更新常量。
 
 ## 核心架构
@@ -31,7 +31,7 @@
 |---|---|---|
 | AI 客户端 | `src/main/api/ark-course-client.js` | chatJson 自动降级 json_object |
 | Prompt 装配器（H12） | `src/main/agent/prompt-assembler.js` | systemPrompt 必须走装配 |
-| 讲稿生成 | `src/main/ipc/v2/lesson.handlers.js` | ⚠ 真正生效的讲稿 prompt 在这里，不在 prompts/lecture-full-script.md |
+| 讲稿生成 | `src/main/ipc/v2/lesson.handlers.js` | 讲稿生成入口 v2:lessonGenerateDraft（专题讲义，prompt 在 prompts/lecture-topic.md；格式唯一实现 src/shared/lecture-format.js） |
 | URL 抓取单一咽喉（H13） | `src/main/services/web-extractor.service.js` | 4 层策略，零云依赖 |
 
 ## 导出

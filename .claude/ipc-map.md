@@ -1,7 +1,7 @@
 # IPC Handler 文件地图（自动生成，勿手改）
 
-> 生成：2026-10-03 · 由 `scripts/gen-knowledge-maps.js` 扫描 `src/main/ipc/` 产出。
-> 共 **34 个 handler 文件 · 271 个 channel**。改了 handler 后重跑生成脚本；`npm run verify:docs` 会比对漂移。
+> 生成：2026-10-04 · 由 `scripts/gen-knowledge-maps.js` 扫描 `src/main/ipc/` 产出。
+> 共 **34 个 handler 文件 · 270 个 channel**。改了 handler 后重跑生成脚本；`npm run verify:docs` 会比对漂移。
 
 ## 规则（不变）
 
@@ -23,7 +23,7 @@
 | `system.handlers.js` | 15 | 系统级 handlers |
 | `workbench.handlers.js` | 6 | workbench.handlers.js — 教师日志（2026-05-16 v4.2.0 重写） |
 
-## v2 handlers（25 文件 · 190 channel）
+## v2 handlers（25 文件 · 189 channel）
 
 | 文件 | channel 数 | 用途 |
 |---|---|---|
@@ -36,7 +36,7 @@
 | `v2/image-batch-run.handlers.js` | 4 | image-batch-run.handlers.js — 配图批量运行单（2026-09-27 服务端托管化第二块） |
 | `v2/import-replace.handlers.js` | 1 | import-replace.handlers.js — 导入替代生成（v4.8 第④批 · 老师拍板 C 方案 · 2026-09-06） |
 | `v2/knowledge.handlers.js` | 8 | v2 知识层 handlers（本体 v2 一期 · 2026-08-21 老师六设定点拍板） |
-| `v2/lecture.handlers.js` | 5 | v2 讲稿阶段 handlers |
+| `v2/lecture.handlers.js` | 4 | v2 讲稿阶段 handlers |
 | `v2/lesson.handlers.js` | 13 | v2 课堂讲稿（多节课）handlers — v4.3.0 重构版 |
 | `v2/library-cleanup.handlers.js` | 4 | library-cleanup.handlers.js — 课程库历史文件清理（2026-10-04 老师选方案 A 第一步；规则唯一实现在 services/library-cleanup.service） |
 | `v2/material.handlers.js` | 20 | v2 课程资料 handlers（Phase-10 · 第 0 阶段） |
@@ -72,7 +72,7 @@
 - **v2/image-batch-run.handlers.js**：`v2:imageBatchRunStart` · `v2:imageBatchRunStatus` · `v2:imageBatchRunCancel` · `v2:imageTextCheckLesson`
 - **v2/import-replace.handlers.js**：`v2:importPptOutline`
 - **v2/knowledge.handlers.js**：`v2:knowledgeAnnotate` · `v2:knowledgeGet` · `v2:glossarySave` · `v2:courseFactsDraft` · `v2:courseFactsSave` · `v2:knowledgeGraphBuild` · `v2:knowledgeGraphSave` · `v2:knowledgeCoverage`
-- **v2/lecture.handlers.js**：`v2:getLectureStageData` · `v2:saveLectureStage` · `v2:confirmLectureStage` · `v2:importLectureArtifact` · `v2:generateLectureFromPpt`
+- **v2/lecture.handlers.js**：`v2:getLectureStageData` · `v2:saveLectureStage` · `v2:confirmLectureStage` · `v2:importLectureArtifact`
 - **v2/lesson.handlers.js**：`v2:lessonRepairMetaFromTitle` · `v2:lessonList` · `v2:lessonDelete` · `v2:getLectureBootstrap` · `v2:lessonGet` · `v2:lessonChatPatch` · `v2:lessonGenerateDraft` · `v2:lessonGenerateFormal` · `v2:lessonSave` · `v2:lessonConfirm` · `v2:lectureAutoFix` · `v2:forceUnlockNextStage` · `v2:lessonExportWord`
 - **v2/library-cleanup.handlers.js**：`v2:libraryCleanupScan` · `v2:libraryCleanupApply` · `v2:libraryRecycleList` · `v2:libraryRecycleRestore`
 - **v2/material.handlers.js**：`v2:saveCourseMaterials` · `v2:previewCourseInfoFromFiles` · `v2:setSourceMode` · `v2:buildMaterialIndex` · `v2:extractCourseContext` · `v2:saveCourseContext` · `v2:confirmCourseContext` · `v2:getCourseContext` · `v2:auditTextbookCoverage` · `v2:openSearchForGap` · `v2:extractWebText` · `v2:adoptWebMaterial` · `v2:searchGapCandidates` · `v2:auditMaterialLibrary` · `v2:listSchoolPresets` · `v2:saveSchoolPreset` · `v2:deleteSchoolPreset` · `v2:applySchoolPreset` · `v2:buildCourseSkeleton` · `v2:confirmCourseSkeleton`

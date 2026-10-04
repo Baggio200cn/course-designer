@@ -1007,7 +1007,7 @@ const fakeDb = {
         '批量完成刷新右栏产物面板+触发②复核质检重跑');
 
       // ═══ 2026-08-20 页级结构契约统一（9节审计靶1，两轮实验 13/13+12/12 满分采纳）═══
-      ok(/lt\.finalize\(text, \{ adultLearners: isAdultLearners\(notebook\), anchorText \}\)/.test(lh32) && !/reviewAndRevise/.test(lh32),
+      ok(/lt\.finalize\(text, \{ adultLearners: isAdultLearners\(notebook\), anchorText, designText: lt\.designTextOf\(_design\) \}\)/.test(lh32) && !/reviewAndRevise/.test(lh32),
         'formal = 清洗 + 读者版整理 + 体检（2026-10-04 逐页契约与 9 维审核随逐页讲稿删除）');
       {
         const formalBlock = lh32.slice(lh32.indexOf("v2:lessonGenerateFormal'"), lh32.indexOf("'v2:lessonSave'"));

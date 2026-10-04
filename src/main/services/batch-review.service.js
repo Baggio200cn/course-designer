@@ -226,17 +226,22 @@ function reviewLectureLesson(artifact, { scheduleRow, notebook, allArtifacts } =
     if (lfx.isTopicLecture(script)) {
       let adult = false;
       try { adult = require('../../shared/teaching-mode').isAdultLearners(notebook || {}); } catch (_) { adult = false; }
-      lfx.auditTopicLecture(script, { adultLearners: adult }).issues.forEach((d) => findings.push({ level: 'warn', code: 'LEC-topic-audit', where, detail: d }));
-      findings.push(...crossLessonFindings(script, meta.lessonNumber, where, '讲稿', notebook?.courseMaterials || []));
-      // 2026-10-04 无据数字（时长 / 天数 / 场景数 / 百分比…）：与生成端同一份核对依据（lecture-topic.anchorTextOf）
+      // 2026-10-04 核对依据与生成端同一份（lecture-topic.anchorTextOf：本节素材 + 设计 + 课件）；设计原文给方法步骤名核对
+      let anchorText = ''; let designText = '';
       try {
         const lt = require('./lecture-topic.service');
         const ln = Number(meta.lessonNumber) || 0;
-        const design = (allArtifacts || []).filter((a) => a && a.type === 'design_doc' && a.status !== 'deleted' && Number(a.metadata && a.metadata.lessonNumber) === ln)
+        const latest = (type) => (allArtifacts || []).filter((a) => a && a.type === type && a.status !== 'deleted' && Number(a.metadata && a.metadata.lessonNumber) === ln)
           .sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0))[0];
-        const nums = lt.unsupportedNumbers(script, lt.anchorTextOf({ notebook: notebook || {}, designData: design && design.content, lessonNumber: ln }));
+        const design = latest('design_doc'); const ppt = latest('ppt_outline');
+        designText = design ? lt.designTextOf(design.content) : '';
+        anchorText = lt.anchorTextOf({ notebook: notebook || {}, designData: design && design.content, pptPages: (ppt && ppt.content && (ppt.content.pptPages || ppt.content.pages)) || [], lessonNumber: ln });
+        // 无据数字（时长 / 天数 / 场景数 / 百分比…）
+        const nums = lt.unsupportedNumbers(script, anchorText);
         if (nums.length) findings.push({ level: 'warn', code: 'LEC-unsupported-numbers', where, detail: `无据数字 ${nums.length} 处：${[...new Set(nums.map((x) => x.token))].slice(0, 6).join('、')}（本节素材 / 设计里找不到）` });
-      } catch (_) { /* 数字核对失败不阻断复核 */ }
+      } catch (_) { /* 核对失败不阻断复核 */ }
+      lfx.auditTopicLecture(script, { adultLearners: adult, designText, anchorText }).issues.forEach((d) => findings.push({ level: 'warn', code: 'LEC-topic-audit', where, detail: d }));
+      findings.push(...crossLessonFindings(script, meta.lessonNumber, where, '讲稿', notebook?.courseMaterials || []));
     } else
     // ── 页级骨架（讲稿必须逐页对齐课件）──
     if (!/第\s*\d+\s*页/.test(script)) {
@@ -561,6 +566,16 @@ function reviewPptLesson(artifact, { notebook, allArtifacts } = {}) {
       pg.forEach((p) => { const t = [p && p.subtitle, ...((p && p.keyContent) || []).map((x) => (typeof x === 'string' ? x : (x && (x.text || x.main)) || ''))].filter(Boolean).join('。'); lt.unsupportedNumbers(t, anchor).forEach((x) => hits.push(`P${p.pageNumber}「${x.token}」`)); });
       if (hits.length && design) { findings.push({ level: 'warn', code: 'PPT-unsupported-numbers', where, fixable: false, detail: `课件里的无据数字 ${hits.length} 处：${[...new Set(hits)].slice(0, 6).join('、')}（本节素材 / 设计里找不到）——请删掉或改成不带数字的说法` }); countWarns += 1; }
     } catch (_) { /* 数字核对失败不阻断复核 */ }
+    // 2026-10-04 广纺织第 4 节：把本节说成上节课 / 提到不存在的作业 / 标题和内容对不上（所有课程；只报不改，唯一实现 shared/ppt-lesson-coherence）
+    try {
+      const ln = Number(meta.lessonNumber) || 0;
+      const prev = (allArtifacts || []).filter((a) => a && a.type === 'design_doc' && a.status !== 'deleted' && Number(a.metadata && a.metadata.lessonNumber) === ln - 1)
+        .sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0))[0];
+      const prevHomework = prev ? require('../../shared/ppt-design-alignment').homeworkOf(prev.content) : null;
+      for (const f of require('../../shared/ppt-lesson-coherence').lessonCoherenceIssues(pg, { topic: meta.topic || '', prevHomework })) {
+        findings.push({ level: 'warn', code: 'PPT-coherence', where: `${where} P${f.pageNumber}`, fixable: false, detail: f.detail }); countWarns += 1;
+      }
+    } catch (_) { /* 体检失败不阻断复核 */ }
     pg.forEach((p) => {
       (Array.isArray(p && p._designFix) ? p._designFix : []).forEach((d) => { findings.push({ level: 'warn', code: 'PPT-design-autofixed', where: `${where} P${p.pageNumber}`, fixable: false, detail: String(d) }); countWarns += 1; });
       (Array.isArray(p && p._designReview) ? p._designReview : []).forEach((d) => { findings.push({ level: 'warn', code: 'PPT-design-review', where: `${where} P${p.pageNumber}`, fixable: false, detail: `与教学设计不一致：${String(d)}` }); countWarns += 1; });
