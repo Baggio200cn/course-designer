@@ -1,7 +1,7 @@
 {
  "calls": [
   {
-   "sha256": "8268000e78121abc9f45b55b3f240503a12624f6e1abbe6be754f32fde32bcfd",
+   "sha256": "6343bff12fab448f8a335209875d4eea50408db6c3b3ffadcc7782f5c86391e5",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.2,
@@ -10,7 +10,7 @@
    "reasoning_effort": null,
    "extraKeys": [],
    "systemSha": "b10ab4bd7a06d748649e0296508fd531f38a6cd6ca3495e2f1eb206938abc0e6",
-   "userSha": "d894c6214d5319ddc10beed2b928e2ff9bb15de8ef15ef7801c21eacee5fa263"
+   "userSha": "d213b5bf058e9a5db2c0d26b0bada91262a1bf310da6d5c533133a4d9e8fd840"
   }
  ],
  "result": {
@@ -22,11 +22,11 @@
       "ratio": 0,
       "totalSlots": 9
      },
-     "upstreamCount": 4,
+     "upstreamCount": 3,
      "upstreamSummary": {
       "hasDesign": true,
       "hasHomework": false,
-      "hasLecture": true,
+      "hasLecture": false,
       "hasMicroVideo": false,
       "hasPpt": true,
       "hasQuiz": false,
@@ -88,7 +88,7 @@
        "type": "ppt_outline"
       },
       {
-       "confirmed": true,
+       "confirmed": false,
        "dir": "<DATA>/users/YK-GOLDEN-fde/documents/驭课课程/中国移动 AI 研究室 FDE 培训课/04-课堂讲稿",
        "fileName": "第01次课-需求澄清与方案设计.docx",
        "lessonNumber": 1,
@@ -129,9 +129,9 @@
       }
      ],
      "completeness": {
-      "confirmed": 4,
+      "confirmed": 3,
       "generated": 8,
-      "reviewOk": 5,
+      "reviewOk": 4,
       "total": 18
      },
      "course": {
@@ -180,8 +180,8 @@
           "state": "generated"
          },
          "lecture": {
-          "review": "ok",
-          "state": "confirmed"
+          "review": "bad",
+          "state": "generated"
          },
          "ppt": {
           "review": "warn",
@@ -295,7 +295,7 @@
       "ontology": {
        "checked": 9,
        "hard": 0,
-       "soft": 0
+       "soft": 1
       },
       "perStage": {
        "design": {
@@ -311,8 +311,8 @@
         "warn": 1
        },
        "lecture": {
-        "bad": 0,
-        "ok": 1,
+        "bad": 1,
+        "ok": 0,
         "total": 1,
         "warn": 0
        },
@@ -392,9 +392,9 @@
       ],
       "lecture": [
        {
-        "excerpt": "【P1】教师讲述：同学们，我们来看第 1 页。这一页讲的是本节的一个关键要点，我先给大家讲一个真实的例子，然后请大家对照任务单把关键词写下来。写完以后两人一组互相复述，我会请两组同学来分享。好，我们带着这个问题进入下一页。 【P2】教师讲述：同学们，我们来看第 2 页。这一页讲的是本节的一个关键要点，我先给大家讲一个真实的例子，然后请大家对照任务单把关键词写下来。写完以后两人一组互相复述，我会请两…",
+        "excerpt": "你大概遇到过这样的情况：客户要的东西说不清，做出来又对不上。这一讲就从这个问题出发。 先把需求问清楚，再把方案摆出来比较，最后让交付物能自己证明自己。我们一步一步来看每一步为什么这样做、怎么做、容易错在哪里。 把方法迁移到手上的项目，关键是先找准一个小场景试点，再逐步扩大。 1. 先问清楚，再动手。 2. 交付物要能自证。 1. 你手上的项目，哪一步最容易出问题？",
         "lessonNumber": 1,
-        "narrationChars": 0
+        "narrationChars": 194
        }
       ],
       "ppt": [],
@@ -477,7 +477,7 @@
         "count": 3,
         "done": true,
         "endAt": "<ts>",
-        "spanMs": 614,
+        "spanMs": 615,
         "spanText": "不足 1 分钟",
         "stage": "design",
         "startAt": "<ts>",
@@ -495,12 +495,12 @@
         "title": "教学课件"
        },
        {
-        "confirmedCount": 1,
+        "confirmedCount": 0,
         "count": 1,
-        "done": true,
+        "done": false,
         "endAt": "<ts>",
-        "spanMs": 271,
-        "spanText": "不足 1 分钟",
+        "spanMs": 0,
+        "spanText": "—",
         "stage": "lecture",
         "startAt": "<ts>",
         "title": "课堂讲稿"
@@ -550,7 +550,7 @@
         ]
        }
       ],
-      "totalSpanMs": 3547,
+      "totalSpanMs": 2218,
       "totalSpanText": "不足 1 分钟"
      },
      "stageStats": {
@@ -577,15 +577,15 @@
        "tasks": 1
       },
       "lecture": {
-       "citations": 0,
-       "confirmed": 1,
+       "citations": 1,
+       "confirmed": 0,
        "lessons": 1,
-       "narrationCharsAvg": 0,
-       "narrationCharsTotal": 0,
-       "pageAlignedLessons": 1,
+       "narrationCharsAvg": 194,
+       "narrationCharsTotal": 194,
+       "pageAlignedLessons": 0,
        "review": {
-        "bad": 0,
-        "ok": 1,
+        "bad": 1,
+        "ok": 0,
         "total": 1,
         "warn": 0
        }

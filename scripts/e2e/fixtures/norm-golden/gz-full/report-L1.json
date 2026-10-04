@@ -1,7 +1,7 @@
 {
  "calls": [
   {
-   "sha256": "0506a194e2374b6110bef001d64bac5374369e901a3d237328358418317224d9",
+   "sha256": "9fac3b0f74b4cbbe6c7748b5bcce55b99c29a3659c2b2e1651061adf7bc8d3f2",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.2,
@@ -10,7 +10,7 @@
    "reasoning_effort": null,
    "extraKeys": [],
    "systemSha": "7f8017f789ecd6672eebd7085d11db0861e548848666a9e653e5a09bb56c5dc5",
-   "userSha": "bc6c46ab163a2a176360de425f01826a241ffd5fa3da862381bfe12ad8fe2e01"
+   "userSha": "8cb66af3f879ce2fe48a5738f7630c24c5d39d4fea3fae06860c05e851968653"
   }
  ],
  "result": {
@@ -22,11 +22,11 @@
       "ratio": 0,
       "totalSlots": 9
      },
-     "upstreamCount": 4,
+     "upstreamCount": 3,
      "upstreamSummary": {
       "hasDesign": true,
       "hasHomework": false,
-      "hasLecture": true,
+      "hasLecture": false,
       "hasMicroVideo": false,
       "hasPpt": true,
       "hasQuiz": false,
@@ -88,7 +88,7 @@
        "type": "ppt_outline"
       },
       {
-       "confirmed": true,
+       "confirmed": false,
        "dir": "<DATA>/users/YK-GOLDEN-gz-full/documents/驭课课程/服装产品传播/04-课堂讲稿",
        "fileName": "第01次课-服装产品传播起源.docx",
        "lessonNumber": 1,
@@ -129,9 +129,9 @@
       }
      ],
      "completeness": {
-      "confirmed": 4,
+      "confirmed": 3,
       "generated": 8,
-      "reviewOk": 6,
+      "reviewOk": 5,
       "total": 18
      },
      "course": {
@@ -180,8 +180,8 @@
           "state": "generated"
          },
          "lecture": {
-          "review": "ok",
-          "state": "confirmed"
+          "review": "bad",
+          "state": "generated"
          },
          "ppt": {
           "review": "ok",
@@ -295,7 +295,7 @@
       "ontology": {
        "checked": 9,
        "hard": 0,
-       "soft": 0
+       "soft": 1
       },
       "perStage": {
        "design": {
@@ -311,8 +311,8 @@
         "warn": 1
        },
        "lecture": {
-        "bad": 0,
-        "ok": 1,
+        "bad": 1,
+        "ok": 0,
         "total": 1,
         "warn": 0
        },
@@ -395,9 +395,9 @@
       ],
       "lecture": [
        {
-        "excerpt": "【P1】教师讲述：同学们，我们来看第 1 页。这一页讲的是本节的一个关键要点，我先给大家讲一个真实的例子，然后请大家对照任务单把关键词写下来。写完以后两人一组互相复述，我会请两组同学来分享。好，我们带着这个问题进入下一页。 【P2】教师讲述：同学们，我们来看第 2 页。这一页讲的是本节的一个关键要点，我先给大家讲一个真实的例子，然后请大家对照任务单把关键词写下来。写完以后两人一组互相复述，我会请两…",
+        "excerpt": "你大概遇到过这样的情况：客户要的东西说不清，做出来又对不上。这一讲就从这个问题出发。 先把需求问清楚，再把方案摆出来比较，最后让交付物能自己证明自己。我们一步一步来看每一步为什么这样做、怎么做、容易错在哪里。 把方法迁移到手上的项目，关键是先找准一个小场景试点，再逐步扩大。 1. 先问清楚，再动手。 2. 交付物要能自证。 1. 你手上的项目，哪一步最容易出问题？",
         "lessonNumber": 1,
-        "narrationChars": 0
+        "narrationChars": 194
        }
       ],
       "ppt": [],
@@ -498,12 +498,12 @@
         "title": "教学课件"
        },
        {
-        "confirmedCount": 1,
+        "confirmedCount": 0,
         "count": 1,
-        "done": true,
+        "done": false,
         "endAt": "<ts>",
-        "spanMs": 270,
-        "spanText": "不足 1 分钟",
+        "spanMs": 0,
+        "spanText": "—",
         "stage": "lecture",
         "startAt": "<ts>",
         "title": "课堂讲稿"
@@ -553,7 +553,7 @@
         ]
        }
       ],
-      "totalSpanMs": 3526,
+      "totalSpanMs": 2198,
       "totalSpanText": "不足 1 分钟"
      },
      "stageStats": {
@@ -580,15 +580,15 @@
        "tasks": 1
       },
       "lecture": {
-       "citations": 0,
-       "confirmed": 1,
+       "citations": 1,
+       "confirmed": 0,
        "lessons": 1,
-       "narrationCharsAvg": 0,
-       "narrationCharsTotal": 0,
-       "pageAlignedLessons": 1,
+       "narrationCharsAvg": 194,
+       "narrationCharsTotal": 194,
+       "pageAlignedLessons": 0,
        "review": {
-        "bad": 0,
-        "ok": 1,
+        "bad": 1,
+        "ok": 0,
         "total": 1,
         "warn": 0
        }

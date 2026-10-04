@@ -43,8 +43,6 @@ const CHANNEL_STAGE = {
   'v2:generatePptPlan': 'ppt',
   'v2:pptLessonBatchStep': 'ppt',
   'v2:lessonGenerateDraft': 'lecture',
-  'v2:lessonGenerateFormal': 'lecture',
-  'v2:generateLectureFromPpt': 'lecture',
   'v2:lectureLessonBatchStep': 'lecture',
   'v2:quizGenerate': 'quiz',
   'v2:quizLessonBatchStep': 'quiz',

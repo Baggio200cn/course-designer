@@ -323,6 +323,18 @@ function fakePage(user) {
     diagram: { diagramType: null }, needImage: false, sourceSection: sec, sourceDesignSection: sec, layoutType: 'bullet-list', accentColor: '', themeMode: 'light',
   };
 }
+/** 2026-10-04 专题讲义（prompts/lecture-topic.md）：标题取系统提示里的 # 行，就地标一条素材出处（落库前会被归到文末） */
+function fakeTopicLecture(sys, user) {
+  const title = pick(/^# (.+课堂讲稿)\s*$/m, sys, '课程 · 第 1 节 · 本节 · 课堂讲稿');
+  const m = String(user).match(/【(.+?) · 第(\d+)段】/);
+  const cite = m ? `〔来源：${m[1]}·第${m[2]}段〕` : '';
+  return [`# ${title}`, '', '> 这一讲带你把本节的核心方法走通一遍。', '',
+    '## 一、开场：一个真实的工作场景', '', `你大概遇到过这样的情况：客户要的东西说不清，做出来又对不上。这一讲就从这个问题出发${cite}。`, '',
+    '## 二、核心方法是什么', '', '先把需求问清楚，再把方案摆出来比较，最后让交付物能自己证明自己。我们一步一步来看每一步为什么这样做、怎么做、容易错在哪里。', '',
+    '## 三、怎么落到自己的项目里', '', '把方法迁移到手上的项目，关键是先找准一个小场景试点，再逐步扩大。', '',
+    '## 小结', '', '1. 先问清楚，再动手。', '2. 交付物要能自证。', '',
+    '## 思考题', '', '1. 你手上的项目，哪一步最容易出问题？'].join('\n');
+}
 function fakeLecture(user) {
   const pages = [...new Set((String(user).match(/▶ P(\d+)/g) || []).map((x) => Number(x.replace(/\D/g, ''))))];
   const list = pages.length ? pages : [1, 2, 3];
@@ -387,6 +399,7 @@ function defaultResponder(call) {
   if (sys.includes('微课视频整套方案生成器')) return P(fakeVideo(user));
   if (sys.includes('教学实施报告生成')) return P(fakeReport(user));
   if (sys.includes('参考资料相关性评判')) return P({ results: [] });
+  if (sys.includes('讲师兼技术专栏作者')) return fakeTopicLecture(sys, user);   // 2026-10-04 专题讲义
   if (sys.includes('资深的职业教育课堂讲稿专家')) return fakeLecture(user);
   if (sys.includes('"script"')) return P({ script: fakeLecture(user) });
   if (sys.includes('职业培训课件的审稿人')) return P({ issues: [] });   // 2026-10-03 课件对照教学设计审查（prompts/ppt-design-review.md，仅非五段）

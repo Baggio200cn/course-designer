@@ -665,9 +665,9 @@ const fakeDb = {
   console.log('B25. C14 讲稿挂素材池 + 按课文件直连');
   {
     const lh = read('src/main/ipc/v2/lesson.handlers.js');
-    ok((lh.match(/素材池检索：命中/g) || []).length >= 2 && /retrieveForLesson/.test(lh),
-      'C14 draft+formal 两路都接素材池检索（与①审计同源）');
-    ok(/textbookRetrieval: textbookRetrievalMeta/.test(lh),
+    ok(/专题讲义素材：/.test(lh) && /retrieveForLessonAsync/.test(lh),
+      'C14 讲稿生成接素材池检索（与①审计同源；2026-10-04 专题讲义只剩生成入口一处）');
+    ok(/textbookRetrieval: retrievalMeta/.test(lh),
       'C14 检索回执随返回值给前端（输入不再黑箱）');
     const trs = read('src/main/services/textbook-retrieval.service.js');
     ok(/本节直连文件/.test(trs) && /lessonNumber\) \|\| 0/.test(read('src/main/script/ppt-pipeline-v2.js')),
@@ -687,14 +687,15 @@ const fakeDb = {
     ok(!/💾 保存本节/.test(code(ls25)), '「保存本节」按钮已删（自动保存全覆盖）');
     ok(/正式稿失焦自动保存/.test(ls25) && /editorSavedTip/.test(ls25),
       '正式稿手改失焦即自动保存 + 就地回执（删按钮后的兜底）');
-    ok((ls25.match(/键名失配根治/g) || []).length >= 2 && !/\bmetadata: lessonMeta\b/.test(ls25),
+    ok((ls25.match(/键名失配根治/g) || []).length >= 1 && !/\bmetadata: lessonMeta\b/.test(ls25),   // 2026-10-04 桌面批量不再另存，剩自动保存一处
       'lessonSaveV2 键名失配根治（metadata:→lessonMeta，元数据此前从没存上——"第1节·未命名(0学时)"根因）');
     // 2026-08-10 老师三问审计（顺序失配/说课稿漂移/多页同质）
     const lh26 = read('src/main/ipc/v2/lesson.handlers.js');
-    ok(/还没有已确认的 PPT 课件骨架/.test(lh26) && /节次错位会导致配不上对应课件/.test(lh26),
-      '0页骨架禁止静默兜底：无课件硬拦并点明节次错位可能（顺序失配根治）');
-    ok(/人设铁律/.test(lh26) && /我是AI专业课程开发专家/.test(lh26),
-      '讲稿人设硬约束：说话人=教师、听众=学生，附真实翻车反例（说课稿漂移根治）');
+    // 2026-10-04 讲稿改专题讲义（按教学设计展开，不再要求逐页课件骨架）
+    ok(/节还没有教学设计——讲稿按本节教学设计的重难点展开/.test(lh26),
+      '没有本节教学设计就硬拦并点明节次（不静默兜底）');
+    ok(/用老师讲课的口吻写成/.test(read('prompts/lecture-topic.md')) && /各位老师\|说课稿\|我是AI/.test(read('src/main/services/batch-review.service.js')),
+      '讲稿人设：讲课人对读者讲解（prompt）+ 复核抓说课稿漂移（各位老师 / 说课 / 我是AI）');
     const pipe26 = read('src/main/script/ppt-pipeline-v2.js');
     ok((pipe26.match(/usedPassageKeys/g) || []).length >= 5
       && /excludeKeys/.test(read('src/main/services/textbook-retrieval.service.js')),
@@ -748,8 +749,8 @@ const fakeDb = {
       '路线图页 lead 空则不画（也不画通用空话；2026-10-01 起不再截 72 字）');
     // 2026-08-11 硬拦误报挖出的旧雷：骨架读 artifact.pages，真实存储是 content.pptPages
     const lh27 = read('src/main/ipc/v2/lesson.handlers.js');
-    ok(/pptArtifact\?\.content\?\.pptPages/.test(lh27) && /pptPagesArr\.length \? \{ pages: pptPagesArr \} : null/.test(lh27),
-      '讲稿骨架解包适配（content.pptPages→{pages}，五月以来的哑弹拆除，真库13页验证放行）');
+    ok(/pptArtifact\?\.content\?\.pptPages/.test(lh27) && /lt\.pptDigestText\(pptPagesArr\)/.test(lh27),
+      '讲稿读本节课件页走 content.pptPages（2026-10-04 起只给讲稿提纲核对覆盖，不按页写）');
     // 2026-08-11 方案A（老师拍板）：页级参考图
     const rt28 = read('src/main/v2/runtime.js');
     ok(/page\.referenceImagePath/.test(rt28) && /本页参考图启用（优先于整门课参考）/.test(rt28),
@@ -1006,15 +1007,15 @@ const fakeDb = {
         '批量完成刷新右栏产物面板+触发②复核质检重跑');
 
       // ═══ 2026-08-20 页级结构契约统一（9节审计靶1，两轮实验 13/13+12/12 满分采纳）═══
-      ok(/页级契约链路：draft 基底/.test(lh32) && /const result = \{ script: priorDraft, audit: null \}/.test(lh32),
-        'formal=页级draft基底+9维审核（五段重写退役：页标题匹配 1/13→13/13，口播达标，硬插雷同开场句消失）');
+      ok(/lt\.finalize\(text, \{ adultLearners: isAdultLearners\(notebook\) \}\)/.test(lh32) && !/reviewAndRevise/.test(lh32),
+        'formal = 清洗 + 读者版整理 + 体检（2026-10-04 逐页契约与 9 维审核随逐页讲稿删除）');
       {
         const formalBlock = lh32.slice(lh32.indexOf("v2:lessonGenerateFormal'"), lh32.indexOf("'v2:lessonSave'"));
         ok(formalBlock.length > 500 && !/generateWithRetry\(/.test(formalBlock),
           'formal 块内不再调 generateWithRetry（formal-generator 对讲稿链退役）');
       }
-      ok(/本文件当前\*\*未接入生产链路\*\*/.test(read('prompts/lecture-full-script.md')),
-        '死文件真相标注（lecture-full-script.md 从未被 formal 加载——防止后人再空改一轮）');
+      ok(!fs.existsSync(path.join(ROOT, 'prompts/lecture-full-script.md')) && !fs.existsSync(path.join(ROOT, 'prompts/lecture-from-ppt.md')),
+        '逐页讲稿死文件已删（2026-10-04 逐页讲稿形式取消：lecture-full-script.md / lecture-from-ppt.md 一并删除）');
 
       // ═══ 2026-08-20 靶2/靶3：空话兜底绝育 + 下节预告注入 ═══════════════
       const pptEx38 = read('src/main/export/ppt.js');
@@ -1024,8 +1025,9 @@ const fakeDb = {
         && (pptEx38.match(/page\.subtitle \|\| page\.narrativeGoal \|\| page\.title/g) || []).length >= 1
         && !/本页展示核心内容提炼|回顾重点、提示作业、衔接下次课|'形成阶段成果'|本页讲解课堂重点与任务要求/.test(code(pptEx38)),
         '导出层通用空话兜底已删（两处副本都绝育）——summary缺失留空显性化，keyContent用页面真实信息兜底');
-      ok(/【下节预告（末页总结时使用）】/.test(lh32) && /课程阶段收官/.test(lh32)
-        && /不要编造下节主题/.test(lh32),
+      // 2026-10-04 讲稿专题讲义沿用：下一讲主题从同库 design 序列按节次取，最后一讲按收官处理（实现收进 lecture-topic.service.nextLessonText）
+      ok(/lt\.nextLessonText\(allArtifacts, _ln\)/.test(lh32) && /下一讲主题：/.test(read('src/main/services/lecture-topic.service.js'))
+        && /不要编造下一讲主题/.test(read('src/main/services/lecture-topic.service.js')),
         '下节预告从同库design序列按节次主键注入（曾9节全缺）；末节按收官处理不编造');
 
       // ═══ 2026-08-21「AI先修老师批」（老师三拍板：先修后批+一次做全+阈值放宽2000）═══
@@ -1552,7 +1554,7 @@ const fakeDb = {
         ok(af58.isFixable('INV10-next') && af58.isFixable('INV11-opening') && /预告/.test(af58.buildFixInstruction({ code: 'INV10-next', detail: 'x' })) && /开场/.test(af58.buildFixInstruction({ code: 'INV11-opening', detail: 'x' })), '三期：INV10-next / INV11-opening 可自动修（补预告 / 改写开场）');
         const br58 = read('src/main/services/batch-review.service.js'); const lh58 = read('src/main/ipc/v2/lesson.handlers.js');
         // 2026-09-30 D1 改口：讲稿注入的 opts 多了本链环节（{ artifacts, stage: 'lecture' }，老师偏好按环节过滤）
-        ok(br58.includes('allArtifacts: artifacts }') && br58.includes('{ artifacts: allArtifacts }') && br58.includes('课件也查课程级事实') && /\{ artifacts(, stage: 'lecture')? \}/.test(lh58) && (lh58.match(/courseFactsTextFor\(notebook, lessonMeta\.lessonNumber, /g) || []).length >= 2,
+        ok(br58.includes('allArtifacts: artifacts }') && br58.includes('{ artifacts: allArtifacts }') && br58.includes('课件也查课程级事实') && /\{ artifacts(, stage: 'lecture')? \}/.test(lh58) && (lh58.match(/courseFactsTextFor\(notebook, lessonMeta\.lessonNumber, /g) || []).length >= 1,   // 2026-10-04 正式稿不再重组上下文，剩生成入口一处
           '三期：复核把全部产物传给讲稿检查（INV11 需要）；课件复核接 INV8/INV13；讲稿生成注入带其他节开场句');
         // 术语正式名：更短子串优先
         const ma58 = require(path.join(ROOT, 'src/main/services/material-annotate.service.js'));
@@ -1852,8 +1854,8 @@ const fakeDb = {
           ok(/code: 'REVIEW_SKIPPED', gate,/.test(lh103) && /payload\.acknowledgeSkippedReview !== true/.test(lh103) && /reviewGate: \{ \.\.\.gate, acknowledged:/.test(lh103),
             'F103（P0-3）：lessonConfirm 未审核且未知情 → 拒绝并返回 gate；确认留痕 metadata.reviewGate');
           const ls103 = read('src/renderer/src/v2/LectureStage.jsx');
-          ok(/res\?\.code === 'REVIEW_SKIPPED'/.test(ls103) && /acknowledgeSkippedReview: true/.test(ls103) && /cf\?\.code === 'REVIEW_SKIPPED'/.test(ls103),
-            'F103（P0-3）：单节确认弹"仍要确认？"；批量不替老师知情，留草稿并说明');
+          ok(/res\?\.code === 'REVIEW_SKIPPED'/.test(ls103) && /acknowledgeSkippedReview: true/.test(ls103) && /awaitingConfirm: true/.test(ls103),
+            'F103（P0-3）：单节确认弹"仍要确认？"；批量不替老师知情（2026-10-04 起批量一律停在待确认）');
           ok(/acknowledgeSkippedReview: true/.test(read('src/main/ipc/v2/autopath.handlers.js')) && /未经 AI 审核/.test(read('src/main/ipc/v2/autopath.handlers.js')), 'F103（P0-3）：自动铺路对审核跳过的稿子如实记 notes（不静默）');
           // P1-4 教材回执
           const tr103 = require(path.join(ROOT, 'src/main/services/textbook-retrieval.service.js'));
@@ -1861,7 +1863,7 @@ const fakeDb = {
           ok(r0.receipt && r0.receipt.materials === 0 && r0.receipt.matchedSegments === 0 && r0.receipt.reason.length > 0, 'F103行为：无素材 → 回执 matchedSegments=0 且带原因');
           const r1 = tr103.retrieveForLesson([{ fileName: '第1课_机器视觉概述.md', kind: '教材原文', purposes: ['content'], text: '机器视觉是让机器看懂世界的技术。\n\n工业相机与镜头是采集环节的核心。\n\n光源决定成像质量。' }], { topic: '机器视觉', keyPoints: ['工业相机'], lessonNumber: 1 });
           ok(r1.receipt && r1.receipt.matchedSegments > 0 && r1.receipt.matchedFiles === 1 && typeof r1.receipt.dropped === 'number' && r1.receipt.reason === '', `F103行为：命中 → 回执 {matchedFiles:1, matchedSegments:${r1.receipt && r1.receipt.matchedSegments}, dropped, reason:''}`);
-          ok(/textbookRetrieval: formalTextbookReceipt/.test(lh103) && /\.\.\.\(hit\.receipt \|\| \{\}\)/.test(lh103), 'F103（P1-4）：讲稿草稿与正式稿都返回回执');
+          ok(/textbookRetrieval: retrievalMeta/.test(lh103) && /\.\.\.\(hit\.receipt \|\| \{\}\)/.test(lh103), 'F103（P1-4）：讲稿生成返回检索回执（2026-10-04 正式稿不再检索）');
           ok(/textbookReceipt/.test(read('src/main/script/ppt-pipeline-v2.js')) && /textbookReceipt: \(rawPlan && rawPlan\.textbookReceipt\) \|\| null/.test(read('src/main/ipc/v2/ppt.handlers.js')), 'F103（P1-4）：课件大纲返回回执（没素材 / 零命中都写明原因）');
           ok(/const tkrWarn = tkr && !\(tkr\.matchedSegments > 0\)/.test(read('src/renderer/src/v2/V2App.jsx')), 'F103（P1-4）：课件批量把零命中写进本节 warn（不冒充引用了教材）');
         }
@@ -3106,9 +3108,9 @@ const fakeDb = {
           'F68行为：命中章节标题时，其下内容段（含子小节 ###）一并纳入——不再只捞到标题');
           ok(!/这一段与查询无关|这节也无关/.test(txt68),
           'F68行为：同级/更高级标题即本节结束，不越界吃隔壁章节内容');
-          ok(read('src/main/ipc/v2/lesson.handlers.js').includes('minPassages: 14')
-            && read('src/main/ipc/v2/lesson.handlers.js').includes('maxChars: 6000'),
-          'F68：讲稿两处检索点预算 2500→6000 且启用段落保底 14');
+          ok(read('src/main/ipc/v2/lesson.handlers.js').includes('minPassages: 18')
+            && read('src/main/ipc/v2/lesson.handlers.js').includes('maxChars: 9000'),
+          'F68：讲稿检索预算（2026-10-04 专题讲义按整节重难点检索：9000 字、段落保底 18）');
         }
         // ── F69（CIT4 页级素材覆盖率——CIT1-3 查不到的"整页零引用"盲区）──────────
         {
@@ -3183,11 +3185,11 @@ const fakeDb = {
         // ── F81（老师实测断连丢稿：服务端保底落库 + 断连识别补全）────────────────────
         {
           const lh81 = read('src/main/ipc/v2/lesson.handlers.js');
-          ok(lh81.includes('服务端保底落库') && /source: 'v2:lessonGenerateDraft\(autosave\)'/.test(lh81),
+          ok(lh81.includes('专题讲义落库失败') && /source: 'v2:lessonGenerateDraft\(topic\)'/.test(lh81),
           'F81：讲稿生成成功即服务端落库（此前只靠前端收到响应后保存，断连＝白烧一次调用）');
-          ok(/lessonId: savedLessonId \|\| undefined/.test(lh81),
+          ok(/lessonId: savedId \|\| undefined/.test(lh81),
           'F81：回传 lessonId，前端后续保存走幂等更新而非新建（防重复产物）');
-          ok(/if \(savedLessonId && typeof db\.updateArtifact === 'function'\)[\s\S]{0,400}db\.createArtifact/.test(lh81),
+          ok(/if \(savedId && typeof db\.updateArtifact === 'function'\)[\s\S]{0,600}db\.createArtifact/.test(lh81),
           'F81：有 lessonId 更新、无则新建——两条路都保底');
           const ls81 = read('src/renderer/src/v2/LectureStage.jsx');
           ok(/Unexpected end of JSON\|JSON input\|Unexpected token/.test(ls81),
@@ -3252,20 +3254,20 @@ const fakeDb = {
         // ── F77（老师：讲稿页两个生成按钮合一 + 分区编号跳号）──────────────────────
         {
           const ls77 = read('src/renderer/src/v2/LectureStage.jsx');
-          ok(ls77.includes('const onGenerateWithReview = async ()')
-            && /const script = await onGenerateDraft\(\)[\s\S]{0,300}await onGenerateFormal\(script\)/.test(ls77),
-          'F77：出稿与 9 维度质检串联成一个按钮（出稿失败不拿空稿去质检）');
+          ok(ls77.includes('const onGenerateWithReview = onGenerateDraft;') && !/onGenerateFormal/.test(ls77),
+          'F77：生成只有一个按钮；2026-10-04 专题讲义一次出稿（生成端已体检），「正式稿 / 9 维审改」串联删除');
           // F77b（老师实测"没有生成"）：React 闭包陷阱——setLessonForm 异步，
           //   出稿后立刻调 formal 会读到旧空 state，弹"请先点生成讲稿"
-          ok(/return String\(draftScript \|\| ''\)/.test(ls77) && /const onGenerateFormal = async \(scriptOverride\)/.test(ls77),
-          'F77b：draft 返回稿子本体、formal 收 scriptOverride——串联不依赖 state 刷新');
+          ok(/return String\(draftScript \|\| ''\)/.test(ls77),
+          'F77b：draft 返回稿子本体（2026-10-04 起不再串正式稿，onGenerateFormal 已删）');
           ok(!/onClick=\{onGenerateFormal\}/.test(ls77),
           'F77b：按钮不裸传 onGenerateFormal（否则 click 事件会被当成 scriptOverride）');
-          ok(ls77.includes('生成讲稿（含 9 维度质检）') && !ls77.includes('走 9 维度质检（基于当前正式稿）'),
-          'F77：主按钮改名并入质检；折叠区降级为"只重跑质检"（省一次出稿调用）');
+          // 2026-10-04 老师拍板讲稿 3 步：单节区不再有 ③–⑦ 七块，也没有「只重跑 9 维度质检」
+          ok(ls77.includes('🤖 生成本节讲稿') && !ls77.includes('只重跑 9 维度质检') && !ls77.includes('走 9 维度质检（基于当前正式稿）'),
+          '讲稿 3 步：一个「生成本节讲稿」按钮；不再有「只重跑 9 维度质检」');
           const nums = [...ls77.matchAll(/<h3>([③④⑤⑥⑦⑧⑨])/g)].map((m) => m[1]);
-          ok(JSON.stringify(nums) === JSON.stringify(['③', '④', '⑤', '⑥', '⑦']),
-          `F77：分区编号连贯无跳号（当前 ${nums.join('')}；此前 ③④⑤⑦⑧ 缺⑥）`);
+          ok(nums.length === 0 && !/补充教学素材/.test(ls77) && !/进阶诊断/.test(ls77),
+          `讲稿 3 步：单节区不再按 ③–⑦ 编号分 7 块（当前 ${nums.join('') || '无'}）；「补充教学素材」「进阶诊断」已删`);
           ok(!/⑧\s*点「确认本节讲稿」|在⑦导入手写稿/.test(ls77),
           'F77：文案里对旧编号的引用同步更新（不留"去⑧点确认"这类失效指路）');
         }
@@ -3480,8 +3482,8 @@ const fakeDb = {
       }
 
       // ═══ 2026-08-20 第3批·讲稿四段式：②批量复核接真质检 ═══════════════════
-      ok(/step=\{2\}[\s\S]{0,200}title="批量复核"[\s\S]{0,400}stage="lecture"/.test(lst36),
-        '讲稿页②批量复核分区落位（①备料批量→②批量复核→③单节精修）');
+      ok(/step=\{2\}[\s\S]{0,200}title="审阅修改"[\s\S]{0,400}stage="lecture"/.test(lst36),
+        '讲稿页②审阅修改分区接批量复核（2026-10-04 讲稿 3 步：①生成→②审阅修改→③确认与导出）');
       ok(/onPreviewLesson=\{\(it\)/.test(lst36) && /loadLesson\(hit\.id\)/.test(lst36),
         '复核面板「预览」直跳该节精修（标记→精读的动线闭环）');
       const brs39 = read('src/main/services/batch-review.service.js');

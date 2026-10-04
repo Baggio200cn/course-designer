@@ -77,19 +77,34 @@
    "data": {
     "items": [
      {
-      "blockCount": 0,
-      "confirmed": true,
-      "findings": [],
+      "blockCount": 1,
+      "confirmed": false,
+      "findings": [
+       {
+        "code": "narration-too-short",
+        "detail": "口播仅 194 字，不足 2 学时额定下限（4000 字）的一半",
+        "fixable": true,
+        "level": "block",
+        "where": "第1节"
+       },
+       {
+        "code": "CIT3",
+        "detail": "文末出处「一、开场：一个真实的工作场景 —— 中国移动 AI 研究室 FDE 培训课·教材节选.md 第1段」与该板块正文无词汇重合——疑似引错段",
+        "fixable": true,
+        "level": "warn",
+        "where": "第1节"
+       }
+      ],
       "lessonNumber": 1,
-      "status": "ok",
+      "status": "bad",
       "topic": "第 1 节·需求澄清与方案设计（2学时）",
-      "warnCount": 0
+      "warnCount": 1
      }
     ],
     "rejects": [],
     "summary": {
-     "bad": 0,
-     "ok": 1,
+     "bad": 1,
+     "ok": 0,
      "total": 1,
      "warn": 0
     }

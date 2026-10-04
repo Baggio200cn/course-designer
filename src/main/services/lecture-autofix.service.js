@@ -24,6 +24,7 @@ const FIXABLE_CODES = new Set([
   'INV10-next',          // 2026-08-22 三期：末尾补预告下一节真实主题
   'INV11-opening',       // 2026-08-22 三期：改写与其他节雷同的开场句
   'INV8-weight-dup',     // F80（2026-08-28 老师拍板）：同页两套考核权重 → 删自编那套
+  'LEC-topic-audit',     // 2026-10-04 专题讲义体检：正文残留课堂指令 / 页码 / 出处标注 / 成人称呼
 ]);
 
 const NEEDS_TEACHER_CODES = new Set([
@@ -39,10 +40,42 @@ function needsTeacher(code) { return !isFixable(String(code)); }
  * 把一条 finding 翻译成修复指令（确定性模板，含定位信息与反编造护栏）。
  * @returns {string|null} null = 不可自动修
  */
+/**
+ * 2026-10-04 专题讲义（不按页、正文零出处、文末按板块归集）的修复指令：与页相关的说法换成「板块」；
+ *   出处类问题改的是文末「参考与出处」那一行。返回 undefined = 沿用通用指令。
+ */
+function topicFixInstruction(code, detail, hours) {
+  switch (code) {
+    case 'narration-short':
+    case 'narration-too-short':
+      return `正文偏短（${detail}）。保持板块标题与顺序不变，把内容单薄的板块各扩写 300-600 字：从已有要点向深处讲（原理 / 为什么 / 易错点 / 素材里的真实例子），`
+        + `使正文达到 ${hours * 2500}-${hours * 4000} 字。严禁编造数字、案例、命令。`;
+    case 'CIT1': case 'CIT2': case 'CIT3':
+      return `文末「参考与出处」有问题（${detail}）。只改「参考与出处」里对应的那一行：文件名改成素材池里真实的文件名、段号改成真正支撑该板块内容的段号；确定不了就删掉那个段号。正文不动。`;
+    case 'CIT5':
+    case 'minutes-ledger':
+      return null;
+    case 'INV9-coverage':
+      return `知识点漏讲（${detail}）。在与之最相关的板块里补讲这些知识点（每个 150-300 字：先讲是什么，再讲为什么、怎么做），不新增板块、不改板块标题与顺序、不编造数字与案例。`;
+    case 'INV10-next':
+      return `末尾预告缺失（${detail}）。在「小结」末尾加 1-2 句：点名下一讲的真实主题（用括号里给出的原话），不展开、不编造。`;
+    case 'INV10-link':
+      return `衔接缺失（${detail}）。在「开场」板块里加 2-3 句回顾：点名上一讲的知识点（用括号里列出的原话），再自然引到本讲主题。只加回顾句，不改其余内容。`;
+    case 'persona-drift':
+      return `人设漂移（${detail}）。删除"各位老师 / 说课 / 我是 AI"类表述，改回讲课人对读者讲解的口吻。只改口吻，不改知识内容。`;
+    case 'LEC-topic-audit':
+      return `讲稿格式问题（${detail}）。逐处处理：删掉正文里的页码 / 「这一页」「下一页」/ 课堂动作 / 板书 / 「一会请××分享」「给大家 N 分钟」这类课堂指令（改成讲解本身）；`
+        + `正文里的〔来源：…〕保留原样（系统会自动归到文末）；读者是成年在职人员时把「同学们」改成「大家 / 你」。其余内容一字不动。`;
+    default:
+      return undefined;
+  }
+}
+
 function buildFixInstruction(finding, ctx = {}) {
   const code = String(finding?.code || '');
   const detail = String(finding?.detail || '');
   const hours = Number(ctx.hours) || 2;
+  if (ctx.topic) { const t = topicFixInstruction(code, detail, hours); if (t !== undefined) return t; }
   const minChars = hours * 2000;
   const maxChars = hours * 3000;
   switch (code) {
@@ -102,7 +135,7 @@ function buildFixInstruction(finding, ctx = {}) {
  * 把一节的多条 fixable findings 合并成一条组合修复指令（一次 AI patch 全修）。
  */
 function buildCombinedInstruction(findings, ctx = {}) {
-  const fixable = (Array.isArray(findings) ? findings : []).filter((f) => isFixable(f.code));
+  const fixable = (Array.isArray(findings) ? findings : []).filter((f) => isFixable(f.code) && buildFixInstruction(f, ctx) != null);
   if (!fixable.length) return { instruction: '', fixableCount: 0, skipped: [] };
   const lines = fixable
     .map((f, i) => `${i + 1}. ${buildFixInstruction(f, ctx)}`)
@@ -111,10 +144,11 @@ function buildCombinedInstruction(findings, ctx = {}) {
     '你是讲稿修订助手。对下面的讲稿执行以下修复（只修列出的问题，其他内容一字不动）：',
     ...lines,
     '',
-    '铁律：保持页级结构（"## 第 N 页 ·《标题》（约 X 分钟）"的页数、标题、顺序不变）；',
-    '保持"**教师讲述：**/**课堂动作附栏：**"格式；输出修改后的完整讲稿全文，不要任何解释。',
+    ...(ctx.topic
+      ? ['铁律：这是专题讲义（不按页）：「## 板块」标题与顺序不变，正文不出现页码与课堂指令；', '文末「参考与出处」保留；输出修改后的完整讲稿全文，不要任何解释。']
+      : ['铁律：保持页级结构（"## 第 N 页 ·《标题》（约 X 分钟）"的页数、标题、顺序不变）；', '保持"**教师讲述：**/**课堂动作附栏：**"格式；输出修改后的完整讲稿全文，不要任何解释。']),
   ].join('\n');
-  const skipped = (Array.isArray(findings) ? findings : []).filter((f) => !isFixable(f.code));
+  const skipped = (Array.isArray(findings) ? findings : []).filter((f) => !fixable.includes(f));
   return { instruction, fixableCount: fixable.length, skipped };
 }
 
@@ -128,6 +162,12 @@ function validatePatchedScript(before, after) {
   const skelB = (b.match(/第\s*\d+\s*页/g) || []).length;
   const skelA = (a.match(/第\s*\d+\s*页/g) || []).length;
   if (skelB > 0 && skelA < skelB) return { ok: false, reason: `页骨架从 ${skelB} 段减到 ${skelA} 段——结构被改坏` };
+  // 2026-10-04 专题讲义：板块（## 标题，不含文末出处）不许变少
+  const lfx = require('../../shared/lecture-format');
+  if (lfx.isTopicLecture(b)) {
+    const secB = lfx.sectionBodies(b).length; const secA = lfx.sectionBodies(a).length;
+    if (secA < secB) return { ok: false, reason: `板块从 ${secB} 个减到 ${secA} 个——结构被改坏` };
+  }
   if (a.length < b.length * 0.9) return { ok: false, reason: `正文缩水超 10%（${b.length}→${a.length} 字）` };
   return { ok: true };
 }

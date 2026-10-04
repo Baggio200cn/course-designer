@@ -12,7 +12,7 @@
  *   ④ 解析失败只重试审核一次：首次截断 + 重试成功 → reviewed、attempts=2、审核调用恰好 2 次；首次成功只调 1 次
  *   ⑤ 两次都失败 → reviewed=false（REVIEW_SKIPPED 语义），调用恰好 2 次（不是 3 次），skipReason 带原因 + 回复尾巴
  *   ⑥ 缺 score / 非对象 → 解析失败，不当"审核通过"（H10/H11）
- *   ⑦ 链路：两次失败的审核元数据 → 真 v2:lessonConfirm 判 REVIEW_SKIPPED、不落确认 → 批量整节单 ok:false + noRetry，错误信息带诊断片段
+ *   ⑦ 审核解析复用 l3-judge.parseJudgeJson（2026-10-04 讲稿正式稿不再调本服务审改，链路断言已删）
  *   ⑧ 广纺织回归红线：审核 system / user prompt 与改动前逐字相同（改动前用 mock 捕获的 sha256）
  */
 const fs = require('fs');
@@ -119,38 +119,9 @@ const CTX = { courseName: 'FDE 前置部署工程师实战课', softwareTools: '
   ok(r5.reviewed === false && c5.reviewCalls === 2 && r5.parseFailures.every((f) => /缺 score 字段或不是数字/.test(f.reason)), '⑥ 缺 score / score 非数字 → 解析失败 → 未审（旧逻辑会默认 5 分当审过）');
   ok(RV.reviewGate({ reviewSkipped: r3.reviewed === false, reviewSkipReason: r3.skipReason }).gate === 'acknowledge', '⑥ 两次失败的元数据 → reviewGate = acknowledge（不是 pass）');
 
-  // ⑦ 链路：真 v2:lessonConfirm + 真批量整节单（其余打桩，零 AI）
-  const lh = read('src/main/ipc/v2/lesson.handlers.js');
-  ok(/reviewSkipped: reviewMeta \? reviewMeta\.reviewed === false : true,/.test(lh) && /reviewSkipReason: reviewMeta\?\.skipReason/.test(lh) && /reviewAttempts: reviewMeta\?\.attempts \|\| 0,/.test(lh) && /reviewParseFailures: Array\.isArray\(reviewMeta\?\.parseFailures\)/.test(lh),
-    '⑦ 正式稿 qualityMeta：reviewSkipped 由 reviewed===false 推出；带 reviewAttempts / reviewParseFailures');
-  ok(/else if \(reviewMeta && reviewMeta\.reviewed === false\) \{[\s\S]{0,200}AI 审核未完成/.test(lh), '⑦ 日志不再把"没审"打成「AI 审核通过：score=0」');
-  ok(/const \{ reviewAndRevise \} = require\('\.\.\/\.\.\/services\/review\.service'\);/.test(lh) && /reviewMeta = await reviewAndRevise\(\{/.test(lh), '⑦ 接线：生产正式稿 v2:lessonGenerateFormal 调的就是本服务 reviewAndRevise');
+  // ⑦（2026-10-04）讲稿改专题讲义、逐页链路删除：正式稿不再调 reviewAndRevise，批量不再代确认——原「正式稿 qualityMeta / 批量 REVIEW_SKIPPED」链路断言随之删除
+  //   （专题讲义的审核元数据 = 确定性体检，见 verify-lecture-topic；reviewGate 未经审核要老师知情的语义不变，上面 ⑥ 仍在测）
   ok(/parseJudgeJson/.test(read('src/main/services/review.service.js')) && !/function parseJudgeJson|JSON\.parse\(/.test(read('src/main/services/review.service.js')), '⑦ 审核解析复用 l3-judge.parseJudgeJson（本服务不另写 JSON.parse）');
-
-  const { HANDLERS } = require(path.join(ROOT, 'src/main/ipc/_invoke.js'));
-  const fakeIpc = { handle: (ch, fn) => HANDLERS.set(ch, fn) };
-  const store = new Map(); const updates = [];
-  const db = {
-    getNotebookById: async () => ({ id: 9, name: 'FDE 前置部署工程师实战课', school: '中国移动人工智能研究室' }),
-    listArtifacts: async () => [{ id: 42, type: 'design_doc', stage: 'design', status: 'confirmed', confirmed: true, createdAt: '2026-09-29', metadata: { lessonNumber: 2, topic: '动手实操', theoryHours: 1, practiceHours: 1 } }],
-    getArtifactById: async (id) => store.get(Number(id)) || null,
-    updateArtifact: async (id, patch) => { updates.push({ id, patch }); return { id, ...patch }; },
-  };
-  require(path.join(ROOT, 'src/main/ipc/v2/lesson.handlers.js')).register(fakeIpc, () => ({ db, syncWorkflowStageAvailability: async () => {} }));
-  require(path.join(ROOT, 'src/main/ipc/v2/batch-step.handlers.js')).register(fakeIpc, () => ({ db }));
-  const seq = [];
-  const stub = (ch, fn) => HANDLERS.set(ch, async (ev, p) => { seq.push(ch); return fn(p); });
-  stub('v2:lessonGenerateDraft', () => ({ success: true, data: { draftScript: SCRIPT, lessonId: 901 } }));
-  stub('v2:lessonGenerateFormal', () => ({ success: true, data: { finalScript: SCRIPT, qualityMeta: { reviewSkipped: r3.reviewed === false, reviewSkipReason: r3.skipReason, reviewAttempts: r3.attempts, reviewParseFailures: r3.parseFailures } } }));
-  stub('v2:lessonSave', (p) => { store.set(901, { id: 901, content: p.content, metadata: {} }); return { success: true, data: { lessonId: 901 } }; });
-  const realConfirm = HANDLERS.get('v2:lessonConfirm');
-  let confirmPayload = null;
-  HANDLERS.set('v2:lessonConfirm', async (ev, p) => { seq.push('v2:lessonConfirm'); confirmPayload = p; return realConfirm(ev, p); });
-  const bs = await HANDLERS.get('v2:lectureLessonBatchStep')({ __job: null }, { notebookId: 9, lessonMeta: { lessonNumber: 2, topic: '动手实操' } });
-  ok(bs.success && bs.data.ok === false && bs.data.noRetry === true && bs.data.code === 'REVIEW_SKIPPED' && updates.length === 0 && confirmPayload && confirmPayload.acknowledgeSkippedReview !== true,
-    `⑦ 两次审核失败 → 真 lessonConfirm 判 REVIEW_SKIPPED、零确认写库、不替老师知情 → 整节单 ok:false + noRetry（${seq.join(' > ')}）`);
-  ok(/审核返回无法解析为 JSON（共 2 次均失败；末次：被截断/.test(bs.data.error) && bs.data.error.includes(tailSnip) && String(bs.data.error).slice(0, 300).includes(tailSnip),
-    '⑦ 批量错误信息（lesson.fail → run_events，截 300 字）里带失败原因 + 回复尾巴');
 
   // ⑧ 广纺织回归红线：prompt 逐字不变（改动前 mock 捕获的 sha256）
   const cap = async (ctx) => { const c = fakeClient([{ text: COMPLETE }]); await RV.reviewAndRevise({ script: '同学们好，今天我们学习服装产品传播。'.repeat(400), notebookContext: ctx, aiClient: c, autoRevise: false }); return c.calls[0]; };

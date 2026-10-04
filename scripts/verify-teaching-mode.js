@@ -133,7 +133,7 @@ const FORCED_FIVE_RE = /必须 5 段|严格 5 段|必须\*\*严格 5 段|5 段�
   const lx = lh._internal.buildLessonContextText({ ...ctxArgs, fivePhase: false });
   ok(/必须按 5 段法拆分/.test(lf) && /互查反馈：15 分钟/.test(lf), '⑦ 讲稿时长块：广纺织仍列五段时长建议');
   ok(!/5 段法|导入新课|互查反馈|总结升华/.test(lx) && /按教学设计里的各环节时长展开/.test(lx) && /需求澄清：20 分钟/.test(lx), '⑦ 讲稿时长块：非广纺织按设计各环节时长展开，不列五段');
-  ok((read('src/main/ipc/v2/lesson.handlers.js').match(/fivePhase: isFivePhaseCourse\(notebook\)/g) || []).length === 2, '⑦ 讲稿 draft / formal 两处调用都按课程判定传 fivePhase');
+  ok((read('src/main/ipc/v2/lesson.handlers.js').match(/fivePhase: isFivePhaseCourse\(notebook\)/g) || []).length === 1, '⑦ 讲稿生成入口按课程判定传 fivePhase（2026-10-04 正式稿不再重组上下文，只清洗 + 整理 + 体检）');
 
   const rsv = require(path.join(ROOT, 'src/main/services/report.service.js'));
   const capR = async (school, courseName) => {

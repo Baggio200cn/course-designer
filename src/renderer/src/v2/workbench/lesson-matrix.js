@@ -25,7 +25,7 @@ export const PRODUCT_NAME = Object.fromEntries(PRODUCTS);
 export const CHANNEL_PRODUCT = {
   'v2:generateDesign': 'design', 'v2:importDesign': 'design',
   'v2:generatePptPlan': 'ppt', 'v2:regeneratePptPage': 'ppt', 'v2:generatePptPageCandidates': 'ppt', 'v2:pptCoverageFix': 'ppt', 'v2:regenerateDynamicExercise': 'ppt', 'v2:suggestPptDesignTokens': 'ppt', 'v2:pptStoryboardPrompts': 'ppt', 'v2:importPptOutline': 'ppt',
-  'v2:lessonGenerateDraft': 'lecture', 'v2:lessonGenerateFormal': 'lecture', 'v2:generateLectureFromPpt': 'lecture', 'v2:lectureAutoFix': 'lecture', 'v2:lessonChatPatch': 'lecture',
+  'v2:lessonGenerateDraft': 'lecture', 'v2:lessonGenerateFormal': 'lecture', 'v2:lectureAutoFix': 'lecture', 'v2:lessonChatPatch': 'lecture',
   'v2:quizGenerate': 'quiz', 'v2:quizAutoFix': 'quiz',
   'v2:homeworkGenerate': 'homework', 'v2:homeworkAutoFix': 'homework',
   'v2:generateMicroVideo': 'video', 'v2:videoAutoFix': 'video', 'v2:microVideoChatPatch': 'video',
@@ -39,7 +39,7 @@ export const CHANNEL_PRODUCT = {
 export const CHANNEL_LABEL = {
   'v2:generateDesign': '教学设计', 'v2:importDesign': '导入教学设计',
   'v2:generatePptPlan': '课件框架', 'v2:regeneratePptPage': '课件单页重生', 'v2:generatePptPageCandidates': '课件配图', 'v2:pptCoverageFix': '课件补漏', 'v2:regenerateDynamicExercise': '课件练习页', 'v2:suggestPptDesignTokens': '课件配色', 'v2:pptStoryboardPrompts': '配图提示词', 'v2:importPptOutline': '导入课件',
-  'v2:lessonGenerateDraft': '讲稿草稿', 'v2:lessonGenerateFormal': '讲稿正式稿', 'v2:generateLectureFromPpt': '讲稿', 'v2:lectureAutoFix': '讲稿 AI 修复', 'v2:lessonChatPatch': '讲稿 AI 改稿',
+  'v2:lessonGenerateDraft': '讲稿草稿', 'v2:lessonGenerateFormal': '讲稿正式稿', 'v2:lectureAutoFix': '讲稿 AI 修复', 'v2:lessonChatPatch': '讲稿 AI 改稿',
   'v2:quizGenerate': '测验', 'v2:quizAutoFix': '测验 AI 修复',
   'v2:homeworkGenerate': '作业', 'v2:homeworkAutoFix': '作业 AI 修复',
   'v2:generateMicroVideo': '微课', 'v2:videoAutoFix': '微课 AI 修复', 'v2:microVideoChatPatch': '微课 AI 改稿',

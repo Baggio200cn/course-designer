@@ -56,6 +56,9 @@ function excerpt(s, n = 160) {
 /** 讲稿页级段落首页口播节选（"第 1 页"之后的教师讲述） */
 function lectureExcerpt(script) {
   const s = String(script || '');
+  // 2026-10-04 专题讲义：节选正文开头（不含标题 / 导语引用 / 文末出处）
+  const lfx = require('../../shared/lecture-format');
+  if (lfx.isTopicLecture(s)) return excerpt(lfx.bodyOf(s).split(/\r?\n/).filter((l) => l.trim() && !/^\s*>/.test(l)).join(' '), 200);
   const m = s.match(/教师讲述[:：]\*{0,2}\s*\n+([^\n]{20,})/);
   return excerpt(m ? m[1] : s.replace(/^#.*$/m, ''), 200);
 }
@@ -151,7 +154,8 @@ async function buildCourseDossier({ db, notebookId, notebook: nbIn, artifacts: a
   const lectureScripts = [...lectures.entries()].map(([ln, a]) => ({ ln, a, script: String(a.content?.finalScript || a.content?.draftScript || '') }));
   const narrationChars = lectureScripts.map((x) => q.teacherNarrationCharCount(x.script));
   const pageAligned = lectureScripts.filter((x) => (x.script.match(/第\s*\d+\s*页/g) || []).length >= 3).length;
-  const citationTotal = lectureScripts.reduce((s, x) => { try { return s + onto.parseCitations(x.script).length; } catch (_) { return s; } }, 0);
+  const lfx = require('../../shared/lecture-format');   // 2026-10-04 专题讲义的出处在文末
+  const citationTotal = lectureScripts.reduce((s, x) => { try { return s + (lfx.isTopicLecture(x.script) ? lfx.parseEndnotes(x.script).length : onto.parseCitations(x.script).length); } catch (_) { return s; } }, 0);
 
   const quizQuestions = [...quizzes.values()].reduce((s, a) => s + (Array.isArray(a.content?.questions) ? a.content.questions.length : 0), 0);
   const hwTasks = [...homeworks.values()].flatMap((a) => Array.isArray(a.content?.tasks) ? a.content.tasks : []);

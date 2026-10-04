@@ -1,7 +1,7 @@
 {
   "generatedBy": "scripts/gen-job-channels.js",
   "note": "任务台通道：登记即回单号，由 Worker 领单执行。由脚本从 handler 正文扫出，勿手改；改标记规则请改脚本。",
-  "count": 52,
+  "count": 50,
   "channels": [
     "course:generateOutlines",
     "course:generateScenes",
@@ -21,7 +21,6 @@
     "v2:generateDesign",
     "v2:generateDiagram",
     "v2:generateFrameworkInfographic",
-    "v2:generateLectureFromPpt",
     "v2:generateMicroVideo",
     "v2:generatePptPageCandidates",
     "v2:generatePptPlan",
@@ -38,7 +37,6 @@
     "v2:lectureLessonBatchStep",
     "v2:lessonChatPatch",
     "v2:lessonGenerateDraft",
-    "v2:lessonGenerateFormal",
     "v2:microVideoChatPatch",
     "v2:pptCoverageFix",
     "v2:pptLessonBatchStep",
@@ -183,14 +181,6 @@
         "\\binfographicCardService"
       ]
     },
-    "v2:generateLectureFromPpt": {
-      "file": "src/main/ipc/v2/lecture.handlers.js",
-      "markers": [
-        "\\bresolveProviderConfig\\",
-        "\\bcreateAiClientByConfig",
-        "\\baiClient\\b"
-      ]
-    },
     "v2:generateMicroVideo": {
       "file": "src/main/ipc/v2/micro-video.handlers.js",
       "markers": [
@@ -298,16 +288,7 @@
       "file": "src/main/ipc/v2/lesson.handlers.js",
       "markers": [
         "\\bpickAiClient\\b",
-        "\\baiClient\\b",
-        "\\bfilterByRelevance\\b"
-      ]
-    },
-    "v2:lessonGenerateFormal": {
-      "file": "src/main/ipc/v2/lesson.handlers.js",
-      "markers": [
-        "\\bpickAiClient\\b",
-        "\\baiClient\\b",
-        "\\bformal-generator\\b|gen"
+        "\\baiClient\\b"
       ]
     },
     "v2:microVideoChatPatch": {

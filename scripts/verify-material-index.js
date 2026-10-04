@@ -115,12 +115,12 @@ const fakeEmbedder = { embedText: async (t) => { calls.embed += 1; return fakeVe
 
   // ④ 接线
   const sites = [
-    ['src/main/ipc/v2/lesson.handlers.js', 2], ['src/main/script/lecture-from-ppt-generator.js', 1], ['src/main/script/ppt-pipeline-v2.js', 2],
+    ['src/main/ipc/v2/lesson.handlers.js', 1]   /* 2026-10-04 讲稿改专题讲义：只剩生成入口一处；逐页草稿 / 正式稿检索与 lecture-from-ppt-generator 已删 */, ['src/main/script/ppt-pipeline-v2.js', 2],
     ['src/main/services/design.service.js', 1], ['src/main/services/homework.service.js', 1], ['src/main/services/micro-video.service.js', 1], ['src/main/services/quiz.service.js', 1], ['src/main/services/report.service.js', 1],
   ];
   let total = 0; let stale = 0;
   for (const [f, n] of sites) { const s = read(f); total += (s.match(/await \w+\.retrieveForLessonAsync\(/g) || []).length; stale += (s.match(/[^A-Za-z]retrieveForLesson\(/g) || []).length; if ((s.match(/await \w+\.retrieveForLessonAsync\(/g) || []).length !== n) console.log('    - ' + f + ' 期望 ' + n); }
-  ok(total === 10 && stale === 0, `④ 10 处调用走 await retrieveForLessonAsync（同步旧入口剩 ${stale} 处）`);
+  ok(total === 8 && stale === 0, `④ 8 处调用走 await retrieveForLessonAsync（同步旧入口剩 ${stale} 处）`);
   const jc = require(path.join(ROOT, 'src/main/jobs/job-channels.json')).channels;
   const routing = require(path.join(ROOT, 'src/main/api/ai-routing.json')).channels;
   ok(jc.includes('v2:buildMaterialIndex') && routing['v2:buildMaterialIndex'] === 'media', '④ 建索引单在 job-channels（Worker 跑）与 ai-routing（media，不发推理档位）');

@@ -66,12 +66,10 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   // ② 讲稿
   calls.length = 0; const cps = []; const job = { checkpoint: {}, setCheckpoint: async (c) => { cps.push(c); }, setProgress: async () => {} };
   const l1 = await call('v2:lectureLessonBatchStep', { notebookId: 9, lessonMeta: { lessonNumber: 2, topic: 't' } }, job);
-  ok(l1.success && l1.data.ok === true && l1.data.lessonId === 501 && calls.map((c) => c.ch).join('>') === 'v2:lessonGenerateDraft>v2:lessonGenerateFormal>v2:lessonSave>v2:lessonConfirm', '② 讲稿整节：草稿 → 正式稿 → 保存 → 确认');
-  ok(cps.length === 1 && cps[0].savedLessonId === 501 && calls[2].payload.lessonId === 501, '② 草稿落库即记断点 savedLessonId，保存用同一份（不重复建）');
-  calls.length = 0; skipReview = true;
-  const l2 = await call('v2:lectureLessonBatchStep', { notebookId: 9, lessonMeta: { lessonNumber: 2 } });
-  ok(l2.success && l2.data.ok === false && l2.data.noRetry === true && /未经 AI 审核（审稿超时）/.test(l2.data.error) && calls.some((c) => c.ch === 'v2:lessonSave'), '② 未经审核 → 已保存为草稿但不代确认，ok:false 说明；noRetry（等老师看，不把整节重生成 3 次）');
-  skipReview = false;
+  // 2026-10-04 讲稿专题讲义（逐页链路已删）：整节单只调一次生成（生成端已落库 + 体检），停在待确认——不再走正式稿 / 保存 / 代确认
+  ok(l1.success && l1.data.ok === true && l1.data.lessonId === 501 && l1.data.awaitingConfirm === true && calls.map((c) => c.ch).join('>') === 'v2:lessonGenerateDraft', '② 讲稿整节：一次生成 → 待老师确认（不代确认）');
+  ok(cps.length === 1 && cps[0].savedLessonId === 501 && !calls.some((c) => /lessonGenerateFormal|lessonSave|lessonConfirm/.test(c.ch)), '② 生成落库即记断点 savedLessonId；不再另存、不代确认');
+  calls.length = 0;
   const l3 = await call('v2:lectureLessonBatchStep', { notebookId: 9, lessonMeta: { lessonNumber: 2 } }, { checkpoint: { savedLessonId: 777 }, setCheckpoint: async () => {}, setProgress: async () => {} });
   ok(l3.data.lessonId === 777 && calls.find((c) => c.ch === 'v2:lessonGenerateDraft' && c.payload.lessonId === 777), '② 上一任 Worker 已落库 → 本次只更新那份（断点续跑不重复）');
 

@@ -2695,9 +2695,9 @@ await test('行为 · 簇D lessonFacts 单一事实源（Codex②：学时/考�
   // facts 块含禁编造提示
   const block = lf.buildFactsPromptBlock(lf.extractLessonFacts({ lessonMeta: { totalHours: 2 }, assessment: [{ item: '课堂', weight: 30 }] }));
   assert(/严禁改动|禁止.*编造/.test(block), 'facts 块应含禁编造提示');
-  // 讲稿 + 报告 已引用 facts
-  const lec = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'script', 'lecture-from-ppt-generator.js'), 'utf8');
-  assert(/buildFactsPromptBlock/.test(lec), '讲稿生成应注入权威事实块');
+  // 讲稿（2026-10-04 起专题讲义：生成入口注入课程级事实块，考核 / 平台 / 身份只许引用）+ 报告 已引用 facts
+  const lec = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'lesson.handlers.js'), 'utf8');
+  assert(/courseFactsTextFor\(notebook, lessonMeta\.lessonNumber/.test(lec), '讲稿生成应注入课程级事实块');
   const rep = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'services', 'report.service.js'), 'utf8');
   assert(/buildFactsPromptBlock/.test(rep), '报告生成应注入权威事实块');
 });
@@ -3302,27 +3302,20 @@ await test('行为 · resolveProviderConfig 面对异步 db 解析出的是字�
 });
 
 await test('源 · 生成端与校验端必须同源（否则生成 12000 字、校验判超标）', () => {
-  const gen = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'script', 'lecture-from-ppt-generator.js'), 'utf8');
-  assert(/computeNarrationBudget/.test(gen) && /budgetBlock,/.test(gen),
-    '生成器未注入字数预算块');
-  // 只看可执行代码行——注释里会写明"旧规则是 totalHours*1250"，那是文档不是行为
-  const genCode = gen.split(String.fromCharCode(10))
-    .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join(String.fromCharCode(10));
-  assert(!/totalHours \* 1250/.test(genCode), '生成器仍在用 totalHours*1250 的旧常数');
+  // 2026-10-04 讲稿改专题讲义：生成端篇幅 = lecture-topic.service.charBudget（每学时 2500–4000 字），
+  //   校验端对专题讲义按每学时 2000–4500 字放宽——生成目标必须落在校验区间内，否则生成的稿子一出来就被判超标 / 偏少
+  const lt = require(path.resolve(__dirname, '..', 'src', 'main', 'services', 'lecture-topic.service.js'));
+  const b = lt.charBudget(2);
+  assert(b.min >= 2000 * 2 && b.max <= 4500 * 2 && b.target > b.min && b.target < b.max, `生成端篇幅 ${b.min}–${b.max} 不在校验区间 4000–9000 内`);
   const q = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'quality.js'), 'utf8');
-  assert(/options\.designContent/.test(q) && /computeNarrationBudget/.test(q),
-    '质量校验未接教学设计预算，会与生成端打架');
+  assert(/isTopicLecture\) \{ minNarration = Math\.round\(2000 \* totalHours\); maxNarration = Math\.round\(4500 \* totalHours\); \}/.test(q),
+    '质量校验对专题讲义的篇幅区间未与生成端对齐');
+  assert(/options\.designContent/.test(q) && /computeNarrationBudget/.test(q), '质量校验未接教学设计预算（旧逐页稿仍按口播预算）');
   const rt = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'runtime.js'), 'utf8');
   assert(/_designForLecture/.test(rt) && (rt.match(/designContent: (await )?this\._designForLecture/g) || []).length >= 2,
     'runtime 的讲稿校验未把教学设计传下去');
 });
 
-await test('源 · 讲稿 prompt 的 8000 字上限必须让位给预算', () => {
-  const md = fs.readFileSync(path.resolve(__dirname, '..', 'prompts', 'lecture-from-ppt.md'), 'utf8');
-  assert(/字数预算/.test(md), 'prompt 未引用字数预算');
-  assert(!/单节课讲稿 ≤ 8000 字（防止 AI 失控）/.test(md),
-    '仍把 8000 字当硬上限 —— 理论课会被砍掉一半');
-});
 
 // ── 【讲稿反拼凑】教材原文通道 + 按环节分段生成（2026-08-06 老师质疑后立项）──
 //   老师原话：「在不得拼凑讲课内容的原则基础上，这些文字稿的生成的逻辑在哪里，
@@ -3354,61 +3347,8 @@ await test('行为 · 没有教材 / 教材与本课不对应时必须明确拒�
   assert(mismatch.ok === false, '教材与本课无关却仍返回段落（会把无关内容写进讲稿）');
 });
 
-await test('行为 · generateLectureByPhase 每个环节各调一次，且字数/教材各自独立', async () => {
-  const g = require(path.resolve(__dirname, '..', 'src', 'main', 'script', 'lecture-from-ppt-generator'));
-  const seen = [];
-  const aiClient = {
-    chat: async ({ systemPrompt, userPrompt }) => {
-      const m = userPrompt.match(/目标字数 (\d+) 字/);
-      seen.push({
-        target: m ? Number(m[1]) : 0,
-        isPhasePrompt: /单环节逐字稿/.test(systemPrompt),
-        hasTextbook: /教材原文节选/.test(userPrompt),
-      });
-      return '### 段落\n' + '讲'.repeat(m ? Number(m[1]) : 10);
-    },
-  };
-  const design = {
-    lessonMeta: { lessonNumber: 19, topic: '空间叙事' },
-    keyPoints: ['动线设计'],
-    inClass: { phases: [
-      { phase: '导入新课', duration: '5分钟' },
-      { phase: '知识讲授', duration: '35分钟' },
-      { phase: '实操练习', duration: '40分钟' },
-    ] },
-  };
-  const materials = [{ kind: '教材原文', fileName: '教材.docx', text: '动线设计三原则：入口3米内建立第一视觉焦点。' }];
-  const out = await g.generateLectureByPhase({ aiClient, designContent: design, courseName: 'C', courseMaterials: materials });
-  assert(seen.length === 3, `应按环节各调一次（实际 ${seen.length} 次）`);
-  assert(seen.every((x) => x.isPhasePrompt), '未使用环节级 system prompt');
-  assert(seen.every((x) => x.hasTextbook), '教材原文没有按环节注入');
-  // 讲授 35 分钟(占比0.9) 必须显著多于 实操 40 分钟(占比0.25)
-  assert(seen[1].target > seen[2].target, '讲授环节字数没有大于实操环节 —— 主讲占比未生效');
-  assert(out.phases.length === 3 && out.failures.length === 0, '环节统计缺失');
-  assert(out.textbookUsed === true, '未标记用到教材');
-});
 
-await test('行为 · 单环节失败不拖垮整节，且失败处留可见占位', async () => {
-  const g = require(path.resolve(__dirname, '..', 'src', 'main', 'script', 'lecture-from-ppt-generator'));
-  let n = 0;
-  const aiClient = { chat: async () => { n += 1; if (n === 2) throw new Error('限流'); return '### 段\n内容'; } };
-  const design = { inClass: { phases: [
-    { phase: '导入新课', duration: '5分钟' },
-    { phase: '知识讲授', duration: '30分钟' },
-    { phase: '总结', duration: '5分钟' },
-  ] } };
-  const out = await g.generateLectureByPhase({ aiClient, designContent: design, courseName: 'C' });
-  assert(out.phases.length === 3, '失败后没继续做后面的环节');
-  assert(out.failures.length === 1 && /限流/.test(out.failures[0].error), '失败未记录');
-  assert(/本环节生成失败/.test(out.script), '失败处没留占位 —— 老师会拿到看似完整实则缺段的稿子');
-});
 
-await test('源 · 讲稿 handler 默认走分段生成，缺环节时长时回落整节', () => {
-  const h = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'lecture.handlers.js'), 'utf8');
-  assert(/generateLectureByPhase\(/.test(h), 'handler 未接分段生成');
-  assert(/courseMaterials: _materials/.test(h), '教材素材没传给讲稿生成 —— 教材通道等于没接');
-  assert(/回落整节模式/.test(h) && /generateLectureFromPpt\(/.test(h), '缺回落路径，教学设计没填时长会直接失败');
-});
 
 await test('源 · 上传类型必须含「教材原文」，否则老师无处上传', () => {
   // 2026-08-08：上传界面从建课弹窗（V2App）迁到 ⓪ 备课空间，断言跟着搬家
@@ -3764,6 +3704,13 @@ await test('源 · 分段编号必须是 1/2/3 且语义固定（不许各阶段
         if (num === '2') assert(/复核/.test(title), `${n} 第2段标题应是批量复核，实际「${title}」`);
         if (num === '3') assert(/配图/.test(title), `${n} 第3段标题应是批量配图，实际「${title}」`);
         if (num === '4') assert(/精修/.test(title), `${n} 第4段标题应是单节精修，实际「${title}」`);
+        return;
+      }
+      // 2026-10-04 老师拍板讲稿 3 步：①生成 → ②审阅修改（批量复核 + 单节看稿改稿）→ ③确认与导出
+      if (n === 'LectureStage') {
+        if (num === '1') assert(/生成/.test(title), `${n} 第1段标题应是生成，实际「${title}」`);
+        if (num === '2') assert(/审阅/.test(title), `${n} 第2段标题应是审阅修改，实际「${title}」`);
+        if (num === '3') assert(/确认/.test(title), `${n} 第3段标题应是确认与导出，实际「${title}」`);
         return;
       }
       if (num === '1') assert(/备料|批量/.test(title), `${n} 第1段标题应是备料与批量，实际「${title}」`);

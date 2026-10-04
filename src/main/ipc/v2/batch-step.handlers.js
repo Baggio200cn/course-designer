@@ -90,7 +90,8 @@ function register(ipcMain, getDeps) {
     } catch (e) { return { success: false, error: e.message }; }
   });
 
-  // ── 讲稿：草稿 → 正式稿 → 保存 → 确认（与 LectureStage.generateOneLecture 同序；未经审核不代确认）──
+  // ── 讲稿（2026-10-04 专题讲义）：一次出稿（生成端已落库 + 体检）→ 页面手动批量停在待确认（老师在批量复核「全部确认」）；
+  //    课程会话托管带 autoConfirm 才确认（体检未过留草稿，不代老师放行）──
   ipcMain.handle('v2:lectureLessonBatchStep', async (event, payload = {}) => {
     const { db } = getDeps();
     try {
@@ -100,36 +101,30 @@ function register(ipcMain, getDeps) {
       const ln = Number(lessonMeta.lessonNumber);
       if (!Number.isFinite(notebookId) || notebookId <= 0 || !(ln > 0)) return { success: false, error: 'notebookId / lessonMeta.lessonNumber 无效' };
       const jb = event && event.__job;
-      const say = async (step, text) => { if (jb && typeof jb.setProgress === 'function') { try { await jb.setProgress({ step, total: 4, text }); } catch (_) { /* ignore */ } } };
+      const say = async (step, text) => { if (jb && typeof jb.setProgress === 'function') { try { await jb.setProgress({ step, total: 2, text }); } catch (_) { /* ignore */ } } };
       // 断点：上一任已把草稿落库 → 只更新那份（lessonGenerateDraft 自己也认 checkpoint.savedLessonId）
       let lessonId = Number(payload.lessonId) || (jb && jb.checkpoint && Number(jb.checkpoint.savedLessonId)) || 0;
-      await say(1, `第 ${ln} 节：草稿…`);
+      await say(1, `第 ${ln} 节：生成讲稿…`);
       const dr = await invokeHandler('v2:lessonGenerateDraft', { notebookId, lessonMeta, referenceMaterials: [], ...(lessonId ? { lessonId } : {}) });
       if (!dr || !dr.success) return bad((dr && dr.error) || '草稿生成失败');
-      const draftScript = String(dr.data && dr.data.draftScript || '');
-      if (draftScript.length < 200) return bad('草稿过短');
+      // 先记断点再查长度：生成端已落库，失败重试要沿用同一份（否则每次重试多建一份讲稿）
       lessonId = Number(dr.data && dr.data.lessonId) || lessonId;
       if (lessonId && jb && typeof jb.setCheckpoint === 'function') { try { await jb.setCheckpoint({ savedLessonId: lessonId }); } catch (_) { /* ignore */ } }
-      await say(2, `第 ${ln} 节：正式稿（审稿 → 改稿）…`);
-      const f = await invokeHandler('v2:lessonGenerateFormal', { notebookId, lessonMeta, priorDraft: draftScript, referenceMaterials: [] });
-      if (!f || !f.success) return bad((f && f.error) || '正式稿生成失败');
-      const finalScript = String(f.data && f.data.finalScript || '');
-      if (!finalScript) return bad('正式稿为空');
-      await say(3, `第 ${ln} 节：保存…`);
-      const sv = await invokeHandler('v2:lessonSave', {
-        notebookId, lessonId: lessonId || undefined, lessonMeta,
-        content: { draftScript, finalScript, drafts: { a: draftScript, b: '', c: '' }, selectedDraft: 'a', referenceMaterials: [], qualityMeta: (f.data && f.data.qualityMeta) || null },
-      });
-      if (!sv || !sv.success) return bad((sv && sv.error) || '保存失败');
-      const savedId = Number(sv.data && sv.data.lessonId) || lessonId;
-      await say(4, `第 ${ln} 节：确认…`);
-      const cf = await invokeHandler('v2:lessonConfirm', { notebookId, lessonId: savedId });
+      const draftScript = String(dr.data && dr.data.draftScript || '');
+      if (draftScript.length < 200) return bad('讲稿过短');
+      const summary = (dr.data && dr.data.sourceReceipt && dr.data.sourceReceipt.summary) || '';
+      if (payload.autoConfirm !== true) {
+        await say(2, `第 ${ln} 节：已生成，待老师确认`);
+        return good({ lessonId, awaitingConfirm: true, summary });
+      }
+      // 课程会话托管（老师开启的全自动）：沿用整节单确认——体检有问题 v2:lessonConfirm 判 REVIEW_SKIPPED，留草稿给老师，不重试
+      await say(2, `第 ${ln} 节：确认…`);
+      const cf = await invokeHandler('v2:lessonConfirm', { notebookId, lessonId });
       if (!cf || !cf.success) {
-        // 2026-09-29 课程会话 B2：未经审核是"等老师看"的确定性结果，不是抖动——noRetry（原来批量会把整节讲稿重生成 3 次）
-        if (cf && cf.code === 'REVIEW_SKIPPED') return { success: true, data: { ok: false, noRetry: true, code: 'REVIEW_SKIPPED', lessonId: savedId, error: `已保存为草稿但未确认：未经 AI 审核（${(cf.gate && cf.gate.skipReason) || ''}），请到单节页看一遍后再确认` } };
+        if (cf && cf.code === 'REVIEW_SKIPPED') return { success: true, data: { ok: false, noRetry: true, code: 'REVIEW_SKIPPED', lessonId, error: `已保存为草稿但未确认：自动核查未通过（${(cf.gate && cf.gate.skipReason) || ''}），请到单节页看一遍后再确认` } };
         return bad((cf && cf.error) || '确认失败');
       }
-      return good({ lessonId: savedId });
+      return good({ lessonId, summary });
     } catch (e) { return { success: false, error: e.message }; }
   });
 

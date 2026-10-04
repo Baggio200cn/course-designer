@@ -118,7 +118,16 @@ function installFakes(ipcReg) {
     await confirmIt(a.id, p.notebookId, 'ppt');
     return { success: true, data: { artifactId: a.id } };
   });
-  H('v2:lessonGenerateDraft', async (p) => ({ success: true, data: { draftScript: '教师讲述：草稿正文。'.repeat(40), lessonId: Number(p.lessonId) || 0 } }));
+  // 2026-10-04 讲稿专题讲义：真生成入口自己落库（待确认 + 体检元数据）并回 lectureFormat:'topic'——假 handler 与之同形
+  H('v2:lessonGenerateDraft', async (p) => {
+    const db = dbNow(); const lm = p.lessonMeta || {};
+    const script = '# 课 · 第 ' + Number(lm.lessonNumber) + ' 节 · 主题 · 课堂讲稿\n\n## 一、开场\n\n' + '正文。'.repeat(120) +'\n\n## 小结\n\n1. 要点';
+    const content = { draftScript: script, finalScript: script, lessonMeta: lm, qualityMeta: { reviewKind: 'topic-audit', reviewSkipped: false } };
+    let id = Number(p.lessonId) || 0;
+    if (id > 0) await db.updateArtifact(id, { content, status: 'draft', confirmed: false });
+    else id = (await db.createArtifact({ notebookId: Number(p.notebookId), type: 'lecture_final', stage: 'lecture', status: 'draft', confirmed: false, content, metadata: { lessonNumber: Number(lm.lessonNumber), topic: lm.topic || '', lectureFormat: 'topic' } })).id;
+    return { success: true, data: { draftScript: script, finalScript: script, lectureFormat: 'topic', lessonId: id, sourceReceipt: { summary: '专题讲义（假）' } } };
+  });
   H('v2:lessonGenerateFormal', async () => ({ success: true, data: { finalScript: '教师讲述：正式稿正文。'.repeat(40), qualityMeta: {} } }));
   H('v2:lessonSave', async (p) => {
     const db = dbNow(); const lm = p.lessonMeta || {};
@@ -839,7 +848,7 @@ async function partG() {
   const k2c = callsFrom(i0, K2.id);
   const lec1 = await latestOf(T, K2.id, 'lecture', 1);
   const probs = fK2.requiredAction.items;
-  ok(fK2.status === 'sample_review' && k2c.filter((c) => c.ch === LEAF.lecture).length === 1 && lec1 && lec1.confirmed !== true && lec1.metadata.autoPath.pendingConfirm === true && probs.some((p) => p.stage === 'lecture' && /未经 AI 审核/.test(p.reason)) && ['quiz', 'homework', 'video'].every((st) => probs.some((p) => p.stage === st && p.status === 'blocked')),
+  ok(fK2.status === 'sample_review' && k2c.filter((c) => c.ch === LEAF.lecture).length === 1 && lec1 && lec1.confirmed !== true && lec1.metadata.autoPath.pendingConfirm === true && probs.some((p) => p.stage === 'lecture' && /未经 AI 审核|自动核查未通过/.test(p.reason))   /* 2026-10-04 专题讲义的审核 = 确定性体检 */ && ['quiz', 'homework', 'video'].every((st) => probs.some((p) => p.stage === st && p.status === 'blocked')),
     'G⑦ 讲稿 REVIEW_SKIPPED：走讲稿单留草稿（不重试 3 次、不代确认），测验 / 作业 / 微课因上游未确认受阻，逐项列进 required_action');
   ok(!k2c.some((c) => ['v2:quizConfirm', 'v2:homeworkConfirm', 'v2:confirmMicroVideo'].includes(c.ch)), 'G⑦ 不通过件零 confirm');
   const ap0 = await act(T, fK2, 'approveSample');

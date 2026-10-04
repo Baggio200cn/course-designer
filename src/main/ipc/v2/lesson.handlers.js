@@ -1,14 +1,14 @@
 /**
  * v2 课堂讲稿（多节课）handlers — v4.3.0 重构版
  *
- * 工作流（P1.1 重构 2026-05-17，已删 A/B/C 三稿）：
- *   ① v2:lessonGenerateDraft   → AI 直接出 1 份完整草稿
- *   ② 老师在 LectureStage 右栏改 → 改成意中所想的版本
- *   ③ v2:lessonGenerateFormal  → 基于改后稿 + 9 维度质量审核 → 出正式稿
+ * 工作流（2026-10-04 老师拍板：讲稿 = 口播式专题讲义；逐页讲稿形式取消，旧逐页生成链路已删除）：
+ *   ① v2:lessonGenerateDraft   → 按本节教学设计一次出稿（读者版：正文零出处、文末按板块归集）+ 确定性体检，落库待确认
+ *   ② 老师审阅修改（AI 对话修改 / 用自己的稿替换）
+ *   ③ v2:lessonConfirm         → 确认；v2:lessonGenerateFormal 只做清洗 + 读者版整理 + 体检（兼容旧调用方）
  *
  * 处理的 channel：
- *   v2:lessonGenerateDraft    生成本节课 1 份完整草稿（无 ABC）
- *   v2:lessonGenerateFormal   基于老师改后的 priorDraft 出正式稿（含 retry-loop + reviewAndRevise）
+ *   v2:lessonGenerateDraft    生成本节专题讲义（一次出稿）
+ *   v2:lessonGenerateFormal   对老师改后的稿做清洗 + 读者版整理 + 体检（不再 AI 审改）
  *   v2:lessonList             列出该笔记本所有节课讲稿
  *   v2:lessonSave             保存本节讲稿（手改后）
  *   v2:lessonConfirm          确认本节讲稿
@@ -41,13 +41,8 @@ function pickDesignForLesson(items, lessonNumber) {
 function pickPptForLesson(items, lessonNumber) {
   return pickLatestArtifactByLesson(items, 'ppt_outline', 'ppt', lessonNumber);
 }
-// Phase-9（2026-05-10）：接入 B 方案阶段 1 的完整质量链路
-//   - generateWithRetry：3 次自动重试 + 质量反馈注入（formal.builder fragment 9/10：五段式 + 课时连贯）
-//   - reviewAndRevise：9 维度审核（含 referenceFusionDepth / fiveStepTransform / timelineConsistency）+ 自动修订
-const { generateWithRetry } = require('../../agent/retry-loop');
-const { reviewAndRevise } = require('../../services/review.service');
 // 2026-09-28：五段法只用于广纺织课程——判定的唯一权威
-const { isFivePhaseCourse, phaseTerm } = require('../../../shared/teaching-mode');
+const { isFivePhaseCourse, isAdultLearners } = require('../../../shared/teaching-mode');
 
 async function pickAiClient(payload, db) {
   const config = await resolveProviderConfig({ payload, db });
@@ -280,33 +275,6 @@ function pickLatestPptOutline(items) {
     .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0]?.content || null;
 }
 // D6.1 新增：把 PPT pages 序列化成讲稿可用的"页级骨架文本"
-function serializePptPagesForLecture(pptOutline, minutesPerHour, lessonHours) {
-  if (!pptOutline) return null;
-  const pages = Array.isArray(pptOutline.pages) ? pptOutline.pages : [];
-  if (pages.length === 0) return null;
-  const totalMinutes = lessonHours * minutesPerHour;
-  const avgMinutesPerPage = (totalMinutes / pages.length).toFixed(1);
-  const lines = [
-    `═══ PPT 主骨架（${pages.length} 页 · 每页 ≈ ${avgMinutesPerPage} 分钟 · 是讲稿口播的**核心节奏**）═══`,
-    '',
-    '⚠ 铁律：讲稿必须以每页 PPT 为口播段落骨架，依次展开。',
-    '   - 每页 PPT 对应一段教师口播（开场词 → 要点讲解 → 过渡到下一页）',
-    '   - 口播必须扣住页面 title / keyContent / 配图 / 数据点',
-    '',
-  ];
-  pages.forEach((p) => {
-    const keyContent = Array.isArray(p.keyContent) ? p.keyContent.filter(Boolean).join('  /  ')
-      : String(p.keyContent || '').split('\n').filter(Boolean).join('  /  ');
-    lines.push(`▶ P${p.pageNumber} · 【${p.pageType || '内容'}】《${p.title || '未命名'}》${p.subtitle ? '（' + p.subtitle + '）' : ''}`);
-    if (keyContent) lines.push(`  要点：${keyContent.slice(0, 200)}`);
-    if (p.speakerNotes) lines.push(`  演讲备注：${String(p.speakerNotes).slice(0, 150)}`);
-    if (p.dataPoint) lines.push(`  数据点：${String(p.dataPoint).slice(0, 100)}`);
-    if (p.interactionPrompt) lines.push(`  互动提示：${String(p.interactionPrompt).slice(0, 100)}`);
-    lines.push('');
-  });
-  return lines.join('\n');
-}
-
 function register(ipcMain, getDeps) {
   // 2026-05-16 v4.1.4 新增：从 title 反推修复 metadata
   //   场景：早期 bug 导致 metadata.lessonNumber/topic/theoryHours 被空表单冲掉，
@@ -592,7 +560,9 @@ function register(ipcMain, getDeps) {
         '## 输出',
         '- 返回**修改后的完整讲稿**（不是 diff）',
         '- 只改老师指令涉及的部分，**其他段落原样保留**',
-        '- 保持原 Markdown 结构（## 标题 / 教师讲述 / 课堂动作附栏）',
+        // 2026-10-04 专题讲义：不按页、正文零出处——对话改稿不许把它改回逐页 / 课堂指令格式
+        '- 保持原 Markdown 结构：## 板块标题的层级与顺序不变；原稿有「教师讲述 / 课堂动作附栏」就保留，原稿是专题讲义（文末有「参考与出处」）就不要加页码和课堂指令，文末「参考与出处」原样保留',
+        '- 用到新素材时，在那句话后面标 〔来源：素材文件名〕（专题讲义会自动归到文末）',
         '',
         '## 铁律',
         '- 如老师指令含"删 X" → 把 X 段删了',
@@ -630,6 +600,7 @@ function register(ipcMain, getDeps) {
       }
       newScript = String(newScript || '').trim();
       if (newScript.length < 200) return { success: false, error: 'AI 返回的 patch 过短' };
+      { const lfx = require('../../../shared/lecture-format'); if (lfx.isTopicLecture(currentScript)) newScript = lfx.toReaderVersion(newScript); }   // 2026-10-04 新标注归文末
 
       return {
         success: true,
@@ -669,49 +640,20 @@ function register(ipcMain, getDeps) {
       } catch (e) { console.warn('[v2] 并入内容素材参考失败（按备课空间素材继续）：' + e.message); }
 
       const lessonMeta = payload.lessonMeta || {};
-      let referenceMaterials = arr(payload.referenceMaterials);
+      const referenceMaterials = [];   // 2026-10-04 讲稿阶段自带素材入口已删，素材统一走备课空间
       const aiClient = await pickAiClient(payload, db);
       if (!aiClient) return { success: false, error: '未配置有效的 AI 客户端' };
-
-      // 相关性过滤（同 generateFormal）
-      let referenceFilterAudit = null;
-      if (referenceMaterials.length >= 2) {
-        try {
-          const { filterByRelevance } = require('../../services/reference-filter.service');
-          const filterResult = await filterByRelevance({
-            aiClient,
-            courseName: notebook.name || '课程',
-            lessonTopic: lessonMeta.topic || '',
-            references: referenceMaterials,
-            threshold: 5,
-          });
-          referenceMaterials = filterResult.filtered;
-          referenceFilterAudit = {
-            kept: filterResult.filtered.length,
-            dropped: filterResult.dropped.length,
-            details: filterResult.audit,
-            warning: filterResult.warning || null,
-          };
-        } catch (filterErr) {
-          console.warn('[v2:lessonGenerateDraft] 相关性过滤异常，兜底全保留：', filterErr.message);
-        }
-      }
 
       const allArtifacts = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId }) : [];
       // 簇B-1：按本节取 design/ppt（不再取最新），支持批量做多节 PPT 后逐节生成讲稿不错位
       const _ln = lessonMeta.lessonNumber;
       const designData = pickDesignForLesson(allArtifacts, _ln) || pickConfirmedDesign(allArtifacts);
       const scheduleData = pickConfirmedSchedule(allArtifacts);
-      // D6.1（2026-05-18）：拉 PPT outline 作为讲稿主骨架（权重最高）。簇B-1：按本节取。
-      // 2026-08-11 老师实测硬拦误报，挖出更深的旧雷：pickPptForLesson 返回 artifact 整对象，
-      //   而 serializePptPagesForLecture 读 `.pages`——真实存储是 `content.pptPages`。
-      //   字段名+层级双错位 → 骨架链自 D6.1 起从未真正读到课件，全靠旧静默兜底掩盖；
-      //   昨天兜底改硬拦后当场暴露。此处解包适配成 { pages }（兼容历史 content.pages 写法）。
+      // 本节课件页：只给讲稿的「课件提纲」核对覆盖用（讲稿不按页写）
       const pptArtifact = pickPptForLesson(allArtifacts, _ln);
       const pptPagesArr = Array.isArray(pptArtifact?.content?.pptPages) && pptArtifact.content.pptPages.length
         ? pptArtifact.content.pptPages
         : (Array.isArray(pptArtifact?.content?.pages) ? pptArtifact.content.pages : []);
-      const pptOutline = pptPagesArr.length ? { pages: pptPagesArr } : null;
 
       const lessonHours = (Number(lessonMeta.theoryHours) || 0) + (Number(lessonMeta.practiceHours) || 0);
       if (lessonHours <= 0) {
@@ -728,291 +670,72 @@ function register(ipcMain, getDeps) {
         fivePhase: isFivePhaseCourse(notebook),   // 2026-09-28：五段时长建议仅广纺织
       }), courseFactsTextFor(notebook, lessonMeta.lessonNumber, (typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId: Number(notebook.id) }) : []))].filter(Boolean).join('\n\n');
 
-      // D6.1（2026-05-18）：PPT 骨架文本（主权重）
-      let pptSkeletonText = serializePptPagesForLecture(pptOutline, lessonMinutesPerHour, lessonHours);
-
-      // 2026-08-20 九节审计靶3（课程级事实注入）：下节预告曾 9 节全缺——批量路径
-      //   lessonMeta 不带课程骨架序列，AI 无从预告。从同库 design_doc 序列取下一节主题
-      //   注入（节次主键跨产物对齐，本体 Link 思想）；最后一节明示"课程收官"。
-      try {
-        const nextDesign = allArtifacts
-          .filter((a) => a.type === 'design_doc' && a.status !== 'deleted'
-            && Number(a.metadata?.lessonNumber) === Number(_ln) + 1)
-          .sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0))[0];
-        const nextTopic = String(nextDesign?.metadata?.topic || '').trim();
-        pptSkeletonText += nextTopic
-          ? `\n\n【下节预告（末页总结时使用）】下一节课主题：「${nextTopic}」——末页收尾必须自然预告，并布置相应预习。`
-          : `\n\n【下节预告】本节是当前已排课的最后一节（或下节设计未生成）——末页收尾按"课程阶段收官"处理，不要编造下节主题。`;
-      } catch (_) { /* 预告注入失败不阻断生成 */ }
-
       // ══════════════════════════════════════════════════════════════════
-      // 2026-08-10 老师反馈「讲稿和课件顺序完全不匹配，老师没法照课件讲」根治：
-      //   旧行为：骨架 0 页时静默兜底"按教学设计5段法"→ 讲稿顺着设计文档口吻写，
-      //   与课件页序彻底脱钩，还常漂成"说课稿"。静默兜底 = 把主键断裂藏起来。
-      //   新行为：无骨架直接拦停，把断在哪（第几节、找没找到课件）亮给老师。
+      // 2026-10-04 老师拍板：讲稿 = 口播式专题讲义（极客时间式；不按页、正文零出处、文末按板块归集；全部课程含广纺织）。
+      //   一键出稿：检索本节素材 → 写讲义 → 确定性体检（零 AI）→ 落库待确认。
+      //   逐页讲稿形式已取消（老师 2026-10-04「现在就删」），旧逐页链路与应急开关一并删除。
       // ══════════════════════════════════════════════════════════════════
-      if (!pptSkeletonText || !(pptOutline?.pages?.length > 0)) {
-        return {
-          success: false,
-          error: `第 ${lessonMeta.lessonNumber || '?'} 节还没有已确认的 PPT 课件骨架——讲稿必须按课件页序逐页展开，否则老师无法照着课件讲。`
-            + `请先到「课件内容」阶段生成并确认第 ${lessonMeta.lessonNumber || '?'} 节课件；`
-            + `若课件其实已存在，请检查本节的「节次」数字是否填对（节次错位会导致配不上对应课件）。`,
-        };
-      }
-
-      // ══════════════════════════════════════════════════════════════════
-      // 2026-08-10 C14（老师授权）：讲稿自动挂备课空间素材池。
-      //   此前素材检索接了 ppt/design/quiz/homework/报告/微课 6 条管线，唯独讲稿
-      //   只吃③面板手动素材；而①「检查本节素材支撑度」审计的恰恰是素材池——
-      //   仪表量 A 油箱、发动机烧 B 油箱。本次把生成与审计接到同一油箱。
-      //   检索复用 textbook-retrieval 单一实现（与 PPT 管线同款，不复制第二份）。
-      // ══════════════════════════════════════════════════════════════════
-      let textbookBlock = '';
-      let textbookRetrievalMeta = null;
-      try {
-        const cm = Array.isArray(notebook.courseMaterials) ? notebook.courseMaterials : [];
-        if (cm.length) {
-          const tr = require('../../services/textbook-retrieval.service');
-          const kp = []
-            .concat(Array.isArray(designData?.keyPoints) ? designData.keyPoints : [])
-            .concat(Array.isArray(designData?.difficulties) ? designData.difficulties : [])
-            .map((k) => String(k || '')).filter(Boolean);
-          const hit = await tr.retrieveForLessonAsync(cm, {
-            topic: String(lessonMeta.topic || ''),
-            keyPoints: kp,
-            lessonNumber: Number(lessonMeta.lessonNumber) || 0,   // Graph 直连：按课文件整篇入围
-          }, { purposes: ['content', 'example'], maxChars: 6000, minPassages: 14 });   // F68：2500→6000 + 至少 14 段（原 356 段只用 5 段＝1.4%）
-          if (hit.ok && hit.passages.length) {
-            textbookBlock = tr.renderTextbookBlock(hit, { usage: 'lecture' });
-            console.log(`[v2:lessonGenerateDraft] 素材池检索：命中 ${hit.passages.length} 段 · ${hit.chars} 字`);
-          } else {
-            console.log(`[v2:lessonGenerateDraft] 素材池检索：未命中（${hit.reason || '无对口素材'}）——仅用③补充素材`);
-          }
-          textbookRetrievalMeta = {
-            ok: Boolean(hit.ok), passages: hit.passages?.length || 0,
-            chars: hit.chars || 0, reason: hit.reason || '',
-            ...(hit.receipt || {}),   // v4.8 第③批（P1-4）：统一回执字段
-          };
+      const lt = require('../../services/lecture-topic.service');
+      {
+        if (!designData) {
+          return { success: false, error: `第 ${lessonMeta.lessonNumber || '?'} 节还没有教学设计——讲稿按本节教学设计的重难点展开，请先生成并确认本节教学设计。` };
         }
-      } catch (e) { console.warn('[v2:lessonGenerateDraft] 素材池检索失败(不阻断)：' + e.message); }
-
-      // 2026-09-08 来源契约（老师拍板）：证据贴着课件页装配——每页一查、跨页去重，整块素材节选让位。
-      //   并行版每组只带自己那几页的证据（skeletonForGroup）。安全阀 YUKE_SOURCE_CONTRACT=0 回到整块。
-      let evidencePacks = null;
-      const pptSkeletonBase = pptSkeletonText;
-      try {
-        const sc = require('../../services/source-contract.service');
-        const cmE = Array.isArray(notebook.courseMaterials) ? notebook.courseMaterials : [];
-        if (sc.enabled() && cmE.length && Array.isArray(pptOutline?.pages) && pptOutline.pages.length) {
-          const minutesPerPage = (lessonHours * lessonMinutesPerHour) / pptOutline.pages.length;
-          evidencePacks = await sc.buildLectureEvidencePacks({ materials: cmE, pages: pptOutline.pages, topic: lessonMeta.topic, lessonNumber: lessonMeta.lessonNumber, minutesPerPage });
-          if (evidencePacks.stats.pagesWithEvidence > 0) { textbookBlock = ''; pptSkeletonText = sc.injectEvidenceIntoSkeleton(pptSkeletonBase, evidencePacks.byPage); }
-          console.log(`[v2:lessonGenerateDraft] 证据包(按课件页)：${evidencePacks.stats.pagesWithEvidence}/${evidencePacks.stats.pages} 页有证据 · ${evidencePacks.stats.passages} 段 · ${evidencePacks.stats.chars} 字（${evidencePacks.stats.mode}）`);
-        }
-      } catch (e) { console.warn('[v2:lessonGenerateDraft] 证据包装配失败（退回整块素材）：' + e.message); evidencePacks = null; }
-
-      // D6.1 系统提示词：彻底重排权重
-      //   ❌ 老版：教学设计是主、PPT 没参与
-      //   ✅ 新版：PPT 21 页是骨架；老师上传素材是肌肉（直接引用数据 / 案例 / 真实品牌）；设计 5 段法只对齐节奏
-      const totalMinutes = lessonHours * lessonMinutesPerHour;
-      // 2026-09-28：广纺织沿用「5 段法」原词（逐字不变），其它课程用中性词「教学环节」
-      const _phaseTerm = phaseTerm(isFivePhaseCourse(notebook));
-      const systemPrompt = [
-        '你是资深的职业教育课堂讲稿专家。',
-        '任务：把【PPT 21 页骨架】扩写成老师可直接照念的完整课堂讲稿，并把【教学辅助素材】里的真实案例 / 数据 / 观点深度融入。',
-        '',
-        '## 🎭 人设铁律（违反即废稿）',
-        '- 说话人 = **任课教师**，听众 = **教室里的学生**。全文是老师上课时说出口的话。',
-        '- ❌ 反例（真实翻车稿，严禁模仿）："各位职业院校的老师大家好，我是AI专业课程开发专家" /',
-        '  "我们在设计这节课的导入时…" / "大家授课时可以…" / "职校专业课程设计报告" ——这些是对老师讲解',
-        '  课程设计的"说课稿"视角，不是课堂讲稿。素材里若含设计说明口吻，只取其案例与知识，换成对学生说话。',
-        '- ✅ 正例口吻："同学们，看这行代码…" / "现在给大家 2 分钟，小组讨论一下…"',
-        '',
-        '## 🔴 输入权重（必须按此优先级使用）',
-        '1. **PPT 大纲（最高权重 · 100% 决定骨架）**：每页 PPT 对应讲稿的一段口播。',
-        '   - 按页号顺序写，不可跳页 / 不可合并 / 不可添加 PPT 没有的话题。',
-        '   - 每页口播必须扣住该页的 title / keyContent / dataPoint / interactionPrompt。',
-        '2. **教学辅助素材（高权重 · 80% 决定内容深度）**：备课空间素材池自动检索的教材原文节选 + 老师在③补充上传的案例/数据/学情资料。',
-        '   - 优先直接引用其中的具体数字 / 真实品牌名 / 学情数据 / 行业事实。',
-        '   - **素材的质量和提炼深度直接决定讲稿是否打动人**。',
-        // F67（2026-08-27 老师实测第4节讲稿）：老师已在课程级事实里填了 50/30/20，讲稿却整段
-        //   写成"占一定权重/占比最高/占剩余权重"。根因＝反编造铁律未把【课程级事实】列为合法
-        //   数据源，模型把老师确认过的真数据当成了编造风险。改在正面指令区补白名单（不动 H14 禁令区）。
-        '3. **课程级事实（权威真数据 · 必须逐字引用，不是编造风险）**：userPrompt 里【课程级事实】块的考核权重 / 平台名 / 学生身份，是老师**已确认落库**的真数据。',
-        '   - ✅ 正例：事实块写「过程性考核 50%；结果性考核 30%；平时表现 20%」→ 讲稿就说"过程性考核占 50%，结果性考核占 30%，平时表现占 20%"。',
-        '   - ❌ 反例（2026-08-27 实测翻车稿）："课堂表现占一定权重…实操作品占比最高…第三个是课后作业，占剩余权重…具体我课后会发在学习通公告里" —— 把老师填好的真数据虚化成空话。',
-        '   - 仅当事实块该字段**确实留空**时，才说"权重以老师课堂公布为准"。',
-        `4. **教学设计 ${_phaseTerm}（中权重 · 30% 节奏对齐）**：仅用于确认讲稿不破坏 design.inClass.phases 的节奏。`,
-        '5. **lessonMeta（低权重 · 仅校验）**：确认本节学时 / 主题范围。',
-        '',
-        '## 📐 结构（按 PPT 页序展开）',
-        `不再按 ${_phaseTerm}机械拆分，而是按 PPT 21 页的真实节奏：`,
-        '- 每页 PPT → 一段教师口播（含【教师讲述】 + 【课堂动作】）',
-        '- 段首标注「## 第 N 页 · 《页标题》（约 X 分钟）」',
-        '- 段内：教师讲述 ≥ 200 字（口语化、引用素材数据、有过渡到下一页的钩子）',
-        '- 段内：课堂动作附栏（3-5 条具体动作：板书 / 展示 / 提问 / 演示 / 学生互动）',
-        '',
-        '## ⏱ 时长校准',
-        `本节 ${lessonHours} 学时 × ${lessonMinutesPerHour} 分钟 = ${totalMinutes} 分钟。`,
-        `PPT 共 ${pptOutline ? (pptOutline.pages?.length || '?') : '0'} 页 → 每页平均 ${pptOutline ? ((totalMinutes / Math.max(1, pptOutline.pages?.length || 1)).toFixed(1)) : '?'} 分钟。`,
-        '',
-        '## 🚫 反编造铁律（H14）',
-        '- 严禁编造销量 / 点赞 / 达人数等具体数字（除非素材里有出处）',
-        '- 软件版本号不写死（用"剪映/PR等任一视频剪辑工具"代替"剪映2024"）',
-        '- 案例 / 品牌名优先用素材里给的真实名（无素材时用通用描述，不编造）',
-        '',
-        '## ✍ 表达自然度',
-        '- 像老师真人讲课：可有停顿 / 反问 / 具体例子 / 师生互动设计',
-        '- 避免 AI 套话（"评价你们学得好不好不是 X 而是 Y" 模板对仗）',
-        '- 思政元素自然融入（不硬塞，找 1-2 个机会贴主题）',
-        '',
-        '## 📤 输出格式（严格 Markdown）',
-        '# {课程名} · 第 N 节 · {主题} · 课堂讲稿',
-        '## 第 1 页 · 《XXX》（约 X 分钟）',
-        '**教师讲述：**',
-        '[完整口语化文本 ≥ 200 字]',
-        '**课堂动作附栏：**',
-        '- 教师：...',
-        '- 学生：...',
-        '...（每页一段，按页号顺序）',
-        '',
-        `总字数 ≈ ${totalMinutes * 25}（按口语 25 字/分钟），不能短于 ${totalMinutes * 15} 字。`,
-      ].join('\n');
-
-      // 组装 user prompt：PPT 骨架（主） + lessonContextText（design + schedule + 素材）
-      const userPromptParts = [];
-      if (pptSkeletonText) {
-        userPromptParts.push(pptSkeletonText);
-        userPromptParts.push('');
-      } else {
-        userPromptParts.push('⚠ 当前没有已生成的 PPT 大纲。请回 PPT 阶段先生成 + 确认 PPT，再回来生成讲稿。');
-        userPromptParts.push(`（无 PPT 时本次按教学设计 ${_phaseTerm}兜底，但讲稿质量会打折）`);
-        userPromptParts.push('');
-      }
-      // C14：素材池节选紧跟 PPT 骨架（权重 2），排在设计/进度上下文之前
-      if (textbookBlock) {
-        userPromptParts.push(textbookBlock);
-        userPromptParts.push('');
-      }
-      userPromptParts.push(lessonContextText);
-      // C14：上限 14000→16000，给素材块留位（骨架 4-6k + 素材 2.5k + 上下文 6k）
-      const userPrompt = userPromptParts.join('\n').slice(0, evidencePacks ? 30000 : 16000);   // 证据包按页装配后体量更大：上限放到 30000
-
-      let draftScript = '';
-      let parallelStats = null;
-      // C 类实验（2026-09-08 老师拍板「做成开关」）：按 PPT 页分组并行写，默认关；开了但失败 → 退回单次
-      try {
-        const par = require('../../services/lecture-draft-parallel.service');
-        if (par.isEnabled(payload) && pptSkeletonText && Array.isArray(pptOutline?.pages) && pptOutline.pages.length >= 4) {
-          const scP = require('../../services/source-contract.service');
-          const r = await par.generateDraftParallel({ aiClient, systemPrompt, skeletonText: pptSkeletonText, pages: pptOutline.pages, totalMinutes, restParts: [textbookBlock, lessonContextText], log: (m) => console.log(m),
-            skeletonForGroup: evidencePacks ? (g) => scP.injectEvidenceIntoSkeleton(pptSkeletonBase, evidencePacks.byPage, new Set(g.pages.map((p) => Number(p.pageNumber)))) : null });
-          draftScript = r.script; parallelStats = r.stats;
-          console.log(`[v2:lessonGenerateDraft] 并行草稿：${r.stats.groups} 组 / ${r.stats.pages} 页 / ${r.stats.totalMs} ms / 缺页 ${r.stats.missingPages.length} / 重试 ${r.stats.retries}`);
-        }
-      } catch (e) { console.warn('[v2:lessonGenerateDraft] 并行草稿失败，退回单次：' + e.message); draftScript = ''; parallelStats = null; }
-      if (!draftScript) {
+        const adultLearners = isAdultLearners(notebook);
+        let materialBlock = ''; let retrievalMeta = null;
         try {
-          draftScript = await aiClient.chatJson({
-            systemPrompt,
-            userPrompt,
-            temperature: 0.5,
-            maxTokens: 12000,   // D6.1：扩 token，让 21 页讲稿一次出完
-            asText: true,
-          });
-        } catch (e) {
-          return { success: false, error: `AI 生成讲稿失败：${e.message}` };
-        }
-      }
-      if (!draftScript || String(draftScript).trim().length < 200) {
-        return { success: false, error: 'AI 返回的讲稿过短，请检查 PPT 骨架 + 辅助素材是否完整' };
-      }
-
-      // F73：draft 侧同样清洗（唯一实现，与 formal 同口径——避免草稿带着编造数字进精修）
-      try {
-        const sanitizer = require('../../services/lecture-threshold-sanitizer.service');
-        const r = sanitizer.sanitizeUnanchoredThresholds(draftScript, {
-          materials: Array.isArray(notebook?.courseMaterials) ? notebook.courseMaterials : [],
-          courseFacts: notebook?.courseFacts || null,
-        });
-        if (r.changes.length) {
-          console.log(`[v2:lessonGenerateDraft] 无据阈值清洗 ${r.changes.length} 处：${r.changes.slice(0, 4).join('；')}`);
-          draftScript = r.text;
-        }
-      } catch (e) { console.warn('[v2:lessonGenerateDraft] 阈值清洗失败（不阻断）：' + e.message); }
-
-      // F81（2026-08-29 老师实测「Unexpected end of JSON input」）：**服务端保底落库**。
-      //   此前讲稿只在前端收到响应后由 autoSaveDraft 落库——生成要 130-180 秒，
-      //   长请求常被网关掐断（前端报 Failed to fetch / JSON 截断），服务端明明生成成功
-      //   （trace 实证 168s、7321 字）稿子却因为前端没收到而**彻底丢失**，白烧一次调用。
-      //   现在：生成成功即写库（有 lessonId 就更新、没有就新建），前端那次保存变成幂等覆盖。
-      // 2026-09-08 来源契约审计（确定性、零 AI）：页页对应 / 要点覆盖 / 引用率 / 无据数字标黄（老师拍板：标黄不删改）
-      let sourceReceipt = null;
-      try {
-        const sc = require('../../services/source-contract.service');
-        if (sc.enabled() && Array.isArray(pptOutline?.pages) && pptOutline.pages.length) {
-          const wf = typeof db.getWorkflowState === 'function' ? await db.getWorkflowState(notebookId) : null;
-          const cmText = (Array.isArray(notebook.courseMaterials) ? notebook.courseMaterials : []).map((m) => String((m && m.text) || '')).join('\n');
-          const a = sc.auditLectureScript({ script: draftScript, pages: pptOutline.pages, byPage: evidencePacks ? evidencePacks.byPage : null, materialsText: cmText, extraText: lessonContextText, mode: sc.modeOf(wf), mark: true });
-          draftScript = a.script; sourceReceipt = a.receipt;
-          console.log('[v2:lessonGenerateDraft] ' + a.receipt.summary);
-          // 第 3 步（老师拍板「全部开工」）：不达标只重写那几页（缺页 / 有证据没出处），一轮；以教材为本档仍无据则留白
-          if (!a.receipt.pass) {
-            const rw = await sc.reworkLectureScript({ script: draftScript, pages: pptOutline.pages, byPage: evidencePacks ? evidencePacks.byPage : null, audit: a.receipt, mode: sc.modeOf(wf), aiClient, systemPrompt, skeletonBase: pptSkeletonBase, restParts: [lessonContextText], totalMinutes, materialsText: cmText, extraText: lessonContextText, log: (m) => console.log(m) });
-            draftScript = rw.script; sourceReceipt = rw.receipt;
-            console.log('[v2:lessonGenerateDraft] 定点重写后 ' + rw.receipt.summary);
+          const cm = Array.isArray(notebook.courseMaterials) ? notebook.courseMaterials : [];
+          if (cm.length) {
+            const tr = require('../../services/textbook-retrieval.service');
+            const kp = [].concat(Array.isArray(designData.keyPoints) ? designData.keyPoints : [], Array.isArray(designData.difficulties) ? designData.difficulties : []).map((k) => String(k || '')).filter(Boolean);
+            const hit = await tr.retrieveForLessonAsync(cm, { topic: String(lessonMeta.topic || ''), keyPoints: kp, lessonNumber: Number(lessonMeta.lessonNumber) || 0 },
+              { purposes: ['content', 'example'], maxChars: 9000, minPassages: 18 });
+            if (hit.ok && hit.passages.length) materialBlock = tr.renderTextbookBlock(hit, { usage: 'lecture' });
+            retrievalMeta = { ok: Boolean(hit.ok), passages: hit.passages?.length || 0, chars: hit.chars || 0, reason: hit.reason || '', ...(hit.receipt || {}) };
+            console.log(`[v2:lessonGenerateDraft] 专题讲义素材：${retrievalMeta.passages} 段 · ${retrievalMeta.chars} 字`);
           }
-        }
-      } catch (e) { console.warn('[v2:lessonGenerateDraft] 来源审计失败（不阻断）：' + e.message); }
-
-      let savedLessonId = Number(payload.lessonId) || 0;
-      try {
-        const draftText = String(draftScript).trim();
-        const meta = {
-          lessonNumber: Number(lessonMeta.lessonNumber) || 1,
-          topic: String(lessonMeta.topic || ''),
-          chapter: String(lessonMeta.chapter || ''),
-          theoryHours: Number(lessonMeta.theoryHours) || 0,
-          practiceHours: Number(lessonMeta.practiceHours) || 0,
-          weekRange: String(lessonMeta.weekRange || ''),
-          phase: 'phase-9',
-          source: 'v2:lessonGenerateDraft(autosave)',
-          sourceReceipt,   // 2026-09-08 来源账单随产物落库
+        } catch (e) { console.warn('[v2:lessonGenerateDraft] 专题讲义素材检索失败（不阻断）：' + e.message); }
+        const title = lt.titleOf({ courseName: notebook.name, lessonNumber: lessonMeta.lessonNumber, topic: lessonMeta.topic });
+        const systemPromptT = lt.systemPromptOf({ title, hours: lessonHours, adultLearners });
+        // 2026-08-20 九节审计靶3 沿用：下一讲主题从同库 design_doc 序列按节次取（批量路径 lessonMeta 不带课程骨架）；最后一节明示收官，不许编
+        const nextLessonText = lt.nextLessonText(allArtifacts, _ln);
+        const userPromptT = [lt.designBackboneText(designData), lt.pptDigestText(pptPagesArr), materialBlock, lessonContextText, nextLessonText].filter(Boolean).join('\n\n').slice(0, 30000);
+        let raw = '';
+        try { raw = await aiClient.chatJson({ systemPrompt: systemPromptT, userPrompt: userPromptT, temperature: 0.5, maxTokens: 12000, asText: true }); }
+        catch (e) { return { success: false, error: `AI 生成讲稿失败：${e.message}` }; }
+        if (!raw || String(raw).trim().length < 200) return { success: false, error: 'AI 返回的讲稿过短，请检查本节教学设计与备课空间素材是否完整' };
+        try {
+          const r = require('../../services/lecture-threshold-sanitizer.service').sanitizeUnanchoredThresholds(String(raw), { materials: Array.isArray(notebook?.courseMaterials) ? notebook.courseMaterials : [], courseFacts: notebook?.courseFacts || null });
+          if (r.changes.length) { console.log(`[v2:lessonGenerateDraft] 无据阈值清洗 ${r.changes.length} 处`); raw = r.text; }
+        } catch (e) { console.warn('[v2:lessonGenerateDraft] 阈值清洗失败（不阻断）：' + e.message); }
+        const { script, audit } = lt.finalize(raw, { adultLearners });
+        const qualityMeta = lt.qualityMetaOf(audit);
+        const sourceReceipt = { format: 'topic', chars: audit.chars, sections: audit.sections, endnotes: audit.endnotes, issues: audit.issues, retrieval: retrievalMeta, summary: `专题讲义 ${audit.chars} 字 · ${audit.sections} 个板块 · 出处 ${audit.endnotes} 条${audit.issues.length ? ` · 待看 ${audit.issues.length} 项` : ' · 自动核查通过'}` };
+        console.log('[v2:lessonGenerateDraft] ' + sourceReceipt.summary);
+        let savedId = Number(payload.lessonId) || 0;
+        try {
+          const meta = {
+            lessonNumber: Number(lessonMeta.lessonNumber) || 1, topic: String(lessonMeta.topic || ''), chapter: String(lessonMeta.chapter || ''),
+            theoryHours: Number(lessonMeta.theoryHours) || 0, practiceHours: Number(lessonMeta.practiceHours) || 0, weekRange: String(lessonMeta.weekRange || ''),
+            phase: 'phase-9', source: 'v2:lessonGenerateDraft(topic)', lectureFormat: 'topic', sourceReceipt,
+          };
+          const artTitle = `第 ${meta.lessonNumber} 节·${meta.topic || '未命名'}（${meta.theoryHours + meta.practiceHours}学时）`;
+          const contentPatch = { draftScript: script, finalScript: script, citedScript: String(raw).trim(), drafts: { a: script, b: '', c: '' }, selectedDraft: 'a', qualityMeta };
+          if (savedId && typeof db.updateArtifact === 'function') {
+            const cur = (await db.listArtifacts({ notebookId })).find((a) => Number(a.id) === savedId);
+            await db.updateArtifact(savedId, { content: { ...(cur?.content || {}), ...contentPatch }, metadata: meta, status: 'draft', confirmed: false, title: artTitle });
+          } else if (typeof db.createArtifact === 'function') {
+            const created = await db.createArtifact({ notebookId, type: 'lecture_final', stage: 'lecture', title: artTitle, content: { ...contentPatch, referenceMaterials: [] }, confirmed: false, status: 'draft', metadata: meta });
+            savedId = created?.id || 0;
+          }
+          if (savedId && event && event.__job && typeof event.__job.setCheckpoint === 'function') { try { await event.__job.setCheckpoint({ savedLessonId: savedId }); } catch (_) { /* ignore */ } }
+        } catch (e) { console.warn('[v2:lessonGenerateDraft] 专题讲义落库失败（不阻断返回）：' + e.message); }
+        return {
+          success: true,
+          data: { draftScript: script, finalScript: script, lectureFormat: 'topic', qualityMeta, sourceReceipt, lessonId: savedId || undefined, lessonMeta,
+            pptPageCount: pptPagesArr.length, referenceCount: 0, designLoaded: true, textbookRetrieval: retrievalMeta },
         };
-        const title = `第 ${meta.lessonNumber} 节·${meta.topic || '未命名'}（${meta.theoryHours + meta.practiceHours}学时）`;
-        if (savedLessonId && typeof db.updateArtifact === 'function') {
-          const cur = (await db.listArtifacts({ notebookId })).find((a) => Number(a.id) === savedLessonId);
-          const content = { ...(cur?.content || {}), draftScript: draftText, finalScript: draftText };
-          await db.updateArtifact(savedLessonId, { content, metadata: meta, status: 'draft', title });
-        } else if (typeof db.createArtifact === 'function') {
-          const created = await db.createArtifact({
-            notebookId, type: 'lecture_final', stage: 'lecture', title,
-            content: { draftScript: draftText, finalScript: draftText, referenceMaterials },
-            confirmed: false, status: 'draft', metadata: meta,
-          });
-          savedLessonId = created?.id || 0;
-        }
-        if (savedLessonId && event && event.__job && typeof event.__job.setCheckpoint === 'function') { try { await event.__job.setCheckpoint({ savedLessonId }); } catch (_) { /* 断点记不上不阻断 */ } }
-        if (savedLessonId) console.log(`[v2:lessonGenerateDraft] 服务端保底落库 lesson #${savedLessonId}（${draftText.length} 字）——前端断连也不丢`);
-      } catch (e) { console.warn('[v2:lessonGenerateDraft] 保底落库失败（不阻断返回）：' + e.message); }
+      }
 
-      return {
-        success: true,
-        data: {
-          draftScript: String(draftScript).trim(),
-          experiment: parallelStats,   // C 类实验：并行草稿的分组 / 耗时 / 缺页统计（默认 null）
-          sourceReceipt,   // 2026-09-08 来源账单
-          lessonId: savedLessonId || undefined,   // F81：回传 id，前端据此走幂等更新而非新建
-          lessonMeta,
-          // D6.1：返回元数据供 UI 显示
-          pptPageCount: pptOutline?.pages?.length || 0,
-          referenceCount: referenceMaterials.length,
-          designLoaded: Boolean(designData),
-          referenceFilterAudit,
-          // C14 输入回执：素材池检索结果（老师能看到"机器到底吃了什么"）
-          textbookRetrieval: textbookRetrievalMeta,
-        },
-      };
     } catch (e) {
       console.error('[v2:lessonGenerateDraft] 异常：', e);
       return { success: false, error: e.message };
@@ -1042,187 +765,16 @@ function register(ipcMain, getDeps) {
       if (!priorDraft || priorDraft.length < 200) {
         return { success: false, error: '缺少 priorDraft（老师改后的讲稿草稿），请先点「生成讲稿草稿」并在右栏编辑后再生成正式稿' };
       }
-      // 向后兼容：内部包装成 drafts/preferred 喂给现有 retry-loop / formal-generator
-      const drafts = { a: priorDraft, b: '', c: '' };
-      const preferred = 'a';
-      let referenceMaterials = arr(payload.referenceMaterials);
-      const aiClient = await pickAiClient({ ...payload, _stage: 'lecture_formal' }, db);
-      if (!aiClient) return { success: false, error: '未配置有效的 AI 客户端' };
-
-      // 2026-05-15 问题一 B 层：正式稿生成前也做相关性过滤（与 ABC 草稿同策略）
-      let referenceFilterAudit = null;
-      if (referenceMaterials.length >= 2) {
-        try {
-          const { filterByRelevance } = require('../../services/reference-filter.service');
-          const filterResult = await filterByRelevance({
-            aiClient,
-            courseName: notebook.name || '课程',
-            lessonTopic: lessonMeta.topic || '',
-            references: referenceMaterials,
-            threshold: 5,
-          });
-          referenceMaterials = filterResult.filtered;
-          referenceFilterAudit = {
-            kept: filterResult.filtered.length,
-            dropped: filterResult.dropped.length,
-            details: filterResult.audit,
-            warning: filterResult.warning || null,
-          };
-          if (filterResult.dropped.length > 0) {
-            console.log(`[v2:lessonGenerateFormal] 相关性过滤剔除 ${filterResult.dropped.length} 条离题素材`);
-          }
-        } catch (filterErr) {
-          console.warn('[v2:lessonGenerateFormal] 相关性过滤异常，兜底全保留：', filterErr.message);
-        }
-      }
-
-      const allArtifacts = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId }) : [];
-      // 簇B-1：正式稿也按本节取 design（批量多节不错位）
-      const designData = pickDesignForLesson(allArtifacts, lessonMeta.lessonNumber) || pickConfirmedDesign(allArtifacts);
-      const scheduleData = pickConfirmedSchedule(allArtifacts);
-
-      const lessonHours = (Number(lessonMeta.theoryHours) || 0) + (Number(lessonMeta.practiceHours) || 0);
-      // T7 修复（2026-05-17）：lessonHours 必须由 lessonMeta 提供，禁止兜底 4
-      if (lessonHours <= 0) {
-        return { success: false, error: 'lessonMeta 缺少 theoryHours + practiceHours（请确认本节课学时分配，不能为 0）' };
-      }
-      // T8 修复（2026-05-17）：从 notebook 读 minutesPerHour
-      const lessonMinutesPerHour2 = Number(notebook?.minutesPerHour) || 0;
-      if (lessonMinutesPerHour2 <= 0) {
-        return { success: false, error: '笔记本未设置"1 学时分钟数"（minutesPerHour）。请在创建/编辑笔记本时填写学校标准（如 40 / 45 / 50）。' };
-      }
-      const lessonContextText = [buildLessonContextText({
-        lessonMeta, scheduleData, designData, referenceMaterials,
-        courseName: notebook.name || '课程',
-        minutesPerHour: lessonMinutesPerHour2,
-        fivePhase: isFivePhaseCourse(notebook),   // 2026-09-28：五段时长建议仅广纺织
-      }), courseFactsTextFor(notebook, lessonMeta.lessonNumber, (typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId: Number(notebook.id) }) : []))].filter(Boolean).join('\n\n');
-
-      // C14（2026-08-10）：正式稿链路同样挂素材池——审核修订时也要看得到教材原文出处，
-      //   否则 retry/修订会把 draft 里带出处的内容当"无依据"改掉。与 draft 同一检索实现。
-      let formalTextbookBlock = '';
-      let formalTextbookReceipt = null;   // v4.8 第③批（P1-4）：正式稿也回执
+      // 2026-10-04 专题讲义：不走 9 维审改（它按「投影 / 学生操作 / 评价标准」五段式打分改稿，会把讲义改回课堂指令稿）；
+      //   只做阈值清洗 + 读者版整理（幂等，老师改过的文末出处保留）+ 确定性体检，体检结果就是确认前的审核元数据
+      const lt = require('../../services/lecture-topic.service');
+      let text = priorDraft;
       try {
-        const cm2 = Array.isArray(notebook.courseMaterials) ? notebook.courseMaterials : [];
-        if (cm2.length) {
-          const tr2 = require('../../services/textbook-retrieval.service');
-          const kp2 = []
-            .concat(Array.isArray(designData?.keyPoints) ? designData.keyPoints : [])
-            .concat(Array.isArray(designData?.difficulties) ? designData.difficulties : [])
-            .map((k) => String(k || '')).filter(Boolean);
-          const hit2 = await tr2.retrieveForLessonAsync(cm2, {
-            topic: String(lessonMeta.topic || ''),
-            keyPoints: kp2,
-            lessonNumber: Number(lessonMeta.lessonNumber) || 0,   // Graph 直连：按课文件整篇入围
-          }, { purposes: ['content', 'example'], maxChars: 6000, minPassages: 14 });   // F68：2500→6000 + 至少 14 段（原 356 段只用 5 段＝1.4%）
-          formalTextbookReceipt = hit2.receipt || null;
-          if (hit2.ok && hit2.passages.length) {
-            formalTextbookBlock = tr2.renderTextbookBlock(hit2, { usage: 'lecture' });
-            console.log(`[v2:lessonGenerateFormal] 素材池检索：命中 ${hit2.passages.length} 段 · ${hit2.chars} 字`);
-          }
-        }
-      } catch (e) { console.warn('[v2:lessonGenerateFormal] 素材池检索失败(不阻断)：' + e.message); }
-
-      const notebookContext = {
-        // 2026-05-15 加固问题一 D：注入 courseName 给 review.service 用于"主题相关度"审核（维度 10）
-        courseName: notebook.name || '课程',
-        softwareTools: notebook.softwareTools || '',
-        jobTargets: notebook.jobTargets || '',
-        industryScenarios: notebook.industryScenarios || '',
-        learnerProfile: notebook.learnerProfile || '',
-        frameworkObjectives: '',
-        frameworkTeachingMethods: '',
-        // C14：素材池节选并入参考上下文；上限 6000→9000 给素材块留位（块本身 ≤2500）
-        referenceContext: [lessonContextText, formalTextbookBlock].filter(Boolean).join('\n\n').slice(0, 9000),
-        // Phase-8.5：注入 totalHours 给 review.service 用于"课时连贯性"审核（维度 8）
-        totalHours: lessonHours,                          // T7
-        minutesPerHour: lessonMinutesPerHour2,            // T8
-      };
-
-      // ── ① 页级结构契约统一（2026-08-20 九节批量审计根治）─────────────────
-      //   旧链路：generateWithRetry（formal-generator 五段时间轴重写）——把 draft 层
-      //   "以每页 PPT 为口播骨架"铁律生成的页级结构整个打碎（9节实测页标题匹配 1-4/13），
-      //   且 formal-generator 的 ensureSentence 硬插固定开场句造成跨节逐字雷同（3/9节同句）。
-      //   新链路：**页级 draft 就是正式稿基底**（结构不重排），质量把关交给下方
-      //   reviewAndRevise 9 维审核 + 修订。老师单节路径（draft 直接导出）与批量路径自此同源。
-      console.log(`[v2:lessonGenerateFormal] 页级契约链路：draft 基底 → reviewAndRevise（9 维度审核）`);
-      const result = { script: priorDraft, audit: null };
-      const retryQuality = null;
-      const attempts = 0;
-      const exhausted = false;
-
-      // ── ② reviewAndRevise：9 维度审核（referenceFusionDepth / fiveStepTransform / timelineConsistency）──
-      let reviewMeta = null;
-      let finalScript = result?.script || '';
-      const hasRichContext = Boolean(notebookContext.softwareTools || notebookContext.jobTargets || notebookContext.referenceContext);
-      const skipReview = payload.skipReview === true;
-
-      if (hasRichContext && !skipReview && aiClient && finalScript) {
-        try {
-          reviewMeta = await reviewAndRevise({
-            script: finalScript,
-            notebookContext,
-            aiClient,
-            autoRevise: true,
-          });
-          if (reviewMeta?.revised_success && reviewMeta.revised) {
-            console.log(`[v2:lessonGenerateFormal] AI 审核触发自动修订（原 ${finalScript.length} 字 → 修订后 ${reviewMeta.revised.length} 字）`);
-            finalScript = reviewMeta.revised;
-          } else if (reviewMeta && reviewMeta.reviewed === false) {
-            // 2026-09-29 B2 遗留①：原来这里对"没审"也打「AI 审核通过：score=0」，日志把 REVIEW_SKIPPED 伪装成通过
-            console.warn(`[v2:lessonGenerateFormal] AI 审核未完成（未经审核，确认前需老师知情）：${reviewMeta.skipReason}`);
-          } else {
-            console.log(`[v2:lessonGenerateFormal] AI 审核通过：score=${reviewMeta?.score} attempts=${reviewMeta?.attempts || 1} subscores=${JSON.stringify(reviewMeta?.subscores || {})}`);
-          }
-        } catch (e) {
-          console.warn(`[v2:lessonGenerateFormal] reviewAndRevise 失败（不阻断）：${e.message}`);
-        }
-      }
-
-      // F73（2026-08-27）：无据阈值确定性清洗。F71/F72 两轮 prompt 实验都压不住
-      //   "准确率低于 92% 就回退"（老师三次实测该数字均在）→ 转代码层，零 AI 成本。
-      try {
-        const sanitizer = require('../../services/lecture-threshold-sanitizer.service');
-        const r = sanitizer.sanitizeUnanchoredThresholds(finalScript, {
-          materials: Array.isArray(notebook?.courseMaterials) ? notebook.courseMaterials : [],
-          courseFacts: notebook?.courseFacts || null,
-        });
-        if (r.changes.length) {
-          console.log(`[v2:lessonGenerateFormal] 无据阈值清洗 ${r.changes.length} 处：${r.changes.slice(0, 4).join('；')}`);
-          finalScript = r.text;
-        }
-      } catch (e) { console.warn('[v2:lessonGenerateFormal] 阈值清洗失败（不阻断）：' + e.message); }
-
-      return {
-        success: true,
-        data: {
-          finalScript,
-          audit: result?.audit || null,
-          lessonMeta,
-          referenceFilterAudit,   // 2026-05-15 加固问题一 B：相关性过滤审计明细
-          textbookRetrieval: formalTextbookReceipt,   // v4.8 第③批（P1-4）：正式稿也给回执 {matchedFiles, matchedSegments, dropped, reason}
-          // 质量元数据（前端可显示给老师）
-          qualityMeta: {
-            attempts,                              // 重试次数
-            exhausted,                             // 是否耗尽重试仍不达标
-            retryQuality,                          // 最后一次质量评分
-            reviewScore: reviewMeta?.score || null,
-            reviewSubscores: reviewMeta?.subscores || null,
-            // 2026-08-07（审计 H-5）："没审"和"审过"必须可区分。
-            //   reviewed=false 时 reviewSkipped=true + 原因，前端据此显示"⚠ 本稿未经 AI 审核"。
-            reviewSkipped: reviewMeta ? reviewMeta.reviewed === false : true,
-            reviewSkipReason: reviewMeta?.skipReason || (reviewMeta ? '' : '未启用审核'),
-            // 2026-09-29 B2 遗留①：审核调用次数（解析失败重试一次）+ 每次失败的诊断（原因 / finish_reason / token / 回复首尾 200 字）
-            reviewAttempts: reviewMeta?.attempts || 0,
-            reviewParseFailures: Array.isArray(reviewMeta?.parseFailures) ? reviewMeta.parseFailures : [],
-            reviewSuggestions: reviewMeta?.suggestions || [],
-            // 2026-05-15 v4.1.4：把 review issues 也带给前端，否则老师看不到 AI 具体指出哪里有问题
-            reviewIssues: Array.isArray(reviewMeta?.issues) ? reviewMeta.issues : [],
-            reviewSummary: reviewMeta?.summary || '',
-            revisedByReview: !!reviewMeta?.revised_success,
-          },
-        },
-      };
+        const r = require('../../services/lecture-threshold-sanitizer.service').sanitizeUnanchoredThresholds(text, { materials: Array.isArray(notebook?.courseMaterials) ? notebook.courseMaterials : [], courseFacts: notebook?.courseFacts || null });
+        if (r.changes.length) text = r.text;
+      } catch (_) { /* 清洗失败不阻断 */ }
+      const { script, audit } = lt.finalize(text, { adultLearners: isAdultLearners(notebook) });
+      return { success: true, data: { finalScript: script, lectureFormat: 'topic', lessonMeta, audit: null, qualityMeta: lt.qualityMetaOf(audit) } };
     } catch (e) {
       console.error('[v2:lessonGenerateFormal] 异常：', e);
       return { success: false, error: e.message };
@@ -1394,7 +946,9 @@ function register(ipcMain, getDeps) {
       const before = reviewSvc.reviewLectureLesson(artifact, { scheduleRow, notebook });
       const meta = artifact.metadata || {};
       const hours = (Number(meta.theoryHours) || 0) + (Number(meta.practiceHours) || 0) || Number(meta.totalHours) || 2;
-      const { instruction, fixableCount, skipped } = autofix.buildCombinedInstruction(before.findings, { hours });
+      const lfx = require('../../../shared/lecture-format');
+      const topicLecture = lfx.isTopicLecture(String(artifact.content?.finalScript || artifact.content?.draftScript || ''));   // 2026-10-04 专题讲义换一套修复指令
+      const { instruction, fixableCount, skipped } = autofix.buildCombinedInstruction(before.findings, { hours, topic: topicLecture });
       if (!fixableCount) {
         return { success: true, data: { nothingToFix: true, before: before.findings, skipped, lessonNumber } };
       }
@@ -1415,6 +969,7 @@ function register(ipcMain, getDeps) {
         return { success: false, error: `AI 修复失败：${e.message}` };
       }
       patched = String(patched || '').trim();
+      if (topicLecture) patched = lfx.toReaderVersion(patched);   // AI 新加的〔来源〕归到文末，原有出处保留（幂等）
 
       // ② 修后校验：AI 把稿子改坏就拒收（页骨架不减、正文不缩水超10%）
       const check = autofix.validatePatchedScript(script, patched);

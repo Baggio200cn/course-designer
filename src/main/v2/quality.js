@@ -54,6 +54,9 @@ function isSectionLineMarker(line) {
 }
 
 function teacherNarrationCharCount(text) {
+  // 2026-10-04 专题讲义（没有「教师讲述」标记）：整篇正文就是口播，按正文计（不含标题 / 文末出处）——格式判定唯一实现 shared/lecture-format
+  const lf = require('../../shared/lecture-format');
+  if (lf.isTopicLecture(text)) return lf.bodyCharCount(text);
   const lines = String(text || '').split(/\r?\n/);
   const parts = [];
   let mode = '';
@@ -287,6 +290,10 @@ function validateLectureStage(lectureData = {}, options = {}) {
       if (b.ok) { narrationBudget = b; minNarration = b.min; maxNarration = b.max; }
     } catch (_) { /* 预算算不出来就用旧常数，不阻断 */ }
   }
+  // 2026-10-04 专题讲义（课后可当文章读）：没有「教师讲述 / 课堂动作」结构是格式本身，不是缺陷；
+  //   篇幅按每学时 2000–4500 字（生成端目标 3000/学时，见 lecture-topic.service.charBudget），不按口播分钟预算卡
+  const isTopicLecture = require('../../shared/lecture-format').isTopicLecture(lectureData && lectureData.finalScript);
+  if (isTopicLecture) { minNarration = Math.round(2000 * totalHours); maxNarration = Math.round(4500 * totalHours); }
   const errors = [];
   const warnings = [];
   const reviewReasons = [];
@@ -328,13 +335,13 @@ function validateLectureStage(lectureData = {}, options = {}) {
     /结尾必须/
   ].filter((pattern) => pattern.test(finalScript));
 
-  if (draftCount === 0) warnings.push('讲稿 A/B/C 草稿尚未生成');
+  if (isTopicLecture) { /* 专题讲义一步出稿，没有 A/B/C 候选稿，不报候选稿类提醒 */ } else if (draftCount === 0) warnings.push('讲稿 A/B/C 草稿尚未生成');
   else if (draftCount < 3) {
     warnings.push('讲稿 A/B/C 草稿未全部生成');
     reviewReasons.push('讲稿草稿未完整生成，建议补齐后再确认正式稿。');
   }
   ['a', 'b', 'c'].forEach((key) => {
-    if (!draftChecks[key].hasContent) return;
+    if (isTopicLecture || !draftChecks[key].hasContent) return;
     if (!draftChecks[key].hasStructure) {
       warnings.push(`${key.toUpperCase()} 稿缺少完整讲稿结构`);
       reviewReasons.push(`当前 ${key.toUpperCase()} 稿仍不像完整候选讲稿，建议重新生成后再选稿。`);
@@ -357,7 +364,7 @@ function validateLectureStage(lectureData = {}, options = {}) {
   } else {
     // B9 续：AI 用 `### 教师讲述`（无冒号）输出时，原 /教师讲述[:：]/ 要求冒号会误判为缺结构。
     // 改为只检查关键词存在（"教师讲述" + "课堂动作"），冒号可选。
-    if (!/教师讲述/.test(finalScript) || !/课堂动作/.test(finalScript)) {
+    if (!isTopicLecture && (!/教师讲述/.test(finalScript) || !/课堂动作/.test(finalScript))) {
       const message = '正式讲稿缺少”教师讲述 / 课堂动作”结构';
       if (requireFinal) errors.push(message);
       else warnings.push(message);
@@ -502,40 +509,7 @@ function validateLectureStage(lectureData = {}, options = {}) {
     }
   }
 
-  // ── 2026-05-16 v4.2.0 Phase A'-7：PPT 页覆盖率校验 ──────────────────────
-  // 仅当 options.pptPages 提供时启用（design-first / lecture-from-ppt 流程）
-  // 老 v4.1.x lecture-only 流程 options 不带 pptPages，此段跳过保证向后兼容
-  let pptCoverageResult = null;
-  if (Array.isArray(options.pptPages) && options.pptPages.length > 0 && finalScript) {
-    // 用 lecture-from-ppt-generator 暴露的 checkPptCoverage 做校验
-    try {
-      const { checkPptCoverage } = require('../script/lecture-from-ppt-generator');
-      pptCoverageResult = checkPptCoverage(finalScript, options.pptPages);
-
-      if (pptCoverageResult.missingSlides.length > 0) {
-        const message = `讲稿缺失 ${pptCoverageResult.missingSlides.length} 张 PPT 页对应段落（缺：SLIDE-${pptCoverageResult.missingSlides.slice(0, 5).join(', SLIDE-')}${pptCoverageResult.missingSlides.length > 5 ? '...' : ''}）`;
-        if (requireFinal) errors.push(message);
-        else warnings.push(message);
-        reviewReasons.push(`讲稿与 PPT 不对齐：${pptCoverageResult.missingSlides.length} 张 PPT 页没有对应口播段，建议重新生成或人工补齐。`);
-      }
-      if (pptCoverageResult.duplicateSlides.length > 0) {
-        const message = `讲稿出现重复 SLIDE 编号：${pptCoverageResult.duplicateSlides.join(', ')}`;
-        if (requireFinal) errors.push(message);
-        else warnings.push(message);
-        reviewReasons.push('讲稿出现重复 SLIDE 编号，可能造成讲述顺序混乱。');
-      }
-      if (pptCoverageResult.outOfRange.length > 0) {
-        warnings.push(`讲稿存在超出 PPT 页数范围的 SLIDE 编号：${pptCoverageResult.outOfRange.join(', ')}`);
-        reviewReasons.push('讲稿中存在超出 PPT 总页数的 SLIDE 编号，建议清理。');
-      }
-      if (pptCoverageResult.tooShort.length > 0) {
-        warnings.push(`讲稿有 ${pptCoverageResult.tooShort.length} 张 SLIDE 段落过短（<30 字），可能是空话`);
-        reviewReasons.push(`讲稿中部分 SLIDE 段落过短（SLIDE-${pptCoverageResult.tooShort.slice(0, 3).join(', SLIDE-')}），建议补充实质讲述内容。`);
-      }
-    } catch (_) {
-      // 加载失败不影响主流程
-    }
-  }
+  // 2026-10-04 逐页讲稿形式取消：原「PPT 页覆盖率（SLIDE-N 对应）」校验随旧生成器一并删除
 
   return {
     stage: 'lecture',
@@ -558,7 +532,7 @@ function validateLectureStage(lectureData = {}, options = {}) {
       transitionCoverage: transitions,
       questionCount: questions,
       // v4.2.0 Phase A'-7：PPT 覆盖率（仅 design-first 流程注入 pptPages 时有值）
-      pptCoverage: pptCoverageResult,
+      pptCoverage: null,   // 2026-10-04 逐页覆盖校验已删，保留字段兼容旧读取方
     }
   };
 }

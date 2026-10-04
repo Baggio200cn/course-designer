@@ -187,7 +187,7 @@ function diffCount(tmA, tmB, corpus) {
   const directReq = files.filter((f) => /\.(js|jsx)$/.test(f) && f !== 'src/shared/teaching-mode.js' && /require\([^)]*norm-pack['"]\)/.test(read(f)));
   ok(directReq.length === 0, `消费方不直接 require norm-pack（经 teaching-mode 门面）${directReq.length ? ' ← ' + directReq.join(', ') : ''}`);
   const consumers = ['src/main/export/ppt.js', 'src/main/export/design-word.js', 'src/main/export/report-export.js', 'src/main/export/report-html2.js', 'src/main/index.js', 'src/main/ipc/media.handlers.js',
-    'src/main/ipc/v2/lesson.handlers.js', 'src/main/ipc/v2/ppt.handlers.js', 'src/main/ipc/v2/report.handlers.js', 'src/main/script/lecture-from-ppt-generator.js', 'src/main/script/ppt-pipeline-v2.js',
+    'src/main/ipc/v2/lesson.handlers.js', 'src/main/ipc/v2/ppt.handlers.js', 'src/main/ipc/v2/report.handlers.js', 'src/main/script/ppt-pipeline-v2.js',
     'src/main/services/batch-review.service.js', 'src/main/services/design.service.js', 'src/main/services/diagram.service.js', 'src/main/services/l3-judge.service.js', 'src/main/services/lecture-budget.service.js',
     'src/main/services/ppt-reference-gate.service.js', 'src/main/services/report.service.js', 'src/main/v2/course-flow-segments.js', 'src/main/v2/runtime.js'];
   ok(consumers.every((f) => /shared\/teaching-mode/.test(read(f))), `${consumers.length} 个消费文件仍只经 shared/teaching-mode（签名不变）`);
