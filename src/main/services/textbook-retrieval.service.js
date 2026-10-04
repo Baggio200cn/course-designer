@@ -53,6 +53,23 @@ function materialsForLesson(list, lessonNumber) {
   if (!ln || !Array.isArray(list)) return Array.isArray(list) ? list : [];
   return list.filter((m) => { const f = lessonOfFileName(m && m.fileName); return !f || f === ln; });
 }
+/**
+ * 产物文本里〔来源：文件·第N段〕引用了别节编号文件的文件名（2026-10-04 复核用；与 materialsForLesson 同一个 lessonOfFileName）。
+ * 老师批量验收：第 2–9 节设计是素材按节限定之前生成的旧版，第 3 节引了 02-rightmodel.md 第 520 段。
+ */
+function crossLessonCitations(text, lessonNumber) {
+  const ln = Number(lessonNumber) || 0;
+  if (!ln) return [];
+  const out = new Set();
+  for (const m of String(text || '').matchAll(/〔来源：([^〕]+)〕/g)) {
+    for (const part of m[1].split(/[；;]/)) {
+      const f = part.split('·')[0].trim();
+      const n = lessonOfFileName(f);
+      if (n && n !== ln) out.add(f);
+    }
+  }
+  return [...out];
+}
 
 /** 由 index.js 在 db 就绪后注入：检索服务不自己造 db */
 function configure({ getDb = null, getEmbedder = null } = {}) { _cfg.getDb = getDb; _cfg.getEmbedder = getEmbedder; }
@@ -550,6 +567,7 @@ function buildSearchUrls(query) {
 
 module.exports = {
   lessonOfFileName,
+  crossLessonCitations,
   materialsForLesson,
   retrieveForLesson,
   retrieveForLessonAsync,

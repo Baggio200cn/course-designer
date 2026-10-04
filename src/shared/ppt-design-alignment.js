@@ -11,9 +11,9 @@
  * 规则（生成端只对非五段课程调用；广纺织产物逐字不变，铁律 6）：
  *   dropRecapPages：一页的要点覆盖了设计「教学难点」≥ 2 条（双字重合 ≥ 45%）或「教学重点」≥ max(2, 60%) 条（≥ 60%）→ 这是一页重难点复述页；
  *     整节只留第一张，后面的删掉（操作步骤 / 路线图 / 验收 / 练习 / 总结 / 谢谢 / 封面不动）。阈值用第 1 节真页面校准：复述页 3/3，其余页 ≤ 1。
- *   capReminderPoints：数据合规 / 脱敏这类提醒——标题就是讲它的页不动；其余页第一次出现保留，之后再出现删掉（每页至少留 2 条）。
+ *   capReminderPoints：数据合规 / 脱敏这类提醒全课只讲一处（专讲页优先，否则第一次出现处）；其余页只删提醒那一小句（2026-10-04 收紧，见函数注释）。
  *   fixRouteTitle：路线图页标题写成「学习目标 / 教学目标」→ 改「本节流程」（它列的是环节，不是目标）。
- *   ensureObjectivesPage：课件里没有一页真正列出目标 → 用设计的知识 / 技能 / 素养目标在封面后补一页「学习目标」。
+ *   ensureObjectivesPage：课件里没有一页真正列出目标 → 用设计的知识 / 技能 / 素养目标在封面后补一页「学习目标」；有目标页但没分三维 → 改写成三维（2026-10-04）。
  *   alignHomework：总结页里写作业的那条和设计课后作业对不上（双字重合 < 30%）→ 换成设计原文。
  *   每处改动记在页上 _designFix（批量复核据此告诉老师改了什么）。
  */
@@ -54,21 +54,56 @@ function dropRecapPages(pages, design) {
   return { pages: out, changes };
 }
 
-function capReminderPoints(pages, { minKeep = 2 } = {}) {
-  const changes = []; let seen = false;
-  for (const p of arr(pages)) {
-    if (!p) continue;
+/**
+ * 2026-10-04 老师批量验收（第 1/2/3/4/8 节合规提醒 3–8 处）：旧规则「每页至少留 2 条、步骤 / 验收 / 总结页整页豁免」，
+ *   提醒都挤在豁免页和 ≤2 条的页上，等于没管。新规则：
+ *   ① 专讲合规的页（标题含 合规 / 安全 / 脱敏 / 保密）全课只认第一张，它就是「讲一次」的地方；
+ *   ② 没有专讲页 → 全课第一次出现的那条保留；
+ *   ③ 其余所有页（含步骤 / 验收 / 总结页，学习目标页除外——素养目标是设计原文）：只删提醒那一小句，
+ *      要点其余内容保留（「课堂表现：考勤、参与度及合规遵守情况」→「课堂表现：考勤、参与度」）；删完不成句的整条去掉，但每页至少留 1 条。
+ */
+const CLAUSE_SEP_RE = /(?<=[，,；;。])/;
+const TOKEN_SEP_RE = /(、|以及|及|和|与|并)/;
+function stripReminder(s) {
+  const out = String(s == null ? '' : s).split(CLAUSE_SEP_RE).map((clause) => {
+    if (!REMINDER_RE.test(clause)) return clause;
+    const tail = (clause.match(/[，,；;。]$/) || [''])[0];
+    const toks = clause.replace(/[，,；;。]$/, '').split(TOKEN_SEP_RE);
+    const kept = [];
+    for (let i = 0; i < toks.length; i += 2) {
+      if (REMINDER_RE.test(toks[i]) || !toks[i].trim()) continue;
+      if (kept.length) kept.push(toks[i - 1] || '');
+      kept.push(toks[i]);
+    }
+    const c = kept.join('').trim();
+    return c.replace(/[：:]$/, '').length >= 4 ? c + tail : '';
+  }).join('');
+  return out.replace(/^[，,；;。、\s]+|[，,；;、\s]+$/g, '').trim();
+}
+function isObjectivesPage(p) { return Boolean(p) && OBJ_TITLE_RE.test(String(p.title || '')) && !/路线图/.test(String(p.pageType || '')); }
+
+function capReminderPoints(pages) {
+  const changes = [];
+  const list = arr(pages).filter(Boolean);
+  const dedicated = list.find((p) => REMINDER_TITLE_RE.test(String(p.title || '')) && arr(p.keyContent).some((it) => REMINDER_RE.test(text(it))));
+  let seen = Boolean(dedicated);
+  for (const p of list) {
+    if (p === dedicated || isObjectivesPage(p)) continue;
     const items = arr(p.keyContent);
-    const has = items.some((it) => REMINDER_RE.test(text(it)));
-    // 专讲它的页、步骤 / 验收 / 总结等结构页：不删，只记「已经讲过」
-    if (REMINDER_TITLE_RE.test(String(p.title || '')) || PROTECTED_RE.test(String(p.pageType || ''))) { if (has) seen = true; continue; }
-    let kept = items.slice();
-    items.forEach((it) => {
-      if (!REMINDER_RE.test(text(it))) return;
-      if (!seen) { seen = true; return; }
-      if (kept.length > minKeep) { kept = kept.filter((x) => x !== it); changes.push({ pageNumber: p.pageNumber, removed: text(it) }); }
-    });
-    if (kept.length !== items.length) { p.keyContent = kept; note(p, '删掉重复的合规提醒（全课第一次出现处已讲）'); }
+    const out = []; let changed = false;
+    for (const it of items) {
+      const t = text(it);
+      if (!REMINDER_RE.test(t)) { out.push(it); continue; }
+      if (!seen) { seen = true; out.push(it); continue; }
+      changed = true;
+      const st = stripReminder(t);
+      changes.push({ pageNumber: p.pageNumber, removed: t, kept: st });
+      if (st.length >= 6) {
+        if (typeof it === 'string') out.push(st);
+        else { const o = { ...it }; ['text', 'main', 'title', 'desc'].forEach((k) => { if (typeof o[k] === 'string') o[k] = stripReminder(o[k]); }); out.push(o); }
+      }
+    }
+    if (changed && out.length) { p.keyContent = out; note(p, '删掉重复的合规提醒（全课只在一处讲）'); }
   }
   return changes;
 }
@@ -94,18 +129,33 @@ function objectivesOf(design) {
   return rows;
 }
 
-/** 课件里没有真正的目标页 → 封面后补一页；返回补上的页或 null */
+function objectivesPoints(rows) { return rows.map(([k, v]) => capPoint(`${k}：${v.join('；')}`)); }
+
+/**
+ * 课件里没有真正的目标页 → 封面后补一页；有目标页但没按「知识 / 技能 / 素养」三类写（2026-10-04 老师验收：9 节全是
+ *   「掌握 / 理解 / 熟悉」一维）→ 把要点换成设计的三维目标原文。返回补上 / 改写的页或 null。
+ */
 function ensureObjectivesPage(pages, design) {
   const list = arr(pages);
-  if (list.some((p) => p && OBJ_TITLE_RE.test(String(p.title || '')) && !/路线图/.test(String(p.pageType || '')))) return null;
   const rows = objectivesOf(design);
+  const existing = list.find(isObjectivesPage);
+  if (existing) {
+    const pts = arr(existing.keyContent).map(text);
+    const labelled = ['知识', '技能', '素养'].every((k) => pts.some((x) => x.includes(k)));
+    if (labelled || rows.length < 2) return null;
+    existing.keyContent = objectivesPoints(rows);
+    existing.subtitle = rows.map(([k]) => k.replace('目标', '')).join(' · ') + ' 三维目标';
+    note(existing, `学习目标按教学设计的${rows.map(([k]) => k.replace('目标', '')).join(' / ')}三维目标改写（原来没分维度）`);
+    existing._objectivesRewritten = true;
+    return existing;
+  }
   if (!rows.length) return null;
   const tpl = list.find((p) => p && /知识讲解/.test(String(p.pageType || ''))) || {};
   const page = {
     pageType: '知识讲解',
     title: '学习目标',
     subtitle: rows.map(([k]) => k.replace('目标', '')).join(' · ') + ' 三维目标',
-    keyContent: rows.map(([k, v]) => capPoint(`${k}：${v.join('；')}`)),
+    keyContent: objectivesPoints(rows),
     speakerNotes: '先明确本节的学习目标：知识、技能、素养三个维度，学完要能做到哪些事。后面每个环节都围绕这几条展开。',
     imagePrompt: '', imageCaption: '', needImage: Boolean(tpl.needImage),
     sourceSection: 'teachingObjectives.knowledge', sourceDesignSection: 'teachingObjectives.knowledge',
@@ -136,12 +186,43 @@ function alignHomework(pages, design) {
     note(page, `作业改为教学设计的课后作业原文（原来写的是「${cur.slice(0, 30)}」）`);
     return { pageNumber: page.pageNumber, from: cur, to };
   }
+  // 2026-10-04 第 9 节：作业写了，但两条都没带「作业」二字（学生看不出那是作业，旧规则也认不出）→ 与设计作业相近的条目合成一条「课后作业：原文」
+  const like = items.map((it, i) => [i, text(it)]).filter(([, t]) => hw.some((h) => pointSimilarity(h, t) >= 0.3));
+  if (like.length) {
+    const first = like[0][0]; const drop = new Set(like.slice(1).map(([i]) => i));
+    const from = like.map(([, t]) => t).join('；');
+    page.keyContent = items.map((it, i) => (i === first ? to : it)).filter((_, i) => !drop.has(i));
+    note(page, `作业条目标明「课后作业」并用教学设计原文（原来是「${from.slice(0, 30)}」，看不出是作业）`);
+    return { pageNumber: page.pageNumber, from, to };
+  }
   if (items.length < 5) { page.keyContent = items.concat([to]); note(page, '补上教学设计的课后作业'); return { pageNumber: page.pageNumber, from: '', to }; }
-  return null;
+  page.keyContent = items.slice(0, items.length - 1).concat([to]);
+  note(page, `总结页要点已满 5 条且没有作业：最后一条「${text(items[items.length - 1]).slice(0, 20)}」换成教学设计的课后作业`);
+  return { pageNumber: page.pageNumber, from: text(items[items.length - 1]), to };
+}
+
+/**
+ * 2026-10-04 老师验收：FDE 学员是在职工程师，讲者备注称「同学们」不得体（第 2/3/4/5/7 节）。
+ *   只在 teaching-mode.isAdultLearners 判为成人学员时由生成端调用；改要点和讲者备注里的称呼。
+ */
+const ADDRESS_RULES = [[/同学们/g, '大家'], [/各位同学/g, '各位'], [/(?<![共陪])同学(?!们)/g, '学员']];
+function addressAdults(pages) {
+  const changes = [];
+  const fix = (s) => ADDRESS_RULES.reduce((acc, [re, to]) => acc.replace(re, to), String(s));
+  for (const p of arr(pages)) {
+    if (!p) continue;
+    let n = 0;
+    if (typeof p.speakerNotes === 'string') { const t = fix(p.speakerNotes); if (t !== p.speakerNotes) { p.speakerNotes = t; n += 1; } }
+    const before = arr(p.keyContent);
+    const kc = before.map((it) => (typeof it === 'string' ? fix(it) : it));
+    if (kc.some((x, i) => x !== before[i])) { p.keyContent = kc; n += 1; }
+    if (n) changes.push({ pageNumber: p.pageNumber });
+  }
+  return changes;
 }
 
 /** 课件生成端一次调完；返回 { pages, report }（页号按顺序重排） */
-function alignPagesToDesign(pages, design) {
+function alignPagesToDesign(pages, design, { adultLearners = false } = {}) {
   if (!design || typeof design !== 'object') return { pages, report: null };
   const r1 = dropRecapPages(pages, design);
   let out = r1.pages;
@@ -149,8 +230,9 @@ function alignPagesToDesign(pages, design) {
   const route = fixRouteTitle(out);
   const obj = ensureObjectivesPage(out, design);
   const hw = alignHomework(out, design);
+  const address = adultLearners ? addressAdults(out) : [];
   out = out.map((p, i) => ({ ...p, pageNumber: i + 1 }));
-  return { pages: out, report: { recapDropped: r1.changes, remindersDropped: reminders, routeRenamed: route, objectivesAdded: Boolean(obj), homework: hw } };
+  return { pages: out, report: { recapDropped: r1.changes, remindersDropped: reminders, routeRenamed: route, objectivesAdded: Boolean(obj && !obj._objectivesRewritten), objectivesRewritten: Boolean(obj && obj._objectivesRewritten), homework: hw, addressFixed: address } };
 }
 
-module.exports = { alignPagesToDesign, dropRecapPages, capReminderPoints, fixRouteTitle, ensureObjectivesPage, alignHomework, isRecap, homeworkOf, objectivesOf, REMINDER_RE };
+module.exports = { alignPagesToDesign, dropRecapPages, capReminderPoints, stripReminder, fixRouteTitle, ensureObjectivesPage, alignHomework, addressAdults, isRecap, homeworkOf, objectivesOf, REMINDER_RE };
