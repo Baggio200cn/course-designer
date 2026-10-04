@@ -707,9 +707,18 @@ function register(ipcMain, getDeps) {
           const r = require('../../services/lecture-threshold-sanitizer.service').sanitizeUnanchoredThresholds(String(raw), { materials: Array.isArray(notebook?.courseMaterials) ? notebook.courseMaterials : [], courseFacts: notebook?.courseFacts || null });
           if (r.changes.length) { console.log(`[v2:lessonGenerateDraft] 无据阈值清洗 ${r.changes.length} 处`); raw = r.text; }
         } catch (e) { console.warn('[v2:lessonGenerateDraft] 阈值清洗失败（不阻断）：' + e.message); }
-        const { script, audit } = lt.finalize(raw, { adultLearners });
+        // 2026-10-04 老师拍板「禁编造 + 自动核查 + 定点改写」：亲历 / 虚构案例 / 无据数字 → 只改那几句一轮 → 再体检，仍有就标出待老师知情
+        const anchorText = lt.anchorTextOf({ notebook, designData, pptPages: pptPagesArr, lessonNumber: lessonMeta.lessonNumber });
+        const suspects = lt.suspectsOf(raw, anchorText);
+        let repair = null;
+        if (suspects.length) {
+          const rp = await lt.repairSuspects({ aiClient, raw, suspects });
+          raw = rp.raw; repair = { found: suspects.length, repaired: rp.repaired, left: lt.suspectsOf(raw, anchorText).length };
+          console.log(`[v2:lessonGenerateDraft] 编造 / 无据数字 ${suspects.length} 处 → 定点改写${rp.repaired ? '' : '（未采用）'} → 剩 ${repair.left} 处`);
+        }
+        const { script, audit } = lt.finalize(raw, { adultLearners, anchorText });
         const qualityMeta = lt.qualityMetaOf(audit);
-        const sourceReceipt = { format: 'topic', chars: audit.chars, sections: audit.sections, endnotes: audit.endnotes, issues: audit.issues, retrieval: retrievalMeta, summary: `专题讲义 ${audit.chars} 字 · ${audit.sections} 个板块 · 出处 ${audit.endnotes} 条${audit.issues.length ? ` · 待看 ${audit.issues.length} 项` : ' · 自动核查通过'}` };
+        const sourceReceipt = { format: 'topic', chars: audit.chars, sections: audit.sections, endnotes: audit.endnotes, issues: audit.issues, repair, retrieval: retrievalMeta, summary: `专题讲义 ${audit.chars} 字 · ${audit.sections} 个板块 · 出处 ${audit.endnotes} 条${repair ? ` · 编造 / 无据 ${repair.found} 处已定点改写（剩 ${repair.left}）` : ''}${audit.issues.length ? ` · 待看 ${audit.issues.length} 项` : ' · 自动核查通过'}` };
         console.log('[v2:lessonGenerateDraft] ' + sourceReceipt.summary);
         let savedId = Number(payload.lessonId) || 0;
         try {
@@ -773,7 +782,11 @@ function register(ipcMain, getDeps) {
         const r = require('../../services/lecture-threshold-sanitizer.service').sanitizeUnanchoredThresholds(text, { materials: Array.isArray(notebook?.courseMaterials) ? notebook.courseMaterials : [], courseFacts: notebook?.courseFacts || null });
         if (r.changes.length) text = r.text;
       } catch (_) { /* 清洗失败不阻断 */ }
-      const { script, audit } = lt.finalize(text, { adultLearners: isAdultLearners(notebook) });
+      // 与生成端同一份核对依据（本节素材 + 设计 + 课程级事实 + 课件）：老师改过的稿也查编造 / 无据数字（只标不改）
+      const _arts = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId }) : [];
+      const _ppt = pickPptForLesson(_arts, lessonMeta.lessonNumber);
+      const anchorText = lt.anchorTextOf({ notebook, designData: pickDesignForLesson(_arts, lessonMeta.lessonNumber), pptPages: (_ppt && _ppt.content && (_ppt.content.pptPages || _ppt.content.pages)) || [], lessonNumber: lessonMeta.lessonNumber });
+      const { script, audit } = lt.finalize(text, { adultLearners: isAdultLearners(notebook), anchorText });
       return { success: true, data: { finalScript: script, lectureFormat: 'topic', lessonMeta, audit: null, qualityMeta: lt.qualityMetaOf(audit) } };
     } catch (e) {
       console.error('[v2:lessonGenerateFormal] 异常：', e);

@@ -14,6 +14,8 @@ const REF_TITLE = '参考与出处';
 const REF_HEAD_RE = /^#{2,3}\s*参考与出处\s*$/m;
 const INLINE_CITE_RE = /\s*〔来源：([^〕]+)〕/g;
 const PAGE_MARK_RE = /(^|\n)\s*#{1,3}\s*第\s*\d+\s*页|【SLIDE-\d+】/;
+// 2026-10-04 第 1 节实测：AI 把给系统的话写进了正文「（注：所有引用标注已按要求插入，系统将自动归集至文末参考与出处板块）」——整行删
+const META_NOTE_RE = /^\s*[（(]?\s*注\s*[:：][^\n]*(引用|出处|来源|标注)|系统(将|会)自动(归集|移|整理|汇总)|(引用|出处|来源)标注已按要求/;
 const NL = '\n';
 
 /** 文本是不是专题讲义格式（文末有「参考与出处」，或没有逐页 / 教师讲述标记且有 ## 小标题） */
@@ -59,10 +61,17 @@ function compressParas(nums) {
 /** 〔来源：…〕里的内容 → [{ file, paragraphs:[] }]；「课程级事实」记为 file='课程级事实' */
 function parseCiteInner(inner) {
   const out = [];
-  for (const part of String(inner || '').split(/[；;]/)) {
+  // 2026-10-04 第 1 节实测：AI 会写「01-x.md·第2段、课程级事实」「本节教学设计难点、课件·工具适配方法」——「、」后面不是数字也算分隔
+  for (const part of String(inner || '').split(/[；;]|、(?=\s*[^\d\s、,，\-–~～])/)) {
     const p = part.trim();
     if (!p) continue;
     if (/^课程级事实/.test(p)) { out.push({ file: '课程级事实', paragraphs: [] }); continue; }
+    // 课件 / 教学设计不是素材文件，定位不到段落——统一归为「本节课件」「本节教学设计」（不带段号）
+    if (/^(本节)?(课件|PPT|ppt)/.test(p)) { out.push({ file: '本节课件', paragraphs: [] }); continue; }
+    if (/^(本节)?教学设计/.test(p)) { out.push({ file: '本节教学设计', paragraphs: [] }); continue; }
+    // 「x.md·第74段、第268段」切开后的「第268段」→ 接回前一个文件
+    const only = p.match(/^第\s*([\d、,，\-–~～\s]+)\s*段$/);
+    if (only) { const prev = out[out.length - 1]; if (prev && prev.paragraphs) prev.paragraphs.push(...expandParas(only[1])); continue; }
     const m = p.match(/^(.+?)\s*[·・]\s*第\s*([\d、,，\-–~～\s]+)\s*段$/);
     if (m) out.push({ file: m[1].trim(), paragraphs: expandParas(m[2]) });
     else out.push({ file: p, paragraphs: [] });
@@ -88,7 +97,7 @@ function toReaderVersion(raw) {
   // 幂等：已是读者版（老师改过再走一遍）时，原有文末出处保留并与新标注合并；AI 自写的非规范行（解析不出来的）丢弃
   for (const e of parseEndnotes(src)) add(e.section, e.file, e.paragraph ? [e.paragraph] : []);
   let inCode = false;
-  const lines = body.split(NL).map((line) => {
+  const lines = body.split(NL).filter((line) => !META_NOTE_RE.test(line)).map((line) => {
     if (/^\s*```/.test(line)) { inCode = !inCode; return line; }
     if (inCode) return line;
     const h = line.match(/^##\s+(.+?)\s*$/);
@@ -117,11 +126,13 @@ function parseEndnotes(text) {
     const m = line.match(/^\s*[-*]\s*(.+?)\s*——\s*(.+)$/);   // 只认「——」：板块标题里常有连字符（probe-based）
     if (!m) continue;
     for (const part of m[2].split(/[；;]/)) {
-      const p = part.trim();
+      // 文末写法「x.md 第1、2段」→ 规范成「x.md·第1、2段」后与正文标注同一解析（混写 / 课件 / 教学设计也一并归一）
+      const p = part.trim().replace(/^(.+?\S)\s+第(?=\s*\d)/, '$1·第');
       if (!p) continue;
-      const f = p.match(/^(.+?)\s*第\s*([\d、,，\-–~～\s]+)\s*段$/);
-      if (f) expandParas(f[2]).forEach((n) => out.push({ section: m[1].trim(), file: f[1].trim(), paragraph: n }));
-      else out.push({ section: m[1].trim(), file: p, paragraph: 0 });
+      for (const c of parseCiteInner(p)) {
+        if (c.paragraphs.length) c.paragraphs.forEach((n) => out.push({ section: m[1].trim(), file: c.file, paragraph: n }));
+        else out.push({ section: m[1].trim(), file: c.file, paragraph: 0 });
+      }
     }
   }
   return out;
@@ -164,8 +175,24 @@ const CLASSROOM_RES = [
   [/(上|下)一页|这一页|本页|第\s*\d+\s*页/, '页码 / 翻页'],
 ];
 /**
+ * 2026-10-04 第 1 节讲稿实测编造：「我上个月碰到一个中国移动的 FDE 兄弟……」「我自己试过……12 分钟」「某运营商的智慧客服项目……准确率 100%」。
+ *   亲历 / 虚构案例句式（零 AI）——写成「假设 / 设想 / 假如」的假设场景放行。返回可疑句子原文。
+ */
+const ANECDOTE_RES = [
+  /我(上个月|上周|上半年|去年|前段时间|前阵子|之前|以前|自己|亲自|曾经)[^。！？\n]{0,16}(碰到|遇到|试过|做过|带过|接触过|用过|参与|帮)/,
+  /(有个|有一个|有位|一位)[^。！？\n]{0,10}(学员|同事|兄弟|朋友|客户|工程师|老师)/,
+  /(真实的?|实际的?)(落地)?(例子|案例)/,
+  /某(运营商|省|市|银行|企业|公司|地市|政府|政务|行业客户)[^。！？\n]{0,20}(项目|案例|团队)/,
+];
+function sentencesOf(body) { return String(body || '').split(/(?<=[。！？!?\n])/).map((x) => x.trim()).filter(Boolean); }
+function fabricationSuspects(text) {
+  const body = bodyOf(text).replace(/```[\s\S]*?```/g, '');
+  return sentencesOf(body).filter((s) => !/假设|设想|假如/.test(s) && ANECDOTE_RES.some((re) => re.test(s)));
+}
+
+/**
  * 确定性体检（零 AI）：给生成端的回执、确认前的审核门、批量复核共用。
- * @returns {{ chars, sections, inlineCites, endnotes, classroom:string[], studentAddress:number, issues:string[] }}
+ * @returns {{ chars, sections, inlineCites, endnotes, classroom:string[], studentAddress:number, anecdotes:string[], reminders:number, issues:string[] }}
  */
 function auditTopicLecture(text, { adultLearners = false } = {}) {
   const t = String(text || '');
@@ -179,15 +206,21 @@ function auditTopicLecture(text, { adultLearners = false } = {}) {
     if (m) classroom.push(`${label}：「${body.slice(Math.max(0, m.index - 8), m.index + m[0].length + 8).replace(/\s+/g, ' ')}」`);
   }
   if (classroom.length) issues.push(`正文里有课堂指令 / 页码：${classroom.join('；')}`);
-  const studentAddress = adultLearners ? (body.match(/同学们|各位同学/g) || []).length : 0;
-  if (studentAddress) issues.push(`读者是成年在职人员，正文称「同学们」${studentAddress} 处`);
+  const studentAddress = adultLearners ? (body.match(/同学/g) || []).length : 0;   // 2026-10-04 实测「网络正常的同学」——单字「同学」也算
+  if (studentAddress) issues.push(`读者是成年在职人员，正文称「同学」${studentAddress} 处`);
+  const anecdotes = fabricationSuspects(t);
+  if (anecdotes.length) issues.push(`疑似编造的亲历 / 案例 ${anecdotes.length} 处：${anecdotes.slice(0, 3).map((s) => `「${s.slice(0, 40)}」`).join('；')}`);
+  // 合规 / 脱敏提醒全文最多一次（与课件 capReminderPoints 同一个判定正则）
+  const { REMINDER_RE } = require('./ppt-design-alignment');
+  const reminders = sentencesOf(body).filter((s) => REMINDER_RE.test(s)).length;
+  if (reminders > 1) issues.push(`合规 / 脱敏提醒出现 ${reminders} 次（全文最多 1 次）`);
   const sections = sectionBodies(t).length;
   if (sections < 4) issues.push(`只有 ${sections} 个板块（开场 + 核心板块 + 小结至少 4 块）`);
   const endnotes = parseEndnotes(t).length;
-  return { chars: bodyCharCount(t), sections, inlineCites, endnotes, classroom, studentAddress, issues };
+  return { chars: bodyCharCount(t), sections, inlineCites, endnotes, classroom, studentAddress, anecdotes, reminders, issues };
 }
 
 module.exports = {
   REF_TITLE, isTopicLecture, splitRefs, parseCiteInner, toReaderVersion, parseEndnotes, sectionBodies,
-  bodyOf, bodyCharCount, openingLine, auditTopicLecture, expandParas, compressParas,
+  bodyOf, bodyCharCount, openingLine, auditTopicLecture, fabricationSuspects, sentencesOf, expandParas, compressParas,
 };

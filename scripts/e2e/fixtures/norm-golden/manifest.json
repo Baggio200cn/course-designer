@@ -94,9 +94,9 @@
    "lecture-L1": {
     "callCount": 1,
     "callShas": [
-     "c6de8363c89c4d1f897691680078ef5314791c7b2b997f83aa29c11f79ea7017"
+     "cd0c2c6e9f1369b027d2dfcab667c5f241430365266af6382dcd1457836fa178"
     ],
-    "resultSha256": "25aa53b4ee4527e71989bd9c2396bb1b0e6b6ffb736c727d4f07a4fb15c152d8"
+    "resultSha256": "dfc9874b7e63c094bf4f6e6f0db2d4a0f38882f31c2f16c772a40f1d0001adc5"
    },
    "quiz-L1": {
     "callCount": 1,
@@ -227,9 +227,9 @@
    "lecture-L1": {
     "callCount": 1,
     "callShas": [
-     "28a49dd4fc90476196762ab20eb60e99904bd998b83368983340f6724f4f1ad6"
+     "6f575b29a66d17e7728d4e985b4ff1bbcad3a8beb3d95d4eac94981879eb2f28"
     ],
-    "resultSha256": "507ba809944cf1f105875f306aef2c24df832a2ae2b7466ad63b732e3afae0b7"
+    "resultSha256": "e4ce197767dc6110f3339b95a28700c57acbe958d283f1a3d6e739eb74a64e49"
    },
    "quiz-L1": {
     "callCount": 1,
@@ -360,9 +360,9 @@
    "lecture-L1": {
     "callCount": 1,
     "callShas": [
-     "05f28c70da44446445740bee240491f39bbcf3e8ce5b0895e1e3e96b6dd207f9"
+     "4a0424774d77d7a17c6c96e24e3a28a50b6b4a23b09b55d48c272494d6fcfba6"
     ],
-    "resultSha256": "36181b6c11a50658a99c55de843b78031dec67d2257d5298470eae2ed9760484"
+    "resultSha256": "8301d6050aa9e07f5d43591e2d1c229d8442d65981eb17c4f3041aa9de5c7293"
    },
    "quiz-L1": {
     "callCount": 1,
@@ -498,9 +498,9 @@
    "lecture-L1": {
     "callCount": 1,
     "callShas": [
-     "a987ba4862f3aa3bd93e1bd95e6469c6255981de8e93d0f94cc1425ac1d7fda4"
+     "c4d1e244ec6dda7e2938d5470b2a0b3c62151907372849de4ae76c3cb54758c1"
     ],
-    "resultSha256": "5092f22bc57551d1544b93620c9b6d6650ba38568b147cdbed43c6737675c16b"
+    "resultSha256": "d25ff393e684d594085d657e19fa4e1004902b1b9153cd9e977dbc86e09cd045"
    },
    "quiz-L1": {
     "callCount": 1,
@@ -528,7 +528,7 @@
     "callShas": [
      "6343bff12fab448f8a335209875d4eea50408db6c3b3ffadcc7782f5c86391e5"
     ],
-    "resultSha256": "8f47ae421eedf65a8f76ec9b2843d8065a10a84c4329bb1b0c14dc11f49d320a"
+    "resultSha256": "532ad01a2548fe1aac2c7ef739d1fd4adb30e42680ecc36f6164d32264dbad70"
    },
    "infographic": {
     "callCount": 0,

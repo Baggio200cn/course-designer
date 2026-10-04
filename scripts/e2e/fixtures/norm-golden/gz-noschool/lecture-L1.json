@@ -1,7 +1,7 @@
 {
  "calls": [
   {
-   "sha256": "05f28c70da44446445740bee240491f39bbcf3e8ce5b0895e1e3e96b6dd207f9",
+   "sha256": "4a0424774d77d7a17c6c96e24e3a28a50b6b4a23b09b55d48c272494d6fcfba6",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.5,
@@ -9,7 +9,7 @@
    "response_format": null,
    "reasoning_effort": null,
    "extraKeys": [],
-   "systemSha": "63a29558a3d44bd34fcfffd96926ff95ff6829892e3463742d06d375a18190b7",
+   "systemSha": "2174e3c0078fc4f2679b00d6cb88957a9294d199601440ae4c6ec933f30d03ee",
    "userSha": "332ee016529ab9ba572c6e90818c6763877f8cce4b22e2a038f6360380ecc7f4"
   }
  ],
@@ -30,13 +30,16 @@
      "reviewSkipReason": "",
      "reviewSkipped": false,
      "topicAudit": {
+      "anecdotes": [],
       "chars": 194,
       "classroom": [],
       "endnotes": 1,
       "inlineCites": 0,
       "issues": [],
+      "reminders": 0,
       "sections": 6,
-      "studentAddress": 0
+      "studentAddress": 0,
+      "unsupportedNumbers": []
      }
     },
     "referenceMaterials": [],
