@@ -183,8 +183,6 @@ export default function LectureStage({
   const [reviewToken, setReviewToken] = useState(0);
   const [loading, setLoading] = useState(false);
   const [editorSavedTip, setEditorSavedTip] = useState('');   // 正式稿失焦自动保存回执
-  const [refUrlInput, setRefUrlInput] = useState('');
-  const [refTextInput, setRefTextInput] = useState('');
   // 老师手搓正式稿专用 state
   const [showManualPaste, setShowManualPaste] = useState(false);
   const [manualPasteText, setManualPasteText] = useState('');
@@ -405,200 +403,7 @@ export default function LectureStage({
     }
   };
 
-  // ── 素材抓取 ──────────────────────────────────────────────────
-  // URL 清洗：剥离第一个分隔符（空格/分号/逗号/换行）后的内容，避免老师粘贴多个 URL
-  const sanitizeUrl = (raw) => {
-    const trimmed = String(raw || '').trim();
-    // 取第一个 http(s):// 开头到第一个非法字符前的子串
-    const match = trimmed.match(/^https?:\/\/[^\s;,\n]+/);
-    return match ? match[0] : trimmed.split(/[\s;,\n]/)[0];
-  };
-
-  const fetchUrl = async () => {
-    const cleanUrl = sanitizeUrl(refUrlInput);
-    if (!cleanUrl) return;
-    if (!/^https?:\/\//i.test(cleanUrl)) {
-      window.alert('URL 必须以 http:// 或 https:// 开头');
-      return;
-    }
-    if (cleanUrl !== refUrlInput.trim()) {
-      // 老师粘贴了带分号/空格/多 URL 的内容，告知已自动处理
-      const ok = window.confirm(
-        `检测到输入包含多个 URL 或额外字符。\n\n实际抓取：${cleanUrl}\n\n是否继续？（多个 URL 请分次添加）`
-      );
-      if (!ok) return;
-    }
-    setAssistantStatus('正在抓取 URL...');
-    const res = await api.fetchUrlContent(cleanUrl);
-    if (!res?.success) {
-      const errMsg = res?.error || '未知';
-      const fallback = window.confirm(
-        `抓取失败：${errMsg}\n\n` +
-        `常见原因：\n` +
-        `  · 该网站需要 JS 渲染（SPA 站如 britannica/medium）\n` +
-        `  · 网站封锁了非浏览器请求\n` +
-        `  · 网络超时或代理问题\n\n` +
-        `建议改用以下方式：\n` +
-        `  1. 浏览器手动打开 → 复制正文 → 粘贴到下方"粘贴参考文本"框\n` +
-        `  2. 下载为 PDF/DOCX → 用"📎 上传文件"按钮\n\n` +
-        `点确定关闭此提示，去试备选方式；点取消保留本 URL 输入。`
-      );
-      if (fallback) {
-        setRefUrlInput('');
-        setAssistantStatus('💡 已切换到手动粘贴模式');
-      } else {
-        setAssistantStatus(`抓取失败：${errMsg}`);
-      }
-      return;
-    }
-    setLessonForm((prev) => ({
-      ...prev,
-      referenceMaterials: [...prev.referenceMaterials, { kind: 'url', url: cleanUrl, content: res.data?.text || '' }],
-    }));
-    setRefUrlInput('');
-    setAssistantStatus(`✅ URL 抓取成功，${(res.data?.text || '').length} 字`);
-  };
-  const addPastedText = () => {
-    if (!refTextInput.trim()) return;
-    setLessonForm((prev) => ({
-      ...prev,
-      referenceMaterials: [...prev.referenceMaterials, { kind: 'text', content: refTextInput.trim() }],
-    }));
-    setRefTextInput('');
-  };
-  const onUploadFile = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setAssistantStatus('正在解析文件...');
-
-    // 2026-05-15 v4.1.4 扩展：支持 8+ 种格式 + 友好错误提示
-    const lowerName = file.name.toLowerCase();
-    const ext = lowerName.substring(lowerName.lastIndexOf('.') + 1);
-
-    // 文件大小限制（10MB）
-    if (file.size > 10 * 1024 * 1024) {
-      window.alert(`⚠ 文件过大（${(file.size / 1024 / 1024).toFixed(1)}MB），最大支持 10MB。`);
-      e.target.value = '';
-      setAssistantStatus('');
-      return;
-    }
-
-    // 提示未支持的格式 — D6.4（2026-05-18）：pdf 和 pptx 已支持，移出 UNSUPPORTED
-    const UNSUPPORTED = {
-      doc:  '.doc（老 Word 格式）暂不支持。请用 WPS/Word 另存为 .docx 后上传。',
-      xls:  '.xls 暂不支持。请另存为 .xlsx 后再用复制粘贴或转 .csv 上传。',
-      xlsx: '.xlsx 暂不支持。建议把表格复制到 .docx 或另存为 .csv 后上传。',
-      ppt:  '.ppt（老格式）暂不支持。请用 PowerPoint 另存为 .pptx 后上传。',
-      jpg: '图片请用右侧 AI 对话框上传走 OCR（多模态 endpoint）。',
-      jpeg: '图片请用右侧 AI 对话框上传走 OCR（多模态 endpoint）。',
-      png: '图片请用右侧 AI 对话框上传走 OCR（多模态 endpoint）。',
-    };
-    if (UNSUPPORTED[ext]) {
-      window.alert(`❌ 不支持 .${ext} 格式：\n\n${UNSUPPORTED[ext]}\n\n当前支持：.docx / .txt / .md / .csv / .json / .html / .htm / .rtf / .log`);
-      e.target.value = '';
-      setAssistantStatus('');
-      return;
-    }
-
-    try {
-      let text = '';
-      let kind = 'file';
-
-      if (ext === 'docx') {
-        // mammoth 提取纯文本
-        // 2026-09-29：读文件走 file-ingest 唯一实现（不再逐字节拼 base64；>20MB 走 /api/upload）；上限沿用解析器原默认
-        const _rf = await readFileToText(file, api, { maxChars: 5000 });
-        const res = _rf.ok ? { success: true, data: { text: _rf.text } } : { success: false, error: _rf.error };
-        if (!res?.success) { window.alert(`解析失败：${res?.error || '未知'}`); e.target.value = ''; setAssistantStatus(''); return; }
-        text = res.data?.text || '';
-      } else if (ext === 'pdf') {
-        // D6.4：数字版 PDF 抽取（pdf-parse），扫描版会报错
-        if (typeof api.readPdfContent !== 'function') {
-          window.alert('❌ PDF 解析未启用 — 请完整重启 Electron（preload 改了）');
-          e.target.value = ''; setAssistantStatus(''); return;
-        }
-        // 2026-09-29：读文件走 file-ingest 唯一实现（不再逐字节拼 base64；>20MB 走 /api/upload）；上限沿用解析器原默认
-        const _rf = await readFileToText(file, api, { maxChars: 8000 });
-        const res = _rf.ok ? { success: true, data: { text: _rf.text } } : { success: false, error: _rf.error };
-        if (!res?.success) {
-          window.alert(`PDF 解析失败：${res?.error || '未知'}\n\n如果是扫描版 PDF，请用截图 + 右侧 AI 对话框上传走 OCR。`);
-          e.target.value = ''; setAssistantStatus(''); return;
-        }
-        text = res.data?.text || '';
-      } else if (ext === 'pptx') {
-        // D3：.pptx 用 jszip 抽每页文字
-        if (typeof api.readPptxContent !== 'function') {
-          window.alert('❌ PPTX 解析未启用 — 请完整重启 Electron');
-          e.target.value = ''; setAssistantStatus(''); return;
-        }
-        // 2026-09-29：读文件走 file-ingest 唯一实现（不再逐字节拼 base64；>20MB 走 /api/upload）；上限沿用解析器原默认
-        const _rf = await readFileToText(file, api, { maxChars: 8000 });
-        const res = _rf.ok ? { success: true, data: { text: _rf.text } } : { success: false, error: _rf.error };
-        if (!res?.success) { window.alert(`PPTX 解析失败：${res?.error || '未知'}`); e.target.value = ''; setAssistantStatus(''); return; }
-        text = res.data?.text || '';
-      } else if (['txt', 'md', 'csv', 'json', 'log'].includes(ext)) {
-        // 纯文本直接读
-        text = await file.text();
-      } else if (['html', 'htm'].includes(ext)) {
-        // HTML：去标签
-        const raw = await file.text();
-        text = raw
-          .replace(/<script[\s\S]*?<\/script>/gi, '')
-          .replace(/<style[\s\S]*?<\/style>/gi, '')
-          .replace(/<[^>]+>/g, ' ')
-          .replace(/&nbsp;/g, ' ')
-          .replace(/&[a-z]+;/gi, '')
-          .replace(/\s+/g, ' ')
-          .trim();
-      } else if (ext === 'rtf') {
-        // RTF：粗略去掉 control words 和 {}
-        const raw = await file.text();
-        text = raw
-          .replace(/\\[a-z]+-?[0-9]*\s?/gi, '')   // \rtf1 \pard \fs20 等控制字
-          .replace(/[{}]/g, '')
-          .replace(/\\'..|\\\*|\\u-?\d+\??/g, '') // 转义字符
-          .replace(/\s+/g, ' ')
-          .trim();
-      } else {
-        // 未列入白名单但可能是纯文本——尝试当文本读，太短就当失败
-        try {
-          text = await file.text();
-          if (text.length < 5) throw new Error('content empty');
-          if (/[\x00-\x08\x0E-\x1F]/.test(text.slice(0, 500))) {
-            // 含二进制控制字符 → 不是文本
-            throw new Error('binary file');
-          }
-        } catch (e) {
-          window.alert(`❌ 无法解析 .${ext} 格式。\n\n请把内容粘贴到上方"粘贴参考文本"框，或转为 .docx / .txt / .md 后再上传。`);
-          e.target && (e.target.value = '');
-          setAssistantStatus('');
-          return;
-        }
-      }
-
-      // 字符截断保护（10000 字）
-      if (text.length > 10000) {
-        text = text.slice(0, 10000) + '\n…（已截断至 10000 字）';
-      }
-
-      setLessonForm((prev) => ({
-        ...prev,
-        referenceMaterials: [...prev.referenceMaterials, { kind, filename: file.name, content: text }],
-      }));
-      setAssistantStatus(`✅ ${file.name} 解析成功（${text.length} 字）`);
-    } catch (err) {
-      console.error('[onUploadFile] 异常:', err);
-      window.alert(`❌ 文件解析失败：${err.message}\n\n建议：把内容粘贴到上方"粘贴参考文本"框。`);
-      setAssistantStatus(`❌ ${file.name} 解析失败`);
-    }
-    e.target.value = '';
-  };
-  const removeMaterial = (idx) => {
-    setLessonForm((prev) => ({
-      ...prev,
-      referenceMaterials: prev.referenceMaterials.filter((_, i) => i !== idx),
-    }));
-  };
+  // 2026-10-04 老师拍板删除讲稿阶段自带的素材入口（统一走备课空间；临时补素材在 AI 对话修改里上传）：URL 抓取 / 粘贴 / 上传 / 删除 四个函数随之删除
 
   // ── 保存（自动给 lessonId 或新建） ─────────────────────────────
   // 2026-08-10 老师拍板删「保存本节」按钮：onSave 随之删除，唯一保存路径 = autoSaveDraft
@@ -660,6 +465,9 @@ export default function LectureStage({
         drafts: { a: draftScript, b: '', c: '' },
         selectedDraft: 'a',
         referenceFilterAudit: refFilterAudit,
+        // 2026-10-04 专题讲义：生成端已落库并给出体检元数据——带上 id 与 qualityMeta，前端这次保存是幂等覆盖（不新建、不抹审核元数据）
+        qualityMeta: res.data?.qualityMeta || lessonForm.qualityMeta || null,
+        _lessonId: Number(res.data?.lessonId) || undefined,
       };
       setLessonForm(nextForm);
       const filterMsg = refFilterAudit && refFilterAudit.dropped > 0
@@ -675,9 +483,9 @@ export default function LectureStage({
       // D8：立即静默保存
       const saveRes = await autoSaveDraft(nextForm, 'AI 生成讲稿');
       if (saveRes?.success) {
-        setAssistantStatus(`✅ 讲稿已生成${filterMsg}${tkrMsg}（${draftScript.length} 字）· 已自动保存为草稿（lesson #${saveRes.data?.lessonId || currentLessonId}）。可点「AI 改稿」按钮修改，或在 ⑦ 点「确认本节讲稿」定稿。`);
+        setAssistantStatus(`✅ 讲稿已生成${filterMsg}${tkrMsg}（${draftScript.length} 字）· 已自动保存为草稿（lesson #${saveRes.data?.lessonId || currentLessonId}）。可点「💬 AI 对话修改」修改，或到「确认与导出」点「确认本节讲稿」定稿。`);
       } else {
-        setAssistantStatus(`✅ 讲稿已生成${filterMsg}${tkrMsg}（${draftScript.length} 字）· ⚠ 自动保存失败：${saveRes?.error || '未知'}——请先复制正文备份，再在⑦点「确认本节讲稿」重试保存`);
+        setAssistantStatus(`✅ 讲稿已生成${filterMsg}${tkrMsg}（${draftScript.length} 字）· ⚠ 自动保存失败：${saveRes?.error || '未知'}——请先复制正文备份，再到「确认与导出」点「确认本节讲稿」重试保存`);
       }
       // F77b：返回稿子本身——串联质检直接用它，绕开 setLessonForm 的异步刷新（闭包陷阱）
       return String(draftScript || '');
@@ -790,6 +598,8 @@ export default function LectureStage({
     // F77b：出稿失败(false)或稿子过短 → 不进质检；成功则把稿子直接传给质检，
     //   不等 setLessonForm 刷新（老师实测"没有生成"就是卡在这个异步时序上）
     if (!script || typeof script !== 'string' || script.trim().length < 200) return;
+    // 2026-10-04 专题讲义（没有「教师讲述」标记；权威判定在 shared/lecture-format，渲染端不引 CJS）一步出稿，不再走 9 维审改
+    if (!/教师讲述/.test(script)) return;
     await onGenerateFormal(script);
   };
 
@@ -799,7 +609,7 @@ export default function LectureStage({
     try {
       const saveRes = await api.lessonSaveV2({
         notebookId: selectedNotebookId,
-        lessonId: currentLessonId || undefined,
+        lessonId: formSnapshot._lessonId || currentLessonId || undefined,
         // 2026-08-10 键名失配根治：此处原来发 `metadata:`，但后端 v2:lessonSave 读的是
         //   `payload.lessonMeta`——自动保存的主题/学时从来没存上，新建节课全兜底成
         //   "第 1 节·未命名（0学时）"（老师右栏截图即现场）。删「保存本节」按钮后
@@ -856,7 +666,7 @@ export default function LectureStage({
     if (saveRes?.success) {
       setAssistantStatus(`✅ 已用老师手写稿替换正式稿（${text.length} 字）· 已自动保存为草稿`);
     } else {
-      setAssistantStatus(`✅ 已替换正式稿（${text.length} 字），⚠ 自动保存失败：${saveRes?.error || '未知'}——请先复制正文备份，再在⑦点「确认本节讲稿」重试保存`);
+      setAssistantStatus(`✅ 已替换正式稿（${text.length} 字），⚠ 自动保存失败：${saveRes?.error || '未知'}——请先复制正文备份，再到「确认与导出」点「确认本节讲稿」重试保存`);
     }
   };
 
@@ -899,7 +709,7 @@ export default function LectureStage({
       if (saveRes?.success) {
         setAssistantStatus(`✅ 已用 ${file.name} 替换正式稿（${finalText.length} 字）· 已自动保存为草稿`);
       } else {
-        setAssistantStatus(`✅ 已替换正式稿（${finalText.length} 字），⚠ 自动保存失败：${saveRes?.error || '未知'}——请先复制正文备份，再在⑦点「确认本节讲稿」重试保存`);
+        setAssistantStatus(`✅ 已替换正式稿（${finalText.length} 字），⚠ 自动保存失败：${saveRes?.error || '未知'}——请先复制正文备份，再到「确认与导出」点「确认本节讲稿」重试保存`);
       }
     } finally {
       e.target.value = '';
@@ -921,7 +731,7 @@ export default function LectureStage({
     return true;
   };
   const onConfirm = async () => {
-    if (!currentLessonId) { setFinalizeTip({ type: 'err', text: '⚠ 本节还没有内容——请先在④点「生成讲稿（一步出稿）」或在⑥导入手写稿' }); return; }
+    if (!currentLessonId) { setFinalizeTip({ type: 'err', text: '⚠ 本节还没有内容——请先点「🤖 生成本节讲稿」或用自己的稿替换' }); return; }
     setFinalizeTip({ type: 'busy', text: '正在保存并确认…' });
     if (!(await ensureSavedBeforeFinalize('确认'))) return;
     let res = await api.lessonConfirmV2({ lessonId: currentLessonId });
@@ -937,10 +747,10 @@ export default function LectureStage({
     setAssistantStatus('✅ 本节讲稿已确认');
   };
   const onExportWord = async () => {
-    if (!currentLessonId) { setFinalizeTip({ type: 'err', text: '⚠ 本节还没有内容——请先在④点「生成讲稿（一步出稿）」或在⑥导入手写稿' }); return; }
+    if (!currentLessonId) { setFinalizeTip({ type: 'err', text: '⚠ 本节还没有内容——请先点「🤖 生成本节讲稿」或用自己的稿替换' }); return; }
     const scriptText = String(lessonForm.finalScript || lessonForm.draftScript || '').trim();
     if (!scriptText) {
-      setFinalizeTip({ type: 'err', text: '⚠ 本节还没有讲稿正文——现在导出只会得到一个空 Word。请先在④生成或⑥导入正式稿' });
+      setFinalizeTip({ type: 'err', text: '⚠ 本节还没有讲稿正文——现在导出只会得到一个空 Word。请先生成本节讲稿或用自己的稿替换' });
       return;
     }
     setFinalizeTip({ type: 'busy', text: '正在保存并导出 Word…' });
@@ -979,6 +789,8 @@ export default function LectureStage({
       if (!d?.success) return { ok: false, error: d?.error || '草稿生成失败' };
       const draftScript = String(d.data?.draftScript || '');
       if (draftScript.length < 200) return { ok: false, error: '草稿过短' };
+      // 2026-10-04 专题讲义：生成端已落库 + 体检，停在待确认（老师审阅后确认，批量不代确认）
+      if (d.data?.lectureFormat === 'topic') { await refreshLessons(); return { ok: true, awaitingConfirm: true }; }
       // ② 正式稿（9 维质检）
       const f = await api.lessonGenerateFormalV2({ notebookId: selectedNotebookId, lessonMeta, priorDraft: draftScript, referenceMaterials: [] });
       if (!f?.success) return { ok: false, error: f?.error || '正式稿生成失败' };
@@ -1064,7 +876,7 @@ export default function LectureStage({
       canConfirm: Boolean(currentLessonId),
       generate: (ln) => {
         const l = (_batchLessons || []).find((x) => Number(x.lessonNumber) === Number(ln));
-        if (!l) return Promise.resolve({ ok: false, error: `第 ${ln} 节还没有已确认的课件——讲稿要按课件页序写` });
+        if (!l) return Promise.resolve({ ok: false, error: `第 ${ln} 节还没有已确认的课件——讲稿在课件之后生成` });
         return generateOneLecture(l);
       },
       chat: wbChatPatch,
@@ -1078,8 +890,8 @@ export default function LectureStage({
         <StageSection
           step={1}
           stageKey="lecture"
-          title="备料与批量"
-          subtitle="先看素材够不够，再一次把多节做完"
+          title="生成"
+          subtitle="勾选节次一键生成：检索本节素材 → 写专题讲义 → 自动核查，生成后停在「待确认」"
         >
           {selectedNotebookId ? (
             <TextbookCoveragePanel
@@ -1101,23 +913,6 @@ export default function LectureStage({
               onBatchFinished={() => { refreshLessons(); onArtifactsRefresh?.(); setReviewToken((t) => t + 1); }}
               serverRun={{ stage: 'lecture', item: (l) => ({ lessonMeta: lectureMetaOf(l), lessonId: l._existingId || undefined }) }}
             />
-            {/* 2026-08-20 老师问「在哪里批量输出」：全部节讲稿一键导出 Word 到课程库
-                （单节确认也会自动归档到 04-课堂讲稿；这个按钮用于随时整批重导） */}
-            <div className="v2-inline-actions" style={{ marginTop: 8 }}>
-              <button
-                className="v2-btn v2-btn-secondary"
-                disabled={busy}
-                onClick={async () => {
-                  const r = await api.batchExportStageV2({ notebookId: selectedNotebookId, stage: 'lecture' });
-                  if (!r?.success) { window.alert(`批量导出失败：${r?.error || '未知'}`); return; }
-                  const { dir, done, total } = r.data;
-                  setAssistantStatus(`✅ 讲稿已批量导出 ${done}/${total} 份 Word → ${dir}`);
-                  window.alert(`已导出 ${done}/${total} 份讲稿 Word 到：\n${dir}`);
-                }}
-              >
-                📁 全部导出 Word（写入课程库 04-课堂讲稿）
-              </button>
-            </div>
             </>
           ) : (
             <div className="v2-hint" style={{ padding: '8px 12px' }}>
@@ -1132,8 +927,8 @@ export default function LectureStage({
         <StageSection
           step={2}
           stageKey="lecture"
-          title="批量复核"
-          subtitle="系统先标出哪几节要改，你只精读被标的"
+          title="审阅修改"
+          subtitle="系统先标出哪几节要看；点「预览/去修」在下面逐节看稿、改稿"
         >
           <BatchReviewPanel
             notebookId={selectedNotebookId}
@@ -1145,7 +940,7 @@ export default function LectureStage({
             refreshToken={reviewToken}
             onPreviewLesson={(it) => {
               const hit = (lessons || []).find((l) => Number(l.lessonNumber) === Number(it.lessonNumber));
-              if (hit) { loadLesson(hit.id); setAssistantStatus(`已切到第 ${it.lessonNumber} 节——在下方③单节精修区编辑`); }
+              if (hit) { loadLesson(hit.id); setAssistantStatus(`已切到第 ${it.lessonNumber} 节——在下方讲稿正文区看稿、改稿`); }
               else window.alert(`第 ${it.lessonNumber} 节讲稿未在列表中（可能刚生成，点刷新或重进本阶段）`);
             }}
             onExportLesson={async (it) => {
@@ -1156,21 +951,14 @@ export default function LectureStage({
               else if (!r?.cancelled) window.alert(`导出失败：${r?.error || '未知'}`);
             }}
           />
-        </StageSection>
-
-        {/* ══ ③ 单节精修 ══ 改这一个：节次切换 / 表单 / 预览 / 产物 都在这里 ══ */}
-        <StageSection
-          id="yk-refine-zone"
-          step={3}
-          stageKey="lecture"
-          title="单节精修"
-          subtitle="切换节次、编辑正文、预览与导出"
-        >
+        {/* 2026-10-04 老师拍板讲稿 3 步：原「③单节精修」的 7 块（节次 / 基础信息 / 补充素材 / 生成 / 预览 / 手搓 / 确认）
+            收成：节次 + 本节信息（自动带入）+ 生成本节 + 讲稿正文（AI 对话修改 / 用自己的稿替换 / 朗读）；确认与导出单列第 3 步 */}
+        <div id="yk-refine-zone">
         {/* ① 顶部 tab 条 */}
         <div className="v2-panel">
           <div className="v2-panel-head">
-            <h3>课堂讲稿（多节课模式）</h3>
-            <span className="v2-hint">每节课 ≤ 4 学时，可分理论+实践</span>
+            <h3>选择节次</h3>
+            <span className="v2-hint">点节次切换；本节主题、学时从进度表与教学设计自动带入</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
             {lessons.map((l) => (
@@ -1282,9 +1070,11 @@ export default function LectureStage({
         {/* ② 本节基础信息 */}
         <div className="v2-panel">
           <div className="v2-panel-head">
-            <h3>本节基础信息（必填）</h3>
-            <span className="v2-hint">主题决定 AI 生成范围；学时影响讲稿详略</span>
+            <h3>本节信息</h3>
+            <span className="v2-hint">通常已自动带入；只有不对时才点开修改</span>
           </div>
+          <details data-testid="lecture-basic-info">
+          <summary style={{ cursor: 'pointer', fontSize: 13, color: '#475569' }}>✎ 修改本节信息（主题 / 章节 / 周次 / 学时）</summary>
           <BasicInfoFields
             key={`${currentLessonId || 'new'}:${formStamp}`}
             initial={lessonForm}
@@ -1306,6 +1096,7 @@ export default function LectureStage({
             }}
             onPickSchedule={onPickFromSchedule}
           />
+          </details>
           {willExceed ? (
             <div style={{ marginTop: 8, padding: 10, background: '#fef3c7', border: '1px solid #f59e0b', borderRadius: 6, fontSize: 13, color: '#92400e' }}>
               ⚠ 本节加上已用 {usedHours} 学时将超总学时 {totalCourseHours}（仅警告，老师可自行调度）
@@ -1313,123 +1104,17 @@ export default function LectureStage({
           ) : null}
         </div>
 
-        {/* ③ 教学素材 */}
-        <div className="v2-panel">
-          <div className="v2-panel-head">
-            <h3>③ 补充教学素材（可选 · 备课空间素材已自动引用）</h3>
-            <span className="v2-hint">
-              生成讲稿时会**自动检索⓪备课空间素材池**里与本节主题相关的段落（生成后有回执）；这里只需补充素材池没有的内容：URL 抓取 / 文件上传 / 粘贴文本
-              <br />
-              <span style={{ fontSize: 11, color: '#6b7280' }}>
-                ✓ 支持：.docx / .pptx / .pdf（数字版）/ .txt / .md / .csv / .json / .html / .rtf · ❌ 暂不支持：老 .doc / .xlsx / 扫描版 PDF（请用截图走右侧 OCR）
-              </span>
-            </span>
-          </div>
-
-          <label className="v2-label">
-            输入页面 URL
-            <span className="v2-label-hint">一次只能抓 1 个 URL · SPA 站点（britannica/medium 等）建议改用粘贴文本</span>
-          </label>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <input
-              value={refUrlInput}
-              onChange={(e) => setRefUrlInput(e.target.value)}
-              placeholder="例：https://www.iyiou.com/news/xxx（一次一个，多个请分次添加）"
-              style={{ flex: 1 }}
-            />
-            <button className="v2-btn v2-btn-secondary" onClick={fetchUrl}>抓取</button>
-            <label className="v2-btn v2-btn-secondary" style={{ cursor: 'pointer' }}>
-              📎 上传文件
-              {/* D6.4（2026-05-18）：加 .pdf（数字版）和 .pptx 支持，扫描版 PDF 走右侧 OCR */}
-              <input
-                type="file"
-                accept=".docx,.pptx,.pdf,.txt,.md,.csv,.json,.html,.htm,.rtf,.log"
-                style={{ display: 'none' }}
-                onChange={onUploadFile}
-                title="支持 .docx / .pptx / .pdf（数字版）/ .txt / .md / .csv / .json / .html / .htm / .rtf / .log（扫描版 PDF 请用右侧 OCR）"
-              />
-            </label>
-          </div>
-
-          <label className="v2-label v2-field-top-gap">粘贴参考文本</label>
-          <textarea
-            rows={3}
-            value={refTextInput}
-            onChange={(e) => setRefTextInput(e.target.value)}
-            placeholder="粘贴教案/教材/课标段落，最多 10000 字。点击下方按钮添加到素材列表。"
-          />
-          <div className="v2-inline-actions v2-field-top-gap">
-            <button className="v2-btn v2-btn-secondary" onClick={addPastedText} disabled={!refTextInput.trim()}>
-              + 添加到素材列表
-            </button>
-          </div>
-
-          {lessonForm.referenceMaterials.length > 0 ? (
-            <div style={{ marginTop: 12 }}>
-              <h4 style={{ fontSize: 13, color: '#374151', marginBottom: 6 }}>
-                本节素材列表（{lessonForm.referenceMaterials.length} 条 · 合计 {lessonForm.referenceMaterials.reduce((s, m) => s + (m.content || '').length, 0)} 字）
-              </h4>
-              <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-                {lessonForm.referenceMaterials.map((m, i) => {
-                  const chars = (m.content || '').length;
-                  const empty = chars === 0;
-                  const label = m.kind === 'url' ? '🔗 URL' : m.kind === 'file' ? '📎 文件' : '📝 文本';
-                  const head = m.url || m.filename || '（手贴文本）';
-                  const headShort = head.length > 70 ? head.slice(0, 70) + '...' : head;
-                  // 抓到 0 字 → 红色警告条；< 100 字 → 黄色；正常 → 绿色 chip
-                  const statusColor = empty ? '#dc2626' : chars < 100 ? '#ca8a04' : '#16a34a';
-                  const statusBg = empty ? '#fef2f2' : chars < 100 ? '#fefce8' : '#f0fdf4';
-                  const statusText = empty ? '❌ 0 字（抓取失败 / 无正文）' : chars < 100 ? `⚠ ${chars} 字（过短）` : `✓ ${chars} 字`;
-                  return (
-                    <li key={i} style={{
-                      padding: 8, background: statusBg, border: `1px solid ${empty ? '#fca5a5' : chars < 100 ? '#fde68a' : '#bbf7d0'}`,
-                      borderRadius: 4, marginBottom: 4, fontSize: 12,
-                      display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8,
-                    }}>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={head}>
-                          [{label}]&nbsp;{headShort}
-                        </div>
-                        <div style={{ marginTop: 4, display: 'flex', gap: 6, alignItems: 'center' }}>
-                          <span style={{
-                            padding: '1px 6px', borderRadius: 3, fontSize: 10, fontWeight: 600,
-                            background: 'white', color: statusColor, border: `1px solid ${statusColor}`,
-                          }}>{statusText}</span>
-                          {!empty ? (
-                            <span style={{ fontSize: 10, color: '#64748b' }}>
-                              预览：{(m.content || '').slice(0, 60).replace(/\s+/g, ' ')}{chars > 60 ? '…' : ''}
-                            </span>
-                          ) : null}
-                        </div>
-                      </div>
-                      <button
-                        onClick={() => removeMaterial(i)}
-                        style={{ background: 'transparent', border: 'none', color: '#dc2626', cursor: 'pointer', fontSize: 12, whiteSpace: 'nowrap' }}
-                      >✕ 删除</button>
-                    </li>
-                  );
-                })}
-              </ul>
-              {lessonForm.referenceMaterials.some((m) => (m.content || '').length === 0) ? (
-                <div style={{ marginTop: 6, padding: 6, background: '#fef2f2', border: '1px solid #fca5a5', borderRadius: 4, fontSize: 11, color: '#991b1b' }}>
-                  ⚠ 上述含 0 字素材：抓取/上传失败或网站封锁，AI 生成讲稿时无可用内容。建议删除或改用「📋 粘贴参考文本」手动补内容。
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-
         {/* ④ 生成讲稿（一步初稿）—— D6.2 单步出稿 */}
         <div className="v2-panel">
           <div className="v2-panel-head">
-            <h3>④ 生成讲稿</h3>
-            <span className="v2-hint">PPT 骨架 100% 决定段落节奏；素材 80% 决定内容深度 · 生成后自动走 9 维度质检</span>
+            <h3>生成本节讲稿</h3>
+            <span className="v2-hint">按本节教学设计的重难点写成专题讲义（老师照着讲、学生课后能当文章读）；事实只取备课空间素材，出处自动归到文末</span>
           </div>
           <div className="v2-inline-actions" style={{ marginTop: 8 }}>
             {/* F77（2026-08-27 老师）：两个按钮合一——原「生成讲稿」与折叠区里的「走9维度质检」
                 拆成两步，老师要一步到位。现在点一次＝出稿 + 9 维度审核 + AI 自动修订。 */}
             <button className="v2-btn v2-btn-primary" onClick={onGenerateWithReview} disabled={busy || genBusy} style={{ fontSize: 15, padding: '10px 24px' }}>
-              {genBusy ? `⏳ 正在生成… ${genElapsed}s` : '🤖 生成讲稿（含 9 维度质检）'}
+              {genBusy ? `⏳ 正在生成… ${genElapsed}s` : '🤖 生成本节讲稿'}
             </button>
             {/* 2026-08-10 老师拍板：「保存本节」按钮删除——生成/AI改稿/导入/正式稿失焦/确认/导出
                 全部自动保存，手动存档按钮已无存在必要（同一动作一个入口） */}
@@ -1444,35 +1129,18 @@ export default function LectureStage({
                 }} />
               </div>
               <div style={{ fontSize: 12, color: '#475569', marginTop: 4 }}>
-                ⏳ AI 正在按 PPT 骨架逐段写讲稿… 已用 {genElapsed} 秒（通常 1-3 分钟；任务在后台跑，关掉页面不会丢，再点一次也只会是同一张单）
+                ⏳ AI 正在写本节讲稿… 已用 {genElapsed} 秒（通常 1-3 分钟；任务在后台跑，关掉页面不会丢，再点一次也只会是同一张单）
               </div>
             </div>
           ) : null}
 
-          {/* F77：原折叠区「走9维度质检」按钮已并入上方主按钮。保留一个"只重跑质检"的
-              入口给"已有稿子、只想再审一遍"的场景（不重新生成、省一次出稿调用）。 */}
-          <details style={{ marginTop: 8, fontSize: 12, color: '#64748b' }}>
-            <summary style={{ cursor: 'pointer' }}>⚙ 高级：只重跑质检（不重新生成，基于当前正式稿）</summary>
-            <div style={{ marginTop: 6, padding: 8, background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 4 }}>
-              <p style={{ margin: '0 0 8px 0' }}>
-                稿子已经有了、只想再走一遍 9 维度审核+AI 修订时用这个（省掉重新出稿的那次调用）。
-              </p>
-              <button
-                className="v2-btn v2-btn-xs v2-btn-secondary"
-                onClick={() => onGenerateFormal()}   /* F77b：包一层，避免把 click 事件当 scriptOverride 传进去 */
-                disabled={busy || !(lessonForm.finalScript || lessonForm.draftScript)}
-              >
-                只重跑 9 维度质检
-              </button>
-            </div>
-          </details>
         </div>
 
         {/* ⑤ 正式稿预览（2026-08-10 C8：AI 入口收敛——标题里的第⑥项占位文案已删，
             改为一个真按钮直接滚到右侧对话面板；老师原话"它在哪里？要鼠标往上拉才能看到" */}
         <div className="v2-panel">
           <div className="v2-panel-head">
-            <h3>⑤ 正式稿预览</h3>
+            <h3>讲稿正文</h3>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <button
                 type="button" className="v2-btn v2-btn-xs v2-btn-secondary"
@@ -1498,6 +1166,17 @@ export default function LectureStage({
               ) : null}
             </div>
           </div>
+          {/* 2026-10-04 质检提示列在稿子上方（原诊断面板已删，提示并入这里）：专题讲义的确定性体检 */}
+          {lessonForm.qualityMeta?.topicAudit ? (() => {
+            const a = lessonForm.qualityMeta.topicAudit; const bad = Array.isArray(a.issues) && a.issues.length > 0;
+            return (
+              <div data-testid="lecture-topic-audit" style={{ margin: '8px 0', padding: '8px 12px', borderRadius: 6, fontSize: 13,
+                background: bad ? '#FFFBEB' : '#F0FDF4', border: `1px solid ${bad ? '#FCD34D' : '#86EFAC'}`, color: bad ? '#92400E' : '#166534' }}>
+                {bad ? `⚠ 自动核查发现 ${a.issues.length} 项待看：${a.issues.join('；')}——可点「💬 AI 对话修改」让 AI 改，或直接在正文里改`
+                  : `✅ 自动核查通过：正文 ${a.chars || 0} 字 · ${a.sections || 0} 个板块 · 文末出处 ${a.endnotes || 0} 条`}
+              </div>
+            );
+          })() : null}
           <div style={{
             marginTop: 8, padding: 12,
             background: 'linear-gradient(90deg, #eff6ff 0%, #f0fdf4 100%)',
@@ -1554,7 +1233,7 @@ export default function LectureStage({
               background: '#f8fafc', border: '1px dashed #cbd5e1', borderRadius: 6,
               color: '#64748b', fontSize: 13,
             }}>
-              📝 正式稿尚未生成。请先在上方点「🤖 生成讲稿（一步出稿）」或在 ⑦ 老师手搓正式稿区导入手写版。
+              📝 本节讲稿还没有生成。点上方「🤖 生成本节讲稿」，或在下方「用自己的稿替换」导入。
             </div>
           )}
         </div>
@@ -1562,15 +1241,15 @@ export default function LectureStage({
         {/* ⑦ 老师手搓正式稿（绕过 AI） */}
         <div className="v2-panel">
           <div className="v2-panel-head">
-            <h3>⑥ 老师手搓正式稿（绕过 AI · 可选）</h3>
-            <span className="v2-hint">如 AI 不达标，可粘贴或上传 .docx 直接替换</span>
+            <h3>📄 用自己的稿替换（可选）</h3>
+            <span className="v2-hint">粘贴，或上传 .docx / .txt / .md；导入即自动保存</span>
           </div>
           <div style={{
             marginTop: 8, padding: 10,
             background: '#fff7ed', border: '1px solid #fdba74', borderRadius: 6,
           }}>
             <div style={{ fontSize: 12, color: '#7c2d12', marginBottom: 8 }}>
-              在 Word 里手写一版，然后通过下方两种方式导入到正式稿区（导入即自动保存）。之后点「⑧ 确认本节讲稿」即可作为最终版导出。
+              在 Word 里手写一版，然后通过下方两种方式导入到正式稿区（导入即自动保存）。之后到「确认与导出」点确认即可作为最终版导出。
             </div>
             <div className="v2-inline-actions">
               <button
@@ -1590,11 +1269,20 @@ export default function LectureStage({
           </div>
         </div>
 
+        </div>
+        </StageSection>
+
+        <StageSection
+          step={3}
+          stageKey="lecture"
+          title="确认与导出"
+          subtitle="单节在这里确认、导出；多节在上面审阅区「全部确认」，或在这里一键全部导出"
+        >
         {/* ⑧ 正式稿确认与输出 */}
         <div className="v2-panel">
           <div className="v2-panel-head">
-            <h3>⑦ 正式稿确认与输出</h3>
-            <span className="v2-hint">确认后下游 PPT/视频/报告才能引用本节讲稿</span>
+            <h3>本节：确认与导出</h3>
+            <span className="v2-hint">确认后测验、作业、报告才能引用本节讲稿；改过稿子要重新确认</span>
           </div>
           <div className="v2-inline-actions" style={{ marginTop: 8 }}>
             <button
@@ -1620,174 +1308,27 @@ export default function LectureStage({
           </div>
         </div>
 
-        {/* === 杂项面板：素材审计 / 历史草稿（保留但低权重） === */}
-        {/* F5 修复（2026-08-04 老师反馈「无法横向拉动」）：内容超宽时可横向滚动，面板本身也允许拉伸 */}
-        <div className="v2-panel" style={{ overflowX: 'auto', resize: 'both', minWidth: 0 }}>
-          <div className="v2-panel-head">
-            <h3>📊 进阶诊断（默认折叠）</h3>
-            <span className="v2-hint">素材相关性审计 · 历史草稿对照</span>
-          </div>
-
-          {/* 2026-05-15 P2-2：素材相关性审计面板（折叠） */}
-          {lessonForm.referenceFilterAudit && Array.isArray(lessonForm.referenceFilterAudit.details) && lessonForm.referenceFilterAudit.details.length > 0 ? (
-            <details className="v2-field-top-gap" style={{ background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 8, padding: 12 }}>
-              <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600, color: '#1e3a8a' }}>
-                📊 素材相关性审计（保留 {lessonForm.referenceFilterAudit.kept} 条 / 剔除 {lessonForm.referenceFilterAudit.dropped} 条 · 点击展开）
-              </summary>
-              <div style={{ marginTop: 10 }}>
-                {lessonForm.referenceFilterAudit.warning ? (
-                  <div style={{ padding: 8, background: '#fef3c7', border: '1px solid #fcd34d', borderRadius: 4, fontSize: 12, color: '#78350f', marginBottom: 8 }}>
-                    ⚠ {lessonForm.referenceFilterAudit.warning}
-                  </div>
-                ) : null}
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-                  <thead>
-                    <tr style={{ background: '#e0e7ff', color: '#1e3a8a' }}>
-                      <th style={{ padding: '6px 8px', border: '1px solid #c7d2fe', width: 40 }}>#</th>
-                      <th style={{ padding: '6px 8px', border: '1px solid #c7d2fe' }}>素材</th>
-                      <th style={{ padding: '6px 8px', border: '1px solid #c7d2fe', width: 80 }}>相关分</th>
-                      <th style={{ padding: '6px 8px', border: '1px solid #c7d2fe' }}>原因</th>
-                      <th style={{ padding: '6px 8px', border: '1px solid #c7d2fe', width: 80 }}>处理</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {lessonForm.referenceFilterAudit.details.map((d, i) => {
-                      const label = d.ref?.url || d.ref?.filename || `素材 ${d.idx}`;
-                      const scoreColor = d.relevance >= 7 ? '#16a34a' : d.relevance >= 5 ? '#ca8a04' : '#dc2626';
-                      return (
-                        <tr key={i} style={{ background: d.kept ? 'white' : '#fef2f2' }}>
-                          <td style={{ padding: '6px 8px', border: '1px solid #e5e7eb', textAlign: 'center' }}>{d.idx}</td>
-                          <td style={{ padding: '6px 8px', border: '1px solid #e5e7eb', maxWidth: 280, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={label}>
-                            {label.length > 50 ? label.slice(0, 50) + '...' : label}
-                          </td>
-                          <td style={{ padding: '6px 8px', border: '1px solid #e5e7eb', textAlign: 'center', color: scoreColor, fontWeight: 700 }}>
-                            {d.relevance} / 10
-                          </td>
-                          <td style={{ padding: '6px 8px', border: '1px solid #e5e7eb', color: '#475569' }}>{d.reason || '-'}</td>
-                          <td style={{ padding: '6px 8px', border: '1px solid #e5e7eb', textAlign: 'center', fontWeight: 600, color: d.kept ? '#16a34a' : '#dc2626' }}>
-                            {d.kept ? '✅ 保留' : '❌ 剔除'}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-                <p style={{ marginTop: 8, fontSize: 11, color: '#6b7280' }}>
-                  💡 系统会自动剔除与本课主题不相关的素材（分数 &lt; 5）。如某素材你认为应保留，可在下方"参考素材"区重新添加并强调主题。
-                </p>
-              </div>
-            </details>
-          ) : null}
-
-          {/* v4.3.0 D6.2/D7（2026-05-18）：A/B/C 候选稿 UI 已废弃，统一为一步出稿；
-              此处不再渲染选稿三栏，避免老师误以为还有 ABC 流程 */}
-
-          {/* AI 质量评分诊断（仅 AI 生成且未手写覆盖时显示，保留在 进阶诊断 panel 中作为可选诊断） */}
-          {lessonForm.finalScript && lessonForm.qualityMeta && !lessonForm.qualityMeta.manualOverride ? (
-            <div className="v2-field-top-gap">
-              <h4 style={{ fontSize: 13, color: '#374151', marginBottom: 8 }}>AI 讲稿质量评分（9 维度审核结果）</h4>
-              {true ? (
-                <div style={{
-                  marginBottom: 8, padding: 12,
-                  background: (lessonForm.qualityMeta.reviewScore || 0) >= 8 ? '#f0fdf4' : (lessonForm.qualityMeta.reviewScore || 0) >= 7 ? '#fefce8' : '#fef2f2',
-                  border: '1px solid ' + ((lessonForm.qualityMeta.reviewScore || 0) >= 8 ? '#86efac' : (lessonForm.qualityMeta.reviewScore || 0) >= 7 ? '#fde68a' : '#fca5a5'),
-                  borderRadius: 6, fontSize: 12,
-                }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-                    <strong style={{ color: '#1f2937', fontSize: 13 }}>📊 AI 讲稿质量评分</strong>
-                    <span style={{ fontWeight: 700, color: (lessonForm.qualityMeta.reviewScore || 0) >= 8 ? '#16a34a' : (lessonForm.qualityMeta.reviewScore || 0) >= 7 ? '#ca8a04' : '#dc2626' }}>
-                      综合 {lessonForm.qualityMeta.reviewScore || 'N/A'} / 10 分
-                      {(lessonForm.qualityMeta.reviewScore || 0) >= 8 ? ' ✅ 优秀' : (lessonForm.qualityMeta.reviewScore || 0) >= 7 ? ' ⚠ 合格' : ' ❌ 待改进'}
-                    </span>
-                  </div>
-
-                  {/* 子项分数中文化 */}
-                  {lessonForm.qualityMeta.reviewSubscores ? (() => {
-                    const NAMES = {
-                      referenceFusionDepth: '素材融合深度',
-                      fiveStepTransform: '五段教学转化',
-                      timelineConsistency: '课时连贯性',
-                      copyrightSafety: '版权安全',
-                      topicCoherence: '主题相关度',
-                    };
-                    const subs = lessonForm.qualityMeta.reviewSubscores;
-                    return (
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 6 }}>
-                        {Object.entries(subs).map(([k, v]) => {
-                          const label = NAMES[k] || k;
-                          const score = Number(v);
-                          if (score < 0) return null;  // -1 = 无素材，不展示
-                          const color = score >= 7 ? '#16a34a' : score >= 5 ? '#ca8a04' : '#dc2626';
-                          return (
-                            <span key={k} style={{
-                              padding: '2px 8px', borderRadius: 4,
-                              background: '#fff', border: `1px solid ${color}`, color, fontSize: 11,
-                            }}>
-                              {label} <strong>{score}/10</strong>
-                            </span>
-                          );
-                        })}
-                      </div>
-                    );
-                  })() : null}
-
-                  {/* AI 总结一句话（如有）*/}
-                  {lessonForm.qualityMeta.reviewSummary ? (
-                    <div style={{
-                      marginTop: 6, padding: 8,
-                      background: '#fff', border: '1px solid #e5e7eb', borderRadius: 4,
-                      color: '#374151', fontSize: 11,
-                    }}>
-                      💬 <strong>AI 评语：</strong>{lessonForm.qualityMeta.reviewSummary}
-                    </div>
-                  ) : null}
-
-                  {/* 自动修订 + 重试提示 */}
-                  {lessonForm.qualityMeta.revisedByReview ? (
-                    <div style={{ marginTop: 6, color: '#7c2d12', fontSize: 11 }}>
-                      ⚙ AI 已根据审核意见自动修订一次
-                    </div>
-                  ) : null}
-                  {lessonForm.qualityMeta.attempts > 1 ? (
-                    <div style={{ marginTop: 4, color: '#7c2d12', fontSize: 11 }}>
-                      🔄 经过 {lessonForm.qualityMeta.attempts} 次自动重试
-                    </div>
-                  ) : null}
-
-                  {/* 优化建议 — 评分 < 8 时默认展开 */}
-                  {(() => {
-                    const issues = lessonForm.qualityMeta.reviewIssues || [];
-                    const suggestions = lessonForm.qualityMeta.reviewSuggestions || [];
-                    const score = lessonForm.qualityMeta.reviewScore || 0;
-                    if (issues.length === 0 && suggestions.length === 0) return null;
-                    const shouldOpen = score < 8;
-                    return (
-                      <details open={shouldOpen} style={{ marginTop: 8 }}>
-                        <summary style={{ cursor: 'pointer', color: '#475569', fontWeight: 600 }}>
-                          💡 优化建议（{issues.length + suggestions.length} 条）{shouldOpen ? '' : '— 点击展开'}
-                        </summary>
-                        <div style={{ margin: '6px 0 0 8px', fontSize: 11, lineHeight: 1.7 }}>
-                          {issues.map((iss, i) => (
-                            <div key={`is-${i}`} style={{ marginBottom: 6, padding: 6, background: '#fff', borderLeft: '3px solid #f59e0b', borderRadius: 3 }}>
-                              <strong style={{ color: '#92400e' }}>📍 位置：{iss.location || '—'}</strong>
-                              {iss.text ? <div style={{ color: '#9ca3af', fontStyle: 'italic' }}>原文："{iss.text}"</div> : null}
-                              <div style={{ color: '#1f2937', marginTop: 2 }}>👉 建议：{iss.fix || '—'}</div>
-                            </div>
-                          ))}
-                          {suggestions.map((s, i) => (
-                            <div key={`sg-${i}`} style={{ marginBottom: 4 }}>
-                              <strong style={{ color: '#1e40af' }}>{i + 1}.</strong> {s}
-                            </div>
-                          ))}
-                        </div>
-                      </details>
-                    );
-                  })()}
-                </div>
-              ) : null}
+        {_batchLessons.length >= 2 ? (
+          <>
+            {/* 2026-08-20 老师问「在哪里批量输出」：全部节讲稿一键导出 Word 到课程库
+                （单节确认也会自动归档到 04-课堂讲稿；这个按钮用于随时整批重导） */}
+            <div className="v2-inline-actions" style={{ marginTop: 8 }}>
+              <button
+                className="v2-btn v2-btn-secondary"
+                disabled={busy}
+                onClick={async () => {
+                  const r = await api.batchExportStageV2({ notebookId: selectedNotebookId, stage: 'lecture' });
+                  if (!r?.success) { window.alert(`批量导出失败：${r?.error || '未知'}`); return; }
+                  const { dir, done, total } = r.data;
+                  setAssistantStatus(`✅ 讲稿已批量导出 ${done}/${total} 份 Word → ${dir}`);
+                  window.alert(`已导出 ${done}/${total} 份讲稿 Word 到：\n${dir}`);
+                }}
+              >
+                📁 全部导出 Word（写入课程库 04-课堂讲稿）
+              </button>
             </div>
-          ) : null}
-        </div>
+          </>
+        ) : null}
         </StageSection>
       </div>
 

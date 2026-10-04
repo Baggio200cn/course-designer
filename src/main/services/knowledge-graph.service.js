@@ -251,6 +251,9 @@ function lessonKnowledgeText(notebook, lessonNumber, opts = {}) {
 /** 讲稿开场句（"教师讲述"后的第一句，≤40 字）——复核 INV11 与注入"禁复用"共用同一实现 */
 function openingLineOf(script) {
   const s = String(script || '');
+  // 2026-10-04 专题讲义：开场句 = 正文第一句（跳过标题 / 导语引用），否则会退回 # 标题行，INV11 开场雷同检查失效
+  const lfx = require('../../shared/lecture-format');
+  if (lfx.isTopicLecture(s)) return lfx.openingLine(s);
   const m = s.match(/教师讲述[:：]\*{0,2}\s*\n+\s*([^\n]{4,80})/) || s.match(/^\s*([^\n]{4,80})/);
   if (!m) return '';
   return m[1].replace(/^[\s*>#-]+/, '').split(/[。！？!?]/)[0].trim().slice(0, 40);

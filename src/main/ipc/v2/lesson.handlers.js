@@ -592,7 +592,9 @@ function register(ipcMain, getDeps) {
         '## 输出',
         '- 返回**修改后的完整讲稿**（不是 diff）',
         '- 只改老师指令涉及的部分，**其他段落原样保留**',
-        '- 保持原 Markdown 结构（## 标题 / 教师讲述 / 课堂动作附栏）',
+        // 2026-10-04 专题讲义：不按页、正文零出处——对话改稿不许把它改回逐页 / 课堂指令格式
+        '- 保持原 Markdown 结构：## 板块标题的层级与顺序不变；原稿有「教师讲述 / 课堂动作附栏」就保留，原稿是专题讲义（文末有「参考与出处」）就不要加页码和课堂指令，文末「参考与出处」原样保留',
+        '- 用到新素材时，在那句话后面标 〔来源：素材文件名〕（专题讲义会自动归到文末）',
         '',
         '## 铁律',
         '- 如老师指令含"删 X" → 把 X 段删了',
@@ -630,6 +632,7 @@ function register(ipcMain, getDeps) {
       }
       newScript = String(newScript || '').trim();
       if (newScript.length < 200) return { success: false, error: 'AI 返回的 patch 过短' };
+      { const lfx = require('../../../shared/lecture-format'); if (lfx.isTopicLecture(currentScript)) newScript = lfx.toReaderVersion(newScript); }   // 2026-10-04 新标注归文末
 
       return {
         success: true,
@@ -727,6 +730,70 @@ function register(ipcMain, getDeps) {
         minutesPerHour: lessonMinutesPerHour,
         fivePhase: isFivePhaseCourse(notebook),   // 2026-09-28：五段时长建议仅广纺织
       }), courseFactsTextFor(notebook, lessonMeta.lessonNumber, (typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId: Number(notebook.id) }) : []))].filter(Boolean).join('\n\n');
+
+      // ══════════════════════════════════════════════════════════════════
+      // 2026-10-04 老师拍板：讲稿 = 口播式专题讲义（极客时间式；不按页、正文零出处、文末按板块归集；全部课程含广纺织）。
+      //   一键出稿：检索本节素材 → 写讲义 → 确定性体检（零 AI）→ 落库待确认。不再走「逐页骨架 / 按页证据包 / 来源返工 / 并行分组」。
+      //   安全阀：YUKE_LECTURE_FORMAT=page → 走下面原样保留的逐页链路。
+      // ══════════════════════════════════════════════════════════════════
+      const lt = require('../../services/lecture-topic.service');
+      if (lt.lectureFormatOf() === lt.FORMAT.TOPIC) {
+        if (!designData) {
+          return { success: false, error: `第 ${lessonMeta.lessonNumber || '?'} 节还没有教学设计——讲稿按本节教学设计的重难点展开，请先生成并确认本节教学设计。` };
+        }
+        const adultLearners = require('../../../shared/teaching-mode').isAdultLearners(notebook);
+        let materialBlock = ''; let retrievalMeta = null;
+        try {
+          const cm = Array.isArray(notebook.courseMaterials) ? notebook.courseMaterials : [];
+          if (cm.length) {
+            const tr = require('../../services/textbook-retrieval.service');
+            const kp = [].concat(Array.isArray(designData.keyPoints) ? designData.keyPoints : [], Array.isArray(designData.difficulties) ? designData.difficulties : []).map((k) => String(k || '')).filter(Boolean);
+            const hit = await tr.retrieveForLessonAsync(cm, { topic: String(lessonMeta.topic || ''), keyPoints: kp, lessonNumber: Number(lessonMeta.lessonNumber) || 0 },
+              { purposes: ['content', 'example'], maxChars: 9000, minPassages: 18 });
+            if (hit.ok && hit.passages.length) materialBlock = tr.renderTextbookBlock(hit, { usage: 'lecture' });
+            retrievalMeta = { ok: Boolean(hit.ok), passages: hit.passages?.length || 0, chars: hit.chars || 0, reason: hit.reason || '', ...(hit.receipt || {}) };
+            console.log(`[v2:lessonGenerateDraft] 专题讲义素材：${retrievalMeta.passages} 段 · ${retrievalMeta.chars} 字`);
+          }
+        } catch (e) { console.warn('[v2:lessonGenerateDraft] 专题讲义素材检索失败（不阻断）：' + e.message); }
+        const title = lt.titleOf({ courseName: notebook.name, lessonNumber: lessonMeta.lessonNumber, topic: lessonMeta.topic });
+        const systemPromptT = lt.systemPromptOf({ title, hours: lessonHours, adultLearners });
+        const userPromptT = [lt.designBackboneText(designData), lt.pptDigestText(pptPagesArr), materialBlock, lessonContextText].filter(Boolean).join('\n\n').slice(0, 30000);
+        let raw = '';
+        try { raw = await aiClient.chatJson({ systemPrompt: systemPromptT, userPrompt: userPromptT, temperature: 0.5, maxTokens: 12000, asText: true }); }
+        catch (e) { return { success: false, error: `AI 生成讲稿失败：${e.message}` }; }
+        if (!raw || String(raw).trim().length < 200) return { success: false, error: 'AI 返回的讲稿过短，请检查本节教学设计与备课空间素材是否完整' };
+        try {
+          const r = require('../../services/lecture-threshold-sanitizer.service').sanitizeUnanchoredThresholds(String(raw), { materials: Array.isArray(notebook?.courseMaterials) ? notebook.courseMaterials : [], courseFacts: notebook?.courseFacts || null });
+          if (r.changes.length) { console.log(`[v2:lessonGenerateDraft] 无据阈值清洗 ${r.changes.length} 处`); raw = r.text; }
+        } catch (e) { console.warn('[v2:lessonGenerateDraft] 阈值清洗失败（不阻断）：' + e.message); }
+        const { script, audit } = lt.finalize(raw, { adultLearners });
+        const qualityMeta = lt.qualityMetaOf(audit);
+        const sourceReceipt = { format: 'topic', chars: audit.chars, sections: audit.sections, endnotes: audit.endnotes, issues: audit.issues, retrieval: retrievalMeta, summary: `专题讲义 ${audit.chars} 字 · ${audit.sections} 个板块 · 出处 ${audit.endnotes} 条${audit.issues.length ? ` · 待看 ${audit.issues.length} 项` : ' · 自动核查通过'}` };
+        console.log('[v2:lessonGenerateDraft] ' + sourceReceipt.summary);
+        let savedId = Number(payload.lessonId) || 0;
+        try {
+          const meta = {
+            lessonNumber: Number(lessonMeta.lessonNumber) || 1, topic: String(lessonMeta.topic || ''), chapter: String(lessonMeta.chapter || ''),
+            theoryHours: Number(lessonMeta.theoryHours) || 0, practiceHours: Number(lessonMeta.practiceHours) || 0, weekRange: String(lessonMeta.weekRange || ''),
+            phase: 'phase-9', source: 'v2:lessonGenerateDraft(topic)', lectureFormat: 'topic', sourceReceipt,
+          };
+          const artTitle = `第 ${meta.lessonNumber} 节·${meta.topic || '未命名'}（${meta.theoryHours + meta.practiceHours}学时）`;
+          const contentPatch = { draftScript: script, finalScript: script, citedScript: String(raw).trim(), drafts: { a: script, b: '', c: '' }, selectedDraft: 'a', qualityMeta };
+          if (savedId && typeof db.updateArtifact === 'function') {
+            const cur = (await db.listArtifacts({ notebookId })).find((a) => Number(a.id) === savedId);
+            await db.updateArtifact(savedId, { content: { ...(cur?.content || {}), ...contentPatch }, metadata: meta, status: 'draft', confirmed: false, title: artTitle });
+          } else if (typeof db.createArtifact === 'function') {
+            const created = await db.createArtifact({ notebookId, type: 'lecture_final', stage: 'lecture', title: artTitle, content: { ...contentPatch, referenceMaterials: [] }, confirmed: false, status: 'draft', metadata: meta });
+            savedId = created?.id || 0;
+          }
+          if (savedId && event && event.__job && typeof event.__job.setCheckpoint === 'function') { try { await event.__job.setCheckpoint({ savedLessonId: savedId }); } catch (_) { /* ignore */ } }
+        } catch (e) { console.warn('[v2:lessonGenerateDraft] 专题讲义落库失败（不阻断返回）：' + e.message); }
+        return {
+          success: true,
+          data: { draftScript: script, finalScript: script, lectureFormat: 'topic', qualityMeta, sourceReceipt, lessonId: savedId || undefined, lessonMeta,
+            pptPageCount: pptPagesArr.length, referenceCount: 0, designLoaded: true, textbookRetrieval: retrievalMeta },
+        };
+      }
 
       // D6.1（2026-05-18）：PPT 骨架文本（主权重）
       let pptSkeletonText = serializePptPagesForLecture(pptOutline, lessonMinutesPerHour, lessonHours);
@@ -1041,6 +1108,20 @@ function register(ipcMain, getDeps) {
       const priorDraft = String(payload.priorDraft || '').trim();
       if (!priorDraft || priorDraft.length < 200) {
         return { success: false, error: '缺少 priorDraft（老师改后的讲稿草稿），请先点「生成讲稿草稿」并在右栏编辑后再生成正式稿' };
+      }
+      // 2026-10-04 专题讲义：不走 9 维审改（它按「投影 / 学生操作 / 评价标准」五段式打分改稿，会把讲义改回课堂指令稿）；
+      //   只做阈值清洗 + 读者版整理（幂等，老师改过的文末出处保留）+ 确定性体检，体检结果就是确认前的审核元数据
+      {
+        const lt = require('../../services/lecture-topic.service');
+        if (lt.lectureFormatOf() === lt.FORMAT.TOPIC && require('../../../shared/lecture-format').isTopicLecture(priorDraft)) {
+          let text = priorDraft;
+          try {
+            const r = require('../../services/lecture-threshold-sanitizer.service').sanitizeUnanchoredThresholds(text, { materials: Array.isArray(notebook?.courseMaterials) ? notebook.courseMaterials : [], courseFacts: notebook?.courseFacts || null });
+            if (r.changes.length) text = r.text;
+          } catch (_) { /* 清洗失败不阻断 */ }
+          const { script, audit } = lt.finalize(text, { adultLearners: require('../../../shared/teaching-mode').isAdultLearners(notebook) });
+          return { success: true, data: { finalScript: script, lectureFormat: 'topic', lessonMeta, audit: null, qualityMeta: lt.qualityMetaOf(audit) } };
+        }
       }
       // 向后兼容：内部包装成 drafts/preferred 喂给现有 retry-loop / formal-generator
       const drafts = { a: priorDraft, b: '', c: '' };
@@ -1394,7 +1475,9 @@ function register(ipcMain, getDeps) {
       const before = reviewSvc.reviewLectureLesson(artifact, { scheduleRow, notebook });
       const meta = artifact.metadata || {};
       const hours = (Number(meta.theoryHours) || 0) + (Number(meta.practiceHours) || 0) || Number(meta.totalHours) || 2;
-      const { instruction, fixableCount, skipped } = autofix.buildCombinedInstruction(before.findings, { hours });
+      const lfx = require('../../../shared/lecture-format');
+      const topicLecture = lfx.isTopicLecture(String(artifact.content?.finalScript || artifact.content?.draftScript || ''));   // 2026-10-04 专题讲义换一套修复指令
+      const { instruction, fixableCount, skipped } = autofix.buildCombinedInstruction(before.findings, { hours, topic: topicLecture });
       if (!fixableCount) {
         return { success: true, data: { nothingToFix: true, before: before.findings, skipped, lessonNumber } };
       }
@@ -1415,6 +1498,7 @@ function register(ipcMain, getDeps) {
         return { success: false, error: `AI 修复失败：${e.message}` };
       }
       patched = String(patched || '').trim();
+      if (topicLecture) patched = lfx.toReaderVersion(patched);   // AI 新加的〔来源〕归到文末，原有出处保留（幂等）
 
       // ② 修后校验：AI 把稿子改坏就拒收（页骨架不减、正文不缩水超10%）
       const check = autofix.validatePatchedScript(script, patched);

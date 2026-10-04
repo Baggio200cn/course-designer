@@ -195,10 +195,42 @@ function bigramOverlap(a, b) {
   return hit;
 }
 
+/**
+ * 2026-10-04 专题讲义：出处在文末「参考与出处」（按板块归集，正文零标记）——CIT1/2 照查文件与段号；
+ *   CIT3 的「上下文」换成该板块正文（被引段与板块正文无词汇重合 → 疑似引错段）。格式解析唯一实现 shared/lecture-format。
+ */
+function checkTopicEndnotes(script, notebook) {
+  const lf = require('../../shared/lecture-format');
+  const v = [];
+  const notes = lf.parseEndnotes(script).filter((e) => e.file !== '课程级事实');
+  if (!notes.length) return v;
+  const materials = Array.isArray(notebook?.courseMaterials) ? notebook.courseMaterials : [];
+  const normName = (x) => String(x || '').replace(/[\s·・]/g, '').replace(/\.\w+$/, '').toLowerCase();
+  const findMat = (file) => {
+    const cn = normName(file);
+    return materials.find((f) => String(f?.fileName || '').trim() === file)
+      || materials.find((f) => normName(f?.fileName) === cn)
+      || materials.find((f) => { const fn = normName(f?.fileName); return fn && cn && (fn.includes(cn) || cn.includes(fn)); });
+  };
+  const bodies = new Map(lf.sectionBodies(script).map((s) => [s.title, s.text]));
+  const seen = new Set();
+  for (const e of notes) {
+    const mat = findMat(e.file);
+    if (!mat) { if (!seen.has(`f:${e.file}`)) { seen.add(`f:${e.file}`); v.push({ inv: 'CIT1', level: 'soft', message: `文末出处里的素材文件「${e.file}」不在本课素材池——引用断链` }); } continue; }
+    if (!e.paragraph) continue;
+    const paras = String(mat.text || '').split(/\n/).filter((s) => s.trim());
+    if (e.paragraph < 1 || e.paragraph > paras.length) { v.push({ inv: 'CIT2', level: 'soft', message: `文末出处「${e.section} —— ${e.file} 第${e.paragraph}段」超出该文件段落总数（${paras.length} 段）——假段号` }); continue; }
+    const ctx = bodies.get(e.section) || '';
+    if (ctx && bigramOverlap(ctx, paras[e.paragraph - 1]) < 2) v.push({ inv: 'CIT3', level: 'soft', message: `文末出处「${e.section} —— ${e.file} 第${e.paragraph}段」与该板块正文无词汇重合——疑似引错段` });
+  }
+  return v.slice(0, 12);
+}
+
 function checkLectureCitations(artifact, notebook) {
   const v = [];
   if (String(artifact?.type || '') !== 'lecture_final') return v;
   const script = String(artifact?.content?.finalScript || artifact?.content?.draftScript || '');
+  if (require('../../shared/lecture-format').isTopicLecture(script)) return checkTopicEndnotes(script, notebook);
   const citations = parseCitations(script);
   if (!citations.length) return v;
   const materials = Array.isArray(notebook?.courseMaterials) ? notebook.courseMaterials : [];

@@ -110,6 +110,11 @@ function register(ipcMain, getDeps) {
       if (draftScript.length < 200) return bad('草稿过短');
       lessonId = Number(dr.data && dr.data.lessonId) || lessonId;
       if (lessonId && jb && typeof jb.setCheckpoint === 'function') { try { await jb.setCheckpoint({ savedLessonId: lessonId }); } catch (_) { /* ignore */ } }
+      // 2026-10-04 老师拍板讲稿 3 步：专题讲义一步出稿（生成端已落库 + 体检），停在「待确认」——老师审阅后在批量复核「全部确认」，批量不代确认
+      if (dr.data && dr.data.lectureFormat === 'topic') {
+        await say(4, `第 ${ln} 节：已生成，待老师确认`);
+        return good({ lessonId, awaitingConfirm: true, summary: (dr.data.sourceReceipt && dr.data.sourceReceipt.summary) || '' });
+      }
       await say(2, `第 ${ln} 节：正式稿（审稿 → 改稿）…`);
       const f = await invokeHandler('v2:lessonGenerateFormal', { notebookId, lessonMeta, priorDraft: draftScript, referenceMaterials: [] });
       if (!f || !f.success) return bad((f && f.error) || '正式稿生成失败');

@@ -3766,6 +3766,13 @@ await test('源 · 分段编号必须是 1/2/3 且语义固定（不许各阶段
         if (num === '4') assert(/精修/.test(title), `${n} 第4段标题应是单节精修，实际「${title}」`);
         return;
       }
+      // 2026-10-04 老师拍板讲稿 3 步：①生成 → ②审阅修改（批量复核 + 单节看稿改稿）→ ③确认与导出
+      if (n === 'LectureStage') {
+        if (num === '1') assert(/生成/.test(title), `${n} 第1段标题应是生成，实际「${title}」`);
+        if (num === '2') assert(/审阅/.test(title), `${n} 第2段标题应是审阅修改，实际「${title}」`);
+        if (num === '3') assert(/确认/.test(title), `${n} 第3段标题应是确认与导出，实际「${title}」`);
+        return;
+      }
       if (num === '1') assert(/备料|批量/.test(title), `${n} 第1段标题应是备料与批量，实际「${title}」`);
       if (num === '2') assert(/复核/.test(title), `${n} 第2段标题应是批量复核，实际「${title}」`);
       if (num === '3') assert(/精修/.test(title), `${n} 第3段标题应是单节精修，实际「${title}」`);

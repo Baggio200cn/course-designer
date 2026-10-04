@@ -261,6 +261,8 @@ function mapPageNoteFromSections(page, sections) {
 function buildLectureIndex(lectureScript) {
   const raw = String(lectureScript || '').trim();
   if (!raw) return null;
+  // 2026-10-04 专题讲义不按页：导出课件时讲者备注用页上自己的 speakerNotes，不再把讲稿按关键词硬切塞进备注
+  if (require('../../shared/lecture-format').isTopicLecture(raw)) return null;
   const { splitLectureSections } = require('../services/source-contract.service');
   const pages = splitLectureSections(raw).map((s) => ({ n: s.n, title: s.title || '', text: cleanLectureBody(s.body) })).filter((s) => s.text);
   return { pages, loose: pages.length ? [] : splitLectureScriptSections(raw) };

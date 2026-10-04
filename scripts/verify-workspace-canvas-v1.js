@@ -3253,19 +3253,21 @@ const fakeDb = {
         {
           const ls77 = read('src/renderer/src/v2/LectureStage.jsx');
           ok(ls77.includes('const onGenerateWithReview = async ()')
-            && /const script = await onGenerateDraft\(\)[\s\S]{0,300}await onGenerateFormal\(script\)/.test(ls77),
-          'F77：出稿与 9 维度质检串联成一个按钮（出稿失败不拿空稿去质检）');
+            && /const script = await onGenerateDraft\(\)[\s\S]{0,700}await onGenerateFormal\(script\)/.test(ls77)
+            && /if \(!\/教师讲述\/\.test\(script\)\) return;/.test(ls77),
+          'F77：出稿与质检串联成一个按钮（出稿失败不拿空稿去质检）；2026-10-04 专题讲义一步出稿，不再串 9 维审改');
           // F77b（老师实测"没有生成"）：React 闭包陷阱——setLessonForm 异步，
           //   出稿后立刻调 formal 会读到旧空 state，弹"请先点生成讲稿"
           ok(/return String\(draftScript \|\| ''\)/.test(ls77) && /const onGenerateFormal = async \(scriptOverride\)/.test(ls77),
           'F77b：draft 返回稿子本体、formal 收 scriptOverride——串联不依赖 state 刷新');
           ok(!/onClick=\{onGenerateFormal\}/.test(ls77),
           'F77b：按钮不裸传 onGenerateFormal（否则 click 事件会被当成 scriptOverride）');
-          ok(ls77.includes('生成讲稿（含 9 维度质检）') && !ls77.includes('走 9 维度质检（基于当前正式稿）'),
-          'F77：主按钮改名并入质检；折叠区降级为"只重跑质检"（省一次出稿调用）');
+          // 2026-10-04 老师拍板讲稿 3 步：单节区不再有 ③–⑦ 七块，也没有「只重跑 9 维度质检」
+          ok(ls77.includes('🤖 生成本节讲稿') && !ls77.includes('只重跑 9 维度质检') && !ls77.includes('走 9 维度质检（基于当前正式稿）'),
+          '讲稿 3 步：一个「生成本节讲稿」按钮；不再有「只重跑 9 维度质检」');
           const nums = [...ls77.matchAll(/<h3>([③④⑤⑥⑦⑧⑨])/g)].map((m) => m[1]);
-          ok(JSON.stringify(nums) === JSON.stringify(['③', '④', '⑤', '⑥', '⑦']),
-          `F77：分区编号连贯无跳号（当前 ${nums.join('')}；此前 ③④⑤⑦⑧ 缺⑥）`);
+          ok(nums.length === 0 && !/补充教学素材/.test(ls77) && !/进阶诊断/.test(ls77),
+          `讲稿 3 步：单节区不再按 ③–⑦ 编号分 7 块（当前 ${nums.join('') || '无'}）；「补充教学素材」「进阶诊断」已删`);
           ok(!/⑧\s*点「确认本节讲稿」|在⑦导入手写稿/.test(ls77),
           'F77：文案里对旧编号的引用同步更新（不留"去⑧点确认"这类失效指路）');
         }
@@ -3480,8 +3482,8 @@ const fakeDb = {
       }
 
       // ═══ 2026-08-20 第3批·讲稿四段式：②批量复核接真质检 ═══════════════════
-      ok(/step=\{2\}[\s\S]{0,200}title="批量复核"[\s\S]{0,400}stage="lecture"/.test(lst36),
-        '讲稿页②批量复核分区落位（①备料批量→②批量复核→③单节精修）');
+      ok(/step=\{2\}[\s\S]{0,200}title="审阅修改"[\s\S]{0,400}stage="lecture"/.test(lst36),
+        '讲稿页②审阅修改分区接批量复核（2026-10-04 讲稿 3 步：①生成→②审阅修改→③确认与导出）');
       ok(/onPreviewLesson=\{\(it\)/.test(lst36) && /loadLesson\(hit\.id\)/.test(lst36),
         '复核面板「预览」直跳该节精修（标记→精读的动线闭环）');
       const brs39 = read('src/main/services/batch-review.service.js');

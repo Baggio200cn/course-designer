@@ -209,6 +209,13 @@ function reviewLectureLesson(artifact, { scheduleRow, notebook, allArtifacts } =
         findings.push({ level: 'warn', code: 'narration-short', where, detail: `口播 ${chars} 字偏少（${hours} 学时建议 ${min}-${hours * 3000} 字）` });
       }
     }
+    // ── 2026-10-04 专题讲义（不按页）：不查页级骨架 / 时长账；改报确定性体检发现的问题（正文残留出处 / 课堂指令 / 成人称呼 / 板块过少）──
+    const lfx = require('../../shared/lecture-format');
+    if (lfx.isTopicLecture(script)) {
+      let adult = false;
+      try { adult = require('../../shared/teaching-mode').isAdultLearners(notebook || {}); } catch (_) { adult = false; }
+      lfx.auditTopicLecture(script, { adultLearners: adult }).issues.forEach((d) => findings.push({ level: 'warn', code: 'LEC-topic-audit', where, detail: d }));
+    } else
     // ── 页级骨架（讲稿必须逐页对齐课件）──
     if (!/第\s*\d+\s*页/.test(script)) {
       findings.push({ level: 'warn', code: 'no-page-structure', where, detail: '无「第N页」页级骨架标记——与课件的逐页对齐无法核对' });

@@ -54,6 +54,9 @@ function isSectionLineMarker(line) {
 }
 
 function teacherNarrationCharCount(text) {
+  // 2026-10-04 专题讲义（没有「教师讲述」标记）：整篇正文就是口播，按正文计（不含标题 / 文末出处）——格式判定唯一实现 shared/lecture-format
+  const lf = require('../../shared/lecture-format');
+  if (lf.isTopicLecture(text)) return lf.bodyCharCount(text);
   const lines = String(text || '').split(/\r?\n/);
   const parts = [];
   let mode = '';
@@ -287,6 +290,10 @@ function validateLectureStage(lectureData = {}, options = {}) {
       if (b.ok) { narrationBudget = b; minNarration = b.min; maxNarration = b.max; }
     } catch (_) { /* 预算算不出来就用旧常数，不阻断 */ }
   }
+  // 2026-10-04 专题讲义（课后可当文章读）：没有「教师讲述 / 课堂动作」结构是格式本身，不是缺陷；
+  //   篇幅按每学时 2000–4500 字（生成端目标 3000/学时，见 lecture-topic.service.charBudget），不按口播分钟预算卡
+  const isTopicLecture = require('../../shared/lecture-format').isTopicLecture(lectureData && lectureData.finalScript);
+  if (isTopicLecture) { minNarration = Math.round(2000 * totalHours); maxNarration = Math.round(4500 * totalHours); }
   const errors = [];
   const warnings = [];
   const reviewReasons = [];
@@ -328,13 +335,13 @@ function validateLectureStage(lectureData = {}, options = {}) {
     /结尾必须/
   ].filter((pattern) => pattern.test(finalScript));
 
-  if (draftCount === 0) warnings.push('讲稿 A/B/C 草稿尚未生成');
+  if (isTopicLecture) { /* 专题讲义一步出稿，没有 A/B/C 候选稿，不报候选稿类提醒 */ } else if (draftCount === 0) warnings.push('讲稿 A/B/C 草稿尚未生成');
   else if (draftCount < 3) {
     warnings.push('讲稿 A/B/C 草稿未全部生成');
     reviewReasons.push('讲稿草稿未完整生成，建议补齐后再确认正式稿。');
   }
   ['a', 'b', 'c'].forEach((key) => {
-    if (!draftChecks[key].hasContent) return;
+    if (isTopicLecture || !draftChecks[key].hasContent) return;
     if (!draftChecks[key].hasStructure) {
       warnings.push(`${key.toUpperCase()} 稿缺少完整讲稿结构`);
       reviewReasons.push(`当前 ${key.toUpperCase()} 稿仍不像完整候选讲稿，建议重新生成后再选稿。`);
@@ -357,7 +364,7 @@ function validateLectureStage(lectureData = {}, options = {}) {
   } else {
     // B9 续：AI 用 `### 教师讲述`（无冒号）输出时，原 /教师讲述[:：]/ 要求冒号会误判为缺结构。
     // 改为只检查关键词存在（"教师讲述" + "课堂动作"），冒号可选。
-    if (!/教师讲述/.test(finalScript) || !/课堂动作/.test(finalScript)) {
+    if (!isTopicLecture && (!/教师讲述/.test(finalScript) || !/课堂动作/.test(finalScript))) {
       const message = '正式讲稿缺少”教师讲述 / 课堂动作”结构';
       if (requireFinal) errors.push(message);
       else warnings.push(message);
