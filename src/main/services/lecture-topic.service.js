@@ -149,8 +149,36 @@ async function repairSuspects({ aiClient, raw, suspects }) {
   return { raw: out, repaired: true, before: suspects.length };
 }
 
+/**
+ * 合规 / 脱敏提醒全文只留第一处（2026-10-04 第三轮验收：第 1 节讲稿开场 / 2.1 / 2.3 / 3.1 / 小结各提一次，共 5 次）。
+ *   之后的句子只删提醒那一小句（与课件 capReminderPoints 同一个 stripReminder），删完不成句的整句去掉；标题、代码块、文末出处不动。
+ */
+function capReminders(script) {
+  const { REMINDER_RE, stripReminder } = require('../../shared/ppt-design-alignment');
+  // 只处理文末出处之前的正文；出处部分原样拼回（不重建，避免改动空行）
+  const s0 = String(script || '');
+  const hm = s0.match(/^#{2,3}\s*参考与出处\s*$/m);
+  const body = hm ? s0.slice(0, hm.index) : s0;
+  const tail = hm ? s0.slice(hm.index) : '';
+  let seen = false; let inCode = false;
+  const lines = body.split('\n').map((line) => {
+    if (/^\s*```/.test(line)) { inCode = !inCode; return line; }
+    if (inCode || /^\s*#/.test(line) || !REMINDER_RE.test(line)) return line;
+    return line.split(/(?<=[。！？!?])/).map((s) => {
+      if (!REMINDER_RE.test(s)) return s;
+      if (!seen) { seen = true; return s; }
+      const st = stripReminder(s).replace(/[，,；;、\s]+$/, '');
+      // 讲稿是连贯文章：删完只剩不到 4 成、或只剩引导语（「……之前」「注意：」「如果……」）的半句 → 整句删，不留半截话
+      const core = st.replace(/[。！？!?]$/, '');
+      if (core.length < 6 || core.length < s.length * 0.4 || /(之前|之后|以前|时候|时|注意|如下)[：:]?$|[：:]$|如果[^，。]*$/.test(core)) return '';
+      return /[。！？!?]$/.test(st) ? st : st + '。';
+    }).join('');
+  });
+  return lines.join('\n') + tail;
+}
+
 function finalize(raw, { adultLearners = false, anchorText = '' } = {}) {
-  const script = lf.toReaderVersion(String(raw || '').replace(/^```(?:markdown|md)?\s*\n/i, '').replace(/\n```\s*$/, ''));
+  const script = capReminders(lf.toReaderVersion(String(raw || '').replace(/^```(?:markdown|md)?\s*\n/i, '').replace(/\n```\s*$/, '')));
   const audit = lf.auditTopicLecture(script, { adultLearners });
   const nums = unsupportedNumbers(script, anchorText);
   audit.unsupportedNumbers = nums.map((x) => x.token);
@@ -169,4 +197,12 @@ function qualityMetaOf(audit) {
   };
 }
 
-module.exports = { charBudget, systemPromptOf, titleOf, designBackboneText, pptDigestText, nextLessonText, unsupportedNumbers, anchorTextOf, suspectsOf, repairSuspects, finalize, qualityMetaOf };
+/** 别节专有名词禁写（与设计端同一判定 textbook-retrieval.foreignTermsOf）——讲稿 user prompt 用 */
+function foreignTermsText(materials, lessonNumber) {
+  try {
+    const terms = require('./textbook-retrieval.service').foreignTermsOf(materials, lessonNumber, { limit: 15 });
+    return terms.length ? `## 【别节专有名词，本节不要写】\n以下工具 / 项目名只出现在本课程其他节的素材里，本节素材没有：${terms.join('、')}——讲稿里不要提（开场回顾上一节、小结预告下一节除外）。` : '';
+  } catch (_) { return ''; }
+}
+
+module.exports = { charBudget, systemPromptOf, titleOf, designBackboneText, pptDigestText, nextLessonText, foreignTermsText, unsupportedNumbers, anchorTextOf, suspectsOf, repairSuspects, capReminders, finalize, qualityMetaOf };

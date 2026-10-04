@@ -40,6 +40,8 @@ const CTX_ARG = { resolvePptStyleMode: 1 };   // 其余取第 0 个实参
 const NOTEBOOK_IDS = ['notebook', 'nb', 'base.notebook', '_nbForMode'];
 // 参数透传的例外（实参是函数形参，来源在调用方）：逐条写理由，门禁同时核对理由成立
 const PARAM_EXCEPTIONS = {
+  // 2026-10-04 批量复核：设计 / 课件的新增素材核对（别节专有名词、无据数字）只对非五段课程
+  'src/main/services/batch-review.service.js|isFivePhaseCourse': 'flexOnlyMaterials 的形参 notebook；来自 reviewStage({ notebook })，其调用方 review.handlers 两处都传 db.getNotebookById 取的课程（nbForReview / await db.getNotebookById），report-dossier 传 buildCourseDossier 里 db 取的课程',
   'src/main/export/ppt.js|exportThemeOf': 'resolveExportStyle 的形参 notebook；exportCoursePpt 三个调用方都传库里的课程对象（export.handlers publication.notebook / workbench notebook / auto-archive nb），下面单独核对',
   'src/main/v2/course-flow-segments.js|resolvePptStyleMode': 'pptPayloadFromDb 的形参 notebook；唯一调用方传 sx.notebook（段上下文里 db.getNotebookById 取的课程）',
   'src/main/services/knowledge-graph.service.js|normExtraRulesOf': 'contextInjectionText / normRulesBlock 的形参 notebook；生成链调用方都传库里的课程（design / homework / lesson / micro-video / ppt×2 / quiz），下面单独核对',
@@ -113,6 +115,12 @@ function partStatic() {
   ok(kgArgs.length >= 7 && kgArgs.every((x) => ['notebook', 'nb'].includes(x.a) && x.db), `例外③ contextInjectionText 的 ${kgArgs.length} 处生成链调用都传库里的课程对象（notebook / nb）`);
   const seg = stripComments(read('src/main/v2/course-flow-segments.js'));
   ok(/pptPayloadFromDb\(\{[^}]*notebook: sx\.notebook/.test(seg) && /getNotebookById/.test(seg), '例外② pptPayloadFromDb 唯一调用方传 sx.notebook（段上下文 db.getNotebookById）');
+  {
+    const rh = read('src/main/ipc/v2/review.handlers.js'); const rd = read('src/main/services/report-dossier.service.js');
+    ok(/const nbForReview = await db\.getNotebookById\(notebookId\)/.test(rh) && /reviewStage\(\{ stage, artifacts, scheduleRows, notebook: nbForReview \}\)/.test(rh)
+      && /reviewStage\(\{ stage, artifacts, scheduleRows, notebook: await db\.getNotebookById\(notebookId\) \}\)/.test(rh) && /getNotebookById/.test(rd),
+      '例外④ batch-review.flexOnlyMaterials 的 notebook：review.handlers 两处都传 db.getNotebookById 取的课程，report-dossier 从 db 取');
+  }
   // 设计 / 报告的 courseContext 真带上 normPack（service 从 courseContext 取）
   const dh = read('src/main/ipc/v2/design.handlers.js'); const rh = read('src/main/ipc/v2/report.handlers.js'); const ds = read('src/main/services/design.service.js');
   ok((dh.match(/normPack: notebook\.normPack \|\| null/g) || []).length === 2 && /normPack: notebook\.normPack \|\| null/.test(rh) && /'normPack',/.test(ds),

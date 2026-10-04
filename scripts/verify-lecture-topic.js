@@ -152,6 +152,49 @@ ok(!/补充教学素材/.test(ls) && !/fetchUrl|onUploadFile/.test(ls) && /data-
   const ds = read('src/main/services/design.service.js');
   ok(/不要把整张清单都抄进本节/.test(ds) && /fivePhase\s*\n?\s*\? `软件工具（\*\*只能用这些，禁止出现清单外的工具名\*\*）：\$\{courseContext\.softwareTools\}`/.test(ds),
     '⑤设计端：非五段课程「整门课工具清单只选本节用到的」；广纺织原句一字不动');
+
+  // ═══ ⑦ 第三轮验收遗留（2026-10-04：别节专有名词 / 合规只留一处 / 培训学校成人 / 课件无据数字）═══
+  console.log('⑦ 第三轮验收遗留');
+  const tr = require(path.join(ROOT, 'src/main/services/textbook-retrieval.service.js'));
+  const mats7 = [
+    { fileName: '01-how.md', text: 'phase-3-verify data-verify 契约' },
+    { fileName: '02-rightmodel.md', text: 'tau2-bench 扫描 tau2-bench 选型 tau2-bench 报告 eval-audit-and-sweep x3 eval-audit-and-sweep eval-audit-and-sweep session_id session_id session_id' },
+    { fileName: '07-research.md', text: 'research-desk research-desk research-desk' },
+    { fileName: '08-production.md', text: '多智能体协作 人工确认 流式事件' },
+    { fileName: '09-battle.md', text: '擂台赛 探针 token' },
+  ];
+  const ft8 = tr.foreignTermsOf(mats7, 8);
+  ok(ft8.includes('tau2-bench') && ft8.includes('eval-audit-and-sweep') && !ft8.includes('research-desk') && !ft8.includes('session_id'),
+    `别节专有名词：第 8 节禁 tau2-bench（第 2 节）；相邻第 7 节的 research-desk 放行（回顾 / 预告）；代码标识 session_id 不收（${ft8.join('、')}）`);
+  ok(tr.crossLessonTerms('掌握tau2-bench框架下模型选型扫描', mats7, 8).join() === 'tau2-bench' && tr.crossLessonTerms('x', mats7, 8).length === 0 && tr.foreignTermsOf([{ fileName: '通用.md', text: 'tau2-bench tau2-bench tau2-bench' }], 8).length === 0,
+    '实测第 8 节设计写 tau2-bench → 抓到；没有本节编号素材 → 不判（无据可判）');
+  const d8 = br.reviewDesignLesson({ lessonMeta: { lessonNumber: 8 }, teachingObjectives: { knowledge: ['掌握tau2-bench框架下模型选型扫描'] }, ideologicalElements: ['y'] }, null, { notebook: { courseMaterials: mats7 } });
+  ok(d8.findings.some((f) => f.code === 'SRC-cross-lesson-term' && /tau2-bench/.test(f.detail)), '批量复核：设计出现别节专有名词 → SRC-cross-lesson-term');
+  ok(/以下是本课程其他节素材专有的工具 \/ 项目名，本节素材里没有，\*\*不要写进本节\*\*/.test(read('src/main/services/design.service.js')) && /if \(fivePhase\) return '';/.test(read('src/main/services/design.service.js'))
+    && /lt\.foreignTermsText\(notebook\.courseMaterials, lessonMeta\.lessonNumber\)/.test(lh),
+    '设计（非五段）/ 讲稿生成时把别节专有名词点名禁写；广纺织设计 prompt 不加');
+  // 合规只留一处（第 1 节第二轮实测原文：5 处）
+  const real2 = read('scripts/e2e/fixtures/lecture-topic/fde-l1-round2.md').replace(/^<!--[\s\S]*?-->\n/, '');
+  const fin2 = lt.finalize(real2, { adultLearners: true });
+  ok(lf.auditTopicLecture(real2, { adultLearners: true }).reminders === 5 && fin2.audit.reminders === 1 && fin2.audit.issues.length === 0, `合规提醒：实测 5 处 → 生成时自动只留第一处（体检零问题）`);
+  ok(!/涉。|之前。|注意：如果[^。]*。$/m.test(fin2.script) && /生成可评审的spec。/.test(fin2.script), '只删提醒那一小句、不留半截话（「涉及」不被当连接词切开；只剩引导语的整句删）');
+  const { stripReminder } = require(path.join(ROOT, 'src/shared/ppt-design-alignment.js'));
+  ok(stripReminder('课堂表现：考核考勤、课堂参与度及合规遵守情况') === '课堂表现：考核考勤、课堂参与度' && stripReminder('如果访谈内容涉及客户真实信息，输入前必须做脱敏处理') === '', '课件同一函数：并列项照删；「涉及」不切');
+  // 成人学员
+  const tmx = require(path.join(ROOT, 'src/shared/teaching-mode.js'));
+  ok(tmx.isAdultLearners({ school: '移动智能体培训学校', name: 'x' }) && tmx.isAdultLearners({ school: '', learnerProfile: '面向在职 AI 前置部署工程师', name: 'x' })
+    && !tmx.isAdultLearners({ school: '某某职业技术学院', name: 'x' }) && !tmx.isAdultLearners({ school: '', learnerProfile: '中职二年级学生', name: 'x' })
+    && !tmx.isAdultLearners({ school: '广州市纺织服装职业学校', name: '服装产品传播' }),
+    '成人学员：进度表实填「移动智能体培训学校」→ 成人（培训机构）；学情写在职工程师 → 成人；职业学院 / 中职学生 / 广纺织 → 否');
+  // 课件无据数字
+  const pp = read('src/main/script/ppt-pipeline-v2.js');
+  ok(/副标题删去无据数字/.test(pp) && /lt\.unsupportedNumbers\(s, anchor\)/.test(pp) && pp.indexOf('副标题删去无据数字') > pp.indexOf('if (_flexDesign) {\n    const _cc'),
+    '课件：副标题带无据数字的那一段删掉（只对非五段课程）');
+  const segs = 'Claude Code 3步访谈法 · 12分钟产出可评审spec初稿'.split(/\s*[·｜|]\s*/).filter((s) => !lt.unsupportedNumbers(s, lt.anchorTextOf({ notebook: { courseMaterials: [{ fileName: '01-a.md', text: '三步访谈' }] }, lessonNumber: 1 })).length);
+  ok(segs.join(' · ') === 'Claude Code 3步访谈法', '实测第 1 节 S4「12 分钟产出可评审 spec 初稿」→ 删掉这一段');
+  const pr8 = br.reviewPptLesson({ metadata: { lessonNumber: 1 }, content: { pptPages: [{ pageNumber: 4, title: 't', keyContent: ['12分钟产出spec'] }] } },
+    { notebook: { courseMaterials: [{ fileName: '01-a.md', text: '三步访谈' }] }, allArtifacts: [{ type: 'design_doc', status: 'confirmed', metadata: { lessonNumber: 1 }, content: { x: '30分钟' } }] });
+  ok(pr8.findings.some((f) => f.code === 'PPT-unsupported-numbers' && /12分钟/.test(f.detail)), '批量复核：课件要点里的无据数字 → PPT-unsupported-numbers');
   console.log(`\nverify-lecture-topic: ${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })();

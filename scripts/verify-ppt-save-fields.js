@@ -184,6 +184,8 @@ function generatorFields() {
 
 function inWhitelist(field) {
   const sample = { diagram: DIAGRAM(), _coverageFix: COVFIX(), _compositeStale: { path: '/c.png', fields: ['title'] }, countFix: [{ field: 'subtitle', from: 3, to: 4 }], exercises: [], keyContent: ['a'],
+    _designFix: ['x'], _designReview: ['x'],   // 2026-10-04 管线直接写 _designFix（副标题删无据数字）：白名单只收数组，探针用数组形态
+
     // 2026-10-01 成品保真 E / D：imageSource 只收 'diagram'（配图是代码渲染流程图）、_needImageAuto 只收 'diagram'（自动需要配图只判一次的标记）——探针用合法值
     imageSource: 'diagram', _needImageAuto: 'diagram' };
   const probe = { id: 'probe', [field]: Object.prototype.hasOwnProperty.call(sample, field) ? sample[field] : 'v' };

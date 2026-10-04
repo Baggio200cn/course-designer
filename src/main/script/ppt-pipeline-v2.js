@@ -1322,6 +1322,24 @@ async function generatePptPlanV2(params) {
         console.log(`[ppt-pipeline-v2] 对齐教学设计：删复述页 ${rp.recapDropped.length}（${rp.recapDropped.map((c) => c.title).join('、')}）· 删重复合规提醒 ${rp.remindersDropped.length} · 路线图改名 ${rp.routeRenamed.length} · 补目标页 ${rp.objectivesAdded ? 1 : 0} · 目标改三维 ${rp.objectivesRewritten ? 1 : 0} · 作业对齐 ${rp.homework ? 1 : 0} · 称呼改成人 ${(rp.addressFixed || []).length}`);
       }
     } catch (e) { console.warn('[ppt-pipeline-v2] 对齐教学设计失败（放行）：' + e.message); }
+    // 2026-10-04 第三轮验收：第 1 节 S4 副标题「12 分钟产出可评审 spec 初稿」——数字是编的（素材 / 设计都没有）。
+    //   副标题按「·」分段，带无据数字的那一段删掉；要点里的不自动删（交批量复核 PPT-unsupported-numbers + AI 先修）。
+    //   核对依据与讲稿同一份（lecture-topic.anchorTextOf：本节素材 + 设计）
+    try {
+      const lt = require('../services/lecture-topic.service');
+      const anchor = lt.anchorTextOf({ notebook: { courseMaterials }, designData: designContent, lessonNumber: lessonMeta && lessonMeta.lessonNumber });
+      let dropped = 0;
+      for (const p of pages) {
+        if (!p || typeof p.subtitle !== 'string' || !/\d/.test(p.subtitle)) continue;
+        const segs = p.subtitle.split(/\s*[·｜|]\s*/);
+        const keep = segs.filter((s) => !lt.unsupportedNumbers(s, anchor).length);
+        if (keep.length === segs.length) continue;
+        dropped += segs.length - keep.length;
+        p._designFix = [...(Array.isArray(p._designFix) ? p._designFix : []), `副标题删去无据数字：「${segs.filter((s) => !keep.includes(s)).join(' · ').slice(0, 30)}」（素材 / 设计里找不到）`].slice(0, 6);
+        p.subtitle = keep.join(' · ');
+      }
+      if (dropped) console.log(`[ppt-pipeline-v2] 副标题删去无据数字 ${dropped} 段`);
+    } catch (e) { console.warn('[ppt-pipeline-v2] 无据数字核查失败（放行）：' + e.message); }
   }
 
   await emit('detail-all-done', { totalPages: pages.length, failedCount });
