@@ -675,6 +675,7 @@ function register(ipcMain, getDeps) {
           visualWorld,
           // 2026-10-01 步骤页版式迁进学校规范包：页型 → 默认版式按本课程的规范包（课程快照优先 → 内置判定），只经 teaching-mode 门面
           pptLayoutByPageType: pptLayoutByPageType(notebook || {}),
+          adultLearners: require('../../../shared/teaching-mode').isAdultLearners(notebook || {}),   // 2026-10-04 成人学员不称「同学们」
           // 2026-08-09 Sprint C1（审计 N-3）：备课空间素材进 PPT 管线——服务端直取，
           //   不经渲染层搬运；素材缺失=空数组，检索自会"未命中不编造"
           courseMaterials: await (async () => {

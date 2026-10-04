@@ -64,6 +64,17 @@ function imagePersonRuleOf(ctx = {}) {
   return isFivePhaseCourse(ctx) ? null : ADULT_PERSON_RULE;
 }
 
+/**
+ * 2026-10-04 老师验收「讲者备注称『同学们』」：学员是不是成年在职人员（唯一判定入口）。
+ *   五段法（广纺织中职生）→ 否；填了单位且不是学校（如「中国移动人工智能研究室」）→ 是；没填单位 → 否（按学校学生处理，保守）。
+ */
+const SCHOOL_NAME_RE = /学校|学院|大学|中学|小学|职校|技校|中专|高职|技师|学堂/;
+function isAdultLearners(ctx = {}) {
+  if (isFivePhaseCourse(ctx)) return false;
+  const school = String((ctx && ctx.school) || '').trim();
+  return Boolean(school) && !SCHOOL_NAME_RE.test(school);
+}
+
 function teachingModeOf(ctx = {}) {
   return normPack.resolveNormPack(ctx).teachingMode;
 }
@@ -197,6 +208,7 @@ module.exports = {
   isFivePhaseCourse,
   imagePersonRuleOf,
   ADULT_PERSON_RULE,
+  isAdultLearners,
   teachingModeOf,
   designUsesFivePhase,
   reportUsesFivePhase,

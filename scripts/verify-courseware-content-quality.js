@@ -238,9 +238,52 @@ async function partDesignAlignment() {
   ok(r.pages.every((p, i) => p.pageNumber === i + 1) && r.pages.length === fx.pages.length - 2 + 1, '页号按顺序重排（删 2 补 1）');
   ok(r.pages.filter((p) => Array.isArray(p._designFix) && p._designFix.length).length >= 4, '每处自动改动记在页上 _designFix（批量复核据此告诉老师改了什么）');
   const gzLike = [{ pageNumber: 1, pageType: '封面', title: '服装传播', keyContent: [] }, { pageNumber: 2, pageType: '知识讲解', title: '学习目标', keyContent: ['a', 'b', 'c'] }];
-  ok(al.ensureObjectivesPage(gzLike, fx.design) === null, '已经有真正的学习目标页 → 不再补');
+  // 2026-10-04 老师验收「学习目标要知识 / 技能 / 素养三维」：已有目标页不再补新页，但没分三维 → 原页改写成设计三维目标
+  const objR = al.ensureObjectivesPage(gzLike, fx.design);
+  ok(gzLike.length === 2 && objR === gzLike[1] && /^知识目标：/.test(gzLike[1].keyContent[0]) && /^技能目标：/.test(gzLike[1].keyContent[1]) && /^素养目标：/.test(gzLike[1].keyContent[2]),
+    '已经有学习目标页 → 不再补新页；但要点没分三维（a/b/c）→ 原页改写成知识 / 技能 / 素养三条');
+  const labelled = [{ pageNumber: 1, pageType: '封面', title: 'x', keyContent: [] }, { pageNumber: 2, pageType: '知识讲解', title: '学习目标', keyContent: ['知识：a', '技能：b', '素养：c'] }];
+  ok(al.ensureObjectivesPage(labelled, fx.design) === null && labelled[1].keyContent[0] === '知识：a', '目标页已分三维 → 一字不动');
+  // ── 2026-10-04 老师批量验收第 1–9 节（真实页面原文）──
+  const l3 = [
+    { pageNumber: 4, pageType: '知识讲解', title: '核心运行逻辑', keyContent: ['托管智能体按会话运行', '落地需严格落实运维敏感数据脱敏、故障样本更新、时延控制要求，兼顾合规性与成本控制'] },
+    { pageNumber: 8, pageType: '知识讲解', title: '数据脱敏要求', keyContent: ['上传至Anthropic云端的故障日志必须提前完成敏感数据脱敏处理', '访问海外API需走合规通道，严格评估数据出境要求'] },
+    { pageNumber: 10, pageType: '验收标准', title: '验收标准', keyContent: ['课堂表现：考核考勤、课堂参与度及合规遵守情况', '实操成果：核查spec完成质量'] },
+    { pageNumber: 12, pageType: '操作步骤', title: '部署操作指南', keyContent: ['启动会话', '输入测试告警信息验证定位效果，完成敏感数据脱敏后提交结果'] },
+  ];
+  al.capReminderPoints(l3);
+  const remPts = l3.filter((p) => p.title !== '数据脱敏要求').flatMap((p) => p.keyContent).filter((x) => al.REMINDER_RE.test(x));
+  ok(remPts.length === 0 && l3[1].keyContent.length === 2, '第 3 节：有专讲页「数据脱敏要求」→ 它就是讲一次的地方；讲解 / 验收 / 步骤页里的提醒全删（旧规则豁免步骤 / 验收页，8 处删不掉）');
+  ok(l3[2].keyContent[0] === '课堂表现：考核考勤、课堂参与度' && l3[3].keyContent[1] === '输入测试告警信息验证定位效果' && l3[0].keyContent[1] === '故障样本更新、时延控制要求，成本控制',
+    '只删提醒那一小句，要点其余内容保留（「课堂表现：…及合规遵守情况」→「课堂表现：考核考勤、课堂参与度」）');
+  const l1 = [
+    { pageNumber: 3, pageType: '课程导入', title: '痛点引入', keyContent: ['需求模糊', '提前核查本地测试数据，完成脱敏后签署线上合规确认书提交MoMA平台'] },
+    { pageNumber: 9, pageType: '知识讲解', title: '实操任务', keyContent: ['完成需求访谈', '输入内容务必先脱敏'] },
+  ];
+  al.capReminderPoints(l1);
+  ok(l1[0].keyContent[1].includes('脱敏') && l1[1].keyContent.length === 1, '没有专讲页 → 全课第一次出现处保留，之后删（删完不成句的整条去掉）');
+  const hwDesign = { postClass: { homework: ['完成本次课实训报告，梳理调优过程、数据对比、经验总结', '调研政企智能体POC场景的方案比选需求，思考擂台赛工具适配思路'] } };
+  const l9 = [{ pageNumber: 12, pageType: '总结收束', title: '总结与作业', keyContent: ['托管智能体调优核心三要点', '探针评测存在适用局限', '完成本次实训报告，梳理调优过程、数据对比及个人经验总结', '调研政企智能体POC方案比选需求，思考擂台赛工具适配思路', '所学量化评测方法可直接复用至政企项目POC'] }];
+  const hw9 = al.alignHomework(l9, hwDesign);
+  ok(hw9 && l9[0].keyContent.length === 4 && /^课后作业：完成本次课实训报告/.test(l9[0].keyContent[2]) && l9[0].keyContent.filter((x) => /调研政企/.test(x)).length === 1,
+    '第 9 节：作业两条都没带「作业」二字 → 合成一条「课后作业：设计原文」（学生看得出是作业，验收也认得出）');
+  const ad = [{ pageNumber: 1, keyContent: ['请同学们分享'], speakerNotes: '各位同学好，一会邀请2位同学分享，同学们先想一想' }];
+  al.addressAdults(ad);
+  ok(ad[0].speakerNotes === '各位好，一会邀请2位学员分享，大家先想一想' && ad[0].keyContent[0] === '请大家分享', '成人学员：「同学们 / 各位同学 / 同学」→「大家 / 各位 / 学员」');
+  const tmx = require(path.join(ROOT, 'src/shared/teaching-mode.js'));
+  ok(tmx.isAdultLearners({ school: '中国移动人工智能研究室', name: 'cwc工作室智能体课程系列' }) && !tmx.isAdultLearners({ school: '广州市纺织服装职业学校', name: '服装产品传播' })
+    && !tmx.isAdultLearners({ school: '某某职业技术学院', name: '电子商务' }) && !tmx.isAdultLearners({ school: '', name: 'x' }),
+    '成人学员唯一判定：填了单位且不是学校（中国移动研究室）→ 是；广纺织 / 职业技术学院 / 没填 → 否');
+  const trx = require(path.join(ROOT, 'src/main/services/textbook-retrieval.service.js'));
+  const brx = require(path.join(ROOT, 'src/main/services/batch-review.service.js'));
+  ok(trx.crossLessonCitations('风险〔来源：02-rightmodel.md·第520段〕；本节〔来源：03-ship.md·第9段；通用资料.md·第1段〕', 3).join() === '02-rightmodel.md',
+    '别节引用判定：第 3 节引 02-rightmodel.md 第 520 段（验收实测）→ 报；本节编号文件 / 无编号通用文件 → 不报');
+  const dRev = brx.reviewDesignLesson({ lessonMeta: { lessonNumber: 3 }, teachingObjectives: { knowledge: ['x'] }, ideologicalElements: ['y'], inClass: { phases: [{ content: 'a〔来源：02-rightmodel.md·第520段〕' }] } }, null, {});
+  const pRev = brx.reviewPptLesson({ metadata: { lessonNumber: 3 }, content: { pptPages: [{ pageNumber: 1, title: 't', keyContent: ['k〔来源：02-rightmodel.md·第1段〕'] }] } }, { notebook: {}, allArtifacts: [] });
+  ok(dRev.findings.some((f) => f.code === 'SRC-cross-lesson') && pRev.findings.some((f) => f.code === 'SRC-cross-lesson') && pRev.status === 'warn',
+    '批量复核：设计 / 课件引用别节素材 → SRC-cross-lesson 提示「多半是旧版，建议重新生成」（这次 2–9 节设计是 9-30 旧版，没人看得出来）');
   const pipe = read('src/main/script/ppt-pipeline-v2.js');
-  ok(/alignPagesToDesign\(pages, designContent\)/.test(pipe) && pipe.indexOf('alignPagesToDesign(pages, designContent)') > pipe.indexOf('if (_flexDesign) {\n    const _cc'), '生成端只在非五段收口里调用（广纺织不调）');
+  ok(/alignPagesToDesign\(pages, designContent, \{ adultLearners \}\)/.test(pipe) && pipe.indexOf('alignPagesToDesign(pages, designContent') > pipe.indexOf('if (_flexDesign) {\n    const _cc'), '生成端只在非五段收口里调用（广纺织不调）；成人学员开关随参数传入');
   ok(/【本节课后作业（教学设计原文，写作业只能照此写，不得另编）】/.test(pipe) && /if \(_flexDesign && \/总结\/\.test/.test(pipe), '总结页生成时带上设计课后作业原文（原来没切片，只能编）');
   ok(/教学重点 \/ 难点不单独做「复述页」/.test(read('prompts/ppt-outline-flexible.md')) && !/复述页/.test(read('prompts/ppt-outline.md')), 'prompt：非五段大纲副本「重难点不单独做复述页 / 路线图不冒充目标」；广纺织原件不动');
   ok(/_designFix: page\._designFix/.test(read('src/main/index.js')) && /_designReview: page\._designReview/.test(read('src/main/index.js'))

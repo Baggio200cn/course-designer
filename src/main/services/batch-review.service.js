@@ -39,6 +39,17 @@ const num = (x) => { const n = Number(x); return Number.isFinite(n) ? n : 0; };
  * @param {object} design       design_doc 内容
  * @param {object} scheduleRow  进度表对应行（跨产物一致性的锚）
  */
+/**
+ * 引用了别节编号素材（〔来源：03-xxx.md·…〕出现在第 2 节）→ warn。判定唯一实现 textbook-retrieval.crossLessonCitations
+ *   （与检索的 materialsForLesson 同一个 lessonOfFileName）。多半是「素材按节限定」上线前生成的旧版，提示重新生成。
+ */
+function crossLessonFindings(text, lessonNumber, where, what) {
+  let files = [];
+  try { files = require('./textbook-retrieval.service').crossLessonCitations(text, lessonNumber); } catch (_) { files = []; }
+  if (!files.length) return [];
+  return [{ level: 'warn', code: 'SRC-cross-lesson', where, fixable: false, detail: `${what}引用了别节的素材：${files.slice(0, 4).join('、')}——多半是旧版生成的，建议用新版重新生成本节` }];
+}
+
 function reviewDesignLesson(design, scheduleRow, { notebook = null } = {}) {
   const findings = [];
   const where = `第${design?.lessonMeta?.lessonNumber || '?'}节`;
@@ -107,6 +118,9 @@ function reviewDesignLesson(design, scheduleRow, { notebook = null } = {}) {
   const ideo = design?.ideologicalElements;
   const hasIdeo = Array.isArray(ideo) ? ideo.length : String(ideo || '').trim();
   if (!hasIdeo) findings.push({ level: 'warn', code: 'missing-ideological', where, detail: '缺思政/素养元素' });
+
+  // 2026-10-04 老师批量验收：第 2–9 节设计是 9-30 的旧版（素材按节限定之前生成），引用了别节素材，课件跟着继承
+  findings.push(...crossLessonFindings(JSON.stringify(design || {}), design?.lessonMeta?.lessonNumber || scheduleRow?.session, where, '教学设计'));
 
   const blocks = findings.filter((f) => f.level === 'block');
   const warns = findings.filter((f) => f.level === 'warn');
@@ -506,6 +520,7 @@ function reviewPptLesson(artifact, { notebook, allArtifacts } = {}) {
     for (const d of cc.describeAutoFixes(pg, where)) { findings.push({ level: 'warn', code: 'PPT-count-autofixed', where, fixable: false, detail: d }); countWarns += 1; }
     for (const f of cc.checkPagesCountMismatch(pg, where)) { findings.push({ level: 'warn', code: 'PPT-count-mismatch', where: f.where, fixable: false, detail: f.detail }); countWarns += 1; }
     // 2026-10-03 课件对照教学设计：生成时已自动对齐的（_designFix）告诉老师改了什么；AI 审查出的不一致（_designReview）请老师确认
+    for (const f of crossLessonFindings(JSON.stringify(pg), meta.lessonNumber, where, '课件')) { findings.push(f); countWarns += 1; }
     pg.forEach((p) => {
       (Array.isArray(p && p._designFix) ? p._designFix : []).forEach((d) => { findings.push({ level: 'warn', code: 'PPT-design-autofixed', where: `${where} P${p.pageNumber}`, fixable: false, detail: String(d) }); countWarns += 1; });
       (Array.isArray(p && p._designReview) ? p._designReview : []).forEach((d) => { findings.push({ level: 'warn', code: 'PPT-design-review', where: `${where} P${p.pageNumber}`, fixable: false, detail: `与教学设计不一致：${String(d)}` }); countWarns += 1; });

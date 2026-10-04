@@ -1068,6 +1068,7 @@ async function generatePptPlanV2(params) {
     onProgress = null,          // 2026-05-15 P2-5：进度回调 (event) => void
     sourceMode = null,          // 2026-09-08 来源契约三档（课程设置里选；null=均衡）
     visualWorld = null,         // 2026-09-08 本课视觉世界（配图取材锚点库；null=旧规则）
+    adultLearners = false,      // 2026-10-04 学员是成年在职人员（handler 用 teaching-mode.isAdultLearners 判；讲者备注不称「同学们」）
     pptLayoutByPageType: layoutByPageTypeParam = null,   // 2026-10-01 规范包 ppt.layoutByPageType（handler 按课程取）；null = 按设计标记取内置包
   } = params;
 
@@ -1314,11 +1315,11 @@ async function generatePptPlanV2(params) {
     // 2026-10-03 课件对齐教学设计（唯一实现 shared/ppt-design-alignment）：重难点复述页只留一张、合规提醒只讲一次、路线图不冒充学习目标、
     //   没有目标页就按设计三维目标补、总结页作业用设计课后作业原文
     try {
-      const _al = require('../../shared/ppt-design-alignment').alignPagesToDesign(pages, designContent);
+      const _al = require('../../shared/ppt-design-alignment').alignPagesToDesign(pages, designContent, { adultLearners });
       if (_al.report) {
         pages = _al.pages;
         const rp = _al.report;
-        console.log(`[ppt-pipeline-v2] 对齐教学设计：删复述页 ${rp.recapDropped.length}（${rp.recapDropped.map((c) => c.title).join('、')}）· 删重复合规提醒 ${rp.remindersDropped.length} · 路线图改名 ${rp.routeRenamed.length} · 补目标页 ${rp.objectivesAdded ? 1 : 0} · 作业对齐 ${rp.homework ? 1 : 0}`);
+        console.log(`[ppt-pipeline-v2] 对齐教学设计：删复述页 ${rp.recapDropped.length}（${rp.recapDropped.map((c) => c.title).join('、')}）· 删重复合规提醒 ${rp.remindersDropped.length} · 路线图改名 ${rp.routeRenamed.length} · 补目标页 ${rp.objectivesAdded ? 1 : 0} · 目标改三维 ${rp.objectivesRewritten ? 1 : 0} · 作业对齐 ${rp.homework ? 1 : 0} · 称呼改成人 ${(rp.addressFixed || []).length}`);
       }
     } catch (e) { console.warn('[ppt-pipeline-v2] 对齐教学设计失败（放行）：' + e.message); }
   }

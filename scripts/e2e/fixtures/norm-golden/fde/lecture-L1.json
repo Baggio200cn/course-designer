@@ -1,6 +1,18 @@
 {
  "calls": [
   {
+   "sha256": "0cf96e002d93558ccf7fe9b37faab92c789fd5405aac3647bbe66c7c2a92deb8",
+   "endpoint": "/api/v3/chat/completions",
+   "model": "ep-golden-text",
+   "temperature": 0.5,
+   "max_tokens": 9200,
+   "response_format": null,
+   "reasoning_effort": null,
+   "extraKeys": [],
+   "systemSha": "e5f97fc8af07f23586bb1dd563c9da744212e9ec9734bb9ab4130dbaed91474c",
+   "userSha": "78e4d7625a7a889927eab39e77fe647cfe0d25b09754ee44f70e2c565f47c04b"
+  },
+  {
    "sha256": "393ed3e39041de993b1681ef404075235bef20601add790cf90e83f022e6d4bb",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
@@ -13,7 +25,7 @@
    "userSha": "e6d3f743238632d5c55a25dc9005f8d79d88b49d2e06a92bf95d6844ea4a89aa"
   },
   {
-   "sha256": "7ef40fb1ee6dc581699ea09185593790b3ae06cb1197fd2824c566eea5f98536",
+   "sha256": "49ba742dc10f04204341c01bac68fd3ad7d7a1c45ee6987da8a558f6765cce6a",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.5,
@@ -22,19 +34,7 @@
    "reasoning_effort": null,
    "extraKeys": [],
    "systemSha": "e5f97fc8af07f23586bb1dd563c9da744212e9ec9734bb9ab4130dbaed91474c",
-   "userSha": "f26b9fd3b72f0b358522eb221092b536907ef4e350c1cdca1da38a213378a95d"
-  },
-  {
-   "sha256": "f4dc83dde7c62457ddd94bd3673de6fdf4e772136354b085bce33c90f3115743",
-   "endpoint": "/api/v3/chat/completions",
-   "model": "ep-golden-text",
-   "temperature": 0.5,
-   "max_tokens": 9200,
-   "response_format": null,
-   "reasoning_effort": null,
-   "extraKeys": [],
-   "systemSha": "e5f97fc8af07f23586bb1dd563c9da744212e9ec9734bb9ab4130dbaed91474c",
-   "userSha": "d98ff426d55ac4385b4b705f784ef2ffd090aac1005365a7898a2cdc86c8d6d0"
+   "userSha": "a7feced80c8d8dc1ee71429de862e16988cecb5ff65fcb349aba84ff7fd9559f"
   }
  ],
  "result": {
