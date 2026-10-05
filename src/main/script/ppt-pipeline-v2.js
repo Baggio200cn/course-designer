@@ -1099,7 +1099,7 @@ async function generatePptPlanV2(params) {
     if (noPhases && noObjectives) {
       throw new Error('教学设计缺少「教学环节」和「教学目标」，无法生成课件——请老师先补全教学设计（缺一不可编造）');
     }
-    if (noPhases) console.warn('[ppt-pipeline-v2] ⚠ 教学设计缺教学环节，已按现有素材生成（内容以目标/重难点为锚）');
+    if (noPhases) console.warn(`[ppt-pipeline-v2] ⚠ ${NO_PHASES_WARN}，已按现有素材生成（内容以目标/重难点为锚）`);
     if (noObjectives) console.warn('[ppt-pipeline-v2] ⚠ 教学设计缺教学目标，已按现有素材生成（内容以环节/重难点为锚）');
   }
 
@@ -1550,8 +1550,13 @@ function selfCheck() {
   return checks;
 }
 
+// 2026-10-05 夜跑 E1 考题按这句话认「缺环节已标注」：2026-09-29 文案从「缺五段法」改成「缺教学环节」后，考卷里写死的旧正则认不出，
+//   连挂两次假红灯。文案只在这里定义，考卷 require 它（门禁 verify-eval-instruments 锁住）。
+const NO_PHASES_WARN = '教学设计缺教学环节';
+
 module.exports = {
   generatePptPlanV2,
+  NO_PHASES_WARN,
   generateOutline,
   generateVisualStoryboard,   // F59：存量课件"仅重排意象"复用（唯一实现）
   generateStoryboardAudited,  // 2026-09-08 叙事板 + 取材审计 + 定点重排（规划与「AI 重排」共用）
