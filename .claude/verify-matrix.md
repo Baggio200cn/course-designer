@@ -19,7 +19,7 @@
 | scripts/deploy/* | `ssh 到服务器跑 deploy.sh 看 healthz` | 部署脚本本身没有单测，只能真跑 |
 | CLAUDE.md / .claude/*.md | `npm run verify:docs` | 入口页 ≤200 行 / DECISIONS 入口 <700 行 / 地图无漂移 |
 
-## `npm run verify:gate` 的组成（57 步，全绿才允许部署重启）
+## `npm run verify:gate` 的组成（58 步，全绿才允许部署重启）
 
 1. `node scripts/verify-contracts-v8.js`
 2. `node scripts/verify-db-async.js`
@@ -63,21 +63,22 @@
 40. `node scripts/verify-lecture-topic.js`
 41. `node scripts/verify-gz-l4-review.js`
 42. `node scripts/verify-eval-instruments.js`
-43. `node scripts/gen-job-channels.js --check`
-44. `node scripts/verify-workflow-integration-v8.js`
-45. `node scripts/verify-migrations-runner-v8.js`
-46. `node scripts/verify-export-content-v8.js`
-47. `node scripts/verify-schedule-hours-conservation.js`
-48. `node scripts/verify-boot-hardening.js`
-49. `node scripts/verify-home-progress.js`
-50. `node scripts/verify-doc-consistency.js`
-51. `node scripts/verify-workspace-canvas-v1.js`
-52. `node scripts/verify-web-server.js`
-53. `node scripts/verify-render-shim.js`
-54. `node scripts/verify-ui-shell-v49.js`
-55. `node scripts/verify-ui-seeded-v49.js`
-56. `node scripts/verify-ui-flow-v1.js`
-57. `npm run verify:admin-console`
+43. `node scripts/verify-eval-graders.js`
+44. `node scripts/gen-job-channels.js --check`
+45. `node scripts/verify-workflow-integration-v8.js`
+46. `node scripts/verify-migrations-runner-v8.js`
+47. `node scripts/verify-export-content-v8.js`
+48. `node scripts/verify-schedule-hours-conservation.js`
+49. `node scripts/verify-boot-hardening.js`
+50. `node scripts/verify-home-progress.js`
+51. `node scripts/verify-doc-consistency.js`
+52. `node scripts/verify-workspace-canvas-v1.js`
+53. `node scripts/verify-web-server.js`
+54. `node scripts/verify-render-shim.js`
+55. `node scripts/verify-ui-shell-v49.js`
+56. `node scripts/verify-ui-seeded-v49.js`
+57. `node scripts/verify-ui-flow-v1.js`
+58. `npm run verify:admin-console`
 
 ## package.json 里全部 verify 命令（41 个）
 
@@ -125,7 +126,7 @@
 | `npm run verify:feedback-ledger` | `node scripts/verify-feedback-ledger.js` |
 | `npm run verify:teacher-prefs` | `node scripts/verify-teacher-prefs.js` |
 
-## scripts/ 下全部 verify 脚本（90 个）
+## scripts/ 下全部 verify 脚本（91 个）
 
 - `scripts/verify-admin-console.js`
 - `scripts/verify-agent-memory.js`
@@ -152,6 +153,7 @@
 - `scripts/verify-diagram-hours-grounding.js`
 - `scripts/verify-diagram-render.js`
 - `scripts/verify-doc-consistency.js`
+- `scripts/verify-eval-graders.js`
 - `scripts/verify-eval-instruments.js`
 - `scripts/verify-event-order.js`
 - `scripts/verify-export-content-v8.js`

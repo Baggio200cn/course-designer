@@ -606,12 +606,18 @@ async function main() {
     `## 👁 观察中（首现，明晚复核）`,
     ...[...merged.values()].filter((f) => f.stability === 'observing' && f.level !== 'info' && !isMech(f)).map((f) => `- [${f.stage}] \`${f.code}\`：${f.detail.slice(0, 100)}`),
     '',
-    `完整差距表见 [gap-ledger-auto.md](gap-ledger-auto.md) · run 明细在 gap-runs/`,
+    `完整差距表见 [gap-ledger-auto.md](gap-ledger-auto.md) · run 明细在 gap-runs/ · 评测冒烟卷见 [评测冒烟-最新.md](评测冒烟-最新.md)`,
     '',
   ].join('\n'), 'utf8');
 
   const nBlock = findings.filter((f) => f.level === 'block').length;
   log(`夜跑完成：block ${nBlock} · warn ${findings.filter((f) => f.level === 'warn').length} · 台账已更新 ${path.relative(ROOT, AUTO_LEDGER)}`);
+  // 2026-10-05 评测冒烟卷（yuke-evals skill · 老师拍板：Evals 是夜跑的技术底座）：差距引擎跑完接着跑 9 道训练题。
+  //   它自己永远正常退出，结果写 .claude/autopilot/评测冒烟-最新.md；失败也不影响本引擎。prompt 实验重考时设 GAP_SKIP_EVALS=1 跳过。
+  if (process.env.GAP_SKIP_EVALS !== '1') {
+    try { require('child_process').spawnSync(process.execPath, [path.join(ROOT, 'scripts/evals/nightly.js')], { cwd: ROOT, stdio: 'inherit', timeout: 100 * 60 * 1000 }); }
+    catch (e) { log(`评测冒烟卷未运行：${e.message}`); }
+  }
   process.exit(0);   // 引擎本身永远正常退出（差距在台账里，不用 exit code 传递）
 }
 

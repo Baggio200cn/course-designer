@@ -123,7 +123,22 @@ function anchorTextOf({ notebook = {}, designData = null, pptPages = [], lessonN
   let mats = arr(notebook && notebook.courseMaterials);
   try { mats = require('./textbook-retrieval.service').materialsForLesson(mats, lessonNumber); } catch (_) { /* 全量兜底 */ }
   const j = (v) => { try { return JSON.stringify(v || ''); } catch (_) { return ''; } };
-  return [mats.map((m) => String((m && m.text) || '')).join('\n'), j(designData), j(notebook && notebook.courseFacts), j(pptPages)].join('\n');
+  return [mats.map((m) => String((m && m.text) || '')).join('\n'), j(designData), j(notebook && notebook.courseFacts), j(pptPages), derivedFactsText(notebook, designData)].join('\n');
+}
+
+/**
+ * 有据但不以「数字 + 单位」字样出现在依据里的事实（2026-10-05 建评测时用真实成品校准发现）：
+ *   考核权重在设计 / 课程级事实里存的是数字（weight: 30），课件写「课堂参与占 30%」会被判成无据；
+ *   每学时分钟数与本节总时长（2 学时 × 60 分钟 = 120 分钟）同理。把它们补成「30%」「60分钟」「120分钟」字样。
+ */
+function derivedFactsText(notebook, designData) {
+  const out = [];
+  const comps = [].concat(arr(designData && designData.assessment && designData.assessment.components), arr(notebook && notebook.courseFacts && notebook.courseFacts.assessment && notebook.courseFacts.assessment.components));
+  comps.forEach((c) => { const w = Number(String(c && c.weight).replace('%', '')); if (w > 0) out.push(`${w}%`); });
+  const mph = Number(notebook && notebook.minutesPerHour) || 0;
+  const hours = Number(designData && designData.lessonMeta && designData.lessonMeta.totalHours) || 0;
+  if (mph > 0) { out.push(`${mph}分钟`); if (hours > 0) out.push(`${hours * mph}分钟`); }
+  return out.join(' ');
 }
 
 /**

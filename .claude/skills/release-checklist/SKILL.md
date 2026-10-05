@@ -33,6 +33,13 @@ npm run build:web && npm run verify:gate > gate.log 2>&1; echo EXIT=$? >> gate.l
   - 无 stable 交付级缺陷；质量类 block=0（judge JSON 解析失败类 infra 噪音单列，不算）；
   - 若本版包含 prompt/管线改动 → 确认对应实验已按 prompt-experiment 纪律裁决"采纳"并落盘。
 
+## 第三步·补：评测成绩单（2026-10-05 起，`yuke-evals` skill 第四节）
+
+- [ ] 本版动过 prompt / 生成规则 / 模型端点 → 跑评测全卷（训练题 + 留出题，每题 3 次），`report.js --save <版本号> --compare <上一版成绩单>`；
+- [ ] 留出题交付合格率不低于上一版减去「重复波动」；低了就停下来报告，不发；
+- [ ] 成绩单已入库 `scripts/evals/scorecards/<版本号>.{json,md}`（下一版的参考系）。
+- 只改界面 / 导出 / 运维、没动生成链路的版本可以不跑全卷，但要在发版记录里写明「未动生成链路，沿用上一版成绩单」。
+
 ## 第四步：文档与版本口径
 
 - [ ] `package.json` version 已 bump（版本唯一来源，界面经 `__APP_VERSION__` 跟随）；
