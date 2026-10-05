@@ -1305,7 +1305,7 @@ async function generatePptPlanV2(params) {
   //   只对非五段课程（广纺织产物与改动前逐字一致，铁律 6）
   if (_flexDesign) {
     const _cc = require('../../shared/ppt-closing-consistency');
-    const _prev = _cc.alignNextLessonPreview(pages, { nextLessonTopic });
+    const _prev = _cc.alignNextLessonPreview(pages, { nextLessonTopic, currentTopic: (lessonMeta && lessonMeta.topic) || '' });
     const _dur = _cc.dedupeSectionDurations(pages);
     if (_prev.length) console.log(`[ppt-pipeline-v2] 下节预告对齐进度表：改 ${_prev.length} 处（${_prev.map((c) => `P${c.pageNumber}.${c.field}`).join('、')}）`);
     if (_dur.length) console.log(`[ppt-pipeline-v2] 同一环节只留第一页时长：${_dur.map((c) => `P${c.pageNumber}`).join('、')}`);
@@ -1340,6 +1340,19 @@ async function generatePptPlanV2(params) {
       }
       if (dropped) console.log(`[ppt-pipeline-v2] 副标题删去无据数字 ${dropped} 段`);
     } catch (e) { console.warn('[ppt-pipeline-v2] 无据数字核查失败（放行）：' + e.message); }
+  } else if (hasDesign) {
+    // 2026-10-04 广纺织第 4 节核查（老师拍板「只加检查和确定性修正」，生成 prompt 一字不动）：
+    //   ① 致谢页「下节课我们将学习服装传播核心要素」与总结页 / 进度表「服装文学传播」矛盾 → 同一个 alignNextLessonPreview 收口；
+    //   ② 学习目标页只列了知识目标 → 同一个 ensureObjectivesPage 按设计三维目标改写。其余对齐规则仍只对非五段课程。
+    try {
+      const _prev = require('../../shared/ppt-closing-consistency').alignNextLessonPreview(pages, { nextLessonTopic, currentTopic: (lessonMeta && lessonMeta.topic) || '' });
+      if (_prev.length) {
+        _prev.forEach((c) => { const p = pages.find((x) => x && x.pageNumber === c.pageNumber); if (p) p._designFix = [...(Array.isArray(p._designFix) ? p._designFix : []), `下节预告改成进度表的下一节「${nextLessonTopic}」（原来写的是「${String(c.from).slice(0, 30)}」）`].slice(0, 6); });
+        console.log(`[ppt-pipeline-v2] 五段：下节预告对齐进度表 ${_prev.length} 处`);
+      }
+      const obj = require('../../shared/ppt-design-alignment').ensureObjectivesPage(pages, designContent);
+      if (obj) { pages = pages.map((p, i) => ({ ...p, pageNumber: i + 1 })); console.log(`[ppt-pipeline-v2] 五段：学习目标页${obj._objectivesRewritten ? '改写为三维' : '按设计补出'}`); }
+    } catch (e) { console.warn('[ppt-pipeline-v2] 五段确定性修正失败（放行）：' + e.message); }
   }
 
   await emit('detail-all-done', { totalPages: pages.length, failedCount });

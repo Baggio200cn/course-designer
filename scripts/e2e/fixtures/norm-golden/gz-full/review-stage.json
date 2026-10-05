@@ -123,19 +123,27 @@
        "missing": [],
        "total": 0
       },
-      "findings": [],
+      "findings": [
+       {
+        "code": "PPT-design-autofixed",
+        "detail": "本页由系统按教学设计的三维教学目标补出（课件原来没有目标页）",
+        "fixable": false,
+        "level": "warn",
+        "where": "第1节 P2"
+       }
+      ],
       "lessonNumber": 1,
-      "status": "ok",
+      "status": "warn",
       "topic": "服装产品传播-第1节-PPT页级框架",
-      "warnCount": 0
+      "warnCount": 1
      }
     ],
     "rejects": [],
     "summary": {
      "bad": 0,
-     "ok": 1,
+     "ok": 0,
      "total": 1,
-     "warn": 0
+     "warn": 1
     }
    },
    "success": true

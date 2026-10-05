@@ -102,7 +102,7 @@ function partClosing() {
     && sp[3].subtitle.includes('25分钟') && sp[4].subtitle === '需求访谈方法演示，含3个核心动作+离线替代方案' && sp[2].subtitle === 'Claude使用需严格遵守单位信息安全规定',
     '同一环节多页只留第一页「25分钟」，后面页删时长（其余文字不动）；不同环节各自保留');
   const pipe = read('src/main/script/ppt-pipeline-v2.js');
-  ok(/if \(_flexDesign\) \{\s*const _cc = require\('\.\.\/\.\.\/shared\/ppt-closing-consistency'\);\s*const _prev = _cc\.alignNextLessonPreview\(pages, \{ nextLessonTopic \}\);\s*const _dur = _cc\.dedupeSectionDurations\(pages\);/.test(pipe),
+  ok(/if \(_flexDesign\) \{\s*const _cc = require\('\.\.\/\.\.\/shared\/ppt-closing-consistency'\);\s*const _prev = _cc\.alignNextLessonPreview\(pages, \{ nextLessonTopic, currentTopic: \(lessonMeta && lessonMeta\.topic\) \|\| '' \}\);\s*const _dur = _cc\.dedupeSectionDurations\(pages\);/.test(pipe),
     '生成端：只对非五段课程收口（广纺织产物逐字不变，铁律 6）');
   ok(/if \(_flexDesign && \/谢谢\|感谢\/\.test\(String\(page\.pageType \|\| ''\)\)\) \{[\s\S]{0,200}【致谢页写作约束】/.test(pipe) && /不要编造平台名称、答疑时效、助教安排/.test(pipe),
     '生成端：非五段课程致谢页喂进度表真标题 + 不许编平台 / 答疑时效承诺');

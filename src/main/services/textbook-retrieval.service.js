@@ -39,12 +39,14 @@ const _cfg = { getDb: null, getEmbedder: null };
  *   素材按文件名编号对应节次——文件名开头写了节次（01- / 1_ / 06. / 第6课 / 第06讲 / 第 6 节）→ 只给那一节用；
  *   没写节次的文件 = 全课通用，每节都能用。原来同节文件只是 +8 分，别节的编号文件照样参与竞争（考核 / 验收这类话题每节都写，最容易串）。
  *   唯一实现：所有检索（设计 / 课件 / 讲稿 / 测验 / 作业 / 微课 / 报告）都经 retrieveForLessonRaw / retrieveForLessonAsync。
+ * 2026-10-04 广纺织第 4 节课件备注引了「服装产品传播 - 第03课-….pptx」：节次写在文件名中间（课程名 + 分隔符 + 第N课），
+ *   旧规则只认开头，当成全课通用 → 每节都能检索到别节课件。中间的「第N课 / 讲 / 节」前面是空格 / 连字符 / 下划线 / 间隔号时也算。
  */
-const LESSON_FILE_RE = /^\s*第\s*0*(\d{1,2})\s*[课节讲]|^\s*0*(\d{1,2})[_.\-\s]/;
+const LESSON_FILE_RE = /^\s*第\s*0*(\d{1,2})\s*[课节讲]|^\s*0*(\d{1,2})[_.\-\s]|[\s_\-—·]第\s*0*(\d{1,2})\s*[课节讲]/;
 function lessonOfFileName(name) {
-  const base = String(name || '').split(/[\/]/).pop();
+  const base = String(name || '').split(/[\\/]/).pop();
   const m = base.match(LESSON_FILE_RE);
-  const n = m ? Number(m[1] || m[2]) : 0;
+  const n = m ? Number(m[1] || m[2] || m[3]) : 0;
   return n > 0 && n < 100 ? n : 0;
 }
 /** 本节可用的素材：同节编号文件 + 无编号的通用文件；lessonNumber 缺省 → 原样 */

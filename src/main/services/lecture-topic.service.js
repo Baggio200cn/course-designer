@@ -59,8 +59,14 @@ function designBackboneText(design) {
   }
   const hw = arr(d.postClass && d.postClass.homework).map(str).filter(Boolean);
   if (hw.length) lines.push(`- 课后作业（思考题可呼应，但不要照抄成课堂布置）：${hw.join('；')}`);
+  // 2026-10-04 广纺织第 4 节：三步法被讲稿改名丢步——设计里带名字的方法单列出来，步骤名原样用
+  const methods = lf.namedMethodsOf(designTextOf(d));
+  if (methods.length) lines.push('- 设计里带名字的方法（讲稿里步骤名一字不改、不增删、不换顺序）：', ...methods.map((m) => `  · ${m.name}：${m.steps.join(' → ')}`));
   return lines.join('\n');
 }
+
+/** 设计全文（找带名字的方法用；与 anchorTextOf 里的设计同一份序列化） */
+function designTextOf(design) { try { return JSON.stringify(design || ''); } catch (_) { return ''; } }
 
 /** 课件提纲（只用来核对覆盖，不按页写） */
 function pptDigestText(pages) {
@@ -120,12 +126,19 @@ function anchorTextOf({ notebook = {}, designData = null, pptPages = [], lessonN
   return [mats.map((m) => String((m && m.text) || '')).join('\n'), j(designData), j(notebook && notebook.courseFacts), j(pptPages)].join('\n');
 }
 
-/** 可疑处清单：亲历 / 虚构案例 + 无据数字（按句去重） */
-function suspectsOf(raw, anchorText) {
+/**
+ * 可疑处清单：亲历 / 虚构案例 + 无据数字（按句去重）；
+ *   2026-10-04 广纺织第 4 节起再加两类整篇级问题（sentence 为空）：设计方法步骤名没照原样写、反复拿素材里没有的东西举例。
+ */
+function suspectsOf(raw, anchorText, { designText = '' } = {}) {
   const map = new Map();
   lf.fabricationSuspects(raw).forEach((s) => map.set(s, '编造的亲历或虚构案例'));
   unsupportedNumbers(raw, anchorText).forEach((x) => { if (!map.has(x.sentence)) map.set(x.sentence, `数字「${x.token}」在素材 / 设计里找不到`); });
-  return [...map.entries()].map(([sentence, reason]) => ({ sentence, reason }));
+  const out = [...map.entries()].map(([sentence, reason]) => ({ sentence, reason }));
+  lf.missingMethodSteps(raw, lf.namedMethodsOf(designText)).forEach((m) => out.push({ sentence: '', reason: `教学设计的「${m.name}」是：${m.steps.join(' → ')}。讲稿讲这个方法的地方，步骤名改成和设计一字不差（现在缺「${m.missing.join('」「')}」），步数和顺序也照设计` }));
+  const terms = lf.unanchoredExampleTerms(raw, anchorText);
+  if (terms.length) out.push({ sentence: '', reason: `讲稿反复拿「${terms.slice(0, 3).map((x) => x.term).join('」「')}」举例，素材和教学设计里都没有（细节容易讲错）。把这些例子换成【本节教学设计】里出现过的例子，换不了就删掉那段展开；新例子只写设计里写到的内容，不补充形制、纹样、出处等细节` });
+  return out;
 }
 
 /**
@@ -133,15 +146,17 @@ function suspectsOf(raw, anchorText) {
  *   改坏（缩水超 30% / 板块变少）就不采用，保留原稿交给体检标出。
  * @returns {Promise<{ raw:string, repaired:boolean, before:number }>}
  */
-async function repairSuspects({ aiClient, raw, suspects }) {
+async function repairSuspects({ aiClient, raw, suspects, designBackbone = '' }) {
   if (!aiClient || !arr(suspects).length) return { raw, repaired: false, before: 0 };
   const systemPrompt = [
-    '你是讲稿修订助手。下面列出的句子没有素材依据（编造的亲历、虚构的客户案例、或素材里找不到的数字）。',
-    '逐句处理：直接删掉；或改写成不带具体数字、不冒充亲历的表述；需要举例时改成明确的假设（"假设你要……"）。',
-    '只改列出的句子，其余内容一字不动；保留全部〔来源：…〕标注与 Markdown 标题结构；不要新增任何数字和案例。',
+    '你是讲稿修订助手。下面列出的问题都要改：带引号的是没有素材依据的句子（编造的亲历、虚构的客户案例、或素材里找不到的数字），不带引号的是整篇级问题。',
+    '句子逐句处理：直接删掉；或改写成不带具体数字、不冒充亲历的表述；需要举例时改成明确的假设（"假设你要……"）。',
+    '整篇级问题按说明改，只动相关段落。',
+    '其余内容一字不动；保留全部〔来源：…〕标注与 Markdown 标题结构；不要新增素材和教学设计里没有的数字、案例、史实细节。',
     '只输出修订后的讲稿全文，不要任何解释。',
   ].join('\n');
-  const userPrompt = ['## 要处理的句子', ...suspects.map((x, i) => `${i + 1}. 「${x.sentence}」——${x.reason}`), '', '## 讲稿全文', raw].join('\n');
+  const userPrompt = ['## 要处理的问题', ...suspects.map((x, i) => (x.sentence ? `${i + 1}. 「${x.sentence}」——${x.reason}` : `${i + 1}. ${x.reason}`)),
+    ...(designBackbone ? ['', designBackbone] : []), '', '## 讲稿全文', raw].join('\n');
   let out = '';
   try { out = String(await aiClient.chatJson({ systemPrompt, userPrompt, temperature: 0.2, maxTokens: 12000, asText: true }) || '').trim(); } catch (_) { return { raw, repaired: false, before: suspects.length }; }
   const secs = (t) => (String(t).match(/^##\s+/mg) || []).length;
@@ -177,9 +192,10 @@ function capReminders(script) {
   return lines.join('\n') + tail;
 }
 
-function finalize(raw, { adultLearners = false, anchorText = '' } = {}) {
-  const script = capReminders(lf.toReaderVersion(String(raw || '').replace(/^```(?:markdown|md)?\s*\n/i, '').replace(/\n```\s*$/, '')));
-  const audit = lf.auditTopicLecture(script, { adultLearners });
+function finalize(raw, { adultLearners = false, anchorText = '', designText = '' } = {}) {
+  // 2026-10-04 广纺织第 4 节：学情分析的话（形象思维 / 对理论没兴趣）整句删
+  const script = lf.stripLearnerProfileTalk(capReminders(lf.toReaderVersion(String(raw || '').replace(/^```(?:markdown|md)?\s*\n/i, '').replace(/\n```\s*$/, ''))));
+  const audit = lf.auditTopicLecture(script, { adultLearners, designText, anchorText });
   const nums = unsupportedNumbers(script, anchorText);
   audit.unsupportedNumbers = nums.map((x) => x.token);
   if (nums.length) audit.issues.push(`无据数字 ${nums.length} 处：${[...new Set(nums.map((x) => x.token))].slice(0, 6).join('、')}（素材 / 设计里找不到）`);
@@ -205,4 +221,4 @@ function foreignTermsText(materials, lessonNumber) {
   } catch (_) { return ''; }
 }
 
-module.exports = { charBudget, systemPromptOf, titleOf, designBackboneText, pptDigestText, nextLessonText, foreignTermsText, unsupportedNumbers, anchorTextOf, suspectsOf, repairSuspects, capReminders, finalize, qualityMetaOf };
+module.exports = { charBudget, systemPromptOf, titleOf, designBackboneText, designTextOf, pptDigestText, nextLessonText, foreignTermsText, unsupportedNumbers, anchorTextOf, suspectsOf, repairSuspects, capReminders, finalize, qualityMetaOf };

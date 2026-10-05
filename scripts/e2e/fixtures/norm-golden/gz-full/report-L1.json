@@ -1,7 +1,7 @@
 {
  "calls": [
   {
-   "sha256": "9fac3b0f74b4cbbe6c7748b5bcce55b99c29a3659c2b2e1651061adf7bc8d3f2",
+   "sha256": "a9a95ec133e0c3b2c91e5ebf99c49587124848572a2dc63f78b1aec62a07d96f",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.2,
@@ -10,7 +10,7 @@
    "reasoning_effort": null,
    "extraKeys": [],
    "systemSha": "7f8017f789ecd6672eebd7085d11db0861e548848666a9e653e5a09bb56c5dc5",
-   "userSha": "8cb66af3f879ce2fe48a5738f7630c24c5d39d4fea3fae06860c05e851968653"
+   "userSha": "7780604725ce5806e32c693a0f9e3cd40ae22ea38aabe2a80c4ea9d4ecb205a6"
   }
  ],
  "result": {
@@ -131,7 +131,7 @@
      "completeness": {
       "confirmed": 3,
       "generated": 8,
-      "reviewOk": 5,
+      "reviewOk": 4,
       "total": 18
      },
      "course": {
@@ -184,7 +184,7 @@
           "state": "generated"
          },
          "ppt": {
-          "review": "ok",
+          "review": "warn",
           "state": "confirmed"
          },
          "quiz": {
@@ -318,9 +318,9 @@
        },
        "ppt": {
         "bad": 0,
-        "ok": 1,
+        "ok": 0,
         "total": 1,
-        "warn": 0
+        "warn": 1
        },
        "quiz": {
         "bad": 0,
@@ -598,12 +598,12 @@
        "imagePages": 0,
        "imageRate": 0,
        "lessons": 1,
-       "pages": 8,
+       "pages": 9,
        "review": {
         "bad": 0,
-        "ok": 1,
+        "ok": 0,
         "total": 1,
-        "warn": 0
+        "warn": 1
        }
       },
       "quiz": {

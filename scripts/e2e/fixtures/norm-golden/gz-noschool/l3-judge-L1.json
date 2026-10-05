@@ -1,7 +1,7 @@
 {
  "calls": [
   {
-   "sha256": "2c685a12493999cc864900062ab47fb55d7aee3497fdfabad40272449b70a7d0",
+   "sha256": "96a56baa213f0fbbb1b01bad303976147b20c65ef1936abdee9480fe5eb91f69",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-judge",
    "temperature": 0.1,
@@ -10,13 +10,13 @@
    "reasoning_effort": null,
    "extraKeys": [],
    "systemSha": "dca0a16bc114537df9267e8aed8f614412cc31b607f38b6aa8a14413a68b2f1f",
-   "userSha": "08f57bb77591ad3258068e9db7b9fea7dbbcf333ef589a3e7f0b3a0c48167bae"
+   "userSha": "415bf453be9485f635a394d646a96092b5abece24384c770edf6daf940fcebf6"
   }
  ],
  "result": {
   "_meta": {
    "lessonNumber": 1,
-   "pageCount": 8,
+   "pageCount": 9,
    "promptFile": "prompts/l3-judge-ppt.md"
   },
   "driftDetected": false,

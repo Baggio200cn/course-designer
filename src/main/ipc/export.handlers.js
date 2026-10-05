@@ -411,7 +411,7 @@ function register(ipcMain, getDeps) {
       if (exportLessonNumber > 0) {
         try {
           const _next = await ectx.nextLessonTopicOf(db, notebookId, exportLessonNumber);
-          require('../../shared/ppt-closing-consistency').checkNextLessonPreview(publication.pptPages, { nextLessonTopic: _next })
+          require('../../shared/ppt-closing-consistency').checkNextLessonPreview(publication.pptPages, { nextLessonTopic: _next, currentTopic: exportTopic || '' })
             .forEach((w) => renderCheck.push({ where: `第 ${w.pageNumber} 页`, detail: `下节预告写的是「${String(w.text).slice(0, 30)}」，进度表里下一节是「${_next}」` }));
         } catch (e) { console.warn('[ppt:exportCourse] 下节预告体检未运行（放行）：' + e.message); }
       }

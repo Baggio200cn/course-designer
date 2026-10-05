@@ -85,7 +85,7 @@ ok(!af.validatePatchedScript(longR, longR.replace(/## 三、搬进政企项目[\
 
 console.log('④ 接线');
 const lh = read('src/main/ipc/v2/lesson.handlers.js');
-ok(/const lt = require\('\.\.\/\.\.\/services\/lecture-topic\.service'\);[\s\S]{0,400}还没有教学设计/.test(lh) && /lt\.finalize\(raw, \{ adultLearners, anchorText \}\)/.test(lh) && /lectureFormat: 'topic'/.test(lh), '生成入口：专题讲义一步出稿（按教学设计，不要求逐页骨架）→ 整理成读者版 → 体检 → 落库');
+ok(/const lt = require\('\.\.\/\.\.\/services\/lecture-topic\.service'\);[\s\S]{0,400}还没有教学设计/.test(lh) && /lt\.finalize\(raw, \{ adultLearners, anchorText, designText \}\)/.test(lh) && /lectureFormat: 'topic'/.test(lh), '生成入口：专题讲义一步出稿（按教学设计，不要求逐页骨架）→ 整理成读者版 → 体检 → 落库');
 // 2026-10-04 老师「现在就删」：逐页讲稿形式取消，旧链路与应急开关不许再出现
 const leftovers = [
   [/serializePptPagesForLecture|buildLectureEvidencePacks|injectEvidenceIntoSkeleton|reworkLectureScript|auditLectureScript|lecture-draft-parallel|reviewAndRevise|YUKE_LECTURE_FORMAT|lectureFormatOf/, lh, 'lesson.handlers'],
@@ -96,7 +96,7 @@ const leftovers = [
 ].filter(([re, src]) => re.test(src)).map((x) => x[2]);
 const goneFiles = ['src/main/script/lecture-from-ppt-generator.js', 'src/main/services/lecture-draft-parallel.service.js', 'prompts/lecture-from-ppt.md', 'prompts/lecture-full-script.md', 'prompts/lecture-phase.md'].filter((p) => fs.existsSync(path.join(ROOT, p)));
 ok(!leftovers.length && !goneFiles.length, `逐页讲稿链路已删干净：无应急开关 / 逐页骨架 / 按页证据包 / 返工 / 并行 / 9 维审改 / 旧通道与生成器（残留：${[...leftovers, ...goneFiles].join('、') || '无'}）`);
-ok(/不走 9 维审改[\s\S]{0,2000}lt\.finalize\(text, \{ adultLearners: isAdultLearners\(notebook\), anchorText \}\)/.test(lh), '正式稿：只做清洗 + 读者版整理 + 体检，不再 AI 审改（它按课堂五段式改稿，会改回指令稿）');
+ok(/不走 9 维审改[\s\S]{0,2000}lt\.finalize\(text, \{ adultLearners: isAdultLearners\(notebook\), anchorText, designText: lt\.designTextOf\(_design\) \}\)/.test(lh), '正式稿：只做清洗 + 读者版整理 + 体检，不再 AI 审改（它按课堂五段式改稿，会改回指令稿）');
 ok(/if \(lfx\.isTopicLecture\(currentScript\)\) newScript = lfx\.toReaderVersion\(newScript\)/.test(lh) && /if \(topicLecture\) patched = lfx\.toReaderVersion\(patched\)/.test(lh), '对话改稿 / 自动修复：新标注归到文末');
 {
   const bs = read('src/main/ipc/v2/batch-step.handlers.js');
@@ -116,7 +116,7 @@ ok(!/补充教学素材/.test(ls) && !/fetchUrl|onUploadFile/.test(ls) && /data-
 // ═══ ⑥ 禁编造（2026-10-04 部署 3150994 后第 1 节讲稿实测原文 fixtures/lecture-topic/fde-l1-round1.md，老师拍板 1–5 全修）═══
 (async () => {
   console.log('⑥ 禁编造 / 元说明 / 出处规范 / 只讲本节');
-  const real = read('scripts/e2e/fixtures/lecture-topic/fde-l1-round1.md').replace(/^<!--[\s\S]*?-->\n/, '');
+  const real = read('scripts/e2e/fixtures/lecture-topic/fde-l1-round1.md').replace(/^<!--[\s\S]*?-->\r?\n/, '');
   const mat = '1. 我们的工作流分三个阶段。\n阶段 3 是 Vite + React 待办应用，开发服务固定在 5199 端口。\n四种判定 PASS | FAIL | BLOCKED | SKIP。\n';
   const anchor = lt.anchorTextOf({ notebook: { courseMaterials: [{ fileName: '01-how-we-claude-code.md', text: mat }] }, lessonNumber: 1 });
   const au = lf.auditTopicLecture(real, { adultLearners: true });
@@ -134,7 +134,7 @@ ok(!/补充教学素材/.test(ls) && !/fetchUrl|onUploadFile/.test(ls) && /data-
   ok(lf.toReaderVersion(fixed) === fixed, '③规范化后再整理一遍不变（幂等）');
   // 定点改写：采用 / 不采用
   const sus = lt.suspectsOf(real, anchor);
-  const okAi = { chatJson: async ({ userPrompt }) => { ok(/要处理的句子/.test(userPrompt) && /我上个月碰到/.test(userPrompt), '①定点改写的输入列出了可疑句与原因'); return real.replace(/我上个月碰到[^。]*。/, '').replace(/某运营商的智慧客服项目[^。]*。/, ''); } };
+  const okAi = { chatJson: async ({ userPrompt }) => { ok(/要处理的问题/.test(userPrompt) && /我上个月碰到/.test(userPrompt), '①定点改写的输入列出了可疑句与原因'); return real.replace(/我上个月碰到[^。]*。/, '').replace(/某运营商的智慧客服项目[^。]*。/, ''); } };
   const r1 = await lt.repairSuspects({ aiClient: okAi, raw: real, suspects: sus });
   ok(r1.repaired && !/我上个月碰到/.test(r1.raw) && lt.suspectsOf(r1.raw, anchor).length < sus.length, `①定点改写一轮：可疑 ${sus.length} 处 → ${lt.suspectsOf(r1.raw, anchor).length} 处，采用`);
   const r2 = await lt.repairSuspects({ aiClient: { chatJson: async () => '## 一、开场\n\n太短' }, raw: real, suspects: sus });
@@ -145,7 +145,7 @@ ok(!/补充教学素材/.test(ls) && !/fetchUrl|onUploadFile/.test(ls) && /data-
   const sp = lt.systemPromptOf({ title: 'T', hours: 2, adultLearners: true });
   ok(/不编亲历/.test(sp) && /不编案例/.test(sp) && /不编数字/.test(sp) && /只讲本节/.test(sp) && /不要标「课件·××」「教学设计××」/.test(sp) && /不要在正文里写任何给系统看的说明/.test(sp),
     '提示词：不编亲历 / 案例 / 数字；只讲本节工具；出处只认素材与课程级事实；不写给系统的话');
-  ok(/const suspects = lt\.suspectsOf\(raw, anchorText\)/.test(lh) && /lt\.repairSuspects\(\{ aiClient, raw, suspects \}\)/.test(lh), '生成入口：核查 → 定点改写一轮 → 再体检');
+  ok(/const suspects = lt\.suspectsOf\(raw, anchorText, \{ designText \}\)/.test(lh) && /lt\.repairSuspects\(\{ aiClient, raw, suspects, designBackbone/.test(lh), '生成入口：核查 → 定点改写一轮 → 再体检');
   const brv = br.reviewLectureLesson(art(real), { notebook: { school: '中国移动人工智能研究室', courseMaterials: [{ fileName: '01-how-we-claude-code.md', text: mat }] }, allArtifacts: [] });
   ok(brv.findings.some((f) => f.code === 'LEC-unsupported-numbers') && brv.findings.some((f) => f.code === 'LEC-topic-audit' && /编造/.test(f.detail)) && af.isFixable('LEC-unsupported-numbers'),
     '批量复核报「无据数字」「疑似编造」，AI 先修可修');
@@ -174,7 +174,7 @@ ok(!/补充教学素材/.test(ls) && !/fetchUrl|onUploadFile/.test(ls) && /data-
     && /lt\.foreignTermsText\(notebook\.courseMaterials, lessonMeta\.lessonNumber\)/.test(lh),
     '设计（非五段）/ 讲稿生成时把别节专有名词点名禁写；广纺织设计 prompt 不加');
   // 合规只留一处（第 1 节第二轮实测原文：5 处）
-  const real2 = read('scripts/e2e/fixtures/lecture-topic/fde-l1-round2.md').replace(/^<!--[\s\S]*?-->\n/, '');
+  const real2 = read('scripts/e2e/fixtures/lecture-topic/fde-l1-round2.md').replace(/^<!--[\s\S]*?-->\r?\n/, '');
   const fin2 = lt.finalize(real2, { adultLearners: true });
   ok(lf.auditTopicLecture(real2, { adultLearners: true }).reminders === 5 && fin2.audit.reminders === 1 && fin2.audit.issues.length === 0, `合规提醒：实测 5 处 → 生成时自动只留第一处（体检零问题）`);
   ok(!/涉。|之前。|注意：如果[^。]*。$/m.test(fin2.script) && /生成可评审的spec。/.test(fin2.script), '只删提醒那一小句、不留半截话（「涉及」不被当连接词切开；只剩引导语的整句删）');

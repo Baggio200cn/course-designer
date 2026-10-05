@@ -191,10 +191,80 @@ function fabricationSuspects(text) {
 }
 
 /**
+ * 2026-10-04 广纺织第 4 节讲稿：设计写「三步法（挖掘文化内涵、匹配产品定位、提炼传播话术）」，讲稿改成
+ *   「深挖内涵 / 三维拆解 / 对接需求」，丢了「匹配产品定位」，学生拿讲稿对不上课件。
+ *   设计里带名字的方法「N步法 / N步走（a、b、c）」→ 步骤名必须原样出现在讲稿正文（去空白后比）。
+ * @returns {Array<{ name:string, steps:string[] }>}
+ */
+const METHOD_RE = /([一二三四五六七八九两\d])(步法|步走|步骤)\s*[（(]([^）)]{4,80})[）)]/g;
+function namedMethodsOf(designText) {
+  const out = []; const seen = new Set();
+  for (const m of String(designText || '').matchAll(METHOD_RE)) {
+    const steps = m[3].split(/[、，,；;]|→|->/).map((x) => x.replace(/^\s*(第[一二三四五六七八九\d]步|\d[.、]?)\s*[:：]?/, '').trim()).filter((x) => x.length >= 2 && x.length <= 12);
+    const name = m[1] + m[2];
+    const key = name + steps.join('|');
+    if (steps.length < 2 || seen.has(key)) continue;
+    seen.add(key); out.push({ name, steps });
+  }
+  return out;
+}
+/** 讲稿正文里没按原名出现的方法步骤 → [{ name, steps, missing:[] }] */
+function missingMethodSteps(text, methods) {
+  const body = splitRefs(text).body.replace(/\s+/g, '');   // 含小标题：步骤名常写在 ### 第一步：… 里
+  return (Array.isArray(methods) ? methods : []).map((m) => ({ name: m.name, steps: m.steps, missing: m.steps.filter((s) => !body.includes(s.replace(/\s+/g, ''))) }))
+    .filter((m) => m.missing.length);
+}
+
+/**
+ * 同上第 4 节：教学设计的学情分析漏进讲稿「我知道大家对干巴巴的理论没什么兴趣，形象思维能力强」——念给学生听不得体。
+ *   生成端整句删（lecture-topic.finalize），体检兜底报。
+ */
+const LEARNER_PROFILE_RE = /形象思维|抽象思维(能力)?(较?弱|不足|欠缺)|学情|(中职|高职|职校)(学生|生)[^。！？\n]{0,12}(特点|特征|基础|水平)|对[^。！？\n]{0,10}理论[^。！？\n]{0,6}(没什么|没有|不感|缺乏)兴趣|理论基础(薄弱|较?弱|较?差)/;
+function learnerProfileSentences(text) {
+  return sentencesOf(bodyOf(text).replace(/```[\s\S]*?```/g, '')).filter((s) => LEARNER_PROFILE_RE.test(s));
+}
+function stripLearnerProfileTalk(text) {
+  const t = String(text || '');
+  const hm = t.match(REF_HEAD_RE);
+  const body = hm ? t.slice(0, hm.index) : t;
+  const tail = hm ? t.slice(hm.index) : '';
+  let inCode = false;
+  const lines = body.split(NL).map((line) => {
+    if (/^\s*```/.test(line)) { inCode = !inCode; return line; }
+    if (inCode || /^\s*#/.test(line) || !LEARNER_PROFILE_RE.test(line)) return line;
+    return line.split(/(?<=[。！？!?])/).filter((s) => !LEARNER_PROFILE_RE.test(s)).join('');
+  });
+  return lines.join(NL) + tail;
+}
+
+/**
+ * 同上第 4 节：讲稿拿「关羽绿袍」当贯穿主例子（12 次），素材 / 设计里一次都没有，细节还讲错（直裰说成武将常服）。
+ *   素材里本来的例子是王熙凤 / 诸葛亮 / 唐僧 / 梁山好汉。
+ * 无据主例子 = 正文出现 ≥ 4 次、素材 + 设计 + 课件里 0 次、并且至少 2 次被当成例子引出
+ *   （「比如 / 拿 / 用 / 以 / 选 / 举」后 6 字内出现，紧跟「的 / 举例 / 例子 / 作为 / 为例 / 来说 / 这个 / 元素」）。
+ *   用广纺织第 4 节与 FDE 第 1 节两轮讲稿校准：前者只抓到「关羽」「绿袍」，后两者 0 误报。
+ * @returns {Array<{ term:string, count:number }>}
+ */
+const TERM_STOP_RE = /[的了是在就你我他她它们这那个也都要会能不没有把被和与及或而但吧呢吗啊着过很再还说看让给从对为以于到上下中里来去得地之其所并且如果因为所以什么怎么一每些只用做讲拿写]/;
+function unanchoredExampleTerms(text, anchorText, { minCount = 4 } = {}) {
+  const anchor = String(anchorText || '').replace(/\s+/g, '');
+  if (!anchor) return [];
+  const body = bodyOf(text).replace(/```[\s\S]*?```/g, '');
+  const cnt = new Map();
+  for (const seg of body.split(/[^一-鿿]+/).flatMap((s) => s.split(TERM_STOP_RE))) {
+    for (let n = 2; n <= 4; n += 1) for (let i = 0; i + n <= seg.length; i += 1) { const w = seg.slice(i, i + n); cnt.set(w, (cnt.get(w) || 0) + 1); }
+  }
+  const exampleHits = (w) => (body.match(new RegExp(`(比如|例如|拿|以|用|选了?|举)[^，。！？；\\n]{0,6}?${w}(?=的|举例|例子|作为|为例|来说|这个|元素)`, 'g')) || []).length;
+  let cand = [...cnt].filter(([w, c]) => c >= minCount && !anchor.includes(w) && exampleHits(w) >= 2);
+  cand = cand.filter(([w, c]) => !cand.some(([u, d]) => u !== w && u.includes(w) && d >= c * 0.8));
+  return cand.sort((a, b) => b[1] - a[1]).map(([term, count]) => ({ term, count }));
+}
+
+/**
  * 确定性体检（零 AI）：给生成端的回执、确认前的审核门、批量复核共用。
  * @returns {{ chars, sections, inlineCites, endnotes, classroom:string[], studentAddress:number, anecdotes:string[], reminders:number, issues:string[] }}
  */
-function auditTopicLecture(text, { adultLearners = false } = {}) {
+function auditTopicLecture(text, { adultLearners = false, designText = '', anchorText = '' } = {}) {
   const t = String(text || '');
   const body = bodyOf(t).replace(/```[\s\S]*?```/g, '');   // 代码块原样引用素材，不算正文
   const issues = [];
@@ -216,11 +286,18 @@ function auditTopicLecture(text, { adultLearners = false } = {}) {
   if (reminders > 1) issues.push(`合规 / 脱敏提醒出现 ${reminders} 次（全文最多 1 次）`);
   const sections = sectionBodies(t).length;
   if (sections < 4) issues.push(`只有 ${sections} 个板块（开场 + 核心板块 + 小结至少 4 块）`);
+  const learnerProfile = learnerProfileSentences(t);
+  if (learnerProfile.length) issues.push(`教学设计的学情分析写进了讲稿 ${learnerProfile.length} 处：${learnerProfile.slice(0, 2).map((s) => `「${s.slice(0, 30)}」`).join('；')}`);
+  const methodGaps = missingMethodSteps(t, namedMethodsOf(designText));
+  methodGaps.forEach((m) => issues.push(`教学设计的「${m.name}」步骤名没按原样写：缺「${m.missing.join('」「')}」（设计原文：${m.steps.join('、')}）`));
+  const exampleTerms = unanchoredExampleTerms(t, anchorText);
+  if (exampleTerms.length) issues.push(`讲稿反复拿「${exampleTerms.slice(0, 3).map((x) => x.term).join('」「')}」举例，素材和教学设计里都没有——请换成素材里的例子`);
   const endnotes = parseEndnotes(t).length;
-  return { chars: bodyCharCount(t), sections, inlineCites, endnotes, classroom, studentAddress, anecdotes, reminders, issues };
+  return { chars: bodyCharCount(t), sections, inlineCites, endnotes, classroom, studentAddress, anecdotes, reminders, learnerProfile, methodGaps, exampleTerms, issues };
 }
 
 module.exports = {
   REF_TITLE, isTopicLecture, splitRefs, parseCiteInner, toReaderVersion, parseEndnotes, sectionBodies,
   bodyOf, bodyCharCount, openingLine, auditTopicLecture, fabricationSuspects, sentencesOf, expandParas, compressParas,
+  namedMethodsOf, missingMethodSteps, learnerProfileSentences, stripLearnerProfileTalk, unanchoredExampleTerms,
 };
