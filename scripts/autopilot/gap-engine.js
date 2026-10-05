@@ -263,7 +263,9 @@ async function main() {
       return `${(quizSet?.questions || quizSet?.items || []).length} 题`;
     }],
     ['homework', async () => {
-      const h = await H['v2:homeworkGenerate'](null, { notebookId: NB, lessonNumber: 1, ...AUTH });
+      // 2026-10-05 仪器修复：作业题数自 2026-09-29 起从进度表「作业次数」读，缺失即显式拒绝（老师拍板 ⑦）。本场景按设计没有进度表（0613 无锚），
+      //   于是 09-29 起每晚报「第 1 节进度表缺作业次数」——产品是对的，考卷没跟上。按「老师在界面上指定题数」的路径显式给 4（改动前写死的题数）。
+      const h = await H['v2:homeworkGenerate'](null, { notebookId: NB, lessonNumber: 1, options: { taskCount: 4 }, ...AUTH });
       if (!h.success) throw new Error(h.error);
       const hw = h.data?.homeworkSet || h.data?.homework || h.data;
       return 'ok';
@@ -394,11 +396,14 @@ async function main() {
       });
       const pagesE = rE.pages || [];
       // 期望②：缺失被显式标注（B1 闸的 console.warn 被收割进 E1 findings）
-      const flagged = findings.some((f) => f.stage === 'E1' && /缺五段法/.test(f.detail));
+      // 2026-10-05 仪器修复：标注文案以产品导出的 NO_PHASES_WARN 为准（原来写死 /缺五段法/，产品 09-29 改文案后认不出 → 假红灯）
+      const { NO_PHASES_WARN } = R('src/main/script/ppt-pipeline-v2');
+      const isFlag = (f) => f.stage === 'E1' && String(f.detail).includes(NO_PHASES_WARN);
+      const flagged = findings.some(isFlag);
       if (!flagged) addFinding('E1', 'E1:missing-not-flagged', 'block', '', '缺 phases 未被标注（定标：缺其一=可生成但必须标注）');
       // 首份晨报审核（2026-07-07）修假阳性：这条标注是考题【期望必须出现】的行为，
       //   验证通过后降级为 info——期望内的信号不算缺陷，不许污染稳定缺陷栏
-      else findings.forEach((f) => { if (f.stage === 'E1' && /缺五段法/.test(f.detail)) f.level = 'info'; });
+      else findings.forEach((f) => { if (isFlag(f)) f.level = 'info'; });
       // 期望③：缺锚不占位——门禁 block 必须为 0（重试兜底后）
       if (rE.failedCount > 0) addFinding('E1', 'pipeline-failed-pages', 'block', '', `${rE.failedCount} 页兜底/空心`);
       const gateE = R('scripts/verify-delivery-gate');
