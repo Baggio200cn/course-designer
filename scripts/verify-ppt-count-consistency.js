@@ -58,25 +58,6 @@ function partRules() {
   ok(p.title === '十二个要点', '中文数字只认 一~十（「十二」不在规则内）');
   p = fix1({ title: '要点', subtitle: '三项核心能力', keyContent: K(12) });
   ok(p.subtitle === '三项核心能力' && !p.countFix, '实际超过十而原文是中文数字 → 不改');
-
-  // 2026-10-10老师裁定C5：真实整洁代码P15曾把3知识点误改为4条混合内容。
-  const mixed = { pageNumber: 15, title: '总结与作业', subtitle: '参数收敛、副作用隔离、DRY重构 3项核心要点梳理',
-    keyContent: ['串联参数少、无副作用、无重复三规则，压缩函数爆炸半径提升代码可靠性',
-      '提交过往Python坏函数的重构前后代码对照，完成整洁度优化',
-      '拓展了解纯函数概念，思考其在机器视觉并行检测场景的应用优势',
-      '下节预告：注释与格式相关整洁代码规范内容'] };
-  const beforeMixed = JSON.stringify(mixed);
-  p = fix1(mixed);
-  ok(p.subtitle === mixed.subtitle && !p.countFix && JSON.stringify(mixed) === beforeMixed,
-    '真实C5：3个知识点与作业/预告混排，不再按4条改写，输入不变');
-  ok(cc.checkPagesCountMismatch([mixed]).length === 0,
-    '真实C5：复核/导出同尺，不把混合列表4条认定为4个知识点');
-  p = fix1({ title: '两项知识要点', keyContent: ['理解事务原子性', '理解隔离性', '课后作业：画事务时序图'] });
-  ok(p.title === '两项知识要点' && !p.countFix, '跨课程同类边界：知识与作业混排不自动计为三项');
-  p = fix1({ title: '三项任务', keyContent: ['提交课堂练习', '上传课后作业'] });
-  ok(p.title === '两项任务' && p.countFix, '正例：明确在数任务时，提交与上传仍是两个同类任务');
-  p = fix1({ title: '三项知识要点', keyContent: ['理解事务原子性', '理解隔离性'] });
-  ok(p.title === '两项知识要点' && p.countFix, '正例：同类知识要点仍正常修正');
 }
 
 function pagesOf(src) { return src.pages.map((p) => ({ ...p })); }

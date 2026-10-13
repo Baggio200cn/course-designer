@@ -1,19 +1,19 @@
-# 项目上下文（2026-09-07 · v4.8.0 · Web 生产版 · 第二轮四批落地并发版 · 真点门禁两道）
+# 项目上下文（2026-10-13 · v4.8.1 · 候选：第1阶段人工监督评测 · 尚未部署）
 
 > 本文件是**当前阶段快照**，每次会话开始必读。
 > 历史阶段见 `.claude/phases/`、`.claude/archive/`（DECISIONS 归档 2026-07-10..08-28 共五段）。
-> 上一次快照 2026-09-04（v4.7.0 末期）。
+> 上一次快照2026-09-07。下方历史进展保留，当前状态以本节及PR #39为准。
 
 ## 🎯 当前版本与阶段
 
 | 项 | 状态 |
 |---|---|
-| 当前版本 | **v4.8.0**（2026-09-07 发版），生产形态已是 **Web 版**（2026-08-24 上线 https://115.190.155.2/yuke/），**Web 版是唯一形态**——桌面版 2026-09-29 老师拍板删除（分批：第 1 批文件级、第 2 批 index.js 精简 + 隐藏广播窗口 + Web 启动硬化门禁、第 3 批卸载 electron / electron-builder + 宿主适配层 `src/main/host/electron.js` 已落地） |
+| 当前版本 | **v4.8.1**候选，PR #39；线上仍为v4.8.0，已读到服务器提交65c7eab。|
 | 工作流 | 8 阶段：schedule → design → ppt → lecture → quiz → homework → video → report；每阶段四段式 |
 | 运行时 | Web 单运行时：`src/server/{server,context,electron-shim,browser-shim}.js` 承载 `src/main` 的全部 IPC handler（业务代码经 electron-shim 复用；实测计数见生成的 `.claude/ipc-map.md`）；多租户数据根 `/opt/yuke/data` 在代码目录之外 |
-| 质量体系 | `verify:gate` 11 步全绿（canvas 819+ 断言 / integration / export-content / contracts / web / render / docs）；地图（ipc-map / verify-matrix / key-files）**改为脚本生成**，`--check` 串进 `verify:docs` |
+| 质量体系 | 固定核对、证据三态、全文人工复核与版本绑定台账；6份新记录待人审，3份讲稿未生成。首批专项212项通过，Web构建及完整门禁退出0，网页真点45/77/84项、管理控制台35项通过；未替代生成质量验收。|
 | 部署 | `ssh yuke "bash /opt/yuke/app/scripts/deploy/deploy.sh"`（SSH 密钥已配，免密）；门禁绿才重启，`--rollback` 可回滚 |
-| 当前主线 | **v4.8 第二轮优化**（方案 `.claude/notes/2026-09-06-v4.8-第二轮优化方案.md`）：① 三栏归位 ✅ → ② 失效传播 + 目标直达 ✅ → ③ ✅（基线文本待拍板）→ 原③ 版本证据/prompt 覆盖率/审核 gate/教材零命中回执 → ④ 导入替代/重试取消；**全部修完再一起部署**（含 F100） |
+| 当前主线 | 第1阶段评测首批PR：移出课件计数与预告修复，保留数字依据归一以维持已知答案校准；发布条件仍待确认。后续产品修复保存在codex/eval-product-followup（2d3d576），JEV未开工。|
 
 ## 📌 2026-08-29 ~ 09-04 关键进展（详见 DECISIONS.md）
 

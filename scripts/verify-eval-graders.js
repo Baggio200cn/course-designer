@@ -57,6 +57,16 @@ const gzD = graders.grade('design', mkGz('design', { content: gzDesign }));
 ok(gzD.deliverable, `设计（核查结论：达标）→ 合格（硬伤：${show(gzD)}）`);
 const gzP = graders.grade('ppt', mkGz('ppt', { content: { pptPages: gzPages } }));
 ok(has(gzP, ['P-objectives-3d', 'P-next-preview', 'P-no-cross-lesson', 'P-coherence']) && !gzP.hardFails.includes('P-numbers') && !gzP.hardFails.includes('P-gate'), `课件 → 判出：目标页缺三类、下节预告写错、引用第 03 课、把本节说成上节课；考核权重 30 / 40 / 30 不误报为无据数字（硬伤：${show(gzP)}）`);
+const numericAnchor = lt.anchorTextOf({ notebook: { courseMaterials: [], minutesPerHour: 45 },
+  designData: { lessonMeta: { totalHours: 2 }, assessment: { components: [{ weight: 25 }] } }, pptPages: [], lessonNumber: 1 });
+ok(lt.unsupportedNumbers('活动占25%，每学时45分钟，本节90分钟。', numericAnchor).length === 0,
+  '结构化权重与明确学时可以支持对应数字，不把合法数字误报为无据');
+ok(lt.unsupportedNumbers('活动占47%，本节19分钟。', numericAnchor).length === 2,
+  '展开合法数字不放行不同百分比和时长，错误数字仍被同一产品判据抓到');
+const absentNumericAnchor = lt.anchorTextOf({ notebook: { courseMaterials: [] },
+  designData: { assessment: { components: [{ weight: null }] } }, pptPages: [], lessonNumber: 1 });
+ok(lt.unsupportedNumbers('活动占25%，本节90分钟。', absentNumericAnchor).length === 2,
+  '权重未设定、缺少课时均不生成默认依据，不能凭空授权数字');
 const gzL = graders.grade('lecture', mkGz('lecture', { content: { finalScript: fx('gz-l4.md') } }));
 ok(has(gzL, ['L-examples', 'L-method-steps', 'L-no-learner-profile']) && !['L-endnotes', 'L-numbers', 'L-format', 'L-next-preview', 'L-no-anecdote'].some((x) => gzL.hardFails.includes(x)), `讲稿 → 判出：关羽绿袍、三步法改名、学情入稿；出处 / 55 倍 / 格式 / 下节预告不误报（硬伤：${show(gzL)}）`);
 
