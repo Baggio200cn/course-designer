@@ -20,6 +20,8 @@
  *      b. 除了被认作「数要点」的数，还出现别的数量（「4类核心知识梳理，2项课后任务」「2项任务 3阶段」「4人分组·3步分析」）；
  *         时长 / 学时 / 百分比 / 秒 / 年月日不算数量（「3项核心能力 · 2学时」「掌握2项核心技能 适配15秒…」照常判）；
  *      c. 命中两个不同的数（「3大模块·12个要点」）。
+ *      d. 数知识/概念要点，但列表同时包含提交作业、预习、下节预告等教学安排；
+ *         渲染条数不等于知识点数，无法从这种混合列表推导正确数字，不自动改也不报确定的条数冲突。
  *   ⑥ 改法：只把数字换成实际条数，保持原写法（阿拉伯→阿拉伯；中文→中文，2 一律写「两」；实际 >10 而原文是中文 → 不改）。
  *
  * 接入（全部调这一份，别处禁止自写同一正则——verify-ppt-count-consistency 静态扫描守着）：
@@ -111,6 +113,24 @@ function renderNum(value, form) {
   return value >= 1 && value <= 10 ? CN_OUT[value] : '';
 }
 
+/** 知识点总数不能用「知识 + 作业 + 预告」的混合列表条数替代。
+ * 这里只识别明确的范围冲突，不尝试用关键词重新推算知识点数。
+ * 操作步骤/任务数量仍走原有计数；图节点有自己的计数范围，不用旁边的文字否定它。
+ */
+function mixedKnowledgeScope(page, hits, basis) {
+  if (basis !== 'keyContent') return false;
+  const knowledgeClaim = hits.some(h => {
+    const tail = h.text.slice(h.index + h.length).split(/[·｜|:：,，;；。！？!?+＋]/)[0];
+    return /(?:知识点|知识|概念|要点|原则|重点|难点)/.test(tail);
+  });
+  if (!knowledgeClaim) return false;
+  const points = require('./slide-point-plan').pointItems(page.keyContent);
+  return points.some(point => {
+    const text = String(point).replace(/^\s*(?:[-*•]|\d+[.、)）])\s*/, '').trim();
+    return /^(?:课后作业|作业(?:要求|安排|提交)|下节(?:课)?(?:预告|预习|安排)|预习(?:任务|要求)|提交|上传|完成.*(?:作业|心得)|拓展(?:阅读|了解)|延伸(?:阅读|任务))/.test(text);
+  });
+}
+
 /** 检查一页：返回 null（一致 / 不判）或 { field, from, to, counter, text, fixedText, count, basis, fixable } 列表 */
 function inspectPage(page) {
   const { count, basis } = pageItemCount(page);
@@ -121,6 +141,7 @@ function inspectPage(page) {
     for (const c of findCountClaims(text)) hits.push({ field, text, ...c });
   }
   if (!hits.length) return [];
+  if (mixedKnowledgeScope(page, hits, basis)) return [];
   // 拿不准不改（规则⑤）：合计式「+」/ 还有别的数量 / 命中两个不同的数
   const ti = String((page && page.title) || ''); const su = String((page && page.subtitle) || '');
   if (/[+＋]/.test(ti + su)) return [];

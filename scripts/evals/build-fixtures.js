@@ -13,7 +13,8 @@
  *   素材原件只在本机（SOURCES 里的路径）；原件挪走不影响评测，只影响重建夹具。
  *
  * 用法：node scripts/evals/build-fixtures.js [--only fde,clean,gz] [--check]
- *   --check  只比对不写盘：现有夹具与按当前解析器重建的结果不一致 → 退出码 1（解析器升级会让考题悄悄变样）
+ *   --check  只比对不写盘：教学内容不一致或原件不可核验 → 退出码 1。
+ *     仅忽略 courseFacts.updatedAt 的构建时钟；其余字段与素材一律保留。
  */
 const fs = require('fs');
 const path = require('path');
@@ -136,7 +137,8 @@ async function buildCourse(id, src, { api, ingest }) {
     const cf = require(path.join(ROOT, 'src/main/services/course-facts.service.js'));
     const draft = cf.buildCourseFactsDraft({ ...src.notebook, description: sch.purpose, courseMaterials: materials }, {});
     const ok = Array.isArray(draft.lessons) && draft.lessons.length > 0 && sch.rows.every((r) => { const l = draft.lessons.find((x) => Number(x.session) === r.session); return l && String(l.title || '').trim() === r.content; });
-    if (ok) courseFacts = { ...draft, confirmed: true, confirmedAt: '2026-10-05T00:00:00.000Z' };
+    // 固定输入的时间也固定；产品草稿的实时 updatedAt 不能让同一考卷每天变样。
+    if (ok) courseFacts = { ...draft, updatedAt: '2026-10-05T00:00:00.000Z', confirmed: true, confirmedAt: '2026-10-05T00:00:00.000Z' };
   } catch (_) { courseFacts = null; }
   return {
     id, title: src.title,
@@ -156,8 +158,13 @@ async function buildCourse(id, src, { api, ingest }) {
 }
 
 const stable = (o) => JSON.stringify(o, null, 1) + '\n';
+function comparableFixture(course) {
+  const copy = JSON.parse(JSON.stringify(course));
+  if (copy.notebook && copy.notebook.courseFacts && typeof copy.notebook.courseFacts === 'object') delete copy.notebook.courseFacts.updatedAt;
+  return stable(copy);
+}
 
-(async () => {
+async function main() {
   const args = process.argv.slice(2);
   const onlyIdx = args.indexOf('--only');
   const only = onlyIdx >= 0 ? String(args[onlyIdx + 1] || '').split(',').filter(Boolean) : Object.keys(SOURCES);
@@ -171,13 +178,13 @@ const stable = (o) => JSON.stringify(o, null, 1) + '\n';
     const src = SOURCES[id];
     if (!src) { quietErr(`未知课程：${id}`); process.exit(2); }
     const missing = [src.scheduleDocx, ...src.materials].filter((f) => !fs.existsSync(f));
-    if (missing.length) { quietErr(`${id}：素材原件不在本机，无法重建（现有夹具不受影响）：\n  ${missing.join('\n  ')}`); if (check) continue; process.exit(1); }
+    if (missing.length) { quietErr(`${id}：素材原件不在本机，无法核验（现有夹具不受影响）：\n  ${missing.join('\n  ')}`); if (check) { drift += 1; continue; } process.exit(1); }
     const course = await buildCourse(id, src, { api, ingest });
     const out = path.join(OUT_DIR, `${id}.json`);
     const text = stable(course);
     if (check) {
-      const cur = fs.existsSync(out) ? lfOnly(fs.readFileSync(out, 'utf8')) : '';
-      const same = cur === text;
+      const cur = fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, 'utf8')) : null;
+      const same = cur !== null && comparableFixture(cur) === comparableFixture(course);
       if (!same) drift += 1;
       quiet(`${same ? '✓' : '✗'} ${id}：${same ? '夹具与当前解析器一致' : '夹具与按当前解析器重建的结果不一致（考题会变样）'}`);
     } else {
@@ -187,4 +194,6 @@ const stable = (o) => JSON.stringify(o, null, 1) + '\n';
     }
   }
   process.exit(drift ? 1 : 0);
-})().catch((e) => { console.error('build-fixtures 失败：', e && e.stack || e); process.exit(1); });
+}
+module.exports = { comparableFixture, buildCourse, loadParsers, SOURCES };
+if (require.main === module) main().catch((e) => { console.error('build-fixtures 失败：', e && e.stack || e); process.exit(1); });
