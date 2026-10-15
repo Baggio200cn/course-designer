@@ -1,4 +1,4 @@
-# 项目上下文（2026-10-13 · v4.8.1 · 候选：第1阶段人工监督评测 · 尚未部署）
+# 项目上下文（2026-10-15 · v4.8.1 · 候选：第1阶段人工监督评测 · 尚未部署）
 
 > 本文件是**当前阶段快照**，每次会话开始必读。
 > 历史阶段见 `.claude/phases/`、`.claude/archive/`（DECISIONS 归档 2026-07-10..08-28 共五段）。
@@ -11,9 +11,9 @@
 | 当前版本 | **v4.8.1**候选，PR #39；线上仍为v4.8.0，已读到服务器提交65c7eab。|
 | 工作流 | 8 阶段：schedule → design → ppt → lecture → quiz → homework → video → report；每阶段四段式 |
 | 运行时 | Web 单运行时：`src/server/{server,context,electron-shim,browser-shim}.js` 承载 `src/main` 的全部 IPC handler（业务代码经 electron-shim 复用；实测计数见生成的 `.claude/ipc-map.md`）；多租户数据根 `/opt/yuke/data` 在代码目录之外 |
-| 质量体系 | 固定核对、证据三态、全文人工复核与版本绑定台账；6份新记录待人审，3份讲稿未生成。首批专项212项通过，Web构建及完整门禁退出0，网页真点45/77/84项、管理控制台35项通过；未替代生成质量验收。|
+| 质量体系 | 固定核对、证据三态、全文人工复核与版本绑定台账；6份修订稿及3份首次生成讲稿已有诊断记录，均未获新增完整质量签认。停止追加模型试验，失败样本挂账。首批专项212项、完整工程门禁及网页真点已通过，不代替207份正式质量基线。|
 | 部署 | `ssh yuke "bash /opt/yuke/app/scripts/deploy/deploy.sh"`（SSH 密钥已配，免密）；门禁绿才重启，`--rollback` 可回滚 |
-| 当前主线 | 第1阶段评测首批PR：移出课件计数与预告修复，保留数字依据归一以维持已知答案校准；发布条件仍待确认。后续产品修复保存在codex/eval-product-followup（2d3d576），JEV未开工。|
+| 当前主线 | 老师要求尽快收尾并推进PR与部署；PR #39进入正式审查准备，保留数字依据归一，不扩大产品修改。全卷及存量夜跑质量两项有限发布例外仍需明确确认；发布包见`.claude/notes/2026-10-15-stage1-release-handoff.md`。后续产品修复保存在codex/eval-product-followup（2d3d576），JEV未开工。|
 
 ## 📌 2026-08-29 ~ 09-04 关键进展（详见 DECISIONS.md）
 
