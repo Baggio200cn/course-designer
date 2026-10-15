@@ -13,7 +13,7 @@
 | 运行时 | Web 单运行时：`src/server/{server,context,electron-shim,browser-shim}.js` 承载 `src/main` 的全部 IPC handler（业务代码经 electron-shim 复用；实测计数见生成的 `.claude/ipc-map.md`）；多租户数据根 `/opt/yuke/data` 在代码目录之外 |
 | 质量体系 | 固定核对、证据三态、全文人工复核与版本绑定台账；6份修订稿及3份首次生成讲稿已有诊断记录，均未获新增完整质量签认。停止追加模型试验，失败样本挂账。首批专项212项、完整工程门禁及网页真点已通过，不代替207份正式质量基线。|
 | 部署 | `ssh yuke "bash /opt/yuke/app/scripts/deploy/deploy.sh"`（SSH 密钥已配，免密）；门禁绿才重启，`--rollback` 可回滚 |
-| 当前主线 | 老师要求尽快收尾并推进PR与部署；PR #39进入正式审查准备，保留数字依据归一，不扩大产品修改。全卷及存量夜跑质量两项有限发布例外仍需明确确认；发布包见`.claude/notes/2026-10-15-stage1-release-handoff.md`。后续产品修复保存在codex/eval-product-followup（2d3d576），JEV未开工。|
+| 当前主线 | PR #39已转正式审查；老师明确批准本次全卷及存量夜跑质量两项有限例外，合并后北京时间22:00后空闲窗口部署。保留数字依据归一，不扩大产品修改；发布包见`.claude/notes/2026-10-15-stage1-release-handoff.md`。JEV资料已收到、待讨论确认，未实施分档；后续产品修复保存在codex/eval-product-followup（2d3d576）。|
 
 ## 📌 2026-08-29 ~ 09-04 关键进展（详见 DECISIONS.md）
 
