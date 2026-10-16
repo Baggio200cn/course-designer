@@ -243,7 +243,14 @@ async function main() {
     const errors = []; page.on('pageerror', (e) => errors.push(String(e && e.message || e)));
     const shot = (name) => page.screenshot({ path: path.join(OUT, name), fullPage: false });
     const hit = async (sel) => {
-      await page.locator(sel).first().scrollIntoViewIfNeeded();
+      // 后台轮询可在滚动等待期间替换节点；只对该瞬时失效重新定位，命中/遮挡断言保持。
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try { await page.locator(sel).first().scrollIntoViewIfNeeded(); break; }
+        catch (e) {
+          if (attempt === 2 || !/Element is not attached to the DOM/.test(String(e && e.message || e))) throw e;
+          await page.waitForTimeout(120);
+        }
+      }
       return page.evaluate((s) => {
         const el = document.querySelector(s); if (!el) return 'missing';
         const r = el.getBoundingClientRect(); const h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
