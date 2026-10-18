@@ -1,4 +1,4 @@
-# 项目上下文（2026-10-15 · v4.8.1 · 候选：第1阶段人工监督评测 · 尚未部署）
+# 项目上下文（2026-10-18 · v4.8.2 · 夜巡修订候选，已授权PR与部署）
 
 > 本文件是**当前阶段快照**，每次会话开始必读。
 > 历史阶段见 `.claude/phases/`、`.claude/archive/`（DECISIONS 归档 2026-07-10..08-28 共五段）。
@@ -8,7 +8,8 @@
 
 | 项 | 状态 |
 |---|---|
-| 当前版本 | **v4.8.1**候选，PR #39；线上仍为v4.8.0，已读到服务器提交65c7eab。|
+| 当前版本 | **v4.8.2**候选：夜巡如实报告新评测、覆盖缺口和修复候选，保留暂停保护。用户10月18日授权修订完成后PR并部署；部署前线上v4.8.1/e5ed527。|
+| 夜巡状态 | 用户10月17日要求暂停至全部更新验证完毕；服务器timer disabled、MainPID=0，本机YukeGapEngine Disabled。老师网页和Worker正常运行。细节见`.claude/notes/2026-10-17-夜巡暂停与整体更新.md`。|
 | 工作流 | 8 阶段：schedule → design → ppt → lecture → quiz → homework → video → report；每阶段四段式 |
 | 运行时 | Web 单运行时：`src/server/{server,context,electron-shim,browser-shim}.js` 承载 `src/main` 的全部 IPC handler（业务代码经 electron-shim 复用；实测计数见生成的 `.claude/ipc-map.md`）；多租户数据根 `/opt/yuke/data` 在代码目录之外 |
 | 质量体系 | 固定核对、证据三态、全文人工复核与版本绑定台账；6份修订稿及3份首次生成讲稿已有诊断记录，均未获新增完整质量签认。停止追加模型试验，失败样本挂账。首批专项212项、完整工程门禁及网页真点已通过，不代替207份正式质量基线。|

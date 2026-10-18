@@ -2833,8 +2833,9 @@ const fakeDb = {
           const ne2 = read('scripts/deploy/nightly-eval.js');
           ok(ne2.includes('B1 拒答') && ne2.includes('B2 拒答') && ne2.includes('reviewStageBatch'),
           'B2：考卷引擎含拒答题 + C1-lite 全链每段 L2 复核（真实 HTTP 生产路径）');
-          ok(ne2.includes('pending 留痕不装绿') && ne2.includes("pending: ['B3'"),
-          'B2：未实现考题记 pending 留痕（eval-cases 纪律：不装绿）');
+          const notRun = await require('./deploy/nightly-eval').runEval(async () => ({ status: 503, json: {} }), 'offline');
+          ok(notRun.stats.pending.length > 0 && notRun.stats.stagesOk === 0 && notRun.stats.instrument.length > 0 && notRun.stats.findings.length === 0,
+          'B2：HTTP不可用时实际记录未执行和仪器故障，不记通过或产品硬伤');
           ok(read('scripts/deploy/nightly-report.js').includes("require('./nightly-eval')") && read('src/server/server.js').includes("'/api/admin/nightly'"),
           'B2：晨报挂 A2 考卷段 + admin 手动补跑端点');
         }

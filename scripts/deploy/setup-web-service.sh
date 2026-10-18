@@ -139,7 +139,8 @@ Environment=YUKE_DATA_ROOT=$DATA
 Environment=YUKE_PORT=$PORT
 WorkingDirectory=$APP
 ExecStart=$NODE_BIN scripts/deploy/nightly-report.js
-TimeoutStartSec=900
+TimeoutStartSec=5400
+KillMode=control-group
 EOF2
 cat > /etc/systemd/system/yuke-nightly.timer <<EOF2
 [Unit]
@@ -153,7 +154,12 @@ Persistent=true
 WantedBy=timers.target
 EOF2
 systemctl daemon-reload
-systemctl enable --now yuke-nightly.timer >/dev/null 2>&1
+if [ -f "$DATA/nightly-paused.flag" ]; then
+  systemctl disable --now yuke-nightly.timer >/dev/null 2>&1
+  say "夜巡处于用户暂停状态，安装保留暂停，不自动恢复"
+else
+  systemctl enable --now yuke-nightly.timer >/dev/null 2>&1
+fi
 systemctl list-timers yuke-nightly.timer --no-pager | head -2
 good "夜跑定时器已装（手动试跑：systemctl start yuke-nightly；晨报在 /yuke/morning）"
 

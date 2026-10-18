@@ -189,7 +189,7 @@ function installRecorder() {
   return () => { global.fetch = real; };
 }
 
-const INFRA_RE = /网络连接失败|fetch failed|ECONNRESET|ETIMEDOUT|ENOTFOUND|socket hang up|timeout|超时|限流|429|5\d\d\b|突发流量|Too Many|rate limit|服务繁忙|overloaded/i;
+const INFRA_RE = /夜跑基础设施预算|网络连接失败|fetch failed|ECONNRESET|ETIMEDOUT|ENOTFOUND|socket hang up|timeout|超时|限流|429|5\d\d\b|突发流量|Too Many|rate limit|服务繁忙|overloaded/i;
 
 async function main() {
   const OUT = path.resolve(arg('out') || path.join(ROOT, 'reports/evals/runs', new Date().toISOString().replace(/[:.]/g, '-')));
