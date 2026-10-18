@@ -87,7 +87,7 @@ description: 驭课评测与爬山（Evals + hillclimb）的固定流程。当�
 
 ## 三、流程：夜跑
 
-1. 每晚：原有差距引擎（`scripts/autopilot/gap-engine.js`）+ 冒烟卷（`scripts/evals/nightly.js`）。
+1. 2026-10-17起统一服务器 `scripts/deploy/nightly-report.js` → 当前HTTP流程检查 + `scripts/evals/nightly.js`；旧本机差距引擎退役。用户暂停优先，暂停期间不自动补跑。恢复必须在代码更新及验收后显式执行；缺锚/缺题/待人工按实际状态列出，不自动补造锚点或答案。
 2. 审核晨报时，**红灯先分清是谁的问题**，按这个顺序查：
    - 基础设施（网络、限流、评判回复被截断）→ 不算分，补跑；
    - 考卷落后于产品（产品改了文案 / 前置条件，考卷没跟上）→ 修考卷，并把这类耦合加进 `verify-eval-instruments`；

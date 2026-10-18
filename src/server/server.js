@@ -785,7 +785,7 @@ async function handle(req, res) {
       }
       // 2026-09-02 B7：夜跑暂停/恢复开关（维护工程师拍板方案 B）。flag 文件 = 单一事实源，
       //   nightly-report.js 启动即检查；定时器照常触发但整趟跳过（零花费、零覆盖）。
-      //   手动补跑（上面的 /api/admin/nightly，带 YUKE_NIGHTLY_FORCE=1）不受暂停影响。
+      // 用户暂停同时约束手动入口；显式恢复后才允许补跑。
       if (p === '/api/admin/nightly/pause' && req.method === 'POST') {
         let reason = '';
         try { reason = String((JSON.parse((await readBody(req)).toString('utf8') || '{}')).reason || ''); } catch (_) { /* ignore */ }
@@ -835,17 +835,22 @@ async function handle(req, res) {
       // 2026-08-27 B2：手动补跑夜跑晨报（考卷首验/机器没开机漏跑时用；audit-morning-report 心跳检查的服务器版）
       //   spawn+日志文件而非 systemd-run --collect：临时单元退出即清理，崩了无从诊断（首验实证）
       if (p === '/api/admin/nightly' && req.method === 'POST') {
+        if (fs.existsSync(path.join(ctx.DATA_ROOT, 'nightly-paused.flag'))) {
+          json(res, 409, { __error: '夜巡已暂停。请先完成更新验收，再显式恢复夜巡。' }); return;
+        }
+        if (fs.existsSync(path.join(REPORTS_DIR(), '.nightly-report.lock'))) {
+          json(res, 409, { __error: '夜巡已在运行，或上次中断留下锁。请先核对进程及日志，避免重复运行。' }); return;
+        }
         const logF = path.join(REPORTS_DIR(), 'nightly-manual.log');
         try {
           const fd = fs.openSync(logF, 'w');
           const { spawn } = require('child_process');
           const child = spawn('node', [path.join(ROOT, 'scripts/deploy/nightly-report.js')], {
             detached: true, stdio: ['ignore', fd, fd],
-            // YUKE_NIGHTLY_FORCE=1：管理员手动补跑显式绕过暂停开关（B7）
-            env: { ...process.env, YUKE_DATA_ROOT: ctx.DATA_ROOT, YUKE_NIGHTLY_FORCE: '1' },
+            env: { ...process.env, YUKE_DATA_ROOT: ctx.DATA_ROOT },
           });
           child.unref(); fs.closeSync(fd);
-          json(res, 200, { started: true, pid: child.pid, tip: '约 3-8 分钟；进度看 GET /api/admin/nightly/log，完成后看 GET /morning' });
+          json(res, 200, { started: true, pid: child.pid, tip: '已启动当前流程检查及9题评测；新评测限时45分钟，语义结论待人工确认。进度看 GET /api/admin/nightly/log，完成后看 GET /morning' });
         } catch (e) { json(res, 500, { __error: '触发失败：' + e.message }); }
         return;
       }

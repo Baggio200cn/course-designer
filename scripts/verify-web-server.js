@@ -395,14 +395,19 @@ async function main() {
     ok(/verify 自测/.test(fs.readFileSync(flagFile, 'utf8')), 'flag 里记了是谁、为什么暂停（可追溯）');
     const stP = await req('GET', '/api/admin/status', { cookie: cAdm });
     ok(stP.status === 200 && !!(stP.json && stP.json.nightlyPaused), '晨会 status 能一眼看到夜跑处于暂停态');
+    const whilePaused = await req('POST', '/api/admin/nightly', { cookie: cAdm, body: {} });
+    ok(whilePaused.status === 409 && /暂停/.test(whilePaused.json?.__error || ''), '用户暂停期间，管理员手动入口也不能启动夜巡');
     const pz2 = await req('POST', '/api/admin/nightly/resume', { cookie: cAdm });
     ok(pz2.status === 200 && pz2.json && pz2.json.paused === false, '管理员可恢复夜跑（resume → paused:false）');
     ok(!fs.existsSync(flagFile), '恢复后 flag 文件已删除（定时器下次照常跑）');
-    // 手动补跑必须显式绕过暂停，否则"暂停期间想补一跑"会被自己的开关挡住
-    const srvSrc = fs.readFileSync(path.join(ROOT, 'src/server/server.js'), 'utf8');
-    ok(/YUKE_NIGHTLY_FORCE: '1'/.test(srvSrc), '手动补跑带 YUKE_NIGHTLY_FORCE=1（暂停期间仍可管理员补跑）');
+    const reportDir = path.join(DATA, 'reports'); fs.mkdirSync(reportDir, { recursive: true });
+    const lockFile = path.join(reportDir, '.nightly-report.lock'); fs.writeFileSync(lockFile, '{}');
+    try {
+      const duplicate = await req('POST', '/api/admin/nightly', { cookie: cAdm, body: {} });
+      ok(duplicate.status === 409 && /锁|运行/.test(duplicate.json?.__error || ''), '已有运行锁时拒绝重复启动（未产生付费任务）');
+    } finally { fs.unlinkSync(lockFile); }
     const nrSrc = fs.readFileSync(path.join(ROOT, 'scripts/deploy/nightly-report.js'), 'utf8');
-    ok(/nightly-paused\.flag/.test(nrSrc) && /YUKE_NIGHTLY_FORCE/.test(nrSrc), '夜跑脚本启动即检查暂停 flag 并认 FORCE 绕过');
+    ok(/nightly-paused\.flag/.test(nrSrc) && !/process\.env\.YUKE_NIGHTLY_FORCE/.test(nrSrc), '定时入口遵守暂停，不允许环境变量强制绕过');
     ok(/morning-\$\{TODAY\}\.T\$\{?/.test(nrSrc) || /\.T\$\{hhmmss\}/.test(nrSrc), '晨报落盘前先归档同日旧报（防同名覆盖丢 SPC 证据）');
 
     // ── 2026-09-30 部署准备：课程会话试点开关网页化（照 credit-meter 先例）——真实 HTTP 往返 ──

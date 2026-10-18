@@ -25,6 +25,11 @@
  * 用法：node scripts/autopilot/gap-engine.js        （心跳：schtasks 每晚 03:30 调用）
  */
 'use strict';
+// 退役入口在读取凭据、加载产品模块前退出；原实现仅保留作历史证据。
+if (require.main === module) {
+  console.error('[gap-engine] 旧本机夜巡已退役；使用服务器统一晨报。暂停期间不得恢复 YukeGapEngine。');
+  process.exit(2);
+}
 // 开发侧调用记账（2026-08-04）：夜跑的 API 调用计入 .claude/autopilot/dev-api-usage.jsonl，
 //   控制台总调用数 − 本台账 = 外部（老师/比赛现场）真实使用量。必须在 require 任何 api 模块前设置。
 process.env.YUKE_DEV_ACCOUNTING = '1';
@@ -621,13 +626,9 @@ async function main() {
   process.exit(0);   // 引擎本身永远正常退出（差距在台账里，不用 exit code 传递）
 }
 
-main().catch((e) => {
-  // 引擎级失败也要留痕（比如生产 DB 不在 / API 全挂）
-  try {
-    fs.mkdirSync(RUNS_DIR, { recursive: true });
-    fs.writeFileSync(path.join(RUNS_DIR, `run-FAILED-${Date.now()}.json`),
-      JSON.stringify({ startedAt: new Date().toISOString(), engineError: e.message }, null, 2));
-  } catch (_) { /* 尽力而为 */ }
-  console.error('[gap-engine] 引擎级失败：', e.message);
-  process.exit(1);
-});
+// 2026-10-17：夜巡统一以服务器为唯一来源，旧本机考卷停止自动执行。
+// 保留原实现供历史归因及耦合回归读取；不能再经计划任务或 npm 命令悄悄开跑。
+if (require.main === module) {
+  console.error('[gap-engine] 旧本机夜巡入口已退役。请使用服务器当前夜巡及 /yuke/morning；用户暂停期间不得恢复 YukeGapEngine 计划任务。');
+  process.exitCode = 2;
+}

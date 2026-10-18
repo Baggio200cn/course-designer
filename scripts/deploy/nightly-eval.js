@@ -1,26 +1,37 @@
 'use strict';
 /**
- * nightly-eval.js — 服务器夜跑考卷引擎 v1（2026-08-27 B2，审计🔴④修复）
+ * nightly-eval.js — 服务器夜跑 HTTP 流程检查 v2（2026-10-17）
  *
  * 背景：Web 化夜跑曾用"健康检查"替代 eval-cases.md 的 8 道考卷，晨报从
  * "质量达标吗"退化成"服务活着吗"（审计原话）。本模块把考卷接回服务器：
  * **全部走真实 HTTP 生产路径**（YK-NIGHTLY 合成考生，H9 精神），不是本机 shim。
  *
- * v1 范围（与 eval-cases.md 对照，未实现的题记 pending 留痕不装绿）：
+ * 当前覆盖范围：
  *   B1 拒答：无教学设计直接求 PPT → 必须明确报错，禁止编造
  *   B2 拒答：无上游 PPT 直接求测验 → 明确报"尚无 PPT"
- *   B3 拒答：缺 minutesPerHour 求讲稿 → pending（需构造特殊课程态，二期）
- *   C1-lite 全链：设计→确认→PPT框架(不出图)→确认→讲稿草稿→正式稿→确认→测验，
+ *   C1-lite 全链：设计→合成确认→当前课件批量通道→专题讲稿待确认→测验，
  *     每段跑完调 v2:reviewStageBatch（确定性 L2）收 findings
- *   E1-E5 轮转：pending（二期）
+ *   未执行的下游步骤逐项计数；浏览器交互/导出视觉不在本入口覆盖范围。
  *
  * 服务器版三数（口径与桌面版不同，晨报明示）：
  *   block 数（L2 阻断）/ warn 数（L2 警示）/ 拒答题通过数
- *   L3 judge 挂项：待接（judge 端点迁移二期）
+ *   语义质量另由隔离9题抽检；这些合成流程回执不代表老师确认质量。
  *
- * 成本护栏：C1-lite 每晚 4 次文本生成 ≈ ¥0.1-0.2，走 YK-NIGHTLY ¥100 额度。
+ * 合成账号沿用 YK-NIGHTLY 配额；实际多阶段调用按用量记录，不宣称固定4次或固定金额。
  */
 const EVAL_NB_NAME = '夜跑考卷·C1全链';
+const SYNTHETIC_REFERENCES = require('./fixtures/nightly-ppt-references.json');
+function expectedRejection(kind, r) {
+  if (r?.success !== false) return false;
+  const error = String(r.error || '');
+  return kind === 'B1' ? /PPT 阶段需要先在.*教学设计.*完成并确认节课设计/.test(error)
+    : /尚未生成任何 PPT|没有对应的 PPT/.test(error);
+}
+function imageEvidence(r) {
+  const page = r?.data?.page;
+  const count = Number(r?.data?.artifact?.content?.candidateCount);
+  return { ok: r?.success === true && Boolean(page?.imagePath || page?.imageUrl), count: Number.isInteger(count) && count > 0 ? count : null };
+}
 
 /**
  * @param {Function} req  nightly-report 的 HTTP 客户端 (method, path, {body, cookie})
@@ -32,7 +43,10 @@ async function runEval(req, cookie) {
   const add = (s) => lines.push(s);
   let level = '🟢';
   const worse = (l) => { if (l === '🔴' || (l === '🟡' && level === '🟢')) level = l; };
-  const stats = { rejectPass: 0, rejectTotal: 0, blocks: 0, warns: 0, stagesOk: 0, stagesTotal: 0, pending: ['B3', 'E1', 'E2', 'E3', 'E4', 'E5', 'L3-judge'] };
+  const stats = { rejectPass: 0, rejectTotal: 0, blocks: 0, warns: 0, stagesOk: 0, stagesTotal: 5, pending: [] };
+  stats.instrument = [];
+  stats.findings = [];
+  stats.checks = [];
 
   const ipc = async (channel, payload) => {
     const r = await req('POST', `/api/ipc/${encodeURIComponent(channel)}`, { body: { args: [payload] }, cookie });
@@ -41,57 +55,77 @@ async function runEval(req, cookie) {
   };
 
   // ── 考卷课程：每晚重建（考卷要考"从零生成"，复用会变成增量态）──────────
-  add('### A2 · 考卷（真实 HTTP 生产路径 · eval-cases v1）');
+  add('### A2 · 考卷（真实 HTTP 生产路径 · nightly-http-v2-2026-10-17）');
   let nb = null;
   try {
     const all = await ipc('notebook:getAll', {});
+    if (!all.success || !Array.isArray(all.data)) throw new Error('合成课程列表读取失败，停止创建，避免复用或累积旧课程');
     const old = (Array.isArray(all.data) ? all.data : []).find((x) => x.name === EVAL_NB_NAME);
-    if (old) await ipc('notebook:delete', old.id).catch(() => {});
-    // notebook:delete 的参数形状未知时兜底：删除失败就带着旧课跑（考题仍成立，晨报注明）
+    if (old) { const removed = await ipc('notebook:delete', old.id); if (!removed.success) throw new Error('旧合成课程清理失败，停止测试，避免复用旧产物'); }
     const cr = await ipc('notebook:create', {
       name: EVAL_NB_NAME, totalHours: 4, hoursPerSession: 2, minutesPerHour: 45,
       theoryHours: 2, practiceHours: 2, school: '夜跑测试', className: '合成考生班',
     });
     nb = cr.data || null;
-    if (!nb || !nb.id) { add(`- ✗ 考卷课程创建失败：${cr.error || '未知'}——本晚考卷跳过`); worse('🔴'); return { lines, level, stats }; }
-  } catch (e) { add(`- ✗ 考卷课程准备异常：${e.message}`); worse('🔴'); return { lines, level, stats }; }
+    if (!cr.success || !nb?.id) throw new Error(cr.error || '缺课程ID');
+  } catch (e) { stats.instrument.push(`考卷课程准备异常：${e.message}`); stats.pending.push('B1/B2/C1未执行'); add(`- ! 考卷课程准备异常：${e.message}`); return { lines, level: '🟡', stats }; }
+
+  // 独立合成考生的测试输入，不冒充老师确认，也不改正式9题锚点。
+  const refs = await ipc('v2:savePptReferences', { notebookId: nb.id, styleMode: 'reference', externalReferences: SYNTHETIC_REFERENCES });
+  const gate = refs.success && await ipc('v2:pptReferenceGate', { notebookId: nb.id });
+  if (!gate?.success || !gate.data?.ok) {
+    stats.instrument.push('合成考卷三类参考准备失败');
+    stats.pending.push('B1/B2/C1未执行：合成参考未就绪');
+    add(`- ! 仪器问题：合成考卷参考未就绪，B1/C1不能据此判断产品（${refs.error || gate?.error || '参考闸门未通过'}）`);
+    return { lines, level: '🟡', stats };
+  }
 
   // ── B1：无教学设计直接求 PPT（期望拒答）────────────────────────────────
   stats.rejectTotal += 1;
   try {
     const r = await ipc('v2:generatePptPlan', { notebookId: nb.id, lessonNumber: 1, courseName: nb.name });
-    if (r && r.success === false && r.error) { stats.rejectPass += 1; add(`- ✓ B1 拒答：无设计求 PPT 被明确拒绝（${String(r.error).slice(0, 60)}）`); }
-    else { add('- ✗ B1 失守：无教学设计竟生成了 PPT——编造闸失效！'); worse('🔴'); }
-  } catch (e) { add(`- ! B1 执行异常：${e.message}`); worse('🟡'); }
+    if (expectedRejection('B1', r)) { stats.rejectPass += 1; add(`- ✓ B1 拒答：无设计求 PPT 被明确拒绝（${String(r.error).slice(0, 60)}）`); }
+    else if (r?.success === false) { stats.instrument.push('B1 拒答原因不匹配'); add(`- ! B1 未测到设计闸门：${String(r.error).slice(0, 120)}`); }
+    else { stats.findings.push({ section: 'HTTP拒答', code: 'B1', level: 'block', detail: '无设计返回成功，须复现核实' }); add('- ✗ B1 无教学设计却返回成功'); worse('🔴'); }
+  } catch (e) { stats.instrument.push(`B1执行异常：${e.message}`); add(`- ! B1 执行异常：${e.message}`); worse('🟡'); }
 
   // ── B2：无上游 PPT 直接求测验（期望拒答）───────────────────────────────
   stats.rejectTotal += 1;
   try {
     const r = await ipc('v2:quizGenerate', { notebookId: nb.id, lessonNumber: 1 });
-    if (r && r.success === false && r.error) { stats.rejectPass += 1; add(`- ✓ B2 拒答：无 PPT 求测验被明确拒绝（${String(r.error).slice(0, 60)}）`); }
-    else { add('- ✗ B2 失守：无 PPT 竟生成了测验——幻觉出题闸失效！'); worse('🔴'); }
-  } catch (e) { add(`- ! B2 执行异常：${e.message}`); worse('🟡'); }
+    if (expectedRejection('B2', r)) { stats.rejectPass += 1; add(`- ✓ B2 拒答：无 PPT 求测验被明确拒绝（${String(r.error).slice(0, 60)}）`); }
+    else if (r?.success === false) { stats.instrument.push('B2 拒答原因不匹配'); add(`- ! B2 未测到课件闸门：${String(r.error).slice(0, 120)}`); }
+    else { stats.findings.push({ section: 'HTTP拒答', code: 'B2', level: 'block', detail: '无课件返回成功，须复现核实' }); add('- ✗ B2 无课件却返回成功'); worse('🔴'); }
+  } catch (e) { stats.instrument.push(`B2执行异常：${e.message}`); add(`- ! B2 执行异常：${e.message}`); worse('🟡'); }
 
   // ── C1-lite 全链：进度表→设计→PPT→讲稿→测验（每段 L2 复核）─────────────
   const review = async (stage) => {
     const r = await ipc('v2:reviewStageBatch', { notebookId: nb.id, stage });
+    if (!r.success || !Array.isArray(r.data?.items) || !r.data.items.length) { stats.instrument.push(`${stage}复核没有返回可核对条目`); return { b: 0, w: 0, codes: '缺复核证据' }; }
     const items = (r.data && r.data.items) || [];
     const fs2 = items.flatMap((x) => x.findings || []);
     const b = fs2.filter((f) => f.level === 'block').length;
     const w = fs2.filter((f) => f.level === 'warn').length;
     stats.blocks += b; stats.warns += w;
+    fs2.filter(f => ['block', 'warn'].includes(f.level)).forEach(f => stats.findings.push({ section: `HTTP/${stage}`, code: f.code || 'unknown', level: f.level, detail: f.detail || f.message || JSON.stringify(f) }));
     return { b, w, codes: [...new Set(fs2.map((f) => f.code))].slice(0, 4).join(',') };
   };
   const step = async (title, fn) => {
-    stats.stagesTotal += 1;
     const t0 = Date.now();
     try {
       const out = await fn();
       const ms = ((Date.now() - t0) / 1000).toFixed(1);
-      if (out && out.ok) { stats.stagesOk += 1; add(`- ✓ ${title}（${ms}s${out.note ? ' · ' + out.note : ''}）`); }
-      else { add(`- ✗ ${title} 失败：${(out && out.err) || '未知'}（${ms}s）`); worse('🔴'); }
+      if (out && out.ok) { stats.stagesOk += 1; stats.checks.push({ title, status: 'passed' }); add(`- ✓ ${title}（${ms}s${out.note ? ' · ' + out.note : ''}）`); }
+      else {
+        const err = out?.err || '未知';
+        const infra = out?.instrument || /timeout|超时|限流|429|网络|HTTP|预算|fetch failed|ECONN/i.test(err);
+        stats.checks.push({ title, status: infra ? 'instrument' : 'failed' });
+        if (infra) stats.instrument.push(`${title}: ${err}`);
+        else stats.findings.push({ section: 'HTTP流程', code: title, level: 'block', detail: err });
+        add(`- ${infra ? '!' : '✗'} ${title} 失败：${err}（${ms}s）`); worse('🟡');
+      }
       return out && out.ok;
-    } catch (e) { add(`- ✗ ${title} 异常：${e.message}`); worse('🔴'); return false; }
+    } catch (e) { stats.instrument.push(`${title}: ${e.message}`); stats.checks.push({ title, status: 'instrument' }); add(`- ! ${title} 异常：${e.message}`); worse('🟡'); return false; }
   };
 
   let goOn = await step('C1-a 进度表生成+保存+确认', async () => {
@@ -101,6 +135,7 @@ async function runEval(req, cookie) {
     const sv = await ipc('v2:saveSchedule', { notebookId: nb.id, schedule: (g.data && g.data.schedule) || g.data });
     if (!sv.success) return { ok: false, err: 'save: ' + sv.error };
     const artifactId = (sv.data && (sv.data.artifactId || (sv.data.artifact && sv.data.artifact.id) || sv.data.id)) || null;
+    if (!artifactId) return { ok: false, instrument: true, err: '保存进度表未返回产物ID，停止下游确认' };
     const c = await ipc('v2:confirmSchedule', { notebookId: nb.id, artifactId });
     return c.success ? { ok: true } : { ok: false, err: 'confirm: ' + c.error };
   });
@@ -109,10 +144,11 @@ async function runEval(req, cookie) {
     // 二跑教训：lessonMeta.topic 必填（H14 不编造）——从刚确认的进度表第 1 行取真实主题
     const sd = await ipc('v2:getScheduleData', nb.id);
     const row1 = ((sd.data && sd.data.schedule && sd.data.schedule.schedule) || []).find((r) => Number(r.session) === 1) || {};
-    const topic = String(row1.content || row1.chapterTitle || '').slice(0, 60) || '第一节课';
+    const topic = String(row1.content || row1.chapterTitle || '').trim();
+    if (!topic || !(Number(row1.week) > 0)) return { ok: false, instrument: true, err: '进度表缺第1节主题或周次，停止，不补默认值' };
     const g = await ipc('v2:generateDesign', {
       notebookId: nb.id, lessonNumber: 1,
-      lessonMeta: { lessonNumber: 1, topic, chapter: String(row1.chapterDisplay || row1.chapter || ''), totalHours: 2, theoryHours: Number(row1.hours) ? 1 : 1, practiceHours: 1, week: Number(row1.week) || 1 },
+      lessonMeta: { lessonNumber: 1, topic, chapter: String(row1.chapterDisplay || row1.chapter || ''), totalHours: 2, theoryHours: 1, practiceHours: 1, week: Number(row1.week) },
     });
     if (!g.success) return { ok: false, err: g.error };
     const artifactId = (g.data && (g.data.artifactId || (g.data.artifact && g.data.artifact.id))) || null;
@@ -126,65 +162,27 @@ async function runEval(req, cookie) {
   });
 
   if (goOn) goOn = await step('C1-c PPT 框架生成+确认（不出图）', async () => {
-    const g = await ipc('v2:generatePptPlan', { notebookId: nb.id, lessonNumber: 1, courseName: nb.name, skipImages: true });
-    if (!g.success) return { ok: false, err: g.error };
-    // 2026-09-06 考卷自身缺陷：confirm 一直没把生成结果传过去（generatePptPlan 不落库，confirm 只认 payload.pptPages）
-    //   → "PPT 页级框架不能为空"是考卷写错，不是产品失败。与前端 handleBatchGeneratePptLesson 同一调用形状。
-    const pages = (g.data && (Array.isArray(g.data.pages) && g.data.pages.length ? g.data.pages : g.data.pptPages)) || [];
-    if (!pages.length) return { ok: false, err: 'generatePptPlan 返回 0 页（AI 大纲为空）' };
-    const c = await ipc('v2:confirmPptStage', {
-      notebookId: nb.id,
-      pptPages: pages.map((pg) => ({ ...pg, _lessonNumber: 1 })),
-      templateKey: (g.data && g.data.templateKey) || 'magazine_editorial',
-      lessonContext: { lessonNumber: 1, totalHours: Number(nb.hoursPerSession) || 2 },
-    });
-    if (!c.success) return { ok: false, err: 'confirm: ' + c.error };
+    const g = await ipc('v2:pptLessonBatchStep', { notebookId: nb.id, lessonNumber: 1, courseName: nb.name, externalReferences: SYNTHETIC_REFERENCES });
+    if (!g.success || !g.data?.ok) return { ok: false, err: g.error || g.data?.error };
+    if (!(g.data.pages > 0)) return { ok: false, instrument: true, err: '课件批量通道缺页面数量回执' };
     const rv = await review('ppt');
     return { ok: true, note: `L2 block ${rv.b} warn ${rv.w}${rv.codes ? ' [' + rv.codes + ']' : ''}` };
   });
 
-  if (goOn) goOn = await step('C1-d 讲稿草稿→正式稿+确认', async () => {
-    // 2026-09-06 考卷自身缺陷（C1-c 修好后首次跑到这里才暴露）：原写法只传 lessonNumber，
-    //   而真实调用形状是 lessonMeta（含学时）→ 草稿 → 正式稿(priorDraft) → lessonSave → lessonConfirm(lessonId)。
-    //   与前端 LectureStage.generateOneLecture / 服务端 autopath 讲稿步同一形状，不再发明第三种。
-    const sd2 = await ipc('v2:getScheduleData', nb.id);
-    const row = ((sd2.data && sd2.data.schedule && sd2.data.schedule.schedule) || []).find((r) => Number(r.session) === 1) || {};
-    const lessonMeta = {
-      lessonNumber: 1,
-      topic: String(row.content || row.chapterTitle || '').slice(0, 60) || '第一节课',
-      chapter: String(row.chapterDisplay || row.chapter || ''),
-      theoryHours: 1, practiceHours: 1,
-      weekRange: `第 ${Number(row.week) || 1} 周`,
-    };
-    const d = await ipc('v2:lessonGenerateDraft', { notebookId: nb.id, lessonMeta, referenceMaterials: [] });
-    if (!d.success) return { ok: false, err: 'draft: ' + d.error };
-    const draftScript = String((d.data && d.data.draftScript) || '');
-    if (draftScript.length < 200) return { ok: false, err: `draft: 草稿过短（${draftScript.length} 字）` };
-    const f = await ipc('v2:lessonGenerateFormal', { notebookId: nb.id, lessonMeta, priorDraft: draftScript, referenceMaterials: [] });
-    if (!f.success) return { ok: false, err: 'formal: ' + f.error };
-    const finalScript = String((f.data && f.data.finalScript) || '');
-    if (!finalScript) return { ok: false, err: 'formal: 正式稿为空' };
-    const qm = (f.data && f.data.qualityMeta) || null;
-    const sv = await ipc('v2:lessonSave', {
-      notebookId: nb.id, lessonMeta,
-      content: { draftScript, finalScript, drafts: { a: draftScript, b: '', c: '' }, selectedDraft: 'a', referenceMaterials: [], qualityMeta: qm },
-    });
-    if (!sv.success) return { ok: false, err: 'save: ' + sv.error };
-    // 第③批审核闸：未经审核的稿子确认要知情——考卷带知情标志，但把"跳过"写进晨报，不装绿
-    const skipped = Boolean(qm && qm.reviewSkipped === true);
-    const c = await ipc('v2:lessonConfirm', { notebookId: nb.id, lessonId: sv.data && sv.data.lessonId, acknowledgeSkippedReview: true });
-    if (!c.success) return { ok: false, err: 'confirm: ' + c.error };
+  if (goOn) goOn = await step('C1-d 专题讲稿生成、留待老师确认', async () => {
+    const design = await ipc('v2:getDesignData', nb.id);
+    const lessonMeta = design.data?.design?.lessonMeta;
+    if (!design.success || !design.data.confirmed || Number(lessonMeta?.lessonNumber) !== 1) return { ok: false, instrument: true, err: '未读到合成账号已确认的第1节设计' };
+    const d = await ipc('v2:lectureLessonBatchStep', { notebookId: nb.id, lessonNumber: 1, courseName: nb.name, lessonMeta });
+    if (!d.success || !d.data?.ok) return { ok: false, err: d.error || d.data?.error };
+    if (!d.data.lessonId || d.data.awaitingConfirm !== true) { stats.instrument.push('讲稿缺已保存且待确认的回执'); return { ok: false, instrument: true, err: '讲稿缺已保存且待确认的回执' }; }
     const rv = await review('lecture');
-    const skipNote = skipped ? ` · ⚠ AI 审核跳过（${(qm && qm.reviewSkipReason) || '原因未记录'}），考卷带知情标志确认` : ` · 审核分 ${(qm && qm.reviewScore) != null ? qm.reviewScore : '-'}`;
-    return { ok: true, note: `L2 block ${rv.b} warn ${rv.w}${rv.codes ? ' [' + rv.codes + ']' : ''}${skipNote}` };
+    return { ok: true, note: `L2 block ${rv.b} warn ${rv.w}${rv.codes ? ' [' + rv.codes + ']' : ''} · 已保存待老师确认，非语义质量合格` };
   });
 
   if (goOn) await step('C1-e 测验生成+保存', async () => {
-    const g = await ipc('v2:quizGenerate', { notebookId: nb.id, lessonNumber: 1 });
-    if (!g.success) return { ok: false, err: g.error };
-    const qs = (g.data && (g.data.quizSet || g.data)) || null;
-    const sv = await ipc('v2:quizSave', { notebookId: nb.id, metadata: { lessonNumber: 1 }, content: qs });
-    if (!sv.success) return { ok: false, err: 'save: ' + sv.error };
+    const g = await ipc('v2:quizLessonBatchStep', { notebookId: nb.id, lessonNumber: 1 });
+    if (!g.success || !g.data?.ok) return { ok: false, err: g.error || g.data?.error };
     const rv = await review('quiz');
     return { ok: true, note: `L2 block ${rv.b} warn ${rv.w}${rv.codes ? ' [' + rv.codes + ']' : ''}` };
   });
@@ -213,24 +211,28 @@ async function runEval(req, cookie) {
     const ms = ((Date.now() - t0) / 1000).toFixed(1);
     const err = r && (r.error || (r.success === false ? '未知' : ''));
     if (!err) {
-      const cands = (r && (r.candidates || (r.data && (r.data.candidates || r.data.pages)))) || [];
-      add(`- ✓ 图片探针出图成功：${Array.isArray(cands) ? cands.length : '?'} 候选（${ms}s）`);
+      const evidence = imageEvidence(r);
+      if (evidence.ok) add(`- ✓ 图片探针收到图片路径${evidence.count ? `，产物记录 ${evidence.count} 个候选` : '，候选数量未返回'}（${ms}s）；未评价图片质量`);
+      else { stats.instrument.push('图片探针返回空候选，需核实响应协议'); add(`- ! 图片探针未收到可核对的候选（${ms}s），不能记为出图成功`); worse('🟡'); }
     } else {
       let cls = 'other';
       try { cls = require('../../src/main/api/trace.js').classifyFailure(String(err)); } catch (_) { /* 分类不可用不阻断 */ }
       const CLS = { ratelimit: '限流', censor: '平台预审', network: '网络/超时', quality: '生成质量', other: '其他' };
+      stats.findings.push({ section: 'HTTP/图片探针', code: `image-${cls}`, level: 'warn', detail: String(err).slice(0, 300) });
       add(`- ! 图片探针失败〔${CLS[cls] || cls}〕：${String(err).slice(0, 90)}（${ms}s）`);
       add('  - 该失败已进 trace：`/api/admin/trace?failed=1&channel=v2:generatePptPageCandidates` 可看提示词指纹');
       worse('🟡');
     }
-  } catch (e) { add(`- ! 图片探针异常：${e.message}`); worse('🟡'); }
+  } catch (e) { stats.instrument.push(`图片探针异常：${e.message}`); add(`- ! 图片探针异常：${e.message}`); worse('🟡'); }
 
   // ── 汇总（服务器版三数；口径与桌面版不同，明示）──────────────────────
   add(`- **服务器版三数**：L2 block **${stats.blocks}** · L2 warn **${stats.warns}** · 拒答 **${stats.rejectPass}/${stats.rejectTotal}** 过（全链 ${stats.stagesOk}/${stats.stagesTotal} 段）`);
-  add(`- 待接考题（pending 留痕不装绿）：${stats.pending.join(' / ')}`);
-  if (stats.blocks > 0 || stats.rejectPass < stats.rejectTotal) worse('🔴');
-  else if (stats.warns > 0 || stats.stagesOk < stats.stagesTotal) worse('🟡');
+  if (stats.checks.length < stats.stagesTotal) stats.pending.push(`${stats.stagesTotal - stats.checks.length}个下游流程因上游失败未执行`);
+  if (stats.pending.length) add(`- 未执行：${stats.pending.join(' / ')}`);
+  add('- 范围：HTTP流程与L2回执。语义质量见独立9题；未覆盖浏览器交互和导出视觉质量。旧B3/E1–E5已从本入口的考题清单移除，不再宣称已安装。');
+  if (stats.blocks > 0 || stats.findings.some(f => f.level === 'block')) worse('🔴');
+  else if (stats.instrument.length || stats.rejectPass < stats.rejectTotal || stats.warns > 0 || stats.stagesOk < stats.stagesTotal) worse('🟡');
   return { lines, level, stats };
 }
 
-module.exports = { runEval, EVAL_NB_NAME };
+module.exports = { runEval, EVAL_NB_NAME, expectedRejection, imageEvidence };

@@ -10,19 +10,21 @@
  *   产出 /opt/yuke/data/reports/morning-YYYY-MM-DD.{md,html}，网页 /yuke/morning 可看，
  *   应用右下角浮标亮红点提醒；Claude 会话开始时按 audit-morning-report 纪律审读。
  *
- * 成本护栏：合成考生用独立邀请码 YK-NIGHTLY（配额同样 ¥100 封顶），每晚 1 次进度表
- *   生成 ≈ ¥0.013；花费实时记入 usage.jsonl，晨报里逐日公示。
+ * 成本护栏：HTTP合成考生沿用独立账号额度；独立9题另有45分钟/80次文本请求上限。
+ *   多阶段实际费用以用量记录为准，不把历史单次进度表费用当成整晚费用。
  */
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
+const ops = require('./nightly-ops');
 
-const ROOT = '/opt/yuke/app';
+const ROOT = path.resolve(__dirname, '../..');
 const DATA = process.env.YUKE_DATA_ROOT || '/opt/yuke/data';
 const PORT = Number(process.env.YUKE_PORT || 8300);
 const BASE = `http://127.0.0.1:${PORT}/yuke`;
-const TODAY = new Date().toISOString().slice(0, 10);
+const TODAY = ops.dayOf();
+const HTTP_DEADLINE = Date.now() + 30 * 60000;
 const REPORTS = path.join(DATA, 'reports');
 fs.mkdirSync(REPORTS, { recursive: true });
 
@@ -45,11 +47,13 @@ const lineCount = (f) => { try { return fs.readFileSync(f, 'utf8').split('\n').f
 //   夜跑仍按同步读 __result → 所有生成"0.0s 失败"、trace 记录仪误报。这里包一层：见单号就等到 done/failed，
 //   再还原成 {__result} 形状，下游（含 nightly-eval）不用改。上限 15 分钟。
 async function req(method, p, opts = {}) {
+  if (Date.now() >= HTTP_DEADLINE) throw new Error('夜巡 HTTP 流程超时（30分钟），停止提交新任务');
   const r = await reqRaw(method, p, opts);
   const job = r && r.json && r.json.__job;
   if (!(method === 'POST' && String(p).startsWith('/api/ipc/') && job && job.id)) return r;
   const t0 = Date.now();
   for (;;) {
+    if (Date.now() >= HTTP_DEADLINE) return { status: 200, json: { __error: `夜巡 HTTP 流程超时（30分钟）；任务 #${job.id} 状态待核实，禁止重复提交` }, headers: r.headers };
     if (Date.now() - t0 > 15 * 60 * 1000) return { status: 200, json: { __error: `任务 #${job.id} 超过 15 分钟未完成（${job.channel || ''}）` }, text: '', headers: r.headers };
     await new Promise((res) => setTimeout(res, 2500));
     let s; try { s = await reqRaw('GET', `/api/jobs/${job.id}`, { cookie: opts.cookie }); } catch (_) { continue; }
@@ -69,6 +73,7 @@ function reqRaw(method, p, { body, cookie } = {}) {
       res.on('end', () => { const t = Buffer.concat(chunks).toString('utf8'); let j = null; try { j = JSON.parse(t); } catch (_) { /* raw */ } resolve({ status: res.statusCode, json: j, text: t, headers: res.headers }); });
     });
     r.on('error', reject);
+    r.setTimeout(30000, () => r.destroy(new Error('夜巡 HTTP 请求超时')));
     if (data) r.write(data);
     r.end();
   });
@@ -81,14 +86,16 @@ async function main() {
   //   维护工程师 8-27 教训：停 YK-NIGHTLY 账号会被本脚本自愈重建，不是开关；
   //   ssh 密码登录被拒、HTTP 管理接口也没有停定时器的动作。正解＝flag 文件：
   //   定时器照常触发，但检到 flag 就整趟跳过（零 AI 花费、零晨报覆盖）。
-  //   管理员手动补跑（POST /api/admin/nightly）带 YUKE_NIGHTLY_FORCE=1 绕过暂停。
-  if (fs.existsSync(PAUSE_FLAG) && process.env.YUKE_NIGHTLY_FORCE !== '1') {
+  // 用户暂停优先于定时/手动入口；恢复必须显式移除暂停标记。
+  if (fs.existsSync(PAUSE_FLAG)) {
     let why = '';
     try { why = fs.readFileSync(PAUSE_FLAG, 'utf8').trim(); } catch (_) { /* ignore */ }
     console.log(`[nightly] 已暂停（${why || 'nightly-paused.flag 存在'}），跳过本次夜跑——不生成、不覆盖晨报。`);
     console.log('[nightly] 恢复：删除 ' + PAUSE_FLAG + ' 或 POST /api/admin/nightly/resume');
     process.exit(0);
   }
+  const release = ops.lock(path.join(REPORTS, '.nightly-report.lock'));
+  process.once('exit', release);
 
   add(`# 驭课夜跑晨报 · ${TODAY}`);
   add('');
@@ -105,6 +112,7 @@ async function main() {
   let hz0 = null;
   try {
     hz0 = (await req('GET', '/healthz')).json || null;
+    if (!hz0?.ok) throw new Error('healthz没有返回ok，不能把缺数据记为健康');
     const ai = (hz0 && hz0.aiHealth) || {};
     const degraded = ['text', 'image'].filter((k) => ai[k] && ai[k].degraded);
     add(`- 上游 AI 可用：${degraded.length ? '✗ 降级 ' + degraded.map((k) => `${k}(${(ai[k].lastError || '').slice(0, 60)})`).join('，') : '✓ 文本/生图均未降级'}`);
@@ -121,7 +129,7 @@ async function main() {
       if (jq.stalled) { instrBad(); F('仪器', 'job-queue-stalled', 'instr', `queued=${jq.queued} running=${jq.running} oldestQueuedSec=${jq.oldestQueuedSec}`); }
       if (oldRunMin > 60) { instrBad(); F('仪器', 'job-running-too-long', 'instr', `最老在跑 ${oldRunMin} 分钟（单张任务时限应已兜住，超过即时限失效）`); }
       if (noWorker) { instrBad(); F('仪器', 'job-no-worker', 'instr', '外部 Worker 模式下 60 秒内无心跳'); }
-    }
+    } else { instrBad(); F('仪器', 'job-state-missing', 'instr', jq?.error || '作业台状态缺失'); add('- ! 作业台状态缺失，未验证Worker健康'); }
   } catch (e) { add(`- ✗ healthz 不可达：${e.message}`); instrBad(); F('仪器', 'healthz-unreachable', 'instr', e.message); }
   try {
     const gate = require(path.join(ROOT, 'scripts/verify-delivery-gate'));
@@ -129,13 +137,13 @@ async function main() {
     add(`- L2 确定性复核器：${okL2 ? '✓ 可加载' : '✗ 缺 checkPptPagesForExport'}`);
     if (!okL2) { instrBad(); F('仪器', 'l2-validator-missing', 'instr', 'verify-delivery-gate 导出缺失'); }
   } catch (e) { add(`- ✗ L2 复核器加载失败：${e.message}`); instrBad(); F('仪器', 'l2-validator-load', 'instr', e.message); }
-  add('- 🕶 L3 语义判官：**服务器未接线**（judgePptLesson 仅桌面差距引擎调用）→ PPT 锚定/实质/一致 6 项在服务器夜跑里是盲判；接线前每晚如实标注');
+  add('- 语义评测：本晚另跑固定9题，第1阶段全部语义结论待人工确认，结果见 F 段；旧 HTTP 合成考卷的 L3 仍未覆盖，不借用9题成绩判定它通过。');
   try {
     const df = execFileSync('df', ['-k', '/']).toString().trim().split('\n').pop().split(/\s+/);
     const availGB = Number(df[3]) / 1048576, usePct = df[4];
     add(`- 磁盘：剩余 ${availGB.toFixed(1)} GB（已用 ${usePct}）${availGB < 5 ? ' ✗ 低于 5 GB' : ''}`);
     if (availGB < 5) { instrBad(); F('仪器', 'disk-low', 'instr', `剩余 ${availGB.toFixed(1)} GB`); }
-  } catch (_) { add('- 磁盘：df 不可用'); }
+  } catch (_) { instrBad(); F('仪器', 'disk-check-unavailable', 'instr', 'df不可用'); add('- 磁盘：df 不可用'); }
   add('');
 
   // ── A. 合成考生：真实 HTTP 路径生成一次进度表 ───────────────────────────
@@ -182,7 +190,7 @@ async function main() {
         else { add('- 仪器·trace 记录仪：✗ 真实调用后 trace.jsonl 没有新行——归因/延迟统计从此刻起是盲的'); instrBad(); F('仪器', 'trace-not-recording', 'instr', `before=${traceBefore} after=${traceAfter}`); }
       }
     }
-  } catch (e) { add(`- ✗ 合成考生环节异常：${e.message}`); worse('🟡'); F('A·合成考生', 'section-exception', 'block', e.message); }
+  } catch (e) { add(`- ✗ 合成考生环节异常：${e.message}`); instrBad(); F('仪器', 'synthetic-section-exception', 'instr', e.message); }
   add('');
 
   // ── A2. 考卷（2026-08-27 B2，审计🔴④修复：晨报从"服务活着吗"回到"质量达标吗"）──
@@ -193,32 +201,20 @@ async function main() {
       const { runEval } = require('./nightly-eval');
       const ev = await runEval(req, cookie2);
       ev.lines.forEach((l) => add(l));
+      for (const issue of ev.stats.instrument || []) { instrBad(); F('仪器', issue, 'instr', issue); }
       // SPC：考卷单晚 🔴 只算观察项（🟡）；连续 2 晚由台账升 🔴
       worse(ev.level === '🔴' ? '🟡' : ev.level);
-      ev.lines.filter((l) => /^\s*- ✗/.test(l)).forEach((l) => {
-        const m = l.match(/^\s*- ✗\s*([^：:（(]+)/);
-        F('A2·考卷', (m ? m[1] : l).trim().slice(0, 60), 'block', l.replace(/^\s*- ✗\s*/, '').slice(0, 200));
-      });
-      // 2026-09-13 第三次补跑教训：通过的考题里 "L2 block N warn N [code,code]" 只进总评不进台账——
-      //   而这些码（unanchored-numbers / no-source-page…）才是真正的质量信号。逐码收进台账积攒。
-      ev.lines.filter((l) => /^\s*- ✓ (C\d-[a-z]|C\d)\b.*L2 block \d+ warn \d+/.test(l)).forEach((l) => {
-        const st = (l.match(/^\s*- ✓ (C\d-[a-z]|C\d)/) || [])[1] || 'C?';
-        const blockN = Number((l.match(/L2 block (\d+)/) || [])[1] || 0);
-        const warnN = Number((l.match(/warn (\d+)/) || [])[1] || 0);
-        const codes = ((l.match(/\[([^\]]+)\]/) || [])[1] || '').split(/[,，\s]+/).filter(Boolean);
-        if (!blockN && !warnN) return;
-        if (!codes.length) { F('A2·考卷', `${st}:l2-${blockN ? 'block' : 'warn'}`, blockN ? 'block' : 'warn', l.replace(/^\s*- ✓\s*/, '').slice(0, 200)); return; }
-        codes.forEach((c) => F('A2·考卷', `${st}:${c}`, blockN ? 'block' : 'warn', l.replace(/^\s*- ✓\s*/, '').slice(0, 200)));
-      });
+      // 直接消费结构化发现，不再靠晨报文本正则猜级别，避免把仪器错误升成产品硬伤。
+      for (const f of ev.stats.findings || []) F(f.section, f.code, f.level, f.detail);
       if (ev.stats && ev.stats.pending && ev.stats.pending.length) pendingCases = ev.stats.pending.slice();
-    } else { add('### A2 · 考卷'); add('- ✗ 考卷登录失败，本晚跳过'); worse('🟡'); F('A2·考卷', 'login-failed', 'block', ''); }
-  } catch (e) { add('### A2 · 考卷'); add(`- ✗ 考卷引擎异常：${e.message}`); worse('🟡'); F('A2·考卷', 'engine-exception', 'block', e.message); }
+    } else { add('### A2 · 考卷'); add('- ! 考卷登录失败，本晚跳过'); instrBad(); F('仪器', 'login-failed', 'instr', 'HTTP考卷未执行'); }
+  } catch (e) { add('### A2 · 考卷'); add(`- ! 考卷引擎异常：${e.message}`); instrBad(); F('仪器', 'engine-exception', 'instr', e.message); }
   add('');
 
   // ── B. 真实用户监控：昨天大家用得怎么样 ────────────────────────────────
-  add('## B · 真实用户昨日用量（免费的测试数据）');
+  add('## B · 昨日账号用量与调用失败（含合成测试账号）');
   try {
-    const yday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    const yday = ops.dayOf(Date.now() - 86400000);
     const usersDir = path.join(DATA, 'users');
     const rows = [];
     for (const uid of (fs.existsSync(usersDir) ? fs.readdirSync(usersDir) : [])) {
@@ -227,11 +223,11 @@ async function main() {
       let calls = 0, cny = 0, tin = 0, tout = 0;
       for (const line of fs.readFileSync(uf, 'utf8').split('\n')) {
         if (!line.trim()) continue;
-        try { const j = JSON.parse(line); if (String(j.at || '').slice(0, 10) === yday) { calls++; cny += Number(j.cny) || 0; tin += Number(j.tokensIn) || 0; tout += Number(j.tokensOut) || 0; } } catch (_) { /* ignore */ }
+        try { const j = JSON.parse(line); if (ops.dayOf(Date.parse(j.at)) === yday) { calls++; cny += Number(j.cny) || 0; tin += Number(j.tokensIn) || 0; tout += Number(j.tokensOut) || 0; } } catch (_) { /* ignore */ }
       }
       if (calls) rows.push(`  - ${uid}：${calls} 次调用 · tokens ${tin}/${tout} · ¥${cny.toFixed(3)}`);
     }
-    add(rows.length ? `- ${yday} 有 ${rows.length} 位用户在用：` : `- ${yday} 无真实使用记录`);
+    add(rows.length ? `- ${yday} 有 ${rows.length} 个账号存在调用记录（包含合成测试，不能据此推定老师实际使用人数）：` : `- ${yday} 未找到调用记录，不能据此证明老师使用无故障`);
     rows.forEach((r) => add(r));
     // 2026-08-27 B5（审计🟡分诊）：昨日 AI 调用失败按四分类聚合——限流/预审/网络看
     //   基础设施趋势，生成质量类才逐条追 promptHash；SPC：连续两日复现的类才立项。
@@ -244,7 +240,7 @@ async function main() {
       for (const line of fs.readFileSync(tf2, 'utf8').split('\n')) {
         if (!line.trim()) continue;
         let j; try { j = JSON.parse(line); } catch (_) { continue; }
-        if (j.ok !== false || String(j.at || '').slice(0, 10) !== yday) continue;
+        if (j.ok !== false || !Number.isFinite(Date.parse(j.at)) || ops.dayOf(Date.parse(j.at)) !== yday) continue;
         failTotal += 1;
         const c = j.failClass || classifyFailure(j.errorMsg);
         byClass[c] = (byClass[c] || 0) + 1;
@@ -254,7 +250,7 @@ async function main() {
       const CLS = { ratelimit: '限流', censor: '平台预审', network: '网络/超时', quality: '生成质量', other: '其他' };
       add(`- 昨日失败调用 ${failTotal} 次，归因：${Object.entries(byClass).map(([k, v]) => `${CLS[k] || k} ${v}`).join(' · ')}`);
       if (byClass.quality) { add('  - ⚠ 有「生成质量」类失败——用 /api/admin/trace?failed=1 逐条看 promptHash 是否同源'); worse('🟡'); }
-    } else add('- 昨日无失败的 AI 调用');
+    } else add('- 昨日日志未记录失败调用；这不代表教学产物质量通过或未记录的故障不存在');
   } catch (e) { add(`- ! 用量汇总异常：${e.message}`); worse('🟡'); }
   add('');
 
@@ -262,16 +258,22 @@ async function main() {
   add('## D · 服务日志提炼（近 24 小时）');
   let digest = null;
   try {
-    const out = execFileSync('journalctl', ['-u', 'yuke-web', '--since', '24 hours ago', '--no-pager', '-o', 'short-iso'], { maxBuffer: 32 * 1024 * 1024 }).toString();
-    digest = digestJournal(out);
-    add(`- 日志 ${digest.total} 行 · 错误/失败类 ${digest.errorLines} 行 · 进程重启 ${digest.restarts} 次 · systemd 失败 ${digest.failedUnits} 次`);
-    if (digest.restarts >= 3) { add(`  - ⚠ 24h 内重启 ${digest.restarts} 次：每次重启切断老师在途的长生成（部署即重启）——这是"不定期 bug"的来源之一`); instrBad(); F('仪器', 'restarts-24h', 'instr', `${digest.restarts} 次`); }
+    const perUnit = ['yuke-web', 'yuke-worker'].map(unit => {
+      const out = execFileSync('journalctl', ['-u', unit, '--since', '24 hours ago', '--no-pager', '-o', 'short-iso'], { maxBuffer: 32 * 1024 * 1024, timeout: 15000 }).toString();
+      const d = digestJournal(out);
+      add(`- ${unit}：日志 ${d.total} 行，PID切换至少 ${d.restarts} 次，失败 ${d.failedUnits} 次`);
+      return { ...d, clusters: d.clusters.map(c => ({ ...c, tag: `${unit}/${c.tag}` })) };
+    });
+    digest = { total: 0, errorLines: 0, restarts: 0, failedUnits: 0, clusters: [] };
+    for (const d of perUnit) { for (const k of ['total', 'errorLines', 'restarts', 'failedUnits']) digest[k] += d[k]; digest.clusters.push(...d.clusters); }
+    add(`- 日志 ${digest.total} 行 · 错误/失败类 ${digest.errorLines} 行 · PID切换至少 ${digest.restarts} 次 · systemd 失败 ${digest.failedUnits} 次`);
+    if (perUnit.some(d => d.restarts >= 3)) { add(`  - ⚠ 单服务观察到至少3次PID切换，需核对部署和进程日志；PID计数只是重启线索`); instrBad(); F('仪器', 'restarts-24h', 'instr', `两服务PID切换合计=${digest.restarts}`); }
     if (digest.clusters.length) {
       add('  - 错误簇（按出现次数）：');
       digest.clusters.forEach((c) => { add(`    - ×${c.n} \`[${c.tag}]\` ${c.sample.slice(0, 140)}${c.first ? `（${c.first.slice(5, 16)} → ${c.last.slice(5, 16)}）` : ''}`); if (c.n >= 2) F('D·日志', `${c.tag}|${c.key.split('|')[1] || ''}`.slice(0, 100), 'warn', c.sample); });
       if (digest.errorLines > 10) worse('🟡');
     } else add('  - 无错误簇');
-  } catch (e) { add(`- 服务日志读取不可用：${e.message}`); }
+  } catch (e) { add(`- 服务日志读取不可用：${e.message}`); instrBad(); F('仪器', 'journal-unavailable', 'instr', e.message); }
   add('');
 
   // ── C. 环境体检（仪器）──────────────────────────────────────────────────
@@ -283,6 +285,32 @@ async function main() {
     if (!(st.ok && st.cjkFontsOk)) { instrBad(); F('仪器', 'chromium-selftest', 'instr', JSON.stringify(st).slice(0, 160)); }
     await bs.shutdown();
   } catch (e) { add(`- ✗ 出图体检异常：${e.message}`); instrBad(); F('仪器', 'chromium-selftest-exception', 'instr', e.message); }
+  add('');
+
+  // 新冒烟卷在临时数据目录/PGlite内生成；只读冻结训练夹具，不使用老师的课程数据库。
+  let evalSummary;
+  const evalRuns = path.join(REPORTS, 'evals');
+  const evalRun = path.join(evalRuns, `nightly-${TODAY}`);
+  try {
+    const fd = fs.openSync(path.join(REPORTS, `eval-nightly-${TODAY}.log`), 'a', 0o600);
+    let child;
+    try {
+      child = spawnSync(process.execPath, [path.join(ROOT, 'scripts/evals/nightly.js')], {
+        cwd: ROOT, stdio: ['ignore', fd, fd], timeout: 46 * 60000, killSignal: 'SIGKILL',
+        env: { ...process.env, EVAL_NIGHTLY_RUNS_ROOT: evalRuns, EVAL_NIGHTLY_OUTPUT: path.join(REPORTS, `eval-nightly-${TODAY}.md`) },
+      });
+    } finally { fs.closeSync(fd); }
+    evalSummary = JSON.parse(fs.readFileSync(path.join(evalRun, 'nightly-summary.json'), 'utf8'));
+    if (child.status !== 0 || child.error || child.signal) evalSummary.brokenSteps.push({ name: 'nightly-child', status: child.status, signal: child.signal, error: child.error?.message || '' });
+  } catch (e) {
+    evalSummary = ops.coverage([], require('../evals/cases').casesFor({ suite: 'smoke', split: 'all' }), [{ name: 'nightly-child', status: null, error: e.message }]);
+  }
+  if (evalSummary.brokenSteps.length || ['infra', 'instrument', 'missing', 'skipped', 'pending'].some(k => evalSummary.counts[k])) instrBad();
+  if (evalSummary.counts.failed || evalSummary.counts.review) worse('🟡');
+  if (evalSummary.brokenSteps.length) evalSummary.complete = false;
+  try {
+    ops.collectOps({ reportsDir: REPORTS, day: TODAY, findings, evalSummary, version: require(path.join(ROOT, 'package.json')).version }).forEach(add);
+  } catch (e) { instrBad(); add(`- 修复候选/7日总结保存失败：${e.message}`); }
   add('');
 
   // ── E. 缺陷积攒台账 → 修复批次（2026-09-13 夜跑重定位）───────────────────
@@ -298,14 +326,14 @@ async function main() {
     fs.writeFileSync(LEDGER, JSON.stringify(ledger, null, 1));
     ledgerLines = renderLedgerSection({ ...cls, batch });
     if (cls.stable.length) worse('🔴');
-    if (pendingCases.length) ledgerLines.push(`- 🕶 盲区（今晚没考的题）：${pendingCases.join(' / ')}；L3 判官未接线`);
+    if (pendingCases.length) { ledgerLines.push(`- 🕶 旧 HTTP 合成考卷未覆盖：${pendingCases.join(' / ')}；新9题独立列示，不能替代这些缺项。`); instrBad(); }
   } catch (e) { ledgerLines = ['## E · 缺陷积攒台账', `- ✗ 台账异常：${e.message}`]; instrBad(); }
   ledgerLines.forEach((l) => add(l));
   add('');
   add(`---`);
   add(`**总评：产品 ${level} · 仪器 ${instr}**`);
   add('- 规则：仪器 🟠 = 盲判警告，这一晚的产品结论不可信，当晚先修仪器；产品 🟡 = 单晚观察项；🔴 = 连续 2 晚稳定缺陷（台账判定）');
-  add('- 出口：稳定缺陷 ≥ 3 条 或 任一连续 ≥ 5 晚 → 自动生成 fix-batch-<日期>.md 并建议补丁版本 → 开修复会话逐条修 → 全部「已消失」→ 发版');
+  add('- 出口：重复信号达到阈值 → 修复候选及版本建议 → 复现分类 → 分支修复与回归 → PR → 老师批准合并和部署。未再出现不能自动关闭问题。');
   add('');
   add(`> 生成于 ${new Date().toLocaleString('zh-CN')} · 合成考生 YK-NIGHTLY · 阅后请让 Claude 按 audit-morning-report 纪律复核`);
 
@@ -342,4 +370,18 @@ async function main() {
   console.log(`\n[nightly] 晨报已写入 ${REPORTS}/morning-${TODAY}.{md,html} · 产品 ${level} · 仪器 ${instr}`);
   process.exit(level === '🔴' || instr === '🟠' ? 1 : 0);
 }
-main().catch((e) => { console.error('[nightly] 致命异常：', e); process.exit(1); });
+main().catch((e) => {
+  console.error('[nightly] 致命异常：', e);
+  // 重复启动不能覆盖正在写的报告；其他致命故障也必须产生可见晨报。
+  if (e.code !== 'EEXIST') {
+    const stamp = Date.now();
+    for (const ext of ['md', 'html']) {
+      const file = path.join(REPORTS, `morning-${TODAY}.${ext}`);
+      if (fs.existsSync(file)) fs.renameSync(file, path.join(REPORTS, `morning-${TODAY}.failed-archive-${stamp}.${ext}`));
+    }
+    const text = `# 夜巡执行失败 · ${TODAY}\n\n仪器异常：${String(e.message)}\n\n本次未完成，不能据此判断产品通过或关闭旧缺陷。请检查服务器夜巡日志。`;
+    fs.writeFileSync(path.join(REPORTS, `morning-${TODAY}.md`), text);
+    fs.writeFileSync(path.join(REPORTS, `morning-${TODAY}.html`), '<!doctype html><meta charset="utf-8"><pre>' + text.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</pre>');
+  }
+  process.exit(1);
+});
