@@ -176,7 +176,25 @@ const PPT = [
   { id: 'P-numbers', hard: true, title: '要点和副标题里没有无出处的数字', from: '2026-10-03 第 1 节 S4「12 分钟完成访谈」',
     check: (c, d) => { const hits = []; d.pages.forEach((p) => lt.unsupportedNumbers([p && p.subtitle, ...arr(p && p.keyContent).map(str)].filter(Boolean).join('。'), d.anchorNoPpt).forEach((x) => hits.push(`P${p.pageNumber}「${x.token}」`))); return hits.length ? fail(`${hits.length} 处：${list([...new Set(hits)], 6)}`) : pass(); } },
   { id: 'P-duration-sum', hard: true, title: '各页副标题时长合计不超过本节总时长', from: '2026-10-02 六页各写 25 分钟 = 150 > 120',
-    check: (c, d) => { if (!d.hours || !d.mph) return null; const tot = d.pages.reduce((s, p) => s + [...String((p && p.subtitle) || '').matchAll(/(\d+)\s*分钟/g)].reduce((a, m) => a + Number(m[1]), 0), 0); return tot > d.hours * d.mph ? fail(`副标题时长合计 ${tot} 分钟 > ${d.hours * d.mph}`) : pass(`${tot} 分钟`); } },
+    check: (c, d) => {
+      if (!d.hours || !d.mph) return null;
+      const limit = d.hours * d.mph; let total = 0; const summaries = [];
+      for (const p of d.pages) {
+        const text = String(p?.subtitle || '');
+        const overview = [p?.title, p?.pageType].some(s => /^(?:(?:本节|本课|课程|课堂|教学)(?:流程|安排)|流程总览|课程总览|时间安排|时间分配)$/.test(String(s || '').trim()));
+        for (const m of text.matchAll(/(\d+(?:\.\d+)?)\s*分钟/g)) {
+          const prefix = text.slice(0, m.index).split(/[，,。；;·｜|]/).pop();
+          // 只有明确的全课总时长才单列；活动页的“合计30分钟”仍须累计。
+          const wholeLesson = /(?:本节课?|本课|全课|整节课|整堂课)(?:共计|共|合计|总计|总时长(?:为|是)?|时长(?:为|是)?)?\s*$/.test(prefix)
+            || (overview && /(?:合计|总计|共计|总时长(?:为|是)?|共)\s*$/.test(prefix));
+          if (wholeLesson) summaries.push({ page: p.pageNumber, minutes: Number(m[1]) });
+          else total += Number(m[1]);
+        }
+      }
+      const excess = summaries.find(s => s.minutes > limit);
+      if (excess) return fail(`P${excess.page}全课总时长 ${excess.minutes} 分钟 > ${limit}`);
+      return total > limit ? fail(`副标题环节时长合计 ${total} 分钟 > ${limit}`) : pass(`环节 ${total} 分钟；全课总览 ${summaries.length} 处单独核对`);
+    } },
   { id: 'P-assessment', hard: true, title: '考核百分比与课程级事实一致', from: '2026-08-21 十节课件权重各自为政',
     check: (c, d) => { const f = d.nb.courseFacts; if (!f) return null; const bad = d.pages.map((p) => [p.pageNumber, facts.assessmentIssue(pageText(p), f)]).filter(([, x]) => x); return bad.length ? fail(bad.map(([n, x]) => `P${n} ${list(x.found)}`).slice(0, 3).join('；')) : pass(); } },
   { id: 'P-adult-address', hard: true, title: '成人学员不称「同学」', from: '2026-10-04 FDE 备注称「同学们」6 节',

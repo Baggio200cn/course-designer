@@ -1,0 +1,23 @@
+{
+  "version": "teacher-confirmed-2026-10-18",
+  "activatedBy": "老师2026-10-18要求立即处理旧上游问题",
+  "historicalAnchorsPreserved": true,
+  "artifactQualityApproved": false,
+  "entries": {
+    "clean/design-L4": {
+      "file": "clean-design-L4.json",
+      "contentHash": "9ab6abb92e773f09ac5aa185b98d49696463a249be74b47c211d8a3d9953229d",
+      "confirmationDate": "2026-10-11"
+    },
+    "fde/design-L2": {
+      "file": "fde-design-L2.json",
+      "contentHash": "ff1f500539aca1e3a001393566745baf6a396e9521bfbb7b20bd78b73cd99589",
+      "confirmationDate": "2026-10-14"
+    },
+    "gz/design-L5": {
+      "file": "gz-design-L5.json",
+      "contentHash": "6c107af13b6e4ca07a6db822d733350cd5d0b43c6b579257e23a84afae20664c",
+      "confirmationDate": "2026-10-11"
+    }
+  }
+}

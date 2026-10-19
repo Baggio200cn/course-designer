@@ -1,20 +1,20 @@
-# 项目上下文（2026-10-18 · v4.8.2 · 夜巡修订候选，已授权PR与部署）
+# 项目上下文（2026-10-19 · v4.8.3 · 夜巡判据与上游修复）
 
 > 本文件是**当前阶段快照**，每次会话开始必读。
 > 历史阶段见 `.claude/phases/`、`.claude/archive/`（DECISIONS 归档 2026-07-10..08-28 共五段）。
-> 上一次快照2026-09-07。下方历史进展保留，当前状态以本节及PR #39为准。
+> 下方历史进展保留，当前状态以本节和本批部署回执为准。
 
 ## 🎯 当前版本与阶段
 
 | 项 | 状态 |
 |---|---|
-| 当前版本 | **v4.8.2**候选：夜巡如实报告新评测、覆盖缺口和修复候选，保留暂停保护。用户10月18日授权修订完成后PR并部署；部署前线上v4.8.1/e5ed527。|
-| 夜巡状态 | 用户10月17日要求暂停至全部更新验证完毕；服务器timer disabled、MainPID=0，本机YukeGapEngine Disabled。老师网页和Worker正常运行。细节见`.claude/notes/2026-10-17-夜巡暂停与整体更新.md`。|
+| 当前版本 | **v4.8.3**候选：总览时间不再重复相加，夜巡使用已确认的修订设计，分别预留生成/评判预算。线上v4.8.2/8def4d1（PR #40），新补丁待门禁及部署。|
+| 夜巡状态 | 10月18日补测5份待人工、4份缺锚，原80次预算不足。用户要求立即修复两个已定位问题，验证后恢复夜巡与日志bug评测。定时器暂disabled至本轮验收；旧本机YukeGapEngine不恢复。|
 | 工作流 | 8 阶段：schedule → design → ppt → lecture → quiz → homework → video → report；每阶段四段式 |
 | 运行时 | Web 单运行时：`src/server/{server,context,electron-shim,browser-shim}.js` 承载 `src/main` 的全部 IPC handler（业务代码经 electron-shim 复用；实测计数见生成的 `.claude/ipc-map.md`）；多租户数据根 `/opt/yuke/data` 在代码目录之外 |
 | 质量体系 | 固定核对、证据三态、全文人工复核与版本绑定台账；6份修订稿及3份首次生成讲稿已有诊断记录，均未获新增完整质量签认。停止追加模型试验，失败样本挂账。首批专项212项、完整工程门禁及网页真点已通过，不代替207份正式质量基线。|
 | 部署 | `ssh yuke "bash /opt/yuke/app/scripts/deploy/deploy.sh"`（SSH 密钥已配，免密）；门禁绿才重启，`--rollback` 可回滚 |
-| 当前主线 | PR #39已转正式审查；老师明确批准本次全卷及存量夜跑质量两项有限例外，合并后北京时间22:00后空闲窗口部署。保留数字依据归一，不扩大产品修改；发布包见`.claude/notes/2026-10-15-stage1-release-handoff.md`。JEV资料已收到、待讨论确认，未实施分档；后续产品修复保存在codex/eval-product-followup（2d3d576）。|
+| 当前主线 | codex/nightly-evidence-fixes：评测仪器补丁，未改生成规则或模型端点。上游版本变化后新成绩不可与旧成绩作质量提升比较。原产物、人工裁定保留；JEV尚未实施，产品修复分支codex/eval-product-followup（2d3d576）不混入。|
 
 ## 📌 2026-08-29 ~ 09-04 关键进展（详见 DECISIONS.md）
 

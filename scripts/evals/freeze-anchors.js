@@ -41,6 +41,9 @@ for (const [key, xs] of [...byLesson.entries()].sort()) {
   const best = xs[0];
   const out = anchorPath(course, PRODUCT, Number(lesson));
   if (fs.existsSync(out) && !FORCE) { kept += 1; continue; }
+  if (fs.existsSync(out) && JSON.parse(fs.readFileSync(out, 'utf8')).confirmation) {
+    throw new Error('老师已确认的版本化上游不可由自动冻结覆盖；请另建版本并记录人工确认');
+  }
   fs.mkdirSync(path.dirname(out), { recursive: true });
   // 课件锚去掉配图相关的易变字段（评测只考文字）；其余原样
   const content = JSON.parse(JSON.stringify(best.r.artifact.content));
