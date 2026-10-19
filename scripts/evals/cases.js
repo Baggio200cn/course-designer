@@ -9,6 +9,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const FIXTURE_DIR = path.join(__dirname, 'fixtures');
 const DEFAULT_TEXT_EP = 'ep-20260429110329-cgh4p';   // 与夜跑同一个生成端点（scripts/autopilot/gap-engine.js TEXT_EP）
@@ -57,11 +58,22 @@ function courseFixture(course) {
 }
 
 /** 上游锚（冻结的已确认教学设计 / 课件）：scripts/evals/freeze-anchors.js 从一次基线运行里挑出来写入 */
-function anchorPath(course, kind, lesson) { return path.join(FIXTURE_DIR, 'anchors', course, `${kind}-L${lesson}.json`); }
+const approvedAnchors = require('./fixtures/approved-20261018/manifest.json');
+function anchorEntry(course, kind, lesson) { return approvedAnchors.entries[`${course}/${kind}-L${lesson}`]; }
+function anchorPath(course, kind, lesson) {
+  const entry = anchorEntry(course, kind, lesson);
+  return entry ? path.join(FIXTURE_DIR, 'approved-20261018', entry.file) : path.join(FIXTURE_DIR, 'anchors', course, `${kind}-L${lesson}.json`);
+}
 function loadAnchor(course, kind, lesson) {
   const p = anchorPath(course, kind, lesson);
-  if (!fs.existsSync(p)) return null;
-  return JSON.parse(fs.readFileSync(p, 'utf8'));
+  const entry = anchorEntry(course, kind, lesson);
+  if (!fs.existsSync(p)) { if (entry) throw new Error(`已确认上游文件缺失：${p}`); return null; }
+  const anchor = JSON.parse(fs.readFileSync(p, 'utf8'));
+  if (entry) {
+    const digest = crypto.createHash('sha256').update(JSON.stringify(anchor.content)).digest('hex');
+    if (digest !== entry.contentHash || anchor.confirmation?.contentHash !== digest || !anchor.confirmation?.confirmedBy) throw new Error(`已确认上游指纹不匹配：${p}`);
+  }
+  return anchor;
 }
 
 module.exports = { COURSES, PRODUCTS, DEFAULT_TEXT_EP, FIXTURE_DIR, allCases, casesFor, courseFixture, anchorPath, loadAnchor };

@@ -1,0 +1,91 @@
+{
+  "source": "2026-10-18 night run fde-L2-ppt.r1; actual subtitles, unchanged",
+  "hours": 2,
+  "minutesPerHour": 60,
+  "pages": [
+    {
+      "pageNumber": 1,
+      "pageType": "封面",
+      "title": "选对模型实操课",
+      "subtitle": "选对模型：用评测做质量-成本-时延权衡 · 第 2 节 · 2 学时"
+    },
+    {
+      "pageNumber": 2,
+      "pageType": "知识讲解",
+      "title": "学习目标",
+      "subtitle": "知识 · 技能 · 素养 三维目标"
+    },
+    {
+      "pageNumber": 3,
+      "pageType": "路线图",
+      "title": "本节流程",
+      "subtitle": "5个教学环节，合计120分钟实操+理论结合"
+    },
+    {
+      "pageNumber": 4,
+      "pageType": "课程导入",
+      "title": "选型痛点直击",
+      "subtitle": "20分钟场景导入，锚定质量-成本-时延权衡核心问题"
+    },
+    {
+      "pageNumber": 5,
+      "pageType": "知识讲解",
+      "title": "评测审计四维度",
+      "subtitle": "任务设计、跑测框架、指标卫生、打分器共62条检查项"
+    },
+    {
+      "pageNumber": 6,
+      "pageType": "知识讲解",
+      "title": "权衡质量成本时延",
+      "subtitle": "掌握指标卫生规范，定位帕累托最优点位"
+    },
+    {
+      "pageNumber": 7,
+      "pageType": "知识讲解",
+      "title": "区分统计口径",
+      "subtitle": "厘清成本、时延两类统计维度边界"
+    },
+    {
+      "pageNumber": 8,
+      "pageType": "知识讲解",
+      "title": "扫描图生成规则",
+      "subtitle": "三张扫描对比图生成与解读规范"
+    },
+    {
+      "pageNumber": 9,
+      "pageType": "知识讲解",
+      "title": "筛选帕累托前沿",
+      "subtitle": "区分成本时延口径，掌握前沿点位判断逻辑"
+    },
+    {
+      "pageNumber": 10,
+      "pageType": "操作步骤",
+      "title": "扫描流程演示",
+      "subtitle": "3步完成tau2-bench扫描实操，25分钟分步落地"
+    },
+    {
+      "pageNumber": 11,
+      "pageType": "课堂练习",
+      "title": "自主扫描选型",
+      "subtitle": "30分钟独立实操，完成tau2子集全流程扫描选型"
+    },
+    {
+      "pageNumber": 12,
+      "pageType": "验收标准",
+      "title": "实训考核规则",
+      "subtitle": ""
+    },
+    {
+      "pageNumber": 13,
+      "pageType": "总结收束",
+      "title": "总结与作业",
+      "subtitle": "复盘4大核心模块 · 明确课后实训任务"
+    },
+    {
+      "pageNumber": 14,
+      "pageType": "谢谢",
+      "title": "感谢观看",
+      "subtitle": "选对模型：用评测做质量-成本-时延权衡 · 第2节 · 2学时"
+    }
+  ]
+}

@@ -67,6 +67,19 @@ async function test(name, fn) { await fn(); console.log(`✓ ${name}`); passed++
       try { await global.fetch('https://example.invalid/chat/completions'); await assert.rejects(global.fetch('https://example.invalid/chat/completions'), /预算/); assert.equal(sent, 2); }
       finally { restore(); }
     });
+    await test('生成用尽阶段预算后仍保留评判额度，总上限和截止时间仍生效', async () => {
+      let sent = 0; const config = { file: path.join(tmp, 'phased-budget.json'), deadline: Date.now() + 10000, limit: 3 };
+      let restore = install({ ...config, phase: 'generation', phaseLimit: 1 }, async () => { sent++; return {}; });
+      try { await global.fetch('https://example.invalid/chat/completions'); await assert.rejects(global.fetch('https://example.invalid/chat/completions'), /generation/); } finally { restore(); }
+      restore = install({ ...config, phase: 'judgement', phaseLimit: 2 }, async () => { sent++; return {}; });
+      try { await global.fetch('https://example.invalid/chat/completions'); await global.fetch('https://example.invalid/chat/completions'); await assert.rejects(global.fetch('https://example.invalid/chat/completions'), /预算/); } finally { restore(); }
+      assert.equal(sent, 3);
+      const state = JSON.parse(fs.readFileSync(config.file));
+      assert.equal(state.phases.generation.calls, 1); assert.equal(state.phases.judgement.calls, 2);
+      restore = install({ file: path.join(tmp, 'expired.json'), deadline: Date.now() - 1, limit: 3 }, async () => { sent++; });
+      try { await assert.rejects(global.fetch('https://example.invalid/chat/completions'), /预算/); } finally { restore(); }
+      assert.equal(sent, 3);
+    });
     await test('旧台账保留原证据，间隔日期不算连续，B1与B2不合并', () => {
       const file = path.join(tmp, 'ledger.json'); ops.writeJson(file, { version: 2, items: { old: { count: 17 } }, runs: [] });
       const l = ledger.loadLedger(file); assert.equal(l.legacy.items.old.count, 17);

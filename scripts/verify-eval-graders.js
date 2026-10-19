@@ -44,6 +44,48 @@ for (const id of Object.keys(cases.COURSES)) {
 }
 
 console.log('\n② 判据目录');
+const durationRule = graders.REGISTRY.ppt.find(g => g.id === 'P-duration-sum');
+const durationIncident = require('./evals/fixtures/duration-incident-20261018.json');
+const durationCheck = pages => durationRule.check({}, { pages, hours: 2, mph: 60 });
+ok(durationCheck(durationIncident.pages).pass, '真实FDE课件：总览120不与20/25/30重复累计');
+for (const [name, pages, expected] of [
+  ['六个环节各25分钟仍超时', Array.from({ length: 6 }, (_, i) => ({ pageNumber: i + 1, title: '实训', subtitle: '25分钟' })), false],
+  ['恰好120分钟', [{ subtitle: '60分钟' }, { subtitle: '60分钟' }], true],
+  ['总览本身超过120', [{ pageNumber: 1, title: '本节流程', subtitle: '合计150分钟' }], false],
+  ['重复的全课总览不重复累计', [{ title: '本节流程', subtitle: '合计120分钟' }, { title: '教学流程', subtitle: '共120分钟' }, { subtitle: '20分钟' }], true],
+  ['活动页合计不是全课总览', [{ title: '实操', subtitle: '合计90分钟' }, { title: '讨论', subtitle: '共40分钟' }], false],
+  ['操作流程不是全课流程总览', [{ title: '扫描流程演示', subtitle: '合计90分钟' }, { title: '讨论', subtitle: '共40分钟' }], false],
+  ['流程页具体环节仍累计', [{ title: '本节流程', subtitle: '导入70分钟；实操60分钟' }], false],
+  ['同句全课总览和环节分别核对', [{ title: '本节流程', subtitle: '合计120分钟；讨论20分钟' }, { subtitle: '110分钟' }], false],
+  ['教学流程演示的具体耗时不能漏', [{ title: '扫描流程演示', subtitle: '25分钟分步落地' }, { subtitle: '100分钟' }], false],
+  ['小数时长不截断', [{ subtitle: '60.5分钟' }, { subtitle: '60分钟' }], false],
+  ['明确全课时间独立于页型', [{ title: '实训安排', subtitle: '本节课共120分钟' }, { subtitle: '20分钟' }], true],
+]) ok(durationCheck(pages).pass === expected, `时长：${name}`);
+ok(durationRule.check({}, { pages: [], hours: 0, mph: 60 }) === null, '缺学时不猜时长默认值');
+const confirmedClean = cases.loadAnchor('clean', 'design', 4);
+const confirmedFde = cases.loadAnchor('fde', 'design', 2);
+const confirmedGz = cases.loadAnchor('gz', 'design', 5);
+ok(/approved-20261018/.test(cases.anchorPath('clean', 'design', 4)) && !/40分钟/.test(JSON.stringify(confirmedClean.content)), '真实入口选择已确认修订设计，整洁代码无40分钟冲突');
+ok(confirmedClean.content.inClass.phases.some(p => /实训/.test(p.phase) && /30/.test(p.duration)), '整洁代码实训保持老师确认的30分钟');
+ok([confirmedClean, confirmedFde, confirmedGz].every(a => a.confirmation?.confirmedBy && !/超星学习通/.test(JSON.stringify(a.content))), '三份修订设计有确认凭据且不含未经确认学习通');
+ok(/累计模型生成时间/.test(JSON.stringify(confirmedFde.content)), 'FDE采用10月14日老师确认的时间指标');
+ok(confirmedGz !== null && cases.loadAnchor('gz', 'ppt', 5) === null, '只补已确认广纺织设计，不伪造已确认课件');
+const historicalClean = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/evals/fixtures/anchors/clean/design-L4.json')));
+ok(/40分钟/.test(JSON.stringify(historicalClean.content)), '原始冻结样例保留，历史证据未覆写');
+const approvedManifest = require('./evals/fixtures/approved-20261018/manifest.json');
+const savedHash = approvedManifest.entries['clean/design-L4'].contentHash;
+try {
+  approvedManifest.entries['clean/design-L4'].contentHash = 'tampered';
+  let rejected = false; try { cases.loadAnchor('clean', 'design', 4); } catch (e) { rejected = /指纹/.test(e.message); }
+  ok(rejected, '已确认依据指纹不符时停止，不能回退旧锚');
+} finally { approvedManifest.entries['clean/design-L4'].contentHash = savedHash; }
+const freezeTmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'yuke-approved-freeze-'));
+try {
+  const before = fs.readFileSync(cases.anchorPath('clean', 'design', 4), 'utf8');
+  fs.writeFileSync(path.join(freezeTmp, 'clean-L4-design.r1.json'), JSON.stringify({ case: { course: 'clean', lesson: 4, product: 'design' }, repeat: 1, artifact: confirmedClean }));
+  const result = require('child_process').spawnSync(process.execPath, [path.join(ROOT, 'scripts/evals/freeze-anchors.js'), '--run', freezeTmp, '--product', 'design', '--force'], { encoding: 'utf8', timeout: 10000 });
+  ok(result.status !== 0 && /不可由自动冻结覆盖/.test(result.stderr) && fs.readFileSync(cases.anchorPath('clean', 'design', 4), 'utf8') === before, '真实freeze --force也不能覆盖老师确认依据');
+} finally { fs.rmSync(freezeTmp, { recursive: true, force: true }); }
 const cat = graders.catalog();
 ok(cat.length >= 38 && cat.every((g) => g.id && g.title && g.from && typeof g.hard === 'boolean') && new Set(cat.map((g) => g.id)).size === cat.length, `${cat.length} 条程序判据，每条有编号、说明、事故出处、硬 / 软标记，编号不重复`);
 const judge = require(path.join(ROOT, 'scripts/evals/judge.js'));

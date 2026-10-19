@@ -19,6 +19,7 @@ const RUNS = path.resolve(process.env.EVAL_NIGHTLY_RUNS_ROOT || path.join(ROOT, 
 const OUT_MD = path.resolve(process.env.EVAL_NIGHTLY_OUTPUT || path.join(ROOT, '.claude/autopilot/评测冒烟-最新.md'));
 const { coverage, lock, writeJson } = require('../deploy/nightly-ops');
 const day = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);   // 按北京时间记日期
+const PHASE_BUDGETS = { 'run.js': { phase: 'generation', limit: 100 }, 'judge.js': { phase: 'judgement', limit: 60 } };
 const runDir = path.join(RUNS, `nightly-${day}`);
 function runStep(script, args, deadline) {
   if (Date.now() >= deadline) return { name: script, status: null, error: '本晚时限已到，未启动此步骤' };
@@ -27,7 +28,8 @@ function runStep(script, args, deadline) {
   try {
     const r = spawnSync(process.execPath, ['--require', path.join(__dirname, 'nightly-budget.js'), path.join(__dirname, script), ...args], {
       cwd: ROOT, stdio: ['ignore', fd, fd], timeout: Math.max(1, deadline - Date.now()), killSignal: 'SIGKILL',
-      env: { ...process.env, EVAL_NIGHTLY_BUDGET_FILE: path.join(runDir, 'budget.json'), EVAL_NIGHTLY_DEADLINE: String(deadline), EVAL_NIGHTLY_MAX_CALLS: '80' },
+      env: { ...process.env, EVAL_NIGHTLY_BUDGET_FILE: path.join(runDir, 'budget.json'), EVAL_NIGHTLY_DEADLINE: String(deadline), EVAL_NIGHTLY_MAX_CALLS: '160',
+        EVAL_NIGHTLY_PHASE: PHASE_BUDGETS[script]?.phase || '', EVAL_NIGHTLY_PHASE_LIMIT: String(PHASE_BUDGETS[script]?.limit || 0) },
     });
     return { name: script, status: r.status, signal: r.signal || '', error: r.error ? r.error.message : '', log: path.basename(log) };
   } finally { fs.closeSync(fd); }
@@ -97,7 +99,7 @@ function main() {
     if (gone.length) lines.push('## ✅ 昨晚不通过、今晚通过', ...gone.map((k) => `- ${k.replace('|', ' · ')}`), '');
     const card = (() => { try { return fs.readFileSync(path.join(runDir, 'scorecard.md'), 'utf8').split('\n## 二、')[0]; } catch (_) { return ''; } })();
     if (card) lines.push('## 成绩单摘要', card.split('\n').filter((l) => /^- |^\| 训练题|^\| 范围|^\|---/.test(l)).join('\n'), '');
-    lines.push(`运行目录：${runDir} · 用时 ${Math.round((Date.now() - t0) / 60000)} 分钟；最多80次文本请求（含重试），总时限45分钟；费用另见记录，并非人民币硬限额。`);
+    lines.push(`运行目录：${runDir} · 用时 ${Math.round((Date.now() - t0) / 60000)} 分钟；生成最多100次、评判最多60次，合计最多160次文本请求（含重试），总时限45分钟；费用另见记录，并非人民币硬限额。`);
     for (const s of summary.brokenSteps) lines.push(`- 步骤异常 ${s.name}: status=${s.status}; signal=${s.signal}; ${s.error}；见 ${s.log}`);
   } catch (e) {
     lines.push('## 0 · 仪器与基础设施', `- 冒烟卷脚本自身失败：${String(e && e.message || e).slice(0, 200)}`);
@@ -105,7 +107,9 @@ function main() {
   }
   const judge = require('./judge');
   let meta = {}; try { meta = JSON.parse(fs.readFileSync(path.join(runDir, 'meta.json'), 'utf8')); } catch (_) { /* 缺meta已由步骤错误体现 */ }
-  writeJson(summaryFile, { ...summary, day, runDir, at: new Date().toISOString(), rules: { policy: judge.STAGE1_POLICY, criteriaVersion: judge.CRITERIA_VERSION,
+  let budget = null; try { budget = JSON.parse(fs.readFileSync(path.join(runDir, 'budget.json'), 'utf8')); } catch (_) { /* 未调用时为空 */ }
+  if (budget) lines.push(`实际请求：${budget.calls}/160；生成 ${budget.phases?.generation?.calls || 0}/100；评判 ${budget.phases?.judgement?.calls || 0}/60。`);
+  writeJson(summaryFile, { ...summary, day, runDir, at: new Date().toISOString(), budget, rules: { policy: judge.STAGE1_POLICY, criteriaVersion: judge.CRITERIA_VERSION,
     sourceFingerprint: meta.fingerprint?.digest || null, commit: meta.git || null, textEndpoint: meta.textEndpoint || null } });
   fs.mkdirSync(path.dirname(OUT_MD), { recursive: true });
   fs.writeFileSync(OUT_MD, lines.join('\n') + '\n', 'utf8');

@@ -69,6 +69,7 @@ function collectOps({ reportsDir, day, findings, evalSummary, version }) {
     `- 规则：${evalSummary.rules?.policy || '未取得'}；规则指纹：${evalSummary.rules?.criteriaVersion || '未取得'}。`,
     `- 9题覆盖：通过 ${c.passed || 0}，不通过 ${c.failed || 0}，待人工 ${c.review || 0}，待判 ${c.pending || 0}，缺材料跳过 ${c.skipped || 0}，缺题 ${c.missing || 0}，基础设施 ${c.infra || 0}，仪器 ${c.instrument || 0}。`,
     `- 运行异常步骤 ${(evalSummary.brokenSteps || []).length}；完整验收：${evalSummary.complete ? '人工确认的本次9题通过' : '尚未完成，不能自动发布'}。`,
+    `- 评测文本请求：${evalSummary.budget?.calls ?? '未记录'}/${evalSummary.budget?.limit ?? '未记录'}；生成 ${evalSummary.budget?.phases?.generation?.calls ?? '未记录'}，评判 ${evalSummary.budget?.phases?.judgement?.calls ?? '未记录'}（含重试，HTTP检查另计）。`,
     '- 新事故先进入修复/考题候选。评测标准、标准答案和上游确认状态不会自动修改。',
     '', '## G · 最近7日总结与版本建议',
     `- 有记录 ${dates.length}/7 天；缺日报的日期不推定通过。新评测完整验收 ${all.filter(s => s.eval.complete).length} 晚。`,
