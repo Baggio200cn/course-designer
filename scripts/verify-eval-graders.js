@@ -48,6 +48,19 @@ const durationRule = graders.REGISTRY.ppt.find(g => g.id === 'P-duration-sum');
 const durationIncident = require('./evals/fixtures/duration-incident-20261018.json');
 const durationCheck = pages => durationRule.check({}, { pages, hours: 2, mph: 60 });
 ok(durationCheck(durationIncident.pages).pass, '真实FDE课件：总览120不与20/25/30重复累计');
+const routeIncident = [
+  { pageNumber: 3, subtitle: '从四大名著服饰记忆切入 · 8分钟开启文学传播学习' },
+  { pageNumber: 4, title: '明确学习任务', pageType: '路线图', diagram: { title: '本节课教学环节路线' }, subtitle: '5个教学环节 · 总时长80分钟' },
+  { pageNumber: 10, subtitle: '三步闯关拆解任务 · 限时25分钟产出构思说明' },
+  { pageNumber: 11, subtitle: '3人一组，25分钟完成文学服饰意象转译说明' },
+  { pageNumber: 12, subtitle: '14分钟结构化互评，3个维度评阅至少2组作品' },
+];
+const routeCheck = pages => durationRule.check({}, { pages, hours: 2, mph: 40 });
+ok(routeCheck(routeIncident).pass, '10月19日真实广纺课件：路线图80分钟单列，环节72分钟（未擅自合并相同25分钟）');
+ok(!routeCheck([{ ...routeIncident[1], subtitle: '总时长81分钟' }]).pass, '本课路线图总时长本身超限仍拦截');
+ok(!routeCheck(routeIncident.map(p => p.pageNumber === 4 ? { ...p, diagram: { title: '实操活动路线' } } : p)).pass, '活动路线图总时长不得冒充全课总时长');
+ok(!routeCheck(routeIncident.map(p => p.pageNumber === 4 ? { ...p, diagram: undefined } : p)).pass, '没有全课范围证据的路线图不豁免');
+ok(!routeCheck([...routeIncident, { subtitle: '讨论10分钟' }]).pass, '路线图单列后，真实环节82分钟超80仍拦截');
 for (const [name, pages, expected] of [
   ['六个环节各25分钟仍超时', Array.from({ length: 6 }, (_, i) => ({ pageNumber: i + 1, title: '实训', subtitle: '25分钟' })), false],
   ['恰好120分钟', [{ subtitle: '60分钟' }, { subtitle: '60分钟' }], true],
