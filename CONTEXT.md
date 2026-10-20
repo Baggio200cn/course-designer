@@ -8,13 +8,13 @@
 
 | 项 | 状态 |
 |---|---|
-| 当前版本 | **v4.8.3**候选：总览时间不再重复相加，夜巡使用已确认的修订设计，分别预留生成/评判预算。线上v4.8.2/8def4d1（PR #40），新补丁待门禁及部署。|
-| 夜巡状态 | 10月18日补测5份待人工、4份缺锚，原80次预算不足。用户要求立即修复两个已定位问题，验证后恢复夜巡与日志bug评测。定时器暂disabled至本轮验收；旧本机YukeGapEngine不恢复。|
+| 当前版本 | **v4.8.3**已于10月19日部署（PR #41，5bb50c5）；本次补齐“本课路线图”总时长识别，仍属同版评测仪器修正，补丁部署以回执提交号为准。|
+| 夜巡状态 | 10月19日首验：HTTP五段、拒答2/2及图片路径通过；独立9题5待人工、3缺锚、1生成限流，评判仪器错误0。路线图80分钟仍被重复计入，已定位为程序误报；修正后使用原记录离线回放，不重复付费全卷。定时恢复以服务器回执为准，旧本机YukeGapEngine不恢复。|
 | 工作流 | 8 阶段：schedule → design → ppt → lecture → quiz → homework → video → report；每阶段四段式 |
 | 运行时 | Web 单运行时：`src/server/{server,context,electron-shim,browser-shim}.js` 承载 `src/main` 的全部 IPC handler（业务代码经 electron-shim 复用；实测计数见生成的 `.claude/ipc-map.md`）；多租户数据根 `/opt/yuke/data` 在代码目录之外 |
 | 质量体系 | 固定核对、证据三态、全文人工复核与版本绑定台账；6份修订稿及3份首次生成讲稿已有诊断记录，均未获新增完整质量签认。停止追加模型试验，失败样本挂账。首批专项212项、完整工程门禁及网页真点已通过，不代替207份正式质量基线。|
 | 部署 | `ssh yuke "bash /opt/yuke/app/scripts/deploy/deploy.sh"`（SSH 密钥已配，免密）；门禁绿才重启，`--rollback` 可回滚 |
-| 当前主线 | codex/nightly-evidence-fixes：评测仪器补丁，未改生成规则或模型端点。上游版本变化后新成绩不可与旧成绩作质量提升比较。原产物、人工裁定保留；JEV尚未实施，产品修复分支codex/eval-product-followup（2d3d576）不混入。|
+| 当前主线 | codex/nightly-route-duration：本课路线图计时修正，未改生成规则或模型端点。三份实际输入设计哈希已与老师确认回执核对一致。原产物、人工裁定保留；JEV尚未实施，产品修复分支codex/eval-product-followup（2d3d576）不混入。|
 
 ## 📌 2026-08-29 ~ 09-04 关键进展（详见 DECISIONS.md）
 
