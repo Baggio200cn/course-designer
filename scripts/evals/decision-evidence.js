@@ -39,6 +39,7 @@ function receipt(result, file, ledger) {
     artifactHash: result.artifact ? hash(result.artifact) : null, inputsHash: hash(result.inputs || {}),
     policy: result.judge?.stage1Policy || human.POLICY, criteriaVersion: result.judge?.criteriaVersion || null,
     judgeContextHash: result.judge?.contextHash || null, endpoint: result.judge?.endpoint || null,
+    generationFingerprint: result.fingerprint || null, humanFingerprint: decision?.fingerprint || null,
     upstreamConfirmation: result.inputs?.designConfirmation || null,
     originalProgramResults: result.grade?.results || [],
     selectionLocators: { facts: `${file}#/judgeFacts`, commitments: `${file}#/judgeCommitments`, fullArtifact: `${file}#/artifact` },
@@ -81,7 +82,7 @@ function collect(runDir) {
   const metrics = summarize(receipts);
   metrics.unreadableRecords = errors.length;
   metrics.receiptCoverage = metric(metrics.receiptCoverage.numerator, receipts.length + errors.length);
-  return { schema: 'decision-evidence-v1', heldoutExcluded, errors, receipts, metrics };
+  return { schema: 'decision-evidence-v1', extractorHash: hash(fs.readFileSync(__filename, 'utf8')), heldoutExcluded, errors, receipts, metrics };
 }
 function write(runDir) {
   const evidence = collect(runDir);
