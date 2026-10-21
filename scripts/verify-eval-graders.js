@@ -61,6 +61,8 @@ ok(!routeCheck([{ ...routeIncident[1], subtitle: '总时长81分钟' }]).pass, '
 ok(!routeCheck(routeIncident.map(p => p.pageNumber === 4 ? { ...p, diagram: { title: '实操活动路线' } } : p)).pass, '活动路线图总时长不得冒充全课总时长');
 ok(!routeCheck(routeIncident.map(p => p.pageNumber === 4 ? { ...p, diagram: undefined } : p)).pass, '没有全课范围证据的路线图不豁免');
 ok(!routeCheck([...routeIncident, { subtitle: '讨论10分钟' }]).pass, '路线图单列后，真实环节82分钟超80仍拦截');
+ok(routeCheck([...routeIncident.map(p => p.pageNumber === 4 ? { ...p, diagram: { title: '本课任务时间线' }, subtitle: '服装文学传播全环节安排 · 总时长80分钟' } : p), { subtitle: '6分钟梳理核心脉络 布置课后转译构思任务' }]).pass, '10月21日实际时间线变体：总览80单列，环节78不误报158');
+ok(!routeCheck(routeIncident.map(p => p.pageNumber === 4 ? { ...p, diagram: { title: '实操任务时间线' } } : p)).pass, '只有任务时间线而无全课范围仍不得豁免');
 for (const [name, pages, expected] of [
   ['六个环节各25分钟仍超时', Array.from({ length: 6 }, (_, i) => ({ pageNumber: i + 1, title: '实训', subtitle: '25分钟' })), false],
   ['恰好120分钟', [{ subtitle: '60分钟' }, { subtitle: '60分钟' }], true],

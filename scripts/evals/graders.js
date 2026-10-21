@@ -183,7 +183,7 @@ const PPT = [
         const text = String(p?.subtitle || '');
         // 路线图也可能只描述某个活动；必须有图标题明确限定为本课，才单列其总时长。
         const lessonRoute = String(p?.pageType || '').trim() === '路线图'
-          && /^(?:本节课?|本课|全课|整节课|整堂课)(?:教学)?(?:环节|流程|安排|路线)/.test(String(p?.diagram?.title || '').trim());
+          && /^(?:本节课?|本课|全课|整节课|整堂课)(?:教学)?(?:环节|流程|安排|路线|任务时间线)/.test(String(p?.diagram?.title || '').trim());
         const overview = lessonRoute || [p?.title, p?.pageType].some(s => /^(?:(?:本节|本课|课程|课堂|教学)(?:流程|安排)|流程总览|课程总览|时间安排|时间分配)$/.test(String(s || '').trim()));
         for (const m of text.matchAll(/(\d+(?:\.\d+)?)\s*分钟/g)) {
           const prefix = text.slice(0, m.index).split(/[，,。；;·｜|]/).pop();
