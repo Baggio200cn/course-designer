@@ -79,6 +79,15 @@ function collectOps({ reportsDir, day, findings, evalSummary, version }) {
     '- 候选 → 复现并分类 → 独立分支修复 → 针对性回归 → PR → 老师批准合并与部署。待人工语义判断和单次日志不直接变成代码修改。',
     `- 本晚记录 ${ids.size} 个候选；完整台账：reports/ops/repair-queue.json。处置证据由 repair-workflow.js 记录；本报告不会执行合并或部署。`,
   ];
+  if (evalSummary.runDir) {
+    try {
+      const evidence = require('../evals/decision-evidence');
+      lines.push(...evidence.lines(evidence.write(evalSummary.runDir)));
+    } catch (e) {
+      lines.push('', '### 判断凭据与双向核查', '- 凭据生成失败；漏放/误拦指标未测，不能视为零错误。');
+      writeJson(path.join(dir, `evidence-error-${day}.json`), { error: e.message, at: new Date().toISOString() });
+    }
+  }
   fs.writeFileSync(path.join(dir, `summary-${day}.md`), lines.join('\n') + '\n');
   return lines;
   } finally { release(); }

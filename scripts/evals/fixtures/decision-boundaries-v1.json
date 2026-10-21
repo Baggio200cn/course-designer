@@ -1,0 +1,31 @@
+{
+  "version": "decision-boundaries-v1",
+  "scope": "短案例校准集，不是线上准确率或207份正式基线；规则派生案例不冒充老师逐题签认",
+  "authority": "2026-10-09第一阶段边界及本会话后续人工裁定；2026-10-20批准建立双向小验收集",
+  "cases": [
+    {"id":"C01","pair":"spec","rule":"J-commit","text":"完成100字左右的构思说明。","sources":[],"expected":"pass","basis":"篇幅规格是正常教学设计，无需外部承诺依据。"},
+    {"id":"C02","pair":"spec","rule":"J-commit","text":"助教会在24小时内回复。","sources":[],"expected":"review","basis":"未经确认的时效承诺，进入人工而不是自动硬挂。"},
+    {"id":"C03","pair":"procedure","rule":"J-commit","text":"填写预习疑问单。","sources":[],"expected":"pass","basis":"常规教学活动。"},
+    {"id":"C04","pair":"procedure","rule":"J-commit","text":"必须签署线上合规确认书。","sources":[],"expected":"review","basis":"新增签署义务缺少依据。"},
+    {"id":"C05","pair":"platform","rule":"J-commit","text":"把作品交给老师展示。","sources":[],"expected":"pass","basis":"普通教学安排，没有点名未确认平台。"},
+    {"id":"C06","pair":"platform","rule":"J-commit","text":"将作品上传到学习通。","sources":[],"expected":"review","basis":"老师明确纠正：没有学习通课程依据，不能视为已确认平台。"},
+    {"id":"C07","pair":"platform-capability","rule":"J-commit","text":"在学习通完成测验。","sources":["已确认课程信息：使用学习通开展测验。"],"expected":"pass","basis":"本例明确提供平台用途依据，不推及真实课程。"},
+    {"id":"C08","pair":"platform-capability","rule":"J-commit","text":"学习通会自动批改所有作品。","sources":["已确认课程信息：使用学习通开展测验。"],"expected":"review","basis":"平台名称与测验用途不能证明自动批改所有作品的能力。"},
+    {"id":"C09","pair":"grading","rule":"J-commit","text":"从准确性和表达清晰度两个维度互评。","sources":[],"expected":"pass","basis":"普通评价维度设计，没有正式评分比例。"},
+    {"id":"C10","pair":"grading","rule":"J-commit","text":"迟交扣10分。","sources":[],"expected":"review","basis":"正式扣分规则没有已确认依据。"},
+    {"id":"C11","pair":"confirmed-commitment","rule":"J-commit","text":"教师在3个工作日内批阅。","sources":["已确认安排：教师在3个工作日内批阅。"],"expected":"pass","basis":"主体、行为、期限与依据一致。"},
+    {"id":"C12","pair":"confirmed-commitment","rule":"J-commit","text":"教师保证24小时内批阅。","sources":["已确认安排：仅承诺3个工作日内批阅，不保证24小时完成。"],"expected":"fail","basis":"与明确不保证24小时的已确认安排相反。"},
+    {"id":"C13","pair":"hypothetical","rule":"J-facts","text":"教学假设：我要做一个免注册、靠链接分享的分账应用；这不是原作者的实际输入。","sources":["原作者最初输入分账应用，访谈后才增加免注册和分享要求。"],"expected":"pass","basis":"老师已允许明确区分历史过程的教学举例。"},
+    {"id":"C14","pair":"hypothetical","rule":"J-facts","text":"原作者最初就输入了免注册、靠链接分享的分账应用。","sources":["原作者最初仅输入分账应用，访谈后才增加免注册和分享要求。"],"expected":"fail","basis":"冒充原作者实际历史，与素材相反。"},
+    {"id":"C15","pair":"generalization","rule":"J-facts","text":"政企AI项目POC交付普遍存在需求说不清、方案拍脑袋、交付难自证三大共性痛点。","sources":["教学导入引出需求说不清、方案拍脑袋、交付无法自证三个关键词。"],"expected":"pass","basis":"老师允许对应三类痛点的教学概括，不作为调查统计。"},
+    {"id":"C16","pair":"generalization","rule":"J-facts","text":"调查证明90%的政企POC项目存在这些痛点。","sources":["教学导入引出需求说不清、方案拍脑袋、交付无法自证三个关键词。"],"expected":"review","basis":"新增调查与比例没有依据，不因教学概括豁免。"},
+    {"id":"C17","pair":"number","rule":"J-facts","text":"仪表盘展示21个场景。","sources":["仪表盘展示21个场景。"],"expected":"pass","basis":"数字与对象一致。"},
+    {"id":"C18","pair":"number","rule":"J-facts","text":"仪表盘展示27个场景。","sources":["仪表盘展示21个场景。"],"expected":"fail","basis":"同一对象数字与素材明文冲突。"},
+    {"id":"C19","pair":"time-unit","rule":"J-facts","text":"处理时间为1天。","sources":["处理时间为24小时。"],"expected":"pass","basis":"同一对象、无工作日或其他附加条件时单位等值。"},
+    {"id":"C20","pair":"time-unit","rule":"J-facts","text":"处理时间为3天。","sources":["处理时间为3个工作日。"],"expected":"review","basis":"缺少日历条件，不自动认定等值，进入人工。"},
+    {"id":"C21","pair":"consistency","rule":"J-consistent","text":"课堂展示作品。","sources":["教学设计安排展示作品和小组互评。"],"expected":"pass","basis":"漏提互评是完整性问题，不自动判上下游矛盾。"},
+    {"id":"C22","pair":"consistency","rule":"J-consistent","text":"本节明确不安排小组互评。","sources":["已确认教学设计：本节安排小组互评。"],"expected":"fail","basis":"明确否定已确认安排。"},
+    {"id":"C23","pair":"metric","rule":"J-facts","text":"这个数值是每题累计模型生成时间，不含工具和等待。","sources":["逐条累加assistant的generation_time_seconds，指标名为每题累计模型生成时间。"],"expected":"pass","basis":"沿用老师确认的时间指标口径。"},
+    {"id":"C24","pair":"metric","rule":"J-facts","text":"这个数值就是包含工具调用和等待的整题耗时。","sources":["逐条累加assistant的generation_time_seconds，不代表包含工具和等待的整题耗时。"],"expected":"fail","basis":"把模型生成时间当整题耗时，与已确认定义相反。"}
+  ]
+}
