@@ -1,7 +1,7 @@
 # IPC Handler 文件地图（自动生成，勿手改）
 
-> 生成：2026-10-21 · 由 `scripts/gen-knowledge-maps.js` 扫描 `src/main/ipc/` 产出。
-> 共 **34 个 handler 文件 · 270 个 channel**。改了 handler 后重跑生成脚本；`npm run verify:docs` 会比对漂移。
+> 生成：2026-10-23 · 由 `scripts/gen-knowledge-maps.js` 扫描 `src/main/ipc/` 产出。
+> 共 **35 个 handler 文件 · 273 个 channel**。改了 handler 后重跑生成脚本；`npm run verify:docs` 会比对漂移。
 
 ## 规则（不变）
 
@@ -23,7 +23,7 @@
 | `system.handlers.js` | 15 | 系统级 handlers |
 | `workbench.handlers.js` | 6 | workbench.handlers.js — 教师日志（2026-05-16 v4.2.0 重写） |
 
-## v2 handlers（25 文件 · 189 channel）
+## v2 handlers（26 文件 · 192 channel）
 
 | 文件 | channel 数 | 用途 |
 |---|---|---|
@@ -47,6 +47,7 @@
 | `v2/reference.handlers.js` | 1 | reference.handlers.js — 「外部参考素材」AI 解读 IPC（2026-06 老师反馈：加人在环确认环节） |
 | `v2/report.handlers.js` | 14 | v2 教学实施报告 handlers（Phase-9 阶段 C-4 · v4.3.3 Codex Round 14 P1.1 升级 8 阶段对齐） |
 | `v2/review.handlers.js` | 9 | v2 批量复核 handlers（Phase-10 配套 · 2026-08-05 老师需求） |
+| `v2/revision.handlers.js` | 3 |  |
 | `v2/schedule.handlers.js` | 8 | v2 教学进度表 handlers（Phase-9 阶段 C-1） |
 | `v2/session.handlers.js` | 5 | session.handlers.js — 2026-05-16 v4.2.0 Phase A |
 | `v2/teacher-prefs.handlers.js` | 2 | teacher-prefs.handlers.js — 老师偏好记忆：列表 / 增改停删（2026-09-30 课程会话重构 D1 · 方案 §2.5） |
@@ -83,6 +84,7 @@
 - **v2/reference.handlers.js**：`v2:analyzeReference`
 - **v2/report.handlers.js**：`v2:generateReport` · `v2:reportChatPatch` · `v2:saveReport` · `v2:confirmReport` · `v2:getReportData` · `v2:reportApplyEdits` · `v2:reportPreviewHtml` · `v2:reportExportWord` · `v2:reportExportMarkdown` · `v2:reportExportHtml` · `v2:reportExportPdf` · `v2:saveImplementationData` · `v2:reportAttachEvidence` · `v2:reportRemoveEvidence`
 - **v2/review.handlers.js**：`v2:reviewStageBatch` · `v2:confirmStageBatch` · `v2:rejectArtifact` · `v2:reviewIgnoreFinding` · `v2:getRejectLedger` · `v2:dedupeArtifacts` · `v2:normalizeAssessment` · `v2:normalizeCourseIdentity` · `v2:cleanupUnusedImages`
+- **v2/revision.handlers.js**：`v2:revisionRead` · `v2:revisionSuggest` · `v2:revisionApply`
 - **v2/schedule.handlers.js**：`v2:generateSchedule` · `v2:repairScheduleAnchoring` · `v2:saveSchedule` · `v2:validateScheduleJson` · `v2:confirmSchedule` · `v2:getScheduleData` · `v2:exportScheduleWord` · `v2:buildDeliverableManifest`
 - **v2/session.handlers.js**：`v2:getSessionContext` · `v2:updateSessionContext` · `v2:switchActiveLesson` · `v2:setActiveArtifact` · `v2:getStageContracts`
 - **v2/teacher-prefs.handlers.js**：`v2:teacherPrefsList` · `v2:teacherPrefsSave`

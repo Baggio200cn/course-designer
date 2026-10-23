@@ -1,0 +1,20 @@
+.revision-banner { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 16px; background:#fff6e9; color:#643e18; border-bottom:1px solid #ead9c3; font-size:13px; }
+.revision-mask { z-index:40000 !important; display:flex; align-items:center; justify-content:center; background:#0008; position:fixed; inset:0; }
+.revision-dialog { background:#fffdf9; color:#222; width:min(1200px,96vw); height:92vh; padding:20px; border-radius:14px; display:flex; flex-direction:column; box-shadow:0 12px 60px #0005; }
+.revision-dialog header { display:flex; justify-content:space-between; align-items:center; }
+.revision-dialog h2 { margin:0; font-size:21px; }
+.revision-dialog p { font-size:13px; line-height:1.6; }
+.revision-columns { display:grid; grid-template-columns:minmax(220px,32%) 1fr; min-height:0; flex:1; gap:20px; }
+.revision-columns aside,.revision-columns main { overflow:auto; min-width:0; padding:8px; }
+.revision-dialog label { display:block; margin:12px 0; }
+.revision-dialog input,.revision-dialog textarea { width:100%; box-sizing:border-box; border:1px solid #c9c1b7; border-radius:6px; padding:10px; background:white; color:#222; font:inherit; }
+.revision-editor { min-height:230px; }
+.revision-finding,.revision-location { display:block; width:100%; text-align:left; padding:10px; margin:6px 0; border:1px solid #ddd; background:#fff; border-radius:6px; color:#333; cursor:pointer; }
+.revision-location[aria-pressed=true] { border-color:#dc5d26; background:#fff1df; }
+.revision-dialog small { display:block; color:#736f69; margin-top:5px; }
+.revision-diff { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:12px; }
+.revision-diff section { padding:12px; background:#f0f4f2; min-width:0; }
+.revision-diff section:first-child { background:#fcf0ed; }
+.revision-dialog pre { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; font-size:14px; }
+.revision-error { color:#aa231a; }
+@media(max-width:700px) { .revision-columns { grid-template-columns:1fr; overflow:auto; } .revision-columns aside { max-height:220px; } .revision-columns main { overflow:visible; } .revision-diff { grid-template-columns:1fr; } }

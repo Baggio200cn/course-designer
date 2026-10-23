@@ -59,10 +59,15 @@ function courseFixture(course) {
 
 /** 上游锚（冻结的已确认教学设计 / 课件）：scripts/evals/freeze-anchors.js 从一次基线运行里挑出来写入 */
 const approvedAnchors = require('./fixtures/approved-20261018/manifest.json');
-function anchorEntry(course, kind, lesson) { return approvedAnchors.entries[`${course}/${kind}-L${lesson}`]; }
+const approvedTextAnchors = require('./fixtures/approved-20261021/manifest.json');
+function anchorEntry(course, kind, lesson) {
+  const key = `${course}/${kind}-L${lesson}`;
+  const recent = approvedTextAnchors.entries[key];
+  return recent ? { ...recent, directory: 'approved-20261021' } : approvedAnchors.entries[key];
+}
 function anchorPath(course, kind, lesson) {
   const entry = anchorEntry(course, kind, lesson);
-  return entry ? path.join(FIXTURE_DIR, 'approved-20261018', entry.file) : path.join(FIXTURE_DIR, 'anchors', course, `${kind}-L${lesson}.json`);
+  return entry ? path.join(FIXTURE_DIR, entry.directory || 'approved-20261018', entry.file) : path.join(FIXTURE_DIR, 'anchors', course, `${kind}-L${lesson}.json`);
 }
 function loadAnchor(course, kind, lesson) {
   const p = anchorPath(course, kind, lesson);

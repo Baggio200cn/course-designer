@@ -12,6 +12,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { PRODUCTS, PRODUCT_NAME, STATE_LABEL } from './lesson-matrix.js';
 import TaskConsole from './TaskConsole.jsx';
+import RevisionReview from './RevisionReview.jsx';
 
 const COURSE_ITEMS = [
   { key: 'material', title: '备课资料', sub: '课标 / 教材 / 案例，一次放进来' },
@@ -47,6 +48,7 @@ export default function LessonWorkbench({
   jobs = [], issues = [], onOpenIssue, onCancelJob,
   chatHint = '', onChat, chatBusy = false, chatReply = '',
   hostFallback = '', assistantStatus = '',
+  revisionReview = null,
   children,
 }) {
   const [genOpen, setGenOpen] = useState(false);
@@ -127,6 +129,7 @@ export default function LessonWorkbench({
             </div>
           ) : <div className="wb-ptabs" />}
           <div className="wb-pane">
+            {revisionReview && !hostFallback ? <RevisionReview key={`${revisionReview.notebookId}-${revisionReview.stage}-${revisionReview.lessonNumber}`} {...revisionReview} disabled={busy} /> : null}
             {/* 2026-09-08 老师「没有必要存在在这个环节中」：没有 AI 改稿通道的环节不显示这一栏（此前灰着占一行） */}
             {onChat ? <div className="wb-chat" data-testid="wb-chat">
               <span className="wb-who">让 AI 改</span>

@@ -629,13 +629,14 @@ class DatabaseManager {
     return item;
   }
 
-  updateArtifact(artifactId, patch = {}) {
+  updateArtifact(artifactId, patch = {}, options = {}) {
     const allData = this._readData();
     allData.artifacts = Array.isArray(allData.artifacts) ? allData.artifacts : [];
     const index = allData.artifacts.findIndex((item) => item.id === artifactId);
     if (index === -1) {
       throw new Error('Artifact not found');
     }
+    if (options.expectedRevision && require('../services/artifact-revision.service').version(allData.artifacts[index]) !== options.expectedRevision) throw new Error('正文已变化，请刷新审阅内容后重新修改');
     // Phase-6 M2.1：confirm 自动锁定（Q2 选项 C 第一种触发场景）
     // 当 patch.confirmed=true 但未显式传 lockedByUser 时，自动设为 true
     // 保留显式传入的优先级（如调用方需要 confirm 但不锁——理论上不应出现，但 API 层不应强制）

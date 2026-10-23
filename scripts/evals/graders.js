@@ -203,7 +203,7 @@ const PPT = [
   { id: 'P-adult-address', hard: true, title: '成人学员不称「同学」', from: '2026-10-04 FDE 备注称「同学们」6 节',
     check: (c, d) => { if (!d.adult) return null; const n = d.pages.filter((p) => /同学/.test(`${(p && p.speakerNotes) || ''}${arr(p && p.keyContent).map(str).join('')}`)).map((p) => `P${p.pageNumber}`); return n.length ? fail(`称「同学」：${list(n, 8)}`) : pass(); } },
   { id: 'P-reminders', hard: true, title: '合规 / 脱敏提醒全课不超过 2 页', from: '2026-10-04 第 3 节 8 处',
-    check: (c, d) => { const n = d.pages.filter((p) => p && !OBJ_TITLE_RE.test(String(p.title || '')) && align.REMINDER_RE.test([p.subtitle, ...arr(p.keyContent).map(str)].filter(Boolean).join('。'))).map((p) => `P${p.pageNumber}`); return n.length > 2 ? fail(`${n.length} 页：${list(n, 8)}`) : pass(`${n.length} 页`); } },
+    check: (c, d) => { const n = d.pages.filter((p) => p && !OBJ_TITLE_RE.test(String(p.title || '')) && align.isSafetyReminder([p.subtitle, ...arr(p.keyContent).map(str)].filter(Boolean).join('。'))).map((p) => `P${p.pageNumber}`); return n.length > 2 ? fail(`${n.length} 页：${list(n, 8)}`) : pass(`${n.length} 页`); } },
   { id: 'P-recap', hard: true, title: '重难点复述页不超过 1 张', from: '2026-10-03 第 1 节 S5 / S9 / S12',
     check: (c, d) => { if (!d.design) return null; const n = d.pages.filter((p) => p && !/操作步骤|路线图|验收标准|课堂练习|动态练习|总结|谢谢|感谢|封面|封底/.test(String(p.pageType || '')) && !OBJ_TITLE_RE.test(String(p.title || '')) && align.isRecap(p, d.design)).map((p) => `P${p.pageNumber}`); return n.length > 1 ? fail(`${n.length} 张：${list(n, 6)}`) : pass(`${n.length} 张`); } },
   { id: 'P-notes', hard: false, title: '每页有讲者备注', from: '2026-10-01 成品回读',

@@ -281,8 +281,8 @@ function auditTopicLecture(text, { adultLearners = false, designText = '', ancho
   const anecdotes = fabricationSuspects(t);
   if (anecdotes.length) issues.push(`疑似编造的亲历 / 案例 ${anecdotes.length} 处：${anecdotes.slice(0, 3).map((s) => `「${s.slice(0, 40)}」`).join('；')}`);
   // 合规 / 脱敏提醒全文最多一次（与课件 capReminderPoints 同一个判定正则）
-  const { REMINDER_RE } = require('./ppt-design-alignment');
-  const reminders = sentencesOf(body).filter((s) => REMINDER_RE.test(s)).length;
+  const { isSafetyReminder } = require('./ppt-design-alignment');
+  const reminders = sentencesOf(body).filter((s) => isSafetyReminder(s)).length;
   if (reminders > 1) issues.push(`合规 / 脱敏提醒出现 ${reminders} 次（全文最多 1 次）`);
   const sections = sectionBodies(t).length;
   if (sections < 4) issues.push(`只有 ${sections} 个板块（开场 + 核心板块 + 小结至少 4 块）`);

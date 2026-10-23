@@ -499,6 +499,7 @@ async function main() {
     await page.waitForTimeout(300);
     ok(await page.locator('[data-testid="ppt-refs-only"]').count() === 0 && !/参考借鉴（推荐先用/.test(await page.textContent('[data-testid="wb-host"]')), '课次 → 课件：节级页签里不再出现课程级的参考借鉴区');
 
+    await require('./ui-revision-check')({ page, ipc, cookie, notebookId: nbId, ok, shot });
     ok(errors.length === 0, `全程无未捕获 JS 错误${errors.length ? '（' + errors.slice(0, 3).join(' | ') + '）' : ''}`);
     await ctx.close();
   } catch (e) {
