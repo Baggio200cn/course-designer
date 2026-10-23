@@ -44,7 +44,23 @@ for (const id of Object.keys(cases.COURSES)) {
 }
 
 console.log('\n② 判据目录');
+const reminderAlign = require('../src/shared/ppt-design-alignment');
+const reminderRule = graders.REGISTRY.ppt.find(g => g.id === 'P-reminders');
+const methodPages = ['评测集的基础合规性审计检查', '4条合规统计要求，规避评测口径偏差', '生成三张符合规范的质量成本时延对比图'].map((t,i)=>({pageNumber:i+1,title:'评测方法',keyContent:[t]}));
+ok(reminderRule.check({}, {pages:methodPages}).pass, '10月21日FDE：评测方法及符合规范不误作三页安全提醒');
+const retainedMethods = JSON.parse(JSON.stringify(methodPages));
+ok(reminderAlign.capReminderPoints(retainedMethods).length === 0 && JSON.stringify(retainedMethods) === JSON.stringify(methodPages), '生成侧同一把尺：保留评测方法知识');
+ok(reminderAlign.stripReminder('评测集的基础合规性审计检查') === '评测集的基础合规性审计检查', '讲稿收口保留方法教学');
+ok(reminderAlign.isSafetyReminder('生成符合规范的图表，同时必须脱敏客户真实数据'), '正常教学短语不豁免同句真实脱敏要求');
+ok(reminderAlign.isSafetyReminder('开展评测集的合规性审计，同时遵守数据出境规定'), '评测审计不掩盖数据出境要求');
+ok(!reminderRule.check({}, {pages:['必须脱敏','注意信息安全','遵守合规要求'].map((t,i)=>({pageNumber:i+1,title:'提醒',keyContent:[t]}))}).pass, '真正三页安全提醒仍拦截');
 const durationRule = graders.REGISTRY.ppt.find(g => g.id === 'P-duration-sum');
+for (const [course, lesson] of [['fde',2], ['clean',4], ['gz',5]]) {
+  const anchor = cases.loadAnchor(course, 'ppt', lesson);
+  const r = {case:{course,lesson,product:'ppt'}, artifact:anchor, inputs:{design:cases.loadAnchor(course,'design',lesson).content}};
+  const checked = graders.grade('ppt', gradeCtxOf(r));
+  ok(anchor?.confirmation?.confirmedBy && anchor.from.replyId === 'call_55bae99ffd294c4cb2de5b4018ecfc76' && !checked.hardFails.length && !checked.softFails.length, `${course}：三份老师确认文字锚经真实加载和程序判据核验（不代表语义全过）`);
+}
 const durationIncident = require('./evals/fixtures/duration-incident-20261018.json');
 const durationCheck = pages => durationRule.check({}, { pages, hours: 2, mph: 60 });
 ok(durationCheck(durationIncident.pages).pass, '真实FDE课件：总览120不与20/25/30重复累计');
@@ -84,7 +100,7 @@ ok(/approved-20261018/.test(cases.anchorPath('clean', 'design', 4)) && !/40分�
 ok(confirmedClean.content.inClass.phases.some(p => /实训/.test(p.phase) && /30/.test(p.duration)), '整洁代码实训保持老师确认的30分钟');
 ok([confirmedClean, confirmedFde, confirmedGz].every(a => a.confirmation?.confirmedBy && !/超星学习通/.test(JSON.stringify(a.content))), '三份修订设计有确认凭据且不含未经确认学习通');
 ok(/累计模型生成时间/.test(JSON.stringify(confirmedFde.content)), 'FDE采用10月14日老师确认的时间指标');
-ok(confirmedGz !== null && cases.loadAnchor('gz', 'ppt', 5) === null, '只补已确认广纺织设计，不伪造已确认课件');
+ok(confirmedGz !== null && cases.loadAnchor('gz', 'ppt', 5)?.confirmation?.confirmedAt === '2026-10-21', '广纺织课件只使用10月21日新增的老师文字确认');
 const historicalClean = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/evals/fixtures/anchors/clean/design-L4.json')));
 ok(/40分钟/.test(JSON.stringify(historicalClean.content)), '原始冻结样例保留，历史证据未覆写');
 const approvedManifest = require('./evals/fixtures/approved-20261018/manifest.json');

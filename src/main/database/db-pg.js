@@ -673,12 +673,13 @@ class DatabaseManagerPg {
     });
   }
 
-  async updateArtifact(artifactId, patch = {}) {
+  async updateArtifact(artifactId, patch = {}, options = {}) {
     const result = await this._tx(async (q) => {
       const current = await this._findById(q, 'artifacts', artifactId, true);
       if (!current) {
         throw new Error('Artifact not found');
       }
+      if (options.expectedRevision && require('../services/artifact-revision.service').version(current) !== options.expectedRevision) throw new Error('正文已变化，请刷新审阅内容后重新修改');
       const normalizedPatch = { ...patch };
       if (patch.confirmed === true && patch.lockedByUser === undefined) {
         normalizedPatch.lockedByUser = true;

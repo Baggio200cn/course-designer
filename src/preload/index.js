@@ -110,6 +110,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // ── 2026-08-05 批量复核 + 否决台账 ──────────────────────────────────
   reviewStageBatchV2: (payload) => ipcRenderer.invoke('v2:reviewStageBatch', payload),
+  revisionReadV2: (payload) => ipcRenderer.invoke('v2:revisionRead', payload),
+  revisionSuggestV2: (payload) => ipcRenderer.invoke('v2:revisionSuggest', payload),
+  revisionApplyV2: (payload) => ipcRenderer.invoke('v2:revisionApply', payload),
   confirmStageBatchV2: (payload) => ipcRenderer.invoke('v2:confirmStageBatch', payload),
   // ── 2026-08-10 Sprint C2：失效事件订阅（主进程每次重要变更都会广播）──────
   onInvalidate: (cb) => {

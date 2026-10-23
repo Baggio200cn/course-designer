@@ -23,6 +23,11 @@ const { pointSimilarity, capPoint } = require('./ppt-page-dedupe');
 const PROTECTED_RE = /操作步骤|路线图|验收标准|课堂练习|动态练习|总结|谢谢|感谢|封面|封底/;
 const OBJ_TITLE_RE = /学习目标|教学目标|本节目标|课程目标/;
 const REMINDER_RE = /脱敏|合规|信息安全|数据出境|敏感(信息|数据)|客户真实(信息|数据)|网络安全规定/;
+// 方法课中的评测规范不是数据安全提醒；只去掉明确的局部短语，保留同句真正的安全要求。
+function isSafetyReminder(value) {
+  const t = String(value == null ? '' : value).replace(/符合规范|合规统计要求|评测集(?:的)?(?:基础)?合规(?:性)?|评测指标(?:的)?(?:统计)?合规(?:性)?|指标统计(?:的)?合规(?:性)?|指标卫生合规(?:性)?|评测操作合规(?:性)?/g, '');
+  return REMINDER_RE.test(t);
+}
 const REMINDER_TITLE_RE = /合规|安全|脱敏|保密/;
 const HOMEWORK_RE = /作业|课后任务|上传至|提交/;
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -67,12 +72,12 @@ const CLAUSE_SEP_RE = /(?<=[，,；;。])/;
 const TOKEN_SEP_RE = /(、|以及|(?<![涉普波触企顾危以提论累])及|(?<![总调缓平温饱柔共])和|(?<![参给赋授])与|(?<![合吞兼归])并)/;
 function stripReminder(s) {
   const out = String(s == null ? '' : s).split(CLAUSE_SEP_RE).map((clause) => {
-    if (!REMINDER_RE.test(clause)) return clause;
+    if (!isSafetyReminder(clause)) return clause;
     const tail = (clause.match(/[，,；;。]$/) || [''])[0];
     const toks = clause.replace(/[，,；;。]$/, '').split(TOKEN_SEP_RE);
     const kept = [];
     for (let i = 0; i < toks.length; i += 2) {
-      if (REMINDER_RE.test(toks[i]) || !toks[i].trim()) continue;
+      if (isSafetyReminder(toks[i]) || !toks[i].trim()) continue;
       if (kept.length) kept.push(toks[i - 1] || '');
       kept.push(toks[i]);
     }
@@ -86,7 +91,7 @@ function isObjectivesPage(p) { return Boolean(p) && OBJ_TITLE_RE.test(String(p.t
 function capReminderPoints(pages) {
   const changes = [];
   const list = arr(pages).filter(Boolean);
-  const dedicated = list.find((p) => REMINDER_TITLE_RE.test(String(p.title || '')) && arr(p.keyContent).some((it) => REMINDER_RE.test(text(it))));
+  const dedicated = list.find((p) => REMINDER_TITLE_RE.test(String(p.title || '')) && arr(p.keyContent).some((it) => isSafetyReminder(text(it))));
   let seen = Boolean(dedicated);
   for (const p of list) {
     if (p === dedicated || isObjectivesPage(p)) continue;
@@ -94,7 +99,7 @@ function capReminderPoints(pages) {
     const out = []; let changed = false;
     for (const it of items) {
       const t = text(it);
-      if (!REMINDER_RE.test(t)) { out.push(it); continue; }
+      if (!isSafetyReminder(t)) { out.push(it); continue; }
       if (!seen) { seen = true; out.push(it); continue; }
       changed = true;
       const st = stripReminder(t);
@@ -236,4 +241,4 @@ function alignPagesToDesign(pages, design, { adultLearners = false } = {}) {
   return { pages: out, report: { recapDropped: r1.changes, remindersDropped: reminders, routeRenamed: route, objectivesAdded: Boolean(obj && !obj._objectivesRewritten), objectivesRewritten: Boolean(obj && obj._objectivesRewritten), homework: hw, addressFixed: address } };
 }
 
-module.exports = { alignPagesToDesign, dropRecapPages, capReminderPoints, stripReminder, fixRouteTitle, ensureObjectivesPage, alignHomework, addressAdults, isRecap, homeworkOf, objectivesOf, REMINDER_RE };
+module.exports = { alignPagesToDesign, dropRecapPages, capReminderPoints, stripReminder, fixRouteTitle, ensureObjectivesPage, alignHomework, addressAdults, isRecap, homeworkOf, objectivesOf, REMINDER_RE, isSafetyReminder };

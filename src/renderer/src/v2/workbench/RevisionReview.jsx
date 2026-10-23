@@ -1,0 +1,97 @@
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import './revision-review.css';
+
+const labels = { pages: '课件页', pptPages: '课件页', pageTitle: '页标题', title: '标题', subtitle: '副标题', keyContent: '要点', content: '正文', text: '文字', speakerNotes: '讲者备注', notes: '备注', finalScript: '正式讲稿', script: '讲稿', objectives: '教学目标', knowledge: '知识', skills: '技能', attitude: '素养', phases: '教学环节', teacherActivity: '教师活动', studentActivity: '学生活动', schedule: '进度表', questions: '题目', assignments: '作业', description: '说明', answer: '答案', explanation: '解析', storyboard: '分镜', narration: '口播', summary: '总结', keyPoints: '重点', difficulties: '难点' };
+const location = path => path.map(x => typeof x === 'number' ? `第${x + 1}项` : labels[x] || x).join(' › ');
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+export default function RevisionReview({ api, notebookId, stage, lessonNumber, onSaved, disabled, refreshToken }) {
+  const [data, setData] = useState(null);
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [selected, setSelected] = useState(null);
+  const [draft, setDraft] = useState('');
+  const [instruction, setInstruction] = useState('');
+  const [query, setQuery] = useState('');
+  const [preview, setPreview] = useState(false);
+  const [saved, setSaved] = useState('');
+  const scope = { notebookId, stage, lessonNumber };
+  const field = data?.fields.find(f => same(f.path, selected));
+  async function call(method, extra = {}) {
+    const result = await api[method]({ ...scope, ...(method === 'revisionReadV2' ? {} : { artifactId: data?.artifactId, version: data?.version }), ...extra });
+    if (!result?.success) throw new Error(result?.error || '请求失败，请重试');
+    return result.data;
+  }
+  async function refresh() {
+    setBusy(true); setError('');
+    try { setData(await call('revisionReadV2')); setSelected(null); setPreview(false); }
+    catch (e) { setError(e.message); setData(null); }
+    finally { setBusy(false); }
+  }
+  useEffect(() => {
+    if (open) return undefined; // Keep the reviewed snapshot immutable until explicit refresh.
+    let cancelled = false;
+    setData(null); setError('');
+    if (typeof api?.revisionReadV2 !== 'function') return undefined;
+    api.revisionReadV2(scope).then(r => { if (!cancelled) { if (r?.success) setData(r.data); else setError(r?.error || '读取失败'); } }).catch(e => { if (!cancelled) setError(e.message); });
+    return () => { cancelled = true; };
+  }, [api, notebookId, stage, lessonNumber, refreshToken, open]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const handler = e => { if (e.key === 'Escape' && !busy) setOpen(false); };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [open, busy]);
+  if (!api?.revisionReadV2) return null;
+  const choose = f => { setSelected(f.path); setDraft(f.text); setPreview(false); setSaved(''); };
+  const filtered = (data?.fields || []).filter(f => !query || (location(f.path) + f.text).toLowerCase().includes(query.toLowerCase()));
+  return <>
+    <div className="revision-banner" data-testid="revision-banner">
+      <span>{data ? (data.findings.length ? `${data.findings.length} 项提醒待审阅` : data.checked ? '当前程序检查未发现问题，仍需老师审阅' : '本环节需人工审阅') : error || '正在读取审阅提醒…'}</span>
+      <button type="button" className="wb-btn sm" disabled={disabled || busy} onClick={() => { setOpen(true); refresh(); }}>审阅与单项修订</button>
+    </div>
+    {open && createPortal(<div className="v2-modal-mask revision-mask">
+      <section className="revision-dialog" role="dialog" aria-modal="true" aria-label="问题审阅与单项修订">
+        <header><h2>问题审阅与单项修订</h2><button className="wb-btn" disabled={busy} onClick={() => setOpen(false)}>关闭</button></header>
+        <p>选择正文位置 → 手动编辑或让 AI 修订一项 → 查看差异 → 采用。采用后需重新确认本环节；未保存的页面编辑请先保存。</p>
+        {error && <p role="alert" className="revision-error">{error}</p>}
+        {saved && <p role="status">{saved}</p>}
+        <div className="revision-columns">
+          <aside>
+            <button className="wb-btn sm" disabled={busy} onClick={refresh}>重新检查已保存正文</button>
+            <h3>问题提醒</h3>
+            {data?.findings.length ? data.findings.map((f, i) => <button className="revision-finding" key={i} disabled={busy} onClick={() => {
+              setInstruction(`${f.where || ''}：${f.detail || f.message || f.code}`); setPreview(false);
+              const page = String(f.where || '').match(/\bP(\d+)\b/i);
+              const target = page && data.fields.find(x => x.pageNumber === Number(page[1]));
+              if (target) choose(target);
+            }}><b>{f.where || '本份正文'}</b><br />{f.detail || f.message || f.code}<small>有明确页码时定位到该页；请选定需修改的具体文字</small></button>) : <p>{data ? '无程序提醒不代表内容质量已通过。你也可以自行填写修改要求。' : '尚未读取正文'}</p>}
+            <label>查找正文<input value={query} onChange={e => setQuery(e.target.value)} placeholder="输入问题中的词句或页标题" /></label>
+            <nav aria-label="正文位置">{filtered.map(f => <button key={JSON.stringify(f.path)} className="revision-location" aria-pressed={same(selected, f.path)} disabled={busy} onClick={() => choose(f)}><b>{location(f.path)}</b><small>{f.text.slice(0, 90) || '（空白）'}</small></button>)}</nav>
+          </aside>
+          <main>{field ? <>
+            <h3>{location(field.path)}</h3>
+            <label>修改要求（一次只处理一项）<textarea rows={3} value={instruction} disabled={busy} onChange={e => setInstruction(e.target.value)} /></label>
+            <button className="wb-btn" disabled={busy || !instruction.trim()} onClick={async () => {
+              setBusy(true); setError(''); setPreview(false);
+              try { const result = await call('revisionSuggestV2', { path: selected, instruction }); setDraft(result.text); setPreview(true); }
+              catch (e) { setError(e.message); } finally { setBusy(false); }
+            }}>{busy ? '处理中…' : 'AI 单项修订（生成候选稿）'}</button>
+            <p>AI 只读取所选文字及修改要求，不会核验整课素材；涉及事实时请在要求里补充依据。</p>
+            <label>候选文字（可手动修改）<textarea className="revision-editor" value={draft} disabled={busy} onChange={e => { setDraft(e.target.value); setPreview(false); }} /></label>
+            <button className="wb-btn" disabled={busy || draft === field.text} onClick={() => setPreview(true)}>查看前后差异</button>
+            {preview && <div data-testid="revision-diff"><h3>请核对本处修改</h3><div className="revision-diff"><section><b>修改前</b><pre>{field.text}</pre></section><section><b>修改后</b><pre>{draft}</pre></section></div><button className="wb-btn primary" disabled={busy || draft === field.text} onClick={async () => {
+              setBusy(true); setError('');
+              try { const r = await call('revisionApplyV2', { path: selected, text: draft }); setSaved(r.message); await refresh(); await onSaved?.(); }
+              catch (e) { setError(e.message); } finally { setBusy(false); }
+            }}>确认差异并采用本处修改</button></div>}
+          </> : <p>从左侧选择要修改的正文。问题提醒不会自动替你改稿。</p>}
+          <details><summary>本份正文修订记录（可找回原文字）</summary>{(data?.history || []).slice().reverse().map((h, i) => <article key={i}><b>{h.at} · {location(h.path)}</b><pre>{h.before}</pre><p>修改后：</p><pre>{h.after}</pre></article>)}</details>
+          </main>
+        </div>
+      </section>
+    </div>, document.body)}
+  </>;
+}

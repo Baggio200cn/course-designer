@@ -1,0 +1,22 @@
+{
+  "version": "teacher-confirmed-text-2026-10-21",
+  "artifactQualityApproved": false,
+  "scope": "仅讲稿文字上游，不代表图片或课件整体质量",
+  "entries": {
+    "clean/ppt-L4": {
+      "file": "clean-ppt-L4.json",
+      "contentHash": "fc305dcd70aafbebecca84f238f26c795ebbaeea236cd9847a4f804a6ad89840",
+      "confirmationDate": "2026-10-21"
+    },
+    "fde/ppt-L2": {
+      "file": "fde-ppt-L2.json",
+      "contentHash": "6fe679a9c826ff696af80e2f75b9a4967223ca5c5f289c69c9f9e0d31dd2db79",
+      "confirmationDate": "2026-10-21"
+    },
+    "gz/ppt-L5": {
+      "file": "gz-ppt-L5.json",
+      "contentHash": "ffd3c8a89b593e6ce7a8aa22fbdeb0f00add126ef9d76b9b6b6c28323f5e430a",
+      "confirmationDate": "2026-10-21"
+    }
+  }
+}

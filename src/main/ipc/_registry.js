@@ -36,6 +36,7 @@ const moduleHandlers = require('./module.handlers');
 const courseHandlers = require('./course.handlers');
 const v2WorkspaceHandlers = require('./v2/workspace.handlers');  // 2026-08-05：工作目录+批量导出
 const v2ReviewHandlers = require('./v2/review.handlers');   // 2026-08-05：批量复核 + 否决台账
+const v2RevisionHandlers = require('./v2/revision.handlers');
 const v2MaterialHandlers = require('./v2/material.handlers'); // Phase-10：⓪ 课程资料（第 0 阶段）
 const v2ScheduleHandlers = require('./v2/schedule.handlers'); // Phase-9 C-1：教学进度表
 const v2DesignHandlers = require('./v2/design.handlers');     // Phase-9 C-2：教学设计
@@ -80,6 +81,7 @@ function registerAll(rawIpcMain, getDeps) {
   // P1.3 删除（2026-05-17）：frameworkHandlers / lectureHandlers / v2FrameworkHandlers / agentHandlers 已下线
   v2WorkspaceHandlers.register(ipcMain, getDeps);  // 工作目录（老师本地成品归档）
   v2ReviewHandlers.register(ipcMain, getDeps);    // 批量复核（跨阶段）
+  v2RevisionHandlers.register(ipcMain, getDeps);
   v2MaterialHandlers.register(ipcMain, getDeps);  // ⓪ 课程资料（Phase-10 新起点）
   v2ScheduleHandlers.register(ipcMain, getDeps);  // ① 教学进度表
   v2DesignHandlers.register(ipcMain, getDeps);    // ② 教学设计
