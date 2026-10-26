@@ -512,25 +512,48 @@ async function judgeCall(client, result, cfg) {
         tokensIn: 0, tokensOut: 0, promptChars: 0 };
     }
     let lastErr = null;
+    const attempts = [];
     // 仪器错误（截断 / 空回复 / 不是合法 JSON）重试一次；两次都不行才报仪器错误
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const cl = client.fork ? client.fork() : client;   // 每次调用一个实例：lastMeta 是实例字段，并行共用会串
+      let raw = '';
+      const userPrompt = req.user + (lastErr ? `\n程序拒绝上次回复：${lastErr.message}。重新核对固定清单；没有能证明同一口径的材料时按原规则给无法核对，不得编造依据。` : '');
       try {
-        const raw = await cl.chatJson({ systemPrompt: req.system, userPrompt: req.user + (lastErr ? `\n程序拒绝上次回复：${lastErr.message}。重新核对固定清单；没有能证明同一口径的材料时按原规则给无法核对，不得编造依据。` : ''), temperature: 0, maxTokens: 12000 });
+        raw = await cl.chatJson({ systemPrompt: req.system, userPrompt, temperature: 0, maxTokens: 12000 });
         const meta = cl.lastMeta || {};
         if (!String(raw || '').trim() || meta.finishReason === 'length') throw new Error(`评判回复${meta.finishReason === 'length' ? '被截断' : '为空'}（${cfg.onlyId || cfg.group}，tokensOut=${meta.tokensOut}）`);
         const parsed = parseJudge(raw, req.items);
         if (parsed.some((it) => it.pass === null && it.status !== 'review')) throw new Error(`评判核对漏项（${cfg.onlyId || cfg.group}）：${parsed.filter((it) => it.pass === null).map((it) => it.note).join('；')}`);
         const audit = cfg.onlyId === 'J-facts' ? await auditFactEvidence(client, parsed, req) : { tokensIn: 0, tokensOut: 0 };
-        return { items: parsed, trace: { request: { system: req.system, user: req.user }, raw, responseModel: meta.model || null }, tokensIn: (meta.tokensIn || 0) + audit.tokensIn, tokensOut: (meta.tokensOut || 0) + audit.tokensOut, promptChars: req.user.length };
-      } catch (e) { lastErr = e; }
+        return { items: parsed, trace: { request: { system: req.system, user: userPrompt }, raw, responseModel: meta.model || null,
+          ...(attempts.length ? { rejectedAttempts: attempts } : {}) }, tokensIn: (meta.tokensIn || 0) + audit.tokensIn, tokensOut: (meta.tokensOut || 0) + audit.tokensOut, promptChars: req.user.length };
+      } catch (e) {
+        lastErr = e;
+        // Keep rejected evidence for diagnosis; never serialize the client or its API key.
+        const meta = cl.lastMeta || {};
+        attempts.push({ attempt: attempt + 1, criterion: cfg.onlyId || cfg.group,
+          request: { system: req.system, user: userPrompt }, raw: String(raw || ''),
+          error: String(e.message || e), responseModel: meta.model || null,
+          finishReason: meta.finishReason || null, tokensIn: meta.tokensIn || 0, tokensOut: meta.tokensOut || 0 });
+      }
     }
     lastErr.instrument = true;
+    lastErr.judgeEvidence = { attempts };
     throw lastErr;
 }
 
 async function judgeOne(client, result) {
-  const parts = await Promise.all(judgeCalls(result.case.product).map((cfg) => judgeCall(client, result, cfg)));
+  const configs = judgeCalls(result.case.product);
+  const settled = await Promise.allSettled(configs.map((cfg) => judgeCall(client, result, cfg)));
+  const parts = settled.filter(x => x.status === 'fulfilled').map(x => x.value);
+  const failures = settled.flatMap((x, i) => x.status === 'rejected'
+    ? [{ criterion: configs[i].onlyId, error: String(x.reason?.message || x.reason), evidence: x.reason?.judgeEvidence || null }] : []);
+  if (failures.length) {
+    const error = new Error(failures.map(x => `${x.criterion}: ${x.error}`).join('; '));
+    error.instrument = true;
+    error.judgeEvidence = { failures, completedParts: parts };
+    throw error;
+  }
   const order = itemsFor(result.case.product).map((it) => it.id);
   const items = parts.flatMap((x) => x.items).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
   return { stage1Policy: STAGE1_POLICY, items, traces: parts.map(x => x.trace), tokensIn: parts.reduce((n, x) => n + x.tokensIn, 0), tokensOut: parts.reduce((n, x) => n + x.tokensOut, 0), promptChars: parts.reduce((n, x) => n + x.promptChars, 0) };
@@ -586,7 +609,9 @@ async function main() {
         process.stdout.write(`[judge] ${String(n + bad).padStart(3)}/${todo.length} ${r.case.id} r${r.repeat} · ${hide ? '已判（留出题，不显示判定）' : (fails.length ? `模型失败候选 ${fails.join(',')}` : '模型核对已记录')} · 第1阶段待人工确认\n`);
       } catch (e) {
         bad += 1;
-        r.judge = { endpoint: ep, at: new Date().toISOString(), instrument: true, error: String(e && e.message || e).slice(0, 200) };
+        r.judge = { endpoint: ep, at: new Date().toISOString(), instrument: true,
+          contextHash: judgingContextHash(r), criteriaVersion: CRITERIA_VERSION, reasoningEffort: client.reasoningEffort,
+          error: String(e && e.message || e).slice(0, 200), failureEvidence: e.judgeEvidence || null };
         process.stdout.write(`[judge] ${String(n + bad).padStart(3)}/${todo.length} ${r.case.id} r${r.repeat} · 仪器错误：${r.judge.error}\n`);
       }
       fs.writeFileSync(file, JSON.stringify(r, null, 1));

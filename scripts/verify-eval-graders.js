@@ -702,6 +702,7 @@ const mixedFacts = judge.parseJudge(JSON.stringify({ 'J-facts': { checks: [
 await judge.auditFactEvidence(auditMock([{ targetId: 'fact-1', sameScope: false, supported: false }, { targetId: 'fact-2', sameScope: true, supported: true }]), mixedFacts, twoFactReq);
 ok(mixedFacts[0].pass === false && mixedFacts[0].status === 'fail' && mixedFacts[0].reviewRequired === true
   && mixedFacts[0].checks[1].verdict === '矛盾', '某条待复核不能洗掉其他已有有效反证的条目');
+require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'scripts/verify-judge-failure-evidence.js')], { stdio: 'inherit' });
 console.log(`\nverify-eval-graders: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e && e.stack || e); process.exit(1); });
