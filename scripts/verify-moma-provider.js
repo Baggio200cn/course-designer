@@ -1,0 +1,43 @@
+'use strict';
+const assert = require('node:assert/strict');
+const transport = require.resolve('../src/main/api/request-utils');
+const calls = [];
+let response;
+require.cache[transport] = { id: transport, filename: transport, loaded: true, exports: {
+  postJsonWithRetry: async (...args) => { calls.push(args); return response; },
+} };
+const { resolveProviderConfig, createAiClientByConfig } = require('../src/main/api/provider-config');
+const { makeMomaJudgeClient } = require('./evals/moma-judge-client');
+const values = { ark: 'ark-secret', ark_endpoint_text: 'ep-original', moma: 'moma-secret',
+  moma_model_text: 'kimi-k3', moma_model_vision: 'DoubaoSeed20Lite-auto-c',
+  moma_model_judge: 'deepseek-v4-pro', moma_judge_key: 'judge-secret' };
+const db = { getApiKey: async key => values[key] };
+(async () => {
+  assert.equal((await resolveProviderConfig({ db })).endpointId, 'ep-original');
+  const config = await resolveProviderConfig({ db, payload: { provider: 'moma' } });
+  assert.equal(config.endpointId, 'kimi-k3');
+  assert.equal(config.apiKey, 'moma-secret');
+  const client = createAiClientByConfig(config);
+  response = { model: 'kimi-k3', choices: [{ message: { content: '{"ok":true}' }, finish_reason: 'stop' }],
+    usage: { prompt_tokens: 8, completion_tokens: 10 } };
+  assert.equal(await client.chatJson({ systemPrompt: 'JSON', userPrompt: 'test' }), '{"ok":true}');
+  assert.equal(calls[0][0], 'https://www.mobileopentokenaccess.com/maas/ai/aiFactoryServer/v1/apis/1/v1/chat/completions');
+  assert.equal(calls[0][1], 'moma-secret');
+  assert.deepEqual(Object.keys(calls[0][2]).sort(), ['max_tokens', 'messages', 'model']);
+  assert.equal(calls[0][2].max_tokens, 8000);
+  assert.equal(client.lastMeta.tokensIn, 8);
+  const judge = await makeMomaJudgeClient({ db, generationModel: 'kimi-k3' });
+  assert.equal(judge.endpointId, 'deepseek-v4-pro');
+  assert.equal(judge.apiKey, 'judge-secret');
+  assert.notEqual(judge.fork(), judge);
+  await assert.rejects(makeMomaJudgeClient({ db, generationModel: 'deepseek-v4-pro' }), /相同/);
+  await assert.rejects(makeMomaJudgeClient({ db }), /生成模型/);
+  const missingKey = await resolveProviderConfig({ db: { getApiKey: async key => key === 'ark' ? 'ark-secret' : '' }, payload: { provider: 'moma' } });
+  assert.equal(missingKey.apiKey, '');
+  assert.equal(createAiClientByConfig(missingKey), null);
+  response = { output: [{ type: 'reasoning', summary: [{ text: 'not an answer' }] }] };
+  await assert.rejects(client.chatJson({ systemPrompt: 'JSON', userPrompt: 'test' }), /格式/);
+  response = { choices: [{ message: { content: '', reasoning_content: 'thinking' } }] };
+  await assert.rejects(client.chatJson({ systemPrompt: 'JSON', userPrompt: 'test' }), /为空/);
+  console.log('MoMA config/transport/isolation/failure checks passed (mock transport; live API not tested)');
+})().catch(error => { console.error(error); process.exitCode = 1; });

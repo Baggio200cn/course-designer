@@ -87,6 +87,26 @@ async function main() {
     await page.waitForSelector('.yk-home-hero', { timeout: 30000 });
     ok(true, '登录后落到「我的课程」首页');
 
+    await page.getByRole('button', { name: 'API 配置', exact: true }).click();
+    ok(await page.locator('.v2-modal input').first().getAttribute('type') === 'password', '火山密钥默认隐藏');
+    await page.getByRole('tab', { name: 'MoMA', exact: true }).click();
+    await page.waitForFunction(() => document.getElementById('moma_model_text')?.value === 'kimi-k3');
+    ok(await page.inputValue('#moma_model_judge') === 'deepseek-v4-pro', 'MoMA 生成与独立评测预填不同模型');
+    ok(await page.getAttribute('#moma_judge_key', 'type') === 'password', '评测密钥独立并默认隐藏');
+    await page.fill('#moma_model_judge', 'kimi-k3');
+    await page.getByRole('button', { name: '保存 MoMA 配置', exact: true }).click();
+    await page.getByText('评测模型必须与教学文字生成模型不同。', { exact: true }).waitFor();
+    ok(true, '拒绝将生成模型设置为独立评测模型');
+    await page.fill('#moma_model_judge', 'deepseek-v4-pro');
+    await page.getByRole('button', { name: '保存 MoMA 配置', exact: true }).click();
+    await page.getByText('MoMA 配置已保存。等待接口验证与评测校准，当前生产模型未切换。', { exact: true }).waitFor();
+    await page.getByRole('tab', { name: '火山引擎', exact: true }).click();
+    await page.getByRole('tab', { name: 'MoMA', exact: true }).click();
+    await page.waitForFunction(() => document.getElementById('moma_model_judge')?.value === 'deepseek-v4-pro');
+    ok(true, 'MoMA 配置保存后重新读取正确');
+    await page.screenshot({ path: path.join(OUT, 'moma-settings.png'), fullPage: false });
+    await page.getByRole('button', { name: '← 返回', exact: true }).click();
+
     // 2. 建课 → 按节工作台
     await page.click('.yk-card-new');
     await page.waitForSelector('.v2-modal input', { timeout: 10000 });

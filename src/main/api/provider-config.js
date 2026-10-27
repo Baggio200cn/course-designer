@@ -39,6 +39,7 @@ function normalizeModelName(model) {
  */
 async function resolveProviderConfig({ payload = {}, db, purpose }) {
   const provider = String(payload.provider || 'ark').toLowerCase();
+  if (provider === 'moma') return require('./moma-config').resolveMomaConfig({ payload, db, purpose });
   const model = normalizeModelName(
     payload.model || await db?.getApiKey?.('ark_model_text_default') || 'doubao_text'
   );
@@ -135,6 +136,10 @@ async function resolveProviderConfig({ payload = {}, db, purpose }) {
 
 function createAiClientByConfig(config) {
   if (!config?.apiKey) return null;
+  if (config.provider === 'moma' && config.endpointId) {
+    const { MomaCourseClient } = require('./moma-course-client');
+    return new MomaCourseClient(config);
+  }
   if (config.provider !== 'ark' && config.provider !== 'deepseek') return null;
   if (!config.endpointId) return null;
   return new ArkCourseClient({
