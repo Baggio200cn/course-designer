@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import MomaApiSettings from './components/MomaApiSettings';
 import { compositePageSlide } from './slide-compositor';   // 2026-09-27 合成模块（页面端 / 服务器端同源）
 import { normalizeBatchImagePage, isServerImageRun, startServerImageRun, watchServerImageRun, imageRunSummary } from './workbench/image-batch';   // 2026-09-27 配图批量交给服务器
 import { scheduleFieldLabel, pptExportDoneMessage } from './stage-helpers';   // 2026-09-26 B1；2026-10-01 导出完成提示
@@ -782,6 +783,7 @@ export default function V2App() {
   // v4.3.3 Codex Round 4 #1：单一来源契约（IPC 拉 contracts.js 内容）
   const [stageContracts, setStageContracts] = useState(null);
   const [apiForm, setApiForm] = useState(API_FORM);
+  const [apiProviderTab, setApiProviderTab] = useState('ark');
   const [assistantStatus, setAssistantStatus] = useState('请选择一个笔记本，先完成 V2 阶段冒烟。');
   // F83：本次上下文加载失败项（空＝全部成功）。用于顶部横幅提示 + 重载入口。
   const [ctxLoadFails, setCtxLoadFails] = useState([]);
@@ -4703,6 +4705,11 @@ export default function V2App() {
                 <h3>设置 · AI 模型 API</h3>
               </div>
             </div>
+            <div className="v2-inline-actions" role="tablist" aria-label="API 服务商">
+              <button className="v2-btn" role="tab" aria-selected={apiProviderTab === 'ark'} onClick={() => setApiProviderTab('ark')}>火山引擎</button>
+              <button className="v2-btn" role="tab" aria-selected={apiProviderTab === 'moma'} onClick={() => setApiProviderTab('moma')}>MoMA</button>
+            </div>
+            {apiProviderTab === 'moma' ? <MomaApiSettings api={api} /> : <>
             <div className="v2-status-box">
               <span>填写说明</span>
               <strong>API Key 用于身份鉴权，3 个 Endpoint 分别决定文本生成、图片生成、视频生成调用到哪个模型端点。</strong>
@@ -4710,6 +4717,7 @@ export default function V2App() {
             <label className="v2-label">1. API Key</label>
             <p className="v2-field-note">老师只需要填写平台分配的密钥。系统会在调用文本、图片、视频能力时统一使用这个 Key 做鉴权。</p>
             <input
+              type="password" autoComplete="off"
               value={apiForm.ark}
               placeholder="例如：sk-... 或平台分配的 API Key"
               onChange={(e) => setApiForm((prev) => ({ ...prev, ark: e.target.value }))}
@@ -4751,6 +4759,7 @@ export default function V2App() {
             <label className="v2-label" style={{ marginTop: 16 }}>5. 声音复刻 · API Key（讲稿"真声朗读"用，可选）</label>
             <p className="v2-field-note">火山引擎「语音技术 → 声音复刻」控制台 →「API 调用」里的 x-api-key（UUID）。不填则讲稿朗读只用系统音色。</p>
             <input
+              type="password" autoComplete="off"
               value={apiForm.voiceCloneApiKey}
               placeholder="例如：1c85da94-96d8-43e2-aedf-..."
               onChange={(e) => setApiForm((prev) => ({ ...prev, voiceCloneApiKey: e.target.value }))}
@@ -4766,6 +4775,7 @@ export default function V2App() {
             <div className="v2-inline-actions">
               <button className="v2-btn v2-btn-primary" onClick={saveApiFormAction}>保存设置</button>
             </div>
+            </>}
           </div>
         </div>
       ) : null}
