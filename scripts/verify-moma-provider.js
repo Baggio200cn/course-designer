@@ -10,7 +10,7 @@ const { resolveProviderConfig, createAiClientByConfig } = require('../src/main/a
 const { makeMomaJudgeClient } = require('./evals/moma-judge-client');
 const values = { ark: 'ark-secret', ark_endpoint_text: 'ep-original', moma: 'moma-secret',
   moma_model_text: 'kimi-k3', moma_model_vision: 'DoubaoSeed20Lite-auto-c',
-  moma_model_judge: 'deepseek-v4-pro', moma_judge_key: 'judge-secret' };
+  moma_model_judge: 'deepseek-v4-pro-fy', moma_judge_key: 'judge-secret' };
 const db = { getApiKey: async key => values[key] };
 (async () => {
   assert.equal((await resolveProviderConfig({ db })).endpointId, 'ep-original');
@@ -27,10 +27,12 @@ const db = { getApiKey: async key => values[key] };
   assert.equal(calls[0][2].max_tokens, 8000);
   assert.equal(client.lastMeta.tokensIn, 8);
   const judge = await makeMomaJudgeClient({ db, generationModel: 'kimi-k3' });
-  assert.equal(judge.endpointId, 'deepseek-v4-pro');
+  assert.equal(judge.endpointId, 'deepseek-v4-pro-fy');
+  const legacy = await resolveProviderConfig({ db, payload: { provider: 'moma', model: 'deepseek-v4-pro' }, purpose: 'judge' });
+  assert.equal(legacy.endpointId, 'deepseek-v4-pro-fy');
   assert.equal(judge.apiKey, 'judge-secret');
   assert.notEqual(judge.fork(), judge);
-  await assert.rejects(makeMomaJudgeClient({ db, generationModel: 'deepseek-v4-pro' }), /相同/);
+  await assert.rejects(makeMomaJudgeClient({ db, generationModel: 'deepseek-v4-pro-fy' }), /相同/);
   await assert.rejects(makeMomaJudgeClient({ db }), /生成模型/);
   const missingKey = await resolveProviderConfig({ db: { getApiKey: async key => key === 'ark' ? 'ark-secret' : '' }, payload: { provider: 'moma' } });
   assert.equal(missingKey.apiKey, '');

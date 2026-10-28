@@ -11,7 +11,7 @@ async function main() {
   const input = arg('input'), output = arg('output'), generationModel = arg('generation-model');
   if (!input || !output || !generationModel) throw new Error('需要 --input 既有产物JSON --output 新诊断文件 --generation-model 原生成模型');
   const apiKey = process.env.MOMA_JUDGE_API_KEY;
-  const model = process.env.MOMA_JUDGE_MODEL || 'deepseek-v4-pro';
+  const model = process.env.MOMA_JUDGE_MODEL || 'deepseek-v4-pro-fy';
   if (!apiKey) throw new Error('请在本机私密环境变量 MOMA_JUDGE_API_KEY 中设置评测密钥；不要写入命令参数或仓库');
   const result = JSON.parse(fs.readFileSync(path.resolve(input), 'utf8'));
   if (!result.artifact || !result.case?.product) throw new Error('输入不含完整产物或产物类型');
