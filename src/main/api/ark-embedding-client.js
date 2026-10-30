@@ -16,6 +16,9 @@ const BASE_URL = 'https://ark.cn-beijing.volces.com/api/v3';
 const MAX_TEXT_CHARS = 4000;   // 单段上限（段落本来 ≤600 字；查询词串很短）
 
 async function resolveEmbeddingConfig(db) {
+  if (await require('./provider-selection').selectedProvider(db) === 'moma') {
+    return { endpointId: '', apiKey: '', enabled: false, reason: 'MoMA 未配置向量模型，使用关键词检索' };
+  }
   const get = async (k) => { try { return db && typeof db.getApiKey === 'function' ? await db.getApiKey(k) : null; } catch (_) { return null; } };
   const endpointId = String((await get('ark_endpoint_embedding')) || process.env.YUKE_ARK_EMBED_ENDPOINT || DEFAULT_EMBED_ENDPOINT).trim();
   const apiKey = String((await get('ark')) || '').trim();

@@ -50,7 +50,7 @@ export default function AcceptanceBoard({ api, flow, act, busy, onDrill }) {
       <section className="flow-screen flow-accept" data-testid="flow-accept">
         <header className="flow-screen-head"><h2>整课生成中</h2><p>一个环节一段，跑完自动接下一段；可以关掉页面，回来接着看。</p></header>
         <BatchProgress flow={flow} />
-        <div className="flow-acc-prefs" data-testid="flow-batch-prefs"><PrefsPanel api={api} notebookId={flow.notebookId} refreshKey={flow.rev} /></div>
+        <div key="teacher-prefs" className="flow-acc-prefs" data-testid="flow-batch-prefs"><PrefsPanel api={api} notebookId={flow.notebookId} refreshKey={flow.rev} /></div>
       </section>
     );
   }
@@ -136,7 +136,7 @@ export default function AcceptanceBoard({ api, flow, act, busy, onDrill }) {
           </tbody>
         </table>
       )}
-      <div className="flow-acc-prefs" data-testid="flow-acc-prefs"><PrefsPanel api={api} notebookId={flow.notebookId} refreshKey={`${flow.rev}:${prefsBump}`} /></div>
+      <div key="teacher-prefs" className="flow-acc-prefs" data-testid="flow-acc-prefs"><PrefsPanel api={api} notebookId={flow.notebookId} refreshKey={`${flow.rev}:${prefsBump}`} /></div>
       {steerFor ? (
         <FlowModal title={`${itemLabel(steerFor)}：怎么处理`} onClose={() => setSteerFor('')} testid="flow-steer-modal">
           <p className="flow-p">{((cells[steerFor] || {}).reasons || []).join('；') || '通过'}</p>

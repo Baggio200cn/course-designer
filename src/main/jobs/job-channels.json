@@ -222,6 +222,8 @@
     "v2:generateStageInfographic": {
       "file": "src/main/ipc/media.handlers.js",
       "markers": [
+        "\\bresolveProviderConfig\\",
+        "\\bcreateAiClientByConfig",
         "\\binfographicCardService"
       ]
     },

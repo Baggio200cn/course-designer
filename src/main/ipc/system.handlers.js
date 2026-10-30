@@ -274,6 +274,20 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
+      if (provider === 'ai_provider') {
+        if (!['ark', 'moma'].includes(apiKey)) throw new Error('请选择火山引擎或 MoMA');
+        const tenant = require('../../server/context').current()?.userId;
+        if (tenant) {
+          const jobs = require('../jobs/job-store');
+          for (const status of ['queued', 'running']) {
+            if ((await jobs.list({ tenant, status, limit: 1 })).length) throw new Error('当前有排队或运行任务，请完成或取消后再切换服务商');
+          }
+        }
+        const required = apiKey === 'moma' ? ['moma', 'moma_model_text'] : ['ark', 'ark_endpoint_text'];
+        for (const key of required) {
+          if (!String(await db.getApiKey(key) || '').trim()) throw new Error('请先保存所选平台的API密钥和文字模型，再启用');
+        }
+      }
       await db.saveApiKey(provider, apiKey);
       return { success: true };
     } catch (error) {
@@ -299,6 +313,7 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
+      await require('../api/provider-selection').requireArkCapability(db, '声音复刻');
       const text = String(payload.text || '').trim();
       if (!text) return { success: false, error: '请先选中要朗读的讲稿段落' };
       // 防超额：单次合成限 1000 字符（声音复刻按字符计费，选段朗读足够）

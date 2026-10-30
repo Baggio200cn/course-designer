@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import MomaApiSettings from './components/MomaApiSettings';
+import ProviderSelector from './components/ProviderSelector';
 import { compositePageSlide } from './slide-compositor';   // 2026-09-27 合成模块（页面端 / 服务器端同源）
 import { normalizeBatchImagePage, isServerImageRun, startServerImageRun, watchServerImageRun, imageRunSummary } from './workbench/image-batch';   // 2026-09-27 配图批量交给服务器
 import { scheduleFieldLabel, pptExportDoneMessage } from './stage-helpers';   // 2026-09-26 B1；2026-10-01 导出完成提示
@@ -4709,6 +4710,7 @@ export default function V2App() {
               <button className="v2-btn" role="tab" aria-selected={apiProviderTab === 'ark'} onClick={() => setApiProviderTab('ark')}>火山引擎</button>
               <button className="v2-btn" role="tab" aria-selected={apiProviderTab === 'moma'} onClick={() => setApiProviderTab('moma')}>MoMA</button>
             </div>
+            <ProviderSelector api={api} />
             {apiProviderTab === 'moma' ? <MomaApiSettings api={api} /> : <>
             <div className="v2-status-box">
               <span>填写说明</span>

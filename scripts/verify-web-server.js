@@ -65,6 +65,7 @@ async function main() {
     await new Promise((r) => setTimeout(r, 500));
   }
   try {
+    if (!health) throw new Error(`测试服务未启动（exit=${child.exitCode}）：${logs.slice(-3000)}`);
     ok(health && health.ok, `healthz ok（${health ? health.handlers : '-'} handlers）`);
     ok(health && health.handlers > 200, 'handler 数 > 200（224 个 IPC 全部收进 map）');
     ok(health && /^[0-9a-f]{7,12}$/.test(String(health.commit || '')) && typeof health.startedAt === 'string', `healthz 带 commit（线上 SHA 证据，Codex P0-1；实际 ${health && health.commit}）与 startedAt`);
@@ -283,6 +284,21 @@ async function main() {
     const cAdm = cookieOf(lAdm);
     const admB = await req('GET', '/api/admin/status', { cookie: cAdm });
     ok(admB.status === 200 && admB.json && admB.json.healthz, '管理员码拿到 /api/admin/status（含 healthz/head/deploy 信息）');
+    const zero = await req('POST', '/api/admin/invite', { cookie: cAdm, body: { name: '独立计量测试', quotaCNY: 0 } });
+    ok(zero.status === 200 && zero.json.quotaCNY === 0, '零余额建号不赠送默认额度');
+    const zeroLogin = await req('POST', '/api/login', { body: { code: zero.json.code } });
+    const zeroCookie = cookieOf(zeroLogin);
+    const zeroMe = await req('GET', '/api/me', { cookie: zeroCookie });
+    ok(zeroMe.json.quota.quota === 0 && zeroMe.json.quota.exceeded && !zeroMe.json.quota.unlimited, '零余额普通账号保持限额');
+    const zeroAdmin = await req('GET', '/api/admin/status', { cookie: zeroCookie });
+    ok(zeroAdmin.status === 403, '独立测试账号无管理员权限');
+    const recharge = await req('POST', '/api/admin/invite', { cookie: cAdm, body: { name: '测试充值凭证', quotaCNY: 10, accountId: zero.json.code } });
+    const chargedMe = await req('GET', '/api/me', { cookie: zeroCookie });
+    ok(recharge.status === 200 && chargedMe.json.quota.quota === 10 && chargedMe.json.quota.used === 0, '充值仅增加目标账号额度，原登录即时生效');
+    for (const invalid of [-1, 'not-a-number', null, '']) {
+      const rejected = await req('POST', '/api/admin/invite', { cookie: cAdm, body: { name: '无效充值', quotaCNY: invalid } });
+      ok(rejected.status === 400, `拒绝无效额度 ${String(invalid)}`);
+    }
     const admLog = await req('GET', '/api/admin/logs?unit=caddy;rm -rf /', { cookie: cAdm });
     ok(admLog.status === 400, '日志单元名不在白名单（含注入尝试）→ 400');
     const mor = await req('GET', '/api/morning/status', { cookie: ca });

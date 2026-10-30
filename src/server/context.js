@@ -68,6 +68,8 @@ function accountIdOf(code, inv) {
   return userIdForInvite(base);
 }
 function createInvite({ name = '', quotaCNY = DEFAULT_QUOTA_CNY, code = null, accountId = null, schoolId = null, role = null } = {}) {
+  const quota = Number(quotaCNY);
+  if (quotaCNY === null || quotaCNY === '' || !Number.isFinite(quota) || quota < 0) throw new Error('额度必须为非负有限数字，0表示尚未充值');
   const all = loadInvites();
   const c = code || ('YK-' + crypto.randomBytes(3).toString('hex').toUpperCase());
   let acct = null;
@@ -78,7 +80,7 @@ function createInvite({ name = '', quotaCNY = DEFAULT_QUOTA_CNY, code = null, ac
     acct = target;
   }
   // 2026-09-11 商用计量：schoolId = 这个码扣哪所学校的额度池（credit.js）；role = teacher | school_admin
-  all[c] = { name, quotaCNY: Number(quotaCNY) || DEFAULT_QUOTA_CNY, createdAt: new Date().toISOString(), disabled: false, ...(acct ? { accountId: acct } : {}), ...(schoolId ? { schoolId: String(schoolId), role: role || 'teacher' } : {}) };
+  all[c] = { name, quotaCNY: quota, createdAt: new Date().toISOString(), disabled: false, ...(acct ? { accountId: acct } : {}), ...(schoolId ? { schoolId: String(schoolId), role: role || 'teacher' } : {}) };
   saveInvites(all);
   return { code: c, ...all[c], userId: accountIdOf(c, all[c]) };
 }
@@ -118,8 +120,8 @@ function estimateCost({ kind, tokensIn = 0, tokensOut = 0 }) {
 function quotaFor(userId) {
   // 批 5：账号名下所有可用码的额度之和（老师换码 = 加额度，不是另起炉灶）；没有任何码（系统上下文）→ 会话/默认
   const mine = invitesOfAccount(userId);
-  if (mine.length) return mine.reduce((sum, v) => sum + (Number(v.quotaCNY) || 0), 0) || DEFAULT_QUOTA_CNY;
-  const s = current(); const q = (s && s.quotaCNY) || DEFAULT_QUOTA_CNY; return Number(q) || DEFAULT_QUOTA_CNY;
+  if (mine.length) return mine.reduce((sum, v) => sum + (Number(v.quotaCNY) || 0), 0);
+  const s = current(); const q = s?.quotaCNY ?? DEFAULT_QUOTA_CNY; return Number.isFinite(Number(q)) ? Number(q) : DEFAULT_QUOTA_CNY;
 }
 function quotaStatus(userId) { const used = readUsed(userId); const quota = quotaFor(userId); return { used: used.cny, quota, remaining: Math.max(0, quota - used.cny), exceeded: used.cny >= quota, calls: used.calls }; }
 

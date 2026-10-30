@@ -984,6 +984,12 @@ class InfographicCardService {
     // 动态构建 system prompt，确保布局/风格优先级最高
     const systemContent = this.buildSystemPrompt(layout, visualStyle, { fivePhase });
 
+    if (await require('../api/provider-selection').selectedProvider(this.db) === 'moma') {
+      const { resolveProviderConfig, createAiClientByConfig } = require('../api/provider-config');
+      const ai = createAiClientByConfig(await resolveProviderConfig({ db: this.db }));
+      return extractHtmlCode(await ai.chatJson({ systemPrompt: systemContent, userPrompt: prompt, maxTokens: 12000 }), { fivePhase });
+    }
+
     if (provider === 'ark') {
       const apiKey = await this.db.getApiKey('ark');
       const targetEndpoint =
