@@ -37,12 +37,12 @@ export default function MomaApiSettings({ api }) {
         const result = await api.saveApiKey(key, String(values[key] || '').trim());
         if (!result?.success) throw new Error('部分设置未保存，请重试；尚未启用 MoMA');
       }
-      setMessage('MoMA 配置已保存。当前只保存配置，课程生成服务商未切换；正式评测仍需校准。');
+      setMessage('MoMA 配置已保存。请在上方启用 MoMA 后进行课程测试；正式评测仍需校准。');
     } catch (error) { setMessage(error.message); }
     finally { setBusy(false); }
   };
   return <section aria-label="MoMA API 配置">
-    <div className="v2-status-box"><span>MoMA 模型配置</span><strong>模型已预填，密钥以密码框隐藏。此页保存配置，不自动切换课程生成服务商。</strong></div>
+    <div className="v2-status-box"><span>MoMA 模型配置</span><strong>模型已预填，密钥以密码框隐藏。保存后在上方选择 MoMA 并点击启用，后续任务才使用本页配置。</strong></div>
     <p className="v2-field-note">2026-10-27 最小接口测试：Kimi 文字、豆包读图、DeepSeek V4 Pro 均返回正文；Seedream 返回 2048×2048 图片；Seedance 完成 8 秒视频并下载。接口接通不代表课程生成流程或评测质量已通过。</p>
     <label className="v2-label" htmlFor="moma-chat-url">文本与图片理解接口</label>
     <input id="moma-chat-url" readOnly value="https://www.mobileopentokenaccess.com/maas/ai/aiFactoryServer/v1/apis/1/v1/chat/completions" />

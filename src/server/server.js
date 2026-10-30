@@ -769,7 +769,7 @@ async function handle(req, res) {
           return;
         }
         let inv;
-        try { inv = ctx.createInvite({ name: String(body.name || ''), quotaCNY: Number(body.quotaCNY) || 100, ...(body.code ? { code: String(body.code) } : {}), ...(body.accountId ? { accountId: String(body.accountId) } : {}) }); }
+        try { inv = ctx.createInvite({ name: String(body.name || ''), ...(body.quotaCNY !== undefined ? { quotaCNY: body.quotaCNY } : {}), ...(body.code ? { code: String(body.code) } : {}), ...(body.accountId ? { accountId: String(body.accountId) } : {}) }); }
         catch (e) { json(res, 400, { __error: e.message }); return; }
         console.log('[admin/invite] 写入邀请码 ' + inv.code + ' 额度¥' + inv.quotaCNY + (inv.accountId ? ' → 账号 ' + inv.accountId : ''));
         json(res, 200, inv);

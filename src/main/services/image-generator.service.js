@@ -187,13 +187,16 @@ class ImageGeneratorService {
   }
 
   async generateImage({ promptFinal, model, sceneType, notebookId, taskId, size, referenceImage }) {
-    const apiKey = await this.getApiKey();
+    const provider = await require('../api/provider-selection').selectedProvider(this.db);
+    const isMoma = provider === 'moma';
+    const apiKey = isMoma ? await this.db.getApiKey('moma') : await this.getApiKey();
     if (!apiKey) {
-      throw new Error('Please configure Ark API key first');
+      throw new Error(`请先配置 ${isMoma ? 'MoMA' : 'Ark'} API Key`);
     }
-    const endpointId = await this.getEndpointByModel(model);
+    const endpointId = isMoma ? await this.db.getApiKey('moma_model_image') : await this.getEndpointByModel(model);
+    const baseURL = isMoma ? require('../api/moma-config').MOMA_BASE_URL : this.baseURL;
     if (!endpointId) {
-      throw new Error(`Please configure Ark endpoint for model: ${model}`);
+      throw new Error(`请先配置 ${isMoma ? 'MoMA 图片模型' : 'Ark 图片端点'}`);
     }
 
     let response;
@@ -236,13 +239,13 @@ class ImageGeneratorService {
         }
       }
       try {
-        response = await postJson(`${this.baseURL}/images/generations`, apiKey, body);
+        response = await postJson(`${baseURL}/images/generations`, apiKey, body);
       } catch (imgErr) {
         if (refDataUri) {
           console.warn('[image-gen] 带参考图请求失败（' + String(imgErr.message || '').slice(0, 120)
             + '），去掉参考图回退纯文生图重试一次');
           delete body.image;
-          response = await postJson(`${this.baseURL}/images/generations`, apiKey, body);
+          response = await postJson(`${baseURL}/images/generations`, apiKey, body);
         } else {
           throw imgErr;
         }
@@ -281,6 +284,7 @@ class ImageGeneratorService {
 
     return {
       taskId,
+      provider,
       model,
       endpointId,
       sceneType,

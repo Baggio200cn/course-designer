@@ -495,6 +495,7 @@ function register(ipcMain, getDeps) {
       // 复用现有 ARK key（无需新 key / 新账号 / bot_id）
       const { resolveProviderConfig } = require('../../api/provider-config');
       const cfg = await resolveProviderConfig({ payload, db }) || {};
+      if (cfg.provider === 'moma') return { success: false, error: 'MoMA 暂未配置联网搜索接口，请上传素材或粘贴链接；未调用火山搜索。' };
       const apiKey = cfg.apiKey || cfg.api_key || cfg.key;
       if (!apiKey) return { success: false, error: '未配置 API Key（右上角「API 配置」）' };
       const search = require('../../services/search.service');

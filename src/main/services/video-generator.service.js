@@ -335,6 +335,12 @@ class VideoGeneratorService {
     endFramePath = '',
     endFrameUrl = ''
   }) {
+    if (await require('../api/provider-selection').selectedProvider(this.db) === 'moma') {
+      return require('./moma-video.service').generateMomaVideo({ db: this.db, app: this.app,
+        prompt: ensurePromptTypographyAndHumanStability(prompt), notebookId, durationSec, withBgm,
+        startFramePath, startFrameUrl, endFramePath, endFrameUrl,
+        concat: concatVideosWithFfmpeg, split: splitPromptByTimeline, ffmpegExists });
+    }
     const apiKey = await this.db.getApiKey('ark');
     if (!apiKey) throw new Error('Please configure Ark API key first');
 

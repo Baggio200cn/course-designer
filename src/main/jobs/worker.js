@@ -42,6 +42,7 @@ function makeEvent(job, hooks) {
 //   （同时把取消标记置上，认取消标记的 handler 会自己收手）；泄漏数累计到阈值由外层触发有序重启。
 const DEFAULT_MAX_MIN = Math.max(1, Number(process.env.YUKE_JOB_MAX_MIN) || 25);
 const CHANNEL_MAX_MIN = {
+  'videos:generateT2V': 90,             // MoMA长视频按8秒分段，60秒实测单段耗时约3–4分钟；保留任务回执，避免默认25分钟中断
   'v2:pptLessonBatchStep': 45, 'v2:lectureLessonBatchStep': 45, 'v2:quizLessonBatchStep': 30, 'v2:homeworkLessonBatchStep': 30,
   'v2:generatePptPlan': 40, 'v2:generateReport': 40, 'v2:generateMicroVideo': 40, 'course:runPipeline': 60,
   'v2:buildMaterialIndex': 60,           // 整本教材首次建索引；分批落库，超时重试从断点接着嵌

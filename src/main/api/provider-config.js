@@ -38,8 +38,17 @@ function normalizeModelName(model) {
  * @param {'lecture_formal'|'general'} [args.purpose] - 调用目的，影响 endpoint 查找优先级
  */
 async function resolveProviderConfig({ payload = {}, db, purpose }) {
-  const provider = String(payload.provider || 'ark').toLowerCase();
-  if (provider === 'moma') return require('./moma-config').resolveMomaConfig({ payload, db, purpose });
+  const savedProvider = await db?.getApiKey?.('ai_provider');
+  const provider = String(savedProvider || payload.provider || 'ark').trim().toLowerCase();
+  if (savedProvider && !['ark', 'moma'].includes(provider)) throw new Error('生成服务商配置无效，请重新选择');
+  if (provider === 'moma') {
+    // Legacy pages still send Ark model aliases: never reuse those credentials/model IDs.
+    const explicitMoma = payload.provider === 'moma' ? payload : {};
+    const config = await require('./moma-config').resolveMomaConfig({ payload: explicitMoma, db, purpose });
+    if (!config.apiKey || !config.endpointId) throw new Error('MoMA 密钥或模型未配置，请先保存 MoMA 设置；未回退火山引擎');
+    config.visionEndpointId = String(await db?.getApiKey?.('moma_model_vision') || '').trim();
+    return config;
+  }
   const model = normalizeModelName(
     payload.model || await db?.getApiKey?.('ark_model_text_default') || 'doubao_text'
   );

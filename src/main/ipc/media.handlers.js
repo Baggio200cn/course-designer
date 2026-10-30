@@ -321,30 +321,10 @@ function register(ipcMain, getDeps) {
           ].filter(Boolean).join('\n');
 
           // 复用 infographicCardService 拿 API 配置
-          const apiKey = await db.getApiKey('ark');
-          const endpointId = payload.endpointId
-            || await db.getApiKey('ark_endpoint_text')
-            || await db.getApiKey('ark_endpoint')
-            || await db.getApiKey('ark_endpoint_text_deepseek');
-          if (!apiKey || !endpointId) {
-            throw new Error('Ark Endpoint 未配置，无法走模板路径');
-          }
-          const { postJsonWithRetry } = require('../api/request-utils');
-          const resp = await postJsonWithRetry(
-            `https://ark.cn-beijing.volces.com/api/v3/chat/completions`,
-            apiKey,
-            {
-              model: endpointId,
-              messages: [
-                { role: 'system', content: require('../agent/platform-baseline').injectBaseline(dataExtractPrompt) },   // v4.8 第③批（P0-2）：直连端点也走平台基线
-                { role: 'user', content: userPrompt },
-              ],
-              temperature: 0.4,
-              max_tokens: 3000,
-            },
-            { retries: 2 }
-          );
-          const raw = String(resp?.choices?.[0]?.message?.content || '').trim();
+          const config = await resolveProviderConfig({ payload, db });
+          const ai = createAiClientByConfig(config);
+          if (!ai) throw new Error('请先配置文字生成模型');
+          const raw = String(await ai.chatJson({ systemPrompt: dataExtractPrompt, userPrompt, maxTokens: 3000 })).trim();
           // 解析 JSON
           const cleaned = raw.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```\s*$/i, '').trim();
           const s = cleaned.indexOf('{');
@@ -779,7 +759,7 @@ function register(ipcMain, getDeps) {
       });
       return { success: true, data: generated };
     } catch (error) {
-      return { success: false, error: error.message };
+      return { success: false, error: error.message, code: error.code, noRetry: error.code === 'BAD_REQUEST' || error.retryable === false };
     }
   });
 }

@@ -56,6 +56,21 @@ const callText = (c) => [
   `endpoint=${c.endpoint} model=${c.model} temperature=${c.temperature} max_tokens=${c.max_tokens} response_format=${JSON.stringify(c.response_format)} reasoning_effort=${c.reasoning_effort} extraKeys=${JSON.stringify(c.extraKeys)}`,
   '=== system ===', c.system, '=== user ===', c.user].join('\n');
 
+// Operational elapsed time changes with extra DB reads under the monotonic fake
+// clock. Keep frozen fixtures intact; exclude only these two runtime counters,
+// never teaching durations, prompts, counts, confirmations or stage identities.
+function comparableResult(result) {
+  const copy = JSON.parse(JSON.stringify(result));
+  const timings = copy?.data?.report?.dossier?.stageDurations;
+  if (timings) {
+    if (typeof timings.totalSpanMs === 'number' && timings.totalSpanMs >= 0) timings.totalSpanMs = '<elapsed>';
+    for (const stage of timings.stages || []) {
+      if (typeof stage.spanMs === 'number' && stage.spanMs >= 0) stage.spanMs = '<elapsed>';
+    }
+  }
+  return copy;
+}
+
 /** 比较两份金样；返回 { equal, diffs:[{where, lines}] } */
 function compareGolden(gold, cur) {
   const diffs = [];
@@ -76,7 +91,7 @@ function compareGolden(gold, cur) {
         }
         diffs.push({ where: `${cid}/${name} · 请求`, lines: lines.slice(0, 40) });
       }
-      const gr = JSON.stringify(g.result, null, 1); const cr = JSON.stringify(c.result, null, 1);
+      const gr = JSON.stringify(comparableResult(g.result), null, 1); const cr = JSON.stringify(comparableResult(c.result), null, 1);
       if (gr !== cr) diffs.push({ where: `${cid}/${name} · 产物/结论`, lines: lineDiff(gr, cr, 40) });
     }
   }
