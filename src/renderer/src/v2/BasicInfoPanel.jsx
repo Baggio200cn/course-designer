@@ -89,7 +89,7 @@ export default function BasicInfoPanel({ api, selectedNotebookId, materials = []
     setFilling(true);
     setFillReport(null);
     try {
-      const r = await api.previewCourseInfoV2({ materials: list });
+      const r = await api.previewCourseInfoV2({ notebookId: selectedNotebookId, materials: list });
       if (!r?.success) { setFillReport({ error: r?.error || '读取失败' }); return; }
       const incoming = r.data.form || {};
       setChapterCount(Array.isArray(r.data.chapters) ? r.data.chapters.length : 0);
@@ -108,6 +108,8 @@ export default function BasicInfoPanel({ api, selectedNotebookId, materials = []
         skipped: skipped.length,
         unresolved: (r.data.unresolved || []).map((u) => u.askTeacher || u.field).filter(Boolean),
       });
+    } catch (error) {
+      setFillReport({ error: error?.message || '读取失败，请查看底部任务记录' });
     } finally { setFilling(false); }
   };
 
@@ -150,7 +152,7 @@ export default function BasicInfoPanel({ api, selectedNotebookId, materials = []
 
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '8px 0' }}>
         <button className="v2-btn v2-btn-primary v2-btn-xs" onClick={autofill} disabled={filling}>
-          {filling ? '⏳ AI 读取中…' : '✨ 让 AI 从上方素材读取并填表'}
+          {filling ? '⏳ AI 读取中…请在底部「过程」查看进展' : '✨ 让 AI 从上方素材读取并填表'}
         </button>
         <span className="v2-hint" style={{ fontSize: 12 }}>只填空白，不覆盖你已填的；读不到的留空等你补（H14）</span>
         {savedTip ? <span style={{ fontSize: 12, color: tipColor(savedTip) }}>{savedTip}</span> : null}

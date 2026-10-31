@@ -408,13 +408,20 @@ function mergeContexts(perFile) {
   return merged;
 }
 
-async function extractPerFile({ aiClient, materials, courseMeta = {} }) {
+async function extractPerFile({ aiClient, materials, courseMeta = {}, onProgress }) {
   const sorted = sortByAuthority(materials);
   const t0 = Date.now();
+  let completed = 0, failed = 0;
+  const report = async () => {
+    if (onProgress) await onProgress({ step: completed, total: sorted.length,
+      text: `素材读取：已处理 ${completed}/${sorted.length} 份，失败 ${failed} 份` });
+  };
+  await report();
   const results = await mapLimit(sorted, PER_FILE_CONCURRENCY, async (m, i) => {
     const t1 = Date.now();
     try { const r = await extractOne({ aiClient, material: m, index: i, total: sorted.length, courseMeta }); return { ok: true, r, ms: Date.now() - t1 }; }
-    catch (e) { return { ok: false, kind: m.kind || '其他', fileName: m.fileName || '未命名', error: e.message || String(e), ms: Date.now() - t1 }; }
+    catch (e) { failed++; return { ok: false, kind: m.kind || '其他', fileName: m.fileName || '未命名', error: e.message || String(e), ms: Date.now() - t1 }; }
+    finally { completed++; await report(); }
   });
   const bad = results.filter((x) => !x.ok);
   if (bad.length) {
@@ -447,11 +454,11 @@ async function extractPerFile({ aiClient, materials, courseMeta = {} }) {
  * 抽取课程语境档案（入口不变）
  *   单文件 → 原单次调用路径（逐字不变）；多文件 → 一文件一调用并行 + 确定性合并（YUKE_CTX_PER_FILE=0 关闭）
  */
-async function extract({ aiClient, materials = [], courseMeta = {}, perFile } = {}) {
+async function extract({ aiClient, materials = [], courseMeta = {}, perFile, onProgress } = {}) {
   const list = Array.isArray(materials) ? materials.filter((m) => String(m?.text || '').trim()) : [];
   const usePerFile = perFile === undefined ? (process.env.YUKE_CTX_PER_FILE !== '0') : Boolean(perFile);
   if (list.length >= 2 && usePerFile && aiClient && typeof aiClient.chatJson === 'function') {
-    return extractPerFile({ aiClient, materials: list, courseMeta });
+    return extractPerFile({ aiClient, materials: list, courseMeta, onProgress });
   }
   const r = await extractSingle({ aiClient, materials, courseMeta });
   if (r && r.success && r.data && r.data.materialStat) r.data.materialStat.mode = 'single';
