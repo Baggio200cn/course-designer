@@ -23,7 +23,7 @@ class MomaCourseClient extends ArkCourseClient {
     const content = this._noteResponse(response, maxTokens);
     this.lastMeta.model = String(response.model || model);
     this.lastMeta.provider = 'moma';
-    if (!content.trim()) throw new Error('MoMA 返回正文为空');
+    if (!content.trim()) throw new Error(`MoMA 返回正文为空（模型 ${model}；finish_reason=${this.lastMeta.finishReason || 'unknown'}；输出 ${this.lastMeta.tokensOut} tokens，其中推理 ${this.lastMeta.reasoningTokens}；预算 ${maxTokens}）`);
     return content;
   }
 

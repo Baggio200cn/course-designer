@@ -130,8 +130,10 @@ function loadRunner() {
     const r0 = await svc.extract({ aiClient: off, materials: [std, plan], perFile: false });
     ok(r0.success && m === 1 && r0.data.materialStat.mode === 'single', 'B 安全阀 perFile:false / YUKE_CTX_PER_FILE=0 → 回到单次调用');
     const badAi = { chatJson: async ({ userPrompt }) => { if (userPrompt.includes('进程表.xlsx')) throw new Error('上游 500'); return JSON.stringify(answers['课标.docx']); } };
-    const rb = await svc.extract({ aiClient: badAi, materials: [std, plan] });
+    const progress = [];
+    const rb = await svc.extract({ aiClient: badAi, materials: [std, plan], onProgress: async (p) => progress.push(p) });
     ok(!rb.success && /进程表\.xlsx/.test(rb.error) && /上游 500/.test(rb.error), 'B 某一份失败 → 整单失败并点名那一份（不装作抽全了）');
+    ok(progress[0].step === 0 && progress.at(-1).step === 2 && progress.at(-1).total === 2 && /失败 1 份/.test(progress.at(-1).text), 'B 逐文件进展记录含失败数，失败不冒充成功');
   }
 
   console.log(`\n═══ 结果：${pass}/${pass + fail} 通过 ═══`);

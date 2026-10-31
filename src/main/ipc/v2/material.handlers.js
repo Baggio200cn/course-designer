@@ -97,7 +97,12 @@ function register(ipcMain, getDeps) {
 
       const cfg = await resolveProviderConfig({ db, payload, purpose: 'course_context' });
       const aiClient = createAiClientByConfig(cfg);
-      const r = await courseCtxSvc.extract({ aiClient, materials, courseMeta: {} });
+      const onProgress = async (progress) => {
+        try { await event?.__job?.setProgress(progress); }
+        catch (error) { console.warn('[course-info] progress write failed:', error.message); }
+      };
+      await onProgress({ step: 0, total: materials.length, text: `正在读取 ${materials.length} 份素材…` });
+      const r = await courseCtxSvc.extract({ aiClient, materials, courseMeta: {}, onProgress });
       if (!r.success) return r;
 
       const c = r.data.context || {};
