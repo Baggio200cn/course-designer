@@ -6,8 +6,9 @@ const {chromium} = require('playwright-core');
   const bundle=await build({stdin:{contents:`
     import React from 'react'; import {createRoot} from 'react-dom/client';
     import Panel from './src/renderer/src/v2/components/MomaApiSettings.jsx';
-    window.saved={}; const api={getApiKey:async()=>({success:true,data:''}),
-      saveApiKey:async(k,v)=>{window.saved[k]=v;return {success:true};}};
+    window.saved={}; window.provider='ark'; window.failSave=false;
+    const api={getApiKey:async(k)=>({success:true,data:k==='ai_provider'?window.provider:''}),
+      saveApiKey:async(k,v)=>{if(window.failSave)return {success:false};window.saved[k]=v;return {success:true};}};
     createRoot(document.getElementById('root')).render(<Panel api={api}/>);
   `,resolveDir:path.resolve(__dirname,'..'),loader:'jsx'},bundle:true,write:false,define:{'process.env.NODE_ENV':'"production"'}});
   const browser=await chromium.launch({executablePath:require('../src/server/browser-shim').findChromium(),headless:true});
@@ -24,6 +25,17 @@ const {chromium} = require('playwright-core');
     assert.equal(saved.moma_model_text,'kimi-k3');
     assert.equal(saved.moma_model_judge,'deepseek-v4-pro-fy');
     assert.equal(await page.locator('#moma').getAttribute('type'),'password');
+    assert.match(await page.getByRole('status').innerText(),/尚未启用/);
+    await page.evaluate(()=>{window.provider='moma';});
+    await page.getByRole('button',{name:'保存 MoMA 配置'}).click();
+    await page.getByRole('status').filter({hasText:'保存时已启用 MoMA'}).waitFor();
+    await input.fill('edited-extractor');
+    assert.match(await page.getByRole('status').innerText(),/尚未保存/);
+    await page.evaluate(()=>{window.failSave=true;});
+    await page.getByRole('button',{name:'保存 MoMA 配置'}).click();
+    await page.getByRole('alert').filter({hasText:'保存失败'}).waitFor();
+    assert.equal(await input.inputValue(),'edited-extractor');
+    assert.match(await page.getByRole('alert').innerText(),/当前服务商未切换/);
     console.log('MoMA extraction UI defaults/edit/save/isolation passed');
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -17,6 +17,7 @@ export default function MomaApiSettings({ api }) {
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('正在读取 MoMA 配置…');
+  const [messageKind, setMessageKind] = useState('info');
   useEffect(() => {
     let active = true;
     Promise.all(FIELDS.map(async ([key, , fallback]) => {
@@ -25,21 +26,31 @@ export default function MomaApiSettings({ api }) {
       const value = String(result.data || fallback);
       return [key, value === 'deepseek-v4-pro' ? 'deepseek-v4-pro-fy' : value];
     })).then(entries => { if (active) { setValues(Object.fromEntries(entries)); setReady(true); setMessage(''); } })
-      .catch(error => { if (active) setMessage(error.message); });
+      .catch(error => { if (active) { setMessageKind('error'); setMessage(error.message); } });
     return () => { active = false; };
   }, [api]);
   const save = async () => {
     if (values.moma_model_text?.trim() === values.moma_model_judge?.trim()) {
+      setMessageKind('error');
       setMessage('评测模型必须与教学文字生成模型不同。'); return;
     }
     setBusy(true);
+    setMessageKind('info');
+    setMessage('正在保存 MoMA 配置，请稍候…');
     try {
       for (const [key] of FIELDS) {
         const result = await api.saveApiKey(key, String(values[key] || '').trim());
-        if (!result?.success) throw new Error('部分设置未保存，请重试；尚未启用 MoMA');
+        if (!result?.success) throw new Error('部分设置未保存，请重试。输入已保留；当前服务商未切换。');
       }
-      setMessage('MoMA 配置已保存。请在上方启用 MoMA 后进行课程测试；正式评测仍需校准。');
-    } catch (error) { setMessage(error.message); }
+      // Read persisted state, not the selector's possibly unapplied choice.
+      const provider = await api.getApiKey('ai_provider').catch(() => null);
+      setMessageKind('success');
+      setMessage(provider?.success
+        ? (provider.data === 'moma'
+          ? '✓ MoMA 配置已保存。保存时已启用 MoMA，后续新任务使用此配置。'
+          : '✓ MoMA 配置已保存，尚未启用。请在上方选择 MoMA 并点击“启用所选服务商”。')
+        : '✓ MoMA 配置已保存。暂时无法确认启用状态，请查看上方当前生成服务商。');
+    } catch (error) { setMessageKind('error'); setMessage(`保存失败：${error.message || '请重试'}。输入已保留。`); }
     finally { setBusy(false); }
   };
   return <section aria-label="MoMA API 配置">
@@ -64,7 +75,7 @@ export default function MomaApiSettings({ api }) {
     {FIELDS.map(([key, label, , secret]) => <React.Fragment key={key}>
       <label className="v2-label" htmlFor={key}>{label}</label>
       <input id={key} type={secret ? 'password' : 'text'} autoComplete="off" disabled={!ready || busy}
-        value={values[key] || ''} onChange={event => setValues(old => ({ ...old, [key]: event.target.value }))} />
+        value={values[key] || ''} onChange={event => { setValues(old => ({ ...old, [key]: event.target.value })); setMessageKind('info'); setMessage('配置已修改，尚未保存。'); }} />
     </React.Fragment>)}
     <p className="v2-field-note">评测密钥单独填写，可以使用同一 MoMA 账号的密钥，但不会从火山引擎或生成配置自动借用。保存候选不代表评判质量通过。</p>
     <p className="v2-field-note">资料抽取独立于教学文字和讲稿。默认 DeepSeek V4 Pro 关闭深度思考，单次请求等待上限 120 秒，不自动重试；结果仍需老师核对。其他抽取模型不自动套用此推理参数。</p>
@@ -75,6 +86,12 @@ export default function MomaApiSettings({ api }) {
     <input id="moma-video-url" readOnly value="https://www.mobileopentokenaccess.com/maas/ai/aiFactoryServer/v1/apis/1/v1/videos" />
     <p className="v2-field-note">DeepSeek 当前请求名称是 deepseek-v4-pro-fy，旧文档的 deepseek-v4-pro 会返回 404。已保存的旧名称会兼容修正；本次不配置 V4.1 Flash。</p>
     <button className="v2-btn v2-btn-primary" disabled={!ready || busy} onClick={save}>{busy ? '保存中…' : '保存 MoMA 配置'}</button>
-    <p role="status">{message}</p>
+    {message && <div role={messageKind === 'error' ? 'alert' : 'status'} aria-live="polite" aria-atomic="true"
+      style={{ marginTop: 12, padding: '14px 16px', borderRadius: 10, fontWeight: 600,
+        border: `1px solid ${messageKind === 'success' ? '#86c99b' : messageKind === 'error' ? '#e7a0a0' : '#b9c8d8'}`,
+        background: messageKind === 'success' ? '#ecf8ef' : messageKind === 'error' ? '#fff0f0' : '#f1f5fa',
+        color: messageKind === 'success' ? '#166534' : messageKind === 'error' ? '#991b1b' : '#334155' }}>
+      {message}
+    </div>}
   </section>;
 }
