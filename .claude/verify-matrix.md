@@ -19,7 +19,7 @@
 | scripts/deploy/* | `ssh 到服务器跑 deploy.sh 看 healthz` | 部署脚本本身没有单测，只能真跑 |
 | CLAUDE.md / .claude/*.md | `npm run verify:docs` | 入口页 ≤200 行 / DECISIONS 入口 <700 行 / 地图无漂移 |
 
-## `npm run verify:gate` 的组成（68 步，全绿才允许部署重启）
+## `npm run verify:gate` 的组成（70 步，全绿才允许部署重启）
 
 1. `node scripts/verify-extraction-explicit.js`
 2. `node scripts/verify-extraction-timeout.js`
@@ -79,16 +79,18 @@
 56. `node scripts/verify-migrations-runner-v8.js`
 57. `node scripts/verify-export-content-v8.js`
 58. `node scripts/verify-schedule-hours-conservation.js`
-59. `node scripts/verify-boot-hardening.js`
-60. `node scripts/verify-home-progress.js`
-61. `node scripts/verify-doc-consistency.js`
-62. `node scripts/verify-workspace-canvas-v1.js`
-63. `node scripts/verify-web-server.js`
-64. `node scripts/verify-render-shim.js`
-65. `node scripts/verify-ui-shell-v49.js`
-66. `node scripts/verify-ui-seeded-v49.js`
-67. `node scripts/verify-ui-flow-v1.js`
-68. `npm run verify:admin-console`
+59. `node scripts/verify-schedule-illustration.js`
+60. `node scripts/verify-schedule-illustration-ui.js`
+61. `node scripts/verify-boot-hardening.js`
+62. `node scripts/verify-home-progress.js`
+63. `node scripts/verify-doc-consistency.js`
+64. `node scripts/verify-workspace-canvas-v1.js`
+65. `node scripts/verify-web-server.js`
+66. `node scripts/verify-render-shim.js`
+67. `node scripts/verify-ui-shell-v49.js`
+68. `node scripts/verify-ui-seeded-v49.js`
+69. `node scripts/verify-ui-flow-v1.js`
+70. `npm run verify:admin-console`
 
 ## package.json 里全部 verify 命令（43 个）
 
@@ -138,7 +140,7 @@
 | `npm run verify:teacher-prefs` | `node scripts/verify-teacher-prefs.js` |
 | `npm run verify:decision-evidence` | `node scripts/verify-decision-evidence.js` |
 
-## scripts/ 下全部 verify 脚本（102 个）
+## scripts/ 下全部 verify 脚本（104 个）
 
 - `scripts/verify-admin-console.js`
 - `scripts/verify-agent-memory.js`
@@ -225,6 +227,8 @@
 - `scripts/verify-schedule-alias-import.js`
 - `scripts/verify-schedule-hours-conservation.js`
 - `scripts/verify-schedule-hours-per-session.js`
+- `scripts/verify-schedule-illustration-ui.js`
+- `scripts/verify-schedule-illustration.js`
 - `scripts/verify-schedule-no-fabrication.js`
 - `scripts/verify-schedule-tolerant-parse.js`
 - `scripts/verify-source-contract.js`

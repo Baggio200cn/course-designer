@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 const FIELDS = [
   ['moma', 'MoMA API Key', '', true],
   ['moma_model_course_context', '资料抽取 · 独立 Model ID', 'deepseek-v4-pro-fy'],
+  ['moma_model_schedule', '教学进度表 · 独立 Model ID', 'deepseek-v4-pro-fy'],
   ['moma_model_text', '教学文字生成 · Model ID', 'kimi-k3'],
   ['moma_model_lecture_formal', '正式讲稿 · Model ID', 'kimi-k3'],
   ['moma_model_vision', '图片理解 · Model ID', 'DoubaoSeed20Lite-auto-c'],
@@ -79,6 +80,7 @@ export default function MomaApiSettings({ api }) {
     </React.Fragment>)}
     <p className="v2-field-note">评测密钥单独填写，可以使用同一 MoMA 账号的密钥，但不会从火山引擎或生成配置自动借用。保存候选不代表评判质量通过。</p>
     <p className="v2-field-note">资料抽取独立于教学文字和讲稿。默认 DeepSeek V4 Pro 关闭深度思考，单次请求等待上限 120 秒，不自动重试；结果仍需老师核对。其他抽取模型不自动套用此推理参数。</p>
+    <p className="v2-field-note">教学进度表独立调用 DeepSeek V4 Pro 时关闭深度思考、使用 JSON 输出，单次等待上限 120 秒；其他模型不套用 DeepSeek 推理参数。正文保存后使用本平台 Seedream 生成课程主题配图，失败可单独补图。</p>
     <p className="v2-field-note">图片理解：读素材图；图片生成：Seedream 直接生成配图；视频生成：Seedance 生成视频。三项用途分别配置，不跨平台借用火山引擎模型。</p>
     <label className="v2-label" htmlFor="moma-image-url">图片生成接口</label>
     <input id="moma-image-url" readOnly value="https://www.mobileopentokenaccess.com/maas/ai/aiFactoryServer/v1/apis/1/v1/images/generations" />

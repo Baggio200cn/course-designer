@@ -160,6 +160,10 @@
      "total": 2
     },
     "headerWarnings": [],
+    "illustration": {
+     "error": "AI 服务暂时不可用，请稍后再试。 详情：golden: schedule image unavailable",
+     "status": "failed"
+    },
     "materialTableApplied": {
      "fields": {},
      "matched": 0,

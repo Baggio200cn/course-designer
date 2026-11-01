@@ -36,8 +36,8 @@ function normalizeImageResponse(payload) {
   return { imageUrl: null, imageBase64: null };
 }
 
-async function postJson(url, apiKey, body) {
-  return postJsonWithRetry(url, apiKey, body, { retries: 2 });
+async function postJson(url, apiKey, body, retries = 2) {
+  return postJsonWithRetry(url, apiKey, body, { retries });
 }
 
 function roundUpToStep(value, step = 64) {
@@ -186,7 +186,7 @@ class ImageGeneratorService {
     throw new Error(`No image returned for prompt: ${String(prompt || '').slice(0, 80)}`);
   }
 
-  async generateImage({ promptFinal, model, sceneType, notebookId, taskId, size, referenceImage }) {
+  async generateImage({ promptFinal, model, sceneType, notebookId, taskId, size, referenceImage, retries = 2 }) {
     const provider = await require('../api/provider-selection').selectedProvider(this.db);
     const isMoma = provider === 'moma';
     const apiKey = isMoma ? await this.db.getApiKey('moma') : await this.getApiKey();
@@ -239,13 +239,13 @@ class ImageGeneratorService {
         }
       }
       try {
-        response = await postJson(`${baseURL}/images/generations`, apiKey, body);
+        response = await postJson(`${baseURL}/images/generations`, apiKey, body, retries);
       } catch (imgErr) {
         if (refDataUri) {
           console.warn('[image-gen] 带参考图请求失败（' + String(imgErr.message || '').slice(0, 120)
             + '），去掉参考图回退纯文生图重试一次');
           delete body.image;
-          response = await postJson(`${baseURL}/images/generations`, apiKey, body);
+          response = await postJson(`${baseURL}/images/generations`, apiKey, body, retries);
         } else {
           throw imgErr;
         }
@@ -276,7 +276,7 @@ class ImageGeneratorService {
           type: 'image',
           size: stat.size,
           tags: ['AI生成', model || 'unknown', sceneType || 'generic'],
-          stage: sceneType === 'structured' ? 'framework' : 'ppt',
+          stage: sceneType === 'schedule' ? 'schedule' : sceneType === 'structured' ? 'framework' : 'ppt',
           category: sceneType === 'structured' ? '信息图' : '教学插图'
         });
       })()

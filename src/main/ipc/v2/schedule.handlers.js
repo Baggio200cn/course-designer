@@ -20,11 +20,12 @@ const scheduleSvc = require('../../services/schedule.service');
 const { resolveProviderConfig, createAiClientByConfig } = require('../../api/provider-config');
 const { exportScheduleWord } = require('../../export/schedule-word');
 const { renameInfo } = require('../../export/write-safe');
+const { generateIllustration, readIllustration } = require('../../services/schedule-illustration.service');
 
 function register(ipcMain, getDeps) {
   // ── 生成 ───────────────────────────────────────────────────────────────
   ipcMain.handle('v2:generateSchedule', async (event, payload = {}) => {
-    const { db, ensureNotebookWorkspaceState } = getDeps();
+    const { db, ensureNotebookWorkspaceState, imageGeneratorService } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
 
@@ -40,8 +41,20 @@ function register(ipcMain, getDeps) {
         return { success: false, error: 'Notebook not found' };
       }
 
-      // AI 客户端
-      const config = await resolveProviderConfig({ payload, db });
+      // 同一任务恢复/手动补图仅处理已保存正文，不再次收费生成文字。
+      const resumeId = payload.illustrationOnly ? payload.artifactId : event?.__job?.checkpoint?.scheduleArtifactId;
+      if (resumeId) {
+        const saved = await db.getArtifactById(Number(resumeId));
+        if (!saved || String(saved.notebookId) !== String(notebookId) || saved.type !== 'schedule_table') {
+          return { success: false, error: '找不到本课程的进度表，请刷新后重试' };
+        }
+        const illustration = await generateIllustration({ db, imageGeneratorService, artifact: saved, event });
+        return { success: true, data: { notebookId, artifactId: saved.id, schedule: saved.content, illustration, illustrationOnly: true } };
+      }
+      if (payload.illustrationOnly) return { success: false, error: '请先保存进度表再生成配图' };
+      await event?.__job?.setProgress?.({ step: 1, total: 2, text: '正在生成教学进度表正文' });
+      // AI 客户端：MoMA 独立进度表用途；Ark 保留原有模型配置。
+      const config = await resolveProviderConfig({ payload, db, purpose: 'schedule' });
       const aiClient = createAiClientByConfig(config);
       if (!aiClient) {
         return { success: false, error: '未配置有效的 AI 客户端（先在右上角"API 配置"里填）' };
@@ -210,11 +223,15 @@ function register(ipcMain, getDeps) {
         },
       });
 
+      await event?.__job?.setCheckpoint?.({ scheduleArtifactId: artifact.id });
+      const illustration = await generateIllustration({ db, imageGeneratorService, artifact, event });
+      await event?.__job?.setProgress?.({ step: 2, total: 2, text: illustration?.status === 'ready' ? '正文和配图已生成，待老师审阅' : '正文已保存，配图失败，可单独补图' });
       return {
         success: true,
         data: {
           notebookId,
           artifactId: artifact?.id,
+          illustration,
           schedule: result.data.schedule,
           // 2026-08-05：篇名溯源校验结果透到界面——让老师看见"哪个篇名不是从你的素材来的"
           anchorCheck: result.data.anchorCheck || null,
@@ -532,6 +549,7 @@ function register(ipcMain, getDeps) {
           notebookId: id,
           artifactId: latest?.id || null,
           schedule: scheduleContent,
+          illustration: await readIllustration(db, latest),
           confirmed: latest?.confirmed || false,
           status: latest?.status || null,
           history: scheduleArtifacts.map((a) => ({
@@ -599,7 +617,8 @@ function register(ipcMain, getDeps) {
         }
       }
       // 2026-08-22 目标被 Word 占用时 exportScheduleWord 会改名另存并返回实际路径
-      const outputPath = await exportScheduleWord({ schedule: exportSchedule, outputPath: requestedPath });
+      const illustration = await readIllustration(db, latest);
+      const outputPath = await exportScheduleWord({ schedule: exportSchedule, outputPath: requestedPath, illustrationPath: illustration?.status === 'ready' ? illustration.imagePath : null });
       const renamed = renameInfo(outputPath);
 
       // 写一条 export artifact，便于 ArtifactPanel 显示

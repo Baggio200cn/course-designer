@@ -22,6 +22,7 @@ const {chromium} = require('playwright-core');
     await page.getByRole('status').filter({hasText:'已保存'}).waitFor();
     const saved=await page.evaluate(()=>window.saved);
     assert.equal(saved.moma_model_course_context,'custom-extractor');
+    assert.equal(saved.moma_model_schedule,'deepseek-v4-pro-fy');
     assert.equal(saved.moma_model_text,'kimi-k3');
     assert.equal(saved.moma_model_judge,'deepseek-v4-pro-fy');
     assert.equal(await page.locator('#moma').getAttribute('type'),'password');
