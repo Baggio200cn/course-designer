@@ -16,7 +16,11 @@ class MomaCourseClient extends ArkCourseClient {
     const extraction = this.purpose === 'course_context';
     const body = { model, messages, max_tokens: maxTokens };
     // This gateway/model combination is tested separately; never apply vendor flags to other models.
-    if (extraction && model === 'deepseek-v4-pro-fy') body.thinking = { type: 'disabled' };
+    if (extraction && model === 'deepseek-v4-pro-fy') {
+      body.thinking = { type: 'disabled' };
+      body.response_format = { type: 'json_object' };
+      body.temperature = 0.1;
+    }
     // Keep an explicit output budget. Unsupported parameters must fail visibly,
     // rather than silently retrying without a cost bound. Do not send Ark flags.
     const response = await postJsonWithRetry(`${this.baseURL}/chat/completions`, this.apiKey,
