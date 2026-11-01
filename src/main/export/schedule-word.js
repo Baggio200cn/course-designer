@@ -17,7 +17,7 @@
 const fs = require('fs');
 const { writeFileSafe } = require('./write-safe');   // 2026-08-22 目标被 Word 占用时自动改名另存
 const {
-  Document, Packer, Paragraph, HeadingLevel, TextRun,
+  Document, Packer, Paragraph, HeadingLevel, TextRun, ImageRun,
   Table, TableRow, TableCell, WidthType, AlignmentType,
   VerticalAlign, BorderStyle, ShadingType, PageOrientation,
 } = require('docx');
@@ -112,7 +112,7 @@ function assertScheduleSchema(schedule) {
   }
 }
 
-async function exportScheduleWord({ schedule, outputPath }) {
+async function exportScheduleWord({ schedule, outputPath, illustrationPath }) {
   assertScheduleSchema(schedule);
   if (!outputPath) {
     throw new Error('[exportScheduleWord] outputPath 必填');
@@ -131,6 +131,17 @@ async function exportScheduleWord({ schedule, outputPath }) {
     spacing: { before: 100, after: 200 },
   }));
 
+  if (illustrationPath) {
+    // Some gateways return JPEG bytes even when the stored filename ends in .png.
+    const sourceImage = fs.readFileSync(illustrationPath);
+    // docx 8 stores ImageRun media as PNG; normalize JPEG responses to real PNG bytes.
+    const imageData = sourceImage[0] === 0xff && sourceImage[1] === 0xd8
+      ? await require('sharp')(sourceImage).png().toBuffer() : sourceImage;
+    children.push(new Paragraph({ alignment: AlignmentType.CENTER, children: [new ImageRun({
+      data: imageData, transformation: { width: 640, height: 360 },
+    })] }));
+    children.push(p('课程主题配图（AI生成，需教师审阅）', FONT.bodySmall, AlignmentType.CENTER));
+  }
   // ── ② 表头信息（2 列网格）──────────────────────────
   const headerInfo = [
     ['学校', header.school || '—'],   // H14/T7：删'广州纺校'硬编码兜底（缺失显示占位横线）

@@ -1331,7 +1331,7 @@ const fakeDb = {
       ok(leftovers54.length === 0 && read('src/main/export/ppt.js').includes('withLockFallback(outputPath, (p) => pptx.writeFile'),
         '导出模块零裸写：' + exportFiles54.length + ' 个 docx/html/pdf 导出 + pptx 全部走 writeFileSafe/withLockFallback（剩余裸写：' + (leftovers54.join(',') || '无') + '）');
       const sh54 = read('src/main/ipc/v2/schedule.handlers.js'); const va54 = read('src/renderer/src/v2/V2App.jsx');
-      ok(sh54.includes('const outputPath = await exportScheduleWord({ schedule: exportSchedule, outputPath: requestedPath })') && sh54.includes('renamed: renamed ? renamed.reason : null')
+      ok(sh54.includes('const outputPath = await exportScheduleWord({ schedule: exportSchedule, outputPath: requestedPath, illustrationPath:') && sh54.includes('renamed: renamed ? renamed.reason : null')
         && va54.includes('if (res?.data?.renamed) window.alert'),
         '进度表导出：handler 用实际写入路径建档并回传 renamed 原因；UI 改名另存时明确提示老师');
       // 行为：模拟 EBUSY（monkeypatch fs.writeFileSync 对原路径抛锁）→ 另存为「（2）」且 renameInfo 能查到

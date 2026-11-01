@@ -293,7 +293,7 @@
        "rejected": 0
       },
       "ontology": {
-       "checked": 9,
+       "checked": 10,
        "hard": 0,
        "soft": 1
       },
@@ -466,7 +466,7 @@
         "count": 1,
         "done": true,
         "endAt": "<ts>",
-        "spanMs": 73,
+        "spanMs": 227,
         "spanText": "不足 1 分钟",
         "stage": "schedule",
         "startAt": "<ts>",
@@ -477,7 +477,7 @@
         "count": 3,
         "done": true,
         "endAt": "<ts>",
-        "spanMs": 616,
+        "spanMs": 625,
         "spanText": "不足 1 分钟",
         "stage": "design",
         "startAt": "<ts>",
@@ -550,7 +550,7 @@
         ]
        }
       ],
-      "totalSpanMs": 2224,
+      "totalSpanMs": 2426,
       "totalSpanText": "不足 1 分钟"
      },
      "stageStats": {

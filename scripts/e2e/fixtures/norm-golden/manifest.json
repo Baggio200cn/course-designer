@@ -35,7 +35,7 @@
     "callShas": [
      "7e1736c039d5319d34f20475d2eb2bfa37174d28644b9b79a9ce5068bad99b1d"
     ],
-    "resultSha256": "35568bf99842f30ddbd152a43171a15ba67a10c8f1a66b0820f58e0da2e7c8cc"
+    "resultSha256": "89b98d3896b78bd1ec5dabe4a50b15fd7d7d7eb41e04d1b5fe36c196f8a4451b"
    },
    "design-L1": {
     "callCount": 1,
@@ -124,7 +124,7 @@
     "callShas": [
      "a9a95ec133e0c3b2c91e5ebf99c49587124848572a2dc63f78b1aec62a07d96f"
     ],
-    "resultSha256": "713c888d15b89ff695cbbf7c1ff8977a4349fadc327a5ba797ac574e3d904ac5"
+    "resultSha256": "dd7c2ededb7c8d4539861f4f324bc8ab320235d74f534da399b2e4e76a8c73fb"
    },
    "infographic": {
     "callCount": 0,
@@ -168,7 +168,7 @@
     "callShas": [
      "a963f787b5edbc71a504199905d32ab45d50b76fed2cba09433320b39b99ce91"
     ],
-    "resultSha256": "01c2c097bb0f00fcc72c618cc21e33c1d58f95cd5878e96b173e1808196ebaa2"
+    "resultSha256": "0949e4925263bf8b79addef4f71a923def0fe69c57b2185662225efb7ce6cb69"
    },
    "design-L1": {
     "callCount": 1,
@@ -257,7 +257,7 @@
     "callShas": [
      "2ec79adbe7db8776622e9efd78baa7a06772437518b5bee3fd2c201892fd6a21"
     ],
-    "resultSha256": "68332f7993596e55f83953477aabad1d1f4197f0826cf3682c4b1c023919d254"
+    "resultSha256": "00ecbc9362838db813cd29b1aaa99895ce34bc17695935d4d28ae9d8d45271a5"
    },
    "infographic": {
     "callCount": 0,
@@ -301,7 +301,7 @@
     "callShas": [
      "047c3b36a1be6102bacd5de86c4418438a2f16d8ba10f2e9d6fe09f080ef70db"
     ],
-    "resultSha256": "f278ba64a5172196dd9d8071ca409ecc8aebccbcd90e8b62b3ba590f83ec64b0"
+    "resultSha256": "9b4c39c10fd90c71edd68df4f1671fdf775f7389df0e2cb272ad9056c7ab3b7a"
    },
    "design-L1": {
     "callCount": 1,
@@ -390,7 +390,7 @@
     "callShas": [
      "209d937188c656fc5e0ead4bfffcc89cacf70556682170e2ba25265f71709842"
     ],
-    "resultSha256": "6b0daa6d5a2312d123e5a7e5ca55a7d14ca2b088e3458cbd670d2861033b6498"
+    "resultSha256": "2b66627d9d297d0c7b495b58f6f593e51a9afdc422f3fe06a3a6fcd92bfb122b"
    },
    "infographic": {
     "callCount": 0,
@@ -434,7 +434,7 @@
     "callShas": [
      "b22726db707cf057ce4d02f54481058636269a041dd9db8b6b8be14905a24c7f"
     ],
-    "resultSha256": "0f0f6b70446978a23af3ba770bc9d1ba6cfee6cbb52fe29a1d096eaade0fe2e8"
+    "resultSha256": "8ba875b653589da13d4e82542c57de660e686cceacf40716ad857ff071a784d1"
    },
    "design-L1": {
     "callCount": 1,
@@ -528,7 +528,7 @@
     "callShas": [
      "6343bff12fab448f8a335209875d4eea50408db6c3b3ffadcc7782f5c86391e5"
     ],
-    "resultSha256": "13921d32f6674d8d0b68454bbae39c88d7b256dac8727ee76b84907fabf3e5a0"
+    "resultSha256": "c1f72986cbffe5f00bf8f7bec94eef219baf5bfb11c7b1faf530cb8c07b2e035"
    },
    "infographic": {
     "callCount": 0,

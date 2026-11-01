@@ -1283,6 +1283,7 @@ export default function V2App() {
       setScheduleState((prev) => ({
         ...prev,
         schedule: loadedSchedule,
+        illustration: d.illustration || null,
         jsonText: loadedSchedule ? JSON.stringify(loadedSchedule, null, 2) : '',
         artifactId: d.artifactId || null,
         confirmed: !!d.confirmed,
@@ -2870,6 +2871,7 @@ export default function V2App() {
       setScheduleState((prev) => ({
         ...prev,
         schedule: sch,
+        illustration: res.data.illustration || null,
         jsonText: JSON.stringify(sch, null, 2),
         artifactId: res.data.artifactId,
         confirmed: false,
@@ -2890,7 +2892,7 @@ export default function V2App() {
         const fieldList = audit.corrections.map((c) => scheduleFieldLabel(c.field)).join(' / ');   // 2026-09-26 B1：中文字段名
         setAssistantStatus(`✅ 教学进度表已生成（系统已修正 AI 编造的 ${audit.count} 处字段：${fieldList}）`);
       } else {
-        setAssistantStatus('✅ 教学进度表已生成。');
+        setAssistantStatus(res.data.illustration?.status === 'ready' ? '✅ 教学进度表及 Seedream 配图已生成，请审阅。' : '⚠ 教学进度表正文已保存，配图未完成，请在进度表中单独补生成。');
       }
     } finally { setBusyKey(''); }
   };
@@ -4176,6 +4178,7 @@ export default function V2App() {
             {/* Phase-9：起点阶段 schedule */}
             {currentStage === 'schedule' ? (
               <ScheduleStage
+                notebookId={selectedNotebookId}
                 scheduleState={scheduleState}
                 setScheduleState={setScheduleState}
                 assistantStatus={assistantStatus}

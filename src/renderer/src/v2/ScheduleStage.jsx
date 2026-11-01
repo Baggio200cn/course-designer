@@ -17,6 +17,7 @@ import ArtifactPanel from './ArtifactPanel';
 import { PreviewFullscreen, PreviewFullscreenToggle } from './PreviewFullscreen';
 
 export default function ScheduleStage({
+  notebookId,
   scheduleState,
   setScheduleState,
   assistantStatus,
@@ -106,6 +107,19 @@ export default function ScheduleStage({
   const [viewMode, setViewMode] = useState('preview');
   // 老师反馈（2026-05-31 三轮）：预览可最大化（撑满窗口），像教学设计
   const [previewFs, setPreviewFs] = useState(false);
+  const [illustrationBusy, setIllustrationBusy] = useState(false);
+  const [illustrationError, setIllustrationError] = useState('');
+  const generateIllustration = async () => {
+    if (!scheduleState.artifactId || illustrationBusy) return;
+    setIllustrationBusy(true); setIllustrationError('');
+    try {
+      const response = await api.generateScheduleV2({ notebookId,
+        artifactId: scheduleState.artifactId, illustrationOnly: true });
+      if (!response?.success) throw new Error(response?.error || '配图生成失败');
+      setScheduleState(prev => ({ ...prev, illustration: response.data.illustration }));
+    } catch (error) { setIllustrationError(error.message); }
+    finally { setIllustrationBusy(false); }
+  };
 
   // 2026-08-06 硬门槛：课次标题/篇名与素材对不上时，禁掉「保存并确认」，不许解锁下游。
   //   之所以拦在"确认"而不是拦在"生成"：老师仍然要能看到 AI 生成了什么、能手改；
@@ -387,7 +401,9 @@ export default function ScheduleStage({
 
               {/* 老师反馈：进度表预览要像教学设计那样【完整文档式】——横幅 + 课程信息 + 教学目的 + 重点难点 + 教学方法 + 进度表 + 考核评价 */}
               {viewMode === 'preview' ? (
-                <SchedulePreviewDocument schedule={schedule} chapterGroups={chapterGroups} courseName={courseName} rows={rows} />
+                <SchedulePreviewDocument schedule={schedule} chapterGroups={chapterGroups} courseName={courseName} rows={rows}
+                  illustration={scheduleState.illustration} onGenerateIllustration={generateIllustration}
+                  illustrationBusy={illustrationBusy || busy} illustrationError={illustrationError} dirty={scheduleState.dirty} />
               ) : null}
 
               {viewMode === 'edit' ? (
@@ -891,7 +907,9 @@ export default function ScheduleStage({
           title={`教学进度表预览 · ${courseName || header.courseName || '课程'}`}
           onClose={() => setPreviewFs(false)}
         >
-          <SchedulePreviewDocument schedule={schedule} chapterGroups={chapterGroups} courseName={courseName} rows={rows} />
+          <SchedulePreviewDocument schedule={schedule} chapterGroups={chapterGroups} courseName={courseName} rows={rows}
+                  illustration={scheduleState.illustration} onGenerateIllustration={generateIllustration}
+                  illustrationBusy={illustrationBusy || busy} illustrationError={illustrationError} dirty={scheduleState.dirty} />
         </PreviewFullscreen>
       ) : null}
     </section>
@@ -1388,10 +1406,22 @@ function ScheduleTextView({ schedule, chapterGroups = [], courseName = '' }) {
   );
 }
 
-function SchedulePreviewDocument({ schedule, chapterGroups = [], courseName = '', rows = [] }) {
+function SchedulePreviewDocument({ schedule, chapterGroups = [], courseName = '', rows = [], illustration, onGenerateIllustration, illustrationBusy, illustrationError, dirty }) {
   return (
     <div className="v2-preview-enhanced">
       <SchedulePreviewBanner schedule={schedule} chapterGroups={chapterGroups} courseName={courseName} rows={rows} />
+      <figure style={{ margin: '20px 0', padding: 16, background: '#f5f8fc', borderRadius: 12 }}>
+        {illustration?.status === 'ready' && illustration.imagePath ? <img
+          src={`${window.__YUKE_WEB__?.base || '/yuke'}/files?p=${encodeURIComponent(illustration.imagePath)}`}
+          alt="教学进度表课程主题配图" style={{ display: 'block', width: '100%', height: 'auto', borderRadius: 8 }} /> : null}
+        <figcaption style={{ marginTop: 8 }}>Seedream 课程主题配图 · AI生成，需老师审阅</figcaption>
+        <p role="status">{illustrationBusy ? '正在处理，请查看下方过程记录…' : illustration?.status === 'ready' ? '配图已保存，导出 Word 时一并带入。' : illustration?.error || '尚未生成配图，可单独生成，无需重新生成正文。'}</p>
+        {illustrationError && <p role="alert">{illustrationError}</p>}
+        {dirty && <p>正文有未保存的修改，请先保存，再更新配图。</p>}
+        {illustration?.status !== 'ready' && <button className="v2-btn" disabled={illustrationBusy || dirty} onClick={onGenerateIllustration}>
+          {illustrationBusy ? '配图处理中…' : illustration?.status === 'stale' ? '更新 Seedream 配图' : '生成 / 补生成 Seedream 配图'}
+        </button>}
+      </figure>
       <ScheduleTextView schedule={schedule} chapterGroups={chapterGroups} courseName={courseName} />
     </div>
   );

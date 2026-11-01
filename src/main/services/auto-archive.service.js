@@ -153,11 +153,13 @@ const STAGE_EXPORT = {
     type: 'schedule_table',
     ext: '.docx',
     courseLevel: true,
-    run: async ({ nb, artifact, outputPath }) => {
+    run: async ({ nb, artifact, outputPath, db }) => {
+      const illustration = await require('./schedule-illustration.service').readIllustration(db, artifact);
       const { exportScheduleWord } = require('../export/schedule-word');
       await exportScheduleWord({
         courseName: nb.name || '课程',
         schedule: artifact.content || {},
+        illustrationPath: illustration?.status === 'ready' ? illustration.imagePath : null,
         outputPath,
       });
     },

@@ -12,11 +12,15 @@ class MomaCourseClient extends ArkCourseClient {
     this.visionEndpointId = visionEndpointId || (purpose === 'vision' ? endpointId : '');
   }
 
-  async request(messages, maxTokens, model = this.endpointId) {
+  async request(messages, maxTokens, model = this.endpointId, options = {}) {
     const extraction = this.purpose === 'course_context';
+    const schedule = this.purpose === 'schedule';
+    const structured = extraction || schedule;
     const body = { model, messages, max_tokens: maxTokens };
+    if (Number.isFinite(options.temperature)) body.temperature = options.temperature;
+    if (options.responseFormat === true || options.responseFormat === 'json_object') body.response_format = { type: 'json_object' };
     // This gateway/model combination is tested separately; never apply vendor flags to other models.
-    if (extraction && model === 'deepseek-v4-pro-fy') {
+    if (structured && model === 'deepseek-v4-pro-fy') {
       body.thinking = { type: 'disabled' };
       body.response_format = { type: 'json_object' };
       body.temperature = 0.1;
@@ -24,7 +28,7 @@ class MomaCourseClient extends ArkCourseClient {
     // Keep an explicit output budget. Unsupported parameters must fail visibly,
     // rather than silently retrying without a cost bound. Do not send Ark flags.
     const response = await postJsonWithRetry(`${this.baseURL}/chat/completions`, this.apiKey,
-      body, { retries: 0, ...(extraction ? { timeoutMs: 120000, timeoutIncludesBody: true } : {}) });
+      body, { retries: 0, ...(structured ? { timeoutMs: 120000, timeoutIncludesBody: true } : {}) });
     if (!response?.choices?.[0]?.message || typeof response.choices[0].message.content !== 'string') {
       throw new Error('MoMA 返回格式与 Chat Completions 文档不一致，需核对接口；未将思考内容当作正文');
     }
@@ -32,14 +36,15 @@ class MomaCourseClient extends ArkCourseClient {
     this.lastMeta.model = String(response.model || model);
     this.lastMeta.provider = 'moma';
     if (!content.trim()) throw new Error(`MoMA 返回正文为空（模型 ${model}；finish_reason=${this.lastMeta.finishReason || 'unknown'}；输出 ${this.lastMeta.tokensOut} tokens，其中推理 ${this.lastMeta.reasoningTokens}；预算 ${maxTokens}）`);
+    if (schedule && this.lastMeta.finishReason === 'length') throw new Error(`进度表输出被截断（${model}；预算 ${maxTokens}）；旧进度表保留，请调整进度表专用模型或预算后重试`);
     return content;
   }
 
-  async chatJson({ systemPrompt, userPrompt, maxTokens = 8000 }) {
+  async chatJson({ systemPrompt, userPrompt, maxTokens = 8000, temperature, responseFormat }) {
     return this.request([
       { role: 'system', content: injectBaseline(systemPrompt) },
       { role: 'user', content: userPrompt },
-    ], maxTokens);
+    ], maxTokens, this.endpointId, { temperature, responseFormat });
   }
 
   async chatVision({ systemPrompt, userPrompt, imageData, imageFormat = 'png', maxTokens = 800 }) {

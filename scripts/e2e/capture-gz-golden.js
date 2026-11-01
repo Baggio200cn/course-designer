@@ -190,6 +190,11 @@ function installFakeFetch(responder) {
     const u = String(url);
     let body = {};
     try { body = JSON.parse(init.body || '{}'); } catch (_) { body = {}; }
+    // v4.11: schedule now requests Seedream after saving its text. Keep this text/education
+    // golden on the explicit image-failure branch; successful media/export is verified separately.
+    if (/\/images\/generations$/.test(u) && String(REC.chain).endsWith('/schedule')) {
+      return { ok: false, status: 503, json: async () => ({}), text: async () => 'golden: schedule image unavailable' };
+    }
     if (/\/embeddings/.test(u)) {
       REC.violations.push({ chain: REC.chain, kind: 'embedding', url: u });
       return { ok: false, status: 400, json: async () => ({ error: { message: 'golden: embeddings disabled' } }), text: async () => 'golden: embeddings disabled' };
