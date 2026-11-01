@@ -101,7 +101,7 @@ async function main() {
     ok(true, '拒绝将生成模型设置为独立评测模型');
     await page.fill('#moma_model_judge', 'deepseek-v4-pro-fy');
     await page.getByRole('button', { name: '保存 MoMA 配置', exact: true }).click();
-    await page.getByText('MoMA 配置已保存。请在上方启用 MoMA 后进行课程测试；正式评测仍需校准。', { exact: true }).waitFor();
+    await page.getByText('✓ MoMA 配置已保存，尚未启用。请在上方选择 MoMA 并点击“启用所选服务商”。', { exact: true }).waitFor();
     await page.getByRole('tab', { name: '火山引擎', exact: true }).click();
     await page.getByRole('tab', { name: 'MoMA', exact: true }).click();
     await page.waitForFunction(() => document.getElementById('moma_model_judge')?.value === 'deepseek-v4-pro-fy');
@@ -112,7 +112,7 @@ async function main() {
     ok(true, '没有MoMA密钥时拒绝启用，不静默回退火山');
     await page.fill('#moma', 'test-moma-key-not-real');
     await page.getByRole('button', { name: '保存 MoMA 配置', exact: true }).click();
-    await page.getByText('MoMA 配置已保存。请在上方启用 MoMA 后进行课程测试；正式评测仍需校准。', { exact: true }).waitFor();
+    await page.getByText('✓ MoMA 配置已保存，尚未启用。请在上方选择 MoMA 并点击“启用所选服务商”。', { exact: true }).waitFor();
     await page.getByRole('button', { name: '启用所选服务商', exact: true }).click();
     await page.getByText('当前生成服务商：MoMA', { exact: true }).waitFor();
     ok(true, '页面启用MoMA，后端持久化实际生成服务商');
