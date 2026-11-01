@@ -2,13 +2,14 @@ import React, { useEffect, useState } from 'react';
 
 const FIELDS = [
   ['moma', 'MoMA API Key', '', true],
+  ['moma_model_course_context', '资料抽取 · 独立 Model ID', 'deepseek-v4-pro-fy'],
   ['moma_model_text', '教学文字生成 · Model ID', 'kimi-k3'],
   ['moma_model_lecture_formal', '正式讲稿 · Model ID', 'kimi-k3'],
   ['moma_model_vision', '图片理解 · Model ID', 'DoubaoSeed20Lite-auto-c'],
   ['moma_model_video', '视频生成 · Seedance 2.5', 'doubao-seedance-2-5-260628'],
   ['moma_model_image', '图片生成 · Seedream 5.0', 'doubao-seedream-5-0-260128'],
   ['moma_judge_key', '独立评测 · API Key', '', true],
-  ['moma_model_judge', '独立评测 · DeepSeek V4 Pro', 'deepseek-v4-pro-fy'],
+  ['moma_model_judge', '独立评测 · Model ID', 'deepseek-v4-pro-fy'],
 ];
 
 export default function MomaApiSettings({ api }) {
@@ -43,6 +44,20 @@ export default function MomaApiSettings({ api }) {
   };
   return <section aria-label="MoMA API 配置">
     <div className="v2-status-box"><span>MoMA 模型配置</span><strong>模型已预填，密钥以密码框隐藏。保存后在上方选择 MoMA 并点击启用，后续任务才使用本页配置。</strong></div>
+    <details><summary>九阶段如何分配推理</summary>
+      <p>本次生效：资料抽取独立使用下方模型，默认关闭 DeepSeek 深度思考。其余阶段保留已保存模型；下列分工是后续隔离测试目标，不表示已自动切换。</p>
+      <ul>
+        <li>备课资料：忠实抽取，不做深度推理；冲突由老师确认。</li>
+        <li>教学进度表：低推理编排，程序核对学时。</li>
+        <li>教学设计：目标、活动、评价对齐需要较强推理。</li>
+        <li>教学课件：文案低推理；难点解释与覆盖核对按需加强。</li>
+        <li>课堂讲稿：依照确认课件成稿，低推理；疑难事实另行核对。</li>
+        <li>课堂测验：命题和答案验证需要较强推理。</li>
+        <li>课后作业：任务难度和评价维度设计需要较强推理。</li>
+        <li>微课视频：脚本与分镜按需推理，图像和视频另用专用模型。</li>
+        <li>实施报告：证据汇总低推理，成效分析按需加强，缺数据留空。</li>
+      </ul>
+    </details>
     <p className="v2-field-note">2026-10-27 最小接口测试：Kimi 文字、豆包读图、DeepSeek V4 Pro 均返回正文；Seedream 返回 2048×2048 图片；Seedance 完成 8 秒视频并下载。接口接通不代表课程生成流程或评测质量已通过。</p>
     <label className="v2-label" htmlFor="moma-chat-url">文本与图片理解接口</label>
     <input id="moma-chat-url" readOnly value="https://www.mobileopentokenaccess.com/maas/ai/aiFactoryServer/v1/apis/1/v1/chat/completions" />
@@ -52,6 +67,7 @@ export default function MomaApiSettings({ api }) {
         value={values[key] || ''} onChange={event => setValues(old => ({ ...old, [key]: event.target.value }))} />
     </React.Fragment>)}
     <p className="v2-field-note">评测密钥单独填写，可以使用同一 MoMA 账号的密钥，但不会从火山引擎或生成配置自动借用。保存候选不代表评判质量通过。</p>
+    <p className="v2-field-note">资料抽取独立于教学文字和讲稿。默认 DeepSeek V4 Pro 关闭深度思考，单次请求等待上限 120 秒，不自动重试；结果仍需老师核对。其他抽取模型不自动套用此推理参数。</p>
     <p className="v2-field-note">图片理解：读素材图；图片生成：Seedream 直接生成配图；视频生成：Seedance 生成视频。三项用途分别配置，不跨平台借用火山引擎模型。</p>
     <label className="v2-label" htmlFor="moma-image-url">图片生成接口</label>
     <input id="moma-image-url" readOnly value="https://www.mobileopentokenaccess.com/maas/ai/aiFactoryServer/v1/apis/1/v1/images/generations" />

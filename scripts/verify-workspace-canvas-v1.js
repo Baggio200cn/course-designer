@@ -2202,7 +2202,7 @@ const fakeDb = {
           // ④ 钩子：根目录检查从「只查 .md」升级为「允许清单」，且源文件 == 已安装
           ok(/ROOT_ALLOW=/.test(hookSrc) && /grep -E '\^\[\^\/\]\+\$'/.test(hookSrc),
           'F99：钩子按允许清单检查根目录全部文件（含二进制），不再只匹配 \\.md$');
-          const installed = path.join(ROOT, '.git/hooks/pre-commit');
+          const installed = path.resolve(ROOT, cp99.execFileSync('git', ['rev-parse', '--git-path', 'hooks/pre-commit'], { cwd: ROOT, encoding: 'utf8' }).trim());
           ok(fs99.existsSync(installed) && fs99.readFileSync(installed, 'utf8') === hookSrc,
           'F99：已安装钩子 == 版本化源文件（此前双向漂移：源多 H4-legacy、装的多 DECISIONS 白名单）');
 
@@ -2212,7 +2212,7 @@ const fakeDb = {
           try {
             fs99.writeFileSync(probe, Buffer.from('89504e470d0a1a0a', 'hex'));
             cp99.execFileSync('git', ['add', '__f99_probe_root.png'], { cwd: ROOT, stdio: 'pipe' });
-            try { cp99.execFileSync('bash', ['.git/hooks/pre-commit'], { cwd: ROOT, stdio: 'pipe', timeout: 30000 }); }
+            try { cp99.execFileSync('bash', [installed.replace(/\\/g, '/')], { cwd: ROOT, stdio: 'pipe', timeout: 30000 }); }
             catch (e) { blocked = e.status === 1; stderr99 = String(e.stdout || ''); }
           } finally {
             try { cp99.execFileSync('git', ['reset', '-q', 'HEAD', '__f99_probe_root.png'], { cwd: ROOT, stdio: 'pipe' }); } catch (e) { /* ignore */ }

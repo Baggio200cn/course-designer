@@ -13,10 +13,14 @@ class MomaCourseClient extends ArkCourseClient {
   }
 
   async request(messages, maxTokens, model = this.endpointId) {
+    const extraction = this.purpose === 'course_context';
+    const body = { model, messages, max_tokens: maxTokens };
+    // This gateway/model combination is tested separately; never apply vendor flags to other models.
+    if (extraction && model === 'deepseek-v4-pro-fy') body.thinking = { type: 'disabled' };
     // Keep an explicit output budget. Unsupported parameters must fail visibly,
     // rather than silently retrying without a cost bound. Do not send Ark flags.
     const response = await postJsonWithRetry(`${this.baseURL}/chat/completions`, this.apiKey,
-      { model, messages, max_tokens: maxTokens }, { retries: 0 });
+      body, { retries: 0, ...(extraction ? { timeoutMs: 120000, timeoutIncludesBody: true } : {}) });
     if (!response?.choices?.[0]?.message || typeof response.choices[0].message.content !== 'string') {
       throw new Error('MoMA 返回格式与 Chat Completions 文档不一致，需核对接口；未将思考内容当作正文');
     }
