@@ -683,7 +683,7 @@ export default function MaterialStage({
 
             <div className="v2-panel">
               <div className="v2-panel-head">
-                <h3>3. 校对章节骨架</h3>
+                <h3>4. 校对章节骨架</h3>
                 <span className="v2-hint">共 {(context.chapters || []).length} 章 · 篇名会直接用于教学进度表</span>
               </div>
               {(context.chapters || []).length === 0 ? (
@@ -706,7 +706,7 @@ export default function MaterialStage({
 
             {/* 专业定位 */}
             <div className="v2-panel">
-              <div className="v2-panel-head"><h3>4. 专业定位</h3><span className="v2-hint">来自人才培养方案 / 专业教学进程表</span></div>
+              <div className="v2-panel-head"><h3>5. 专业定位</h3><span className="v2-hint">来自人才培养方案 / 专业教学进程表</span></div>
               <ul className="v2-bullet-list">
                 <li>专业：{context.programContext?.majorName || <em>未读到</em>} · {context.programContext?.level || ''} · {context.programContext?.courseRole || ''}</li>
                 <li>先修课程：{(context.programContext?.prerequisiteCourses || []).join('、') || <em>未读到</em>}</li>

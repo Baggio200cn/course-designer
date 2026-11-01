@@ -244,7 +244,8 @@ async function _postJsonWithRetryInner(url, apiKey, body, options = {}) {
     //   出图 30-60s；但**讲稿出稿实测常态就要 127-173s**（trace 实证：同一 17826 字
     //   prompt 耗时 140/167/173/525/542s，端点速度波动极大），180s 余量几乎为零，
     //   端点稍慢即超时，重试 2 次共耗 9 分钟仍失败＝白烧三次算力。
-    timeoutMs = 300000
+    timeoutMs = 300000,
+    timeoutIncludesBody = false
   } = options;
 
   let lastNetworkError = null;
@@ -253,6 +254,7 @@ async function _postJsonWithRetryInner(url, apiKey, body, options = {}) {
     // 秒停：发起前若已取消，立即快速失败（不再发 fetch）
     if (isGenerationCancelled()) throw makeCancelledError();
     let response;
+    let timedRaw;
     const ctrl = new AbortController();
     _activeControllers.add(ctrl);
     let timedOut = false;
@@ -268,6 +270,7 @@ async function _postJsonWithRetryInner(url, apiKey, body, options = {}) {
         body: JSON.stringify(body),
         signal: ctrl.signal
       });
+      if (timeoutIncludesBody) timedRaw = await response.text();
     } catch (networkErr) {
       clearTimeout(timer);
       _activeControllers.delete(ctrl);   // 用完移除，防泄漏
@@ -303,7 +306,7 @@ async function _postJsonWithRetryInner(url, apiKey, body, options = {}) {
     clearTimeout(timer);               // fetch 已返回，撤销超时
     _activeControllers.delete(ctrl);   // fetch 已返回，移除注册
 
-    const raw = await response.text();
+    const raw = timeoutIncludesBody ? timedRaw : await response.text();
     if (response.ok) {
       try {
         return raw ? JSON.parse(raw) : {};

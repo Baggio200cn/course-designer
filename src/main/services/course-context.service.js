@@ -14,6 +14,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const { reconcileExplicit } = require('./course-context-explicit');
 
 const PROMPT_PATH = path.join(__dirname, '../../../prompts/course-context-extract.md');
 
@@ -226,6 +227,7 @@ async function extractSingle({ aiClient, materials = [], courseMeta = {} }) {
     return { success: false, error: `解析失败：${e.message}`, raw: String(raw || '').slice(0, 500) };
   }
 
+  if (aiClient.purpose === 'course_context' && list.length === 1) parsed = reconcileExplicit(parsed, list[0]);
   const context = normalizeContext(parsed, {
     sources: list.map((m) => ({
       kind: m.kind || '其他', fileName: m.fileName || '未命名', chars: String(m.text || '').length,
@@ -295,7 +297,7 @@ async function extractOne({ aiClient, material, index, total, courseMeta = {} })
     '请按 system 指令抽取，输出严格 JSON。本份没写到的字段留空进 unresolved，**绝不编造**，也不要用常识补别的文件里才有的信息。',
   ].join('\n');
   const raw = await aiClient.chatJson({ systemPrompt: loadPrompt(), userPrompt, temperature: 0.1, maxTokens: 6000 });
-  const parsed = parseJson(raw);
+  const parsed = aiClient.purpose === 'course_context' ? reconcileExplicit(parseJson(raw), material) : parseJson(raw);
   const chars = String(material?.text || '').length;
   return {
     kind, fileName, chars, raw,
