@@ -88,7 +88,14 @@ function parseJson(raw) {
   const start = text.indexOf('{');
   const end = text.lastIndexOf('}');
   if (start < 0 || end <= start) throw new Error('AI 未返回 JSON（找不到 { }）');
-  return JSON.parse(text.slice(start, end + 1));
+  const parsed = JSON.parse(text.slice(start, end + 1));
+  // Empty array items are a malformed extraction, not evidence of missing facts.
+  for (const key of ['chapters', 'competencies', 'unresolved']) {
+    if (Array.isArray(parsed[key]) && parsed[key].some(item => !item || typeof item !== 'object' || Array.isArray(item) || Object.keys(item).length === 0)) {
+      throw new Error(`AI 返回的 ${key} 含空白或无效条目，不能视为抽取完成`);
+    }
+  }
+  return parsed;
 }
 
 /** 归一化 + 兜底：保证下游拿到稳定结构，且**不替 AI 补任何教学内容** */

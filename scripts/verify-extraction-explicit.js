@@ -14,3 +14,13 @@ assert.equal(reconcile({}, {kind:'课程标准',text:'总学时18。总学时20�
 assert.equal(reconcile({}, {kind:'课程标准',text:'第一章：变量，6学时。'}).totalHours,undefined);
 assert.deepEqual(reconcile({chapters:[{title:'其他章',hours:3}]},material).chapters,[{title:'其他章',hours:3}]);
 console.log('Explicit source reconciliation: omissions, contradictions, unknowns, no inference passed');
+(async()=>{
+  const {extract}=require('../src/main/services/course-context.service');
+  for(const field of ['chapters','competencies','unresolved']) {
+    const result=await extract({aiClient:{chatJson:async()=>JSON.stringify({[field]:[{}]})},materials:[material]});
+    assert.equal(result.success,false,field+' empty entries rejected');
+  }
+  const missing=await extract({aiClient:{chatJson:async()=>JSON.stringify({chapters:[],competencies:[],unresolved:[]})},materials:[{kind:'其他',text:'无可核对的课程信息'}]});
+  assert.equal(missing.success,true,'empty lists remain legal unknowns');
+  console.log('Empty extraction entries rejected without inventing missing facts');
+})().catch(error=>{console.error(error);process.exitCode=1;});
