@@ -1,3 +1,4 @@
+const visualReview = require('./ppt-visual-review');
 const JIMENG_URL = 'https://jimeng.jianying.com/ai-tool/generate';
 const PEXO_URL = 'https://pexo.ai/home';
 const PEXO_CODE = '2ANM9M';
@@ -681,6 +682,7 @@ function buildPptTextFramework({ courseName, template, pages }) {
 }
 
 function ensurePptImagePromptForPage(page, { courseName, template, imageAspect, imageQuality }) {
+  if (page && (page.visualReview || visualReview.routePage(page)==='diagram')) return visualReview.clearNonAiPrompt(page);
   if (!page || !page.needImage || String(page.imagePrompt || '').trim()) return page;
   return {
     ...page,

@@ -1167,6 +1167,12 @@ function createV2Runtime(deps = {}) {
           const notebook = await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId));
           if (!notebook) throw new Error('Notebook not found');
           const rawPage = normalizePptPage(payload.page || {}, 0);
+          const visualIssue = require('../../shared/ppt-visual-review').generationIssue(rawPage);
+          if (visualIssue) throw new Error(visualIssue);
+          if (rawPage.visualReview?.worldFingerprint && typeof db.getWorkflowState === 'function') {
+            const world = (await db.getWorkflowState(notebookId))?.visualWorld || {anchors:[],mode:'auto'};
+            if (require('../services/visual-world.service').worldFingerprint(world) !== rawPage.visualReview.worldFingerprint) throw new Error('视觉世界已更新，请重新打开配图预检核对来源');
+          }
           let page = rawPage;
           if (!page.id) throw new Error('page.id is required');
           if (!page.needImage) throw new Error('Current page does not require image');
@@ -1282,6 +1288,7 @@ function createV2Runtime(deps = {}) {
             } catch (error) {
               const why = getErrorMessage(error);
               console.warn(`[image-gen] ${pTag} 内容图代码渲染失败，回落文生图：${why}`);
+              if (page.visualReview?.version === 1) throw new Error(`代码图渲染失败，未调用生图模型：${why}`);
               failed.push(`内容图渲染失败（已回落文生图）：${why}`);
             }
           }
@@ -1336,10 +1343,11 @@ function createV2Runtime(deps = {}) {
 
           // 仅当不是内容图（无渲染结果）才走文生图候选（实景插图）
           if (!successResults.length) {
+            if (page.visualReview?.version === 1 && require('../../shared/ppt-visual-review').routePage(page)==='diagram') throw new Error('代码图未能渲染，未调用生图模型');
             await runCandidateLoop(promptLocked, '');
             // F14 ②：老师自定义提示词被预审拦截 → 降级为页型默认场景重试一轮（提示词原文不动）
             const hadCustom = Boolean(String(page.imagePrompt || '').trim());
-            if (!successResults.length && hadCustom && failed.some(isSensitiveBlock)) {
+            if (!page.visualReview && !successResults.length && hadCustom && failed.some(isSensitiveBlock)) {
               console.warn(`[image-gen] P${page.pageNumber || '?'} 提示词被平台内容预审拦截，回退页型默认场景重试一次`);
               const fallbackLocked = buildPptLockedPrompt({
                 courseName, page, template,

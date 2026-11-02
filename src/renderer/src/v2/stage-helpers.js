@@ -1,3 +1,4 @@
+import visualReview from '../../../shared/ppt-visual-review';
 export const JIMENG_URL = 'https://jimeng.jianying.com/ai-tool/generate';
 // 2026-08-26 F19⑦：自有微课创作平台（老师后续自行优化该站点）
 export const YUKE_STUDIO_URL = 'https://115.190.155.2/';
@@ -699,6 +700,7 @@ export function stripBakedImageSafety(prompt) {
 }
 
 export function ensurePptImagePromptForPage(page, { courseName, template, imageAspect, imageQuality }) {
+  if (page && (page.visualReview || visualReview.routePage(page)==='diagram')) return visualReview.clearNonAiPrompt(page);
   if (!page || !page.needImage) return page;
   // 吕老师反馈(2026-06)：老师"提示词改不了，一改又回来"。
   //   真根因：旧逻辑(enhanceAiImagePromptWithSafety)把"人物构图/零文字铁律/风格禁区"等规则

@@ -558,7 +558,7 @@ function validatePptStage(pptData = {}, options = {}) {
     const pageNumber = Number(page.pageNumber) || index + 1;
     if (!nonEmpty(page.title)) pagesMissingTitle.push(pageNumber);
     if (!nonEmpty(page.summary)) pagesMissingSummary.push(pageNumber);
-    if (page.needImage && !nonEmpty(page.imagePrompt)) pagesMissingImagePrompt.push(pageNumber);
+    if (page.needImage && !require('../services/diagram-renderer.service').diagramRenderDecision(page).render && !nonEmpty(page.imagePrompt)) pagesMissingImagePrompt.push(pageNumber);
     if (page.needImage && !nonEmpty(page.sourceSection)) pagesMissingSourceSection.push(pageNumber);
     // R6：识别 manual_review 标记（M7.5.5 PPT 配图 vision 审核失败时由 pipeline 标记）
     if (page.qualityStatus === 'manual_review' || page.needsManualReview === true) {

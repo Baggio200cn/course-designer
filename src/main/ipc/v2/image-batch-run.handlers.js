@@ -95,6 +95,9 @@ function register(ipcMain, getDeps) {
         if (!pages.length) return { success: false, error: '上次的配图已经全部完成，没有要续的' };
       }
       pages = pages.filter((p) => p && p.id != null).map(cleanPage);
+      const visualReview = require('../../../shared/ppt-visual-review');
+      const blocked = pages.find(p => visualReview.generationIssue(p));
+      if (blocked) return {success:false,error:`P${blocked.pageNumber}: ${visualReview.generationIssue(blocked)}`};
       const seen = new Set(); pages = pages.filter((p) => (seen.has(String(p.id)) ? false : (seen.add(String(p.id)), true)));
       if (!pages.length) return { success: false, error: '没有要配图的页面' };
       if (pages.length > MAX_PAGES) return { success: false, error: `一次最多 ${MAX_PAGES} 页，请按节分批` };

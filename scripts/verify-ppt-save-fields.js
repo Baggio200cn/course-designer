@@ -299,6 +299,36 @@ async function partRoundTrip() {
   return nb;
 }
 
+async function partVisualReview(nb) {
+  const vr=require('../src/shared/ppt-visual-review');
+  await dbq(db=>db.upsertWorkflowState(nb,{visualWorld:{mode:'course',anchors:[{term:'平缝机',kind:'实物',enabled:true,sourceId:'M1',sourceName:'教材',evidence:'平缝机',why:'核对设备结构',grounding:'direct',lessonNumbers:[1]}]}}));
+  fakeAi=()=>{throw new Error('只读预检不应调用AI');};
+  const ps=LESSON().map(p=>({...p,_lessonNumber:1}));
+  const read=await call('v2:pptStoryboardPrompts',{notebookId:nb,lessons:[1],pages:ps,checkOnly:true});
+  ok(read.success && read.data.counts.ai===2 && read.data.counts.diagram===1,'只读预检走真实handler，2张AI配图与1张代码图分开，无AI调用');
+  if (!read.success) return;
+  const preview=read.data.pages;
+  const pending=await call('v2:generatePptPageCandidates',{notebookId:nb,page:preview[0]});
+  ok(!pending.success && /核对/.test(pending.error),'真实生成入口拒绝尚未人审的画面方案');
+  for (const p of preview) Object.assign(p.visualReview,{teachingUse:'核对设备和教学步骤',confirmed:true,reviewedSnapshot:vr.snapshot(p)});
+  await call('v2:savePptStage',{notebookId:nb,pptPages:preview,lessonContext:{lessonNumber:1,topic:'平缝基础',totalHours:2},templateKey:'pro_minimalist'});
+  const back=await call('v2:getPptStageData',nb);
+  const saved=back.data.pptData.pptPages;
+  ok(saved.every(vr.isReviewed),'真实保存读回保留逐页核对凭据，JSONB键序不影响有效性');
+  const original=IGS.prototype.renderDiagram;const previous=imgCalls.t2i;
+  IGS.prototype.renderDiagram=async()=>{throw new Error('模拟代码渲染故障');};
+  const failed=await call('v2:generatePptPageCandidates',{notebookId:nb,page:saved.find(p=>p.pageNumber===3)});
+  IGS.prototype.renderDiagram=original;
+  ok(!failed.success && /代码图渲染失败/.test(failed.error) && imgCalls.t2i===previous,'代码图渲染失败不回退付费文生图');
+  fakeAi=()=>JSON.stringify({board:[{page:1,visual:'工作台上平缝机侧面特写',concept:'设备',anchors:['平缝机']}]});
+  const reordered=await call('v2:pptStoryboardPrompts',{notebookId:nb,lessons:[1],pages:ps});
+  ok(reordered.success && reordered.data.counts.ai===1 && reordered.data.counts.diagram===1 && reordered.data.counts.pending===1,'重排部分返回：1AI+1代码+1待修订，遗漏不报全成功');
+  ok(reordered.data.pages.find(p=>p.pageNumber===2).imagePrompt==='','未返回页旧词被清除');
+  const unchanged=await call('v2:getPptStageData',nb);
+  ok(unchanged.data.pptData.pptPages.every(vr.isReviewed),'重排仅候选，不自动覆盖老师已保存稿');
+  fakeAi=()=>'{}';
+}
+
 async function partConsumers(nb) {
   console.log('\n④ 出图入口拿得到 diagram（渲染器打桩：只验分支，不验离屏渲染本身）');
   const g = await call('v2:getPptStageData', nb);
@@ -475,6 +505,7 @@ function partMutation() {
   partStatic();
   bootServer();
   const nb = await partRoundTrip();
+  await partVisualReview(nb);
   await partConsumers(nb);
   await partRegenerate(nb);
   await partCompositeStale();

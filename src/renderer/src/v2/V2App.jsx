@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import ImagePromptReview from './workbench/ImagePromptReview';
+import visualReview from '../../../shared/ppt-visual-review';
 import MomaApiSettings from './components/MomaApiSettings';
 import ProviderSelector from './components/ProviderSelector';
 import { compositePageSlide } from './slide-compositor';   // 2026-09-27 合成模块（页面端 / 服务器端同源）
@@ -2387,12 +2389,24 @@ export default function V2App() {
   const applyImagePromptPreview = async (start) => {
     const prev = imagePromptPreview;
     if (!prev) return;
-    const byId = new Map(prev.items.map((x) => [x.id, String(x.prompt || '').trim()]));
-    const nextPages = arr(pptStateRef.current.pptPages).map((p) => (byId.has(p.id) ? { ...p, imagePrompt: byId.get(p.id) } : p));
+    if (prev._regen || prev._saving) return;
+    if (start && prev.items.some(p => visualReview.generationIssue(p))) return;
+    setImagePromptPreview(p => ({ ...p, _saving:true, error:'' }));
+    try {
+    const byId = new Map(prev.items.map(p => [`${p._lessonNumber}:${p.id}`, p]));
+    const nextPages = arr(pptStateRef.current.pptPages).map(p => {
+      const reviewed=byId.get(`${p._lessonNumber}:${p.id}`);
+      if (!reviewed) return p;
+      if (visualReview.pageContent(p)!==visualReview.pageContent(reviewed) || p.title!==reviewed.title) throw new Error('页面内容已更新，请重新打开预检');
+      return { ...p, imagePrompt:reviewed.imagePrompt, visualReview:reviewed.visualReview };
+    });
     const nextState = { ...pptStateRef.current, pptPages: nextPages };
+    if (!await savePptStage(nextState, { skipStateUpdate:true })) {
+      setImagePromptPreview(p=>({...p,_saving:false,error:'保存失败，修改仍保留在面板内；未启动生成。'}));
+      return;
+    }
     setPptState(nextState);
     pptStateRef.current = nextState;
-    await savePptStage(nextState, { skipStateUpdate: true });
     if (start) {
       setImagePromptPreview(null);
       await handleBatchGenerateImages({ ...prev.opts, _confirmedPrompts: true });
@@ -2400,6 +2414,24 @@ export default function V2App() {
       setAssistantStatus('✅ 配图提示词已保存（尚未生成——再点批量配图会带着新提示词进预检）');
       setImagePromptPreview(null);
     }
+    } catch(e) { setImagePromptPreview(p=>p?{...p,_saving:false,error:e.message}:p); }
+  };
+
+  const reorderImagePrompts = async () => {
+    const current=imagePromptPreview;
+    if (!current || current._regen || current._saving) return;
+    setImagePromptPreview(p=>({...p,_regen:true,error:''}));
+    try {
+      const lessons=[...new Set(current.items.map(p=>Number(p._lessonNumber)).filter(Boolean))];
+      const r=await api.pptStoryboardPromptsV2({notebookId:selectedNotebookId,lessons,pages:current.items});
+      if (!r?.success) throw new Error(r?.error || '重排失败');
+      const byPage=new Map((r.data?.pages || []).map(p=>[`${p._lessonNumber}:${p.pageNumber}`,p]));
+      setImagePromptPreview(prev=>prev?{...prev,items:prev.items.map(p=>{
+        const next=byPage.get(`${p._lessonNumber}:${p.pageNumber}`);
+        return next ? {...next,id:p.id} : {...p,imagePrompt:'',visualReview:{version:1,route:'pending',confirmed:false,issues:['本页未返回新方案，旧提示词已清除。']}};
+      })}:prev);
+    } catch(e) { setImagePromptPreview(p=>p?{...p,error:e.message}:p); }
+    finally { setImagePromptPreview(p=>p?{...p,_regen:false}:p); }
   };
 
   const handleBatchGenerateImages = async (opts = {}) => {
@@ -2440,14 +2472,23 @@ export default function V2App() {
           }
         );
         return {
-          id: p.id, pageNumber: p.pageNumber, lessonNumber: Number(p._lessonNumber) || 0,
-          title: p.title || '', pageType: p.pageType || '',
-          prompt: String(normalized.imagePrompt || '').trim(),
+          ...normalized, _lessonNumber:Number(p._lessonNumber) || 0,
+          imagePrompt:String(normalized.imagePrompt || '').trim(),
         };
       });
-      setImagePromptPreview({ opts, items });
+      setImagePromptPreview({opts,items,_regen:true});
+      try {
+        const lessons=[...new Set(items.map(p=>p._lessonNumber).filter(Boolean))];
+        const r=await api.pptStoryboardPromptsV2({notebookId:selectedNotebookId,lessons,pages:items,checkOnly:true});
+        if (!r?.success || r.data?.pages?.length!==items.length) throw new Error(r?.error || '页面来源读取不完整');
+        setImagePromptPreview({opts,items:r.data.pages});
+      } catch(e) {
+        setImagePromptPreview({opts,items:items.map(p=>({...p,imagePrompt:'',visualReview:{version:1,route:'pending',confirmed:false,issues:['来源读取失败，尚未核对；请关闭后重新打开。']}})),error:e.message});
+      }
       return;
     }
+    const blocked=pagesToGenerate.find(p=>visualReview.generationIssue(p));
+    if (blocked) { window.alert(`P${blocked.pageNumber}：${visualReview.generationIssue(blocked)}`);return; }
     const n = pagesToGenerate.length;
     const lnSet = [...new Set(pagesToGenerate.map((p) => Number(p._lessonNumber) || 0).filter(Boolean))].sort((a, b) => a - b);
     // F64（2026-08-27 老师「保存并开始生成点击没反应」）：预检面板的按钮本身就是明确
@@ -4382,66 +4423,8 @@ export default function V2App() {
       )}
 
       {/* F52b（2026-08-27 老师）：批量配图提示词预检——先看/改每页提示词，保存后按新内容生成 */}
-      {imagePromptPreview ? (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'rgba(15,23,42,.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-          <div style={{ width: 'min(860px, 94vw)', maxHeight: '86vh', display: 'flex', flexDirection: 'column', background: '#fff', borderRadius: 12, boxShadow: '0 20px 60px rgba(0,0,0,.3)' }}>
-            <div style={{ padding: '14px 18px', borderBottom: '1px solid #E2E8F0' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                <div style={{ fontSize: 15, fontWeight: 700, color: '#0F172A', flex: 1 }}>📝 配图提示词预检（{imagePromptPreview.items.length} 页）</div>
-                {/* F59：存量课件的提示词是叙事板上线前的旧词——一键让 AI 按隐喻库重排意象，
-                    只改提示词不动文字内容；结果先进面板给老师过目，保存才落库 */}
-                <button className="v2-btn v2-btn-xs" disabled={!!imagePromptPreview._regen}
-                  title="让 AI 为这批页按隐喻手法库重新设计意象（每页一个不同隐喻，整批查重）——只改提示词，不动课件文字"
-                  onClick={async () => {
-                    setImagePromptPreview((prev) => ({ ...prev, _regen: true }));
-                    try {
-                      const lns = [...new Set(imagePromptPreview.items.map((x) => x.lessonNumber).filter(Boolean))];
-                      const r = await api.pptStoryboardPromptsV2({ notebookId: selectedNotebookId, lessons: lns });
-                      if (!r?.success) { window.alert(`重排失败：${r?.error || '未知'}`); return; }
-                      const map = r.data.prompts || {};
-                      setImagePromptPreview((prev) => prev ? ({
-                        ...prev,
-                        items: prev.items.map((x) => (map[x.id] ? { ...x, prompt: map[x.id] } : x)),
-                      }) : prev);
-                      setAssistantStatus(`🎬 已重排 ${r.data.count} 页意象（每页一个隐喻，整批查重）——过目/修改后点「保存并开始生成」`);
-                    } finally {
-                      setImagePromptPreview((prev) => prev ? ({ ...prev, _regen: false }) : prev);
-                    }
-                  }}>
-                  {imagePromptPreview._regen ? '⏳ AI 重排中（约 20-40 秒）…' : '🎬 AI 重排意象（仅提示词）'}
-                </button>
-              </div>
-              <div style={{ fontSize: 12, color: '#64748B', marginTop: 4, lineHeight: 1.7 }}>
-                下面是每页要发给绘图 AI 的<b>场景描述</b>，可直接修改——写清"画什么、什么氛围"，与本页内容强相关的描述出图相关性最好。
-                风格（配图风格参考/模板）与安全约束（零文字/人物规则）会在生成时自动附加，无需在这里写。
-              </div>
-            </div>
-            <div style={{ flex: 1, overflowY: 'auto', padding: '10px 18px' }}>
-              {imagePromptPreview.items.map((it, j) => (
-                <div key={it.id} style={{ marginBottom: 12 }}>
-                  <div style={{ fontSize: 12.5, fontWeight: 600, color: '#334155', marginBottom: 4 }}>
-                    {it.lessonNumber ? `第${it.lessonNumber}节 · ` : ''}P{it.pageNumber}「{it.title}」<span style={{ color: '#94A3B8', fontWeight: 400 }}>（{it.pageType}）</span>
-                  </div>
-                  <textarea
-                    value={it.prompt}
-                    rows={3}
-                    onChange={(e) => setImagePromptPreview((prev) => ({
-                      ...prev,
-                      items: prev.items.map((x, k) => (k === j ? { ...x, prompt: e.target.value } : x)),
-                    }))}
-                    style={{ width: '100%', boxSizing: 'border-box', fontSize: 12.5, lineHeight: 1.6, padding: 8, border: '1px solid #CBD5E1', borderRadius: 6, fontFamily: 'inherit' }}
-                  />
-                </div>
-              ))}
-            </div>
-            <div style={{ padding: '12px 18px', borderTop: '1px solid #E2E8F0', display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-              <button className="v2-btn" onClick={() => setImagePromptPreview(null)}>取消</button>
-              <button className="v2-btn" onClick={() => applyImagePromptPreview(false)}>💾 只保存修改（先不生成）</button>
-              <button className="v2-btn v2-btn-primary" onClick={() => applyImagePromptPreview(true)}>💾 保存并开始生成 {imagePromptPreview.items.length} 张</button>
-            </div>
-          </div>
-        </div>
-      ) : null}
+      {imagePromptPreview ? <ImagePromptReview state={imagePromptPreview} setState={setImagePromptPreview}
+        onReorder={reorderImagePrompts} onSave={applyImagePromptPreview} onClose={() => setImagePromptPreview(null)} /> : null}
 
       {/* v4.3.3 功能4：阶段卡卡通老师助手对话框 */}
       {assistantStage ? (

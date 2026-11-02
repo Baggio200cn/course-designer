@@ -942,6 +942,7 @@ function normalizePptPage(page = {}, index = 0) {
   const dropBadType = (key, v) => console.warn(`[normalizePptPage] P${index + 1} ${key} 类型不对（${Array.isArray(v) ? 'array' : typeof v}），已丢弃`);
   const isPlainObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
   // diagram：步骤页 / diagram-center 版式的结构化流程图数据（diagram-renderer 代码渲染出图、数字条数一致、L3 判官都读它）
+  if (page.visualReview != null) { if (isPlainObject(page.visualReview)) extras.visualReview = page.visualReview; else dropBadType('visualReview', page.visualReview); }
   if (page.diagram != null) { if (isPlainObject(page.diagram)) extras.diagram = page.diagram; else dropBadType('diagram', page.diagram); }
   // imageCaption：配图图注（合成层叠真字体）；compositeImagePath：合成整页图（导出优先嵌入、预览显示）；
   //   sourceDesignSection：本页对应的教学设计字段（新流程权威字段，讲稿按 PPT 生成时读）
