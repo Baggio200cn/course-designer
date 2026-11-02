@@ -1,5 +1,7 @@
 # .claude/ — 项目治理知识库
 
+职业教育配图审阅使用 [vocational-visual-review](skills/vocational-visual-review/SKILL.md)：核查来源、科学性、教学用途，分开记录方案核对与实图审核。
+
 > **目的**：把"散落在 CLAUDE.md 一个大文件里"的项目知识，按"知识分层 + 身份证 + 三种状态"重新组织。
 > **理论依据**：参考"如何避免 Claude Code 的'现场补丁'越堆越乱"信息图（2026-05-02 引入）。
 

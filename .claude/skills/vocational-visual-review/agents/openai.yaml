@@ -1,0 +1,4 @@
+interface:
+  display_name: "职业教育配图核查"
+  short_description: "核对配图真实性、科学性、教学用途及来源，区分方案确认与实际图片审核"
+  default_prompt: "使用 $vocational-visual-review 核对这些课件的逐页配图方案，列出来源、教学对应关系和待核对问题。"

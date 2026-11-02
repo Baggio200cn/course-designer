@@ -434,14 +434,15 @@ function register(ipcMain, getDeps) {
       if (!notebookId || !lessons.length) return { success: false, error: '缺 notebookId / lessons' };
       const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
-      const aiClient = await createAiClient(payload, 'visual_world');
-      if (!aiClient) return { success: false, error: '未配置 AI 客户端' };
       // F59：只返回新提示词不落库；2026-09-08 起走 generateStoryboardAudited（内部仍是 generateVisualStoryboard + 取材审计 + 定点重排）
       const { generateStoryboardAudited, withConcurrency } = require('../../script/ppt-pipeline-v2');
       const kgSvc = require('../../services/knowledge-graph.service');
       const arts = await db.listArtifacts({ notebookId }) || [];
       const byLesson = kgSvc.latestByLesson(arts, 'ppt_outline');
-      const visualWorld = await ensureVisualWorld(db, notebookId, await db.getWorkflowState(notebookId), { notebook, designs: arts.filter((a) => a && a.type === 'design_doc' && a.confirmed) });   // 2026-09-08 本课视觉世界
+      const visualWorld = (await db.getWorkflowState(notebookId))?.visualWorld || { anchors: [], mode: 'auto' };
+      const vr = require('../../../shared/ppt-visual-review');
+      const worldFingerprint = require('../../services/visual-world.service').worldFingerprint(visualWorld);
+      const reviewedPages = [];
       const receipts = {};
       const courseContext = {
         industryScenarios: notebook.industryScenarios || '', jobTargets: notebook.jobTargets || '',
@@ -452,27 +453,31 @@ function register(ipcMain, getDeps) {
       // 2026-09-08 老师拍板「A+B」：各节叙事板互不依赖 → 4 路并行（与课件页面并行同一个 withConcurrency）
       await withConcurrency(lessons, 4, async (ln) => {
         const artifact = byLesson.get(ln);
-        const pages = Array.isArray(artifact?.content?.pptPages) ? artifact.content.pptPages
+        const storedPages = Array.isArray(artifact?.content?.pptPages) ? artifact.content.pptPages
           : Array.isArray(artifact?.content?.pages) ? artifact.content.pages : [];
+        const pages = Array.isArray(payload.pages) ? payload.pages.filter(p => Number(p._lessonNumber) === ln) : storedPages;
         const imgPages = pages.filter((p) => p && p.needImage);
         if (!imgPages.length) return;
-        const { board, receipt } = await generateStoryboardAudited({
+        const aiPages = imgPages.filter(p => vr.routePage(p) !== 'diagram');
+        const aiClient = payload.checkOnly || !aiPages.length ? null : await createAiClient(payload, 'visual_world');
+        if (!payload.checkOnly && aiPages.length && !aiClient) throw new Error('未配置视觉编排模型');
+        const { board, receipt } = payload.checkOnly || !aiPages.length ? { board: null, receipt: null } : await generateStoryboardAudited({
           aiClient,
-          pages: imgPages,
+          pages: aiPages,
           courseName: notebook.name || '课程',
           lessonTopic: String(artifact?.content?.lessonContext?.topic || artifact?.metadata?.topic || ''),
           courseContext,
           visualWorld: require('../../services/visual-world.service').worldForLesson(visualWorld, ln),
         });
         if (receipt) receipts[ln] = receipt;
-        if (!board) return;
         for (const p of imgPages) {
-          const b = board.get(Number(p.pageNumber));
-          if (b && b.visual && !/代码渲染页/.test(b.visual)) { prompts[p.id] = b.visual; boardPages++; }
+          const b = board?.get(Number(p.pageNumber));
+          const next = vr.makeReview({ ...p, _lessonNumber:ln }, { world:visualWorld, lessonNumber:ln, board:b, reordering:!payload.checkOnly, fingerprint:worldFingerprint });
+          reviewedPages.push(next);
+          if (next.visualReview.route === 'ai') { prompts[p.id] = next.imagePrompt; boardPages++; }
         }
       });
-      if (!boardPages) return { success: false, error: '叙事板没有产出可用意象（AI 返回空或全部为代码渲染页）——请重试' };
-      return { success: true, data: { prompts, count: boardPages, receipts } };
+      return { success: true, data: { prompts, count: boardPages, receipts, pages:reviewedPages, counts:vr.counts(reviewedPages) } };
     } catch (e) {
       console.error('[v2:pptStoryboardPrompts] 异常：', e);
       return { success: false, error: e.message };

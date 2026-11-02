@@ -34,6 +34,7 @@ function lessonMetaFromDesign(a) {
 // 与前端 normalizePptPagesWithPrompts 的服务端最小等价（autopath 同款）：缺 imagePrompt 的页给一句确定性描述
 function ensurePagePrompts(pages, courseName) {
   return (Array.isArray(pages) ? pages : []).map((p, i) => {
+    if (p && (p.visualReview || require('../../../shared/ppt-visual-review').routePage(p)==='diagram')) return require('../../../shared/ppt-visual-review').clearNonAiPrompt(p);
     if (p && String(p.imagePrompt || '').trim()) return p;
     const key = Array.isArray(p && p.keyContent) ? p.keyContent.join('；') : String((p && p.keyContent) || '');
     return { ...p, imagePrompt: `${courseName || '课程'}·${(p && p.title) || '第 ' + (i + 1) + ' 页'}：${key.slice(0, 80)}。扁平插画，无文字。` };

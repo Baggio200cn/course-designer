@@ -95,10 +95,11 @@
 72. `node scripts/verify-ui-flow-v1.js`
 73. `npm run verify:admin-console`
 
-## package.json 里全部 verify 命令（43 个）
+## package.json 里全部 verify 命令（44 个）
 
 | 命令 | 内容 |
 |---|---|
+| `npm run verify:visual-review` | `node scripts/verify-ppt-visual-review.js && node scripts/verify-ppt-visual-review-ui.js` |
 | `npm run verify:contracts` | `node scripts/verify-contracts-v8.js` |
 | `npm run verify:integration` | `node scripts/verify-workflow-integration-v8.js` |
 | `npm run verify:migrations` | `node scripts/verify-migrations-runner-v8.js` |
@@ -143,7 +144,7 @@
 | `npm run verify:teacher-prefs` | `node scripts/verify-teacher-prefs.js` |
 | `npm run verify:decision-evidence` | `node scripts/verify-decision-evidence.js` |
 
-## scripts/ 下全部 verify 脚本（107 个）
+## scripts/ 下全部 verify 脚本（109 个）
 
 - `scripts/verify-admin-console.js`
 - `scripts/verify-agent-memory.js`
@@ -220,6 +221,8 @@
 - `scripts/verify-ppt-reference-gate.js`
 - `scripts/verify-ppt-render-fidelity.js`
 - `scripts/verify-ppt-save-fields.js`
+- `scripts/verify-ppt-visual-review-ui.js`
+- `scripts/verify-ppt-visual-review.js`
 - `scripts/verify-prompt-assembly.js`
 - `scripts/verify-publication-contracts.js`
 - `scripts/verify-quality-vision.js`

@@ -6,9 +6,11 @@
  * ② Web 版有任务台时：startServerImageRun 把整批交给服务器（v2:imageBatchRun），watchServerImageRun 盯进度。
  * 单独成文件的原因：V2App 行数阈值只许降不许升（F101）。
  */
+import visualReview from '../../../../shared/ppt-visual-review';
 import { ensurePptImagePromptForPage, stripBakedImageSafety } from '../stage-helpers';
 
 export function normalizeBatchImagePage(page, { courseName, template, imageQuality }) {
+  if (page.visualReview) return visualReview.clearNonAiPrompt(page);
   // 吕老师反馈(2026-06)：封面/路线图仅当老师【没有】实质自定义提示词时才强制重生；老师有自定义(剥离规则后≥12字)则尊重
   const userScene = stripBakedImageSafety(String(page.imagePrompt || '').trim());
   const forceRegenerate = (page.pageType === '封面' || page.pageType === '路线图') && userScene.length < 12;
