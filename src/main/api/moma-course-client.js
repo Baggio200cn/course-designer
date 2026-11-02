@@ -17,7 +17,9 @@ class MomaCourseClient extends ArkCourseClient {
     const schedule = this.purpose === 'schedule';
     const structured = extraction || schedule;
     const body = { model, messages, max_tokens: maxTokens };
-    if (Number.isFinite(options.temperature)) body.temperature = options.temperature;
+    // MoMA kimi-k3 rejects caller temperatures (e.g. reference analysis uses 0.2).
+    // Omit the optional sampling knob for this exact gateway model; retain its default.
+    if (model !== 'kimi-k3' && Number.isFinite(options.temperature)) body.temperature = options.temperature;
     if (options.responseFormat === true || options.responseFormat === 'json_object') body.response_format = { type: 'json_object' };
     // This gateway/model combination is tested separately; never apply vendor flags to other models.
     if (structured && model === 'deepseek-v4-pro-fy') {
