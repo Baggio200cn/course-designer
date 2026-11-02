@@ -98,7 +98,7 @@ const fdeOk = (f) => f.step.layoutType === 'image-bleed' && f.step.needImage ===
     const run = async (layoutMap, failDetail) => quiet(() => pipe.generatePptPlanV2({ designContent: FLEX, lessonMeta: FLEX.lessonMeta, courseName: FDE.name, totalHours: 2, courseTheme: THEME, concurrency: 1, pptLayoutByPageType: layoutMap,
       aiClient: { chatJson: async (o) => {
         if (/大纲生成器/.test(o.systemPrompt.slice(0, 60))) return JSON.stringify({ pages: [{ pageType: '封面', title: '封面', sourceDesignSection: 'lessonMeta' }, { pageType: '操作步骤', title: '访谈演示', sourceDesignSection: 'phases.环节1' }, { pageType: '操作步骤', title: '验证演示', sourceDesignSection: 'phases.环节2' }, { pageType: '验收标准', title: '验收', sourceDesignSection: 'assessment' }] });
-        if (/叙事板/.test(o.systemPrompt.slice(0, 60))) return JSON.stringify({ board: [] });
+        if (/ppt-visual-storyboard/.test(o.systemPrompt)) return JSON.stringify({ board: o.userPrompt.match(/本次仅输出页号：([^\n]+)/)[1].split('、').map(page => ({page:Number(page),visual:'实训台操作教学示意'})) });
         if (failDetail) throw new Error('mock：详情失败');
         return JSON.stringify(AI_DETAIL);
       } } }));

@@ -3045,8 +3045,8 @@ const fakeDb = {
           const pp = read('src/main/script/ppt-pipeline-v2.js');
           ok(pp.includes('generateVisualStoryboard') && pp.includes('阶段 1.5') && pp.includes('storyboardEntry: storyboard ? storyboard.get'),
           'F57：pipeline 阶段1.5 生成叙事板，逐页详情（含空心重试）注入本页意象+其余页禁撞清单');
-          ok(pp.includes('回落逐页自拟') || pp.includes('不阻断，回落'),
-          'F57：叙事板失败不阻断生成（回落现行为）——两种版式模式共用，广纺织画面主体同吃叙事板');
+          ok(pp.includes('if (stopsBatch(e)) throw e;') && pp.includes('if (result.failure && !allowPartial) throw') && pp.includes('missingPages: result.missingPages'),
+          'F57：叙事板失败显式停止整节生成；预检可保留局部结果并报告缺页，不回落旧词或隐式自拟');
           ok(read('prompts/ppt-page-detail.md').includes('叙事板优先'),
           'F57：逐页 prompt 明示"叙事板意象必须采用，不另起炉灶"');
         }
