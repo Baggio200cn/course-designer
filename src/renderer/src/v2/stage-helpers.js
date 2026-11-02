@@ -9,116 +9,7 @@ export const PPT_FIXED_IMAGE_MODEL = 'seedream';
 // ─────────────────────────────────────────────────────────────────────────────
 // PPT_TEMPLATE_PRESETS — 所有模板均已升级为 guizang 三层排版体系（Phase A）
 // ─────────────────────────────────────────────────────────────────────────────
-export const PPT_TEMPLATE_PRESETS = {
-  magazine_editorial: {
-    name: '杂志编排风',
-    variant: 'magazine',   // 走 _renderMagazineSlide：米底+红黑撞色+粗衬线大标题+编号卡片+框图
-    aesthetic: '米底纸感 + 红黑撞色 + 粗衬线大标题 + 编号故事卡片 + 右侧框图 + 底部角色条，编辑/杂志设计感，信息层级清晰，适合需要强排版结构的课程。',
-    background:      '#F2ECE1',
-    heroBackground:  '#1A1A1A',
-    paperPanel:      '#EDE5D8',
-    ruleColor:       '#C0392B',
-    textColor:       '#1A1A1A',
-    accentColor:     '#C0392B',
-    titleFont: '"SimSun","FangSong","STSong","Songti SC",serif',
-    bodyFont:  '"PingFang SC","Microsoft YaHei",sans-serif',
-    metaFont:  '"Consolas","Courier New","IBM Plex Mono",monospace',
-    imageStyle: '暖米低饱和复古印刷色调，规整构图留白均匀，哑光平涂无多余光影，以物品/空间/陈列环境为主体，' +
-      '沉稳专业理性整洁氛围，无任何文字，无人物正面头像特写',
-    visual: '适合米底+红黑撞色、粗衬线大标题、编号故事卡片、右侧框图、底部角色/页脚条的杂志编排。'
-  },
-
-  fashion_magazine: {
-    name: '时尚杂志风',
-    variant: 'guizang',
-    aesthetic: '高对比度摄影质感，戏剧性光影，强调视觉冲击力，适合展示设计、空间设计、服装陈列等视觉类课程。',
-    background:      '#FAFAF8',
-    heroBackground:  '#0D0D0D',
-    paperPanel:      '#FAFAF8',
-    ruleColor:       '#E91E8C',
-    textColor:       '#1A1A1A',
-    accentColor:     '#E91E8C',
-    titleFont: '"SimSun","FangSong","STSong","Songti SC",serif',
-    bodyFont:  '"PingFang SC","Microsoft YaHei",sans-serif',
-    metaFont:  '"Consolas","Courier New","IBM Plex Mono",monospace',
-    imageStyle: '高对比度商业摄影质感，精致专业工作台与材料局部细节，冷峻洁白或极浅灰背景，' +
-      '以物品/空间/陈列环境为画面主体，视觉重心偏向右侧，干净利落的构图，无任何装饰文字，无人物正面头像特写',
-    visual: '适合全版照片+衬线大标题叠加、不对称排版、品红强调色块。'
-  },
-
-  display_window: {
-    name: '橱窗展示风',
-    variant: 'guizang',
-    aesthetic: '深色背景+金色点缀，奢华质感，强调精致陈列美学，适合高端设计类课程。',
-    background:      '#1C1C2E',
-    heroBackground:  '#0A0A1A',
-    paperPanel:      '#161625',
-    ruleColor:       '#D4AF37',
-    textColor:       '#F5F5F0',
-    accentColor:     '#D4AF37',
-    titleFont: '"SimSun","FangSong","STSong","Songti SC",serif',
-    bodyFont:  '"Alibaba PuHuiTi 2.0","Microsoft YaHei",sans-serif',
-    metaFont:  '"Consolas","Courier New","IBM Plex Mono",monospace',
-    imageStyle: '深夜蓝黑背景，金色或暖白聚光灯打亮陈列物品或场景主体，精致奢华光影层次，' +
-      '静物摄影级别的精细质感，视觉主体偏向画面右侧，以展示物品或环境空间为主体，无人物正面头像',
-    visual: '适合暗色背景+金色 Kicker 横线、衬线大标题、剧场感左文右图布局。'
-  },
-
-  pastel_energy: {
-    name: '粉彩活力风',
-    variant: 'guizang',
-    aesthetic: '马卡龙粉彩配色，Y2K 活力美学，亲和可爱，强调互动感和年轻化表达。',
-    background:      '#FEF0F7',
-    heroBackground:  '#2D1B4E',
-    paperPanel:      '#FEF0F7',
-    ruleColor:       '#FF85A2',
-    textColor:       '#2D1B4E',
-    accentColor:     '#FF85A2',
-    titleFont: '"SimSun","FangSong","STSong","Songti SC",serif',
-    bodyFont:  '"OPPOSans","PingFang SC","Microsoft YaHei",sans-serif',
-    metaFont:  '"Consolas","Courier New","IBM Plex Mono",monospace',
-    imageStyle: '粉彩扁平矢量插图风格，Y2K 美学，马卡龙配色方案，活泼饱和度高，' +
-      '圆润柔和的几何场景构图，视觉主体偏向画面右侧，无文字标注，人物如出现须为卡通化小比例远景配角',
-    visual: '适合深紫 Hero 封面+衬线大标题、粉白内容页左文右图、圆角 Chip 要点。'
-  },
-
-  guochao_modern: {
-    name: '国潮现代风',
-    variant: 'guizang',
-    aesthetic: '传统中式纹样现代简化，红色强调+米白底，书法留白美学，兼顾课堂可读性与国风文化感。',
-    background:      '#FFFCF7',
-    heroBackground:  '#1A0A00',
-    paperPanel:      '#FFFCF7',
-    ruleColor:       '#C8102E',
-    textColor:       '#1A0A00',
-    accentColor:     '#C8102E',
-    titleFont: '"SimSun","FangSong","STSong","Songti SC",serif',
-    bodyFont:  '"Alibaba PuHuiTi 2.0","Microsoft YaHei",sans-serif',
-    metaFont:  '"Consolas","Courier New","IBM Plex Mono",monospace',
-    imageStyle: '东方极简美学，大面积留白构图，传统纹样几何化简化，中国红与金色点缀，' +
-      '整洁温润的米白色调，视觉主体偏向画面右侧，以抽象纹样或环境场景为主体，无任何文字、书法或人物正面头像',
-    visual: '适合深墨 Hero 封面+衬线大标题、米白内容页左文右图、红色 Kicker 横线。'
-  },
-
-  pro_minimalist: {
-    name: '通用简约型',
-    variant: 'guizang',
-    aesthetic: '深海藏青蓝 × 冷瓷白，Indigo Porcelain 配色，三层字体层级，适合所有学科通用教学。',
-    background:      '#F1F3F5',
-    heroBackground:  '#0A1F3D',
-    paperPanel:      '#F1F3F5',
-    ruleColor:       '#F0A500',
-    textColor:       '#0A1F3D',
-    accentColor:     '#2E86DE',
-    secondaryAccent: '#F0A500',
-    titleFont: '"SimSun","FangSong","STSong","Songti SC",serif',
-    bodyFont:  '"Microsoft YaHei","PingFang SC",sans-serif',
-    metaFont:  '"Consolas","Courier New","IBM Plex Mono",monospace',
-    imageStyle: '极简克制的专业场景摄影风格，深蓝白冷灰低饱和配色，干净几何构图，' +
-      '视觉主体偏向画面右侧三分之二（左侧留白供文字面板覆盖），商务教育氛围，无多余装饰，无文字标注，无人物正面头像',
-    visual: '适合深海蓝 Hero 封面+衬线大标题、冷瓷白内容页左文右图、金色 Kicker 横线。'
-  }
-};
+export const PPT_TEMPLATE_PRESETS = Object.freeze({}); // No built-in course templates.
 
 function toList(value) {
   return Array.isArray(value) ? value : [];
@@ -377,15 +268,6 @@ function colorCodeToNatural(hex) {
 //   全部 return 一份"极黑磨砂纹理"的统一 prompt → 22 页千篇一律的暗黑背景图。
 //   修法：Hero 分支只保留真正适合"纯纹理过渡感"的「封面 + 路线图」2 类
 //   其他类型（含模块页、课程导入、各种内容页）走差异化的 pageConceptHints 路径
-const GUIZANG_HERO_TYPES = new Set(['封面', '路线图']);
-
-const GUIZANG_HERO_TEXTURE_MAP = {
-  '#0D0D0D': '极黑磨砂材质纹理，细腻炭灰质感，接近全黑，仅有极微弱的漫反射光影层次，适合时尚杂志风夜间感',
-  '#0A0A1A': '深宇宙蓝黑纹理，微弱的蓝色星云光晕散射，极低饱和度，深邃无垠，适合橱窗展示风奢华感',
-  '#2D1B4E': '深紫暮色渐变纹理，极低亮度，微弱的电子光效散射，接近全黑的紫色调，Y2K 静谧夜晚感',
-  '#1A0A00': '深墨棕色宣纸微纹，接近全黑的暖棕色调，极低亮度，沉稳内敛，中式书房昏暗质感',
-  '#0A1F3D': '深海藏青蓝渐变纹理，极低饱和度，接近全黑的冷蓝色调，微弱极光冷光层次，冷峻深邃'
-};
 
 export function buildPptPageImagePrompt({
   pageType,
@@ -404,50 +286,6 @@ export function buildPptPageImagePrompt({
   //        （如"服装设计课程"→选服装/面料；"3D建模"→选软件界面/几何体）
 
   const safeTemplate = template || {};
-
-  // ── 2026-05-16 v4.1.4 Q1：guizang Hero 改造 —— 按主题出图 + 深色质感后处理 ──
-  //   旧版让封面/路线图全部走"纯纹理几乎全黑"→ 老师反馈"所有封面看起来一个样"
-  //   新版：让封面也按本课程主题出真实视觉主体，仅保留"深色调 + 戏剧光影"的统一气质
-  if (safeTemplate.variant === 'guizang' && GUIZANG_HERO_TYPES.has(pageType)) {
-    const titleHint = String(pageTitleSemantic || '').trim().slice(0, 30);
-    const summaryHint = String(pageSummarySemantic || '').trim().slice(0, 100);
-    const subjectTag = courseSubject ? `「${String(courseSubject).slice(0, 50)}」` : '本课';
-
-    if (pageType === '封面') {
-      // 封面：主题对应的高端摄影主视觉 + 深色质感
-      return [
-        `${subjectTag}课程封面主视觉，对应专业的高端摄影质感画面：`,
-        titleHint ? `本节核心概念为「${titleHint}」` : '',
-        summaryHint ? `主题进一步说明：${summaryHint}` : '',
-        '',
-        `画面以与课程主题契合的工具 / 材料 / 设备 / 空间为视觉主体，构图大气专业，戏剧性光影`,
-        `【色调氛围】深色背景为主（如深海军蓝 / 深炭灰 / 深棕等暗色系），保留课程主体细节，整体克制有质感`,
-        `【构图】视觉主体偏画面右侧 2/3，左侧适度留白供后续 Canvas 叠加标题文字`,
-        `【风格】商业摄影级精致质感，专业教育氛围，可有戏剧性聚光灯效果`,
-        `横版全幅（${aspect || '16:9'}）`,
-        '',
-        `【人物规则】以环境/物品/空间为主体，禁止人物正面头像特写`,
-        `【零文字铁律】画面内禁止任何文字、汉字、字母、数字、LOGO、水印，零文字痕迹`,
-        `【风格禁区】禁止水墨画/水彩/油画/铅笔素描/拼贴风/UI 截图`,
-      ].filter(Boolean).join('\n');
-    }
-
-    if (pageType === '路线图') {
-      // 路线图：抽象路径可视化，深色调
-      return [
-        `${subjectTag}课程的抽象学习路径可视化：`,
-        titleHint ? `主题概念「${titleHint}」` : '',
-        '',
-        `画面表现：几何节点 / 圆环 / 流线串联，呈现"流动的阶段感 + 方向感"`,
-        `【色调氛围】深色背景（深海军蓝 / 深炭灰），节点用主色调突出，整体克制专业`,
-        `【构图】横向路径或环形闭环，留出叠加标题的空白区`,
-        `横版全幅（${aspect || '16:9'}）`,
-        '',
-        `【零文字铁律】纯几何抽象，画面内禁止任何文字、汉字、字母、数字、LOGO`,
-        `【风格禁区】禁止水墨画/UI 截图/线框图/拓扑图`,
-      ].filter(Boolean).join('\n');
-    }
-  }
 
   // ── 普通内容页场景描述（Phase-7.7 F3：主题驱动改造）─────────────────────
   // 之前 sceneMap 是"通用职教模板"（如"工具与材料 / 手部操作"），doubao 看到这种描述
@@ -505,9 +343,9 @@ export function buildPptPageImagePrompt({
   const scene = titleDifferentiator
     ? `${baseScene}\n【本页视觉差异化】${titleDifferentiator}`
     : baseScene;
-  const styleDesc = safeTemplate.imageStyle || '现代扁平化插图风格，色块分明，线条清晰，专业教育氛围';
-  const accent = colorCodeToNatural(safeTemplate.accentColor || '#2E86DE');
-  const bg = colorCodeToNatural(safeTemplate.background || '#F1F3F5');
+  const styleDesc = safeTemplate.imageStyle || '';
+  const accent = colorCodeToNatural(safeTemplate.accentColor || '');
+  const bg = colorCodeToNatural(safeTemplate.background || '');
 
   // Phase-7.7 F1+F2（2026-04-30）：修复"配图不搭主题"——
   // 之前的 example "如服装专业→面料/缝纫机" 让 doubao Seedream 直接照抄 example，
@@ -614,12 +452,12 @@ export function buildPptTextFramework({ courseName, template, pages }) {
     `# ${courseName} PPT 文本框架`,
     '',
     '## 风格设定',
-    `- 模板：${template.name}`,
-    `- 设计气质：${template.aesthetic}`,
-    `- 背景色：${template.background}`,
-    `- 标题字体：${template.titleFont}`,
-    `- 正文字体：${template.bodyFont}`,
-    `- 强调色：${template.accentColor}`,
+    `- 模板：${template?.name || "视觉主题待确认"}`,
+    `- 设计气质：${template?.courseTheme?.layout || "待确认"}`,
+    `- 背景色：${template?.background || "待确认"}`,
+    `- 标题字体：${template?.titleFont || "待确认"}`,
+    `- 正文字体：${template?.bodyFont || "待确认"}`,
+    `- 强调色：${template?.accentColor || "待确认"}`,
     '',
     '## 页面结构',
     ...pages.map((page) => [
@@ -661,9 +499,9 @@ export function enhanceAiImagePromptWithSafety(aiPrompt, { courseSubject, aspect
   const safeTemplate = template || {};
   // v4.3.0 D2 优先级：imageStylePreset > template.imageStyle > 默认 flat
   const presetDesc = imageStylePreset && IMAGE_STYLE_DESC[imageStylePreset];
-  const styleDesc = presetDesc || safeTemplate.imageStyle || IMAGE_STYLE_DESC.flat;
-  const accent = colorCodeToNatural(safeTemplate.accentColor || '#2E86DE');
-  const bg = colorCodeToNatural(safeTemplate.background || '#F1F3F5');
+  const styleDesc = safeTemplate.imageStyle || '';
+  const accent = colorCodeToNatural(safeTemplate.accentColor || '');
+  const bg = colorCodeToNatural(safeTemplate.background || '');
   const subjectTag = courseSubject ? `「${String(courseSubject).slice(0, 50)}」` : '本课';
 
   return [
@@ -681,7 +519,7 @@ export function enhanceAiImagePromptWithSafety(aiPrompt, { courseSubject, aspect
     // ④ 人物 / 文字 / 风格禁区 三条铁律
     `【人物构图规则】①画面以环境/物品/场景为主体，人物面积不超过画面总面积的 20%；②人物如出现须为东亚面孔（中国学生/教师/职业人员），严禁欧美白人；③严禁正面人物头像特写、半身证件照式构图；④人物须以远景或侧身背景配角形式出现`,
     `【零文字铁律——绝对执行】画面内禁止任何文字符号：禁止中文汉字、拼音、英文字母、数字、标签、品牌 LOGO、水印、技术参数标注。上方"本页主体场景"中的中文描述只是给 AI 理解概念，画面里绝不能出现这些字`,
-    `【风格禁区】禁止水墨画、水彩画、油画、铅笔素描、拼贴风；禁止 UI 界面截图、拓扑图、流程图线框；禁止模仿杂志封面版式`,
+    `【专业准确性】流程、拓扑、参数表由程序绘制；不得虚构专业细节。`,
   ].join('\n');
 }
 

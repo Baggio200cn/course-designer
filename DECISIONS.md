@@ -20,7 +20,6 @@
 - 采用统一代码图/AI图/待修订分类，缺页清旧词；逐页显示本页内容、锚点与来源、适用课次、直接取材或联想，老师填写教学对应说明后确认。确认随稿件/来源变动失效；不把词匹配当科学正确。
 - 本次跨前后端共同修正属于老师明确授权范围，不进行无关模块重构。skill为 vocational-visual-review，仓库与本机安装副本同源。未改prompt、端点或人工标准；不宣称图片专业质量通过，不自动确认课程。
 - 新核对页面：代码图渲染失败直接报错；供应商拒绝核对后的提示词不再用默认场景重试。老任务兼容边界、测试与操作说明见 docs/visual-review-20261102.md。
-
 ## 历史条目索引（全文见归档文件）
 - 2026-08-21（「AI先修老师批」一次做全）②复核→修复→重检闭环落地
 - 2026-08-21（第3批复制·测验/作业四段式）批量+复核+AI修复+导出全套落地
@@ -308,17 +307,14 @@
 - **断言**：新增 `scripts/verify-ppt-reference-gate.js`（64 条，进 verify:gate，另设 `npm run verify:ppt-reference-gate`；含关闸变异自测：去掉拦截即 4 条挂）；改口 verify-batch-step（+1 条闸门 noRetry）、verify-workspace-canvas-v1（B12 / F61 / 问2 的源码正则改为新写法）、verify-ui-shell-v49（预检签名）。ipc-map / verify-matrix 由 gen-knowledge-maps 重生成。
 - **门禁**：build:web 后 Git Bash `npm run verify:gate` → EXIT=0（ui-shell 45/0、ui-seeded 40/0）。`npm run verify:ui` 14/19，失败 5 条全在建课弹窗 / UITEST 清理（旧脚本，未触及）。
 - **仍可能翻车**：真 Worker + 真 Postgres + 真浏览器未跑；老师点完「确认为正式参考」立刻点生成时，参考落库（异步）与生成读库存在毫秒级竞态（理论上会误拦一次，重点即过）；v2:pptCoverageFix / regeneratePptPage（改已有课件）不经闸门；非广纺织存量已生成的广纺织版式课件需老师确认参考后重新生成；DesignStage/LectureStage 的 docx 导入仍按解析器 5000 字截断（既有行为，未改）。
-
 ## 2026-09-29 课程会话重构（一门课 = 一个托管会话）——老师拍板
 - 方案：`.claude/candidates/2026-09-29-课程会话重构方案.md`；顺序 A（已提交 9f62299）→ B（三屏试点）→ C（学校规范包）→ D（偏好记忆 + 一句话引导），全部做完再统一推送与部署。
 - 10 项细节全部按推荐：①样章默认不配图（可勾选）；②每件重做上限 3；③验收第一版不接 L3；④各批跨文件改动按方案清单批准（H6 例外）；⑤非广纺课程课件导出主题按规范包定，不再强制 gft_standard；⑥进度表缺学时不再 `|| 2` 兜底，改显式提示；⑦作业题数不再写死 4，从进度表读、缺则问；⑧FDE 课试点，B4 验收通过后新课才默认进课程会话；⑨界面验证以网页版 Playwright 真点门禁为准，Electron verify:ui 不再作门禁；⑩桌面版不提供课程会话。
 - **老师追加：把桌面版的内容全部删除**（Electron 打包/入口/桌面专属脚本与文档）。src/main 业务代码经 electron-shim 供 Web 服务复用，不属于"桌面版内容"，保留。具体边界见后续记录。
-
 ## 2026-09-29 桌面版删除——老师拍板（按推荐）
 - 清单：`.claude/candidates/2026-09-29-桌面版删除清单.md`。
 - ①删除 scripts/e2e/verify-ui-inputs.js（H4 批准）；verify-boot-hardening.js 改写为 Web 启动硬化检查（不删门禁位）。②卸载 electron / electron-builder（H8 批准），第 3 批做，先加宿主适配层。③JSON 账本（db-simple.js）本次不删，单独立项。④createWindow 缩成最小隐藏广播窗口（带 preload、不加载 URL），保住 v2:invalidate SSE 推送。
 - 批次：1 文件级 → 2 index.js 精简 → 3 卸 electron；4 JSON 账本另立项；5（可选）renderer 桌面分支后议。第 1 批在 B1 合入后开工，避免 package.json 冲突。
-
 ## 2026-09-29 课程会话重构 B1 落地：会话账本 + 状态机（纯后端，无 UI、无 AI）
 - **表**：`course_flows`（方案 §2.1 共 19 列，rev 乐观锁每写 +1）+ 部分唯一索引 `course_flows_live`（done/abandoned 之外一课一行）；`run_events.flow_id` + `run_events_flow`。全部 IF NOT EXISTS，已上线库启动时 ensureSchema 自动补（门禁验过"老库删列重跑即补回"）。读写只经 `src/main/jobs/flow-store.js`（直连 pg/client，每条 SQL 带 tenant）。
 - **状态机** `src/main/v2/course-flow-machine.js`（纯函数）：20 条规则 / 37 个（状态,动作）对；10 态、12 个老师动作 + 2 个内部段事件（segmentDone/segmentFailed，Act 不接）。无规则 → BAD_TRANSITION，守卫不过 → GUARD_FAILED（点名守卫），二者都整体回滚、库不变。事实守卫 7 条由 handler 读库算（零 AI）；pause/段失败记 `resume_to` + `cursor.resumeActivity`，resume 重登记那一段；重做上限按拍板② 3 次（`plan.maxReworkPerItem`）。
@@ -330,7 +326,6 @@
 - **boot**：`__yukeJobs` 抽成 `makeJobsApi()`（门禁用同一份）+ `tenant()`；runEvent 从 scope 带 flowId（Worker setScope 带 flowId）；会话级事件 run_id=0 + flow_id。
 - **断言**：新增 `scripts/verify-course-flow.js` 101 条（进 verify:gate，`npm run verify:course-flow`），pglite 真 SQL + 真 runOne/runWorkerLoop；变异自测：去掉 pause 取消段单 → 6 条挂，去掉事务内 rev 锁 → 并发条挂。Git Bash `npm run verify:gate` → **EXIT=0**；gen-knowledge-maps 重生成、--check 无漂移。
 - **遗留 / 可能翻车**：deferred 副作用（markReviewed / snapshotSample / computeOutcome / proposePrefs / recordPreference / unlockReport）B1 只记事件不执行，B2 实现；acceptItems / finish 守卫是保守近似（已确认 + 未脏 + 自动铺路已复核），B2 换 batch-review 红黄绿；并发只在 pglite（单连接串行）验过，真 Postgres 多连接下 FOR UPDATE + 幂等键的行为未实测；自愈也 rev+1，前端拿旧 rev 会 REV_CONFLICT 需刷新（B3 处理）；学校预设项只认 schoolPresetId / normPackRef，存量课需老师点选一次；前端 V2App.jsx 两处 `|| 2` 与 lecture-autofix.service `|| 2` 未改（renderer 禁区 / 不在本批）。
-
 ## 2026-09-29 桌面版删除第 1 批落地（文件级，未提交）
 - **删 8 文件**：scripts/dev.js、scripts/dev-start.ps1、run-latest.ps1、scripts/icon/rebuild-icons.js、scripts/e2e/verify-ui-inputs.js（H4 批准，hard-constraints H4 记"已知例外"）、scripts/e2e/drive-real-ui.js、scripts/e2e/capture-v461-ui.js、vite.config.cjs。保留 capture-manual-v48.js。
 - **package.json**：删 scripts dev/build/preview/pack/dist/start/verify:ui、`build` 字段、`main`、keyword electron；`verify:release` = 四个核心 verify + `vite build --config vite.config.web.cjs`。依赖未动（卸 electron 是第 3 批）。
@@ -339,7 +334,6 @@
 - **磁盘**：清 dist/win-unpacked、dist/renderer、两个 setup.exe + blockmap、latest.yml、builder-debug.yml、v4.3.3 安装手册.md、v4.7.0 操作指南、.electron-screenshot.log，共约 1.37GB；dist/anzhuang、dist/web、%APPDATA% 数据文件未动。
 - **门禁**：Git Bash `npm run build:web && npm run verify:gate` → **EXIT=0**（canvas 989/0、integration 317/317、ui-shell 45/0、ui-seeded 40/0）；verify:docs 7/0；verify:release EXIT=0。
 - **遗留**：index.js 的 createWindow / dist/renderer loadFile / icon 行（第 2 批）；renderer 与若干旧脚本 console 文案仍提"npm run dev"（V2App 注释、LectureChatPanel / PptStage alert、scripts/legacy 与 clean-* 等，未改）；dist 下 v4.3.3 安装指南（06-13 增订版）md/pdf 不在本批清单，保留待定；H16 网页门禁尚无 z-index 故障的变异自证。
-
 ## 2026-09-29 课程会话重构 B2 落地：编排段（服务端把会话真正跑起来 · 未提交）
 - **五种段**（`src/main/v2/course-flow-segments.js`，全部进程内调现有 handler，零复制生成逻辑）：蓝图 = `v2:autoPathRun{target:'ppt'}`（只铺进度表 + 设计，缺项带目标直达的失败原因，样章默认进度表最小节次）；改蓝图 = `generateDesign{teacherInstruction}` → reviewStageBatch → 只确认 ok；样章 = 样章节按 stage-graph 拓扑序 ppt →（配图，`plan.withImages` 才跑，默认不配）→ lecture → quiz → homework → video，每环节一次 `v2:batchRun{items:[样章], fix:true}`；批量 = 一环节一段，items 每次从产物推出（没有已确认产物且本节上游已确认；上游缺的列"受阻"）；重做 = 该件 + 本节下游，设计可带一句话，其余件只支持无文字重做。
 - **断点**：每环节的 batchRun 拿自己的子断点 `checkpoint.stages[stage]`，后处理（复核 / 确认 / 打标）记 `checkpoint.post[stage]`；门禁变异自测：把子断点改成共用 → 10 条挂。
@@ -356,12 +350,10 @@
   - 广纺织（服装产品传播，40 分钟/学时，无素材）：17.7 分钟；49 次 / 31.9 万入 / 5.6 万出，估 ¥0.37。老师动作同样补了第 1 节作业次数。outcome 绿 11 / 红 1（第 2 节测验复核 warn → 未自动确认）。**回归**：两节设计仍为启授创展拓五段（无 phaseMode 标记），课件各含互评页（第 11 页）。
   - 另有两次中断的尝试未计入上表：第 1 次发现"先修把讲稿落回未确认"后主动停掉修复；第 2 次 FDE 跑到批量讲稿时本机网络中断进程退出。当日 experiment 台账从 1809 → 2653 次（仅最后一次 FDE）。
 - **遗留 / 可能翻车**：① 讲稿 AI 审核"返回无法解析为 JSON"两次真跑都出现，REVIEW_SKIPPED 会让整节下游受阻——需单独查审核 prompt / 解析；② 复核 warn 一律不自动确认 → 验收红，老师要逐件处理（广纺织测验、FDE 微课都中招），是否放宽待拍板；③ AI 生成的进度表常缺「作业次数」，⑦ 之后样章作业必挡，建议 B3 开课检查里提前提示；④ 并发只在 pglite 验过；⑤ 配图分支只接线未真跑；⑥ 老师在高级模式的确认会把 autoPath.reviewed 置真（db 层规则），验收"未复核"计数会随之变少——语义上算老师看过。
-
 ## 2026-09-29 B3 前两项拍板（按推荐）
 - ①验收红黄口径：只有 block（必改）/ 生成失败 / 上游受阻 = 红；复核只有 warn（提醒）的件 = 黄，验收页提供「我看过了，全部确认」一键确认黄项（经现有确认 handler，不绕复核）；红项仍不可直接通过。
 - ②作业题数：放宽到 1–6 道，严格按进度表「作业次数」出题（原 service 下限 2 取消）。
 - 开课向导提前检查进度表「作业次数」缺项（B2 真跑发现 AI 生成的进度表常缺此项）。
-
 ## 2026-09-29 B2 遗留①：讲稿 AI 审核「返回无法解析为 JSON」根因 = 截断（修解析 + 预算 + 重试一次，prompt 一字不动）
 - **根因（B2 真跑 trace 坐实）**：FDE 第 2 节审核调用 `tokensOut=1200` = `review.service` 写死的 `maxTokens: 1200`，回复 2593 字、开头就是 `{`（无围栏、无前后缀、无中文引号），尾巴停在字符串中间 `"text": "我们之前跑过21个场景，` → `JSON.parse` 挂 → `mkSkip` → REVIEW_SKIPPED → 第 2 节测验 / 作业 / 微课受阻。同课另一次审核 1062 token 也贴着上限。审核回复约 2.2 字/token；有素材的课 shallow_reference 条目多（FDE 1062 / ≥1200），广纺织 389–547。端点无思考 token（reasoning=0），不是 09-15 判官那种思考吃预算。**另一处误导**：formal 日志对"没审"也打「AI 审核通过：score=0 subscores={}」。
 - **接线**：生产路径 = 批量整节单 `v2:lectureLessonBatchStep` → `v2:lessonGenerateFormal` → `review.service.reviewAndRevise`（审核 prompt 在 review.service 内）→ qualityMeta.reviewSkipped → `v2:lessonConfirm` 的 `reviewGate` 判 `REVIEW_SKIPPED` → 整节单 ok:false + noRetry → `lesson.fail` 事件（error 截 300 字进 run_events）。真 API 复现：同草稿把审核预算压到 400 → finish_reason=length → 旧代码 REVIEW_SKIPPED。
@@ -371,7 +363,6 @@
 - **gate**：主目录 Git Bash `npm run verify:gate` EXIT=1——两轮分别挂在 verify-course-flow（第 1 轮）与 canvas 3 条（F100 建课守卫 / 目标弹窗，第 2 轮），均为另一会话同时在改的 B3 文件（course-flow / intake / V2App / CreateCourseModal），本次改动未触及；review-parse 28/0。干净 worktree（HEAD + 仅本次改动，LF 检出）：前 32 步全绿，canvas 987/2 仅挂 F99 两条（worktree 的 `.git` 是文件、钩子路径不存在，环境产物），web / render / ui-shell / ui-seeded / admin-console 全绿。
 - **真 API 复验**（开发 key，tag=experiment，pglite 文件库，FDE 第 2 节同一份草稿 10907 字，只跑正式稿 + 审核）：改前 3/3 审过（544–650 token，这份草稿没触发截断）；改后 3/3 审过（405–566 token，预算 4000，attempts=1）；强制首次截断（首审预算 400）→ 第 2 次按 4000 成功，attempts=2，1/1。全部花费（含两次备料：素材索引 / 语境 / 进度表 / 设计 / 课件 / 草稿）883 次调用 / 55.3 万入 / 8.0 万出，约 ¥0.60；其中改后 3 次复验 ¥0.071。
 - **顺带发现（未修）**：备料时 FDE 第 2 节教学设计连续两次「JSON 解析失败：Expected ',' or '}' after property value」（第 3 次才过），设计生成也有 JSON 脆弱性，待单独查。
-
 ## 2026-09-29 课程会话重构 B3 落地：三屏前端 + 入口 + B3 前两项拍板（未提交）
 - **拍板①验收红黄**（`course-flow-outcome.js`）：红 = 复核 block / 生成失败（没产物，或草稿复核不是 warn：讲稿未审、确认失败）/ 上游受阻（failed 记录优先）；**本节上游在它之后又改过（真脏）仍判红**——我的解读：内容已与上游不一致，「看过了」消不掉，只能重做或到高级模式重确认（拍板原文"只有三类"没提脏，如老师要改成黄再议）。黄 = 复核只有 warn：已确认的只差看过；没确认的草稿 / 比已确认版更新的草稿 → `pendingConfirm`，计入未复核。**没加新 Act 动作，扩展 acceptItems**：黄草稿经 `segments.confirmDraft` 走现有确认 handler（设计/测验/作业/微课 CONFIRM_SPEC；讲稿 `v2:lessonConfirm` 审核闸照拒；课件 `v2:confirmPptStage`），确认不上的不翻 reviewed、回 `acceptFailures`；红项仍被 selectedNoRed 拒；finish = 无红 + 全已复核（黄草稿在未复核里）。状态机转移表未动（20 条 / 37 对）。
 - **拍板②作业题数**（`homework.service.js`）：下限 2 → 1（1–6），AI 多给的题截到作业次数；<3 道时 prompt 第 3 条改为「共 N 道，从下列题型中选」（原「必须 ≥3 种」与 1 道矛盾），≥3 道 prompt 逐字不变（广纺织不受影响）。
@@ -384,12 +375,10 @@
 - **断言**：verify-course-flow 165 → 188（+H 段 22 条 + bootstrap outcome 1 条；G① 改口 2 条）；变异自测：黄草稿规则改回红 → 6 挂。新 `scripts/verify-ui-flow-v1.js` 56 条（静态 8 + 真点 48，进 verify:gate 与 `npm run verify:ui-flow`）：pglite + 进程内 Worker + 只用 save/confirm 接口种 5 门课，bootstrap 落 4 个等待态，Playwright 真鼠标键盘 + elementFromPoint；样章段在真 Worker 上被真参考闸门拦下（零 AI）→ fix_refs。截图 4 张（开课 / 蓝图 / 样章 / 验收）在本会话 scratchpad/shots。gen-knowledge-maps 重生成 verify-matrix。
 - **仍可能翻车**：① 按节工作台圆点：`v2:quizList / homeworkList` 回的摘要没有 type，lesson-matrix 永远把测验 / 作业判成「还没有」（存量缺陷，样章左栏两个圆点是空的，页签内容正常；未修）；② 验收里确认一件黄的测验 / 作业草稿会把本节下游标成真脏（红）——语义正确但老师会困惑，真实批量里下游多半因受阻没生成，影响小；③ 高级模式下钻用 700ms 延时把节带过去（切环节是异步的），慢网络可能落到旧节；④ 蓝图卡片改授课方式改的是设计里的 teachingMethods，不回写进度表；⑤ 真 AI 全链路（B4）未跑；⑥ 试点白名单要在服务器 env 配 YUKE_FLOW_PILOT（不配 = 入口不出现）。
 - **门禁**：Git Bash `npm run build:web && npm run verify:gate` → **EXIT=0**（course-flow 188/188、canvas 989/0、ui-shell 45/0、ui-seeded 40/0、ui-flow 56/0、admin-console 35/0）；gen-knowledge-maps --check 无漂移。
-
 ## 2026-09-30 B3 两处口径（按推荐，老师回复「继续」未提异议）
 - 课件参考三类：开课时为「待补项」不拦开课（参考区须等第一节设计确认后才可进，开课硬拦会让新的非广纺织课永远过不了开课）；真正拦截仍在样章课件前（fix_refs + 蓝图页提前提示）。
 - 「本节上游在其后又改过」的件验收判红（与上游不一致，只能重做，「看过了」消不掉）。
 - 主会话复核：build:web + verify:gate EXIT=0，ui-flow 56/0。
-
 ## 2026-09-30 教学设计「JSON 解析失败：Expected ',' or '}'」根因 = 字符串内未转义的 ASCII 双引号（修解析 + 截断作废 + 重试一次，prompt 一字不动）
 - **根因（真 API 复现坐实）**：FDE 第 2 节（中国移动 AI 研究室，60 分钟/学时，理论 1 + 实践 1）同上下文用改动前代码连跑 6 次失败 3 次，报错与备料时同一句；三次全部 `finish_reason=stop`、tokensOut 3459–3850 / 12000（**不是截断**，也不是尾逗号）；出错位置前一字符都是字符串值里的 `"`——素材满是代码与英文引文，模型原样写出 `出现"看起来会了实际没做"的`、`grep -c "order_items"`、`"what caused the latency spike?"`。广纺织素材少引号，所以没暴露。
 - **修法**：`design.service` 生成与导入（structureFromText）统一走 `chatDesignJson`：① 先走原解析（逐字保留为 `parseDesignJsonStrict`，合法回复结果与改动前完全相同）；② 失败才走 `l3-judge.parseJudgeJson(raw, { repairQuotes: true })`（括号配平 + 字符串外尾逗号 + 新增字符串内未转义引号 / 裸换行修复：引号后第一个非空白是 `: } ]`/结尾，或 `,` 后紧跟下一个值/键，才算收尾引号，否则转义）；**repairQuotes 只对显式开启的调用方生效，判官与讲稿审核行为不变**；③ `finish_reason=length` 判「被截断」作废（lastMeta.contentChars 与回复长度对不上视为旧值不采信）；④ 解析失败只重试生成一次（同一请求），两次都失败才报错：「JSON 解析失败：教学设计回复共 2 次均无法解析（末次：原因；回复尾「…」）」≤230 字，结果带 parseAttempts / parseFailures；AI 调用异常不重试（行为未变）；handler 失败早退，不落库。
@@ -397,7 +386,6 @@
 - **门禁**：新 `scripts/verify-design-parse.js` 38 条入 gate（review-parse 之后）+ `npm run verify:design-parse`；冻结 fixture `scripts/e2e/fixtures/design-reply-fde-l2.json`（sha256 按 LF 归一锁定；3 份未转义引号真原文 + 1 份完整原文 + 1 份真截断原文〔首次预算压到 1500，finish=length〕）。变异自测：去重试 10 挂 / 重试改 3 次 1 挂 / 不修引号 6 挂 / 不判截断 4 挂 / 只用旧解析 ≥3 挂 / 改 user prompt 一个标点 2 挂。gen-knowledge-maps 重生成 verify-matrix。Git Bash `build:web && verify:gate` EXIT=0。
 - **真 API 复验**（开发 key，tag=experiment，B2 备料库的 pglite 副本，真 v2:generateDesign，串行）：改后 5/5（均 1 次调用成功，这 5 次恰好没出引号）；追加 5 次 5/5，其中 1 次旧解析会挂（`grep -c "order_items"`），新解析首次即修好未重试。截断对照：首次压到 1500 → 判截断 → 重试按 12000 成功（attempts=2）。本次全部实验花费约 ¥0.22（改前 6 次 ¥0.077 / 截断对照 ¥0.021 / 改后 10 次 ¥0.122）。
 - **其它生成链同类风险（本批未改，建议后续按同口径逐条修）**：`report.service.parseReportJson`、`micro-video.service.parseMicroVideoJson`、`schedule.service.parseScheduleJson` 与改动前设计同款（围栏 + 首尾大括号 + 裸 JSON.parse，无重试、不看 finish_reason）——引号风险同等，进度表 maxTokens 按行数动态但 72 行以上仍可能截断；`quiz.service` / `homework.service` 开了 `responseFormat: json_object`（平台保证合法 JSON，引号风险低），但 fallback 仍是贪婪 `/\{[\s\S]*\}/` + 裸 JSON.parse，不判截断、不重试；`schedule.service` 导入修复路径把中文弯引号 “” 全局替换成 ASCII `"`，会**制造**字符串内未转义引号（导入老师 JSON 时反而更易挂）。
-
 ## 2026-09-30 桌面版删除第 2 批落地（index.js 精简 + 隐藏广播窗口 + Web 启动硬化门禁，未提交）
 - **index.js 1735 → 1603 行**：删 disableHardwareAcceleration、DEV_SERVER_URL、local-img 协议注册与 protocol.handle、setName / setPath('userData') / 打印 userData、单实例锁与 second-instance、activate、window-all-closed、菜单 / 图标 / loadURL / loadFile / F12 / Ctrl+R；import 精简为 `{ app, BrowserWindow, ipcMain }`（去掉 pathToFileURL）；getDeps `mainWindow: null`（10 个 handler 只拿它当 dialog 父窗口）。`whenReady` 外壳拆掉，内部初始化逐行保留（仅去一层缩进，`git diff -w` 可证），`db = new DatabaseManager()` 与 runMigrations 两行原样。**行为变化**：初始化从"微任务里跑、registerAll 先注册"变成"加载即同步跑、先建 db 再 registerAll"——boot.install() 返回时 db 已就绪；初始化抛错改为直接冒到 boot 的 require（进程拒绝启动）。
 - **拍板④**：createWindow → `createBroadcastWindow()` = `new BrowserWindow({ title, show:false, webPreferences:{ preload } })`，不加载 URL、无菜单无图标；title 保留（doc-consistency:84 不改）；render-shim「带 preload 恰好 1 处」不改。emitBackendEvent / renderHtmlToPngBuffer / getTeacherWorkspaceRoot / registerAll 保留。
@@ -408,7 +396,6 @@
 - **顺带发现（存量，未修）**：重新确认进度表（不新解锁环节）时 `v2:confirmSchedule` 只直写 db + 标下游 dirty，`syncWorkflowStageAvailability` 只在**新解锁**时发事件 → 不发 v2:invalidate，别的标签页 / 会话里的下游"需重看"要手动刷新才出现。所以 ui-seeded 的实时断言选"确认课件"（走 artifactTracker，必发事件）；是否在 confirmSchedule / confirmDesign 补发失效事件待拍板。
 - **门禁**：Git Bash `npm run build:web && npm run verify:gate` → **EXIT=0**（boot-hardening 14/14、canvas 989/0、web-server 114/0、render-shim 41/0、ui-shell 45/0、ui-seeded 42/0、ui-flow 56/0、admin-console 35/0）；`npm run verify:docs` 7/0 + gen-knowledge-maps 重跑三张地图无变化。
 - **仍可能翻车**：外部 Worker 进程（systemd yuke-worker）的广播窗口经 eventSink → job_events → API 转推这条链只在 pglite 进程内 Worker 上验过，真 Postgres + 独立 Worker 未跑；同步初始化让"db 在 registerAll 之前就绪"——若有 handler 在注册期就读 getDeps() 并依赖 db 为空的旧时序（未发现），行为会变；删掉的顶层桩若被将来的代码再取会拿到 undefined（顶层对象不是 proxy）。
-
 ## 2026-09-30 桌面版删除第 3 批落地：卸载 electron / electron-builder + 宿主适配层；顺修确认后不推失效事件（未提交）
 - **方案（宿主适配层，单点）**：新增 `src/main/host/electron.js`——导出一个 Proxy，取值时读 `globalThis[Symbol.for('yuke.electronHost')]`：`electron-shim.install()` 调 `__setHost(electronShim)` 注册 → 业务拿到替身；未注册（纯 node 门禁）→ 空桩，成员全 undefined，与旧"装着 electron 包时 require 只返回路径字符串"逐字等价（`….app.isPackaged` 仍抛 TypeError 被原 try/catch 接住，strict-write 判定不变）。选全局槽而非 Module._load 拦截改名：不依赖相对路径正则、门禁注入替身一行 `__setHost` 即可、清 require.cache 也不丢宿主。shim 删掉 `request === 'electron'` 拦截（包已不在，漏网直接 require 会当场 MODULE_NOT_FOUND）。
 - **改动**：src/main 26 个文件 33 处 `require('electron')` → 相对路径的 `host/electron`（脚本批量替换，逐行 diff 核过；两处注释改写）；shim 1 处；门禁脚本 5 个（render-shim 用适配层 + 新【E】组；boot-hardening⑥ 正则改为 `require('./host/electron')`〔改写不删〕；db-migration / db-pg-parity 由 Module._load 拦包名改为 `__setHost(electronStub)`；web-extractor 探测改经适配层）。preload 保留 `require('electron')`（不在 node 里跑，server.js 按文本包成浏览器桥）。
@@ -419,7 +406,6 @@
 - **断言**：verify-web-server +5（首次确认 stage.confirmed 恰好 1 条；**重新确认进度表（无新解锁，且无 stage.unlocked）→ 同租户恰好 1 条、他租户 0 条**；静态：全部 13 个确认类 handler 恰好 1 处或属 runStageAction 白名单；task-runtime 完成后才发 operation.completed）；verify-ui-seeded +2 真点（页面外重新确认进度表 → 浏览器经 SSE 收到 stage.confirmed，**不刷新页面**左栏第 1 节教学设计圆点 done → dirty），原 reload 后的断言保留。变异自测：删掉 confirmSchedule 那一行 → web-server 3 挂（"全部：无"即复现原缺陷）、ui-seeded 2 挂（圆点 done → done）；恢复后全绿。
 - **门禁**：Git Bash `npm run build:web && npm run verify:gate` → **EXIT=0**（canvas 989/0、integration 317/317、web-server 119/0、render-shim 50/0/0 跳过、ui-shell 45/0、ui-seeded 44/0、ui-flow 56/0、admin-console 35/0）；**干净状态再跑一轮**：node_modules 移走 → `npm ci --ignore-scripts`（36s，348 包，无 electron）→ build:web + verify:gate → **EXIT=0**（同上计数）；`npm run verify:docs` 7/0 + 三张地图 --check 无漂移。
 - **仍可能翻车**：①服务器上 `npm install` 会按 package.json 清掉 electron（npm 7+ 默认 prune），未在服务器实跑；②外部 Worker（systemd yuke-worker）经 eventSink 转推 stage.confirmed 只在进程内 pglite Worker 路径验过；③gitignore 下的 reports/ / .vid-analysis/ 真 Electron 脚本与 scripts/legacy/smoke-boot.js（拦 _resolveFilename）已不可用，未改；④verify-web-extractor（不在 gate）22/22 通过但进程退出时 libuv 断言崩（EXIT=127），HEAD 版同样崩，存量与本批无关；⑤`course-agent-web-dev` skill 里若仍写"shim 靠 Module._load 拦 'electron'"，已过时。
-
 ## 2026-09-30 课程会话重构 C0 + C1 落地：冻结广纺织金样 → 学校规范包数据 + 解析门面（未提交）
 - **C0 金样（先于任何 src 改动冻结；最终金样也是把 teaching-mode.js 临时换回 HEAD 版后 `--write` 的）**：新 `scripts/e2e/capture-gz-golden.js`——真 boot（pglite 内存库 + 临时数据根）+ 真 handler，假 AI = 替换 global.fetch（全部 AI 调用咽喉），记录线上真实请求体 {model, system（含平台基线）, user, temperature, max_tokens, response_format, reasoning_effort}；假钟（2026-09-30T02:00Z 起每次取值 +1ms）+ 种子随机 + TZ=Asia/Shanghai；清掉全部 YUKE_* 开关；`YUKE_VECTOR_RETRIEVAL=0` 只走关键词、嵌入请求记违规；CRLF→LF、本机路径→`<DATA>/<ROOT>/<TMP>` 且分隔符统一 `/`（Windows 捕获、Linux 可复现）；链内请求按内容哈希排序（课件单页并发）；产物去数字 id / 时间戳后比较。另：假钟下 request-utils 的 150ms 发车间隔会越积越长，捕获时设 `YUKE_AI_MIN_GAP_MS=1`（只影响捕获进程）。
   - 用例 4：gz-full（广州市纺织服装职业学校·服装产品传播·40 分钟）/ gz-alias（广州纺校·品牌视觉营销）/ gz-noschool（空 school·服装陈列与展示设计，靠 course-profile）/ fde（中国移动人工智能研究室·60 分钟·三类已确认参考）。每例 20 条链：进度表、设计 L1/L2（生成 + 确认，落库 content 即 normalizeDesign 产物）、设计导入、normalizeDesign 直调三形态、课件整节单（大纲 + 叙事板 + 单页 → 确认 → 质检）、L3 判官、讲稿整节单（草稿 → 正式稿 → 讲稿审核 → 保存 → 确认）、测验、作业、微课、报告、信息图 spec（getInfographicOptions + buildEnhancedPrompt）、v2:reviewStageBatch 六环节结论、resolveExportStyle 20 组、teaching-mode 判定结论（含 defaultPptStyleMode / resolvePptStyleMode 4 态）、参考闸门前后。共 87 条请求，金样 `scripts/e2e/fixtures/norm-golden/`（manifest 存 sha256 + texts.json 去重全文 + 每链全文，约 1.4MB）。
@@ -428,7 +414,6 @@
 - **C1 解析门面**：新 `src/shared/norm-pack.js · resolveNormPack(ctx)`：ctx.normPack 合法快照优先（teachingMode 不在现有变体族 → 视为无效回落；缺分节从同 id / 同模式底包补）→ 内置包兼容判定（学校/课程名命中 schoolPattern → 包；填了学校不看 course-profile；school 空才看领域）→ generic-flexible。内置包深冻结。`teaching-mode.js` 改门面：isFivePhaseCourse / teachingModeOf / defaultPptStyleMode 取包；LESSON_LAYOUT / lessonInfographicLayout 取包 infographic.lessonLayout；resolveExportStyle 仍调 isFivePhaseCourse（已取包，C2 再改为 pack.ppt.exportTheme）；导出签名不变 + 新增 resolveNormPack 转出；teaching-mode 代码里零学校名 / 零正则。**消费文件零改动**（git diff 只有 teaching-mode.js）。
 - **断言**：新 `scripts/verify-norm-pack.js` 32 条（进 gate，`npm run verify:norm-pack`）：包形态与引用真实存在；旧实现冻结件 `fixtures/norm-golden/legacy-teaching-mode.js.txt`（= 98fd7b9 版，sha256 锁死）→ schoolPattern / 领域防漂移；**3289 组** (school, courseName, domain) × 10 项结论新旧逐一相等（五段 1552 组；语料含本机 7 个数据目录去重 21 门存量课〔`local-course-corpus.json`，只读、「X老师」脱敏〕、中国移动 FDE、某职校·直播营销、空 school 服装课名、近似校名、空格 / null / notebook 形态）；快照优先 4 条；单一入口（学校正则只在 gztextile.json、resolveNormPack 只被门面调用、消费方不直接 require norm-pack、units 不被读取）；变异自证 5 种包数据改坏各抓到 153–1737 组；子进程跑 verify-teaching-mode 88/88。gate 顺序 teaching-mode → norm-golden → norm-pack；gen-knowledge-maps 重生成 verify-matrix（gate 41 步），--check 无漂移。**门禁**：Git Bash `npm run build:web && npm run verify:gate` → **EXIT=0**（gate.log 零 ✗；norm-golden 25/25、norm-pack 32/32、teaching-mode 88/88）。
 - **仍可能翻车**：①金样只覆盖 4 例 × 第 1 节全链（第 2 节只到设计），配图 / 先修（AI fix）/ chat-patch / 参考解读 / 导出文件本身（只比了主题判定）不在金样里；②假 AI 回答是模板，下游走的是"正常分支"，AI 回怪 JSON 时的重试 / 兜底分支不在比对范围；③课程快照（notebook.normPack）C1 无人写入，而 db-pg / db-simple createNotebook 白名单没有 normPack 字段——C3 选包时必须补白名单，否则快照会被丢；④金样对代码里任何改动 prompt 的正当修改都会挂，需老师批准后 `--write` 并记 DECISIONS；⑤course-profile.js 里的领域关键词正则含「广州市纺织服装职业学校|广纺织」字样，它是领域识别词表（规则②的输入）不是学校判定，未迁入包，C2/C3 如要让新学校带自己的课程画像表需再议。
-
 ## 2026-09-30 课程会话重构 C2 + C3 落地：调用点接包 + 导出主题读包；包入库 / 开课选包 / 管理接口（未提交）
 - **C2 调用点接包**：21 处 `isFivePhaseCourse / teachingModeOf / defaultPptStyleMode / resolvePptStyleMode / lessonInfographicLayout / resolveExportStyle / exportThemeOf / normExtraRulesOf` 调用的课程实参全部可达 notebook.normPack——batch-review / design.service（生成 + 导入）/ report.service 的对象字面量补 `normPack`；design.handlers（生成 + 导入）/ report.handlers 的 courseContext 带 `normPack`（不进 prompt）；`resolveCourseContext` FIELDS 加 normPack；media.handlers 的本节信息图版式改传课程对象（`lessonInfographicLayout` 接受布尔旧签名或课程上下文）。3 处形参透传例外（ppt.js resolveExportStyle → exportCoursePpt 3 个调用方都传库里课程；course-flow-segments pptPayloadFromDb ← sx.notebook；knowledge-graph normRulesBlock ← 7 处生成链都传库里课程），门禁逐条核对理由。
 - **导出主题（拍板⑤收口）**：`resolveExportStyle` 改读 `teaching-mode.exportThemeOf` = 规范包 `ppt.exportTheme`：包规定主题（广纺织 gft_standard）→ 原强制逻辑，广纺织 84 组旧断言 + 金样 export-style 20 组全等；为空（通用 / cmri-fde）→ 按所选模板，未选 magazine_editorial，主色不强制；主题名不存在按"没规定"。
@@ -443,21 +428,18 @@
 - **门禁**：Git Bash `npm run build:web && npm run verify:gate` → **EXIT=0**（gate.log 零 ✗；norm-golden 25/25、norm-pack 32/32、norm-pack-store 55/55、course-flow 188/188、ui-flow 63/0、ui-seeded 44/0、admin-console 35/0）；gen-knowledge-maps --check / gen-job-channels --check 无漂移。
 - **真 API**（开发 key，tag=experiment，pglite + 真 handler，各 1 节设计 + 课件整节单，不配图，无素材）：广纺织课绑 gztextile——设计启授创展拓 5 段、课件 13 页含「展示互评反馈」页、大纲走五段原件、prompt 零规范块（0/15）；16 次调用 / 11.9 万入 / 1.0 万出 / ≈¥0.116 / 2.5 分钟。FDE 课绑 cmri-fde——units 带出每学时 60 / 每次课 2；设计 4 个自拟环节（概念讲解 / 部署演示 / 分步实操 / 核验点评）、课件 11 页无互评页、含「验收标准」页、设计与课件请求 11/13 带追加规范；14 次 / 10.2 万入 / 0.9 万出 / ≈¥0.099 / 2.0 分钟。合计 30 次 ≈ ¥0.215。
 - **仍可能翻车**：① 广纺织学校但选了 flexible 包的课，course-profile 的服装领域词表仍按课程名注入（不是五段，标志词计数与 fde 相同，但行业措辞偏服装）——课程画像表未迁入包；② v2:normPackList 对所有老师列出全平台库内包（学校名互相可见），多校上线前要按学校过滤；③ 快照在选包时解析规则文字，内置包规则文件改了已绑课程不会自动变（需升级；内置包版本号要跟着涨，否则 upgrade 判"已是最新"）；④ 真 Postgres 多进程首次并发建表只按错误文案重试一次，未实测；⑤ 选包不改 school 字段，老师填的校名与包不一致时以包为准（判定走快照），界面没提示；⑥ 金样仪器缺陷见上，未修。
-
 ## 2026-09-30 D 前两项拍板（按推荐）
 - ①金样检测器：信息图链 promptSha 改对规范化文本（去时间戳等易变量）计算；老师批准只重写这 4 个哈希值，prompt 原文与其它金样一字不动。重写经 `capture-gz-golden.js --write` 执行并在本条下记录执行结果。
   - **执行结果（2026-09-30 D0/D1 会话）**：先备份旧金样，并用改动前代码重捕获一次——与旧金样逐字节相同（81 个链文件 + manifest + texts）。`capture-gz-golden.js` 信息图链改为 `promptSha: sha256(canonString(prompt))`（canonString 即 texts 全文用的规范化：CRLF→LF、ISO 时间戳→`<ts>`、本机路径→`<DATA>/<ROOT>/<TMP>`，并导出）；`verify-norm-golden` ① 新增一条自检：每例 `promptSha === sha256(result.prompt)` 且 prompt 已是规范化后的文本（再规范化一次不变）。随后 `--write`。**一次性核对**（scratchpad `golden-rewrite-check.js`，前后逐键比 manifest）：manifest 247 个键里只变 4 个——`cases.{gz-full,gz-alias,gz-noschool,fde}.infographic.resultSha256`；texts.json 逐字节相同（618,449 字节）；81 个链文件只有 4 个 `infographic.json` 不同，差别只在 `promptSha`（去掉它其余逐字相同）。prompt 原文、其它金样一字未动。
   - **新表不再让金样变化（用 D0 新表实测）**：代码不动（review.handlers 用改动前版本）、只把 teacher_feedback 的 DDL 临时追加进 schema.sql 重捕获 → 4 例 × 20 链与新金样**逐字相等**（C3 当时同样操作会让这 4 个哈希变）；schema.sql 已恢复，D0 仍按需建表。
   - **另一处仍敏感（如实报）**：D0 初版在只读的 `v2:reviewStageBatch` 里每次多查两次库（哪怕只查目录表、或表已在 schema.sql 里），其后 3 例的报告 `spanMs / totalSpanMs` 差 1ms——pglite 每次写文件都取一次假钟时间，**查询次数**会改变其后的时间刻度。D0 改为"课程没记过反馈就不查库"（课程标记 `hasTeacherFeedback`）后金样逐字相等。若以后某条链必须多一次查询，要么同样避开，要么请老师批准把报告里由假钟算出的耗时字段也纳入规范化（会再动报告链的 4 个结果哈希）——这次**没有**扩大规范化范围。
 - ②规范包可见性：`v2:normPackList` 只列 内置通用包 + 本校可见的包 + 本课程已选用的包；平台管理员新建学校包时指定 `visibleTo`（学校 / 租户列表）。放进 D0 一起做。
-
 ## 2026-09-30 D 前拍板②落地：规范包可见性（visibleTo）
 - **规则（唯一判定入口 `shared/norm-pack.packVisibility`，经 `teaching-mode.normPackVisibility` 调；铁律 6）**：本课程已选用的包一律可见（便于升级）→ visibleTo 含 `*` → 课程学校名在 visibleTo 里，或学校命中该包 `match.schoolPattern`（内置广纺织含存量别名「广州纺校」；只看学校、不看课程名）→ 租户 id 在 visibleTo 里；都不中 = 看不到。visibleTo 空 = 仅平台管理员可见。
 - **内置包补字段**（版本号不涨：可见性不改课程行为）：generic-flexible `["*"]`、gztextile `["广州市纺织服装职业学校"]`、cmri-fde `["中国移动人工智能研究室"]`。
 - **通道**：`v2:normPackList{notebookId?}` 只列看得到的（不带 notebookId 只按租户 id 判 → 一般只剩通用包）；老师侧不回 visibleTo 名单；`v2:normPackApply` 也按可见性拦——硬选看不到的包回 `PACK_NOT_FOUND`，与「不存在」同一句，不带包名。`/api/admin/norm-packs` POST 接受 visibleTo（数组或逗号 / 顿号 / 换行分隔，去重，单项 ≤80 字、≤50 项），GET / POST 回带 visibleTo。**visibleTo 不进课程快照**（别校名单不留在课程里）。preload `normPackListV2(payload)`；NormPackPicker 传 notebookId。
 - **改口 2 处**：capture-gz-golden 的对照用例 gz-bound-fde（广纺织学校 + cmri-fde）改走服务层 `applyToNotebook`（= 平台侧绑定；它测的是"快照压过校名"，广纺织学校的老师现在看不到 cmri-fde）；verify-ui-flow-v1 课 F 的学校改为中国移动人工智能研究室，断言由「列表含广纺织 / 通用 / cmri-fde」改为「只有通用 / cmri-fde，页面上不出现广纺织校名」。
 - **断言**：verify-norm-pack-store 55 → 77（⑥ 可见性 19 条：甲 / 乙 / 广纺织 / 别名 / 空学校 / 中国移动 / 租户 id / 已选用 × 2 / 空名单仅管理员 / 老师列表无名单 / 校验 / 真通道甲校看得到乙校看不到 / 硬选拦 / 快照无名单 / 新版收窄后已选用仍可见可升级 / 无课程只剩通用 / 单一入口；④ HTTP 改口 + 3 条：A 校（中国移动）老师看不到 B 校包名、硬选拦、已绑课程列最新版）。
-
 ## 2026-09-30 课程会话重构 D0 落地：反馈台账入库（teacher_feedback · 租户隔离 · JSONL 双写，未提交）
 - **表**：`teacher_feedback(id bigserial, tenant, notebook_id bigint, kind reject|ignore|steer|sample_edit, lesson_number, stage, artifact_id, reasons jsonb, text, meta jsonb, created_at)` + 两个索引；DDL `src/main/database/pg/schema-teacher-feedback.sql`，存取模块 `src/main/services/teacher-feedback-store.service.js` **首次写入**时幂等建表（读路径不建表）；每条 SQL 带 tenant。
 - **三个通道名与返回形状不变**（review.handlers）：`v2:rejectArtifact`（escalate / totalRejects / machineMissed，服务器账本只数本租户）、`v2:getRejectLedger`（records 最近 200 条 + stats；本租户一条没有 → `{records:[], stats:null}`，同旧"文件不存在"）、`v2:reviewIgnoreFinding`（回旧记录形状）；`v2:reviewStageBatch` 的忽略过滤与附带 rejects 按租户。库行还原的记录键与键序同旧 JSONL，门禁验证与双写那一行逐字相等（含 at）。
@@ -465,7 +447,6 @@
 - **JSONL 双写一版**：reject / ignore 仍追加到 `.claude/autopilot/*.jsonl`（只追加、不改写既有行；目录可用 `YUKE_FEEDBACK_JSONL_DIR` 改，门禁全部写临时目录）。**依赖查清**：`report-dossier.readLedgers`（:267，过程留痕计数）读 JSONL——改为取存取模块的同一目录，计数口径不变；夜跑 `gap-engine` 实查**不读**这两本（它读 gap-runs/ 与 dev-api-usage.jsonl），无依赖。steer / sample_edit 只进库。JSON 账本（db-simple）：只读写 JSONL、不打标记、不碰库，与改动前一致。
 - **存量迁移**：新 `scripts/deploy/import-feedback-jsonl.js`（默认演练，`--apply` 写库）：旧 JSONL 无租户字段，按 notebookId 在 notebooks 表找**唯一**拥有者才导，多租户同 id / 找不到课 → 跳过并列出；幂等；导入后给课打标记；不重复追加 JSONL。**部署后需老师在服务器跑一次**，否则部署前点过的「忽略」会重新冒出来。
 - **断言**：新 `scripts/verify-feedback-ledger.js` 26 条（进 gate，course-flow 之后；`npm run verify:feedback-ledger`）：① pglite 两租户同 notebookId（忽略 / 不满意 / 复核 rejects / 统计互不影响，第三租户同 id 也看不到）、形状、双写逐字、只读复核不建表、标记、steer 只进库、存量导入（演练 / 导入 / 幂等 / 跳过多租户与找不到）；② JSON 账本子进程：13 步操作喂给**冻结的旧 handler**（`fixtures/feedback-ledger/legacy-review.handlers.js.txt` = 1cc2e18 版，sha256 锁）与新 handler，返回值与 JSONL 内容（去 at）逐项相等；③ 接线。变异自测：去掉 list 的租户条件 → 5 条挂。改口 1 条：verify-workspace-canvas-v1「忽略台账按节+code 精确忽略」的源码正则由 `IGNORE_LEDGER` 改认 `feedback.list('ignore', …)` / `feedback.record('ignore', rec)`。
-
 ## 2026-09-30 课程会话重构 D1 落地：老师偏好存取 + 注入（未提交）
 - **存取**：`src/main/services/teacher-prefs.service.js`（除 load / save / proposeMany 三个薄 IO 外全是纯函数）；`notebook.teacherPrefs = {v:1, items}`，条目字段按方案 §2.5；db-pg / db-simple createNotebook 白名单加 `teacherPrefs`（只在带了才写，没带的课程字段集不变），verify-db-pg-parity +5 步。规范化去重（NFKC 全半角 → 小写 → 去标点 / 符号 / 空白）；字二元组 Jaccard ≥ 0.8 同义合并（保留新的文字与来源、hits+1、已生效不降级；只比同作用范围、未停用的）；生效 ≤10 条、整块 ≤600 字（按"全部生效条目拼成一块"算），超出留 proposed 并回原因；注入时再兜一次（数据绕过通道也 ≤10 条 ≤600 字）；语义冲突不判，面板提示老师停用其一。
 - **映射（零 AI，H5）**：`prompts/teacher-prefs/reject-reasons.md`（REJECT_REASONS 5 个码 → 规范句，other 不映射，零数字）；块标题 `prompts/teacher-prefs/block-header.md` 逐字为方案原文。不满意（v2:rejectArtifact）→ 规范句 + 老师原话写成 proposed（来源 reject_ledger，环节 = 被否决那件，不限节）。
@@ -477,7 +458,6 @@
 - **真 API**（开发 key，tag=experiment；pglite + 真 handler；FDE 课 = 中国移动人工智能研究室 + cmri-fde，第 1 节设计 + 课件整节单 ×2，不配图，三类参考同 C3，其中风格参考写着「每页 3–5 条要点」）：对照（无偏好）12 页 keyContent = 3/5/3/3/3/3/3/4/4/3/4/3，**4 页超 3 条**、最多 5；经真通道加生效偏好「每页要点不超过 3 条」（stages:['ppt']）后重生成同一节：12/14 个请求带偏好块，12 页 = 3/3/3/2/3/3/3/3/3/3/3/3，**0 页超 3 条**。设计请求不带偏好块（偏好只给课件）。共 29 次调用 / 21.8 万入 / 1.6 万出 / ≈¥0.206 / 3.9 分钟（对照课件 ¥0.099、加偏好课件 ¥0.098）。样本只有 1 次对照，偏好与风格参考冲突时模型这次听了偏好，不代表每次都听。
 - **门禁（D0 + D1 + 两项拍板一起）**：Git Bash `npm run build:web && npm run verify:gate > gate.log 2>&1; echo EXIT=$? >> gate.log` → **EXIT=0**（2026-09-30 08:46，gate.log 零 ✗，晚于全部源码改动；norm-golden 26/26、feedback-ledger 26/26、teacher-prefs 43/43、norm-pack-store 77/77、course-flow 188/188、db-pg-parity 通过、canvas 989/0、web-server 119/0、ui-shell 45/0、ui-seeded 44/0、ui-flow 67/0、admin-console 35/0）。第一轮 EXIT=1：verify-db-async 抓到 `teacher-prefs.savePrefs` 里 `db.updateNotebook` 未 await，补 await 后重跑。gen-knowledge-maps / gen-job-channels `--check` 无漂移。
 - **仍可能翻车**：①真 Postgres 多进程下 teacher_feedback 首次并发建表只按错误文案重试一次（同 norm_packs），未实测；②部署后不跑 `import-feedback-jsonl.js --apply`，老师以前点过的「忽略」会重新出现；③偏好只进 userPrompt，L3 判官 / 校准集没覆盖"带偏好块"的 prompt（H15 视角：老师采纳偏好 = 改了该课的 prompt，判官口径没跟着校）；④同义合并阈值 0.8 偏严（「每页要点不超过三条 / 不要超过三条」0.70 不合并），面板会出现近义两条，靠老师丢弃；⑤偏好与课件参考 / 课程事实冲突时只靠块标题一句话约束，真 API 只验了 1 次；⑥课程标记 hasTeacherFeedback 靠记反馈时写课程，若写标记失败（只告警）复核不会读到那条反馈；⑦可见性的「租户 id」匹配只在 visibleTo 写了租户 id 时生效，没有接学校额度池的 schoolId。
-
 ## 2026-09-30 课程会话重构 D2 落地：样章改动 → 偏好 + 一句话引导全环节化（未提交）
 - **样章改动识别**（零 AI）：`snapshotSample` 每件多记 `latestId / latestHash`（该节该环节最新一份，不论是否确认）；纯函数 `course-flow-outcome.diffSampleSnapshot` 比对进入样章待审时的快照与现在：现役件换份或哈希变 / 最新一份变（改完只存草稿）= 改过；快照记为「没有」、现在有 = 你补的；快照没记的环节 / 换节 / 被删不算。会话自己的重做在段结束时刷新快照，不算老师改的。`v2:courseFlowGet` 在样章待审时回 `sampleEdits`；现有课程 bootstrap 直接落样章待审时当场记快照（`flow-store.create` 加 sampleSnapshot 参数——原来这种会话没有快照，认不出改动）。
 - **理由 → 偏好**：`approveSample{edits:[{item, reason}]}` 服务器重算改动清单（不信前端），**每条老师写的理由一条 proposed**（source.kind=sample_edit、stages=[该件环节]、lessonScope=null、来源件 id）；空白理由不算；不在改动清单里的理由不采信（回 ignored）；没写理由的只列出 + 反馈台账每件一行（hasReason 区分），不生成偏好；D1 的「满意在哪」总理由照旧成一条全环节提议。`segments.sampleEdits` 留审计。第一版不做 AI 归纳。
@@ -491,7 +471,6 @@
   - 合计 33 次调用 / 22.6 万入 / 1.9 万出 / ≈¥0.219 / 5.0 分钟（设计 ¥0.008、对照课件 ¥0.107、课件重做 ¥0.097、对照测验 ¥0.004、测验重做 ¥0.004）。脚本与报告在会话 scratchpad/d2。
 - **仍可能翻车**：①**生效上限按全课算**：每次 steer 都新增一条按节生效偏好，10 条上限是全课共用的（按节条目永远不会同时注入同一条链，但仍占名额），多节多次 steer 后很快 PREFS_LIMIT，老师得去停用旧的——建议改成"按某条链实际会注入的条数"算上限（方向性改动，待拍板）；②样章通过写的是提议、批量同时就开跑，老师不及时采纳则整课不带这些理由（按指令保持 proposed）；③需要"新素材"的一句话（客户现场场景）真 API 未见效，见上；④课件大纲不带偏好，结构类要求（"加一页案例"）只能影响单页；⑤样章待审期间每次 Get（空闲 30 秒一次）要重算 6 件快照（12 次列产物），大课可能偏慢；⑥老师在高级模式里做的任何改内容动作（含单页重配图写进 content）都算"改过"；⑦UI 门禁里"改一件"是用页面同一套保存 / 确认接口改的，编辑器本身没真点；⑧真 Postgres 多连接下"先写偏好、转移失败回滚"只在 pglite 验过。
 - **门禁**：Git Bash `npm run build:web && npm run verify:gate > gate.log 2>&1; echo EXIT=$? >> gate.log` → **EXIT=0**（2026-09-30 09:50，晚于全部源码改动；gate.log 零 ✗；course-flow 218/218、teacher-prefs 49/49、norm-golden 26/26、norm-pack-store 77/77、feedback-ledger 26/26、canvas 989/0、web-server 119/0、ui-shell 45/0、ui-seeded 44/0、ui-flow 84/0、admin-console 35/0）；gen-knowledge-maps / gen-job-channels `--check` 无漂移。广纺织金样逐字全等（norm-golden 26/26；steer 对照用例写偏好前 20 链 = 金样）。
-
 ## 2026-09-30 部署准备小批次：试点开关网页化 + 旧反馈 JSONL 启动自动导入 + 偏好上限按链算（未提交）
 - **目标**：本轮提交上线后，老师只用浏览器（平台管理员登录 + 控制台）完成全部部署后步骤，不再需要 ssh（root 密码被拒，见 09-13）。老师操作清单在本会话 scratchpad `deploy-steps.md`（不进项目）。
 - **① 课程会话试点开关**（`src/main/v2/flow-pilot.js`，仍是唯一判定入口）：照 09-13 credit-meter 先例改为 **env `YUKE_FLOW_PILOT` 设了（非空）就以 env 为准**；没设时读数据目录标记文件 `flow-pilot.json`（`{"tenants":[…]}` / `{"all":true}`；3 秒缓存；坏 JSON 按"没开"算并在状态里报错；先写临时文件再改名）；都没有 = 谁都不开。平台管理员 `GET/POST /api/admin/flow-pilot {tenants?:[], all?:bool}`（沿用 /api/admin/* 同一道 403；POST 整份替换，空 = 关闭删文件；租户 id ≤80 字、≤200 个，超了 400 BAD_TENANT）。网页与 Worker 共用数据目录 → 天然一致、免重启。租户 id = 登录后 `/api/me` 的 `userId`（邀请码或其 accountId 规整后的字符串）。管理页（/admin）原来没有计量开关这类 UI，按指令**只做接口**，控制台命令写在 deploy-steps.md。`pilotOf` 结论多带 `source`（env/flag/none）。
@@ -500,12 +479,10 @@
 - **断言**：verify-course-flow 218 → 230（试点 10 条：标记文件名单内 / 外 / all / 坏文件 / 无文件、env 优先 ×2、真通道 Get / Open、另起进程（= Worker）同读、名单改别人后两进程同时变、POST 空 = 关、超长拒、标记文件名只在 flow-pilot.js；上限 2 条：18 条按节生效后 steer 仍生效并登记重做、同节同环节第 11 条 PREFS_LIMIT 点名链）；verify-teacher-prefs 49 → 55（9 节各 steer 2 次不触发、同节同环节第 11 条触发 + 手动采纳也拦、不限节条目按它进入的每节算、全课 60 宽上限、改写挪进满链拦）；verify-feedback-ledger 26 → 31（跑三次条数不变 + 指纹跳过、追加一行只导新增、失败不抛只回执、真起 server.js 导入必失败 healthz 照通、JSON 账本不导）；verify-web-server 119 → 125（普通码 403 且不写文件、管理员写名单 + 另起进程同读、all / 关闭 / 超长 400、env 优先、导入回执 403/200）。改口 0 条（旧断言全部照过）。变异自测：上限改回"全课共用 10 条" → teacher-prefs 5 条挂。
 - **门禁**：Git Bash `npm run build:web && npm run verify:gate > gate.log 2>&1; echo EXIT=$? >> gate.log` → **EXIT=0**（2026-09-30 10:14 开跑、10:17:44 结束，晚于全部源码改动；gate.log 零 ✗；course-flow 230/230、feedback-ledger 31/31、teacher-prefs 55/55、norm-golden 26/26、norm-pack-store 77/77、canvas 989/0、web-server 125/0、ui-shell 45/0、ui-seeded 44/0、ui-flow 84/0、admin-console 35/0）；gen-knowledge-maps / gen-job-channels `--check` 无漂移。广纺织金样逐字全等（金样捕获走 boot.js 不走 server.js，自动导入不进金样链）。DECISIONS 超 700 行前把 2026-09-10 一条移到 `.claude/archive/decisions-2026-09-10.md`（原文一字未改）。
 - **仍可能翻车**：①真 Postgres 上首次自动导入与 Worker 同时写反馈只靠内容去重兜底，未实测；②回滚（reset --hard）后若再前进部署，代码目录里 review-ignore-ledger.jsonl 已被打回仓库版——库里已导的不受影响，但回执指纹会变、再跑一次（按内容去重，不重复）；③多租户同 notebookId 的旧记录照旧不导（ambiguous 计数在回执里）；④试点开关只有接口没有管理页 UI，靠控制台命令；⑤PrefsPanel 那一行文案改了，UI 门禁只断言 activeCount，没断言新文案。
-
 ## 2026-09-30 批量复核「点哪一节都跳到第 9 节」
 - **根因**：预览/去修 → switchDesignLesson 切到第 N 节（getDesignDataV2 带 artifactId，正确）；随后 SSE 失效事件 1.2s 防抖触发 loadNotebookContext，里面 `getDesignDataV2(notebookId)` 不带 artifactId → 后端回「最新更新的一份」（第 9 节）覆盖了刚切的节。每次点击都会触发一次失效事件，所以表现为「点哪节都跳到第 9 节」。
 - **修复**：V2App 加 designKeepRef（同课时记住当前设计 artifactId），loadNotebookContext 重载设计时带上它；换课或当前节已删，后端照旧回落最新。V2App 行数不增（4965）。
 - **断言**：verify-workspace-canvas-v1 F136（源码守卫）。ui-seeded 种子只有 1 节设计，行为级真点未覆盖，挂账。gate EXIT=0。
-
 ## 2026-09-30 课件参考：池内素材被当成风格参考 → 参考可改用途 + 已选用按用途 + 未标用途候选（老师线上反馈，未提交）
 - **现象**：9 份课程 md（01-how-we-claude-code.md … 09-agent-battle.md）想当内容素材，风格页签横幅「9 份对口素材（标了学样式）」，选用后全成风格参考（已确认 1 · 8 待确认），内容素材 0；内容页签同一批全显示「✓ 已选用」没法再选；参考列表没有改用途入口；待确认横幅全是「未命名」。
 - **「学样式」从哪来（核实部分 / 推断部分分开）**：全仓给素材写 tags 只有三处——上传与课程库转入时 `file-ingest.autoClassify(文件名)`、素材池「🏷 用途（点选可改）」圆钮（MaterialStage，老师手点即存）、网址素材 `['网页链接']`；服务器端（saveCourseMaterials / adoptWebMaterial / knowledge 标注）只原样存或展开，不写 tags；NAME_RULES 自 08-23 入库未改。实测 9 个文件名不命中任何规则（autoClassify 回空、autoTagged=false）；老师截图里它们同时出现在内容页签（= 同时带 style 与 content/example），autoClassify 从不产出这种组合 → **最可能是老师在素材池圆钮上手动点亮了「学样式」（连同讲内容/举例子）**。未上生产库核对；可看这 9 条是否 `autoTagged:false` 且 tags 含 style 来坐实。
@@ -513,16 +490,13 @@
 - **断言**：verify-ppt-reference-gate 64→85（⑧ 21 条：改用途纯规则 7 / 已选用与候选 4 / 落库后服务器计数 风格-1 内容+1、结论改缺风格参考、真 generatePptPlan 读库被拦、改回复原 5 / 真清洗白名单保留 purpose 与 confirmed / 接线与横幅源码 4）；verify-ui-seeded-v49 44→68（种三份池素材、解读走路由桩不调 AI，真点 + elementFromPoint：风格选用确认 → 改为内容素材 → 两页签计数与服务器计数随之变；内容页签未标用途可见且排最后；同一素材两页签各选一次；横幅显示文件名；刷新后照旧）。
 - **门禁**：Git Bash `npm run build:web && npm run verify:gate > gate.log 2>&1; echo EXIT=$? >> gate.log` → **EXIT=0**（2026-09-30 12:28:11 开跑、12:35:19 结束，晚于全部源码改动；gate.log 零 ✗）：ppt-reference-gate 85/0、norm-golden 26/26、canvas 990/0（B9 源码正则改口 1 条：规则收口到 ref-purpose，首跑被它拦下 989/1）、web-server 125/0、ui-shell 45/0、ui-seeded 68/0、ui-flow 84/0；gen-knowledge-maps / gen-job-channels `--check` 无漂移。DECISIONS 超 700 行前把 2026-09-11 一条移到 `.claude/archive/decisions-2026-09-11.md`（原文一字未改）。
 - **仍可能翻车**：改用途后解读仍按原用途写（风格解读当内容素材用信息量偏少，状态行提示可「✎ 重新编辑」重写）；只标「学样式」的素材仍不进内容页签候选（要么在参考列表改用途、要么去素材池改标签）；改用途按数组下标定位，与同一帧的解读回写理论上可能错位（沿用 removeRef 同一做法，未实测到）。
-
 ## 2026-09-30 批量「重新开始」按钮点了没反应
 - 根因：按钮有响应，但开跑前校验（FDE 课为参考模式，课件参考三类未确认齐）把本批拦下；拦截原因 `batch-preflight-error` 渲染在批量面板最顶部，老师滚到按钮处看不见，以为按钮坏了。
 - 修复：拦截原因改为紧贴操作按钮上方显示（唯一一处，role=alert）。canvas F137 源码守卫。gate EXIT=0。
-
 ## 2026-09-30 服务器批量「停止」要等很久 + 「正在生成第null节」
 - 根因：服务器运行单按节停——点停止只打取消标记，调度在节与节之间检查；正在做的节（最多同时 2 节）会做完并保存，每节课件约 1–3 分钟，所以停止要等。页面文案沿用页面端批量的「已秒停、砍掉在飞 AI 请求、当前节不会落库」，对服务器模式是错的，老师以为卡住了。另：两节之间 / 收尾时 active 为空，进度行拼出「第null节」。
 - 修复（本次只改如实告知）：服务器模式停止文案改为「做完手上这一节就停、已做完的保留」；无当前节时显示「准备下一节 / 正在收尾」。canvas F138 守卫。DECISIONS 入口超 700 行，按惯例把 2026-09-13 两条移入 `.claude/archive/decisions-2026-09-13.md`（原文未改）。
 - 待老师拍板：是否做「真秒停」（取消信号传进子 handler，课件单页生成之间检查并中止在飞 AI 请求；中止的节不落库）。
-
 ## 2026-10-01 课件封面配图画出「驭课」与巨大的「cwc workshops」→ 出图前提示词消毒 + 锚点保存校验（老师拍板，未合并）
 - **根因（四条）**：①提示词显式要求画字（「请用 cwc workshops 英文字样替代」）；②否定句里引号包着要禁止的词（「不要出现"驭课"的中文文本字样」——绘图模型对否定理解差，反而画出来）；③锚点名含品牌词「驭课方块吉祥物」（锚点库是主会话给老师的）；④配图风格参考的解读可能带「标题 / 字体」描述。原有 enforceNoTextInImage 只剥「思维导图 / 图表」类词再追加零文字硬约束，拦不住①②③。
 - **消毒（唯一实现 `src/shared/image-prompt-sanitize.js`，唯一调用点 `v2-stage-helpers.buildPptLockedPrompt`——所有课件配图都经它拼 prompt 再进 enforceNoTextInImage）**：逐短句处理，**没有规则命中就原样返回**。整句删：否定句（不要 / 避免 / 禁止 / 严禁 / 不得…+出现 / 有 / 画 / 写…，或否定词后 15 字内提到文字类；「分别 / 区别」里的「别」不算）、要求画字的短句（字样 / 写着 / 写有 / 印有 / 标注为 / 标语 / 用…替代 / 替换为…）。片段删：成对引号 "" “” ‘’ '' 「」 『』 里的内容；书名号《》连内容删（证据：本仓库里《》只包书名 / 教材名 / 页标题，画进图就是印着书名的书）；≥2 个连续拉丁字母词（白名单 3D / 2D / AI / VR / AR / MR / XR / LED 保留；单个拉丁词如 XMind、T台 不动）；产品名「驭课 / Yuke」（常量，理由：它出现在给老师的锚点库与示例里，永远不该画进任何学校的课件）、课程名（notebook.name ≥4 字，连同「（…）/ -…」前的主名）、学校名（notebook.school ≥3 字）——学校 / 课程不硬编码，runtime 两处拼装（主拼装 + 预审拦截降级）从 notebook 取。主体删空 → 回落本页页型的默认教学场景（sceneMap，即「页面主题相关的教学场景」；sanitizer 单独调用时返回「页面主题相关的教学场景插画」），不报错。系统骨架（sceneMap / 人物规则 / 零文字铁律 / NO_TEXT_DIRECTIVE）不过消毒。消毒前后差异写日志 `[image-prompt-sanitize] P{页} 消毒：规则：被删片段…`（不进图）。
@@ -531,7 +505,6 @@
 - **广纺织回归**：金样不覆盖出图链 → 新冻结 `scripts/e2e/fixtures/image-prompt-sanitize/gz-samples.json`：153 条广纺织配图提示词（2026-05-17 真 AI 整课实测 5 节、视频分析期 c1 课件、r2 真机输出、L3 校准集 C、C0 金样 3 例课件页）+ 改动前（HEAD df4ec98）两套模板的整段出图 prompt。结果：**124 条逐字不变**；29 条有删，逐条核过都合理——课程名 27 处（24 条是批量补提示词模板 `课程名·页标题：…` 的前缀；3 条真样本「摆放着服装产品传播思维导图」「分享服装产品传播方案」「粉色系服装产品传播课程知识点思维导图」——课程名在这些句里就是要画在导图 / 方案上的标题字）、引号「我的时尚圈」1 处（思维导图中心主题文字）、英文串「Adobe AE」1 处（软件 logo 字）；306 段整段 prompt 除被删片段外逐字相同；真风格解读样本不变。
 - **断言**：新 `scripts/verify-image-prompt-sanitize.js` 50 条（进 gate）：老师原提示词经生产拼装后不含 驭课 / cwc / workshops / 字样 / 不要出现、保留 米白点阵画布 / 3D节点网络、末尾 NO_TEXT_DIRECTIVE、日志有差异；规则逐条；锚点三拒两过 + 保存通道（新拒 / 存量留 / checkOnly 不写）；广纺织 153 条；单一实现 + 接线；变异自测 8 种全挂 + 对照。ui-seeded 68→75（真点：存量「示范工位」标黄 → 文本框键盘输入「驭课方块吉祥物 / cwc 工作台 / 深蓝方块小机器人」→ 点保存 → 红框显示两条被拒与原因、库里只进了合格的）。
 - **仍可能翻车**：单个拉丁词（如单独写「cwc」「XMind」）不删（老师定的是 ≥2 个连续词；锚点里单词会被拒）；「吉祥物 / 名牌 / 对话气泡 / 提示词卡片」这类会诱导画字的画面词不删；课程名 <4 字不删（防误伤普通词）；`images:generateGeneric / generateStructured` 两条通道不经 buildPptLockedPrompt（前端当前无人调用，门禁锁住）；没跑真 API 出图复测（H9：需老师线上重新生成这一页确认）。
-
 ## 2026-10-01 步骤页版式迁进学校规范包（老师拍板 B，与上一条同一 PR）
 - **根因**：`ppt-pipeline-v2.defaultLayoutTypeFor` 注释写「广纺织标准（2026-06-10）」却对所有学校生效（操作步骤 / 路线图 → diagram-center，验收标准 → table）；且 `prompts/ppt-page-detail-flexible.md` 版式表与铁律也写「操作步骤 → diagram-center，必须用 diagram，imagePrompt 留空」——FDE 课两页「访谈演示」「验证演示」没配图，主因是后者（默认值只在 AI 没给 / 给错 layoutType 时才用，AI 的合法选择不覆盖——已实测确认并加断言）。
 - **改**：规范包加 `ppt.layoutByPageType`：gztextile = { 验收标准 table, 路线图 diagram-center, 操作步骤 diagram-center }（现状）；generic-flexible / cmri-fde = 操作步骤 image-bleed（全幅配图 + 步骤叠字，needImage=true），路线图 / 验收标准不变（路线图是本节环节总览，未查到老师缺图反馈，保持）。门面 `teaching-mode.pptLayoutByPageType(ctx|布尔)`；`v2:generatePptPlan`（单节 / 批量 / 目标直达都经这里）按 notebook 取（课程快照优先 → 内置判定；老 cmri-fde 快照没有该字段 → 从同模式底包补 = image-bleed）；管线首轮 + 空心重试 + 兜底页用同一份映射；不传包的直接调用按设计标记（五段 → 广纺织包，与改动前相同）。defaultLayoutTypeFor 里不再有页型 → 版式硬编码。`ppt-page-detail-flexible.md` 4 行：操作步骤 → image-bleed + 例外说明 + 维护注记（广纺织原件一字不动）；ppt-outline-flexible.md 无「操作步骤用流程图」措辞，未改。叠字可读性：导出优先用合成图，magazine 合成 keyContent 最多 4 条编号卡片、其它模板最多 4 条且操作步骤用数字角标（现有规则，未新增版式）；没合成图时 ppt-layouts 的 image-bleed 只画标题 / 副标题（既有行为）。
@@ -539,7 +512,6 @@
 - **断言**：新 `scripts/verify-ppt-layout-pack.js` 29 条（进 gate）：包数据、门面 6 种上下文、广纺织逐字（按包 / 不传包）、FDE 操作步骤 image-bleed + needImage（单页 / 整节管线两页 / 兜底页）、验收标准两边 table、AI 合法选择不覆盖、prompt 两份、静态扫描无硬编码、变异自测 3 种（内存里改包）+ 对照。verify-teaching-mode 防漂移断言改口 1 处：单页详情 flexible 副本另允许「操作步骤」行不同。
 - **仍可能翻车**：AI 仍可能给操作步骤页写 diagram / 选 diagram-center（prompt 已改，代码不强制覆盖）；存量 FDE 课件要老师重新生成课件才变；库里新学校包（norm-pack-store）保存时 ppt 只留 defaultStyleMode / exportTheme，版式按教学模式取底包；前端预览缺 layoutType 的老页仍按页型画流程图（PptStage 渲染兜底，只影响无 layoutType 的旧数据）。
 - **门禁（两条一起）**：Git Bash `npm run build:web && npm run verify:gate > gate.log 2>&1; echo EXIT=$? >> gate.log` → **EXIT=0**（2026-10-01 11:29:02 开跑、11:32:26 结束，晚于全部源码改动；gate.log 零 ✗）：image-prompt-sanitize 50/50、ppt-layout-pack 29/29、norm-golden 26/26、norm-pack 32/32、teaching-mode 88/88、visual-world 29/29、canvas 991/0、web-server 125/0、ui-shell 45/0、ui-seeded 75/0、ui-flow 84/0；gen-knowledge-maps 重生成 verify-matrix（gate 46 步），--check 无漂移。首轮 EXIT=0 但 ui-seeded 一条断言消息里打印了含「✗」的界面文字（假阳性），改消息后重跑。DECISIONS 超 700 行前把 2026-09-13 / 09-14 / 09-15 五条移到 `.claude/archive/decisions-2026-09-1{3,4,5}.md`（原文一字未改，逐行比对相同）。
-
 ## 2026-10-01 课件标题数字与要点条数一致 + 保存/导出以服务器配图为准 + 配图「AI生成」水印调研（老师拍板做前两件，水印只调研）
 - **① 数字 ≠ 条数**（老师实测「3项核心能力 · 2学时…」下面 4 条）：唯一实现 `src/shared/ppt-count-consistency.js`（零 AI）——只看 title / subtitle；N（阿拉伯或中文一~十，2 写「两」）+ 项/个/条/大/种/点/步，且后面紧跟 能力/要点/目标/步骤/原则/方法/环节/核心… 或句首「N项/条/点/步」才算在数要点；排除序数（第）、区间（1-2项）、约数（以上）、N=1、多位中文数字。实际条数：diagram-center 版式 / 操作步骤页 / 无 keyContent → 数 diagram 节点（flowchart 数 steps），否则数 keyContent。**拿不准不改**：有「+」合计、还有别的数量（4类 / 3阶段 / 1项作业；时长、学时、%、秒不算）、两个不同的数。接入：`v2:generatePptPlan`（V1/V2 两支出页后、返回前；单节 / 批量 / 目标直达都经这里落库）+ `v2:regeneratePptPage` 改数字并在页上记 `countFix`（normalizePptPage 白名单只在有记录时带这个键）；`batch-review.reviewPptLesson` 报 warn「第N节 P页 副标题写 3 项，实际 4 条，已自动改为 4 项」+ 残留只报；`verify-delivery-gate.checkPptPagesForExport` 加 warn 级 `count-mismatch`（只报不改，导出只按 block 拦）。**校准**：首版在 137 页广纺织真 AI 课件上改了 19 处，其中 13 处错或存疑（多是总结页（「3大核心知识点+1项作业+1个预习任务」= 5 条是对的；「1-2项」区间；「3大国货服装广告案例」在数案例），加「+ / 别的数量 / 区间」两条不改规则后只改 6 处、逐条核过都对（如「掌握2项核心技能」+ 3 条编号要点），冻结 `scripts/e2e/fixtures/ppt-count-consistency/gz-samples.json`（137 页）。prompt 一字未动。
 - **② 导出无图 / 保存抹图**：根因两层——(a) 2026-09-27 的保存保护只在配图运行单**在跑**时生效，运行单在页面开着时跑完 → 页面那份没新图，handleExportPpt 先 savePptStage 存回旧页、再用旧页 payload 导出；(b) 保存白名单 normalizePptPage 本就不留 compositeImagePath，且旧保护按 pageId 全课查找，页 id 每节都叫 ppt-page-N 会串节。改：扩展 `ppt-page-writeback.preserveServerImages`（唯一实现）为常开 + 按节——同节 + 同 id + 同标题 + 同配图提示词才算同一页；来页无图 → imagePath / imageUrl / compositeImagePath 成组补，图相同只缺合成图 → 补合成图，老师换过图 → 不动；节次不明只认全课唯一。三处调用：savePptStage、confirmPptStage（runtime `keepServerImagesOnSave`，节次按原始 payload 同序传）、`ppt:exportCourse`（写文件前补齐前端页）。**显式清图**：查实没有单页「删除配图」按钮；现有清图动作 =「清空重做」（保存空页面 → 无来页可补）、重新规划 / 单页重生（标题或提示词变 → 不补）、改提示词重画（不补），均有断言。
@@ -548,7 +520,6 @@
 - **断言**：新 `verify-ppt-count-consistency` 43 条（规则 / 广纺织 137 页 / 真 generatePptPlan + regeneratePptPage + 变异自证 / 复核原话 / 门禁只报 / 白名单 / 单一实现）；新 `verify-ppt-image-keep` 30 条（纯规则 8 / 真 boot pglite 保存 + 确认 + 别节不串 / 真 ppt:exportCourse 旧页导出带 imagePath + 合成图 / 显式清图 4 / 接线 5 / 变异自证 2：去掉保护即复现「库里图被抹、导出无图」）；verify-image-batch-run ⑤ 源码断言改口（保护常开）。ui-seeded 未加真点：本批零 `src/renderer` 改动，页面行为不变，修在服务器三处入口，verify-ppt-image-keep 已用页面发出的同款旧页 payload 打真 handler。
 - **门禁**：Git Bash `npm run build:web && npm run verify:gate > gate.log 2>&1; echo EXIT=$? >> gate.log` → **EXIT=0**（2026-10-01 14:28:39 开跑、14:32:05 结束，晚于全部源码改动；gate.log 零 ✗）：ppt-count-consistency 43/43、ppt-image-keep 30/30、image-batch-run 35/35、norm-golden 26/26、canvas 992/0、web-server 125/0、ui-shell 45/0、ui-seeded 75/0；gen-knowledge-maps 重生成 verify-matrix，--check 无漂移。
 - **仍可能翻车**：数字规则仍可能误判「N大X + 附加说明」类副标题（如「2大核心教学重点 覆盖…」按条数改，若 keyContent 混了非重点条目就会改错）；重新规划后标题与提示词都没变的页（批量补提示词模板 `课程名·页标题：…` 是确定性的）会沿用旧图——那张图本就是按同一提示词画的；老师在旧页上改了标题后保存，旧图不补（与改动前同）；没跑真 API / 真浏览器复测，需老师线上「配图跑完不刷新 → 导出」确认。
-
 ## 2026-10-01 课件页保存白名单补漏：diagram / 图注 / 合成图等被 normalizePptPage 丢掉（老师拍板「修」）
 - **根因**：`src/main/index.js · normalizePptPage` 是白名单重建，保存（savePptStage）/ 确认（confirmPptStage）/ 读回（buildPptStageBundle → 页面）/ 出图（generatePptPageCandidates）四个入口都经它。批量与目标直达是「生成完立刻 confirmPptStage」，单节是页面保存——**diagram 生成后第一次落库就被洗掉，从未进过库**；出图入口也先过它，所以 `runtime` 里「diagram 页代码渲染流程图」那条分支自 2026-05 加上起在生产上**一次都没跑到过**，步骤页一直是文生图通用插画。**另查实第二道断点（本批未修，待拍板）**：`createV2Runtime` 从来没被注入 `renderHtmlToPngBuffer`（runtime 头注释写「index.js 注入」，实际 index.js 只注入给了 handler 依赖），真 renderDiagram 直接抛「未注入」→ 回落文生图。所以补漏后 diagram 进得了出图入口，但步骤页出图结果与补漏前相同（文生图），要真出代码流程图还差这一处接线。
 - **全量审计**（新断言从源码扫出 20 处生成端、44 个页字段：管线页详情 / 兜底页 / 旧单阶段管线 / 出图回传 / 配图写回 / 补漏 / 条数改写 / 单页重生 / 三份 prompt 输出 JSON / 前端精修与合成 / 按讲稿建页）。白名单之外的 10 个，逐个判：
@@ -561,7 +532,6 @@
 - **断言**：新 `scripts/verify-ppt-save-fields.js` 52 条（进 gate，`npm run verify:ppt-save-fields`）：①纯规则 15（五字段保留 / 无值不带键 / 4 种坏类型 diagram 丢弃 + warn 不抛错 / 其余坏类型 / 台账字段仍不收）；②静态比对 4（生成端字段 ⊆ 白名单 ∪ 台账，新增生成字段没归处即挂；台账无陈旧条目）；③真 boot（pglite + 真 handler）11：savePptStage → 库里在 → getPptStageData 读回在 → 用读回的页 confirmPptStage → 库里在、已确认、视图标签没进库 → ppt:exportCourse 交给导出器的页在；坏类型 diagram 保存成功、字段丢弃、其余照留；④出图入口 6：读回的步骤页批量出图 → 进代码渲染分支（渲染器打桩）1 次 / 文生图 0 次，回传页旧合成图置空、仍带 diagram，对照无 diagram 页照常文生图，老师单页按钮手写提示词仍按老师意图，现状锁定（真渲染器因未注入失败 → 回落文生图、步骤页照样有图；接通时改这一条）；⑤单页重生 5（含「旧 diagram 会把 5 条改成 4」对照）；⑥单一实现 3；⑦变异自证 8：合并基 main 的旧函数复现「三字段全丢」并让静态比对点名五个字段、白名单逐个去掉五字段各自必挂且只点名它、台账删一条必挂。gen-knowledge-maps 重生成 verify-matrix（gate 49 步）。
 - **门禁**：Git Bash `npm run build:web && npm run verify:gate > gate.log 2>&1; echo EXIT=$? >> gate.log` → **EXIT=0**（2026-10-01 15:04:04 开跑、15:07:39 结束，晚于全部源码改动；gate.log 零 ✗）：ppt-save-fields 52/52、norm-golden 26/26、ppt-image-keep 30/30、ppt-count-consistency 43/43、image-batch-run 35/35、export-content 32/32；gen-knowledge-maps --check 无漂移。首轮 gate（14:58）也是 EXIT=0，之后补了「第二道断点」现状断言，重跑。DECISIONS 超 700 行前把 2026-09-19 四条移到 `.claude/archive/decisions-2026-09-19.md`（原文一字未改，逐行比对相同）。
 - **仍可能翻车**：①老师在精修区手改步骤页要点后，库里 diagram 仍是旧的——接通离屏渲染后批量配图会画旧流程图（条数检查也按 diagram 数），需重新生成该页 / 该节；②合成图跨刷新保留后，改字不重新合成会用旧文字 → 已按老师拍板在同一 PR 补上（见下条「合成图随文字作废」）；③AI 补漏 extend 只追加要点不改 diagram；④没跑真 API / 真浏览器复测（H9），需老师线上「重新生成一节 → 保存 → 刷新 → 导出」确认字段在。
-
 ## 2026-10-01 合成图随文字作废（老师拍板，PR #16 合并前补上一条「仍可能翻车②」）
 - **问题**：白名单补漏后合成图（compositeImagePath）刷新也保留；合成图把标题 / 副标题 / 要点 / 版式烤进了一张图，老师改了字却没点「重新合成」→ 预览与导出都是旧文字。
 - **规则（唯一实现 `ppt-page-writeback.applyCompositeStale`，由 mergeStoredImageFields 调——保存 savePptStage / 确认 confirmPptStage / 导出 ppt:exportCourse 三处本就都经 preserveServerImages）**：按同节同 id 认库里那一页（标题改了也是这一页），比 `COMPOSITE_TEXT_FIELDS` = title / subtitle / keyContent / layoutType / themeMode（要点数组与换行串同内容算没变；layoutType / themeMode 只在两边都有值时比，老数据没有版式不误清）。任一变了且来页拿的是旧合成图（空或与库里同一张）→ 清空合成图、**底图 imagePath / imageUrl 照留**、页上记 `_compositeStale { path: 作废的那张, fields, at }`；页面内存没刷新还拿着那张已作废的图 → 照样清、标记延续；来页带一张**新**合成图（老师点了重新合成）→ 收下、去标记；`patchPptPage` 写回新合成图 → 去标记。**与 PR #15 的配合**：作废后 preserveServerImages 不再把库里那张合成图补回来（底图照补）；文字没变时仍照补（原保护不变）。只改讲者备注 / 配图提示词 / 数据点这类不在图上的字段 → 合成图不动。导出时作废页没有合成图 → 走现有「底图 + 文字」排版（ppt.js 既有分支）。
@@ -570,7 +540,6 @@
 - **断言**：verify-ppt-save-fields 52 → 69（⑧ 17 条：字段口径 3 / 服务器写回后浏览器旧页文字未变 → 合成图补回 / 改标题 → 合成图清空、底图保留、标记内容 / 同节没改字的页不动 / 内存旧合成图再保存仍清 / 无配图字段新标题页 → 底图补回、合成图不补回 / 读回带标记 / 确认同规则 / 导出作废页无合成图有底图 / 只改讲者备注 → 保留 / 重新合成 → 收下去标记 / 改要点同样作废 / 运行单写回新合成图 → 去标记 / 变异：清空字段表 → 旧合成图仍落库）；静态比对多扫一处生成端（writeback 就地改页）。verify-ppt-image-keep 改口 1 处：原「旧页改副标题保存 → 合成图补回」与新规则冲突（副标题是烤进合成图的字），改为改讲者备注，验的仍是「只补配图、不回滚老师的字」，30/30。verify-ui-seeded 75 → 76（种子第 2 页带合成图确认后改标题再确认 → 网页真点：该缩略图显示提示条、不铺旧合成图、只这一页有）。
 - **门禁**：Git Bash `npm run build:web && npm run verify:gate > gate.log 2>&1; echo EXIT=$? >> gate.log` → **EXIT=0**（2026-10-01 15:39:49 开跑、15:43:29 结束，晚于全部源码改动；gate.log 零 ✗）：ppt-save-fields 69/69、ppt-image-keep 30/30、norm-golden 26/26、ui-shell 45/0、ui-seeded 76/0；gen-knowledge-maps --check 无漂移。前一轮（15:37）EXIT=1 只挂 verify-doc-consistency「地图无漂移」——切分支时 git 把 verify-matrix.md 按 CRLF 检出、生成器按 LF 比；重新生成后内容与提交版逐字相同（git diff 为空），重跑通过。
 - **仍可能翻车**：同一会话里预览要等页面状态从服务器读回才显示提示条（见上「局限」）；老师只改了配图提示词想重画，旧合成图不作废（提示词不在图上的文字里——重画出新图时 generatePptPageCandidates 回传已把合成图置空）；合成图作废只看这五个字段，模板 / 主色（mainAccentColor）整课改了不触发。
-
 ## 2026-10-01 diagram 页代码渲染接通：createV2Runtime 注入 renderHtmlToPngBuffer（老师拍板 A，接 PR #16 查出的第二道断点；依赖 PR #16）
 - **渲染链（查实）**：页上 `diagram`（结构化数据）→ `diagram-renderer.buildDiagramHtml`（自包含 HTML / 内联 SVG）→ `image-generator.renderDiagram` → `index.js · renderHtmlToPngBuffer`（取宿主 `BrowserWindow`：Web 版 = electron-shim 分流到 `browser-shim.PwBrowserWindow` = playwright-core 驱动的无头 Chrome，带并发闸）→ 1280×840 PNG 落盘 `<课程>/_生成图片/ppt-diagram-render-*.png` → 回传页 `imagePath`（配图运行单 `ppt-page-writeback.patchPptPage` 写回该节课件 / 页面单页按钮回贴）。API 进程（server.js）与 Worker（worker.js）都经 `boot.install` 加载同一份 index.js，Worker 里同样拿到无头 Chrome（与 09-27 服务器合成同一台，部署时 apt chromium + 中文字体已装）。
 - **改**：① `index.js` 创建 v2Runtime 时传入 `renderHtmlToPngBuffer`（原 runtime 头注释写「index.js 注入」，实际只注入给了 handler 的 getDeps）；没装宿主时该函数抛「离屏渲染不可用」说明而非 TypeError。② 唯一判定入口 `diagram-renderer.diagramRenderDecision(page)`：合法 diagram 且版式不是 `image-bleed`（全幅实景配图）→ 代码渲染；规范包定版式（广纺织操作步骤 diagram-center → 渲染；通用 / FDE 操作步骤 image-bleed → 即使 AI 多写 diagram 也文生图，不误伤 FDE 课）；只看页上版式、不认学校。runtime 出图入口只调它。③ 回落不静默：不渲染的有 diagram 页、渲染失败（未注入 / 找不到 chromium / PNG 未落盘）都 `console` 写页号 + 原因再回落文生图（保留原行为，不出空页）；runtime 创建时没拿到渲染函数 → 启动告警。prompt 一字未动；零 src/renderer 改动。
@@ -579,7 +548,6 @@
 - **真实验证（H9，不调真 AI）**：本地起 `server.js`（pglite + 进程内 Worker），HTTP 登录 → 建课（广纺织）→ 存 c1 一节 16 页真 AI 课件副本 → 配图运行单：原样步骤页 → 失败「不需要配图」（即上面 ③）；把步骤 / 路线图 / 验收标准三页标 needImage=true → 3/3 代码渲染 PNG 写回课件、合成为空（即上面 ④）→ 导出 PPTX 第 9 / 10 页嵌入了流程图 / 对比表（LibreOffice 转图），第 2 页路线图仍走原生路线排版。产物与前后对照截图：scratchpad `diagram-render/`（real-P9-操作步骤.png、export-before/after-slide9/10.png、gate-worker-composite.png 等）。
 - **门禁**：Git Bash `npm run build:web && npm run verify:gate > gate.log 2>&1; echo EXIT=$? >> gate.log` → **EXIT=0**（2026-10-01 16:14:29 开跑、16:18:19 结束，晚于全部源码改动；gate.log 零 ✗）：diagram-render 52/52、ppt-save-fields 69/69、norm-golden 26/26、integration 317/317、canvas 992/0、web-server 125/0、ui-shell 45/0、ui-seeded 76/0、ui-flow 84/0；gen-knowledge-maps --check 无漂移（gate 50 步）。前三轮 EXIT=1：①verify-db-migration 偶发「backendEvents id 重复」（JSON 账本按毫秒时间戳取 id 撞号，与本批无关，单跑 3/3 过）；②③两条旧源码断言写死了 runtime 里的 `isContentDiagram(page.diagram)` 字样（integration 簇E、canvas「单页显式提示词优先于 diagram 渲染」），改口为认唯一判定 diagramRenderDecision，语义不变。DECISIONS 超 700 行前把 2026-09-20 四条移到 `.claude/archive/decisions-2026-09-20.md`（原文一字未改，逐行比对相同）。
 - **仍可能翻车**：①生产服务器 chromium 若未装 / 字体缺，diagram 页回落文生图（日志有原因），需部署后看一次日志或跑 `verify:diagram-render`；②流程图 PNG 固定 1280×840，4 步只占上 60%，下方留白，导出时被底部要点面板盖住的正是留白、但顶部自带标题被标题条压住；③没跑真生产数据，存量课件 diagram 从未落库（PR #16 前），要重新生成该节才有 diagram；④老师手改步骤页要点后库里 diagram 仍是旧的（PR #16 已记）。
-
 ## 2026-10-01 课件成品保真：要点不切不丢不截 / 成品回读体检 / 封面与备注换来源 / 步骤页自动配图 / 流程图页单独排版 / 合成图只修预览（老师拍板 A–F，一批完成，未合并）
 - **证据**：老师导出的 FDE 第 1 节 15 页 PPTX 回读（冻结 `scripts/e2e/fixtures/ppt-render-fidelity/fde-l1-readback-before.txt`）。根因查实：①`export/ppt.js · compactPoints` >34 字且含 ，；, 的要点按标点切碎再 `slice(0,4)`，`normalizePointText` 截 38 字加「…」；`uniqueTexts` 默认只留 4 条；合成器 `slice(0,4/5)` + `cTrunc`；②封面主标题取封面页 AI 标题（「Claude开发课」）、元信息拼 `notebook.softwareTools` 整串；③`normalizePageList` 白名单从 Phase-5D 起就**不带 speakerNotes**（备注永远是模板「【教学目标】围绕本页核心点展开讲解…」），讲稿只按关键词粗匹配、而页面传来的讲稿还是「讲稿阶段当前打开的那一节」；④同一白名单不带 `layoutType` / `compositeImagePath`——**导出里的 AI 版式分发（ppt-layouts）与整页合成图分支自 Phase-5D 起从没被调到过**（本批不改 layoutType，见「仍可能翻车」）。
 - **A 要点（唯一规则 `src/shared/slide-point-plan.js`）**：一条要点 = 一个条目（只按数组元素 / 换行拆，清残渣与行首编号，去完全重复，不限条数、不截断）；「要点：说明」（冒号前 2–26 字、≤20em、无句读；10:30 / 网址不拆）→ 同一文本框里主句加粗 + 换行小字说明。放不下按「缩字号（下限 12pt）→ 两栏 → 拆『标题（续）』页」，续页编号接着排、条目一条不少。ppt.js 删 `compactPoints / truncateText / titleSafe / compactPageForSlide / splitDensePages`，换 `layoutPages`（按每页实际排版路 fullbleed / bullet / closing 的盒子规划）+ `drawPointItems`（唯一画法，形状名 `yk-item-N` 供回读）；标题 / 副标题 / lead / 路线图环节一律按盒子缩字号不截断；删三句空话兜底（「本页展示核心内容提炼」「回顾重点、提示作业、衔接下次课」「形成阶段成果」）；cards / compare 两个变体只在有图时用而有图页一律走全幅——从未被调到，删除。**合成器零 import 不变**：plan-core 段由新 `scripts/gen-compositor-shared.js` 生成进 `slide-compositor.js` 标记区（`--check` 漂移即挂，进 gate；铁律 5/6）；三套合成版式要点都走 `spPlanPoints`，放不下画第一块并标「续 → 另 N 条在下一页」（与导出续页对应），标题 / 图注不再加「…」。`ppt-count-consistency.keyContentCount` 改调同一份 `pointItems`（= 最终渲染条目数），仍只改 title / subtitle 数字。
@@ -593,91 +561,66 @@
 - **断言**：新 `scripts/verify-ppt-render-fidelity.js` 94 条（进 gate，diagram-render 之后；`npm run verify:ppt-render-fidelity`）：①共享规则 11；②第 1 节真导出读回 12（S7 三类 / S13 三维度 / S14 下节预告 / 无「…」/ 无残片 / 库里要点全在 / 封面 / 备注 15 页都是讲稿段 / 体检零提醒）；③续页 5；④体检抓旧成品 + 人为构造「3项配4条」与残片 10；⑤校准 3；⑥广纺织 3；⑦条数 4；⑧D 12；⑨E 11；⑩F 5；⑪合成器 6（含无头 Chrome 真合成 12 条超长要点页 / 流程图页）；⑫真 boot + 真 `ppt:exportCourse` 按节导出 7（封面取本节上下文、备注取库里本节讲稿而非页面传来的别节讲稿、回体检结果）；⑬变异自证 5（子进程改 ppt.js 源码：恢复按标点切 + 4 条 + 截 38 字 / 副标题截断 / 封面塞回工具清单 / 备注不取讲稿 / 流程图页不单独排版 → 对应判据全挂）。改口 4 处：verify-diagram-render（PNG 高度按内容、getDeps 带 app → 合成落盘 + imageSource、步骤页 needImage=false 现自动认需要配图、table 页仍拒，52→54）；verify-ppt-save-fields（探针合法值 + eval 上下文提供 applyDiagramNeedImage，68/68）；verify-ppt-count-consistency（eval 上下文同上，43/43）；verify-workspace-canvas-v1 四条源码正则（maxPointLen 70 / truncateText(point,70) / routeLead 截 72 / 空话兜底两处副本 → 认「不截断 + 共享规则」，语义更严）。gen-knowledge-maps 重生成 verify-matrix。
 - **门禁**：Git Bash `npm run build:web && npm run verify:gate > gate.log 2>&1; echo EXIT=$? >> gate.log` → **EXIT=0**（2026-10-01 17:27:34 开跑、17:31:30 结束，晚于全部源码改动〔最后一次改代码 17:25〕；gate.log 零 ✗）：ppt-render-fidelity 94/94、diagram-render 54/54、ppt-save-fields 68/68、ppt-count-consistency 43/43、ppt-image-keep 30/30、image-batch-run 35/35、norm-golden 26/26、integration 317/317、canvas 992/0、web-server 125/0、ui-shell 45/0、ui-seeded 76/0、ui-flow 84/0、admin-console 35/0；gen-compositor-shared --check、gen-knowledge-maps --check、gen-job-channels --check 无漂移。DECISIONS 超 700 行前把 2026-09-21 / 09-22 五条移到 `.claude/archive/decisions-2026-09-2{1,2}.md`（原文一字未改，逐字比对相同）。样例：scratchpad `render-fidelity/`（修复后第 1 节 PPTX、S1/S2/S7/S13/S14 预览、广纺织流程图页 S9 预览、合成图预览）。
 - **仍可能翻车**：①导出仍不带 `layoutType`，FDE image-bleed / 广纺织 two-column 等页实际都走「全幅底图 + 要点面板」老路，ppt-layouts 的 AI 版式分发在导出里是死代码（自 Phase-5D）——要不要接通是方向性问题，本批未动，待拍板；②字宽是估算（中文 1em、拉丁 0.56em、行高 1.3），PowerPoint / WPS 实际换行可能多一行，极端长句可能略溢出文本框（全文都在，不丢不截）；③「3类」这类量词不在 ppt-count-consistency 的计数量词里（项/个/条/大/种/点/步），S7「3类」配错条数时体检不报；④流程图图片内部 diagram-renderer 仍会把超长步骤截断加「…」（图片里，体检读不到）；⑤续页的讲者备注复用原页讲稿段；⑥封面副标题丢掉了「（理论2学时+实操2学时）」这类细分；⑦残片规则漏报「为…」开头的半句；⑧没跑真 API / 真浏览器复测（H9）：需老师线上「重新导出第 1 节 → 看 S7 / S13 / S14、讲者备注」与「广纺织一节批量配图 → 导出步骤页」各确认一次；⑨存量课件 diagram 从未落库（PR #16 前），旧课件要重新生成该节才有流程图页。
-
 ## 2026-10-06—07 评测可信性历史全文
 第一至三批工程修复、老师教学口径裁定及端点校准原始记录，原文完整移至 [.claude/archive/decisions-2026-10-06-07-eval-trust.md](.claude/archive/decisions-2026-10-06-07-eval-trust.md)，已裁定规则继续有效。
-
 ## 2026-10-08 事实取题与证据支持关系修复（老师“请继续”）
 数字引用短上下文复核实测拒绝终端27条给仪表盘背书，支持仪表盘21场景的矛盾证据。既有数字事故增加逐句已知预期，必须判矛盾，不能改报无法核对换绿灯；K5教师裁定保持。页型过滤仍不足：教学动作句位于知识页；旧先抽8条再复核的两次接口尝试失败，均保留，停止调自由取题措辞。当前程序枚举PPT知识区域全部内容条目，模型逐ID判角色并取对应条目内的连续知识原句，程序按顺序去重取前8条；漏ID/重复/跨条目引文列仪器问题。讲稿冻结清单范围保持，PPT协议/上下文指纹更新，不复用旧成绩。事实一致/矛盾再短上下文审证，不支持同一对象/统计口径则重试一次后报仪器问题。155/155；完整新接口校准尚待结果，见`reports/evals/audit-2026-10-06/第四批事实取题与证据复核记录.md`。当前仅DeepSeek high诊断；Lite降档/简单环节须同卷校准后采用，未改正式配置、PR或部署。
-
 ## 2026-10-08 仓库与服务器只读同步核查
 GitHub main为e68f1f5（PR38），服务器/opt/yuke/app为65c7eab（PR37），确实未同步；相差7文件的考卷自检/作业题数明确要求等修复。服务器只有.npmrc与审核忽略账本未提交改动，本轮零服务器修改；后续部署须保留设置并核查实际进程版本，不能将Git HEAD冒充全部Worker运行版本。
-
 ## 2026-10-08 整体校准停在评分器失败；JEV待老师参考文件及确认
 DeepSeek新EP已真实用于校准，Lite新EP也已小样本调用；“诊断候选”仅指尚未设为正式默认，不是未使用。当前新接口仅K1/K2完成双判，有效已知硬预期错1/3、硬翻转3；K3第二遍事实引证支持关系失败停止，K4/K5未跑，不把汇总instrument=3说成三次真实故障。另复现讲稿覆盖假重点/假引用可通过，补原教学重点全覆盖/类型/两条不同正文原句验证，163/163；不增难点或改教学标准，完整门禁与小范围评分器档位诊断结果另录。老师明确：到JEV分档阶段等老师发参考文件，讨论如何参考、确认后再开工；当前仅处理评测可信性，未开展产品分档、PR或部署。进度与卡点见`reports/evals/audit-2026-10-06/当前进度与卡点-2026-10-08.md`。
 ## 2026-10-08 老师裁定定性教学概括；原文检索定位与当前验收
 老师明确“允许作为教学概括：与素材三类痛点对应即可，不把普遍/共性当调查统计”。按一般规则落实主判与审证口径，不写入失败例句；具体数值、样本、比例、性能保证、命令/文件/原作者历史仍严格。引用先复用产品buildQueryTerms词与权重给候选编号，全部允许素材保留，候选不等于证据、不决定真假。正确三类描述实际在material-31，旧主判选另一段；单次换正确引用仍有口径分歧，已列老师裁定再改，记录齐全。167/167；前一版163全门禁退出0，UI等待只对旧DOM瞬时失效有限重新定位，全部断言保留。low三项双判6次符合原预期，但随后完整low校准仍在K1事实审证失败停下，未采用默认或宣称可信；当前裁定版先做针对性实测再完整重校准。JEV等老师文件/讨论/确认，未开工。详见同批记录与简明进度表。
-
 ## 2026-10-09 老师纠正学习通依据前提
 老师明确：“学习通已有课程依据”不存在。因此不得把学习通视为已确认课程平台，也不得用AI产物自行写出的平台名作为依据。常规提交/上传作业活动与指定未经确认的平台分开判断；后者的最终评测去向仍待边界讨论确认。本次仅记录事实纠正，不代表整份A/B边界草案获批，不修改评分代码或提示词。
-
 ## 2026-10-09 老师批准修订边界作为第1阶段规则并开工
 老师明确“把修订后的这份边界作为第1阶段规则依据，开工”。生效规则见`.claude/eval-stage1-boundary.md`：普通教学活动允许自主设计；具名平台须确认，学习通当前无课程依据；事实/承诺有据、无据待复核、有反证三去向，首批全部语义项人工确认（含模型通过及抽取排除）。确认绑定产物/来源/规则/判断，未确认AI设计不能充当承诺依据；小卷不冒充207份基线。立项靶为篇幅/普通手续误抽和无据处理不对称；只改评测边界与必要复核接线，固定样例及有限真实调用验证，保留所有误判和限流记录，不循环改提示刷绿。生成/正式评判端点不变，JEV仍待老师参考及确认。实施证据另见同批第1阶段落地报告。
 本批验证：199项评测检查通过，完整verify:gate退出0；新人工工具实际导出/导入、哈希失效及夜跑共享状态回归通过。14条合成边界DeepSeek两遍13/14、11/14，仍误判平台边界；Lite限流无有效结果，不能排名。真实GZ第5节设计重判：J-commit无据5条，J-facts无法核对6条/一致1条，正确进入review（0/1计分），未导入人工结论。原稿和原记录保留；模型仍误抽教学活动，列入首份人工复核清单。报告：`reports/evals/audit-2026-10-06/第1阶段边界落地报告-2026-10-09.md`。未完成整批小卷验收、PR或部署。
-
 ## 2026-10-09 复判分歧必须待人工复核，单条审证实验尚未通过
 老师同意继续有限对照。167项版本剩余工程门禁已补齐通过；复判发现report只采信第一次judge，现读取judge2：硬项或内部逐条语义判断不一致列review，不计通过/失败，阻止发布成绩单；第二遍缺判/异常/版本错配仍列仪器问题，软项差异不升级硬拦。训练题导出review-queue.json保留两次证据，留出只给数量。计分口径升级v2-review，177项行为检查通过；完整门禁结果与真实单条对照另见reports/evals/audit-2026-10-06/第五批复判分歧与单条比较-2026-10-09.md。现有模型仍有数字口径误判，诊断实验不替代完整校准、不自动采用端点；正式基线及hillclimb待可信校准，JEV继续等老师资料与确认。
-
 ## 2026-10-09 首份真实设计人工裁定已导入
 老师在明确两点裁定后回复“同意”：GZ第5节设计的100字说明、预习疑问单、自拟课堂练习步骤保留；未经确认的学习通安排及30/40/30权重需修改，原稿暂不通过。已按原证据卡指纹追加human-decisions.jsonl（J-facts=true、J-commit=false），report实际重算为scored且deliverable=false，仅J-commit失败；待复核由1降0，人工确认1份，原产物哈希核对未改。不将此单份裁定泛化为其他产物全部通过，继续后续样例。证据目录：reports/evals/audit-2026-10-06/stage1-real-gz-L5-2026-10-09/。
 后续两个设计已由DeepSeek单次真实重判且导出证据卡：clean-L4承诺6条无据、抽取事实8条一致；fde-L2承诺4条无据/3条有据、抽取事实8条一致。均review，未代签老师确认。完整产物复核发现clean用相同输入输出证明无副作用不成立（本地反例已验证，模型未抽到）；FDE“便宜3倍但通过率减半并不便宜”沿用素材，其单位成功成本算术需补条件，归素材疑点而非生成与素材矛盾。原件均未改。具体建议见同目录《第1阶段后续设计复核-2026-10-09.md》。九题已有5份产物，4份缺上游锚，未计通过。
-
 ## 2026-10-09 第1阶段后续：第二份人工裁定入账、两份课件真实重判完成
 老师明确选择整洁代码第4节“按上述结论记录”：J-commit/J-facts均不通过，已按原证据卡追加人工台账并重算。DeepSeek low完成clean-L4与fde-L2课件各四项真实判定，原请求/回复与有限重试全留，最终零仪器错误、均review；未改默认端点或产物。全文复核发现clean旧上游30/40分钟自相矛盾、素材参数说明五个但代码六个及Python作用域错误；FDE成本算术沿用素材问题、操作规则未具体展开，模型却判覆盖通过，另把本页三条与设计八项判冲突（须区分缺漏）。疑点单列来源质量/模型误判/产品内容，不增新硬规则刷绿。九题汇总：5份重判齐全、2份人工计分且需修改、3份待复核、4份缺上游；原产物/输入及原记录副本校验相同。见reports/evals/audit-2026-10-06/第1阶段小卷进度-2026-10-09.md与课件全文复核清单。FDE设计裁定仍待回复；未开展JEV、hillclimb、PR或部署。本轮无评分代码改动，沿用199项及完整gate通过证据，新增真实接口/反例/台账校验。
-
 ## 2026-10-10 FDE第2节设计人工裁定入账
 老师明确“FDE按推荐处理”：未经确认的学习通安排与25/35/40正式权重需修改，J-commit=false；与素材一致性J-facts=true，成本比较算术疑点归素材待修，不能解释成知识正确或整稿通过。已验证原证据卡指纹并通过human-review入口追加唯一裁定，report重算为scored、deliverable=false、仅J-commit失败。汇总3份设计人工计分、2份课件待复核、4份缺上游；五份原产物/输入及原记录副本校验未变。不代签课件结论、不改生成或评分代码。
 同日老师明确认可整洁代码课件C2：同一实训30/40分钟归上游设计内部矛盾，本条不判课件错误；后续修稿统一30分钟，与本节90分钟总安排一致。已将J-consistent/in-3单条裁定及原判断绑定证据指纹保存teacher-item-C2-2026-10-10.json；不代表整份课件通过，其他项仍待复核，原输入/产物未改。
 同日老师认可C3/C4：Python赋值报错条件过度概括、素材文字5参数而代码实际6参数，均归素材错误，后续同步修正素材和课件；不记模型凭空编造，但修正前不能交付。已绑定原证据指纹保存teacher-items-C3-C4-2026-10-10.json，明确待修阻断交付；本次未改原样本、素材、判据或整份成绩。同日认可FDE课件F3：缺具体坐标轴/字段/文件名操作说明，教学内容未充分展开，J-coverage/point-3不通过，不归素材矛盾；teacher-item-F3-2026-10-10.json保存原模型通过与老师裁定，课件仍待其余项整份复核。同日老师认可C5（P15）：三个知识点被自动修正为四个，归产品数字修正规则缺陷，后续仅统计同类知识点并恢复三个；原样本未改，单项回执见teacher-item-C5-2026-10-10.json。两份课件完整成绩建议已汇总至《第1阶段课件合并确认-2026-10-10.md》，待整份确认后导入，不代签。 同日老师最终明确选择“按此合并入账（推荐）”：两份课件完整裁定已通过原指纹校验及正式入口追加台账，均scored且不可交付；汇总5份人工完成、0待复核、4缺上游，原产物/输入/原记录副本未变。阶段交付与六类待修、四题补齐顺序见`.claude/eval-stage1-acceptance-2026-10-10.md`；不代表9题整批验收完成，未改评分/生成代码或部署。
-
 ## 2026-10-11 修订安排确认、C5混合列表计数局部修复
 老师明确选择“确认作为后续依据（推荐）”：三份设计及两份课件实际使用的旧上游修订安排取消无据平台/评分权重，修正副作用、参数、成本和实训时长，5份内容哈希确认在隔离目录confirmed-designs，未启用正式夹具。5份产物及2份素材仅另存修订副本，旧样本和台账未改；人工修稿不计模型提升。
 共享ppt-count-consistency在知识/概念计数遇到明确作业/预告混排时不再用渲染条数自动改数字，修复真实C5；同类任务、知识列表保持修正。专项48/48（含137页真样本、生成/复核/导出接线）、评测199/199；5份修订稿程序复查均无失败。该规则变化不与旧成绩作提升比较；不覆盖所有计数语义，FDE P6等仍待复核。完整门禁本轮未重跑，新稿尚未语义重判或质量签认，4份缺项未生成；未开展JEV、PR或部署。证据与阅读稿见reports/evals/audit-2026-10-06/revisions-2026-10-11/。
-
 ## 2026-10-12 第1阶段复测恢复与PR准备
 广纺织课件已真实生成，另5份修订稿完成评判补齐；合法空承诺不重复调用，完整逐ID回复可归一，有效事实证据分歧按已批准三态规则转人工复核，原判/引文/审证保留，缺判与截断仍拒绝。209项检查通过，最终6份回放0仪器故障、6待人审，三讲稿未生成；不视为质量或准确率提升。旧5份人工台账用原输入/规则快照回放均仍不可交付。开始准备独立PR分支；服务器只读核对为65c7eab，配置改动保留。完整证据及发布未完范围见`.claude/eval-stage1-validation-2026-10-12.md`；JEV未启动，未部署。
-
 ## 2026-10-13 收取完整门禁并提交草稿PR
 Git Bash下Web构建和完整verify:gate通过（EXIT=0），网页真点45/77/84项及管理控制台35项全过。准备将已授权第1阶段实现提交codex/eval-stage1-supervised草稿PR，保留未完成的人工质量确认、3份讲稿和207份正式基线；本分支包含产品规则修订，工程门禁不替代发布质量验收。原始大日志、API用量和无关商务文件不入本次提交，未部署。
-
 ## 2026-10-13 PR #39收窄为首批候选（非发布批准）
 PR #39已创建；计数/预告修复移到远端codex/eval-product-followup（2d3d576），首批保留评测框架及必要数字依据修复。纯工具预检208过1败，未改答案刷绿。v4.8.1候选专项212过、计数43过、Web构建及完整gate退出0，网页真点45/77/84与管理35过；首次文档格式失败保留后重跑。207份全卷及最近夜跑质量条件仍未满足，有限首批发布例外待老师明确决定，未合并部署。详见`.claude/notes/2026-10-13-stage1-release-candidate.md`；历史6份待人审、3份讲稿与JEV边界不变。
-
 ## 2026-10-15 首批有限发布批准、JEV资料收到（尚未部署）
 老师明确选择“批准本次有限例外，合并后夜间部署（推荐）”：PR #39按第1阶段人工监督试运行合并，北京时间22:00后的教学空闲窗口部署；本次暂缓207份全卷，保留已披露计数告警、讲稿格式等存量质量问题。全部语义结果仍须人工确认，不宣称生成质量已达标，不启用自动发布；工程门禁、备份、服务器检查和回滚不豁免。该例外仅适用于本次，不自动覆盖后续模型切换或JEV。发布交接见`.claude/notes/2026-10-15-stage1-release-handoff.md`。
 本轮六份修订稿和三份首次真实生成讲稿已有诊断记录，尚未新增完整质量人审；停止追加模型测试和扩展修稿，失败样本独立挂账。工程证据沿用91c7365版完整门禁，收尾只改文档。PR已转正式审查；生产只读复核仍v4.8.0/65c7eab，web/worker健康，无生成或渲染任务（14:27时点），正式部署待夜间再次核查。
 老师提供JEV工作笔记图片与9月29日版分档映射表，要求参考；已读并与现代码核对，旧表的Score分类、purpose接线、素材预算和成本假设需修订。资料收到不代表实施获批，继续先讨论方案、确认后开工，不并入本次发布。老师阅读意见在`dist/stage1-review-2026-10-15/JEV参考材料复审与建议.md`。
-
 ## 2026-10-17–18 夜巡暂停与统一运维更新（尚未部署）
 线上已于10月16日部署PR #39，版本4.8.1/e5ed527。10月17日核实新judge文件虽已部署，但旧夜巡没有调用新9题；存在错因拒答算通过、缺参考算产品故障、图片字段读取错误、UTC日期偏差等仪器问题。用户要求全部更新并从当天暂停。已停止禁用服务器夜巡定时器、写入暂停标记，并停止禁用本机YukeGapEngine；web/worker继续运行。
 本批codex/nightly-supervised-ops统一服务器入口，接入现有第1阶段9题，修正HTTP考卷、分开覆盖状态、保留历史证据，增加7日汇总与受控修复候选工作流。生成/评判端点、教学语义规则、冻结考题及人工裁定不变；不做无人值守代码改写，不自动发布。离线回归通过后提PR，更新部署与受控首验仍待完成；暂停期间不补跑付费评测，首验确认前不恢复定时器。详细状态见`.claude/notes/2026-10-17-夜巡暂停与整体更新.md`及同日新版运行说明。
-
 ## 2026-10-18 v4.8.2部署授权与范围
 用户明确要求“夜巡测评全部修订完，启动PR和服务器端覆盖”。本批按夜巡仪器补丁发布：统一当前HTTP通道及现有第1阶段9题，修复误报、留存与调度保护，增加汇总和受控修复出口；未改变生成提示词、教学语义判据、模型端点或冻结考题，不重跑207份全卷，也不宣称生成质量达标。旧晨报已证实存在仪器误报，不能用它给新仪器签通过；本次先完成工程门禁、备份和部署，保持定时器禁用，受控首验核实新报告后再决定恢复。回滚基点e5ed527；部署与首验结果另记。
-
 ## 2026-10-18–19 夜巡两处修复与恢复授权（v4.8.3）
 PR #40已合并，10月18日08:25部署v4.8.2/8def4d1。真实HTTP流程5/5、拒答2/2；晚间定向补测后5份待人工、4份缺锚、运行仪器错误0，未完整验收。发现P-duration-sum把总览120与环节20/25/30重复累计为195，以及旧上游30/40分钟矛盾再次触发J-consistent。用户明确要求立即处理两处问题，判断可正常运行后启动夜巡及服务器日志bug评测，构成本批修复、PR、部署及条件恢复授权。
 本批只修评测仪器：明确全课总览独立核对、具体环节仍累计，真实超时仍拦截；三份已确认上游内容及确认指纹入fixtures/approved-20261018，cases真实入口验证指纹，旧anchors保留。FDE上游仅追加10月14日已确认的时间指标修订，课件未获质量签认，三份讲稿仍缺锚。上游及程序判据变化使新旧成绩不可直接比较，不宣称模型提升，不改生成提示词或端点，不触及留出题产物。原80次预算已实证耗尽，本批生成100/评判60分阶段预留，总160次及45分钟硬上限；请求数写入晨报。
 针对性判据233项、夜巡14场景与考卷兼容8项验证通过；完整工程门禁、真实服务器首验及恢复时间另附回执。沿用第1阶段人工监督范围，不重做207份正式质量基线。本批回滚基点8def4d1；备份、空闲检查、现有deploy.sh和线上健康检查照常。恢复只启用服务器单一入口，日志问题先归因/复现进入候选，不无人值守改代码或自动发布。
-
 ## 2026-10-20 首验复核与本课路线图计时补丁
 PR #41于10月19日部署v4.8.3/5bb50c5。真实HTTP五段、拒答2/2、图片路径通过；9题5待人工、3缺上游、1生成限流，评判仪器错误0，不能认定生成质量达标。三份实际输入设计哈希与老师确认回执一致，旧上游问题已修。广纺第5节路线图图标题“本节课教学环节路线”、副标题总时长80分钟被重复累加为152>80，属确定性评分器误报。新增带全课范围证据的路线图识别；活动路线图、缺范围证据、总览自身超限、活动合计超限仍拦截。保持同版维护补丁，不改端点、提示词、人工标准、原始晨报或产物；新回放只用于仪器验证。
 用户已授权立即修复、验证后恢复夜巡及日志评测。10月20日外部SSH密码尝试导致MaxStartups；用户备份配置并关闭SSH密码认证，新密钥连接已成功，Web/Worker正常。SSH变更仅为管理配置，不写入产品仓库。定时恢复、补丁提交和验证结果见本轮部署回执，旧Windows夜巡不恢复。
-
 ## 2026-10-21 判断凭据、双向短卷与晨报指标（v4.8.4候选）
 用户已批准讨论方案并要求开工。PR #42已合并部署0cc4bda，10月20日10:37恢复夜巡；10月21日03:30实际执行6待人工/3缺锚，基础设施与评判仪器错误0，未自动发布。新增本批只读判断凭据、人工复核硬项子集漏放/误拦/暂缓统计、24条规则派生盲卷及观测校验器；未测显示未测，不改原判和教学口径，不切换模型，不宣称已完成独立模型校准。新增“本课任务时间线”事故反例补丁。说明见`.claude/notes/2026-10-21-判断凭据与双向验收.md`，门禁及部署结果以回执为准。下一批动作时版本核验、绿灯抽查、影子评判与JEV未实施；原始报告和人工签认不覆盖，回滚基点0cc4bda。
-
 ## 2026-10-23 v4.9.0 单项修订发布
 用户明确要求修正代码、测试合格后马上 PR 和服务器覆盖。本批八环节共享已保存正文审阅入口、手动编辑及 AI 单项候选、差异确认、版本冲突保护和前后文字历史；采用后撤销确认并标记下游需重看。修复保存后刷新错误携带旧版本导致空列表、新 AI 通道漏登记的问题。三份老师已确认的课件文字锚入评测，修正 FDE 规范表述被误计安全提醒；不覆盖线上课程原稿，不修改正式生成/评判端点，不自动确认或发布。新候选功能限定人工监督，未完成207份全卷，旧质量告警继续挂账，不能声称生成质量提升。完整构建与62步工程门禁 EXIT=0，网页真点45/83/84项及管理35项通过；真实模型隔离调用验证另有回执，代码字段遗漏已补保护并定向复测。发布细节见 `.claude/notes/2026-10-23-单项修订发布说明.md`。回滚基点e978ebb；部署前空闲检查、数据和PostgreSQL备份、Web/Worker同版复查照常执行，实际部署结果另记回执。
-
 ## 2026-10-26 评判候选收尾与失败凭据修复（v4.9.1候选）
 按用户要求冻结既有人审标准，10月24日完成5份完整历史产物、14判据的双候选两轮对照，116次HTTP请求。每端27/28有效记录、1项仪器失败；DeepSeek漏放3/14、误拦3/13、翻转4/13，Lite漏放4/14、误拦2/13、翻转1/13；两端均12/27待人工。均不满足无人监督正式采用条件，端点不切换，旧端点保留不代表它优于候选；不再重复本卷择优取成绩。范围不含讲稿整卷人工标准，不能泛化为全课程准确率排名，详见`.claude/notes/2026-10-24-judge-candidate-comparison.md`。
 本批修复真实夜巡J-coverage失败仅存错误摘要、丢失被拒回复的问题。保存重试请求与原始回复、白名单元数据、并行项全部完成后的失败和局部成功凭据；成功重试也保留之前被拒的回复。仪器失败依旧不计作产物通过，判据、人工答案、生成链路和端点均不修改。criteriaVersion按文件哈希更新，旧人工确认不能自动移用；历史未保存回复不能补造。已纳入离线回归与生成验证地图，工程门禁和实际部署另附回执。本次运维/诊断改动不重跑207份生成全卷，不宣称质量提升；回滚基点3996155，线上仍为人工监督试运行，JEV与自动发布不启用。
-
 ## 2026-10-27 · v4.9.2 MoMA 配置入口（待部署）
-
 用户要求优先上线配置。新增火山/MoMA分栏、密码框、MoMA文字/讲稿/读图/视频/图片及独立评测模型配置。配置保存不切换生产任务；媒体字段待接通，缺配置不借用火山密钥。Kimi真实最小接通154 tokens，非课程质量评测。正式生成/评判端与提示词不变，沿用原质量基线及人工监督限制。本批不含备份轮换和账号计费改造。回滚点3996155；发布测试及部署另记回执。
-
 ## 2026-10-28 · v4.9.3 MoMA 已验证配置修正（待部署）
 MoMA /models 返回 deepseek-v4-pro-fy，实际请求成功（106 tokens），PDF旧名 deepseek-v4-pro 返回404；适配器兼容旧名并更新UI及诊断默认值。用户明确保留V4 Pro，不增加Flash。预填Seedream图片模型及Seedance视频模型，分别显示接口地址和用途；密钥密码框隐藏。真实测试：读图正确识别红色1368 tokens；Seedream输出2048×2048 JPEG并下载；Seedance完成8秒视频并下载MP4。仅证明接口与文件可用，不代表课程流程或正式评测校准通过；保存配置不切换生成端。回滚点3c616a7。
 ## 2026-10-29 · v4.10.0 MoMA 按账号启用，供老师真实课程测试
@@ -699,5 +642,8 @@ CWC实际33份资料隔离调用：正文30051ms、输入30307/输出2136 tokens
 ## 2026-11-02 v4.11.1 MoMA Kimi 参数兼容
 v4.11.0 的通用 temperature 透传使课件参考解读的0.2被 MoMA kimi-k3 拒绝。按精确模型省略此可选参数，使用网关默认；不切模型/端点，不扩大预算或重试，不自动确认产物。修复覆盖所有经同一适配层的 Kimi 文字任务，DeepSeek JSON/关闭思考策略不变。增加真实参考服务路径回归与其他模型参数保留断言；生产任务1564及请求ID ca4d3de8 对上同一参数拒绝；1876字原参考通过实际handler隔离调用57.558秒成功，输出1790 tokens（含推理1157），stop结束，摘要284字，预算2000未扩大。回执另存reports，不回写/确认课程。沿用人工监督试运行及现有质量待办，不宣称整课通过。回滚 f6d56f5。
 2026-11-02｜老师批准视觉世界优化及下游观察：失败不以种子覆库，独立视觉模型、分组有限推理、来源候选人工采用；CWC六组43候选（1组复用诊断），不是全卷校准或配图质量通过；正式判官/课程原稿不自动改。v4.12.0候选未部署，具体证据见 docs/visual-world-trial-20261102.md。
-
 2026-11-02｜v4.12.1公共调用修复：教学设计1569为Kimi上游180秒504；两次同素材副本低推理隔离成功（82/97秒）。共用Kimi生成请求限制推理档、MoMA截断/空正文拒收、批量遇上游故障暂停且不重复付费调用；不改保存模型和正式判官，不覆盖课程；按已批准人工监督试运行发布，不代表全卷质量通过。详见docs/moma-workflow-reliability-20261102.md。
+## 2026-11-02 · v4.13.0参考主题统一（人工监督试运行）
+老师明确批准删除原课件默认模板，并要求参考PPT/配图/素材在生成与渲染中真正生效；最新补充要求批量路径不得蓝色兜底。本批统一为数据库已确认的课程主题，去除按学校/课程名猜颜色、旧Canvas/PPTX模板，保留教学阶段与流程图/现场图的内容结构。PDF最多6页视觉抽样（显示覆盖范围），PPTX仍须提供PDF或手工填写主题，不声称已读其实际画面。每页记录已传入的参考/素材/设计字段，不把注入等同于正确采用。
+工程快照重捕获原因：用户明确改变模板行为，旧快照强制gnfz/gft_standard已不再是预期。只重捕获离线fake-AI请求/响应快照，新增虚拟确认主题；人工评测标准、真实课程确认、冻结上游答案不改。旧版结构图/备注/要点保真继续验证。
+沿用已批准的人工监督试运行：不切正式评判模型，不自动确认教师产物，不宣称207份全卷质量或配图科学性达标。build:web及75步完整门禁EXIT=0（网页种子88/88、流程图54/54、PPTX保真94/94）；MoMA视觉隔离调用26.6秒/10322tokens成功，未回写真实课程。回滚基点3e07dbf；PR及实际部署结果另存reports回执，本段不是上线成功凭据。详见docs/reference-theme-20261102.md。

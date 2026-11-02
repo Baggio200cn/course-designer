@@ -2,6 +2,22 @@
  "calls": [],
  "result": {
   "applicable": true,
+  "courseTheme": {
+   "accentColor": "#465566",
+   "background": "#FFFFFF",
+   "bodyFont": "Microsoft YaHei",
+   "confirmed": true,
+   "contentLayout": "side-by-side",
+   "density": "每页一个主张，正文超过容量拆页",
+   "fingerprint": "4c1a2535",
+   "imageStyle": "简洁教学示意图，仅用于合成考卷",
+   "layout": "图文左右排列，结构图单列",
+   "marginPercent": 5,
+   "sourceId": "",
+   "sourceName": "风格参考.pptx",
+   "textColor": "#202020",
+   "titleFont": "Microsoft YaHei"
+  },
   "defaultMode": "reference",
   "error": "",
   "explicit": false,
@@ -12,6 +28,18 @@
   "refs": [
    {
     "confirmed": true,
+    "courseTheme": {
+     "accentColor": "#465566",
+     "background": "#FFFFFF",
+     "bodyFont": "Microsoft YaHei",
+     "contentLayout": "side-by-side",
+     "density": "每页一个主张，正文超过容量拆页",
+     "imageStyle": "简洁教学示意图，仅用于合成考卷",
+     "layout": "图文左右排列，结构图单列",
+     "marginPercent": 5,
+     "textColor": "#202020",
+     "titleFont": "Microsoft YaHei"
+    },
     "digest": "深色科技风，标题左对齐，每页一张示意图。",
     "name": "风格参考.pptx",
     "purpose": "style"

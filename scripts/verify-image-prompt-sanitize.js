@@ -9,7 +9,7 @@
  *   ③ 锚点：「驭课方块吉祥物」「cwc 工作台」「"标题"卡片」被拒且原因可读，「深蓝方块小机器人」「3D节点网络」通过；
  *      保存通道：新条目被拒不落库、存量不合格条目保留并标黄（不静默删除）、checkOnly 只查不写；
  *   ④ 广纺织回归：153 条真实 / 金样配图提示词（fixtures/image-prompt-sanitize/gz-samples.json，改动前 HEAD df4ec98 冻结整段出图 prompt）——
- *      不含引号 / 英文串 / 否定句 / 课程名的逐字不变（主体 + 两套模板的整段 prompt）；有删的逐条与预期清单相等；风格指令真样本不变；
+ *      不含引号 / 英文串 / 否定句 / 课程名的主体逐字不变；主题按2026-11-02老师批准改为参考主题；有删的逐条与预期清单相等；风格指令真样本不变；
  *   ⑤ 单一实现 + 接线（runtime 两处拼装都带课程信息）；
  *   ⑥ 变异自测：把消毒规则逐条改坏，上面的断言必须挂。
  */
@@ -55,7 +55,7 @@ function ruleChecks(san) {
   out.push([e.emptied && e.text === san.FALLBACK_SUBJECT && san.FALLBACK_SUBJECT === '页面主题相关的教学场景插画', '主体删空：回落「页面主题相关的教学场景插画」，不报错']);
   const st = san.sanitizeImageStyle('粗衬线大标题海报风，暖黄低饱和胶片质感，无任何文字，大字报排版，“NEW”字样点缀，柔和自然光', {});
   out.push([st.text === '暖黄低饱和胶片质感，无任何文字，柔和自然光', `风格指令：「粗衬线大标题 / 大字报排版 / NEW 字样」删，「无任何文字」与画面质感保留（实际：${st.text}）`]);
-  out.push([san.sanitizeImageStyle('粗体无衬线大字标题', {}).text === '', '风格指令全是文字排版 → 删成空（调用方回落模板默认风格）']);
+  out.push([san.sanitizeImageStyle('粗体无衬线大字标题', {}).text === '', '风格指令全是文字排版 → 删成空（调用方遵循已确认参考主题）']);
   return out;
 }
 /** ③ 锚点 */
@@ -81,7 +81,9 @@ const EXPECTED_GZ_REMOVED = {
 };
 function gzChecks(san, vsh) {
   let unchanged = 0; let changed = 0; const bad = []; let lockedSame = 0; let lockedBad = [];
-  const T = vsh.PPT_TEMPLATE_PRESETS;
+  const themeTools = require('../src/shared/reference-theme');
+  const theme = themeTools.resolveReferenceTheme(require('./deploy/fixtures/nightly-ppt-references.json'));
+  const T = themeTools.templateFromTheme({ ...theme, background: '#121110', accentColor: '#B87939', imageStyle: '黑金色细腻纸张质感' });
   for (const [i, s] of GZ.samples.entries()) {
     const r = san.sanitizeImageSubject(s.imagePrompt, { courseName: s.courseName, school: s.school });
     if (!r.changed) {
@@ -91,19 +93,22 @@ function gzChecks(san, vsh) {
       changed += 1;
       for (const x of r.removed) if (!(EXPECTED_GZ_REMOVED[x.rule] && EXPECTED_GZ_REMOVED[x.rule].has(x.text))) bad.push(`#${i} 意外删除 ${x.rule}：${x.text}`);
     }
-    // 整段出图 prompt（两套模板，一套带真风格指令）：未命中的必须与改动前逐字相同；命中的 = 改动前那段把主体换成消毒后文本
+    // 冻结主体及安全约束保持；主题改为老师确认参考，冻结文件不修改。
     for (const tk of GZ.templates) {
       const style = tk === 'pro_minimalist' ? GZ.styleDirectives[0].directive : '';
-      const now = vsh.buildPptLockedPrompt({ courseName: s.courseName, page: { pageType: s.pageType || '内容页' }, template: T[tk], aspect: '16:9', quality: 'low', customRequirements: s.imagePrompt, globalImageStyle: style, textContext: { school: s.school } });
+      const now = vsh.buildPptLockedPrompt({ courseName: s.courseName, page: { pageType: s.pageType || '内容页' }, template: T, aspect: '16:9', quality: 'low', customRequirements: s.imagePrompt, globalImageStyle: style, textContext: { school: s.school } });
       const before = s.lockedBefore[tk];
       const want = r.changed ? before.split(s.imagePrompt.trim().slice(0, 600)).join(r.text.slice(0, 600)) : before;
-      if (now === want) lockedSame += 1; else lockedBad.push(`#${i}/${tk}`);
+      const oldLines = want.split('\n');
+      const required = oldLines.filter(line => /^(【场景描述|场景：|专业领域|横版全幅|【人物构图|【零文字|- 画面内禁止|- 高清)/.test(line));
+      const styleOk = style ? now.includes(`视觉风格（老师指定借鉴参考图）：${style}。`) : now.includes('视觉风格：黑金色细腻纸张质感。') && now.includes('课程色彩：背景 #121110，强调色 #B87939。');
+      if (required.every(line => now.includes(line)) && styleOk && !/色彩方向：|天蓝色为强调色|时尚玫红色为强调色/.test(now) && now.includes('禁止虚构专业细节')) lockedSame += 1; else lockedBad.push(`#${i}/${tk}`);
     }
   }
   const styleSame = GZ.styleDirectives.every((d) => !san.sanitizeImageStyle(d.directive, d).changed);
   return [
     [GZ.samples.length === 153 && unchanged === 124 && changed === 29 && bad.length === 0, `广纺织 153 条配图提示词：124 条逐字不变，29 条只删了预期清单里的东西（课程名 27 处〔其中 24 条是批量补提示词模板的「课程名·」前缀〕/「我的时尚圈」引号 1 /「Adobe AE」1）${bad.length ? ' ← ' + bad.slice(0, 3).join('；') : ''}`],
-    [lockedSame === GZ.samples.length * GZ.templates.length, `整段出图 prompt（${GZ.templates.join(' / ')} 两套模板 × 153 条，= ${GZ.samples.length * GZ.templates.length} 段）与改动前逐字相同（命中的只差被删片段）${lockedBad.length ? ' ← 不等：' + lockedBad.slice(0, 5).join('、') : ''}`],
+    [lockedSame === GZ.samples.length * GZ.templates.length, `参考主题两种风格路径 × 153 条：冻结主体/安全约束不变，参考风格生效，无旧蓝色及玫红模板${lockedBad.length ? ' ← 不等：' + lockedBad.slice(0, 5).join('、') : ''}`],
     [styleSame, '广纺织配图风格参考真解读（低饱和莫兰迪暖调…）消毒后逐字不变'],
   ];
 }

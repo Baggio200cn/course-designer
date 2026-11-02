@@ -20,7 +20,7 @@ async function fileToPayload(file) {
   return p.filePath ? { filePath: p.filePath } : { base64: p.base64 };
 }
 
-export default function ImportReplace({ api, notebookId, stage, lessons = [], templateKey = 'magazine_editorial', onClose, onDone }) {
+export default function ImportReplace({ api, notebookId, stage, lessons = [], templateKey = 'reference', onClose, onDone }) {
   const [lessonNumber, setLessonNumber] = useState(lessons[0]?.lessonNumber || 1);
   const [file, setFile] = useState(null);
   const [busy, setBusy] = useState(false);

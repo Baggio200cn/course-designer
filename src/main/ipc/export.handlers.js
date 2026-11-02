@@ -371,6 +371,7 @@ function register(ipcMain, getDeps) {
       });
       if (picked.canceled || !picked.filePath) return { cancelled: true };
       const filePath = await exportCoursePpt({
+        courseTheme: require('../../shared/reference-theme').resolveReferenceTheme((await db.getWorkflowState(notebookId))?.pptExternalReferences),
         notebook: publication.notebook,
         framework: publication.framework,
         modules: publication.modules,

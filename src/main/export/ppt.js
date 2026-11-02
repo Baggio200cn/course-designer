@@ -1,9 +1,10 @@
+const referenceTheme = require('../../shared/reference-theme');
 const fs = require('fs');
 const { withLockFallback } = require('./write-safe');
 const PptxGenJS = require('pptxgenjs');
 
 // 2026-05-16 v4.1.4 Phase 2：AI 自主排版 layout 分发
-const { dispatchLayout: dispatchAiLayout } = require('./ppt-layouts');
+
 
 // G4（2026-07-03 gap-ledger）：交付门禁下沉到导出函数本体。
 //   0613 事故根因：门禁只挂在 IPC 层（export.handlers），而教师日志下载
@@ -18,26 +19,7 @@ const IN = 72;   // 1 英寸 = 72 磅：版面盒子按英寸给，字号按磅�
 
 const toList = (arr) => (Array.isArray(arr) ? arr : []);
 
-const TEMPLATE_STYLE = {
-  // ── 广纺织课件标准（2026-06-10 默认）─────────────────────────────────────────
-  //   依据《理想课件风格规格书》实测：4 个合格课件跨课统一 navy+cyan 冷色 chrome，
-  //   靠全幅实景图承载主题。这里只固化"视觉风格"（配色/字体），不含任何教学参数（遵 H14）。
-  //   纯文本页深藏青底 + 亮青 accent + 白字；全幅图页文字白底叠深色遮罩。
-  gft_standard:     { bg: '0F2A44', title: 'FFFFFF', accent: '3BB4E5', accentLight: '15466E', gradientEnd: '1A1A2E', decorColor: '5BC5EE', titleFont: 'Microsoft YaHei', bodyFont: 'Microsoft YaHei', panel: '173A5C', sub: 'B8CBE0' },
-  // ── 杂志编排风（2026-06 老师需求：米底+红黑撞色+粗衬线，原生可编辑 pptx）──
-  magazine_editorial: { bg: 'F2ECE1', title: '1A1A1A', accent: 'C0392B', accentLight: 'EDE5D8', gradientEnd: 'EFE7DA', decorColor: 'C0392B', titleFont: 'SimSun', bodyFont: 'Microsoft YaHei' },
-  // ── 5 套新模板（默认）──────────────────────────────────────────────────────
-  fashion_magazine: { bg: 'FAFAF8', title: '1A1A1A', accent: 'E91E8C', accentLight: 'FCE4EC', gradientEnd: 'FFF0F5', decorColor: 'F48FB1', titleFont: 'PingFang SC', bodyFont: 'PingFang SC' },
-  display_window:   { bg: '1C1C2E', title: 'F5F5F0', accent: 'D4AF37', accentLight: '4A3F1E', gradientEnd: '2A2A3E', decorColor: 'C9A227', titleFont: 'Microsoft YaHei', bodyFont: 'Microsoft YaHei' },
-  pastel_energy:    { bg: 'FEF0F7', title: '2D1B4E', accent: 'FF85A2', accentLight: 'FFD6E4', gradientEnd: 'FFF0FA', decorColor: 'FFB3C6', titleFont: 'Microsoft YaHei', bodyFont: 'Microsoft YaHei' },
-  guochao_modern:   { bg: 'FFFCF7', title: '1A0A00', accent: 'C8102E', accentLight: 'FDDDD8', gradientEnd: 'FFF5EE', decorColor: 'F4A261', titleFont: 'Microsoft YaHei', bodyFont: 'Microsoft YaHei' },
-  pro_minimalist:   { bg: 'EAF4FB', title: '1B3A6B', accent: '2E86DE', accentLight: 'C0D8EE', gradientEnd: 'F0F8FF', decorColor: '90CAF9', titleFont: 'Microsoft YaHei', bodyFont: 'Microsoft YaHei' },
-  // ── 旧模板（向后兼容，保留但不作为默认）──────────────────────────────────
-  modern:    { bg: 'F8FAFC', title: '1F2937', accent: '2563EB', accentLight: 'DBEAFE', gradientEnd: 'EFF6FF', decorColor: 'BFDBFE', titleFont: 'Source Han Sans SC', bodyFont: 'Source Han Sans SC' },
-  national:  { bg: 'F5F1E8', title: '2C1F1A', accent: 'B91C1C', accentLight: 'FEE2E2', gradientEnd: 'FEF3C7', decorColor: 'FBBF24', titleFont: 'Microsoft YaHei', bodyFont: 'Source Han Serif SC' },
-  playful:   { bg: 'FFFDF7', title: '1E293B', accent: 'F97316', accentLight: 'FFEDD5', gradientEnd: 'FFF7ED', decorColor: 'FDBA74', titleFont: 'Microsoft YaHei', bodyFont: 'Microsoft YaHei' },
-  blueprint: { bg: 'F8F7F5', title: '2F3542', accent: '007AFF', accentLight: 'DBEAFE', gradientEnd: 'F0F9FF', decorColor: '93C5FD', titleFont: 'DIN Alternate', bodyFont: 'Source Han Sans SC' }
-};
+const TEMPLATE_STYLE = Object.freeze({}); // Removed; no preset fallback.
 
 const SLIDE = { w: 13.333, h: 7.5 };
 
@@ -51,7 +33,7 @@ function isDarkHex(hex) {
   return (0.299 * r + 0.587 * g + 0.114 * b) < 110;
 }
 function cardFill(style, lightTransparency) {
-  if (isDarkHex(style && style.bg)) return { color: (style && style.panel) || '173A5C', transparency: 0 };
+  if (isDarkHex(style && style.bg)) return { color: (style && style.panel) || style.bg, transparency: 0 };
   return { color: 'FFFFFF', transparency: lightTransparency };
 }
 
@@ -445,7 +427,7 @@ function parseRouteItemsFromText(raw) {
 function normalizePageList(pptPages) {
   return toList(pptPages)
     .filter((item) => item && item.title)
-    .map((item, index) => ({ item, index, dropDiagram: String(item.imageSource || '') === 'diagram' && !sp.diagramOwnsPage(item) }))
+    .map((item, index) => ({ item, index, dropDiagram: false }))
     // 2026-10-03：存量的非步骤类代码图（如总结页卡片图）不用——要点照常显示（唯一判定 slide-point-plan.diagramOwnsPage）
     .map(({ item, index, dropDiagram }) => ({
       id: item.id || `ppt-page-${index + 1}`,
@@ -463,9 +445,14 @@ function normalizePageList(pptPages) {
       visual: item.visual || '',
       layout: item.layout || '',
       moduleId: item.moduleId || '',
+        diagram: item.diagram,
+        cutoutImagePath: item.cutoutImagePath || '',
+      layoutType: item.layoutType,
+      referenceReceipt: item.referenceReceipt,
       needImage: typeof item.needImage === 'boolean' ? item.needImage : true,
       imagePath: dropDiagram ? '' : (item.imagePath || ''),
       imageUrl: dropDiagram ? '' : (item.imageUrl || ''),
+      imageCaption: cleanText(item.imageCaption),
       // 2026-10-01：原白名单漏了 speakerNotes（导出备注永远是模板）；imageSource 供流程图页单独排版（E）。
       //   compositeImagePath / layoutType 仍故意不带：导出 = 底图 + 可编辑文字（F），AI 版式分发不在本批范围
       speakerNotes: String(item.speakerNotes || ''),
@@ -560,382 +547,6 @@ function buildRouteItemsFromPages(pages) {
     .filter((item, index, arr) => arr.findIndex((x) => x.title === item.title) === index);
 }
 
-function applySlideBackground(slide, style) {
-  slide.background = { color: style.bg };
-}
-
-function addTopAccent(slide, style) {
-  slide.addShape('rect', {
-    x: 0,
-    y: 0,
-    w: SLIDE.w,
-    h: 0.1,
-    line: { color: style.accent, pt: 0 },
-    fill: { color: style.accent }
-  });
-}
-
-function addGradientFooter(slide, style) {
-  // 底部渐变色带 — 从强调色浅色到背景色的柔和过渡
-  const footerColor = style.accentLight || style.accent;
-  slide.addShape('rect', {
-    x: 0,
-    y: 6.9,
-    w: SLIDE.w,
-    h: 0.6,
-    line: { pt: 0 },
-    fill: { color: footerColor, transparency: 60 }
-  });
-  // 底部细线
-  slide.addShape('rect', {
-    x: 0,
-    y: 6.88,
-    w: SLIDE.w,
-    h: 0.025,
-    line: { pt: 0 },
-    fill: { color: style.accent, transparency: 50 }
-  });
-}
-
-function addDecorCircles(slide, style) {
-  // 只保留右上角一个装饰圆环
-  const decorColor = style.decorColor || style.accent;
-  slide.addShape('ellipse', {
-    x: 12.0, y: 0.3, w: 0.9, h: 0.9,
-    line: { color: decorColor, transparency: 75, pt: 1.2 },
-    fill: { type: 'none' }
-  });
-}
-
-function addSlideDecorations(slide, style, pageType) {
-  addGradientFooter(slide, style);
-  if (pageType !== '封面' && pageType !== '路线图') {
-    addDecorCircles(slide, style);
-  }
-}
-
-function addHeaderBlock(slide, style, { title, subtitle, pageType }) {
-  const titleText = String(title || '未命名页面');
-  // 2026-10-01：标题 / 副标题不截断——按盒子缩字号（下限 16 / 10），仍放不下就折行全文照排
-  const titleBase = titleText.length > 20 ? 20 : (titleText.length > 14 ? 22 : 24);
-  const titleH = subtitle ? 0.42 : 0.56;
-  slide.addText(titleText, withTextBoxDefaults(style, {
-    x: 1.08,
-    y: 0.5,
-    w: 8.45,
-    h: titleH,
-    fontSize: fitFont(titleText, 8.45, titleH, titleBase, 16, 1),
-    fontFace: style.titleFont,
-    bold: true,
-    color: style.title,
-    valign: 'mid',
-    objectName: 'yk-title'
-  }));
-  // 左侧装饰竖条（替代单字标签）
-  slide.addShape('rect', {
-    x: 0.72,
-    y: 0.52,
-    w: 0.06,
-    h: subtitle ? 0.82 : 0.62,
-    line: { pt: 0 },
-    fill: { color: style.accent }
-  });
-
-  if (subtitle) {
-    slide.addText(subtitle, withTextBoxDefaults(style, {
-      x: 0.87,
-      y: 0.92,
-      w: 9.4,
-      h: 0.3,
-      fontSize: fitFont(subtitle, 9.4, 0.3, 12.5, 10, 1),
-      fontFace: style.bodyFont,
-      color: style.accent,
-      bold: true,
-      valign: 'mid',
-      objectName: 'yk-subtitle'
-    }));
-  }
-
-  // 右上角页型标签（纯文字，无框）
-  if (pageType) {
-    slide.addText(pageType, withTextBoxDefaults(style, {
-      x: 10.5,
-      y: 0.53,
-      w: 2.0,
-      h: 0.22,
-      fontSize: 10,
-      fontFace: style.bodyFont,
-      color: style.accent,
-      italic: true,
-      align: 'right'
-    }));
-  }
-}
-
-/**
- * 画一块要点（2026-10-01 成品保真：唯一的要点画法，全幅覆层 / 核心提炼卡 / 总结页都调它）。
- *   chunk = layoutPages 里共享规则给的 { items:[{head,desc,text}], start, size, cols }；条目一条不少、不截断。
- *   「要点：说明」→ 同一文本框里主句（加粗）+ 换行小字说明；每条一个文本框，名字 yk-item-<序号>（体检按名字回读）。
- * @param opts.badge 'auto'（按页型：操作步骤 → 数字、验收 / 检查 → ✓、其它 → •）| 'dot'
- */
-function drawPointItems(slide, style, chunk, area, opts = {}) {
-  if (!chunk || !toList(chunk.items).length) return 0;
-  const cfg = planCfg(area);
-  const size = chunk.size || area.size;
-  const cols = chunk.cols || 1;
-  const descSize = Math.max(area.minSize * 0.85, Math.round(size * 0.82 * 2) / 2);
-  const colW = (area.w - area.colGap * (cols - 1)) / cols;
-  const isSteps = /操作步骤|步骤/.test(opts.pageType || '');
-  const isCheck = /验收|检查/.test(opts.pageType || '');
-  const textColor = opts.textColor || 'FFFFFF';
-  const descColor = opts.descColor || textColor;
-  const items = chunk.items;
-  let y = area.y;
-  for (let r = 0; r < items.length; r += cols) {
-    const row = items.slice(r, r + cols);
-    const hs = row.map((it) => sp.itemHeight(it, size, colW * IN, cfg) / IN);
-    row.forEach((it, k) => {
-      const idx = (chunk.start || 0) + r + k;
-      const x = area.x + k * (colW + area.colGap);
-      if (opts.badge === 'dot') {
-        slide.addShape('ellipse', { x: x + 0.05, y: y + (size / IN) * 0.42, w: 0.11, h: 0.11, line: { pt: 0 }, fill: { color: style.accent } });
-      } else {
-        const badge = isCheck ? '✓' : (isSteps ? String(idx + 1) : '•');
-        const badgeBg = isCheck ? '2E7D32' : style.accent;
-        slide.addShape('ellipse', { x, y: y + 0.02, w: 0.36, h: 0.36, line: { pt: 0 }, fill: { color: badgeBg, transparency: isCheck ? 5 : 10 } });
-        slide.addText(badge, withTextBoxDefaults(style, { x, y: y + 0.02, w: 0.36, h: 0.36, fontSize: 12, fontFace: style.titleFont, bold: true, color: 'FFFFFF', align: 'center', valign: 'mid' }));
-      }
-      const runs = [{ text: it.head || it.text, options: { bold: Boolean(it.desc), fontSize: size, color: textColor } }];
-      if (it.desc) runs.push({ text: it.desc, options: { fontSize: descSize, color: descColor, softBreakBefore: true } });
-      slide.addText(runs, withTextBoxDefaults(style, {
-        x: x + area.indent, y, w: colW - area.indent, h: hs[k] + 0.12,
-        fontSize: size, fontFace: style.bodyFont, color: textColor, valign: 'top', fit: 'none',
-        objectName: `yk-item-${idx + 1}`
-      }));
-    });
-    y += Math.max(...hs) + (0.45 * size) / IN;
-  }
-  return items.length;
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// 全幅背景图渲染系统（Full-Bleed Background + pptxgenjs Text Overlay）
-//
-// 架构：AI 图片作为全屏背景（cover 模式），pptxgenjs 在上方渲染
-//   ① 顶部半透明覆层：标题 + 页型标签
-//   ② 底部半透明覆层：要点列表（共享规则排：缩字号 → 两栏 → 续页）
-//   ③ 中间约40%区域：纯图片露出，视觉主体区
-// ─────────────────────────────────────────────────────────────────────────────
-
-/**
- * 将图片以全幅 cover 模式铺满整张幻灯片
- * @returns {boolean} 是否成功添加图片
- */
-function addFullBleedBackground(slide, imagePath) {
-  const localPath = pickFilePath(imagePath);
-  if (!localPath) return false;
-  slide.addImage({
-    path: localPath,
-    x: 0, y: 0, w: SLIDE.w, h: SLIDE.h,
-    sizing: { type: 'cover', x: 0, y: 0, w: SLIDE.w, h: SLIDE.h }
-  });
-  return true;
-}
-
-/**
- * 全幅模式：顶部标题覆层（高度 1.3"，半透明深色）
- * 包含：左侧强调竖条 + 标题 + 副标题 + 右侧页型标签
- */
-function addFullBleedHeader(slide, style, title, pageType, subtitle) {
-  const PANEL_H = 1.3;
-  // 半透明背景面板
-  slide.addShape('rect', {
-    x: 0, y: 0, w: SLIDE.w, h: PANEL_H,
-    line: { pt: 0 },
-    fill: { color: '050505', transparency: 35 }
-  });
-  // 左侧强调色竖条
-  slide.addShape('rect', {
-    x: 0, y: 0, w: 0.1, h: PANEL_H,
-    line: { pt: 0 },
-    fill: { color: style.accent }
-  });
-  // 标题（不截断：按盒子缩字号，下限 16）
-  const titleText = String(title || '');
-  const titleBase = titleText.length > 18 ? 22 : (titleText.length > 12 ? 24 : 26);
-  slide.addText(titleText, withTextBoxDefaults(style, {
-    x: 0.28, y: 0.18, w: 10.2, h: 0.68,
-    fontSize: fitFont(titleText, 10.2, 0.68, titleBase, 16, 1), fontFace: style.titleFont, bold: true,
-    color: 'FFFFFF', valign: 'mid', objectName: 'yk-title'
-  }));
-  // 副标题（如有；不截断，下限 9）
-  if (subtitle) {
-    slide.addText(String(subtitle), withTextBoxDefaults(style, {
-      x: 0.3, y: 0.86, w: 10.3, h: 0.36,
-      fontSize: fitFont(subtitle, 10.3, 0.36, 13, 10, 1), fontFace: style.bodyFont,
-      color: 'E2E8F0', bold: false, valign: 'mid', objectName: 'yk-subtitle'   // 2026-10-02：10.5pt 强调色压深灰底看不清 → 13pt 浅灰白
-    }));
-  }
-  // 右上角页型标签
-  if (pageType) {
-    slide.addText(String(pageType), withTextBoxDefaults(style, {
-      x: 10.8, y: 0.4, w: 2.2, h: 0.3,
-      fontSize: 12, fontFace: style.bodyFont,
-      color: 'CBD5E1', italic: false, align: 'right'   // 2026-10-02：10pt 斜体强调色 → 12pt 浅灰
-    }));
-  }
-}
-
-/**
- * 全幅模式：底部要点覆层（高度 2.2"，半透明深色）
- * 要点由 layoutPages 按共享规则规划（缩字号 → 两栏 → 续页），这里只画；操作步骤用数字角标（续页接着编号），验收标准用 ✓ 角标
- */
-function addFullBleedContent(slide, style, page) {
-  const chunk = page._plan;
-  if (!chunk || !toList(chunk.items).length) return;
-  const PANEL_H = 2.2;
-  const PANEL_Y = SLIDE.h - PANEL_H;
-
-  // 底部半透明面板（2026-08-11 方案A：单块实底改三条阶梯透明度模拟渐变——
-  //   pptxgenjs 不支持真渐变，阶梯带让配图从覆层顶部自然透出，不再"一刀切黑"）
-  slide.addShape('rect', {
-    x: 0, y: PANEL_Y, w: SLIDE.w, h: 0.5,
-    line: { pt: 0 },
-    fill: { color: '050505', transparency: 55 }   // 2026-10-02：72 → 55，第一行要点压在配图上看不清
-  });
-  slide.addShape('rect', {
-    x: 0, y: PANEL_Y + 0.5, w: SLIDE.w, h: 0.5,
-    line: { pt: 0 },
-    fill: { color: '050505', transparency: 40 }
-  });
-  slide.addShape('rect', {
-    x: 0, y: PANEL_Y + 1.0, w: SLIDE.w, h: PANEL_H - 1.0,
-    line: { pt: 0 },
-    fill: { color: '050505', transparency: 30 }
-  });
-  // 顶部强调分隔线
-  slide.addShape('rect', {
-    x: 0, y: PANEL_Y, w: SLIDE.w, h: 0.04,
-    line: { pt: 0 },
-    fill: { color: style.accent, transparency: 25 }
-  });
-  drawPointItems(slide, style, chunk, pointArea('fullbleed', page), { pageType: page.pageType, textColor: 'FFFFFF', descColor: 'D8E2EC' });
-}
-
-/**
- * 全幅模式完整渲染：背景图 + 顶部标题覆层 + 底部要点覆层
- * @returns {boolean} 是否成功（图片存在时为 true）
- */
-function renderFullBleedSlide(slide, style, page, imagePath) {
-  const hasImg = addFullBleedBackground(slide, imagePath);
-  if (!hasImg) return false;
-  addFullBleedHeader(slide, style, page.title, page.pageType, page.subtitle);
-  addFullBleedContent(slide, style, page);
-  return true;
-}
-
-/** PNG 像素尺寸（读 IHDR；不是 PNG / 读不到 → null） */
-function pngSize(file) {
-  try {
-    const fd = fs.openSync(file, 'r');
-    const buf = Buffer.alloc(24);
-    fs.readSync(fd, buf, 0, 24, 0);
-    fs.closeSync(fd);
-    if (buf.readUInt32BE(0) !== 0x89504e47) return null;
-    return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
-  } catch (_) { return null; }
-}
-
-/**
- * 流程图页（2026-10-01 老师拍板 E）：配图是 diagram 代码渲染的流程图 → 顶部标题条 + 下方整块放流程图，
- *   不叠底部要点面板（流程图里已含步骤，再叠一遍是重复，还会盖住图）。流程图自身不画标题（buildDiagramHtml showTitle:false），
- *   按内容高度渲染（无下方大片留白），这里按原始宽高比放进标题条下方的白底区（contain，顶对齐）。
- */
-function renderDiagramSlide(slide, style, page, imagePath) {
-  const file = pickFilePath(imagePath);
-  if (!file) return false;
-  applySlideBackground(slide, style);
-  addFullBleedHeader(slide, style, page.title, page.pageType, page.subtitle);
-  const box = { x: 0.45, y: 1.5, w: SLIDE.w - 0.9, h: SLIDE.h - 1.5 - 0.3 };
-  const dim = pngSize(file);
-  let w = box.w; let h = box.h;
-  if (dim && dim.w > 0 && dim.h > 0) {
-    const scale = Math.min(box.w / dim.w, box.h / dim.h);
-    w = dim.w * scale; h = dim.h * scale;
-  }
-  // 白底卡只包住流程图本身（流程图按内容高度渲染，卡片跟着收，不留下方大片空白）
-  slide.addShape('roundRect', { x: box.x + (box.w - w) / 2 - 0.08, y: box.y - 0.08, w: w + 0.16, h: h + 0.16, rectRadius: 0.06, line: { color: style.accent, transparency: 80, pt: 0.8 }, fill: { color: 'FFFFFF' } });
-  slide.addImage({ path: file, x: box.x + (box.w - w) / 2, y: box.y, w, h, objectName: 'yk-diagram' });
-  return true;
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// 原有局部图片布局（左文右图 / 全文本 fallback）
-// ─────────────────────────────────────────────────────────────────────────────
-
-function addImageOrPlaceholder(slide, style, imagePath, x, y, w, h, fitMode = 'contain') {
-  const localPath = pickFilePath(imagePath);
-  if (localPath) {
-    slide.addImage({
-      path: localPath,
-      x,
-      y,
-      w,
-      h,
-      sizing: { type: fitMode, x, y, w, h }
-    });
-    return true;
-  }
-  // 无图时不添加任何占位框，返回 false 让调用方决定布局
-  return false;
-}
-
-/** 核心提炼卡（无图页）：lead（不截断、按盒子缩字号）+ 要点（共享规则排） */
-function addBulletSection(slide, style, page, x, y, w, h) {
-  slide.addShape('roundRect', {
-    x,
-    y,
-    w,
-    h,
-    rectRadius: 0.08,
-    line: { color: style.accent, transparency: 84, pt: 0.8 },
-    fill: cardFill(style, 18)
-  });
-  slide.addText('核心提炼', withTextBoxDefaults(style, {
-    x: x + 0.2,
-    y: y + 0.16,
-    w: 1.8,
-    h: 0.18,
-    fontSize: 12,
-    fontFace: style.titleFont,
-    bold: true,
-    color: style.accent
-  }));
-  // 2026-10-01：summary 为空（常见：与副标题同句被 dedupePageLead 清掉）就不画 lead——不再填「本页展示核心内容提炼。」
-  const lead = cleanText(page.summary);
-  if (lead) {
-    slide.addText(lead, withTextBoxDefaults(style, {
-      x: x + 0.2,
-      y: y + 0.46,
-      w: w - 0.4,
-      h: 0.7,
-      fontSize: fitFont(lead, w - 0.4, 0.7, 16, 12, 2),
-      fontFace: style.bodyFont,
-      color: style.title,
-      valign: 'top',
-      objectName: 'yk-lead'
-    }));
-  }
-  drawPointItems(slide, style, page._plan, pointArea('bullet', page), { badge: 'dot', textColor: style.title, descColor: style.sub || style.title });
-}
-
-/**
- * 封面三行文字（2026-10-01 老师拍板 C：封面换来源）
- *   主标题 = 本节标题（lessonContext.topic）；副标题 = 「第 N 节 · X 学时」（只用课件绑定的本节节次与学时，缺就不写，H14 不猜）；
- *   元信息 = 课程名（≤ 32 字）· 授课对象（≤ 24 字）——只放短字段，超长的不放——课程设置里的软件工具清单等长字段不再进封面
- *   （老师第 1 节封面主标题只是「Claude开发课」，元信息塞了整串工具清单）。
- *   没有本节上下文（整课合集 / 老脚本直调）→ 回落封面页自己的标题 / 副标题（与改动前同）。
- */
 function coverTexts(notebook, coverPage, lessonContext) {
   const lc = lessonContext && typeof lessonContext === 'object' ? lessonContext : {};
   const topic = cleanText(lc.topic);
@@ -957,425 +568,13 @@ function coverTexts(notebook, coverPage, lessonContext) {
  *  无图                          → 纯色背景 + 居中大标题（备用方案）
  *  2026-10-01（F）：不再整页嵌合成图（compositeImagePath 只给预览用）——导出 = 底图 + 可编辑文字。
  */
-function addCoverSlide(pptx, notebook, style, coverPage, lessonContext) {
-  const slide    = pptx.addSlide();
-  const imgPath  = pickFilePath(coverPage?.imagePath);
-  const cv = coverTexts(notebook, coverPage, lessonContext);
-
-  // ── 有 AI 背景图：全屏英雄图 + 底部文字层 ──────────────────────────────
-  if (imgPath) {
-    // 背景图全幅
-    slide.addImage({
-      path: imgPath, x: 0, y: 0, w: SLIDE.w, h: SLIDE.h,
-      sizing: { type: 'cover', x: 0, y: 0, w: SLIDE.w, h: SLIDE.h }
-    });
-
-    // 整体微暗蒙层（让文字更易读，不破坏图片氛围）
-    slide.addShape('rect', {
-      x: 0, y: 0, w: SLIDE.w, h: SLIDE.h,
-      line: { color: '000000', transparency: 100 },
-      fill: { color: '000000', transparency: 72 }
-    });
-
-    // 底部渐变遮罩（从 60% 处开始渐深）
-    slide.addShape('rect', {
-      x: 0, y: 4.15, w: SLIDE.w, h: 3.35,
-      line: { color: '000000', transparency: 100 },
-      fill: { color: '000000', transparency: 28 }
-    });
-
-    // 强调色底部横条（高 0.12 寸，全宽）
-    slide.addShape('rect', {
-      x: 0, y: SLIDE.h - 0.12, w: SLIDE.w, h: 0.12,
-      line: { color: style.accent, transparency: 0 },
-      fill: { color: style.accent, transparency: 0 }
-    });
-
-    // 强调色左侧竖条（全高 0.06 寸）
-    slide.addShape('rect', {
-      x: 0, y: 0, w: 0.06, h: SLIDE.h,
-      line: { color: style.accent, transparency: 0 },
-      fill: { color: style.accent, transparency: 0 }
-    });
-
-    // 本节标题（底部居中，大号粗体，文字阴影增强可读性；不截断，按盒子缩字号）
-    slide.addText(cv.title, withTextBoxDefaults(style, {
-      x: 0.5, y: 4.7, w: 12.35, h: 1.4,
-      fontSize: fitFont(cv.title, 12.35, 1.4, 48, 26, 2), fontFace: style.titleFont, bold: true,
-      color: 'FFFFFF', align: 'center', valign: 'mid',
-      shadow: { type: 'outer', color: '000000', opacity: 0.65, blur: 10, offset: 3, angle: 270 },
-      objectName: 'yk-cover-title'
-    }));
-
-    // 副标题（第 N 节 · X 学时）
-    if (cv.subtitle) {
-      slide.addText(cv.subtitle, withTextBoxDefaults(style, {
-        x: 0.5, y: 5.95, w: 12.35, h: 0.45,
-        fontSize: fitFont(cv.subtitle, 12.35, 0.45, 20, 12, 1), fontFace: style.bodyFont, bold: false,
-        color: 'D0D0D0', align: 'center', valign: 'mid', objectName: 'yk-cover-subtitle'
-      }));
-    }
-
-    // 元信息行（课程名 · 授课对象；软件工具等长字段不进封面）
-    if (cv.meta) {
-      slide.addText(cv.meta, withTextBoxDefaults(style, {
-        x: 0.5, y: 6.65, w: 12.35, h: 0.32,
-        fontSize: 13, fontFace: style.bodyFont,
-        color: 'AAAAAA', align: 'center', valign: 'mid', objectName: 'yk-cover-meta'
-      }));
-    }
-    return slide;
-  }
-
-  // ── 无图备用方案：纯色背景 + 居中大标题 ────────────────────────────────
-  slide.background = { color: style.bg };
-
-  // 顶部强调色横条
-  slide.addShape('rect', {
-    x: 0, y: 0, w: SLIDE.w, h: 0.1,
-    line: { color: style.accent, transparency: 0 },
-    fill: { color: style.accent, transparency: 0 }
-  });
-  // 底部强调色横条
-  slide.addShape('rect', {
-    x: 0, y: SLIDE.h - 0.1, w: SLIDE.w, h: 0.1,
-    line: { color: style.accent, transparency: 0 },
-    fill: { color: style.accent, transparency: 0 }
-  });
-  // 主标题
-  slide.addText(cv.title, withTextBoxDefaults(style, {
-    x: 0.8, y: 1.8, w: 11.75, h: 2.0,
-    fontSize: fitFont(cv.title, 11.75, 2.0, 54, 28, 2), fontFace: style.titleFont, bold: true,
-    color: style.title, align: 'center', valign: 'mid', objectName: 'yk-cover-title'
-  }));
-  // 副标题
-  if (cv.subtitle) {
-    slide.addText(cv.subtitle, withTextBoxDefaults(style, {
-      x: 0.8, y: 3.9, w: 11.75, h: 0.55,
-      fontSize: fitFont(cv.subtitle, 11.75, 0.55, 22, 12, 1), fontFace: style.bodyFont, bold: true,
-      color: style.accent, align: 'center', objectName: 'yk-cover-subtitle'
-    }));
-  }
-  // 元信息
-  if (cv.meta) {
-    slide.addText(cv.meta, withTextBoxDefaults(style, {
-      x: 0.8, y: 4.6, w: 11.75, h: 0.4,
-      fontSize: 14, fontFace: style.bodyFont,
-      color: 'A8C4E8', align: 'center', valign: 'mid', objectName: 'yk-cover-meta'
-    }));
-  }
-  return slide;
-}
-
-function addRouteSlide(slide, style, page, pages) {
-  const fromKeyContent = parseRouteItemsFromText(page?.keyContent || '');
-  const fromPages = buildRouteItemsFromPages(pages);
-  // 优先使用模块页派生的路线（更完整，包含全部模块）
-  // 只在没有模块页数据时，才降级使用 AI 返回的 keyContent
-  const useKeyContent = fromPages.length < fromKeyContent.length;
-  const items = useKeyContent ? fromKeyContent : fromPages;
-
-  // 2026-08-11 复读根治（老师截图现场就是本行）：summary 曾被上游兜底灌成 subtitle →
-  //   页头一遍、这里加粗再一遍。清洗后 summary 无增量为空——空就不画，也不画通用空话。
-  const routeLead = cleanText(page.summary);
-  if (routeLead) {
-    slide.addText(routeLead, withTextBoxDefaults(style, {
-      x: 0.92,
-      y: 1.5,
-      w: 11.2,
-      h: 0.6,
-      fontSize: fitFont(routeLead, 11.2, 0.6, 17, 12, 2),
-      fontFace: style.titleFont,
-      color: style.title,
-      bold: true,
-      valign: 'top',
-      objectName: 'yk-lead'
-    }));
-  }
-
-  // 2026-10-01：环节不限 6 个、不截断——行高按条数分（到底部 6.75 为止），文字按卡片缩字号
-  const cols = 2;
-  const rows = Math.max(1, Math.ceil(items.length / cols));
-  const rowH = Math.min(1.12, (6.75 - 2.16) / rows);
-  const cardH = Math.max(0.6, rowH - 0.2);
-  items.forEach((item, index) => {
-    const x = 1.0 + (index % cols) * 5.7;
-    const y = 2.16 + Math.floor(index / cols) * rowH;
-    slide.addShape('roundRect', {
-      x,
-      y,
-      w: 5.2,
-      h: cardH,
-      rectRadius: 0.06,
-      line: { color: style.accent, transparency: 82, pt: 0.8 },
-      fill: cardFill(style, 10)
-    });
-    slide.addShape('ellipse', {
-      x: x + 0.14,
-      y: y + 0.18,
-      w: 0.36,
-      h: 0.36,
-      line: { color: style.accent, pt: 0.2 },
-      fill: { color: style.accent, transparency: 4 }
-    });
-    slide.addText(String(item.step || index + 1), withTextBoxDefaults(style, {
-      x: x + 0.14,
-      y: y + 0.2,
-      w: 0.36,
-      h: 0.26,
-      fontSize: 11,
-      color: 'FFFFFF',
-      bold: true,
-      align: 'center'
-    }));
-    const titleText = item.title || `阶段${index + 1}`;
-    const descH = item.desc ? Math.max(0.24, cardH - 0.5) : 0;
-    slide.addText(titleText, withTextBoxDefaults(style, {
-      x: x + 0.58,
-      y: y + 0.12,
-      w: 3.1,
-      h: 0.32,
-      fontSize: fitFont(titleText, 3.1, 0.32, 13.5, 10, 1),
-      fontFace: style.bodyFont,
-      color: style.title,
-      bold: true,
-      valign: 'mid',
-      objectName: `yk-item-${index + 1}`
-    }));
-    slide.addText(item.phase || `阶段${index + 1}`, withTextBoxDefaults(style, {
-      x: x + 3.72,
-      y: y + 0.15,
-      w: 1.3,
-      h: 0.2,
-      fontSize: 10.5,
-      fontFace: style.bodyFont,
-      color: style.accent,
-      align: 'right'
-    }));
-    if (item.desc) {
-      slide.addText(item.desc, withTextBoxDefaults(style, {
-        x: x + 0.58,
-        y: y + 0.46,
-        w: 4.45,
-        h: descH,
-        fontSize: fitFont(item.desc, 4.45, descH, 11.5, 9, 3),
-        fontFace: style.bodyFont,
-        color: style.accent,
-        valign: 'top',
-        objectName: `yk-item-${index + 1}-d`
-      }));
-    }
-  });
-  return { items, fromKeyContent: useKeyContent };
-}
-
-function addOutlineSlide(pptx, style, pages) {
-  const slide = pptx.addSlide();
-  applySlideBackground(slide, style);
-  addTopAccent(slide, style);
-  addHeaderBlock(slide, style, {
-    title: '课程路线图',
-    subtitle: '从导入到成果交付的课堂推进路径',
-    pageType: '路线图'
-  });
-  addRouteSlide(slide, style, {}, pages);
-}
-
-/** 无图页（导入 / 知识讲解等）：全宽核心提炼卡（2026-10-01 前的 cards / compare 变体只在有图时用，而有图页一律走全幅模式——从未被调到，已删） */
-function addModuleSlide(slide, style, page) {
-  addBulletSection(slide, style, page, 0.82, 1.58, 11.45, 4.95);
-}
-
-function addClosingSlide(slide, style, page) {
-  slide.addShape('rect', {
-    x: 0.78,
-    y: 1.58,
-    w: 12.0,
-    h: 4.98,
-    line: { color: style.accent, transparency: 84, pt: 0.8 },
-    fill: cardFill(style, 4)
-  });
-  slide.addShape('rect', {
-    x: 0.78,
-    y: 1.58,
-    w: 0.16,
-    h: 4.98,
-    line: { color: style.accent, pt: 0 },
-    fill: { color: style.accent }
-  });
-  // 2026-10-01：没有 summary 就不画这一行（原来填「回顾重点、提示作业、衔接下次课。」空话），要点也不再兜底「课堂总结 / 作业布置 / 下节预告」
-  const lead = cleanText(page.summary);
-  if (lead) {
-    slide.addText(lead, withTextBoxDefaults(style, {
-      x: 1.18,
-      y: 1.96,
-      w: 11.2,
-      h: 0.68,
-      fontSize: fitFont(lead, 11.2, 0.68, 21, 14, 2),
-      fontFace: style.titleFont,
-      bold: true,
-      color: style.title,
-      valign: 'top',
-      objectName: 'yk-lead'
-    }));
-  }
-  drawPointItems(slide, style, page._plan, pointArea('closing', page), { badge: 'dot', textColor: style.title, descColor: style.sub || style.title });
-}
-
-/**
- * 逐页出幻灯片。pages = layoutPages 的结果（已拆好「（续）」页、带 _route / _plan）。
- * @param lectureIndexFor (page) => 讲稿按页索引（讲者备注用，见 resolveSpeakerNote）
- * @param opts.renderLog 每张幻灯片记一条 { slideNo, srcIndex, route, chunk, noteSource }，供成品回读体检对账
- */
-function addLectureSlides(pptx, pages, modules, style, lectureIndexFor = null, qualityCollector = [], opts = {}) {
-  // 2026-05-16 v4.1.4 Phase 2：把整门课主色透传给 AI layout 分发
-  //   mainAccent 优先 opts.mainAccentColor（pipeline 返回），其次 style.accent，最后兜底 #2E86DE
-  const mainAccent = String(opts.mainAccentColor || style.accent || '2E86DE').replace(/^#/, '');
-  const totalPages = pages.length;
-  const renderLog = Array.isArray(opts.renderLog) ? opts.renderLog : [];
-  let slideNo = Number(opts.slideOffset) || 0;
-
-  pages.forEach((rawPage, idx) => {
-    // 2026-08-11 复读根治（单一卡点）：summary 与 subtitle 同句/互为包含 → 清空 summary，
-    //   页头画 subtitle、正文只画有增量的 lead，同一句话不再出现两次
-    const page = require('../../shared/v2-stage-helpers').dedupePageLead(rawPage);
-    if (page.pageType === '封面') return;
-    const slide = pptx.addSlide();
-    slideNo += 1;
-    // 讲者备注（老师拍板 C）：讲稿里这一页的段落 → 页上 speakerNotes → 模板
-    const note = resolveSpeakerNote(page, lectureIndexFor);
-    attachSpeakerNotes(slide, note.text);
-    const route = page._route || pageRoute(page);
-    renderLog.push({ slideNo, srcIndex: page._srcIndex, route, chunk: page._chunk || { index: 0, count: 1 }, noteSource: note.source, title: page.title });
-    const collect = (variant) => qualityCollector.push({
-      pageNumber: page.pageNumber, pageType: page.pageType, title: page.title, variant,
-      crowding: page.crowding || analyzePageCrowding(page), noteMapped: note.source === 'lecture'
-    });
-
-    // ── 2026-10-01（F）：不再整页嵌合成图——compositeImagePath 只给预览用，导出 = 底图 + 可编辑文字 ──
-
-    // ── 2026-05-16 v4.1.4 Phase 2：AI 自主 layout 分发（页上有合法 layoutType 才走；normalizePageList 不带 layoutType，导出主链不经这里）──
-    const aiLayoutType = String(page.layoutType || '').toLowerCase().trim();
-    const VALID_AI_LAYOUTS = ['hero', 'two-column', 'image-bleed', 'diagram-center', 'quote', 'table', 'bullet-list'];
-    if (VALID_AI_LAYOUTS.includes(aiLayoutType)) {
-      const dispatchResult = dispatchAiLayout(slide, page, {
-        mainAccent,
-        pageNumber: page.pageNumber || (idx + 1),
-        totalPages,
-      });
-      collect(`ai-${dispatchResult.used || aiLayoutType}`);
-      return;
-    }
-
-    // 全屏插图模式：图片铺满 slide，不叠加任何元素
-    if (route === 'fullscreen') {
-      slide.addImage({
-        path: pickFilePath(page.imagePath),
-        x: 0, y: 0, w: SLIDE.w, h: SLIDE.h,
-        sizing: { type: 'cover', x: 0, y: 0, w: SLIDE.w, h: SLIDE.h }
-      });
-      collect('fullscreen');
-      return;
-    }
-
-    // 只使用页面自身选定的图片
-    const imagePath = pickFilePath(page.imagePath);
-    if (page.imagePath && !imagePath) {
-      console.log(`[PPT] P${page.pageNumber} 图片路径无效: ${page.imagePath}`);
-    }
-
-    // ── 路线图：纯文字布局，无背景图，使用标准 header
-    if (route === 'route') {
-      applySlideBackground(slide, style);
-      addTopAccent(slide, style);
-      addSlideDecorations(slide, style, page.pageType);
-      addHeaderBlock(slide, style, {
-        title: page.title,
-        subtitle: page.subtitle,
-        pageType: page.pageType
-      });
-      const routeInfo = addRouteSlide(slide, style, page, pages);
-      renderLog[renderLog.length - 1].routeFromKeyContent = Boolean(routeInfo && routeInfo.fromKeyContent);
-      collect('route');
-      return;
-    }
-
-    // ── 流程图页（E）：顶部标题条 + 整块流程图，不叠底部要点面板
-    if (route === 'diagram' && renderDiagramSlide(slide, style, page, imagePath)) {
-      collect('diagram');
-      return;
-    }
-
-    // ── 有背景图：全幅模式（renderFullBleedSlide 自带 header/content，不再另加 addHeaderBlock 避免文字重叠）
-    if (renderFullBleedSlide(slide, style, page, imagePath)) {
-      collect(`fullbleed-${page.pageType || 'content'}`);
-      return;
-    }
-
-    // ── 无图 fallback：标准布局（仅此路径调用 addHeaderBlock，避免与全幅 header 重叠）
-    applySlideBackground(slide, style);
-    addTopAccent(slide, style);
-    addSlideDecorations(slide, style, page.pageType);
-    addHeaderBlock(slide, style, {
-      title: page.title,
-      subtitle: page.subtitle,
-      pageType: page.pageType
-    });
-
-    if (route === 'closing') {
-      addClosingSlide(slide, style, page);
-      collect('closing');
-      return;
-    }
-    addModuleSlide(slide, style, page);
-    collect(page.pageType === '课程导入' ? 'intro' : 'text-only');
-  });
-  return renderLog;
-}
-
-/**
- * 导出主题判定（纯函数 · 2026-09-29 老师拍板⑤ · 课程会话 B2；2026-09-30 C2 改读学校规范包）
- *   原来：templateKey 为空 / pro_minimalist / gft_standard 且没传 styleOverride → **所有学校**强制广纺织 gft_standard（navy+cyan）。
- *   现在：主题由课程的规范包 ppt.exportTheme 决定（shared/teaching-mode.exportThemeOf，单一权威；课程快照 notebook.normPack 优先）：
- *     · 包规定了导出主题（广纺织 = gft_standard）→ 照旧强制——广纺织逐字不变（门禁与改动前逻辑逐项比对 + 金样 export-style 链）；
- *     · 包没规定（通用 / 其它学校 = null）→ 按课程已选模板 / AI 给的 style：styleOverride → 用它；templateKey 在模板表里 → 用该模板（不强制主色）；
- *       没选模板（空）→ 应用默认模板 magazine_editorial（与课件生成默认一致，不再落到广纺织标准）。
- *   notebook 必须是库里的课程对象（带 school / name / normPack），不要拆成 { school, courseName }——拆了快照就丢了（C2 静态断言）。
- */
-const LEGACY_DEFAULT_KEYS = new Set(['', 'pro_minimalist', 'gft_standard']);
-const NON_GZ_DEFAULT_TEMPLATE = 'magazine_editorial';
-function resolveExportStyle({ notebook, templateKey, styleOverride, mainAccentColor } = {}) {
-  const { exportThemeOf } = require('../../shared/teaching-mode');
-  const packTheme = exportThemeOf(notebook || {});
-  const theme = packTheme && TEMPLATE_STYLE[packTheme] ? packTheme : null;
-  const key = String(templateKey || '');
-  if (theme) {
-    // ── 包规定导出主题（广纺织 gft_standard）：与改动前逐字相同 ──
-    const forceTheme = !styleOverride && LEGACY_DEFAULT_KEYS.has(key);
-    if (forceTheme) {
-      const style = TEMPLATE_STYLE[theme];
-      const log = theme === 'gft_standard'
-        ? '[ppt.js] 广纺织课件标准 gft_standard（统一 navy+cyan，强制不按节挑色）'
-        : `[ppt.js] 学校规范包导出主题 ${theme}（强制，不按节挑色）`;
-      return { style, mainAccentColor: style.accent, forced: true, log };
-    }
-    if (styleOverride && typeof styleOverride === 'object') {
-      const style = { ...TEMPLATE_STYLE.gft_standard, ...styleOverride };
-      return { style, mainAccentColor, forced: false, log: `[ppt.js] styleOverride · accent=${style.accent} bg=${style.bg}` };
-    }
-    return { style: TEMPLATE_STYLE[templateKey] || TEMPLATE_STYLE[theme], mainAccentColor, forced: false, log: `[ppt.js] 显式 templateKey=${templateKey}` };
-  }
-  // ── 包没规定导出主题（通用 / 其它学校）：不强制广纺织标准 ──
-  const fallback = TEMPLATE_STYLE[NON_GZ_DEFAULT_TEMPLATE];
-  if (styleOverride && typeof styleOverride === 'object') {
-    const style = { ...TEMPLATE_STYLE.gft_standard, ...styleOverride };   // 只为补齐缺字段防渲染崩（与改动前同），主题由 AI 给的 style 决定
-    return { style, mainAccentColor, forced: false, log: `[ppt.js] styleOverride · accent=${style.accent} bg=${style.bg}` };
-  }
-  const style = (key && TEMPLATE_STYLE[key]) || fallback;
-  return { style, mainAccentColor, forced: false, log: `[ppt.js] 课程模板 templateKey=${key || '（未选 → ' + NON_GZ_DEFAULT_TEMPLATE + '）'}` };
+function resolveExportStyle({ courseTheme } = {}) {
+  const style = referenceTheme.exportStyle(courseTheme);
+  return { style, mainAccentColor: style.accent, forced: false, log: '[ppt.js] teacher-confirmed reference ' + courseTheme.fingerprint };
 }
 
 async function exportCoursePpt({
+  courseTheme,
   notebook,
   framework,
   modules,
@@ -1408,13 +607,13 @@ async function exportCoursePpt({
     throw err;
   }
 
-  const resolved = resolveExportStyle({ notebook, templateKey, styleOverride, mainAccentColor });
+  const resolved = resolveExportStyle({ courseTheme });
   const style = resolved.style;
   mainAccentColor = resolved.mainAccentColor;
   console.log(resolved.log);
   const moduleList = normalizeModuleList(framework, modules);
   const sourcePages = toList(pptPages).filter((item) => item && item.title);
-  const pageList = layoutPages(polishPageList(normalizePageList(pptPages)));
+
 
   const pptx = new PptxGenJS();
   pptx.layout = 'LAYOUT_WIDE';
@@ -1430,7 +629,7 @@ async function exportCoursePpt({
   pptx.title = `${notebook?.name || '课程'}-课件`;
   pptx.lang = 'zh-CN';
 
-  const coverPage = pageList.find((item) => item.pageType === '封面') || pageList[0] || null;
+
   // 讲者备注：讲稿按页索引（每份讲稿只切一次）
   const lectureCache = new Map();
   const indexOf = (script) => {
@@ -1444,16 +643,13 @@ async function exportCoursePpt({
     return indexOf(own || lectureScript);
   };
   const qualityCollector = [];
-  const renderLog = [{ slideNo: 1, srcIndex: coverPage ? coverPage._srcIndex : -1, route: 'cover', chunk: { index: 0, count: 1 } }];
-  const coverSlide = addCoverSlide(pptx, notebook, style, coverPage, lessonContext);
-  // 封面也挂讲者备注（讲稿第 1 页段落；原来封面没有备注）
-  if (coverSlide && coverPage && coverPage.pageType === '封面') {
-    const cn = resolveSpeakerNote(coverPage, lectureIndexFor);
-    attachSpeakerNotes(coverSlide, cn.text);
-    renderLog[0].noteSource = cn.source;
-  }
-  // 2026-05-16 v4.1.4 Phase 2：透传 mainAccentColor 到 layout dispatcher
-  addLectureSlides(pptx, pageList, moduleList, style, lectureIndexFor, qualityCollector, { mainAccentColor, renderLog, slideOffset: 1 });
+  const renderLog = [];
+  const exportPages = normalizePageList(pptPages).map(p => {
+    if (p.pageType !== '封面') return p;
+    const cover = coverTexts(notebook, p, lessonContext);
+    return { ...p, title: cover.title, subtitle: cover.subtitle, summary: p.summary || cover.meta };
+  });
+  require('./reference-slides').addReferenceSlides(pptx, exportPages, courseTheme, p => resolveSpeakerNote(p, lectureIndexFor).text, renderLog);
 
   // 2026-08-22 目标 pptx 正被 PowerPoint 打开时（EBUSY）自动改名另存，不再报错
   const writtenPath = await withLockFallback(outputPath, (p) => pptx.writeFile({ fileName: p }));

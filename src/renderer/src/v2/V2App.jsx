@@ -1,3 +1,4 @@
+import referenceTheme from '../../../shared/reference-theme';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ImagePromptReview from './workbench/ImagePromptReview';
 import visualReview from '../../../shared/ppt-visual-review';
@@ -331,7 +332,7 @@ function normalizePptPagesWithPrompts(pages, { template, courseName }) {
   // 先去重再 normalize，防止旧数据中重复 id 导致双选 bug
   return deduplicatePptPageIds(pages).map((page) => ensurePptImagePromptForPage(page, {
     courseName: courseName || '课程',
-    template: template || PPT_TEMPLATE_PRESETS.pro_minimalist,
+    template: template || {},
     imageAspect: page?.imageAspect || '16:9',
     imageQuality: page?.imageQuality || 'low'
   }));
@@ -842,7 +843,7 @@ export default function V2App() {
   const [lectureReview, setLectureReview] = useState(null);  // Phase-5B: AI 审核结果
   const [lectureArtifacts, setLectureArtifacts] = useState([]);
   const [pptState, setPptState] = useState({
-    templateKey: 'pro_minimalist',
+    templateKey: 'reference',
     pptOutline: '',
     pptPages: [],
     selectedPageId: '',
@@ -1008,7 +1009,7 @@ export default function V2App() {
     [selectedNotebook, frameworkJson, editorData.schedule]
   );
   const selectedDraftText = lectureState.drafts?.[lectureState.selectedDraft] || '';
-  const currentTemplate = PPT_TEMPLATE_PRESETS[pptState.templateKey] || PPT_TEMPLATE_PRESETS.pro_minimalist;
+  const currentTemplate = referenceTheme.templateFromRefs(pptState.externalReferences);
   const currentPptPage = useMemo(
     () => arr(pptState.pptPages).find((item) => item.id === pptState.selectedPageId) || null,
     [pptState]
@@ -1184,9 +1185,9 @@ export default function V2App() {
     }
     if (pptRes?.success) {
       const data = pptRes.data;
-      const templateKey = data.pptData?.templateKey || 'pro_minimalist';
+      const templateKey = data.pptData?.templateKey || 'reference';
       const normalizedPages = normalizePptPagesWithPrompts(arr(data.pptData?.pptPages), {
-        template: PPT_TEMPLATE_PRESETS[templateKey] || PPT_TEMPLATE_PRESETS.pro_minimalist,
+        template: referenceTheme.templateFromRefs(data.pptData?.externalReferences),
         courseName: notebook?.name || '课程'
       });
       // 确保 selectedPageId 指向实际存在的页面（dedup 后 id 可能已变更）
@@ -1961,7 +1962,7 @@ export default function V2App() {
     const normalizedState = {
       ...nextState,
       pptPages: normalizePptPagesWithPrompts(nextState?.pptPages, {
-        template: PPT_TEMPLATE_PRESETS[nextState?.templateKey] || currentTemplate,
+        template: currentTemplate,
         courseName: selectedNotebook?.name || '课程'
       })
     };
@@ -2042,7 +2043,7 @@ export default function V2App() {
         prevPages: [],
         imageAspect: '16:9',
         imageQuality: pptStateRef.current.imageQuality || 'medium',
-        templateKey: pptStateRef.current.templateKey || 'magazine_editorial',
+        templateKey: pptStateRef.current.templateKey || 'reference',
         mainAccentColor: pptStateRef.current.mainAccentColor || '',
         imageStylePreset: pptStateRef.current.imageStylePreset || 'flat',
         // 2026-08-08 版式模式：广纺织标准模式下风格参考不注入（与单节生成同规则）
@@ -2059,7 +2060,7 @@ export default function V2App() {
       const pages = normalizePptPagesWithPrompts(
         arr(planRes.data?.pages?.length ? planRes.data.pages : planRes.data?.pptPages),
         {
-          template: PPT_TEMPLATE_PRESETS[pptStateRef.current.templateKey] || currentTemplate,
+          template: currentTemplate,
           courseName: selectedNotebook?.name || '课程',
         }
       ).map((p) => ({
@@ -2070,7 +2071,7 @@ export default function V2App() {
       const confirmRes = await api.confirmPptStageV2({
         notebookId: selectedNotebookId,
         pptPages: pages,
-        templateKey: pptStateRef.current.templateKey || 'magazine_editorial',
+        templateKey: pptStateRef.current.templateKey || 'reference',
         lessonContext: { lessonNumber: design.lessonNumber, topic: design.topic, totalHours: design.totalHours },
       });
       if (!confirmRes?.success) return { ok: false, error: confirmRes?.error || '确认失败' };
@@ -2135,7 +2136,7 @@ export default function V2App() {
         prevPages: pptState.pptPages,
         imageAspect: '16:9',
         imageQuality: pptState.imageQuality || 'medium',
-        templateKey: pptState.templateKey || 'pro_minimalist',
+        templateKey: pptState.templateKey || 'reference',
         // v4.3.3 D1+D2（2026-05-18）：透传老师选的主色 + 配图风格
         mainAccentColor: pptState.mainAccentColor || '',
         imageStylePreset: pptState.imageStylePreset || 'flat',
@@ -2255,7 +2256,7 @@ export default function V2App() {
       setAssistantStatus(`配图已生成${refMsg}，正在合成完整 Slide…`);
 
       // 自动 Canvas 合成
-      const template = PPT_TEMPLATE_PRESETS[pptState.templateKey] || PPT_TEMPLATE_PRESETS.pro_minimalist;
+      const template = referenceTheme.templateFromRefs(pptStateRef.current.externalReferences);
       const compositePath = await compositePageSlide(updatedPage, template, selectedNotebookId, api);
       if (compositePath) {
         const withComposite = {
@@ -2282,7 +2283,7 @@ export default function V2App() {
   //   本函数不重新生成配图（图还在），只用最新画法把"面板+文字+图"重画一遍。
   const handleRecomposePages = async (scope) => {
     const latest = pptStateRef.current;
-    const template = PPT_TEMPLATE_PRESETS[latest.templateKey] || PPT_TEMPLATE_PRESETS.pro_minimalist;
+    const template = referenceTheme.templateFromRefs(pptStateRef.current.externalReferences);
     const targets = arr(latest.pptPages).filter((p) => (
       (scope === 'current' ? p.id === latest.selectedPageId : true) && (p.imagePath || p.imageUrl)
     ));
@@ -2506,7 +2507,7 @@ export default function V2App() {
       const _tk = pptStateRef.current.templateKey;
       const sr = await startServerImageRun(api, {
         notebookId: selectedNotebookId, courseName: selectedNotebook?.name || '', templateKey: _tk,
-        template: PPT_TEMPLATE_PRESETS[_tk] || PPT_TEMPLATE_PRESETS.pro_minimalist,
+        template: referenceTheme.templateFromRefs(pptStateRef.current.externalReferences),
         globalImageStyle: (arr(pptStateRef.current?.externalReferences).find((r) => (r.purpose === 'imageStyle') && r.confirmed)?.imageStyleDirective) || '',
         pages: pagesToGenerate.map((p) => normalizeBatchImagePage(p, { courseName: selectedNotebook?.name || '课程', template: currentTemplate, imageQuality: pptState.imageQuality })),
         scope: { lessonNumber: lessonFilter || null, skipExisting },
@@ -2635,7 +2636,7 @@ export default function V2App() {
         if (_sinceSave >= 3) { _sinceSave = 0; _saveNow(); }
 
         // Canvas 合成（不阻塞进度条）
-        const batchTemplate = PPT_TEMPLATE_PRESETS[pptStateRef.current.templateKey] || PPT_TEMPLATE_PRESETS.pro_minimalist;
+        const batchTemplate = referenceTheme.templateFromRefs(pptStateRef.current.externalReferences);
         compositePageSlide(updatedBatchPage, batchTemplate, selectedNotebookId, api).then((cPath) => {
           if (!cPath) return;
           const withC = {
@@ -2776,7 +2777,7 @@ export default function V2App() {
     // 用 ref 读取最新 state，避免闭包问题
     const latestPptState = pptStateRef.current;
     const latestPages = normalizePptPagesWithPrompts(latestPptState.pptPages, {
-      template: PPT_TEMPLATE_PRESETS[latestPptState.templateKey] || currentTemplate,
+      template: currentTemplate,
       courseName: selectedNotebook?.name || '课程'
     });
     const _exportLn = resolveActivePptLesson(latestPptState, { mode: 'export' }).lessonNumber;   // 2026-10-02 与确认同一份判定（导出前保存也按这一节）
@@ -4141,7 +4142,7 @@ export default function V2App() {
                 api={api}
                 toLocalImgSrc={toLocalImgSrc}
                 shorten={shorten}
-                templates={PPT_TEMPLATE_PRESETS}
+                templates={{}}
               />
             ) : null}
 
@@ -4439,7 +4440,7 @@ export default function V2App() {
           notebookId={selectedNotebookId}
           stage={currentStage}
           lessons={arr(scheduleState?.schedule?.schedule).map((r) => ({ lessonNumber: Number(r.session) || 0, topic: String(r.content || '') })).filter((l) => l.lessonNumber > 0)}
-          templateKey={pptState.templateKey || 'magazine_editorial'}
+          templateKey={pptState.templateKey || 'reference'}
           onClose={() => setImportReplace(false)}
           onDone={async () => { await loadNotebookContext(selectedNotebookId); setAssistantStatus('✅ 课件已导入并确认（标记「老师导入」）——下游讲稿将基于它逐页生成。'); }}
         />

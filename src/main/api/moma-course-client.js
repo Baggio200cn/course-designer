@@ -69,13 +69,14 @@ class MomaCourseClient extends ArkCourseClient {
     ], maxTokens, this.endpointId, { temperature, responseFormat });
   }
 
-  async chatVision({ systemPrompt, userPrompt, imageData, imageFormat = 'png', maxTokens = 800 }) {
+  async chatVision({ systemPrompt, userPrompt, imageData, imageDataList, imageFormat = 'png', maxTokens = 800 }) {
     if (!this.visionEndpointId) throw new Error('MoMA 图片理解模型未配置');
-    if (!imageData) throw new Error('chatVision: imageData 必填');
-    const url = String(imageData).startsWith('data:') ? imageData : `data:image/${imageFormat};base64,${imageData}`;
+    const images = (Array.isArray(imageDataList) && imageDataList.length ? imageDataList : [imageData]).filter(Boolean).slice(0, 6);
+    if (!images.length) throw new Error('chatVision: imageData 必填');
+    const imageParts = images.map(value => ({ type: 'image_url', image_url: { url: String(value).startsWith('data:') ? value : `data:image/${imageFormat};base64,${value}` } }));
     return this.request([
       { role: 'system', content: injectBaseline(systemPrompt) },
-      { role: 'user', content: [{ type: 'text', text: userPrompt }, { type: 'image_url', image_url: { url } }] },
+      { role: 'user', content: [{ type: 'text', text: userPrompt }, ...imageParts] },
     ], maxTokens, this.visionEndpointId);
   }
 }

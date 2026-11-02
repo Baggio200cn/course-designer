@@ -7,7 +7,7 @@
   "lessonInfographicLayout": "design_lesson_flex",
   "phaseTerm": "教学环节",
   "resolvePptStyleMode": {
-   "gnfzExplicit": "gnfz",
+   "gnfzExplicit": "reference",
    "gnfzImplicit": "reference",
    "none": "reference",
    "reference": "reference"

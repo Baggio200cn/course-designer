@@ -127,7 +127,7 @@ async function exportArtifactToFile(artifact, notebook, outputPath, db = null) {
       const ectx = require('../services/ppt-export-context.service');
       let lectureScript = '';
       try { if (db) lectureScript = await ectx.lessonLectureScript(db, Number(artifact.notebookId), Number(meta.lessonNumber) || ectx.lessonOfArtifact(artifact)); } catch (_) { /* 备注回落页上 / 模板 */ }
-      await exportCoursePpt({ notebook, framework: null, modules: [], pptPages: pages, outputPath, lessonContext: ectx.lessonContextOf(artifact), lectureScript });
+      await exportCoursePpt({ courseTheme: require('../../shared/reference-theme').resolveReferenceTheme((await db.getWorkflowState(notebook.id))?.pptExternalReferences), notebook, framework: null, modules: [], pptPages: pages, outputPath, lessonContext: ectx.lessonContextOf(artifact), lectureScript });
       return;
     }
     case 'design_doc':

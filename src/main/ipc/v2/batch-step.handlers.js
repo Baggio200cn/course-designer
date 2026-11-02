@@ -64,11 +64,11 @@ function register(ipcMain, getDeps) {
       await say(`第 ${ln} 节：规划页面…`);
       const plan = await invokeHandlerWithEvent('v2:generatePptPlan', event, {   // 2026-09-08 真进度条：规划的逐页进度写进这张单
         notebookId, designId: design.id, courseName, prevPages: [], imageAspect: '16:9',
-        imageQuality: payload.imageQuality || 'medium', templateKey: payload.templateKey || 'magazine_editorial',
+        imageQuality: payload.imageQuality || 'medium', templateKey: payload.templateKey || 'reference',
         mainAccentColor: payload.mainAccentColor || '', imageStylePreset: payload.imageStylePreset || 'flat', externalReferences: refs,
       });
       // 参考闸门拦截是确定性失败：noRetry（批量不退避重试 3 次），原话给老师
-      if (plan && plan.success === false && plan.code === GATE_CODE) return { success: true, data: { ok: false, noRetry: true, code: GATE_CODE, error: `第${ln}节未开工：${plan.error}` } };
+      if (plan && plan.success === false && (plan.code === GATE_CODE || plan.noRetry)) return { success: true, data: { ok: false, noRetry: true, code: plan.code, error: `第${ln}节未开工：${plan.error}` } };
       if (!plan || !plan.success) return bad((plan && plan.error) || '大纲生成失败');
       const tkr = (plan.data && plan.data.textbookReceipt) || null;
       const warnParts = [];
@@ -77,7 +77,7 @@ function register(ipcMain, getDeps) {
       const pages = ensurePagePrompts(raw, courseName).map((p) => ({ ...p, _lessonNumber: ln }));
       await say(`第 ${ln} 节：确认落库…`);
       const c = await invokeHandler('v2:confirmPptStage', {
-        notebookId, pptPages: pages, templateKey: payload.templateKey || 'magazine_editorial',
+        notebookId, pptPages: pages, templateKey: payload.templateKey || 'reference',
         lessonContext: { lessonNumber: ln, topic: lm.topic, totalHours: (lm.theoryHours + lm.practiceHours) || undefined },
       });
       if (!c || !c.success) return bad((c && c.error) || '确认失败');

@@ -2,13 +2,23 @@
  "calls": [],
  "result": {
   "applicable": true,
-  "defaultMode": "gnfz",
-  "error": "",
+  "code": "PPT_REFS_MISSING",
+  "courseTheme": null,
+  "defaultMode": "reference",
+  "error": "「其他学校参考」模式需先确认：风格参考、内容素材、配图风格（缺 风格参考、内容素材、配图风格）。去「课程 → 课件参考」对应页签上传 → 解读 → 点「确认为正式参考」。",
   "explicit": false,
-  "missing": [],
-  "missingLabels": [],
-  "mode": "gnfz",
-  "ok": true,
+  "missing": [
+   "style",
+   "content",
+   "imageStyle"
+  ],
+  "missingLabels": [
+   "风格参考",
+   "内容素材",
+   "配图风格"
+  ],
+  "mode": "reference",
+  "ok": false,
   "refs": []
  }
 }

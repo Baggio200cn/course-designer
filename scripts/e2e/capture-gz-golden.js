@@ -480,7 +480,7 @@ async function runCase({ c, tenant, chain, call, Pg }) {
     phaseTerm: tm.phaseTerm(tm.isFivePhaseCourse(notebook)),
   }));
   await chain('export-style', async () => EXPORT_COMBOS.map((x) => {
-    const r = pptExport.resolveExportStyle({ notebook, ...x });
+    const r = pptExport.resolveExportStyle({ notebook, ...x, courseTheme: require('../../src/shared/reference-theme').resolveReferenceTheme(require('../deploy/fixtures/nightly-ppt-references.json')) });
     return { in: x, style: r.style, mainAccentColor: r.mainAccentColor, forced: r.forced, log: r.log };
   }));
   await chain('ref-gate-before', async () => refGate.checkPptReferenceGate(db(), nbId));
@@ -529,9 +529,9 @@ async function runCase({ c, tenant, chain, call, Pg }) {
   });
 
   // ── 参考（FDE：三类已确认参考；广纺织不需要）──
-  if (c.refs) {
+  if (true) { // All courses now require confirmed reference theme; synthetic fixtures only.
     await chain('refs-seed', async () => db().upsertWorkflowState(nbId, { pptExternalReferences: [
-      { purpose: 'style', confirmed: true, name: '风格参考.pptx', digest: '深色科技风，标题左对齐，每页一张示意图。' },
+      { purpose: 'style', confirmed: true, name: '风格参考.pptx', courseTheme: require('../deploy/fixtures/nightly-ppt-references.json')[0].courseTheme, digest: '深色科技风，标题左对齐，每页一张示意图。' },
       { purpose: 'content', confirmed: true, name: '内容素材.md', digest: '托管智能体上线清单：验收标准、会话记录、回滚预案。' },
       { purpose: 'imageStyle', confirmed: true, name: '配图风格.png', digest: '扁平插画，蓝紫主色。' },
     ] }).then(() => ({ seeded: 3 })));

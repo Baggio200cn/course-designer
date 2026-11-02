@@ -487,20 +487,19 @@ async function main() {
     assert(/cutout\.service/.test(rt) && /cutoutImagePath/.test(rt), 'runtime 未接抠图服务/未存 cutoutImagePath');
     const idx = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.js'), 'utf8');
     assert(/cutoutImagePath: String\(page\.cutoutImagePath/.test(idx), 'normalizePptPage 未保留 cutoutImagePath');
-    const app = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/v2/PptStage.jsx'), 'utf8');
-    assert(/cutoutSrc|cutoutImagePath/.test(app) && /抠图对象模式/.test(app), 'SlidePreview 缺抠图渲染分支');
+    const app = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/v2/ReferenceSlide.jsx'), 'utf8');
+    assert(/cutoutImagePath/.test(app), 'SlidePreview 缺抠图渲染分支');
     // pptx 渲染器行为测试：cutout 页 → 用透明抠图 addImage
-    const layouts = require('../src/main/export/ppt-layouts.js');
+    const layouts = require('../src/main/export/reference-slides.js');
     const calls = { addImage: [], addText: 0, addShape: 0, bg: null };
     const mockSlide = {
       addText: () => { calls.addText++; }, addShape: () => { calls.addShape++; },
-      addImage: (o) => { calls.addImage.push(o); }, set background(v) { calls.bg = v; }, get background() { return calls.bg; },
+      addNotes: () => {}, addImage: (o) => { calls.addImage.push(o); }, set background(v) { calls.bg = v; }, get background() { return calls.bg; },
     };
     // 用一张真实存在的 png 当抠图（前面 selfCheck 跑出来的）
     const cutPng = path.join(__dirname, '..', '.vid-analysis/cutout-service-test.png');
     if (fs.existsSync(cutPng)) {
-      const r = layouts.dispatchLayout(mockSlide, { title: '服装实物展示', cutoutMode: true, cutoutImagePath: cutPng, keyContent: ['要点一', '要点二'] }, { mainAccent: '#B91C2C', pageNumber: 1, totalPages: 5 });
-      assert(r.used === 'cutout', `cutout 页未走 cutout 渲染器(实际 ${r.used})`);
+      layouts.addReferenceSlides({ addSlide: () => mockSlide }, [{ title: '服装实物展示', cutoutImagePath: cutPng, keyContent: ['要点一', '要点二'] }], require('../src/shared/reference-theme').resolveReferenceTheme(require('./deploy/fixtures/nightly-ppt-references.json')));
       assert(calls.addImage.some((o) => String(o.path) === cutPng), 'cutout 渲染未用透明抠图 addImage');
       assert(calls.bg && /^[0-9A-Fa-f]{6}$/.test(String(calls.bg.color)), 'cutout 页未铺主题底色');
     }
@@ -522,12 +521,14 @@ async function main() {
     assert(out && out.length > 0, '主进程 sharp 被 @imgly 破坏了');
   });
 
-  await test('主题配色C · 主色按本节主题选（安全蓝/国风朱红/档案青绿，不再固定粉）', async () => {
-    const { inferMainAccentColor } = require('../src/main/script/ppt-pipeline-v2.js');
+  await test('主题配色C · 所有课程均采用已确认主色，不按课程名重新选色', async () => {
+    const rt = require('../src/shared/reference-theme');
+    const theme = rt.resolveReferenceTheme(require('./deploy/fixtures/nightly-ppt-references.json'));
+    const inferMainAccentColor = ({ courseName, lessonTopic } = {}) => '#' + require('../src/main/export/ppt').resolveExportStyle({ notebook: { name: courseName }, lessonTopic, templateKey: 'gft_standard', courseTheme: theme }).mainAccentColor;
     const cn = '服装产品传播';
-    assert(inferMainAccentColor({ courseName: cn, lessonTopic: '开学安全教育与课程整体介绍' }) === '#1D4ED8', '安全课应沉稳蓝');
-    assert(inferMainAccentColor({ courseName: cn, lessonTopic: '服装产品传播起源与文化基因解读' }) === '#B91C2C', '国风文化课应朱红');
-    assert(inferMainAccentColor({ courseName: cn, lessonTopic: '个人学习档案建立与能力图谱' }) === '#0E7490', '档案能力课应青绿');
+    assert(inferMainAccentColor({ courseName: cn, lessonTopic: '开学安全教育与课程整体介绍' }) === '#465566', '安全课不能覆盖确认主题');
+    assert(inferMainAccentColor({ courseName: cn, lessonTopic: '服装产品传播起源与文化基因解读' }) === '#465566', '文化课不能覆盖确认主题');
+    assert(inferMainAccentColor({ courseName: cn, lessonTopic: '个人学习档案建立与能力图谱' }) === '#465566', '档案课不能覆盖确认主题');
     // 无 topic 时回退课程名（向后兼容不崩）
     assert(/^#[0-9A-Fa-f]{6}$/.test(inferMainAccentColor({ courseName: cn })), '无 topic 应回退课程色');
   });

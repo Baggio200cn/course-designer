@@ -1,7 +1,7 @@
 {
  "calls": [
   {
-   "sha256": "44566fd6505b154c59bc38ec8e192688b1609b36a99dc3b57bc3542545e5bdd5",
+   "sha256": "0d67749c97dc4d32de1db4a34ba2a1c76788aa55530ef242927dedae9ea4620d",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.3,
@@ -9,11 +9,11 @@
    "response_format": null,
    "reasoning_effort": null,
    "extraKeys": [],
-   "systemSha": "48730c5b87cae5195f21a31b639ebd1cea98e9f80174200bfd27e2d712d64401",
-   "userSha": "0c002c9c025440aad611e8c27e7d60bdb7636678e563f455f8a9c408ff8caead"
+   "systemSha": "85e03da6f821578723add09d8638c9aba4e7a287a43b4e942b4b19ca596edc7e",
+   "userSha": "91925b465c4b6bc963d131ec42a66b2e0fd1c191c1e041b08384e5362b68b434"
   },
   {
-   "sha256": "49fb4069c44996b5e1eb10eec1431888f413f76ba7a898238834a8deadc36496",
+   "sha256": "1e417903723b233ff4f6340a55517460edc14ae933a10ce7536272dcf53c18b2",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.3,
@@ -21,11 +21,11 @@
    "response_format": null,
    "reasoning_effort": null,
    "extraKeys": [],
-   "systemSha": "48730c5b87cae5195f21a31b639ebd1cea98e9f80174200bfd27e2d712d64401",
-   "userSha": "0fe13e7bdcb379fdffc7760095ccbeb19cab0e39b0cbdda545a9969fd0bb73c4"
+   "systemSha": "85e03da6f821578723add09d8638c9aba4e7a287a43b4e942b4b19ca596edc7e",
+   "userSha": "8e8f96592a2b3bc4c032b073e1ff1d23d44e879f28aee1cd614e8498a80838f4"
   },
   {
-   "sha256": "51d5c7680fd382fc1d244ed1d833735333c7749b975fa44e6e5738d55f34a8a4",
+   "sha256": "63771363a9a98820f81981bd9fae22056d918fcb95fa80be2508f3b21127a25e",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.3,
@@ -33,11 +33,47 @@
    "response_format": null,
    "reasoning_effort": null,
    "extraKeys": [],
-   "systemSha": "48730c5b87cae5195f21a31b639ebd1cea98e9f80174200bfd27e2d712d64401",
-   "userSha": "95f3bcea9e026f0aa4b8090c6e6f70ce3535dc447d5d11cb3e3fd4a5090e95e0"
+   "systemSha": "85e03da6f821578723add09d8638c9aba4e7a287a43b4e942b4b19ca596edc7e",
+   "userSha": "c203c496cca9acec13f3d766fd4002d2c06d30f39ff15c3d56dcfa78fab3465b"
   },
   {
-   "sha256": "65589fa160ec534f3e3471f9726edc6a03a830f9a68f69b8cf369799dc0de524",
+   "sha256": "66bd32731adc6b07fd7bcacac66a4ec7421527106d69cde9af91117a47734b5d",
+   "endpoint": "/api/v3/chat/completions",
+   "model": "ep-golden-text",
+   "temperature": 0.3,
+   "max_tokens": 1500,
+   "response_format": null,
+   "reasoning_effort": null,
+   "extraKeys": [],
+   "systemSha": "85e03da6f821578723add09d8638c9aba4e7a287a43b4e942b4b19ca596edc7e",
+   "userSha": "24da5c89416722c6f52e394e6014db489e9f5f31e7c92e02f23e2db064cc92dc"
+  },
+  {
+   "sha256": "68d222a4dfbce2568774f7ad03b75f39fb47362640ebd8d6f30809a2d5f5a35f",
+   "endpoint": "/api/v3/chat/completions",
+   "model": "ep-golden-text",
+   "temperature": 0.3,
+   "max_tokens": 1500,
+   "response_format": null,
+   "reasoning_effort": null,
+   "extraKeys": [],
+   "systemSha": "85e03da6f821578723add09d8638c9aba4e7a287a43b4e942b4b19ca596edc7e",
+   "userSha": "363f728f4ccf293527ea35a4ff3edca4f40ccd4fac038d879f991ac679beb1e8"
+  },
+  {
+   "sha256": "8642313bd976e53c712da43c6f7235731aaf5e13b62390fcc56712ab5c79a691",
+   "endpoint": "/api/v3/chat/completions",
+   "model": "ep-golden-text",
+   "temperature": 0.3,
+   "max_tokens": 1500,
+   "response_format": null,
+   "reasoning_effort": null,
+   "extraKeys": [],
+   "systemSha": "85e03da6f821578723add09d8638c9aba4e7a287a43b4e942b4b19ca596edc7e",
+   "userSha": "89808711617672ddfd88fa9a83168b8f89ef4de667f59363cfdc0fcb58c7196f"
+  },
+  {
+   "sha256": "9328fb30d0306b13f48ff619f4b23d0290fb0e96e92edf266a07b2eb53804a06",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.7,
@@ -46,10 +82,10 @@
    "reasoning_effort": "high",
    "extraKeys": [],
    "systemSha": "636fd3e2f10998d0e2e0514ed6ef69e63d16b6c0bc274fe063e67791ea18efda",
-   "userSha": "754866a5b7b272f353598c724d06de5a976cc49e30ef99b1a5a4839195e0bbcc"
+   "userSha": "d18ecd32901950a6de5267b57669de8fc903ef6736854307d48658b0c8ef24fc"
   },
   {
-   "sha256": "6cd2d18516887923bf488d54e4c301e49c7dc2de82a3e2099e383519f8e53b31",
+   "sha256": "b6613310b1435950fe336bdf054b869dbaa62f26dfa778e65f323d88a2ba8b3b",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.3,
@@ -57,23 +93,11 @@
    "response_format": null,
    "reasoning_effort": null,
    "extraKeys": [],
-   "systemSha": "48730c5b87cae5195f21a31b639ebd1cea98e9f80174200bfd27e2d712d64401",
-   "userSha": "3dd86d64df7a608e12b8d9e6f23a6a86553056123564e3ce9228cefad39063ae"
+   "systemSha": "85e03da6f821578723add09d8638c9aba4e7a287a43b4e942b4b19ca596edc7e",
+   "userSha": "f0bd02c70fc8a68f792d3e7d325efc332bf62521c10d14bfb5757b4550d5d96b"
   },
   {
-   "sha256": "b049ad59b01e09f998dc7b4fbe9ce1ca7ea10727830b9721a12db3ae07345e02",
-   "endpoint": "/api/v3/chat/completions",
-   "model": "ep-golden-text",
-   "temperature": 0.3,
-   "max_tokens": 1500,
-   "response_format": null,
-   "reasoning_effort": null,
-   "extraKeys": [],
-   "systemSha": "48730c5b87cae5195f21a31b639ebd1cea98e9f80174200bfd27e2d712d64401",
-   "userSha": "dfce9cd4016b4db9b5f0a678551d5e84e98a2dfa159557dc3c002bb09f4d40f5"
-  },
-  {
-   "sha256": "e239ce4f07a5b7f01126f74ea1a1cbd1bddcf5f50d6fbe9560d55c9b10acb975",
+   "sha256": "ddd8378dafa5278faf1529eb94e5c424d95ab625efd5f1ca271c0afc70a098fa",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.2,
@@ -82,7 +106,7 @@
    "reasoning_effort": null,
    "extraKeys": [],
    "systemSha": "6e04cd471a3fe7261366bf634f5f2d5d69caa59fe341401ada58aa17e73a8b04",
-   "userSha": "06ea787d3bf83feef9a79b7fd779b1d4b16a2972e2796eed9af02c373202bf61"
+   "userSha": "ab52da4e482988ad9cbe3243eaadac2ff4326653d082d38fb6279211245b0b48"
   },
   {
    "sha256": "eac67081815a55bb8e560f79dc3fd8630a706fa77683ff252eaf09f78ceea03f",
@@ -95,36 +119,13 @@
    "extraKeys": [],
    "systemSha": "68e2e3241d496e32f01b8e82ef038b19dd796e7cf4377101963c7153dadd959a",
    "userSha": "1c21ed77d68a00671aaa4652366e568f8db799b84f595b32fda1e0231847bae0"
-  },
-  {
-   "sha256": "f2bdd60be83b2e893e478a77cf9e9443f84e51f8192e3d79c4f67fa1d2727d2c",
-   "endpoint": "/api/v3/chat/completions",
-   "model": "ep-golden-text",
-   "temperature": 0.3,
-   "max_tokens": 1500,
-   "response_format": null,
-   "reasoning_effort": null,
-   "extraKeys": [],
-   "systemSha": "48730c5b87cae5195f21a31b639ebd1cea98e9f80174200bfd27e2d712d64401",
-   "userSha": "fd508458b32b3960db5253f93b595721078388e4ccf46138d833b4d5b9b3af31"
-  },
-  {
-   "sha256": "f49c4d374e661b28320f010c0eef34056f010e65471a4849931a1a0da96c82c4",
-   "endpoint": "/api/v3/chat/completions",
-   "model": "ep-golden-text",
-   "temperature": 0.3,
-   "max_tokens": 1500,
-   "response_format": null,
-   "reasoning_effort": null,
-   "extraKeys": [],
-   "systemSha": "48730c5b87cae5195f21a31b639ebd1cea98e9f80174200bfd27e2d712d64401",
-   "userSha": "1e1b22000000efcda86d97aced5baafdbd466762523fea5874882dde4c8ddb2e"
   }
  ],
  "result": {
   "artifact": {
    "confirmed": true,
    "content": {
+    "courseTheme": null,
     "imageQuality": "medium",
     "lessonContext": {
      "chapter": "",
@@ -140,8 +141,24 @@
      {
       "_failureReason": "",
       "_generationFailed": false,
-      "accentColor": "",
+      "accentColor": "#465566",
       "caseExample": "",
+      "courseTheme": {
+       "accentColor": "#465566",
+       "background": "#FFFFFF",
+       "bodyFont": "Microsoft YaHei",
+       "confirmed": true,
+       "contentLayout": "side-by-side",
+       "density": "每页一个主张，正文超过容量拆页",
+       "fingerprint": "4c1a2535",
+       "imageStyle": "简洁教学示意图，仅用于合成考卷",
+       "layout": "图文左右排列，结构图单列",
+       "marginPercent": 5,
+       "sourceId": "",
+       "sourceName": "风格参考.pptx",
+       "textColor": "#202020",
+       "titleFont": "Microsoft YaHei"
+      },
       "cutoutImagePath": "",
       "cutoutMode": false,
       "dataPoint": "",
@@ -173,6 +190,22 @@
       "referenceImageName": "",
       "referenceImagePath": "",
       "referenceImageUrl": "",
+      "referenceReceipt": {
+       "designSection": "lessonMeta",
+       "materialSources": [],
+       "status": "待核对",
+       "themeFingerprint": "4c1a2535",
+       "themeRules": {
+        "density": "每页一个主张，正文超过容量拆页",
+        "layout": "图文左右排列，结构图单列",
+        "marginPercent": 5
+       },
+       "themeSource": "风格参考.pptx",
+       "unmet": [
+        "本页无独立素材命中；仅依据上游设计，事实仍需核对"
+       ],
+       "version": 1
+      },
       "sourceDesignSection": "lessonMeta",
       "sourceSection": "lessonMeta",
       "speakerNotes": "大家，这一页我们聚焦「需求澄清与方案设计」。先看一个具体例子，再对照任务单，把关键词写下来，最后两人一组互相复述，我会随机请两组来分享你们的例子和理由。",
@@ -188,7 +221,7 @@
       ],
       "_failureReason": "",
       "_generationFailed": false,
-      "accentColor": "",
+      "accentColor": "#465566",
       "caseExample": "",
       "cutoutImagePath": "",
       "cutoutMode": false,
@@ -233,8 +266,24 @@
      {
       "_failureReason": "",
       "_generationFailed": false,
-      "accentColor": "",
+      "accentColor": "#465566",
       "caseExample": "",
+      "courseTheme": {
+       "accentColor": "#465566",
+       "background": "#FFFFFF",
+       "bodyFont": "Microsoft YaHei",
+       "confirmed": true,
+       "contentLayout": "side-by-side",
+       "density": "每页一个主张，正文超过容量拆页",
+       "fingerprint": "4c1a2535",
+       "imageStyle": "简洁教学示意图，仅用于合成考卷",
+       "layout": "图文左右排列，结构图单列",
+       "marginPercent": 5,
+       "sourceId": "",
+       "sourceName": "风格参考.pptx",
+       "textColor": "#202020",
+       "titleFont": "Microsoft YaHei"
+      },
       "cutoutImagePath": "",
       "cutoutMode": false,
       "dataPoint": "",
@@ -266,6 +315,28 @@
       "referenceImageName": "",
       "referenceImagePath": "",
       "referenceImageUrl": "",
+      "referenceReceipt": {
+       "designSection": "keyPoints",
+       "materialSources": [
+        {
+         "excerpt": "托管智能体（managed agent）把模型、工具与运行环境打包交付。第一段：需求澄清要先写清验收标准。第二段：部署时用会话记录追踪每次调用。第三段：案例——某客服团队用托管智能体把工单首响时间从 4 小时降到 10 分钟。",
+         "index": 1,
+         "source": "中国移动 AI 研究室 FDE 培训课·教材节选.md"
+        }
+       ],
+       "status": "待核对",
+       "themeFingerprint": "4c1a2535",
+       "themeRules": {
+        "density": "每页一个主张，正文超过容量拆页",
+        "layout": "图文左右排列，结构图单列",
+        "marginPercent": 5
+       },
+       "themeSource": "风格参考.pptx",
+       "unmet": [
+        "引用准确性与专业正确性待人工核对"
+       ],
+       "version": 1
+      },
       "sourceDesignSection": "keyPoints",
       "sourceSection": "keyPoints",
       "speakerNotes": "大家，这一页我们聚焦「核心要点」。先看一个具体例子，再对照任务单，把关键词写下来，最后两人一组互相复述，我会随机请两组来分享你们的例子和理由。",
@@ -278,8 +349,24 @@
      {
       "_failureReason": "",
       "_generationFailed": false,
-      "accentColor": "",
+      "accentColor": "#465566",
       "caseExample": "",
+      "courseTheme": {
+       "accentColor": "#465566",
+       "background": "#FFFFFF",
+       "bodyFont": "Microsoft YaHei",
+       "confirmed": true,
+       "contentLayout": "side-by-side",
+       "density": "每页一个主张，正文超过容量拆页",
+       "fingerprint": "4c1a2535",
+       "imageStyle": "简洁教学示意图，仅用于合成考卷",
+       "layout": "图文左右排列，结构图单列",
+       "marginPercent": 5,
+       "sourceId": "",
+       "sourceName": "风格参考.pptx",
+       "textColor": "#202020",
+       "titleFont": "Microsoft YaHei"
+      },
       "cutoutImagePath": "",
       "cutoutMode": false,
       "dataPoint": "",
@@ -310,6 +397,22 @@
       "referenceImageName": "",
       "referenceImagePath": "",
       "referenceImageUrl": "",
+      "referenceReceipt": {
+       "designSection": "phases.环节1",
+       "materialSources": [],
+       "status": "待核对",
+       "themeFingerprint": "4c1a2535",
+       "themeRules": {
+        "density": "每页一个主张，正文超过容量拆页",
+        "layout": "图文左右排列，结构图单列",
+        "marginPercent": 5
+       },
+       "themeSource": "风格参考.pptx",
+       "unmet": [
+        "本页无独立素材命中；仅依据上游设计，事实仍需核对"
+       ],
+       "version": 1
+      },
       "sourceDesignSection": "phases.环节1",
       "sourceSection": "phases.环节1",
       "speakerNotes": "大家，这一页我们聚焦「情境设疑」。先看一个具体例子，再对照任务单，把关键词写下来，最后两人一组互相复述，我会随机请两组来分享你们的例子和理由。",
@@ -322,8 +425,24 @@
      {
       "_failureReason": "",
       "_generationFailed": false,
-      "accentColor": "",
+      "accentColor": "#465566",
       "caseExample": "",
+      "courseTheme": {
+       "accentColor": "#465566",
+       "background": "#FFFFFF",
+       "bodyFont": "Microsoft YaHei",
+       "confirmed": true,
+       "contentLayout": "side-by-side",
+       "density": "每页一个主张，正文超过容量拆页",
+       "fingerprint": "4c1a2535",
+       "imageStyle": "简洁教学示意图，仅用于合成考卷",
+       "layout": "图文左右排列，结构图单列",
+       "marginPercent": 5,
+       "sourceId": "",
+       "sourceName": "风格参考.pptx",
+       "textColor": "#202020",
+       "titleFont": "Microsoft YaHei"
+      },
       "cutoutImagePath": "",
       "cutoutMode": false,
       "dataPoint": "",
@@ -354,6 +473,28 @@
       "referenceImageName": "",
       "referenceImagePath": "",
       "referenceImageUrl": "",
+      "referenceReceipt": {
+       "designSection": "phases.环节2",
+       "materialSources": [
+        {
+         "excerpt": "托管智能体（managed agent）把模型、工具与运行环境打包交付。第一段：需求澄清要先写清验收标准。第二段：部署时用会话记录追踪每次调用。第三段：案例——某客服团队用托管智能体把工单首响时间从 4 小时降到 10 分钟。",
+         "index": 1,
+         "source": "中国移动 AI 研究室 FDE 培训课·教材节选.md"
+        }
+       ],
+       "status": "待核对",
+       "themeFingerprint": "4c1a2535",
+       "themeRules": {
+        "density": "每页一个主张，正文超过容量拆页",
+        "layout": "图文左右排列，结构图单列",
+        "marginPercent": 5
+       },
+       "themeSource": "风格参考.pptx",
+       "unmet": [
+        "引用准确性与专业正确性待人工核对"
+       ],
+       "version": 1
+      },
       "sourceDesignSection": "phases.环节2",
       "sourceSection": "phases.环节2",
       "speakerNotes": "大家，这一页我们聚焦「要点拆解」。先看一个具体例子，再对照任务单，把关键词写下来，最后两人一组互相复述，我会随机请两组来分享你们的例子和理由。",
@@ -366,8 +507,24 @@
      {
       "_failureReason": "",
       "_generationFailed": false,
-      "accentColor": "",
+      "accentColor": "#465566",
       "caseExample": "",
+      "courseTheme": {
+       "accentColor": "#465566",
+       "background": "#FFFFFF",
+       "bodyFont": "Microsoft YaHei",
+       "confirmed": true,
+       "contentLayout": "side-by-side",
+       "density": "每页一个主张，正文超过容量拆页",
+       "fingerprint": "4c1a2535",
+       "imageStyle": "简洁教学示意图，仅用于合成考卷",
+       "layout": "图文左右排列，结构图单列",
+       "marginPercent": 5,
+       "sourceId": "",
+       "sourceName": "风格参考.pptx",
+       "textColor": "#202020",
+       "titleFont": "Microsoft YaHei"
+      },
       "cutoutImagePath": "",
       "cutoutMode": false,
       "dataPoint": "",
@@ -399,6 +556,22 @@
       "referenceImageName": "",
       "referenceImagePath": "",
       "referenceImageUrl": "",
+      "referenceReceipt": {
+       "designSection": "phases.环节3",
+       "materialSources": [],
+       "status": "待核对",
+       "themeFingerprint": "4c1a2535",
+       "themeRules": {
+        "density": "每页一个主张，正文超过容量拆页",
+        "layout": "图文左右排列，结构图单列",
+        "marginPercent": 5
+       },
+       "themeSource": "风格参考.pptx",
+       "unmet": [
+        "本页无独立素材命中；仅依据上游设计，事实仍需核对"
+       ],
+       "version": 1
+      },
       "sourceDesignSection": "phases.环节3",
       "sourceSection": "phases.环节3",
       "speakerNotes": "大家，这一页我们聚焦「动手实操」。先看一个具体例子，再对照任务单，把关键词写下来，最后两人一组互相复述，我会随机请两组来分享你们的例子和理由。",
@@ -411,8 +584,24 @@
      {
       "_failureReason": "",
       "_generationFailed": false,
-      "accentColor": "",
+      "accentColor": "#465566",
       "caseExample": "",
+      "courseTheme": {
+       "accentColor": "#465566",
+       "background": "#FFFFFF",
+       "bodyFont": "Microsoft YaHei",
+       "confirmed": true,
+       "contentLayout": "side-by-side",
+       "density": "每页一个主张，正文超过容量拆页",
+       "fingerprint": "4c1a2535",
+       "imageStyle": "简洁教学示意图，仅用于合成考卷",
+       "layout": "图文左右排列，结构图单列",
+       "marginPercent": 5,
+       "sourceId": "",
+       "sourceName": "风格参考.pptx",
+       "textColor": "#202020",
+       "titleFont": "Microsoft YaHei"
+      },
       "cutoutImagePath": "",
       "cutoutMode": false,
       "dataPoint": "",
@@ -444,6 +633,22 @@
       "referenceImageName": "",
       "referenceImagePath": "",
       "referenceImageUrl": "",
+      "referenceReceipt": {
+       "designSection": "phases.环节4",
+       "materialSources": [],
+       "status": "待核对",
+       "themeFingerprint": "4c1a2535",
+       "themeRules": {
+        "density": "每页一个主张，正文超过容量拆页",
+        "layout": "图文左右排列，结构图单列",
+        "marginPercent": 5
+       },
+       "themeSource": "风格参考.pptx",
+       "unmet": [
+        "本页无独立素材命中；仅依据上游设计，事实仍需核对"
+       ],
+       "version": 1
+      },
       "sourceDesignSection": "phases.环节4",
       "sourceSection": "phases.环节4",
       "speakerNotes": "大家，这一页我们聚焦「展示互评」。先看一个具体例子，再对照任务单，把关键词写下来，最后两人一组互相复述，我会随机请两组来分享你们的例子和理由。",
@@ -456,8 +661,24 @@
      {
       "_failureReason": "",
       "_generationFailed": false,
-      "accentColor": "",
+      "accentColor": "#465566",
       "caseExample": "",
+      "courseTheme": {
+       "accentColor": "#465566",
+       "background": "#FFFFFF",
+       "bodyFont": "Microsoft YaHei",
+       "confirmed": true,
+       "contentLayout": "side-by-side",
+       "density": "每页一个主张，正文超过容量拆页",
+       "fingerprint": "4c1a2535",
+       "imageStyle": "简洁教学示意图，仅用于合成考卷",
+       "layout": "图文左右排列，结构图单列",
+       "marginPercent": 5,
+       "sourceId": "",
+       "sourceName": "风格参考.pptx",
+       "textColor": "#202020",
+       "titleFont": "Microsoft YaHei"
+      },
       "cutoutImagePath": "",
       "cutoutMode": false,
       "dataPoint": "",
@@ -489,6 +710,22 @@
       "referenceImageName": "",
       "referenceImagePath": "",
       "referenceImageUrl": "",
+      "referenceReceipt": {
+       "designSection": "lessonMeta",
+       "materialSources": [],
+       "status": "待核对",
+       "themeFingerprint": "4c1a2535",
+       "themeRules": {
+        "density": "每页一个主张，正文超过容量拆页",
+        "layout": "图文左右排列，结构图单列",
+        "marginPercent": 5
+       },
+       "themeSource": "风格参考.pptx",
+       "unmet": [
+        "本页无独立素材命中；仅依据上游设计，事实仍需核对"
+       ],
+       "version": 1
+      },
       "sourceDesignSection": "lessonMeta",
       "sourceSection": "lessonMeta",
       "speakerNotes": "大家，这一页我们聚焦「谢谢」。先看一个具体例子，再对照任务单，把关键词写下来，最后两人一组互相复述，我会随机请两组来分享你们的例子和理由。",
@@ -500,7 +737,7 @@
      }
     ],
     "selectedPageId": "ppt-page-1",
-    "templateKey": "magazine_editorial"
+    "templateKey": "reference"
    },
    "metadata": {
     "lessonContext": {
@@ -516,6 +753,18 @@
    "externalReferences": [
     {
      "confirmed": true,
+     "courseTheme": {
+      "accentColor": "#465566",
+      "background": "#FFFFFF",
+      "bodyFont": "Microsoft YaHei",
+      "contentLayout": "side-by-side",
+      "density": "每页一个主张，正文超过容量拆页",
+      "imageStyle": "简洁教学示意图，仅用于合成考卷",
+      "layout": "图文左右排列，结构图单列",
+      "marginPercent": 5,
+      "textColor": "#202020",
+      "titleFont": "Microsoft YaHei"
+     },
      "digest": "深色科技风，标题左对齐，每页一张示意图。",
      "name": "风格参考.pptx",
      "purpose": "style"

@@ -183,7 +183,7 @@ function generatorFields() {
 }
 
 function inWhitelist(field) {
-  const sample = { diagram: DIAGRAM(), _coverageFix: COVFIX(), _compositeStale: { path: '/c.png', fields: ['title'] }, countFix: [{ field: 'subtitle', from: 3, to: 4 }], exercises: [], keyContent: ['a'],
+  const sample = { courseTheme: { confirmed: true }, referenceReceipt: { status: '待核对' }, diagram: DIAGRAM(), _coverageFix: COVFIX(), _compositeStale: { path: '/c.png', fields: ['title'] }, countFix: [{ field: 'subtitle', from: 3, to: 4 }], exercises: [], keyContent: ['a'],
     _designFix: ['x'], _designReview: ['x'],   // 2026-10-04 管线直接写 _designFix（副标题删无据数字）：白名单只收数组，探针用数组形态
 
     // 2026-10-01 成品保真 E / D：imageSource 只收 'diagram'（配图是代码渲染流程图）、_needImageAuto 只收 'diagram'（自动需要配图只判一次的标记）——探针用合法值
@@ -269,6 +269,7 @@ const has5 = (p) => Boolean(p) && same(p.diagram, DIAGRAM()) && p.imageCaption =
 async function partRoundTrip() {
   console.log('\n③ 真 boot：保存 → 读回 → 确认 → 导出');
   const nb = Number((await dbq((db) => db.createNotebook({ name: '服装缝制基础', school: '某职业技术学院', totalHours: 4, minutesPerHour: 45 }))).id);
+  await call('v2:savePptReferences', { notebookId: nb, externalReferences: require('./deploy/fixtures/nightly-ppt-references.json') });
   const LC = { lessonNumber: 1, topic: '平缝基础', totalHours: 2 };
   let r = await call('v2:savePptStage', { notebookId: nb, pptPages: LESSON(), lessonContext: LC, templateKey: 'pro_minimalist' });
   let s = await storedPages(nb, 1);
@@ -400,6 +401,7 @@ async function partCompositeStale() {
 
   // 真 boot
   const nb = Number((await dbq((db) => db.createNotebook({ name: '服装缝制基础二', school: '某职业技术学院', totalHours: 4, minutesPerHour: 45 }))).id);
+  await call('v2:savePptReferences', { notebookId: nb, externalReferences: require('./deploy/fixtures/nightly-ppt-references.json') });
   const LC = { lessonNumber: 1, topic: '平缝基础', totalHours: 2 };
   const P = () => [
     { id: 'ppt-page-1', pageNumber: 1, pageType: '封面', title: '第1节 平缝基础', subtitle: '服装缝制', summary: 's', keyContent: ['认识平缝机', '完成直线缝'], imagePrompt: '服装实训室', needImage: true, sourceSection: 'lessonMeta', layoutType: 'hero' },

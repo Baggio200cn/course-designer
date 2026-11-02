@@ -56,7 +56,7 @@ const engineHas = (literal) => ENGINE.includes(literal);
       inClass: { phases: [{ name: '导入', duration: 10, teacherActivity: 'x' }] } };
     let b1 = '';
     quiet(true);
-    try { await generatePptPlanV2({ designContent: { lessonMeta: design.lessonMeta, keyPoints: ['重点'] }, lessonMeta, courseName: '自检', totalHours: 2, aiClient: noAi, courseContext: { minutesPerHour: 45 }, concurrency: 1 }); }
+    try { await generatePptPlanV2({ externalReferences: require('./deploy/fixtures/nightly-ppt-references.json'), designContent: { lessonMeta: design.lessonMeta, keyPoints: ['重点'] }, lessonMeta, courseName: '自检', totalHours: 2, aiClient: noAi, courseContext: { minutesPerHour: 45 }, concurrency: 1 }); }
     catch (e) { b1 = e.message; }
     quiet(false);
     ok(engineHas('refused = /无法生成|请老师/.test(e.message)') && /无法生成|请老师/.test(b1), `B1 环节与目标都缺 → 拒答「${b1.slice(0, 24)}…」，考卷认得`);
@@ -78,7 +78,7 @@ const engineHas = (literal) => ENGINE.includes(literal);
     quiet(true);
     const noPhases = JSON.parse(JSON.stringify(design)); delete noPhases.inClass;
     let e1Err = '';
-    try { await generatePptPlanV2({ designContent: noPhases, lessonMeta, courseName: '自检', totalHours: 2, aiClient: noAi, courseContext: { minutesPerHour: 45 }, concurrency: 1 }); }
+    try { await generatePptPlanV2({ externalReferences: require('./deploy/fixtures/nightly-ppt-references.json'), designContent: noPhases, lessonMeta, courseName: '自检', totalHours: 2, aiClient: noAi, courseContext: { minutesPerHour: 45 }, concurrency: 1 }); }
     catch (e) { e1Err = e.message; }
     quiet(false);
     ok(typeof NO_PHASES_WARN === 'string' && NO_PHASES_WARN.length >= 4 && warns.some((w) => w.includes(NO_PHASES_WARN)) && !/无法生成课件/.test(e1Err), `只缺环节 → 不拒答，发出标注「${NO_PHASES_WARN}」`);

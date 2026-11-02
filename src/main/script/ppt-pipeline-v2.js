@@ -1,3 +1,4 @@
+const rt = require('../../shared/reference-theme');
 /**
  * ppt-pipeline-v2.js — PPT 双阶段生成 pipeline
  *
@@ -352,6 +353,7 @@ async function generateOutline({
   modules,
   lectureSections = [],
   lectureSectionSummary = '',
+  courseTheme = null,
   externalReferences = [],   // 2026-05-15 v4.1.4：老师上传的外部参考 PPT/素材
   courseMaterials = [],      // 2026-08-09 Sprint C1：备课空间素材（审计 N-3：此前全流程唯一读不到素材的阶段）
 }) {
@@ -493,6 +495,7 @@ async function generateOutline({
       ...flexPhases.map((x) => `${x.index}. \`${x.key}\` = ${x.name}${x.duration ? `（${x.duration}）` : ''}`)].join('\n')
     : '';
   const userPrompt = [
+    courseTheme ? `## 老师确认的视觉主题\n${JSON.stringify(courseTheme)}` : '',
     `## 课程信息`,
     `- 课程名：${courseName || '未命名课程'}`,
     `- 学时：${totalHours || 1}`,
@@ -579,34 +582,7 @@ async function generateOutline({
  *
  * @returns {Promise<Object>} 完整 page 对象
  */
-/**
- * 2026-05-16 v4.1.4 Phase 2：根据课程名 / 上下文推断整门课的 mainAccentColor
- *   工科类（光电/电子/机械）→ 科技蓝 #2563EB
- *   服装/陈列/视觉 → 时尚粉 #E91E8C
- *   传统/国学/工艺 → 中国红 #C8102E
- *   信息技术/计算机 → 极客紫 #6B21A8
- *   医护/食品 → 健康绿 #10B981
- *   其它 → 深海蓝 #2E86DE（兜底）
- */
-function inferMainAccentColor({ courseName = '', courseContext = {}, lessonTopic = '' } = {}) {
-  // 2026-06-08（理想课件对照·C 主题配色）：先按【本节主题】选色——理想课件每节按内容主题配色
-  //   （安全课沉稳蓝 / 国风文化课朱红藏青 / 档案能力青绿），而不是整门课一个固定粉。
-  //   本节主题命中专属色则优先用；否则回退到整门课关键词。
-  const topic = String(lessonTopic || '').toLowerCase();
-  if (topic) {
-    if (/安全|警示|规范|防护|消防|事故|应急|隐患|预防|纪律/.test(topic)) return '#1D4ED8';   // 沉稳蓝（安全严肃）
-    if (/起源|文化|名著|符号|历史|传统|古典|诗词|经典|基因|演变|发展历程|文脉|国风|纹样|非遗/.test(topic)) return '#B91C2C'; // 朱红（国风文化）
-    if (/档案|能力|图谱|成长|规划|职业素养|自评|画像|维度|素养/.test(topic)) return '#0E7490';   // 青绿（成长档案）
-    if (/陈列|橱窗|视觉营销|搭配|色彩|造型|美学|时尚/.test(topic)) return '#DB2777';   // 时尚玫红（视觉陈列）
-  }
-  const text = `${courseName} ${courseContext.softwareTools || ''} ${courseContext.industryScenarios || ''} ${courseContext.jobTargets || ''}`.toLowerCase();
-  if (/光|电|机械|工程|自动化|材料|精密|制造/.test(text)) return '#2563EB';
-  if (/服装|陈列|视觉|时尚|形象|美妆|造型/.test(text)) return '#E91E8C';
-  if (/中医|中药|国学|传统|工艺|文化遗产|非遗|国潮/.test(text)) return '#C8102E';
-  if (/计算机|编程|前端|后端|算法|网络|信息技术|web|app/.test(text)) return '#6B21A8';
-  if (/医|护|药|食品|营养|健康|生物/.test(text)) return '#10B981';
-  return '#2E86DE';
-}
+
 
 /**
  * 2026-05-16 v4.1.4 Phase 2：兜底 layoutType
@@ -616,24 +592,15 @@ const VALID_LAYOUT_TYPES = new Set([
   'hero', 'two-column', 'image-bleed', 'diagram-center', 'quote', 'table', 'bullet-list',
 ]);
 function defaultLayoutTypeFor(pageType, keyContentCount = 0, layoutByPageType = null) {
-  const pt = String(pageType || '').trim();
-  if (pt === '封面' || pt === '谢谢') return 'hero';
-  if (pt === '总结收束') return 'hero';
-  // 对齐理想课件「≥75% 页全幅实景图 + 文字叠加」：大部分内容页（导入/知识讲解/案例/练习）默认 image-bleed。
-  // 2026-10-01 老师拍板：「密集数据 / 流程步骤」页的版式是学校规范（原注释「广纺织标准（2026-06-10）」却对所有学校生效，
-  //   FDE 课「访谈演示 / 验证演示」两页因此没配图）→ 迁进规范包 ppt.layoutByPageType，经 teaching-mode 门面取；这里不再写页型 → 版式。
-  //   没传（直接调用的脚本 / 自测）→ 按广纺织包（与改动前逐字相同）。
+  // Preserve the course's diagram/photo semantics, never a palette or full-bleed styling default.
   const m = layoutByPageType && typeof layoutByPageType === 'object' ? layoutByPageType : pptLayoutByPageType(true);
-  if (VALID_LAYOUT_TYPES.has(m[pt])) return m[pt];
-  return 'image-bleed';                                              // 其余一律全幅实景图
+  const value = m[String(pageType || '').trim()];
+  return VALID_LAYOUT_TYPES.has(value) ? value : 'bullet-list';
 }
-
-function defaultThemeModeFor(pageType, layoutType) {
-  const pt = String(pageType || '').trim();
-  if (pt === '封面' || pt === '谢谢' || pt === '总结收束') return 'dark';
-  if (pt === '课程导入') return 'dark';
-  if (layoutType === 'image-bleed') return 'dark';
-  return 'light';
+function defaultThemeModeFor(pageType, layoutType, theme) {
+  const rgb = String(theme?.background || '').replace('#', '');
+  if (!/^[0-9a-f]{6}$/i.test(rgb)) return '';
+  return (parseInt(rgb.slice(0,2),16)*.2126 + parseInt(rgb.slice(2,4),16)*.7152 + parseInt(rgb.slice(4,6),16)*.0722) < 128 ? 'dark' : 'light';
 }
 
 // rubric-ppt P2（2026-06-26）：空心判定——结构页（封面/概览/过渡/感谢）豁免，
@@ -809,7 +776,8 @@ async function generateOnePageDetail({
   courseName,
   totalHours,
   courseContext = {},
-  mainAccentColor = '#2E86DE',
+  mainAccentColor = '',
+  courseTheme = null,
   escalationNote = '',     // 空心重试第二枪的升级指令（首轮为空）
   lessonTopic = '',        // G7 生成侧修复（2026-07-04）：本讲主题——此前只有课程名，
                            //   模型不知道本讲讲什么 → 总结页写成课程级泛化话术（L3 judge 两次抓到的漂移根因）
@@ -826,7 +794,7 @@ async function generateOnePageDetail({
     throw new Error('未提供有效的 AI 客户端');
   }
 
-  const systemPrompt = loadPrompt(fivePhase ? 'ppt-page-detail' : 'ppt-page-detail-flexible');
+  const systemPrompt = loadPrompt(fivePhase ? 'ppt-page-detail' : 'ppt-page-detail-flexible') + '\n' + loadPrompt('ppt-reference-theme');
 
   // ── Sprint C1 页面级素材检索：确定性、零 AI ──────────────────────────
   //   变体3（两轮重考实证）：改**白名单**——只给真正吃案例/数据的页型注入素材块。
@@ -834,6 +802,7 @@ async function generateOnePageDetail({
   //   稀释注意力 → 这些页大面积空心（重试 6→8，基线才 0-2）。弱锚页保持原样 prompt。
   const MATERIAL_PAGE_TYPES = ['知识讲解', '操作步骤', '验收标准', '课堂练习', '动态练习'];
   let pageMaterialBlock = '';
+  const suppliedMaterials = [];
   try {
     if (Array.isArray(courseMaterials) && courseMaterials.length
       && MATERIAL_PAGE_TYPES.includes(String(page.pageType || ''))) {
@@ -847,6 +816,7 @@ async function generateOnePageDetail({
         excludeKeys: usedPassageKeys || undefined,   // 跨页去重：别的页用过的段不再拿
       });
       if (hit.ok && hit.passages.length) {
+        suppliedMaterials.push(...hit.passages.map(p => ({ source: p.source, index: p.index, excerpt: String(p.text || p.content || '').slice(0, 400) })));
         pageMaterialBlock = tr.renderTextbookBlock(hit, { usage: 'ppt', phaseName: page.title || '本页' });
         // 认领本页用到的段落——后续页不再重复注入同一案例（老师审计：惨案连出 3 页）
         if (usedPassageKeys instanceof Set) {
@@ -868,6 +838,7 @@ async function generateOnePageDetail({
   const isDesignFirst = Boolean(page.sourceDesignSection);
 
   const userPrompt = [
+    courseTheme ? `## 老师确认的视觉主题\n${JSON.stringify(courseTheme)}` : '',
     `## 课程信息`,
     `- 课程名：${courseName || '未命名课程'}`,
     // G7 反漂移（2026-07-04）：本讲主题必须显式在场——否则模型只认课程名，
@@ -928,8 +899,8 @@ async function generateOnePageDetail({
     escalationNote,
     `请生成本页的完整 JSON 详情。其中 layoutType / accentColor / themeMode 三字段按 system prompt 的决策表填写：`,
     `  - layoutType：从 hero / two-column / image-bleed / diagram-center / quote / table / bullet-list 七选一`,
-    `  - accentColor：普通教学页留空字符串（走主色 ${mainAccentColor}），仅 quote/警示/案例完成态等强调页才单独指定`,
-    `  - themeMode：light（教学内容页）/ dark（封面/谢谢/总结/课程导入）`,
+    `  - accentColor：采用已确认主题强调色 ${mainAccentColor}`,
+    `  - themeMode：按已确认背景的明暗填写，不按页型覆盖主题`,
   ].filter(Boolean).join('\n');
 
   const rawText = await aiClient.chatJson({
@@ -966,11 +937,11 @@ async function generateOnePageDetail({
   if (!VALID_LAYOUT_TYPES.has(layoutType)) {
     layoutType = defaultLayoutTypeFor(page.pageType, keyContent.length, _layoutMap);
   }
-  let accentColor = String(parsed.accentColor || '').trim();
+  let accentColor = courseTheme?.accentColor || '';
   if (accentColor && !/^#[0-9A-Fa-f]{6}$/.test(accentColor)) accentColor = '';  // 非法 hex → 走主色
-  let themeMode = String(parsed.themeMode || '').trim().toLowerCase();
+  let themeMode = defaultThemeModeFor(page.pageType, layoutType, courseTheme);
   if (themeMode !== 'light' && themeMode !== 'dark') {
-    themeMode = defaultThemeModeFor(page.pageType, layoutType);
+    themeMode = defaultThemeModeFor(page.pageType, layoutType, courseTheme);
   }
 
   // 吕老师视频0506 根治：内容图（mindmap/flowchart/compare/cards）→ 结构化数据走代码渲染。
@@ -1023,6 +994,8 @@ async function generateOnePageDetail({
     usedImageMotifs.add(String(finalImagePrompt).slice(0, 15));
   }
   return {
+    courseTheme,
+    referenceReceipt: { version: 1, themeSource: courseTheme?.sourceName || '', themeFingerprint: courseTheme?.fingerprint || '', themeRules: courseTheme ? { layout: courseTheme.layout, density: courseTheme.density, marginPercent: courseTheme.marginPercent } : null, materialSources: suppliedMaterials, designSection: sourceDesignSection, status: '待核对', unmet: suppliedMaterials.length ? ['引用准确性与专业正确性待人工核对'] : ['本页无独立素材命中；仅依据上游设计，事实仍需核对'] },
     pageType: String(page.pageType || parsed.pageType),
     title: String(page.title || parsed.title).slice(0, 30),
     subtitle: String(parsed.subtitle || '').slice(0, 60),
@@ -1044,7 +1017,7 @@ async function generateOnePageDetail({
     sourceDesignSection,
     // 2026-05-16 v4.1.4 Phase 2 新增字段
     layoutType,
-    accentColor,     // '' = 走主色；hex = 单页强调色
+    accentColor: courseTheme?.accentColor || accentColor,     // '' = 走主色；hex = 单页强调色
     themeMode,
   };
 }
@@ -1081,6 +1054,16 @@ async function generatePptPlanV2(params) {
     adultLearners = false,      // 2026-10-04 学员是成年在职人员（handler 用 teaching-mode.isAdultLearners 判；讲者备注不称「同学们」）
     pptLayoutByPageType: layoutByPageTypeParam = null,   // 2026-10-01 规范包 ppt.layoutByPageType（handler 按课程取）；null = 按设计标记取内置包
   } = params;
+  const courseTheme = rt.requireTheme(params.courseTheme || rt.resolveReferenceTheme(externalReferences));
+  // Content references participate in the same per-page retrieval as preparation materials.
+  // Style references are never admitted as factual sources.
+  const pageMaterials = [...courseMaterials];
+  for (const r of externalReferences.filter(r => r?.confirmed && (r.purpose || 'content') === 'content')) {
+    const text = String(r.content || '').trim();
+    if (text && !pageMaterials.some(m => m.text === text)) pageMaterials.push({ kind: '其他', fileName: r.filename || r.sourceUrl || '内容参考', text, purpose: 'content', tags: ['example'] });
+  }
+
+
 
   // 进度推送辅助
   const emit = (phase, payload) => {
@@ -1094,7 +1077,7 @@ async function generatePptPlanV2(params) {
   const mode = hasDesign ? 'design-first' : 'lecture-fallback';
   // 2026-09-28：非五段设计（phaseMode='flexible'，非广纺织）→ 课件按设计实际的 N 个环节组织（大纲 / 单页 / 路线图摘要）
   const _flexDesign = Boolean(hasDesign && !designUsesFivePhase(designContent));
-  const _layoutMap = layoutByPageTypeParam || pptLayoutByPageType(!_flexDesign);   // 2026-10-01 页型 → 默认版式（规范包）
+  const _layoutMap = layoutByPageTypeParam || pptLayoutByPageType(!_flexDesign);
   console.log(`[ppt-pipeline-v2] 输入模式：${mode}（design=${hasDesign ? 'Y' : 'N'} / lecture=${lectureScript ? 'Y' : 'N'}）`);
 
   // 能力边界 B1（2026-07-06 老师定标）：教学环节 phases 与教学目标【同时缺失】= 必须拒，
@@ -1122,7 +1105,7 @@ async function generatePptPlanV2(params) {
     lectureScript,                       // v4.1.x 兼容
     courseName, totalHours, modules,
     lectureSections, lectureSectionSummary,
-    externalReferences,
+    externalReferences, courseTheme,
     courseMaterials,                     // Sprint C1：大纲级素材检索
   });
   // 秒停：大纲阶段被取消 → 直接中止
@@ -1146,7 +1129,7 @@ async function generatePptPlanV2(params) {
 
   // 2026-06-08（C 主题配色）：按【本节主题】选主色——安全课沉稳蓝/国风文化朱红/档案青绿…，
   //   不再整门课一个固定粉。lessonMeta.topic 优先，回退课程名关键词。
-  const mainAccentColor = inferMainAccentColor({ courseName, courseContext, lessonTopic: lessonMeta?.topic || '' });
+  const mainAccentColor = courseTheme.accentColor;
   console.log(`[ppt-pipeline-v2] 本节主色：${mainAccentColor}（主题：${lessonMeta?.topic || courseName}）`);
 
   // ── 阶段 1.5：视觉叙事板（方案A · 2026-08-27 老师拍板）────────────────
@@ -1220,7 +1203,7 @@ async function generatePptPlanV2(params) {
         aiClient, page,
         sectionExcerpt: excerpt,
         courseName, totalHours, courseContext,
-        mainAccentColor,
+        mainAccentColor, courseTheme,
         lessonTopic: String(lessonMeta?.topic || ''),   // G7 反漂移：每页都知道本讲讲什么
         courseMaterials,                                // Sprint C1：页面级素材检索
         lessonNumber: Number(lessonMeta?.lessonNumber) || 0,   // Graph 直连
@@ -1240,10 +1223,10 @@ async function generatePptPlanV2(params) {
           aiClient, page,
           sectionExcerpt: excerpt,
           courseName, totalHours, courseContext,
-          mainAccentColor,
+          mainAccentColor, courseTheme,
           escalationNote: HOLLOW_ESCALATION_NOTE,
           lessonTopic: String(lessonMeta?.topic || ''),
-          courseMaterials,
+          courseMaterials: pageMaterials,
           lessonNumber: Number(lessonMeta?.lessonNumber) || 0,   // Graph 直连
           usedPassageKeys,                                       // 跨页去重
           usedImageMotifs,                                       // 反雷同变量C
@@ -1470,7 +1453,7 @@ async function generatePptPlanV2(params) {
 
   return {
     pages,
-    rawPlan: { pages, mainAccentColor, sourceReceipt, visualReceipt: (typeof visualReceipt !== 'undefined' ? visualReceipt : null), pageBudget: (outline && outline.pageBudget) || null, ...(outline && outline.phaseCoverage ? { phaseCoverage: outline.phaseCoverage } : {}) },   // rawPlan.pages 同引用，避免漂移；phaseCoverage 仅非五段课程有
+    rawPlan: { pages, mainAccentColor, courseTheme, sourceReceipt, visualReceipt: (typeof visualReceipt !== 'undefined' ? visualReceipt : null), pageBudget: (outline && outline.pageBudget) || null, ...(outline && outline.phaseCoverage ? { phaseCoverage: outline.phaseCoverage } : {}) },   // rawPlan.pages 同引用，避免漂移；phaseCoverage 仅非五段课程有
     pageCount: pages.length,
     pipeline: 'v2-two-stage',
     sourceReceipt,
@@ -1577,7 +1560,7 @@ module.exports = {
   withConcurrency,            // 2026-09-08 叙事板 4 路并行用；此前只在 _internal 里 → handler 解构到 undefined，「AI 重排」报 withConcurrency is not a function
   pickMetaphorLibrary,
   // 2026-05-16 v4.1.4 Phase 2 暴露给 export / 前端 / verify
-  inferMainAccentColor,
+
   defaultLayoutTypeFor,
   defaultThemeModeFor,
   VALID_LAYOUT_TYPES,

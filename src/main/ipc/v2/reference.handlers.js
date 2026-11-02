@@ -32,6 +32,7 @@ function register(ipcMain, getDeps) {
       const result = await analyzeReference({
         purpose,
         content: payload.content,
+        visualPages: payload.visualPages,
         imageBase64: payload.imageBase64,
         imageFormat: payload.imageFormat || 'png',
         courseName: payload.courseName,

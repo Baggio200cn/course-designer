@@ -132,9 +132,7 @@ const PPT_STYLE_MODE = Object.freeze({ GNFZ: 'gnfz', REFERENCE: 'reference' });
 function isPptStyleMode(m) { return m === PPT_STYLE_MODE.GNFZ || m === PPT_STYLE_MODE.REFERENCE; }
 
 /** 默认版式模式：广纺织（同 isFivePhaseCourse 判定）→ gnfz；其它学校 → reference（C1 起取自规范包 ppt.defaultStyleMode） */
-function defaultPptStyleMode(ctx = {}) {
-  return normPack.resolveNormPack(ctx).ppt.defaultStyleMode;
-}
+function defaultPptStyleMode(ctx = {}) { return PPT_STYLE_MODE.REFERENCE; }
 
 /**
  * 生效的版式模式：老师显式选过（wf.pptStyleModeExplicit）优先，否则按判定。
@@ -142,12 +140,7 @@ function defaultPptStyleMode(ctx = {}) {
  *   · 没有 explicit 标记的 'gnfz' → 视为"默认写入"，按判定走（广纺织仍是 gnfz，逐字不变；非广纺织 → reference）；
  *   · 'reference' → 照旧生效（改动前默认是 gnfz，库里出现 reference 只可能是老师点过）。
  */
-function resolvePptStyleMode(wf, ctx = {}) {
-  const w = wf || {};
-  if (w.pptStyleModeExplicit === true && isPptStyleMode(w.pptStyleMode)) return w.pptStyleMode;
-  if (w.pptStyleMode === PPT_STYLE_MODE.REFERENCE) return PPT_STYLE_MODE.REFERENCE;
-  return defaultPptStyleMode(ctx);
-}
+function resolvePptStyleMode(wf, ctx = {}) { return PPT_STYLE_MODE.REFERENCE; }
 
 /**
  * 保存课件时要写进 workflowState 的版式字段（savePptStage / confirmPptStage / savePptReferences 共用）。

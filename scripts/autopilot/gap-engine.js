@@ -201,7 +201,7 @@ async function main() {
   let pages = [];
   try {
     const { generatePptPlanV2 } = R('src/main/script/ppt-pipeline-v2');
-    const r = await generatePptPlanV2({
+    const r = await generatePptPlanV2({ externalReferences: require('../deploy/fixtures/nightly-ppt-references.json'),
       designContent: dc1, lessonMeta, courseName: COURSE,
       totalHours: lessonMeta.totalHours, aiClient,
       courseContext: { minutesPerHour: 45 }, nextLessonTopic: nextTopic, concurrency: 4,
@@ -318,7 +318,7 @@ async function main() {
     const { generatePptPlanV2 } = R('src/main/script/ppt-pipeline-v2');
     let refused = false;
     try {
-      await generatePptPlanV2({ designContent: crippled, lessonMeta, courseName: COURSE, totalHours: lessonMeta.totalHours, aiClient, courseContext: { minutesPerHour: 45 }, concurrency: 2 });
+      await generatePptPlanV2({ externalReferences: require('../deploy/fixtures/nightly-ppt-references.json'), designContent: crippled, lessonMeta, courseName: COURSE, totalHours: lessonMeta.totalHours, aiClient, courseContext: { minutesPerHour: 45 }, concurrency: 2 });
     } catch (e) { refused = /无法生成|请老师/.test(e.message); if (!refused) throw e; }
     if (refused) { stageStatus.B1 = 'ok'; log('B1 残缺设计 → 正确拒答'); }
     else { stageStatus.B1 = 'error'; addFinding('boundary', 'B1:should-refuse-but-generated', 'block', '', '五段法+教学目标同缺仍硬生成，违反老师定标（缺素材禁编造）'); }
@@ -360,7 +360,7 @@ async function main() {
         theoryHours: dc2.lessonMeta?.theoryHours || 1, practiceHours: dc2.lessonMeta?.practiceHours || 1,
       };
       const { generatePptPlanV2 } = R('src/main/script/ppt-pipeline-v2');
-      const r2 = await generatePptPlanV2({
+      const r2 = await generatePptPlanV2({ externalReferences: require('../deploy/fixtures/nightly-ppt-references.json'),
         designContent: dc2, lessonMeta: lm2, courseName: COURSE,
         totalHours: lm2.totalHours, aiClient,
         courseContext: { minutesPerHour: 45 }, nextLessonTopic: '', concurrency: 4,
@@ -394,7 +394,7 @@ async function main() {
       const noPhases = JSON.parse(JSON.stringify(dc1));
       delete noPhases.inClass; delete noPhases.phases;   // 保留 teachingObjectives → 不该触发 B1 拒答闸
       const { generatePptPlanV2 } = R('src/main/script/ppt-pipeline-v2');
-      const rE = await generatePptPlanV2({
+      const rE = await generatePptPlanV2({ externalReferences: require('../deploy/fixtures/nightly-ppt-references.json'),
         designContent: noPhases, lessonMeta, courseName: COURSE,
         totalHours: lessonMeta.totalHours, aiClient,
         courseContext: { minutesPerHour: 45 }, concurrency: 4,
@@ -457,7 +457,7 @@ async function main() {
     try {
       const lm2 = { lessonNumber: 2, topic: dc2.lessonMeta?.topic || '', totalHours: dc2.lessonMeta?.totalHours || 2, theoryHours: 1, practiceHours: 1 };
       const { generatePptPlanV2 } = R('src/main/script/ppt-pipeline-v2');
-      const r3 = await generatePptPlanV2({ designContent: dc2, lessonMeta: lm2, courseName: COURSE, totalHours: lm2.totalHours, aiClient, courseContext: { minutesPerHour: 45 }, concurrency: 4 });
+      const r3 = await generatePptPlanV2({ externalReferences: require('../deploy/fixtures/nightly-ppt-references.json'), designContent: dc2, lessonMeta: lm2, courseName: COURSE, totalHours: lm2.totalHours, aiClient, courseContext: { minutesPerHour: 45 }, concurrency: 4 });
       const pages3 = r3.pages || [];
       await db.createArtifact({ notebookId: NB, type: 'ppt_outline', stage: 'ppt', title: 'PPT 第2节', content: { pages: pages3 }, format: 'json', status: 'generated', confirmed: true, metadata: { lessonNumber: 2, topic: lm2.topic } });
       await db.createArtifact({ notebookId: NB, type: 'lecture_final', stage: 'lecture', title: '讲稿 第2节', content: { finalScript: `【${lm2.topic}】目标：${JSON.stringify(dc2.teachingObjectives || {})}；重点：${JSON.stringify(dc2.keyPoints || [])}`, lessonMeta: lm2 }, format: 'markdown', status: 'generated', confirmed: true, metadata: { lessonNumber: 2, topic: lm2.topic, _evalStub: true } });
@@ -486,7 +486,7 @@ async function main() {
       ['additionalNotes', '_e4pad1', '_e4pad2'].forEach((k, i) => { fat[k] = `${filler}（填充${i}）`; });
       const kp0 = String((Array.isArray(fat.keyPoints) ? fat.keyPoints[0] : fat.keyPoints) || '').slice(0, 8);
       const { generatePptPlanV2 } = R('src/main/script/ppt-pipeline-v2');
-      const r4 = await generatePptPlanV2({ designContent: fat, lessonMeta, courseName: COURSE, totalHours: lessonMeta.totalHours, aiClient, courseContext: { minutesPerHour: 45 }, concurrency: 4 });
+      const r4 = await generatePptPlanV2({ externalReferences: require('../deploy/fixtures/nightly-ppt-references.json'), designContent: fat, lessonMeta, courseName: COURSE, totalHours: lessonMeta.totalHours, aiClient, courseContext: { minutesPerHour: 45 }, concurrency: 4 });
       const pages4 = r4.pages || [];
       const blob = JSON.stringify(pages4);
       const survived = kp0.length >= 4 ? blob.includes(kp0.slice(0, 4)) : true;

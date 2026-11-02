@@ -135,12 +135,13 @@ const STAGE_EXPORT = {
       let lectureScript = '';
       try { if (db) lectureScript = await ectx.lessonLectureScript(db, nb.id, Number(lessonNumber) || ectx.lessonOfArtifact(artifact)); } catch (_) { /* 备注回落页上 / 模板 */ }
       await exportCoursePpt({
+        courseTheme: require('../../shared/reference-theme').resolveReferenceTheme((await db.getWorkflowState(nb.id))?.pptExternalReferences),
         notebook: nb,
         lessonContext,
         lectureScript,
         pptOutline: c.pptOutline || '',
         pptPages: pages,
-        templateKey: c.templateKey || 'pro_minimalist',
+        templateKey: c.templateKey || 'reference',
         mainAccentColor: c.mainAccentColor || '',
         templateBackground: null,
         outputPath,

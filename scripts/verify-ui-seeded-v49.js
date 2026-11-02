@@ -61,6 +61,7 @@ const LONG = (s, n) => Array.from({ length: n }, (_, i) => `${s}（第 ${i + 1} 
 async function seed(cookie) {
   const nb = await ipc('notebook:create', { name: '种子课程·真点', totalHours: 4, hoursPerSession: 2, minutesPerHour: 45, theoryHours: 2, practiceHours: 2, school: '真点测试校', className: '合成班', grade: '25级测试' }, cookie);
   const notebookId = Number(nb.id);
+  await ipc('v2:savePptReferences', { notebookId, externalReferences: require('./deploy/fixtures/nightly-ppt-references.json') }, cookie);
   // ① 进度表
   const sch = await ipc('v2:saveSchedule', { notebookId, schedule: { header: { totalHours: 4, hoursPerSession: 2, courseName: '种子课程·真点' }, schedule: [
     { week: 1, session: 1, content: TOPIC, hours: 2, chapter: '1', chapterTitle: '第一章 课程导学' },
@@ -192,6 +193,11 @@ async function main() {
     await page.waitForSelector('.ppt-thumb-card', { timeout: 20000 }).catch(() => {});
     const thumbs = await page.locator('.ppt-thumb-card').count();
     ok(thumbs === 8, `课件总览显示种子课件 8 页缩略图（实际 ${thumbs}）`);
+    const thumbBounds = await page.locator('.ppt-thumb-card').evaluateAll(cards => cards.every(card => {
+      const preview = card.querySelector('.ppt-thumb-preview'); const slide = card.querySelector('[data-testid="reference-slide"]'); const label = card.querySelector('.ppt-thumb-label');
+      return preview && slide && label && slide.getBoundingClientRect().bottom <= label.getBoundingClientRect().top + 1 && !card.querySelector('details');
+    }));
+    ok(thumbs > 0 && thumbBounds, '缩略画面不侵入页码标题，交互式参考依据不嵌套在卡片按钮内');
     if (thumbs) {
       // 2026-10-01 合成图随文字作废：种子第 2 页改过标题、旧合成图已被服务器作废 → 缩略图显示提示条、按新文字实时排版（不铺旧合成图）
       const card2 = page.locator('.ppt-thumb-card').nth(1);
@@ -211,6 +217,7 @@ async function main() {
       const box = await page.locator('.ppt-editor-preview > div:first-child').boundingBox();
       const ratio = box ? box.width / box.height : 0;
       ok(box && ratio > 1.70 && ratio < 1.86, `精修预览卡片宽高比 ≈ 16:9（实际 ${ratio.toFixed(2)}）——F106 真行为`);
+      ok(await page.locator('.ppt-editor-preview [data-testid="page-reference-receipt"]').count() === 1, '逐页参考依据在单页审阅区可展开');
       await noHScroll('课件精修');
       await shot('seeded-E-ppt-editor.png');
     }
@@ -363,9 +370,10 @@ async function main() {
     //   种三份池素材（打「学样式」/ 未打标签 / 学样式+举例子），解读用路由桩（不调 AI），全程真点 + elementFromPoint 命中
     {
       const mat = (id, fileName, tags) => { const text = LONG(`${fileName} 的课程正文：Agent 拆解与评测驱动开发`, 6); return { id, fileName, relPath: '', kind: '其他', tags, autoTagged: false, text, chars: text.length, uploadedAt: new Date().toISOString() }; };
+      await ipc('v2:savePptReferences', { notebookId: nbId, externalReferences: [] }, cookie);
       await ipc('v2:saveCourseMaterials', { notebookId: nbId, materials: [mat('m_ui_style', '样式范例.md', ['style']), mat('m_ui_plain', '01-how-we-claude-code.md', []), mat('m_ui_both', '双用途.md', ['style', 'example'])] }, cookie);
       const analyzeMatch = (u) => /\/api\/ipc\/v2(%3A|:)analyzeReference/.test(String(u));
-      await page.route(analyzeMatch, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ __result: { success: true, data: { digest: '（门禁桩解读）这份素材可引用的要点：Agent 拆解、评测驱动。', structured: {} } } }) }));
+      await page.route(analyzeMatch, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ __result: { success: true, data: { digest: '（门禁桩解读）这份素材可引用的要点：Agent 拆解、评测驱动。', structured: { courseTheme: require('./deploy/fixtures/nightly-ppt-references.json')[0].courseTheme } } } }) }));
       const realClick = async (loc, label) => {
         await loc.scrollIntoViewIfNeeded();
         const b = await loc.boundingBox();
@@ -381,6 +389,12 @@ async function main() {
       const useAndConfirm = async (name, label) => {
         await realClick(poolRow(name).locator('[data-testid="ppt-pool-use"]'), `${label}「选用」`);
         await confirmBtn.waitFor({ state: 'visible', timeout: 15000 });
+        if (label.startsWith('风格页签')) {
+          const editor = page.locator('[data-testid="reference-theme-editor"]');
+          await editor.getByLabel('强调色 #RRGGBB', { exact: true }).fill('#B87939');
+          await editor.getByLabel('图文排列方式', { exact: true }).selectOption('stacked');
+          ok(/尚无页面视觉分析/.test(await editor.textContent()), '文字参考明确提示未看页面，允许老师手动核对主题');
+        }
         await realClick(confirmBtn, `${label}「确认为正式参考」`);
       };
       const gateCounts = async (want) => {
@@ -404,6 +418,9 @@ async function main() {
       ok(/已确认 1/.test(await tabText('style')) && /已确认 0/.test(await tabText('content')), '风格页签选用并确认：风格参考 已确认 1、内容素材 已确认 0');
       const g0 = await gateCounts({ style: 1, content: 0 });
       ok(g0 && g0.counts.style === 1 && g0.counts.content === 0, '服务器闸门计数：风格 1 / 内容 0');
+      const savedThemeBundle = await ipc('v2:getPptStageData', nbId, cookie);
+      const savedThemeRef = savedThemeBundle?.pptData?.externalReferences?.find(r => r.purpose === 'style' && r.confirmed);
+      ok(savedThemeRef?.courseTheme?.accentColor === '#B87939' && savedThemeRef?.courseTheme?.contentLayout === 'stacked', '老师手动改金色和上下排列，确认后服务器回读一致');
       const card = page.locator('[data-testid="ppt-ref-card"]').filter({ hasText: '样式范例.md' });
       await realClick(card.locator('[data-testid="ppt-ref-purpose-to-content"]'), '参考列表「改为：内容素材」');
       await waitTab('content', /已确认 1/);

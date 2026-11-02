@@ -1,3 +1,4 @@
+const rt = require('../../shared/reference-theme');
 'use strict';
 /**
  * ppt-reference-gate.service.js — 课件生成「其他学校参考」模式的服务器端单一闸门（2026-09-29 老师实测缺陷）
@@ -35,7 +36,7 @@ function missingRefKinds(refs) {
 
 function gateMessage(missingLabels) {
   return `「其他学校参考」模式需先确认：风格参考、内容素材、配图风格（缺 ${missingLabels.join('、')}）。`
-    + '去「课程 → 课件参考」对应页签上传 → 解读 → 点「确认为正式参考」；或在「风格参考」页签切回「广纺织标准版式」。';
+    + '去「课程 → 课件参考」对应页签上传 → 解读 → 点「确认为正式参考」。';
 }
 
 /**
@@ -52,9 +53,9 @@ function confirmedCounts(refs) {
 
 /** 纯规则：模式 + 参考清单 → 结论 */
 function evaluatePptReferenceGate({ mode, refs } = {}) {
-  const m = mode === tm.PPT_STYLE_MODE.GNFZ ? tm.PPT_STYLE_MODE.GNFZ : tm.PPT_STYLE_MODE.REFERENCE;
-  if (m === tm.PPT_STYLE_MODE.GNFZ) return { ok: true, mode: m, missing: [], missingLabels: [], error: '' };
+  const m = tm.PPT_STYLE_MODE.REFERENCE;
   const missing = missingRefKinds(refs);
+  if (!missing.length && !rt.resolveReferenceTheme(refs)) return { ok: false, code: 'PPT_THEME_MISSING', mode: m, missing: ['theme'], missingLabels: ['已确认视觉主题'], error: '请在课件参考中核对并确认背景色、文字色、强调色、字体、留白及排版；不再使用默认模板。' };
   if (!missing.length) return { ok: true, mode: m, missing: [], missingLabels: [], error: '' };
   const labels = missing.map((k) => k.label);
   return { ok: false, code: GATE_CODE, mode: m, missing: missing.map((k) => k.purpose), missingLabels: labels, error: gateMessage(labels) };
@@ -63,7 +64,7 @@ function evaluatePptReferenceGate({ mode, refs } = {}) {
 /** 注入课件管线的参考：库为准（从未存过参考清单才用 payload 兼容）；广纺织标准版式不注入风格参考（与改动前同规则） */
 function refsForGeneration(mode, dbRefs, payloadRefs) {
   const base = Array.isArray(dbRefs) ? dbRefs : (Array.isArray(payloadRefs) ? payloadRefs : []);
-  return base.filter((r) => r && (mode === tm.PPT_STYLE_MODE.REFERENCE || r.purpose !== 'style'));
+  return base.filter(Boolean);
 }
 
 /**
@@ -84,6 +85,7 @@ async function checkPptReferenceGate(db, notebookId, { notebook = null, wf, payl
   return {
     ...verdict,
     applicable: true,
+    courseTheme: rt.resolveReferenceTheme(dbRefs || []),
     defaultMode: tm.defaultPptStyleMode(nb),
     explicit: Boolean(w && w.pptStyleModeExplicit === true),
     refs: refsForGeneration(mode, dbRefs, payloadRefs),

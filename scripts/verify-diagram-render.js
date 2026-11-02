@@ -93,7 +93,7 @@ function partStatic() {
   const rt = read('src/main/v2/runtime.js');
   const depsBlock = (rt.match(/function createV2Runtime\(deps = \{\}\) \{\s*const \{([\s\S]*?)\} = deps;/) || [])[1] || '';
   ok(/^\s*renderHtmlToPngBuffer,\s*$/m.test(depsBlock), 'runtime 从 deps 取 renderHtmlToPngBuffer');
-  ok(/renderDiagram\(\{\s*diagram: page\.diagram, renderHtmlToPngBuffer,/.test(rt), 'runtime 把它交给 imageGeneratorService.renderDiagram');
+  ok(/renderDiagram\(\{\s*diagram: page\.diagram, courseTheme, renderHtmlToPngBuffer,/.test(rt), 'runtime 把主题和渲染器交给 imageGeneratorService.renderDiagram');
   ok(/diagramRenderDecision\(page\)/.test(rt) && !/isContentDiagram\(/.test(rt), '出图入口只问唯一判定 diagramRenderDecision（runtime 里不再自写 isContentDiagram 判断）');
   ok(/console\.warn\(`\[image-gen\] \$\{pTag\} 内容图代码渲染失败，回落文生图：/.test(rt), '渲染失败回落文生图时 console.warn 写明原因（不静默）');
   ok(/未注入 renderHtmlToPngBuffer：带 diagram 的课件页/.test(rt), 'runtime 创建时没拿到渲染函数 → 启动日志告警');
@@ -176,6 +176,7 @@ const dbq = (fn) => ctx.runAs({ userId: T }, () => fn(shim.dbFor(T)));
 const LC = { lessonNumber: 1, topic: '服装产品传播', totalHours: 2 };
 async function newCourse(name, school, pages) {
   const nb = Number((await dbq((db) => db.createNotebook({ name, school, totalHours: 4, minutesPerHour: 45 }))).id);
+  await dbq(db => db.upsertWorkflowState(nb, { pptExternalReferences: require('./deploy/fixtures/nightly-ppt-references.json') }));
   const r = await call('v2:savePptStage', { notebookId: nb, pptPages: pages, lessonContext: LC, templateKey: 'pro_minimalist' });
   if (!r.success) throw new Error('savePptStage 失败：' + r.error);
   return nb;
@@ -201,7 +202,7 @@ async function pngCheck(file, accentRgb = null) {
   }
   return { exists: true, width: info.width, height: info.height, bytes: fs.statSync(file).size, nonWhite: nonWhite / n, accent: accent / n };
 }
-const FLOW_ACCENT = [0x3a, 0x88, 0x91];   // diagram-renderer flowchart 默认主色 PALETTE[1]
+const FLOW_ACCENT = [0x46, 0x55, 0x66];   // 合成参考主题的强调色；不再验证旧默认配色
 const isRenderPng = (p) => /diagram-render/.test(path.basename(String(p || '')));
 /** ③ 的核心判据（⑦ 变异时同一函数必须判挂） */
 const renderedOk = (g, chk) => g.r.success && isRenderPng(g.page.imagePath) && g.t2iCalls === 0 && chk.exists && chk.width === 1280 && chk.height >= 240 && chk.height < 840 && chk.nonWhite > 0.03 && chk.nonWhite < 0.9;
@@ -235,7 +236,7 @@ async function partRealRender() {
   // 2026-10-01 改口（老师拍板 E）：课件页流程图按内容高度渲染（原固定 1280×840、4 步只占上 60%），不画自带标题
   ok(chk.exists && chk.width === 1280 && chk.height >= 240 && chk.height < 840, `PNG 落盘、按内容高度裁掉下方空白（${chk.width}×${chk.height}，${chk.bytes} 字节；原固定 840 高）`);
   ok(chk.nonWhite > 0.03 && chk.nonWhite < 0.9, `非全白：抽样非白像素 ${(chk.nonWhite * 100).toFixed(1)}%`);
-  ok(chk.accent > 0.002, `画出了流程图主色（#3a8891 占 ${(chk.accent * 100).toFixed(2)}%）`);
+  ok(chk.accent > 0.002, `画出了老师参考的流程图主色（#465566 占 ${(chk.accent * 100).toFixed(2)}%）`);
   ok(renderedOk(g, chk), '③ 核心判据成立（⑦ 变异时同一判据必须挂）');
   ok(g.page.compositeImagePath === '' && g.page.diagram && g.page.diagram.steps.length === 4, '回传页：旧合成图置空、diagram 仍在（与 PR #16 出图入口约定一致）');
   ok(!g.failed, `没有失败记录${g.failed ? '：' + g.failed : ''}`);
@@ -298,9 +299,9 @@ async function partWorker() {
   const sc = require(path.join(ROOT, 'src/main/services/slide-composite.service.js'));
   const bs = require(path.join(ROOT, 'src/server/browser-shim.js'));
   const compDir = path.join(DATA, 'composite-probe');
-  const compPath = await sc.compositeOnServer({ page: { ...stored, needImage: true }, template: { variant: 'magazine', accentColor: '#C0392B', background: '#F2ECE1' }, imagePath: stored.imagePath, outDir: compDir, BrowserWindow: bs.PwBrowserWindow });
-  const cc = await pngCheck(compPath);
-  ok(cc.exists && cc.width === 1920 && cc.height === 1080 && cc.nonWhite > 0.05, `合成器在无头 Chrome 里把流程图 PNG 合成为 ${cc.width}×${cc.height}（合成本身可用）`);
+  const compPath = await sc.compositeOnServer({ page: { ...stored, needImage: true }, template: require('../src/shared/reference-theme').templateFromRefs(require('./deploy/fixtures/nightly-ppt-references.json')), imagePath: stored.imagePath, outDir: compDir, BrowserWindow: bs.PwBrowserWindow });
+  const cc = await pngCheck(compPath, FLOW_ACCENT);
+  ok(cc.exists && cc.width === 1920 && cc.height === 1080 && cc.nonWhite > 0.02 && cc.accent > 0.0005, `参考白底合成 ${cc.width}×${cc.height}，正文/图形非白 ${(cc.nonWhite * 100).toFixed(2)}%，主题色 ${(cc.accent * 100).toFixed(2)}%（不再要求旧模板大面积有色背景）`);
   // 2026-10-01 改口（老师拍板 F）：index.js 的 getDeps 补了 app → v2:imageBatchRun 取得到输出目录 → 运行单合成落盘（合成图只给预览用）
   const idx = read('src/main/index.js');
   const depsSrc = (idx.match(/\nconst getDeps = \(\) => \(\{([\s\S]*?)\n\}\);/) || [])[1] || '';

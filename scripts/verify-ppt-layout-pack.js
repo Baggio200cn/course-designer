@@ -24,11 +24,15 @@ const quiet = async (fn) => { const l = console.log; const w = console.warn; con
 const GZ = { school: '广州市纺织服装职业学校', name: '服装产品传播' };
 const FDE = { school: '中国移动人工智能研究室', name: '中国移动 AI 研究室 FDE 培训课' };
 const GOLD = JSON.parse(read('scripts/e2e/fixtures/ppt-layout-pack/gz-layout-golden.json'));
+// 2026-11-02 user-approved removal of preset appearance; retain diagram/photo semantics.
+for (const pt of Object.keys(GOLD.defaults)) if (!['路线图', '操作步骤', '验收标准'].includes(pt)) GOLD.defaults[pt] = 'bullet-list';
+GOLD.details['知识讲解'] = { ...GOLD.details['知识讲解'], layoutType: 'bullet-list', themeMode: 'light' };
+const THEME = require('../src/shared/reference-theme').resolveReferenceTheme(require('./deploy/fixtures/nightly-ppt-references.json'));
 const AI_DETAIL = { subtitle: '副标题', keyContent: ['1. 第一步：打开工位终端并登录实训平台账号', '2. 第二步：按任务单逐项核对设备参数与记录表', '3. 第三步：完成操作后拍照上传并提交检查表', '4. 第四步：与同组互查并修正发现的问题'], speakerNotes: '讲解', imagePrompt: '实训台上整齐摆放的工具与材料，柔和自然光', imageCaption: '实训台' };
 
 async function detailOf(pipe, pageType, { fivePhase, layoutByPageType, extra = {} }) {
   const aiClient = { chatJson: async () => JSON.stringify({ ...AI_DETAIL, ...extra }) };
-  const d = await quiet(() => pipe.generateOnePageDetail({ aiClient, page: { pageType, title: pageType + '页', sourceDesignSection: 'phases.启-导入新课' }, sectionExcerpt: '素材', courseName: '服装产品传播', totalHours: 2, fivePhase, layoutByPageType }));
+  const d = await quiet(() => pipe.generateOnePageDetail({ aiClient, page: { pageType, title: pageType + '页', sourceDesignSection: 'phases.启-导入新课' }, sectionExcerpt: '素材', courseName: '服装产品传播', totalHours: 2, courseTheme: THEME, fivePhase, layoutByPageType }));
   return { layoutType: d.layoutType, needImage: d.needImage, themeMode: d.themeMode, imagePrompt: d.imagePrompt, diagram: d.diagram };
 }
 
@@ -79,19 +83,19 @@ const fdeOk = (f) => f.step.layoutType === 'image-bleed' && f.step.needImage ===
   ok(tm.pptLayoutByPageType(true).操作步骤 === 'diagram-center' && tm.pptLayoutByPageType(false).操作步骤 === 'image-bleed', '只拿到设计标记的调用方：五段 → 广纺织包、非五段 → 通用包');
   ok(Object.isFrozen(tm.pptLayoutByPageType(GZ)), '返回的映射是冻结的（消费方改不动包）');
 
-  console.log('\n③ 广纺织逐字不变（改动前 HEAD 冻结的金样）');
+  console.log('\n③ 学校内容结构不变；外观改用老师确认主题');
   const gzBad = await gzDiffs(pipe, tm);
-  ok(gzBad.length === 0, `广纺织 ${Object.keys(GOLD.defaults).length} 个页型默认版式 + 4 类单页详情兜底（layoutType / needImage / themeMode / imagePrompt / diagram）与改动前逐字相同（按包、不传包两种调用）${gzBad.length ? ' ← ' + gzBad.slice(0, 3).join('；') : ''}`);
+  ok(gzBad.length === 0, `广纺织 ${Object.keys(GOLD.defaults).length} 个页型默认版式 + 4 类单页详情兜底（layoutType / needImage / themeMode / imagePrompt / diagram）与保留内容结构、删除默认外观后的预期相同（按包、不传包两种调用）${gzBad.length ? ' ← ' + gzBad.slice(0, 3).join('；') : ''}`);
 
   console.log('\n④ FDE（老师选 B）');
   const f = await fdeFacts(pipe, tm);
-  ok(f.step.layoutType === 'image-bleed' && f.step.needImage === true && /实训台/.test(f.step.imagePrompt) && f.step.themeMode === 'dark', `FDE 操作步骤页 → image-bleed、needImage=true、带配图提示词（${JSON.stringify(f.step)}）`);
+  ok(f.step.layoutType === 'image-bleed' && f.step.needImage === true && /实训台/.test(f.step.imagePrompt) && f.step.themeMode === 'light', `FDE 操作步骤页 → image-bleed、needImage=true、带配图提示词（${JSON.stringify(f.step)}）`);
   ok(f.check.layoutType === 'table' && f.road.layoutType === 'diagram-center', 'FDE 验收标准 → table、路线图 → diagram-center（不变）');
   {
     // 整节管线：AI 详情失败走兜底页——兜底页同样按包
     const FLEX = { lessonMeta: { lessonNumber: 1, topic: '访谈与验证', theoryHours: 1, practiceHours: 1 }, teachingObjectives: { knowledge: ['需求访谈'] }, keyPoints: ['访谈'],
       inClass: { phaseMode: 'flexible', phases: [{ phase: '访谈演示', duration: '40 分钟', teacherActions: 'T1' }, { phase: '验证演示', duration: '40 分钟', teacherActions: 'T2' }] } };
-    const run = async (layoutMap, failDetail) => quiet(() => pipe.generatePptPlanV2({ designContent: FLEX, lessonMeta: FLEX.lessonMeta, courseName: FDE.name, totalHours: 2, concurrency: 1, pptLayoutByPageType: layoutMap,
+    const run = async (layoutMap, failDetail) => quiet(() => pipe.generatePptPlanV2({ designContent: FLEX, lessonMeta: FLEX.lessonMeta, courseName: FDE.name, totalHours: 2, courseTheme: THEME, concurrency: 1, pptLayoutByPageType: layoutMap,
       aiClient: { chatJson: async (o) => {
         if (/大纲生成器/.test(o.systemPrompt.slice(0, 60))) return JSON.stringify({ pages: [{ pageType: '封面', title: '封面', sourceDesignSection: 'lessonMeta' }, { pageType: '操作步骤', title: '访谈演示', sourceDesignSection: 'phases.环节1' }, { pageType: '操作步骤', title: '验证演示', sourceDesignSection: 'phases.环节2' }, { pageType: '验收标准', title: '验收', sourceDesignSection: 'assessment' }] });
         if (/叙事板/.test(o.systemPrompt.slice(0, 60))) return JSON.stringify({ board: [] });
@@ -117,11 +121,11 @@ const fdeOk = (f) => f.step.layoutType === 'image-bleed' && f.step.needImage ===
     ok(a.layoutType === 'two-column' && b.layoutType === 'image-bleed', '包只在 AI 没给 / 给了非法 layoutType 时兜底：AI 选 two-column 照用；给 nonsense → 按包 image-bleed');
   }
 
-  console.log('\n⑥ prompt：flexible 副本改全幅配图，广纺织原件一字不动');
+  console.log('\n⑥ prompt：保留流程图与现场配图的专业区分');
   {
     const fx = read('prompts/ppt-page-detail-flexible.md'); const gz = read('prompts/ppt-page-detail.md');
-    ok(/\| 操作步骤 \| `image-bleed` \|.*needImage=true/.test(fx) && /\*\*操作步骤页例外\*\*：layoutType=`image-bleed`、needImage=true/.test(fx) && /pageType ∈ \{路线图, 验收标准\} 的页，\*\*必须用 diagram/.test(fx) && !/只给学习目标 \/ 验收标准 \/ 操作步骤 \/ 密集数据/.test(fx), 'ppt-page-detail-flexible.md：版式表操作步骤 → image-bleed，铁律去掉操作步骤并写明例外');
-    ok(/\| 操作步骤 \| `diagram-center` \| — \|/.test(gz) && /pageType ∈ \{路线图, 操作步骤, 验收标准\} 的页，\*\*必须用 diagram，imagePrompt 必须留空\*\*/.test(gz), 'ppt-page-detail.md（广纺织原件）仍是 操作步骤 → diagram-center + 原铁律（金样 norm-golden 逐字比对广纺织请求全文）');
+    ok(/\*\*操作步骤页例外\*\*：layoutType=`image-bleed`、needImage=true/.test(fx) && /pageType ∈ \{路线图, 验收标准\} 的页，\*\*必须用 diagram/.test(fx) && !/只给学习目标 \/ 验收标准 \/ 操作步骤 \/ 密集数据/.test(fx), 'ppt-page-detail-flexible.md：版式表操作步骤 → image-bleed，铁律去掉操作步骤并写明例外');
+    ok(/pageType ∈ \{路线图, 操作步骤, 验收标准\} 的页，\*\*必须用 diagram，imagePrompt 必须留空\*\*/.test(gz), 'ppt-page-detail.md（广纺织原件）仍是 操作步骤 → diagram-center + 原铁律（金样 norm-golden 逐字比对广纺织请求全文）');
     ok(!/操作步骤[^\n]{0,20}(diagram-center|流程图)/.test(read('prompts/ppt-outline-flexible.md')), 'ppt-outline-flexible.md 没有「操作步骤用流程图」措辞（无需改）');
   }
 

@@ -35,7 +35,8 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
 // ════════════════════════════════════════════════════════════════════════
 // ① 静态扫描：调用点实参可达 normPack
 // ════════════════════════════════════════════════════════════════════════
-const FUNCS = ['isFivePhaseCourse', 'teachingModeOf', 'defaultPptStyleMode', 'resolvePptStyleMode', 'lessonInfographicLayout', 'resolveExportStyle', 'exportThemeOf', 'normExtraRulesOf'];
+// Export appearance now comes exclusively from a confirmed courseTheme, not a school norm pack.
+const FUNCS = ['isFivePhaseCourse', 'teachingModeOf', 'defaultPptStyleMode', 'resolvePptStyleMode', 'lessonInfographicLayout', 'exportThemeOf', 'normExtraRulesOf'];
 const CTX_ARG = { resolvePptStyleMode: 1 };   // 其余取第 0 个实参
 const NOTEBOOK_IDS = ['notebook', 'nb', 'base.notebook', '_nbForMode'];
 // 参数透传的例外（实参是函数形参，来源在调用方）：逐条写理由，门禁同时核对理由成立
@@ -131,21 +132,24 @@ function partStatic() {
   const snap = { id: 'cmri-fde', version: 1, teachingMode: 'flexible', ppt: { defaultStyleMode: 'reference', exportTheme: null }, extraRules: [{ id: 'x', text: '规则甲' }] };
   const gzBound = { school: '广州市纺织服装职业学校', name: '服装产品传播', normPack: snap };
   const gzPlain = { school: '广州市纺织服装职业学校', name: '服装产品传播' };
-  const e = pptExport.resolveExportStyle({ notebook: gzBound, templateKey: '' });
-  const e0 = pptExport.resolveExportStyle({ notebook: gzPlain, templateKey: '' });
+  const courseTheme = require('../src/shared/reference-theme').resolveReferenceTheme(require('./deploy/fixtures/nightly-ppt-references.json'));
+  const expectedStyle = require('../src/shared/reference-theme').exportStyle(courseTheme);
+  const matchesTheme = result => !result.forced && JSON.stringify(result.style) === JSON.stringify(expectedStyle);
+  const e = pptExport.resolveExportStyle({ notebook: gzBound, templateKey: 'magazine_editorial', courseTheme });
+  const e0 = pptExport.resolveExportStyle({ notebook: gzPlain, templateKey: 'gft_standard', courseTheme });
   ok(tm.isFivePhaseCourse(gzBound) === false && tm.teachingModeOf(gzBound) === 'flexible' && tm.defaultPptStyleMode(gzBound) === 'reference'
     && tm.resolvePptStyleMode({ pptStyleMode: 'gnfz' }, gzBound) === 'reference' && tm.lessonInfographicLayout(gzBound) === 'design_lesson_flex'
-    && tm.exportThemeOf(gzBound) === null && !e.forced && e.style === pptExport.TEMPLATE_STYLE.magazine_editorial
+    && tm.exportThemeOf(gzBound) === null && matchesTheme(e)
     && tm.normExtraRulesOf(gzBound).join() === '规则甲',
-  '运行时：广纺织学校 + flexible 快照 → 五段 false / flexible / reference / flex 版式 / 导出不强制 gft（magazine_editorial）/ 追加规则取到');
-  ok(tm.isFivePhaseCourse(gzPlain) === true && e0.forced === true && e0.style === pptExport.TEMPLATE_STYLE.gft_standard && tm.exportThemeOf(gzPlain) === 'gft_standard'
+  '运行时：广纺织学校 + flexible 快照 → 教学结构与追加规则沿用快照，导出使用确认主题');
+  ok(tm.isFivePhaseCourse(gzPlain) === true && matchesTheme(e0) && tm.exportThemeOf(gzPlain) === null
     && tm.lessonInfographicLayout(gzPlain) === 'design_lesson_v5' && tm.lessonInfographicLayout(true) === 'design_lesson_v5' && tm.lessonInfographicLayout(false) === 'design_lesson_flex' && tm.normExtraRulesOf(gzPlain).length === 0,
-  '对照：同一门课没选包 → 仍五段 / 导出强制 gft_standard / v5 版式 / 零追加规则；lessonInfographicLayout 布尔旧签名结论不变');
-  // 导出主题的另一面：包规定了主题（非 gft）也强制；无效主题名按"没规定"
-  const other = pptExport.resolveExportStyle({ notebook: { school: 'X', name: 'Y', normPack: { ...snap, ppt: { defaultStyleMode: 'reference', exportTheme: 'pro_minimalist' } } }, templateKey: '' });
-  const bogus = pptExport.resolveExportStyle({ notebook: { school: 'X', name: 'Y', normPack: { ...snap, ppt: { defaultStyleMode: 'reference', exportTheme: 'no_such' } } }, templateKey: '' });
-  ok(other.forced === true && other.style === pptExport.TEMPLATE_STYLE.pro_minimalist && !bogus.forced && bogus.style === pptExport.TEMPLATE_STYLE.magazine_editorial,
-    'pack.ppt.exportTheme 驱动导出：包规定 pro_minimalist → 强制它；写了不存在的主题 → 当作没规定（magazine_editorial）');
+  '对照：同一门课没选包 → 仍五段 / 导出使用确认主题 / v5 信息图 / 零追加规则；布尔旧签名结论不变');
+  // 学校包内的旧主题名不得覆盖老师确认的视觉主题。
+  const other = pptExport.resolveExportStyle({ notebook: { school: 'X', name: 'Y', normPack: { ...snap, ppt: { defaultStyleMode: 'reference', exportTheme: 'pro_minimalist' } } }, templateKey: '', courseTheme });
+  const bogus = pptExport.resolveExportStyle({ notebook: { school: 'X', name: 'Y', normPack: { ...snap, ppt: { defaultStyleMode: 'reference', exportTheme: 'no_such' } } }, templateKey: '', courseTheme });
+  ok(matchesTheme(other) && matchesTheme(bogus),
+    '学校包旧主题名或无效主题名均不覆盖老师确认主题');
 }
 
 // ════════════════════════════════════════════════════════════════════════

@@ -183,7 +183,10 @@ function register(ipcMain, getDeps) {
           if (!imagePath && !imageUrl) return { ok: false, error: '出图成功但没有图片路径' };
           const merged = { ...page, ...got };
           let compositeImagePath = '';
-          if (merged.needImage !== false && imagePath && outDir) compositeImagePath = await composite.compositeOnServer({ page: merged, template: payload.template, imagePath, outDir });
+          // The same saved reference theme used by image generation drives composition.
+          const refs = (await db.getWorkflowState(notebookId))?.pptExternalReferences || [];
+          const template = require('../../../shared/reference-theme').templateFromRefs(refs);
+          if (merged.needImage !== false && imagePath && outDir) compositeImagePath = await composite.compositeOnServer({ page: merged, template, imagePath, outDir });
           const wb = await writeback.patchPptPage(db, { notebookId, lessonNumber: page._lessonNumber, pageId: page.id, pageNumber: page.pageNumber, patch: { imagePath, imageUrl, imagePrompt: page.imagePrompt, compositeImagePath, imageSource: got.imageSource === 'diagram' ? 'diagram' : '' } });
           if (!wb.ok) ev('note', page, { text: `第 ${page.pageNumber} 页图已生成，但写回课件失败：${wb.reason}（刷新后会按图片库补回）` });
           // 2026-10-02 图内文字检测：重画一次后图里仍有字 → 记一条提醒（图照常写回，老师可改提示词后单页重画）
