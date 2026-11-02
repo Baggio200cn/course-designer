@@ -32,6 +32,7 @@ const { isContentDiagram } = require('../services/diagram-renderer.service');
 const { pageIsHollow, ANCHOR_EXEMPT_RE } = require('../../../scripts/verify-delivery-gate');
 // 秒停（2026-06-10）：取消时让 CANCELLED 穿透"每页失败走兜底"，中止整节生成
 const { isGenerationCancelled, makeCancelledError } = require('../api/request-utils');
+const { stopsBatch } = require('../../shared/ai-failure-policy');
 
 const PROMPT_DIR = path.join(__dirname, '../../../prompts');
 
@@ -58,14 +59,17 @@ function parseJsonFromText(text) {
 async function withConcurrency(items, concurrency, fn) {
   const results = new Array(items.length);
   let idx = 0;
+  let providerFailure = null;
 
   async function worker() {
     while (true) {
+      if (providerFailure) return;
       const i = idx++;
       if (i >= items.length) return;
       try {
         results[i] = { ok: true, value: await fn(items[i], i) };
       } catch (e) {
+        if (stopsBatch(e)) providerFailure = e;
         results[i] = { ok: false, error: e.message || String(e) };
       }
     }
@@ -73,6 +77,7 @@ async function withConcurrency(items, concurrency, fn) {
 
   const workers = Array.from({ length: Math.min(concurrency, items.length) }, () => worker());
   await Promise.all(workers);
+  if (providerFailure) throw providerFailure;
   return results;
 }
 
@@ -671,6 +676,7 @@ async function callWithBurstBackoff(fn, label) {
       return await fn();
     } catch (e) {
       if (e && e.code === 'GENERATION_CANCELLED') throw e;
+      if (stopsBatch(e)) throw e;
       if (!BURST_ERROR_RE.test(String(e && e.message))) throw e;   // 非限流错误：快速失败走原兜底
       lastErr = e;
     }
@@ -745,6 +751,7 @@ async function generateVisualStoryboard({ aiClient, pages, courseName, lessonTop
     }
     return byPage.size ? byPage : null;
   } catch (e) {
+    if (stopsBatch(e)) throw e;
     console.warn('[ppt-pipeline-v2] 视觉叙事板生成失败（不阻断，回落逐页自拟）：' + e.message);
     return null;
   }
@@ -1254,6 +1261,7 @@ async function generatePptPlanV2(params) {
       await emit('detail-page-done', { current: completedCount, total: outline.pages.length, pageTitle: page.title });
       return detail;
     } catch (e) {
+      if (stopsBatch(e)) throw e;
       console.warn(`[ppt-pipeline-v2] 第 ${idx + 1} 页详情生成失败：${e.message}，使用兜底`);
       completedCount++;
       await emit('detail-page-done', { current: completedCount, total: outline.pages.length, pageTitle: page.title, error: e.message });
@@ -1400,6 +1408,7 @@ async function generatePptPlanV2(params) {
       exerciseInserted = true;
       await emit('exercise-done', { exerciseCount: exercisePage.exercises?.length || 0 });
     } catch (exErr) {
+      if (stopsBatch(exErr)) throw exErr;
       exerciseError = exErr.message;
       console.error(`[ppt-pipeline-v2] ❌ 动态练习页生成失败：${exErr.message}`);
       console.error(`[ppt-pipeline-v2]    失败原因详情：`, exErr.stack || exErr);

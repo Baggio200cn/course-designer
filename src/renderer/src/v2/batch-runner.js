@@ -32,6 +32,11 @@ function defaultIsRateLimit(err) {
   return /burst|request burst|限流|rate limit|slow down|System protection|too many/i.test(String(err || ''));
 }
 
+// Same serialized provider failures as the server scheduler; no blind paid retries.
+function stopsBatch(err) {
+  return /\[MOMA_(?:UPSTREAM|RESPONSE|TRUNCATED)\]/.test(String(err || ''));
+}
+
 /**
  * 批量执行（K 路并行；K=1 即顺序）。
  * @param {Array<{lessonNumber:number}>} lessons
@@ -72,7 +77,7 @@ async function runBatch(lessons, generateOne, opts = {}) {
   const concurrency = Math.max(1, Math.floor(Number(opts.concurrency) || 1));
   const signal = opts.signal;
 
-  const result = { done: [], failed: [], skipped: [], aborted: false };
+  const result = { done: [], failed: [], skipped: [], aborted: false, pausedReason: '', pending: [] };
   const outcome = new Array(list.length);   // 按原顺序收集，最后再摊到 done/failed/skipped
   const active = [];                          // 在飞的节次（按开跑顺序）
   const snapshot = (extra) => ({ total: list.length, doneCount: result.done.length, failCount: result.failed.length, active: active.slice(), ...extra });
@@ -93,16 +98,21 @@ async function runBatch(lessons, generateOne, opts = {}) {
     let abortedHere = false;   // 这一节是在中止里停下的（不记失败）——与顺序版一致：中止的节既不算成功也不算失败
     try {
       for (let attempt = 1; attempt <= maxRetries; attempt += 1) {
-        if (signal && signal.aborted) { result.aborted = true; abortedHere = true; break; }
+        if ((signal && signal.aborted) || result.pausedReason) { result.aborted = true; abortedHere = true; break; }
         onProgress(snapshot({ phase: 'start', lessonNumber: ln, index: i, attempt }));
         try {
           // 2026-09-08 老师「按停止不能马上停」：此前要等在飞的这一节自己回来（下单请求卡住就永远回不来）。
           //   现在中止信号和在飞请求赛跑：一按停止立刻放手（服务端那张单由 __yukeCancelLiveJobs 另砍），本节不记成功也不记失败。
           const r = await raceAbort(generateOne(lesson), signal);
           if (r === ABORTED) { result.aborted = true; abortedHere = true; break; }
-          if (r && r.ok === false) { lastErr = r.error || '生成失败'; if (r.noRetry) break; }   // noRetry：确定性失败（缺设计 / 参考没确认）不进退避重试
+          if (r && stopsBatch(r.error)) {
+            lastErr = r.error; result.pausedReason = lastErr; result.aborted = true;
+            ok = r.ok !== false; break; // Optional repair failed after the main artifact was saved.
+          }
+          if (r && r.ok === false) { lastErr = r.error || '生成失败'; if (stopsBatch(lastErr)) { result.pausedReason = lastErr; result.aborted = true; break; } if (r.noRetry) break; }   // noRetry：确定性失败（缺设计 / 参考没确认）不进退避重试
           else { ok = true; break; }
         } catch (e) { lastErr = (e && e.message) || String(e); }
+        if (stopsBatch(lastErr)) { result.pausedReason = lastErr; result.aborted = true; break; }
         if (attempt < maxRetries) {
           const rl = isRateLimit(lastErr);
           const waitMs = (rl ? baseBackoff : normalBackoff) * attempt;
@@ -123,7 +133,7 @@ async function runBatch(lessons, generateOne, opts = {}) {
   }
   async function lane() {
     while (cursor < list.length) {
-      if (signal && signal.aborted) { result.aborted = true; return; }
+      if ((signal && signal.aborted) || result.pausedReason) { result.aborted = true; return; }
       const i = cursor++;
       await runOne(i);
     }
@@ -133,6 +143,7 @@ async function runBatch(lessons, generateOne, opts = {}) {
   // 按原顺序重排（并行时完成顺序 ≠ 节次顺序）
   result.done = []; result.failed = []; result.skipped = [];
   for (const o of outcome) { if (!o) continue; if (o.kind === 'done') result.done.push(o.v); else if (o.kind === 'failed') result.failed.push(o.v); else result.skipped.push(o.v); }
+  result.pending = list.filter((_, i) => !outcome[i]).map(it => it.lessonNumber);
   return result;
 }
 

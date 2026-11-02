@@ -3,8 +3,9 @@ const assert = require('node:assert/strict');
 const transport = require.resolve('../src/main/api/request-utils');
 const calls = [];
 let response;
+let failure;
 require.cache[transport] = { id: transport, filename: transport, loaded: true, exports: {
-  postJsonWithRetry: async (...args) => { calls.push(args); return response; },
+  postJsonWithRetry: async (...args) => { calls.push(args); if (failure) throw failure; return response; },
 } };
 const { resolveProviderConfig, createAiClientByConfig } = require('../src/main/api/provider-config');
 const { makeMomaJudgeClient } = require('./evals/moma-judge-client');
@@ -23,7 +24,8 @@ const db = { getApiKey: async key => values[key] };
   assert.equal(await client.chatJson({ systemPrompt: 'JSON', userPrompt: 'test' }), '{"ok":true}');
   assert.equal(calls[0][0], 'https://www.mobileopentokenaccess.com/maas/ai/aiFactoryServer/v1/apis/1/v1/chat/completions');
   assert.equal(calls[0][1], 'moma-secret');
-  assert.deepEqual(Object.keys(calls[0][2]).sort(), ['max_tokens', 'messages', 'model']);
+  assert.deepEqual(Object.keys(calls[0][2]).sort(), ['max_tokens', 'messages', 'model', 'reasoning_effort']);
+  assert.equal(calls[0][2].reasoning_effort, 'low');
   assert.equal(calls[0][2].max_tokens, 8000);
   assert.equal(client.lastMeta.tokensIn, 8);
   for (const temperature of [0.2, 0.15, 0.1, 0, 1]) {
@@ -37,6 +39,24 @@ const db = { getApiKey: async key => values[key] };
   await analyzeReference({ purpose: 'style', content: '白底蓝色标题，双栏排版。', courseName: '测试课', aiClient: client });
   assert.equal(Object.hasOwn(calls.at(-1)[2], 'temperature'), false, 'real reference service must pass through model adapter');
   const OtherClient = require('../src/main/api/moma-course-client').MomaCourseClient;
+  for (const purpose of ['text', 'lecture_formal', 'course_context', 'schedule', 'vision']) {
+    const candidate = new OtherClient({ apiKey: 'mock', endpointId: 'kimi-k3', purpose });
+    await candidate.chatJson({ systemPrompt: 'JSON', userPrompt: 'test', maxTokens: 12000 });
+    assert.equal(calls.at(-1)[2].reasoning_effort, 'low');
+    assert.equal(calls.at(-1)[2].max_tokens, 12000, 'do not silently enlarge token budget');
+    assert.equal(calls.at(-1)[3].timeoutIncludesBody, true);
+    assert.equal(calls.at(-1)[3].retries, 0);
+  }
+  await new OtherClient({ apiKey: 'mock', endpointId: 'kimi-k3', purpose: 'judge' }).chatJson({ systemPrompt: 'JSON', userPrompt: 'judge' });
+  assert.equal(calls.at(-1)[2].reasoning_effort, undefined, 'judge strategy remains independent');
+  response.choices[0].finish_reason = 'length';
+  await assert.rejects(client.chatJson({ systemPrompt: 'JSON', userPrompt: 'design' }), /MOMA_TRUNCATED/);
+  response.choices[0].finish_reason = 'stop';
+  failure = Object.assign(new Error('upstream request timeout'), { status: 504 });
+  const beforeFailure = calls.length;
+  await assert.rejects(client.chatJson({ systemPrompt: 'JSON', userPrompt: 'design' }), /MOMA_UPSTREAM.*kimi-k3/);
+  assert.equal(calls.length, beforeFailure + 1, 'no transport fallback/retry');
+  failure = undefined;
   await new OtherClient({ apiKey: 'mock', endpointId: 'other-model' }).chatJson({ systemPrompt: 'JSON', userPrompt: 'test', temperature: 0.2 });
   assert.equal(calls.at(-1)[2].temperature, 0.2, 'other models retain requested temperature');
   const judge = await makeMomaJudgeClient({ db, generationModel: 'kimi-k3' });

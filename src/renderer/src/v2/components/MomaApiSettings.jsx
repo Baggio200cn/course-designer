@@ -84,6 +84,7 @@ export default function MomaApiSettings({ api }) {
     <p className="v2-field-note">教学进度表独立调用 DeepSeek V4 Pro 时关闭深度思考、使用 JSON 输出，单次等待上限 120 秒；其他模型不套用 DeepSeek 推理参数。正文保存后使用本平台 Seedream 生成课程主题配图，失败可单独补图。</p>
     <p className="v2-field-note">视觉世界与逐节配图规划共用此独立模型；MoMA DeepSeek使用low推理档（保留思考）；其他模型保留默认方式，锚点最多6组、每组6000输出tokens（含推理），配图规划每次12000；各次等待上限240秒，不自动重试。锚点先生成候选，经老师确认才替换；正式判官不随之切换。</p>
     <p className="v2-field-note">图片理解：读素材图；图片生成：Seedream 直接生成配图；视频生成：Seedance 生成视频。三项用途分别配置，不跨平台借用火山引擎模型。</p>
+    <p className="v2-field-note">Kimi 生成调用统一使用 low 推理档（保留思考），覆盖教学设计、课件文案、讲稿、测验、作业、微课脚本和报告；独立评测保持原策略。每次最多等待5分钟，不自动重试；截断回复不作为完整产物，批量遇到模型接口异常会暂停后续节次，已完成结果保留。</p>
     <label className="v2-label" htmlFor="moma-image-url">图片生成接口</label>
     <input id="moma-image-url" readOnly value="https://www.mobileopentokenaccess.com/maas/ai/aiFactoryServer/v1/apis/1/v1/images/generations" />
     <label className="v2-label" htmlFor="moma-video-url">视频创建接口（查询：/任务ID；下载：/任务ID/content）</label>

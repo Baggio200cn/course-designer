@@ -19,6 +19,7 @@
 const { invokeHandler, invokeHandlerWithEvent } = require('../_invoke');
 const { checkPptReferenceGate } = require('../../services/ppt-reference-gate.service');   // 2026-09-29 课件参考闸门
 const flowStore = require('../../jobs/flow-store');   // 2026-09-29 课程会话 B1：同课同环节被会话托管时不接手动批量
+const { stopsBatch } = require('../../../shared/ai-failure-policy');
 
 const RUN_CHANNEL = 'v2:batchRun';
 const jobsApi = () => (global.__yukeJobs && global.__yukeJobs.enabled ? global.__yukeJobs : null);
@@ -69,7 +70,8 @@ function summarizeFix(fr) {
  */
 async function scheduleBatch(items, { concurrency = 1, hooks }) {
   const list = Array.isArray(items) ? items : [];
-  const state = { done: [], failed: [], skipped: [], active: [], retry: null, durations: [], aborted: false };
+  const state = { done: [], failed: [], skipped: [], active: [], retry: null, durations: [], aborted: false, pausedReason: '', pending: [] };
+  if (hooks.onState) hooks.onState(state);
   let cursor = 0;
   const shouldStop = () => Boolean(hooks.shouldStop && hooks.shouldStop());
   const doSleep = hooks.sleepMs || ((ms) => sleep(ms, shouldStop));
@@ -81,9 +83,13 @@ async function scheduleBatch(items, { concurrency = 1, hooks }) {
     let res = { ok: false, error: '' };
     try {
       for (let attempt = 1; attempt <= MAX_RETRIES; attempt += 1) {
-        if (shouldStop()) { state.aborted = true; res = null; break; }
+        if (shouldStop() || state.pausedReason) { state.aborted = true; res = null; break; }
         hooks.onEvent('lesson.start', ln, { attempt });
         try { res = await hooks.runItem(item, attempt); } catch (e) { res = { ok: false, error: (e && e.message) || String(e) }; }
+        if (stopsBatch(res)) {
+          state.pausedReason = String(res.error); state.aborted = true; res.noRetry = true;
+          hooks.onEvent('batch.paused', ln, { error: state.pausedReason });
+        }
         if (res.ok || res.noRetry) break;
         if (attempt < MAX_RETRIES) {
           const waitMs = (RATE_LIMIT_RE.test(String(res.error || '')) ? BASE_BACKOFF_MS : NORMAL_BACKOFF_MS) * attempt;
@@ -104,12 +110,14 @@ async function scheduleBatch(items, { concurrency = 1, hooks }) {
   }
   async function lane() {
     while (cursor < list.length) {
-      if (shouldStop()) { state.aborted = true; return; }
+      if (shouldStop() || state.pausedReason) { state.aborted = true; return; }
       const it = list[cursor++];
       await runOne(it);
     }
   }
   await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, list.length)) }, () => lane()));
+  const settled = new Set([...state.done, ...state.skipped, ...state.failed.map(f => f.lessonNumber)]);
+  state.pending = list.map(it => Number(it.lessonNumber)).filter(n => !settled.has(n));
   return state;
 }
 
@@ -209,7 +217,7 @@ function register(ipcMain, getDeps) {
       const total = items.length;
       const active = s.active.slice().sort((a, b) => a - b);
       const text = active.length ? `正在做第 ${active.join('、')} 节 · 已完成 ${done.length}/${total}${failCount ? ` · 失败 ${failCount}` : ''}` : `已完成 ${done.length}/${total}${failCount ? ` · 失败 ${failCount}` : ''}`;
-      return { kind: 'batch', stage, step: done.length + failCount, total, text, doneCount: done.length, failCount, active, done, failed: s.failed, skipped: s.skipped, retry: s.retry || null, fixNotes: cp.fixNotes || {}, durations: (s.durations || []).slice(-20) };
+      return { kind: 'batch', stage, step: done.length + failCount, total, text: s.pausedReason ? `批量已暂停：${s.pausedReason}` : text, pausedReason: s.pausedReason || '', pending: s.pending || [], doneCount: done.length, failCount, active, done, failed: s.failed, skipped: s.skipped, retry: s.retry || null, fixNotes: cp.fixNotes || {}, durations: (s.durations || []).slice(-20) };
     };
     const flush = async () => { if (!jb || typeof jb.setProgress !== 'function') return; try { await jb.setProgress(progressOf()); } catch (_) { /* 进度写不上不阻断 */ } };
     const bump = () => { const now = Date.now(); if (now - last > 800) { last = now; void flush(); } else if (!pendingFlush) { pendingFlush = setTimeout(() => { pendingFlush = null; last = Date.now(); void flush(); }, 900); } };
@@ -239,6 +247,7 @@ function register(ipcMain, getDeps) {
     state = await scheduleBatch(items, {
       concurrency,
       hooks: {
+        onState: (s) => { state = s; },
         isDone: (ln) => doneSet.has(Number(ln)),
         shouldStop,
         onEvent: (type, ln, p) => { ev(type, ln, p); bump(); },
@@ -259,8 +268,8 @@ function register(ipcMain, getDeps) {
           if (res.ok) {
             doneSet.add(ln);
             if (payload.fix && spec.fix) {   // 生成后 AI 先修一轮（失败不影响"已生成"）
-              try { const fr = await invokeHandler(spec.fix, { notebookId, lessonNumber: ln }); cp.fixNotes = { ...(cp.fixNotes || {}), [ln]: summarizeFix(fr) }; ev('fix', ln, { ok: !(fr && fr.success === false), note: cp.fixNotes[ln] }); }
-              catch (e) { cp.fixNotes = { ...(cp.fixNotes || {}), [ln]: '先修异常：' + String(e && e.message || e).slice(0, 60) }; ev('fix', ln, { ok: false, error: e.message }); }
+              try { const fr = await invokeHandler(spec.fix, { notebookId, lessonNumber: ln }); if (stopsBatch(fr) || stopsBatch(fr?.data)) res.error = fr.error || fr.data.error; cp.fixNotes = { ...(cp.fixNotes || {}), [ln]: summarizeFix(fr) }; ev('fix', ln, { ok: !(fr && fr.success === false), note: cp.fixNotes[ln] }); }
+              catch (e) { if (stopsBatch(e)) res.error = e.message; cp.fixNotes = { ...(cp.fixNotes || {}), [ln]: '先修异常：' + String(e && e.message || e).slice(0, 60) }; ev('fix', ln, { ok: false, error: e.message }); }
             }
             await saveCp();
           }
@@ -270,9 +279,9 @@ function register(ipcMain, getDeps) {
     });
     if (pendingFlush) { clearTimeout(pendingFlush); pendingFlush = null; }
     await flush();
-    const status = state.aborted ? 'cancelled' : (state.failed.length ? 'done_with_failures' : 'done');
-    ev('finished', null, { status: state.aborted ? 'cancelled' : (state.failed.length ? 'done_with_notes' : 'done'), done: [...doneSet].length, failed: state.failed.length });
-    return { success: true, data: { status, done: [...doneSet].sort((a, b) => a - b), failed: state.failed, skipped: state.skipped, aborted: state.aborted, fixNotes: cp.fixNotes || {} } };
+    const status = state.pausedReason ? 'paused' : state.aborted ? 'cancelled' : (state.failed.length ? 'done_with_failures' : 'done');
+    ev('finished', null, { status: state.pausedReason ? 'paused' : state.aborted ? 'cancelled' : (state.failed.length ? 'done_with_notes' : 'done'), done: [...doneSet].length, failed: state.failed.length, pending: state.pending, pausedReason: state.pausedReason });
+    return { success: true, data: { status, pausedReason: state.pausedReason, pending: state.pending, done: [...doneSet].sort((a, b) => a - b), failed: state.failed, skipped: state.skipped, aborted: state.aborted, fixNotes: cp.fixNotes || {} } };
   });
 }
 

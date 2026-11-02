@@ -4,6 +4,12 @@ const { postJsonWithRetry } = require('./request-utils');
 const { injectBaseline } = require('../agent/platform-baseline');
 const { MOMA_BASE_URL } = require('./moma-config');
 
+function responseFailure(message) {
+  const error = new Error(message);
+  error.retryable = false;
+  return error;
+}
+
 // Reuse domain methods, but keep the transport independent of Ark-only options.
 class MomaCourseClient extends ArkCourseClient {
   constructor({ apiKey, endpointId, purpose, visionEndpointId }) {
@@ -20,6 +26,9 @@ class MomaCourseClient extends ArkCourseClient {
     const body = { model, messages, max_tokens: maxTokens };
     // MoMA DeepSeek visual trial: low effort still returned reasoning tokens; scope only this tested model/purpose.
     if (visual && model === 'deepseek-v4-pro-fy') body.reasoning_effort = 'low';
+    // CWC design diagnostic: this gateway accepts low and still reports reasoning tokens.
+    // Bound generation thinking at the shared adapter; the independent judge is unchanged.
+    if (model === 'kimi-k3' && this.purpose !== 'judge' && !visual) body.reasoning_effort = 'low';
     // MoMA kimi-k3 rejects caller temperatures (e.g. reference analysis uses 0.2).
     // Omit the optional sampling knob for this exact gateway model; retain its default.
     if (model !== 'kimi-k3' && Number.isFinite(options.temperature)) body.temperature = options.temperature;
@@ -32,16 +41,24 @@ class MomaCourseClient extends ArkCourseClient {
     }
     // Keep an explicit output budget. Unsupported parameters must fail visibly,
     // rather than silently retrying without a cost bound. Do not send Ark flags.
-    const response = await postJsonWithRetry(`${this.baseURL}/chat/completions`, this.apiKey,
-      body, { retries: 0, ...((structured || visual) ? { timeoutMs: visual ? 240000 : 120000, timeoutIncludesBody: true } : {}) });
+    let response;
+    try {
+      response = await postJsonWithRetry(`${this.baseURL}/chat/completions`, this.apiKey,
+        body, { retries: 0, timeoutMs: structured ? 120000 : visual ? 240000 : 300000, timeoutIncludesBody: true });
+    } catch (error) {
+      if (error.code === 'GENERATION_CANCELLED') throw error;
+      error.message = `[MOMA_UPSTREAM] MoMA 模型 ${model} 调用未完成；请检查模型服务后再继续，批量不自动重试。${error.message}`;
+      error.retryable = false;
+      throw error;
+    }
     if (!response?.choices?.[0]?.message || typeof response.choices[0].message.content !== 'string') {
-      throw new Error('MoMA 返回格式与 Chat Completions 文档不一致，需核对接口；未将思考内容当作正文');
+      throw responseFailure('[MOMA_RESPONSE] MoMA 返回格式与 Chat Completions 文档不一致，需核对接口；未将思考内容当作正文');
     }
     const content = this._noteResponse(response, maxTokens);
     this.lastMeta.model = String(response.model || model);
     this.lastMeta.provider = 'moma';
-    if (!content.trim()) throw new Error(`MoMA 返回正文为空（模型 ${model}；finish_reason=${this.lastMeta.finishReason || 'unknown'}；输出 ${this.lastMeta.tokensOut} tokens，其中推理 ${this.lastMeta.reasoningTokens}；预算 ${maxTokens}）`);
-    if (schedule && this.lastMeta.finishReason === 'length') throw new Error(`进度表输出被截断（${model}；预算 ${maxTokens}）；旧进度表保留，请调整进度表专用模型或预算后重试`);
+    if (this.lastMeta.finishReason === 'length') throw responseFailure(`[MOMA_TRUNCATED] MoMA 输出被截断（${model}；正文 ${content.length} 字；输出 ${this.lastMeta.tokensOut} tokens，其中推理 ${this.lastMeta.reasoningTokens}；预算 ${maxTokens}）；本次回复不作为完整产物使用，请调整任务或模型配置`);
+    if (!content.trim()) throw responseFailure(`[MOMA_RESPONSE] MoMA 返回正文为空（模型 ${model}；finish_reason=${this.lastMeta.finishReason || 'unknown'}；输出 ${this.lastMeta.tokensOut} tokens，其中推理 ${this.lastMeta.reasoningTokens}；预算 ${maxTokens}）`);
     return content;
   }
 
