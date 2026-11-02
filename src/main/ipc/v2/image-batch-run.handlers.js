@@ -34,17 +34,29 @@ const sleep = (ms, shouldStop) => new Promise((resolve) => {
   tick();
 });
 function cleanPage(p) { const o = { ...(p || {}) }; for (const k of HEAVY) delete o[k]; return o; }
+function pageKey(p) { return Number(p._lessonNumber) > 0 ? `${Number(p._lessonNumber)}:${p.id}` : String(p.id); }
+function completedKeys(checkpoint, pages) {
+  const ids = (checkpoint?.donePageIds || []).map(String);
+  if (checkpoint?.pageKeyVersion === 2) return ids;
+  return ids.map(id => {
+    const matches = pages.filter(p => String(p.id) === id);
+    if (matches.length > 1) throw Object.assign(new Error('旧配图断点跨课次页码重复，请使用补缺配图重新建立批次'), {retryable:false});
+    return matches.length ? pageKey(matches[0]) : id;
+  });
+}
 
 /** 纯调度（门禁可直接喂假 hooks）：LANES 路逐页，每页最多 4 次，可重试错误等 5/15/30 秒 */
 async function scheduleImages(pages, { hooks, lanes = LANES }) {
   const state = { done: [], failed: [], active: [], retry: null, aborted: false };
+  hooks.onState && hooks.onState(state);
   let cursor = 0;
   const shouldStop = () => Boolean(hooks.shouldStop && hooks.shouldStop());
   const doSleep = hooks.sleepMs || ((ms) => sleep(ms, shouldStop));
   async function runOne(page) {
-    const id = String(page.id);
+    const id = pageKey(page);
     if (hooks.isDone && hooks.isDone(id)) return;
     state.active.push(id);
+    hooks.onEvent && hooks.onEvent('page.started', page, {});
     let res = null;
     try {
       for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
@@ -89,18 +101,21 @@ function register(ipcMain, getDeps) {
       if (payload.resumeRunId) {
         const old = await ja.get(Number(payload.resumeRunId));
         if (!old || old.channel !== RUN_CHANNEL || Number(old.payload && old.payload.notebookId) !== notebookId) return { success: false, error: '找不到上次的配图批量' };
-        const done = new Set(((old.checkpoint && old.checkpoint.donePageIds) || []).map(String));
         base = old.payload || {};
-        pages = (Array.isArray(base.pages) ? base.pages : []).filter((p) => !done.has(String(p.id)));
+        const done = new Set(completedKeys(old.checkpoint, base.pages || []));
+        pages = (Array.isArray(base.pages) ? base.pages : []).filter((p) => !done.has(pageKey(p)));
         if (!pages.length) return { success: false, error: '上次的配图已经全部完成，没有要续的' };
       }
       pages = pages.filter((p) => p && p.id != null).map(cleanPage);
       const visualReview = require('../../../shared/ppt-visual-review');
       const blocked = pages.find(p => visualReview.generationIssue(p));
       if (blocked) return {success:false,error:`P${blocked.pageNumber}: ${visualReview.generationIssue(blocked)}`};
-      const seen = new Set(); pages = pages.filter((p) => (seen.has(String(p.id)) ? false : (seen.add(String(p.id)), true)));
+      const seen = new Set(); pages = pages.filter((p) => (seen.has(pageKey(p)) ? false : (seen.add(pageKey(p)), true)));
       if (!pages.length) return { success: false, error: '没有要配图的页面' };
       if (pages.length > MAX_PAGES) return { success: false, error: `一次最多 ${MAX_PAGES} 页，请按节分批` };
+      const refs = (await getDeps().db.getWorkflowState(notebookId))?.pptExternalReferences || [];
+      const themeTools = require('../../../shared/reference-theme');
+      themeTools.requireTheme(themeTools.resolveReferenceTheme(refs));
       const { job, reused } = await ja.enqueue({
         channel: RUN_CHANNEL,
         payload: {
@@ -125,7 +140,9 @@ function register(ipcMain, getDeps) {
       if (!j) return { success: true, data: { status: 'idle' } };
       const total = j.payload && Array.isArray(j.payload.pages) ? j.payload.pages.length : 0;
       const doneIds = (j.checkpoint && j.checkpoint.donePageIds) || [];
-      return { success: true, data: { runId: j.id, status: j.status, progress: j.progress || null, error: j.error || '', total, remaining: Math.max(0, total - doneIds.length), scope: (j.payload && j.payload.scope) || null, finishedAt: j.finishedAt } };
+      const failed = Number(j.progress?.failCount) || 0;
+      const status = j.status === 'done' && failed ? (doneIds.length ? 'partial' : 'failed') : j.status;
+      return { success: true, data: { runId: j.id, status, cancelRequested: Boolean(j.cancelRequested), progress: j.progress || null, error: j.error || j.result?.error || j.progress?.failed?.[0]?.error || '', total, remaining: Math.max(0, total - doneIds.length), scope: (j.payload && j.payload.scope) || null, finishedAt: j.finishedAt } };
     } catch (e) { return { success: false, error: e.message }; }
   });
 
@@ -133,8 +150,10 @@ function register(ipcMain, getDeps) {
     try {
       const ja = jobsApi();
       if (!ja) return { success: false, error: '本环境没有服务器端配图' };
-      const j = await ja.latest({ notebookId: Number(payload.notebookId), channel: RUN_CHANNEL, live: true });
+      const j = payload.runId ? await ja.get(Number(payload.runId)) : await ja.latest({ notebookId: Number(payload.notebookId), channel: RUN_CHANNEL, live: true });
       if (!j) return { success: true, data: { cancelled: false } };
+      if (j.channel !== RUN_CHANNEL || Number(j.payload?.notebookId) !== Number(payload.notebookId)) return { success: false, error: '配图运行单与课程不匹配' };
+      if (!['queued', 'running'].includes(j.status)) return { success: true, data: { cancelled: false, runId: j.id } };
       await ja.cancel(j.id);
       return { success: true, data: { cancelled: true, runId: j.id } };
     } catch (e) { return { success: false, error: e.message }; }
@@ -147,7 +166,7 @@ function register(ipcMain, getDeps) {
     if (!db || !(notebookId > 0)) return { success: false, error: '配图运行单参数无效' };
     const pages = Array.isArray(payload.pages) ? payload.pages : [];
     const cp = { donePageIds: [], ...((jb && jb.checkpoint) || {}) };
-    const doneSet = new Set((cp.donePageIds || []).map(String));
+    const doneSet = new Set(completedKeys(cp, pages));
     const ja = jobsApi();
     const ev = (type, page, p) => { try { if (ja && typeof ja.runEvent === 'function') void ja.runEvent({ type, lessonNumber: Number(page && page._lessonNumber) || null, payload: { stage: 'images', pageNumber: page && page.pageNumber, ...(p || {}) } }); } catch (_) { /* best-effort */ } };
     const shouldStop = () => Boolean(jb && typeof jb.isCancelled === 'function' && jb.isCancelled());
@@ -163,13 +182,14 @@ function register(ipcMain, getDeps) {
     };
     const flush = async () => { if (jb && typeof jb.setProgress === 'function') { try { await jb.setProgress(progressOf()); } catch (_) { /* ignore */ } } };
     const bump = () => { const now = Date.now(); if (now - last > 800) { last = now; void flush(); } else if (!pending) { pending = setTimeout(() => { pending = null; last = Date.now(); void flush(); }, 900); } };
-    const saveCp = async () => { if (jb && typeof jb.setCheckpoint === 'function') { try { await jb.setCheckpoint({ donePageIds: [...doneSet] }); } catch (_) { /* ignore */ } } };
+    const saveCp = async () => { if (jb && typeof jb.setCheckpoint === 'function') { try { await jb.setCheckpoint({ donePageIds: [...doneSet], pageKeyVersion: 2 }); } catch (_) { /* ignore */ } } };
     const childEvent = () => ({ __job: jb ? { id: jb.id, attempt: jb.attempt, checkpoint: null, setProgress: async () => {}, setCheckpoint: async () => {}, isCancelled: () => shouldStop() } : undefined });
 
     ev('started', null, { total: pages.length, resumed: doneSet.size > 0, scope: payload.scope || null });
     await flush();
     state = await scheduleImages(pages, {
       hooks: {
+        onState: (s) => { state = s; },
         isDone: (id) => doneSet.has(String(id)),
         shouldStop,
         onEvent: (type, page, p) => { ev(type, page, p); bump(); },
@@ -192,7 +212,7 @@ function register(ipcMain, getDeps) {
           // 2026-10-02 图内文字检测：重画一次后图里仍有字 → 记一条提醒（图照常写回，老师可改提示词后单页重画）
           const tc = r.data && r.data.textCheck;
           if (tc && tc.stillText) ev('note', page, { text: `第 ${page.pageNumber} 页图里仍有字「${(tc.textsAfter && tc.textsAfter.length ? tc.textsAfter : tc.texts || []).join('、')}」（已自动重画一次），建议改提示词后单页重画` });
-          doneSet.add(String(page.id));
+          doneSet.add(pageKey(page));
           if (Number(page._lessonNumber) > 0) touchedLessons.add(Number(page._lessonNumber));
           await saveCp();
           return { ok: true, composite: Boolean(compositeImagePath) };
@@ -212,6 +232,8 @@ function register(ipcMain, getDeps) {
     }
     const status = state.aborted ? 'cancelled' : (state.failed.length ? 'done_with_notes' : 'done');
     ev('finished', null, { status, done: doneSet.size, failed: state.failed.length, archiveNote });
+    if (!state.aborted && state.failed.length && !doneSet.size) throw Object.assign(new Error(`配图全部失败（${state.failed.length}/${pages.length}）：${state.failed[0].error}`), { retryable: false });
+    if (!state.aborted && state.failed.length) return { success: false, noRetry: true, error: `配图部分失败：${doneSet.size}/${pages.length}成功，${state.failed.length}失败；${state.failed[0].error}`, data: { status, done: doneSet.size, total: pages.length, failed: state.failed, archiveNote } };
     return { success: true, data: { status, done: doneSet.size, total: pages.length, failed: state.failed, aborted: state.aborted, archiveNote } };
   });
 

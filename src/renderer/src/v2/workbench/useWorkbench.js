@@ -169,8 +169,8 @@ export function useWorkbench(d) {
     const schAp = arr(stageArtifacts && stageArtifacts.schedule).filter((a) => a && a.status !== 'deleted' && a.metadata?.autoPath && a.metadata.autoPath.reviewed !== true);
     if (schAp.length) out.push({ lessonNumber: 0, product: 'schedule', productName: '教学进度表', level: 'warn', text: '教学进度表：AI 铺路生成并自动确认，还没经你看过——看一眼点「我看过了」' });
     for (const j of wbJobs.jobs) {
-      const bad = j.status === 'failed' || (j.status === 'done' && j.result && j.result.success === false);
-      if (bad) out.push({ lessonNumber: Number(j.scope?.lessonNumber) || 0, product: CHANNEL_PRODUCT[j.channel], productName: CHANNEL_LABEL[j.channel] || j.channel, level: 'block', text: `${jobLabel(j)}：${j.error || (j.result && j.result.error) || '失败'}` });
+      const bad = j.status === 'failed' || (j.status === 'done' && (j.result?.success === false || (j.channel === 'v2:imageBatchRun' && Number(j.progress?.failCount) > 0)));
+      if (bad) out.push({ lessonNumber: Number(j.scope?.lessonNumber) || 0, product: CHANNEL_PRODUCT[j.channel], productName: CHANNEL_LABEL[j.channel] || j.channel, level: 'block', text: `${jobLabel(j)}：${j.error || j.result?.error || j.progress?.failed?.[0]?.error || '失败'}` });
     }
     return out;
   }, [lessonMatrix, wbJobs.jobs, stageArtifacts]);
