@@ -26,6 +26,19 @@ const db = { getApiKey: async key => values[key] };
   assert.deepEqual(Object.keys(calls[0][2]).sort(), ['max_tokens', 'messages', 'model']);
   assert.equal(calls[0][2].max_tokens, 8000);
   assert.equal(client.lastMeta.tokensIn, 8);
+  for (const temperature of [0.2, 0.15, 0.1, 0, 1]) {
+    await client.chatJson({ systemPrompt: 'JSON', userPrompt: 'reference', temperature, maxTokens: 2200 });
+    assert.equal(Object.hasOwn(calls.at(-1)[2], 'temperature'), false, 'kimi-k3 must use gateway sampling defaults');
+    assert.equal(calls.at(-1)[2].max_tokens, 2200);
+    assert.equal(calls.at(-1)[3].retries, 0);
+  }
+  const { analyzeReference } = require('../src/main/services/reference-analyzer.service');
+  response.choices[0].message.content = JSON.stringify({ digest: '白底蓝色标题，分栏呈现，少量文字。' });
+  await analyzeReference({ purpose: 'style', content: '白底蓝色标题，双栏排版。', courseName: '测试课', aiClient: client });
+  assert.equal(Object.hasOwn(calls.at(-1)[2], 'temperature'), false, 'real reference service must pass through model adapter');
+  const OtherClient = require('../src/main/api/moma-course-client').MomaCourseClient;
+  await new OtherClient({ apiKey: 'mock', endpointId: 'other-model' }).chatJson({ systemPrompt: 'JSON', userPrompt: 'test', temperature: 0.2 });
+  assert.equal(calls.at(-1)[2].temperature, 0.2, 'other models retain requested temperature');
   const judge = await makeMomaJudgeClient({ db, generationModel: 'kimi-k3' });
   assert.equal(judge.endpointId, 'deepseek-v4-pro-fy');
   const legacy = await resolveProviderConfig({ db, payload: { provider: 'moma', model: 'deepseek-v4-pro' }, purpose: 'judge' });
