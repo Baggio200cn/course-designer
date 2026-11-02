@@ -135,6 +135,12 @@ function record(rec = {}) {
       endpoint: String((rec.body && rec.body.model) || ''),
       urlTail: String(rec.url || '').split('/').slice(-2).join('/'),
       temperature: rec.body && rec.body.temperature,
+      maxTokens: rec.body?.max_tokens ?? null,
+      reasoningEffort: rec.body?.reasoning_effort ?? null,
+      thinking: rec.body?.thinking?.type ?? null,
+      finishReason: rec.result?.choices?.[0]?.finish_reason ?? null,
+      reasoningTokens: rec.result?.usage?.completion_tokens_details?.reasoning_tokens ?? null,
+      usageReported: !!rec.result?.usage,
       // —— 输入（摘要 + 指纹，不落全文）——
       promptChars: p.chars,
       promptHash: sha8(p.system + p.user),

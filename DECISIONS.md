@@ -285,17 +285,14 @@
 - 2026-09-22 · 第 00 集已在 B 站发布；后续三线并行（老师安排） → .claude/archive/decisions-2026-09-22.md
 ## 最近条目（全文）
 历史条目（2026-09-23至26）原文已迁至[归档](.claude/archive/decisions-2026-09-23-26.md)。
-
 ## 2026-09-27—28 历史全文
 上述日期的C4、托管化、讲解稿及教学模式决定原文完整移至 [.claude/archive/decisions-2026-09-27-28.md](.claude/archive/decisions-2026-09-27-28.md)，已批准事项继续有效。
-
 ## 2026-09-29 教学设计复核误报「5段用时合计 120 分钟，与总时长(2节×40/45)不符」
 - **根因**：交付门禁 `checkPhaseSum` 把每学时分钟数写死为 40/45（H14 违规），FDE 课 1 学时 = 60 分钟 → 2×60=120 必被判 block。
 - **修复**：`checkPhaseSum(design, where, { minutesPerHour })` 有课程配置时按老师填的分钟数精确核对；批量复核从 notebook.minutesPerHour 接入，checkBundle 支持 bundle.minutesPerHour；无配置的旧调用方才回落历史 40/45（广纺织 40 分钟行为不变）。
 - 顺修：设计生成后状态栏「0 字目标 · 5 段教学法」——读了不存在的 d.objective，改为按 teachingObjectives 计条数、按实际环节数显示「N 个教学环节」。
 - 断言：verify-workflow-integration-v8 新增 3 条（60 分钟配置通过 / 40 分钟配置抓错 / 批量复核接线）；verify:gate EXIT=0。
 - 未改：「篇名与进度表不一致」是真实信号——FDE 课进度表的篇名列来自课件 md 的二级标题（课程概述/学情分析/…/教学重点与难点），需老师在进度表里改篇名或清空。
-
 ## 2026-09-29 课件参考没确认完课件就开工 + 大 PPT 参考上传失败（老师实测两缺陷）
 - **缺陷 1 根因**（与 09-28 五段法同类）：前后端十几处 `|| 'gnfz'` 兜底 → 所有学校默认广纺织标准版式（不需参考）；三类齐检查只在浏览器（pptBatchPreflight / 单节按钮 / V2App 批量各自写一份），服务器端一节一张单、批量运行单（#885）、目标直达都不查；目标直达铺课件写死空参考并自动确认。
 - **判定**：`shared/teaching-mode` 新增 `defaultPptStyleMode`（广纺织 gnfz / 其它 reference）、`resolvePptStyleMode`（老师显式选择优先，否则按判定）、`pptStyleModePatch`（写库规则）。渲染端不 import shared：课件 bundle 带回 `styleMode / styleModeDefault / styleModeExplicit`，前端统一 `pptStyleModeOf`。
@@ -696,3 +693,5 @@ CWC实际33份资料隔离调用：正文30051ms、输入30307/输出2136 tokens
 ## 2026-11-02 v4.11.1 MoMA Kimi 参数兼容
 v4.11.0 的通用 temperature 透传使课件参考解读的0.2被 MoMA kimi-k3 拒绝。按精确模型省略此可选参数，使用网关默认；不切模型/端点，不扩大预算或重试，不自动确认产物。修复覆盖所有经同一适配层的 Kimi 文字任务，DeepSeek JSON/关闭思考策略不变。增加真实参考服务路径回归与其他模型参数保留断言；生产任务1564及请求ID ca4d3de8 对上同一参数拒绝；1876字原参考通过实际handler隔离调用57.558秒成功，输出1790 tokens（含推理1157），stop结束，摘要284字，预算2000未扩大。回执另存reports，不回写/确认课程。沿用人工监督试运行及现有质量待办，不宣称整课通过。回滚 f6d56f5。
 2026-11-02｜老师批准视觉世界优化及下游观察：失败不以种子覆库，独立视觉模型、分组有限推理、来源候选人工采用；CWC六组43候选（1组复用诊断），不是全卷校准或配图质量通过；正式判官/课程原稿不自动改。v4.12.0候选未部署，具体证据见 docs/visual-world-trial-20261102.md。
+
+2026-11-02｜v4.12.1公共调用修复：教学设计1569为Kimi上游180秒504；两次同素材副本低推理隔离成功（82/97秒）。共用Kimi生成请求限制推理档、MoMA截断/空正文拒收、批量遇上游故障暂停且不重复付费调用；不改保存模型和正式判官，不覆盖课程；按已批准人工监督试运行发布，不代表全卷质量通过。详见docs/moma-workflow-reliability-20261102.md。

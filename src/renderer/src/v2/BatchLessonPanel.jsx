@@ -60,7 +60,7 @@ export default function BatchLessonPanel({
   const stopAskedRef = useRef(false);   // 老师主动点了「停止批量」（区别于被动中止）
   const [eta, setEta] = useState(null);
   const notifyDone = (r) => {
-    const msg = `批量${stageLabel}完成：成功 ${r.done.length} · 失败 ${r.failed.length}${r.aborted ? '（已中止）' : ''}`;
+    const msg = `批量${stageLabel}${r.pausedReason ? '已暂停' : '完成'}：成功 ${r.done.length} · 失败 ${r.failed.length}${r.aborted ? '（已中止）' : ''}`;
     try { if (typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification('驭课 · 批量完成', { body: msg }); } catch (_) { /* ignore */ }
     try { const ac = new (window.AudioContext || window.webkitAudioContext)(); [660, 880].forEach((f, i) => { const o = ac.createOscillator(); const g = ac.createGain(); o.frequency.value = f; g.gain.value = 0.08; o.connect(g); g.connect(ac.destination); o.start(ac.currentTime + i * 0.18); o.stop(ac.currentTime + i * 0.18 + 0.15); }); } catch (_) { /* ignore */ }
     try { const t0 = document.title; if (!/^✅/.test(t0)) { document.title = '✅ 批量完成 · ' + t0; const back = () => { document.title = t0; window.removeEventListener('focus', back); }; window.addEventListener('focus', back); } } catch (_) { /* ignore */ }
@@ -118,7 +118,7 @@ export default function BatchLessonPanel({
     // 终态
     const wasLive = s.live; s.live = false;
     setRunning(false); setStopping(false);
-    const r = { done: pg && Array.isArray(pg.done) ? pg.done : [], failed: pg && Array.isArray(pg.failed) ? pg.failed : [], skipped: pg && Array.isArray(pg.skipped) ? pg.skipped : [], aborted: d.status === 'cancelled' };
+    const r = { done: pg && Array.isArray(pg.done) ? pg.done : [], failed: pg && Array.isArray(pg.failed) ? pg.failed : [], skipped: pg && Array.isArray(pg.skipped) ? pg.skipped : [], aborted: d.status === 'cancelled' || !!pg?.pausedReason, pausedReason: pg?.pausedReason || '' };
     if (pg && (wasLive || isNewRun)) setResult(r);
     if (wasLive && s.seenLive) {
       notifyDone(r);
@@ -144,7 +144,7 @@ export default function BatchLessonPanel({
     // 上次没做完（被停 / 失败 / 中途出错）→ 续跑横幅：还剩哪些节（已完成的不重做）
     let dismissed = ''; try { dismissed = window.localStorage.getItem(dismissKey) || ''; } catch (_) { /* ignore */ }
     const left = (d.lessons || []).filter((n) => !r.done.includes(n));
-    if ((d.status === 'cancelled' || d.status === 'failed') && left.length && String(d.runId) !== dismissed) setInterrupted({ lessons: left, server: true, runId: d.runId, reason: d.status === 'failed' ? (d.error || '运行单出错') : '被停止' });
+    if ((d.status === 'cancelled' || d.status === 'failed' || r.pausedReason) && left.length && String(d.runId) !== dismissed) setInterrupted({ lessons: left, server: true, runId: d.runId, reason: r.pausedReason || (d.status === 'failed' ? (d.error || '运行单出错') : '被停止') });
   };
   const pollServer = async () => {
     clearTimeout(srvTimer.current);
@@ -285,8 +285,10 @@ export default function BatchLessonPanel({
           if (r && r.ok === false) return r;
           try {
             const fr = await postFix.run(lesson.lessonNumber);
+            const repairError = fr?.error || fr?.data?.error || '';
+            if (/\[MOMA_(?:UPSTREAM|RESPONSE|TRUNCATED)\]/.test(repairError)) return { ...r, ok: true, error: repairError };
             setFixNotes((prev) => ({ ...prev, [lesson.lessonNumber]: summarizeFix(fr) }));
-          } catch (e) { setFixNotes((prev) => ({ ...prev, [lesson.lessonNumber]: '先修异常：' + String(e && e.message || e).slice(0, 60) })); }
+          } catch (e) { setFixNotes((prev) => ({ ...prev, [lesson.lessonNumber]: '先修异常：' + String(e && e.message || e).slice(0, 60) })); if (/\[MOMA_(?:UPSTREAM|RESPONSE|TRUNCATED)\]/.test(e.message)) return { ...r, ok: true, error: e.message }; }
           return r;
         }
         : generateOne;
@@ -609,7 +611,7 @@ export default function BatchLessonPanel({
               <span style={{ color: '#64748b' }}>（先修后产物转为待确认，请到②批量复核里看一眼再确认）</span>
             </div>
           ) : null}
-          <div style={{ color: '#166534' }}>✅ 完成 {result.done.length} 节{result.skipped.length ? ` · 跳过已完成 ${result.skipped.length} 节` : ''}{result.aborted ? '（已手动停止 —— 点上方 ▶ 继续批量 从停止处接着做，已完成的不重做）' : ''}{canPreview && result.done.length ? ' · 点上方节次卡片 👁 预览单节' : ''}</div>
+          <div style={{ color: '#166534' }}>✅ 完成 {result.done.length} 节{result.skipped.length ? ` · 跳过已完成 ${result.skipped.length} 节` : ''}{result.pausedReason ? '（模型调用异常，已暂停；检查配置后可继续，已完成的不重做）' : result.aborted ? '（已手动停止 —— 点上方 ▶ 继续批量 从停止处接着做，已完成的不重做）' : ''}{canPreview && result.done.length ? ' · 点上方节次卡片 👁 预览单节' : ''}</div>
           <BatchCostBill bill={costBill} />
           {result.failed.length ? (
             <div style={{ marginTop: 6, padding: '8px 10px', background: '#FEF2F2', border: '1px solid #FCA5A5', borderRadius: 6 }}>

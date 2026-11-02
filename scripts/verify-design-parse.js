@@ -26,7 +26,7 @@ const { parseJudgeJson } = require(path.join(ROOT, 'src/main/services/l3-judge.s
 let pass = 0; let fail = 0;
 const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ ' + m); } };
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
+const sha = (s) => crypto.createHash('sha256').update(String(s).replace(/\r\n/g, '\n')).digest('hex');
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const noTs = (o) => JSON.stringify(o).replace(/"generatedAt":"[^"]*"/g, '');
 
@@ -193,10 +193,11 @@ const FDE_CTX = { school: '中国移动人工智能研究室', minutesPerHour: 6
   };
   // 改动前（2026-09-30，同一输入）mock 捕获：[system, user, 产物(去时间戳)] sha256；温度 / 预算
   const BEFORE = {
-    gen_gz: ['3026cf55e132fa8feb77a60fa5ca0ccdc54b3d4e6cbaf77080a0fae0dc89084a', '09eab82974d21caa7daf656c89849c58411f4583421677b94b523fa7524d89c2', '1ce6e6d2207dcc8475caebf5caef1b3c26e0137d00979595ec50da02216528a2', 0.2, 12000],
+    // Original generated-prompt snapshots used CRLF; these two hashes are the same committed text with LF.
+    gen_gz: ['370f263d300482d2f750df5c0c9e3138427c8cf57dde81d4b82d622088e4e73b', '09eab82974d21caa7daf656c89849c58411f4583421677b94b523fa7524d89c2', '1ce6e6d2207dcc8475caebf5caef1b3c26e0137d00979595ec50da02216528a2', 0.2, 12000],
     imp_gz: ['2aa8101e54cf5609e1c4651f28a1ba77fc74600d73c7c82392b83447bea71e1c', '279f536e57cd1b4fe2162f391c3dbbe94ef240d1624054d0d34c0d3a6e190e70', '9a8927b61ba7ff6a454c889d3b503d4b143abea8d76e8768790331c1def277fc', 0.1, 6000],
     // 2026-10-04 老师拍板：非五段课程的整门课工具清单改句（本节只写本节用到的，不抄整张清单）→ FDE user prompt sha 更新；广纺织不变
-    gen_fde: ['682ce05c5c609af69a0f5ced3a3f03d6bb36c7d9c10f1df8c0097c1298e8b53a', '63acb5a3e82faf82698d22f3f41008ff767d42cfae102bb2b1feef5dc6f49973', '4022810c197b8b8ebe8c789023c41681484c184afab91b00ee567a9dd3b27c22', 0.2, 12000],
+    gen_fde: ['9375a3b74e7d87a69103d6c93581b6300c10a8c3fedcf2d167390901df8ec5fc', '63acb5a3e82faf82698d22f3f41008ff767d42cfae102bb2b1feef5dc6f49973', '4022810c197b8b8ebe8c789023c41681484c184afab91b00ee567a9dd3b27c22', 0.2, 12000],
     imp_fde: ['f9ce6e5fac28ab4ecfe7011412edf79a825278dd263588a56dfe24f097859d72', '3ee20b7ce497876c371e54bf76efadf764bd309f66073c96b00cef90048fd2e0', 'a6df8eb34a7b9eabf4b3dd62445b6bbe4127152a0b7ad3d345f8095b27e84f22', 0.1, 6000],
   };
   const now = {};
