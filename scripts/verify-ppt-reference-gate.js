@@ -125,18 +125,18 @@ async function importEsm(rel) {
   ok(r.success === false && aiCount === 0, '③ FDE 存量（库里无标记 gnfz）→ 按判定仍是 reference，照拦');
   DB = makeDb(FDE, { pptExternalReferences: ALL3() }); reset();
   r = await plan({ externalReferences: [REF('content', true, { digest: '页面里的旧副本' })] });
-  ok(r.success === true && aiCount === 1 && pipeCalls.length === 1, '③ FDE · 三类齐 → 放行（AI 客户端 1 次、管线 1 次）');
+  ok(r.success === true && aiCount === 2 && pipeCalls.length === 1, '③ FDE · 三类齐 → 放行（正文/视觉客户端各1次、管线1次）');
   ok(JSON.stringify(pipeCalls[0].externalReferences) === JSON.stringify(ALL3()), '③ 注入管线的参考以库为准（页面传来的旧副本不用），reference 模式风格参考照注入');
   DB = makeDb(FDE, { pptStyleMode: 'gnfz', pptStyleModeExplicit: true, pptExternalReferences: [REF('style'), REF('content')] }); reset();
   r = await plan({});
-  ok(r.success === true && aiCount === 1 && pipeCalls[0].externalReferences.map((x) => x.purpose).join(',') === 'content', '③ FDE 老师显式选广纺织标准版式 → 不查参考，风格参考不注入');
+  ok(r.success === true && aiCount === 2 && pipeCalls[0].externalReferences.map((x) => x.purpose).join(',') === 'content', '③ FDE 老师显式选广纺织标准版式 → 不查参考，风格参考不注入');
   // 广纺织回归：页面与库同步时，送进管线的参考与改动前（直接用页面 payload，页面已滤掉风格参考）逐字一致
   {
     const pageRefs = [REF('style'), REF('content'), REF('imageStyle')];
     const oldPayloadRefs = pageRefs.filter((x) => x.purpose !== 'style');   // 改动前 V2App 单节 / 批量路径在 gnfz 下的过滤
     DB = makeDb(GZ, { pptStyleMode: 'gnfz', pptExternalReferences: pageRefs }); DB.__nbId = 7; reset();
     r = await plan({ externalReferences: oldPayloadRefs });
-    ok(r.success === true && aiCount === 1 && JSON.stringify(pipeCalls[0].externalReferences) === JSON.stringify(oldPayloadRefs), '③ 广纺织回归：不查参考；送进管线的参考与改动前逐字一致');
+    ok(r.success === true && aiCount === 2 && JSON.stringify(pipeCalls[0].externalReferences) === JSON.stringify(oldPayloadRefs), '③ 广纺织回归：不查参考；送进管线的参考与改动前逐字一致');
     const argsNow = { ...pipeCalls[0] }; delete argsNow.aiClient; delete argsNow.onProgress;
     DB = makeDb(GZ, null); DB.__nbId = 7; reset();
     r = await plan({ externalReferences: oldPayloadRefs });
@@ -150,7 +150,7 @@ async function importEsm(rel) {
     const legacy = { getNotebookById: async () => FDE, getModulesByNotebook: async () => [], listArtifacts: async () => [design], getLatestArtifact: async () => null };
     DB = legacy; reset();
     r = await plan({ externalReferences: [] });
-    ok(r.success === true && aiCount === 1, '③ 没有 workflowState 存储的假库（旧门禁夹具）→ 闸门不适用（applicable=false），行为同改动前');
+    ok(r.success === true && aiCount === 2, '③ 没有 workflowState 存储的假库（旧门禁夹具）→ 闸门不适用（applicable=false），行为同改动前');
   }
   {
     DB = makeDb(FDE, { pptExternalReferences: [REF('style')] });

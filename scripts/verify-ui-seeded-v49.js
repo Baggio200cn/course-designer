@@ -484,12 +484,12 @@ async function main() {
       const rej = String(await page.locator('[data-testid="visual-world-rejected"]').textContent().catch(() => '') || '');
       const rejItems = await page.locator('[data-testid="visual-world-rejected-item"]').allTextContents();
       ok(/锚点只写画面里的东西，名字\/文字不要写进去/.test(rej) && rejItems.length === 2 && /^✗ 「驭课方块吉祥物」含名字「驭课」/.test(rejItems[0]) && /^✗ 「cwc 工作台」含英文「cwc」/.test(rejItems[1]), `保存后被拒条目与原因显示在锚点编辑区（${rejItems.map((t) => t.replace(/^✗ /, '').slice(0, 24)).join(' / ')}）`);
-      ok(/2 条没保存/.test(String(await page.textContent('[data-testid="visual-world-tip"]') || '')), '状态行写明「2 条没保存（原因见下方）」');
+      ok(/保存失败|原库保留/.test(String(await page.textContent('[data-testid="visual-world-tip"]') || '')), '状态行说明校验失败，本次未保存');
       const wfNow = await ipc('workflow:getState', nbId, cookie);
       const termsNow = ((wfNow && wfNow.visualWorld && wfNow.visualWorld.anchors) || []).map((a) => a.term);
-      ok(termsNow.includes('深蓝方块小机器人') && termsNow.includes('示范工位') && !termsNow.includes('驭课方块吉祥物') && !termsNow.includes('cwc 工作台'), `服务器库：合格条目落库、被拒条目没进库、存量条目保留（${termsNow.join('、')}）`);
+      ok(!termsNow.includes('深蓝方块小机器人') && termsNow.includes('示范工位') && !termsNow.includes('驭课方块吉祥物') && !termsNow.includes('cwc 工作台'), `服务器库：整次拒绝、原库保持不变（${termsNow.join('、')}）`);
       const taText = await ta.inputValue();
-      ok(/深蓝方块小机器人/.test(taText) && !/驭课方块吉祥物/.test(taText) && /示范工位/.test(String(await page.locator('[data-testid="visual-world-flagged"]').textContent().catch(() => '') || '')), '保存后重新读取：文本框是库里的锚点，存量条目仍标黄');
+      ok(/深蓝方块小机器人/.test(taText) && /驭课方块吉祥物/.test(taText) && /示范工位/.test(String(await page.locator('[data-testid="visual-world-flagged"]').textContent().catch(() => '') || '')), '保存失败保留完整编辑草稿和错误项，供老师修正');
       await shot('seeded-M-anchor-reject.png');
       await ipc('notebook:update', { id: nbId, data: { school: '真点测试校' } }, cookie);
     }

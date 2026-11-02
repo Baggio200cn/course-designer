@@ -713,7 +713,7 @@ function pickMetaphorLibrary(matchText) {
 async function generateVisualStoryboard({ aiClient, pages, courseName, lessonTopic, courseContext = {}, visualWorld = null, strict = false }) {
   try {
     if (!aiClient || !Array.isArray(pages) || !pages.length) return null;
-    const systemPrompt = loadPrompt('ppt-visual-storyboard');
+    const systemPrompt = require('../services/visual-world.service').assembleVisualPrompt('ppt-visual-storyboard');
     if (!systemPrompt || systemPrompt.length < 100) return null;
     // 2026-09-08 老师拍板：取材层按「本课视觉世界」——course 档不再注入生活类比的隐喻库，balanced 档两者都给
     const vwSvc = require('../services/visual-world.service');
@@ -728,11 +728,13 @@ async function generateVisualStoryboard({ aiClient, pages, courseName, lessonTop
       `## 课程：${courseName || ''} · 本节主题：${lessonTopic || ''}`,
       `## 本节页面清单（为每页设计一个意象）`,
       ...pages.map((p) => `${p.pageNumber || '?'}. 【${p.pageType || ''}】${p.title || ''}${vwOn ? `（${vwSvc.CLASS_LABEL[vwSvc.classifyPage(p)]}）` : ''}`),
+      JSON.stringify({ pageEvidence: pages.map(p => ({ page: p.pageNumber, content: String(p.visualSourceContent || p.keyContent || p.summary || '').slice(0, 1200) })) }),
       anchorBlock,
       strict ? '\n### ⚠ 这是定点重排：上一轮这几页的 visual 没有落在本课世界里。每页必须逐字用到 1–3 个锚点词，写进 anchors 字段。' : '',
       libBlock ? `\n## 隐喻库参考（第一期精选——优先选用或化用；有更贴合本页概念的自创意象也欢迎）\n${libBlock}` : '',
     ].filter(Boolean).join('\n');
-    const raw = await aiClient.chatJson({ systemPrompt, userPrompt, temperature: 0.7, maxTokens: 2000 });
+    const raw = await aiClient.chatJson({ systemPrompt, userPrompt, temperature: 0.7, maxTokens: aiClient.purpose === 'visual_world' ? 12000 : 2000 });
+    if (aiClient.lastMeta?.finishReason === 'length') throw new Error('视觉叙事板输出截断，未当作完整画面方案');
     const parsed = (raw && typeof raw === 'object') ? raw : JSON.parse(String(raw || '{}').replace(/^```(?:json)?/m, '').replace(/```$/m, ''));
     const board = Array.isArray(parsed?.board) ? parsed.board : null;
     if (!board || !board.length) return null;
@@ -755,7 +757,7 @@ async function generateVisualStoryboard({ aiClient, pages, courseName, lessonTop
 async function generateStoryboardAudited({ aiClient, pages, courseName, lessonTopic, courseContext = {}, visualWorld = null, log = (m) => console.log(m) }) {
   const vwSvc = require('../services/visual-world.service');
   const board = await generateVisualStoryboard({ aiClient, pages, courseName, lessonTopic, courseContext, visualWorld });
-  if (!board) return { board: null, receipt: null };
+  if (!board) return { board: null, receipt: vwSvc.auditStoryboard({ board: null, pages, vw: visualWorld }) };
   if (!(vwSvc.enabled() && visualWorld && vwSvc.activeAnchors(visualWorld).length)) return { board, receipt: { mode: 'analogy', summary: '配图取材账单：未建本课视觉世界，按旧规则取材' } };
   const generate = ({ pages: sub, strict }) => generateVisualStoryboard({ aiClient, pages: sub, courseName, lessonTopic, courseContext, visualWorld, strict });
   const r = await vwSvc.reworkStoryboard({ board, pages, vw: visualWorld, generate, log });
@@ -770,7 +772,7 @@ async function generateStoryboardAudited({ aiClient, pages, courseName, lessonTo
 async function generateStoryboardAudited({ aiClient, pages, courseName, lessonTopic, courseContext = {}, visualWorld = null, log = (m) => console.log(m) }) {
   const vwSvc = require('../services/visual-world.service');
   const board = await generateVisualStoryboard({ aiClient, pages, courseName, lessonTopic, courseContext, visualWorld });
-  if (!board) return { board: null, receipt: null };
+  if (!board) return { board: null, receipt: vwSvc.auditStoryboard({ board: null, pages, vw: visualWorld }) };
   if (!(vwSvc.enabled() && visualWorld && vwSvc.activeAnchors(visualWorld).length)) return { board, receipt: { mode: 'analogy', summary: '配图取材账单：未建本课视觉世界，按旧规则取材' } };
   const generate = ({ pages: sub, strict }) => generateVisualStoryboard({ aiClient, pages: sub, courseName, lessonTopic, courseContext, visualWorld, strict });
   const r = await vwSvc.reworkStoryboard({ board, pages, vw: visualWorld, generate, log });
@@ -785,7 +787,7 @@ async function generateStoryboardAudited({ aiClient, pages, courseName, lessonTo
 async function generateStoryboardAudited({ aiClient, pages, courseName, lessonTopic, courseContext = {}, visualWorld = null, log = (m) => console.log(m) }) {
   const vwSvc = require('../services/visual-world.service');
   const board = await generateVisualStoryboard({ aiClient, pages, courseName, lessonTopic, courseContext, visualWorld });
-  if (!board) return { board: null, receipt: null };
+  if (!board) return { board: null, receipt: vwSvc.auditStoryboard({ board: null, pages, vw: visualWorld }) };
   if (!(vwSvc.enabled() && visualWorld && vwSvc.activeAnchors(visualWorld).length)) return { board, receipt: { mode: 'analogy', summary: '配图取材账单：未建本课视觉世界，按旧规则取材' } };
   const generate = ({ pages: sub, strict }) => generateVisualStoryboard({ aiClient, pages: sub, courseName, lessonTopic, courseContext, visualWorld, strict });
   const r = await vwSvc.reworkStoryboard({ board, pages, vw: visualWorld, generate, log });
@@ -1067,6 +1069,7 @@ async function generatePptPlanV2(params) {
     concurrency = 4,           // 第二阶段并发上限
     onProgress = null,          // 2026-05-15 P2-5：进度回调 (event) => void
     sourceMode = null,          // 2026-09-08 来源契约三档（课程设置里选；null=均衡）
+    storyboardAiClient = null,
     visualWorld = null,         // 2026-09-08 本课视觉世界（配图取材锚点库；null=旧规则）
     adultLearners = false,      // 2026-10-04 学员是成年在职人员（handler 用 teaching-mode.isAdultLearners 判；讲者备注不称「同学们」）
     pptLayoutByPageType: layoutByPageTypeParam = null,   // 2026-10-01 规范包 ppt.layoutByPageType（handler 按课程取）；null = 按设计标记取内置包
@@ -1144,12 +1147,12 @@ async function generatePptPlanV2(params) {
   //   两种版式模式（广纺织/跟随参考）共用：意象决定"画什么"，模板决定"什么风格"。
   console.log('[ppt-pipeline-v2] 阶段 1.5：生成视觉叙事板…');
   const { board: storyboard, receipt: visualReceipt } = await generateStoryboardAudited({
-    aiClient,
-    pages: outline.pages.map((p, i) => ({ pageNumber: p.pageNumber || i + 1, pageType: p.pageType, title: p.title })),
+    aiClient: storyboardAiClient || aiClient,
+    pages: outline.pages.map((p, i) => ({ pageNumber: p.pageNumber || i + 1, pageType: p.pageType, title: p.title, visualSourceContent: sectionSlices[p.sourceDesignSection || p.sourceSection] || p.keyContent || p.summary || '' })),
     courseName,
     lessonTopic: String(lessonMeta?.topic || ''),
     courseContext,   // F58：隐喻库按领域匹配注入
-    visualWorld,     // 2026-09-08 本课视觉世界：course 档强制锚点 + 审计 + 定点重排
+    visualWorld: require('../services/visual-world.service').worldForLesson(visualWorld, lessonMeta?.lessonNumber),     // 2026-09-08 本课视觉世界：course 档强制锚点 + 审计 + 定点重排
   });
   if (storyboard) console.log(`[ppt-pipeline-v2] 叙事板完成：${storyboard.size} 页意象已编排`);
   const storyboardOthersFor = (pageNumber) => {

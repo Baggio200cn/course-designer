@@ -1,28 +1,16 @@
 {
  "calls": [
   {
-   "sha256": "011b4d6d88d117352de47d16aa0ea855f66f0cacc08ded6cf8add9e90ef005b2",
-   "endpoint": "/api/v3/chat/completions",
-   "model": "ep-golden-text",
-   "temperature": 0.3,
-   "max_tokens": 1500,
-   "response_format": null,
-   "reasoning_effort": null,
-   "extraKeys": [],
-   "systemSha": "a91a781be2492e8830b93cd7df3b9e51476eb0ce13182bdf23ff90af23451ac7",
-   "userSha": "64e9fa58042cede52d2a40e88a89121a11efd0d3f69af191ef25b0fcba6dd474"
-  },
-  {
-   "sha256": "1af51b852985debf911f00e78bc1f359063e405856cb4bb9f2c292f85327d0a7",
+   "sha256": "18a4fd967c5a29cfaed56c681f3a9564e6a61f5846c5bae341218ce54ebc54f8",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.7,
-   "max_tokens": 2000,
+   "max_tokens": 12000,
    "response_format": null,
-   "reasoning_effort": null,
+   "reasoning_effort": "high",
    "extraKeys": [],
-   "systemSha": "9e1114cb12fe8b9c422e447eb648de8ef99e171f1273203d02b2991033103a38",
-   "userSha": "7d9126fc32a1b8317c11b525ae6958a1ac3157ed5c34b75c91ff4ccace7c4792"
+   "systemSha": "636fd3e2f10998d0e2e0514ed6ef69e63d16b6c0bc274fe063e67791ea18efda",
+   "userSha": "0cf7eb36389edc7435185e9340f16f010b055ee095a95ffedd43e84fa127e105"
   },
   {
    "sha256": "2dea06a7be071690650a00f60513d440421ff6d641537b520b729d932003ff92",
@@ -37,7 +25,7 @@
    "userSha": "af699f5c0310832a57015083f8a1ed32d1c9b84eb181ce76abecef3e36630907"
   },
   {
-   "sha256": "32b3f6e68a02f9ae1c592555428ef835d4f2fd76bbe3cea70564145006178092",
+   "sha256": "418d2e758ac59fcbc86441115193388d7c0b0422ad234edd8ba696c200aba176",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.3,
@@ -46,10 +34,10 @@
    "reasoning_effort": null,
    "extraKeys": [],
    "systemSha": "a91a781be2492e8830b93cd7df3b9e51476eb0ce13182bdf23ff90af23451ac7",
-   "userSha": "2c0d26ab3ec2ebe957df29a7802aaec30d75db5090d7cded13a1677659277a48"
+   "userSha": "efd44e5eacb9aa68c8809573ca7561bd0d5a184af27d289be7d02497bb32e054"
   },
   {
-   "sha256": "508b4bc2f59ae2343f00a8e62109e0f65044c022279ea652b1f7c293e1d6fa3b",
+   "sha256": "4b53c1fb9bc4d68e215280df23ddbf68b8fecaa9d26381b06ac987ae58290f42",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.3,
@@ -58,10 +46,10 @@
    "reasoning_effort": null,
    "extraKeys": [],
    "systemSha": "a91a781be2492e8830b93cd7df3b9e51476eb0ce13182bdf23ff90af23451ac7",
-   "userSha": "7f367e7efdfba5ee9bf766e9e3d219105434ff9b010c8bcebfc9134d33920a2b"
+   "userSha": "7c6f0ccabd970f4208c9d4d869594f387495df228f1b2bea75921d6e81da640f"
   },
   {
-   "sha256": "7841bb00d822283df7c7d49aa1dc4035254c05e93f2d350a895a56d6d772a718",
+   "sha256": "8c3506c8492d5f63f98f59bc94fb1d8f9deeadddf9a89ff1656ddcf809bf1905",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.3,
@@ -70,10 +58,10 @@
    "reasoning_effort": null,
    "extraKeys": [],
    "systemSha": "a91a781be2492e8830b93cd7df3b9e51476eb0ce13182bdf23ff90af23451ac7",
-   "userSha": "1761eb7b1434710a729be59d4fbfdfcb72366633e3c03bf2ed75d975985a02d6"
+   "userSha": "2700a5af3a01dcc1850c41ec17101d32244f3283f3edb44ef559ae5da1bd4a4f"
   },
   {
-   "sha256": "83e74f891b8c71aa9e8373b6fe03349a9b4641c7c0143688ceb9405a018ae7f8",
+   "sha256": "ce25391b86f16b78d8075d41141a9b6154e2bafe324c52e5c21852c38bf4cf3c",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.3,
@@ -82,10 +70,10 @@
    "reasoning_effort": null,
    "extraKeys": [],
    "systemSha": "a91a781be2492e8830b93cd7df3b9e51476eb0ce13182bdf23ff90af23451ac7",
-   "userSha": "0635ce4c2574713cf1b59d222cf9b9d2ed68aa80b02235b85eeae56ace764592"
+   "userSha": "1870cc20929a065d3a19e4695e0542862cdf6c2eb64b779e2d84b62828e6b497"
   },
   {
-   "sha256": "85ce29d950c9382f1d89008bb4516dfc1124581c1ffe5ba3dd69b8f47628d482",
+   "sha256": "da236dd2ad0c9cc488e42d00e94836bf9abf6e74480c6221bfa1ab794cd27486",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.3,
@@ -94,10 +82,10 @@
    "reasoning_effort": null,
    "extraKeys": [],
    "systemSha": "a91a781be2492e8830b93cd7df3b9e51476eb0ce13182bdf23ff90af23451ac7",
-   "userSha": "cf63ee7ce3dc70846286dc87535cea49948e3a4d54daf34b6fa78842cf193010"
+   "userSha": "22192ff44e8cda1ae974e838ef2b018a602f638f890b17f0288dd773b8675aec"
   },
   {
-   "sha256": "8823c120dde197fe9b5beee8b96134372770865d25e8d55b35c740c19238ecfa",
+   "sha256": "df43bf6eb2fa6e5df30e4d9ff75ad965232433fe6ecf8cccba4629e4db1591f2",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.3,
@@ -106,10 +94,10 @@
    "reasoning_effort": null,
    "extraKeys": [],
    "systemSha": "a91a781be2492e8830b93cd7df3b9e51476eb0ce13182bdf23ff90af23451ac7",
-   "userSha": "b151284fda2bc405b601b910848b6f14b5b15c08767ef604830e97e4e301d914"
+   "userSha": "9b30d657e14043c3d1730f54ce2703933e58ae97ee5f88dc7f3c2da5d12ca31e"
   },
   {
-   "sha256": "fe2b6d92a1e0cc7cd306afbb108ebe3dde4b39b21444fbb8d0938ba3f7d9d38f",
+   "sha256": "ec3b4b22362f82ece8dab0d0361a8d539de27a06fdaf1bc15e0efb30b7daeab3",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.3,
@@ -118,7 +106,19 @@
    "reasoning_effort": null,
    "extraKeys": [],
    "systemSha": "a91a781be2492e8830b93cd7df3b9e51476eb0ce13182bdf23ff90af23451ac7",
-   "userSha": "5d5be7c4b6bff21ecd7b07a03e05dc93f4e198c3e98cc7e1d58bbf4a08f8cf22"
+   "userSha": "ece1871a52392fabcf1b077fdcf659af4f5f7b6a6db16bf81ad6439c896c4e1e"
+  },
+  {
+   "sha256": "f22c27565f2d8d467b33c48a2847ddce47260e5c9005ec7e083f388441ce54de",
+   "endpoint": "/api/v3/chat/completions",
+   "model": "ep-golden-text",
+   "temperature": 0.3,
+   "max_tokens": 1500,
+   "response_format": null,
+   "reasoning_effort": null,
+   "extraKeys": [],
+   "systemSha": "a91a781be2492e8830b93cd7df3b9e51476eb0ce13182bdf23ff90af23451ac7",
+   "userSha": "edc439487a81a8dfcc5d8f140fc39be181cf37b6e4aded45fd9520638a3fce35"
   }
  ],
  "result": {

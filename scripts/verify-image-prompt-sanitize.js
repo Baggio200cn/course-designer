@@ -161,10 +161,12 @@ const allPass = (list) => list.every(([c]) => c);
     const c0 = await HANDLERS.get('v2:saveVisualWorld')({}, { notebookId: 9, checkOnly: true });
     ok(c0.success && writes.length === 0 && c0.data.flagged.length === 1 && c0.data.flagged[0].term === '驭课展台' && /名字\/文字不要写进去/.test(c0.data.flagged[0].reason), 'checkOnly：只查不写，库里存量的「驭课展台」被标出（原因可读）');
     const s1 = await HANDLERS.get('v2:saveVisualWorld')({}, { notebookId: 9, anchors: [{ term: '驭课展台', kind: '场景' }, { term: '实训工位', kind: '场景' }, { term: '驭课方块吉祥物', kind: '实物' }, { term: 'cwc 工作台', kind: '工具' }, { term: '"标题"卡片', kind: '实物' }, { term: '深蓝方块小机器人', kind: '实物' }, { term: '3D节点网络', kind: '实物' }], mode: 'auto' });
-    const terms = s1.success ? s1.data.visualWorld.anchors.map((a) => a.term) : [];
-    ok(s1.success && s1.data.rejected.map((x) => x.term).join('|') === '驭课方块吉祥物|cwc 工作台|"标题"卡片' && s1.data.rejected.every((x) => /锚点只写画面里的东西，名字\/文字不要写进去/.test(x.reason)), `保存：三条新写的不合格条目被拒并带原因（${s1.success ? s1.data.rejected.map((x) => x.term).join('、') : s1.error}）`);
+    ok(!s1.success && writes.length === 0, '保存：包含被拒新条目时整次不落库，防止误以为全部保存');
+    const s2 = await HANDLERS.get('v2:saveVisualWorld')({}, { notebookId: 9, anchors: [{term:'驭课展台',kind:'场景'},{term:'实训工位',kind:'场景'},{term:'深蓝方块小机器人',kind:'实物'},{term:'3D节点网络',kind:'实物'}], mode:'auto' });
+    const terms = s2.success ? s2.data.visualWorld.anchors.map(a => a.term) : [];
+    ok(!s1.success && s1.data.rejected.map((x) => x.term).join('|') === '驭课方块吉祥物|cwc 工作台|"标题"卡片' && s1.data.rejected.every((x) => /锚点只写画面里的东西，名字\/文字不要写进去/.test(x.reason)), `保存：三条新写的不合格条目被拒并带原因（${s1.success ? s1.data.rejected.map((x) => x.term).join('、') : s1.error}）`);
     ok(terms.includes('深蓝方块小机器人') && terms.includes('3D节点网络') && terms.includes('实训工位') && !terms.includes('驭课方块吉祥物') && !terms.includes('cwc 工作台') && !terms.includes('"标题"卡片') && writes.length === 1, '保存：合格条目落库，被拒条目没进库');
-    ok(terms.includes('驭课展台') && s1.data.flagged.length === 1 && s1.data.flagged[0].term === '驭课展台', '存量不合格条目「驭课展台」不静默删除：保留在库里并标出，提示老师改名');
+    ok(terms.includes('驭课展台') && s2.data.flagged.length === 1 && s2.data.flagged[0].term === '驭课展台', '存量不合格条目「驭课展台」不静默删除：保留在库里并标出，提示老师改名');
     const panel = read('src/renderer/src/v2/workbench/VisualWorldPanel.jsx');
     ok(/data-testid="visual-world-rejected"/.test(panel) && /data-testid="visual-world-flagged"/.test(panel) && /checkOnly: true/.test(panel) && /锚点只写画面里的东西，名字\/文字不要写进去/.test(panel), '锚点编辑区：被拒条目（红）+ 存量需改名条目（黄）两块显示；读取时 checkOnly 取存量标记');
   }

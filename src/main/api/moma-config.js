@@ -5,10 +5,10 @@ const MOMA_BASE_URL = 'https://www.mobileopentokenaccess.com/maas/ai/aiFactorySe
 const MOMA_MODELS = Object.freeze({ text: 'kimi-k3', vision: 'DoubaoSeed20Lite-auto-c', judge: 'deepseek-v4-pro-fy' });
 
 async function resolveMomaConfig({ payload = {}, db, purpose }) {
-  const slot = purpose === 'schedule' ? 'schedule' : purpose === 'course_context' ? 'course_context' : purpose === 'judge' ? 'judge' : purpose === 'vision' ? 'vision' : purpose === 'lecture_formal' ? 'lecture_formal' : 'text';
+  const slot = purpose === 'visual_world' ? 'visual_world' : purpose === 'schedule' ? 'schedule' : purpose === 'course_context' ? 'course_context' : purpose === 'judge' ? 'judge' : purpose === 'vision' ? 'vision' : purpose === 'lecture_formal' ? 'lecture_formal' : 'text';
   const read = async key => String(await db?.getApiKey?.(key) || '').trim();
   const configuredModel = String(payload.endpointId || payload.model || await read(`moma_model_${slot}`) ||
-    (slot === 'lecture_formal' ? await read('moma_model_text') : '') ||
+    (slot === 'lecture_formal' ? await read('moma_model_text') : slot === 'visual_world' ? 'deepseek-v4-pro-fy' : '') ||
     (['course_context', 'schedule'].includes(slot) ? 'deepseek-v4-pro-fy' : '')).trim();
   // MoMA /models and live call verified 2026-10-27: PDF alias returns 404.
   const model = configuredModel === 'deepseek-v4-pro' ? 'deepseek-v4-pro-fy' : configuredModel;

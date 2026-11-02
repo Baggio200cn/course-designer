@@ -1,6 +1,6 @@
 # 验证矩阵（自动生成，勿手改）
 
-> 生成：2026-11-01 · 由 `scripts/gen-knowledge-maps.js` 扫描 `package.json` 与 `scripts/` 产出。
+> 生成：2026-11-02 · 由 `scripts/gen-knowledge-maps.js` 扫描 `package.json` 与 `scripts/` 产出。
 > 原则：**修了什么 → 必须跑什么**。不确定就把改动范围告诉用户，让用户决定。门禁只加不删（H4）。
 
 ## 改了什么 → 跑什么
@@ -19,7 +19,7 @@
 | scripts/deploy/* | `ssh 到服务器跑 deploy.sh 看 healthz` | 部署脚本本身没有单测，只能真跑 |
 | CLAUDE.md / .claude/*.md | `npm run verify:docs` | 入口页 ≤200 行 / DECISIONS 入口 <700 行 / 地图无漂移 |
 
-## `npm run verify:gate` 的组成（70 步，全绿才允许部署重启）
+## `npm run verify:gate` 的组成（72 步，全绿才允许部署重启）
 
 1. `node scripts/verify-extraction-explicit.js`
 2. `node scripts/verify-extraction-timeout.js`
@@ -59,38 +59,40 @@
 36. `node scripts/verify-design-parse.js`
 37. `node scripts/verify-batch-ux.js`
 38. `node scripts/verify-visual-world.js`
-39. `node scripts/verify-image-prompt-sanitize.js`
-40. `node scripts/verify-ppt-layout-pack.js`
-41. `node scripts/verify-ppt-count-consistency.js`
-42. `node scripts/verify-ppt-image-keep.js`
-43. `node scripts/verify-ppt-save-fields.js`
-44. `node scripts/verify-diagram-render.js`
-45. `node scripts/verify-ppt-render-fidelity.js`
-46. `node scripts/verify-courseware-content-quality.js`
-47. `node scripts/verify-image-text-check.js`
-48. `node scripts/verify-library-cleanup.js`
-49. `node scripts/verify-coverage-fix-ruler.js`
-50. `node scripts/verify-lecture-topic.js`
-51. `node scripts/verify-gz-l4-review.js`
-52. `node scripts/verify-eval-instruments.js`
-53. `node scripts/verify-eval-graders.js`
-54. `node scripts/gen-job-channels.js --check`
-55. `node scripts/verify-workflow-integration-v8.js`
-56. `node scripts/verify-migrations-runner-v8.js`
-57. `node scripts/verify-export-content-v8.js`
-58. `node scripts/verify-schedule-hours-conservation.js`
-59. `node scripts/verify-schedule-illustration.js`
-60. `node scripts/verify-schedule-illustration-ui.js`
-61. `node scripts/verify-boot-hardening.js`
-62. `node scripts/verify-home-progress.js`
-63. `node scripts/verify-doc-consistency.js`
-64. `node scripts/verify-workspace-canvas-v1.js`
-65. `node scripts/verify-web-server.js`
-66. `node scripts/verify-render-shim.js`
-67. `node scripts/verify-ui-shell-v49.js`
-68. `node scripts/verify-ui-seeded-v49.js`
-69. `node scripts/verify-ui-flow-v1.js`
-70. `npm run verify:admin-console`
+39. `node scripts/verify-visual-world-candidates.js`
+40. `node scripts/verify-visual-world-ui.js`
+41. `node scripts/verify-image-prompt-sanitize.js`
+42. `node scripts/verify-ppt-layout-pack.js`
+43. `node scripts/verify-ppt-count-consistency.js`
+44. `node scripts/verify-ppt-image-keep.js`
+45. `node scripts/verify-ppt-save-fields.js`
+46. `node scripts/verify-diagram-render.js`
+47. `node scripts/verify-ppt-render-fidelity.js`
+48. `node scripts/verify-courseware-content-quality.js`
+49. `node scripts/verify-image-text-check.js`
+50. `node scripts/verify-library-cleanup.js`
+51. `node scripts/verify-coverage-fix-ruler.js`
+52. `node scripts/verify-lecture-topic.js`
+53. `node scripts/verify-gz-l4-review.js`
+54. `node scripts/verify-eval-instruments.js`
+55. `node scripts/verify-eval-graders.js`
+56. `node scripts/gen-job-channels.js --check`
+57. `node scripts/verify-workflow-integration-v8.js`
+58. `node scripts/verify-migrations-runner-v8.js`
+59. `node scripts/verify-export-content-v8.js`
+60. `node scripts/verify-schedule-hours-conservation.js`
+61. `node scripts/verify-schedule-illustration.js`
+62. `node scripts/verify-schedule-illustration-ui.js`
+63. `node scripts/verify-boot-hardening.js`
+64. `node scripts/verify-home-progress.js`
+65. `node scripts/verify-doc-consistency.js`
+66. `node scripts/verify-workspace-canvas-v1.js`
+67. `node scripts/verify-web-server.js`
+68. `node scripts/verify-render-shim.js`
+69. `node scripts/verify-ui-shell-v49.js`
+70. `node scripts/verify-ui-seeded-v49.js`
+71. `node scripts/verify-ui-flow-v1.js`
+72. `npm run verify:admin-console`
 
 ## package.json 里全部 verify 命令（43 个）
 
@@ -140,7 +142,7 @@
 | `npm run verify:teacher-prefs` | `node scripts/verify-teacher-prefs.js` |
 | `npm run verify:decision-evidence` | `node scripts/verify-decision-evidence.js` |
 
-## scripts/ 下全部 verify 脚本（104 个）
+## scripts/ 下全部 verify 脚本（106 个）
 
 - `scripts/verify-admin-console.js`
 - `scripts/verify-agent-memory.js`
@@ -239,6 +241,8 @@
 - `scripts/verify-ui-seeded-v49.js`
 - `scripts/verify-ui-shell-v49.js`
 - `scripts/verify-user-lock-migration.js`
+- `scripts/verify-visual-world-candidates.js`
+- `scripts/verify-visual-world-ui.js`
 - `scripts/verify-visual-world.js`
 - `scripts/verify-web-extractor.js`
 - `scripts/verify-web-server.js`

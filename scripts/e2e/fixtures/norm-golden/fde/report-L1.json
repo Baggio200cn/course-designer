@@ -466,7 +466,7 @@
         "count": 1,
         "done": true,
         "endAt": "<ts>",
-        "spanMs": 227,
+        "spanMs": 226,
         "spanText": "不足 1 分钟",
         "stage": "schedule",
         "startAt": "<ts>",
@@ -550,7 +550,7 @@
         ]
        }
       ],
-      "totalSpanMs": 2426,
+      "totalSpanMs": 2536,
       "totalSpanText": "不足 1 分钟"
      },
      "stageStats": {

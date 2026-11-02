@@ -45,10 +45,12 @@ const { pptStyleModePatch, isPptStyleMode, pptLayoutByPageType } = require('../.
  * @param {Function} getDeps
  */
 function register(ipcMain, getDeps) {
-  async function createAiClient(payload) {
+  async function createAiClient(payload, purpose) {
     const { db } = getDeps();
-    const config = await resolveProviderConfig({ payload, db });
-    return createAiClientByConfig(config);
+    const config = await resolveProviderConfig({ payload, db, purpose });
+    const client = createAiClientByConfig(config);
+    if (purpose === 'visual_world' && client) client.purpose = purpose;
+    return client;
   }
 
   // 秒停（2026-06-10）：砍掉所有在飞 AI/出图 fetch + 开取消窗口 → 当前正在跑的节立即中止。
@@ -375,12 +377,18 @@ function register(ipcMain, getDeps) {
       // 2026-10-01 锚点保存校验：含品牌 / 课程 / 学校名、引号、英文的新条目拒收并说明原因；存量不静默删，标黄提示改名
       const actx = vwSvc.anchorCtxOf(typeof db.getNotebookById === 'function' ? await db.getNotebookById(notebookId) : null);
       if (payload.checkOnly === true) {   // 面板读取时只查不写：库里存量的不合格条目
-        return { success: true, data: { visualWorld: prev, effectiveMode: vwSvc.effectiveMode(prev), rejected: [], flagged: vwSvc.anchorIssues(prev.anchors, actx) } };
+        return { success: true, data: { visualWorld: prev, effectiveMode: vwSvc.effectiveMode(prev), fingerprint: vwSvc.worldFingerprint(prev), candidate: wf?.visualWorldCandidate || null, history: wf?.visualWorldHistory || [], rejected: [], flagged: vwSvc.anchorIssues(prev.anchors, actx) } };
       }
-      const screened = vwSvc.screenTeacherAnchors({ incoming: Array.isArray(payload.anchors) ? payload.anchors : prev.anchors, prev: prev.anchors, ctx: actx });
-      const next = vwSvc.normalizeWorld({ anchors: screened.anchors, mode: payload.mode || prev.mode, source: 'teacher', updatedAt: new Date().toISOString() });
-      await db.upsertWorkflowState(notebookId, { visualWorld: next });
-      return { success: true, data: { visualWorld: next, effectiveMode: vwSvc.effectiveMode(next), rejected: screened.rejected, flagged: screened.flagged } };
+      if (payload.expectedHash && payload.expectedHash !== vwSvc.worldFingerprint(prev)) return { success: false, error: '锚点库已被修改，请先重新读取，未覆盖现有内容' };
+      const candidate = payload.candidateId ? wf?.visualWorldCandidate : null;
+      if (payload.candidateId && (!candidate || candidate.id !== payload.candidateId || candidate.baseHash !== vwSvc.worldFingerprint(prev))) return { success: false, error: '候选已过期，请重新读取或重新推理；原库保留' };
+      const incoming = candidate ? candidate.visualWorld.anchors : Array.isArray(payload.anchors) ? payload.anchors : prev.anchors;
+      const screened = vwSvc.screenTeacherAnchors({ incoming, prev: prev.anchors, ctx: actx });
+      if (screened.rejected.length) return { success: false, error: '有锚点未通过保存检查，原库保留', data: { rejected: screened.rejected } };
+      const next = vwSvc.normalizeWorld({ anchors: screened.anchors, mode: payload.mode || prev.mode, source: candidate ? 'ai-reviewed' : 'teacher', updatedAt: new Date().toISOString() });
+      const history = prev.anchors.length ? [prev, ...(wf?.visualWorldHistory || [])].slice(0, 5) : (wf?.visualWorldHistory || []);
+      await db.upsertWorkflowState(notebookId, { visualWorld: next, visualWorldHistory: history, visualWorldCandidate: null }, { visualWorld: wf?.visualWorld, visualWorldCandidate: wf?.visualWorldCandidate });
+      return { success: true, data: { visualWorld: next, effectiveMode: vwSvc.effectiveMode(next), rejected: [], flagged: screened.flagged } };
     } catch (e) { return { success: false, error: e.message }; }
   });
   ipcMain.handle('v2:buildVisualWorld', async (event, payload = {}) => {
@@ -399,17 +407,21 @@ function register(ipcMain, getDeps) {
       const refs = (wf && Array.isArray(wf.pptExternalReferences)) ? wf.pptExternalReferences.filter((r) => r && r.confirmed) : [];
       const refSubjects = [].concat(...refs.map((r) => (r.structured && Array.isArray(r.structured.subjects)) ? r.structured.subjects : [])).filter((s) => !vwSvc.looksLikePerson(s));   // 2026-09-27 C4-b
       const seed = vwSvc.seedAnchors({ notebook, courseContext: ctxArt && ctxArt.content, designs, refs });
-      let ai = null;
-      try {
-        const aiClient = await createAiClient(payload);
-        if (aiClient) ai = await vwSvc.extractWithAi({ aiClient, notebook, courseContext: ctxArt && ctxArt.content, designs, materialsDigest: vwSvc.materialsDigest(notebook.courseMaterials), refSubjects });
-      } catch (e) { console.warn('[v2:buildVisualWorld] AI 抽取失败，退回零 AI 种子：' + e.message); }
-      // 合并：AI 抽取在前（更具体），种子补漏。2026-09-08 老师第二版锚点：上一版 39 条旧锚点因老师点过「保存」全成了 from=teacher 被保留，
-      //   垃圾清不掉 → 「重新抽取」默认整个替换（payload.replace !== false），抽完老师再手改；只有明确 replace:false 才保留手加的。
-      const teacherKept = payload.replace === false ? (wf && wf.visualWorld ? vwSvc.normalizeWorld(wf.visualWorld).anchors : []).filter((a) => a.from === 'teacher') : [];
-      const next = vwSvc.normalizeWorld({ anchors: [].concat(teacherKept, ai || [], seed), mode: (wf && wf.visualWorld && wf.visualWorld.mode) || 'auto', source: ai ? 'ai' : 'seed', updatedAt: new Date().toISOString() });
-      await db.upsertWorkflowState(notebookId, { visualWorld: next });
-      return { success: true, data: { visualWorld: next, effectiveMode: vwSvc.effectiveMode(next), aiCount: ai ? ai.length : 0, seedCount: seed.length } };
+      const prev = vwSvc.normalizeWorld(wf?.visualWorld);
+      await event?.__job?.setProgress?.({ text: '正在跨素材推理课程视觉锚点，原库保留，结果将先供审阅' });
+      const aiClient = await createAiClient(payload, 'visual_world');
+      const ai = await vwSvc.extractWithAi({ aiClient, notebook, courseContext: ctxArt && ctxArt.content, designs, refSubjects, onProgress: async ({group,groups}) => { if (await event?.__job?.isCancelled?.()) throw new Error('任务已取消，原库保留'); await event?.__job?.setProgress?.({ text: `视觉推理第${group}/${groups}组；全部成功后供审阅，原库保留` }); } });
+      const teacherKept = payload.replace === false ? prev.anchors.filter(a => a.from === 'teacher') : [];
+      const next = vwSvc.normalizeWorld({ anchors: teacherKept.concat(ai), mode: prev.mode, source: 'ai-candidate', updatedAt: new Date().toISOString() });
+      const candidate = { id: require('crypto').randomUUID(), baseHash: vwSvc.worldFingerprint(prev), visualWorld: next,
+        receipt: ai.receipt, createdAt: next.updatedAt };
+      if (await event?.__job?.isCancelled?.()) return { success:false, error:'任务已取消，未保存候选，原库保留' };
+      // Paid generation creates a reviewable candidate, never replaces the active library.
+      const fresh = await db.getWorkflowState(notebookId);
+      if (vwSvc.worldFingerprint(fresh?.visualWorld) !== candidate.baseHash) return { success: false, error: '推理期间锚点库已修改，未覆盖；请重新读取', data: { candidate } };
+      await db.upsertWorkflowState(notebookId, { visualWorldCandidate: candidate }, { visualWorld: wf?.visualWorld, visualWorldCandidate: wf?.visualWorldCandidate });
+      await event?.__job?.setProgress?.({ text: `候选${next.anchors.length}个，等待老师确认；原库${prev.anchors.length}个保留` });
+      return { success: true, data: { candidate, visualWorld: prev, effectiveMode: vwSvc.effectiveMode(prev), aiCount: ai.length, seedCount: seed.length, applied: false } };
     } catch (e) { return { success: false, error: e.message }; }
   });
 
@@ -422,7 +434,7 @@ function register(ipcMain, getDeps) {
       if (!notebookId || !lessons.length) return { success: false, error: '缺 notebookId / lessons' };
       const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
-      const aiClient = await createAiClient(payload);
+      const aiClient = await createAiClient(payload, 'visual_world');
       if (!aiClient) return { success: false, error: '未配置 AI 客户端' };
       // F59：只返回新提示词不落库；2026-09-08 起走 generateStoryboardAudited（内部仍是 generateVisualStoryboard + 取材审计 + 定点重排）
       const { generateStoryboardAudited, withConcurrency } = require('../../script/ppt-pipeline-v2');
@@ -446,11 +458,11 @@ function register(ipcMain, getDeps) {
         if (!imgPages.length) return;
         const { board, receipt } = await generateStoryboardAudited({
           aiClient,
-          pages: imgPages.map((p) => ({ pageNumber: p.pageNumber, pageType: p.pageType, title: p.title })),
+          pages: imgPages,
           courseName: notebook.name || '课程',
           lessonTopic: String(artifact?.content?.lessonContext?.topic || artifact?.metadata?.topic || ''),
           courseContext,
-          visualWorld,
+          visualWorld: require('../../services/visual-world.service').worldForLesson(visualWorld, ln),
         });
         if (receipt) receipts[ln] = receipt;
         if (!board) return;
@@ -672,7 +684,7 @@ function register(ipcMain, getDeps) {
           externalReferences: refGate.refs,   // 2026-09-29：库为准（库里从未存过参考清单才用 payload 兼容），按模式过滤
           sourceMode,
           visualWorld,
-          visualWorld,
+          storyboardAiClient: await createAiClient(payload, 'visual_world'),
           // 2026-10-01 步骤页版式迁进学校规范包：页型 → 默认版式按本课程的规范包（课程快照优先 → 内置判定），只经 teaching-mode 门面
           pptLayoutByPageType: pptLayoutByPageType(notebook || {}),
           adultLearners: require('../../../shared/teaching-mode').isAdultLearners(notebook || {}),   // 2026-10-04 成人学员不称「同学们」
