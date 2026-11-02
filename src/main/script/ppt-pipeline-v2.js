@@ -683,7 +683,7 @@ function pickMetaphorLibrary(matchText) {
   } catch (_) { return ''; }
 }
 
-async function generateVisualStoryboard({ aiClient, pages, courseName, lessonTopic, courseContext = {}, visualWorld = null, strict = false }) {
+async function generateVisualStoryboard({ aiClient, pages, courseName, lessonTopic, courseContext = {}, visualWorld = null, strict = false, overviewPages = pages, completedBoard = null }) {
   try {
     if (!aiClient || !Array.isArray(pages) || !pages.length) return null;
     const systemPrompt = require('../services/visual-world.service').assembleVisualPrompt('ppt-visual-storyboard');
@@ -699,14 +699,16 @@ async function generateVisualStoryboard({ aiClient, pages, courseName, lessonTop
     ].filter(Boolean).join(' '));
     const userPrompt = [
       `## 课程：${courseName || ''} · 本节主题：${lessonTopic || ''}`,
-      `## 本节页面清单（为每页设计一个意象）`,
-      ...pages.map((p) => `${p.pageNumber || '?'}. 【${p.pageType || ''}】${p.title || ''}${vwOn ? `（${vwSvc.CLASS_LABEL[vwSvc.classifyPage(p)]}）` : ''}`),
+      `## 本节完整概览（用于前后衔接，当前组之外不要输出）`,
+      ...overviewPages.map((p) => `${p.pageNumber || '?'}. 【${p.pageType || ''}】${p.title || ''}${vwOn ? `（${vwSvc.CLASS_LABEL[vwSvc.classifyPage(p)]}）` : ''}`),
+      `## 本次仅输出页号：${pages.map(p => p.pageNumber).join('、')}` ,
+      completedBoard?.size ? `## 已编排画面（不可重复主体，保留全节节奏）\n${JSON.stringify([...completedBoard].map(([page,b]) => ({page, method:b.method, visual:b.visual, anchors:b.anchors})))}` : '',
       JSON.stringify({ pageEvidence: pages.map(p => ({ page: p.pageNumber, content: String(p.visualSourceContent || p.keyContent || p.summary || '').slice(0, 1200) })) }),
       anchorBlock,
       strict ? '\n### ⚠ 这是定点重排：上一轮这几页的 visual 没有落在本课世界里。每页必须逐字用到 1–3 个锚点词，写进 anchors 字段。' : '',
       libBlock ? `\n## 隐喻库参考（第一期精选——优先选用或化用；有更贴合本页概念的自创意象也欢迎）\n${libBlock}` : '',
     ].filter(Boolean).join('\n');
-    const raw = await aiClient.chatJson({ systemPrompt, userPrompt, temperature: 0.7, maxTokens: aiClient.purpose === 'visual_world' ? 12000 : 2000 });
+    const raw = await aiClient.chatJson({ systemPrompt, userPrompt, temperature: 0.7, maxTokens: aiClient.purpose === 'visual_world' ? 6000 : 2000 });
     if (aiClient.lastMeta?.finishReason === 'length') throw new Error('视觉叙事板输出截断，未当作完整画面方案');
     const parsed = (raw && typeof raw === 'object') ? raw : JSON.parse(String(raw || '{}').replace(/^```(?:json)?/m, '').replace(/```$/m, ''));
     const board = Array.isArray(parsed?.board) ? parsed.board : null;
@@ -719,52 +721,41 @@ async function generateVisualStoryboard({ aiClient, pages, courseName, lessonTop
     return byPage.size ? byPage : null;
   } catch (e) {
     if (stopsBatch(e)) throw e;
-    console.warn('[ppt-pipeline-v2] 视觉叙事板生成失败（不阻断，回落逐页自拟）：' + e.message);
+    console.warn('[ppt-pipeline-v2] 视觉叙事板本组未获有效方案：' + e.message);
     return null;
   }
 }
 
-/**
- * 叙事板 + 取材审计 + 定点重排（2026-09-08）：course 档下没落在本课世界里的页只重排那几页；返回 { board, receipt }。
- * 没有锚点库 / 安全阀关 → 与旧行为一致（receipt.mode = 'analogy'，不重排）。
- */
-async function generateStoryboardAudited({ aiClient, pages, courseName, lessonTopic, courseContext = {}, visualWorld = null, log = (m) => console.log(m) }) {
+/** Bounded groups, whole-lesson context, then the existing provenance check. */
+async function generateStoryboardAudited({ aiClient, pages, courseName, lessonTopic, courseContext = {}, visualWorld = null, log = (m) => console.log(m), allowPartial = false, onProgress, overviewPages = pages }) {
   const vwSvc = require('../services/visual-world.service');
-  const board = await generateVisualStoryboard({ aiClient, pages, courseName, lessonTopic, courseContext, visualWorld });
-  if (!board) return { board: null, receipt: vwSvc.auditStoryboard({ board: null, pages, vw: visualWorld }) };
-  if (!(vwSvc.enabled() && visualWorld && vwSvc.activeAnchors(visualWorld).length)) return { board, receipt: { mode: 'analogy', summary: '配图取材账单：未建本课视觉世界，按旧规则取材' } };
-  const generate = ({ pages: sub, strict }) => generateVisualStoryboard({ aiClient, pages: sub, courseName, lessonTopic, courseContext, visualWorld, strict });
+  const { runStoryboardBatches } = require('../services/storyboard-batches');
+  const requested = new Set(pages.map(p => Number(p.pageNumber)));
+  const retained = new Map(overviewPages.filter(p => !requested.has(Number(p.pageNumber)) && p.imagePrompt?.trim())
+    .map(p => [Number(p.pageNumber), { visual: p.imagePrompt, method: p.visualReview?.method || '' }]));
+  const result = await runStoryboardBatches({ pages, onProgress, generate: (sub, completedBoard) =>
+    generateVisualStoryboard({ aiClient, pages: sub, overviewPages, completedBoard: new Map([...retained, ...completedBoard]), courseName, lessonTopic, courseContext, visualWorld }) });
+  if (result.failure && !allowPartial) throw new Error(result.failure.message);
+  const board = result.board;
+  const audit = vwSvc.auditStoryboard({ board, pages, vw: visualWorld });
+  const callReceipt = { groups: result.groups, incomplete: !!result.failure || result.missingPages.length > 0, missingPages: result.missingPages, failure: result.failure };
+  if (result.failure || !board.size || !(vwSvc.enabled() && visualWorld && vwSvc.activeAnchors(visualWorld).length)) {
+    return { board, receipt: { ...audit, ...callReceipt } };
+  }
+  let correctionReceipt = null, correctionError = null;
+  const generate = async ({ pages: sub, strict }) => {
+    let correction;
+    try { correction = await runStoryboardBatches({ pages: sub, generate: (part, done) =>
+      generateVisualStoryboard({ aiClient, pages: part, overviewPages, completedBoard: new Map([...retained, ...board, ...done]), courseName, lessonTopic, courseContext, visualWorld, strict }) });
+    } catch (e) { correctionError = e; throw e; }
+    correctionReceipt = { groups: correction.groups, missingPages: correction.missingPages, failure: correction.failure };
+    return correction.board;
+  };
   const r = await vwSvc.reworkStoryboard({ board, pages, vw: visualWorld, generate, log });
-  log('[ppt-pipeline-v2] ' + r.receipt.summary);
-  return r;
-}
-
-/**
- * 叙事板 + 取材审计 + 定点重排（2026-09-08）：course 档下没落在本课世界里的页只重排那几页；返回 { board, receipt }。
- * 没有锚点库 / 安全阀关 → 与旧行为一致（receipt.mode = 'analogy'，不重排）。
- */
-async function generateStoryboardAudited({ aiClient, pages, courseName, lessonTopic, courseContext = {}, visualWorld = null, log = (m) => console.log(m) }) {
-  const vwSvc = require('../services/visual-world.service');
-  const board = await generateVisualStoryboard({ aiClient, pages, courseName, lessonTopic, courseContext, visualWorld });
-  if (!board) return { board: null, receipt: vwSvc.auditStoryboard({ board: null, pages, vw: visualWorld }) };
-  if (!(vwSvc.enabled() && visualWorld && vwSvc.activeAnchors(visualWorld).length)) return { board, receipt: { mode: 'analogy', summary: '配图取材账单：未建本课视觉世界，按旧规则取材' } };
-  const generate = ({ pages: sub, strict }) => generateVisualStoryboard({ aiClient, pages: sub, courseName, lessonTopic, courseContext, visualWorld, strict });
-  const r = await vwSvc.reworkStoryboard({ board, pages, vw: visualWorld, generate, log });
-  log('[ppt-pipeline-v2] ' + r.receipt.summary);
-  return r;
-}
-
-/**
- * 叙事板 + 取材审计 + 定点重排（2026-09-08）：course 档下没落在本课世界里的页只重排那几页；返回 { board, receipt }。
- * 没有锚点库 / 安全阀关 → 与旧行为一致（receipt.mode = 'analogy'，不重排）。
- */
-async function generateStoryboardAudited({ aiClient, pages, courseName, lessonTopic, courseContext = {}, visualWorld = null, log = (m) => console.log(m) }) {
-  const vwSvc = require('../services/visual-world.service');
-  const board = await generateVisualStoryboard({ aiClient, pages, courseName, lessonTopic, courseContext, visualWorld });
-  if (!board) return { board: null, receipt: vwSvc.auditStoryboard({ board: null, pages, vw: visualWorld }) };
-  if (!(vwSvc.enabled() && visualWorld && vwSvc.activeAnchors(visualWorld).length)) return { board, receipt: { mode: 'analogy', summary: '配图取材账单：未建本课视觉世界，按旧规则取材' } };
-  const generate = ({ pages: sub, strict }) => generateVisualStoryboard({ aiClient, pages: sub, courseName, lessonTopic, courseContext, visualWorld, strict });
-  const r = await vwSvc.reworkStoryboard({ board, pages, vw: visualWorld, generate, log });
+  if (correctionError) throw correctionError;
+  if (correctionReceipt?.failure && !allowPartial) throw new Error(correctionReceipt.failure.message);
+  r.receipt = { ...r.receipt, ...callReceipt, correction: correctionReceipt };
+  if (correctionReceipt?.failure) { r.receipt.failure = correctionReceipt.failure; r.receipt.incomplete = true; }
   log('[ppt-pipeline-v2] ' + r.receipt.summary);
   return r;
 }

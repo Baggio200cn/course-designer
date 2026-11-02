@@ -61,6 +61,18 @@
    "userSha": "afb813d1fb08e5ad6212f20e31bdbee0cdae1baf77911eccfc81c27f0af1d08a"
   },
   {
+   "sha256": "7b0f55ee16595539246bfc0baa13c2b6128bae888a7a58fddaff5b7edfcc9b00",
+   "endpoint": "/api/v3/chat/completions",
+   "model": "ep-golden-text",
+   "temperature": 0.7,
+   "max_tokens": 6000,
+   "response_format": null,
+   "reasoning_effort": "high",
+   "extraKeys": [],
+   "systemSha": "636fd3e2f10998d0e2e0514ed6ef69e63d16b6c0bc274fe063e67791ea18efda",
+   "userSha": "e751f71c755dae6e94f50873bacc0728ec96293e3b16ad93e9b950f9b07cb613"
+  },
+  {
    "sha256": "84e974b4c35cd1734d89d6483b456ad91b08e1794e866addbc110cd6111761dc",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
@@ -73,18 +85,6 @@
    "userSha": "9a531257a04b5fe91c0170f01d4ac514cbf4b8d82fac76acc9aa384c53c853a0"
   },
   {
-   "sha256": "8d8ef80ddc830d4448d5b5f38265ae43816a0cc8e0d0458ccf150b0ccceb9be5",
-   "endpoint": "/api/v3/chat/completions",
-   "model": "ep-golden-text",
-   "temperature": 0.7,
-   "max_tokens": 12000,
-   "response_format": null,
-   "reasoning_effort": "high",
-   "extraKeys": [],
-   "systemSha": "636fd3e2f10998d0e2e0514ed6ef69e63d16b6c0bc274fe063e67791ea18efda",
-   "userSha": "c4908a712b01a524f4c82dae1efa8d551ad2f3085f26b6bdae56337589ef0655"
-  },
-  {
    "sha256": "a818f103937e98ed781df537bdb7d085d3bf34f2cb1e56ab49ac0ed4ea819d5e",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
@@ -95,6 +95,18 @@
    "extraKeys": [],
    "systemSha": "4df60ceb99dfff93039dfc713bfe5a5b4e209cca1cb38cb1e5cb7a56a611311e",
    "userSha": "8e27da1ab3215381adc5791c639fd4e896958af26ca776a2c0e7988471d7faa2"
+  },
+  {
+   "sha256": "bd33c3ff3a0eb1ed3a0eb6474891779fc49ef32fa130f1dff8fbd7868a6fc632",
+   "endpoint": "/api/v3/chat/completions",
+   "model": "ep-golden-text",
+   "temperature": 0.7,
+   "max_tokens": 6000,
+   "response_format": null,
+   "reasoning_effort": "high",
+   "extraKeys": [],
+   "systemSha": "636fd3e2f10998d0e2e0514ed6ef69e63d16b6c0bc274fe063e67791ea18efda",
+   "userSha": "013347e7fb9171803466433db93f20562669b31661f58bc5f510a8528d141e29"
   },
   {
    "sha256": "dbc1ccb169430a25c0e68ec3b72216e7d0e49053256a3d4ab5607c684700659b",

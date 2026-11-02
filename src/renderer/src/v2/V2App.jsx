@@ -2418,16 +2418,20 @@ export default function V2App() {
     } catch(e) { setImagePromptPreview(p=>p?{...p,_saving:false,error:e.message}:p); }
   };
 
-  const reorderImagePrompts = async () => {
+  const reorderImagePrompts = async (options = {}) => {
     const current=imagePromptPreview;
     if (!current || current._regen || current._saving) return;
-    setImagePromptPreview(p=>({...p,_regen:true,error:''}));
+    const targets=options.pendingOnly ? current.items.filter(p=>p.visualReview?.route==='pending') : current.items;
+    if (!targets.length) return;
+    const targetKeys=new Set(targets.map(p=>`${p._lessonNumber}:${p.pageNumber}`));
+    setImagePromptPreview(p=>({...p,_regen:true,error:'',notice:''}));
     try {
-      const lessons=[...new Set(current.items.map(p=>Number(p._lessonNumber)).filter(Boolean))];
-      const r=await api.pptStoryboardPromptsV2({notebookId:selectedNotebookId,lessons,pages:current.items});
+      const lessons=[...new Set(targets.map(p=>Number(p._lessonNumber)).filter(Boolean))];
+      const r=await api.pptStoryboardPromptsV2({notebookId:selectedNotebookId,lessons,pages:targets,overviewPages:current.items});
       if (!r?.success) throw new Error(r?.error || '重排失败');
       const byPage=new Map((r.data?.pages || []).map(p=>[`${p._lessonNumber}:${p.pageNumber}`,p]));
-      setImagePromptPreview(prev=>prev?{...prev,items:prev.items.map(p=>{
+      setImagePromptPreview(prev=>prev?{...prev,notice:r.data?.warning || '',items:prev.items.map(p=>{
+        if (!targetKeys.has(`${p._lessonNumber}:${p.pageNumber}`)) return p;
         const next=byPage.get(`${p._lessonNumber}:${p.pageNumber}`);
         return next ? {...next,id:p.id} : {...p,imagePrompt:'',visualReview:{version:1,route:'pending',confirmed:false,issues:['本页未返回新方案，旧提示词已清除。']}};
       })}:prev);

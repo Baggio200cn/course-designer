@@ -243,7 +243,7 @@ const FORCED_FIVE_RE = /必须 5 段|严格 5 段|必须\*\*严格 5 段|5 段�
     const aiClient = { chatJson: async (o) => {
       log.push(o);
       if (/大纲生成器/.test(o.systemPrompt.slice(0, 60))) return JSON.stringify({ pages: outlinePages });
-      if (/叙事板/.test(o.systemPrompt.slice(0, 60))) return JSON.stringify({ board: [] });
+      if (/ppt-visual-storyboard/.test(o.systemPrompt)) return JSON.stringify({ board: o.userPrompt.match(/本次仅输出页号：([^\n]+)/)[1].split('、').map(page => ({page:Number(page),visual:'教学实训场景示意'})) });
       return JSON.stringify({ title: 'T', keyContent: ['具体内容一二三四五六七八九十', '具体内容甲乙丙丁戊己庚辛壬癸', '具体内容子丑寅卯辰巳午未申酉'], layoutType: 'bullet-list' });
     } };
     const r = await pp.generatePptPlanV2({ courseTheme: require('../src/shared/reference-theme').resolveReferenceTheme(require('./deploy/fixtures/nightly-ppt-references.json')), designContent: design, lessonMeta: design.lessonMeta, courseName: 'C', totalHours: 2, aiClient, concurrency: 1 });

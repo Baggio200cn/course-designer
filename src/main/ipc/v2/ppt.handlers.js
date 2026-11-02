@@ -450,8 +450,9 @@ function register(ipcMain, getDeps) {
       };
       const prompts = {};
       let boardPages = 0;
-      // 2026-09-08 老师拍板「A+B」：各节叙事板互不依赖 → 4 路并行（与课件页面并行同一个 withConcurrency）
-      await withConcurrency(lessons, 4, async (ln) => {
+      let pausedReason = '';
+      // Serialize lesson groups: do not multiply gateway load or start more paid calls after failure.
+      await withConcurrency(lessons, 1, async (ln) => {
         const artifact = byLesson.get(ln);
         const storedPages = Array.isArray(artifact?.content?.pptPages) ? artifact.content.pptPages
           : Array.isArray(artifact?.content?.pages) ? artifact.content.pages : [];
@@ -461,15 +462,19 @@ function register(ipcMain, getDeps) {
         const aiPages = imgPages.filter(p => vr.routePage(p) !== 'diagram');
         const aiClient = payload.checkOnly || !aiPages.length ? null : await createAiClient(payload, 'visual_world');
         if (!payload.checkOnly && aiPages.length && !aiClient) throw new Error('未配置视觉编排模型');
-        const { board, receipt } = payload.checkOnly || !aiPages.length ? { board: null, receipt: null } : await generateStoryboardAudited({
+        const { board, receipt } = payload.checkOnly || !aiPages.length || pausedReason ? { board: null, receipt: null } : await generateStoryboardAudited({
           aiClient,
           pages: aiPages,
+          overviewPages: (Array.isArray(payload.overviewPages) ? payload.overviewPages.filter(p => Number(p._lessonNumber) === ln) : pages),
+          allowPartial: true,
+          onProgress: async p => event?.__job?.setProgress?.({ text: `第${ln}节意象编排：第${p.group}/${p.totalGroups}组，已返回${p.completed}/${p.total}页；每组最多4页` }),
           courseName: notebook.name || '课程',
           lessonTopic: String(artifact?.content?.lessonContext?.topic || artifact?.metadata?.topic || ''),
           courseContext,
           visualWorld: require('../../services/visual-world.service').worldForLesson(visualWorld, ln),
         });
         if (receipt) receipts[ln] = receipt;
+        if (receipt?.failure) pausedReason = receipt.failure.message;
         for (const p of imgPages) {
           const b = board?.get(Number(p.pageNumber));
           const next = vr.makeReview({ ...p, _lessonNumber:ln }, { world:visualWorld, lessonNumber:ln, board:b, reordering:!payload.checkOnly, fingerprint:worldFingerprint });
@@ -477,7 +482,7 @@ function register(ipcMain, getDeps) {
           if (next.visualReview.route === 'ai') { prompts[p.id] = next.imagePrompt; boardPages++; }
         }
       });
-      return { success: true, data: { prompts, count: boardPages, receipts, pages:reviewedPages, counts:vr.counts(reviewedPages) } };
+      return { success: true, data: { prompts, count: boardPages, receipts, pages:reviewedPages, counts:vr.counts(reviewedPages), warning: pausedReason ? `编排已暂停，已返回的新方案保留；其余页标为待修订，不沿用旧词。${pausedReason}` : '' } };
     } catch (e) {
       console.error('[v2:pptStoryboardPrompts] 异常：', e);
       return { success: false, error: e.message };
