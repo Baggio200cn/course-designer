@@ -24,7 +24,7 @@
 'use strict';
 
 const FONT = '"Microsoft YaHei","PingFang SC","Source Han Sans SC",sans-serif';
-const PALETTE = ['#2b5876', '#3a8891', '#c0392b', '#8e44ad', '#16a085', '#d35400', '#2980b9'];
+const PALETTE = ['var(--diagram-accent)'];
 
 function esc(s) {
   return String(s == null ? '' : s)
@@ -43,11 +43,12 @@ function wrapText(s, perLine) {
   return lines.length ? lines : [''];
 }
 
-function htmlDoc(bodyInner, accent) {
-  const a = /^#[0-9a-fA-F]{6}$/.test(String(accent || '')) ? accent : '#2b5876';
+function htmlDoc(bodyInner, accent, theme) {
+  const a = /^#[0-9a-fA-F]{6}$/.test(String(accent || '')) ? accent : 'var(--diagram-accent)';
   return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><style>
+  :root{--diagram-bg:${theme?.background || '#FFFFFF'};--diagram-text:${theme?.textColor || '#111111'};--diagram-accent:${theme?.accentColor || '#333333'};}
   *{box-sizing:border-box;margin:0;padding:0;}
-  body{font-family:${FONT};background:#ffffff;color:#1f2937;width:1280px;padding:28px 32px;}
+  body{font-family:${theme ? esc(theme.bodyFont) : FONT};background:var(--diagram-bg);color:var(--diagram-text);width:1280px;padding:28px 32px;}
   .dttl{font-size:26px;font-weight:800;color:${a};margin-bottom:6px;}
   .dband{width:64px;height:4px;background:${a};border-radius:2px;margin-bottom:18px;}
   </style></head><body>${bodyInner}</body></html>`;
@@ -66,13 +67,13 @@ function mindmapBody({ title, center, branches = [], accentColor }) {
   const chx0 = 720, chW = 470;                      // 子节点区
 
   const parts = [];
-  parts.push(`<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" font-family='${FONT}'>`);
+  parts.push(`<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" font-family='inherit'>`);
   // 中心节点
   const a = /^#[0-9a-fA-F]{6}$/.test(String(accentColor || '')) ? accentColor : PALETTE[0];
   parts.push(`<rect x="${cx0}" y="${ccy - 46}" width="${cxW}" height="92" rx="14" fill="${a}"/>`);
   wrapText(clip(center || title || '核心', 16), 8).slice(0, 2).forEach((ln, i, arr) => {
     const yy = ccy + (i - (arr.length - 1) / 2) * 26 + 7;
-    parts.push(`<text x="${cx0 + cxW / 2}" y="${yy}" fill="#fff" font-size="20" font-weight="700" text-anchor="middle">${esc(ln)}</text>`);
+    parts.push(`<text x="${cx0 + cxW / 2}" y="${yy}" fill="var(--diagram-bg)" font-size="20" font-weight="700" text-anchor="middle">${esc(ln)}</text>`);
   });
   // 分支 + 连线 + 子节点
   list.forEach((b, i) => {
@@ -83,7 +84,7 @@ function mindmapBody({ title, center, branches = [], accentColor }) {
     const mx = (x1 + x2) / 2;
     parts.push(`<path d="M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}" stroke="${color}" stroke-width="2.5" fill="none" opacity="0.7"/>`);
     // 分支节点
-    parts.push(`<rect x="${bx0}" y="${by - 28}" width="${bxW}" height="56" rx="10" fill="#f8fafc" stroke="${color}" stroke-width="2"/>`);
+    parts.push(`<rect x="${bx0}" y="${by - 28}" width="${bxW}" height="56" rx="10" fill="var(--diagram-bg)" stroke="${color}" stroke-width="2"/>`);
     parts.push(`<text x="${bx0 + 16}" y="${by + 7}" fill="${color}" font-size="18" font-weight="700">${esc(clip(b.label, 12))}</text>`);
     // 子节点（竖排小条）
     const kids = (Array.isArray(b.children) ? b.children : []).slice(0, 3);
@@ -93,9 +94,9 @@ function mindmapBody({ title, center, branches = [], accentColor }) {
       const ky = by - totalH / 2 + j * (kh + gap) + kh / 2;
       // 短连线 分支右缘 → 子条左缘
       parts.push(`<line x1="${bx0 + bxW}" y1="${by}" x2="${chx0}" y2="${ky}" stroke="${color}" stroke-width="1.5" opacity="0.5"/>`);
-      parts.push(`<rect x="${chx0}" y="${ky - kh / 2}" width="${chW}" height="${kh}" rx="7" fill="#fff" stroke="#cbd5e1" stroke-width="1"/>`);
+      parts.push(`<rect x="${chx0}" y="${ky - kh / 2}" width="${chW}" height="${kh}" rx="7" fill="var(--diagram-bg)" stroke="var(--diagram-accent)" stroke-width="1"/>`);
       parts.push(`<circle cx="${chx0 + 12}" cy="${ky}" r="3.5" fill="${color}"/>`);
-      parts.push(`<text x="${chx0 + 24}" y="${ky + 5}" fill="#334155" font-size="14.5">${esc(clip(c, 30))}</text>`);
+      parts.push(`<text x="${chx0 + 24}" y="${ky + 5}" fill="var(--diagram-text)" font-size="14.5">${esc(clip(c, 30))}</text>`);
     });
   });
   parts.push(`</svg>`);
@@ -106,17 +107,17 @@ function mindmapBody({ title, center, branches = [], accentColor }) {
 /* ── 流程图（纵向步骤 + 箭头，SVG）── */
 function flowchartBody({ title, steps = [], accentColor }) {
   const list = (Array.isArray(steps) ? steps : []).slice(0, 8);
-  const a = /^#[0-9a-fA-F]{6}$/.test(String(accentColor || '')) ? accentColor : PALETTE[1];
+  const a = /^#[0-9a-fA-F]{6}$/.test(String(accentColor || '')) ? accentColor : PALETTE[0];
   const boxW = 760, boxH = 76, gap = 34, x0 = (1216 - boxW) / 2;
   const H = 24 + list.length * (boxH + gap);
-  const parts = [`<svg width="1216" height="${Math.max(120, H)}" viewBox="0 0 1216 ${Math.max(120, H)}" xmlns="http://www.w3.org/2000/svg" font-family='${FONT}'>`];
+  const parts = [`<svg width="1216" height="${Math.max(120, H)}" viewBox="0 0 1216 ${Math.max(120, H)}" xmlns="http://www.w3.org/2000/svg" font-family='inherit'>`];
   list.forEach((s, i) => {
     const y = 12 + i * (boxH + gap);
-    parts.push(`<rect x="${x0}" y="${y}" width="${boxW}" height="${boxH}" rx="12" fill="#f8fafc" stroke="${a}" stroke-width="2"/>`);
+    parts.push(`<rect x="${x0}" y="${y}" width="${boxW}" height="${boxH}" rx="12" fill="var(--diagram-bg)" stroke="${a}" stroke-width="2"/>`);
     parts.push(`<circle cx="${x0 + 34}" cy="${y + boxH / 2}" r="20" fill="${a}"/>`);
-    parts.push(`<text x="${x0 + 34}" y="${y + boxH / 2 + 7}" fill="#fff" font-size="20" font-weight="800" text-anchor="middle">${i + 1}</text>`);
-    parts.push(`<text x="${x0 + 70}" y="${y + (s.desc ? 30 : boxH / 2 + 7)}" fill="#0f172a" font-size="18" font-weight="700">${esc(clip(s.title || s, 26))}</text>`);
-    if (s.desc) parts.push(`<text x="${x0 + 70}" y="${y + 54}" fill="#64748b" font-size="14">${esc(clip(s.desc, 42))}</text>`);
+    parts.push(`<text x="${x0 + 34}" y="${y + boxH / 2 + 7}" fill="var(--diagram-bg)" font-size="20" font-weight="800" text-anchor="middle">${i + 1}</text>`);
+    parts.push(`<text x="${x0 + 70}" y="${y + (s.desc ? 30 : boxH / 2 + 7)}" fill="var(--diagram-text)" font-size="18" font-weight="700">${esc(clip(s.title || s, 26))}</text>`);
+    if (s.desc) parts.push(`<text x="${x0 + 70}" y="${y + 54}" fill="var(--diagram-text)" font-size="14">${esc(clip(s.desc, 42))}</text>`);
     if (i < list.length - 1) {
       const ay = y + boxH, ay2 = y + boxH + gap;
       parts.push(`<line x1="608" y1="${ay}" x2="608" y2="${ay2 - 6}" stroke="${a}" stroke-width="2.5"/>`);
@@ -135,9 +136,9 @@ function compareBody({ title, columns = [], accentColor }) {
   const colHtml = cols.map((c, i) => {
     const color = PALETTE[i % PALETTE.length];
     const pts = (Array.isArray(c.points) ? c.points : []).slice(0, 6)
-      .map((p) => `<li style="margin:7px 0;line-height:1.5;color:#334155;font-size:15px;">${esc(clip(p, 40))}</li>`).join('');
+      .map((p) => `<li style="margin:7px 0;line-height:1.5;color:var(--diagram-text);font-size:15px;">${esc(clip(p, 40))}</li>`).join('');
     return `<div style="flex:1;border:2px solid ${color};border-radius:12px;overflow:hidden;">
-      <div style="background:${color};color:#fff;font-size:18px;font-weight:700;padding:12px 16px;text-align:center;">${esc(clip(c.header, 18))}</div>
+      <div style="background:${color};color:var(--diagram-bg);font-size:18px;font-weight:700;padding:12px 16px;text-align:center;">${esc(clip(c.header, 18))}</div>
       <ul style="list-style:none;padding:14px 18px;">${pts}</ul></div>`;
   }).join('');
   const ttl = title ? `<div class="dttl">${esc(clip(title, 30))}</div><div class="dband"></div>` : '';
@@ -151,11 +152,11 @@ function cardsBody({ title, cards = [], accentColor }) {
     const color = PALETTE[i % PALETTE.length];
     const letter = String.fromCharCode(65 + i);
     const pts = (Array.isArray(c.points) ? c.points : []).slice(0, 4)
-      .map((p) => `<li style="margin:5px 0;line-height:1.5;color:#334155;font-size:14px;">${esc(clip(p, 34))}</li>`).join('');
-    return `<div style="border:1px solid #e2e8f0;border-left:5px solid ${color};border-radius:10px;padding:14px 16px;background:#fff;">
+      .map((p) => `<li style="margin:5px 0;line-height:1.5;color:var(--diagram-text);font-size:14px;">${esc(clip(p, 34))}</li>`).join('');
+    return `<div style="border:1px solid var(--diagram-accent);border-left:5px solid ${color};border-radius:10px;padding:14px 16px;background:var(--diagram-bg);">
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
         <span style="font-size:26px;font-weight:800;color:${color};">${letter}</span>
-        <span style="font-size:17px;font-weight:700;color:#0f172a;">${esc(clip(c.title, 16))}</span></div>
+        <span style="font-size:17px;font-weight:700;color:var(--diagram-text);">${esc(clip(c.title, 16))}</span></div>
       <ul style="list-style:none;padding-left:36px;">${pts}</ul></div>`;
   }).join('');
   const ttl = title ? `<div class="dttl">${esc(clip(title, 30))}</div><div class="dband"></div>` : '';
@@ -169,10 +170,10 @@ function checklistBody({ title, items = [], accentColor }) {
     const seg = String(it).split(/[:：]/);
     const head = seg.length > 1 ? seg[0].trim() : String(it);
     const desc = seg.length > 1 ? seg.slice(1).join('：').trim() : '';
-    return `<div style="display:flex;align-items:flex-start;gap:12px;padding:11px 14px;border:1px solid #e2e8f0;border-radius:8px;background:#fff;margin-bottom:9px;">
+    return `<div style="display:flex;align-items:flex-start;gap:12px;padding:11px 14px;border:1px solid var(--diagram-accent);border-radius:8px;background:var(--diagram-bg);margin-bottom:9px;">
       <span style="flex:none;width:22px;height:22px;border:2px solid ${acc};border-radius:5px;display:inline-block;margin-top:2px;"></span>
-      <div><div style="font-size:16px;font-weight:700;color:#0f172a;line-height:1.4;">${esc(clip(head, 26))}</div>
-      ${desc ? `<div style="font-size:13px;color:#475569;margin-top:3px;line-height:1.5;">${esc(clip(desc, 44))}</div>` : ''}</div></div>`;
+      <div><div style="font-size:16px;font-weight:700;color:var(--diagram-text);line-height:1.4;">${esc(clip(head, 26))}</div>
+      ${desc ? `<div style="font-size:13px;color:var(--diagram-text);margin-top:3px;line-height:1.5;">${esc(clip(desc, 44))}</div>` : ''}</div></div>`;
   }).join('');
   const ttl = title ? `<div class="dttl">${esc(clip(title, 30))}</div><div class="dband"></div>` : '';
   return `${ttl}<div>${list}</div>`;
@@ -185,8 +186,9 @@ const NORMALIZE_TYPE = { mindmap: 'mindmap', 'mind-map': 'mindmap', hierarchy: '
  *   导出 / 合成图的流程图页顶部已有标题条，流程图自带标题会被标题条压住、与页标题重复。
  */
 function buildDiagramHtml(diagram, opts = {}) {
+  const theme = opts.courseTheme ? require('../../shared/reference-theme').requireTheme(opts.courseTheme) : null;
   const d0 = diagram && typeof diagram === 'object' ? diagram : {};
-  const d = opts && opts.showTitle === false ? { ...d0, title: '' } : d0;
+  const d = { ...d0, ...(opts.showTitle === false ? { title: '' } : {}), ...(theme ? { accentColor: theme.accentColor } : {}) };
   const type = NORMALIZE_TYPE[String(d.diagramType || '').toLowerCase()] || 'cards';
   let body;
   if (type === 'mindmap') body = mindmapBody(d);
@@ -194,7 +196,7 @@ function buildDiagramHtml(diagram, opts = {}) {
   else if (type === 'compare') body = compareBody(d);
   else if (type === 'checklist') body = checklistBody(d);
   else body = cardsBody(d);
-  return htmlDoc(body, d.accentColor);
+  return htmlDoc(body, theme?.accentColor || d.accentColor, theme);
 }
 
 /** 判断一个 page/diagram 是否为"内容图"（应走渲染器而非文生图）*/

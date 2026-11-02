@@ -39,6 +39,7 @@ function fakeDb(outlines) {
     getArtifactById: async (id) => arts.find((a) => a.id === id) || null,
     updateArtifact: async (id, patch) => { await new Promise((r) => setTimeout(r, 5)); const a = arts.find((x) => x.id === id); updates.push({ id, patch }); if (a && patch.content) a.content = patch.content; return a; },
     getNotebookById: async () => ({ id: 7, name: '漫剧课' }),
+    getWorkflowState: async () => ({ pptExternalReferences: require('./deploy/fixtures/nightly-ppt-references.json') }),
   };
 }
 
@@ -91,7 +92,12 @@ function fakeDb(outlines) {
   const progress = [];
   const job = { id: 77, attempt: 1, checkpoint: cp, setProgress: async (p) => progress.push(p), setCheckpoint: async (o) => { cp = { ...cp, ...o }; }, isCancelled: () => false };
   const pages = [{ id: 'p0', pageNumber: 9, _lessonNumber: 1, needImage: true, imagePrompt: '早就画完' }, { id: 'p1', pageNumber: 1, _lessonNumber: 1, needImage: true, imagePrompt: '场记板特写' }, { id: 'p2', pageNumber: 2, _lessonNumber: 1, needImage: true, imagePrompt: '分镜工程表' }, { id: 'q1', pageNumber: 1, _lessonNumber: 2, needImage: true, imagePrompt: '数位板' }];
-  const r1 = await regs.get('v2:imageBatchRun')({ __job: job }, { notebookId: 7, pages, templateKey: 'magazine_editorial', template: { variant: 'magazine' }, courseName: '', globalImageStyle: '暖色扁平' });
+  const compositeThemes = [];
+  const originalComposite = sc.compositeOnServer;
+  sc.compositeOnServer = async args => { compositeThemes.push(args.template); return ''; };
+  const r1 = await regs.get('v2:imageBatchRun')({ __job: job }, { notebookId: 7, pages, templateKey: 'magazine_editorial', template: { variant: 'magazine', background: '#2563EB', accentColor: '#2E86DE' }, courseName: '', globalImageStyle: '暖色扁平' });
+  sc.compositeOnServer = originalComposite;
+  ok(compositeThemes.length === 3 && compositeThemes.every(t => t?.courseTheme?.background === '#FFFFFF' && t?.courseTheme?.accentColor === '#465566'), '③ 批量合成忽略旧蓝色模板参数，三页均使用数据库已确认主题');
   ok(r1.success && r1.data.done === 4 && genCalls.length === 3 && !genCalls.some((c) => c.id === 'p0') && genCalls.every((c) => c.course === '漫剧课' && c.style === '暖色扁平' && c.job), '③ 逐页调现有出图 handler（重领前画完的跳过；课程名缺省用服务器上的真名、带配图风格）');
   const l1 = db.arts[0].content.pptPages;
   ok(l1[0].imagePath === imgA && l1[1].imagePath === imgA && l1[1].imagePrompt === '分镜工程表' && l1[0].title === '封面' && db.arts[1].content.pptPages[0].imagePath === imgA, '③ 写回该节课件：只改配图字段，文字不动；同一节两页并发写回都在（不丢页）');
@@ -147,7 +153,7 @@ function fakeDb(outlines) {
   const chrome = bs && typeof bs.findChromium === 'function' ? bs.findChromium() : null;
   if (!chrome) { skip++; console.log('  ○ 跳过：本机没有 chrome / chromium——真渲染合成未验（服务器上必须补跑）'); }
   else {
-    const out = await sc.compositeOnServer({ page: { id: 'real-1', pageNumber: 3, title: '分镜工程表的四个格子', subtitle: '把剧本拆成可拍的镜头', keyContent: ['景别', '机位', '时长'], pageType: '知识讲解', needImage: true, imageCaption: '分镜示意' }, template: { variant: 'magazine', accentColor: '#C0392B', background: '#F2ECE1' }, imagePath: imgA, outDir: tmp, BrowserWindow: bs.PwBrowserWindow });
+    const out = await sc.compositeOnServer({ page: { id: 'real-1', pageNumber: 3, title: '分镜工程表的四个格子', subtitle: '把剧本拆成可拍的镜头', keyContent: ['景别', '机位', '时长'], pageType: '知识讲解', needImage: true, imageCaption: '分镜示意' }, template: require('../src/shared/reference-theme').templateFromRefs(require('./deploy/fixtures/nightly-ppt-references.json')), imagePath: imgA, outDir: tmp, BrowserWindow: bs.PwBrowserWindow });
     let size = null;
     if (out && fs.existsSync(out)) { try { const sharp = require('sharp'); const m = await sharp(out).metadata(); size = `${m.width}x${m.height}`; } catch (e) { size = 'sharp:' + e.message; } }
     ok(Boolean(out) && size === '1920x1080', `⑥ 服务器端无头 Chrome 真渲染一张合成图（${size || '没出图'}）`);

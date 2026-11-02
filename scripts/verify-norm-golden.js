@@ -7,7 +7,7 @@
  * 广纺织回归红线：迁移前后发给模型的每一个请求、每一份落库产物逐字相同。本门禁：
  *   ① 金样自检：4 个用例、全部生成链都真的发过请求（链断了不会"空对空"相等）、零嵌入调用、零未识别 prompt、
  *      texts.json 每条文本的 sha256 与键一致、每链 callShas 与全文重算一致（金样没被手改）
- *   ② 语义钉子：广纺织三例 = 五段 / gnfz / design_lesson_v5 / 设计 5 段且无 phaseMode / 加载 design.md·ppt-outline.md 原件；
+ *   ② 语义钉子：广纺织三例 = 五段 / reference / design_lesson_v5 / 设计 5 段且无 phaseMode / 加载 design.md·ppt-outline.md 原件；
  *      FDE = flexible / reference / design_lesson_flex / 加载 *-flexible.md（防有人在回归后 --write 把错的写成金样）
  *   ③ 重新捕获（子进程 capture-gz-golden.js --out 临时目录）与金样逐链逐字比较；不等时打印逐行 diff 前 40 行
  *   ④ 变异自证：金样里出现全文的每个 prompts/*.md 都"覆盖到"（改一个字节 → 请求全文必变）；
@@ -150,15 +150,15 @@ function printDiffs(diffs, limit = 40) {
   for (const cid of GZ) {
     const t = gold.cases[cid]['teaching-mode'].result;
     const d = gold.cases[cid]['design-L1'].result.artifact.content;
-    ok(t.isFivePhaseCourse === true && t.teachingModeOf === 'five_phase' && t.defaultPptStyleMode === 'gnfz' && t.lessonInfographicLayout === 'design_lesson_v5',
-      `${cid}：五段 / gnfz / design_lesson_v5`);
+    ok(t.isFivePhaseCourse === true && t.teachingModeOf === 'five_phase' && t.defaultPptStyleMode === 'reference' && t.lessonInfographicLayout === 'design_lesson_v5',
+      `${cid}：五段 / reference / design_lesson_v5`);
     ok(d.inClass.phases.length === 5 && d.inClass.phaseMode === undefined && /^启·/.test(d.inClass.phases[0].phase), `${cid}：设计严格 5 段、无 phaseMode 标记`);
     ok(sysOf(cid, 'design-L1')[0] === withBaseline(readPrompt('design.md')) && sysOf(cid, 'design-import')[0] === withBaseline(readPrompt('design-import.md'))
       && sysOf(cid, 'ppt-L1').includes(withBaseline(readPrompt('ppt-outline.md'))) && sysOf(cid, 'report-L1')[0] === withBaseline(readPrompt('report.md'))
       && sysOf(cid, 'l3-judge-L1')[0] === withBaseline(lf(fs.readFileSync(path.join(ROOT, 'prompts/l3-judge-ppt.md'), 'utf8'))),
     `${cid}：设计 / 导入 / 大纲 / 报告 / 判官加载广纺织原件（design.md · design-import.md · ppt-outline.md · report.md · l3-judge-ppt.md）`);
     const ex = gold.cases[cid]['export-style'].result;
-    ok(ex.filter((x) => !x.in.styleOverride && ['', 'pro_minimalist', 'gft_standard'].includes(x.in.templateKey)).every((x) => x.forced === true), `${cid}：导出主题默认强制 gft_standard`);
+    ok(ex.length > 0 && ex.every((x) => x.forced === false && x.style.bg === 'FFFFFF' && x.style.accent === '465566'), `${cid}：所有旧模板参数均不能覆盖已确认主题`);
   }
   {
     const t = gold.cases.fde['teaching-mode'].result;

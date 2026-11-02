@@ -98,7 +98,7 @@ async function partGenerate() {
     getNotebookById: async () => notebook, getModulesByNotebook: async () => [],
     listArtifacts: async (q = {}) => [design].filter((a) => (!q.type || a.type === q.type) && (!q.stage || a.stage === q.stage)),
     getSessionContext: async () => ({}), updateSessionContext: async () => {}, getLatestArtifact: async () => null,
-    getWorkflowState: async () => null, upsertWorkflowState: async () => {}, getArtifactById: async (id) => (Number(id) === 42 ? design : null), updateArtifact: async () => {},
+    getWorkflowState: async () => ({ pptExternalReferences: require('./deploy/fixtures/nightly-ppt-references.json') }), upsertWorkflowState: async () => {}, getArtifactById: async (id) => (Number(id) === 42 ? design : null), updateArtifact: async () => {},
   };
   require(path.join(ROOT, 'src/main/ipc/v2/ppt.handlers.js')).register({ handle: (ch, fn) => HANDLERS.set(ch, fn) }, () => ({ db: DB, v2Runtime: {}, normalizePptStagePayload: () => ({ externalReferences: null }) }));
   const quiet = console.log; const quietW = console.warn;

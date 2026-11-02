@@ -141,12 +141,11 @@ class ArkCourseClient {
    * @param {number} [params.maxTokens=800]
    * @returns {Promise<string>} 模型返回的文本（含 JSON 评分）
    */
-  async chatVision({ systemPrompt, userPrompt, imageData, imageFormat = 'png', temperature = 0.1, maxTokens = 800 }) {
-    if (!imageData) throw new Error('chatVision: imageData 必填');
+  async chatVision({ systemPrompt, userPrompt, imageData, imageDataList, imageFormat = 'png', temperature = 0.1, maxTokens = 800 }) {
+    const images = (Array.isArray(imageDataList) && imageDataList.length ? imageDataList : [imageData]).filter(Boolean).slice(0, 6);
+    if (!images.length) throw new Error('chatVision: imageData 必填');
+    const imageParts = images.map(value => ({ type: 'image_url', image_url: { url: String(value).startsWith('data:') ? value : `data:image/${imageFormat};base64,${value}` } }));
     // 兼容 base64 / data URL 两种输入
-    const dataUrl = String(imageData).startsWith('data:')
-      ? imageData
-      : `data:image/${imageFormat};base64,${imageData}`;
 
     const response = await postJsonWithEffort(`${this.baseURL}/chat/completions`, this.apiKey, {
       model: this.endpointId,
@@ -156,7 +155,7 @@ class ArkCourseClient {
           role: 'user',
           content: [
             { type: 'text', text: userPrompt },
-            { type: 'image_url', image_url: { url: dataUrl } }
+            ...imageParts
           ]
         }
       ],

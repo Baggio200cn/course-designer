@@ -942,6 +942,7 @@ function normalizePptPage(page = {}, index = 0) {
   const dropBadType = (key, v) => console.warn(`[normalizePptPage] P${index + 1} ${key} 类型不对（${Array.isArray(v) ? 'array' : typeof v}），已丢弃`);
   const isPlainObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
   // diagram：步骤页 / diagram-center 版式的结构化流程图数据（diagram-renderer 代码渲染出图、数字条数一致、L3 判官都读它）
+  for (const k of ['referenceReceipt', 'courseTheme']) if (isPlainObject(page[k])) extras[k] = page[k];
   if (page.visualReview != null) { if (isPlainObject(page.visualReview)) extras.visualReview = page.visualReview; else dropBadType('visualReview', page.visualReview); }
   if (page.diagram != null) { if (isPlainObject(page.diagram)) extras.diagram = page.diagram; else dropBadType('diagram', page.diagram); }
   // imageCaption：配图图注（合成层叠真字体）；compositeImagePath：合成整页图（导出优先嵌入、预览显示）；
@@ -1055,6 +1056,8 @@ function normalizePptStagePayload(payload = {}) {
         imageStyleDirective: String(r.imageStyleDirective || ''),
         // 2026-08-10 图生图：参考图原件落盘路径（小字符串，可持久化；imageBase64 仍不入库）
         imageFilePath: String(r.imageFilePath || ''),
+        courseTheme: require('../shared/reference-theme').normalizeTheme(r.courseTheme),
+        visualEvidence: r.visualEvidence && typeof r.visualEvidence === 'object' ? { method: String(r.visualEvidence.method || ''), totalPages: Number(r.visualEvidence.totalPages) || 0, sampledPages: (r.visualEvidence.sampledPages || []).slice(0, 6).map(Number) } : null,
         templateSuggestion: r.templateSuggestion && typeof r.templateSuggestion === 'object' ? {
           templateKey: String(r.templateSuggestion.templateKey || ''),
           accentColor: String(r.templateSuggestion.accentColor || ''),
@@ -1065,7 +1068,8 @@ function normalizePptStagePayload(payload = {}) {
       } : null)).filter(Boolean)
     : null;   // null = 本次调用没带该字段（批量确认等），持久化时跳过不清空
   return {
-    templateKey: PPT_TEMPLATE_PRESETS[payload.templateKey] ? String(payload.templateKey) : 'pro_minimalist',
+    templateKey: 'reference',
+    courseTheme: payload.courseTheme || null,
     mainAccentColor,
     imageQuality,
     lessonContext,
@@ -1179,7 +1183,7 @@ async function buildPptStageBundle(notebookId) {
       0
     );
     pptData = {
-      templateKey: String(sortedPpts[0]?.content?.templateKey || 'pro_minimalist'),
+      templateKey: String(sortedPpts[0]?.content?.templateKey || 'reference'),
       pptOutline: '',
       pptPages: aggregatedPages,
       selectedPageId: aggregatedPages[0]?.id || '',
@@ -1208,7 +1212,7 @@ async function buildPptStageBundle(notebookId) {
         )
       : [];
     pptData = {
-      templateKey: String(outlineContent.templateKey || 'pro_minimalist'),
+      templateKey: String(outlineContent.templateKey || 'reference'),
       pptOutline: String(outlineContent.pptOutline || ''),
       pptPages,
       selectedPageId: String(outlineContent.selectedPageId || pptPages[0]?.id || ''),

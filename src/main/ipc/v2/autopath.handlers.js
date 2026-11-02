@@ -266,7 +266,7 @@ async function runJob(job, deps) {
         if (!designs.size) throw new Error('没有任何已确认的教学设计，课件铺不了');
         const wf = await db.getWorkflowState(notebookId) || {};
         // 2026-09-29：模板 / 配图风格 / 版式模式 / 参考一律读库里老师确认过的（原来模板读一个从没人写过的键、参考写死为空）
-        const templateKey = wf.pptTemplateKey || await persistedPptTemplateKey(db, notebookId, 'magazine_editorial');
+        const templateKey = wf.pptTemplateKey || await persistedPptTemplateKey(db, notebookId, 'reference');
         const pptTodo = Array.from(designs.entries()).sort((a, b) => a[0] - b[0]).filter(([ln]) => { if (have.has(ln)) { step({ stage, lessonNumber: ln, ok: true, skipped: true }); return false; } return true; });
         // 2026-09-29 课件参考闸门（与 v2:generatePptPlan 同一条规则）：「其他学校参考」三类没确认齐 → 停在课件阶段，
         //   任务台 / 运行事件写明缺哪类，不静默跳过、不继续铺讲稿。

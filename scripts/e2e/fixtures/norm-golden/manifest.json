@@ -18,17 +18,17 @@
    "teaching-mode": {
     "callCount": 0,
     "callShas": [],
-    "resultSha256": "0723c7df03366751bb7e9c79b3b5fe23eb25b2a0cc2c3457982ca26d52d2e1b2"
+    "resultSha256": "8a50126da5807c4609ddf294739676983b7ec8d8815f152812397d8780f599f7"
    },
    "export-style": {
     "callCount": 0,
     "callShas": [],
-    "resultSha256": "7628d4c5d5a87b9cd90d801fe9580700de8b46abd13de4f6262af05cb4d49c01"
+    "resultSha256": "af2dbe65154241882d538dd1b03fb299d9dc28efe7b97795a4cfb59d0c059b34"
    },
    "ref-gate-before": {
     "callCount": 0,
     "callShas": [],
-    "resultSha256": "690d2ba861b200d3877509a6bc947ce5b1cb0c491ffe3bbc806dda3ac37339cc"
+    "resultSha256": "7e7a88d4977e95489b5f68b79c9612a2e5fbb9bfab4d5f22c54914890fb3b3d3"
    },
    "schedule": {
     "callCount": 1,
@@ -63,26 +63,31 @@
     "callShas": [],
     "resultSha256": "08ff1952374f660f20e808ed3008efdb366d59d367132031cafa81fdc3ce0289"
    },
+   "refs-seed": {
+    "callCount": 0,
+    "callShas": [],
+    "resultSha256": "c05a6db7c3848def6d0fece2f07b7df4e4b1dacb7fa97f2e2d6cd2210baee624"
+   },
    "ref-gate-after": {
     "callCount": 0,
     "callShas": [],
-    "resultSha256": "690d2ba861b200d3877509a6bc947ce5b1cb0c491ffe3bbc806dda3ac37339cc"
+    "resultSha256": "2b576d6cc5d10893bed0e1ea614511a298a4fdc5064091e377b35563e2699e30"
    },
    "ppt-L1": {
     "callCount": 10,
     "callShas": [
-     "18a4fd967c5a29cfaed56c681f3a9564e6a61f5846c5bae341218ce54ebc54f8",
-     "2dea06a7be071690650a00f60513d440421ff6d641537b520b729d932003ff92",
-     "418d2e758ac59fcbc86441115193388d7c0b0422ad234edd8ba696c200aba176",
-     "4b53c1fb9bc4d68e215280df23ddbf68b8fecaa9d26381b06ac987ae58290f42",
-     "8c3506c8492d5f63f98f59bc94fb1d8f9deeadddf9a89ff1656ddcf809bf1905",
-     "ce25391b86f16b78d8075d41141a9b6154e2bafe324c52e5c21852c38bf4cf3c",
-     "da236dd2ad0c9cc488e42d00e94836bf9abf6e74480c6221bfa1ab794cd27486",
-     "df43bf6eb2fa6e5df30e4d9ff75ad965232433fe6ecf8cccba4629e4db1591f2",
-     "ec3b4b22362f82ece8dab0d0361a8d539de27a06fdaf1bc15e0efb30b7daeab3",
-     "f22c27565f2d8d467b33c48a2847ddce47260e5c9005ec7e083f388441ce54de"
+     "1abd0a4af840da59d9a9e056dc18426dc1321b292b44f8a114667e153d765d2e",
+     "3dae0afbb6ba6b36ded01b2fbec66972f4f175238203f6b49204753ca692e642",
+     "5b0eea6141ea7519657c767f41076ac1548f4340aa9f102de4d177b520481c3e",
+     "83507b92a7cf6394b4e4545bd7bb337b2da793ec06891c01ff09c0f50fbad0e2",
+     "892f4625c655aca5dbea9ec0e02f5a5a5768aa3bf836aaef0eef8ac8b512267c",
+     "a0ef0b74deb23745d7582c0e95994d943fa727c514913834faf2e4433cae7bc6",
+     "a54766cefdd5c690a9164503c370b6a28b8272e66fa19b82179199581210b93d",
+     "af1c7f3c3b6ade32f6aafc4188e12eda171a3876d75c0bac2726cf89d6089db6",
+     "d76b654893516976cea0c24aab621a033b53f486fda45de92e534b5350cbe92e",
+     "ebbd49063f5e57689909ef61a530590a2122d0494cc17bfad41e6a1f48e8c98a"
     ],
-    "resultSha256": "afe84d40088a1a288bd9950c480fc25d3e3fd471b4017bf66ee9a462e3ec5708"
+    "resultSha256": "7325397de6b419176fbab1bab51872dc1b260dc79054605e37016c0f6e07552a"
    },
    "l3-judge-L1": {
     "callCount": 1,
@@ -124,7 +129,7 @@
     "callShas": [
      "a9a95ec133e0c3b2c91e5ebf99c49587124848572a2dc63f78b1aec62a07d96f"
     ],
-    "resultSha256": "ea68bcc5c50dce30f239f1e430ffbdbaa9c5480bb6c3a3956357e86c708c5187"
+    "resultSha256": "599816e76e6f580dfc5419fb01c60b109accbd51c399a740189d29f4ce68818f"
    },
    "infographic": {
     "callCount": 0,
@@ -151,17 +156,17 @@
    "teaching-mode": {
     "callCount": 0,
     "callShas": [],
-    "resultSha256": "0723c7df03366751bb7e9c79b3b5fe23eb25b2a0cc2c3457982ca26d52d2e1b2"
+    "resultSha256": "8a50126da5807c4609ddf294739676983b7ec8d8815f152812397d8780f599f7"
    },
    "export-style": {
     "callCount": 0,
     "callShas": [],
-    "resultSha256": "7628d4c5d5a87b9cd90d801fe9580700de8b46abd13de4f6262af05cb4d49c01"
+    "resultSha256": "af2dbe65154241882d538dd1b03fb299d9dc28efe7b97795a4cfb59d0c059b34"
    },
    "ref-gate-before": {
     "callCount": 0,
     "callShas": [],
-    "resultSha256": "690d2ba861b200d3877509a6bc947ce5b1cb0c491ffe3bbc806dda3ac37339cc"
+    "resultSha256": "7e7a88d4977e95489b5f68b79c9612a2e5fbb9bfab4d5f22c54914890fb3b3d3"
    },
    "schedule": {
     "callCount": 1,
@@ -196,26 +201,31 @@
     "callShas": [],
     "resultSha256": "08ff1952374f660f20e808ed3008efdb366d59d367132031cafa81fdc3ce0289"
    },
+   "refs-seed": {
+    "callCount": 0,
+    "callShas": [],
+    "resultSha256": "c05a6db7c3848def6d0fece2f07b7df4e4b1dacb7fa97f2e2d6cd2210baee624"
+   },
    "ref-gate-after": {
     "callCount": 0,
     "callShas": [],
-    "resultSha256": "690d2ba861b200d3877509a6bc947ce5b1cb0c491ffe3bbc806dda3ac37339cc"
+    "resultSha256": "2b576d6cc5d10893bed0e1ea614511a298a4fdc5064091e377b35563e2699e30"
    },
    "ppt-L1": {
     "callCount": 10,
     "callShas": [
-     "120929444faeba380d588ff5a77eec28eea943bf69c8044a2cba97ff84c178e5",
-     "2564ad005fd1b81aae135176089b9b4ee9f9c2b48040c1479aebc932582eaf6d",
-     "2b0f025a08b7faa3bddce178cf351eb7eef8d0caea85713d1cf5788a493108b2",
-     "7c5331e0fbf3cb15f2f0ab86e9b02650384872fcdcee9ed621314384756f4430",
-     "7fa2af594b3f0c52f265d9c950491e426b1024e557dbf43eee06aa6f6c5226ff",
-     "7fab0b44ba067b1dad51e7d7db1e2d4a1d8f29f5bca3f2f7f916529bc71a83e0",
-     "b624d56db623507c6832e68328324c525a0a01b4e3b8c1ed694920e3d682d1f4",
-     "c88815fcd762b187502d4402d2c63d2190fd49ae55634b682e6421dcd3ff7232",
-     "e3675305bc0e3c2e076aa27f05d1e4370e6537ba9b49de711c0e2640b9fca940",
-     "fb37a2db503b19b340cdf05f7669bcb4d571caf378bcd1b25b4822d8a21adb0b"
+     "002b002b90b5c29df772b3c8c3af0f92e48d72501f6fdad8aa415397bcdc6c3f",
+     "02f5efef90dfabe2d362c6fc8c90c1d9a40e58472c1ee8aa49f7c0fbdc0339df",
+     "3070df4165f733ba6c3e315feb7f41c3d0cce539b147b6622068ced7cd1e37b7",
+     "3eb0a00450ff829c4bf79804830590be8f7c807148545bfcc30b2f6a6879811e",
+     "5a75e703eb55af1742a103defb4790fb49018d03b896699baae7b239bba883f7",
+     "84e974b4c35cd1734d89d6483b456ad91b08e1794e866addbc110cd6111761dc",
+     "8d8ef80ddc830d4448d5b5f38265ae43816a0cc8e0d0458ccf150b0ccceb9be5",
+     "a818f103937e98ed781df537bdb7d085d3bf34f2cb1e56ab49ac0ed4ea819d5e",
+     "dbc1ccb169430a25c0e68ec3b72216e7d0e49053256a3d4ab5607c684700659b",
+     "fdffdbabee0daf7779fa3025424f75f201c2060a650d9988e7b58bca84ac81db"
     ],
-    "resultSha256": "266faccd96c5490bdc18d737b64fbc689134dfbed9bb04356bdb93b756bde96c"
+    "resultSha256": "d64a3ee57df877c9a4cb5dbd6bc6e91c4b460ab281b454c4b6dc9b0b149c0ad2"
    },
    "l3-judge-L1": {
     "callCount": 1,
@@ -257,7 +267,7 @@
     "callShas": [
      "2ec79adbe7db8776622e9efd78baa7a06772437518b5bee3fd2c201892fd6a21"
     ],
-    "resultSha256": "1131a6f83d427669d41108856dce867e694f72a70efcec3098efad82baac8710"
+    "resultSha256": "fcf9866419fd6ecb1a63a008f8a619ffdcad8b582c56b18ca8502ce7dc8677e8"
    },
    "infographic": {
     "callCount": 0,
@@ -284,17 +294,17 @@
    "teaching-mode": {
     "callCount": 0,
     "callShas": [],
-    "resultSha256": "0723c7df03366751bb7e9c79b3b5fe23eb25b2a0cc2c3457982ca26d52d2e1b2"
+    "resultSha256": "8a50126da5807c4609ddf294739676983b7ec8d8815f152812397d8780f599f7"
    },
    "export-style": {
     "callCount": 0,
     "callShas": [],
-    "resultSha256": "7628d4c5d5a87b9cd90d801fe9580700de8b46abd13de4f6262af05cb4d49c01"
+    "resultSha256": "af2dbe65154241882d538dd1b03fb299d9dc28efe7b97795a4cfb59d0c059b34"
    },
    "ref-gate-before": {
     "callCount": 0,
     "callShas": [],
-    "resultSha256": "690d2ba861b200d3877509a6bc947ce5b1cb0c491ffe3bbc806dda3ac37339cc"
+    "resultSha256": "7e7a88d4977e95489b5f68b79c9612a2e5fbb9bfab4d5f22c54914890fb3b3d3"
    },
    "schedule": {
     "callCount": 1,
@@ -329,26 +339,31 @@
     "callShas": [],
     "resultSha256": "08ff1952374f660f20e808ed3008efdb366d59d367132031cafa81fdc3ce0289"
    },
+   "refs-seed": {
+    "callCount": 0,
+    "callShas": [],
+    "resultSha256": "c05a6db7c3848def6d0fece2f07b7df4e4b1dacb7fa97f2e2d6cd2210baee624"
+   },
    "ref-gate-after": {
     "callCount": 0,
     "callShas": [],
-    "resultSha256": "690d2ba861b200d3877509a6bc947ce5b1cb0c491ffe3bbc806dda3ac37339cc"
+    "resultSha256": "2b576d6cc5d10893bed0e1ea614511a298a4fdc5064091e377b35563e2699e30"
    },
    "ppt-L1": {
     "callCount": 10,
     "callShas": [
-     "1f1ea5e6fc827cd9f9b3a5d9c4d9641343cf5db4ee926c3cf5ee60c6f5e3b7a3",
-     "40748596bcee7a557d788573f5f429e2135f7dbe2d122138365034f1ef9db10f",
-     "6e23709713dd6d095b548508fa8228c63774f89d106fea221304104f29d3959e",
-     "9990f9a0496f82e7002f406cc7dde36cd4cd50a14b6bf6a62a3a4f7332f697b8",
-     "b6b4c13d010a872a0e62097511e949507a51c6a8a1e7ad6f05765b5e5b96631e",
-     "bfc0e48aa546e8ef17cafae0dace60283f1b89e10689c00bad08695d6fb047a7",
-     "c88206f6f1898524b81b6842d2d9b2b0b899e2631305df2dedba94589f4da9b8",
-     "e0f1eb6e978281c86ae551aacd0ec5ad992cf3818237d2ceebb5ae0afd0b36ed",
-     "e1908acfe119ca25a8b481afe9b86a3a8ab4518fee3360c9411d26f5cc76bc00",
-     "edb1e60ecaea245d547fee39a77a19a00aaf289a06a01d88c7accb694e3ce58a"
+     "1d207f90ac077054b52f7767e2f7bd21656ee2b5381c0ecdb9277ebc4c087273",
+     "3a4e6ffb8c60b555b2b4fd8ca30b0ac20ed1b9ccb33366341d5b2fa1b34fc664",
+     "3c3fac36a0e61a102e1cf6ff7e3cb8e1c3ef19908d18931accc927a23f26fd1a",
+     "9fc518f69d18a7e79d63c96d75817801dd64c4efb1fcdfe32d0df392810413e1",
+     "acbf366b1c7553be0fbb3218bc0578f981312e44467e595143f85bd47ab540c9",
+     "d5c0a93a1c3047b589af957f2ff9fcfcc6c82c88e9c5f51f55178d183465f57d",
+     "e6045cf5871ccdc306319ada4c2c4b5ff894fcb326ea3f6d14af7cc2362927aa",
+     "eb62485ef95ee6a5aee6644a466e300a3e8636e07d880c3d862c2e814119c5de",
+     "ef9395c120c9e22b350688ce1a52e86ad569efb3c2cceef0f099d02c0fabdb34",
+     "f0871eebc8910a6602094a61508d9e8773e7112257b188eb3d067e8fa6f75992"
     ],
-    "resultSha256": "2d7417b9ecf056c887510461bae2ce682feef9a3f42f80766827b23cf8ba540c"
+    "resultSha256": "a3dec944f5bab0025c12dbf060813284902a5d21fb5e9f8d1109267a8d08d4cd"
    },
    "l3-judge-L1": {
     "callCount": 1,
@@ -390,7 +405,7 @@
     "callShas": [
      "209d937188c656fc5e0ead4bfffcc89cacf70556682170e2ba25265f71709842"
     ],
-    "resultSha256": "8140ad2359a8114c8827af16dc7b9e93e427c6ebf2b39b0ac4709d3fb4c2b9e1"
+    "resultSha256": "a1985a7e599726687c5b17055dfe423639de5d7bcf92c05cfb9a68915886226e"
    },
    "infographic": {
     "callCount": 0,
@@ -417,17 +432,17 @@
    "teaching-mode": {
     "callCount": 0,
     "callShas": [],
-    "resultSha256": "f81de6e6c011268ed215d79de16cf1fc6b19f56848c4d759499210cd3ca4a5d4"
+    "resultSha256": "8628d85e6d6662eaaeb49a2a35f0fc44340b9ed49c77ab0c92864ee676413d3a"
    },
    "export-style": {
     "callCount": 0,
     "callShas": [],
-    "resultSha256": "0637f8b0ef1afda35656605755fd23346420c433262fcb0fc7d472f9a5912c1d"
+    "resultSha256": "af2dbe65154241882d538dd1b03fb299d9dc28efe7b97795a4cfb59d0c059b34"
    },
    "ref-gate-before": {
     "callCount": 0,
     "callShas": [],
-    "resultSha256": "a40affc175b16de19267c2b28888ceabbd81fceb67fbe5914290c70042cf8f68"
+    "resultSha256": "7e7a88d4977e95489b5f68b79c9612a2e5fbb9bfab4d5f22c54914890fb3b3d3"
    },
    "schedule": {
     "callCount": 1,
@@ -470,23 +485,23 @@
    "ref-gate-after": {
     "callCount": 0,
     "callShas": [],
-    "resultSha256": "45719d40892b69e0fe3c856c75d6e0b57f018a857199bf2a49f42d9a837a39f7"
+    "resultSha256": "2b576d6cc5d10893bed0e1ea614511a298a4fdc5064091e377b35563e2699e30"
    },
    "ppt-L1": {
     "callCount": 10,
     "callShas": [
-     "44566fd6505b154c59bc38ec8e192688b1609b36a99dc3b57bc3542545e5bdd5",
-     "49fb4069c44996b5e1eb10eec1431888f413f76ba7a898238834a8deadc36496",
-     "51d5c7680fd382fc1d244ed1d833735333c7749b975fa44e6e5738d55f34a8a4",
-     "65589fa160ec534f3e3471f9726edc6a03a830f9a68f69b8cf369799dc0de524",
-     "6cd2d18516887923bf488d54e4c301e49c7dc2de82a3e2099e383519f8e53b31",
-     "b049ad59b01e09f998dc7b4fbe9ce1ca7ea10727830b9721a12db3ae07345e02",
-     "e239ce4f07a5b7f01126f74ea1a1cbd1bddcf5f50d6fbe9560d55c9b10acb975",
-     "eac67081815a55bb8e560f79dc3fd8630a706fa77683ff252eaf09f78ceea03f",
-     "f2bdd60be83b2e893e478a77cf9e9443f84e51f8192e3d79c4f67fa1d2727d2c",
-     "f49c4d374e661b28320f010c0eef34056f010e65471a4849931a1a0da96c82c4"
+     "0d67749c97dc4d32de1db4a34ba2a1c76788aa55530ef242927dedae9ea4620d",
+     "1e417903723b233ff4f6340a55517460edc14ae933a10ce7536272dcf53c18b2",
+     "63771363a9a98820f81981bd9fae22056d918fcb95fa80be2508f3b21127a25e",
+     "66bd32731adc6b07fd7bcacac66a4ec7421527106d69cde9af91117a47734b5d",
+     "68d222a4dfbce2568774f7ad03b75f39fb47362640ebd8d6f30809a2d5f5a35f",
+     "8642313bd976e53c712da43c6f7235731aaf5e13b62390fcc56712ab5c79a691",
+     "9328fb30d0306b13f48ff619f4b23d0290fb0e96e92edf266a07b2eb53804a06",
+     "b6613310b1435950fe336bdf054b869dbaa62f26dfa778e65f323d88a2ba8b3b",
+     "ddd8378dafa5278faf1529eb94e5c424d95ab625efd5f1ca271c0afc70a098fa",
+     "eac67081815a55bb8e560f79dc3fd8630a706fa77683ff252eaf09f78ceea03f"
     ],
-    "resultSha256": "aa88e831b272c6db785175f733b520ece9532fba669f8287bc79994cfc91478d"
+    "resultSha256": "e11020377455fb173550164fbbb65ec4be4374449a68ab6aa0baa25a4c8753fe"
    },
    "l3-judge-L1": {
     "callCount": 1,
@@ -528,7 +543,7 @@
     "callShas": [
      "6343bff12fab448f8a335209875d4eea50408db6c3b3ffadcc7782f5c86391e5"
     ],
-    "resultSha256": "a38d3a77714b3d2c46b83766d52e82df1f2d09c85097850b0f93ab31c63aef45"
+    "resultSha256": "be3e9ae82fa056f037cca3ce27a4114fdc938a292363471372e6f26044be8cf7"
    },
    "infographic": {
     "callCount": 0,

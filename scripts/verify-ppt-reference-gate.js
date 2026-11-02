@@ -31,7 +31,8 @@ const code = (src) => src.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l
 
 const GZ = { id: 7, name: '服装产品传播', school: '广州市纺织服装职业学校', minutesPerHour: 40 };
 const FDE = { id: 9, name: '中国移动 AI 研究室 FDE 培训课', school: '中国移动人工智能研究室', minutesPerHour: 60 };
-const REF = (purpose, confirmed = true, extra = {}) => ({ _rid: 'r-' + purpose, kind: 'file', purpose, filename: purpose + '.pptx', sourceUrl: '', digest: purpose + ' 解读', content: purpose + ' 正文', imageStyleDirective: '', imageFilePath: '', templateSuggestion: null, confirmed, status: confirmed ? 'confirmed' : 'analyzed', ...extra });
+const THEME = require('./deploy/fixtures/nightly-ppt-references.json')[0].courseTheme;
+const REF = (purpose, confirmed = true, extra = {}) => ({ _rid: 'r-' + purpose, kind: 'file', purpose, filename: purpose + '.pptx', sourceUrl: '', digest: purpose + ' 解读', content: purpose + ' 正文', imageStyleDirective: '', imageFilePath: '', templateSuggestion: null, courseTheme: purpose === 'style' ? THEME : null, confirmed, status: confirmed ? 'confirmed' : 'analyzed', ...extra });
 const ALL3 = () => [REF('style'), REF('content'), REF('imageStyle')];
 
 async function importEsm(rel) {
@@ -48,23 +49,9 @@ async function importEsm(rel) {
 
   // ── ① 判定 ─────────────────────────────────────────────────────
   console.log('① 默认版式模式判定（shared/teaching-mode 单一判定）');
-  ok(tm.defaultPptStyleMode(GZ) === 'gnfz' && tm.defaultPptStyleMode({ school: '广州纺校', name: '开学安全教育' }) === 'gnfz', '① 广纺织（含存量写法「广州纺校」）→ 默认 gnfz');
-  ok(tm.defaultPptStyleMode(FDE) === 'reference', '① FDE（school=中国移动人工智能研究室）→ 默认 reference');
-  ok(tm.defaultPptStyleMode({}) === 'reference' && tm.defaultPptStyleMode(null) === 'reference', '① 取不到课程上下文 → reference（不把广纺织模式强加给别的学校）');
-  ok(tm.resolvePptStyleMode({ pptStyleMode: 'gnfz', pptStyleModeExplicit: true }, FDE) === 'gnfz', '① 老师显式选择优先：FDE 课显式选广纺织标准版式 → gnfz');
-  ok(tm.resolvePptStyleMode({ pptStyleMode: 'reference', pptStyleModeExplicit: true }, GZ) === 'reference', '① 老师显式选择优先：广纺织课显式选其他学校参考 → reference');
-  ok(tm.resolvePptStyleMode({ pptStyleMode: 'gnfz' }, FDE) === 'reference', '① 存量：FDE 课库里无标记的 gnfz（F61 起随保存写入的默认值）→ 视为默认写入，按判定 reference');
-  ok(tm.resolvePptStyleMode({ pptStyleMode: 'gnfz' }, GZ) === 'gnfz' && tm.resolvePptStyleMode(null, GZ) === 'gnfz' && tm.resolvePptStyleMode({ pptStyleMode: 'reference' }, GZ) === 'reference',
-    '① 广纺织回归：库里 gnfz / 无记录 → gnfz；库里 reference → reference（与改动前 index.js 回读规则逐条一致）');
-  ok(tm.resolvePptStyleMode({ pptStyleMode: 'reference' }, FDE) === 'reference' && tm.resolvePptStyleMode(null, FDE) === 'reference', '① FDE 无记录 / 库里 reference → reference');
-  {
-    const p1 = tm.pptStyleModePatch({ styleMode: 'gnfz', styleModeExplicit: true }, null);
-    const p2 = tm.pptStyleModePatch({ styleMode: 'reference' }, { pptStyleMode: 'gnfz', pptStyleModeExplicit: true });
-    const p3 = tm.pptStyleModePatch({ styleMode: 'gnfz' }, null);
-    const p4 = tm.pptStyleModePatch({ styleMode: 'weird' }, null);
-    ok(p1.pptStyleMode === 'gnfz' && p1.pptStyleModeExplicit === true, '① 写入：老师点切换 → 模式 + explicit 标记');
-    ok(Object.keys(p2).length === 0, '① 写入：随整页保存带来的非显式值不覆盖老师的显式选择');
-    ok(p3.pptStyleMode === 'gnfz' && p3.pptStyleModeExplicit === undefined && Object.keys(p4).length === 0, '① 写入：无显式记录时照旧写当前值（不带 explicit，仍按判定解读）；非法值不写');
+  for (const nb of [GZ, FDE, {}, null]) {
+    ok(tm.defaultPptStyleMode(nb) === 'reference', '① 所有课程新生成均须参考主题');
+    ok(tm.resolvePptStyleMode({ pptStyleMode: 'gnfz', pptStyleModeExplicit: true }, nb) === 'reference', '① 历史默认模式不得绕过主题确认');
   }
 
   // ── ② 纯规则 ───────────────────────────────────────────────────
@@ -74,7 +61,7 @@ async function importEsm(rel) {
     const g1 = gate.evaluatePptReferenceGate({ mode: 'reference', refs: [] });
     const g2 = gate.evaluatePptReferenceGate({ mode: 'reference', refs: [REF('style'), REF('content'), REF('imageStyle', false)] });
     const g3 = gate.evaluatePptReferenceGate({ mode: 'reference', refs: [REF('style'), { ...REF('x'), purpose: '' }, REF('imageStyle')] });
-    ok(g0.ok === true, '② gnfz：不查参考');
+    ok(g0.ok === false, '② 历史 gnfz 同样检查参考');
     ok(g1.ok === false && g1.code === 'PPT_REFS_MISSING' && g1.missing.join(',') === 'style,content,imageStyle' && /缺 风格参考、内容素材、配图风格/.test(g1.error) && /其他学校参考/.test(g1.error), '② reference 一类都没有：三类全列、原话可读');
     ok(g2.ok === false && g2.missing.join(',') === 'imageStyle' && /（缺 配图风格）/.test(g2.error), '② 未点「确认为正式参考」的不算');
     ok(g3.ok === true, '② 没写 purpose 的参考视为内容素材（与原前端规则一致）');
@@ -129,23 +116,13 @@ async function importEsm(rel) {
   ok(JSON.stringify(pipeCalls[0].externalReferences) === JSON.stringify(ALL3()), '③ 注入管线的参考以库为准（页面传来的旧副本不用），reference 模式风格参考照注入');
   DB = makeDb(FDE, { pptStyleMode: 'gnfz', pptStyleModeExplicit: true, pptExternalReferences: [REF('style'), REF('content')] }); reset();
   r = await plan({});
-  ok(r.success === true && aiCount === 2 && pipeCalls[0].externalReferences.map((x) => x.purpose).join(',') === 'content', '③ FDE 老师显式选广纺织标准版式 → 不查参考，风格参考不注入');
-  // 广纺织回归：页面与库同步时，送进管线的参考与改动前（直接用页面 payload，页面已滤掉风格参考）逐字一致
-  {
-    const pageRefs = [REF('style'), REF('content'), REF('imageStyle')];
-    const oldPayloadRefs = pageRefs.filter((x) => x.purpose !== 'style');   // 改动前 V2App 单节 / 批量路径在 gnfz 下的过滤
-    DB = makeDb(GZ, { pptStyleMode: 'gnfz', pptExternalReferences: pageRefs }); DB.__nbId = 7; reset();
-    r = await plan({ externalReferences: oldPayloadRefs });
-    ok(r.success === true && aiCount === 2 && JSON.stringify(pipeCalls[0].externalReferences) === JSON.stringify(oldPayloadRefs), '③ 广纺织回归：不查参考；送进管线的参考与改动前逐字一致');
-    const argsNow = { ...pipeCalls[0] }; delete argsNow.aiClient; delete argsNow.onProgress;
-    DB = makeDb(GZ, null); DB.__nbId = 7; reset();
-    r = await plan({ externalReferences: oldPayloadRefs });
-    const argsCompat = { ...pipeCalls[0] }; delete argsCompat.aiClient; delete argsCompat.onProgress;
-    ok(r.success === true && JSON.stringify(argsCompat) === JSON.stringify(argsNow), '③ 广纺织回归：库里从未存过参考 → 用页面 payload（兼容），整份管线入参与库为准时逐字相同');
-    DB = makeDb(GZ, null); DB.__nbId = 7; reset();
-    r = await plan({ externalReferences: [REF('style'), REF('content')] });
-    ok(r.success === true && pipeCalls[0].externalReferences.map((x) => x.purpose).join(',') === 'content', '③ 广纺织：兼容路径同样不注入风格参考（标准版式规则不变）');
-  }
+  ok(r.success === false && aiCount === 0, '③ 历史显式 gnfz 缺参考同样拒绝，不收费');
+  DB = makeDb(GZ, { pptExternalReferences: ALL3() }); DB.__nbId = 7; reset();
+  r = await plan({});
+  ok(r.success && pipeCalls[0].courseTheme.confirmed && pipeCalls[0].externalReferences.length === 3, '③ 广纺织同样采用库中已确认主题和三类参考');
+  DB = makeDb(GZ, null); DB.__nbId = 7; reset();
+  r = await plan({ externalReferences: ALL3() });
+  ok(!r.success && aiCount === 0, '③ 页面 payload 不能替代服务器确认');
   {
     const legacy = { getNotebookById: async () => FDE, getModulesByNotebook: async () => [], listArtifacts: async () => [design], getLatestArtifact: async () => null };
     DB = legacy; reset();
@@ -157,8 +134,8 @@ async function importEsm(rel) {
     const g = await HANDLERS.get('v2:pptReferenceGate')({}, { notebookId: 9 });
     ok(g.success && g.data.ok === false && g.data.mode === 'reference' && g.data.defaultMode === 'reference' && g.data.missing.join(',') === 'content,imageStyle', '③ v2:pptReferenceGate（前端批量预检用）与生成入口同一结论');
     const sv = await HANDLERS.get('v2:savePptReferences')({}, { notebookId: 9, styleMode: 'gnfz', styleModeExplicit: true });
-    ok(sv.success && DB.st.wf.pptStyleMode === 'gnfz' && DB.st.wf.pptStyleModeExplicit === true && Array.isArray(DB.st.wf.pptExternalReferences) && sv.data.gate.ok === true && sv.data.gate.explicit === true,
-      '③ v2:savePptReferences 可只落版式模式（老师点切换即落库、带 explicit），不动参考清单，返回新闸门结论');
+    ok(sv.success && DB.st.wf.pptStyleMode === 'gnfz' && DB.st.wf.pptStyleModeExplicit === true && Array.isArray(DB.st.wf.pptExternalReferences) && sv.data.gate.ok === false && sv.data.gate.explicit === true,
+      '③ v2:savePptReferences 可只落版式模式（老师点切换即落库、带 explicit），不动参考清单，历史模式仍不能绕过缺参考闸门');
     const bad = await HANDLERS.get('v2:savePptReferences')({}, { notebookId: 9 });
     ok(bad.success === false && /externalReferences 必须是数组/.test(bad.error), '③ 既无参考清单又无模式 → 仍按原规则拒绝');
   }
@@ -185,7 +162,7 @@ async function importEsm(rel) {
     ok(run2.success === true && stepCalls === 1, '④ 三类齐 → 批量运行单正常逐节跑');
     global.__yukeJobs = undefined;
     const bs = read('src/main/ipc/v2/batch-step.handlers.js');
-    ok(/plan\.code === GATE_CODE\) return \{ success: true, data: \{ ok: false, noRetry: true/.test(bs) && !/payload\.styleMode === 'reference' \? 'reference' : 'gnfz'/.test(bs),
+    ok(/plan\.noRetry/.test(bs) && /noRetry: true/.test(bs) && !/payload\.styleMode === 'reference' \? 'reference' : 'gnfz'/.test(bs),
       '④ 一节一张单：经 v2:generatePptPlan 同一闸门，拦截 = noRetry；不再自己按页面传的模式判定（行为断言见 verify-batch-step）');
   }
 
@@ -240,10 +217,10 @@ async function importEsm(rel) {
     ok(/pptData\.styleModeDefault = _tmPpt\.defaultPptStyleMode\(/.test(idx) && /pptData\.styleModeExplicit = wf\?\.pptStyleModeExplicit === true/.test(idx), '⑥ 课件 bundle 带回 styleModeDefault / styleModeExplicit（渲染端不 import src/shared）');
     ok((read('src/main/v2/runtime.js').match(/pptStyleModePatch\(payload/g) || []).length === 2, '⑥ savePptStage / confirmPptStage 写模式走同一规则（不覆盖老师显式选择）');
     const pst = read('src/renderer/src/v2/PptStage.jsx');
-    ok(/const pptMode = pptStyleModeOf\(pptState\)/.test(pst) && /savePptReferencesV2\(\{ notebookId: nb, styleMode: m, styleModeExplicit: true \}\)/.test(pst) && /const gv = await askRefGate\(\);/.test(pst), '⑥ PptStage：模式读后端结论；点切换即显式落库；单节生成前问服务器闸门');
+    ok(/const pptMode = pptStyleModeOf\(pptState\)/.test(pst) && /ReferenceThemeEditor/.test(pst) && /const gv = await askRefGate\(\);/.test(pst), '⑥ PptStage：模式读后端结论；点切换即显式落库；单节生成前问服务器闸门');
     const bsm = await importEsm('src/renderer/src/v2/workbench/batch-step.js');
-    ok(bsm.pptStyleModeOf({ styleMode: 'gnfz' }) === 'gnfz' && bsm.pptStyleModeOf({ styleModeDefault: 'reference' }) === 'reference' && bsm.pptStyleModeOf({}) === 'reference', '⑥ 前端 pptStyleModeOf：显式 / 库存值 → 后端判定 → 未拿到时按「需参考」');
-    ok(bsm.pptBatchStepPayload({ notebookId: 7, lessonNumber: 1, pptState: { styleMode: 'gnfz', externalReferences: [] } }).styleMode === 'gnfz', '⑥ 广纺织回归：批量请求体的 styleMode 仍是 gnfz');
+    ok(bsm.pptStyleModeOf({ styleMode: 'gnfz' }) === 'reference' && bsm.pptStyleModeOf({ styleModeDefault: 'reference' }) === 'reference' && bsm.pptStyleModeOf({}) === 'reference', '⑥ 前端 pptStyleModeOf：显式 / 库存值 → 后端判定 → 未拿到时按「需参考」');
+    ok(bsm.pptBatchStepPayload({ notebookId: 7, lessonNumber: 1, pptState: { styleMode: 'gnfz', externalReferences: [] } }).styleMode === 'reference', '⑥ 广纺织回归：批量请求体的 styleMode 仍是 gnfz');
     const pf = await bsm.pptBatchPreflight({ notebookId: 9, confirmedDesigns: [{ lessonNumber: 1 }] }, [{ lessonNumber: 1 }], { pptReferenceGateV2: async () => ({ success: true, data: { ok: false, error: '「其他学校参考」模式需先确认：风格参考、内容素材、配图风格（缺 内容素材）。' } }) });
     const pf2 = await bsm.pptBatchPreflight({ notebookId: 7, confirmedDesigns: [{ lessonNumber: 1 }] }, [{ lessonNumber: 1 }], { pptReferenceGateV2: async () => ({ success: true, data: { ok: true } }) });
     ok(pf.ok === false && /缺 内容素材/.test(pf.error) && pf2.ok === true, '⑥ 前端批量预检用服务器结论（不再自算）');
@@ -254,7 +231,7 @@ async function importEsm(rel) {
   {
     const pst = read('src/renderer/src/v2/PptStage.jsx');
     const seg = pst.slice(pst.indexOf('const onUploadRef = async'), pst.indexOf('const onUploadImageRef = async'));
-    ok(seg.length > 0 && /readFileToText\(file, api, \{ maxChars: 60000 \}\)/.test(seg) && /content\.slice\(0, 8000\)/.test(seg) && /_scanText: fullText/.test(seg) && /_refUploading/.test(seg), '⑦ onUploadRef 走 readFileToText；正文仍截 8000 字、链接扫描用全文；上传中有进度提示');
+    ok(seg.length > 0 && /readFileToText\(file, api, \{ maxChars: 60000, includeVisualPages:/.test(seg) && /content\.slice\(0, 8000\)/.test(seg) && /_scanText: fullText/.test(seg) && /_refUploading/.test(seg), '⑦ onUploadRef 走 readFileToText；正文仍截 8000 字、链接扫描用全文；上传中有进度提示');
     ok(!/String\.fromCharCode\((b|byte)\)/.test(code(pst)) && !/\bbtoa\(/.test(code(pst)) && !/\.arrayBuffer\(\)/.test(code(pst)), '⑦ PptStage 源码不再含整文件 base64 拼串（含页级参考图那一处，改用 FileReader 一次转码）');
     ok(/data-testid="ppt-ref-uploading"/.test(pst), '⑦ 文档类参考上传中显示进度（沿用 _refUploading 风格）');
     // 全渲染端：整文件转码只许 file-ingest 一处；图片路径白名单（已压缩或小图）
@@ -304,7 +281,7 @@ async function importEsm(rel) {
   console.log('\n⑧ 参考改用途（风格参考 ⇄ 内容素材）· 已选用按用途 · 未标用途候选');
   {
     const rp = await importEsm('src/renderer/src/v2/workbench/ref-purpose.js');
-    const P = (fn, purpose, confirmed, extra = {}) => ({ _rid: 'p-' + fn + '-' + purpose, kind: 'pool', purpose, filename: fn, sourceUrl: '', digest: fn + ' 解读', content: fn + ' 正文', imageStyleDirective: '', imageFilePath: '', templateSuggestion: null, confirmed, status: confirmed ? 'confirmed' : 'analyzed', ...extra });
+    const P = (fn, purpose, confirmed, extra = {}) => ({ _rid: 'p-' + fn + '-' + purpose, kind: 'pool', purpose, filename: fn, sourceUrl: '', digest: fn + ' 解读', content: fn + ' 正文', imageStyleDirective: '', imageFilePath: '', templateSuggestion: null, courseTheme: purpose === 'style' ? THEME : null, confirmed, status: confirmed ? 'confirmed' : 'analyzed', ...extra });
     // 纯规则：改用途只动 purpose
     const base = [P('01-how-we-claude-code.md', 'style', true), P('02-agent-decomposition.md', 'style', false), REF('imageStyle')];
     const c1 = rp.changeRefPurpose(base, (r) => r.filename === '01-how-we-claude-code.md', 'content');

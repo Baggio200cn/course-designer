@@ -111,7 +111,7 @@ function pptPayloadFromDb({ notebookId, lessonNumber, courseName, wf, notebook, 
   const w = wf || {};
   return {
     notebookId, lessonNumber, courseName: courseName || '课程',
-    templateKey: templateKey || 'magazine_editorial', imageQuality: 'medium', mainAccentColor: '',
+    templateKey: templateKey || 'reference', imageQuality: 'medium', mainAccentColor: '',
     imageStylePreset: w.pptImageStylePreset || 'flat', styleMode: tm.resolvePptStyleMode(w, notebook || {}),
     externalReferences: (Array.isArray(refs) ? refs : []).map(({ imageBase64, ...x }) => x),   // eslint-disable-line no-unused-vars
   };
@@ -181,7 +181,7 @@ async function runStage(sx, stage, lessons, { redo = false } = {}) {
     const wf = (await db.getWorkflowState(notebookId)) || {};
     const gate = await checkPptReferenceGate(db, notebookId, { notebook: sx.notebook, wf });
     if (!gate.ok) return { ...out, ok: false, hard: { code: gate.code || GATE_CODE, error: gate.error, missing: gate.missingLabels || [], noRetry: true } };
-    pptCtx = { wf, refs: gate.refs, templateKey: wf.pptTemplateKey || await persistedPptTemplateKey(db, notebookId, 'magazine_editorial') };
+    pptCtx = { wf, refs: gate.refs, templateKey: wf.pptTemplateKey || await persistedPptTemplateKey(db, notebookId, 'reference') };
   }
   const items = [];
   for (const ln of list) {
@@ -264,7 +264,7 @@ async function reconfirmAfterFix(sx, stage, art, ln, pptCtx) {
     const pages = Array.isArray(c0.pptPages) ? c0.pptPages : (Array.isArray(c0.pages) ? c0.pages : []);
     if (!pages.length) return { ok: false, error: 'AI 先修后课件为空，未确认' };
     const lc = c0.lessonContext || { lessonNumber: ln };
-    const c = await invokeHandler('v2:confirmPptStage', { notebookId, pptPages: pages, templateKey: c0.templateKey || (pptCtx && pptCtx.templateKey) || 'magazine_editorial', lessonContext: { ...lc, lessonNumber: ln } });
+    const c = await invokeHandler('v2:confirmPptStage', { notebookId, pptPages: pages, templateKey: c0.templateKey || (pptCtx && pptCtx.templateKey) || 'reference', lessonContext: { ...lc, lessonNumber: ln } });
     if (!c || !c.success) return { ok: false, error: `AI 先修后再确认失败：${(c && c.error) || '未知'}` };
     const after = (await ap().confirmedByLesson(db, notebookId, 'ppt')).get(Number(ln));
     return after ? { ok: true, artifactId: Number(after.id) } : { ok: false, error: 'AI 先修后再确认没生效' };
@@ -288,7 +288,7 @@ async function confirmDraft(db, notebookId, stage, artifactId) {
   }
   if (stage === 'lecture' || stage === 'ppt') {
     let pptCtx = null;
-    if (stage === 'ppt') { const wf = (await db.getWorkflowState(notebookId)) || {}; pptCtx = { templateKey: wf.pptTemplateKey || await persistedPptTemplateKey(db, notebookId, 'magazine_editorial') }; }
+    if (stage === 'ppt') { const wf = (await db.getWorkflowState(notebookId)) || {}; pptCtx = { templateKey: wf.pptTemplateKey || await persistedPptTemplateKey(db, notebookId, 'reference') }; }
     const r = await reconfirmAfterFix({ db, notebookId }, stage, art, ln, pptCtx);
     return r.ok ? r : { ok: false, error: String(r.error || '确认失败').replace(/^AI 先修后/, '') };
   }

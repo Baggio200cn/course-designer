@@ -643,7 +643,7 @@ function register(ipcMain, getDeps) {
   // ── v4.3.0 D6.4（2026-05-18）：PDF 数字版文本抽取 ────────────────────────────
   //   仅支持数字版（有 text layer）；扫描版（图片版）抽不到，需要走 OCR 单页
   //   依赖：pdf-parse@2.x（class API：new PDFParse({data}).getText()）
-  ipcMain.handle('system:readPdfContent', async (event, { base64, filePath, filename, maxChars }) => {
+  ipcMain.handle('system:readPdfContent', async (event, { base64, filePath, filename, maxChars, includeVisualPages }) => {
     let parser = null;
     try {
       const buffer = payloadBuffer({ base64, filePath });
@@ -656,7 +656,8 @@ function register(ipcMain, getDeps) {
       parser = new PDFParse({ data: buffer });
       const result = await parser.getText();
       const raw = String(result?.text || '').trim();
-      if (raw.length < 20) {
+      const visualPages = includeVisualPages ? await require('../services/reference-pdf-visuals').samplePdfPages(parser, result.total || result.pages?.length || 1) : null;
+      if (raw.length < 20 && !visualPages) {
         return {
           success: false,
           error: '未提取到可读文本。常见原因：扫描版 PDF（图片版）不支持文本抽取，请用截图导出后走图片 OCR'
@@ -672,6 +673,7 @@ function register(ipcMain, getDeps) {
         success: true,
         data: {
           text,
+          ...(visualPages ? { visualPages } : {}),
           charCount: text.length,
           pageCount: result?.pages?.length || result?.total || 0,
           filename: String(filename || 'PDF 文件'),

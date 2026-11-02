@@ -1,3 +1,4 @@
+const referenceTheme = require('../../shared/reference-theme');
 const { createTaskRuntime } = require('./task-runtime');
 const {
   validateLectureStage,
@@ -1048,7 +1049,7 @@ function createV2Runtime(deps = {}) {
               repaired += 1;
               return ensurePptImagePromptForPage(p, {
                 courseName: notebook.name || '课程',
-                template: PPT_TEMPLATE_PRESETS[normalized.templateKey] || PPT_TEMPLATE_PRESETS.pro_minimalist,
+                template: referenceTheme.templateFromTheme(normalized.courseTheme || p.courseTheme),
                 imageAspect: p.imageAspect || '16:9',
                 imageQuality: p.imageQuality || normalized.imageQuality || 'medium',
               });
@@ -1177,8 +1178,11 @@ function createV2Runtime(deps = {}) {
           if (!page.id) throw new Error('page.id is required');
           if (!page.needImage) throw new Error('Current page does not require image');
 
-          const templateKey = PPT_TEMPLATE_PRESETS[payload.templateKey] ? String(payload.templateKey) : 'pro_minimalist';
-          const template = PPT_TEMPLATE_PRESETS[templateKey] || PPT_TEMPLATE_PRESETS.pro_minimalist;
+          const refWorkflow = await db.getWorkflowState(notebookId);
+          const savedRefs = refWorkflow?.pptExternalReferences || [];
+          const courseTheme = referenceTheme.requireTheme(referenceTheme.resolveReferenceTheme(savedRefs));
+          const templateKey = 'reference';
+          const template = referenceTheme.templateFromTheme(courseTheme);
           const courseName = String(payload.courseName || notebook.name || '课程');
           if (typeof ensurePptImagePromptForPage === 'function') {
             page = ensurePptImagePromptForPage(rawPage, {
@@ -1225,7 +1229,7 @@ function createV2Runtime(deps = {}) {
           //   页级无解读文字时传空：纯图参考，不让全局文字污染。
           const effectiveImageStyle = referenceUsed.scope === 'page'
             ? String(page.referenceImageDirective || '').trim()
-            : String(payload.globalImageStyle || '').trim();
+            : String(savedRefs.find(r => r.purpose === 'imageStyle' && r.confirmed)?.imageStyleDirective || '').trim();
 
           const imageTextContext = { school: String(notebook.school || ''), courseNames: [String(notebook.name || ''), courseName], personRule: require('../../shared/teaching-mode').imagePersonRuleOf(notebook) || '' };   // 2026-10-02 人物规则按受众（FDE 成年人不画小学生）
           const promptLocked = buildPptLockedPrompt({
@@ -1274,7 +1278,7 @@ function createV2Runtime(deps = {}) {
           if (!teacherWantsT2i && diagramPlan.render && typeof imageGeneratorService.renderDiagram === 'function') {
             try {
               const rendered = await imageGeneratorService.renderDiagram({
-                diagram: page.diagram, renderHtmlToPngBuffer, notebookId, taskId, sceneType: 'ppt'
+                diagram: page.diagram, courseTheme, renderHtmlToPngBuffer, notebookId, taskId, sceneType: 'ppt'
               });
               if (!rendered || !rendered.imagePath) throw new Error(`渲染出的 PNG 没有落盘${rendered && rendered.downloadError ? '：' + rendered.downloadError : ''}`);
               const version = await imageVersionService.createImageVersion(rendered.taskId, rendered.promptFinal, {

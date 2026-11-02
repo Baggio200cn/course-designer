@@ -89,10 +89,10 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const lh = read('src/main/ipc/v2/lesson.handlers.js');
   ok(/sourceMode = null,\s+\/\/ 2026-09-08 来源契约三档/.test(read('src/main/script/ppt-pipeline-v2.js')) && /mode: _scA\.modeOf\(\{ sourceMode \}\)/.test(read('src/main/script/ppt-pipeline-v2.js')) && /sourceMode = require\('\.\.\/\.\.\/services\/source-contract\.service'\)\.modeOf\(wf0\)/.test(read('src/main/ipc/v2/ppt.handlers.js')), '④ 课件：档位从课程设置（workflowState.sourceMode）读进管线审计');
   const pp = read('src/main/script/ppt-pipeline-v2.js');
-  ok(/buildDesignEvidencePacks\(\{ materials: courseMaterials, designContent/.test(pp) && /contentPageBudget\(designContent/.test(pp) && /pageBudget \? pageBudget\.line : ''/.test(pp) && /auditPptPages\(\{ pages, designContent/.test(pp) && /rawPlan: \{ pages, mainAccentColor, sourceReceipt, visualReceipt: [^,]+, pageBudget/.test(pp), '④ 提纲：按知识点证据包 + 内容预算行 + 课件审计随 rawPlan');
+  ok(/buildDesignEvidencePacks\(\{ materials: courseMaterials, designContent/.test(pp) && /contentPageBudget\(designContent/.test(pp) && /pageBudget \? pageBudget\.line : ''/.test(pp) && /auditPptPages\(\{ pages, designContent/.test(pp) && /rawPlan: \{ pages, mainAccentColor, courseTheme, sourceReceipt, visualReceipt: [^,]+, pageBudget/.test(pp), '④ 提纲：按知识点证据包 + 内容预算行 + 课件审计随 rawPlan');
   ok(/rawPlan\.sourceReceipt = r\.sourceReceipt/.test(read('src/main/ipc/v2/ppt.handlers.js')) && /sourceReceipt: \(rawPlan && rawPlan\.sourceReceipt\)/.test(read('src/main/ipc/v2/ppt.handlers.js')), '④ 课件 handler：账单随 rawPlan 与返回');
   const pm = read('prompts/ppt-page-detail.md');
-  ok(!/课堂档|精讲档|16-18 页|10-12 页/.test(pm) && /配图页占比 ≥ 65%/.test(pm) && /自检（按本节实际页数）/.test(pm), '④ 页级 prompt：学时档已推倒，改按比例 + 页数由内容预算决定');
+  ok(!/课堂档|精讲档|16-18 页|10-12 页/.test(pm) && !/配图页占比 ≥ 65%/.test(pm) && /不得为凑配图比例添加装饰图片/.test(pm), '④ 页级 prompt：不以固定配图比例强套模板，页数由内容预算决定');
   ok(!/精讲档（10-12 页）/.test(read('src/main/v2/quality.js')) && !/广纺织标准 16-18 页\/4学时/.test(read('scripts/verify-delivery-gate.js')), '④ quality / 交付门禁文案同改（四层一致）');
 
   console.log(`\n═══ 结果：${pass}/${pass + fail} 通过 ═══`);

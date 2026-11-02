@@ -87,7 +87,7 @@ function fallbackDigest(purpose, parsed) {
  * @param {object} input.aiClient        ArkCourseClient 实例（含 chatJson / chatVision）
  * @returns {Promise<{ purpose, digest, structured, raw }>}
  */
-async function analyzeReference({ purpose, content, imageBase64, imageFormat = 'png', courseName, aiClient }) {
+async function analyzeReference({ purpose, content, visualPages, imageBase64, imageFormat = 'png', courseName, aiClient }) {
   const p = String(purpose || '').trim();
   if (!PROMPT_BY_PURPOSE[p]) {
     throw new Error(`未知的参考解读类型 purpose=${purpose}（应为 style/content/imageStyle）`);
@@ -100,7 +100,13 @@ async function analyzeReference({ purpose, content, imageBase64, imageFormat = '
   const ctxLine = courseName ? `## 当前课程（仅作上下文参考）\n${String(courseName).slice(0, 60)}\n\n` : '';
 
   let rawText;
-  if (p === 'imageStyle') {
+  if (p === 'style' && visualPages?.pages?.length) {
+    const pages = visualPages.pages.slice(0, 6);
+    if (typeof aiClient.chatVision !== 'function') throw new Error('当前端点不支持参考页面视觉输入，请配置图片理解模型');
+    if (pages.some(p => !/^data:image\/(png|jpeg);base64,/.test(p.dataUrl || ''))) throw new Error('参考页图格式无效');
+    if (pages.reduce((n, p) => n + p.dataUrl.length, 0) > 12 * 1024 * 1024) throw new Error('参考页图超过 12MB，请降低页面分辨率');
+    rawText = await aiClient.chatVision({ systemPrompt, userPrompt: `${ctxLine}参考共 ${visualPages.totalPages} 页；本次实际查看第 ${pages.map(p => p.pageNumber).join('、')} 页，未查看的页不可推断。以下为辅助文本（不能替代页面视觉）：\n${String(content || '').slice(0, 8000)}`, imageDataList: pages.map(p => p.dataUrl), maxTokens: 2400 });
+  } else if (p === 'imageStyle') {
     if (!imageBase64) throw new Error('analyzeReference(imageStyle): 缺少 imageBase64');
     if (typeof aiClient.chatVision !== 'function') {
       throw new Error('当前 Endpoint 不支持视觉输入，无法解读配图风格（需多模态端点）');
@@ -143,6 +149,7 @@ async function analyzeReference({ purpose, content, imageBase64, imageFormat = '
     purpose: p,
     digest,
     structured: parsed,
+    visualEvidence: p === 'style' ? { totalPages: Number(visualPages?.totalPages) || 0, sampledPages: (visualPages?.pages || []).slice(0, 6).map(p => p.pageNumber), method: visualPages?.pages?.length ? (visualPages.method || 'rendered-pages') : 'text-only' } : null,
     raw: String(rawText || ''),
   };
 }

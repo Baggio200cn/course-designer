@@ -2791,25 +2791,18 @@ await test('源 · 配图中文图注（吕老师：配图有概要又怕乱码�
   // Canvas 真字体叠加（非 seedream 画字）
   // 2026-09-27 服务端托管化第二块：Canvas 合成从 V2App 搬到 slide-compositor.js（页面端 / 服务器端同源）
   const app = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'slide-compositor.js'), 'utf8');
-  assert(/function _drawImageCaptionBar\s*\(/.test(app), 'V2App 应有 _drawImageCaptionBar（Canvas 真字体图注条）');
-  // 至少在杂志风 + guizang content 两处调用
-  const calls = (app.match(/_drawImageCaptionBar\s*\(\s*ctx\s*,\s*page\.imageCaption/g) || []).length;
-  assert(calls >= 2, `_drawImageCaptionBar 应至少在 2 个渲染器中调用，实际 ${calls}`);
+  assert(/drawFitText\(ctx, page.imageCaption/.test(app), 'Canvas 应用真实字体绘制图注');
+  assert(/yk-image-caption/.test(fs.readFileSync(path.resolve(__dirname, '../src/main/export/reference-slides.js'), 'utf8')), 'PPTX 图注可编辑');
 });
 
-await test('源 · 杂志编排风模板 magazine_editorial（米底/红黑/粗衬线/编号卡片）+ 渲染器 + 分发', () => {
+await test('所有学校删除内置模板并使用已确认课程主题', () => {
   for (const f of ['shared/v2-stage-helpers.js', 'renderer/src/v2/stage-helpers.js']) {
     const t = fs.readFileSync(path.resolve(__dirname, '..', 'src', ...f.split('/')), 'utf8');
-    assert(/magazine_editorial\s*:/.test(t), `${f} 应含 magazine_editorial 模板`);
-    const m = t.match(/magazine_editorial\s*:\s*\{[\s\S]*?variant:\s*'magazine'/);
-    assert(m, `${f} magazine_editorial 应 variant:'magazine'`);
+    assert(/PPT_TEMPLATE_PRESETS = Object.freeze\(\{\}\)/.test(t), '旧模板枚举为空');
   }
-  const app = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'slide-compositor.js'), 'utf8');   // 2026-09-27 合成搬出 V2App
-  assert(/function _renderMagazineSlide\s*\(/.test(app), 'V2App 应有 _renderMagazineSlide 渲染器');
-  // 分发分支：variant==='magazine' → 杂志渲染
-  assert(/template\?\.variant === 'magazine'[\s\S]{0,120}_renderMagazineSlide/.test(app), 'compositePageSlide 应对 magazine 变体分发到 _renderMagazineSlide');
-  // 编号卡片 + 红黑撞色 + 框图标志
-  assert(/编号/.test(app) && /VISUAL/.test(app), '杂志渲染器应含编号卡片 + VISUAL 框图角标');
+  const app = fs.readFileSync(path.resolve(__dirname, '../src/renderer/src/v2/slide-compositor.js'), 'utf8');
+  assert(!/_renderMagazineSlide/.test(app), '旧杂志固定模板渲染已移除');
+  assert(/template\?\.courseTheme/.test(app) && /t.accentColor/.test(app), '合成使用确认主题');
 });
 
 await test('行为 · 外部参考 AI 解读服务（reference-analyzer：3类 prompt + selfCheck + 白名单）', () => {
@@ -2848,7 +2841,7 @@ await test('行为 · 配图借鉴注入：buildPptLockedPrompt 支持 globalIma
   // 2026-08-11 文图双注入升级：透传保留（effectiveImageStyle 回落分支），但页级参考启用时
   //   由页级解读文字替换全局指令（防止"全局朋克涂鸦文字 vs 页级白底手绘图"打架）
   const rt = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'runtime.js'), 'utf8');
-  assert(/String\(payload\.globalImageStyle \|\| ''\)\.trim\(\)/.test(rt), 'runtime 应保留 payload.globalImageStyle 透传（回落分支）');
+  assert(/savedRefs.find\(r => r.purpose === 'imageStyle' && r.confirmed\)/.test(rt), 'runtime 从数据库读取确认的配图风格');
   assert(/globalImageStyle:\s*effectiveImageStyle/.test(rt), 'runtime 应按参考作用域选择有效风格指令（页级优先）');
 });
 

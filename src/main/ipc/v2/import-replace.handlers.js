@@ -78,7 +78,7 @@ function register(ipcMain, getDeps) {
       }
       const courseName = notebook.name || '课程';
       const pages = slidesToPages(parsed.slides, { courseName, lessonNumber });
-      const templateKey = String(payload.templateKey || 'magazine_editorial');
+      const templateKey = String(payload.templateKey || 'reference');
 
       const c = await invokeHandler('v2:confirmPptStage', {
         notebookId, pptPages: pages, templateKey,

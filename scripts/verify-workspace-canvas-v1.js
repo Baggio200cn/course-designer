@@ -108,7 +108,7 @@ const sysH = read('src/main/ipc/system.handlers.js');
 ok(/const payloadBuffer = \(\{ base64, filePath \}\)/.test(sysH), 'system.handlers 有共用取料函数 payloadBuffer');
 ['readXlsxContent', 'readPptxContent', 'readDocxContent', 'readPdfContent'].forEach((h) => {
   const at = sysH.indexOf(`system:${h}'`);
-  ok(at >= 0 && /\{ base64, filePath, filename, maxChars \}/.test(sysH.slice(at, at + 200)),
+  ok(at >= 0 && /\{ base64, filePath, filename, maxChars(?:, includeVisualPages)? \}/.test(sysH.slice(at, at + 200)),
     `${h} 接受 filePath（四个解析器同一取料口）`);
 });
 ok(/200 \* 1024 \* 1024/.test(sysH), '主进程有 200MB 硬上限（防误拖视频）');
@@ -311,16 +311,13 @@ console.log('B11. 链接清单可甄别');
 console.log('B12. 版式模式 + 按节配图');
 {
   const p12 = read('src/renderer/src/v2/PptStage.jsx');
-  ok(/setPptMode\('gnfz'\)/.test(p12) && /setPptMode\('reference'\)/.test(p12), '版式两模式开关存在（2026-09-29 改口：切换即显式选择并落库）');
+  ok(!/setPptMode\('gnfz'\)/.test(p12) && /ReferenceThemeEditor/.test(p12), '所有学校使用参考主题编辑器，旧强制模式开关已移除');
   // 2026-08-12 老师拍板改名：「跟随我上传的风格参考」→「其他学校参考」
-  ok(/广纺织标准版式（统一模板）/.test(p12) && /其他学校参考（跟随你上传的参考）/.test(p12), '开关文案齐');
-  ok(/refTab === 'style' && pptMode === 'gnfz' \? null/.test(p12),
-    '标准模式下风格上传入口整体关闭（老师：点它就不能上传）');
-  ok(/if \(pptMode !== 'gnfz'\) return;/.test(p12),
-    '强制 navy+cyan 只在标准模式生效（跟随模式放行参考主色）');
-  ok(/templateSuggestion/.test(p12) && /PPT_TEMPLATE_PRESETS\[ts\.templateKey\]/.test(p12),
-    '确认风格参考时套用解析出的模板+主色（同意即吸纳）');
-  ok(/\^#\[0-9a-fA-F\]\{6\}\$/.test(p12), '主色套用前有 hex 校验');
+  ok(/课程视觉主题由参考解读并经老师确认/.test(p12), '参考主题确认规则明确展示');
+  ok(!/refTab === 'style' && pptMode === 'gnfz' \? null/.test(p12), '广纺织也保留风格参考上传入口');
+  ok(!/3BB4E5|navy\+cyan/.test(code(p12)), '任何学校均不写入旧固定青蓝主色');
+  ok(/themeErrors\(targetRef\?\.courseTheme\)/.test(p12) && /courseTheme: referenceTheme.normalizeTheme/.test(p12), '确认参考前校验并保存完整视觉主题');
+  ok(require('../src/shared/reference-theme').themeErrors({background:'blue'}).length > 0, '非十六进制颜色被主题校验拒绝');
   ok(/本节批量配图（第\$\{viewLessonNumber\}节）/.test(p12), '按节视图下配图按钮只配当前节（方案A）');
 
   const appB = read('src/renderer/src/v2/V2App.jsx');
@@ -331,8 +328,7 @@ console.log('B12. 版式模式 + 按节配图');
     '标准模式下风格参考不注入生成（单节+批量两条路径；2026-09-29 起模式读后端判定，服务器按库再过滤一次）');
 
   const promptMd = read('prompts/ppt-reference-style.md');
-  ok(/templateSuggestion/.test(promptMd) && /magazine_editorial/.test(promptMd) && /pro_minimalist/.test(promptMd),
-    '风格解读 prompt 增加模板映射（6 套内置模板枚举）');
+  ok(/courseTheme/.test(promptMd) && !/magazine_editorial|pro_minimalist/.test(promptMd), '解读返回主题字段，不映射内置模板');
 }
 
 // ═══ B13. 批量进度条诚实化（2026-08-08 老师：刚开跑就显示完成）═══════
@@ -648,8 +644,7 @@ const fakeDb = {
     ok(/pointChars > 240/.test(exp24) && /longestPoint > 70/.test(exp24),
       '拥挤度阈值按叙事句放大（不再每页误判 crowded）');
     // 2026-10-01 改口：全幅覆层要点不设字数上限——按共享规则的高度估算放文本框、缩字号（下限 12）
-    ok(/function drawPointItems\(/.test(exp24) && /sp\.itemHeight\(it, size, colW \* IN, cfg\)/.test(exp24) && !/truncateText\(point/.test(exp24),
-      '全幅覆层要点：不截断，长句降字号 + 按估算高度加高文本框');
+    ok(/sp\.itemHeight\(item, chunk.size/.test(read('src/main/export/reference-slides.js')) && /sp\.planPoints/.test(read('src/main/export/reference-slides.js')), '参考导出按共享高度规则续页，保留完整条目');
     const dbs24 = read('src/main/database/db-simple.js');
     ok(/JSON\.stringify\(data\);/.test(dbs24) && !/JSON\.stringify\(data, null, 2\)/.test(dbs24),
       '写路径去 pretty-print（10MB 库全量写提速）');
@@ -733,20 +728,18 @@ const fakeDb = {
       '重载时本地正在看的页优先，不再被库值拽回第1页');
     // 2026-08-11 老师反馈"没有生成配图"（实际图已生成，table 版式没有图位）
     const ps27 = read('src/renderer/src/v2/PptStage.jsx');
-    ok(/table 版式原来没有图位/.test(ps27) && /底部装饰图带/.test(ps27),
-      'table 版式支持底部装饰图带（图放下方不遮表格——老师原始意图）');
+    ok(/ReferenceSlide/.test(ps27) && /image && !diagram/.test(read('src/renderer/src/v2/ReferenceSlide.jsx')), '表格等页型共用主题图文布局，不因旧模板缺图位而丢图');
     // 2026-08-11 老师反馈"同一句话出现两次"（路线图页页头+正文复读 subtitle）
     const sh27 = read('src/shared/v2-stage-helpers.js');
     ok(/function dedupePageLead/.test(sh27) && /dedupePageLead,/.test(sh27),
       '复读根治：dedupePageLead 单一实现（同句/互为包含→清空 summary）');
     const ex27 = read('src/main/export/ppt.js');
-    ok(/dedupePageLead\(rawPage\)/.test(ex27), '导出主循环入口统一清洗每页');
+    ok(/dedupePageLead\(raw\)/.test(ex27), '导出规范化过程统一清理重复导语');
     ok(!/polishSummary\(page\.summary, page\.narrativeGoal \|\| page\.subtitle\)/.test(ex27)
       && !/polishSummary\(page\.narrativeGoal \|\| page\.summary, page\.subtitle\)/.test(ex27)
       && !/polishSummary\(page\.summary, page\.subtitle\)/.test(ex27),
       '三处 subtitle 兜底链已剪断（页头画过的句子不再从后门灌回正文）');
-    ok(/const routeLead = cleanText\(page\.summary\)/.test(ex27) && /if \(routeLead\)/.test(ex27),
-      '路线图页 lead 空则不画（也不画通用空话；2026-10-01 起不再截 72 字）');
+    ok(/if \(summary\) slide.addText/.test(read('src/main/export/reference-slides.js')), '导语缺失留空，不绘制模板空话');
     // 2026-08-11 硬拦误报挖出的旧雷：骨架读 artifact.pages，真实存储是 content.pptPages
     const lh27 = read('src/main/ipc/v2/lesson.handlers.js');
     ok(/pptArtifact\?\.content\?\.pptPages/.test(lh27) && /lt\.pptDigestText\(pptPagesArr\)/.test(lh27),
@@ -825,10 +818,8 @@ const fakeDb = {
     // 2026-08-11 老师二次拍板：渐变遮罩（方案A）+ 文图双注入
     const va29 = read('src/renderer/src/v2/V2App.jsx');
     const sc29 = read('src/renderer/src/v2/slide-compositor.js');   // 2026-09-27 合成从 V2App 搬到 slide-compositor.js
-    ok(/heroGrad/.test(sc29) && /panelGrad/.test(sc29) && !/rgba\(\$\{hr\},\$\{hg\},\$\{hb\},0\.86\)`;\n  ctx\.fillRect/.test(sc29),
-      '渐变遮罩：hero 86% 全幅压暗与 content 93% 实心面板均改三段渐变（图透出来）');
-    ok(/transparency: 55 \}/.test(read('src/main/export/ppt.js')) && /transparency: 40 \}/.test(read('src/main/export/ppt.js')) && /transparency: 30 \}/.test(read('src/main/export/ppt.js')),
-      '渐变遮罩：导出层全幅覆层改阶梯透明度（pptxgenjs 无真渐变的模拟；2026-10-02 老师核查看不清 → 72/52/38 加深为 55/40/30，仍上浅下深）');
+    ok(/ctx\.fillStyle = t.background/.test(sc29) && !/heroGrad|panelGrad/.test(sc29), 'Canvas 背景按老师主题，删除固定渐变遮罩');
+    ok(/slide.background = \{ color: style.bg \}/.test(read('src/main/export/reference-slides.js')) && !/transparency: 55/.test(read('src/main/export/ppt.js')), 'PPTX 按确认背景色，不强加旧遮罩');
     const rt29 = read('src/main/v2/runtime.js');
     ok(/effectiveImageStyle/.test(rt29) && /referenceImageDirective/.test(rt29),
       '文图双注入：页级参考启用时其解读文字替换全局风格指令（不再打架）');
@@ -842,8 +833,7 @@ const fakeDb = {
       '重新合成：精修面板双按钮入口');
     // 2026-08-12 老师工作流优化第1+2批（9问拍板）
     const ps30 = read('src/renderer/src/v2/PptStage.jsx');
-    ok(/其他学校参考（跟随你上传的参考）/.test(ps30) && !/跟随我上传的风格参考/.test(code(ps30)),
-      '问1：「跟随参考」改名「其他学校参考」');
+    ok(/课程视觉主题由参考解读并经老师确认/.test(ps30), '参考规则适用于所有学校');
     ok(/⚠ 重做本节 ▾/.test(ps30) && /重新生成本节文字骨架/.test(ps30),
       '问6：重做级操作（AI规划/清空）收进折叠区，与流程级操作分离');
     ok(/const statPages\s+= viewLessonNumber \? visiblePages : pages/.test(ps30),
@@ -868,8 +858,7 @@ const fakeDb = {
       '选目标节下拉分组：有课件的可选，没课件的灰显并指路（不再全列10个设计）');
     ok(/全部已生成节合计 /.test(ps30), '配图统计带语境前缀（按节/全部合计，不再裸数字）');
     // 2026-08-12 老师反馈"渐变还是没出来"：三层渲染漏了 HTML 预览层的 hero 版式
-    ok(/渐变遮罩补上第三层/.test(ps30) && /linear-gradient\(to right, \$\{bg\}D9 0%/.test(ps30),
-      '渐变遮罩三层齐：HTML 预览 hero 版式改全幅图+四段渐变（隔纱不隔墙）');
+    ok(/ReferenceSlide/.test(ps30) && /background: t.background/.test(read('src/renderer/src/v2/ReferenceSlide.jsx')), 'HTML 预览同样使用确认主题背景');
     // 2026-08-14 配图反雷同（实验判定采纳）：变量A 一页一意象 + 变量C 跨页意象去重
     const pd31 = read('prompts/ppt-page-detail.md');
     ok(/一页一意象/.test(pd31) && /整节最多 2 页/.test(pd31) && /大型光学智能工厂机器视觉产线工位/.test(pd31),
@@ -1944,7 +1933,7 @@ const fakeDb = {
           ok(/我看过了/.test(read('src/renderer/src/v2/shell/StageHeader.jsx')) && /我看过了/.test(read('src/main/ipc/v2/report.handlers.js')), 'F108/B13②：横幅 / 报告拦截文案与按钮一致');
           // B6 保存基本信息：必填缺失如实提示；总学时进必填名单；数字框失焦落库 + 红框
           const bi8 = read('src/renderer/src/v2/BasicInfoPanel.jsx');
-          ok(/\['totalHours', '总学时'\]/.test(bi8) && /还有 \$\{m\.length\} 个必填项没填/.test(bi8) && /onBlur=\{\(\) => save\(\{\}\)\}\n\s+style=\{req && !\(Number\(form\[k\]\) > 0\)/.test(bi8), 'F108/B6：保存后必填为空 → 「已保存 · 还有 N 个必填项没填」；数字必填框红框 + 失焦落库');
+          ok(/\['totalHours', '总学时'\]/.test(bi8) && /还有 \$\{m\.length\} 个必填项没填/.test(bi8) && /onBlur=\{\(\) => save\(\{\}\)\}\r?\n\s+style=\{req && !\(Number\(form\[k\]\) > 0\)/.test(bi8), 'F108/B6：保存后必填为空 → 「已保存 · 还有 N 个必填项没填」；数字必填框红框 + 失焦落库');
           ok(/onBlur,\s+\/\/ 2026-09-26 B6/.test(read('src/renderer/src/v2/NumInput.jsx')) && /onBlur=\{onBlur\}/.test(read('src/renderer/src/v2/NumInput.jsx')), 'F108/B6：NumInput 透传 onBlur');
           // B9 讲稿单节确认误报「未经 AI 审核」：加载带回 qualityMeta；后端保存不抹审核元数据；手贴稿需知情
           const ls8 = read('src/renderer/src/v2/LectureStage.jsx');
@@ -1964,7 +1953,7 @@ const fakeDb = {
           ok(/pptRefsOwn && arr\(pptState && pptState\.externalReferences\)\.some/.test(uw8) && /unlockedStages\.includes\('ppt'\) && pptRefsOwn/.test(uw8), 'F108/B7：课件参考绿点 = 课件已解锁 + 参考属于本课 + 有已确认');
           const va8 = read('src/renderer/src/v2/V2App.jsx');
           ok(/\(prev\.externalReferences \|\| \[\]\)\.length && Number\(prev\.notebookId\) === Number\(notebookId\)/.test(va8) && /notebookId,   \/\/ P6/.test(va8), 'F108/B7根治：切课不带上一门课的参考 / 风格；pptState.notebookId 用函数参数');
-          ok(/🖼 等待配图/.test(read('src/renderer/src/v2/PptStage.jsx')), 'F108/B8：image-bleed 无图时有占位角标与要点');
+          ok(/待配图；当前仅预览主题与文字/.test(read('src/renderer/src/v2/ReferenceSlide.jsx')), '无配图时显式提示，不掩盖缺图');
           const bp8 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
           ok(/export function UpstreamPendingNote\(\{ pending \}\)/.test(bp8) && /data-testid="batch-upstream-pending"/.test(bp8) && /upstreamPending = null,/.test(bp8), 'F108/B10：批量面板有「上游没确认的节」提示组件');
           ['QuizStage', 'HomeworkStage'].forEach((f) => { const t = read(`src/renderer/src/v2/${f}.jsx`); ok(/setLecturePending\(/.test(t) && /upstreamPending=\{\{ label: '讲稿', lessons: lecturePending, action:/.test(t) && /<UpstreamPendingNote pending=\{\{ label: '讲稿', lessons: lecturePending \}\} \/>/.test(t), `F108/B10：${f} 讲稿没确认的节明说 + 一键放行`); });
@@ -2266,7 +2255,7 @@ const fakeDb = {
           const skRepo = path.join(ROOT, '.claude/skills/course-agent-web-dev/SKILL.md');
           const skHome = path.join(require('os').homedir(), '.claude/skills/course-agent-web-dev/SKILL.md');
           ok(fs98.existsSync(skRepo) && fs98.existsSync(skHome)
-             && fs98.readFileSync(skRepo, 'utf8') === fs98.readFileSync(skHome, 'utf8'),
+             && fs98.readFileSync(skRepo, 'utf8').replace(/\r\n/g, '\n') === fs98.readFileSync(skHome, 'utf8').replace(/\r\n/g, '\n'),
           'F98：course-agent-web-dev skill 仓库副本 == 全局 ~/.claude/skills/ 副本（不许两边各改各的）');
           const sk = read('.claude/skills/course-agent-web-dev/SKILL.md');
           ok(/^name: course-agent-web-dev$/m.test(sk) && !/status: DRAFT/.test(sk) && /可以删减/.test(sk) && /不可改变顺序/.test(sk),
@@ -3090,7 +3079,7 @@ const fakeDb = {
           ok(ph59.includes("'v2:pptStoryboardPrompts'") && ph59.includes('不落库') && ph59.includes('generateVisualStoryboard'),
           'F59：存量课件按节跑叙事板只返回新提示词不落库（落库走预检保存，老师过目才定）');
           ok(read('src/preload/index.js').includes('pptStoryboardPromptsV2')
-            && read('src/renderer/src/v2/V2App.jsx').includes('AI 重排意象（仅提示词）'),
+            && read('src/renderer/src/v2/workbench/ImagePromptReview.jsx').includes('AI 重排'),
           'F59：预检面板「🎬 AI 重排意象」按钮——结果回填面板可改，保存并生成才生效');
         }
         // ── F68（老师实测：356 段素材讲稿只用 5 段＝1.4%）章节邻域扩展 ──────────────
@@ -3420,11 +3409,11 @@ const fakeDb = {
           'F52a：批量配图循环支持暂停（打转等待）与停止（收工留已生成），两种版式模式通用');
           ok(read('src/renderer/src/v2/PptStage.jsx').includes('⏸ 暂停') && read('src/renderer/src/v2/PptStage.jsx').includes('⏹ 停止'),
           'F52a：进度条旁暂停/继续/停止按钮');
-          ok(va52.includes('_confirmedPrompts') && va52.includes('setImagePromptPreview({ opts, items })')
+          ok(va52.includes('_confirmedPrompts') && /setImagePromptPreview\(\{\s*opts,\s*items/.test(va52)
             && va52.includes('applyImagePromptPreview'),
           'F52b：批量配图先弹提示词预检（每页可编辑），保存写回 imagePrompt 后才真正开跑');
           const sh52 = read('src/shared/v2-stage-helpers.js');
-          ok(!/length >= 30/.test(sh52) && (sh52.match(/length >= 12/g) || []).length >= 2,
+          ok(!/length >= 30/.test(sh52) && /userHasMeaningfulCustom = userCustom.length >= 12/.test(sh52),
           'F52c：服务端自定义提示词门槛 30→12 字与渲染端统一（广纺织/参考两模式短场景不再被静默丢弃）');
           // 行为级：12字自定义在广纺织 hero 页也生效（不走深色纹理）
           const vsh = require('../src/shared/v2-stage-helpers');
@@ -3476,7 +3465,7 @@ const fakeDb = {
         ok(ig.includes("outputDir = courseSeg ? path.join(root, courseSeg, '_生成图片') : path.join(root, '_生成图片')") && (ig.replace(/\r\n/g, '\n').match(/notebookId\n    \}\);/g) || []).length === 2, '配图落盘按课程分目录 <root>/<课程>/_生成图片（两处生图调用都带 notebookId）');
         const ph55 = read('src/main/ipc/v2/ppt.handlers.js'); const pl55 = read('src/preload/index.js'); const br55 = read('src/renderer/src/v2/BatchReviewPanel.jsx'); const ps55 = read('src/renderer/src/v2/PptStage.jsx'); const af55 = read('src/main/services/lecture-autofix.service.js');
         ok(/v2:pptCoverageFix/.test(ph55) && /status: 'edited', confirmed: false/.test(ph55.slice(ph55.indexOf('v2:pptCoverageFix'))) && /shiftPageImages\(db, notebookId, lessonNumber, applied\.shifts\)/.test(ph55) && /pptCoverageFixV2/.test(pl55), '接线：v2:pptCoverageFix 落库未确认 + 页图改号 + preload 桥');
-        ok(/🧩 AI 补漏/.test(br55) && /goRefine\(it, msg\)/.test(br55) && /_coverageFix/.test(ps55), 'UI：课件复核行 INV9 →「🧩 AI 补漏」→ 跳精修区；页卡带"新增·补漏"角标');
+        ok(/🧩 AI 补漏/.test(br55) && /goRefine\(it, msg\)/.test(br55) && /_coverageFix/.test(read('src/renderer/src/v2/ReferenceSlide.jsx')), 'UI：课件复核行 INV9 →「🧩 AI 补漏」→ 跳精修区；页卡带"新增·补漏"角标');
         const afm = require(path.join(ROOT, 'src/main/services/lecture-autofix.service.js'));
         ok(afm.isFixable('INV9-coverage') && /补讲/.test(afm.buildFixInstruction({ code: 'INV9-coverage', detail: 'x' }) || '') && /INV9-coverage/.test(af55.slice(af55.indexOf('function buildQuizCombinedInstruction'))) && /INV9-coverage/.test(af55.slice(af55.indexOf('function buildVideoCombinedInstruction'))), '二期：INV9 在讲稿/测验/作业/微课四阶段可自动修（补讲/补题/补要求/补口播分镜）');
         try { require('fs').rmSync(path.join(require('os').tmpdir(), 'yk-write-safe-test'), { recursive: true, force: true }); } catch (_) { /* ignore */ }

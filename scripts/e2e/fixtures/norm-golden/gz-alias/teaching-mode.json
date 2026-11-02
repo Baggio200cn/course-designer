@@ -1,15 +1,15 @@
 {
  "calls": [],
  "result": {
-  "defaultPptStyleMode": "gnfz",
+  "defaultPptStyleMode": "reference",
   "isFivePhaseByCtx": true,
   "isFivePhaseCourse": true,
   "lessonInfographicLayout": "design_lesson_v5",
   "phaseTerm": "5 段法",
   "resolvePptStyleMode": {
-   "gnfzExplicit": "gnfz",
-   "gnfzImplicit": "gnfz",
-   "none": "gnfz",
+   "gnfzExplicit": "reference",
+   "gnfzImplicit": "reference",
+   "none": "reference",
    "reference": "reference"
   },
   "teachingModeOf": "five_phase"

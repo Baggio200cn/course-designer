@@ -1,5 +1,32 @@
 [
-  { "purpose": "style", "confirmed": true, "name": "夜巡合成风格参考", "digest": "本合成考卷使用简洁培训版式，标题与正文层级清楚；此参考只用于夜巡测试账号。" },
-  { "purpose": "content", "confirmed": true, "name": "夜巡合成内容参考", "digest": "本合成考卷验证备课流程：先生成并确认进度表与教学设计，再依据本节教学设计组织课件。课程名为夜跑考卷·C1全链，4学时、每次2学时、每学时45分钟。非真实教师课程，不能作为任何真实课程的依据。" },
-  { "purpose": "imageStyle", "confirmed": true, "name": "夜巡合成配图参考", "digest": "教学流程示意图，浅色背景，简洁线条，图片内不生成文字；仅用于合成考卷。" }
+  {
+    "purpose": "style",
+    "confirmed": true,
+    "name": "夜巡合成风格参考",
+    "digest": "本合成考卷使用简洁培训版式，标题与正文层级清楚；此参考只用于夜巡测试账号。",
+    "courseTheme": {
+      "background": "#FFFFFF",
+      "textColor": "#202020",
+      "accentColor": "#465566",
+      "titleFont": "Microsoft YaHei",
+      "bodyFont": "Microsoft YaHei",
+      "marginPercent": 5,
+      "density": "每页一个主张，正文超过容量拆页",
+      "layout": "图文左右排列，结构图单列",
+      "contentLayout": "side-by-side",
+      "imageStyle": "简洁教学示意图，仅用于合成考卷"
+    }
+  },
+  {
+    "purpose": "content",
+    "confirmed": true,
+    "name": "夜巡合成内容参考",
+    "digest": "本合成考卷验证备课流程：先生成并确认进度表与教学设计，再依据本节教学设计组织课件。课程名为夜跑考卷·C1全链，4学时、每次2学时、每学时45分钟。非真实教师课程，不能作为任何真实课程的依据。"
+  },
+  {
+    "purpose": "imageStyle",
+    "confirmed": true,
+    "name": "夜巡合成配图参考",
+    "digest": "教学流程示意图，浅色背景，简洁线条，图片内不生成文字；仅用于合成考卷。"
+  }
 ]

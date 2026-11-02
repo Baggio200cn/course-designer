@@ -686,6 +686,7 @@ function register(ipcMain, getDeps) {
           lectureSections: pptCtx.lectureSections || [],
           lectureSectionSummary: pptCtx.lectureSectionSummary || '',
           courseContext: courseContextForPpt,
+          courseTheme: refGate.courseTheme,
           externalReferences: refGate.refs,   // 2026-09-29：库为准（库里从未存过参考清单才用 payload 兼容），按模式过滤
           sourceMode,
           visualWorld,
@@ -771,7 +772,8 @@ function register(ipcMain, getDeps) {
           textbookReceipt: (rawPlan && rawPlan.textbookReceipt) || null,   // v4.8 第③批（P1-4）
           sourceReceipt: (rawPlan && rawPlan.sourceReceipt) || null,   // 2026-09-08 来源账单
           pageBudget: (rawPlan && rawPlan.pageBudget) || null,
-          templateKey: payload.templateKey || 'pro_minimalist',
+          templateKey: 'reference',
+          courseTheme: refGate.courseTheme,
           // 2026-05-16 v4.1.4 Phase 2：透传给前端，UI 用来渲染预览的"主色徽章"
           mainAccentColor: rawPlan?.mainAccentColor || '',
           // 2026-05-16 v4.2.0 Phase A'：告诉前端这套 PPT 是为哪节课生成的（基于 design 或 lecture）
@@ -897,6 +899,9 @@ function register(ipcMain, getDeps) {
       }
       const notebook = notebookId ? await db.getNotebookById(notebookId) : null;
       const courseName = notebook?.name || '课程';
+      const refGate = await checkPptReferenceGate(db, notebookId, { notebook });
+      if (!refGate.ok) return { success: false, code: refGate.code, noRetry: true, error: refGate.error };
+      const courseTheme = require('../../../shared/reference-theme').requireTheme(refGate.courseTheme);
       const aiClient = await createAiClient(payload);
 
       // 加载 prompt
@@ -919,12 +924,13 @@ function register(ipcMain, getDeps) {
         }
       } catch (_) { /* ignore */ }
 
-      const mainAccentColor = payload.mainAccentColor || '#2E86DE';
+      const mainAccentColor = courseTheme.accentColor;
 
       const userPrompt = [
         `## 课程信息`,
         `- 课程名：${courseName}`,
         `- 整门课主 accentColor：${mainAccentColor}`,
+        `- 已确认课程视觉主题：${JSON.stringify(courseTheme)}`,
         '',
         `## 原页面 JSON`,
         '```json',
@@ -967,7 +973,12 @@ function register(ipcMain, getDeps) {
         return { success: false, error: `AI 返回的 JSON 解析失败：${parseErr.message}` };
       }
 
-      let merged = { ...page, ...parsed };
+      let merged = { ...page, ...parsed, courseTheme, accentColor: courseTheme.accentColor,
+        referenceReceipt: { version: 1, themeSource: courseTheme.sourceName, themeFingerprint: courseTheme.fingerprint,
+          themeRules: { layout: courseTheme.layout, density: courseTheme.density, marginPercent: courseTheme.marginPercent },
+          designSection: page.sourceSection || '', status: '待核对', operation: '单页精修',
+          materialSources: sectionExcerpt ? [{ source: '本次讲稿章节截取', index: page.sourceSection, excerpt: sectionExcerpt.slice(0, 1500) }] : [],
+          unmet: ['本次仅以原页面、老师指令及上述讲稿片段精修，未重新检索全部素材；专业正确性待核对'] } };
       // 2026-10-01 保存白名单补漏后，旧页带着 diagram / 图注 / 合成图进来：重生 prompt 不产出它们，沿用旧值就是「新文字配旧图」——
       //   diagram 是按旧要点画的（还会被下面的条数检查当成实际条数）、合成图烤着旧文字、图注描述的是旧提示词的图。
       //   显式置空（前端按字段合并，删键盖不掉内存里的旧值）；AI 自己给了就用 AI 的。与补漏前「这些字段落库即丢」的效果一致。

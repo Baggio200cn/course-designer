@@ -73,7 +73,7 @@ function pickParser(ext, api) {
  * parseBase64ToText — 按扩展名把 base64 内容解析成纯文本（走主进程解析器）。
  * readFileToText 与"课程库外部文件转入素材池"共用这一个分发，不复制第二份。
  */
-async function parseBase64ToText(fileName, base64, api, { maxChars = 60000 } = {}) {
+async function parseBase64ToText(fileName, base64, api, { maxChars = 60000, includeVisualPages = false } = {}) {
   const ext = extOf(fileName);
   if (TEXT_EXT.includes(ext)) {
     const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
@@ -87,9 +87,9 @@ async function parseBase64ToText(fileName, base64, api, { maxChars = 60000 } = {
   }
   const r = IMG_EXT.includes(ext)
     ? await call({ base64, filename: fileName })
-    : await call({ base64, filename: fileName, maxChars });
+    : await call({ base64, filename: fileName, maxChars, includeVisualPages });
   if (!r?.success) return { ok: false, error: `「${fileName}」解析失败：${r?.error || '未知'}` };
-  return { ok: true, text: String(r.data?.text || '') };
+  return { ok: true, text: String(r.data?.text || ''), visualPages: r.data?.visualPages || null };
 }
 
 /**
@@ -97,7 +97,7 @@ async function parseBase64ToText(fileName, base64, api, { maxChars = 60000 } = {
  * @returns {Promise<{ok:boolean, text?:string, error?:string, skipped?:boolean}>}
  *   ok=false 时 error 是**给老师看的**说明，调用方直接展示即可，不要再自己编措辞。
  */
-async function readFileToText(file, api, { maxChars = 60000 } = {}) {
+async function readFileToText(file, api, { maxChars = 60000, includeVisualPages = false } = {}) {
   if (!file) return { ok: false, error: '空文件' };
   const ext = extOf(file.name);
 
@@ -124,12 +124,12 @@ async function readFileToText(file, api, { maxChars = 60000 } = {}) {
   const pl = await fileToParserPayload(file);
   if (!pl.ok) return { ok: false, error: pl.error };
   if (pl.filePath) {
-    const r = await call({ filePath: pl.filePath, filename: file.name, maxChars });
+    const r = await call({ filePath: pl.filePath, filename: file.name, maxChars, includeVisualPages });
     if (!r?.success) return { ok: false, error: `「${file.name}」解析失败：${r?.error || '未知'}` };
-    return { ok: true, text: String(r.data?.text || '') };
+    return { ok: true, text: String(r.data?.text || ''), visualPages: r.data?.visualPages || null };
   }
   const base64 = pl.base64;
-  return parseBase64ToText(file.name, base64, api, { maxChars });
+  return parseBase64ToText(file.name, base64, api, { maxChars, includeVisualPages });
 }
 
 /**
@@ -262,7 +262,7 @@ function autoClassify(fileName) {
  * ingestFiles — 批量读取 + 自动分类。整批处理，单个失败不中断其余。
  * @returns {Promise<{added:Array, failed:Array<{name,error}>}>}
  */
-async function ingestFiles(files, api, { maxChars = 60000, onProgress } = {}) {
+async function ingestFiles(files, api, { maxChars = 60000, onProgress, includeVisualPages = false } = {}) {
   const added = [];
   const failed = [];
   const list = Array.from(files || []);
@@ -271,7 +271,7 @@ async function ingestFiles(files, api, { maxChars = 60000, onProgress } = {}) {
     if (typeof onProgress === 'function') onProgress({ index: i, total: list.length, name: file.name });
     let r;
     try {
-      r = await readFileToText(file, api, { maxChars });
+      r = await readFileToText(file, api, { maxChars, includeVisualPages });
     } catch (e) {
       r = { ok: false, error: `「${file.name}」读取异常：${e?.message || e}` };
     }

@@ -92,7 +92,7 @@ async function exportAndRead(name, args) {
   const outputPath = path.join(TMP, `${name}.pptx`);
   const renderReport = {};
   mute();
-  try { await pptMod.exportCoursePpt({ ...args, outputPath, renderReport }); } finally { unmute(); }
+  try { await pptMod.exportCoursePpt({ courseTheme: require('../src/shared/reference-theme').resolveReferenceTheme(require('./deploy/fixtures/nightly-ppt-references.json')), ...args, outputPath, renderReport }); } finally { unmute(); }
   const slides = await rc.readPptxSlides(outputPath);
   if (OUT_DIR) { fs.mkdirSync(OUT_DIR, { recursive: true }); fs.copyFileSync(outputPath, path.join(OUT_DIR, `${name}.pptx`)); }
   return { outputPath, renderReport, slides };
@@ -352,7 +352,7 @@ async function partDiagram() {
   const withTitle = dr.buildDiagramHtml(steps); const noTitle = dr.buildDiagramHtml(steps, { showTitle: false });
   ok(/class="dttl"/.test(withTitle) && !/class="dttl"/.test(noTitle), 'buildDiagramHtml(showTitle:false) 不画流程图自带标题');
   const ig = read('src/main/services/image-generator.service.js');
-  ok(/buildDiagramHtml\(diagram, \{ showTitle: !isPpt \}\)/.test(ig) && /renderHtmlToPngBuffer\(html, 1280, isPpt \? 240 : 840\)/.test(ig), '课件页流程图：不画自带标题 + 按内容高度渲染（下限 240，原固定 840 高）');
+  ok(/buildDiagramHtml\(diagram, \{ showTitle: !isPpt, courseTheme \}\)/.test(ig) && /renderHtmlToPngBuffer\(html, 1280, isPpt \? 240 : 840\)/.test(ig), '课件页流程图：沿用确认主题、不画自带标题、按内容高度渲染（下限 240）');
   ok(/imageSource: selected\.isDiagram \? 'diagram' : ''/.test(read('src/main/v2/runtime.js')), '出图入口回传页记 imageSource（diagram / 文生图显式写空）');
   ok(/'imageSource'\]/.test(read('src/main/services/ppt-page-writeback.service.js')) && /imageSource: got\.imageSource === 'diagram' \? 'diagram' : ''/.test(read('src/main/ipc/v2/image-batch-run.handlers.js')), '配图运行单写回 + 保存补图：imageSource 与图同组');
   ok(/if \(page\.imageSource === 'diagram'\) extras\.imageSource = 'diagram';/.test(read('src/main/index.js')), 'normalizePptPage 白名单收 imageSource（只收 diagram）');
@@ -393,7 +393,7 @@ async function partCompositor() {
   const comp = read('src/renderer/src/v2/slide-compositor.js');
   ok(!/^\s*import\s/m.test(comp) && !/\brequire\(/.test(comp), '合成器仍零 import（服务器端原样注入无头 Chrome）');
   ok(!/function cTrunc/.test(comp) && !/\.slice\(0, (4|5)\)/.test(comp.replace(/String\(page\.pageType \|\| ''\)\.slice\(0, 4\)/g, '')) && !/'…'/.test(comp), '合成器不再截断加「…」、不再 slice(0,4/5) 丢要点');
-  ok((comp.match(/drawPlannedPoints\(ctx, page/g) || []).length >= 3 && /spPlanPoints\(items, cfg\)/.test(comp), '三套合成版式的要点都走共享规则 spPlanPoints');
+  ok(/drawPlannedPoints\(ctx, \{ \.\.\.page, keyContent: points \}/.test(comp) && /spPlanPoints\(items, cfg\)/.test(comp), '统一参考主题合成路径的要点走共享规则 spPlanPoints');
   ok(/spIsDiagramImagePage\(page\)/.test(comp) && /'imageSource', 'imagePath'/.test(read('src/main/services/slide-composite.service.js')), '合成图认流程图页（服务器端 slimPage 带 imageSource / imagePath）');
   let bs = null; let chrome = null;
   try { bs = require(path.join(ROOT, 'src/server/browser-shim.js')); chrome = bs.findChromium(); } catch (_) { chrome = null; }
@@ -404,13 +404,15 @@ async function partCompositor() {
   const outDir = path.join(TMP, 'composite-out');
   mute();
   let a; let b; let c;
+  const themeTools = require('../src/shared/reference-theme');
+  const theme = themeTools.resolveReferenceTheme(require('./deploy/fixtures/nightly-ppt-references.json'));
   try {
-    a = await sc.compositeOnServer({ page: longPage, template: { variant: 'magazine', accentColor: '#C0392B', background: '#F2ECE1' }, imagePath: bg, outDir, BrowserWindow: bs.PwBrowserWindow });
-    b = await sc.compositeOnServer({ page: longPage, template: { accentColor: '#3BB4E5' }, imagePath: bg, outDir, BrowserWindow: bs.PwBrowserWindow });
+    a = await sc.compositeOnServer({ page: longPage, template: themeTools.templateFromTheme({ ...theme, contentLayout: 'side-by-side', accentColor: '#BF803A', background: '#100F0D', textColor: '#F2EDE1' }), imagePath: bg, outDir, BrowserWindow: bs.PwBrowserWindow });
+    b = await sc.compositeOnServer({ page: { ...longPage, id: 'cmp-stacked' }, template: themeTools.templateFromTheme({ ...theme, contentLayout: 'stacked' }), imagePath: bg, outDir, BrowserWindow: bs.PwBrowserWindow });
     const diag = png(path.join(TMP, 'ppt-diagram-render-cmp.png'), 640, 260, [250, 250, 250]);
-    c = await sc.compositeOnServer({ page: { id: 'cmp-diag', pageNumber: 5, pageType: '操作步骤', title: '实操步骤指引', subtitle: '4步完成', keyContent: ['一', '二'], imageSource: 'diagram', imagePath: diag, needImage: true }, template: { variant: 'guizang', accentColor: '#3BB4E5' }, imagePath: diag, outDir, BrowserWindow: bs.PwBrowserWindow });
+    c = await sc.compositeOnServer({ page: { id: 'cmp-diag', pageNumber: 5, pageType: '操作步骤', title: '实操步骤指引', subtitle: '4步完成', keyContent: ['一', '二'], imageSource: 'diagram', imagePath: diag, needImage: true }, template: themeTools.templateFromTheme(theme), imagePath: diag, outDir, BrowserWindow: bs.PwBrowserWindow });
   } finally { unmute(); }
-  ok([a, b, c].every((p) => p && fs.existsSync(p) && fs.statSync(p).size > 5000), '无头 Chrome 真合成：杂志风 / 默认版式的 12 条超长要点页、流程图页都出 1920×1080 PNG（不抛错）');
+  ok([a, b, c].every((p) => p && fs.existsSync(p) && fs.statSync(p).size > 5000), '无头 Chrome 真合成：老师确认的左右 / 上下排版超长要点页、流程图页均出 PNG');
   if (OUT_DIR) [a, b, c].forEach((p, i) => p && fs.copyFileSync(p, path.join(OUT_DIR, `合成图预览-${['杂志风超长要点', '默认版式超长要点', '流程图页'][i]}.png`)));
 }
 
@@ -429,6 +431,7 @@ async function partHandler() {
   const dbq = (fn) => ctx.runAs({ userId: T }, () => fn(shim.dbFor(T)));
   const nb = await dbq((db) => db.createNotebook({ ...L1.notebook }));
   const nbId = Number(nb.id);
+  await dbq(db => db.upsertWorkflowState(nbId, { pptExternalReferences: require('./deploy/fixtures/nightly-ppt-references.json') }));
   const pages = l1Pages();
   let r = await call('v2:savePptStage', { notebookId: nbId, pptPages: pages, lessonContext: L1.lessonContext, templateKey: 'pro_minimalist' });
   ok(r && r.success, `保存第 1 节课件（v2:savePptStage）${r && r.success ? '' : '：' + (r && r.error)}`);

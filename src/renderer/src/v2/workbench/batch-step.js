@@ -15,12 +15,7 @@ const unwrap = (r, fallback) => (r?.success ? (r.data || { ok: false, error: '�
  * （生成与否由服务器闸门按库判定，不以前端这一值为准）。渲染端不 import src/shared（CJS），判定在后端 teaching-mode。
  */
 const PPT_MODES = ['gnfz', 'reference'];
-export function pptStyleModeOf(st) {
-  const s = st || {};
-  if (PPT_MODES.includes(s.styleMode)) return s.styleMode;
-  if (PPT_MODES.includes(s.styleModeDefault)) return s.styleModeDefault;
-  return 'reference';
-}
+export function pptStyleModeOf(st) { return 'reference'; }
 
 /**
  * 课件批量开跑前校验：参考门槛问服务器（v2:pptReferenceGate，与生成入口 v2:generatePptPlan 同一条规则、按库判定），
@@ -46,9 +41,9 @@ export function pptBatchStepPayload({ notebookId, lessonNumber, courseName, pptS
   const st = pptState || {};
   return {
     notebookId, lessonNumber, courseName: courseName || '课程',
-    templateKey: st.templateKey || 'magazine_editorial', imageQuality: st.imageQuality || 'medium', mainAccentColor: st.mainAccentColor || '',
+    templateKey: st.templateKey || 'reference', imageQuality: st.imageQuality || 'medium', mainAccentColor: st.mainAccentColor || '',
     imageStylePreset: st.imageStylePreset || 'flat', styleMode: pptStyleModeOf(st),
-    externalReferences: (st.externalReferences || []).map(({ imageBase64, ...x }) => x),   // base64 不上传：服务器端本来就不存
+    externalReferences: (st.externalReferences || []).map(({ imageBase64, visualPages, ...x }) => x),   // base64 不上传：服务器端本来就不存
   };
 }
 

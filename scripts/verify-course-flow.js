@@ -212,7 +212,7 @@ async function mkCourse(tenant, o = {}) {
     const nb = await db.createNotebook(data);
     if (o.rows) await db.createArtifact({ notebookId: nb.id, type: 'schedule_table', stage: 'schedule', confirmed: true, status: 'confirmed', content: { schedule: o.rows } });
     if (o.context) await db.createArtifact({ notebookId: nb.id, type: 'course_context', stage: 'material', confirmed: true, status: 'confirmed', content: { summary: '语境' } });
-    if (o.refs) await db.upsertWorkflowState(nb.id, { pptExternalReferences: [{ purpose: 'style', confirmed: true }, { purpose: 'content', confirmed: true }, { purpose: 'imageStyle', confirmed: true }] });
+    if (o.refs) await db.upsertWorkflowState(nb.id, { pptExternalReferences: JSON.parse(JSON.stringify(require('./deploy/fixtures/nightly-ppt-references.json'))) });
     return nb;
   });
 }
@@ -353,7 +353,7 @@ async function partC() {
   ok(!ic2.data.ok && ic2.data.missing.length === 1 && /无素材/.test(ic2.data.missing[0]) && ic3.data.ok, '素材：没确认就缺项；老师显式勾选「无素材」→ 通过');
   const gz = await mkCourse(TA, { name: '面料基础', school: '广州市纺织服装职业学校', rows: rows3, context: true });
   const icGz = await call(TA, 'v2:courseFlowIntakeCheck', { notebookId: gz.id });
-  ok(icGz.data.ok && icGz.data.items.find((i) => i.key === 'pptRefs').mode === 'gnfz', '广纺织课程：参考三类不要求（gnfz 版式，与 v2:generatePptPlan 同一道闸）');
+  ok(icGz.data.ok && icGz.data.items.find((i) => i.key === 'pptRefs').mode === 'reference' && !icGz.data.items.find((i) => i.key === 'pptRefs').ok, '广纺织课程：开课仍允许待补参考，生成课件前同样要求参考主题');
 
   // ── Open：新建 / bootstrap 只落等待态 ──
   const o0 = await call(TA, 'v2:courseFlowOpen', { notebookId: bare.id });
@@ -752,7 +752,7 @@ async function partG() {
   const srvKeys = Object.keys(pptCall.p).sort();
   const srvItemKeys = Object.keys(runs[0].p.items[0].payload).sort();
   ok(JSON.stringify(srvKeys) === JSON.stringify(pageKeys) && JSON.stringify(srvItemKeys) === JSON.stringify(pageKeys), `G③ 课件整节单 payload 字段集 == 页面端 pptBatchStepPayload（${pageKeys.join(',')}）`);
-  ok(pptCall.p.styleMode === 'reference' && pptCall.p.externalReferences.length === 3 && pptCall.p.externalReferences.every((r) => !('imageBase64' in r)) && pptCall.p.templateKey === 'magazine_editorial' && pptCall.p.imageStylePreset === 'flat', 'G③ 课件 payload 按库构造：非广纺织 reference 模式、三类已确认参考、默认模板 / 配图风格');
+  ok(pptCall.p.styleMode === 'reference' && pptCall.p.externalReferences.length === 3 && pptCall.p.externalReferences.every((r) => !('imageBase64' in r)) && pptCall.p.templateKey === 'reference' && pptCall.p.imageStylePreset === 'flat', 'G③ 课件 payload 按库构造：reference 模式、三类已确认参考、无旧默认模板');
   const snap = fM.sampleSnapshot;
   ok(fM.status === 'sample_review' && fM.activity === null && fM.requiredAction.kind === 'review_sample' && fM.requiredAction.items.length === 0 && snap && snap.lessonNumber === 1 && STAGES6.every((st) => snap.items[st] && snap.items[st].artifactId > 0 && /^[0-9a-f]{40}$/.test(snap.items[st].hash) && snap.items[st].confirmed),
     'G③ 样章段结束 → 样章待审；sample_snapshot 记 6 件 {artifactId, hash}');
@@ -877,7 +877,7 @@ async function partG() {
   const rJ = await store.get(rJob);
   ok(fR.status === 'failed' && fR.resumeTo === 'sample_running' && fR.requiredAction.kind === 'fix_refs' && fR.requiredAction.items.join(',') === '风格参考,内容素材,配图风格' && !callsFrom(i0, R.id).some((c) => c.ch === LEAF.ppt) && rJ.status === 'done' && rJ.result && rJ.result.noRetry === true,
     'G⑧ 老师删了参考 → 样章段课件环节被闸门拦（零课件调用）→ 会话中断，required_action=fix_refs 列出缺的三类；段单 noRetry（不退避重试）');
-  await ctx.runAs({ userId: T }, () => dbOf(T).upsertWorkflowState(R.id, { pptExternalReferences: [{ purpose: 'style', confirmed: true }, { purpose: 'content', confirmed: true }, { purpose: 'imageStyle', confirmed: true }] }));
+  await ctx.runAs({ userId: T }, () => dbOf(T).upsertWorkflowState(R.id, { pptExternalReferences: JSON.parse(JSON.stringify(require('./deploy/fixtures/nightly-ppt-references.json'))) }));
   fR = (await act(T, fR, 'resume')).data.flow;
   fR = await stepFlow(T, fR.id);
   ok(fR.status === 'sample_review' && (await confirmedOf(T, R.id, 'video')).has(1), 'G⑧ 补齐参考 → resume → 样章段重跑到样章待审');
@@ -932,31 +932,24 @@ async function partG() {
   ok(!/taskCount:\s*4/.test(read('src/main/ipc/v2/batch-step.handlers.js')) && !/taskCount:\s*4/.test(read('src/renderer/src/v2/HomeworkStage.jsx')) && !/taskCount\s*\|\|\s*4/.test(read('src/main/services/homework.service.js')) && hwSrc.indexOf('resolveHomeworkTaskCount(db, notebookId, lessonNumber') < hwSrc.indexOf('const aiClient = await createAiClient(payload);'),
     '⑦ 源码：batch-step / 前端 HomeworkStage 四处 / service 的写死 4 全删；判定在建 AI 客户端之前（缺项不调 AI、不扣费）');
 
-  // ── ⑪ 老师拍板⑤：导出主题仅广纺织强制 gft_standard；广纺织逐字不变 ──
-  const TS = pptExport.TEMPLATE_STYLE;
-  const legacy = ({ templateKey, styleOverride, mainAccentColor }) => {   // 改动前 ppt.js 1602-1616 原逻辑（照抄）
-    const LEG = new Set(['', 'pro_minimalist', 'gft_standard']);
-    if (!styleOverride && LEG.has(String(templateKey || ''))) return { style: TS.gft_standard, mainAccentColor: TS.gft_standard.accent };
-    if (styleOverride && typeof styleOverride === 'object') return { style: { ...TS.gft_standard, ...styleOverride }, mainAccentColor };
-    return { style: TS[templateKey] || TS.gft_standard, mainAccentColor };
-  };
+  // 2026-11-02: teacher-approved removal of all school/default palettes.
+  const themeTools = require('../src/shared/reference-theme');
+  const courseTheme = themeTools.resolveReferenceTheme(require('./deploy/fixtures/nightly-ppt-references.json'));
+  const expected = themeTools.exportStyle(courseTheme);
   const combos = [];
-  for (const nbk of [{ school: '广州市纺织服装职业学校', name: '服装产品传播' }, { school: '广州纺校', name: '面料' }, { school: '', name: '广纺织·直播实务' }]) {
+  for (const notebook of [{ school: '广州市纺织服装职业学校', name: '服装产品传播' }, { school: '广州纺校', name: '面料' }, { school: '', name: '广纺织·直播实务' }, { school: '中国移动人工智能研究室', name: 'FDE' }]) {
     for (const templateKey of [undefined, '', 'pro_minimalist', 'gft_standard', 'magazine_editorial', 'fashion_magazine', 'nope']) {
       for (const styleOverride of [undefined, { accent: 'FF0000', bg: '000000' }]) {
-        for (const mainAccentColor of ['', '#123456']) combos.push({ notebook: nbk, templateKey, styleOverride, mainAccentColor });
+        for (const mainAccentColor of ['', '#2563EB']) combos.push({ notebook, templateKey, styleOverride, mainAccentColor, courseTheme });
       }
     }
   }
-  const diff = combos.filter((c) => { const a = pptExport.resolveExportStyle(c); const b = legacy(c); return JSON.stringify(a.style) !== JSON.stringify(b.style) || a.mainAccentColor !== b.mainAccentColor; });
-  ok(diff.length === 0 && combos.length === 84, `⑤ 广纺织导出主题逐字不变：${combos.length} 组（3 种广纺织判定 × 7 模板键 × 有无 styleOverride × 主色）与改动前逻辑全等`);
-  const fde = { school: '中国移动人工智能研究室', name: 'FDE 前置部署工程师实战课' };
-  const e0 = pptExport.resolveExportStyle({ notebook: fde, templateKey: '', mainAccentColor: '#2563EB' });
-  const e1 = pptExport.resolveExportStyle({ notebook: fde, templateKey: 'pro_minimalist', mainAccentColor: '#2563EB' });
-  const e2 = pptExport.resolveExportStyle({ notebook: fde, templateKey: 'gft_standard', mainAccentColor: '' });
-  ok(e0.style === TS.magazine_editorial && e0.mainAccentColor === '#2563EB' && !e0.forced && e1.style === TS.pro_minimalist && e1.mainAccentColor === '#2563EB' && e2.style === TS.gft_standard && !e2.forced, '⑤ 其它学校：没选模板 → 默认 magazine_editorial、选了 → 用所选（pro_minimalist 不再被改成广纺织），主色不强制');
-  ok(/resolveExportStyle\(\{ notebook, templateKey, styleOverride, mainAccentColor \}\)/.test(read('src/main/export/ppt.js')) && /exportThemeOf\(notebook \|\| \{\}\)/.test(read('src/main/export/ppt.js')) && !/isFivePhaseCourse\(/.test(read('src/main/export/ppt.js')) && !/const forceGft = !styleOverride && LEGACY_DEFAULT_KEYS\.has\(String\(templateKey \|\| ''\)\);\n  if \(forceGft\) \{\n    style =/.test(read('src/main/export/ppt.js')), '⑤ exportCoursePpt 只经 resolveExportStyle 定主题，主题只读 teaching-mode.exportThemeOf（规范包 ppt.exportTheme，C2 改口：原断言认 isFivePhaseCourse）');
-
+  const diff = combos.filter(c => { const a = pptExport.resolveExportStyle(c); return a.forced || JSON.stringify(a.style) !== JSON.stringify(expected) || a.mainAccentColor !== expected.accent; });
+  ok(diff.length === 0 && combos.length === 112, '112 combinations: school aliases, legacy keys, styleOverride and blue accent cannot replace confirmed theme');
+  let blocked = false;
+  try { pptExport.resolveExportStyle({ notebook: { school: '广州市纺织服装职业学校' }, templateKey: 'gft_standard' }); } catch (e) { blocked = /课程视觉主题未确认/.test(e.message); }
+  ok(blocked, 'Missing confirmed theme blocks export, including Guangzhou textile');
+  ok(/resolveExportStyle\(\{ courseTheme \}\)/.test(read('src/main/export/ppt.js')) && !/exportThemeOf\(/.test(read('src/main/export/ppt.js')), 'Exporter uses course theme rather than school preset');
   // ── ⑫ 静态纪律 ──
   const flowFiles = ['src/main/v2/course-flow-segments.js', 'src/main/v2/course-flow-outcome.js', 'src/main/ipc/v2/course-flow.handlers.js', 'src/main/jobs/flow-store.js', 'src/main/v2/course-flow-machine.js'].map(read).join('\n');
   ok(!/userForceAccept|acknowledgeSkippedReview|force\s*:\s*true/.test(flowFiles), 'G⑫ H10：会话代码零 userForceAccept / acknowledgeSkippedReview / force:true 字面量');

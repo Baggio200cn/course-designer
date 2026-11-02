@@ -47,7 +47,11 @@ function loadModuleFromSource(src, baseDir, map = {}) {
   return mod.exports;
 }
 const COURSE_PROFILE = require(path.join(ROOT, 'src/main/script/course-profile.js'));
-const loadLegacy = () => loadModuleFromSource(lf(read(LEGACY_FILE)), path.join(ROOT, 'src/shared'), { '../main/script/course-profile': COURSE_PROFILE });
+const loadLegacy = () => {
+  const legacy = loadModuleFromSource(lf(read(LEGACY_FILE)), path.join(ROOT, 'src/shared'), { '../main/script/course-profile': COURSE_PROFILE });
+  // User-approved appearance change only; retain legacy teaching-mode and infographic oracle.
+  return { ...legacy, defaultPptStyleMode: () => 'reference', resolvePptStyleMode: () => 'reference' };
+};
 /** 门面 + 解析器（可注入改坏的包数据做变异自证） */
 function loadFacade(gzJson, genericJson) {
   const np = loadModuleFromSource(lf(read('src/shared/norm-pack.js')), path.join(ROOT, 'src/shared'), {
@@ -115,10 +119,10 @@ function diffCount(tmA, tmB, corpus) {
     && gz.teachingMode === 'five_phase' && gen.teachingMode === 'flexible', 'teachingMode 只选现有 prompt 变体族（five_phase → design.md 系列；flexible → *-flexible.md 系列），不引入新 prompt');
   const pptExport = require(path.join(ROOT, 'src/main/export/ppt.js'));
   const ig = require(path.join(ROOT, 'src/main/services/infographic-card.service.js'));
-  ok(Boolean(pptExport.TEMPLATE_STYLE[gz.ppt.exportTheme]) && gen.ppt.exportTheme === null
+  ok(gz.ppt.exportTheme === null && gen.ppt.exportTheme === null && Object.keys(pptExport.TEMPLATE_STYLE).length === 0
     && Boolean(ig._internal.LAYOUT_SPECS[gz.infographic.lessonLayout]) && Boolean(ig._internal.LAYOUT_SPECS[gen.infographic.lessonLayout])
     && fs.existsSync(path.join(ROOT, 'src/main/script', gz.courseProfileMap)) && gen.courseProfileMap === null,
-  `引用都真实存在：导出主题 ${gz.ppt.exportTheme} ∈ TEMPLATE_STYLE（通用包 null = 按所选模板，C2 接入）/ 信息图版式 ∈ LAYOUT_SPECS / 课程画像表 ${gz.courseProfileMap}`);
+  `引用都真实存在：全部课件模板已移除（广纺织和通用包 exportTheme=null）/ 信息图版式 ∈ LAYOUT_SPECS / 课程画像表 ${gz.courseProfileMap}`);
   {
     const mig = read('src/main/migrations/009-school-presets.js');
     const same = ['termsPerYear', 'weeksPerTerm', 'sessionsPerWeek', 'hoursPerSession', 'minutesPerHour'].every((k) => new RegExp(`${k}: ${gz.units[k]},`).test(mig));
@@ -160,11 +164,11 @@ function diffCount(tmA, tmB, corpus) {
     const bogus = np.resolveNormPack({ school: '广州纺校', normPack: { id: 'x', teachingMode: 'seven_phase' } });
     ok(bogus.id === 'gztextile' && np.resolveNormPack({ school: '广州纺校', normPack: 'gztextile' }).id === 'gztextile', '非法快照（未知教学模式 / 非对象）→ 回落内置判定');
     const partial = np.resolveNormPack({ school: '', normPack: { id: 'test-school', version: 3, name: '测试校', teachingMode: 'five_phase', ppt: { defaultStyleMode: 'bogus' } } });
-    ok(partial.id === 'test-school' && partial.version === 3 && partial.ppt.defaultStyleMode === 'gnfz' && partial.infographic.lessonLayout === 'design_lesson_v5' && Array.isArray(partial.extraRules),
+    ok(partial.id === 'test-school' && partial.version === 3 && partial.ppt.defaultStyleMode === 'reference' && partial.infographic.lessonLayout === 'design_lesson_v5' && Array.isArray(partial.extraRules),
       '新学校快照：缺分节从同教学模式底包补齐，非法版式模式用底包的');
     const b = np.resolveNormPack({ school: '广州纺校' });
-    let threw = false; try { b.ppt.defaultStyleMode = 'reference'; } catch (_) { threw = true; }
-    ok(Object.isFrozen(b) && Object.isFrozen(b.ppt) && np.resolveNormPack({ school: '广州纺校' }).ppt.defaultStyleMode === 'gnfz' && (threw || b.ppt.defaultStyleMode === 'gnfz'), '内置包深冻结：消费方改不动（改了也不影响下一次判定）');
+    let threw = false; try { b.ppt.defaultStyleMode = 'gnfz'; } catch (_) { threw = true; }
+    ok(Object.isFrozen(b) && Object.isFrozen(b.ppt) && np.resolveNormPack({ school: '广州纺校' }).ppt.defaultStyleMode === 'reference' && (threw || b.ppt.defaultStyleMode === 'reference'), '内置包深冻结：消费方改不动（改了也不影响下一次判定）');
   }
 
   // ── ⑤ 单一判定入口 ──
@@ -186,7 +190,7 @@ function diffCount(tmA, tmB, corpus) {
   ok(callers.sort().join() === ['src/shared/norm-pack.js', 'src/shared/teaching-mode.js'].join(), `resolveNormPack 只被门面调用（C1：消费文件零改动）${callers.length ? '：' + callers.join(', ') : ''}`);
   const directReq = files.filter((f) => /\.(js|jsx)$/.test(f) && f !== 'src/shared/teaching-mode.js' && /require\([^)]*norm-pack['"]\)/.test(read(f)));
   ok(directReq.length === 0, `消费方不直接 require norm-pack（经 teaching-mode 门面）${directReq.length ? ' ← ' + directReq.join(', ') : ''}`);
-  const consumers = ['src/main/export/ppt.js', 'src/main/export/design-word.js', 'src/main/export/report-export.js', 'src/main/export/report-html2.js', 'src/main/index.js', 'src/main/ipc/media.handlers.js',
+  const consumers = [ 'src/main/export/design-word.js', 'src/main/export/report-export.js', 'src/main/export/report-html2.js', 'src/main/index.js', 'src/main/ipc/media.handlers.js',
     'src/main/ipc/v2/lesson.handlers.js', 'src/main/ipc/v2/ppt.handlers.js', 'src/main/ipc/v2/report.handlers.js', 'src/main/script/ppt-pipeline-v2.js',
     'src/main/services/batch-review.service.js', 'src/main/services/design.service.js', 'src/main/services/diagram.service.js', 'src/main/services/l3-judge.service.js', 'src/main/services/lecture-budget.service.js',
     'src/main/services/ppt-reference-gate.service.js', 'src/main/services/report.service.js', 'src/main/v2/course-flow-segments.js', 'src/main/v2/runtime.js'];
@@ -205,7 +209,7 @@ function diffCount(tmA, tmB, corpus) {
   mut('schoolPattern 删掉别名「广州纺校」', (g) => { g.match.schoolPattern = g.match.schoolPattern.replace('|广州纺校', ''); return g; });
   mut('domainOnlyWhenSchoolEmpty 放开（填了学校也看课程画像）', (g) => { g.match.domainOnlyWhenSchoolEmpty = false; return g; });
   mut('matchCourseName 关掉（课程名含广纺织不再算）', (g) => { g.match.matchCourseName = false; return g; });
-  mut('广纺织默认版式改 reference', (g) => { g.ppt.defaultStyleMode = 'reference'; return g; });
+  { const old = JSON.parse(JSON.stringify(gz)); old.ppt.defaultStyleMode = 'gnfz'; const m = loadFacade(old, gen); ok(diffCount(legacy, m.tm, corpus).length === 0, '存量广纺织快照即便写gnfz，也不能重新启用默认模板'); }
   mut('通用包信息图版式改成五段版', (g) => g, (f) => { f.infographic.lessonLayout = 'design_lesson_v5'; return f; });
 
   // ── ⑦ 旧门禁 + gate 接线 ──

@@ -84,8 +84,9 @@ function partClosing() {
   ok(!dr.diagramRenderDecision(SUM).render && /改走文生图/.test(dr.diagramRenderDecision(SUM).reason), '总结页卡片图 → 不代码渲染，改走文生图（要点照常显示）');
   const ppt = require(path.join(ROOT, 'src/main/export/ppt.js'));
   const norm = ppt._internal && ppt._internal.normalizePageList ? ppt._internal.normalizePageList : null;
-  ok(/dropDiagram: String\(item\.imageSource \|\| ''\) === 'diagram' && !sp\.diagramOwnsPage\(item\)/.test(read('src/main/export/ppt.js')) && /imagePath: dropDiagram \? '' :/.test(read('src/main/export/ppt.js')),
-    '导出端：存量的非步骤类代码图（如今天 S14）不用，按要点页排（不必重新生成）');
+  const referenceRenderer = read('src/main/export/reference-slides.js');
+  ok(referenceRenderer.includes('sp.isDiagramImagePage(page) && sp.diagramOwnsPage(page)') && referenceRenderer.includes('diagram ? [] : sp.pointItems(page.keyContent)'),
+    '非步骤类图片保留为参考配图，不能占页挤掉正文；仅步骤图沿用独占页规则');
   ok(spp.diagramOwnsPage(STEP) && spp.diagramOwnsPage(TBL) && !spp.diagramOwnsPage(SUM) && /SP_DIAGRAM_OWN_RE/.test(read('src/renderer/src/v2/slide-compositor.js')), '唯一判定 diagramOwnsPage（合成图共享规则区已同步生成）');
   void norm;
   ok(cc.alignNextLessonPreview([{ pageNumber: 13, pageType: '谢谢', keyContent: ['下节课学习别的'] }], { nextLessonTopic: '' }).length === 0, '取不到下节标题（最后一节）→ 不动，不编造');
@@ -128,11 +129,11 @@ async function partNextTopicBehavior() {
 
 function partLayout() {
   console.log('\n④ F 导出版式字号 / 对比度');
-  const ppt = read('src/main/export/ppt.js');
-  ok(/fullbleed: \{ size: 17, minSize: 12/.test(ppt), '全幅配图页要点 15.5 → 17pt（放不下照旧缩字号 → 两栏 → 续页）');
-  ok(/fontSize: fitFont\(subtitle, 10\.3, 0\.36, 13, 10, 1\)[\s\S]{0,80}color: 'E2E8F0'/.test(ppt), '副标题 10.5pt 强调色 → 13pt 浅灰白');
-  ok(/fontSize: 12, fontFace: style\.bodyFont,\s*color: 'CBD5E1', italic: false/.test(ppt), '页型标签 10pt 斜体 → 12pt 浅灰');
-  ok(/transparency: 55 \}/.test(ppt) && /transparency: 40 \}/.test(ppt) && /transparency: 30 \}/.test(ppt), '要点底板加深（72/52/38 → 55/40/30），第一行不再压在配图上看不清');
+  const ppt = read('src/main/export/reference-slides.js');
+  ok(ppt.includes('size: 22, minSize: 16') && ppt.includes('plan.chunks'), '正文22pt/最小16pt，长内容续页保留');
+  ok(/fontSize: 18, color: style.title/.test(ppt), '副标题18pt，采用老师主题文字色');
+  ok(!/yk-page-type|italic: true/.test(ppt), '取消旧小字号斜体页型标签，不强制旧视觉模板');
+  ok(ppt.includes('slide.background = { color: style.bg }') && ppt.includes('margin + width + .35') && !ppt.includes('transparency'), '文字在主题底色上与图片分区，不再用固定蓝底/透明遮罩压字');
 }
 
 async function partReattach() {

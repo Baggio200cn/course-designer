@@ -246,7 +246,7 @@ const FORCED_FIVE_RE = /必须 5 段|严格 5 段|必须\*\*严格 5 段|5 段�
       if (/叙事板/.test(o.systemPrompt.slice(0, 60))) return JSON.stringify({ board: [] });
       return JSON.stringify({ title: 'T', keyContent: ['具体内容一二三四五六七八九十', '具体内容甲乙丙丁戊己庚辛壬癸', '具体内容子丑寅卯辰巳午未申酉'], layoutType: 'bullet-list' });
     } };
-    const r = await pp.generatePptPlanV2({ designContent: design, lessonMeta: design.lessonMeta, courseName: 'C', totalHours: 2, aiClient, concurrency: 1 });
+    const r = await pp.generatePptPlanV2({ courseTheme: require('../src/shared/reference-theme').resolveReferenceTheme(require('./deploy/fixtures/nightly-ppt-references.json')), designContent: design, lessonMeta: design.lessonMeta, courseName: 'C', totalHours: 2, aiClient, concurrency: 1 });
     return { log, r };
   };
   const _logs = console.log; const _warns = console.warn; console.log = () => {}; console.warn = () => {};
@@ -267,7 +267,7 @@ const FORCED_FIVE_RE = /必须 5 段|严格 5 段|必须\*\*严格 5 段|5 段�
     } else ok(true, '⑨ 页数预算行（来源契约开关关闭，跳过）');
     ok(scv.contentPageBudget(GZ5, {}).line === scv.contentPageBudget(GZ5, { fivePhase: true }).line && /互评 1/.test(scv.contentPageBudget(GZ5, {}).line), '⑨ contentPageBudget 不传 fivePhase = 原行为（五段配比文案）');
     const dF = sysOf(fx, /单页详情生成器/); const dG = sysOf(gzx, /单页详情生成器/);
-    ok(dF.length && dF.every((o) => o.systemPrompt === loadP('ppt-page-detail-flexible')) && dG.length && dG.every((o) => o.systemPrompt === loadP('ppt-page-detail')),
+    ok(dF.length && dF.every((o) => o.systemPrompt === loadP('ppt-page-detail-flexible') + '\n' + loadP('ppt-reference-theme')) && dG.length && dG.every((o) => o.systemPrompt === loadP('ppt-page-detail') + '\n' + loadP('ppt-reference-theme')),
       '⑨ 单页详情：非五段全部页加载 ppt-page-detail-flexible.md；广纺织全部页加载原件');
     const roadF = dF.find((o) => /pageType：路线图/.test(o.userPrompt)); const roadG = dG.find((o) => /pageType：路线图/.test(o.userPrompt));
     ok(roadF && /【需求澄清】（20 分钟）[\s\S]*【复盘交付】/.test(roadF.userPrompt) && !/【启-导入】|≥4 条/.test(roadF.userPrompt) && !/【需求澄清】【需求澄清】/.test(roadF.userPrompt),

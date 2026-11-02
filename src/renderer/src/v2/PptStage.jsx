@@ -1,3 +1,7 @@
+import ReferenceSlide from './ReferenceSlide';
+import ReferenceReceipt from './ReferenceReceipt';
+import referenceTheme from '../../../shared/reference-theme';
+import ReferenceThemeEditor from './ReferenceThemeEditor';
 import React from 'react';
 import { pendingBatch, clearPending } from './workbench/batch-guard';   // 2026-09-20 批量中断续跑提示
 import AssistantStatusAvatar from './AssistantStatusAvatar';
@@ -173,335 +177,10 @@ function PerPageRegenerate({ api, currentPage, updateCurrentPage, mainAccentColo
    SlidePreview — 单张 slide 视觉预览（只读）
    支持：封面 / 路线图 / 内容页有图 / 内容页无图
 ───────────────────────────────────────────── */
-function SlidePreview({ page, template, toLocalImgSrc, mainAccentColor }) {
-  if (!page) return <p className="v2-hint">选择一个页面查看预览效果。</p>;
-  const style   = template || PPT_TEMPLATE_PRESETS.pro_minimalist;
-  // 2026-05-16 v4.1.4：accent 优先用 page.accentColor → mainAccentColor → template
-  const pageAccent = String(page.accentColor || '').trim();
-  const accent  = pageAccent || mainAccentColor || style.accentColor || '#2563EB';
-  const compositeImgSrc = page.compositeImagePath;
-  const imgSrc  = page.imagePath || page.imageUrl;
-  // 🔥 2026-05-16 v4.1.4 关键 bug 修复：兼容 keyContent 数组 + 字符串两种类型
-  const keyPoints = Array.isArray(page.keyContent)
-    ? page.keyContent.filter(Boolean).map(String).slice(0, 5)
-    : String(page.keyContent || '').split('\n').filter(Boolean).slice(0, 5);
-  const layoutType = String(page.layoutType || '').trim();
-  const themeMode = String(page.themeMode || '').trim() || 'light';
-  const isDark = themeMode === 'dark';
-  const bg = isDark ? '#0F172A' : (style.background || '#FFFFFF');
-  const fg = isDark ? '#F8FAFC' : '#0F172A';
-  const sub = isDark ? '#CBD5E1' : '#475569';
-
-  // 通用样式块
-  // P6 修复（2026-05-18）：line bug 根因——
-  //   baseCard 用 aspectRatio:16/9 + 内部子元素全 position:absolute
-  //   父容器 .ppt-thumb-preview 提供高度，baseCard 必须显式 width/height:100% 才能撑满
-  //   否则 baseCard width=auto=0 → aspectRatio 算高度=0 → 只剩 border + 5px accent 横条 → 看着是几条线
-  const baseCard = {
-    width: '100%', height: '100%',
-    aspectRatio: '16/9', borderRadius: 10, border: '1px solid #d1d5db',
-    overflow: 'hidden', position: 'relative', background: bg, color: fg, fontSize: 11,
-  };
-
-  // 合成图：优先（已 WYSIWYG，直接铺）
-  if (compositeImgSrc) {
-    return (
-      <div style={{ ...baseCard, fontSize: 12 }}>
-        <img
-          src={toLocalImgSrc(compositeImgSrc)}
-          alt={page.title || '合成 Slide'}
-          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-        />
-        <div style={{ position: 'absolute', bottom: 3, right: 6, fontSize: 9, color: 'rgba(255,255,255,0.5)', background: 'rgba(0,0,0,0.3)', padding: '1px 4px', borderRadius: 3 }}>
-          P{page.pageNumber} · 已合成
-        </div>
-      </div>
-    );
-  }
-
-  // 角标：layoutType + pageType + page number
-  const renderCornerBadges = () => (
-    <>
-      <div style={{ position: 'absolute', top: 6, right: 6, display: 'flex', gap: 3, flexDirection: 'column', alignItems: 'flex-end' }}>
-        {layoutType ? <span style={{ background: accent, color: '#fff', fontSize: 8, padding: '1px 5px', borderRadius: 3, fontWeight: 700 }}>{layoutType}</span> : null}
-        {page._coverageFix ? <span style={{ background: '#6D28D9', color: '#fff', fontSize: 8, padding: '1px 5px', borderRadius: 3, fontWeight: 700 }} title={`补漏：${(page._coverageFix.coversKp || []).join('、')}`}>{page._coverageFix.insertedAt ? '新增·补漏' : '已补漏'}</span> : null}
-        {page.pageType ? <span style={{ background: isDark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.06)', color: sub, fontSize: 8, padding: '1px 5px', borderRadius: 3 }}>{page.pageType}</span> : null}
-      </div>
-      <div style={{ position: 'absolute', bottom: 4, right: 6, color: isDark ? 'rgba(255,255,255,0.5)' : '#94A3B8', fontSize: 8 }}>P{page.pageNumber}</div>
-      {/* 2026-10-01 合成图随文字作废：服务器保存时发现标题 / 副标题 / 要点 / 版式改了，旧合成图已清掉（底图还在），这里按新文字实时排版 */}
-      {page._compositeStale && !page.compositeImagePath ? (
-        <div data-testid="ppt-composite-stale" title="合成图烤的是旧文字，已作废；导出按底图 + 新文字排版。点「重新合成」可按新文字重画合成图。"
-          style={{ position: 'absolute', bottom: 4, left: 6, background: '#B45309', color: '#fff', fontSize: 8, padding: '1px 5px', borderRadius: 3, fontWeight: 700 }}>
-          文字已改，合成图将按新文字重画
-        </div>
-      ) : null}
-    </>
-  );
-
-  // ═══ 配图重平衡B：抠图对象模式 —— 透明抠图摆主题底色面板（学理想课件 deck3）═══
-  const cutoutSrc = page.cutoutImagePath;
-  if ((page.cutoutMode || cutoutSrc) && cutoutSrc) {
-    return (
-      <div style={{ ...baseCard, background: `linear-gradient(135deg, ${accent} 0%, ${accent}CC 100%)`, color: '#fff' }}>
-        <div style={{ position: 'absolute', left: 14, top: 16, right: '46%', display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <div style={{ fontSize: 15, fontWeight: 800, lineHeight: 1.25, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{page.title || '本页主题'}</div>
-          <div style={{ width: 26, height: 2, background: 'rgba(255,255,255,0.7)' }} />
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 2 }}>
-            {keyPoints.slice(0, 4).map((pt, i) => (
-              <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: 4, fontSize: 9.5, lineHeight: 1.35, color: 'rgba(255,255,255,0.92)' }}>
-                <span style={{ width: 5, height: 5, borderRadius: '50%', background: 'rgba(255,255,255,0.85)', flexShrink: 0, marginTop: 4 }} />
-                <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', display: '-webkit-box', WebkitLineClamp: 1, WebkitBoxOrient: 'vertical' }}>{String(pt).replace(/^[-\d.]+\s*/, '')}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div style={{ position: 'absolute', right: 8, top: 8, bottom: 8, width: '44%' }}>
-          <img src={toLocalImgSrc(cutoutSrc)} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain', filter: 'drop-shadow(0 6px 14px rgba(0,0,0,0.3))' }} />
-        </div>
-        {renderCornerBadges()}
-      </div>
-    );
-  }
-
-  // ═══ Layout 1: hero —— 封面 / 谢谢 / 总结金句 ═══
-  //   2026-05-16 v4.1.4：右侧"装饰色块"改成真实配图（如果有），实现 WYSIWYG
-  if (layoutType === 'hero' || page.pageType === '封面' || page.pageType === '谢谢') {
-    return (
-      <div style={baseCard}>
-        {/* 2026-08-12 渐变遮罩补上第三层（HTML 预览）：原"左半实心底色+图占右半"是隔墙——
-            改为全幅图 + 左深右透的四段渐变遮罩，与 canvas 合成/导出层同一观感（隔纱不隔墙） */}
-        {imgSrc ? (
-          <>
-            <img src={toLocalImgSrc(imgSrc)} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />
-            <div style={{ position: 'absolute', inset: 0, background: `linear-gradient(to right, ${bg}D9 0%, ${bg}C7 40%, ${bg}6B 72%, ${bg}29 100%)` }} />
-          </>
-        ) : (
-          <>
-            <div style={{ position: 'absolute', right: 0, bottom: 0, width: '45%', height: '60%', background: accent, opacity: 0.92 }} />
-            <div style={{ position: 'absolute', right: 12, bottom: 12, width: 22, height: 22, borderRadius: '50%', background: bg, opacity: 0.3 }} />
-          </>
-        )}
-        {/* 标题区 */}
-        <div style={{ position: 'absolute', left: 14, top: '28%', right: '46%', display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <div style={{ fontSize: 16, fontWeight: 800, color: fg, lineHeight: 1.25, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', textShadow: imgSrc && !isDark ? '0 1px 3px rgba(255,255,255,0.8)' : 'none' }}>{page.title || '封面标题'}</div>
-          <div style={{ width: 28, height: 2, background: accent }} />
-          {page.subtitle ? <div style={{ fontSize: 10, color: sub, lineHeight: 1.3, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical' }}>{page.subtitle}</div> : null}
-        </div>
-        {renderCornerBadges()}
-      </div>
-    );
-  }
-
-  // ═══ Layout 2: two-column —— 标题 + 左文 + 右图/数据 ═══
-  if (layoutType === 'two-column' || (!layoutType && page.pageType === '知识讲解')) {
-    return (
-      <div style={baseCard}>
-        {/* 顶部 accent 色条 */}
-        <div style={{ position: 'absolute', left: 0, top: 0, width: 3, height: '100%', background: accent }} />
-        {/* 标题区 */}
-        <div style={{ position: 'absolute', left: 10, right: 10, top: 6, paddingBottom: 4, borderBottom: `1.5px solid ${accent}` }}>
-          <div style={{ fontSize: 13, fontWeight: 700, color: fg, lineHeight: 1.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{page.title || '本页标题'}</div>
-          {page.subtitle ? <div style={{ fontSize: 9, color: sub, marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{page.subtitle}</div> : null}
-        </div>
-        {/* 主体：左列文字 + 右列图/数据 */}
-        <div style={{ position: 'absolute', left: 10, right: 10, top: 38, bottom: 14, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-          {/* 左：bullet */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 3, overflow: 'hidden' }}>
-            {keyPoints.slice(0, 4).map((pt, i) => (
-              <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: 4, fontSize: 9, color: fg, lineHeight: 1.35 }}>
-                <span style={{ background: accent, width: 5, height: 5, borderRadius: '50%', flexShrink: 0, marginTop: 4 }} />
-                <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', display: '-webkit-box', WebkitLineClamp: 1, WebkitBoxOrient: 'vertical' }}>{String(pt).replace(/^[-\d.]+\s*/, '')}</span>
-              </div>
-            ))}
-          </div>
-          {/* 右：图 或 数据卡 */}
-          <div style={{ position: 'relative', borderRadius: 4, overflow: 'hidden', background: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9' }}>
-            {imgSrc ? (
-              <img src={toLocalImgSrc(imgSrc)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-            ) : (
-              <div style={{ height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', padding: 6, gap: 4 }}>
-                {page.dataPoint ? <div style={{ fontSize: 10, fontWeight: 700, color: accent, textAlign: 'center' }}>📊 {String(page.dataPoint).slice(0, 18)}</div> : null}
-                {page.caseExample ? <div style={{ fontSize: 8, color: sub, textAlign: 'center', lineHeight: 1.3 }}>💡 {String(page.caseExample).slice(0, 30)}</div> : null}
-                {!page.dataPoint && !page.caseExample ? <span style={{ color: isDark ? '#64748B' : '#94A3B8', fontSize: 9 }}>待配图</span> : null}
-              </div>
-            )}
-          </div>
-        </div>
-        {renderCornerBadges()}
-      </div>
-    );
-  }
-
-  // ═══ Layout 3: image-bleed —— 全图 + 文字浮层 ═══
-  if (layoutType === 'image-bleed' || (!layoutType && page.pageType === '课程导入')) {
-    return (
-      <div style={baseCard}>
-        {imgSrc ? (
-          <img src={toLocalImgSrc(imgSrc)} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />
-        ) : (
-          <>
-            <div style={{ position: 'absolute', inset: 0, background: `linear-gradient(135deg, ${accent}, ${accent}80)` }} />
-            {/* 2026-09-26 台账 B8：等图期间只有一块渐变，看不出这页讲什么——占位角标 + 前三条要点，配图后自动被图覆盖 */}
-            <div style={{ position: 'absolute', top: 10, right: 10, fontSize: 9, color: '#fff', background: 'rgba(0,0,0,0.45)', padding: '2px 6px', borderRadius: 3 }}>🖼 等待配图</div>
-            <div style={{ position: 'absolute', left: 14, right: 14, top: 14, color: 'rgba(255,255,255,0.92)', fontSize: 9, lineHeight: 1.4 }}>
-              {(Array.isArray(page.keyContent) ? page.keyContent : (Array.isArray(page.keyPoints) ? page.keyPoints : [])).slice(0, 3).map((k, i) => <div key={i}>· {typeof k === 'string' ? k : (k && (k.text || k.title)) || ''}</div>)}
-            </div>
-          </>
-        )}
-        {/* 底部深色浮层 */}
-        <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '55%', background: 'linear-gradient(to top, rgba(0,0,0,0.85), transparent)' }} />
-        <div style={{ position: 'absolute', left: 14, right: 14, bottom: 14, color: '#fff' }}>
-          <div style={{ width: 3, height: 14, background: accent, display: 'inline-block', verticalAlign: 'middle', marginRight: 6 }} />
-          <span style={{ fontSize: 14, fontWeight: 800, lineHeight: 1.2, verticalAlign: 'middle' }}>{page.title || '导入标题'}</span>
-          {page.subtitle ? <div style={{ fontSize: 9, color: '#E2E8F0', marginTop: 4, lineHeight: 1.3, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{page.subtitle}</div> : null}
-        </div>
-        {renderCornerBadges()}
-      </div>
-    );
-  }
-
-  // ═══ Layout 4: diagram-center —— 横向流程链 ═══
-  if (layoutType === 'diagram-center' || (!layoutType && (page.pageType === '操作步骤' || page.pageType === '路线图'))) {
-    const stepColors = ['#FBBF24', '#FB923C', '#22C55E', '#3B82F6', '#A855F7', '#EC4899'];
-    const steps = keyPoints.slice(0, 5);
-    return (
-      <div style={baseCard}>
-        {/* 半透明配图作为底层水印（2026-05-16 v4.1.4 加） */}
-        {imgSrc ? (
-          <>
-            <img src={toLocalImgSrc(imgSrc)} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: 0.18 }} />
-            <div style={{ position: 'absolute', inset: 0, background: isDark ? 'rgba(15,23,42,0.55)' : 'rgba(255,255,255,0.65)' }} />
-          </>
-        ) : null}
-        {/* 标题 */}
-        <div style={{ position: 'absolute', left: 10, top: 8, right: 10, paddingBottom: 3, borderBottom: `1.5px solid ${accent}` }}>
-          <div style={{ fontSize: 13, fontWeight: 700, color: fg, lineHeight: 1.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{page.title || '流程标题'}</div>
-        </div>
-        {/* 横向圆环步骤 */}
-        <div style={{ position: 'absolute', left: 6, right: 6, top: '45%', transform: 'translateY(-50%)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0 4px' }}>
-          {steps.length > 0 ? steps.map((pt, i) => (
-            <React.Fragment key={i}>
-              <div style={{ textAlign: 'center', flex: 1, minWidth: 0 }}>
-                <div style={{ width: 22, height: 22, borderRadius: '50%', background: stepColors[i % stepColors.length], color: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 11 }}>{i + 1}</div>
-                <div style={{ fontSize: 7.5, color: fg, marginTop: 2, lineHeight: 1.2, overflow: 'hidden', textOverflow: 'ellipsis', display: '-webkit-box', WebkitLineClamp: 1, WebkitBoxOrient: 'vertical', padding: '0 1px' }}>{String(pt).replace(/^[-\d.]+\s*/, '').slice(0, 8)}</div>
-              </div>
-              {i < steps.length - 1 ? <span style={{ color: sub, fontSize: 12, flexShrink: 0 }}>→</span> : null}
-            </React.Fragment>
-          )) : (
-            <div style={{ width: '100%', textAlign: 'center', color: sub, fontSize: 9 }}>（未填要点）</div>
-          )}
-        </div>
-        {renderCornerBadges()}
-      </div>
-    );
-  }
-
-  // ═══ Layout 5: quote —— 大字单句 ═══
-  if (layoutType === 'quote' || (!layoutType && page.pageType === '课堂练习')) {
-    const quote = String(page.interactionPrompt || keyPoints[0] || page.title || '').slice(0, 60);
-    return (
-      <div style={{ ...baseCard, background: `${accent}15` }}>
-        {/* 半透明配图水印 */}
-        {imgSrc ? (
-          <>
-            <img src={toLocalImgSrc(imgSrc)} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: 0.15 }} />
-            <div style={{ position: 'absolute', inset: 0, background: `${accent}25` }} />
-          </>
-        ) : null}
-        <div style={{ position: 'absolute', left: 12, top: 4, fontSize: 48, color: accent, fontFamily: 'serif', lineHeight: 1, opacity: 0.6 }}>"</div>
-        <div style={{ position: 'absolute', left: 24, right: 18, top: '38%', transform: 'translateY(-50%)', textAlign: 'center', fontSize: 13, fontWeight: 800, color: fg, lineHeight: 1.4 }}>
-          {quote}
-        </div>
-        <div style={{ position: 'absolute', left: '50%', bottom: '24%', transform: 'translateX(-50%)', width: 24, height: 2, background: accent }} />
-        <div style={{ position: 'absolute', left: 0, right: 0, bottom: '12%', textAlign: 'center', fontSize: 9, color: accent, fontStyle: 'italic' }}>{page.title || ''}</div>
-        {renderCornerBadges()}
-      </div>
-    );
-  }
-
-  // ═══ Layout 6: table —— 验收标准 / 评分维度 ═══
-  if (layoutType === 'table' || (!layoutType && page.pageType === '验收标准')) {
-    return (
-      <div style={baseCard}>
-        {/* 标题 */}
-        <div style={{ position: 'absolute', left: 10, top: 8, right: 10, paddingBottom: 3, borderBottom: `1.5px solid ${accent}` }}>
-          <div style={{ fontSize: 13, fontWeight: 700, color: fg, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{page.title || '验收标准'}</div>
-        </div>
-        {/* 表格（2026-08-11 老师反馈"配了图但看不见"：table 版式原来没有图位——
-            有配图时表格收窄到上 55%，底部留给装饰图带，不遮文字） */}
-        <div style={{ position: 'absolute', left: 10, right: 10, top: 38, bottom: imgSrc ? '42%' : 14 }}>
-          {/* 表头 */}
-          <div style={{ background: accent, color: '#fff', display: 'grid', gridTemplateColumns: '1fr 2.5fr 0.6fr', fontSize: 9, fontWeight: 700, padding: '3px 6px' }}>
-            <span>维度</span>
-            <span>标准</span>
-            <span style={{ textAlign: 'right' }}>权重</span>
-          </div>
-          {/* 表体（解析 bullet 为表格行） */}
-          {keyPoints.slice(0, 4).map((pt, i) => {
-            const text = String(pt).replace(/^[-\d.]+\s*/, '');
-            const m = text.match(/^(.+?)[:：](.+)$/);
-            const dim = m ? m[1] : `${i + 1}`;
-            const criterion = m ? m[2] : text;
-            return (
-              <div key={i} style={{
-                display: 'grid', gridTemplateColumns: '1fr 2.5fr 0.6fr',
-                fontSize: 9, padding: '3px 6px',
-                background: i % 2 === 0 ? (isDark ? 'rgba(255,255,255,0.04)' : '#F8FAFC') : 'transparent',
-                borderBottom: '1px solid ' + (isDark ? 'rgba(255,255,255,0.08)' : '#E2E8F0'),
-                color: fg,
-              }}>
-                <span style={{ color: accent, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{dim}</span>
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{criterion}</span>
-                <span style={{ color: sub, textAlign: 'right' }}>—</span>
-              </div>
-            );
-          })}
-        </div>
-        {/* 底部装饰图带（老师意图：图放画面下方、不遮上面的文字内容） */}
-        {imgSrc ? (
-          <div style={{ position: 'absolute', left: 10, right: 10, bottom: 10, height: '36%', borderRadius: 4, overflow: 'hidden' }}>
-            <img src={toLocalImgSrc(imgSrc)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-          </div>
-        ) : null}
-        {renderCornerBadges()}
-      </div>
-    );
-  }
-
-  // ═══ Layout 7: bullet-list —— 标题 + 纵向列表（兜底）═══
-  //   2026-05-16 v4.1.4：右侧 1/3 给配图（如果有），让无图/有图都看得到内容
-  return (
-    <div style={baseCard}>
-      <div style={{ position: 'absolute', left: 0, top: 0, height: 5, width: '100%', background: accent }} />
-      <div style={{ position: 'absolute', left: 10, top: 11, right: 10 }}>
-        <div style={{ fontSize: 13, fontWeight: 700, color: fg, lineHeight: 1.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{page.title || '本页标题'}</div>
-        {page.subtitle ? <div style={{ fontSize: 9, color: sub, marginTop: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{page.subtitle}</div> : null}
-      </div>
-      {/* 主体：有图时左 2/3 文 + 右 1/3 图；无图时全宽文 */}
-      <div style={{ position: 'absolute', left: 10, right: imgSrc ? '38%' : 10, top: 44, bottom: 14, display: 'flex', flexDirection: 'column', gap: 4 }}>
-        {keyPoints.slice(0, 5).map((pt, i) => (
-          <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: 5, fontSize: 10, color: fg, lineHeight: 1.35 }}>
-            <span style={{ background: accent, color: '#fff', borderRadius: '50%', width: 14, height: 14, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontSize: 8, fontWeight: 700, marginTop: 1 }}>{i + 1}</span>
-            <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', display: '-webkit-box', WebkitLineClamp: 1, WebkitBoxOrient: 'vertical' }}>{String(pt).replace(/^[-\d.]+\s*/, '')}</span>
-          </div>
-        ))}
-        {keyPoints.length === 0 ? <span style={{ color: sub, fontSize: 9, fontStyle: 'italic' }}>（未填要点）</span> : null}
-      </div>
-      {imgSrc ? (
-        <div style={{ position: 'absolute', right: 0, top: 44, bottom: 14, width: '36%', overflow: 'hidden', borderRadius: '4px 0 0 4px' }}>
-          <img src={toLocalImgSrc(imgSrc)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-        </div>
-      ) : null}
-      {renderCornerBadges()}
-    </div>
-  );
+function SlidePreview(props) {
+  return <ReferenceSlide {...props} />;
 }
 
-/* ─────────────────────────────────────────────
-   主组件
-───────────────────────────────────────────── */
-// 2026-09-08 老师「上传配图没有反应」：原来 btoa(reduce 逐字节拼串) 对几 MB 的照片是 O(n²)，主线程卡住几十秒
-//   什么都不显示。FileReader 一次转码；超 12MB 直接告诉老师压缩。
 const REF_IMAGE_MAX_MB = 12;
 const REF_IMAGE_MAX_EDGE = 1600;        // 风格参考：读色调 / 构图 / 质感，1600px 足够；模型侧也只看缩略
 const REF_IMAGE_SHRINK_OVER = 500 * 1024;   // 小于 500KB 原样传（小图缩了反而糊）
@@ -587,12 +266,6 @@ export default function PptStage({
   const pages   = Array.isArray(pptState.pptPages) ? pptState.pptPages : [];
   // 2026-09-29：版式模式只读后端结论（老师显式选过的 / 按学校判定的），不再 `|| 'gnfz'` 把所有学校当广纺织
   const pptMode = pptStyleModeOf(pptState);
-  // 老师点切换 = 显式选择：即刻落库（服务器闸门按库判定，切完立刻生成也读得到）
-  const setPptMode = (m) => {
-    setPptState((prev) => ({ ...prev, styleMode: m, styleModeExplicit: true, ...(m === 'gnfz' ? { _styleAppliedNote: '' } : {}) }));
-    const nb = Number(pptState.notebookId) || Number(selectedNotebookId);
-    if (nb && typeof api?.savePptReferencesV2 === 'function') api.savePptReferencesV2({ notebookId: nb, styleMode: m, styleModeExplicit: true }).then((r) => { if (!r?.success) console.warn('[ppt-mode] 版式模式落库失败：', r?.error); }).catch((e) => console.warn('[ppt-mode] 版式模式落库异常：', e.message));
-  };
   // 参考门槛问服务器（与生成入口同一闸门，按库判定）；问不到返回 null，交给生成入口兜底
   const askRefGate = async () => {
     const nb = Number(pptState.notebookId) || Number(selectedNotebookId);
@@ -652,8 +325,8 @@ export default function PptStage({
   //   陈旧的 lessonContext 会让精修保存落错节（反污染过滤依赖它指对节）。
   // 切换按节视图同步矫正 lessonContext + 选中页（防精修保存 / 确认 / 导出落错节）——唯一实现 workbench/active-lesson.mjs
   const setViewLesson = (ln) => setPptState((prev) => applyPptViewLesson(prev, ln));
-  const template = templates[pptState.templateKey] || currentTemplate || PPT_TEMPLATE_PRESETS.pro_minimalist;
-  const accent   = template?.accentColor || '#2563EB';
+  const template = referenceTheme.templateFromRefs(pptState.externalReferences);
+  const accent = template?.accentColor || 'currentColor';
 
   // editMode: false = 网格总览，true = 单页精修
   const [editMode, setEditMode] = React.useState(false);
@@ -667,15 +340,16 @@ export default function PptStage({
   const anyAnalyzing = (pptState.externalReferences || []).some((r) => r && r.status === 'analyzing');
   React.useEffect(() => { if (!anyAnalyzing) return undefined; const t = setInterval(() => setRefsTick(Date.now()), 1000); return () => clearInterval(t); }, [anyAnalyzing]);
   const refsDirtyRef = React.useRef(0);
+  const refsSaveQueue = React.useRef(Promise.resolve());
   React.useEffect(() => {
     if (!refsDirtyRef.current) return;
     refsDirtyRef.current = 0;
     const nb = Number(pptState.notebookId);
     if (!nb || typeof api?.savePptReferencesV2 !== 'function') return;
-    const list = (pptState.externalReferences || []).map(({ imageBase64, ...r }) => r);   // base64 不上传：库里本来就不存
-    api.savePptReferencesV2({ notebookId: nb, externalReferences: list })
-      .then((r) => { if (!r?.success) console.warn('[ppt-refs] 参考落库失败：', r?.error); })
-      .catch((e) => console.warn('[ppt-refs] 参考落库异常：', e.message));
+    const list = (pptState.externalReferences || []).map(({ imageBase64, visualPages, ...r }) => r);   // base64 不上传：库里本来就不存
+    refsSaveQueue.current = refsSaveQueue.current.catch(() => {}).then(() => api.savePptReferencesV2({ notebookId: nb, externalReferences: list }))
+      .then((r) => { setPptState(prev => Number(prev.notebookId) === nb ? ({ ...prev, _referenceSaveStatus: r?.success ? '参考及主题已保存到服务器' : '参考保存失败：' + (r?.error || '未知错误') }) : prev); })
+      .catch((e) => setPptState(prev => Number(prev.notebookId) === nb ? ({ ...prev, _referenceSaveStatus: '参考保存失败：' + e.message }) : prev));
   }, [pptState.externalReferences]);   // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => {
     if (typeof api?.onPptProgress !== 'function') return;
@@ -690,16 +364,6 @@ export default function PptStage({
     });
     return unsub;
   }, [api]);
-
-  // 广纺织课件标准（2026-06-10）：固定统一 navy+cyan，不再进阶段拉 AI 候选色。
-  //   预览主色对齐导出强制色(亮青 #3BB4E5)，保证「应用内预览 == 导出 pptx」一致。
-  // 2026-08-08 版式模式（老师拍板）：仅「广纺织标准」模式强制此色；
-  //   「跟随风格参考」模式放行——主色由确认的参考解析结果决定。
-  React.useEffect(() => {
-    if (!setPptState) return;
-    if (pptMode !== 'gnfz') return;
-    setPptState(prev => (prev.mainAccentColor === '#3BB4E5' ? prev : { ...prev, mainAccentColor: '#3BB4E5' }));
-  }, [pptMode]);
 
   // 2026-08-08 老师拍板「素材优先级：备课空间池内 → 本地上传 → 网上抓取」：
   //   参考借鉴面板顶部列出池内对口素材（学样式→风格参考 / 举例子+讲内容→内容素材），
@@ -1231,8 +895,8 @@ export default function PptStage({
                 '',
                 `🎯 目标设计：${targetLabel}`,
                 `🎨 课件风格：${pptMode === 'reference'
-                  ? `跟随风格参考（模板 ${(templates[pptState.templateKey] || {}).name || pptState.templateKey} · 主色 ${pptState.mainAccentColor || '默认'}）`
-                  : '广纺织标准（统一 navy+cyan 全幅实景图）'}`,
+                  ? `参考主题：${template?.sourceName || '待确认'}`
+                  : '参考主题待确认'}`,
                 `📚 外部参考：风格 ${styleRefs} 份 / 内容 ${contentRefs} 份`,
                 `📷 配图质量：${pptState.imageQuality === 'high' ? '高（慢但精）' : pptState.imageQuality === 'low' ? '低（快但糙）' : '中（推荐）'}`,
                 '',
@@ -1791,8 +1455,8 @@ export default function PptStage({
                 onClick={() => enterEdit(page.id)}
                 style={{ '--accent': accent }}
               >
-                <div className="ppt-thumb-preview">
-                  <SlidePreview page={page} template={template} toLocalImgSrc={toLocalImgSrc} mainAccentColor={pptState.mainAccentColor} />
+                <div className="ppt-thumb-preview" style={{ position: 'relative', overflow: 'hidden' }}>
+                  <SlidePreview compact page={page} template={template} toLocalImgSrc={toLocalImgSrc} mainAccentColor={pptState.mainAccentColor} />
                 </div>
                 <div className="ppt-thumb-label">
                   <span className="ppt-thumb-title">P{page.pageNumber} · {page.title || '未命名'}</span>
@@ -1839,6 +1503,7 @@ export default function PptStage({
           {/* 左侧：大预览 + 翻页 */}
           <div className="ppt-editor-preview">
             <SlidePreview page={currentPage} template={template} toLocalImgSrc={toLocalImgSrc} />
+            <ReferenceReceipt page={currentPage} theme={template?.courseTheme} />
             <div className="ppt-editor-nav">
               <button
                 className="v2-btn v2-btn-xs"
@@ -1971,86 +1636,9 @@ export default function PptStage({
               </label>
             </div>
 
-            {/* 2026-05-16 v4.1.4 Phase 2：layoutType + accentColor + themeMode 覆盖 */}
-            <div className="v2-section-divider" style={{ marginTop: 18 }}>
-              <span>🎨 本页排版 / 配色（默认 AI 决定，可手动覆盖）</span>
-            </div>
-            <div className="v2-grid-two" style={{ marginTop: 8 }}>
-              <div>
-                <label className="v2-label">排版骨架（layoutType）</label>
-                <select
-                  value={currentPage.layoutType || 'bullet-list'}
-                  onChange={(e) => updateCurrentPage({ layoutType: e.target.value })}
-                  style={{ width: '100%' }}
-                >
-                  <option value="hero">hero · 封面 / 谢谢 / 大字</option>
-                  <option value="two-column">two-column · 左文右图 / 左文右数据</option>
-                  <option value="image-bleed">image-bleed · 全屏图 + 文字浮层</option>
-                  <option value="diagram-center">diagram-center · 中心流程链</option>
-                  <option value="quote">quote · 大字单句 / 思考题</option>
-                  <option value="table">table · 表格 / 验收标准</option>
-                  <option value="bullet-list">bullet-list · 纵向 bullet（兜底）</option>
-                </select>
-              </div>
-              <div>
-                <label className="v2-label">主题模式（themeMode）</label>
-                <select
-                  value={currentPage.themeMode || 'light'}
-                  onChange={(e) => updateCurrentPage({ themeMode: e.target.value })}
-                  style={{ width: '100%' }}
-                >
-                  <option value="light">light · 浅底深字（教学内容页）</option>
-                  <option value="dark">dark · 深底浅字（封面/收束/沉浸式）</option>
-                </select>
-              </div>
-            </div>
-            <div className="v2-grid-two" style={{ marginTop: 8 }}>
-              <div>
-                <label className="v2-label">本页强调色（accentColor，留空 = 走整门课主色）</label>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <input
-                    type="color"
-                    value={currentPage.accentColor || pptState.mainAccentColor || '#2E86DE'}
-                    onChange={(e) => updateCurrentPage({ accentColor: e.target.value })}
-                    style={{ width: 44, height: 32, padding: 0, border: '1px solid #cbd5e1' }}
-                  />
-                  <input
-                    type="text"
-                    value={currentPage.accentColor || ''}
-                    placeholder={pptState.mainAccentColor || '#2E86DE'}
-                    onChange={(e) => updateCurrentPage({ accentColor: e.target.value })}
-                    style={{ flex: 1 }}
-                  />
-                  {currentPage.accentColor ? (
-                    <button
-                      className="v2-btn v2-btn-xs"
-                      onClick={() => updateCurrentPage({ accentColor: '' })}
-                      title="清空 → 回到整门课主色"
-                    >清空</button>
-                  ) : null}
-                </div>
-              </div>
-              <div>
-                <label className="v2-label">推荐强调色（一键应用）</label>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
-                  {[
-                    { name: '主色', value: '' },
-                    { name: '橙', value: '#F59E0B' },
-                    { name: '红', value: '#DC2626' },
-                    { name: '绿', value: '#10B981' },
-                    { name: '紫', value: '#6B21A8' },
-                  ].map((c) => (
-                    <button
-                      key={c.name}
-                      className="v2-btn v2-btn-xs"
-                      onClick={() => updateCurrentPage({ accentColor: c.value })}
-                      style={c.value ? { background: c.value, color: '#fff', border: 'none' } : {}}
-                      title={c.value || '回到整门课主色'}
-                    >{c.name}</button>
-                  ))}
-                </div>
-              </div>
-            </div>
+            <div className="v2-section-divider" style={{ marginTop: 18 }}><span>课程视觉主题</span></div>
+            <p>本页沿用「课件参考」里老师确认的颜色、字体与排版。需要调整时请修改课程主题后重新确认。</p>
+            <p>背景：{template?.courseTheme?.background || '待确认'} · 文字：{template?.courseTheme?.textColor || '待确认'} · 强调色：{template?.courseTheme?.accentColor || '待确认'}</p>
 
             {/* 2026-05-16 v4.1.4 Phase 2：自然语言提示词重生 */}
             <div className="v2-section-divider" style={{ marginTop: 18 }}>
@@ -2060,7 +1648,7 @@ export default function PptStage({
               api={api}
               currentPage={currentPage}
               updateCurrentPage={updateCurrentPage}
-              mainAccentColor={pptState.mainAccentColor || '#2E86DE'}
+              mainAccentColor={template?.courseTheme?.accentColor || ''}
               notebookId={pptState.notebookId}
             />
 
@@ -2303,14 +1891,14 @@ export default function PptStage({
       const big = file.size > 20 * 1024 * 1024;
       setPptState((prev) => ({ ...prev, _refUploading: big ? `正在上传「${file.name}」（${mb} MB，大文件走服务器通道，可能要几十秒到几分钟，别关页面）…` : `正在读取「${file.name}」（${mb} MB）…` }));
       try {
-        const r = await readFileToText(file, api, { maxChars: 60000 });
+        const r = await readFileToText(file, api, { maxChars: 60000, includeVisualPages: purposeArg === 'style' });
         if (!r.ok) { window.alert(`参考文件没有加上：${r.error}`); return; }
         let content = String(r.text || '');
-        if (!content.trim()) { window.alert(`「${file.name}」里没读到文字（扫描件 / 纯图片课件请改传文字版，或截图到「配图风格」）`); return; }
+        if (!content.trim() && !r.visualPages?.pages?.length) { window.alert(`「${file.name}」里没读到文字（扫描件 / 纯图片课件请改传文字版，或截图到「配图风格」）`); return; }
         const fullText = content;
         if (content.length > 8000) content = content.slice(0, 8000) + '…（已截断 8000 字）';
         // 2026-08-08：上传即自动解读（老师反馈的统一工作流）；链接扫描用未截断全文
-        addAndAutoAnalyze({ kind: 'file', filename: file.name, content, _scanText: fullText, purpose: purposeArg || 'content' });
+        addAndAutoAnalyze({ kind: 'file', filename: file.name, content, _scanText: fullText, visualPages: r.visualPages, purpose: purposeArg || 'content' });
       } catch (err) {
         window.alert(`「${file.name}」读取失败：${err.message}——可重试一次；仍失败请检查网络`);
       } finally {
@@ -2380,6 +1968,7 @@ export default function PptStage({
           notebookId: selectedNotebookId || pptState.notebookId,   // 2026-09-08 老师「解读时长很长」：带课程号 → 这张单进任务台，看得到用时
           purpose: refObj.purpose,
           content: refObj.content,
+          visualPages: refObj.visualPages,
           imageBase64: refObj.imageBase64,
           imageFormat: refObj.imageFormat || 'png',
           courseName: courseNameForRef,
@@ -2394,7 +1983,8 @@ export default function PptStage({
           digest: data.digest || '',
           imageStyleDirective: data.structured?.directive || '',
           // 「跟随参考」模式用：解析出的最接近模板 + 主色（确认时套用到渲染层）
-          templateSuggestion: data.structured?.templateSuggestion || null,
+          courseTheme: referenceTheme.normalizeTheme(data.structured?.courseTheme),
+          visualEvidence: data.visualEvidence || null,
           confirmed: false,
           _err: '',
         });
@@ -2435,6 +2025,7 @@ export default function PptStage({
       }
       if (pptState._editingRid && pptState._editingRid !== rid && (pptState._pasteRef || '').trim()
         && !window.confirm('编辑框里有未确认的内容，切换后会丢弃，继续？')) return;
+      refsDirtyRef.current += 1;
       setPptState((prev) => ({
         ...prev,
         _pasteRef: String(r.digest || ''),
@@ -2469,10 +2060,9 @@ export default function PptStage({
         }).catch(() => {});
       }
       const purpose = targetRef?.purpose;
-      const ts = targetRef?.templateSuggestion;
-      const applyTemplate = pptMode === 'reference'
-        && purpose === 'style' && ts && PPT_TEMPLATE_PRESETS[ts.templateKey];
-      const accentOk = /^#[0-9a-fA-F]{6}$/.test(String(ts?.accentColor || ''));
+      if (purpose === 'style' && referenceTheme.themeErrors(targetRef?.courseTheme).length) { window.alert(referenceTheme.themeErrors(targetRef?.courseTheme).join('；')); return; }
+      const ts = targetRef?.courseTheme;
+      const applyTemplate = purpose === 'style';
       refsDirtyRef.current += 1;
       setPptState((prev) => ({
         ...prev,
@@ -2485,12 +2075,7 @@ export default function PptStage({
           }
           return r;
         }),
-        ...(applyTemplate ? {
-          templateKey: ts.templateKey,
-          ...(accentOk ? { mainAccentColor: ts.accentColor } : {}),
-          _styleAppliedNote: `已按参考套用版式：${PPT_TEMPLATE_PRESETS[ts.templateKey].name}`
-            + (accentOk ? ` · 主色 ${ts.accentColor}` : '') + (ts.reason ? `（${ts.reason}）` : ''),
-        } : {}),
+        ...(applyTemplate ? { templateKey: 'reference', mainAccentColor: ts.accentColor, _styleAppliedNote: '已采用老师确认的课程视觉主题' } : {}),
         _pasteRef: '',
         _editingRid: null,
       }));
@@ -2570,44 +2155,12 @@ export default function PptStage({
         {/* 2026-08-08 版式模式开关（老师拍板）：
             🏫 广纺织标准 = 锁定统一模板与主色，风格参考不参与生成（上传入口关闭）；
             🎨 跟随参考   = 上传→解析说明→确认即吸纳（模板+主色套用到渲染层）。 */}
-        {refTab === 'style' ? (
-          <div style={{ margin: '0 0 10px' }}>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button
-                type="button"
-                className={`v2-btn v2-btn-xs ${pptMode === 'gnfz' ? 'v2-btn-primary' : ''}`}
-                onClick={() => setPptMode('gnfz')}
-              >
-                🏫 广纺织标准版式（统一模板）
-              </button>
-              <button
-                type="button"
-                className={`v2-btn v2-btn-xs ${pptMode === 'reference' ? 'v2-btn-primary' : ''}`}
-                onClick={() => setPptMode('reference')}
-              >
-                🏫 其他学校参考（跟随你上传的参考）
-              </button>
-            </div>
-            {pptMode === 'gnfz' ? (
-              <div style={{ marginTop: 6, padding: '6px 10px', borderRadius: 6, fontSize: 12, background: '#F1F5F9', color: '#64748B' }}>
-                🔒 当前锁定广纺织标准版式（navy+cyan 统一模板），风格参考不参与生成。
-                想让课件跟随其他学校/你上传的参考版式，切换到右边的「其他学校参考」。
-              </div>
-            ) : (
-              <div style={{ marginTop: 6, padding: '6px 10px', borderRadius: 6, fontSize: 12, background: '#FDF4FF', color: '#86198F' }}>
-                🏫 其他学校参考模式：需在三个 tab 各确认 1 份参考（风格 / 内容素材 / 配图风格）——
-                上传 → AI 解读进编辑框 → 改完点「确认为正式参考」。三类齐了才能批量生成。
-                {pptState._styleAppliedNote ? <b>✅ {pptState._styleAppliedNote}</b> : ''}
-              </div>
-            )}
-          </div>
-        ) : null}
-
+        <p role="status">课程视觉主题由参考解读并经老师确认，不再提供默认模板。{pptState._referenceSaveStatus || ''}</p>
         {/* 2026-08-08 老师拍板的素材优先级：①备课空间池内 → ②本地上传 → ③网上抓取。
             池内对口素材按用途标签匹配：学样式→风格参考，举例子/讲内容→内容素材。 */}
         {(() => {
           if (refTab === 'imageStyle') return null;   // 素材池目前只存文本，配图风格仍走图片上传
-          if (refTab === 'style' && pptMode === 'gnfz') return null;   // 标准模式：风格上传入口整体关闭
+          // All schools use references.   // 标准模式：风格上传入口整体关闭
           // 2026-09-30 老师线上反馈（9 份课程 md 被当成风格参考）：候选规则收口到 workbench/ref-purpose——
           //   风格页签只列「学样式」；内容页签先列「举例子 / 讲内容」，再列未标用途的（排后面、标「未标用途」）
           const tagWord = refTab === 'style' ? '学样式' : '举例子 / 讲内容';
@@ -2673,7 +2226,7 @@ export default function PptStage({
 
         {/* 编辑中横幅：解读完成后自动装进下方编辑框（老师拍板的正流程——不再复制粘贴）。
             标准版式模式下风格 tab 不展示编辑/上传（入口整体关闭）。 */}
-        {refTab === 'style' && pptMode === 'gnfz' ? null : editingRef ? (
+        {editingRef ? (
           <div style={{
             margin: '0 0 8px', padding: '8px 12px', borderRadius: 6, fontSize: 12.5,
             background: '#FEF3C7', border: '1px solid #F59E0B', color: '#92400E', fontWeight: 600,
@@ -2685,7 +2238,7 @@ export default function PptStage({
 
         {/* 上传区：图片 tab 走图片上传；编辑中时所有 tab 都显示编辑框；
             标准版式模式下风格 tab 关闭上传 */}
-        {refTab === 'style' && pptMode === 'gnfz' ? null : refTab === 'imageStyle' && !editingRef ? (
+        {refTab === 'imageStyle' && !editingRef ? (
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <label className="v2-btn v2-btn-secondary" style={{ cursor: 'pointer' }}>
               🖼 上传参考图（.png/.jpg/.webp）
@@ -2705,6 +2258,7 @@ export default function PptStage({
                   : refTab === 'style' ? '粘贴你欣赏的示例 PPT 大纲 / 教材排版样例…' : '粘贴行业数据 / 真实品牌案例 / 学情报告…'}
                 style={{ width: '100%', fontSize: 13, background: editingRef ? '#FFFBEB' : undefined }}
               />
+              {editingRef?.purpose === 'style' ? <ReferenceThemeEditor reference={editingRef} onChange={courseTheme => updateRefWhere(r => r._rid === editingRef._rid, { courseTheme, confirmed: false })} /> : null}
               {editingRef ? (
                 <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
                   <button className="v2-btn v2-btn-primary v2-btn-xs" onClick={confirmEditing}>
@@ -2892,8 +2446,8 @@ export default function PptStage({
             「✓已确认采纳」即完成，批量生产自动注入全部已确认参考。 */}
         <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px dashed #CBD5E1', fontSize: 12.5 }}>
           {confirmedCount > 0
-            ? <span style={{ color: '#16A34A', fontWeight: 600 }}>✅ 已确认 {confirmedCount} 份参考——本步骤完成。{refsMode === 'only' ? '点右下角「去课次 → 课件生成」，' : '去下方「多节批量」开跑，'}参考会自动注入每一节。</span>
-            : <span style={{ color: '#94A3B8' }}>尚未确认任何参考（也可以不用参考直接批量生成）。</span>}
+            ? <span style={{ color: '#16A34A', fontWeight: 600 }}>✅ 已确认 {confirmedCount} 份参考；视觉主题齐全后才能生成。{refsMode === 'only' ? '点右下角「去课次 → 课件生成」，' : '去下方「多节批量」开跑，'}参考会自动注入每一节。</span>
+            : <span style={{ color: '#94A3B8' }}>尚未确认参考，请先确认主题和素材再生成。</span>}
           {pptState._refPurposeNote ? <div data-testid="ppt-ref-purpose-note" style={{ marginTop: 6, color: /^⚠/.test(pptState._refPurposeNote) ? '#B45309' : '#1E40AF' }}>{pptState._refPurposeNote}</div> : null}
         </div>
       </div>
@@ -3014,20 +2568,20 @@ export default function PptStage({
                 : String(page.keyContent || '').split('\n').filter(Boolean);
               return (
                 <div key={page.id} style={{
-                  background: '#fff', border: '1px solid #e5e7eb', borderLeft: `4px solid ${page.accentColor || '#2563eb'}`,
+                  background: template?.background || 'transparent', color: template?.textColor || 'inherit', fontFamily: template?.bodyFont, border: '1px solid #aaa', borderLeft: `4px solid ${template?.accentColor || 'currentColor'}`,
                   borderRadius: 8, padding: 16, minHeight: 220,
                 }}>
-                  <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 6 }}>
+                  <div style={{ fontSize: 12, color: 'inherit', marginBottom: 6 }}>
                     P{page.pageNumber} · {page.pageType || '—'}
                   </div>
-                  <h4 style={{ margin: '4px 0 10px', fontSize: 17, fontWeight: 700, color: '#1f2937', lineHeight: 1.4 }}>
+                  <h4 style={{ margin: '4px 0 10px', fontSize: 17, fontWeight: 700, color: template?.accentColor || 'inherit', lineHeight: 1.4 }}>
                     {page.title || '（未命名）'}
                   </h4>
                   {page.subtitle ? (
-                    <div style={{ fontSize: 13, color: '#4b5563', marginBottom: 8 }}>{page.subtitle}</div>
+                    <div style={{ fontSize: 13, color: 'inherit', marginBottom: 8 }}>{page.subtitle}</div>
                   ) : null}
                   {keyPoints.length > 0 ? (
-                    <ul style={{ margin: '6px 0 0', paddingLeft: 20, fontSize: 14, lineHeight: 1.7, color: '#374151' }}>
+                    <ul style={{ margin: '6px 0 0', paddingLeft: 20, fontSize: 14, lineHeight: 1.7, color: 'inherit' }}>
                       {keyPoints.map((kp, i) => <li key={i}>{kp}</li>)}
                     </ul>
                   ) : null}

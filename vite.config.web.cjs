@@ -27,6 +27,6 @@ module.exports = defineConfig({
   root: './src/renderer',
   base: BASE + '/',
   build: { outDir: '../../dist/web', emptyOutDir: true,
-    commonjsOptions: { include: [/node_modules/, /ppt-visual-review\.js$/, /diagram-renderer\.service\.js$/, /slide-point-plan\.js$/] },
+    commonjsOptions: { include: [/node_modules/, /reference-theme\.js$/, /ppt-visual-review\.js$/, /diagram-renderer\.service\.js$/, /slide-point-plan\.js$/] },
   },
 });
