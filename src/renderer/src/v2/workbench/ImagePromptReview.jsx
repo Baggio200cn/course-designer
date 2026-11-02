@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
 import { createPortal } from 'react-dom';
 import review from '../../../../shared/ppt-visual-review';
+import { fillMissingTeachingUses } from './image-review-draft';
 
 export default function ImagePromptReview({ state, setState, onReorder, onSave, onClose }) {
   const pages=state.items, tally=review.counts(pages), busy=state._regen || state._saving;
@@ -32,11 +33,13 @@ export default function ImagePromptReview({ state, setState, onReorder, onSave, 
         <p>先核对“画什么、依据是什么、帮助学生理解什么”。代码图按结构数据绘制，不调用生图模型；AI 图片生成后仍需检查实际画面。</p>
         <button disabled={busy} className="v2-btn" onClick={()=>onReorder()}>{state._regen?'正在分组编排，每组最多4页…':'AI 重排意象（仅提示词）'}</button>
         {tally.pending>0 && <button disabled={busy} className="v2-btn" onClick={()=>onReorder({pendingOnly:true})}>只重排待修订 {tally.pending} 页</button>}
+        <button disabled={busy || !missingUse} className="v2-btn" onClick={()=>setState(prev=>{const items=fillMissingTeachingUses(prev.items);const n=items.filter((p,i)=>p!==prev.items[i]).length;return {...prev,items,notice:`已整理${n}页用途草稿，只使用现有教学内容、AI画面方案与来源记录，未新增模型调用、未自动确认。请修改不合适之处，再逐页确认；无方案或无内容的页面仍须补齐。`};})}>批量补齐用途草稿（不确认）</button>
+        <label style={{marginLeft:10}}><input type="checkbox" checked={!!state.onlyPending} onChange={e=>setState(prev=>({...prev,onlyPending:e.target.checked}))}/>只看待核对页</label>
         {state.error && <div role="alert" style={{color:'#b91c1c'}}><p>{state.error}</p><button disabled={busy} className="v2-btn" onClick={()=>setState(p=>({...p,error:'',notice:'已保留当前方案。请逐页核对后再生成；这不代表重排成功。'}))}>保留当前方案，继续核对</button></div>}
         {state.notice && <p role="status" style={{color:'#9a3412'}}>{state.notice}</p>}
       </header>
       <div style={{overflowY:'auto',padding:16,flex:1}}>
-        {pages.map((p,i)=>{const r=p.visualReview || {},route=review.routePage(p);return <article ref={el=>{cards.current[i]=el;}} key={`${p._lessonNumber}:${p.id}`} data-testid={`visual-page-${p.pageNumber}`} style={{padding:14,marginBottom:14,border:'1px solid #cbd5e1',borderRadius:8}}>
+        {pages.map((p,i)=>{const r=p.visualReview || {},route=review.routePage(p);if(state.onlyPending && review.isReviewed(p)) return null;return <article ref={el=>{cards.current[i]=el;}} key={`${p._lessonNumber}:${p.id}`} data-testid={`visual-page-${p.pageNumber}`} style={{padding:14,marginBottom:14,border:'1px solid #cbd5e1',borderRadius:8}}>
           <b>第{p._lessonNumber}节 · P{p.pageNumber}「{p.title}」 · {route==='diagram'?'代码图':route==='pending'?'待修订':'AI 配图'}</b>
           <p><strong>本页教学内容：</strong>{review.pageContent(p) || '未提供，请先补充页面内容。'}</p>
           {r.concept && <p>AI 拟表达概念：{r.concept}（尚待老师判断）</p>}
