@@ -24,7 +24,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
   const badCls = Object.entries(table.channels).filter(([, v]) => !classes.has(v));
   ok(missing.length === 0, `① 45 个调 AI 通道都有类别（缺：${missing.join(',') || '无'}）`);
   ok(extra.length === 0 && badCls.length === 0, `① 没有多余通道 / 非法类别（多余：${extra.join(',') || '无'}；非法：${badCls.map((x) => x[0]).join(',') || '无'}）`);
-  ok(routing.CLASS_EFFORT.extract === 'minimal' && Object.entries(routing.CLASS_EFFORT).filter(([k, v]) => k !== 'extract' && v).length === 0, '② 只有 extract 关推理（minimal），其余不发参数');
+  ok(routing.CLASS_EFFORT.extract === 'minimal' && routing.CLASS_EFFORT.visual === 'high' && Object.entries(routing.CLASS_EFFORT).filter(([k, v]) => !['extract', 'visual'].includes(k) && v).length === 0, '② 抽取minimal，视觉世界high，其余默认');
   for (const c of ['v2:extractCourseContext', 'v2:previewCourseInfoFromFiles', 'v2:courseFactsDraft', 'v2:analyzeReference']) ok(routing.classForChannel(c) === 'extract', `② ${c} 归 extract`);
   ok(routing.classForChannel('v2:lessonGenerateDraft') === 'create' && !('v2:lessonGenerateFormal' in (routing.CHANNEL_CLASS || {})) && /* 2026-10-04 正式稿不再调 AI（只清洗 + 整理 + 体检），移出路由表 */ routing.classForChannel('v2:generateSchedule') === 'schedule', '② 讲稿草稿 create / 正式稿 review / 进度表 schedule');
 
@@ -70,6 +70,11 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
     const before = sent.length;
     const r = await client.chatJson({ systemPrompt: 's', userPrompt: 'u' });
     ok(sent.length === before + 2 && sent[before].reasoning_effort === 'minimal' && !('reasoning_effort' in sent[before + 1]) && /ok/.test(r), '③ 端点不认该参数（400）→ 去掉重试一次成功，不让路由弄挂旧端点');
+  });
+  await runIn('v2:buildVisualWorld', async () => {
+    const client = pc.createAiClientByConfig(await pc.resolveProviderConfig({ db: fakeDb, purpose: 'visual_world' }));
+    await client.chatJson({ systemPrompt: 's', userPrompt: 'u' });
+    ok(sent.at(-1).reasoning_effort === 'high', '③ 视觉世界实际Ark请求高推理档');
   });
   const cfgNoScope = await pc.resolveProviderConfig({ db: fakeDb });
   ok(cfgNoScope.reasoningEffort === null && cfgNoScope._route.via === 'none', '③ 没有 scope 也没有 purpose → 不路由（桌面版 / 系统调用不受影响）');

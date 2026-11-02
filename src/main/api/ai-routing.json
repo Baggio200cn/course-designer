@@ -5,7 +5,8 @@
     "create": "创作型长输出：讲稿 / 设计 / 课件 / 题目 / 报告 / 改稿",
     "review": "审稿 / 自动修复 / 补漏：要对照规则做判断",
     "schedule": "进度表：有学时算术约束",
-    "media": "出图 / 出视频 / 文本以外的 API：推理档位不适用"
+    "media": "出图 / 出视频 / 文本以外的 API：推理档位不适用",
+    "visual": "视觉世界：跨素材推理，高推理档"
   },
   "channels": {
     "course:generateOutlines": "create",
@@ -21,7 +22,7 @@
     "v2:buildMaterialIndex": "media",
     "v2:courseFactsDraft": "extract",
     "v2:extractCourseContext": "extract",
-    "v2:buildVisualWorld": "extract",
+    "v2:buildVisualWorld": "visual",
     "v2:extractWebText": "extract",
     "v2:generateDesign": "create",
     "v2:generateDiagram": "create",
@@ -62,6 +63,7 @@
   },
   "purposes": {
     "course_context": "extract",
-    "lecture_formal": "review"
+    "lecture_formal": "review",
+    "visual_world": "visual"
   }
 }

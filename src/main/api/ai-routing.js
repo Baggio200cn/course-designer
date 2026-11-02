@@ -7,8 +7,8 @@
  * （用量归因用），这里顺着读同一个 scope，一处生效、门禁查完整性（verify-ai-routing.js）。
  *
  * 档位落到请求上是 Ark 的 `reasoning_effort`（seed-2.0：minimal / low / medium / high；minimal = 不思考直接答）。
- * 现阶段只有 extract 类发 minimal；其余类别不发参数 = 模型默认，行为与从前逐字一致。
- * 换档 = 换口径，须走 H15（全卷重考 + 判官），所以 CLASS_EFFORT 只这一行有值。
+ * extract 类发 minimal；视觉世界 visual 类发 high；其余类别不发参数。
+ * 换档 = 换口径，须走 H15（全卷重考 + 判官），视觉世界按老师授权隔离测试；MoMA 使用独立适配器，不发送 Ark 档位。
  * 安全阀：YUKE_AI_ROUTING=0 → 全部不发。
  */
 const path = require('path');
@@ -16,6 +16,7 @@ const table = require(path.join(__dirname, 'ai-routing.json'));
 
 const CLASS_EFFORT = {
   extract: 'minimal',
+  visual: 'high',
   create: null,
   review: null,
   schedule: null,

@@ -538,7 +538,7 @@ class DatabaseManager {
     };
   }
 
-  upsertWorkflowState(notebookId, patch = {}) {
+  upsertWorkflowState(notebookId, patch = {}, expectedFields = null) {
     const allData = this._readData();
     allData.workflowStates = Array.isArray(allData.workflowStates) ? allData.workflowStates : [];
     const index = allData.workflowStates.findIndex((item) => item.notebookId === notebookId);
@@ -552,6 +552,11 @@ class DatabaseManager {
           updatedAt: new Date().toISOString()
         }
       : allData.workflowStates[index];
+    if (expectedFields) {
+      for (const [key, expected] of Object.entries(expectedFields)) {
+        if (!require('node:util').isDeepStrictEqual(base[key] ?? null, expected ?? null)) throw new Error('锚点库或候选已改变，请重新读取；本次未覆盖');
+      }
+    }
     const next = {
       ...base,
       ...patch,

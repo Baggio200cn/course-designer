@@ -1992,7 +1992,7 @@ const fakeDb = {
           const vwC4 = require(path.join(ROOT, 'src/main/services/visual-world.service.js'));
           const seedC4 = vwC4.seedAnchors({ notebook: {}, courseContext: {}, designs: [], refs: [{ confirmed: true, purpose: 'imageStyle', structured: { subjects: ['场记板', '女主角设定图', '穿校服的少女'] } }] }).map((a) => a.term);
           ok(seedC4.includes('场记板') && !seedC4.some((t) => /女主角|少女/.test(t)) && vwC4.looksLikePerson('闹事醉汉的画像') && !vwC4.looksLikePerson('自画像练习本'), 'F108/C4-b行为：参考图主体里的人物 / 角色不进锚点，实物照收');
-          ok(/filter\(\(s\) => !vwSvc\.looksLikePerson\(s\)\)/.test(read('src/main/ipc/v2/ppt.handlers.js')) && /参考图里的人物 \/ 角色一律不收/.test(read('src/main/services/visual-world.service.js')), 'F108/C4-b：AI 抽取的参考主体同样过滤人物；抽取提示词改口');
+          ok(/filter\(\(s\) => !vwSvc\.looksLikePerson\(s\)\)/.test(read('src/main/ipc/v2/ppt.handlers.js')) && /参考图中的人物\/角色不引入/.test(read('prompts/visual-world-extract.md')), 'F108/C4-b：AI 抽取的参考主体同样过滤人物；抽取提示词改口');
         }
         // ── F101（2026-09-06 学校端反馈 4 · v4.8 第①批「三栏归位」：外壳从 V2App 抽出，只搬不改逻辑）──────
         {

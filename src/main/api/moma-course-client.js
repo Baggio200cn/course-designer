@@ -16,7 +16,10 @@ class MomaCourseClient extends ArkCourseClient {
     const extraction = this.purpose === 'course_context';
     const schedule = this.purpose === 'schedule';
     const structured = extraction || schedule;
+    const visual = this.purpose === 'visual_world';
     const body = { model, messages, max_tokens: maxTokens };
+    // MoMA DeepSeek visual trial: low effort still returned reasoning tokens; scope only this tested model/purpose.
+    if (visual && model === 'deepseek-v4-pro-fy') body.reasoning_effort = 'low';
     // MoMA kimi-k3 rejects caller temperatures (e.g. reference analysis uses 0.2).
     // Omit the optional sampling knob for this exact gateway model; retain its default.
     if (model !== 'kimi-k3' && Number.isFinite(options.temperature)) body.temperature = options.temperature;
@@ -30,7 +33,7 @@ class MomaCourseClient extends ArkCourseClient {
     // Keep an explicit output budget. Unsupported parameters must fail visibly,
     // rather than silently retrying without a cost bound. Do not send Ark flags.
     const response = await postJsonWithRetry(`${this.baseURL}/chat/completions`, this.apiKey,
-      body, { retries: 0, ...(structured ? { timeoutMs: 120000, timeoutIncludesBody: true } : {}) });
+      body, { retries: 0, ...((structured || visual) ? { timeoutMs: visual ? 240000 : 120000, timeoutIncludesBody: true } : {}) });
     if (!response?.choices?.[0]?.message || typeof response.choices[0].message.content !== 'string') {
       throw new Error('MoMA 返回格式与 Chat Completions 文档不一致，需核对接口；未将思考内容当作正文');
     }

@@ -145,6 +145,14 @@ async function runScenario(db, readAudit) {
   await step('getWorkflowState 不存在 → 默认对象', async () => await db.getWorkflowState(424242));
   await step('upsertWorkflowState 1', async () => await db.upsertWorkflowState(nb1.id, { currentStage: 'design', currentArtifactRefs: { design: 5 } }));
   await step('upsertWorkflowState 2（refs 合并 / unlocked 覆盖）', async () => await db.upsertWorkflowState(nb1.id, { unlockedStages: ['material', 'schedule', 'design'], currentArtifactRefs: { ppt: 7 } }));
+  await step('visual-world guarded save', async () => {
+    const assert = require('node:assert/strict');
+    await db.upsertWorkflowState(nb1.id, { visualWorld: { anchors: [], mode: 'auto' } });
+    await db.upsertWorkflowState(nb1.id, { visualWorld: { anchors: [{term:'白板'}], mode:'course' } }, {visualWorld:{mode:'auto',anchors:[]}});
+    await assert.rejects(async()=>db.upsertWorkflowState(nb1.id,{visualWorld:{anchors:[]}},{visualWorld:{anchors:[],mode:'auto'}}),/已改变/);
+    const state=await db.getWorkflowState(nb1.id); assert.equal(state.visualWorld.anchors[0].term,'白板');
+    return state.visualWorld;
+  });
   await step('upsertWorkflowState 新建（无笔记本）', async () => await db.upsertWorkflowState(777001, { currentStage: 'ppt' }));
   await step('getWorkflowState 新建后', async () => await db.getWorkflowState(777001));
 

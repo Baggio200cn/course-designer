@@ -566,7 +566,7 @@ class DatabaseManagerPg {
     };
   }
 
-  async upsertWorkflowState(notebookId, patch = {}) {
+  async upsertWorkflowState(notebookId, patch = {}, expectedFields = null) {
     const n = this._wsKey(notebookId);
     return this._tx(async (q) => {
       const r = await q('SELECT doc FROM workflow_states WHERE tenant = $1 AND notebook_id = $2 FOR UPDATE', [this.tenant, n]);
@@ -580,6 +580,11 @@ class DatabaseManagerPg {
             updatedAt: new Date().toISOString()
           }
         : existing;
+      if (expectedFields) {
+        for (const [key, expected] of Object.entries(expectedFields)) {
+          if (!require('node:util').isDeepStrictEqual(base[key] ?? null, expected ?? null)) throw new Error('锚点库或候选已改变，请重新读取；本次未覆盖');
+        }
+      }
       const next = {
         ...base,
         ...patch,

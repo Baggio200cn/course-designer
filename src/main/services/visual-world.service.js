@@ -12,6 +12,11 @@
  *   · 审计（确定性）：visual 含 ≥1 锚点词；不达标的页定点重排；账单「本课取材 N · 类比 M · 无锚点 K」。
  * 安全阀：YUKE_VISUAL_WORLD=0 → 叙事板回到旧 prompt 行为（不注入锚点、不审计）。
  */
+function assembleVisualPrompt(name) {
+  const { assemble } = require('../agent/prompt-assembler');
+  return assemble([{ meta: { id: name, type: 'product_default', priority: 50, source: `prompts/${name}.md`, lifetime: 'persistent', scope: 'visual_world' },
+    content: require('fs').readFileSync(require('path').join(__dirname, `../../../prompts/${name}.md`), 'utf8').trim() }]);
+}
 const AUTO_MIN = 12;
 const MODES = {
   auto: { label: '自动判' },
@@ -39,7 +44,7 @@ function normalizeWorld(vw) {
     const term = String((a && a.term) || (typeof a === 'string' ? a : '')).trim();
     if (!term || term.length > 24) continue;
     const key = norm(term); if (!key || seen.has(key)) continue; seen.add(key);
-    anchors.push({ term, kind: KINDS.includes(a && a.kind) ? a.kind : '实物', realm: REALMS.includes(a && a.realm) ? a.realm : 'craft', from: String((a && a.from) || 'teacher'), enabled: !(a && a.enabled === false) });
+    anchors.push({ term, kind: KINDS.includes(a && a.kind) ? a.kind : '实物', realm: REALMS.includes(a && a.realm) ? a.realm : 'craft', from: String((a && a.from) || 'teacher'), enabled: !(a && a.enabled === false), ...(a?.sourceId ? { sourceId: String(a.sourceId), sourceName: String(a.sourceName || ''), evidence: String(a.evidence || ''), why: String(a.why || ''), grounding: a.grounding, lessonNumbers: explicitLessons(a.lessonNumbers) } : {}) });
   }
   const mode = MODES[raw.mode] ? raw.mode : 'auto';
   return { anchors: anchors.slice(0, 60), mode, updatedAt: raw.updatedAt || null, source: raw.source || null };
@@ -97,51 +102,90 @@ function seedAnchors({ notebook = {}, courseContext = null, designs = [], refs =
   return normalizeWorld({ anchors: out, mode: 'auto', source: 'seed' }).anchors;
 }
 
-// ── AI 抽取（extract 类用途，一次调用）────────────────────────────────────
-function buildExtractPrompt({ notebook = {}, courseContext = null, designs = [], materialsDigest = '', refSubjects = [] } = {}) {
-  const cc = courseContext && typeof courseContext === 'object' ? courseContext : {};
-  const kps = [].concat(...(Array.isArray(designs) ? designs : []).map((d) => { const c = (d && d.content) || d || {}; return [].concat(c.keyPoints || [], c.difficulties || []); })).slice(0, 40);
-  return [
-    `## 课程：${notebook.name || ''}（${notebook.school || cc.school || ''} · ${notebook.className || ''}）`,
-    notebook.description ? `课程简介：${String(notebook.description).slice(0, 400)}` : '',
-    notebook.industryScenarios ? `行业场景：${notebook.industryScenarios}` : '',
-    notebook.jobTargets ? `岗位：${notebook.jobTargets}` : '',
-    notebook.softwareTools ? `工具软件：${notebook.softwareTools}` : '',
-    Array.isArray(cc.chapters) && cc.chapters.length ? `章节：${cc.chapters.map((c) => c && c.title).filter(Boolean).slice(0, 20).join('；')}` : '',
-    kps.length ? `教学设计要点：${kps.join('；')}` : '',
-    refSubjects.length ? `老师上传的参考图里出现的主体（已去掉人物 / 角色）：${refSubjects.join('；')}` : '',
-    materialsDigest ? `## 备课素材节选\n${materialsDigest}` : '',
-    '',
-    '## 任务',
-    '为这门课建一份「视觉世界锚点库」：列出 18–30 个**本课世界里可拍摄 / 可绘制的具体事物**，配图取材只从这里面取。分两界：',
-    '- realm=craft **制作世界（主体，≥ 2/3）**：这门课的人在工作时手边真实存在的东西——道具 / 器材 / 成品实物 / 工作现场 / 关键动作。漫剧课是分镜工程表、数位板、场记板、角色四宫格立绘、时间线监视器；机械课是车床、卡尺、图纸；服装课是人台、面料、剪刀。',
-    '- realm=story **案例故事世界（≤ 1/3）**：备课素材里示例作品 / 案例剧本里的人物、场景、道具（如某个角色、某个故事场景）。它们只用于案例页和情境导入页，不代表课程本身。',
-    '- kind 五选一：实物、场景、动作（写成"手在做什么"）、工具（实体工具；软件只写其实体载体如"数位板 / 监视器"，不写软件名）、人物（角色或职业人物）。',
-    '- 要具体到能画：写「分镜工程表」不写「流程」；写「场记板」不写「管理」。不要抽象名词（规范 / 参数 / 逻辑 / 标准 / 能力）、不要课程术语本身、不要文字 / 图表 / UI、不要软件名。',
-    '- 参考图主体里的实物 / 场景优先收录；参考图里的人物 / 角色一律不收（参考图只用来学画风）；素材里反复出现的实物优先。',
-    '- 只输出 JSON：{ "anchors": [ { "term": "≤12字", "kind": "实物|场景|动作|工具|人物", "realm": "craft|story", "why": "≤15字" } ] }',
-  ].filter(Boolean).join('\n');
+// ── 视觉推理（visual_world 独立用途，一次调用）────────────────────────────────────
+function worldFingerprint(world) {
+  return require('crypto').createHash('sha256').update(JSON.stringify(normalizeWorld(world))).digest('hex');
+}
+// Share the input budget across sources instead of allowing early files to consume it.
+function explicitLessons(value, text = '') {
+  const from = Array.isArray(value) ? value : value == null ? [] : [value];
+  const numbers = from.map(Number).filter(n => Number.isInteger(n) && n > 0);
+  if (numbers.length) return [...new Set(numbers)];
+  const header = String(text).match(/^\s*#{1,6}\s*第\s*(\d+)\s*[课节](?:[\s｜|:：·]|$)/);
+  return header ? [Number(header[1])] : [];
+}
+function worldForLesson(world, lessonNumber) {
+  const normalized = normalizeWorld(world), n = Number(lessonNumber);
+  if (!Number.isInteger(n) || n <= 0) return normalized;
+  return { ...normalized, anchors: normalized.anchors.filter(a => !a.lessonNumbers?.length || a.lessonNumbers.includes(n)) };
+}
+function visualSources({ notebook = {}, courseContext = null, designs = [], refSubjects = [] } = {}) {
+  const rows = [];
+  const add = (id, name, text, lessonNumbers) => { const scope = explicitLessons(lessonNumbers, text); text = String(text || '').replace(/\s+/g, ' ').trim(); if (text) rows.push({ id, name, text, lessonNumbers: scope }); };
+  add('COURSE', '课程信息', [notebook.name, notebook.description, notebook.industryScenarios, notebook.jobTargets, notebook.softwareTools].filter(Boolean).join('；'));
+  for (const [i, m] of (notebook.courseMaterials || []).entries()) add(`M${i + 1}`, m.fileName || m.name || `素材${i + 1}`, m.text, m.lessonScope);
+  for (const [i, c] of (courseContext?.chapters || []).entries()) add(`C${i + 1}`, c.title || c.name || `章节${i + 1}`, JSON.stringify(c));
+  for (const [i, d] of designs.entries()) add(`D${i + 1}`, d.title || `已确认设计${i + 1}`, JSON.stringify(d.content || d), d.metadata?.lessonNumber || d.content?.lessonMeta?.lessonNumber);
+  if (refSubjects.length) add('REF', '参考图实物主体（不含人物）', refSubjects.join('、'));
+  if (rows.length > 200) throw new Error('视觉推理来源超过200份，请先按课程范围整理；原锚点库保留');
+  const share = Math.floor(18000 / Math.max(1, rows.length));
+  return rows.map(r => {
+    if (r.text.length <= share) return r;
+    const n = Math.max(1, Math.floor((share - 20) / 3));
+    return { ...r, truncated: true, text: [r.text.slice(0, n), r.text.slice(Math.floor(r.text.length / 2), Math.floor(r.text.length / 2) + n), r.text.slice(-n)].join(' …节选… ') };
+  });
+}
+function buildExtractPrompt(ctx = {}) {
+  return JSON.stringify({ sources: visualSources(ctx) });
 }
 async function extractWithAi({ aiClient, ...ctx }) {
-  if (!aiClient || typeof aiClient.chatJson !== 'function') return null;
-  const systemPrompt = '你是课件配图的美术指导助理，只做「本课世界里有什么可拍摄的具体事物」的盘点。只输出 JSON。';
-  const raw = await aiClient.chatJson({ systemPrompt, userPrompt: buildExtractPrompt(ctx), temperature: 0.3, maxTokens: 1500 });
-  const parsed = raw && typeof raw === 'object' ? raw : JSON.parse(String(raw || '{}').replace(/^```(?:json)?/m, '').replace(/```$/m, ''));
-  const list = Array.isArray(parsed && parsed.anchors) ? parsed.anchors : [];
-  const cleaned = list.filter((a) => a && looksDrawable(String(a.term || '').trim())).map((a) => ({ term: a.term, kind: a.kind, realm: a.realm, from: 'ai' }));
-  // 案例故事世界封顶 1/3：多出来的按顺序丢
-  const craft = cleaned.filter((a) => a.realm !== 'story'); const story = cleaned.filter((a) => a.realm === 'story').slice(0, Math.max(3, Math.floor(craft.length / 2)));
-  return normalizeWorld({ anchors: craft.concat(story), mode: 'auto', source: 'ai' }).anchors;
-}
-/** 素材节选：每份素材头 1200 字 + 高频 2–4 字片段（零 AI），总 ≤ 6000 字 */
-function materialsDigest(materials = [], cap = 6000) {
-  const parts = [];
-  for (const m of Array.isArray(materials) ? materials : []) {
-    const t = String((m && m.text) || '').replace(/\s+/g, ' ').trim();
-    if (!t) continue;
-    parts.push(`【${(m && (m.fileName || m.name)) || '素材'}】${t.slice(0, 1200)}`);
+  if (!aiClient || typeof aiClient.chatJson !== 'function') throw new Error('未配置视觉世界推理模型；原锚点库保留');
+  const sources = visualSources(ctx);
+  if (!sources.length) throw new Error('没有可供视觉推理的课程资料；原锚点库保留');
+  const systemPrompt = assembleVisualPrompt('visual-world-extract');
+  if (sources.length > 60) throw new Error('视觉推理来源超过本次6组预算（每组10个来源）；请先整理课程范围，原库保留');
+  const groups = Array.from({length: Math.ceil(sources.length / 10)}, (_,i) => sources.slice(i*10,(i+1)*10));
+  const rejected = [], accepted = [], calls = [];
+  for (const [index, batch] of groups.entries()) {
+    await ctx.onProgress?.({ group: index+1, groups: groups.length, completed: index });
+    const started = Date.now();
+    let parsed;
+    try {
+      const raw = await aiClient.chatJson({ systemPrompt, userPrompt: JSON.stringify({ sources: batch }), temperature: 0.3, maxTokens: 6000 });
+      if (aiClient.lastMeta?.finishReason === 'length') throw new Error('视觉推理输出被截断');
+      parsed = raw && typeof raw === 'object' ? raw : JSON.parse(String(raw || '{}').replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, ''));
+      if (!Array.isArray(parsed.anchors) || !parsed.anchors.length) throw new Error('AI未返回有效锚点');
+      if (parsed.anchors.length > 8) throw new Error('AI超出本组8项候选预算');
+    } catch(e) { throw new Error(`视觉推理第${index+1}/${groups.length}组失败：${e.message}；原锚点库保留，未保存不完整候选`); }
+    calls.push({ group:index+1, sourceIds:batch.map(s=>s.id), ms:Date.now()-started, model:aiClient.lastMeta?.model || aiClient.endpointId, tokensIn:aiClient.lastMeta?.tokensIn, tokensOut:aiClient.lastMeta?.tokensOut, reasoningTokens:aiClient.lastMeta?.reasoningTokens, maxTokens:6000 });
+    const sourceMap = new Map(batch.map(r => [r.id, r]));
+    for (const a of parsed.anchors) {
+    const term = String(a?.term || '').trim(), source = sourceMap.get(a?.sourceId);
+    const evidence = String(a?.evidence || '').trim();
+    const issue = !looksDrawable(term) ? '不是可绘制的短语' : promptSanitize.anchorTermIssue(term, anchorCtxOf(ctx.notebook)) ||
+      (!KINDS.includes(a.kind) || !REALMS.includes(a.realm) ? '类型或世界分类无效' : '') ||
+      (!source || evidence.length < 2 || evidence.length > 240 || !source.text.includes(evidence) ? '来源或原文依据无法核对' : '') ||
+      (!['direct', 'association'].includes(a.grounding) || !String(a.why || '').trim() ? '缺取材方式或配图用途说明' : '');
+    if (issue) { rejected.push({ term, reason: issue }); continue; }
+    accepted.push({ term, kind: a.kind, realm: a.realm, from: 'ai', sourceId: a.sourceId, sourceName: source.name, evidence, why: String(a.why).slice(0, 240), grounding: a.grounding, lessonNumbers: source.lessonNumbers });
   }
-  return parts.join('\n').slice(0, cap);
+  }
+  const craft = accepted.filter(a => a.realm === 'craft');
+  const story = accepted.filter(a => a.realm === 'story');
+  const keptStory = story.slice(0, Math.floor(craft.length / 2));
+  rejected.push(...story.slice(keptStory.length).map(a => ({ term: a.term, reason: '案例世界超过三分之一' })));
+  const anchors = normalizeWorld({ anchors: craft.concat(keptStory), source: 'ai' }).anchors;
+  if (!anchors.length) throw new Error(`AI候选均未通过结构与依据检查（${rejected.length}条）；原锚点库保留`);
+  anchors.receipt = { inputSources: sources.length, materialSources: sources.filter(r => /^M\d+$/.test(r.id)).length,
+    excerptedSources: sources.filter(r => r.truncated).length, citedSources: new Set(anchors.map(a => a.sourceId)).size,
+    rejected, calls, groups:groups.length, model:aiClient.lastMeta?.model || aiClient.endpointId, tokensIn:calls.reduce((n,c)=>n+(c.tokensIn||0),0),
+    tokensOut:calls.reduce((n,c)=>n+(c.tokensOut||0),0), reasoningTokens:calls.reduce((n,c)=>n+(c.reasoningTokens||0),0), maxTokens:6000, totalOutputBudget:6000*groups.length };
+  return anchors;
+}
+/** Legacy digest callers also receive balanced excerpts. */
+function materialsDigest(materials = [], cap = 6000) {
+  const rows = materials.filter(m => m?.text); const share = Math.floor(cap / Math.max(1, rows.length));
+  return rows.map(m => `【${m.fileName || m.name || '素材'}】${String(m.text).slice(0, Math.max(0, share - 80))}`).join('\n').slice(0, cap);
 }
 
 // ── 页型 / 注入块 / 审计 / 定点重排 ───────────────────────────────────────
@@ -185,6 +229,11 @@ function renderAnchorBlock(vw, mode) {
         '- 每页多写一个字段 "anchors": ["用到的锚点词"]（可为空数组）。',
       ].join('\n'),
   ];
+  const grounded = anchors.filter(a => a.sourceId && a.evidence && a.why);
+  if (grounded.length) {
+    lines.push(require('fs').readFileSync(require('path').join(__dirname, '../../../prompts/visual-world-grounding.md'), 'utf8'));
+    lines.push(JSON.stringify(grounded.map(a => ({ term: a.term, source: a.sourceName || a.sourceId, evidence: a.evidence, grounding: a.grounding, purpose: a.why }))));
+  }
   return lines.join('\n');
 }
 
@@ -198,11 +247,13 @@ function auditStoryboard({ board, pages, vw, mode }) {
   const anchors = activeAnchors(vw);
   const perPage = [];
   const missing = [];
+  const unassessed = [], codeRendered = [];
   let courseCount = 0; let analogyCount = 0;
   for (const p of Array.isArray(pages) ? pages : []) {
     const n = Number(p.pageNumber);
     const b = board && typeof board.get === 'function' ? board.get(n) : null;
-    if (!b || !b.visual || /代码渲染页/.test(b.visual)) continue;
+    if (!b || !b.visual) { unassessed.push(n); continue; }
+    if (/代码渲染页/.test(b.visual)) { codeRendered.push(n); continue; }
     const cls = classifyPage(p);
     const hit = findAnchorsIn(b.visual, anchors);
     const source = hit.length ? 'course' : 'analogy';
@@ -212,8 +263,8 @@ function auditStoryboard({ board, pages, vw, mode }) {
     perPage.push({ page: n, cls, source, anchors: hit, ok });
     if (!ok) missing.push(n);
   }
-  const summary = `配图取材账单：本课取材 ${courseCount} 页 · 类比 ${analogyCount} 页${missing.length ? ` · 无锚点 ${missing.length} 页（${missing.join('、')}）` : ''} · 档位 ${MODES[m].label}`;
-  return { mode: m, anchorCount: anchors.length, perPage, missing, courseCount, analogyCount, summary };
+  const summary = `配图取材账单：本课取材 ${courseCount} 页 · 类比 ${analogyCount} 页${missing.length ? ` · 无锚点 ${missing.length} 页（${missing.join('、')}）` : ''} · 档位 ${MODES[m].label}${unassessed.length ? ` · 未检查 ${unassessed.length} 页（${unassessed.join("、")}）` : ""} · 仅核对描述词，教学含义与实际图片待审`;
+  return { mode: m, anchorCount: anchors.length, perPage, missing, courseCount, analogyCount, summary, expectedPages: (pages || []).length, checkedPages: perPage.length, unassessed, codeRendered, semanticStatus: "not_assessed", imageStatus: "not_assessed", worldFingerprint: worldFingerprint(vw) };
 }
 
 /**
@@ -241,4 +292,4 @@ async function reworkStoryboard({ board, pages, vw, mode, generate, log = () => 
   return { board, receipt: final };
 }
 
-module.exports = { anchorCtxOf, anchorIssues, screenTeacherAnchors, looksLikePerson, MODES, KINDS, REALMS, REALM_LABEL, looksDrawable, AUTO_MIN, enabled, normalizeWorld, activeAnchors, effectiveMode, seedAnchors, buildExtractPrompt, extractWithAi, materialsDigest, classifyPage, CLASS_LABEL, renderAnchorBlock, findAnchorsIn, auditStoryboard, reworkStoryboard };
+module.exports = { explicitLessons, worldForLesson, assembleVisualPrompt, worldFingerprint, visualSources, anchorCtxOf, anchorIssues, screenTeacherAnchors, looksLikePerson, MODES, KINDS, REALMS, REALM_LABEL, looksDrawable, AUTO_MIN, enabled, normalizeWorld, activeAnchors, effectiveMode, seedAnchors, buildExtractPrompt, extractWithAi, materialsDigest, classifyPage, CLASS_LABEL, renderAnchorBlock, findAnchorsIn, auditStoryboard, reworkStoryboard };

@@ -1,9 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useRef } from 'react';
 
 /**
  * VisualWorldPanel — 「本课视觉世界」锚点库编辑面板（2026-09-08 老师拍板③）
  *   放在「课程 → 课件参考」里：配图取材只从这些锚点里取；老师可增删、可改档位；「AI 抽取」从语境 / 素材 / 设计 / 参考图重建。
- *   数据存 workflowState.visualWorld，经 v2:saveVisualWorld / v2:buildVisualWorld；读经 getWorkflowState。
+ *   数据存 workflowState.visualWorld，经 v2:saveVisualWorld / v2:buildVisualWorld；读经 saveVisualWorldV2(checkOnly)。
  */
 const KINDS = ['实物', '场景', '动作', '工具', '人物'];
 const REALM_IN = { '制作': 'craft', '案例': 'story', 'craft': 'craft', 'story': 'story' };
@@ -14,54 +14,73 @@ const AUTO_MIN = 12;
 export default function VisualWorldPanel({ api, notebookId }) {
   const [vw, setVw] = useState({ anchors: [], mode: 'auto' });
   const [text, setText] = useState('');
+  const [savedText, setSavedText] = useState('');
+  const [savedMode, setSavedMode] = useState('auto');
+  const [fingerprint, setFingerprint] = useState('');
+  const [candidate, setCandidate] = useState(null);
   const [busy, setBusy] = useState('');
   const [tip, setTip] = useState('');
-  // 2026-10-01 锚点保存校验（规则在后端唯一一份）：rejected = 本次新写的被拒条目（没落库）；flagged = 库里存量的不合格条目（仍在用，标黄提示改名）
   const [rejected, setRejected] = useState([]);
   const [flagged, setFlagged] = useState([]);
+  const generation = useRef(0);
+  const activeNotebook = useRef(notebookId); activeNotebook.current = notebookId;
   const canUse = Boolean(api && typeof api.saveVisualWorldV2 === 'function' && notebookId);
-
-  const load = async () => {
-    if (!canUse || typeof api.getWorkflowState !== 'function') return;
+  const dirty = text !== savedText || vw.mode !== savedMode;
+  const format = anchors => anchors.filter(a => a?.enabled !== false).map(a => `${a.term}｜${a.kind || '实物'}${a.realm === 'story' ? '｜案例' : ''}`).join('\n');
+  const modeLabel = mode => ({ course: '本课优先', balanced: '均衡', analogy: '类比优先' }[mode]);
+  const load = async (notify = true) => {
+    if (!canUse) return false;
+    const token = ++generation.current;
+    setBusy('load'); if (notify) setTip('正在读取服务器已保存的锚点库…');
     try {
-      const r = await api.getWorkflowState(notebookId);
-      const w = (r && r.success && r.data && r.data.visualWorld) || { anchors: [], mode: 'auto' };
-      setVw({ anchors: Array.isArray(w.anchors) ? w.anchors : [], mode: w.mode || 'auto' });
-      setText((Array.isArray(w.anchors) ? w.anchors : []).filter((a) => a && a.enabled !== false).map((a) => `${a.term}｜${a.kind || '实物'}${a.realm === 'story' ? '｜案例' : ''}`).join('\n'));
-      const c = await api.saveVisualWorldV2({ notebookId, checkOnly: true });   // 只查不写
-      setFlagged((c && c.success && c.data && Array.isArray(c.data.flagged)) ? c.data.flagged : []);
-    } catch (_) { /* ignore */ }
+      const r = await api.saveVisualWorldV2({ notebookId, checkOnly: true });
+      if (!r?.success) throw new Error(r?.error || '读取失败');
+      if (token !== generation.current) return false;
+      const w = r.data.visualWorld || { anchors: [], mode: 'auto' };
+      setVw(w); setText(format(w.anchors)); setSavedText(format(w.anchors)); setSavedMode(w.mode);
+      setFingerprint(r.data.fingerprint || ''); setCandidate(r.data.candidate || null);
+      setFlagged(r.data.flagged || []); setRejected([]);
+      if (notify) setTip(`已重新读取 ${w.anchors.length} 个已保存锚点 · 生效档位：${modeLabel(r.data.effectiveMode)}。此按钮不调用 AI。`);
+      return true;
+    } catch (e) { if (token === generation.current) setTip(`读取失败：${e.message}。当前编辑内容已保留。`); return false; }
+    finally { if (token === generation.current) setBusy(''); }
   };
-  useEffect(() => { load(); }, [notebookId]);   // eslint-disable-line react-hooks/exhaustive-deps
-
-  const parsed = useMemo(() => text.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
-    const [term, kind, realm] = l.split(/[｜|]/).map((s) => String(s || '').trim());
-    return { term, kind: KINDS.includes(kind) ? kind : '实物', realm: REALM_IN[realm] || 'craft', from: 'teacher', enabled: true };
-  }).filter((a) => a.term), [text]);
+  useEffect(() => { setVw({anchors: [], mode: 'auto'}); setFingerprint(''); setSavedMode('auto'); setCandidate(null); setText(''); setSavedText(''); setTip(''); load(); return () => { generation.current++; }; }, [notebookId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const parsed = useMemo(() => text.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
+    const [term, kind, realm] = l.split(/[｜|]/).map(s => String(s || '').trim());
+    const old = vw.anchors.find(a => a.term === term) || {};
+    return { ...old, term, kind: KINDS.includes(kind) ? kind : '实物', realm: REALM_IN[realm] || 'craft', from: 'teacher', enabled: true };
+  }).filter(a => a.term), [text, vw.anchors]);
   const effective = vw.mode === 'auto' ? (parsed.length >= AUTO_MIN ? 'course' : 'balanced') : vw.mode;
-  const label = { course: '本课优先', balanced: '均衡', analogy: '类比优先' }[effective];
-
-  const save = async () => {
-    setBusy('save'); setTip('');
+  const label = modeLabel(effective);
+  const save = async (applyCandidate = false) => {
+    setBusy('save'); setTip('正在保存…');
     try {
-      const r = await api.saveVisualWorldV2({ notebookId, anchors: parsed, mode: vw.mode });
-      if (r && r.success) {
-        const rej = Array.isArray(r.data.rejected) ? r.data.rejected : [];
-        setTip(`已保存 ${r.data.visualWorld.anchors.length} 个锚点 · 生效档位：${label}${rej.length ? ` · ${rej.length} 条没保存（原因见下方）` : ''}`);
-        await load(); setRejected(rej);
-      }
-      else setTip('保存失败：' + ((r && r.error) || '未知'));
-    } finally { setBusy(''); }
+      const r = await api.saveVisualWorldV2({ notebookId, anchors: parsed, mode: vw.mode,
+        expectedHash: fingerprint, ...(applyCandidate ? { candidateId: candidate.id } : {}) });
+      if (!r?.success) { setRejected(r?.data?.rejected || []); throw new Error(r?.error || '保存失败'); }
+      if (activeNotebook.current !== notebookId) return;
+      if (!await load(false)) { if (activeNotebook.current === notebookId) setTip('保存成功，但重新读取失败；请重试读取确认服务器版本。'); return; }
+      setTip(`已保存 ${r.data.visualWorld.anchors.length} 个锚点 · 生效档位：${modeLabel(r.data.effectiveMode)}；原库已保留历史版本。`);
+    } catch (e) { if (activeNotebook.current === notebookId) setTip(`保存失败：${e.message}`); }
+    finally { if (activeNotebook.current === notebookId) setBusy(''); }
   };
   const build = async () => {
-    if (parsed.length && !window.confirm(`重新抽取会用 AI 抽出的新锚点整个替换现有 ${parsed.length} 条（含你手改的），抽完再在下面改。继续？`)) return;
-    setBusy('build'); setTip('');
+    if (dirty) { setTip('请先保存编辑或重新读取已保存版本，再进行 AI 推理。'); return; }
+    setBusy('build'); setTip('AI正在分组推理（最多6组，每组最多4分钟）；请查看下方任务进度。只生成候选，不替换原库。');
     try {
       const r = await api.buildVisualWorldV2({ notebookId, replace: true });
-      if (r && r.success) { setRejected([]); setTip(`AI 抽取 ${r.data.aiCount} 个 · 零 AI 种子 ${r.data.seedCount} 个 · 合并后 ${r.data.visualWorld.anchors.length} 个 · 生效档位：${label}`); await load(); }
-      else setTip('抽取失败：' + ((r && r.error) || '未知'));
-    } finally { setBusy(''); }
+      if (!r?.success) throw new Error(r?.error || '未知错误');
+      if (activeNotebook.current !== notebookId) return;
+      setCandidate(r.data.candidate); setRejected([]);
+      setTip(`AI候选 ${r.data.candidate.visualWorld.anchors.length} 个；原库 ${r.data.visualWorld.anchors.length} 个未改动。请核对来源与用途后决定是否采用。`);
+    } catch (e) { if (activeNotebook.current === notebookId) setTip(`AI推理失败：${e.message}。原锚点库和当前编辑内容均保留。`); }
+    finally { if (activeNotebook.current === notebookId) setBusy(''); }
   };
+  const reload = () => { if (!dirty || window.confirm('重新读取会放弃尚未保存的编辑，读取服务器版本。继续？')) load(); };
+  const incoming = candidate?.visualWorld?.anchors || [];
+  const added = incoming.filter(a => !vw.anchors.some(old => old.term === a.term));
+  const removed = vw.anchors.filter(a => !incoming.some(next => next.term === a.term));
   if (!canUse) return null;
   return (
     <section className="v2-card" data-testid="visual-world-panel" style={{ marginTop: 12 }}>
@@ -73,23 +92,38 @@ export default function VisualWorldPanel({ api, notebookId }) {
       </div>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
         <label style={{ fontSize: 12 }}>取材档位：
-          <select value={vw.mode} onChange={(e) => setVw({ ...vw, mode: e.target.value })} data-testid="visual-world-mode" style={{ marginLeft: 4, fontSize: 12 }}>
+          <select disabled={!!busy} value={vw.mode} onChange={(e) => setVw({ ...vw, mode: e.target.value })} data-testid="visual-world-mode" style={{ marginLeft: 4, fontSize: 12 }}>
             {MODE_OPTS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
           </select>
         </label>
-        <span className="v2-chip" data-testid="visual-world-effective">当前生效：{label} · 锚点 {parsed.length} 个（制作 {parsed.filter((a) => a.realm !== 'story').length} · 案例 {parsed.filter((a) => a.realm === 'story').length}）</span>
+        <span className="v2-chip" data-testid="visual-world-effective">编辑档位：{label} · 锚点 {parsed.length} 个（制作 {parsed.filter((a) => a.realm !== 'story').length} · 案例 {parsed.filter((a) => a.realm === 'story').length}）</span>
       </div>
-      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(14, Math.max(5, parsed.length + 1))} data-testid="visual-world-text"
+      <textarea disabled={!!busy} value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(14, Math.max(5, parsed.length + 1))} data-testid="visual-world-text"
         placeholder={'分镜工程表｜实物\n摄影棚绿幕｜场景\n手在数位板上勾线｜动作\n场记板｜工具\n前世灵堂｜场景｜案例'} style={{ width: '100%', fontSize: 12, fontFamily: 'inherit' }} />
       <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
-        <button type="button" className="v2-btn primary" disabled={!!busy} onClick={save} data-testid="visual-world-save">{busy === 'save' ? '保存中…' : '💾 保存锚点库'}</button>
-        <button type="button" className="v2-btn" disabled={!!busy} onClick={build} data-testid="visual-world-build" title="从课程语境、备课素材、已确认设计、参考图主体重建（一次 AI 调用；整个替换现有锚点，抽完再手改）">{busy === 'build' ? 'AI 抽取中…' : '✨ AI 抽取（替换全部）'}</button>
-        <button type="button" className="v2-btn" disabled={!!busy} onClick={load}>↻ 重新读取</button>
+        <button type="button" className="v2-btn primary" disabled={!!busy} onClick={() => save(false)} data-testid="visual-world-save">{busy === 'save' ? '保存中…' : '💾 保存锚点库'}</button>
+        <button type="button" className="v2-btn" disabled={!!busy} onClick={build} data-testid="visual-world-build" title="均衡读取素材与已确认设计，生成带依据的候选；确认采用前不会替换现有锚点">{busy === 'build' ? 'AI 深度推理中…' : '✨ AI 深度提炼（先预览）'}</button>
+        <button type="button" className="v2-btn" disabled={!!busy} onClick={reload} data-testid="visual-world-reload">{busy === 'load' ? '读取中…' : '↻ 重新读取已保存版本'}</button>
       </div>
       {tip ? <div className="v2-hint" style={{ marginTop: 6 }} data-testid="visual-world-tip">{tip}</div> : null}
+      {dirty && <div role="status">当前编辑尚未保存，配图仍使用服务器已保存版本。</div>}
+      {candidate && <div data-testid="visual-world-candidate" style={{ padding: 14, marginTop: 12, border: '1px solid #93c5fd', borderRadius: 10 }}>
+        <h4>待审阅候选：{incoming.length}个 · 原库：{vw.anchors.length}个</h4>
+        <p>新增 {added.length} 个，移除 {removed.length} 个。确认采用前，后续配图继续使用原库。</p>
+        <p>参与素材 {candidate.receipt?.materialSources ?? '—'} 份；输入来源 {candidate.receipt?.inputSources ?? '—'} 个（节选 {candidate.receipt?.excerptedSources ?? '—'} 个）；引用来源 {candidate.receipt?.citedSources ?? '—'} 个；需查看过滤项 {candidate.receipt?.rejected?.length || 0} 条。节选覆盖不等于全文读完。</p>
+        {removed.length > 0 && <details><summary>将移除的旧锚点</summary>{removed.map(a => a.term).join('、')}</details>}
+        <div style={{ maxHeight: 340, overflow: 'auto' }}>
+          {incoming.map(a => <div key={a.term} style={{ borderBottom: '1px solid #ddd', padding: 8 }}>
+            <strong>{a.term} · {a.kind} · {a.grounding === 'association' ? '课程内联想（待审）' : '直接取材（待审）'}</strong>
+            <div>来源：{a.sourceName || a.sourceId} · 引文：{a.evidence}</div><div>配图用途：{a.why}</div><div>适用范围：{a.lessonNumbers?.length ? `第${a.lessonNumbers.join("、")}节` : "来源未标课次，使用时仍需核对是否适合本节"}</div>
+          </div>)}
+        </div>
+        {!!candidate.receipt?.rejected?.length && <details><summary>未纳入候选的条目及原因</summary>{candidate.receipt.rejected.map((a,i) => <div key={i}>{a.term}：{a.reason}</div>)}</details>}
+        <button type="button" className="v2-btn primary" disabled={!!busy || dirty} data-testid="visual-world-apply" onClick={() => { if (window.confirm(`已核对候选来源和用途，采用这${incoming.length}个锚点替换现有${vw.anchors.length}个？原版本保留历史。`)) save(true); }}>确认采用候选锚点</button>
+      </div>}
       {rejected.length ? (
         <div role="alert" data-testid="visual-world-rejected" style={{ marginTop: 8, padding: '8px 10px', borderRadius: 8, background: '#FEF2F2', border: '1px solid #FCA5A5', color: '#991B1B', fontSize: 12 }}>
-          <div style={{ fontWeight: 600, marginBottom: 4 }}>以下 {rejected.length} 条没有保存——锚点只写画面里的东西，名字/文字不要写进去：</div>
+          <div style={{ fontWeight: 600, marginBottom: 4 }}>本次未保存，原库保留。请修正以下 {rejected.length} 条——锚点只写画面里的东西，名字/文字不要写进去：</div>
           {rejected.map((x) => <div key={'r' + x.term} data-testid="visual-world-rejected-item">✗ 「{x.term}」{x.reason}</div>)}
         </div>
       ) : null}

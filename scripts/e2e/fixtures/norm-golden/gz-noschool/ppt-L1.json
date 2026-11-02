@@ -1,7 +1,7 @@
 {
  "calls": [
   {
-   "sha256": "20bcd19ee9b146b053cbeb0320a47d291021b75f284f29b309ef38e34cd2ec53",
+   "sha256": "1f1ea5e6fc827cd9f9b3a5d9c4d9641343cf5db4ee926c3cf5ee60c6f5e3b7a3",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.3,
@@ -10,10 +10,10 @@
    "reasoning_effort": null,
    "extraKeys": [],
    "systemSha": "a91a781be2492e8830b93cd7df3b9e51476eb0ce13182bdf23ff90af23451ac7",
-   "userSha": "140b7b9cc8a056cd2b431726d46dff0fc7ee7d23727ed56ce1c8103e83fc3c15"
+   "userSha": "15c0b8a1f3caf2b2d7ca567bd1d72bc4c8990446fc47d30c344c6c4369f8dca7"
   },
   {
-   "sha256": "2717e5afe6304fb32d1986839a1e209a209f865d9bb14b8ad019a236c1ddea00",
+   "sha256": "40748596bcee7a557d788573f5f429e2135f7dbe2d122138365034f1ef9db10f",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.3,
@@ -22,43 +22,19 @@
    "reasoning_effort": null,
    "extraKeys": [],
    "systemSha": "a91a781be2492e8830b93cd7df3b9e51476eb0ce13182bdf23ff90af23451ac7",
-   "userSha": "3202638a2b6c4233b1ac4ff09e9a2b04d5fdbe3c6307876be6a226e729c23ed2"
+   "userSha": "ab62810705020f7919370220cab8a84707d3f0d9c50df2b557f4ac7f342f745b"
   },
   {
-   "sha256": "2a12769834880a8e0c74f2a0e1ee420c6bf9bdbf3322d2c9bf9b6cbf16ab9d77",
-   "endpoint": "/api/v3/chat/completions",
-   "model": "ep-golden-text",
-   "temperature": 0.3,
-   "max_tokens": 1500,
-   "response_format": null,
-   "reasoning_effort": null,
-   "extraKeys": [],
-   "systemSha": "a91a781be2492e8830b93cd7df3b9e51476eb0ce13182bdf23ff90af23451ac7",
-   "userSha": "5c95af01dcbe804f8b4b1054cf7434391c8b5a45e003e6e8667d24d302a4294f"
-  },
-  {
-   "sha256": "2e2749f133ea126ef12b608ff418c10c2648b0678ddf6331f3d0cb4980523ca5",
+   "sha256": "6e23709713dd6d095b548508fa8228c63774f89d106fea221304104f29d3959e",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.7,
-   "max_tokens": 2000,
+   "max_tokens": 12000,
    "response_format": null,
-   "reasoning_effort": null,
+   "reasoning_effort": "high",
    "extraKeys": [],
-   "systemSha": "9e1114cb12fe8b9c422e447eb648de8ef99e171f1273203d02b2991033103a38",
-   "userSha": "e9739761c4e2efec6825e15b4abf35485a76a380cbe800d605a85085a37f0fe6"
-  },
-  {
-   "sha256": "338d887cdcab63a7378aabe4e0cab938afeb78572edb7e922bc8d108d6935b91",
-   "endpoint": "/api/v3/chat/completions",
-   "model": "ep-golden-text",
-   "temperature": 0.3,
-   "max_tokens": 1500,
-   "response_format": null,
-   "reasoning_effort": null,
-   "extraKeys": [],
-   "systemSha": "a91a781be2492e8830b93cd7df3b9e51476eb0ce13182bdf23ff90af23451ac7",
-   "userSha": "683267585e580302f0558fa395197a0222dfd1de86eb36848cf6b41c7eba1aea"
+   "systemSha": "636fd3e2f10998d0e2e0514ed6ef69e63d16b6c0bc274fe063e67791ea18efda",
+   "userSha": "618ddc3992c7d98ddc17ad299f8196b3969eeceeb1f5d13766300547448a6036"
   },
   {
    "sha256": "9990f9a0496f82e7002f406cc7dde36cd4cd50a14b6bf6a62a3a4f7332f697b8",
@@ -73,7 +49,7 @@
    "userSha": "68f0cd84928142ed0fbb862baf6f12f60bac6536f6ca7aed543729772c2481d1"
   },
   {
-   "sha256": "ea854fd019b8032943741b45ebea65a50af76135f2cba772cad30d21b650649f",
+   "sha256": "b6b4c13d010a872a0e62097511e949507a51c6a8a1e7ad6f05765b5e5b96631e",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.3,
@@ -82,10 +58,10 @@
    "reasoning_effort": null,
    "extraKeys": [],
    "systemSha": "a91a781be2492e8830b93cd7df3b9e51476eb0ce13182bdf23ff90af23451ac7",
-   "userSha": "80aeed946939d2fd0b4f7b818313ed722ec2f61dad9d205e1427c49c814b9fb4"
+   "userSha": "117352065fa4ee9a283b526085bc38553ae43d200266b1865a17ec788108ed5d"
   },
   {
-   "sha256": "f6239d2b5960c9631ee36143b70e10404ed9b37dc06b6c51496c5512bae1b744",
+   "sha256": "bfc0e48aa546e8ef17cafae0dace60283f1b89e10689c00bad08695d6fb047a7",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.3,
@@ -94,10 +70,10 @@
    "reasoning_effort": null,
    "extraKeys": [],
    "systemSha": "a91a781be2492e8830b93cd7df3b9e51476eb0ce13182bdf23ff90af23451ac7",
-   "userSha": "ab2a9682a31ce9670cb8d34deab6084874be225795e517198f99b3e139e99dfb"
+   "userSha": "3cfbe03d3b89a055e294cbb3ced65f4ddbb29a539b7e035d07c7904ce54a31cd"
   },
   {
-   "sha256": "f7206ebc216597cb7d4cb1e6bd70e7333ffb62a3a5e18f3646210fb43ddcc1eb",
+   "sha256": "c88206f6f1898524b81b6842d2d9b2b0b899e2631305df2dedba94589f4da9b8",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.3,
@@ -106,10 +82,10 @@
    "reasoning_effort": null,
    "extraKeys": [],
    "systemSha": "a91a781be2492e8830b93cd7df3b9e51476eb0ce13182bdf23ff90af23451ac7",
-   "userSha": "a94dd5915dff91b09923ae60517a1901856ab8d5839a636bf6e9ee778028bf8f"
+   "userSha": "c0d1cff0d41920fca1887a5041af40606f3c3250b15265344b7ce034d0da32f4"
   },
   {
-   "sha256": "f8f56264047544d7c5df3205d5746baa0e44b73a4bb30c081782268d2536cbf9",
+   "sha256": "e0f1eb6e978281c86ae551aacd0ec5ad992cf3818237d2ceebb5ae0afd0b36ed",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.3,
@@ -118,7 +94,31 @@
    "reasoning_effort": null,
    "extraKeys": [],
    "systemSha": "a91a781be2492e8830b93cd7df3b9e51476eb0ce13182bdf23ff90af23451ac7",
-   "userSha": "03cbc2e375b81f3de66931b06a80c9c6d0bfbef682ee06ff731a5ee013c87056"
+   "userSha": "cb90fe0b6003a423cb8888d55cb7a6a6ff2257899cfbc2879f7357f5d909b8fc"
+  },
+  {
+   "sha256": "e1908acfe119ca25a8b481afe9b86a3a8ab4518fee3360c9411d26f5cc76bc00",
+   "endpoint": "/api/v3/chat/completions",
+   "model": "ep-golden-text",
+   "temperature": 0.3,
+   "max_tokens": 1500,
+   "response_format": null,
+   "reasoning_effort": null,
+   "extraKeys": [],
+   "systemSha": "a91a781be2492e8830b93cd7df3b9e51476eb0ce13182bdf23ff90af23451ac7",
+   "userSha": "077b79899c33f25f62191f7d9a572da52cf7f48c879617f029c70e58ac46bf95"
+  },
+  {
+   "sha256": "edb1e60ecaea245d547fee39a77a19a00aaf289a06a01d88c7accb694e3ce58a",
+   "endpoint": "/api/v3/chat/completions",
+   "model": "ep-golden-text",
+   "temperature": 0.3,
+   "max_tokens": 1500,
+   "response_format": null,
+   "reasoning_effort": null,
+   "extraKeys": [],
+   "systemSha": "a91a781be2492e8830b93cd7df3b9e51476eb0ce13182bdf23ff90af23451ac7",
+   "userSha": "f05b2ae779f1610bb8090c4df2e8d3b7d27b7497996e968b4bcb2a2f60884905"
   }
  ],
  "result": {

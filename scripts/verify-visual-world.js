@@ -66,24 +66,24 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   };
   require(path.join(ROOT, 'src/main/ipc/v2/ppt.handlers.js')).register({ handle: (ch, fn) => HANDLERS.set(ch, fn) }, () => ({ db, v2Runtime: {}, normalizePptStagePayload: (x) => x }));
   const b1 = await HANDLERS.get('v2:buildVisualWorld')({}, { notebookId: 7 });
-  ok(b1.success && b1.data.aiCount === 0 && b1.data.seedCount >= 4 && writes.length === 1 && writes[0].visualWorld.anchors.some((x) => x.term === '场记板' && x.from === '参考图'), `③ v2:buildVisualWorld：无 AI 时退回零 AI 种子（${b1.data && b1.data.seedCount} 个）并落库，参考图主体在内`);
+  ok(!b1.success && writes.length === 0, '③ AI不可用时显式失败，不用种子覆盖旧库');
   const s1 = await HANDLERS.get('v2:saveVisualWorld')({}, { notebookId: 7, anchors: [{ term: '手在数位板上勾线', kind: '动作' }], mode: 'course' });
   const b2 = await HANDLERS.get('v2:buildVisualWorld')({}, { notebookId: 7, replace: true });
-  ok(b2.success && !b2.data.visualWorld.anchors.some((x) => x.term === '手在数位板上勾线') && b2.data.visualWorld.mode === 'course', '③ 重新抽取默认整个替换（老师点过保存的旧锚点不再被当成手加的保留），档位保留');
+  ok(!b2.success && wfDoc.visualWorld.anchors.some(x => x.term === '手在数位板上勾线') && wfDoc.visualWorld.mode === 'course', '③ 替换模式AI失败仍保留已保存的老师锚点和档位');
   const b3 = await HANDLERS.get('v2:saveVisualWorld')({}, { notebookId: 7, anchors: [{ term: '手在数位板上勾线', kind: '动作' }], mode: 'course' });
   const b4 = await HANDLERS.get('v2:buildVisualWorld')({}, { notebookId: 7, replace: false });
-  ok(b3.success && b4.success && b4.data.visualWorld.anchors.some((x) => x.term === '手在数位板上勾线'), '③ replace:false 才保留手加的');
+  ok(b3.success && !b4.success && wfDoc.visualWorld.anchors.some(x => x.term === '手在数位板上勾线'), '③ 合并模式AI失败也不改动老师锚点');
   await HANDLERS.get('v2:saveVisualWorld')({}, { notebookId: 7, anchors: [{ term: '手在数位板上勾线', kind: '动作' }], mode: 'course' });
   ok(s1.success && s1.data.visualWorld.anchors.length === 1 && s1.data.visualWorld.anchors[0].kind === '动作' && s1.data.effectiveMode === 'course' && wfDoc.visualWorld.source === 'teacher', '③ v2:saveVisualWorld：老师改的落库，显式档位生效');
   ok(/saveVisualWorldV2: \(payload\) => ipcRenderer\.invoke\('v2:saveVisualWorld'/.test(read('src/preload/index.js')) && /buildVisualWorldV2/.test(read('src/preload/index.js')), '③ preload 暴露两个通道');
   const panel = read('src/renderer/src/v2/workbench/VisualWorldPanel.jsx');
   ok(/REALM_IN\[realm\] \|\| 'craft'/.test(panel) && /｜案例/.test(panel) && /制作 \{parsed\.filter/.test(panel), '③ 面板：第三段「案例」标两界，计数分开显示');
-  ok(/data-testid="visual-world-text"/.test(panel) && /data-testid="visual-world-mode"/.test(panel) && /api\.saveVisualWorldV2\(\{ notebookId, anchors: parsed, mode: vw\.mode \}\)/.test(panel) && /api\.buildVisualWorldV2\(\{ notebookId, replace: true \}\)/.test(panel) && /window\.confirm\(/.test(panel) && /<VisualWorldPanel api=\{api\} notebookId=/.test(read('src/renderer/src/v2/PptStage.jsx')), '③ 面板：一行一锚点可编辑、档位下拉、AI 抽取；挂在课件参考视图（拍板③）');
+  ok(/data-testid="visual-world-text"/.test(panel) && /data-testid="visual-world-mode"/.test(panel) && /api\.saveVisualWorldV2\(\{ notebookId, anchors: parsed, mode: vw\.mode,/.test(panel) && /api\.buildVisualWorldV2\(\{ notebookId, replace: true \}\)/.test(panel) && /window\.confirm\(/.test(panel) && /<VisualWorldPanel api=\{api\} notebookId=/.test(read('src/renderer/src/v2/PptStage.jsx')), '③ 面板：一行一锚点可编辑、档位下拉、AI 抽取；挂在课件参考视图（拍板③）');
   ok(/data-testid="ppt-regen-all-images"/.test(read('src/renderer/src/v2/PptStage.jsx')) && /handleBatchGenerateImages\(\{\}\); \}\}/.test(read('src/renderer/src/v2/PptStage.jsx')), '③ 课件区有「全部节重新配图」（锚点库改后跨节重出，走预检弹窗 + AI 重排）');
   ok(/"subjects": \[/.test(read('prompts/ppt-reference-image-style.md')) && /只用于建本课取材锚点库/.test(read('prompts/ppt-reference-image-style.md')), '③ 参考图解读多 subjects（主体进锚点库，directive 仍不含具体物体）');
   const sb = read('prompts/ppt-visual-storyboard.md');
   ok(/距离适中（仅在没有「取材档」说明时适用）/.test(sb) && /"anchors": \["visual 里逐字用到的本课锚点词/.test(sb) && /限制的是"泛全景"/.test(sb), '③ 叙事板 system prompt：距离适中 / 行业场景 ≤2 页让位给取材档');
-  ok(/"v2:buildVisualWorld": "extract"/.test(read('src/main/api/ai-routing.json')) && /"v2:buildVisualWorld"/.test(read('src/main/jobs/job-channels.json')), '③ 新通道进任务通道表与路由表（抽取类）');
+  ok(/"v2:buildVisualWorld": "visual"/.test(read('src/main/api/ai-routing.json')) && /"v2:buildVisualWorld"/.test(read('src/main/jobs/job-channels.json')), '③ 新通道进任务通道表与路由表（视觉推理类）');
 
   // 2026-09-26 台账 B2：Worker 注册的每个通道都必须在 lesson-matrix CHANNEL_LABEL 里有中文名（任务台曾显示英文 buildVisualWorld）
   {
