@@ -234,6 +234,48 @@ async function main() {
     await noHScroll('讲稿');
     await shot('seeded-F-lecture.png');
 
+    // 真实 HTTP + UI：重复保存/导出不能撤销确认；实质编辑必须重新确认。
+    {
+      const readLecture = async () => (await ipc('v2:lessonGet', { lessonId: seedInfo.lessonId }, cookie)).lesson;
+      const before = await readLecture();
+      await page.getByRole('button', { name: '保存修改', exact: true }).click();
+      await page.getByTestId('lecture-save-status').filter({ hasText: '内容未变化' }).waitFor();
+      const saved = await readLecture();
+      ok(saved.confirmed === true && saved.status === 'confirmed' && saved.confirmedAt === before.confirmedAt
+        && saved.updatedAt === before.updatedAt, '已确认讲稿重复保存：确认、状态、正文版本均保持不变');
+      await ipc('v2:lessonExportWord', { lessonId: seedInfo.lessonId }, cookie);
+      await page.click('[data-testid="wb-product-quiz"]');
+      await page.waitForFunction(() => document.querySelector('[data-testid="wb-product-quiz"]')?.getAttribute('aria-selected') === 'true');
+      ok(true, '保存并导出后真点测验页签：已确认讲稿仍可作为前置');
+      await page.click('[data-testid="wb-product-lecture"]');
+      const editor = page.getByRole('textbox', { name: '讲稿正文', exact: true });
+      await editor.waitFor();
+      await editor.fill(before.content.finalScript + '\n老师补充了一条课堂说明。');
+      await editor.press('Tab');
+      await page.getByTestId('lecture-save-status').filter({ hasText: '请审阅后确认' }).waitFor();
+      const edited = await readLecture();
+      ok(edited.confirmed === false && edited.status === 'draft' && !edited.confirmedAt && !edited.lockedByUser,
+        '实质编辑保存：撤销确认并清理确认时间、锁定标记');
+      const blocked = await req('POST', '/api/ipc/workflow%3AsetStage', { body: { args: [{ notebookId: nbId, stage: 'quiz' }] }, cookie });
+      ok(blocked.json?.__result?.success === false && /lecture_final/.test(blocked.json?.__result?.error || ''), '编辑后的未确认讲稿仍被测验门禁拦截');
+      const originalMeta = before.metadata;
+      ok(edited.metadata.lessonNumber === originalMeta.lessonNumber && edited.content.qualityMeta.reviewScore === before.content.qualityMeta.reviewScore,
+        '保存保留节次与审核来源，不抹掉旧字段');
+      // 仅确认隔离测试的合成内容；不涉及任何生产课程。
+      await page.getByRole('button', { name: '✓ 确认本节讲稿', exact: true }).click();
+      await page.getByRole('button', { name: '✓ 已确认本节讲稿', exact: true }).waitFor();
+      const reconfirmed = await readLecture();
+      ok(reconfirmed.confirmed === true && reconfirmed.status === 'confirmed', '老师重新确认后两种状态同步');
+      await editor.focus(); await editor.press('Tab');
+      await page.getByRole('button', { name: '保存修改', exact: true }).click();
+      await page.getByTestId('lecture-save-status').filter({ hasText: '内容未变化' }).waitFor();
+      await page.click('[data-testid="wb-product-quiz"]');
+      await page.waitForFunction(() => document.querySelector('[data-testid="wb-product-quiz"]')?.getAttribute('aria-selected') === 'true');
+      ok((await readLecture()).confirmed === true, '重新确认→无改动失焦/保存→测验：确认不再被保存打回');
+      await page.click('[data-testid="wb-product-lecture"]');
+      await editor.waitFor();
+    }
+
     // 展开批量面板（生成 ▾ → 生成全部节）
     // 2026-10-04 老师「生成全部教学设计没有反应」：当时滚在正文里，面板开在屏幕上方 3000+ 像素——先滚到底再开，面板必须进视野
     await page.evaluate(() => { const h = document.querySelector('[data-testid="wb-host"]'); if (h) h.scrollTop = h.scrollHeight; });

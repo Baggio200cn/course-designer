@@ -1512,9 +1512,9 @@ export default function V2App() {
     const response = await api.setWorkflowStage({ notebookId: selectedNotebookId, stage });
     if (!response?.success) {
       const err = String(response?.error || '未知错误');
-      // 2026-08-25 F16：前置产物缺失多半是"AI修复把确认打回了"——告诉老师下一步做什么
+      // 按实际前置提醒复核，不猜测是 AI 改稿，也不要求老师把整门课全部确认。
       const hint = err.includes('尚未满足前置产物')
-        ? '\n\n通常原因：AI 修复/补漏修改了内容，相关节次的确认被自动打回。\n回到当前阶段的「批量复核」面板重新点「全部确认」，即可重新解锁下一阶段。'
+        ? '\n\n请回到提示所列的前置环节，核对当前节次的正文与保存状态，再确认该节产物。\n若已经确认却仍被拦截，请保留提示反馈，不必重复生成或全部确认。'
         : '';
       window.alert(`切换阶段失败：${err}${hint}`);
       try {

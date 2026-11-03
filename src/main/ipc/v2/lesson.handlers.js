@@ -800,7 +800,7 @@ function register(ipcMain, getDeps) {
 
   // ── 保存 ──────────────────────────────────────────────────
   ipcMain.handle('v2:lessonSave', async (event, payload = {}) => {
-    const { db } = getDeps();
+    const { db, syncWorkflowStageAvailability, emitBackendEvent } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
@@ -818,6 +818,10 @@ function register(ipcMain, getDeps) {
             ? (await db.listArtifacts({ notebookId })).find((a) => Number(a.id) === Number(lessonId))
             : null)
         : null;
+      if (lessonId && (!existingArtifact || existingArtifact.type !== 'lecture_final'
+        || existingArtifact.stage !== 'lecture' || existingArtifact.status === 'deleted')) {
+        return { success: false, error: '找不到本课程的讲稿，请刷新后重试' };
+      }
       const existingMeta = existingArtifact?.metadata || {};
       // 2026-09-26 台账 B9（后端兜底）：调用方没带 qualityMeta / referenceFilterAudit 时沿用库里的，不许把审核元数据静默抹掉
       if (existingArtifact && existingArtifact.content) {
@@ -836,6 +840,7 @@ function register(ipcMain, getDeps) {
       };
 
       const metadata = {
+        ...existingMeta,
         lessonNumber: pickNum(lessonMeta.lessonNumber, existingMeta.lessonNumber) || 1,
         topic: pickStr(lessonMeta.topic, existingMeta.topic),
         chapter: pickStr(lessonMeta.chapter, existingMeta.chapter),
@@ -848,12 +853,31 @@ function register(ipcMain, getDeps) {
 
       let artifact;
       if (lessonId && typeof db.updateArtifact === 'function') {
+        // 失焦/导出前会重复保存。无改动不写库，不能把老师刚确认的稿子降为 draft。
+        // 合并未提交字段，保留来源/审核凭据；编辑器的空默认值不算正文变化。
+        const nextContent = { ...existingArtifact.content, ...content };
+        const normalized = (c = {}) => ({ ...c, draftScript: c.draftScript || c.drafts?.a || '',
+          finalScript: c.finalScript || '', drafts: c.drafts || { a: '', b: '', c: '' },
+          selectedDraft: c.selectedDraft || 'a', referenceMaterials: c.referenceMaterials || [],
+          qualityMeta: c.qualityMeta || null, referenceFilterAudit: c.referenceFilterAudit || null });
+        const sameContent = require('node:util').isDeepStrictEqual(normalized(existingArtifact.content), normalized(nextContent));
+        const sameMeta = ['lessonNumber', 'topic', 'chapter', 'theoryHours', 'practiceHours', 'weekRange']
+          .every((key) => String(metadata[key] ?? '') === String(existingMeta[key] ?? (['theoryHours', 'practiceHours'].includes(key) ? 0 : '')));
+        if (sameContent && sameMeta) {
+          return { success: true, data: { lessonId, metadata: existingMeta, unchanged: true,
+            confirmed: require('../../v2/contracts').isArtifactConfirmed(existingArtifact), updatedAt: existingArtifact.updatedAt } };
+        }
         artifact = await db.updateArtifact(lessonId, {
-          content,
+          content: nextContent,
           metadata,
+          confirmed: false,
           status: 'draft',
           title: `第 ${metadata.lessonNumber} 节·${metadata.topic || '未命名'}（${metadata.theoryHours + metadata.practiceHours}学时）`,
-        });
+        }, { expectedRevision: require('../../services/artifact-revision.service').version(existingArtifact) });
+        if (typeof db.markDownstreamDirty === 'function') await db.markDownstreamDirty(notebookId, 'lecture', 'lecture-edited');
+        if (typeof syncWorkflowStageAvailability === 'function') await syncWorkflowStageAvailability(notebookId, { preferredStage: 'lecture' });
+        if (typeof emitBackendEvent === 'function') emitBackendEvent({ notebookId, stage: 'lecture', scope: 'workflow',
+          type: 'artifact.updated', artifactId: lessonId, payload: { channel: 'v2:lessonSave', confirmed: false } });
       } else {
         artifact = await db.createArtifact({
           notebookId,
@@ -867,7 +891,7 @@ function register(ipcMain, getDeps) {
         });
       }
 
-      return { success: true, data: { lessonId: artifact?.id, metadata } };
+      return { success: true, data: { lessonId: artifact?.id, metadata, confirmed: false, updatedAt: artifact?.updatedAt } };
     } catch (e) {
       console.error('[v2:lessonSave] 异常：', e);
       return { success: false, error: e.message };

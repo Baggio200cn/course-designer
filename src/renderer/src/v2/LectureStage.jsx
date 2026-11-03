@@ -188,6 +188,7 @@ export default function LectureStage({
   const listRequestRef = React.useRef(0);
   const loadedRevisionRef = React.useRef('');
   const editorDirtyRef = React.useRef(false);
+  const saveQueueRef = React.useRef(Promise.resolve());
   const selectionRef = React.useRef(null);
   selectionRef.current = { notebookId: selectedNotebookId, lessonNumber: preferredLessonNumber, form: lessonForm };
   useEffect(() => () => { loadRequestRef.current++; listRequestRef.current++; }, []);
@@ -560,6 +561,7 @@ export default function LectureStage({
   // D8（2026-05-18）：共用的"静默自动保存"helper，避免 generate/patch/paste 三处重复
   const autoSaveDraft = async (formSnapshot, reasonLabel = '自动保存') => {
     if (!selectedNotebookId) return null;
+    const save = async () => {
     setSaveStatus({ type: 'busy', text: '正在保存到服务器…' });
     try {
       const saveRes = await api.lessonSaveV2({
@@ -590,20 +592,29 @@ export default function LectureStage({
       if (Number(selectionRef.current.form.lessonNumber) === Number(formSnapshot.lessonNumber)) {
         const unchanged = selectionRef.current.form.finalScript === formSnapshot.finalScript;
         if (saveRes?.success && unchanged) editorDirtyRef.current = false;
+        if (saveRes?.success && unchanged && typeof saveRes.data?.confirmed === 'boolean') {
+          setLessonForm((p) => ({ ...p, confirmed: saveRes.data.confirmed }));
+          loadedRevisionRef.current = saveRes.data.updatedAt || loadedRevisionRef.current;
+        }
         setSaveStatus(saveRes?.success
-          ? { type: unchanged ? 'ok' : 'pending', text: unchanged ? '已保存到服务器；保存不代表已确认。' : '上一版已保存，当前修改仍待保存。' }
+          ? { type: unchanged ? 'ok' : 'pending', text: unchanged ? (saveRes.data?.confirmed ? '已保存到服务器；内容未变化，保留本节确认。' : '已保存到服务器；请审阅后确认本节讲稿。') : '上一版已保存，当前修改仍待保存。' }
           : { type: 'err', text: `保存失败：${saveRes?.error || '未知'}；请保留正文并重试。` });
       }
       if (saveRes?.success && saveRes.data?.lessonId && !currentLessonId) {
         setCurrentLessonId(saveRes.data.lessonId);
-        await refreshLessons();
       }
+      if (saveRes?.success) await refreshLessons();
       return saveRes;
     } catch (e) {
       console.error(`[autoSaveDraft·${reasonLabel}] 失败:`, e);
       setSaveStatus({ type: 'err', text: `保存失败：${e.message}；请保留正文并重试。` });
       return { success: false, error: e.message };
     }
+    };
+    // 失焦和确认前保存可能同时触发；串行后确认一定晚于这些保存完成。
+    const pending = saveQueueRef.current.then(save, save);
+    saveQueueRef.current = pending;
+    return pending;
   };
 
   // ── 老师手搓正式稿：粘贴文本 ──────────────────────────────────
@@ -1183,6 +1194,7 @@ export default function LectureStage({
                   }}
                   /* 2026-08-10 保存按钮删除后的兜底：失焦即自动保存（老师手改不点确认也不丢） */
                   onBlur={async () => {
+                    if (!editorDirtyRef.current) return;
                     const r = await autoSaveDraft(lessonForm, '正式稿失焦自动保存');
                     setEditorSavedTip(r?.success ? '✅ 已自动保存' : `⚠ 自动保存失败：${r?.error || '未知'}，请复制正文备份`);
                   }}
