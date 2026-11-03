@@ -182,6 +182,15 @@ export default function LectureStage({
   // 2026-08-20 ②批量复核：批量跑完 +1 触发质检重跑
   const [reviewToken, setReviewToken] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [lessonLoadError, setLessonLoadError] = useState('');
+  const [saveStatus, setSaveStatus] = useState(null);
+  const loadRequestRef = React.useRef(0);
+  const listRequestRef = React.useRef(0);
+  const loadedRevisionRef = React.useRef('');
+  const editorDirtyRef = React.useRef(false);
+  const selectionRef = React.useRef(null);
+  selectionRef.current = { notebookId: selectedNotebookId, lessonNumber: preferredLessonNumber, form: lessonForm };
+  useEffect(() => () => { loadRequestRef.current++; listRequestRef.current++; }, []);
   const [editorSavedTip, setEditorSavedTip] = useState('');   // 正式稿失焦自动保存回执
   // 老师手搓正式稿专用 state
   const [showManualPaste, setShowManualPaste] = useState(false);
@@ -202,13 +211,21 @@ export default function LectureStage({
   // ── 拉节课列表 ─────────────────────────────────────────────────
   const refreshLessons = async () => {
     if (!selectedNotebookId) return;
-    const res = await api.lessonListV2(selectedNotebookId);
-    if (res?.success) {
-      setLessons(res.data.lessons || []);
-      setUsedHours(res.data.usedHours || 0);
+    const request = ++listRequestRef.current;
+    try {
+      const res = await api.lessonListV2(selectedNotebookId);
+      if (request !== listRequestRef.current) return;
+      if (!res?.success) throw new Error(res?.error || '读取讲稿列表失败');
+      setLessons(res.data?.lessons || []);
+      setUsedHours(res.data?.usedHours || 0);
+      setLessonLoadError('');
+    } catch (e) {
+      if (request === listRequestRef.current) setLessonLoadError(e.message);
     }
   };
-  useEffect(() => { refreshLessons(); }, [selectedNotebookId]);
+  // 服务器任务完成后父级刷新产物，也刷新讲稿列表；不能只在首次进入时取一次。
+  const artifactRevision = artifacts.map((a) => `${a.id}:${a.updatedAt || ''}`).join('|');
+  useEffect(() => { refreshLessons(); }, [selectedNotebookId, artifactRevision]);
 
   // ── 删除一节讲稿（老师反馈 2026-05-31 二轮：只能新建不能删除）──────────────
   const handleDeleteLesson = async (l, e) => {
@@ -255,7 +272,7 @@ export default function LectureStage({
       // 自动预填：仅当 lessonForm 是空白（没主题）且没自动填过时才填
       if (!autoPrefilled && !lessonForm.topic && !currentLessonId && res.data?.lessonMeta) {
         const m = res.data.lessonMeta;
-        setLessonForm((prev) => ({
+        setLessonForm((prev) => prev.topic || prev.finalScript || prev.draftScript ? prev : ({
           ...prev,
           lessonNumber: m.lessonNumber || prev.lessonNumber,
           topic: m.topic || prev.topic,
@@ -301,9 +318,16 @@ export default function LectureStage({
 
   // ── 切换 / 加载节课 ─────────────────────────────────────────────
   const loadLesson = async (lessonId) => {
+    const request = ++loadRequestRef.current;
+    setLessonLoadError('');
+    setFinalizeTip(null);
     if (!lessonId) {
       // "新建一节" → 重置为默认，lessonNumber = 已有数 + 1
       setCurrentLessonId(null);
+      loadedRevisionRef.current = '';
+      editorDirtyRef.current = false;
+      setSaveStatus(null);
+      setLoading(false);
       const nextNo = (lessons[lessons.length - 1]?.lessonNumber || 0) + 1;
       setLessonForm({ ...DEFAULT_LESSON, lessonNumber: nextNo });
       setFormStamp((s) => s + 1);
@@ -312,15 +336,21 @@ export default function LectureStage({
     setLoading(true);
     try {
       const res = await api.lessonGetV2({ lessonId });
+      if (request !== loadRequestRef.current) return;
+      if (!res?.success || !res.data?.lesson) throw new Error(res?.error || '读取讲稿正文失败');
       if (res?.success) {
         const l = res.data.lesson;
+        loadedRevisionRef.current = l.updatedAt || '';
+        editorDirtyRef.current = false;
+        setSaveStatus({ type: 'ok', text: '已从服务器载入已保存讲稿；审阅后再确认。' });
+        setEditorSavedTip('');
         setCurrentLessonId(l.id);
         setLessonForm({
           lessonNumber: l.metadata?.lessonNumber || 1,
           topic: l.metadata?.topic || '',
           chapter: l.metadata?.chapter || '',
-          theoryHours: l.metadata?.theoryHours || 2,
-          practiceHours: l.metadata?.practiceHours || 2,
+          theoryHours: l.metadata?.theoryHours ?? 0,
+          practiceHours: l.metadata?.practiceHours ?? 0,
           weekRange: l.metadata?.weekRange || '',
           referenceMaterials: l.content?.referenceMaterials || [],
           // P1.1e：新模型 draftScript 优先；老数据 drafts.a 兼容
@@ -338,7 +368,9 @@ export default function LectureStage({
         });
         setFormStamp((s) => s + 1);
       }
-    } finally { setLoading(false); }
+    } catch (e) {
+      if (request === loadRequestRef.current) setLessonLoadError(e.message);
+    } finally { if (request === loadRequestRef.current) setLoading(false); }
   };
 
   // ── 学时校验（只警告，不拦截）─────────────────────────────────
@@ -528,6 +560,7 @@ export default function LectureStage({
   // D8（2026-05-18）：共用的"静默自动保存"helper，避免 generate/patch/paste 三处重复
   const autoSaveDraft = async (formSnapshot, reasonLabel = '自动保存') => {
     if (!selectedNotebookId) return null;
+    setSaveStatus({ type: 'busy', text: '正在保存到服务器…' });
     try {
       const saveRes = await api.lessonSaveV2({
         notebookId: selectedNotebookId,
@@ -554,6 +587,13 @@ export default function LectureStage({
           qualityMeta: formSnapshot.qualityMeta,
         },
       });
+      if (Number(selectionRef.current.form.lessonNumber) === Number(formSnapshot.lessonNumber)) {
+        const unchanged = selectionRef.current.form.finalScript === formSnapshot.finalScript;
+        if (saveRes?.success && unchanged) editorDirtyRef.current = false;
+        setSaveStatus(saveRes?.success
+          ? { type: unchanged ? 'ok' : 'pending', text: unchanged ? '已保存到服务器；保存不代表已确认。' : '上一版已保存，当前修改仍待保存。' }
+          : { type: 'err', text: `保存失败：${saveRes?.error || '未知'}；请保留正文并重试。` });
+      }
       if (saveRes?.success && saveRes.data?.lessonId && !currentLessonId) {
         setCurrentLessonId(saveRes.data.lessonId);
         await refreshLessons();
@@ -561,6 +601,7 @@ export default function LectureStage({
       return saveRes;
     } catch (e) {
       console.error(`[autoSaveDraft·${reasonLabel}] 失败:`, e);
+      setSaveStatus({ type: 'err', text: `保存失败：${e.message}；请保留正文并重试。` });
       return { success: false, error: e.message };
     }
   };
@@ -718,11 +759,17 @@ export default function LectureStage({
   // 批 4：外壳选了某一节 → 这里跟着切（有讲稿就载入那份，没有就切到新建态并预填节次）
   useEffect(() => {
     const n = Number(preferredLessonNumber);
-    if (!n || !lessons.length) return;
-    if (Number(lessonForm.lessonNumber) === n) return;
+    if (!n) return;
+    // 选回已载入的一节也要丢弃前一次切节的迟到响应。
+    loadRequestRef.current++;
+    setLoading(false);
     const hit = lessons.find((l) => Number(l.lessonNumber) === n);
-    if (hit) { if (currentLessonId !== hit.id) loadLesson(hit.id); }
-    else { loadLesson(null); setLessonForm((f) => ({ ...f, lessonNumber: n })); setFormStamp((x) => x + 1); }
+    // 默认表单本来就是第1节；节次相同不等于正文已载入。
+    if (hit) {
+      if (currentLessonId !== hit.id || (!editorDirtyRef.current && hit.updatedAt !== loadedRevisionRef.current)) loadLesson(hit.id);
+    } else if (Number(lessonForm.lessonNumber) !== n || currentLessonId) {
+      loadLesson(null); setLessonForm((f) => ({ ...f, lessonNumber: n })); setFormStamp((x) => x + 1);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preferredLessonNumber, lessons]);
   // 批 4：外壳的「让 AI 改」——与 LectureChatPanel 同一通道，改完立即自动保存
@@ -770,7 +817,7 @@ export default function LectureStage({
     onRegisterActions({
       confirm: onConfirm,
       exportWord: onExportWord,
-      canConfirm: Boolean(currentLessonId),
+      canConfirm: Boolean(currentLessonId) && !loading && !lessonLoadError,
       generate: (ln) => {
         const l = (_batchLessons || []).find((x) => Number(x.lessonNumber) === Number(ln));
         if (!l) return Promise.resolve({ ok: false, error: `第 ${ln} 节还没有已确认的课件——讲稿在课件之后生成` });
@@ -848,11 +895,13 @@ export default function LectureStage({
               else if (!r?.cancelled) window.alert(`导出失败：${r?.error || '未知'}`);
             }}
           />
+        </StageSection>
         {/* 2026-10-04 老师拍板讲稿 3 步：原「③单节精修」的 7 块（节次 / 基础信息 / 补充素材 / 生成 / 预览 / 手搓 / 确认）
             收成：节次 + 本节信息（自动带入）+ 生成本节 + 讲稿正文（AI 对话修改 / 用自己的稿替换 / 朗读）；确认与导出单列第 3 步 */}
-        <div id="yk-refine-zone">
+        {/* 正文独立于隐藏的批量审阅分区，按节工作台始终可见。 */}
+        <div id="yk-refine-zone" data-testid="lecture-editor-panel">
         {/* ① 顶部 tab 条 */}
-        <div className="v2-panel">
+        <div className="v2-panel" data-wb="lesson-picker">
           <div className="v2-panel-head">
             <h3>选择节次</h3>
             <span className="v2-hint">点节次切换；本节主题、学时从进度表与教学设计自动带入</span>
@@ -905,7 +954,7 @@ export default function LectureStage({
         </div>
 
         {/* v4.3.0 D7（2026-05-18）：PPT 骨架选择 + 自动预填提示 */}
-        <div style={{
+        <div data-wb="batch" style={{
           marginTop: 8, padding: 12,
           background: '#ecfdf5', border: '1px solid #6ee7b7', borderRadius: 6,
           fontSize: 13, color: '#065f46',
@@ -1002,7 +1051,7 @@ export default function LectureStage({
         </div>
 
         {/* ④ 生成讲稿（一步初稿）—— D6.2 单步出稿 */}
-        <div className="v2-panel">
+        <div className="v2-panel" data-wb="batch">
           <div className="v2-panel-head">
             <h3>生成本节讲稿</h3>
             <span className="v2-hint">按本节教学设计的重难点写成专题讲义（老师照着讲、学生课后能当文章读）；事实只取备课空间素材，出处自动归到文末</span>
@@ -1039,6 +1088,9 @@ export default function LectureStage({
           <div className="v2-panel-head">
             <h3>讲稿正文</h3>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <button type="button" className="v2-btn v2-btn-secondary"
+                disabled={loading || Boolean(lessonLoadError) || !String(lessonForm.finalScript || lessonForm.draftScript || '').trim() || saveStatus?.type === 'busy'}
+                onClick={() => autoSaveDraft(lessonForm, '保存修改')}>保存修改</button>
               <button
                 type="button" className="v2-btn v2-btn-xs v2-btn-secondary"
                 onClick={() => setChatOpen(true)}
@@ -1063,6 +1115,14 @@ export default function LectureStage({
               ) : null}
             </div>
           </div>
+          {loading ? <p role="status">正在读取已保存的讲稿…</p> : null}
+          {lessonLoadError ? <div role="alert">
+            讲稿读取失败：{lessonLoadError}。请重新读取，不必重新生成。
+            <button type="button" onClick={() => { refreshLessons(); if (currentLessonId) loadLesson(currentLessonId); }}>重新读取</button>
+          </div> : null}
+          <p role="status" data-testid="lecture-save-status" style={{ color: saveStatus?.type === 'err' ? '#B91C1C' : '#475569' }}>
+            {saveStatus?.text || '生成完成后自动保存；手动修改后点到输入框外自动保存，也可点「保存修改」。'}
+          </p>
           {/* 2026-10-04 质检提示列在稿子上方（原诊断面板已删，提示并入这里）：专题讲义的确定性体检 */}
           {lessonForm.qualityMeta?.topicAudit ? (() => {
             const a = lessonForm.qualityMeta.topicAudit; const bad = Array.isArray(a.issues) && a.issues.length > 0;
@@ -1113,8 +1173,14 @@ export default function LectureStage({
               <div style={{ width: '100%' }}>
                 <textarea
                   className="v2-final-script-editor"
+                  aria-label="讲稿正文"
+                  disabled={loading || Boolean(lessonLoadError)}
                   value={lessonForm.finalScript}
-                  onChange={(e) => { setLessonForm((p) => ({ ...p, finalScript: e.target.value })); setEditorSavedTip(''); }}
+                  onChange={(e) => {
+                    loadRequestRef.current++; setLoading(false); editorDirtyRef.current = true;
+                    setLessonForm((p) => ({ ...p, finalScript: e.target.value })); setEditorSavedTip('');
+                    setSaveStatus({ type: 'pending', text: '有修改未保存；点到输入框外自动保存，或点「保存修改」。' });
+                  }}
                   /* 2026-08-10 保存按钮删除后的兜底：失焦即自动保存（老师手改不点确认也不丢） */
                   onBlur={async () => {
                     const r = await autoSaveDraft(lessonForm, '正式稿失焦自动保存');
@@ -1167,7 +1233,6 @@ export default function LectureStage({
         </div>
 
         </div>
-        </StageSection>
 
         <StageSection
           step={3}
@@ -1185,12 +1250,12 @@ export default function LectureStage({
             <button
               className="v2-btn v2-btn-primary"
               onClick={onConfirm}
-              disabled={!currentLessonId}
+              disabled={!currentLessonId || loading || Boolean(lessonLoadError)}
               style={{ fontSize: 14, padding: '8px 18px' }}
             >
               {lessonForm.confirmed ? '✓ 已确认本节讲稿' : '✓ 确认本节讲稿'}
             </button>
-            <button className="v2-btn v2-btn-secondary" onClick={onExportWord} disabled={!currentLessonId}>
+            <button className="v2-btn v2-btn-secondary" onClick={onExportWord} disabled={!currentLessonId || loading || Boolean(lessonLoadError)}>
               📄 导出 Word
             </button>
             {/* 反馈必须出现在按钮旁边（同 #12 教训），不只写在顶部助手栏 */}

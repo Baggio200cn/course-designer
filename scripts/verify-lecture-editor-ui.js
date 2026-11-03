@@ -1,0 +1,90 @@
+'use strict';
+// No model calls: exercise the real lecture editor with production workbench CSS.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { build } = require('esbuild');
+const { chromium } = require('playwright-core');
+(async () => {
+  const bundle = await build({ stdin: { contents: `
+    import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
+    import LectureStage from './src/renderer/src/v2/LectureStage';
+    const lesson = (id,n,text) => ({id,metadata:{lessonNumber:n,topic:'课程'+n,theoryHours:2,practiceHours:0},content:{draftScript:text,finalScript:text},confirmed:false,updatedAt:'v1'});
+    window.store = {101:lesson(101,1,'已在服务器保存的第一节正文'),102:lesson(102,2,'第二节正文')};
+    window.saves=[];window.confirms=0;window.failSave=false;window.failGet=false;window.getDelay=0;
+    const api={
+      lessonListV2:async()=>({success:true,data:{lessons:Object.values(window.store).map(l=>({id:l.id,...l.metadata,updatedAt:l.updatedAt})),usedHours:4}}),
+      lessonGetV2:async({lessonId})=>{const l=structuredClone(window.store[lessonId]);const fail=window.failGet;await new Promise(r=>setTimeout(r,window.getDelay));return fail?{success:false,error:'连接中断'}:{success:true,data:{lesson:l}};},
+      getLectureBootstrapV2:async()=>{await new Promise(r=>setTimeout(r,75));return {success:true,data:{pptOptions:[1,2].map(n=>({id:n,title:'课件'+n,confirmed:true,lessonMeta:{lessonNumber:n,topic:'课件'+n}})),defaultPptId:2,lessonMeta:{lessonNumber:2,topic:'第二节的预填信息'}}};},
+      lessonSaveV2:async(p)=>{window.saves.push(p);if(window.failSave)return {success:false,error:'磁盘写入失败'};window.store[p.lessonId].content=p.content;return {success:true,data:{lessonId:p.lessonId}};},
+      lessonConfirmV2:async()=>{window.confirms++;return {success:true};},
+      reviewStageBatchV2:async()=>({success:true,data:{items:[]}}),
+      getWorkspaceRootV2:async()=>({success:true,data:{root:'/test'}}),
+      lectureLessonBatchStepV2:async()=>{window.store[101].content.finalScript='重新生成后已落库的新正文';window.store[101].updatedAt='v2';return {success:true,data:{ok:true}};}
+    };
+    window.__YUKE_WEB__={base:'/test'};window.__yukeLessonFirst=true;
+    localStorage.setItem('v2:section:lecture:2','0');
+    function App(){const [n,setN]=useState(1),[rev,setRev]=useState(1);window.selectLesson=setN;window.refreshArtifacts=()=>setRev(x=>x+1);
+      return <div className="wb-root"><div className="wb-host"><LectureStage selectedNotebookId={7} api={api} preferredLessonNumber={n}
+        artifacts={[{id:900,updatedAt:String(rev)}]} setAssistantStatus={()=>{}} dt={String} shorten={String} onRegisterActions={a=>window.actions=a}/></div></div>;
+    }
+    createRoot(document.getElementById('root')).render(<App/>);
+  `, resolveDir: path.resolve(__dirname, '..'), loader: 'jsx' }, bundle: true, write: false, loader: { '.png': 'dataurl' },
+    define: { 'process.env.NODE_ENV': '"production"' } });
+  const browser = await chromium.launch({ executablePath: require('../src/server/browser-shim').findChromium(), headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    const errors=[];page.on('pageerror', e=>errors.push(e.message));
+    await page.route('http://lecture.test/**', r=>r.fulfill({contentType:'text/html',body:'<div id="root"></div>'}));
+    await page.goto('http://lecture.test/');
+    await page.addStyleTag({content:fs.readFileSync(path.resolve('src/renderer/src/v2/workbench/workbench.css'),'utf8')});
+    await page.addScriptTag({content:bundle.outputFiles[0].text});
+    const editor=page.getByRole('textbox',{name:'讲稿正文',exact:true});
+    await editor.waitFor({state:'visible'});
+    await page.waitForFunction(()=>document.querySelector('.v2-final-script-editor')?.value==='已在服务器保存的第一节正文');
+    assert.equal(await page.locator('[data-lesson-id]').getAttribute('data-lesson-id'),'101');
+    assert.equal(await page.getByRole('button',{name:'✓ 确认本节讲稿',exact:true}).isEnabled(),true);
+    assert.match(await page.getByTestId('lecture-save-status').textContent(),/已保存/);
+    assert.equal(await page.evaluate(()=>window.confirms),0);
+    // Saved output appears on first entry, even when the batch review section was collapsed.
+    await page.waitForFunction(()=>[...document.querySelectorAll('option')].some(o=>o.textContent.includes('课件1')));
+    assert.equal((await page.evaluate(()=>window.actions.generate(1))).ok,true);
+    await page.waitForFunction(()=>document.querySelector('.v2-final-script-editor')?.value==='重新生成后已落库的新正文');
+    // Dirty typing survives unrelated artifact refreshes; blur saves, never confirms.
+    await editor.fill('老师手动修改的正文');
+    await page.evaluate(()=>window.refreshArtifacts());
+    await page.waitForTimeout(100);
+    assert.equal(await editor.inputValue(),'老师手动修改的正文');
+    await editor.press('Tab');
+    await page.waitForFunction(()=>window.saves.some(p=>p.content.finalScript==='老师手动修改的正文'));
+    assert.match(await page.getByTestId('lecture-save-status').textContent(),/已保存到服务器/);
+    assert.equal(await page.evaluate(()=>window.confirms),0);
+    // Failed save retains local text and exposes a retry; successful retry does not confirm.
+    await page.evaluate(()=>window.failSave=true);
+    await editor.fill('保存失败时必须保留的内容');await editor.press('Tab');
+    await page.waitForFunction(()=>document.querySelector('[data-testid="lecture-save-status"]')?.textContent.includes('磁盘写入失败'));
+    assert.equal(await editor.inputValue(),'保存失败时必须保留的内容');
+    await page.evaluate(()=>window.failSave=false);
+    await page.getByRole('button',{name:'保存修改',exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector('[data-testid="lecture-save-status"]')?.textContent.includes('已保存到服务器'));
+    // Late response for lesson 2 must not replace lesson 1 after switching back.
+    await page.evaluate(()=>{window.getDelay=200;window.selectLesson(2);});await page.waitForTimeout(40);
+    await page.evaluate(()=>window.selectLesson(1));await page.waitForTimeout(250);
+    assert.equal(await page.locator('[data-lesson-id]').getAttribute('data-lesson-id'),'101');
+    assert.equal(await editor.inputValue(),'保存失败时必须保留的内容');
+    // No lecture for another lesson must clear the old content, not display it as that lesson.
+    await page.evaluate(()=>{window.getDelay=0;window.selectLesson(3);});
+    await page.waitForFunction(()=>document.querySelector('[data-lesson-id]')?.getAttribute('data-lesson-id')==='');
+    assert.equal(await editor.count(),0);
+    await page.evaluate(()=>{window.failGet=true;window.selectLesson(1);});
+    await page.getByRole('alert').filter({hasText:'讲稿读取失败'}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'✓ 确认本节讲稿',exact:true}).isEnabled(),false);
+    await page.evaluate(()=>window.failGet=false);
+    await page.getByRole('button',{name:'重新读取',exact:true}).click();await editor.waitFor({state:'visible'});
+    assert.equal(await page.evaluate(()=>window.confirms),0);
+    assert.deepEqual(errors,[]);
+    fs.mkdirSync('output/playwright',{recursive:true});
+    await page.screenshot({path:'output/playwright/lecture-editor-saved.png',fullPage:true});
+    console.log('Lecture editor: saved first lesson visible, collapsed batch isolation, regenerate refresh, dirty edit preservation, blur save, explicit save/retry, no auto confirmation, stale response and load error recovery PASS.');
+  } finally { await browser.close(); }
+})().catch(e=>{console.error(e);process.exitCode=1;});
