@@ -4077,6 +4077,7 @@ export default function V2App() {
 
             {currentStage === 'lecture' ? (
               <LectureStage
+                key={selectedNotebookId}
                 selectedNotebookId={selectedNotebookId}
                 api={api}
                 assistantStatus={assistantStatus}
