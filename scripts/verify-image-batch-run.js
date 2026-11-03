@@ -68,6 +68,9 @@ function fakeDb(outlines) {
   let n = 0;
   const st2 = await ib.scheduleImages([1, 2, 3, 4].map((i) => ({ id: String(i) })), { lanes: 1, hooks: { shouldStop: () => n >= 2, runPage: async () => { n += 1; return { ok: true }; } } });
   ok(st2.aborted && st2.done.length === 2, '① 停止后不再开新页');
+  let liveState; let liveActive = 0;
+  await ib.scheduleImages([{id:'live'}], {hooks:{onState:s=>{liveState=s;},runPage:async()=>{liveActive=liveState.active.length;return {ok:false,error:'bad page'};}}});
+  ok(liveActive === 1 && liveState.failed.length === 1, '① 调度开始即暴露活动状态，运行中可见 active / fail');
 
   // ── ② 规则一致 ───────────────────────────────────────────────
   const v2 = read('src/renderer/src/v2/V2App.jsx');
@@ -102,7 +105,7 @@ function fakeDb(outlines) {
   const l1 = db.arts[0].content.pptPages;
   ok(l1[0].imagePath === imgA && l1[1].imagePath === imgA && l1[1].imagePrompt === '分镜工程表' && l1[0].title === '封面' && db.arts[1].content.pptPages[0].imagePath === imgA, '③ 写回该节课件：只改配图字段，文字不动；同一节两页并发写回都在（不丢页）');
   ok(db.arts[0].confirmed === true && db.updates.every((u) => Object.keys(u.patch).join() === 'content'), '③ 写回不动确认状态');
-  ok(cp.donePageIds.includes('p1') && cp.donePageIds.includes('q1') && cp.donePageIds.includes('p0'), '③ 每画完一页写断点（保留重领前的已完成页）');
+  ok(cp.pageKeyVersion === 2 && cp.donePageIds.includes('1:p1') && cp.donePageIds.includes('2:q1') && cp.donePageIds.includes('1:p0'), '③ 每画完一页写含课次的断点（兼容旧断点、跨课次同页码不混淆）');
   ok(archived.join('|') === '1,2', '③ 跑完按节重新归档课程库（涉及第 1、2 节）');
   const lastP = progress[progress.length - 1];
   ok(lastP && lastP.kind === 'images' && lastP.total === 4 && lastP.doneCount === 4 && lastP.step === 4 && /配图已完成 4\/4/.test(lastP.text), '③ 进度形状：kind=images、step/total、文字人话');
@@ -128,6 +131,30 @@ function fakeDb(outlines) {
   ok(stat.success && stat.data.runId === j2.id && stat.data.total === 2 && stat.data.remaining === 2, '④ 状态：总页数与剩余页数（续跑横幅用）');
   const can = await regs.get('v2:imageBatchRunCancel')({}, { notebookId: 7 });
   ok(can.success && can.data.cancelled && (await store.get(j2.id, T)).status === 'cancelled', '④ 停止只取消这一张配图运行单');
+  const oldTheme = db.getWorkflowState;
+  db.getWorkflowState = async () => ({pptExternalReferences:[]});
+  const rejected = await regs.get('v2:imageBatchRunStart')({}, {notebookId:7,pages});
+  ok(!rejected.success && /课程视觉主题未确认/.test(rejected.error) && (await store.latest({tenant:T,notebookId:7,channel:ib.RUN_CHANNEL})).id === j2.id, '④ 缺主题整批前置拒绝，不排队、不调用模型');
+  db.getWorkflowState = oldTheme;
+  await client.query("UPDATE jobs SET status='done', progress=$2::jsonb WHERE id=$1", [j2.id,JSON.stringify({doneCount:0,failCount:2,total:2,failed:[{pageNumber:1,error:'课程视觉主题未确认'}]})]);
+  const legacy = await regs.get('v2:imageBatchRunStatus')({}, {notebookId:7});
+  ok(legacy.data.status === 'failed' && /视觉主题/.test(legacy.data.error), '④ 兼容历史单：任务 done 但全部页失败必须显示 failed 与原因');
+  const ended = await regs.get('v2:imageBatchRunCancel')({}, {notebookId:7,runId:j2.id});
+  ok(ended.success && ended.data.cancelled === false, '④ 停止已结束任务如实返回，不取消其他新任务');
+  HANDLERS.set('v2:generatePptPageCandidates', async()=>({success:false,error:'供应商拒绝参数'}));
+  let thrown;
+  try { await regs.get(ib.RUN_CHANNEL)({__job:{...job,checkpoint:{donePageIds:[]}}},{notebookId:7,pages:[pages[1]]}); } catch(e){thrown=e;}
+  ok(thrown?.retryable === false && /全部失败/.test(thrown.message), '③ 全部失败抛不可重试错误，Worker记失败且不重烧整批调用');
+  const sameIds = [{id:'ppt-page-1',_lessonNumber:1,pageNumber:1},{id:'ppt-page-1',_lessonNumber:2,pageNumber:1}];
+  const multi = await regs.get('v2:imageBatchRunStart')({}, {notebookId:7,pages:sameIds});
+  const mj = await store.get(multi.data.runId,T);
+  ok(mj.payload.pages.length === 2, '④ 多课次批量：两个 P1 均入队，不误去重');
+  await store.cancel(mj.id,T);
+  await client.query('UPDATE jobs SET checkpoint=$2::jsonb WHERE id=$1',[mj.id,JSON.stringify({pageKeyVersion:2,donePageIds:['1:ppt-page-1']})]);
+  const resumeMulti = await regs.get('v2:imageBatchRunStart')({}, {notebookId:7,resumeRunId:mj.id});
+  const resumed = await store.get(resumeMulti.data.runId,T);
+  ok(resumed.payload.pages.length === 1 && resumed.payload.pages[0]._lessonNumber === 2, '④ 一键补缺只续第2节P1，不重画第1节P1也不漏画');
+  await store.cancel(resumed.id,T);
 
   // ── ⑤ 保存保护 ───────────────────────────────────────────────
   const db2 = fakeDb([{ ln: 1, pages: [{ id: 'p1', imagePath: '/srv/new.png', compositeImagePath: '/srv/c.png' }, { id: 'p2', imagePath: '/srv/b.png' }] }]);
@@ -164,7 +191,7 @@ function fakeDb(outlines) {
   const ibm = read('src/renderer/src/v2/workbench/image-batch.js');
   ok(/export function normalizeBatchImagePage\(/.test(ibm) && /normalizeBatchImagePage\(page, \{ courseName: selectedNotebook\?\.name \|\| '课程'/.test(v2) && /pages: pagesToGenerate\.map\(\(p\) => normalizeBatchImagePage\(p,/.test(v2), '⑦ 页面端循环与服务器提交用同一份提示词归一');
   ok(/if \(isServerImageRun\(api\)\) \{/.test(v2) && /startServerImageRun\(api, \{/.test(v2) && /watchServerImageRun\(api, selectedNotebookId, \{/.test(v2), '⑦ Web 有任务台 → 交给服务器，并盯进度（任何设备打开都能接着看）');
-  ok(/batchImageControl=\{batchProgress\.server \? \{\s*\n\s*paused: false, pause: null, resume: null,/.test(v2) && /api\.imageBatchRunCancelV2\(\{ notebookId: selectedNotebookId \}\)/.test(v2) && /if \(!batchProgress\.running \|\| batchProgress\.server\) \{ window\.onbeforeunload = null;/.test(v2), '⑦ 服务器在配图：只留停止（取消这一张运行单）；关页面不拦');
+  ok(/batchImageControl=\{batchProgress\.server \? \{\s*\n\s*paused: false, pause: null, resume: null,/.test(v2) && /stopServerImageRun\(api, selectedNotebookId, imageRun\?\.runId\)/.test(v2) && /if \(!batchProgress\.running \|\| batchProgress\.server\) \{ window\.onbeforeunload = null;/.test(v2), '⑦ 服务器在配图：只留停止（取消这一张运行单）；关页面不拦');
   const ps = read('src/renderer/src/v2/PptStage.jsx');
   ok(/data-testid="image-run-resume"/.test(ps) && /handleBatchGenerateImages\(\{ resumeRunId: imageRunResume\.runId \}\)/.test(ps) && /\{!batchImageControl\.pause \? null :/.test(ps), '⑦ 续跑横幅按原页清单续；不支持暂停时不显示暂停按钮');
   const { CHANNEL_MAX_MIN } = require(path.join(ROOT, 'src/main/jobs/worker.js'));

@@ -680,7 +680,7 @@ export default function PptStage({
         }}>
           <span style={{ flex: 1 }}>
             {batchProgress.running
-              ? `🖼 配图生成中 ${batchProgress.current}/${batchProgress.total} · 已用 ${opElapsed} 秒（每张约 20-40 秒，完成后此条消失并在顶部出提示）`
+              ? `🖼 配图成功 ${batchProgress.current}/${batchProgress.total} · 本页观察 ${opElapsed} 秒 · ${batchProgress.statusText || '等待服务器进度，实际耗时取决于模型服务'}`
               : `⏳ AI 正在生成/重做课件文字… 已用 ${opElapsed} 秒（通常 60-120 秒；「取消生成」可中止）`}
           </span>
           {/* F52a（2026-08-27 老师）：批量配图暂停/停止——当前这张画完即生效，已生成的都已保存 */}
@@ -1007,8 +1007,9 @@ export default function PptStage({
           if (imageRunResume && !batchProgress.running) {
             return (
               <div data-testid="image-run-resume" style={{ fontSize: 13, color: '#9A3412', background: '#FFF7ED', border: '1px solid #FDBA74', borderRadius: 6, padding: '8px 12px', margin: '6px 0', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                <span>⚠ 上次服务器配图中途停了（{imageRunResume.reason}）：还剩 {imageRunResume.remaining} 张没画。已画好的不会重画。</span>
-                <button className="v2-btn v2-btn-primary v2-btn-xs" disabled={busy} onClick={() => handleBatchGenerateImages({ resumeRunId: imageRunResume.runId })}>▶ 继续配图（{imageRunResume.remaining} 张）</button>
+                <span role="alert">⚠ 配图已结束：{imageRunResume.reason}。剩余 {imageRunResume.remaining} 页未完成。请先处理原因；继续时只补原批次未完成页，成功页保留。</span>
+                <button className="v2-btn v2-btn-primary v2-btn-xs" disabled={busy} onClick={() => handleBatchGenerateImages({ resumeRunId: imageRunResume.runId })}>▶ 继续配图（只补未完成 {imageRunResume.remaining} 页）</button>
+                {imageRunResume.failed?.length ? <details style={{ flexBasis: '100%' }}><summary>查看失败页与原因（最近 {imageRunResume.failed.length} 页）</summary>{imageRunResume.failed.map((f,i) => <div key={i}>第{f.lessonNumber || '?'}节 · P{f.pageNumber || '?'}：{f.error}</div>)}</details> : null}
               </div>
             );
           }

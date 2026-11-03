@@ -5,7 +5,7 @@ import visualReview from '../../../shared/ppt-visual-review';
 import MomaApiSettings from './components/MomaApiSettings';
 import ProviderSelector from './components/ProviderSelector';
 import { compositePageSlide } from './slide-compositor';   // 2026-09-27 合成模块（页面端 / 服务器端同源）
-import { normalizeBatchImagePage, isServerImageRun, startServerImageRun, watchServerImageRun, imageRunSummary } from './workbench/image-batch';   // 2026-09-27 配图批量交给服务器
+import { normalizeBatchImagePage, isServerImageRun, startServerImageRun, stopServerImageRun, watchServerImageRun, imageRunIsLive, imageRunSummary } from './workbench/image-batch';   // 2026-09-27 配图批量交给服务器
 import { scheduleFieldLabel, pptExportDoneMessage } from './stage-helpers';   // 2026-09-26 B1；2026-10-01 导出完成提示
 import NumInput from './NumInput';
 import { CourseCostChip } from './usage-cost';   // P1 本课程累计 AI 花费（仅 Web 显示）   // 2026-08-06：统一数字输入（禁滚轮改值 / 无 stepper）
@@ -2441,6 +2441,8 @@ export default function V2App() {
 
   const handleBatchGenerateImages = async (opts = {}) => {
     if (!selectedNotebookId) return;
+    try { referenceTheme.requireTheme(referenceTheme.resolveReferenceTheme(pptStateRef.current.externalReferences)); }
+    catch (e) { setAssistantStatus('⚠ ' + e.message); window.alert(e.message); return; }
     if (opts.resumeRunId) {   // 2026-09-27：服务器配图续跑——按上一张运行单的原页清单接着画（不再退化成"补缺"）
       const sr = await startServerImageRun(api, { notebookId: selectedNotebookId, resumeRunId: opts.resumeRunId });
       if (sr.handled) { if (sr.error) setAssistantStatus('⚠ ' + sr.error); else { setBatchProgress({ current: 0, total: sr.total, running: true, server: true }); setAssistantStatus(`☁ 已交给服务器接着配图（${sr.total} 张）：关掉页面、合上电脑都不影响`); } return; }
@@ -2517,7 +2519,7 @@ export default function V2App() {
         scope: { lessonNumber: lessonFilter || null, skipExisting },
       });
       if (sr.handled) {
-        if (sr.error) { setAssistantStatus('⚠ ' + sr.error); return; }
+        if (sr.error) { setAssistantStatus('⚠ ' + sr.error); window.alert(sr.error); return; }
         setBatchProgress({ current: 0, total: sr.total, running: true, server: true });
         setAssistantStatus(`☁ 已交给服务器配图（${sr.total} 张${sr.reused ? '，接着上一批在跑的' : ''}）：关掉页面、合上电脑都不影响，回来打开课件页就能看到进度`);
         return;
@@ -2693,9 +2695,11 @@ export default function V2App() {
   useEffect(() => watchServerImageRun(api, selectedNotebookId, {
     onUpdate: (d) => {
       setImageRun(d && d.runId ? d : null);
-      if (d && (d.status === 'queued' || d.status === 'running')) setBatchProgress({ current: Number(d.progress?.step) || 0, total: Number(d.progress?.total) || Number(d.total) || 0, running: true, server: true });
+      if (imageRunIsLive(d)) setBatchProgress({ current: Number(d.progress?.doneCount) || 0, total: Number(d.progress?.total) || Number(d.total) || 0, running: true, server: true, statusText: d.cancelRequested ? '已请求停止；等待在途请求结束，不再开始新页' : (d.status === 'queued' ? '服务器排队中' : `${d.progress?.active || 0}页处理中 · ${d.progress?.failCount || 0}页失败${d.progress?.retry ? ' · 等待重试' : ''}`) });
+      else setBatchProgress(p => p.server ? { current: 0, total: 0, running: false } : p);
     },
     onFinish: (d) => { setBatchProgress({ current: 0, total: 0, running: false }); setAssistantStatus(imageRunSummary(d)); loadNotebookContext(selectedNotebookId); },
+    onError: (message) => { setBatchProgress(p => p.server ? { ...p, statusText: message } : p); },
   }), [selectedNotebookId]);   // eslint-disable-line react-hooks/exhaustive-deps
   const unloadArmedRef = useRef(0);
   useEffect(() => {
@@ -4120,10 +4124,15 @@ export default function V2App() {
                 styleAnchor={styleAnchor}
                 handleConfirmCoverStyle={handleConfirmCoverStyle}
                 handleBatchGenerateImages={handleBatchGenerateImages}
-                imageRunResume={imageRun && ['cancelled', 'failed'].includes(imageRun.status) && Number(imageRun.remaining) > 0 ? { runId: imageRun.runId, remaining: Number(imageRun.remaining), reason: imageRun.status === 'failed' ? (imageRun.error || '运行单出错') : '被停止' } : null}
+                imageRunResume={imageRun && ['cancelled', 'failed', 'partial'].includes(imageRun.status) && Number(imageRun.remaining) > 0 ? { runId: imageRun.runId, remaining: Number(imageRun.remaining), reason: imageRun.error || '被停止', failed: imageRun.progress?.failed || [] } : null}
                 batchImageControl={batchProgress.server ? {
                   paused: false, pause: null, resume: null,
-                  stop: () => { if (!window.confirm('停止服务器上的这一批配图？已生成的图全部保留，之后可点「继续配图」接着画。')) return; api.imageBatchRunCancelV2({ notebookId: selectedNotebookId }).catch(() => {}); },
+                  stop: async () => {
+                    if (!window.confirm('停止服务器上的这一批配图？已生成的图全部保留，之后可点「继续配图」接着画。')) return;
+                    setBatchProgress(p => ({ ...p, statusText: '正在提交停止请求…' }));
+                    try { const d = await stopServerImageRun(api, selectedNotebookId, imageRun?.runId); setImageRun(d?.runId ? d : null); if (!imageRunIsLive(d)) { setBatchProgress({ current: 0, total: 0, running: false }); setAssistantStatus(d?.runId ? imageRunSummary(d) : '服务器没有运行中的配图任务，页面状态已恢复'); } else setBatchProgress(p => ({ ...p, statusText: '已请求停止；等待在途请求结束，不再开始新页' })); }
+                    catch (e) { setBatchProgress(p => ({ ...p, statusText: '停止结果未确认：' + e.message })); window.alert('停止结果未确认：' + e.message); }
+                  },
                 } : {
                   paused: batchImagePaused,
                   pause: () => { batchImageCtlRef.current.pause = true; setBatchImagePaused(true); },

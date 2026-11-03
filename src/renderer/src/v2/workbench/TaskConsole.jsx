@@ -127,16 +127,17 @@ export default function TaskConsole({ jobs = [], issues = [], onOpen, onCancel, 
           {tab === 'jobs' ? (
             shown.length ? shown.map((j) => {
               const prog = j.progress && typeof j.progress === 'object' ? j.progress : null;
+              const imageFailures = j.channel === 'v2:imageBatchRun' && j.status === 'done' && Number(prog?.failCount) > 0;
               // 2026-09-08 完成态画满：整节单最后一步「确认 / 质检」把进度写回 1/3，完成后条子只剩三分之一（老师截图）
               const pct = (j.status === 'done' || j.status === 'failed' || j.status === 'cancelled') ? 100 : (prog && prog.total ? Math.round((Number(prog.step) || 0) / Number(prog.total) * 100) : (j.status === 'running' ? 35 : 0));
               const step = j.status === 'queued' ? (stalled ? '排队中 · 执行服务异常，等待自动恢复' : (othersQueued ? `排队中 · 全平台 ${Number(queue.queued) || 0} 张在排` : '排队中')) : j.status === 'cancelled' ? '已取消' : j.status === 'failed' ? ('失败 · ' + String(j.error || '').slice(0, 40)) : j.status === 'done' ? (j.result && j.result.success === false ? ('未成功 · ' + String(j.result.error || '').slice(0, 40)) : '完成') : ((prog && (prog.text || prog.current)) || '生成中');
               const t = j.startedAt ? mmss((j.finishedAt ? new Date(j.finishedAt).getTime() : now) - new Date(j.startedAt).getTime()) : '--:--';
               return (
                 <React.Fragment key={j.id}>
-                <div className={`wb-job ${j.status}`} data-testid="wb-job">
+                <div className={`wb-job ${imageFailures ? 'failed' : j.status}`} data-testid="wb-job">
                   <span className="wb-jid">#{j.id}</span>
                   <span className="wb-jlabel">{jobLabel(j)}</span>
-                  <span><span className="wb-jstep">{step}</span><span className="wb-jbar"><i style={{ width: `${pct}%` }} /></span></span>
+                  <span><span className="wb-jstep" title={imageFailures ? prog?.failed?.[0]?.error : j.error || ''}>{imageFailures ? `配图结束 · ${prog.doneCount || 0}/${prog.total}成功 · ${prog.failCount}失败` : step}</span><span className="wb-jbar"><i style={{ width: `${pct}%` }} /></span></span>
                   <span className="wb-jt">{t}</span>
                   <span>
                     {(j.status === 'queued' || j.status === 'running') && onCancel ? <button type="button" onClick={() => onCancel(j.id)}>取消</button> : null}

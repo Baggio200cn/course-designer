@@ -869,7 +869,7 @@ const fakeDb = {
     // 2026-08-14 老师反馈「重新生成没有进度和完成提醒」（#12 同型第N次）
     ok(/position: 'sticky', top: 0, zIndex: 50/.test(ps30),
       '状态条粘性置顶（滚到任何板块，助手提示/完成提醒都在视口内）');
-    ok(/opElapsed/.test(ps30) && /配图生成中 \$\{batchProgress\.current\}/.test(ps30)
+    ok(/opElapsed/.test(ps30) && /配图成功 \$\{batchProgress\.current\}/.test(ps30) && /batchProgress\.statusText/.test(ps30) && !/每张约 20-40 秒/.test(ps30)
       && /AI 正在生成\/重做课件文字/.test(ps30),
       '②板块内就地进度条+秒表（单节规划与批量配图两种长任务都覆盖）');
 
