@@ -2696,8 +2696,9 @@ const fakeDb = {
         {
           const mvs23 = read('src/renderer/src/v2/MicroVideoStage.jsx');
           ok(mvs23.includes('二、视频生成提示词') && !mvs23.includes('二、分镜与即梦提示词'),
-          'F23：文档视图板块更名「视频生成提示词」，含长视频/分镜/平台投喂稿三种形态');
-          ok(mvs23.includes('复制长视频提示词'), 'F23：主按钮改复制整段长视频提示词');
+          'F23：文档视图保留「视频生成提示词」分镜与平台交接');
+          // 2026-11-03 老师明确要求删除旧长视频复制按钮；保留逐镜内容及制作包。
+          ok(!mvs23.includes('buildFullVideoPrompt') && !read('src/renderer/src/v2/V2App.jsx').includes('handleCopyJimengPrompts') && mvs23.includes('按镜头制作，再剪辑合成片头'), 'F23：删除长视频复制入口及跳转时隐式复制，保留逐镜合成说明');
           const sh23 = read('src/renderer/src/v2/stage-helpers.js');
           ok(sh23.includes('buildFullVideoPrompt') && sh23.includes('宣纸纹理底') && read('src/shared/micro-video-prompts.js').includes('宣纸纹理底'),
           'F23：renderer 与 shared 双份实现关键文案同步（Rollup 不认 shared CJS 具名导出的妥协，门禁锁漂移）');

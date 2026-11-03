@@ -13,6 +13,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { PRODUCTS, PRODUCT_NAME, STATE_LABEL } from './lesson-matrix.js';
 import TaskConsole from './TaskConsole.jsx';
 import RevisionReview from './RevisionReview.jsx';
+import WorkflowRole from '../assistant/WorkflowRole.jsx';
 
 const COURSE_ITEMS = [
   { key: 'material', title: '备课资料', sub: '课标 / 教材 / 案例，一次放进来' },
@@ -48,7 +49,7 @@ export default function LessonWorkbench({
   jobs = [], issues = [], onOpenIssue, onCancelJob,
   chatHint = '', onChat, chatBusy = false, chatReply = '',
   hostFallback = '', assistantStatus = '',
-  revisionReview = null,
+  revisionReview = null, plannerControl = null,
   children,
 }) {
   const [genOpen, setGenOpen] = useState(false);
@@ -69,9 +70,10 @@ export default function LessonWorkbench({
         <div className="wb-tabs" role="tablist">
           <button type="button" role="tab" data-testid="wb-tab-lesson" aria-selected={isLessonTab} onClick={() => onTab && onTab('lesson')}>课次</button>
           <button type="button" role="tab" data-testid="wb-tab-course" aria-selected={!isLessonTab} onClick={() => onTab && onTab('course')}>课程</button>
-          <span className="wb-hint">{isLessonTab ? `${lessons.length} 节 · 每节 6 样产物` : '课级的三件事'}</span>
+          {isLessonTab && <span className="wb-hint">{lessons.length} 节 · 每节 6 样产物</span>}
         </div>
         <div className="wb-bar-right">
+          {plannerControl}
           {showBatch ? <button type="button" className="wb-btn quiet" data-testid="wb-batch-off" onClick={() => onToggleBatch && onToggleBatch(false)}>收起批量面板</button> : null}
           <div className="wb-menu-wrap">
             <button type="button" className="wb-btn primary" data-testid="wb-generate" aria-haspopup="true" aria-expanded={genOpen} onClick={() => setGenOpen((v) => !v)}>生成 ▾</button>
@@ -103,9 +105,10 @@ export default function LessonWorkbench({
             </>
           ) : (
             <>
-              <div className="wb-list-head"><span>课程级</span></div>
+              <div className="wb-list-head"><span>整门课程</span></div>
               {COURSE_ITEMS.map((c) => (
                 <button type="button" key={c.key} className="wb-lesson wb-citem" data-testid={`wb-course-${c.key}`} data-locked={Boolean(courseLocked[c.key])} aria-current={courseItem === c.key} title={courseLocked[c.key] ? (courseLocked[c.key] === true ? '还没解锁' : String(courseLocked[c.key])) : c.title} onClick={() => onSelectCourseItem && onSelectCourseItem(c.key, Boolean(courseLocked[c.key]))}>
+                  <WorkflowRole role={c.key} size={38} />
                   <span><span className="wb-lt">{c.title}{courseLocked[c.key] ? <span className="wb-lh">🔒</span> : null}</span><span className="wb-lsub">{courseLocked[c.key] ? (courseLocked[c.key] === true ? '还没解锁：上游环节确认后开放' : String(courseLocked[c.key])) : c.sub}</span></span>
                   <Dot state={courseStates[c.key]} />
                 </button>
@@ -124,7 +127,7 @@ export default function LessonWorkbench({
               {PRODUCTS.map(([k, name]) => {
                 const locked = !unlocked.includes(k);
                 const st = row && row.products ? row.products[k] : 'none';
-                return <button type="button" key={k} role="tab" data-testid={`wb-product-${k}`} data-locked={locked} aria-selected={product === k} title={locked ? '上游还没确认，先做前面的环节' : name} onClick={() => onSelectProduct && onSelectProduct(k, locked)}><i className={`wb-dot ${st}`} />{name}</button>;
+                return <button type="button" key={k} role="tab" data-testid={`wb-product-${k}`} data-locked={locked} aria-selected={product === k} title={locked ? '上游还没确认，先做前面的环节' : name} onClick={() => onSelectProduct && onSelectProduct(k, locked)}><WorkflowRole role={k} /><span>{name}</span><i className={`wb-dot ${st}`} /></button>;
               })}
             </div>
           ) : <div className="wb-ptabs" />}

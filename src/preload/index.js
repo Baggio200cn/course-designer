@@ -283,6 +283,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // ═══ ⑥ 视频生成（提示词 + seedance 实调出 mp4）═══
   generateMicroVideoV2: (payload) => ipcRenderer.invoke('v2:generateMicroVideo', payload),
   microVideoChatPatchV2: (payload) => ipcRenderer.invoke('v2:microVideoChatPatch', payload),   // 2026-08-18 AI 讨论修改
+  microPlannerReadV2: (payload) => ipcRenderer.invoke('v2:microPlannerRead', payload),
+  microPlannerChatV2: (payload) => ipcRenderer.invoke('v2:microPlannerChat', payload),
+  microPlannerApplyV2: (payload) => ipcRenderer.invoke('v2:microPlannerApply', payload),
   videoAutoFixV2:        (payload) => ipcRenderer.invoke('v2:videoAutoFix', payload),          // 2026-08-21 AI先修老师批
   saveMicroVideoV2: (payload) => ipcRenderer.invoke('v2:saveMicroVideo', payload),
   confirmMicroVideoV2: (payload) => ipcRenderer.invoke('v2:confirmMicroVideo', payload),

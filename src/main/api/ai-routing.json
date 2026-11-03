@@ -42,6 +42,7 @@
     "v2:lessonChatPatch": "create",
     "v2:lessonGenerateDraft": "create",
     "v2:microVideoChatPatch": "create",
+    "v2:microPlannerChat": "create",
     "v2:pptCoverageFix": "review",
     "v2:pptLessonBatchStep": "create",
     "v2:lectureLessonBatchStep": "create",
