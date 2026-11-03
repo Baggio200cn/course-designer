@@ -89,6 +89,19 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   ok(Object.values(br.STAGE_SPEC).every((s) => typeof s.channel === 'string') && br.STAGE_SPEC.design.channel === 'v2:generateDesign' && br.STAGE_SPEC.video.channel === 'v2:generateMicroVideo', '③ 六个环节的通道白名单（设计 / 微课直接调生成 handler）');
   ok(br.normalizeResult({ success: true, data: { ok: false, error: 'x', noRetry: true } }).noRetry === true && br.normalizeResult({ success: true, data: { artifactId: 1 } }).ok === true && br.normalizeResult({ success: false, error: 'y' }).ok === false, '③ 两种返回形状统一成 {ok,error,noRetry}');
 
+  const introCalls=[];let introActive=0,introPeak=0,introStop=false;
+  HANDLERS.set('v2:microPlannerBatchItem',async(event,payload)=>{
+    introCalls.push(payload.lessonNumber);introPeak=Math.max(introPeak,++introActive);
+    await new Promise(resolve=>setTimeout(resolve,5));introActive--;
+    if(payload.lessonNumber===2)return {success:false,noRetry:true,error:'候选结构不完整'};
+    if(payload.lessonNumber===3)introStop=true;
+    return {success:true,data:{candidateOnly:true}};
+  });
+  const intro=await regs.get('v2:batchRun')({__job:{id:45,checkpoint:null,setProgress:async()=>{},setCheckpoint:async()=>{},isCancelled:()=>introStop}},
+    {notebookId:7,stage:'micro_intro',concurrency:4,fix:true,items:[1,2,3,4].map(lessonNumber=>({lessonNumber}))});
+  ok(introPeak===1&&introCalls.join()==='1,2,3','③ 片头批量强制串行，失败不重试，停止后不调用下一节');
+  ok(intro.success&&intro.data.done.join()==='1,3'&&intro.data.failed[0].lessonNumber===2&&intro.data.pending.join()==='4'&&Object.keys(intro.data.fixNotes).length===0,'③ 片头候选完成/失败/未开始分开记账，不进入旧版AI自动修订');
+
   // ── ④ 登记 ────────────────────────────────────────────────────
   delete global.__yukeJobs;
   const noJobs = await regs.get('v2:batchRunStart')({}, { notebookId: 7, stage: 'quiz', items: [{ lessonNumber: 1 }] });
@@ -128,9 +141,10 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   ok(/if \(serverMode && srvRef\.current\.live\) \{ api\.batchRunCancelV2\(\{ notebookId, stage: serverRun\.stage \}\)/.test(bl) && /return \(\) => clearTimeout\(srvTimer\.current\);   \/\/ 卸载只停轮询/.test(bl), '⑤ 停止只取消这一张运行单；离开页面只停轮询（批量照跑）');
   ok(/if \(costBaseRef\.current\) \{\s*const base0 = costBaseRef\.current; costBaseRef\.current = null;/.test(bl) && /setCostBill\(bill\)/.test(bl.split('const pollServer')[0]), '⑤ 服务器批量跑完也出本批账单（本页从头开着时；与页面端同口径）');
   ok(/data-testid="batch-server-run"/.test(bl) && /interrupted\.server \? interrupted\.reason/.test(bl), '⑤ 服务器在跑时如实说「关页面也不影响」；续跑横幅从服务器读（任何设备）');
-  const sites = { 'PptStage.jsx': "stage: 'ppt'", 'LectureStage.jsx': "stage: 'lecture'", 'QuizStage.jsx': "stage: 'quiz'", 'HomeworkStage.jsx': "stage: 'homework'", 'DesignStage.jsx': "stage: 'design'", 'MicroVideoStage.jsx': "stage: 'video'" };
+  const sites = { 'PptStage.jsx': "stage: 'ppt'", 'LectureStage.jsx': "stage: 'lecture'", 'QuizStage.jsx': "stage: 'quiz'", 'HomeworkStage.jsx': "stage: 'homework'", 'DesignStage.jsx': "stage: 'design'" };
   const missing = Object.entries(sites).filter(([f, k]) => !read('src/renderer/src/v2/' + f).includes('serverRun={') || !read('src/renderer/src/v2/' + f).includes(k)).map(([f]) => f);
-  ok(missing.length === 0, `⑤ 六个环节都接了 serverRun（缺：${missing.join('、') || '无'}）`);
+  ok(missing.length === 0, `⑤ 五个原有环节仍接 serverRun（缺：${missing.join('、') || '无'}）`);
+  ok(br.STAGE_SPEC.micro_intro.channel === 'v2:microPlannerBatchItem' && /batchRunStartV2/.test(read('src/renderer/src/v2/assistant/MicroPlannerBatch.jsx')) && /MicroPlannerPage/.test(read('src/renderer/src/v2/MicroVideoStage.jsx')), '⑤ 微课改用工作台的候选批量，不复用旧微课自动修订表单');
   ok(/serverRun=\{batchInfographic \? null :/.test(read('src/renderer/src/v2/DesignStage.jsx')), '⑤ 教学设计勾了「同时生成信息图」仍走页面端（信息图内容由页面拼）');
   ok(/export function pptBatchStepPayload\(/.test(read('src/renderer/src/v2/workbench/batch-step.js')) && /pptLessonBatchStepV2\(pptBatchStepPayload\(/.test(read('src/renderer/src/v2/workbench/batch-step.js')), '⑤ 课件一节的请求体：一节一张单与批量运行单共用同一份');
   ok(/'verify-batch-run'|verify-batch-run\.js/.test(read('package.json').split('"verify:gate"')[1] || ''), '本门禁已串进 verify:gate');

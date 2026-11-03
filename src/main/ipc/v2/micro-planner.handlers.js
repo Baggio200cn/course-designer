@@ -5,6 +5,21 @@ function register(ipcMain, getDeps) {
     catch (e) { return { success: false, error: e.message }; }
   };
   ipcMain.handle('v2:microPlannerRead', wrap(async ({ db }, p) => planner.publicState(await planner.read(db, p))));
+  ipcMain.handle('v2:microPlannerCourse', wrap(async ({ db }, p) => require('../../services/micro-planner-batch.service').course(db, p)));
+  ipcMain.handle('v2:microPlannerBatchItem', async (event, p = {}) => {
+    if (!event?.__job || !p.batchRequestId) return { success: false, noRetry: true, error: '请从微课片头批量清单启动' };
+    try {
+      const { db } = getDeps();
+      const data = await require('../../services/micro-planner-batch.service').runItem(db, p, async () => {
+        const { resolveProviderConfig, createAiClientByConfig } = require('../../api/provider-config');
+        const config = await resolveProviderConfig({ payload: { notebookId: p.notebookId }, db, purpose: 'micro_planner' });
+        const client = createAiClientByConfig(config);
+        if (!client) throw new Error('请先配置策划模型');
+        return client;
+      });
+      return { success: true, data };
+    } catch (e) { return { success: false, noRetry: true, error: e.message }; }
+  });
   ipcMain.handle('v2:microPlannerChat', wrap(async ({ db }, p) => {
     const { resolveProviderConfig, createAiClientByConfig } = require('../../api/provider-config');
     const config = await resolveProviderConfig({ payload: { notebookId: p.notebookId }, db, purpose: 'micro_planner' });

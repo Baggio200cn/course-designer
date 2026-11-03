@@ -121,7 +121,7 @@ export function useWorkbench(d) {
       case 'lecture': return { confirm: reg.confirm, canConfirm: reg.canConfirm !== false && Boolean(reg.confirm), exportWord: reg.exportWord, exportLabel: 'Word 文档', generate: reg.generate ? () => reg.generate(wbLesson) : null, chat: reg.chat };
       case 'quiz': return { confirm: reg.confirm, canConfirm: reg.canConfirm !== false && Boolean(reg.confirm), exportWord: reg.exportWord, exportLabel: reg.exportLabel || '课堂测验 HTML', generate: reg.generate ? () => reg.generate(wbLesson) : null };
       case 'homework': return { confirm: reg.confirm, canConfirm: reg.canConfirm !== false && Boolean(reg.confirm), exportWord: reg.exportWord, exportLabel: 'Word 文档', generate: reg.generate ? () => reg.generate(wbLesson) : null };
-      case 'video': return { confirm: handleConfirmMicroVideo, confirmLabel: microVideoState.confirmed ? '已确认' : '确认', canConfirm: Boolean(microVideoState.microVideo) && !microVideoState.confirmed, generate: () => window.dispatchEvent(new Event('yuke:open-micro-planner')), chat: microVideoState.microVideo && !microVideoState.microVideo._introPackage ? async (text) => { await handleMicroVideoChatPatch(text); return '方案已按指令修改（未保存），满意就在结果区点「保存」。'; } : null };
+      case 'video': return {};
       case 'report': return { confirm: handleConfirmReport, confirmLabel: reportState?.confirmed ? '已确认' : '确认报告', canConfirm: Boolean(reportState?.report) && !reportState?.confirmed, exportItems: [{ label: 'Word 文档', run: () => handleExportReport('word') }, { label: '互动 HTML', run: () => handleExportReport('html') }, { label: 'PDF', run: () => handleExportReport('pdf') }, { label: 'Markdown', run: () => handleExportReport('markdown') }], generate: handleGenerateReport, chat: reg.chat };
       case 'material': return { next: { label: '进入下一环节：教学进度表 →', run: () => wbSelectCourseItem('schedule'), disabled: !unlockedStages.includes('schedule') }, meta: '资料备好后去进度表；没有资料也可以直接去' };
       default: return {};
@@ -135,10 +135,7 @@ export function useWorkbench(d) {
     setTimeout(go, 60); setTimeout(go, 400);   // 面板挂载 / 数据到位后各对一次位置
   };
   const wbGenerateItems = (() => {
-    if (currentStage === 'video' && wbIsPerLesson) return [
-      { key: 'one', title: `策划第 ${wbLesson || '?'} 节微课片头`, sub: '打开JOJO独立窗口，讨论后生成制作包草稿', disabled: !wbLesson, run: () => window.dispatchEvent(new Event('yuke:open-micro-planner')) },
-      ...(!microVideoState.microVideo?._introPackage ? [{ key: 'batch', title: '查看旧版批量方案面板', sub: '旧版90–150秒方案；新片头请逐节策划', run: openBatchPanel }] : []),
-    ];
+    if (currentStage === 'video' && wbIsPerLesson) return [];
     const name = STAGE_TITLE_MAP[currentStage] || currentStage;
     const items = [];
     const runGen = async () => {
@@ -207,7 +204,7 @@ export function useWorkbench(d) {
       ? arr(stageArtifacts && stageArtifacts.schedule)
       : arr(wbRow && wbRow.artifacts && wbRow.artifacts[currentStage]))
       .filter((a) => a && a.status !== 'deleted' && a.confirmed && a.metadata?.autoPath && a.metadata.autoPath.reviewed !== true);
-    if (apUnread.length && (!wbActions.canConfirm || wbActions.confirmLabel === '已确认')) {
+    if (currentStage !== 'video' && apUnread.length && (!wbActions.canConfirm || wbActions.confirmLabel === '已确认')) {
       wbActions.confirmLabel = '我看过了'; wbActions.canConfirm = true;
       wbActions.confirm = async () => {
         try { await api.autoPathMarkReviewedV2({ notebookId: selectedNotebookId, artifactIds: apUnread.map((a) => a.id) }); }
@@ -224,7 +221,7 @@ export function useWorkbench(d) {
     if (regSig.current[key] !== sig) { regSig.current[key] = sig; setRegTick((t) => t + 1); }
   };
   const shellProps = {
-    revisionReview: currentStage !== 'material' && !wbInPptRefs ? { api, notebookId: selectedNotebookId, stage: currentStage, lessonNumber: wbLesson, refreshToken: arr(stageArtifacts?.[currentStage]).map(a => `${a.id}:${a.updatedAt}`).join('|'), onSaved: () => loadNotebookContext(selectedNotebookId) } : null,
+    revisionReview: !['material', 'video'].includes(currentStage) && !wbInPptRefs ? { api, notebookId: selectedNotebookId, stage: currentStage, lessonNumber: wbLesson, refreshToken: arr(stageArtifacts?.[currentStage]).map(a => `${a.id}:${a.updatedAt}`).join('|'), onSaved: () => loadNotebookContext(selectedNotebookId) } : null,
     notebook: selectedNotebook, lessons: lessonMatrix, courseStates: wbCourseStates,
     tab: wbTab, onTab: wbOnTab, lesson: wbLesson, onSelectLesson: wbSelectLesson,
     product: wbIsPerLesson ? currentStage : wbLastProductRef.current, onSelectProduct: wbSelectProduct, unlocked: unlockedStages,

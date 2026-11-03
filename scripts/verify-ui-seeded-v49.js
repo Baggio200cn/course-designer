@@ -224,17 +224,21 @@ async function main() {
     ok(await page.locator('[data-testid="wb-confirm"]').count() === 1 && /确认/.test(await page.textContent('[data-testid="wb-confirm"]')), '底部有「确认」按钮');
     ok(await page.locator('[data-testid="wb-export"]').count() === 1, '底部有「输出 ▾」');
 
-    // JOJO popup follows the real app/HTTP session, without making a paid model call.
+    // Embedded JOJO workspace uses the real app/HTTP session; no paid model call.
     {
-      const event = page.waitForEvent('popup');
-      await page.getByTestId('micro-planner-open').click();
-      const planner = await event;
-      await planner.getByText('页面已连接', { exact: true }).waitFor();
-      await planner.locator('.mp-sources').waitFor();
-      ok((await planner.locator('.mp-sources').textContent()).includes('讲稿'), '真实课程页面打开JOJO窗口，经HTTP读取本节来源');
-      ok(await planner.getByRole('button', { name: '生成制作包候选' }).isEnabled(), '本节已确认课件讲稿满足制作包前置（未调用AI）');
-      await planner.screenshot({ path: path.join(OUT, 'seeded-JOJO-popup.png'), fullPage: true });
-      await planner.close();
+      await page.getByTestId('wb-product-video').click();
+      await page.getByTestId('micro-planner-workspace').waitFor();
+      await page.locator('.mp-sources').waitFor();
+      ok((await page.locator('.mp-sources').textContent()).includes('讲稿'), 'JOJO工作台嵌入课次页面，经真实HTTP读取本节来源');
+      ok(await page.getByRole('button', { name: '生成制作包候选' }).isEnabled(), '本节已确认课件讲稿满足制作包前置（未调用AI）');
+      ok(await page.getByTestId('wb-chat').count() === 0 && await page.getByTestId('wb-foot').count() === 0, '微课只保留一套对话和底部操作，不再出现旧表单与确认栏');
+      await page.locator('.mp-sources summary').last().click();
+      ok(/教师讲述/.test(await page.locator('.mp-sources pre').last().textContent()), '来源展开显示真实讲稿内容');
+      await page.locator('.mp-batch summary').click();
+      await page.getByLabel('制作第2节候选').waitFor();
+      ok(!(await page.getByLabel('制作第2节候选').isEnabled()), '缺少本节课件讲稿的课次不能入批量清单');
+      await noHScroll('微课片头工作台');
+      await shot('seeded-JOJO-workspace.png');
     }
     // 讲稿页签：跟着第 1 节
     await page.click('[data-testid="wb-product-lecture"]');

@@ -49,7 +49,7 @@ export default function LessonWorkbench({
   jobs = [], issues = [], onOpenIssue, onCancelJob,
   chatHint = '', onChat, chatBusy = false, chatReply = '',
   hostFallback = '', assistantStatus = '',
-  revisionReview = null, plannerControl = null,
+  revisionReview = null,
   children,
 }) {
   const [genOpen, setGenOpen] = useState(false);
@@ -73,9 +73,8 @@ export default function LessonWorkbench({
           {isLessonTab && <span className="wb-hint">{lessons.length} 节 · 每节 6 样产物</span>}
         </div>
         <div className="wb-bar-right">
-          {plannerControl}
           {showBatch ? <button type="button" className="wb-btn quiet" data-testid="wb-batch-off" onClick={() => onToggleBatch && onToggleBatch(false)}>收起批量面板</button> : null}
-          <div className="wb-menu-wrap">
+          {generateItems.length > 0 && <div className="wb-menu-wrap">
             <button type="button" className="wb-btn primary" data-testid="wb-generate" aria-haspopup="true" aria-expanded={genOpen} onClick={() => setGenOpen((v) => !v)}>生成 ▾</button>
             <Menu open={genOpen} onClose={() => setGenOpen(false)}>
               {generateItems.map((it, i) => (it.hr ? <hr key={`hr${i}`} /> : (
@@ -84,7 +83,7 @@ export default function LessonWorkbench({
                 </button>
               )))}
             </Menu>
-          </div>
+          </div>}
         </div>
       </div>
 
@@ -142,7 +141,7 @@ export default function LessonWorkbench({
             {chatReply ? <div className="wb-reply"><b>AI：</b>{chatReply}</div> : null}
             <div className={`wb-host${showBatch ? ' wb-show-batch' : ''}`} data-testid="wb-host">{hostFallback ? <div className="wb-host-fallback" data-testid="wb-host-fallback">{hostFallback}</div> : children}</div>
           </div>
-          <div className="wb-foot" data-testid="wb-foot">
+          {!(isLessonTab && product === 'video') && <div className="wb-foot" data-testid="wb-foot">
             <span className="wb-meta">{actions.meta || (isLessonTab ? '直接在上面改就是修改 · 确认后下游环节以这份为准' : '')}</span>
             <span className="wb-spacer" />
             {exportItems.length ? (
@@ -155,7 +154,7 @@ export default function LessonWorkbench({
             ) : null}
             {actions.next ? <button type="button" className="wb-btn" data-testid="wb-next" onClick={actions.next.run} disabled={actions.next.disabled}>{actions.next.label}</button> : null}
             {actions.confirm ? <button type="button" className="wb-btn primary" data-testid="wb-confirm" disabled={busy || actions.canConfirm === false} onClick={actions.confirm}>{actions.confirmLabel || '确认'}</button> : null}
-          </div>
+          </div>}
         </section>
       </div>
 

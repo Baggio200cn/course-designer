@@ -24,6 +24,7 @@ export const PRODUCT_NAME = Object.fromEntries(PRODUCTS);
 /** 任务通道 → 产物（用于圆点"在跑"态与任务台的中文标签） */
 export const CHANNEL_PRODUCT = {
   'v2:microPlannerChat': 'video',
+  'v2:microPlannerBatchItem': 'video',
   'v2:generateDesign': 'design', 'v2:importDesign': 'design',
   'v2:generatePptPlan': 'ppt', 'v2:regeneratePptPage': 'ppt', 'v2:generatePptPageCandidates': 'ppt', 'v2:pptCoverageFix': 'ppt', 'v2:regenerateDynamicExercise': 'ppt', 'v2:suggestPptDesignTokens': 'ppt', 'v2:pptStoryboardPrompts': 'ppt', 'v2:importPptOutline': 'ppt',
   'v2:lessonGenerateDraft': 'lecture', 'v2:lessonGenerateFormal': 'lecture', 'v2:lectureAutoFix': 'lecture', 'v2:lessonChatPatch': 'lecture',
@@ -39,6 +40,7 @@ export const CHANNEL_PRODUCT = {
 };
 export const CHANNEL_LABEL = {
   'v2:microPlannerChat': '微课片头策划',
+  'v2:microPlannerBatchItem': '微课片头候选',
   'v2:generateDesign': '教学设计', 'v2:importDesign': '导入教学设计',
   'v2:generatePptPlan': '课件框架', 'v2:regeneratePptPage': '课件单页重生', 'v2:generatePptPageCandidates': '课件配图', 'v2:pptCoverageFix': '课件补漏', 'v2:regenerateDynamicExercise': '课件练习页', 'v2:suggestPptDesignTokens': '课件配色', 'v2:pptStoryboardPrompts': '配图提示词', 'v2:importPptOutline': '导入课件',
   'v2:lessonGenerateDraft': '讲稿草稿', 'v2:lessonGenerateFormal': '讲稿正式稿', 'v2:lectureAutoFix': '讲稿 AI 修复', 'v2:lessonChatPatch': '讲稿 AI 改稿',
