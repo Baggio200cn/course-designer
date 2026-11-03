@@ -25,7 +25,7 @@ class MomaCourseClient extends ArkCourseClient {
     const visual = this.purpose === 'visual_world';
     const body = { model, messages, max_tokens: maxTokens };
     // MoMA DeepSeek visual trial: low effort still returned reasoning tokens; scope only this tested model/purpose.
-    if (visual && model === 'deepseek-v4-pro-fy') body.reasoning_effort = 'low';
+    if ((visual || this.purpose === 'micro_planner') && model === 'deepseek-v4-pro-fy') body.reasoning_effort = 'low';
     // CWC design diagnostic: this gateway accepts low and still reports reasoning tokens.
     // Bound generation thinking at the shared adapter; the independent judge is unchanged.
     if (model === 'kimi-k3' && this.purpose !== 'judge' && !visual) body.reasoning_effort = 'low';

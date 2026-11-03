@@ -475,6 +475,15 @@ function reviewVideoLesson(artifact, { notebook } = {}) {
   const c = artifact?.content || {};
   const shots = Array.isArray(c.storyboard) ? c.storyboard : [];
   const prompts = Array.isArray(c.jimengPrompts) ? c.jimengPrompts : [];
+  if (c._introPackage?.schemaVersion === 1) {
+    try {
+      require('./micro-planner.service').validatePlan(c._introPackage, { sources: c._introPackage.sources || [] }, c._introPackage.durationSec);
+      const total = shots.reduce((n, s) => n + Number(s.duration || 0), 0);
+      if (total !== c._introPackage.durationSec) throw new Error('展示分镜与制作包时长不一致');
+    } catch (e) { findings.push({ level: 'block', code: 'intro-package-invalid', where, detail: e.message }); }
+    findings.push({ level: 'info', code: 'intro-teacher-review', where, detail: '制作包需核对实际口播时长、专业内容及素材授权；视频尚未生成。' });
+    return { status: findings.some(f => f.level === 'block') ? 'bad' : 'ok', blockCount: findings.filter(f => f.level === 'block').length, warnCount: 0, findings: findings.map(f => ({ ...f, fixable: false })) };
+  }
 
   if (!shots.length) {
     findings.push({ level: 'block', code: 'empty-video', where, detail: '分镜为空——空壳' });

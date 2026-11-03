@@ -127,6 +127,7 @@ function register(ipcMain, getDeps) {
       const instruction = String(payload.instruction || '').trim();
       if (!instruction) return { success: false, error: '请输入修改指令（例如：第3镜时长改成8秒，口播再口语化一点）' };
       const currentPlan = payload.currentPlan;
+      if (currentPlan?._introPackage) throw new Error('此方案由微课策划助手创建，请在 JOJO 微课策划窗口讨论并比较新候选；不套用旧版90–150秒自动修订。');
       if (!currentPlan || !Array.isArray(currentPlan.storyboard) || currentPlan.storyboard.length === 0) {
         return { success: false, error: '当前没有可修改的方案——请先点「生成完整方案」' };
       }
@@ -195,6 +196,7 @@ function register(ipcMain, getDeps) {
         .filter((a) => a.type === 'video_prompt' && a.status !== 'deleted' && Number(a.metadata?.lessonNumber) === lessonNumber)
         .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
       if (!artifact) return { success: false, error: `第 ${lessonNumber} 节没有微课方案` };
+      if (artifact.content?._introPackage) return { success: false, error: '请在 JOJO 微课策划窗口修订本节制作包，再由老师核对采用。' };
       const before = reviewSvc.reviewVideoLesson(artifact);
       const { instruction, fixableCount, skipped } = autofix.buildVideoCombinedInstruction(before.findings);
       if (!fixableCount) return { success: true, data: { nothingToFix: true, before: before.findings, skipped, lessonNumber } };
@@ -269,11 +271,19 @@ function register(ipcMain, getDeps) {
       if (!Number.isFinite(artifactId) || artifactId <= 0) return { success: false, error: 'artifactId 无效' };
       if (!db.updateArtifact) return { success: false, error: 'db.updateArtifact 不存在' };
 
+      const current = await db.getArtifactById(artifactId);
+      if (!current || Number(current.notebookId) !== notebookId || current.type !== 'video_prompt' || current.status === 'deleted') throw new Error('本课程的微课方案不存在');
+      if (current.content?._introPackage) {
+        const planner = require('../../services/micro-planner.service');
+        const s = await planner.read(db, { notebookId, lessonNumber: require('../../v2/artifact-lesson').getArtifactLessonNumber(current) });
+        if (s.sourceVersion !== current.content._introPackage.sourceVersion || current.dirty) throw new Error('课件或讲稿已变化，请在JOJO策划窗口重新核对并采用新方案');
+        planner.validatePlan(current.content._introPackage, s, current.content._introPackage.durationSec);
+      }
       await db.updateArtifact(artifactId, {
         confirmed: true,
         status: 'confirmed',
         confirmedAt: new Date().toISOString(),
-      });
+      }, { expectedRevision: require('../../services/artifact-revision.service').version(current) });
 
       // v4.3.3 Codex #5：上游 video 改 → 下游 report 标 dirty
       if (typeof db.markDownstreamDirty === 'function') {

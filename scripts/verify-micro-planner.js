@@ -1,0 +1,74 @@
+'use strict';
+const assert = require('assert/strict'), fs = require('fs'), os = require('os'), path = require('path');
+process.env.YUKE_PG_URL = 'pglite://memory';
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'yuke-micro-planner-'));
+require('../src/main/host/electron').__setHost({ app: { getPath: () => tmp, isPackaged: false } });
+const Pg = require('../src/main/database/db-pg'), Json = require('../src/main/database/db-simple');
+const svc = require('../src/main/services/micro-planner.service');
+const { buildSync } = require('esbuild');
+const code = buildSync({ entryPoints: [path.resolve('src/renderer/src/v2/workbench/lesson-matrix.js')], bundle: true, format: 'cjs', write: false }).outputFiles[0].text;
+const exportsHolder = { exports: {} }; new Function('module', 'exports', code)(exportsHolder, exportsHolder.exports);
+const { buildLessonMatrix } = exportsHolder.exports;
+const { isArtifactConfirmed } = require('../src/main/v2/contracts');
+async function run(db, name) {
+  const nb = await db.createNotebook({ name: '片头隔离测试' }), p = { notebookId: nb.id, lessonNumber: 1 };
+  const ids = [];
+  for (const [stage, type] of [['design','design_doc'],['ppt','ppt_outline'],['lecture','lecture_final']]) {
+    const a = await db.createArtifact({ notebookId: nb.id, stage, type, confirmed: true, status: 'confirmed', metadata: { lessonNumber: 1 }, content: { finalScript: '先澄清需求再选择方案。'.repeat(20), title: '需求访谈', imageBase64: 'PRIVATE-BINARY-NOT-SENT' } }); ids.push(a.id);
+  }
+  const shot = (method, seconds, i) => ({ seconds, method, visual: '老师展示需求卡', narration: '先把需求说清楚，再选择适合的方案。', prompt: method === 'ai' ? '需求卡示意，非真实客户资料' : '', sources: [String(ids[1]), String(ids[2])], review: '核对是否与本节需求访谈任务相符' });
+  const plan = { title: '从问题到范围', goal: '引出需求澄清任务', shots: [shot('ai',10),shot('teacher',25),shot('slide',25)], teacherTasks: ['准备老师录音并按实际语速校准时长'] };
+  let sent, output = { reply: '可以先提问，再展示范围卡。', plan }, calls = 0;
+  const client = { endpointId: 'isolated-fixture', lastMeta: { model: 'fixture', provider: 'fixture' }, chatJson: async x => { calls++; sent = x; return output; } };
+  const request = async mode => { const s = svc.publicState(await svc.read(db,p)); return { ...p, sourceVersion: s.sourceVersion, sessionVersion: s.sessionVersion, mode, durationSec:60, message:'请策划一分钟教师口播片头' }; };
+  const candidate = await svc.chat(db, await request('plan'), client);
+  assert.equal(sent.userPrompt.includes('PRIVATE-BINARY-NOT-SENT'),false);
+  assert.equal((await db.getArtifactsByNotebook(nb.id)).filter(a=>a.type==='video_prompt').length,0,'candidate must not write target');
+  assert.equal(candidate.proposal.plan.shots.length,3);
+  assert.equal((await svc.read(db,{...p,lessonNumber:2})).sources.some(x=>x.usable),false,'no cross-lesson fallback');
+  const n=calls; await assert.rejects(()=>svc.chat(db,{...p,sourceVersion:'old',message:'test'},client),/已变化/); assert.equal(calls,n);
+  await assert.rejects(()=>svc.apply(db,{...p,proposalId:candidate.proposal.id}),/明确采用/);
+  const bad = structuredClone(plan); bad.shots[0].sources=['invented'];
+  await assert.rejects(()=>svc.apply(db,{...p,proposalId:candidate.proposal.id,accepted:true,plan:bad}),/缺少本节/);
+  const edited=structuredClone(plan);edited.shots[1].narration='老师手动修订后的口播';
+  const applied=await svc.apply(db,{...p,proposalId:candidate.proposal.id,accepted:true,plan:edited});
+  const a=await db.getArtifactById(applied.artifactId);
+  assert.equal(a.confirmed,false);assert.equal(a.status,'draft');assert.equal(a.metadata.lessonNumber,1);
+  assert.equal(a.content.narrationScript.body[1].narration,'老师手动修订后的口播');
+  assert.equal(svc.publicState(await svc.read(db,p)).proposal.plan.shots[1].narration,'老师手动修订后的口播','saved candidate download must retain teacher edits');
+  assert.equal(a.content.jimengPrompts.length,1,'teacher/slide shots do not require AI prompts');
+  assert.equal(require('../src/main/services/batch-review.service').reviewVideoLesson(a).blockCount,0);
+  assert.equal((await svc.apply(db,{...p,proposalId:candidate.proposal.id,accepted:true})).alreadyApplied,true);
+  const confirmationHandlers=new Map();
+  require('../src/main/ipc/v2/micro-video.handlers').register({handle:(ch,fn)=>confirmationHandlers.set(ch,fn)},()=>({db}));
+  const confirm=()=>confirmationHandlers.get('v2:confirmMicroVideo')({}, {...p,artifactId:applied.artifactId});
+  assert.equal((await confirm()).success,true,'new 60-second package can be explicitly confirmed');
+  assert.equal((await db.getArtifactById(applied.artifactId)).confirmed,true);
+  const next=await svc.chat(db,await request('plan'),client);
+  await db.updateArtifact(ids[2],{content:{finalScript:'老师更新了讲稿，旧方案应当过期。'.repeat(12)}});
+  assert.equal((await confirm()).success,false,'changed upstream cannot confirm the stale package');
+  await assert.rejects(()=>svc.apply(db,{...p,proposalId:next.proposal.id,accepted:true}),/已过期/);
+  await db.updateArtifact(ids[2],{confirmed:false,status:'draft'});
+  await assert.rejects(()=>request('plan').then(r=>svc.chat(db,r,client)),/先确认/);
+  output={reply:'两个方向供老师选择'};
+  assert.equal((await svc.chat(db,await request('discuss'),client)).proposal,null);
+  output='{invalid';await assert.rejects(()=>request('discuss').then(r=>svc.chat(db,r,client)));
+  await assert.rejects(()=>svc.read(db,{...p,notebookId:nb.id+99999}),/无权访问/);
+  const handlers=new Map();
+  for(const mod of ['quiz','homework'])require(`../src/main/ipc/v2/${mod}.handlers`).register({handle:(ch,fn)=>handlers.set(ch,fn)},()=>({db}));
+  for (const stage of ['quiz','homework']) {
+    const a=await db.createArtifact({notebookId:nb.id,type:`${stage}_set`,stage,confirmed:true,status:'confirmed',metadata:{lessonNumber:1},content:{questions:[],tasks:[]}});
+    await db.createArtifact({notebookId:nb.id,type:`${stage}_set`,stage,status:'deleted',metadata:{lessonNumber:1},content:{}});
+    const load=async()=>{const r=await handlers.get(`v2:${stage}List`)(null,nb.id);assert.equal(r.success,true);return r.data[stage==='quiz'?'quizzes':'homeworks'];};
+    const rows=await load();assert.equal(rows.length,1);assert.equal(rows[0].type,`${stage}_set`);assert.equal(rows[0].metadata.lessonNumber,1);
+    const matrix=items=>buildLessonMatrix({scheduleRows:[{session:1}],stageArtifacts:{[stage]:items},primaryTypes:{[stage]:[`${stage}_set`]},isConfirmed:isArtifactConfirmed});
+    assert.equal(matrix(rows)[0].products[stage],'done');
+    await db.updateArtifact(a.id,{dirty:true});assert.equal(matrix(await load())[0].products[stage],'dirty');
+  }
+  console.log(`${name}: source boundaries, input minimization, explicit adoption, manual edit, version guard, idempotence, JSON failures, quiz/homework green + dirty states PASS`);
+  return nb.id;
+}
+(async()=>{
+ try { await run(new Json(),'JSON'); const db=Pg.fromTenant('micro-planner-test');const id=await run(db,'Postgres');const other=Pg.fromTenant('other');await assert.rejects(()=>svc.read(other,{notebookId:id,lessonNumber:1}),/无权访问/);console.log('Postgres cross-tenant denial PASS'); }
+ finally { await Pg.closeAll(); }
+})().catch(e=>{console.error(e);process.exitCode=1;});

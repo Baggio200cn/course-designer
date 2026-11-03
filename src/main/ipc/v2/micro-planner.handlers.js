@@ -1,0 +1,21 @@
+const planner = require('../../services/micro-planner.service');
+function register(ipcMain, getDeps) {
+  const wrap = fn => async (_event, p = {}) => {
+    try { return { success: true, data: await fn(getDeps(), p) }; }
+    catch (e) { return { success: false, error: e.message }; }
+  };
+  ipcMain.handle('v2:microPlannerRead', wrap(async ({ db }, p) => planner.publicState(await planner.read(db, p))));
+  ipcMain.handle('v2:microPlannerChat', wrap(async ({ db }, p) => {
+    const { resolveProviderConfig, createAiClientByConfig } = require('../../api/provider-config');
+    const config = await resolveProviderConfig({ payload: { notebookId: p.notebookId }, db, purpose: 'micro_planner' });
+    const client = createAiClientByConfig(config);
+    if (!client) throw new Error('请先配置策划模型');
+    return planner.chat(db, p, client);
+  }));
+  ipcMain.handle('v2:microPlannerApply', wrap(async ({ db, syncWorkflowStageAvailability }, p) => {
+    const result = await planner.apply(db, p);
+    try { await syncWorkflowStageAvailability?.(Number(p.notebookId)); } catch (_) { result.message = '草稿已保存，请刷新课程查看状态。'; }
+    return result;
+  }));
+}
+module.exports = { register };

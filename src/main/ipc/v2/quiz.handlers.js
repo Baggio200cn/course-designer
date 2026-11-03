@@ -297,10 +297,12 @@ function register(ipcMain, getDeps) {
       if (!Number.isFinite(id) || id <= 0) return { success: false, error: 'notebookId 无效' };
       const items = await db.listArtifacts({ notebookId: id });
       const quizzes = items
-        .filter((a) => a.type === 'quiz_set' && a.stage === 'quiz')
+        .filter((a) => a.type === 'quiz_set' && a.stage === 'quiz' && a.status !== 'deleted')
         .sort((a, b) => (Number(a.metadata?.lessonNumber) || 0) - (Number(b.metadata?.lessonNumber) || 0))
         .map((a) => ({
           id: a.id,
+          type: a.type, stage: a.stage, status: a.status, dirty: a.dirty === true,
+          metadata: { ...a.metadata, lessonNumber: require('../../v2/artifact-lesson').getArtifactLessonNumber(a) },
           lessonNumber: Number(a.metadata?.lessonNumber) || 0,
           topic: a.metadata?.topic || '',
           totalQuestions: (a.content?.questions || []).length,

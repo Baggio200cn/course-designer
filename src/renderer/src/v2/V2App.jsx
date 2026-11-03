@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ImagePromptReview from './workbench/ImagePromptReview';
 import visualReview from '../../../shared/ppt-visual-review';
 import MomaApiSettings from './components/MomaApiSettings';
+import MicroPlannerHost from './assistant/MicroPlannerHost';
 import ProviderSelector from './components/ProviderSelector';
 import { compositePageSlide } from './slide-compositor';   // 2026-09-27 合成模块（页面端 / 服务器端同源）
 import { normalizeBatchImagePage, isServerImageRun, startServerImageRun, stopServerImageRun, watchServerImageRun, imageRunIsLive, imageRunSummary } from './workbench/image-batch';   // 2026-09-27 配图批量交给服务器
@@ -64,7 +65,6 @@ import {
   stripBakedImageSafety,
   getPptPageTaskId,
   videoPrompt,
-  buildFullVideoPrompt,
   buildSimulationBrief,
 } from './stage-helpers';
 
@@ -2859,7 +2859,6 @@ export default function V2App() {
   };
 
   const handleOpenJimeng = async () => {
-    await handleCopyJimengPrompts();   // F23：带走整段长视频提示词（原 handleCopyVideoPrompt 是 legacy videoState 源，早已不含当前方案）
     await openExternal(JIMENG_URL);
   };
 
@@ -3712,15 +3711,6 @@ export default function V2App() {
       ? '微课视频方案已确认，实施报告阶段已解锁。'
       : '微课视频方案已确认。实施报告需"教学课件 / 课堂讲稿 / 在线测验 / 课后作业 / 微课视频"等前置阶段全部点过"确认"才解锁——请检查上方卡片是否还有未确认的阶段。');
   };
-  // 2026-08-26 F23：即梦已支持一条提示词生成 3 分钟多镜头长视频——复制物改为
-  //   整段长视频提示词（buildFullVideoPrompt 确定性拼装，旧方案也能用）
-  const handleCopyJimengPrompts = async () => {
-    const mv = microVideoState.microVideo;
-    const text = mv ? buildFullVideoPrompt(mv) : '';
-    if (!text) { window.alert('请先生成方案。'); return; }
-    try { await navigator.clipboard.writeText(text); setAssistantStatus('已复制整段长视频提示词（即梦选「超长视频」/16:9，一次生成整条片头）。'); }
-    catch { window.alert('复制失败。'); }
-  };
   // 簇B-3（2026-06-07）：单节微课方案生成（按节取 PPT 不错位）+ 确认，供批量循环。
   //   不走 microVideoState（避免污染老师当前编辑态），直接拿返回 artifactId 即时确认。
   const handleBatchGenerateMicroVideoLesson = async (lesson) => {
@@ -4205,7 +4195,6 @@ export default function V2App() {
                 handleConfirmMicroVideo={handleConfirmMicroVideo}
                 handleOpenJimeng={handleOpenJimeng}
                 handleOpenYukeStudio={handleOpenYukeStudio}
-                handleCopyJimengPrompts={handleCopyJimengPrompts}
                 artifacts={videoArtifacts}
                 dt={dt}
                 api={api}
@@ -4337,6 +4326,7 @@ export default function V2App() {
   return (
    <SessionProvider api={api} notebookId={selectedNotebookId}>
     <div className="v2-shell">
+      {selectedNotebookId && !lessonFirst && flowEntry.view !== 'flow' && <MicroPlannerHost notebookId={selectedNotebookId} lessonNumber={wbLesson} courseName={selectedNotebook?.name || ''} stage={currentStage} onApplied={() => loadNotebookContext(selectedNotebookId)} />}
       {/* v4.5.0 开场屏（分场景：首次/更新后 10s · 日常 1.8s · 可跳过） */}
       {showSplash && <Splash onDone={() => setShowSplash(false)} />}
       {/* v4.5.0：首页有自己的顶栏（yk-home-top），仅工作区显示 shell 顶栏——修 v4.4.0 双顶栏 */}
@@ -4359,10 +4349,10 @@ export default function V2App() {
       {!selectedNotebookId ? (
         <HomeView notebooks={notebooks} onSelect={setSelectedNotebookId} onDelete={deleteNotebookAction} onCreateClick={() => setShowCreate(true)} onApiClick={() => { loadApiForm(); setShowApi(true); }} onHelpClick={() => setShowHelp(true)} flowEntry={flowEntry} />
       ) : flowEntry.view === 'flow' ? (
-        <CourseFlowShell api={api} entry={flowEntry} workbench={{ shellProps, stageNodes }} />
+        <CourseFlowShell api={api} entry={flowEntry} workbench={{ shellProps: { ...shellProps, plannerControl: <MicroPlannerHost notebookId={selectedNotebookId} lessonNumber={wbLesson} courseName={selectedNotebook?.name || ''} stage={currentStage} onApplied={() => loadNotebookContext(selectedNotebookId)} /> }, stageNodes }} />
       ) : lessonFirst ? (
         <>
-          <LessonWorkbench {...shellProps}>{stageNodes}</LessonWorkbench>
+          <LessonWorkbench {...shellProps} plannerControl={<MicroPlannerHost notebookId={selectedNotebookId} lessonNumber={wbLesson} courseName={selectedNotebook?.name || ''} stage={currentStage} onApplied={() => loadNotebookContext(selectedNotebookId)} />}>{stageNodes}</LessonWorkbench>
           <div className="wb-drawer-host">{contextDrawerEl}</div>
         </>
       ) : (

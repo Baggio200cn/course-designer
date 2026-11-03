@@ -260,10 +260,12 @@ function register(ipcMain, getDeps) {
       if (!Number.isFinite(id) || id <= 0) return { success: false, error: 'notebookId 无效' };
       const items = await db.listArtifacts({ notebookId: id });
       const homeworks = items
-        .filter((a) => a.type === 'homework_set' && a.stage === 'homework')
+        .filter((a) => a.type === 'homework_set' && a.stage === 'homework' && a.status !== 'deleted')
         .sort((a, b) => (Number(a.metadata?.lessonNumber) || 0) - (Number(b.metadata?.lessonNumber) || 0))
         .map((a) => ({
           id: a.id,
+          type: a.type, stage: a.stage, status: a.status, dirty: a.dirty === true,
+          metadata: { ...a.metadata, lessonNumber: require('../../v2/artifact-lesson').getArtifactLessonNumber(a) },
           lessonNumber: Number(a.metadata?.lessonNumber) || 0,
           topic: a.metadata?.topic || '',
           totalTasks: (a.content?.tasks || []).length,

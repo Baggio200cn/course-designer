@@ -24,6 +24,11 @@ const num = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n
 
 /** 整段长视频提示词（时间轴多镜头，一次生成不用拼接） */
 function buildFullVideoPrompt(mv) {
+  if (mv?._introPackage?.schemaVersion === 1) {
+    const p = mv._introPackage;
+    return [`《${p.title}》微课片头制作计划，总时长${p.durationSec}秒。按镜头制作后剪辑合成，不是一次视频生成请求。`,
+      ...p.shots.map(s => `镜头${s.id} · ${s.seconds}秒 · ${s.method}\n画面：${s.visual}\n口播：${s.narration}\n${s.prompt ? `提示词：${s.prompt}\n` : ''}核对：${s.review}`)].join('\n\n');
+  }
   const shots = Array.isArray(mv?.storyboard) ? mv.storyboard : [];
   const prompts = Array.isArray(mv?.jimengPrompts) ? mv.jimengPrompts : [];
   if (!shots.length) return '';
