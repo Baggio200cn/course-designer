@@ -4,25 +4,29 @@ import { METHOD_LABELS, exportMicroPackage } from './micro-package';
 import IntroPlanView from './IntroPlanView';
 import MicroPlannerBatch from './MicroPlannerBatch';
 import './micro-planner.css';
+
 export default function MicroPlannerPage({ context, api = window.electronAPI, onSaved, onSelectLesson }) {
-  const [state, setState] = useState(null);
-  const connected = Boolean(context?.notebookId && context?.lessonNumber);
-  const [message, setMessage] = useState(''), [duration, setDuration] = useState(60), [busy, setBusy] = useState(false), [error, setError] = useState(''), [receipt, setReceipt] = useState(''), [accepted, setAccepted] = useState(false), [elapsed, setElapsed] = useState(0);
-  const request = useRef(0), contextRef = useRef(null), edited = useRef(false), operating = useRef(false);
-  const editVersion = useRef(0);
+  const [state, setState] = useState(null), [message, setMessage] = useState('');
+  const [duration, setDuration] = useState(60), [busy, setBusy] = useState(''), [elapsed, setElapsed] = useState(0);
+  const [error, setError] = useState(''), [receipt, setReceipt] = useState('');
+  const [historyResult, setHistoryResult] = useState(null), [editing, setEditing] = useState(false), [showBatch, setShowBatch] = useState(false);
+  const request = useRef(0), contextRef = useRef(null), edited = useRef(false), operating = useRef(false), editVersion = useRef(0), messagesRef = useRef(null);
   contextRef.current = context;
+  const connected = Boolean(context?.notebookId && context?.lessonNumber);
   const load = async ctx => {
     const seq = ++request.current, editAtStart = editVersion.current;
     try {
       const r = await api.microPlannerReadV2(ctx);
       if (seq !== request.current || editAtStart !== editVersion.current) return;
       if (!r?.success) throw new Error(r?.error || '读取失败');
-      setState(r.data); setDuration(r.data.proposal?.plan?.durationSec || r.data.currentPlan?._introPackage?.durationSec || 60); edited.current = false; setAccepted(false); setError('');
+      setState(r.data); setDuration(r.data.proposal?.plan?.durationSec || r.data.currentPlan?._introPackage?.durationSec || 60);
+      edited.current = false; setHistoryResult(null); setEditing(false); setError('');
     } catch (e) { if (seq === request.current) setError(e.message); }
   };
   useEffect(() => {
-    ++request.current; operating.current = false; edited.current = false; setState(null); setAccepted(false); setMessage(''); setReceipt(''); setError(''); setBusy(false);
-    if (context?.notebookId && context?.lessonNumber) load(context);
+    ++request.current; operating.current = false; edited.current = false;
+    setState(null); setMessage(''); setReceipt(''); setError(''); setBusy(''); setHistoryResult(null); setEditing(false); setShowBatch(false);
+    if (connected) load(context);
     return () => { ++request.current; };
   }, [context?.notebookId, context?.lessonNumber]);
   useEffect(() => {
@@ -31,95 +35,118 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
     const id = setInterval(() => setElapsed(Math.floor((Date.now() - start) / 1000)), 1000);
     return () => clearInterval(id);
   }, [busy]);
+  useEffect(() => { const el = messagesRef.current; if (el) el.scrollTop = el.scrollHeight; }, [state?.messages?.length, busy]);
   useEffect(() => {
     const off = api?.onInvalidate?.(event => {
       if (!operating.current && !edited.current && Number(event?.notebookId) === Number(contextRef.current?.notebookId)) load(contextRef.current);
     });
     return typeof off === 'function' ? off : undefined;
-  }, [busy]);
-  const operate = async mode => {
+  }, [api]);
+  const savedPlan = state?.currentPlan?._introPackage;
+  const candidate = Boolean(state?.proposal?.plan && !state.proposal.appliedArtifactId);
+  const staleCandidate = candidate && (state.proposal.sourceVersion !== state.sourceVersion || (state.proposal.targetVersion || null) !== state.targetVersion);
+  const latestPlan = candidate ? state.proposal.plan : savedPlan, plan = historyResult?.plan || latestPlan;
+  const canPlan = ['ppt_outline', 'lecture_final'].every(type => state?.sources?.some(x => x.type === type && x.usable));
+  const confirmed = Boolean(!candidate && state?.target?.confirmed && !state.target.stale && !state.target.dirty);
+  const send = async () => {
+    if (operating.current || !message.trim() || !state) return;
     const seq = ++request.current, ctx = context;
-    operating.current = true; setBusy(true); setError(''); setReceipt(''); setAccepted(false);
+    operating.current = true; setBusy('reply'); setError(''); setReceipt(''); setHistoryResult(null); setShowBatch(false); setEditing(false);
     try {
-      const r = await api.microPlannerChatV2({ ...ctx, mode, durationSec: duration, message: message.trim() || '请依据当前讨论生成教师口播片头制作包。', sourceVersion: state.sourceVersion, sessionVersion: state.sessionVersion,
-        ...(state.proposal && !state.proposal.appliedArtifactId && state.proposal.sourceVersion === state.sourceVersion && (state.proposal.targetVersion || null) === state.targetVersion ? { draftPlan: state.proposal.plan } : {}) });
+      // One send action: ready sources produce a reply and the updated package together.
+      const r = await api.microPlannerChatV2({ ...ctx, mode: canPlan ? 'plan' : 'discuss', durationSec: duration,
+        message: message.trim(), sourceVersion: state.sourceVersion, sessionVersion: state.sessionVersion,
+        ...(candidate && !staleCandidate ? { draftPlan: state.proposal.plan } : {}) });
       if (seq !== request.current) return;
-      if (!r?.success) throw new Error(r?.error || '策划未完成');
+      if (!r?.success) throw new Error(r?.error || '回复未完成，请稍后再试');
       edited.current = false; setState(r.data); setMessage('');
     } catch (e) { if (seq === request.current) setError(e.message); }
-    finally { if (seq === request.current) { operating.current = false; setBusy(false); } }
+    finally { if (seq === request.current) { operating.current = false; setBusy(''); } }
   };
-  const adopt = async () => {
-    const seq = ++request.current; operating.current = true; setBusy(true); setError('');
+  const save = async (finalize = false) => {
+    if (operating.current || historyResult) return;
+    const seq = ++request.current, ctx = context;
+    operating.current = true; setBusy(finalize ? 'confirm' : 'save'); setError(''); setReceipt('');
+    let persisted = false;
     try {
-      const r = await api.microPlannerApplyV2({ ...context, proposalId: state.proposal.id, plan: state.proposal.plan, accepted });
-      if (seq !== request.current) return;
-      if (!r?.success) throw new Error(r?.error || '保存失败');
-      setReceipt('制作包已保存为本节草稿，请审阅右侧已保存方案并确认。'); edited.current = false; operating.current = false; setBusy(false); onSaved?.(); await load(context);
+      let artifactId = state.target?.id;
+      if (candidate) {
+        // The explicit save/confirm click adopts the displayed draft. Chat never confirms.
+        const r = await api.microPlannerApplyV2({ ...ctx, proposalId: state.proposal.id, plan: state.proposal.plan, accepted: true });
+        if (seq !== request.current) return;
+        if (!r?.success) throw new Error(r?.error || '保存失败');
+        artifactId = r.data.artifactId; persisted = true; edited.current = false;
+      }
+      if (finalize) {
+        const r = await api.confirmMicroVideoV2({ notebookId: ctx.notebookId, artifactId });
+        if (seq !== request.current) return;
+        if (!r?.success) throw new Error(r?.error || '草稿已保存，但确认失败，请核对后重试');
+        persisted = true;
+      }
+      if (seq === request.current) setReceipt(finalize ? '本节片头包已确认，可以下载，也可以批量制作其他课次。' : '已保存为本节草稿，可继续聊天修改。');
     } catch (e) { if (seq === request.current) setError(e.message); }
-    finally { if (seq === request.current) { operating.current = false; setBusy(false); } }
+    finally {
+      if (persisted && seq === request.current) {
+        try {
+          const r = await api.microPlannerReadV2(ctx);
+          if (seq === request.current && r?.success) { setState(r.data); setEditing(false); onSaved?.(); }
+          else if (seq === request.current) setError('保存已完成，但页面刷新失败，请点击刷新核对。');
+        } catch (e) { if (seq === request.current) setError('保存已完成，但页面刷新失败：' + e.message); }
+      }
+      if (seq === request.current) { operating.current = false; setBusy(''); }
+    }
   };
-  const confirm = async () => {
-    const seq = ++request.current; operating.current = true; setBusy(true); setError('');
-    try {
-      const r = await api.confirmMicroVideoV2({ notebookId: context.notebookId, artifactId: state.target.id });
-      if (seq !== request.current) return;
-      if (!r?.success) throw new Error(r?.error || '确认失败');
-      setReceipt('本节微课片头方案已确认。实际视频仍需制作与审核。'); operating.current = false; setBusy(false); onSaved?.(); await load(context);
-    } catch (e) { if (seq === request.current) setError(e.message); }
-    finally { if (seq === request.current) { operating.current = false; setBusy(false); } }
+  const editShot = (id, field, value) => {
+    editVersion.current++; edited.current = true;
+    setState(old => ({ ...old, proposal: { ...old.proposal, plan: { ...old.proposal.plan,
+      shots: old.proposal.plan.shots.map(s => s.id === id ? { ...s, [field]: value } : s) } } }));
   };
-  const plan = state?.proposal?.plan, candidate = Boolean(plan && !state.proposal.appliedArtifactId);
-  const staleCandidate = candidate && (state.proposal.sourceVersion !== state.sourceVersion || (state.proposal.targetVersion || null) !== state.targetVersion);
-  const savedPlan = state?.currentPlan?._introPackage;
-  const canPlan = ['ppt_outline', 'lecture_final'].every(type => state?.sources?.some(x => x.type === type && x.usable));
-  const editShot = (id, field, value) => { editVersion.current++; edited.current = true; setAccepted(false); setState(old => ({ ...old, proposal: { ...old.proposal, plan: { ...old.proposal.plan, shots: old.proposal.plan.shots.map(s => s.id === id ? { ...s, [field]: value } : s) } } })); };
+  const currentStale = staleCandidate || (!candidate && (state?.target?.stale || state?.target?.dirty));
   return <section className="mp-page" data-testid="micro-planner-workspace">
-    <header className="mp-head"><img src={westie} alt="JOJO 西高地策划助手"/><div><h2>JOJO · 微课片头工作台</h2><p>讨论方向 → 编辑制作包 → 保存并确认 → 下载交接</p></div></header>
-    {!connected ? <p>请先在左侧选择一门课和课次。</p> : <>
-      <section className="mp-context"><strong>{context.courseName} · 第 {context.lessonNumber} 节</strong><p>与左侧课次同步，对话和制作包按节保存。切换前请保存候选中的手动修改。</p><button disabled={busy} onClick={() => { if (!edited.current || window.confirm('候选中有未保存的修改，刷新会放弃这些修改，是否继续？')) load(context); }}>刷新来源与对话</button></section>
-      {error && <p className="mp-error" role="alert">{error}</p>}{receipt && <p role="status" className="mp-success">{receipt}</p>}
-      {state && <>
-        <div className="mp-columns">
+    <header className="mp-head"><img src={westie} alt="JOJO 西高地策划助手"/><div><h2>和 JOJO 聊聊这节课的开场</h2><small>{context?.courseName} · 第 {context?.lessonNumber} 节</small></div>
+      {state && <details className="mp-source-menu"><summary>已连接本节资料</summary><section aria-label="本节来源" className="mp-sources">{state.sources.map(s => <details key={s.type}><summary><b>{s.label}</b><span>{s.state}</span></summary><p>{s.title}</p><pre>{s.preview || '此项尚未确认，暂不作为依据。'}</pre>{s.previewTruncated && <small>本处展示前24000字。</small>}</details>)}<button disabled={Boolean(busy)} onClick={() => { if (!edited.current || window.confirm('有未保存的手动修改，刷新会放弃这些修改，是否继续？')) load(context); }}>刷新来源与对话</button></section></details>}
+    </header>
+    {!connected ? <p>请先选择课程和课次。</p> : !state ? <p role="status">正在读取本节对话…{error}</p> : <>
+      <div className="mp-columns">
         <aside className="mp-dialogue" aria-label="JOJO 助手对话">
-        <h3>与 JOJO 讨论</h3>
-        <section aria-label="本节来源" className="mp-sources">{state.sources.map(s => <details key={s.type}><summary><b>{s.label}</b><span>{s.state}</span></summary><p>{s.title}</p><pre>{s.preview || '尚无已确认的内容可引用，请到对应环节准备并确认。'}</pre>{s.previewTruncated && <small>本处展示前24000字；完整内容请查看对应环节。</small>}</details>)}</section>
-        {!canPlan && <p>可以先讨论方向；制作包需要本节课件与讲稿均已确认。</p>}
-        <section className="mp-messages" aria-label="策划对话">{state.messages.length ? state.messages.map((m, i) => <article key={i} className={m.role}><b>{m.role === 'user' ? '老师' : 'JOJO'}</b><p>{m.text}</p></article>) : <p>先聊这节课的开场：给谁看、要引出什么问题、用老师口播还是演示画面。已确认的课件和讲稿可直接作为依据。</p>}</section>
-        <label htmlFor="mp-message">这次想怎么做</label><textarea id="mp-message" rows={3} value={message} maxLength={4000} onChange={e => setMessage(e.target.value)} placeholder="例如：先给两种开场方向，再用1分钟引出本节的实践任务。" disabled={busy}/>
-        <div className="mp-actions"><label>片头时长 <select value={duration} disabled={busy} onChange={e => setDuration(Number(e.target.value))}>{[30,45,60,90].map(n => <option key={n} value={n}>{n}秒</option>)}</select></label>
-          <button onClick={() => operate('discuss')} disabled={busy || !connected || !message.trim()}>发送讨论</button>
-          <button className="mp-primary" onClick={() => operate('plan')} disabled={busy || !connected || !canPlan}>{candidate || savedPlan ? '按对话修改方案' : '生成制作包候选'}</button></div>
-        {busy && <p role="status">正在处理 · {elapsed}秒。策划调用会登记在课程过程表中；不会自动重试或生成付费视频。</p>}
-        </aside>
-        <div className="mp-result" aria-label="微课片头工作区">
-        <h3>{candidate ? '本次候选 · 待保存' : savedPlan ? '已保存方案' : '制作结果'}</h3>
-        {!candidate && !savedPlan && <p className="mp-empty">先在左侧讨论方向，再生成制作包。口播、分镜与修改结果将在这里显示。</p>}
-        {candidate && <section className="mp-proposal" aria-label="制作包候选"><h2>{plan.title} · {plan.durationSec}秒</h2><p>{plan.goal}</p>
-          {staleCandidate && <p className="mp-error">来源或已保存方案已变化，这份候选不能采用。请在左侧重新生成方案。</p>}
-          <p>候选使用 {state.proposal.model || '已配置的策划模型'}。这是制作方案，尚未生成视频。</p>
-          <details><summary>与当前微课方案比较</summary><div className="mp-diff"><div><h3>当前已保存</h3><pre>{JSON.stringify(state.currentPlan?._introPackage || state.currentPlan || '尚无方案', null, 2)}</pre></div><div><h3>本次候选</h3><pre>{JSON.stringify(plan, null, 2)}</pre></div></div></details>
-          {plan.shots.map(s => <article className="mp-shot" key={s.id}><h3>镜头 {s.id} · {s.seconds}秒 · {METHOD_LABELS[s.method]}</h3>
-            <label>画面<textarea aria-label={`镜头${s.id}画面`} rows={2} value={s.visual} disabled={busy || Boolean(state.proposal.appliedArtifactId)} onChange={e => editShot(s.id, 'visual', e.target.value)}/></label>
-            <label>口播<textarea aria-label={`镜头${s.id}口播`} rows={2} value={s.narration} disabled={busy || Boolean(state.proposal.appliedArtifactId)} onChange={e => editShot(s.id, 'narration', e.target.value)}/></label>
-            {s.prompt && <label>提示词<textarea aria-label={`镜头${s.id}提示词`} rows={2} value={s.prompt} disabled={busy || Boolean(state.proposal.appliedArtifactId)} onChange={e => editShot(s.id, 'prompt', e.target.value)}/></label>}
-            <small>口播约{s.narration.replace(/\s/g, '').length}字 / {s.seconds}秒，请试读校时。来源：{s.sources.map(id => state.sources.find(x => String(x.id) === String(id))?.label || id).join('、')}</small><p className="mp-review">需核对：{s.review}</p></article>)}
-          <h3>教师准备</h3><ul>{plan.teacherTasks.map((t,i) => <li key={i}>{t}</li>)}</ul>
-        </section>}
-        {!candidate && savedPlan && <IntroPlanView plan={savedPlan} stale={state.target?.stale || state.target?.dirty}/>}
-        {state.currentPlan && !state.currentPlan._introPackage && <details className="mp-legacy"><summary>查看已保存的旧版方案（只读）</summary><p>旧内容仍保留在课程中。通过左侧助手生成新候选，比较后再采用。</p><pre>{JSON.stringify(state.currentPlan, null, 2)}</pre></details>}
-        </div></div>
-        <footer className="mp-footer" aria-label="方案保存与输出">
-          {candidate && <label className="mp-check"><input type="checkbox" checked={accepted} onChange={e => setAccepted(e.target.checked)} disabled={busy}/><span>我已比较方案，采用为本节草稿；内容与视频仍需审阅。</span></label>}
-          <div className="mp-actions">
-            {candidate && <button onClick={adopt} disabled={busy || !accepted || staleCandidate}>保存为本节草稿</button>}
-            <button className="mp-primary" onClick={confirm} disabled={busy || candidate || !savedPlan || !state.target?.id || state.target?.confirmed || state.target?.stale || state.target?.dirty}>{state.target?.confirmed && !candidate && !state.target?.stale ? '已确认本节方案' : '确认本节方案'}</button>
-            <button disabled={busy || (!candidate && !savedPlan)} onClick={() => exportMicroPackage(candidate ? state.proposal : { plan: savedPlan, sourceVersion: savedPlan.sourceVersion }, state).catch(e => setError(e.message))}>输出制作包 ZIP</button>
+          <section className="mp-messages" ref={messagesRef} aria-label="策划对话" aria-live="polite">
+            <article className="assistant mp-welcome"><b>JOJO</b><p>{canPlan ? '本节课件和讲稿已连接。想怎样开场？告诉我您的想法，我会边聊边更新右边的片头包，满意后再确认。' : '我们可以先聊开场。请先确认本节课件与讲稿，我才能据此写完整片头包。'}</p></article>
+            {state.messages.map((m,i) => <article key={i} className={m.role}><b>{m.role === 'user' ? '您' : 'JOJO'}</b><p>{m.text}</p>{m.result && <button className="mp-result-link" onClick={() => { setHistoryResult(m.result.id === state.proposal?.id ? null : m.result); setEditing(false); setShowBatch(false); }}>查看这轮片头包</button>}</article>)}
+            {busy === 'reply' && <><article className="user"><b>您</b><p>{message}</p></article><article className="assistant"><p role="status">JOJO 正在回复并整理本轮结果 · {elapsed}秒</p></article></>}
+            {error && <p className="mp-error" role="alert">{error}</p>}
+          </section>
+          <div className="mp-compose">
+            <label className="mp-sr-only" htmlFor="mp-message">这次想怎么做</label>
+            <textarea id="mp-message" rows={3} value={message} maxLength={4000} disabled={Boolean(busy)} onChange={e => setMessage(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} placeholder="直接聊天，例如：开头换成一个提问，口播再自然一点。"/>
+            <div className="mp-compose-actions"><label>片头 <select aria-label="片头时长" value={duration} disabled={Boolean(busy)} onChange={e => setDuration(Number(e.target.value))}>{[30,45,60,90].map(n => <option key={n} value={n}>{n}秒</option>)}</select></label><small>Enter 发送 · Shift+Enter 换行</small><button className="mp-primary" onClick={send} disabled={Boolean(busy) || !message.trim()}>发送</button></div>
           </div>
-          <small>{candidate ? '右侧是候选，保存后才能确认。' : '确认的是制作方案，实际视频仍需制作与审核。'} 输出包需人工交接 JOJO Director，不会自动上传或生成视频。</small>
-        </footer>
-        <MicroPlannerBatch notebookId={context.notebookId} api={api} revision={state.targetVersion} onSelectLesson={n => { if (!edited.current || window.confirm('候选中有未保存修改，请先保存。仍要切换课次吗？')) { if (Number(n) === Number(context.lessonNumber)) load(context); else onSelectLesson?.(n); } }}/>
-      </>}
+        </aside>
+        <section className="mp-result" aria-label="微课片头工作区">
+          <div className="mp-result-head"><h3>{showBatch ? '批量制作与下载' : historyResult ? '以前这轮的结果' : '当前片头包'}</h3>
+            {showBatch || historyResult ? <button onClick={() => { setShowBatch(false); setHistoryResult(null); }}>返回最新结果</button> : candidate && <button disabled={Boolean(busy) || staleCandidate} onClick={() => setEditing(v => !v)}>{editing ? '完成手动编辑' : '手动编辑'}</button>}</div>
+          <div hidden={showBatch}>
+            {!plan && <div className="mp-empty"><img src={westie} alt=""/><p>从一句想法开始。<br/>每轮讨论后的口播、分镜和提示词会显示在这里。</p></div>}
+            {historyResult && <p className="mp-review">正在回看历史版本；保存、确认和下载始终针对最新结果。</p>}
+            {currentStale && !historyResult && <p className="mp-error">本节资料已变化，请发消息让 JOJO 按最新资料调整后再确认。</p>}
+            {plan && !(editing && candidate && !historyResult) && <IntroPlanView plan={plan} stale={false} notice=""/>}
+            {plan && editing && candidate && !historyResult && <section aria-label="制作包编辑"><h3>{plan.title} · {plan.durationSec}秒</h3><p>{plan.goal}</p>{plan.shots.map(s => <article className="mp-shot" key={s.id}><h4>镜头{s.id} · {s.seconds}秒 · {METHOD_LABELS[s.method]}</h4>
+              <label>画面<textarea aria-label={`镜头${s.id}画面`} rows={2} value={s.visual} disabled={Boolean(busy)} onChange={e => editShot(s.id, 'visual', e.target.value)}/></label>
+              <label>口播<textarea aria-label={`镜头${s.id}口播`} rows={2} value={s.narration} disabled={Boolean(busy)} onChange={e => editShot(s.id, 'narration', e.target.value)}/></label>
+              {s.prompt && <label>提示词<textarea aria-label={`镜头${s.id}提示词`} rows={2} value={s.prompt} disabled={Boolean(busy)} onChange={e => editShot(s.id, 'prompt', e.target.value)}/></label>}<small>约{s.narration.replace(/\s/g,'').length}字 / {s.seconds}秒，请试读校时。</small><p>核对：{s.review}</p>
+            </article>)}</section>}
+            {state.currentPlan && !savedPlan && <details className="mp-legacy"><summary>查看原有微课方案</summary><pre>{JSON.stringify(state.currentPlan,null,2)}</pre></details>}
+          </div>
+          <div hidden={!showBatch}><MicroPlannerBatch notebookId={context.notebookId} api={api} revision={state.targetVersion} expanded={showBatch} onSelectLesson={n => { if (!edited.current || window.confirm('有未保存的手动修改，仍要切换吗？')) { setShowBatch(false); if (Number(n) === Number(context.lessonNumber)) load(context); else onSelectLesson?.(n); } }}/></div>
+        </section>
+      </div>
+      <footer className="mp-footer" aria-label="方案保存与输出"><div className="mp-footer-state" role="status">{receipt || (edited.current ? '手动修改尚未保存' : confirmed ? '本节已确认' : latestPlan ? '对话与本轮结果已保存，等待您确认' : '每轮回复会自动保存')}<small>制作包含口播、分镜与提示词；不会自动上传或生成视频。</small></div>
+        <div className="mp-actions">
+          {candidate && <button disabled={Boolean(busy) || currentStale || Boolean(historyResult)} onClick={() => save(false)}>保存草稿</button>}
+          <button className="mp-primary" disabled={Boolean(busy) || !latestPlan || currentStale || confirmed || Boolean(historyResult)} onClick={() => save(true)}>{confirmed ? '已确认本节片头包' : '确认本节片头包'}</button>
+          <button disabled={Boolean(busy) || !latestPlan || Boolean(historyResult)} onClick={() => exportMicroPackage(candidate ? state.proposal : { plan: savedPlan, sourceVersion: savedPlan.sourceVersion },state).catch(e => setError(e.message))}>下载制作包</button>
+          <button disabled={Boolean(busy)} onClick={() => { setHistoryResult(null); setShowBatch(v => !v); }}>批量制作与下载</button>
+        </div>
+      </footer>
     </>}
   </section>;
 }

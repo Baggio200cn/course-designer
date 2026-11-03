@@ -86,7 +86,8 @@ async function chat(db, p, client) {
   if (mode === 'plan' && !before.sources.filter(s => ['ppt_outline', 'lecture_final'].includes(s.type)).every(s => s.usable)) throw new Error('请先确认本节课件与讲稿，再生成制作包');
   const durationSec = Number(p.durationSec) || 60;
   if (![30, 45, 60, 90].includes(durationSec)) throw new Error('片头时长无效');
-  const history = (before.session?.content?.messages || []).slice(-12);
+  // Stored revision snapshots are for teachers, not repeated model context.
+  const history = (before.session?.content?.messages || []).slice(-12).map(({ role, text }) => ({ role, text }));
   const sources = before.sources.filter(s => s.usable).map(({ content, ...s }) => {
     const body = fields(content).map(f => `${f.label}: ${f.text}`).join('\n');
     return { ...s, excerpt: body.slice(0, 24000), truncated: body.length > 24000 };
@@ -106,9 +107,10 @@ async function chat(db, p, client) {
   const plan = mode === 'plan' ? validatePlan(data.plan, before, durationSec) : null;
   const now = await read(db, p);
   if (now.sourceVersion !== before.sourceVersion || now.targetVersion !== before.targetVersion || (now.session ? version(now.session) : null) !== (before.session ? version(before.session) : null)) throw new Error('讨论期间来源或方案已变化，未写入旧版本候选，请刷新');
-  const content = { messages: [...(before.session?.content?.messages || []), { role: 'user', text: message }, { role: 'assistant', text: reply }].slice(-40),
-    proposal: plan ? { id: crypto.randomUUID(), plan, sourceVersion: now.sourceVersion, targetVersion: now.targetVersion, ...(p.batchRequestId ? { batchRequestId: p.batchRequestId } : {}),
-      provider: client.lastMeta?.provider || '', model: client.lastMeta?.model || client.endpointId || '', createdAt: new Date().toISOString() } : reusableProposal ? { ...reusableProposal, plan: currentPlan } : null };
+  const proposal = plan ? { id: crypto.randomUUID(), plan, sourceVersion: now.sourceVersion, targetVersion: now.targetVersion, ...(p.batchRequestId ? { batchRequestId: p.batchRequestId } : {}),
+    provider: client.lastMeta?.provider || '', model: client.lastMeta?.model || client.endpointId || '', createdAt: new Date().toISOString() } : reusableProposal ? { ...reusableProposal, plan: currentPlan } : null;
+  const content = { messages: [...(before.session?.content?.messages || []), { role: 'user', text: message },
+    { role: 'assistant', text: reply, ...(plan ? { result: proposal } : {}) }].slice(-40), proposal };
   if (now.session) await db.updateArtifact(now.session.id, { content }, { expectedRevision: version(now.session) });
   else await db.createArtifact({ notebookId: now.notebookId, type: 'micro_planner_session', stage: 'video', title: `第${now.lessonNumber}节微课策划对话`, content, confirmed: false, status: 'draft', metadata: { lessonNumber: now.lessonNumber } });
   return publicState(await read(db, p));

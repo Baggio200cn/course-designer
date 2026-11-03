@@ -975,10 +975,10 @@ const fakeDb = {
       ok(/microVideoChatPatchV2/.test(read('src/preload/index.js')), 'preload 暴露 microVideoChatPatchV2');
       const ms35 = read('src/renderer/src/v2/MicroVideoStage.jsx');
       ok(/<MicroPlannerPage/.test(ms35) && /JOJO 助手对话/.test(mp34) && /微课片头工作区/.test(mp34)
-        && /<label>口播<textarea/.test(mp34) && /<label>画面<textarea/.test(mp34) && /教师准备/.test(mp34),
-        '方案主视图是可编辑口播、分镜与教师准备，左侧助手随时讨论');
-      ok(/<details><summary>与当前微课方案比较/.test(mp34) && /<summary>查看已保存的旧版方案（只读）/.test(mp34),
-        'JSON仅用于折叠比较和历史只读查看，默认以分镜表单呈现');
+        && /<label>口播<textarea/.test(mp34) && /<label>画面<textarea/.test(mp34) && /老师需准备/.test(read('src/renderer/src/v2/assistant/IntroPlanView.jsx')),
+        '方案主视图显示口播、分镜与老师准备，支持手动编辑与助手对话');
+      ok(/查看这轮片头包/.test(mp34) && /<summary>查看原有微课方案/.test(mp34) && /<IntroPlanView/.test(mp34),
+        '每轮结果可回看，旧方案折叠只读，默认显示可读制作包而非JSON表单');
       const va35 = read('src/renderer/src/v2/V2App.jsx');
       ok(/handleMicroVideoChatPatch = async/.test(va35) && /chatReceipt: `✅ 已按「\$\{instruction\}」修改/.test(va35),
         'patch 回执就地显示（改了什么/分镜数/时长/未保存提醒）——就地反馈铁律');
@@ -1147,7 +1147,7 @@ const fakeDb = {
         'videoAutoFix IPC（normalize 保 schema + 校验拒收 + 落库置未确认 + 重检）');
       ok(/videoAutoFixV2/.test(read('src/preload/index.js')) && /video: api\.videoAutoFixV2/.test(brp43), 'preload + 复核面板 fixApi 表接 video');
       const mvs44 = read('src/renderer/src/v2/MicroVideoStage.jsx');
-      ok(/<MicroPlannerPage/.test(mvs44) && /microPlannerReadV2/.test(mp34) && /按对话修改方案/.test(mp34)
+      ok(/<MicroPlannerPage/.test(mvs44) && /microPlannerReadV2/.test(mp34) && /mode: canPlan \? 'plan' : 'discuss'/.test(mp34)
         && /microPlannerCourseV2/.test(mb34) && /输出整课已确认制作包/.test(mb34),
         '微课同页工作台载入已有方案、对话修订、读取批量状态并输出已确认制作包');
 
@@ -1718,9 +1718,9 @@ const fakeDb = {
         ok(va19.split("style: microVideoState.style || '写实教学风'").length >= 3,
         'F19④：单节与批量两个生成入口都传所选风格');
         const mvs19 = read('src/renderer/src/v2/MicroVideoStage.jsx');
-        ok(!mvs19.includes('生成完整方案') && mp34.includes('确认本节方案') && !mvs19.includes('📄 导出 Word')
-          && mp34.includes('保存为本节草稿'),
-        'F19③⑥更新：旧精修表单退出；新工作台保存与本节确认分开');
+        ok(!mvs19.includes('生成完整方案') && mp34.includes('确认本节片头包') && !mvs19.includes('📄 导出 Word')
+          && mp34.includes('保存草稿'),
+        'F19③⑥更新：聊天直接出结果；可保存草稿，也可显式确认本节片头包');
         ok(mb34.includes('整课共用的表达要求') && mb34.includes('sampleLessonNumber') && mb34.includes('本节开场问题或特别要求'),
         'F19④更新：批量先定样片和共用要求，允许逐节补充');
         ok(pack34.includes('JOJO-handoff.json') && pack34.includes("integration: 'manual-package-import'") && !mp34.includes('window.open('),
@@ -2727,7 +2727,7 @@ const fakeDb = {
         'F24：normalize sanitize platformAdvice 并落进产物（旧产物由 infer 兜底）');
         {
           const mvs24 = read('src/renderer/src/v2/MicroVideoStage.jsx');
-          ok(/<MicroPlannerPage/.test(mvs24) && mp34.includes('我已比较方案，采用为本节草稿')
+          ok(/<MicroPlannerPage/.test(mvs24) && mp34.includes('onClick={() => save(true)}') && mp34.includes('accepted: true')
             && mp34.includes('不会自动上传或生成视频'),
           'F24更新：候选经老师明确采用，不依据平台建议自动跳转或生成视频');
           ok(['教师实拍', '课件与代码渲染', 'AI 短镜头', 'JOJO 专业制作'].every(x => pack34.includes(x))

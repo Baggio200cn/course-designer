@@ -228,13 +228,22 @@ async function main() {
     {
       await page.getByTestId('wb-product-video').click();
       await page.getByTestId('micro-planner-workspace').waitFor();
-      await page.locator('.mp-sources').waitFor();
+      await page.locator('.mp-source-menu > summary').waitFor();
       ok((await page.locator('.mp-sources').textContent()).includes('讲稿'), 'JOJO工作台嵌入课次页面，经真实HTTP读取本节来源');
-      ok(await page.getByRole('button', { name: '生成制作包候选' }).isEnabled(), '本节已确认课件讲稿满足制作包前置（未调用AI）');
+      await page.getByLabel('这次想怎么做').fill('用本节实际问题开场');
+      const sendButton = page.getByRole('button', { name: '发送', exact: true });
+      ok(await sendButton.isEnabled(), '老师只需发送对话即可继续（未调用AI）');
+      const sendBox = await sendButton.boundingBox(), footerBox = await page.locator('.mp-footer').boundingBox();
+      ok(sendBox && footerBox && sendBox.y + sendBox.height <= footerBox.y, '输入及发送位于底栏上方，底栏不遮挡对话');
+      ok(await sendButton.evaluate(el => { const r=el.getBoundingClientRect();const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return hit===el||el.contains(hit); }), '真实工作台初始视口可直接点击发送，不需要滚到底部');
+      await page.getByLabel('这次想怎么做').fill('');
       ok(await page.getByTestId('wb-chat').count() === 0 && await page.getByTestId('wb-foot').count() === 0, '微课只保留一套对话和底部操作，不再出现旧表单与确认栏');
+      await page.locator('.mp-source-menu > summary').click();
       await page.locator('.mp-sources summary').last().click();
       ok(/教师讲述/.test(await page.locator('.mp-sources pre').last().textContent()), '来源展开显示真实讲稿内容');
-      await page.locator('.mp-batch summary').click();
+      await page.locator('.mp-source-menu > summary').click();
+      await shot('seeded-JOJO-dialogue.png');
+      await page.getByRole('button', { name: '批量制作与下载', exact: true }).click();
       await page.getByLabel('制作第2节候选').waitFor();
       ok(!(await page.getByLabel('制作第2节候选').isEnabled()), '缺少本节课件讲稿的课次不能入批量清单');
       await noHScroll('微课片头工作台');
