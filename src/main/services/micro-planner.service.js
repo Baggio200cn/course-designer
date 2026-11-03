@@ -10,12 +10,12 @@ function text(value, label, limit = 8000) {
   if (typeof value !== 'string' || !value.trim() || value.length > limit) throw new Error(`${label}为空或超过${limit}字`);
   return value.trim();
 }
-async function read(db, p) {
+async function read(db, p, snapshot = null) {
   const notebookId = Number(p.notebookId), lessonNumber = Number(p.lessonNumber);
   if (!Number.isSafeInteger(notebookId) || notebookId <= 0 || !Number.isInteger(lessonNumber) || lessonNumber < 1) throw new Error('请先选择课程和课次');
-  const notebook = await db.getNotebookById(notebookId);
+  const notebook = snapshot?.notebook || await db.getNotebookById(notebookId);
   if (!notebook) throw new Error('课程不存在或无权访问');
-  const artifacts = (await db.getArtifactsByNotebook(notebookId)).filter(a => a.status !== 'deleted');
+  const artifacts = (snapshot?.artifacts || await db.getArtifactsByNotebook(notebookId)).filter(a => a.status !== 'deleted');
   const inLesson = artifacts.filter(a => Number(getArtifactLessonNumber(a)) === lessonNumber);
   const sources = Object.entries(SOURCE_TYPES).map(([type, label]) => {
     const a = latest(inLesson.filter(x => x.type === type));
@@ -33,7 +33,12 @@ async function read(db, p) {
 function publicState(s) {
   return { notebookId: s.notebookId, lessonNumber: s.lessonNumber, courseName: s.notebook.name,
     sourceVersion: s.sourceVersion, targetVersion: s.targetVersion,
-    sources: s.sources.map(({ content, ...rest }) => rest),
+    sources: s.sources.map(({ content, ...rest }) => {
+      const body = content ? fields(content).map(f => `${f.label}: ${f.text}`).join('\n') : '';
+      return { ...rest, preview: body.slice(0, 24000), previewTruncated: body.length > 24000 };
+    }),
+    target: s.target ? { id: s.target.id, confirmed: s.target.confirmed === true && s.target.status === 'confirmed' && !s.target.dirty,
+      dirty: Boolean(s.target.dirty), stale: Boolean(s.target.content?._introPackage && s.target.content._introPackage.sourceVersion !== s.sourceVersion) } : null,
     currentPlan: s.target?.content || null,
     messages: s.session?.content?.messages || [], proposal: s.session?.content?.proposal || null,
     sessionVersion: s.session ? version(s.session) : null };
@@ -89,7 +94,11 @@ async function chat(db, p, client) {
   const fs = require('fs'), path = require('path');
   const systemPrompt = require('../agent/prompt-assembler').assemble([{ meta: { type: 'product_default', id: 'micro-intro-planner', priority: 50, source: 'prompts/micro-intro-planner.md', lifetime: 'task', scope: 'global' },
     content: fs.readFileSync(path.join(__dirname, '../../../prompts/micro-intro-planner.md'), 'utf8') }]);
-  const currentPlan = before.target?.content?._introPackage || null;
+  const previousProposal = before.session?.content?.proposal;
+  const reusableProposal = previousProposal && previousProposal.sourceVersion === before.sourceVersion && previousProposal.targetVersion === before.targetVersion && !previousProposal.appliedArtifactId ? previousProposal : null;
+  if (p.draftPlan && !reusableProposal) throw new Error('待修改候选已过期，请刷新后重新策划');
+  const currentPlan = p.draftPlan ? validatePlan(p.draftPlan, before, reusableProposal.plan.durationSec)
+    : reusableProposal?.plan || before.target?.content?._introPackage || null;
   const raw = await client.chatJson({ systemPrompt, userPrompt: JSON.stringify({ mode, durationSec, course: before.notebook.name, lessonNumber: before.lessonNumber, sources, currentPlan, history, message }), maxTokens: mode === 'plan' ? 12000 : 4000, temperature: 0.3, responseFormat: true });
   if (client.lastMeta?.finishReason === 'length') throw new Error('策划回复被截断，未作为完整方案保存');
   const data = typeof raw === 'string' ? JSON.parse(raw.trim().replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '')) : raw;
@@ -98,8 +107,8 @@ async function chat(db, p, client) {
   const now = await read(db, p);
   if (now.sourceVersion !== before.sourceVersion || now.targetVersion !== before.targetVersion || (now.session ? version(now.session) : null) !== (before.session ? version(before.session) : null)) throw new Error('讨论期间来源或方案已变化，未写入旧版本候选，请刷新');
   const content = { messages: [...(before.session?.content?.messages || []), { role: 'user', text: message }, { role: 'assistant', text: reply }].slice(-40),
-    proposal: plan ? { id: crypto.randomUUID(), plan, sourceVersion: now.sourceVersion, targetVersion: now.targetVersion,
-      provider: client.lastMeta?.provider || '', model: client.lastMeta?.model || client.endpointId || '', createdAt: new Date().toISOString() } : null };
+    proposal: plan ? { id: crypto.randomUUID(), plan, sourceVersion: now.sourceVersion, targetVersion: now.targetVersion, ...(p.batchRequestId ? { batchRequestId: p.batchRequestId } : {}),
+      provider: client.lastMeta?.provider || '', model: client.lastMeta?.model || client.endpointId || '', createdAt: new Date().toISOString() } : reusableProposal ? { ...reusableProposal, plan: currentPlan } : null };
   if (now.session) await db.updateArtifact(now.session.id, { content }, { expectedRevision: version(now.session) });
   else await db.createArtifact({ notebookId: now.notebookId, type: 'micro_planner_session', stage: 'video', title: `第${now.lessonNumber}节微课策划对话`, content, confirmed: false, status: 'draft', metadata: { lessonNumber: now.lessonNumber } });
   return publicState(await read(db, p));

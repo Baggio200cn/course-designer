@@ -25,6 +25,12 @@ async function run(db, name) {
   assert.equal(sent.userPrompt.includes('PRIVATE-BINARY-NOT-SENT'),false);
   assert.equal((await db.getArtifactsByNotebook(nb.id)).filter(a=>a.type==='video_prompt').length,0,'candidate must not write target');
   assert.equal(candidate.proposal.plan.shots.length,3);
+  const preview=svc.publicState(await svc.read(db,p));
+  assert.match(preview.sources[1].preview,/先澄清需求/);assert(!JSON.stringify(preview.sources).includes('PRIVATE-BINARY-NOT-SENT'));
+  const discussionDraft=structuredClone(candidate.proposal.plan);discussionDraft.shots[0].narration='在讨论前手动修改的口播';
+  const discussed=await svc.chat(db,{...await request('discuss'),draftPlan:discussionDraft},client);
+  assert.equal(discussed.proposal.id,candidate.proposal.id);assert.equal(discussed.proposal.plan.shots[0].narration,discussionDraft.shots[0].narration);
+  assert.equal(JSON.parse(sent.userPrompt).currentPlan.shots[0].narration,discussionDraft.shots[0].narration);
   assert.equal((await svc.read(db,{...p,lessonNumber:2})).sources.some(x=>x.usable),false,'no cross-lesson fallback');
   const n=calls; await assert.rejects(()=>svc.chat(db,{...p,sourceVersion:'old',message:'test'},client),/已变化/); assert.equal(calls,n);
   await assert.rejects(()=>svc.apply(db,{...p,proposalId:candidate.proposal.id}),/明确采用/);
@@ -44,6 +50,34 @@ async function run(db, name) {
   const confirm=()=>confirmationHandlers.get('v2:confirmMicroVideo')({}, {...p,artifactId:applied.artifactId});
   assert.equal((await confirm()).success,true,'new 60-second package can be explicitly confirmed');
   assert.equal((await db.getArtifactById(applied.artifactId)).confirmed,true);
+  assert.equal(svc.publicState(await svc.read(db,p)).target.confirmed,true);
+  // Real database batch path: one confirmed sample, source-pinned candidates, no paid duplicate retry.
+  const batch=require('../src/main/services/micro-planner-batch.service');
+  await db.createArtifact({notebookId:nb.id,stage:'schedule',type:'schedule_table',confirmed:true,status:'confirmed',content:{schedule:[1,2,3].map(session=>({session,content:`第${session}节主题`}))}});
+  const nextIds=[];
+  for(const type of ['ppt_outline','lecture_final'])nextIds.push((await db.createArtifact({notebookId:nb.id,stage:type==='ppt_outline'?'ppt':'lecture',type,confirmed:true,status:'confirmed',metadata:{lessonNumber:2},content:{finalScript:'第二节独立知识与案例'.repeat(20)}})).id);
+  const overview=await batch.course(db,p);assert.equal(overview.lessons.length,3);assert(overview.lessons[0].confirmed);assert(overview.lessons[1].eligible);assert(!overview.lessons[2].eligible);
+  const batchRequest={...p,sampleLessonNumber:1,sampleVersion:overview.lessons[0].targetVersion,brief:'教师口播为主，先提问',items:[overview.lessons[1]]};
+  const prepared=await batch.prepare(db,batchRequest);assert.equal(prepared.length,1);
+  const batchHandlers=new Map();let registered;
+  require('../src/main/ipc/v2/batch-run.handlers').register({handle:(ch,fn)=>batchHandlers.set(ch,fn)},()=>({db}));
+  global.__yukeJobs={enabled:true,latest:async()=>null,enqueue:async options=>{registered=options;return {job:{id:900},reused:false};}};
+  try {
+    const started=await batchHandlers.get('v2:batchRunStart')({}, {...batchRequest,stage:'micro_intro',concurrency:4,fix:true});
+    assert.equal(started.success,true,started.error);assert.equal(registered.maxAttempts,1);assert.equal(registered.payload.concurrency,1);assert.equal(registered.payload.fix,false);
+    assert.equal(registered.payload.items[0].payload.sourceVersion,overview.lessons[1].sourceVersion);
+  } finally { delete global.__yukeJobs; }
+  await assert.rejects(()=>batch.prepare(db,{...batchRequest,items:[overview.lessons[0]]}),/不能加入/);
+  await assert.rejects(()=>batch.prepare(db,{...batchRequest,items:[overview.lessons[2]]}),/不能加入/);
+  let batchCalls=0;
+  const bClient={chatJson:async payload=>{batchCalls++;const input=JSON.parse(payload.userPrompt);assert.equal(input.lessonNumber,2);assert(!input.sources.some(s=>ids.includes(s.id)));return {reply:'第二节方案',plan:{...plan,shots:plan.shots.map(s=>({...s,sources:nextIds.map(String)}))}};}};
+  const item={notebookId:nb.id,lessonNumber:2,...prepared[0].payload};
+  await batch.runItem(db,item,()=>bClient);await batch.runItem(db,item,()=>bClient);assert.equal(batchCalls,1);
+  const afterBatch=await batch.course(db,p);assert.equal(afterBatch.lessons[1].hasCandidate,true);assert.equal(afterBatch.lessons[1].confirmed,false);
+  assert.equal((await db.getArtifactsByNotebook(nb.id)).filter(a=>a.type==='video_prompt').length,1,'batch creates candidates, never adopts or confirms them');
+  await assert.rejects(()=>batch.prepare(db,batchRequest),/不能加入/);
+  await db.updateArtifact(nextIds[0],{content:{finalScript:'第二节新内容'}});
+  await assert.rejects(()=>batch.runItem(db,{...item,batchRequestId:'new-attempt'},()=>bClient),/已变化/);assert.equal(batchCalls,1);
   const next=await svc.chat(db,await request('plan'),client);
   await db.updateArtifact(ids[2],{content:{finalScript:'老师更新了讲稿，旧方案应当过期。'.repeat(12)}});
   assert.equal((await confirm()).success,false,'changed upstream cannot confirm the stale package');

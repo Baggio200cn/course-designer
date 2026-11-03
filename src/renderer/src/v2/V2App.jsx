@@ -3,7 +3,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ImagePromptReview from './workbench/ImagePromptReview';
 import visualReview from '../../../shared/ppt-visual-review';
 import MomaApiSettings from './components/MomaApiSettings';
-import MicroPlannerHost from './assistant/MicroPlannerHost';
 import ProviderSelector from './components/ProviderSelector';
 import { compositePageSlide } from './slide-compositor';   // 2026-09-27 合成模块（页面端 / 服务器端同源）
 import { normalizeBatchImagePage, isServerImageRun, startServerImageRun, stopServerImageRun, watchServerImageRun, imageRunIsLive, imageRunSummary } from './workbench/image-batch';   // 2026-09-27 配图批量交给服务器
@@ -4183,26 +4182,8 @@ export default function V2App() {
 
             {/* Phase-9 阶段 video：替换为 MicroVideoStage（整套方案） */}
             {currentStage === 'video' ? (
-              <MicroVideoStage
-                microVideoState={microVideoState}
-                setMicroVideoState={setMicroVideoState}
-                assistantStatus={assistantStatus}
-                busy={busy}
-                handleGenerateMicroVideo={handleGenerateMicroVideo}
-                handleMicroVideoChatPatch={handleMicroVideoChatPatch}
-                onGoNextStage={goNextStage}
-                handleSaveMicroVideo={handleSaveMicroVideo}
-                handleConfirmMicroVideo={handleConfirmMicroVideo}
-                handleOpenJimeng={handleOpenJimeng}
-                handleOpenYukeStudio={handleOpenYukeStudio}
-                artifacts={videoArtifacts}
-                dt={dt}
-                api={api}
-                courseName={selectedNotebook?.name}
-                notebookId={selectedNotebookId}
-                batchLessons={microVideoBatchLessons}
-                onBatchGenerateLesson={handleBatchGenerateMicroVideoLesson}
-              />
+              <MicroVideoStage notebookId={selectedNotebookId} lessonNumber={wbLesson || microVideoState.targetLessonNumber}
+                courseName={selectedNotebook?.name} api={api} onSaved={() => loadNotebookContext(selectedNotebookId)} onSelectLesson={shellProps?.onSelectLesson} />
             ) : null}
 
             {/* Phase-10：第 0 阶段 · 课程资料 */}
@@ -4326,7 +4307,6 @@ export default function V2App() {
   return (
    <SessionProvider api={api} notebookId={selectedNotebookId}>
     <div className="v2-shell">
-      {selectedNotebookId && !lessonFirst && flowEntry.view !== 'flow' && <MicroPlannerHost notebookId={selectedNotebookId} lessonNumber={wbLesson} courseName={selectedNotebook?.name || ''} stage={currentStage} onApplied={() => loadNotebookContext(selectedNotebookId)} />}
       {/* v4.5.0 开场屏（分场景：首次/更新后 10s · 日常 1.8s · 可跳过） */}
       {showSplash && <Splash onDone={() => setShowSplash(false)} />}
       {/* v4.5.0：首页有自己的顶栏（yk-home-top），仅工作区显示 shell 顶栏——修 v4.4.0 双顶栏 */}
@@ -4349,10 +4329,10 @@ export default function V2App() {
       {!selectedNotebookId ? (
         <HomeView notebooks={notebooks} onSelect={setSelectedNotebookId} onDelete={deleteNotebookAction} onCreateClick={() => setShowCreate(true)} onApiClick={() => { loadApiForm(); setShowApi(true); }} onHelpClick={() => setShowHelp(true)} flowEntry={flowEntry} />
       ) : flowEntry.view === 'flow' ? (
-        <CourseFlowShell api={api} entry={flowEntry} workbench={{ shellProps: { ...shellProps, plannerControl: <MicroPlannerHost notebookId={selectedNotebookId} lessonNumber={wbLesson} courseName={selectedNotebook?.name || ''} stage={currentStage} onApplied={() => loadNotebookContext(selectedNotebookId)} /> }, stageNodes }} />
+        <CourseFlowShell api={api} entry={flowEntry} workbench={{ shellProps, stageNodes }} />
       ) : lessonFirst ? (
         <>
-          <LessonWorkbench {...shellProps} plannerControl={<MicroPlannerHost notebookId={selectedNotebookId} lessonNumber={wbLesson} courseName={selectedNotebook?.name || ''} stage={currentStage} onApplied={() => loadNotebookContext(selectedNotebookId)} />}>{stageNodes}</LessonWorkbench>
+          <LessonWorkbench {...shellProps}>{stageNodes}</LessonWorkbench>
           <div className="wb-drawer-host">{contextDrawerEl}</div>
         </>
       ) : (

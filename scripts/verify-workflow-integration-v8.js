@@ -1271,11 +1271,18 @@ await test('Round 18 B · preload 暴露 exportMicroVideoWordV2', () => {
     'preload 未暴露 exportMicroVideoWordV2');
 });
 
-await test('Round 18 B（F19⑥ 改判 2026-08-26 老师拍板）· 单节导出 Word 已撤、批量导出保留', () => {
+await test('微课输出（2026-11-03 老师批准工作台替换）· 单节与整课输出制作包', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'MicroVideoStage.jsx'), 'utf8');
-  // 老师拍板：微课交付物是提示词+脚本，单节 Word 按钮撤掉；归档走批量「全部导出」
   assert(!/exportMicroVideoWordV2/.test(src), 'F19⑥：单节导出按钮应已撤（不再调 exportMicroVideoWordV2）');
-  assert(/batchExportStageV2/.test(src) && /全部导出 Word/.test(src), '批量「全部导出 Word」必须保留（课程库归档）');
+  const dir = path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'assistant');
+  const page = fs.readFileSync(path.join(dir, 'MicroPlannerPage.jsx'), 'utf8');
+  const batch = fs.readFileSync(path.join(dir, 'MicroPlannerBatch.jsx'), 'utf8');
+  const pack = fs.readFileSync(path.join(dir, 'micro-package.js'), 'utf8');
+  assert(/exportMicroPackage/.test(page) && /输出制作包 ZIP/.test(page), '单节缺制作包输出');
+  assert(/exportMicroCourse/.test(batch) && /输出整课已确认制作包/.test(batch), '整课已确认方案缺归档输出');
+  for (const name of ['制作说明.md', '分镜与提示词.json', '字幕草稿-需按录音校时.srt', 'JOJO-handoff.json']) {
+    assert(pack.includes(name), `制作包缺 ${name}`);
+  }
 });
 
 await test('Round 18 B · exportMicroVideoWord 缺 narrationScript 抛错（schema 守卫行为）', () => {
@@ -1748,8 +1755,14 @@ await test('AssistantAvatar · 8 个活跃阶段都换成头像组件（不再�
   };
   for (const [file, stage] of Object.entries(stages)) {
     const src = fs.readFileSync(path.resolve(dir, file), 'utf8');
-    assert(new RegExp(`AssistantStatusAvatar stage="${stage}"`).test(src),
-      `${file} 未挂 AssistantStatusAvatar stage="${stage}"`);
+    if (stage === 'video') {
+      const planner = fs.readFileSync(path.join(dir, 'assistant', 'MicroPlannerPage.jsx'), 'utf8');
+      assert(/<MicroPlannerPage/.test(src) && /<img src=\{westie\} alt="JOJO 西高地策划助手"/.test(planner),
+        '微课同页工作台未挂 JOJO 西高地助手');
+    } else {
+      assert(new RegExp(`AssistantStatusAvatar stage="${stage}"`).test(src),
+        `${file} 未挂 AssistantStatusAvatar stage="${stage}"`);
+    }
     assert(!/<strong>\{assistantStatus\}<\/strong>/.test(src),
       `${file} 仍保留裸 <strong>{assistantStatus}</strong>（未换头像）`);
   }
@@ -3770,7 +3783,11 @@ await test('源 · 六个按节阶段都要把 notebookId 传给批量面板（�
     const p = path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', n + '.jsx');
     if (!fs.existsSync(p)) return;
     const s = fs.readFileSync(p, 'utf8');
-    if (!/<BatchLessonPanel[^>]*notebookId=/.test(s)) miss.push(n);
+    if (n === 'MicroVideoStage') {
+      const planner = fs.readFileSync(path.join(path.dirname(p), 'assistant', 'MicroPlannerPage.jsx'), 'utf8');
+      if (!/<MicroPlannerPage context=\{\{ notebookId,/.test(s)
+        || !/<MicroPlannerBatch notebookId=\{context\.notebookId\}/.test(planner)) miss.push(n);
+    } else if (!/<BatchLessonPanel[^>]*notebookId=/.test(s)) miss.push(n);
   });
   assert(miss.length === 0, `这些阶段没传 notebookId：${miss.join('、')}`);
 });

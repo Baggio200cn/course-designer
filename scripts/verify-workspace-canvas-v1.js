@@ -953,8 +953,13 @@ const fakeDb = {
       ok(/请先在「目标节」下拉选择/.test(va34),
         '无节无主题拦停指路（不再默默生成无节次的整门课方案）');
       const ms34 = read('src/renderer/src/v2/MicroVideoStage.jsx');
-      ok(/目标节（本节讲什么，视频就讲什么）/.test(ms34) && /videoTopic: (?:existing\?\.content\?\.videoTopic \|\| )?lesson\?\.topic/.test(ms34),
-        '微课面板目标节下拉：选节自动带出该节主题，已有方案的节带✅标记');
+      const mp34 = read('src/renderer/src/v2/assistant/MicroPlannerPage.jsx');
+      const mb34 = read('src/renderer/src/v2/assistant/MicroPlannerBatch.jsx');
+      const pack34 = read('src/renderer/src/v2/assistant/micro-package.js');
+      // 2026-11-03 老师批准同页工作台，课次选择复用主侧栏，旧表单退出。
+      ok(/context=\{\{ notebookId, lessonNumber, courseName \}\}/.test(ms34) && /context\.lessonNumber/.test(mp34)
+        && /lessonNumber=\{wbLesson \|\| microVideoState.targetLessonNumber\}/.test(va34),
+        '微课工作台跟随主侧栏课次，不再维护第二个目标节下拉');
       const mvh34 = read('src/main/ipc/v2/micro-video.handlers.js');
       ok(/\$\{_ln \? `第\$\{_ln\}节·` : ''\}微课视频方案/.test(mvh34),
         '按节生成的方案标题带节次前缀（产物面板可辨识归属）');
@@ -969,10 +974,11 @@ const fakeDb = {
         'patch 结果过 normalize 保 schema + 节次标签随原方案继承（按节铁律不丢节）');
       ok(/microVideoChatPatchV2/.test(read('src/preload/index.js')), 'preload 暴露 microVideoChatPatchV2');
       const ms35 = read('src/renderer/src/v2/MicroVideoStage.jsx');
-      ok(/和 AI 讨论修改/.test(ms35) && /方案文档/.test(ms35) && /一、口播脚本/.test(ms35) && /二、视频生成提示词/.test(ms35),   // F23 起板块更名
-        '方案主视图=可读文档（口播脚本/分镜表/拍摄指南），与导出 Word 同结构');
-      ok(/高级：直接编辑方案 JSON/.test(ms35) && /<details/.test(ms35),
-        'JSON 收进高级折叠区（老师默认不面对代码）');
+      ok(/<MicroPlannerPage/.test(ms35) && /JOJO 助手对话/.test(mp34) && /微课片头工作区/.test(mp34)
+        && /<label>口播<textarea/.test(mp34) && /<label>画面<textarea/.test(mp34) && /教师准备/.test(mp34),
+        '方案主视图是可编辑口播、分镜与教师准备，左侧助手随时讨论');
+      ok(/<details><summary>与当前微课方案比较/.test(mp34) && /<summary>查看已保存的旧版方案（只读）/.test(mp34),
+        'JSON仅用于折叠比较和历史只读查看，默认以分镜表单呈现');
       const va35 = read('src/renderer/src/v2/V2App.jsx');
       ok(/handleMicroVideoChatPatch = async/.test(va35) && /chatReceipt: `✅ 已按「\$\{instruction\}」修改/.test(va35),
         'patch 回执就地显示（改了什么/分镜数/时长/未保存提醒）——就地反馈铁律');
@@ -1141,9 +1147,9 @@ const fakeDb = {
         'videoAutoFix IPC（normalize 保 schema + 校验拒收 + 落库置未确认 + 重检）');
       ok(/videoAutoFixV2/.test(read('src/preload/index.js')) && /video: api\.videoAutoFixV2/.test(brp43), 'preload + 复核面板 fixApi 表接 video');
       const mvs44 = read('src/renderer/src/v2/MicroVideoStage.jsx');
-      ok(/stage="video" stageLabel="微课视频" api=\{api\} autoFix/.test(mvs44) && /07-微课视频/.test(mvs44)
-        && /精修入口：该节已有方案 → 直接载入/.test(mvs44) && /onBatchFinished=\{\(\) => setReviewToken/.test(mvs44),
-        'MicroVideoStage：②复核+AI修复、全部导出、选节载入已有方案精修、批量完成触发重检');
+      ok(/<MicroPlannerPage/.test(mvs44) && /microPlannerReadV2/.test(mp34) && /按对话修改方案/.test(mp34)
+        && /microPlannerCourseV2/.test(mb34) && /输出整课已确认制作包/.test(mb34),
+        '微课同页工作台载入已有方案、对话修订、读取批量状态并输出已确认制作包');
 
       // ═══ 2026-08-21 老师："预览在哪里看，在哪里去修"——预览/不满意 → 载入③精修区+滚动+回执 ═══
       const brp45 = read('src/renderer/src/v2/BatchReviewPanel.jsx');
@@ -1156,8 +1162,9 @@ const fakeDb = {
       ok(/function StageDivider\(\{ step = 1, title, subtitle = '', id \}\)/.test(read('src/renderer/src/v2/StageSection.jsx')),
         'StageDivider/StageSection 支持 id 锚点');
       const zones45 = ['LectureStage', 'QuizStage', 'HomeworkStage', 'MicroVideoStage']
-        .filter((f) => /id="yk-refine-zone"/.test(read('src/renderer/src/v2/' + f + '.jsx')));
-      ok(zones45.length === 4, '四个按节环节精修区都挂了 yk-refine-zone 锚点（' + zones45.join('/') + '）');
+        .filter((f) => f === 'MicroVideoStage' ? /aria-label="微课片头工作区"/.test(mp34)
+          && /onSelectLesson\?\.\(x\.lessonNumber\)/.test(mb34) : /id="yk-refine-zone"/.test(read('src/renderer/src/v2/' + f + '.jsx')));
+      ok(zones45.length === 4, '四个按节环节均有精修入口：旧环节用锚点，微课按节进入右侧工作区');
       ok(/loadQuiz\(it\.artifactId\)/.test(read('src/renderer/src/v2/QuizStage.jsx'))
         && /loadHomework\(it\.artifactId\)/.test(read('src/renderer/src/v2/HomeworkStage.jsx')),
         '测验/作业复核面板接上预览载入（按 artifactId 载入到精修区）');
@@ -1187,10 +1194,11 @@ const fakeDb = {
       ok(/已全部确认（\{items\.filter\(\(i\) => i\.confirmed\)\.length\} 节）· 进入下一环节/.test(brp47)
         && /const NEXT = \{ schedule: 'design', design: 'ppt', ppt: 'lecture', lecture: 'quiz', quiz: 'homework', homework: 'video', video: 'report' \}/.test(brp47),
         '复核面板：全部已确认→按钮变"进入下一环节"（不再禁用卡死老师）');
-      const wired47 = ['LectureStage', 'QuizStage', 'HomeworkStage', 'MicroVideoStage']
+      const wired47 = ['LectureStage', 'QuizStage', 'HomeworkStage']
         .filter((f) => /onGoNextStage=\{onGoNextStage\}/.test(read('src/renderer/src/v2/' + f + '.jsx')));
-      ok(wired47.length === 4 && (read('src/renderer/src/v2/V2App.jsx').match(/onGoNextStage=\{goNextStage\}/g) || []).length >= 6,
-        '四个按节环节的复核面板都接通 onGoNextStage（此前只有课件/设计接了）');
+      ok(wired47.length === 3 && (read('src/renderer/src/v2/V2App.jsx').match(/onGoNextStage=\{goNextStage\}/g) || []).length >= 5
+        && /confirmMicroVideoV2/.test(mp34) && /onSaved\?\.\(\)/.test(mp34),
+        '讲稿/测验/作业保留下一环节；微课显式确认后刷新主工作台状态');
       // 2026-08-21 老师："是不是该提醒哪个环节需要去修复"——合同报错翻译成人话+一键带过去
       const va48 = read('src/renderer/src/v2/V2App.jsx');
       ok(/前置产物\[:：\]\\s\*\(\[a-z_\]\+\)\\\//.test(va48) && /现在去 \$\{blockTitle\} 环节 → ②批量复核 → 点「全部确认」/.test(va48)
@@ -1710,12 +1718,13 @@ const fakeDb = {
         ok(va19.split("style: microVideoState.style || '写实教学风'").length >= 3,
         'F19④：单节与批量两个生成入口都传所选风格');
         const mvs19 = read('src/renderer/src/v2/MicroVideoStage.jsx');
-        ok(!mvs19.includes('生成完整方案') && mvs19.includes('确认本节') && !mvs19.includes('📄 导出 Word'),
-        'F19③⑥：精修区无生成入口、无单节导出 Word；确认按钮＝确认本节');
-        ok(mvs19.includes('settingsSlot={(') && mvs19.includes('整批统一，影响脚本与画面描述'),
-        'F19④：风格选择前置到批量面板 settingsSlot');
-        ok(mvs19.includes('打开微课创作平台') && read('src/renderer/src/v2/stage-helpers.js').includes('YUKE_STUDIO_URL'),
-        'F19⑦：即梦 + 自有微课创作平台双跳转入口');
+        ok(!mvs19.includes('生成完整方案') && mp34.includes('确认本节方案') && !mvs19.includes('📄 导出 Word')
+          && mp34.includes('保存为本节草稿'),
+        'F19③⑥更新：旧精修表单退出；新工作台保存与本节确认分开');
+        ok(mb34.includes('整课共用的表达要求') && mb34.includes('sampleLessonNumber') && mb34.includes('本节开场问题或特别要求'),
+        'F19④更新：批量先定样片和共用要求，允许逐节补充');
+        ok(pack34.includes('JOJO-handoff.json') && pack34.includes("integration: 'manual-package-import'") && !mp34.includes('window.open('),
+        'F19⑦更新：通过制作包手动交接 JOJO，不再弹独立窗口或自动跳平台');
         {
           // F19③ 行为（H1 例外·老师 2026-08-26 批准）：微课须全部节确认才解锁实施报告
           const c19 = require('../src/main/v2/contracts');
@@ -2695,10 +2704,10 @@ const fakeDb = {
         }
         {
           const mvs23 = read('src/renderer/src/v2/MicroVideoStage.jsx');
-          ok(mvs23.includes('二、视频生成提示词') && !mvs23.includes('二、分镜与即梦提示词'),
-          'F23：文档视图保留「视频生成提示词」分镜与平台交接');
+          ok(/镜头提示词|提示词<textarea/.test(mp34) && pack34.includes('分镜与提示词.json') && pack34.includes('JOJO-handoff.json'),
+          'F23更新：逐镜提示词留在工作区，分镜及交接文件随制作包输出');
           // 2026-11-03 老师明确要求删除旧长视频复制按钮；保留逐镜内容及制作包。
-          ok(!mvs23.includes('buildFullVideoPrompt') && !read('src/renderer/src/v2/V2App.jsx').includes('handleCopyJimengPrompts') && mvs23.includes('按镜头制作，再剪辑合成片头'), 'F23：删除长视频复制入口及跳转时隐式复制，保留逐镜合成说明');
+          ok(!mvs23.includes('buildFullVideoPrompt') && !mp34.includes('buildFullVideoPrompt') && !read('src/renderer/src/v2/V2App.jsx').includes('handleCopyJimengPrompts') && pack34.includes('不把整条片头当作一个视频请求'), 'F23：删除长视频复制入口及跳转时隐式复制，保留逐镜制作说明');
           const sh23 = read('src/renderer/src/v2/stage-helpers.js');
           ok(sh23.includes('buildFullVideoPrompt') && sh23.includes('宣纸纹理底') && read('src/shared/micro-video-prompts.js').includes('宣纸纹理底'),
           'F23：renderer 与 shared 双份实现关键文案同步（Rollup 不认 shared CJS 具名导出的妥协，门禁锁漂移）');
@@ -2718,10 +2727,12 @@ const fakeDb = {
         'F24：normalize sanitize platformAdvice 并落进产物（旧产物由 infer 兜底）');
         {
           const mvs24 = read('src/renderer/src/v2/MicroVideoStage.jsx');
-          ok(mvs24.includes('AI 平台建议') && mvs24.includes('switchPlatform') && mvs24.includes('老师手动指定'),
-          'F24：文档视图建议横幅 + 一键复制跳转 + 「改用另一平台」手动切换（老师有最终决定权）');
-          ok(mvs24.includes('（AI 推荐）') && mvs24.includes('（备选）'),
-          'F24：两条产线脚本按建议标注推荐/备选徽章，均保留可用');
+          ok(/<MicroPlannerPage/.test(mvs24) && mp34.includes('我已比较方案，采用为本节草稿')
+            && mp34.includes('不会自动上传或生成视频'),
+          'F24更新：候选经老师明确采用，不依据平台建议自动跳转或生成视频');
+          ok(['教师实拍', '课件与代码渲染', 'AI 短镜头', 'JOJO 专业制作'].every(x => pack34.includes(x))
+            && mp34.includes('METHOD_LABELS[s.method]'),
+          'F24更新：逐镜展示四种制作方式，老师可讨论改法后再决定采用');
         }
         // ── F25（2026-08-26 老师「复制提示词打开即梦应直接跳转」）────────────────────
         // Web 端 shell.openExternal 在服务器上是空操作（F9 死按钮同源）——跳转必须由
@@ -3449,8 +3460,9 @@ const fakeDb = {
         // ── 三期 #7：Shift-left ──
         const blp7 = read('src/renderer/src/v2/BatchLessonPanel.jsx');
         ok(blp7.includes('postFix = null') && blp7.includes('genWithFix') && blp7.includes('toggleShiftLeft') && blp7.includes("localStorage.getItem(sfKey)") && blp7.includes('生成后 AI 先修一轮'), '三期#7：批量面板生成后自动 AI 先修一轮（可关、记住选择、失败不影响已生成）');
-        const wired7 = ['LectureStage', 'QuizStage', 'HomeworkStage', 'MicroVideoStage', 'PptStage'].filter((f) => /postFix=\{\{ label:/.test(read('src/renderer/src/v2/' + f + '.jsx')));
-        ok(wired7.length === 5, '三期#7：五个阶段都把 postFix 接到各自的 AI 修复 IPC（已接：' + wired7.join(',') + '）');
+        const wired7 = ['LectureStage', 'QuizStage', 'HomeworkStage', 'PptStage'].filter((f) => /postFix=\{\{ label:/.test(read('src/renderer/src/v2/' + f + '.jsx')));
+        ok(wired7.length === 4 && /micro_intro: \{ channel: 'v2:microPlannerBatchItem', fix: null/.test(read('src/main/ipc/v2/batch-run.handlers.js')),
+          '三期#7更新：四个原环节保留postFix；微课片头只生成候选，不自动追加修复付费调用');
         // ── DECISIONS 分层 ──
         const dec = read('DECISIONS.md');
         ok(dec.split('\n').length < 700 && dec.includes('## 仍生效准则速查') && dec.includes('## 历史条目索引') && require('fs').existsSync(path.join(ROOT, '.claude/archive/decisions-2026-08-06..20.md')), 'DECISIONS 分层：入口 <700 行（准则速查 + 索引 + 最近全文），历史归档只读');
