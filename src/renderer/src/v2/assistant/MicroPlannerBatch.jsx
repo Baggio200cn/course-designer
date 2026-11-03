@@ -2,12 +2,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import { exportMicroCourse } from './micro-package';
 const STAGE = 'micro_intro';
 const live = x => ['queued', 'running', 'retry_wait'].includes(x?.status);
-export default function MicroPlannerBatch({ notebookId, api, onSelectLesson, revision }) {
+export default function MicroPlannerBatch({ notebookId, api, onSelectLesson, revision, expanded = false }) {
   const [data, setData] = useState(null), [run, setRun] = useState(null), [selected, setSelected] = useState([]);
   const [sample, setSample] = useState(''), [brief, setBrief] = useState(''), [notes, setNotes] = useState({});
   const [error, setError] = useState(''), [busy, setBusy] = useState(false), [notice, setNotice] = useState('');
   const epoch = useRef(0), refreshSeq = useRef(0);
   const [opened, setOpened] = useState(false);
+  const active = expanded && opened;
   const refresh = async () => {
     const seq = epoch.current, read = ++refreshSeq.current;
     try {
@@ -23,12 +24,12 @@ export default function MicroPlannerBatch({ notebookId, api, onSelectLesson, rev
   }, [notebookId]);
   useEffect(() => {
     ++epoch.current; setBusy(false);
-    if (!opened) return () => { ++epoch.current; };
+    if (!active) return () => { ++epoch.current; };
     refresh(); let polling = false;
     const id = setInterval(async () => { if (!polling) { polling = true; await refresh(); polling = false; } }, 5000);
     return () => { ++epoch.current; clearInterval(id); };
-  }, [notebookId, opened]);
-  useEffect(() => { if (opened) refresh(); }, [revision]);
+  }, [notebookId, active]);
+  useEffect(() => { if (active) refresh(); }, [revision]);
   const action = async fn => {
     const seq = epoch.current; setBusy(true); setError(''); setNotice('');
     try { await fn(seq); } catch (e) { if (seq === epoch.current) setError(e.message); }
@@ -62,7 +63,7 @@ export default function MicroPlannerBatch({ notebookId, api, onSelectLesson, rev
     if (seq === epoch.current) await exportMicroCourse(states, current.data.lessons.filter(x => !x.confirmed));
   });
   const isLive = live(run), disabled = busy || isLive, failed = run?.progress?.failed || [];
-  return <details className="mp-batch" onToggle={e => setOpened(e.currentTarget.open)}><summary>整课批量制作 · 先定一节样片，再逐节出包</summary>
+  return <details className="mp-batch" open={expanded || opened} onToggle={e => setOpened(e.currentTarget.open)}><summary>整课批量制作 · 先定一节样片，再逐节出包</summary>
     <p>先确认一节片头方案，填写整课共用的表达要求，再勾选课次。沿用样片时长；每节只引用自己的课件与讲稿，样片事实不会复制到其他节。</p>
     {error && <p role="alert" className="mp-error">{error}</p>}{notice && <p role="status">{notice}</p>}
     <label>已确认样片 <select aria-label="已确认样片" value={sample} disabled={disabled} onChange={e => setSample(e.target.value)}><option value="">请选择</option>{data?.lessons.filter(x => x.confirmed).map(x => <option key={x.lessonNumber} value={x.lessonNumber}>第{x.lessonNumber}节 · {x.durationSec}秒</option>)}</select></label>

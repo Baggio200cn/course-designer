@@ -25,12 +25,15 @@ async function run(db, name) {
   assert.equal(sent.userPrompt.includes('PRIVATE-BINARY-NOT-SENT'),false);
   assert.equal((await db.getArtifactsByNotebook(nb.id)).filter(a=>a.type==='video_prompt').length,0,'candidate must not write target');
   assert.equal(candidate.proposal.plan.shots.length,3);
+  assert.equal(candidate.messages.at(-1).result.id,candidate.proposal.id,'each plan reply retains its own result');
   const preview=svc.publicState(await svc.read(db,p));
   assert.match(preview.sources[1].preview,/先澄清需求/);assert(!JSON.stringify(preview.sources).includes('PRIVATE-BINARY-NOT-SENT'));
   const discussionDraft=structuredClone(candidate.proposal.plan);discussionDraft.shots[0].narration='在讨论前手动修改的口播';
   const discussed=await svc.chat(db,{...await request('discuss'),draftPlan:discussionDraft},client);
   assert.equal(discussed.proposal.id,candidate.proposal.id);assert.equal(discussed.proposal.plan.shots[0].narration,discussionDraft.shots[0].narration);
   assert.equal(JSON.parse(sent.userPrompt).currentPlan.shots[0].narration,discussionDraft.shots[0].narration);
+  assert(!JSON.parse(sent.userPrompt).history.some(m => m.result),'historical snapshots do not inflate model input');
+  assert.notEqual(discussed.messages.find(m=>m.result)?.result.plan.shots[0].narration,discussionDraft.shots[0].narration,'earlier result remains immutable');
   assert.equal((await svc.read(db,{...p,lessonNumber:2})).sources.some(x=>x.usable),false,'no cross-lesson fallback');
   const n=calls; await assert.rejects(()=>svc.chat(db,{...p,sourceVersion:'old',message:'test'},client),/已变化/); assert.equal(calls,n);
   await assert.rejects(()=>svc.apply(db,{...p,proposalId:candidate.proposal.id}),/明确采用/);
