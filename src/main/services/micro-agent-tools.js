@@ -21,6 +21,7 @@ const def = (name, description, properties = {}, required = []) => ({ type: 'fun
   parameters: { type: 'object', properties, required, additionalProperties: false } } });
 const tools = [
   def('present_directions','把本轮备选放在右栏供比较，不修改原稿。写明各自怎样开场和教学用途。',{options:{type:'array',minItems:2,maxItems:3,items:{type:'object',properties:{title:str('简短名称'),opening:str('开场内容'),why:str('本节教学用途')},required:['title','opening','why'],additionalProperties:false}}},['options']),
+  def('revise_direction','只修订选定开场的第一句，剩余原文由程序保留。',{number:{type:'integer'},text:str('一句可直接朗读的新口播')},['number','text']),
   def('write_shot','起草本节的一个镜头字段',{shotId:{type:'integer'},field:str('字段'),text:str('新文字')},['shotId','field','text']),
   def('redirect_to_lesson', '整条请求与本节微课策划无关时，提醒老师本助手的职责。不生成或修改任何草稿；教学类比、制作问题、闲聊问候不能误判', {}),
   def('list_sources', '查询本课本节三份来源的真实状态及长度，不跨课'),
@@ -39,6 +40,8 @@ const tools = [
   }, ['field', 'oldText', 'text']),
   def('check_draft', '检查当前草稿的完整性、变更和来源状态；结构通过不代表教学质量通过'),
 ];
+// Split on sentence ends, keeping punctuation and all untouched text, including spaces.
+const sentences = text => String(text).match(/[^。！？!?]+(?:[。！？!?]+[”」’"]*|$)/gu)?.filter(s=>s.trim()) || [];
 function body(source) { return fields(source.content).map(f => `${f.label}: ${f.text}`).join('\n'); }
 function checked(value, max, label) {
   if (typeof value !== 'string' || !value.trim() || value.length > max) throw Error(`${label}必须为非空文字，最多${max}字`);
@@ -51,7 +54,9 @@ function createTools({ state, durationSec, draft, preferences, teacherMessages, 
   const {turnPolicy, allowed} = require('./micro-turn-policy');
   const readIds = new Set(), readExcerpts = new Map(), events = [], changes = [], loaded = new Set();
   const readPages=new Set();
-  const message=teacherMessages.at(-1), turn=turnPolicy(message,draft,mode), scope=turn.scope;
+  const stored=state.session?.content?.directions;
+  const choices=stored && stored.sourceVersion===state.sourceVersion && stored.targetVersion===state.targetVersion ? stored : null;
+  const message=teacherMessages.at(-1), turn=turnPolicy(message,draft,mode,choices), scope=turn.scope;
   const canUse=name=>allowed(turn,name,message);
   // Bind identity and the original field value on the server. The model supplies only the replacement,
   // and cannot select a different shot or have to reproduce a long field from memory.
@@ -93,12 +98,38 @@ function createTools({ state, durationSec, draft, preferences, teacherMessages, 
     switch (name) {
       case 'present_directions': {
         if (!Array.isArray(a.options) || a.options.length<2 || a.options.length>3) throw Error('请提供两个或三个可比较的开场');
-        if (/(?:两|二|2)(?:种|个|条)/.test(message) && a.options.length!==2) throw Error('本轮要求两个开场方向');
+        if (/(?:两|二|2)(?:种|个|条|版)/.test(message) && a.options.length!==2) throw Error('本轮要求两个开场方向');
         const options=a.options.map((opt,i)=>({number:i+1,title:checked(opt.title,80,'标题'),opening:checked(opt.opening,600,'开场'),why:checked(opt.why,300,'教学用途')}));
+        if (/各(?:两|二|2)句|每(?:个|种|版)(?:各)?(?:两|二|2)句/u.test(message) &&
+            options.some(o=>sentences(o.opening).length!==2)) throw Error('每个开场需要恰好两句可直接朗读的话。');
         options.forEach(o=>checkDemoNumbers(o.title+o.opening+o.why));
         const page=Number(message.match(/第\s*(\d+)\s*页/)?.[1]);
         directions={options,page:readPages.has(page)?page:null,sourceVersion:state.sourceVersion,targetVersion:state.targetVersion};
         return {displayed:options.length};
+      }
+      case 'revise_direction': {
+        const opt=choices?.options.find(o=>o.number===a.number);
+        if (!opt) throw Error('当前没有这个版本的开场');
+        const first=sentences(opt.opening)[0], replacement=checked(a.text,600,'新的第一句');
+        if (!first || sentences(replacement).length!==1 || !/[。！？!?][”」’"]*$/u.test(replacement)) throw Error('只提交修订后的第一句话，包含句末标点');
+        if (/提问|问句/.test(message) && !/[？?][”」’"]*$/u.test(replacement)) throw Error('老师要求向学生提问，请写一个问句。');
+        checkDemoNumbers(replacement);
+        const opening=replacement+opt.opening.slice(first.length);
+        const firstShot=draft.plan?.shots?.[0];
+        if (firstShot) {
+          const copy=structuredClone(draft.plan); copy.shots[0].narration=opening;
+          const revised=validatePlan(copy,state,copy.durationSec);
+          if (draft.adoptedShots?.[firstShot.id]?.adopted) draft.adoptedShots[firstShot.id].adopted.narration=opening;
+          draft.plan=revised; draft.sections=planSections(revised);
+          noteChange('第一镜 · 口播',firstShot.narration,opening);
+        } else {
+          const shot=(draft.shotDrafts ||= {})[1] ||= {id:1};
+          noteChange('第一镜 · 口播',shot.narration || '',opening);
+          shot.narration=opening; (shot.adopted ||= {}).narration=opening; delete draft.pendingShot;
+        }
+        directions={...choices,revision:{number:a.number,before:first,after:replacement},
+          options:choices.options.map(o=>o.number===a.number?{...o,opening}:o)};
+        writeHandled=true; return {number:a.number,opening};
       }
       case 'write_shot': {
         const text=checked(a.text,2000,'本镜内容');

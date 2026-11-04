@@ -17,6 +17,7 @@ require.cache[transport] = { id: transport, filename: transport, loaded: true, e
     requests.push({ url, key, body, options });
     assert.match(url, /^https:\/\/www\.mobileopentokenaccess\.com\//);
     assert.equal(key, 'private-test-key');
+    if (mode==='voucher' && url.endsWith('/videos')) throw Object.assign(new Error('鉴权失败'),{status:403,detail:'券余额不足，请充值！',requestId:'fixture-quota'});
     if (url.endsWith('/videos')) return { id: 'test-task' };
     return { data: [{ b64_json: Buffer.from('test-image').toString('base64') }] };
   },
@@ -65,6 +66,15 @@ global.fetch = async (url, options) => {
     .map(name => JSON.parse(fs.readFileSync(path.join(tmp, 'generated-videos', name))));
   assert.ok(receipts.some(r => r.state === 'needs-review' && r.tasks[0].id === 'test-task'));
   assert.ok(!JSON.stringify(receipts).includes('private-test-key'));
+  mode='voucher'; jobId=9;
+  const start=requests.length;
+  const refused={...args,durationSec:15,split:()=>['first','second']};
+  await assert.rejects(generateMomaVideo(refused), e=>e.retryable===false && /第 1 段.*券余额不足/.test(e.message) && !e.message.includes('鉴权失败'));
+  await assert.rejects(generateMomaVideo(refused), /已有MoMA视频请求记录/);
+  assert.equal(requests.length,start+1,'no second segment or automatic duplicate order');
+  const billReceipt=fs.readdirSync(path.join(tmp,'generated-videos')).find(n=>n.endsWith('-9.json'));
+  const rec=JSON.parse(fs.readFileSync(path.join(tmp,'generated-videos',billReceipt)));
+  assert.equal(rec.rejection.requestId,'fixture-quota'); assert.equal(rec.tasks.length,0);
   delete values.moma;
   await assert.rejects(generateMomaVideo(args), /未配置/);
   await assert.rejects(new ImageGeneratorService(db, app).generateImage({ promptFinal: 'circle' }), /MoMA/);

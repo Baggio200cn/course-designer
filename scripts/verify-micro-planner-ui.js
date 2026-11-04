@@ -86,7 +86,7 @@ const {build}=require('esbuild'),{chromium}=require('playwright-core');
  await page.getByText('已排队，等待助手开始').waitFor();
  await page.evaluate(()=>{const job=JSON.parse(sessionStorage.testJob);sessionStorage.testJob=JSON.stringify({...job,status:'running',progress:{phase:'model',text:'正在等待 Kimi 回复',events:[{phase:'action',text:'已查阅本节讲稿原文片段'}]}});});
  await page.getByText('正在等待 Kimi 回复').waitFor();await page.getByText('已查阅本节讲稿原文片段').waitFor();
- await page.evaluate(()=>{window.offline=true});await page.getByText('状态暂时未更新，正在重新连接').waitFor();await page.reload();await page.getByText('正在等待 Kimi 回复').waitFor();assert.equal(await input.inputValue(),'请查讲稿');assert.match(await page.locator('.mp-working small').textContent(),/已用 [2-9]\d 秒/);
+ await page.evaluate(()=>{window.offline=true});await page.getByText('状态暂时未更新，正在重新连接').waitFor();await page.reload();await page.getByText('正在等待 Kimi 回复').waitFor();assert.equal(await input.inputValue(),'');assert.equal(await page.locator('.mp-messages .user').last().locator('p').textContent(),'请查讲稿');assert.match(await page.locator('.mp-working small').textContent(),/已用 [2-9]\d 秒/);
  await click(button('停止本轮'));await page.getByRole('alert').filter({hasText:'本轮已停止'}).waitFor();assert.equal(await input.inputValue(),'请查讲稿');assert(await button('发送').isEnabled());assert.equal(await page.locator('.mp-working').count(),0);
  await page.setViewportSize({width:1400,height:850});await require('./test-jojo-seven-ui')({page,click,button,send,input});
  assert.deepEqual(errors,[]);console.log('Micro planner UI PASS: chat, results, ZIP and batch; queued and running events, source history, offline, reload with elapsed time, cancel and retain input');

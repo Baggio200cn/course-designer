@@ -32,6 +32,7 @@ async function run({ state, message, durationSec, currentPlan, client, mode, dra
   }
   const teacherMessages = [...(saved.messages || []).filter(m => m.role === 'user').map(m => m.text), message];
   const kit = createTools({ state, durationSec, draft: work, preferences: structuredClone(saved.preferences || {}), teacherMessages, validatePlan, mode });
+  if (kit.turn.route==='missing_direction') return {reply:'右侧还没有与当前资料对应的开场备选。请先让我写两个开场，或贴出要改的版本；我会保留它的其余文字。',draft:work,edited:false,preferences:saved.preferences||{},receipt:{route:'missing_direction',outcome:'needs_clarification',events:[],calls:[],toolCount:0,tokensOut:0,skills:[]}};
   const system = require('../agent/prompt-assembler').assemble([{ meta: { type: 'product_default', id: 'micro-agent', priority: 50, source: 'prompts/micro-agent.md', lifetime: 'task', scope: 'global' }, content: fs.readFileSync(path.join(__dirname, '../../../prompts/micro-agent.md'), 'utf8') }]);
   const messages = [{ role: 'system', content: system }, { role: 'user', content: JSON.stringify({ kind: 'workspace-data', course: state.notebook.name,
     lessonNumber: state.lessonNumber, durationSec, skillCatalog: SKILLS, teacherPreferences: kit.preferences, draft: work, allowedEdit: kit.scope, turnRoute: kit.turn.route,
@@ -51,7 +52,7 @@ async function run({ state, message, durationSec, currentPlan, client, mode, dra
     if (kit.turn.writable) {
       await checkCancel();
       const methods = new Set(['facts']);
-      if (kit.turn.route === 'package' || kit.scope?.section === 'narration' || kit.scope?.field === 'narration') methods.add('narration');
+      if (kit.turn.route === 'package' || kit.turn.route === 'direction_edit' || kit.scope?.section === 'narration' || kit.scope?.field === 'narration') methods.add('narration');
       if (kit.turn.route === 'package' || ['visual','prompt'].includes(kit.scope?.field) || kit.scope?.section === 'prompts') methods.add('visual');
       const workspace = JSON.parse(messages[1].content);
       workspace.planningMethods = [];
@@ -119,7 +120,7 @@ async function run({ state, message, durationSec, currentPlan, client, mode, dra
           const section = ({concept:'开场构思',narration:'教师口播',storyboard:'分镜',prompts:'镜头提示词',handoff:'制作交接'})[boundScope.section || a?.section] || '草稿';
           const shotId = boundScope.shotId || a?.shotId;
           const target = Number.isInteger(shotId) && shotId > 0 && shotId <= 15 ? `第 ${shotId} 个镜头` : '片头方案';
-          const label = ({list_sources:'核对本节资料状态',read_source:'查阅本节'+sourceLabel,load_skill:'查阅'+(SKILLS[a?.name] || '策划')+'方法',remember_preference:'记录老师的要求',write_section:'修订'+section,patch_section:'修订'+section,set_plan:'整理完整制作包',patch_plan:'修改'+target,check_draft:'检查草稿'})[name] || '核对工具请求';
+          const label = ({list_sources:'核对本节资料状态',read_source:'查阅本节'+sourceLabel,load_skill:'查阅'+(SKILLS[a?.name] || '策划')+'方法',remember_preference:'记录老师的要求',write_section:'修订'+section,patch_section:'修订'+section,set_plan:'整理完整制作包',present_directions:'整理右侧开场备选',revise_direction:'更新所选开场的首句',patch_plan:'修改'+target,check_draft:'检查草稿'})[name] || '核对工具请求';
           await report('tool', '正在'+label);
           result = { ok: true, data: await kit.execute(name, a) };
           if (name === requiredTool) requiredTool = null;
@@ -137,7 +138,8 @@ async function run({ state, message, durationSec, currentPlan, client, mode, dra
     if (kit.turn.route === 'package' && state.sources.filter(s => ['ppt_outline','lecture_final'].includes(s.type)).every(s=>s.usable) && (!kit.edited || !kit.draft.plan)) throw Error('尚未形成有本节依据的完整制作包，原稿保留，请核对资料或缩小任务');
     await checkCancel(); await report('saving', kit.edited ? '正在保存对话与本轮草稿' : '正在保存回复');
     if (kit.turn.route==='directions' && !kit.directions) throw Error('备选方向尚未写入工作区，请重试。当前稿保留。');
-    if (kit.directions) reply='右侧列出了'+kit.directions.options.length+'个开场方向，可以逐项比较，再选择一个起草第一镜。';
+    if (kit.turn.route==='direction_edit') reply='已采用第'+kit.scope.number+'版，并按您的要求改了第一句。右侧可以对照原句和新句，其他镜头保留。';
+    else if (kit.directions) reply='右侧列出了'+kit.directions.options.length+'个开场方向，可以逐项比较，再选择一个起草第一镜。';
     else if (kit.edited && kit.draft.plan && kit.turn.route==='package') reply='右侧已整理好《'+kit.draft.plan.title+'》的口播、'+kit.draft.plan.shots.length+'个分镜和制作说明。可以逐项浏览，告诉我先改哪一处。';
     else if (kit.edited && kit.turn.route==='shot') reply='右侧已更新第'+kit.scope.shotId+'镜'+({narration:'口播',visual:'画面',prompt:'提示词'})[kit.scope.field]+(kit.draft.pendingShot?'。您可以直接回复“确认”采用这一段。':'，其他镜头保留。');
     return { reply, directions:kit.directions, draft: kit.finalize(), edited: kit.edited, preferences: kit.preferences,
