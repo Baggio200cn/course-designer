@@ -106,6 +106,7 @@ async function run(db, name) {
   return nb.id;
 }
 (async()=>{
+ await require('./test-micro-agent-tools')();
  try { await run(new Json(),'JSON'); const db=Pg.fromTenant('micro-planner-test');const id=await run(db,'Postgres');const other=Pg.fromTenant('other');await assert.rejects(()=>svc.read(other,{notebookId:id,lessonNumber:1}),/无权访问/);console.log('Postgres cross-tenant denial PASS'); }
  finally { await Pg.closeAll(); }
 })().catch(e=>{console.error(e);process.exitCode=1;});

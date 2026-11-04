@@ -252,10 +252,12 @@ async function _postJsonWithRetryInner(url, apiKey, body, options = {}) {
 
   for (let attempt = 0; attempt <= retries; attempt += 1) {
     // 秒停：发起前若已取消，立即快速失败（不再发 fetch）
-    if (isGenerationCancelled()) throw makeCancelledError();
+    if (isGenerationCancelled() || options.signal?.aborted) throw makeCancelledError();
     let response;
     let timedRaw;
     const ctrl = new AbortController();
+    const cancelScoped = () => ctrl.abort();
+    options.signal?.addEventListener('abort', cancelScoped, { once: true });
     _activeControllers.add(ctrl);
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; try { ctrl.abort(); } catch { /* ignore */ } }, timeoutMs);
@@ -273,6 +275,7 @@ async function _postJsonWithRetryInner(url, apiKey, body, options = {}) {
       if (timeoutIncludesBody) timedRaw = await response.text();
     } catch (networkErr) {
       clearTimeout(timer);
+      options.signal?.removeEventListener('abort', cancelScoped);
       _activeControllers.delete(ctrl);   // 用完移除，防泄漏
       // 超时 abort：不是用户取消，当作网络错误 → 重试 / 跳过（绝不把循环冻死）
       if (timedOut) {
@@ -304,6 +307,7 @@ async function _postJsonWithRetryInner(url, apiKey, body, options = {}) {
       throw err;
     }
     clearTimeout(timer);               // fetch 已返回，撤销超时
+    options.signal?.removeEventListener('abort', cancelScoped);
     _activeControllers.delete(ctrl);   // fetch 已返回，移除注册
 
     const raw = timeoutIncludesBody ? timedRaw : await response.text();

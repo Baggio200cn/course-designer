@@ -47,6 +47,8 @@ async function postJsonWithEffort(url, apiKey, body, effort) {
 }
 
 class ArkCourseClient {
+  async chatAgent(options) { return require('./agent-chat').chatAgent(this, options); }
+
   constructor({ apiKey, endpointId, baseURL = 'https://ark.cn-beijing.volces.com/api/v3', reasoningEffort = null }) {
     this.apiKey = apiKey;
     this.endpointId = endpointId;

@@ -17,11 +17,16 @@ const {build}=require('esbuild'),{chromium}=require('playwright-core');
  const base=p=>({notebookId:7,lessonNumber:p.lessonNumber,courseName:'浏览器测试课',sourceVersion:'v1',sessionVersion:'s1',targetVersion:null,target:null,currentPlan:null,sources:[{type:'ppt_outline',label:'课件',id:11,usable:true,state:'已确认',preview:'本节课件的具体内容'},{type:'lecture_final',label:'讲稿',id:12,usable:true,state:'已确认',preview:'本节讲稿的具体内容'}],messages:[],proposal:null});
  const get=p=>structuredClone(window.saved[p.lessonNumber]||base(p));
  window.electronAPI={
+ microPlannerStatusV2:async p=>{const job=JSON.parse(sessionStorage.getItem('testJob')||'null');if(window.offline)throw Error('network');return{success:true,data:job&&job.lessonNumber===p.lessonNumber&&(!p.runId||job.id===p.runId)?job:null};},
+ microPlannerCancelV2:async p=>{const j=JSON.parse(sessionStorage.testJob);if(p.runId!==j.id)throw Error('wrong job');sessionStorage.testJob=JSON.stringify({...j,status:'cancelled',cancelRequested:true});return{success:true};},
  microPlannerReadV2:async p=>{const data=get(p);await new Promise(r=>setTimeout(r,window.readDelay||0));return{success:true,data};},
  microPlannerChatV2:async p=>{window.sent=p;await new Promise(x=>setTimeout(x,window.delay));if(window.chatFail)return{success:false,error:'测试调用失败，保留原结果'};
  const b=get(p);b.messages.push({role:'user',text:p.message});const answer={role:'assistant',text:'依据本节课件，建议先以问题引入。'};
- if(p.mode==='plan'){b.proposal={id:'p'+(++window.turn),model:'隔离模型',sourceVersion:b.sourceVersion,targetVersion:b.targetVersion,plan:{title:'一分钟开场',goal:'引出课堂任务',durationSec:60,shots:[{id:1,seconds:10,method:'ai',visual:'课堂需求卡',narration:'先看这个问题。',prompt:'需求卡示意',sources:['11'],review:'核对范围'},{id:2,seconds:50,method:'teacher',visual:'教师口播',narration:p.draftPlan?.shots[1].narration||'本节学习如何澄清需求。',prompt:'',sources:['12'],review:'录音后校时'}],teacherTasks:['准备教师录音']}};answer.result=structuredClone(b.proposal);}
- else if(p.draftPlan)b.proposal.plan=p.draftPlan;
+ if(p.mode!=='agent')throw Error('ordinary chat cannot force a complete plan');
+ if(p.message==='资料在吗')answer.text='已连接本节课件与讲稿。';
+ else if(p.message==='给我订餐')answer.text='我负责微课片头策划，可以先聊本节的开场。';
+ else if(p.message==='先只写口播'){b.draft={id:'d1',sections:{narration:'先听一个课堂问题。'},revision:1,sourceVersion:b.sourceVersion};answer.result={id:'d1',draft:structuredClone(b.draft)};}
+ else {b.draft=null;b.proposal={id:'p'+(++window.turn),model:'隔离模型',sourceVersion:b.sourceVersion,targetVersion:b.targetVersion,plan:{title:'一分钟开场',goal:'引出课堂任务',durationSec:60,shots:[{id:1,seconds:10,method:'ai',visual:'课堂需求卡',narration:'先看这个问题。',prompt:'需求卡示意',sources:['11'],review:'核对范围'},{id:2,seconds:50,method:'teacher',visual:'教师口播',narration:p.draftPlan?.shots[1].narration||'本节学习如何澄清需求。',prompt:'',sources:['12'],review:'录音后校时'}],teacherTasks:['准备教师录音']}};answer.result=structuredClone(b.proposal);}
  b.messages.push(answer);window.saved[p.lessonNumber]=b;return{success:true,data:structuredClone(b)};},
  microPlannerApplyV2:async p=>{window.lastApply=p;window.applyCount++;const b=window.saved[p.lessonNumber];b.proposal.plan=p.plan;b.proposal.appliedArtifactId=20;b.target={id:20,confirmed:false,dirty:false,stale:false};b.targetVersion='t1';b.currentPlan={_introPackage:{...p.plan,sourceVersion:b.sourceVersion}};return{success:true,data:{artifactId:20}};},
  confirmMicroVideoV2:async()=>{if(window.confirmFail)return{success:false,error:'模拟确认失败'};window.saved[1].target.confirmed=true;window.saved[1].targetVersion='t2';return{success:true};},
@@ -44,11 +49,14 @@ const {build}=require('esbuild'),{chromium}=require('playwright-core');
  const left=await page.locator('.mp-dialogue').boundingBox(),right=await page.locator('.mp-result').boundingBox();assert(left.x+left.width<=right.x,'chat left, results right');
  assert(await hit(input),'composer visible without scrolling');
  await click(page.locator('.mp-source-menu > summary'));await click(page.locator('.mp-sources summary').first());await page.getByText('本节课件的具体内容',{exact:true}).waitFor();await click(page.locator('.mp-source-menu > summary'));
- await send('先以实际问题开头，给我一版');await page.getByRole('heading',{name:'一分钟开场 · 60秒'}).waitFor();assert.equal(await page.evaluate(()=>window.sent.mode),'plan');assert.equal(await page.evaluate(()=>window.applied),0,'chat does not adopt or confirm');
+ await send('资料在吗');await page.getByText('已连接本节课件与讲稿。',{exact:true}).waitFor();assert(!await button('确认本节片头包').isEnabled());
+ await send('先只写口播');await page.getByText('先听一个课堂问题。',{exact:true}).waitFor();assert(await button('下载当前草稿').isEnabled());assert(!await button('确认本节片头包').isEnabled());
+ await send('给我订餐');await page.getByText('我负责微课片头策划，可以先聊本节的开场。',{exact:true}).waitFor();await page.getByText('先听一个课堂问题。',{exact:true}).waitFor();
+ await send('先以实际问题开头，给我一版');await page.getByRole('heading',{name:'一分钟开场 · 60秒'}).waitFor();assert.equal(await page.evaluate(()=>window.sent.mode),'agent');assert.equal(await page.evaluate(()=>window.applied),0,'chat does not adopt or confirm');
  await click(button('手动编辑'));
  await page.evaluate(()=>{window.readDelay=400;});await refresh();await page.getByLabel('镜头2口播',{exact:true}).fill('刷新期间的手改不能丢');await page.waitForTimeout(550);assert.equal(await page.getByLabel('镜头2口播',{exact:true}).inputValue(),'刷新期间的手改不能丢');await page.evaluate(()=>{window.readDelay=0;});
  await page.getByLabel('镜头2口播',{exact:true}).fill('老师手动修订的开场');await send('保留我改的口播，调整其他部分');assert.equal(await page.evaluate(()=>window.sent.draftPlan.shots[1].narration),'老师手动修订的开场');await page.locator('.mp-result').getByText('老师手动修订的开场',{exact:false}).waitFor();
- assert.equal(await page.evaluate(()=>window.saved[1].messages[1].result.plan.shots[1].narration),'本节学习如何澄清需求。','prior result remains immutable');
+ assert.equal(await page.evaluate(()=>window.saved[1].messages.find(m=>m.result?.plan).result.plan.shots[1].narration),'本节学习如何澄清需求。','prior result remains immutable');
  await click(button('查看这轮片头包').first());await page.getByRole('heading',{name:'以前这轮的结果'}).waitFor();assert.equal(await button('确认本节片头包').isEnabled(),false);assert.equal(await button('下载制作包').isEnabled(),false);await click(button('返回最新结果'));
  await refresh();assert.equal(await button('查看这轮片头包').count(),2,'result history survives refresh');
  await page.evaluate(()=>{window.chatFail=true;});await input.fill('失败时也不能丢失');await click(button('发送'));await page.getByRole('alert').waitFor();assert.equal(await input.inputValue(),'失败时也不能丢失');assert.equal(await page.evaluate(()=>window.applyCount),0);await page.locator('.mp-result').getByText('老师手动修订的开场',{exact:false}).waitFor();await page.evaluate(()=>{window.chatFail=false;window.saved[1].sourceVersion='v2';});
@@ -62,6 +70,13 @@ const {build}=require('esbuild'),{chromium}=require('playwright-core');
  await click(button('返回最新结果'));fs.mkdirSync('output/playwright',{recursive:true});await page.screenshot({path:'output/playwright/micro-dialogue.png',fullPage:true});
  await page.evaluate(()=>{window.delay=500;});await input.fill('继续讨论');await click(button('发送'));await click(button('切换第2节'));await page.getByText('浏览器测试课 · 第 2 节').waitFor();await page.waitForTimeout(700);assert.equal(await page.getByRole('heading',{name:'一分钟开场 · 60秒'}).count(),0);assert.equal(ctx.pages().length,1,'no popup');
  await page.setViewportSize({width:720,height:850});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'narrow layout must not overflow');assert(await hit(input),'narrow composer visible');
- assert.deepEqual(errors,[]);console.log('Micro planner UI PASS: one send updates result; immutable round history; visible composer; edit/refresh continuity; failure recovery; explicit one-click confirmation; ZIP; batch selection/stop; late response isolation; responsive layout');
+ await page.reload();await input.waitFor();await page.evaluate(()=>{window.delay=90000;});await input.fill('请查讲稿');await click(button('发送'));await page.getByText('已发送，正在连接助手').waitFor();
+ await page.evaluate(()=>{const job={id:47,requestId:window.sent.requestId,lessonNumber:1,status:'queued',message:'请查讲稿',createdAt:new Date(Date.now()-20000).toISOString()};sessionStorage.testJob=JSON.stringify(job);window.dispatchEvent(new CustomEvent('yuke:micro-chat-queued',{detail:{requestId:job.requestId,job}}));});
+ await page.getByText('已排队，等待助手开始').waitFor();
+ await page.evaluate(()=>{const job=JSON.parse(sessionStorage.testJob);sessionStorage.testJob=JSON.stringify({...job,status:'running',progress:{phase:'model',text:'正在等待 Kimi 回复',events:[{phase:'action',text:'已查阅本节讲稿原文片段'}]}});});
+ await page.getByText('正在等待 Kimi 回复').waitFor();await page.getByText('已查阅本节讲稿原文片段').waitFor();
+ await page.evaluate(()=>{window.offline=true});await page.getByText('状态暂时未更新，正在重新连接').waitFor();await page.reload();await page.getByText('正在等待 Kimi 回复').waitFor();assert.equal(await input.inputValue(),'请查讲稿');assert.match(await page.locator('.mp-working small').textContent(),/已用 [2-9]\d 秒/);
+ await click(button('停止本轮'));await page.getByRole('alert').filter({hasText:'本轮已停止'}).waitFor();assert.equal(await input.inputValue(),'请查讲稿');assert(await button('发送').isEnabled());assert.equal(await page.locator('.mp-working').count(),0);
+ assert.deepEqual(errors,[]);console.log('Micro planner UI PASS: chat, results, ZIP and batch; queued and running events, source history, offline, reload with elapsed time, cancel and retain input');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

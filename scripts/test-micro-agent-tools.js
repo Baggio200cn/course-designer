@@ -1,0 +1,44 @@
+'use strict';
+const assert = require('assert/strict');
+const { createTools, planSections } = require('../src/main/services/micro-agent-tools');
+const { run } = require('../src/main/services/micro-agent.service');
+const { validatePlan } = require('../src/main/services/micro-planner.service');
+
+module.exports = async function testMicroAgent() {
+  const state = {notebook:{name:'测试课'}, lessonNumber:1, sourceVersion:'s1', targetVersion:null,
+    sources:[{id:11,usable:true,label:'课件',type:'ppt_outline',content:{title:'学生依据客户反馈核对范围卡。'}},
+      {id:12,usable:true,label:'讲稿',type:'lecture_final',content:{finalScript:'先区分猜测、证据和已经确认的事实。'}},
+      {id:13,usable:false,label:'设计',type:'design_doc',content:null}]};
+  const work = {sections:{narration:'大家好。接下来一起看证据。'},revision:1};
+  const kit = (draft,message) => createTools({state,durationSec:60,draft,preferences:{},teacherMessages:[message],validatePlan});
+  const partial = kit(work,'只把口播第一句改成一个提问。');
+  await assert.rejects(partial.execute('read_source',{id:'13'}),/不能读取/);
+  await assert.rejects(partial.execute('read_source',{id:'99'}),/不能读取/);
+  await assert.rejects(partial.execute('write_section',{section:'narration',text:'全部替换'}),/只允许/);
+  await partial.execute('patch_section',{section:'narration',oldText:'大家好。',text:'你的依据是什么？'});
+  assert.equal(partial.finalize().sections.narration,'你的依据是什么？接下来一起看证据。');
+  const plan = {title:'保留原题',goal:'理解证据',shots:[1,2].map(i=>({seconds:30,method:'teacher',visual:'老师展示范围卡',narration:'镜头'+i+'口播',review:'核对原文',sources:['11','12']})),teacherTasks:[]};
+  const full = kit(work,'现在整理完整包');
+  const evidence = [{sourceId:'11',quote:'学生依据客户反馈核对范围卡'},{sourceId:'12',quote:'先区分猜测、证据和已经确认的事实'}];
+  await assert.rejects(full.execute('set_plan',{plan,evidence}),/先读取/);
+  await full.execute('read_source',{id:'11'});await full.execute('read_source',{id:'12'});
+  await assert.rejects(full.execute('set_plan',{plan,evidence:[{sourceId:'11',quote:'不是来自材料的这段文字'}]}),/逐字/);
+  await full.execute('set_plan',{plan,evidence});full.finalize();
+  const old = structuredClone(work.plan), edit = kit(work,'只把第一个镜头的口播改成一个问题');
+  await assert.rejects(edit.execute('patch_plan',{field:'title',oldText:old.title,text:'越界改名'}),/只允许/);
+  await edit.execute('patch_plan',{field:'narration',shotId:1,oldText:old.shots[0].narration,text:'为什么？'});
+  old.shots[0].narration='为什么？';assert.deepEqual(edit.finalize().plan,old);
+  state.session={content:{draft:work,preferences:{},messages:[]}};
+  const fn=(name,args)=>({id:name,type:'function',function:{name,arguments:JSON.stringify(args)}});
+  const fake = async calls => run({state,message:'订午餐',durationSec:60,currentPlan:work.plan,mode:'agent',validatePlan,client:{endpointId:'fixture',lastMeta:{tokensOut:10},chatAgent:async()=>calls.shift()}});
+  const redirected=await fake([{role:'assistant',tool_calls:[fn('remember_preference',{key:'午餐',quote:'订午餐'}),fn('redirect_to_lesson',{})]}]);
+  assert.equal(redirected.receipt.outcome,'off_topic');assert(!redirected.edited);assert.deepEqual(redirected.preferences,{});assert.deepEqual(redirected.draft,work);
+  await assert.rejects(()=>run({state,message:'停止',durationSec:60,mode:'agent',validatePlan,runtime:{cancelled:async()=>true},client:{chatAgent:()=>{throw Error('不应调用模型');}}}),e=>/取消|cancel/i.test(e.message+e.code));
+  assert.deepEqual(planSections(work.plan),work.sections);
+  const updates=[], turns=[{role:'assistant',tool_calls:[fn('read_source',{id:'12'}),fn('read_source',{id:'12',query:'不存在的搜索词'})]}, {role:'assistant',content:'可以从讲稿开始。'}];
+  await run({state,message:'讲稿有哪些资料',durationSec:60,mode:'agent',validatePlan,runtime:{progress:p=>updates.push(p)},client:{endpointId:'kimi-k3',lastMeta:{tokensOut:3},chatAgent:async()=>turns.shift()}});
+  const waiting=updates.filter(x=>x.phase==='model').at(-1);
+  assert.equal(waiting.text,'正在等待 Kimi 回复'); assert(waiting.events.some(e=>e.phase==='action' && e.text==='已查阅本节讲稿原文片段')); assert(waiting.events.some(e=>e.text==='本节讲稿中未找到检索词'));
+  assert(!JSON.stringify(updates).includes('先区分猜测、证据')); assert.equal(updates.at(-1).phase,'saving');
+  console.log('Native agent: scoped sources, evidence, exact edits, role redirect with no writes and pre-call cancellation PASS');
+};

@@ -96,7 +96,7 @@ async function main() {
     ok(await page.inputValue('#moma_model_image') === 'doubao-seedream-5-0-260128', '预填已验证的图片生成模型');
     ok(await page.inputValue('#moma_model_video') === '', '未核实的 Seedance 2.0 Model ID 留空，不预填旧2.5型号');
     ok((await page.locator('label[for="moma_model_video"]').innerText()).includes('Seedance 2.0'), '视频配置明确标注 Seedance 2.0');
-    ok(await page.inputValue('#moma_model_micro_planner') === 'deepseek-v4-pro-fy', '微课策划独立配置 DeepSeek 模型');
+    ok(await page.inputValue('#moma_model_micro_planner') === 'kimi-k3', '微课助手独立配置 Kimi K3 模型');
     await page.fill('#moma_model_judge', 'kimi-k3');
     await page.getByRole('button', { name: '保存 MoMA 配置', exact: true }).click();
     await page.getByText('评测模型必须与教学文字生成模型不同。', { exact: true }).waitFor();

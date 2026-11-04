@@ -2,9 +2,9 @@
 const crypto = require('crypto');
 const planner = require('./micro-planner.service');
 const { version } = require('./artifact-revision.service');
-const freshCandidate = s => s.session?.content?.proposal && !s.session.content.proposal.appliedArtifactId
-  && s.session.content.proposal.sourceVersion === s.sourceVersion && s.session.content.proposal.targetVersion === s.targetVersion;
-const sampleReady = s => Boolean(s.target?.confirmed && s.target.status === 'confirmed' && !s.target.dirty
+const freshCandidate = s => [s.session?.content?.proposal, s.session?.content?.draft?.plan ? null : s.session?.content?.draft].some(d =>
+  d?.id && !d.appliedArtifactId && d.sourceVersion === s.sourceVersion && d.targetVersion === s.targetVersion);
+const sampleReady = s => Boolean(!freshCandidate(s) && s.target?.confirmed && s.target.status === 'confirmed' && !s.target.dirty
   && s.target.content?._introPackage?.sourceVersion === s.sourceVersion);
 async function course(db, p) {
   const rows = await require('../ipc/v2/autopath.handlers').scheduleRows(db, Number(p.notebookId));
@@ -47,14 +47,16 @@ async function prepare(db, p) {
   if (!items.length || items.length > 100) throw new Error('请选择1–100节可制作的课次');
   return items;
 }
-async function runItem(db, p, clientFactory) {
+async function runItem(db, p, clientFactory, runtime = {}) {
   const s = await planner.read(db, p), proposal = s.session?.content?.proposal;
   if (proposal?.batchRequestId === p.batchRequestId && p.batchRequestId) return { proposalId: proposal.id, reused: true };
   const sample = await planner.read(db, { notebookId: p.notebookId, lessonNumber: p.sampleLessonNumber });
   if (!sampleReady(sample) || sample.targetVersion !== p.sampleVersion) throw new Error('样片已变化，批量停止；请刷新并重新选择待制作课次');
   if (sampleReady(s) || freshCandidate(s)) throw new Error('本节已有确认方案或候选，保留已有内容');
   if (s.sourceVersion !== p.sourceVersion || s.targetVersion !== p.targetVersion || (s.session ? version(s.session) : null) !== p.sessionVersion) throw new Error('本节来源或方案已变化，请刷新清单');
-  const result = await planner.chat(db, p, await clientFactory());
+  const sampleStyle = { durationSec: sample.target.content._introPackage.durationSec,
+    methods: sample.target.content._introPackage.shots.map(s => ({ method: s.method, seconds: s.seconds })) };
+  const result = await planner.chat(db, { ...p, sampleStyle }, await clientFactory(), runtime);
   return { proposalId: result.proposal.id, candidateOnly: true };
 }
 module.exports = { course, prepare, runItem };

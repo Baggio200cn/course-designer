@@ -284,6 +284,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   generateMicroVideoV2: (payload) => ipcRenderer.invoke('v2:generateMicroVideo', payload),
   microVideoChatPatchV2: (payload) => ipcRenderer.invoke('v2:microVideoChatPatch', payload),   // 2026-08-18 AI 讨论修改
   microPlannerReadV2: (payload) => ipcRenderer.invoke('v2:microPlannerRead', payload),
+  microPlannerStatusV2: (payload) => ipcRenderer.invoke('v2:microPlannerStatus', payload),
+  microPlannerCancelV2: (payload) => ipcRenderer.invoke('v2:microPlannerCancel', payload),
   microPlannerCourseV2: (payload) => ipcRenderer.invoke('v2:microPlannerCourse', payload),
   microPlannerChatV2: (payload) => ipcRenderer.invoke('v2:microPlannerChat', payload),
   microPlannerApplyV2: (payload) => ipcRenderer.invoke('v2:microPlannerApply', payload),

@@ -81,12 +81,13 @@ const LIST_COLS = [
  *   原来 boot.latest() 先 list() 最新 30 张再在内存里找——一门课单多了就找不到自己那张；list() 又把 payload 置空，
  *   目标直达的 target 永远读不到。这里一条 SQL 按条件取一张。
  */
-async function latest({ tenant, notebookId = null, channel = null, live = false, stage = null } = {}) {
+async function latest({ tenant, notebookId = null, channel = null, live = false, stage = null, lessonNumber = null } = {}) {
   if (!tenant) return null;
   await client.ensureSchema();
   const conds = ['tenant = $1']; const params = [tenant];
   if (notebookId != null) { params.push(Number(notebookId)); conds.push(`(scope->>'notebookId')::numeric = $${params.length}`); }
   if (channel) { params.push(String(channel)); conds.push(`channel = $${params.length}`); }
+  if (lessonNumber != null) { params.push(String(lessonNumber)); conds.push(`scope->>'lessonNumber' = $${params.length}`); }
   if (stage) { params.push(String(stage)); conds.push(`scope->>'stage' = $${params.length}`); }   // 批量运行单按环节区分
   if (live) conds.push("status IN ('queued', 'running')");
   const r = await client.query(`SELECT * FROM jobs WHERE ${conds.join(' AND ')} ORDER BY id DESC LIMIT 1`, params);
