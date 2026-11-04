@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const { fields } = require('./artifact-revision.service');
-const SKILLS = { opening: '开场策划与受众', narration: '教师口播', storyboard: '分镜与课件复用', visual: '职业教育画面提示词', handoff: '完整包与 JOJO 交接' };
+const SKILLS = { facts: '教学依据与假设核对', opening: '开场策划与受众', narration: '教师口播', storyboard: '分镜与课件复用', visual: '职业教育画面提示词', handoff: '完整包与 JOJO 交接' };
 const SECTIONS = { concept: '开场构思', narration: '教师口播', storyboard: '分镜草稿', prompts: '镜头提示词', handoff: '制作交接' };
 const str = (description, extra = {}) => ({ type: 'string', description, ...extra });
 const def = (name, description, properties = {}, required = []) => ({ type: 'function', function: { name, description,
@@ -9,7 +9,7 @@ const def = (name, description, properties = {}, required = []) => ({ type: 'fun
 const tools = [
   def('redirect_to_lesson', '整条请求与本节微课策划无关时，提醒老师本助手的职责。不生成或修改任何草稿；教学类比、制作问题、闲聊问候不能误判', {}),
   def('list_sources', '查询本课本节三份来源的真实状态及长度，不跨课'),
-  def('read_source', '按来源ID读已确认正文；可检索关键词或按offset续读，截断时不要声称读完整份', { id: str('list_sources返回的ID'), query: str('可选关键词'), offset: { type: 'integer', minimum: 0 } }, ['id']),
+  def('read_source', '按来源ID读已确认正文；老师指定课件页时传page，只读该页；可按关键词或offset续读', { id: str('list_sources返回的ID'), page: {type:'integer', minimum:1}, query: str('可选关键词'), offset: { type: 'integer', minimum: 0 } }, ['id']),
   def('load_skill', '按需加载微课策划技能', { name: str('技能名', { enum: Object.keys(SKILLS) }) }, ['name']),
   def('remember_preference', '记住老师明确说过的要求；quote必须逐字来自老师消息，不可自编', { key: str('要求名称，最多40字'), quote: str('老师原话，最多1000字') }, ['key', 'quote']),
   def('write_section', '保存或更新一段局部作品，其他段保留；完整包会退回局部草稿待重新整理', { section: str('段名', { enum: Object.keys(SECTIONS) }), text: str('整段最新文字，最多12000字') }, ['section', 'text']),
@@ -32,26 +32,21 @@ function checked(value, max, label) {
 function planSections(plan) { return { concept: `${plan.title}\n${plan.goal}`, narration: plan.shots.map(s => `镜头${s.id}：${s.narration}`).join('\n\n'),
   storyboard: plan.shots.map(s => `镜头${s.id} · ${s.seconds}秒 · ${s.method}\n${s.visual}\n核对：${s.review}`).join('\n\n'),
   prompts: plan.shots.filter(s => s.prompt).map(s => `镜头${s.id}：${s.prompt}`).join('\n\n'), handoff: plan.teacherTasks.join('\n') }; }
-// An explicit single-field edit is a write boundary, not just a prompt suggestion.
-function editScope(message, draft) {
-  const focus = String(message).match(/(?:只|仅)(?:需要|想要|要|需)?(?:修改|改动|改|调整|把|将|替换)[^，。；\n]{0,70}/)?.[0] || '';
-  if (!focus) return null;
-  if (!draft.plan && draft.sections?.narration && /(?:口播|开场|开头)/.test(focus) && /(?:第一句|首句)/.test(focus)) {
-    return { tool:'patch_section', section:'narration', oldText:draft.sections.narration.match(/^[\s\S]*?[。！？!?](?:[”」])?|^[^\n]+/u)?.[0] };
-  }
-  const shot = focus.match(/(?:第([一二三四五六七八九十\d]+)个?镜头|镜头\s*([一二三四五六七八九十\d]+))/);
-  const field = /口播|台词|旁白/.test(focus) ? 'narration' : /提示词/.test(focus) ? 'prompt' : /画面/.test(focus) ? 'visual' : null;
-  if (draft.plan && shot && field) {
-    const n = shot[1] || shot[2], shotId = Number(n) || ['零','一','二','三','四','五','六','七','八','九','十','十一','十二','十三','十四','十五'].indexOf(n);
-    return { tool:'patch_plan', shotId, field };
-  }
-  return null;
-}
-function createTools({ state, durationSec, draft, preferences, teacherMessages, validatePlan }) {
+function createTools({ state, durationSec, draft, preferences, teacherMessages, validatePlan, mode }) {
+  const {turnPolicy, allowed} = require('./micro-turn-policy');
   const readIds = new Set(), readExcerpts = new Map(), events = [], changes = [], loaded = new Set();
-  const scope = editScope(teacherMessages.at(-1), draft);
+  const message=teacherMessages.at(-1), turn=turnPolicy(message,draft,mode), scope=turn.scope;
+  const canUse=name=>allowed(turn,name,message);
+  // Bind identity and the original field value on the server. The model supplies only the replacement,
+  // and cannot select a different shot or have to reproduce a long field from memory.
+  const bound = scope ? Object.fromEntries(Object.entries(scope).filter(([key]) => key !== 'tool')) : {};
+  if (scope?.tool === 'patch_plan') bound.oldText = draft.plan.shots.find(s=>s.id===scope.shotId)[scope.field];
+  const availableTools = () => tools.filter(t=>canUse(t.function.name)).map(t=>{
+    if (t.function.name !== scope?.tool) return t;
+    return def(scope.tool, '写入老师本轮指定的位置。仅提供新的文字，位置和原文已由系统绑定。', {text:str('老师要求的新文字')}, ['text']);
+  });
   const diff = [];
-  let edited = false;
+  let edited = false, writeHandled = false;
   const source = id => state.sources.find(s => String(s.id) === String(id) && s.usable);
   const check = () => ({ complete: Boolean(draft.plan), sourceVersion: state.sourceVersion,
     sections: Object.keys(draft.sections || {}), changes: [...changes], teacherReviewRequired: true,
@@ -60,6 +55,12 @@ function createTools({ state, durationSec, draft, preferences, teacherMessages, 
   async function execute(name, a) {
     const spec = tools.find(t => t.function.name === name)?.function.parameters;
     if (!spec || !a || Array.isArray(a) || typeof a !== 'object' || Object.keys(a).some(k => !Object.hasOwn(spec.properties, k))) throw Error('未知工具或参数');
+    if (!canUse(name)) throw Error('本轮只允许执行已授权的操作，不能写入其他内容');
+    if (name === scope?.tool) {
+      if (writeHandled) throw Error('指定位置已处理，请结束本轮并向老师说明');
+      if (Object.entries(bound).some(([k,v])=>Object.hasOwn(a,k) && a[k]!==v)) throw Error('本轮只允许修改老师点名的内容');
+      a = { ...bound, ...a };
+    }
     if (spec.required.some(k => !Object.hasOwn(a, k))) throw Error('工具参数缺少必填项');
     if (scope && ['write_section','set_plan','patch_plan','patch_section'].includes(name) &&
       (name !== scope.tool || Object.entries(scope).some(([k,v]) => k !== 'tool' && a[k] !== v))) throw Error('本轮只允许修改老师点名的内容：' + JSON.stringify(scope));
@@ -67,17 +68,24 @@ function createTools({ state, durationSec, draft, preferences, teacherMessages, 
       case 'list_sources': return state.sources.map(({ content, ...s }) => ({ ...s, chars: content ? body({ content }).length : 0 }));
       case 'read_source': {
         const s = source(a.id); if (!s) throw Error('来源不属于本节已确认资料，不能读取');
-        const all = body(s); let offset = a.offset == null ? 0 : a.offset;
+        let content = s.content;
+        if (a.page != null) {
+          if (s.type !== 'ppt_outline' || !Number.isSafeInteger(a.page) || a.page < 1) throw Error('页码只适用于本节课件');
+          const pages = Array.isArray(content.pptPages) ? content.pptPages : [];
+          content = pages.find((entry,i)=>Number(entry?.pageNumber ?? i+1) === a.page);
+          if (!content) return { id:s.id, page:a.page, found:false };
+        }
+        const all = body({content}); let offset = a.offset == null ? 0 : a.offset;
         if (!Number.isInteger(offset) || offset < 0 || offset > all.length) throw Error('读取位置无效');
         if (a.query) { const q = checked(a.query, 200, '关键词'); const at = all.toLowerCase().indexOf(q.toLowerCase(), offset); if (at < 0) return { id: s.id, found: false, totalChars: all.length }; offset = Math.max(0, at - 300); }
         const excerpt = all.slice(offset, offset + 12000); readIds.add(String(s.id));
         readExcerpts.set(String(s.id), [...(readExcerpts.get(String(s.id)) || []), excerpt]);
-        return { id: s.id, label: s.label, version: s.version, offset, nextOffset: offset + excerpt.length, totalChars: all.length, truncated: offset + excerpt.length < all.length, excerpt };
+        return { id: s.id, label: s.label, page:a.page, version: s.version, offset, nextOffset: offset + excerpt.length, totalChars: all.length, truncated: offset + excerpt.length < all.length, excerpt };
       }
       case 'load_skill': {
         if (!Object.hasOwn(SKILLS, a.name)) throw Error('未知技能');
         loaded.add(a.name);
-        return { name: a.name, version: 1, instructions: fs.readFileSync(path.join(__dirname, '../../../prompts/micro-skills', a.name, 'SKILL.md'), 'utf8') };
+        return { name: a.name, version: ['narration','visual'].includes(a.name) ? 2 : 1, instructions: fs.readFileSync(path.join(__dirname, '../../../prompts/micro-skills', a.name, 'SKILL.md'), 'utf8') };
       }
       case 'remember_preference': {
         const key = checked(a.key, 40, '要求名'), quote = checked(a.quote, 1000, '老师原话');
@@ -95,6 +103,7 @@ function createTools({ state, durationSec, draft, preferences, teacherMessages, 
           value = checked(prev.replace(a.oldText, () => replacement), 12000, '修订后的段落');
         }
         if (prev !== value) { draft.sections[a.section] = value; draft.plan = null; draft.evidence = []; noteChange(SECTIONS[a.section], name === 'patch_section' ? a.oldText : prev, replacement); }
+        writeHandled = true;
         return check();
       }
       case 'set_plan': {
@@ -120,15 +129,15 @@ function createTools({ state, durationSec, draft, preferences, teacherMessages, 
         if (!target || target[a.field] !== a.oldText) throw Error('待修改原文不匹配，请核对当前草稿后再改');
         const value = checked(a.text, 3000, '修订');
         if (a.field === 'prompt' && !['jojo','ai'].includes(target.method)) throw Error('此镜头不使用生成提示词');
-        if (value === target[a.field]) return check();
+        if (value === target[a.field]) { writeHandled = true; return check(); }
         target[a.field] = value; draft.plan = validatePlan(copy, state, durationSec);
-        draft.sections = planSections(draft.plan); noteChange(top ? a.field : `镜头${a.shotId} · ${a.field}`, a.oldText, value); return check();
+        draft.sections = planSections(draft.plan); noteChange(top ? a.field : `镜头${a.shotId} · ${a.field}`, a.oldText, value); writeHandled = true; return check();
       }
       case 'check_draft': return check();
       default: throw Error('工具未授权');
     }
   }
-  return { execute, check, draft, preferences, events, changes, loaded, scope, get edited() { return edited; }, finalize() {
+  return { execute, check, turn, canUse, availableTools, draft, preferences, events, changes, loaded, scope, get edited() { return edited; }, get writeHandled() { return writeHandled; }, finalize() {
     if (edited) Object.assign(draft, { id: crypto.randomUUID(), revision: (draft.revision || 0) + 1, sourceVersion: state.sourceVersion, targetVersion: state.targetVersion, changes: [...changes], diff, updatedAt: new Date().toISOString() });
     return draft;
   } };

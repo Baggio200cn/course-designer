@@ -25,6 +25,16 @@ module.exports = async function testMicroAgent() {
   await assert.rejects(full.execute('set_plan',{plan,evidence:[{sourceId:'11',quote:'不是来自材料的这段文字'}]}),/逐字/);
   await full.execute('set_plan',{plan,evidence});full.finalize();
   const old = structuredClone(work.plan), edit = kit(work,'只把第一个镜头的口播改成一个问题');
+  for (const question of ['你觉得第一镜改成提问怎么样？','从课件给我两个开场方向，先别改。','如果用订餐举例讲如何问清需求，你觉得合适吗？','好的','不要生成制作包，只讨论。']) {
+    const consult=kit(work,question);
+    assert(!consult.turn.writable,question);
+    for (const name of ['set_plan','write_section','patch_section','patch_plan']) assert.equal(consult.canUse(name),false,question);
+    await assert.rejects(consult.execute('patch_plan',{shotId:1,field:'narration',oldText:old.shots[0].narration,text:'误改'}),/只允许/);
+  }
+  const picked=kit(work,'采用第二种，只改第一镜口播。');
+  assert.deepEqual(picked.scope,{tool:'patch_plan',shotId:1,field:'narration'});
+  await assert.rejects(picked.execute('patch_plan',{shotId:2,field:'narration',oldText:old.shots[1].narration,text:'错镜头'}),/只允许/);
+  assert.equal((await picked.execute('load_skill',{name:'facts'})).name,'facts');
   await assert.rejects(edit.execute('patch_plan',{field:'title',oldText:old.title,text:'越界改名'}),/只允许/);
   await edit.execute('patch_plan',{field:'narration',shotId:1,oldText:old.shots[0].narration,text:'为什么？'});
   old.shots[0].narration='为什么？';assert.deepEqual(edit.finalize().plan,old);

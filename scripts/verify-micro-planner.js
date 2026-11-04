@@ -30,7 +30,8 @@ async function run(db, name) {
   assert.match(preview.sources[1].preview,/先澄清需求/);assert(!JSON.stringify(preview.sources).includes('PRIVATE-BINARY-NOT-SENT'));
   const discussionDraft=structuredClone(candidate.proposal.plan);discussionDraft.shots[0].narration='在讨论前手动修改的口播';
   const discussed=await svc.chat(db,{...await request('discuss'),draftPlan:discussionDraft},client);
-  assert.equal(discussed.proposal.id,candidate.proposal.id);assert.equal(discussed.proposal.plan.shots[0].narration,discussionDraft.shots[0].narration);
+  assert.equal(discussed.proposal.id,candidate.proposal.id);
+  assert.deepEqual(discussed.proposal.plan,candidate.proposal.plan,'a question must not persist unsaved editor fields');
   assert.equal(JSON.parse(sent.userPrompt).currentPlan.shots[0].narration,discussionDraft.shots[0].narration);
   assert(!JSON.parse(sent.userPrompt).history.some(m => m.result),'historical snapshots do not inflate model input');
   assert.notEqual(discussed.messages.find(m=>m.result)?.result.plan.shots[0].narration,discussionDraft.shots[0].narration,'earlier result remains immutable');
@@ -73,14 +74,30 @@ async function run(db, name) {
   await assert.rejects(()=>batch.prepare(db,{...batchRequest,items:[overview.lessons[0]]}),/不能加入/);
   await assert.rejects(()=>batch.prepare(db,{...batchRequest,items:[overview.lessons[2]]}),/不能加入/);
   let batchCalls=0;
-  const bClient={chatJson:async payload=>{batchCalls++;const input=JSON.parse(payload.userPrompt);assert.equal(input.lessonNumber,2);assert(!input.sources.some(s=>ids.includes(s.id)));return {reply:'第二节方案',plan:{...plan,shots:plan.shots.map(s=>({...s,sources:nextIds.map(String)}))}};}};
+  const call=(name,args,id)=>({id,type:'function',function:{name,arguments:JSON.stringify(args)}});
+  const bClient={endpointId:'isolated-batch',chatAgent:async ({messages})=>{
+    const data=JSON.parse(messages[1].content);
+    assert.equal(data.lessonNumber,2);
+    assert(!data.sourceSummary.some(s=>ids.includes(s.id)));
+    assert.deepEqual(Object.keys(data.sampleStyle).sort(),['durationSec','methods']);
+    assert(data.sampleStyle.methods.every(m=>Object.keys(m).sort().join(',')==='method,seconds'));
+    batchCalls++;
+    if(batchCalls===1) return {role:'assistant',tool_calls:nextIds.map((id,i)=>call('read_source',{id:String(id)},'read'+i))};
+    if(batchCalls===2) return {role:'assistant',tool_calls:[call('set_plan',{
+      plan:{...plan,shots:plan.shots.map(s=>({...s,narration:'第二节独立知识与案例',sources:nextIds.map(String)}))},
+      evidence:nextIds.map(id=>({sourceId:String(id),quote:'第二节独立知识与案例'}))
+    },'write')]};
+    return {role:'assistant',content:'已根据第二节资料保存候选。'};
+  }};
   const item={notebookId:nb.id,lessonNumber:2,...prepared[0].payload};
-  await batch.runItem(db,item,()=>bClient);await batch.runItem(db,item,()=>bClient);assert.equal(batchCalls,1);
+  await batch.runItem(db,item,()=>bClient);const callsForOneItem=batchCalls;
+  assert.equal(callsForOneItem,3);
+  await batch.runItem(db,item,()=>bClient);assert.equal(batchCalls,callsForOneItem);
   const afterBatch=await batch.course(db,p);assert.equal(afterBatch.lessons[1].hasCandidate,true);assert.equal(afterBatch.lessons[1].confirmed,false);
   assert.equal((await db.getArtifactsByNotebook(nb.id)).filter(a=>a.type==='video_prompt').length,1,'batch creates candidates, never adopts or confirms them');
   await assert.rejects(()=>batch.prepare(db,batchRequest),/不能加入/);
   await db.updateArtifact(nextIds[0],{content:{finalScript:'第二节新内容'}});
-  await assert.rejects(()=>batch.runItem(db,{...item,batchRequestId:'new-attempt'},()=>bClient),/已变化/);assert.equal(batchCalls,1);
+  await assert.rejects(()=>batch.runItem(db,{...item,batchRequestId:'new-attempt'},()=>bClient),/已变化/);assert.equal(batchCalls,callsForOneItem);
   const next=await svc.chat(db,await request('plan'),client);
   await db.updateArtifact(ids[2],{content:{finalScript:'老师更新了讲稿，旧方案应当过期。'.repeat(12)}});
   assert.equal((await confirm()).success,false,'changed upstream cannot confirm the stale package');
