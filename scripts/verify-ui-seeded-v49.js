@@ -254,10 +254,15 @@ async function main() {
       const startOuter=await position(outer);
       await drag(outer,56);
       ok(Math.abs(await position(outer)-startOuter-56)<=1,'拖动课次目录可以改变其实际宽度');
-      const chatBox=()=>page.locator('.mp-dialogue').boundingBox(), resultBox=()=>page.locator('.mp-result').boundingBox();
-      const c1=await chatBox(),r1=await resultBox();await drag(inner,-64);
-      const c2=await chatBox(),r2=await resultBox(), bottomAfter=await taskPanel.boundingBox();
-      ok(Math.abs(c2.width-c1.width+64)<=1 && Math.abs(r2.width-r1.width-64)<=1,'拖动第二条线可缩窄对话，同时拓宽制作结果');
+      // Outer drag also resizes the nested grid. Measure only once its observer has
+      // applied the initial 50% preference; geometry and ARIA then share one layout.
+      await page.waitForFunction(()=>{const g=document.querySelector('.mp-columns'),h=g?.querySelector('[role="separator"]');
+        return h && Number(h.getAttribute('aria-valuenow'))===Math.round((g.clientWidth-h.offsetWidth)/2);});
+      const paneWidths=()=>page.evaluate(()=>['.mp-dialogue','.mp-result'].map(q=>document.querySelector(q).getBoundingClientRect().width));
+      const [c1,r1]=await paneWidths();await drag(inner,-64);
+      const settled=await page.waitForFunction(([a,b])=>Math.abs(document.querySelector('.mp-dialogue').getBoundingClientRect().width-a+64)<=1 && Math.abs(document.querySelector('.mp-result').getBoundingClientRect().width-b-64)<=1,[c1,r1],{timeout:3000}).then(()=>true,()=>false);
+      const [c2,r2]=await paneWidths(), bottomAfter=await taskPanel.boundingBox();
+      ok(settled,'拖动第二条线可缩窄对话，同时拓宽制作结果（'+[c1,r1].join('/')+' → '+[c2,r2].join('/')+'）');
       ok(['width','height','x','y'].every(k=>Math.abs(bottomAfter[k]-bottomBefore[k])<=1),'拖动两条线均不移动底部任务区，也不改变其尺寸');
       ok(await page.evaluate(()=>['navigation','dialogue'].every(k=>Number(localStorage.getItem('yuke:reading-split:v1:'+k))>0)),'浏览器记住两条分栏线的位置');
       await outer.press('Home');ok(await position(outer)===180,'键盘调整不会越过目录最小宽度');
