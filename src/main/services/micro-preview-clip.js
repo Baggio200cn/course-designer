@@ -40,7 +40,17 @@ async function generate({db,app,videoGeneratorService},p) {
     if(prior.videoPath && fs.existsSync(prior.videoPath)) return {videoPath:prior.videoPath,reused:true};
     throw Error('这份提示词已有提交记录，请在过程栏核对运行单，避免重复计费。');
   }
-  const result=await videoGeneratorService.generateVideo({prompt:info.prompt,notebookId:state.notebookId,durationSec:15,withBgm:false,onlyProvider:'moma',expectedVideoModel:model,previewPrompts:info.parts});
+  let result;
+  try { result=await videoGeneratorService.generateVideo({prompt:info.prompt,notebookId:state.notebookId,durationSec:15,withBgm:false,onlyProvider:'moma',expectedVideoModel:model,previewPrompts:info.parts}); }
+  catch (error) {
+    // A timeout or a later segment can still cost money; keep its exclusive marker.
+    // Only an explicit refusal of the FIRST create, with no accepted task, may be retried by the teacher.
+    if (error.momaFirstCreateRejected === true) {
+      fs.renameSync(receipt, receipt + '.refused-' + crypto.randomUUID());
+      error.message += ' 核实可用券额后，可在原稿上重新确认计费。';
+    }
+    throw error;
+  }
   fs.writeFileSync(receipt,JSON.stringify({state:'completed',videoPath:result.videoPath}));
   await db.createArtifact({notebookId:state.notebookId,type:'micro_planner_clip',stage:'video',title:'第'+state.lessonNumber+'节 · 15秒AI示意视频',status:'draft',confirmed:false,metadata:{lessonNumber:state.lessonNumber},content:{key:info.key,videoPath:result.videoPath,resourceId:result.resourceId}});
   return result;
