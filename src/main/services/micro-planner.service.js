@@ -27,10 +27,14 @@ async function read(db, p, snapshot = null) {
   const target = latest(inLesson.filter(a => a.type === 'video_prompt')) || null;
   const session = latest(inLesson.filter(a => a.type === 'micro_planner_session')) || null;
   const sourceVersion = hash(sources.map(({ type, id, version: v, usable }) => [type, id, v, usable]));
-  return { notebookId, lessonNumber, notebook, sources, target, session, sourceVersion,
+  const clip = latest(inLesson.filter(a=>a.type==='micro_planner_clip')) || null;
+  return { notebookId, lessonNumber, notebook, sources, target, session, sourceVersion, clip,
     targetVersion: target ? version(target) : null };
 }
 function publicState(s) {
+  const ppt=s.sources.find(source=>source.type==='ppt_outline' && source.usable);
+  const slideCards=(Array.isArray(ppt?.content?.pptPages)?ppt.content.pptPages:[]).slice(0,100).map((page,i)=>({number:Number(page.pageNumber)||i+1,
+    title:String(page.title||'').slice(0,100),lines:[page.subtitle,...(Array.isArray(page.keyContent)?page.keyContent:[page.keyContent])].filter(x=>typeof x==='string' && x.trim()).slice(0,4).map(x=>x.slice(0,160))}));
   return { notebookId: s.notebookId, lessonNumber: s.lessonNumber, courseName: s.notebook.name,
     sourceVersion: s.sourceVersion, targetVersion: s.targetVersion,
     sources: s.sources.map(({ content, ...rest }) => {
@@ -42,6 +46,8 @@ function publicState(s) {
     currentPlan: s.target?.content || null,
     messages: s.session?.content?.messages || [], proposal: s.session?.content?.proposal || null,
     draft: s.session?.content?.draft || null, preferences: s.session?.content?.preferences || {}, receipt: s.session?.content?.receipt || null,
+    clip: require('./micro-preview-clip').describe(s), slideCards,
+    directions: s.session?.content?.directions?.sourceVersion===s.sourceVersion && s.session.content.directions.targetVersion===s.targetVersion ? s.session.content.directions : null,
     sessionVersion: s.session ? version(s.session) : null };
 }
 function validatePlan(raw, state, durationSec) {
@@ -119,6 +125,7 @@ async function chat(db, p, client, runtime = {}) {
   const content = { messages: [...(before.session?.content?.messages || []), { role: 'user', text: message },
     { role: 'assistant', text: reply, ...(agentResult?.edited ? { result: { id: agentResult.draft.id, plan: agentResult.draft.plan, draft: agentResult.draft } } : plan ? { result: proposal } : {}),
       ...(agentResult ? { actions: agentResult.receipt.events.filter(e => e.phase === 'action' || e.phase === 'warning').map(e => e.text) } : {}) }].slice(-80), proposal,
+    directions: agentResult?.directions || before.session?.content?.directions || null,
     ...(agentResult ? { draft: agentResult.edited ? agentResult.draft : before.session?.content?.draft || null, preferences: agentResult.preferences, receipt: agentResult.receipt } : {}) };
   if (now.session) await db.updateArtifact(now.session.id, { content }, { expectedRevision: version(now.session) });
   else await db.createArtifact({ notebookId: now.notebookId, type: 'micro_planner_session', stage: 'video', title: `第${now.lessonNumber}节微课策划对话`, content, confirmed: false, status: 'draft', metadata: { lessonNumber: now.lessonNumber } });

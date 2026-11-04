@@ -8,13 +8,35 @@ async function run({ state, message, durationSec, currentPlan, client, mode, dra
   const saved = state.session?.content || {};
   const oldDraft = draft || (saved.draft?.sourceVersion === state.sourceVersion && saved.draft?.targetVersion === state.targetVersion ? saved.draft : null);
   const work = structuredClone(oldDraft || { revision: 0, sections: currentPlan ? planSections(currentPlan) : {}, plan: currentPlan || null, evidence: [] });
+  const pending=work.pendingShot;
+  const lastResult=saved.messages?.at(-1)?.result?.id;
+  const selected=pending && !work.plan && work.shotDrafts?.[pending.shotId]?.[pending.field]===pending.text;
+  const adoptNow=selected && ((lastResult===oldDraft?.id && /^(?:确认|采用|可以采用|同意)[。！!\s]*$/.test(message.trim())) ||
+    message.trim() === '采用右侧第'+pending.shotId+'镜'+({narration:'口播',visual:'画面',prompt:'提示词'})[pending.field]);
+  if (adoptNow) {
+    if(await runtime.cancelled?.()) throw makeCancelledError();
+    const shot=work.shotDrafts[pending.shotId];
+    (shot.adopted ||= {})[pending.field]=pending.text;
+    delete work.pendingShot;
+    work.revision++; work.id=require('crypto').randomUUID(); work.updatedAt=new Date().toISOString(); work.diff=[];
+    work.changes=['采用第'+shot.id+'镜'+({narration:'口播',visual:'画面',prompt:'提示词'})[pending.field]];
+    return {edited:true,draft:work,preferences:saved.preferences || {},reply:'已采用右侧第'+shot.id+'镜的这段内容。可以继续策划其他镜头，或让我整理整包。',receipt:{route:'adopt_shot',outcome:'draft_updated',events:[],calls:[],toolCount:0,tokensOut:0,skills:[]}};
+  }
   if (currentPlan && !draft && oldDraft?.plan) { work.plan = currentPlan; work.sections = planSections(currentPlan); }
+  if(currentPlan && /(?:正式版|交付包).{0,24}(?:逐一|逐项|逐个).{0,3}浏览/.test(message) && !/改成|换成|修改|重写|另做|重新/.test(message)){
+    return {reply:'当前制作包就在右侧。用分镜、口播、提示词、字幕和待核实素材几个入口逐项浏览，核对后再确认。',draft:work,edited:false,preferences:saved.preferences||{},receipt:{route:'browse',outcome:'answered',events:[],calls:[],toolCount:0,tokensOut:0,skills:[]}};
+  }
+  if (/(?:视频|短片|样片|片头).{0,8}(?:示例|预演|试看)|(?:预览|预演|试看|播放).{0,12}(?:视频|片头|整条|分镜)/.test(message) &&
+      !/(?:交付包|制作包|教学包|脚本|修改)/.test(message)) {
+    return {reply:work.plan?'右侧可以按本节时间轴预演，或先试看前15秒。需要AI示意视频时，核对提示词后再启动计费生成。':'先起草本节片头包，就能在右侧按镜头试看。',draft:work,edited:false,preferences:saved.preferences||{},receipt:{route:'preview',outcome:'answered',calls:[],toolCount:0,tokensOut:0,events:[],skills:[]}};
+  }
   const teacherMessages = [...(saved.messages || []).filter(m => m.role === 'user').map(m => m.text), message];
   const kit = createTools({ state, durationSec, draft: work, preferences: structuredClone(saved.preferences || {}), teacherMessages, validatePlan, mode });
   const system = require('../agent/prompt-assembler').assemble([{ meta: { type: 'product_default', id: 'micro-agent', priority: 50, source: 'prompts/micro-agent.md', lifetime: 'task', scope: 'global' }, content: fs.readFileSync(path.join(__dirname, '../../../prompts/micro-agent.md'), 'utf8') }]);
   const messages = [{ role: 'system', content: system }, { role: 'user', content: JSON.stringify({ kind: 'workspace-data', course: state.notebook.name,
     lessonNumber: state.lessonNumber, durationSec, skillCatalog: SKILLS, teacherPreferences: kit.preferences, draft: work, allowedEdit: kit.scope, turnRoute: kit.turn.route,
     task: mode === 'plan' ? '本次明确要求完整制作包，按本节来源完成候选' : '自然对话；只执行老师本条消息要求的工作',
+    directionChoices: saved.directions?.sourceVersion===state.sourceVersion && saved.directions.targetVersion===state.targetVersion ? saved.directions.options : null,
     sourceSummary: state.sources.map(({ content, ...rest }) => rest), sampleStyle: sampleStyle || null }) },
     ...(saved.messages || []).slice(-24).map(m => ({ role: m.role, content: String(m.text).slice(0, 10000) })), { role: 'user', content: message }];
   const budget = kit.turn.writable ? LIMITS : {...LIMITS, modelCalls:5,toolCalls:12,outputTokens:10000};
@@ -43,10 +65,11 @@ async function run({ state, message, durationSec, currentPlan, client, mode, dra
     // These lookups are determined by the teacher's request and do not need a model decision.
     const pageMatch = message.match(/(?:课件|PPT)\s*(?:的)?\s*第\s*(\d{1,3})\s*页/i);
     const ppt = state.sources.find(s=>s.type === 'ppt_outline' && s.usable);
-    if (kit.turn.route === 'source_lookup' || (pageMatch && ppt)) {
+    const chosenPage=Number(pageMatch?.[1]) || (kit.turn.route==='shot' && saved.directions?.sourceVersion===state.sourceVersion && saved.directions?.page);
+    if (kit.turn.route === 'source_lookup' || (chosenPage && ppt)) {
       await checkCancel();
-      const tool = pageMatch && ppt ? 'read_source' : 'list_sources';
-      const args = tool === 'read_source' ? {id:String(ppt.id), page:Number(pageMatch[1])} : {};
+      const tool = chosenPage && ppt ? 'read_source' : 'list_sources';
+      const args = tool === 'read_source' ? {id:String(ppt.id), page:chosenPage} : {};
       const label = tool === 'read_source' ? '课件第'+args.page+'页' : '本节资料状态';
       await report('tool','正在核对'+label);
       const data = await kit.execute(tool,args);
@@ -66,6 +89,8 @@ async function run({ state, message, durationSec, currentPlan, client, mode, dra
       calls.push({ ...client.lastMeta }); tokens += Number(client.lastMeta?.tokensOut) || 0;
       await checkCancel(); messages.push(assistant); // Preserve native tool_calls AND reasoning_content for MoMA continuation.
       if (!assistant.tool_calls?.length) {
+        if (kit.turn.route === 'directions' && !kit.directions && !requiredTool) { requiredTool='present_directions'; continue; }
+        if (kit.turn.route === 'package' && !kit.edited && !requiredTool && ['lecture_final','ppt_outline'].every(type=>state.sources.some(s=>s.type===type && s.usable))) { requiredTool='set_plan'; continue; }
         if (kit.scope && !kit.writeHandled && !requiredTool) {
           requiredTool = kit.scope.tool;
           continue;
@@ -102,7 +127,7 @@ async function run({ state, message, durationSec, currentPlan, client, mode, dra
         } catch (e) {
           const key = JSON.stringify([name, call.function?.arguments]);
           if (repeated.has(key)) throw Error(`工具重复失败，已停止：${e.message}`);
-          repeated.add(key); result = { ok: false, error: e.message }; await report('warning', '本次操作未完成，正在将原因返回给助手');
+          requiredTool=null; repeated.add(key); result = { ok: false, error: e.message }; await report('warning', '本次操作未完成，正在将原因返回给助手');
         }
         messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(result) });
       }
@@ -111,7 +136,11 @@ async function run({ state, message, durationSec, currentPlan, client, mode, dra
     if (kit.scope && !kit.writeHandled) throw Error('助手未完成指定的局部修改，原稿保留');
     if (kit.turn.route === 'package' && state.sources.filter(s => ['ppt_outline','lecture_final'].includes(s.type)).every(s=>s.usable) && (!kit.edited || !kit.draft.plan)) throw Error('尚未形成有本节依据的完整制作包，原稿保留，请核对资料或缩小任务');
     await checkCancel(); await report('saving', kit.edited ? '正在保存对话与本轮草稿' : '正在保存回复');
-    return { reply, draft: kit.finalize(), edited: kit.edited, preferences: kit.preferences,
+    if (kit.turn.route==='directions' && !kit.directions) throw Error('备选方向尚未写入工作区，请重试。当前稿保留。');
+    if (kit.directions) reply='右侧列出了'+kit.directions.options.length+'个开场方向，可以逐项比较，再选择一个起草第一镜。';
+    else if (kit.edited && kit.draft.plan && kit.turn.route==='package') reply='右侧已整理好《'+kit.draft.plan.title+'》的口播、'+kit.draft.plan.shots.length+'个分镜和制作说明。可以逐项浏览，告诉我先改哪一处。';
+    else if (kit.edited && kit.turn.route==='shot') reply='右侧已更新第'+kit.scope.shotId+'镜'+({narration:'口播',visual:'画面',prompt:'提示词'})[kit.scope.field]+(kit.draft.pendingShot?'。您可以直接回复“确认”采用这一段。':'，其他镜头保留。');
+    return { reply, directions:kit.directions, draft: kit.finalize(), edited: kit.edited, preferences: kit.preferences,
       receipt: { route:kit.turn.route, outcome:kit.edited?'draft_updated':kit.turn.route==='clarify'?'needs_clarification':kit.turn.route==='package'?'missing_sources':'answered', model: client.endpointId, provider: client.lastMeta?.provider, calls, toolCount, tokensOut: tokens, ms: Date.now() - started, skills: [...kit.loaded], events, check: kit.check(), budget: budget } };
   } catch (e) { if (timedOut) throw Error('本轮已达到4分钟上限，已有草稿保留'); throw e; }
   finally { clearInterval(interval); }

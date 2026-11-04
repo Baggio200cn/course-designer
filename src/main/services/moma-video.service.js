@@ -7,10 +7,11 @@ const { postJsonWithRetry, isGenerationCancelled, makeCancelledError } = require
 
 // One explicit creation, followed by GETs only. Receipts retain task IDs on failure.
 async function generateMomaVideo({ db, app, prompt, notebookId, durationSec, withBgm,
-  startFramePath, startFrameUrl, endFramePath, endFrameUrl, concat, split, ffmpegExists }) {
+  startFramePath, startFrameUrl, endFramePath, endFrameUrl, concat, split, ffmpegExists, expectedVideoModel }) {
   const apiKey = String(await db.getApiKey('moma') || '').trim();
   const model = String(await db.getApiKey('moma_model_video') || '').trim();
   if (!apiKey || !model) throw new Error('MoMA 视频密钥或模型未配置；未回退火山');
+  if(expectedVideoModel && model!==expectedVideoModel) throw Error('当前视频模型已变化，未提交订单');
   if (startFramePath || startFrameUrl || endFramePath || endFrameUrl) {
     throw new Error('MoMA 首尾帧参数尚未验证，请先选择纯文字生成视频；未回退火山');
   }

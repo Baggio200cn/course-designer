@@ -27,6 +27,20 @@ async function run(db, name) {
   assert.equal(candidate.proposal.plan.shots.length,3);
   assert.equal(candidate.messages.at(-1).result.id,candidate.proposal.id,'each plan reply retains its own result');
   const preview=svc.publicState(await svc.read(db,p));
+  const clipper=require('../src/main/services/micro-preview-clip');
+  const sandbox=fs.mkdtempSync(path.join(tmp,'clip-')), clipFile=path.join(sandbox,'example.mp4');
+  const clipDb={getNotebookById:id=>db.getNotebookById(id),getArtifactsByNotebook:id=>db.getArtifactsByNotebook(id),createArtifact:a=>db.createArtifact(a),getApiKey:async k=>({ai_provider:'moma',moma:'fixture',moma_model_video:'fixture-video'})[k]};
+  let videoRequests=0;
+  const deps={db:clipDb,app:{getPath:()=>sandbox},videoGeneratorService:{generateVideo:async args=>{
+    videoRequests++;assert.equal(args.durationSec,15);assert.equal(args.onlyProvider,'moma');assert.equal(args.previewPrompts.length,2);
+    assert(args.previewPrompts[0].includes('8秒'));assert(args.previewPrompts[1].includes('2秒') && args.previewPrompts[1].includes('5秒'));fs.writeFileSync(clipFile,'test');return {videoPath:clipFile,resourceId:1};
+  }}};
+  await assert.rejects(clipper.generate(deps,{...p,previewKey:preview.clip.key}),/确认计费/);
+  await assert.rejects(clipper.generate(deps,{...p,previewKey:'old',approvedCharge:true}),/请刷新/);assert.equal(videoRequests,0);
+  await assert.rejects(clipper.generate(deps,{...p,previewKey:preview.clip.key,expectedVideoModel:'other',approvedCharge:true}),/模型配置已经变化/);assert.equal(videoRequests,0);
+  await clipper.generate(deps,{...p,previewKey:preview.clip.key,expectedVideoModel:'fixture-video',approvedCharge:true});
+  assert.equal((await clipper.generate(deps,{...p,previewKey:preview.clip.key,expectedVideoModel:'fixture-video',approvedCharge:true})).reused,true);
+  assert.equal(videoRequests,1);assert.equal(svc.publicState(await svc.read(db,p)).clip.videoPath,clipFile);
   assert.match(preview.sources[1].preview,/先澄清需求/);assert(!JSON.stringify(preview.sources).includes('PRIVATE-BINARY-NOT-SENT'));
   const discussionDraft=structuredClone(candidate.proposal.plan);discussionDraft.shots[0].narration='在讨论前手动修改的口播';
   const discussed=await svc.chat(db,{...await request('discuss'),draftPlan:discussionDraft},client);

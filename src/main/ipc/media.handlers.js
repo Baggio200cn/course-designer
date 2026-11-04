@@ -744,6 +744,10 @@ function register(ipcMain, getDeps) {
   ipcMain.handle('videos:generateT2V', async (event, payload = {}) => {
     const { db, videoGeneratorService } = getDeps();
     try {
+      if (payload.previewKey) {
+        try { return {success:true,data:await require('../services/micro-preview-clip').generate(getDeps(),payload)}; }
+        catch(error) {return {success:false,noRetry:true,error:error.message};}
+      }
       if (!db) throw new Error('Database not initialized');
       const generated = await videoGeneratorService.generateVideo({
         prompt: payload.prompt,
