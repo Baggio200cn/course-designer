@@ -240,6 +240,11 @@ async function main() {
       ok(await page.getByTestId('wb-chat').count() === 0 && await page.getByTestId('wb-foot').count() === 0, '微课只保留一套对话和底部操作，不再出现旧表单与确认栏');
       await page.locator('.mp-source-menu > summary').click();
       await page.locator('.mp-sources summary').last().click();
+      const consoleToggle=page.getByRole('button',{name:'查看任务',exact:true});
+      ok(await consoleToggle.isVisible() && !await page.getByTestId('wb-console').count(),'进入微课不占用底部任务区');
+      await consoleToggle.click();
+      ok(await page.getByRole('button',{name:'收起任务',exact:true}).getAttribute('aria-expanded')==='true','微课可以手动查任务');
+      await page.getByRole('button',{name:'收起任务',exact:true}).click();
       ok(/教师讲述/.test(await page.locator('.mp-sources pre').last().textContent()), '来源展开显示真实讲稿内容');
       await page.locator('.mp-source-menu > summary').click();
       await shot('seeded-JOJO-dialogue.png');

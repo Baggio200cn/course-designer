@@ -45,7 +45,13 @@ async function generateMomaVideo({ db, app, prompt, notebookId, durationSec, wit
         model, ratio: '16:9', resolution: '720p', camera_fixed: false,
         generate_audio: Boolean(withBgm), watermark: false,
         duration: durations[i], content: [{ type: 'text', text: prompts[i] }],
-      }, { retries: 0 });
+      }, { retries: 0 }).catch(error => {
+        if (error.status===403 && /券(?:余额|额度)不足/.test(String(error.detail))) {
+          receipt.rejection={phase:'create',segment:i+1,status:403,reason:'voucher_balance',requestId:error.requestId||null};
+          error.message='MoMA 拒绝创建第 '+(i+1)+' 段视频（403：券余额不足）。该段没有返回任务编号。请在 MoMA 核对当前密钥可用于此视频模型的券额。'+(error.requestId?' 请求ID：'+error.requestId:'');
+        }
+        throw error;
+      });
       if (!created?.id || !/^[\w-]+$/.test(created.id)) throw new Error('MoMA视频已请求但未返回有效任务ID，勿重复创建');
       const task = { id: created.id, seconds: durations[i], status: 'submitted' };
       receipt.tasks.push(task); save();

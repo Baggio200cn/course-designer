@@ -57,6 +57,9 @@ export default function LessonWorkbench({
   const [chatText, setChatText] = useState('');
   const row = lessons.find((l) => Number(l.lessonNumber) === Number(lesson)) || null;
   const isLessonTab = tab !== 'course';
+  const micro = isLessonTab && product === 'video';
+  const [inspectJobs, setInspectJobs] = useState(false);
+  useEffect(()=>setInspectJobs(false),[micro,lesson]);
   const pstate = isLessonTab ? (row && row.products ? row.products[product] : 'none') : (courseStates[courseItem] || 'none');
   const stateChip = (st) => <span className={`wb-chip ${st}`} data-testid="wb-state">{STATE_LABEL[st] || st}</span>;
   const title = isLessonTab
@@ -73,6 +76,7 @@ export default function LessonWorkbench({
           {isLessonTab && <span className="wb-hint">{lessons.length} 节 · 每节 6 样产物</span>}
         </div>
         <div className="wb-bar-right">
+          {micro && <button type="button" className="wb-btn quiet" aria-expanded={inspectJobs} onClick={()=>setInspectJobs(v=>!v)}>{inspectJobs?'收起任务':'查看任务'}</button>}
           {showBatch ? <button type="button" className="wb-btn quiet" data-testid="wb-batch-off" onClick={() => onToggleBatch && onToggleBatch(false)}>收起批量面板</button> : null}
           {generateItems.length > 0 && <div className="wb-menu-wrap">
             <button type="button" className="wb-btn primary" data-testid="wb-generate" aria-haspopup="true" aria-expanded={genOpen} onClick={() => setGenOpen((v) => !v)}>生成 ▾</button>
@@ -158,7 +162,7 @@ export default function LessonWorkbench({
         </section>
       </div>
 
-      <TaskConsole jobs={jobs} issues={issues} onOpen={onOpenIssue} onCancel={onCancelJob} />
+      {(!micro || inspectJobs) && <TaskConsole jobs={jobs} issues={issues} onOpen={onOpenIssue} onCancel={onCancelJob} />}
     </div>
   );
 }

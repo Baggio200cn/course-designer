@@ -8,6 +8,13 @@ import MicroDraftView, { downloadDraft } from './MicroDraftView';
 import MicroClipPreview from './MicroClipPreview';
 import './micro-planner.css';
 
+function Speaker({teacher}) {
+  return teacher ? <b className="mp-teacher">老师您：</b> : <img className="mp-avatar" src={westie} alt="JOJO"/>;
+}
+function ChatText({text}) {
+  return <p>{text.split(/(\*\*[^*\n]+\*\*)/gu).map((part,i)=>part.startsWith('**')&&part.endsWith('**')?<strong key={i}>{part.slice(2,-2)}</strong>:part)}</p>;
+}
+
 export default function MicroPlannerPage({ context, api = window.electronAPI, onSaved, onSelectLesson }) {
   const [state, setState] = useState(null), [message, setMessage] = useState('');
   const [duration, setDuration] = useState(60), [busy, setBusy] = useState(''), [elapsed, setElapsed] = useState(0);
@@ -77,7 +84,9 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
     return () => clearInterval(id);
   }, [busy, run?.createdAt]);
   useEffect(() => { const el = messagesRef.current; if (el && followChat.current) el.scrollTop = el.scrollHeight; }, [state?.messages?.length, busy, run?.progress?.at, statusDelayed, error]);
-  useEffect(()=>{if(resultRef.current && state?.receipt?.outcome==='draft_updated')resultRef.current.scrollTop=0;},[state?.draft?.id]);
+  useEffect(()=>{
+    if (resultRef.current && (state?.receipt?.outcome==='draft_updated' || state?.receipt?.route==='directions')) resultRef.current.scrollTop=0;
+  },[state?.sessionVersion,state?.draft?.id]);
   useEffect(() => {
     const off = api?.onInvalidate?.(event => {
       if (!operating.current && !edited.current && Number(event?.notebookId) === Number(contextRef.current?.notebookId)) load(contextRef.current);
@@ -111,6 +120,7 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
       if (!keepLocal) edited.current = false;
       setState(keepLocal ? { ...r.data, proposal: state.proposal } : r.data); setMessage('');
       if (r.data.receipt?.outcome === 'draft_updated') setReceipt('本轮改动已保存，可在右侧查看。');
+      else if (r.data.receipt?.route==='directions') setReceipt('开场备选已保存到右侧，当前制作包保持原样。');
       else if (r.data.receipt) setReceipt(keepLocal ? '对话已保存。您手动编辑的内容仍待保存。' : '本轮对话已保存，片头稿未改动。');
     } catch (e) { if (seq === request.current) setError(e.message); }
     finally { if (seq === request.current) { operating.current = false; setBusy(''); } }
@@ -173,9 +183,9 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
       <div className="mp-columns">
         <aside className="mp-dialogue" aria-label="JOJO 助手对话">
           <section className="mp-messages" ref={messagesRef} onScroll={e=>{const el=e.currentTarget;followChat.current=el.scrollHeight-el.scrollTop-el.clientHeight<45;}} aria-label="策划对话" aria-live="polite">
-            <article className="assistant mp-welcome"><b>JOJO</b><p>{canPlan ? '本节课件和讲稿已连接。想怎样开场？告诉我您的想法，只问或讨论时不会动稿；告诉我改哪里，右边就显示改动，满意后再确认。' : '我们可以先聊开场。请先确认本节课件与讲稿，我才能据此写完整片头包。'}</p></article>
-            {state.messages.map((m,i) => <article key={i} className={m.role}><b>{m.role === 'user' ? '您' : 'JOJO'}</b><>{m.role === 'assistant' && m.text.length > 480 ? <details><summary>{m.text.split('\n')[0].slice(0,100)} · 展开完整回复</summary><p>{m.text}</p></details> : <p>{m.text}</p>}</>{m.actions?.length > 0 && <details><summary>本轮实际操作</summary><ul>{m.actions.map((a,j) => <li key={j}>{a}</li>)}</ul></details>}{m.result && <button className="mp-result-link" onClick={() => { setHistoryResult([state.proposal?.id, state.draft?.id].includes(m.result.id) ? null : m.result); setEditing(false); setShowBatch(false); }}>{m.result.plan ? '查看这轮片头包' : '查看这轮草稿'}</button>}</article>)}
-            {busy === 'reply' && <><article className="user"><b>您</b><p>{message}</p></article><article className="assistant mp-working" aria-label="JOJO 本轮工作状态"><b>JOJO</b>
+            <article className="assistant mp-welcome"><Speaker/><p>{canPlan ? '本节课件和讲稿已连接。想怎样开场？告诉我您的想法，只问或讨论时不会动稿；告诉我改哪里，右边就显示改动，满意后再确认。' : '我们可以先聊开场。请先确认本节课件与讲稿，我才能据此写完整片头包。'}</p></article>
+            {state.messages.map((m,i) => <article key={i} className={m.role}><Speaker teacher={m.role==='user'}/><>{m.role === 'assistant' && m.text.length > 480 ? <details><summary>{m.text.split('\n')[0].slice(0,100)} · 展开完整回复</summary><ChatText text={m.text}/></details> : <ChatText text={m.text}/>}</>{m.actions?.length > 0 && <details><summary>本轮实际操作</summary><ul>{m.actions.map((a,j) => <li key={j}>{a}</li>)}</ul></details>}{m.result && <button className="mp-result-link" onClick={() => { setHistoryResult([state.proposal?.id, state.draft?.id].includes(m.result.id) ? null : m.result); setEditing(false); setShowBatch(false); }}>{m.result.plan ? '查看这轮片头包' : '查看这轮草稿'}</button>}</article>)}
+            {busy === 'reply' && <><article className="user"><Speaker teacher/><p>{message}</p></article><article className="assistant mp-working" aria-label="JOJO 本轮工作状态"><Speaker/>
               <p role="status">{statusDelayed ? '状态暂时未更新，正在重新连接' : run?.cancelRequested ? '正在停止本轮调用' : run?.status === 'queued' ? '已排队，等待助手开始' : run?.status === 'done' ? '正在读取本轮结果' : ['failed','cancelled'].includes(run?.status) ? '正在读取本轮结束信息' : run?.progress?.text || (run?.id ? '正在准备本节资料' : '已发送，正在连接助手')}</p>
               {run?.progress?.events?.some(e=>['action','warning'].includes(e.phase)) && <ul aria-label="本轮最近操作">{run.progress.events.filter(e=>['action','warning'].includes(e.phase)).slice(-3).map((e,i)=><li key={i}>{e.text}</li>)}</ul>}
               <small aria-live="off">已用 {elapsed} 秒</small> <button onClick={stop} disabled={!run?.id || run.cancelRequested}>停止本轮</button></article></>}
@@ -183,7 +193,7 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
           </section>
           <div className="mp-compose">
             <label className="mp-sr-only" htmlFor="mp-message">这次想怎么做</label>
-            <textarea id="mp-message" rows={3} value={message} maxLength={4000} disabled={Boolean(busy)} onChange={e => setMessage(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} placeholder="直接聊天，例如：开头换成一个提问，口播再自然一点。"/>
+            <textarea id="mp-message" rows={2} value={busy==='reply'?'':message} maxLength={4000} disabled={Boolean(busy)} onChange={e => setMessage(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} placeholder="直接聊天，例如：开头换成一个提问，口播再自然一点。"/>
             <div className="mp-compose-actions"><label>片头 <select aria-label="片头时长" value={duration} disabled={Boolean(busy)} onChange={e => setDuration(Number(e.target.value))}>{[30,45,60,90].map(n => <option key={n} value={n}>{n}秒</option>)}</select></label><small>Enter 发送 · Shift+Enter 换行</small><button className="mp-primary" onClick={send} disabled={Boolean(busy) || !message.trim()}>发送</button></div>
           </div>
         </aside>
@@ -193,7 +203,7 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
           <div hidden={showBatch}>
             {!plan && !draft?.id && !legacyText && !state.directions && <div className="mp-empty"><img src={westie} alt=""/><p>从一句想法开始。<br/>备选方向、口播与分镜将出现在这里。</p></div>}
             {legacyText && !historyResult && <section><h4>之前聊过的片头稿</h4><details><summary>浏览聊天中的原稿</summary><p style={{whiteSpace:'pre-wrap'}}>{legacyText}</p></details><button disabled={!!busy} onClick={()=>send('请根据上面最近的交付包和本节已确认资料，整理成完整制作包，供我逐项浏览。')}>把这份稿整理到工作区</button></section>}
-            {state.directions && !historyResult && <details className="mp-choices" key={state.directions.options.map(x=>x.title).join('/')} open={!plan && !draft?.id}><summary>本轮开场备选 · {state.directions.options.length}种{state.directions.page ? ' · 取材于课件第'+state.directions.page+'页' : ''}</summary><div>{state.directions.options.map(o=><article key={o.number}><b>{o.number} · {o.title}</b><p>{o.opening}</p><small>{o.why}</small><br/><button disabled={!!busy || !!edited.current} onClick={()=>send('采用第'+o.number+'种，只改第一镜口播。')}>用这个方向写第一镜</button></article>)}</div></details>}
+            {state.directions && !historyResult && <details className="mp-choices" key={JSON.stringify(state.directions.options)} open={['directions','direction_edit'].includes(state.receipt?.route) || (!plan && !draft?.id)}><summary>本轮开场备选 · {state.directions.options.length}种{state.directions.page ? ' · 取材于课件第'+state.directions.page+'页' : ''}</summary>{state.directions.revision && <div className="mp-revision" aria-label="本轮首句修改"><strong>已采用第 {state.directions.revision.number} 版 · 第一镜口播</strong><p>原句：{state.directions.revision.before}</p><p>改为：{state.directions.revision.after}</p></div>}<div>{state.directions.options.map(o=><article key={o.number}><b>{o.number} · {o.title}</b><p>{o.opening}</p><small>{o.why}</small><br/><button disabled={!!busy || !!edited.current} onClick={()=>send('采用第'+o.number+'种，只改第一镜口播。')}>用这个方向写第一镜</button></article>)}</div></details>}
             {!plan && draft?.id && <MicroDraftView draft={draft}/>}
             {partial && !currentStale && !historyResult && draft?.pendingShot && <button disabled={!!busy} onClick={()=>send('采用右侧第'+draft.pendingShot.shotId+'镜'+({narration:'口播',visual:'画面',prompt:'提示词'})[draft.pendingShot.field])}>采用这段内容</button>}
             {!historyResult && Object.keys(state.preferences || {}).length > 0 && <details className="mp-review"><summary>已记住的老师要求</summary>{Object.entries(state.preferences).map(([key,value]) => <p key={key}>{key}：{value}</p>)}</details>}

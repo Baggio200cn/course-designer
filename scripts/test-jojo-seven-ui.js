@@ -9,7 +9,8 @@ module.exports=async function seven({page,click,button,send,input}) {
   const call=(name,args)=>({id:name,type:'function',function:{name,arguments:JSON.stringify(args)}});
   const client={endpointId:'fixture',chatAgent:async({messages})=>{
     const workspace=JSON.parse(messages[1].content);
-    if(messages.at(-1).role==='user' && workspace.turnRoute==='directions')return {role:'assistant',tool_calls:[call('present_directions',{options:['先看现象','先问问题'].map(title=>({title,opening:'老师拿起记录卡',why:'引出观察任务'}))})]};
+    if(messages.at(-1).role==='user' && workspace.turnRoute==='directions')return {role:'assistant',tool_calls:[call('present_directions',{options:['先看现象','先问问题'].map((title,i)=>({title,opening:i?'先看这张卡。再记录依据。':'观察图像。记录发现。',why:'引出观察任务'}))})]};
+    if(messages.at(-1).role==='user' && workspace.turnRoute==='direction_edit')return {role:'assistant',tool_calls:[call('revise_direction',{text:'同学们看到了什么？'})]};
     if(messages.at(-1).role==='user' && workspace.turnRoute==='shot')return {role:'assistant',tool_calls:[call('write_shot',{text:'你注意到了什么？'})]};
     if(workspace.turnRoute==='package'){
       if(!messages.some(m=>m.role==='tool'))return {role:'assistant',tool_calls:[2,3].map(id=>({...call('read_source',{id:String(id)}),id:'read'+id}))};
@@ -33,5 +34,21 @@ module.exports=async function seven({page,click,button,send,input}) {
   assert.equal(await page.evaluate(()=>!!window.previewSubmission),false);
   await click(button('确认计费并生成15秒视频'));await page.getByLabel('15秒AI示意视频').waitFor();
   assert(await page.evaluate(()=>window.previewSubmission.approvedCharge && window.previewSubmission.lessonNumber===2));
+  const current=()=>artifacts.find(a=>a.type==='micro_planner_session').content;
+  const previous=structuredClone(current().proposal.plan);
+  await send('给我两个教师口播开场，各两句话。');
+  assert.equal(current().receipt.route,'directions');
+  assert.equal(await page.locator('.mp-result .mp-choices[open] article:visible').count(),2);
+  assert(!current().messages.at(-1).text.includes('记录发现'));
+  assert.deepEqual(current().proposal.plan,previous);
+  await send('保留第二版，只把第一句改成向学生提问。');
+  await page.getByLabel('本轮首句修改').getByText('改为：同学们看到了什么？').waitFor();
+  assert.equal(current().receipt.route,'direction_edit');
+  assert.equal(current().proposal.plan.shots[0].narration,'同学们看到了什么？再记录依据。');
+  const expected=structuredClone(previous); expected.shots[0].narration=current().proposal.plan.shots[0].narration;
+  assert.deepEqual(current().proposal.plan,expected);
+  assert.equal(current().proposal.appliedArtifactId,undefined);
+  assert(await page.locator('.mp-messages .user').last().getByText('老师您：',{exact:true}).isVisible());
+  console.log('Two alternate openings over an existing package, active variant, first sentence patch and untouched shots PASS');
   console.log('Seven turns from a blank lesson, source-bound options, adopted line, package tabs, storyboard preview and explicit clip order PASS');
 };
