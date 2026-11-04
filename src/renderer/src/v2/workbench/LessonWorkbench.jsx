@@ -13,6 +13,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { PRODUCTS, PRODUCT_NAME, STATE_LABEL } from './lesson-matrix.js';
 import TaskConsole from './TaskConsole.jsx';
 import RevisionReview from './RevisionReview.jsx';
+import ReadingSplit from './ReadingSplit.jsx';
 import WorkflowRole from '../assistant/WorkflowRole.jsx';
 
 const COURSE_ITEMS = [
@@ -91,7 +92,7 @@ export default function LessonWorkbench({
         </div>
       </div>
 
-      <div className="wb-main">
+      <ReadingSplit className="wb-main" kind="navigation">
         <aside className="wb-list" data-testid="wb-lessons">
           {isLessonTab ? (
             <>
@@ -160,7 +161,7 @@ export default function LessonWorkbench({
             {actions.confirm ? <button type="button" className="wb-btn primary" data-testid="wb-confirm" disabled={busy || actions.canConfirm === false} onClick={actions.confirm}>{actions.confirmLabel || '确认'}</button> : null}
           </div>}
         </section>
-      </div>
+      </ReadingSplit>
 
       {(!micro || inspectJobs) && <TaskConsole jobs={jobs} issues={issues} onOpen={onOpenIssue} onCancel={onCancelJob} />}
     </div>

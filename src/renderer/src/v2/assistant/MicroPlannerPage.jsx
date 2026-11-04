@@ -7,6 +7,7 @@ import MicroPlannerBatch from './MicroPlannerBatch';
 import MicroDraftView, { downloadDraft } from './MicroDraftView';
 import MicroClipPreview from './MicroClipPreview';
 import './micro-planner.css';
+import ReadingSplit from '../workbench/ReadingSplit';
 
 function Speaker({teacher}) {
   return teacher ? <b className="mp-teacher">老师您：</b> : <img className="mp-avatar" src={westie} alt="JOJO"/>;
@@ -168,6 +169,15 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
       if (seq === request.current) { operating.current = false; setBusy(''); }
     }
   };
+  const downloadConfirmed = async () => {
+    if (!confirmed || !savedPlan || historyResult || operating.current) return;
+    const seq=request.current; operating.current=true; setBusy('export'); setError(''); setReceipt('正在整理逐镜首尾参考图…');
+    try {
+      await exportMicroPackage({plan:savedPlan,sourceVersion:savedPlan.sourceVersion},state);
+      if(seq===request.current) setReceipt('制作包已交给浏览器下载，包含逐镜首尾参考图和拍摄设计稿。');
+    } catch(e) { if(seq===request.current){setReceipt('');setError(e.message);} }
+    finally { if(seq===request.current){operating.current=false;setBusy('');} }
+  };
   const editShot = (id, field, value) => {
     editVersion.current++; edited.current = true;
     setState(old => ({ ...old, proposal: { ...old.proposal, plan: { ...old.proposal.plan,
@@ -180,7 +190,7 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
       {state && <details className="mp-source-menu"><summary>已连接本节资料</summary><section aria-label="本节来源" className="mp-sources">{state.sources.map(s => <details key={s.type}><summary><b>{s.label}</b><span>{s.state}</span></summary><p>{s.title}</p><pre>{s.preview || '此项尚未确认，暂不作为依据。'}</pre>{s.previewTruncated && <small>本处展示前24000字。</small>}</details>)}<button disabled={Boolean(busy)} onClick={() => { if (!edited.current || window.confirm('有未保存的手动修改，刷新会放弃这些修改，是否继续？')) load(context); }}>刷新来源与对话</button></section></details>}
     </header>
     {!connected ? <p>请先选择课程和课次。</p> : !state ? <p role="status">正在读取本节对话…{error}</p> : <>
-      <div className="mp-columns">
+      <ReadingSplit className="mp-columns" kind="dialogue">
         <aside className="mp-dialogue" aria-label="JOJO 助手对话">
           <section className="mp-messages" ref={messagesRef} onScroll={e=>{const el=e.currentTarget;followChat.current=el.scrollHeight-el.scrollTop-el.clientHeight<45;}} aria-label="策划对话" aria-live="polite">
             <article className="assistant mp-welcome"><Speaker/><p>{canPlan ? '本节课件和讲稿已连接。想怎样开场？告诉我您的想法，只问或讨论时不会动稿；告诉我改哪里，右边就显示改动，满意后再确认。' : '我们可以先聊开场。请先确认本节课件与讲稿，我才能据此写完整片头包。'}</p></article>
@@ -224,13 +234,13 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
           </div>
           <div hidden={!showBatch}><MicroPlannerBatch notebookId={context.notebookId} api={api} revision={state.targetVersion} expanded={showBatch} onSelectLesson={n => { if (!edited.current || window.confirm('有未保存的手动修改，仍要切换吗？')) { setShowBatch(false); if (Number(n) === Number(context.lessonNumber)) load(context); else onSelectLesson?.(n); } }}/></div>
         </section>
-      </div>
-      <footer className="mp-footer" aria-label="方案保存与输出"><div className="mp-footer-state" role="status">{receipt || (edited.current ? '手动修改尚未保存' : confirmed ? '本节已确认' : latestPlan ? '对话与本轮结果已保存，等待您确认' : '每轮回复会自动保存')}<small>制作包含口播、分镜与提示词；不会自动上传或生成视频。</small></div>
+      </ReadingSplit>
+      <footer className="mp-footer" aria-label="方案保存与输出"><div className="mp-footer-state" role="status">{receipt || (edited.current ? '手动修改尚未保存' : confirmed ? '本节已确认' : latestPlan ? '对话与本轮结果已保存，等待您确认' : '每轮回复会自动保存')}<small>制作包含口播、逐镜首尾参考图与提示词；不会自动上传或生成视频。</small></div>
         <div className="mp-actions">
           {candidate && <button disabled={Boolean(busy) || currentStale || Boolean(historyResult)} onClick={() => save(false)}>保存草稿</button>}
           {partial && <button disabled={Boolean(busy) || Boolean(historyResult)} onClick={() => downloadDraft(state.draft)}>下载当前草稿</button>}
           <button className="mp-primary" disabled={Boolean(busy) || !latestPlan || currentStale || confirmed || Boolean(historyResult)} onClick={() => save(true)}>{confirmed ? '已确认本节片头包' : '确认本节片头包'}</button>
-          <button title={confirmed ? '下载已确认制作包' : '确认本节片头包后可下载'} disabled={Boolean(busy) || !confirmed || !latestPlan || Boolean(historyResult)} onClick={() => exportMicroPackage(candidate ? state.proposal : { plan: savedPlan, sourceVersion: savedPlan.sourceVersion },state).catch(e => setError(e.message))}>下载制作包</button>
+          <button title={confirmed ? '下载口播、分镜首尾图、逐镜提示词和 JOJO 交接说明' : '确认本节片头包后可下载'} disabled={Boolean(busy) || !confirmed || !savedPlan || Boolean(historyResult)} onClick={downloadConfirmed}>{busy==='export'?'正在打包…':'下载制作包'}</button>
           <button disabled={Boolean(busy)} onClick={() => { setHistoryResult(null); setShowBatch(v => !v); }}>批量制作与下载</button>
         </div>
       </footer>

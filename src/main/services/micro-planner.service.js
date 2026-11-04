@@ -31,10 +31,19 @@ async function read(db, p, snapshot = null) {
   return { notebookId, lessonNumber, notebook, sources, target, session, sourceVersion, clip,
     targetVersion: target ? version(target) : null };
 }
+function confirmedComposite(page, notebookId) {
+  if (page._compositeStale || typeof page.compositeImagePath !== 'string') return '';
+  const path = require('path'), fs = require('fs');
+  try {
+    const dir = path.resolve(require('../host/electron').app.getPath('userData'), 'generated-composites', String(notebookId));
+    const file = fs.realpathSync(page.compositeImagePath);
+    return path.dirname(file) === fs.realpathSync(dir) && /^composite-[\w-]+-\d+\.png$/.test(path.basename(file)) ? file : '';
+  } catch { return ''; }
+}
 function publicState(s) {
   const ppt=s.sources.find(source=>source.type==='ppt_outline' && source.usable);
   const slideCards=(Array.isArray(ppt?.content?.pptPages)?ppt.content.pptPages:[]).slice(0,100).map((page,i)=>({number:Number(page.pageNumber)||i+1,
-    title:String(page.title||'').slice(0,100),lines:[page.subtitle,...(Array.isArray(page.keyContent)?page.keyContent:[page.keyContent])].filter(x=>typeof x==='string' && x.trim()).slice(0,4).map(x=>x.slice(0,160))}));
+    compositePath:confirmedComposite(page,s.notebookId),title:String(page.title||'').slice(0,100),lines:[page.subtitle,...(Array.isArray(page.keyContent)?page.keyContent:[page.keyContent])].filter(x=>typeof x==='string' && x.trim()).slice(0,4).map(x=>x.slice(0,160))}));
   return { notebookId: s.notebookId, lessonNumber: s.lessonNumber, courseName: s.notebook.name,
     sourceVersion: s.sourceVersion, targetVersion: s.targetVersion,
     sources: s.sources.map(({ content, ...rest }) => {

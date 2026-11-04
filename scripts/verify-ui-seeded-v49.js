@@ -244,6 +244,30 @@ async function main() {
       ok(await consoleToggle.isVisible() && !await page.getByTestId('wb-console').count(),'进入微课不占用底部任务区');
       await consoleToggle.click();
       ok(await page.getByRole('button',{name:'收起任务',exact:true}).getAttribute('aria-expanded')==='true','微课可以手动查任务');
+      const taskPanel=page.getByTestId('wb-console'), bottomBefore=await taskPanel.boundingBox();
+      const outer=page.getByRole('separator',{name:'课次或课程目录宽度'}), inner=page.getByRole('separator',{name:'微课助手对话宽度'});
+      const drag=async (handle,dx)=>{
+        const b=await handle.boundingBox(),x=b.x+b.width/2,y=b.y+b.height*0.7;
+        await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x+dx,y,{steps:8});await page.mouse.up();
+      };
+      const position=async el=>Number(await el.getAttribute('aria-valuenow'));
+      const startOuter=await position(outer);
+      await drag(outer,56);
+      ok(Math.abs(await position(outer)-startOuter-56)<=1,'拖动课次目录可以改变其实际宽度');
+      // Outer drag also resizes the nested grid. Measure only once its observer has
+      // applied the initial 50% preference; geometry and ARIA then share one layout.
+      await page.waitForFunction(()=>{const g=document.querySelector('.mp-columns'),h=g?.querySelector('[role="separator"]');
+        return h && Number(h.getAttribute('aria-valuenow'))===Math.round((g.clientWidth-h.offsetWidth)/2);});
+      const paneWidths=()=>page.evaluate(()=>['.mp-dialogue','.mp-result'].map(q=>document.querySelector(q).getBoundingClientRect().width));
+      const [c1,r1]=await paneWidths();await drag(inner,-64);
+      const settled=await page.waitForFunction(([a,b])=>Math.abs(document.querySelector('.mp-dialogue').getBoundingClientRect().width-a+64)<=1 && Math.abs(document.querySelector('.mp-result').getBoundingClientRect().width-b-64)<=1,[c1,r1],{timeout:3000}).then(()=>true,()=>false);
+      const [c2,r2]=await paneWidths(), bottomAfter=await taskPanel.boundingBox();
+      ok(settled,'拖动第二条线可缩窄对话，同时拓宽制作结果（'+[c1,r1].join('/')+' → '+[c2,r2].join('/')+'）');
+      ok(['width','height','x','y'].every(k=>Math.abs(bottomAfter[k]-bottomBefore[k])<=1),'拖动两条线均不移动底部任务区，也不改变其尺寸');
+      ok(await page.evaluate(()=>['navigation','dialogue'].every(k=>Number(localStorage.getItem('yuke:reading-split:v1:'+k))>0)),'浏览器记住两条分栏线的位置');
+      await outer.press('Home');ok(await position(outer)===180,'键盘调整不会越过目录最小宽度');
+      await outer.press('Enter');await inner.press('Enter');
+      ok(await position(outer)===startOuter,'回车恢复默认阅读布局');
       await page.getByRole('button',{name:'收起任务',exact:true}).click();
       ok(/教师讲述/.test(await page.locator('.mp-sources pre').last().textContent()), '来源展开显示真实讲稿内容');
       await page.locator('.mp-source-menu > summary').click();
