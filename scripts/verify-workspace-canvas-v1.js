@@ -1147,7 +1147,7 @@ const fakeDb = {
         'videoAutoFix IPC（normalize 保 schema + 校验拒收 + 落库置未确认 + 重检）');
       ok(/videoAutoFixV2/.test(read('src/preload/index.js')) && /video: api\.videoAutoFixV2/.test(brp43), 'preload + 复核面板 fixApi 表接 video');
       const mvs44 = read('src/renderer/src/v2/MicroVideoStage.jsx');
-      ok(/<MicroPlannerPage/.test(mvs44) && /microPlannerReadV2/.test(mp34) && /mode: canPlan \? 'plan' : 'discuss'/.test(mp34)
+      ok(/<MicroPlannerPage/.test(mvs44) && /microPlannerReadV2/.test(mp34) && /mode: 'agent'/.test(mp34)
         && /microPlannerCourseV2/.test(mb34) && /输出整课已确认制作包/.test(mb34),
         '微课同页工作台载入已有方案、对话修订、读取批量状态并输出已确认制作包');
 

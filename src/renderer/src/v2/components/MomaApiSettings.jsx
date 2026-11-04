@@ -5,7 +5,7 @@ const FIELDS = [
   ['moma_model_course_context', '资料抽取 · 独立 Model ID', 'deepseek-v4-pro-fy'],
   ['moma_model_schedule', '教学进度表 · 独立 Model ID', 'deepseek-v4-pro-fy'],
   ['moma_model_visual_world', '视觉世界与配图规划 · 独立 Model ID', 'deepseek-v4-pro-fy'],
-  ['moma_model_micro_planner', '微课片头策划 · 独立 Model ID', 'deepseek-v4-pro-fy'],
+  ['moma_model_micro_planner', '微课片头助手 · 独立 Model ID（推荐 Kimi K3）', 'kimi-k3'],
   ['moma_model_text', '教学文字生成 · Model ID', 'kimi-k3'],
   ['moma_model_lecture_formal', '正式讲稿 · Model ID', 'kimi-k3'],
   ['moma_model_vision', '图片理解 · Model ID', 'DoubaoSeed20Lite-auto-c'],
@@ -73,7 +73,7 @@ export default function MomaApiSettings({ api }) {
       </ul>
     </details>
     <p className="v2-field-note">历史接口测试：Kimi 文字、豆包读图、DeepSeek V4 Pro 和 Seedream 已有返回记录。当前视频使用 Seedance 2.0；旧版视频测试不代表本型号已验证。保存模型名称不代表质量通过。</p>
-    <p className="v2-field-note">微课策划有独立模型配置：默认 DeepSeek V4 Pro low 推理；讨论最多4000、制作包最多12000输出tokens（包含推理），单次最多等待5分钟，不自动重试。先讨论，再核对差异、保存草稿；不会自动调用视频模型。</p>
+    <p className="v2-field-note">微课片头助手推荐 Kimi K3（kimi-k3），支持自然讨论、按需读课件和讲稿、局部写稿与分镜修改。每轮最多8次模型调用、24000输出tokens（含推理）、4分钟；不自动重试。已有模型值保留，请核对后保存。完整制作包经老师确认才生效，不自动调用视频模型。</p>
     {String(values.moma_model_video || '').includes('2-5') && <p role="alert">当前仍保存着旧的2.5模型名称，请按MoMA实际提供的Seedance 2.0 Model ID修改后保存。</p>}
     <label className="v2-label" htmlFor="moma-chat-url">文本与图片理解接口</label>
     <input id="moma-chat-url" readOnly value="https://www.mobileopentokenaccess.com/maas/ai/aiFactoryServer/v1/apis/1/v1/chat/completions" />

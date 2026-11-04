@@ -9,7 +9,7 @@ async function resolveMomaConfig({ payload = {}, db, purpose }) {
   const read = async key => String(await db?.getApiKey?.(key) || '').trim();
   const configuredModel = String(payload.endpointId || payload.model || await read(`moma_model_${slot}`) ||
     (slot === 'lecture_formal' ? await read('moma_model_text') : slot === 'visual_world' ? 'deepseek-v4-pro-fy' : '') ||
-    (['course_context', 'schedule', 'micro_planner'].includes(slot) ? 'deepseek-v4-pro-fy' : '')).trim();
+    (slot === 'micro_planner' ? 'kimi-k3' : ['course_context', 'schedule'].includes(slot) ? 'deepseek-v4-pro-fy' : '')).trim();
   // MoMA /models and live call verified 2026-10-27: PDF alias returns 404.
   const model = configuredModel === 'deepseek-v4-pro' ? 'deepseek-v4-pro-fy' : configuredModel;
   const apiKey = String(payload.apiKey || await read(slot === 'judge' ? 'moma_judge_key' : 'moma') || '').trim();

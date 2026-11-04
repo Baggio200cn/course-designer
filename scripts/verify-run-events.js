@@ -51,7 +51,10 @@ const evalEsm = (rel, names, prelude = '') => new Function(prelude + read(rel).r
   ok((await store.latest({ tenant: 'OTHER', notebookId: 5, channel: 'v2:autoPathRun' })) === null, 'P0-2 latest 按租户隔离');
   await client.query("UPDATE jobs SET status = 'done' WHERE id = $1", [target.id]);
   ok((await store.latest({ tenant: T, notebookId: 5, channel: 'v2:autoPathRun', live: true })) === null && (await store.latest({ tenant: T, notebookId: 5, channel: 'v2:autoPathRun' })).id === target.id, 'P0-2 live=true 只要排队 / 在跑的；不加 live 取最新一张');
-  ok(/latest: \(\{ notebookId = null, channel = null, live = false(, stage = null)? \} = \{\}\) => store\.latest\(/.test(read('src/server/boot.js')) && !/limit: 30 \}\);\s*\n\s*return rows\.find/.test(read('src/server/boot.js')), 'P0-2 boot.__yukeJobs.latest 改走 store.latest（不再扫最新 30 张）');
+  const bootLatest = require('../src/server/boot').makeJobsApi().latest;
+  await store.enqueue({ tenant: '_system', channel: 'v2:microPlannerChat', payload: {message:'本节消息'}, scope: {notebookId:17,lessonNumber:1} });
+  for (let i=0;i<31;i++) await store.enqueue({ tenant:'_system', channel:'v2:microPlannerChat', payload:{message:'其他课次'}, scope:{notebookId:17,lessonNumber:2} });
+  ok((await bootLatest({notebookId:17, lessonNumber:1, channel:'v2:microPlannerChat'}))?.payload?.message === '本节消息', 'P0-2 boot.latest 跨过其他课次的31张单找到本节对话');
 
   // ── P0-4 批量守护分键 ─────────────────────────────────────────
   const mem = {};

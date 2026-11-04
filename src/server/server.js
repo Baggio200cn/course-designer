@@ -262,7 +262,7 @@ var ipcRenderer={
   invoke:function(channel){var args=Array.prototype.slice.call(arguments,1);
     return fetch(BASE+'/api/ipc/'+encodeURIComponent(channel),{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({args:args})})
       .then(function(r){if(r.status===401){window.location.href=BASE+'/login.html?next='+encodeURIComponent(location.pathname+location.search);return new Promise(function(){});}return r.json();})
-      .then(function(j){if(j&&j.__job){return waitJob(j.__job);}return j;})
+      .then(function(j){if(j&&j.__job){if(channel==='v2:microPlannerChat'&&args[0])window.dispatchEvent(new CustomEvent('yuke:micro-chat-queued',{detail:{requestId:args[0].requestId,job:j.__job}}));return waitJob(j.__job);}return j;})
       .then(function(j){if(j&&j.__error){var e=new Error(j.__error);e.code=j.__code;throw e;}if(j&&j.__downloads&&j.__downloads.length){window.__yukeDownload(j.__downloads);}return j&&Object.prototype.hasOwnProperty.call(j,'__result')?j.__result:j;});},
   on:onEvent,removeListener:offEvent,send:function(){},removeAllListeners:function(c){(listeners[c]||[]).slice().forEach(function(h){offEvent(c,h.__orig)})}
 };
@@ -958,7 +958,7 @@ async function handle(req, res) {
         try { const why = await credit.precheck(channel, payload0, userCtx.userId); if (why) { json(res, 200, { __error: why, __code: 'QUOTA_EXCEEDED' }); return; } }
         catch (e) { console.warn('[credit] 预检失败（放行，执行时再拦）：' + e.message); }
         try {
-          const { job, reused } = await jobStore.enqueue({ tenant: userCtx.userId, channel, payload: payload0, idempotencyKey: jobStore.idempotencyKeyFor(channel, payload0), scope: jobStore.scopeFor(payload0) });
+          const { job, reused } = await jobStore.enqueue({ tenant: userCtx.userId, channel, payload: payload0, idempotencyKey: jobStore.idempotencyKeyFor(channel, payload0), scope: jobStore.scopeFor(payload0), ...(channel === 'v2:microPlannerChat' ? { maxAttempts: 1 } : {}) });
           json(res, 200, { __job: { id: job.id, status: job.status, channel, reused, createdAt: job.createdAt } });
         } catch (e) { json(res, 200, { __error: '登记任务失败：' + String(e && e.message || e) }); }
         return;

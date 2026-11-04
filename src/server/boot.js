@@ -29,7 +29,7 @@ function makeJobsApi() {
     enqueue: ({ channel, payload, idempotencyKey = null, scope = null, maxAttempts }) => store.enqueue({ tenant: tenant(), channel, payload, idempotencyKey, scope, maxAttempts }),
     get: (id) => store.get(id, tenant()),
     // 2026-09-27 P0-2 / P0-3：一条 SQL 取本课该通道最新一张（整行带 payload）；原来只扫最新 30 张且 payload 为空
-    latest: ({ notebookId = null, channel = null, live = false, stage = null } = {}) => store.latest({ tenant: tenant(), notebookId, channel, live, stage }),
+    latest: ({ notebookId = null, channel = null, live = false, stage = null, lessonNumber = null } = {}) => store.latest({ tenant: tenant(), notebookId, channel, live, stage, lessonNumber }),
     // 2026-09-27 服务端托管化第三块：在单里跑的代码记一条运行事件（run_id 默认 = 当前单；批量运行单内同进程执行时由 scope.runId 指定）
     runEvent: ({ type, payload = null, lessonNumber = null, runId = null } = {}) => {
       const j = currentJob(); if (!j || !type) return Promise.resolve(false);

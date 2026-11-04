@@ -29,6 +29,8 @@
 .mp-shot { padding:12px 0; border-bottom:1px solid #eee6da; }.mp-shot h4 { margin:0 0 8px; font-size:14px; color:#79603c; }.mp-shot p { white-space:pre-wrap; overflow-wrap:anywhere; margin:8px 0; }.mp-shot small { color:#84786a; }
 .mp-review { font-size:13px; color:#866226; }.mp-empty { min-height:200px; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; color:#8a7d6d; padding:20px; }.mp-empty img { width:72px; height:90px; object-fit:contain; opacity:.8; }
 .mp-error { padding:10px; background:#fff0ec; color:#9e3019; border-radius:10px; overflow-wrap:anywhere; }
+.mp-working ul { margin:4px 0 8px; padding-left:1.4em; color:#566044; font-size:13px; }
+.mp-working small { color:#645b50; font-variant-numeric:tabular-nums; }
 .mp-footer { position:static; flex:none; display:flex; align-items:center; justify-content:space-between; gap:12px; padding-top:9px; margin-top:8px; border-top:1px solid #e4dacc; background:#fcfaf6; }
 .mp-footer-state { min-width:0; font-size:12px; color:#557049; }.mp-footer small { display:block; font-size:11px; color:#84786a; }
 .mp-actions { display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin:8px 0; }.mp-footer .mp-actions { margin:0; justify-content:flex-end; flex:none; }
