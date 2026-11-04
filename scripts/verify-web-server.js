@@ -24,9 +24,8 @@ const path = require('path');
 const http = require('http');
 
 const ROOT = path.resolve(__dirname, '..');
-const PORT = 8300 + Math.floor(Math.random() * 500) + 100;
+let BASE;
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'yuke-web-verify-'));
-const BASE = `http://127.0.0.1:${PORT}/yuke`;
 let pass = 0, fail = 0;
 function ok(cond, msg) { if (cond) { pass++; console.log('  ✓', msg); } else { fail++; console.log('  ✗', msg); } }
 
@@ -43,6 +42,7 @@ function req(method, p, { body, cookie, raw } = {}) {
       });
     });
     r.on('error', reject);
+    r.setTimeout(15000,()=>r.destroy(new Error('本地 HTTP 测试请求超时')));
     if (data) r.write(data);
     r.end();
   });
@@ -52,6 +52,14 @@ async function ipc(channel, args, cookie) { return req('POST', `/api/ipc/${encod
 
 function msSrc0() { return fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/MaterialStage.jsx'), 'utf8'); }
 async function main() {
+  const PORT=await new Promise((resolve,reject)=>{
+    const probe=require('node:net').createServer();
+    probe.once('error',reject).listen(0,'127.0.0.1',()=>{
+      const port=probe.address().port;
+      probe.close(err=>err?reject(err):resolve(port));
+    });
+  });
+  BASE=`http://127.0.0.1:${PORT}/yuke`;
   console.log(`[verify-web-server] data=${DATA} port=${PORT}`);
   // 预置两个邀请码
   const child = spawn(process.execPath, [path.join(ROOT, 'src/server/server.js')], { env: { ...process.env, YUKE_DATA_ROOT: DATA, YUKE_PORT: String(PORT), YUKE_ADMIN_CODES: 'YK-VERIFY-ADMIN' }, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -60,7 +68,7 @@ async function main() {
   child.stderr.on('data', (d) => { logs += d; });
   const deadline = Date.now() + 60000;
   let health = null;
-  while (Date.now() < deadline) {
+  while (Date.now() < deadline && child.exitCode===null) {
     try { const r = await req('GET', '/healthz'); if (r.status === 200) { health = r.json; break; } } catch (_) { /* not yet */ }
     await new Promise((r) => setTimeout(r, 500));
   }

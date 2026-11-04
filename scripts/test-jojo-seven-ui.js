@@ -1,0 +1,37 @@
+'use strict';
+const assert=require('node:assert/strict');
+const planner=require('../src/main/services/micro-planner.service');
+module.exports=async function seven({page,click,button,send,input}) {
+  const artifacts=['design_doc','ppt_outline','lecture_final'].map((type,i)=>({id:i+1,type,confirmed:true,status:'confirmed',metadata:{lessonNumber:2},content:{text:'学生对照原文填写一张观察记录卡。',pptPages:[{pageNumber:4,title:'观察记录卡',keyContent:['先观察，再记录。']}]}}));
+  const db={getNotebookById:async()=>({name:'课堂测试'}),getArtifactsByNotebook:async()=>artifacts,
+    createArtifact:async item=>{const a={...item,id:100+artifacts.length,createdAt:new Date().toISOString()};artifacts.push(a);return a;},
+    updateArtifact:async(id,patch)=>Object.assign(artifacts.find(a=>a.id===id),patch,{updatedAt:new Date().toISOString()})};
+  const call=(name,args)=>({id:name,type:'function',function:{name,arguments:JSON.stringify(args)}});
+  const client={endpointId:'fixture',chatAgent:async({messages})=>{
+    const workspace=JSON.parse(messages[1].content);
+    if(messages.at(-1).role==='user' && workspace.turnRoute==='directions')return {role:'assistant',tool_calls:[call('present_directions',{options:['先看现象','先问问题'].map(title=>({title,opening:'老师拿起记录卡',why:'引出观察任务'}))})]};
+    if(messages.at(-1).role==='user' && workspace.turnRoute==='shot')return {role:'assistant',tool_calls:[call('write_shot',{text:'你注意到了什么？'})]};
+    if(workspace.turnRoute==='package'){
+      if(!messages.some(m=>m.role==='tool'))return {role:'assistant',tool_calls:[2,3].map(id=>({...call('read_source',{id:String(id)}),id:'read'+id}))};
+      if(!messages.some(m=>m.role==='tool'&&m.tool_call_id==='set_plan'))return {role:'assistant',tool_calls:[call('set_plan',{plan:{title:'观察与记录',goal:'开始练习',shots:[{method:'teacher',seconds:5},{method:'slide',seconds:55}].map(x=>({...x,visual:'课件第4页',narration:'观察后做记录。',sources:['2','3'],review:'核对原图'}))},evidence:[2,3].map(id=>({sourceId:String(id),quote:'学生对照原文填写一张观察记录卡'}))})]};
+    }
+    return {role:'assistant',content:'已处理。'};
+  }};
+  await page.exposeFunction('sevenRead',async p=>({success:true,data:planner.publicState(await planner.read(db,p))}));
+  await page.exposeFunction('sevenChat',async p=>({success:true,data:await planner.chat(db,p,client)}));
+  await page.evaluate(()=>{sessionStorage.clear();Object.assign(window.electronAPI,{microPlannerReadV2:window.sevenRead,microPlannerChatV2:window.sevenChat,getApiKey:async k=>({success:true,data:k==='ai_provider'?'moma':'seedance-2.0-fixture'}),generateVideoT2V:async p=>{window.previewSubmission=p;return {success:true,data:{videoPath:'/fixture/preview.mp4'}};}});});
+  await click(button('切换第2节'));await page.getByText('浏览器测试课 · 第 2 节').waitFor();
+  await send('老师口播类');await send('从课件第4页给我两个开场方向，先别改稿。');
+  assert.equal(await button('用这个方向写第一镜').count(),2);
+  await click(button('用这个方向写第一镜').nth(1));await page.getByLabel('局部作品草稿').getByText('第1镜').waitFor();await input.waitFor({state:'visible'});
+  await send('确认');await page.getByLabel('局部作品草稿').getByText('口播 · 已采用').waitFor();
+  await send('按照这个开头的建议，请生成完整的提示词，脚本，分镜头的教学包，然后我们再讨论，确认后再输出，可以吗');await page.getByRole('heading',{name:'观察与记录 · 60秒'}).waitFor();
+  await send('你可以生成一个60秒的完整视频示例，让我看一下吗');await click(button('试看前15秒分镜'));await page.getByLabel('预演进度').waitFor();
+  await send('好的，我了解了，请你帮助我生成正式版的交付包，可以让我逐一进行浏览；');
+  await click(button('字幕'));await page.locator('.mp-result .v2-panel').getByText('你注意到了什么？',{exact:true}).waitFor();
+  assert(!(await button('下载制作包').isEnabled()));await click(button('制作15秒 MoMA 示意视频…'));await page.getByText(/本账号视频模型：seedance-2.0-fixture/).waitFor();
+  assert.equal(await page.evaluate(()=>!!window.previewSubmission),false);
+  await click(button('确认计费并生成15秒视频'));await page.getByLabel('15秒AI示意视频').waitFor();
+  assert(await page.evaluate(()=>window.previewSubmission.approvedCharge && window.previewSubmission.lessonNumber===2));
+  console.log('Seven turns from a blank lesson, source-bound options, adopted line, package tabs, storyboard preview and explicit clip order PASS');
+};

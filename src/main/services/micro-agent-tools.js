@@ -3,10 +3,25 @@ const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const { fields } = require('./artifact-revision.service');
 const SKILLS = { facts: '教学依据与假设核对', opening: '开场策划与受众', narration: '教师口播', storyboard: '分镜与课件复用', visual: '职业教育画面提示词', handoff: '完整包与 JOJO 交接' };
 const SECTIONS = { concept: '开场构思', narration: '教师口播', storyboard: '分镜草稿', prompts: '镜头提示词', handoff: '制作交接' };
+// Move spare seconds within a new package. Adopted wording and total duration stay intact.
+function fitNarration(shots) {
+  const floors=shots.map(s=>Math.max(1,Math.ceil((s.narration.match(/\p{Script=Han}|[A-Za-z0-9]+|[\p{L}\p{N}]/gu)||[]).length/4)));
+  const spare=shots.map((s,i)=>Math.max(0,s.seconds-floors[i]));
+  for(let i=0;i<shots.length;i++){
+    let missing=floors[i]-shots[i].seconds;
+    if(missing<=0)continue;
+    if((shots[i].method==='ai' && floors[i]>10) || spare.reduce((a,b)=>a+b,0)<missing) throw Error('第'+shots[i].id+'镜口播过密，请精简未采用的台词或拆镜，再校时提交。');
+    for(let j=shots.length-1;missing && j>=0;j--){
+      const take=Math.min(missing,spare[j]);shots[j].seconds-=take;shots[i].seconds+=take;spare[j]-=take;missing-=take;
+    }
+  }
+}
 const str = (description, extra = {}) => ({ type: 'string', description, ...extra });
 const def = (name, description, properties = {}, required = []) => ({ type: 'function', function: { name, description,
   parameters: { type: 'object', properties, required, additionalProperties: false } } });
 const tools = [
+  def('present_directions','把本轮备选放在右栏供比较，不修改原稿。写明各自怎样开场和教学用途。',{options:{type:'array',minItems:2,maxItems:3,items:{type:'object',properties:{title:str('简短名称'),opening:str('开场内容'),why:str('本节教学用途')},required:['title','opening','why'],additionalProperties:false}}},['options']),
+  def('write_shot','起草本节的一个镜头字段',{shotId:{type:'integer'},field:str('字段'),text:str('新文字')},['shotId','field','text']),
   def('redirect_to_lesson', '整条请求与本节微课策划无关时，提醒老师本助手的职责。不生成或修改任何草稿；教学类比、制作问题、闲聊问候不能误判', {}),
   def('list_sources', '查询本课本节三份来源的真实状态及长度，不跨课'),
   def('read_source', '按来源ID读已确认正文；老师指定课件页时传page，只读该页；可按关键词或offset续读', { id: str('list_sources返回的ID'), page: {type:'integer', minimum:1}, query: str('可选关键词'), offset: { type: 'integer', minimum: 0 } }, ['id']),
@@ -35,6 +50,7 @@ function planSections(plan) { return { concept: `${plan.title}\n${plan.goal}`, n
 function createTools({ state, durationSec, draft, preferences, teacherMessages, validatePlan, mode }) {
   const {turnPolicy, allowed} = require('./micro-turn-policy');
   const readIds = new Set(), readExcerpts = new Map(), events = [], changes = [], loaded = new Set();
+  const readPages=new Set();
   const message=teacherMessages.at(-1), turn=turnPolicy(message,draft,mode), scope=turn.scope;
   const canUse=name=>allowed(turn,name,message);
   // Bind identity and the original field value on the server. The model supplies only the replacement,
@@ -46,8 +62,18 @@ function createTools({ state, durationSec, draft, preferences, teacherMessages, 
     return def(scope.tool, '写入老师本轮指定的位置。仅提供新的文字，位置和原文已由系统绑定。', {text:str('老师要求的新文字')}, ['text']);
   });
   const diff = [];
-  let edited = false, writeHandled = false;
+  let edited = false, writeHandled = false, directions = null;
   const source = id => state.sources.find(s => String(s.id) === String(id) && s.usable);
+  function checkDemoNumbers(text) {
+    const excerpts=[...readExcerpts.values()].flat().join('\n').replace(/\s+/g,'');
+    if(!/演示|示例|样例/.test(excerpts)) return;
+    // A displayed fraction/percentage alone does not establish the measured population or metric.
+    for(const m of String(text).replace(/\s+/g,'').matchAll(/(\d+(?:\.\d+)?)(%|％)?(个专业|个岗位|家企业|人达标|达标率|合格率|通过率|覆盖率)/g)){
+      const n=m[1].replace('.','\\.');
+      if(new RegExp('(?:^|[^0-9.])'+n+'(?:[/／]|[%％])').test(excerpts) &&
+        !excerpts.replace(/％/g,'%').includes(m[0].replace(/％/g,'%'))) throw Error('所读原文未说明“'+m[0]+'”的指标含义。请保留原始演示数字或省略，不能自行命名。');
+    }
+  }
   const check = () => ({ complete: Boolean(draft.plan), sourceVersion: state.sourceVersion,
     sections: Object.keys(draft.sections || {}), changes: [...changes], teacherReviewRequired: true,
     missing: draft.plan ? [] : ['完整分镜制作包尚未整理或局部修改后需重新整合'], evidence: draft.evidence || [] });
@@ -65,6 +91,27 @@ function createTools({ state, durationSec, draft, preferences, teacherMessages, 
     if (scope && ['write_section','set_plan','patch_plan','patch_section'].includes(name) &&
       (name !== scope.tool || Object.entries(scope).some(([k,v]) => k !== 'tool' && a[k] !== v))) throw Error('本轮只允许修改老师点名的内容：' + JSON.stringify(scope));
     switch (name) {
+      case 'present_directions': {
+        if (!Array.isArray(a.options) || a.options.length<2 || a.options.length>3) throw Error('请提供两个或三个可比较的开场');
+        if (/(?:两|二|2)(?:种|个|条)/.test(message) && a.options.length!==2) throw Error('本轮要求两个开场方向');
+        const options=a.options.map((opt,i)=>({number:i+1,title:checked(opt.title,80,'标题'),opening:checked(opt.opening,600,'开场'),why:checked(opt.why,300,'教学用途')}));
+        options.forEach(o=>checkDemoNumbers(o.title+o.opening+o.why));
+        const page=Number(message.match(/第\s*(\d+)\s*页/)?.[1]);
+        directions={options,page:readPages.has(page)?page:null,sourceVersion:state.sourceVersion,targetVersion:state.targetVersion};
+        return {displayed:options.length};
+      }
+      case 'write_shot': {
+        const text=checked(a.text,2000,'本镜内容');
+        checkDemoNumbers(text);
+        const shots=draft.shotDrafts ||= {};
+        const shot=shots[a.shotId] ||= {id:a.shotId};
+        noteChange('镜头'+a.shotId+' · '+({narration:'口播',visual:'画面',prompt:'提示词'})[a.field],shot[a.field]||'',text);
+        shot[a.field]=text;
+        if(shot.adopted) delete shot.adopted[a.field];
+        draft.pendingShot={shotId:a.shotId,field:a.field,text};
+        writeHandled=true;
+        return check();
+      }
       case 'list_sources': return state.sources.map(({ content, ...s }) => ({ ...s, chars: content ? body({ content }).length : 0 }));
       case 'read_source': {
         const s = source(a.id); if (!s) throw Error('来源不属于本节已确认资料，不能读取');
@@ -79,6 +126,7 @@ function createTools({ state, durationSec, draft, preferences, teacherMessages, 
         if (!Number.isInteger(offset) || offset < 0 || offset > all.length) throw Error('读取位置无效');
         if (a.query) { const q = checked(a.query, 200, '关键词'); const at = all.toLowerCase().indexOf(q.toLowerCase(), offset); if (at < 0) return { id: s.id, found: false, totalChars: all.length }; offset = Math.max(0, at - 300); }
         const excerpt = all.slice(offset, offset + 12000); readIds.add(String(s.id));
+        if (a.page && excerpt) readPages.add(a.page);
         readExcerpts.set(String(s.id), [...(readExcerpts.get(String(s.id)) || []), excerpt]);
         return { id: s.id, label: s.label, page:a.page, version: s.version, offset, nextOffset: offset + excerpt.length, totalChars: all.length, truncated: offset + excerpt.length < all.length, excerpt };
       }
@@ -112,6 +160,13 @@ function createTools({ state, durationSec, draft, preferences, teacherMessages, 
           if (!s || !readIds.has(String(s.id))) throw Error('完整包必须先读取本节已确认课件和讲稿');
         }
         const plan = validatePlan(a.plan, state, durationSec);
+        for (const prior of Object.values({...draft.adoptedShots,...draft.shotDrafts})) {
+          for (const [field, adopted] of Object.entries(prior.adopted || {})) {
+            const shot=plan.shots.find(s=>s.id===prior.id);
+            if (!shot || (field==='prompt' && !['jojo','ai'].includes(shot.method))) throw Error('完整包需要保留已采用的第'+prior.id+'镜');
+            shot[field]=adopted;
+          }
+        }
         if (!Array.isArray(a.evidence) || a.evidence.length > 15) throw Error('缺少原文证据');
         const evidence = a.evidence.map(e => {
           const s = source(e.sourceId), quote = checked(e.quote, 1000, '证据');
@@ -119,7 +174,10 @@ function createTools({ state, durationSec, draft, preferences, teacherMessages, 
           return { sourceId: String(s.id), label: s.label, quote, version: s.version };
         });
         if (plan.shots.some(s => s.sources.some(id => !evidence.some(e => e.sourceId === id)))) throw Error('每个引用来源都需要原文证据');
-        draft.plan = plan; draft.sections = planSections(plan); draft.evidence = evidence; noteChange('完整制作包'); return check();
+        plan.shots.forEach(shot=>checkDemoNumbers(shot.narration+' '+shot.visual));
+        fitNarration(plan.shots);
+        if (draft.shotDrafts) draft.adoptedShots=Object.fromEntries(Object.entries(draft.shotDrafts).filter(([,s])=>Object.keys(s.adopted||{}).length));
+        draft.plan = plan; draft.sections = planSections(plan); draft.evidence = evidence; delete draft.pendingShot; delete draft.shotDrafts; noteChange('完整制作包'); return check();
       }
       case 'patch_plan': {
         if (!draft.plan) throw Error('尚无完整包，请使用write_section编辑局部草稿');
@@ -131,13 +189,14 @@ function createTools({ state, durationSec, draft, preferences, teacherMessages, 
         if (a.field === 'prompt' && !['jojo','ai'].includes(target.method)) throw Error('此镜头不使用生成提示词');
         if (value === target[a.field]) { writeHandled = true; return check(); }
         target[a.field] = value; draft.plan = validatePlan(copy, state, durationSec);
+        if (draft.adoptedShots?.[a.shotId]?.adopted) delete draft.adoptedShots[a.shotId].adopted[a.field];
         draft.sections = planSections(draft.plan); noteChange(top ? a.field : `镜头${a.shotId} · ${a.field}`, a.oldText, value); writeHandled = true; return check();
       }
       case 'check_draft': return check();
       default: throw Error('工具未授权');
     }
   }
-  return { execute, check, turn, canUse, availableTools, draft, preferences, events, changes, loaded, scope, get edited() { return edited; }, get writeHandled() { return writeHandled; }, finalize() {
+  return { execute, check, turn, canUse, availableTools, draft, preferences, events, changes, loaded, scope, get directions() {return directions;}, get edited() { return edited; }, get writeHandled() { return writeHandled; }, finalize() {
     if (edited) Object.assign(draft, { id: crypto.randomUUID(), revision: (draft.revision || 0) + 1, sourceVersion: state.sourceVersion, targetVersion: state.targetVersion, changes: [...changes], diff, updatedAt: new Date().toISOString() });
     return draft;
   } };

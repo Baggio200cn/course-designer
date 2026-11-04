@@ -17,6 +17,11 @@ const decision = (route, scope = null) => ({route, scope, writable: Boolean(scop
 function turnPolicy(message, draft, mode) {
   if (mode === 'plan') return decision('package'); // only the authenticated batch job can set this mode
   const plain = String(message).replace(/“[^”]*”|「[^」]*」|【[^】]*】|"[^"]*"/g, '引用').trim();
+  // A suggestion card is a discussion result, never a mutation of the lesson draft.
+  if (/^(?:老师|教师)?口播(?:类|型)?[。！]?$/.test(plain) || /(?:给|提|推荐|比较|讨论|想).{0,22}(?:开场|片头)?(?:方向|思路|备选)/.test(plain) && !/不要.{0,6}(?:方向|思路)/.test(plain)) return decision('directions');
+  // A polite ending or a deferred export does not cancel an explicit request for a draft.
+  const explicitPack = /(?:请(?:你)?(?:帮助我|帮我)?|帮我|替我|麻烦你|^)(?:先|现在)?(?:生成|整理|编写|制作|出|做)(?:[^。！？；;]{0,85}?)(?:制作包|教学包|交付包|片头包|完整方案|完整包)/.test(plain);
+  if (explicitPack && !/(?:先别|不要|暂不|不必|不用|别|请勿)(?:.{0,5})(?:生成|写|制作|整理|改)|只(?:讨论|聊聊)|如果|要不要|是否应该/.test(plain)) return decision('package');
   const clauses = plain.split(/[，,。；;！!\n]/u).map(s => s.trim()).filter(Boolean);
   // A global hold outranks every positive clause; a protected field ("不要改分镜") does not veto writing a different field.
   const globalHold = clauses.some(c => hold.test(c) &&
@@ -32,9 +37,9 @@ function turnPolicy(message, draft, mode) {
   if (matches.length) {
     const id = Number(matches[0]) || numerals.indexOf(matches[0]);
     const field = { narration:'narration', prompts:'prompt', storyboard:'visual' }[section];
-    if (new Set(matches).size !== 1 || !field || /(?:口播|台词|旁白|画面|提示词)(?:和|与|及|、)(?:口播|台词|旁白|画面|提示词)/.test(command) || !draft.plan?.shots.some(s => s.id === id) ||
+    if (new Set(matches).size !== 1 || !field || id<1 || id>15 || /(?:口播|台词|旁白|画面|提示词)(?:和|与|及|、)(?:口播|台词|旁白|画面|提示词)/.test(command) || (draft.plan && !draft.plan.shots.some(s => s.id === id)) ||
       /第一句|末句|最后一句|第.{1,3}个字/.test(command)) return decision('clarify');
-    return decision('shot', { tool:'patch_plan', shotId:id, field });
+    return decision('shot', { tool:draft.plan ? 'patch_plan' : 'write_shot', shotId:id, field });
   }
   const partOfPack = /(?:制作包|片头包|整包)(?:中|里)?的?(?:口播|台词|旁白|画面|分镜|提示词|标题)/.test(command);
   if (pack.test(command) && !partOfPack) {
@@ -48,6 +53,7 @@ function turnPolicy(message, draft, mode) {
   return section && !draft.plan ? decision('section', {tool:'write_section', section}) : decision('clarify');
 }
 function allowed(turn, name, message) {
+  if (name === 'present_directions') return turn.route === 'directions';
   if (READ.has(name)) return true;
   if (name === 'remember_preference') return /记住|今后|以后都|请记下/.test(message);
   return turn.scope ? name === turn.scope.tool : turn.route === 'package' && name === 'set_plan';
