@@ -69,7 +69,7 @@ global.fetch = async (url, options) => {
   mode='voucher'; jobId=9;
   const start=requests.length;
   const refused={...args,durationSec:15,split:()=>['first','second']};
-  await assert.rejects(generateMomaVideo(refused), e=>e.retryable===false && /第 1 段.*券余额不足/.test(e.message) && !e.message.includes('鉴权失败'));
+  await assert.rejects(generateMomaVideo(refused), e=>e.momaFirstCreateRejected===true && e.retryable===false && /第 1 段.*券余额不足/.test(e.message) && !e.message.includes('鉴权失败'));
   await assert.rejects(generateMomaVideo(refused), /已有MoMA视频请求记录/);
   assert.equal(requests.length,start+1,'no second segment or automatic duplicate order');
   const billReceipt=fs.readdirSync(path.join(tmp,'generated-videos')).find(n=>n.endsWith('-9.json'));

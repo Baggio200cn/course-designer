@@ -38,6 +38,15 @@ async function run(db, name) {
   await assert.rejects(clipper.generate(deps,{...p,previewKey:preview.clip.key}),/确认计费/);
   await assert.rejects(clipper.generate(deps,{...p,previewKey:'old',approvedCharge:true}),/请刷新/);assert.equal(videoRequests,0);
   await assert.rejects(clipper.generate(deps,{...p,previewKey:preview.clip.key,expectedVideoModel:'other',approvedCharge:true}),/模型配置已经变化/);assert.equal(videoRequests,0);
+  const paid={...p,previewKey:preview.clip.key,expectedVideoModel:'fixture-video',approvedCharge:true};
+  const rejected={...deps,videoGeneratorService:{generateVideo:async()=>{throw Object.assign(Error('券余额不足'),{momaFirstCreateRejected:true});}}};
+  await assert.rejects(clipper.generate(rejected,paid),/原稿上重新确认/);
+  await assert.rejects(clipper.generate(deps,{...paid,approvedCharge:false}),/确认计费/);
+  assert.equal(videoRequests,0);
+  const ambiguousDir=fs.mkdtempSync(path.join(tmp,'uncertain-'));
+  const ambiguous={...deps,app:{getPath:()=>ambiguousDir},videoGeneratorService:{generateVideo:async()=>{throw Error('timeout');}}};
+  await assert.rejects(clipper.generate(ambiguous,paid),/timeout/);
+  await assert.rejects(clipper.generate(ambiguous,paid),/已有提交记录/);
   await clipper.generate(deps,{...p,previewKey:preview.clip.key,expectedVideoModel:'fixture-video',approvedCharge:true});
   assert.equal((await clipper.generate(deps,{...p,previewKey:preview.clip.key,expectedVideoModel:'fixture-video',approvedCharge:true})).reused,true);
   assert.equal(videoRequests,1);assert.equal(svc.publicState(await svc.read(db,p)).clip.videoPath,clipFile);
