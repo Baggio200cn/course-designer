@@ -1,3 +1,4 @@
+import { reviewShot } from '../../../../shared/micro-shot-review';
 import React, { useEffect, useRef, useState } from 'react';
 import { westie } from './WorkflowRole';
 import { METHOD_LABELS, exportMicroPackage } from './micro-package';
@@ -100,7 +101,11 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
         ...(candidate && !staleCandidate ? { draftPlan: state.proposal.plan } : {}) });
       if (seq !== request.current) return;
       if (!r?.success) throw new Error(r?.error || '回复未完成，请稍后再试');
-      edited.current = false; setState(r.data); setMessage('');
+      const keepLocal = edited.current && r.data.receipt?.outcome !== 'draft_updated' && candidate && r.data.proposal?.id === state.proposal.id;
+      if (!keepLocal) edited.current = false;
+      setState(keepLocal ? { ...r.data, proposal: state.proposal } : r.data); setMessage('');
+      if (r.data.receipt?.outcome === 'draft_updated') setReceipt('本轮改动已保存，可在右侧查看。');
+      else if (r.data.receipt) setReceipt(keepLocal ? '对话已保存。您手动编辑的内容仍待保存。' : '本轮对话已保存，片头稿未改动。');
     } catch (e) { if (seq === request.current) setError(e.message); }
     finally { if (seq === request.current) { operating.current = false; setBusy(''); } }
   };
@@ -161,7 +166,7 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
       <div className="mp-columns">
         <aside className="mp-dialogue" aria-label="JOJO 助手对话">
           <section className="mp-messages" ref={messagesRef} aria-label="策划对话" aria-live="polite">
-            <article className="assistant mp-welcome"><b>JOJO</b><p>{canPlan ? '本节课件和讲稿已连接。想怎样开场？告诉我您的想法，我会边聊边更新右边的片头包，满意后再确认。' : '我们可以先聊开场。请先确认本节课件与讲稿，我才能据此写完整片头包。'}</p></article>
+            <article className="assistant mp-welcome"><b>JOJO</b><p>{canPlan ? '本节课件和讲稿已连接。想怎样开场？告诉我您的想法，只问或讨论时不会动稿；告诉我改哪里，右边就显示改动，满意后再确认。' : '我们可以先聊开场。请先确认本节课件与讲稿，我才能据此写完整片头包。'}</p></article>
             {state.messages.map((m,i) => <article key={i} className={m.role}><b>{m.role === 'user' ? '您' : 'JOJO'}</b><p>{m.text}</p>{m.actions?.length > 0 && <details><summary>本轮实际操作</summary><ul>{m.actions.map((a,j) => <li key={j}>{a}</li>)}</ul></details>}{m.result && <button className="mp-result-link" onClick={() => { setHistoryResult([state.proposal?.id, state.draft?.id].includes(m.result.id) ? null : m.result); setEditing(false); setShowBatch(false); }}>{m.result.plan ? '查看这轮片头包' : '查看这轮草稿'}</button>}</article>)}
             {busy === 'reply' && <><article className="user"><b>您</b><p>{message}</p></article><article className="assistant mp-working" aria-label="JOJO 本轮工作状态"><b>JOJO</b>
               <p role="status">{statusDelayed ? '状态暂时未更新，正在重新连接' : run?.cancelRequested ? '正在停止本轮调用' : run?.status === 'queued' ? '已排队，等待助手开始' : run?.status === 'done' ? '正在读取本轮结果' : ['failed','cancelled'].includes(run?.status) ? '正在读取本轮结束信息' : run?.progress?.text || (run?.id ? '正在准备本节资料' : '已发送，正在连接助手')}</p>
@@ -182,11 +187,12 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
             {!plan && !draft?.id && <div className="mp-empty"><img src={westie} alt=""/><p>从一句想法开始。<br/>可以先讨论，也可以只写口播；有作品修改时会显示在这里。</p></div>}
             {!plan && draft?.id && <MicroDraftView draft={draft}/>}
             {!historyResult && Object.keys(state.preferences || {}).length > 0 && <details className="mp-review"><summary>已记住的老师要求</summary>{Object.entries(state.preferences).map(([key,value]) => <p key={key}>{key}：{value}</p>)}</details>}
-            {draft?.changes?.length > 0 && <p className="mp-review">本轮修改：{draft.changes.join('、')}</p>}
+            {draft?.changes?.length > 0 && <p className="mp-review">此版修改：{draft.changes.join('、')}</p>}
             {draft?.diff?.length > 0 && <details className="mp-review"><summary>查看文字改动</summary>{draft.diff.map((d,i) => <article key={i}><b>{d.label}</b>{d.before && <p>原文：{d.before}</p>}<p>改为：{d.after}</p></article>)}</details>}
             {historyResult && <p className="mp-review">正在回看历史版本；保存、确认和下载始终针对最新结果。</p>}
             {currentStale && !historyResult && <p className="mp-error">本节资料已变化，请发消息让 JOJO 按最新资料调整后再确认。</p>}
             {plan && !(editing && candidate && !historyResult) && <IntroPlanView plan={plan} stale={false} notice=""/>}
+            {plan && <details className="mp-review"><summary>逐镜试读、字幕与拍摄核对</summary><p>按每秒约3–4个朗读单位粗估，不含停顿；术语、数字请按实际口播试读。</p>{plan.shots.map(reviewShot).map(s=><article key={s.id}><b>镜头{s.id} · {s.method} · 预留{s.seconds}秒</b><p>试读估计 {s.min}–{s.max} 秒{s.tight?' · 可能偏紧，建议精简后试读':''}</p><p>字幕草稿：<span>{s.subtitle}</span></p><p>拍摄前核对：{s.review}</p></article>)}</details>}
             {draft?.evidence?.length > 0 && <details className="mp-review"><summary>所用来源原文（仍需专业核对）</summary>{draft.evidence.map((e,i) => <p key={i}>{e.label}：{e.quote}</p>)}</details>}
             {plan && editing && candidate && !historyResult && <section aria-label="制作包编辑"><h3>{plan.title} · {plan.durationSec}秒</h3><p>{plan.goal}</p>{plan.shots.map(s => <article className="mp-shot" key={s.id}><h4>镜头{s.id} · {s.seconds}秒 · {METHOD_LABELS[s.method]}</h4>
               <label>画面<textarea aria-label={`镜头${s.id}画面`} rows={2} value={s.visual} disabled={Boolean(busy)} onChange={e => editShot(s.id, 'visual', e.target.value)}/></label>

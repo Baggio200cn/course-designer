@@ -115,11 +115,11 @@ async function chat(db, p, client, runtime = {}) {
   const now = await read(db, p);
   if (now.sourceVersion !== before.sourceVersion || now.targetVersion !== before.targetVersion || (now.session ? version(now.session) : null) !== (before.session ? version(before.session) : null)) throw new Error('讨论期间来源或方案已变化，未写入旧版本候选，请刷新');
   const proposal = plan ? { id: crypto.randomUUID(), plan, sourceVersion: now.sourceVersion, targetVersion: now.targetVersion, ...(p.batchRequestId ? { batchRequestId: p.batchRequestId } : {}),
-    provider: client.lastMeta?.provider || '', model: client.lastMeta?.model || client.endpointId || '', createdAt: new Date().toISOString() } : agentResult?.edited ? null : reusableProposal ? { ...reusableProposal, plan: currentPlan } : null;
+    provider: client.lastMeta?.provider || '', model: client.lastMeta?.model || client.endpointId || '', createdAt: new Date().toISOString() } : agentResult?.edited ? null : reusableProposal || null;
   const content = { messages: [...(before.session?.content?.messages || []), { role: 'user', text: message },
     { role: 'assistant', text: reply, ...(agentResult?.edited ? { result: { id: agentResult.draft.id, plan: agentResult.draft.plan, draft: agentResult.draft } } : plan ? { result: proposal } : {}),
       ...(agentResult ? { actions: agentResult.receipt.events.filter(e => e.phase === 'action' || e.phase === 'warning').map(e => e.text) } : {}) }].slice(-80), proposal,
-    ...(agentResult ? { draft: agentResult.draft, preferences: agentResult.preferences, receipt: agentResult.receipt } : {}) };
+    ...(agentResult ? { draft: agentResult.edited ? agentResult.draft : before.session?.content?.draft || null, preferences: agentResult.preferences, receipt: agentResult.receipt } : {}) };
   if (now.session) await db.updateArtifact(now.session.id, { content }, { expectedRevision: version(now.session) });
   else await db.createArtifact({ notebookId: now.notebookId, type: 'micro_planner_session', stage: 'video', title: `第${now.lessonNumber}节微课策划对话`, content, confirmed: false, status: 'draft', metadata: { lessonNumber: now.lessonNumber } });
   return publicState(await read(db, p));

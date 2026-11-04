@@ -1,3 +1,4 @@
+import { reviewShot } from '../../../../shared/micro-shot-review';
 import JSZip from 'jszip';
 export const METHOD_LABELS = { teacher: '教师实拍', slide: '课件与代码渲染', ai: 'AI 短镜头', jojo: 'JOJO 专业制作' };
 const timestamp = seconds => `${String(Math.floor(seconds / 3600)).padStart(2, '0')}:${String(Math.floor(seconds / 60) % 60).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')},000`;
@@ -10,6 +11,7 @@ export function addMicroPackage(zip, proposal, state) {
     ...plan.shots.flatMap(s => [`## 镜头${s.id} · ${s.seconds}秒 · ${METHOD_LABELS[s.method]}`, `画面：${s.visual}`, `口播：${s.narration}`, `提示词：${s.prompt || '无需生视频提示词'}`, `来源ID：${s.sources.join('、')}`, `核对：${s.review}`]),
     '## 教师准备', ...plan.teacherTasks.map(x => `- ${x}`)];
   const subtitles = plan.shots.map(s => { const start = at; at += s.seconds; return `${s.id}\n${timestamp(start)} --> ${timestamp(at)}\n${s.narration}\n`; }).join('\n');
+  lines.push('## 逐镜试读（估计，不含停顿；请按实际录音校准）', ...plan.shots.map(reviewShot).map(s => '镜头'+s.id+'：预留'+s.seconds+'秒，试读估计'+s.min+'–'+s.max+'秒'+(s.tight?'，建议精简':'')));
   zip.file('制作说明.md', lines.join('\n\n'));
   zip.file('分镜与提示词.json', JSON.stringify(plan, null, 2));
   zip.file('字幕草稿-需按录音校时.srt', subtitles);

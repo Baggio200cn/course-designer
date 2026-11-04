@@ -4,10 +4,10 @@ const { injectBaseline } = require('../agent/platform-baseline');
 
 // Keep the native assistant message intact between tool turns, including reasoning_content.
 // Only the harness sees it; public conversations never expose reasoning or credentials.
-async function chatAgent(client, { messages, tools, maxTokens, timeoutMs, signal }) {
+async function chatAgent(client, { messages, tools, toolChoice = 'auto', maxTokens, timeoutMs, signal }) {
   const moma = client.purpose != null && client.baseURL.includes('mobileopentokenaccess.com');
   const body = { model: client.endpointId, messages: messages.map((m, i) => i === 0 && m.role === 'system'
-    ? { ...m, content: injectBaseline(m.content) } : m), tools, tool_choice: 'auto', max_tokens: maxTokens };
+    ? { ...m, content: injectBaseline(m.content) } : m), tools, tool_choice: toolChoice, max_tokens: maxTokens };
   if (moma && ['kimi-k3', 'deepseek-v4-pro-fy'].includes(client.endpointId)) body.reasoning_effort = 'low';
   else if (!moma && client.reasoningEffort) body.reasoning_effort = client.reasoningEffort;
   const response = await postJsonWithRetry(`${client.baseURL}/chat/completions`, client.apiKey, body,
