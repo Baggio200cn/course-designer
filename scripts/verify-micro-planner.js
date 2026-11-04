@@ -27,6 +27,14 @@ async function run(db, name) {
   assert.equal(candidate.proposal.plan.shots.length,3);
   assert.equal(candidate.messages.at(-1).result.id,candidate.proposal.id,'each plan reply retains its own result');
   const preview=svc.publicState(await svc.read(db,p));
+  const frameState = await svc.read(db,p), deck = frameState.sources.find(s=>s.type==='ppt_outline');
+  const imageDir = path.join(tmp,'generated-composites',String(nb.id)), foreignDir=path.join(tmp,'other-teacher',String(nb.id));
+  fs.mkdirSync(imageDir,{recursive:true}); fs.mkdirSync(foreignDir,{recursive:true});
+  const own=path.join(imageDir,'composite-p1-123.png'), foreign=path.join(foreignDir,'composite-p1-123.png');
+  fs.writeFileSync(own,'own'); fs.writeFileSync(foreign,'foreign');
+  deck.content={pptPages:[{compositeImagePath:own},{compositeImagePath:own,_compositeStale:true},{compositeImagePath:foreign}]};
+  assert.deepEqual(svc.publicState(frameState).slideCards.map(s=>s.compositePath),[fs.realpathSync(own),'','']);
+  deck.usable=false; assert.deepEqual(svc.publicState(frameState).slideCards,[]);
   const clipper=require('../src/main/services/micro-preview-clip');
   const sandbox=fs.mkdtempSync(path.join(tmp,'clip-')), clipFile=path.join(sandbox,'example.mp4');
   const clipDb={getNotebookById:id=>db.getNotebookById(id),getArtifactsByNotebook:id=>db.getArtifactsByNotebook(id),createArtifact:a=>db.createArtifact(a),getApiKey:async k=>({ai_provider:'moma',moma:'fixture',moma_model_video:'fixture-video'})[k]};

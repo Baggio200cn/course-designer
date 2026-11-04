@@ -35,7 +35,7 @@ function confirmedComposite(page, notebookId) {
   if (page._compositeStale || typeof page.compositeImagePath !== 'string') return '';
   const path = require('path'), fs = require('fs');
   try {
-    const dir = path.resolve(require('electron').app.getPath('userData'), 'generated-composites', String(notebookId));
+    const dir = path.resolve(require('../host/electron').app.getPath('userData'), 'generated-composites', String(notebookId));
     const file = fs.realpathSync(page.compositeImagePath);
     return path.dirname(file) === fs.realpathSync(dir) && /^composite-[\w-]+-\d+\.png$/.test(path.basename(file)) ? file : '';
   } catch { return ''; }
