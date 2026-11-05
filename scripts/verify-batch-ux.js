@@ -106,13 +106,14 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
     const va7 = read('src/renderer/src/v2/V2App.jsx');
     ok(/beginBatch\(\{ notebookId: selectedNotebookId, kind: 'images'/.test(va7) && /_endGuard\(\{ finished: true \}\)/.test(va7), '⑦ 批量配图：同一套守护');
     ok(/data-testid="ppt-images-interrupted"/.test(read('src/renderer/src/v2/PptStage.jsx')), '⑦ 课件页：配图中断横幅');
-    const m7 = va7.match(/const RETRYABLE = (\/.+?\/i);/);
-    const RETRY = m7 ? eval(m7[1]) : /$^/;   // eslint-disable-line no-eval
+    const { RETRYABLE, pauseReason } = require('../src/shared/image-order-policy');
     const { buildApiErrorMessage } = require(path.join(ROOT, 'src/main/api/request-utils.js'));
     const e429 = buildApiErrorMessage({ status: 429, detail: 'The service is currently unable to handle additional requests', requestId: 'x', retries: 2 });
     const e503 = buildApiErrorMessage({ status: 503, detail: '', requestId: '', retries: 2 });
     const eBurst = buildApiErrorMessage({ status: 429, detail: 'System protection triggered by request burst.', requestId: '', retries: 2 });
-    ok(RETRY.test(e429) && RETRY.test(e503) && RETRY.test(eBurst), `⑦ 页面端重试正则认得服务端 429 / 503 / 突发保护的中文文案（「${e429.slice(0, 18)}…」）`);
+    const overdrawn = buildApiErrorMessage({status:429,detail:'insufficient quota'});
+    ok(va7.includes('const { RETRYABLE, pauseReason } = imageOrderPolicy') && RETRYABLE.test(e429) && !pauseReason(e429)
+      && !!pauseReason(e503) && !!pauseReason(eBurst) && !!pauseReason(overdrawn), '⑦ 实际供应商文案：明确429可退避；503、突发保护、欠额429均暂停，不重发');
     ok(!/文本服务/.test(e429 + e503), '⑦ 文本 / 出图共用的报错不再写「文本服务」');
     ok(/response\.status === 429 \? Math\.max\(4000, backoffMs\)/.test(read('src/main/api/request-utils.js')), '⑦ 普通 429 退避起步 ≥ 4 秒（原 0.7s / 1.4s）');
   }

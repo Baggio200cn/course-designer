@@ -79,7 +79,7 @@ function buildApiErrorMessage({ status, detail, requestId, retries = 0 }) {
       + `建议：等待 1-2 分钟再点生成；避免同时生成多个产物（如一边生成信息图一边生成课件）。`
       + `这不是你的操作错误，也不会丢失已保存的内容。`;
   } else if (status === 429) {
-    message = `AI 服务当前繁忙${retrySuffix}，请稍后再试。`;   // 2026-09-20：此函数文本 / 出图共用，原文案「文本服务」出现在配图失败里，老师看不懂
+    message = `AI 服务当前繁忙（HTTP 429）${retrySuffix}，请稍后再试。`;
   } else if ([500, 502, 503, 504].includes(status)) {
     message = `AI 服务暂时不可用${retrySuffix}，请稍后再试。`;
   } else if (status === 401 || status === 403) {
@@ -214,6 +214,7 @@ async function postJsonWithRetry(url, apiKey, body, options = {}) {
   const _kind = /images\/generations/.test(String(url)) ? 'image' : 'text';
   try {
     const result = await _postJsonWithRetryInner(url, apiKey, body, options);
+    require('../../server/moma-usage').observe(url, body, result, Date.now()-_t0);
     if (typeof global.__yukeUsageHook === 'function') {
       try {
         global.__yukeUsageHook({ kind: _kind, url: String(url), apiKey, tokensIn: Number(result?.usage?.prompt_tokens) || 0, tokensOut: Number(result?.usage?.completion_tokens) || 0 });
@@ -223,6 +224,7 @@ async function postJsonWithRetry(url, apiKey, body, options = {}) {
     _aiHealthMark(_kind, true);   // B6：成功清零连续失败计数
     return result;
   } catch (err) {
+    require('../../server/moma-usage').observe(url, body, null, Date.now()-_t0, err);
     try { require('./trace').record({ url, body, error: err, ms: Date.now() - _t0, ok: false, kind: _kind }); } catch (_) { /* 同上 */ }
     _aiHealthMark(_kind, false, err);   // B6：连续失败 ≥3 → 标记 degraded 并告警日志
     throw err;

@@ -118,7 +118,7 @@ function partStatic() {
   ok(/pptPayloadFromDb\(\{[^}]*notebook: sx\.notebook/.test(seg) && /getNotebookById/.test(seg), '例外② pptPayloadFromDb 唯一调用方传 sx.notebook（段上下文 db.getNotebookById）');
   {
     const rh = read('src/main/ipc/v2/review.handlers.js'); const rd = read('src/main/services/report-dossier.service.js');
-    ok(/const nbForReview = await db\.getNotebookById\(notebookId\)/.test(rh) && /reviewStage\(\{ stage, artifacts, scheduleRows, notebook: nbForReview \}\)/.test(rh)
+    ok(/const nbForReview = await db\.getNotebookById\(notebookId\)/.test(rh) && /reviewStage\(\{ stage, artifacts, scheduleRows, notebook: nbForReview, includeCourseContrast: payload\.includeCourseContrast === true \}\)/.test(rh)
       && /reviewStage\(\{ stage, artifacts, scheduleRows, notebook: await db\.getNotebookById\(notebookId\) \}\)/.test(rh) && /getNotebookById/.test(rd),
       '例外④ batch-review.flexOnlyMaterials 的 notebook：review.handlers 两处都传 db.getNotebookById 取的课程，report-dossier 从 db 取');
   }

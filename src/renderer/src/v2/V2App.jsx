@@ -1,9 +1,11 @@
 import referenceTheme from '../../../shared/reference-theme';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ImagePromptReview from './workbench/ImagePromptReview';
+import imageOrderPolicy from '../../../shared/image-order-policy';
 import visualReview from '../../../shared/ppt-visual-review';
 import MomaApiSettings from './components/MomaApiSettings';
 import ProviderSelector from './components/ProviderSelector';
+import MomaNotice from './components/MomaNotice';
 import { compositePageSlide } from './slide-compositor';   // 2026-09-27 合成模块（页面端 / 服务器端同源）
 import { normalizeBatchImagePage, isServerImageRun, startServerImageRun, stopServerImageRun, watchServerImageRun, imageRunIsLive, imageRunSummary } from './workbench/image-batch';   // 2026-09-27 配图批量交给服务器
 import { scheduleFieldLabel, pptExportDoneMessage } from './stage-helpers';   // 2026-09-26 B1；2026-10-01 导出完成提示
@@ -2453,9 +2455,10 @@ export default function V2App() {
     const lessonFilter = Number(opts.lessonNumber) || 0;
     // 2026-08-20 老师反馈「9节课要一节一节点配图」：补缺模式——只给还没有图的页生成，
     //   已配图的节/页跳过（不重烧已花的生图钱）。全部节一键补缺 = 批量文本后的标准第二步。
-    const skipExisting = Boolean(opts.skipExisting);
+    const skipExisting = opts.replaceExisting !== true;
     const pagesToGenerate = allPages.filter((p) => p.needImage
       && (!lessonFilter || Number(p._lessonNumber) === lessonFilter)
+      && (!opts.replaceExisting || Number(p._lessonNumber)>1)
       && (!skipExisting || !String(p.imagePath || p.imageUrl || '').trim()));
     if (pagesToGenerate.length === 0) {
       window.alert(skipExisting
@@ -2515,7 +2518,7 @@ export default function V2App() {
         template: referenceTheme.templateFromRefs(pptStateRef.current.externalReferences),
         globalImageStyle: (arr(pptStateRef.current?.externalReferences).find((r) => (r.purpose === 'imageStyle') && r.confirmed)?.imageStyleDirective) || '',
         pages: pagesToGenerate.map((p) => normalizeBatchImagePage(p, { courseName: selectedNotebook?.name || '课程', template: currentTemplate, imageQuality: pptState.imageQuality })),
-        scope: { lessonNumber: lessonFilter || null, skipExisting },
+        scope: { lessonNumber: lessonFilter || null, skipExisting, protectExisting:true },
       });
       if (sr.handled) {
         if (sr.error) { setAssistantStatus('⚠ ' + sr.error); window.alert(sr.error); return; }
@@ -2584,7 +2587,7 @@ export default function V2App() {
           // 2026-06 配图借鉴：批量配图统一注入老师确认的「配图风格参考」
           globalImageStyle: (arr(pptStateRef.current?.externalReferences).find((r) => (r.purpose === 'imageStyle') && r.confirmed)?.imageStyleDirective) || ''
         });
-        const RETRYABLE = /限流|繁忙|暂时不可用|请求过多|429|rate|too many|quota|并发|超时|timeout|ECONNRESET|fetch failed|network|503|502/i;   // 2026-09-20：补「繁忙 / 暂时不可用 / 请求过多」——服务端 429/5xx 的中文文案此前一个词都不匹配，退避重试从未生效
+        const { RETRYABLE, pauseReason } = imageOrderPolicy;
         // F62a：失败先核对服务端落库——生图 40-105s 长尾常被网关超时掐断，服务端其实已
         //   成功落 ppt_page_image（2026-08-27 实锤：前端报 6 失败、服务端 30 调用 0 失败）。
         //   命中且时间新于本次调用 → 按成功回收；否则才走原重试（不再重复烧钱）。
@@ -2592,8 +2595,7 @@ export default function V2App() {
         const checkServerDone = async () => {
           try {
             const chk = await api.pptPageImageStatusV2?.({ notebookId: selectedNotebookId, pageId: page.id, lessonNumber: Number(page._lessonNumber) || 0 });
-            const t = chk?.data?.updatedAt ? new Date(chk.data.updatedAt).getTime() : 0;
-            if (chk?.success && chk.data?.imagePath && t > _callStart - 120000) {
+            if (imageOrderPolicy.freshImageReceipt(chk,page,_callStart)) {
               console.log(`[batch-image] P${page.pageNumber} 前端超时但服务端已成功——按成功回收，不重试`);
               return { success: true, data: { page: { imagePath: chk.data.imagePath, imageUrl: chk.data.imageUrl || '' } } };
             }
@@ -2606,6 +2608,7 @@ export default function V2App() {
           if (response?.success) break;
           const recovered = await checkServerDone();
           if (recovered) { response = recovered; break; }
+          if (pauseReason(response?.error)) { batchImageCtlRef.current.stop = true; setAssistantStatus(pauseReason(response.error)); break; }
           if (!RETRYABLE.test(String(response?.error || '')) || attempt === 3) break;
           const waitS = [5, 15, 30][attempt];
           setAssistantStatus(`批量配图中 ${i + 1}/${pagesToGenerate.length}：第${page._lessonNumber || '?'}节 P${page.pageNumber} 遇到限流/网络问题，${waitS}s 后第 ${attempt + 2} 次重试…`);
@@ -4307,6 +4310,7 @@ export default function V2App() {
   return (
    <SessionProvider api={api} notebookId={selectedNotebookId}>
     <div className="v2-shell">
+      {!showApi && <MomaNotice api={api} onOpen={()=>{setApiProviderTab('moma');setShowApi(true);}}/>}
       {/* v4.5.0 开场屏（分场景：首次/更新后 10s · 日常 1.8s · 可跳过） */}
       {showSplash && <Splash onDone={() => setShowSplash(false)} />}
       {/* v4.5.0：首页有自己的顶栏（yk-home-top），仅工作区显示 shell 顶栏——修 v4.4.0 双顶栏 */}

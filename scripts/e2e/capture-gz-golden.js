@@ -624,7 +624,9 @@ async function runSteer({ c, tenant, chain, call, db, nbId, rows, ap, bs, segs, 
     const gate = await refGate.checkPptReferenceGate(db(), nbId, { notebook, wf });
     if (!gate.ok) return { gate };
     const templateKey = wf.pptTemplateKey || await refGate.persistedPptTemplateKey(db(), nbId, 'magazine_editorial');
-    return { step: await call(tenant, 'v2:pptLessonBatchStep', segs.pptPayloadFromDb({ notebookId: nbId, lessonNumber: ln, courseName: c.name, wf, notebook, templateKey, refs: gate.refs })) };
+    const payload = segs.pptPayloadFromDb({ notebookId: nbId, lessonNumber: ln, courseName: c.name, wf, notebook, templateKey, refs: gate.refs });
+    // This probe explicitly reworks one lesson after the teacher changes a preference, just like segments.runLessonChain({ redo: true }).
+    return { step: await call(tenant, 'v2:pptLessonBatchStep', { ...payload, reworkLessonNumber: ln }) };
   };
   const RUN = {
     design: async (ln, s) => {

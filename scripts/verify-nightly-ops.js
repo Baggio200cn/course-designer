@@ -146,6 +146,7 @@ async function test(name, fn) { await fn(); console.log(`✓ ${name}`); passed++
       assert(faulty.stats.instrument.includes('B1 拒答原因不匹配'));
       assert(faulty.stats.findings.some(f => f.section === 'HTTP/图片探针'), '图片失败进入候选台账');
     });
+    await require('./verify-eval-incident-replay')(test, tmp);
     console.log(`verify-nightly-ops: ${passed} scenarios passed`);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

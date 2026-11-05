@@ -1398,6 +1398,21 @@ class DatabaseManagerPg {
     return r.rows.length ? r.rows[0].value : undefined;
   }
 
+  async momaAccountSettings(change) {
+    return await this._tx(async q => {
+      if (change) {
+        await q('LOCK TABLE jobs IN SHARE ROW EXCLUSIVE MODE');
+        const active = await q("SELECT 1 FROM jobs WHERE tenant=$1 AND status IN ('queued','running') LIMIT 1",[this.tenant]);
+        if (active.rows.length) throw Error('目标账号有排队或运行任务，请在批次结束后再应用');
+      }
+      const rows = await q('SELECT key,value FROM settings WHERE tenant=$1 AND (key=$2 OR LEFT(key,12)=$3 OR LEFT(key,19)=$4)',
+        [this.tenant,'moma_policy_history_v1','api_key_moma','api_key_ai_provider']);
+      const current = Object.fromEntries(rows.rows.map(row => [row.key,row.value]));
+      if (change) for (const [key,value] of Object.entries(change(current))) await this._setSetting(q,key,value);
+      return current;
+    });
+  }
+
   async saveApiKey(provider, apiKey) {
     const encoded = Buffer.from(apiKey).toString('base64');
     await this._tx(async (q) => {

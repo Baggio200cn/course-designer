@@ -1,0 +1,109 @@
+'use strict';
+const { randomUUID } = require('crypto');
+const review = require('../../shared/ppt-visual-review');
+const { worldFingerprint } = require('./visual-world.service');
+const { version } = require('./artifact-revision.service');
+const { activeOutlines,pagesOf, pageRevision } = require('./course-scene-plan.service');
+const { attachPptPageImages } = require('../v2/ppt-page-image-resolver');
+const { downstreamStages } = require('../v2/stage-graph');
+const inflight = new Set();
+
+const changed = () => new Error('本页、来源或画面已变化，请刷新总览再操作');
+async function target(db,p) {
+  const arts = await db.listArtifacts({notebookId:Number(p.notebookId),type:'ppt_outline',stage:'ppt'});
+  const wf = await db.getWorkflowState(Number(p.notebookId));
+  const ln = Number(p.lessonNumber), art = activeOutlines(arts).get(ln);
+  const matches = pagesOf(art).filter(page => String(page.id) === String(p.pageId));
+  if (!Number.isInteger(ln) || ln < 1 || !art || matches.length !== 1) throw changed();
+  if (art.dirty && p.courseGalleryAction!=='reconcile') throw new Error('本节上游已修改，请先复核课件再修改配图');
+  const page = matches[0], world = wf?.visualWorld || {}, fingerprint = worldFingerprint(world);
+  return {ln, art, page, world, fingerprint, revision:pageRevision(art,page,fingerprint), refs:wf?.pptExternalReferences || []};
+}
+async function writePage(db, t, page, invalidate = false) {
+  const key = Array.isArray(t.art.content.pptPages) ? 'pptPages' : 'pages';
+  const content = {...t.art.content, [key]:pagesOf(t.art).map(old => old === t.page ? page : old)};
+  const patch = invalidate ? {content, status:'edited', confirmed:false} : {content};
+  await db.updateArtifact(t.art.id,patch,{expectedRevision:version(t.art)});
+  if (invalidate) {
+    const stages=downstreamStages('ppt');
+    for (const a of await db.listArtifacts({notebookId:Number(t.art.notebookId)})) {
+      if (!stages.includes(a.stage) || a.status==='deleted' || a.dirty) continue;
+      const ln=Number(a.metadata?.lessonNumber || a.content?.lessonMeta?.lessonNumber || a.content?.lessonContext?.lessonNumber);
+      if (ln!==t.ln && a.stage!=='report') continue;
+      await db.updateArtifact(a.id,{dirty:true,dirtyReason:'本节课件配图已修改',dirtyAt:new Date().toISOString()});
+    }
+  }
+}
+function toClient(t, page) { return {...page, _lessonNumber:t.ln, revision:pageRevision(t.art,page,t.fingerprint)}; }
+function editedReview(t,p) {
+  if (typeof p.imagePrompt !== 'string' || p.imagePrompt.length > 6000 || typeof p.teachingUse !== 'string' || p.teachingUse.length > 1500) throw new Error('画面描述或教学用途无效');
+  const inputs = {...t.page,imagePrompt:p.imagePrompt.trim()};
+  // A previously incomplete AI plan can be repaired with a teacher's description.
+  if (inputs.visualReview?.route==='pending' && inputs.imagePrompt) inputs.visualReview={...inputs.visualReview,route:'ai'};
+  const next = review.makeReview(inputs,{world:t.world,lessonNumber:t.ln,fingerprint:t.fingerprint});
+  const r = next.visualReview;
+  r.teachingUse=p.teachingUse.trim(); r.confirmed=false; r.reviewedSnapshot=''; r.semanticStatus='pending_teacher';
+  if (p.reuseReason!==undefined) {
+    if (typeof p.reuseReason!=='string' || p.reuseReason.length>500) throw new Error('复用说明过长');
+    r.reuseReason=p.reuseReason.trim();
+  }
+  if (p.reviewed === true) {
+    if (!r.teachingUse || !['ai','diagram'].includes(r.route) || (r.route==='ai' && !next.imagePrompt)) throw new Error('请先补齐本页教学用途和画面方案');
+    r.reviewedSnapshot=review.snapshot(next); r.confirmed=true; r.semanticStatus='teacher_reviewed';
+  }
+  return next;
+}
+async function editCourseImage(db,p,generate) {
+  if (!p.pageId || !p.revision) throw changed();
+  const t = await target(db,p);
+  if (t.revision!==p.revision) throw changed();
+  // Keep this record in the actual artifact so an HTTP resend / worker restart cannot place the same order.
+  const prior = t.page.visualReview?.generationOrder;
+  if (p.courseGalleryAction==='reconcile') {
+    if (!prior || !['pending','unknown'].includes(prior.status) || p.confirmedNoActiveOrder!==true) throw new Error('请先核对平台订单，确认没有在途任务');
+    if (inflight.has(prior.id) || (prior.status==='pending' && Date.now()-Number(prior.startedAt)<15*60*1000)) throw new Error('本页任务仍可能在运行，尚不能解除');
+    const next={...t.page,visualReview:{...t.page.visualReview,generationOrder:{...prior,status:'reconciled',reconciledAt:Date.now()}}};
+    await writePage(db,t,next);
+    return {page:toClient(t,next)};
+  }
+  if (['pending','unknown'].includes(prior?.status)) throw new Error('本页上一笔请求仍待核对，请先查平台记录，不会自动重发');
+  if (p.courseGalleryAction==='save') {
+    const edited = editedReview(t,p);
+    const [withImage] = await attachPptPageImages(db,Number(p.notebookId),[edited],t.ln);
+    await writePage(db,t,withImage,true);
+    return {page:toClient(t,withImage)};
+  }
+  if (p.courseGalleryAction!=='generate') throw new Error('不支持的总览操作');
+  const checked=review.makeReview(t.page,{world:t.world,lessonNumber:t.ln,fingerprint:t.fingerprint});
+  const route=review.routePage(checked);
+  if (!review.isReviewed(checked) || !['ai','diagram'].includes(route)) throw new Error(review.generationIssue(checked) || '请先核对本页方案');
+  if (route==='ai' && p.acceptCharge!==true) throw new Error('请确认仅本页发起一次计费生图');
+  require('../../shared/reference-theme').requireTheme(require('../../shared/reference-theme').resolveReferenceTheme(t.refs));
+  const id=randomUUID(), order={id,status:'pending',startedAt:Date.now()};
+  const claimed={...t.page,visualReview:{...checked.visualReview,generationOrder:order}};
+  await writePage(db,t,claimed);
+  const claimedRevision=pageRevision(t.art,claimed,t.fingerprint);
+  let got;
+  inflight.add(id);
+  try {
+    const r = await generate({notebookId:Number(p.notebookId),lessonNumber:t.ln,courseGalleryCandidate:true,
+      page:{...checked,_lessonNumber:t.ln},globalImageStyle:t.refs.find(x=>x.purpose==='imageStyle' && x.confirmed)?.imageStyleDirective || ''});
+    if (!r?.success || !(r?.data?.page?.imagePath || r?.data?.page?.imageUrl)) throw new Error(r?.error || '模型未返回可用图片');
+    got = r.data.page;
+  } catch(e) {
+    const fresh = await target(db,p);
+    if (fresh.revision === claimedRevision) {
+      const ambiguous=route==='ai' && !/(?:\b(?:400|401|403|404|422|429)\b|余额不足|券额不足|配额不足|内容审核拦截)/i.test(e.message);
+      await writePage(db,fresh,{...fresh.page,visualReview:{...fresh.page.visualReview,generationOrder:{...order,status:ambiguous?'unknown':'rejected'}}});
+      if (ambiguous) throw new Error('本页生成未返回可核实的结果，旧图保留。请核对平台订单，系统不会自动再下单。'+e.message);
+    }
+    throw e;
+  } finally { inflight.delete(id); }
+  const fresh=await target(db,p);
+  if (fresh.revision!==claimedRevision) throw changed();
+  const next={...fresh.page,imagePath:got.imagePath||'',imageUrl:got.imageUrl||'',imageSource:got.imageSource||'',imageModel:got.imageModel||'',
+    cutoutImagePath:got.cutoutImagePath||'',compositeImagePath:'',visualReview:{...checked.visualReview,imageStatus:'not_assessed',generationOrder:{id,status:'completed'}}};
+  await writePage(db,fresh,next,true);
+  return {page:toClient(fresh,next)};
+}
+module.exports = {editCourseImage};

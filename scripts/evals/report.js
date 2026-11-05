@@ -24,9 +24,10 @@ const { gradeCtxOf, repairsOf } = require('./context');
 const { COURSES, allCases } = require('./cases');
 const { itemsFor } = require('./judge');
 const human = require('./human-review');
+const { noArtifactKind } = require('./fixture-preflight');
 
 const arg = (name, dflt = '') => { const i = process.argv.indexOf(`--${name}`); return i >= 0 ? String(process.argv[i + 1] || '') : dflt; };
-const SCORING_VERSION = 'complete-hard-judgments-v3-stage1';
+const SCORING_VERSION = 'complete-hard-judgments-v4-fixture-preflight';
 const PRODUCT_LABEL = { design: '教学设计', ppt: '课件', lecture: '讲稿' };
 const COURSE_LABEL = { fde: 'FDE 智能体课', clean: '整洁代码之道', gz: '广纺织服装传播' };
 const pct = (x) => (Number.isFinite(x) ? `${(x * 100).toFixed(1)}%` : '—');
@@ -75,9 +76,9 @@ function load(RUN, options = {}) {
     }
     const c = r.case;
     const row = { id: c.id, course: c.course, lesson: c.lesson, product: c.product, split: c.split, repeat: r.repeat, kind: 'scored', deliverable: false, hardFails: [], softFails: [], failDetail: {}, repairs: 0, cny: Number(r.cny) || 0, tokensIn: Number(r.tokensIn) || 0, tokensOut: Number(r.tokensOut) || 0, sec: (Number(r.ms) || 0) / 1000, calls: (r.calls || []).length, error: r.error || '' };
+    const executionProblem = noArtifactKind(r);
     if (r.skipped) row.kind = 'skipped';
-    else if (r.errorKind === 'infra') row.kind = 'infra';
-    else if (r.errorKind === 'instrument' || r.instrument) row.kind = 'instrument';
+    else if (executionProblem) row.kind = executionProblem;
     else if (!r.artifact) { row.programDeliverable = false; row.hardFails = ['生成失败']; row.failDetail['生成失败'] = r.error; }   // 产品自己没出产物 = 不可交付
     else {
       try {
@@ -99,7 +100,10 @@ function load(RUN, options = {}) {
         const hasSecond = Object.hasOwn(r, 'judge2');
         const invalidSecond = hasSecond && (!r.judge || !r.judge2 || r.judge2.instrument || !validItems(r.judge2.items)
           || ['criteriaVersion', 'contextHash'].some(key => r.judge[key] && r.judge2[key] && r.judge[key] !== r.judge2[key]));
-        if (row.instrumentErrors.length || invalidSecond || (r.judge && (r.judge.instrument || !validItems(ji))) || (row.stage1 && r.judge && !human.reviewable(r))) row.kind = 'instrument';
+        if (row.instrumentErrors.length || invalidSecond || (r.judge && (r.judge.instrument || !validItems(ji))) || (row.stage1 && r.judge && !human.reviewable(r))) {
+          row.kind = 'instrument';
+          row.error = r.judge?.error || r.judge2?.error || row.error;
+        }
         else if (!r.judge && hard.length) row.kind = 'pending';
         else if (!decision && ((row.reviewReasons = [
           ...(hasSecond ? hardDisagreements(ji, r.judge2.items, hard) : []),
@@ -161,6 +165,7 @@ function summarize(rows) {
   train.forEach((r) => { [...r.hardFails, ...r.softFails].forEach((id) => { board[id] = board[id] || { fails: 0, cases: new Set(), sample: '' }; board[id].fails += 1; board[id].cases.add(r.id); if (!board[id].sample) board[id].sample = `${r.id}：${String(r.failDetail[id] || '').slice(0, 110)}`; }); applicable[r.product] = (applicable[r.product] || 0) + 1; });
   out.failBoard = Object.entries(board).map(([id, v]) => ({ id, fails: v.fails, cases: v.cases.size, sample: v.sample })).sort((a, b) => b.fails - a.fails);
   out.plumbing = { infra: rows.filter((r) => r.kind === 'infra').length, instrument: rows.filter((r) => r.kind === 'instrument').length, review: rows.filter((r) => r.kind === 'review').length, pending: rows.filter((r) => r.kind === 'pending').length, skipped: rows.filter((r) => r.kind === 'skipped').length, generationFailed: scored.filter((r) => r.hardFails.includes('生成失败')).length, judged: scored.filter((r) => r.judged).length, scored: scored.length, recorded: rows.length };
+  out.plumbing.fixtureBlocked = rows.filter(r => r.kind === 'fixture-blocked').length;
   // 计分排除仪器失败，但已经发生的生成花费不能随之消失。
   out.totals = { cny: rows.reduce((s, r) => s + r.cny, 0), tokensIn: rows.reduce((s, r) => s + r.tokensIn, 0), tokensOut: rows.reduce((s, r) => s + r.tokensOut, 0), minutes: rows.reduce((s, r) => s + r.sec, 0) / 60, calls: rows.reduce((s, r) => s + r.calls, 0) };
   return out;
@@ -174,7 +179,7 @@ function render(sum, rows, meta, base, REVEAL = false) {
   L.push(`# 驭课评测成绩单`, '', `- 运行：${meta.label || ''} · 代码 ${meta.git || '?'} · 生成端点 ${meta.textEndpoint || '?'} · 每题 ${meta.repeats || '?'} 次 · ${String(meta.startedAt || '').slice(0, 16)} 起`);
   if (rows.some(r => r.stage1)) L.push(`- 第1阶段人工监督试运行：已人工确认 ${rows.filter(r => r.humanReview).length} 份；不作为自动评判或207份正式全卷基线。模型原判断保留在结果文件，人工结论另存台账。`, '- 费用范围：下列费用沿用生成记录，尚不包含全部评判、抽取和人工成本，不能视为此次评测总成本。');
   L.push(`- 计分 ${sum.plumbing.scored} 份（其中评判模型完整硬项已判 ${sum.plumbing.judged} 份）；待评判 ${sum.plumbing.pending}；待人工复核 ${sum.plumbing.review}；基础设施失败 ${sum.plumbing.infra} 份（不计分，续跑会重做）；仪器问题 ${sum.plumbing.instrument}；缺上游锚跳过 ${sum.plumbing.skipped}；生成失败 ${sum.plumbing.generationFailed}（计为不合格）`);
-  L.push(`- 有效评分覆盖率：${sum.plumbing.scored}/${sum.plumbing.recorded}（${pct(sum.all.coverage)}，分母仅为已有记录，未落记录的缺题尚不在其中）。覆盖不全时交付率只代表可判子集，不代表整卷达标。`);
+  L.push(`- 有效评分覆盖率：${sum.plumbing.judged}/${sum.plumbing.recorded}（分母为已有记录，只计对产物已完成硬项判定的份数）。正向考题前置阻塞 ${sum.plumbing.fixtureBlocked}。未落记录的缺题见整卷覆盖。`);
   L.push(`- 仅程序判据：${sum.all.programRuns} 份，合格率 ${pct(sum.all.programRate)}；此数不代替完整交付合格率。`);
   L.push(`- 合计：${sum.totals.calls} 次调用 · 输入 ${(sum.totals.tokensIn / 1e4).toFixed(1)} 万 token · 输出 ${(sum.totals.tokensOut / 1e4).toFixed(1)} 万 token · 约 ¥${sum.totals.cny.toFixed(2)}（${meta.pricing ? meta.pricing.note : '估算'}）· 生成耗时合计 ${sum.totals.minutes.toFixed(0)} 分钟`);
   if (sum.plumbing.pending || sum.plumbing.instrument || sum.plumbing.review) L.push('- ⚠ 待评判、待人工复核或仪器错误未计入交付率，不得据此宣称整卷通过。');
@@ -193,7 +198,7 @@ function render(sum, rows, meta, base, REVEAL = false) {
   const show = rows.filter((r) => REVEAL || r.split === 'train');
   const ids = [...new Set(show.map((r) => r.id))].sort();
   L.push('', `## 五、逐题（${REVEAL ? '含留出题——仅限验收决定时查看' : '只含训练题；留出题不出明细'}）`, '', '| 题 | 各次结果 | 不通过的判据 |', '|---|---|---|');
-  ids.forEach((id) => { const rs = show.filter((r) => r.id === id).sort((a, b) => a.repeat - b.repeat); L.push(`| ${id} | ${rs.map((r) => r.kind === 'scored' ? (r.deliverable ? '✓' : '✗') : ({ pending: '待评判', review: '待人工复核', instrument: '不可判定', infra: '基础设施失败', skipped: '缺锚跳过' }[r.kind] || '不可判定')).join(' ')} | ${[...new Set(rs.filter((r) => r.kind === 'scored').flatMap((r) => [...r.hardFails, ...r.softFails.map((x) => `(${x})`)]))].join('、') || ''} |`); });
+  ids.forEach((id) => { const rs = show.filter((r) => r.id === id).sort((a, b) => a.repeat - b.repeat); L.push(`| ${id} | ${rs.map((r) => r.kind === 'scored' ? (r.deliverable ? '✓' : '✗') : ({ pending: '待评判', review: '待人工复核', instrument: '不可判定', infra: '基础设施失败', skipped: '缺锚跳过', 'fixture-blocked': '考卷前置阻塞' }[r.kind] || '不可判定')).join(' ')} | ${[...new Set(rs.filter((r) => r.kind === 'scored').flatMap((r) => [...r.hardFails, ...r.softFails.map((x) => `(${x})`)]))].join('、') || ''} |`); });
   return L.join('\n') + '\n';
 }
 

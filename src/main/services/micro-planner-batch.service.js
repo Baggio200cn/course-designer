@@ -11,19 +11,23 @@ async function course(db, p) {
   // read performs tenant/ownership validation even when there are no schedule rows.
   const snapshot = { notebook: await db.getNotebookById(Number(p.notebookId)), artifacts: await db.getArtifactsByNotebook(Number(p.notebookId)) };
   const first = await planner.read(db, { notebookId: p.notebookId, lessonNumber: 1 }, snapshot);
-  const lessons = [];
+  const lessons = [], plans=new Map();
   for (const row of rows) {
     const s = await planner.read(db, { notebookId: p.notebookId, lessonNumber: Number(row.session) }, snapshot);
     const missing = s.sources.filter(x => ['ppt_outline', 'lecture_final'].includes(x.type) && !x.usable).map(x => x.label);
     const hasCandidate = Boolean(freshCandidate(s));
     const confirmed = sampleReady(s);
+    const proposal=s.session?.content?.proposal;
+    const plan=hasCandidate && proposal?.sourceVersion===s.sourceVersion && proposal.targetVersion===s.targetVersion && !proposal.appliedArtifactId ? proposal.plan : confirmed ? s.target?.content?._introPackage : null;
+    if(plan) plans.set(s.lessonNumber,{content:{_introPackage:plan}});
     lessons.push({ lessonNumber: s.lessonNumber, topic: row.topic || row.content || row.chapterTitle || `第${s.lessonNumber}节`,
       missing, hasCandidate, confirmed, eligible: !missing.length && !hasCandidate && !confirmed,
       sourceVersion: s.sourceVersion, targetVersion: s.targetVersion, sessionVersion: s.session ? version(s.session) : null,
       durationSec: s.target?.content?._introPackage?.durationSec || null,
       reason: missing.length ? `待确认：${missing.join('、')}` : confirmed ? '已确认，保留' : hasCandidate ? '已有候选，待审阅' : '可以制作候选' });
   }
-  return { courseName: first.notebook.name, lessons };
+  const echoes=require('./course-lesson-contrast').crossLessonFindings('video',plans);
+  return { courseName: first.notebook.name, lessons:lessons.map(l=>({...l,openingNotes:(echoes.get(l.lessonNumber)||[]).map(f=>f.detail)})) };
 }
 async function prepare(db, p) {
   const sample = await planner.read(db, { notebookId: p.notebookId, lessonNumber: p.sampleLessonNumber });

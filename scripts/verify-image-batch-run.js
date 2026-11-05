@@ -55,7 +55,7 @@ function fakeDb(outlines) {
       sleepMs: async (ms) => { waits.push(ms); return true; },
       runPage: async (p, attempt) => {
         calls.push(p.id + attempt);
-        if (p.id === 'b' && attempt < 3) return { ok: false, error: '文本服务当前繁忙' };
+        if (p.id === 'b' && attempt < 3) return { ok: false, error: '429 rate limit' };
         if (p.id === 'c') return { ok: false, error: '内容安全拦截' };
         if (p.id === 'd') return { ok: false, error: '429 too many' };
         return { ok: true };
@@ -74,8 +74,13 @@ function fakeDb(outlines) {
 
   // ── ② 规则一致 ───────────────────────────────────────────────
   const v2 = read('src/renderer/src/v2/V2App.jsx');
-  const pageRe = (v2.match(/const RETRYABLE = (\/[^\n]+?\/i);/) || [])[1];
-  ok(pageRe === String(ib.RETRYABLE), `② 可重试判定正则与页面端逐字一致（${pageRe ? '一致' : '页面端没找到'}）`);
+  const policy = require('../src/shared/image-order-policy');
+  ok(v2.includes("import imageOrderPolicy from '../../../shared/image-order-policy'") && ib.RETRYABLE===policy.RETRYABLE, '② 运行单和页面端使用同一付费重试政策');
+  for (const message of ['upstream request timeout','429 insufficient quota','ECONNRESET','503','券余额不足']) {
+    const ids=[];
+    const held=await ib.scheduleImages([{id:'first'},{id:'next'}],{lanes:1,hooks:{runPage:async p=>{ids.push(p.id);return {ok:false,error:message};}}});
+    ok(ids.join()==='first' && held.pausedReason && held.failed.length===1, '② 有费用或受理不明时停止：'+message);
+  }
   ok(ib.WAITS_S.join() === '5,15,30' && ib.MAX_ATTEMPTS === 4 && /const waitS = \[5, 15, 30\]\[attempt\]/.test(v2) && /for \(let attempt = 0; attempt < 4; attempt\+\+\)/.test(v2), '② 等待秒数与次数与页面端一致');
 
   // ── ③ 运行单本体 ──────────────────────────────────────────────
@@ -118,9 +123,19 @@ function fakeDb(outlines) {
   ok((await regs.get('v2:imageBatchRunStart')({}, { notebookId: 7, pages })).code === 'NO_SERVER_BATCH', '④ 没有任务台 → NO_SERVER_BATCH（页面走页面端循环）');
   const T = 'TI';
   global.__yukeJobs = { enabled: true, enqueue: (o) => store.enqueue({ tenant: T, ...o }), latest: (o) => store.latest({ tenant: T, ...o }), cancel: (id) => store.cancel(id, T), get: (id) => store.get(id, T) };
+  const originals=db.arts.flatMap(a=>a.content.pptPages.map(p=>({...p,_lessonNumber:a.metadata.lessonNumber})));
+  const protectedOrder=await regs.get('v2:imageBatchRunStart')({}, {notebookId:7,pages:originals,scope:{protectExisting:true,skipExisting:true}});
+  ok(!protectedOrder.success && /没有要配图/.test(protectedOrder.error),'④ 普通整课配图从服务端实物状态保护已有图');
+  const replacement=await regs.get('v2:imageBatchRunStart')({}, {notebookId:7,pages:originals,scope:{protectExisting:true,skipExisting:false}});
+  const replacementJob=await store.get(replacement.data.runId,T);
+  ok(replacementJob.payload.pages.length===1 && replacementJob.payload.pages[0]._lessonNumber===2,'④ 明确整课重配也保留第1节，仅替换第2节');
+  const firstClaim=await store.claim('worker-before-crash',{channels:[ib.RUN_CHANNEL]});
+  await client.query("UPDATE jobs SET lease_until=now()-interval '1 minute' WHERE id=$1",[replacementJob.id]);
+  const secondClaim=await store.claim('replacement-worker',{channels:[ib.RUN_CHANNEL]});
+  ok(firstClaim.job.id===replacementJob.id && secondClaim.job.id===replacementJob.id && secondClaim.exhausted && secondClaim.job.status==='failed','④ Worker租约过期后，替补Worker判失败，不执行或重发付费订单');
   const s1 = await regs.get('v2:imageBatchRunStart')({}, { notebookId: 7, pages: [...pages, pages[0], { id: 'z', imageBase64: 'x'.repeat(100) }], templateKey: 'k', template: { variant: 'magazine' }, scope: { lessonNumber: 0, skipExisting: false } });
   const j1 = s1.success ? await store.get(s1.data.runId, T) : null;
-  ok(j1 && j1.payload.pages.length === 5 && !('imageBase64' in j1.payload.pages[4]) && j1.maxAttempts === 3 && j1.scope.stage === 'images', '④ 登记配图运行单：页去重、剥掉 base64、maxAttempts 3');
+  ok(j1 && j1.payload.pages.length === 5 && !('imageBase64' in j1.payload.pages[4]) && j1.maxAttempts === 1 && j1.scope.stage === 'images', '④ 登记配图运行单：页去重、剥掉 base64、中断不重下付费请求');
   ok((await regs.get('v2:imageBatchRunStart')({}, { notebookId: 7, pages })).data.reused === true, '④ 同课一张在跑 → 返回那张');
   await store.cancel(j1.id, T);
   await client.query("UPDATE jobs SET checkpoint = $2::jsonb WHERE id = $1", [j1.id, JSON.stringify({ donePageIds: ['p0', 'p1', 'p2'] })]);

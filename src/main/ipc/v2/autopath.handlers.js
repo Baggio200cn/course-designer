@@ -300,7 +300,7 @@ async function runJob(job, deps) {
             step({ stage, lessonNumber: ln, ok: true, artifactId: after ? after.id : null });
           } catch (e) { step({ stage, lessonNumber: ln, ok: false, error: e.message }); job.notes.push(`第 ${ln} 节课件：${e.message}`); }
           finally { pptFlight.delete(ln); }
-        }, { shouldStop: cancelled });
+        }, { concurrency: 1, shouldStop: cancelled });
         if (pStop) return;
         if (gateHit) throw new Error(`课件阶段停下：${gateHit}`);
         continue;

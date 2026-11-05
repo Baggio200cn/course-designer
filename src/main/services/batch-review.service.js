@@ -601,7 +601,7 @@ function reviewPptLesson(artifact, { notebook, allArtifacts } = {}) {
  * 批量复核：给某阶段的所有节课算质检状态
  * @returns {{ items:Array, summary:{ok,warn,bad,total} }}
  */
-function reviewStage({ stage, artifacts = [], scheduleRows = [], notebook = null }) {
+function reviewStage({ stage, artifacts = [], scheduleRows = [], notebook = null, includeCourseContrast = false }) {
   const type = STAGE_TYPE[stage];
   if (!type) return { items: [], summary: { ok: 0, warn: 0, bad: 0, total: 0 } };
 
@@ -612,7 +612,7 @@ function reviewStage({ stage, artifacts = [], scheduleRows = [], notebook = null
   // 同一节课可能有多份（草稿+确认），取最新
   const latestByLesson = new Map();
   for (const a of Array.isArray(artifacts) ? artifacts : []) {
-    if (a?.type !== type) continue;
+    if (a?.type !== type || a.status === 'deleted') continue;
     const ln = num(a?.metadata?.lessonNumber) || num(a?.content?.lessonMeta?.lessonNumber);
     if (!ln) continue;
     const prev = latestByLesson.get(ln);
@@ -621,6 +621,7 @@ function reviewStage({ stage, artifacts = [], scheduleRows = [], notebook = null
     }
   }
 
+  const contrasts = includeCourseContrast ? require('./course-lesson-contrast').crossLessonFindings(stage, latestByLesson) : new Map();
   const items = [...latestByLesson.entries()]
     .sort((a, b) => a[0] - b[0])
     .map(([lessonNumber, artifact]) => {
@@ -638,6 +639,10 @@ function reviewStage({ stage, artifacts = [], scheduleRows = [], notebook = null
                 : stage === 'ppt'
                   ? reviewPptLesson(artifact, { notebook, allArtifacts: artifacts })
                   : { status: 'ok', blockCount: 0, warnCount: 0, findings: [] };
+      const overlaps = contrasts.get(lessonNumber) || [];
+      // Repeating an exercise can be intentional. Show the teacher the pair
+      // without changing the calibrated quality score or triggering AI repair.
+      r.findings.push(...overlaps);
       return {
         lessonNumber,
         artifactId: artifact.id,

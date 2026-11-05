@@ -66,7 +66,7 @@ export default function BatchReviewPanel({
     if (!notebookId || typeof api?.reviewStageBatchV2 !== 'function') return;
     setLoading(true);
     try {
-      const r = await api.reviewStageBatchV2({ notebookId, stage });
+      const r = await api.reviewStageBatchV2({ notebookId, stage, includeCourseContrast: true });
       if (r?.success) setData(r.data);
     } finally { setLoading(false); }
   }, [notebookId, stage, api]);
@@ -383,7 +383,7 @@ ${r.data.root}`); }
                 {it.confirmed ? <span style={{ fontSize: 11, color: '#16a34a' }}>已确认</span> : null}
                 {it.findings?.length ? (
                   <button className="yk-mini-btn" onClick={() => setExpanded(isOpen ? null : it.lessonNumber)}>
-                    {isOpen ? '收起' : `${it.findings.length} 个问题`}
+                    {isOpen ? '收起' : `${it.findings.length} 项复核提示`}
                   </button>
                 ) : null}
                 {typeof onPreviewLesson === 'function' ? (
@@ -421,7 +421,7 @@ ${r.data.root}`); }
                 <ul style={{ margin: 0, padding: '4px 10px 8px 34px', fontSize: 12 }}>
                   {it.findings.map((f, i) => (
                     <li key={i} style={{ color: f.level === 'block' ? '#dc2626' : '#b45309', marginBottom: 2 }}>
-                      [{f.level === 'block' ? '必改' : '建议'}] {f.detail}
+                      [{f.level === 'block' ? '必改' : f.level === 'info' ? '课次对照（不扣分）' : '建议'}] {f.detail}
                       {autoFix ? (
                         <span style={{ marginLeft: 6, whiteSpace: 'nowrap' }}>
                           <span style={{ fontSize: 11, padding: '0 4px', borderRadius: 3, background: f.fixable ? '#DCFCE7' : '#FEF3C7', color: f.fixable ? '#166534' : '#92400e' }}>

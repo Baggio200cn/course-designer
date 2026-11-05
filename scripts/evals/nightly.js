@@ -18,6 +18,7 @@ const ROOT = path.resolve(__dirname, '../..');
 const RUNS = path.resolve(process.env.EVAL_NIGHTLY_RUNS_ROOT || path.join(ROOT, 'reports/evals/runs'));
 const OUT_MD = path.resolve(process.env.EVAL_NIGHTLY_OUTPUT || path.join(ROOT, '.claude/autopilot/评测冒烟-最新.md'));
 const { coverage, lock, writeJson } = require('../deploy/nightly-ops');
+const { preflight, negativeControls } = require('./fixture-preflight');
 const day = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);   // 按北京时间记日期
 const PHASE_BUDGETS = { 'run.js': { phase: 'generation', limit: 100 }, 'judge.js': { phase: 'judgement', limit: 60 } };
 const runDir = path.join(RUNS, `nightly-${day}`);
@@ -53,6 +54,12 @@ function transitions(currentRows, previousRows, currentDay, previousDay) {
 }
 
 function main() {
+  const expected = require('./cases').casesFor({ suite: 'smoke', split: 'all' });
+  const plan = { cases: preflight(expected), controls: negativeControls(), provider: 'ark' };
+  if (process.argv.includes('--preflight-only')) {
+    process.stdout.write(JSON.stringify({ ...plan, paidCalls: 0 }, null, 2) + '\n');
+    return;
+  }
   const pauseFile = path.join(process.env.YUKE_DATA_ROOT || '/opt/yuke/data', 'nightly-paused.flag');
   if (fs.existsSync(pauseFile)) throw new Error('夜巡处于用户暂停状态，独立评测入口也不得启动');
   const t0 = Date.now();
@@ -65,33 +72,44 @@ function main() {
     process.stdout.write(`本日夜测已有记录：${summaryFile}；不自动重采样。补跑须另设运行根目录。\n`);
     return;
   }
-  const expected = require('./cases').casesFor({ suite: 'smoke', split: 'all' });
   const steps = [];
   let summary;
+  let regression;
   const lines = [`# 评测冒烟卷 · ${day}`, '', '> `scripts/evals/nightly.js` 自动生成。审读顺序：基础设施 → 考卷落后于产品 → 评分器误判 → 产品问题（yuke-evals skill 第三节）。', ''];
+  let judgeEndpoint = null;
   try {
     fs.mkdirSync(runDir, { recursive: true });
-    const judgeEndpoint = fs.readFileSync(path.join(ROOT, '.claude/autopilot/judge-endpoint.txt'), 'utf8').trim();
-    if (!/^ep-[\w-]+$/.test(judgeEndpoint) || judgeEndpoint === require('./cases').DEFAULT_TEXT_EP) throw new Error('独立评判端点未就绪，停止付费生成');
-    // 只验证现有凭据可读取，不输出、不复制；缺凭据时不先花钱生成再等判官失败。
-    if (!require('../dev-api-key').devApiKey()) throw new Error('评测调用凭据缺失');
+    writeJson(path.join(runDir, 'preflight.json'), plan);
+    try {
+      regression = { status: 'measured', paidCalls: 0, rows: require('./incident-replay').replay() };
+    } catch (error) {
+      regression = { status: 'instrument', paidCalls: 0, rows: [], error: String(error.message || error).slice(0, 200) };
+    }
+    writeJson(path.join(runDir, 'incident-replay.json'), regression);
+    const anyReady = plan.cases.some(c => c.status === 'ready');
+    if (anyReady) {
+      judgeEndpoint = fs.readFileSync(path.join(ROOT, '.claude/autopilot/judge-endpoint.txt'), 'utf8').trim();
+      if (!/^ep-[\w-]+$/.test(judgeEndpoint) || judgeEndpoint === require('./cases').DEFAULT_TEXT_EP) throw new Error('独立评判端点未就绪，停止付费生成');
+      if (!require('../dev-api-key').devApiKey()) throw new Error('评测调用凭据缺失');
+    }
     const run = runStep('run.js', ['--out', runDir, '--suite', 'smoke', '--repeats', '1', '--label', `nightly ${day}`], deadline); steps.push(run);
-    const jd = runStep('judge.js', ['--run', runDir, '--concurrency', '1'], deadline); steps.push(jd);
+    if (anyReady) steps.push(runStep('judge.js', ['--run', runDir, '--concurrency', '1'], deadline));
     // 成绩单不调用模型，超时后仍留10秒整理已收到的证据。
     const rp = runStep('report.js', ['--run', runDir, '--stage1'], Math.max(deadline, Date.now() + 10000)); steps.push(rp);
     const cur = failSet(runDir);
     const prevDir = fs.existsSync(RUNS) ? fs.readdirSync(RUNS).filter((d) => /^nightly-\d{4}-\d{2}-\d{2}$/.test(d) && d < `nightly-${day}`).sort().pop() : null;
     const files = fs.readdirSync(runDir).filter((x) => /\.r\d+\.json$/.test(x));
     const infra = [...cur.keys()].filter((k) => /\|__/.test(k));
-    const real = [...cur.keys()].filter((k) => !/\|__/.test(k));
-    const failedCases = new Set(real.map((k) => k.split('|')[0]));
     const currentRows = require('./report').load(runDir, { stage1: true });
     const previousRows = prevDir ? require('./report').load(path.join(RUNS, prevDir), { stage1: true }) : [];
     summary = coverage(currentRows, expected, steps);
+    summary.controls = plan.controls;
+    if (plan.controls.some(c => c.status !== 'expected-reject')) summary.complete = false;
     const missing = expected.filter(c => !currentRows.some(r => r.id === c.id)).length;
     lines.push('## 一句话', !summary.complete
-      ? `⚠ 已记录 ${files.length}/${expected.length} 道题，缺题 ${missing}；已确认硬伤 ${failedCases.size} 道（${real.length} 条）；待确认/待判/仪器/基础设施状态 ${infra.length} 条。`
+      ? `⚠ 已记录 ${files.length}/${expected.length} 道题，缺题 ${missing}；已判产物不合格 ${summary.counts.failed} 道，产品生成失败 ${summary.counts['generation-failed']} 道，正向考题前置阻塞 ${summary.counts['fixture-blocked']} 道，待人工 ${summary.counts.review} 道。`
       : `✅ ${files.length} 道题均已确认合格（第1阶段人工监督）。`, '');
+    lines.push('独立拒答对照（另计）：' + plan.controls.map(c => c.id + ' ' + c.status).join('、'), '');
     if (infra.length) lines.push('## 0 · 待人工确认、缺判与仪器状态（不算产品硬伤）', ...infra.map((k) => `- ${k.replace('|__', ' · ')}：${String(cur.get(k)).slice(0, 120)}`), '');
     const { stable, fresh, gone } = transitions(currentRows, previousRows, day, prevDir ? prevDir.slice(8) : '');
     lines.push('## 🔴 稳定（连续两晚不通过，可立项）', ...(stable.length ? stable.map((k) => `- ${k.replace('|', ' · ')}：${String(cur.get(k)).slice(0, 140)}`) : ['- 无']), '');
@@ -109,7 +127,12 @@ function main() {
   let meta = {}; try { meta = JSON.parse(fs.readFileSync(path.join(runDir, 'meta.json'), 'utf8')); } catch (_) { /* 缺meta已由步骤错误体现 */ }
   let budget = null; try { budget = JSON.parse(fs.readFileSync(path.join(runDir, 'budget.json'), 'utf8')); } catch (_) { /* 未调用时为空 */ }
   if (budget) lines.push(`实际请求：${budget.calls}/160；生成 ${budget.phases?.generation?.calls || 0}/100；评判 ${budget.phases?.judgement?.calls || 0}/60。`);
-  writeJson(summaryFile, { ...summary, day, runDir, at: new Date().toISOString(), budget, rules: { policy: judge.STAGE1_POLICY, criteriaVersion: judge.CRITERIA_VERSION,
+  summary.controls = plan.controls;
+  if (plan.controls.some(c => c.status !== 'expected-reject')) summary.complete = false;
+  const scope = { generation: { provider: 'ark', model: meta.textEndpoint || null, requests: budget?.phases?.generation?.calls ?? null },
+    judgement: { provider: 'ark', model: judgeEndpoint, requests: budget?.phases?.judgement?.calls ?? null },
+    products: ['design', 'ppt', 'lecture'], courses: ['fde', 'clean', 'gz'], unmeasured: ['MoMA真实调用', 'CWC九节', '真实图片', 'JOJO对话与导出'] };
+  writeJson(summaryFile, { ...summary, scope, regression, day, runDir, at: new Date().toISOString(), budget, rules: { policy: judge.STAGE1_POLICY, criteriaVersion: judge.CRITERIA_VERSION,
     sourceFingerprint: meta.fingerprint?.digest || null, commit: meta.git || null, textEndpoint: meta.textEndpoint || null } });
   fs.mkdirSync(path.dirname(OUT_MD), { recursive: true });
   fs.writeFileSync(OUT_MD, lines.join('\n') + '\n', 'utf8');

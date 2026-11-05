@@ -81,4 +81,7 @@ function loadAnchor(course, kind, lesson) {
   return anchor;
 }
 
-module.exports = { COURSES, PRODUCTS, DEFAULT_TEXT_EP, FIXTURE_DIR, allCases, casesFor, courseFixture, anchorPath, loadAnchor };
+function loadApprovedAnchor(course, kind, lesson) {
+  return anchorEntry(course, kind, lesson) ? loadAnchor(course, kind, lesson) : null;
+}
+module.exports = { COURSES, PRODUCTS, DEFAULT_TEXT_EP, FIXTURE_DIR, allCases, casesFor, courseFixture, anchorPath, loadAnchor, loadApprovedAnchor };

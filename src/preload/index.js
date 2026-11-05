@@ -23,6 +23,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   generateNotebookResearch: (payload) => ipcRenderer.invoke('notebook:generateResearch', payload),
 
   saveApiKey: (provider, apiKey) => ipcRenderer.invoke('settings:saveApiKey', { provider, apiKey }),
+  getMomaPolicy: (args) => ipcRenderer.invoke('settings:momaPolicy', args),
+  applyMomaPolicy: (args) => ipcRenderer.invoke('settings:applyMomaPolicy', args),
+  getMomaUsage: (args) => ipcRenderer.invoke('settings:momaUsage', args),
   getApiKey: (provider) => ipcRenderer.invoke('settings:getApiKey', provider),
   // v4.3.3 功能5+：声音复刻合成（周老师真声朗读选段）
   synthesizeLectureVoiceV2: (payload) => ipcRenderer.invoke('v2:synthesizeLectureVoice', payload),

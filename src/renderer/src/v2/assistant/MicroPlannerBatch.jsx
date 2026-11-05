@@ -72,6 +72,7 @@ export default function MicroPlannerBatch({ notebookId, api, onSelectLesson, rev
     <div className="mp-batch-list">{data?.lessons.map(x => <article key={x.lessonNumber}>
       <label><input type="checkbox" aria-label={`制作第${x.lessonNumber}节候选`} checked={selected.includes(x.lessonNumber)} disabled={disabled || !x.eligible} onChange={e => setSelected(old => e.target.checked ? [...old, x.lessonNumber] : old.filter(n => n !== x.lessonNumber))}/> 第{x.lessonNumber}节 · {x.topic}</label>
       <span>{x.reason}</span><button onClick={() => onSelectLesson?.(x.lessonNumber)}>查看第{x.lessonNumber}节</button>
+      {x.openingNotes?.map(note=><p key={note}>{note}</p>)}
       {selected.includes(x.lessonNumber) && <input aria-label={`第${x.lessonNumber}节补充要求`} value={notes[x.lessonNumber] || ''} disabled={disabled} maxLength={800} placeholder="本节开场问题或特别要求（选填）" onChange={e => setNotes(old => ({ ...old, [x.lessonNumber]: e.target.value }))}/>}
       {failed.filter(f => f.lessonNumber === x.lessonNumber).map((f,i) => <p className="mp-error" key={i}>{f.error}</p>)}
     </article>)}</div>

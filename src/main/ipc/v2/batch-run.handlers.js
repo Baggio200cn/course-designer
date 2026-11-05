@@ -147,7 +147,7 @@ function register(ipcMain, getDeps) {
       const hosted = await flowStore.hostedBlock(typeof ja.tenant === 'function' ? ja.tenant() : null, notebookId, [stage === 'micro_intro' ? 'video' : stage]);
       if (hosted) return hosted;
       const seen = new Set(); const uniq = items.filter((it) => (seen.has(it.lessonNumber) ? false : (seen.add(it.lessonNumber), true)));
-      const concurrency = stage === 'micro_intro' ? 1 : Math.max(1, Math.min(LESSON_CONCURRENCY, Number(payload.concurrency) || LESSON_CONCURRENCY));
+      const concurrency = ['micro_intro','ppt'].includes(stage) ? 1 : Math.max(1, Math.min(LESSON_CONCURRENCY, Number(payload.concurrency) || LESSON_CONCURRENCY));
       const running = await ja.latest({ notebookId, channel: RUN_CHANNEL, live: true, stage });
       if (running) return { success: true, data: { runId: running.id, reused: true } };
       const { job, reused } = await ja.enqueue({
@@ -245,7 +245,7 @@ function register(ipcMain, getDeps) {
     }
     ev('started', null, { total: items.length, resumed: doneSet.size > 0, done: [...doneSet], fix: Boolean(payload.fix) });
     await flush();
-    const concurrency = stage === 'micro_intro' ? 1 : Math.max(1, Math.min(LESSON_CONCURRENCY, Number(payload.concurrency) || 1));
+    const concurrency = ['micro_intro','ppt'].includes(stage) ? 1 : Math.max(1, Math.min(LESSON_CONCURRENCY, Number(payload.concurrency) || 1));
     state = await scheduleBatch(items, {
       concurrency,
       hooks: {
@@ -269,7 +269,7 @@ function register(ipcMain, getDeps) {
           const res = normalizeResult(r);
           if (res.ok) {
             doneSet.add(ln);
-            if (payload.fix && spec.fix) {   // 生成后 AI 先修一轮（失败不影响"已生成"）
+            if (payload.fix && spec.fix && !r?.data?.kept) {   // 不修改批量保留的教师成品
               try { const fr = await invokeHandler(spec.fix, { notebookId, lessonNumber: ln }); if (stopsBatch(fr) || stopsBatch(fr?.data)) res.error = fr.error || fr.data.error; cp.fixNotes = { ...(cp.fixNotes || {}), [ln]: summarizeFix(fr) }; ev('fix', ln, { ok: !(fr && fr.success === false), note: cp.fixNotes[ln] }); }
               catch (e) { if (stopsBatch(e)) res.error = e.message; cp.fixNotes = { ...(cp.fixNotes || {}), [ln]: '先修异常：' + String(e && e.message || e).slice(0, 60) }; ev('fix', ln, { ok: false, error: e.message }); }
             }

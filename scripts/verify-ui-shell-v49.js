@@ -98,12 +98,14 @@ async function main() {
     ok((await page.locator('label[for="moma_model_video"]').innerText()).includes('Seedance 2.0'), '视频配置明确标注 Seedance 2.0');
     ok(await page.inputValue('#moma_model_micro_planner') === 'kimi-k3', '微课助手独立配置 Kimi K3 模型');
     await page.fill('#moma_model_judge', 'kimi-k3');
+    await page.getByRole('checkbox',{name:/授权保存或回退/}).check();
     await page.getByRole('button', { name: '保存 MoMA 配置', exact: true }).click();
-    await page.getByText('评测模型必须与教学文字生成模型不同。', { exact: true }).waitFor();
+    await page.getByRole('alert').filter({hasText:'评测模型必须与教学文字生成模型不同'}).waitFor();
     ok(true, '拒绝将生成模型设置为独立评测模型');
     await page.fill('#moma_model_judge', 'deepseek-v4-pro-fy');
+    await page.getByRole('checkbox',{name:/授权保存或回退/}).check();
     await page.getByRole('button', { name: '保存 MoMA 配置', exact: true }).click();
-    await page.getByText('✓ MoMA 配置已保存，尚未启用。请在上方选择 MoMA 并点击“启用所选服务商”。', { exact: true }).waitFor();
+    await page.getByRole('status').filter({hasText:'当前账号尚未启用 MoMA'}).waitFor();
     await page.getByRole('tab', { name: '火山引擎', exact: true }).click();
     await page.getByRole('tab', { name: 'MoMA', exact: true }).click();
     await page.waitForFunction(() => document.getElementById('moma_model_judge')?.value === 'deepseek-v4-pro-fy');
@@ -113,8 +115,9 @@ async function main() {
     await page.getByText('请先保存所选平台的API密钥和文字模型，再启用', { exact: true }).waitFor();
     ok(true, '没有MoMA密钥时拒绝启用，不静默回退火山');
     await page.fill('#moma', 'test-moma-key-not-real');
+    await page.getByRole('checkbox',{name:/授权保存或回退/}).check();
     await page.getByRole('button', { name: '保存 MoMA 配置', exact: true }).click();
-    await page.getByText('✓ MoMA 配置已保存，尚未启用。请在上方选择 MoMA 并点击“启用所选服务商”。', { exact: true }).waitFor();
+    await page.getByRole('status').filter({hasText:'当前账号尚未启用 MoMA'}).waitFor();
     await page.getByRole('button', { name: '启用所选服务商', exact: true }).click();
     await page.getByText('当前生成服务商：MoMA', { exact: true }).waitFor();
     ok(true, '页面启用MoMA，后端持久化实际生成服务商');

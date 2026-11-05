@@ -1433,6 +1433,18 @@ class DatabaseManager {
   // ========================================
 
   // 淇濆瓨API瀵嗛挜
+  // Keep local policy changes in one synchronous read/atomic file replacement.
+  momaAccountSettings(change) {
+    const data = this._readData();
+    const current = Object.fromEntries(Object.entries(data.settings || {}).filter(([k]) =>
+      k === 'moma_policy_history_v1' || k.startsWith('api_key_moma') || k.startsWith('api_key_ai_provider')));
+    if (change) {
+      const patch = change(current);
+      this._writeData({...data,settings:{...data.settings,...patch}});
+    }
+    return current;
+  }
+
   saveApiKey(provider, apiKey) {
     const allData = this._readData();
     

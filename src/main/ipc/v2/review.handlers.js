@@ -52,7 +52,7 @@ function register(ipcMain, getDeps) {
       if (sch?.content?.schedule) scheduleRows = sch.content.schedule;
 
       const nbForReview = await db.getNotebookById(notebookId);
-      const result = reviewSvc.reviewStage({ stage, artifacts, scheduleRows, notebook: nbForReview });
+      const result = reviewSvc.reviewStage({ stage, artifacts, scheduleRows, notebook: nbForReview, includeCourseContrast: payload.includeCourseContrast === true });
       // 2026-09-30 D0：服务器账本下这门课没记过反馈就不查库（标记见 teacher-feedback-store.mayHaveFeedback）
       const hasFeedback = feedback.mayHaveFeedback(nbForReview);
 

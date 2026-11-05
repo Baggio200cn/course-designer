@@ -1192,7 +1192,8 @@ function createV2Runtime(deps = {}) {
               imageQuality: rawPage.imageQuality || 'low'
             });
           }
-          const taskId = getPptPageTaskId(notebookId, page.id);
+          const galleryCandidate = payload.courseGalleryCandidate === true;
+          const taskId = getPptPageTaskId(notebookId, galleryCandidate ? `lesson-${Number(payload.lessonNumber)}:${page.id}` : page.id);
 
           let referenceImage = null;
           // 2026-08-11 参考回执：本次生成到底用了哪张参考（page/global/none），随返回值给前端
@@ -1252,7 +1253,7 @@ function createV2Runtime(deps = {}) {
           //   代价：失去"3 选 1"的乱码/构图兜底——由预检面板（提示词先过目）+ 单页重做
           //   （¥0.25/张）承接。想调回：把下面 slice(0, N) 的 N 改大即可（最多 3）。
           //   环境变量 YUKE_IMAGE_CANDIDATES 可临时覆盖（1-3），便于 A/B 不改代码。
-          const _CAND_N = Math.min(3, Math.max(1, Number(process.env.YUKE_IMAGE_CANDIDATES) || 1));
+          const _CAND_N = galleryCandidate ? 1 : Math.min(3, Math.max(1, Number(process.env.YUKE_IMAGE_CANDIDATES) || 1));
           const variantHints = [
             '【候选A】构图变体：左侧主体 + 右侧留白。',
             '【候选B】构图变体：中轴平衡 + 前景元素聚焦。',
@@ -1402,7 +1403,7 @@ function createV2Runtime(deps = {}) {
               const r = await itc.checkAndRedraw({
                 selected,
                 check: (img) => itc.checkImageForText(img && img.imagePath, { aiClient: visionAi }),
-                redraw: async (hint) => { const before = successResults.length; await runCandidateLoop(`${usedLockedPrompt}\n${hint}`, '去字重画'); return successResults[before] || null; },
+                redraw: async (hint) => { if (galleryCandidate) return null; const before = successResults.length; await runCandidateLoop(`${usedLockedPrompt}\n${hint}`, '去字重画'); return successResults[before] || null; },
               });
               selected = r.selected; textCheck = r.textCheck;
               if (textCheck.hadText) console.log(`[image-text-check] P${page.pageNumber || '?'} 图里画出了字「${textCheck.texts.join('、')}」→ ${textCheck.retried ? (textCheck.stillText ? `重画后仍有「${textCheck.textsAfter.join('、')}」` : '重画后干净') : '重画失败，用原图'}`);
@@ -1463,7 +1464,9 @@ function createV2Runtime(deps = {}) {
             parentArtifactId: outlineArtifact?.id || null,
             sourceArtifactIds: outlineArtifact?.id ? [outlineArtifact.id] : []
           };
-          const artifact = existing?.id
+          // The gallery publishes the result to the exact source revision after generation.
+          // An intermediate candidate must never become an image joined onto a newer page.
+          const artifact = galleryCandidate ? null : existing?.id
             ? await updateTrackedArtifact(existing.id, imageArtifactPatch)
             : await createTrackedArtifact(notebookId, imageArtifactPatch);
 

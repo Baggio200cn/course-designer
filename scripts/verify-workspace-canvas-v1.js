@@ -318,7 +318,7 @@ console.log('B12. 版式模式 + 按节配图');
   ok(!/3BB4E5|navy\+cyan/.test(code(p12)), '任何学校均不写入旧固定青蓝主色');
   ok(/themeErrors\(targetRef\?\.courseTheme\)/.test(p12) && /courseTheme: referenceTheme.normalizeTheme/.test(p12), '确认参考前校验并保存完整视觉主题');
   ok(require('../src/shared/reference-theme').themeErrors({background:'blue'}).length > 0, '非十六进制颜色被主题校验拒绝');
-  ok(/本节批量配图（第\$\{viewLessonNumber\}节）/.test(p12), '按节视图下配图按钮只配当前节（方案A）');
+  ok(/本节补缺配图（第\$\{viewLessonNumber\}节）/.test(p12) && p12.includes('handleBatchGenerateImages(viewLessonNumber ? { lessonNumber: viewLessonNumber } : {})'), '按节视图的本节补缺按钮将当前课次传给配图运行单');
 
   const appB = read('src/renderer/src/v2/V2App.jsx');
   ok(/lessonFilter \|\| Number\(p\._lessonNumber\) === lessonFilter/.test(appB), '批量配图支持按节过滤');
@@ -1458,7 +1458,10 @@ const fakeDb = {
         // 2026-08-22 老师「第9节配图只生成了 1 张就停」：批量配图三重保护——限流/网络退避重试、失败按节弹窗汇总、进行中拦刷新/关闭
         const v2b = read('src/renderer/src/v2/V2App.jsx');
         // 2026-09-20 改：原断言只钉了正则开头「限流|429|rate」，没验证它认不认得服务端真实文案——「AI/文本服务当前繁忙」一个词都不匹配，重试对 429 从未生效（verify-batch-ux ⑦ 现用真实文案喂正则）
-        ok(v2b.includes('const RETRYABLE = /限流|繁忙|暂时不可用|请求过多|429|rate') && v2b.includes('for (let attempt = 0; attempt < 4; attempt++)') && v2b.includes('const waitS = [5, 15, 30][attempt]'), '批量配图三重保护①：生图 API 限流/网络错误退避重试（5/15/30s，最多 4 次）');
+        const imagePolicy = require('../src/shared/image-order-policy');
+        ok(v2b.includes('const { RETRYABLE, pauseReason } = imageOrderPolicy') && v2b.includes('for (let attempt = 0; attempt < 4; attempt++)') &&
+          v2b.includes('const waitS = [5, 15, 30][attempt]') && imagePolicy.RETRYABLE.test('HTTP 429') && !imagePolicy.pauseReason('HTTP 429') &&
+          Boolean(imagePolicy.pauseReason('upstream timeout')) && Boolean(imagePolicy.pauseReason('HTTP 429 insufficient quota')), '批量配图：明确限流最多4次，未知受理及额度错误暂停');
         ok(v2b.includes('处理：稍后点「全部节补缺配图」——只重做没图的页') && v2b.includes('byLesson[ln]'), '批量配图三重保护②：失败页按节弹窗汇总并指路"全部节补缺配图"');
         ok(v2b.includes('window.onbeforeunload = (e) =>') && v2b.includes('unloadArmedRef') && v2b.includes('批量配图进行中'), '批量配图三重保护③：进行中拦一次刷新/关闭并说明，10 秒内再按放行');
         // 2026-08-22 老师「在线测验输出应该是 html 互动页面，现在输出的是 .md」：归档/批量导出改走互动 HTML；
@@ -2210,8 +2213,9 @@ const fakeDb = {
           try {
             fs99.writeFileSync(probe, Buffer.from('89504e470d0a1a0a', 'hex'));
             cp99.execFileSync('git', ['add', '__f99_probe_root.png'], { cwd: ROOT, stdio: 'pipe' });
-            try { cp99.execFileSync('bash', [installed.replace(/\\/g, '/')], { cwd: ROOT, stdio: 'pipe', timeout: 30000 }); }
-            catch (e) { blocked = e.status === 1; stderr99 = String(e.stdout || ''); }
+            // 让 Git 用提交时实际使用的解释器执行钩子；Windows 的 bash 命令可能是 WSL 启动器。
+            try { cp99.execFileSync('git', ['hook', 'run', 'pre-commit'], { cwd: ROOT, stdio: 'pipe', timeout: 30000 }); }
+            catch (e) { blocked = e.status === 1; stderr99 = String(e.stdout || '') + String(e.stderr || ''); }
           } finally {
             try { cp99.execFileSync('git', ['reset', '-q', 'HEAD', '__f99_probe_root.png'], { cwd: ROOT, stdio: 'pipe' }); } catch (e) { /* ignore */ }
             try { fs99.unlinkSync(probe); } catch (e) { /* ignore */ }
@@ -3376,8 +3380,12 @@ const fakeDb = {
           ok(read('src/main/ipc/v2/ppt.handlers.js').includes("'v2:pptPageImageStatus'")
             && va62.includes('checkServerDone') && va62.includes('按成功回收，不重试'),
           'F62a：生图失败先核对服务端落库（网关掐断长调用的误报按成功回收，不重复烧钱）');
-          ok(va62.includes('_callStart - 120000'),
-          'F62a：核对带时间窗（只认本次调用后落库的图，旧图不误判成功）');
+          const {freshImageReceipt} = require('../src/shared/image-order-policy');
+          const page62={id:'p1',_lessonNumber:2}, start62=Date.now();
+          const receipt62=(ln,id,t)=>({success:true,data:{lessonNumber:ln,pageId:id,imagePath:'/kept.png',updatedAt:new Date(t).toISOString()}});
+          ok(va62.includes('freshImageReceipt(chk,page,_callStart)') && freshImageReceipt(receipt62(2,'p1',start62+1),page62,start62) &&
+            !freshImageReceipt(receipt62(2,'p1',start62-1),page62,start62) && !freshImageReceipt(receipt62(1,'p1',start62+1),page62,start62) &&
+            !freshImageReceipt(receipt62(2,'p2',start62+1),page62,start62), 'F62a：仅本次调用后、相同课次和页ID的图可按成功回收');
           ok(va62.includes('opts.skipStateUpdate') && (va62.match(/skipStateUpdate: true/g) || []).length >= 8,
           'F62b：手动 setPptState 过的保存点跳过内部二次全量渲染（批量每张 4 次渲染→2 次，抖动主力）');
         }
