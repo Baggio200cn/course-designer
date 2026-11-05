@@ -22,7 +22,7 @@ function checkedSuggestion(raw,input,context,isPlaceholder) {
     typeof note!=='string' || !note.trim() || note.length>1800)
     throw Error('机器复核缺少本页依据或复核说明');
   const policy=input.routePolicy;
-  const exceptional=['none','diagram'].includes(raw.route) && supportedException(raw.exception,raw.route,input.evidence.filter(e=>ids.includes(e.id)));
+  const exceptional=['none','diagram'].includes(raw.route) && supportedException(raw.exception,raw.route,input.evidence.filter(e=>ids.includes(e.id)),input.title+' '+input.content);
   const suggestionRoute=policy.locked ? policy.route : exceptional ? raw.route : 'ai';
   const routeReason=policy.locked || !exceptional ? policy.reason : raw.exception.risk.trim();
   const suggestion={};

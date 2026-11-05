@@ -168,7 +168,8 @@ function partWiring() {
   const conf = rt.slice(rt.indexOf('    confirmPptStage(payload = {}'), rt.indexOf('    confirmPptStage(payload = {}') + 3000);
   ok(/keepServerImagesOnSave\(payload, normalized, 'savePptStage'\)/.test(save) && !/channel: 'v2:imageBatchRun', live: true/.test(save), 'savePptStage 常开保护（不再只在运行单在跑时）');
   ok(/keepServerImagesOnSave\(payload, normalized, 'confirmPptStage'\)/.test(conf), 'confirmPptStage 同一保护');
-  ok(/async function keepServerImagesOnSave[\s\S]{0,400}preserveServerImages\(db/.test(rt), '保护只经 ppt-page-writeback.preserveServerImages（唯一实现）');
+  const keepBody = rt.split('async function keepServerImagesOnSave')[1]?.split(/^  }/m)[0] || '';
+  ok((keepBody.match(/require\('\.\.\/services\/ppt-page-writeback\.service'\)\.preserveServerImages\(db/g) || []).length === 1, '保护只经 ppt-page-writeback.preserveServerImages（唯一实现）');
   const ex = read('src/main/ipc/export.handlers.js');
   const exp = ex.slice(ex.indexOf("ipcMain.handle('ppt:exportCourse'"), ex.indexOf("ipcMain.handle('ppt:exportCourse'") + 6000);
   ok(/preserveServerImages\(db, notebookId, publication\.pptPages/.test(exp) && exp.indexOf('preserveServerImages') < exp.indexOf('exportCoursePpt('), 'ppt:exportCourse 写文件前用库里配图补齐');

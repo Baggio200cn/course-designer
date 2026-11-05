@@ -15,8 +15,10 @@ async function target(db,p) {
   const ln = Number(p.lessonNumber), art = activeOutlines(arts).get(ln);
   const matches = pagesOf(art).filter(page => String(page.id) === String(p.pageId));
   if (!Number.isInteger(ln) || ln < 1 || !art || matches.length !== 1) throw changed();
-  if (art.dirty && p.courseGalleryAction!=='reconcile') throw new Error('本节上游已修改，请先复核课件再修改配图');
   const page = matches[0], world = wf?.visualWorld || {}, fingerprint = worldFingerprint(world);
+  if (art.dirty && p.courseGalleryAction!=='reconcile' &&
+      !(p.courseGalleryAction==='save' && p.reviewed!==true && require('./lesson-visual-review-save').isManaged(page)))
+    throw new Error('本节上游已修改，请先复核课件再修改配图');
   return {ln, art, page, world, fingerprint, revision:pageRevision(art,page,fingerprint), refs:wf?.pptExternalReferences || []};
 }
 async function writePage(db, t, page, invalidate = false) {

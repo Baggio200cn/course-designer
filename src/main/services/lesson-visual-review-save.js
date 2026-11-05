@@ -66,7 +66,8 @@ async function saveLessonVisualReview(db, payload, {singleImageEdit=false} = {})
   const pages = await Promise.all(inputs.map(async input=>{
     const p = fresh.get(String(input.pageId));
     if (!p || p.revision !== input.revision) throw new Error('配图方案或来源已变化，请重新打开预检');
-    if ((hasImage(p) && !singleImageEdit && (ln===1 || payload.replaceExisting!==true || !planningReadiness.ready)) || ['pending','unknown'].includes(p.visualReview?.generationOrder?.status)) throw new Error('这页已有图片或在途订单，请从整课总览单独处理');
+    if ((hasImage(p) && (!planningReadiness.ready || (!singleImageEdit && (ln===1 || payload.replaceExisting!==true)))) ||
+        ['pending','unknown'].includes(p.visualReview?.generationOrder?.status)) throw new Error('这页已有图片或在途订单，请从整课总览单独处理');
     const draft=editPage(p,input,ln,wf?.visualWorld || {});
     const r=draft.visualReview;
     if (!planningReadiness.ready || !r.machineReview || !['diagram','none'].includes(r.teachingPlan?.route) ||

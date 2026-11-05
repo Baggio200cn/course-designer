@@ -37,8 +37,9 @@ async function run() {
     referenceImageName:'页级素描参考',referenceImageDirective:'白底铅笔写生'}),p(3),p(4),p(5),
     p(6,{visualReview:{teacherEdited:true,teachingUse:'教师写的用途'}}),p(7,{imagePath:'existing.png'}),p(8,{needImage:false}),
     p(9,{imagePrompt:'保留没有历史出处的原稿'}),p(10,{visualReview:{lessonDecision:{action:'reuse'},reuseReason:'人工复用'}}),p(11),
-    p(12,{title:'望远镜的观察',imagePrompt:''}),p(13,{title:'噪声仪的结构',imagePrompt:''}),p(14,{title:'资料可信度与任务适配的学习目标',imagePrompt:''})]});
-  await seed('ppt_outline','ppt',2,{pptPages:[p(1)]});
+    p(12,{title:'望远镜的观察',keyContent:['识别范围卡中的未确认项；观测记录须由实拍核实'],imagePrompt:''}),
+    p(13,{title:'噪声仪的结构',keyContent:['识别范围卡中的未确认项；逐个端子必须核对仪器接线'],imagePrompt:''}),p(14,{title:'资料可信度与任务适配的学习目标',imagePrompt:''})]});
+  await seed('ppt_outline','ppt',2,{pptPages:[p(1,{keyContent:['须用真实记录辨认本节的范围证据']})]});
   let firstRound=true, calls=[],drawings=0;
   const client={purpose:'visual_world',chatJson:async({userPrompt})=>{
     if(userPrompt.startsWith('{')){
@@ -57,8 +58,8 @@ async function run() {
         if(p.pageNumber===12)assert.equal(anchors[1].name,'望远镜');
         if(p.pageNumber===13)assert.equal(anchors[1].name,'噪声仪');
         return {pageNumber:p.pageNumber,route:p.pageNumber===12?'none':p.pageNumber===13?'diagram':p.pageNumber===14?'none':'ai',reason:p.pageNumber===14?'学习目标文字说明即可':'以本页教学关系选择表现方式',
-          exception:p.pageNumber===12?{kind:'unsafe_or_misleading',evidenceId:'D',risk:'以不明条件拍摄的观测记录代替实际测量，会误导学生相信已核实数据'}:
-            p.pageNumber===13?{kind:'exact_structure',evidenceId:'D',risk:'仪器接线须逐一对应端子；凭空画出的连接会导致学生误解操作顺序。'}:null,
+          exception:p.pageNumber===12?{kind:'unsafe_or_misleading',evidenceId:'D',pageConstraint:'观测记录须由实拍核实',risk:'以不明条件拍摄的观测记录代替实际测量，会误导学生相信已核实数据'}:
+            p.pageNumber===13?{kind:'exact_structure',evidenceId:'D',pageConstraint:'逐个端子必须核对仪器接线',risk:'仪器接线须逐一对应端子；凭空画出的连接会导致学生误解操作顺序。'}:null,
           teachingUnderstanding:'本页区分试点需求中有据可查的条目与待客户补充的条目。',teachingUse:'通过比较试点卡的已确认项与未确认项，辨认本页待确认信息。',evidenceIds:['D',row.id]};
       })};
     }
@@ -219,7 +220,7 @@ async function run() {
   let draftCalls=0;
   const draftClient={chatJson:async({userPrompt})=>{const u=JSON.parse(userPrompt);draftCalls++;
     assert.equal(u.sourceStatus,'pending');assert.equal(u.pages[0].evidence[0].name,'待教师复核的教学设计草稿');
-    return {uses:[{pageNumber:1,route:'none',exception:{kind:'unsafe_or_misleading',evidenceId:'D',risk:'无可核实的业务实证而画成已确认的客户单据会混淆教学假设与真实记录。'},reason:'仅留文字以免误解为实证',teachingUnderstanding:'辨清新资料中的具体任务边界',
+    return {uses:[{pageNumber:1,route:'none',exception:{kind:'unsafe_or_misleading',evidenceId:'D',pageConstraint:'须用真实记录辨认本节的范围证据',risk:'无可核实的业务实证而画成已确认的客户单据会混淆教学假设与真实记录。'},reason:'仅留文字以免误解为实证',teachingUnderstanding:'辨清新资料中的具体任务边界',
       teachingUse:'由老师以文字核对边界；本页不需要插图',evidenceIds:['D']}]};}};
   const draftPayload={notebookId,lessons:[2],pageKeys:[{lessonNumber:2,pageId:'p1'}]};
   const blocked=await planCourse({db,payload:draftPayload,makeClient:()=>draftClient});

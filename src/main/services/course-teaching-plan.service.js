@@ -147,7 +147,7 @@ function parseUses(raw,pages) {
     const evidence=[...new Set(proposed.evidenceIds)].map(id=>available.get(id));
     const policy=pageRoutePolicy(target.p);
     if(!['ai','diagram','none'].includes(proposed.route)) continue;
-    const exemption=proposed.route!=='ai' && supportedException(proposed.exception,proposed.route,evidence);
+    const exemption=proposed.route!=='ai' && supportedException(proposed.exception,proposed.route,evidence,target.p.title+' '+review.pageContent(target.p));
     const route=policy.locked ? policy.route : exemption ? proposed.route : 'ai';
     const needsDrawablePurpose=route==='ai' && proposed.route!=='ai';
     const reason=policy.locked || needsDrawablePurpose ? policy.reason : exemption ? proposed.exception.risk.trim() : clip(proposed.reason,400);
