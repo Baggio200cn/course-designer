@@ -214,6 +214,7 @@ async function postJsonWithRetry(url, apiKey, body, options = {}) {
   const _kind = /images\/generations/.test(String(url)) ? 'image' : 'text';
   try {
     const result = await _postJsonWithRetryInner(url, apiKey, body, options);
+    require('../../server/moma-usage').observe(url, body, result, Date.now()-_t0);
     if (typeof global.__yukeUsageHook === 'function') {
       try {
         global.__yukeUsageHook({ kind: _kind, url: String(url), apiKey, tokensIn: Number(result?.usage?.prompt_tokens) || 0, tokensOut: Number(result?.usage?.completion_tokens) || 0 });
@@ -223,6 +224,7 @@ async function postJsonWithRetry(url, apiKey, body, options = {}) {
     _aiHealthMark(_kind, true);   // B6：成功清零连续失败计数
     return result;
   } catch (err) {
+    require('../../server/moma-usage').observe(url, body, null, Date.now()-_t0, err);
     try { require('./trace').record({ url, body, error: err, ms: Date.now() - _t0, ok: false, kind: _kind }); } catch (_) { /* 同上 */ }
     _aiHealthMark(_kind, false, err);   // B6：连续失败 ≥3 → 标记 degraded 并告警日志
     throw err;

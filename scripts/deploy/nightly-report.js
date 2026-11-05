@@ -305,8 +305,10 @@ async function main() {
   } catch (e) {
     evalSummary = ops.coverage([], require('../evals/cases').casesFor({ suite: 'smoke', split: 'all' }), [{ name: 'nightly-child', status: null, error: e.message }]);
   }
-  if (evalSummary.brokenSteps.length || ['infra', 'instrument', 'missing', 'skipped', 'pending'].some(k => evalSummary.counts[k])) instrBad();
-  if (evalSummary.counts.failed || evalSummary.counts.review) worse('🟡');
+  if (evalSummary.brokenSteps.length || ['infra', 'instrument', 'fixture-blocked', 'missing', 'skipped', 'pending'].some(k => evalSummary.counts[k])) instrBad();
+  if (evalSummary.counts.failed || evalSummary.counts.review || evalSummary.counts['generation-failed'] ||
+      (evalSummary.controls || []).some(c => c.status !== 'expected-reject')) worse('🟡');
+  if (evalSummary.regression?.status === 'instrument' || (evalSummary.regression?.rows || []).some(r => r.status !== 'passed')) worse('🟡');
   if (evalSummary.brokenSteps.length) evalSummary.complete = false;
   try {
     ops.collectOps({ reportsDir: REPORTS, day: TODAY, findings, evalSummary, version: require(path.join(ROOT, 'package.json')).version }).forEach(add);

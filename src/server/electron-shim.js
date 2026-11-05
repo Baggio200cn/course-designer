@@ -130,6 +130,7 @@ class DbProxy {
       get(_t, prop) {
         if (prop === '__isProxy') return true;
         const real = dbFor(ctx.currentUserId());
+        if (prop === 'getApiKey') return key=>require('./moma-policy').readPinnedKey(real,key,ctx.current());
         const v = real[prop];
         return typeof v === 'function' ? v.bind(real) : v;
       },

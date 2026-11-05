@@ -54,6 +54,11 @@ function register(ipcMain, getDeps) {
       const nb = await db.getNotebookById(notebookId);
       if (!nb) return { success: false, error: 'Notebook not found' };
       const courseName = String(payload.courseName || nb.name || '课程');
+      const existing = await require('../../services/ppt-page-writeback.service').outlineFor(db,notebookId,ln);
+      if (existing && (existing.confirmed || (existing.content?.pptPages || existing.content?.pages || []).some(p=>p.imagePath || p.imageUrl))) {
+        if (existing.dirty) return {success:true,data:{ok:false,noRetry:true,kept:true,error:'本节已有成品但上游已变化，请先复核；批量保留原课件'}};
+        return good({kept:true, artifactId:existing.id, warn:'本节已有确认课件或配图，批量保留'});
+      }
       const design = await confirmedDesignFor(db, notebookId, ln);
       if (!design) return { success: true, data: { ok: false, noRetry: true, error: `第${ln}节无已确认教学设计` } };
       const lm = lessonMetaFromDesign(design);
@@ -85,7 +90,7 @@ function register(ipcMain, getDeps) {
       try {
         const qa = await invokeHandler('v2:assessPptPagesQuality', { pages, lessonNumber: ln });
         const blocks = (qa && qa.data && qa.data.blocks) || [];
-        if (qa && qa.success && blocks.length) return bad(`质检未过需重试：${blocks.slice(0, 2).join('；')}${blocks.length > 2 ? ` 等${blocks.length}项` : ''}`);
+        if (qa && qa.success && blocks.length) return {success:true,data:{ok:false,noRetry:true,error:`质检未过需重试：${blocks.slice(0, 2).join('；')}${blocks.length > 2 ? ` 等${blocks.length}项` : ''}；请先在本节审阅，批量不会重做已保存课件。`}};
       } catch (_) { /* 质检异常不阻断 */ }
       return good({ warn: warnParts.join('；') || undefined, pages: pages.length });
     } catch (e) { return { success: false, error: e.message }; }

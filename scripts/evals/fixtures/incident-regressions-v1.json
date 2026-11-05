@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "cases": [
+    {"id":"theme-precondition","lineage":"nightly-ppt-reference-gate","split":"regression","source":"2026-11-05 夜巡正向课件题","expected":"缺风格确认或三类参考时零付费，归考卷前置阻塞","check":"preflight"},
+    {"id":"judge-citation","lineage":"nightly-lecture-coverage","split":"regression","source":"2026-11-05 广纺织讲稿 J-coverage","expected":"不足两条正文引用时保留判官失败证据，不判课程失败","check":"citation"},
+    {"id":"kimi-temperature","lineage":"cwc-reference-analysis","split":"regression","source":"CWC 课件参考解读 400 测试记录","expected":"Kimi 请求省略不支持的温度参数，兼容其他模型","check":"provider"},
+    {"id":"moma-timeout","lineage":"cwc-storyboard-partial","split":"regression","source":"CWC 配图重排上游超时测试记录","expected":"保留成功组，标明缺页，停止后续付费调用","check":"batch"},
+    {"id":"seedance-refused","lineage":"cwc-preview-video","split":"regression","source":"CWC 15 秒示意视频 403 测试记录","expected":"区分创建拒绝与生成中任务，避免重复提交","check":"media"},
+    {"id":"jojo-edit","lineage":"cwc-jojo-agent","split":"regression","source":"CWC 多轮对话编辑测试记录","expected":"讨论不写稿，老师明确改单镜头时保留其他内容","check":"jojo"}
+  ]
+}

@@ -157,7 +157,7 @@ class ImageGeneratorService {
     }
     fs.mkdirSync(outputDir, { recursive: true });
     const stamp = Date.now();
-    const baseName = sanitizeFileName(`${sceneType}-${model}-${stamp}`);
+    const baseName = sanitizeFileName(`${sceneType}-${stamp}-${require('crypto').randomUUID()}-${model}`);
     const filePath = path.join(outputDir, `${baseName}.png`);
 
     if (imageBase64) {
@@ -239,13 +239,13 @@ class ImageGeneratorService {
         }
       }
       try {
-        response = await postJson(`${baseURL}/images/generations`, apiKey, body, retries);
+        response = await postJson(`${baseURL}/images/generations`, apiKey, body, 0);
       } catch (imgErr) {
-        if (refDataUri) {
+        if (refDataUri && /\b400\b/.test(String(imgErr.message)) && /(?:unsupported|not supported|不支持).{0,30}(?:reference|image|参考图)|(?:reference|image|参考图).{0,30}(?:unsupported|not supported|不支持)/i.test(String(imgErr.message))) {
           console.warn('[image-gen] 带参考图请求失败（' + String(imgErr.message || '').slice(0, 120)
             + '），去掉参考图回退纯文生图重试一次');
           delete body.image;
-          response = await postJson(`${baseURL}/images/generations`, apiKey, body, retries);
+          response = await postJson(`${baseURL}/images/generations`, apiKey, body, 0);
         } else {
           throw imgErr;
         }

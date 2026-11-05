@@ -50,7 +50,7 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
   // ③ 接线
   const pp = read('src/main/script/ppt-pipeline-v2.js');
-  ok(/async function generateVisualStoryboard\(\{ aiClient, pages, courseName, lessonTopic, courseContext = \{\}, visualWorld = null, strict = false, overviewPages = pages, completedBoard = null \}\)/.test(pp) && /const libBlock = vwMode === 'course' \? '' : pickMetaphorLibrary\(/.test(pp) && /anchors: Array\.isArray\(b\.anchors\)/.test(pp), '③ 叙事板生成器：带 visualWorld / strict；本课优先不再注入生活隐喻库；解析 anchors');
+  ok(/async function generateVisualStoryboard\(\{ aiClient, pages, courseName, lessonTopic, courseContext = \{\}, visualWorld = null, strict = false, overviewPages = pages, completedBoard = null, courseScenes = \[\] \}\)/.test(pp) && /const libBlock = vwMode === 'course' \? '' : pickMetaphorLibrary\(/.test(pp) && /anchors: Array\.isArray\(b\.anchors\)/.test(pp), '③ 叙事板生成器：带 visualWorld、整课画面记录与 strict；本课优先不注入生活隐喻库；解析 anchors');
   ok(/async function generateStoryboardAudited\(/.test(pp) && /vwSvc\.reworkStoryboard\(\{ board, pages, vw: visualWorld, generate, log \}\)/.test(pp) && /const \{ board: storyboard, receipt: visualReceipt \} = await generateStoryboardAudited\(/.test(pp) && /visualReceipt: \(typeof visualReceipt/.test(pp) && /visualWorld = null,\s+\/\/ 2026-09-08 本课视觉世界/.test(pp), '③ 规划管线：叙事板走审计 + 定点重排，账单随 rawPlan.visualReceipt');
   const ph = read('src/main/ipc/v2/ppt.handlers.js');
   ok(/async function ensureVisualWorld\(db, notebookId, wf/.test(ph) && /visualWorld = await ensureVisualWorld\(db, notebookId, wf0/.test(ph) && /const \{ generateStoryboardAudited, withConcurrency \} = require/.test(ph) && /ipcMain\.handle\('v2:saveVisualWorld'/.test(ph) && /ipcMain\.handle\('v2:buildVisualWorld'/.test(ph) && /refSubjects/.test(ph), '③ handler：规划 / 「AI 重排」都读锚点库（没有就零 AI 种子落库）；保存 / AI 抽取两个通道；参考图主体进抽取');
@@ -79,7 +79,7 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const panel = read('src/renderer/src/v2/workbench/VisualWorldPanel.jsx');
   ok(/REALM_IN\[realm\] \|\| 'craft'/.test(panel) && /｜案例/.test(panel) && /制作 \{parsed\.filter/.test(panel), '③ 面板：第三段「案例」标两界，计数分开显示');
   ok(/data-testid="visual-world-text"/.test(panel) && /data-testid="visual-world-mode"/.test(panel) && /api\.saveVisualWorldV2\(\{ notebookId, anchors: parsed, mode: vw\.mode,/.test(panel) && /api\.buildVisualWorldV2\(\{ notebookId, replace: true \}\)/.test(panel) && /window\.confirm\(/.test(panel) && /<VisualWorldPanel api=\{api\} notebookId=/.test(read('src/renderer/src/v2/PptStage.jsx')), '③ 面板：一行一锚点可编辑、档位下拉、AI 抽取；挂在课件参考视图（拍板③）');
-  ok(/data-testid="ppt-regen-all-images"/.test(read('src/renderer/src/v2/PptStage.jsx')) && /handleBatchGenerateImages\(\{\}\); \}\}/.test(read('src/renderer/src/v2/PptStage.jsx')), '③ 课件区有「全部节重新配图」（锚点库改后跨节重出，走预检弹窗 + AI 重排）');
+  ok(/data-testid="ppt-regen-all-images"/.test(read('src/renderer/src/v2/PptStage.jsx')) && /handleBatchGenerateImages\(\{replaceExisting:true\}\)/.test(read('src/renderer/src/v2/PptStage.jsx')) && /Number\(p\._lessonNumber\)>1/.test(read('src/renderer/src/v2/V2App.jsx')), '③ 跨节重配必须明确选择，保留第1节，普通生成只补缺');
   ok(/"subjects": \[/.test(read('prompts/ppt-reference-image-style.md')) && /只用于建本课取材锚点库/.test(read('prompts/ppt-reference-image-style.md')), '③ 参考图解读多 subjects（主体进锚点库，directive 仍不含具体物体）');
   const sb = read('prompts/ppt-visual-storyboard.md');
   ok(/距离适中（仅在没有「取材档」说明时适用）/.test(sb) && /"anchors": \["visual 里逐字用到的本课锚点词/.test(sb) && /限制的是"泛全景"/.test(sb), '③ 叙事板 system prompt：距离适中 / 行业场景 ≤2 页让位给取材档');

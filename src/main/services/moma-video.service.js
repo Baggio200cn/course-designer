@@ -64,7 +64,7 @@ async function generateMomaVideo({ db, app, prompt, notebookId, durationSec, wit
         });
         if (!r.ok) throw new Error(`MoMA视频查询HTTP ${r.status}，任务${task.id}已保留`);
         const state = await r.json(); task.status = state.status; task.usage = state.usage || null; save();
-        if (state.status === 'completed') { done = true; break; }
+        if (state.status === 'completed') { require('../../server/moma-usage').videoOutcome(task); done = true; break; }
         if (['failed', 'cancelled', 'canceled'].includes(state.status)) throw new Error(`MoMA视频任务${task.id}状态${state.status}`);
         if (!['queued', 'pending', 'in_progress'].includes(state.status)) throw new Error(`MoMA视频返回未知状态，任务${task.id}已保留`);
         await new Promise(resolve => setTimeout(resolve, 5000));

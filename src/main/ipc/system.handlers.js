@@ -270,14 +270,32 @@ function register(ipcMain, getDeps) {
 
   // ── API 密钥管理 ───────────────────────────────────────────────────────────
 
+  const policy = require('../../server/moma-policy');
+  const session = () => require('../../server/context').current();
+  for (const [channel, run] of Object.entries({
+    'settings:momaPolicy': (args) => policy.describe(getDeps().db, session(), args.scope),
+    'settings:applyMomaPolicy': (args) => policy.apply(getDeps().db, session(), args),
+    'settings:momaUsage': (args) => require('../../server/moma-usage').report(session(), args),
+  })) {
+    ipcMain.handle(channel, async (_event, args = {}) => {
+      try { return { success:true, data:await run(args || {}) }; }
+      catch (error) { return { success:false, error:error.message }; }
+    });
+  }
   ipcMain.handle('settings:saveApiKey', async (event, { provider, apiKey }) => {
     const { db } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
+      if (typeof provider !== 'string') throw Error('无效的配置项');
+      if (session()?.userId && (/^moma/i.test(provider) || /^ai_provider_/i.test(provider))) throw Error('请在 MoMA 页面授权整份模型配置');
+      if (session()?.userId && /^ark_(endpoint|model)/.test(provider)) {
+        const actor = policy.authority(session());
+        if (actor.school && !actor.admin) throw Error('请由本校管理员设置模型');
+      }
       if (provider === 'ai_provider') {
         if (!['ark', 'moma'].includes(apiKey)) throw new Error('请选择火山引擎或 MoMA');
         const tenant = require('../../server/context').current()?.userId;
-        if (tenant) {
+        if (tenant && process.env.YUKE_PG_URL) {
           const jobs = require('../jobs/job-store');
           for (const status of ['queued', 'running']) {
             if ((await jobs.list({ tenant, status, limit: 1 })).length) throw new Error('当前有排队或运行任务，请完成或取消后再切换服务商');
@@ -288,7 +306,8 @@ function register(ipcMain, getDeps) {
           if (!String(await db.getApiKey(key) || '').trim()) throw new Error('请先保存所选平台的API密钥和文字模型，再启用');
         }
       }
-      await db.saveApiKey(provider, apiKey);
+      if (provider === 'ai_provider' && session()?.userId) await policy.selectProvider(db,session(),apiKey);
+      else await db.saveApiKey(provider, apiKey);
       return { success: true };
     } catch (error) {
       return { success: false, error: error.message };
@@ -300,7 +319,8 @@ function register(ipcMain, getDeps) {
     try {
       if (!db) throw new Error('Database not initialized');
       const apiKey = await db.getApiKey(provider);
-      return { success: true, data: apiKey };
+      const redact = session()?.userId && policy.SECRETS.includes(provider);
+      return { success: true, data: redact && apiKey ? '••••••••' : apiKey };
     } catch (error) {
       return { success: false, error: error.message };
     }

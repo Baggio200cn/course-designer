@@ -26,6 +26,7 @@ const { buildPptContext } = require('../../agent/context-builder');  // Phase-5D
 // 2026-09-29：课件参考服务器端单一闸门 + 版式模式单一判定
 const { checkPptReferenceGate, confirmedCounts } = require('../../services/ppt-reference-gate.service');
 const { pptStyleModePatch, isPptStyleMode, pptLayoutByPageType } = require('../../../shared/teaching-mode');
+const scenes = require('../../services/course-scene-plan.service');
 
 /**
  * 2026-05-16 v4.2.0 Phase A'-3：serializeDesignAsScript 已退休
@@ -101,7 +102,15 @@ function register(ipcMain, getDeps) {
 
   // 生成 PPT 页面候选内容（AI 调用，由 v2Runtime 管理重试和状态）
   ipcMain.handle('v2:generatePptPageCandidates', async (event, payload = {}) => {
-    const { v2Runtime } = getDeps();
+    const { db, v2Runtime } = getDeps();
+    const ln=Number(payload.lessonNumber || payload.page?._lessonNumber || payload.page?.lessonNumber);
+    if (ln && db?.listArtifacts) {
+      const arts = await db.listArtifacts({notebookId:Number(payload.notebookId),type:'ppt_outline',stage:'ppt'});
+      const latest = scenes.pagesOf(scenes.activeOutlines(arts).get(ln)).find(p=>String(p.id)===String(payload.page?.id));
+      if (['pending','unknown'].includes(latest?.visualReview?.generationOrder?.status)) {
+        return {success:false,noRetry:true,error:'本页上一笔生图订单仍待核对，请先核对平台订单'};
+      }
+    }
     return v2Runtime.generatePptPageCandidates(payload);
   });
 
@@ -431,14 +440,21 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
       const lessons = [...new Set((Array.isArray(payload.lessons) ? payload.lessons : []).map(Number).filter(Boolean))];
-      if (!notebookId || !lessons.length) return { success: false, error: '缺 notebookId / lessons' };
+      if (!notebookId) return { success: false, error: '缺 notebookId' };
       const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
+      if (payload.courseGallery) return {success:true, data:await scenes.gallery(db,notebookId)};
+      if (payload.courseGalleryAction) {
+        const {editCourseImage} = require('../../services/course-scene-editor.service');
+        const result = await editCourseImage(db, payload, p => getDeps().v2Runtime.generatePptPageCandidates(p));
+        return {success:true, data:result};
+      }
+      if (!lessons.length) return { success:false, error:'缺 lessons' };
       // F59：只返回新提示词不落库；2026-09-08 起走 generateStoryboardAudited（内部仍是 generateVisualStoryboard + 取材审计 + 定点重排）
       const { generateStoryboardAudited, withConcurrency } = require('../../script/ppt-pipeline-v2');
-      const kgSvc = require('../../services/knowledge-graph.service');
       const arts = await db.listArtifacts({ notebookId }) || [];
-      const byLesson = kgSvc.latestByLesson(arts, 'ppt_outline');
+      const byLesson = scenes.activeOutlines(arts);
+      const sceneLedger = scenes.sceneMap(arts);
       const visualWorld = (await db.getWorkflowState(notebookId))?.visualWorld || { anchors: [], mode: 'auto' };
       const vr = require('../../../shared/ppt-visual-review');
       const worldFingerprint = require('../../services/visual-world.service').worldFingerprint(visualWorld);
@@ -471,6 +487,7 @@ function register(ipcMain, getDeps) {
           courseName: notebook.name || '课程',
           lessonTopic: String(artifact?.content?.lessonContext?.topic || artifact?.metadata?.topic || ''),
           courseContext,
+          courseScenes: scenes.otherLessons(sceneLedger, ln),
           visualWorld: require('../../services/visual-world.service').worldForLesson(visualWorld, ln),
         });
         if (receipt) receipts[ln] = receipt;
@@ -481,6 +498,11 @@ function register(ipcMain, getDeps) {
           reviewedPages.push(next);
           if (next.visualReview.route === 'ai') { prompts[p.id] = next.imagePrompt; boardPages++; }
         }
+        // Include the just-planned group before the next lesson; keep unselected pages for partial replans.
+        const replacements = reviewedPages.filter(p => p._lessonNumber===ln);
+        const replaced = new Set(replacements.map(p => Number(p.pageNumber)));
+        sceneLedger.set(ln,[...(sceneLedger.get(ln)||[]).filter(row=>!replaced.has(row.pageNumber)),
+          ...replacements.filter(p=>vr.routePage(p)==='ai' && p.imagePrompt).map(p=>scenes.sceneRow(p,ln))]);
       });
       return { success: true, data: { prompts, count: boardPages, receipts, pages:reviewedPages, counts:vr.counts(reviewedPages), warning: pausedReason ? `编排已暂停，已返回的新方案保留；其余页标为待修订，不沿用旧词。${pausedReason}` : '' } };
     } catch (e) {
@@ -696,6 +718,7 @@ function register(ipcMain, getDeps) {
           sourceMode,
           visualWorld,
           storyboardAiClient: await createAiClient(payload, 'visual_world'),
+          courseScenes: scenes.otherLessons(scenes.sceneMap(await db.listArtifacts({notebookId, type:'ppt_outline', stage:'ppt'})), lessonMeta?.lessonNumber),
           // 2026-10-01 步骤页版式迁进学校规范包：页型 → 默认版式按本课程的规范包（课程快照优先 → 内置判定），只经 teaching-mode 门面
           pptLayoutByPageType: pptLayoutByPageType(notebook || {}),
           adultLearners: require('../../../shared/teaching-mode').isAdultLearners(notebook || {}),   // 2026-10-04 成人学员不称「同学们」

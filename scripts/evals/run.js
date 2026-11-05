@@ -17,7 +17,7 @@
  *
  *   已知与线上不同处（记入每次运行的 meta，改变任何一项 = 成绩不可比）：
  *     · 检索只走关键词（YUKE_VECTOR_RETRIEVAL=0；线上有向量索引时走混合检索）；
- *     · 非五段法课程的三类课件参考用夹具里的固定文本（线上是老师上传并确认的）；
+ *     · 正向课件题只使用按课程单独确认、带来源指纹的冻结参考；
  *     · 课程级事实仅使用冻结夹具中已有的事实，并在建课后显式写入。
  *
  * 用法：
@@ -34,7 +34,8 @@ const crypto = require('crypto');
 
 const ROOT = path.resolve(__dirname, '../..');
 const R = (p) => require(path.join(ROOT, p));
-const { casesFor, courseFixture, anchorPath, loadAnchor, DEFAULT_TEXT_EP } = require('./cases');
+const { casesFor, courseFixture, anchorPath, loadApprovedAnchor, DEFAULT_TEXT_EP } = require('./cases');
+const { preflight, referenceSnapshot } = require('./fixture-preflight');
 const graders = require('./graders');
 const { gradeCtxOf, repairsOf } = require('./context');
 
@@ -72,7 +73,7 @@ function createFingerprint(config, root = ROOT) {
   const groups = Object.fromEntries(Object.entries(manifests).map(([name, files]) => [name, { digest: sha(JSON.stringify(files)), files }]));
   const settings = { ...config, cases: [...config.cases].sort((a, b) => a.id.localeCompare(b.id, 'en')),
     runtime: { node: process.version, platform: process.platform, arch: process.arch },
-    retrieval: 'keyword-only', references: 'frozen-course-fixtures', courseFacts: 'frozen-fixture-after-create',
+    retrieval: 'keyword-only', references: 'independently-approved-course-reference-snapshots', courseFacts: 'frozen-fixture-after-create',
     modelRevision: config.modelRevision || 'unverified-provider-deployment',
   };
   const digest = sha(JSON.stringify({ version: FINGERPRINT_VERSION, settings, groups }));
@@ -109,6 +110,7 @@ function prepareRun(out, fingerprint, meta) {
 }
 
 function progressVerdict(c, r) {
+  if (r.errorKind === 'fixture-blocked') return '正向考题前置资料未就绪，未评分';
   if (r.skipped) return `跳过（${r.skipped}）`;
   if (r.errorKind === 'infra') return `失败[infra] ${String(r.error || '').slice(0, 60)}`;
   if (r.errorKind === 'instrument' || r.instrument || (r.grade && (r.grade.instrumentErrors || []).length)) return '不可判定[运行器仪器问题]';
@@ -200,14 +202,28 @@ async function main() {
   if (!['full', 'smoke'].includes(arg('suite', 'full')) || !['train', 'heldout', 'all'].includes(arg('split', 'all'))) throw new Error('suite / split 参数无效');
   const cases = casesFor({ suite: arg('suite', 'full'), split: arg('split', 'all'), products: listArg('products'), courses: listArg('courses'), lessons: listArg('lessons').map(Number) });
   if (!cases.length) throw new Error('没有匹配的考题');
+  const planned = preflight(cases);
+  if (process.argv.includes('--preflight-only')) {
+    process.stdout.write(JSON.stringify(planned, null, 2) + '\n');
+    return;
+  }
+  const blocked = new Map(planned.filter(row => row.status !== 'ready').map(row => [row.id, row]));
+  function blockedResult(c) {
+    const row = blocked.get(c.id);
+    return { artifact: null, errorKind: row.status, error: row.reason, preflight: row, calls: [] };
+  }
   const config = { textEndpoint: TEXT_EP, modelRevision: arg('model-revision'), repeats: REPEATS, suite: arg('suite', 'full'), split: arg('split', 'all'), cases };
   const fingerprint = createFingerprint(config);
   const metaFile = prepareRun(OUT, fingerprint, {
     startedAt: new Date().toISOString(), label: arg('label'), git: (() => { try { return require('child_process').execSync('git rev-parse --short HEAD', { cwd: ROOT }).toString().trim(); } catch (_) { return ''; } })(),
-    textEndpoint: TEXT_EP, repeats: REPEATS, suite: config.suite, split: config.split,
-    fidelityGaps: ['检索只走关键词', '非五段法课程的课件参考用夹具固定文本', '课程级事实仅用冻结夹具中已有数据'],
+    textEndpoint: TEXT_EP, provider: 'ark', repeats: REPEATS, suite: config.suite, split: config.split,
+    fidelityGaps: ['检索只走关键词', '课件只使用另行确认并冻结的课程参考', '课程级事实仅用冻结夹具中已有数据'],
   });
   const checkFingerprint = () => { if (createFingerprint(config).digest !== fingerprint.digest) throw new Error('运行期间文件/配置指纹变化，已停止；请使用新 --out 目录'); };
+  if (blocked.size === cases.length) {
+    await executeCases({ out: OUT, cases, repeats: REPEATS, fingerprint, checkFingerprint, runOne: blockedResult });
+    return;
+  }
 
   // ── 沙箱环境（与金样捕获同做法；区别：真 fetch、生产节流默认值）──
   for (const k of Object.keys(process.env)) if (/^YUKE_/.test(k)) delete process.env[k];
@@ -248,6 +264,7 @@ async function main() {
 
     /** 一道题：新租户 + 新课程 + 进度表 + 上游锚 → 生成 → 取产物 */
     async function runOne(c, repeat) {
+      if (blocked.has(c.id)) return blockedResult(c);
       const fx = courseFixture(c.course);
       const tenant = `YK-EVAL-${c.course}-${Date.now().toString(36)}-${(seq += 1)}`;
       const db = () => Pg.fromTenant(tenant);
@@ -270,30 +287,28 @@ async function main() {
       await invoke(tenant, 'v2:confirmSchedule', { notebookId: nbId, artifactId: schId });
 
       // 上游锚：除本题自己要生成的那份以外，全课的设计都放进去（真实使用时老师是先做完全课设计再做课件 / 讲稿）
-      const putDesign = async (ln, a, stub) => ctx.runAs({ userId: tenant }, () => db().createArtifact({
+      const putDesign = async (ln, a) => ctx.runAs({ userId: tenant }, () => db().createArtifact({
         notebookId: nbId, type: 'design_doc', stage: 'design', title: a.title || `教学设计 第${ln}节`, content: a.content, format: 'json', status: 'confirmed', confirmed: true,
-        metadata: { ...(a.metadata || {}), lessonNumber: ln, ...(stub ? { _evalStub: true } : {}) },
+        metadata: { ...(a.metadata || {}), lessonNumber: ln },
       }));
       let design = null; let prevHomework = null;
       if (c.product !== 'design') {
         for (const r of fx.schedule) {
           const ln = Number(r.session);
-          const a = loadAnchor(c.course, 'design', ln);
+          const a = loadApprovedAnchor(c.course, 'design', ln);
           if (ln === c.lesson) { if (!a) return { ...out, skipped: `缺上游锚：${path.relative(ROOT, anchorPath(c.course, 'design', ln))}` }; design = a; }
-          if (a) await putDesign(ln, a, false);
-          else if (ln === c.lesson + 1) await putDesign(ln, { title: `教学设计 第${ln}节`, content: { lessonMeta: { lessonNumber: ln, topic: r.content, totalHours: r.hours } }, metadata: { topic: r.content } }, true);   // 只为「下一讲主题」提供真标题
+          if (a) await putDesign(ln, a);
           if (ln === c.lesson - 1 && a) prevHomework = align.homeworkOf(a.content);
         }
       }
       let pagesAnchor = null;
       if (c.product === 'lecture') {
-        const p = loadAnchor(c.course, 'ppt', c.lesson);
+        const p = loadApprovedAnchor(c.course, 'ppt', c.lesson);
         if (!p) return { ...out, skipped: `缺上游锚：${path.relative(ROOT, anchorPath(c.course, 'ppt', c.lesson))}` };
         pagesAnchor = p;
         await ctx.runAs({ userId: tenant }, () => db().createArtifact({ notebookId: nbId, type: 'ppt_outline', stage: 'ppt', title: p.title || `课件 第${c.lesson}节`, content: p.content, format: 'json', status: 'confirmed', confirmed: true, metadata: { ...(p.metadata || {}), lessonNumber: c.lesson } }));
       }
       const notebook = await ctx.runAs({ userId: tenant }, () => db().getNotebookById(nbId));
-      const fivePhase = R('src/shared/teaching-mode.js').isFivePhaseCourse(notebook);
       // 上游输入随结果存档：成绩单按当前判据重判时用（context.gradeCtxOf）
       out.inputs = { design: design ? design.content : null, designConfirmation: design ? design.confirmation || null : null, pages: pagesAnchor ? (pagesAnchor.content.pptPages || pagesAnchor.content.pages || []) : [], prevHomework, nextTopic: nextRow ? nextRow.content : '' };
 
@@ -307,12 +322,16 @@ async function main() {
           if (!g || !g.success || !aId) out.error = (g && g.error) || '设计生成失败';
           else { const art = await ctx.runAs({ userId: tenant }, () => db().getArtifactById(Number(aId))); out.artifact = { title: art.title, content: art.content, metadata: art.metadata }; }
         } else if (c.product === 'ppt') {
-          if (!fivePhase && Array.isArray(fx.pptReferences)) await ctx.runAs({ userId: tenant }, () => db().upsertWorkflowState(nbId, { pptExternalReferences: fx.pptReferences }));
+          const snapshot = referenceSnapshot(c.course);
+          if (snapshot) await ctx.runAs({ userId: tenant }, () => db().upsertWorkflowState(nbId, { pptExternalReferences: snapshot.references }));
           const wf = (await ctx.runAs({ userId: tenant }, () => db().getWorkflowState(nbId))) || {};
           const gate = await ctx.runAs({ userId: tenant }, () => refGate.checkPptReferenceGate(db(), nbId, { notebook, wf }));
-          if (!gate.ok) out.error = `课件参考闸门未过：${gate.error}`;
+          if (!gate.ok) {
+            out.error = `课件参考闸门未过：${gate.error}`;
+            out.errorKind = 'fixture-blocked';
+          }
           else {
-            const payload = segs.pptPayloadFromDb({ notebookId: nbId, lessonNumber: c.lesson, courseName: notebook.name, wf, notebook, templateKey: 'magazine_editorial', refs: gate.refs });
+            const payload = segs.pptPayloadFromDb({ notebookId: nbId, lessonNumber: c.lesson, courseName: notebook.name, wf, notebook, refs: gate.refs });
             const r = await invoke(tenant, 'v2:pptLessonBatchStep', payload);
             const arts = await ctx.runAs({ userId: tenant }, () => db().listArtifacts({ notebookId: nbId }));
             const ppt = arts.filter((a) => a.stage === 'ppt' && a.type === 'ppt_outline' && a.status !== 'deleted' && Number(a.metadata && a.metadata.lessonNumber) === c.lesson).pop() || arts.filter((a) => a.stage === 'ppt' && a.type === 'ppt_outline' && a.status !== 'deleted').pop();
@@ -341,7 +360,7 @@ async function main() {
       // 管道检查：基础设施噪声不许混进成绩（网络 / 限流 / 5xx）→ 记 infra，不计分，下次续跑会重做
       const callErrs = calls.filter((x) => x.error || x.status >= 400).map((x) => `${x.status} ${x.error}`);
       if (out.error && (INFRA_RE.test(out.error) || callErrs.some((e) => INFRA_RE.test(e)))) out.errorKind = 'infra';
-      else if (out.error) out.errorKind = out.instrument ? 'instrument' : 'product';
+      else if (out.error && !out.errorKind) out.errorKind = out.instrument ? 'instrument' : 'product';
       if (out.artifact) {
         const gctx = gradeCtxOf({ case: c, artifact: out.artifact, inputs: out.inputs });
         out.grade = graders.grade(c.product, gctx);   // 当场判只为进度日志；成绩单以 report.js 按当前判据重判为准

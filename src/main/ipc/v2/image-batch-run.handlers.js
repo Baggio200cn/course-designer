@@ -21,7 +21,7 @@ const composite = require('../../services/slide-composite.service');
 const RUN_CHANNEL = 'v2:imageBatchRun';
 const jobsApi = () => (global.__yukeJobs && global.__yukeJobs.enabled ? global.__yukeJobs : null);
 // —— 与页面端 V2App.handleBatchGenerateImages 同一套（门禁逐字比对）——
-const RETRYABLE = /限流|繁忙|暂时不可用|请求过多|429|rate|too many|quota|并发|超时|timeout|ECONNRESET|fetch failed|network|503|502/i;
+const { RETRYABLE, pauseReason } = require('../../../shared/image-order-policy');
 const WAITS_S = [5, 15, 30];
 const MAX_ATTEMPTS = 4;
 const LANES = 2;
@@ -50,7 +50,7 @@ async function scheduleImages(pages, { hooks, lanes = LANES }) {
   const state = { done: [], failed: [], active: [], retry: null, aborted: false };
   hooks.onState && hooks.onState(state);
   let cursor = 0;
-  const shouldStop = () => Boolean(hooks.shouldStop && hooks.shouldStop());
+  const shouldStop = () => Boolean(state.pausedReason || (hooks.shouldStop && hooks.shouldStop()));
   const doSleep = hooks.sleepMs || ((ms) => sleep(ms, shouldStop));
   async function runOne(page) {
     const id = pageKey(page);
@@ -63,6 +63,8 @@ async function scheduleImages(pages, { hooks, lanes = LANES }) {
         if (shouldStop()) { state.aborted = true; res = null; break; }
         try { res = await hooks.runPage(page, attempt + 1); } catch (e) { res = { ok: false, error: (e && e.message) || String(e) }; }
         if (res.ok) break;
+        const hold = pauseReason(res);
+        if (hold) { state.pausedReason = hold; break; }
         if (!RETRYABLE.test(String(res.error || '')) || attempt === MAX_ATTEMPTS - 1) break;
         const waitMs = WAITS_S[attempt] * 1000;
         state.retry = { pageNumber: page.pageNumber, lessonNumber: Number(page._lessonNumber) || null, waitMs, error: String(res.error || '').slice(0, 200) };
@@ -107,6 +109,25 @@ function register(ipcMain, getDeps) {
         if (!pages.length) return { success: false, error: '上次的配图已经全部完成，没有要续的' };
       }
       pages = pages.filter((p) => p && p.id != null).map(cleanPage);
+      if (base.scope?.protectExisting && !payload.resumeRunId) {
+        const all = await getDeps().db.listArtifacts({ notebookId });
+        const plans = require('../../services/course-scene-plan.service');
+        const outlines = plans.activeOutlines(all);
+        const cached = {listArtifacts:async({type})=>all.filter(a=>a.type===type)};
+        const latest = new Map();
+        for (const ln of new Set(pages.map(p=>Number(p._lessonNumber)))) {
+          const outline = outlines.get(ln);
+          if (!outline) throw new Error(`第${ln}节课件已变化，请刷新`);
+          for (const p of await require('../../v2/ppt-page-image-resolver').attachPptPageImages(cached,notebookId,plans.pagesOf(outline),ln)) latest.set(ln+':'+p.id,p);
+        }
+        pages = pages.filter(p=>{
+          const fresh = latest.get(pageKey(p));
+          if (!fresh || fresh.title!==p.title) throw new Error('配图方案对应的页面已变化，请刷新');
+          if (['pending','unknown'].includes(fresh.visualReview?.generationOrder?.status)) throw new Error('请先核对本页上次生图订单');
+          const hasImage=Boolean(fresh.imagePath || fresh.imageUrl);
+          return !(hasImage && (base.scope.skipExisting!==false || Number(p._lessonNumber)===1));
+        });
+      }
       const visualReview = require('../../../shared/ppt-visual-review');
       const blocked = pages.find(p => visualReview.generationIssue(p));
       if (blocked) return {success:false,error:`P${blocked.pageNumber}: ${visualReview.generationIssue(blocked)}`};
@@ -125,7 +146,7 @@ function register(ipcMain, getDeps) {
         },
         idempotencyKey: `imagerun:${notebookId}`,
         scope: { notebookId, lessonNumber: null, stage: 'images' },
-        maxAttempts: 3,
+        maxAttempts: 1,
       });
       return { success: true, data: { runId: job.id, reused, total: pages.length } };
     } catch (e) { return { success: false, error: e.message }; }
@@ -178,7 +199,7 @@ function register(ipcMain, getDeps) {
     const progressOf = () => {
       const s = state || { done: [], failed: [], active: [] };
       const done = doneSet.size; const failCount = s.failed.length;
-      return { kind: 'images', step: done + failCount, total: pages.length, text: `配图已完成 ${done}/${pages.length}${failCount ? ` · 失败 ${failCount}` : ''}`, doneCount: done, failCount, failed: s.failed.slice(-50), active: s.active.length, retry: s.retry || null };
+      return { kind: 'images', step: done + failCount, total: pages.length, text: s.pausedReason || `配图已完成 ${done}/${pages.length}${failCount ? ` · 失败 ${failCount}` : ''}`, pausedReason:s.pausedReason || '', doneCount: done, failCount, failed: s.failed.slice(-50), active: s.active.length, retry: s.retry || null };
     };
     const flush = async () => { if (jb && typeof jb.setProgress === 'function') { try { await jb.setProgress(progressOf()); } catch (_) { /* ignore */ } } };
     const bump = () => { const now = Date.now(); if (now - last > 800) { last = now; void flush(); } else if (!pending) { pending = setTimeout(() => { pending = null; last = Date.now(); void flush(); }, 900); } };
@@ -232,6 +253,7 @@ function register(ipcMain, getDeps) {
     }
     const status = state.aborted ? 'cancelled' : (state.failed.length ? 'done_with_notes' : 'done');
     ev('finished', null, { status, done: doneSet.size, failed: state.failed.length, archiveNote });
+    if (state.pausedReason) throw Object.assign(new Error(`配图已暂停：${state.pausedReason}。已完成 ${doneSet.size}/${pages.length}，${state.failed[0]?.error || ''}`), {retryable:false});
     if (!state.aborted && state.failed.length && !doneSet.size) throw Object.assign(new Error(`配图全部失败（${state.failed.length}/${pages.length}）：${state.failed[0].error}`), { retryable: false });
     if (!state.aborted && state.failed.length) return { success: false, noRetry: true, error: `配图部分失败：${doneSet.size}/${pages.length}成功，${state.failed.length}失败；${state.failed[0].error}`, data: { status, done: doneSet.size, total: pages.length, failed: state.failed, archiveNote } };
     return { success: true, data: { status, done: doneSet.size, total: pages.length, failed: state.failed, aborted: state.aborted, archiveNote } };

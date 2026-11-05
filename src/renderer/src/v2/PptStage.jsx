@@ -1,4 +1,5 @@
 import ReferenceSlide from './ReferenceSlide';
+import CourseImageGallery from './CourseImageGallery';
 import ReferenceReceipt from './ReferenceReceipt';
 import referenceTheme from '../../../shared/reference-theme';
 import ReferenceThemeEditor from './ReferenceThemeEditor';
@@ -304,6 +305,12 @@ export default function PptStage({
   //   _lessonNumber 权威标签过滤**（bundle 逐页打的），标签缺失才退回偏移切片；
   //   过滤出 0 页时由下方界面显式提示刷新，绝不静默展示错的节。
   const _tagged = pages.some((p) => Number(p._lessonNumber) > 0);
+  const galleryLesson = (p,index) => {
+    if (p._lessonNumber) return Number(p._lessonNumber);
+    let offset=0;
+    for(const l of lessonList){ offset+=Number(l.pageCount)||0; if(index>=0 && index<offset) return Number(l.lessonNumber); }
+    return Number(viewLessonNumber || pptState.lessonContext?.lessonNumber) || null;
+  };
   const _vr = (viewLessonNumber && !_tagged && lessonList.length > 1) ? lessonRange(viewLessonNumber) : null;
   const visiblePages = viewLessonNumber
     ? (_tagged
@@ -982,7 +989,7 @@ export default function PptStage({
         >
           {batchProgress.running
             ? `生成中 ${batchProgress.current}/${batchProgress.total}…`
-            : viewLessonNumber ? `🖼 本节批量配图（第${viewLessonNumber}节）` : `🖼 一键生成全部配图`}
+            : viewLessonNumber ? `🖼 本节补缺配图（第${viewLessonNumber}节）` : `🖼 补齐缺少的配图`}
         </button>
         {/* 2026-08-20 老师反馈「9节课要一节一节点」：全部节一键补缺——只给缺图页生成，
             不管当前选中哪个目标节，也不重烧已配好的页。批量文本后的标准第二步。 */}
@@ -1029,16 +1036,16 @@ export default function PptStage({
             这颗走同一条路（预检弹窗 → 「AI 重排」按新锚点重写提示词 → 保存并生成），已有图会被替换。 */}
         {(() => {
           const _all = Array.isArray(pptState.pptPages) ? pptState.pptPages : [];
-          const _need = _all.filter((p) => p.needImage).length;
+          const _need = _all.filter((p) => p.needImage && Number(p._lessonNumber)>1).length;
           return (
             <button
               className="v2-btn"
               data-testid="ppt-regen-all-images"
-              onClick={() => { if (window.confirm(`全部节重新配图会替换 ${_need} 页已有的图（先进预检弹窗，点「AI 重排」按新锚点重写提示词，再保存生成）。继续？`)) handleBatchGenerateImages({}); }}
+              onClick={() => { if (window.confirm(`将重新规划第2节起的 ${_need} 页配图，包含已有成品。第1节保留。若只需补缺，请取消并选「全部节补缺配图」。继续预检？`)) handleBatchGenerateImages({replaceExisting:true}); }}
               disabled={batchProgress.running || busy || _need === 0}
-              title="遍历全部节、全部需配图页重新出图（替换已有图）——锚点库 / 风格参考改了以后用"
+              title="明确需要重做已有配图时使用；只补缺请选择补缺配图"
             >
-              🔁 全部节重新配图（{_need} 页）
+              🔁 重配其他课次（{_need} 页，保留第1节）
             </button>
           );
         })()}
@@ -1258,6 +1265,7 @@ export default function PptStage({
   const [gridViewMode, setGridViewMode] = React.useState('cards');   // 'cards' | 'list' | 'preview'
   // v4.3.3 新版：PPT 网格最大化预览（老师反馈撑满窗口）
   const [pptPreviewFs, setPptPreviewFs] = React.useState(false);
+  const galleryOpener = React.useRef(null);
   const renderGrid = () => {
     if (pages.length === 0) {
       return (
@@ -1322,7 +1330,7 @@ export default function PptStage({
           </span>
         ) : null}
         <span style={{ marginLeft: 'auto', fontSize: 11, color: '#94A3B8' }}>
-          {viewLessonNumber ? `第${viewLessonNumber}节 ` : ''}共 {visiblePages.length} 页 · 点击任一页进入精修
+          {viewLessonNumber ? `第${viewLessonNumber}节 ` : ''}共 {visiblePages.length} 页 · {gridViewMode === 'preview' ? '点击缩略图放大配图' : '点击任一页进入精修'}
         </span>
         {/* v4.3.3 新版 · 最大化预览（视觉预览 / 信息卡片视图下都可触发） */}
         <span style={{ marginLeft: 8 }}>
@@ -1453,7 +1461,8 @@ export default function PptStage({
               <button
                 key={page.id}
                 className="ppt-thumb-card"
-                onClick={() => enterEdit(page.id)}
+                aria-label={`放大 P${page.pageNumber} ${page.title || ''}`}
+                onClick={() => galleryOpener.current?.open({...page,_lessonNumber:galleryLesson(page,pages.indexOf(page))})}
                 style={{ '--accent': accent }}
               >
                 <div className="ppt-thumb-preview" style={{ position: 'relative', overflow: 'hidden' }}>
@@ -2532,6 +2541,10 @@ export default function PptStage({
       ) : null}
 
       {/* ══ ③ 批量配图 ══ 2026-08-12 老师拍板：顶栏工作台解散归位；F53b 移到复核后 */}
+      {!editMode && <CourseImageGallery key={selectedNotebookId} openAtRef={galleryOpener} notebookId={Number(selectedNotebookId || pptState.notebookId)}
+            api={api} toLocalImgSrc={toLocalImgSrc} onPageChanged={page=>setPptState(prev=>({...prev,
+              pptPages:(prev.pptPages || []).map((p,i)=>galleryLesson(p,i)===Number(page._lessonNumber) && String(p.id ?? p.pageId)===String(page.id ?? page.pageId)
+                ? {...p,imageUrl:page.imageUrl,imagePath:page.imagePath,cutoutImagePath:page.cutoutImagePath,compositeImagePath:page.compositeImagePath,imagePrompt:page.imagePrompt,visualReview:page.visualReview} : p)}))}/>}
       {!editMode ? (
         <StageSection
           step={3}

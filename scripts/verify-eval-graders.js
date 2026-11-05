@@ -162,7 +162,7 @@ const reportSrc = fs.readFileSync(path.join(ROOT, 'scripts/evals/report.js'), 'u
 const runSrc = fs.readFileSync(path.join(ROOT, 'scripts/evals/run.js'), 'utf8');
 ok(/const train = scored\.filter\(\(r\) => r\.split === 'train'\)/.test(reportSrc) && /REVEAL \|\| r\.split === 'train'/.test(reportSrc) && /留出题，不显示判定/.test(runSrc), '成绩单的判据失败榜与逐题明细只含训练题（--reveal-heldout 才出）；运行日志不显示留出题判定');
 ok(/gradeCtxOf\(r\)/.test(reportSrc) && /graders\.grade\(c\.product, gctx\)/.test(reportSrc), '成绩单按当前判据对存档产物重判（判据修了 bug 不用重新生成）');
-ok(/errorKind === 'infra'/.test(reportSrc) && /INFRA_RE/.test(runSrc), '基础设施失败（网络 / 限流）不计分，续跑会重做');
+ok(require('./evals/fixture-preflight').noArtifactKind({ errorKind: 'infra' }) === 'infra' && /INFRA_RE/.test(runSrc), '基础设施失败（网络 / 限流）不计分，续跑会重做');
 ok(fs.existsSync(path.join(ROOT, 'scripts/evals/build-fixtures.js')) && /--check/.test(fs.readFileSync(path.join(ROOT, 'scripts/evals/build-fixtures.js'), 'utf8')), '夹具由脚本从素材原件生成，带 --check（解析器升级会让考题变样时能发现）');
 
 console.log('\n⑥ 成绩单真实计分路径（临时副本、零 API）');

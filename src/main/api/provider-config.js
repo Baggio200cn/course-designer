@@ -39,11 +39,13 @@ function normalizeModelName(model) {
  */
 async function resolveProviderConfig({ payload = {}, db, purpose }) {
   const savedProvider = await db?.getApiKey?.('ai_provider');
-  const provider = String(savedProvider || payload.provider || 'ark').trim().toLowerCase();
+  const account = require('../../server/context').currentUserId();
+  const provider = String(savedProvider || (!account && payload.provider) || 'ark').trim().toLowerCase();
   if (savedProvider && !['ark', 'moma'].includes(provider)) throw new Error('生成服务商配置无效，请重新选择');
   if (provider === 'moma') {
     // Legacy pages still send Ark model aliases: never reuse those credentials/model IDs.
-    const explicitMoma = payload.provider === 'moma' ? payload : {};
+    // Account requests always resolve their authorized saved profile.
+    const explicitMoma = !account && payload.provider === 'moma' ? payload : {};
     const config = await require('./moma-config').resolveMomaConfig({ payload: explicitMoma, db, purpose });
     if (!config.apiKey || !config.endpointId) throw new Error('MoMA 密钥或模型未配置，请先保存 MoMA 设置；未回退火山引擎');
     config.visionEndpointId = String(await db?.getApiKey?.('moma_model_vision') || '').trim();

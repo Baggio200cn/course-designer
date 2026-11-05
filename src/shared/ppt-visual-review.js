@@ -37,10 +37,11 @@ function makeReview(p, { world = {}, lessonNumber, board, reordering = false, fi
     concept: String(board?.concept || (!reordering && p.visualReview?.concept) || ''), hook: String(board?.hook || (!reordering && p.visualReview?.hook) || ''),
     sources: anchors.map(a => ({ term:a.term, sourceId:a.sourceId || '', sourceName:a.sourceName || '', evidence:a.evidence || '', purpose:a.why || '', grounding:a.grounding || '', lessonNumbers:a.lessonNumbers || [] })),
     issues, semanticStatus:'pending_teacher', imageStatus:'not_assessed',
-    teachingUse:!reordering ? String(p.visualReview?.teachingUse || '') : '', confirmed:false, reviewedSnapshot:'',
+    teachingUse:!reordering ? String(p.visualReview?.teachingUse || '') : '', reuseReason:!reordering ? String(p.visualReview?.reuseReason || '') : '', confirmed:false, reviewedSnapshot:'',
   };
   const next = { ...p, imagePrompt:prompt, visualReview:review };
   const old = p.visualReview;
+  if (old?.generationOrder) review.generationOrder = old.generationOrder;
   if (!reordering && old?.confirmed && old.reviewedSnapshot === snapshot(next) && old.worldFingerprint === fingerprint && stable(old.sources) === stable(review.sources)) {
     Object.assign(review, { teachingUse:old.teachingUse, confirmed:true, reviewedSnapshot:old.reviewedSnapshot, semanticStatus:'teacher_reviewed' });
   }
@@ -51,6 +52,7 @@ function isReviewed(p) {
   return Boolean(r?.confirmed && String(r.teachingUse || '').trim() && r.reviewedSnapshot === snapshot(p));
 }
 function generationIssue(p) {
+  if (['pending','unknown'].includes(p.visualReview?.generationOrder?.status)) return '本页上一笔生图订单仍待核对，请先核对平台，不能重复下单';
   const route=routePage(p);
   if (route==='pending') return '本页画面方案待修订，不能沿用旧提示词生成';
   if (p.visualReview?.version === 1 && !isReviewed(p)) return '请先核对本页来源、科学性与教学用途，再确认画面方案';

@@ -1,0 +1,10 @@
+[
+  {
+    "day": "2026-11-05",
+    "category": "confirmed-failure",
+    "keys": ["eval|fde-L2-ppt|failed", "eval|clean-L4-ppt|failed", "eval|gz-L5-ppt|failed"],
+    "detailPrefix": "课件参考闸门未过",
+    "display": "11/5更正为考卷阻塞，其他日期待核实",
+    "evidence": "docs/nightly-eval-correction-20261105.md"
+  }
+]

@@ -683,7 +683,7 @@ function pickMetaphorLibrary(matchText) {
   } catch (_) { return ''; }
 }
 
-async function generateVisualStoryboard({ aiClient, pages, courseName, lessonTopic, courseContext = {}, visualWorld = null, strict = false, overviewPages = pages, completedBoard = null }) {
+async function generateVisualStoryboard({ aiClient, pages, courseName, lessonTopic, courseContext = {}, visualWorld = null, strict = false, overviewPages = pages, completedBoard = null, courseScenes = [] }) {
   try {
     if (!aiClient || !Array.isArray(pages) || !pages.length) return null;
     const systemPrompt = require('../services/visual-world.service').assembleVisualPrompt('ppt-visual-storyboard');
@@ -705,6 +705,7 @@ async function generateVisualStoryboard({ aiClient, pages, courseName, lessonTop
       completedBoard?.size ? `## 已编排画面（不可重复主体，保留全节节奏）\n${JSON.stringify([...completedBoard].map(([page,b]) => ({page, method:b.method, visual:b.visual, anchors:b.anchors})))}` : '',
       JSON.stringify({ pageEvidence: pages.map(p => ({ page: p.pageNumber, content: String(p.visualSourceContent || p.keyContent || p.summary || '').slice(0, 1200) })) }),
       anchorBlock,
+      courseScenes.length ? '以下是其他课次已安排的画面与用途，仅供对照，不可当作本节事实来源。选择能解释本页知识点的对象与动作；仅更换拍摄角度仍雷同时，换一种表现教学关系的场景。同一工作对象确实需要再次出现时，在 concept 写清本节的新用途或状态。不得为了差异编造设备、数据或业务事实。\n' + JSON.stringify({otherLessonVisuals:courseScenes}) : '',
       strict ? '\n### ⚠ 这是定点重排：上一轮这几页的 visual 没有落在本课世界里。每页必须逐字用到 1–3 个锚点词，写进 anchors 字段。' : '',
       libBlock ? `\n## 隐喻库参考（第一期精选——优先选用或化用；有更贴合本页概念的自创意象也欢迎）\n${libBlock}` : '',
     ].filter(Boolean).join('\n');
@@ -727,14 +728,14 @@ async function generateVisualStoryboard({ aiClient, pages, courseName, lessonTop
 }
 
 /** Bounded groups, whole-lesson context, then the existing provenance check. */
-async function generateStoryboardAudited({ aiClient, pages, courseName, lessonTopic, courseContext = {}, visualWorld = null, log = (m) => console.log(m), allowPartial = false, onProgress, overviewPages = pages }) {
+async function generateStoryboardAudited({ aiClient, pages, courseName, lessonTopic, courseContext = {}, visualWorld = null, log = (m) => console.log(m), allowPartial = false, onProgress, overviewPages = pages, courseScenes = [] }) {
   const vwSvc = require('../services/visual-world.service');
   const { runStoryboardBatches } = require('../services/storyboard-batches');
   const requested = new Set(pages.map(p => Number(p.pageNumber)));
   const retained = new Map(overviewPages.filter(p => !requested.has(Number(p.pageNumber)) && p.imagePrompt?.trim())
     .map(p => [Number(p.pageNumber), { visual: p.imagePrompt, method: p.visualReview?.method || '' }]));
   const result = await runStoryboardBatches({ pages, onProgress, generate: (sub, completedBoard) =>
-    generateVisualStoryboard({ aiClient, pages: sub, overviewPages, completedBoard: new Map([...retained, ...completedBoard]), courseName, lessonTopic, courseContext, visualWorld }) });
+    generateVisualStoryboard({ aiClient, pages: sub, overviewPages, completedBoard: new Map([...retained, ...completedBoard]), courseName, lessonTopic, courseContext, visualWorld, courseScenes }) });
   if (result.failure && !allowPartial) throw new Error(result.failure.message);
   const board = result.board;
   const audit = vwSvc.auditStoryboard({ board, pages, vw: visualWorld });
@@ -746,7 +747,7 @@ async function generateStoryboardAudited({ aiClient, pages, courseName, lessonTo
   const generate = async ({ pages: sub, strict }) => {
     let correction;
     try { correction = await runStoryboardBatches({ pages: sub, generate: (part, done) =>
-      generateVisualStoryboard({ aiClient, pages: part, overviewPages, completedBoard: new Map([...retained, ...board, ...done]), courseName, lessonTopic, courseContext, visualWorld, strict }) });
+      generateVisualStoryboard({ aiClient, pages: part, overviewPages, completedBoard: new Map([...retained, ...board, ...done]), courseName, lessonTopic, courseContext, visualWorld, strict, courseScenes }) });
     } catch (e) { correctionError = e; throw e; }
     correctionReceipt = { groups: correction.groups, missingPages: correction.missingPages, failure: correction.failure };
     return correction.board;
@@ -1041,6 +1042,7 @@ async function generatePptPlanV2(params) {
     onProgress = null,          // 2026-05-15 P2-5：进度回调 (event) => void
     sourceMode = null,          // 2026-09-08 来源契约三档（课程设置里选；null=均衡）
     storyboardAiClient = null,
+    courseScenes = [],
     visualWorld = null,         // 2026-09-08 本课视觉世界（配图取材锚点库；null=旧规则）
     adultLearners = false,      // 2026-10-04 学员是成年在职人员（handler 用 teaching-mode.isAdultLearners 判；讲者备注不称「同学们」）
     pptLayoutByPageType: layoutByPageTypeParam = null,   // 2026-10-01 规范包 ppt.layoutByPageType（handler 按课程取）；null = 按设计标记取内置包
@@ -1128,6 +1130,7 @@ async function generatePptPlanV2(params) {
   //   两种版式模式（广纺织/跟随参考）共用：意象决定"画什么"，模板决定"什么风格"。
   console.log('[ppt-pipeline-v2] 阶段 1.5：生成视觉叙事板…');
   const { board: storyboard, receipt: visualReceipt } = await generateStoryboardAudited({
+    courseScenes,
     aiClient: storyboardAiClient || aiClient,
     pages: outline.pages.map((p, i) => ({ pageNumber: p.pageNumber || i + 1, pageType: p.pageType, title: p.title, visualSourceContent: sectionSlices[p.sourceDesignSection || p.sourceSection] || p.keyContent || p.summary || '' })),
     courseName,

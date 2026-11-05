@@ -487,7 +487,7 @@ async function handle(req, res) {
     if (!sess) { json(res, 401, { __error: '未登录', __code: 'UNAUTHORIZED' }); return; }
     // 2026-09-11：学校管理员停用某位老师 → 立即失效（登录 cookie 有效期 30 天，不能等它自然过期）
     if (sess.code) { const ci = credit.codeInfo(sess.code); if (ci && ci.disabled) { json(res, 401, { __error: '该账号已被学校管理员停用', __code: 'UNAUTHORIZED' }, { 'Set-Cookie': `yuke_session=; Path=${BASE}; Max-Age=0` }); return; } }
-    const userCtx = { userId: sess.userId, name: sess.name, quotaCNY: sess.quotaCNY };
+    const userCtx = { userId: sess.userId, name: sess.name, quotaCNY: sess.quotaCNY, code: sess.code };
     if (p === '/api/me') {
       const ci = sess.code ? credit.codeInfo(sess.code) : null;
       const quota = await quotaViewAsync(sess.userId);
