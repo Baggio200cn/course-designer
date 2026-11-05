@@ -49,6 +49,7 @@ export const CHANNEL_LABEL = {
   'v2:generateMicroVideo': '微课', 'v2:videoAutoFix': '微课 AI 修复', 'v2:microVideoChatPatch': '微课 AI 改稿',
   'v2:generateSchedule': '进度表', 'v2:generateReport': '实施报告', 'v2:reportChatPatch': '报告 AI 改稿',
   'v2:revisionSuggest': '单项修订候选稿',
+  'v2:stageUnitReview': '本节修改复核',
   'v2:extractCourseContext': '课程语境档案', 'v2:previewCourseInfoFromFiles': '课程信息预填', 'v2:courseFactsDraft': '课程事实',
   'v2:autoPathRun': '目标直达（AI 铺路）', 'v2:batchRun': '批量运行单', 'v2:imageBatchRun': '配图运行单', 'v2:imageTextCheckLesson': '配图查字体检', 'v2:generateStageInfographic': '信息图', 'v2:generateDiagram': '示意图',
   'v2:analyzeReference': '参考解读', 'v2:buildMaterialIndex': '素材向量索引',

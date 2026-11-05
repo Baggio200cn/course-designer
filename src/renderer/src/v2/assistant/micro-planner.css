@@ -53,3 +53,10 @@
 .mp-compose:focus-within { border-color:#877451; }
 .mp-choices>.mp-revision { display:block; padding:10px 14px; background:#f2f7f1; border-left:3px solid #558163; margin:10px 0; }
 .mp-revision p { margin:5px 0; }
+.mp-batch fieldset { border:1px solid #ded3c1; border-radius:9px; padding:10px; margin-top:14px; }
+.mp-batch fieldset label, .mp-batch-list article>small { display:block; }
+.mp-batch-list article>details { grid-column:1/-1; }
+.mp-batch-list article>details summary { cursor:pointer; }
+.mp-batch-list details section { padding:8px 0; border-bottom:1px solid #eee5d8; }
+.mp-batch-list details p { margin:.2em 0; }
+.mp-batch-list details small { display:block; }

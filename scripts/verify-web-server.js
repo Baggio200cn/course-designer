@@ -233,6 +233,15 @@ async function main() {
       ok(cf2.json && cf2.json.__result && cf2.json.__result.success && !aInv2.some((e) => e.d.type === 'stage.unlocked') && aConf2.length === 1,
         `重新确认进度表（无新解锁）→ 本租户 SSE 恰好收到 1 条 stage.confirmed 失效事件（notebookId=${nbInv}；全部：${aInv2.map((e) => e.d.type).join(',') || '无'}）`);
       ok(!sb2.evs.some((e) => e.ev === 'v2:invalidate'), `重新确认进度表 → 别的租户 SSE 收不到（B 收到 ${sb2.evs.filter((e) => e.ev === 'v2:invalidate').length} 条）`);
+      await ipc('v2:saveDesign',[{notebookId:nbInv,design:{lessonMeta:{lessonNumber:1,topic:'命名的艺术'},keyPoints:['辨认命名约束与实际任务']}}],ca);
+      const scoped=await ipc('v2:stageUnitRead',[{notebookId:nbInv,stage:'design',lessonNumber:1}],ca);
+      const row=scoped.json?.__result?.data?.lessons?.[0];if(!row?.artifactId)throw Error('四环节测试缺教学设计');
+      const scA=openSse(ca),scB=openSse(cb);await new Promise(r=>setTimeout(r,500));
+      const confirmed=await ipc('v2:stageUnitConfirm',[{notebookId:nbInv,stage:'design',lessonNumber:1,artifactId:row.artifactId,version:row.version,sourceVersion:row.sourceVersion}],ca);
+      await new Promise(r=>setTimeout(r,1000));scA.close();scB.close();
+      const confirmedHere=scA.evs.filter(e=>e.ev==='v2:invalidate' && e.d?.type==='stage.confirmed' && e.d?.stage==='design' && Number(e.d.notebookId)===Number(nbInv));
+      ok(confirmed.json?.__result?.success && confirmedHere.length===1 && !scB.evs.some(e=>e.ev==='v2:invalidate'),
+        `逐节工作台委托原教学设计确认：本账号恰好发一条完成事件，其他账号零条；实测 ${confirmedHere.length} 条`);
     }
 
     // 静态：确认类 handler 全部挂上失效广播，且每个恰好一处（避免同一次确认重复发）
@@ -252,6 +261,13 @@ async function main() {
           if (!/^v2:(confirm[A-Z]\w*|\w+Confirm)$/.test(mk.ch)) return;   // 确认类：v2:confirmXxx / v2:xxxConfirm（listConfirmedXxx 等读接口不算）
           const body = src.slice(mk.at, i + 1 < marks.length ? marks[i + 1].at : src.length);
           const n = (body.match(/emitConfirmInvalidate\(/g) || []).length;
+          if(mk.ch==='v2:stageUnitConfirm'){
+            const delegated=fs.readFileSync(path.join(ROOT,'src/main/services/stage-unit-review.service.js'),'utf8');
+            if(n!==0 || !body.includes('units.confirmStageUnit') || !['v2:confirmDesign','v2:lessonConfirm','v2:quizConfirm','v2:homeworkConfirm'].every(ch=>delegated.includes(ch)))
+              bad.push(mk.ch+'(委托链异常)');
+            else covered.push(mk.ch+'·delegated');
+            return;
+          }
           if (VIA_RUNTIME.has(mk.ch)) { if (n !== 0 || !/v2Runtime\.confirm/.test(body)) bad.push(`${mk.ch}(runtime:${n})`); else covered.push(mk.ch + '·runtime'); return; }
           if (n !== 1) bad.push(`${mk.ch}(${n})`); else covered.push(mk.ch);
         });

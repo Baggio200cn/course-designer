@@ -136,8 +136,14 @@ function register(ipcMain, getDeps) {
       let items = (Array.isArray(payload.items) ? payload.items : [])
         .map((it) => ({ lessonNumber: Number(it && it.lessonNumber), payload: (it && it.payload && typeof it.payload === 'object') ? it.payload : {} }))
         .filter((it) => it.lessonNumber > 0);
-      if (!items.length) return { success: false, error: '一节都没选' };
-      if (stage === 'micro_intro') items = await require('../../services/micro-planner-batch.service').prepare(getDeps().db, payload);
+      const selectedDrafts = Array.isArray(payload.selection);
+      if (!items.length && !selectedDrafts) return { success: false, error: '一节都没选' };
+      let skipped=[];
+      if (selectedDrafts) {
+        ({items,skipped} = await require('../../services/stage-selected-delivery.service').prepareSelectedDrafts(getDeps().db, payload));
+        if (!items.length) return {success:true,data:{runId:null,skipped}};
+      }
+      if (stage === 'micro_intro') ({items,skipped}=await require('../../services/micro-planner-batch.service').selectBatch(getDeps().db,payload));
       // 2026-09-29 课件参考闸门：「其他学校参考」模式三类没确认齐 → 不登记运行单（与 v2:generatePptPlan 同一条规则，库为准）
       if (stage === 'ppt') {
         const g = await checkPptReferenceGate(getDeps().db, notebookId);
@@ -149,15 +155,17 @@ function register(ipcMain, getDeps) {
       const seen = new Set(); const uniq = items.filter((it) => (seen.has(it.lessonNumber) ? false : (seen.add(it.lessonNumber), true)));
       const concurrency = ['micro_intro','ppt'].includes(stage) ? 1 : Math.max(1, Math.min(LESSON_CONCURRENCY, Number(payload.concurrency) || LESSON_CONCURRENCY));
       const running = await ja.latest({ notebookId, channel: RUN_CHANNEL, live: true, stage });
-      if (running) return { success: true, data: { runId: running.id, reused: true } };
+      if (running && selectedDrafts) return {success:false,error:'本环节已有批次运行，请先查看该批进度。'};
+      if (running) return { success: true, data: { runId: running.id, reused: true, ...(stage==='micro_intro'?{skipped:running.payload?.skipped||[]}: {}) } };
       const { job, reused } = await ja.enqueue({
         channel: RUN_CHANNEL,
-        payload: { notebookId, stage, items: uniq, fix: Boolean(payload.fix && spec.fix), concurrency, courseName: String(payload.courseName || '') },
+        payload: { notebookId, stage, items: uniq, ...(skipped.length?{skipped}:{}), ...(selectedDrafts?{selectedDrafts:true}:{}), fix: Boolean(!selectedDrafts && payload.fix && spec.fix), concurrency, courseName: String(payload.courseName || '') },
         idempotencyKey: `batchrun:${notebookId}:${stage}`,
         scope: { notebookId, lessonNumber: null, stage },
         maxAttempts: stage === 'micro_intro' ? 1 : 3, // 片头付费调用不自动重试；老师只重新选择未完成项。
       });
-      return { success: true, data: { runId: job.id, reused } };
+      if (selectedDrafts && reused) return {success:false,error:'已有运行单，请刷新后核对正在处理的课次。'};
+      return { success: true, data: { runId: job.id, reused,...(stage==='micro_intro'||selectedDrafts?{skipped:job.payload?.skipped||skipped}:{}) } };
     } catch (e) { return { success: false, error: e.message }; }
   });
 
@@ -170,7 +178,7 @@ function register(ipcMain, getDeps) {
       const j = await ja.latest({ notebookId, channel: RUN_CHANNEL, stage });
       if (!j) return { success: true, data: { status: 'idle' } };
       const items = (j.payload && Array.isArray(j.payload.items)) ? j.payload.items.map((it) => Number(it.lessonNumber)) : [];
-      return { success: true, data: { runId: j.id, status: j.status, progress: j.progress || null, error: j.error || '', lessons: items, fix: Boolean(j.payload && j.payload.fix), createdAt: j.createdAt, startedAt: j.startedAt, finishedAt: j.finishedAt, cancelRequested: j.cancelRequested } };
+      return { success: true, data: { runId: j.id, status: j.status, progress: j.progress || null, error: j.error || '', lessons: items, skipped:j.payload?.skipped||[], fix: Boolean(j.payload && j.payload.fix), createdAt: j.createdAt, startedAt: j.startedAt, finishedAt: j.finishedAt, cancelRequested: j.cancelRequested } };
     } catch (e) { return { success: false, error: e.message }; }
   });
 
@@ -255,6 +263,11 @@ function register(ipcMain, getDeps) {
         onEvent: (type, ln, p) => { ev(type, ln, p); bump(); },
         runItem: async (item) => {
           const ln = Number(item.lessonNumber);
+          if (payload.selectedDrafts) {
+            const check=await require('../../services/stage-selected-delivery.service').prepareSelectedDrafts(db,{
+              notebookId,stage,selection:[{lessonNumber:ln,sourceVersion:item.sourceVersion}]});
+            if (!check.items.length) return {ok:false,noRetry:true,error:check.skipped[0]?.reason || '本节版本已变化'};
+          }
           let r;
           if (stage === 'design') {
             let lessonForm = null;

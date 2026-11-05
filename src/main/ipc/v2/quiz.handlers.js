@@ -261,7 +261,7 @@ function register(ipcMain, getDeps) {
       if (!Number.isFinite(quizId) || quizId <= 0) return { success: false, error: 'quizId 无效' };
       const updated = await db.updateArtifact(quizId, {
         confirmed: true, status: 'confirmed', confirmedAt: new Date().toISOString(),
-      });
+      },payload.stageUnitScope?{expectedRevision:payload.stageUnitScope.version,stageUnitScope:payload.stageUnitScope,invalidateStageUnits:true}:{});
       const notebookId = Number(updated?.notebookId || payload.notebookId);
       if (Number.isFinite(notebookId) && notebookId > 0) {
         // 2026-08-08 确认即归档：成品自动写进备课空间对应阶段文件夹（失败不阻断确认，
@@ -275,7 +275,7 @@ function register(ipcMain, getDeps) {
           try { await syncWorkflowStageAvailability(notebookId, { preferredStage: 'quiz' }); } catch (_) {}   // 2026-08-08 单节确认只解锁不跳转
         }
         // v4.3.3 Codex #5：上游 quiz 改 → homework/video/report 标 dirty
-        if (typeof db.markDownstreamDirty === 'function') {
+        if (!payload.stageUnitScope && typeof db.markDownstreamDirty === 'function') {
           try { await db.markDownstreamDirty(notebookId, 'quiz', 'quiz-confirmed'); } catch (_) {}
         }
       }

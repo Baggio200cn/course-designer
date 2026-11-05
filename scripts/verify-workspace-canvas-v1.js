@@ -1148,7 +1148,7 @@ const fakeDb = {
       ok(/videoAutoFixV2/.test(read('src/preload/index.js')) && /video: api\.videoAutoFixV2/.test(brp43), 'preload + 复核面板 fixApi 表接 video');
       const mvs44 = read('src/renderer/src/v2/MicroVideoStage.jsx');
       ok(/<MicroPlannerPage/.test(mvs44) && /microPlannerReadV2/.test(mp34) && /mode: 'agent'/.test(mp34)
-        && /microPlannerCourseV2/.test(mb34) && /输出整课已确认制作包/.test(mb34),
+        && /microPlannerCourseV2/.test(mb34) && /exportLessons:downloadRows/.test(mb34) && /下载所选/.test(mb34),
         '微课同页工作台载入已有方案、对话修订、读取批量状态并输出已确认制作包');
 
       // ═══ 2026-08-21 老师："预览在哪里看，在哪里去修"——预览/不满意 → 载入③精修区+滚动+回执 ═══
@@ -1533,8 +1533,12 @@ const fakeDb = {
         ok(doneV.length === 2 && w58.every((x) => x.status === 'deleted' && x.deletedReason === 'superseded' && x.supersededBy === 5) && !w58.some((x) => x.id === 5) && !w58.some((x) => [1, 2, 6].includes(x.id)),
           '三期·行为：通用顶旧按类型隔离——第4节 video×3 只留刚确认的那份，quiz 不受影响');
         const dbs58 = read('src/main/database/db-simple.js');
-        ok(dbs58.includes('INV5 执法端') && dbs58.includes('patch.confirmed === true') && dbs58.includes("dedupeNotebookArtifacts(this, nextArtifact.notebookId, nextArtifact.type, { keepId: nextArtifact.id })") && dbs58.indexOf('INV5 执法端') > dbs58.indexOf('this._writeData(allData);'),
+        ok(dbs58.includes('INV5 执法端') && dbs58.includes('patch.confirmed === true') && /dedupeNotebookArtifacts\(this, nextArtifact.notebookId, nextArtifact.type, \{ keepId: nextArtifact.id,\s*lessonNumber:\s*stageScope\?\.lessonNumber \}\)/.test(dbs58) && dbs58.indexOf('INV5 执法端') > dbs58.indexOf('this._writeData(allData);'),
           '三期：确认即顶旧下沉到 db.updateArtifact（confirmed=true 且按节类型才触发；写盘之后才顶旧）');
+        const siblings=[2,4].flatMap(ln=>[1,2].map(i=>({id:ln*10+i,type:'video_prompt',stage:'video',metadata:{lessonNumber:ln},status:'draft'})));
+        const deleted=[];
+        await dd58.dedupeNotebookArtifacts({listArtifacts:async()=>siblings, updateArtifact:async(id,patch)=>{deleted.push([id,patch.status]);}},9,'video_prompt',{keepId:42,lessonNumber:4});
+        ok(JSON.stringify(deleted)===JSON.stringify([[41,'deleted']]),'按节审阅：确认第4节只顶掉第4节旧稿，不能整理第2节的两个草稿');
         // INV10-next / INV11-opening（夹具）
         const kg58 = require(path.join(ROOT, 'src/main/services/knowledge-graph.service.js'));
         const g58 = { nodes: [{ id: 'n1', label: '命名的意图表达', lessonNumber: 2, status: 'confirmed', termIds: [], alsoIn: [] }, { id: 'n0', label: '整洁代码的动机', lessonNumber: 1, status: 'confirmed', termIds: [], alsoIn: [] }], lessons: [{ lessonNumber: 1, title: '导论' }, { lessonNumber: 2, title: '命名之道' }], edges: [] };

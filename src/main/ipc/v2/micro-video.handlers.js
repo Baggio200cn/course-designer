@@ -275,8 +275,17 @@ function register(ipcMain, getDeps) {
       if (!current || Number(current.notebookId) !== notebookId || current.type !== 'video_prompt' || current.status === 'deleted') throw new Error('本课程的微课方案不存在');
       if (current.content?._introPackage) {
         const planner = require('../../services/micro-planner.service');
-        const s = await planner.read(db, { notebookId, lessonNumber: require('../../v2/artifact-lesson').getArtifactLessonNumber(current) });
-        if (s.sourceVersion !== current.content._introPackage.sourceVersion || current.dirty) throw new Error('课件或讲稿已变化，请在JOJO策划窗口重新核对并采用新方案');
+        const ln=require('../../v2/artifact-lesson').getArtifactLessonNumber(current);
+        if (payload.lessonNumber!=null && Number(payload.lessonNumber)!==Number(ln)) throw Error('片头方案所属课次不一致，请刷新本节');
+        const s = await planner.read(db, {notebookId,lessonNumber:ln});
+        if (s.target?.id!==current.id || s.targetVersion!==require('../../services/artifact-revision.service').version(current))
+          throw Error('本节片头已有更新版本，请刷新并确认当前稿');
+        const batchProposal=s.session?.content?.proposal?.batchRequestId;
+        if ((batchProposal && s.sources.some(source=>!source.usable)) || s.sourceVersion !== current.content._introPackage.sourceVersion || current.dirty)
+          throw new Error('本节教学设计、课件或讲稿待复核或已变化，请在 JOJO 策划窗口核对本节资料');
+        const newer=s.session?.content?.proposal;
+        if (newer && !newer.appliedArtifactId && newer.targetVersion===s.targetVersion && newer.sourceVersion===s.sourceVersion)
+          throw Error('本节已有新的片头候选，请先核对并采用当前稿');
         planner.validatePlan(current.content._introPackage, s, current.content._introPackage.durationSec);
       }
       await db.updateArtifact(artifactId, {

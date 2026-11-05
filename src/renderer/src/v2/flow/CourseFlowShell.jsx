@@ -14,7 +14,7 @@ import BlueprintView from './BlueprintView';
 import SampleReview from './SampleReview';
 import AcceptanceBoard from './AcceptanceBoard';
 import FlowModal from './FlowModal';
-import PrefsPanel from './PrefsPanel';
+import PrefsPanel,{PrefsRewriteHost} from './PrefsPanel';
 import { STEPS, stepOf, screenOf, REQUIRED_ACTION_TEXT, activityText, actionItemText } from './flow-labels';
 import './flow.css';
 
@@ -93,7 +93,7 @@ export default function CourseFlowShell({ api, entry, workbench }) {
     setTimeout(() => { const s2 = spRef.current; if (s2) s2.onSelectLesson(ln); }, 700);   // 切环节是异步的；切完再把节带过去（否则会被切回旧节）
   };
   return (
-    <div className="flow-root" data-testid="flow-root" data-status={flow.status} data-screen={screen} data-step={step}>
+    <PrefsRewriteHost key={flow.notebookId} notebookId={flow.notebookId} api={api}><div className="flow-root" data-testid="flow-root" data-status={flow.status} data-screen={screen} data-step={step}>
       <div className="flow-bar">
         <strong className="flow-bar-title" data-testid="flow-step">课程会话 · 第 {step}/4 步</strong>
         <ol className="flow-steps">
@@ -130,6 +130,6 @@ export default function CourseFlowShell({ api, entry, workbench }) {
           </div>
         </FlowModal>
       ) : null}
-    </div>
+    </div></PrefsRewriteHost>
   );
 }

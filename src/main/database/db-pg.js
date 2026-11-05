@@ -680,11 +680,21 @@ class DatabaseManagerPg {
 
   async updateArtifact(artifactId, patch = {}, options = {}) {
     const result = await this._tx(async (q) => {
+      const stageScope=options.stageUnitScope;
+      const scopeBook=stageScope?await this._findById(q,'notebooks',stageScope.notebookId,true):null;
       const current = await this._findById(q, 'artifacts', artifactId, true);
       if (!current) {
         throw new Error('Artifact not found');
       }
       if (options.expectedRevision && require('../services/artifact-revision.service').version(current) !== options.expectedRevision) throw new Error('正文已变化，请刷新审阅内容后重新修改');
+      let stageRows;
+      if(stageScope){
+        if(Number(artifactId)!==stageScope.artifactId)throw Error('复核目标与当前产物不一致');
+        const nb=stageScope.notebookId;
+        const wf=await q('SELECT doc FROM workflow_states WHERE tenant=$1 AND notebook_id=$2 FOR SHARE',[this.tenant,nb]);
+        stageRows=(await q('SELECT id,doc FROM artifacts WHERE tenant=$1 AND notebook_id=$2 ORDER BY seq FOR UPDATE',[this.tenant,nb])).rows;
+        require('../services/stage-unit-review.service').verifyStoredScope(stageScope,scopeBook,stageRows.map(r=>r.doc),wf.rows[0]?.doc,patch.confirmed===true);
+      }
       const normalizedPatch = { ...patch };
       if (patch.confirmed === true && patch.lockedByUser === undefined) {
         normalizedPatch.lockedByUser = true;
@@ -736,6 +746,13 @@ class DatabaseManagerPg {
       const others = await this._artifactsForOntology(q, nextArtifact);
       require('../v2/ontology').enforceOnWrite(nextArtifact, others);
       await this._updateRow(q, 'artifacts', strictId(artifactId), this._artifactCols(nextArtifact));
+      if(stageScope && options.invalidateStageUnits){
+        const {affectedByScope}=require('../services/stage-unit-review.service');
+        for(const r of stageRows)if(affectedByScope(stageScope,r.doc)){
+          const next={...r.doc,dirty:true,dirtyAt:nextArtifact.updatedAt,dirtyReason:'本节上游已修改或确认'};
+          await this._updateRow(q,'artifacts',r.id,this._artifactCols(next));
+        }
+      }
       return nextArtifact;
     });
     // INV5 执法端（确认即顶旧）：与 db-simple 一样在写入之后、事务之外执行，失败不阻断确认
@@ -744,7 +761,7 @@ class DatabaseManagerPg {
         const { BY_LESSON_TYPES } = require('../v2/ontology');
         const ln = Number(result.metadata && result.metadata.lessonNumber) || Number(result.content && result.content.lessonMeta && result.content.lessonMeta.lessonNumber) || 0;
         if (BY_LESSON_TYPES.has(String(result.type)) && ln > 0) {
-          await require('../services/design-dedupe.service').dedupeNotebookArtifacts(this, result.notebookId, result.type, { keepId: result.id });
+          await require('../services/design-dedupe.service').dedupeNotebookArtifacts(this, result.notebookId, result.type, { keepId: result.id,lessonNumber:options.stageUnitScope?.lessonNumber });
         }
       } catch (e) { console.warn('[db] 确认即顶旧失败（不阻断确认）：' + e.message); }
     }

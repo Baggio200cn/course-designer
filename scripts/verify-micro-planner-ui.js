@@ -39,7 +39,17 @@ const {build}=require('esbuild'),{chromium}=require('playwright-core');
  b.messages.push(answer);window.saved[p.lessonNumber]=b;return{success:true,data:structuredClone(b)};},
  microPlannerApplyV2:async p=>{window.lastApply=p;window.applyCount++;const b=window.saved[p.lessonNumber];b.proposal.plan=p.plan;b.proposal.appliedArtifactId=20;b.target={id:20,confirmed:false,dirty:false,stale:false};b.targetVersion='t1';b.currentPlan={_introPackage:{...p.plan,sourceVersion:b.sourceVersion}};return{success:true,data:{artifactId:20}};},
  confirmMicroVideoV2:async()=>{if(window.confirmFail)return{success:false,error:'模拟确认失败'};window.saved[1].target.confirmed=true;window.saved[1].targetVersion='t2';return{success:true};},
- microPlannerCourseV2:async()=>({success:true,data:{lessons:[{lessonNumber:1,topic:'样片',confirmed:!!window.saved[1]?.target?.confirmed,eligible:false,reason:'样片',durationSec:60,targetVersion:'t2'},{lessonNumber:2,topic:'待制作',eligible:true,sourceVersion:'v2',sessionVersion:null,targetVersion:null,reason:'可以制作候选'},{lessonNumber:3,topic:'待确认课',eligible:false,missing:['讲稿'],reason:'待确认：讲稿'}]}}),
+ microPlannerCourseV2:async p=>{
+   const sourceStates=['教学设计','课件','讲稿'].map(label=>({label,usable:true,state:'已确认'}));
+   const a=get({lessonNumber:1});
+   if(p.exportLessons){
+     window.exportIds=p.exportLessons.map(x=>x.lessonNumber);
+     return {success:true,data:{states:window.exportIds.map(lessonNumber=>({...a,lessonNumber})),skipped:[]}};
+   }
+   return {success:true,data:{lessons:[{lessonNumber:1,topic:'样片',confirmed:!!a.target?.confirmed,eligible:false,reason:'样片',durationSec:60,targetVersion:'t2',sources:sourceStates,shots:a.currentPlan?._introPackage?.shots},
+   {lessonNumber:2,topic:'待制作',eligible:!window.readyGroup,confirmed:!!window.readyGroup,sourceVersion:'v2',sessionVersion:null,targetVersion:null,reason:'第二节',sources:sourceStates},
+   {lessonNumber:3,topic:'第三节',eligible:false,confirmed:!!window.readyGroup,missing:window.readyGroup?[]:['讲稿'],reason:window.readyGroup?'已确认，保留':'待确认：讲稿',sources:sourceStates}]}};
+ },
  batchRunStatusV2:async()=>({success:true,data:window.run}),
  batchRunStartV2:async p=>{window.batch=p;window.run={status:'running',runId:42,progress:{text:'已完成0/1'}};return{success:true,data:{runId:42}};},
  batchRunCancelV2:async()=>{window.cancelled=true;window.run={...window.run,cancelRequested:true};return{success:true,data:{cancelled:true}};},onInvalidate:()=>()=>{},
@@ -93,9 +103,14 @@ const {build}=require('esbuild'),{chromium}=require('playwright-core');
  for(const f of frames){assert(prompts.includes(f.file));const bytes=await zip.file(f.file).async('nodebuffer');assert.equal(bytes.subarray(0,8).toString('hex'),'89504e470d0a1a0a');assert.equal(bytes.readUInt32BE(16),1920);assert.equal(bytes.readUInt32BE(20),1080);imgs.push(bytes);}
  assert(!imgs[2].equals(imgs[3]));assert(zip.file('JOJO交接/交接使用说明.md'));assert(zip.file('JOJO交接/分镜与提示词.json'));
  await click(button('批量制作与下载'));await page.getByLabel('已确认样片').selectOption('1');await page.getByLabel('整课共用的表达要求').fill('教师口播为主，先提问题');await click(button('选择全部待制作'));assert.equal(await page.getByLabel('制作第3节候选').isChecked(),false);await page.getByLabel('第2节补充要求').fill('用本节案例引入');await click(button('生成所选 1 节候选包'));await page.getByText(/已登记批量任务 #42/).waitFor();assert.equal(await page.evaluate(()=>window.batch.items.length),1);await click(button('停止后续课次'));assert.equal(await page.evaluate(()=>window.cancelled),true);
- const all=page.waitForEvent('download');await click(button('输出整课已确认制作包'));const dl2=await all,zip2=await require('jszip').loadAsync(fs.readFileSync(await dl2.path()));assert(zip2.file('第1节/制作说明.md'));assert(frames.every(f=>zip2.file('第1节/'+f.file)));assert(!Object.keys(zip2.files).some(k=>k.startsWith('第3节/')));assert.match(await zip2.file('待处理课次.md').async('string'),/待确认：讲稿/);
+ assert(await button('下载所选 0 节制作包').isDisabled());await page.evaluate(()=>{window.readyGroup=true;});await click(button('刷新批量清单'));
+ await page.getByLabel('下载第1节').check();await page.getByLabel('下载第2节').check();assert(!await page.getByLabel('下载第3节').isChecked());
+ const all=page.waitForEvent('download');await click(button('下载所选 2 节制作包'));const dl2=await all,zip2=await require('jszip').loadAsync(fs.readFileSync(await dl2.path()));assert.deepEqual(await page.evaluate(()=>window.exportIds),[1,2]);assert(zip2.file('第1节/制作说明.md'));assert(zip2.file('第2节/制作说明.md'));assert(frames.every(f=>zip2.file('第1节/'+f.file)));assert(!Object.keys(zip2.files).some(k=>k.startsWith('第3节/')));assert.doesNotMatch(await zip2.file('制作包清单.md').async('string'),/第3节/);
  assert(zip2.file('第1节/分镜首尾总览.jpg'));
- await click(button('返回最新结果'));fs.mkdirSync('output/playwright',{recursive:true});await page.screenshot({path:'output/playwright/micro-dialogue.png',fullPage:true});
+ const beforeOpen=await page.evaluate(()=>window.turn);await click(page.getByText('2个镜头 · 浏览或与 JOJO 局部修订',{exact:true}));await click(button('修改镜头2口播'));
+ await page.waitForFunction(()=>document.querySelector('#mp-message')?.value==='只修改第2镜口播：');
+ assert.equal(await page.evaluate(()=>window.turn),beforeOpen,'选择修改目标时尚未调用模型');
+ fs.mkdirSync('output/playwright',{recursive:true});await page.screenshot({path:'output/playwright/micro-dialogue.png',fullPage:true});
  await page.evaluate(()=>{window.delay=500;});await input.fill('继续讨论');await click(button('发送'));await click(button('切换第2节'));await page.getByText('浏览器测试课 · 第 2 节').waitFor();await page.waitForTimeout(700);assert.equal(await page.getByRole('heading',{name:'一分钟开场 · 60秒'}).count(),0);assert.deepEqual(ctx.pages().map(p=>p.url()).filter(url=>url!=='edge://downloads-hub/'),[page.url()],'unexpected browser tab');
  await page.evaluate(()=>{window.holdDialogueResize=true;});await page.setViewportSize({width:720,height:850});await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth);assert(await hit(input),'narrow composer visible');
  const split=page.getByRole('separator',{name:'微课助手对话宽度'});await split.press('ArrowLeft');const savedWidth=await split.getAttribute('aria-valuenow');

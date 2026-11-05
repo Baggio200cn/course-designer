@@ -491,13 +491,13 @@ function register(ipcMain, getDeps) {
         confirmed: true,
         status: 'confirmed',
         confirmedAt: new Date().toISOString(),
-      });
+      },payload.stageUnitScope?{expectedRevision:payload.stageUnitScope.version,stageUnitScope:payload.stageUnitScope,invalidateStageUnits:true}:{});
       // 2026-08-22 老师「第二轮测试后课件面板出现两组 10 节」：确认即顶旧——同节更早的设计进回收站（可恢复）
       let superseded = [];
-      try { superseded = require('../../services/design-dedupe.service').dedupeNotebookDesigns(db, notebookId, { keepId: artifactId }); } catch (e) { console.warn('[v2:confirmDesign] 顶旧失败（不阻断确认）：' + e.message); }
+      if(!payload.stageUnitScope)try { superseded = require('../../services/design-dedupe.service').dedupeNotebookDesigns(db, notebookId, { keepId: artifactId }); } catch (e) { console.warn('[v2:confirmDesign] 顶旧失败（不阻断确认）：' + e.message); }
 
       // v4.3.3 Codex #5：上游 design 改 → 下游 ppt 起整链标 dirty
-      if (typeof db.markDownstreamDirty === 'function') {
+      if (!payload.stageUnitScope && typeof db.markDownstreamDirty === 'function') {
         try { await db.markDownstreamDirty(notebookId, 'design', 'design-confirmed'); } catch (_) {}
       }
 

@@ -1279,7 +1279,7 @@ await test('微课输出（2026-11-03 老师批准工作台替换）· 单节与
   const batch = fs.readFileSync(path.join(dir, 'MicroPlannerBatch.jsx'), 'utf8');
   const pack = fs.readFileSync(path.join(dir, 'micro-package.js'), 'utf8');
   assert(/exportMicroPackage/.test(page) && /下载制作包/.test(page), '单节缺制作包输出');
-  assert(/exportMicroCourse/.test(batch) && /输出整课已确认制作包/.test(batch), '整课已确认方案缺归档输出');
+  assert(/exportMicroCourse/.test(batch) && /exportLessons:downloadRows/.test(batch) && /下载所选/.test(batch), '缺少按课次勾选已确认方案的归档输出');
   for (const name of ['制作说明.md', '分镜与提示词.json', '字幕草稿-需按录音校时.srt', 'JOJO-handoff.json']) {
     assert(pack.includes(name), `制作包缺 ${name}`);
   }

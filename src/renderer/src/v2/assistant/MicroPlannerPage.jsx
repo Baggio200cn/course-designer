@@ -23,6 +23,7 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
   const [run, setRun] = useState(null), [statusDelayed, setStatusDelayed] = useState(false);
   const activeRequest = useRef(null), activeJob = useRef(null), recovering = useRef(false);
   const followChat=useRef(true), resultRef=useRef(null);
+  const pendingEdit=useRef(null),composer=useRef(null);
   const [historyResult, setHistoryResult] = useState(null), [editing, setEditing] = useState(false), [showBatch, setShowBatch] = useState(false);
   const request = useRef(0), contextRef = useRef(null), edited = useRef(false), operating = useRef(false), editVersion = useRef(0), messagesRef = useRef(null);
   contextRef.current = context;
@@ -40,10 +41,26 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
   useEffect(() => {
     ++request.current; operating.current = false; edited.current = false;
     activeRequest.current = null; activeJob.current = null; recovering.current = false; setRun(null); setStatusDelayed(false);
-    setState(null); setMessage(''); setReceipt(''); setError(''); setBusy(''); setHistoryResult(null); setEditing(false); setShowBatch(false);
+    const focused=pendingEdit.current;
+    const useFocused=focused && focused.notebookId===context?.notebookId && focused.lessonNumber===Number(context?.lessonNumber);
+    setState(null); setMessage(useFocused?focused.message:''); setReceipt(''); setError(''); setBusy(''); setHistoryResult(null); setEditing(false); setShowBatch(false);
     if (connected) load(context);
     return () => { ++request.current; };
   }, [context?.notebookId, context?.lessonNumber]);
+  useEffect(()=>{
+    if(state && pendingEdit.current?.lessonNumber===Number(state.lessonNumber) && pendingEdit.current?.notebookId===context?.notebookId) {
+      pendingEdit.current=null;
+      composer.current?.focus();
+    }
+  },[state,context?.notebookId]);
+  const openBatchLesson=(n,scope)=>{
+    if(edited.current && !window.confirm('有未保存的手动修改，仍要切换吗？')) return;
+    const message=scope?'只修改第'+scope.shotId+'镜'+(scope.field==='narration'?'口播':'画面')+'：':'';
+    pendingEdit.current=scope?{notebookId:context.notebookId,lessonNumber:Number(n),message}:null;
+    setShowBatch(false);
+    if(Number(n)===Number(context.lessonNumber)) { if(scope) setMessage(message);load(context); }
+    else onSelectLesson?.(n);
+  };
   useEffect(() => {
     if (!connected || !api.microPlannerStatusV2) return;
     let alive = true, polling = false, initialized = false;
@@ -203,7 +220,7 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
           </section>
           <div className="mp-compose">
             <label className="mp-sr-only" htmlFor="mp-message">这次想怎么做</label>
-            <textarea id="mp-message" rows={2} value={busy==='reply'?'':message} maxLength={4000} disabled={Boolean(busy)} onChange={e => setMessage(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} placeholder="直接聊天，例如：开头换成一个提问，口播再自然一点。"/>
+            <textarea ref={composer} id="mp-message" rows={2} value={busy==='reply'?'':message} maxLength={4000} disabled={Boolean(busy)} onChange={e => setMessage(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} placeholder="直接聊天，例如：开头换成一个提问，口播再自然一点。"/>
             <div className="mp-compose-actions"><label>片头 <select aria-label="片头时长" value={duration} disabled={Boolean(busy)} onChange={e => setDuration(Number(e.target.value))}>{[30,45,60,90].map(n => <option key={n} value={n}>{n}秒</option>)}</select></label><small>Enter 发送 · Shift+Enter 换行</small><button className="mp-primary" onClick={send} disabled={Boolean(busy) || !message.trim()}>发送</button></div>
           </div>
         </aside>
@@ -232,7 +249,7 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
             </article>)}</section>}
             {state.currentPlan && !savedPlan && <details className="mp-legacy"><summary>查看原有微课方案</summary><pre>{JSON.stringify(state.currentPlan,null,2)}</pre></details>}
           </div>
-          <div hidden={!showBatch}><MicroPlannerBatch notebookId={context.notebookId} api={api} revision={state.targetVersion} expanded={showBatch} onSelectLesson={n => { if (!edited.current || window.confirm('有未保存的手动修改，仍要切换吗？')) { setShowBatch(false); if (Number(n) === Number(context.lessonNumber)) load(context); else onSelectLesson?.(n); } }}/></div>
+          <div hidden={!showBatch}><MicroPlannerBatch notebookId={context.notebookId} api={api} revision={state.targetVersion} expanded={showBatch} onSelectLesson={openBatchLesson}/></div>
         </section>
       </ReadingSplit>
       <footer className="mp-footer" aria-label="方案保存与输出"><div className="mp-footer-state" role="status">{receipt || (edited.current ? '手动修改尚未保存' : confirmed ? '本节已确认' : latestPlan ? '对话与本轮结果已保存，等待您确认' : '每轮回复会自动保存')}<small>制作包含口播、逐镜首尾参考图与提示词；不会自动上传或生成视频。</small></div>

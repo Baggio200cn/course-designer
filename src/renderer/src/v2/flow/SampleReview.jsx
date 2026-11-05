@@ -24,6 +24,7 @@ export default function SampleReview({ api, flow, estimate, act, busy, workbench
     onSelectLesson: (n) => { if (Number(n) === ln) sp.onSelectLesson(n); },
     onTab: (t) => { if (t === 'lesson') sp.onTab(t); },
     generateItems: [],   // 样章的生成 / 重做只走课程会话（右栏「一句话改」）；工作台自己的生成菜单留给高级模式
+    reviewSampleLesson: ln,
     showBatch: false,
   } : null;
   return (

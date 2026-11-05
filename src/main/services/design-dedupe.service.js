@@ -53,9 +53,9 @@ async function supersedeTwins(db, twins, { reason = 'superseded' } = {}) {
 }
 
 /** 一步到位：给某 notebook 的现役 design_doc 去重（keepId 可指定刚确认的那份） */
-async function dedupeNotebookDesigns(db, notebookId, { keepId = null } = {}) {
+async function dedupeNotebookDesigns(db, notebookId, { keepId = null, lessonNumber = null } = {}) {
   const items = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId: Number(notebookId) }) : [];
-  const { twins } = pickSurvivors(items.filter((a) => a && a.type === 'design_doc' && a.status !== 'deleted'), { keepId });
+  const { twins } = pickSurvivors(items.filter((a) => a && a.type === 'design_doc' && a.status !== 'deleted' && (!lessonNumber || lessonOf(a)===lessonNumber)), { keepId });
   return await supersedeTwins(db, twins);
 }
 
@@ -63,9 +63,9 @@ async function dedupeNotebookDesigns(db, notebookId, { keepId = null } = {}) {
  * 2026-08-22 三期：通用版——任何按节类型（quiz_set/homework_set/video_prompt/lecture_final/ppt_outline/design_doc）
  * 确认即顶旧。审计发现第4节 quiz×2 / homework×2 / video×3 同时现役（单节路径 + 批量路径各做一份）。
  */
-async function dedupeNotebookArtifacts(db, notebookId, type, { keepId = null } = {}) {
+async function dedupeNotebookArtifacts(db, notebookId, type, { keepId = null, lessonNumber = null } = {}) {
   const items = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId: Number(notebookId) }) : [];
-  const { twins } = pickSurvivors(items.filter((a) => a && a.type === type && a.status !== 'deleted'), { keepId, type });
+  const { twins } = pickSurvivors(items.filter((a) => a && a.type === type && a.status !== 'deleted' && (!lessonNumber || lessonOf(a)===lessonNumber)), { keepId, type });
   return await supersedeTwins(db, twins);
 }
 

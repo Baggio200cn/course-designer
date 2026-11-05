@@ -41,20 +41,34 @@ export async function addMicroPackage(zip, proposal, state, options={}) {
   zip.file('字幕草稿-需按录音校时.srt', subtitles);
   handoff.file('JOJO-handoff.json', JSON.stringify({ referenceFrames:frames, frameSize:[1920,1080], format: 'yuke-micro-intro/v1', course: state.courseName, lessonNumber: state.lessonNumber, sourceVersion: proposal.sourceVersion, sources: state.sources.map(({ preview, previewTruncated, ...s }) => s), plan, videoGenerated: false, integration: 'manual-package-import', model: proposal.model, exportedAt: new Date().toISOString() }, null, 2));
 }
-async function download(zip, filename) {
-  const blob = await zip.generateAsync({ type: 'blob' }), url = URL.createObjectURL(blob), a = document.createElement('a');
+async function download(zip,filename,isCurrent=()=>true) {
+  const blob=await zip.generateAsync({type:'blob'});
+  if(!isCurrent()) return;
+  const url = URL.createObjectURL(blob), a = document.createElement('a');
   a.href = url; a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 export async function exportMicroPackage(proposal, state) {
   const zip = new JSZip(); await addMicroPackage(zip, proposal, state);
   await download(zip, `第${state.lessonNumber}节-微课片头制作包.zip`);
 }
-export async function exportMicroCourse(states, pending) {
-  const zip = new JSZip();
+export async function exportMicroCourse(states,pending,{isCurrent=()=>true,onProgress=()=>{}}={}) {
+  const zip=new JSZip(),exported=[],skipped=[...pending];
   for (const state of states) {
+    if(!isCurrent()) return null;
+    onProgress('正在打包第'+state.lessonNumber+'节 · 已完成 '+exported.length+'/'+states.length+' 节');
     const plan = state.currentPlan._introPackage;
-    await addMicroPackage(zip.folder(`第${state.lessonNumber}节`), { plan, sourceVersion: plan.sourceVersion }, state);
+    const dir='第'+state.lessonNumber+'节/';
+    try {
+      await addMicroPackage(zip.folder(dir),{plan,sourceVersion:plan.sourceVersion},state);
+      exported.push(state);
+    } catch(e) {
+      zip.remove(dir);
+      skipped.push({lessonNumber:state.lessonNumber,reason:'打包失败：'+e.message});
+    }
   }
-  zip.file('待处理课次.md', pending.map(x => `第${x.lessonNumber}节 ${x.topic}：${x.reason}`).join('\n') || '全部课次方案已确认；实际视频仍需制作与审核。');
-  await download(zip, '整课-微课片头已确认制作包.zip');
+  if(!exported.length) throw Error(skipped.map(s=>'第'+s.lessonNumber+'节：'+s.reason).join('；')||'没有可输出的制作包');
+  zip.file('制作包清单.md',['# 本次勾选的片头制作包',...exported.map(s=>'第'+s.lessonNumber+'节 · '+s.currentPlan._introPackage.title),
+    ...skipped.map(x=>'跳过第'+x.lessonNumber+'节 · '+x.reason),'包内含制作文字和静态分镜参考图；视频需另行制作。'].join('\n'));
+  await download(zip,'所选'+exported.length+'节-微课片头制作包.zip',isCurrent);
+  return {exported:exported.length,skipped};
 }
