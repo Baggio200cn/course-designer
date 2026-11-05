@@ -642,6 +642,13 @@ class DatabaseManager {
       throw new Error('Artifact not found');
     }
     if (options.expectedRevision && require('../services/artifact-revision.service').version(allData.artifacts[index]) !== options.expectedRevision) throw new Error('正文已变化，请刷新审阅内容后重新修改');
+    const stageScope=options.stageUnitScope;
+    if(stageScope){
+      if(Number(artifactId)!==stageScope.artifactId)throw Error('复核目标与当前产物不一致');
+      const nb=stageScope.notebookId;
+      require('../services/stage-unit-review.service').verifyStoredScope(stageScope,allData.notebooks.find(b=>Number(b.id)===nb),
+        allData.artifacts.filter(a=>Number(a.notebookId)===nb),(allData.workflowStates||[]).find(w=>Number(w.notebookId)===nb),patch.confirmed===true);
+    }
     // Phase-6 M2.1：confirm 自动锁定（Q2 选项 C 第一种触发场景）
     // 当 patch.confirmed=true 但未显式传 lockedByUser 时，自动设为 true
     // 保留显式传入的优先级（如调用方需要 confirm 但不锁——理论上不应出现，但 API 层不应强制）
@@ -706,6 +713,10 @@ class DatabaseManager {
     //   soft=放行+响亮告警。规则唯一来源 = v2/ontology.js（系统宪法）。
     require('../v2/ontology').enforceOnWrite(nextArtifact, allData.artifacts);
     allData.artifacts[index] = nextArtifact;
+    if(stageScope && options.invalidateStageUnits){
+      const {affectedByScope}=require('../services/stage-unit-review.service');
+      allData.artifacts=allData.artifacts.map(a=>affectedByScope(stageScope,a)?{...a,dirty:true,dirtyAt:nextArtifact.updatedAt,dirtyReason:'本节上游已修改或确认'}:a);
+    }
     this._writeData(allData);
     // 2026-08-22 三期 · INV5 执法端（确认即顶旧，所有按节类型统一在 DB 层）：
     //   审计发现第4节 quiz×2 / homework×2 / video×3 同时现役——单节路径与批量路径各做了一份，
@@ -717,7 +728,7 @@ class DatabaseManager {
         const { BY_LESSON_TYPES } = require('../v2/ontology');
         const ln = Number(nextArtifact.metadata && nextArtifact.metadata.lessonNumber) || Number(nextArtifact.content && nextArtifact.content.lessonMeta && nextArtifact.content.lessonMeta.lessonNumber) || 0;
         if (BY_LESSON_TYPES.has(String(nextArtifact.type)) && ln > 0) {
-          require('../services/design-dedupe.service').dedupeNotebookArtifacts(this, nextArtifact.notebookId, nextArtifact.type, { keepId: nextArtifact.id });
+          require('../services/design-dedupe.service').dedupeNotebookArtifacts(this, nextArtifact.notebookId, nextArtifact.type, { keepId: nextArtifact.id,lessonNumber:stageScope?.lessonNumber });
         }
       } catch (e) { console.warn('[db] 确认即顶旧失败（不阻断确认）：' + e.message); }
     }

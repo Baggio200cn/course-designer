@@ -218,6 +218,10 @@ function register(ipcMain, getDeps) {
   ipcMain.handle('v2:batchExportStage', async (event, payload = {}) => {
     const { db } = getDeps();
     try {
+      if (Object.hasOwn(payload,'selection')) {
+        const data=await require('../../services/stage-selected-delivery.service').exportSelected(db,payload);
+        return {success:true,data};
+      }
       const nb = await okNb(db, payload.notebookId);
       if (!nb) return { success: false, error: 'Notebook not found' };
       const stage = String(payload.stage || 'design');

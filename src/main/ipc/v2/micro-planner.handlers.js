@@ -8,7 +8,11 @@ function register(ipcMain, getDeps) {
   ipcMain.handle('v2:microPlannerRead', wrap(async ({ db }, p) => planner.publicState(await planner.read(db, p))));
   ipcMain.handle('v2:microPlannerStatus', wrap(async ({ db }, p) => agentRuntime.status(db, p)));
   ipcMain.handle('v2:microPlannerCancel', wrap(async ({ db }, p) => agentRuntime.cancel(db, p)));
-  ipcMain.handle('v2:microPlannerCourse', wrap(async ({ db }, p) => require('../../services/micro-planner-batch.service').course(db, p)));
+  ipcMain.handle('v2:microPlannerCourse', wrap(async ({db},p)=>{
+    const batch=require('../../services/micro-planner-batch.service');
+    if (Object.hasOwn(p,'exportLessons')) return await batch.selectedExport(db,p);
+    return await batch.course(db,p);
+  }));
   ipcMain.handle('v2:microPlannerBatchItem', async (event, p = {}) => {
     if (!event?.__job || !p.batchRequestId) return { success: false, noRetry: true, error: '请从微课片头批量清单启动' };
     try {

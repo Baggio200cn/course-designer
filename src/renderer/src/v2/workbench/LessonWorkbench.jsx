@@ -13,6 +13,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { PRODUCTS, PRODUCT_NAME, STATE_LABEL } from './lesson-matrix.js';
 import TaskConsole from './TaskConsole.jsx';
 import RevisionReview from './RevisionReview.jsx';
+import StageUnitStudio,{UNIT_STAGES} from './StageUnitStudio.jsx';
 import ReadingSplit from './ReadingSplit.jsx';
 import WorkflowRole from '../assistant/WorkflowRole.jsx';
 
@@ -50,14 +51,17 @@ export default function LessonWorkbench({
   jobs = [], issues = [], onOpenIssue, onCancelJob,
   chatHint = '', onChat, chatBusy = false, chatReply = '',
   hostFallback = '', assistantStatus = '',
-  revisionReview = null,
+  revisionReview = null, reviewSampleLesson = 0,
   children,
 }) {
   const [genOpen, setGenOpen] = useState(false);
   const [outOpen, setOutOpen] = useState(false);
+  const [unitStudio,setUnitStudio] = useState(false);
   const [chatText, setChatText] = useState('');
   const row = lessons.find((l) => Number(l.lessonNumber) === Number(lesson)) || null;
   const isLessonTab = tab !== 'course';
+  const canOpenStudio=Boolean(isLessonTab && revisionReview?.api && UNIT_STAGES[product] && revisionReview.stage===product);
+  useEffect(()=>setUnitStudio(false),[tab,product,revisionReview?.notebookId]);
   const micro = isLessonTab && product === 'video';
   const [inspectJobs, setInspectJobs] = useState(false);
   useEffect(()=>setInspectJobs(false),[micro,lesson]);
@@ -77,6 +81,7 @@ export default function LessonWorkbench({
           {isLessonTab && <span className="wb-hint">{lessons.length} 节 · 每节 6 样产物</span>}
         </div>
         <div className="wb-bar-right">
+          {canOpenStudio && <button type="button" className="wb-btn" data-testid="wb-unit-studio" onClick={()=>setUnitStudio(true)}>{reviewSampleLesson?'样章单元审阅':'逐节审阅与选批'}</button>}
           {micro && <button type="button" className="wb-btn quiet" aria-expanded={inspectJobs} onClick={()=>setInspectJobs(v=>!v)}>{inspectJobs?'收起任务':'查看任务'}</button>}
           {showBatch ? <button type="button" className="wb-btn quiet" data-testid="wb-batch-off" onClick={() => onToggleBatch && onToggleBatch(false)}>收起批量面板</button> : null}
           {generateItems.length > 0 && <div className="wb-menu-wrap">
@@ -164,6 +169,8 @@ export default function LessonWorkbench({
       </ReadingSplit>
 
       {(!micro || inspectJobs) && <TaskConsole jobs={jobs} issues={issues} onOpen={onOpenIssue} onCancel={onCancelJob} />}
+      {canOpenStudio && unitStudio && <StageUnitStudio key={revisionReview.notebookId+'-'+product} stage={product} api={revisionReview.api}
+        notebookId={revisionReview.notebookId} initialLesson={lesson} sampleLesson={reviewSampleLesson} onChanged={revisionReview.onSaved} onClose={()=>setUnitStudio(false)}/>}
     </div>
   );
 }

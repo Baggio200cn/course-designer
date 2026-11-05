@@ -91,15 +91,20 @@ async function run(db, name) {
   await db.createArtifact({notebookId:nb.id,stage:'schedule',type:'schedule_table',confirmed:true,status:'confirmed',content:{schedule:[1,2,3].map(session=>({session,content:`第${session}节主题`}))}});
   const nextIds=[];
   for(const type of ['ppt_outline','lecture_final'])nextIds.push((await db.createArtifact({notebookId:nb.id,stage:type==='ppt_outline'?'ppt':'lecture',type,confirmed:true,status:'confirmed',metadata:{lessonNumber:2},content:{finalScript:'第二节独立知识与案例'.repeat(20)}})).id);
+  assert((await batch.course(db,p)).lessons.find(l=>l.lessonNumber===2).missing.includes('教学设计'));
+  await db.createArtifact({notebookId:nb.id,stage:'design',type:'design_doc',confirmed:true,status:'confirmed',metadata:{lessonNumber:2},content:{title:'第二节教学设计'}});
   const overview=await batch.course(db,p);assert.equal(overview.lessons.length,3);assert(overview.lessons[0].confirmed);assert(overview.lessons[1].eligible);assert(!overview.lessons[2].eligible);
   const batchRequest={...p,sampleLessonNumber:1,sampleVersion:overview.lessons[0].targetVersion,brief:'教师口播为主，先提问',items:[overview.lessons[1]]};
   const prepared=await batch.prepare(db,batchRequest);assert.equal(prepared.length,1);
+  const mixed=await batch.selectBatch(db,{...batchRequest,items:[overview.lessons[1],overview.lessons[0],overview.lessons[2]]});
+  assert.deepEqual(mixed.items.map(i=>i.lessonNumber),[2]);assert.deepEqual(mixed.skipped.map(i=>i.lessonNumber),[1,3]);
   const batchHandlers=new Map();let registered;
   require('../src/main/ipc/v2/batch-run.handlers').register({handle:(ch,fn)=>batchHandlers.set(ch,fn)},()=>({db}));
   global.__yukeJobs={enabled:true,latest:async()=>null,enqueue:async options=>{registered=options;return {job:{id:900},reused:false};}};
   try {
-    const started=await batchHandlers.get('v2:batchRunStart')({}, {...batchRequest,stage:'micro_intro',concurrency:4,fix:true});
+    const started=await batchHandlers.get('v2:batchRunStart')({}, {...batchRequest,items:[overview.lessons[1],overview.lessons[2]],stage:'micro_intro',concurrency:4,fix:true});
     assert.equal(started.success,true,started.error);assert.equal(registered.maxAttempts,1);assert.equal(registered.payload.concurrency,1);assert.equal(registered.payload.fix,false);
+    assert.deepEqual(started.data.skipped.map(l=>l.lessonNumber),[3]);
     assert.equal(registered.payload.items[0].payload.sourceVersion,overview.lessons[1].sourceVersion);
   } finally { delete global.__yukeJobs; }
   await assert.rejects(()=>batch.prepare(db,{...batchRequest,items:[overview.lessons[0]]}),/不能加入/);
@@ -126,6 +131,23 @@ async function run(db, name) {
   await batch.runItem(db,item,()=>bClient);assert.equal(batchCalls,callsForOneItem);
   const afterBatch=await batch.course(db,p);assert.equal(afterBatch.lessons[1].hasCandidate,true);assert.equal(afterBatch.lessons[1].confirmed,false);
   assert.equal((await db.getArtifactsByNotebook(nb.id)).filter(a=>a.type==='video_prompt').length,1,'batch creates candidates, never adopts or confirms them');
+  const exportCourse=await db.createNotebook({name:'独立勾选下载样本'});
+  const e={notebookId:exportCourse.id};
+  await db.createArtifact({...e,stage:'schedule',type:'schedule_table',confirmed:true,status:'confirmed',content:{schedule:[1,2,3].map(session=>({session,topic:'课次'+session}))}});
+  for(const n of [1,2,3]) {
+    for(const [stage,type] of [['design','design_doc'],['ppt','ppt_outline'],['lecture','lecture_final']]) await db.createArtifact({...e,stage,type,confirmed:true,status:'confirmed',metadata:{lessonNumber:n},content:{title:'第'+n+'节来源',finalScript:'先阅读这一节的关键证据，再记录可能的风险。'.repeat(12)}});
+    const s=await svc.read(db,{...e,lessonNumber:n});
+    await db.createArtifact({...e,stage:'video',type:'video_prompt',confirmed:true,status:'confirmed',metadata:{lessonNumber:n},
+      content:{_introPackage:{...plan,durationSec:60,shots:plan.shots.map((shot,i)=>({...shot,id:i+1,sources:[String(s.sources[1].id)]})),title:'第'+n+'节片头',sourceVersion:s.sourceVersion}}});
+  }
+  const choices=(await batch.course(db,e)).lessons;
+  const picked=await batch.selectedExport(db,{...e,exportLessons:[choices[0],choices[1]]});
+  assert.deepEqual(picked.states.map(s=>s.lessonNumber),[1,2]);assert.equal(picked.skipped.length,0);
+  const reopened=await svc.read(db,{...e,lessonNumber:2});
+  await db.updateArtifact(reopened.sources[0].id,{dirty:true});
+  const stalePick=await batch.selectedExport(db,{...e,exportLessons:[choices[0],choices[1]]});
+  assert.deepEqual(stalePick.states.map(s=>s.lessonNumber),[1]);assert.deepEqual(stalePick.skipped.map(s=>s.lessonNumber),[2]);
+  assert((await batch.course(db,e)).lessons[2].confirmed,'未选的第三节保持可导出，但不夹带入包');
   await assert.rejects(()=>batch.prepare(db,batchRequest),/不能加入/);
   await db.updateArtifact(nextIds[0],{content:{finalScript:'第二节新内容'}});
   await assert.rejects(()=>batch.runItem(db,{...item,batchRequestId:'new-attempt'},()=>bClient),/已变化/);assert.equal(batchCalls,callsForOneItem);

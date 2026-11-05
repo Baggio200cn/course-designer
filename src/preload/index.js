@@ -114,6 +114,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // ── 2026-08-05 批量复核 + 否决台账 ──────────────────────────────────
   reviewStageBatchV2: (payload) => ipcRenderer.invoke('v2:reviewStageBatch', payload),
   revisionReadV2: (payload) => ipcRenderer.invoke('v2:revisionRead', payload),
+  stageUnitReadV2: (payload) => ipcRenderer.invoke('v2:stageUnitRead', payload),
+  stageUnitReviewV2: (payload) => ipcRenderer.invoke('v2:stageUnitReview', payload),
+  stageUnitSaveV2: (payload) => ipcRenderer.invoke('v2:stageUnitSave', payload),
+  stageUnitConfirmV2: (payload) => ipcRenderer.invoke('v2:stageUnitConfirm', payload),
   revisionSuggestV2: (payload) => ipcRenderer.invoke('v2:revisionSuggest', payload),
   revisionApplyV2: (payload) => ipcRenderer.invoke('v2:revisionApply', payload),
   confirmStageBatchV2: (payload) => ipcRenderer.invoke('v2:confirmStageBatch', payload),

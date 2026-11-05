@@ -918,7 +918,7 @@ function register(ipcMain, getDeps) {
         status: 'confirmed',
         confirmedAt: new Date().toISOString(),
         metadata: { ...((artBefore && artBefore.metadata) || {}), reviewGate: { ...gate, acknowledged: gate.gate === 'acknowledge', at: new Date().toISOString() } },
-      });
+      },payload.stageUnitScope?{expectedRevision:payload.stageUnitScope.version,stageUnitScope:payload.stageUnitScope,invalidateStageUnits:true}:{});
       // D9.1（2026-05-18）：per-lesson confirm 后必须触发 stage 解锁重新计算
       //   旧 BUG：只翻 artifact.confirmed，但 workflowState.unlockedStages 不更新 → 下游永远等不到信号
       const notebookId = Number(updated?.notebookId || payload.notebookId);
@@ -938,7 +938,7 @@ function register(ipcMain, getDeps) {
           //   与课件环节同款拍板：确认≠跳走，去下一环节由老师点「下一阶段」按钮。
           await syncWorkflowStageAvailability(notebookId, { preferredStage: 'lecture' });
           // v4.3.3 Codex #5：上游 lecture 改 → quiz/homework/video/report 标 dirty
-          if (typeof db.markDownstreamDirty === 'function') {
+          if (!payload.stageUnitScope && typeof db.markDownstreamDirty === 'function') {
             const r = await db.markDownstreamDirty(notebookId, 'lecture', 'lecture-confirmed');
             console.log(`[v2:lessonConfirm] 已标 ${r.affected} 个下游 artifact dirty`);
           }

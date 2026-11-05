@@ -58,6 +58,7 @@
     "v2:regeneratePptPage": "create",
     "v2:reportChatPatch": "create",
     "v2:revisionSuggest": "create",
+    "v2:stageUnitReview": "review",
     "v2:searchGapCandidates": "extract",
     "v2:suggestPptDesignTokens": "extract",
     "v2:videoAutoFix": "review",

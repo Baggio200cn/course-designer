@@ -334,7 +334,9 @@ function partWiring() {
   const real = sites.filter((s) => !/services\/knowledge-graph\.service\.js$/.test(s.f));
   const want = { 'design.handlers.js': 'design', 'homework.handlers.js': 'homework', 'quiz.handlers.js': 'quiz', 'lesson.handlers.js': 'lecture', 'micro-video.handlers.js': 'video', 'ppt.handlers.js': 'ppt' };
   const okSites = real.filter((s) => { const w = want[path.basename(s.f)]; return w && new RegExp(`stage: '${w}'`).test(s.args); });
-  ok(real.length === 7 && okSites.length === 7, `7 处 contextInjectionText 调用都带本链环节（${real.map((s) => `${path.basename(s.f).replace('.handlers.js', '')}→${(/stage: '(\w+)'/.exec(s.args) || [])[1]}`).join(' / ')}）`);
+  const studio=real.filter(s=>s.f==='src/main/services/stage-unit-review.service.js' && /data\.book,ln,\{stage\}/.test(s.args));
+  ok(real.length===8 && okSites.length===7 && studio.length===1,
+    '原七处生成调用带本链固定环节；四环节审阅按当前课次和当前环节读取同一份老师偏好');
   const reg = read('src/main/ipc/_registry.js');
   const h = read('src/main/ipc/v2/teacher-prefs.handlers.js');
   ok(/require\('\.\/v2\/teacher-prefs\.handlers'\)/.test(reg) && /v2TeacherPrefsHandlers\.register\(ipcMain, getDeps\)/.test(reg) && ['v2:teacherPrefsList', 'v2:teacherPrefsSave'].every((c) => h.includes(`ipcMain.handle('${c}'`)) && !/v2:teacherPrefs/.test(read('src/main/index.js')),
