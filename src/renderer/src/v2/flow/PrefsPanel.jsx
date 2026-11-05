@@ -21,14 +21,68 @@ const stagesArg = (v) => (v ? [v] : []);
 const SOURCE_TEXT = { sample_reject: '样章不满意', sample_edit: '样章里改过 / 通过时说的', steer: '一句话改', reject_ledger: '标「不满意」', manual: '自己加的', intake: '开课时说的' };
 const tagOf = (it) => `${(it.stages || []).map((s) => STAGE_TEXT[s] || '全部环节').join('/') || '全部环节'}${it.lessonScope ? ` · 第 ${it.lessonScope.join('、')} 节` : ''}`;
 
+const Rewrite = React.createContext(null);
+
+// The Worker can replace the sample, batch, acceptance or stopped panel while
+// the teacher types. The editor belongs to the course, not the displayed panel.
+export function PrefsRewriteHost({api,notebookId,children}) {
+  const [editing,setEditing]=useState(null), [draft,setDraft]=useState(''), [draftStage,setDraftStage]=useState('');
+  const [busy,setBusy]=useState(false), [error,setError]=useState(''), [version,setVersion]=useState(0);
+  const [notice,setNotice]=useState('');
+  const open=(item,limits)=>{
+    setEditing({...item,maxText:limits?.maxText || 120});
+    setDraft(item.text); setDraftStage(stageOf(item)); setError(''); setNotice('');
+  };
+  const submit=async adopt=>{
+    if (!editing || busy || !draft.trim()) return;
+    setBusy(true); setError('');
+    try {
+      const update=await api.teacherPrefsSaveV2({notebookId,op:'update',id:editing.id,text:draft,stages:stagesArg(draftStage)});
+      if (!update?.success) throw Error(update?.error || '改写未保存');
+      setVersion(v=>v+1);
+      if (adopt) {
+        const id=update.data?.result?.item?.id || editing.id;
+        const result=await api.teacherPrefsSaveV2({notebookId,op:'status',id,status:'active'});
+        if (!result?.success) throw Error('改写已保存，采纳未完成：'+(result?.error || '请重试'));
+        setVersion(v=>v+1);
+      }
+      setNotice(adopt?'已改写并采纳':'已改写'); setEditing(null);
+    } catch(e) { setError(e.message); } finally { setBusy(false); }
+  };
+  return <Rewrite.Provider value={{open,version,notice}}>{children}
+      {editing ? (
+        <FlowModal title="改写这条偏好" onClose={busy?null:()=>setEditing(null)} testid="prefs-rewrite-modal">
+          <label className="flow-field flow-field--block">
+            <span>写成一句要求（最多 {editing.maxText} 字）</span>
+            <textarea rows={3} maxLength={editing.maxText} value={draft} onChange={(e) => setDraft(e.target.value)} data-testid="prefs-rewrite-text" />
+          </label>
+          <label className="flow-field">
+            <span>用在哪个环节</span>
+            <select value={draftStage} onChange={(e) => setDraftStage(e.target.value)} data-testid="prefs-rewrite-stage">
+              {STAGE_OPTS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+            </select>
+          </label>
+          <div className="flow-actions">
+            <button type="button" className="wb-btn primary sm" disabled={Boolean(busy) || !String(draft || '').trim()}
+              onClick={()=>submit(false)} data-testid="prefs-rewrite-save">保存</button>
+            {editing.status === 'proposed' ? (
+              <button type="button" className="wb-btn sm" disabled={Boolean(busy) || !String(draft || '').trim()}
+                onClick={()=>submit(true)} data-testid="prefs-rewrite-adopt">改写并采纳</button>
+            ) : null}
+          </div>
+          {error && <p role="alert" className="np-err">{error}</p>}
+        </FlowModal>
+      ) : null}
+  </Rewrite.Provider>;
+}
+
+
 export default function PrefsPanel({ api, notebookId, refreshKey = 0, compact = false }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
   const [tip, setTip] = useState('');
   const [busy, setBusy] = useState('');
-  const [editing, setEditing] = useState(null);   // { id, text, stage }
-  const [draft, setDraft] = useState('');
-  const [draftStage, setDraftStage] = useState('');
+  const rewrite=React.useContext(Rewrite);
   const [addText, setAddText] = useState('');
   const [addStage, setAddStage] = useState('');
 
@@ -37,7 +91,7 @@ export default function PrefsPanel({ api, notebookId, refreshKey = 0, compact = 
     const r = await api.teacherPrefsListV2({ notebookId }).catch((e) => ({ success: false, error: e.message }));
     if (r?.success) { setData(r.data); setErr(''); } else setErr(r?.error || '读取老师偏好失败');
   }, [api, notebookId]);
-  useEffect(() => { load(); }, [load, refreshKey]);
+  useEffect(() => { load(); }, [load, refreshKey, rewrite?.version]);
 
   const save = async (key, payload, okText) => {
     setBusy(key); setErr(''); setTip('');
@@ -74,7 +128,7 @@ export default function PrefsPanel({ api, notebookId, refreshKey = 0, compact = 
               <div className="tp-meta">{tagOf(it)} · {SOURCE_TEXT[it.source && it.source.kind] || '提议'}{it.hits > 1 ? ` · 提过 ${it.hits} 次` : ''}</div>
               <div className="tp-ops">
                 <button type="button" className="np-btn" disabled={Boolean(busy)} onClick={() => save(it.id, { op: 'status', id: it.id, status: 'active' }, '已采纳：之后生成会带上这条')} data-testid={`pref-adopt-${it.id}`}>采纳</button>
-                <button type="button" className="tp-btn" disabled={Boolean(busy)} onClick={() => { setEditing(it); setDraft(it.text); setDraftStage(stageOf(it)); }} data-testid={`pref-rewrite-${it.id}`}>改写</button>
+                <button type="button" className="tp-btn" disabled={Boolean(busy)} onClick={() => rewrite.open(it,lim)} data-testid={`pref-rewrite-${it.id}`}>改写</button>
                 <button type="button" className="tp-btn" disabled={Boolean(busy)} onClick={() => save(it.id, { op: 'delete', id: it.id }, '已丢弃')} data-testid={`pref-discard-${it.id}`}>丢弃</button>
               </div>
             </li>
@@ -90,7 +144,7 @@ export default function PrefsPanel({ api, notebookId, refreshKey = 0, compact = 
               <div className="tp-text">{it.text}</div>
               <div className="tp-meta">{tagOf(it)}{it.hits > 1 ? ` · 提过 ${it.hits} 次` : ''}</div>
               <div className="tp-ops">
-                <button type="button" className="tp-btn" disabled={Boolean(busy)} onClick={() => { setEditing(it); setDraft(it.text); setDraftStage(stageOf(it)); }} data-testid={`pref-rewrite-${it.id}`}>改写</button>
+                <button type="button" className="tp-btn" disabled={Boolean(busy)} onClick={() => rewrite.open(it,lim)} data-testid={`pref-rewrite-${it.id}`}>改写</button>
                 <button type="button" className="tp-btn" disabled={Boolean(busy)} onClick={() => save(it.id, { op: 'status', id: it.id, status: 'retired' }, '已停用：之后生成不再带这条')} data-testid={`pref-retire-${it.id}`}>停用</button>
               </div>
             </li>
@@ -124,31 +178,8 @@ export default function PrefsPanel({ api, notebookId, refreshKey = 0, compact = 
           </ul>
         </details>
       ) : null}
-      {tip ? <div className="flow-hint tp-tip" data-testid="prefs-tip">{tip}</div> : null}
+      {tip || rewrite?.notice ? <div className="flow-hint tp-tip" data-testid="prefs-tip">{tip || rewrite.notice}</div> : null}
       {err ? <div className="np-err" data-testid="prefs-err">{err}</div> : null}
-
-      {editing ? (
-        <FlowModal title="改写这条偏好" onClose={() => setEditing(null)} testid="prefs-rewrite-modal">
-          <label className="flow-field flow-field--block">
-            <span>写成一句要求（最多 {lim ? lim.maxText : 120} 字）</span>
-            <textarea rows={3} maxLength={lim ? lim.maxText : 120} value={draft} onChange={(e) => setDraft(e.target.value)} data-testid="prefs-rewrite-text" />
-          </label>
-          <label className="flow-field">
-            <span>用在哪个环节</span>
-            <select value={draftStage} onChange={(e) => setDraftStage(e.target.value)} data-testid="prefs-rewrite-stage">
-              {STAGE_OPTS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
-            </select>
-          </label>
-          <div className="flow-actions">
-            <button type="button" className="wb-btn primary sm" disabled={Boolean(busy) || !String(draft || '').trim()}
-              onClick={async () => { const id = editing.id; if (await save(id, { op: 'update', id, text: draft, stages: stagesArg(draftStage) }, '已改写')) { setEditing(null); setDraft(''); setDraftStage(''); } }} data-testid="prefs-rewrite-save">保存</button>
-            {editing.status === 'proposed' ? (
-              <button type="button" className="wb-btn sm" disabled={Boolean(busy) || !String(draft || '').trim()}
-                onClick={async () => { const id = editing.id; if (await save(id, { op: 'update', id, text: draft, stages: stagesArg(draftStage) }, '已改写') && await save(id, { op: 'status', id, status: 'active' }, '已改写并采纳')) { setEditing(null); setDraft(''); setDraftStage(''); } }} data-testid="prefs-rewrite-adopt">改写并采纳</button>
-            ) : null}
-          </div>
-        </FlowModal>
-      ) : null}
     </div>
   );
 }

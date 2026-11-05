@@ -238,6 +238,8 @@ async function main() {
     const flowOf = async (nb) => (await ipc('v2:courseFlowGet', { notebookId: nb }, cookie)).flow;
 
     browser = await chromium.launch({ executablePath: exe, headless: true, args: ['--no-sandbox'] });
+    await require('./test-pref-rewrite-continuity')(browser);
+    ok(true,'后台结束批量时保留偏好弹窗和草稿，保存归本课，切换课程关闭编辑器');
     const bctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' });
     const page = await bctx.newPage();
     const errors = []; page.on('pageerror', (e) => errors.push(String(e && e.message || e)));
