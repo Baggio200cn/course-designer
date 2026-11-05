@@ -320,7 +320,8 @@ async function partNeedImageStatus(nb) {
   const gt = await genImage(nb, GZ_TABLE());
   ok(!gt.r.success && /does not require image/.test(String(gt.r.error)), '验收标准表格页（table）不变：原样 needImage=false → 仍「不需要配图」');
   const v2 = read('src/renderer/src/v2/V2App.jsx');
-  ok(/const pagesToGenerate = allPages\.filter\(\(p\) => p\.needImage/.test(v2), '页面批量配图按 needImage 选页——存量 diagram 页读回时已经 normalizePptPage 认了需要配图，会被选上');
+  const {isBatchImageTarget}=require('../src/shared/ppt-visual-review');
+  ok(v2.includes("(opts.approvedPages || allPages).filter((p) => visualReview.isBatchImageTarget(p)") && isBatchImageTarget(GZ_STEP()) && !isBatchImageTarget(GZ_TABLE()) && !isBatchImageTarget({...GZ_STEP(),_needImageAuto:'diagram',needImage:false}), '页面批量配图按 needImage 选页——存量 diagram 页读回时已经 normalizePptPage 认了需要配图，会被选上');
 }
 
 async function runChild() {

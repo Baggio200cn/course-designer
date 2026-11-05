@@ -1,3 +1,4 @@
+import { useCourseImageReview } from './workbench/useCourseImageReview';
 import referenceTheme from '../../../shared/reference-theme';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ImagePromptReview from './workbench/ImagePromptReview';
@@ -2386,64 +2387,15 @@ export default function V2App() {
   const batchImageCtlRef = useRef({ pause: false, stop: false });
   const [batchImagePaused, setBatchImagePaused] = useState(false);
   // F52b（老师）：批量配图前提示词预检——{ opts, items:[{id,pageNumber,lessonNumber,title,pageType,prompt}] }
-  const [imagePromptPreview, setImagePromptPreview] = useState(null);
-  /** 预检面板收尾：把改后的提示词写回各页并落库；start=true 再带 _confirmedPrompts 真正开跑 */
-  const applyImagePromptPreview = async (start) => {
-    const prev = imagePromptPreview;
-    if (!prev) return;
-    if (prev._regen || prev._saving) return;
-    if (start && prev.items.some(p => visualReview.generationIssue(p))) return;
-    setImagePromptPreview(p => ({ ...p, _saving:true, error:'' }));
-    try {
-    const byId = new Map(prev.items.map(p => [`${p._lessonNumber}:${p.id}`, p]));
-    const nextPages = arr(pptStateRef.current.pptPages).map(p => {
-      const reviewed=byId.get(`${p._lessonNumber}:${p.id}`);
-      if (!reviewed) return p;
-      if (visualReview.pageContent(p)!==visualReview.pageContent(reviewed) || p.title!==reviewed.title) throw new Error('页面内容已更新，请重新打开预检');
-      return { ...p, imagePrompt:reviewed.imagePrompt, visualReview:reviewed.visualReview };
-    });
-    const nextState = { ...pptStateRef.current, pptPages: nextPages };
-    if (!await savePptStage(nextState, { skipStateUpdate:true })) {
-      setImagePromptPreview(p=>({...p,_saving:false,error:'保存失败，修改仍保留在面板内；未启动生成。'}));
-      return;
-    }
-    setPptState(nextState);
-    pptStateRef.current = nextState;
-    if (start) {
-      setImagePromptPreview(null);
-      await handleBatchGenerateImages({ ...prev.opts, _confirmedPrompts: true });
-    } else {
-      setAssistantStatus('✅ 配图提示词已保存（尚未生成——再点批量配图会带着新提示词进预检）');
-      setImagePromptPreview(null);
-    }
-    } catch(e) { setImagePromptPreview(p=>p?{...p,_saving:false,error:e.message}:p); }
-  };
-
-  const reorderImagePrompts = async (options = {}) => {
-    const current=imagePromptPreview;
-    if (!current || current._regen || current._saving) return;
-    const targets=options.pendingOnly ? current.items.filter(p=>p.visualReview?.route==='pending') : current.items;
-    if (!targets.length) return;
-    const targetKeys=new Set(targets.map(p=>`${p._lessonNumber}:${p.pageNumber}`));
-    setImagePromptPreview(p=>({...p,_regen:true,error:'',notice:''}));
-    try {
-      const lessons=[...new Set(targets.map(p=>Number(p._lessonNumber)).filter(Boolean))];
-      const r=await api.pptStoryboardPromptsV2({notebookId:selectedNotebookId,lessons,pages:targets,overviewPages:current.items});
-      if (!r?.success) throw new Error(r?.error || '重排失败');
-      const byPage=new Map((r.data?.pages || []).map(p=>[`${p._lessonNumber}:${p.pageNumber}`,p]));
-      setImagePromptPreview(prev=>prev?{...prev,notice:r.data?.warning || '',items:prev.items.map(p=>{
-        if (!targetKeys.has(`${p._lessonNumber}:${p.pageNumber}`)) return p;
-        const next=byPage.get(`${p._lessonNumber}:${p.pageNumber}`);
-        return next ? {...next,id:p.id} : {...p,imagePrompt:'',visualReview:{version:1,route:'pending',confirmed:false,issues:['本页未返回新方案，旧提示词已清除。']}};
-      })}:prev);
-    } catch(e) { setImagePromptPreview(p=>p?{...p,error:e.message}:p); }
-    finally { setImagePromptPreview(p=>p?{...p,_regen:false}:p); }
-  };
+  const { state:imagePromptPreview, setState:setImagePromptPreview, close:closeImagePreview,
+    open:openImageReview, save:applyImagePromptPreview, reorder:reorderImagePrompts, pause:pauseImagePlan } = useCourseImageReview({
+    api, notebookId:selectedNotebookId, pptStateRef, setPptState, generate: opts => handleBatchGenerateImages(opts),
+  });
 
   const handleBatchGenerateImages = async (opts = {}) => {
     if (!selectedNotebookId) return;
     try { referenceTheme.requireTheme(referenceTheme.resolveReferenceTheme(pptStateRef.current.externalReferences)); }
-    catch (e) { setAssistantStatus('⚠ ' + e.message); window.alert(e.message); return; }
+    catch (e) { setAssistantStatus('⚠ ' + e.message); if (opts._confirmedPrompts) throw e; window.alert(e.message); return; }
     if (opts.resumeRunId) {   // 2026-09-27：服务器配图续跑——按上一张运行单的原页清单接着画（不再退化成"补缺"）
       const sr = await startServerImageRun(api, { notebookId: selectedNotebookId, resumeRunId: opts.resumeRunId });
       if (sr.handled) { if (sr.error) setAssistantStatus('⚠ ' + sr.error); else { setBatchProgress({ current: 0, total: sr.total, running: true, server: true }); setAssistantStatus(`☁ 已交给服务器接着配图（${sr.total} 张）：关掉页面、合上电脑都不影响`); } return; }
@@ -2456,11 +2408,12 @@ export default function V2App() {
     // 2026-08-20 老师反馈「9节课要一节一节点配图」：补缺模式——只给还没有图的页生成，
     //   已配图的节/页跳过（不重烧已花的生图钱）。全部节一键补缺 = 批量文本后的标准第二步。
     const skipExisting = opts.replaceExisting !== true;
-    const pagesToGenerate = allPages.filter((p) => p.needImage
+    const pagesToGenerate = (opts.approvedPages || allPages).filter((p) => visualReview.isBatchImageTarget(p)
       && (!lessonFilter || Number(p._lessonNumber) === lessonFilter)
       && (!opts.replaceExisting || Number(p._lessonNumber)>1)
       && (!skipExisting || !String(p.imagePath || p.imageUrl || '').trim()));
     if (pagesToGenerate.length === 0) {
+      if (opts._confirmedPrompts) throw new Error('所选课次已经没有缺图页，请重新打开预检。');
       window.alert(skipExisting
         ? '全部节的「需要配图」页面都已有图——没有缺图页，无需补缺。'
         : (lessonFilter ? `第${lessonFilter}节没有标记「需要配图」的页面。` : '当前没有任何页面标记为「需要配图」。'));
@@ -2470,34 +2423,11 @@ export default function V2App() {
     //   未经预检的调用先弹提示词清单——每页场景描述可改，保存写回 imagePrompt，
     //   面板里点「开始生成」带 _confirmedPrompts 重入本函数才真正开跑。
     if (!opts._confirmedPrompts) {
-      const items = pagesToGenerate.map((p) => {
-        const normalized = ensurePptImagePromptForPage(
-          { ...p, imagePrompt: stripBakedImageSafety(String(p.imagePrompt || '').trim()) },
-          {
-            courseName: selectedNotebook?.name || '课程',
-            template: currentTemplate,
-            imageAspect: p.imageAspect || '16:9',
-            imageQuality: p.imageQuality || pptState.imageQuality || 'medium',
-          }
-        );
-        return {
-          ...normalized, _lessonNumber:Number(p._lessonNumber) || 0,
-          imagePrompt:String(normalized.imagePrompt || '').trim(),
-        };
-      });
-      setImagePromptPreview({opts,items,_regen:true});
-      try {
-        const lessons=[...new Set(items.map(p=>p._lessonNumber).filter(Boolean))];
-        const r=await api.pptStoryboardPromptsV2({notebookId:selectedNotebookId,lessons,pages:items,checkOnly:true});
-        if (!r?.success || r.data?.pages?.length!==items.length) throw new Error(r?.error || '页面来源读取不完整');
-        setImagePromptPreview({opts,items:r.data.pages});
-      } catch(e) {
-        setImagePromptPreview({opts,items:items.map(p=>({...p,imagePrompt:'',visualReview:{version:1,route:'pending',confirmed:false,issues:['来源读取失败，尚未核对；请关闭后重新打开。']}})),error:e.message});
-      }
+      await openImageReview(opts,pagesToGenerate);
       return;
     }
     const blocked=pagesToGenerate.find(p=>visualReview.generationIssue(p));
-    if (blocked) { window.alert(`P${blocked.pageNumber}：${visualReview.generationIssue(blocked)}`);return; }
+    if (blocked) throw new Error(`P${blocked.pageNumber}：${visualReview.generationIssue(blocked)}`);
     const n = pagesToGenerate.length;
     const lnSet = [...new Set(pagesToGenerate.map((p) => Number(p._lessonNumber) || 0).filter(Boolean))].sort((a, b) => a - b);
     // F64（2026-08-27 老师「保存并开始生成点击没反应」）：预检面板的按钮本身就是明确
@@ -2518,10 +2448,10 @@ export default function V2App() {
         template: referenceTheme.templateFromRefs(pptStateRef.current.externalReferences),
         globalImageStyle: (arr(pptStateRef.current?.externalReferences).find((r) => (r.purpose === 'imageStyle') && r.confirmed)?.imageStyleDirective) || '',
         pages: pagesToGenerate.map((p) => normalizeBatchImagePage(p, { courseName: selectedNotebook?.name || '课程', template: currentTemplate, imageQuality: pptState.imageQuality })),
-        scope: { lessonNumber: lessonFilter || null, skipExisting, protectExisting:true },
+        scope: { lessonNumber: lessonFilter || null, skipExisting, protectExisting:true, lessonPreflight:true },
       });
       if (sr.handled) {
-        if (sr.error) { setAssistantStatus('⚠ ' + sr.error); window.alert(sr.error); return; }
+        if (sr.error) { setAssistantStatus('⚠ ' + sr.error); throw new Error(sr.error); }
         setBatchProgress({ current: 0, total: sr.total, running: true, server: true });
         setAssistantStatus(`☁ 已交给服务器配图（${sr.total} 张${sr.reused ? '，接着上一批在跑的' : ''}）：关掉页面、合上电脑都不影响，回来打开课件页就能看到进度`);
         return;
@@ -4413,7 +4343,7 @@ export default function V2App() {
 
       {/* F52b（2026-08-27 老师）：批量配图提示词预检——先看/改每页提示词，保存后按新内容生成 */}
       {imagePromptPreview ? <ImagePromptReview state={imagePromptPreview} setState={setImagePromptPreview}
-        onReorder={reorderImagePrompts} onSave={applyImagePromptPreview} onClose={() => setImagePromptPreview(null)} /> : null}
+        onReorder={reorderImagePrompts} onPause={pauseImagePlan} onSave={applyImagePromptPreview} onClose={closeImagePreview} /> : null}
 
       {/* v4.3.3 功能4：阶段卡卡通老师助手对话框 */}
       {assistantStage ? (

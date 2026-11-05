@@ -7,7 +7,32 @@ const { editCourseImage } = require('../src/main/services/course-scene-editor.se
 const { generateVisualStoryboard } = require('../src/main/script/ppt-pipeline-v2');
 const review = require('../src/shared/ppt-visual-review');
 
+async function checkPlanningReadiness() {
+  const design = (ln,id,status) => ({id,stage:'design',type:'design_doc',metadata:{lessonNumber:ln},createdAt:id,status,
+    confirmed:status==='confirmed',content:{lessonMeta:{lessonNumber:ln}}});
+  const outline = (ln, dirty=false) => ({id:ln+100,stage:'ppt',type:'ppt_outline',status:'draft',dirty,
+    metadata:{lessonNumber:ln},content:{pptPages:[{id:'p'+ln,pageNumber:1,title:'本节任务',keyContent:['比较两项依据'],needImage:true}]}});
+  const rows=[{type:'schedule_table',confirmed:true,content:{schedule:[1,2,3,4,5,6].map(session=>({session,topic:'主题'+session}))}},
+    outline(1),design(2,20,'confirmed'),outline(2,true),design(3,29,'confirmed'),{...design(3,30,'confirmed'),dirty:true},outline(3,true),
+    design(4,39,'confirmed'),design(4,40,'draft'),outline(4),design(5,48,'confirmed'),design(5,50,'deleted'),outline(5),design(6,60,'confirmed')];
+  const db={getNotebookById:async()=>({id:1}), listArtifacts:async()=>rows,getWorkflowState:async()=>({})};
+  const {lessons}=await scene.gallery(db,1);
+  const at=n=>lessons.find(l=>l.lessonNumber===n).planningReadiness;
+  assert.deepEqual(at(1).issues.map(i=>[i.stage,i.code]),[['design','missing']]);
+  assert.deepEqual(at(2).issues.map(i=>[i.stage,i.code]),[['ppt','dirty']]);
+  assert.deepEqual(at(3).issues.map(i=>[i.stage,i.code]),[['design','dirty'],['ppt','dirty']]);assert.equal(at(3).nextStage,'design');
+  assert.equal(at(4).issues[0].code,'unconfirmed','Never choose an older design when its replacement is a draft');
+  assert.equal(at(5).ready,true,'A fresh draft outline with a current design can be planned; deleted designs are ignored');
+  assert.deepEqual(at(6).issues.map(i=>[i.stage,i.code]),[['ppt','missing']]);
+  assert(at(3).message.includes('第3节') && at(3).message.includes('「教学设计」') && at(3).message.includes('「课件」'));
+  const {planCourse}=require('../src/main/services/course-teaching-plan.service');
+  let calls=0;
+  const blocked=await planCourse({db,payload:{notebookId:1,lessons:[3],pageKeys:[{lessonNumber:3,pageId:'p3'}]},
+    makeClient:async()=>{calls++;throw Error('blocked lesson tried to start a model');}});
+  assert.equal(calls,0);assert.equal(blocked.warning,at(3).message,'Gallery and worker use the same prerequisite and reason');
+}
 (async () => {
+  await checkPlanningReadiness();
   const db = Pg.fromTenant('isolated-course-scenes');
   const notebook = await db.createNotebook({name:'整课程配图测试'});
   const notebookId = notebook.id;

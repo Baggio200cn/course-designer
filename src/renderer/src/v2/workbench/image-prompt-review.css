@@ -1,0 +1,29 @@
+.ipr-mask{display:flex;align-items:center;justify-content:center;padding:12px}
+.ipr-dialog{display:flex;flex-direction:column;width:min(1080px,96vw);max-height:93vh;background:#fff;color:#242629;border-radius:12px;overflow:hidden}
+.ipr-head,.ipr-tools,.ipr-foot{padding:12px 20px}
+.ipr-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.ipr-head h2{font-size:1.15rem;margin:0 0 4px}
+.ipr-head p,.ipr-tools p,.ipr-foot p,.ipr-card p{margin:5px 0;line-height:1.5}
+.ipr-lessons,.ipr-actions,.ipr-charge{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ipr-lessons{overflow:auto;flex-wrap:nowrap;border-block:1px solid #e4ddd1;padding:6px 16px}
+.ipr-lessons button{white-space:nowrap;border:1px solid #d5d0c8;border-radius:6px;background:#fff;color:inherit;padding:6px 10px}
+.ipr-lessons button[aria-current=page]{background:#302b24;color:white}
+.ipr-lessons small{opacity:.85}
+.ipr-tools{display:grid;gap:5px;border-bottom:1px solid #eee7da}
+.ipr-tools [role=alert],.ipr-issue{color:#903919}
+.ipr-tools select,.ipr-edit input,.ipr-edit textarea{font:inherit;padding:5px;border-radius:5px;border:1px solid #bcb7b0}
+.ipr-pages{min-height:0;overflow:auto;padding:8px 20px;flex:1;overscroll-behavior:contain}
+.ipr-card{padding:12px 14px;margin-bottom:10px;border:1px solid #dad6cf;border-radius:8px}
+.ipr-card-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.ipr-card-head span{font-size:.85rem}
+.ipr-muted{background:#f6f4ef}
+.ipr-sources,.ipr-actions{margin-top:6px}
+.ipr-sources summary{cursor:pointer}
+.ipr-source,.ipr-edit{padding:8px 12px;background:#f7f6f2;margin:6px 0;border-radius:5px}
+.ipr-sources pre{white-space:pre-wrap}
+.ipr-edit label{display:block;margin:5px 0}
+.ipr-edit input,.ipr-edit textarea{display:block;width:100%;box-sizing:border-box}
+.ipr-edit textarea{min-height:58px}
+.ipr-foot{border-top:1px solid #e4ddd1}
+.ipr-charge{margin-top:7px;background:#fbf1d9;border-radius:6px;padding:8px}
+@media (max-width:720px){.ipr-mask{padding:3px}.ipr-dialog{width:100%;max-height:96dvh}.ipr-head,.ipr-tools,.ipr-foot,.ipr-pages{padding:6px 10px}.ipr-actions{gap:4px}}

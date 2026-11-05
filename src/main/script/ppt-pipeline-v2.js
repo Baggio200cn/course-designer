@@ -686,7 +686,7 @@ function pickMetaphorLibrary(matchText) {
 async function generateVisualStoryboard({ aiClient, pages, courseName, lessonTopic, courseContext = {}, visualWorld = null, strict = false, overviewPages = pages, completedBoard = null, courseScenes = [] }) {
   try {
     if (!aiClient || !Array.isArray(pages) || !pages.length) return null;
-    const systemPrompt = require('../services/visual-world.service').assembleVisualPrompt('ppt-visual-storyboard');
+    const systemPrompt = require('../services/visual-world.service').assembleVisualPrompt('ppt-visual-storyboard',courseContext.pageTeachingUses?['ppt-teaching-scene']:[]);
     if (!systemPrompt || systemPrompt.length < 100) return null;
     // 2026-09-08 老师拍板：取材层按「本课视觉世界」——course 档不再注入生活类比的隐喻库，balanced 档两者都给
     const vwSvc = require('../services/visual-world.service');
@@ -702,8 +702,9 @@ async function generateVisualStoryboard({ aiClient, pages, courseName, lessonTop
       `## 本节完整概览（用于前后衔接，当前组之外不要输出）`,
       ...overviewPages.map((p) => `${p.pageNumber || '?'}. 【${p.pageType || ''}】${p.title || ''}${vwOn ? `（${vwSvc.CLASS_LABEL[vwSvc.classifyPage(p)]}）` : ''}`),
       `## 本次仅输出页号：${pages.map(p => p.pageNumber).join('、')}` ,
-      completedBoard?.size ? `## 已编排画面（不可重复主体，保留全节节奏）\n${JSON.stringify([...completedBoard].map(([page,b]) => ({page, method:b.method, visual:b.visual, anchors:b.anchors})))}` : '',
+      completedBoard?.size ? `## 已编排画面（不可重复主体，保留全节节奏）\n${JSON.stringify([...completedBoard].map(([page,b]) => ({page, method:b.method, visual:b.visual, teachingUse:b.teachingUse, anchors:b.anchors})))}` : '',
       JSON.stringify({ pageEvidence: pages.map(p => ({ page: p.pageNumber, content: String(p.visualSourceContent || p.keyContent || p.summary || '').slice(0, 1200) })) }),
+      courseContext.pageTeachingUses ? JSON.stringify({ approvedDesignBasedPurposes:pages.map(p=>({page:p.pageNumber,...courseContext.pageTeachingUses[p.pageNumber]})) }) : '',
       anchorBlock,
       courseScenes.length ? '以下是其他课次已安排的画面与用途，仅供对照，不可当作本节事实来源。选择能解释本页知识点的对象与动作；仅更换拍摄角度仍雷同时，换一种表现教学关系的场景。同一工作对象确实需要再次出现时，在 concept 写清本节的新用途或状态。不得为了差异编造设备、数据或业务事实。\n' + JSON.stringify({otherLessonVisuals:courseScenes}) : '',
       strict ? '\n### ⚠ 这是定点重排：上一轮这几页的 visual 没有落在本课世界里。每页必须逐字用到 1–3 个锚点词，写进 anchors 字段。' : '',
@@ -733,7 +734,8 @@ async function generateStoryboardAudited({ aiClient, pages, courseName, lessonTo
   const { runStoryboardBatches } = require('../services/storyboard-batches');
   const requested = new Set(pages.map(p => Number(p.pageNumber)));
   const retained = new Map(overviewPages.filter(p => !requested.has(Number(p.pageNumber)) && p.imagePrompt?.trim())
-    .map(p => [Number(p.pageNumber), { visual: p.imagePrompt, method: p.visualReview?.method || '' }]));
+    .map(p => [Number(p.pageNumber), { visual: p.imagePrompt, method: p.visualReview?.method || '',
+      ...(courseContext.pageTeachingUses?{teachingUse:p.visualReview?.teachingUse||'',anchors:(p.visualReview?.sources||[]).map(s=>s.term).filter(Boolean)}:{}) }]));
   const result = await runStoryboardBatches({ pages, onProgress, generate: (sub, completedBoard) =>
     generateVisualStoryboard({ aiClient, pages: sub, overviewPages, completedBoard: new Map([...retained, ...completedBoard]), courseName, lessonTopic, courseContext, visualWorld, courseScenes }) });
   if (result.failure && !allowPartial) throw new Error(result.failure.message);

@@ -1,13 +1,14 @@
 'use strict';
 // Shared by the preview and the server. Word matching is provenance assistance,
 // never a scientific/semantic quality verdict. No model calls or side effects.
-const { diagramRenderDecision } = require('../main/services/diagram-renderer.service');
+const { diagramRenderDecision, applyDiagramNeedImage } = require('../main/services/diagram-renderer.service');
 const text = v => Array.isArray(v) ? v.join('；') : String(v || '');
 function stable(v) { return JSON.stringify(v, (_, x) => x && typeof x==='object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o,k)=>(o[k]=x[k],o),{}) : x); }
 function pageContent(p) { return text(p.visualSourceContent || p.keyContent || p.summary); }
 function snapshot(p) {
   return stable([p.title || '', p.pageType || '', pageContent(p), p.layoutType || '', p.diagram || null, String(p.imagePrompt || '').trim()]);
 }
+function isBatchImageTarget(p) { return Boolean(applyDiagramNeedImage(p)?.needImage); }
 function routePage(p) {
   if (diagramRenderDecision(p).render) return 'diagram';
   if (p.visualReview?.route === 'pending') return 'pending';
@@ -42,6 +43,12 @@ function makeReview(p, { world = {}, lessonNumber, board, reordering = false, fi
   const next = { ...p, imagePrompt:prompt, visualReview:review };
   const old = p.visualReview;
   if (old?.generationOrder) review.generationOrder = old.generationOrder;
+  if (old?.manualEdit) review.manualEdit = true;
+  if (!reordering && old) {
+    for (const k of ['teachingPlan','lessonDecision','lessonApproval','omitFromBatch','omitReason','teacherEdited']) {
+      if (Object.hasOwn(old,k)) review[k]=old[k];
+    }
+  }
   if (!reordering && old?.confirmed && old.reviewedSnapshot === snapshot(next) && old.worldFingerprint === fingerprint && stable(old.sources) === stable(review.sources)) {
     Object.assign(review, { teachingUse:old.teachingUse, confirmed:true, reviewedSnapshot:old.reviewedSnapshot, semanticStatus:'teacher_reviewed' });
   }
@@ -62,4 +69,4 @@ function generationIssue(p) {
 function counts(pages) {
   return pages.reduce((r,p)=>{ const route=routePage(p);r[route]=(r[route]||0)+1;if(route!=='none' && (route==='pending'||!isReviewed(p)))r.pendingReview++;return r; },{ai:0,diagram:0,pending:0,none:0,pendingReview:0});
 }
-module.exports={pageContent,snapshot,routePage,clearNonAiPrompt,makeReview,isReviewed,generationIssue,counts};
+module.exports={isBatchImageTarget,pageContent,snapshot,routePage,clearNonAiPrompt,makeReview,isReviewed,generationIssue,counts};

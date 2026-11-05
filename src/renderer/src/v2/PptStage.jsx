@@ -1,3 +1,4 @@
+import visualReview from '../../../shared/ppt-visual-review';
 import ReferenceSlide from './ReferenceSlide';
 import CourseImageGallery from './CourseImageGallery';
 import ReferenceReceipt from './ReferenceReceipt';
@@ -985,7 +986,7 @@ export default function PptStage({
           className="v2-btn ppt-btn-green"
           onClick={() => handleBatchGenerateImages(viewLessonNumber ? { lessonNumber: viewLessonNumber } : {})}
           disabled={batchProgress.running || busy || pages.length === 0}
-          title="方案A：建议内容复核定稿后再配图；按节视图下只配当前节"
+          title="先调用文字模型规划本节，确认方案和数量后才会生成图片"
         >
           {batchProgress.running
             ? `生成中 ${batchProgress.current}/${batchProgress.total}…`
@@ -995,13 +996,13 @@ export default function PptStage({
             不管当前选中哪个目标节，也不重烧已配好的页。批量文本后的标准第二步。 */}
         {(() => {
           const _all = Array.isArray(pptState.pptPages) ? pptState.pptPages : [];
-          const _missingAll = _all.filter((p) => p.needImage && !String(p.imagePath || p.imageUrl || '').trim()).length;
+          const _missingAll = _all.filter((p) => visualReview.isBatchImageTarget(p) && !String(p.imagePath || p.imageUrl || '').trim()).length;
           return (
             <button
               className="v2-btn ppt-btn-green"
               onClick={() => handleBatchGenerateImages({ skipExisting: true })}
               disabled={batchProgress.running || busy || _missingAll === 0}
-              title="遍历全部节，只给还没有图的页面生成（已配图的节/页跳过）——不用一节一节选"
+              title="先按节调用文字模型准备缺图页，参考第1节已有图片。确认课次及数量后才提交生图。"
             >
               🖼🖼 全部节补缺配图{_missingAll > 0 ? `（缺 ${_missingAll} 页）` : '（无缺图）'}
             </button>
@@ -1021,7 +1022,7 @@ export default function PptStage({
             );
           }
           const _pend = pendingBatch(selectedNotebookId, { kind: 'images' });
-          const _left = (Array.isArray(pptState.pptPages) ? pptState.pptPages : []).filter((p) => p.needImage && !String(p.imagePath || p.imageUrl || '').trim()).length;
+          const _left = (Array.isArray(pptState.pptPages) ? pptState.pptPages : []).filter((p) => visualReview.isBatchImageTarget(p) && !String(p.imagePath || p.imageUrl || '').trim()).length;
           if (!_pend) return null;
           if (!_left) { clearPending(selectedNotebookId, { kind: 'images' }); return null; }
           return (

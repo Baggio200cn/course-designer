@@ -3,7 +3,9 @@ const { randomUUID } = require('crypto');
 const review = require('../../shared/ppt-visual-review');
 const { worldFingerprint } = require('./visual-world.service');
 const { version } = require('./artifact-revision.service');
-const { activeOutlines,pagesOf, pageRevision } = require('./course-scene-plan.service');
+const { activeOutlines,pagesOf, pageRevision, gallery } = require('./course-scene-plan.service');
+const { buildBatchLessonPlan } = require('../../shared/batch-lesson-context');
+const { ensurePlanPageAllowed } = require('../../shared/lesson-visual-plan');
 const { attachPptPageImages } = require('../v2/ppt-page-image-resolver');
 const { downstreamStages } = require('../v2/stage-graph');
 const inflight = new Set();
@@ -39,9 +41,13 @@ function editedReview(t,p) {
   if (typeof p.imagePrompt !== 'string' || p.imagePrompt.length > 6000 || typeof p.teachingUse !== 'string' || p.teachingUse.length > 1500) throw new Error('画面描述或教学用途无效');
   const inputs = {...t.page,imagePrompt:p.imagePrompt.trim()};
   // A previously incomplete AI plan can be repaired with a teacher's description.
-  if (inputs.visualReview?.route==='pending' && inputs.imagePrompt) inputs.visualReview={...inputs.visualReview,route:'ai'};
+  const suggested=inputs.visualReview?.teachingPlan?.route;
+  if (inputs.visualReview?.route==='pending' && inputs.imagePrompt && !['diagram','none'].includes(suggested)) inputs.visualReview={...inputs.visualReview,route:'ai'};
   const next = review.makeReview(inputs,{world:t.world,lessonNumber:t.ln,fingerprint:t.fingerprint});
   const r = next.visualReview;
+  r.manualEdit=!!(t.page.visualReview?.manualEdit || p.imagePrompt.trim()!==String(t.page.imagePrompt||'').trim()
+    || p.teachingUse.trim()!==String(t.page.visualReview?.teachingUse||'').trim() ||
+    (p.reuseReason!==undefined && String(p.reuseReason).trim()!==String(t.page.visualReview?.reuseReason||'').trim()));
   r.teachingUse=p.teachingUse.trim(); r.confirmed=false; r.reviewedSnapshot=''; r.semanticStatus='pending_teacher';
   if (p.reuseReason!==undefined) {
     if (typeof p.reuseReason!=='string' || p.reuseReason.length>500) throw new Error('复用说明过长');
@@ -55,6 +61,10 @@ function editedReview(t,p) {
 }
 async function editCourseImage(db,p,generate) {
   if (!p.pageId || !p.revision) throw changed();
+  const plans=require('./course-teaching-plan.service');
+  if(p.courseGalleryAction==='reviewSources') return {sourceProposal:await plans.inspectBinding(db,p)};
+  if(p.courseGalleryAction==='rebind') return await plans.rebind(db,p);
+  if(['save','generate'].includes(p.courseGalleryAction)) await plans.assertTeachingPlanSources(db,Number(p.notebookId),Number(p.lessonNumber),[p.pageId]);
   const t = await target(db,p);
   if (t.revision!==p.revision) throw changed();
   // Keep this record in the actual artifact so an HTTP resend / worker restart cannot place the same order.
@@ -77,6 +87,11 @@ async function editCourseImage(db,p,generate) {
   const checked=review.makeReview(t.page,{world:t.world,lessonNumber:t.ln,fingerprint:t.fingerprint});
   const route=review.routePage(checked);
   if (!review.isReviewed(checked) || !['ai','diagram'].includes(route)) throw new Error(review.generationIssue(checked) || '请先核对本页方案');
+  if (checked.visualReview.teachingPlan) {
+    const refs=(await gallery(db,Number(p.notebookId))).lessons.flatMap(l=>l.pages);
+    const row=buildBatchLessonPlan([{...checked,_lessonNumber:t.ln}],refs,t.ln).rows[0];
+    if (ensurePlanPageAllowed(row)==='none') throw new Error('本页已选不配图，请在逐课方案中核对');
+  }
   if (route==='ai' && p.acceptCharge!==true) throw new Error('请确认仅本页发起一次计费生图');
   require('../../shared/reference-theme').requireTheme(require('../../shared/reference-theme').resolveReferenceTheme(t.refs));
   const id=randomUUID(), order={id,status:'pending',startedAt:Date.now()};

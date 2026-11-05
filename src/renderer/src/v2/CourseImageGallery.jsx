@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import visual from '../../../shared/ppt-visual-review';
 import './course-image-gallery.css';
+import GallerySourceBinding from './GallerySourceBinding';
 
 const pid = p => p.id ?? p.pageId;
 const pageKey = p => JSON.stringify([Number(p._lessonNumber), String(pid(p))]);
@@ -40,6 +41,23 @@ export default function CourseImageGallery({api, notebookId, toLocalImgSrc, onPa
       }
     } catch(e){ if(t===ticket.current) setMsg(e.message); }
     finally{ if(t===ticket.current) { locked.current=false; setBusy(''); } }
+  }
+  async function sourceAction(args) {
+    if(!current || !form || locked.current)return null;
+    const t=ticket.current;locked.current=true;setMsg('');setBusy('正在核对本页依据');
+    try {
+      const r=await api.pptStoryboardPromptsV2({notebookId,lessonNumber:current._lessonNumber,pageId:pid(current),revision:current.revision,...args});
+      if(!r?.success)throw Error(r?.error||'核对来源失败');
+      if(t!==ticket.current)return null;
+      if(r.data?.page) {
+        const next={...current,...r.data.page};
+        setLessons(ls=>ls.map(l=>({...l,pages:l.pages.map(p=>pageKey(p)===key?next:p)})));
+        setForm(draftOf(next));setPaid(false);onPageChanged?.(next);
+        setMsg('稿件和最新依据已保存。请重新核对本页后再生成。');
+      }
+      return r.data;
+    }catch(e){if(t===ticket.current)setMsg(e.message);return null;}
+    finally {if(t===ticket.current){locked.current=false;setBusy('');}}
   }
   async function act(action) {
     if (!current || !form || locked.current) return;
@@ -88,6 +106,8 @@ export default function CourseImageGallery({api, notebookId, toLocalImgSrc, onPa
         <section><h3>第{current._lessonNumber}节 · P{current.pageNumber} · {current.title}</h3><p>{kind(current)} · {visual.pageContent(current) || '本页没有教学摘要'}</p>
         <h4>取材依据</h4>{current.visualReview?.sources?.length ? current.visualReview.sources.map((s,i)=><p key={i}>{s.term} · {s.sourceName || s.sourceId}：{s.evidence || '未记录摘录'}</p>):<p>本页未记录锚点来源，请核对素材。</p>}
         {current.sceneRepeats?.map((x,i)=><p className="cg-note" key={i}>与第{x.lessonNumber}节 P{x.pageNumber}「{x.title}」相似：{x.reason}。同一对象用于不同知识点时可以保留。</p>)}
+        {current.visualReview?.teachingPlan && <GallerySourceBinding key={key+':'+current.revision} page={current} form={form} busy={!!busy} invoke={sourceAction}/>}
+
         {orderHeld && <div className="cg-note">上一次生图尚未确定结果。请先核对平台订单，避免重复计费。<button disabled={!!busy} onClick={()=>act('reconcile')}>已核对平台订单</button></div>}
         {supported && <fieldset disabled={!!busy||orderHeld}>{route!=='diagram' && <label>本页画面描述<textarea value={form.prompt} onChange={e=>{setPaid(false);setForm({...form,prompt:e.target.value,reviewed:false});}}/></label>}
         <label>本页教学用途<textarea value={form.use} onChange={e=>{setPaid(false);setForm({...form,use:e.target.value,reviewed:false});}}/></label>

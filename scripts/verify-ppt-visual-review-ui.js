@@ -1,66 +1,134 @@
 'use strict';
-const assert=require('node:assert/strict'),path=require('path');
-const {build}=require('esbuild');const {chromium}=require('playwright-core');
+const assert=require('node:assert/strict');
+const path=require('path');
+const fs=require('fs');
+const {build}=require('esbuild');
+const {chromium}=require('playwright-core');
+
 (async()=>{
- const bundle=await build({stdin:{contents:`
- import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
- import Panel from './src/renderer/src/v2/workbench/ImagePromptReview.jsx';
- import r from './src/shared/ppt-visual-review';
- const base={id:'p1',pageNumber:1,_lessonNumber:1,title:'设备结构',keyContent:['认识压脚与送布牙'],pageType:'知识讲解',needImage:true,imagePrompt:'平缝机实物示意'};
- const world={anchors:[{term:'平缝机',sourceId:'M1',sourceName:'实训教材',evidence:'核对压脚与送布牙',why:'理解机构配合',grounding:'direct',lessonNumbers:[1]}]};
- const first=r.makeReview(base,{world});
- const second=r.makeReview({...base,id:'p2',pageNumber:2,title:'操作流程',pageType:'路线图',layoutType:'diagram-center',diagram:{diagramType:'flowchart',steps:[{title:'检查'},{title:'操作'}]}},{world});
- const third=r.makeReview({...base,id:'p3',pageNumber:3},{world,reordering:true,board:null});
- window.saves=[];window.generated=0;
- function App(){const [state,setState]=useState({items:[first,second,third]});window.setReviewState=setState;return <Panel state={state} setState={setState} onReorder={opts=>{window.reorderOptions=opts;}} onClose={()=>{}} onSave={start=>{window.saves.push(state.items);if(start)window.generated++;}}/>;}
- createRoot(document.getElementById('root')).render(<App/>);`,resolveDir:path.resolve(__dirname,'..'),loader:'jsx'},bundle:true,write:false,define:{'process.env.NODE_ENV':'"production"'}});
- const browser=await chromium.launch({executablePath:require('../src/server/browser-shim').findChromium(),headless:true});
- try {
-  const page=await browser.newPage({viewport:{width:1380,height:950}});
-  await page.setContent('<style>.v2-modal-mask{position:fixed;inset:0;z-index:100000}button,textarea{font-size:16px}</style><div id="root"></div>');
-  await page.addScriptTag({content:bundle.outputFiles[0].text});
-  assert.match(await page.getByTestId('visual-counts').textContent(),/AI 配图 1 页 · 代码图 1 页 · 待修订 1 页/);
-  await page.getByText('实训教材',{exact:false}).first().waitFor();
-  assert.equal(await page.getByLabel('P2画面描述').count(),0);
-  assert.equal(await page.getByLabel('P3画面描述').inputValue(),'');
-  const gen=page.getByRole('button',{name:/保存并生成/});assert.equal(await gen.isEnabled(),false);
-  assert.match(await page.getByTestId('visual-generation-readiness').textContent(),/3页待核对.*3页未填写教学用途/);
-  const confirmFirst=page.getByLabel('P1确认画面方案');assert.equal(await confirmFirst.isEnabled(),true);
-  await confirmFirst.click();assert.equal(await confirmFirst.isChecked(),false);
-  assert.equal(await page.getByLabel('P1教学用途').evaluate(e=>e===document.activeElement),true);
-  await page.getByRole('button',{name:'批量补齐用途草稿（不确认）'}).click();
-  assert.match(await page.getByLabel('P1教学用途').inputValue(),/待老师核对.*压脚.*实训教材/);
-  assert.match(await page.getByLabel('P2教学用途').inputValue(),/缺少来源记录/);
-  assert.equal(await page.getByLabel('P3教学用途').inputValue(),'');
-  assert.equal(await confirmFirst.isChecked(),false);assert.equal(await gen.isEnabled(),false);
-  await page.getByLabel('P1教学用途').fill('老师亲自写的说明');
-  await page.getByRole('button',{name:'批量补齐用途草稿（不确认）'}).click();
-  assert.equal(await page.getByLabel('P1教学用途').inputValue(),'老师亲自写的说明');
-  await page.getByLabel('P1教学用途').fill('');
-  await page.getByRole('button',{name:'定位下一待核对页'}).click();
-  assert.equal(await page.getByLabel('P1教学用途').evaluate(e=>e===document.activeElement),true);
-  await page.getByRole('button',{name:/只重排待修订/}).click();assert.equal(await page.evaluate(()=>window.reorderOptions.pendingOnly),true);
-  await page.getByLabel('P3画面描述').fill('平缝机压脚与送布牙配合示意（教学示意）');
-  for(const n of [1,2,3]){
-   await page.getByLabel('P'+n+'教学用途').fill('根据实训教材核对结构与操作顺序，说明机构配合，生成后再审核画面。');
-   await page.getByLabel('P'+n+'确认画面方案').check();
-  }
-  assert.equal(await gen.isEnabled(),true);assert.match(await gen.textContent(),/2 张 AI 配图、渲染 1 张代码图/);
-  await page.getByLabel('只看待核对页').check();assert.equal(await page.getByTestId('visual-page-1').count(),0);
-  await page.getByLabel('只看待核对页').uncheck();assert.equal(await page.getByTestId('visual-page-1').count(),1);
-  await page.evaluate(()=>window.setReviewState(s=>({...s,error:'[MOMA_UPSTREAM] test timeout'})));
-  await page.getByRole('alert').waitFor();
-  assert.equal(await gen.isEnabled(),false);
-  await page.getByRole('button',{name:'保留当前方案，继续核对'}).click();
-  assert.equal(await gen.isEnabled(),true);assert.equal(await page.evaluate(()=>window.generated),0);
-  await page.getByLabel('P1画面描述').fill('新的设备结构近景');
-  assert.equal(await page.getByLabel('P1确认画面方案').isChecked(),false);assert.equal(await gen.isEnabled(),false);
-  assert.match(await page.getByTestId('visual-page-1').textContent(),/来源匹配需重新核对/);
-  const save=page.getByRole('button',{name:'只保存修改（先不生成）'});
-  const rect=await save.boundingBox();assert.equal(await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.textContent.includes('只保存修改'),{x:rect.x+rect.width/2,y:rect.y+rect.height/2}),true);
-  await save.click();assert.equal(await page.evaluate(()=>window.saves.length),1);assert.equal(await page.evaluate(()=>window.generated),0);
-  await page.getByLabel('P1确认画面方案').check();await gen.click();assert.equal(await page.evaluate(()=>window.generated),1);
-  await page.screenshot({path:path.resolve('reports/visual-review-ui.png')});
-  console.log('Visual review UI: real typing/clicks, code/AI/skipped counts, provenance, teacher review, edit invalidation, save-only, generation gating, overlay hit test passed.');
- } finally {await browser.close();}
+  const bundle=await build({stdin:{contents:`
+    import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
+    import Panel from './src/renderer/src/v2/workbench/ImagePromptReview.jsx';
+    import review from './src/shared/ppt-visual-review';
+    import batchContext from './src/shared/batch-lesson-context';
+    const base={id:'p1',pageNumber:1,_lessonNumber:2,title:'资料可信度',visualSourceContent:'核对任务卡的来源与使用条件',keyContent:['核对任务卡的来源与使用条件'],pageType:'知识讲解',needImage:true,imagePrompt:'桌面展开任务卡，对照标注的条件'};
+    const world={anchors:[{term:'任务卡',sourceId:'M2',sourceName:'本节原始教材',evidence:'任务卡记载使用条件',why:'核对依据',grounding:'direct',lessonNumbers:[2]}]};
+    const first=review.makeReview(base,{world,lessonNumber:2,fingerprint:'test-world'});
+    first.visualReview.teachingUse='通过任务卡上的注明条件，区分可采用的资料。';
+    const diagram=review.makeReview({...base,id:'p2',pageNumber:2,title:'任务流程',pageType:'路线图',layoutType:'diagram-center',diagram:{diagramType:'flowchart',steps:[{title:'提取'},{title:'核对'}]}},{world,lessonNumber:2,fingerprint:'test-world'});
+    const pending=review.makeReview({...base,id:'p3',pageNumber:3,title:'未规划页'},{world,lessonNumber:2,fingerprint:'test-world',reordering:true,board:null});
+    const prior={...base,id:'p1',_lessonNumber:1,title:'第一节已经完成',imagePrompt:'采访双方在课堂汇总范围边界',imagePath:'/fixture/1.png'};
+    const next=review.makeReview({...base,id:'p1',_lessonNumber:3,title:'原型设计',imagePrompt:'把输入卡连接到工具工作区'},{lessonNumber:3,fingerprint:'test-world',world:{anchors:[{term:'输入卡',sourceId:'M3',sourceName:'第三节原始材料',evidence:'输入卡内容提交工具处理',grounding:'direct',lessonNumbers:[3]}]}});
+    next.visualReview.teachingUse='用输入卡说明资料怎样进入工具工作区';
+    window.saves=[]; window.charges=[];window.reorders=[];
+    function App(){const [state,setState]=useState({items:[first,diagram,pending,next],referencePages:[prior,first,diagram,pending,next]});
+      window.readState=()=>state; window.updateState=setState;
+      async function onSave(start,opts){
+        if(start){window.charges.push(opts.lessonNumbers);return true;}
+        window.saves.push(opts);
+        setState(prev=>{
+          const items=opts.items || prev.items;
+          const updated=items.map(p=>{
+            if(!opts.lessonNumbers.includes(p._lessonNumber) || !review.isReviewed(p))return p;
+            const plan=batchContext.buildBatchLessonPlan(items,prev.referencePages,p._lessonNumber);
+            const row=plan.rows.find(x=>x.id===p.id);
+            return {...p,visualReview:{...p.visualReview,lessonApproval:row.snapshot}};
+          });
+          return {...prev,items:updated,referencePages:[prior,...updated]};
+        });
+        return true;
+      }
+      return <Panel state={state} setState={setState} onReorder={opts=>window.reorders.push(opts)} onPause={()=>setState(s=>({...s,_pauseRequested:true}))} onClose={()=>{window.closedPreview=true;}} onSave={onSave}/>;}
+    createRoot(document.getElementById('root')).render(<App/>);
+  `,resolveDir:path.resolve(__dirname,'..'),loader:'jsx'},outfile:'ui.js',bundle:true,write:false,define:{'process.env.NODE_ENV':'"production"'}});
+  const browser=await chromium.launch({executablePath:require('../src/server/browser-shim').findChromium(),headless:true});
+  try {
+    const page=await browser.newPage({viewport:{width:1380,height:920}});
+    await page.setContent('<style>.v2-modal-mask{position:fixed;inset:0;z-index:100000}button,textarea{font-size:16px}</style><div id="root"></div>');
+    await page.addStyleTag({content:bundle.outputFiles.find(f=>f.path.endsWith('.css')).text});
+    await page.addScriptTag({content:bundle.outputFiles.find(f=>f.path.endsWith('.js')).text});
+    await page.getByRole('dialog').waitFor();
+    const button=name=>page.getByRole('button',{name});
+    const card=n=>page.getByTestId('visual-page-'+n);
+    const filter=page.getByLabel('筛选');
+    assert.match(await page.getByTestId('visual-counts').textContent(),/AI 配图 1 页 · 代码图 1 页 · 待修订 1 页/);
+    const gen=button('生成本节已核对页');
+    assert.equal(await gen.isEnabled(),false);
+    await button(/第1节.*只读对照/).click();assert.match(await card(1).textContent(),/第一节已经完成/);
+    assert.equal(await button('编辑 / 处理本页').count(),0);
+    await button(/第2节/).click();
+    await button(/只重排待修订/).click();
+    assert.deepEqual(await page.evaluate(()=>window.reorders[0]),{lessonNumber:2,pendingOnly:true});
+    await button('整理本节用途草稿').click();
+    const items=()=>page.evaluate(()=>window.readState().items);
+    assert.equal((await items())[0].visualReview.teachingUse,'通过任务卡上的注明条件，区分可采用的资料。');
+    assert.match((await items())[1].visualReview.teachingUse,/待老师核对/);
+    assert.equal((await items())[2].imagePrompt,'');
+    assert.equal((await items())[0].visualReview.confirmed,false);
+    await filter.selectOption('exceptions');await card(3).waitFor();
+    for(const n of [2,3]) {
+      await filter.selectOption('all');
+      await card(n).getByRole('button',{name:'编辑 / 处理本页'}).click();
+      await page.getByLabel('P'+n+'处理说明').fill('本批先保留原文，待老师补齐本页来源');
+      await card(n).getByRole('button',{name:'跳过本页'}).click();
+      assert.equal((await items())[n-1].visualReview.omitFromBatch,true);
+    }
+    await filter.selectOption('skip');assert.equal(await card(2).count(),1);assert.equal(await card(1).count(),0);
+    await card(3).getByRole('button',{name:'恢复至待核对'}).click();
+    assert.equal((await items())[2].visualReview.omitFromBatch,false);
+    await filter.selectOption('all');await card(3).getByRole('button',{name:'跳过本页'}).click();
+    await card(1).getByRole('button',{name:'编辑 / 处理本页'}).click();
+    await card(1).locator('summary').click();await card(1).getByText('任务卡记载使用条件',{exact:true}).waitFor();
+    assert.equal(await page.getByLabel('P2画面描述').count(),0);
+    await page.getByLabel('P1教学用途').fill('手工核实任务卡条件与来源，供学生逐项对照。');
+    assert.equal((await items())[0].visualReview.teacherEdited,true);
+    const group=button('确认本节配图方案');
+    if(!await group.isEnabled())throw new Error('本节普通页未进入可组核范围：'+await card(1).innerText());
+    await group.click();assert.equal((await items())[0].visualReview.confirmed,true);
+    assert.equal(await page.evaluate(()=>window.charges.length),0);
+    assert.deepEqual(await page.evaluate(()=>window.saves.at(-1).lessonNumbers),[2]);
+    await gen.click();await page.getByRole('group',{name:'确认生成'}).waitFor();
+    assert.equal(await page.evaluate(()=>window.charges.length),0);
+    await button('返回核对').click();
+    await page.getByLabel('P1画面描述').fill('以任务卡等课堂资料为依据，放大适用条件一栏');
+    assert.equal((await items())[0].visualReview.confirmed,false);assert.equal(await gen.isEnabled(),false);
+    assert.match(await card(1).textContent(),/来源匹配需重新核对/);
+    await button('只保存本节修改').click();assert.equal(await page.evaluate(()=>window.charges.length),0);
+    await button(/第3节/).click();
+    assert.equal((await items()).find(p=>p._lessonNumber===3).imagePrompt,'把输入卡连接到工具工作区');
+    await button(/第2节/).click();
+    if(!await group.isEnabled())throw new Error('修改后需处理的例外：'+await page.locator('.ipr-pages').innerText());
+    await group.click();
+    await gen.click();await button('确认计费并生成').click();
+    assert.deepEqual(await page.evaluate(()=>window.charges),[[2]]);
+    await button(/第3节/).click();
+    if(!await group.isEnabled()){
+      await card(1).getByRole('button',{name:'编辑 / 处理本页'}).click();
+      await page.getByLabel('P1处理说明').fill('已核对输入卡是本节原型任务的输入，可据其来源决定是否送入工具。');
+      await card(1).getByRole('button',{name:'记录核实依据'}).click();
+    }
+    assert.equal(await group.isEnabled(),true);
+    await group.click();
+    await button(/生成已核对课次（2 节）/).click();
+    const quote=page.getByRole('group',{name:'确认生成'});
+    assert.match(await quote.innerText(),/2 张 AI 配图.*跳过 2 页/);
+    assert.deepEqual(await page.evaluate(()=>window.charges),[[2]]);
+    await button('确认计费并生成').click();
+    assert.deepEqual(await page.evaluate(()=>window.charges),[[2],[2,3]]);
+    await page.evaluate(()=>window.updateState(s=>({...s,error:'[MOMA_UPSTREAM] gateway timeout'})));
+    await page.getByRole('alert').waitFor();assert.equal(await gen.isEnabled(),false);
+    await button('保留当前方案，继续核对').click();
+    assert.equal(await page.evaluate(()=>window.charges.length),2);
+    // Changing a reference invalidates even a previously confirmed plan until it has a matching server receipt.
+    await page.evaluate(()=>window.updateState(s=>({...s,items:s.items.map(p=>p._lessonNumber===3 && p.pageNumber===1?{...p,visualReview:{...p.visualReview,lessonApproval:'outdated'}}:p)})));
+    await page.waitForFunction(()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='生成本节已核对页')?.disabled===true);
+    assert.equal(await gen.isEnabled(),false);
+    fs.mkdirSync('reports',{recursive:true});
+    await page.screenshot({path:path.resolve('reports/visual-review-ui.png')});
+    await page.evaluate(()=>window.updateState(s=>({...s,_regen:true,notice:'正在规划第3节（2/2）'})));
+    await button('完成本节后暂停').click();assert.equal(await button('完成本节后暂停').isEnabled(),false);
+    await button('关闭').click();assert.equal(await page.evaluate(()=>window.closedPreview),true);
+    console.log('PASS: real browser lesson selection, read-only first deck, eligible/exception review, scoped edits and skip/undo, separate save, paid generation scope, failure gating');
+    await require('./test-course-image-review-hook-ui')(browser);
+  } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

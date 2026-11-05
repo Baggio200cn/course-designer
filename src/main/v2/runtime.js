@@ -1270,6 +1270,9 @@ function createV2Runtime(deps = {}) {
           // 2026-10-01 接通离屏渲染（老师拍板 A）：走不走代码渲染只问唯一判定入口 diagramRenderDecision
           //   （合法 diagram 且版式不是 image-bleed 全幅实景）；不渲染 / 渲染失败都说清原因再回落文生图，不静默。
           const diagramPlan = diagramRenderDecision(page);
+          if (page.visualReview?.route === 'diagram' && (!diagramPlan.render || typeof imageGeneratorService.renderDiagram !== 'function')) {
+            throw new Error('本页已确认为代码图，请检查结构数据或渲染服务后再试。');
+          }
           const pTag = `P${page.pageNumber || '?'}「${page.title || ''}」`;
           if (teacherWantsT2i && diagramPlan.render) {
             console.log('[image-gen] 本页为内容图（diagram），但老师手写了图片提示词——按老师意图走文生图');

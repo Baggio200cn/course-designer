@@ -1,0 +1,117 @@
+import {useEffect, useRef, useState} from 'react';
+import visual from '../../../../shared/ppt-visual-review';
+import batchContext from '../../../../shared/batch-lesson-context';
+
+const {pageKey} = batchContext;
+const merge = (pages, updated) => {
+  const byKey = new Map(updated.map(p => [pageKey(p),p]));
+  return pages.map(p => byKey.get(pageKey(p)) || p);
+};
+function valueOf(result) {
+  if (!result?.success) throw new Error(result?.error || '服务器未返回配图方案');
+  return result.data;
+}
+const message = e => String(e?.message || '配图请求失败');
+
+export function useCourseImageReview({api,notebookId,pptStateRef,setPptState,generate}) {
+  const [state,setState] = useState(null);
+  const session = useRef(0);
+  const pauseAfterLesson = useRef(false);
+  const writing = useRef(false);
+  useEffect(()=>{++session.current; writing.current=false; setState(null); return ()=>{++session.current;};},[notebookId]);
+  const close = ()=>{++session.current; setState(null);};
+  function syncPages(updated) {
+    const old = pptStateRef.current;
+    if (!Array.isArray(old?.pptPages)) return;
+    const next = {...old,pptPages:merge(old.pptPages,updated)};
+    pptStateRef.current=next;
+    setPptState(next);
+  }
+  async function plan(items, token, options={}) {
+    const unavailable = new Set((options.lessonsInfo || state?.lessonsInfo || []).filter(l=>l.planningReadiness?.ready===false).map(l=>l.lessonNumber));
+    const targets = items.filter(p=>!unavailable.has(Number(p._lessonNumber)) && (!options.lessonNumber || Number(p._lessonNumber)===Number(options.lessonNumber)) &&
+      (!options.pendingOnly || p.visualReview?.route==='pending' || p._planIssue || !p.visualReview?.teachingUse) &&
+      !p.imagePath && !p.imageUrl);
+    const lessons=[...new Set(targets.map(p=>p._lessonNumber))];
+    pauseAfterLesson.current=false;
+    const notices=unavailable.size ? ['上游待复核的课次已列出原因，可先处理资料齐备的课次。'] : [];
+    try {
+      for (const [i,ln] of lessons.entries()) {
+        if (token!==session.current) return;
+        setState(s=>s && {...s,_regen:true,_pauseRequested:false,notice:`正在规划第${ln}节（${i+1}/${lessons.length}），先写教学用途，再写画面建议。`});
+        const pageKeys=targets.filter(p=>p._lessonNumber===ln).map(p=>({lessonNumber:ln,pageId:p.id}));
+        const data=valueOf(await api.pptStoryboardPromptsV2({notebookId,courseTeachingPlan:true,lessons:[ln],pageKeys}));
+        if (token!==session.current) return;
+        const updated=data.pages || [];
+        syncPages(updated);
+        setState(s=>s && {...s,items:merge(s.items,updated),referencePages:merge(s.referencePages,updated)});
+        if (data.warning) {
+          if (/请先核对本节教学设计及课件|课件缺少|缺少教学设计/.test(data.warning)) notices.push(`第${ln}节：${data.warning}`);
+          else throw new Error(`第${ln}节：${data.warning}`);
+        }
+        if (pauseAfterLesson.current) {notices.push('已暂停，已准备的课次可以审阅。');break;}
+      }
+      if (token===session.current) setState(s=>s && {...s,notice:notices.join('；') || '可按课次查看教学用途和画面，优先处理例外。'});
+    } catch (e) {
+      if (token===session.current) setState(s=>s && {...s,error:message(e)});
+    } finally {
+      if (token===session.current) setState(s=>s && {...s,_regen:false});
+    }
+  }
+  async function open(opts,candidates) {
+    const token=++session.current;
+    setState({opts,items:[],referencePages:[],_regen:true,notice:'正在读取已保存课件与已有配图。'});
+    try {
+      const data=valueOf(await api.pptStoryboardPromptsV2({notebookId,courseGallery:true}));
+      if (token!==session.current) return;
+      const referencePages=data.lessons.flatMap(l=>l.pages);
+      const firstIsReference=!opts.lessonNumber && referencePages.some(p=>Number(p._lessonNumber)===1 && (p.imagePath||p.imageUrl));
+      const keys=new Set(candidates.map(pageKey));
+      const items=referencePages.filter(p=>keys.has(pageKey(p)) && visual.isBatchImageTarget(p) && (!firstIsReference || Number(p._lessonNumber)!==1) &&
+        ((!p.imageUrl && !p.imagePath) || (opts.replaceExisting && p._lessonNumber>1)));
+      setState({opts,items,referencePages,lessonsInfo:data.lessons,_regen:true});
+      await plan(items,token,{lessonsInfo:data.lessons});
+    } catch(e) {
+      if (token===session.current) setState(s=>s && {...s,_regen:false,error:message(e)});
+    }
+  }
+  async function save(start, {lessonNumbers,items=state?.items}={}) {
+    if (!state || state._regen || writing.current) return false;
+    const token=session.current;
+    const targets=new Set((lessonNumbers || [...new Set(items.map(p=>p._lessonNumber))]).map(Number));
+    const selected=items.filter(p=>targets.has(Number(p._lessonNumber)));
+    writing.current=true;
+    setState(s=>s && {...s,_saving:true,error:''});
+    try {
+      if (start) {
+        const chosen=selected.filter(p=>!p.visualReview?.omitFromBatch && visual.routePage(p)!=='none');
+        if (!chosen.length || chosen.some(p=>visual.generationIssue(p) || !p.visualReview?.lessonApproval)) throw new Error('请先保存本节确认，再开始生成。');
+        await generate({...state.opts,_confirmedPrompts:true,approvedPages:chosen});
+        if (token===session.current) close();
+      } else {
+        for (const ln of targets) {
+          const lesson=selected.filter(p=>Number(p._lessonNumber)===ln);
+          if (!lesson.length) continue;
+          const reviewPages=lesson.map(p=>({pageId:p.id,revision:p.revision,imagePrompt:p.imagePrompt || '',
+            teachingUse:p.visualReview?.teachingUse || '',lessonDecision:p.visualReview?.lessonDecision || null,
+            omitFromBatch:Boolean(p.visualReview?.omitFromBatch),confirmed:visual.isReviewed(p)}));
+          const data=valueOf(await api.pptStoryboardPromptsV2({notebookId,courseLessonReviewSave:true,lessonNumber:ln,reviewPages,replaceExisting:state.opts.replaceExisting===true}));
+          if (token!==session.current) return false;
+          syncPages(data.pages);
+          setState(s=>s && {...s,items:merge(s.items,data.pages),referencePages:merge(s.referencePages,data.pages),notice:`第${ln}节配图方案已保存。`});
+        }
+      }
+      return true;
+    } catch(e) {
+      if (token===session.current) setState(s=>s && {...s,error:message(e)});
+      return false;
+    } finally {
+      writing.current=false;
+      if (token===session.current) setState(s=>s && {...s,_saving:false});
+    }
+  }
+  const pause=()=>{pauseAfterLesson.current=true;setState(s=>s && {...s,_pauseRequested:true});};
+  return {state,setState,close,open,save,pause,reorder:options=>{
+    if (state && !state._regen && !writing.current) return plan(state.items,session.current,options);
+  }};
+}
