@@ -3429,9 +3429,11 @@ const fakeDb = {
           'F52a：批量配图循环支持暂停（打转等待）与停止（收工留已生成），两种版式模式通用');
           ok(read('src/renderer/src/v2/PptStage.jsx').includes('⏸ 暂停') && read('src/renderer/src/v2/PptStage.jsx').includes('⏹ 停止'),
           'F52a：进度条旁暂停/继续/停止按钮');
-          ok(va52.includes('_confirmedPrompts') && /setImagePromptPreview\(\{\s*opts,\s*items/.test(va52)
-            && va52.includes('applyImagePromptPreview'),
-          'F52b：批量配图先弹提示词预检（每页可编辑），保存写回 imagePrompt 后才真正开跑');
+          const preflight=read('src/renderer/src/v2/workbench/useCourseImageReview.js');
+          ok(va52.includes('await openImageReview(opts,pagesToGenerate)') && preflight.includes('courseLessonReviewSave:true')
+            && preflight.includes('await generate({...state.opts,_confirmedPrompts:true,approvedPages:chosen})')
+            && read('scripts/verify-ppt-visual-review-ui.js').includes('test-course-image-review-hook-ui'),
+          'F52b：批量配图按节打开预检，草案保存和精确页提交分开，浏览器覆盖两步');
           const sh52 = read('src/shared/v2-stage-helpers.js');
           ok(!/length >= 30/.test(sh52) && /userHasMeaningfulCustom = userCustom.length >= 12/.test(sh52),
           'F52c：服务端自定义提示词门槛 30→12 字与渲染端统一（广纺织/参考两模式短场景不再被静默丢弃）');

@@ -12,10 +12,10 @@
  *   · 审计（确定性）：visual 含 ≥1 锚点词；不达标的页定点重排；账单「本课取材 N · 类比 M · 无锚点 K」。
  * 安全阀：YUKE_VISUAL_WORLD=0 → 叙事板回到旧 prompt 行为（不注入锚点、不审计）。
  */
-function assembleVisualPrompt(name) {
+function assembleVisualPrompt(name,supplements=[]) {
   const { assemble } = require('../agent/prompt-assembler');
-  return assemble([{ meta: { id: name, type: 'product_default', priority: 50, source: `prompts/${name}.md`, lifetime: 'persistent', scope: 'visual_world' },
-    content: require('fs').readFileSync(require('path').join(__dirname, `../../../prompts/${name}.md`), 'utf8').trim() }]);
+  return assemble([name,...supplements].map(id=>({ meta: { id, type: 'product_default', priority: 50, source: `prompts/${id}.md`, lifetime: 'persistent', scope: 'visual_world' },
+    content: require('fs').readFileSync(require('path').join(__dirname, `../../../prompts/${id}.md`), 'utf8').trim() })));
 }
 const AUTO_MIN = 12;
 const MODES = {

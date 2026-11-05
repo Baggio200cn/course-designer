@@ -1,7 +1,7 @@
 'use strict';
 
 const CHANNEL = 'v2:pptStoryboardPrompts';
-const selectors = ['courseGallery', 'courseGalleryAction'];
+const selectors = ['courseGallery', 'courseGalleryAction', 'courseLessonReviewSave', 'courseTeachingPlan'];
 const common = ['notebookId','courseGalleryAction','lessonNumber','pageId','revision'];
 const draft = ['imagePrompt','teachingUse','reuseReason','reviewed'];
 const legacy = [...draft,'acceptCharge','confirmedNoActiveOrder']; // Already-open v4.20 tabs send these for all three actions.
@@ -25,8 +25,25 @@ function galleryDispatch(channel,args) {
     if (p.courseGallery!==true) throw Error('无效的总览读取操作');
     return {inline:true,payload:{notebookId:Number(p.notebookId),courseGallery:true}};
   }
-  expectFields(p,[...common,...legacy]);
+  if (Object.hasOwn(p,'courseLessonReviewSave')) {
+    expectFields(p,['notebookId','courseLessonReviewSave','lessonNumber','reviewPages','replaceExisting']);
+    if (p.courseLessonReviewSave!==true || !Array.isArray(p.reviewPages)) throw Error('无效的课次配图保存请求');
+    return {inline:true,payload:pick(p,['notebookId','courseLessonReviewSave','lessonNumber','reviewPages','replaceExisting'])};
+  }
+  if (Object.hasOwn(p,'courseTeachingPlan')) {
+    const fields=['notebookId','courseTeachingPlan','lessons','pageKeys'];
+    expectFields(p,fields);
+    if (p.courseTeachingPlan!==true || !Array.isArray(p.lessons) || !Array.isArray(p.pageKeys))
+      throw Error('请选择要规划的课次和页面');
+    return {inline:false,payload:pick(p,fields)};
+  }
   const action=p.courseGalleryAction;
+  if (action==='reviewSources' || action==='rebind') {
+    const allowed=action==='reviewSources'?common:[...common,'sourceFingerprint','evidenceIds','acceptSourceReview','teachingUse','imagePrompt'];
+    expectFields(p,allowed);
+    return {inline:true,payload:pick(p,allowed)};
+  }
+  expectFields(p,[...common,...legacy]);
   if (!['save','reconcile','generate'].includes(action)) throw Error('未知的总览操作');
   if (action!=='generate' && p.acceptCharge===true) throw Error('保存或核对操作不可请求计费');
   if (action!=='reconcile' && p.confirmedNoActiveOrder===true) throw Error('该操作不是订单核对');

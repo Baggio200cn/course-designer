@@ -119,7 +119,7 @@
 | `npm run verify:hours` | `node scripts/verify-schedule-hours-conservation.js` |
 | `npm run verify:boot` | `node scripts/verify-boot-hardening.js` |
 | `npm run verify:home-progress` | `node scripts/verify-home-progress.js && node scripts/verify-doc-consistency.js` |
-| `npm run verify:course-batch` | `node scripts/verify-course-contrast.js && node scripts/verify-course-scenes.js && node scripts/verify-course-g…` |
+| `npm run verify:course-batch` | `node scripts/verify-course-teaching-plan.js && node scripts/verify-lesson-visual-plan.js && node scripts/verif…` |
 | `npm run verify:gate` | `npm run verify:course-batch && node scripts/verify-micro-planner.js && node scripts/verify-micro-planner-ui.js…` |
 | `npm run verify:all` | `node scripts/verify-contracts-v8.js && node scripts/verify-workflow-integration-v8.js && node scripts/verify-m…` |
 | `npm run verify:release` | `node scripts/verify-contracts-v8.js && node scripts/verify-workflow-integration-v8.js && node scripts/verify-m…` |
@@ -154,7 +154,7 @@
 | `npm run verify:teacher-prefs` | `node scripts/verify-teacher-prefs.js` |
 | `npm run verify:decision-evidence` | `node scripts/verify-decision-evidence.js` |
 
-## scripts/ 下全部 verify 脚本（120 个）
+## scripts/ 下全部 verify 脚本（123 个）
 
 - `scripts/verify-admin-console.js`
 - `scripts/verify-agent-memory.js`
@@ -174,6 +174,7 @@
 - `scripts/verify-course-flow.js`
 - `scripts/verify-course-gallery-ui.js`
 - `scripts/verify-course-scenes.js`
+- `scripts/verify-course-teaching-plan.js`
 - `scripts/verify-courseware-content-quality.js`
 - `scripts/verify-coverage-fix-ruler.js`
 - `scripts/verify-credit-meter.js`
@@ -213,6 +214,8 @@
 - `scripts/verify-lecture-editor-ui.js`
 - `scripts/verify-lecture-generation.js`
 - `scripts/verify-lecture-topic.js`
+- `scripts/verify-lesson-plan-save.js`
+- `scripts/verify-lesson-visual-plan.js`
 - `scripts/verify-library-cleanup.js`
 - `scripts/verify-material-index.js`
 - `scripts/verify-micro-planner-ui.js`

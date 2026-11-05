@@ -19,6 +19,25 @@ function activeOutlines(artifacts) {
 function pagesOf(outline) {
   return outline?.content?.pptPages || outline?.content?.pages || [];
 }
+function lessonPlanningInputs(artifacts, lessonNumber, outlines = activeOutlines(artifacts)) {
+  const ln = Number(lessonNumber);
+  // A newer draft/reopened design supersedes an old confirmation. Keep the same rule
+  // in the read-only gallery and at the model call boundary.
+  const design = artifacts.filter(a => a.stage === 'design' && a.type === 'design_doc' && a.status !== 'deleted' &&
+    Number(a.metadata?.lessonNumber || a.content?.lessonMeta?.lessonNumber || a.content?.lessonContext?.lessonNumber) === ln)
+    .sort((a,b) => new Date(b.createdAt || b.updatedAt || 0) - new Date(a.createdAt || a.updatedAt || 0) || Number(b.id) - Number(a.id))[0];
+  const outline = outlines.get(ln);
+  const issues = [];
+  const add = (stage, code, message) => issues.push({stage, code, message});
+  if (!design) add('design', 'missing', '请在「教学设计」生成并确认本节设计。');
+  else if (design.dirty) add('design', 'dirty', '教学设计的上游已变，请在「教学设计」复核并重新确认。');
+  else if (!design.confirmed) add('design', 'unconfirmed', '请在「教学设计」确认最新一版设计。');
+  if (!outline) add('ppt', 'missing', '请在「课件」生成本节课件。');
+  else if (outline.dirty) add('ppt', 'dirty', '课件的上游已变，请在「课件」复核并重新确认。');
+  const planningReadiness = {ready: !issues.length, issues, nextStage: issues[0]?.stage || null,
+    message: issues.length ? '第' + ln + '节：' + issues.map(i => i.message).join('') : ''};
+  return {design, outline, planningReadiness};
+}
 function promptOf(p) { return String(p.imagePrompt || '').trim(); }
 function sceneRow(p, lessonNumber) {
   const r = p.visualReview || {};
@@ -88,15 +107,15 @@ async function gallery(db, notebookId) {
   for (const [ln, outline] of outlines) if (!topics.has(ln)) topics.set(ln,outline.metadata?.topic || outline.content?.lessonContext?.topic || '');
   const lessons = [];
   for (const [ln, topic] of [...topics].filter(([n])=>n>0).sort(([a],[b])=>a-b)) {
-    const outline = outlines.get(ln), stored = pagesOf(outline);
+    const {outline, planningReadiness} = lessonPlanningInputs(arts,ln,outlines), stored = pagesOf(outline);
     const withImages = await attachPptPageImages(snapshotDb, notebookId, stored, ln);
     const pages = withImages.map((p, i) => {
       const checked = review.makeReview(p, {world, lessonNumber:ln, fingerprint});
       return {...checked, _lessonNumber:ln, revision:pageRevision(outline,stored[i],fingerprint),
         sceneRepeats: review.routePage(checked)==='ai' ? sceneRepeats(sceneRow(checked,ln),ledger) : []};
     });
-    lessons.push({lessonNumber:ln, topic, pages});
+    lessons.push({lessonNumber:ln, topic, pages, planningReadiness});
   }
   return {lessons};
 }
-module.exports = {activeOutlines,pagesOf, sceneRow, sceneMap, otherLessons, sceneRepeats, pageRevision, gallery};
+module.exports = {activeOutlines,pagesOf, lessonPlanningInputs, sceneRow, sceneMap, otherLessons, sceneRepeats, pageRevision, gallery};

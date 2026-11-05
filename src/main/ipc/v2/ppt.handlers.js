@@ -443,7 +443,17 @@ function register(ipcMain, getDeps) {
       if (!notebookId) return { success: false, error: '缺 notebookId' };
       const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
+      if(payload.courseTeachingPlan===true){
+        const {planCourse}=require('../../services/course-teaching-plan.service');
+        const data=await planCourse({db,payload,makeClient:()=>createAiClient({notebookId},'visual_world'),
+          onProgress:p=>event?.__job?.setProgress?.({text:'第'+p.lessonNumber+'节 · 教学用途与画面规划 '+p.group+'/'+p.totalGroups+' 组，已保存 '+p.planned+' 页'})});
+        return {success:true,data};
+      }
       if (payload.courseGallery) return {success:true, data:await scenes.gallery(db,notebookId)};
+      if (payload.courseLessonReviewSave === true) {
+        const {saveLessonVisualReview} = require('../../services/lesson-visual-review-save');
+        return {success:true,data:await saveLessonVisualReview(db,payload)};
+      }
       if (payload.courseGalleryAction) {
         const {editCourseImage} = require('../../services/course-scene-editor.service');
         const result = await editCourseImage(db, payload, p => getDeps().v2Runtime.generatePptPageCandidates(p));

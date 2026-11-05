@@ -1176,7 +1176,7 @@ function createV2Runtime(deps = {}) {
           }
           let page = rawPage;
           if (!page.id) throw new Error('page.id is required');
-          if (!page.needImage) throw new Error('Current page does not require image');
+          if (!page.needImage && !diagramRenderDecision(page).render) throw new Error('Current page does not require image');
 
           const refWorkflow = await db.getWorkflowState(notebookId);
           const savedRefs = refWorkflow?.pptExternalReferences || [];

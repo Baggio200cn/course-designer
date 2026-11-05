@@ -96,7 +96,10 @@ function register(ipcMain, getDeps) {
       const notebookId = Number(payload.notebookId);
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
       const running = await ja.latest({ notebookId, channel: RUN_CHANNEL, live: true });
-      if (running) return { success: true, data: { runId: running.id, reused: true } };
+      if (running) {
+        if (payload.scope?.lessonPreflight) return {success:false,error:'已有配图运行单，请等待当前运行单结束，再提交其他课次。'};
+        return { success: true, data: { runId: running.id, reused: true } };
+      }
       let base = payload;
       let pages = Array.isArray(payload.pages) ? payload.pages : [];
       // 续跑：按上一张运行单的原页清单，去掉已完成的（中断的「全部节重新配图」也续得回来）
@@ -109,7 +112,10 @@ function register(ipcMain, getDeps) {
         if (!pages.length) return { success: false, error: '上次的配图已经全部完成，没有要续的' };
       }
       pages = pages.filter((p) => p && p.id != null).map(cleanPage);
-      if (base.scope?.protectExisting && !payload.resumeRunId) {
+      if (base.scope?.lessonPreflight) {
+        const {confirmedGenerationPages}=require('../../services/lesson-visual-review-save');
+        pages=await confirmedGenerationPages(getDeps().db,notebookId,pages,base.scope);
+      } else if (base.scope?.protectExisting && !payload.resumeRunId) {
         const all = await getDeps().db.listArtifacts({ notebookId });
         const plans = require('../../services/course-scene-plan.service');
         const outlines = plans.activeOutlines(all);
@@ -185,7 +191,12 @@ function register(ipcMain, getDeps) {
     const jb = event && event.__job;
     const notebookId = Number(payload.notebookId);
     if (!db || !(notebookId > 0)) return { success: false, error: '配图运行单参数无效' };
-    const pages = Array.isArray(payload.pages) ? payload.pages : [];
+    let pages = Array.isArray(payload.pages) ? payload.pages : [];
+    if (payload.scope?.lessonPreflight) {
+      const {confirmedGenerationPages}=require('../../services/lesson-visual-review-save');
+      try { pages=await confirmedGenerationPages(db,notebookId,pages,payload.scope); }
+      catch(e) {return {success:false,error:e.message};}
+    }
     const cp = { donePageIds: [], ...((jb && jb.checkpoint) || {}) };
     const doneSet = new Set(completedKeys(cp, pages));
     const ja = jobsApi();

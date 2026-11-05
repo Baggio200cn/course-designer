@@ -42,6 +42,12 @@ function makeReview(p, { world = {}, lessonNumber, board, reordering = false, fi
   const next = { ...p, imagePrompt:prompt, visualReview:review };
   const old = p.visualReview;
   if (old?.generationOrder) review.generationOrder = old.generationOrder;
+  if (old?.manualEdit) review.manualEdit = true;
+  if (!reordering && old) {
+    for (const k of ['teachingPlan','lessonDecision','lessonApproval','omitFromBatch','omitReason','teacherEdited']) {
+      if (Object.hasOwn(old,k)) review[k]=old[k];
+    }
+  }
   if (!reordering && old?.confirmed && old.reviewedSnapshot === snapshot(next) && old.worldFingerprint === fingerprint && stable(old.sources) === stable(review.sources)) {
     Object.assign(review, { teachingUse:old.teachingUse, confirmed:true, reviewedSnapshot:old.reviewedSnapshot, semanticStatus:'teacher_reviewed' });
   }
