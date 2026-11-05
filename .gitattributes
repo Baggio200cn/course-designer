@@ -11,6 +11,12 @@
 *.sh    text eol=lf
 *.conf  text eol=lf
 *.bash  text eol=lf
+src/main/jobs/job-channels.json text eol=lf
+scripts/git-hooks/pre-commit text eol=lf
+scripts/e2e/fixtures/review-reply-b2-fde.json text eol=lf
+.claude/ipc-map.md text eol=lf
+.claude/key-files.md text eol=lf
+.claude/verify-matrix.md text eol=lf
 
 # 二进制：不要做任何换行符转换
 *.png   binary

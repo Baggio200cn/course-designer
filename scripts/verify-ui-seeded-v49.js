@@ -211,7 +211,20 @@ async function main() {
     if (thumbs) await page.locator('.ppt-grid').scrollIntoViewIfNeeded();
     await shot('seeded-D-ppt-overview.png');
     if (thumbs) {
-      await page.locator('.ppt-thumb-card').first().click();
+      const firstThumb = page.locator('.ppt-thumb-card').first();
+      const firstTitle = (await firstThumb.getAttribute('aria-label')).replace(/^放大 P\d+\s*/, '');
+      await firstThumb.click();
+      const gallery = page.getByRole('dialog', {name:'本页配图'});
+      await gallery.waitFor({timeout:15000});
+      await gallery.getByRole('heading',{name:firstTitle,exact:false}).waitFor();
+      // This seeded cover explicitly has needImage:false; its detail must show evidence without offering paid generation.
+      ok(await gallery.getByRole('heading',{name:'取材依据'}).isVisible() &&
+        await gallery.getByRole('button',{name:'仅生成这张配图'}).count()===0,
+        '视觉预览缩略图直接打开选定页和取材依据，无需配图的页不会出现付费生图');
+      await gallery.getByRole('button',{name:'关闭',exact:true}).click();
+      // Page text editing remains reachable from cards/list; visual thumbnails now open image detail.
+      await page.getByRole('button',{name:/信息卡片（推荐）/}).click();
+      await page.getByTestId('wb-host').getByRole('button').filter({has:page.getByText(firstTitle,{exact:true})}).first().click();
       await page.waitForSelector('.ppt-editor-preview > div:first-child', { timeout: 15000 });
       await page.waitForTimeout(300);
       const box = await page.locator('.ppt-editor-preview > div:first-child').boundingBox();

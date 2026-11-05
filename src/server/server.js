@@ -952,7 +952,18 @@ async function handle(req, res) {
       let args = [];
       try { const b = (await readBody(req)).toString('utf8'); args = b ? (JSON.parse(b).args || []) : []; } catch (e) { json(res, 400, { __error: 'bad json' }); return; }
       // 批 2：长任务通道 → 登记一张单立即回单号。同键在排队/在跑 → 回同一张（老师点两次不烧两次）。?inline=1 强制内联（调试用）。
-      if (JOBS_ENABLED && JOB_CHANNELS.has(channel) && u.searchParams.get('inline') !== '1' && await workerAlive()) {
+      let galleryRoute;
+      try { galleryRoute = require('./gallery-dispatch').galleryDispatch(channel,args); }
+      catch (err) { json(res,400,{__error:err.message}); return; }
+      if (galleryRoute) args=[galleryRoute.payload];
+      const paidGallery = galleryRoute?.inline === false;
+      const wantsWorker = JOBS_ENABLED && !galleryRoute?.inline && JOB_CHANNELS.has(channel) &&
+        (paidGallery || u.searchParams.get('inline') !== '1');
+      const workerReady = wantsWorker && await workerAlive();
+      if (wantsWorker && !workerReady && paidGallery) {
+        json(res,503,{__error:'配图 Worker 暂不可用，本次未提交生成；仍可查看和保存本页。'}); return;
+      }
+      if (workerReady) {
         const payload0 = args && args.length ? args[0] : {};
         // 2026-09-11：学校额度不够 → 当场告诉老师，不登记一张注定失败的单（执行时计量层还会再拦一次）
         try { const why = await credit.precheck(channel, payload0, userCtx.userId); if (why) { json(res, 200, { __error: why, __code: 'QUOTA_EXCEEDED' }); return; } }

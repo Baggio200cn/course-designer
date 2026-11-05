@@ -55,7 +55,8 @@ function register(ipcMain, getDeps) {
       if (!nb) return { success: false, error: 'Notebook not found' };
       const courseName = String(payload.courseName || nb.name || '课程');
       const existing = await require('../../services/ppt-page-writeback.service').outlineFor(db,notebookId,ln);
-      if (existing && (existing.confirmed || (existing.content?.pptPages || existing.content?.pages || []).some(p=>p.imagePath || p.imageUrl))) {
+      const explicitlyReworkingThisLesson = payload.reworkLessonNumber === ln;
+      if (!explicitlyReworkingThisLesson && existing && (existing.confirmed || (existing.content?.pptPages || existing.content?.pages || []).some(p=>p.imagePath || p.imageUrl))) {
         if (existing.dirty) return {success:true,data:{ok:false,noRetry:true,kept:true,error:'本节已有成品但上游已变化，请先复核；批量保留原课件'}};
         return good({kept:true, artifactId:existing.id, warn:'本节已有确认课件或配图，批量保留'});
       }

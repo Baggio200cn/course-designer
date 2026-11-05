@@ -2595,8 +2595,7 @@ export default function V2App() {
         const checkServerDone = async () => {
           try {
             const chk = await api.pptPageImageStatusV2?.({ notebookId: selectedNotebookId, pageId: page.id, lessonNumber: Number(page._lessonNumber) || 0 });
-            const t = chk?.data?.updatedAt ? new Date(chk.data.updatedAt).getTime() : 0;
-            if (chk?.success && chk.data?.imagePath && t >= _callStart) {
+            if (imageOrderPolicy.freshImageReceipt(chk,page,_callStart)) {
               console.log(`[batch-image] P${page.pageNumber} 前端超时但服务端已成功——按成功回收，不重试`);
               return { success: true, data: { page: { imagePath: chk.data.imagePath, imageUrl: chk.data.imageUrl || '' } } };
             }

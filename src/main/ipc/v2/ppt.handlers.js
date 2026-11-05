@@ -283,7 +283,7 @@ function register(ipcMain, getDeps) {
       return {
         success: true,
         data: (c && c.imagePath)
-          ? { imagePath: c.imagePath, imageUrl: c.imageUrl || '', updatedAt: top.updatedAt || top.createdAt || '' }
+            ? { pageId:String(c.pageId), lessonNumber:Number(c.lessonNumber) || 0, imagePath: c.imagePath, imageUrl: c.imageUrl || '', updatedAt: top.updatedAt || top.createdAt || '' }
           : { imagePath: '' },
       };
     } catch (e) { return { success: false, error: e.message }; }

@@ -13,6 +13,14 @@ const {build}=require('esbuild'),{chromium}=require('playwright-core');
  const ctx=await browser.newContext({viewport:{width:1400,height:850},acceptDownloads:true}),errors=[];
  ctx.on('page',p=>p.on('pageerror',e=>errors.push(e.message)));
  await ctx.addInitScript(()=>{
+ // Exercise input arriving before ResizeObserver delivers the new width, without a timing sleep.
+ const NativeResizeObserver=window.ResizeObserver;
+ window.ResizeObserver=class extends NativeResizeObserver {
+   constructor(notify){super((entries,observer)=>{
+     if(window.holdDialogueResize && entries.some(e=>e.target.dataset.split==='dialogue'))return;
+     notify(entries,observer);
+   });}
+ };
  window.applied=0;window.delay=0;window.saved={};window.run={status:'idle'};window.turn=0;window.applyCount=0;
  const base=p=>({notebookId:7,lessonNumber:p.lessonNumber,courseName:'浏览器测试课',sourceVersion:'v1',sessionVersion:'s1',targetVersion:null,target:null,currentPlan:null,sources:[{type:'ppt_outline',label:'课件',id:11,usable:true,state:'已确认',preview:'本节课件的具体内容'},{type:'lecture_final',label:'讲稿',id:12,usable:true,state:'已确认',preview:'本节讲稿的具体内容'}],messages:[],proposal:null});
  const get=p=>structuredClone(window.saved[p.lessonNumber]||base(p));
@@ -89,7 +97,7 @@ const {build}=require('esbuild'),{chromium}=require('playwright-core');
  assert(zip2.file('第1节/分镜首尾总览.jpg'));
  await click(button('返回最新结果'));fs.mkdirSync('output/playwright',{recursive:true});await page.screenshot({path:'output/playwright/micro-dialogue.png',fullPage:true});
  await page.evaluate(()=>{window.delay=500;});await input.fill('继续讨论');await click(button('发送'));await click(button('切换第2节'));await page.getByText('浏览器测试课 · 第 2 节').waitFor();await page.waitForTimeout(700);assert.equal(await page.getByRole('heading',{name:'一分钟开场 · 60秒'}).count(),0);assert.deepEqual(ctx.pages().map(p=>p.url()).filter(url=>url!=='edge://downloads-hub/'),[page.url()],'unexpected browser tab');
- await page.setViewportSize({width:720,height:850});await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth);assert(await hit(input),'narrow composer visible');
+ await page.evaluate(()=>{window.holdDialogueResize=true;});await page.setViewportSize({width:720,height:850});await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth);assert(await hit(input),'narrow composer visible');
  const split=page.getByRole('separator',{name:'微课助手对话宽度'});await split.press('ArrowLeft');const savedWidth=await split.getAttribute('aria-valuenow');
  await page.reload();await split.waitFor();assert.equal(await split.getAttribute('aria-valuenow'),savedWidth,'width survives refresh');await split.press('Enter');
  await page.reload();await input.waitFor();await page.evaluate(()=>{window.delay=90000;});await input.fill('请查讲稿');await click(button('发送'));await page.getByText('已发送，正在连接助手').waitFor();

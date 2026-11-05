@@ -79,7 +79,7 @@ function buildApiErrorMessage({ status, detail, requestId, retries = 0 }) {
       + `建议：等待 1-2 分钟再点生成；避免同时生成多个产物（如一边生成信息图一边生成课件）。`
       + `这不是你的操作错误，也不会丢失已保存的内容。`;
   } else if (status === 429) {
-    message = `AI 服务当前繁忙${retrySuffix}，请稍后再试。`;   // 2026-09-20：此函数文本 / 出图共用，原文案「文本服务」出现在配图失败里，老师看不懂
+    message = `AI 服务当前繁忙（HTTP 429）${retrySuffix}，请稍后再试。`;
   } else if ([500, 502, 503, 504].includes(status)) {
     message = `AI 服务暂时不可用${retrySuffix}，请稍后再试。`;
   } else if (status === 401 || status === 403) {

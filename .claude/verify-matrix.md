@@ -1,6 +1,6 @@
 # 验证矩阵（自动生成，勿手改）
 
-> 生成：2026-11-04 · 由 `scripts/gen-knowledge-maps.js` 扫描 `package.json` 与 `scripts/` 产出。
+> 生成：2026-11-05 · 由 `scripts/gen-knowledge-maps.js` 扫描 `package.json` 与 `scripts/` 产出。
 > 原则：**修了什么 → 必须跑什么**。不确定就把改动范围告诉用户，让用户决定。门禁只加不删（H4）。
 
 ## 改了什么 → 跑什么
@@ -19,91 +19,92 @@
 | scripts/deploy/* | `ssh 到服务器跑 deploy.sh 看 healthz` | 部署脚本本身没有单测，只能真跑 |
 | CLAUDE.md / .claude/*.md | `npm run verify:docs` | 入口页 ≤200 行 / DECISIONS 入口 <700 行 / 地图无漂移 |
 
-## `npm run verify:gate` 的组成（81 步，全绿才允许部署重启）
+## `npm run verify:gate` 的组成（82 步，全绿才允许部署重启）
 
-1. `node scripts/verify-micro-planner.js`
-2. `node scripts/verify-micro-planner-ui.js`
-3. `node scripts/verify-extraction-explicit.js`
-4. `node scripts/verify-extraction-timeout.js`
-5. `node scripts/verify-moma-extraction-ui.js`
-6. `node scripts/verify-basic-info-read.js`
-7. `node scripts/verify-moma-provider.js`
-8. `node scripts/verify-moma-workflow-failures.js`
-9. `node scripts/verify-moma-media.js`
-10. `node scripts/verify-decision-evidence.js`
-11. `node scripts/verify-nightly-ops.js`
-12. `node scripts/verify-nightly-real-guards.js`
-13. `node scripts/verify-contracts-v8.js`
-14. `node scripts/verify-db-async.js`
-15. `node scripts/verify-db-pg-parity.js`
-16. `node scripts/verify-db-migration.js`
-17. `node scripts/verify-jobs-v1.js`
-18. `node scripts/verify-jobs-resilience.js`
-19. `node scripts/verify-run-events.js`
-20. `node scripts/verify-batch-run.js`
-21. `node scripts/verify-image-batch-run.js`
-22. `node scripts/verify-image-run-status.js`
-23. `node scripts/verify-parallel-fanout.js`
-24. `node scripts/verify-ai-routing.js`
-25. `node scripts/verify-artifact-revision.js`
-26. `node scripts/verify-material-index.js`
-27. `node scripts/verify-batch-step.js`
-28. `node scripts/verify-source-contract.js`
-29. `node scripts/verify-teaching-mode.js`
-30. `node scripts/verify-norm-golden.js`
-31. `node scripts/verify-norm-pack.js`
-32. `node scripts/verify-norm-pack-store.js`
-33. `node scripts/verify-reference-theme.js`
-34. `node scripts/verify-ppt-layouts.js`
-35. `node scripts/verify-ppt-reference-gate.js`
-36. `node scripts/verify-course-flow.js`
-37. `node scripts/verify-feedback-ledger.js`
-38. `node scripts/verify-teacher-prefs.js`
-39. `node scripts/verify-credit-meter.js`
-40. `node scripts/verify-l3-judge-budget.js`
-41. `node scripts/verify-review-parse.js`
-42. `node scripts/verify-design-parse.js`
-43. `node scripts/verify-batch-ux.js`
-44. `node scripts/verify-visual-world.js`
-45. `node scripts/verify-visual-world-candidates.js`
-46. `node scripts/verify-visual-world-ui.js`
-47. `node scripts/verify-ppt-visual-review.js`
-48. `node scripts/verify-ppt-visual-review-ui.js`
-49. `node scripts/verify-image-prompt-sanitize.js`
-50. `node scripts/verify-ppt-layout-pack.js`
-51. `node scripts/verify-ppt-count-consistency.js`
-52. `node scripts/verify-ppt-image-keep.js`
-53. `node scripts/verify-ppt-save-fields.js`
-54. `node scripts/verify-diagram-render.js`
-55. `node scripts/verify-ppt-render-fidelity.js`
-56. `node scripts/verify-courseware-content-quality.js`
-57. `node scripts/verify-image-text-check.js`
-58. `node scripts/verify-library-cleanup.js`
-59. `node scripts/verify-coverage-fix-ruler.js`
-60. `node scripts/verify-lecture-topic.js`
-61. `node scripts/verify-lecture-editor-ui.js`
-62. `node scripts/verify-gz-l4-review.js`
-63. `node scripts/verify-eval-instruments.js`
-64. `node scripts/verify-eval-graders.js`
-65. `node scripts/gen-job-channels.js --check`
-66. `node scripts/verify-workflow-integration-v8.js`
-67. `node scripts/verify-migrations-runner-v8.js`
-68. `node scripts/verify-export-content-v8.js`
-69. `node scripts/verify-schedule-hours-conservation.js`
-70. `node scripts/verify-schedule-illustration.js`
-71. `node scripts/verify-schedule-illustration-ui.js`
-72. `node scripts/verify-boot-hardening.js`
-73. `node scripts/verify-home-progress.js`
-74. `node scripts/verify-doc-consistency.js`
-75. `node scripts/verify-workspace-canvas-v1.js`
-76. `node scripts/verify-web-server.js`
-77. `node scripts/verify-render-shim.js`
-78. `node scripts/verify-ui-shell-v49.js`
-79. `node scripts/verify-ui-seeded-v49.js`
-80. `node scripts/verify-ui-flow-v1.js`
-81. `npm run verify:admin-console`
+1. `npm run verify:course-batch`
+2. `node scripts/verify-micro-planner.js`
+3. `node scripts/verify-micro-planner-ui.js`
+4. `node scripts/verify-extraction-explicit.js`
+5. `node scripts/verify-extraction-timeout.js`
+6. `node scripts/verify-moma-extraction-ui.js`
+7. `node scripts/verify-basic-info-read.js`
+8. `node scripts/verify-moma-provider.js`
+9. `node scripts/verify-moma-workflow-failures.js`
+10. `node scripts/verify-moma-media.js`
+11. `node scripts/verify-decision-evidence.js`
+12. `node scripts/verify-nightly-ops.js`
+13. `node scripts/verify-nightly-real-guards.js`
+14. `node scripts/verify-contracts-v8.js`
+15. `node scripts/verify-db-async.js`
+16. `node scripts/verify-db-pg-parity.js`
+17. `node scripts/verify-db-migration.js`
+18. `node scripts/verify-jobs-v1.js`
+19. `node scripts/verify-jobs-resilience.js`
+20. `node scripts/verify-run-events.js`
+21. `node scripts/verify-batch-run.js`
+22. `node scripts/verify-image-batch-run.js`
+23. `node scripts/verify-image-run-status.js`
+24. `node scripts/verify-parallel-fanout.js`
+25. `node scripts/verify-ai-routing.js`
+26. `node scripts/verify-artifact-revision.js`
+27. `node scripts/verify-material-index.js`
+28. `node scripts/verify-batch-step.js`
+29. `node scripts/verify-source-contract.js`
+30. `node scripts/verify-teaching-mode.js`
+31. `node scripts/verify-norm-golden.js`
+32. `node scripts/verify-norm-pack.js`
+33. `node scripts/verify-norm-pack-store.js`
+34. `node scripts/verify-reference-theme.js`
+35. `node scripts/verify-ppt-layouts.js`
+36. `node scripts/verify-ppt-reference-gate.js`
+37. `node scripts/verify-course-flow.js`
+38. `node scripts/verify-feedback-ledger.js`
+39. `node scripts/verify-teacher-prefs.js`
+40. `node scripts/verify-credit-meter.js`
+41. `node scripts/verify-l3-judge-budget.js`
+42. `node scripts/verify-review-parse.js`
+43. `node scripts/verify-design-parse.js`
+44. `node scripts/verify-batch-ux.js`
+45. `node scripts/verify-visual-world.js`
+46. `node scripts/verify-visual-world-candidates.js`
+47. `node scripts/verify-visual-world-ui.js`
+48. `node scripts/verify-ppt-visual-review.js`
+49. `node scripts/verify-ppt-visual-review-ui.js`
+50. `node scripts/verify-image-prompt-sanitize.js`
+51. `node scripts/verify-ppt-layout-pack.js`
+52. `node scripts/verify-ppt-count-consistency.js`
+53. `node scripts/verify-ppt-image-keep.js`
+54. `node scripts/verify-ppt-save-fields.js`
+55. `node scripts/verify-diagram-render.js`
+56. `node scripts/verify-ppt-render-fidelity.js`
+57. `node scripts/verify-courseware-content-quality.js`
+58. `node scripts/verify-image-text-check.js`
+59. `node scripts/verify-library-cleanup.js`
+60. `node scripts/verify-coverage-fix-ruler.js`
+61. `node scripts/verify-lecture-topic.js`
+62. `node scripts/verify-lecture-editor-ui.js`
+63. `node scripts/verify-gz-l4-review.js`
+64. `node scripts/verify-eval-instruments.js`
+65. `node scripts/verify-eval-graders.js`
+66. `node scripts/gen-job-channels.js --check`
+67. `node scripts/verify-workflow-integration-v8.js`
+68. `node scripts/verify-migrations-runner-v8.js`
+69. `node scripts/verify-export-content-v8.js`
+70. `node scripts/verify-schedule-hours-conservation.js`
+71. `node scripts/verify-schedule-illustration.js`
+72. `node scripts/verify-schedule-illustration-ui.js`
+73. `node scripts/verify-boot-hardening.js`
+74. `node scripts/verify-home-progress.js`
+75. `node scripts/verify-doc-consistency.js`
+76. `node scripts/verify-workspace-canvas-v1.js`
+77. `node scripts/verify-web-server.js`
+78. `node scripts/verify-render-shim.js`
+79. `node scripts/verify-ui-shell-v49.js`
+80. `node scripts/verify-ui-seeded-v49.js`
+81. `node scripts/verify-ui-flow-v1.js`
+82. `npm run verify:admin-console`
 
-## package.json 里全部 verify 命令（44 个）
+## package.json 里全部 verify 命令（45 个）
 
 | 命令 | 内容 |
 |---|---|
@@ -118,7 +119,8 @@
 | `npm run verify:hours` | `node scripts/verify-schedule-hours-conservation.js` |
 | `npm run verify:boot` | `node scripts/verify-boot-hardening.js` |
 | `npm run verify:home-progress` | `node scripts/verify-home-progress.js && node scripts/verify-doc-consistency.js` |
-| `npm run verify:gate` | `node scripts/verify-micro-planner.js && node scripts/verify-micro-planner-ui.js && node scripts/verify-extract…` |
+| `npm run verify:course-batch` | `node scripts/verify-course-contrast.js && node scripts/verify-course-scenes.js && node scripts/verify-course-g…` |
+| `npm run verify:gate` | `npm run verify:course-batch && node scripts/verify-micro-planner.js && node scripts/verify-micro-planner-ui.js…` |
 | `npm run verify:all` | `node scripts/verify-contracts-v8.js && node scripts/verify-workflow-integration-v8.js && node scripts/verify-m…` |
 | `npm run verify:release` | `node scripts/verify-contracts-v8.js && node scripts/verify-workflow-integration-v8.js && node scripts/verify-m…` |
 | `npm run verify:nightly` | `node scripts/verify-nightly-ops.js && node scripts/verify-nightly-real-guards.js` |
@@ -152,7 +154,7 @@
 | `npm run verify:teacher-prefs` | `node scripts/verify-teacher-prefs.js` |
 | `npm run verify:decision-evidence` | `node scripts/verify-decision-evidence.js` |
 
-## scripts/ 下全部 verify 脚本（114 个）
+## scripts/ 下全部 verify 脚本（120 个）
 
 - `scripts/verify-admin-console.js`
 - `scripts/verify-agent-memory.js`
@@ -168,7 +170,10 @@
 - `scripts/verify-compression.js`
 - `scripts/verify-conflict-priority.js`
 - `scripts/verify-contracts-v8.js`
+- `scripts/verify-course-contrast.js`
 - `scripts/verify-course-flow.js`
+- `scripts/verify-course-gallery-ui.js`
+- `scripts/verify-course-scenes.js`
 - `scripts/verify-courseware-content-quality.js`
 - `scripts/verify-coverage-fix-ruler.js`
 - `scripts/verify-credit-meter.js`
@@ -183,6 +188,7 @@
 - `scripts/verify-diagram-render.js`
 - `scripts/verify-doc-consistency.js`
 - `scripts/verify-eval-graders.js`
+- `scripts/verify-eval-incident-replay.js`
 - `scripts/verify-eval-instruments.js`
 - `scripts/verify-event-order.js`
 - `scripts/verify-export-content-v8.js`
@@ -190,6 +196,7 @@
 - `scripts/verify-extraction-explicit.js`
 - `scripts/verify-extraction-timeout.js`
 - `scripts/verify-feedback-ledger.js`
+- `scripts/verify-gallery-dispatch.js`
 - `scripts/verify-golden-samples.js`
 - `scripts/verify-gz-l4-review.js`
 - `scripts/verify-home-progress.js`
@@ -214,6 +221,7 @@
 - `scripts/verify-migrations-runner-v8.js`
 - `scripts/verify-moma-extraction-ui.js`
 - `scripts/verify-moma-media.js`
+- `scripts/verify-moma-policy.js`
 - `scripts/verify-moma-provider.js`
 - `scripts/verify-moma-workflow-failures.js`
 - `scripts/verify-nightly-ops.js`

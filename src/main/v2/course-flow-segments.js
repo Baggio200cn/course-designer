@@ -150,7 +150,11 @@ function childEvent(sx, slot, key) {
 /** 各环节一节的请求体（与页面端各 Stage 的 serverRun.item 同字段；课件由服务器按库构造） */
 async function itemPayload(sx, stage, ln, { ppt = null, redo = false } = {}) {
   const { db, notebookId } = sx;
-  if (stage === 'ppt') return pptPayloadFromDb({ notebookId, lessonNumber: ln, courseName: sx.courseName, wf: ppt.wf, notebook: sx.notebook, templateKey: ppt.templateKey, refs: ppt.refs });
+  if (stage === 'ppt') {
+    const payload = pptPayloadFromDb({ notebookId, lessonNumber: ln, courseName: sx.courseName, wf: ppt.wf, notebook: sx.notebook, templateKey: ppt.templateKey, refs: ppt.refs });
+    // A teacher-requested rework covers this lesson only; ordinary batch runs keep delivered slides.
+    return redo ? {...payload,reworkLessonNumber:ln} : payload;
+  }
   const design = await bs().confirmedDesignFor(db, notebookId, ln);
   const meta = design ? bs().lessonMetaFromDesign(design) : null;
   const topic = (meta && meta.topic) || '';
