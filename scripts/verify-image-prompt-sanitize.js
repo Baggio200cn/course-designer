@@ -188,7 +188,13 @@ const allPass = (list) => list.every(([c]) => c);
     const brandConst = srcFiles.filter((f) => /PRODUCT_BRAND_TERMS\s*=/.test(read(f)));
     ok(ruleHits.join() === 'src/shared/image-prompt-sanitize.js' && brandConst.join() === 'src/shared/image-prompt-sanitize.js', `消毒规则只有一份：src/shared/image-prompt-sanitize.js（规则正则 / 产品名常量别处没有：${ruleHits.concat(brandConst).join('、')}）`);
     const users = srcFiles.filter((f) => /image-prompt-sanitize'\)/.test(read(f))).sort();
-    ok(users.join() === 'src/main/services/visual-world.service.js,src/shared/v2-stage-helpers.js', `调用点：出图拼装（v2-stage-helpers.buildPptLockedPrompt）+ 锚点校验（visual-world.service）（实际：${users.join('、')}）`);
+    ok(users.join() === 'src/main/services/course-teaching-plan.service.js,src/main/services/visual-world.service.js,src/shared/v2-stage-helpers.js', `调用点：配图方案的风格参考、最终出图拼装及锚点核验（实际：${users.join('、')}）`);
+    const {styleForPage} = require('../src/main/services/course-teaching-plan.service');
+    const ctx={book:{name:'实训课',school:'测试学校'},imageStyleRef:{purpose:'imageStyle',confirmed:true,filename:'教师确认风格',
+      imageStyleDirective:'深蓝底暖色线条；画面写有“实训课”的标题；细腻纸张纹理'}};
+    const style=styleForPage(ctx,{});
+    ok(style.scope==='course' && /深蓝底暖色线条/.test(style.directive) && /纸张纹理/.test(style.directive) && !/标题|实训课/.test(style.directive),
+      '逐页配图规划采用教师采纳的表现方法，通过同一消毒器去掉要求绘制文字的指令');
     const rt = read('src/main/v2/runtime.js');
     ok((rt.match(/textContext: imageTextContext/g) || []).length === 2 && /const imageTextContext = \{ school: String\(notebook\.school \|\| ''\), courseNames: \[String\(notebook\.name \|\| ''\), courseName\], personRule: require\('\.\.\/\.\.\/shared\/teaching-mode'\)\.imagePersonRuleOf\(notebook\) \|\| '' \};/.test(rt), 'runtime.generatePptPageCandidates：主拼装与「预审拦截降级」两处都带课程信息（学校名 / 课程名取自 notebook）');
     const sh = read('src/shared/v2-stage-helpers.js');

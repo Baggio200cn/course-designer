@@ -11,7 +11,7 @@
  *   - sanitizeImageSubject：老师 / AI 写的「画什么」（page.imagePrompt）
  *   - sanitizeImageStyle：配图风格参考解读出的风格指令（globalImageStyle / 页级 referenceImageDirective）
  *   - anchorTermIssue：锚点库条目校验（visual-world.service 保存通道调用）
- * 唯一调用点：src/shared/v2-stage-helpers.js · buildPptLockedPrompt（所有课件配图都经它拼 prompt，再进 enforceNoTextInImage）。
+ * 出图统一由 buildPptLockedPrompt 拼装；课件逐页规划也复用 sanitizeImageStyle 读取同一份可用风格。
  * 系统自己写的骨架（sceneMap、人物规则、零文字铁律、NO_TEXT_DIRECTIVE）不过本模块——那是经过多轮校准的固定文本。
  * "禁止画字"统一由末尾 NO_TEXT_DIRECTIVE 负责，所以内容里的否定句可以整句删掉。
  */

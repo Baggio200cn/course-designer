@@ -97,7 +97,7 @@ function register(ipcMain, getDeps) {
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
       const running = await ja.latest({ notebookId, channel: RUN_CHANNEL, live: true });
       if (running) {
-        if (payload.scope?.lessonPreflight) return {success:false,error:'已有配图运行单，请等待当前运行单结束，再提交其他课次。'};
+        if (payload.scope?.lessonPreflight || payload.resumeRunId) return {success:false,error:'已有配图运行单，请等待当前运行单结束，再查看未完成页。'};
         return { success: true, data: { runId: running.id, reused: true } };
       }
       let base = payload;
@@ -106,6 +106,8 @@ function register(ipcMain, getDeps) {
       if (payload.resumeRunId) {
         const old = await ja.get(Number(payload.resumeRunId));
         if (!old || old.channel !== RUN_CHANNEL || Number(old.payload && old.payload.notebookId) !== notebookId) return { success: false, error: '找不到上次的配图批量' };
+        const latest = await ja.latest({notebookId, channel: RUN_CHANNEL});
+        if (Number(latest?.id) !== Number(old.id)) return {success:false,error:'已有更新的配图运行单，请刷新后按最新结果补图。'};
         base = old.payload || {};
         const done = new Set(completedKeys(old.checkpoint, base.pages || []));
         pages = (Array.isArray(base.pages) ? base.pages : []).filter((p) => !done.has(pageKey(p)));
@@ -115,7 +117,7 @@ function register(ipcMain, getDeps) {
       if (base.scope?.lessonPreflight) {
         const {confirmedGenerationPages}=require('../../services/lesson-visual-review-save');
         pages=await confirmedGenerationPages(getDeps().db,notebookId,pages,base.scope);
-      } else if (base.scope?.protectExisting && !payload.resumeRunId) {
+      } else if (base.scope?.protectExisting) {
         const all = await getDeps().db.listArtifacts({ notebookId });
         const plans = require('../../services/course-scene-plan.service');
         const outlines = plans.activeOutlines(all);
@@ -133,6 +135,9 @@ function register(ipcMain, getDeps) {
           const hasImage=Boolean(fresh.imagePath || fresh.imageUrl);
           return !(hasImage && (base.scope.skipExisting!==false || Number(p._lessonNumber)===1));
         });
+      }
+      if (!base.scope?.lessonPreflight) {
+        pages=await require('../../services/lesson-visual-review-save').gateStoredPages(getDeps().db,notebookId,pages,{skipExisting:base.scope?.skipExisting!==false});
       }
       const visualReview = require('../../../shared/ppt-visual-review');
       const blocked = pages.find(p => visualReview.generationIssue(p));
@@ -195,6 +200,9 @@ function register(ipcMain, getDeps) {
     if (payload.scope?.lessonPreflight) {
       const {confirmedGenerationPages}=require('../../services/lesson-visual-review-save');
       try { pages=await confirmedGenerationPages(db,notebookId,pages,payload.scope); }
+      catch(e) {return {success:false,error:e.message};}
+    } else {
+      try { pages=await require('../../services/lesson-visual-review-save').gateStoredPages(db,notebookId,pages,{skipExisting:payload.scope?.skipExisting!==false}); }
       catch(e) {return {success:false,error:e.message};}
     }
     const cp = { donePageIds: [], ...((jb && jb.checkpoint) || {}) };

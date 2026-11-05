@@ -6,7 +6,9 @@ const text = v => Array.isArray(v) ? v.join('；') : String(v || '');
 function stable(v) { return JSON.stringify(v, (_, x) => x && typeof x==='object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o,k)=>(o[k]=x[k],o),{}) : x); }
 function pageContent(p) { return text(p.visualSourceContent || p.keyContent || p.summary); }
 function snapshot(p) {
-  return stable([p.title || '', p.pageType || '', pageContent(p), p.layoutType || '', p.diagram || null, String(p.imagePrompt || '').trim()]);
+  const fields = [p.title || '', p.pageType || '', pageContent(p), p.layoutType || '', p.diagram || null, String(p.imagePrompt || '').trim()];
+  if (p.visualReview?.teachingUnderstanding) fields.push(p.visualReview.teachingUnderstanding,p.visualReview.teachingUse || '');
+  return stable(fields);
 }
 function isBatchImageTarget(p) { return Boolean(applyDiagramNeedImage(p)?.needImage); }
 function routePage(p) {
@@ -17,6 +19,12 @@ function routePage(p) {
 }
 function clearNonAiPrompt(p) {
   return ['diagram', 'pending'].includes(routePage(p)) ? { ...p, imagePrompt: '' } : p;
+}
+function applyReviewedAiRoute(page,acceptedSuggestion) {
+  const r=page.visualReview,plan=r?.teachingPlan;
+  if (!acceptedSuggestion || !['diagram','none'].includes(plan?.route) || !page.needImage || diagramRenderDecision(page).render ||
+      r.omitFromBatch || r.lessonDecision?.action==='omit' || !String(page.imagePrompt||'').trim()) return page;
+  return {...page,visualReview:{...r,route:'ai',teachingPlan:{...plan,route:'ai',previousRoute:plan.route}}};
 }
 function makeReview(p, { world = {}, lessonNumber, board, reordering = false, fingerprint = '' } = {}) {
   const n = Number(lessonNumber || p._lessonNumber);
@@ -45,7 +53,7 @@ function makeReview(p, { world = {}, lessonNumber, board, reordering = false, fi
   if (old?.generationOrder) review.generationOrder = old.generationOrder;
   if (old?.manualEdit) review.manualEdit = true;
   if (!reordering && old) {
-    for (const k of ['teachingPlan','lessonDecision','lessonApproval','omitFromBatch','omitReason','teacherEdited']) {
+    for (const k of ['teachingPlan','teachingUnderstanding','machineReview','teacherReceipt','lessonDraft','lessonDecision','lessonApproval','omitFromBatch','omitReason','teacherEdited']) {
       if (Object.hasOwn(old,k)) review[k]=old[k];
     }
   }
@@ -69,4 +77,4 @@ function generationIssue(p) {
 function counts(pages) {
   return pages.reduce((r,p)=>{ const route=routePage(p);r[route]=(r[route]||0)+1;if(route!=='none' && (route==='pending'||!isReviewed(p)))r.pendingReview++;return r; },{ai:0,diagram:0,pending:0,none:0,pendingReview:0});
 }
-module.exports={isBatchImageTarget,pageContent,snapshot,routePage,clearNonAiPrompt,makeReview,isReviewed,generationIssue,counts};
+module.exports={isBatchImageTarget,pageContent,snapshot,routePage,clearNonAiPrompt,applyReviewedAiRoute,makeReview,isReviewed,generationIssue,counts};

@@ -132,6 +132,10 @@ function createV2Runtime(deps = {}) {
   // 2026-10-01 保存 / 确认课件时以服务器为准补配图字段（唯一实现在 ppt-page-writeback.preserveServerImages）。
   //   normalize 会洗掉 _lessonNumber，节次按原始 payload 同序传；best-effort：保护自身出错不挡保存。
   async function keepServerImagesOnSave(payload, normalized, tag) {
+    if (Array.isArray(normalized.pptPages) && normalized.pptPages.length) {
+      await require('../services/lesson-visual-review-save').keepStoredPlansOnOutlineSave(db,Number(payload.notebookId),
+        normalized.pptPages,payload.pptPages || [],payload.lessonContext?.lessonNumber);
+    }
     try {
       if (!Array.isArray(normalized.pptPages) || !normalized.pptPages.length) return 0;
       const raw = Array.isArray(payload.pptPages) ? payload.pptPages : [];
@@ -1167,6 +1171,14 @@ function createV2Runtime(deps = {}) {
         }, async () => {
           const notebook = await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId));
           if (!notebook) throw new Error('Notebook not found');
+          const gate=require('../services/lesson-visual-review-save');
+          if (!payload[gate.claimedGalleryOrder]) {
+            const requested=payload.page || {};
+            const ln=Number(payload.lessonNumber || requested._lessonNumber || requested.lessonNumber);
+            const [current]=await gate.gateStoredPages(db,notebookId,[{...requested,...(ln ? {_lessonNumber:ln}: {})}],{singleRedraw:true});
+            if (!current) throw new Error('本页已选不配图，请先修改并确认本页方案');
+            payload={...payload,page:current};
+          }
           const rawPage = normalizePptPage(payload.page || {}, 0);
           const visualIssue = require('../../shared/ppt-visual-review').generationIssue(rawPage);
           if (visualIssue) throw new Error(visualIssue);

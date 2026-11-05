@@ -19,15 +19,16 @@ module.exports = async function verifyCourseImageReviewWiring(browser) {
       const second = {...blank,_lessonNumber:2};
       const third = {...blank,_lessonNumber:3,title:'资料归类'};
       const blocked = {...blank,_lessonNumber:4,title:'需要复核的课件'};
-      const calls = window.wiringCalls = {plans:[],saves:[],generations:[]};
+      const calls = window.wiringCalls = {plans:[],saves:[],generations:[],machine:[]};
       const source = {anchors:[{term:'任务卡',sourceId:'M2',sourceName:'本节教材',evidence:'任务卡记载使用条件',
         why:'核对依据',grounding:'direct',lessonNumbers:[2]}]};
       const originalFirst = JSON.stringify(first);
       let pages = [first,second,third,blocked];
+      for(let j=0;j<100;j++) pages.push({...blank,id:'p'+(Math.floor(j/5)+1),_lessonNumber:5+j%5,pageNumber:Math.floor(j/5)+1,title:'很长的连续页面标题'.repeat(12)});
       const result = data => ({success:true,data});
       const api = {async pptStoryboardPromptsV2(args) {
-        if (args.courseGallery) return result({lessons:pages.map(p=>({lessonNumber:p._lessonNumber,pages:[p],
-          planningReadiness:p._lessonNumber===4?{ready:false,message:'本节教学设计自课件生成后已变化',nextStage:'design'}:{ready:true}}))});
+        if (args.courseGallery) return result({lessons:[...new Set(pages.map(p=>p._lessonNumber))].map(n=>({lessonNumber:n,pages:pages.filter(p=>p._lessonNumber===n),topic:'课次测试'+n,
+          planningReadiness:n===4?{ready:false,message:'本节教学设计自课件生成后已变化',nextStage:'design'}:{ready:true}}))});
         if (args.courseTeachingPlan) {
           calls.plans.push(args);
           if (window.holdPlan) await new Promise(resolve=>{window.releasePlan=resolve;});
@@ -36,6 +37,13 @@ module.exports = async function verifyCourseImageReviewWiring(browser) {
             const next=visual.makeReview({...p,imagePrompt:'桌面展开任务卡，对照标注的条件'}, {world:source,
               lessonNumber:p._lessonNumber,fingerprint:'fixture-source'});
             next.visualReview.teachingUse='通过任务卡上的注明条件，区分可采用的资料。';
+            next.visualReview.teachingUnderstanding='学生根据任务卡判断资料能否使用。';
+            next.visualReview.teachingPlan={sourceFingerprint:'fixture-source',style:{sourceName:'教学设计风格参考',directive:'留白'}};
+            if (p._lessonNumber===2) {
+              next.imagePrompt='';
+              next.visualReview.route='pending';
+              next.visualReview.teachingPlan.route='diagram'; // Initial textual recommendation, no runnable diagram.
+            }
             next.revision='planned';
             return next;
           });
@@ -47,15 +55,31 @@ module.exports = async function verifyCourseImageReviewWiring(browser) {
           const updated=args.reviewPages.map(data=>{
             const p=pages.find(row=>row._lessonNumber===args.lessonNumber && row.id===data.pageId);
             if (data.revision!==p.revision) throw Error('stale test save');
-            const next={...p,revision:'confirmed',imagePrompt:data.imagePrompt,
-              visualReview:{...p.visualReview,teachingUse:data.teachingUse,confirmed:data.confirmed,
-                reviewedSnapshot:data.confirmed?visual.snapshot(p):'',lessonDecision:data.lessonDecision,
+            let next={...p,revision:data.confirmed?'confirmed':p.visualReview?.machineReview?'adopted':'draft',imagePrompt:data.imagePrompt,
+              visualReview:{...p.visualReview,teacherEdited:p.visualReview.teacherEdited || data.teachingUse!==p.visualReview.teachingUse || data.teachingUnderstanding!==p.visualReview.teachingUnderstanding || data.imagePrompt!==p.imagePrompt,
+                route:data.imagePrompt?'ai':'pending',
+                teachingUnderstanding:data.teachingUnderstanding,teachingUse:data.teachingUse,confirmed:data.confirmed,
+                reviewedSnapshot:'',lessonDecision:data.lessonDecision,
                 omitFromBatch:data.omitFromBatch}};
+            next=visual.applyReviewedAiRoute(next,p.visualReview?.machineReview?.suggestion.imagePrompt===data.imagePrompt);
+            if(data.confirmed) next.visualReview.reviewedSnapshot=visual.snapshot(next);
             next.visualReview.lessonApproval=context.buildBatchLessonPlan([next],pages,args.lessonNumber).rows[0].snapshot;
             return next;
           });
           pages=pages.map(p=>updated.find(u=>context.pageKey(p)===context.pageKey(u)) || p);
           return result({pages:updated});
+        }
+        if (args.courseLessonMachineReview) {
+          calls.machine.push(args);
+          const reviews=args.reviewPages.map(input=>{
+            const idx=pages.findIndex(p=>p._lessonNumber===args.lessonNumber && p.id===input.pageId);
+            if(input.revision!==pages[idx].revision)throw Error('machine review stale draft');
+            const before={teachingUnderstanding:input.teachingUnderstanding,teachingUse:input.teachingUse,imagePrompt:input.imagePrompt};
+            const receipt={before,suggestion:{...before,imagePrompt:'在任务卡上对照资料来源与使用条件'},sourceFingerprint:'fixture-source',suggestionRoute:'ai',routeReason:'无结构数据，改用已核实的任务卡',reviewNote:'强化来源对照'};
+            const p={...pages[idx],revision:'checked',visualReview:{...pages[idx].visualReview,machineReview:receipt}};
+            pages[idx]=p;return {...receipt,page:p,pageId:p.id,revision:p.revision};
+          });
+          return result({reviews});
         }
         throw Error('Unexpected API in review fixture');
       }};
@@ -66,9 +90,10 @@ module.exports = async function verifyCourseImageReviewWiring(browser) {
         const r=useCourseImageReview({api,notebookId:'fixture-notebook',pptStateRef:ref,setPptState:setPpt,
           generate:async opts=>{calls.generations.push(opts);}});
         return <><button onClick={()=>r.open({skipExisting:true},pages.filter(p=>p._lessonNumber!==3))}>补齐第二与第四节</button>
+          <button onClick={()=>r.open({skipExisting:true,lessonNumber:3},pages.filter(p=>p._lessonNumber===3))}>单节第三节</button>
           <button onClick={()=>r.open({skipExisting:true},pages)}>继续全课规划</button>
           {r.state && <Panel state={r.state} setState={r.setState} onReorder={r.reorder}
-            onPause={r.pause} onClose={r.close} onSave={r.save}/>}</>;
+            onPause={r.pause} onClose={r.close} onSave={r.save} onMachineReview={r.machineReview}/>}</>;
       }
       createRoot(document.querySelector('#root')).render(<Screen/>);
     `, resolveDir:path.resolve(__dirname,'..'), loader:'jsx'},
@@ -82,6 +107,9 @@ module.exports = async function verifyCourseImageReviewWiring(browser) {
     const button = name => page.getByRole('button',{name});
     const calls = () => page.evaluate(()=>window.wiringCalls);
     await button('补齐第二与第四节').click();
+    await button(/第2节/).waitFor();
+    assert.equal((await calls()).plans.length,0);
+    await button(/第2节/).click();
     await button('确认本节配图方案').waitFor();
     const plan=(await calls()).plans;
     assert.equal(plan.length,1);
@@ -93,15 +121,35 @@ module.exports = async function verifyCourseImageReviewWiring(browser) {
     assert.equal(await button('生成本节已核对页').isEnabled(),false);
     assert.equal(await button(/AI 重排本节意象/).isEnabled(),false);
     assert.equal((await calls()).saves.length,0);
+    await button('基于当前资料起草（待复核）').click();
+    await page.waitForFunction(()=>window.wiringCalls.plans.length===2);
+    assert.equal((await calls()).plans.at(-1).draftOnly,true);
+    await page.getByLabel('P1教学理解').fill('这是上游待复核的草稿');
+    await button('只保存本节修改').click();
+    assert.equal((await calls()).saves.at(-1).reviewPages[0].confirmed,false);
     await button(/第1节.*只读对照/).click();
     await page.getByTestId('visual-page-1').getByText(/原有第一节/).first().waitFor();
     assert.equal(await button('编辑 / 处理本页').count(),0);
     await button(/第2节/).click();
+    await page.getByLabel('P1教学用途').fill('学生根据任务卡上的来源判断资料是否适用。');
+    assert.equal(await button('确认本节配图方案').isEnabled(),false);
+    await button(/① 同意修改/).click();
+    await page.getByText('强化来源对照').waitFor();
+    let machine=(await calls()).machine;
+    assert.equal(machine.length,1);
+    assert.deepEqual(machine[0].reviewPages.map(p=>[p.pageId,p.revision]),[['p1','draft']]);
+    assert.equal(await page.getByLabel('P1画面描述').inputValue(),'在任务卡上对照资料来源与使用条件');
+    await button('关闭').click();
+    await button('补齐第二与第四节').click();
+    await button(/第2节/).click();
+    await page.getByText('强化来源对照').waitFor();
+    assert.equal(await page.getByLabel('P1画面描述').inputValue(),'在任务卡上对照资料来源与使用条件');
+    assert.equal((await calls()).machine.length,1);
     await button('确认本节配图方案').click();
     let audit=await calls();
-    assert.equal(audit.saves.length,1);
-    assert.equal(audit.saves[0].lessonNumber,2);
-    assert.deepEqual(audit.saves[0].reviewPages.map(p=>[p.pageId,p.revision,p.confirmed]),[['p1','planned',true]]);
+    assert.equal(audit.saves.length,4);
+    assert.equal(audit.saves.at(-1).lessonNumber,2);
+    assert.deepEqual(audit.saves.at(-1).reviewPages.map(p=>[p.pageId,p.revision,p.confirmed]),[['p1','adopted',true]]);
     assert.equal(audit.generations.length,0);
     await button('生成本节已核对页').click();
     await page.getByRole('group',{name:'确认生成'}).waitFor();
@@ -112,17 +160,38 @@ module.exports = async function verifyCourseImageReviewWiring(browser) {
     assert.equal(audit.generations.length,1);
     assert.deepEqual(audit.generations[0].approvedPages.map(p=>[p._lessonNumber,p.id,p.revision]),[[2,'p1','confirmed']]);
     assert.equal(await page.evaluate(()=>window.firstIntact()),true);
+    await button('补齐第二与第四节').click();
+    await button(/第2节/).click();
+    await page.getByText('强化来源对照').waitFor();
+    assert.equal(await page.getByLabel('P1画面描述').inputValue(),'在任务卡上对照资料来源与使用条件');
+    assert.equal((await calls()).machine.length,1);
+    await button('关闭').click();
 
     // Hold the only submitted lesson in flight. Pausing must prevent the next lesson from being submitted.
     await page.evaluate(()=>{window.holdPlan=true;});
     await button('继续全课规划').click();
+    await button(/准备所有就绪课次草稿/).click();
     await button('完成本节后暂停').click();
     await page.evaluate(()=>window.releasePlan());
     await page.getByText(/已暂停，已准备的课次可以审阅/).waitFor();
     audit=await calls();
-    assert.deepEqual(audit.plans.map(p=>p.lessons),[[2],[2]]);
+    assert.deepEqual(audit.plans.map(p=>p.lessons),[[2],[4],[3]]);
     assert.equal(audit.generations.length,1);
     assert.equal(await page.evaluate(()=>window.firstIntact()),true);
+    await page.evaluate(()=>{window.holdPlan=false;});
+    await button(/第8节/).click();
+    await page.getByRole('navigation',{name:'选择审阅页面'}).getByRole('button',{name:/^P20 /}).click();
+    assert.equal(await page.getByTestId('visual-page-20').isVisible(),true);
+    for (const width of [1200,780,390]) {
+      await page.setViewportSize({width,height:800});
+      const sizes=await page.evaluate(()=>['.ipr-dialog','.ipr-pages','.ipr-page-nav'].map(s=>{const e=document.querySelector(s);return [e.clientWidth,e.scrollWidth];}));
+      assert.ok(sizes.every(([client,scroll])=>scroll<=client+1),JSON.stringify({width,sizes}));
+    }
+    await button('关闭').click();
+    await button('单节第三节').click();
+    await page.getByRole('heading',{name:'第3节配图审阅'}).waitFor();
+    assert.equal(await page.getByRole('navigation',{name:'选择审阅课次'}).count(),0);
+    assert.equal(await page.getByLabel('P1教学理解').isVisible(),true);
     console.log('PASS: production hook + dialog auto-plan exact missing pages, first lesson read-only, independent upstream blockers, separate scoped save and paid action, graceful pause before next lesson');
   } finally {
     await page.close();

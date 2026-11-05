@@ -1,7 +1,7 @@
 'use strict';
 
 const CHANNEL = 'v2:pptStoryboardPrompts';
-const selectors = ['courseGallery', 'courseGalleryAction', 'courseLessonReviewSave', 'courseTeachingPlan'];
+const selectors = ['courseGallery', 'courseGalleryAction', 'courseLessonReviewSave', 'courseTeachingPlan','courseLessonMachineReview'];
 const common = ['notebookId','courseGalleryAction','lessonNumber','pageId','revision'];
 const draft = ['imagePrompt','teachingUse','reuseReason','reviewed'];
 const legacy = [...draft,'acceptCharge','confirmedNoActiveOrder']; // Already-open v4.20 tabs send these for all three actions.
@@ -31,10 +31,16 @@ function galleryDispatch(channel,args) {
     return {inline:true,payload:pick(p,['notebookId','courseLessonReviewSave','lessonNumber','reviewPages','replaceExisting'])};
   }
   if (Object.hasOwn(p,'courseTeachingPlan')) {
-    const fields=['notebookId','courseTeachingPlan','lessons','pageKeys'];
+    const fields=['notebookId','courseTeachingPlan','lessons','pageKeys','draftOnly'];
     expectFields(p,fields);
     if (p.courseTeachingPlan!==true || !Array.isArray(p.lessons) || !Array.isArray(p.pageKeys))
       throw Error('请选择要规划的课次和页面');
+    return {inline:false,payload:pick(p,fields)};
+  }
+  if (Object.hasOwn(p,'courseLessonMachineReview')) {
+    const fields=['notebookId','courseLessonMachineReview','lessonNumber','reviewPages'];
+    expectFields(p,fields);
+    if(p.courseLessonMachineReview!==true || !Array.isArray(p.reviewPages))throw Error('请选择需机器复核的页');
     return {inline:false,payload:pick(p,fields)};
   }
   const action=p.courseGalleryAction;

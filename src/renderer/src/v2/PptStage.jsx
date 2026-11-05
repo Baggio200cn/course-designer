@@ -1016,7 +1016,7 @@ export default function PptStage({
             return (
               <div data-testid="image-run-resume" style={{ fontSize: 13, color: '#9A3412', background: '#FFF7ED', border: '1px solid #FDBA74', borderRadius: 6, padding: '8px 12px', margin: '6px 0', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
                 <span role="alert">⚠ 配图已结束：{imageRunResume.reason}。剩余 {imageRunResume.remaining} 页未完成。请先处理原因；继续时只补原批次未完成页，成功页保留。</span>
-                <button className="v2-btn v2-btn-primary v2-btn-xs" disabled={busy} onClick={() => handleBatchGenerateImages({ resumeRunId: imageRunResume.runId })}>▶ 继续配图（只补未完成 {imageRunResume.remaining} 页）</button>
+                <button className="v2-btn v2-btn-primary v2-btn-xs" disabled={busy} onClick={() => handleBatchGenerateImages({ resumeRunId: imageRunResume.runId })}>{imageRunResume.failedOnly ? `只补失败的 ${imageRunResume.remaining} 页` : `继续配图（只补未完成 ${imageRunResume.remaining} 页）`}</button>
                 {imageRunResume.failed?.length ? <details style={{ flexBasis: '100%' }}><summary>查看失败页与原因（最近 {imageRunResume.failed.length} 页）</summary>{imageRunResume.failed.map((f,i) => <div key={i}>第{f.lessonNumber || '?'}节 · P{f.pageNumber || '?'}：{f.error}</div>)}</details> : null}
               </div>
             );

@@ -156,6 +156,8 @@ function fakeDb(outlines) {
   ok(legacy.data.status === 'failed' && /视觉主题/.test(legacy.data.error), '④ 兼容历史单：任务 done 但全部页失败必须显示 failed 与原因');
   const ended = await regs.get('v2:imageBatchRunCancel')({}, {notebookId:7,runId:j2.id});
   ok(ended.success && ended.data.cancelled === false, '④ 停止已结束任务如实返回，不取消其他新任务');
+  const oldRetry = await regs.get('v2:imageBatchRunStart')({}, {notebookId:7,resumeRunId:j1.id});
+  ok(!oldRetry.success && /最新结果/.test(oldRetry.error), '④ 旧标签页不能重提先前已续跑的单，防止重复计费');
   HANDLERS.set('v2:generatePptPageCandidates', async()=>({success:false,error:'供应商拒绝参数'}));
   let thrown;
   try { await regs.get(ib.RUN_CHANNEL)({__job:{...job,checkpoint:{donePageIds:[]}}},{notebookId:7,pages:[pages[1]]}); } catch(e){thrown=e;}
