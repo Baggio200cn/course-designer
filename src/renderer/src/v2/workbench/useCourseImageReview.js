@@ -67,7 +67,7 @@ export function useCourseImageReview({api,notebookId,pptStateRef,setPptState,gen
       const referencePages=data.lessons.flatMap(l=>l.pages);
       const firstIsReference=!opts.lessonNumber && referencePages.some(p=>Number(p._lessonNumber)===1 && (p.imagePath||p.imageUrl));
       const keys=new Set(candidates.map(pageKey));
-      const items=referencePages.filter(p=>keys.has(pageKey(p)) && (p.needImage || visual.routePage(p)==='diagram') && (!firstIsReference || Number(p._lessonNumber)!==1) &&
+      const items=referencePages.filter(p=>keys.has(pageKey(p)) && visual.isBatchImageTarget(p) && (!firstIsReference || Number(p._lessonNumber)!==1) &&
         ((!p.imageUrl && !p.imagePath) || (opts.replaceExisting && p._lessonNumber>1)));
       setState({opts,items,referencePages,lessonsInfo:data.lessons,_regen:true});
       await plan(items,token,{lessonsInfo:data.lessons});

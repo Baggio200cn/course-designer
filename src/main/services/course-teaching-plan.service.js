@@ -145,7 +145,7 @@ async function runLesson(db,bookId,ln,ids,makeClient,progress,boardFn) {
     const matches=c.pages.filter(p=>idOf(p)===id),p=matches[0];
     if(matches.length!==1){issue(id,'页不存在或标识重复');continue;}
     const shown=c.display.find(x=>idOf(x)===id)||p;
-    if(!p.needImage && review.routePage(p)!=='diagram'){summary.protectedPages++;continue;}
+    if(!review.isBatchImageTarget(p)){summary.protectedPages++;continue;}
     const evidence=evidenceFor(c,p,ln), fingerprint=contextFingerprint(c,p,evidence);
     const prior=p.visualReview?.teachingPlan, stale=!!prior && prior.sourceFingerprint!==fingerprint;
     if(protectedReason(shown,stale)){

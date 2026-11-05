@@ -2408,7 +2408,7 @@ export default function V2App() {
     // 2026-08-20 老师反馈「9节课要一节一节点配图」：补缺模式——只给还没有图的页生成，
     //   已配图的节/页跳过（不重烧已花的生图钱）。全部节一键补缺 = 批量文本后的标准第二步。
     const skipExisting = opts.replaceExisting !== true;
-    const pagesToGenerate = (opts.approvedPages || allPages).filter((p) => (p.needImage || visualReview.routePage(p) === 'diagram')
+    const pagesToGenerate = (opts.approvedPages || allPages).filter((p) => visualReview.isBatchImageTarget(p)
       && (!lessonFilter || Number(p._lessonNumber) === lessonFilter)
       && (!opts.replaceExisting || Number(p._lessonNumber)>1)
       && (!skipExisting || !String(p.imagePath || p.imageUrl || '').trim()));

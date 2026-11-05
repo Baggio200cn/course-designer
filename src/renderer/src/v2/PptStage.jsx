@@ -996,7 +996,7 @@ export default function PptStage({
             不管当前选中哪个目标节，也不重烧已配好的页。批量文本后的标准第二步。 */}
         {(() => {
           const _all = Array.isArray(pptState.pptPages) ? pptState.pptPages : [];
-          const _missingAll = _all.filter((p) => (p.needImage || visualReview.routePage(p)==='diagram') && !String(p.imagePath || p.imageUrl || '').trim()).length;
+          const _missingAll = _all.filter((p) => visualReview.isBatchImageTarget(p) && !String(p.imagePath || p.imageUrl || '').trim()).length;
           return (
             <button
               className="v2-btn ppt-btn-green"
@@ -1022,7 +1022,7 @@ export default function PptStage({
             );
           }
           const _pend = pendingBatch(selectedNotebookId, { kind: 'images' });
-          const _left = (Array.isArray(pptState.pptPages) ? pptState.pptPages : []).filter((p) => (p.needImage || visualReview.routePage(p)==='diagram') && !String(p.imagePath || p.imageUrl || '').trim()).length;
+          const _left = (Array.isArray(pptState.pptPages) ? pptState.pptPages : []).filter((p) => visualReview.isBatchImageTarget(p) && !String(p.imagePath || p.imageUrl || '').trim()).length;
           if (!_pend) return null;
           if (!_left) { clearPending(selectedNotebookId, { kind: 'images' }); return null; }
           return (
