@@ -1,5 +1,7 @@
 'use strict';
 const crypto=require('node:crypto');
+const fs=require('node:fs');
+const path=require('node:path');
 const scenes=require('./course-scene-plan.service');
 const visual=require('./visual-world.service');
 const review=require('../../shared/ppt-visual-review');
@@ -9,10 +11,13 @@ const {selectForPurpose}=require('./material-library.service');
 const { mergeCourseMaterials }=require('./source-contract.service');
 const { attachPptPageImages }=require('../v2/ppt-page-image-resolver');
 const { generateStoryboardAudited }=require('../script/ppt-pipeline-v2');
+const {resolveReferenceTheme}=require('../../shared/reference-theme');
+const {sanitizeImageStyle}=require('../../shared/image-prompt-sanitize');
+const {pageRoutePolicy,supportedException}=require('./course-visual-route.service');
 const hash=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const idOf=p=>String(p.id??p.pageId??'');
 const pageNo=p=>Number(p.pageNumber);
-const stamp=p=>hash([p.imagePrompt||'',p.visualReview?.teachingUse||'']);
+const stamp=p=>hash([p.imagePrompt||'',p.visualReview?.teachingUse||'',...(p.visualReview?.teachingUnderstanding?[p.visualReview.teachingUnderstanding]:[])]);
 const hasPicture=p=>!!(p.imagePath||p.imageUrl||p.compositeImagePath||p.cutoutImagePath);
 const clip=(v,n)=>typeof v==='string'? v.slice(0,n) : '';
 function isSystemPlaceholder(prompt,course,page) {
@@ -60,14 +65,35 @@ function designText(art,page) {
   }
   return lines.join('\n');
 }
-async function lessonContext(db,notebookId,ln) {
+function styleForPage(c,p) {
+  // Match runtime's per-page image selection, then the confirmed course directive and theme.
+  // A reference image contributes style only. Its subjects must not become evidence about this page.
+  const theme=c.theme;
+  const sanitize=directive=>sanitizeImageStyle(String(directive||'').trim(),{school:c.book.school,courseName:c.book.name,courseNames:[c.book.name]}).text||'';
+  const pagePath=String(p.referenceImagePath||'').trim();
+  let stat=null;
+  if(pagePath && !p.disableRefImage){try{stat=fs.statSync(pagePath);}catch{/* Runtime falls back to the course directive when the file is absent. */}}
+  if(stat?.isFile()) {
+    const directive=sanitize(p.referenceImageDirective);
+    return {scope:'page',sourceName:String(p.referenceImageName||path.basename(pagePath)),directive:directive || theme?.imageStyle || '',
+      fingerprint:hash(['page',pagePath,stat.size,stat.mtimeMs,directive,theme?.fingerprint||'']),usesReferenceImage:true};
+  }
+  const ref=c.imageStyleRef,directive=sanitize(ref?.imageStyleDirective);
+  if(directive)return {scope:'course',sourceName:String(ref.filename||ref.name||'已采纳配图风格'),directive,
+    fingerprint:hash(['course',ref._rid,ref.filename,ref.digest,directive,theme?.fingerprint||'']),usesReferenceImage:false};
+  if(theme)return {scope:'theme',sourceName:theme.sourceName,directive:theme.imageStyle || '',fingerprint:theme.fingerprint,usesReferenceImage:false};
+  return {scope:'none',sourceName:'尚无可用的已采纳配图风格',directive:'',fingerprint:'',usesReferenceImage:false};
+}
+async function lessonContext(db,notebookId,ln,allowDraft=false) {
   const book=await db.getNotebookById(notebookId);
   const arts=await db.listArtifacts({notebookId});
   const wf=await db.getWorkflowState(notebookId);
   if(!book) throw Error('课程不存在或无权访问');
   const {outline,design,planningReadiness}=scenes.lessonPlanningInputs(arts,ln);
-  if(!planningReadiness.ready) throw Error(planningReadiness.message);
+  if(!planningReadiness.ready && (!allowDraft || !design || !outline)) throw Error(planningReadiness.message);
   const pages=scenes.pagesOf(outline);
+  if(!planningReadiness.ready && allowDraft && (!pages.length || !pages.some(p=>p.title && review.pageContent(p)) || !designText(design,pages[0]||{})))
+    throw Error('本节缺少可用于起草的教学设计正文或课件页面，请先补齐上游内容。');
   const display=await attachPptPageImages({listArtifacts:async ({type})=>arts.filter(a=>a.type===type)},notebookId,pages,ln);
   const world=visual.worldForLesson(wf?.visualWorld||{},ln);
   const scopedMaterials=mergeCourseMaterials(book.courseMaterials,wf).map(m=>{
@@ -76,13 +102,16 @@ async function lessonContext(db,notebookId,ln) {
       return {...m,tags:['content'],lessonScope:ref?.lessonScope};
     }).filter(m=>{const scope=visual.explicitLessons(m.lessonScope,m.text);return !scope.length||scope.includes(ln);});
   const materials=materialsForLesson(selectForPurpose(scopedMaterials,['content','example'],{strict:true}),ln);
-  return {book,outline,design,pages,display,world,worldHash:visual.worldFingerprint(wf?.visualWorld||{}),
-    sourceSetHash:hash([design.id,design.content,materials.map(m=>[m.id,m.fileName,m.text,m.tags,m.lessonScope])]),materials,
+  const refs=wf?.pptExternalReferences||[];
+  return {book,outline,design,pages,display,world,worldHash:visual.worldFingerprint(wf?.visualWorld||{}),planningReadiness,
+    imageStyleRef:refs.find(r=>r?.purpose==='imageStyle' && r.confirmed===true),theme:resolveReferenceTheme(refs),
+    sourceSetHash:hash([design.id,version(design),design.content,design.confirmed,design.dirty,design.status,outline.id,outline.dirty,
+      planningReadiness.issues.map(i=>[i.stage,i.code]),materials.map(m=>[m.id,m.fileName,m.text,m.tags,m.lessonScope])]),materials,
     topic:outline.metadata?.topic || outline.content?.lessonContext?.topic || design.content?.lessonMeta?.topic || '',
     other:scenes.otherLessons(scenes.sceneMap(arts),ln)};
 }
 function evidenceFor(c,page,ln) {
-  const designSource={id:'D',name:'已确认教学设计',locator:'第'+ln+'节 · '+c.design.id,kind:'design',excerpt:designText(c.design,page)};
+  const designSource={id:'D',name:c.design.confirmed && !c.design.dirty?'已确认教学设计':'待教师复核的教学设计草稿',locator:'第'+ln+'节 · '+c.design.id,kind:'design',excerpt:designText(c.design,page)};
   const passages=retrieveForLesson(c.materials,{lessonNumber:ln,topic:page.title||c.topic,
     keyPoints:[review.pageContent(page)],difficulties:[]},{maxChars:1300,purposes:['content','example'],strict:true}).passages||[];
   const evidence=[designSource,...passages.slice(0,4).map((p,i)=>({id:'M'+(i+1),name:p.source,locator:'第'+p.index+'段',kind:'material',excerpt:clip(p.text,380)}))];
@@ -101,8 +130,8 @@ function evidenceFor(c,page,ln) {
   return evidence;
 }
 function contextFingerprint(c,p,evidence) {
-  return hash([1,c.sourceSetHash,c.book.name,c.topic,p.title,p.subtitle,p.summary,p.keyContent,p.speakerNotes,
-    review.pageContent(p),p.pageType,p.layoutType,p.diagram,c.worldHash,evidence]);
+  return hash([2,c.sourceSetHash,c.book.name,c.topic,p.title,p.subtitle,p.summary,p.keyContent,p.speakerNotes,
+    review.pageContent(p),p.pageType,p.layoutType,p.diagram,c.worldHash,styleForPage(c,p),evidence]);
 }
 function parseUses(raw,pages) {
   if(typeof raw==='string')raw=JSON.parse(raw.replace(/^\s*```(?:json)?\s*/i,'').replace(/\s*```\s*$/,''));
@@ -111,13 +140,19 @@ function parseUses(raw,pages) {
     const n=Number(proposed.pageNumber), target=pages.find(p=>pageNo(p.p)===n);
     if(!target || seen.has(n)){if(target)results.delete(n);continue;} seen.add(n);
     const text=clip(proposed.teachingUse,1200).trim();
-    if(!text || !Array.isArray(proposed.evidenceIds) || !proposed.evidenceIds.length)continue;
+    const understanding=clip(proposed.teachingUnderstanding,1800).trim();
+    if(!text || !understanding || !Array.isArray(proposed.evidenceIds) || !proposed.evidenceIds.length)continue;
     const available=new Map(target.evidence.map(e=>[e.id,e]));
-    if(proposed.evidenceIds.some(id=>!available.has(id)))continue;
+    if(proposed.evidenceIds.some(id=>!available.get(id)?.excerpt))continue;
     const evidence=[...new Set(proposed.evidenceIds)].map(id=>available.get(id));
-    const route=proposed.route;
-    if(!['ai','diagram','none'].includes(route) || (route!=='ai' && !clip(proposed.reason,400).trim())) continue;
-    results.set(n,{route,teachingUse:text,evidence,needsTeacher:proposed.needsTeacher===true||!evidence.some(e=>e.kind!=='design'),reason:clip(proposed.reason,400)});
+    const policy=pageRoutePolicy(target.p);
+    if(!['ai','diagram','none'].includes(proposed.route)) continue;
+    const exemption=proposed.route!=='ai' && supportedException(proposed.exception,proposed.route,evidence);
+    const route=policy.locked ? policy.route : exemption ? proposed.route : 'ai';
+    const needsDrawablePurpose=route==='ai' && proposed.route!=='ai';
+    const reason=policy.locked || needsDrawablePurpose ? policy.reason : exemption ? proposed.exception.risk.trim() : clip(proposed.reason,400);
+    results.set(n,{route,teachingUnderstanding:understanding,teachingUse:text,evidence,needsDrawablePurpose,
+      needsTeacher:proposed.needsTeacher===true||!evidence.some(e=>e.kind!=='design'),reason});
   }
   return results;
 }
@@ -136,8 +171,8 @@ function asClient(context,page,ln) {
   const view=context.display.find(p=>idOf(p)===idOf(page))||page;
   return {...review.makeReview(view,{world:context.world,lessonNumber:ln,fingerprint:context.worldHash}),_lessonNumber:ln,revision:r,_planRevision:r};
 }
-async function runLesson(db,bookId,ln,ids,makeClient,progress,boardFn) {
-  let c=await lessonContext(db,bookId,ln);
+async function runLesson(db,bookId,ln,ids,makeClient,progress,boardFn,allowDraft) {
+  let c=await lessonContext(db,bookId,ln,allowDraft);
   const summary={lessonNumber:ln,status:'complete',planned:0,protectedPages:0,pending:0,reason:'',issues:[]};
   const issue=(id,reason)=>{summary.pending++;summary.issues.push({pageId:id,reason});};
   const targets=[];
@@ -154,7 +189,8 @@ async function runLesson(db,bookId,ln,ids,makeClient,progress,boardFn) {
       continue;
     }
     if(!p.title || !review.pageContent(p)){issue(id,'本页缺少教学内容');continue;}
-    if(prior?.sourceFingerprint===fingerprint){summary.protectedPages++;continue;}
+    const revisit=prior && prior.routePolicy!==2 && !pageRoutePolicy(p).locked && ['none','diagram'].includes(prior.route);
+    if(prior?.sourceFingerprint===fingerprint && !revisit){summary.protectedPages++;continue;}
     targets.push({p,evidence,fingerprint,revision:scenes.pageRevision(c.outline,p,c.worldHash)});
   }
   if(targets.length) {
@@ -165,16 +201,19 @@ async function runLesson(db,bookId,ln,ids,makeClient,progress,boardFn) {
       const group=targets.slice(i,i+4);
       await progress({lessonNumber:ln,group:i/4+1,totalGroups:Math.ceil(targets.length/4),planned:summary.planned});
       try {
-        const raw=await client.chatJson({systemPrompt,userPrompt:JSON.stringify({course:c.book.name,lesson:ln,topic:c.topic,
-          pages:group.map(({p,evidence})=>({pageNumber:p.pageNumber,title:p.title,content:review.pageContent(p).slice(0,1200),route:review.routePage(p),evidence}))}),maxTokens:6000});
+        const raw=await client.chatJson({systemPrompt,userPrompt:JSON.stringify({course:c.book.name,lesson:ln,topic:c.topic,sourceStatus:c.planningReadiness.ready?'ready':'pending',
+          pages:group.map(({p,evidence})=>({pageNumber:p.pageNumber,title:p.title,content:review.pageContent(p).slice(0,1200),
+            route:pageRoutePolicy(p).route,routePolicy:pageRoutePolicy(p),style:styleForPage(c,p),evidence}))}),maxTokens:6000});
+        if(client.lastMeta?.finishReason==='length')throw Error('教学理解输出被截断，请只重试未完成页');
         const uses=parseUses(raw,group);
         const forBoard=group.filter(({p})=>uses.get(pageNo(p))?.route==='ai' && review.routePage(p)!=='diagram');
-        const intents=Object.fromEntries([...uses].map(([n,u])=>[n,{teachingUse:u.teachingUse,evidence:u.evidence,needsTeacher:u.needsTeacher}]));
+        const intents=Object.fromEntries([...uses].map(([n,u])=>[n,{teachingUnderstanding:u.teachingUnderstanding,teachingUse:u.teachingUse,needsDrawablePurpose:u.needsDrawablePurpose,
+          style:styleForPage(c,group.find(i=>pageNo(i.p)===n).p),evidence:u.evidence,needsTeacher:u.needsTeacher}]));
         const overview=c.pages.map(p=>isSystemPlaceholder(p.imagePrompt,c.book.name,p)?{...p,imagePrompt:''}:p);
         const result=forBoard.length?await boardFn({aiClient:client,pages:forBoard.map(x=>x.p),overviewPages:overview,
           courseName:c.book.name,lessonTopic:c.topic,courseContext:{pageTeachingUses:intents},courseScenes:c.other,
           visualWorld:c.world,allowPartial:true}):{board:new Map()};
-        const fresh=await lessonContext(db,bookId,ln), changes=new Map();
+        const fresh=await lessonContext(db,bookId,ln,allowDraft), changes=new Map();
         for(const item of group) {
           const p=fresh.pages.find(p=>idOf(p)===idOf(item.p)), n=pageNo(item.p),use=uses.get(n),b=result.board.get(n);
           const shown=fresh.display.find(x=>idOf(x)===idOf(item.p));
@@ -189,12 +228,17 @@ async function runLesson(db,bookId,ln,ids,makeClient,progress,boardFn) {
           const visualPrompt=route==='ai'?(inherited?oldPrompt:b.visual):'';
           if(route==='ai' && isSystemPlaceholder(visualPrompt,c.book.name,p)){issue(idOf(p),'模型返回了通用占位词');continue;}
           const next=review.makeReview(p,{world:fresh.world,lessonNumber:ln,fingerprint:fresh.worldHash,board:route==='ai'?{...b,visual:visualPrompt}:undefined,reordering:actual!=='diagram'});
-          next.visualReview.teachingUse=use.teachingUse;
+          if(use.needsDrawablePurpose && !b?.teachingUse?.trim()){
+            issue(idOf(p),'模型未解释图片如何帮助学习本页内容，请重新规划该页');continue;
+          }
+          next.visualReview.teachingUse=use.needsDrawablePurpose?b.teachingUse.trim():use.teachingUse;
+          next.visualReview.teachingUnderstanding=use.teachingUnderstanding;
           if(route==='none')next.visualReview.issues=['建议本页不配图，需由老师决定是否采纳。'];
           if(route==='diagram' && actual!=='diagram')next.visualReview.issues=['本页适合结构图，尚缺可渲染的结构数据；请先修订课件。'];
           next.visualReview.confirmed=false; next.visualReview.reviewedSnapshot='';
           next.visualReview.lessonApproval=null;next.visualReview.lessonDecision=null;next.visualReview.omitFromBatch=false;
-          next.visualReview.teachingPlan={version:1,sourceFingerprint:item.fingerprint,lessonNumber:ln,designId:fresh.design.id,
+          next.visualReview.teachingPlan={version:2,routePolicy:2,sourceFingerprint:item.fingerprint,lessonNumber:ln,designId:fresh.design.id,
+            style:styleForPage(fresh,p),draftOnly:!fresh.planningReadiness.ready,sourceStatus:fresh.planningReadiness.ready?'ready':'pending',
             evidence:use.evidence,route,reason:use.reason,authoredBy:'model',planFingerprint:stamp(next),needsTeacher:use.needsTeacher||route!=='ai',
             ...(inherited&&route==='ai'?{retainedPriorPrompt:true,proposedVisual:b.visual}:{}),...(inherited&&route!=='ai'?{priorPrompt:oldPrompt}:{})};
           changes.set(idOf(p),next);
@@ -204,7 +248,7 @@ async function runLesson(db,bookId,ln,ids,makeClient,progress,boardFn) {
           await db.updateArtifact(art.id,{content:{...art.content,[key]:fresh.pages.map(p=>changes.get(idOf(p))||p)}},{expectedRevision:version(art)});
           summary.planned+=changes.size;
         }
-        c=await lessonContext(db,bookId,ln);
+        c=await lessonContext(db,bookId,ln,allowDraft);
         if(result.receipt?.failure) throw Error(result.receipt.failure.message);
       }catch(e){
         if(e?.code==='GENERATION_CANCELLED')throw e;
@@ -215,7 +259,7 @@ async function runLesson(db,bookId,ln,ids,makeClient,progress,boardFn) {
   summary.pending=Math.max(summary.pending,ids.size-summary.protectedPages-summary.planned);
   if(summary.pending)summary.status=summary.planned?'partial':'pending';
   if(summary.reason) summary.status='paused';
-  c=await lessonContext(db,bookId,ln);
+  c=await lessonContext(db,bookId,ln,allowDraft);
   const issues=new Map(summary.issues.map(x=>[x.pageId,x.reason]));
   const pages=[...ids].map(id=>{
     const p=c.pages.find(page=>idOf(page)===id);
@@ -270,7 +314,7 @@ async function rebind(db,payload) {
   const next=review.makeReview({...p,imagePrompt:isImage?prompt.trim():'',visualReview:{...p.visualReview,route:isImage?'ai':diagram?'diagram':'pending'}}, {world:c.world,lessonNumber:ln,fingerprint:c.worldHash});
   Object.assign(next.visualReview,{teachingUse:text.trim(),teacherEdited:true,manualEdit:true,confirmed:false,
     reviewedSnapshot:'',semanticStatus:'pending_teacher',lessonDecision:null,lessonApproval:null,omitFromBatch:false});
-  next.visualReview.teachingPlan={version:1,sourceFingerprint,lessonNumber:ln,designId:c.design.id,evidence:selected,
+  next.visualReview.teachingPlan={version:2,sourceFingerprint,lessonNumber:ln,designId:c.design.id,evidence:selected,style:styleForPage(c,p),sourceStatus:'ready',draftOnly:false,
     route:proposedRoute,authoredBy:'teacher',planFingerprint:stamp(next),needsTeacher:!selected.some(e=>e.kind!=='design'),reason:'教师已逐项重新核实来源，画面仍待核对'};
   const key=Array.isArray(c.outline.content.pptPages)?'pptPages':'pages';
   await db.updateArtifact(c.outline.id,{content:{...c.outline.content,[key]:c.pages.map(old=>old===p?next:old)}},{expectedRevision:version(c.outline)});
@@ -294,11 +338,31 @@ async function assertTeachingPlanSources(db,notebookId,lessonNumber,pageIds) {
       throw Error('第'+ln+'节 P'+old.pageNumber+' 的教学设计、素材或页面内容已经变化；请重新规划或人工按最新依据修订。');
   }
 }
+async function currentReviewSourceFingerprint(db, notebookId, lessonNumber, pageId) {
+  const ln=Number(lessonNumber), c=await lessonContext(db,Number(notebookId),ln);
+  const page=c.pages.find(p=>idOf(p)===String(pageId));
+  if(!page)throw Error('找不到需要复核的页面');
+  return contextFingerprint(c,page,evidenceFor(c,page,ln));
+}
+function reviewInput(c,p,ln) {
+  const evidence=evidenceFor(c,p,ln), plan=p.visualReview?.teachingPlan;
+  const routePolicy=pageRoutePolicy(p);
+  return {pageId:idOf(p),pageNumber:pageNo(p),title:p.title,content:review.pageContent(p),route:routePolicy.route,routePolicy,
+    priorSuggestion:plan?.route||'',evidence,style:styleForPage(c,p),
+    sourceFingerprint:contextFingerprint(c,p,evidence),revision:scenes.pageRevision(c.outline,p,c.worldHash),
+    before:{teachingUnderstanding:String(p.visualReview?.teachingUnderstanding||'').trim(),teachingUse:String(p.visualReview?.teachingUse||'').trim(),
+      imagePrompt:String(p.imagePrompt||'').trim()}};
+}
+async function machineReview({db,payload,makeClient,onProgress}) {
+  const {reviewSelectedDrafts}=require('./course-teaching-page-review.service');
+  return reviewSelectedDrafts({db,payload,makeClient,onProgress,lessonContext,reviewInput,asClient,isSystemPlaceholder});
+}
 
 async function planCourse({db,payload,makeClient,onProgress=async()=>{},boardFn=generateStoryboardAudited}) {
   const bookId=Number(payload.notebookId),groups=selectKeys(payload.pageKeys);
   const declared=new Set((payload.lessons||[]).map(Number));
   if(!Number.isSafeInteger(bookId) || bookId<1 || !declared.size || [...groups.keys()].some(n=>!declared.has(n))) throw Error('规划范围与所选课次不一致');
+  if(payload.draftOnly===true && (declared.size!==1 || groups.size!==1))throw Error('待复核资料只允许老师逐课起草');
   const lessons=[],pages=[];let warning='';
   for(const [ln,ids] of groups) {
     if(warning){
@@ -307,7 +371,7 @@ async function planCourse({db,payload,makeClient,onProgress=async()=>{},boardFn=
       pages.push(...await blockedRows(db,bookId,ln,ids,why)); continue;
     }
     try {
-      const r=await runLesson(db,bookId,ln,ids,makeClient,onProgress,boardFn);
+      const r=await runLesson(db,bookId,ln,ids,makeClient,onProgress,boardFn,payload.draftOnly===true);
       lessons.push(r.summary);pages.push(...r.pages);warning=r.summary.reason;
     }catch(e){
       if(e?.code==='GENERATION_CANCELLED')throw e;
@@ -317,4 +381,4 @@ async function planCourse({db,payload,makeClient,onProgress=async()=>{},boardFn=
   }
   return {lessons,pages,warning};
 }
-module.exports={planCourse,isSystemPlaceholder,assertTeachingPlanSources,inspectBinding,rebind};
+module.exports={planCourse,isSystemPlaceholder,styleForPage,assertTeachingPlanSources,inspectBinding,rebind,currentReviewSourceFingerprint,machineReview};

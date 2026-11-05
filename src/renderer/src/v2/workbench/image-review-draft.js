@@ -1,5 +1,10 @@
 import review from '../../../../shared/ppt-visual-review';
 
+export function needsVisualDraft(page) {
+  const v=page.visualReview;
+  return !v?.teachingPlan?.sourceFingerprint || !v.teachingUnderstanding?.trim() || !v.teachingUse?.trim() || Boolean(page._planIssue);
+}
+
 // Organize existing AI plans and source records only. Never fabricate an approval or a citation.
 export function draftTeachingUse(page) {
   const route = review.routePage(page), r = page.visualReview || {};

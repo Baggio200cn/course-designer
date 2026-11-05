@@ -27,3 +27,24 @@
 .ipr-foot{border-top:1px solid #e4ddd1}
 .ipr-charge{margin-top:7px;background:#fbf1d9;border-radius:6px;padding:8px}
 @media (max-width:720px){.ipr-mask{padding:3px}.ipr-dialog{width:100%;max-height:96dvh}.ipr-head,.ipr-tools,.ipr-foot,.ipr-pages{padding:6px 10px}.ipr-actions{gap:4px}}
+.ipr-dialog{box-sizing:border-box;width:min(1440px,97vw);height:min(900px,94dvh);min-width:0;max-width:calc(100vw - 18px)}
+.ipr-workspace{display:grid;grid-template-columns:minmax(170px,.29fr) minmax(0,1fr);flex:1;min-width:0;min-height:0;border-block:1px solid #ded9cf}
+.ipr-single{grid-template-columns:minmax(0,1fr)}
+.ipr-lessons{display:flex;align-items:stretch;align-content:start;flex-flow:column nowrap;gap:6px;padding:12px;border:none;border-inline-end:1px solid #ded9cf;min-width:0;min-height:0;overflow-y:auto;overflow-x:hidden}
+.ipr-lessons h3,.ipr-machine h4{margin:2px 0 6px}
+.ipr-lessons button{white-space:normal;overflow-wrap:anywhere;text-align:start}
+.ipr-lessons small{display:block}
+.ipr-lesson-detail{min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.ipr-page-nav{display:flex;flex-wrap:wrap;gap:6px;min-width:0;max-height:95px;overflow:auto;padding:8px 18px}
+.ipr-page-nav button{max-width:min(240px,100%);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ipr-page-nav [aria-current=page]{color:#fff;background:#354b40}
+.ipr-pages,.ipr-card,.ipr-tools,.ipr-fields>div{min-width:0;overflow-wrap:anywhere}
+.ipr-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.ipr-fields label{font-weight:600;display:block;margin:8px 0}
+.ipr-fields textarea{display:block;box-sizing:border-box;width:100%;min-width:0;min-height:76px;resize:vertical;border:1px solid #ccc6bb;border-radius:6px;margin-top:5px;padding:8px;font:inherit;font-weight:normal}
+.ipr-machine{padding:12px;background:#f7f6ef;border:1px solid #d9d7cc;border-radius:7px}
+.ipr-compare-row{display:grid;grid-template-columns:minmax(6em,.5fr) repeat(2,minmax(0,1fr));gap:8px;margin-top:6px}
+.ipr-compare-row small,.ipr-basket small{color:#5a6057}
+.ipr-basket{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding-top:8px}
+.ipr-foot{max-height:34vh;overflow:auto}
+@media(max-width:720px){.ipr-workspace{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}.ipr-single{grid-template-rows:minmax(0,1fr)}.ipr-lessons{max-height:108px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border:none;border-bottom:1px solid #ded9cf}.ipr-lessons h3{grid-column:1/-1}.ipr-fields,.ipr-compare-row{grid-template-columns:minmax(0,1fr)}.ipr-page-nav{padding:4px 8px}}

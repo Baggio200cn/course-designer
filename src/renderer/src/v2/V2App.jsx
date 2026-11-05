@@ -2388,14 +2388,16 @@ export default function V2App() {
   const [batchImagePaused, setBatchImagePaused] = useState(false);
   // F52b（老师）：批量配图前提示词预检——{ opts, items:[{id,pageNumber,lessonNumber,title,pageType,prompt}] }
   const { state:imagePromptPreview, setState:setImagePromptPreview, close:closeImagePreview,
-    open:openImageReview, save:applyImagePromptPreview, reorder:reorderImagePrompts, pause:pauseImagePlan } = useCourseImageReview({
+    open:openImageReview, save:applyImagePromptPreview, reorder:reorderImagePrompts, pause:pauseImagePlan, machineReview:reviewImageChanges } = useCourseImageReview({
     api, notebookId:selectedNotebookId, pptStateRef, setPptState, generate: opts => handleBatchGenerateImages(opts),
   });
 
   const handleBatchGenerateImages = async (opts = {}) => {
     if (!selectedNotebookId) return;
-    try { referenceTheme.requireTheme(referenceTheme.resolveReferenceTheme(pptStateRef.current.externalReferences)); }
-    catch (e) { setAssistantStatus('⚠ ' + e.message); if (opts._confirmedPrompts) throw e; window.alert(e.message); return; }
+    if (opts._confirmedPrompts || opts.resumeRunId) {
+      try { referenceTheme.requireTheme(referenceTheme.resolveReferenceTheme(pptStateRef.current.externalReferences)); }
+      catch (e) { setAssistantStatus('⚠ ' + e.message); if (opts._confirmedPrompts) throw e; window.alert(e.message); return; }
+    }
     if (opts.resumeRunId) {   // 2026-09-27：服务器配图续跑——按上一张运行单的原页清单接着画（不再退化成"补缺"）
       const sr = await startServerImageRun(api, { notebookId: selectedNotebookId, resumeRunId: opts.resumeRunId });
       if (sr.handled) { if (sr.error) setAssistantStatus('⚠ ' + sr.error); else { setBatchProgress({ current: 0, total: sr.total, running: true, server: true }); setAssistantStatus(`☁ 已交给服务器接着配图（${sr.total} 张）：关掉页面、合上电脑都不影响`); } return; }
@@ -4047,7 +4049,7 @@ export default function V2App() {
                 styleAnchor={styleAnchor}
                 handleConfirmCoverStyle={handleConfirmCoverStyle}
                 handleBatchGenerateImages={handleBatchGenerateImages}
-                imageRunResume={imageRun && ['cancelled', 'failed', 'partial'].includes(imageRun.status) && Number(imageRun.remaining) > 0 ? { runId: imageRun.runId, remaining: Number(imageRun.remaining), reason: imageRun.error || '被停止', failed: imageRun.progress?.failed || [] } : null}
+                imageRunResume={imageRun && ['cancelled', 'failed', 'partial'].includes(imageRun.status) && Number(imageRun.remaining) > 0 ? { runId: imageRun.runId, remaining: Number(imageRun.remaining), failedOnly: Number(imageRun.progress?.failCount) === Number(imageRun.remaining), reason: imageRun.error || '被停止', failed: imageRun.progress?.failed || [] } : null}
                 batchImageControl={batchProgress.server ? {
                   paused: false, pause: null, resume: null,
                   stop: async () => {
@@ -4343,7 +4345,7 @@ export default function V2App() {
 
       {/* F52b（2026-08-27 老师）：批量配图提示词预检——先看/改每页提示词，保存后按新内容生成 */}
       {imagePromptPreview ? <ImagePromptReview state={imagePromptPreview} setState={setImagePromptPreview}
-        onReorder={reorderImagePrompts} onPause={pauseImagePlan} onSave={applyImagePromptPreview} onClose={closeImagePreview} /> : null}
+        onReorder={reorderImagePrompts} onMachineReview={reviewImageChanges} onPause={pauseImagePlan} onSave={applyImagePromptPreview} onClose={closeImagePreview} /> : null}
 
       {/* v4.3.3 功能4：阶段卡卡通老师助手对话框 */}
       {assistantStage ? (

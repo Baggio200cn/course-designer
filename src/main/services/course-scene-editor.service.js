@@ -3,9 +3,7 @@ const { randomUUID } = require('crypto');
 const review = require('../../shared/ppt-visual-review');
 const { worldFingerprint } = require('./visual-world.service');
 const { version } = require('./artifact-revision.service');
-const { activeOutlines,pagesOf, pageRevision, gallery } = require('./course-scene-plan.service');
-const { buildBatchLessonPlan } = require('../../shared/batch-lesson-context');
-const { ensurePlanPageAllowed } = require('../../shared/lesson-visual-plan');
+const { activeOutlines,pagesOf, pageRevision } = require('./course-scene-plan.service');
 const { attachPptPageImages } = require('../v2/ppt-page-image-resolver');
 const { downstreamStages } = require('../v2/stage-graph');
 const inflight = new Set();
@@ -64,7 +62,7 @@ async function editCourseImage(db,p,generate) {
   const plans=require('./course-teaching-plan.service');
   if(p.courseGalleryAction==='reviewSources') return {sourceProposal:await plans.inspectBinding(db,p)};
   if(p.courseGalleryAction==='rebind') return await plans.rebind(db,p);
-  if(['save','generate'].includes(p.courseGalleryAction)) await plans.assertTeachingPlanSources(db,Number(p.notebookId),Number(p.lessonNumber),[p.pageId]);
+  if(p.courseGalleryAction==='generate' || (p.courseGalleryAction==='save' && p.reviewed===true)) await plans.assertTeachingPlanSources(db,Number(p.notebookId),Number(p.lessonNumber),[p.pageId]);
   const t = await target(db,p);
   if (t.revision!==p.revision) throw changed();
   // Keep this record in the actual artifact so an HTTP resend / worker restart cannot place the same order.
@@ -78,6 +76,15 @@ async function editCourseImage(db,p,generate) {
   }
   if (['pending','unknown'].includes(prior?.status)) throw new Error('本页上一笔请求仍待核对，请先查平台记录，不会自动重发');
   if (p.courseGalleryAction==='save') {
+    const managed=require('./lesson-visual-review-save');
+    if (managed.isManaged(t.page)) {
+      const r=t.page.visualReview;
+      const result=await managed.saveLessonVisualReview(db,{notebookId:p.notebookId,lessonNumber:t.ln,reviewPages:[{
+        pageId:t.page.id,revision:p.revision,imagePrompt:p.imagePrompt,teachingUse:p.teachingUse,
+        teachingUnderstanding:p.teachingUnderstanding ?? r.teachingUnderstanding ?? '', confirmed:p.reviewed===true,
+        lessonDecision:r.lessonDecision,omitFromBatch:r.omitFromBatch}]},{singleImageEdit:true});
+      return {page:result.pages[0]};
+    }
     const edited = editedReview(t,p);
     const [withImage] = await attachPptPageImages(db,Number(p.notebookId),[edited],t.ln);
     await writePage(db,t,withImage,true);
@@ -87,10 +94,10 @@ async function editCourseImage(db,p,generate) {
   const checked=review.makeReview(t.page,{world:t.world,lessonNumber:t.ln,fingerprint:t.fingerprint});
   const route=review.routePage(checked);
   if (!review.isReviewed(checked) || !['ai','diagram'].includes(route)) throw new Error(review.generationIssue(checked) || '请先核对本页方案');
-  if (checked.visualReview.teachingPlan) {
-    const refs=(await gallery(db,Number(p.notebookId))).lessons.flatMap(l=>l.pages);
-    const row=buildBatchLessonPlan([{...checked,_lessonNumber:t.ln}],refs,t.ln).rows[0];
-    if (ensurePlanPageAllowed(row)==='none') throw new Error('本页已选不配图，请在逐课方案中核对');
+  const gate=require('./lesson-visual-review-save');
+  if (gate.isManaged(t.page)) {
+    const [allowed]=await gate.confirmedGenerationPages(db,Number(p.notebookId),[{...checked,_lessonNumber:t.ln}],{},{singleRedraw:true});
+    if (!allowed) throw new Error('本页已选不配图，请在逐课方案中核对');
   }
   if (route==='ai' && p.acceptCharge!==true) throw new Error('请确认仅本页发起一次计费生图');
   require('../../shared/reference-theme').requireTheme(require('../../shared/reference-theme').resolveReferenceTheme(t.refs));
@@ -101,7 +108,7 @@ async function editCourseImage(db,p,generate) {
   let got;
   inflight.add(id);
   try {
-    const r = await generate({notebookId:Number(p.notebookId),lessonNumber:t.ln,courseGalleryCandidate:true,
+    const r = await generate({notebookId:Number(p.notebookId),lessonNumber:t.ln,courseGalleryCandidate:true,[gate.claimedGalleryOrder]:true,
       page:{...checked,_lessonNumber:t.ln},globalImageStyle:t.refs.find(x=>x.purpose==='imageStyle' && x.confirmed)?.imageStyleDirective || ''});
     if (!r?.success || !(r?.data?.page?.imagePath || r?.data?.page?.imageUrl)) throw new Error(r?.error || '模型未返回可用图片');
     got = r.data.page;

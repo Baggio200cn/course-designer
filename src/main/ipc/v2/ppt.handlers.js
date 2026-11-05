@@ -449,6 +449,12 @@ function register(ipcMain, getDeps) {
           onProgress:p=>event?.__job?.setProgress?.({text:'第'+p.lessonNumber+'节 · 教学用途与画面规划 '+p.group+'/'+p.totalGroups+' 组，已保存 '+p.planned+' 页'})});
         return {success:true,data};
       }
+      if(payload.courseLessonMachineReview===true){
+        const {machineReview}=require('../../services/course-teaching-plan.service');
+        const data=await machineReview({db,payload,makeClient:()=>createAiClient({notebookId},'visual_world'),
+          onProgress:p=>event?.__job?.setProgress?.({text:'第'+p.lessonNumber+'节 · 正在复核所选页 '+p.group+'/'+p.totalGroups+' 组'})});
+        return {success:true,data};
+      }
       if (payload.courseGallery) return {success:true, data:await scenes.gallery(db,notebookId)};
       if (payload.courseLessonReviewSave === true) {
         const {saveLessonVisualReview} = require('../../services/lesson-visual-review-save');

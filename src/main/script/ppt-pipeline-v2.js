@@ -718,7 +718,8 @@ async function generateVisualStoryboard({ aiClient, pages, courseName, lessonTop
     const byPage = new Map();
     for (const b of board) {
       const n = Number(b.page);
-      if (n && String(b.visual || '').trim()) byPage.set(n, { method: String(b.method || ''), concept: String(b.concept || ''), visual: String(b.visual).trim(), hook: String(b.hook || ''), anchors: Array.isArray(b.anchors) ? b.anchors.map(String).slice(0, 3) : [] });
+      if (n && String(b.visual || '').trim()) byPage.set(n, { method: String(b.method || ''), concept: String(b.concept || ''), visual: String(b.visual).trim(), hook: String(b.hook || ''), anchors: Array.isArray(b.anchors) ? b.anchors.map(String).slice(0, 3) : [],
+        ...(courseContext.pageTeachingUses?.[n]?.needsDrawablePurpose ? {teachingUse:String(b.teachingUse||'').trim().slice(0,1200)} : {}) });
     }
     return byPage.size ? byPage : null;
   } catch (e) {
