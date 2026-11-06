@@ -82,7 +82,7 @@ export function useCourseImageReview({api,notebookId,pptStateRef,setPptState,gen
       if (token===session.current) setState(s=>s && {...s,_regen:false,error:message(e)});
     }
   }
-  async function save(start, {lessonNumbers,items=state?.items}={}) {
+  async function save(start, {lessonNumbers,items=state?.items,confirmAndGenerate=false}={}) {
     if (!state || state._regen || writing.current) return false;
     const token=session.current;
     const targets=new Set((lessonNumbers || [...new Set(items.map(p=>p._lessonNumber))]).map(Number));
@@ -90,12 +90,8 @@ export function useCourseImageReview({api,notebookId,pptStateRef,setPptState,gen
     writing.current=true;
     setState(s=>s && {...s,_saving:true,error:''});
     try {
-      if (start) {
-        const chosen=selected.filter(p=>!p.visualReview?.omitFromBatch && visual.routePage(p)!=='none');
-        if (!chosen.length || chosen.some(p=>visual.generationIssue(p) || !p.visualReview?.lessonApproval)) throw new Error('请先保存本节确认，再开始生成。');
-        await generate({...state.opts,_confirmedPrompts:true,approvedPages:chosen});
-        if (token===session.current) close();
-      } else {
+      let persisted=selected;
+      if (!start || confirmAndGenerate) {
         for (const ln of targets) {
           const lesson=selected.filter(p=>Number(p._lessonNumber)===ln);
           if (!lesson.length) continue;
@@ -103,9 +99,17 @@ export function useCourseImageReview({api,notebookId,pptStateRef,setPptState,gen
             omitFromBatch:Boolean(p.visualReview?.omitFromBatch),confirmed:visual.isReviewed(p)}));
           const data=valueOf(await api.pptStoryboardPromptsV2({notebookId,courseLessonReviewSave:true,lessonNumber:ln,reviewPages,replaceExisting:state.opts.replaceExisting===true}));
           if (token!==session.current) return false;
+          if (!Array.isArray(data.pages) || lesson.some(p=>!data.pages.some(s=>pageKey(s)===pageKey(p)))) throw Error('服务器未完整保存本节方案，尚未提交生成。');
+          persisted=merge(persisted,data.pages);
           syncPages(data.pages);
           setState(s=>s && {...s,items:merge(s.items,data.pages),referencePages:merge(s.referencePages,data.pages),notice:`第${ln}节配图方案已保存。`});
         }
+      }
+      if (start) {
+        const chosen=persisted.filter(p=>!p.visualReview?.omitFromBatch && visual.routePage(p)!=='none');
+        if (!chosen.length || chosen.some(p=>visual.generationIssue(p) || !p.visualReview?.lessonApproval)) throw new Error('请先保存本节确认，再开始生成。');
+        await generate({...state.opts,_confirmedPrompts:true,approvedPages:chosen});
+        if (token===session.current) close();
       }
       return true;
     } catch(e) {
@@ -116,7 +120,7 @@ export function useCourseImageReview({api,notebookId,pptStateRef,setPptState,gen
       if (token===session.current) setState(s=>s && {...s,_saving:false});
     }
   }
-  async function machineReview({lessonNumber,items}) {
+  async function machineReview({lessonNumber,items,repairExceptions=false}) {
     if (!state || writing.current || planning.current===session.current || !items.length) return false;
     writing.current=true;
     const token=session.current, sameSession=()=>session.current===token;
@@ -135,7 +139,7 @@ export function useCourseImageReview({api,notebookId,pptStateRef,setPptState,gen
       apply(saved.pages);
       const savedIds=new Set(saved.pages.map(p=>String(p.id)));
       if (reviewPages.some(p=>!savedIds.has(String(p.pageId)))) throw Error('修改页未全部保存，请先重新读取当前课件。');
-      const checked=valueOf(await api.pptStoryboardPromptsV2({notebookId,courseLessonMachineReview:true,lessonNumber,
+      const checked=valueOf(await api.pptStoryboardPromptsV2({notebookId,courseLessonMachineReview:true,lessonNumber,repairExceptions,
         reviewPages:saved.pages.map(p=>({pageId:p.id,revision:p.revision,...draftFields(p)}))}));
       if (!sameSession()) return false;
       const reviews=checked.reviews || [], confirmedIds=new Set(reviews.map(r=>String(r.pageId)));

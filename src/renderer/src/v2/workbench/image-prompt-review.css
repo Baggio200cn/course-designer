@@ -47,4 +47,7 @@
 .ipr-compare-row small,.ipr-basket small{color:#5a6057}
 .ipr-basket{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding-top:8px}
 .ipr-foot{max-height:34vh;overflow:auto}
+.ipr-next{margin-top:12px;padding:12px;background:#f4f7f2;border:1px solid #d1dbc9;border-radius:8px}
+.ipr-next input{display:block;box-sizing:border-box;width:100%;padding:8px;font:inherit}
+.ipr-tools summary,.ipr-foot summary,.ipr-machine summary{cursor:pointer}
 @media(max-width:720px){.ipr-workspace{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}.ipr-single{grid-template-rows:minmax(0,1fr)}.ipr-lessons{max-height:108px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border:none;border-bottom:1px solid #ded9cf}.ipr-lessons h3{grid-column:1/-1}.ipr-fields,.ipr-compare-row{grid-template-columns:minmax(0,1fr)}.ipr-page-nav{padding:4px 8px}}
