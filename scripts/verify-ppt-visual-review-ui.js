@@ -56,6 +56,11 @@ const {chromium}=require('playwright-core');
     await page.addStyleTag({content:bundle.outputFiles.find(f=>f.path.endsWith('.css')).text});
     await page.addScriptTag({content:bundle.outputFiles.find(f=>f.path.endsWith('.js')).text});
     await page.getByRole('dialog').waitFor();
+    // Keep coverage of the legacy advanced operations after collapsing them in the normal UI.
+    await page.evaluate(()=>{
+      const open=()=>document.querySelectorAll('details').forEach(d=>{if(/^(更多调整|分步保存与生成|查看修订前后对照)$/.test(d.querySelector('summary')?.textContent))d.open=true;});
+      open();new MutationObserver(open).observe(document.body,{childList:true,subtree:true});
+    });
     const button=name=>page.getByRole('button',{name});
     const card=n=>page.getByTestId('visual-page-'+n);
     const go=n=>page.getByRole('navigation',{name:'选择审阅页面'}).getByRole('button',{name:new RegExp('^P'+n+' ')}).click();
@@ -145,5 +150,6 @@ const {chromium}=require('playwright-core');
     await button('关闭').click();assert.equal(await page.evaluate(()=>window.closedPreview),true);
     console.log('PASS: real browser lesson selection, read-only first deck, eligible/exception review, scoped edits and skip/undo, separate save, paid generation scope, failure gating');
     await require('./test-course-image-review-hook-ui')(browser);
+    await require('./test-course-image-review-hook-ui')(browser,{guided:true});
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -57,6 +57,8 @@ export default function ImagePromptReview({state,setState,onReorder,onSave,onClo
   const [picked,setPicked]=useState(null), [filter,setFilter]=useState('all'), [pay,setPay]=useState(null);
   const [selectedPage,setSelectedPage]=useState(null), [basket,setBasket]=useState(new Set()), [comparisons,setComparisons]=useState({});
   const [dirty,setDirty]=useState(new Set()), [opened,setOpened]=useState(new Set());
+  const [queues,setQueues]=useState({}), [overview,setOverview]=useState(false);
+  const actionLock=useRef(false);
   const [reasons,setReasons]=useState({}), lastFocus=useRef(null), cards=useRef(new Map()), dlg=useRef(null);
   const busy=Boolean(state._regen || state._saving), single=Number(state.opts?.lessonNumber)||0;
   const active=nums.includes(picked)?picked:(single || (!state.opts && [...lessons.keys()][0]) || null);
@@ -87,9 +89,11 @@ export default function ImagePromptReview({state,setState,onReorder,onSave,onClo
   const changed=activePages.filter(p=>!isOmitted(p) && !held(p) && !currentCheck(p));
   const invalid=activePages.filter(p=>!row(p) || row(p).stale || row(p).blocked ||
     (!isOmitted(p) && held(p)));
+  const pendingKeys=new Set([...(queues[active]||[]),...invalid.filter(p=>!isOmitted(p)).map(keyOf),...changed.map(keyOf)]);
+  const pendingPages=activePages.filter(p=>pendingKeys.has(keyOf(p)) && !isOmitted(p));
   const markDirty=n=>{setDirty(prev=>new Set([...prev,n]));setPay(null);};
   const select=n=>{
-    setPicked(n);setSelectedPage(null);setFilter('all');setPay(null);
+    setPicked(n);setSelectedPage(null);setFilter('all');setPay(null);setOverview(false);
     if (!busy && n!==active && lessons.has(n) && !upstreamPending(n)) onReorder?.({lessonNumber:n,missingOnly:true});
   };
   const update=(p,make)=>{
@@ -144,7 +148,7 @@ export default function ImagePromptReview({state,setState,onReorder,onSave,onClo
     setState(prev=>({...prev,items:next,notice:`保存第${active}节配图方案…`}));
     void saveLesson(next);
   }
-  const visible=displayed.filter(p=>readOnly || (filter==='all' ||
+  const visible=displayed.filter(p=>readOnly || (filter==='queue' && pendingKeys.has(keyOf(p))) || (filter==='all' ||
     (filter==='exceptions' && !isOmitted(p) && exceptions(p)) || (filter==='skip' && isOmitted(p)) ||
     (filter==='pending' && !isOmitted(p) && !savedPage(p))));
   const current=visible.find(p=>keyOf(p)===selectedPage) || visible[0];
@@ -167,6 +171,45 @@ export default function ImagePromptReview({state,setState,onReorder,onSave,onClo
         JSON.stringify(p.visualReview?.lessonDecision||null)!==JSON.stringify(previous.visualReview?.lessonDecision||null);
     });
     if(!remaining) setDirty(prev=>{const next=new Set(prev);next.delete(active);return next;});
+  }
+  async function repairPages(items=pendingPages) {
+    if (busy || actionLock.current || !onMachineReview || !items.length) return;
+    actionLock.current=true;
+    setOverview(false);setFilter('queue');setSelectedPage(keyOf(items[0]));
+    setQueues(prev=>({...prev,[active]:[...new Set([...(prev[active]||[]),...items.map(keyOf)])]}));
+    try {
+      const checked=await onMachineReview({lessonNumber:active,items:items.filter(p=>!held(p)),repairExceptions:true});
+      if(Array.isArray(checked)) setComparisons(prev=>({...prev,...Object.fromEntries(checked.map(c=>[JSON.stringify([active,String(c.pageId)]),c]))}));
+    } finally {actionLock.current=false;}
+  }
+  async function reviewNext(p,omit=false) {
+    if(busy || actionLock.current || held(p))return;
+    const detail=row(p),k=keyOf(p);
+    if(!omit && !currentCheck(p)){notice('老师修改后，请先点“AI 复核本页修改”，再接受。');return;}
+    // Specialised safety and deliberate reuse still require a concrete teacher explanation.
+    const needsExplanation=detail?.issues?.some(i=>['professional-review','foreign-lesson-source','scene-repeat'].includes(i.code));
+    const reason=omit?'老师选择本次不生成本页配图，保留已有图片。':reasons[k]?.trim() || (!needsExplanation?`老师接受当前画面与教学用途的对应：${p.visualReview?.teachingUse||''}`.slice(0,500):'');
+    try {
+      const decision=planRules.makePlanDecision(detail,omit?'omit':detail.allowedActions.includes('reuse')?'reuse':'accept',reason);
+      const next=pages.map(x=>keyOf(x)===k?uncheck({...x,visualReview:{...x.visualReview,lessonDecision:decision,omitFromBatch:omit,
+        ...(decision.action==='reuse'?{reuseReason:reason}:{})}}):x);
+      actionLock.current=true;
+      const ok=await onSave(false,{lessonNumbers:[active],items:next});
+      if(!ok)return;
+      setDirty(prev=>{const s=new Set(prev);s.delete(active);return s;});
+      const remaining=pendingPages.filter(x=>keyOf(x)!==k);
+      setQueues(prev=>({...prev,[active]:remaining.map(keyOf)}));
+      setSelectedPage(remaining.length?keyOf(remaining[0]):null);setFilter(remaining.length?'queue':'all');
+      setOverview(!remaining.length);
+    } catch(e) {notice(e.message);open(p);}
+    finally {actionLock.current=false;}
+  }
+  async function confirmAndGenerate() {
+    if(busy || actionLock.current || blockedUpstream || invalid.length || changed.length || pendingPages.length)return;
+    const next=pages.map(p=>lessonOf(p)===active && !isOmitted(p) && review.routePage(p)!=='none'?confirm(p,p.visualReview?.teachingUse?.trim()||row(p)?.teachingPurpose):p);
+    actionLock.current=true;
+    try {await onSave(true,{lessonNumbers:[active],items:next,confirmAndGenerate:true});}
+    finally {actionLock.current=false;}
   }
   function adopt(p,proposal,newRoute) {
     update(p,x=>{
@@ -208,7 +251,7 @@ export default function ImagePromptReview({state,setState,onReorder,onSave,onClo
   return createPortal(<div className="v2-modal-mask ipr-mask"><section ref={dlg} tabIndex={-1} role="dialog" aria-modal="true" aria-label="配图提示词预检" className="ipr-dialog" onKeyDown={dialogKeys}>
     <header className="ipr-head"><div><h2>{single?`第${single}节配图审阅`:'整课配图'}</h2><p>{single?'审阅本节各页的教学理解、用途与提示词。':'打开课次准备草稿，确认后选择要生成的课次。'}</p></div><button className="v2-btn" onClick={close} disabled={state._saving}>关闭</button></header>
     <div className={single?'ipr-workspace ipr-single':'ipr-workspace'}>
-    {!single && <nav aria-label="选择审阅课次" className="ipr-lessons"><h3>{nums.length} 节课的配图方案</h3>{nums.map(n=><button type="button" key={n} aria-current={active===n?'page':undefined} onClick={()=>select(n)}>
+    {!single && <nav aria-label="选择审阅课次" className="ipr-lessons"><h3>{nums.length} 节课的配图方案</h3>{nums.map(n=><button type="button" disabled={busy} key={n} aria-current={active===n?'page':undefined} onClick={()=>select(n)}>
       <span>第{n}节 {lessonInfo(n)?.topic}</span><small>{upstreamPending(n)?'上游待复核':!lessons.has(n)?'只读对照':savedReady.includes(n)?'已确认':(lessons.get(n)||empty).some(p=>exceptions(p))?'待处理':'待审阅'} · {(refs.get(n)||lessons.get(n)||empty).length}页</small></button>)}
       <button className="v2-btn" disabled={busy || !drafts.size} onClick={()=>onReorder?.({missingOnly:true})}>准备所有就绪课次草稿（{drafts.size}节）</button>
       {drafts.size>0 && <small>最多规划 {draftingPages.length} 页，调用文字模型。</small>}
@@ -219,19 +262,23 @@ export default function ImagePromptReview({state,setState,onReorder,onSave,onClo
       {blockedUpstream && <p className="ipr-issue" data-testid="visual-upstream-reason">第{active}节可以保存草稿，暂不能确认或生成。{readiness.get(active)?.message || '请先核对本节教学设计及课件。'} {readiness.get(active)?.nextStage && `请回到本节「${readiness.get(active).nextStage==='design'?'教学设计':'课件'}」复核。`}</p>}
       {blockedUpstream && !readOnly && <div className="ipr-actions"><button className="v2-btn" disabled={busy || readiness.get(active)?.issues?.some(i=>i.code==='missing')} onClick={()=>onReorder?.({lessonNumber:active,missingOnly:true,draftOnly:true})}>基于当前资料起草（待复核）</button></div>}
       {!readOnly && <><span data-testid="visual-counts">AI 配图 {tally.ai} 页 · 代码图 {tally.diagram} 页 · 待修订 {tally.pending} 页 · 待核对 {waiting} 页</span>
-        <div className="ipr-actions"><label>筛选 <select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">本节全部页</option><option value="exceptions">仅看例外</option><option value="pending">仅看待核对</option><option value="skip">仅看跳过</option></select></label>
-          {invalid.length>0 && <button className="v2-btn" onClick={()=>setFilter('exceptions')}>处理本节例外（{invalid.length} 页）</button>}
+        <div className="ipr-actions"><label>筛选 <select value={filter} onChange={e=>{setOverview(false);setFilter(e.target.value);}}><option value="all">本节全部页</option><option value="queue">逐页审阅队列</option><option value="exceptions">仅看例外</option><option value="pending">仅看待核对</option><option value="skip">仅看跳过</option></select></label>
+          {pendingPages.length>0 && <button className="v2-btn v2-btn-primary" disabled={busy||!onMachineReview||pendingPages.every(held)} onClick={()=>repairPages()}>AI 修订本节待审页（{pendingPages.length} 页）</button>}
+          <button className="v2-btn" disabled={busy} onClick={()=>setOverview(v=>!v)}>{overview?'返回逐页审阅':'查看本节汇总'}</button>
+          <details><summary>更多调整</summary><div className="ipr-actions">
+          {invalid.length>0 && <button className="v2-btn" onClick={()=>{setOverview(false);setFilter('exceptions');}}>处理本节例外（{invalid.length} 页）</button>}
           <button className="v2-btn" disabled={busy || blockedUpstream} onClick={()=>reorder()}>AI 重排本节意象（仅提示词）</button>
           {tally.pending>0 && <button className="v2-btn" disabled={busy || blockedUpstream} onClick={()=>reorder(true)}>只重排待修订 {tally.pending} 页</button>}
           <button className="v2-btn" disabled={busy||!included(activePages).some(p=>!p.visualReview?.teachingUse)} onClick={fillLessonDrafts}>整理本节用途草稿</button>
+          </div></details>
         </div></>}
       {state.error && <div role="alert"><span>{state.error}</span> <button className="v2-btn" disabled={busy} onClick={()=>setState(s=>({...s,error:'',notice:'已保留当前草案，失败的页仍待处理。'}))}>保留当前方案，继续核对</button></div>}
       {state._regen && <div className="ipr-actions" role="status"><span>{state._pauseRequested?'已请求暂停，等待本节返回。':'正在准备教学用途和画面。关闭窗口后仅已提交的课次继续。'}</span>
         {onPause && <button className="v2-btn" disabled={state._pauseRequested} onClick={onPause}>完成本节后暂停</button>}</div>}
       {state.notice && <p role="status">{state.notice}</p>}
     </div>
-    {active && visible.length>0 && <nav className="ipr-page-nav" aria-label="选择审阅页面">{visible.map(p=><button key={keyOf(p)} className="v2-btn" aria-current={p===current?'page':undefined} onClick={()=>setSelectedPage(keyOf(p))}>P{p.pageNumber} {p.title}</button>)}</nav>}
-    <main className="ipr-pages">{active && !visible.length && <p>当前筛选下没有页面。</p>}{(current?[current]:[]).map(p=>{
+    {active && !overview && visible.length>0 && <nav className="ipr-page-nav" aria-label="选择审阅页面">{visible.map(p=><button key={keyOf(p)} className="v2-btn" aria-current={p===current?'page':undefined} onClick={()=>setSelectedPage(keyOf(p))}>P{p.pageNumber} {p.title}</button>)}</nav>}
+    <main className="ipr-pages">{overview && <section aria-label="本节配图汇总"><h3>本节配图汇总</h3><p>普通页在这里统一审阅，点击页面可修改。跳过页不生成，原有图片保留。</p>{activePages.map(p=><article className="ipr-card" key={keyOf(p)}><button className="v2-btn" onClick={()=>{setOverview(false);setFilter('all');setSelectedPage(keyOf(p));}}>P{p.pageNumber} {p.title} · {isOmitted(p)?'本次不生成':pendingKeys.has(keyOf(p))?'待审阅':routeLabel[review.routePage(p)]}</button><p><b>教学用途：</b>{p.visualReview?.teachingUse||'待补充'}</p><p><b>画面：</b>{isOmitted(p)?'本次不生成，已有图片保留':p.imagePrompt||'按结构数据绘制'}</p></article>)}</section>}{active && !overview && !visible.length && <p>当前筛选下没有页面。</p>}{(!overview && current?[current]:[]).map(p=>{
       const k=keyOf(p),r=p.visualReview || {},detail=row(p),route=review.routePage(p),omitted=isOmitted(p);
       const extended=opened.has(k), machine=comparisons[k] || r.machineReview;
       return <article data-testid={`visual-page-${p.pageNumber}`} key={k} ref={e=>{if(e)cards.current.set(k,e);else cards.current.delete(k);}} className={`ipr-card ${omitted?'ipr-muted':''}`}>
@@ -244,12 +291,15 @@ export default function ImagePromptReview({state,setState,onReorder,onSave,onClo
           <Sources page={p} plan={detail}/>
           {r.teachingPlan?.style && <p><b>采用的配图风格</b> {r.teachingPlan.style.sourceName} {r.teachingPlan.style.directive}</p>}</div>
         </div>
-        {machine && <section className="ipr-machine"><h4>本页机器复核</h4>
+        {machine && <section className="ipr-machine"><h4>本页机器修订（待老师审阅）</h4>
           {machine.issue && <p className="ipr-issue">{machine.issue}</p>}
+          <p>{machine.reviewNote}</p>
           {!machine.issue && (machine.before || machine.original) && machine.suggestion && <>
+            <details><summary>查看修订前后对照</summary>
             {Object.entries(fieldNames).map(([field,label])=><div className="ipr-compare-row" key={field}><b>{label}</b><div><small>老师原稿</small><p>{(machine.before || machine.original)[field] || '空'}</p></div><div><small>机器建议</small><p>{machine.suggestion[field] || '空'}</p></div></div>)}
-            <p>{machine.reviewNote}</p>{machine.suggestionRoute && <p>建议采用{routeLabel[machine.suggestionRoute]}。{machine.routeReason}</p>}
+            {machine.suggestionRoute && <p>建议采用{routeLabel[machine.suggestionRoute]}。{machine.routeReason}</p>}
             <div className="ipr-actions"><button disabled={busy || readOnly || omitted} onClick={()=>adopt(p,machine.before || machine.original)}>保留老师原稿</button><button disabled={busy || readOnly || omitted} onClick={()=>adopt(p,machine.suggestion,machine.suggestionRoute)}>采用本页建议</button></div>
+            </details>
           </>}
         </section>}
         {p._planIssue && <p className="ipr-issue"><b>本页规划提醒</b> {typeof p._planIssue==='string'?p._planIssue:p._planIssue.message || '请重新规划本节或手动补充。'}</p>}
@@ -257,6 +307,13 @@ export default function ImagePromptReview({state,setState,onReorder,onSave,onClo
         {detail?.stale && <p className="ipr-issue">之前的处理决定已失效，请按当前素材重新核对。</p>}
         {held(p) && <p className="ipr-issue">本页有生成中的订单或订单状态待核对，请到整课配图总览查看本页。</p>}
         {!omitted && detail?.issues?.map((m,i)=><p className="ipr-issue" key={i}>{m.message}</p>)}
+        {!readOnly && !omitted && <section className="ipr-next" aria-label="审阅当前页">
+          {detail?.issues?.some(i=>['professional-review','foreign-lesson-source','scene-repeat'].includes(i.code)) && <label>专业核实或复用说明<input aria-label={`P${p.pageNumber}专项说明`} disabled={busy} value={reasons[k]||''} onChange={e=>setReasons({...reasons,[k]:e.target.value})} placeholder="仅专业风险、跨课来源或有意复用需要补充具体依据"/></label>}
+          <p>接受表示您采纳上方教学用途与画面的对应关系；实际图片生成后仍需检查。</p>
+          <div className="ipr-actions"><button className="v2-btn" disabled={busy||held(p)||!onMachineReview} onClick={()=>repairPages([p])}>AI 复核本页修改</button>
+          <button className="v2-btn v2-btn-primary" disabled={busy||held(p)||!currentCheck(p)||!detail?.allowedActions?.some(a=>a==='accept'||a==='reuse')} onClick={()=>reviewNext(p)}>接受并下一页</button>
+          <button className="v2-btn" disabled={busy||held(p)} onClick={()=>reviewNext(p,true)}>本页不生成，下一页</button></div>
+        </section>}
         {!readOnly && <div className="ipr-actions"><button className="v2-btn" disabled={busy} aria-expanded={extended} onClick={()=>setOpened(prev=>{const n=new Set(prev); if(n.has(k))n.delete(k);else n.add(k);return n;})}>{extended?'收起编辑':'编辑 / 处理本页'}</button>
           {omitted && <button className="v2-btn" disabled={busy} onClick={()=>update(p,x=>uncheck({...x,visualReview:{...x.visualReview,lessonDecision:null,omitFromBatch:false}}))}>恢复至待核对</button>}</div>}
         {!readOnly && extended && <div className="ipr-edit">
@@ -268,12 +325,16 @@ export default function ImagePromptReview({state,setState,onReorder,onSave,onClo
       </article>;
     })}</main>
     </section></div>
-    <footer className="ipr-foot">{!readOnly && <><p role="status" data-testid="visual-generation-readiness">{busy?'正在处理本次操作…':blockedUpstream?'请先复核本节上游资料，其他课次可独立审阅。':dirty.has(active)?'本节有未保存的核对结果。':ready(activePages)?'本节画面方案已核对。生成后仍需审阅实际图片。':included(activePages).length?`本节还有${waiting}页待核对，可处理例外或跳过。`:'本节没有需要生成的页面。'}</p>
+    <footer className="ipr-foot">{!readOnly && <><p role="status" data-testid="visual-generation-readiness">{busy?'正在处理本次操作…':blockedUpstream?'请先复核本节上游资料，其他课次可独立审阅。':dirty.has(active)?'本节有未保存的核对结果。':ready(activePages)?'本节画面方案已核对。生成后仍需审阅实际图片。':overview&&!invalid.length&&!changed.length&&!pendingPages.length&&included(activePages).length?'逐页审阅已完成，请核对本节汇总后确认生成。':included(activePages).length?`本节还有${waiting}页待核对，可处理例外或跳过。`:'本节没有需要生成的页面。'}</p>
       <div className="ipr-actions"><button className="v2-btn" disabled={busy} onClick={()=>saveLesson()}>只保存本节修改</button>
+        <button className="v2-btn v2-btn-primary" disabled={busy||blockedUpstream||!!state.error||!included(activePages).length||!!invalid.length||!!changed.length||!!pendingPages.length||!overview} onClick={confirmAndGenerate}>确认本节并生成 {tally.ai} 张 AI 配图{tally.diagram?`、${tally.diagram} 张代码图`:''}</button>
+        <details><summary>分步保存与生成</summary><div className="ipr-actions">
         <button className="v2-btn" disabled={busy || !changed.length || !onMachineReview} onClick={checkChanges}>① 同意修改，更新提示词（{changed.length}页）</button>
         <button className="v2-btn" disabled={busy || blockedUpstream || !!state.error || !activePages.length || invalid.length>0 || changed.length>0} onClick={approveLesson} title={blockedUpstream?readiness.get(active)?.message:invalid.length?`请先处理${invalid.length}页例外`:`确认整节 ${included(activePages).length} 页的方案，已跳过的页面不会生成`}>② 确认本节配图方案</button>
         <button className="v2-btn" disabled={busy || !savedReady.includes(active)} onClick={()=>prepareGenerate([active])}>生成本节已核对页</button>
+        </div></details>
       </div></>}
+      {!readOnly && <p>本次生成 {tally.ai} 张 AI 配图（按当前模型实际用量计费），{tally.diagram} 张代码图；跳过 {activePages.filter(isOmitted).length} 页。请先查看本节汇总，再确认生成。</p>}
       {!single && <div className="ipr-basket"><strong>选入本批的课次</strong>
         {savedReady.length?savedReady.map(n=><label key={n}><input type="checkbox" aria-label={`加入第${n}节`} checked={basket.has(n)} onChange={e=>{const checked=e.target.checked;setPay(null);setBasket(prev=>{const set=new Set(prev);if(checked)set.add(n);else set.delete(n);return set;});}}/> 第{n}节</label>):<small>可选择已有确认并仍缺图的课次。</small>}
         <button className="v2-btn" disabled={busy || !pickedReady.length} onClick={()=>prepareGenerate(pickedReady)}>核对本批（{pickedReady.length} 节）</button>

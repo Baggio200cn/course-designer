@@ -5,6 +5,7 @@ const { version }=require('./artifact-revision.service');
 const { isDeepStrictEqual }=require('node:util');
 const {draftDigest,makeMachineReceipt,hasMachineReceipt}=require('./visual-review-receipt');
 const {supportedException}=require('./course-visual-route.service');
+const {buildLessonVisualPlan}=require('../../shared/lesson-visual-plan');
 
 const fields = ['teachingUnderstanding','teachingUse','imagePrompt'];
 const limits = {teachingUnderstanding:1800,teachingUse:1800,imagePrompt:6000};
@@ -44,6 +45,7 @@ async function reviewSelectedDrafts({db,payload,makeClient,onProgress=async()=>{
   if(ids.some(id=>!id || id.length>160) || new Set(ids).size!==ids.length)throw Error('复核页号无效或重复');
   let c=await lessonContext(db,bookId,ln,true);
   const results=new Map(),todo=[];
+  const planRows=new Map(buildLessonVisualPlan({lessonNumber:ln,pages:c.pages}).rows.map(r=>[String(r.id),r]));
   const fail=(pageId,issue)=>results.set(pageId,{pageId,issue});
   for(const input of inputs){
     const id=String(input.pageId);
@@ -52,8 +54,9 @@ async function reviewSelectedDrafts({db,payload,makeClient,onProgress=async()=>{
        ['pending','unknown'].includes(page.visualReview?.generationOrder?.status)){
       fail(id,'页面不存在、已有图片或尚有在途订单');continue;
     }
-    if(!page.visualReview?.teacherEdited && !page.visualReview?.manualEdit){fail(id,'本页没有已保存的老师修改，无需机器复核');continue;}
+    if(payload.repairExceptions!==true && !page.visualReview?.teacherEdited && !page.visualReview?.manualEdit){fail(id,'本页没有已保存的老师修改，无需机器复核');continue;}
     const row=reviewInput(c,page,ln);
+    row.reviewIssues=planRows.get(id)?.issues || [];
     if(row.revision!==input.revision || !matchesStored(input,row.before)){fail(id,'本页已变化，请保存最新三项草稿后复核');continue;}
     const previous=page.visualReview.machineReview;
     const ctx={notebookId:bookId,lessonNumber:ln,pageId:id,sourceFingerprint:row.sourceFingerprint};

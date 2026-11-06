@@ -4,7 +4,7 @@ const path = require('node:path');
 const {build} = require('esbuild');
 
 // Browser fixture uses the production review hook and dialog. Only the provider-facing API is mocked.
-module.exports = async function verifyCourseImageReviewWiring(browser) {
+module.exports = async function verifyCourseImageReviewWiring(browser,{guided=false}={}) {
   const fixture = await build({
     stdin: {contents: `
       import React, {useRef, useState} from 'react';
@@ -24,6 +24,7 @@ module.exports = async function verifyCourseImageReviewWiring(browser) {
         why:'核对依据',grounding:'direct',lessonNumbers:[2]}]};
       const originalFirst = JSON.stringify(first);
       let pages = [first,second,third,blocked];
+      if (${guided}) pages.push({...second,id:'p2',pageNumber:2,title:'待补充页面'});
       for(let j=0;j<100;j++) pages.push({...blank,id:'p'+(Math.floor(j/5)+1),_lessonNumber:5+j%5,pageNumber:Math.floor(j/5)+1,title:'很长的连续页面标题'.repeat(12)});
       const result = data => ({success:true,data});
       const api = {async pptStoryboardPromptsV2(args) {
@@ -52,6 +53,7 @@ module.exports = async function verifyCourseImageReviewWiring(browser) {
         }
         if (args.courseLessonReviewSave) {
           calls.saves.push(args);
+          if(window.failNextSave){window.failNextSave=false;throw Error('模拟保存失败，尚未提交生成');}
           const updated=args.reviewPages.map(data=>{
             const p=pages.find(row=>row._lessonNumber===args.lessonNumber && row.id===data.pageId);
             if (data.revision!==p.revision) throw Error('stale test save');
@@ -106,6 +108,47 @@ module.exports = async function verifyCourseImageReviewWiring(browser) {
     await page.addScriptTag({content:fixture.outputFiles.find(f=>f.path.endsWith('.js')).text});
     const button = name => page.getByRole('button',{name});
     const calls = () => page.evaluate(()=>window.wiringCalls);
+    if(guided) {
+      await button('补齐第二与第四节').click();
+      await button(/第2节/).click();
+      await page.getByLabel('P1教学理解').waitFor();
+      await button('AI 复核本页修改').click();
+      await page.getByText('强化来源对照').first().waitFor();
+      assert.equal((await calls()).machine[0].repairExceptions,true);
+      assert.equal((await calls()).generations.length,0,'AI repair never authorizes generation');
+      assert.equal((await calls()).saves.at(-1).reviewPages[0].confirmed,false);
+      await page.screenshot({path:path.resolve('reports/visual-guided-page.png')});
+      await page.evaluate(()=>{window.failNextSave=true;});
+      await button('接受并下一页').click();
+      await page.getByRole('alert').waitFor();
+      assert.equal(await page.getByLabel('P1教学理解').isVisible(),true,'failed save must stay on current page');
+      await button('接受并下一页').click();
+      await page.getByLabel('P2教学理解').waitFor();
+      assert.equal((await calls()).saves.at(-1).reviewPages.find(p=>p.pageId==='p1').lessonDecision.action,'accept');
+      await button('本页不生成，下一页').click();
+      await page.getByRole('heading',{name:'本节配图汇总'}).waitFor();
+      assert.equal((await calls()).generations.length,0);
+      const generate=button('确认本节并生成 1 张 AI 配图');
+      assert.equal(await generate.isEnabled(),true);
+      await page.screenshot({path:path.resolve('reports/visual-guided-summary.png')});
+      await page.evaluate(()=>{window.failNextSave=true;});
+      await generate.click();
+      await page.getByRole('alert').waitFor();
+      assert.equal((await calls()).generations.length,0,'failed confirmation cannot submit paid call');
+      await button('保留当前方案，继续核对').click();
+      await generate.click();
+      await page.getByRole('dialog').waitFor({state:'detached'});
+      const result=(await calls()).generations;
+      assert.equal(result.length,1);
+      assert.deepEqual(result[0].approvedPages.map(p=>[p.id,p.revision]),[['p1','confirmed']],'dispatch only server-confirmed revision, exclude omitted page');
+      assert.equal(await page.evaluate(()=>window.firstIntact()),true);
+      console.log('PASS: guided repair, explicit acceptance, failed-save stays, skip advances, summary confirmation saves before paid dispatch');
+      return;
+    }
+    // Exercise retained advanced controls as a backwards-compatibility regression.
+    await page.evaluate(()=>new MutationObserver(()=>document.querySelectorAll('details').forEach(d=>{
+      if(/^(更多调整|分步保存与生成|查看修订前后对照)$/.test(d.querySelector('summary')?.textContent))d.open=true;
+    })).observe(document.body,{childList:true,subtree:true}));
     await button('补齐第二与第四节').click();
     await button(/第2节/).waitFor();
     assert.equal((await calls()).plans.length,0);

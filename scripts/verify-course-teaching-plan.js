@@ -210,6 +210,25 @@ async function run() {
   const reused=(await check({revision:reviewed.revision})).reviews[0];assert.equal(reused.reused,true);assert.equal(reviewCalls,1);
   assert.equal((await gallery(db,notebookId)).lessons[0].pages.find(p=>p.id==='p3').revision,sibling.revision);
   assert.equal(await currentReviewSourceFingerprint(db,notebookId,1,'p1'),reviewed.sourceFingerprint);
+  // Explicit exception repair must work on an untouched machine draft, without fabricating a teacher edit or confirmation.
+  const automatic=(await gallery(db,notebookId)).lessons[0].pages.find(p=>p.id==='p3');
+  assert.ok(!automatic.visualReview.teacherEdited && !automatic.visualReview.manualEdit);
+  const autoInput={pageId:automatic.id,revision:automatic.revision,imagePrompt:automatic.imagePrompt,
+    teachingUnderstanding:automatic.visualReview.teachingUnderstanding||'',teachingUse:automatic.visualReview.teachingUse||''};
+  let automaticCalls=0;
+  const autoClient=()=>({chatJson:async({userPrompt})=>{
+    automaticCalls++;const input=JSON.parse(userPrompt).pages[0];assert.ok(Array.isArray(input.reviewIssues));
+    return {reviews:[{pageId:input.pageId,route:'ai',teachingUnderstanding:'区分范围证据与尚未核实的客户诉求',
+      teachingUse:'观察范围卡上已核实记录与待核实空位的差别',imagePrompt:'桌面中央的范围卡左右两栏以记录卡与空位形成对照',
+      evidenceIds:['D'],reviewNote:'保留原有依据，明确范围卡的教学用途；待老师接受。'}]};
+  }});
+  const autoPayload={notebookId,lessonNumber:1,reviewPages:[autoInput]};
+  const noOptIn=await machineReview({db,payload:autoPayload,makeClient:autoClient});
+  assert.match(noOptIn.reviews[0].issue,/没有已保存/);assert.equal(automaticCalls,0);
+  const repaired=await machineReview({db,payload:{...autoPayload,repairExceptions:true},makeClient:autoClient});
+  assert.ok(!repaired.reviews[0].issue,repaired.reviews[0].issue);assert.equal(automaticCalls,1);
+  assert.equal(repaired.reviews[0].page.visualReview.confirmed,false);
+  assert.ok(!repaired.reviews[0].page.visualReview.teacherEdited,'machine repair is not a teacher action');
   const changedRefs=refs.map(r=>r.confirmed?{...r,imageStyleDirective:'浅灰铅笔线稿'}:r);
   await db.upsertWorkflowState(notebookId,{pptExternalReferences:changedRefs});
   assert.notEqual(await currentReviewSourceFingerprint(db,notebookId,1,'p1'),reviewed.sourceFingerprint);
