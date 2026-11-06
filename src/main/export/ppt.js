@@ -649,7 +649,7 @@ async function exportCoursePpt({
     const cover = coverTexts(notebook, p, lessonContext);
     return { ...p, title: cover.title, subtitle: cover.subtitle, summary: p.summary || cover.meta };
   });
-  require('./reference-slides').addReferenceSlides(pptx, exportPages, courseTheme, p => resolveSpeakerNote(p, lectureIndexFor).text, renderLog);
+  await require('./reference-slides').addReferenceSlides(pptx, exportPages, courseTheme, p => resolveSpeakerNote(p, lectureIndexFor).text, renderLog);
 
   // 2026-08-22 目标 pptx 正被 PowerPoint 打开时（EBUSY）自动改名另存，不再报错
   const writtenPath = await withLockFallback(outputPath, (p) => pptx.writeFile({ fileName: p }));

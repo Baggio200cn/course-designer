@@ -207,6 +207,29 @@ function spIsDiagramImagePage(page) {
   const file = String(p.imagePath || '').split(/[\\/]/).pop() || '';
   return /diagram-render/i.test(file);
 }
+/** Geometry only: keep the teacher's placement and palette; never crop or stretch evidence. */
+function spContainImage(source, box) {
+  if (![source.width, source.height, box.w, box.h].every(v => Number.isFinite(v) && v > 0)) throw new Error('配图尺寸无效，不能按猜测比例导出。');
+  const scale = Math.min(box.w / source.width, box.h / source.height);
+  const w = source.width * scale, h = source.height * scale;
+  return { x: box.x + (box.w - w) / 2, y: box.y + (box.h - h) / 2, w, h };
+}
+
+function spImageTextBoxes(area, { stacked, diagram, imageAspect, textHeight, gap }) {
+  if (![area.w, area.h].every(v => Number.isFinite(v) && v > 0)) throw new Error('页面可排版空间不足，请拆分文字后导出。');
+  if (diagram) return { text: { ...area, h: 0 }, image: { ...area } };
+  if (stacked) {
+    // Short copy releases space to the image; dense copy continues on another slide.
+    // Reserve a readable image, instead of squeezing it into the remainder after all text.
+    const available = area.h - gap;
+    if (!(available > 0)) throw new Error('页面可排版空间不足，请拆分文字后导出。');
+    const h = Math.min(available * .52, Math.max(available * .25, textHeight));
+    return { text: { ...area, h }, image: { x: area.x, y: area.y + h + gap, w: area.w, h: available - h } };
+  }
+  const available = area.w - gap;
+  const imageW = Math.min(available * .55, Math.max(available * .38, area.h * imageAspect));
+  return { text: { ...area, w: available - imageW }, image: { x: area.x + area.w - imageW, y: area.y, w: imageW, h: area.h } };
+}
 /* </generated:slide-point-plan> */
 
 /** 十六进制颜色转 CSS rgb() 字符串 */
@@ -351,22 +374,24 @@ function _drawCompositeCanvas(page, template, bgImg) {
   ctx.fillStyle = t.accentColor; ctx.textBaseline = 'top';
   const titleH = drawFitText(ctx, page.title, m, my, 1920 - m * 2, { family: t.titleFont, size: 56, min: 32, maxLines: 2 });
   const y = my + titleH + 30;
-  const stacked = spIsDiagramImagePage(page) || t.contentLayout === 'stacked';
-  const w = stacked ? 1920 - m * 2 : (1920 - m * 2 - 40) / 2;
-  const h = 1080 - y - my;
-  const textH = stacked ? h * .45 : h;
-  const points = [page.subtitle, page.summary, ...spPointItems(page.keyContent)].filter(Boolean).filter((v,i,a) => a.indexOf(v) === i);
-  ctx.textBaseline = 'alphabetic';
-  drawPlannedPoints(ctx, { ...page, keyContent: points }, { x: m, y, w, h: textH, size: 30, minSize: 22 }, { family: t.bodyFont, color: t.textColor });
-  const box = stacked ? { x: m, y: y + textH + 20, w, h: h - textH - 20 } : { x: m + w + 40, y, w, h };
-  const captionH = page.imageCaption ? Math.min(box.h * .35, 110) : 0;
+  const diagram = spIsDiagramImagePage(page) && spDiagramOwnsPage(page);
+  const stacked = diagram || t.contentLayout === 'stacked';
   const iw = bgImg.naturalWidth || bgImg.width, ih = bgImg.naturalHeight || bgImg.height;
-  const scale = Math.min(box.w / iw, (box.h - captionH) / ih);
-  ctx.drawImage(bgImg, box.x + (box.w - iw * scale) / 2, box.y + (box.h - captionH - ih * scale) / 2, iw * scale, ih * scale);
+  const points = diagram ? [] : [page.subtitle, page.summary, ...spPointItems(page.keyContent)].filter(Boolean).filter((v,i,a) => a.indexOf(v) === i);
+  const textHeight = points.reduce((sum, value, i) => sum + spItemHeight({ ...spSplitHeadDesc(value), text: value }, 36, 1920 - m * 2, { lineHeight: 1.3, minSize: 26 }) + (i ? 36 * .45 : 0), 0);
+  const boxes = spImageTextBoxes({ x: m, y, w: 1920 - m * 2, h: 1080 - y - my }, { stacked, diagram, imageAspect: iw / ih, textHeight, gap: 36 });
+  ctx.textBaseline = 'alphabetic';
+  drawPlannedPoints(ctx, { ...page, keyContent: points }, { ...boxes.text, size: 36, minSize: 26 }, { family: t.bodyFont, color: t.textColor });
+  const box = boxes.image;
+  const captionH = page.imageCaption ? Math.min(box.h * .35, 110) : 0;
+  const fitted = spContainImage({ width: iw, height: ih }, { ...box, h: box.h - captionH });
+  ctx.drawImage(bgImg, fitted.x, fitted.y, fitted.w, fitted.h);
   if (captionH) {
     ctx.fillStyle = t.textColor;
     ctx.textBaseline = 'top';
-    drawFitText(ctx, page.imageCaption, box.x, box.y + box.h - captionH, box.w, { family: t.bodyFont, size: 26, min: 18, maxLines: 3 });
+    ctx.textAlign = 'center';
+    drawFitText(ctx, page.imageCaption, box.x + box.w / 2, fitted.y + fitted.h + 12, box.w, { family: t.bodyFont, size: 26, min: 18, maxLines: 3 });
+    ctx.textAlign = 'left';
   }
   return canvas.toDataURL('image/png');
 }

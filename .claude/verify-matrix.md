@@ -1,6 +1,6 @@
 # 验证矩阵（自动生成，勿手改）
 
-> 生成：2026-11-05 · 由 `scripts/gen-knowledge-maps.js` 扫描 `package.json` 与 `scripts/` 产出。
+> 生成：2026-11-06 · 由 `scripts/gen-knowledge-maps.js` 扫描 `package.json` 与 `scripts/` 产出。
 > 原则：**修了什么 → 必须跑什么**。不确定就把改动范围告诉用户，让用户决定。门禁只加不删（H4）。
 
 ## 改了什么 → 跑什么
@@ -156,7 +156,7 @@
 | `npm run verify:teacher-prefs` | `node scripts/verify-teacher-prefs.js` |
 | `npm run verify:decision-evidence` | `node scripts/verify-decision-evidence.js` |
 
-## scripts/ 下全部 verify 脚本（126 个）
+## scripts/ 下全部 verify 脚本（127 个）
 
 - `scripts/verify-admin-console.js`
 - `scripts/verify-agent-memory.js`
@@ -265,6 +265,7 @@
 - `scripts/verify-schedule-no-fabrication.js`
 - `scripts/verify-schedule-tolerant-parse.js`
 - `scripts/verify-selected-stage-delivery.js`
+- `scripts/verify-slide-image-proportions.js`
 - `scripts/verify-source-contract.js`
 - `scripts/verify-stage-unit-review.js`
 - `scripts/verify-stage-unit-studio-ui.js`

@@ -33,7 +33,7 @@ function mimeOf(file) {
 /** 页面里只需要合成用得到的字段（避免把整页大对象塞进脚本） */
 function slimPage(p) {
   // 2026-10-01：imageSource / imagePath 供合成器认「流程图页」（标题条 + 整块流程图，不叠要点）
-  const pick = ['id', 'title', 'subtitle', 'summary', 'kicker', 'keyContent', 'keyPoints', 'pageType', 'pageNumber', 'imageCaption', 'needImage', 'layoutType', 'imageSource', 'imagePath'];
+  const pick = ['id', 'title', 'subtitle', 'summary', 'kicker', 'keyContent', 'keyPoints', 'pageType', 'pageNumber', 'imageCaption', 'needImage', 'layoutType', 'imageSource', 'imagePath', 'diagram'];
   const out = {}; for (const k of pick) if (p && p[k] !== undefined) out[k] = p[k];
   return out;
 }
