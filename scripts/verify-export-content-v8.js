@@ -499,7 +499,7 @@ async function main() {
     // 用一张真实存在的 png 当抠图（前面 selfCheck 跑出来的）
     const cutPng = path.join(__dirname, '..', '.vid-analysis/cutout-service-test.png');
     if (fs.existsSync(cutPng)) {
-      layouts.addReferenceSlides({ addSlide: () => mockSlide }, [{ title: '服装实物展示', cutoutImagePath: cutPng, keyContent: ['要点一', '要点二'] }], require('../src/shared/reference-theme').resolveReferenceTheme(require('./deploy/fixtures/nightly-ppt-references.json')));
+      await layouts.addReferenceSlides({ addSlide: () => mockSlide }, [{ title: '服装实物展示', cutoutImagePath: cutPng, keyContent: ['要点一', '要点二'] }], require('../src/shared/reference-theme').resolveReferenceTheme(require('./deploy/fixtures/nightly-ppt-references.json')));
       assert(calls.addImage.some((o) => String(o.path) === cutPng), 'cutout 渲染未用透明抠图 addImage');
       assert(calls.bg && /^[0-9A-Fa-f]{6}$/.test(String(calls.bg.color)), 'cutout 页未铺主题底色');
     }

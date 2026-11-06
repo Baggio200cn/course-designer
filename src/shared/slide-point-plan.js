@@ -208,6 +208,29 @@ function spIsDiagramImagePage(page) {
   const file = String(p.imagePath || '').split(/[\\/]/).pop() || '';
   return /diagram-render/i.test(file);
 }
+/** Geometry only: keep the teacher's placement and palette; never crop or stretch evidence. */
+function spContainImage(source, box) {
+  if (![source.width, source.height, box.w, box.h].every(v => Number.isFinite(v) && v > 0)) throw new Error('配图尺寸无效，不能按猜测比例导出。');
+  const scale = Math.min(box.w / source.width, box.h / source.height);
+  const w = source.width * scale, h = source.height * scale;
+  return { x: box.x + (box.w - w) / 2, y: box.y + (box.h - h) / 2, w, h };
+}
+
+function spImageTextBoxes(area, { stacked, diagram, imageAspect, textHeight, gap }) {
+  if (![area.w, area.h].every(v => Number.isFinite(v) && v > 0)) throw new Error('页面可排版空间不足，请拆分文字后导出。');
+  if (diagram) return { text: { ...area, h: 0 }, image: { ...area } };
+  if (stacked) {
+    // Short copy releases space to the image; dense copy continues on another slide.
+    // Reserve a readable image, instead of squeezing it into the remainder after all text.
+    const available = area.h - gap;
+    if (!(available > 0)) throw new Error('页面可排版空间不足，请拆分文字后导出。');
+    const h = Math.min(available * .52, Math.max(available * .25, textHeight));
+    return { text: { ...area, h }, image: { x: area.x, y: area.y + h + gap, w: area.w, h: available - h } };
+  }
+  const available = area.w - gap;
+  const imageW = Math.min(available * .55, Math.max(available * .38, area.h * imageAspect));
+  return { text: { ...area, w: available - imageW }, image: { x: area.x + area.w - imageW, y: area.y, w: imageW, h: area.h } };
+}
 // </plan-core>
 
 if (typeof module !== 'undefined' && module.exports) {
@@ -223,5 +246,7 @@ if (typeof module !== 'undefined' && module.exports) {
     itemHeight: spItemHeight,
     isDiagramImagePage: spIsDiagramImagePage,
     diagramOwnsPage: spDiagramOwnsPage,
+    containImage: spContainImage,
+    imageTextBoxes: spImageTextBoxes,
   };
 }
