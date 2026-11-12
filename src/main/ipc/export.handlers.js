@@ -236,6 +236,7 @@ function register(ipcMain, getDeps) {
         lectureTitle: publication.lectureTitle,
         lectureScript: publication.finalScript,
         mergeReport: publication.mergeReport,
+        coverImagePath: await require('../services/lecture-cover.service').resolve(db, notebookId, (publication.metadata || publication.lessonMeta || {}).lessonNumber),
         outputPath: ensureExt(picked.filePath, 'docx')
       });
       const artifact = await createTrackedArtifact(notebookId, {

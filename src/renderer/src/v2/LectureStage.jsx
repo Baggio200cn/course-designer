@@ -22,6 +22,7 @@ import BatchReviewPanel from './BatchReviewPanel';   // 2026-08-20 ②批量复�
 //   页面上 8 个平级面板没有主次，老师看不出现在该干哪一步。
 import StageSection from './StageSection';
 import TextbookCoveragePanel from './TextbookCoveragePanel';   // 2026-08-06：教材支撑度审计（方案 A · L0-L3）
+import LecturePreparationPanel from './LecturePreparationPanel';
 import LectureChatPanel from './LectureChatPanel';   // v4.3.0 D6.3
 // v4.3.3 新版 · 预览全屏（讲稿正式稿大屏阅读模式）
 import { PreviewFullscreen, PreviewFullscreenToggle } from './PreviewFullscreen';
@@ -176,6 +177,7 @@ export default function LectureStage({
   const [usedHours, setUsedHours] = useState(0);
   const [currentLessonId, setCurrentLessonId] = useState(null);   // 编辑中的节课 artifact id；null=新建
   const [lessonForm, setLessonForm] = useState({ ...DEFAULT_LESSON });
+  const [lecturePreparation,setLecturePreparation]=useState(null);
   // 2026-08-18：外部整体改写 lessonForm（预填/切骨架/切节/拉进度表）时 +1，
   //   强制 BasicInfoFields 重挂载刷新初始值——平时打字不动它
   const [formStamp, setFormStamp] = useState(0);
@@ -364,6 +366,7 @@ export default function LectureStage({
           // 2026-09-26 台账 B9：原来这里没带 qualityMeta / referenceFilterAudit，
           //   点确认前的 autoSaveDraft 把 content 整体写回 → 库里的审核元数据被抹成 undefined → lessonConfirm 读到 null → 弹「本稿未经 AI 审核」
           qualityMeta: l.content?.qualityMeta || null,
+          sourceBinding: res.data?.sourceBinding || null,
           referenceFilterAudit: l.content?.referenceFilterAudit || null,
           confirmed: l.confirmed,
         });
@@ -476,6 +479,9 @@ export default function LectureStage({
           weekRange: lessonForm.weekRange,
         },
         referenceMaterials: lessonForm.referenceMaterials,
+        preparationFingerprint:lecturePreparation?.sourceFingerprint,
+        speechOptions:lecturePreparation?.speechOptions,
+        frameworkNotes:lecturePreparation?.frameworkNotes||'',
       });
       if (!res?.success) {
         window.alert(`生成失败：${res?.error || '未知'}\n\n常见原因：\n  · API Key 未配置\n  · AI 模型超时\n  · lessonMeta 缺学时 / notebook 缺 minutesPerHour`);
@@ -500,6 +506,7 @@ export default function LectureStage({
         referenceFilterAudit: refFilterAudit,
         // 2026-10-04 专题讲义：生成端已落库并给出体检元数据——带上 id 与 qualityMeta，前端这次保存是幂等覆盖（不新建、不抹审核元数据）
         qualityMeta: res.data?.qualityMeta || lessonForm.qualityMeta || null,
+        sourceBinding: res.data?.sourceBinding || null,
         _lessonId: Number(res.data?.lessonId) || undefined,
       };
       setLessonForm(nextForm);
@@ -567,6 +574,7 @@ export default function LectureStage({
       const saveRes = await api.lessonSaveV2({
         notebookId: selectedNotebookId,
         lessonId: formSnapshot._lessonId || currentLessonId || undefined,
+        sourceBinding: formSnapshot._patchSourceBinding || undefined,
         // 2026-08-10 键名失配根治：此处原来发 `metadata:`，但后端 v2:lessonSave 读的是
         //   `payload.lessonMeta`——自动保存的主题/学时从来没存上，新建节课全兜底成
         //   "第 1 节·未命名（0学时）"（老师右栏截图即现场）。删「保存本节」按钮后
@@ -593,7 +601,7 @@ export default function LectureStage({
         const unchanged = selectionRef.current.form.finalScript === formSnapshot.finalScript;
         if (saveRes?.success && unchanged) editorDirtyRef.current = false;
         if (saveRes?.success && unchanged && typeof saveRes.data?.confirmed === 'boolean') {
-          setLessonForm((p) => ({ ...p, confirmed: saveRes.data.confirmed }));
+          setLessonForm((p) => ({ ...p, confirmed: saveRes.data.confirmed, sourceBinding:saveRes.data.sourceBinding || null, _patchSourceBinding:null }));
           loadedRevisionRef.current = saveRes.data.updatedAt || loadedRevisionRef.current;
         }
         setSaveStatus(saveRes?.success
@@ -790,14 +798,15 @@ export default function LectureStage({
     const res = await api.lessonChatPatchV2({
       notebookId: selectedNotebookId,
       lessonMeta: { lessonNumber: lessonForm.lessonNumber, topic: lessonForm.topic, chapter: lessonForm.chapter, theoryHours: lessonForm.theoryHours, practiceHours: lessonForm.practiceHours, weekRange: lessonForm.weekRange },
-      currentScript, instruction, attachments: [],
+      currentScript, instruction, attachments: [], sourceBinding:lessonForm.sourceBinding,
     });
     if (!res?.success) throw new Error(res?.error || 'AI 改稿失败');
     const newScript = String(res.data?.newScript || '');
     if (newScript.length < 200) throw new Error('AI 返回的讲稿过短，未采用');
-    const nextForm = { ...lessonForm, finalScript: newScript };
+    const nextForm = { ...lessonForm, finalScript: newScript, _patchSourceBinding:res.data?.sourceBinding, qualityMeta:res.data?.qualityMeta||{reviewSkipped:true,reviewSkipReason:'对话修订后需教师重新审阅'} };
     setLessonForm(nextForm); setFormStamp((x) => x + 1);
-    await autoSaveDraft(nextForm, 'AI 改稿');
+    const saved = await autoSaveDraft(nextForm, 'AI 改稿');
+    if (!saved?.success) throw new Error(`AI 修改已显示但未保存：${saved?.error || '保存失败'}，请保留正文并重试。`);
     return `已按「${instruction}」改好并自动保存，看一眼没问题就点「确认」。`;
   };
   // 批量源 = 已确认 PPT（携带 lessonMeta）；done 取已确认讲稿；按节去重（取最新 PPT）
@@ -1061,17 +1070,19 @@ export default function LectureStage({
           ) : null}
         </div>
 
-        {/* ④ 生成讲稿（一步初稿）—— D6.2 单步出稿 */}
+        <LecturePreparationPanel api={api} notebookId={selectedNotebookId} lessonNumber={lessonForm.lessonNumber}
+          disabled={busy||genBusy} onPrepared={setLecturePreparation}/>
+        {/* 生成后仍为待教师审阅的草稿 */}
         <div className="v2-panel" data-wb="batch">
           <div className="v2-panel-head">
             <h3>生成本节讲稿</h3>
-            <span className="v2-hint">按本节教学设计的重难点写成专题讲义（老师照着讲、学生课后能当文章读）；事实只取备课空间素材，出处自动归到文末</span>
+            <span className="v2-hint">沿 PPT 页序，以“讲内容”素材为事实依据，先白话解释再讲专业术语、步骤与实例；生成后可对话修改，审阅后再确认</span>
           </div>
           <div className="v2-inline-actions" style={{ marginTop: 8 }}>
             {/* F77（2026-08-27 老师）：两个按钮合一——原「生成讲稿」与折叠区里的「走9维度质检」
                 拆成两步，老师要一步到位。现在点一次＝出稿 + 9 维度审核 + AI 自动修订。 */}
             <button className="v2-btn v2-btn-primary" onClick={onGenerateWithReview} disabled={busy || genBusy} style={{ fontSize: 15, padding: '10px 24px' }}>
-              {genBusy ? `⏳ 正在生成… ${genElapsed}s` : '🤖 生成本节讲稿'}
+              {genBusy ? `⏳ 正在生成… ${genElapsed}s` : '生成通俗讲稿草稿'}
             </button>
             {/* 2026-08-10 老师拍板：「保存本节」按钮删除——生成/AI改稿/导入/正式稿失焦/确认/导出
                 全部自动保存，手动存档按钮已无存在必要（同一动作一个入口） */}
@@ -1135,13 +1146,18 @@ export default function LectureStage({
             {saveStatus?.text || '生成完成后自动保存；手动修改后点到输入框外自动保存，也可点「保存修改」。'}
           </p>
           {/* 2026-10-04 质检提示列在稿子上方（原诊断面板已删，提示并入这里）：专题讲义的确定性体检 */}
+          {lessonForm.qualityMeta?.speechTiming && <div role="status" style={{padding:'8px 12px',background:'#f5f2eb'}}>
+            讲稿时长测算：正文约 {lessonForm.qualityMeta.speechTiming.bodyChars} 字 · 估计讲授 {lessonForm.qualityMeta.speechTiming.estimatedSpeakingMinutes??'待测'} 分钟。
+            {lessonForm.qualityMeta.speechTiming.plannedSpeakingMinutes!=null ? ` 已分配讲授 ${lessonForm.qualityMeta.speechTiming.plannedSpeakingMinutes} 分钟。` : ' 尚未分配讲授分钟，不能判定是否符合课时。'}
+            {lessonForm.qualityMeta.speechTiming.note} 手动编辑后需重新测算。
+          </div>}
           {lessonForm.qualityMeta?.topicAudit ? (() => {
             const a = lessonForm.qualityMeta.topicAudit; const bad = Array.isArray(a.issues) && a.issues.length > 0;
             return (
               <div data-testid="lecture-topic-audit" style={{ margin: '8px 0', padding: '8px 12px', borderRadius: 6, fontSize: 13,
                 background: bad ? '#FFFBEB' : '#F0FDF4', border: `1px solid ${bad ? '#FCD34D' : '#86EFAC'}`, color: bad ? '#92400E' : '#166534' }}>
                 {bad ? `⚠ 自动核查发现 ${a.issues.length} 项待看：${a.issues.join('；')}——可点「💬 AI 对话修改」让 AI 改，或直接在正文里改`
-                  : `✅ 自动核查通过：正文 ${a.chars || 0} 字 · ${a.sections || 0} 个板块 · 文末出处 ${a.endnotes || 0} 条`}
+                  : `✅ 程序检查未发现问题，仍需教师审阅：正文 ${a.chars || 0} 字 · ${a.sections || 0} 个板块 · 文末出处 ${a.endnotes || 0} 条`}
               </div>
             );
           })() : null}
@@ -1506,6 +1522,7 @@ export default function LectureStage({
       >✕</button>
       <LectureChatPanel
         width="100%"
+        sourceBinding={lessonForm.sourceBinding}
         notebookId={selectedNotebookId}
         lessonMeta={{
           lessonNumber: lessonForm.lessonNumber,
@@ -1516,15 +1533,16 @@ export default function LectureStage({
           weekRange: lessonForm.weekRange,
         }}
         currentScript={lessonForm.finalScript || lessonForm.draftScript || ''}
-        onScriptPatch={async (newScript) => {
+        onScriptPatch={async (newScript, qualityMeta, sourceBinding) => {
           // D8：AI patch 后立刻自动保存，避免刷新丢失
-          const nextForm = { ...lessonForm, finalScript: newScript };
+          const nextForm = { ...lessonForm, finalScript: newScript, _patchSourceBinding:sourceBinding, qualityMeta:qualityMeta||{reviewSkipped:true,reviewSkipReason:'对话修订后需教师重新审阅'} };
           setLessonForm(nextForm);
           const saveRes = await autoSaveDraft(nextForm, 'AI chat patch');
           if (saveRes?.success) {
             setAssistantStatus(`✅ AI 修改已应用 · 自动保存为草稿（${newScript.length} 字）`);
           } else {
-            setAssistantStatus(`✅ AI 修改已应用，⚠ 自动保存失败：${saveRes?.error || '未知'}`);
+            setAssistantStatus(`AI 修改已显示但未保存：${saveRes?.error || '未知'}`);
+            throw new Error(saveRes?.error || 'AI 修改未能保存，请保留正文并重试');
           }
         }}
       />

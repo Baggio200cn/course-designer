@@ -1,0 +1,19 @@
+[Unit]
+Description=Yuke safe redundant full-backup space guard
+After=local-fs.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/bin/python3 /opt/yuke/app/scripts/deploy/storage-guard.py --apply
+TimeoutStartSec=15min
+Nice=15
+IOSchedulingClass=idle
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/yuke/backups /opt/yuke/data/reports /run/lock
+StandardOutput=journal
+StandardError=journal

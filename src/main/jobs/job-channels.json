@@ -1,7 +1,7 @@
 {
   "generatedBy": "scripts/gen-job-channels.js",
   "note": "任务台通道：登记即回单号，由 Worker 领单执行。由脚本从 handler 正文扫出，勿手改；改标记规则请改脚本。",
-  "count": 54,
+  "count": 56,
   "channels": [
     "course:generateOutlines",
     "course:generateScenes",
@@ -26,6 +26,7 @@
     "v2:generatePptPlan",
     "v2:generateReport",
     "v2:generateSchedule",
+    "v2:generateSlideGif",
     "v2:generateStageInfographic",
     "v2:homeworkAutoFix",
     "v2:homeworkGenerate",
@@ -33,6 +34,7 @@
     "v2:imageTextCheckLesson",
     "v2:importDesign",
     "v2:importPptOutline",
+    "v2:lectureAddSource",
     "v2:lectureAutoFix",
     "v2:lectureLessonBatchStep",
     "v2:lessonChatPatch",
@@ -222,6 +224,12 @@
         "\\baiClient\\b"
       ]
     },
+    "v2:generateSlideGif": {
+      "file": "src/main/ipc/v2/slide-gif.handlers.js",
+      "markers": [
+        "\\bgenerateSlideGif\\b"
+      ]
+    },
     "v2:generateStageInfographic": {
       "file": "src/main/ipc/media.handlers.js",
       "markers": [
@@ -267,6 +275,12 @@
       "file": "src/main/ipc/v2/import-replace.handlers.js",
       "markers": [
         "\\binvokeHandler\\("
+      ]
+    },
+    "v2:lectureAddSource": {
+      "file": "src/main/ipc/v2/lecture-preparation.handlers.js",
+      "markers": [
+        "\\bextractWebText\\b|web-e"
       ]
     },
     "v2:lectureAutoFix": {

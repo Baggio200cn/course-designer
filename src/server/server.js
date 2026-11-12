@@ -780,6 +780,7 @@ async function handle(req, res) {
         try { st.deploy = JSON.parse(fs.readFileSync(path.join(ctx.DATA_ROOT, 'deploy-state.json'), 'utf8')); } catch (_) { st.deploy = null; }
         // 2026-09-02 B7：晨会一眼看到夜跑是否被人为暂停（避免把暂停的 🔴 当成缺陷）
         st.nightlyPaused = nightlyPauseState();
+        st.storage = require('./storage-status').readStorageStatus(ctx.DATA_ROOT);
         execOut('git', ['-C', ROOT, 'log', '-1', '--format=%h %ci %s'], (e, out) => { st.head = (out || '').trim() || null; json(res, 200, st); });
         return;
       }

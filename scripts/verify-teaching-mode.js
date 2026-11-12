@@ -133,7 +133,16 @@ const FORCED_FIVE_RE = /必须 5 段|严格 5 段|必须\*\*严格 5 段|5 段�
   const lx = lh._internal.buildLessonContextText({ ...ctxArgs, fivePhase: false });
   ok(/必须按 5 段法拆分/.test(lf) && /互查反馈：15 分钟/.test(lf), '⑦ 讲稿时长块：广纺织仍列五段时长建议');
   ok(!/5 段法|导入新课|互查反馈|总结升华/.test(lx) && /按教学设计里的各环节时长展开/.test(lx) && /需求澄清：20 分钟/.test(lx), '⑦ 讲稿时长块：非广纺织按设计各环节时长展开，不列五段');
-  ok((read('src/main/ipc/v2/lesson.handlers.js').match(/fivePhase: isFivePhaseCourse\(notebook\)/g) || []).length === 1, '⑦ 讲稿生成入口按课程判定传 fivePhase（2026-10-04 正式稿不再重组上下文，只清洗 + 整理 + 体检）');
+  // 讲稿现在消费已经按学校规范确认的设计，不再在下游重分五段时长。
+  const prep = require(path.join(ROOT, 'src/main/services/lecture-preparation.service.js'));
+  const gzDesign = nd({ inClass: { phases: ['导入新课', '知识讲授', '实操练习', '互查反馈', '总结升华'].map((phase, i) => ({ phase, duration: `${10 + i} 分钟` })) } }, { fivePhase: true, totalMin: 60 });
+  for (const [label, design] of [['广纺织', gzDesign], ['非广纺织', d4]]) {
+    const p = prep.prepare({ notebook: {}, lessonNumber: 1, artifacts: [{ id: 1, type: 'design_doc', content: { ...design, lessonMeta: { lessonNumber: 1 } } }] });
+    const expected = design.inClass.phases.map(x => ({ name: x.phase || x.name, minutes: parseFloat(x.duration) }));
+    ok(JSON.stringify(p.speechBudget.allocation.map(x => ({ name:x.name, minutes:x.minutes }))) === JSON.stringify(expected), `⑦ ${label}：讲稿预审保留已确认设计的实际环节名称、顺序和分钟数，不套默认五段`);
+    ok(prep.render(p).includes(JSON.stringify(p.speechBudget)) && p.speechBudget.targetChars === null, `⑦ ${label}：实际环节预算进入讲稿上下文，未分配讲授时间不冒充口播时长达标`);
+  }
+  ok(/preparationService\.prepareAsync\(/.test(read('src/main/ipc/v2/lesson.handlers.js')) && /preparationService\.render\(preparation\)/.test(read('src/main/ipc/v2/lesson.handlers.js')), '⑦ 讲稿生成入口使用实际设计预审及预算上下文');
 
   const rsv = require(path.join(ROOT, 'src/main/services/report.service.js'));
   const capR = async (school, courseName) => {
@@ -200,8 +209,8 @@ const FORCED_FIVE_RE = /必须 5 段|严格 5 段|必须\*\*严格 5 段|5 段�
   walk('src');
   const selfRegex = srcFiles.filter((f) => f !== 'src/shared/teaching-mode.js' && /广纺织\|广纺校|广纺校\|广纺织/.test(read(f)));
   ok(selfRegex.length === 0, `⑧ 除 shared/teaching-mode 外没有自写「广纺织|广纺校」判定正则${selfRegex.length ? ' ← ' + selfRegex.join(', ') : ''}`);
-  const consumers = ['src/main/services/design.service.js', 'src/main/services/batch-review.service.js', 'src/main/services/report.service.js', 'src/main/ipc/v2/lesson.handlers.js', 'src/main/ipc/media.handlers.js'];
-  ok(consumers.every((f) => /require\('(\.\.\/)+shared\/teaching-mode'\)/.test(read(f)) && /isFivePhaseCourse\(/.test(read(f))), '⑧ 设计 / 复核 / 报告 / 讲稿 / 信息图 五个消费点都调同一判定函数');
+  const consumers = ['src/main/services/design.service.js', 'src/main/services/batch-review.service.js', 'src/main/services/report.service.js', 'src/main/ipc/media.handlers.js'];
+  ok(consumers.every((f) => /require\('(\.\.\/)+shared\/teaching-mode'\)/.test(read(f)) && /isFivePhaseCourse\(/.test(read(f))), '⑧ 设计 / 复核 / 报告 / 信息图共用判定函数；讲稿保留设计实际环节（⑦行为验证）');
   const dsx = read('src/renderer/src/v2/DesignStage.jsx');
   ok(!/REQUIRED_PHASES/.test(dsx) && /getInfographicOptionsV2\?\.\(\{ notebookId: selectedNotebookId \}\)/.test(dsx) && /onChangeBatchInfographicLayout\?\.\(lessonLayout\)/.test(dsx)
     && !/📖 本节 · 五段法标准版/.test(dsx), '⑧ 前端：DesignStage 按后端判定切本节版式 + 同步批量默认，按钮不再写死「五段法标准版」');

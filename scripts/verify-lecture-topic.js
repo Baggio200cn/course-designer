@@ -49,18 +49,32 @@ ok(lf.auditTopicLecture(R).issues.length === 0, '合格稿体检零问题（代�
 
 console.log('② 生成端');
 const lt = require(path.join(ROOT, 'src/main/services/lecture-topic.service.js'));
-const spA = lt.systemPromptOf({ title: 'T · 第 1 节 · 主题 · 课堂讲稿', hours: 2, adultLearners: true });
+const spA = lt.systemPromptOf({ title: 'T · 第 1 节 · 主题 · 课堂讲稿', hours: 2, adultLearners: true, speechBudget:{status:'ready',totalMinutes:120,speakingMinutes:40,rateCharsPerMinute:160,targetChars:6400,assumptions:['语速是假设']} });
 const spS = lt.systemPromptOf({ title: 'T', hours: 2, adultLearners: false });
-ok(/# T · 第 1 节 · 主题 · 课堂讲稿/.test(spA) && /6000/.test(spA) && /不用"同学们""同学"/.test(spA) && /"同学们"都可以/.test(spS) && !/\{\{/.test(spA), '提示词：标题 / 篇幅（2 学时约 6000 字）/ 成人与学生两种称呼规则都填好，无残留占位符');
+ok(/# T · 第 1 节 · 主题 · 课堂讲稿/.test(spA) && /6400/.test(spA) && /不用"同学们""同学"/.test(spA) && /"同学们"都可以/.test(spS) && !/\{\{/.test(spA), '提示词：标题 / 讲述预算（40分钟×160字，非120分钟全口播）/ 成人与学生两种称呼规则都填好，无残留占位符');
 const pm = read('prompts/lecture-topic.md');
-ok(/极客时间/.test(pm) && /不要按课件分页/.test(pm) && /你不要自己写「参考与出处」/.test(pm) && /页码/.test(pm) && /课堂动作/.test(pm) && /小结/.test(pm) && /思考题/.test(pm), '提示词规则：极客时间文风 / 不按页 / 出处就地标由系统归文末 / 禁页码与课堂指令 / 小结 + 思考题');
+ok(/极客时间/.test(pm) && /按.*课件.*顺序|逐页框架/.test(pm) && /你不要自己写「参考与出处」/.test(pm) && /页码/.test(pm) && /课堂动作/.test(pm) && /小结/.test(pm) && /思考题/.test(pm), '提示词规则：极客时间文风 / PPT页序 / 出处就地标由系统归文末 / 禁页码与课堂指令 / 小结 + 思考题');
 const bb = lt.designBackboneText({ teachingObjectives: { knowledge: ['k1'], skill: ['s1'], emotion: ['e1'] }, keyPoints: ['重点甲'], difficulties: ['难点乙'], postClass: { homework: ['作业丙'] } });
 ok(/知识目标：k1/.test(bb) && /技能目标：s1/.test(bb) && /素养目标：e1/.test(bb) && /重点甲/.test(bb) && /难点乙/.test(bb) && /作业丙/.test(bb), '教学设计骨架：三维目标 + 重点 + 难点 + 作业');
 const dg = lt.pptDigestText([{ pageType: '封面', title: '封面X' }, { pageType: '知识讲解', title: '契约规则', keyContent: ['a', 'b'] }]);
-ok(/契约规则/.test(dg) && !/封面X/.test(dg) && /不要按页写/.test(dg), '课件提纲只作覆盖核对（去掉封面，明说不要按页写）');
-ok(lt.qualityMetaOf({ issues: [] }).reviewSkipped === false && lt.qualityMetaOf({ issues: ['x'] }).reviewSkipped === true
-  && require(path.join(ROOT, 'src/main/services/review.service.js')).reviewGate(lt.qualityMetaOf({ issues: [] })).gate === 'pass', '体检就是审核：零问题 → 确认放行；有问题 → 确认前老师知情');
+ok(/契约规则/.test(dg) && /封面X/.test(dg) && /按课件顺序/.test(dg), '课件提纲保留封面和全部页序');
+ok(lt.qualityMetaOf({ issues: [] }).reviewSkipped === true && lt.qualityMetaOf({ issues: ['x'] }).reviewSkipped === true
+  && require(path.join(ROOT, 'src/main/services/review.service.js')).reviewGate(lt.qualityMetaOf({ issues: [] })).gate === 'acknowledge', '程序体检不冒充语义审核：零问题仍需教师知情确认');
 
+ok(/讲述时间待补/.test(spS) && !/正文约 6000/.test(spS), '缺少讲授时间不再按总学时推字数');
+ok(/环节共 30 分钟，其中讲授 10 分钟/.test(lt.speechBudgetText({status:'ready',speakingMinutes:10,rateCharsPerMinute:200,targetChars:2000,allocation:[{name:'实操',minutes:30,speakingMinutes:10}]})), '预算提示明确区分混合环节总时间和其中讲授时间');
+ok(/lecture-policy/.test(spA) && /因果归因/.test(spA) && /逐项解释/.test(spA) && /模型自检不是独立验证/.test(spA), '生成加载共同策略：类比映射、归因边界与独立验收');
+// Verify that general factual boundaries reach the assembled generation prompt.
+// These are policy delivery checks, not evidence that a model obeyed them.
+for (const [name, clauses] of [
+  ['可并存陈述不误判矛盾', ['同一主体、对象、时间、范围和条件', '需求存在与覆盖证据不足可以同时成立']],
+  ['证据状态不跨维度互斥', ['互斥状态必须属于同一判定维度', '正文不完整、待责任人确认可以并存']],
+  ['有输入不等于有答案', ['输入有内容不等于足以支持答案', '不能把有文件时的所有拒答都判漏读']],
+  ['比较统一统计规则而非结果', ['计数规则及分母定义一致', '不要求两组结果或错误数量相同']],
+  ['除零与排序占位分开', ['C/P与T/P不可计算', '排序占位约定，不是除零的数学结果']],
+  ['名称不证明实体或内容', ['不能证明文件实体存在或正文支持某项主张']],
+]) ok(clauses.every((clause) => spA.includes(clause)), `共同策略覆盖：${name}`);
+ok(/teacherActions/.test(read('src/main/services/lecture-topic.service.js')) && /讲清机制/.test(lt.designBackboneText({inClass:{phases:[{phase:'理论',teacherActions:'讲清机制',studentActions:'复述'}]}})), '设计骨架兼容teacherActions和studentActions字段');
 console.log('③ 下游认格式');
 const longR = R.replace('先找一个小场景试点', '先找一个小场景试点。' + '把方法讲透。'.repeat(800));
 const q = require(path.join(ROOT, 'src/main/v2/quality.js'));
@@ -79,13 +93,21 @@ ok(ppt._internals.buildLectureIndex(longR) === null && ppt._internals.buildLectu
 const kg = require(path.join(ROOT, 'src/main/services/knowledge-graph.service.js'));
 ok(kg.usedOpenings([art(R)], 2).map((x) => x.opening).join() === '你好，我们从一个场景开始', '开场雷同检查（INV11）取正文第一句');
 const af = require(path.join(ROOT, 'src/main/services/lecture-autofix.service.js'));
+for (const topic of [false, true]) {
+  const missing = af.buildFixInstruction({ code: 'narration-short', detail: 'short' }, { hours: 120, topic });
+  ok(missing.includes('讲述时间待补') && missing.includes('不得按总学时强行凑字') && !/300000|480000|240000|360000/.test(missing), `autofix ${topic ? 'topic' : 'legacy'}: missing speaking budget never derives word count from course hours`);
+  const budgeted = af.buildFixInstruction({ code: 'narration-too-short', detail: 'short' }, { hours: 120, topic, speechBudget: { status: 'ready', speakingMinutes: 30, rateCharsPerMinute: 180, targetChars: 5400, totalMinutes: 120 } });
+  ok(budgeted.includes('5400') && budgeted.includes('30') && !/300000|480000|240000|360000/.test(budgeted), `autofix ${topic ? 'topic' : 'legacy'}: uses explicit speaking budget`);
+  const invalid = af.buildFixInstruction({ code: 'narration-short' }, { topic, speechBudget: { status: 'ready', speakingMinutes: 0, targetChars: -1 } });
+  ok(invalid.includes('讲述时间待补'), `autofix ${topic ? 'topic' : 'legacy'}: invalid budget stays unbudgeted`);
+}
 const ins = af.buildCombinedInstruction([{ code: 'LEC-topic-audit', detail: 'x' }, { code: 'narration-short', detail: 'y' }, { code: 'minutes-ledger', detail: 'z' }], { hours: 2, topic: true });
-ok(ins.fixableCount === 2 && /专题讲义（不按页）/.test(ins.instruction) && !/页级结构/.test(ins.instruction) && /板块/.test(ins.instruction), '自动修复：专题讲义换一套指令（按板块，不提页级结构；时长账这类页专属问题不修）');
+ok(ins.fixableCount === 2 && /按课件顺序的通俗讲稿/.test(ins.instruction) && !/页级结构/.test(ins.instruction) && /板块/.test(ins.instruction), '自动修复：专题讲义换一套指令（按板块，不提页级结构；时长账这类页专属问题不修）');
 ok(!af.validatePatchedScript(longR, longR.replace(/## 三、搬进政企项目[\s\S]*?(?=## 小结)/, '')).ok, '自动修复拒收：板块变少');
 
 console.log('④ 接线');
 const lh = read('src/main/ipc/v2/lesson.handlers.js');
-ok(/const lt = require\('\.\.\/\.\.\/services\/lecture-topic\.service'\);[\s\S]{0,400}还没有教学设计/.test(lh) && /lt\.finalize\(raw, \{ adultLearners, anchorText, designText \}\)/.test(lh) && /lectureFormat: 'topic'/.test(lh), '生成入口：专题讲义一步出稿（按教学设计，不要求逐页骨架）→ 整理成读者版 → 体检 → 落库');
+ok(/const lt = require\('\.\.\/\.\.\/services\/lecture-topic\.service'\);[\s\S]{0,400}还没有教学设计/.test(lh) && /lt\.finalize\(raw, \{ adultLearners, anchorText, designText, pptPages:\s*pptPagesArr \}\)/.test(lh) && /lectureFormat: 'topic'/.test(lh), '生成入口：专题讲义一步出稿（按教学设计，不要求逐页骨架）→ 整理成读者版 → 体检 → 落库');
 // 2026-10-04 老师「现在就删」：逐页讲稿形式取消，旧链路与应急开关不许再出现
 const leftovers = [
   [/serializePptPagesForLecture|buildLectureEvidencePacks|injectEvidenceIntoSkeleton|reworkLectureScript|auditLectureScript|lecture-draft-parallel|reviewAndRevise|YUKE_LECTURE_FORMAT|lectureFormatOf/, lh, 'lesson.handlers'],
@@ -96,7 +118,10 @@ const leftovers = [
 ].filter(([re, src]) => re.test(src)).map((x) => x[2]);
 const goneFiles = ['src/main/script/lecture-from-ppt-generator.js', 'src/main/services/lecture-draft-parallel.service.js', 'prompts/lecture-from-ppt.md', 'prompts/lecture-full-script.md', 'prompts/lecture-phase.md'].filter((p) => fs.existsSync(path.join(ROOT, p)));
 ok(!leftovers.length && !goneFiles.length, `逐页讲稿链路已删干净：无应急开关 / 逐页骨架 / 按页证据包 / 返工 / 并行 / 9 维审改 / 旧通道与生成器（残留：${[...leftovers, ...goneFiles].join('、') || '无'}）`);
-ok(/不走 9 维审改[\s\S]{0,2000}lt\.finalize\(text, \{ adultLearners: isAdultLearners\(notebook\), anchorText, designText: lt\.designTextOf\(_design\) \}\)/.test(lh), '正式稿：只做清洗 + 读者版整理 + 体检，不再 AI 审改（它按课堂五段式改稿，会改回指令稿）');
+const formalHandler = lh.slice(lh.indexOf("ipcMain.handle('v2:lessonGenerateFormal'"), lh.indexOf("ipcMain.handle('v2:lessonSave'"));
+ok(/lt\.finalize\(text, \{ adultLearners: isAdultLearners\(notebook\), anchorText, designText: lt\.designTextOf\(_design\), pptPages:[^\r\n]+\}\)/.test(formalHandler)
+  && /LECTURE_SOURCE_CHANGED/.test(formalHandler) && !/chatJson\s*\(|reviewAndRevise\s*\(/.test(formalHandler),
+  '正式稿校验来源后只做清洗 + 读者版整理 + 体检，不另调模型审改');
 ok(/if \(lfx\.isTopicLecture\(currentScript\)\) newScript = lfx\.toReaderVersion\(newScript\)/.test(lh) && /if \(topicLecture\) patched = lfx\.toReaderVersion\(patched\)/.test(lh), '对话改稿 / 自动修复：新标注归到文末');
 {
   const bs = read('src/main/ipc/v2/batch-step.handlers.js');
@@ -132,20 +157,22 @@ ok(!/补充教学素材/.test(ls) && !/fetchUrl|onUploadFile/.test(ls) && /data-
   ok(!/·第\d+段、课程级事实|课件·|教学设计难点/.test(refs) && /本节教学设计/.test(refs) && /本节课件/.test(refs) && /01-how-we-claude-code\.md 第2、5、266段；课程级事实/.test(refs),
     '③文末出处规范化：混写拆开、课件 / 教学设计归为「本节课件 / 本节教学设计」、同一文件合并一行');
   ok(lf.toReaderVersion(fixed) === fixed, '③规范化后再整理一遍不变（幂等）');
-  // 定点改写：采用 / 不采用
+  // 无完整逐页证据的旧二次重写停用：保留原文、明确待审、零额外调用。
   const sus = lt.suspectsOf(real, anchor);
-  const okAi = { chatJson: async ({ userPrompt }) => { ok(/要处理的问题/.test(userPrompt) && /我上个月碰到/.test(userPrompt), '①定点改写的输入列出了可疑句与原因'); return real.replace(/我上个月碰到[^。]*。/, '').replace(/某运营商的智慧客服项目[^。]*。/, ''); } };
-  const r1 = await lt.repairSuspects({ aiClient: okAi, raw: real, suspects: sus });
-  ok(r1.repaired && !/我上个月碰到/.test(r1.raw) && lt.suspectsOf(r1.raw, anchor).length < sus.length, `①定点改写一轮：可疑 ${sus.length} 处 → ${lt.suspectsOf(r1.raw, anchor).length} 处，采用`);
-  const r2 = await lt.repairSuspects({ aiClient: { chatJson: async () => '## 一、开场\n\n太短' }, raw: real, suspects: sus });
-  ok(!r2.repaired && r2.raw === real, '①改写把稿子改坏（缩水 / 板块变少）→ 不采用，保留原稿交体检标出');
+  let repairCalls = 0;
+  const repairAi = { chatJson: async () => { repairCalls++; return '不应调用'; } };
+  const r1 = await lt.repairSuspects({ aiClient: repairAi, raw: real, suspects: sus });
+  ok(repairCalls === 0 && !r1.repaired && r1.raw === real, '①发现可疑句仍保留逐字原稿，不触发额外付费重写');
+  ok(r1.reviewRequired && r1.before === sus.length && r1.issues.length === sus.length && /未自动二次改写/.test(r1.reason), '①可疑句和原因完整留待审，不把未修订当通过');
+  const r2 = await lt.repairSuspects({ aiClient: repairAi, raw: real, suspects: [] });
+  ok(repairCalls === 0 && !r2.repaired && !r2.reviewRequired && r2.raw === real && r2.reason === '', '①无可疑项不额外调用、不伪造修复成功');
   const fin = lt.finalize(real, { adultLearners: true, anchorText: anchor });
   ok(fin.audit.issues.some((x) => /无据数字/.test(x)) && lt.qualityMetaOf(fin.audit).reviewSkipped === true, '①仍有残留 → 体检标出、确认前老师知情（reviewSkipped）');
   // 提示词与接线
   const sp = lt.systemPromptOf({ title: 'T', hours: 2, adultLearners: true });
   ok(/不编亲历/.test(sp) && /不编案例/.test(sp) && /不编数字/.test(sp) && /只讲本节/.test(sp) && /不要标「课件·××」「教学设计××」/.test(sp) && /不要在正文里写任何给系统看的说明/.test(sp),
     '提示词：不编亲历 / 案例 / 数字；只讲本节工具；出处只认素材与课程级事实；不写给系统的话');
-  ok(/const suspects = lt\.suspectsOf\(raw, anchorText, \{ designText \}\)/.test(lh) && /lt\.repairSuspects\(\{ aiClient, raw, suspects, designBackbone/.test(lh), '生成入口：核查 → 定点改写一轮 → 再体检');
+  ok(/const suspects = lt\.suspectsOf\(raw, anchorText, \{ designText \}\)/.test(lh) && /lt\.repairSuspects\(/.test(lh), '生成入口保留可疑项核查与待审回执');
   const brv = br.reviewLectureLesson(art(real), { notebook: { school: '中国移动人工智能研究室', courseMaterials: [{ fileName: '01-how-we-claude-code.md', text: mat }] }, allArtifacts: [] });
   ok(brv.findings.some((f) => f.code === 'LEC-unsupported-numbers') && brv.findings.some((f) => f.code === 'LEC-topic-audit' && /编造/.test(f.detail)) && af.isFixable('LEC-unsupported-numbers'),
     '批量复核报「无据数字」「疑似编造」，AI 先修可修');
@@ -171,8 +198,8 @@ ok(!/补充教学素材/.test(ls) && !/fetchUrl|onUploadFile/.test(ls) && /data-
   const d8 = br.reviewDesignLesson({ lessonMeta: { lessonNumber: 8 }, teachingObjectives: { knowledge: ['掌握tau2-bench框架下模型选型扫描'] }, ideologicalElements: ['y'] }, null, { notebook: { courseMaterials: mats7 } });
   ok(d8.findings.some((f) => f.code === 'SRC-cross-lesson-term' && /tau2-bench/.test(f.detail)), '批量复核：设计出现别节专有名词 → SRC-cross-lesson-term');
   ok(/以下是本课程其他节素材专有的工具 \/ 项目名，本节素材里没有，\*\*不要写进本节\*\*/.test(read('src/main/services/design.service.js')) && /if \(fivePhase\) return '';/.test(read('src/main/services/design.service.js'))
-    && /lt\.foreignTermsText\(notebook\.courseMaterials, lessonMeta\.lessonNumber\)/.test(lh),
-    '设计（非五段）/ 讲稿生成时把别节专有名词点名禁写；广纺织设计 prompt 不加');
+    , '设计（非五段）保留邻课工具审查；广纺织设计 prompt 不加');
+  ok(!/lt\.foreignTermsText\(/.test(lh) && /lecture-context\.service.*evidenceText/.test(lh), '讲稿使用逐页已选素材证据，不再用旧文件名跨课禁词误拦合法依赖');
   // 合规只留一处（第 1 节第二轮实测原文：5 处）
   const real2 = read('scripts/e2e/fixtures/lecture-topic/fde-l1-round2.md').replace(/^<!--[\s\S]*?-->\r?\n/, '');
   const fin2 = lt.finalize(real2, { adultLearners: true });

@@ -299,7 +299,27 @@ async function partDesignAlignment() {
   ok(issues.length === 1 && issues[0].page === 14 && /课前任务/.test(pp.find((p) => p.pageNumber === 14)._designReview[0]), '问题记到对应页 _designReview；页号不存在的（AI 幻觉）丢掉');
   ok(/课前任务：.*环境校验/.test(seenPrompt.userPrompt) && /课后作业：/.test(seenPrompt.userPrompt) && /教学环节：情境导入与课程总览（15分钟）/.test(seenPrompt.userPrompt) && /学员：中国移动/.test(seenPrompt.userPrompt) && /只报这四类/.test(seenPrompt.systemPrompt),
     '审查输入带设计的环节时长 / 课前任务 / 课后作业 / 学员身份（审查依据齐全）');
-  ok((await rv.reviewPagesAgainstDesign({ aiClient: { chatJson: async () => { throw new Error('429'); } }, designContent: fx.design, pages: JSON.parse(JSON.stringify(fx.pages)) })).length === 0, 'AI 调用失败 → 不报、不抛错（不阻断生成）');
+  const formulaPage = { pageNumber: 4, title: '指标', keyContent: [], dataPoint: 'cost_per_success=总成本/通过率', speakerNotes: '前言'.repeat(100) + '分母应为通过题数', diagram: { formula: 'C/P' } };
+  const digest = rv.pagesDigest([formulaPage]);
+  ok(digest.includes(formulaPage.dataPoint) && digest.includes('分母应为通过题数') && digest.includes('C/P'), '真实错误所在 dataPoint、完整备注、图表进入审查输入，不再遗漏公式');
+  const { pptPagesContentEqual } = require(path.join(ROOT, 'src/main/services/ppt-page-writeback.service.js'));
+  ok(pptPagesContentEqual([formulaPage], [JSON.parse(JSON.stringify(formulaPage))]), '未修改的课件数据仍可保留原确认');
+  for (const [field, value] of [['dataPoint', 'cost_per_success=总成本/成功任务数'], ['caseExample', '样例数据，不代表客户实测'], ['interactionPrompt', '请复算成功任务的成本']]) {
+    ok(!pptPagesContentEqual([formulaPage], [{ ...formulaPage, [field]: value }]), `${field} 修改后不可沿用旧确认，避免修过知识内容仍显示已确认`);
+  }
+  for (const [label, client] of [
+    ['调用失败', { chatJson: async () => { throw new Error('429'); } }],
+    ['无结果字段', { chatJson: async () => ({}) }],
+    ['非法 JSON', { chatJson: async () => '{bad' }],
+    ['截断', { chatJson: async () => ({ issues: [] }), lastMeta: { finishReason: 'length' } }],
+  ]) {
+    const unchecked = [JSON.parse(JSON.stringify(formulaPage))];
+    const result = await rv.reviewPagesAgainstDesign({ aiClient: client, designContent: fx.design, pages: unchecked });
+    ok(result.length === 0 && unchecked[0]._designReview.some(x => /审查未完成/.test(x)), `${label}：保留草稿并显示未审查，不冒充语义通过`);
+  }
+  const clean = [{ pageNumber: 1, title: 't' }];
+  await rv.reviewPagesAgainstDesign({ aiClient: { chatJson: async () => ({ issues: [] }) }, designContent: fx.design, pages: clean });
+  ok(!clean[0]._designReview, '有效空问题列表不制造审查失败告警');
   const ph = read('src/main/ipc/v2/ppt.handlers.js');
   ok(/!require\('\.\.\/\.\.\/\.\.\/shared\/teaching-mode'\)\.designUsesFivePhase\(designContent\)/.test(ph) && /reviewPagesAgainstDesign\(\{ aiClient, designContent, pages, lessonMeta/.test(ph), '生成课件落库前调用一次；五段法（广纺织）不调');
 }

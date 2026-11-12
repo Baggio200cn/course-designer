@@ -1,0 +1,11 @@
+[Unit]
+Description=Check Yuke disk reserve every ten minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=10min
+AccuracySec=30s
+Unit=yuke-storage-guard.service
+
+[Install]
+WantedBy=timers.target

@@ -308,6 +308,13 @@ async function main() {
     const cAdm = cookieOf(lAdm);
     const admB = await req('GET', '/api/admin/status', { cookie: cAdm });
     ok(admB.status === 200 && admB.json && admB.json.healthz, '管理员码拿到 /api/admin/status（含 healthz/head/deploy 信息）');
+    ok(admB.json.storage?.freshness === 'unknown', '管理员空间摘要：缺报告明确未知');
+    const storageDir = path.join(DATA, 'reports', 'storage'); fs.mkdirSync(storageDir, { recursive: true });
+    fs.writeFileSync(path.join(storageDir, 'guard-latest.json'), JSON.stringify({ at: new Date().toISOString(), status: 'blocked', freeAfterBytes: 6 * 1024 ** 3, protected: ['/secret/path'], reason: 'private reason' }));
+    const storageAdm = await req('GET', '/api/admin/status', { cookie: cAdm });
+    ok(storageAdm.json.storage?.level === 'danger' && storageAdm.json.storage?.belowReserve && !JSON.stringify(storageAdm.json.storage).includes('secret'), '管理员空间低于10GiB告警且不返回路径');
+    const storagePublic = await req('GET', '/healthz');
+    ok(!Object.hasOwn(storagePublic.json || {}, 'storage'), '公共healthz不暴露空间报告');
     const zero = await req('POST', '/api/admin/invite', { cookie: cAdm, body: { name: '独立计量测试', quotaCNY: 0 } });
     ok(zero.status === 200 && zero.json.quotaCNY === 0, '零余额建号不赠送默认额度');
     const zeroLogin = await req('POST', '/api/login', { body: { code: zero.json.code } });

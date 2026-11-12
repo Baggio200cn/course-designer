@@ -43,6 +43,8 @@ const v2ScheduleHandlers = require('./v2/schedule.handlers'); // Phase-9 C-1：�
 const v2DesignHandlers = require('./v2/design.handlers');     // Phase-9 C-2：教学设计
 const v2LectureHandlers = require('./v2/lecture.handlers');
 const v2PptHandlers = require('./v2/ppt.handlers');
+const v2SlideGifHandlers = require('./v2/slide-gif.handlers');
+const v2LecturePreparationHandlers = require('./v2/lecture-preparation.handlers');
 const v2VideoHandlers = require('./v2/video.handlers');
 const v2MicroVideoHandlers = require('./v2/micro-video.handlers'); // Phase-9 C-3：微课视频整套方案
 const v2ReportHandlers = require('./v2/report.handlers');         // Phase-9 C-4：教学实施报告
@@ -88,6 +90,8 @@ function registerAll(rawIpcMain, getDeps) {
   v2ScheduleHandlers.register(ipcMain, getDeps);  // ① 教学进度表
   v2DesignHandlers.register(ipcMain, getDeps);    // ② 教学设计
   v2PptHandlers.register(ipcMain, getDeps);       // ③ 课件生成
+  v2SlideGifHandlers.register(ipcMain, getDeps);
+  v2LecturePreparationHandlers.register(ipcMain, getDeps);
   v2LessonHandlers.register(ipcMain, getDeps);    // ④ 讲稿生成（多节课模型）
   v2LectureHandlers.register(ipcMain, getDeps);   // ④ 讲稿辅助（导入 / 基于 ppt 生成）
   v2QuizHandlers.register(ipcMain, getDeps);      // ⑤ 在线测验（v4.3.3 新增）

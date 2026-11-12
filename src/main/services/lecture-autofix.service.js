@@ -45,12 +45,11 @@ function needsTeacher(code) { return !isFixable(String(code)); }
  * 2026-10-04 专题讲义（不按页、正文零出处、文末按板块归集）的修复指令：与页相关的说法换成「板块」；
  *   出处类问题改的是文末「参考与出处」那一行。返回 undefined = 沿用通用指令。
  */
-function topicFixInstruction(code, detail, hours) {
+function topicFixInstruction(code, detail, budgetGuidance) {
   switch (code) {
     case 'narration-short':
     case 'narration-too-short':
-      return `正文偏短（${detail}）。保持板块标题与顺序不变，把内容单薄的板块各扩写 300-600 字：从已有要点向深处讲（原理 / 为什么 / 易错点 / 素材里的真实例子），`
-        + `使正文达到 ${hours * 2500}-${hours * 4000} 字。严禁编造数字、案例、命令。`;
+      return `正文偏短（${detail}）。保持板块标题与顺序不变，先检查是否缺少关键解释，再从已有素材展开原理、易错点与有依据的例子。不得按总学时强行凑字。严禁编造数字、案例、命令。\n${budgetGuidance}`;
     case 'CIT1': case 'CIT2': case 'CIT3':
       return `文末「参考与出处」有问题（${detail}）。只改「参考与出处」里对应的那一行：文件名改成素材池里真实的文件名、段号改成真正支撑该板块内容的段号；确定不了就删掉那个段号。正文不动。`;
     case 'CIT5':
@@ -78,16 +77,13 @@ function topicFixInstruction(code, detail, hours) {
 function buildFixInstruction(finding, ctx = {}) {
   const code = String(finding?.code || '');
   const detail = String(finding?.detail || '');
-  const hours = Number(ctx.hours) || 2;
-  if (ctx.topic) { const t = topicFixInstruction(code, detail, hours); if (t !== undefined) return t; }
-  const minChars = hours * 2000;
-  const maxChars = hours * 3000;
+  const budgetGuidance = require('./lecture-topic.service').speechBudgetText(ctx.speechBudget);
+  if (ctx.topic) { const t = topicFixInstruction(code, detail, budgetGuidance); if (t !== undefined) return t; }
   switch (code) {
     case 'narration-short':
     case 'narration-too-short':
       return `口播字数偏少（${detail}）。在**严格保持页级结构**（每页标题、页数、顺序都不变）的前提下，`
-        + `把讲述内容单薄的页各扩写 100-200 字，扩写内容必须从该页已有要点向深处展开（讲透原理/给出课堂追问/补一个贴合主题的口头例子），`
-        + `使教师讲述合计达到 ${minChars}-${maxChars} 字。严禁编造数字、金额、百分比、案例数据。`;
+        + `先检查缺失的解释，按对应素材讲透原理、解释术语和易错点；不得按总学时强行凑字。严禁编造数字、金额、百分比、案例数据。\n${budgetGuidance}`;
     case 'CIT1':
       return `引用断链（${detail}）。检查全部〔来源：文件·第N段〕标记：文件名不在素材池的，`
         + `改为素材池中真实的文件名；确实无出处的，删掉该引用标记但保留正文。不改动其他内容。`;
@@ -149,7 +145,7 @@ function buildCombinedInstruction(findings, ctx = {}) {
     ...lines,
     '',
     ...(ctx.topic
-      ? ['铁律：这是专题讲义（不按页）：「## 板块」标题与顺序不变，正文不出现页码与课堂指令；', '文末「参考与出处」保留；输出修改后的完整讲稿全文，不要任何解释。']
+      ? ['铁律：这是按课件顺序的通俗讲稿：「## 板块」标题与顺序不变，正文不出现页码与课堂指令；', '文末「参考与出处」保留；输出修改后的完整讲稿全文，不要任何解释。']
       : ['铁律：保持页级结构（"## 第 N 页 ·《标题》（约 X 分钟）"的页数、标题、顺序不变）；', '保持"**教师讲述：**/**课堂动作附栏：**"格式；输出修改后的完整讲稿全文，不要任何解释。']),
   ].join('\n');
   const skipped = (Array.isArray(findings) ? findings : []).filter((f) => !fixable.includes(f));

@@ -27,6 +27,7 @@ const { buildPptContext } = require('../../agent/context-builder');  // Phase-5D
 const { checkPptReferenceGate, confirmedCounts } = require('../../services/ppt-reference-gate.service');
 const { pptStyleModePatch, isPptStyleMode, pptLayoutByPageType } = require('../../../shared/teaching-mode');
 const scenes = require('../../services/course-scene-plan.service');
+const designLineage = require('../../services/ppt-source-lineage.service');
 
 /**
  * 2026-05-16 v4.2.0 Phase A'-3：serializeDesignAsScript 已退休
@@ -168,14 +169,11 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const id = Number(notebookId);
       if (!Number.isFinite(id) || id <= 0) return { success: false, error: 'notebookId 无效' };
-      let items = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId: id }) : [];
-      // 2026-08-22 自愈：同节多份现役设计（历史双份）→ 只留最新确认的一份，其余进回收站；否则课件/微课面板会列出两组节次
-      try {
-        const healed = require('../../services/design-dedupe.service').dedupeNotebookDesigns(db, id);
-        if (healed.length) items = await db.listArtifacts({ notebookId: id });
-      } catch (e) { console.warn('[v2:listConfirmedDesigns] 去重自愈失败（不阻断）：' + e.message); }
-      const designs = items
-        .filter((a) => a.type === 'design_doc' && a.stage === 'design' && a.status !== 'deleted' && a.confirmed)
+      const items = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId: id }) : [];
+      // Listing is read-only. Confirmation-time supersession owns deletion;
+      // read-time dedupe could discard a newer draft in favour of old confirmed data.
+      const designs = designLineage.currentDesigns(items)
+        .filter(designLineage.isUsableDesign)
         .sort((a, b) => {
           const ln = (Number(a.metadata?.lessonNumber) || 0) - (Number(b.metadata?.lessonNumber) || 0);
           if (ln !== 0) return ln;
@@ -341,7 +339,7 @@ function register(ipcMain, getDeps) {
     const nb = notebook || await db.getNotebookById(notebookId);
     const arts = await db.listArtifacts({ notebookId }) || [];
     const ctxArt = arts.filter((a) => a && a.type === 'course_context').sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))[0];
-    const ds = Array.isArray(designs) ? designs : arts.filter((a) => a && a.type === 'design_doc' && a.confirmed);
+    const ds = designLineage.currentDesigns(Array.isArray(designs) ? designs : arts).filter(designLineage.isUsableDesign);
     const refs = (wf && Array.isArray(wf.pptExternalReferences)) ? wf.pptExternalReferences.filter((r) => r && r.confirmed) : [];
     const anchors = vwSvc.seedAnchors({ notebook: nb || {}, courseContext: ctxArt && ctxArt.content, designs: designContent ? [{ content: designContent }].concat(ds) : ds, refs });
     const seeded = { anchors, mode: 'auto', source: 'seed', updatedAt: new Date().toISOString() };
@@ -412,7 +410,7 @@ function register(ipcMain, getDeps) {
       const wf = await db.getWorkflowState(notebookId);
       const arts = await db.listArtifacts({ notebookId }) || [];
       const ctxArt = arts.filter((a) => a && a.type === 'course_context').sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))[0];
-      const designs = arts.filter((a) => a && a.type === 'design_doc' && a.confirmed);
+      const designs = designLineage.currentDesigns(arts).filter(designLineage.isUsableDesign);
       const refs = (wf && Array.isArray(wf.pptExternalReferences)) ? wf.pptExternalReferences.filter((r) => r && r.confirmed) : [];
       const refSubjects = [].concat(...refs.map((r) => (r.structured && Array.isArray(r.structured.subjects)) ? r.structured.subjects : [])).filter((s) => !vwSvc.looksLikePerson(s));   // 2026-09-27 C4-b
       const seed = vwSvc.seedAnchors({ notebook, courseContext: ctxArt && ctxArt.content, designs, refs });
@@ -541,7 +539,6 @@ function register(ipcMain, getDeps) {
         return { success: false, code: refGate.code, noRetry: true, error: refGate.error, data: { missing: refGate.missing } };
       }
       const modules = notebookId ? await db.getModulesByNotebook(notebookId) : [];
-      const aiClient = await createAiClient(payload);
 
       // 2026-05-16 v4.2.0 Phase A'：PPT 工作流顺序重构
       //   新顺序：schedule → design → PPT → lecture
@@ -557,40 +554,21 @@ function register(ipcMain, getDeps) {
       let targetLesson = null;  // 兼容字段，部分代码仍用
       const wantedDesignId = payload.designId ? Number(payload.designId) : null;
       const wantedLessonId = payload.lessonId ? Number(payload.lessonId) : null;
-      const allConfirmedDesigns = notebookId && typeof db.listArtifacts === 'function'
+      const allDesigns = notebookId && typeof db.listArtifacts === 'function'
         ? (await db.listArtifacts({ notebookId, type: 'design_doc', stage: 'design' }))
-            .filter((a) => a.confirmed && a.status !== 'deleted')
         : [];
-
-      if (wantedDesignId) {
-        targetDesign = allConfirmedDesigns.find((a) => Number(a.id) === wantedDesignId) || null;
-      }
-      if (!targetDesign && typeof db.getSessionContext === 'function') {
-        const sessionCtx = await db.getSessionContext(notebookId);
-        const sessionDesignId = Number(sessionCtx?.activeDesignArtifactId) || null;
-        if (sessionDesignId) {
-          targetDesign = allConfirmedDesigns.find((a) => Number(a.id) === sessionDesignId) || null;
-          if (targetDesign) {
-            console.log(`[v2:generatePptPlan] 走会话上下文：activeDesignArtifactId=${sessionDesignId} (第 ${targetDesign.metadata?.lessonNumber} 节·${targetDesign.metadata?.topic})`);
-          }
-        }
-      }
-      if (!targetDesign && allConfirmedDesigns.length === 1) {
-        targetDesign = allConfirmedDesigns[0];
-        console.log(`[v2:generatePptPlan] 唯一确认设计 → 第 ${targetDesign.metadata?.lessonNumber} 节`);
-      }
-      if (!targetDesign && allConfirmedDesigns.length > 1) {
-        return {
-          success: false,
-          error: `检测到 ${allConfirmedDesigns.length} 节已确认教学设计但未指定目标节课。请在顶部面包屑里切到目标节课。`,
-        };
-      }
+      const sessionCtx = typeof db.getSessionContext === 'function' ? await db.getSessionContext(notebookId) : null;
+      targetDesign = designLineage.selectDesign(allDesigns, {
+        designId: wantedDesignId,
+        lessonNumber: Number(payload.lessonNumber || payload.lessonContext?.lessonNumber || payload.lessonMeta?.lessonNumber) || 0,
+        sessionDesignId: sessionCtx?.activeDesignArtifactId,
+      });
 
       // 老 lecture-based 兼容：若没 design 但有 lecture（v4.1.x 老用户）
       if (!targetDesign) {
         const allConfirmedLectures = notebookId && typeof db.listArtifacts === 'function'
           ? (await db.listArtifacts({ notebookId, type: 'lecture_final', stage: 'lecture' }))
-              .filter((a) => a.confirmed && a.status !== 'deleted')
+              .filter((a) => a.confirmed && !a.dirty && a.status !== 'deleted')
           : [];
         if (wantedLessonId) {
           targetLesson = allConfirmedLectures.find((a) => Number(a.id) === wantedLessonId) || null;
@@ -612,6 +590,7 @@ function register(ipcMain, getDeps) {
       }
 
       const courseName = payload.courseName || notebook?.name || '课程';
+      const aiClient = await createAiClient(payload);
       // P6 严重 bug 修复（2026-05-18）：design.handlers 保存时 metadata 是空对象，
       //   lessonMeta 数据全部在 content.lessonMeta。
       //   原代码只读 targetDesign.metadata → 拿到 {} → lessonTotalHours=0 →

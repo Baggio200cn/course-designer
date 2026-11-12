@@ -1,0 +1,63 @@
+'use strict';
+// Real renderer + PPT media retention checks; no model requests.
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const { spawnSync } = require('child_process');
+const sharp = require('sharp');
+const PptxGenJS = require('pptxgenjs');
+const JSZip = require('jszip');
+const svc = require('../src/main/services/slide-gif.service');
+const { addReferenceSlides } = require('../src/main/export/reference-slides');
+const wb = require('../src/main/services/ppt-page-writeback.service');
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yuke-gif-test-'));
+const theme = { confirmed: true, background: '#151B19', textColor: '#F5F1E9', accentColor: '#B79055', titleFont: 'Arial', bodyFont: 'Arial', density: '简洁', layout: '图文分区', marginPercent: 6, contentLayout: 'side-by-side' };
+const page = { id: 'p1', title: '读取、核对、确认', keyContent: ['读取本页资料', '核对已有证据', '由老师确认'], courseTheme: theme, needImage: true };
+(async () => {
+  const output = await svc.render({ page, mode: 'steps', outputDir: path.join(root, 'steps'), duration: 3 });
+  const meta = await sharp(output.animatedImagePath, { animated: true }).metadata();
+  assert(meta.pages > 1 && meta.width === 960 && meta.pageHeight === 540);
+  assert(fs.existsSync(output.animationPosterPath));
+  const pptx = new PptxGenJS(); pptx.layout = 'LAYOUT_WIDE';
+  await addReferenceSlides(pptx, [{ ...page, ...output, imagePath: output.animatedImagePath }], theme);
+  const deck = path.join(root, 'animated.pptx'); await pptx.writeFile({ fileName: deck });
+  const zip = await JSZip.loadAsync(fs.readFileSync(deck));
+  const media = Object.keys(zip.files).filter(x => /^ppt\/media\/.*\.gif$/i.test(x));
+  assert(media.length > 0, 'PPT must embed GIF media instead of a PNG capture');
+  assert((await zip.file(media[0]).async('nodebuffer')).equals(fs.readFileSync(output.animatedImagePath)), 'PPT must retain original GIF bytes');
+  await assert.rejects(svc.render({ page, mode: 'steps', outputDir: path.join(root, 'bad'), duration: 99 }), /2–12/);
+  await assert.rejects(svc.render({ page, mode: 'steps', outputDir: path.join(root, 'cancelled'), duration: 3, cancelled: () => true }), /停止/);
+  assert.throws(() => svc.safeFile(__filename, root), /本课程/);
+  const winExe = path.join(process.env.LOCALAPPDATA || '', 'Microsoft', 'WinGet', 'Links', 'ffmpeg.exe');
+  const exe = process.platform === 'win32' && fs.existsSync(winExe) ? winExe : 'ffmpeg';
+  const video = path.join(root, 'sample.mp4');
+  const made = spawnSync(exe, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=8', '-t', '3', '-threads', '1', '-pix_fmt', 'yuv420p', '-y', video], { windowsHide: true });
+  assert.strictEqual(made.status, 0, String(made.stderr));
+  const converted = await svc.render({ page, mode: 'video', videoPath: video, storageRoot: root, outputDir: path.join(root, 'converted'), duration: 2, start: 0 });
+  assert((await sharp(converted.animatedImagePath, { animated: true }).metadata()).pages > 1);
+  assert(fs.existsSync(video), 'original video must remain');
+  const existing = { ...page, imagePath: output.animatedImagePath, ...output };
+  const incoming = { ...page, imagePath: output.animatedImagePath };
+  wb.mergeStoredImageFields([incoming], new Map([[1, [existing]]]), () => 1);
+  assert.equal(incoming.animationPosterPath, output.animationPosterPath);
+  const replaced = { ...existing, imagePath: output.animationPosterPath };
+  wb.mergeStoredImageFields([replaced], new Map([[1, [existing]]]), () => 1);
+  assert.equal(replaced.animatedImagePath, '', 'full-page save must not retain an old GIF after static replacement');
+  assert.equal(replaced.animationPosterPath, '');
+  assert.equal(replaced.animationMetadata, null);
+  assert(wb.pptPagesContentEqual([existing], [structuredClone(existing)]), 'unchanged GIF save preserves confirmation');
+  for (const field of ['animatedImagePath', 'animationPosterPath', 'animationMetadata']) {
+    const changed = { ...existing, [field]: field === 'animationMetadata' ? { ...existing.animationMetadata, duration: 9 } : '/changed.gif' };
+    assert(!wb.pptPagesContentEqual([existing], [changed]), field + ' changes invalidate confirmation');
+  }
+  const reverseMetadata = { ...existing, animationMetadata: Object.fromEntries(Object.entries(existing.animationMetadata || {}).reverse()) };
+  assert(wb.pptPagesContentEqual([existing], [reverseMetadata]), 'JSONB key order does not invalidate confirmation');
+  const staticDeck = new PptxGenJS(); staticDeck.layout = 'LAYOUT_WIDE';
+  // Legacy stale fields must also be harmless before the next save cleans them.
+  await addReferenceSlides(staticDeck, [{ ...existing, imagePath: output.animationPosterPath }], theme);
+  const staticFile = path.join(root, 'static-replacement.pptx'); await staticDeck.writeFile({ fileName: staticFile });
+  const staticZip = await JSZip.loadAsync(fs.readFileSync(staticFile));
+  assert(!Object.keys(staticZip.files).some(x => /^ppt\/media\/.*\.gif$/i.test(x)), 'new static image wins over stale GIF in export');
+  console.log(JSON.stringify({ ok: true, frames: meta.pages, bytes: fs.statSync(output.animatedImagePath).size, gifMedia: media, artifacts: root }, null, 2));
+})().catch(e => { console.error(e); process.exitCode = 1; });

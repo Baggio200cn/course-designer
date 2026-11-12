@@ -14,6 +14,7 @@ const api = window.electronAPI;
 
 export default function LectureChatPanel({
   notebookId,
+  sourceBinding,
   lessonMeta,
   currentScript,          // 当前讲稿全文
   onScriptPatch,          // (newScript) => void，patch 应用到讲稿
@@ -45,14 +46,14 @@ export default function LectureChatPanel({
       let kind = 'text';
       if (ext === 'docx') {
         // 2026-09-29：读文件走 file-ingest 唯一实现（不再逐字节拼 base64；>20MB 走 /api/upload）；上限沿用解析器原默认
-        const _rf = await readFileToText(file, api, { maxChars: 5000 });
+        const _rf = await readFileToText(file, api, { maxChars: 60001 });
         const res = _rf.ok ? { success: true, data: { text: _rf.text } } : { success: false, error: _rf.error };
         if (!res?.success) throw new Error(res?.error || 'docx 解析失败');
         content = res.data?.text || '';
         kind = 'docx';
       } else if (ext === 'pptx') {
         // 2026-09-29：读文件走 file-ingest 唯一实现（不再逐字节拼 base64；>20MB 走 /api/upload）；上限沿用解析器原默认
-        const _rf = await readFileToText(file, api, { maxChars: 8000 });
+        const _rf = await readFileToText(file, api, { maxChars: 60001 });
         const res = _rf.ok ? { success: true, data: { text: _rf.text } } : { success: false, error: _rf.error };
         if (!res?.success) throw new Error(res?.error || 'pptx 解析失败');
         content = res.data?.text || '';
@@ -60,7 +61,7 @@ export default function LectureChatPanel({
       } else if (ext === 'pdf') {
         if (typeof api.readPdfContent !== 'function') throw new Error('PDF 解析尚未启用（D6.4 待加）');
         // 2026-09-29：读文件走 file-ingest 唯一实现（不再逐字节拼 base64；>20MB 走 /api/upload）；上限沿用解析器原默认
-        const _rf = await readFileToText(file, api, { maxChars: 8000 });
+        const _rf = await readFileToText(file, api, { maxChars: 60001 });
         const res = _rf.ok ? { success: true, data: { text: _rf.text } } : { success: false, error: _rf.error };
         if (!res?.success) throw new Error(res?.error || 'pdf 解析失败');
         content = res.data?.text || '';
@@ -68,7 +69,7 @@ export default function LectureChatPanel({
       } else if (['png', 'jpg', 'jpeg', 'webp', 'bmp'].includes(ext)) {
         if (typeof api.readImageOcr !== 'function') throw new Error('图片 OCR 尚未启用（D6.4 待加 vision endpoint）');
         // 2026-09-29：读文件走 file-ingest 唯一实现（不再逐字节拼 base64；>20MB 走 /api/upload）；上限沿用解析器原默认
-        const _rf = await readFileToText(file, api, { maxChars: 8000 });
+        const _rf = await readFileToText(file, api, { maxChars: 60001 });
         const res = _rf.ok ? { success: true, data: { text: _rf.text } } : { success: false, error: _rf.error };
         if (!res?.success) throw new Error(res?.error || '图片 OCR 失败');
         content = res.data?.text || '';
@@ -79,7 +80,8 @@ export default function LectureChatPanel({
       } else {
         throw new Error(`不支持的格式 .${ext}（支持：docx/pptx/pdf/png/jpg/txt/md/csv/json）`);
       }
-      if (content.length > 8000) content = content.slice(0, 8000) + '\n…（截断）';
+      if (!content.trim()) throw new Error('未解析到正文，请检查文件或提供文本版本');
+      if (content.length > 60000) throw new Error('本文件超过6万字，请按本节相关内容拆分后上传；本次未采用截断内容');
       setAttachments(prev => [...prev, { name: file.name, kind, content, charCount: content.length }]);
       showFeedback('success', `✅ 已加入 ${file.name}（${content.length} 字）`);
     } catch (err) {
@@ -114,6 +116,7 @@ export default function LectureChatPanel({
     try {
       const res = await api.lessonChatPatchV2({
         notebookId,
+        sourceBinding,
         lessonMeta,
         currentScript,
         instruction: instruction.trim(),
@@ -123,7 +126,7 @@ export default function LectureChatPanel({
       const newScript = res.data?.newScript || '';
       if (!newScript || newScript.length < 200) throw new Error('AI 返回的讲稿过短');
       // 应用到讲稿
-      if (typeof onScriptPatch === 'function') onScriptPatch(newScript);
+      if (typeof onScriptPatch === 'function') await onScriptPatch(newScript, res.data?.qualityMeta, res.data?.sourceBinding);
       // 加修改历史
       setHistory(prev => [
         { time: new Date(), instruction: instruction.trim(), attachments: attachments.map(a => a.name), beforeLength, afterLength: newScript.length, success: true },

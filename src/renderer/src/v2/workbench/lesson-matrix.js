@@ -23,6 +23,7 @@ export const PRODUCT_NAME = Object.fromEntries(PRODUCTS);
 
 /** 任务通道 → 产物（用于圆点"在跑"态与任务台的中文标签） */
 export const CHANNEL_PRODUCT = {
+  'v2:generateSlideGif': 'ppt', 'v2:lectureAddSource': 'lecture',
   'v2:microPlannerChat': 'video',
   'v2:microPlannerBatchItem': 'video',
   'v2:generateDesign': 'design', 'v2:importDesign': 'design',
@@ -39,6 +40,7 @@ export const CHANNEL_PRODUCT = {
   'v2:buildVisualWorld': 'ppt', 'v2:adoptWebMaterial': 'material', 'v2:extractWebText': 'material', 'v2:readImageOcr': 'material', 'v2:searchGapCandidates': 'material', 'v2:generateFrameworkInfographic': 'design',
 };
 export const CHANNEL_LABEL = {
+  'v2:generateSlideGif': '课件动图制作', 'v2:lectureAddSource': '讲稿补充资料',
   'v2:microPlannerChat': '微课片头策划',
   'v2:microPlannerBatchItem': '微课片头候选',
   'v2:generateDesign': '教学设计', 'v2:importDesign': '导入教学设计',

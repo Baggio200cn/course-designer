@@ -660,8 +660,9 @@ const fakeDb = {
   console.log('B25. C14 讲稿挂素材池 + 按课文件直连');
   {
     const lh = read('src/main/ipc/v2/lesson.handlers.js');
-    ok(/专题讲义素材：/.test(lh) && /retrieveForLessonAsync/.test(lh),
-      'C14 讲稿生成接素材池检索（与①审计同源；2026-10-04 专题讲义只剩生成入口一处）');
+    const prep25 = read('src/main/services/lecture-preparation.service.js');
+    ok(/preparationService\.prepareAsync/.test(lh) && /preparationService\.render\(preparation\)/.test(lh) && /retrieveForLessonAsync/.test(prep25) && /purposes:\['content'\]/.test(prep25),
+      'C14 讲稿生成接逐页素材检索，框架与来源共同注入生成请求');
     ok(/textbookRetrieval: retrievalMeta/.test(lh),
       'C14 检索回执随返回值给前端（输入不再黑箱）');
     const trs = read('src/main/services/textbook-retrieval.service.js');
@@ -742,8 +743,8 @@ const fakeDb = {
     ok(/if \(summary\) slide.addText/.test(read('src/main/export/reference-slides.js')), '导语缺失留空，不绘制模板空话');
     // 2026-08-11 硬拦误报挖出的旧雷：骨架读 artifact.pages，真实存储是 content.pptPages
     const lh27 = read('src/main/ipc/v2/lesson.handlers.js');
-    ok(/pptArtifact\?\.content\?\.pptPages/.test(lh27) && /lt\.pptDigestText\(pptPagesArr\)/.test(lh27),
-      '讲稿读本节课件页走 content.pptPages（2026-10-04 起只给讲稿提纲核对覆盖，不按页写）');
+    ok(/pptArtifact\?\.content\?\.pptPages/.test(lh27) && /preparationService\.render\(preparation\)/.test(lh27) && /ppt\?\.content\?\.pptPages/.test(read('src/main/services/lecture-preparation.service.js')),
+      '讲稿读本节 content.pptPages，由逐页准备服务保持课件顺序并注入来源');
     // 2026-08-11 方案A（老师拍板）：页级参考图
     const rt28 = read('src/main/v2/runtime.js');
     ok(/page\.referenceImagePath/.test(rt28) && /本页参考图启用（优先于整门课参考）/.test(rt28),
@@ -1034,7 +1035,9 @@ const fakeDb = {
       {
         const af = require(path.resolve(ROOT, 'src/main/services/lecture-autofix.service.js'));
         const ins = af.buildFixInstruction({ code: 'narration-short', detail: '口播 3800 字偏少' }, { hours: 2 });
-        ok(/4000-6000 字/.test(ins) && /页级结构/.test(ins), '行为：字数修复指令含新阈值区间+保结构铁律');
+        ok(/讲述时间待补/.test(ins) && /不得按总学时强行凑字/.test(ins) && /页级结构/.test(ins), '行为：未分配讲授时间不按学时凑字，保留页级结构');
+        const allocated = af.buildFixInstruction({code:'narration-short'}, {speechBudget:{status:'ready',speakingMinutes:20,rateCharsPerMinute:180,targetChars:3600,minChars:3000,maxChars:4000}});
+        ok(/20 分钟/.test(allocated) && /3600 字/.test(allocated) && /3000–4000 字/.test(allocated), '行为：字数修复采用实际讲授预算与语速假设');
         const combo = af.buildCombinedInstruction([
           { code: 'CIT3', detail: 'x' }, { code: 'topic-mismatch', detail: 'y' },
         ], { hours: 2 });
@@ -1425,7 +1428,7 @@ const fakeDb = {
         const done = await dd.dedupeNotebookDesigns(fakeDb, 9, { keepId: 2 });
         ok(done.length === 1 && writes[0].id === 1 && writes[0].status === 'deleted' && writes[0].confirmed === false && writes[0].deletedReason === 'superseded' && writes[0].supersededBy === 2, '行为：顶旧=软删进回收站（status=deleted, deletedReason=superseded, supersededBy），可恢复不丢数据');
         const dh54 = read('src/main/ipc/v2/design.handlers.js'); const ph54 = read('src/main/ipc/v2/ppt.handlers.js');
-        ok(/dedupeNotebookDesigns\(db, notebookId, \{ keepId: artifactId \}\)/.test(dh54) && /dedupeNotebookDesigns\(db, id\)/.test(ph54), '接线：confirmDesign 确认即顶旧；listConfirmedDesigns 进课件阶段自愈历史双份');
+        ok(/dedupeNotebookDesigns\(db, notebookId, \{ keepId: artifactId \}\)/.test(dh54) && /designLineage\.currentDesigns\(items\)/.test(ph54) && /filter\(designLineage\.isUsableDesign\)/.test(ph54) && !/dedupeNotebookDesigns\(db, id\)/.test(ph54), '接线：确认时顶旧；设计列表只读选择最新有效版本，不删除较新草稿');
         // 2026-08-22 老师「课件有知识点被遗漏，如何在精修中修改」：INV9 → AI 补漏（extend/insert）→ 落库未确认 → 精修审
         const cf = require(path.join(ROOT, 'src/main/services/ppt-coverage-fix.service.js'));
         ok(!/createAiClient|chatJson/.test(read('src/main/services/ppt-coverage-fix.service.js')) && require('fs').existsSync(path.join(ROOT, 'prompts/ppt-coverage-fix.md')), '补漏：服务零 AI（组 prompt/校验/应用确定性），prompt 在 prompts/（H5）');
@@ -1558,7 +1561,7 @@ const fakeDb = {
         ok(af58.isFixable('INV10-next') && af58.isFixable('INV11-opening') && /预告/.test(af58.buildFixInstruction({ code: 'INV10-next', detail: 'x' })) && /开场/.test(af58.buildFixInstruction({ code: 'INV11-opening', detail: 'x' })), '三期：INV10-next / INV11-opening 可自动修（补预告 / 改写开场）');
         const br58 = read('src/main/services/batch-review.service.js'); const lh58 = read('src/main/ipc/v2/lesson.handlers.js');
         // 2026-09-30 D1 改口：讲稿注入的 opts 多了本链环节（{ artifacts, stage: 'lecture' }，老师偏好按环节过滤）
-        ok(br58.includes('allArtifacts: artifacts }') && br58.includes('{ artifacts: allArtifacts }') && br58.includes('课件也查课程级事实') && /\{ artifacts(, stage: 'lecture')? \}/.test(lh58) && (lh58.match(/courseFactsTextFor\(notebook, lessonMeta\.lessonNumber, /g) || []).length >= 1,   // 2026-10-04 正式稿不再重组上下文，剩生成入口一处
+        ok(br58.includes('allArtifacts: artifacts }') && br58.includes('{ artifacts: allArtifacts }') && br58.includes('课件也查课程级事实') && /\{ artifacts, stage: 'lecture' \}/.test(lh58) && /const _ln = lessonMeta\.lessonNumber/.test(lh58) && /courseFactsTextFor\(notebook, _ln, allArtifacts\)/.test(lh58),
           '三期：复核把全部产物传给讲稿检查（INV11 需要）；课件复核接 INV8/INV13；讲稿生成注入带其他节开场句');
         // 术语正式名：更短子串优先
         const ma58 = require(path.join(ROOT, 'src/main/services/material-annotate.service.js'));
@@ -1868,7 +1871,7 @@ const fakeDb = {
           ok(r0.receipt && r0.receipt.materials === 0 && r0.receipt.matchedSegments === 0 && r0.receipt.reason.length > 0, 'F103行为：无素材 → 回执 matchedSegments=0 且带原因');
           const r1 = tr103.retrieveForLesson([{ fileName: '第1课_机器视觉概述.md', kind: '教材原文', purposes: ['content'], text: '机器视觉是让机器看懂世界的技术。\n\n工业相机与镜头是采集环节的核心。\n\n光源决定成像质量。' }], { topic: '机器视觉', keyPoints: ['工业相机'], lessonNumber: 1 });
           ok(r1.receipt && r1.receipt.matchedSegments > 0 && r1.receipt.matchedFiles === 1 && typeof r1.receipt.dropped === 'number' && r1.receipt.reason === '', `F103行为：命中 → 回执 {matchedFiles:1, matchedSegments:${r1.receipt && r1.receipt.matchedSegments}, dropped, reason:''}`);
-          ok(/textbookRetrieval: retrievalMeta/.test(lh103) && /\.\.\.\(hit\.receipt \|\| \{\}\)/.test(lh103), 'F103（P1-4）：讲稿生成返回检索回执（2026-10-04 正式稿不再检索）');
+          ok(/textbookRetrieval: retrievalMeta/.test(lh103) && /passages:preparation\.outline\.reduce/.test(lh103) && /reason:preparation\.gaps\.length/.test(lh103) && /sourceFingerprint:preparation\.sourceFingerprint/.test(lh103), 'F103（P1-4）：讲稿返回逐页实际来源数量、缺料原因和来源指纹');
           ok(/textbookReceipt/.test(read('src/main/script/ppt-pipeline-v2.js')) && /textbookReceipt: \(rawPlan && rawPlan\.textbookReceipt\) \|\| null/.test(read('src/main/ipc/v2/ppt.handlers.js')), 'F103（P1-4）：课件大纲返回回执（没素材 / 零命中都写明原因）');
           ok(/const tkrWarn = tkr && !\(tkr\.matchedSegments > 0\)/.test(read('src/renderer/src/v2/V2App.jsx')), 'F103（P1-4）：课件批量把零命中写进本节 warn（不冒充引用了教材）');
         }
@@ -3118,9 +3121,10 @@ const fakeDb = {
           'F68行为：命中章节标题时，其下内容段（含子小节 ###）一并纳入——不再只捞到标题');
           ok(!/这一段与查询无关|这节也无关/.test(txt68),
           'F68行为：同级/更高级标题即本节结束，不越界吃隔壁章节内容');
-          ok(read('src/main/ipc/v2/lesson.handlers.js').includes('minPassages: 18')
-            && read('src/main/ipc/v2/lesson.handlers.js').includes('maxChars: 9000'),
-          'F68：讲稿检索预算（2026-10-04 专题讲义按整节重难点检索：9000 字、段落保底 18）');
+          const prep68 = read('src/main/services/lecture-preparation.service.js');
+          ok(/minPassages:2/.test(prep68) && /maxChars:Math\.max\(250,Math\.min\(1600,Math\.floor\(20000/.test(prep68)
+            && /pageOptions\(pages\.length\)/.test(prep68) && /Math\.min\(2,pages\.length\)/.test(prep68),
+          'F68：逐页检索按页数分配来源预算，保底2段且最多2路并发');
         }
         // ── F69（CIT4 页级素材覆盖率——CIT1-3 查不到的"整页零引用"盲区）──────────
         {
@@ -3195,8 +3199,8 @@ const fakeDb = {
         // ── F81（老师实测断连丢稿：服务端保底落库 + 断连识别补全）────────────────────
         {
           const lh81 = read('src/main/ipc/v2/lesson.handlers.js');
-          ok(lh81.includes('专题讲义落库失败') && /source: 'v2:lessonGenerateDraft\(topic\)'/.test(lh81),
-          'F81：讲稿生成成功即服务端落库（此前只靠前端收到响应后保存，断连＝白烧一次调用）');
+          ok(lh81.includes('讲稿已生成但保存失败') && /source: 'v2:lessonGenerateDraft\(topic\)'/.test(lh81) && /setCheckpoint\(\{ savedLessonId: savedId \}\)/.test(lh81),
+          'F81：讲稿服务端落库并留恢复检查点，保存失败不能报告成功');
           ok(/lessonId: savedId \|\| undefined/.test(lh81),
           'F81：回传 lessonId，前端后续保存走幂等更新而非新建（防重复产物）');
           ok(/if \(savedId && typeof db\.updateArtifact === 'function'\)[\s\S]{0,600}db\.createArtifact/.test(lh81),
@@ -3541,8 +3545,8 @@ const fakeDb = {
         '无标签超40页疑似聚合拒写（先于 INV2 给可操作报错）');
       ok(/聚合视图按节拆分写回/.test(rt37) && /_lnGroups\.size >= 1/.test(rt37),
         '聚合视图保存按节拆分写回各节产物（本体铁律：ppt_outline 落库必须按节）');
-      ok(/confirmed: Boolean\(ex\?\.confirmed\)/.test(rt37) && /metadata: \{ \.\.\.\(ex\?\.metadata \|\| \{\}\), lessonNumber: ln \}/.test(rt37),
-        '拆分写回保留各节确认状态与节课元数据（配图更新不降级确认、不冲掉学时信息）');
+      ok(/const keepConfirmed = Boolean\(ex\?\.confirmed && !ex\?\.dirty/.test(rt37) && /pptPagesContentEqual\(lessonPages, ex\.content/.test(rt37) && /confirmed: keepConfirmed/.test(rt37) && /metadata: \{ \.\.\.\(ex\?\.metadata \|\| \{\}\), lessonNumber: ln \}/.test(rt37),
+        '拆分写回保留节课元数据，仅内容相同且未过期时保留确认；修改内容撤销旧确认');
       ok(/refKey: '',\s*\/\/ 不动 currentArtifactRefs/.test(rt37.replace(/\s+/g, ' ')) || /refKey: ''/.test(rt37),
         '拆分写回不动 refKey 指针（避免被最后一节劫持）');
 

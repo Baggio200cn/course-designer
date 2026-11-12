@@ -14,7 +14,7 @@
  *   ⑤ 单一判定入口（全局铁律 6）：学校正则只在 gztextile.json；teaching-mode 无正则字面量；resolveNormPack 只被门面调用；
  *      消费文件不直接 require norm-pack；units 不被任何代码读取（H14：只在老师显式选包时写入课程，C3）
  *   ⑥ 变异自证：把包数据改坏（删别名 / 放开 domainOnlyWhenSchoolEmpty / 改默认版式 / 改信息图版式）→ ③ 的比对必须抓到
- *   ⑦ verify-teaching-mode 原 88 条全过；gate 串了 verify-norm-golden 与本门禁
+ *   ⑦ verify-teaching-mode 全过且不减少原覆盖数；gate 串了 verify-norm-golden 与本门禁
  * 不调 AI、不碰库。
  */
 const fs = require('fs');
@@ -216,7 +216,7 @@ function diffCount(tmA, tmB, corpus) {
   console.log('\n⑦ 旧门禁与 gate 接线');
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts/verify-teaching-mode.js')], { cwd: ROOT, encoding: 'utf8', timeout: 300000 });
   const m = String(r.stdout || '').match(/结果：(\d+)\/(\d+) 通过/);
-  ok(r.status === 0 && m && m[1] === '88' && m[2] === '88', `verify-teaching-mode 原 88 条全过（实得 ${m ? m[1] + '/' + m[2] : '无结果行'}，退出码 ${r.status}）`);
+  ok(r.status === 0 && m && Number(m[1]) >= 88 && m[1] === m[2], `verify-teaching-mode 全部通过且不少于原 88 条（实得 ${m ? m[1] + '/' + m[2] : '无结果行'}，退出码 ${r.status}）`);
   const gate = JSON.parse(read('package.json')).scripts['verify:gate'];
   const iTm = gate.indexOf('verify-teaching-mode.js'); const iGold = gate.indexOf('verify-norm-golden.js'); const iPack = gate.indexOf('verify-norm-pack.js');
   ok(iTm > 0 && iGold > iTm && iPack > iGold, 'verify:gate 串了 verify-teaching-mode → verify-norm-golden（金样逐字）→ verify-norm-pack');

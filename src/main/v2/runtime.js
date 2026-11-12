@@ -850,6 +850,8 @@ function createV2Runtime(deps = {}) {
                 console.error(`[v2:savePptStage] ⛔ 第${ln}节分组 ${lessonPages.length} 页超单节上限——疑似历史污染标签回写，已跳过该节（请在①重新生成第${ln}节文本覆盖清洗）`);
                 continue;
               }
+              const keepConfirmed = Boolean(ex?.confirmed && !ex?.dirty
+                && require('../services/ppt-page-writeback.service').pptPagesContentEqual(lessonPages, ex.content && (ex.content.pptPages || ex.content.pages)));
               splitArtifacts.push(await upsertStageArtifact(notebookId, {
                 refKey: '',                       // 不动 currentArtifactRefs（避免指针被最后一节劫持）
                 lessonNumber: ln,
@@ -859,8 +861,8 @@ function createV2Runtime(deps = {}) {
                 // lessonContext/metadata 保留各节现状——聚合保存只更新页面（配图路径等），不冲掉节课信息
                 content: { ...normalized, pptPages: lessonPages, lessonContext: ex?.content?.lessonContext || null },
                 format: 'json',
-                status: ex?.status || 'edited',
-                confirmed: Boolean(ex?.confirmed),   // 配图更新不降级已确认节的确认状态
+                status: keepConfirmed ? 'confirmed' : 'edited',
+                confirmed: keepConfirmed,
                 previewText: normalized.pptOutline.slice(0, 120),
                 quality,
                 reviewReasons: quality.reviewReasons,
@@ -876,11 +878,13 @@ function createV2Runtime(deps = {}) {
           } else {
             // 2026-10-02 老师拍板 3A：库里本节已确认、这次来的页内容没变（导出前的保存）→ 不降级确认状态
             let _keepConfirmed = false;
+            let _existingPptMetadata = {};
             if (_saveLessonNo > 0) {
               try {
                 const wb = require('../services/ppt-page-writeback.service');
                 const ex = await wb.outlineFor(db, notebookId, _saveLessonNo);
-                _keepConfirmed = Boolean(ex && ex.confirmed && wb.pptPagesContentEqual(normalized.pptPages, ex.content && (ex.content.pptPages || ex.content.pages)));
+                _existingPptMetadata = ex?.metadata || {};
+                _keepConfirmed = Boolean(ex && ex.confirmed && !ex.dirty && wb.pptPagesContentEqual(normalized.pptPages, ex.content && (ex.content.pptPages || ex.content.pages)));
                 if (_keepConfirmed) console.log(`[v2:savePptStage] 第${_saveLessonNo}节内容未改 → 保留已确认状态（导出前保存不再取消确认）`);
               } catch (e) { console.warn('[v2:savePptStage] 确认状态比对失败（按编辑过处理）：' + e.message); }
             }
@@ -902,15 +906,17 @@ function createV2Runtime(deps = {}) {
               userInitiated,  // Phase-6 M2.2
               // 2026-05-17 v4.2.0：节课信息持久化到 metadata（供 confirmPpt 学时验证 fallback）
               metadata: _lcPayload && (_lcPayload.lessonNumber || _totalH > 0) ? {
+                ..._existingPptMetadata,
                 lessonNumber: _lcPayload.lessonNumber || 0,
                 topic: _lcPayload.topic || '',
                 chapter: _lcPayload.chapter || '',
                 theoryHours: _theoryH,
                 practiceHours: _practiceH,
                 totalHours: _totalH,
-                designId: _lcPayload.designId || null,
-                lessonId: _lcPayload.lessonId || null,
-                lessonContext: _lcPayload,
+                designId: _existingPptMetadata.designId || _existingPptMetadata.lessonContext?.designId || _lcPayload.designId || null,
+                lessonId: _existingPptMetadata.lessonId || _lcPayload.lessonId || null,
+                lessonContext: { ...(_existingPptMetadata.lessonContext || {}), ..._lcPayload,
+                  designId: _existingPptMetadata.designId || _existingPptMetadata.lessonContext?.designId || _lcPayload.designId || null },
               } : undefined,
             });
           }
@@ -1081,6 +1087,13 @@ function createV2Runtime(deps = {}) {
           }
           const pptForceAccepted = !quality.valid && userForceAccept;
 
+          // Confirmation preserves the recorded generation source; it must not
+          // silently relabel an old outline as generated from the active design.
+          const confirmedPptBefore = confirmLessonNumber > 0
+            ? await require('../services/ppt-page-writeback.service').outlineFor(db, notebookId, confirmLessonNumber)
+            : null;
+          const confirmedPptMetadata = confirmedPptBefore?.metadata || {};
+
           const outlineArtifact = await upsertStageArtifact(notebookId, {
             refKey: 'pptOutlineId',
             // 2026-06-07：按节持久化——传 lessonNumber 后，每节得各自的 ppt_outline，
@@ -1098,7 +1111,10 @@ function createV2Runtime(deps = {}) {
             previewText: normalized.pptOutline.slice(0, 120),
             // 携带本节元信息（学时/节次），供下游按节取源 + 重启后兜底
             metadata: confirmLessonNumber > 0
-              ? { lessonNumber: confirmLessonNumber, lessonContext: payload?.lessonContext || { lessonNumber: confirmLessonNumber, totalHours: lessonHours } }
+              ? { ...confirmedPptMetadata, lessonNumber: confirmLessonNumber,
+                  lessonContext: { ...(confirmedPptMetadata.lessonContext || {}),
+                    ...(payload?.lessonContext || { lessonNumber: confirmLessonNumber, totalHours: lessonHours }),
+                    designId: confirmedPptMetadata.designId || confirmedPptMetadata.lessonContext?.designId || null } }
               : undefined,
             quality,
             reviewReasons: quality.reviewReasons,

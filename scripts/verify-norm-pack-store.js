@@ -106,7 +106,8 @@ function partStatic() {
   }
   const bad = sites.filter((s) => !s.ok);
   for (const s of sites) console.log(`     ${s.ok ? '·' : '✗'} ${s.file}:${s.line} ${s.fn}(${String(s.arg).replace(/\s+/g, ' ').slice(0, 70)}) → ${s.kind}`);
-  ok(sites.length >= 18 && bad.length === 0, `${sites.length} 处调用全部可达 normPack（对象字面量带 normPack / 库里的课程对象 / ${Object.keys(PARAM_EXCEPTIONS).length} 处形参透传例外）${bad.length ? ' ← 不可达 ' + bad.map((b) => `${b.file}:${b.line}`).join(', ') : ''}`);
+  // 讲稿已改为继承确认设计的实际环节，不再额外判定五段；其继承行为由 teaching-mode 门禁覆盖。
+  ok(sites.length >= 17 && bad.length === 0, `${sites.length} 处调用全部可达 normPack（对象字面量带 normPack / 库里的课程对象 / ${Object.keys(PARAM_EXCEPTIONS).length} 处形参透传例外）${bad.length ? ' ← 不可达 ' + bad.map((b) => `${b.file}:${b.line}`).join(', ') : ''}`);
   // 例外理由成立：exportCoursePpt 调用方都带 notebook 键；pptPayloadFromDb 调用方传 sx.notebook 且段上下文从库取课程
   const callers = ['src/main/ipc/export.handlers.js', 'src/main/ipc/workbench.handlers.js', 'src/main/services/auto-archive.service.js'];
   const exportCalls = callers.flatMap((f) => { const s = stripComments(read(f)); const out = []; const re = /exportCoursePpt\(\{/g; let m; while ((m = re.exec(s))) out.push(argsAt(s, m.index + 'exportCoursePpt'.length)[0]); return out; });

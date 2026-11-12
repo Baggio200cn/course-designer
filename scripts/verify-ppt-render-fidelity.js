@@ -354,7 +354,7 @@ async function partDiagram() {
   const ig = read('src/main/services/image-generator.service.js');
   ok(/buildDiagramHtml\(diagram, \{ showTitle: !isPpt, courseTheme \}\)/.test(ig) && /renderHtmlToPngBuffer\(html, 1280, isPpt \? 240 : 840\)/.test(ig), '课件页流程图：沿用确认主题、不画自带标题、按内容高度渲染（下限 240）');
   ok(/imageSource: selected\.isDiagram \? 'diagram' : ''/.test(read('src/main/v2/runtime.js')), '出图入口回传页记 imageSource（diagram / 文生图显式写空）');
-  ok(/'imageSource'\]/.test(read('src/main/services/ppt-page-writeback.service.js')) && /imageSource: got\.imageSource === 'diagram' \? 'diagram' : ''/.test(read('src/main/ipc/v2/image-batch-run.handlers.js')), '配图运行单写回 + 保存补图：imageSource 与图同组');
+  ok(require('../src/main/services/ppt-page-writeback.service.js').IMAGE_FIELDS.includes('imageSource') && /imageSource: got\.imageSource === 'diagram' \? 'diagram' : ''/.test(read('src/main/ipc/v2/image-batch-run.handlers.js')), '配图运行单写回 + 保存补图：imageSource 与图同组（不依赖字段排列末位）');
   ok(/if \(page\.imageSource === 'diagram'\) extras\.imageSource = 'diagram';/.test(read('src/main/index.js')), 'normalizePptPage 白名单收 imageSource（只收 diagram）');
   ok(/merged\.diagram == null && merged\.imageSource === 'diagram'\) merged\.imageSource = ''/.test(read('src/main/ipc/v2/ppt.handlers.js')), '单页重生没了 diagram → 来源标记作废（回到全幅 + 要点）');
   ok(sp.isDiagramImagePage({ imageSource: 'diagram', imagePath: 'C:/x/ppt-diagram-render-1.png' }) && !sp.isDiagramImagePage({ imageSource: 'diagram', imagePath: 'C:/x/photo.png' }) && !sp.isDiagramImagePage({ imagePath: 'C:/x/ppt-diagram-render-1.png' }), '流程图页认定：来源标记 + 代码渲染产物文件名，两者都要');

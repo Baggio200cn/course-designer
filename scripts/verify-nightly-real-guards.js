@@ -40,6 +40,11 @@ console.log = console.warn = console.error = () => {};
       assert.equal(gate.data.ok, true); assert.deepEqual(gate.data.counts, { style: 1, content: 1, imageStyle: 1 });
       const b1 = await call('v2:generatePptPlan', payload);
       assert.equal(expectedRejection('B1', b1), true, b1.error);
+      assert.equal(expectedRejection('B1', { ...b1, success: true }), false, '成功响应不能充当拒答证据');
+      assert.equal(expectedRejection('B2', b1), false, '设计闸门不能充当课件闸门证据');
+      for (const error of ['NETWORK_FORBIDDEN_IN_GATE', '教学设计模型调用超时', 'PPT参考资料缺失']) {
+        assert.equal(expectedRejection('B1', { success: false, error }), false, '基础设施或其他闸门不能算设计拒答通过');
+      }
       const b2 = await call('v2:quizGenerate', payload);
       assert.equal(expectedRejection('B2', b2), true, b2.error);
       assert.equal(fetches, 0, '前置拒答不调用模型');
