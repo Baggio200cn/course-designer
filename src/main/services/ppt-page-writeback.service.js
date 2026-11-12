@@ -10,7 +10,11 @@
  *      （2026-09-27 起只在运行单在跑时生效；2026-10-01 起常开，「同一页」判定见下方）
  */
 // 2026-10-01：imageSource（配图来源，diagram = 代码渲染流程图）与图同组写回 / 补回——图换了来源标记跟着换
-const IMAGE_FIELDS = ['imagePath', 'imageUrl', 'compositeImagePath', 'imageSource'];
+const IMAGE_FIELDS = ['imagePath', 'imageUrl', 'compositeImagePath', 'imageSource', 'animatedImagePath', 'animationPosterPath', 'animationMetadata', 'cutoutImagePath'];
+function clearMismatchedAnimation(page) {
+  if (!page || !page.animatedImagePath || norm(page.animatedImagePath) === norm(page.imagePath)) return;
+  page.animatedImagePath = ''; page.animationPosterPath = ''; page.animationMetadata = null;
+}
 const locks = new Map();   // 产物 id → Promise 链
 
 function withLock(key, fn) {
@@ -43,7 +47,11 @@ async function patchPptPage(db, { notebookId, lessonNumber, pageId, pageNumber =
     if (idx < 0) return { ok: false, reason: '课件里找不到这一页（可能已重新生成）' };
     const clean = {};
     for (const k of [...IMAGE_FIELDS, 'imagePrompt']) if (patch[k] !== undefined) clean[k] = patch[k];
+    if (((Object.hasOwn(clean, 'imagePath') && clean.imagePath !== pages[idx].imagePath) || (clean.imageUrl && clean.imageUrl !== pages[idx].imageUrl)) && !Object.hasOwn(clean, 'animatedImagePath')) {
+      clean.animatedImagePath = ''; clean.animationPosterPath = ''; clean.animationMetadata = null;
+    }
     const nextPages = pages.slice(); nextPages[idx] = { ...pages[idx], ...clean };
+    clearMismatchedAnimation(nextPages[idx]);
     if (norm(clean.compositeImagePath)) delete nextPages[idx]._compositeStale;   // 2026-10-01 写回了新合成图 → 作废标记解除
     const key = Array.isArray(content.pptPages) ? 'pptPages' : 'pages';
     await db.updateArtifact(Number(fresh.id), { content: { ...content, [key]: nextPages } });
@@ -139,7 +147,11 @@ function mergeStoredImageFields(pages, storedByLesson, lessonOf = () => 0) {
       } else if (!stale && inImg && inImg === norm(s.imagePath) && !norm(p.compositeImagePath) && norm(s.compositeImagePath)) {
         p.compositeImagePath = s.compositeImagePath; touched = true;
       }
+      if (inImg && inImg === norm(s.imagePath) && norm(s.animatedImagePath)) {
+        for (const k of ['animatedImagePath', 'animationPosterPath', 'animationMetadata']) if (!p[k] && s[k]) { p[k] = s[k]; touched = true; }
+      }
     }
+    clearMismatchedAnimation(p);
     if (touched) n += 1;
   });
   return n;
@@ -175,7 +187,7 @@ async function preserveServerImages(db, notebookId, pages, opts = {}) {
  *   规则：库里本节是已确认的，且这次来的页与库里逐页内容相同（页数 + 下列字段）→ 保存不降级确认状态；
  *   改了任何一个字段 → 照旧按「编辑过、待确认」存（改过的内容需要老师重新确认）。
  */
-const CONFIRM_KEEP_FIELDS = ['pageType', 'title', 'subtitle', 'keyContent', 'speakerNotes', 'imagePrompt', 'imageCaption', 'layoutType', 'imagePath', 'imageUrl', 'compositeImagePath', 'imageSource'];
+const CONFIRM_KEEP_FIELDS = ['pageType', 'title', 'subtitle', 'keyContent', 'speakerNotes', 'dataPoint', 'caseExample', 'interactionPrompt', 'imagePrompt', 'imageCaption', 'layoutType', 'imagePath', 'imageUrl', 'compositeImagePath', 'imageSource', 'animatedImagePath', 'animationPosterPath', 'animationMetadata'];
 function pptPagesContentEqual(a, b) {
   const x = Array.isArray(a) ? a : []; const y = Array.isArray(b) ? b : [];
   if (!x.length || x.length !== y.length) return false;
@@ -183,7 +195,9 @@ function pptPagesContentEqual(a, b) {
     const q = y[i] || {};
     if (Boolean(p && p.needImage) !== Boolean(q.needImage)) return false;
     if (JSON.stringify((p && p.diagram) || null) !== JSON.stringify(q.diagram || null)) return false;
-    return CONFIRM_KEEP_FIELDS.every((k) => textOf(p && p[k]) === textOf(q[k]));
+    return CONFIRM_KEEP_FIELDS.every((k) => k === 'animationMetadata'
+      ? require('util').isDeepStrictEqual((p && p[k]) || null, q[k] || null)
+      : textOf(p && p[k]) === textOf(q[k]));
   });
 }
 

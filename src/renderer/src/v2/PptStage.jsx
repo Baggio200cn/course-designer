@@ -1,3 +1,4 @@
+import SlideGifTool from './SlideGifTool';
 import visualReview from '../../../shared/ppt-visual-review';
 import ReferenceSlide from './ReferenceSlide';
 import CourseImageGallery from './CourseImageGallery';
@@ -1662,6 +1663,8 @@ export default function PptStage({
               mainAccentColor={template?.courseTheme?.accentColor || ''}
               notebookId={pptState.notebookId}
             />
+
+            <SlideGifTool api={api} notebookId={pptState.notebookId || selectedNotebookId} lessonNumber={currentPage._lessonNumber || viewLessonNumber || pptState.lessonContext?.lessonNumber} page={currentPage} updateCurrentPage={updateCurrentPage} toLocalImgSrc={toLocalImgSrc} />
 
             {/* 操作按钮组 */}
             <div className="ppt-editor-actions">

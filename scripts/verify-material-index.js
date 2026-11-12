@@ -98,6 +98,23 @@ const fakeEmbedder = { embedText: async (t) => { calls.embed += 1; return fakeVe
   ok(has(hy2, D) && hy2.receipt.vector.inlineEmbedded === 1 && calls.embed === before + 2, '② 新素材没索引 → 检索时当场补 1 段（+1 次查询嵌入），语义命中');
 
   // ③ 兜底
+  // Lecture preflight and generation consume the same actual hybrid evidence.
+  const lp = require(path.join(ROOT, 'src/main/services/lecture-preparation.service'));
+  const lectureNotebook = {id:901, courseMaterials:materials};
+  const lectureArtifacts = [
+    {id:902,type:'ppt_outline',status:'confirmed',confirmed:true,metadata:{lessonNumber:3},content:{pptPages:[{pageNumber:1,title:q.topic,keyContent:[]},{pageNumber:2,title:'NONMATCHING_KNOWLEDGE',keyContent:[]}]}},
+    {id:903,type:'design_doc',status:'confirmed',confirmed:true,metadata:{lessonNumber:3},content:{}}
+  ];
+  const lectureArgs = {notebook:lectureNotebook,artifacts:lectureArtifacts,lessonNumber:3};
+  const lectureKw = lp.prepare(lectureArgs);
+  const lectureHy = await lp.prepareAsync(lectureArgs);
+  ok(lectureHy.outline[0].sources.some(p=>p.text===B) && !lectureKw.outline[0].sources.some(p=>p.text===B), 'lecture actual async retrieval includes semantic-only evidence');
+  ok(lp.render(lectureHy).includes(B) && !lp.render(lectureKw).includes(B), 'lecture prompt receives the selected semantic evidence');
+  ok(lectureHy.gaps.some(p=>p.pageNumber===2), 'semantic retrieval preserves unresolved page gaps');
+  const lectureLoaded = await lp.load({getNotebookById:async()=>lectureNotebook,listArtifacts:async()=>lectureArtifacts},901,3);
+  ok(lectureLoaded.preparation.sourceFingerprint===lectureHy.sourceFingerprint, 'preflight load and generation preparation freeze identical evidence');
+  ok(lectureHy.sourceFingerprint!==lectureKw.sourceFingerprint, 'changing selected evidence invalidates the preflight fingerprint');
+
   mi._qCache.clear();   // 查询向量有缓存时接口出错也能算语义分（正确行为）；这里要测的是"真的要调接口且接口挂了"
   tr.configure({ getDb: () => db, getEmbedder: async () => ({ embedText: async () => { throw new Error('上游 500'); }, embedTexts: async (ts) => ts.map(() => null) }) });
   const fb = await tr.retrieveForLessonAsync(materials, q, { maxChars: 2000, purposes: ['content'] });
@@ -114,13 +131,19 @@ const fakeEmbedder = { embedText: async (t) => { calls.embed += 1; return fakeVe
   ok(noDb.receipt.mode === 'keyword', '③ 没注入 db（桌面 / 测试）→ 关键词');
 
   // ④ 接线
+  const embeddingClient = require(path.join(ROOT, 'src/main/api/ark-embedding-client'));
+  const keyReads = [];
+  const momaDb = {getApiKey:async key=>{keyReads.push(key);return key==='ai_provider'?'moma':'should-not-read';}};
+  ok((await embeddingClient.createEmbeddingClient(momaDb))===null && keyReads.every(k=>k==='ai_provider'), 'MoMA disables Ark embeddings before reading any Ark key');
+
   const sites = [
-    ['src/main/ipc/v2/lesson.handlers.js', 1]   /* 2026-10-04 讲稿改专题讲义：只剩生成入口一处；逐页草稿 / 正式稿检索与 lecture-from-ppt-generator 已删 */, ['src/main/script/ppt-pipeline-v2.js', 2],
+    ['src/main/services/lecture-preparation.service.js', 1]   /* 2026-10-04 讲稿改专题讲义：只剩生成入口一处；逐页草稿 / 正式稿检索与 lecture-from-ppt-generator 已删 */, ['src/main/script/ppt-pipeline-v2.js', 2],
     ['src/main/services/design.service.js', 1], ['src/main/services/homework.service.js', 1], ['src/main/services/micro-video.service.js', 1], ['src/main/services/quiz.service.js', 1], ['src/main/services/report.service.js', 1],
   ];
   let total = 0; let stale = 0;
-  for (const [f, n] of sites) { const s = read(f); total += (s.match(/await \w+\.retrieveForLessonAsync\(/g) || []).length; stale += (s.match(/[^A-Za-z]retrieveForLesson\(/g) || []).length; if ((s.match(/await \w+\.retrieveForLessonAsync\(/g) || []).length !== n) console.log('    - ' + f + ' 期望 ' + n); }
+  for (const [f, n] of sites) { const s = read(f); total += (s.match(/await \w+\.retrieveForLessonAsync\(/g) || []).length; if (!f.endsWith('lecture-preparation.service.js')) stale += (s.match(/[^A-Za-z]retrieveForLesson\(/g) || []).length; if ((s.match(/await \w+\.retrieveForLessonAsync\(/g) || []).length !== n) console.log('    - ' + f + ' 期望 ' + n); }
   ok(total === 8 && stale === 0, `④ 8 处调用走 await retrieveForLessonAsync（同步旧入口剩 ${stale} 处）`);
+  ok(/await preparationService\.prepareAsync\(/.test(read('src/main/ipc/v2/lesson.handlers.js')) && /preparation:await prepareAsync\(/.test(read('src/main/services/lecture-preparation.service.js')), 'lecture production generation and preflight both await the common async retrieval; sync prepare is diagnostics only');
   const jc = require(path.join(ROOT, 'src/main/jobs/job-channels.json')).channels;
   const routing = require(path.join(ROOT, 'src/main/api/ai-routing.json')).channels;
   ok(jc.includes('v2:buildMaterialIndex') && routing['v2:buildMaterialIndex'] === 'media', '④ 建索引单在 job-channels（Worker 跑）与 ai-routing（media，不发推理档位）');

@@ -161,6 +161,40 @@ async function partServer() {
   ok(r.success && s1.every((p) => !p.imagePath), '清空后再保存同样的页 → 没有可补的旧图（清掉就是清掉）');
 }
 
+async function partConfirmation() {
+  console.log('\n⑦ 单节 / 聚合保存：知识内容变化不能沿用旧确认');
+  const nb = Number((await dbq((db) => db.createNotebook({ name: '确认回归课', school: '某职业技术学院', totalHours: 4, minutesPerHour: 45 }))).id);
+  const art = (ln) => dbq((db) => wb.outlineFor(db, nb, ln));
+  const mark = (ln, dirty = false) => dbq(async (db) => {
+    const a = await wb.outlineFor(db, nb, ln);
+    return db.updateArtifact(a.id, { confirmed: true, dirty, status: 'confirmed' });
+  });
+  await call('v2:savePptStage', { notebookId: nb, pptPages: PAGES(), lessonContext: LC1 });
+  await call('v2:savePptStage', { notebookId: nb, pptPages: PAGES2(), lessonContext: LC2 });
+  const old = await art(1);
+  await dbq(db => db.updateArtifact(old.id, { metadata: { ...old.metadata, designId: null, lessonContext: { ...LC1, designId: 'legacy-design' } } }));
+  await call('v2:savePptStage', { notebookId: nb, pptPages: PAGES(), lessonContext: { ...LC1, designId: 'new-unverified-design' } });
+  const legacy = await art(1);
+  ok(legacy.metadata.designId === 'legacy-design' && legacy.metadata.lessonContext.designId === 'legacy-design', '单节保存保留旧版 nested designId，不借新载荷重绑来源');
+  await mark(1); await mark(2);
+  const grouped = async () => [...(await storedPages(nb, 1)).map(p => ({ ...p, _lessonNumber: 1 })), ...(await storedPages(nb, 2)).map(p => ({ ...p, _lessonNumber: 2 }))];
+  let r = await call('v2:savePptStage', { notebookId: nb, pptPages: await grouped() });
+  ok(r.success && (await art(1)).confirmed && (await art(2)).confirmed, '聚合无内容变化的保存保留两节确认');
+  const changed = await grouped(); changed[0].dataPoint = '每次成功成本=总成本/成功任务数';
+  r = await call('v2:savePptStage', { notebookId: nb, pptPages: changed });
+  ok(r.success && !(await art(1)).confirmed && (await art(2)).confirmed, '聚合仅改第一节公式：只取消第一节确认，第二节保留');
+  await mark(1);
+  const single = await storedPages(nb, 1); single[0].caseExample = '这里是教学假设，不是实测';
+  r = await call('v2:savePptStage', { notebookId: nb, pptPages: single, lessonContext: LC1 });
+  ok(r.success && !(await art(1)).confirmed, '单节仅改案例仍取消旧确认');
+  await mark(1, true);
+  r = await call('v2:savePptStage', { notebookId: nb, pptPages: await storedPages(nb, 1), lessonContext: LC1 });
+  ok(r.success && !(await art(1)).confirmed, '单节已因上游变化 dirty 的产物，即使内容相同也不能恢复确认');
+  await mark(2, true);
+  r = await call('v2:savePptStage', { notebookId: nb, pptPages: await grouped() });
+  ok(r.success && !(await art(2)).confirmed, '聚合已因上游变化 dirty 的产物不能恢复确认');
+}
+
 function partWiring() {
   console.log('\n⑤ 接线（源码）');
   const rt = read('src/main/v2/runtime.js');
@@ -200,6 +234,7 @@ async function partMutation() {
   await partServer();
   partWiring();
   await partMutation();
+  await partConfirmation();
   console.log(`\n═══ 结果：${pass}/${pass + fail} 通过 ═══`);
   try { fs.rmSync(DATA, { recursive: true, force: true }); } catch (_) { /* ignore */ }
   process.exit(fail ? 1 : 0);

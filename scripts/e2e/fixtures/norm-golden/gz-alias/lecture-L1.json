@@ -1,7 +1,7 @@
 {
  "calls": [
   {
-   "sha256": "1887f7fd98872169eb9c38ee0d3fb761e72115fe2c135a22df763cf59f1683a9",
+   "sha256": "a182adc59ab3ac65d1cbd77383bb61dc039b63f88ec4bdca9f50fb088d883531",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.5,
@@ -9,8 +9,8 @@
    "response_format": null,
    "reasoning_effort": null,
    "extraKeys": [],
-   "systemSha": "e59057e9688cebe3cefeed820b5c8cbe305498fb50eeb1fff54fe67d65a5de2e",
-   "userSha": "37c2ea287e771cec716fabfb09f0b40c47bf3e56cffc9e12bb3a4150122834db"
+   "systemSha": "ed2a65e0eb35afb9cd6e0e064daf74d8dd364aab12c1bf7763ee1c12d7b19a69",
+   "userSha": "3d30e89613afce1e8431a0de02af56a50415ba745d47b372e14fa763dcbf21c3"
   }
  ],
  "result": {
@@ -26,9 +26,99 @@
     },
     "finalScript": "# 品牌视觉营销 · 第 1 节 · 品牌视觉识别 · 课堂讲稿\n\n> 这一讲带你把本节的核心方法走通一遍。\n\n## 一、开场：一个真实的工作场景\n\n你大概遇到过这样的情况：客户要的东西说不清，做出来又对不上。这一讲就从这个问题出发。\n\n## 二、核心方法是什么\n\n先把需求问清楚，再把方案摆出来比较，最后让交付物能自己证明自己。我们一步一步来看每一步为什么这样做、怎么做、容易错在哪里。\n\n## 三、怎么落到自己的项目里\n\n把方法迁移到手上的项目，关键是先找准一个小场景试点，再逐步扩大。\n\n## 小结\n\n1. 先问清楚，再动手。\n2. 交付物要能自证。\n\n## 思考题\n\n1. 你手上的项目，哪一步最容易出问题？\n\n---\n\n## 参考与出处\n\n- 一、开场：一个真实的工作场景 —— 品牌视觉营销·教材节选.md 第1段",
     "qualityMeta": {
+     "preparationGaps": [
+      {
+       "pageNumber": 3,
+       "request": "请补充“核心要点”的概念定义、步骤或可核对实例（教材节选、操作手册正文或官方资料链接）。",
+       "title": "核心要点"
+      },
+      {
+       "pageNumber": 4,
+       "request": "请补充“情境设疑”的概念定义、步骤或可核对实例（教材节选、操作手册正文或官方资料链接）。",
+       "title": "情境设疑"
+      },
+      {
+       "pageNumber": 5,
+       "request": "请补充“要点拆解”的概念定义、步骤或可核对实例（教材节选、操作手册正文或官方资料链接）。",
+       "title": "要点拆解"
+      },
+      {
+       "pageNumber": 6,
+       "request": "请补充“动手实操”的概念定义、步骤或可核对实例（教材节选、操作手册正文或官方资料链接）。",
+       "title": "动手实操"
+      },
+      {
+       "pageNumber": 7,
+       "request": "请补充“展示互评”的概念定义、步骤或可核对实例（教材节选、操作手册正文或官方资料链接）。",
+       "title": "展示互评"
+      },
+      {
+       "pageNumber": 8,
+       "request": "请补充“总结升华”的概念定义、步骤或可核对实例（教材节选、操作手册正文或官方资料链接）。",
+       "title": "总结升华"
+      },
+      {
+       "pageNumber": 9,
+       "request": "请补充“谢谢”的概念定义、步骤或可核对实例（教材节选、操作手册正文或官方资料链接）。",
+       "title": "谢谢"
+      }
+     ],
      "reviewKind": "topic-audit",
-     "reviewSkipReason": "",
-     "reviewSkipped": false,
+     "reviewSkipReason": "新讲稿策略尚未独立语义校准，需教师核对通俗程度、事实与页序",
+     "reviewSkipped": true,
+     "speechBudget": {
+      "allocation": [
+       {
+        "minutes": 8,
+        "name": "启·导入新课",
+        "speakingMinutes": null
+       },
+       {
+        "minutes": 20,
+        "name": "授·知识讲授",
+        "speakingMinutes": null
+       },
+       {
+        "minutes": 32,
+        "name": "创·实操练习",
+        "speakingMinutes": null
+       },
+       {
+        "minutes": 12,
+        "name": "展·互查反馈",
+        "speakingMinutes": null
+       },
+       {
+        "minutes": 8,
+        "name": "拓·总结升华",
+        "speakingMinutes": null
+       }
+      ],
+      "assumptions": [
+       "语速是编稿测算假设，需用实际试讲校准；专业概念密集时应放慢。",
+       "活动时间不计为连续口播；字数不代表知识解释质量，不应为了达标凑字数。"
+      ],
+      "gaps": [
+       "启·导入新课：尚未区分讲授与活动时间。",
+       "授·知识讲授：尚未区分讲授与活动时间。",
+       "创·实操练习：尚未区分讲授与活动时间。",
+       "展·互查反馈：尚未区分讲授与活动时间。",
+       "拓·总结升华：尚未区分讲授与活动时间。"
+      ],
+      "rateCharsPerMinute": 200,
+      "speakingMinutes": null,
+      "status": "missing",
+      "targetChars": null,
+      "totalMinutes": 80
+     },
+     "speechTiming": {
+      "bodyChars": 198,
+      "estimatedSpeakingMinutes": 1,
+      "note": "按正文字符粗估，不是实际录音时长；数字、英文术语、停顿需试讲核对。",
+      "plannedSpeakingMinutes": null,
+      "status": "unallocated",
+      "targetChars": null
+     },
      "topicAudit": {
       "anecdotes": [],
       "chars": 194,
@@ -54,7 +144,7 @@
    "data": {
     "awaitingConfirm": true,
     "ok": true,
-    "summary": "专题讲义 194 字 · 6 个板块 · 出处 1 条 · 自动核查通过"
+    "summary": "专题讲义 194 字 · 6 个板块 · 出处 1 条 · 程序检查未发现问题，仍需教师审阅"
    },
    "success": true
   }

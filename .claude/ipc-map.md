@@ -1,7 +1,7 @@
 # IPC Handler 文件地图（自动生成，勿手改）
 
-> 生成：2026-11-05 · 由 `scripts/gen-knowledge-maps.js` 扫描 `src/main/ipc/` 产出。
-> 共 **36 个 handler 文件 · 284 个 channel**。改了 handler 后重跑生成脚本；`npm run verify:docs` 会比对漂移。
+> 生成：2026-11-12 · 由 `scripts/gen-knowledge-maps.js` 扫描 `src/main/ipc/` 产出。
+> 共 **38 个 handler 文件 · 291 个 channel**。改了 handler 后重跑生成脚本；`npm run verify:docs` 会比对漂移。
 
 ## 规则（不变）
 
@@ -23,7 +23,7 @@
 | `system.handlers.js` | 15 | 系统级 handlers |
 | `workbench.handlers.js` | 6 | workbench.handlers.js — 教师日志（2026-05-16 v4.2.0 重写） |
 
-## v2 handlers（27 文件 · 203 channel）
+## v2 handlers（29 文件 · 210 channel）
 
 | 文件 | channel 数 | 用途 |
 |---|---|---|
@@ -36,6 +36,7 @@
 | `v2/image-batch-run.handlers.js` | 4 | image-batch-run.handlers.js — 配图批量运行单（2026-09-27 服务端托管化第二块） |
 | `v2/import-replace.handlers.js` | 1 | import-replace.handlers.js — 导入替代生成（v4.8 第④批 · 老师拍板 C 方案 · 2026-09-06） |
 | `v2/knowledge.handlers.js` | 8 | v2 知识层 handlers（本体 v2 一期 · 2026-08-21 老师六设定点拍板） |
+| `v2/lecture-preparation.handlers.js` | 2 |  |
 | `v2/lecture.handlers.js` | 4 | v2 讲稿阶段 handlers |
 | `v2/lesson.handlers.js` | 13 | v2 课堂讲稿（多节课）handlers — v4.3.0 重构版 |
 | `v2/library-cleanup.handlers.js` | 4 | library-cleanup.handlers.js — 课程库历史文件清理（2026-10-04 老师选方案 A 第一步；规则唯一实现在 services/library-cleanup.service） |
@@ -51,6 +52,7 @@
 | `v2/revision.handlers.js` | 7 |  |
 | `v2/schedule.handlers.js` | 8 | v2 教学进度表 handlers（Phase-9 阶段 C-1） |
 | `v2/session.handlers.js` | 5 | session.handlers.js — 2026-05-16 v4.2.0 Phase A |
+| `v2/slide-gif.handlers.js` | 5 |  |
 | `v2/teacher-prefs.handlers.js` | 2 | teacher-prefs.handlers.js — 老师偏好记忆：列表 / 增改停删（2026-09-30 课程会话重构 D1 · 方案 §2.5） |
 | `v2/video.handlers.js` | 7 | v2 视频阶段 + 工作流状态 handlers |
 | `v2/workspace.handlers.js` | 12 | v2 工作目录 handlers（2026-08-05） |
@@ -74,6 +76,7 @@
 - **v2/image-batch-run.handlers.js**：`v2:imageBatchRunStart` · `v2:imageBatchRunStatus` · `v2:imageBatchRunCancel` · `v2:imageTextCheckLesson`
 - **v2/import-replace.handlers.js**：`v2:importPptOutline`
 - **v2/knowledge.handlers.js**：`v2:knowledgeAnnotate` · `v2:knowledgeGet` · `v2:glossarySave` · `v2:courseFactsDraft` · `v2:courseFactsSave` · `v2:knowledgeGraphBuild` · `v2:knowledgeGraphSave` · `v2:knowledgeCoverage`
+- **v2/lecture-preparation.handlers.js**：`v2:lecturePrepare` · `v2:lectureAddSource`
 - **v2/lecture.handlers.js**：`v2:getLectureStageData` · `v2:saveLectureStage` · `v2:confirmLectureStage` · `v2:importLectureArtifact`
 - **v2/lesson.handlers.js**：`v2:lessonRepairMetaFromTitle` · `v2:lessonList` · `v2:lessonDelete` · `v2:getLectureBootstrap` · `v2:lessonGet` · `v2:lessonChatPatch` · `v2:lessonGenerateDraft` · `v2:lessonGenerateFormal` · `v2:lessonSave` · `v2:lessonConfirm` · `v2:lectureAutoFix` · `v2:forceUnlockNextStage` · `v2:lessonExportWord`
 - **v2/library-cleanup.handlers.js**：`v2:libraryCleanupScan` · `v2:libraryCleanupApply` · `v2:libraryRecycleList` · `v2:libraryRecycleRestore`
@@ -89,6 +92,7 @@
 - **v2/revision.handlers.js**：`v2:stageUnitRead` · `v2:stageUnitSave` · `v2:stageUnitConfirm` · `v2:stageUnitReview` · `v2:revisionRead` · `v2:revisionSuggest` · `v2:revisionApply`
 - **v2/schedule.handlers.js**：`v2:generateSchedule` · `v2:repairScheduleAnchoring` · `v2:saveSchedule` · `v2:validateScheduleJson` · `v2:confirmSchedule` · `v2:getScheduleData` · `v2:exportScheduleWord` · `v2:buildDeliverableManifest`
 - **v2/session.handlers.js**：`v2:getSessionContext` · `v2:updateSessionContext` · `v2:switchActiveLesson` · `v2:setActiveArtifact` · `v2:getStageContracts`
+- **v2/slide-gif.handlers.js**：`v2:slideGifSources` · `v2:slideGifStatus` · `v2:cancelSlideGif` · `v2:generateSlideGif` · `v2:applySlideGif`
 - **v2/teacher-prefs.handlers.js**：`v2:teacherPrefsList` · `v2:teacherPrefsSave`
 - **v2/video.handlers.js**：`v2:getVideoStageData` · `v2:saveVideoStage` · `v2:getStageOperations` · `workflow:getState` · `workflow:setStage` · `backend:listEvents` · `artifact:list`
 - **v2/workspace.handlers.js**：`v2:getWorkspaceRoot` · `v2:setWorkspaceRoot` · `v2:pickWorkspaceRoot` · `v2:openCourseFolder` · `v2:listCourseLibrary` · `v2:courseStageStats` · `v2:openLibraryFile` · `v2:revealLibraryFile` · `v2:deleteLibraryFile` · `v2:rearchiveArtifact` · `v2:readLibraryFileBase64` · `v2:batchExportStage`

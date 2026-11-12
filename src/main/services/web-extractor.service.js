@@ -860,7 +860,9 @@ function detectPromptInjection(text) {
   return m ? { hit: true, sample: String(m[0]).slice(0, 40) } : { hit: false };
 }
 async function extractFromUrl(url, options = {}) {
-  const r = await _extractFromUrlInner(url, options);
+  const r = options.publicOnly === true
+    ? await require('./lecture-public-source.service').extract(url)
+    : await _extractFromUrlInner(url, options);
   try {
     if (r && r.success && r.data) {
       const det = detectPromptInjection((r.data.text || '') + ' ' + (r.data.markdown || ''));
@@ -875,8 +877,11 @@ async function extractFromUrl(url, options = {}) {
   } catch (_) { /* 防护自身绝不阻断抓取 */ }
   return r;
 }
+// Server-side supplementary sources never fall back to browser/Jina or private addresses.
+function extractPublicFromUrl(url) { return extractFromUrl(url, {publicOnly:true}); }
 module.exports = {
   extractFromUrl,
+  extractPublicFromUrl,
   selfCheck,
   // 暴露内部工具供测试
   detectPromptInjection,

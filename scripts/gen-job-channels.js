@@ -17,6 +17,7 @@ const OUT = path.join(ROOT, 'src/main/jobs/job-channels.json');
 
 // 标记：出现即认定为长通道（AI / 出图 / 视频 / 管线 / 编排）
 const MARKERS = [
+  /\bgenerateSlideGif\b/,
   /\bcreateAiClient\b/, /\bpickAiClient\b/, /\bresolveProviderConfig\b/, /\bcreateAiClientByConfig\b/, /\baiClient\b/,
   /\bimageGeneratorService\b/, /\bvideoGeneratorService\b/, /\binfographicCardService\b/, /\bgenerateImage\w*\(/,
   /ppt-pipeline|runPptPipeline|pptPipeline/, /\bformal-generator\b|generateFormal\(/, /\bwithQualityRetry\b/,

@@ -16,6 +16,9 @@ LOG="$DATA/deploy.log"
 STATE="$DATA/deploy-state.json"
 PORT="${YUKE_PORT:-8300}"
 mkdir -p "$BACKUPS" "$DATA"
+# Share the production release/storage lock for the whole deployment, including backup.
+exec 9>/run/lock/yuke-release-v419.lock
+flock -n 9 || { echo 'Deployment/storage operation already running'; exit 1; }
 exec >> "$LOG" 2>&1
 say() { echo "[$(date '+%F %T')] $*"; }
 
@@ -32,13 +35,29 @@ else
   say "═══ 部署开始（当前 $PREV）═══"
 fi
 
-# 1) 备份数据目录（升级原则4：老师的课比新功能贵；保留最近 3 份——2026-09-03：data 2.9G 且不可压缩，原 7 份会吃 20G 盘）
-tar czf "$BACKUPS/data-$(date +%Y%m%d-%H%M%S).tgz" -C /opt/yuke data 2>/dev/null && say "✓ 数据已备份" || say "! 数据备份失败（不阻断，但要查）"
-ls -t "$BACKUPS"/data-*.tgz 2>/dev/null | tail -n +4 | xargs -r rm -f
-# 1b) 账本在 Postgres 时（cutover-pg.sh 之后 /opt/yuke/pg.env 存在）：pg_dump 一份，同样只留 3 份
+# 1) 备份数据目录（由空间守护在校验恢复基础后清理安全冗余）
+DATA_BACKUP="$BACKUPS/data-$(date +%Y%m%d-%H%M%S).tgz"
+if ! tar czf "$DATA_BACKUP" -C /opt/yuke data 2>/dev/null; then
+  say "✗ 数据备份失败，部署终止；保留部分备份供排查"; exit 1
+fi
+if [ ! -s "$DATA_BACKUP" ] || ! gzip -t "$DATA_BACKUP" || ! tar tzf "$DATA_BACKUP" >/dev/null; then
+  say "✗ 数据备份校验失败，部署终止；保留备份供排查"; exit 1
+fi
+say "✓ 数据已备份并校验"
+# Pruning belongs to storage-guard.py: retain referenced restore bases and verify first.
+# 1b) 账本在 Postgres 时（cutover-pg.sh 之后 /opt/yuke/pg.env 存在）：pg_dump 一份；本脚本不删 PG 备份
 if [ -f /opt/yuke/pg.env ]; then
-  ( set -a; . /opt/yuke/pg.env; set +a; pg_dump "$YUKE_PG_URL" | gzip > "$BACKUPS/pg-$(date +%Y%m%d-%H%M%S).sql.gz" ) && say "✓ Postgres 已 dump" || say "! pg_dump 失败（不阻断，但要查）"
-  ls -t "$BACKUPS"/pg-*.sql.gz 2>/dev/null | tail -n +4 | xargs -r rm -f
+  PG_BACKUP="$BACKUPS/pg-$(date +%Y%m%d-%H%M%S).sql.gz"
+  if ! ( set -o pipefail; set -a; . /opt/yuke/pg.env || exit 1; set +a; pg_dump "$YUKE_PG_URL" | gzip > "$PG_BACKUP" ); then
+    say "✗ pg_dump 失败，部署终止；保留部分备份供排查"; exit 1
+  fi
+  if [ ! -s "$PG_BACKUP" ] || ! gzip -t "$PG_BACKUP"; then
+    say "✗ Postgres 备份校验失败，部署终止；保留备份供排查"; exit 1
+  fi
+  PG_BYTES="$(gzip -cd "$PG_BACKUP" | wc -c)" || { say "✗ Postgres 解压校验失败，部署终止"; exit 1; }
+  [ "$PG_BYTES" -gt 0 ] || { say "✗ Postgres 备份内容为空，部署终止"; exit 1; }
+  say "✓ Postgres 已 dump 并校验"
+  # PG backups are not deleted by deploy or the full-backup space guard.
 fi
 
 # 2) 拉代码（仅快进，防止服务器上出现分叉历史）

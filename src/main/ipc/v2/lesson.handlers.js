@@ -1,8 +1,8 @@
 /**
  * v2 课堂讲稿（多节课）handlers — v4.3.0 重构版
  *
- * 工作流（2026-10-04 老师拍板：讲稿 = 口播式专题讲义；逐页讲稿形式取消，旧逐页生成链路已删除）：
- *   ① v2:lessonGenerateDraft   → 按本节教学设计一次出稿（读者版：正文零出处、文末按板块归集）+ 确定性体检，落库待确认
+ * 工作流（2026-11-06：PPT页序为骨架，讲内容素材为事实源；先预审后出通俗稿）：
+ *   ① v2:lessonGenerateDraft   → 按已确认课件顺序与本节素材出稿（读者版：正文零出处、文末按板块归集）+ 确定性体检，落库待确认
  *   ② 老师审阅修改（AI 对话修改 / 用自己的稿替换）
  *   ③ v2:lessonConfirm         → 确认；v2:lessonGenerateFormal 只做清洗 + 读者版整理 + 体检（兼容旧调用方）
  *
@@ -22,6 +22,7 @@
  */
 
 const path = require('path');
+const fs = require('fs');
 const { dialog } = require('../../host/electron');
 // P1.1（2026-05-17）：abc-generator 已删除，统一走新流程
 const { exportLectureWord } = require('../../export/word');
@@ -34,12 +35,11 @@ const { getArtifactLessonNumber, pickLatestArtifactByLesson } = require('../../v
 //   无任何节次标注则回退最新(向后兼容单节/老数据)→有标注但不匹配返回 null）。
 //   根治"批量做36个PPT后，讲稿只拿到最新一节PPT、课1-35讲稿错位"。
 function pickDesignForLesson(items, lessonNumber) {
-  const confirmedOnly = (Array.isArray(items) ? items : []).filter((a) => a && a.confirmed);
-  const a = pickLatestArtifactByLesson(confirmedOnly, 'design_doc', 'design', lessonNumber);
-  return a ? a.content : null;
+  const a = require('../../services/lecture-preparation.service').latest(items, 'design_doc', lessonNumber);
+  return a && a.confirmed && !a.dirty ? a.content : null;
 }
 function pickPptForLesson(items, lessonNumber) {
-  return pickLatestArtifactByLesson(items, 'ppt_outline', 'ppt', lessonNumber);
+  return require('../../services/lecture-preparation.service').latest(items, 'ppt_outline', lessonNumber);
 }
 // 2026-09-28：五段法只用于广纺织课程——判定的唯一权威
 const { isFivePhaseCourse, isAdultLearners } = require('../../../shared/teaching-mode');
@@ -63,10 +63,9 @@ function arr(v) { return Array.isArray(v) ? v : []; }
  *   ⑤ 减少 AI 套话约束（不要"评价你们学得好不好不是 X 而是 Y"格式）
  */
 // T8 修复（2026-05-17）：新增 minutesPerHour 参数，1 学时换算分钟数由老师配置传入，无兜底
-// 2026-08-21 本体 v2 一期（INV8）：课程级事实块——讲稿 draft/formal 共用，考核/平台/身份/下节主题只许引用
+// 讲稿仅注入当前有效课次衔接和规范，不让旧全课缓存覆盖本节设计/PPT。
 function courseFactsTextFor(nb, lessonNumber, artifacts = []) {
-  // 三期：带上其他节讲稿 → 注入"已用开场句禁复用"（审计：第4/8节开场相同）
-  try { return require('../../services/knowledge-graph.service').contextInjectionText(nb, Number(lessonNumber) || 0, { artifacts, stage: 'lecture' }); } catch (_) { return ''; }
+  return require('../../services/lecture-context.service').build({ notebook:nb, lessonNumber:Number(lessonNumber) || 0, artifacts });
 }
 
 // 2026-09-28：fivePhase = 本课程是否用五段法（广纺织），由调用方用 shared/teaching-mode 判定后传入；
@@ -524,7 +523,7 @@ function register(ipcMain, getDeps) {
       const items = typeof db.listArtifacts === 'function' ? await db.listArtifacts({}) : [];
       const lesson = items.find((a) => a.id === lessonId);
       if (!lesson) return { success: false, error: '节课不存在' };
-      return { success: true, data: { lesson } };
+      return { success: true, data: { lesson, sourceBinding:require('../../services/lecture-context.service').bindingFor(lesson) } };
     } catch (e) {
       return { success: false, error: e.message };
     }
@@ -550,27 +549,23 @@ function register(ipcMain, getDeps) {
 
       const lessonMeta = payload.lessonMeta || {};
 
-      const systemPrompt = [
-        '你是讲稿协作助手。任务：按老师的指令 + 新素材，对当前讲稿做**局部 patch**，不要重写整篇。',
-        '',
-        '## 输入',
-        '- 当前讲稿（完整文本）',
-        '- 老师指令（明确改哪段、改成什么）',
-        '- 新素材（老师上传的文件 / 图片 OCR 结果）',
-        '',
-        '## 输出',
-        '- 返回**修改后的完整讲稿**（不是 diff）',
-        '- 只改老师指令涉及的部分，**其他段落原样保留**',
-        // 2026-10-04 专题讲义：不按页、正文零出处——对话改稿不许把它改回逐页 / 课堂指令格式
-        '- 保持原 Markdown 结构：## 板块标题的层级与顺序不变；原稿有「教师讲述 / 课堂动作附栏」就保留，原稿是专题讲义（文末有「参考与出处」）就不要加页码和课堂指令，文末「参考与出处」原样保留',
-        '- 用到新素材时，在那句话后面标 〔来源：素材文件名〕（专题讲义会自动归到文末）',
-        '',
-        '## 铁律',
-        '- 如老师指令含"删 X" → 把 X 段删了',
-        '- 如老师指令含"加 X 案例" → 在合适位置插入新段落（优先用素材里的真实数据 / 品牌）',
-        '- 如老师指令含"改更 X 风格" → 仅改语气，不改事实数据',
-        '- 严禁编造素材里没有的数字',
-      ].join('\n');
+      const prepService = require('../../services/lecture-preparation.service');
+      const { preparation, notebook: preparedNotebook, artifacts: lectureArtifacts } = await prepService.load(db, notebookId, Number(lessonMeta.lessonNumber));
+      if (preparation.blocking.length) return { success:false, error:preparation.blocking.join('；') };
+      const previousLecture = require('../../services/lecture-context.service').boundLecture(lectureArtifacts, payload, lessonMeta.lessonNumber);
+      const savedPreparation = previousLecture?.metadata?.lecturePreparation;
+      const originalFingerprint = previousLecture?.content?.qualityMeta?.sourceFingerprint || savedPreparation?.sourceFingerprint;
+      if (!originalFingerprint || originalFingerprint !== preparation.sourceFingerprint) {
+        return { success:false, code:'LECTURE_SOURCE_CHANGED', error:'原讲稿的依据已变化或缺少来源记录。局部改稿不能证明其余正文仍符合最新资料；请重新完成素材预审并生成整篇草稿，核对后再确认。' };
+      }
+      if (savedPreparation?.sourceFingerprint === preparation.sourceFingerprint && savedPreparation.speechOptions) {
+        const design = prepService.latest(lectureArtifacts, 'design_doc', lessonMeta.lessonNumber);
+        preparation.speechBudget = require('../../services/lecture-speech-budget.service').build(design?.content || {}, savedPreparation.speechOptions);
+      }
+      if (currentScript.length > 60000) return { success:false, error:'讲稿超过6万字，请分节修订，系统不会截掉后半篇。' };
+      const systemPrompt = require('../../agent/prompt-assembler').assemble([{meta:{
+        id:'lecture-chat-patch',type:'product_default',priority:60,source:'prompts/lecture-chat-patch.md',lifetime:'single_call',scope:'lecture'
+      },content:fs.readFileSync(path.join(__dirname,'../../../../prompts/lecture-chat-patch.md'),'utf8')}, require('../../services/lecture-topic.service').policyFragment()]);
 
       const userPromptParts = [
         `## 老师指令\n${instruction || '（仅提供素材，无具体指令 → 请把素材里的真实数据 / 案例融入讲稿合适位置）'}`,
@@ -580,13 +575,19 @@ function register(ipcMain, getDeps) {
         userPromptParts.push('## 老师新上传的素材');
         attachments.forEach((a, i) => {
           userPromptParts.push(`### 素材 ${i + 1}：${a.name}（类型：${a.kind || 'text'}）`);
-          userPromptParts.push(String(a.content || '').slice(0, 4000));
+          userPromptParts.push(String(a.content || ''));
           userPromptParts.push('');
         });
       }
       userPromptParts.push('## 当前讲稿（按上面指令 patch）');
-      userPromptParts.push(currentScript.slice(0, 18000));   // 留 4k 给 prompt 框架 + 素材
+      userPromptParts.push(currentScript);
+      userPromptParts.push(prepService.render(preparation));
+      userPromptParts.push(courseFactsTextFor(preparedNotebook, lessonMeta.lessonNumber, lectureArtifacts));
+      if (savedPreparation?.frameworkNotes) {
+        userPromptParts.push('## 老师已保存的讲述框架要求（偏好，不作为事实依据）\n' + String(savedPreparation.frameworkNotes));
+      }
       const userPrompt = userPromptParts.join('\n');
+      if (userPrompt.length > 100000) return {success:false,error:'当前讲稿与补充资料超过单次修订容量，请分节处理；系统未截断素材。'};
 
       let newScript = '';
       try {
@@ -599,14 +600,26 @@ function register(ipcMain, getDeps) {
       } catch (e) {
         return { success: false, error: `AI patch 失败：${e.message}` };
       }
+      // The provider call may take minutes: reject a response based on a source or
+      // document revision that changed while it was in flight.
+      const current = await prepService.load(db, notebookId, Number(lessonMeta.lessonNumber));
+      if (current.preparation.blocking.length || current.preparation.sourceFingerprint !== originalFingerprint
+        || !require('../../services/lecture-context.service').boundLecture(current.artifacts, payload, lessonMeta.lessonNumber)) {
+        return {success:false,code:'LECTURE_SOURCE_CHANGED',error:'等待 AI 时讲稿或上游资料已变化，本次修改未应用。请刷新当前版本后重试。'};
+      }
       newScript = String(newScript || '').trim();
       if (newScript.length < 200) return { success: false, error: 'AI 返回的 patch 过短' };
       { const lfx = require('../../../shared/lecture-format'); if (lfx.isTopicLecture(currentScript)) newScript = lfx.toReaderVersion(newScript); }   // 2026-10-04 新标注归文末
+      const pageOrder = require('../../services/lecture-topic.service').auditPageOrder(newScript, preparation.outline);
 
       return {
         success: true,
         data: {
           newScript,
+          sourceBinding:require('../../services/lecture-context.service').bindingFor(previousLecture),
+          qualityMeta: { reviewSkipped:true, reviewSkipReason:'教师对话修订后需重新审阅，未进行独立语义质量评判' + (pageOrder.issues.length ? '；待修：' + pageOrder.issues.join('；') : ''), sourceFingerprint:preparation.sourceFingerprint,
+            pageOrder, issues:pageOrder.issues,
+            speechBudget:preparation.speechBudget, speechTiming:require('../../services/lecture-speech-budget.service').assess(newScript,preparation.speechBudget) },
           beforeLength: currentScript.length,
           afterLength: newScript.length,
           deltaChars: newScript.length - currentScript.length,
@@ -648,9 +661,9 @@ function register(ipcMain, getDeps) {
       const allArtifacts = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId }) : [];
       // 簇B-1：按本节取 design/ppt（不再取最新），支持批量做多节 PPT 后逐节生成讲稿不错位
       const _ln = lessonMeta.lessonNumber;
-      const designData = pickDesignForLesson(allArtifacts, _ln) || pickConfirmedDesign(allArtifacts);
+      const designData = pickDesignForLesson(allArtifacts, _ln);
       const scheduleData = pickConfirmedSchedule(allArtifacts);
-      // 本节课件页：只给讲稿的「课件提纲」核对覆盖用（讲稿不按页写）
+      // 本节课件页决定讲述顺序，事实依据取讲内容素材
       const pptArtifact = pickPptForLesson(allArtifacts, _ln);
       const pptPagesArr = Array.isArray(pptArtifact?.content?.pptPages) && pptArtifact.content.pptPages.length
         ? pptArtifact.content.pptPages
@@ -664,71 +677,63 @@ function register(ipcMain, getDeps) {
       if (lessonMinutesPerHour <= 0) {
         return { success: false, error: '笔记本未设置"1 学时分钟数"（minutesPerHour）。请在创建/编辑笔记本时填写学校标准（如 40 / 45 / 50）。' };
       }
-      const lessonContextText = [buildLessonContextText({
-        lessonMeta, scheduleData, designData, referenceMaterials,
-        courseName: notebook.name || '课程',
-        minutesPerHour: lessonMinutesPerHour,
-        fivePhase: isFivePhaseCourse(notebook),   // 2026-09-28：五段时长建议仅广纺织
-      }), courseFactsTextFor(notebook, lessonMeta.lessonNumber, (typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId: Number(notebook.id) }) : []))].filter(Boolean).join('\n\n');
+      const preparationService = require('../../services/lecture-preparation.service');
+      const preparation = await preparationService.prepareAsync({notebook,artifacts:allArtifacts,lessonNumber:Number(_ln),speechOptions:payload.speechOptions});
+      if (preparation.blocking.length) return {success:false,error:preparation.blocking.join('；'),data:{preparation}};
+      if (payload.preparationFingerprint && payload.preparationFingerprint !== preparation.sourceFingerprint)
+        return {success:false,error:'本节课件或素材已变化，请刷新讲稿框架后再生成。'};
+      const lessonContextText = courseFactsTextFor(notebook, _ln, allArtifacts);
 
-      // ══════════════════════════════════════════════════════════════════
-      // 2026-10-04 老师拍板：讲稿 = 口播式专题讲义（极客时间式；不按页、正文零出处、文末按板块归集；全部课程含广纺织）。
-      //   一键出稿：检索本节素材 → 写讲义 → 确定性体检（零 AI）→ 落库待确认。
-      //   逐页讲稿形式已取消（老师 2026-10-04「现在就删」），旧逐页链路与应急开关一并删除。
-      // ══════════════════════════════════════════════════════════════════
       const lt = require('../../services/lecture-topic.service');
       {
         if (!designData) {
           return { success: false, error: `第 ${lessonMeta.lessonNumber || '?'} 节还没有教学设计——讲稿按本节教学设计的重难点展开，请先生成并确认本节教学设计。` };
         }
         const adultLearners = isAdultLearners(notebook);
-        let materialBlock = ''; let retrievalMeta = null;
-        try {
-          const cm = Array.isArray(notebook.courseMaterials) ? notebook.courseMaterials : [];
-          if (cm.length) {
-            const tr = require('../../services/textbook-retrieval.service');
-            const kp = [].concat(Array.isArray(designData.keyPoints) ? designData.keyPoints : [], Array.isArray(designData.difficulties) ? designData.difficulties : []).map((k) => String(k || '')).filter(Boolean);
-            const hit = await tr.retrieveForLessonAsync(cm, { topic: String(lessonMeta.topic || ''), keyPoints: kp, lessonNumber: Number(lessonMeta.lessonNumber) || 0 },
-              { purposes: ['content', 'example'], maxChars: 9000, minPassages: 18 });
-            if (hit.ok && hit.passages.length) materialBlock = tr.renderTextbookBlock(hit, { usage: 'lecture' });
-            retrievalMeta = { ok: Boolean(hit.ok), passages: hit.passages?.length || 0, chars: hit.chars || 0, reason: hit.reason || '', ...(hit.receipt || {}) };
-            console.log(`[v2:lessonGenerateDraft] 专题讲义素材：${retrievalMeta.passages} 段 · ${retrievalMeta.chars} 字`);
-          }
-        } catch (e) { console.warn('[v2:lessonGenerateDraft] 专题讲义素材检索失败（不阻断）：' + e.message); }
+        const retrievalMeta = {ok:preparation.gaps.length===0,passages:preparation.outline.reduce((n,p)=>n+p.sources.length,0),
+          chars:preparation.outline.reduce((n,p)=>n+p.sources.reduce((m,x)=>m+x.text.length,0),0),
+          reason:preparation.gaps.length ? `${preparation.gaps.length}页尚缺对应素材，草稿保留待补说明` : '',sourceFingerprint:preparation.sourceFingerprint};
         const title = lt.titleOf({ courseName: notebook.name, lessonNumber: lessonMeta.lessonNumber, topic: lessonMeta.topic });
-        const systemPromptT = lt.systemPromptOf({ title, hours: lessonHours, adultLearners });
-        // 2026-08-20 九节审计靶3 沿用：下一讲主题从同库 design_doc 序列按节次取（批量路径 lessonMeta 不带课程骨架）；最后一节明示收官，不许编
-        const nextLessonText = lt.nextLessonText(allArtifacts, _ln);
-        const userPromptT = [lt.designBackboneText(designData), lt.pptDigestText(pptPagesArr), materialBlock, lessonContextText, nextLessonText,
-          lt.foreignTermsText(notebook.courseMaterials, lessonMeta.lessonNumber)].filter(Boolean).join('\n\n').slice(0, 30000);   // 2026-10-04 别节专有名词点名禁写
+        const systemPromptT = lt.systemPromptOf({ title, hours: lessonHours, adultLearners, speechBudget:preparation.speechBudget });
+        // 衔接主题来自 lecture-context 中最新有效进度表，不使用旧邻课设计或全课缓存。
+        const userPromptT = [preparationService.render(preparation), lt.designBackboneText(designData), lessonContextText,
+          payload.frameworkNotes ? `## 老师对讲述框架的调整（不作为事实来源）\n${String(payload.frameworkNotes).slice(0,4000)}` : ''].filter(Boolean).join('\n\n');
+        if (userPromptT.length > 60000) return {success:false,error:'本节框架与材料超过单次讲稿容量，请拆分课次或精简材料。系统未截断后续页面。'};
         let raw = '';
         try { raw = await aiClient.chatJson({ systemPrompt: systemPromptT, userPrompt: userPromptT, temperature: 0.5, maxTokens: 12000, asText: true }); }
         catch (e) { return { success: false, error: `AI 生成讲稿失败：${e.message}` }; }
         if (!raw || String(raw).trim().length < 200) return { success: false, error: 'AI 返回的讲稿过短，请检查本节教学设计与备课空间素材是否完整' };
+        const anchorText = require('../../services/lecture-context.service').evidenceText({preparation,designData,pptPages:pptPagesArr});
         try {
-          const r = require('../../services/lecture-threshold-sanitizer.service').sanitizeUnanchoredThresholds(String(raw), { materials: Array.isArray(notebook?.courseMaterials) ? notebook.courseMaterials : [], courseFacts: notebook?.courseFacts || null });
+          const r = require('../../services/lecture-threshold-sanitizer.service').sanitizeUnanchoredThresholds(String(raw), { materials: [{text:anchorText}], courseFacts: null });
           if (r.changes.length) { console.log(`[v2:lessonGenerateDraft] 无据阈值清洗 ${r.changes.length} 处`); raw = r.text; }
         } catch (e) { console.warn('[v2:lessonGenerateDraft] 阈值清洗失败（不阻断）：' + e.message); }
-        // 2026-10-04 老师拍板「禁编造 + 自动核查 + 定点改写」：亲历 / 虚构案例 / 无据数字 → 只改那几句一轮 → 再体检，仍有就标出待老师知情
-        const anchorText = lt.anchorTextOf({ notebook, designData, pptPages: pptPagesArr, lessonNumber: lessonMeta.lessonNumber });
+        // 可疑项只登记待审；完整草稿经来源核对后由老师发起定点修订，不隐式二次调用模型。
         const designText = lt.designTextOf(designData);   // 2026-10-04 广纺织第 4 节：方法步骤名 / 无据主例子也进定点改写
         const suspects = lt.suspectsOf(raw, anchorText, { designText });
         let repair = null;
         if (suspects.length) {
           const rp = await lt.repairSuspects({ aiClient, raw, suspects, designBackbone: lt.designBackboneText(designData) });
-          raw = rp.raw; repair = { found: suspects.length, repaired: rp.repaired, left: lt.suspectsOf(raw, anchorText, { designText }).length };
-          console.log(`[v2:lessonGenerateDraft] 编造 / 无据 ${suspects.length} 处 → 定点改写${rp.repaired ? '' : '（未采用）'} → 剩 ${repair.left} 处`);
+          raw = rp.raw; repair = { found: suspects.length, repaired: rp.repaired, left: lt.suspectsOf(raw, anchorText, { designText }).length, reason:rp.reason || '', reviewRequired:Boolean(rp.reviewRequired) };
+          console.log(`[v2:lessonGenerateDraft] 可疑项 ${suspects.length} 处，${rp.repaired ? '已修订' : '未自动改写'}，待核对 ${repair.left} 处`);
         }
-        const { script, audit } = lt.finalize(raw, { adultLearners, anchorText, designText });
-        const qualityMeta = lt.qualityMetaOf(audit);
-        const sourceReceipt = { format: 'topic', chars: audit.chars, sections: audit.sections, endnotes: audit.endnotes, issues: audit.issues, repair, retrieval: retrievalMeta, summary: `专题讲义 ${audit.chars} 字 · ${audit.sections} 个板块 · 出处 ${audit.endnotes} 条${repair ? ` · 编造 / 无据 ${repair.found} 处已定点改写（剩 ${repair.left}）` : ''}${audit.issues.length ? ` · 待看 ${audit.issues.length} 项` : ' · 自动核查通过'}` };
+        const { script, audit } = lt.finalize(raw, { adultLearners, anchorText, designText, pptPages:pptPagesArr });
+        const qualityMeta = { ...lt.qualityMetaOf(audit), reviewSkipped:true, reviewSkipReason:'新讲稿策略尚未独立语义校准，需教师核对通俗程度、事实与页序', preparationGaps:preparation.gaps.map(p=>({pageNumber:p.pageNumber,title:p.title,request:p.request})) };
+        qualityMeta.sourceFingerprint = preparation.sourceFingerprint;
+        qualityMeta.repair = repair;
+        qualityMeta.reviewRequired = Boolean(repair?.reviewRequired);
+        qualityMeta.reviewReason = repair?.reason || '';
+        qualityMeta.speechBudget = preparation.speechBudget;
+        qualityMeta.speechTiming = require('../../services/lecture-speech-budget.service').assess(script,preparation.speechBudget);
+        const sourceReceipt = { format: 'topic', chars: audit.chars, sections: audit.sections, endnotes: audit.endnotes, issues: audit.issues, repair, retrieval: retrievalMeta, summary: `专题讲义 ${audit.chars} 字 · ${audit.sections} 个板块 · 出处 ${audit.endnotes} 条${repair ? (repair.repaired ? ` · 可疑项 ${repair.found} 处已修订，剩 ${repair.left} 处待核对` : ` · ${repair.found} 处可疑项待核对，未自动改写`) : ''}${audit.issues.length ? ` · 待看 ${audit.issues.length} 项` : ' · 程序检查未发现问题，仍需教师审阅'}` };
         console.log('[v2:lessonGenerateDraft] ' + sourceReceipt.summary);
         let savedId = Number(payload.lessonId) || 0;
+        let sourceBinding = null;
         try {
           const meta = {
             lessonNumber: Number(lessonMeta.lessonNumber) || 1, topic: String(lessonMeta.topic || ''), chapter: String(lessonMeta.chapter || ''),
             theoryHours: Number(lessonMeta.theoryHours) || 0, practiceHours: Number(lessonMeta.practiceHours) || 0, weekRange: String(lessonMeta.weekRange || ''),
-            phase: 'phase-9', source: 'v2:lessonGenerateDraft(topic)', lectureFormat: 'topic', sourceReceipt,
+            phase: 'phase-9', source: 'v2:lessonGenerateDraft(topic)', lectureFormat: 'topic', sourceReceipt, lecturePreparation: {sourceFingerprint:preparation.sourceFingerprint,pptArtifactId:preparation.pptArtifactId,speechOptions:payload.speechOptions || null,speechBudget:preparation.speechBudget,frameworkNotes:String(payload.frameworkNotes || ''),pageOrder:preparation.outline.map(p=>({pageNumber:p.pageNumber,title:p.title}))},
           };
           const artTitle = `第 ${meta.lessonNumber} 节·${meta.topic || '未命名'}（${meta.theoryHours + meta.practiceHours}学时）`;
           const contentPatch = { draftScript: script, finalScript: script, citedScript: String(raw).trim(), drafts: { a: script, b: '', c: '' }, selectedDraft: 'a', qualityMeta };
@@ -739,12 +744,13 @@ function register(ipcMain, getDeps) {
             const created = await db.createArtifact({ notebookId, type: 'lecture_final', stage: 'lecture', title: artTitle, content: { ...contentPatch, referenceMaterials: [] }, confirmed: false, status: 'draft', metadata: meta });
             savedId = created?.id || 0;
           }
+          if (savedId) sourceBinding = require('../../services/lecture-context.service').bindingFor((await db.listArtifacts({notebookId})).find(a=>Number(a.id)===Number(savedId)));
           if (savedId && event && event.__job && typeof event.__job.setCheckpoint === 'function') { try { await event.__job.setCheckpoint({ savedLessonId: savedId }); } catch (_) { /* ignore */ } }
-        } catch (e) { console.warn('[v2:lessonGenerateDraft] 专题讲义落库失败（不阻断返回）：' + e.message); }
+        } catch (e) { return {success:false,error:'讲稿已生成但保存失败：'+e.message}; }
         return {
           success: true,
-          data: { draftScript: script, finalScript: script, lectureFormat: 'topic', qualityMeta, sourceReceipt, lessonId: savedId || undefined, lessonMeta,
-            pptPageCount: pptPagesArr.length, referenceCount: 0, designLoaded: true, textbookRetrieval: retrievalMeta },
+          data: { draftScript: script, finalScript: script, lectureFormat: 'topic', qualityMeta, sourceReceipt, sourceBinding, lessonId: savedId || undefined, lessonMeta,
+            preparation, pptPageCount: pptPagesArr.length, referenceCount: 0, designLoaded: true, textbookRetrieval: retrievalMeta },
         };
       }
 
@@ -780,18 +786,28 @@ function register(ipcMain, getDeps) {
       // 2026-10-04 专题讲义：不走 9 维审改（它按「投影 / 学生操作 / 评价标准」五段式打分改稿，会把讲义改回课堂指令稿）；
       //   只做阈值清洗 + 读者版整理（幂等，老师改过的文末出处保留）+ 确定性体检，体检结果就是确认前的审核元数据
       const lt = require('../../services/lecture-topic.service');
-      let text = priorDraft;
-      try {
-        const r = require('../../services/lecture-threshold-sanitizer.service').sanitizeUnanchoredThresholds(text, { materials: Array.isArray(notebook?.courseMaterials) ? notebook.courseMaterials : [], courseFacts: notebook?.courseFacts || null });
-        if (r.changes.length) text = r.text;
-      } catch (_) { /* 清洗失败不阻断 */ }
-      // 与生成端同一份核对依据（本节素材 + 设计 + 课程级事实 + 课件）：老师改过的稿也查编造 / 无据数字（只标不改）
+      const prepService = require('../../services/lecture-preparation.service');
       const _arts = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId }) : [];
+      const preparation = await prepService.prepareAsync({notebook,artifacts:_arts,lessonNumber:Number(lessonMeta.lessonNumber)});
+      if (preparation.blocking.length) return {success:false,error:preparation.blocking.join('；')};
+      const previousLecture = require('../../services/lecture-context.service').boundLecture(_arts, payload, lessonMeta.lessonNumber);
+      const savedPreparation = previousLecture?.metadata?.lecturePreparation;
+      const originalFingerprint = previousLecture?.content?.qualityMeta?.sourceFingerprint || savedPreparation?.sourceFingerprint;
+      if (!originalFingerprint || originalFingerprint !== preparation.sourceFingerprint) {
+        return {success:false,code:'LECTURE_SOURCE_CHANGED',error:'原讲稿依据已变化或缺少来源记录，请重新完成素材预审并生成整篇草稿，不能将旧稿直接标记为基于新资料。'};
+      }
       const _ppt = pickPptForLesson(_arts, lessonMeta.lessonNumber);
       const _design = pickDesignForLesson(_arts, lessonMeta.lessonNumber);
-      const anchorText = lt.anchorTextOf({ notebook, designData: _design, pptPages: (_ppt && _ppt.content && (_ppt.content.pptPages || _ppt.content.pages)) || [], lessonNumber: lessonMeta.lessonNumber });
-      const { script, audit } = lt.finalize(text, { adultLearners: isAdultLearners(notebook), anchorText, designText: lt.designTextOf(_design) });
-      return { success: true, data: { finalScript: script, lectureFormat: 'topic', lessonMeta, audit: null, qualityMeta: lt.qualityMetaOf(audit) } };
+      if (savedPreparation?.speechOptions) preparation.speechBudget = require('../../services/lecture-speech-budget.service').build(_design || {},savedPreparation.speechOptions);
+      const anchorText = require('../../services/lecture-context.service').evidenceText({preparation,designData:_design,pptPages:(_ppt?.content?.pptPages || _ppt?.content?.pages || [])});
+      let text = priorDraft;
+      try {
+        const r = require('../../services/lecture-threshold-sanitizer.service').sanitizeUnanchoredThresholds(text, { materials: [{text:anchorText}], courseFacts: null });
+        if (r.changes.length) text = r.text;
+      } catch (_) { /* 清洗失败不阻断 */ }
+      // 与生成端使用同一份逐页入选证据，不重新引入全课旧事实或风格材料。
+      const { script, audit } = lt.finalize(text, { adultLearners: isAdultLearners(notebook), anchorText, designText: lt.designTextOf(_design), pptPages:(_ppt?.content?.pptPages || _ppt?.content?.pages || []) });
+      return { success: true, data: { finalScript: script, lectureFormat: 'topic', lessonMeta, sourceBinding:require('../../services/lecture-context.service').bindingFor(previousLecture), audit: null, qualityMeta: { ...lt.qualityMetaOf(audit), sourceFingerprint:preparation.sourceFingerprint, speechBudget:preparation.speechBudget, speechTiming:require('../../services/lecture-speech-budget.service').assess(script,preparation.speechBudget), reviewSkipped:true, reviewSkipReason:'程序检查不等于语义质量校准，正式确认前仍需教师核对事实、通俗程度与页序' } } };
     } catch (e) {
       console.error('[v2:lessonGenerateFormal] 异常：', e);
       return { success: false, error: e.message };
@@ -821,6 +837,10 @@ function register(ipcMain, getDeps) {
       if (lessonId && (!existingArtifact || existingArtifact.type !== 'lecture_final'
         || existingArtifact.stage !== 'lecture' || existingArtifact.status === 'deleted')) {
         return { success: false, error: '找不到本课程的讲稿，请刷新后重试' };
+      }
+      if (payload.sourceBinding && (!existingArtifact || Number(payload.sourceBinding.artifactId) !== lessonId
+        || !require('../../services/lecture-context.service').boundLecture([existingArtifact], payload, existingArtifact.metadata?.lessonNumber))) {
+        return {success:false,code:'LECTURE_SOURCE_CHANGED',error:'讲稿在本次 AI 修改后已被更新，未覆盖当前版本，请刷新后重试。'};
       }
       const existingMeta = existingArtifact?.metadata || {};
       // 2026-09-26 台账 B9（后端兜底）：调用方没带 qualityMeta / referenceFilterAudit 时沿用库里的，不许把审核元数据静默抹掉
@@ -865,7 +885,7 @@ function register(ipcMain, getDeps) {
           .every((key) => String(metadata[key] ?? '') === String(existingMeta[key] ?? (['theoryHours', 'practiceHours'].includes(key) ? 0 : '')));
         if (sameContent && sameMeta) {
           return { success: true, data: { lessonId, metadata: existingMeta, unchanged: true,
-            confirmed: require('../../v2/contracts').isArtifactConfirmed(existingArtifact), updatedAt: existingArtifact.updatedAt } };
+            confirmed: require('../../v2/contracts').isArtifactConfirmed(existingArtifact), updatedAt: existingArtifact.updatedAt, sourceBinding:require('../../services/lecture-context.service').bindingFor(existingArtifact) } };
         }
         artifact = await db.updateArtifact(lessonId, {
           content: nextContent,
@@ -891,7 +911,7 @@ function register(ipcMain, getDeps) {
         });
       }
 
-      return { success: true, data: { lessonId: artifact?.id, metadata, confirmed: false, updatedAt: artifact?.updatedAt } };
+      return { success: true, data: { lessonId: artifact?.id, metadata, confirmed: false, updatedAt: artifact?.updatedAt, sourceBinding:require('../../services/lecture-context.service').bindingFor(artifact) } };
     } catch (e) {
       console.error('[v2:lessonSave] 异常：', e);
       return { success: false, error: e.message };
@@ -909,6 +929,11 @@ function register(ipcMain, getDeps) {
       // v4.8 第③批（Codex P0-3）：审核跳过/失败不能静默过。统一 gate：pass | acknowledge。
       //   acknowledge 时前端弹"仍要确认？"，老师点了才带 acknowledgeSkippedReview=true 再来；结果留痕在 metadata.reviewGate。
       const artBefore = await db.getArtifactById(lessonId);
+      const fingerprint = artBefore?.content?.qualityMeta?.sourceFingerprint || artBefore?.metadata?.lecturePreparation?.sourceFingerprint;
+      if (fingerprint) {
+        const {preparation} = await require('../../services/lecture-preparation.service').load(db, artBefore.notebookId || payload.notebookId, getArtifactLessonNumber(artBefore));
+        if (preparation.blocking.length || preparation.sourceFingerprint !== fingerprint) return {success:false,code:'LECTURE_SOURCE_CHANGED',error:'讲稿依据已变化，请刷新素材预审并根据最新资料修订后再确认。'};
+      }
       const gate = require('../../services/review.service').reviewGate(artBefore && artBefore.content ? artBefore.content.qualityMeta : null);
       if (gate.gate === 'acknowledge' && payload.acknowledgeSkippedReview !== true) {
         return { success: false, code: 'REVIEW_SKIPPED', gate, error: `本稿未经 AI 审核（${gate.skipReason}）。确认前请知情：先看一遍正文，再点「仍要确认」。` };
@@ -1142,6 +1167,7 @@ function register(ipcMain, getDeps) {
         lectureTitle,
         lectureScript: finalScript,
         mergeReport: null,
+        coverImagePath: await require('../../services/lecture-cover.service').resolve(db, lesson.notebookId, meta.lessonNumber),
         outputPath,
       });
 

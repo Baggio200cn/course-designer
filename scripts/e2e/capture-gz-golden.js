@@ -633,7 +633,11 @@ async function runSteer({ c, tenant, chain, call, db, nbId, rows, ap, bs, segs, 
       const row = rows.find((r) => Number(r.session) === ln);
       if (!row) return { error: `进度表缺第 ${ln} 次课` };
       // 与课程会话重做设计同一做法（segments.redoDesign）：第 1 节带 teacherInstruction = 同一句话；第 2 节不带
-      return { generate: await call(tenant, 'v2:generateDesign', { notebookId: nbId, courseName: c.name, lessonMeta: ap.lessonFormFromRow(row), ...(s ? { teacherInstruction: s.text } : {}) }) };
+      const generate = await call(tenant, 'v2:generateDesign', { notebookId: nbId, courseName: c.name, lessonMeta: ap.lessonFormFromRow(row), ...(s ? { teacherInstruction: s.text } : {}) });
+      // 下游偏好探针须先模拟老师确认刚重做的设计；旧设计已失效，不得绕过来源门禁。
+      const artifactId = generate && generate.data && generate.data.artifactId;
+      const confirm = artifactId ? await call(tenant, 'v2:confirmDesign', { notebookId: nbId, artifactId }) : null;
+      return { generate, confirm };
     },
     ppt: (ln) => runPpt(ln),
     lecture: async (ln) => ({ step: await call(tenant, 'v2:lectureLessonBatchStep', { notebookId: nbId, lessonNumber: ln, courseName: c.name, lessonMeta: await lmOf(ln) }) }),

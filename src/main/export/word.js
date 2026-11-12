@@ -907,7 +907,7 @@ function appendLectureScriptParagraphs(paragraphs, scriptText) {
 // ============================================================
 // 12. 讲稿 Word 导出（升级版：信息表 + 分色讲述/动作块）
 // ============================================================
-async function exportLectureWord({ notebook, lectureTitle, lectureScript, mergeReport, outputPath }) {
+async function exportLectureWord({ notebook, lectureTitle, lectureScript, mergeReport, outputPath, coverImagePath = '' }) {
   const courseName = notebook?.name || '未命名课程';
   const paragraphs = [];
 
@@ -915,12 +915,20 @@ async function exportLectureWord({ notebook, lectureTitle, lectureScript, mergeR
   paragraphs.push(title(lectureTitle || `课堂讲稿：${courseName}`));
   paragraphs.push(line());
 
+  if (coverImagePath) {
+    // Normalize the actual PPT cover to PNG; preserve its aspect ratio in Word.
+    const sharp = require('sharp');
+    const { data, info } = await sharp(coverImagePath).rotate().resize({ width: 550, height: 300, fit: 'inside', withoutEnlargement: true }).png().toBuffer({ resolveWithObject: true });
+    paragraphs.push(new Paragraph({ alignment: AlignmentType.CENTER, children: [new ImageRun({ data, type: 'png', transformation: { width: info.width, height: info.height }, altText: { title: '本节课件首页配图', description: '与本节 PPT 首页相同的配图', name: 'lecture-cover' } })] }));
+    paragraphs.push(new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: '本节课件首页配图', size: 18, color: '666666' })], spacing: { after: 200 } }));
+  }
+
   // ── 课程基本信息表 ────────────────────────────────────────
   paragraphs.push(buildLectureInfoTable(notebook));
   paragraphs.push(line());
 
   // ── 讲稿正文（区分讲述/动作/标题块）─────────────────────
-  paragraphs.push(sectionTitle('讲稿正文'));
+  paragraphs.push(new Paragraph({ text: '讲稿正文', heading: HeadingLevel.HEADING_1, pageBreakBefore: true, spacing: { after: 240 } }));
   appendLectureScriptParagraphs(paragraphs, String(lectureScript || ''));
 
   // ── 附录 ──────────────────────────────────────────────────

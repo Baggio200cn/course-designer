@@ -11,13 +11,14 @@ async function addReferenceSlides(pptx, pages, theme, notesFor = () => '', log =
   const margin = 13.333 * theme.marginPercent / 100;
   const verticalMargin = 7.5 * theme.marginPercent / 100;
   for (const page of pages) {
-    const path = String(page.cutoutImagePath || page.imagePath || '');
+    const animation = page.animatedImagePath === page.imagePath ? page.animatedImagePath : '';
+    const path = String(animation || page.cutoutImagePath || page.imagePath || '');
     const hasImage = path && fs.existsSync(path);
     let imageSize, imageInput = { path };
     if (hasImage) {
       imageSize = await sharp(path).metadata();
       // Respect phone-camera orientation before measuring and embedding the same pixels.
-      if (imageSize.orientation && imageSize.orientation !== 1) {
+      if (imageSize.format !== 'gif' && imageSize.orientation && imageSize.orientation !== 1) {
         const rotated = await sharp(path).rotate().png().toBuffer({ resolveWithObject: true });
         imageSize = rotated.info;
         imageInput = { data: `image/png;base64,${rotated.data.toString('base64')}` };

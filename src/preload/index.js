@@ -219,6 +219,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   savePptStageV2: (payload) => ipcRenderer.invoke('v2:savePptStage', payload),
   confirmPptStageV2: (payload) => ipcRenderer.invoke('v2:confirmPptStage', payload),
   generatePptPlanV2: (payload) => ipcRenderer.invoke('v2:generatePptPlan', payload),
+  slideGifSources: (payload) => ipcRenderer.invoke('v2:slideGifSources', payload),
+  generateSlideGif: (payload) => ipcRenderer.invoke('v2:generateSlideGif', payload),
+  applySlideGif: (payload) => ipcRenderer.invoke('v2:applySlideGif', payload),
+  slideGifStatus: (payload) => ipcRenderer.invoke('v2:slideGifStatus', payload),
+  cancelSlideGif: (payload) => ipcRenderer.invoke('v2:cancelSlideGif', payload),
+  lecturePrepareV2: (payload) => ipcRenderer.invoke('v2:lecturePrepare', payload),
+  lectureAddSourceV2: (payload) => ipcRenderer.invoke('v2:lectureAddSource', payload),
   cancelGenerationV2: () => ipcRenderer.invoke('v2:cancelGeneration'),   // 秒停：砍掉在飞生成
   // 簇P0-3（Codex 第2轮）：批量按节质量评估（占位/泛化/无锚点 → 标记需重试）
   assessPptPagesQualityV2: (payload) => ipcRenderer.invoke('v2:assessPptPagesQuality', payload),

@@ -796,7 +796,13 @@ async function upsertStageArtifact(notebookId, options = {}) {
     : (refKey ? workflow?.currentArtifactRefs?.[refKey] : null);
   if (refId) {
     try {
-      artifact = await updateTrackedArtifact(refId, patch);
+      // Save/confirm callers commonly omit lineage. Omission preserves the
+      // existing evidence; an explicit [] / null remains an intentional reset.
+      const updatePatch = { ...patch };
+      for (const key of ['parentArtifactId', 'sourceArtifactIds', 'sourceRefs']) {
+        if (!Object.prototype.hasOwnProperty.call(options, key)) delete updatePatch[key];
+      }
+      artifact = await updateTrackedArtifact(refId, updatePatch);
     } catch {
       artifact = null;
     }
@@ -947,11 +953,12 @@ function normalizePptPage(page = {}, index = 0) {
   if (page.diagram != null) { if (isPlainObject(page.diagram)) extras.diagram = page.diagram; else dropBadType('diagram', page.diagram); }
   // imageCaption：配图图注（合成层叠真字体）；compositeImagePath：合成整页图（导出优先嵌入、预览显示）；
   //   sourceDesignSection：本页对应的教学设计字段（新流程权威字段，讲稿按 PPT 生成时读）
-  for (const key of ['imageCaption', 'compositeImagePath', 'sourceDesignSection']) {
+  for (const key of ['imageCaption', 'compositeImagePath', 'sourceDesignSection', 'animatedImagePath', 'animationPosterPath']) {
     const v = page[key];
     if (v == null || v === '') continue;
     if (typeof v === 'string') { if (v.trim()) extras[key] = v; } else dropBadType(key, v);
   }
+  if (page.animationMetadata != null) { if (isPlainObject(page.animationMetadata)) extras.animationMetadata = page.animationMetadata; else dropBadType('animationMetadata', page.animationMetadata); }
   // _coverageFix：AI 补漏角标（精修区「新增·补漏」徽标 + 知识图谱认这页已覆盖，补漏才幂等）
   if (page._coverageFix != null) { if (isPlainObject(page._coverageFix)) extras._coverageFix = page._coverageFix; else dropBadType('_coverageFix', page._coverageFix); }
   // _compositeStale：文字改了、旧合成图已作废（ppt-page-writeback.applyCompositeStale 写；前端显示「文字已改，合成图将按新文字重画」）

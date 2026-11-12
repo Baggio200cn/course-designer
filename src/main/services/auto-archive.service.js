@@ -46,7 +46,7 @@ const STAGE_EXPORT = {
     label: '课堂讲稿',
     type: 'lecture_final',
     ext: '.docx',
-    run: async ({ nb, artifact, outputPath, lessonNumber }) => {
+    run: async ({ nb, artifact, outputPath, lessonNumber, db }) => {
       const { exportLectureWord } = require('../export/word');
       const c = artifact.content || {};
       // F92（2026-08-29 老师在交付包里发现「本节学时 8（理论 0 / 实践 0）」）：
@@ -59,6 +59,7 @@ const STAGE_EXPORT = {
         notebook: { ...nb, lessonMeta: artifact.metadata || {} },
         lectureTitle: c.title || c.topic || `第${lessonNumber}节课堂讲稿`,
         lectureScript: c.script || c.lectureScript || c.finalScript || c.content || c,
+        coverImagePath: await require('./lecture-cover.service').resolve(db, artifact.notebookId || nb.id, lessonNumber),
         outputPath,
       });
     },

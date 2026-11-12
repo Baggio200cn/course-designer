@@ -19,9 +19,12 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
   const routing = require(path.join(ROOT, 'src/main/api/ai-routing.js'));
   const table = routing.TABLE;
   const classes = new Set(Object.keys(table.classes));
-  const missing = chans.filter((c) => !table.channels[c]);
+  // Queued rendering is a long-running job, not an AI invocation.
+  const nonAiJobs = new Set(['v2:generateSlideGif', 'v2:lectureAddSource']);
+  const missing = chans.filter((c) => !nonAiJobs.has(c) && !table.channels[c]);
   const extra = Object.keys(table.channels).filter((c) => !chans.includes(c));
   const badCls = Object.entries(table.channels).filter(([, v]) => !classes.has(v));
+  ok(chans.includes('v2:generateSlideGif') && !table.channels['v2:generateSlideGif'], 'GIF 本地渲染进任务队列，但不分配模型或推理档');
   ok(missing.length === 0, `① 45 个调 AI 通道都有类别（缺：${missing.join(',') || '无'}）`);
   ok(extra.length === 0 && badCls.length === 0, `① 没有多余通道 / 非法类别（多余：${extra.join(',') || '无'}；非法：${badCls.map((x) => x[0]).join(',') || '无'}）`);
   ok(routing.CLASS_EFFORT.extract === 'minimal' && routing.CLASS_EFFORT.visual === 'high' && Object.entries(routing.CLASS_EFFORT).filter(([k, v]) => !['extract', 'visual'].includes(k) && v).length === 0, '② 抽取minimal，视觉世界high，其余默认');

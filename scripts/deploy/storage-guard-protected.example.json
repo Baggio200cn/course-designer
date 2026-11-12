@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "restoreBases": ["data-20261104-094124.tgz"],
+  "protectedBackups": [],
+  "note": "Install only after confirming ALL retained incremental chains use these bases. Append future bases before creating new chains; never remove a base while any chain depends on it."
+}

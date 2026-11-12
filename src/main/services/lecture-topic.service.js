@@ -1,13 +1,8 @@
 'use strict';
 /**
- * lecture-topic.service.js — 课堂讲稿「专题讲义」生成端（2026-10-04 老师拍板；格式规则唯一实现在 shared/lecture-format）
- *
- * 老师：「讲稿不是针对课件每一页做解释，应该是围绕一节课核心内容的展开报告，只不过是口播形式；
- *        每个来源标注在文案最后作为备注，不要出现在讲稿过程中；是老师和学生课后可以流畅阅读的素材。」
- *   参考范本：极客时间专栏文稿；适用全部课程（含广纺织，老师明确同意，铁律 6 对讲稿格式的例外）。
- *
- * 输入权重：教学设计（重难点 / 目标 / 作业 = 骨架）> 素材（事实唯一来源）> 课程级事实 > 课件提纲（只核对覆盖，不按页写）。
- * 逐页讲稿形式已取消（老师 2026-10-04「现在就删」）：旧逐页生成链路、按页证据包、来源返工、并行分组、9 维审改与应急开关一并删除。
+ * 课堂讲稿：PPT 页序为结构，素材池“讲内容”为事实依据。
+ * 2026-11-06 老师更新要求：先预审资料和框架，再生成通俗演讲稿，
+ * 对话修订后由老师确认。替代 2026-10-04“不按页写”的旧结构约定。
  */
 const fs = require('fs');
 const path = require('path');
@@ -16,21 +11,35 @@ const lf = require('../../shared/lecture-format');
 const arr = (v) => (Array.isArray(v) ? v : []);
 const str = (v) => (v == null ? '' : typeof v === 'string' ? v : (v.text || v.name || v.content || JSON.stringify(v)));
 
-/** 字数口径：每学时 3000 字（2500–4000）；2 学时 ≈ 6000，与样板（正文约 6500 汉字）同档 */
+/** 旧调用兼容接口；新生成与对话禁止据总学时推字数，改用显式 speechBudget。 */
 function charBudget(hours) {
   const h = Math.max(1, Number(hours) || 1);
   return { target: h * 3000, min: h * 2500, max: h * 4000 };
 }
 
-function systemPromptOf({ title, hours, adultLearners }) {
-  const b = charBudget(hours);
+function policyFragment() {
+  return { meta:{id:'lecture-policy',type:'product_default',priority:65,source:'prompts/lecture-policy.md',lifetime:'single_call',scope:'lecture'},
+    content:fs.readFileSync(path.join(__dirname, '../../../prompts/lecture-policy.md'), 'utf8') };
+}
+function speechBudgetText(budget) {
+  const b=budget || {}, positive=v=>Number.isFinite(Number(v)) && Number(v)>0;
+  if (b.status !== 'ready' || !positive(b.speakingMinutes) || !positive(b.rateCharsPerMinute) || !positive(b.targetChars))
+    return '【讲述时间待补】尚无有效的讲授/口播时间预算。不得把全课时长或学时直接折算为口播字数；先写清楚必要内容，不凑字数。待补：'+arr(b.gaps).map(str).join('；');
+  const lines=[`口播/讲授预算 ${b.speakingMinutes} 分钟，编稿语速假设 ${b.rateCharsPerMinute} 字/分钟，目标约 ${b.targetChars} 字。该预算不是实际试读时长，不要求凑字数。`];
+  if (positive(b.minChars) && positive(b.maxChars)) lines.push(`参考范围 ${b.minChars}–${b.maxChars} 字；知识密集处减慢、保留停顿。`);
+  if (positive(b.totalMinutes)) lines.push(`全课共 ${b.totalMinutes} 分钟，含非口播活动，不全部换算。`);
+  arr(b.allocation).forEach(x=>lines.push(`- ${str(x.name)}：环节共 ${Number(x.minutes)||0} 分钟，其中讲授 ${x.speakingMinutes == null ? '待分配' : Number(x.speakingMinutes)} 分钟；其余为活动、演示或讨论。`));
+  arr(b.assumptions).forEach(x=>lines.push(`假设：${str(x)}`));
+  return lines.join('\n');
+}
+function systemPromptOf({ title, hours, adultLearners, speechBudget }) {
   const tpl = fs.readFileSync(path.join(__dirname, '../../../prompts/lecture-topic.md'), 'utf8');
   const address = adultLearners
     ? '读者是成年在职人员：称呼用"你""我们""各位"，不用"同学们""同学"。'
     : '读者是学生：称呼用"你""我们""同学们"都可以，但不要每段都喊"同学们"。';
-  return tpl.replace(/\{\{TITLE\}\}/g, title).replace(/\{\{ADDRESS_RULE\}\}/g, address)
-    .replace(/\{\{TARGET_CHARS\}\}/g, String(b.target)).replace(/\{\{MIN_CHARS\}\}/g, String(b.min))
-    .replace(/\{\{MAX_CHARS\}\}/g, String(b.max)).replace(/\{\{HOURS\}\}/g, String(Number(hours) || 1));
+  const content = tpl.replace(/\{\{TITLE\}\}/g, title).replace(/\{\{ADDRESS_RULE\}\}/g, address)
+    .replace(/\{\{SPEECH_BUDGET\}\}/g, speechBudgetText(speechBudget));
+  return require('../agent/prompt-assembler').assemble([policyFragment(),{ meta:{id:'lecture-topic',type:'product_default',priority:60,source:'prompts/lecture-topic.md',lifetime:'single_call',scope:'lecture'}, content }]);
 }
 
 /** 讲稿标题：保留「第 N 节 · 主题 · 课堂讲稿」（迁移 007 / 讲稿导入按它认节次与主题） */
@@ -53,7 +62,7 @@ function designBackboneText(design) {
   if (phases.length) {
     lines.push('- 课堂环节要点（只取内容，不写课堂指令和时长）：');
     phases.forEach((p) => {
-      const content = [p.content, p.teacherActivity, p.keyContent].map(str).filter(Boolean).join(' ').replace(/\s+/g, ' ').slice(0, 260);
+      const content = [p.content, p.teacherActivity, p.teacherActions, p.studentActions, p.keyContent].map(str).filter(Boolean).join(' ').replace(/\s+/g, ' ').slice(0, 260);
       lines.push(`  · ${str(p.name || p.phase || '环节')}：${content}`);
     });
   }
@@ -68,12 +77,12 @@ function designBackboneText(design) {
 /** 设计全文（找带名字的方法用；与 anchorTextOf 里的设计同一份序列化） */
 function designTextOf(design) { try { return JSON.stringify(design || ''); } catch (_) { return ''; } }
 
-/** 课件提纲（只用来核对覆盖，不按页写） */
+/** 课件提纲保留全部页序；事实另取讲内容素材。 */
 function pptDigestText(pages) {
-  const list = arr(pages).filter((p) => p && !/封面|谢谢|感谢|封底/.test(String(p.pageType || '')));
+  const list = arr(pages).filter(Boolean);
   if (!list.length) return '';
-  return ['## 【本节课件提纲】（只用来核对"该讲的点有没有漏"，**不要按页写、不要提页码**）',
-    ...list.map((p) => `- ${str(p.title)}：${arr(p.keyContent).map(str).filter(Boolean).slice(0, 3).join('；').slice(0, 120)}`)].join('\n');
+  return ['## 【本节课件提纲】（按课件顺序展开；课件决定顺序，素材决定事实）',
+    ...list.map((p,i) => `- P${p.pageNumber || i+1} ${str(p.title)}：${arr(p.keyContent).map(str).filter(Boolean).join('；')}`)].join('\n');
 }
 
 /**
@@ -157,26 +166,19 @@ function suspectsOf(raw, anchorText, { designText = '' } = {}) {
 }
 
 /**
- * 定点改写一轮（老师 2026-10-04 拍板「禁编造 + 自动核查 + 定点改写」）：只改可疑句，其余一字不动；
- *   改坏（缩水超 30% / 板块变少）就不采用，保留原稿交给体检标出。
- * @returns {Promise<{ raw:string, repaired:boolean, before:number }>}
+ * Legacy entry point retained for callers. Its former second model call had no
+ * page evidence or shared lecture policy, so it could undo the first draft's
+ * source/order guarantees. Keep the draft and expose review work instead.
+ * Teacher-requested revisions use lessonChatPatch with the current evidence.
  */
-async function repairSuspects({ aiClient, raw, suspects, designBackbone = '' }) {
-  if (!aiClient || !arr(suspects).length) return { raw, repaired: false, before: 0 };
-  const systemPrompt = [
-    '你是讲稿修订助手。下面列出的问题都要改：带引号的是没有素材依据的句子（编造的亲历、虚构的客户案例、或素材里找不到的数字），不带引号的是整篇级问题。',
-    '句子逐句处理：直接删掉；或改写成不带具体数字、不冒充亲历的表述；需要举例时改成明确的假设（"假设你要……"）。',
-    '整篇级问题按说明改，只动相关段落。',
-    '其余内容一字不动；保留全部〔来源：…〕标注与 Markdown 标题结构；不要新增素材和教学设计里没有的数字、案例、史实细节。',
-    '只输出修订后的讲稿全文，不要任何解释。',
-  ].join('\n');
-  const userPrompt = ['## 要处理的问题', ...suspects.map((x, i) => (x.sentence ? `${i + 1}. 「${x.sentence}」——${x.reason}` : `${i + 1}. ${x.reason}`)),
-    ...(designBackbone ? ['', designBackbone] : []), '', '## 讲稿全文', raw].join('\n');
-  let out = '';
-  try { out = String(await aiClient.chatJson({ systemPrompt, userPrompt, temperature: 0.2, maxTokens: 12000, asText: true }) || '').trim(); } catch (_) { return { raw, repaired: false, before: suspects.length }; }
-  const secs = (t) => (String(t).match(/^##\s+/mg) || []).length;
-  if (out.length < raw.length * 0.7 || secs(out) < secs(raw)) return { raw, repaired: false, before: suspects.length };
-  return { raw: out, repaired: true, before: suspects.length };
+async function repairSuspects({ raw, suspects }) {
+  const pending = arr(suspects);
+  return {
+    raw, repaired: false, before: pending.length,
+    reviewRequired: pending.length > 0,
+    reason: pending.length ? '发现可疑内容，未自动二次改写；请核对来源后通过教师对话修订，当前草稿仍待审核。' : '',
+    issues: pending.map(x => ({ sentence: str(x.sentence), reason: str(x.reason) })),
+  };
 }
 
 /**
@@ -207,23 +209,46 @@ function capReminders(script) {
   return lines.join('\n') + tail;
 }
 
-function finalize(raw, { adultLearners = false, anchorText = '', designText = '' } = {}) {
+/** Structural evidence only: matching headings does not establish semantic coverage. */
+function auditPageOrder(script, pptPages = []) {
+  const normalize = s => str(s).normalize('NFKC').replace(/\s+/g, '').replace(/[：:，,。.!！?？、·—–\-「」『』“”"'（）()]/g, '');
+  const expected = arr(pptPages).map(p => normalize(p && p.title)).filter(Boolean);
+  if (!expected.length) return { status: 'not_checked', expected: 0, headings: 0, issues: [] };
+  const body = lf.splitRefs(String(script || '')).body.replace(/```[\s\S]*?```/g, '');
+  const headings = [...body.matchAll(/^##[\t ]+(.+?)[\t ]*#*[\t ]*\r?$/gm)].map(m => normalize(m[1]));
+  const issues = [];
+  const remaining = headings.slice();
+  const missing = [];
+  expected.forEach((title, i) => {
+    const at = remaining.indexOf(title);
+    if (at < 0) missing.push(i + 1); else remaining.splice(at, 1);
+  });
+  if (missing.length) issues.push(`讲稿缺少对应课件标题：${missing.map(n => `P${n}`).join('、')}；请逐页核查内容是否遗漏`);
+  if (headings.length !== expected.length) issues.push(`讲稿主章节 ${headings.length} 个，课件 ${expected.length} 页；请检查合并、遗漏或额外重复章节`);
+  if (!missing.length && expected.some((title, i) => headings[i] !== title)) issues.push('讲稿标题顺序与课件不一致，需按课件顺序修订');
+  return { status: issues.length ? 'needs_revision' : 'matched', expected: expected.length, headings: headings.length, missingPages: missing, issues,
+    limitation: '仅核对标题结构；事实、解释去重、完整展开及新手理解仍需全篇审阅' };
+}
+
+function finalize(raw, { adultLearners = false, anchorText = '', designText = '', pptPages = [] } = {}) {
   // 2026-10-04 广纺织第 4 节：学情分析的话（形象思维 / 对理论没兴趣）整句删
   const script = lf.stripLearnerProfileTalk(capReminders(lf.toReaderVersion(String(raw || '').replace(/^```(?:markdown|md)?\s*\n/i, '').replace(/\n```\s*$/, ''))));
   const audit = lf.auditTopicLecture(script, { adultLearners, designText, anchorText });
+  audit.pageOrder = auditPageOrder(script, pptPages);
+  audit.issues.push(...audit.pageOrder.issues);
   const nums = unsupportedNumbers(script, anchorText);
   audit.unsupportedNumbers = nums.map((x) => x.token);
   if (nums.length) audit.issues.push(`无据数字 ${nums.length} 处：${[...new Set(nums.map((x) => x.token))].slice(0, 6).join('、')}（素材 / 设计里找不到）`);
   return { script, audit };
 }
 
-/** 确认前的审核元数据：确定性体检就是这类讲稿的审核（没有硬伤 = 审过；有硬伤 = 老师知情后再确认） */
+/** 确认前的审核元数据：程序体检不代表语义正确，零告警也需教师审阅 */
 function qualityMetaOf(audit) {
   const hard = arr(audit && audit.issues);
   return {
     reviewKind: 'topic-audit',
-    reviewSkipped: hard.length > 0,
-    reviewSkipReason: hard.length ? `自动核查发现：${hard.join('；')}` : '',
+    reviewSkipped: true,
+    reviewSkipReason: hard.length ? `自动核查发现：${hard.join('；')}` : '程序检查未发现问题，仍需教师核对事实、页序和通俗程度',
     topicAudit: audit || null,
   };
 }
@@ -236,4 +261,4 @@ function foreignTermsText(materials, lessonNumber) {
   } catch (_) { return ''; }
 }
 
-module.exports = { charBudget, systemPromptOf, titleOf, designBackboneText, designTextOf, pptDigestText, nextLessonText, foreignTermsText, unsupportedNumbers, anchorTextOf, suspectsOf, repairSuspects, capReminders, finalize, qualityMetaOf };
+module.exports = { policyFragment, speechBudgetText, charBudget, systemPromptOf, titleOf, designBackboneText, designTextOf, pptDigestText, nextLessonText, foreignTermsText, unsupportedNumbers, anchorTextOf, suspectsOf, repairSuspects, capReminders, auditPageOrder, finalize, qualityMetaOf };

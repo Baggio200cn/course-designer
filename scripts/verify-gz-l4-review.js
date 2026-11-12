@@ -75,7 +75,7 @@ ok(sus.some((x) => !x.sentence && /匹配产品定位/.test(x.reason)) && sus.so
   ok(/要处理的问题/.test(seen) && /匹配产品定位/.test(seen) && /【本节教学设计】/.test(seen), '定点改写输入：问题清单 + 设计骨架（换例子只能用设计里的）');
   FDE.forEach((t, i) => ok(lt.suspectsOf(t, FDE_ANCHOR, { designText: '' }).every((x) => x.sentence), `FDE 第 ${i + 1} 轮：不多出整篇级问题`));
   const sp = lt.systemPromptOf({ title: 'T', hours: 2, adultLearners: false });
-  ok(/例子只从素材和教学设计里选/.test(sp) && /步骤名\*\*一字不改\*\*/.test(sp) && /学情分析/.test(sp), '生成规则：例子只从素材 / 设计选；方法步骤名一字不改；学情分析不写进讲稿');
+  ok(/专业案例优先从素材中选/.test(sp) && /设计可提出教学假设，但不能证明真实项目事实/.test(sp) && /不能借类比添加专业知识或真实项目结论/.test(sp) && /步骤名\*\*一字不改\*\*/.test(sp) && /学情分析[\s\S]*不要写进讲稿/.test(sp), '生成规则：专业案例依素材、明确教学假设与生活类比不冒充事实；方法步骤名不改；学情分析不写进讲稿');
   const lh = read('src/main/ipc/v2/lesson.handlers.js');
   ok(/lt\.finalize\(raw, \{ adultLearners, anchorText, designText \}\)/.test(lh) && /designText: lt\.designTextOf\(_design\)/.test(lh), '生成稿 / 老师改后稿两个入口都带设计原文体检');
   const br = require(path.join(ROOT, 'src/main/services/batch-review.service.js'));

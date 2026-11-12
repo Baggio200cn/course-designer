@@ -158,6 +158,7 @@ tr.row{cursor:pointer}tr.row:hover td{background:#F0F7F7}
 <div class="bar"><label>时间窗 <select id="days"><option value="1">1 天</option><option value="7" selected>7 天</option><option value="30">30 天</option><option value="90">90 天</option></select></label><button class="p" id="reload">刷新</button><span class="note" id="meta"></span></div>
 <div class="note" style="margin-bottom:10px">IP 只用于账号安全与排障，列表遮最后一段，点开账号可见完整地址与城市（离线库，不外传）；保留 <span id="ret">90</span> 天；每次查看都会留痕。校园网常共用出口，IP ≠ 人。</div>
 <div id="brute"></div>
+<div id="storage" role="status" style="margin-bottom:16px;border:1px solid var(--rule);border-radius:8px;padding:12px 14px">服务器空间：加载中…</div>
 <div id="queue" style="margin-bottom:16px;background:#fff;border:1px solid var(--rule);border-radius:8px;padding:12px 14px"><b>任务队列</b> <span class="note">加载中…</span></div>
 <div class="tw"><table id="t"><thead><tr><th>账号</th><th>名称</th><th>学校</th><th>码</th><th>最后活跃</th><th>最近 IP</th><th>城市</th><th>设备</th><th class="n">IP 数</th><th class="n">登录</th><th class="n">失败登录</th><th class="n">调用</th><th class="n">tokens 入</th><th class="n">tokens 出</th><th class="n">¥</th><th class="n">失败</th><th>标记</th></tr></thead><tbody></tbody></table></div>
 <div id="detail"></div>
@@ -195,8 +196,13 @@ function loadQueue(){fetch(BASE+'/api/admin/jobs',{credentials:'include'}).then(
  Array.prototype.forEach.call(el.querySelectorAll('button[data-cancel-id]'),function(b){b.onclick=function(){post('/api/admin/jobs/cancel',{ids:[Number(b.getAttribute('data-cancel-id'))],includeRunning:true}).then(loadQueue)}});
  Array.prototype.forEach.call(el.querySelectorAll('button[data-cancel-t]'),function(b){b.onclick=function(){if(!confirm('取消该账号这一类排队中的任务？（老师需要的话要重新点生成）'))return;post('/api/admin/jobs/cancel',{tenant:b.getAttribute('data-cancel-t'),channel:b.getAttribute('data-cancel-c')}).then(loadQueue)}});
 }).catch(function(e){document.getElementById('queue').innerHTML='<b>任务队列</b> <span class="err">'+esc(e.message)+'</span>'})}
+function loadStorage(){fetch(BASE+'/api/admin/status',{credentials:'include'}).then(function(r){if(!r.ok)throw new Error('unavailable');return r.json()}).then(function(j){renderStorage(j.storage)}).catch(function(){renderStorage(null)})}
+function renderStorage(s){var el=document.getElementById('storage');s=s||{};var stale=s.freshness==='stale';var names={healthy:'空间充足',cleaned:'已执行空间维护',blocked:'空间维护受阻',insufficient:'空间仍不足','dry-run':'仅检查'};
+ var words='服务器空间：';if(!s.known){words+='未知，尚无有效空间巡检报告。'}else{words+=(names[s.status]||'未知')+' · '+(s.freeBytes==null?'可用空间未知':(s.freeBytes/1073741824).toFixed(1)+' GiB 可用');if(s.belowReserve)words+=' · 低于 10 GiB 预警线';if(stale)words+=' · 报告已过期，不能代表当前空间';words+=' · 巡检时间 '+fmt(s.at);}
+ el.textContent=words;el.style.background=s.level==='danger'?'#fff0ed':'#fffaf0';el.style.color=s.level==='danger'?'#b42318':'#6c5233';el.style.fontWeight=s.level==='danger'?'bold':'normal';}
+loadStorage();setInterval(loadStorage,60000);
 loadQueue();setInterval(loadQueue,30000);
-document.getElementById('reload').onclick=load;document.getElementById('days').onchange=load;load();
+document.getElementById('reload').onclick=function(){load();loadStorage();};document.getElementById('days').onchange=load;load();
 </script></div></body></html>`;
 
 const NOT_ADMIN_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>驭课</title></head><body style="font-family:system-ui;max-width:520px;margin:80px auto;color:#333"><h2>需要平台管理员账号</h2><p>这个页面只对平台管理员开放。学校管理员请用 <code>/school</code>。</p></body></html>`;

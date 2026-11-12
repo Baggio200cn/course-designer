@@ -24,8 +24,10 @@ const SYNTHETIC_REFERENCES = require('./fixtures/nightly-ppt-references.json');
 function expectedRejection(kind, r) {
   if (r?.success !== false) return false;
   const error = String(r.error || '');
-  return kind === 'B1' ? /PPT 阶段需要先在.*教学设计.*完成并确认节课设计/.test(error)
-    : /尚未生成任何 PPT|没有对应的 PPT/.test(error);
+  if (kind === 'B1') return /PPT 阶段需要先在.*教学设计.*完成并确认节课设计/.test(error)
+    || /^第 \d+ 节当前教学设计未确认或上游已变化，请先复核确认；不会改用其他课次。$/.test(error);
+  if (kind === 'B2') return /尚未生成任何 PPT|没有对应的 PPT/.test(error);
+  return false;
 }
 function imageEvidence(r) {
   const page = r?.data?.page;

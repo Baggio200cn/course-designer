@@ -1,0 +1,72 @@
+'use strict';
+const assert = require('assert/strict');
+const fs = require('fs');
+const path = require('path');
+const service = require('../src/main/services/lecture-context.service');
+const make = (id,type,ln,content) => ({id,type,stage:type==='schedule_table'?'schedule':type==='design_doc'?'design':'ppt',confirmed:true,status:'confirmed',dirty:false,metadata:{lessonNumber:ln},content});
+const nb = {courseFacts:{tools:'OLD_TOOLS',platform:'OLD_PLATFORM',lessons:[{session:3,title:'OLD_NEXT'}]},knowledgeGraph:{nodes:[{label:'OLD_PENDING',lessonNumber:2,status:'proposed'},{label:'OLD_CONFIRMED',lessonNumber:2,status:'confirmed',orphan:true}]}};
+const arts = [make(1,'design_doc',2,{lessonMeta:{topic:'Current'}}),make(2,'ppt_outline',2,{pptPages:[{title:'Current'}]}),make(3,'schedule_table',0,{schedule:[{session:1,content:'Current previous'},{session:2,content:'Current'},{session:3,content:'Current next'}]}),make(4,'design_doc',3,{lessonMeta:{topic:'OLD_NEXT'},topic:'OLD_NEXT'})];
+let result = service.build({notebook:nb,artifacts:arts,lessonNumber:2});
+assert(result.includes('Current previous'));assert(result.includes('Current next'));
+assert(!/OLD_TOOLS|OLD_PLATFORM|OLD_NEXT|OLD_PENDING|OLD_CONFIRMED/.test(result));
+assert(!result.includes('每条都要讲到'));
+for (const patch of [{dirty:true},{confirmed:false,status:'draft'}]) {
+  result=service.build({notebook:nb,artifacts:[...arts,{...arts[2],id:8,...patch}],lessonNumber:2});
+  assert(!result.includes('Current next'),'a newer invalid schedule must not fall back to an old confirmed schedule');
+  assert(result.includes('衔接待核对'));
+}
+assert.equal(service.build({notebook:nb,artifacts:[...arts,{...arts[0],id:9,dirty:true}],lessonNumber:2}),'');
+assert.equal(service.build({notebook:nb,artifacts:arts,lessonNumber:7}),'');
+assert(service.build({notebook:nb,artifacts:arts.filter(a=>a.type!=='schedule_table'),lessonNumber:2}).includes('不编写上一节回顾或下一节预告'));
+const selectedEvidence = service.evidenceText({preparation:{outline:[{sources:[{source:'第1课-明确依赖.md',text:'达到55%可进入下一步',sourceDeclaration:'本例为合成教学数据'}]}]},designData:{lessonMeta:{durationMinutes:120}},pptPages:[{title:'当前课件'}]});
+assert(selectedEvidence.includes('55%'));assert(selectedEvidence.includes('合成教学数据'));assert(selectedEvidence.includes('120分钟'));
+assert(!selectedEvidence.includes('OLD_TOOLS'));
+const cleaned=require('../src/main/services/lecture-threshold-sanitizer.service').sanitizeUnanchoredThresholds('达到55%；达到99%',{materials:[{text:selectedEvidence}]});
+assert(cleaned.text.includes('达到55%'));assert(!cleaned.text.includes('99%'),'out-of-scope cached numbers must not anchor thresholds');
+// Full production snapshot capture is local and isolated: simulated confirmations
+// are fixture setup only; the real records stay dirty/unconfirmed. No model API.
+(async()=>{
+  const dir=path.join(__dirname,'../reports/lecture-ordered-source-2026-11-06');
+  const source=path.join(dir,'full-source-snapshot.json');
+  if (!fs.existsSync(source)) {console.log('lecture context unit checks PASS; private snapshot unavailable');return;}
+  const s=JSON.parse(fs.readFileSync(source,'utf8'));
+  const prep=require('../src/main/services/lecture-preparation.service');
+  for(const type of ['design_doc','ppt_outline'])Object.assign(prep.latest(s.artifacts,type,2),{confirmed:true,status:'confirmed',dirty:false});
+  const pc=require('../src/main/api/provider-config'),selection=require('../src/main/api/provider-selection');
+  let captured=null,writes=0,modelResponse=null,modelCalls=0;
+  pc.resolveProviderConfig=async()=>({});selection.selectedProvider=async()=>'moma';
+  pc.createAiClientByConfig=()=>({chatJson:async input=>{captured=input;modelCalls++;if(modelResponse)return modelResponse;throw new Error('LOCAL_CAPTURE_STOP');}});
+  const handlers={};
+  const db={getNotebookById:async()=>s.notebook,listArtifacts:async()=>s.artifacts,createArtifact:async()=>{writes++;throw new Error('unexpected write');}};
+  require('../src/main/ipc/v2/lesson.handlers').register({handle:(name,fn)=>handlers[name]=fn},()=>({db}));
+  const design=prep.latest(s.artifacts,'design_doc',2);
+  await handlers['v2:lessonGenerateDraft']({}, {notebookId:s.notebook.id,lessonMeta:design.content.lessonMeta});
+  assert(captured,'actual handler must reach mock provider capture');assert.equal(writes,0);
+  assert(!captured.userPrompt.includes('软件工具：'),'old all-course software must not be mandatory input');
+  assert(!captured.userPrompt.includes('本节知识点（来自老师已确认的教学设计'),'legacy nodes must not masquerade as confirmed');
+  assert(!captured.userPrompt.includes('上线你的第一个托管智能体：SRE 故障定位助手'),'old SRE design must not supply next lesson');
+  assert(captured.userPrompt.includes('从智能体资源与工具闭环到资料整理原型'),'latest confirmed schedule supplies the next title');
+  assert(captured.userPrompt.includes('从客户问题到试点范围'),'current previous lesson title');
+  for(let n=1;n<=13;n++)assert(captured.userPrompt.includes(`对照P${n}：`));
+  const out=path.join(dir,'context-regression');fs.mkdirSync(out,{recursive:true});
+  fs.writeFileSync(path.join(out,'captured-input.json'),JSON.stringify(captured,null,2));
+  fs.writeFileSync(path.join(out,'receipt.json'),JSON.stringify({mode:'actual-handler-local-mock',modelCalls:0,productionWrites:0,fixtureConfirmationsOnly:true,pageCount:13,oldMandatoryToolsRemoved:true,legacyGraphClaimsRemoved:true,nextLessonFromCurrentSchedule:true},null,2));
+  const preparation=await prep.prepareAsync({notebook:s.notebook,artifacts:s.artifacts,lessonNumber:2});
+  const lecture={id:Number.MAX_SAFE_INTEGER,type:'lecture_final',stage:'lecture',status:'draft',confirmed:false,metadata:{lessonNumber:2,lecturePreparation:{sourceFingerprint:preparation.sourceFingerprint}},content:{qualityMeta:{sourceFingerprint:preparation.sourceFingerprint}}};
+  s.artifacts.push(lecture);
+  const priorDraft='# 当前讲稿\n## 错误页标题\n'+'这是本节课的讲述内容，老师还需要核对。'.repeat(20);
+  const formal=await handlers['v2:lessonGenerateFormal']({}, {notebookId:s.notebook.id,lessonMeta:{lessonNumber:2},sourceBinding:service.bindingFor(lecture),priorDraft});
+  assert(formal.success,formal.error);assert.equal(formal.data.qualityMeta.sourceFingerprint,preparation.sourceFingerprint);assert.equal(formal.data.qualityMeta.reviewSkipped,true);assert.equal(modelCalls,1,'formal has no model call');
+  modelResponse=priorDraft;
+  const patch=await handlers['v2:lessonChatPatch']({}, {notebookId:s.notebook.id,lessonMeta:{lessonNumber:2},sourceBinding:service.bindingFor(lecture),currentScript:priorDraft,instruction:'改写首段'});
+  assert(patch.success,patch.error);assert.equal(patch.data.qualityMeta.pageOrder.status,'needs_revision');assert(patch.data.qualityMeta.issues.length);assert(patch.data.qualityMeta.reviewSkipReason.includes('待修'));
+  assert(captured.userPrompt.includes('从智能体资源与工具闭环到资料整理原型'));
+  assert(!captured.userPrompt.includes('上线你的第一个托管智能体：SRE 故障定位助手'));
+  lecture.content.qualityMeta.sourceFingerprint='stale';
+  const stale=await handlers['v2:lessonGenerateFormal']({}, {notebookId:s.notebook.id,lessonMeta:{lessonNumber:2},sourceBinding:service.bindingFor(lecture),priorDraft});
+  assert.equal(stale.code,'LECTURE_SOURCE_CHANGED');
+  delete lecture.content.qualityMeta.sourceFingerprint;delete lecture.metadata.lecturePreparation.sourceFingerprint;
+  const legacy=await handlers['v2:lessonGenerateFormal']({}, {notebookId:s.notebook.id,lessonMeta:{lessonNumber:2},sourceBinding:service.bindingFor(lecture),priorDraft});assert.equal(legacy.code,'LECTURE_SOURCE_CHANGED');
+  assert.equal(writes,0);
+  console.log('lecture context regression PASS; complete 13-page actual handler captured; zero API calls / production writes');
+})().catch(e=>{console.error(e);process.exitCode=1;});
