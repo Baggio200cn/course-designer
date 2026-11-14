@@ -751,6 +751,7 @@ export default function V2App() {
   // Phase-9：默认起点从 'framework' 改为 'schedule'
   // F100：起点集合含 material（备课空间永远可进），与 contracts.START_STAGES 同义
   const [workflowState, setWorkflowState] = useState({ currentStage: 'material', unlockedStages: ['material', 'schedule'] });
+  const [stageSelection, setStageSelection] = useState(null);
   // v4.3.3 功能4：当前弹出的阶段助手（null = 不弹）
   const [assistantStage, setAssistantStage] = useState(null);
   const [resources, setResources] = useState([]);
@@ -809,7 +810,7 @@ export default function V2App() {
       if (!selectedNotebookId) return;
       try {
         const r = await api.getWorkflowState(selectedNotebookId);
-        if (r?.success) setWorkflowState(r.data);
+        if (r?.success && selectedNotebookIdRef.current === selectedNotebookId) setWorkflowState(r.data);
       } catch (_) { /* 刷新失败不阻断 */ }
     };
     window.addEventListener('yuke:confirm-rolled-back', h);
@@ -933,7 +934,9 @@ export default function V2App() {
   const notebookLoadSeqRef = useRef(0); const designKeepRef = useRef(null); useEffect(() => { designKeepRef.current = { nb: selectedNotebookId, id: designState.artifactId }; }, [selectedNotebookId, designState.artifactId]);   // 2026-09-30 老师「批量复核点哪节都跳到第 9 节」：重载时保留当前节（失效事件触发的 loadNotebookContext 曾把设计重置成最新一份）
   const lectureEditRef = useRef({ notebookId: null, editedAt: 0 });
   // Phase-9：老笔记本（v3.x）的 currentStage 可能是 'framework'，新流程已没有这个阶段——静默矫正为 'schedule'
-  const rawCurrentStage = workflowState?.currentStage || selectedNotebook?.currentStage || 'schedule';
+  // Server refreshes update prerequisites and artifacts. Navigation belongs to this tab.
+  const rawCurrentStage = (stageSelection?.notebookId === selectedNotebookId && stageSelection?.stage)
+    || workflowState?.currentStage || selectedNotebook?.currentStage || 'schedule';
   // v4.3.3 Codex Round 5 #1 高风险修复（2026-05-18）：
   //   旧 STAGE_KEYS_V4 是 6 阶段，会把 quiz/homework 阶段从 unlockedStages 过滤掉
   //   现在主权 → stageContracts.STAGE_ORDER（IPC 拉的 8 阶段），fallback 也用 8 阶段
@@ -1145,6 +1148,9 @@ export default function V2App() {
     setSelectedNotebook(notebook);
     // 侧栏列表同步刷新（否则备课空间改完学时，侧栏一直显示旧的"0 学时"）
     setNotebooks((prev) => prev.map((item) => (item.id === notebook.id ? { ...item, ...notebook } : item)));
+    setStageSelection((previous) => previous?.notebookId === notebookId ? previous : {
+      notebookId, stage: (workflowRes?.success && workflowRes.data?.currentStage) || notebook.currentStage || 'material',
+    });
     setWorkflowState(
       workflowRes?.success
         ? workflowRes.data
@@ -1381,7 +1387,10 @@ export default function V2App() {
   // ══════════════════════════════════════════════════════════════════════
   const invalidateTimerRef = useRef(null);
   const selectedNotebookIdRef = useRef(null);
-  useEffect(() => { selectedNotebookIdRef.current = selectedNotebookId; }, [selectedNotebookId]);
+  useEffect(() => {
+    selectedNotebookIdRef.current = selectedNotebookId;
+    setStageSelection((previous) => previous?.notebookId === selectedNotebookId ? previous : null);
+  }, [selectedNotebookId]);
   const invalidateBusyRef = useRef(false);
   useEffect(() => {
     invalidateBusyRef.current = Boolean(busyKey) || Boolean(batchProgress?.running);
@@ -1515,10 +1524,17 @@ export default function V2App() {
     setNotebooks((prev) => prev.map((item) => (item.id === notebook.id ? notebook : item)));
   };
 
+  const applyStageNavigation = (notebookId, data) => {
+    if (notebookId !== selectedNotebookIdRef.current) return;
+    setStageSelection({ notebookId, stage: data.currentStage });
+    setWorkflowState(data);
+  };
+
   const selectStage = async (stage) => {
     if (!selectedNotebookId || !unlockedStages.includes(stage)) return;
     if (stage !== currentStage && !guardLeaveBatch()) return;   // F17：批量进行中切阶段先知情确认
     const response = await api.setWorkflowStage({ notebookId: selectedNotebookId, stage });
+    if (selectedNotebookIdRef.current !== selectedNotebookId) return;
     if (!response?.success) {
       const err = String(response?.error || '未知错误');
       // 按实际前置提醒复核，不猜测是 AI 改稿，也不要求老师把整门课全部确认。
@@ -1528,11 +1544,11 @@ export default function V2App() {
       window.alert(`切换阶段失败：${err}${hint}`);
       try {
         const r = await api.getWorkflowState(selectedNotebookId);
-        if (r?.success) setWorkflowState(r.data);   // 刷新实时解锁集 → 撒谎的浮标立即熄灭
+        if (r?.success && selectedNotebookIdRef.current === selectedNotebookId) setWorkflowState(r.data);
       } catch (_) { /* ignore */ }
       return;
     }
-    setWorkflowState(response.data);
+    applyStageNavigation(selectedNotebookId, response.data);
     setAssistantStatus(`已切换到 ${STAGES.find((item) => item.key === stage)?.title || stage} 阶段。`);
     await loadNotebookContext(selectedNotebookId);
   };
@@ -1559,7 +1575,7 @@ export default function V2App() {
         if (go) {
           const r2 = await api.setWorkflowStage({ notebookId: selectedNotebookId, stage: blockKey });
           if (r2?.success) {
-            setWorkflowState(r2.data);
+            applyStageNavigation(selectedNotebookId, r2.data);
             setAssistantStatus(`已切到「${blockTitle}」——在②批量复核点「全部确认」，然后回「${targetTitle}」的入口再点一次即可。`);
             await loadNotebookContext(selectedNotebookId);
           } else {
@@ -1571,7 +1587,7 @@ export default function V2App() {
       window.alert(`进入下一环节失败：${r?.error || '未知'}`);
       return;
     }
-    setWorkflowState(r.data);
+    applyStageNavigation(selectedNotebookId, r.data);
     setAssistantStatus(`批量确认完成，已进入 ${STAGES.find((x) => x.key === stageKey)?.title || stageKey} 阶段。`);
     await loadNotebookContext(selectedNotebookId);
   };
@@ -3003,7 +3019,7 @@ export default function V2App() {
       //   的旧值，刚解锁的 design 还没进去，会被自己挡回来（典型 stale closure）。
       //   这里直接调 IPC，用后端刚算出来的解锁结果为准。
       const sw = await api.setWorkflowStage({ notebookId: selectedNotebookId, stage: 'design' });
-      if (sw?.success) setWorkflowState(sw.data);
+      if (sw?.success) applyStageNavigation(selectedNotebookId, sw.data);
       await loadNotebookContext(selectedNotebookId);
       setAssistantStatus('✅ 进度表已确认，已进入「教学设计」阶段。');
     } else {
@@ -3858,8 +3874,8 @@ export default function V2App() {
     if (flow) { const r = await flowEntry.open(newId); if (!r?.success) window.alert(`课程已建好，但课程会话没开起来（可在高级模式继续）：${r?.error || '未知'}`); }
     const sw = await api.setWorkflowStage({ notebookId: newId, stage: 'material' });
     setSelectedNotebookId(newId);
+    if (sw?.success) setStageSelection({ notebookId: newId, stage: sw.data.currentStage });
     await loadNotebookContext(newId);
-    if (sw?.success) setWorkflowState(sw.data);
     setAssistantStatus('✅ 课程已创建 —— 把资料整个文件夹拖进来，AI 会自动分类并回填课程信息。');
   };
 
@@ -4389,7 +4405,7 @@ export default function V2App() {
             setGoalPicker(false);
             // 直接调 IPC 用后端刚算的解锁结果（selectStage 的守卫读的是旧闭包，与 F39 同理）
             const sw = await api.setWorkflowStage({ notebookId: selectedNotebookId, stage: target });
-            if (sw?.success) setWorkflowState(sw.data);
+            if (sw?.success) applyStageNavigation(selectedNotebookId, sw.data);
             else window.alert(`进入「${STAGE_TITLE_MAP[target] || target}」失败：${sw?.error || '未知'}`);
             await loadNotebookContext(selectedNotebookId);
           }}
