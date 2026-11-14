@@ -130,3 +130,7 @@ npm run verify:ui-seeded
 - [工程约束与入口](CLAUDE.md)
 - [拍板记录](DECISIONS.md)
 - [历史README归档](.claude/archive/readme-before-school-harness-20261113.md)：包含旧版本说明与当时的结论，仅供追溯，不能用于判断当前能力。
+
+## 本次发布与教师验收
+
+本版更新校本工作台、来源与版本审阅、课时保存和依赖复核。部署与课程验收以实际回执为准。评测接管仍待独立验证。发布状态、已知问题与 CWC 交付清单见 [本次发布记录](docs/workbench-release-20261114.md)。
