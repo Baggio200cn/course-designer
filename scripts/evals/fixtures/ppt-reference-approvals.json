@@ -1,4 +1,17 @@
 {
   "version": 1,
-  "entries": {}
+  "entries": {
+    "fde": {
+      "reviewer": "教师",
+      "confirmedOn": "2026-11-14",
+      "confirmationRecord": "Codex 对话 d3a61dda897346e1811a776e05a3f8b3：确认这两份修订稿",
+      "sha256": "06966065aad2ecb48c318be6850c20d968a3312dd6a3cd435cfa11a4c3db5f61"
+    },
+    "clean": {
+      "reviewer": "教师",
+      "confirmedOn": "2026-11-14",
+      "confirmationRecord": "Codex 对话 d3a61dda897346e1811a776e05a3f8b3：确认这两份修订稿",
+      "sha256": "e9cb8bcb02d4ae61059a02ac656eadcb45bf726a82b37f0c9d5d7efcf4cd2a88"
+    }
+  }
 }

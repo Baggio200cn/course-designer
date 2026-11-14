@@ -1,0 +1,42 @@
+{
+  "course": "clean",
+  "references": [
+    {
+      "purpose": "style",
+      "confirmed": true,
+      "sourceEvidence": {
+        "locator": "本次合成风格规范草案",
+        "excerpt": "白底深色字，绿色强调。中文思源黑体，英文和数字 Arial；标题上置，四边页边距分别取对应画布尺寸的 6%。本题采用左右对照。"
+      },
+      "courseTheme": {
+        "background": "#FFFFFF",
+        "textColor": "#202020",
+        "accentColor": "#16745A",
+        "titleFont": "Source Han Sans SC",
+        "bodyFont": "Source Han Sans SC",
+        "density": "一页一个知识点",
+        "layout": "标题上置；左右对照；英文和数字使用 Arial",
+        "marginPercent": 6,
+        "contentLayout": "side-by-side"
+      }
+    },
+    {
+      "purpose": "content",
+      "confirmed": true,
+      "sourceEvidence": {
+        "locator": "第04课_函数下_参数副作用与DRY.md",
+        "excerpt": "2. 说清\"副作用（Side Effect）\"的危害与\"指令查询分离（Command–Query Separation）\"原则。\n4. 能把一个\"多参数、偷偷改全局、逻辑复制粘贴\"的坏函数，重构成参数克制、无副作用、无重复的整洁函数。"
+      },
+      "text": "2. 说清\"副作用（Side Effect）\"的危害与\"指令查询分离（Command–Query Separation）\"原则。\n4. 能把一个\"多参数、偷偷改全局、逻辑复制粘贴\"的坏函数，重构成参数克制、无副作用、无重复的整洁函数。"
+    },
+    {
+      "purpose": "imageStyle",
+      "confirmed": true,
+      "sourceEvidence": {
+        "locator": "本次合成配图规范草案 · 函数副作用与参数说明",
+        "excerpt": "左右对照相同输入与返回值。左：无额外副作用，外部状态不变。右：返回相同结果，但修改外部状态。展示调用前后的全局状态，参数设计与 DRY 分开教学。"
+      },
+      "text": "左右对照相同输入与返回值。左：无额外副作用，外部状态不变。右：返回相同结果，但修改外部状态。展示调用前后的全局状态，参数设计与 DRY 分开教学。"
+    }
+  ]
+}
