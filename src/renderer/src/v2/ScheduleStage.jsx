@@ -159,13 +159,13 @@ export default function ScheduleStage({
   // 包一层 handleSaveSchedule，加 busy 态 + 就地反馈（顶部"保存"和 JSON"保存修改"共用）
   //   老师反馈（2026-05-31）：编辑后点顶部"保存"看着没反应——因为成功反馈只在顶部"助手状态"里、
   //   编辑时滚出视野。这里统一加：保存中态 + 按钮旁就地成功/失败反馈。
-  const doSaveJson = async () => {
+  const doSaveJson = async (useJson = viewMode === 'json') => {
     if (saveBusy) return { ok: false };
     setSaveBusy(true);
     setInlineFeedback({ type: 'info', text: '⏳ 正在校验并写回数据库…' });
     try {
       // F37：handleSaveSchedule 返回保存后的最新标题复检结果（服务端按新内容重算）
-      const fresh = await handleSaveSchedule(scheduleState);
+      const fresh = await handleSaveSchedule(useJson ? scheduleState : { ...scheduleState, jsonText: '' });
       setTimeout(() => {
         showInline('success', '✅ 进度表已保存（已通过学时守恒校验和字段规范化）');
         setSaveBusy(false);
@@ -521,7 +521,7 @@ export default function ScheduleStage({
                   <div className="v2-inline-actions" style={{ marginTop: 8, padding: 8, background: '#f9fafb', borderRadius: 6 }}>
                     <button
                       className="v2-btn v2-btn-primary"
-                      onClick={doSaveJson}
+                      onClick={() => doSaveJson(true)}
                       disabled={saveBusy}
                       title="把当前 JSON 内容写回数据库（自动 normalize + 学时守恒校验）"
                     >{saveBusy ? '⏳ 保存中…' : '💾 保存修改'}</button>
@@ -569,7 +569,7 @@ export default function ScheduleStage({
                 <button
                   className="v2-btn v2-btn-primary"
                   disabled={saveBusy || !(scheduleState.jsonText || '').trim()}
-                  onClick={doSaveJson}
+                  onClick={() => doSaveJson(true)}
                   title="宽容解析（兼容外部 AI 字段名）→ 学时守恒校验 → 保存为进度表草稿"
                 >{saveBusy ? '⏳ 导入中…' : '📥 导入并保存'}</button>
               </div>
