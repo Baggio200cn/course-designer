@@ -496,6 +496,13 @@ async function main() {
     await page.click('[data-testid="wb-tab-course"]');
     await page.waitForSelector('[data-testid="wb-course-report"]', { timeout: 10000 });
     ok(await page.locator('[data-testid="wb-course-report"][data-locked="true"]').count() === 1 && /还缺|还没解锁/.test(await page.textContent('[data-testid="wb-course-report"]')), '课程标签：实施报告锁定并写明原因');
+    await page.waitForFunction(() => /备课资料/.test(document.querySelector('[data-testid="wb-title"]')?.textContent || ''));
+    await ipc('workflow:setStage', { notebookId: nbId, stage: 'design' }, cookie);
+    const refreshedWorkflow = page.waitForResponse(response => /getState/i.test(response.url()) && response.request().method() === 'POST');
+    await page.evaluate(() => window.dispatchEvent(new Event('yuke:confirm-rolled-back')));
+    await (await refreshedWorkflow).finished();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    ok(await page.getByTestId('wb-tab-course').getAttribute('aria-selected') === 'true', '后台刷新返回教学设计时，当前标签仍留在备课空间');
     await page.click('[data-testid="wb-course-schedule"]');
     await page.waitForFunction(() => /教学进度表/.test(document.querySelector('[data-testid="wb-title"]')?.textContent || ''), null, { timeout: 15000 });
     ok(true, '课程 → 教学进度表可进');
