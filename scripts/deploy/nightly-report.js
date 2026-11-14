@@ -193,7 +193,7 @@ async function main() {
     let child;
     try {
       child = spawnSync(process.execPath, [path.join(ROOT, 'scripts/evals/nightly.js')], {
-        cwd: ROOT, stdio: ['ignore', fd, fd], timeout: 46 * 60000, killSignal: 'SIGKILL',
+        cwd: ROOT, stdio: ['ignore', fd, fd], timeout: (platformEvaluation ? require('../evals/nightly').PLATFORM_EVALUATION_MINUTES + 1 : 46) * 60000, killSignal: 'SIGKILL',
         env: { ...process.env, EVAL_NIGHTLY_RUNS_ROOT: evalRuns, EVAL_NIGHTLY_OUTPUT: path.join(REPORTS, `eval-nightly-${TODAY}.md`) },
       });
     } finally { fs.closeSync(fd); }

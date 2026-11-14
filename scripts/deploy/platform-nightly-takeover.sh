@@ -29,7 +29,7 @@ Environment=YUKE_PORT=${YUKE_PORT:-8300}
 Environment=YUKE_PLATFORM_NIGHTLY=1
 EnvironmentFile=$EVAL_ENV
 ExecStart=$NODE_BIN scripts/deploy/nightly-report.js
-TimeoutStartSec=5400
+TimeoutStartSec=7200
 KillMode=control-group
 EOF
     cat > /etc/systemd/system/yuke-platform-eval.timer <<'EOF'

@@ -21,6 +21,9 @@ const { coverage, lock, writeJson } = require('../deploy/nightly-ops');
 const { preflight, negativeControls } = require('./fixture-preflight');
 const day = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);   // 按北京时间记日期
 const PHASE_BUDGETS = { 'run.js': { phase: 'generation', limit: 100 }, 'judge.js': { phase: 'judgement', limit: 60 } };
+const PLATFORM_GENERATION_MINUTES = 75;
+const PLATFORM_JUDGEMENT_MINUTES = 35;
+const PLATFORM_EVALUATION_MINUTES = PLATFORM_GENERATION_MINUTES + PLATFORM_JUDGEMENT_MINUTES;
 const runDir = path.join(RUNS, `nightly-${day}`);
 function runStep(script, args, deadline) {
   if (Date.now() >= deadline) return { name: script, status: null, error: '本晚时限已到，未启动此步骤' };
@@ -72,7 +75,9 @@ async function main() {
     }
   }
   const t0 = Date.now();
-  const deadline = t0 + 45 * 60000;
+  const totalMinutes = platformEvaluation ? PLATFORM_EVALUATION_MINUTES : 45;
+  const deadline = t0 + totalMinutes * 60000;
+  const generationDeadline = platformEvaluation ? t0 + PLATFORM_GENERATION_MINUTES * 60000 : deadline;
   fs.mkdirSync(RUNS, { recursive: true });
   const release = lock(path.join(RUNS, '.nightly.lock'));
   process.once('exit', release);
@@ -104,7 +109,7 @@ async function main() {
       });
       judgeEndpoint = client.endpointId;
     }
-    const run = runStep('run.js', ['--out', runDir, '--suite', 'smoke', '--repeats', '1', '--label', `nightly ${day}`], deadline); steps.push(run);
+    const run = runStep('run.js', ['--out', runDir, '--suite', 'smoke', '--repeats', '1', '--label', `nightly ${day}`], generationDeadline); steps.push(run);
     if (anyReady) steps.push(runStep('judge.js', ['--run', runDir, '--concurrency', '1'], deadline));
     // 成绩单不调用模型，超时后仍留10秒整理已收到的证据。
     const rp = runStep('report.js', ['--run', runDir, '--stage1'], Math.max(deadline, Date.now() + 10000)); steps.push(rp);
@@ -129,7 +134,7 @@ async function main() {
     if (gone.length) lines.push('## ✅ 昨晚不通过、今晚通过', ...gone.map((k) => `- ${k.replace('|', ' · ')}`), '');
     const card = (() => { try { return fs.readFileSync(path.join(runDir, 'scorecard.md'), 'utf8').split('\n## 二、')[0]; } catch (_) { return ''; } })();
     if (card) lines.push('## 成绩单摘要', card.split('\n').filter((l) => /^- |^\| 训练题|^\| 范围|^\|---/.test(l)).join('\n'), '');
-    lines.push(`运行目录：${runDir} · 用时 ${Math.round((Date.now() - t0) / 60000)} 分钟；生成最多100次、评判最多60次，合计最多160次文本请求（含重试），总时限45分钟；费用另见记录，并非人民币硬限额。`);
+    lines.push(`运行目录：${runDir} · 用时 ${Math.round((Date.now() - t0) / 60000)} 分钟；生成最多100次、评判最多60次，合计最多160次文本请求（含重试），总时限${totalMinutes}分钟；费用另见记录，并非人民币硬限额。`);
     for (const s of summary.brokenSteps) lines.push(`- 步骤异常 ${s.name}: status=${s.status}; signal=${s.signal}; ${s.error}；见 ${s.log}`);
   } catch (e) {
     lines.push('## 0 · 仪器与基础设施', `- 冒烟卷脚本自身失败：${String(e && e.message || e).slice(0, 200)}`);
@@ -151,5 +156,5 @@ async function main() {
   process.stdout.write(lines.join('\n') + '\n');
   process.exitCode = summary.brokenSteps.length ? 1 : 0;
 }
-module.exports = { failSet, transitions, runStep };
+module.exports = { failSet, transitions, runStep, PLATFORM_EVALUATION_MINUTES };
 if (require.main === module) { main().catch(e => { console.error(e.message); process.exitCode = 1; }); }
