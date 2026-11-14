@@ -17,18 +17,21 @@ const FALLBACK = '3cfb5c8c-4c94-43f7-895d-ec89fdb228cc';   // 历史共用 key�
 let _cached = null;
 
 function devApiKey() {
-  if (_cached) return _cached;
+  if (_cached && _cached !== FALLBACK) return _cached;
   try {
     const p = path.join(__dirname, '..', '.claude', 'autopilot', 'dev-api-key.txt');
     const k = fs.readFileSync(p, 'utf8')
       .split('\n').map((l) => l.trim())
       .filter((l) => l && !l.startsWith('#'))[0];
-    if (k) {
+    if (k && k !== FALLBACK) {
       _cached = k;
       console.log('[dev-api-key] 使用开发侧独立 Key（用量与老师分开统计）');
       return _cached;
     }
   } catch (_) { /* 文件不存在 → 回落 */ }
+  if (process.env.YUKE_PLATFORM_NIGHTLY === '1') {
+    throw new Error('新版评测须配置独立开发凭据，禁止使用教师共用密钥');
+  }
   console.warn('[dev-api-key] ⚠ 未配置 dev-api-key.txt，回落共用 key（用量将与老师混计）');
   _cached = FALLBACK;
   return _cached;

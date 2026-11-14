@@ -187,7 +187,7 @@ async function preserveServerImages(db, notebookId, pages, opts = {}) {
  *   规则：库里本节是已确认的，且这次来的页与库里逐页内容相同（页数 + 下列字段）→ 保存不降级确认状态；
  *   改了任何一个字段 → 照旧按「编辑过、待确认」存（改过的内容需要老师重新确认）。
  */
-const CONFIRM_KEEP_FIELDS = ['pageType', 'title', 'subtitle', 'keyContent', 'speakerNotes', 'dataPoint', 'caseExample', 'interactionPrompt', 'imagePrompt', 'imageCaption', 'layoutType', 'imagePath', 'imageUrl', 'compositeImagePath', 'imageSource', 'animatedImagePath', 'animationPosterPath', 'animationMetadata'];
+const CONFIRM_KEEP_FIELDS = ['pageType', 'title', 'subtitle', 'summary', 'keyContent', 'speakerNotes', 'dataPoint', 'caseExample', 'interactionPrompt', 'imagePrompt', 'imageCaption', 'layoutType', 'imagePath', 'imageUrl', 'compositeImagePath', 'imageSource', 'animatedImagePath', 'animationPosterPath', 'animationMetadata'];
 function pptPagesContentEqual(a, b) {
   const x = Array.isArray(a) ? a : []; const y = Array.isArray(b) ? b : [];
   if (!x.length || x.length !== y.length) return false;

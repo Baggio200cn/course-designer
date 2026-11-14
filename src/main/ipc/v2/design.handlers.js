@@ -67,7 +67,7 @@ function register(ipcMain, getDeps) {
       let scheduleData = null;
       const allArtifacts = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId }) : [];
       const confirmedSchedule = allArtifacts
-        .filter((a) => a.type === 'schedule_table' && a.stage === 'schedule' && a.confirmed)
+        .filter((a) => a.type === 'schedule_table' && a.stage === 'schedule' && a.confirmed && a.status !== 'deleted')
         .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
       if (confirmedSchedule?.content) {
         scheduleData = confirmedSchedule.content;
@@ -120,27 +120,20 @@ function register(ipcMain, getDeps) {
       //   这违背了老师「一开始把框架建细，后面就不用反复改」的整个诉求。
       //   规则：**档案优先于表单**（档案是老师逐项校对确认过的，表单可能是建课时随手填的）；
       //        档案没有的字段才回退表单，两者都没有则留空（H14：不猜）。
+      let contextArtifact = null;
       try {
-        const ctxArt = allArtifacts
-          .filter((a) => a.type === 'course_context' && a.confirmed === true)
+        contextArtifact = allArtifacts
+          .filter(a => a.type === 'course_context' && a.confirmed === true && a.status !== 'deleted')
           .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
-        const ctx = ctxArt && ctxArt.content;
-        if (ctx) {
-          const res = ctx.courseResources || {};
-          const pc = ctx.programContext || {};
-          const joinArr = (a) => (Array.isArray(a) ? a.filter(Boolean).join('、') : '');
-          if (joinArr(res.softwareTools)) courseContext.softwareTools = joinArr(res.softwareTools);
-          if (joinArr(res.industryScenarios)) courseContext.industryScenarios = joinArr(res.industryScenarios);
-          if (res.textbook) courseContext.textbook = res.textbook;
-          if (joinArr(pc.supportedJobRoles)) courseContext.jobTargets = joinArr(pc.supportedJobRoles);
-          if (ctx.totalHours) courseContext.totalHours = Number(ctx.totalHours);
-          // 先修课程 → 并入学情，让 AI 知道学生已有基础（老师建设报告里写得很细）
-          const pre = joinArr(pc.prerequisiteCourses);
-          if (pre) {
-            courseContext.learnerProfile =
-              (courseContext.learnerProfile ? courseContext.learnerProfile + '；' : '') + `已修先修课程：${pre}`;
+        if (contextArtifact?.content) {
+          const { prerequisiteCourses, totalHours, ...fields } = designSvc.projectCourseContext(contextArtifact.content);
+          for (const [key, value] of Object.entries(fields)) {
+            if (value) courseContext[key] = value;
           }
-          if (res.referencedStandard) courseContext.referencedStandard = res.referencedStandard;
+          if (totalHours !== null) courseContext.totalHours = totalHours;
+          if (prerequisiteCourses) {
+            courseContext.learnerProfile = [courseContext.learnerProfile, `已修先修课程：${prerequisiteCourses}`].filter(Boolean).join('；');
+          }
           console.log('[v2:generateDesign] 已注入课程语境档案：'
             + `软件=${courseContext.softwareTools || '(无)'} · 岗位=${(courseContext.jobTargets || '').slice(0, 30)}`);
         }
@@ -173,6 +166,19 @@ function register(ipcMain, getDeps) {
       }
 
       const lm = result.data.design.lessonMeta || lessonMeta;
+      const lineage = require('../../services/product-lineage.service');
+      const schedulePart = { kind: 'design-schedule', lessonNumber: Number(lessonMeta.lessonNumber) || 0 };
+      const generationLineage = lineage.capture({
+        db, notebookId, lessonNumber: lm.lessonNumber, stage: 'design', unit: result.data.design,
+        references: [
+          scheduleData && lineage.artifactRef(confirmedSchedule, designSvc.buildScheduleHint(scheduleData, schedulePart.lessonNumber), schedulePart),
+          contextArtifact?.content && lineage.artifactRef(contextArtifact,
+            designSvc.projectCourseContext(contextArtifact.content), { kind: 'design-context' }),
+        ],
+        materials: result.data.supplied, incomplete: true,
+        rule: { ref: notebook.normPackRef || null, snapshot: courseContext.normPack || null },
+      });
+      if (generationLineage) result.data.design.generationLineage = generationLineage;
       // 去重不变式：该节已有未确认草稿 → 原地更新（不另建重复"第N节"）
       const _draft = await _findDraftDesignByLesson(db, notebookId, lm.lessonNumber);
       const _artifactData = {

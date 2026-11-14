@@ -574,14 +574,21 @@ async function main() {
   const RUN = path.resolve(arg('run'));
   const products = listArg('products'); const ids = listArg('ids'); const split = arg('split', 'all');
   const twice = process.argv.includes('--twice'); const force = process.argv.includes('--force');
+  const meta = JSON.parse(fs.readFileSync(path.join(RUN, 'meta.json'), 'utf8'));
+  const provider = meta.provider || 'ark';
+  if (!['moma', 'ark'].includes(provider)) throw new Error('评测记录的服务商无效');
   let ep = '';
   try { ep = fs.readFileSync(path.join(ROOT, '.claude/autopilot/judge-endpoint.txt'), 'utf8').trim(); } catch (_) { ep = ''; }
   let genEp = DEFAULT_TEXT_EP;
   try { genEp = JSON.parse(fs.readFileSync(path.join(RUN, 'meta.json'), 'utf8')).textEndpoint || genEp; } catch (_) { /* 用默认 */ }
-  if (!/^ep-[\w-]+$/.test(ep)) { process.stderr.write('没有配置独立评判端点（.claude/autopilot/judge-endpoint.txt）——不运行\n'); process.exit(2); }
+  if (provider === 'moma') ep = process.env.MOMA_JUDGE_MODEL || 'kimi-k3';
+  if (provider === 'ark' && !/^ep-[\w-]+$/.test(ep)) { process.stderr.write('没有配置独立评判端点（.claude/autopilot/judge-endpoint.txt）——不运行\n'); process.exit(2); }
   if (ep === genEp) { process.stderr.write('评判端点与生成端点相同（亲缘偏差）——不运行\n'); process.exit(2); }
   process.env.YUKE_DEV_ACCOUNTING = '1'; process.env.YUKE_DEV_TAG = 'eval-judge';
-  const client = makeJudgeClient(ep);
+  const client = provider === 'moma'
+    ? await require('./moma-judge-client').makeMomaJudgeClient({ apiKey: process.env.MOMA_JUDGE_API_KEY, model: ep, generationModel: meta.textEndpoint })
+    : makeJudgeClient(ep);
+  ep = client.endpointId || ep;
   const files = fs.readdirSync(RUN).filter((x) => /\.r\d+\.json$/.test(x)).sort();
   const todo = [];
   for (const f of files) {
@@ -618,7 +625,7 @@ async function main() {
     }
   };
   await Promise.all(Array.from({ length: POOL }, worker));
-  process.stdout.write(`[judge] 完成：判 ${n} 份 · 仪器错误 ${bad} 份${twice ? ` · 两次判定不一致 ${flips} 条` : ''} · 约 ¥${cny.toFixed(2)}\n`);
+  process.stdout.write(`[judge] 完成：判 ${n} 份 · 仪器错误 ${bad} 份${twice ? ` · 两次判定不一致 ${flips} 条` : ''}${provider === 'ark' ? ' · 约 ¥' + cny.toFixed(2) : ' · 费用以 MoMA 账单为准'}\n`);
 }
 
 module.exports = { JUDGE_ITEMS, itemsFor, buildJudgeRequest, parseJudge, judgeOne, judgeCall, judgeCalls, makeJudgeClient, renderDesign, renderPages, consistencyTargets, coverageTargets, prepareFactSelection, prepareQuoteSelection, validateFactSelection, normalizeQuoteSelection, judgingContextHash, CRITERIA_VERSION, STAGE1_POLICY, SYSTEM, citationCatalog, resolveCitations, factTextOf, factPageEligible, auditFactEvidence, pptFactUnits, parsePptFactRoles, citationCandidates };

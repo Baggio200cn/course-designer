@@ -173,7 +173,7 @@ function normalizeReport(parsed, ctx = {}) {
   // ── 信息化 ──
   const info = safe.informatization || {};
   const informatization = {
-    platform: String(info.platform || '学习通').trim(),
+    platform: String(ctx.confirmedPlatform || '').trim(),
     tools: arr(info.tools, 8),
     purpose: String(info.purpose || '').trim(),
   };
@@ -577,6 +577,7 @@ async function generate({
     school: courseContext.school,
     academicYear: courseContext.academicYear,
     term: courseContext.term,
+    confirmedPlatform: courseContext.confirmedPlatform,
     teacher: courseContext.teacher,
     hasSchedule: !!scheduleData,
     hasDesign: !!designData,

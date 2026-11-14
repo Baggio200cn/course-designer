@@ -30,9 +30,29 @@ if [ "$MODE" = "--rollback" ]; then
   TARGET="$(grep -o '"prev": *"[a-f0-9]*"' "$STATE" 2>/dev/null | grep -o '[a-f0-9]\{6,\}' | head -1)"
   [ -n "$TARGET" ] || { say "✗ 回滚失败：deploy-state.json 里没有上一版记录"; exit 1; }
   say "═══ 回滚 $PREV → $TARGET ═══"
-  git reset --hard "$TARGET" || { say "✗ git reset 失败"; exit 1; }
 else
   say "═══ 部署开始（当前 $PREV）═══"
+fi
+
+# Full backup creation must leave the production low-space reserve available.
+# Apparent data size is a planning estimate. Recheck free bytes after each backup.
+check_backup_space() {
+  local estimate="$1" free
+  free="$(df -B1 --output=avail "$BACKUPS" | tail -n 1 | tr -d '[:space:]')" || return 1
+  [[ "$free" =~ ^[0-9]+$ && "$estimate" =~ ^[0-9]+$ ]] || return 1
+  if (( free - estimate < 10 * 1024 * 1024 * 1024 )); then
+    say "✗ 备份空间不足（可用 ${free} 字节，预计新增 ${estimate} 字节，需保留 10 GiB）"
+    return 1
+  fi
+}
+DATA_BYTES="$(du -sb "$DATA" | cut -f1)" || { say "✗ 无法核对数据目录大小"; exit 1; }
+check_backup_space "$DATA_BYTES" || { say "✗ 发布在备份前终止"; exit 1; }
+PG_ESTIMATE=0
+if [ -f /opt/yuke/pg.env ]; then
+  PG_ESTIMATE="$(set -a; . /opt/yuke/pg.env || exit 1; set +a; PGOPTIONS='-c statement_timeout=10000' psql "$YUKE_PG_URL" -XAt -v ON_ERROR_STOP=1 -c 'select pg_database_size(current_database())')" ||
+    { say "✗ 无法核对 PostgreSQL 备份空间"; exit 1; }
+  [[ "$PG_ESTIMATE" =~ ^[0-9]+$ ]] || { say "✗ PostgreSQL 大小无效"; exit 1; }
+  check_backup_space "$(( DATA_BYTES + PG_ESTIMATE ))" || { say "✗ 发布在备份前终止"; exit 1; }
 fi
 
 # 1) 备份数据目录（由空间守护在校验恢复基础后清理安全冗余）
@@ -44,6 +64,7 @@ if [ ! -s "$DATA_BACKUP" ] || ! gzip -t "$DATA_BACKUP" || ! tar tzf "$DATA_BACKU
   say "✗ 数据备份校验失败，部署终止；保留备份供排查"; exit 1
 fi
 say "✓ 数据已备份并校验"
+check_backup_space "$PG_ESTIMATE" || { say "✗ 发布在数据库备份或版本切换前终止"; exit 1; }
 # Pruning belongs to storage-guard.py: retain referenced restore bases and verify first.
 # 1b) 账本在 Postgres 时（cutover-pg.sh 之后 /opt/yuke/pg.env 存在）：pg_dump 一份；本脚本不删 PG 备份
 if [ -f /opt/yuke/pg.env ]; then
@@ -57,11 +78,14 @@ if [ -f /opt/yuke/pg.env ]; then
   PG_BYTES="$(gzip -cd "$PG_BACKUP" | wc -c)" || { say "✗ Postgres 解压校验失败，部署终止"; exit 1; }
   [ "$PG_BYTES" -gt 0 ] || { say "✗ Postgres 备份内容为空，部署终止"; exit 1; }
   say "✓ Postgres 已 dump 并校验"
+  check_backup_space 0 || { say "✗ 发布在版本切换前终止"; exit 1; }
   # PG backups are not deleted by deploy or the full-backup space guard.
 fi
 
 # 2) 拉代码（仅快进，防止服务器上出现分叉历史）
-if [ "$MODE" != "--rollback" ]; then
+if [ "$MODE" = "--rollback" ]; then
+  git reset --hard "$TARGET" || { say "✗ git reset 失败"; exit 1; }
+else
   git pull --ff-only || { say "✗ git pull 失败，部署终止（旧版继续运行）"; exit 1; }
 fi
 NEW="$(git rev-parse --short HEAD)"

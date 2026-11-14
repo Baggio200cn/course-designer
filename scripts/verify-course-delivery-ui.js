@@ -1,0 +1,110 @@
+'use strict';
+// Synthetic data in a disposable server. No model calls or production writes.
+const fs = require('fs'), os = require('os'), path = require('path');
+const { spawn } = require('child_process');
+const assert = require('assert/strict');
+const { chromium } = require('playwright-core');
+const ROOT = path.resolve(__dirname, '..');
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'yuke-delivery-ui-'));
+const PORT = 10600 + Math.floor(Math.random() * 200), BASE = `http://127.0.0.1:${PORT}/yuke`;
+let server, browser, logs = '';
+async function main() {
+  fs.writeFileSync(path.join(DATA, 'invites.json'), JSON.stringify({ 'DELIVERY-TEACHER': { name: '交付验证老师', quotaCNY: 0, disabled: false } }));
+  const bootstrap = `(async()=>{
+    const ctx=require('./src/server/context'),Pg=require('./src/main/database/db-pg');
+    const db=Pg.fromTenant(ctx.accountIdOf('DELIVERY-TEACHER'));
+    const n=await db.createNotebook({name:'合成交付验证课程'});
+    const seed=(stage,type,content)=>db.createArtifact({notebookId:n.id,stage,type,content,status:'confirmed',confirmed:true,metadata:{lessonNumber:1}});
+    await seed('schedule','schedule_table',{schedule:[{session:1,topic:'合成测试',theoryHours:1}]});
+    await seed('design','design_doc',{lessonMeta:{lessonNumber:1},keyPoints:['质量和成本']});
+    await seed('ppt','ppt_outline',{lessonContext:{lessonNumber:1},pptPages:[{id:'p1',title:'比较',keyContent:['预算与时延']}]});
+    await seed('lecture','lecture_final',{finalScript:'同学们，请比较两个配置的成本、时延与质量，再向客户解释哪项预算限制会影响试点选择。'.repeat(4),lessonMeta:{lessonNumber:1}});
+    await seed('quiz','quiz_set',{metadata:{lessonNumber:1},questions:[{type:'single',stem:'要判断哪项约束？',options:[{key:'A',text:'预算'},{key:'B',text:'颜色'}],correctAnswer:'A',explanation:'仅为隔离测试'}]});
+    const rows=await require('./src/main/services/stage-unit-review.service').readStageUnits(db,{notebookId:n.id,stage:'quiz'});
+    const {lessonNumber,version,sourceVersion,artifactId}=rows.lessons[0];
+    await require('./src/main/services/stage-selected-delivery.service').exportSelected(db,{notebookId:n.id,stage:'quiz',selection:[{lessonNumber,version,sourceVersion,artifactId}]});
+    require('./src/server/server');
+  })().catch(e=>{console.error(e);process.exit(1)});`;
+  server = spawn(process.execPath, ['-e', bootstrap], { cwd: ROOT, env: { ...process.env, YUKE_DATA_ROOT: DATA,
+    YUKE_PORT: String(PORT), YUKE_PG_URL: 'pglite://memory', YUKE_WORKER: 'off', YUKE_FEEDBACK_AUTOIMPORT: '0' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  server.stdout.on('data', d => { logs += d; }); server.stderr.on('data', d => { logs += d; });
+  let up = false;
+  for (let i = 0; i < 60; i++) { try { up = (await fetch(BASE + '/healthz', { signal: AbortSignal.timeout(1000) })).ok; } catch (_) {} if (up) break; await new Promise(r => setTimeout(r, 500)); }
+  assert(up, 'temporary server starts');
+  browser = await chromium.launch({ executablePath: require('../src/server/browser-shim').findChromium(), headless: true });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await page.goto(BASE + '/login.html'); await page.fill('#code', 'DELIVERY-TEACHER'); await page.click('#go');
+  await page.waitForSelector('.yk-card:not(.yk-card-new), [data-testid="wb-root"]');
+  if (!(await page.getByTestId('wb-root').count())) await page.locator('.yk-card:not(.yk-card-new)').first().click();
+  await page.getByTestId('wb-course-assets').click();
+  const dialog = page.getByRole('dialog', { name: '成果与共享', exact: true });
+  await dialog.getByRole('button', { name: '导出与交付记录', exact: true }).click();
+  const region = dialog.getByRole('region', { name: '导出与交付记录', exact: true });
+  await region.getByRole('heading', { name: '测验 · 第 1 节', exact: true }).waitFor();
+  assert.equal(await dialog.getByRole('button', { name: '刷新已保存状态', exact: true }).count(), 0, 'no unrelated refresh action in delivery view');
+  assert.equal(await region.locator('details[open]').count(), 0, 'technical details initially collapsed');
+  await region.getByRole('button', { name: '登记交接或更正', exact: true }).click();
+  await region.getByLabel('接收方或教学平台', { exact: true }).fill('测试教研组');
+  await region.getByLabel('实际交接时间、方式及说明', { exact: true }).fill('测试：通过教师演示交接，尚未由接收方验收。');
+  async function dismissLeave(action) {
+    const prompt = page.waitForEvent('dialog');
+    const click = action();
+    const ask = await prompt;
+    assert.equal(ask.type(), 'confirm'); assert(ask.message().includes('未保存'));
+    await ask.dismiss(); await click;
+    assert.equal(await region.getByLabel('接收方或教学平台', { exact: true }).inputValue(), '测试教研组');
+  }
+  await dismissLeave(() => dialog.getByRole('button', { name: '本课成果清单', exact: true }).click());
+  await dismissLeave(() => dialog.getByRole('button', { name: '关闭', exact: true }).click());
+  await dismissLeave(() => page.keyboard.press('Escape'));
+  await dismissLeave(() => region.getByRole('button', { name: '取消', exact: true }).click());
+  await page.screenshot({ path: path.join(DATA, 'delivery-draft-preserved.png') });
+  assert(await region.getByRole('button', { name: '刷新交付记录', exact: true }).isDisabled(), 'refresh cannot discard a typed receipt');
+  assert(await region.getByRole('button', { name: '保存交接记录', exact: true }).isDisabled());
+  await region.getByRole('checkbox').check();
+  let releaseResponse;
+  const held = new Promise(resolve => { releaseResponse = resolve; });
+  let responseReady;
+  const ready = new Promise(resolve => { responseReady = resolve; });
+  await page.route('**/api/ipc/*courseDeliveryHandoff*', async route => {
+    const response = await route.fetch(); responseReady(); await held; await route.fulfill({ response });
+  });
+  await region.getByRole('button', { name: '保存交接记录', exact: true }).click();
+  await ready;
+  const pendingAlert = page.waitForEvent('dialog');
+  const pendingClose = dialog.getByRole('button', { name: '关闭', exact: true }).click();
+  const alert = await pendingAlert;
+  assert.equal(alert.type(), 'alert'); assert(alert.message().includes('正在保存'));
+  await alert.accept(); await pendingClose;
+  assert(await dialog.isVisible(), 'in-flight receipt cannot be dismissed and resubmitted');
+  releaseResponse();
+  await region.getByRole('status').filter({ hasText: '交接记录已保存' }).waitFor();
+  await page.unroute('**/api/ipc/*courseDeliveryHandoff*');
+  await region.getByText('测试：通过教师演示交接，尚未由接收方验收。', { exact: true }).waitFor();
+  await page.screenshot({ path: path.join(DATA, 'delivery-saved.png') });
+  await region.getByRole('button', { name: '登记交接或更正', exact: true }).click();
+  await region.getByLabel('记录类型', { exact: true }).selectOption('correction');
+  await region.getByLabel('接收方或教学平台', { exact: true }).fill('测试教研组');
+  await region.getByLabel('实际交接时间、方式及说明', { exact: true }).fill('更正：仅发给组长，尚未导入教学平台。');
+  await region.getByRole('checkbox').check();
+  await region.getByRole('button', { name: '保存交接记录', exact: true }).click();
+  await region.getByText('更正：仅发给组长，尚未导入教学平台。', { exact: true }).waitFor();
+  await region.getByText('测试：通过教师演示交接，尚未由接收方验收。', { exact: true }).waitFor();
+  await region.getByText('接收方验收：尚未取得独立凭据', { exact: true }).waitFor();
+  // Explicit discard works; saved data still survives reopening the view.
+  await region.getByRole('button', { name: '登记交接或更正', exact: true }).click();
+  await region.getByLabel('接收方或教学平台', { exact: true }).fill('丢弃这份未保存草稿');
+  page.once('dialog', ask => ask.accept());
+  await dialog.getByRole('button', { name: '本课成果清单', exact: true }).click();
+  await dialog.getByRole('button', { name: '导出与交付记录', exact: true }).click();
+  await region.getByText('更正：仅发给组长，尚未导入教学平台。', { exact: true }).waitFor();
+  assert.equal(await region.locator('form').count(), 0);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  assert(await page.getByTestId('wb-course-assets').evaluate(el => el === document.activeElement));
+  assert.deepEqual(errors, []);
+  console.log('PASS: actual ZIP export receipt through HTTP/UI; unsaved tab/close/Escape/cancel protection, explicit discard, in-flight close protection, saved correction persisted, no implied acceptance.');
+  console.log('Evidence: ' + DATA);
+}
+main().catch(e => { console.error(e); console.error(logs.slice(-1500)); process.exitCode = 1; }).finally(async () => { if (browser) await browser.close(); if (server) server.kill(); });

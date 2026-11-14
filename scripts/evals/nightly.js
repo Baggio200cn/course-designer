@@ -21,6 +21,9 @@ const { coverage, lock, writeJson } = require('../deploy/nightly-ops');
 const { preflight, negativeControls } = require('./fixture-preflight');
 const day = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);   // 按北京时间记日期
 const PHASE_BUDGETS = { 'run.js': { phase: 'generation', limit: 100 }, 'judge.js': { phase: 'judgement', limit: 60 } };
+const PLATFORM_GENERATION_MINUTES = 75;
+const PLATFORM_JUDGEMENT_MINUTES = 35;
+const PLATFORM_EVALUATION_MINUTES = PLATFORM_GENERATION_MINUTES + PLATFORM_JUDGEMENT_MINUTES;
 const runDir = path.join(RUNS, `nightly-${day}`);
 function runStep(script, args, deadline) {
   if (Date.now() >= deadline) return { name: script, status: null, error: '本晚时限已到，未启动此步骤' };
@@ -53,17 +56,28 @@ function transitions(currentRows, previousRows, currentDay, previousDay) {
     gone: prev.filter(k => { const [id, rule] = k.split('|'); return currentRows.some(r => r.id === id && r.kind === 'scored' && !r.hardFails.includes(rule)); }) };
 }
 
-function main() {
+async function main() {
   const expected = require('./cases').casesFor({ suite: 'smoke', split: 'all' });
-  const plan = { cases: preflight(expected), controls: negativeControls(), provider: 'ark' };
+  const plan = { cases: preflight(expected), controls: negativeControls(), provider: 'moma' };
   if (process.argv.includes('--preflight-only')) {
     process.stdout.write(JSON.stringify({ ...plan, paidCalls: 0 }, null, 2) + '\n');
     return;
   }
-  const pauseFile = path.join(process.env.YUKE_DATA_ROOT || '/opt/yuke/data', 'nightly-paused.flag');
+  const platformEvaluation = process.env.YUKE_PLATFORM_NIGHTLY === '1';
+  const pauseFile = path.join(process.env.YUKE_DATA_ROOT || '/opt/yuke/data', platformEvaluation ? 'platform-eval-paused.flag' : 'nightly-paused.flag');
   if (fs.existsSync(pauseFile)) throw new Error('夜巡处于用户暂停状态，独立评测入口也不得启动');
+  if (platformEvaluation) {
+    const blocked = plan.cases.filter(item => item.status !== 'ready');
+    const failedControls = plan.controls.filter(item => item.status !== 'expected-reject');
+    if (blocked.length || failedControls.length) {
+      const details = [...blocked, ...failedControls].map(item => `${item.id} (${item.reason || item.status})`);
+      throw new Error(`新版评测预检未通过，未启动付费调用：${details.join('；')}`);
+    }
+  }
   const t0 = Date.now();
-  const deadline = t0 + 45 * 60000;
+  const totalMinutes = platformEvaluation ? PLATFORM_EVALUATION_MINUTES : 45;
+  const deadline = t0 + totalMinutes * 60000;
+  const generationDeadline = platformEvaluation ? t0 + PLATFORM_GENERATION_MINUTES * 60000 : deadline;
   fs.mkdirSync(RUNS, { recursive: true });
   const release = lock(path.join(RUNS, '.nightly.lock'));
   process.once('exit', release);
@@ -88,11 +102,14 @@ function main() {
     writeJson(path.join(runDir, 'incident-replay.json'), regression);
     const anyReady = plan.cases.some(c => c.status === 'ready');
     if (anyReady) {
-      judgeEndpoint = fs.readFileSync(path.join(ROOT, '.claude/autopilot/judge-endpoint.txt'), 'utf8').trim();
-      if (!/^ep-[\w-]+$/.test(judgeEndpoint) || judgeEndpoint === require('./cases').DEFAULT_TEXT_EP) throw new Error('独立评判端点未就绪，停止付费生成');
-      if (!require('../dev-api-key').devApiKey()) throw new Error('评测调用凭据缺失');
+      const generationModel = process.env.MOMA_EVAL_GENERATION_MODEL || 'deepseek-v4-pro-fy';
+      if (!process.env.MOMA_EVAL_GENERATION_API_KEY?.trim()) throw new Error('缺少 MoMA 评测生成专用密钥');
+      const client = await require('./moma-judge-client').makeMomaJudgeClient({
+        apiKey: process.env.MOMA_JUDGE_API_KEY, model: process.env.MOMA_JUDGE_MODEL || 'kimi-k3', generationModel,
+      });
+      judgeEndpoint = client.endpointId;
     }
-    const run = runStep('run.js', ['--out', runDir, '--suite', 'smoke', '--repeats', '1', '--label', `nightly ${day}`], deadline); steps.push(run);
+    const run = runStep('run.js', ['--out', runDir, '--suite', 'smoke', '--repeats', '1', '--label', `nightly ${day}`], generationDeadline); steps.push(run);
     if (anyReady) steps.push(runStep('judge.js', ['--run', runDir, '--concurrency', '1'], deadline));
     // 成绩单不调用模型，超时后仍留10秒整理已收到的证据。
     const rp = runStep('report.js', ['--run', runDir, '--stage1'], Math.max(deadline, Date.now() + 10000)); steps.push(rp);
@@ -117,7 +134,7 @@ function main() {
     if (gone.length) lines.push('## ✅ 昨晚不通过、今晚通过', ...gone.map((k) => `- ${k.replace('|', ' · ')}`), '');
     const card = (() => { try { return fs.readFileSync(path.join(runDir, 'scorecard.md'), 'utf8').split('\n## 二、')[0]; } catch (_) { return ''; } })();
     if (card) lines.push('## 成绩单摘要', card.split('\n').filter((l) => /^- |^\| 训练题|^\| 范围|^\|---/.test(l)).join('\n'), '');
-    lines.push(`运行目录：${runDir} · 用时 ${Math.round((Date.now() - t0) / 60000)} 分钟；生成最多100次、评判最多60次，合计最多160次文本请求（含重试），总时限45分钟；费用另见记录，并非人民币硬限额。`);
+    lines.push(`运行目录：${runDir} · 用时 ${Math.round((Date.now() - t0) / 60000)} 分钟；生成最多100次、评判最多60次，合计最多160次文本请求（含重试），总时限${totalMinutes}分钟；费用另见记录，并非人民币硬限额。`);
     for (const s of summary.brokenSteps) lines.push(`- 步骤异常 ${s.name}: status=${s.status}; signal=${s.signal}; ${s.error}；见 ${s.log}`);
   } catch (e) {
     lines.push('## 0 · 仪器与基础设施', `- 冒烟卷脚本自身失败：${String(e && e.message || e).slice(0, 200)}`);
@@ -129,9 +146,9 @@ function main() {
   if (budget) lines.push(`实际请求：${budget.calls}/160；生成 ${budget.phases?.generation?.calls || 0}/100；评判 ${budget.phases?.judgement?.calls || 0}/60。`);
   summary.controls = plan.controls;
   if (plan.controls.some(c => c.status !== 'expected-reject')) summary.complete = false;
-  const scope = { generation: { provider: 'ark', model: meta.textEndpoint || null, requests: budget?.phases?.generation?.calls ?? null },
-    judgement: { provider: 'ark', model: judgeEndpoint, requests: budget?.phases?.judgement?.calls ?? null },
-    products: ['design', 'ppt', 'lecture'], courses: ['fde', 'clean', 'gz'], unmeasured: ['MoMA真实调用', 'CWC九节', '真实图片', 'JOJO对话与导出'] };
+  const scope = { generation: { provider: 'moma', model: meta.textEndpoint || null, requests: budget?.phases?.generation?.calls ?? null },
+    judgement: { provider: 'moma', model: judgeEndpoint, requests: budget?.phases?.judgement?.calls ?? null },
+    products: ['design', 'ppt', 'lecture'], courses: ['fde', 'clean', 'gz'], unmeasured: ['CWC九节', '真实图片', 'JOJO对话与导出'] };
   writeJson(summaryFile, { ...summary, scope, regression, day, runDir, at: new Date().toISOString(), budget, rules: { policy: judge.STAGE1_POLICY, criteriaVersion: judge.CRITERIA_VERSION,
     sourceFingerprint: meta.fingerprint?.digest || null, commit: meta.git || null, textEndpoint: meta.textEndpoint || null } });
   fs.mkdirSync(path.dirname(OUT_MD), { recursive: true });
@@ -139,5 +156,5 @@ function main() {
   process.stdout.write(lines.join('\n') + '\n');
   process.exitCode = summary.brokenSteps.length ? 1 : 0;
 }
-module.exports = { failSet, transitions, runStep };
-if (require.main === module) { try { main(); } catch (e) { console.error(e.message); process.exitCode = 1; } }
+module.exports = { failSet, transitions, runStep, PLATFORM_EVALUATION_MINUTES };
+if (require.main === module) { main().catch(e => { console.error(e.message); process.exitCode = 1; }); }

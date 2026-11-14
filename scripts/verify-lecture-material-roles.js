@@ -20,6 +20,17 @@ const nb={courseMaterials:[
  assert(rendered.includes('边界约束｜04-统一术语'));
  assert(p.outline[0].sources.some(s=>s.roles.includes('example')));
  assert(p.gaps.some(x=>x.pageNumber===2),'a case cannot close the missing knowledge gap');
+ const coveredArts=structuredClone(arts);coveredArts[0].content.pptPages=coveredArts[0].content.pptPages.slice(0,1);
+ const covered=prep.prepare({notebook:nb,artifacts:coveredArts,lessonNumber:2});
+ assert.equal(covered.gaps.length,0,'regression requires every page to have a knowledge hit');
+ const incomplete=prep.retrievalReceipt(covered);
+ assert.equal(incomplete.ok,false,'excluded referenced attachments must prevent a complete retrieval receipt');
+ assert.equal(incomplete.status,'needs_review');assert(incomplete.reason.includes('引用依赖待核对'));
+ assert.deepEqual(incomplete.sourceWarnings,covered.sourceWarnings);assert.equal(incomplete.semanticVerified,false);
+ const clean=structuredClone(nb);clean.courseMaterials[0].text='模型选型固定输入与来源明确。';
+ const complete=prep.retrievalReceipt(prep.prepare({notebook:clean,artifacts:coveredArts,lessonNumber:2}));
+ assert.equal(complete.ok,true);assert.equal(complete.status,'retrieved');assert.equal(complete.semanticVerified,false,'retrieval success never certifies factual correctness');
+ assert.equal(prep.retrievalReceipt(prep.prepare({notebook:clean,artifacts:[],lessonNumber:2})).ok,false,'empty page set must not pass vacuously');
  assert(rendered.includes('【待补素材】请补充“量子隧穿”'),'case evidence must not hide the knowledge gap in the actual prompt');
  const unique=new Map(p.outline.flatMap(p=>p.sources).map(s=>[JSON.stringify([s.source,s.index,s.text]),s]));
  assert.equal((rendered.match(/\[E\d+\]【/g)||[]).length,unique.size,'each exact paragraph must appear once in the evidence dictionary');

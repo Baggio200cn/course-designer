@@ -113,6 +113,24 @@ async function partB() {
     fs.writeFileSync(path.join(udir, 'userData', 'trace.jsonl'), JSON.stringify({ at: now, ok: false, channel: 'v2:generatePptPlan', errorMsg: '429 too many requests', failClass: 'ratelimit', ms: 12 }) + '\n');
     await sleep(800);   // fire-and-forget 落库
 
+    // A legacy summary alone must never be displayed as a new evaluation.
+    const reports = path.join(DATA, 'reports');
+    const day = '2026-11-13';
+    const run = path.join(reports, 'evals', 'nightly-' + day);
+    fs.mkdirSync(run, { recursive: true });
+    const summary = { at: now, expected: 9, counts: { review: 9 }, complete: true, budget: { calls: 18 } };
+    fs.writeFileSync(path.join(run, 'nightly-summary.json'), JSON.stringify(summary));
+    const evaluation = (cookie) => req(base, 'GET', '/api/admin/evaluation/latest', { cookie });
+    ok((await evaluation(admin)).json?.latest === null, '旧评测结果不会显示成新版凭据');
+    ok((await evaluation(teacher)).status === 403, '普通教师无法读取平台评测管理记录');
+    const receipt = path.join(reports, 'platform-eval-' + day + '.json');
+    fs.writeFileSync(receipt, JSON.stringify({ mode: 'evaluation-only', evaluationAt: now, instrumentHealthy: true }));
+    const latest = (await evaluation(admin)).json?.latest;
+    ok(latest?.day === day && latest?.counts.review === 9 && latest?.calls === 18, '管理员读取匹配的新版评测凭据');
+    fs.writeFileSync(path.join(DATA, 'platform-nightly-active'), 'test');
+    ok((await req(base, 'GET', '/morning', { cookie: teacher })).status === 410, '接管后旧晨报页面已撤下');
+    ok((await req(base, 'GET', '/api/admin/nightly/state', { cookie: admin })).status === 410, '接管后旧夜巡管理入口已撤下');
+
     const ov = await req(base, 'GET', '/api/admin/accounts?days=7', { cookie: admin });
     const rows = (ov.json && ov.json.rows) || [];
     const tr = rows.find((r) => r.tenant === tenant); const ar = rows.find((r) => r.tenant === (la.json && la.json.userId));

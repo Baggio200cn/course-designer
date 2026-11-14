@@ -1,7 +1,7 @@
 # IPC Handler 文件地图（自动生成，勿手改）
 
-> 生成：2026-11-12 · 由 `scripts/gen-knowledge-maps.js` 扫描 `src/main/ipc/` 产出。
-> 共 **38 个 handler 文件 · 291 个 channel**。改了 handler 后重跑生成脚本；`npm run verify:docs` 会比对漂移。
+> 生成：2026-11-13 · 由 `scripts/gen-knowledge-maps.js` 扫描 `src/main/ipc/` 产出。
+> 共 **40 个 handler 文件 · 302 个 channel**。改了 handler 后重跑生成脚本；`npm run verify:docs` 会比对漂移。
 
 ## 规则（不变）
 
@@ -23,13 +23,14 @@
 | `system.handlers.js` | 15 | 系统级 handlers |
 | `workbench.handlers.js` | 6 | workbench.handlers.js — 教师日志（2026-05-16 v4.2.0 重写） |
 
-## v2 handlers（29 文件 · 210 channel）
+## v2 handlers（31 文件 · 221 channel）
 
 | 文件 | channel 数 | 用途 |
 |---|---|---|
 | `v2/autopath.handlers.js` | 5 | autopath.handlers.js — 目标直达 · AI 自动铺路（v4.8 第②批 · 2026-09-06 老师拍板 A 方案） |
 | `v2/batch-run.handlers.js` | 3 | batch-run.handlers.js — 批量运行单（2026-09-27 服务端托管化第一块，老师拍板方案 a） |
 | `v2/batch-step.handlers.js` | 4 | batch-step.handlers.js — 按节批量的「一节一张单」（2026-09-08 老师拍板） |
+| `v2/course-basis.handlers.js` | 8 |  |
 | `v2/course-flow.handlers.js` | 6 | course-flow.handlers.js — 课程会话（一门课 = 一个托管会话）· 2026-09-29 课程会话重构 B1：会话账本 + 状态机；B2：编排段 + 副作用落地 |
 | `v2/design.handlers.js` | 10 | v2 教学设计 handlers（Phase-9 阶段 C-2） |
 | `v2/homework.handlers.js` | 7 | v2 课后作业 stage handlers — v4.3.3 |
@@ -51,6 +52,7 @@
 | `v2/review.handlers.js` | 9 | v2 批量复核 handlers（Phase-10 配套 · 2026-08-05 老师需求） |
 | `v2/revision.handlers.js` | 7 |  |
 | `v2/schedule.handlers.js` | 8 | v2 教学进度表 handlers（Phase-9 阶段 C-1） |
+| `v2/school-assets.handlers.js` | 3 |  |
 | `v2/session.handlers.js` | 5 | session.handlers.js — 2026-05-16 v4.2.0 Phase A |
 | `v2/slide-gif.handlers.js` | 5 |  |
 | `v2/teacher-prefs.handlers.js` | 2 | teacher-prefs.handlers.js — 老师偏好记忆：列表 / 增改停删（2026-09-30 课程会话重构 D1 · 方案 §2.5） |
@@ -70,6 +72,7 @@
 - **v2/autopath.handlers.js**：`v2:autoPathPlan` · `v2:autoPathStart` · `v2:autoPathMarkReviewed` · `v2:autoPathStatus` · `v2:autoPathCancel`
 - **v2/batch-run.handlers.js**：`v2:batchRunStart` · `v2:batchRunStatus` · `v2:batchRunCancel`
 - **v2/batch-step.handlers.js**：`v2:pptLessonBatchStep` · `v2:lectureLessonBatchStep` · `v2:quizLessonBatchStep` · `v2:homeworkLessonBatchStep`
+- **v2/course-basis.handlers.js**：`v2:courseRetentionAcknowledge` · `v2:courseBasisStatus` · `v2:courseBasisRecord` · `v2:courseBasisCompare` · `v2:courseBasisImpact` · `v2:courseReviewOverview` · `v2:courseDeliveryHistory` · `v2:courseDeliveryHandoff`
 - **v2/course-flow.handlers.js**：`v2:courseFlowGet` · `v2:courseFlowOpen` · `v2:courseFlowIntakeCheck` · `v2:courseFlowAct` · `v2:courseFlowStep` · `v2:courseFlowTimeline`
 - **v2/design.handlers.js**：`v2:generateDesign` · `v2:importDesign` · `v2:listDesignLessons` · `v2:saveDesign` · `v2:confirmDesign` · `v2:getDesignData` · `v2:exportDesignWord` · `v2:deleteDesignLesson` · `v2:listDeletedDesignLessons` · `v2:restoreDesignLesson`
 - **v2/homework.handlers.js**：`v2:homeworkGenerate` · `v2:homeworkAutoFix` · `v2:homeworkSave` · `v2:homeworkConfirm` · `v2:homeworkList` · `v2:homeworkGet` · `v2:homeworkExportWord`
@@ -91,6 +94,7 @@
 - **v2/review.handlers.js**：`v2:reviewStageBatch` · `v2:confirmStageBatch` · `v2:rejectArtifact` · `v2:reviewIgnoreFinding` · `v2:getRejectLedger` · `v2:dedupeArtifacts` · `v2:normalizeAssessment` · `v2:normalizeCourseIdentity` · `v2:cleanupUnusedImages`
 - **v2/revision.handlers.js**：`v2:stageUnitRead` · `v2:stageUnitSave` · `v2:stageUnitConfirm` · `v2:stageUnitReview` · `v2:revisionRead` · `v2:revisionSuggest` · `v2:revisionApply`
 - **v2/schedule.handlers.js**：`v2:generateSchedule` · `v2:repairScheduleAnchoring` · `v2:saveSchedule` · `v2:validateScheduleJson` · `v2:confirmSchedule` · `v2:getScheduleData` · `v2:exportScheduleWord` · `v2:buildDeliverableManifest`
+- **v2/school-assets.handlers.js**：`v2:${channel}` · `v2:${channel}` · `v2:${channel}`
 - **v2/session.handlers.js**：`v2:getSessionContext` · `v2:updateSessionContext` · `v2:switchActiveLesson` · `v2:setActiveArtifact` · `v2:getStageContracts`
 - **v2/slide-gif.handlers.js**：`v2:slideGifSources` · `v2:slideGifStatus` · `v2:cancelSlideGif` · `v2:generateSlideGif` · `v2:applySlideGif`
 - **v2/teacher-prefs.handlers.js**：`v2:teacherPrefsList` · `v2:teacherPrefsSave`

@@ -601,7 +601,7 @@ export default function LectureStage({
         const unchanged = selectionRef.current.form.finalScript === formSnapshot.finalScript;
         if (saveRes?.success && unchanged) editorDirtyRef.current = false;
         if (saveRes?.success && unchanged && typeof saveRes.data?.confirmed === 'boolean') {
-          setLessonForm((p) => ({ ...p, confirmed: saveRes.data.confirmed, sourceBinding:saveRes.data.sourceBinding || null, _patchSourceBinding:null }));
+          setLessonForm((p) => ({ ...p, confirmed: saveRes.data.confirmed, qualityMeta: saveRes.data.qualityMeta === undefined ? p.qualityMeta : saveRes.data.qualityMeta, sourceBinding:saveRes.data.sourceBinding || null, _patchSourceBinding:null }));
           loadedRevisionRef.current = saveRes.data.updatedAt || loadedRevisionRef.current;
         }
         setSaveStatus(saveRes?.success
@@ -710,18 +710,35 @@ export default function LectureStage({
       setFinalizeTip({ type: 'err', text: `⚠ 自动保存失败：${saveRes?.error || '未知'}——已中止，请先排查再${reason}` });
       return false;
     }
-    return true;
+    return saveRes;
   };
+  const hasFinalScript = Boolean(String(lessonForm.finalScript || '').trim());
+  const canConfirm = Boolean(currentLessonId) && hasFinalScript && !loading && !lessonLoadError
+    && saveStatus?.type !== 'busy' && saveStatus?.type !== 'err';
   const onConfirm = async () => {
     if (!currentLessonId) { setFinalizeTip({ type: 'err', text: '⚠ 本节还没有内容——请先点「🤖 生成本节讲稿」或用自己的稿替换' }); return; }
+    if (!hasFinalScript) {
+      setFinalizeTip({ type: 'err', text: '请先保存正式稿，再确认本节讲稿。' });
+      return;
+    }
+    if (!canConfirm) return;
     setFinalizeTip({ type: 'busy', text: '正在保存并确认…' });
-    if (!(await ensureSavedBeforeFinalize('确认'))) return;
-    let res = await api.lessonConfirmV2({ lessonId: currentLessonId });
+    const saved = await ensureSavedBeforeFinalize('确认');
+    if (!saved) return;
+    const binding = saved.data?.sourceBinding;
+    const confirmPayload = { lessonId: currentLessonId };
+    let res = await api.lessonConfirmV2(confirmPayload);
+    if (!res?.success && res?.code === 'LECTURE_SOURCE_CHANGED' && binding?.artifactRevision && lecturePreparation?.sourceFingerprint) {
+      const go = window.confirm('课件或素材已更新。您是否已按最新素材预审核对这份正式稿的事实、页序和讲解内容，并同意采用当前依据？');
+      if (!go) { setFinalizeTip({ type: 'err', text: '请核对最新素材预审与正式稿后再确认。' }); return; }
+      confirmPayload.reviewedSource = { lectureRevision: binding.artifactRevision, sourceFingerprint: lecturePreparation.sourceFingerprint };
+      res = await api.lessonConfirmV2(confirmPayload);
+    }
     // v4.8 第③批（Codex P0-3）：未经 AI 审核的稿子，确认前老师要知情——不再静默过
     if (!res?.success && res?.code === 'REVIEW_SKIPPED') {
       const go = window.confirm(`${res.error}\n\n仍要确认这一节？`);
       if (!go) { setFinalizeTip({ type: 'err', text: '未确认：本稿未经 AI 审核，你选择先不确认' }); return; }
-      res = await api.lessonConfirmV2({ lessonId: currentLessonId, acknowledgeSkippedReview: true });
+      res = await api.lessonConfirmV2({ ...confirmPayload, acknowledgeSkippedReview: true });
     }
     if (!res?.success) { setFinalizeTip({ type: 'err', text: `确认失败：${res?.error || '未知'}` }); return; }
     await refreshLessons();
@@ -837,7 +854,7 @@ export default function LectureStage({
     onRegisterActions({
       confirm: onConfirm,
       exportWord: onExportWord,
-      canConfirm: Boolean(currentLessonId) && !loading && !lessonLoadError,
+      canConfirm,
       generate: (ln) => {
         const l = (_batchLessons || []).find((x) => Number(x.lessonNumber) === Number(ln));
         if (!l) return Promise.resolve({ ok: false, error: `第 ${ln} 节还没有已确认的课件——讲稿在课件之后生成` });
@@ -1149,6 +1166,10 @@ export default function LectureStage({
           {lessonForm.qualityMeta?.speechTiming && <div role="status" style={{padding:'8px 12px',background:'#f5f2eb'}}>
             讲稿时长测算：正文约 {lessonForm.qualityMeta.speechTiming.bodyChars} 字 · 估计讲授 {lessonForm.qualityMeta.speechTiming.estimatedSpeakingMinutes??'待测'} 分钟。
             {lessonForm.qualityMeta.speechTiming.plannedSpeakingMinutes!=null ? ` 已分配讲授 ${lessonForm.qualityMeta.speechTiming.plannedSpeakingMinutes} 分钟。` : ' 尚未分配讲授分钟，不能判定是否符合课时。'}
+            {lessonForm.qualityMeta.speechTiming.estimatedSpeakingMinutes != null &&
+              lessonForm.qualityMeta.speechTiming.plannedSpeakingMinutes != null &&
+              lessonForm.qualityMeta.speechTiming.estimatedSpeakingMinutes < lessonForm.qualityMeta.speechTiming.plannedSpeakingMinutes &&
+              <div>正文估算比计划少 {Number((lessonForm.qualityMeta.speechTiming.plannedSpeakingMinutes - lessonForm.qualityMeta.speechTiming.estimatedSpeakingMinutes).toFixed(1))} 分钟。请核对各环节的讲解是否充分，并以整篇试讲计时为准。</div>}
             {lessonForm.qualityMeta.speechTiming.note} 手动编辑后需重新测算。
           </div>}
           {lessonForm.qualityMeta?.topicAudit ? (() => {
@@ -1278,7 +1299,7 @@ export default function LectureStage({
             <button
               className="v2-btn v2-btn-primary"
               onClick={onConfirm}
-              disabled={!currentLessonId || loading || Boolean(lessonLoadError)}
+              disabled={!canConfirm}
               style={{ fontSize: 14, padding: '8px 18px' }}
             >
               {lessonForm.confirmed ? '✓ 已确认本节讲稿' : '✓ 确认本节讲稿'}
@@ -1286,6 +1307,23 @@ export default function LectureStage({
             <button className="v2-btn v2-btn-secondary" onClick={onExportWord} disabled={!currentLessonId || loading || Boolean(lessonLoadError)}>
               📄 导出 Word
             </button>
+            {!hasFinalScript && currentLessonId && !loading && !lessonLoadError && (
+              <>
+                {String(lessonForm.draftScript || '').trim() && (
+                  <button className="v2-btn v2-btn-secondary" disabled={saveStatus?.type === 'busy'}
+                    onClick={async () => {
+                      const next = { ...lessonForm, finalScript: lessonForm.draftScript };
+                      setSaveStatus({ type: 'busy', text: '正在保存到服务器…' });
+                      setLessonForm(next);
+                      const saved = await autoSaveDraft(next, '保存草稿为正式稿');
+                      setFinalizeTip(saved?.success
+                        ? { type: 'ok', text: '已保存为正式稿，请审阅后确认。' }
+                        : { type: 'err', text: '正式稿保存失败，请点「保存修改」重试。' });
+                    }}>保存草稿为正式稿</button>
+                )}
+                <span className="v2-hint">请先保存正式稿，再确认本节讲稿。</span>
+              </>
+            )}
             {/* 反馈必须出现在按钮旁边（同 #12 教训），不只写在顶部助手栏 */}
             {finalizeTip ? (
               <span style={{

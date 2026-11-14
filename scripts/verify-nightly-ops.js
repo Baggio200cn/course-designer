@@ -23,6 +23,19 @@ async function test(name, fn) { await fn(); console.log(`✓ ${name}`); passed++
         env: { ...process.env, YUKE_DATA_ROOT: paused, EVAL_NIGHTLY_RUNS_ROOT: path.join(paused, 'runs') }, encoding: 'utf8', timeout: 10000,
       });
       assert.equal(r.status, 1); assert.match(r.stderr, /暂停/); assert.equal(fs.existsSync(path.join(paused, 'runs')), false);
+      const platformRuns = path.join(paused, 'invalid-runs-root');
+      fs.writeFileSync(platformRuns, '');
+      const runPlatform = () => spawnSync(process.execPath, [path.join(__dirname, 'evals/nightly.js')], {
+        env: { ...process.env, YUKE_PLATFORM_NIGHTLY: '1', YUKE_DATA_ROOT: paused, EVAL_NIGHTLY_RUNS_ROOT: platformRuns },
+        encoding: 'utf8', timeout: 10000,
+      });
+      const legacyOnly = runPlatform();
+      assert.equal(legacyOnly.status, 1);
+      assert.match(legacyOnly.stderr, /预检未通过|EEXIST|ENOTDIR/);
+      fs.writeFileSync(path.join(paused, 'platform-eval-paused.flag'), 'user-request');
+      const platformPaused = runPlatform();
+      assert.equal(platformPaused.status, 1);
+      assert.match(platformPaused.stderr, /暂停/);
       const old = spawnSync(process.execPath, [path.join(__dirname, 'autopilot/gap-engine.js')], { encoding: 'utf8', timeout: 10000 });
       assert.equal(old.status, 2); assert.match(old.stderr, /退役/); assert.equal(old.stdout, '');
     });

@@ -342,3 +342,35 @@ CREATE INDEX IF NOT EXISTS course_flows_tenant_nb ON course_flows (tenant, noteb
 -- 运行事件按会话串起来（会话级事件 run_id = 0；段内事件 run_id = 段单号）
 ALTER TABLE run_events ADD COLUMN IF NOT EXISTS flow_id bigint;
 CREATE INDEX IF NOT EXISTS run_events_flow ON run_events (flow_id, seq);
+
+
+CREATE TABLE IF NOT EXISTS course_archive_files (
+  tenant text NOT NULL,
+  notebook_id bigint NOT NULL,
+  storage_path text NOT NULL,
+  artifact_id bigint NOT NULL,
+  first_stored_at timestamptz,
+  PRIMARY KEY (tenant, notebook_id, storage_path),
+  FOREIGN KEY (tenant, notebook_id) REFERENCES notebooks (tenant, id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS course_retention_receipts (
+  tenant text NOT NULL,
+  notebook_id bigint NOT NULL,
+  material_id text NOT NULL,
+  expires_on date NOT NULL,
+  reminder_days integer NOT NULL CHECK (reminder_days IN (1, 7, 14)),
+  acknowledged_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant, notebook_id, material_id, expires_on, reminder_days),
+  FOREIGN KEY (tenant, notebook_id) REFERENCES notebooks (tenant, id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS course_archive_download_receipts (
+  tenant text NOT NULL,
+  notebook_id bigint NOT NULL,
+  storage_path text NOT NULL,
+  last_sent_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant, notebook_id, storage_path),
+  FOREIGN KEY (tenant, notebook_id, storage_path)
+    REFERENCES course_archive_files (tenant, notebook_id, storage_path) ON DELETE CASCADE
+);

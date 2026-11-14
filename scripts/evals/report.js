@@ -175,13 +175,13 @@ function render(sum, rows, meta, base, REVEAL = false) {
   const titleOf = Object.fromEntries(graders.catalog().map((g) => [g.id, g.title]));
   const L = [];
   const delta = (cur, prev) => (Number.isFinite(prev) && Number.isFinite(cur) ? `（基线 ${pct(prev)}，${cur >= prev ? '+' : ''}${((cur - prev) * 100).toFixed(1)}）` : '');
-  const line = (name, b, pb) => `| ${name} | ${b.cases} 题 / ${b.runs}/${b.recorded} 份有效 | **${pct(b.deliverRate)}** ${delta(b.deliverRate, pb && pb.deliverRate)} | ${pct(b.ci[0])}–${pct(b.ci[1])} | ${Number.isFinite(b.noise) ? `±${(b.noise * 50).toFixed(1)}` : '—'} | ${Number.isFinite(b.repairs) ? b.repairs.toFixed(1) : '—'} | ¥${Number.isFinite(b.cny) ? b.cny.toFixed(3) : '—'} | ${Number.isFinite(b.sec) ? Math.round(b.sec) : '—'}s |`;
+  const line = (name, b, pb) => `| ${name} | ${b.cases} 题 / ${b.runs}/${b.recorded} 份有效 | **${pct(b.deliverRate)}** ${delta(b.deliverRate, pb && pb.deliverRate)} | ${pct(b.ci[0])}–${pct(b.ci[1])} | ${Number.isFinite(b.noise) ? `±${(b.noise * 50).toFixed(1)}` : '—'} | ${Number.isFinite(b.repairs) ? b.repairs.toFixed(1) : '—'} | ${meta.provider === 'moma' ? '见账单' : '¥' + (Number.isFinite(b.cny) ? b.cny.toFixed(3) : '—')} | ${Number.isFinite(b.sec) ? Math.round(b.sec) : '—'}s |`;
   L.push(`# 驭课评测成绩单`, '', `- 运行：${meta.label || ''} · 代码 ${meta.git || '?'} · 生成端点 ${meta.textEndpoint || '?'} · 每题 ${meta.repeats || '?'} 次 · ${String(meta.startedAt || '').slice(0, 16)} 起`);
   if (rows.some(r => r.stage1)) L.push(`- 第1阶段人工监督试运行：已人工确认 ${rows.filter(r => r.humanReview).length} 份；不作为自动评判或207份正式全卷基线。模型原判断保留在结果文件，人工结论另存台账。`, '- 费用范围：下列费用沿用生成记录，尚不包含全部评判、抽取和人工成本，不能视为此次评测总成本。');
   L.push(`- 计分 ${sum.plumbing.scored} 份（其中评判模型完整硬项已判 ${sum.plumbing.judged} 份）；待评判 ${sum.plumbing.pending}；待人工复核 ${sum.plumbing.review}；基础设施失败 ${sum.plumbing.infra} 份（不计分，续跑会重做）；仪器问题 ${sum.plumbing.instrument}；缺上游锚跳过 ${sum.plumbing.skipped}；生成失败 ${sum.plumbing.generationFailed}（计为不合格）`);
   L.push(`- 有效评分覆盖率：${sum.plumbing.judged}/${sum.plumbing.recorded}（分母为已有记录，只计对产物已完成硬项判定的份数）。正向考题前置阻塞 ${sum.plumbing.fixtureBlocked}。未落记录的缺题见整卷覆盖。`);
   L.push(`- 仅程序判据：${sum.all.programRuns} 份，合格率 ${pct(sum.all.programRate)}；此数不代替完整交付合格率。`);
-  L.push(`- 合计：${sum.totals.calls} 次调用 · 输入 ${(sum.totals.tokensIn / 1e4).toFixed(1)} 万 token · 输出 ${(sum.totals.tokensOut / 1e4).toFixed(1)} 万 token · 约 ¥${sum.totals.cny.toFixed(2)}（${meta.pricing ? meta.pricing.note : '估算'}）· 生成耗时合计 ${sum.totals.minutes.toFixed(0)} 分钟`);
+  L.push(`- 合计：${sum.totals.calls} 次调用 · 输入 ${(sum.totals.tokensIn / 1e4).toFixed(1)} 万 token · 输出 ${(sum.totals.tokensOut / 1e4).toFixed(1)} 万 token · ${meta.provider === 'moma' ? '费用待对账' : '约 ¥' + sum.totals.cny.toFixed(2)}（${meta.pricing ? meta.pricing.note : '估算'}）· 生成耗时合计 ${sum.totals.minutes.toFixed(0)} 分钟`);
   if (sum.plumbing.pending || sum.plumbing.instrument || sum.plumbing.review) L.push('- ⚠ 待评判、待人工复核或仪器错误未计入交付率，不得据此宣称整卷通过。');
   L.push('', '## 一、总分', '', '| 范围 | 规模 | 交付合格率 | 95% 区间 | 重复波动 | 原稿修复数 | 每份花费 | 每份耗时 |', '|---|---|---|---|---|---|---|---|');
   L.push(line('训练题', sum.splits.train, base && base.splits.train));

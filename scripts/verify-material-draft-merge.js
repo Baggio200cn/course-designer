@@ -1,0 +1,21 @@
+'use strict';
+const assert = require('node:assert/strict');
+(async () => {
+  const { mergeMaterialDraft: merge } = await import('../src/renderer/src/v2/material-draft-merge.mjs');
+  const a = { id: 'a', fileName: '教材', text: '原文', tags: ['content'] };
+  const b = { id: 'b', fileName: '新引用', text: '校内共享参考', schoolAssetReceipt: { revision: 1 } };
+  const local = { ...a, tags: ['content', 'example'] };
+  assert.deepEqual(merge([a], [local], [a, b]).materials, [local, b], 'merge teacher edit with new shared reference');
+  assert.deepEqual(merge([a], [], [a, b]).materials, [b], 'intentional deletion does not remove remote new item');
+  assert.deepEqual(merge([a], [a], []).materials, [], 'remote deletion retained if no local edit');
+  assert.deepEqual(merge([a], [local], []).conflicts, ['教材'], 'delete/edit is a conflict');
+  assert.deepEqual(merge([a], [], [{ ...a, text: '新版' }]).conflicts, ['教材']);
+  assert.equal(merge([a], [local], [{ ...a, text: '新版' }]).materials, null, 'no partial writes on conflict');
+  assert.deepEqual(merge([a], [local], [local]).materials, [local], 'same edit converges');
+  assert.deepEqual(merge([a], [local], [{ ...a, segments: ['index'], chars: 123 }]).materials, [local], 'derived fields do not cause false conflict');
+  assert(merge([], [a, a], []).conflicts.length, 'duplicates refused');
+  assert(merge([], [{ text: 'no id' }], []).conflicts.length, 'unknown legacy identity refused');
+  assert.deepEqual(merge([], [a], [b]).materials, [b, a]);
+  assert.equal(a.tags.length, 1, 'source untouched');
+  console.log('PASS 12 material conflict/recovery checks');
+})().catch(error => { console.error(error); process.exitCode = 1; });

@@ -131,7 +131,9 @@ function installDeterminism() {
   const BASE = RealDate.UTC(2026, 8, 30, 2, 0, 0);
   let tick = 0;
   class FakeDate extends RealDate {
-    constructor(...a) { if (a.length === 0) super(BASE + (tick += 1)); else super(...a); }
+    // Wall-clock metadata must not depend on asynchronous polling frequency.
+    // Date.now remains monotonic for job deadlines and synthetic identifiers.
+    constructor(...a) { if (a.length === 0) super(BASE); else super(...a); }
     static now() { tick += 1; return BASE + tick; }
   }
   FakeDate.UTC = RealDate.UTC; FakeDate.parse = RealDate.parse;
@@ -234,6 +236,20 @@ async function runCapture({ responder, log = () => {}, cases = CASES } = {}) {
   const shim = require(path.join(ROOT, 'src/server/electron-shim.js'));
   const ctx = require(path.join(ROOT, 'src/server/context.js'));
   const Pg = require(path.join(ROOT, 'src/main/database/db-pg.js'));
+  // Artifact identities are inputs to provenance hashes. The advancing fake
+  // clock also serves async queue polling, so its tick count is not an identity
+  // generator. Pin only the synchronous ID allocation in createArtifact; leave
+  // real handlers, persistence, confirmation and fingerprinting intact.
+  const originalCreateArtifact = Pg.prototype.createArtifact;
+  let artifactSequence = 0;
+  Pg.prototype.createArtifact = function (...args) {
+    const now = Date.now, random = Math.random;
+    const id = 1790733600000 + (++artifactSequence);
+    Date.now = () => id;
+    Math.random = () => 0;
+    try { return originalCreateArtifact.apply(this, args); }
+    finally { Date.now = now; Math.random = random; }
+  };
   const quiet = { log: console.log, warn: console.warn, info: console.info, error: console.error };
   if (!process.env.YUKE_GOLDEN_VERBOSE) { console.log = () => {}; console.warn = () => {}; console.info = () => {}; console.error = () => {}; }
   try { boot.install({ adminCodes: new Set(['YK-GOLDEN-ADMIN']) }); } finally { /* 日志在捕获结束后恢复 */ }
@@ -264,7 +280,7 @@ async function runCapture({ responder, log = () => {}, cases = CASES } = {}) {
       await runCase({ c, tenant, chain, call, Pg, ctx, log });
       out.cases[c.id] = res;
     }
-  } finally { restoreLog(); }
+  } finally { Pg.prototype.createArtifact = originalCreateArtifact; restoreLog(); }
   try { fs.rmSync(DATA, { recursive: true, force: true }); } catch (_) { /* 留给系统清 */ }
   return out;
 }
@@ -331,7 +347,9 @@ function fakePage(user) {
 /** 2026-10-04 专题讲义（prompts/lecture-topic.md）：标题取系统提示里的 # 行，就地标一条素材出处（落库前会被归到文末） */
 function fakeTopicLecture(sys, user) {
   const title = pick(/^# (.+课堂讲稿)\s*$/m, sys, '课程 · 第 1 节 · 本节 · 课堂讲稿');
-  const m = String(user).match(/【(.+?) · 第(\d+)段】/);
+  // Preparation labels evidence roles separately from the actual filename.
+  // A deterministic responder must not turn that label into a fake citation.
+  const m = String(user).match(/【(?:(?:知识正文|案例素材|边界约束)(?: \/ (?:知识正文|案例素材|边界约束))*｜)?(.+?) · 第(\d+)段】/);
   const cite = m ? `〔来源：${m[1]}·第${m[2]}段〕` : '';
   return [`# ${title}`, '', '> 这一讲带你把本节的核心方法走通一遍。', '',
     '## 一、开场：一个真实的工作场景', '', `你大概遇到过这样的情况：客户要的东西说不清，做出来又对不上。这一讲就从这个问题出发${cite}。`, '',
@@ -431,7 +449,7 @@ const EXPORT_COMBOS = (() => {
   return out;
 })();
 
-async function runCase({ c, tenant, chain, call, Pg }) {
+async function runCase({ c, tenant, chain, call, Pg, ctx }) {
   const db = () => Pg.fromTenant(tenant);
   const tm = require(path.join(ROOT, 'src/shared/teaching-mode.js'));
   const refGate = require(path.join(ROOT, 'src/main/services/ppt-reference-gate.service.js'));
@@ -495,6 +513,7 @@ async function runCase({ c, tenant, chain, call, Pg }) {
   });
   const rows = (sch && sch.artifact && Array.isArray(sch.artifact.schedule)) ? sch.artifact.schedule : [];
 
+  const { withoutReceipts, read: readDesignReceipt } = require('../../src/main/services/product-lineage.service');
   // ── 教学设计（第 1、2 节）+ 确认；normalizeDesign 产物 = 落库 content ──
   for (const ln of [1, 2]) {
     await chain(`design-L${ln}`, async () => {
@@ -505,7 +524,12 @@ async function runCase({ c, tenant, chain, call, Pg }) {
       const aId = g && g.data && g.data.artifactId;
       const cf = aId ? await call(tenant, 'v2:confirmDesign', { notebookId: nbId, artifactId: aId }) : null;
       const art = aId ? await db().getArtifactById(Number(aId)) : null;
-      return { generate: g, confirm: cf, artifact: art && { content: art.content, metadata: art.metadata, title: art.title } };
+      if (g?.success && art?.content && !readDesignReceipt(art.content.generationLineage,
+        { tenant, notebookId: nbId, lessonNumber: ln, stage: 'design', unit: art.content })) {
+        throw new Error('Design generation did not persist a verifiable source receipt');
+      }
+      const generate = g?.data?.design ? { ...g, data: { ...g.data, design: withoutReceipts(g.data.design) } } : g;
+      return { generate, confirm: cf, artifact: art && { content: withoutReceipts(art.content), metadata: art.metadata, title: art.title } };
     });
   }
   await chain('design-import', async () => {
@@ -539,6 +563,14 @@ async function runCase({ c, tenant, chain, call, Pg }) {
   await chain('ref-gate-after', async () => refGate.checkPptReferenceGate(db(), nbId));
 
   // ── 课件（整节单：大纲 + 单页 → 确认 → 质检）──
+  const { read: readProductReceipt } = require('../../src/main/services/product-lineage.service');
+  const assertReceipts = (stage, units) => {
+    const recorded = units.filter(unit => unit.generationLineage);
+    if (!recorded.length || recorded.some(unit => !readProductReceipt(unit.generationLineage,
+      { tenant, notebookId: nbId, lessonNumber: 1, stage, unit }))) {
+      throw new Error(stage + ' generation did not persist verifiable source receipts');
+    }
+  };
   await chain('ppt-L1', async () => {
     const wf = (await db().getWorkflowState(nbId)) || {};
     const gate = await refGate.checkPptReferenceGate(db(), nbId, { notebook, wf });
@@ -548,7 +580,10 @@ async function runCase({ c, tenant, chain, call, Pg }) {
     const r = await call(tenant, 'v2:pptLessonBatchStep', payload);
     const arts = await db().listArtifacts({ notebookId: nbId });
     const ppt = arts.filter((a) => a.stage === 'ppt' && a.type === 'ppt_outline' && a.status !== 'deleted').pop();
-    return { payload, step: r, artifact: ppt && { content: ppt.content, metadata: ppt.metadata, confirmed: ppt.confirmed } };
+    if (r.success && ppt?.content?.pptPages?.length) assertReceipts('ppt', ppt.content.pptPages);
+    // Installation-specific HMAC receipts are exercised in the separate
+    // provenance gate. Preserve strict comparison of educational outputs.
+    return { payload, step: r, artifact: ppt && { content: withoutReceipts(ppt.content), metadata: ppt.metadata, confirmed: ppt.confirmed } };
   });
 
   // ── L3 判官（离线 / 夜跑路径：服务层直调，真客户端 → 假 fetch）──
@@ -572,14 +607,30 @@ async function runCase({ c, tenant, chain, call, Pg }) {
     const lec = arts.filter((a) => a.stage === 'lecture' && a.status !== 'deleted').pop();
     return { step: r, artifact: lec && { type: lec.type, content: lec.content, confirmed: lec.confirmed } };
   });
+  // 金样中模拟教师采用合成讲稿，后续测验和作业继续验证正常生成请求。
+  const lectureBeforeQuiz = await ctx.runAs({ userId: tenant }, async () => {
+    const artifacts = await db().listArtifacts({ notebookId: nbId });
+    const lecture = artifacts.filter((artifact) => artifact.stage === 'lecture' && artifact.status !== 'deleted').pop();
+    if (!lecture?.content?.finalScript?.trim()) throw new Error('金样缺少可确认的第 1 节合成讲稿');
+    await db().markArtifactConfirmed(lecture.id);
+    return lecture;
+  });
   for (const [stage, ch] of [['quiz', 'v2:quizLessonBatchStep'], ['homework', 'v2:homeworkLessonBatchStep']]) {
     await chain(`${stage}-L1`, async () => {
       const r = await call(tenant, ch, { notebookId: nbId, lessonNumber: 1, courseName: c.name, topic: lm1.topic });
       const arts = await db().listArtifacts({ notebookId: nbId });
       const a = arts.filter((x) => x.stage === stage && x.status !== 'deleted').pop();
-      return { step: r, artifact: a && { type: a.type, content: a.content } };
+      const units = a?.content?.[stage === 'quiz' ? 'questions' : 'tasks'];
+      if (r.success && units?.length) assertReceipts(stage, units);
+      return { step: r, artifact: a && { type: a.type, content: withoutReceipts(a.content) } };
     });
   }
+  // 报告仍验证原有的未确认讲稿场景。
+  await ctx.runAs({ userId: tenant }, () => db().updateArtifact(lectureBeforeQuiz.id, {
+    confirmed: lectureBeforeQuiz.confirmed,
+    status: lectureBeforeQuiz.status,
+    confirmedAt: lectureBeforeQuiz.confirmedAt ?? null,
+  }));
   await chain('video-L1', async () => ({ generate: await call(tenant, 'v2:generateMicroVideo', { notebookId: nbId, lessonNumber: 1, courseName: c.name, videoTopic: lm1.topic }) }));
   await chain('report-L1', async () => call(tenant, 'v2:generateReport', { notebookId: nbId, lessonNumber: 1 }));
 
@@ -589,7 +640,7 @@ async function runCase({ c, tenant, chain, call, Pg }) {
     const fivePhase = tm.isFivePhaseCourse(notebook);
     const layout = tm.lessonInfographicLayout(fivePhase);
     const svc = new ig.InfographicCardService({ db: db() });
-    const content = design1 ? JSON.stringify(design1.content).slice(0, 4000) : '';
+    const content = design1 ? JSON.stringify(withoutReceipts(design1.content)).slice(0, 4000) : '';
     const prompt = svc.buildEnhancedPrompt({ course_name: c.name, topic: lm1.topic, content, style: '', software_context: '', job_context: '', layout, visualStyle: 'magazine_module', fivePhase });
     // promptSha 对**规范化后**文本求哈希（与 texts 全文同一规范化：时间戳 / 本机路径占位）——2026-09-30 D 前拍板①：
     //   原来对未规范化原文求哈希，design1.content 里的时间戳随假钟前移（例如 schema 多建一张表）就会让它变，而 prompt 语义一字未变。
@@ -640,7 +691,15 @@ async function runSteer({ c, tenant, chain, call, db, nbId, rows, ap, bs, segs, 
       return { generate, confirm };
     },
     ppt: (ln) => runPpt(ln),
-    lecture: async (ln) => ({ step: await call(tenant, 'v2:lectureLessonBatchStep', { notebookId: nbId, lessonNumber: ln, courseName: c.name, lessonMeta: await lmOf(ln) }) }),
+    lecture: async (ln) => {
+      const step = await call(tenant, 'v2:lectureLessonBatchStep', { notebookId: nbId, lessonNumber: ln, courseName: c.name, lessonMeta: await lmOf(ln) });
+      const artifacts = await db().listArtifacts({ notebookId: nbId });
+      const lecture = artifacts.filter((artifact) => artifact.stage === 'lecture' && artifact.status !== 'deleted'
+        && Number(artifact.metadata?.lessonNumber) === ln).pop();
+      if (!lecture?.content?.finalScript?.trim()) throw new Error(`偏好金样缺少第 ${ln} 节合成讲稿`);
+      await db().markArtifactConfirmed(lecture.id);
+      return { step };
+    },
     quiz: async (ln) => ({ step: await call(tenant, 'v2:quizLessonBatchStep', { notebookId: nbId, lessonNumber: ln, courseName: c.name, topic: (await lmOf(ln)).topic }) }),
     homework: async (ln) => ({ step: await call(tenant, 'v2:homeworkLessonBatchStep', { notebookId: nbId, lessonNumber: ln, courseName: c.name, topic: (await lmOf(ln)).topic }) }),
     video: async (ln) => ({ generate: await call(tenant, 'v2:generateMicroVideo', { notebookId: nbId, lessonNumber: ln, courseName: c.name, videoTopic: (await lmOf(ln)).topic }) }),

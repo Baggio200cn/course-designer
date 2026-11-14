@@ -132,7 +132,13 @@ function diffSampleSnapshot(before, after) {
     const live = Number(a.artifactId) !== Number(b.artifactId) || String(a.hash) !== String(b.hash);
     const hasLatest = a.latestId != null && b.latestId != null;
     const latest = hasLatest && (Number(a.latestId) !== Number(b.latestId) || String(a.latestHash || '') !== String(b.latestHash || ''));
-    if (live || latest) out.push({ item: keyOf(ln, st), lessonNumber: ln, stage: st, kind: 'edited', before: pick(a), after: pick(b) });
+    if (live || latest) {
+      const revisionEvidence = latest ? {
+        before: { artifactId: Number(a.latestId), hash: String(a.latestHash || '') },
+        after: { artifactId: Number(b.latestId), hash: String(b.latestHash || '') },
+      } : { before: pick(a), after: pick(b) };
+      out.push({ item: keyOf(ln, st), lessonNumber: ln, stage: st, kind: 'edited', before: pick(a), after: pick(b), revisionEvidence });
+    }
   }
   return out;
 }

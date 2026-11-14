@@ -86,6 +86,11 @@ async function generateQuizFromPpt({ aiClient, lessonMeta = {}, pptPages = [], l
 
   const { totalQuestions, includeComprehensive } = resolveQuizCount(lessonMeta, options);
   const expectedQuestionCount = totalQuestions;
+  const focusPage = Number(options.focusPageNumber || 0);
+  const focus = focusPage ? pptPages.find(page => Number(page.pageNumber) === focusPage) : null;
+  if (focusPage && !focus) {
+    return { success: false, code: 'QUIZ_FOCUS_PAGE_MISSING', error: '所选测验依据页不存在，请刷新课件后重新选择。' };
+  }
 
   const systemPrompt = [
     '你是职业教育课堂在线测验出题专家。',
@@ -99,6 +104,7 @@ async function generateQuizFromPpt({ aiClient, lessonMeta = {}, pptPages = [], l
     '5. ❌ 严禁出"广州纺校 / 周老师 / 23 级"等专属信息（除非 PPT 明确出现）。',
     '6. 难度 1-5：1 容易记忆，3 理解应用，5 综合分析。',
     '7. 每题必须给出 explanation（解析），引用 PPT 第 X 页或讲稿哪段。',
+    focus ? `8. 本次测验聚焦课件第 ${focusPage} 页《${focus.title}》的教学检测要求。每道题均须检验该页目标，sourcePageNumber 均填 ${focusPage}。` : '',
     '',
     '输出格式（严格 JSON，不要任何 markdown 包装）：',
     '{',
@@ -121,6 +127,7 @@ async function generateQuizFromPpt({ aiClient, lessonMeta = {}, pptPages = [], l
   // ══ 2026-08-07（B 项）：接教师备课空间。测验题目必须考真讲过/教材里有的知识点，素材是出题范围的边界。
   //   确定性检索（零 AI 筛选），逐段带出处；检索不到 → 不注入、不阻断（H14：不硬凑）。
   let _materialBlock = '';
+  let supplied = [];
   try {
     const _retrieval = require('./textbook-retrieval.service');
     const _hit = await _retrieval.retrieveForLessonAsync(courseMaterials, {
@@ -137,6 +144,7 @@ async function generateQuizFromPpt({ aiClient, lessonMeta = {}, pptPages = [], l
         '使用规则：具体数据/案例/知识点**优先从上面取**，用到即标注〔来源：文件名·第N段〕；',
         '上面没有的**不许自己补**——编出来的会带着"有依据"的假象混进产物。',
       ].join(NL);
+      supplied = require('./product-lineage.service').suppliedPassages(courseMaterials, _hit.passages);
     }
   } catch (e) { console.warn('[quiz.service.js] 素材检索失败，按无素材继续：' + e.message); }
 
@@ -189,6 +197,9 @@ async function generateQuizFromPpt({ aiClient, lessonMeta = {}, pptPages = [], l
       console.warn(`[quiz.service] ⚠ ${invalidSourceCount} 道题的 sourcePageNumber 不在 PPT 页范围内（valid: ${[...validPageNumbers].join(',')}）`);
     }
     // 规范化每道题
+    if (focus && questions.some(q => Number(q.sourcePageNumber) !== focusPage)) {
+      return { success: false, code: 'QUIZ_FOCUS_PAGE_MISMATCH', error: `AI 返回的测验含非第 ${focusPage} 页题目，请重新生成后审阅。` };
+    }
     const normalized = questions.map((q, idx) => ({
       id: String(q.id || `q${idx + 1}`),
       // G10（2026-07-06 差距引擎首跑抓到）：越界页码不再照单入库——降级为 0（跨页综合题的既有语义），
@@ -225,7 +236,7 @@ async function generateQuizFromPpt({ aiClient, lessonMeta = {}, pptPages = [], l
     return {
       success: true,
       data: { product: quizSet, quizSet, raw: '' },
-      quizSet,
+      quizSet, supplied,
     };
   } catch (err) {
     return { success: false, error: `AI 出题失败：${err.message}` };

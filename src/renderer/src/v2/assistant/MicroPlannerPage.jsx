@@ -153,7 +153,7 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
       setRun(old => old?.id === id ? { ...old, cancelRequested: true } : old);
     } catch (e) { if (seq === request.current) setError(e.message); }
   };
-  const save = async (finalize = false) => {
+  const save = async (finalize = false, reviewSources = false) => {
     if (operating.current || historyResult) return;
     const seq = ++request.current, ctx = context;
     operating.current = true; setBusy(finalize ? 'confirm' : 'save'); setError(''); setReceipt('');
@@ -168,7 +168,8 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
         artifactId = r.data.artifactId; persisted = true; edited.current = false;
       }
       if (finalize) {
-        const r = await api.confirmMicroVideoV2({ notebookId: ctx.notebookId, artifactId });
+        const r = await api.confirmMicroVideoV2({ notebookId: ctx.notebookId, artifactId, lessonNumber: ctx.lessonNumber,
+          ...(reviewSources ? { reviewedSources: { targetVersion: state.targetVersion, sourceVersion: state.sourceVersion } } : {}) });
         if (seq !== request.current) return;
         if (!r?.success) throw new Error(r?.error || '草稿已保存，但确认失败，请核对后重试');
         persisted = true;
@@ -238,6 +239,8 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
             {draft?.diff?.length > 0 && <details className="mp-review"><summary>查看文字改动</summary>{draft.diff.map((d,i) => <article key={i}><b>{d.label}</b>{d.before && <p>原文：{d.before}</p>}<p>改为：{d.after}</p></article>)}</details>}
             {historyResult && <p className="mp-review">正在回看历史版本；保存、确认和下载始终针对最新结果。</p>}
             {currentStale && !historyResult && <p className="mp-error">本节资料已变化，请发消息让 JOJO 按最新资料调整后再确认。</p>}
+            {currentStale && !candidate && !partial && !historyResult && savedPlan && state?.sources?.every(source => source.usable) &&
+              <button disabled={Boolean(busy)} onClick={() => save(true, true)}>已核对新版资料，沿用并确认片头包</button>}
             {plan && !historyResult && !currentStale && <MicroClipPreview key={[state.notebookId,state.lessonNumber,state.sessionVersion,state.clip?.key].join('/')} state={state} plan={plan} api={api} disabled={!!busy||edited.current} focus={state.receipt?.route==='preview'}/>}
             {plan && !(editing && candidate && !historyResult) && <IntroPlanView plan={plan} stale={false} notice=""/>}
             {plan && <details className="mp-review"><summary>逐镜试读、字幕与拍摄核对</summary><p>按每秒约3–4个朗读单位粗估，不含停顿；术语、数字请按实际口播试读。</p>{plan.shots.map(reviewShot).map(s=><article key={s.id}><b>镜头{s.id} · {s.method} · 预留{s.seconds}秒</b><p>试读估计 {s.min}–{s.max} 秒{s.tight?' · 可能偏紧，建议精简后试读':''}</p><p>字幕草稿：<span>{s.subtitle}</span></p><p>拍摄前核对：{s.review}</p></article>)}</details>}

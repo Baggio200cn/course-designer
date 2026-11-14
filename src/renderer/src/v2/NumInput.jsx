@@ -29,6 +29,7 @@ export default function NumInput({
   className = '',
   disabled = false,
   title = '',
+  'aria-label': ariaLabel,
   onBlur,          // 2026-09-26 B6：数字框失焦也要落库（原来只有文本框失焦才保存，数字只改不保存）
 }) {
   const handle = (e) => {
@@ -48,6 +49,7 @@ export default function NumInput({
       className={className}
       disabled={disabled}
       title={title}
+      aria-label={ariaLabel}
       value={value ?? ''}
       placeholder={placeholder}
       style={style}

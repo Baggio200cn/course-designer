@@ -170,8 +170,8 @@ function _echoProfile(p) {
   for (const raw of (Array.isArray(p?.keyContent) ? p.keyContent : [])) {
     const k = _normEcho(raw);
     if (k.length < 2) continue;                               // 空/单字噪声
-    if (t && (k.includes(t) || t.includes(k))) continue;      // 标题回声
-    if (st && (k.includes(st) || st.includes(k))) continue;   // 副标题回声
+    if (t && t.includes(k)) continue;      // 标题回声
+    if (st && st.includes(k)) continue;   // 副标题回声
     if (seen.has(k)) continue;                                // 自我重复
     seen.add(k);
     distinct++;
@@ -320,8 +320,10 @@ function checkPageAnchors(pages, where = '') {
 function _isVisualPage(p) {
   return !!(String(p?.imagePath || p?.imageUrl || p?.cutoutImagePath || '').trim());
 }
-function checkStyleFingerprint(pages, where = '') {
+function checkStyleFingerprint(pages, where = '', courseTheme = null) {
   const arr = asArray(pages);
+  // A confirmed reference supplies its own visual style and density.
+  if (courseTheme?.confirmed === true || arr.some(p => p?.courseTheme?.confirmed === true)) return [];
   // 只看"内容页"（排除封面/目录/感谢/章节过渡这类天然少图的结构页）
   const contentPages = arr.filter((p) => !ANCHOR_EXEMPT_RE.test(String(p?.pageType || '') + String(p?.title || '')));
   if (contentPages.length < 5) return [];   // 页太少不评
@@ -370,7 +372,7 @@ function checkPptPagesForExport(pages, lessonLabel = '', opts = {}) {
     ...checkCoverHasTopic(pages, lessonLabel),
     ...checkOverviewSections(pages, lessonLabel),
     ...checkPageAnchors(pages, lessonLabel),
-    ...checkStyleFingerprint(pages, lessonLabel),   // 配图重平衡D：配图丰富度风格指纹
+    ...checkStyleFingerprint(pages, lessonLabel, opts.courseTheme),   // 配图重平衡D：配图丰富度风格指纹
     ...checkCountConsistency(pages, lessonLabel),   // 2026-10-01 标题/副标题数字 ≠ 要点条数（warn，只报不改）
   ];
 }

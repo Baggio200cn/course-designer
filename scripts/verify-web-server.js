@@ -334,6 +334,15 @@ async function main() {
     ok(admLog.status === 400, '日志单元名不在白名单（含注入尝试）→ 400');
     const mor = await req('GET', '/api/morning/status', { cookie: ca });
     ok(mor.status === 200 && 'latest' in (mor.json || {}), '晨报状态端点可用（角标数据源）');
+    const takeoverMarker = path.join(DATA, 'platform-nightly-active');
+    fs.writeFileSync(takeoverMarker, 'test-takeover');
+    try {
+      const status = await req('GET', '/api/morning/status', { cookie: ca });
+      const seen = await req('POST', '/api/morning/seen', { cookie: ca });
+      const legacy = await req('GET', '/morning', { cookie: ca });
+      ok(status.status === 410 && status.json?.latest === null && seen.status === 410 && legacy.status === 410,
+        '新版评测接管后旧晨报浮标、已读接口和列表均退役');
+    } finally { fs.unlinkSync(takeoverMarker); }
 
     // P1 用量归因（2026-08-24）：伪造两笔带归因的账 → 汇总端点按课程过滤、按环节聚合
     const uFile = path.join(DATA, 'users', 'YK-VERIFY-A', 'usage.jsonl');

@@ -99,7 +99,13 @@ async function exportSelected(db,{notebookId,stage,selection}) {
     }
     if(!exported.length)return {exported,skipped};
     if(skipped.length)zip.file('未输出课次.txt',skipped.map(s=>'第'+s.lessonNumber+'节　'+s.reason).join('\n'));
-    return {exported,skipped,filename:spec.label+'-已确认课次.zip',base64:await zip.generateAsync({type:'base64',compression:'DEFLATE'})};
+    const filename=spec.label+'-已确认课次.zip';
+    const archiveBytes=await zip.generateAsync({type:'nodebuffer',compression:'DEFLATE'});
+    const receipt=await require('./course-delivery.service').recordExport(db,{
+      notebookId,stage,filename,bytes:archiveBytes,
+      selection:candidates.filter(c=>exported.includes(c.selected.lessonNumber)).map(c=>c.selected),
+    });
+    return {exported,skipped,filename,base64:archiveBytes.toString('base64'),receipt};
   }finally{
     for(const f of files)await fs.unlink(f).catch(e=>{if(e.code!=='ENOENT')throw e;});
     await fs.rmdir(tmp);

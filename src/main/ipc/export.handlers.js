@@ -232,10 +232,11 @@ function register(ipcMain, getDeps) {
       if (picked.canceled || !picked.filePath) return { cancelled: true };
       // F92：同 auto-archive —— 不挂 lessonMeta 会让「本节学时」落成课程总学时
       const filePath = await exportLectureWord({
-        notebook: { ...notebook, lessonMeta: publication.metadata || publication.lessonMeta || {} },
+        notebook: { ...notebook, lessonMeta: { ...(publication.metadata || publication.lessonMeta), durationMinutes: await require('../services/lecture-cover.service').durationMinutes(db, notebookId, (publication.metadata || publication.lessonMeta)?.lessonNumber) } },
         lectureTitle: publication.lectureTitle,
         lectureScript: publication.finalScript,
         mergeReport: publication.mergeReport,
+        sourceArtifact: publication.lectureFinalArtifact,
         coverImagePath: await require('../services/lecture-cover.service').resolve(db, notebookId, (publication.metadata || publication.lessonMeta || {}).lessonNumber),
         outputPath: ensureExt(picked.filePath, 'docx')
       });

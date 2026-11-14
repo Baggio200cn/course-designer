@@ -139,7 +139,10 @@ async function exportArtifactToFile(artifact, notebook, outputPath, db = null) {
     case 'video_prompt':
       await exportMicroVideoWord({ microVideo: c, outputPath, courseName, lessonNumber: meta.lessonNumber, videoTopic: c.videoTopic }); return;
     case 'lecture_final':
-      await exportLectureWord({ notebook: { ...notebook, lessonMeta: meta }, lectureTitle: artifact.title || courseName, lectureScript: String(c.finalScript || c.draftScript || c.script || ''), mergeReport: null, coverImagePath: await require('../services/lecture-cover.service').resolve(db, artifact.notebookId || notebook.id, meta.lessonNumber), outputPath }); return;
+      const cover = require('../services/lecture-cover.service');
+      const notebookId = artifact.notebookId || notebook.id;
+      const durationMinutes = await cover.durationMinutes(db, notebookId, meta.lessonNumber);
+      await exportLectureWord({ notebook: { ...notebook, lessonMeta: { ...meta, durationMinutes } }, sourceArtifact: artifact, lectureTitle: artifact.title || courseName, lectureScript: String(c.finalScript || c.draftScript || c.script || ''), mergeReport: null, coverImagePath: await cover.resolve(db, notebookId, meta.lessonNumber), outputPath }); return;
     case 'implementation_report':
       await exportReportWord({ report: c, outputPath }); return;
     case 'quiz_set': {

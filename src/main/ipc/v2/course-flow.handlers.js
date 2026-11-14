@@ -252,7 +252,7 @@ async function proposeApprovePrefs(db, tenant, flow, args, edits, at) {
   try {
     if (own || reasons.length) await feedback.record('sample_edit', { notebookId: flow.notebookId, lessonNumber: null, stage: null, reasons, text: own, meta: { flowId: flow.id, action: 'approveSample', item: null, prefKind: 'sample_edit' }, at }, { tenant });
     for (const e of (edits || [])) {
-      await feedback.record('sample_edit', { notebookId: flow.notebookId, lessonNumber: e.lessonNumber, stage: e.stage, artifactId: (e.after && e.after.artifactId) || null, reasons: [], text: prefsSvc.cleanText(given[e.item]), meta: { flowId: flow.id, action: 'approveSample', item: e.item, edit: e.kind, before: e.before, after: e.after, hasReason: withReason.includes(e.item) }, at }, { tenant });
+      await feedback.record('sample_edit', { notebookId: flow.notebookId, lessonNumber: e.lessonNumber, stage: e.stage, artifactId: (e.after && e.after.artifactId) || null, reasons: [], text: prefsSvc.cleanText(given[e.item]), meta: { flowId: flow.id, action: 'approveSample', item: e.item, edit: e.kind, before: e.before, after: e.after, revisionEvidence: e.revisionEvidence, hasReason: withReason.includes(e.item) }, at }, { tenant });
     }
   } catch (e) { console.warn('[course-flow] 反馈台账写入失败（偏好提议已写）：' + e.message); }
   const ids = r.items.map((x) => x.id);

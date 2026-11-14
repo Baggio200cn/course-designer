@@ -554,7 +554,7 @@ function register(ipcMain, getDeps) {
       if (preparation.blocking.length) return { success:false, error:preparation.blocking.join('；') };
       const previousLecture = require('../../services/lecture-context.service').boundLecture(lectureArtifacts, payload, lessonMeta.lessonNumber);
       const savedPreparation = previousLecture?.metadata?.lecturePreparation;
-      const originalFingerprint = previousLecture?.content?.qualityMeta?.sourceFingerprint || savedPreparation?.sourceFingerprint;
+      const originalFingerprint = require('../../services/lecture-context.service').bindingFor(previousLecture)?.sourceFingerprint;
       if (!originalFingerprint || originalFingerprint !== preparation.sourceFingerprint) {
         return { success:false, code:'LECTURE_SOURCE_CHANGED', error:'原讲稿的依据已变化或缺少来源记录。局部改稿不能证明其余正文仍符合最新资料；请重新完成素材预审并生成整篇草稿，核对后再确认。' };
       }
@@ -690,9 +690,7 @@ function register(ipcMain, getDeps) {
           return { success: false, error: `第 ${lessonMeta.lessonNumber || '?'} 节还没有教学设计——讲稿按本节教学设计的重难点展开，请先生成并确认本节教学设计。` };
         }
         const adultLearners = isAdultLearners(notebook);
-        const retrievalMeta = {ok:preparation.gaps.length===0,passages:preparation.outline.reduce((n,p)=>n+p.sources.length,0),
-          chars:preparation.outline.reduce((n,p)=>n+p.sources.reduce((m,x)=>m+x.text.length,0),0),
-          reason:preparation.gaps.length ? `${preparation.gaps.length}页尚缺对应素材，草稿保留待补说明` : '',sourceFingerprint:preparation.sourceFingerprint};
+        const retrievalMeta = preparationService.retrievalReceipt(preparation);
         const title = lt.titleOf({ courseName: notebook.name, lessonNumber: lessonMeta.lessonNumber, topic: lessonMeta.topic });
         const systemPromptT = lt.systemPromptOf({ title, hours: lessonHours, adultLearners, speechBudget:preparation.speechBudget });
         // 衔接主题来自 lecture-context 中最新有效进度表，不使用旧邻课设计或全课缓存。
@@ -721,8 +719,9 @@ function register(ipcMain, getDeps) {
         const qualityMeta = { ...lt.qualityMetaOf(audit), reviewSkipped:true, reviewSkipReason:'新讲稿策略尚未独立语义校准，需教师核对通俗程度、事实与页序', preparationGaps:preparation.gaps.map(p=>({pageNumber:p.pageNumber,title:p.title,request:p.request})) };
         qualityMeta.sourceFingerprint = preparation.sourceFingerprint;
         qualityMeta.repair = repair;
-        qualityMeta.reviewRequired = Boolean(repair?.reviewRequired);
-        qualityMeta.reviewReason = repair?.reason || '';
+        qualityMeta.preparationSourceWarnings = retrievalMeta.sourceWarnings;
+        qualityMeta.reviewRequired = Boolean(repair?.reviewRequired || !retrievalMeta.ok);
+        qualityMeta.reviewReason = [repair?.reason, retrievalMeta.reason].filter(Boolean).join('；');
         qualityMeta.speechBudget = preparation.speechBudget;
         qualityMeta.speechTiming = require('../../services/lecture-speech-budget.service').assess(script,preparation.speechBudget);
         const sourceReceipt = { format: 'topic', chars: audit.chars, sections: audit.sections, endnotes: audit.endnotes, issues: audit.issues, repair, retrieval: retrievalMeta, summary: `专题讲义 ${audit.chars} 字 · ${audit.sections} 个板块 · 出处 ${audit.endnotes} 条${repair ? (repair.repaired ? ` · 可疑项 ${repair.found} 处已修订，剩 ${repair.left} 处待核对` : ` · ${repair.found} 处可疑项待核对，未自动改写`) : ''}${audit.issues.length ? ` · 待看 ${audit.issues.length} 项` : ' · 程序检查未发现问题，仍需教师审阅'}` };
@@ -733,7 +732,7 @@ function register(ipcMain, getDeps) {
           const meta = {
             lessonNumber: Number(lessonMeta.lessonNumber) || 1, topic: String(lessonMeta.topic || ''), chapter: String(lessonMeta.chapter || ''),
             theoryHours: Number(lessonMeta.theoryHours) || 0, practiceHours: Number(lessonMeta.practiceHours) || 0, weekRange: String(lessonMeta.weekRange || ''),
-            phase: 'phase-9', source: 'v2:lessonGenerateDraft(topic)', lectureFormat: 'topic', sourceReceipt, lecturePreparation: {sourceFingerprint:preparation.sourceFingerprint,pptArtifactId:preparation.pptArtifactId,speechOptions:payload.speechOptions || null,speechBudget:preparation.speechBudget,frameworkNotes:String(payload.frameworkNotes || ''),pageOrder:preparation.outline.map(p=>({pageNumber:p.pageNumber,title:p.title}))},
+            phase: 'phase-9', source: 'v2:lessonGenerateDraft(topic)', lectureFormat: 'topic', sourceReceipt, lecturePreparation: {sourceFingerprint:preparation.sourceFingerprint,lineage:preparation.lineage,pptArtifactId:preparation.pptArtifactId,speechOptions:payload.speechOptions || null,speechBudget:preparation.speechBudget,frameworkNotes:String(payload.frameworkNotes || ''),pageOrder:preparation.outline.map(p=>({pageNumber:p.pageNumber,title:p.title}))},
           };
           const artTitle = `第 ${meta.lessonNumber} 节·${meta.topic || '未命名'}（${meta.theoryHours + meta.practiceHours}学时）`;
           const contentPatch = { draftScript: script, finalScript: script, citedScript: String(raw).trim(), drafts: { a: script, b: '', c: '' }, selectedDraft: 'a', qualityMeta };
@@ -792,7 +791,7 @@ function register(ipcMain, getDeps) {
       if (preparation.blocking.length) return {success:false,error:preparation.blocking.join('；')};
       const previousLecture = require('../../services/lecture-context.service').boundLecture(_arts, payload, lessonMeta.lessonNumber);
       const savedPreparation = previousLecture?.metadata?.lecturePreparation;
-      const originalFingerprint = previousLecture?.content?.qualityMeta?.sourceFingerprint || savedPreparation?.sourceFingerprint;
+      const originalFingerprint = require('../../services/lecture-context.service').bindingFor(previousLecture)?.sourceFingerprint;
       if (!originalFingerprint || originalFingerprint !== preparation.sourceFingerprint) {
         return {success:false,code:'LECTURE_SOURCE_CHANGED',error:'原讲稿依据已变化或缺少来源记录，请重新完成素材预审并生成整篇草稿，不能将旧稿直接标记为基于新资料。'};
       }
@@ -876,6 +875,19 @@ function register(ipcMain, getDeps) {
         // 失焦/导出前会重复保存。无改动不写库，不能把老师刚确认的稿子降为 draft。
         // 合并未提交字段，保留来源/审核凭据；编辑器的空默认值不算正文变化。
         const nextContent = { ...existingArtifact.content, ...content };
+        const previous = existingArtifact.content || {};
+        const bodyOf = (value) => String(value.finalScript || value.draftScript || value.drafts?.a || '').trim();
+        if (bodyOf(previous) !== bodyOf(nextContent) && nextContent.qualityMeta) {
+          const quality = nextContent.qualityMeta;
+          nextContent.qualityMeta = {
+            ...quality,
+            topicAudit: null,
+            repair: null,
+            reviewSkipped: true,
+            reviewSkipReason: '讲稿正文已修改，请重新核对事实、通俗程度与页序',
+            speechTiming: require('../../services/lecture-speech-budget.service').assess(bodyOf(nextContent), quality.speechBudget),
+          };
+        }
         const normalized = (c = {}) => ({ ...c, draftScript: c.draftScript || c.drafts?.a || '',
           finalScript: c.finalScript || '', drafts: c.drafts || { a: '', b: '', c: '' },
           selectedDraft: c.selectedDraft || 'a', referenceMaterials: c.referenceMaterials || [],
@@ -894,7 +906,7 @@ function register(ipcMain, getDeps) {
           status: 'draft',
           title: `第 ${metadata.lessonNumber} 节·${metadata.topic || '未命名'}（${metadata.theoryHours + metadata.practiceHours}学时）`,
         }, { expectedRevision: require('../../services/artifact-revision.service').version(existingArtifact) });
-        if (typeof db.markDownstreamDirty === 'function') await db.markDownstreamDirty(notebookId, 'lecture', 'lecture-edited');
+        if (typeof db.markDownstreamDirty === 'function') await db.markDownstreamDirty(notebookId, 'lecture', 'lecture-edited', [metadata.lessonNumber]);
         if (typeof syncWorkflowStageAvailability === 'function') await syncWorkflowStageAvailability(notebookId, { preferredStage: 'lecture' });
         if (typeof emitBackendEvent === 'function') emitBackendEvent({ notebookId, stage: 'lecture', scope: 'workflow',
           type: 'artifact.updated', artifactId: lessonId, payload: { channel: 'v2:lessonSave', confirmed: false } });
@@ -911,7 +923,7 @@ function register(ipcMain, getDeps) {
         });
       }
 
-      return { success: true, data: { lessonId: artifact?.id, metadata, confirmed: false, updatedAt: artifact?.updatedAt, sourceBinding:require('../../services/lecture-context.service').bindingFor(artifact) } };
+      return { success: true, data: { lessonId: artifact?.id, metadata, confirmed: false, updatedAt: artifact?.updatedAt, qualityMeta: artifact?.content?.qualityMeta ?? null, sourceBinding:require('../../services/lecture-context.service').bindingFor(artifact) } };
     } catch (e) {
       console.error('[v2:lessonSave] 异常：', e);
       return { success: false, error: e.message };
@@ -929,10 +941,33 @@ function register(ipcMain, getDeps) {
       // v4.8 第③批（Codex P0-3）：审核跳过/失败不能静默过。统一 gate：pass | acknowledge。
       //   acknowledge 时前端弹"仍要确认？"，老师点了才带 acknowledgeSkippedReview=true 再来；结果留痕在 metadata.reviewGate。
       const artBefore = await db.getArtifactById(lessonId);
-      const fingerprint = artBefore?.content?.qualityMeta?.sourceFingerprint || artBefore?.metadata?.lecturePreparation?.sourceFingerprint;
-      if (fingerprint) {
-        const {preparation} = await require('../../services/lecture-preparation.service').load(db, artBefore.notebookId || payload.notebookId, getArtifactLessonNumber(artBefore));
-        if (preparation.blocking.length || preparation.sourceFingerprint !== fingerprint) return {success:false,code:'LECTURE_SOURCE_CHANGED',error:'讲稿依据已变化，请刷新素材预审并根据最新资料修订后再确认。'};
+      if (!artBefore || artBefore.type !== 'lecture_final' || artBefore.stage !== 'lecture' || artBefore.status === 'deleted'
+        || (payload.notebookId != null && Number(payload.notebookId) !== Number(artBefore.notebookId))) {
+        return { success: false, error: '找不到本课程的讲稿，请刷新后重试' };
+      }
+      if (!String(artBefore.content?.finalScript || '').trim()) {
+        return { success: false, code: 'LECTURE_FINAL_EMPTY', error: '正式稿为空，请先保存正式稿，再确认本节讲稿。' };
+      }
+      const { version } = require('../../services/artifact-revision.service');
+      const sourceReview = payload.reviewedSource;
+      const currentRevision = version(artBefore);
+      const scriptHash = require('node:crypto').createHash('sha256').update(artBefore.content.finalScript).digest('hex');
+      let reviewedPreparation = artBefore.metadata?.lectureSourceReview;
+      if (reviewedPreparation?.scriptHash !== scriptHash) reviewedPreparation = null;
+      const fingerprint = reviewedPreparation?.sourceFingerprint || artBefore.content?.qualityMeta?.sourceFingerprint || artBefore.metadata?.lecturePreparation?.sourceFingerprint;
+      if (fingerprint || sourceReview) {
+        const { preparation } = await require('../../services/lecture-preparation.service').load(db, artBefore.notebookId || payload.notebookId, getArtifactLessonNumber(artBefore));
+        const changed = preparation.blocking.length || preparation.sourceFingerprint !== fingerprint;
+        if (sourceReview) {
+          const order = require('../../services/lecture-topic.service').auditPageOrder(artBefore.content.finalScript, preparation.outline);
+          if (preparation.blocking.length || sourceReview.lectureRevision !== currentRevision ||
+              sourceReview.sourceFingerprint !== preparation.sourceFingerprint || order.status !== 'matched') {
+            return { success: false, code: 'LECTURE_SOURCE_CHANGED', error: '课件依据、讲稿版本或页序未通过核对，请刷新后重新复核。' };
+          }
+          reviewedPreparation = { scriptHash, sourceFingerprint: preparation.sourceFingerprint, lineage: preparation.lineage, reviewedAt: new Date().toISOString() };
+        } else if (changed) {
+          return { success: false, code: 'LECTURE_SOURCE_CHANGED', error: '讲稿依据已变化，请刷新素材预审并根据最新资料修订后再确认。' };
+        }
       }
       const gate = require('../../services/review.service').reviewGate(artBefore && artBefore.content ? artBefore.content.qualityMeta : null);
       if (gate.gate === 'acknowledge' && payload.acknowledgeSkippedReview !== true) {
@@ -942,8 +977,8 @@ function register(ipcMain, getDeps) {
         confirmed: true,
         status: 'confirmed',
         confirmedAt: new Date().toISOString(),
-        metadata: { ...((artBefore && artBefore.metadata) || {}), reviewGate: { ...gate, acknowledged: gate.gate === 'acknowledge', at: new Date().toISOString() } },
-      },payload.stageUnitScope?{expectedRevision:payload.stageUnitScope.version,stageUnitScope:payload.stageUnitScope,invalidateStageUnits:true}:{});
+        metadata: { ...((artBefore && artBefore.metadata) || {}), ...(sourceReview ? { lectureSourceReview: reviewedPreparation } : {}), reviewGate: { ...gate, acknowledged: gate.gate === 'acknowledge', at: new Date().toISOString() } },
+      },payload.stageUnitScope?{expectedRevision:payload.stageUnitScope.version,stageUnitScope:payload.stageUnitScope,invalidateStageUnits:true}:sourceReview?{expectedRevision:currentRevision}:{});
       // D9.1（2026-05-18）：per-lesson confirm 后必须触发 stage 解锁重新计算
       //   旧 BUG：只翻 artifact.confirmed，但 workflowState.unlockedStages 不更新 → 下游永远等不到信号
       const notebookId = Number(updated?.notebookId || payload.notebookId);
@@ -964,7 +999,8 @@ function register(ipcMain, getDeps) {
           await syncWorkflowStageAvailability(notebookId, { preferredStage: 'lecture' });
           // v4.3.3 Codex #5：上游 lecture 改 → quiz/homework/video/report 标 dirty
           if (!payload.stageUnitScope && typeof db.markDownstreamDirty === 'function') {
-            const r = await db.markDownstreamDirty(notebookId, 'lecture', 'lecture-confirmed');
+            const lessonNumber = getArtifactLessonNumber(updated);
+            const r = await db.markDownstreamDirty(notebookId, 'lecture', 'lecture-confirmed', lessonNumber ? [lessonNumber] : null);
             console.log(`[v2:lessonConfirm] 已标 ${r.affected} 个下游 artifact dirty`);
           }
           console.log(`[v2:lessonConfirm] 已触发 stage unlock 重算（notebookId=${notebookId}），preferredStage=quiz`);
@@ -1149,8 +1185,10 @@ function register(ipcMain, getDeps) {
       if (!notebook) return { success: false, error: 'Notebook not found' };
 
       const meta = lesson.metadata || {};
-      const finalScript = lesson.content?.finalScript || '';
       const lectureTitle = `第 ${meta.lessonNumber || 1} 节·${meta.topic || '未命名'}`;
+      const finalScript = String(lesson.content?.finalScript || '').trim();
+      const script = finalScript || String(lesson.content?.draftScript || '').trim();
+      if (!script) return { success: false, error: '本节讲稿没有可导出的正文' };
 
       const picked = await dialog.showSaveDialog(mainWindow || null, {
         title: '导出本节讲稿 Word',
@@ -1163,10 +1201,11 @@ function register(ipcMain, getDeps) {
       const filePath = await exportLectureWord({
         // 2026-08-18 审计发现「本节学时 20（理论0/实践0）」：节课元数据从没传进信息表，
         //   课程总学时被当成本节学时。挂上 lessonMeta（节次/主题/理论/实践的权威来源）
-        notebook: { ...notebook, lessonMeta: meta },
+        notebook: { ...notebook, lessonMeta: { ...meta, durationMinutes: await require('../../services/lecture-cover.service').durationMinutes(db, lesson.notebookId, meta.lessonNumber) } },
         lectureTitle,
-        lectureScript: finalScript,
+        lectureScript: script,
         mergeReport: null,
+        sourceArtifact: finalScript ? lesson : null,
         coverImagePath: await require('../../services/lecture-cover.service').resolve(db, lesson.notebookId, meta.lessonNumber),
         outputPath,
       });

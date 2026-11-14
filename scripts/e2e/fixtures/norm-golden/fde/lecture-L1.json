@@ -1,7 +1,7 @@
 {
  "calls": [
   {
-   "sha256": "cc44e150875394450bcf2f28c307ee2b0a9cd47fe586cd50bb532ab062e41673",
+   "sha256": "1dc6faf8fa445961869a03f1a4532547782705745d674cf2e62e7cdb6a1e04d2",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.5,
@@ -9,8 +9,8 @@
    "response_format": null,
    "reasoning_effort": null,
    "extraKeys": [],
-   "systemSha": "8e42b59e53730aada3de6b6cbecd1375517e8715f2e6130db6c5be2f7485d32b",
-   "userSha": "83e51a5a5da86761c17ee63c7220c7e6f520e8120b811bb3220e6e11429eeb99"
+   "systemSha": "cf3eab48bb1f9029709c33f60db42d90135c0dd65b709513db4fdea54e96aece",
+   "userSha": "f7f1c358c563372cd39397d7730d43d042cb3caa15c5b5cd6c3de99c3f95fa25"
   }
  ],
  "result": {
@@ -29,84 +29,103 @@
      "preparationGaps": [
       {
        "pageNumber": 3,
-       "request": "请补充“核心要点”的概念定义、步骤或可核对实例（教材节选、操作手册正文或官方资料链接）。",
+       "request": "请补充“核心要点”的概念定义、步骤或可核对实例（教材节选、操作手册正文或官方资料链接）；案例和边界约束不能代替缺失的知识正文。",
        "title": "核心要点"
       },
       {
        "pageNumber": 4,
-       "request": "请补充“情境设疑”的概念定义、步骤或可核对实例（教材节选、操作手册正文或官方资料链接）。",
+       "request": "请补充“情境设疑”的概念定义、步骤或可核对实例（教材节选、操作手册正文或官方资料链接）；案例和边界约束不能代替缺失的知识正文。",
        "title": "情境设疑"
       },
       {
        "pageNumber": 5,
-       "request": "请补充“要点拆解”的概念定义、步骤或可核对实例（教材节选、操作手册正文或官方资料链接）。",
+       "request": "请补充“要点拆解”的概念定义、步骤或可核对实例（教材节选、操作手册正文或官方资料链接）；案例和边界约束不能代替缺失的知识正文。",
        "title": "要点拆解"
       },
       {
        "pageNumber": 6,
-       "request": "请补充“动手实操”的概念定义、步骤或可核对实例（教材节选、操作手册正文或官方资料链接）。",
+       "request": "请补充“动手实操”的概念定义、步骤或可核对实例（教材节选、操作手册正文或官方资料链接）；案例和边界约束不能代替缺失的知识正文。",
        "title": "动手实操"
       },
       {
        "pageNumber": 7,
-       "request": "请补充“展示互评”的概念定义、步骤或可核对实例（教材节选、操作手册正文或官方资料链接）。",
+       "request": "请补充“展示互评”的概念定义、步骤或可核对实例（教材节选、操作手册正文或官方资料链接）；案例和边界约束不能代替缺失的知识正文。",
        "title": "展示互评"
       },
       {
        "pageNumber": 8,
-       "request": "请补充“谢谢”的概念定义、步骤或可核对实例（教材节选、操作手册正文或官方资料链接）。",
+       "request": "请补充“谢谢”的概念定义、步骤或可核对实例（教材节选、操作手册正文或官方资料链接）；案例和边界约束不能代替缺失的知识正文。",
        "title": "谢谢"
       }
      ],
+     "preparationSourceWarnings": [],
+     "repair": null,
      "reviewKind": "topic-audit",
+     "reviewReason": "6页尚缺对应素材，草稿保留待补说明",
+     "reviewRequired": true,
      "reviewSkipReason": "新讲稿策略尚未独立语义校准，需教师核对通俗程度、事实与页序",
      "reviewSkipped": true,
+     "sourceFingerprint": "01f2d038ee392873b0cc54e35482f388d468b46b67c0e1231662b67c6553c427",
      "speechBudget": {
       "allocation": [
        {
         "minutes": 24,
         "name": "场景导入",
-        "speakingMinutes": null
+        "planningSource": "machine_suggestion",
+        "rationale": "机器规划建议：成果展示与修订占主要时间，保留教师点评说明；暂按本环节约45%安排讲述并向下取整。这是可编辑的编稿分配，不是已实测或已确认的讲授时长。",
+        "speakingMinutes": 10,
+        "studentActions": "1. 学生在场景导入中按要求完成任务，小组讨论并记录要点，展示阶段成果并互相提出改进意见。",
+        "teacherActions": "1. 教师围绕「需求澄清与方案设计」组织场景导入活动，给出情境与任务要求，示范关键步骤并巡视指导，及时点评学生表现。"
        },
        {
         "minutes": 36,
         "name": "原理讲解",
-        "speakingMinutes": null
+        "planningSource": "machine_suggestion",
+        "rationale": "机器规划建议：成果展示与修订占主要时间，保留教师点评说明；暂按本环节约45%安排讲述并向下取整。这是可编辑的编稿分配，不是已实测或已确认的讲授时长。",
+        "speakingMinutes": 16,
+        "studentActions": "1. 学生在原理讲解中按要求完成任务，小组讨论并记录要点，展示阶段成果并互相提出改进意见。",
+        "teacherActions": "1. 教师围绕「需求澄清与方案设计」组织原理讲解活动，给出情境与任务要求，示范关键步骤并巡视指导，及时点评学生表现。"
        },
        {
         "minutes": 36,
         "name": "动手实操",
-        "speakingMinutes": null
+        "planningSource": "machine_suggestion",
+        "rationale": "机器规划建议：学生独立实操为主，教师讲解用于任务交代与必要反馈；暂按本环节约15%安排讲述并向下取整。这是可编辑的编稿分配，不是已实测或已确认的讲授时长。",
+        "speakingMinutes": 5,
+        "studentActions": "1. 学生在动手实操中按要求完成任务，小组讨论并记录要点，展示阶段成果并互相提出改进意见。",
+        "teacherActions": "1. 教师围绕「需求澄清与方案设计」组织动手实操活动，给出情境与任务要求，示范关键步骤并巡视指导，及时点评学生表现。"
        },
        {
         "minutes": 24,
         "name": "验收复盘",
-        "speakingMinutes": null
+        "planningSource": "machine_suggestion",
+        "rationale": "机器规划建议：成果展示与修订占主要时间，保留教师点评说明；暂按本环节约45%安排讲述并向下取整。这是可编辑的编稿分配，不是已实测或已确认的讲授时长。",
+        "speakingMinutes": 10,
+        "studentActions": "1. 学生在验收复盘中按要求完成任务，小组讨论并记录要点，展示阶段成果并互相提出改进意见。",
+        "teacherActions": "1. 教师围绕「需求澄清与方案设计」组织验收复盘活动，给出情境与任务要求，示范关键步骤并巡视指导，及时点评学生表现。"
        }
       ],
       "assumptions": [
+       "机器按师生活动拟定的比例只是可编辑规划建议，不是素材明示时间、实际测量或教师确认。",
        "语速是编稿测算假设，需用实际试讲校准；专业概念密集时应放慢。",
        "活动时间不计为连续口播；字数不代表知识解释质量，不应为了达标凑字数。"
       ],
-      "gaps": [
-       "场景导入：尚未区分讲授与活动时间。",
-       "原理讲解：尚未区分讲授与活动时间。",
-       "动手实操：尚未区分讲授与活动时间。",
-       "验收复盘：尚未区分讲授与活动时间。"
-      ],
+      "gaps": [],
+      "planningSource": "machine_suggestion",
       "rateCharsPerMinute": 200,
-      "speakingMinutes": null,
-      "status": "missing",
-      "targetChars": null,
+      "speakingMinutes": 41,
+      "status": "ready",
+      "targetChars": 8200,
+      "teacherConfirmed": false,
       "totalMinutes": 120
      },
      "speechTiming": {
-      "bodyChars": 207,
-      "estimatedSpeakingMinutes": 1,
+      "bodyChars": 171,
+      "estimatedSpeakingMinutes": 0.9,
       "note": "按正文字符粗估，不是实际录音时长；数字、英文术语、停顿需试讲核对。",
-      "plannedSpeakingMinutes": null,
-      "status": "unallocated",
-      "targetChars": null
+      "plannedSpeakingMinutes": 41,
+      "status": "estimated",
+      "targetChars": 8200
      },
      "topicAudit": {
       "anecdotes": [],
@@ -115,9 +134,32 @@
       "endnotes": 1,
       "exampleTerms": [],
       "inlineCites": 0,
-      "issues": [],
+      "issues": [
+       "讲稿缺少对应课件标题：P1、P2、P3、P4、P5、P6、P7、P8；请逐页核查内容是否遗漏",
+       "讲稿主章节 5 个，课件 8 页；请检查合并、遗漏或额外重复章节"
+      ],
       "learnerProfile": [],
       "methodGaps": [],
+      "pageOrder": {
+       "expected": 8,
+       "headings": 5,
+       "issues": [
+        "讲稿缺少对应课件标题：P1、P2、P3、P4、P5、P6、P7、P8；请逐页核查内容是否遗漏",
+        "讲稿主章节 5 个，课件 8 页；请检查合并、遗漏或额外重复章节"
+       ],
+       "limitation": "仅核对标题结构；事实、解释去重、完整展开及新手理解仍需全篇审阅",
+       "missingPages": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+       ],
+       "status": "needs_revision"
+      },
       "reminders": 0,
       "sections": 6,
       "studentAddress": 0,
@@ -133,7 +175,7 @@
    "data": {
     "awaitingConfirm": true,
     "ok": true,
-    "summary": "专题讲义 194 字 · 6 个板块 · 出处 1 条 · 程序检查未发现问题，仍需教师审阅"
+    "summary": "专题讲义 194 字 · 6 个板块 · 出处 1 条 · 待看 2 项"
    },
    "success": true
   }

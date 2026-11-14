@@ -22,7 +22,7 @@
  *
  * 用法：
  *   node scripts/evals/run.js --out <目录> [--suite full|smoke] [--split train|heldout|all] [--products design,ppt,lecture]
- *                             [--courses fde,clean,gz] [--lessons 1,2] [--repeats 3] [--text-endpoint ep-…] [--label 说明]
+ *                             [--courses fde,clean,gz] [--lessons 1,2] [--repeats 3] [--provider moma|ark] [--text-endpoint <模型ID或端点ID>] [--label 说明]
  *   同一个 --out 仅在内容指纹相同时续跑；旧目录无指纹或版本变化须用新目录，原结果不覆盖。
  *   基础设施/运行器仪器失败和缺锚题会补跑；真实产品失败保留，不重新抽样刷分。
  *   --model-revision <版本标识> 可记录端点部署版本；本地指纹无法查询服务商是否在后台重绑端点。
@@ -141,7 +141,7 @@ async function executeCases({ out, cases, repeats, fingerprint, runOne, checkFin
       try { checkFingerprint(); } catch (e) { drift = e; r = { ...r, errorKind: 'instrument', instrument: true, fingerprintMismatch: true, error: e.message }; }
       fs.writeFileSync(file, JSON.stringify({ ...r, case: c, repeat, at: new Date().toISOString(), fingerprint: fingerprint.digest }, null, 1));
       done += 1;
-      onProgress(`${String(done).padStart(3)}/${total} ${c.id} r${repeat} · ${progressVerdict(c, r)} · ${(r.calls || []).length} 次调用 · ¥${Number(r.cny) || 0} · ${Math.round((Number(r.ms) || 0) / 1000)}s`);
+      onProgress(`${String(done).padStart(3)}/${total} ${c.id} r${repeat} · ${progressVerdict(c, r)} · ${(r.calls || []).length} 次调用 · ${r.cny == null ? '费用待对账' : '¥' + r.cny} · ${Math.round((Number(r.ms) || 0) / 1000)}s`);
       if (drift) throw drift;
     }
   }
@@ -197,10 +197,15 @@ async function main() {
   const OUT = path.resolve(arg('out') || path.join(ROOT, 'reports/evals/runs', new Date().toISOString().replace(/[:.]/g, '-')));
   const REPEATS = Number(arg('repeats', '1'));
   if (!Number.isInteger(REPEATS) || REPEATS < 1) throw new Error('--repeats 必须是正整数');
-  const TEXT_EP = arg('text-endpoint', DEFAULT_TEXT_EP);
-  if (!/^ep-[\w-]+$/.test(TEXT_EP)) throw new Error('--text-endpoint 必须是有效端点 ID');
+  const provider = arg('provider', 'moma');
+  if (!['moma', 'ark'].includes(provider)) throw new Error('无效的评测服务商');
+  const TEXT_EP = arg('text-endpoint', provider === 'moma' ? process.env.MOMA_EVAL_GENERATION_MODEL || 'deepseek-v4-pro-fy' : DEFAULT_TEXT_EP);
+  if (!(provider === 'moma' ? /^[a-z0-9_.-]+$/i : /^ep-[a-z0-9_-]+$/i).test(TEXT_EP)) throw new Error('生成模型标识无效');
   if (!['full', 'smoke'].includes(arg('suite', 'full')) || !['train', 'heldout', 'all'].includes(arg('split', 'all'))) throw new Error('suite / split 参数无效');
-  const cases = casesFor({ suite: arg('suite', 'full'), split: arg('split', 'all'), products: listArg('products'), courses: listArg('courses'), lessons: listArg('lessons').map(Number) });
+  const selected = listArg('case-ids');
+  const cases = casesFor({ suite: arg('suite', 'full'), split: arg('split', 'all'), products: listArg('products'), courses: listArg('courses'), lessons: listArg('lessons').map(Number) })
+    .filter(item => !selected.length || selected.includes(item.id));
+  if (selected.length && new Set(selected).size !== cases.length) throw new Error('--case-ids 含未知或不在指定范围内的题号');
   if (!cases.length) throw new Error('没有匹配的考题');
   const planned = preflight(cases);
   if (process.argv.includes('--preflight-only')) {
@@ -212,11 +217,19 @@ async function main() {
     const row = blocked.get(c.id);
     return { artifact: null, errorKind: row.status, error: row.reason, preflight: row, calls: [] };
   }
-  const config = { textEndpoint: TEXT_EP, modelRevision: arg('model-revision'), repeats: REPEATS, suite: arg('suite', 'full'), split: arg('split', 'all'), cases };
+  const packFile = arg('rule-pack');
+  const rulePack = packFile ? JSON.parse(fs.readFileSync(path.resolve(packFile), 'utf8')) : null;
+  if (packFile && (!rulePack?.id || !Number.isSafeInteger(rulePack.version)
+    || !['five_phase', 'flexible'].includes(rulePack.teachingMode)
+    || !Array.isArray(rulePack.extraRules) || rulePack.extraRules.some(rule => typeof rule.text !== 'string'))) {
+    throw new Error('--rule-pack 需要规范包快照及已展开的规则文字');
+  }
+  const config = { provider, textEndpoint: TEXT_EP, modelRevision: arg('model-revision'), repeats: REPEATS, suite: arg('suite', 'full'), split: arg('split', 'all'), cases,
+    ...(rulePack ? { rulePackHash: sha(JSON.stringify(rulePack)) } : {}) };
   const fingerprint = createFingerprint(config);
   const metaFile = prepareRun(OUT, fingerprint, {
     startedAt: new Date().toISOString(), label: arg('label'), git: (() => { try { return require('child_process').execSync('git rev-parse --short HEAD', { cwd: ROOT }).toString().trim(); } catch (_) { return ''; } })(),
-    textEndpoint: TEXT_EP, provider: 'ark', repeats: REPEATS, suite: config.suite, split: config.split,
+    textEndpoint: TEXT_EP, provider, repeats: REPEATS, suite: config.suite, split: config.split,
     fidelityGaps: ['检索只走关键词', '课件只使用另行确认并冻结的课程参考', '课程级事实仅用冻结夹具中已有数据'],
   });
   const checkFingerprint = () => { if (createFingerprint(config).digest !== fingerprint.digest) throw new Error('运行期间文件/配置指纹变化，已停止；请使用新 --out 目录'); };
@@ -236,7 +249,8 @@ async function main() {
     process.env.YUKE_VECTOR_RETRIEVAL = '0';
     process.env.YUKE_DEV_ACCOUNTING = '1';       // 评测调用记入开发侧台账（与老师真实使用分开）
     process.env.YUKE_DEV_TAG = 'eval';
-    const API_KEY = require('../dev-api-key').devApiKey();
+    const API_KEY = provider === 'moma' ? process.env.MOMA_EVAL_GENERATION_API_KEY?.trim() : require('../dev-api-key').devApiKey();
+    if (!API_KEY) throw new Error('缺少评测生成专用密钥 MOMA_EVAL_GENERATION_API_KEY');
     restoreRecorder = installRecorder();
     if (!process.argv.includes('--verbose')) { console.log = () => {}; console.warn = () => {}; console.info = () => {}; console.error = () => {}; }
     const boot = R('src/server/boot.js');
@@ -252,7 +266,7 @@ async function main() {
     const PRICING = ctx.PRICING || { text_in_per_1k: 0.0008, text_out_per_1k: 0.002 };
 
     const currentMeta = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
-    currentMeta.pricing = { text_in_per_1k: PRICING.text_in_per_1k, text_out_per_1k: PRICING.text_out_per_1k, note: '产品内置估算价，真实账单以火山控制台为准' };
+    currentMeta.pricing = provider === 'moma' ? { note: 'MoMA 费用以账单为准' } : { text_in_per_1k: PRICING.text_in_per_1k, text_out_per_1k: PRICING.text_out_per_1k, note: '产品内置估算价，真实账单以火山控制台为准' };
     fs.writeFileSync(metaFile, JSON.stringify(currentMeta, null, 1));
 
     let seq = 0;
@@ -273,13 +287,26 @@ async function main() {
       const out = { artifact: null, error: '', skipped: '' };
       await ctx.runAs({ userId: tenant }, async () => {
         const d = db();
-        await d.saveApiKey('ark', API_KEY);
-        await d.saveApiKey('ark_endpoint_text', TEXT_EP);
+        await d.saveApiKey('ai_provider', provider);
+        if (provider === 'moma') {
+          await d.saveApiKey('moma', API_KEY);
+          await d.saveApiKey('moma_model_text', TEXT_EP);
+          await d.saveApiKey('moma_model_lecture_formal', TEXT_EP);
+        } else {
+          await d.saveApiKey('ark', API_KEY);
+          await d.saveApiKey('ark_endpoint_text', TEXT_EP);
+        }
       });
       // 课程级事实不是建课字段（createNotebook 白名单外）：线上是老师在知识层确认后写入的，这里同样建课后再写
       const { courseFacts, ...nbFields } = fx.notebook;
       const nb = await ctx.runAs({ userId: tenant }, () => db().createNotebook({ ...nbFields, courseMaterials: fx.materials }));
       const nbId = Number(nb && nb.id);
+      if (rulePack) {
+        const { visibleTo, ...snapshot } = rulePack;
+        await ctx.runAs({ userId: tenant }, () => db().updateNotebook(nbId, {
+          normPack: snapshot, normPackRef: { id: snapshot.id, version: snapshot.version },
+        }));
+      }
       if (courseFacts) await ctx.runAs({ userId: tenant }, () => db().updateNotebook(nbId, { courseFacts }));
       const sv = await invoke(tenant, 'v2:saveSchedule', { notebookId: nbId, schedule: { schedule: fx.schedule } });
       const schId = sv && sv.data && (sv.data.artifactId || (sv.data.artifact && sv.data.artifact.id));
@@ -356,7 +383,7 @@ async function main() {
       out.calls = calls;
       out.tokensIn = calls.reduce((s, x) => s + x.tokensIn, 0);
       out.tokensOut = calls.reduce((s, x) => s + x.tokensOut, 0);
-      out.cny = Math.round(((out.tokensIn / 1000) * PRICING.text_in_per_1k + (out.tokensOut / 1000) * PRICING.text_out_per_1k) * 10000) / 10000;
+      out.cny = provider === 'moma' ? null : Math.round(((out.tokensIn / 1000) * PRICING.text_in_per_1k + (out.tokensOut / 1000) * PRICING.text_out_per_1k) * 10000) / 10000;
       // 管道检查：基础设施噪声不许混进成绩（网络 / 限流 / 5xx）→ 记 infra，不计分，下次续跑会重做
       const callErrs = calls.filter((x) => x.error || x.status >= 400).map((x) => `${x.status} ${x.error}`);
       if (out.error && (INFRA_RE.test(out.error) || callErrs.some((e) => INFRA_RE.test(e)))) out.errorKind = 'infra';

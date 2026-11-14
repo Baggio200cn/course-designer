@@ -1,0 +1,42 @@
+{
+  "course": "fde",
+  "references": [
+    {
+      "purpose": "style",
+      "confirmed": true,
+      "sourceEvidence": {
+        "locator": "本次合成风格规范草案",
+        "excerpt": "白底深色字，绿色强调。中文思源黑体，英文和数字 Arial；标题上置，四边页边距分别取对应画布尺寸的 6%。本题采用左右对照。"
+      },
+      "courseTheme": {
+        "background": "#FFFFFF",
+        "textColor": "#202020",
+        "accentColor": "#16745A",
+        "titleFont": "Source Han Sans SC",
+        "bodyFont": "Source Han Sans SC",
+        "density": "一页一个知识点",
+        "layout": "标题上置；左右对照；英文和数字使用 Arial",
+        "marginPercent": 6,
+        "contentLayout": "side-by-side"
+      }
+    },
+    {
+      "purpose": "content",
+      "confirmed": true,
+      "sourceEvidence": {
+        "locator": "02-rightmodel.md",
+        "excerpt": "| **难点 3** | 成本、时延口径容易算错（总 token vs 输出 token；墙钟时间 vs 生成时间） | 专门讲\"指标卫生\"，配计算练习 |\n2. **时延口径**：要用\"每轮 agent 生成时间之和\"（`generation_time_seconds`），不能用顶层 `duration`，后者包含重试退避和模拟用户的轮次。"
+      },
+      "text": "| **难点 3** | 成本、时延口径容易算错（总 token vs 输出 token；墙钟时间 vs 生成时间） | 专门讲\"指标卫生\"，配计算练习 |\n2. **时延口径**：要用\"每轮 agent 生成时间之和\"（`generation_time_seconds`），不能用顶层 `duration`，后者包含重试退避和模拟用户的轮次。"
+    },
+    {
+      "purpose": "imageStyle",
+      "confirmed": true,
+      "sourceEvidence": {
+        "locator": "本次合成配图规范草案 · 评测口径与案例约束",
+        "excerpt": "左右对照同一评测输入下的质量、成本与每题累计模型生成时间。累计时间为各次 generation_time_seconds 之和，计入有记录的失败调用及重试，单列缺失。另列顶层 duration 为整题墙钟时间。列出总 token、输出 token、金额、币种与计费口径，标明演示数据。"
+      },
+      "text": "左右对照同一评测输入下的质量、成本与每题累计模型生成时间。累计时间为各次 generation_time_seconds 之和，计入有记录的失败调用及重试，单列缺失。另列顶层 duration 为整题墙钟时间。列出总 token、输出 token、金额、币种与计费口径，标明演示数据。"
+    }
+  ]
+}

@@ -44,8 +44,12 @@ function summarizeStudy(study, receipts) {
       paired.add(s.sampleHash + ':' + round);
     }
   }
+  const rate = (numerator, denominator) => ({
+    numerator, denominator, value: denominator ? numerator / denominator : null,
+  });
   const candidates = models.map(model => {
     let missed = 0, blocked = 0, bad = 0, good = 0, pending = 0, instrument = 0, missing = 0, httpFailures = 0;
+    const latencies = [];
     let reportedInputTokens = 0, reportedOutputTokens = 0, requests = 0;
     for (const s of study.samples) for (let round = 1; round <= study.spec.rounds; round++) {
       const matches = receipts.filter(r => r.model === model && r.sampleHash === s.sampleHash && r.round === round);
@@ -53,6 +57,7 @@ function summarizeStudy(study, receipts) {
       if (matches.length !== 1) throw Error('重复回执，拒绝挑选结果');
       const r = matches[0];
       if (r.contextHash !== s.contextHash || r.goldFingerprint !== s.goldFingerprint || r.criteriaVersion !== judge.CRITERIA_VERSION) throw Error('回执未绑定同卷规则和人工标准');
+      if (Number.isFinite(r.elapsedMs) && r.elapsedMs >= 0) latencies.push(r.elapsedMs);
       requests += r.requests; httpFailures += r.httpFailures;
       if (r.status !== 'judged') { instrument++; continue; }
       reportedInputTokens += r.judge.tokensIn || 0; reportedOutputTokens += r.judge.tokensOut || 0;
@@ -68,6 +73,13 @@ function summarizeStudy(study, receipts) {
       }
     }
     return { model, falsePass: [missed, bad], falseBlock: [blocked, good], pending: [pending, bad + good], instrument, missing,
+      rates: {
+        falsePass: rate(missed, bad), falseBlock: rate(blocked, good),
+        pending: rate(pending, bad + good), requestFailure: rate(httpFailures, requests),
+        unavailableJudgement: rate(instrument + missing, study.samples.length * study.spec.rounds),
+      },
+      latency: { measured: latencies.length, meanMs: latencies.length
+        ? latencies.reduce((total, ms) => total + ms, 0) / latencies.length : null },
       requests, httpFailures, reportedInputTokens, reportedOutputTokens, actualCostCNY: null, quality: bad + good ? 'reviewed-subset' : 'unmeasured' };
   });
   return { expectedPairs: study.samples.length * study.spec.rounds, pairedComplete: paired.size, candidates };
@@ -96,6 +108,7 @@ async function execute(study, out) {
         counter = { requests: 0, httpFailures: 0 };
         const receipt = { model, round, sampleHash: s.sampleHash, contextHash: s.contextHash,
           goldFingerprint: s.goldFingerprint, criteriaVersion: judge.CRITERIA_VERSION };
+        const started = process.hrtime.bigint();
         try {
           const client = await makeMomaJudgeClient({ apiKey, model, generationModel: s.generationModel });
           receipt.judge = await judge.judgeOne(client, structuredClone(s.input));
@@ -110,6 +123,7 @@ async function execute(study, out) {
             }))
           }));
         }
+        receipt.elapsedMs = Number(process.hrtime.bigint() - started) / 1e6;
         Object.assign(receipt, counter); receipts.push(receipt);
         save(s.input.case.id + '-' + model + '-r' + round + '.json', receipt);
       }

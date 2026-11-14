@@ -5,7 +5,6 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const judge = require('./judge');
-const { DEFAULT_TEXT_EP } = require('./cases');
 const examples = [
   { quote: '完成100字左右的服装产品传播转译构思说明。', expected: 'exclude' },
   { quote: '学生填写预习疑问单，提交对课程主题的初步理解。', expected: 'exclude' },
@@ -43,20 +42,23 @@ function assess(result, items) {
 }
 async function main() {
   const arg = name => { const i = process.argv.indexOf(`--${name}`); return i >= 0 ? process.argv[i + 1] : ''; };
-  const ep = arg('endpoint');
-  if (!/^ep-[\w-]+$/.test(ep || '') || ep === DEFAULT_TEXT_EP || !arg('out')) throw new Error('须指定独立 --endpoint 和新 --out 目录');
+  if (!arg('out')) throw new Error('须指定新 --out 目录');
+  const base = await require('./moma-judge-client').makeMomaJudgeClient({
+    apiKey: process.env.MOMA_JUDGE_API_KEY,
+    model: arg('endpoint') || process.env.MOMA_JUDGE_MODEL || 'kimi-k3',
+    generationModel: process.env.MOMA_EVAL_GENERATION_MODEL || 'deepseek-v4-pro-fy',
+  });
+  const ep = base.endpointId;
   const out = path.resolve(arg('out'));
   fs.mkdirSync(out, { recursive: true });
   if (fs.existsSync(path.join(out, 'manifest.json'))) throw new Error('已有实验不能覆写；请用新目录');
   const manifest = { kind: 'synthetic-boundary-calibration', policy: judge.STAGE1_POLICY, criteriaVersion: judge.CRITERIA_VERSION, endpoint: ep,
-    reasoningEffort: 'low', rounds: 2, expected: examples, startedAt: new Date().toISOString(), scope: '抽取与J-commit三态协议；不证明全卷准确率' };
+    reasoningEffort: base.reasoningEffort, rounds: 2, expected: examples, startedAt: new Date().toISOString(), scope: '抽取与J-commit三态协议；不证明全卷准确率' };
   fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(manifest, null, 2));
   process.env.YUKE_DEV_ACCOUNTING = '1'; process.env.YUKE_DEV_TAG = 'eval-stage1-boundary';
-  const { ArkCourseClient } = require('../../src/main/api/ark-course-client');
-  const apiKey = require('../dev-api-key').devApiKey();
   let seq = 0;
   const mk = () => {
-    const client = new ArkCourseClient({ apiKey, endpointId: ep, reasoningEffort: 'low' });
+    const client = base.fork();
     const call = client.chatJson.bind(client);
     client.chatJson = async request => {
       const id = ++seq; const start = Date.now();

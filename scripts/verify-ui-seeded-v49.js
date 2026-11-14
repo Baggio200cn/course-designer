@@ -86,6 +86,15 @@ async function seed(cookie) {
     ] },
     assessment: { weights: { process: 50, result: 30, attitude: 20 } },
   };
+  process.env.YUKE_DATA_ROOT = DATA;
+  const lineage = require('../src/main/services/product-lineage.service');
+  const schedule = { id: scheduleArtifactId, type: 'schedule_table', content: sch.schedule || {} };
+  const part = { kind: 'design-schedule', lessonNumber: 1 };
+  design.generationLineage = lineage.capture({
+    db: { kind: 'pg', tenant: CODE }, notebookId, lessonNumber: 1, stage: 'design', unit: design,
+    references: [lineage.artifactRef(schedule, lineage.projectedInput(schedule, part), part)],
+    rule: { ref: { version: 2 }, snapshot: null }, incomplete: true,
+  });
   const d = await ipc('v2:saveDesign', { notebookId, design }, cookie);
   const designArtifactId = Number((d && (d.artifactId || (d.artifact && d.artifact.id))) || 0);
   if (!designArtifactId) throw new Error('saveDesign 没回 artifactId：' + JSON.stringify(d).slice(0, 200));
@@ -116,7 +125,7 @@ async function main() {
   console.log(`  data=${DATA} port=${PORT} out=${OUT}`);
   fs.mkdirSync(OUT, { recursive: true });
   fs.writeFileSync(path.join(DATA, 'invites.json'), JSON.stringify({ [CODE]: { name: '种子', quotaCNY: 100, createdAt: new Date().toISOString(), disabled: false } }, null, 2));
-  const child = spawn(process.execPath, [path.join(ROOT, 'src/server/server.js')], { env: { ...process.env, YUKE_DATA_ROOT: DATA, YUKE_PORT: String(PORT) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [path.join(ROOT, 'src/server/server.js')], { env: { ...process.env, YUKE_DATA_ROOT: DATA, YUKE_PORT: String(PORT), YUKE_WORKER: 'off' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let logs = ''; child.stdout.on('data', (d) => { logs += d; }); child.stderr.on('data', (d) => { logs += d; });
   const deadline = Date.now() + 60000; let up = false;
   while (Date.now() < deadline) { try { const r = await req('GET', '/healthz'); if (r.status === 200) { up = true; break; } } catch (_) { /* wait */ } await new Promise((r) => setTimeout(r, 400)); }
@@ -147,6 +156,9 @@ async function main() {
     browser = await chromium.launch({ executablePath: exe, headless: true, args: ['--no-sandbox'] });
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' });
     const page = await ctx.newPage();
+    // Install before the first upload, not only the later text-reference tests.
+    // This is a UI persistence test; it must never spend a real model request.
+    await page.route(u => /\/api\/ipc\/v2(%3A|:)analyzeReference/.test(String(u)), route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ __result: { success: true, data: { digest: '合成图片风格说明（界面测试，不代表模型识别）' } } }) }));
     const errors = []; page.on('pageerror', (e) => errors.push(String(e && e.message || e)));
     const noHScroll = async (label) => {
       const r = await page.evaluate(() => { const m = document.querySelector('[data-testid="wb-host"]'); return m ? { sw: m.scrollWidth, cw: m.clientWidth } : null; });
@@ -161,6 +173,7 @@ async function main() {
     await page.goto(`${ORIGIN}${BASE}/`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('.yk-home-hero, [data-testid="wb-root"]', { timeout: 30000 });
     await page.waitForSelector('.yk-splash', { state: 'detached', timeout: 15000 }).catch(() => {});
+    await page.waitForSelector('.yk-wall, [data-testid="wb-root"]', { timeout: 15000 });
     if (await page.locator('[data-testid="wb-root"]').count()) { ok(true, '启动时自动进入唯一的一门课——回首页验卡片'); await page.click('.yk-back'); }
     await page.waitForSelector('.yk-wall', { timeout: 15000 });
     const cards = page.locator('.yk-card:not(.yk-card-new)');
@@ -290,6 +303,23 @@ async function main() {
       ok(!(await page.getByLabel('制作第2节候选').isEnabled()), '缺少本节课件讲稿的课次不能入批量清单');
       await noHScroll('微课片头工作台');
       await shot('seeded-JOJO-workspace.png');
+      await page.setViewportSize({ width: 768, height: 820 });
+      await page.locator('.mp-columns[data-adjustable="false"]').waitFor();
+      await noHScroll('窄屏微课片头工作台');
+      const narrowPanes = await page.evaluate(() => {
+        const dialog = document.querySelector('.mp-dialogue').getBoundingClientRect();
+        const result = document.querySelector('.mp-result').getBoundingClientRect();
+        return result.y >= dialog.bottom;
+      });
+      ok(narrowPanes, '窄屏微课对话和制作结果纵向排列');
+      const narrowExport = page.getByRole('button', { name: '批量制作与下载', exact: true });
+      await narrowExport.scrollIntoViewIfNeeded();
+      ok(await narrowExport.evaluate(el => {
+        const box = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+      }), '窄屏可达批量制作与下载');
+      await shot('seeded-JOJO-narrow.png');
+      await page.setViewportSize({ width: 1440, height: 900 });
     }
     // 讲稿页签：跟着第 1 节
     await page.click('[data-testid="wb-product-lecture"]');
@@ -329,7 +359,14 @@ async function main() {
       ok(edited.metadata.lessonNumber === originalMeta.lessonNumber && edited.content.qualityMeta.reviewScore === before.content.qualityMeta.reviewScore,
         '保存保留节次与审核来源，不抹掉旧字段');
       // 仅确认隔离测试的合成内容；不涉及任何生产课程。
+      const reviewDialog = page.waitForEvent('dialog', { timeout: 10000 }).then(async (dialog) => {
+        const expected = dialog.type() === 'confirm' && /未经 AI 审核/.test(dialog.message());
+        if (expected) await dialog.accept();
+        else await dialog.dismiss();
+        return expected;
+      });
       await page.getByRole('button', { name: '✓ 确认本节讲稿', exact: true }).click();
+      ok(await reviewDialog, '编辑后重确认须明确接受旧审核已失效的提示');
       await page.getByRole('button', { name: '✓ 已确认本节讲稿', exact: true }).waitFor();
       const reconfirmed = await readLecture();
       ok(reconfirmed.confirmed === true && reconfirmed.status === 'confirmed', '老师重新确认后两种状态同步');
@@ -443,13 +480,78 @@ async function main() {
     await shot('seeded-I-quiz.png');
 
     // 课程标签：实施报告锁定并写明还缺几个环节；进度表可进
+    await ipc('v2:confirmDesign', { notebookId: nbId, artifactId: seedInfo.designArtifactId }, cookie);
+    const firstDesign = (await ipc('artifact:list', { notebookId: nbId }, cookie))
+      .find(item => Number(item.id) === seedInfo.designArtifactId);
+    const secondDesign = await ipc('v2:saveDesign', { notebookId: nbId, design: {
+      ...firstDesign.content,
+      lessonMeta: { ...firstDesign.content.lessonMeta, lessonNumber: 2, topic: '电厂水处理基础' },
+    } }, cookie);
+    const secondDesignId = Number(secondDesign.artifactId || secondDesign.artifact?.id);
+    await ipc('v2:confirmDesign', { notebookId: nbId, artifactId: secondDesignId }, cookie);
+    const beforeTiming = (await ipc('artifact:list', { notebookId: nbId }, cookie))
+      .filter(item => [seedInfo.designArtifactId, secondDesignId].includes(Number(item.id)))
+      .map(({id, confirmed, dirty, dirtyReason}) => ({id, confirmed, dirty, dirtyReason}));
+    await page.reload();
     await page.click('[data-testid="wb-tab-course"]');
     await page.waitForSelector('[data-testid="wb-course-report"]', { timeout: 10000 });
     ok(await page.locator('[data-testid="wb-course-report"][data-locked="true"]').count() === 1 && /还缺|还没解锁/.test(await page.textContent('[data-testid="wb-course-report"]')), '课程标签：实施报告锁定并写明原因');
     await page.click('[data-testid="wb-course-schedule"]');
     await page.waitForFunction(() => /教学进度表/.test(document.querySelector('[data-testid="wb-title"]')?.textContent || ''), null, { timeout: 15000 });
     ok(true, '课程 → 教学进度表可进');
-    await shot('seeded-J-schedule.png');
+    await page.getByRole('button', { name: '✏ 编辑', exact: true }).click();
+    const minutesInput = page.getByRole('textbox', { name: '第 2 节实际分钟数', exact: true });
+    await minutesInput.click();
+    await minutesInput.pressSequentially('120');
+    await minutesInput.blur();
+    await page.waitForFunction(() => document.querySelector('input[aria-label="第 2 节实际分钟数"]')?.value === '120');
+    const confirmation = page.waitForResponse(r => /confirmSchedule/i.test(r.url()) && r.request().method() === 'POST');
+    const savedDurationResponse = page.waitForResponse(r => /saveSchedule/i.test(r.url()) && r.request().method() === 'POST');
+    await page.locator('.v2-panel-head').getByRole('button', { name: '💾 保存并确认', exact: true }).click();
+    await page.getByText(/进度表已保存/).first().waitFor();
+    const durationResponse = await savedDurationResponse;
+    console.log('duration request:', JSON.stringify(durationResponse.request().postDataJSON()?.args?.[0]?.schedule?.schedule?.map(r => [r.session, r.durationMinutes])));
+    const savedDuration = await durationResponse.json();
+    await (await confirmation).finished();
+    const afterTiming = await ipc('artifact:list', { notebookId: nbId }, cookie);
+    const firstAfter = afterTiming.find(item => Number(item.id) === seedInfo.designArtifactId);
+    const secondAfter = afterTiming.find(item => Number(item.id) === secondDesignId);
+    if (!(firstAfter?.confirmed === true && !firstAfter.dirty && secondAfter?.dirty === true)) {
+      console.log('duration invalidation:', JSON.stringify({ beforeTiming,
+        afterTiming: [firstAfter, secondAfter].filter(Boolean).map(({id, confirmed, dirty, dirtyReason}) => ({id, confirmed, dirty, dirtyReason})) }));
+    }
+    ok(firstAfter?.confirmed === true && !firstAfter.dirty && secondAfter?.dirty === true,
+      '只改第 2 节实际分钟数，保留第 1 节设计确认并标记第 2 节设计待复核');
+    console.log('duration save readback:', JSON.stringify(savedDuration.__result?.data?.schedule?.schedule?.map(r => [r.session, r.durationMinutes])));
+    await page.reload();
+    await page.getByTestId('wb-tab-course').click();
+    await page.getByTestId('wb-course-schedule').click();
+    await page.getByRole('button', { name: '✏ 编辑', exact: true }).click();
+    const duration = await page.getByRole('textbox', { name: '第 2 节实际分钟数', exact: true }).inputValue();
+    const otherDuration = await page.getByRole('textbox', { name: '第 1 节实际分钟数', exact: true }).inputValue();
+    console.log('duration reload:', JSON.stringify([duration, otherDuration]));
+    ok(duration === '120' && otherDuration === '', '进度表实际分钟数保存后重载，仅第 2 节采用 120 分钟');
+    await shot('seeded-J-schedule-duration.png');
+    // The previous section deliberately invalidated upstream designs. Restore
+    // this synthetic prerequisite before testing reference editing after reload.
+    await ipc('v2:confirmDesign', { notebookId: nbId, artifactId: seedInfo.designArtifactId }, cookie);
+    await page.click('[data-testid="wb-course-material"]');
+    const archiveDownload = page.getByTestId('lib-open').first();
+    const downloadEvent = page.waitForEvent('download', { timeout: 15000 });
+    await archiveDownload.click();
+    const archive = await downloadEvent;
+    const downloaded = fs.readFileSync(await archive.path());
+    ok(archive.suggestedFilename().endsWith('.docx') && downloaded.subarray(0, 2).toString() === 'PK',
+      '教师从课程库真实下载 Word，返回完整文件容器');
+    const receiptDeadline = Date.now() + 5000;
+    let receipt;
+    while (!receipt && Date.now() < receiptDeadline) {
+      const library = await ipc('v2:listCourseLibrary', { notebookId: nbId }, cookie);
+      receipt = library.stages.flatMap(stage => stage.files)
+        .find(file => file.name === archive.suggestedFilename())?.lastSentAt;
+      if (!receipt) await new Promise(resolve => setTimeout(resolve, 150));
+    }
+    ok(Number.isFinite(Date.parse(receipt)), '同一次浏览器下载在课程库接口回读发送回执');
     // 2026-09-08 老师选①：课件参考是课程级 → 课程栏「课件参考」只显示参考借鉴区；节级课件页签不再显示它
     await page.click('[data-testid="wb-course-pptRefs"]');
     await page.waitForFunction(() => /课件参考/.test(document.querySelector('[data-testid="wb-title"]')?.textContent || ''), null, { timeout: 15000 });
@@ -502,6 +604,9 @@ async function main() {
           const editor = page.locator('[data-testid="reference-theme-editor"]');
           await editor.getByLabel('强调色 #RRGGBB', { exact: true }).fill('#B87939');
           await editor.getByLabel('图文排列方式', { exact: true }).selectOption('stacked');
+          await page.getByText('记录原文依据', { exact: true }).click();
+          await page.getByLabel('原文件及页码或段落').fill('第 2 页');
+          await page.getByLabel('原文摘录或图像特征').fill('深底与暖色标题');
           ok(/尚无页面视觉分析/.test(await editor.textContent()), '文字参考明确提示未看页面，允许老师手动核对主题');
         }
         await realClick(confirmBtn, `${label}「确认为正式参考」`);
@@ -578,6 +683,22 @@ async function main() {
       await page.waitForSelector('[data-testid="ppt-refs-only"]', { timeout: 15000 });
       await waitTab('content', /已确认 3/).catch(() => {});
       ok(/已确认 3/.test(await tabText('content')) && /已确认 1/.test(await tabText('style')), '刷新后用途与计数照旧（改用途经参考清单同一条保存路径落库）');
+      await page.click('[data-testid="ppt-reftab-style"]');
+      const editConfirmed = page.getByRole('button', { name: '✎ 重新编辑' });
+      await editConfirmed.click();
+      const evidenceLocator = page.getByLabel('原文件及页码或段落');
+      const evidenceExcerpt = page.getByLabel('原文摘录或图像特征');
+      if (!(await evidenceLocator.isVisible())) await page.getByText('记录原文依据', { exact: true }).click();
+      ok(await evidenceLocator.inputValue() === '第 2 页' && await evidenceExcerpt.inputValue() === '深底与暖色标题',
+        '正式参考的原文依据在刷新后完整回读');
+      await evidenceLocator.fill('未保存的页码');
+      await page.getByRole('button', { name: '✕ 放弃编辑' }).click();
+      await waitTab('style', /已确认 1/);
+      await editConfirmed.click();
+      if (!(await evidenceLocator.isVisible())) await page.getByText('记录原文依据', { exact: true }).click();
+      ok(await evidenceLocator.inputValue() === '第 2 页' && /已确认 1/.test(await tabText('style')),
+        '放弃编辑保留原始原文依据及确认状态');
+      await page.getByRole('button', { name: '✕ 放弃编辑' }).click();
       await page.unroute(analyzeMatch).catch(() => {});
     }
     // ── 2026-10-01 老师线上缺陷（封面画出「驭课」「cwc workshops」）之锚点保存校验：真点「锚点编辑区粘贴含品牌词条目 → 保存 → 显示被拒原因」 ──
@@ -626,11 +747,32 @@ async function main() {
     ok(await page.locator('[data-testid="ppt-refs-only"]').count() === 0 && !/参考借鉴（推荐先用/.test(await page.textContent('[data-testid="wb-host"]')), '课次 → 课件：节级页签里不再出现课程级的参考借鉴区');
 
     await require('./ui-revision-check')({ page, ipc, cookie, notebookId: nbId, ok, shot });
+    await page.getByTestId('wb-course-review').click();
+    const sourceDialog = page.getByRole('dialog', { name: '变更与验收', exact: true });
+    const designDetails = sourceDialog.locator('summary').filter({ hasText: '教学设计依据' }).first();
+    await designDetails.click();
+    const designBasis = await designDetails.locator('..').innerText();
+    ok(designBasis.includes('教学进度表') && designBasis.includes('校本规则 · v2'),
+      '教师可在教学设计依据中看到进度表与规则版本');
+    await shot('seed-design-lineage.png');
+    const sourceDetails = sourceDialog.locator('summary').filter({ hasText: '页面与题目依据' }).first();
+    await sourceDetails.click();
+    const expanded = sourceDetails.locator('..');
+    const firstPage = expanded.getByRole('listitem').filter({ hasText: /第1页\s*·/ });
+    ok(await expanded.getAttribute('open') !== null && (await firstPage.allTextContents()).some(text => /第1页\s*·\s*缺少完整来源记录/.test(text)),
+      '教师工作台展开旧课件逐页依据，明确提示缺少可核验记录');
+    await shot('seed-product-lineage-legacy.png');
+    await page.keyboard.press('Escape');
     ok(errors.length === 0, `全程无未捕获 JS 错误${errors.length ? '（' + errors.slice(0, 3).join(' | ') + '）' : ''}`);
     await ctx.close();
   } catch (e) {
     fail++;
     console.log('  ✗ 门禁自身异常：' + (e && e.message || e));
+    const failedPage = browser?.contexts()[0]?.pages()[0];
+    if (failedPage) {
+      await failedPage.screenshot({ path: path.join(OUT, 'failure.png'), fullPage: true }).catch(() => {});
+      console.log('[failure UI]', await failedPage.locator('[data-testid="wb-title"], [data-testid="wb-course-pptRefs"], .yk-splash').allTextContents().catch(() => []));
+    }
     console.log(logs.slice(-1500));
   } finally {
     if (browser) await browser.close().catch(() => {});

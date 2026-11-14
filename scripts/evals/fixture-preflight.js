@@ -5,6 +5,23 @@ const { createHash } = require('crypto');
 const { FIXTURE_DIR, courseFixture, loadApprovedAnchor } = require('./cases');
 const { evaluatePptReferenceGate } = require('../../src/main/services/ppt-reference-gate.service');
 
+function referenceEvidenceProblem(snapshot) {
+  if (snapshot.pendingEvidence) return `待补来源依据：${snapshot.pendingEvidence}`;
+  if (snapshot.course === 'gz') {
+    const slide = snapshot.coursewareEvidence;
+    if (slide) {
+      if (slide.kind !== 'teaching-slides' || !['file', 'casePage', 'methodPage', 'excerpt'].every(field =>
+        typeof slide[field] === 'string' && slide[field].trim())) return '广纺织课件参考缺少课件出处、页码或摘录';
+      return null;
+    }
+    const evidence = snapshot.literaryEvidence;
+    if (!['edition', 'page', 'excerpt'].every(field => typeof evidence?.[field] === 'string' && evidence[field].trim())) {
+      return '广纺织课件参考缺少文学原文的版本、页码或摘录';
+    }
+  }
+  return null;
+}
+
 // Only a separately reviewed snapshot can supply references to a positive quality case.
 // Old generated/text anchors and the HTTP probe's synthetic course do not prove this approval.
 function referenceSnapshot(course, dir = FIXTURE_DIR) {
@@ -22,7 +39,21 @@ function referenceSnapshot(course, dir = FIXTURE_DIR) {
       !snapshot.references.every(ref => ref.confirmed === true && ref.sourceEvidence?.locator?.trim() && ref.sourceEvidence?.excerpt?.trim())) {
     throw new Error('课件参考缺少课程归属、确认状态、来源定位或摘录');
   }
-  return { references: snapshot.references, digest, confirmationRecord: approval.confirmationRecord };
+  const problem = referenceEvidenceProblem(snapshot);
+  if (problem) throw new Error(problem);
+  let references = snapshot.references;
+  if (course === 'gz' && snapshot.coursewareEvidence) {
+    const { file, casePage, methodPage, excerpt } = snapshot.coursewareEvidence;
+    references = references.map(ref => ref.purpose === 'content'
+      ? { ...ref, text: [ref.text, `教学课件：${file}，案例第 ${casePage} 页，方法第 ${methodPage} 页。\n课件摘录：${excerpt}`].filter(Boolean).join('\n\n') }
+      : ref);
+  } else if (course === 'gz') {
+    const { edition, page, excerpt } = snapshot.literaryEvidence;
+    references = references.map(ref => ref.purpose === 'content'
+      ? { ...ref, text: [ref.text, `文学来源：${edition}，页码：${page}\n原文摘录：${excerpt}`].filter(Boolean).join('\n\n') }
+      : ref);
+  }
+  return { references, digest, confirmationRecord: approval.confirmationRecord };
 }
 
 function inspectCase(c, { fixture = courseFixture, anchor = loadApprovedAnchor, references = referenceSnapshot } = {}) {
@@ -34,6 +65,14 @@ function inspectCase(c, { fixture = courseFixture, anchor = loadApprovedAnchor, 
     const kinds = c.product === 'design' ? [] : c.product === 'lecture' ? ['design', 'ppt'] : ['design'];
     for (const kind of kinds) {
       if (!anchor(c.course, kind, c.lesson)) return { status: 'fixture-blocked', reason: '缺少独立确认的 ' + kind + ' 上游锚' };
+    }
+    if (c.product === 'lecture') {
+      const { materialsForLesson } = require('../../src/main/services/textbook-retrieval.service');
+      const { deriveTags } = require('../../src/main/services/material-library.service');
+      const materials = materialsForLesson(fx.materials, c.lesson);
+      if (!materials.some(m => String(m.text || '').trim() && deriveTags(m).includes('content'))) {
+        return { status: 'fixture-blocked', reason: '本节评测夹具缺少已标记“讲内容”的正文素材' };
+      }
     }
     if (c.product === 'ppt') {
       const snapshot = references(c.course);
@@ -77,4 +116,4 @@ function noArtifactKind(r) {
       Array.isArray(r.calls) && !r.calls.length && /^课件参考闸门未过[：:]/.test(r.error || ''))) return 'fixture-blocked';
   return null;
 }
-module.exports = { referenceSnapshot, inspectCase, preflight, negativeControls, noArtifactKind };
+module.exports = { referenceEvidenceProblem, referenceSnapshot, inspectCase, preflight, negativeControls, noArtifactKind };

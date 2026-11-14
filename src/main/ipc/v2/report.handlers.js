@@ -124,6 +124,7 @@ function register(ipcMain, getDeps) {
       // v4.3.3 Codex Round 14 P1.1：H14 反模板化 · 不再硬编码"广州纺校"兜底
       //   缺失时留空，让 report.service 内部的"（未填，AI 请勿编造，从产物中查找）"提示生效
       const courseContext = {
+        confirmedPlatform: notebook.courseFacts?.confirmed === true ? notebook.courseFacts.platform : '',
         school: payload.school || notebook.school || '',
         academicYear: payload.academicYear || notebook.academicYear || '',
         term: payload.term || notebook.term || '',
@@ -235,7 +236,8 @@ function register(ipcMain, getDeps) {
       try { _nbForMode = await db.getNotebookById(notebookId); } catch (_) { _nbForMode = null; }
       const { isFivePhaseCourse } = require('../../../shared/teaching-mode');
       const _fivePhase = isFivePhaseCourse(_nbForMode || { school: current.school, courseName: current.courseName });
-      const normalized = typeof normalizeFn === 'function' ? normalizeFn(parsed, { fivePhase: _fivePhase }) : parsed;
+      const confirmedPlatform = _nbForMode?.courseFacts?.confirmed === true ? _nbForMode.courseFacts.platform : '';
+      const normalized = typeof normalizeFn === 'function' ? normalizeFn(parsed, { fivePhase: _fivePhase, confirmedPlatform }) : parsed;
       const patched = {
         ...normalized,
         implementationOutcomes: current.implementationOutcomes,

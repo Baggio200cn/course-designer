@@ -86,9 +86,21 @@ function buildPreparation({ notebook, artifacts, lessonNumber, speechOptions }, 
       sources, retrievalMode:Object.values(hits).some(h=>h.receipt?.mode==='hybrid')?'hybrid':'keyword', status: hasKnowledge ? 'retrieved' : 'missing',
       request: hasKnowledge ? '' : `请补充“${text(p.title) || content[0] || '本页主题'}”的概念定义、步骤或可核对实例（教材节选、操作手册正文或官方资料链接）；案例和边界约束不能代替缺失的知识正文。` };
   });
-  const sourceFingerprint = hash({ courseFacts:notebook?.courseFacts || null, context:require('./lecture-context.service').build({notebook,artifacts,lessonNumber}), ppt: { id:ppt?.id, content:ppt?.content, confirmed:ppt?.confirmed, dirty:ppt?.dirty }, design: { id:design?.id, content:design?.content, confirmed:design?.confirmed, dirty:design?.dirty }, materials:materials.map(m => ({name:m.fileName,text:m.text,tags:library.deriveTags(m)})), dependencies:plan.dependencies,warnings:plan.warnings,evidence:outline.map(p=>({pageNumber:p.pageNumber,sources:p.sources})) });
+  const lectureContext = require('./lecture-context.service');
+  const schedule = lectureContext.latest(artifacts, 'schedule_table');
+  const scheduledMinutes = lectureContext.valid(schedule)
+    ? list(schedule.content?.schedule).find(row => Number(row.session) === Number(lessonNumber))?.durationMinutes : null;
+  const hasScheduledMinutes = Number.isSafeInteger(scheduledMinutes) && scheduledMinutes > 0;
+  const timingBasis = hasScheduledMinutes ? { artifactId: schedule.id, minutes: scheduledMinutes } : null;
+  const sourceFingerprint = hash({ ...(timingBasis ? { timingBasis } : {}), courseFacts:notebook?.courseFacts || null, context:require('./lecture-context.service').build({notebook,artifacts,lessonNumber}), ppt: { id:ppt?.id, content:require('./product-lineage.service').withoutReceipts(ppt?.content), confirmed:ppt?.confirmed, dirty:ppt?.dirty }, design: { id:design?.id, content:require('./product-lineage.service').withoutReceipts(design?.content), confirmed:design?.confirmed, dirty:design?.dirty }, materials:materials.map(m => ({name:m.fileName,text:m.text,tags:library.deriveTags(m)})), dependencies:plan.dependencies,warnings:plan.warnings,evidence:outline.map(p=>({pageNumber:p.pageNumber,sources:p.sources})) });
   const speechBudget = require('./lecture-speech-budget.service').build(design?.content || {}, speechOptions);
-  return { lessonNumber:Number(lessonNumber), sourceFingerprint, speechBudget, pptArtifactId:ppt?.id || null, materialCount:materials.length, materialRoles:Object.fromEntries(Object.keys(ROLES).map(r=>[r,materials.filter(m=>library.deriveTags(m).includes(r)).length])), dependencies:plan.dependencies,sourceWarnings:plan.warnings, blocking, outline,
+  if (hasScheduledMinutes && speechBudget.totalMinutes != null && Math.abs(speechBudget.totalMinutes - scheduledMinutes) > 0.01) {
+    blocking.push(`进度表指定本节 ${scheduledMinutes} 分钟，教学设计合计 ${speechBudget.totalMinutes} 分钟。请先修订并确认教学设计。`);
+  }
+  const contextDetails = lectureContext.buildDetails({notebook,artifacts,lessonNumber});
+  const lineage = require('./lecture-lineage.service').capture({notebook, ppt, design, materials, outline,
+    context:contextDetails.text, rules:contextDetails.rules});
+  return { lessonNumber:Number(lessonNumber), sourceFingerprint, speechBudget, lineage, pptArtifactId:ppt?.id || null, materialCount:materials.length, materialRoles:Object.fromEntries(Object.keys(ROLES).map(r=>[r,materials.filter(m=>library.deriveTags(m).includes(r)).length])), dependencies:plan.dependencies,sourceWarnings:plan.warnings, blocking, outline,
     gaps:outline.filter(p => p.status === 'missing'), note:'段落命中仅表示检索到候选依据，不代表知识正确性已通过。未命中页必须补料或在草稿保留待补说明。' };
 }
 function pageQuery(page, lessonNumber) {
@@ -158,4 +170,25 @@ async function load(db, notebookId, lessonNumber) {
   }
   return { notebook, artifacts, preparation:await prepareAsync({notebook,artifacts,lessonNumber}) };
 }
-module.exports = { prepare, prepareAsync, render, load, latest };
+// This receipt describes retrieval completeness, never semantic correctness.
+function retrievalReceipt(preparation) {
+  const gaps = list(preparation.gaps);
+  const sourceWarnings = list(preparation.sourceWarnings);
+  const blocking = list(preparation.blocking);
+  const outline = list(preparation.outline);
+  const reasons = [...blocking];
+  if (!outline.length) reasons.push('尚无课件页可核对');
+  if (gaps.length) reasons.push(`${gaps.length}页尚缺对应素材，草稿保留待补说明`);
+  if (sourceWarnings.length) reasons.push(`${sourceWarnings.length}项引用依赖待核对，不能视为资料齐全`);
+  return {
+    ok:reasons.length===0,
+    status:reasons.length ? 'needs_review' : 'retrieved',
+    semanticVerified:false,
+    passages:outline.reduce((n,p)=>n+p.sources.length,0),
+    chars:outline.reduce((n,p)=>n+p.sources.reduce((m,x)=>m+x.text.length,0),0),
+    reason:reasons.join('；'),
+    sourceWarnings:sourceWarnings.map(w=>({...w})),
+    sourceFingerprint:preparation.sourceFingerprint,
+  };
+}
+module.exports = { prepare, prepareAsync, render, load, latest, retrievalReceipt };

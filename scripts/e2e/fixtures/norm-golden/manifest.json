@@ -100,9 +100,9 @@
    "lecture-L1": {
     "callCount": 1,
     "callShas": [
-     "eb5db34b3e626712eb12580bf4f8f87363473d4c4b6f27c8a58685b9c091debf"
+     "f2dab8d8b21e96fee67f0ae1f47f1a64c0d60ca785d755a70ca7faee24acb5c2"
     ],
-    "resultSha256": "249e22fa65fe9566e951d0c052687db5c4831f009c48a8352b3930c2c7b179dc"
+    "resultSha256": "56310d65b37d5397fafb514f7dbe3e3394b129a6584150557d35da503377e155"
    },
    "quiz-L1": {
     "callCount": 1,
@@ -114,7 +114,7 @@
    "homework-L1": {
     "callCount": 1,
     "callShas": [
-     "dc480c34878964605483972c0ec014ba200434deb904c19241373c444895696d"
+     "4c893ea03e8da0dc4b1a1fa706ed2ab2d21aee934985670f242d87b470896a3f"
     ],
     "resultSha256": "b1ea87c801c980d85eeb02b2657ef875628d120594ff916dd0faed855529dd69"
    },
@@ -128,9 +128,9 @@
    "report-L1": {
     "callCount": 1,
     "callShas": [
-     "a9a95ec133e0c3b2c91e5ebf99c49587124848572a2dc63f78b1aec62a07d96f"
+     "1580ff4312ceff044325b7400b6fbbac15faba56cb3ca23bd9270f7430ede6fd"
     ],
-    "resultSha256": "24738a28a24bfada2b4b82f73cde9b26453e55bf39ce85805a3d1580f30e8b27"
+    "resultSha256": "560dac50d22f122276ac5e50048d377c0671265ac1619f4407b1566f823dd310"
    },
    "infographic": {
     "callCount": 0,
@@ -239,9 +239,9 @@
    "lecture-L1": {
     "callCount": 1,
     "callShas": [
-     "a182adc59ab3ac65d1cbd77383bb61dc039b63f88ec4bdca9f50fb088d883531"
+     "ba79e51da028edd15a7f0ad6e5707ef5f6aa4ea40d35054bd8c18171cd22515a"
     ],
-    "resultSha256": "bedc2e77db514c8d2ad3b623b0e44502c9580264b04ab6cbc1fc81cb6f5d618b"
+    "resultSha256": "4354dd1c3841940def633584884ac3c33905d8512eb1f833540bb13880d2e6f9"
    },
    "quiz-L1": {
     "callCount": 1,
@@ -253,7 +253,7 @@
    "homework-L1": {
     "callCount": 1,
     "callShas": [
-     "5c0e34cc44c2bf491efad25b9a426ee5fa6ae475e17d5618a132b747a6a14447"
+     "9b9fe694c21252c51e2dcc97b2a03c736aa7477a7c2cfb60bd622a8c646b60dd"
     ],
     "resultSha256": "10af79b4c5d4884b99afb7a74cdb47f153d03b5f3f9d04a6a2be5839a31683ac"
    },
@@ -267,9 +267,9 @@
    "report-L1": {
     "callCount": 1,
     "callShas": [
-     "2ec79adbe7db8776622e9efd78baa7a06772437518b5bee3fd2c201892fd6a21"
+     "33225944fd38da040c8e78a3570ffe2afe8ccbbc7c606fee8e62cd22a8d45ce7"
     ],
-    "resultSha256": "bda393cd7faffa7f664560be18173a1f2d0d5696672c74f18639f916530115b7"
+    "resultSha256": "0e5bd1b065f1ab51e65368ae6cb41d932d9251245578ecd32b70762a6801a783"
    },
    "infographic": {
     "callCount": 0,
@@ -378,9 +378,9 @@
    "lecture-L1": {
     "callCount": 1,
     "callShas": [
-     "b973cd080ad8d8c87de2aa0cd4b1daf6f0876853e31d0fb2374c32a89e622096"
+     "6fbd06600a2fd4fd656ce63b2b1c561adfa74bd1280a80e14905c5236932d2b8"
     ],
-    "resultSha256": "ed67c87f2eef91e8107837a7c56fee4d9a424552c95dbdabbd3b90b20b056e5e"
+    "resultSha256": "f6491a83b5a76f4ba1f281a42a0aaeaa5f41c7af01552e16542da81dab61178d"
    },
    "quiz-L1": {
     "callCount": 1,
@@ -392,7 +392,7 @@
    "homework-L1": {
     "callCount": 1,
     "callShas": [
-     "5f2378baa514e1351026a0696fd35145a6edac76670652676375d8f7333ba026"
+     "8c91136bc54781338211b237a79c2153cf730551d57acba63f8a28968aaba518"
     ],
     "resultSha256": "5fa311b995bd58adee078ae5ce60f55221a8d7bb63e633a9f50d24f67dcc1a2e"
    },
@@ -406,9 +406,9 @@
    "report-L1": {
     "callCount": 1,
     "callShas": [
-     "209d937188c656fc5e0ead4bfffcc89cacf70556682170e2ba25265f71709842"
+     "0919b417e8d4df3532b3f7c4045fd85c9b95e93e21415d6c89aa5a175fb8c748"
     ],
-    "resultSha256": "f4facbc59c07ec1a2ab77ede62087967fe7a64ba9de5a997dd9f716a2ddcaff3"
+    "resultSha256": "b311669745757bccdb05bec43e932e374910d613ca4097c9b581aee256bc115c"
    },
    "infographic": {
     "callCount": 0,
@@ -517,9 +517,9 @@
    "lecture-L1": {
     "callCount": 1,
     "callShas": [
-     "cc44e150875394450bcf2f28c307ee2b0a9cd47fe586cd50bb532ab062e41673"
+     "1dc6faf8fa445961869a03f1a4532547782705745d674cf2e62e7cdb6a1e04d2"
     ],
-    "resultSha256": "3a18ca84766d6f3f73dfdfa95256635382cbd0726b93e311349b4401d53fb845"
+    "resultSha256": "fda4cdf2460c1ca8064ff6371a9b661bf3b084033ee1fb2b4ee1c8addcf3c082"
    },
    "quiz-L1": {
     "callCount": 1,
@@ -531,7 +531,7 @@
    "homework-L1": {
     "callCount": 1,
     "callShas": [
-     "57cf2d545a858424796ff22b4b360635954460f8a2137e8235a56d1b8171224b"
+     "6088b80755bedb43c0879def824eb6fa87163603055eda0550edaa17f69a2c51"
     ],
     "resultSha256": "74b566b2dfd736d8a64fce8117c151615cc4fa7ddce18e38674df275e3b7aebb"
    },
@@ -545,9 +545,9 @@
    "report-L1": {
     "callCount": 1,
     "callShas": [
-     "6343bff12fab448f8a335209875d4eea50408db6c3b3ffadcc7782f5c86391e5"
+     "763acafa6dc3965b8e21426e2095bea6d89e865925cb78b5e993d7f924f3a2f5"
     ],
-    "resultSha256": "a7e2413093a043dbc32934fe9ab9afe30186bda2cadcffbccf00b2f5dad679f7"
+    "resultSha256": "826f48d731b3f1525f59252b81cf6bdbe704322e178955bf53b9c24869ede7cd"
    },
    "infographic": {
     "callCount": 0,

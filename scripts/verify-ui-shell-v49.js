@@ -209,6 +209,9 @@ async function main() {
     await page.goto(`${ORIGIN}${BASE}/?shell=classic`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('[data-testid="v48-rail"], .yk-home-hero', { timeout: 30000 });
     if (await page.locator('.yk-home-hero').count()) { await page.locator('.yk-card:not(.yk-card-new)').first().click(); await page.waitForSelector('[data-testid="v48-rail"]', { timeout: 30000 }); }
+    // A single course may auto-open between the home snapshot and this branch.
+    // Wait for its restored context before asserting the classic shell.
+    await page.waitForSelector('[data-testid="v48-rail"]', { timeout: 30000 });
     ok(await page.locator('[data-testid="v48-rail"]').count() === 1, '?shell=classic 回到 v4.8 三栏外壳（安全阀）');
     ok((await pillDisp()) === 'block', '旧壳没有任务台，任务浮标仍显示');
     const srv = fs.readFileSync(path.join(ROOT, 'src/server/server.js'), 'utf8');

@@ -127,6 +127,15 @@ fi
 # ── 6. 夜跑定时器（2026-08-24 老师拍板 ②：合成考生 + 晨报）────────────────
 say "6/6 夜跑定时器（每天 03:30 合成考生跑真实生成 → 晨报挂 /yuke/morning）"
 mkdir -p /opt/yuke/backups "$DATA/reports"
+if [ -s "$DATA/platform-nightly-active" ] && systemctl is-enabled --quiet yuke-platform-eval.timer && systemctl is-active --quiet yuke-platform-eval.timer; then
+  if systemctl is-active --quiet yuke-nightly.timer || systemctl is-enabled --quiet yuke-nightly.timer; then
+    systemctl disable --now yuke-nightly.timer
+  fi
+  good "新版评测已接管，保留旧夜巡停用状态"
+elif [ -e "$DATA/platform-nightly-active" ] || systemctl is-enabled --quiet yuke-platform-eval.timer || systemctl is-active --quiet yuke-platform-eval.timer; then
+  echo '评测接管标记与定时器状态不一致，请先核对接管凭据。' >&2
+  exit 1
+else
 cat > /etc/systemd/system/yuke-nightly.service <<EOF2
 [Unit]
 Description=Yuke nightly synthetic examinee + morning report
@@ -162,6 +171,7 @@ else
 fi
 systemctl list-timers yuke-nightly.timer --no-pager | head -2
 good "夜跑定时器已装（手动试跑：systemctl start yuke-nightly；晨报在 /yuke/morning）"
+fi
 
 echo ""
 echo "════════════════════════════════════════════"

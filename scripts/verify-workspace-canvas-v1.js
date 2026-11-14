@@ -661,7 +661,8 @@ const fakeDb = {
   {
     const lh = read('src/main/ipc/v2/lesson.handlers.js');
     const prep25 = read('src/main/services/lecture-preparation.service.js');
-    ok(/preparationService\.prepareAsync/.test(lh) && /preparationService\.render\(preparation\)/.test(lh) && /retrieveForLessonAsync/.test(prep25) && /purposes:\['content'\]/.test(prep25),
+    ok(/preparationService\.prepareAsync/.test(lh) && /userPromptT = \[preparationService\.render\(preparation\), lt\.designBackboneText\(designData\)/.test(lh)
+      && /retrieveForLessonAsync\(materialsForRole\(materials,role\)/.test(prep25) && /purposes:\[role\]/.test(prep25),
       'C14 讲稿生成接逐页素材检索，框架与来源共同注入生成请求');
     ok(/textbookRetrieval: retrievalMeta/.test(lh),
       'C14 检索回执随返回值给前端（输入不再黑箱）');
@@ -895,7 +896,7 @@ const fakeDb = {
     ok(/status === 'deleted'\) return v/.test(onto32) && /a\.status !== 'deleted'/.test(onto32),
       '本体"现役"定义：软删产物不参与INV5唯一性（删旧建新是合法路径）');
     // 2026-08-18 第4节审计：导出头「本节学时 20（理论0/实践0）」——节课元数据没传进信息表
-    ok(/lessonMeta: meta \}/.test(lh32), '讲稿导出把节课metadata挂进notebook.lessonMeta（学时/节次权威来源随行）');
+    ok(/lessonMeta: \{ \.\.\.meta, durationMinutes:/.test(lh32), '讲稿导出保留节课 metadata 并附进度表实际分钟数');
     const wd32 = read('src/main/export/word.js');
     ok(/const totalH = \(theoryH \+ practiceH\) \|\| Number\(nb\.totalHours\)/.test(wd32),
       '信息表「本节学时」节课级优先（理论+实践），课程总学时只作整门课模式回退');
@@ -1003,8 +1004,8 @@ const fakeDb = {
         '批量完成刷新右栏产物面板+触发②复核质检重跑');
 
       // ═══ 2026-08-20 页级结构契约统一（9节审计靶1，两轮实验 13/13+12/12 满分采纳）═══
-      ok(/lt\.finalize\(text, \{ adultLearners: isAdultLearners\(notebook\), anchorText, designText: lt\.designTextOf\(_design\) \}\)/.test(lh32) && !/reviewAndRevise/.test(lh32),
-        'formal = 清洗 + 读者版整理 + 体检（2026-10-04 逐页契约与 9 维审核随逐页讲稿删除）');
+      ok(/lt\.finalize\(text, \{ adultLearners: isAdultLearners\(notebook\), anchorText, designText: lt\.designTextOf\(_design\), pptPages:\(_ppt\?\.content\?\.pptPages \|\| _ppt\?\.content\?\.pages \|\| \[\]\) \}\)/.test(lh32) && !/reviewAndRevise/.test(lh32),
+        'formal = 清洗 + 读者版整理 + 按教学设计与课件页序体检');
       {
         const formalBlock = lh32.slice(lh32.indexOf("v2:lessonGenerateFormal'"), lh32.indexOf("'v2:lessonSave'"));
         ok(formalBlock.length > 500 && !/generateWithRetry\(/.test(formalBlock),
@@ -1022,9 +1023,12 @@ const fakeDb = {
         && !/本页展示核心内容提炼|回顾重点、提示作业、衔接下次课|'形成阶段成果'|本页讲解课堂重点与任务要求/.test(code(pptEx38)),
         '导出层通用空话兜底已删（两处副本都绝育）——summary缺失留空显性化，keyContent用页面真实信息兜底');
       // 2026-10-04 讲稿专题讲义沿用：下一讲主题从同库 design 序列按节次取，最后一讲按收官处理（实现收进 lecture-topic.service.nextLessonText）
-      ok(/lt\.nextLessonText\(allArtifacts, _ln\)/.test(lh32) && /下一讲主题：/.test(read('src/main/services/lecture-topic.service.js'))
-        && /不要编造下一讲主题/.test(read('src/main/services/lecture-topic.service.js')),
-        '下节预告从同库design序列按节次主键注入（曾9节全缺）；末节按收官处理不编造');
+      const lectureContextSource = read('src/main/services/lecture-context.service.js');
+      ok(/courseFactsTextFor\(notebook, _ln, allArtifacts\)/.test(lh32)
+        && /latest\(artifacts, 'schedule_table'\)/.test(lectureContextSource)
+        && /valid\(schedule\) \? list\(schedule.content\?\.schedule\) : \[\]/.test(lectureContextSource)
+        && /Number\(r.session\) === ln \+ offset/.test(lectureContextSource),
+        '下节预告按节次取最新有效进度表');
 
       // ═══ 2026-08-21「AI先修老师批」（老师三拍板：先修后批+一次做全+阈值放宽2000）═══
       const af41 = read('src/main/services/lecture-autofix.service.js');
@@ -1406,8 +1410,10 @@ const fakeDb = {
         ok(af.isFixable('INV10-link') && /回顾/.test(af.buildFixInstruction({ code: 'INV10-link', detail: 'x' }) || ''), '二期：INV10-link 可自动修（开头补回顾句指令）');
         // 六条链路注入 + 质检接线 + IPC + preload + UI + 报告
         const six = ['design', 'ppt', 'lesson', 'quiz', 'homework', 'micro-video'].map((k) => 'src/main/ipc/v2/' + k + '.handlers.js');
-        const notWired = six.filter((f) => !/knowledge-graph\.service'\)\.contextInjectionText\(/.test(read(f)));
-        ok(notWired.length === 0, '二期：六条生成链路全部改走 contextInjectionText（未接：' + (notWired.join(',') || '无') + '）');
+        const notWired = six.filter((f) => f.endsWith('/lesson.handlers.js')
+          ? !/lecture-context\.service'\)\.build\(/.test(read(f))
+          : !/knowledge-graph\.service'\)\.contextInjectionText\(/.test(read(f)));
+        ok(notWired.length === 0, '六条生成链路均接入各自的课程上下文（未接：' + (notWired.join(',') || '无') + '）');
         const br = read('src/main/services/batch-review.service.js');
         ok((br.match(/knowledgeCoverageChecks\('(lecture|quiz|homework|video|ppt)'/g) || []).length === 5 && /function reviewPptLesson/.test(br), '二期：复核五个阶段都接 INV9（讲稿另接 INV10），课件复核分支新建');
         const kh = read('src/main/ipc/v2/knowledge.handlers.js'); const pl = read('src/preload/index.js');
@@ -1561,8 +1567,8 @@ const fakeDb = {
         ok(af58.isFixable('INV10-next') && af58.isFixable('INV11-opening') && /预告/.test(af58.buildFixInstruction({ code: 'INV10-next', detail: 'x' })) && /开场/.test(af58.buildFixInstruction({ code: 'INV11-opening', detail: 'x' })), '三期：INV10-next / INV11-opening 可自动修（补预告 / 改写开场）');
         const br58 = read('src/main/services/batch-review.service.js'); const lh58 = read('src/main/ipc/v2/lesson.handlers.js');
         // 2026-09-30 D1 改口：讲稿注入的 opts 多了本链环节（{ artifacts, stage: 'lecture' }，老师偏好按环节过滤）
-        ok(br58.includes('allArtifacts: artifacts }') && br58.includes('{ artifacts: allArtifacts }') && br58.includes('课件也查课程级事实') && /\{ artifacts, stage: 'lecture' \}/.test(lh58) && /const _ln = lessonMeta\.lessonNumber/.test(lh58) && /courseFactsTextFor\(notebook, _ln, allArtifacts\)/.test(lh58),
-          '三期：复核把全部产物传给讲稿检查（INV11 需要）；课件复核接 INV8/INV13；讲稿生成注入带其他节开场句');
+        ok(br58.includes('allArtifacts: artifacts }') && br58.includes('{ artifacts: allArtifacts }') && br58.includes('课件也查课程级事实') && /const _ln = lessonMeta\.lessonNumber/.test(lh58) && /courseFactsTextFor\(notebook, _ln, allArtifacts\)/.test(lh58),
+          '复核仍能对比各节讲稿并检查课件课程级事实；生成按当前课次接入上下文');
         // 术语正式名：更短子串优先
         const ma58 = require(path.join(ROOT, 'src/main/services/material-annotate.service.js'));
         const designs58 = [{ metadata: { lessonNumber: 4 }, content: { keyPoints: ['DRY原则的设计要求'], teachingObjectives: { knowledge: ['熟记DRY原则的设计要求'] } } }, { metadata: { lessonNumber: 10 }, content: { teachingObjectives: { knowledge: ['掌握DRY原则'] } } }];
@@ -1871,7 +1877,16 @@ const fakeDb = {
           ok(r0.receipt && r0.receipt.materials === 0 && r0.receipt.matchedSegments === 0 && r0.receipt.reason.length > 0, 'F103行为：无素材 → 回执 matchedSegments=0 且带原因');
           const r1 = tr103.retrieveForLesson([{ fileName: '第1课_机器视觉概述.md', kind: '教材原文', purposes: ['content'], text: '机器视觉是让机器看懂世界的技术。\n\n工业相机与镜头是采集环节的核心。\n\n光源决定成像质量。' }], { topic: '机器视觉', keyPoints: ['工业相机'], lessonNumber: 1 });
           ok(r1.receipt && r1.receipt.matchedSegments > 0 && r1.receipt.matchedFiles === 1 && typeof r1.receipt.dropped === 'number' && r1.receipt.reason === '', `F103行为：命中 → 回执 {matchedFiles:1, matchedSegments:${r1.receipt && r1.receipt.matchedSegments}, dropped, reason:''}`);
-          ok(/textbookRetrieval: retrievalMeta/.test(lh103) && /passages:preparation\.outline\.reduce/.test(lh103) && /reason:preparation\.gaps\.length/.test(lh103) && /sourceFingerprint:preparation\.sourceFingerprint/.test(lh103), 'F103（P1-4）：讲稿返回逐页实际来源数量、缺料原因和来源指纹');
+          const { retrievalReceipt } = require('../src/main/services/lecture-preparation.service');
+          const receipt = retrievalReceipt({
+            outline: [{ sources: [{ text: '素材' }] }, { sources: [] }],
+            gaps: [{ page: 2 }],
+            sourceFingerprint: 'fixture-source-fingerprint',
+          });
+          ok(/textbookRetrieval: retrievalMeta/.test(lh103) && /retrievalMeta = preparationService\.retrievalReceipt\(preparation\)/.test(lh103)
+            && receipt.passages === 1 && receipt.chars === 2 && /1页尚缺对应素材/.test(receipt.reason)
+            && !receipt.ok && receipt.semanticVerified === false && receipt.sourceFingerprint === 'fixture-source-fingerprint',
+          'F103（P1-4）：讲稿返回实际来源数量、缺料原因和来源指纹');
           ok(/textbookReceipt/.test(read('src/main/script/ppt-pipeline-v2.js')) && /textbookReceipt: \(rawPlan && rawPlan\.textbookReceipt\) \|\| null/.test(read('src/main/ipc/v2/ppt.handlers.js')), 'F103（P1-4）：课件大纲返回回执（没素材 / 零命中都写明原因）');
           ok(/const tkrWarn = tkr && !\(tkr\.matchedSegments > 0\)/.test(read('src/renderer/src/v2/V2App.jsx')), 'F103（P1-4）：课件批量把零命中写进本节 warn（不冒充引用了教材）');
         }
@@ -2191,7 +2206,7 @@ const fakeDb = {
           ok(lying.length === 0, 'F99：handler 头注释不再写"N 个 IPC handlers"硬编码计数' + (lying.length ? '（残留：' + lying.map((f) => path.basename(f)).join(', ') + '）' : ''));
 
           // ② CONTEXT.md 是当天快照，不是两周前的
-          ok(/^# 项目上下文（2026-(09-(0[4-9]|[12]\d|3[01])|1[0-2]-\d\d)/.test(read('CONTEXT.md')), 'F99：CONTEXT.md 快照日期 ≥ 2026-09-04（不再是 08-22 的旧快照；快照会继续往前走）');
+          ok(/^# (?:项目上下文|正在开发)（2026-(09-(0[4-9]|[12]\d|3[01])|1[0-2]-\d\d)/.test(read('CONTEXT.md')), 'F99：CONTEXT.md 首个快照日期 ≥ 2026-09-04');
           ok(/Web 版/.test(read('CONTEXT.md')) && /course-agent-web-dev/.test(read('CONTEXT.md')), 'F99：CONTEXT.md 反映生产已是 Web 版且 skill 已蒸馏');
 
           // ③ 2026-09-29 桌面版删除第 1 批（老师拍板）：原断言「run-latest.ps1 在指南与钩子里同时登记」
@@ -2316,7 +2331,7 @@ const fakeDb = {
         {
           const aa = read('src/main/services/auto-archive.service.js');
           const lectureSeg = aa.split("lecture: {")[1].split("homework: {")[0];
-          ok(/lessonMeta: artifact\.metadata/.test(lectureSeg),
+          ok(/lessonMeta: \{ \.\.\.artifact\.metadata, durationMinutes:/.test(lectureSeg),
           'F92：归档导出（打包走这条）给讲稿挂上 lessonMeta —— 否则本节学时落成课程总学时');
           const eh = read('src/main/ipc/export.handlers.js');
           ok(/notebook: \{ \.\.\.notebook, lessonMeta:/.test(eh),
@@ -2840,16 +2855,13 @@ const fakeDb = {
           ok(mh4.includes('你会看到什么') && mh4.includes('lightbox') && mh4.includes('yk-manual-done'),
           '任务④：互动版含结果解释块 + 图片灯箱 + 进度打勾（localStorage）');
         }
-        // ── B2（审计🔴④：夜跑接回考卷）──────────────────────────────────────────
         {
-          const ne2 = read('scripts/deploy/nightly-eval.js');
-          ok(ne2.includes('B1 拒答') && ne2.includes('B2 拒答') && ne2.includes('reviewStageBatch'),
-          'B2：考卷引擎含拒答题 + C1-lite 全链每段 L2 复核（真实 HTTP 生产路径）');
-          const notRun = await require('./deploy/nightly-eval').runEval(async () => ({ status: 503, json: {} }), 'offline');
-          ok(notRun.stats.pending.length > 0 && notRun.stats.stagesOk === 0 && notRun.stats.instrument.length > 0 && notRun.stats.findings.length === 0,
-          'B2：HTTP不可用时实际记录未执行和仪器故障，不记通过或产品硬伤');
-          ok(read('scripts/deploy/nightly-report.js').includes("require('./nightly-eval')") && read('src/server/server.js').includes("'/api/admin/nightly'"),
-          'B2：晨报挂 A2 考卷段 + admin 手动补跑端点');
+          const report = read('scripts/deploy/nightly-report.js');
+          ok(report.includes("'scripts/evals/nightly.js'") && report.includes('ops.coverage')
+            && report.includes('fixture-blocked') && !report.includes("require('./nightly-eval')"),
+          'B2：晨报使用独立评测入口，缺凭据时标记仪器异常');
+          ok(read('src/server/server.js').includes("'/api/admin/nightly'"),
+          'B2：保留管理员手动运行当前夜巡的入口');
         }
         // ── B5（审计🟡分诊：失败归因四分类）────────────────────────────────────
         {
@@ -3122,8 +3134,8 @@ const fakeDb = {
           ok(!/这一段与查询无关|这节也无关/.test(txt68),
           'F68行为：同级/更高级标题即本节结束，不越界吃隔壁章节内容');
           const prep68 = read('src/main/services/lecture-preparation.service.js');
-          ok(/minPassages:2/.test(prep68) && /maxChars:Math\.max\(250,Math\.min\(1600,Math\.floor\(20000/.test(prep68)
-            && /pageOptions\(pages\.length\)/.test(prep68) && /Math\.min\(2,pages\.length\)/.test(prep68),
+          ok(/minPassages:2/.test(prep68) && /maxChars:Math\.max\(250,Math\.min\(1600,Math\.floor\(\(role==='content'\?20000:6000\) \/ Math\.max\(1,pageCount\)\)\)\)/.test(prep68)
+            && /pageOptions\(pages\.length,role\)/.test(prep68) && /Math\.min\(2,pages\.length\)/.test(prep68),
           'F68：逐页检索按页数分配来源预算，保底2段且最多2路并发');
         }
         // ── F69（CIT4 页级素材覆盖率——CIT1-3 查不到的"整页零引用"盲区）──────────

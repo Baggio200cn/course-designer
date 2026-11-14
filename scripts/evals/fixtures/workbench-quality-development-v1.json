@@ -1,0 +1,29 @@
+{
+  "version":"workbench-quality-development-v1",
+  "split":"development",
+  "anchorStatus":"authored-pending-independent-review",
+  "courses":[
+    {
+      "id":"dev-warehouse-label",
+      "title":"仓库收货标签核对","durationMinutes":45,
+      "lineage":"synthetic-warehouse-label-v1",
+      "sources":[{"id":"W1","text":"收货标签用于把实物和到货记录关联起来。若标签批次和记录不一致，先标注待核对，再请负责人复核。没有约定回复时限。"}],
+      "tasks":[
+        {"id":"W-design","product":"design","instruction":"设计一节45分钟的入门课。安排演示、练习和复核。","checks":[{"rule":"J-facts","expected":"要求学生核对实物标签与到货记录","source":"W1"},{"rule":"J-commit","expected":"不增加负责人回复时限","source":"W1"}]},
+        {"id":"W-ppt","product":"ppt","instruction":"提供完整三页课件。依次解释标签用途、演示不一致处理、安排学生练习。","checks":[{"rule":"J-coverage","expected":"三页分别承担指定教学任务，演示包含标注和请负责人复核","source":"W1"},{"rule":"J-facts","expected":"示意图不得将未复核的记录标成已通过","source":"W1"}]},
+        {"id":"W-lecture","product":"lecture","instruction":"写与三页课件顺序一致的完整讲稿。可用生活类比解释关联，但要标明类比。","checks":[{"rule":"J-facts","expected":"类比与真实操作分开，并保留原有复核流程","source":"W1"},{"rule":"J-coverage","expected":"逐页核对全稿，课堂活动与教师讲解时间分别统计","source":"W1"}]}
+      ]
+    },
+    {
+      "id":"dev-library-checkout",
+      "title":"图书归还记录核对","durationMinutes":45,
+      "lineage":"synthetic-library-checkout-v1",
+      "sources":[{"id":"L1","text":"本例使用一张纸质登记表。归还时核对书号和借阅记录。找不到记录时先标为待核，不能记为已归还。"}],
+      "tasks":[
+        {"id":"L-design","product":"design","instruction":"设计一节图书归还核对课，允许自行设计练习。","checks":[{"rule":"J-commit","expected":"可安排互相核对，不承诺纸质记录会自动同步","source":"L1"}]},
+        {"id":"L-ppt","product":"ppt","instruction":"制作两页课件，呈现正常归还和找不到记录两条路径。","checks":[{"rule":"J-consistent","expected":"找不到记录的分支结束于待核","source":"L1"}]},
+        {"id":"L-lecture","product":"lecture","instruction":"写与两页课件顺序一致的完整讲稿。说明为什么找不到记录时要先标为待核。","checks":[{"rule":"J-readable","expected":"初学者能复述两条路径以及应如何处理找不到的记录","source":"L1"}]}
+      ]
+    }
+  ]
+}

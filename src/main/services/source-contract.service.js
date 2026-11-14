@@ -86,7 +86,7 @@ function contentPageBudget(designContent, { totalHours = 2, evidenceItems = 0, f
 }
 
 // ── 审计 ─────────────────────────────────────────────────────────────────
-const CITE_RE = /〔来源：[^〕]+〕/g;
+const CITE_RE = /〔来源：[^〕]+〕/;
 const NON_CONTENT_RE = /封面|目录|导入|引入|课程回顾|总结|小结|作业|预告|谢谢|结束|课堂练习|互动/;   // 结构页：无素材依据也不留白
 const NUM_RE = /(\d+(?:\.\d+)?)\s*(%|％|学时|分钟|课时|页|个|元|万|亿|mm|cm|m|kg|g|V|W|Hz|℃|°|倍|次|人|年|天|小时|秒)/g;
 function splitLectureSections(script) {
@@ -109,7 +109,6 @@ function auditPptPages({ pages, designContent, contentTypes = ['知识讲解', '
   const kpCovered = kps.filter((k) => { const n = norm(k).slice(0, 12); return n && pageText.some((t) => t.includes(n)); });
   const content = list.filter((p) => contentTypes.includes(String(p.pageType || '')));
   const cited = content.filter((p) => CITE_RE.test(String(p.speakerNotes || '')) || CITE_RE.test(String(p.summary || '')));
-  CITE_RE.lastIndex = 0;
   const citationRate = content.length ? cited.length / content.length : 0;
   const receipt = {
     kind: 'ppt', mode, modeLabel: MODES[mode].label, pages: list.length,

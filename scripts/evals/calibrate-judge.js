@@ -82,9 +82,13 @@ async function main() {
   const outDir = oi >= 0 ? path.resolve(process.argv[oi + 1]) : path.join(ROOT, 'reports/evals/judge-calibration');
   fs.mkdirSync(outDir, { recursive: true });
   const judge = require('./judge');
-  const ep = fs.readFileSync(path.join(ROOT, '.claude/autopilot/judge-endpoint.txt'), 'utf8').trim();
   process.env.YUKE_DEV_ACCOUNTING = '1'; process.env.YUKE_DEV_TAG = 'eval-judge';
-  const client = judge.makeJudgeClient(ep);
+  const client = await require('./moma-judge-client').makeMomaJudgeClient({
+    apiKey: process.env.MOMA_JUDGE_API_KEY,
+    model: process.env.MOMA_JUDGE_MODEL || 'kimi-k3',
+    generationModel: process.env.MOMA_EVAL_GENERATION_MODEL || 'deepseek-v4-pro-fy',
+  });
+  const ep = client.endpointId;
   const once = (result) => judge.judgeOne(client, result);
   const known = knownCases();
   let wrong = 0; let flips = 0; const report = [];

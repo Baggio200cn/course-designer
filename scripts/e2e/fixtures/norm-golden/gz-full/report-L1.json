@@ -1,7 +1,7 @@
 {
  "calls": [
   {
-   "sha256": "a9a95ec133e0c3b2c91e5ebf99c49587124848572a2dc63f78b1aec62a07d96f",
+   "sha256": "1580ff4312ceff044325b7400b6fbbac15faba56cb3ca23bd9270f7430ede6fd",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.2,
@@ -9,7 +9,7 @@
    "response_format": null,
    "reasoning_effort": null,
    "extraKeys": [],
-   "systemSha": "7f8017f789ecd6672eebd7085d11db0861e548848666a9e653e5a09bb56c5dc5",
+   "systemSha": "2beac2700189fe8aba2422ec049ff696470cd1a65ecb2c7018a77d96def0929f",
    "userSha": "7780604725ce5806e32c693a0f9e3cd40ae22ea38aabe2a80c4ea9d4ecb205a6"
   }
  ],
@@ -469,8 +469,8 @@
         "count": 1,
         "done": true,
         "endAt": "<ts>",
-        "spanMs": 231,
-        "spanText": "不足 1 分钟",
+        "spanMs": 0,
+        "spanText": "—",
         "stage": "schedule",
         "startAt": "<ts>",
         "title": "教学进度表"
@@ -480,8 +480,8 @@
         "count": 3,
         "done": true,
         "endAt": "<ts>",
-        "spanMs": 632,
-        "spanText": "不足 1 分钟",
+        "spanMs": 0,
+        "spanText": "—",
         "stage": "design",
         "startAt": "<ts>",
         "title": "教学设计"
@@ -553,8 +553,8 @@
         ]
        }
       ],
-      "totalSpanMs": 2562,
-      "totalSpanText": "不足 1 分钟"
+      "totalSpanMs": 0,
+      "totalSpanText": "—"
      },
      "stageStats": {
       "design": {
@@ -667,7 +667,7 @@
      }
     },
     "informatization": {
-     "platform": "学习通",
+     "platform": "",
      "purpose": "",
      "tools": []
     },

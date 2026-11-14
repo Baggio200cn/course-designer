@@ -34,6 +34,7 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const DROPPED = {
   _lessonNumber: '读侧按产物 metadata.lessonNumber 现打的视图标签；保存 / 确认靠原始 payload 上的标签做反污染过滤与按节拆分，落库会把陈旧标签写进单节产物（2026-08 聚合污染同族）',
   _hollow: '管线内空心页标记，只在本次生成计 failedCount（批量判需重试）；落库后无人读',
+  _lineageMaterials: '管线内素材输入，生成 handler 转成签名凭据后从响应中删除',
   _generateError: '管线内兜底页标记，同上（只计 failedCount）',
   imageDataUri: '旧版内联 base64 大字段（多 MB），image-batch-run 列为 HEAVY；配图以 imagePath / imageUrl 落库',
   _factsFix: 'AI 补漏 rewrite 的来源戳；复核 / 前端 / 知识图谱都不读（知识图谱只认 _coverageFix）',

@@ -36,6 +36,9 @@ function signature(r) {
   const parts = ['lesson-visual-review-v1',tenant,r.kind,r.notebookId,r.lessonNumber,r.pageId,r.sourceFingerprint,r.originalHash,r.suggestionHash];
   return crypto.createHmac('sha256',loadSigningKey()).update(JSON.stringify(parts)).digest('hex');
 }
+function signRecord(namespace, tenant, body) {
+  return crypto.createHmac('sha256',loadSigningKey()).update(JSON.stringify([namespace,tenant,body])).digest('hex');
+}
 function receipt(kind,ctx,originalHash,suggestionHash) {
   const r={version:1,kind,notebookId:Number(ctx.notebookId),lessonNumber:Number(ctx.lessonNumber),pageId:String(ctx.pageId),
     sourceFingerprint:ctx.sourceFingerprint,originalHash,suggestionHash};
@@ -61,4 +64,4 @@ function makeTeacherReceipt(ctx,draft,planSnapshot) {
 function hasTeacherReceipt(r,ctx,draft,planSnapshot) {
   return authentic(r,'teacher',ctx) && r.originalHash===draftDigest(draft) && r.suggestionHash===planSnapshot;
 }
-module.exports={draftDigest,makeMachineReceipt,hasMachineReceipt,makeTeacherReceipt,hasTeacherReceipt};
+module.exports={draftDigest,makeMachineReceipt,hasMachineReceipt,makeTeacherReceipt,hasTeacherReceipt,signRecord};

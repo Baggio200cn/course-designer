@@ -75,6 +75,7 @@ async function attachPptPageImages(db, notebookId, pages, lessonNumber = 0) {
     const rec = {
       imagePath,
       imageUrl,
+      imageSource: c.imageSource === 'diagram' ? 'diagram' : '',
       cutoutMode: Boolean(c.cutoutMode),
       cutoutImagePath: String(c.cutoutImagePath || '').trim(),
       title: String(c.title || '').trim(),
@@ -107,6 +108,7 @@ async function attachPptPageImages(db, notebookId, pages, lessonNumber = 0) {
       ...p,
       imagePath: rec.imagePath || (p && p.imagePath) || '',
       imageUrl: rec.imageUrl || (p && p.imageUrl) || '',
+      imageSource: rec.imageSource,
       cutoutMode: rec.cutoutMode || Boolean(p && p.cutoutMode),
       cutoutImagePath: rec.cutoutImagePath || (p && p.cutoutImagePath) || '',
     };

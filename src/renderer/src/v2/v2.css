@@ -3639,6 +3639,13 @@ textarea, input, select {
 .yk-splash.is-quick .yk-splash-word { animation-delay: .5s; }
 .yk-splash.is-quick .yk-splash-tag { animation-delay: .75s; }
 .yk-splash.is-quick .yk-splash-skip { display: none; }
+.yk-splash.is-introduction { transition: opacity .25s; }
+.yk-splash.is-introduction .yk-splash-word { animation-delay: .3s; }
+.yk-splash.is-introduction .yk-splash-tag { animation-delay: .5s; max-width: 660px; padding: 0 24px; text-align: center; line-height: 1.8; letter-spacing: 1px; }
+.yk-splash.is-introduction .yk-splash-skip { animation: none; opacity: 1; color: #fff; background: #173a5c; border: 1px solid #57708c; padding: 10px 20px; border-radius: 20px; cursor: pointer; }
+@media (prefers-reduced-motion: reduce) {
+  .yk-splash.is-introduction * { animation: none !important; opacity: 1; transform: none; stroke-dashoffset: 0; }
+}
 
 /* ── 首页 hero 精修 + 环形进度 ─────────────────────── */
 .yk-home-hero { background: linear-gradient(180deg, #eaf3fb 0%, #F3F5F8 100%); }
@@ -3943,3 +3950,17 @@ textarea, input, select {
    总览缩略图有固定高度容器所以正常。这里让精修预览的卡片高度回到"按 16:9 自算"（行内样式只能用 !important 压）。 */
 .ppt-editor-preview > div:first-child { height: auto !important; aspect-ratio: 16 / 9; flex: 0 0 auto; max-width: 960px; }
 /* 第二次真量：height:auto 生效了，但它是纵向 flex 子项，容器只有 311px 高，被 flex-shrink 压回 227px——flex:0 0 auto 让它不被压，容器自己滚 */
+.yk-basis-panel { color: #334155; }
+.yk-basis-panel > p { line-height: 1.7; }
+.yk-basis-summary, .yk-basis-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; margin: 12px 0; }
+.yk-basis-panel details { margin: 12px 0; }
+.yk-basis-panel summary { cursor: pointer; }
+.yk-basis-panel li { margin: 8px 0; }
+.yk-basis-panel li button { margin-left: 12px; }
+.yk-basis-panel [role="alert"] { color: #a53313; }
+.yk-basis-panel [role="status"] { color: #226443; }
+.yk-basis-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.yk-basis-columns > div { border: 1px solid #dbe3e9; border-radius: 10px; padding: 12px; min-width: 0; }
+.yk-basis-columns pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 300px; overflow-y: auto; font-family: inherit; line-height: 1.7; }
+.yk-basis-columns h5 { margin: 0; font-size: 15px; }
+@media (max-width: 800px) { .yk-basis-columns { grid-template-columns: 1fr; } }

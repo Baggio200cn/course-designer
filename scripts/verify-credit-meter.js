@@ -215,18 +215,24 @@ const cookieOf = (res) => (res.headers['set-cookie'] || []).map((s) => s.split('
 
 async function partB() {
   console.log('\n═══ B 段 · 真起服务：建校 → 学校管理员 → 老师 ═══\n');
-  const PORT = 8900 + Math.floor(Math.random() * 400);
   const DATA2 = fs.mkdtempSync(path.join(os.tmpdir(), 'yuke-credit-web-'));
   fs.writeFileSync(path.join(DATA2, 'invites.json'), JSON.stringify({ 'YK-VERIFY-ADMIN': { name: '平台管理员', quotaCNY: 100, createdAt: new Date().toISOString(), disabled: false } }));
-  const base = `http://127.0.0.1:${PORT}/yuke`;
   const child = spawn(process.execPath, [path.join(ROOT, 'src/server/server.js')], {
-    env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'YUKE_CREDIT_METER')), YUKE_DATA_ROOT: DATA2, YUKE_PORT: String(PORT), YUKE_ADMIN_CODES: 'YK-VERIFY-ADMIN', YUKE_PG_URL: 'pglite://memory' },
+    env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'YUKE_CREDIT_METER')), YUKE_DATA_ROOT: DATA2, YUKE_PORT: '0', YUKE_ADMIN_CODES: 'YK-VERIFY-ADMIN', YUKE_PG_URL: 'pglite://memory' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let logs = ''; child.stdout.on('data', (d) => { logs += d; }); child.stderr.on('data', (d) => { logs += d; });
   try {
-    const deadline = Date.now() + 90000; let up = false;
-    while (Date.now() < deadline) { try { const r = await req(base, 'GET', '/healthz'); if (r.status === 200) { up = true; break; } } catch (_) { /* 未起 */ } await sleep(500); }
+    const deadline = Date.now() + 90000;
+    let base;
+    let up = false;
+    while (Date.now() < deadline && child.exitCode === null) {
+      base = logs.match(/\[yuke-web\] listening (http:\/\/127\.0\.0\.1:\d+\/yuke)\s/)?.[1];
+      if (base) {
+        try { if ((await req(base, 'GET', '/healthz')).status === 200) { up = true; break; } } catch (_) { /* 未起 */ }
+      }
+      await sleep(500);
+    }
     ok(up, '服务起来了（pglite 内存库，不设 env 开关）');
     if (!up) { console.log(logs.slice(-3000)); return; }
     ok(/学校额度池计量待开启/.test(logs), '启动日志：计量层已挂上、开关关闭（和线上现状一致）');

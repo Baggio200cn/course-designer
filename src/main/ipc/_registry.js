@@ -62,6 +62,8 @@ const v2ImageBatchRunHandlers = require('./v2/image-batch-run.handlers');   // 2
 const v2ImportReplaceHandlers = require('./v2/import-replace.handlers');   // v4.8 第④批：导入替代生成（课件）
 const v2CourseFlowHandlers = require('./v2/course-flow.handlers');        // 2026-09-29 课程会话重构 B1：会话账本 + 状态机
 const v2NormPackHandlers = require('./v2/norm-pack.handlers');            // 2026-09-30 课程会话重构 C3：学校规范包选包 / 升级
+const v2CourseBasisHandlers = require('./v2/course-basis.handlers');
+const v2SchoolAssetsHandlers = require('./v2/school-assets.handlers');
 const v2TeacherPrefsHandlers = require('./v2/teacher-prefs.handlers');    // 2026-09-30 课程会话重构 D1：老师偏好记忆（列表 / 增改停删）
 const exportHandlers = require('./export.handlers');
 const resourceHandlers = require('./resource.handlers');
@@ -110,6 +112,8 @@ function registerAll(rawIpcMain, getDeps) {
   v2ImportReplaceHandlers.register(ipcMain, getDeps);  // 导入替代生成（v4.8 第④批）
   v2CourseFlowHandlers.register(ipcMain, getDeps);     // 课程会话（一门课 = 一个托管会话）
   v2NormPackHandlers.register(ipcMain, getDeps);       // 学校规范包（开课选包 / 升级）
+  v2CourseBasisHandlers.register(ipcMain, getDeps);
+  v2SchoolAssetsHandlers.register(ipcMain, getDeps);
   v2TeacherPrefsHandlers.register(ipcMain, getDeps);   // 老师偏好记忆（D1）
   exportHandlers.register(ipcMain, getDeps);
   resourceHandlers.register(ipcMain, getDeps);

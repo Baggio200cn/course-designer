@@ -23,7 +23,9 @@ import { ingestFiles, expandDataTransfer, IMG_EXT } from './file-ingest';
 import BasicInfoPanel from './BasicInfoPanel';
 // 2026-08-08 画布式备课空间（方案A）：右栏课程库"档案柜"，只陈列成品，不收上传
 import CourseLibraryShelf from './CourseLibraryShelf';
+import CourseBasisPanel from './CourseBasisPanel';
 import KnowledgePanel from './KnowledgePanel';   // 2026-08-21 本体 v2 一期：知识层
+import { mergeMaterialDraft } from './material-draft-merge.mjs';
 
 const MATERIAL_KINDS = ['课程标准', '人才培养方案', '专业教学进程表', '国家专业教学标准', '教材原文', '教材目录', '其他'];
 
@@ -111,6 +113,11 @@ export default function MaterialStage({
   onContextConfirmed,
 }) {
   const [materials, setMaterials] = useState([]);
+  const materialSession = React.useRef(null);
+  const materialDraft = React.useRef([]);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const [recovering, setRecovering] = useState(false);
+  const [basisRefreshKey, setBasisRefreshKey] = useState(0);
   // 2026-08-07：素材库体检——开工前就告诉老师哪个阶段会缺料
   const [libAudit, setLibAudit] = useState(null);
   // 2026-08-07 课程骨架（老师拍板的一等产物）：确定性提取 → 看图确认 → 落库为最高锚
@@ -167,33 +174,111 @@ export default function MaterialStage({
   // ── 载入已有状态 ────────────────────────────────────────────────────────
   useEffect(() => {
     if (!selectedNotebookId || typeof api?.getCourseContextV2 !== 'function') return;
-    (async () => {
+    const session = { active: true, fingerprint: null, base: [], queue: Promise.resolve(), pending: 0, failed: false };
+    materialSession.current = session;
+    setSaveFailed(false); setIngestTip('');
+    const load = async () => {
       try {
         const r = await api.getCourseContextV2({ notebookId: selectedNotebookId });
-        if (r?.success) {
-          setMaterials(Array.isArray(r.data.materials) ? r.data.materials : []);
+        if (session.active && !session.pending && !session.failed && r?.success) {
+          session.fingerprint = r.data.materialsFingerprint;
+          session.base = Array.isArray(r.data.materials) ? r.data.materials : [];
+          materialDraft.current = session.base;
+          setMaterials(session.base);
+          setBasisRefreshKey(v => v + 1);
           setContext(r.data.context || null);
           setArtifactId(r.data.artifactId || null);
           setConfirmed(Boolean(r.data.confirmed));
         }
       } catch (_) { /* 静默：第 0 阶段可跳过，读不到不该打断老师 */ }
-    })();
+    };
+    load();
+    const onChange = event => {
+      if (Number(event.detail?.notebookId) !== Number(selectedNotebookId)) return;
+      if (session.pending || session.failed) {
+        setIngestTip('⚠ 素材池有新引用。本页修改尚未完成保存，请保留修改后重新载入核对，避免覆盖。');
+      } else { session.fingerprint = null; load(); }
+    };
+    window.addEventListener('yuke:course-materials-changed', onChange);
+    return () => { session.active = false; window.removeEventListener('yuke:course-materials-changed', onChange); };
   }, [selectedNotebookId, api]);
 
   const persistMaterials = async (next) => {
+    materialDraft.current = next;
     setMaterials(next);
+    const session = materialSession.current;
+    if (!session?.active || !session.fingerprint || session.failed) {
+      setIngestTip('⚠ 素材尚未载入或上次保存失败。本页修改仍保留，请先保留修改并重新载入最新素材后合并。');
+      if (session?.active) { session.failed = true; setSaveFailed(true); }
+      return false;
+    }
     if (typeof api?.saveCourseMaterialsV2 === 'function') {
       // 2026-08-08：保存失败必须大声说（此前静默吞掉——素材丢了下游全是 AI 瞎编，
       //   而老师毫不知情。courseMaterials 白名单事故就是这么漏到生产的）。
+      session.pending++;
+      const save = async () => {
       try {
-        const r = await api.saveCourseMaterialsV2({ notebookId: selectedNotebookId, materials: next });
+        if (!session.active || session.failed) return false;
+        const r = await api.saveCourseMaterialsV2({ notebookId: selectedNotebookId, materials: next, expectedFingerprint: session.fingerprint });
         if (!r?.success) {
-          setIngestTip(`⚠ 素材没保存成功：${r?.error || '未知'}——刚上传的内容重启后会丢失，请重试`);
+          session.failed = true;
+          if (!session.active) return false;
+          setSaveFailed(true);
+          setIngestTip(`⚠ 素材尚未保存：${r?.error || '未知'}。本页草稿仍保留，请使用下方恢复操作，暂勿关闭页面。`);
+          return false;
+        } else {
+          session.fingerprint = r.data.materialsFingerprint;
+          session.base = next;
+          if (session.active) setBasisRefreshKey(v => v + 1);
+          return true;
         }
       } catch (e) {
-        setIngestTip(`⚠ 素材没保存成功：${e?.message || e}——刚上传的内容重启后会丢失，请重试`);
-      }
+        session.failed = true;
+        if (session.active) { setSaveFailed(true); setIngestTip(`⚠ 素材没保存成功：${e?.message || e}——请保留本页修改，使用下方恢复操作。`); }
+        return false;
+      } finally { session.pending--; }
+      };
+      session.queue = session.queue.then(save);
+      return await session.queue;
     }
+    setSaveFailed(true);
+    setIngestTip('⚠ 当前页面没有可用的素材保存接口，请先下载本页副本。');
+    return false;
+  };
+
+  const recoverMaterials = async (reloadOnly = false) => {
+    const session = materialSession.current;
+    if (!session?.active || recovering) return;
+    if (reloadOnly && !window.confirm('请先下载并检查本页未保存的素材副本。重新载入会用服务器内容替换本页草稿，是否继续？')) return;
+    setRecovering(true);
+    try {
+      await session.queue;
+      const r = await api.getCourseContextV2({ notebookId: selectedNotebookId });
+      if (!session.active) return;
+      if (!r?.success || !r.data.materialsFingerprint) throw new Error(r?.error || '未能读取最新素材');
+      const remote = r.data.materials || [];
+      const merged = reloadOnly ? { materials: remote, conflicts: [] } : mergeMaterialDraft(session.base, materialDraft.current, remote);
+      if (merged.conflicts.length) {
+        setIngestTip(`⚠ 以下素材在两处都有修改，未覆盖任何一方：${merged.conflicts.join('、')}。请下载本页副本，再重新载入服务器素材逐项核对。`);
+        return;
+      }
+      session.fingerprint = r.data.materialsFingerprint;
+      session.base = remote; session.failed = false; setSaveFailed(false);
+      if (reloadOnly) {
+        materialDraft.current = remote; setMaterials(remote); setBasisRefreshKey(v => v + 1);
+        setIngestTip('已载入服务器最新素材。下载的副本可用于找回尚未保存的修改。');
+      } else if (await persistMaterials(merged.materials)) setIngestTip('✅ 本页修改与服务器新增素材已合并保存。');
+    } catch (error) {
+      if (session.active) { session.failed = true; setSaveFailed(true); setIngestTip(`⚠ 恢复未完成：${error.message}。本页草稿仍保留。`); }
+    } finally { if (session.active) setRecovering(false); }
+  };
+
+  const downloadMaterialDraft = () => {
+    const content = ['# 未保存的备课素材副本', '此文件保留本页素材正文及用途，供恢复时逐项核对；不代表已保存到服务器。',
+      ...materialDraft.current.map(m => `## ${m.fileName || '未命名素材'}\n\n编号：${m.id || '缺失'}\n\n类型：${m.kind || ''}\n\n用途：${(m.purposes || m.tags || []).join('、')}\n\n来源：${m.sourcePath || ''}\n\n${m.text || ''}`)].join('\n\n');
+    const url = URL.createObjectURL(new Blob([content], { type: 'text/markdown;charset=utf-8' }));
+    const a = document.createElement('a'); a.href = url; a.download = `备课素材未保存副本-${selectedNotebookId}.md`; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   // ── 上传 ────────────────────────────────────────────────────────────────
@@ -210,10 +295,13 @@ export default function MaterialStage({
     if (!files.length && !skippedImages.length) return;
     setUploading(true);
     setIngestTip('');
+    const session = materialSession.current;
     try {
       const { added, failed } = await ingestFiles(files, api, {
-        onProgress: ({ index, total, name }) => setIngestTip(`正在读取 ${index + 1}/${total}：${name}`),
+        onProgress: ({ index, total, name }) => { if (session?.active) setIngestTip(`正在读取 ${index + 1}/${total}：${name}`); },
       });
+      if (!session?.active) return;
+      const materials = materialDraft.current;
       // 2026-08-27 B7：去重升级 hash 语义——同名同 hash 跳过；同名异 hash=老师更新了
       //   材料 → 用新版替换池中旧版，并明示"此前基于旧版生成的产物不会自动更新"
       const hashKey = (m) => `${m.fileName}|${m.contentHash || m.chars}`;
@@ -228,7 +316,7 @@ export default function MaterialStage({
       if (fresh.length || updated.length) {
         const updNames = new Set(updated.map((x) => x.fileName));
         const next = materials.filter((m) => !updNames.has(m.fileName)).concat(fresh, updated);
-        await persistMaterials(next);
+        if (!(await persistMaterials(next))) return;
       }
       const autoN = fresh.filter((x) => x.autoTagged).length;
       const lines = [];
@@ -258,8 +346,11 @@ export default function MaterialStage({
     if (!url || !/^https?:\/\//i.test(url.trim())) { if (url) window.alert('链接要以 http:// 或 https:// 开头'); return; }
     setUploading(true);
     setIngestTip('正在抓取网页正文…（复杂页面可能要 10-30 秒）');
+    const session = materialSession.current;
     try {
       const r = await api.fetchUrlContent(url.trim());
+      if (!session?.active) return;
+      const materials = materialDraft.current;
       // 2026-08-27 F35：通道返回包在 data 里（{success, data:{text,title,...}}）——
       //   B3 首版读顶层 r.text 永远 undefined，后端抓到了前端却报"没有正文"（老师实测）。
       const d = (r && r.data) || r || {};
@@ -284,7 +375,7 @@ export default function MaterialStage({
         chars: text.length,
         uploadedAt: new Date().toISOString(),
       };
-      await persistMaterials([...materials, item]);
+      if (!(await persistMaterials([...materials, item]))) return;
       setIngestTip(`✅ 已抓取入池：「${name}」（${text.length.toLocaleString()} 字）——记得在下方给它点上用途标签`);
     } catch (e) {
       setIngestTip(`⚠ 链接抓取异常：${e?.message || e}`);
@@ -442,6 +533,8 @@ export default function MaterialStage({
           </div>
         </div>
 
+        <CourseBasisPanel key={selectedNotebookId} notebookId={selectedNotebookId} api={api} refreshKey={basisRefreshKey} />
+
         {/* 上传 */}
         {/* 2026-08-07 课程骨架：从素材确定性提取（零 AI），反向生成确认图。
             老师原话拍板"课程骨架做成正式产物（含反向生成确认图）"——
@@ -585,6 +678,12 @@ export default function MaterialStage({
               color: /没能读入|⚠/.test(ingestTip) ? '#9A3412' : '#065F46',
             }}>{ingestTip}</div>
           ) : null}
+
+          {saveFailed && <div role="group" aria-label="恢复未保存的素材" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+            <button className="v2-btn" disabled={recovering || uploading} onClick={() => recoverMaterials(false)}>合并最新素材并重试保存</button>
+            <button className="v2-btn" onClick={downloadMaterialDraft}>下载本页素材副本</button>
+            <button className="v2-btn" disabled={recovering || uploading} onClick={() => recoverMaterials(true)}>重新载入服务器素材</button>
+          </div>}
 
           {materials.length > 0 && (
             <ul style={{ margin: '10px 0 0', padding: 0, listStyle: 'none' }}>

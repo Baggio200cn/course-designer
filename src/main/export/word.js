@@ -770,6 +770,7 @@ function buildLectureInfoTable(notebook) {
     ['授课对象', nb.className || nb.grade || ''],
     ['任课教师', nb.teacher || ''],
     ['本节学时', `${totalH}（理论 ${theoryH} / 实践 ${practiceH}）`],
+    Number.isSafeInteger(lm.durationMinutes) && lm.durationMinutes > 0 ? ['本节实际时长', `${lm.durationMinutes} 分钟`] : null,
     nb.softwareTools ? ['教学软件', nb.softwareTools] : null,
     nb.jobTargets   ? ['目标岗位', nb.jobTargets] : null,
     nb.prerequisite ? ['先修课程', nb.prerequisite] : null,
@@ -795,12 +796,22 @@ function buildLectureInfoTable(notebook) {
 // ============================================================
 // 12.2 讲稿专用段落解析（区分讲述/动作/标题块）
 // ============================================================
+function lectureInlineRuns(text, options = {}) {
+  return String(text).split(/(\*\*[^*]+\*\*|`[^`]+`)/g).filter(Boolean).map(part => {
+    const bold = part.startsWith('**') && part.endsWith('**');
+    const code = part.startsWith('`') && part.endsWith('`');
+    return new TextRun({ font: 'Microsoft YaHei', size: 22, ...options,
+      text: bold ? part.slice(2, -2) : code ? part.slice(1, -1) : part,
+      ...(bold ? { bold: true } : {}), ...(code ? { font: 'Consolas' } : {}) });
+  });
+}
+
 function appendLectureScriptParagraphs(paragraphs, scriptText) {
   const rows = String(scriptText || '').split(/\r?\n/);
+  let inReferences = false;
   let mode = 'normal';  // 'normal' | 'narration' | 'action'
 
   const COLOR = {
-    sectionBg: 'D8E4F0',    // 阶段标题背景（蓝灰）
     narrationBg: 'F0F9F0',  // 讲述背景（浅绿）
     actionBg: 'FFF8E7',     // 动作背景（浅黄）
     narrationAccent: '2E7D32',
@@ -814,7 +825,14 @@ function appendLectureScriptParagraphs(paragraphs, scriptText) {
     // 空行
     if (!trimmed) {
       mode = 'normal';
-      paragraphs.push(line());
+      return;
+    }
+
+    const h1 = trimmed.match(/^#\s+(.+)$/);
+    if (h1) {
+      mode = 'normal';
+      paragraphs.push(new Paragraph({ children: lectureInlineRuns(h1[1], { bold: true, size: 26 }),
+        heading: HeadingLevel.HEADING_2, keepNext: true, spacing: { before: 200, after: 160 } }));
       return;
     }
 
@@ -822,12 +840,12 @@ function appendLectureScriptParagraphs(paragraphs, scriptText) {
     const h2 = trimmed.match(/^##\s+(.+)$/);
     if (h2) {
       mode = 'normal';
+      inReferences = h2[1].trim() === '参考与出处';
       paragraphs.push(new Paragraph({
-        children: [new TextRun({ text: h2[1], font: 'Microsoft YaHei', size: 26, bold: true, color: '1A3F6F' })],
+        children: lectureInlineRuns(h2[1], { size: 26, bold: true, color: '000000' }),
         heading: HeadingLevel.HEADING_2,
-        shading: { type: ShadingType.CLEAR, fill: COLOR.sectionBg, color: 'auto' },
+        keepNext: true,
         spacing: { before: 240, after: 80 },
-        border: { bottom: { style: BorderStyle.SINGLE, size: 4, color: '4472C4', space: 2 } }
       }));
       return;
     }
@@ -837,8 +855,9 @@ function appendLectureScriptParagraphs(paragraphs, scriptText) {
     if (h3) {
       mode = 'normal';
       paragraphs.push(new Paragraph({
-        children: [new TextRun({ text: h3[1], font: 'Microsoft YaHei', size: 24, bold: true, color: '1A3F6F' })],
+        children: lectureInlineRuns(h3[1], { size: 24, bold: true, color: '000000' }),
         heading: HeadingLevel.HEADING_3,
+        keepNext: true,
         spacing: { before: 160, after: 60 }
       }));
       return;
@@ -851,7 +870,7 @@ function appendLectureScriptParagraphs(paragraphs, scriptText) {
       paragraphs.push(new Paragraph({
         children: [
           new TextRun({ text: '【教师讲述】', font: 'Microsoft YaHei', size: 20, bold: true, color: COLOR.narrationAccent }),
-          new TextRun({ text: content ? `  ${content}` : '', font: 'Microsoft YaHei', size: 22, color: '1B1B1B' })
+          ...lectureInlineRuns(content ? `  ${content}` : '', { color: '1B1B1B' })
         ],
         shading: { type: ShadingType.CLEAR, fill: COLOR.narrationBg, color: 'auto' },
         indent: { left: 280 },
@@ -867,7 +886,7 @@ function appendLectureScriptParagraphs(paragraphs, scriptText) {
       paragraphs.push(new Paragraph({
         children: [
           new TextRun({ text: '【课堂动作】', font: 'Microsoft YaHei', size: 20, bold: true, color: COLOR.actionAccent }),
-          new TextRun({ text: content ? `  ${content}` : '', font: 'Microsoft YaHei', size: 22, color: '1B1B1B' })
+          ...lectureInlineRuns(content ? `  ${content}` : '', { color: '1B1B1B' })
         ],
         shading: { type: ShadingType.CLEAR, fill: COLOR.actionBg, color: 'auto' },
         indent: { left: 280 },
@@ -879,7 +898,7 @@ function appendLectureScriptParagraphs(paragraphs, scriptText) {
     // 在教师讲述/课堂动作 block 内的连续行（缩进同色背景）
     if (mode === 'narration') {
       paragraphs.push(new Paragraph({
-        children: [new TextRun({ text: trimmed.replace(/^[-*•]\s*/, ''), font: 'Microsoft YaHei', size: 22, color: '1B1B1B' })],
+        children: lectureInlineRuns(trimmed.replace(/^[-*•]\s*/, ''), { color: '1B1B1B' }),
         shading: { type: ShadingType.CLEAR, fill: COLOR.narrationBg, color: 'auto' },
         indent: { left: 560 },
         spacing: { before: 20, after: 20 }
@@ -888,7 +907,7 @@ function appendLectureScriptParagraphs(paragraphs, scriptText) {
     }
     if (mode === 'action') {
       paragraphs.push(new Paragraph({
-        children: [new TextRun({ text: trimmed.replace(/^[-*•]\s*/, ''), font: 'Microsoft YaHei', size: 22, color: '1B1B1B' })],
+        children: lectureInlineRuns(trimmed.replace(/^[-*•]\s*/, ''), { color: '1B1B1B' }),
         shading: { type: ShadingType.CLEAR, fill: COLOR.actionBg, color: 'auto' },
         indent: { left: 560 },
         spacing: { before: 20, after: 20 }
@@ -898,8 +917,9 @@ function appendLectureScriptParagraphs(paragraphs, scriptText) {
 
     // 普通正文
     paragraphs.push(new Paragraph({
-      children: [new TextRun({ text, font: 'Microsoft YaHei', size: 22 })],
-      spacing: { before: 40, after: 40 }
+      children: lectureInlineRuns(text.replace(/^\s*>\s?/, '')),
+      widowControl: true,
+      spacing: inReferences ? { after: 60, line: 270 } : { before: 40, after: 120, line: 330 }
     }));
   });
 }
@@ -907,12 +927,17 @@ function appendLectureScriptParagraphs(paragraphs, scriptText) {
 // ============================================================
 // 12. 讲稿 Word 导出（升级版：信息表 + 分色讲述/动作块）
 // ============================================================
-async function exportLectureWord({ notebook, lectureTitle, lectureScript, mergeReport, outputPath, coverImagePath = '' }) {
+async function exportLectureWord({ notebook, lectureTitle, lectureScript, mergeReport, outputPath, coverImagePath = '', sourceArtifact = null }) {
   const courseName = notebook?.name || '未命名课程';
+  // A finalScript field names the body format, not the teacher's approval.
+  const publicationLabel = sourceArtifact?.dirty ? '待复核讲稿'
+    : sourceArtifact?.confirmed === true ? '教师已确认讲稿' : '讲稿草稿 · 待教师确认';
   const paragraphs = [];
 
   // ── 封面标题 ──────────────────────────────────────────────
-  paragraphs.push(title(lectureTitle || `课堂讲稿：${courseName}`));
+  paragraphs.push(new Paragraph({ children: [styledRun(lectureTitle || `课堂讲稿 ${courseName}`, FONT.title)],
+    style: 'Title', alignment: AlignmentType.CENTER, spacing: { after: 200 } }));
+  paragraphs.push(new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: publicationLabel, size: 20 })], spacing: { after: 160 } }));
   paragraphs.push(line());
 
   if (coverImagePath) {
@@ -929,7 +954,14 @@ async function exportLectureWord({ notebook, lectureTitle, lectureScript, mergeR
 
   // ── 讲稿正文（区分讲述/动作/标题块）─────────────────────
   paragraphs.push(new Paragraph({ text: '讲稿正文', heading: HeadingLevel.HEADING_1, pageBreakBefore: true, spacing: { after: 240 } }));
-  appendLectureScriptParagraphs(paragraphs, String(lectureScript || ''));
+  const body = String(lectureScript || '');
+  const leadingTitle = body.match(/^\s*#\s+([^\r\n]+)\r?\n/);
+  const topic = String(notebook?.lessonMeta?.topic || lectureTitle || '').trim();
+  const isCoverTitle = leadingTitle && topic && (
+    leadingTitle[1].trim() === topic
+    || leadingTitle[1].trim().endsWith(`· ${topic} · 课堂讲稿`)
+  );
+  appendLectureScriptParagraphs(paragraphs, isCoverTitle ? body.slice(leadingTitle[0].length) : body);
 
   // ── 附录 ──────────────────────────────────────────────────
   if (String(mergeReport || '').trim()) {
@@ -944,14 +976,17 @@ async function exportLectureWord({ notebook, lectureTitle, lectureScript, mergeR
         document: { run: { font: 'Microsoft YaHei', size: 22 } }
       },
       paragraphStyles: [
+        { id: 'Title', name: 'Title', basedOn: 'Normal', next: 'Normal', quickFormat: true,
+          run: { size: 36, bold: true, color: '000000', font: 'Microsoft YaHei' },
+          paragraph: { spacing: { after: 200 }, alignment: AlignmentType.CENTER } },
         { id: 'Heading1', name: 'Heading 1', basedOn: 'Normal', next: 'Normal', quickFormat: true,
           run: { size: 36, bold: true, font: 'Microsoft YaHei' },
           paragraph: { spacing: { before: 200, after: 200 }, alignment: AlignmentType.CENTER } },
         { id: 'Heading2', name: 'Heading 2', basedOn: 'Normal', next: 'Normal', quickFormat: true,
-          run: { size: 26, bold: true, font: 'Microsoft YaHei', color: '1A3F6F' },
+          run: { size: 26, bold: true, font: 'Microsoft YaHei', color: '000000' },
           paragraph: { spacing: { before: 240, after: 80 } } },
         { id: 'Heading3', name: 'Heading 3', basedOn: 'Normal', next: 'Normal', quickFormat: true,
-          run: { size: 24, bold: true, font: 'Microsoft YaHei', color: '1A3F6F' },
+          run: { size: 24, bold: true, font: 'Microsoft YaHei', color: '000000' },
           paragraph: { spacing: { before: 160, after: 60 } } }
       ]
     },
@@ -968,7 +1003,7 @@ async function exportLectureWord({ notebook, lectureTitle, lectureScript, mergeR
           children: [new Paragraph({
             children: [
               styledRun(courseName, FONT.header),
-              new TextRun({ text: '  |  正式讲稿', size: 16, color: 'AAAAAA', font: 'Microsoft YaHei' })
+              new TextRun({ text: `  |  ${publicationLabel}`, size: 16, color: '666666', font: 'Microsoft YaHei' })
             ],
             alignment: AlignmentType.RIGHT,
             border: { bottom: { style: BorderStyle.SINGLE, size: 2, color: 'CCCCCC', space: 2 } }

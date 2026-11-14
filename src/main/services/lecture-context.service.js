@@ -14,11 +14,11 @@ function latest(artifacts, type, lessonNumber) {
 }
 function valid(artifact) { return Boolean(artifact && isArtifactConfirmed(artifact) && !artifact.dirty); }
 function rowTitle(row) { return String(row?.content || row?.title || row?.topic || '').trim(); }
-function build({ notebook = {}, artifacts = [], lessonNumber }) {
+function buildDetails({ notebook = {}, artifacts = [], lessonNumber }) {
   const ln = Number(lessonNumber) || 0;
   const design = latest(artifacts, 'design_doc', ln);
   const ppt = latest(artifacts, 'ppt_outline', ln);
-  if (!ln || !valid(design) || !valid(ppt)) return '';
+  if (!ln || !valid(design) || !valid(ppt)) return { text: '', rules: null };
   // Do not fall back to an older confirmed schedule when its latest replacement
   // is dirty/unconfirmed. A missing neighbour means unknown, not course completion.
   const schedule = latest(artifacts, 'schedule_table');
@@ -39,8 +39,20 @@ function build({ notebook = {}, artifacts = [], lessonNumber }) {
   // safely establish current lesson coverage or force neighbouring topics.
   const norms = require('./knowledge-graph.service').normRulesBlock(notebook);
   const prefs = require('./teacher-prefs.service').prefsBlock(notebook, { stage:'lecture', lessonNumber:ln });
-  return [policy().replace('{{LESSON_LINKS}}', () => linksText), norms, prefs].filter(Boolean).join('\n\n');
+  const contextPolicy = policy();
+  const pack = require('../../shared/teaching-mode').normPackIdentityOf(notebook);
+  // Only record the blocks actually selected for this lesson. Other stages,
+  // inactive preferences and capped-out preferences are not injected evidence.
+  const rules = {
+    schemaVersion: 1, scope: 'lecture-context',
+    origin: ['five_phase', 'flexible'].includes(notebook.normPack?.teachingMode) ? 'course-snapshot' : 'builtin-compatibility',
+    pack: { id: pack.id, name: pack.name, version: pack.version, teachingMode: pack.teachingMode },
+    adoptedRef: notebook.normPackRef ? { id: notebook.normPackRef.id, version: notebook.normPackRef.version } : null,
+    contextPolicy, normText: norms, preferenceText: prefs,
+  };
+  return { text: [contextPolicy.replace('{{LESSON_LINKS}}', () => linksText), norms, prefs].filter(Boolean).join('\n\n'), rules };
 }
+function build(args) { return buildDetails(args).text; }
 // These sources have already passed preparation's role/dependency selection.
 // Never run filename/lesson-prefix filtering again: a declared dependency may
 // legitimately have another lesson's filename. This is evidence, not a verdict.
@@ -52,17 +64,21 @@ function evidenceText({ preparation = {}, designData = {}, pptPages = [] }) {
   }
   const design = designData?.content || designData || {};
   const minutes = Number(design.lessonMeta?.durationMinutes);
-  return [JSON.stringify(design), JSON.stringify(pptPages),
+  const pages = require('./product-lineage.service').withoutReceipts({ pptPages }).pptPages;
+  return [JSON.stringify(design), JSON.stringify(pages),
     Number.isFinite(minutes) && minutes > 0 ? `${minutes}分钟` : '',
     ...sources.values()].filter(Boolean).join('\n\n');
 }
 function bindingFor(artifact) {
   if (!artifact || artifact.type !== 'lecture_final' || artifact.status === 'deleted') return null;
-  const sourceFingerprint = artifact.content?.qualityMeta?.sourceFingerprint || artifact.metadata?.lecturePreparation?.sourceFingerprint || '';
+  const review = artifact.metadata?.lectureSourceReview;
+  const scriptHash = require('node:crypto').createHash('sha256').update(String(artifact.content?.finalScript || '')).digest('hex');
+  const sourceFingerprint = (review?.scriptHash === scriptHash ? review.sourceFingerprint : '') ||
+    artifact.content?.qualityMeta?.sourceFingerprint || artifact.metadata?.lecturePreparation?.sourceFingerprint || '';
   // Bind the editable document and its provenance. Confirmation-only transitions
   // do not change this revision; edits or provenance changes always do.
   const revision = require('crypto').createHash('sha256').update(JSON.stringify([artifact.id, artifact.content, artifact.metadata])).digest('hex');
-  return { artifactId:Number(artifact.id), revision, sourceFingerprint };
+  return { artifactId:Number(artifact.id), revision, sourceFingerprint, artifactRevision: require('./artifact-revision.service').version(artifact) };
 }
 function boundLecture(artifacts, payload, lessonNumber) {
   const binding = payload.sourceBinding;
@@ -73,4 +89,4 @@ function boundLecture(artifacts, payload, lessonNumber) {
   // currentScript/priorDraft may contain unsaved teacher edits of this exact base.
   return artifact;
 }
-module.exports = { build, latest, valid, evidenceText, bindingFor, boundLecture };
+module.exports = { build, buildDetails, latest, valid, evidenceText, bindingFor, boundLecture };

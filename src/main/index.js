@@ -1,4 +1,4 @@
-﻿// 2026-09-30 桌面版删除第 2 批：本文件只由 Web 运行时加载（src/server/boot.js → electron-shim 替身），
+// 2026-09-30 桌面版删除第 2 批：本文件只由 Web 运行时加载（src/server/boot.js → electron-shim 替身），
 //   只做"建账本 → 迁移 → 服务 → 注册 handler"。桌面启动段（GPU 开关 / 单实例锁 / 菜单 / 协议 / 加载页面）已删，
 //   宿主 API 只剩 shim 真正实现的三样：app.getPath/getVersion、BrowserWindow（分流）、ipcMain。
 //   第 3 批（2026-09-30）：electron 包已卸载，经宿主适配层 host/electron 取（shim.install 注册宿主）。
@@ -948,7 +948,7 @@ function normalizePptPage(page = {}, index = 0) {
   const dropBadType = (key, v) => console.warn(`[normalizePptPage] P${index + 1} ${key} 类型不对（${Array.isArray(v) ? 'array' : typeof v}），已丢弃`);
   const isPlainObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
   // diagram：步骤页 / diagram-center 版式的结构化流程图数据（diagram-renderer 代码渲染出图、数字条数一致、L3 判官都读它）
-  for (const k of ['referenceReceipt', 'courseTheme']) if (isPlainObject(page[k])) extras[k] = page[k];
+  for (const k of ['referenceReceipt', 'courseTheme', 'generationLineage']) if (isPlainObject(page[k])) extras[k] = page[k];
   if (page.visualReview != null) { if (isPlainObject(page.visualReview)) extras.visualReview = page.visualReview; else dropBadType('visualReview', page.visualReview); }
   if (page.diagram != null) { if (isPlainObject(page.diagram)) extras.diagram = page.diagram; else dropBadType('diagram', page.diagram); }
   // imageCaption：配图图注（合成层叠真字体）；compositeImagePath：合成整页图（导出优先嵌入、预览显示）；
@@ -1064,6 +1064,11 @@ function normalizePptStagePayload(payload = {}) {
         // 2026-08-10 图生图：参考图原件落盘路径（小字符串，可持久化；imageBase64 仍不入库）
         imageFilePath: String(r.imageFilePath || ''),
         courseTheme: require('../shared/reference-theme').normalizeTheme(r.courseTheme),
+        ...(typeof r.sourceEvidence?.locator === 'string' && typeof r.sourceEvidence?.excerpt === 'string'
+          && r.sourceEvidence.locator.trim() && r.sourceEvidence.excerpt.trim() ? { sourceEvidence: {
+            locator: r.sourceEvidence.locator.trim().slice(0, 500),
+            excerpt: r.sourceEvidence.excerpt.trim().slice(0, 2000),
+          } } : {}),
         visualEvidence: r.visualEvidence && typeof r.visualEvidence === 'object' ? { method: String(r.visualEvidence.method || ''), totalPages: Number(r.visualEvidence.totalPages) || 0, sampledPages: (r.visualEvidence.sampledPages || []).slice(0, 6).map(Number) } : null,
         templateSuggestion: r.templateSuggestion && typeof r.templateSuggestion === 'object' ? {
           templateKey: String(r.templateSuggestion.templateKey || ''),
@@ -1131,6 +1136,7 @@ async function upsertPptPageImageArtifacts(notebookId, pptPages, options = {}) {
           imagePath: page.imagePath || '',
           imageUrl: page.imageUrl || '',
           imageModel: page.imageModel || PPT_FIXED_IMAGE_MODEL,
+          imageSource: page.imageSource === 'diagram' ? 'diagram' : '',
           taskId: getPptPageTaskId(notebookId, page.id)
         },
         format: 'json',

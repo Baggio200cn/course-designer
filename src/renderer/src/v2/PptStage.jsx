@@ -2039,15 +2039,11 @@ export default function PptStage({
       }
       if (pptState._editingRid && pptState._editingRid !== rid && (pptState._pasteRef || '').trim()
         && !window.confirm('编辑框里有未确认的内容，切换后会丢弃，继续？')) return;
-      refsDirtyRef.current += 1;
       setPptState((prev) => ({
         ...prev,
         _pasteRef: String(r.digest || ''),
         _editingRid: rid,
-        // 重新编辑已确认的 → 先取消确认（改完要重新确认才生效）
-        externalReferences: (prev.externalReferences || []).map((x) => (
-          (x._rid === rid && x.confirmed) ? { ...x, confirmed: false, status: 'analyzed' } : x
-        )),
+        _referenceEditDraft: null,
       }));
     };
     /** 编辑框确认 → 成为正式参考；风格参考只留一份（确认新的自动替换旧的）。
@@ -2058,7 +2054,8 @@ export default function PptStage({
       if (!rid) return;
       const text = (pptState._pasteRef || '').trim();
       if (!text) { window.alert('解读内容为空——先在编辑框里写好再确认'); return; }
-      const targetRef = refs.find((r) => r._rid === rid);
+      const targetRef = editingRef;
+      if (!targetRef) return;
       // 2026-08-10 图生图补落盘：老参考（落盘功能上线前上传的）确认时若内存里还有
       //   base64 但没有 filePath，就补存一次——老师重新点一遍确认即可启用图生图
       if (targetRef?.kind === 'image' && targetRef.imageBase64 && !targetRef.imageFilePath
@@ -2081,7 +2078,7 @@ export default function PptStage({
       setPptState((prev) => ({
         ...prev,
         externalReferences: (prev.externalReferences || []).map((r) => {
-          if (r._rid === rid) return { ...r, digest: text, confirmed: true, status: 'confirmed' };
+          if (r._rid === rid) return { ...r, digest: text, courseTheme: targetRef.courseTheme, sourceEvidence: targetRef.sourceEvidence, confirmed: true, status: 'confirmed' };
           // 老师拍板：风格参考只收录 1 份——确认新的，旧的自动退回"待确认"
           // 2026-08-11 方案A配套：配图风格参考同规则（此前多份并存只有第一份生效，换参考无声失败）
           if ((purpose === 'style' || purpose === 'imageStyle') && r.purpose === purpose && r.confirmed) {
@@ -2092,10 +2089,25 @@ export default function PptStage({
         ...(applyTemplate ? { templateKey: 'reference', mainAccentColor: ts.accentColor, _styleAppliedNote: '已采用老师确认的课程视觉主题' } : {}),
         _pasteRef: '',
         _editingRid: null,
+        _referenceEditDraft: null,
       }));
     };
-    const cancelEditing = () => setPptState((prev) => ({ ...prev, _pasteRef: '', _editingRid: null }));
-    const editingRef = pptState._editingRid ? refs.find((r) => r._rid === pptState._editingRid) : null;
+    const cancelEditing = () => setPptState((prev) => ({ ...prev, _pasteRef: '', _editingRid: null, _referenceEditDraft: null }));
+    const savedEditingRef = refs.find((r) => pptState._editingRid && r._rid === pptState._editingRid);
+    const editingRef = savedEditingRef && {
+      ...savedEditingRef,
+      ...(pptState._referenceEditDraft?.rid === savedEditingRef._rid ? pptState._referenceEditDraft.fields : {}),
+    };
+    const updateReferenceDraft = (fields) => setPptState((prev) => ({
+      ...prev,
+      _referenceEditDraft: {
+        rid: editingRef._rid,
+        fields: {
+          ...(prev._referenceEditDraft?.rid === editingRef._rid ? prev._referenceEditDraft.fields : {}),
+          ...fields,
+        },
+      },
+    }));
 
     const styleRefs = refs.filter(r => (r.purpose || 'content') === 'style');
     const contentRefs = refs.filter(r => (r.purpose || 'content') === 'content');
@@ -2272,7 +2284,22 @@ export default function PptStage({
                   : refTab === 'style' ? '粘贴你欣赏的示例 PPT 大纲 / 教材排版样例…' : '粘贴行业数据 / 真实品牌案例 / 学情报告…'}
                 style={{ width: '100%', fontSize: 13, background: editingRef ? '#FFFBEB' : undefined }}
               />
-              {editingRef?.purpose === 'style' ? <ReferenceThemeEditor reference={editingRef} onChange={courseTheme => updateRefWhere(r => r._rid === editingRef._rid, { courseTheme, confirmed: false })} /> : null}
+              {editingRef?.purpose === 'style' ? <ReferenceThemeEditor reference={editingRef} onChange={courseTheme => updateReferenceDraft({ courseTheme })} /> : null}
+              {editingRef && <details>
+                <summary>记录原文依据</summary>
+                <label>原文件及页码或段落
+                  <input maxLength={500} value={editingRef.sourceEvidence?.locator || ''}
+                    onChange={e => updateReferenceDraft({
+                      sourceEvidence: { ...editingRef.sourceEvidence, locator: e.target.value },
+                    })} />
+                </label>
+                <label>原文摘录或图像特征
+                  <textarea maxLength={2000} value={editingRef.sourceEvidence?.excerpt || ''}
+                    onChange={e => updateReferenceDraft({
+                      sourceEvidence: { ...editingRef.sourceEvidence, excerpt: e.target.value },
+                    })} />
+                </label>
+              </details>}
               {editingRef ? (
                 <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
                   <button className="v2-btn v2-btn-primary v2-btn-xs" onClick={confirmEditing}>

@@ -21,7 +21,9 @@ html[data-yk-shell="wb"] #yuke-job-pill { display: none !important; }
 .v2-shell:has(.wb-root) > .wb-root { flex: 1; min-height: 0; }
 
 /* 顶行：两个标签 + 生成 */
-.wb-bar { display: flex; align-items: stretch; background: var(--wb-panel); border-bottom: 1px solid var(--wb-line); padding: 0 16px; }
+.wb-bar { display: flex; flex-wrap: wrap; align-items: stretch; background: var(--wb-panel); border-bottom: 1px solid var(--wb-line); padding: 0 16px; gap: 4px 12px; }
+.wb-overview-entries { display: flex; align-items: center; gap: 4px; }
+.wb-overview-entries .wb-btn { white-space: nowrap; }
 .wb-tabs { display: flex; align-items: flex-end; gap: 4px; }
 .wb-tabs [role="tab"] { background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 14px 9px; color: var(--wb-muted); font-weight: 500; font-size: 14px; cursor: pointer; }
 .wb-tabs [role="tab"][aria-selected="true"] { color: var(--wb-ink); border-bottom-color: var(--wb-accent); }

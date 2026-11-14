@@ -88,13 +88,13 @@ const engineHas = (literal) => ENGINE.includes(literal);
     const nb4 = await db.createNotebook({ name: '[gate] HW', totalHours: 72, hoursPerSession: 2, minutesPerHour: 45 });
     const NB4 = Number(nb4.id);
     await db.createArtifact({ notebookId: NB4, type: 'ppt_outline', stage: 'ppt', title: '课件 第1节', content: { pages: [{ pageNumber: 1, pageType: '知识讲解', title: 't', keyContent: ['a', 'b'] }] }, format: 'json', status: 'generated', confirmed: true, metadata: { lessonNumber: 1, topic: '自检' } });
-    await db.createArtifact({ notebookId: NB4, type: 'lecture_final', stage: 'lecture', title: '讲稿 第1节', content: { finalScript: '## 一、开场\n\n讲稿正文。'.repeat(30), lessonMeta }, format: 'markdown', status: 'generated', confirmed: true, metadata: { lessonNumber: 1, topic: '自检' } });
+    await db.createArtifact({ notebookId: NB4, type: 'lecture_final', stage: 'lecture', title: '讲稿 第1节', content: { finalScript: '## 一、开场\n\n讲稿正文。'.repeat(30), lessonMeta }, format: 'markdown', status: 'confirmed', confirmed: true, metadata: { lessonNumber: 1, topic: '自检' } });
     quiet(true);
     const hwNo = await H['v2:homeworkGenerate'](null, { notebookId: NB4, lessonNumber: 1, ...AUTH }).catch((e) => ({ success: false, error: e.message }));
     const hwYes = await H['v2:homeworkGenerate'](null, { notebookId: NB4, lessonNumber: 1, options: { taskCount: 4 }, ...AUTH }).catch((e) => ({ success: false, error: e.message }));
     quiet(false);
     ok(hwNo.success === false && /缺作业次数/.test(String(hwNo.error || '')), `没有进度表、不给题数 → 产品显式拒绝「${String(hwNo.error).slice(0, 18)}」（老师拍板 ⑦，产品是对的）`);
-    ok(!/缺作业次数/.test(String(hwYes.error || '')) && engineHas("H['v2:homeworkGenerate'](null, { notebookId: NB, lessonNumber: 1, options: { taskCount: 4 }, ...AUTH })"),
+    ok(hwYes.code !== 'LECTURE_NOT_CONFIRMED' && !/缺作业次数/.test(String(hwYes.error || '')) && engineHas("H['v2:homeworkGenerate'](null, { notebookId: NB, lessonNumber: 1, options: { taskCount: 4 }, ...AUTH })"),
       `考卷显式给题数 → 越过题数检查（断网后停在：${String(hwYes.error || '已生成').slice(0, 24)}）`);
   } finally {
     console.warn = realWarn; console.log = realLog; console.error = realErr; global.fetch = realFetch;
