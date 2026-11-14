@@ -633,31 +633,29 @@ function YkLogo({ size = 30, radius = 24, stroke = '#5BC5EE', badge = '#0F2A44' 
   );
 }
 
-// v4.5.0 开场屏 · 分场景（首次安装/更新后 = 完整 10s；日常 = 1.8s 快版；随时点击跳过）
+// 定位介绍只展示一次；日常进入直接开始工作，减少动态效果时跳过。
 const YK_APP_VER = 'v' + __APP_VERSION__;
 const YK_BUILD = __BUILD_STAMP__;   // 构建时间戳，显示在版本号后面，用于确认跑的是不是新代码
+const YK_POSITIONING = '驭课，帮学校把资料和教师经验变成有依据、能验收、可持续更新的价值资产。';
+function shouldShowIntroduction() {
+  try { return !window.matchMedia('(prefers-reduced-motion: reduce)').matches && !localStorage.getItem('yk:asset-introduction-seen'); }
+  catch (_) { return false; }
+}
 if (typeof document !== 'undefined') document.title = `驭课 Agent ${YK_APP_VER}`;
 function Splash({ onDone }) {
-  const full = React.useMemo(() => {
-    try {
-      const seen = localStorage.getItem('yk:splashVer');
-      if (seen !== YK_APP_VER) { localStorage.setItem('yk:splashVer', YK_APP_VER); return true; }
-    } catch (_) { /* localStorage 不可用则按日常快版 */ }
-    return false;
-  }, []);
   const [leaving, setLeaving] = React.useState(false);
   React.useEffect(() => {
-    const dwell = full ? 9200 : 1500;
-    const t1 = setTimeout(() => setLeaving(true), dwell);
+    try { localStorage.setItem('yk:asset-introduction-seen', '1'); } catch (_) { /* optional preference */ }
+    const t1 = setTimeout(() => setLeaving(true), 4000);
     return () => clearTimeout(t1);
-  }, [full]);
+  }, []);
   React.useEffect(() => {
     if (!leaving) return;
-    const t2 = setTimeout(onDone, 850);            // 等淡出动画结束再卸载
+    const t2 = setTimeout(onDone, 250);
     return () => clearTimeout(t2);
   }, [leaving, onDone]);
   return (
-    <div className={`yk-splash ${full ? 'is-full' : 'is-quick'} ${leaving ? 'is-leaving' : ''}`} onClick={() => setLeaving(true)}>
+    <div className={`yk-splash is-introduction ${leaving ? 'is-leaving' : ''}`} onClick={() => setLeaving(true)}>
       <svg className="yk-splash-mark" width="120" height="120" viewBox="0 0 100 100" aria-hidden="true">
         <circle className="d1" cx="42" cy="46" r="26" fill="none" stroke="#5BC5EE" strokeWidth="5" strokeLinecap="round" style={{ '--l': 164 }} />
         <path className="d2" d="M60 62 L86 30" fill="none" stroke="#5BC5EE" strokeWidth="5" strokeLinecap="round" style={{ '--l': 44 }} />
@@ -665,9 +663,8 @@ function Splash({ onDone }) {
         <circle className="sp" cx="42" cy="46" r="5" fill="#5BC5EE" />
       </svg>
       <div className="yk-splash-word">驭课 <span>Agent</span></div>
-      <div className="yk-splash-tag">AI 驱动 · 职业教育课程开发平台</div>
-      {full && <div className="yk-splash-bar"><i /></div>}
-      <span className="yk-splash-skip">点击任意处跳过</span>
+      <div className="yk-splash-tag">{YK_POSITIONING}</div>
+      <button className="yk-splash-skip" onClick={() => setLeaving(true)}>进入工作台</button>
     </div>
   );
 }
@@ -683,8 +680,9 @@ function HomeView({ notebooks, onSelect, onDelete, onCreateClick, onApiClick, on
         <HomeActions onHelp={onHelpClick} onApi={onApiClick} onCreate={onCreateClick} />
       </div>
       <section className="yk-home-hero">
-        <h2>我的课程</h2>
-        <p>每门课一张卡片 · 8 阶段进度一目了然 · 点击继续开发</p>
+        <h2>学校课程建设与更新工作台</h2>
+        <p>{YK_POSITIONING}</p>
+        <p>从资料开始建课，回到已有课程继续制作、审核或更新。</p>
       </section>
       <div className="yk-wall">
         <button className="yk-card yk-card-new" onClick={onCreateClick}>
@@ -745,9 +743,11 @@ function HomeView({ notebooks, onSelect, onDelete, onCreateClick, onApiClick, on
 export default function V2App() {
   const isDesktop = Boolean(api);
   const [notebooks, setNotebooks] = useState([]);
-  const [showSplash, setShowSplash] = useState(true);   // v4.5.0 开场屏（Splash 内部判首次/日常并自动落地）
+  const [showSplash, setShowSplash] = useState(shouldShowIntroduction);
   const [selectedNotebookId, setSelectedNotebookId] = useState(null);
   const [selectedNotebook, setSelectedNotebook] = useState(null);
+  const [contextReadyId, setContextReadyId] = useState(null);
+  const [contextLoadError, setContextLoadError] = useState('');
   // Phase-9：默认起点从 'framework' 改为 'schedule'
   // F100：起点集合含 material（备课空间永远可进），与 contracts.START_STAGES 同义
   const [workflowState, setWorkflowState] = useState({ currentStage: 'material', unlockedStages: ['material', 'schedule'] });
@@ -1090,6 +1090,7 @@ export default function V2App() {
     if (!notebookId) return;
     const loadSeq = notebookLoadSeqRef.current + 1;
     notebookLoadSeqRef.current = loadSeq;
+    setContextLoadError('');
     const loadStartedAt = Date.now();
     // 2026-08-10 延迟取证探针（老师反馈"延迟现象依然存在"）：逐个 IPC 记完成时刻 + 大 payload 记体积。
     //   慢调用（>300ms）与总耗时（>500ms）打 [perf:ctx] 日志，老师贴终端输出即可定位卡顿源。
@@ -1132,11 +1133,12 @@ export default function V2App() {
     if (performance.now() - perfT0 > 500) {
       console.log(`[perf:ctx] loadNotebookContext 总耗时 ${Math.round(performance.now() - perfT0)}ms（notebook=${notebookId}）`);
     }
-    if (loadSeq !== notebookLoadSeqRef.current) return;
+    if (loadSeq !== notebookLoadSeqRef.current || notebookId !== selectedNotebookIdRef.current) return;
     const [notebookRes, workflowRes, resourceRes, eventsRes, frameworkRes, lectureRes, pptRes, videoRes,
       scheduleRes, designRes, microVideoRes, reportRes] = responses;
-    if (!notebookRes?.success) {
-      window.alert(`加载笔记本失败：${notebookRes?.error || '未知错误'}`);
+    if (!notebookRes?.success || !workflowRes?.success) {
+      setContextLoadError(`课程状态加载失败：${notebookRes?.error || workflowRes?.error || '请重试'}`);
+      setContextReadyId(null);
       return;
     }
     const notebook = notebookRes.data;
@@ -1300,6 +1302,7 @@ export default function V2App() {
       // 拉取 schedule 相关 artifact 列表（含导出的 Word 文件）
       try {
         const listRes = await api.listArtifacts({ notebookId, stage: 'schedule' });
+        if (loadSeq !== notebookLoadSeqRef.current || notebookId !== selectedNotebookIdRef.current) return;
         if (listRes?.success) setScheduleArtifacts(arr(listRes.data));
       } catch (_) { /* ignore */ }
     }
@@ -1316,11 +1319,13 @@ export default function V2App() {
       }));
       try {
         const listRes = await api.listArtifacts({ notebookId, stage: 'design' });
+        if (loadSeq !== notebookLoadSeqRef.current || notebookId !== selectedNotebookIdRef.current) return;
         if (listRes?.success) setDesignArtifacts(arr(listRes.data));
       } catch (_) { /* ignore */ }
       // Phase-9.5：拉所有节课设计 + 累计学时
       try {
         const lessonsRes = await api.listDesignLessonsV2?.(notebookId);
+        if (loadSeq !== notebookLoadSeqRef.current || notebookId !== selectedNotebookIdRef.current) return;
         if (lessonsRes?.success) {
           setDesignLessons(arr(lessonsRes.data?.lessons));
           setDesignAccumulatedHours(Number(lessonsRes.data?.totalAccumulatedHours) || 0);
@@ -1363,6 +1368,7 @@ export default function V2App() {
     setLectureReview(null);
     // P1.1d 删除：setAgentLog 已下线（Agent 模式废弃）
     setReferenceContext(''); // 清除上一个课程的参考资料
+    setContextReadyId(notebookId);
     // P1.1d 删除（2026-05-17）：Agent 暂停状态加载已下线
   };
 
@@ -1418,6 +1424,7 @@ export default function V2App() {
   }, [isDesktop]);
 
   useEffect(() => {
+    setContextReadyId(null);
     if (!isDesktop || !selectedNotebookId) return;
     loadNotebookContext(selectedNotebookId);
   }, [isDesktop, selectedNotebookId]);
@@ -4264,6 +4271,11 @@ export default function V2App() {
 
       {!selectedNotebookId ? (
         <HomeView notebooks={notebooks} onSelect={setSelectedNotebookId} onDelete={deleteNotebookAction} onCreateClick={() => setShowCreate(true)} onApiClick={() => { loadApiForm(); setShowApi(true); }} onHelpClick={() => setShowHelp(true)} flowEntry={flowEntry} />
+      ) : contextReadyId !== selectedNotebookId ? (
+        <main className="v2-main" aria-busy={!contextLoadError} data-testid="course-context-loading">
+          <p role={contextLoadError ? 'alert' : 'status'}>{contextLoadError || '正在加载课程资料与确认状态…'}</p>
+          {contextLoadError && <button type="button" onClick={() => loadNotebookContext(selectedNotebookId)}>重新加载课程</button>}
+        </main>
       ) : flowEntry.view === 'flow' ? (
         <CourseFlowShell api={api} entry={flowEntry} workbench={{ shellProps, stageNodes }} />
       ) : lessonFirst ? (

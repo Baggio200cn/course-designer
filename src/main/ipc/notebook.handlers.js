@@ -17,6 +17,40 @@
 const { generateResearchSuggestions } = require('../services/research.service');
 const { slimNotebook, slimResult } = require('../services/notebook-slim.service');   // 2026-09-08 素材全文不出主进程
 const { resolveProviderConfig, createAiClientByConfig } = require('../api/provider-config');
+const materialWrite = require('../services/course-material-write.service');
+const { isDeepStrictEqual } = require('node:util');
+
+// Generic course edits may echo a rule snapshot, but must never adopt, replace,
+// or clear it. Strip unchanged snapshots too, so a concurrent adoption cannot
+// be overwritten by a stale whole-course form submission.
+function courseEditData(data, current = {}, { creating = false } = {}) {
+  const patch = { ...data };
+  if (creating && Array.isArray(patch.courseMaterials)) {
+    patch.courseMaterials = materialWrite.initialize(patch.courseMaterials);
+  }
+  // Course forms may echo a full or slimmed material list. They must never
+  // replace the source pool outside its version-checked save endpoint.
+  if (!creating && Object.prototype.hasOwnProperty.call(patch, 'courseMaterials')) {
+    const materials = current.courseMaterials || [];
+    const slimmed = slimNotebook({ courseMaterials: materials }).courseMaterials;
+    if (!isDeepStrictEqual(patch.courseMaterials, materials)
+        && !isDeepStrictEqual(patch.courseMaterials, slimmed)) {
+      throw Object.assign(new Error('素材池请在备课资料中保存；当前课程信息未保存，请保留修改并重新载入。'),
+        { code: 'MATERIALS_REVIEW_REQUIRED' });
+    }
+    delete patch.courseMaterials;
+  }
+  for (const key of ['normPack', 'normPackRef']) {
+    if (!Object.prototype.hasOwnProperty.call(patch, key)) continue;
+    if (!isDeepStrictEqual(patch[key] ?? null, current[key] ?? null)) {
+      const error = new Error('学校规则需先查看变化并确认采用，请通过学校规范入口操作。');
+      error.code = 'RULE_REVIEW_REQUIRED';
+      throw error;
+    }
+    delete patch[key];
+  }
+  return patch;
+}
 
 // D8b 诊断日志（2026-07-14）：首页空列表这类"现场消失型"故障，事后全靠它定位。
 //   写 userData/boot-diagnostic.log（追加、带时间戳）；日志自身失败绝不影响主流程。
@@ -41,11 +75,11 @@ function register(ipcMain, getDeps) {
     const { db, ensureNotebookWorkspaceState } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      const notebook = await db.createNotebook(data);
+      const notebook = await db.createNotebook(courseEditData(data, {}, { creating: true }));
       const hydrated = await ensureNotebookWorkspaceState(notebook);
       return { success: true, data: hydrated };
     } catch (error) {
-      return { success: false, error: error.message };
+      return { success: false, error: error.message, ...(error.code ? { code: error.code, noRetry: true } : {}) };
     }
   });
 
@@ -127,11 +161,13 @@ function register(ipcMain, getDeps) {
     try {
       if (!db) throw new Error('Database not initialized');
       if (!id) throw new Error('Notebook id missing');
-      const updated = await db.updateNotebook(Number(id), data);
+      const current = await db.getNotebookById(Number(id));
+      if (!current) return { success: false, error: 'Notebook not found', code: 'NOT_FOUND' };
+      const updated = await db.updateNotebook(Number(id), courseEditData(data, current));
       if (!updated) return { success: false, error: 'Notebook not found' };
       return { success: true, data: await ensureNotebookWorkspaceState(updated) };
     } catch (error) {
-      return { success: false, error: error.message };
+      return { success: false, error: error.message, ...(error.code ? { code: error.code, noRetry: true } : {}) };
     }
   });
 

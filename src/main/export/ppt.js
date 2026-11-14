@@ -597,7 +597,7 @@ async function exportCoursePpt({
 }) {
   // G4：导出前质检——block 级问题直接抛错，任何调用方（IPC/日志下载/脚本）都无法绕行。
   //   错误信息带问题页清单，老师端/脚本端可读，指向"重新生成问题页"而非静默出坏件。
-  const gateBlocks = checkPptPagesForExport(toList(pptPages), '导出前质检')
+  const gateBlocks = checkPptPagesForExport(toList(pptPages), '导出前质检', { courseTheme })
     .filter((it) => it.level === 'block');
   if (gateBlocks.length) {
     const brief = gateBlocks.map((it) => `[${it.where}] ${it.detail}`).join('；');

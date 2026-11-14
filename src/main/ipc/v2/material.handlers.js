@@ -13,6 +13,7 @@
  */
 const { shell } = require('../../host/electron');
 const courseCtxSvc = require('../../services/course-context.service');
+const materialWrite = require('../../services/course-material-write.service');
 const { resolveProviderConfig, createAiClientByConfig } = require('../../api/provider-config');
 
 const TYPE = 'course_context';
@@ -41,8 +42,9 @@ function register(ipcMain, getDeps) {
       const nb = await pickNotebook(db, ensureNotebookWorkspaceState, notebookId);
       if (!nb) return { success: false, error: 'Notebook not found' };
 
-      const materials = Array.isArray(payload.materials) ? payload.materials : [];
-      await db.updateNotebook(notebookId, { courseMaterials: materials });
+      if (!Array.isArray(payload.materials)) return { success: false, code: 'BAD_ARGS', error: '素材列表无效，未更改服务器内容。' };
+      const materials = payload.materials;
+      const saved = await materialWrite.replace(db, notebookId, materials, payload.expectedFingerprint);
       await scheduleIndexBuild(notebookId, materials);   // 2026-09-08 素材一变就补向量索引（Worker 里跑，不阻断保存）
       // 2026-08-27 老师反馈「完成此阶段，课程资料显示还是空」：素材此前只进 DB，
       //   磁盘 00-课程资料 从无副本 → 课程库按磁盘实况显示永远是空。
@@ -68,10 +70,10 @@ function register(ipcMain, getDeps) {
           }
         }
       } catch (e) { console.warn('[v2:saveCourseMaterials] 素材镜像落盘失败（不阻断保存）：' + e.message); }
-      return { success: true, data: { count: materials.length } };
+      return { success: true, data: { count: materials.length, materialsFingerprint: saved.fingerprint } };
     } catch (error) {
       console.error('[v2:saveCourseMaterials]', error);
-      return { success: false, error: error.message };
+      return { success: false, error: error.message, code: error.code };
     }
   });
 
@@ -339,6 +341,7 @@ function register(ipcMain, getDeps) {
           artifactId: artifact?.id || null,
           context: artifact?.content || null,
           confirmed: Boolean(artifact?.confirmed),
+          materialsFingerprint: materialWrite.fingerprint(nb.courseMaterials),
           materials: (Array.isArray(nb.courseMaterials) ? nb.courseMaterials : []).map((m) => require('../../services/notebook-slim.service').slimMaterial(m, { keepText: true })),   // 2026-09-08 编辑页要正文，不要 segments（1.9 MB）
         },
       };
@@ -468,8 +471,7 @@ function register(ipcMain, getDeps) {
       const text = String(body.text || body.content || body.markdown || '').trim();
       if (!text) return { success: false, error: '这个链接没抓到正文（可能需要登录或是纯图片页），请换一个来源' };
 
-      const list = Array.isArray(nb.courseMaterials) ? nb.courseMaterials.slice() : [];
-      list.push({
+      const saved = await materialWrite.append(db, notebookId, {
         kind: '网络素材·已确认',
         fileName: String(body.title || url).slice(0, 120),
         sourceUrl: url,
@@ -477,9 +479,9 @@ function register(ipcMain, getDeps) {
         chars: text.length,
         text,
       });
-      await db.updateNotebook(notebookId, { courseMaterials: list });
+      const list = saved.materials;
       await scheduleIndexBuild(notebookId, list);   // 2026-09-08 网址素材也进向量索引
-      return { success: true, data: { count: list.length, chars: text.length, title: (res && res.title) || '' } };
+      return { success: true, data: { count: list.length, chars: text.length, title: body.title || '', materialsFingerprint: saved.fingerprint } };
     } catch (e) {
       console.error('[v2:adoptWebMaterial]', e);
       return { success: false, error: e.message };

@@ -83,7 +83,7 @@ async function main() {
       },
       schedule: [
         { week: 1, session: 1, content: '导入新课·POP 海报案例', hours: 2, homework: 0, method: '讲授+案例' },
-        { week: 1, session: 2, content: '实操练习·POP 设计', hours: 2, homework: 1, method: '实训' },
+        { week: 1, session: 2, content: '实操练习·POP 设计', hours: 2, durationMinutes: 120, homework: 1, method: '实训' },
       ],
       evaluation: { rules: ['过程性 30%', '终结性 70%'] },
     };
@@ -94,6 +94,7 @@ async function main() {
     assertContains(text, '服装产品传播', '课程名');
     assertContains(text, '导入新课', '进度表第 1 行内容');
     assertContains(text, '实操练习', '进度表第 2 行内容');
+    assertContains(text, '2（120 分钟）', '第 2 节同时保留学时和实际分钟');
     assertContains(text, '讲授+案例', '授课方式');
     // 关键字段未落空
     assertNotContains(text, '[object Object]', '对象误 toString');

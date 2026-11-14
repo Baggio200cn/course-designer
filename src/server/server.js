@@ -49,6 +49,7 @@ const BASE = (process.env.YUKE_BASE || '/yuke').replace(/\/$/, '');
 const ADMIN_CODES = new Set(String(process.env.YUKE_ADMIN_CODES || 'YK-BAGGIO').split(',').map((x) => x.trim()).filter(Boolean));
 const REPORTS_DIR = () => { const d = path.join(ctx.DATA_ROOT, 'reports'); try { fs.mkdirSync(d, { recursive: true }); } catch (_) { /* ignore */ } return d; };
 // 2026-09-02 B7：夜跑暂停标记（与 scripts/deploy/nightly-report.js 的 PAUSE_FLAG 同一路径）
+const platformEvaluationActive = () => fs.existsSync(path.join(ctx.DATA_ROOT, 'platform-nightly-active'));
 const NIGHTLY_PAUSE_FLAG = () => path.join(ctx.DATA_ROOT, 'nightly-paused.flag');
 const nightlyPauseState = () => { try { return fs.existsSync(NIGHTLY_PAUSE_FLAG()) ? fs.readFileSync(NIGHTLY_PAUSE_FLAG(), 'utf8').trim() : ''; } catch (_) { return ''; } };
 const JOURNAL_UNITS = new Set(['yuke-web', 'yuke-worker', 'yuke-nightly', 'caddy']);   // 批 2：Worker 日志也能经管理面看   // 只许看这三个，防任意命令注入
@@ -602,6 +603,23 @@ async function handle(req, res) {
     }
     if (p.startsWith('/api/admin/')) {
       if (!ADMIN_CODES.has(sess.userId)) { json(res, 403, { __error: '需要管理员邀请码' }); return; }
+      if (p === '/api/admin/teaching-organizations') {
+        try {
+          const service = require('../main/services/school-assets.service');
+          if (req.method === 'GET') { json(res, 200, await service.administration()); return; }
+          if (req.method !== 'POST') { json(res, 405, { __error: '不支持的操作' }); return; }
+          const body = JSON.parse((await readBody(req, 16 * 1024)).toString('utf8') || '{}');
+          let data;
+          if (body.action === 'create') data = await service.provisionOrganization(sess.userId, body);
+          else if (body.action === 'member') {
+            const account = adminConsole.listAccounts().find(a => a.tenant === body.tenant);
+            if (!account || body.active === true && account.disabled) throw new Error('请选择已存在且启用的账号。');
+            data = await service.provisionMember(sess.userId, body);
+          } else throw new Error('操作无效。');
+          json(res, 200, { success: true, data });
+        } catch (e) { json(res, 400, { __error: e.message, code: e.code || 'BAD_ARGS' }); }
+        return;
+      }
       try { if (await adminConsole.handleApi({ p, u, req, res, sess, json })) return; } catch (e) { json(res, 200, { __error: '控制台：' + String(e && e.message || e) }); return; }
       if (p === '/api/admin/logs') {
         const unit = String(u.searchParams.get('unit') || 'yuke-web');
@@ -787,6 +805,9 @@ async function handle(req, res) {
       // 2026-09-02 B7：夜跑暂停/恢复开关（维护工程师拍板方案 B）。flag 文件 = 单一事实源，
       //   nightly-report.js 启动即检查；定时器照常触发但整趟跳过（零花费、零覆盖）。
       // 用户暂停同时约束手动入口；显式恢复后才允许补跑。
+      if (platformEvaluationActive() && (p === '/api/admin/nightly' || p.startsWith('/api/admin/nightly/'))) {
+        json(res, 410, { __error: '旧夜巡入口已退役。' }); return;
+      }
       if (p === '/api/admin/nightly/pause' && req.method === 'POST') {
         let reason = '';
         try { reason = String((JSON.parse((await readBody(req)).toString('utf8') || '{}')).reason || ''); } catch (_) { /* ignore */ }
@@ -799,6 +820,31 @@ async function handle(req, res) {
         try { if (fs.existsSync(NIGHTLY_PAUSE_FLAG())) fs.unlinkSync(NIGHTLY_PAUSE_FLAG()); } catch (e) { json(res, 500, { __error: '删除暂停标记失败：' + e.message }); return; }
         console.log('[admin/nightly] 已恢复（' + sess.userId + '）');
         json(res, 200, { paused: false }); return;
+      }
+      if (p === '/api/admin/evaluation/latest' && req.method === 'GET') {
+        const reports = REPORTS_DIR();
+        const active = platformEvaluationActive();
+        let latest = null;
+        try {
+          const receipts = fs.readdirSync(reports)
+            .filter(name => /^platform-eval-\d{4}-\d{2}-\d{2}\.json$/.test(name)).sort().reverse();
+          if (receipts.length) {
+            const file = receipts[0];
+            const day = file.slice(14, 24);
+            const receipt = JSON.parse(fs.readFileSync(path.join(reports, file), 'utf8'));
+            const summary = JSON.parse(fs.readFileSync(path.join(reports, 'evals', 'nightly-' + day, 'nightly-summary.json'), 'utf8'));
+            if (receipt.mode === 'evaluation-only' && receipt.evaluationAt === summary.at) {
+              latest = {
+                day, expected: summary.expected, counts: summary.counts,
+                complete: summary.complete === true && receipt.instrumentHealthy === true,
+                instrumentHealthy: receipt.instrumentHealthy === true,
+                calls: summary.budget?.calls ?? null,
+                rules: { commit: summary.rules?.commit || null, sourceFingerprint: summary.rules?.sourceFingerprint || null },
+              };
+            }
+          }
+        } catch (_) { /* no usable evaluation receipt */ }
+        json(res, 200, { active, latest }); return;
       }
       if (p === '/api/admin/nightly/state') {
         json(res, 200, { paused: !!nightlyPauseState(), since: nightlyPauseState() || null }); return;
@@ -851,7 +897,7 @@ async function handle(req, res) {
             env: { ...process.env, YUKE_DATA_ROOT: ctx.DATA_ROOT },
           });
           child.unref(); fs.closeSync(fd);
-          json(res, 200, { started: true, pid: child.pid, tip: '已启动当前流程检查及9题评测；新评测限时45分钟，语义结论待人工确认。进度看 GET /api/admin/nightly/log，完成后看 GET /morning' });
+          json(res, 200, { started: true, pid: child.pid, tip: '已启动当前流程检查及9题评测；新评测限时45分钟，语义结论待人工确认。进度看 GET /api/admin/nightly/log，完成后查看评测运行报告' });
         } catch (e) { json(res, 500, { __error: '触发失败：' + e.message }); }
         return;
       }
@@ -896,6 +942,9 @@ async function handle(req, res) {
       json(res, 404, { __error: 'no admin route' }); return;
     }
     // ── 晨报（登录即可看；角标状态按用户记"看到哪天"）───────────────────────
+    if (platformEvaluationActive() && (p === '/api/morning/status' || p === '/api/morning/seen')) {
+      json(res, 410, { latest: null, unseen: false }); return;
+    }
     if (p === '/api/morning/status') {
       const files = fs.existsSync(REPORTS_DIR()) ? fs.readdirSync(REPORTS_DIR()).filter((x) => /^morning-\d{4}-\d{2}-\d{2}\.html$/.test(x)).sort() : [];
       const latest = files.length ? files[files.length - 1].slice(8, 18) : null;
@@ -1145,7 +1194,16 @@ async function handle(req, res) {
       const fp = String(u.searchParams.get('p') || '');
       const up = ctx.userPaths(sess.userId);
       if (!fp || !inside(up.root, fp)) { json(res, 403, { __error: 'forbidden' }); return; }
-      if (!serveStatic(res, fp, { download: u.searchParams.get('dl') === '1' })) json(res, 404, { __error: 'not found' });
+      const download = u.searchParams.get('dl') === '1';
+      if (download && req.method === 'GET') {
+        res.once('finish', () => {
+          if (res.statusCode !== 200 || !res.writableFinished) return;
+          require('../main/services/teacher-retention-inventory.service')
+            .recordArchiveDownload(sess.userId, path.resolve(fp))
+            .catch(error => console.warn('[archive-download] receipt failed', error.code || 'UNKNOWN'));
+        });
+      }
+      if (!serveStatic(res, fp, { download })) json(res, 404, { __error: 'not found' });
       return;
     }
     json(res, 404, { __error: 'no route' }); return;
@@ -1153,6 +1211,9 @@ async function handle(req, res) {
 
   // 静态前端（未登录访问首页 → 登录页）
   if (p === '/morning' || p.startsWith('/morning/')) {
+    if (platformEvaluationActive()) {
+      json(res, 410, { __error: '旧晨报入口已撤下，评测结果请在评测管理中核对。' }); return;
+    }
     if (!sess) { res.writeHead(302, { Location: BASE + '/login.html?next=' + encodeURIComponent(BASE + p) }); res.end(); return; }
     const dir = REPORTS_DIR();
     const m = p.match(/^\/morning\/(\d{4}-\d{2}-\d{2})$/);
@@ -1174,7 +1235,7 @@ async function handle(req, res) {
 
 const server = http.createServer((req, res) => { handle(req, res).catch((e) => { try { json(res, 500, { __error: String(e && e.message || e) }); } catch (_) { /* ignore */ } }); });
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`[yuke-web] listening http://127.0.0.1:${PORT}${BASE}  handlers=${shim.handlers.size}  data=${ctx.DATA_ROOT}  dist=${WEB_DIST}`);
+  console.log(`[yuke-web] listening http://127.0.0.1:${server.address().port}${BASE}  handlers=${shim.handlers.size}  data=${ctx.DATA_ROOT}  dist=${WEB_DIST}`);
   autoImportFeedbackJsonl();
 });
 // 2026-09-30 部署准备：旧反馈台账 JSONL（代码目录 .claude/autopilot/）→ teacher_feedback，启动后自动导一次（免 ssh 跑脚本）。

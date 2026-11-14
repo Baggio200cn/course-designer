@@ -33,6 +33,8 @@ module.exports = async function testMicroAgent() {
   assert.equal(accepted.draft.shotDrafts[1].adopted.narration,'你的依据是什么？');assert(!accepted.draft.plan);
   const bundle=kit(accepted.draft,'按照这个开头的建议，请生成完整的提示词，脚本，分镜头的教学包，然后我们再讨论，确认后再输出，可以吗');
   assert.equal(bundle.turn.route,'package');assert.equal(kit(empty,'好的，我了解了，请你帮助我生成正式版的交付包，可以让我逐一进行浏览；').turn.route,'package');
+  assert.equal(kit(empty,'请直接起草完整的60秒教师口播片头制作包，安排分镜和逐镜口播。').turn.route,'package');
+  assert.equal(kit(empty,'先别起草完整制作包，只讨论分镜。').turn.writable,false);
   const evidence = [{sourceId:'11',quote:'学生依据客户反馈核对范围卡'},{sourceId:'12',quote:'先区分猜测、证据和已经确认的事实'}];
   await assert.rejects(full.execute('set_plan',{plan,evidence}),/先读取/);
   await full.execute('read_source',{id:'11'});await full.execute('read_source',{id:'12'});

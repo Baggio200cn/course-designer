@@ -217,7 +217,18 @@ async function main() {
   console.log(`\n— 真点 — data=${DATA} port=${PORT} out=${OUT}`);
   fs.mkdirSync(OUT, { recursive: true });
   fs.writeFileSync(path.join(DATA, 'invites.json'), JSON.stringify({ [CODE]: { name: '会话真点', quotaCNY: 100, createdAt: new Date().toISOString(), disabled: false } }, null, 2));
-  const child = spawn(process.execPath, [path.join(ROOT, 'src/server/server.js')], { env: { ...process.env, YUKE_DATA_ROOT: DATA, YUKE_PORT: String(PORT), YUKE_FLOW_PILOT: '*', YUKE_WORKER_POLL_MS: '500' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  // Seed an explicit membership in the isolated database used by the browser test.
+  const bootstrap = `(async () => {
+    const schools = require('./src/main/services/school-assets.service');
+    const { accountIdOf } = require('./src/server/context');
+    await schools.provisionOrganization('fixture-admin', { id: 'fixture-cmri', name: '中国移动人工智能研究室' });
+    await schools.provisionMember('fixture-admin', {
+      organizationId: 'fixture-cmri', tenant: accountIdOf(${JSON.stringify(CODE)}),
+      role: 'teacher', active: true, expectedRevision: 0,
+    });
+    require('./src/server/server');
+  })().catch(error => { console.error(error); process.exit(1); });`;
+  const child = spawn(process.execPath, ['-e', bootstrap], { cwd: ROOT, env: { ...process.env, YUKE_DATA_ROOT: DATA, YUKE_PG_URL: 'pglite://memory', YUKE_PORT: String(PORT), YUKE_FLOW_PILOT: '*', YUKE_WORKER_POLL_MS: '500' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let logs = ''; child.stdout.on('data', (d) => { logs += d; }); child.stderr.on('data', (d) => { logs += d; });
   const deadline = Date.now() + 60000; let up = false;
   while (Date.now() < deadline) { try { const r = await req('GET', '/healthz'); if (r.status === 200) { up = true; break; } } catch (_) { /* wait */ } await new Promise((r) => setTimeout(r, 400)); }
@@ -328,6 +339,9 @@ async function main() {
       `选包列表来自 v2:normPackList{notebookId}，只列本课看得到的（${npItems} 个：通用 / cmri-fde）——中国移动的课看不到广纺织包名（D 前拍板②）`);
     ok(await hit('[data-testid="normpack-apply-cmri-fde"]') === 'ok', '「选用」cmri-fde 按钮 elementFromPoint 命中');
     await page.click('[data-testid="normpack-apply-cmri-fde"]');
+    await page.getByTestId('normpack-review').waitFor();
+    ok(!(await ipc('notebook:getById', S.F, cookie)).normPackRef, '规则预览不写入课程');
+    await page.getByTestId('normpack-confirm').click();
     await page.waitForFunction(() => document.querySelector('[data-testid="flow-intake-normPack"]')?.getAttribute('data-state') === 'ok', null, { timeout: 20000 }).catch(() => {});
     ok(await page.getAttribute('[data-testid="flow-intake-normPack"]', 'data-state') === 'ok', '真点选包后清单「学校规范包」一项变绿（v2:courseFlowIntakeCheck 认 normPackRef）');
     ok(/已选用/.test(await page.textContent('[data-testid="normpack-tip"]').catch(() => '')) && /已选用/.test(await page.textContent('[data-testid="normpack-apply-cmri-fde"]')), '选包提示「已选用…」，按钮变「已选用」');

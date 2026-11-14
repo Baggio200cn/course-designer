@@ -5,6 +5,17 @@ const { createHash } = require('crypto');
 const { FIXTURE_DIR, courseFixture, loadApprovedAnchor } = require('./cases');
 const { evaluatePptReferenceGate } = require('../../src/main/services/ppt-reference-gate.service');
 
+function referenceEvidenceProblem(snapshot) {
+  if (snapshot.pendingEvidence) return `待补来源依据：${snapshot.pendingEvidence}`;
+  if (snapshot.course === 'gz') {
+    const evidence = snapshot.literaryEvidence;
+    if (!['edition', 'page', 'excerpt'].every(field => typeof evidence?.[field] === 'string' && evidence[field].trim())) {
+      return '广纺织课件参考缺少文学原文的版本、页码或摘录';
+    }
+  }
+  return null;
+}
+
 // Only a separately reviewed snapshot can supply references to a positive quality case.
 // Old generated/text anchors and the HTTP probe's synthetic course do not prove this approval.
 function referenceSnapshot(course, dir = FIXTURE_DIR) {
@@ -22,7 +33,16 @@ function referenceSnapshot(course, dir = FIXTURE_DIR) {
       !snapshot.references.every(ref => ref.confirmed === true && ref.sourceEvidence?.locator?.trim() && ref.sourceEvidence?.excerpt?.trim())) {
     throw new Error('课件参考缺少课程归属、确认状态、来源定位或摘录');
   }
-  return { references: snapshot.references, digest, confirmationRecord: approval.confirmationRecord };
+  const problem = referenceEvidenceProblem(snapshot);
+  if (problem) throw new Error(problem);
+  let references = snapshot.references;
+  if (course === 'gz') {
+    const { edition, page, excerpt } = snapshot.literaryEvidence;
+    references = references.map(ref => ref.purpose === 'content'
+      ? { ...ref, text: [ref.text, `文学来源：${edition}，页码：${page}\n原文摘录：${excerpt}`].filter(Boolean).join('\n\n') }
+      : ref);
+  }
+  return { references, digest, confirmationRecord: approval.confirmationRecord };
 }
 
 function inspectCase(c, { fixture = courseFixture, anchor = loadApprovedAnchor, references = referenceSnapshot } = {}) {
@@ -77,4 +97,4 @@ function noArtifactKind(r) {
       Array.isArray(r.calls) && !r.calls.length && /^课件参考闸门未过[：:]/.test(r.error || ''))) return 'fixture-blocked';
   return null;
 }
-module.exports = { referenceSnapshot, inspectCase, preflight, negativeControls, noArtifactKind };
+module.exports = { referenceEvidenceProblem, referenceSnapshot, inspectCase, preflight, negativeControls, noArtifactKind };

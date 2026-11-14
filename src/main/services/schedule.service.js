@@ -659,7 +659,13 @@ function normalizeSchedule(parsed, ctx = {}) {
         || (chapterSub && !rawChapter.includes('（') && !rawChapter.includes('(')
             ? `${chapterMain}（${chapterSub}）`
             : rawChapter);
+      const durationMinutes = ctx.strictHours && row?.durationMinutes != null && row.durationMinutes !== ''
+        ? Number(row.durationMinutes) : null;
+      if (durationMinutes !== null && (!Number.isSafeInteger(durationMinutes) || durationMinutes <= 0)) {
+        throw new Error(`第 ${i + 1} 行实际时长须为正整数分钟。`);
+      }
       return {
+        ...(durationMinutes !== null ? { durationMinutes } : {}),
         week: Number(row?.week) || i + 1,
         session: Number(row?.session) || i + 1,
         chapter: chapterMain,         // T4：聚合字段（'一'/'二'/...）

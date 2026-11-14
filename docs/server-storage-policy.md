@@ -42,6 +42,14 @@
 
 该政策的落地门槛包括：老师通知界面、原始到期时间字段、版本与依赖图、下载回执、删除审计、整库备份净化与恢复演练。在全部完成并验收前，教师文件到期清理保持关闭。
 
+### 隔离盘点与全量归档验证
+
+`python scripts/deploy/teacher-retention-audit.py plan manifest.json --date 2026-11-13` 读取结构化盘点并输出只读清单。清单使用 `schema: 1` 和 `objects`，逐对象提供唯一 `id`、带时区的 `firstStoredAt`、`copies`、`dependencies` 及 `deliveredReminderDays`。只有经权威记录核实了完整副本范围，才填 `inventoryComplete: true`；依赖尚未核实则省略 `dependencies`。到期对象即使显示 `eligible-for-review`，也只是进入人工审查。
+
+生产盘点入口为 `node scripts/deploy/teacher-retention-db-audit.js <账号标识> <课程ID>`。在服务器上使用服务现有的 `YUKE_PG_URL` 和 `YUKE_DATA_ROOT` 环境。数据库查询使用只读事务，输出只含盘点计数。共享计数以数据库中完全相同的路径为准，链接及未登记的副本需要另查。该入口没有执行清理，也没有核实通知送达、原始入库日期和备份副本。
+
+`python scripts/deploy/teacher-retention-audit.py verify-full old.tgz replacement.tgz exclusions.json` 对照两份隔离的全量 tar.gz 与明确的文件排除清单。它检查 gzip 完整性、归档成员名、保留文件内容和基本属性，并拒绝链接或重复成员。归档验证是恢复演练的前置检查；PostgreSQL、增量链和实际恢复仍需独立验证。
+
 ## 安装与验收（运维人员）
 
 1. 将本版代码部署到 `/opt/yuke/app`，确认所有发布入口使用共用锁，旧部署脚本不再按文件数量盲删备份。

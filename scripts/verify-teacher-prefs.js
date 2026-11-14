@@ -212,6 +212,8 @@ function partGolden() {
     const nCalls = Object.values(gold).reduce((a, v) => a + v.callCount, 0);
     ok(diff.length === 0, `只有停用 / 提议条目：${Object.keys(gold).length} 条链 ${nCalls} 个请求与金样 gz-full 逐字相等（6 条注入链的 prompt 同金样）${diff.length ? ' ← 不同：' + diff.join(', ') : ''}`);
   }
+  if (!E.error) ok(E.g.cases['gz-prefs-empty']['lecture-L1'].result.artifact.content.qualityMeta.sourceFingerprint === gold['lecture-L1'].result.artifact.content.qualityMeta.sourceFingerprint,
+    '停用 / 提议偏好不改变讲稿来源指纹');
   const W = capture('prefs');
   if (W.error) { ok(false, W.error); return; }
   const cur = W.g.cases['gz-prefs'];
@@ -241,8 +243,18 @@ function partGolden() {
   const resDiff = Object.keys(gold).filter((ch) => gold[ch].resultSha256 !== cur[ch].resultSha256);
   const nbOnly = ['setup', 'notebook'].every((ch) => JSON.stringify(stripKeys(gold[ch].result, /^teacherPrefs$/)) === JSON.stringify(stripKeys(cur[ch].result, /^teacherPrefs$/)));
   const reportOnlyTime = JSON.stringify(stripKeys(gold['report-L1'].result, TIME_DERIVED)) === JSON.stringify(stripKeys(cur['report-L1'].result, TIME_DERIVED));
-  ok(resDiff.every((ch) => ['setup', 'notebook', 'report-L1'].includes(ch)) && nbOnly && reportOnlyTime,
-    `产物 / 结论：除课程对象多了 teacherPrefs、报告里由假钟算出的耗时（pglite 写得多、取时间次数不同）外全部相等${resDiff.length ? '（不同的链：' + resDiff.join(' / ') + '）' : ''}`);
+  const lectureBefore = JSON.parse(JSON.stringify(gold['lecture-L1'].result));
+  const lectureAfter = JSON.parse(JSON.stringify(cur['lecture-L1'].result));
+  const beforeMeta = lectureBefore.artifact.content.qualityMeta;
+  const afterMeta = lectureAfter.artifact.content.qualityMeta;
+  ok(/^[a-f0-9]{64}$/.test(afterMeta.sourceFingerprint) && afterMeta.sourceFingerprint !== beforeMeta.sourceFingerprint,
+    '实际注入的生效偏好改变讲稿来源指纹，使旧稿需要复核');
+  // Only this exact provenance field may differ; still compare body and approval.
+  delete beforeMeta.sourceFingerprint;
+  delete afterMeta.sourceFingerprint;
+  const lectureOnlySource = JSON.stringify(lectureBefore) === JSON.stringify(lectureAfter);
+  ok(resDiff.every((ch) => ['setup', 'notebook', 'report-L1', 'lecture-L1'].includes(ch)) && nbOnly && reportOnlyTime && lectureOnlySource,
+    `产物 / 结论：仅课程偏好、报告计时及讲稿来源指纹允许变化，正文和确认态仍须相等${resDiff.length ? '（不同的链：' + resDiff.join(' / ') + '）' : ''}`);
   for (const d of [E.out, W.out]) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) { /* ignore */ } }
 }
 
@@ -324,8 +336,11 @@ function partWiring() {
   const walk = (d) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) walk(p); else if (/\.(js|jsx)$/.test(f.name)) srcFiles.push(p); } };
   walk(path.join(ROOT, 'src'));
   const callers = srcFiles.filter((p) => /prefsBlock\(/.test(stripComments(fs.readFileSync(p, 'utf8')))).map((p) => path.relative(ROOT, p).replace(/\\/g, '/'));
-  ok(/teacher-prefs\.service'\)\.prefsBlock\(notebook, \{ stage: \(opts && opts\.stage\) \|\| null/.test(kg) && JSON.stringify(callers.sort()) === JSON.stringify(['src/main/services/knowledge-graph.service.js', 'src/main/services/teacher-prefs.service.js']),
-    `注入唯一入口：prefsBlock 只被 knowledge-graph.contextInjectionText 调用（放在最后）——${callers.join('、')}`);
+  const lectureContext = stripComments(read('src/main/services/lecture-context.service.js'));
+  ok(/teacher-prefs\.service'\)\.prefsBlock\(notebook, \{ stage: \(opts && opts\.stage\) \|\| null/.test(kg)
+    && /prefsBlock\(notebook, \{ stage:'lecture', lessonNumber:ln \}\)/.test(lectureContext)
+    && JSON.stringify(callers.sort()) === JSON.stringify(['src/main/services/knowledge-graph.service.js', 'src/main/services/lecture-context.service.js', 'src/main/services/teacher-prefs.service.js']),
+    `偏好仅经通用上下文及当前课次讲稿上下文注入，讲稿固定lecture环节——${callers.join('、')}`);
   const sites = [];
   for (const p of srcFiles) {
     const t = stripComments(fs.readFileSync(p, 'utf8'));
@@ -335,8 +350,10 @@ function partWiring() {
   const want = { 'design.handlers.js': 'design', 'homework.handlers.js': 'homework', 'quiz.handlers.js': 'quiz', 'lesson.handlers.js': 'lecture', 'micro-video.handlers.js': 'video', 'ppt.handlers.js': 'ppt' };
   const okSites = real.filter((s) => { const w = want[path.basename(s.f)]; return w && new RegExp(`stage: '${w}'`).test(s.args); });
   const studio=real.filter(s=>s.f==='src/main/services/stage-unit-review.service.js' && /data\.book,ln,\{stage\}/.test(s.args));
-  ok(real.length===8 && okSites.length===7 && studio.length===1,
-    '原七处生成调用带本链固定环节；四环节审阅按当前课次和当前环节读取同一份老师偏好');
+  const lectureHandler = stripComments(read('src/main/ipc/v2/lesson.handlers.js'));
+  ok(real.length===7 && okSites.length===6 && studio.length===1
+    && /lecture-context\.service'\)\.build\(\{ notebook:nb, lessonNumber:Number\(lessonNumber\) \|\| 0, artifacts \}\)/.test(lectureHandler),
+    '六处通用生成调用带固定环节；讲稿经当前课次来源入口；四环节审阅按当前课次读取偏好');
   const reg = read('src/main/ipc/_registry.js');
   const h = read('src/main/ipc/v2/teacher-prefs.handlers.js');
   ok(/require\('\.\/v2\/teacher-prefs\.handlers'\)/.test(reg) && /v2TeacherPrefsHandlers\.register\(ipcMain, getDeps\)/.test(reg) && ['v2:teacherPrefsList', 'v2:teacherPrefsSave'].every((c) => h.includes(`ipcMain.handle('${c}'`)) && !/v2:teacherPrefs/.test(read('src/main/index.js')),

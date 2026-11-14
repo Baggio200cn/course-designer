@@ -222,18 +222,8 @@ await test('db.markDownstreamDirty(lecture) 精确传播到 quiz/homework/video/
     _writeData: (d) => Object.assign(fakeData, d),
   };
   // 把方法从 prototype 上扒下来 call 到 stub
-  const dbSrcPath = path.resolve(__dirname, '..', 'src', 'main', 'database', 'db-simple.js');
-  const dbSrc = fs.readFileSync(dbSrcPath, 'utf8');
-  // 提取 markDownstreamDirty 函数体（避免 require 整个 db-simple 触发 electron 依赖）
-  const match = dbSrc.match(/markDownstreamDirty\(notebookId,[^)]*\)\s*\{[\s\S]*?\n  \}/);
-  assert(match, '在 db-simple.js 没找到 markDownstreamDirty 实现');
-  // 用 Function 构造可执行版本（v4.8 第②批：函数体里 require 依赖图 v2/stage-graph，这里把 require 按 db-simple 所在目录解析后传进去）
-  const body = match[0].replace(/^markDownstreamDirty\([^)]+\)\s*\{/, '').replace(/\}$/, '');
-  const dbDir = path.dirname(dbSrcPath);
-  const req = (p) => require(path.resolve(dbDir, p));
-  const fn = new Function('require', 'notebookId', 'upstreamStage', 'reason', body);
-  const boundFn = fn.bind(stub, req);
-  const result = boundFn(999, 'lecture', 'test-trigger');
+  const { markDownstreamDirty } = require('../src/main/database/db-simple').prototype;
+  const result = markDownstreamDirty.call(stub, 999, 'lecture', 'test-trigger');
 
   assert(result.affected === 3, `应 3 个下游 artifact dirty（quiz/homework/video），实际：${result.affected}`);
   const dirtyIds = fakeData.artifacts.filter(a => a.dirty).map(a => a.id);
@@ -270,11 +260,7 @@ await test('markDownstreamDirty 真行为：homework 改了只脏 report；mater
     { id: 9, notebookId: 8, stage: 'video', type: 'video_prompt' },
   ] };
   const stub = { _readData: () => JSON.parse(JSON.stringify(fake)), _writeData: (d) => Object.assign(fake, d) };
-  const dbSrcPath = path.resolve(__dirname, '..', 'src', 'main', 'database', 'db-simple.js');
-  const m = fs.readFileSync(dbSrcPath, 'utf8').match(/markDownstreamDirty\(notebookId,[^)]*\)\s*\{[\s\S]*?\n  \}/);
-  const body = m[0].replace(/^markDownstreamDirty\([^)]+\)\s*\{/, '').replace(/\}$/, '');
-  const req = (p) => require(path.resolve(path.dirname(dbSrcPath), p));
-  const fn = new Function('require', 'notebookId', 'upstreamStage', 'reason', body).bind(stub, req);
+  const fn = require('../src/main/database/db-simple').prototype.markDownstreamDirty.bind(stub);
   const r1 = fn(7, 'homework', 'hw');
   assert(r1.affected === 1 && fake.artifacts.find((a) => a.id === 5).dirty === true, `homework → 只有 report 脏，实际 affected=${r1.affected}`);
   assert(!fake.artifacts.find((a) => a.id === 4).dirty, 'video 不依赖 homework，不该脏（旧线性实现会误标）');
@@ -492,15 +478,13 @@ await test('package.json 含 verify:release（gate + build 串联）', () => {
 // ── 13. v4.3.3 Codex Round 9 防回归（README 同步 + api 缺失降级）────────────
 console.log('\n【13】Round 9 治理收口·README 一致 + 完整降级');
 
-await test('README 主文档同步 verify:integration 测试数（≥ 35，不再是老 25）', () => {
+await test('README 主文档提供集成验证入口和当次结果口径，不固化历史通过数', () => {
   const readme = fs.readFileSync(path.resolve(__dirname, '..', 'README.md'), 'utf8');
   // 不应再出现 "verify:integration ... 25/25" 的老描述
   const oldDesc = /verify:integration[^\n]{0,80}25\s*\/\s*25/;
   assert(!oldDesc.test(readme), 'README 仍写 verify:integration 25/25（应至少 35）');
-  // v4.3.3 Round 19+：integration 已增长到 117，断言改为"动态 N/N 且 N≥35"，
-  // 不再写死 35（避免每轮新增断言后这条门禁误报）
-  const m = readme.match(/verify:integration[^\n]{0,200}?(\d+)\s*\/\s*\1/);
-  assert(m && Number(m[1]) >= 35, 'README 没写 verify:integration N/N（N 需 ≥ 35）');
+  assert(/npm run verify:integration/.test(readme), 'README 缺集成验证命令');
+  assert(/实际通过数以当次运行输出为准/.test(readme), 'README 必须明确通过数来自实际运行');
 });
 
 await test('README 主文档把 verify:release 写进主推荐（不只 verify:gate）', () => {
@@ -1837,9 +1821,9 @@ await test('codex#1 · quiz/homework 保存把 confirmed 置回 false + 列表�
   const dir = path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2');
   const quiz = fs.readFileSync(path.resolve(dir, 'quiz.handlers.js'), 'utf8');
   const hw = fs.readFileSync(path.resolve(dir, 'homework.handlers.js'), 'utf8');
-  assert(/updateArtifact\(quizId, \{ content, metadata, title, status: 'draft', confirmed: false \}\)/.test(quiz),
+  assert(/updateArtifact\(quizId, \{ content, metadata, title, status: 'draft', confirmed: false \}, revisionOptions\)/.test(quiz),
     'quizSave 编辑分支未把 confirmed 置回 false');
-  assert(/updateArtifact\(homeworkId, \{ content, metadata, title, status: 'draft', confirmed: false \}\)/.test(hw),
+  assert(/updateArtifact\(homeworkId, \{ content, metadata, title, status: 'draft', confirmed: false \}, revisionOptions\)/.test(hw),
     'homeworkSave 编辑分支未把 confirmed 置回 false');
   assert(/confirmed: isArtifactConfirmed\(a\)/.test(quiz) && /isArtifactConfirmed.*contracts/s.test(quiz),
     'quizList 仍读裸 confirmed 字段（未用 isArtifactConfirmed）');
@@ -1874,8 +1858,8 @@ await test('codex复审#1 · quiz/homework 保存 markDownstreamDirty + autoSave
   const hwH = fs.readFileSync(path.resolve(ipc, 'homework.handlers.js'), 'utf8');
   const quizU = fs.readFileSync(path.resolve(ui, 'QuizStage.jsx'), 'utf8');
   const hwU = fs.readFileSync(path.resolve(ui, 'HomeworkStage.jsx'), 'utf8');
-  assert(/markDownstreamDirty\(notebookId, 'quiz', 'quiz-edited'\)/.test(quizH), 'quizSave 未标下游 dirty');
-  assert(/markDownstreamDirty\(notebookId, 'homework', 'homework-edited'\)/.test(hwH), 'homeworkSave 未标下游 dirty');
+  assert(/markDownstreamDirty\(notebookId, 'quiz', 'quiz-edited', \[Number\(metadata.lessonNumber\)\]\)/.test(quizH), 'quizSave 未按课次标记下游 dirty');
+  assert(/markDownstreamDirty\(notebookId, 'homework', 'homework-edited', \[Number\(metadata.lessonNumber\)\]\)/.test(hwH), 'homeworkSave 未按课次标记下游 dirty');
   // autoSave 成功后调 onStageDataChanged（不止 confirm）
   assert(/已自动保存（quiz[\s\S]{0,300}onStageDataChanged\?\.\(\)/.test(quizU), 'QuizStage autoSave 未通知父级刷新');
   assert(/已自动保存（homework[\s\S]{0,300}onStageDataChanged\?\.\(\)/.test(hwU), 'HomeworkStage autoSave 未通知父级刷新');

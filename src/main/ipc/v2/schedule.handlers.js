@@ -15,6 +15,7 @@
  */
 
 const path = require('path');
+const { isDeepStrictEqual } = require('node:util');
 const { dialog } = require('../../host/electron');
 const scheduleSvc = require('../../services/schedule.service');
 const { resolveProviderConfig, createAiClientByConfig } = require('../../api/provider-config');
@@ -347,7 +348,16 @@ function register(ipcMain, getDeps) {
       // 如有 artifactId，更新；否则新建 draft
       let artifact;
       if (artifactId && db.updateArtifact) {
-        artifact = await db.updateArtifact(artifactId, { content: normalized, status: 'draft' });
+        const current = await db.getArtifactById(artifactId);
+        if (!current || current.type !== 'schedule_table' || Number(current.notebookId) !== notebookId || current.status === 'deleted') {
+          return { success: false, error: '找不到本课程的教学进度表。' };
+        }
+        const metadata = { ...current.metadata };
+        if (current.status === 'confirmed') {
+          try { metadata.scheduleBeforeEdit = scheduleSvc.normalizeFromUserEdit(current.content, ctx); }
+          catch (_) { delete metadata.scheduleBeforeEdit; }
+        }
+        artifact = await db.updateArtifact(artifactId, { content: normalized, status: 'draft', metadata });
       } else {
         artifact = await db.createArtifact({
           notebookId,
@@ -441,15 +451,57 @@ function register(ipcMain, getDeps) {
         return { success: false, error: 'db.updateArtifact 不存在（数据库版本不兼容）' };
       }
 
+      const current = typeof db.getArtifactById === 'function' ? await db.getArtifactById(artifactId) : null;
+      if (typeof db.getArtifactById === 'function' && (!current || current.type !== 'schedule_table' || Number(current.notebookId) !== notebookId || current.status === 'deleted')) {
+        return { success: false, error: '找不到本课程的教学进度表。' };
+      }
+      const { scheduleBeforeEdit, ...metadata } = current?.metadata || {};
+      const { version } = require('../../services/artifact-revision.service');
+      // Normalization regenerates audit timestamps, independent of teacher edits.
+      const scheduleForComparison = ({ _stats, _fabricationAudit, _importAudit, ...value }) => ({
+        ...value,
+        schedule: value.schedule.map(({ durationMinutes, ...row }) => row),
+      });
+      let scopedLessons = null;
+      let homeworkLessons = [];
+      if (Array.isArray(scheduleBeforeEdit?.schedule) && Array.isArray(current?.content?.schedule) &&
+          isDeepStrictEqual(scheduleForComparison(scheduleBeforeEdit), scheduleForComparison(current.content))) {
+        scopedLessons = current.content.schedule.filter((row, index) =>
+          row.durationMinutes !== scheduleBeforeEdit.schedule[index].durationMinutes).map(row => Number(row.session));
+      } else if (Array.isArray(scheduleBeforeEdit?.schedule) && Array.isArray(current?.content?.schedule)) {
+        const withoutHomework = value => ({
+          ...scheduleForComparison(value),
+          schedule: value.schedule.map(({ homework, ...row }) => row),
+        });
+        if (isDeepStrictEqual(withoutHomework(scheduleBeforeEdit), withoutHomework(current.content))) {
+          scopedLessons = [];
+          homeworkLessons = current.content.schedule.filter((row, index) =>
+            row.homework !== scheduleBeforeEdit.schedule[index].homework).map(row => Number(row.session));
+        }
+      }
+
+      if (homeworkLessons.length) {
+        const { getArtifactLessonNumber } = require('../../v2/artifact-lesson');
+        const affected = (await db.listArtifacts({ notebookId })).filter(item =>
+          item.status !== 'deleted' && (item.stage === 'report' ||
+            (item.stage === 'homework' && homeworkLessons.includes(getArtifactLessonNumber(item)))));
+        for (const item of affected) {
+          await db.updateArtifact(item.id, {
+            dirty: true, dirtyReason: 'schedule-homework-count-changed', dirtyAt: new Date().toISOString(),
+          }, { expectedRevision: version(item) });
+        }
+      }
+
       const artifact = await db.updateArtifact(artifactId, {
+        ...(scheduleBeforeEdit ? { metadata } : {}),
         confirmed: true,
         status: 'confirmed',
         confirmedAt: new Date().toISOString(),
-      });
+      }, current ? { expectedRevision: version(current) } : undefined);
 
       // v4.3.3 Codex #5：上游 schedule 改 → 整条下游链全标 dirty
-      if (typeof db.markDownstreamDirty === 'function') {
-        try { await db.markDownstreamDirty(notebookId, 'schedule', 'schedule-confirmed'); } catch (_) {}
+      if (typeof db.markDownstreamDirty === 'function' && (scopedLessons === null || scopedLessons.length)) {
+        try { await db.markDownstreamDirty(notebookId, 'schedule', 'schedule-confirmed', scopedLessons); } catch (_) {}
       }
 
       // ══════════════════════════════════════════════════════════════════

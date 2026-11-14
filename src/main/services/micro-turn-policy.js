@@ -23,7 +23,7 @@ function turnPolicy(message, draft, mode, choices) {
   // Teachers usually ask for concrete openings, without saying “方向”.
   const askOptions = /(?:给我|帮我|请|列出|写|来|提供|设计|起草|生成|出|想)[^。！？；]{0,12}(?:两|二|三|[23])(?:个|种|版|条|套)(?:不同的?)?(?:教师|老师)?(?:口播)?(?:类)?(?:的)?(?:开场|开头|片头)/u;
   if (askOptions.test(plain) && !/(?:不(?:用|要|必|是)|请勿|先别|别|如果|假如).{0,15}(?:给|写|出|来|提供|设计|起草|生成|想)/u.test(plain)) return decision('directions');
-  const explicitPack = /(?:请(?:你)?(?:帮助我|帮我)?|帮我|替我|麻烦你|^)(?:先|现在)?(?:生成|整理|编写|制作|出|做)(?:[^。！？；;]{0,85}?)(?:制作包|教学包|交付包|片头包|完整方案|完整包)/.test(plain);
+  const explicitPack = /(?:请(?:你)?(?:帮助我|帮我)?|帮我|替我|麻烦你|^)(?:(?:先|现在|直接)\s*)*(?:生成|整理|编写|起草|制作|出|做)(?:[^。！？；;]{0,85}?)(?:制作包|教学包|交付包|片头包|完整方案|完整包)/.test(plain);
   if (explicitPack && !/(?:先别|不要|暂不|不必|不用|别|请勿)(?:.{0,5})(?:生成|写|制作|整理|改)|只(?:讨论|聊聊)|如果|要不要|是否应该/.test(plain)) return decision('package');
   const clauses = plain.split(/[，,。；;！!\n]/u).map(s => s.trim()).filter(Boolean);
   // A global hold outranks every positive clause; a protected field ("不要改分镜") does not veto writing a different field.

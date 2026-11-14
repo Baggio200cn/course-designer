@@ -20,4 +20,13 @@ async function resolve(db, notebookId, lessonNumber) {
   const imagePath = String(cover?.imagePath || '');
   return imagePath && fs.existsSync(imagePath) ? imagePath : '';
 }
-module.exports = { resolve };
+async function durationMinutes(db, notebookId, lessonNumber) {
+  if (!db || !Number(lessonNumber)) return null;
+  const context = require('./lecture-context.service');
+  const schedule = context.latest(await db.listArtifacts({ notebookId: Number(notebookId) }), 'schedule_table');
+  const rows = schedule?.content?.schedule;
+  if (!context.valid(schedule) || !Array.isArray(rows)) return null;
+  const minutes = rows.find(row => Number(row.session) === Number(lessonNumber))?.durationMinutes;
+  return Number.isSafeInteger(minutes) && minutes > 0 ? minutes : null;
+}
+module.exports = { resolve, durationMinutes };

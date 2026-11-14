@@ -444,6 +444,60 @@ function resolveCourseContext({ notebook = null, courseContext = {} } = {}) {
   return merged;
 }
 
+function buildScheduleHint(scheduleData, lessonNumber) {
+  if (scheduleData) {
+    const chapters = [];
+    const seen = new Set();
+    (scheduleData.schedule || []).forEach((row) => {
+      if (row.chapter && !seen.has(row.chapter)) {
+        chapters.push(row.chapter);
+        seen.add(row.chapter);
+      }
+    });
+    // ══════════════════════════════════════════════════════════════════════
+    // 2026-08-06 根因修复：本节在进度表里那一行，必须整行喂给 AI。
+    //   旧代码只从整张进度表里提了一个 chapter 列表（"一 / 二 / 三…"），
+    //   老师写在结构表里的这些全被扔掉：
+    //     · content        课次标题（刚在上一站从 xlsx 抢回来的）
+    //     · chapterTitle   篇名（带思政主线，如「观潮篇：追时代·赶潮流·练技能」）
+    //     · materialDetail 具体教学内容说明 ← 老师亲手写的、信息量最大的一列
+    //     · method         老师指定的授课方式
+    //     · homework       作业次数
+    //   结果就是：进度表阶段千辛万苦锚定住的内容，到教学设计阶段 AI 又开始自由发挥。
+    //   同一个病晚一站再犯——教训是：**上游修好的字段，要沿着链路逐站确认有没有被消费**。
+    const _n = Number(lessonNumber) || 0;
+    const _row = (scheduleData.schedule || []).find((r) => Number(r?.session) === _n) || null;
+    const rowLines = [];
+    if (_row) {
+      rowLines.push('', `### 本节在老师进度表里的原始记录（第 ${_n} 次课）—— 这是本节内容的唯一依据`);
+      if (_row.chapterTitle) rowLines.push(`- 所属篇章：${_row.chapterTitle}`);
+      if (_row.content) rowLines.push(`- 课次标题（**逐字沿用，不得改写**）：${_row.content}`);
+      if (_row.materialDetail) rowLines.push(`- 老师写的具体教学内容说明：${_row.materialDetail}`);
+      if (_row.method) rowLines.push(`- 老师指定的授课方式（**必须沿用**）：${_row.method}`);
+      if (Number(_row.homework) > 0) rowLines.push(`- 本节作业次数：${_row.homework}`);
+      if (_row.hours) rowLines.push(`- 本节学时：${_row.hours}`);
+      if (_row.durationMinutes) rowLines.push(`- 本节实际时长：${_row.durationMinutes} 分钟`);
+      rowLines.push(
+        '',
+        '⚠ 铁律：本节教学内容必须落在上面「具体教学内容说明」划定的范围内展开——',
+        '你的工作是把这段说明**细化成可执行的课堂环节**，不是另起炉灶重新定主题。',
+        '授课方式沿用老师指定的那套，不要换成你认为更好的。',
+      );
+    } else if (_n > 0) {
+      rowLines.push('', `（进度表里没有第 ${_n} 次课的记录，请严格按上方"本节主题"展开，不要引入进度表里没有的主题）`);
+    }
+
+    return [
+      '## 上游进度表参考',
+      `章节：${chapters.join(' / ') || '（未分章节）'}`,
+      scheduleData.experimentTopics?.length ? `实训类目：${scheduleData.experimentTopics.join(' / ')}` : '',
+      scheduleData.objective ? `进度表的整体目标：${scheduleData.objective}` : '',
+      ...rowLines,
+    ].filter(Boolean).join('\n');
+  }
+  return '';
+}
+
 async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = null, courseContext = {}, notebook = null, teacherInstruction = '', courseMaterials = [] }) {
   if (!aiClient || typeof aiClient.chatJson !== 'function') {
     return { success: false, error: '未提供有效的 AI 客户端（缺少 chatJson 方法）' };
@@ -474,7 +528,10 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
   if (minutesPerHour <= 0) {
     return { success: false, error: '缺少"1 学时分钟数"（minutesPerHour）。请到「⓪ 备课空间 → 课程基本信息」填写学校标准（如 40 / 45 / 50），选学校预设可一次带出。' };
   }
-  const totalMin = hourCheck.total * minutesPerHour;
+  const scheduleRow = scheduleData?.schedule?.find(row => Number(row.session) === Number(lessonMeta.lessonNumber));
+  const scheduledMinutes = scheduleRow?.durationMinutes;
+  const hasScheduledMinutes = Number.isSafeInteger(scheduledMinutes) && scheduledMinutes > 0;
+  const totalMin = hasScheduledMinutes ? scheduledMinutes : hourCheck.total * minutesPerHour;
 
   const ctxLines = [
     `课程名称：${courseName}`,
@@ -485,7 +542,7 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
     `本节主题：${lessonMeta.topic}`,
     lessonMeta.chapter ? `对应章节：${lessonMeta.chapter}` : '',
     lessonMeta.weekRange ? `周次范围：${lessonMeta.weekRange}` : '',
-    `本节学时：理论 ${hourCheck.theory} + 实践 ${hourCheck.practice} = ${hourCheck.total} 学时（按 1 学时 = ${minutesPerHour} 分钟换算 = ${totalMin} 分钟）`,
+    `本节学时：理论 ${hourCheck.theory} + 实践 ${hourCheck.practice} = ${hourCheck.total} 学时${hasScheduledMinutes ? `（进度表指定本节实际时长：${totalMin} 分钟）` : `（按 1 学时 = ${minutesPerHour} 分钟换算 = ${totalMin} 分钟）`}`,
     `⚠ 重要：本课程 1 学时 = ${minutesPerHour} 分钟（学校标准，不要假设 45 或 90）`,
     fivePhase
       ? '⚠ 本设计仅覆盖【这一节课】，不要写整门课的内容！教学目标 / 重难点 / 5 段法 / 考核都围绕本节展开。'
@@ -518,55 +575,7 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
 
   // 如有进度表，把章节结构 + 实训类目作为参考喂给 AI
   let scheduleHint = '';
-  if (scheduleData) {
-    const chapters = [];
-    const seen = new Set();
-    (scheduleData.schedule || []).forEach((row) => {
-      if (row.chapter && !seen.has(row.chapter)) {
-        chapters.push(row.chapter);
-        seen.add(row.chapter);
-      }
-    });
-    // ══════════════════════════════════════════════════════════════════════
-    // 2026-08-06 根因修复：本节在进度表里那一行，必须整行喂给 AI。
-    //   旧代码只从整张进度表里提了一个 chapter 列表（"一 / 二 / 三…"），
-    //   老师写在结构表里的这些全被扔掉：
-    //     · content        课次标题（刚在上一站从 xlsx 抢回来的）
-    //     · chapterTitle   篇名（带思政主线，如「观潮篇：追时代·赶潮流·练技能」）
-    //     · materialDetail 具体教学内容说明 ← 老师亲手写的、信息量最大的一列
-    //     · method         老师指定的授课方式
-    //     · homework       作业次数
-    //   结果就是：进度表阶段千辛万苦锚定住的内容，到教学设计阶段 AI 又开始自由发挥。
-    //   同一个病晚一站再犯——教训是：**上游修好的字段，要沿着链路逐站确认有没有被消费**。
-    const _n = Number(lessonMeta.lessonNumber) || 0;
-    const _row = (scheduleData.schedule || []).find((r) => Number(r?.session) === _n) || null;
-    const rowLines = [];
-    if (_row) {
-      rowLines.push('', `### 本节在老师进度表里的原始记录（第 ${_n} 次课）—— 这是本节内容的唯一依据`);
-      if (_row.chapterTitle) rowLines.push(`- 所属篇章：${_row.chapterTitle}`);
-      if (_row.content) rowLines.push(`- 课次标题（**逐字沿用，不得改写**）：${_row.content}`);
-      if (_row.materialDetail) rowLines.push(`- 老师写的具体教学内容说明：${_row.materialDetail}`);
-      if (_row.method) rowLines.push(`- 老师指定的授课方式（**必须沿用**）：${_row.method}`);
-      if (Number(_row.homework) > 0) rowLines.push(`- 本节作业次数：${_row.homework}`);
-      if (_row.hours) rowLines.push(`- 本节学时：${_row.hours}`);
-      rowLines.push(
-        '',
-        '⚠ 铁律：本节教学内容必须落在上面「具体教学内容说明」划定的范围内展开——',
-        '你的工作是把这段说明**细化成可执行的课堂环节**，不是另起炉灶重新定主题。',
-        '授课方式沿用老师指定的那套，不要换成你认为更好的。',
-      );
-    } else if (_n > 0) {
-      rowLines.push('', `（进度表里没有第 ${_n} 次课的记录，请严格按上方"本节主题"展开，不要引入进度表里没有的主题）`);
-    }
-
-    scheduleHint = [
-      '## 上游进度表参考',
-      `章节：${chapters.join(' / ') || '（未分章节）'}`,
-      scheduleData.experimentTopics?.length ? `实训类目：${scheduleData.experimentTopics.join(' / ')}` : '',
-      scheduleData.objective ? `进度表的整体目标：${scheduleData.objective}` : '',
-      ...rowLines,
-    ].filter(Boolean).join('\n');
-  }
+  scheduleHint = buildScheduleHint(scheduleData, lessonMeta.lessonNumber);
 
   // ══════════════════════════════════════════════════════════════════════
   // 2026-08-07（B 项）：从**教师备课空间**按本节主题检索素材。
@@ -590,6 +599,7 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
   } catch (e) { console.warn('[design.service] 单位声明渲染失败：' + e.message); }
 
   let materialBlock = '';
+  let supplied = [];
   try {
     const retrieval = require('./textbook-retrieval.service');
     const hit = await retrieval.retrieveForLessonAsync(courseMaterials, {
@@ -600,6 +610,7 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
       lessonNumber: Number(lessonMeta.lessonNumber) || 0,   // 2026-10-03 老师拍板 A：别节编号素材不参与（设计是课件的上游，串节从这里开始）
     }, { maxChars: 2200, purposes: ['content', 'example'] });
     if (hit.ok && hit.passages.length) {
+      supplied = require('./product-lineage.service').suppliedPassages(courseMaterials, hit.passages);
       const NL = String.fromCharCode(10);
       materialBlock = [
         '## 备课空间素材节选（本节相关，来自老师自己上传的资料）',
@@ -691,7 +702,7 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
   });
 
   // v4.3.3 Codex Round 10 P1.2：data.product 是新主路径 · design 保留作 legacy alias
-  return { success: true, data: { product: design, design, raw: rawText, parseAttempts: got.attempts, parseFailures: got.parseFailures } };
+  return { success: true, data: { product: design, design, supplied, raw: rawText, parseAttempts: got.attempts, parseFailures: got.parseFailures } };
 }
 
 // ── 导入已有教学设计：忠实结构化（不是生成）────────────────────────────────
@@ -924,3 +935,21 @@ module.exports = {
   DESIGN_MAX_ATTEMPTS,
   _internal: { parseDesignJson, parseDesignJsonStrict, chatDesignJson, normalizeDesign, loadPrompt },
 };
+
+module.exports.buildScheduleHint = buildScheduleHint;
+
+function projectCourseContext(content) {
+  const resources = content?.courseResources || {};
+  const program = content?.programContext || {};
+  const joined = value => Array.isArray(value) ? value.filter(Boolean).join('、') : '';
+  return {
+    softwareTools: joined(resources.softwareTools),
+    industryScenarios: joined(resources.industryScenarios),
+    textbook: resources.textbook || '',
+    jobTargets: joined(program.supportedJobRoles),
+    totalHours: content?.totalHours ? Number(content.totalHours) : null,
+    prerequisiteCourses: joined(program.prerequisiteCourses),
+    referencedStandard: resources.referencedStandard || '',
+  };
+}
+module.exports.projectCourseContext = projectCourseContext;

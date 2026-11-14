@@ -177,4 +177,45 @@ async function markNotebook(db, notebookId) {
   return true;
 }
 
-module.exports = { KINDS, JSONL_FILES, pgOn, mayHaveFeedback, markNotebook, jsonlDir, jsonlPath, currentTenant, ensureTable, record, list, readJsonl, recordFromRow, rowFromRecord };
+// Rule candidates can cite only a concrete sample edit recorded for the
+// authenticated teacher and course. Older unversioned rows remain readable
+// through list(), but cannot serve as evidence for a reusable rule.
+async function ruleEvidence(db, { notebookId, feedbackId }) {
+  if (!pgOn() || db?.kind !== 'pg' || !db.tenant) return null;
+  if (![notebookId, feedbackId].every(id => Number.isSafeInteger(id) && id > 0)) return null;
+  if (!(await tableExists())) return null;
+  const { rows: [row] } = await pg().query(
+    `SELECT * FROM teacher_feedback
+     WHERE tenant = $1 AND notebook_id = $2 AND id = $3 AND kind = 'sample_edit'`,
+    [db.tenant, notebookId, feedbackId],
+  );
+  return evidenceFromRow(row);
+}
+
+function evidenceFromRow(row) {
+  const revisions = row?.meta?.revisionEvidence || row?.meta;
+  const before = revisions?.before;
+  const after = revisions?.after;
+  if (row?.meta?.action !== 'approveSample' || row.meta.hasReason !== true || !row.text?.trim()
+    || !row.stage || !row.lesson_number || !row.artifact_id
+    || ![before, after].every(item => Number.isSafeInteger(item?.artifactId) && item.artifactId > 0
+      && /^[a-f0-9]{40}$/.test(item.hash))
+    || before.hash === after.hash || (!row.meta.revisionEvidence && Number(row.artifact_id) !== after.artifactId)) return null;
+  return {
+    feedbackId: Number(row.id), notebookId: Number(row.notebook_id), stage: row.stage, lessonNumber: row.lesson_number,
+    reason: row.text.trim(), recordedAt: isoOf(row.created_at),
+    before: { artifactId: before.artifactId, hash: before.hash },
+    after: { artifactId: after.artifactId, hash: after.hash },
+  };
+}
+
+async function listRuleEvidence(db, notebookId) {
+  if (!pgOn() || db?.kind !== 'pg' || !db.tenant || !(await tableExists())) return [];
+  const { rows } = await pg().query(
+    `SELECT * FROM teacher_feedback WHERE tenant=$1 AND notebook_id=$2 AND kind='sample_edit'
+     ORDER BY id DESC LIMIT 100`, [db.tenant, notebookId],
+  );
+  return rows.map(evidenceFromRow).filter(Boolean);
+}
+
+module.exports = { KINDS, JSONL_FILES, pgOn, mayHaveFeedback, markNotebook, jsonlDir, jsonlPath, currentTenant, ensureTable, record, list, readJsonl, recordFromRow, rowFromRecord, ruleEvidence, listRuleEvidence };

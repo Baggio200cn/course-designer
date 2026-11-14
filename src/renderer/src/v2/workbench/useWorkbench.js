@@ -90,13 +90,13 @@ export function useWorkbench(d) {
     });
   };
   const wbSelectCourseItem = (key, locked) => {
-    setWbTab('course');
     if (key === 'pptRefs') {
       if (locked || !unlockedStages.includes('ppt')) { setAssistantStatus('「课件参考」在课件环节解锁后开放：先确认至少一节教学设计。'); return; }
+      setWbTab('course');
       setWbCourseView('pptRefs'); selectStage('ppt'); return;
     }
-    setWbCourseView('');
     if (locked || !unlockedStages.includes(key)) { setAssistantStatus(key === 'report' ? `「教学实施报告」还没解锁：还缺 ${arr(workflowState?.reportBlockers).length || '若干'} 个环节的确认。` : `「${STAGE_TITLE_MAP[key] || key}」还没解锁。`); return; }
+    setWbTab('course'); setWbCourseView('');
     selectStage(key);
   };
   const wbCourseLocked = { pptRefs: unlockedStages.includes('ppt') ? false : '课件环节解锁后开放', report: unlockedStages.includes('report') ? false : (arr(workflowState?.reportBlockers).length ? `还缺 ${arr(workflowState?.reportBlockers).length} 个环节的确认` : true), schedule: !unlockedStages.includes('schedule'), material: false };
@@ -221,6 +221,7 @@ export function useWorkbench(d) {
     if (regSig.current[key] !== sig) { regSig.current[key] = sig; setRegTick((t) => t + 1); }
   };
   const shellProps = {
+    courseReview: { api, notebookId: selectedNotebookId },
     revisionReview: !['material', 'video'].includes(currentStage) && !wbInPptRefs ? { api, notebookId: selectedNotebookId, stage: currentStage, lessonNumber: wbLesson, refreshToken: arr(stageArtifacts?.[currentStage]).map(a => `${a.id}:${a.updatedAt}`).join('|'), onSaved: () => loadNotebookContext(selectedNotebookId) } : null,
     notebook: selectedNotebook, lessons: lessonMatrix, courseStates: wbCourseStates,
     tab: wbTab, onTab: wbOnTab, lesson: wbLesson, onSelectLesson: wbSelectLesson,

@@ -923,6 +923,7 @@ function createV2Runtime(deps = {}) {
           const pageArtifacts = await upsertPptPageImageArtifacts(notebookId, normalized.pptPages, {
             status: 'edited',
             confirmed: false,
+            lessonNumber: _saveLessonNo,
             parentArtifactId: outlineArtifact.id,
             sourceArtifactIds: [outlineArtifact.id]
           });

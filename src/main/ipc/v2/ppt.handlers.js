@@ -787,6 +787,17 @@ function register(ipcMain, getDeps) {
         }
       }
 
+      const lineage = require('../../services/product-lineage.service');
+      pages = pages.map(page => {
+        const { _lineageDesignParts, _lineageMaterials, ...unit } = page;
+        if (!targetDesign || !_lineageDesignParts?.length || unit._designFix?.length || unit._generateError || unit._hollow) return unit;
+        const sections = _lineageDesignParts.filter(s => s.key !== 'lessonMeta');
+        const part = { kind: 'design-section', sections };
+        const ref = lineage.artifactRef(targetDesign, lineage.projectedInput(targetDesign, part), part);
+        const receipt = lineage.capture({ db, notebookId, lessonNumber: lessonMeta.lessonNumber, stage: 'ppt', unit,
+          references: sections.length ? [ref] : [], materials: _lineageMaterials, incomplete: sections.length !== _lineageDesignParts.length });
+        return receipt ? { ...unit, generationLineage: receipt } : unit;
+      });
       return {
         success: true,
         data: {

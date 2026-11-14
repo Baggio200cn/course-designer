@@ -190,3 +190,8 @@
 .tp-retired summary { cursor: pointer; font-size: 12px; color: var(--fl-muted, #6E6D68); }
 .tp-tip { color: var(--fl-ok, #2E7D4F); }
 .flow-acc-prefs { margin-top: 14px; max-width: 760px; }
+.np-review { margin-top: 12px; padding: 16px; border: 1px solid #d6ccbc; border-radius: 12px; background: #fffdf8; }
+.np-review-change { padding: 10px 0; border-bottom: 1px solid #e7e0d6; }
+.np-review-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 8px; }
+.np-review-values pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; margin: 4px 0; }
+@media (max-width: 700px) { .np-review-values { grid-template-columns: 1fr; } }

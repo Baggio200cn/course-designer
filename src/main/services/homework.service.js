@@ -37,7 +37,10 @@ function buildHomeworkContext(pptPages = [], lectureScript = '') {
   });
   if (lectureScript) {
     lines.push('═══ 讲稿正文 ═══');
-    lines.push(String(lectureScript).slice(0, 5000));
+    const script = String(lectureScript);
+    const body = script.split(/\n##\s+参考与出处\s*(?:\r?\n|$)/u, 1)[0];
+    lines.push(body.length <= 5000 ? body
+      : [body.slice(0, 3500), '〔中段节选省略〕', body.slice(-1500)].join('\n\n'));
   }
   return lines.join('\n');
 }
@@ -96,6 +99,7 @@ async function generateHomeworkFromLecture({ aiClient, lessonMeta = {}, pptPages
   // ══ 2026-08-07（B 项）：接教师备课空间。作业的任务情境优先用老师素材里的真实案例/数据，不用 AI 编的品牌。
   //   确定性检索（零 AI 筛选），逐段带出处；检索不到 → 不注入、不阻断（H14：不硬凑）。
   let _materialBlock = '';
+  let supplied = [];
   try {
     const _retrieval = require('./textbook-retrieval.service');
     const _hit = await _retrieval.retrieveForLessonAsync(courseMaterials, {
@@ -112,6 +116,7 @@ async function generateHomeworkFromLecture({ aiClient, lessonMeta = {}, pptPages
         '使用规则：具体数据/案例/知识点**优先从上面取**，用到即标注〔来源：文件名·第N段〕；',
         '上面没有的**不许自己补**——编出来的会带着"有依据"的假象混进产物。',
       ].join(NL);
+      supplied = require('./product-lineage.service').suppliedPassages(courseMaterials, _hit.passages);
     }
   } catch (e) { console.warn('[homework.service.js] 素材检索失败，按无素材继续：' + e.message); }
 
@@ -156,6 +161,9 @@ async function generateHomeworkFromLecture({ aiClient, lessonMeta = {}, pptPages
       evaluationCriteria: Array.isArray(t.evaluationCriteria) ? t.evaluationCriteria.filter(Boolean).map(String) : [],
       referenceMaterials: Array.isArray(t.referenceMaterials) ? t.referenceMaterials.filter(Boolean).map(String) : [],
     })).filter((t) => t.title.length > 0).slice(0, taskCount);   // B3 拍板②：严格按作业次数，AI 多出的题不收
+    if (normalized.length < taskCount) {
+      return { success: false, code: 'HOMEWORK_COUNT_MISMATCH', error: `本节需要 ${taskCount} 项作业，AI 只返回了 ${normalized.length} 项，请重新生成后审阅。` };
+    }
 
     const totalMinutes = normalized.reduce((s, t) => s + t.estimatedMinutes, 0);
     const homeworkSet = {
@@ -174,7 +182,7 @@ async function generateHomeworkFromLecture({ aiClient, lessonMeta = {}, pptPages
     return {
       success: true,
       data: { product: homeworkSet, homeworkSet, raw: '' },
-      homeworkSet,
+      homeworkSet, supplied,
     };
   } catch (err) {
     return { success: false, error: `AI 出作业失败：${err.message}` };

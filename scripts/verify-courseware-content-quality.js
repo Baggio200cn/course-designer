@@ -141,7 +141,7 @@ async function partReattach() {
   const r = require(path.join(ROOT, 'src/main/v2/ppt-page-image-resolver.js'));
   const db = { listArtifacts: async ({ type }) => (type === 'ppt_page_image'
     ? [{ id: 1, parentArtifactId: 9, content: { pageId: 'ppt-page-6', pageNumber: 6, lessonNumber: 1, title: '访谈方法', imagePath: '/old6.png' } },
-      { id: 2, parentArtifactId: 9, content: { pageId: 'ppt-page-2', pageNumber: 2, lessonNumber: 1, title: '学习目标', imagePath: '/old2.png' } },
+      { id: 2, parentArtifactId: 9, content: { pageId: 'ppt-page-2', pageNumber: 2, lessonNumber: 1, title: '学习目标', imagePath: '/old2.png', imageSource: 'diagram' } },
       { id: 3, parentArtifactId: 9, content: { pageId: 'ppt-page-3', pageNumber: 3, lessonNumber: 1, imagePath: '/old3.png' } }]
     : [{ id: 9, metadata: { lessonNumber: 1 } }]) };
   const out = await r.attachPptPageImages(db, 1, [
@@ -151,6 +151,7 @@ async function partReattach() {
   ], 1);
   ok(!out[0].imagePath && out[1].imagePath === '/old2.png' && out[2].imagePath === '/old3.png',
     '页号相同、标题不同（重新生成）→ 不贴旧图（页面显示待配图，补缺会重画并查字）；同标题（忽略空白）照贴；图记录无标题的历史数据维持原匹配');
+  ok(out[1].imageSource === 'diagram' && out[2].imageSource === '', '独立页图回贴保留代码图来源，历史图不推断来源');
   ok(r.samePageTitle({ title: '访谈方法' }, { title: '可验证架构' }) === false && r.samePageTitle({ title: '' }, { title: 'x' }) === true, 'samePageTitle：都有标题才比');
   ok(/title: page\.title \|\| '',/.test(read('src/main/v2/runtime.js')), '写侧：页图记录本来就存页标题（读侧据此判断）');
   ok(/attachPptPageImages\(db, notebookId, rawPages, lessonNumber\)/.test(read('src/main/ipc/v2/image-batch-run.handlers.js')), '配图查字体检读页图与课件读取同一份回贴（outline 里本身不存图路径）');
@@ -304,7 +305,7 @@ async function partDesignAlignment() {
   ok(digest.includes(formulaPage.dataPoint) && digest.includes('分母应为通过题数') && digest.includes('C/P'), '真实错误所在 dataPoint、完整备注、图表进入审查输入，不再遗漏公式');
   const { pptPagesContentEqual } = require(path.join(ROOT, 'src/main/services/ppt-page-writeback.service.js'));
   ok(pptPagesContentEqual([formulaPage], [JSON.parse(JSON.stringify(formulaPage))]), '未修改的课件数据仍可保留原确认');
-  for (const [field, value] of [['dataPoint', 'cost_per_success=总成本/成功任务数'], ['caseExample', '样例数据，不代表客户实测'], ['interactionPrompt', '请复算成功任务的成本']]) {
+  for (const [field, value] of [['summary', '请先独立判断，再核对原文'], ['dataPoint', 'cost_per_success=总成本/成功任务数'], ['caseExample', '样例数据，不代表客户实测'], ['interactionPrompt', '请复算成功任务的成本']]) {
     ok(!pptPagesContentEqual([formulaPage], [{ ...formulaPage, [field]: value }]), `${field} 修改后不可沿用旧确认，避免修过知识内容仍显示已确认`);
   }
   for (const [label, client] of [

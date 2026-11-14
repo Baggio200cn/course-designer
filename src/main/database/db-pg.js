@@ -1255,7 +1255,8 @@ class DatabaseManagerPg {
       .sort(byUpdatedDesc);
   }
 
-  async createResource(resourceData) {
+  async createResource(resourceData, { newlyStored = false } = {}) {
+    const now = new Date().toISOString();
     const resource = {
       id: Date.now() + Math.floor(Math.random() * 10000),
       name: resourceData.name || resourceData.originalName || '未命名素材',
@@ -1271,8 +1272,9 @@ class DatabaseManagerPg {
       stage: resourceData.stage || null,
       usage: resourceData.usage || null,
       category: resourceData.category || null,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
+      createdAt: now,
+      updatedAt: now,
+      ...(newlyStored && resourceData.storagePath ? { firstStoredAt: now } : {})
     };
     return this._tx(async (q) => {
       await this._insertWithRetry(q, 'resources', resource.id, (rid) => {
@@ -1314,6 +1316,7 @@ class DatabaseManagerPg {
       const next = {
         ...cur,
         ...resourceData,
+        firstStoredAt: cur.firstStoredAt,
         updatedAt: new Date().toISOString()
       };
       await this._updateRow(q, 'resources', cur.id, this._resourceCols(next));
@@ -1333,6 +1336,8 @@ class DatabaseManagerPg {
       const next = {
         ...cur,
         ...patch,
+        firstStoredAt: patch.storagePath === undefined || patch.storagePath === cur.storagePath
+          ? cur.firstStoredAt : undefined,
         tags: Array.isArray(patch.tags) ? patch.tags : cur.tags,
         updatedAt: new Date().toISOString()
       };
@@ -1580,7 +1585,7 @@ class DatabaseManagerPg {
   //  artifact dirty 信号传播
   // ═══════════════════════════════════════════════════════════════
 
-  async markDownstreamDirty(notebookId, upstreamStage, reason = 'upstream changed') {
+  async markDownstreamDirty(notebookId, upstreamStage, reason = 'upstream changed', lessonNumbers = null) {
     const downstreamStages = require('../v2/stage-graph').downstreamStages(upstreamStage);
     if (!downstreamStages.length) return { affected: 0, downstreamStages: [] };
     return this._tx(async (q) => {
@@ -1597,6 +1602,8 @@ class DatabaseManagerPg {
           const a = row.doc;
           if (Number(a.notebookId) !== nb) continue;
           if (!downstreamStages.includes(a.stage)) continue;
+          const lesson = lessonNumbers && a.stage !== 'report' && require('../v2/artifact-lesson').getArtifactLessonNumber(a);
+          if (lessonNumbers && lesson && !lessonNumbers.includes(lesson)) continue;
           if (a.status === 'deleted') continue;
           let next;
           if (a.dirty) next = { ...a, dirtyReason: reason, dirtyAt: now };

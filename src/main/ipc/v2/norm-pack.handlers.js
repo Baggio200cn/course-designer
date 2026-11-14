@@ -4,15 +4,16 @@
  *
  * 通道（经 _registry 注册，守 H2；全部秒级读写、零 AI——gen-job-channels EXCLUDE）：
  *   v2:normPackList    { notebookId? }             → { packs: [{ id, version, name, description, teachingMode, builtin, extraRulesCount, … }] }
- *                                                     只列这门课的老师「看得到」的包（D 前拍板② · 2026-09-30）：内置通用包 / 学校命中的内置广纺织包 /
- *                                                     visibleTo 命中学校名或租户 id 的包 / 本课程已选用的包；不传 notebookId 只按租户 id 判
- *   v2:normPackApply   { notebookId, id, version? } → 老师显式选包：写 notebook.normPackRef + notebook.normPack 快照；
- *                                                     units 只在此时写、只填老师没填的（H14，同 school-preset.apply 纪律）
- *   v2:normPackUpgrade { notebookId }               → 已绑课程升级到该包最新版（快照更新；units 不动）
+ *                                                     服务器按当前账号的管理员授权成员关系、公开或账号授权列包；课程学校名和已绑定快照不授予新版访问权。
+ *                                                     桌面离线模式保留原本地可见性；服务器采用规则还会在事务内重新核对成员权限。
+ *   v2:normPackApply / Upgrade 保留旧通道名，但同样必须携带预览所得的 version + receipt。
+ *   未预览的旧客户端只返回 RULE_REVIEW_REQUIRED，不写课程；升级锁定老师看过的版本，不追随 latest。
  * 平台管理员新建包 / 新版本走 HTTP /api/admin/norm-packs（src/server/server.js，同 /api/admin/* 鉴权）。
  * 存取实现：services/norm-pack-store.service.js（本文件只做参数检查与出错形状）。
  */
 const store = require('../../services/norm-pack-store.service');
+const review = require('../../services/norm-pack-review.service');
+const access = require('../../services/norm-pack-access.service');
 const { slimNotebook } = require('../../services/notebook-slim.service');
 
 const nbIdOf = (p) => { const n = Number(p && p.notebookId); return Number.isFinite(n) && n > 0 ? n : 0; };
@@ -27,7 +28,28 @@ function fail(e) {
   return out;
 }
 
+async function adoptLegacy(db, notebookId, payload, mode) {
+  // Run the same ownership/visibility checks before returning an upgrade hint.
+  // The mode comes from the channel, never from an untrusted legacy payload.
+  const opts = { ...payload, mode };
+  await review.preview(db, notebookId, opts);
+  if (!opts.receipt || !Number.isSafeInteger(opts.version)) {
+    return { success: false, code: 'RULE_REVIEW_REQUIRED', noRetry: true,
+      error: '请刷新页面，查看学校规范的变化并确认后再采用；当前课程未改动。' };
+  }
+  const result = await review.adopt(db, notebookId, opts);
+  return { success: true, data: { ...result, notebook: slimNotebook(result.notebook) } };
+}
+
 function register(ipcMain, getDeps) {
+  for (const [channel, operation] of [['v2:normPackPreview', review.preview], ['v2:normPackAdoptReviewed', review.adopt], ['v2:normPackHistory', review.history]]) {
+    ipcMain.handle(channel, async (_event, payload = {}) => {
+      try {
+        const result = await operation(getDeps().db, nbIdOf(payload), payload);
+        return { success: true, data: result.notebook ? { ...result, notebook: slimNotebook(result.notebook) } : result };
+      } catch (e) { return { ...fail(e), noRetry: true }; }
+    });
+  }
   ipcMain.handle('v2:normPackList', async (event, payload = {}) => {
     const { db } = getDeps();
     try {
@@ -38,35 +60,23 @@ function register(ipcMain, getDeps) {
         nb = await db.getNotebookById(notebookId);
         if (!nb) return { success: false, error: '课程不存在', code: 'NOT_FOUND', noRetry: true };
       }
-      return { success: true, data: { packs: await store.listVisibleFor(store.viewerOf(nb, tenantNow())) } };
+      return { success: true, data: { packs: db?.kind === 'pg' ? await access.list(db)
+        : await store.listVisibleFor(store.viewerOf(nb, tenantNow())) } };
     } catch (e) { return fail(e); }
   });
 
   ipcMain.handle('v2:normPackApply', async (event, payload = {}) => {
     const { db } = getDeps();
     try {
-      if (!db) throw new Error('Database not initialized');
-      const notebookId = nbIdOf(payload);
-      if (!notebookId) return { success: false, error: 'notebookId 无效', code: 'BAD_ARGS', noRetry: true };
-      if (!String(payload.id || '').trim()) return { success: false, error: '没指定要选的规范包', code: 'BAD_ARGS', noRetry: true };
-      const version = payload.version === undefined || payload.version === null || payload.version === '' ? null : Number(payload.version);
-      const nb = await db.getNotebookById(notebookId);
-      if (!nb) return { success: false, error: '课程不存在', code: 'NOT_FOUND', noRetry: true };
-      // D 前拍板②：老师只能选看得到的包（看不到与不存在同一个回答）
-      const r = await store.applyToNotebook(db, notebookId, { id: String(payload.id).trim(), version, viewer: store.viewerOf(nb, tenantNow()) });
-      return { success: true, data: { ...r, notebook: slimNotebook(r.notebook) } };
-    } catch (e) { return fail(e); }
+      return await adoptLegacy(db, nbIdOf(payload), payload, 'apply');
+    } catch (e) { return { ...fail(e), noRetry: true }; }
   });
 
   ipcMain.handle('v2:normPackUpgrade', async (event, payload = {}) => {
     const { db } = getDeps();
     try {
-      if (!db) throw new Error('Database not initialized');
-      const notebookId = nbIdOf(payload);
-      if (!notebookId) return { success: false, error: 'notebookId 无效', code: 'BAD_ARGS', noRetry: true };
-      const r = await store.upgradeNotebook(db, notebookId);
-      return { success: true, data: { ...r, notebook: slimNotebook(r.notebook) } };
-    } catch (e) { return fail(e); }
+      return await adoptLegacy(db, nbIdOf(payload), payload, 'upgrade');
+    } catch (e) { return { ...fail(e), noRetry: true }; }
   });
 }
 

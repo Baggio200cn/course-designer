@@ -11,13 +11,27 @@ const { chromium } = require('playwright-core');
     import LectureStage from './src/renderer/src/v2/LectureStage';
     const lesson = (id,n,text) => ({id,metadata:{lessonNumber:n,topic:'课程'+n,theoryHours:2,practiceHours:0},content:{draftScript:text,finalScript:text},confirmed:false,updatedAt:'v1'});
     window.store = {101:lesson(101,1,'已在服务器保存的第一节正文'),102:lesson(102,2,'第二节正文')};
+    window.store[101].content.qualityMeta={reviewSkipped:false,topicAudit:{issues:[]}};
     window.saves=[];window.confirms=0;window.failSave=false;window.failGet=false;window.getDelay=0;
     const api={
       lessonListV2:async()=>({success:true,data:{lessons:Object.values(window.store).map(l=>({id:l.id,...l.metadata,updatedAt:l.updatedAt})),usedHours:4}}),
       lessonGetV2:async({lessonId})=>{const l=structuredClone(window.store[lessonId]);const fail=window.failGet;await new Promise(r=>setTimeout(r,window.getDelay));return fail?{success:false,error:'连接中断'}:{success:true,data:{lesson:l}};},
       getLectureBootstrapV2:async()=>{await new Promise(r=>setTimeout(r,75));return {success:true,data:{pptOptions:[1,2].map(n=>({id:n,title:'课件'+n,confirmed:true,lessonMeta:{lessonNumber:n,topic:'课件'+n}})),defaultPptId:2,lessonMeta:{lessonNumber:2,topic:'第二节的预填信息'}}};},
-      lessonSaveV2:async(p)=>{window.saves.push(p);if(window.failSave)return {success:false,error:'磁盘写入失败'};window.store[p.lessonId].content=p.content;return {success:true,data:{lessonId:p.lessonId}};},
-      lessonConfirmV2:async()=>{window.confirms++;return {success:true};},
+      lessonSaveV2:async(p)=>{
+        window.saves.push(p);
+        if(window.delaySave)await new Promise(r=>{window.finishSave=r;});
+        if(window.failSave)return {success:false,error:'磁盘写入失败'};
+        const qualityMeta=p.content.qualityMeta ? {...p.content.qualityMeta,topicAudit:null,reviewSkipped:true} : null;
+        window.store[p.lessonId].content={...p.content,qualityMeta};
+        return {success:true,data:{lessonId:p.lessonId,confirmed:false,qualityMeta,sourceBinding:{artifactRevision:'saved-revision'}}};
+      },
+      lecturePrepareV2:async()=>({success:true,data:{sourceFingerprint:'new-basis',blocking:[],outline:[],gaps:[],materialCount:0}}),
+      lessonConfirmV2:async(p)=>{
+        window.confirms++;(window.confirmPayloads ||= []).push(structuredClone(p));
+        if(!p.reviewedSource)return {success:false,code:'LECTURE_SOURCE_CHANGED',error:'依据已变'};
+        if(!p.acknowledgeSkippedReview)return {success:false,code:'REVIEW_SKIPPED',error:'尚无独立语义审核'};
+        return {success:true};
+      },
       reviewStageBatchV2:async()=>({success:true,data:{items:[]}}),
       getWorkspaceRootV2:async()=>({success:true,data:{root:'/test'}}),
       lectureLessonBatchStepV2:async()=>{window.store[101].content.finalScript='重新生成后已落库的新正文';window.store[101].updatedAt='v2';return {success:true,data:{ok:true}};}
@@ -59,6 +73,9 @@ const { chromium } = require('playwright-core');
     await page.waitForFunction(()=>window.saves.some(p=>p.content.finalScript==='老师手动修改的正文'));
     assert.match(await page.getByTestId('lecture-save-status').textContent(),/已保存到服务器/);
     assert.equal(await page.evaluate(()=>window.confirms),0);
+    await page.getByRole('button',{name:'保存修改',exact:true}).click();
+    await page.waitForFunction(()=>window.saves.length>=2);
+    assert.deepEqual(await page.evaluate(()=>window.saves.at(-1).content.qualityMeta),{reviewSkipped:true,topicAudit:null});
     // Failed save retains local text and exposes a retry; successful retry does not confirm.
     await page.evaluate(()=>window.failSave=true);
     await editor.fill('保存失败时必须保留的内容');await editor.press('Tab');
@@ -81,7 +98,37 @@ const { chromium } = require('playwright-core');
     assert.equal(await page.getByRole('button',{name:'✓ 确认本节讲稿',exact:true}).isEnabled(),false);
     await page.evaluate(()=>window.failGet=false);
     await page.getByRole('button',{name:'重新读取',exact:true}).click();await editor.waitFor({state:'visible'});
+    await page.evaluate(()=>{window.store[102].content.finalScript='';window.selectLesson(2);});
+    const promote=page.getByRole('button',{name:'保存草稿为正式稿',exact:true});
+    await promote.waitFor();
+    assert.equal(await page.getByRole('button',{name:'✓ 确认本节讲稿',exact:true}).isEnabled(),false);
+    await page.evaluate(()=>{window.failSave=true;window.delaySave=true;});
+    await promote.click();
+    await page.waitForFunction(()=>window.finishSave);
+    const confirm=page.getByRole('button',{name:'✓ 确认本节讲稿',exact:true});
+    assert.equal(await confirm.isEnabled(),false);
+    await page.evaluate(()=>window.finishSave());
+    await page.getByTestId('lecture-save-status').filter({hasText:'磁盘写入失败'}).waitFor();
+    assert.equal(await confirm.isEnabled(),false);
+    assert.equal(await page.evaluate(()=>window.actions.canConfirm),false);
+    await page.evaluate(()=>window.actions.confirm());
+    assert.equal(await page.evaluate(()=>window.store[102].content.finalScript),'');
+    assert.equal(await editor.inputValue(),'第二节正文');
+    await page.evaluate(()=>{window.failSave=false;window.delaySave=false;});
+    await page.getByRole('button',{name:'保存修改',exact:true}).click();
+    await page.waitForFunction(()=>window.store[102].content.finalScript==='第二节正文');
+    await page.waitForFunction(()=>window.actions.canConfirm);
+    assert.equal(await editor.inputValue(),'第二节正文');
     assert.equal(await page.evaluate(()=>window.confirms),0);
+    await page.getByRole('button',{name:'预审素材 / 刷新框架'}).click();
+    await page.getByText(/共 0 页 · 本节可用素材/).waitFor();
+    page.on('dialog', dialog => dialog.accept());
+    await confirm.click();
+    await page.waitForFunction(()=>window.confirmPayloads?.length===3);
+    const confirms=await page.evaluate(()=>window.confirmPayloads);
+    assert.equal(confirms[0].reviewedSource,undefined);
+    assert.deepEqual(confirms[1].reviewedSource,{lectureRevision:'saved-revision',sourceFingerprint:'new-basis'});
+    assert.deepEqual(confirms[2],{...confirms[1],acknowledgeSkippedReview:true});
     assert.deepEqual(errors,[]);
     fs.mkdirSync('output/playwright',{recursive:true});
     await page.screenshot({path:'output/playwright/lecture-editor-saved.png',fullPage:true});

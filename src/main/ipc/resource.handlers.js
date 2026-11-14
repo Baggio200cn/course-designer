@@ -219,7 +219,7 @@ function register(ipcMain, getDeps) {
           type: inferResourceType(originalName),
           size: stat.size,
           tags: Array.isArray(payload.tags) ? payload.tags : []
-        });
+        }, { newlyStored: true });
         results.push(resource);
       }
 

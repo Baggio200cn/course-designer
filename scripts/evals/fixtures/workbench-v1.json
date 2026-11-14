@@ -1,0 +1,11 @@
+{
+  "version": "workbench-v1",
+  "cases": [
+    {"id":"train-reference-theme","split":"train","family":"reference-confirmation","check":"reference","input":{"confirmed":[true,true,true],"theme":false},"expected":"PPT_THEME_MISSING","why":"三类资料齐备后，视觉主题仍须确认。"},
+    {"id":"train-source-edit","split":"train","family":"material-revision","check":"material","input":{"field":"text","before":"先核对温度记录。","after":"先核对压力记录。"},"expected":"changed","why":"正文实质变化必须触发来源版本变化。"},
+    {"id":"train-unknown-age","split":"train","family":"legacy-retention","check":"retention","input":{"stored":null,"now":"2026-04-25T00:00:00Z"},"expected":null,"why":"旧文件未知日期不得补造。"},
+    {"id":"held-reference-purpose","split":"heldout","family":"unapproved-image-reference","check":"reference","input":{"confirmed":[true,true,false],"theme":true},"expected":"PPT_REFS_MISSING","why":"待确认配图风格不得被采用。"},
+    {"id":"held-search-refresh","split":"heldout","family":"derived-search-refresh","check":"material","input":{"field":"segments","before":["段落 A"],"after":["段落 A","段落 B"]},"expected":"unchanged","why":"只刷新检索片段不应使正文版本失效。"},
+    {"id":"held-month-end","split":"heldout","family":"month-end-expiry","check":"retention","input":{"stored":"2026-01-30T16:00:00Z","now":"2026-04-29T16:00:00Z"},"expected":{"expiresOn":"2026-04-30","daysRemaining":0,"reminderDays":null},"why":"北京时间入库日为 1 月 31 日，目标月份取月末。"}
+  ]
+}

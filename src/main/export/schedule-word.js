@@ -233,7 +233,7 @@ async function exportScheduleWord({ schedule, outputPath, illustrationPath }) {
       cell(String(row.session ?? ''), FONT.body, { width: COLS[1], align: AlignmentType.CENTER }),
       cell(String(row.chapter || ''), FONT.body, { width: COLS[2], align: AlignmentType.CENTER }),
       cell(String(row.content || ''), FONT.body, { width: COLS[3] }),
-      cell(String(row.hours ?? ''), FONT.body, { width: COLS[4], align: AlignmentType.CENTER }),
+      cell(row.durationMinutes ? `${row.hours ?? ''}（${row.durationMinutes} 分钟）` : String(row.hours ?? ''), FONT.body, { width: COLS[4], align: AlignmentType.CENTER }),
       cell(String(row.method || ''), FONT.body, { width: COLS[5], align: AlignmentType.CENTER }),
       cell(row.homework === 0 || row.homework == null ? '/' : String(row.homework), FONT.body, { width: COLS[6], align: AlignmentType.CENTER }),
     ],

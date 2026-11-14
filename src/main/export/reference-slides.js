@@ -3,6 +3,7 @@ const fs = require('fs');
 const themeTools = require('../../shared/reference-theme');
 const sp = require('../../shared/slide-point-plan');
 const sharp = require('sharp');
+const { isContentDiagram } = require('../services/diagram-renderer.service');
 
 // Only layout geometry lives here. Palette, fonts, margins and image placement are teacher-confirmed.
 async function addReferenceSlides(pptx, pages, theme, notesFor = () => '', log = []) {
@@ -27,6 +28,7 @@ async function addReferenceSlides(pptx, pages, theme, notesFor = () => '', log =
     }
     const cover = /^(封面|封面页)$/.test(page.pageType || '');
     const diagram = hasImage && sp.isDiagramImagePage(page) && sp.diagramOwnsPage(page);
+    const editableTable = diagram && page.diagram?.diagramType === 'table' && isContentDiagram(page.diagram);
     const stacked = hasImage && (diagram || theme.contentLayout === 'stacked');
     const fullWidth = 13.333 - margin * 2;
     const initialBody = { x: margin, y: 0, w: fullWidth, h: 7.5 - verticalMargin * 2 - 1.1 };
@@ -64,7 +66,26 @@ async function addReferenceSlides(pptx, pages, theme, notesFor = () => '', log =
         slide.addText(runs, { ...textOptions, objectName: `yk-item-${chunk.start + i + 1}`, x: margin, y: cursor, w: width, h, fontFace: style.bodyFont, fontSize: chunk.size, color: style.title });
         cursor += h + chunk.size * .45 / 72;
       }
-      if (hasImage) {
+      if (editableTable) {
+        const { headers, rows } = page.diagram;
+        const caption = String(page.imageCaption || '').trim();
+        const captionHeight = caption ? sp.estimateLines(caption, 16, area.w * 72) * 16 * 1.25 / 72 + .12 : 0;
+        const rowHeight = Math.min(.58, (area.h - captionHeight - .16) / (rows.length + 1));
+        if (rowHeight < .24) throw new Error('复算表或说明过长，请拆页后导出。');
+        const cellFont = Math.min(18, rowHeight * 45);
+        slide.addTable([
+          headers.map(text => ({ text, options: { bold: true, fill: { color: style.accent }, color: style.bg } })),
+          ...rows
+        ], {
+          x: area.x, y: area.y, w: area.w, colW: headers.map(() => area.w / headers.length),
+          rowH: rowHeight, autoPage: false, margin: 4, fontFace: style.bodyFont,
+          fontSize: cellFont, color: style.title, fill: { color: style.bg },
+          border: { pt: .7, color: style.accent }
+        });
+        if (caption) slide.addText(caption, { ...textOptions, objectName: 'yk-image-caption',
+          x: area.x, y: area.y + rowHeight * (rows.length + 1) + .16, w: area.w, h: captionHeight,
+          fontFace: style.bodyFont, fontSize: 16, color: style.title });
+      } else if (hasImage) {
         const box = boxes.image;
         const caption = String(page.imageCaption || '').trim();
         const captionH = caption ? sp.estimateLines(caption, 14, box.w * 72) * 14 * 1.25 / 72 + .1 : 0;

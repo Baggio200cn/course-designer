@@ -1,21 +1,32 @@
-﻿const assert=require('assert/strict'), fs=require('fs'),path=require('path'),os=require('os');
+const assert=require('assert/strict'), fs=require('fs'),path=require('path'),os=require('os');
 const prep=require('../src/main/services/lecture-preparation.service');
 const context=require('../src/main/services/lecture-context.service');
 const nb={id:1,name:'测试课程',minutesPerHour:60,courseMaterials:[
- {fileName:'第2课-评测教材.md',tags:['content'],text:'模型选型需要固定测试输入。质量、成本和时间必须按同一口径比较。\n\n误差分析要区分偶然波动与系统偏差。'},
+ {fileName:'第2课-评测教材.md',tags:['content'],text:'模型选型需要固定测试输入。质量、成本和时间必须按同一口径比较。参考 `第2课-风格.md`。\n\n误差分析要区分偶然波动与系统偏差。'},
  {fileName:'第2课-风格.md',tags:['style'],text:'模型选型STYLE_ONLY'},
  {fileName:'第3课-其他.md',tags:['content'],text:'模型选型OTHER_LESSON'}]};
 const arts=[{id:21,type:'ppt_outline',stage:'ppt',status:'confirmed',confirmed:true,metadata:{lessonNumber:2},content:{pptPages:[{pageNumber:1,title:'模型选型',keyContent:['固定测试输入']},{pageNumber:2,title:'误差分析',keyContent:['偶然波动']},{pageNumber:3,title:'量子隧穿',keyContent:['量子隧穿']}]}},{id:22,type:'design_doc',stage:'design',status:'confirmed',confirmed:true,metadata:{lessonNumber:2},content:{keyPoints:['模型选型'],inClass:{phases:[{phase:'讲解与讨论',duration:'120 分钟'}]}}}];
 assert.equal(prep.latest([...arts,{...arts[0],id:20,updatedAt:'2099-01-01'}],'ppt_outline',2).id,21);
 assert.equal(prep.prepare({notebook:nb,artifacts:arts.map(a=>a.type==='ppt_outline'?{...a,content:{pptPages:[{title:'模型选型',keyContent:'固定测试输入'}]}}:a),lessonNumber:2}).outline[0].content[0],'固定测试输入');
 const p=prep.prepare({notebook:nb,artifacts:arts,lessonNumber:2});
+assert.equal(prep.prepare({notebook:structuredClone(nb),artifacts:structuredClone(arts),lessonNumber:2}).sourceFingerprint,p.sourceFingerprint,'identical persisted inputs produce an identical fingerprint');
+assert.notEqual(prep.prepare({notebook:nb,artifacts:arts.map(a=>({...a,id:a.id+100})),lessonNumber:2}).sourceFingerprint,p.sourceFingerprint,'replacing upstream artifact versions must change provenance even when their text matches');
 assert.equal(p.blocking.length,0);assert.equal(p.materialCount,1);assert.deepEqual(p.outline.map(x=>x.pageNumber),[1,2,3]);assert.equal(p.gaps.length,1);assert.equal(p.gaps[0].title,'量子隧穿');assert(!/STYLE_ONLY|OTHER_LESSON/.test(prep.render(p)));assert(prep.render(p).includes('待补素材'));
 assert(prep.prepare({notebook:{...nb,courseMaterials:[]},artifacts:arts,lessonNumber:2}).blocking.some(x=>x.includes('讲内容')));
 assert(prep.prepare({notebook:nb,artifacts:arts.map(a=>({...a,dirty:true})),lessonNumber:2}).blocking.length>=2);
 assert.notEqual(prep.prepare({notebook:nb,artifacts:arts.map(a=>({...a,content:{...a.content,test:'changed'}})),lessonNumber:2}).sourceFingerprint,p.sourceFingerprint);
 assert.notEqual(prep.prepare({notebook:{...nb,courseFacts:{assessment:'new confirmed course rule'}},artifacts:arts,lessonNumber:2}).sourceFingerprint,p.sourceFingerprint,'course facts used in generation must be in the source fingerprint');
+const timing = {id:23,type:'schedule_table',status:'confirmed',confirmed:true,content:{schedule:[{session:1,durationMinutes:90},{session:2,durationMinutes:120}]}};
+const matchedTiming = prep.prepare({notebook:nb,artifacts:[...arts,timing],lessonNumber:2});
+assert.equal(matchedTiming.blocking.length,0);
+assert.notEqual(matchedTiming.sourceFingerprint,p.sourceFingerprint);
+const changedTiming = {...timing,content:{schedule:[{session:2,durationMinutes:100}]}};
+const mismatch = prep.prepare({notebook:nb,artifacts:[...arts,changedTiming],lessonNumber:2});
+assert(mismatch.blocking.some(message=>/100 分钟.*120 分钟/.test(message)));
+assert.notEqual(matchedTiming.sourceFingerprint,mismatch.sourceFingerprint);
 const handlers={}, ipc={handle:(name,fn)=>handlers[name]=fn};let writes=0, saved;
-const db={getNotebookById:async()=>nb,listArtifacts:async()=>arts,updateNotebook:async(id,v)=>{writes++;saved=v},createArtifact:async a=>{saved=a;return{id:99}}};
+let activeArtifacts=arts;
+const db={getNotebookById:async()=>nb,listArtifacts:async()=>activeArtifacts,updateNotebook:async(id,v)=>{writes++;saved=v},createArtifact:async a=>{saved=a;return{id:99}}};
 require('../src/main/ipc/v2/lecture-preparation.handlers').register(ipc,()=>({db}));
 const wx=require('../src/main/services/web-extractor.service'),oldExtract=wx.extractPublicFromUrl;wx.extractPublicFromUrl=async()=>({success:true,data:{title:'官方资料',text:'模型选型正文'}});
 (async()=>{
@@ -28,8 +39,21 @@ const wx=require('../src/main/services/web-extractor.service'),oldExtract=wx.ext
  require('../src/main/ipc/v2/lesson.handlers').register(ipc,()=>({db}));
  const speechOptions={rateCharsPerMinute:200,speakingByPhase:[60]};
  const frameworkNotes='先结合来源中的项目解释，再给出生活类比及局限。';
+ activeArtifacts=[...arts,changedTiming];
+ const blocked=await handlers['v2:lessonGenerateDraft']({}, {notebookId:1,lessonMeta:{lessonNumber:2,theoryHours:1,practiceHours:1,topic:'模型选型'},speechOptions,frameworkNotes});
+ assert.equal(blocked.success,false);
+ assert.match(blocked.error,/100 分钟.*120 分钟/);
+ assert.equal(calls.length,0,'conflicting lesson timing must stop before model invocation');
+ activeArtifacts=arts;
  const result=await handlers['v2:lessonGenerateDraft']({}, {notebookId:1,lessonMeta:{lessonNumber:2,theoryHours:1,practiceHours:1,topic:'模型选型'},preparationFingerprint:p.sourceFingerprint,speechOptions,frameworkNotes});
  assert(result.success,result.error);assert(calls[0].userPrompt.includes('对照P3：量子隧穿'));assert(!calls[0].userPrompt.includes('STYLE_ONLY'));assert.equal(saved.confirmed,false);assert.equal(saved.status,'draft');assert.equal(saved.content.qualityMeta.reviewSkipped,true);assert.equal(saved.metadata.lecturePreparation.pageOrder.length,3);
+ assert.deepEqual(saved.metadata.lecturePreparation.lineage,p.lineage,'actual generation handler persists the exact preparation provenance');
+ assert.equal(saved.metadata.sourceReceipt.retrieval.ok,false);
+ assert.equal(saved.metadata.sourceReceipt.retrieval.semanticVerified,false);
+ assert.deepEqual(saved.metadata.sourceReceipt.retrieval.sourceWarnings,p.sourceWarnings);
+ assert(p.sourceWarnings.length>0,'fixture must contain an excluded referenced attachment');
+ assert.deepEqual(saved.content.qualityMeta.preparationSourceWarnings,p.sourceWarnings);
+ assert.deepEqual(result.data.textbookRetrieval,saved.metadata.sourceReceipt.retrieval,'UI and saved artifact must report the same unresolved evidence');
  assert.equal(calls.length,1,'suspects must not trigger an implicit second model call');assert.equal(result.data.qualityMeta.reviewRequired,true);assert(result.data.qualityMeta.reviewReason.includes('未自动二次改写'));assert(result.data.sourceReceipt.summary.includes('未自动改写'));
  const generated={...saved,id:99};arts.push(generated);db.getArtifactById=async()=>generated;db.updateArtifact=async(id,patch)=>{Object.assign(generated,patch);return generated};
  const patch=await handlers['v2:lessonChatPatch']({}, {notebookId:1,lessonMeta:{lessonNumber:2},sourceBinding:context.bindingFor(generated),currentScript:result.data.finalScript,instruction:'只把首段讲得通俗些'});assert(patch.success,patch.error);assert.equal(patch.data.qualityMeta.reviewSkipped,true);
@@ -42,13 +66,19 @@ const wx=require('../src/main/services/web-extractor.service'),oldExtract=wx.ext
  assert.equal(patch.data.qualityMeta.speechBudget.targetChars,12000);
  assert.equal(patch.data.qualityMeta.speechTiming.plannedSpeakingMinutes,60);
  assert.equal(generated.confirmed,false,'AI dialogue cannot confirm a draft');
+ assert.deepEqual(generated.metadata.lecturePreparation.lineage,p.lineage,'dialogue retains original generation provenance');
  // Execute the actual workbench patch callback, including autosave and response metadata.
  const ui=fs.readFileSync(path.join(__dirname,'../src/renderer/src/v2/LectureStage.jsx'),'utf8');
  const callback=ui.match(/const wbChatPatch = (async \(instruction\) => \{[\s\S]*?\n  \});/)[1];
  let uiSaved,uiForm;
  const wbPatch=new Function('lessonForm','currentLessonId','selectedNotebookId','api','setLessonForm','setFormStamp','autoSaveDraft',`return (${callback});`)({finalScript:result.data.finalScript,lessonNumber:2},99,1,{lessonChatPatchV2:async()=>patch},v=>{uiForm=v},()=>{},async v=>{uiSaved=v;return {success:true}});
  await wbPatch('只改首段');assert.equal(uiForm.finalScript,patch.data.newScript);assert.deepEqual(uiSaved.qualityMeta,patch.data.qualityMeta,'workbench patch must save returned quality metadata');
+ const invalidations=[];
+ db.markDownstreamDirty=async(...args)=>{invalidations.push(args);return {affected:0}};
  const save=await handlers['v2:lessonSave']({}, {notebookId:1,lessonId:99,lessonMeta:{lessonNumber:2},sourceBinding:patch.data.sourceBinding,content:{finalScript:patch.data.newScript+'\n老师修订',qualityMeta:patch.data.qualityMeta}});assert(save.success,save.error);assert.equal(generated.confirmed,false);assert.equal(generated.metadata.lecturePreparation.sourceFingerprint,p.sourceFingerprint);
+ assert.deepEqual(invalidations,[[1,'lecture','lecture-edited',[2]]]);
+ assert.equal(generated.content.qualityMeta.reviewSkipped,true);
+ assert.deepEqual(generated.content.qualityMeta.speechTiming,require('../src/main/services/lecture-speech-budget.service').assess(generated.content.finalScript,generated.content.qualityMeta.speechBudget));
  // Actual handlers must bind the exact original artifact, not borrow latest provenance.
  const validBinding=context.bindingFor(generated), baseText=generated.content.finalScript;
  const chatArgs={notebookId:1,lessonMeta:{lessonNumber:2},currentScript:baseText,instruction:'只改开头'};
@@ -73,7 +103,22 @@ const wx=require('../src/main/services/web-extractor.service'),oldExtract=wx.ext
  duringCall=()=>{arts[0].content.pptPages[0].title='生成期间上游改变';};
  assert.equal((await handlers['v2:lessonChatPatch']({}, {...chatArgs,sourceBinding:validBinding})).code,'LECTURE_SOURCE_CHANGED');
  duringCall=null;arts[0].content.pptPages[0].title=oldPptTitle;
+ generated.content.finalScript=' \n';
+ const emptyConfirm=await handlers['v2:lessonConfirm']({}, {notebookId:1,lessonId:99,acknowledgeSkippedReview:true});
+ assert.equal(emptyConfirm.code,'LECTURE_FINAL_EMPTY');assert.equal(generated.confirmed,false);
+ generated.content.finalScript=baseText;
  const confirm=await handlers['v2:lessonConfirm']({}, {notebookId:1,lessonId:99});assert.equal(confirm.code,'REVIEW_SKIPPED');assert.equal(generated.confirmed,false);
+ const priorQuality=generated.content.qualityMeta;
+ db.updateArtifact=async(id,update)=>({...generated,...update,id});
+ const edited=await handlers['v2:lessonSave']({}, {
+   notebookId:1,lessonId:99,lessonMeta:{lessonNumber:2},
+   content:{finalScript:baseText+'\n补充课堂讲解。',qualityMeta:{...priorQuality,reviewSkipped:false,topicAudit:{issues:[]},repair:{repaired:1}}},
+ });
+ assert(edited.success);
+ assert.equal(edited.data.qualityMeta.topicAudit,null);
+ assert.equal(edited.data.qualityMeta.repair,null);
+ assert.equal(edited.data.qualityMeta.reviewSkipped,true);
+ assert.equal(edited.data.qualityMeta.sourceFingerprint,priorQuality.sourceFingerprint);
  const oldTitle=arts[0].content.pptPages[0].title;arts[0].content.pptPages[0].title='上游新版本';
  const staleConfirm=await handlers['v2:lessonConfirm']({}, {notebookId:1,lessonId:99,acknowledgeSkippedReview:true});assert.equal(staleConfirm.code,'LECTURE_SOURCE_CHANGED');assert.equal(generated.confirmed,false);
  const beforeStaleCalls=calls.length,oldFingerprint=generated.content.qualityMeta.sourceFingerprint;
@@ -85,6 +130,23 @@ const wx=require('../src/main/services/web-extractor.service'),oldExtract=wx.ext
  const savedMetaFingerprint=generated.metadata.lecturePreparation.sourceFingerprint;delete generated.content.qualityMeta.sourceFingerprint;delete generated.metadata.lecturePreparation.sourceFingerprint;
  const legacyPatch=await handlers['v2:lessonChatPatch']({}, {notebookId:1,lessonMeta:{lessonNumber:2},sourceBinding:context.bindingFor(generated),currentScript:generated.content.finalScript,instruction:'只改开头'});assert.equal(legacyPatch.code,'LECTURE_SOURCE_CHANGED');assert.equal(calls.length,beforeStaleCalls);
  generated.content.qualityMeta.sourceFingerprint=oldFingerprint;generated.metadata.lecturePreparation.sourceFingerprint=savedMetaFingerprint;
+ const reviewParams={notebookId:1,lessonId:99,acknowledgeSkippedReview:true};
+ const originalPreparation=structuredClone(generated.metadata.lecturePreparation);
+ const reviewText=generated.content.finalScript;
+ const currentPreparation=(await prep.load(db,1,2)).preparation;
+ const reviewSource={lectureRevision:context.bindingFor(generated).artifactRevision,sourceFingerprint:currentPreparation.sourceFingerprint};
+ assert.equal((await handlers['v2:lessonConfirm']({}, {...reviewParams,reviewedSource:{...reviewSource,lectureRevision:'stale'}})).code,'LECTURE_SOURCE_CHANGED');
+ assert.equal((await handlers['v2:lessonConfirm']({}, {...reviewParams,reviewedSource:reviewSource})).code,'LECTURE_SOURCE_CHANGED','misordered or extra headings must block source review');
+ generated.content.finalScript=currentPreparation.outline.map(page=>'## '+page.title+'\n教师核对后的正文。').join('\n\n');
+ reviewSource.lectureRevision=context.bindingFor(generated).artifactRevision;
+ assert.equal((await handlers['v2:lessonConfirm']({}, {...reviewParams,reviewedSource:{...reviewSource,sourceFingerprint:'stale'}})).code,'LECTURE_SOURCE_CHANGED');
+ db.updateArtifact=async(id,update,options)=>{assert.equal(options.expectedRevision,reviewSource.lectureRevision);Object.assign(generated,update);return generated};
+ const rebound=await handlers['v2:lessonConfirm']({}, {...reviewParams,reviewedSource:reviewSource});
+ assert.equal(rebound.success,true,rebound.error);
+ assert.deepEqual(generated.metadata.lecturePreparation,originalPreparation);
+ assert.equal(generated.metadata.lectureSourceReview.sourceFingerprint,currentPreparation.sourceFingerprint);
+ assert.equal(calls.length,beforeStaleCalls);
+ generated.content.finalScript=reviewText;
  const count=calls.length;const stale=await handlers['v2:lessonGenerateDraft']({}, {notebookId:1,lessonMeta:{lessonNumber:2,theoryHours:1,practiceHours:1},preparationFingerprint:'stale'});assert.equal(stale.success,false);assert.equal(calls.length,count);
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'yuke-lecture-')), img=path.join(temp,'cover.png'),out=path.join(temp,'speech.docx');
  try{await require('sharp')({create:{width:800,height:400,channels:3,background:'#eeeeee'}}).png().toFile(img);

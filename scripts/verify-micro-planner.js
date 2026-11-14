@@ -155,6 +155,15 @@ async function run(db, name) {
   await db.updateArtifact(ids[2],{content:{finalScript:'老师更新了讲稿，旧方案应当过期。'.repeat(12)}});
   assert.equal((await confirm()).success,false,'changed upstream cannot confirm the stale package');
   await assert.rejects(()=>svc.apply(db,{...p,proposalId:next.proposal.id,accepted:true}),/已过期/);
+  const stale = await svc.read(db, p);
+  const reviewedSources = { targetVersion: stale.targetVersion, sourceVersion: stale.sourceVersion };
+  const recheck = (review) => confirmationHandlers.get('v2:confirmMicroVideo')({}, { ...p, artifactId: applied.artifactId, reviewedSources: review });
+  assert.equal((await recheck({ ...reviewedSources, sourceVersion: 'obsolete' })).success, false);
+  assert.equal((await recheck(reviewedSources)).success, true);
+  const rebound = await svc.read(db, p);
+  assert.deepEqual(rebound.target.content._introPackage.shots, stale.target.content._introPackage.shots);
+  assert.equal(rebound.target.content._introPackage.sourceVersion, rebound.sourceVersion);
+  assert.equal(rebound.target.content._introPackage.sourceReview.priorSourceVersion, stale.target.content._introPackage.sourceVersion);
   await db.updateArtifact(ids[2],{confirmed:false,status:'draft'});
   await assert.rejects(()=>request('plan').then(r=>svc.chat(db,r,client)),/先确认/);
   output={reply:'两个方向供老师选择'};

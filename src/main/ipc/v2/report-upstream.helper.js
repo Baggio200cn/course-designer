@@ -39,7 +39,8 @@ const UPSTREAM_TYPES = [
 const { getArtifactLessonNumber } = require('../../v2/artifact-lesson');
 
 function pickLatestConfirmed(artifacts, type, stage, lessonNumber) {
-  let pool = artifacts.filter((a) => a && a.type === type && a.stage === stage && a.confirmed);
+  let pool = artifacts.filter((a) => a && a.type === type && a.stage === stage &&
+    a.confirmed === true && !a.dirty && !['deleted', 'draft', 'edited', 'review_needed'].includes(a.status));
   // 单节模式：只保留该节产物（解析不到节次的产物视为"通用"，仅在无精确匹配时兜底）
   if (Number.isFinite(Number(lessonNumber)) && Number(lessonNumber) > 0) {
     const ln = Number(lessonNumber);

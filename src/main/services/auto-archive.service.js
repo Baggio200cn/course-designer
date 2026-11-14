@@ -56,8 +56,9 @@ const STAGE_EXPORT = {
       //   与 export.handlers.js —— 修一处不搜同类模式的老毛病（参见 F88）。
       //   节课学时的权威来源是产物 metadata（theoryHours/practiceHours 由进度表带下来）。
       await exportLectureWord({
-        notebook: { ...nb, lessonMeta: artifact.metadata || {} },
+        notebook: { ...nb, lessonMeta: { ...artifact.metadata, durationMinutes: await require('./lecture-cover.service').durationMinutes(db, artifact.notebookId || nb.id, lessonNumber) } },
         lectureTitle: c.title || c.topic || `第${lessonNumber}节课堂讲稿`,
+        sourceArtifact: artifact,
         lectureScript: c.script || c.lectureScript || c.finalScript || c.content || c,
         coverImagePath: await require('./lecture-cover.service').resolve(db, artifact.notebookId || nb.id, lessonNumber),
         outputPath,
@@ -200,7 +201,19 @@ async function archiveConfirmedArtifact({ db, notebookId, stage, artifactId }) {
     const dir = await ws.ensureStageDir({ db, courseName: nb.name, stage });
     const fileName = expectedArchiveName({ nb, artifact, spec, lessonNumber });
     const outputPath = path.join(dir, fileName);
+    const newFile = !fs.existsSync(outputPath);
     await spec.run({ nb, artifact, outputPath, items, lessonNumber, db });
+    if (db.kind === 'pg') {
+      await require('../database/pg/client').transaction(async q => {
+        await q(`
+        INSERT INTO course_archive_files (tenant, notebook_id, storage_path, artifact_id, first_stored_at)
+        VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (tenant, notebook_id, storage_path) DO UPDATE SET artifact_id=EXCLUDED.artifact_id
+      `, [db.tenant, Number(notebookId), outputPath, Number(artifactId), newFile ? new Date().toISOString() : null]);
+        await q('DELETE FROM course_archive_download_receipts WHERE tenant=$1 AND storage_path=$2',
+          [db.tenant, outputPath]);
+      });
+    }
     console.log(`[auto-archive] ${spec.label} 已归档 → ${outputPath}`);
     return { ok: true, filePath: outputPath };
   } catch (e) {
@@ -232,6 +245,15 @@ async function listCourseLibrary({ db, notebookId }) {
   const items = await db.getArtifactsByNotebook(Number(notebookId));
   const { getArtifactLessonNumber } = require('../v2/artifact-lesson');
 
+  const downloadReceipts = new Map();
+  if (db.kind === 'pg') {
+    const { rows } = await require('../database/pg/client').query(`
+      SELECT storage_path, last_sent_at FROM course_archive_download_receipts
+      WHERE tenant=$1 AND notebook_id=$2
+    `, [db.tenant, Number(notebookId)]);
+    for (const row of rows) downloadReceipts.set(row.storage_path, row.last_sent_at);
+  }
+
   const stages = [];
   for (const stage of Object.keys(ws.STAGE_DIR)) {
     const files = await ws.listStageFiles({ db, courseName: nb.name, stage });
@@ -248,6 +270,7 @@ async function listCourseLibrary({ db, notebookId }) {
     const fileRows = files.map((f) => ({
       ...f,
       archived: expected.has(f.name),
+      lastSentAt: downloadReceipts.get(f.path) || null,
       artifactId: expected.get(f.name)?.id || null,
       // material 阶段整个目录都是老师的素材，谈不上"外部"；其余阶段目录里
       // 不是归档产物的文件才标"外部文件"

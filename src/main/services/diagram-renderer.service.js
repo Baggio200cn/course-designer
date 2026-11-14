@@ -179,7 +179,27 @@ function checklistBody({ title, items = [], accentColor }) {
   return `${ttl}<div>${list}</div>`;
 }
 
-const NORMALIZE_TYPE = { mindmap: 'mindmap', 'mind-map': 'mindmap', hierarchy: 'mindmap', tree: 'mindmap', flowchart: 'flowchart', flow: 'flowchart', process: 'flowchart', timeline: 'flowchart', compare: 'compare', comparison: 'compare', cards: 'cards', card: 'cards', infographic: 'cards', grid: 'cards', checklist: 'checklist', checkbox: 'checklist', list: 'checklist' };
+const NORMALIZE_TYPE = { mindmap: 'mindmap', 'mind-map': 'mindmap', hierarchy: 'mindmap', tree: 'mindmap', flowchart: 'flowchart', flow: 'flowchart', process: 'flowchart', timeline: 'flowchart', compare: 'compare', comparison: 'compare', cards: 'cards', card: 'cards', infographic: 'cards', grid: 'cards', checklist: 'checklist', checkbox: 'checklist', list: 'checklist', table: 'table' };
+
+function validTable({ headers, rows }) {
+  const validCell = cell => typeof cell === 'string' && cell.trim().length > 0 && cell.length <= 80;
+  return Array.isArray(headers) && headers.length >= 2 && headers.length <= 8 && headers.every(validCell)
+    && Array.isArray(rows) && rows.length >= 1 && rows.length <= 8
+    && rows.every(row => Array.isArray(row) && row.length === headers.length && row.every(validCell));
+}
+
+function tableBody(diagram) {
+  if (!validTable(diagram)) throw new Error('表格结构无效：请检查列标题和每行的单元格。');
+  const headers = diagram.headers.map(cell => `<th scope="col">${esc(cell)}</th>`).join('');
+  const rows = diagram.rows.map(row => `<tr><th scope="row">${esc(row[0])}</th>${row.slice(1).map(cell => `<td>${esc(cell)}</td>`).join('')}</tr>`).join('');
+  const caption = diagram.title ? `<caption>${esc(diagram.title)}</caption>` : '';
+  return `<style>
+    table{width:100%;border-collapse:collapse;font-size:24px;line-height:1.4}
+    caption{text-align:left;margin-bottom:16px}
+    th,td{padding:16px 12px;border:1px solid var(--diagram-accent);text-align:left;overflow-wrap:anywhere}
+    thead th{background:var(--diagram-accent);color:var(--diagram-bg)}
+  </style><table>${caption}<thead><tr>${headers}</tr></thead><tbody>${rows}</tbody></table>`;
+}
 
 /**
  * @param opts.showTitle 默认 true；课件页（sceneType 'ppt'）传 false——2026-10-01 老师拍板 E：
@@ -195,6 +215,7 @@ function buildDiagramHtml(diagram, opts = {}) {
   else if (type === 'flowchart') body = flowchartBody(d);
   else if (type === 'compare') body = compareBody(d);
   else if (type === 'checklist') body = checklistBody(d);
+  else if (type === 'table') body = tableBody(d);
   else body = cardsBody(d);
   return htmlDoc(body, theme?.accentColor || d.accentColor, theme);
 }
@@ -204,6 +225,7 @@ function isContentDiagram(diagram) {
   if (!diagram || typeof diagram !== 'object') return false;
   const t = NORMALIZE_TYPE[String(diagram.diagramType || '').toLowerCase()];
   if (!t) return false;
+  if (t === 'table') return validTable(diagram);
   // 必须有实际结构化数据，否则不算
   return Boolean(
     (Array.isArray(diagram.branches) && diagram.branches.length) ||

@@ -76,7 +76,22 @@ async function seed(db) {
 
 (async () => {
   console.log('\n═══ verify-db-migration · JSON → Postgres 迁移反向对账 ═══\n');
+  const originalNow = Date.now;
+  const originalRandom = Math.random;
   const db = new DatabaseManager();
+  try {
+    Date.now = () => 1000;
+    Math.random = () => 0;
+    const first = db.createArtifact({ type: 'collision-probe' });
+    const second = db.createArtifact({ type: 'collision-probe' });
+    if (first.id === second.id) throw new Error('同一毫秒创建的产物 ID 重复');
+    const probeData = db._readData();
+    probeData.artifacts = probeData.artifacts.filter(item => item.type !== 'collision-probe');
+    db._writeData(probeData);
+  } finally {
+    Date.now = originalNow;
+    Math.random = originalRandom;
+  }
   const { nb1, nb2 } = await seed(db);
   const jsonPath = db.dbPath;
   const data = mig.loadJson(jsonPath);

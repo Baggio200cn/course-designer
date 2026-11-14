@@ -320,7 +320,7 @@ async function upgradeNotebook(db, notebookId) {
 }
 
 module.exports = {
-  PackError, UNIT_FIELDS, pgOn,
+  PackError, UNIT_FIELDS, pgOn, ensureTable, MAX_RULE_CHARS,
   listSelectable, listAll, listVisibleFor, viewerOf, visibleToOf, getPack, createPack, validateDoc,
   applyToNotebook, upgradeNotebook, snapshotOf, summaryOf, resolvedRules, isBuiltinId, refOf,
 };

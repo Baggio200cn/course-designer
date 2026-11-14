@@ -229,6 +229,13 @@ async function runScenario(db, readAudit) {
   await step('isLatestArtifactLocked lecture', async () => await db.isLatestArtifactLocked(nb1.id, 'lecture_final', 'lecture'));
   await step('isLatestArtifactLocked 无产物 → false', async () => await db.isLatestArtifactLocked(nb1.id, 'nope'));
   const qz = await step('createArtifact quiz_set autoPath', async () => await db.createArtifact({ notebookId: nb1.id, type: 'quiz_set', stage: 'quiz', content: { questions: [1] }, metadata: { lessonNumber: 2, autoPath: { by: 'agent' } } }));
+  const quiz1 = await step('createArtifact quiz_set L1', () => db.createArtifact({
+    notebookId: nb1.id, type: 'quiz_set', stage: 'quiz', content: { questions: [1] }, metadata: { lessonNumber: 1 },
+  }));
+  await step('markDownstreamDirty lecture only L2', () => db.markDownstreamDirty(nb1.id, 'lecture', 'lecture-edited', [2]));
+  if ((await db.getArtifactById(quiz1.id)).dirty || !(await db.getArtifactById(qz.id)).dirty) {
+    throw new Error('Lecture L2 must invalidate quiz L2 and preserve quiz L1');
+  }
   await step('updateArtifact confirmed:true → autoPath.reviewed', async () => await db.updateArtifact(qz.id, { confirmed: true, status: 'confirmed', metadata: { extra: 1 } }));
   await step('updateArtifact confirmed:true 且 dirty 显式', async () => await db.updateArtifact(art.l2.id, { confirmed: true, dirty: true }));
 

@@ -64,7 +64,7 @@
   },
 
   "informatization": {
-    "platform": "学习通",
+    "platform": "",
     "tools": ["AI 设计工具", "Style3D", "..."],
     "purpose": "信息化手段在教学中的作用"
   },

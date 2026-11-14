@@ -200,7 +200,10 @@ async function main() {
   const TEXT_EP = arg('text-endpoint', DEFAULT_TEXT_EP);
   if (!/^ep-[\w-]+$/.test(TEXT_EP)) throw new Error('--text-endpoint 必须是有效端点 ID');
   if (!['full', 'smoke'].includes(arg('suite', 'full')) || !['train', 'heldout', 'all'].includes(arg('split', 'all'))) throw new Error('suite / split 参数无效');
-  const cases = casesFor({ suite: arg('suite', 'full'), split: arg('split', 'all'), products: listArg('products'), courses: listArg('courses'), lessons: listArg('lessons').map(Number) });
+  const selected = listArg('case-ids');
+  const cases = casesFor({ suite: arg('suite', 'full'), split: arg('split', 'all'), products: listArg('products'), courses: listArg('courses'), lessons: listArg('lessons').map(Number) })
+    .filter(item => !selected.length || selected.includes(item.id));
+  if (selected.length && new Set(selected).size !== cases.length) throw new Error('--case-ids 含未知或不在指定范围内的题号');
   if (!cases.length) throw new Error('没有匹配的考题');
   const planned = preflight(cases);
   if (process.argv.includes('--preflight-only')) {
@@ -212,7 +215,15 @@ async function main() {
     const row = blocked.get(c.id);
     return { artifact: null, errorKind: row.status, error: row.reason, preflight: row, calls: [] };
   }
-  const config = { textEndpoint: TEXT_EP, modelRevision: arg('model-revision'), repeats: REPEATS, suite: arg('suite', 'full'), split: arg('split', 'all'), cases };
+  const packFile = arg('rule-pack');
+  const rulePack = packFile ? JSON.parse(fs.readFileSync(path.resolve(packFile), 'utf8')) : null;
+  if (packFile && (!rulePack?.id || !Number.isSafeInteger(rulePack.version)
+    || !['five_phase', 'flexible'].includes(rulePack.teachingMode)
+    || !Array.isArray(rulePack.extraRules) || rulePack.extraRules.some(rule => typeof rule.text !== 'string'))) {
+    throw new Error('--rule-pack 需要规范包快照及已展开的规则文字');
+  }
+  const config = { textEndpoint: TEXT_EP, modelRevision: arg('model-revision'), repeats: REPEATS, suite: arg('suite', 'full'), split: arg('split', 'all'), cases,
+    ...(rulePack ? { rulePackHash: sha(JSON.stringify(rulePack)) } : {}) };
   const fingerprint = createFingerprint(config);
   const metaFile = prepareRun(OUT, fingerprint, {
     startedAt: new Date().toISOString(), label: arg('label'), git: (() => { try { return require('child_process').execSync('git rev-parse --short HEAD', { cwd: ROOT }).toString().trim(); } catch (_) { return ''; } })(),
@@ -280,6 +291,12 @@ async function main() {
       const { courseFacts, ...nbFields } = fx.notebook;
       const nb = await ctx.runAs({ userId: tenant }, () => db().createNotebook({ ...nbFields, courseMaterials: fx.materials }));
       const nbId = Number(nb && nb.id);
+      if (rulePack) {
+        const { visibleTo, ...snapshot } = rulePack;
+        await ctx.runAs({ userId: tenant }, () => db().updateNotebook(nbId, {
+          normPack: snapshot, normPackRef: { id: snapshot.id, version: snapshot.version },
+        }));
+      }
       if (courseFacts) await ctx.runAs({ userId: tenant }, () => db().updateNotebook(nbId, { courseFacts }));
       const sv = await invoke(tenant, 'v2:saveSchedule', { notebookId: nbId, schedule: { schedule: fx.schedule } });
       const schId = sv && sv.data && (sv.data.artifactId || (sv.data.artifact && sv.data.artifact.id));

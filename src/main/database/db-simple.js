@@ -579,8 +579,11 @@ class DatabaseManager {
     const allData = this._readData();
     allData.artifacts = Array.isArray(allData.artifacts) ? allData.artifacts : [];
     const now = new Date().toISOString();
+    const existingIds = new Set(allData.artifacts.map(artifact => Number(artifact?.id)));
+    let id = Date.now() + Math.floor(Math.random() * 10000);
+    while (existingIds.has(id)) id++;
     const item = {
-      id: Date.now() + Math.floor(Math.random() * 10000),
+      id,
       // v4.3.3 D13（2026-05-18）：schemaVersion 用于跨版本迁移检测
       //   1 = v4.3.3 起的"标准 schema"（带 sourceArtifactIds / lessonNumber / status / confirmedAt / dirty）
       //   未来 schema 变化时 bump 这个 + 写 migration
@@ -1643,7 +1646,7 @@ class DatabaseManager {
    * @param {string} upstreamStage - 上游 stage key（如 'lecture'）
    * @param {string} [reason] - 触发原因
    */
-  markDownstreamDirty(notebookId, upstreamStage, reason = 'upstream changed') {
+  markDownstreamDirty(notebookId, upstreamStage, reason = 'upstream changed', lessonNumbers = null) {
     // v4.8 第②批（Codex P1-1）：下游集合改由依赖图算（v2/stage-graph · 唯一真源 contracts.STAGE_REQUIREMENTS 的传递闭包）。
     //   旧实现按 8 阶段数组往后全标：homework 改了把 video 也标脏（video 只依赖 lecture）；material 不在数组里则静默不标。
     //   material 是全环节软依赖 → 图函数里特判为"之后全部"。
@@ -1658,6 +1661,8 @@ class DatabaseManager {
       if (!downstreamStages.includes(a.stage)) return a;
       if (a.status === 'deleted') return a;
       // 已 dirty 就不重复标，但更新 reason
+      const lesson = lessonNumbers && a.stage !== 'report' && require('../v2/artifact-lesson').getArtifactLessonNumber(a);
+      if (lessonNumbers && lesson && !lessonNumbers.includes(lesson)) return a;
       if (a.dirty) return { ...a, dirtyReason: reason, dirtyAt: now };
       affected += 1;
       return { ...a, dirty: true, dirtyReason: reason, dirtyAt: now };

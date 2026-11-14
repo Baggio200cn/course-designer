@@ -1165,6 +1165,10 @@ async function partI() {
   const d1 = outcomeLib.diffSampleSnapshot(snap({ ppt: null, lecture: it(4, 'd') }), snap({ ppt: it(5, 'e', 5, 'e'), lecture: it(4, 'd', 4, 'd'), quiz: it(6, 'f', 6, 'f') }));
   const d2 = outcomeLib.diffSampleSnapshot(snap({ ppt: it(1, 'a', 1, 'a') }), { lessonNumber: 2, items: { ppt: it(7, 'x', 7, 'x') } });
   const d3 = outcomeLib.diffSampleSnapshot(snap({ ppt: it(1, 'a', 1, 'a') }), snap({ ppt: null }));
+  ok(d0[0].before.artifactId === d0[0].after.artifactId
+    && d0[0].revisionEvidence.before.artifactId === 2 && d0[0].revisionEvidence.after.artifactId === 9
+    && d0[0].revisionEvidence.before.hash === 'b' && d0[0].revisionEvidence.after.hash === 'z',
+  '规则学习凭据引用实际改动的草稿版本，同时保留现役确认件的记录');
   ok(d0.map((e) => e.item).join() === 'L1:quiz,L1:video' && d0.every((e) => e.kind === 'edited') && d1.map((e) => `${e.item}/${e.kind}`).join() === 'L1:ppt/added' && d2.length === 0 && d3.length === 0 && outcomeLib.diffSampleSnapshot(null, snap({})).length === 0,
     'D2⓪ 快照比对（纯函数）：现役件换份 / 哈希变 / 只存草稿（最新一份变）= 改过；快照记为「没有」、现在有 = 你补的；快照没记的环节 / 换了节 / 被删 → 不算（不猜）');
 

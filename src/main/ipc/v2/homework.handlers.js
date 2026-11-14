@@ -67,8 +67,8 @@ function register(ipcMain, getDeps) {
 
       const items = await db.listArtifacts({ notebookId });
       const lectureArtifact = pickLatestByLessonAndType(items, lessonNumber, 'lecture_final', 'lecture');
-      if (!lectureArtifact) {
-        return { success: false, error: `本节（第 ${lessonNumber} 节）尚无讲稿 artifact，无法出作业` };
+      if (!isArtifactConfirmed(lectureArtifact) || lectureArtifact.dirty || !String(lectureArtifact.content?.finalScript || '').trim()) {
+        return { success: false, code: 'LECTURE_NOT_CONFIRMED', noRetry: true, error: `请先审阅并确认第 ${lessonNumber} 节正式讲稿，再生成作业。` };
       }
       const pptArtifact = findPptForLesson(items, lessonNumber);
       const pptPages = pptArtifact
@@ -105,6 +105,14 @@ function register(ipcMain, getDeps) {
         options: { ...(payload.options || {}), taskCount: tc.taskCount },
       });
       if (!result.success) return result;
+      const lineage = require('../../services/product-lineage.service');
+      const refs = [[lectureArtifact, 'homework-lecture-excerpt'], [pptArtifact, 'homework-context']].filter(([artifact, kind]) =>
+        artifact && (kind === 'homework-context' ? pptPages.length : artifact.content?.finalScript || artifact.content?.draftScript))
+        .map(([artifact, kind]) => lineage.artifactRef(artifact, lineage.projectedInput(artifact, { kind }), { kind }));
+      for (const unit of result.homeworkSet.tasks) {
+        const receipt = lineage.capture({ db, notebookId, lessonNumber, stage: 'homework', unit, references: refs, materials: result.supplied });
+        if (receipt) unit.generationLineage = receipt;
+      }
       return { success: true, data: { homeworkSet: result.homeworkSet, taskCount: tc.taskCount, taskCountSource: tc.source } };
     } catch (e) {
       console.error('[v2:homeworkGenerate]', e);
@@ -185,16 +193,62 @@ function register(ipcMain, getDeps) {
       const notebookId = Number(payload.notebookId);
       const homeworkId = Number(payload.homeworkId);
       const metadata = payload.metadata || {};
-      const content = payload.content || {};
+      const content = require('../../services/product-lineage.service').filterForSave(payload.content || {},
+        { db, notebookId, lessonNumber: metadata.lessonNumber, stage: 'homework' });
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
       if (!metadata.lessonNumber) return { success: false, error: 'metadata.lessonNumber 必填' };
+
+      if (payload.reviewedSources !== undefined) {
+        const lessonNumber = Number(metadata.lessonNumber);
+        const bindings = payload.reviewedSources;
+        const tasks = content.tasks;
+        if (!Array.isArray(tasks) || !Array.isArray(bindings) || !bindings.length ||
+            new Set(bindings.map(binding => binding?.taskIndex)).size !== bindings.length) {
+          return { success: false, error: '逐项作业来源记录无效' };
+        }
+        const items = await db.listArtifacts({ notebookId });
+        const existing = pickLatestByLessonAndType(items, lessonNumber, 'homework_set', 'homework');
+        if (!existing || Number(existing.id) !== homeworkId) {
+          return { success: false, error: '作业已变化或不属于当前课次' };
+        }
+        const ppt = pickLatestByLessonAndType(items, lessonNumber, 'ppt_outline', 'ppt');
+        const lecture = pickLatestByLessonAndType(items, lessonNumber, 'lecture_final', 'lecture');
+        if (![ppt, lecture].every(artifact => isArtifactConfirmed(artifact) && !artifact.dirty) ||
+            !String(lecture?.content?.finalScript || '').trim()) {
+          return { success: false, error: '请先确认本节课件与正式讲稿' };
+        }
+        const lineage = require('../../services/product-lineage.service');
+        const pages = ppt.content?.pptPages || ppt.content?.pages || [];
+        for (const binding of bindings) {
+          const { taskIndex, pageNumber, sectionTitle, pptId, lectureId, pptRevision, lectureRevision } = binding || {};
+          const unit = Number.isSafeInteger(taskIndex) && tasks[taskIndex];
+          const page = { kind: 'homework-page', number: Number(pageNumber) };
+          const section = { kind: 'homework-lecture-section', title: String(sectionTitle || '').trim() };
+          const sectionInput = lineage.projectedInput(lecture, section);
+          const { version } = require('../../services/artifact-revision.service');
+          if (!unit || Number(ppt.id) !== Number(pptId) || Number(lecture.id) !== Number(lectureId) ||
+              (pptRevision && pptRevision !== version(ppt)) || (lectureRevision && lectureRevision !== version(lecture)) ||
+              !Array.isArray(pages) || pages.filter(entry => Number(entry.pageNumber) === page.number).length !== 1 || !sectionInput) {
+            return { success: false, error: '作业来源与当前课件或正式讲稿不匹配，请重新核对' };
+          }
+          const receipt = lineage.capture({ db, notebookId, lessonNumber, stage: 'homework', unit, origin: 'manual-source-review',
+            references: [lineage.artifactRef(ppt, lineage.projectedInput(ppt, page), page),
+              lineage.artifactRef(lecture, sectionInput, section)] });
+          if (!receipt) return { success: false, error: '无法保存逐项作业来源记录' };
+          tasks[taskIndex] = { ...unit, reviewedLineage: receipt };
+        }
+      }
+
+      const revisionOptions = payload.expectedRevision
+        ? { expectedRevision: payload.expectedRevision }
+        : undefined;
 
       let artifact;
       const title = `第 ${metadata.lessonNumber} 节·课后作业（${(content.tasks || []).length} 道）`;
       if (homeworkId && typeof db.updateArtifact === 'function') {
         // v4.3.3 修复（codex 审计 2026-05-30）：编辑保存后把 confirmed 置回 false，
         //   消除"confirmed=true 但 status=draft"不一致态（报告悄悄锁回、UI 仍显示已确认）。
-        artifact = await db.updateArtifact(homeworkId, { content, metadata, title, status: 'draft', confirmed: false });
+        artifact = await db.updateArtifact(homeworkId, { content, metadata, title, status: 'draft', confirmed: false }, revisionOptions);
       } else {
         artifact = await db.createArtifact({
           notebookId, type: 'homework_set', stage: 'homework',
@@ -203,7 +257,7 @@ function register(ipcMain, getDeps) {
       }
       // v4.3.3 codex 复审（2026-05-30）：保存=撤销确认，下游 video/report 标 dirty，避免状态滞后。
       if (typeof db.markDownstreamDirty === 'function') {
-        try { await db.markDownstreamDirty(notebookId, 'homework', 'homework-edited'); } catch (_) {}
+        try { await db.markDownstreamDirty(notebookId, 'homework', 'homework-edited', [Number(metadata.lessonNumber)]); } catch (_) {}
       }
       // v4.3.3 codex 第3轮复审（2026-05-30）：保存撤销确认后按 artifacts 重算 unlockedStages，
       //   否则持久化 workflow 仍含 report（报告卡保持"已解锁"）。
@@ -240,7 +294,8 @@ function register(ipcMain, getDeps) {
         }
         // v4.3.3 Codex #5：上游 homework 改 → video/report 标 dirty
         if (!payload.stageUnitScope && typeof db.markDownstreamDirty === 'function') {
-          try { await db.markDownstreamDirty(notebookId, 'homework', 'homework-confirmed'); } catch (_) {}
+          const lessonNumber = require('../../v2/artifact-lesson').getArtifactLessonNumber(updated);
+          try { await db.markDownstreamDirty(notebookId, 'homework', 'homework-confirmed', lessonNumber ? [lessonNumber] : null); } catch (_) {}
         }
       }
       // 2026-09-30：确认全部落库（含脏标 / 解锁重算）后恰好发一次失效事件——别的标签页 / 会话里的「需重看」不用手动刷新（唯一入口见 v2/confirm-invalidate.js）

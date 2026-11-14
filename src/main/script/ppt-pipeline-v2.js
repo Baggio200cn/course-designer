@@ -798,6 +798,7 @@ async function generateOnePageDetail({
   const MATERIAL_PAGE_TYPES = ['知识讲解', '操作步骤', '验收标准', '课堂练习', '动态练习'];
   let pageMaterialBlock = '';
   const suppliedMaterials = [];
+  let lineageMaterials = [];
   try {
     if (Array.isArray(courseMaterials) && courseMaterials.length
       && MATERIAL_PAGE_TYPES.includes(String(page.pageType || ''))) {
@@ -813,6 +814,7 @@ async function generateOnePageDetail({
       if (hit.ok && hit.passages.length) {
         suppliedMaterials.push(...hit.passages.map(p => ({ source: p.source, index: p.index, excerpt: String(p.text || p.content || '').slice(0, 400) })));
         pageMaterialBlock = tr.renderTextbookBlock(hit, { usage: 'ppt', phaseName: page.title || '本页' });
+        lineageMaterials = require('../services/product-lineage.service').suppliedPassages(courseMaterials, hit.passages);
         // 认领本页用到的段落——后续页不再重复注入同一案例（老师审计：惨案连出 3 页）
         if (usedPassageKeys instanceof Set) {
           hit.passages.forEach((p) => usedPassageKeys.add(`${p.source}#${p.index}`));
@@ -990,6 +992,7 @@ async function generateOnePageDetail({
   }
   return {
     courseTheme,
+    _lineageMaterials: lineageMaterials,
     referenceReceipt: { version: 1, themeSource: courseTheme?.sourceName || '', themeFingerprint: courseTheme?.fingerprint || '', themeRules: courseTheme ? { layout: courseTheme.layout, density: courseTheme.density, marginPercent: courseTheme.marginPercent } : null, materialSources: suppliedMaterials, designSection: sourceDesignSection, status: '待核对', unmet: suppliedMaterials.length ? ['引用准确性与专业正确性待人工核对'] : ['本页无独立素材命中；仅依据上游设计，事实仍需核对'] },
     pageType: String(page.pageType || parsed.pageType),
     title: String(page.title || parsed.title).slice(0, 30),
@@ -1162,6 +1165,8 @@ async function generatePptPlanV2(params) {
   const results = await withConcurrency(outline.pages, concurrency, async (page, idx) => {
     // v4.2.0：design-first 优先按 sourceDesignSection 取片，向下兼容 sourceSection
     const sliceKey = page.sourceDesignSection || page.sourceSection || '';
+    const designParts = [];
+    if (sectionSlices[sliceKey]) designParts.push({ key: sliceKey, limit: 2000 });
     let excerpt = sectionSlices[sliceKey] || '';
     // G8：总结收束页追加"下节预告"真实素材——prompt 只在素材里真有下节信息时才写预告，
     //   这里喂的是 handler 从 schedule/design 取到的真标题（取不到 nextLessonTopic 为空=不注入）。
@@ -1172,7 +1177,10 @@ async function generatePptPlanV2(params) {
     // 2026-10-03 设计的课后作业原来没切片喂给课件（总结页只能编）——非五段课程总结页带上设计原文
     if (_flexDesign && /总结/.test(String(page.pageType || ''))) {
       const _hw = require('../../shared/ppt-design-alignment').homeworkOf(designContent);
-      if (_hw.length) excerpt = `${excerpt}\n\n【本节课后作业（教学设计原文，写作业只能照此写，不得另编）】\n${_hw.map((h, i) => `${i + 1}. ${h}`).join('\n')}`;
+      if (_hw.length) {
+        designParts.push({ key: 'homework' });
+        excerpt = `${excerpt}\n\n【本节课后作业（教学设计原文，写作业只能照此写，不得另编）】\n${_hw.map((h, i) => `${i + 1}. ${h}`).join('\n')}`;
+      }
     }
     if (_flexDesign && /谢谢|感谢/.test(String(page.pageType || ''))) {
       excerpt = `${excerpt}\n\n【致谢页写作约束】${nextLessonTopic ? `若写下节预告，只能写真实进度表里的下一节：${nextLessonTopic}；` : '没有下节信息，不写下节预告；'}不要编造平台名称、答疑时效、助教安排等素材里没有的承诺。`;
@@ -1184,9 +1192,11 @@ async function generatePptPlanV2(params) {
       const brief = flexPhaseList(designContent)
         .map((x) => (sectionSlices[x.key] ? String(sectionSlices[x.key]).slice(0, 200) : ''))   // 切片首行已是「【环节名】（时长）」
         .filter(Boolean).join('\n');
+      designParts.push(...flexPhaseList(designContent).filter(x => sectionSlices[x.key]).map(x => ({ key: x.key, limit: 200 })));
       if (brief) excerpt = `${excerpt}\n\n【本节全部教学环节摘要（路线图页必须按顺序逐环节列出并带时间，环节名照搬）】\n${brief}`;
     } else if (String(page.pageType || '').includes('路线图')) {
       const phaseKeys = ['phases.启-导入', 'phases.授-讲授', 'phases.创-实操', 'phases.展-反馈', 'phases.拓-总结'];
+      designParts.push(...phaseKeys.filter(key => sectionSlices[key]).map(key => ({ key, limit: 200 })));
       const brief = phaseKeys
         .map((k) => (sectionSlices[k] ? `【${k.split('.')[1]}】${String(sectionSlices[k]).slice(0, 200)}` : ''))
         .filter(Boolean).join('\n');
@@ -1239,7 +1249,17 @@ async function generatePptPlanV2(params) {
       }
       completedCount++;
       await emit('detail-page-done', { current: completedCount, total: outline.pages.length, pageTitle: page.title });
-      return detail;
+      const supplied = excerpt.slice(0, 2000);
+      const sections = designParts.flatMap(({ key, limit }) => {
+        const candidate = key === 'homework'
+          ? require('../../shared/ppt-design-alignment').homeworkOf(designContent).map((h, i) => (i + 1) + '. ' + h).join('\n')
+          : String(sectionSlices[key] || '').slice(0, limit);
+        const position = candidate ? excerpt.indexOf(candidate) : -1;
+        if (position < 0 || position >= supplied.length) return [];
+        const available = supplied.length - position;
+        return [{ key, limit: candidate.length > available ? available : limit }];
+      });
+      return { ...detail, _lineageDesignParts: sections };
     } catch (e) {
       if (stopsBatch(e)) throw e;
       console.warn(`[ppt-pipeline-v2] 第 ${idx + 1} 页详情生成失败：${e.message}，使用兜底`);

@@ -1117,10 +1117,15 @@ function SchedulePreviewTable({ schedule, onRowEdit, onEvalEdit, methodPool = []
                 : (r.chapter || '—')}</td>
               <td style={tdStyle}>{onRowEdit
                 ? <textarea value={r.content || ''} onChange={(e) => onRowEdit(i, 'content', e.target.value)} rows={2} style={cellTextAreaStyle} placeholder="教学内容" />
-                : <div style={previewClampStyle} title={r.content || ''}>{r.content || '—'}</div>}</td>
+                : <div style={previewClampStyle} title={r.content || ''}>{r.content || '—'}</div>}
+                {onRowEdit ? <NumInput aria-label={`第 ${r.session} 节实际分钟数`}
+                  placeholder="实际分钟" value={r.durationMinutes ?? ''} style={{ ...cellNumInputStyle, width: '100%', minWidth: 0, boxSizing: 'border-box' }}
+                  onChange={value => onRowEdit(i, 'durationMinutes', value === '' ? null : Number(value))} />
+                  : r.durationMinutes ? <div>{r.durationMinutes} 分钟</div> : null}</td>
               <td style={{ ...tdCenterStyle, fontWeight: 600, color: '#2563eb' }}>{onRowEdit
                 ? <NumInput className="yk-cell-num" value={r.hours ?? ''} onChange={(v) => onRowEdit(i, 'hours', v === '' ? null : Number(v))} style={{ ...cellNumInputStyle, color: '#2563eb', fontWeight: 600 }} />
-                : (r.hours ?? '—')}</td>
+                : (r.hours ?? '—')}
+</td>
               {/* 2026-05-17 v4.2.0 Step 1.5：method 列可编辑 + AI 候选 popover */}
               {/* v4.3.3 老师反馈（2026-05-31）：授课方式列收窄至约 8 个字符，消除横向滚动条 */}
               <td style={{ ...tdCenterStyle, position: 'relative', whiteSpace: 'normal' }}>

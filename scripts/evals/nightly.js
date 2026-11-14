@@ -60,8 +60,17 @@ function main() {
     process.stdout.write(JSON.stringify({ ...plan, paidCalls: 0 }, null, 2) + '\n');
     return;
   }
-  const pauseFile = path.join(process.env.YUKE_DATA_ROOT || '/opt/yuke/data', 'nightly-paused.flag');
+  const platformEvaluation = process.env.YUKE_PLATFORM_NIGHTLY === '1';
+  const pauseFile = path.join(process.env.YUKE_DATA_ROOT || '/opt/yuke/data', platformEvaluation ? 'platform-eval-paused.flag' : 'nightly-paused.flag');
   if (fs.existsSync(pauseFile)) throw new Error('夜巡处于用户暂停状态，独立评测入口也不得启动');
+  if (platformEvaluation) {
+    const blocked = plan.cases.filter(item => item.status !== 'ready');
+    const failedControls = plan.controls.filter(item => item.status !== 'expected-reject');
+    if (blocked.length || failedControls.length) {
+      const details = [...blocked, ...failedControls].map(item => `${item.id} (${item.reason || item.status})`);
+      throw new Error(`新版评测预检未通过，未启动付费调用：${details.join('；')}`);
+    }
+  }
   const t0 = Date.now();
   const deadline = t0 + 45 * 60000;
   fs.mkdirSync(RUNS, { recursive: true });

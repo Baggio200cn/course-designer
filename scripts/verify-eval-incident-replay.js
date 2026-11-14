@@ -44,6 +44,31 @@ module.exports = async function verify(test, tmp) {
     const c = cases.casesFor({suite:'smoke', courses:['fde'], products:['ppt']})[0];
     assert.equal(inspectCase(c,{references:()=>null}).status,'fixture-blocked');
     assert.equal(inspectCase(c,{references:()=>referenceSnapshot('fde',dir)}).status,'ready');
+    const gzFile = path.join(dir, 'approved-references/gz.json');
+    const gzSnapshot = { course: 'gz', references: refs };
+    const writeGzApproval = () => {
+      const content = JSON.stringify(gzSnapshot);
+      fs.writeFileSync(gzFile, content);
+      fs.writeFileSync(path.join(dir, 'ppt-reference-approvals.json'), JSON.stringify({version:1,entries:{gz:{
+        reviewer:'fixture reviewer',confirmedOn:'2026-11-05',confirmationRecord:'fixture review',
+        sha256:crypto.createHash('sha256').update(content).digest('hex')
+      }}}));
+    };
+    writeGzApproval();
+    assert.throws(() => referenceSnapshot('gz', dir), /版本、页码或摘录/);
+    gzSnapshot.literaryEvidence = { edition:'fixture edition', page:'12', excerpt:'fixture excerpt' };
+    writeGzApproval();
+    const loadedGz = referenceSnapshot('gz', dir);
+    const { inspect } = require('./evals/check-reference-candidate');
+    assert.equal(inspect(gzSnapshot).approvedSnapshotSha256, loadedGz.digest);
+    assert.match(loadedGz.references.find(ref => ref.purpose === 'content').text, /fixture edition.*12\n原文摘录：fixture excerpt/);
+    assert.notEqual(inspect({ ...gzSnapshot, literaryEvidence: { ...gzSnapshot.literaryEvidence, page:'13' } }).approvedSnapshotSha256, loadedGz.digest);
+    gzSnapshot.pendingEvidence = '待确认原文';
+    writeGzApproval();
+    assert.throws(() => referenceSnapshot('gz', dir), /待补来源依据/);
+    fs.writeFileSync(path.join(dir,'ppt-reference-approvals.json'),JSON.stringify({version:1,entries:{fde:{
+      reviewer:'fixture reviewer',confirmedOn:'2026-11-05',confirmationRecord:'fixture review',sha256:crypto.createHash('sha256').update(bytes).digest('hex')
+    }}}));
     fs.writeFileSync(file,JSON.stringify({course:'fde',references:refs.slice(1)}));
     assert.equal(inspectCase(c,{references:()=>referenceSnapshot('fde',dir)}).status,'instrument');
     assert.equal(cases.loadApprovedAnchor('fde','design',1),null);

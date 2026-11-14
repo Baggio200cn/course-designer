@@ -1,7 +1,7 @@
 {
  "calls": [
   {
-   "sha256": "5f2378baa514e1351026a0696fd35145a6edac76670652676375d8f7333ba026",
+   "sha256": "8c91136bc54781338211b237a79c2153cf730551d57acba63f8a28968aaba518",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.5,
@@ -12,7 +12,7 @@
    "reasoning_effort": null,
    "extraKeys": [],
    "systemSha": "2278e34f0b1c3900628265e3cbd542ad27db30ec76a981cc3ad38ea4b82e665a",
-   "userSha": "4a4a79e8e9cfc377bfcd39e0792785c940901c211ac07aa9c9aad7b36721dab7"
+   "userSha": "2502cac38cafbff117ce2bda579fc2abc11fb3b30defa0855fe0f03d390c7545"
   }
  ],
  "result": {

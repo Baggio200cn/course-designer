@@ -160,7 +160,7 @@ const FORCED_FIVE_RE = /必须 5 段|严格 5 段|必须\*\*严格 5 段|5 段�
   const nr = rsv._internal.normalizeReport({ preInClassPostFlow: { inClassPhases: [{ phase: '需求澄清' }, { phase: '复盘' }] } }, {});
   ok(nr.preInClassPostFlow.inClassPhases.length === 2 && nr.preInClassPostFlow.phaseMode === 'flexible'
     && rsv._internal.normalizeReport({}, { fivePhase: true }).preInClassPostFlow.phaseMode === undefined, '⑦ 报告 normalize：非五段保留实际环节并打标；广纺织不带标记');
-  ok(/normalizeFn\(parsed, \{ fivePhase: _fivePhase \}\)/.test(read('src/main/ipc/v2/report.handlers.js')), '⑦ 报告 AI 改稿（reportChatPatch）规整也按课程判定');
+  ok(/normalizeFn\(parsed, \{ fivePhase: _fivePhase, confirmedPlatform \}\)/.test(read('src/main/ipc/v2/report.handlers.js')), '⑦ 报告 AI 改稿（reportChatPatch）规整也按课程判定');
 
   const ig = require(path.join(ROOT, 'src/main/services/infographic-card.service.js'));
   const I = ig._internal;

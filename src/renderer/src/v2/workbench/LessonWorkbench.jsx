@@ -1,8 +1,8 @@
 /**
  * LessonWorkbench.jsx — 按节工作台外壳（批 4 · 2026-09-07 · 老师拍板"按节来操作"）
  *
- * 参考老师给的 CodeScroll 界面：一屏一个橙色主按钮；左边清单、右边详情；底部一条控制台；只有两个大标签。
- *   顶行：[课次][课程] 两个标签 · 右侧唯一的橙色「生成 ▾」
+ * 顶行：备课空间、课程蓝图、课次制作，以及变更与验收、成果与共享入口。
+ * 左边清单、右边详情，底部任务区保持独立；面板关闭后保留原工作页。
  *   左栏：课次 = 一节一行 + 六个圆点（教学设计/课件/讲稿/测验/作业/微课）；课程 = 备课资料/进度表/实施报告
  *   中栏：第 N 节 · 主题 → 六个产物页签 → 对话框 → 结果（现有环节组件原样承载，批量/复核分区默认藏起）→ 底部「输出 / 确认」
  *   底部：任务台（过程 / 问题）
@@ -16,6 +16,7 @@ import RevisionReview from './RevisionReview.jsx';
 import StageUnitStudio,{UNIT_STAGES} from './StageUnitStudio.jsx';
 import ReadingSplit from './ReadingSplit.jsx';
 import WorkflowRole from '../assistant/WorkflowRole.jsx';
+import CourseReviewOverview from './CourseReviewOverview.jsx';
 
 const COURSE_ITEMS = [
   { key: 'material', title: '备课资料', sub: '课标 / 教材 / 案例，一次放进来' },
@@ -52,11 +53,14 @@ export default function LessonWorkbench({
   chatHint = '', onChat, chatBusy = false, chatReply = '',
   hostFallback = '', assistantStatus = '',
   revisionReview = null, reviewSampleLesson = 0,
+  courseReview = null,
   children,
 }) {
   const [genOpen, setGenOpen] = useState(false);
   const [outOpen, setOutOpen] = useState(false);
   const [unitStudio,setUnitStudio] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(null);
+  useEffect(() => setReviewOpen(null), [courseReview?.notebookId]);
   const [chatText, setChatText] = useState('');
   const row = lessons.find((l) => Number(l.lessonNumber) === Number(lesson)) || null;
   const isLessonTab = tab !== 'course';
@@ -75,11 +79,15 @@ export default function LessonWorkbench({
   return (
     <div className="wb-root" data-testid="wb-root" data-tab={tab} data-product={isLessonTab ? product : courseItem} data-lesson={isLessonTab ? lesson : ''}>
       <div className="wb-bar">
-        <div className="wb-tabs" role="tablist">
-          <button type="button" role="tab" data-testid="wb-tab-lesson" aria-selected={isLessonTab} onClick={() => onTab && onTab('lesson')}>课次</button>
-          <button type="button" role="tab" data-testid="wb-tab-course" aria-selected={!isLessonTab} onClick={() => onTab && onTab('course')}>课程</button>
-          {isLessonTab && <span className="wb-hint">{lessons.length} 节 · 每节 6 样产物</span>}
+        <div className="wb-tabs" role="tablist" aria-label="课程工作区">
+          <button type="button" role="tab" data-testid="wb-tab-course" aria-selected={!isLessonTab && ['material', 'pptRefs'].includes(courseItem)} onClick={() => onSelectCourseItem?.('material', false)}>备课空间</button>
+          <button type="button" role="tab" data-testid="wb-tab-blueprint" aria-selected={!isLessonTab && courseItem === 'schedule'} onClick={() => onSelectCourseItem?.('schedule', Boolean(courseLocked.schedule))}>课程蓝图</button>
+          <button type="button" role="tab" data-testid="wb-tab-lesson" aria-selected={isLessonTab} onClick={() => onTab && onTab('lesson')}>课次制作</button>
         </div>
+        {courseReview && <div className="wb-overview-entries" aria-label="课程记录">
+          <button type="button" className="wb-btn quiet" data-testid="wb-course-review" aria-haspopup="dialog" onClick={() => setReviewOpen('review')}>变更与验收</button>
+          <button type="button" className="wb-btn quiet" data-testid="wb-course-assets" aria-haspopup="dialog" onClick={() => setReviewOpen('assets')}>成果与共享</button>
+        </div>}
         <div className="wb-bar-right">
           {canOpenStudio && <button type="button" className="wb-btn" data-testid="wb-unit-studio" onClick={()=>setUnitStudio(true)}>{reviewSampleLesson?'样章单元审阅':'逐节审阅与选批'}</button>}
           {micro && <button type="button" className="wb-btn quiet" aria-expanded={inspectJobs} onClick={()=>setInspectJobs(v=>!v)}>{inspectJobs?'收起任务':'查看任务'}</button>}
@@ -110,7 +118,7 @@ export default function LessonWorkbench({
                     <span className="wb-dots">{PRODUCTS.map(([k, name]) => <Dot key={k} state={l.products && l.products[k]} cur={Number(l.lessonNumber) === Number(lesson) && product === k} title={`${name}：${STATE_LABEL[(l.products && l.products[k]) || 'none']}`} />)}</span>
                   </span>
                 </button>
-              )) : <div className="wb-list-empty">先到「课程 → 教学进度表」生成并确认进度表，节次就会出现在这里。</div>}
+              )) : <div className="wb-list-empty">先到「课程蓝图」生成并确认教学进度表，节次就会出现在这里。</div>}
             </>
           ) : (
             <>
@@ -169,6 +177,7 @@ export default function LessonWorkbench({
       </ReadingSplit>
 
       {(!micro || inspectJobs) && <TaskConsole jobs={jobs} issues={issues} onOpen={onOpenIssue} onCancel={onCancelJob} />}
+      {reviewOpen && courseReview && <CourseReviewOverview {...courseReview} initialView={reviewOpen} onClose={() => setReviewOpen(null)} onOpen={item => { setReviewOpen(null); onOpenIssue?.(item); }} />}
       {canOpenStudio && unitStudio && <StageUnitStudio key={revisionReview.notebookId+'-'+product} stage={product} api={revisionReview.api}
         notebookId={revisionReview.notebookId} initialLesson={lesson} sampleLesson={reviewSampleLesson} onChanged={revisionReview.onSaved} onClose={()=>setUnitStudio(false)}/>}
     </div>

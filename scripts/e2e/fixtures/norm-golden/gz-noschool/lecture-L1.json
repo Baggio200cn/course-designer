@@ -1,7 +1,7 @@
 {
  "calls": [
   {
-   "sha256": "b973cd080ad8d8c87de2aa0cd4b1daf6f0876853e31d0fb2374c32a89e622096",
+   "sha256": "6fbd06600a2fd4fd656ce63b2b1c561adfa74bd1280a80e14905c5236932d2b8",
    "endpoint": "/api/v3/chat/completions",
    "model": "ep-golden-text",
    "temperature": 0.5,
@@ -9,8 +9,8 @@
    "response_format": null,
    "reasoning_effort": null,
    "extraKeys": [],
-   "systemSha": "78855a0f1eaa45ecd8095f472c66dd100450383a34073d446937690a1f7e8da2",
-   "userSha": "c3d89af2bbc7ace576925bbf548c7ba318f1a5648294fdf81ed9e8afa95156f7"
+   "systemSha": "9837b17d5c428ca250d8ed547be9f1faa8e753589ce4596a1bfd81625c619767",
+   "userSha": "b9e3f28b3afff6301452cc3be7da90a34242e08183a1a76b50bc35b6f24f460f"
   }
  ],
  "result": {
@@ -27,61 +27,83 @@
     "finalScript": "# 服装陈列与展示设计 · 第 1 节 · 陈列的基本原则 · 课堂讲稿\n\n> 这一讲带你把本节的核心方法走通一遍。\n\n## 一、开场：一个真实的工作场景\n\n你大概遇到过这样的情况：客户要的东西说不清，做出来又对不上。这一讲就从这个问题出发。\n\n## 二、核心方法是什么\n\n先把需求问清楚，再把方案摆出来比较，最后让交付物能自己证明自己。我们一步一步来看每一步为什么这样做、怎么做、容易错在哪里。\n\n## 三、怎么落到自己的项目里\n\n把方法迁移到手上的项目，关键是先找准一个小场景试点，再逐步扩大。\n\n## 小结\n\n1. 先问清楚，再动手。\n2. 交付物要能自证。\n\n## 思考题\n\n1. 你手上的项目，哪一步最容易出问题？\n\n---\n\n## 参考与出处\n\n- 一、开场：一个真实的工作场景 —— 服装陈列与展示设计·教材节选.md 第1段",
     "qualityMeta": {
      "preparationGaps": [],
+     "preparationSourceWarnings": [],
+     "repair": null,
      "reviewKind": "topic-audit",
+     "reviewReason": "",
+     "reviewRequired": false,
      "reviewSkipReason": "新讲稿策略尚未独立语义校准，需教师核对通俗程度、事实与页序",
      "reviewSkipped": true,
+     "sourceFingerprint": "486999a5c1f402c6365a5044d3c1abdc7d8cc3ee7447bb57f9a46c9690a3deb9",
      "speechBudget": {
       "allocation": [
        {
         "minutes": 8,
         "name": "启·导入新课",
-        "speakingMinutes": null
+        "planningSource": "machine_suggestion",
+        "rationale": "机器规划建议：成果展示与修订占主要时间，保留教师点评说明；暂按本环节约45%安排讲述并向下取整。这是可编辑的编稿分配，不是已实测或已确认的讲授时长。",
+        "speakingMinutes": 3,
+        "studentActions": "1. 学生在启·导入新课中按要求完成任务，小组讨论并记录要点，展示阶段成果并互相提出改进意见。",
+        "teacherActions": "1. 教师围绕「陈列的基本原则」组织启·导入新课活动，给出情境与任务要求，示范关键步骤并巡视指导，及时点评学生表现。"
        },
        {
         "minutes": 20,
         "name": "授·知识讲授",
-        "speakingMinutes": null
+        "planningSource": "machine_suggestion",
+        "rationale": "机器规划建议：成果展示与修订占主要时间，保留教师点评说明；暂按本环节约45%安排讲述并向下取整。这是可编辑的编稿分配，不是已实测或已确认的讲授时长。",
+        "speakingMinutes": 9,
+        "studentActions": "1. 学生在授·知识讲授中按要求完成任务，小组讨论并记录要点，展示阶段成果并互相提出改进意见。",
+        "teacherActions": "1. 教师围绕「陈列的基本原则」组织授·知识讲授活动，给出情境与任务要求，示范关键步骤并巡视指导，及时点评学生表现。"
        },
        {
         "minutes": 32,
         "name": "创·实操练习",
-        "speakingMinutes": null
+        "planningSource": "machine_suggestion",
+        "rationale": "机器规划建议：学生独立实操为主，教师讲解用于任务交代与必要反馈；暂按本环节约15%安排讲述并向下取整。这是可编辑的编稿分配，不是已实测或已确认的讲授时长。",
+        "speakingMinutes": 4,
+        "studentActions": "1. 学生在创·实操练习中按要求完成任务，小组讨论并记录要点，展示阶段成果并互相提出改进意见。",
+        "teacherActions": "1. 教师围绕「陈列的基本原则」组织创·实操练习活动，给出情境与任务要求，示范关键步骤并巡视指导，及时点评学生表现。"
        },
        {
         "minutes": 12,
         "name": "展·互查反馈",
-        "speakingMinutes": null
+        "planningSource": "machine_suggestion",
+        "rationale": "机器规划建议：成果展示与修订占主要时间，保留教师点评说明；暂按本环节约45%安排讲述并向下取整。这是可编辑的编稿分配，不是已实测或已确认的讲授时长。",
+        "speakingMinutes": 5,
+        "studentActions": "1. 学生在展·互查反馈中按要求完成任务，小组讨论并记录要点，展示阶段成果并互相提出改进意见。",
+        "teacherActions": "1. 教师围绕「陈列的基本原则」组织展·互查反馈活动，给出情境与任务要求，示范关键步骤并巡视指导，及时点评学生表现。"
        },
        {
         "minutes": 8,
         "name": "拓·总结升华",
-        "speakingMinutes": null
+        "planningSource": "machine_suggestion",
+        "rationale": "机器规划建议：成果展示与修订占主要时间，保留教师点评说明；暂按本环节约45%安排讲述并向下取整。这是可编辑的编稿分配，不是已实测或已确认的讲授时长。",
+        "speakingMinutes": 3,
+        "studentActions": "1. 学生在拓·总结升华中按要求完成任务，小组讨论并记录要点，展示阶段成果并互相提出改进意见。",
+        "teacherActions": "1. 教师围绕「陈列的基本原则」组织拓·总结升华活动，给出情境与任务要求，示范关键步骤并巡视指导，及时点评学生表现。"
        }
       ],
       "assumptions": [
+       "机器按师生活动拟定的比例只是可编辑规划建议，不是素材明示时间、实际测量或教师确认。",
        "语速是编稿测算假设，需用实际试讲校准；专业概念密集时应放慢。",
        "活动时间不计为连续口播；字数不代表知识解释质量，不应为了达标凑字数。"
       ],
-      "gaps": [
-       "启·导入新课：尚未区分讲授与活动时间。",
-       "授·知识讲授：尚未区分讲授与活动时间。",
-       "创·实操练习：尚未区分讲授与活动时间。",
-       "展·互查反馈：尚未区分讲授与活动时间。",
-       "拓·总结升华：尚未区分讲授与活动时间。"
-      ],
+      "gaps": [],
+      "planningSource": "machine_suggestion",
       "rateCharsPerMinute": 200,
-      "speakingMinutes": null,
-      "status": "missing",
-      "targetChars": null,
+      "speakingMinutes": 24,
+      "status": "ready",
+      "targetChars": 4800,
+      "teacherConfirmed": false,
       "totalMinutes": 80
      },
      "speechTiming": {
-      "bodyChars": 201,
-      "estimatedSpeakingMinutes": 1,
+      "bodyChars": 171,
+      "estimatedSpeakingMinutes": 0.9,
       "note": "按正文字符粗估，不是实际录音时长；数字、英文术语、停顿需试讲核对。",
-      "plannedSpeakingMinutes": null,
-      "status": "unallocated",
-      "targetChars": null
+      "plannedSpeakingMinutes": 24,
+      "status": "estimated",
+      "targetChars": 4800
      },
      "topicAudit": {
       "anecdotes": [],
@@ -90,9 +112,33 @@
       "endnotes": 1,
       "exampleTerms": [],
       "inlineCites": 0,
-      "issues": [],
+      "issues": [
+       "讲稿缺少对应课件标题：P1、P2、P3、P4、P5、P6、P7、P8、P9；请逐页核查内容是否遗漏",
+       "讲稿主章节 5 个，课件 9 页；请检查合并、遗漏或额外重复章节"
+      ],
       "learnerProfile": [],
       "methodGaps": [],
+      "pageOrder": {
+       "expected": 9,
+       "headings": 5,
+       "issues": [
+        "讲稿缺少对应课件标题：P1、P2、P3、P4、P5、P6、P7、P8、P9；请逐页核查内容是否遗漏",
+        "讲稿主章节 5 个，课件 9 页；请检查合并、遗漏或额外重复章节"
+       ],
+       "limitation": "仅核对标题结构；事实、解释去重、完整展开及新手理解仍需全篇审阅",
+       "missingPages": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+       ],
+       "status": "needs_revision"
+      },
       "reminders": 0,
       "sections": 6,
       "studentAddress": 0,
@@ -108,7 +154,7 @@
    "data": {
     "awaitingConfirm": true,
     "ok": true,
-    "summary": "专题讲义 194 字 · 6 个板块 · 出处 1 条 · 程序检查未发现问题，仍需教师审阅"
+    "summary": "专题讲义 194 字 · 6 个板块 · 出处 1 条 · 待看 2 项"
    },
    "success": true
   }

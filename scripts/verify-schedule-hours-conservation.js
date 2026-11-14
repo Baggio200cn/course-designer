@@ -215,3 +215,40 @@ function runCases() {
 }
 
 runCases();
+
+async function verifyHomeworkScope() {
+  const assert = require('node:assert/strict');
+  const handlers = {};
+  const baseline = { schedule: [{ session: 1, homework: 1 }, { session: 2, homework: 0 }] };
+  const schedule = { id: 1, notebookId: 9, type: 'schedule_table', status: 'draft',
+    metadata: { scheduleBeforeEdit: baseline },
+    content: { schedule: [{ session: 1, homework: 1 }, { session: 2, homework: 2 }] } };
+  const items = ['design', 'ppt', 'lecture', 'quiz', 'homework', 'video', 'report', 'homework']
+    .map((stage, index) => ({ id: index + 2, stage, metadata: { lessonNumber: index === 7 ? 1 : 2 } }));
+  const writes = [];
+  let conflict = true;
+  const db = {
+    getArtifactById: async () => schedule,
+    getNotebookById: async () => null,
+    listArtifacts: async () => items,
+    markDownstreamDirty: async () => assert.fail('Unexpected course-wide invalidation'),
+    updateArtifact: async (id, patch, options) => {
+      assert.ok(options?.expectedRevision);
+      if (conflict && id === 8) throw new Error('revision conflict');
+      writes.push([id, patch]);
+      return { ...schedule, ...patch };
+    },
+  };
+  require('../src/main/ipc/v2/schedule.handlers').register({ handle: (channel, fn) => { handlers[channel] = fn; } }, () => ({ db }));
+  const confirm = () => handlers['v2:confirmSchedule']({}, { notebookId: 9, artifactId: 1 });
+  assert.equal((await confirm()).success, false);
+  assert.deepEqual(writes.map(([id]) => id), [6]);
+  assert.equal(schedule.metadata.scheduleBeforeEdit, baseline);
+  conflict = false;
+  writes.length = 0;
+  assert.equal((await confirm()).success, true);
+  assert.deepEqual(writes.map(([id]) => id), [6, 8, 1]);
+  console.log('PASS homework count scope and confirmation retry after a revision conflict');
+}
+
+verifyHomeworkScope().catch(error => { console.error(error); process.exitCode = 1; });
