@@ -170,8 +170,8 @@ function _echoProfile(p) {
   for (const raw of (Array.isArray(p?.keyContent) ? p.keyContent : [])) {
     const k = _normEcho(raw);
     if (k.length < 2) continue;                               // 空/单字噪声
-    if (t && (k.includes(t) || t.includes(k))) continue;      // 标题回声
-    if (st && (k.includes(st) || st.includes(k))) continue;   // 副标题回声
+    if (t && t.includes(k)) continue;      // 标题回声
+    if (st && st.includes(k)) continue;   // 副标题回声
     if (seen.has(k)) continue;                                // 自我重复
     seen.add(k);
     distinct++;

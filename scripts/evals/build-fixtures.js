@@ -36,6 +36,7 @@ const SOURCES = {
     scheduleDocx: `${DESK}/cwc works/cwc工作室智能体课程系列-anthropic团队提供-教学进度表.docx`,
     materials: ['01-how-we-claude-code.md', '02-rightmodel.md', '03-ship-your-first-managed-agent.md', '04-agents-that-remember.md', '05-eval-driven-agent-development.md',
       '06-agent-decomposition.md', '07-research-desk.md', '08-production-ready-agent.md', '09-agent-battle.md'].map((f) => `${DESK}/cwc works/${f}`),
+    tagOverrides: [[/^[0-9]{2}-.*[.]md$/, { kind: '其他', tags: ['content'] }]],
   },
   clean: {
     title: '整洁代码之道（非五段法 · 高职学生 · 教材正文式素材）',

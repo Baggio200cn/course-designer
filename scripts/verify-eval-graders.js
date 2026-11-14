@@ -702,6 +702,22 @@ const mixedFacts = judge.parseJudge(JSON.stringify({ 'J-facts': { checks: [
 await judge.auditFactEvidence(auditMock([{ targetId: 'fact-1', sameScope: false, supported: false }, { targetId: 'fact-2', sameScope: true, supported: true }]), mixedFacts, twoFactReq);
 ok(mixedFacts[0].pass === false && mixedFacts[0].status === 'fail' && mixedFacts[0].reviewRequired === true
   && mixedFacts[0].checks[1].verdict === '矛盾', '某条待复核不能洗掉其他已有有效反证的条目');
+const { pageIsHollow } = require('./verify-delivery-gate');
+const costTitle = '单位成功成本';
+ok(!pageIsHollow({ title: costTitle, keyContent: [
+  '现场演算：总成本除以通过题数，算出单位成功成本。',
+  '写下单位成功成本的单位并检查分母。',
+] }), '术语重复但有独立演算与校验步骤的练习页可导出');
+ok(pageIsHollow({ title: costTitle, keyContent: [costTitle, costTitle, '成功成本'] }), '只有标题回声的练习页仍被拦截');
+const { inspectCase } = require('./evals/fixture-preflight');
+const lectureCase = cases.casesFor({ suite: 'smoke' }).find(c => c.id === 'fde-L2-lecture');
+ok(inspectCase(lectureCase).status === 'ready', 'FDE 第2节已具备本节讲稿正文素材');
+ok(inspectCase(lectureCase, {
+  fixture: id => {
+    const fixture = cases.courseFixture(id);
+    return { ...fixture, materials: fixture.materials.filter(m => m.fileName !== '02-rightmodel.md') };
+  },
+}).status === 'fixture-blocked', '缺本节正文时在付费前阻断讲稿题');
 require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'scripts/verify-judge-failure-evidence.js')], { stdio: 'inherit' });
 console.log(`\nverify-eval-graders: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

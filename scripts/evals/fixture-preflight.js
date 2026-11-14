@@ -66,6 +66,14 @@ function inspectCase(c, { fixture = courseFixture, anchor = loadApprovedAnchor, 
     for (const kind of kinds) {
       if (!anchor(c.course, kind, c.lesson)) return { status: 'fixture-blocked', reason: '缺少独立确认的 ' + kind + ' 上游锚' };
     }
+    if (c.product === 'lecture') {
+      const { materialsForLesson } = require('../../src/main/services/textbook-retrieval.service');
+      const { deriveTags } = require('../../src/main/services/material-library.service');
+      const materials = materialsForLesson(fx.materials, c.lesson);
+      if (!materials.some(m => String(m.text || '').trim() && deriveTags(m).includes('content'))) {
+        return { status: 'fixture-blocked', reason: '本节评测夹具缺少已标记“讲内容”的正文素材' };
+      }
+    }
     if (c.product === 'ppt') {
       const snapshot = references(c.course);
       // Older text fixtures can explain what is missing, but cannot authorize a pass.
