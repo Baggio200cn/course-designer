@@ -1,0 +1,49 @@
+{
+  "course": "gz",
+  "references": [
+    {
+      "purpose": "style",
+      "confirmed": true,
+      "sourceEvidence": {
+        "locator": "本次合成风格规范草案",
+        "excerpt": "白底深色字，绿色强调。中文思源黑体，英文和数字 Arial；标题上置，四边页边距分别取对应画布尺寸的 6%。本题采用流程转译。"
+      },
+      "courseTheme": {
+        "background": "#FFFFFF",
+        "textColor": "#202020",
+        "accentColor": "#16745A",
+        "titleFont": "Source Han Sans SC",
+        "bodyFont": "Source Han Sans SC",
+        "density": "一页一个知识点",
+        "layout": "标题上置；流程转译；英文和数字使用 Arial",
+        "marginPercent": 6,
+        "contentLayout": "stacked"
+      }
+    },
+    {
+      "purpose": "content",
+      "confirmed": true,
+      "sourceEvidence": {
+        "locator": "服装产品传播 课程结构明细表.xlsx",
+        "excerpt": "3 | 5 |  | 二 | 服装文学传播 | 结合四大名著等经典文学作品中的服饰描写与优秀案例，分析文学意象向服装产品传播的转译方法。 |  | 2 | 案例分析法+启发式教学法 | / | 1"
+      },
+      "text": "3 | 5 |  | 二 | 服装文学传播 | 结合四大名著等经典文学作品中的服饰描写与优秀案例，分析文学意象向服装产品传播的转译方法。 |  | 2 | 案例分析法+启发式教学法 | / | 1"
+    },
+    {
+      "purpose": "imageStyle",
+      "confirmed": true,
+      "sourceEvidence": {
+        "locator": "本次合成配图规范草案 · 服装产品传播实训",
+        "excerpt": "三步流程转译。分区标注课件记载、视觉特征提取、学生创意。身份意义标为课堂解读，目标受众与传播构思标为学生创意。"
+      },
+      "text": "三步流程转译。分区标注课件记载、视觉特征提取、学生创意。身份意义标为课堂解读，目标受众与传播构思标为学生创意。"
+    }
+  ],
+  "coursewareEvidence": {
+    "kind": "teaching-slides",
+    "file": "服装产品传播 - 第04课-四大名著的服装符号学智慧解析.pptx",
+    "casePage": "8",
+    "methodPage": "9",
+    "excerpt": "第 8 页（293 字）：知识讲授 · 四大名著服装符号 · 《红楼梦》 · 王熙凤 · 赤金盘螭璎珞圈 · 符号意义 · ：权贵身份 · 以黄金与盘螭装饰彰显贾府管家奶奶的尊贵地位与权…\n第 9 页（278 字）：知识讲授 · 符号转化三步法 · 01 · 挖掘文化内涵 · 深入研究符号的历史渊源、文化背景与传统意义 · 要点：查阅典籍、考证出处、理解象征体系 · 02 …"
+  }
+}

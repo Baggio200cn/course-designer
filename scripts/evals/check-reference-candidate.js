@@ -38,7 +38,8 @@ function inspect(snapshot, pendingEvidence = snapshot?.pendingEvidence) {
   const reviewSnapshot = {
     course: snapshot.course,
     references: snapshot.references.map(ref => ref && ({ ...ref, confirmed: true })),
-    ...(snapshot.course === 'gz' && { literaryEvidence: snapshot.literaryEvidence }),
+    ...(snapshot.course === 'gz' && (snapshot.coursewareEvidence
+      ? { coursewareEvidence: snapshot.coursewareEvidence } : { literaryEvidence: snapshot.literaryEvidence })),
   };
   return {
     course: snapshot.course,

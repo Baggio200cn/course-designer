@@ -8,6 +8,12 @@ const { evaluatePptReferenceGate } = require('../../src/main/services/ppt-refere
 function referenceEvidenceProblem(snapshot) {
   if (snapshot.pendingEvidence) return `待补来源依据：${snapshot.pendingEvidence}`;
   if (snapshot.course === 'gz') {
+    const slide = snapshot.coursewareEvidence;
+    if (slide) {
+      if (slide.kind !== 'teaching-slides' || !['file', 'casePage', 'methodPage', 'excerpt'].every(field =>
+        typeof slide[field] === 'string' && slide[field].trim())) return '广纺织课件参考缺少课件出处、页码或摘录';
+      return null;
+    }
     const evidence = snapshot.literaryEvidence;
     if (!['edition', 'page', 'excerpt'].every(field => typeof evidence?.[field] === 'string' && evidence[field].trim())) {
       return '广纺织课件参考缺少文学原文的版本、页码或摘录';
@@ -36,7 +42,12 @@ function referenceSnapshot(course, dir = FIXTURE_DIR) {
   const problem = referenceEvidenceProblem(snapshot);
   if (problem) throw new Error(problem);
   let references = snapshot.references;
-  if (course === 'gz') {
+  if (course === 'gz' && snapshot.coursewareEvidence) {
+    const { file, casePage, methodPage, excerpt } = snapshot.coursewareEvidence;
+    references = references.map(ref => ref.purpose === 'content'
+      ? { ...ref, text: [ref.text, `教学课件：${file}，案例第 ${casePage} 页，方法第 ${methodPage} 页。\n课件摘录：${excerpt}`].filter(Boolean).join('\n\n') }
+      : ref);
+  } else if (course === 'gz') {
     const { edition, page, excerpt } = snapshot.literaryEvidence;
     references = references.map(ref => ref.purpose === 'content'
       ? { ...ref, text: [ref.text, `文学来源：${edition}，页码：${page}\n原文摘录：${excerpt}`].filter(Boolean).join('\n\n') }
