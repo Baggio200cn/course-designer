@@ -32,10 +32,10 @@ const context = read('CONTEXT.md');
 const hard = read('.claude/hard-constraints.md');
 
 // ① 版本号一致
-const vReadme = (readme.match(/当前版本：\*\*(v[\d.]+)\*\*/) || [])[1];
-const vClaudeHead = (claude.match(/驭课 Agent (v[\d.]+) 项目入口/) || [])[1];
-const vClaudeNews = (claude.match(/当前版本 \| \*\*(v[\d.]+)\*\*/) || [])[1];
-const vContext = (context.match(/·\s*(v[\d.]+)\s*·/) || [])[1];
+const vReadme = (readme.match(/当前版本：\*\*(v\d+\.\d+\.\d+(?:-[\w.-]+)?)\*\*/) || [])[1];
+const vClaudeHead = (claude.match(/驭课 Agent (v\d+\.\d+\.\d+(?:-[\w.-]+)?) 项目入口/) || [])[1];
+const vClaudeNews = (claude.match(/当前版本 \| \*\*(v\d+\.\d+\.\d+(?:-[\w.-]+)?)\*\*/) || [])[1];
+const vContext = (context.match(/·\s*(v\d+\.\d+\.\d+(?:-[\w.-]+)?)\s*·/) || [])[1];
 const versions = { 'README.md': vReadme, 'CLAUDE.md 头部': vClaudeHead, 'CLAUDE.md 版本快讯': vClaudeNews, 'CONTEXT.md': vContext };
 const missing = Object.entries(versions).filter(([, v]) => !v);
 if (missing.length) {
