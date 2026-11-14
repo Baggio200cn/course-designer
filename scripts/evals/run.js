@@ -141,7 +141,7 @@ async function executeCases({ out, cases, repeats, fingerprint, runOne, checkFin
       try { checkFingerprint(); } catch (e) { drift = e; r = { ...r, errorKind: 'instrument', instrument: true, fingerprintMismatch: true, error: e.message }; }
       fs.writeFileSync(file, JSON.stringify({ ...r, case: c, repeat, at: new Date().toISOString(), fingerprint: fingerprint.digest }, null, 1));
       done += 1;
-      onProgress(`${String(done).padStart(3)}/${total} ${c.id} r${repeat} · ${progressVerdict(c, r)} · ${(r.calls || []).length} 次调用 · ¥${Number(r.cny) || 0} · ${Math.round((Number(r.ms) || 0) / 1000)}s`);
+      onProgress(`${String(done).padStart(3)}/${total} ${c.id} r${repeat} · ${progressVerdict(c, r)} · ${(r.calls || []).length} 次调用 · ${r.cny == null ? '费用待对账' : '¥' + r.cny} · ${Math.round((Number(r.ms) || 0) / 1000)}s`);
       if (drift) throw drift;
     }
   }
