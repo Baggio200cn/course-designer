@@ -4,6 +4,7 @@ set -euo pipefail
 test "$(id -u)" = 0
 APP=$(cd "$(dirname "$0")/../.." && pwd)
 DATA=/opt/yuke/data
+EVAL_ENV=/opt/yuke/platform-eval.env
 NODE_BIN=$(command -v node)
 cd "$APP"
 
@@ -11,6 +12,10 @@ case "${1:-}" in
   stage)
     test ! -e "$DATA/platform-eval-paused.flag"
     test -z "$(git status --porcelain -- scripts/deploy/nightly-report.js scripts/evals)"
+    if [[ ! -f "$EVAL_ENV" || -L "$EVAL_ENV" || "$(stat -c '%u:%a' "$EVAL_ENV")" != 0:600 ]]; then
+      echo '需要 root 所有且权限为 600 的 /opt/yuke/platform-eval.env' >&2
+      exit 1
+    fi
     cat > /etc/systemd/system/yuke-platform-eval.service <<EOF
 [Unit]
 Description=Yuke platform evaluation
@@ -22,6 +27,7 @@ WorkingDirectory=$APP
 Environment=YUKE_DATA_ROOT=$DATA
 Environment=YUKE_PORT=${YUKE_PORT:-8300}
 Environment=YUKE_PLATFORM_NIGHTLY=1
+EnvironmentFile=$EVAL_ENV
 ExecStart=$NODE_BIN scripts/deploy/nightly-report.js
 TimeoutStartSec=5400
 KillMode=control-group

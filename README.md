@@ -69,7 +69,7 @@ Node Web 服务 ── 登录、租户上下文、权限
 
 火山引擎与MoMA分开配置。文字、资料抽取、图片理解、图片生成、视频和独立评判承担不同任务；选用MoMA时，不静默借用火山模型。密钥按账号隔离，前端显示保存状态或掩码，不在仓库、日志或交付包中公开密钥。
 
-固定评测默认使用 MoMA。生成默认用 DeepSeek V4 Pro（`deepseek-v4-pro-fy`），独立评判默认用 Kimi K3（`kimi-k3`）。评测进程从私密环境分别读取 `MOMA_EVAL_GENERATION_API_KEY` 与 `MOMA_JUDGE_API_KEY`，可通过 `MOMA_EVAL_GENERATION_MODEL` 与 `MOMA_JUDGE_MODEL` 调整模型。缺少评测配置时该调用停止。可用 `npm run evals:run -- --suite smoke --preflight-only` 检查题目和依据，预检不调用模型。
+固定评测默认使用 MoMA。生成默认用 DeepSeek V4 Pro（`deepseek-v4-pro-fy`），独立评判默认用 Kimi K3（`kimi-k3`）。评测进程从私密环境分别读取 `MOMA_EVAL_GENERATION_API_KEY` 与 `MOMA_JUDGE_API_KEY`，可通过 `MOMA_EVAL_GENERATION_MODEL` 与 `MOMA_JUDGE_MODEL` 调整模型。缺少评测配置时该调用停止。可用 `npm run evals:run -- --suite smoke --preflight-only` 检查题目和依据，预检不调用模型。 生产评测服务从服务器的 `/opt/yuke/platform-eval.env` 读取这些变量，该文件由 root 持有，权限为 `600`。
 
 接口接通只证明请求可执行，不能证明评判准确或教学质量合格。更换模型需进行相同材料、相同规则下的回归和评判器校准。具体模型名称、参数及可用性以当前账号配置和供应商实际接口为准；不能用历史截图作为当前能力证明。
 
