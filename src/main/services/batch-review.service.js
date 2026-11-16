@@ -534,6 +534,19 @@ function reviewVideoLesson(artifact, { notebook } = {}) {
  * 课件（2026-08-22 二期）：目前只接知识点覆盖 INV9（info 级，不改 ok/warn/bad）
  */
 function reviewPptLesson(artifact, { notebook, allArtifacts } = {}) {
+  const content = { ...artifact?.content };
+  const noteFinding = /speaker\s*notes|逐页讲解备注|讲者备注|演讲者备注|讲稿备注/iu;
+  for (const key of ['pages', 'pptPages']) {
+    if (Array.isArray(content[key])) content[key] = content[key].map(page => {
+      if (!page) return page;
+      const { speakerNotes, notes, ...body } = page;
+      for (const field of ['_designFix', '_designReview']) {
+        if (Array.isArray(body[field])) body[field] = body[field].filter(item => !noteFinding.test(String(item)));
+      }
+      return body;
+    });
+  }
+  artifact = { ...artifact, content };
   const findings = [];
   const meta = artifact?.metadata || {};
   const where = `第${meta.lessonNumber || '?'}节`;
