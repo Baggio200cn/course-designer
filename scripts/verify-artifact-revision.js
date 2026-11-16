@@ -39,7 +39,12 @@ async function run(db, name) {
   const originalResolve = provider.resolveProviderConfig, originalCreate = provider.createAiClientByConfig;
   let raw = { text: 'Read the duration.' };
   provider.resolveProviderConfig = async () => ({});
-  provider.createAiClientByConfig = () => ({ chatJson: async () => raw });
+  let responses = [];
+  let modelCalls = 0;
+  provider.createAiClientByConfig = () => ({ chatJson: async () => {
+    modelCalls++;
+    return responses.length ? responses.shift() : raw;
+  } });
   try {
     assert.equal((await call('Suggest', p)).success, false, 'do not drop technical identifiers');
     raw = { text: 'Read generation_time_seconds (seconds).' };
@@ -50,7 +55,8 @@ async function run(db, name) {
     const ppt = await db.createArtifact({ notebookId: nb.id, stage: 'ppt', type: 'ppt_outline',
       content: { pages: [{ pageNumber: 1, title: '三大原则', keyContent: ['第一项', '第二项'],
         speakerNotes: '逐页备注测试内容', _designReview: ['speakerNotes：旧备注不一致'] },
-        { pageNumber: 14, dataPoint: '范围卡考核权重以老师课堂公布为准', notes: '旧备注' }] },
+        { pageNumber: 14, dataPoint: '范围卡考核权重以老师课堂公布为准', notes: '旧备注' },
+        { pageNumber: 17, dataPoint: '记录 generation_time_seconds' }] },
       metadata: { lessonNumber: 7 } });
     const batch = { notebookId: nb.id, stage: 'ppt', lessonNumber: 7, artifactId: ppt.id,
       version: (await call('Read', { notebookId: nb.id, stage: 'ppt', lessonNumber: 7 })).data.version, mode: 'findings', instruction: '本节全部检查' };
@@ -69,6 +75,18 @@ async function run(db, name) {
     assert.equal((await call('Apply', { ...batch, path: ['pages', 0, 'speakerNotes'], text: '修改备注' })).success, false);
     raw = { changes: [{ id: 0, text: '两大原则' }, { id: 1, text: '第一项说明' }], pending: [] };
     const validJson = JSON.stringify(raw);
+    responses = [{ changes: [] }, { changes: [{ id: 0, text: '两大原则' },
+      { id: 4, text: '记录生成时间' }], pending: [] }];
+    const callsBeforeRetry = modelCalls;
+    const partial = await call('Suggest', batch);
+    assert.equal(modelCalls - callsBeforeRetry, 2);
+    assert.equal(partial.success, true, JSON.stringify(partial));
+    assert.deepEqual(partial.data.changes.map(change => change.text), ['两大原则']);
+    assert.match(partial.data.pending[0], /第 17 页.*generation_time_seconds/);
+    raw = { pending: [] };
+    const callsBeforeFailure = modelCalls;
+    assert.match((await call('Suggest', batch)).error, /未返回完整/);
+    assert.equal(modelCalls - callsBeforeFailure, 2);
     raw = '```json\n' + validJson + '\n```\n请核对上述草稿。';
     const proposal = await call('Suggest', batch);
     assert.equal(proposal.success, true, JSON.stringify(proposal));
