@@ -1,0 +1,13 @@
+.course-ppt-assistant {border:1px solid #e0d4c6;border-radius:12px;background:#fffdf9;padding:14px}
+.course-ppt-assistant-columns {display:grid;grid-template-columns:minmax(155px,1fr) minmax(200px,1.25fr) minmax(230px,1.6fr);gap:16px}
+.course-ppt-assistant-columns > * {min-width:0}
+.course-ppt-assistant h4 {margin:0 0 12px}
+.course-ppt-assistant textarea {display:block;width:100%;margin:8px 0;resize:vertical}
+.course-ppt-actions,.course-ppt-lesson,.course-ppt-assistant footer {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.course-ppt-lesson {padding:8px 0;border-bottom:1px solid #ebe5db}
+.course-ppt-lesson input,.course-ppt-result input {width:auto;margin-right:4px}
+.course-ppt-lesson small {width:100%;color:#60554d}
+.course-ppt-result {max-height:460px;overflow:auto;overflow-wrap:anywhere;padding-right:8px}
+.course-ppt-result details {margin:8px 0;padding:10px;border:1px solid #e0d4c6;border-radius:8px}
+.course-ppt-assistant footer {justify-content:space-between;border-top:1px solid #e0d4c6;margin-top:14px;padding-top:12px}
+@media(max-width:1050px){.course-ppt-assistant-columns{grid-template-columns:1fr}.course-ppt-result{max-height:360px}}

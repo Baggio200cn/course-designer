@@ -1,0 +1,74 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { build } = require('esbuild');
+const { chromium } = require('playwright-core');
+
+async function main() {
+  const bundle = await build({
+    stdin: {
+      contents: `
+        import React from 'react';
+        import { createRoot } from 'react-dom/client';
+        import CoursePptAssistant from './src/renderer/src/v2/workbench/CoursePptAssistant.jsx';
+        const api = Object.fromEntries(['revisionReadV2', 'revisionSuggestV2', 'revisionApplyV2']
+          .map(name => [name, payload => window.rpc(name, payload)]));
+        const items = [
+          { lessonNumber: 1, artifactId: 41, status: 'warn' },
+          { lessonNumber: 2, artifactId: 42, status: 'warn' },
+          { lessonNumber: 3, status: 'missing' },
+        ];
+        createRoot(document.getElementById('root')).render(
+          <CoursePptAssistant api={api} notebookId={21} items={items} onSaved={() => window.rpc('refresh', {})} />
+        );
+      `,
+      resolveDir: path.resolve(__dirname, '..'),
+      loader: 'jsx',
+    },
+    bundle: true, write: false, outfile: 'test.js', loader: { '.webp': 'dataurl' },
+  });
+  const browser = await chromium.launch({ executablePath: require('../src/server/browser-shim').findChromium(), headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1290, height: 900 } });
+    const calls = [];
+    let fail = true;
+    await page.exposeFunction('rpc', (name, payload) => {
+      calls.push({ name, payload });
+      if (name === 'refresh') return;
+      const { lessonNumber } = payload;
+      assert.equal(payload.notebookId, 21);
+      assert.equal(payload.stage, 'ppt');
+      if (name === 'revisionReadV2') return { success: true, data: { artifactId: 40 + lessonNumber, version: 'v1' } };
+      if (name === 'revisionApplyV2') return { success: true, data: { saved: true } };
+      if (lessonNumber === 2 && fail) { fail = false; return { success: false, error: '模型暂不可用' }; }
+      return { success: true, data: {
+        changes: ['title', 'summary'].map(field => ({ path: ['pages', 0, field], pageNumber: 1, before: '旧正文', text: '修订后的' + field })),
+        pending: ['请核对考核依据'],
+      } };
+    });
+    await page.setContent('<div id="root"></div>');
+    await page.addScriptTag({ content: bundle.outputFiles.find(file => file.path.endsWith('.js')).text });
+    await page.getByRole('button', { name: '选择全部' }).click();
+    await page.getByRole('button', { name: '起草所选 2 节' }).click();
+    await page.getByText('起草失败', { exact: true }).waitFor();
+    assert.equal(calls.filter(call => call.name === 'revisionApplyV2').length, 0);
+    await page.getByRole('button', { name: '查看结果' }).nth(1).click();
+    await page.getByRole('button', { name: '重新起草本节' }).click();
+    await page.getByText('仍需老师核对').waitFor();
+    assert.deepEqual(calls.filter(call => call.name === 'revisionSuggestV2').map(call => call.payload.lessonNumber), [1, 2, 2]);
+    await page.getByRole('checkbox', { name: '采用这处修改' }).first().check();
+    await page.getByRole('button', { name: '采用所选修改并保存' }).click();
+    await page.getByText('已保存 · 待重新确认', { exact: true }).waitFor();
+    assert.deepEqual(calls.filter(call => call.name === 'revisionApplyV2').map(call => call.payload), [{
+      notebookId: 21, stage: 'ppt', lessonNumber: 2, artifactId: 42, version: 'v1',
+      changes: [{ path: ['pages', 0, 'title'], text: '修订后的title' }],
+    }]);
+    assert.equal(calls.filter(call => call.name === 'refresh').length, 1);
+    console.log('PASS: two-lesson drafting, failed-lesson retry, selected field save and refresh');
+  } finally {
+    await browser.close();
+  }
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1; });
