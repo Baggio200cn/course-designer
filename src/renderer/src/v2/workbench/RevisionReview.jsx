@@ -19,6 +19,7 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
   const [query, setQuery] = useState('');
   const [preview, setPreview] = useState(false);
   const [saved, setSaved] = useState('');
+  const [proposal, setProposal] = useState(null);
   const scope = { notebookId, stage, lessonNumber };
   const roleName = PRODUCT_NAME[stage] || ({ schedule: '教学进度表', report: '教学实施报告' })[stage] || '课程';
   const field = data?.fields.find(f => same(f.path, selected));
@@ -66,6 +67,7 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
       ['questions', 'assignments'].includes(part) && f.path[i + 1] === numberedItem - 1);
     return true;
   });
+  const wholeLesson = !scoped && /全部|所有问题|整节|逐项/.test(instruction);
   const filtered = matching.filter(f => !query || (location(f.path) + f.text).toLowerCase().includes(query.trim().toLowerCase()));
   const findings = data?.findings || [];
   const teacherGroups = new Map();
@@ -78,6 +80,24 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
     if (!category) { records.push(finding); continue; }
     if (!teacherGroups.has(category)) teacherGroups.set(category, []);
     teacherGroups.get(category).push(finding);
+  }
+  async function draftLesson() {
+    setBusy(true); setError(''); setSaved(''); setPreview(false); setProposal(null);
+    try {
+      const result = await call('revisionSuggestV2', {
+        mode: 'findings', instruction: instruction.trim() || '请核对本节列出的全部问题，拟好修改供我确认。',
+      });
+      setProposal(result);
+    } catch (e) { setError(e.message); } finally { setBusy(false); }
+  }
+
+  async function applyChanges(payload) {
+    setBusy(true); setError('');
+    try {
+      const result = await call('revisionApplyV2', payload);
+      setSaved(result.message); setProposal(null);
+      await refresh(); await onSaved?.();
+    } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
   return <>
     <div className="revision-banner" data-testid="revision-banner">
@@ -95,8 +115,9 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
         </div>}
         <label>告诉助手想改哪里<textarea rows={3} value={instruction} disabled={busy}
           placeholder="例如：把第 6 页的计算示例讲得更明白，保留公式。"
-          onChange={e => { setInstruction(e.target.value); setQuery(''); setError(''); setPreview(false); }} /></label>
+          onChange={e => { setInstruction(e.target.value); setQuery(''); setError(''); setPreview(false); setProposal(null); }} /></label>
         <button className="wb-btn" disabled={busy || !data || !instruction.trim()} onClick={async () => {
+          if (wholeLesson) { await draftLesson(); return; }
           const target = scoped
             ? (matching.find(f => field && same(f.path, field.path)) || (matching.length === 1 ? matching[0] : null))
             : field;
@@ -111,7 +132,10 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
             const result = await call('revisionSuggestV2', { path: target.path, instruction });
             setDraft(result.text); setPreview(true);
           } catch (e) { setError(e.message); } finally { setBusy(false); }
-        }}>{busy ? '正在处理…' : '起草修改'}</button>
+        }}>{busy ? '正在处理…' : wholeLesson ? '起草整节修订' : '起草修改'}</button>
+        {teacherGroups.size > 0 && !wholeLesson && <button type="button" className="wb-btn"
+          disabled={busy || !data} onClick={draftLesson}>先处理本节全部问题</button>}
+        {busy && <p role="status">正在处理，请稍候。</p>}
         <div className="revision-columns">
           <aside>
             <button className="wb-btn sm" disabled={busy} onClick={refresh}>重新检查已保存正文</button>
@@ -127,20 +151,34 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
               {records.map((finding, i) => <p key={i}>{finding.where} · {finding.detail}</p>)}
             </details>}
           </aside>
-          <main>{field ? <>
+          <main>{proposal ? <div data-testid="revision-batch-diff">
+            <h3>{proposal.changes.length ? `整节修订建议 · ${proposal.changes.length} 处` : '本轮没有可直接采用的修改'}</h3>
+            {proposal.changes.map(change => <article key={JSON.stringify(change.path)}>
+              <h4>{location(change.path)}</h4>
+              <div className="revision-diff"><section><b>修改前</b><pre>{change.before}</pre></section>
+              <section><b>修改后</b><pre>{change.text}</pre></section></div>
+            </article>)}
+            {proposal.pending.length > 0 && <section><h4>仍需核对</h4>
+              <ul>{proposal.pending.map((item, i) => <li key={i}>{item}</li>)}</ul></section>}
+          </div> : field ? <>
             <h3>{location(field.path)}</h3>
             <p>AI 只读取所选文字及修改要求，不会核验整课素材；涉及事实时请在要求里补充依据。</p>
             <label>候选文字（可手动修改）<textarea className="revision-editor" value={draft} disabled={busy} onChange={e => { setDraft(e.target.value); setPreview(false); }} /></label>
             <button className="wb-btn" disabled={busy || draft === field.text} onClick={() => setPreview(true)}>查看前后差异</button>
-            {preview && <div data-testid="revision-diff"><h3>请核对本处修改</h3><div className="revision-diff"><section><b>修改前</b><pre>{field.text}</pre></section><section><b>修改后</b><pre>{draft}</pre></section></div><button type="button" className="revision-primary" disabled={busy || draft === field.text} onClick={async () => {
-              setBusy(true); setError('');
-              try { const r = await call('revisionApplyV2', { path: selected, text: draft }); setSaved(r.message); await refresh(); await onSaved?.(); }
-              catch (e) { setError(e.message); } finally { setBusy(false); }
-            }}>{busy ? '保存中…' : '采用修改并保存'}</button></div>}
+            {preview && <div data-testid="revision-diff"><h3>请核对本处修改</h3><div className="revision-diff"><section><b>修改前</b><pre>{field.text}</pre></section><section><b>修改后</b><pre>{draft}</pre></section></div></div>}
           </> : <p>从左侧选择要修改的正文。问题提醒不会自动替你改稿。</p>}
           <details><summary>本份正文修订记录（可找回原文字）</summary>{(data?.history || []).slice().reverse().map((h, i) => <article key={i}><b>{h.at} · {location(h.path)}</b><pre>{h.before}</pre><p>修改后：</p><pre>{h.after}</pre></article>)}</details>
           </main>
         </div>
+        {(proposal?.changes.length || (!proposal && preview && field && draft !== field.text)) ? (
+          <footer className="revision-actions">
+            <span>采用后请返回正文复核并重新确认。</span>
+            <button type="button" className="revision-primary" disabled={busy}
+              onClick={() => applyChanges(proposal
+                ? { changes: proposal.changes.map(({ path, text }) => ({ path, text })) }
+                : { path: selected, text: draft })}>{busy ? '保存中…' : proposal ? '采用整节修改并保存' : '采用修改并保存'}</button>
+          </footer>
+        ) : null}
       </section>
     </div>, document.body)}
   </>;
