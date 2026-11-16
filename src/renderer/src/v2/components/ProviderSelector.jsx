@@ -30,7 +30,7 @@ export default function ProviderSelector({ api }) {
       <option value="ark">火山引擎</option><option value="moma">MoMA</option>
     </select>
     <button className="v2-btn v2-btn-primary" disabled={!current || busy || choice === current} onClick={apply}>启用所选服务商</button>
-    <p>先在下方保存该平台密钥和模型，再启用。作用于当前账号；有排队或运行任务时不可切换。MoMA 缺配置时直接提示，不回退火山。正式夜巡评判端不随此开关切换。</p>
+    <p>先在下方保存该平台密钥和模型，再启用。作用于当前账号；有排队或运行任务时不可切换。MoMA 缺配置时直接提示，不回退火山。独立评测的评判模型不随此开关切换。</p>
     <p role="status">{message}</p>
   </section>;
 }

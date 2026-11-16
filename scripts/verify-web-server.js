@@ -332,17 +332,11 @@ async function main() {
     }
     const admLog = await req('GET', '/api/admin/logs?unit=caddy;rm -rf /', { cookie: cAdm });
     ok(admLog.status === 400, '日志单元名不在白名单（含注入尝试）→ 400');
-    const mor = await req('GET', '/api/morning/status', { cookie: ca });
-    ok(mor.status === 200 && 'latest' in (mor.json || {}), '晨报状态端点可用（角标数据源）');
-    const takeoverMarker = path.join(DATA, 'platform-nightly-active');
-    fs.writeFileSync(takeoverMarker, 'test-takeover');
-    try {
-      const status = await req('GET', '/api/morning/status', { cookie: ca });
-      const seen = await req('POST', '/api/morning/seen', { cookie: ca });
-      const legacy = await req('GET', '/morning', { cookie: ca });
-      ok(status.status === 410 && status.json?.latest === null && seen.status === 410 && legacy.status === 410,
-        '新版评测接管后旧晨报浮标、已读接口和列表均退役');
-    } finally { fs.unlinkSync(takeoverMarker); }
+    const status = await req('GET', '/api/morning/status', { cookie: ca });
+    const seen = await req('POST', '/api/morning/seen', { cookie: ca });
+    const legacy = await req('GET', '/morning', { cookie: ca });
+    ok(status.status === 410 && status.json?.latest === null && seen.status === 410 && legacy.status === 410,
+      '晨报状态、已读接口和列表均已退役');
 
     // P1 用量归因（2026-08-24）：伪造两笔带归因的账 → 汇总端点按课程过滤、按环节聚合
     const uFile = path.join(DATA, 'users', 'YK-VERIFY-A', 'usage.jsonl');
@@ -437,31 +431,12 @@ async function main() {
     const trB = await req('GET', '/api/admin/trace?n=5', { cookie: cAdm });
     ok(trB.status === 200 && Array.isArray(trB.json && trB.json.rows), '管理员可回放 trace（rows 数组）');
 
-    // ── B7（2026-09-02）：夜跑暂停/恢复开关 —— 真实 HTTP 往返，不是读源码 ──────
-    //   背景：8-27 想暂停夜跑，ssh 密码被拒、管理接口没有开关，误用"停 YK-NIGHTLY 账号"
-    //   当开关 → 被 nightly-report 自愈逻辑当场重建照跑。这里把开关钉成回归考题。
-    const pz0 = await req('GET', '/api/admin/nightly/state', { cookie: cAdm });
-    ok(pz0.status === 200 && pz0.json && pz0.json.paused === false, '夜跑默认未暂停（state.paused=false）');
-    const pzA = await req('POST', '/api/admin/nightly/pause', { cookie: ca, body: {} });
-    ok(pzA.status === 403, '暂停端点对普通邀请码 403（只有管理员能停夜跑）');
-    const pz1 = await req('POST', '/api/admin/nightly/pause', { cookie: cAdm, body: { reason: 'verify 自测' } });
-    ok(pz1.status === 200 && pz1.json && pz1.json.paused === true, '管理员可暂停夜跑（pause → paused:true）');
-    const flagFile = path.join(DATA, 'nightly-paused.flag');
-    ok(fs.existsSync(flagFile), '暂停写出 flag 文件（nightly-report.js 启动即读的同一路径）');
-    ok(/verify 自测/.test(fs.readFileSync(flagFile, 'utf8')), 'flag 里记了是谁、为什么暂停（可追溯）');
-    const stP = await req('GET', '/api/admin/status', { cookie: cAdm });
-    ok(stP.status === 200 && !!(stP.json && stP.json.nightlyPaused), '晨会 status 能一眼看到夜跑处于暂停态');
-    const whilePaused = await req('POST', '/api/admin/nightly', { cookie: cAdm, body: {} });
-    ok(whilePaused.status === 409 && /暂停/.test(whilePaused.json?.__error || ''), '用户暂停期间，管理员手动入口也不能启动夜巡');
-    const pz2 = await req('POST', '/api/admin/nightly/resume', { cookie: cAdm });
-    ok(pz2.status === 200 && pz2.json && pz2.json.paused === false, '管理员可恢复夜跑（resume → paused:false）');
-    ok(!fs.existsSync(flagFile), '恢复后 flag 文件已删除（定时器下次照常跑）');
-    const reportDir = path.join(DATA, 'reports'); fs.mkdirSync(reportDir, { recursive: true });
-    const lockFile = path.join(reportDir, '.nightly-report.lock'); fs.writeFileSync(lockFile, '{}');
-    try {
-      const duplicate = await req('POST', '/api/admin/nightly', { cookie: cAdm, body: {} });
-      ok(duplicate.status === 409 && /锁|运行/.test(duplicate.json?.__error || ''), '已有运行锁时拒绝重复启动（未产生付费任务）');
-    } finally { fs.unlinkSync(lockFile); }
+    for (const [method, route] of [['GET', '/state'], ['POST', '/pause'], ['POST', '/resume'], ['POST', '']]) {
+      const retired = await req(method, '/api/admin/nightly' + route, { cookie: cAdm });
+      ok(retired.status === 410, '旧夜巡入口已退役 ' + method + ' ' + route);
+    }
+    const evaluation = await req('GET', '/api/admin/evaluation/latest', { cookie: cAdm });
+    ok(evaluation.status === 200, '评测记录入口可用');
     const nrSrc = fs.readFileSync(path.join(ROOT, 'scripts/deploy/nightly-report.js'), 'utf8');
     ok(/nightly-paused\.flag/.test(nrSrc) && !/process\.env\.YUKE_NIGHTLY_FORCE/.test(nrSrc), '定时入口遵守暂停，不允许环境变量强制绕过');
     ok(/morning-\$\{TODAY\}\.T\$\{?/.test(nrSrc) || /\.T\$\{hhmmss\}/.test(nrSrc), '晨报落盘前先归档同日旧报（防同名覆盖丢 SPC 证据）');
