@@ -13,6 +13,7 @@
  *   ⑤ ⚠/❌ 允许强制确认通过（老师有最终判断权），但**留痕**（H10 教训：force accept 不能无声）。
  */
 import React, { useState, useEffect, useCallback } from 'react';
+import CoursePptAssistant from './workbench/CoursePptAssistant.jsx';
 
 const STATUS_META = {
   ok:   { icon: '✅', label: '通过', color: '#16a34a', bg: '#f0fdf4' },
@@ -236,6 +237,12 @@ ${dir}
 
   const { items = [], summary = {}, rejects = [] } = data;
   const rejectedSet = new Set(rejects.map((r) => r.lessonNumber));
+
+  if (stage === 'ppt' && api?.revisionReadV2 && api?.revisionSuggestV2 && api?.revisionApplyV2) {
+    return <CoursePptAssistant key={notebookId} api={api} notebookId={notebookId} items={items}
+      onPreview={onPreviewLesson} onSaved={load} disabled={loading} />;
+  }
+
 
   return (
     <div className="v2-panel" data-wb="batch">
