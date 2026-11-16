@@ -745,6 +745,7 @@ export default function V2App() {
   const [notebooks, setNotebooks] = useState([]);
   const [showSplash, setShowSplash] = useState(shouldShowIntroduction);
   const [selectedNotebookId, setSelectedNotebookId] = useState(null);
+  const [pptAssistantCourses, setPptAssistantCourses] = useState({});
   const [selectedNotebook, setSelectedNotebook] = useState(null);
   const [contextReadyId, setContextReadyId] = useState(null);
   const [contextLoadError, setContextLoadError] = useState('');
@@ -4094,6 +4095,11 @@ export default function V2App() {
                 }}
                 onBatchGenerateLesson={handleBatchGeneratePptLesson}
                 onBatchPreflight={(lessons) => pptBatchPreflight(pptStateRef.current, lessons, api)}
+                pptAssistantSession={pptAssistantCourses[selectedNotebookId]}
+                updatePptAssistantSession={update => {
+                  const courseId = selectedNotebookId;
+                  setPptAssistantCourses(previous => ({ ...previous, [courseId]: update(previous[courseId] || {}) }));
+                }}
                 onBatchPreviewLesson={handleBatchPreviewLesson}
                 onBatchPreviewAll={handleBatchPreviewAll}
                 onGoNextStage={goNextStage}

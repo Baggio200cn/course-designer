@@ -246,6 +246,7 @@ export default function PptStage({
   onBatchGenerateLesson,           // 簇B-3：单节生成函数（V2App 提供），有则显示多节批量面板
   onBatchPreflight = null,         // 2026-09-08：批量开跑前一次性校验（V2App 提供）
   imageRunResume = null,           // 2026-09-27：服务器配图被停 / 出错时的续跑信息 { runId, remaining, reason }
+  pptAssistantSession, updatePptAssistantSession,
   onBatchPreviewLesson,            // 2026-06-08：批量中单节完成→预览该节
   onBatchPreviewAll,               // 2026-06-08：批量全部完成→预览全部
   onGoNextStage,                   // 2026-08-08：批量确认后直接进入下一环节（课堂讲稿）
@@ -1268,6 +1269,15 @@ export default function PptStage({
   // v4.3.3 新版：PPT 网格最大化预览（老师反馈撑满窗口）
   const [pptPreviewFs, setPptPreviewFs] = React.useState(false);
   const galleryOpener = React.useRef(null);
+  const pptPreviewRef = React.useRef(null);
+  const pptAssistantRef = React.useRef(null);
+  const [scrollToLesson, setScrollToLesson] = React.useState(null);
+  React.useEffect(() => {
+    if (scrollToLesson && Number(viewLessonNumber) === scrollToLesson && visiblePages.length && pptPreviewRef.current) {
+      pptPreviewRef.current.scrollIntoView({ block: 'start' });
+      setScrollToLesson(null);
+    }
+  }, [scrollToLesson, viewLessonNumber, visiblePages.length]);
   const renderGrid = () => {
     if (pages.length === 0) {
       return (
@@ -2554,20 +2564,24 @@ export default function PptStage({
           配图确认弹窗一直写着"建议内容复核定稿后再配图（之后改稿会浪费已生成的图）"，
           版面顺序却把配图排在复核前，自相矛盾。现在：备料批量 → 文字复核定稿 → 配图 → 精修。 */}
       {!editMode && typeof api?.reviewStageBatchV2 === 'function' && _batchLessons.length >= 1 ? (
-        <StageSection step={2} stageKey="ppt" title="批量复核（文字定稿）" subtitle="先把文字内容复核定稿，再去下一步配图——改稿会浪费已生成的图">
-          <BatchReviewPanel
+        <StageSection step={2} stageKey="ppt" title="整课课件助手" subtitle="选课次、交代要求，再核对和保存修改">
+          <div ref={pptAssistantRef}><BatchReviewPanel
+            pptAssistantSession={pptAssistantSession}
+            updatePptAssistantSession={updatePptAssistantSession}
             notebookId={selectedNotebookId}
             stage="ppt"
             stageLabel="教学课件"
             api={api}
             refreshToken={`${batchProgress.running}-${reviewRefresh}`}
-            onPreviewLesson={(it) => {
-              // 预览 = 视图区切到该节页面（按节视图），并刷新数据
-              setViewLesson(Number(it.lessonNumber) || null);
-              if (typeof onBatchPreviewLesson === 'function') onBatchPreviewLesson(it);
+            onPreviewLesson={async (item) => {
+              const lessonNumber = Number(item.lessonNumber);
+              await onBatchPreviewLesson?.(item);
+              setViewLesson(lessonNumber);
+              setGridViewMode('cards');
+              setScrollToLesson(lessonNumber);
             }}
             onGoNextStage={onGoNextStage}
-          />
+          /></div>
         </StageSection>
       ) : null}
 
@@ -2592,10 +2606,15 @@ export default function PptStage({
         <StageSection
           step={4}
           stageKey="ppt"
+          reveal={Boolean(scrollToLesson)}
           title="单节精修"
           subtitle="逐页查看与修改，改完在页内确认本节"
         >
-          {renderGrid()}
+          <div ref={pptPreviewRef}>
+            {scrollToLesson === null && pptAssistantSession?.active && <button type="button" className="v2-btn v2-btn-xs"
+              onClick={() => pptAssistantRef.current?.scrollIntoView({ block: 'start' })}>返回整课助手结果</button>}
+            {renderGrid()}
+          </div>
         </StageSection>
       )}
       {/* P6 删除（2026-05-18）：renderExerciseModal 整段下线，动态练习移到 Step 5 独立 stage */}

@@ -40,6 +40,8 @@ const STEP_STYLE = {
  * 等某个阶段的结构理清了，再换成可折叠的 StageSection。
  */
 function StageDivider({ step = 1, title, subtitle = '', id }) {
+  useEffect(() => { if (reveal) setOpen(true); }, [reveal]);
+
   const st = STEP_STYLE[step] || STEP_STYLE[1];
   return (
     <div id={id} data-step={step} data-kind="divider" style={{
@@ -66,6 +68,7 @@ export default function StageSection({
   subtitle = '',
   stageKey = '',
   defaultOpen = true,
+  reveal = false,
   badge = null,
   children,
   id,   // 2026-08-21：精修区锚点（复核面板「预览/不满意」滚动定位用）
@@ -81,10 +84,12 @@ export default function StageSection({
     try { window.localStorage.setItem(storeKey, open ? '1' : '0'); } catch (_) { /* 无痕模式等，忽略 */ }
   }, [storeKey, open]);
 
+  useEffect(() => { if (reveal) setOpen(true); }, [reveal]);
+
   const st = STEP_STYLE[step] || STEP_STYLE[1];
   // 批 4b（2026-09-07）：按节工作台里整个结果区就是"单节精修"，③④分区强制展开、标题由外壳 CSS 藏起
   const forcedOpen = typeof window !== 'undefined' && window.__yukeLessonFirst === true && step >= 3;
-  const isOpen = forcedOpen || open;
+  const isOpen = forcedOpen || reveal || open;
 
   return (
     <div id={id} data-step={step} data-kind="section" style={{ marginTop: 14 }}>

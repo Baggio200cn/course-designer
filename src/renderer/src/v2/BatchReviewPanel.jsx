@@ -32,6 +32,7 @@ const REASON_LABELS = {
 
 export default function BatchReviewPanel({
   notebookId, stage = 'design', stageLabel = '教学设计', api,
+  pptAssistantSession, updatePptAssistantSession,
   onPreviewLesson, onExportLesson, onExportAll, onRegenerateWithInstruction,
   refreshToken = 0,   // 2026-08-06：外部（批量跑完）变更它即触发重新质检
   onGoNextStage,      // 2026-08-08：批量确认成功后跳到下一环节（老师：审核完没有进入下一环节的按钮）
@@ -240,6 +241,7 @@ ${dir}
 
   if (stage === 'ppt' && api?.revisionReadV2 && api?.revisionSuggestV2 && api?.revisionApplyV2) {
     return <CoursePptAssistant key={notebookId} api={api} notebookId={notebookId} items={items}
+      session={pptAssistantSession} updateSession={updatePptAssistantSession}
       onPreview={onPreviewLesson} onSaved={load} disabled={loading} />;
   }
 
