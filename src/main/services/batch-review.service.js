@@ -556,14 +556,13 @@ function reviewPptLesson(artifact, { notebook, allArtifacts } = {}) {
   try { const kgx = require('./knowledge-graph.service'); findings.push(...courseFactsChecks(kgx.unitsOf('ppt', artifact).map((u) => u.text).join('\n'), notebook, where)); } catch (_) { /* ignore */ }
   // 2026-10-01 标题 / 副标题数字与要点条数（老师实测「3项核心能力」下面 4 条）：生成时已自动改的报 warn 告诉老师改了什么；
   //   之后又不一致的（多半是老师手改）只报不改。规则唯一实现在 src/shared/ppt-count-consistency。
-  let countWarns = 0;
   try {
     const cc = require('../../shared/ppt-count-consistency');
     const pg = Array.isArray(artifact?.content?.pptPages) ? artifact.content.pptPages : (Array.isArray(artifact?.content?.pages) ? artifact.content.pages : []);
-    for (const d of cc.describeAutoFixes(pg, where)) { findings.push({ level: 'warn', code: 'PPT-count-autofixed', where, fixable: false, detail: d }); countWarns += 1; }
-    for (const f of cc.checkPagesCountMismatch(pg, where)) { findings.push({ level: 'warn', code: 'PPT-count-mismatch', where: f.where, fixable: false, detail: f.detail }); countWarns += 1; }
+    for (const d of cc.describeAutoFixes(pg, where)) { findings.push({ level: 'info', code: 'PPT-count-autofixed', where, fixable: false, detail: d }); }
+    for (const f of cc.checkPagesCountMismatch(pg, where)) { findings.push({ level: 'warn', code: 'PPT-count-mismatch', where: f.where, fixable: false, detail: f.detail }); }
     // 2026-10-03 课件对照教学设计：生成时已自动对齐的（_designFix）告诉老师改了什么；AI 审查出的不一致（_designReview）请老师确认
-    for (const f of crossLessonFindings(JSON.stringify(pg), meta.lessonNumber, where, '课件', flexOnlyMaterials(notebook))) { findings.push(f); countWarns += 1; }
+    for (const f of crossLessonFindings(JSON.stringify(pg), meta.lessonNumber, where, '课件', flexOnlyMaterials(notebook))) { findings.push(f); }
     // 2026-10-04 第三轮验收：课件要点 / 副标题里的无据数字（第 1 节「12 分钟」）——与讲稿同一判定（lecture-topic.unsupportedNumbers + anchorTextOf）
     if (flexOnlyMaterials(notebook).length) try {   // 只对非五段课程（铁律 6）
       const lt = require('./lecture-topic.service');
@@ -573,7 +572,7 @@ function reviewPptLesson(artifact, { notebook, allArtifacts } = {}) {
       const anchor = lt.anchorTextOf({ notebook: notebook || {}, designData: design && design.content, lessonNumber: ln });
       const hits = [];
       pg.forEach((p) => { const t = [p && p.subtitle, ...((p && p.keyContent) || []).map((x) => (typeof x === 'string' ? x : (x && (x.text || x.main)) || ''))].filter(Boolean).join('。'); lt.unsupportedNumbers(t, anchor).forEach((x) => hits.push(`P${p.pageNumber}「${x.token}」`)); });
-      if (hits.length && design) { findings.push({ level: 'warn', code: 'PPT-unsupported-numbers', where, fixable: false, detail: `课件里的无据数字 ${hits.length} 处：${[...new Set(hits)].slice(0, 6).join('、')}（本节素材 / 设计里找不到）——请删掉或改成不带数字的说法` }); countWarns += 1; }
+      if (hits.length && design) { findings.push({ level: 'warn', code: 'PPT-unsupported-numbers', where, fixable: false, detail: `课件里的无据数字 ${hits.length} 处：${[...new Set(hits)].slice(0, 6).join('、')}（本节素材 / 设计里找不到）——请删掉或改成不带数字的说法` }); }
     } catch (_) { /* 数字核对失败不阻断复核 */ }
     // 2026-10-04 广纺织第 4 节：把本节说成上节课 / 提到不存在的作业 / 标题和内容对不上（所有课程；只报不改，唯一实现 shared/ppt-lesson-coherence）
     try {
@@ -582,19 +581,21 @@ function reviewPptLesson(artifact, { notebook, allArtifacts } = {}) {
         .sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0))[0];
       const prevHomework = prev ? require('../../shared/ppt-design-alignment').homeworkOf(prev.content) : null;
       for (const f of require('../../shared/ppt-lesson-coherence').lessonCoherenceIssues(pg, { topic: meta.topic || '', prevHomework })) {
-        findings.push({ level: 'warn', code: 'PPT-coherence', where: `${where} P${f.pageNumber}`, fixable: false, detail: f.detail }); countWarns += 1;
+        findings.push({ level: 'warn', code: 'PPT-coherence', where: `${where} P${f.pageNumber}`, fixable: false, detail: f.detail });
       }
     } catch (_) { /* 体检失败不阻断复核 */ }
     pg.forEach((p) => {
-      (Array.isArray(p && p._designFix) ? p._designFix : []).forEach((d) => { findings.push({ level: 'warn', code: 'PPT-design-autofixed', where: `${where} P${p.pageNumber}`, fixable: false, detail: String(d) }); countWarns += 1; });
-      (Array.isArray(p && p._designReview) ? p._designReview : []).forEach((d) => { findings.push({ level: 'warn', code: 'PPT-design-review', where: `${where} P${p.pageNumber}`, fixable: false, detail: `与教学设计不一致：${String(d)}` }); countWarns += 1; });
+      (Array.isArray(p && p._designFix) ? p._designFix : []).forEach((d) => { findings.push({ level: 'info', code: 'PPT-design-autofixed', where: `${where} P${p.pageNumber}`, fixable: false, detail: String(d) }); });
+      (Array.isArray(p && p._designReview) ? p._designReview : []).forEach((d) => { findings.push({ level: 'warn', code: 'PPT-design-review', where: `${where} P${p.pageNumber}`, fixable: false, detail: `与教学设计不一致：${String(d)}` }); });
     });
   } catch (_) { /* ignore */ }
   // 2026-10-04 老师：「补漏/对齐后按钮还是亮的，是什么意思？」——按钮此前看「有无 INV9/INV8 发现」，
   //   含修复端根本不处理的 INV8-weight-dup，修完照亮。改为直接问修复端此刻能修什么（同一对函数），按钮只在 total>0 时亮。
   let coverageFix = { missing: [], issues: [], total: 0 };
   try { coverageFix = require('./ppt-coverage-fix.service').fixableSummary(artifact, notebook); } catch (_) { /* ignore */ }
-  return { status: countWarns ? 'warn' : 'ok', blockCount: 0, warnCount: countWarns, findings: findings.map((f) => ({ ...f, fixable: false })), coverageFix };
+  const pending = findings.filter(f => f.level === 'warn' || f.level === 'block' ||
+    /^INV(?:8|9)-/.test(f.code));
+  return { status: pending.length ? 'warn' : 'ok', blockCount: 0, warnCount: pending.length, findings: findings.map((f) => ({ ...f, fixable: false })), coverageFix };
 }
 
 /**

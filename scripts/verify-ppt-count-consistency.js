@@ -132,8 +132,8 @@ function partReview() {
   const fixed = fix1({ pageNumber: 2, title: '学习目标', subtitle: '3项核心能力 · 2学时当堂输出可验证POC原型', keyContent: K(4) });
   let r = br.reviewPptLesson({ metadata: { lessonNumber: 1 }, content: { pptPages: [{ pageNumber: 1, title: '封面', keyContent: [] }, fixed] } }, {});
   const f = r.findings.find((x) => x.code === 'PPT-count-autofixed');
-  ok(f && f.level === 'warn' && f.detail === '第1节 P2 副标题写 3 项，实际 4 条，已自动改为 4 项', `已自动改的报 warn，原话：${f && f.detail}`);
-  ok(r.status === 'warn' && r.warnCount === 1, '该节状态 warn、warnCount 1');
+  ok(f && f.level === 'info' && f.detail === '第1节 P2 副标题写 3 项，实际 4 条，已自动改为 4 项', `已自动改的保留历史，原话：${f && f.detail}`);
+  ok(r.status === 'ok' && r.warnCount === 0, '已修复记录不形成待办');
   r = br.reviewPptLesson({ metadata: { lessonNumber: 3 }, content: { pptPages: [{ pageNumber: 5, title: '三大原则', keyContent: K(2) }] } }, {});
   const g = r.findings.find((x) => x.code === 'PPT-count-mismatch');
   ok(g && g.level === 'warn' && /标题写 3 大，实际 2 条——只报不改/.test(g.detail) && /P5/.test(g.where), `库里仍不一致（如老师手改）→ 只报：${g && g.where} ${g && g.detail}`);
