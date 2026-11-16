@@ -48,10 +48,25 @@ async function run(db, name) {
     raw = { text: null }; assert.equal((await call('Suggest', p)).success, false);
     raw = '{bad JSON'; assert.equal((await call('Suggest', p)).success, false);
     const ppt = await db.createArtifact({ notebookId: nb.id, stage: 'ppt', type: 'ppt_outline',
-      content: { pages: [{ pageNumber: 1, title: '三大原则', keyContent: ['第一项', '第二项'] }] },
+      content: { pages: [{ pageNumber: 1, title: '三大原则', keyContent: ['第一项', '第二项'],
+        speakerNotes: '逐页备注测试内容', _designReview: ['speakerNotes：旧备注不一致'] },
+        { pageNumber: 14, dataPoint: '范围卡考核权重以老师课堂公布为准', notes: '旧备注' }] },
       metadata: { lessonNumber: 7 } });
     const batch = { notebookId: nb.id, stage: 'ppt', lessonNumber: 7, artifactId: ppt.id,
       version: (await call('Read', { notebookId: nb.id, stage: 'ppt', lessonNumber: 7 })).data.version, mode: 'findings', instruction: '本节全部检查' };
+    const readPpt = await call('Read', batch);
+    assert.equal(readPpt.data.fields.some(field => field.path.some(key => ['speakerNotes', 'notes'].includes(key))), false);
+    assert.equal(readPpt.data.findings.some(finding => /speakerNotes/.test(finding.detail)), false);
+    const exact = await call('Suggest', { ...batch, instruction:
+      '本轮只起草一处修改：把第 14 页原文「范围卡考核权重以老师课堂公布为准」替换为「本节考核项目及权重见第 15 页。」' });
+    assert.equal(exact.success, true, JSON.stringify(exact));
+    assert.deepEqual(exact.data.changes.map(({ text }) => text), ['本节考核项目及权重见第 15 页。']);
+    assert.deepEqual(exact.data.pending, []);
+    const decorated = '【P14 dataPoint】修改前：旧文 → 修改后：新文';
+    raw = { changes: [{ id: 0, text: decorated }], pending: [] };
+    assert.match((await call('Suggest', batch)).error, /候选稿含修改说明/);
+    assert.match((await call('Apply', { ...batch, path: ['pages', 1, 'dataPoint'], text: decorated })).error, /候选稿含修改说明/);
+    assert.equal((await call('Apply', { ...batch, path: ['pages', 0, 'speakerNotes'], text: '修改备注' })).success, false);
     raw = { changes: [{ id: 0, text: '两大原则' }, { id: 1, text: '第一项说明' }], pending: [] };
     const validJson = JSON.stringify(raw);
     raw = '```json\n' + validJson + '\n```\n请核对上述草稿。';
