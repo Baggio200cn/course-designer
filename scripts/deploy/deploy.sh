@@ -118,11 +118,6 @@ if [ "$GATE_OK" != "1" ]; then
 fi
 say "✓ 门禁全绿（web + render + db-async + db-parity）"
 
-# 当前夜巡需要45分钟隔离评测窗口；仅更新服务时限，绝不恢复用户暂停的定时器。
-if [ -f scripts/deploy/setup-nightly-service.sh ] && systemctl cat yuke-nightly.service >/dev/null 2>&1; then
-  bash scripts/deploy/setup-nightly-service.sh || { say "✗ 夜巡服务配置更新失败，未重启Web"; exit 1; }
-fi
-
 # 6) 重启 + 复查（批 2：Worker 单元存在就一起重启——两个进程必须跑同一版代码）
 systemctl restart yuke-web
 if systemctl list-unit-files yuke-worker.service >/dev/null 2>&1 && systemctl is-enabled yuke-worker >/dev/null 2>&1; then systemctl restart yuke-worker && say "✓ yuke-worker 已重启"; fi

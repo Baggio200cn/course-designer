@@ -50,8 +50,6 @@ const ADMIN_CODES = new Set(String(process.env.YUKE_ADMIN_CODES || 'YK-BAGGIO').
 const REPORTS_DIR = () => { const d = path.join(ctx.DATA_ROOT, 'reports'); try { fs.mkdirSync(d, { recursive: true }); } catch (_) { /* ignore */ } return d; };
 // 2026-09-02 B7：夜跑暂停标记（与 scripts/deploy/nightly-report.js 的 PAUSE_FLAG 同一路径）
 const platformEvaluationActive = () => fs.existsSync(path.join(ctx.DATA_ROOT, 'platform-nightly-active'));
-const NIGHTLY_PAUSE_FLAG = () => path.join(ctx.DATA_ROOT, 'nightly-paused.flag');
-const nightlyPauseState = () => { try { return fs.existsSync(NIGHTLY_PAUSE_FLAG()) ? fs.readFileSync(NIGHTLY_PAUSE_FLAG(), 'utf8').trim() : ''; } catch (_) { return ''; } };
 const JOURNAL_UNITS = new Set(['yuke-web', 'yuke-worker', 'yuke-nightly', 'caddy']);   // 批 2：Worker 日志也能经管理面看   // 只许看这三个，防任意命令注入
 const { execFile } = require('child_process');
 function execOut(cmd, args, cb) { execFile(cmd, args, { timeout: 20000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => cb(err, String(stdout || ''), String(stderr || ''))); }
@@ -290,16 +288,6 @@ window.__yukeJobPill=(function(){
   setTimeout(tick,800);
   return {tick:tick};
 })();
-// 晨报角标：右下角小浮标，有新晨报亮红点；点开新标签看晨报并标记已读（2026-08-24 老师拍板 ②）
-try{fetch(BASE+'/api/morning/status',{credentials:'include'}).then(function(r){return r.json()}).then(function(st){
-  if(!st||!st.latest)return;
-  var b=document.createElement('div');
-  b.textContent='🌅 晨报'+(st.unseen?' ●':'');
-  b.style.cssText='position:fixed;right:14px;bottom:14px;z-index:99999;background:#1f2937;color:'+(st.unseen?'#f87171':'#e5e7eb')+';padding:6px 12px;border-radius:16px;font:13px system-ui;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.35);opacity:.92';
-  b.title='最新：'+st.latest;
-  b.onclick=function(){fetch(BASE+'/api/morning/seen',{method:'POST',credentials:'include'});b.textContent='🌅 晨报';b.style.color='#e5e7eb';window.open(BASE+'/morning','_blank');};
-  var mount=function(){if(document.body)document.body.appendChild(b);else setTimeout(mount,300);};mount();
-}).catch(function(){});}catch(e){}
 // 2026-09-11 学校管理员入口：本账号是学校管理员 → 左下角「🏫 学校管理」（新标签打开 /school）
 try{fetch(BASE+'/api/me',{credentials:'include'}).then(function(r){return r.json()}).then(function(me){
   if(!me||!me.school||me.school.role!=='school_admin')return;
@@ -796,30 +784,12 @@ async function handle(req, res) {
       if (p === '/api/admin/status') {
         const st = { healthz: { handlers: shim.handlers.size, memoryMB: Math.round(process.memoryUsage().rss / 1048576), uptimeSec: Math.round(process.uptime()) } };
         try { st.deploy = JSON.parse(fs.readFileSync(path.join(ctx.DATA_ROOT, 'deploy-state.json'), 'utf8')); } catch (_) { st.deploy = null; }
-        // 2026-09-02 B7：晨会一眼看到夜跑是否被人为暂停（避免把暂停的 🔴 当成缺陷）
-        st.nightlyPaused = nightlyPauseState();
         st.storage = require('./storage-status').readStorageStatus(ctx.DATA_ROOT);
         execOut('git', ['-C', ROOT, 'log', '-1', '--format=%h %ci %s'], (e, out) => { st.head = (out || '').trim() || null; json(res, 200, st); });
         return;
       }
-      // 2026-09-02 B7：夜跑暂停/恢复开关（维护工程师拍板方案 B）。flag 文件 = 单一事实源，
-      //   nightly-report.js 启动即检查；定时器照常触发但整趟跳过（零花费、零覆盖）。
-      // 用户暂停同时约束手动入口；显式恢复后才允许补跑。
-      if (platformEvaluationActive() && (p === '/api/admin/nightly' || p.startsWith('/api/admin/nightly/'))) {
+      if (p === '/api/admin/nightly' || p.startsWith('/api/admin/nightly/')) {
         json(res, 410, { __error: '旧夜巡入口已退役。' }); return;
-      }
-      if (p === '/api/admin/nightly/pause' && req.method === 'POST') {
-        let reason = '';
-        try { reason = String((JSON.parse((await readBody(req)).toString('utf8') || '{}')).reason || ''); } catch (_) { /* ignore */ }
-        const stamp = `${new Date().toISOString()} paused by ${sess.userId}${reason ? ' · ' + reason.slice(0, 200) : ''}`;
-        try { fs.writeFileSync(NIGHTLY_PAUSE_FLAG(), stamp + '\n'); } catch (e) { json(res, 500, { __error: '写暂停标记失败：' + e.message }); return; }
-        console.log('[admin/nightly] 已暂停：' + stamp);
-        json(res, 200, { paused: true, since: stamp }); return;
-      }
-      if (p === '/api/admin/nightly/resume' && req.method === 'POST') {
-        try { if (fs.existsSync(NIGHTLY_PAUSE_FLAG())) fs.unlinkSync(NIGHTLY_PAUSE_FLAG()); } catch (e) { json(res, 500, { __error: '删除暂停标记失败：' + e.message }); return; }
-        console.log('[admin/nightly] 已恢复（' + sess.userId + '）');
-        json(res, 200, { paused: false }); return;
       }
       if (p === '/api/admin/evaluation/latest' && req.method === 'GET') {
         const reports = REPORTS_DIR();
@@ -845,9 +815,6 @@ async function handle(req, res) {
           }
         } catch (_) { /* no usable evaluation receipt */ }
         json(res, 200, { active, latest }); return;
-      }
-      if (p === '/api/admin/nightly/state') {
-        json(res, 200, { paused: !!nightlyPauseState(), since: nightlyPauseState() || null }); return;
       }
       // 2026-09-03 B8：只读目录浏览（维护工程师拍板）。ssh 密码被拒、控制台绕远，维护工程师需要
       //   不开控制台就看清服务器文件分布。安全边界与 JOURNAL_UNITS 同一思路——**白名单选键，不收绝对路径**：
@@ -877,33 +844,6 @@ async function handle(req, res) {
           return e;
         }).sort((a, b) => ((a.type === 'dir') === (b.type === 'dir') ? a.name.localeCompare(b.name) : (a.type === 'dir' ? -1 : 1)));
         json(res, 200, { root: rk, path: rel, abs: real, total: entries.length, truncated: entries.length > CAP, entries: entries.slice(0, CAP) });
-        return;
-      }
-      // 2026-08-27 B2：手动补跑夜跑晨报（考卷首验/机器没开机漏跑时用；audit-morning-report 心跳检查的服务器版）
-      //   spawn+日志文件而非 systemd-run --collect：临时单元退出即清理，崩了无从诊断（首验实证）
-      if (p === '/api/admin/nightly' && req.method === 'POST') {
-        if (fs.existsSync(path.join(ctx.DATA_ROOT, 'nightly-paused.flag'))) {
-          json(res, 409, { __error: '夜巡已暂停。请先完成更新验收，再显式恢复夜巡。' }); return;
-        }
-        if (fs.existsSync(path.join(REPORTS_DIR(), '.nightly-report.lock'))) {
-          json(res, 409, { __error: '夜巡已在运行，或上次中断留下锁。请先核对进程及日志，避免重复运行。' }); return;
-        }
-        const logF = path.join(REPORTS_DIR(), 'nightly-manual.log');
-        try {
-          const fd = fs.openSync(logF, 'w');
-          const { spawn } = require('child_process');
-          const child = spawn('node', [path.join(ROOT, 'scripts/deploy/nightly-report.js')], {
-            detached: true, stdio: ['ignore', fd, fd],
-            env: { ...process.env, YUKE_DATA_ROOT: ctx.DATA_ROOT },
-          });
-          child.unref(); fs.closeSync(fd);
-          json(res, 200, { started: true, pid: child.pid, tip: '已启动当前流程检查及9题评测；新评测限时45分钟，语义结论待人工确认。进度看 GET /api/admin/nightly/log，完成后查看评测运行报告' });
-        } catch (e) { json(res, 500, { __error: '触发失败：' + e.message }); }
-        return;
-      }
-      if (p === '/api/admin/nightly/log') {
-        const logF = path.join(REPORTS_DIR(), 'nightly-manual.log');
-        send(res, 200, fs.existsSync(logF) ? fs.readFileSync(logF) : '（还没有手动夜跑日志）', { 'Content-Type': 'text/plain; charset=utf-8' });
         return;
       }
       if (p === '/api/admin/deploy' && req.method === 'POST') {
@@ -941,21 +881,8 @@ async function handle(req, res) {
       }
       json(res, 404, { __error: 'no admin route' }); return;
     }
-    // ── 晨报（登录即可看；角标状态按用户记"看到哪天"）───────────────────────
-    if (platformEvaluationActive() && (p === '/api/morning/status' || p === '/api/morning/seen')) {
+    if (p === '/api/morning' || p.startsWith('/api/morning/')) {
       json(res, 410, { latest: null, unseen: false }); return;
-    }
-    if (p === '/api/morning/status') {
-      const files = fs.existsSync(REPORTS_DIR()) ? fs.readdirSync(REPORTS_DIR()).filter((x) => /^morning-\d{4}-\d{2}-\d{2}\.html$/.test(x)).sort() : [];
-      const latest = files.length ? files[files.length - 1].slice(8, 18) : null;
-      let seen = null; try { seen = fs.readFileSync(path.join(ctx.userPaths(sess.userId).root, 'morning-seen.txt'), 'utf8').trim(); } catch (_) { /* ignore */ }
-      json(res, 200, { latest, unseen: !!(latest && latest !== seen) }); return;
-    }
-    if (p === '/api/morning/seen' && req.method === 'POST') {
-      const files = fs.existsSync(REPORTS_DIR()) ? fs.readdirSync(REPORTS_DIR()).filter((x) => /^morning-\d{4}-\d{2}-\d{2}\.html$/.test(x)).sort() : [];
-      const latest = files.length ? files[files.length - 1].slice(8, 18) : '';
-      try { fs.writeFileSync(path.join(ctx.userPaths(sess.userId).root, 'morning-seen.txt'), latest); } catch (_) { /* ignore */ }
-      json(res, 200, { ok: true }); return;
     }
     if (p === '/api/events') {
       access.record({ kind: 'active', tenant: sess.userId, code: sess.code || '', ip: access.clientIp(req), ua: req.headers['user-agent'] });
@@ -1211,17 +1138,7 @@ async function handle(req, res) {
 
   // 静态前端（未登录访问首页 → 登录页）
   if (p === '/morning' || p.startsWith('/morning/')) {
-    if (platformEvaluationActive()) {
-      json(res, 410, { __error: '旧晨报入口已撤下，评测结果请在评测管理中核对。' }); return;
-    }
-    if (!sess) { res.writeHead(302, { Location: BASE + '/login.html?next=' + encodeURIComponent(BASE + p) }); res.end(); return; }
-    const dir = REPORTS_DIR();
-    const m = p.match(/^\/morning\/(\d{4}-\d{2}-\d{2})$/);
-    if (m) { if (!serveStatic(res, path.join(dir, 'morning-' + m[1] + '.html'))) json(res, 404, { __error: '当日无晨报' }); return; }
-    const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((x) => /^morning-\d{4}-\d{2}-\d{2}\.html$/.test(x)).sort().reverse() : [];
-    const items = files.map((x) => { const d = x.slice(8, 18); return '<li><a href="' + BASE + '/morning/' + d + '">' + d + ' 晨报</a></li>'; }).join('');
-    send(res, 200, '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>驭课夜跑晨报</title><style>body{font-family:system-ui,sans-serif;max-width:720px;margin:40px auto;padding:0 16px;color:#222}a{color:#0a6}</style></head><body><h2>🌅 驭课夜跑晨报</h2>' + (items ? '<ul>' + items + '</ul>' : '<p>还没有晨报——夜跑定时器每天 03:30 生成第一份。</p>') + '<p><a href="' + BASE + '/">← 回驭课</a></p></body></html>', { 'Content-Type': 'text/html; charset=utf-8' });
-    return;
+    json(res, 410, { __error: '旧晨报入口已撤下。' }); return;
   }
   if (p === '/' || p === '/index.html') {
     if (!sess) { res.writeHead(302, { Location: BASE + '/login.html' }); res.end(); return; }
