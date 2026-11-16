@@ -71,6 +71,11 @@ async function main() {
     const followup = calls.filter(call => call.name === 'revisionSuggestV2').at(-1).payload;
     assert.equal(followup.lessonNumber, 2);
     assert.match(followup.instruction, /去掉未经确认的评分比例/);
+    fail = true;
+    await page.getByRole('textbox', { name: '告诉助手本节怎么处理' }).fill('再核对一次');
+    await page.getByRole('button', { name: '按我的意见重新起草本节' }).click();
+    await page.getByRole('alert').filter({ hasText: '上次结果已保留' }).waitFor();
+    await page.getByText(/修订后的title/).waitFor();
     await page.getByRole('checkbox', { name: '采用这处修改' }).first().check();
     await page.getByRole('button', { name: '采用所选修改并保存' }).click();
     await page.getByText('已保存 · 待重新确认', { exact: true }).waitFor();

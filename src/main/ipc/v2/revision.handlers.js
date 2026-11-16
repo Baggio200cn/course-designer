@@ -1,5 +1,21 @@
 const svc = require('../../services/artifact-revision.service');
 const review = require('../../services/batch-review.service');
+
+function parseBatchSuggestion(raw) {
+  if (typeof raw !== 'string') return raw;
+  const value = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  try {
+    return JSON.parse(value);
+  } catch (_) {
+    // Recover a complete object followed by prose only. Extra JSON or
+    // malformed structures still need to be rejected.
+    const match = /^(\{[\s\S]*\})(?:\s*```)?\s*(?=\p{L})[^{}\[\]`]*$/u.exec(value);
+    if (match) {
+      try { return JSON.parse(match[1]); } catch (_) {}
+    }
+    throw new Error('助手返回的草稿格式有误，请重新起草本节。');
+  }
+}
 function batchFields(stage, fields) {
   return fields.filter(field => field.text.trim() && (stage !== 'ppt' ||
     (field.pageNumber && /^(title|pageTitle|subtitle|keyContent|summary|speakerNotes|notes|dataPoint|caseExample|interactionPrompt)$/.test(field.path[2]))));
@@ -75,7 +91,7 @@ function register(ipcMain, getDeps) {
         userPrompt: input, maxTokens: 8000,
       });
       if (client.lastMeta?.finishReason === 'length') throw new Error('整节候选稿被截断，请缩小范围');
-      const parsed = typeof raw === 'string' ? JSON.parse(raw.trim().replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '')) : raw;
+      const parsed = parseBatchSuggestion(raw);
       if (!Array.isArray(parsed?.changes) || parsed.changes.length > 40 || !Array.isArray(parsed.pending) ||
           parsed.pending.some(item => typeof item !== 'string')) throw new Error('助手未返回完整的修订建议');
       const seen = new Set();
