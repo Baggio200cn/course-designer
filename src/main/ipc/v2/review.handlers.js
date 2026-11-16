@@ -115,7 +115,19 @@ function register(ipcMain, getDeps) {
       if (sch?.content?.schedule) scheduleRows = sch.content.schedule;
       const result = reviewSvc.reviewStage({ stage, artifacts, scheduleRows, notebook: await db.getNotebookById(notebookId) });
 
-      const okItems = (result.items || []).filter((i) => i.status === 'ok' && i.artifactId);
+      const requested = payload.artifactIds;
+      if (requested !== undefined && (!Array.isArray(requested) || !requested.length ||
+          requested.some(id => !Number.isSafeInteger(id) || id <= 0))) {
+        return { success: false, error: '请选择有效的待确认成果' };
+      }
+      const eligible = (result.items || []).filter(i => i.status === 'ok' && i.artifactId);
+      const selected = requested === undefined ? null : new Set(requested);
+      const okItems = selected
+        ? eligible.filter(i => !i.confirmed && selected.has(Number(i.artifactId)))
+        : eligible;
+      if (selected && okItems.length !== selected.size) {
+        return { success: false, error: '待确认课次状态已变化，请刷新后重新确认。' };
+      }
       const skipped = (result.items || []).filter((i) => i.status !== 'ok')
         .map((i) => ({ lessonNumber: i.lessonNumber, status: i.status }));
       if (!okItems.length) {
@@ -140,7 +152,7 @@ function register(ipcMain, getDeps) {
       let workflowState = null;
       if (typeof syncWorkflowStageAvailability === 'function') {
         try {
-          workflowState = await syncWorkflowStageAvailability(notebookId, nextStage ? { preferredStage: nextStage } : {});
+          workflowState = await syncWorkflowStageAvailability(notebookId, nextStage && !selected ? { preferredStage: nextStage } : {});
         } catch (e) { console.warn('[v2:confirmStageBatch] 解锁重算失败：' + e.message); }
       }
 
