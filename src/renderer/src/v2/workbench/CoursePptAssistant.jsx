@@ -44,8 +44,8 @@ export default function CoursePptAssistant({ api, notebookId, items, onPreview, 
     try {
       for (const lesson of lessons) {
         const lessonNumber = lesson.lessonNumber;
-        const prior = retry ? results[lessonNumber] : null;
-        const baseInstruction = prior?.instruction || instruction.trim() || task;
+        const prior = results[lessonNumber];
+        const baseInstruction = (retry && prior?.instruction) || instruction.trim() || task;
         const usedInstruction = teacherDecision
           ? `${baseInstruction}\n老师补充的处理意见：${teacherDecision}` : baseInstruction;
         update(lessonNumber, { state: 'drafting', instruction: usedInstruction });
@@ -58,7 +58,11 @@ export default function CoursePptAssistant({ api, notebookId, items, onPreview, 
             state: result.changes.length ? 'ready' : result.pending.length ? 'pending' : 'clear',
             checked: [] });
         } catch (error) {
-          update(lessonNumber, { state: 'failed', error: error.message, instruction: usedInstruction });
+          update(lessonNumber, {
+            ...prior, state: prior && prior.state !== 'failed' ? prior.state : 'failed',
+            draftFailed: true, error: prior?.scope ? `${error.message} 上次结果已保留。` : error.message,
+            instruction: usedInstruction,
+          });
         }
         setCompleted(count => count + 1);
       }
@@ -119,7 +123,7 @@ export default function CoursePptAssistant({ api, notebookId, items, onPreview, 
           onClick={() => setActive(nextPending.lessonNumber)}>查看下一节待核对</button>}
         {!displayed && <p>起草后可查看每一处的修改前后。</p>}
         {displayed?.error && <p role="alert">{displayed.error}</p>}
-        {['failed', 'saveFailed'].includes(displayed?.state) && eligible.some(item => item.lessonNumber === active) &&
+        {(displayed?.draftFailed || displayed?.state === 'saveFailed') && eligible.some(item => item.lessonNumber === active) &&
           <button className="v2-btn v2-btn-xs" disabled={busy || disabled}
             onClick={() => draft(eligible.filter(item => item.lessonNumber === active), true)}>重新起草本节</button>}
         {displayed?.state === 'saved' && <p>修改已保存。请打开本节课件复核并重新确认，再到「变更与验收」查看影响。</p>}
