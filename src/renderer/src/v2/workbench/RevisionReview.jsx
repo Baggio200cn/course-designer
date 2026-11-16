@@ -51,7 +51,18 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
   }, [openRequested, disabled]);
   if (!api?.revisionReadV2) return null;
   const choose = f => { setSelected(f.path); setDraft(f.text); setPreview(false); setSaved(''); };
-  const filtered = (data?.fields || []).filter(f => !query || (location(f.path) + f.text).toLowerCase().includes(query.toLowerCase()));
+  const page = instruction.match(/(?:第\s*(\d+)\s*页|\bP(\d+)\b)/i);
+  const item = instruction.match(/第\s*(\d+)\s*(题|项作业)/);
+  const pageNumber = stage === 'ppt' && page ? Number(page[1] || page[2]) : null;
+  const numberedItem = ['quiz', 'homework'].includes(stage) && item ? Number(item[1]) : null;
+  const scoped = Boolean(pageNumber || numberedItem);
+  const matching = (data?.fields || []).filter(f => {
+    if (pageNumber) return f.pageNumber === pageNumber;
+    if (numberedItem) return f.path.some((part, i) =>
+      ['questions', 'assignments'].includes(part) && f.path[i + 1] === numberedItem - 1);
+    return true;
+  });
+  const filtered = matching.filter(f => !query || (location(f.path) + f.text).toLowerCase().includes(query.trim().toLowerCase()));
   return <>
     <div className="revision-banner" data-testid="revision-banner">
       <span>{data ? (data.findings.length ? `${data.findings.length} 项提醒待审阅` : data.checked ? '当前程序检查未发现问题，仍需老师审阅' : '本环节需人工审阅') : error || '正在读取审阅提醒…'}</span>
@@ -65,22 +76,14 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
         {saved && <p role="status">{saved}</p>}
         <label>告诉助手想改哪里<textarea rows={3} value={instruction} disabled={busy}
           placeholder="例如：把第 6 页的计算示例讲得更明白，保留公式。"
-          onChange={e => { setInstruction(e.target.value); setPreview(false); }} /></label>
+          onChange={e => { setInstruction(e.target.value); setQuery(''); setError(''); setPreview(false); }} /></label>
         <button className="wb-btn" disabled={busy || !data || !instruction.trim()} onClick={async () => {
-          const page = instruction.match(/(?:第\s*(\d+)\s*页|\bP(\d+)\b)/i);
-          const item = instruction.match(/第\s*(\d+)\s*(题|项作业)/);
-          const matches = data.fields.filter(f => {
-            if (stage === 'ppt' && page) return f.pageNumber === Number(page[1] || page[2]);
-            if (item && ['quiz', 'homework'].includes(stage)) return f.path.some((part, i) =>
-              ['questions', 'assignments'].includes(part) && f.path[i + 1] === Number(item[1]) - 1);
-            return false;
-          });
-          const target = page || item
-            ? (matches.find(f => field && same(f.path, field.path)) || (matches.length === 1 ? matches[0] : null))
+          const target = scoped
+            ? (matching.find(f => field && same(f.path, field.path)) || (matching.length === 1 ? matching[0] : null))
             : field;
           if (!target) {
             setQuery('');
-            setError('请在正文位置中选定要改的文字，再让助手起草。');
+            setError(matching.length ? '请从下方列表选一下要改的文字，再点「起草修改」。' : '找不到这个位置，请核对页码或题号。');
             return;
           }
           choose(target);
@@ -93,15 +96,18 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
         <div className="revision-columns">
           <aside>
             <button className="wb-btn sm" disabled={busy} onClick={refresh}>重新检查已保存正文</button>
-            <h3>问题提醒</h3>
+            <label>查找正文<input value={query} onChange={e => setQuery(e.target.value)} placeholder="输入问题中的词句或页标题" /></label>
+            <h3>{pageNumber ? `第 ${pageNumber} 页可修改的文字` : numberedItem ? `第 ${numberedItem} 项可修改的文字` : '正文位置'}</h3>
+            {data && !filtered.length && <p>没有找到符合条件的正文。</p>}
+            <nav aria-label="正文位置">{filtered.map(f => <button key={JSON.stringify(f.path)} className="revision-location" aria-pressed={same(selected, f.path)} disabled={busy} onClick={() => choose(f)}><b>{location(f.path)}</b><small>{f.text.slice(0, 90) || '（空白）'}</small></button>)}</nav>
+            <details><summary>本节提醒（{data?.findings.length || 0} 项）</summary>
             {data?.findings.length ? data.findings.map((f, i) => <button className="revision-finding" key={i} disabled={busy} onClick={() => {
               setInstruction(`${f.where || ''}：${f.detail || f.message || f.code}`); setPreview(false);
               const page = String(f.where || '').match(/\bP(\d+)\b/i);
               const target = page && data.fields.find(x => x.pageNumber === Number(page[1]));
               if (target) choose(target);
             }}><b>{f.where || '本份正文'}</b><br />{f.detail || f.message || f.code}<small>有明确页码时定位到该页；请选定需修改的具体文字</small></button>) : <p>{data ? '无程序提醒不代表内容质量已通过。你也可以自行填写修改要求。' : '尚未读取正文'}</p>}
-            <label>查找正文<input value={query} onChange={e => setQuery(e.target.value)} placeholder="输入问题中的词句或页标题" /></label>
-            <nav aria-label="正文位置">{filtered.map(f => <button key={JSON.stringify(f.path)} className="revision-location" aria-pressed={same(selected, f.path)} disabled={busy} onClick={() => choose(f)}><b>{location(f.path)}</b><small>{f.text.slice(0, 90) || '（空白）'}</small></button>)}</nav>
+            </details>
           </aside>
           <main>{field ? <>
             <h3>{location(field.path)}</h3>
