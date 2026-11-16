@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import WorkflowRole from '../assistant/WorkflowRole.jsx';
+import { PRODUCT_NAME } from './lesson-matrix.js';
 import './revision-review.css';
 
 const labels = { pages: '课件页', pptPages: '课件页', pageTitle: '页标题', title: '标题', subtitle: '副标题', keyContent: '要点', content: '正文', text: '文字', speakerNotes: '讲者备注', notes: '备注', finalScript: '正式讲稿', script: '讲稿', objectives: '教学目标', knowledge: '知识', skills: '技能', attitude: '素养', phases: '教学环节', teacherActivity: '教师活动', studentActivity: '学生活动', schedule: '进度表', questions: '题目', assignments: '作业', description: '说明', answer: '答案', explanation: '解析', storyboard: '分镜', narration: '口播', summary: '总结', keyPoints: '重点', difficulties: '难点' };
@@ -18,6 +20,7 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
   const [preview, setPreview] = useState(false);
   const [saved, setSaved] = useState('');
   const scope = { notebookId, stage, lessonNumber };
+  const roleName = PRODUCT_NAME[stage] || ({ schedule: '教学进度表', report: '教学实施报告' })[stage] || '课程';
   const field = data?.fields.find(f => same(f.path, selected));
   async function call(method, extra = {}) {
     const result = await api[method]({ ...scope, ...(method === 'revisionReadV2' ? {} : { artifactId: data?.artifactId, version: data?.version }), ...extra });
@@ -79,11 +82,11 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
   return <>
     <div className="revision-banner" data-testid="revision-banner">
       <span>{data ? (teacherGroups.size ? `${teacherGroups.size} 类事项需复核` : data.checked ? '当前程序检查未发现问题，仍需老师审阅' : '本环节需人工审阅') : error || '正在读取审阅提醒…'}</span>
-      <button type="button" className="wb-btn sm" disabled={disabled || busy} onClick={() => { setOpen(true); refresh(); }}>和 AI 助手修改</button>
+      <button type="button" className="wb-btn sm" disabled={disabled || busy} onClick={() => { setOpen(true); refresh(); }}><WorkflowRole role={stage} size={24} /> 和 AI 助手修改</button>
     </div>
     {open && createPortal(<div className="v2-modal-mask revision-mask">
       <section className="revision-dialog" role="dialog" aria-modal="true" aria-label="问题审阅与单项修订">
-        <header><h2>和 AI 助手修改本节内容</h2><button className="wb-btn" disabled={busy} onClick={() => setOpen(false)}>关闭</button></header>
+        <header><h2><WorkflowRole role={stage} size={36} /> {roleName} AI 助手</h2><button className="wb-btn" disabled={busy} onClick={() => setOpen(false)}>关闭</button></header>
         <p>告诉助手想怎么改。核对修改前后，再决定是否采用。</p>
         {error && <p role="alert" className="revision-error">{error}</p>}
         {saved && <div className="revision-saved" role="status">
