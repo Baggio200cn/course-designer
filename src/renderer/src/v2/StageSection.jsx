@@ -40,8 +40,6 @@ const STEP_STYLE = {
  * 等某个阶段的结构理清了，再换成可折叠的 StageSection。
  */
 function StageDivider({ step = 1, title, subtitle = '', id }) {
-  useEffect(() => { if (reveal) setOpen(true); }, [reveal]);
-
   const st = STEP_STYLE[step] || STEP_STYLE[1];
   return (
     <div id={id} data-step={step} data-kind="divider" style={{

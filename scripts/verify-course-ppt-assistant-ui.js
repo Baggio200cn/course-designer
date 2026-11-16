@@ -12,6 +12,7 @@ async function main() {
         import React, { useState } from 'react';
         import { createRoot } from 'react-dom/client';
         import CoursePptAssistant from './src/renderer/src/v2/workbench/CoursePptAssistant.jsx';
+        import StageSection, { StageDivider } from './src/renderer/src/v2/StageSection.jsx';
         const api = Object.fromEntries(['revisionReadV2', 'revisionSuggestV2', 'revisionApplyV2']
           .map(name => [name, payload => window.rpc(name, payload)]));
         const items = [
@@ -22,7 +23,9 @@ async function main() {
         function Fixture() {
           const [session, updateSession] = useState({});
           const [shown, setShown] = useState(true);
-          return <><button onClick={() => setShown(value => !value)}>切换课件视图</button>
+          return <><StageDivider title="课次分隔标题" />
+            <StageSection step={3} title="单节精修" defaultOpen={false} reveal>课件预览区</StageSection>
+            <button onClick={() => setShown(value => !value)}>切换课件视图</button>
             {shown && <CoursePptAssistant api={api} notebookId={21} items={items} session={session}
               updateSession={updateSession} onSaved={() => window.rpc('refresh', {})} />}</>;
         }
@@ -54,6 +57,8 @@ async function main() {
     });
     await page.setContent('<div id="root"></div>');
     await page.addScriptTag({ content: bundle.outputFiles.find(file => file.path.endsWith('.js')).text });
+    await page.getByText('课次分隔标题', { exact: true }).waitFor();
+    await page.getByText('课件预览区', { exact: true }).waitFor();
     await page.getByRole('button', { name: '选择全部' }).click();
     await page.getByRole('button', { name: '起草所选 2 节' }).click();
     await page.getByText('起草失败', { exact: true }).waitFor();
