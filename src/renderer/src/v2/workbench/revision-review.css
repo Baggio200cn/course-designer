@@ -28,3 +28,5 @@
 .revision-dialog .revision-primary:disabled { background:#ece5dd; border-color:#d4c6ba; color:#51463e; cursor:default; }
 .revision-saved { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 16px; padding:12px; background:#eaf4eb; border-radius:8px; }
 .revision-saved p { margin:4px 0 0; }
+
+.revision-actions { flex-shrink:0; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 16px; padding:10px 0 0; border-top:1px solid #decfc3; }

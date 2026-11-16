@@ -47,6 +47,21 @@ async function run(db, name) {
     assert.equal(svc.version(await db.getArtifactById(a.id)), p.version, 'AI candidate must not save');
     raw = { text: null }; assert.equal((await call('Suggest', p)).success, false);
     raw = '{bad JSON'; assert.equal((await call('Suggest', p)).success, false);
+    const ppt = await db.createArtifact({ notebookId: nb.id, stage: 'ppt', type: 'ppt_outline',
+      content: { pages: [{ pageNumber: 1, title: '三大原则', keyContent: ['第一项', '第二项'] }] },
+      metadata: { lessonNumber: 7 } });
+    const batch = { notebookId: nb.id, stage: 'ppt', lessonNumber: 7, artifactId: ppt.id,
+      version: (await call('Read', { notebookId: nb.id, stage: 'ppt', lessonNumber: 7 })).data.version, mode: 'findings', instruction: '本节全部检查' };
+    raw = { changes: [{ id: 0, text: '两大原则' }, { id: 1, text: '第一项说明' }], pending: [] };
+    const proposal = await call('Suggest', batch);
+    assert.equal(proposal.success, true, JSON.stringify(proposal));
+    assert.equal(proposal.data.changes.length, 2);
+    assert.equal(svc.version(await db.getArtifactById(ppt.id)), batch.version);
+    const changes = proposal.data.changes.map(({ path, text }) => ({ path, text }));
+    assert.equal((await call('Apply', { ...batch, changes: [...changes, changes[0]] })).success, false);
+    assert.equal((await call('Apply', { ...batch, changes })).success, true);
+    assert.equal((await call('Apply', { ...batch, changes })).success, false);
+    assert.equal((await db.getArtifactById(ppt.id)).metadata.teacherRevisions.length, 2);
   } finally { provider.resolveProviderConfig = originalResolve; provider.createAiClientByConfig = originalCreate; }
   console.log(name + ': AI candidates, malformed outputs and identifier-loss guards passed');
 }
