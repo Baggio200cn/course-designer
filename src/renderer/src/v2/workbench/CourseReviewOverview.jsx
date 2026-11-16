@@ -128,6 +128,8 @@ export default function CourseReviewOverview({ api, notebookId, onClose, onOpen,
         </li>)}</ul>
       </details>}
       <button type="button" className="wb-btn" onClick={() => onOpen({ product: item.stage, lessonNumber: item.lessonNumber })}>前往{item.name}</button>
+      {item.artifactId && item.needsAttention && ['ppt', 'lecture', 'quiz', 'homework'].includes(item.stage) &&
+        <button type="button" className="wb-btn" onClick={() => onOpen({ product: item.stage, lessonNumber: item.lessonNumber, assist: true })}>请助手协助修订</button>}
     </article>;
   }
   const groups = data ? [{ lessonNumber: 0, topic: '课程级成果', items: data.course }, ...data.lessons] : [];

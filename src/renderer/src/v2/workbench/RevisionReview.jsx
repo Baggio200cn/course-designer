@@ -6,7 +6,7 @@ const labels = { pages: '课件页', pptPages: '课件页', pageTitle: '页标�
 const location = path => path.map(x => typeof x === 'number' ? `第${x + 1}项` : labels[x] || x).join(' › ');
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-export default function RevisionReview({ api, notebookId, stage, lessonNumber, onSaved, disabled, refreshToken }) {
+export default function RevisionReview({ api, notebookId, stage, lessonNumber, onSaved, disabled, refreshToken, openRequested, onOpenHandled }) {
   const [data, setData] = useState(null);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState('');
@@ -44,20 +44,52 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   }, [open, busy]);
+  useEffect(() => {
+    if (!openRequested || disabled) return;
+    onOpenHandled?.();
+    if (!open) { setOpen(true); refresh(); }
+  }, [openRequested, disabled]);
   if (!api?.revisionReadV2) return null;
   const choose = f => { setSelected(f.path); setDraft(f.text); setPreview(false); setSaved(''); };
   const filtered = (data?.fields || []).filter(f => !query || (location(f.path) + f.text).toLowerCase().includes(query.toLowerCase()));
   return <>
     <div className="revision-banner" data-testid="revision-banner">
       <span>{data ? (data.findings.length ? `${data.findings.length} 项提醒待审阅` : data.checked ? '当前程序检查未发现问题，仍需老师审阅' : '本环节需人工审阅') : error || '正在读取审阅提醒…'}</span>
-      <button type="button" className="wb-btn sm" disabled={disabled || busy} onClick={() => { setOpen(true); refresh(); }}>审阅与单项修订</button>
+      <button type="button" className="wb-btn sm" disabled={disabled || busy} onClick={() => { setOpen(true); refresh(); }}>和 AI 助手修改</button>
     </div>
     {open && createPortal(<div className="v2-modal-mask revision-mask">
       <section className="revision-dialog" role="dialog" aria-modal="true" aria-label="问题审阅与单项修订">
-        <header><h2>问题审阅与单项修订</h2><button className="wb-btn" disabled={busy} onClick={() => setOpen(false)}>关闭</button></header>
-        <p>选择正文位置 → 手动编辑或让 AI 修订一项 → 查看差异 → 采用。采用后需重新确认本环节；未保存的页面编辑请先保存。</p>
+        <header><h2>和 AI 助手修改本节内容</h2><button className="wb-btn" disabled={busy} onClick={() => setOpen(false)}>关闭</button></header>
+        <p>告诉助手想怎么改。核对修改前后，再决定是否采用。</p>
         {error && <p role="alert" className="revision-error">{error}</p>}
         {saved && <p role="status">{saved}</p>}
+        <label>告诉助手想改哪里<textarea rows={3} value={instruction} disabled={busy}
+          placeholder="例如：把第 6 页的计算示例讲得更明白，保留公式。"
+          onChange={e => { setInstruction(e.target.value); setPreview(false); }} /></label>
+        <button className="wb-btn" disabled={busy || !data || !instruction.trim()} onClick={async () => {
+          const page = instruction.match(/(?:第\s*(\d+)\s*页|\bP(\d+)\b)/i);
+          const item = instruction.match(/第\s*(\d+)\s*(题|项作业)/);
+          const matches = data.fields.filter(f => {
+            if (stage === 'ppt' && page) return f.pageNumber === Number(page[1] || page[2]);
+            if (item && ['quiz', 'homework'].includes(stage)) return f.path.some((part, i) =>
+              ['questions', 'assignments'].includes(part) && f.path[i + 1] === Number(item[1]) - 1);
+            return false;
+          });
+          const target = page || item
+            ? (matches.find(f => field && same(f.path, field.path)) || (matches.length === 1 ? matches[0] : null))
+            : field;
+          if (!target) {
+            setQuery('');
+            setError('请在正文位置中选定要改的文字，再让助手起草。');
+            return;
+          }
+          choose(target);
+          setBusy(true); setError('');
+          try {
+            const result = await call('revisionSuggestV2', { path: target.path, instruction });
+            setDraft(result.text); setPreview(true);
+          } catch (e) { setError(e.message); } finally { setBusy(false); }
+        }}>{busy ? '正在处理…' : '起草修改'}</button>
         <div className="revision-columns">
           <aside>
             <button className="wb-btn sm" disabled={busy} onClick={refresh}>重新检查已保存正文</button>
@@ -73,12 +105,6 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
           </aside>
           <main>{field ? <>
             <h3>{location(field.path)}</h3>
-            <label>修改要求（一次只处理一项）<textarea rows={3} value={instruction} disabled={busy} onChange={e => setInstruction(e.target.value)} /></label>
-            <button className="wb-btn" disabled={busy || !instruction.trim()} onClick={async () => {
-              setBusy(true); setError(''); setPreview(false);
-              try { const result = await call('revisionSuggestV2', { path: selected, instruction }); setDraft(result.text); setPreview(true); }
-              catch (e) { setError(e.message); } finally { setBusy(false); }
-            }}>{busy ? '处理中…' : 'AI 单项修订（生成候选稿）'}</button>
             <p>AI 只读取所选文字及修改要求，不会核验整课素材；涉及事实时请在要求里补充依据。</p>
             <label>候选文字（可手动修改）<textarea className="revision-editor" value={draft} disabled={busy} onChange={e => { setDraft(e.target.value); setPreview(false); }} /></label>
             <button className="wb-btn" disabled={busy || draft === field.text} onClick={() => setPreview(true)}>查看前后差异</button>

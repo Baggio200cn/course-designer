@@ -60,6 +60,7 @@ export default function LessonWorkbench({
   const [outOpen, setOutOpen] = useState(false);
   const [unitStudio,setUnitStudio] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(null);
+  const [assistantTarget, setAssistantTarget] = useState(null);
   useEffect(() => setReviewOpen(null), [courseReview?.notebookId]);
   const [chatText, setChatText] = useState('');
   const row = lessons.find((l) => Number(l.lessonNumber) === Number(lesson)) || null;
@@ -149,7 +150,7 @@ export default function LessonWorkbench({
             </div>
           ) : <div className="wb-ptabs" />}
           <div className="wb-pane">
-            {revisionReview && !hostFallback ? <RevisionReview key={`${revisionReview.notebookId}-${revisionReview.stage}-${revisionReview.lessonNumber}`} {...revisionReview} disabled={busy} /> : null}
+            {revisionReview && !hostFallback ? <RevisionReview key={`${revisionReview.notebookId}-${revisionReview.stage}-${revisionReview.lessonNumber}`} {...revisionReview} disabled={busy} openRequested={Boolean(assistantTarget && assistantTarget.notebookId === revisionReview.notebookId && assistantTarget.product === product && Number(assistantTarget.lessonNumber) === Number(lesson))} onOpenHandled={() => setAssistantTarget(null)} /> : null}
             {/* 2026-09-08 老师「没有必要存在在这个环节中」：没有 AI 改稿通道的环节不显示这一栏（此前灰着占一行） */}
             {onChat ? <div className="wb-chat" data-testid="wb-chat">
               <span className="wb-who">让 AI 改</span>
@@ -177,7 +178,7 @@ export default function LessonWorkbench({
       </ReadingSplit>
 
       {(!micro || inspectJobs) && <TaskConsole jobs={jobs} issues={issues} onOpen={onOpenIssue} onCancel={onCancelJob} />}
-      {reviewOpen && courseReview && <CourseReviewOverview {...courseReview} initialView={reviewOpen} onClose={() => setReviewOpen(null)} onOpen={item => { setReviewOpen(null); onOpenIssue?.(item); }} />}
+      {reviewOpen && courseReview && <CourseReviewOverview {...courseReview} initialView={reviewOpen} onClose={() => setReviewOpen(null)} onOpen={item => { setReviewOpen(null); if (item.assist) setAssistantTarget({ ...item, notebookId: courseReview.notebookId }); else setAssistantTarget(null); onOpenIssue?.(item); }} />}
       {canOpenStudio && unitStudio && <StageUnitStudio key={revisionReview.notebookId+'-'+product} stage={product} api={revisionReview.api}
         notebookId={revisionReview.notebookId} initialLesson={lesson} sampleLesson={reviewSampleLesson} onChanged={revisionReview.onSaved} onClose={()=>setUnitStudio(false)}/>}
     </div>

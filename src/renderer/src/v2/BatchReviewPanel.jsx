@@ -43,6 +43,7 @@ export default function BatchReviewPanel({
   const [fixReport, setFixReport] = useState([]);   // [{lessonNumber, before, after, chars, skipped, error}]
   // 2026-08-21 老师："预览在哪里看，在哪里去修"——预览/不满意都把该节载入③精修区并滚动到位，给就地回执
   const [refineTip, setRefineTip] = useState('');
+  const [pendingOnly, setPendingOnly] = useState(true);
   const goRefine = (item, tip) => {
     if (typeof onPreviewLesson === 'function') onPreviewLesson(item);
     setRefineTip(tip);
@@ -304,67 +305,45 @@ ${r.data.root}`); }
         ) : null}
       </div>
 
-      {/* 2026-08-08 老师反馈：「批量模式审核完，没有进入下一个环节的按钮」。
-          语义：只确认 ✅ 通过的；⚠/❌ 跳过并列出（质量门槛不许被批量按钮无声绕过）。
-          确认后成品自动归档进课程库，并直接跳到下一环节。 */}
       {typeof api?.confirmStageBatchV2 === 'function' && items.length ? (
         <div style={{ margin: '4px 0 10px' }}>
           {/* 2026-08-21 老师「点击不了全部确认」：全部已确认时按钮被禁用，但"进入下一环节"也绑在它上面
               → 老师卡在原地。改为：全部已确认 → 按钮变"已全部确认 · 进入下一环节"，只做跳转。 */}
-          {!items.some((i) => i.status === 'ok' && !i.confirmed) && items.some((i) => i.confirmed) ? (
-            <button
-              className="v2-btn v2-btn-primary"
-              disabled={confirmingAll}
-              onClick={() => {
-                const NEXT = { schedule: 'design', design: 'ppt', ppt: 'lecture', lecture: 'quiz', quiz: 'homework', homework: 'video', video: 'report' };
-                const next = NEXT[stage];
-                if (next && typeof onGoNextStage === 'function') onGoNextStage(next, { confirmed: 0, skippedCount: 0 });
-                else window.alert('本环节已全部确认。请用页面右下角「下一阶段」按钮或顶部进度卡进入下一环节。');
-              }}
-            >
-              ✅ 已全部确认（{items.filter((i) => i.confirmed).length} 节）· 进入下一环节 →
-            </button>
-          ) : (
-          <button
-            className="v2-btn v2-btn-primary"
-            disabled={confirmingAll || !items.some((i) => i.status === 'ok' && !i.confirmed)}
+          <p aria-live="polite">
+            已确认且无待处理项 {items.filter(i => i.confirmed && i.status === 'ok').length} 节
+            · 待确认 {items.filter(i => !i.confirmed && i.status === 'ok').length} 节
+            · 需复核 {items.filter(i => i.status !== 'ok').length} 节
+          </p>
+          <button className="v2-btn v2-btn-primary"
+            disabled={confirmingAll || !items.some(i => i.status === 'ok' && !i.confirmed)}
             onClick={async () => {
-              const okN = items.filter((i) => i.status === 'ok').length;
-              const badN = items.length - okN;
-              if (!window.confirm(
-                `将一键确认 ${okN} 节「✅通过」的${stageLabel}` + (badN ? `（${badN} 节 ⚠/❌ 不会确认，需单独处理）` : '') +
-                '。\n\n确认后：成品自动存入课程库对应文件夹，下一环节解锁并直接进入。\n继续？'
-              )) return;
+              const eligible = items.filter(i => i.status === 'ok' && !i.confirmed);
+              if (!window.confirm('确认以下课次？' + eligible.map(i => '第' + i.lessonNumber + '节').join('、'))) return;
               setConfirmingAll(true);
               try {
-                const r = await api.confirmStageBatchV2({ notebookId, stage });
-                if (!r?.success) { window.alert('批量确认失败：' + (r?.error || '未知')); return; }
-                const { confirmed, skipped = [], nextStage } = r.data;
+                const result = await api.confirmStageBatchV2({ notebookId, stage, artifactIds: eligible.map(i => Number(i.artifactId)) });
+                if (!result?.success) throw new Error(result?.error || '批量确认失败');
                 await load();
-                if (nextStage && typeof onGoNextStage === 'function') {
-                  onGoNextStage(nextStage, { confirmed, skippedCount: skipped.length });
-                } else {
-                  window.alert(`已确认 ${confirmed} 节${skipped.length ? `，跳过 ${skipped.length} 节未通过质检的` : ''}。`);
-                }
+                setRefineTip('已确认 ' + result.data.confirmed + ' 节。请继续处理剩余课次，或查看「变更与验收」。');
+              } catch (error) {
+                setRefineTip(error.message);
               } finally { setConfirmingAll(false); }
-            }}
-          >
-            {confirmingAll ? '⏳ 正在确认…'
-              : `✅ 全部确认（通过的 ${items.filter((i) => i.status === 'ok').length} 节）并进入下一环节 →`}
-          </button>
+            }}>确认可批量处理的 {items.filter(i => i.status === 'ok' && !i.confirmed).length} 节</button>
+          {items.every(i => i.status === 'ok' && i.confirmed) && onGoNextStage && (
+            <button className="v2-btn" onClick={() => {
+              const next = { schedule: 'design', design: 'ppt', ppt: 'lecture', lecture: 'quiz', quiz: 'homework', homework: 'video', video: 'report' }[stage];
+              if (next) onGoNextStage(next, { confirmed: 0, skippedCount: 0 });
+            }}>进入下一环节</button>
           )}
-          {items.some((i) => i.status !== 'ok') ? (
-            <span className="v2-hint" style={{ marginLeft: 8, fontSize: 12, color: '#b45309' }}>
-              ⚠/❌ 的不会被批量确认——逐份查看修改后再确认
-            </span>
-          ) : null}
         </div>
       ) : null}
 
       {/* 2026-08-08 老师建议的复核动线：有问题的排前面——先处理 ❌/⚠ 这一小撮，
           剩下 ✅ 的用"全部确认"批量放行，两条工作流互不干扰 */}
+      <label><input type="checkbox" checked={pendingOnly} onChange={event => setPendingOnly(event.target.checked)} /> 只看待处理课次</label>
+      {pendingOnly && items.every(item => item.confirmed && item.status === 'ok') && <p>当前没有待处理课次。</p>}
       <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-        {items.slice().sort((a, b) => {
+        {items.filter(item => !pendingOnly || !item.confirmed || item.status !== 'ok').sort((a, b) => {
           const ORDER = { bad: 0, warn: 1, ok: 2 };
           return (ORDER[a.status] ?? 3) - (ORDER[b.status] ?? 3) || (a.lessonNumber - b.lessonNumber);
         }).map((it) => {
@@ -380,7 +359,7 @@ ${r.data.root}`); }
                   {it.topic || '(未命名)'}
                 </span>
                 {wasRejected ? <span style={{ fontSize: 11, color: '#7c3aed' }}>老师曾否决</span> : null}
-                {it.confirmed ? <span style={{ fontSize: 11, color: '#16a34a' }}>已确认</span> : null}
+                {it.confirmed && it.status === 'ok' ? <span style={{ fontSize: 11, color: '#16a34a' }}>已确认</span> : null}
                 {it.findings?.length ? (
                   <button className="yk-mini-btn" onClick={() => setExpanded(isOpen ? null : it.lessonNumber)}>
                     {isOpen ? '收起' : `${it.findings.length} 项复核提示`}
@@ -388,8 +367,10 @@ ${r.data.root}`); }
                 ) : null}
                 {typeof onPreviewLesson === 'function' ? (
                   <button className="yk-mini-btn" title="载入这一节到下方③精修区（可读、可改、可AI讨论修改）"
-                    onClick={() => goRefine(it, `👇 已把第 ${it.lessonNumber} 节载入下方③单节精修区——在那里阅读、手改或让 AI 改；改完保存→确认。`)}>预览/去修</button>
+                    onClick={() => goRefine(it, `👇 已把第 ${it.lessonNumber} 节载入下方③单节精修区——在那里阅读、手改或让 AI 改；改完保存→确认。`)}>{it.status === 'ok' ? '查看本节' : '处理本节'}</button>
                 ) : null}
+                <details>
+                  <summary>更多操作</summary>
                 {typeof onExportLesson === 'function' ? (
                   <button className="yk-mini-btn" onClick={() => onExportLesson(it)}>导出</button>
                 ) : null}
@@ -415,6 +396,7 @@ ${r.data.root}`); }
                   onClick={() => { setRejecting(it); setPickedReasons([]); setNote(''); setInstruction(''); }}>
                   不满意
                 </button>
+                </details>
               </div>
 
               {isOpen && it.findings?.length ? (
