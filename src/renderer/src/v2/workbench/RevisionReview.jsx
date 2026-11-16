@@ -57,15 +57,28 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
   const numberedItem = ['quiz', 'homework'].includes(stage) && item ? Number(item[1]) : null;
   const scoped = Boolean(pageNumber || numberedItem);
   const matching = (data?.fields || []).filter(f => {
+    if (stage === 'ppt' && (!f.text.trim() || f.path.some(part => ['visual', 'countFix', 'sourceSection', 'sourceDesignSection', 'referenceImageName', 'referenceImageDirective', 'narrativeGoal', 'interactionPrompt'].includes(part)))) return false;
     if (pageNumber) return f.pageNumber === pageNumber;
     if (numberedItem) return f.path.some((part, i) =>
       ['questions', 'assignments'].includes(part) && f.path[i + 1] === numberedItem - 1);
     return true;
   });
   const filtered = matching.filter(f => !query || (location(f.path) + f.text).toLowerCase().includes(query.trim().toLowerCase()));
+  const findings = data?.findings || [];
+  const teacherGroups = new Map();
+  const records = [];
+  for (const finding of findings) {
+    const code = finding.code || '';
+    const category = /^INV9-/.test(code) ? '核对知识点是否讲清' :
+      /^INV8-/.test(code) ? '确认考核与课程事实' :
+      finding.level !== 'info' ? '复核内容与依据' : null;
+    if (!category) { records.push(finding); continue; }
+    if (!teacherGroups.has(category)) teacherGroups.set(category, []);
+    teacherGroups.get(category).push(finding);
+  }
   return <>
     <div className="revision-banner" data-testid="revision-banner">
-      <span>{data ? (data.findings.length ? `${data.findings.length} 项提醒待审阅` : data.checked ? '当前程序检查未发现问题，仍需老师审阅' : '本环节需人工审阅') : error || '正在读取审阅提醒…'}</span>
+      <span>{data ? (teacherGroups.size ? `${teacherGroups.size} 类事项需复核` : data.checked ? '当前程序检查未发现问题，仍需老师审阅' : '本环节需人工审阅') : error || '正在读取审阅提醒…'}</span>
       <button type="button" className="wb-btn sm" disabled={disabled || busy} onClick={() => { setOpen(true); refresh(); }}>和 AI 助手修改</button>
     </div>
     {open && createPortal(<div className="v2-modal-mask revision-mask">
@@ -73,7 +86,10 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
         <header><h2>和 AI 助手修改本节内容</h2><button className="wb-btn" disabled={busy} onClick={() => setOpen(false)}>关闭</button></header>
         <p>告诉助手想怎么改。核对修改前后，再决定是否采用。</p>
         {error && <p role="alert" className="revision-error">{error}</p>}
-        {saved && <p role="status">{saved}</p>}
+        {saved && <div className="revision-saved" role="status">
+          <div><strong>修改已保存</strong><p>{saved} 请回到当前环节检查正文，再点页面右下角的确认按钮。</p></div>
+          <button type="button" className="revision-primary" disabled={busy} onClick={() => setOpen(false)}>返回正文</button>
+        </div>}
         <label>告诉助手想改哪里<textarea rows={3} value={instruction} disabled={busy}
           placeholder="例如：把第 6 页的计算示例讲得更明白，保留公式。"
           onChange={e => { setInstruction(e.target.value); setQuery(''); setError(''); setPreview(false); }} /></label>
@@ -100,25 +116,24 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
             <h3>{pageNumber ? `第 ${pageNumber} 页可修改的文字` : numberedItem ? `第 ${numberedItem} 项可修改的文字` : '正文位置'}</h3>
             {data && !filtered.length && <p>没有找到符合条件的正文。</p>}
             <nav aria-label="正文位置">{filtered.map(f => <button key={JSON.stringify(f.path)} className="revision-location" aria-pressed={same(selected, f.path)} disabled={busy} onClick={() => choose(f)}><b>{location(f.path)}</b><small>{f.text.slice(0, 90) || '（空白）'}</small></button>)}</nav>
-            <details><summary>本节提醒（{data?.findings.length || 0} 项）</summary>
-            {data?.findings.length ? data.findings.map((f, i) => <button className="revision-finding" key={i} disabled={busy} onClick={() => {
-              setInstruction(`${f.where || ''}：${f.detail || f.message || f.code}`); setPreview(false);
-              const page = String(f.where || '').match(/\bP(\d+)\b/i);
-              const target = page && data.fields.find(x => x.pageNumber === Number(page[1]));
-              if (target) choose(target);
-            }}><b>{f.where || '本份正文'}</b><br />{f.detail || f.message || f.code}<small>有明确页码时定位到该页；请选定需修改的具体文字</small></button>) : <p>{data ? '无程序提醒不代表内容质量已通过。你也可以自行填写修改要求。' : '尚未读取正文'}</p>}
-            </details>
+            {[...teacherGroups].map(([category, group]) => <details key={category}>
+              <summary>{category}</summary>
+              {group.map((finding, i) => <p key={i}>{finding.where} · {finding.detail}</p>)}
+            </details>)}
+            {records.length > 0 && <details><summary>后台检查记录</summary>
+              {records.map((finding, i) => <p key={i}>{finding.where} · {finding.detail}</p>)}
+            </details>}
           </aside>
           <main>{field ? <>
             <h3>{location(field.path)}</h3>
             <p>AI 只读取所选文字及修改要求，不会核验整课素材；涉及事实时请在要求里补充依据。</p>
             <label>候选文字（可手动修改）<textarea className="revision-editor" value={draft} disabled={busy} onChange={e => { setDraft(e.target.value); setPreview(false); }} /></label>
             <button className="wb-btn" disabled={busy || draft === field.text} onClick={() => setPreview(true)}>查看前后差异</button>
-            {preview && <div data-testid="revision-diff"><h3>请核对本处修改</h3><div className="revision-diff"><section><b>修改前</b><pre>{field.text}</pre></section><section><b>修改后</b><pre>{draft}</pre></section></div><button className="wb-btn primary" disabled={busy || draft === field.text} onClick={async () => {
+            {preview && <div data-testid="revision-diff"><h3>请核对本处修改</h3><div className="revision-diff"><section><b>修改前</b><pre>{field.text}</pre></section><section><b>修改后</b><pre>{draft}</pre></section></div><button type="button" className="revision-primary" disabled={busy || draft === field.text} onClick={async () => {
               setBusy(true); setError('');
               try { const r = await call('revisionApplyV2', { path: selected, text: draft }); setSaved(r.message); await refresh(); await onSaved?.(); }
               catch (e) { setError(e.message); } finally { setBusy(false); }
-            }}>确认差异并采用本处修改</button></div>}
+            }}>{busy ? '保存中…' : '采用修改并保存'}</button></div>}
           </> : <p>从左侧选择要修改的正文。问题提醒不会自动替你改稿。</p>}
           <details><summary>本份正文修订记录（可找回原文字）</summary>{(data?.history || []).slice().reverse().map((h, i) => <article key={i}><b>{h.at} · {location(h.path)}</b><pre>{h.before}</pre><p>修改后：</p><pre>{h.after}</pre></article>)}</details>
           </main>

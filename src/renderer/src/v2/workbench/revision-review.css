@@ -18,3 +18,13 @@
 .revision-dialog pre { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; font-size:14px; }
 .revision-error { color:#aa231a; }
 @media(max-width:700px) { .revision-columns { grid-template-columns:1fr; overflow:auto; } .revision-columns aside { max-height:220px; } .revision-columns main { overflow:visible; } .revision-diff { grid-template-columns:1fr; } }
+
+.revision-dialog .revision-primary {
+  background:#843515; border:1px solid #843515; color:#fff; border-radius:8px;
+  padding:10px 16px; min-height:44px; font:inherit; font-weight:700; cursor:pointer;
+}
+.revision-dialog .revision-primary:hover:not(:disabled) { background:#68260d; }
+.revision-dialog .revision-primary:focus-visible { outline:3px solid #843515; outline-offset:3px; }
+.revision-dialog .revision-primary:disabled { background:#ece5dd; border-color:#d4c6ba; color:#51463e; cursor:default; }
+.revision-saved { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 16px; padding:12px; background:#eaf4eb; border-radius:8px; }
+.revision-saved p { margin:4px 0 0; }
