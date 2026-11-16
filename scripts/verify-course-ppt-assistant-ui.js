@@ -9,7 +9,7 @@ async function main() {
   const bundle = await build({
     stdin: {
       contents: `
-        import React from 'react';
+        import React, { useState } from 'react';
         import { createRoot } from 'react-dom/client';
         import CoursePptAssistant from './src/renderer/src/v2/workbench/CoursePptAssistant.jsx';
         const api = Object.fromEntries(['revisionReadV2', 'revisionSuggestV2', 'revisionApplyV2']
@@ -19,9 +19,14 @@ async function main() {
           { lessonNumber: 2, artifactId: 42, status: 'warn' },
           { lessonNumber: 3, status: 'missing' },
         ];
-        createRoot(document.getElementById('root')).render(
-          <CoursePptAssistant api={api} notebookId={21} items={items} onSaved={() => window.rpc('refresh', {})} />
-        );
+        function Fixture() {
+          const [session, updateSession] = useState({});
+          const [shown, setShown] = useState(true);
+          return <><button onClick={() => setShown(value => !value)}>切换课件视图</button>
+            {shown && <CoursePptAssistant api={api} notebookId={21} items={items} session={session}
+              updateSession={updateSession} onSaved={() => window.rpc('refresh', {})} />}</>;
+        }
+        createRoot(document.getElementById('root')).render(<Fixture />);
       `,
       resolveDir: path.resolve(__dirname, '..'),
       loader: 'jsx',
@@ -57,6 +62,15 @@ async function main() {
     await page.getByRole('button', { name: '重新起草本节' }).click();
     await page.getByText('仍需老师核对').waitFor();
     assert.deepEqual(calls.filter(call => call.name === 'revisionSuggestV2').map(call => call.payload.lessonNumber), [1, 2, 2]);
+    await page.getByRole('button', { name: '切换课件视图' }).click();
+    await page.getByRole('button', { name: '切换课件视图' }).click();
+    await page.getByText('仍需老师核对').waitFor();
+    await page.getByRole('textbox', { name: '告诉助手本节怎么处理' }).fill('保留评价维度，去掉未经确认的评分比例');
+    await page.getByRole('button', { name: '按我的意见重新起草本节' }).click();
+    await page.getByText('仍需老师核对').waitFor();
+    const followup = calls.filter(call => call.name === 'revisionSuggestV2').at(-1).payload;
+    assert.equal(followup.lessonNumber, 2);
+    assert.match(followup.instruction, /去掉未经确认的评分比例/);
     await page.getByRole('checkbox', { name: '采用这处修改' }).first().check();
     await page.getByRole('button', { name: '采用所选修改并保存' }).click();
     await page.getByText('已保存 · 待重新确认', { exact: true }).waitFor();

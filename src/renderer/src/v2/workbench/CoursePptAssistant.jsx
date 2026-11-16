@@ -6,20 +6,29 @@ const task = '请逐节核对已列问题。只起草有依据的改动，保留
 const status = { drafting: '正在核对', ready: '草稿待审', pending: '有事项待核对', clear: '没有可采用的改动', failed: '起草失败', saved: '已保存 · 待重新确认', saveFailed: '保存失败' };
 const fieldNames = { title: '标题', pageTitle: '标题', subtitle: '副标题', keyContent: '要点', summary: '总结', dataPoint: '数据', caseExample: '案例', interactionPrompt: '课堂互动' };
 
-export default function CoursePptAssistant({ api, notebookId, items, onPreview, onSaved, disabled }) {
-  const [selected, setSelected] = useState([]);
-  const [instruction, setInstruction] = useState('');
-  const [results, setResults] = useState({});
-  const [active, setActive] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [completed, setCompleted] = useState(0);
-  const [message, setMessage] = useState('');
+export default function CoursePptAssistant({ api, notebookId, items, onPreview, onSaved, disabled, session, updateSession }) {
+  const [localSession, setLocalSession] = useState({});
+  const updateState = updateSession || setLocalSession;
+  const { selected = [], instruction = '', results = {}, active = null, busy = false,
+    completed = 0, message = '', decision = '' } = updateSession ? session || {} : localSession;
+  const set = (key, value) => updateState(previous => ({
+    ...previous, [key]: typeof value === 'function' ? value(previous[key] || (key === 'selected' ? [] : 0)) : value,
+  }));
+  const setSelected = value => set('selected', value);
+  const setInstruction = value => set('instruction', value);
+  const setActive = value => updateState(previous => ({ ...previous, active: value, decision: '' }));
+  const setBusy = value => set('busy', value);
+  const setCompleted = value => set('completed', value);
+  const setMessage = value => set('message', value);
   const eligible = items.filter(item => item.artifactId);
   const targets = eligible.filter(item => selected.includes(item.lessonNumber));
   const displayed = results[active];
+  const pendingLessons = eligible.filter(item => results[item.lessonNumber]?.pending?.length);
+  const nextPending = pendingLessons.find(item => item.lessonNumber > active) ||
+    pendingLessons.find(item => item.lessonNumber !== active);
   const ready = Object.entries(results).filter(([, result]) => ['ready', 'saveFailed'].includes(result.state) && result.checked?.length);
   const total = ready.reduce((count, [, result]) => count + result.checked.length, 0);
-  const update = (id, result) => setResults(previous => ({ ...previous, [id]: result }));
+  const update = (id, result) => updateState(previous => ({ ...previous, results: { ...previous.results, [id]: result } }));
 
   async function request(method, payload) {
     const reply = await api[method]({ notebookId, stage: 'ppt', ...payload });
@@ -27,16 +36,18 @@ export default function CoursePptAssistant({ api, notebookId, items, onPreview, 
     return reply.data;
   }
 
-  async function draft(lessons, retry = false) {
+  async function draft(lessons, retry = false, teacherDecision = '') {
     setBusy(true);
     setCompleted(0);
     setMessage('');
     setActive(lessons[0].lessonNumber);
-    if (!retry) setResults({});
     try {
       for (const lesson of lessons) {
         const lessonNumber = lesson.lessonNumber;
-        const usedInstruction = retry ? results[lessonNumber].instruction : instruction.trim() || task;
+        const prior = retry ? results[lessonNumber] : null;
+        const baseInstruction = prior?.instruction || instruction.trim() || task;
+        const usedInstruction = teacherDecision
+          ? `${baseInstruction}\n老师补充的处理意见：${teacherDecision}` : baseInstruction;
         update(lessonNumber, { state: 'drafting', instruction: usedInstruction });
         try {
           const source = await request('revisionReadV2', { lessonNumber });
@@ -90,7 +101,7 @@ export default function CoursePptAssistant({ api, notebookId, items, onPreview, 
             onChange={event => setSelected(current => event.target.checked ? [...current, item.lessonNumber] : current.filter(number => number !== item.lessonNumber))} />
             第 {item.lessonNumber} 节</label>
           <button className="v2-btn v2-btn-xs" onClick={() => setActive(item.lessonNumber)} aria-pressed={active === item.lessonNumber}>查看结果</button>
-          <small>{status[results[item.lessonNumber]?.state] || (!item.artifactId ? '未生成' : item.status !== 'ok' ? '待复核' : item.confirmed ? '已确认' : '待确认')}</small>
+          <small>{item.topic && <>{item.topic} · </>}{status[results[item.lessonNumber]?.state] || (!item.artifactId ? '未生成' : item.status !== 'ok' ? '待复核' : item.confirmed ? '已确认' : '待确认')}</small>
         </div>)}
       </aside>
       <div><h4><WorkflowRole role="ppt" /> 课件助手</h4>
@@ -104,6 +115,8 @@ export default function CoursePptAssistant({ api, notebookId, items, onPreview, 
       <div className="course-ppt-result">
         <h4>{active ? `第 ${active} 节修订结果` : '修订结果'}</h4>
         {active && <button className="v2-btn v2-btn-xs" disabled={busy || disabled} onClick={() => onPreview?.({ lessonNumber: active })}>打开本节课件</button>}
+        {nextPending && <button className="v2-btn v2-btn-xs" disabled={busy}
+          onClick={() => setActive(nextPending.lessonNumber)}>查看下一节待核对</button>}
         {!displayed && <p>起草后可查看每一处的修改前后。</p>}
         {displayed?.error && <p role="alert">{displayed.error}</p>}
         {['failed', 'saveFailed'].includes(displayed?.state) && eligible.some(item => item.lessonNumber === active) &&
@@ -121,7 +134,14 @@ export default function CoursePptAssistant({ api, notebookId, items, onPreview, 
           </label>}
           <p><b>修改前</b><br />{change.before}</p><p><b>修改后</b><br />{change.text}</p>
         </details>)}
-        {displayed?.pending?.length > 0 && <><h5>仍需老师核对</h5><ul>{displayed.pending.map((issue, index) => <li key={index}>{issue}</li>)}</ul></>}
+        {displayed?.pending?.length > 0 && <><h5>仍需老师核对</h5>
+          <ul>{displayed.pending.map((issue, index) => <li key={index}>{issue}</li>)}</ul>
+          <label>告诉助手本节怎么处理<textarea rows={2} value={decision} disabled={busy || disabled}
+            placeholder="例如：没有已确认的评分比例，请只保留评价维度。"
+            onChange={event => set('decision', event.target.value)} /></label>
+          <button className="v2-btn v2-btn-xs" disabled={busy || disabled || !decision.trim() || !eligible.some(item => item.lessonNumber === active)}
+            onClick={() => draft(eligible.filter(item => item.lessonNumber === active), true, decision.trim())}>按我的意见重新起草本节</button>
+        </>}
       </div>
     </div>
     <footer><span role="status">{message && <>{message}　</>}{ready.length} 节 · {total} 处修改待采用</span>
