@@ -30,10 +30,14 @@ function row(r) {
 const TERMINAL = new Set(['done', 'failed', 'cancelled']);
 
 /** 登记一张单。同租户同 idempotencyKey 已在排队/在跑 → 返回那张（reused:true），不重复登记。 */
-async function enqueue({ tenant, channel, payload, idempotencyKey = null, scope = null, maxAttempts = 3 }) {
+async function enqueue({ tenant, channel, payload, idempotencyKey = null, scope = null, maxAttempts = 3, reuseCompleted = false }) {
   if (!tenant || !channel) throw new Error('[jobs] enqueue 需要 tenant 与 channel');
   await client.ensureSchema();
   if (idempotencyKey) {
+    if (reuseCompleted) {
+      const completed = await client.query("SELECT * FROM jobs WHERE tenant = $1 AND idempotency_key = $2 AND status = 'done' AND result->>'success' = 'true' ORDER BY id DESC LIMIT 1", [tenant, idempotencyKey]);
+      if (completed.rows.length) return { job: row(completed.rows[0]), reused: true };
+    }
     const live = await client.query('SELECT * FROM jobs WHERE tenant = $1 AND idempotency_key = $2 AND status IN ($3, $4) ORDER BY id DESC LIMIT 1', [tenant, idempotencyKey, 'queued', 'running']);
     if (live.rows.length) return { job: row(live.rows[0]), reused: true };
   }

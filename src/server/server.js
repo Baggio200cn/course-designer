@@ -934,20 +934,29 @@ async function handle(req, res) {
       catch (err) { json(res,400,{__error:err.message}); return; }
       if (galleryRoute) args=[galleryRoute.payload];
       const paidGallery = galleryRoute?.inline === false;
+      const resumableClassification = channel === 'v2:draftMaterialClassification';
       const wantsWorker = JOBS_ENABLED && !galleryRoute?.inline && JOB_CHANNELS.has(channel) &&
-        (paidGallery || u.searchParams.get('inline') !== '1');
+        (paidGallery || resumableClassification || u.searchParams.get('inline') !== '1');
       const workerReady = wantsWorker && await workerAlive();
+      if (resumableClassification && !workerReady) {
+        json(res,503,{__error:'备课助手暂不可用，请稍后重试；本次未调用模型。'}); return;
+      }
       if (wantsWorker && !workerReady && paidGallery) {
         json(res,503,{__error:'配图 Worker 暂不可用，本次未提交生成；仍可查看和保存本页。'}); return;
       }
       if (workerReady) {
-        const payload0 = args && args.length ? args[0] : {};
+        let payload0 = args && args.length ? args[0] : {};
+        if (resumableClassification) {
+          const preflight = await ctx.runAs(userCtx, () => fn({}, { ...payload0, expectedScheduleFingerprint: undefined, preflightOnly: true }));
+          if (!preflight?.success) { json(res,200,{__result:preflight}); return; }
+          payload0 = { ...payload0, preflightOnly: false, expectedScheduleFingerprint: preflight.data.scheduleFingerprint };
+        }
         // 2026-09-11：学校额度不够 → 当场告诉老师，不登记一张注定失败的单（执行时计量层还会再拦一次）
         try { const why = await credit.precheck(channel, payload0, userCtx.userId); if (why) { json(res, 200, { __error: why, __code: 'QUOTA_EXCEEDED' }); return; } }
         catch (e) { console.warn('[credit] 预检失败（放行，执行时再拦）：' + e.message); }
         try {
-          const singleAttempt = ['v2:microPlannerChat','v2:stageUnitReview'].includes(channel) || (channel==='v2:pptStoryboardPrompts' && (payload0.courseTeachingPlan===true || payload0.courseLessonMachineReview===true));
-          const { job, reused } = await jobStore.enqueue({ tenant: userCtx.userId, channel, payload: payload0, idempotencyKey: jobStore.idempotencyKeyFor(channel, payload0), scope: jobStore.scopeFor(payload0), ...(singleAttempt ? { maxAttempts: 1 } : {}) });
+          const singleAttempt = ['v2:microPlannerChat','v2:stageUnitReview','v2:draftMaterialClassification'].includes(channel) || (channel==='v2:pptStoryboardPrompts' && (payload0.courseTeachingPlan===true || payload0.courseLessonMachineReview===true));
+          const { job, reused } = await jobStore.enqueue({ tenant: userCtx.userId, channel, payload: payload0, idempotencyKey: jobStore.idempotencyKeyFor(channel, payload0), scope: jobStore.scopeFor(payload0), ...(singleAttempt ? { maxAttempts: 1 } : {}), ...(resumableClassification ? { reuseCompleted: true } : {}) });
           json(res, 200, { __job: { id: job.id, status: job.status, channel, reused, createdAt: job.createdAt } });
         } catch (e) { json(res, 200, { __error: '登记任务失败：' + String(e && e.message || e) }); }
         return;

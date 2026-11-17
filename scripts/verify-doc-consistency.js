@@ -36,14 +36,14 @@ const vReadme = (readme.match(/当前版本：\*\*(v\d+\.\d+\.\d+(?:-[\w.-]+)?)\
 const vClaudeHead = (claude.match(/驭课 Agent (v\d+\.\d+\.\d+(?:-[\w.-]+)?) 项目入口/) || [])[1];
 const vClaudeNews = (claude.match(/当前版本 \| \*\*(v\d+\.\d+\.\d+(?:-[\w.-]+)?)\*\*/) || [])[1];
 const vContext = (context.match(/·\s*(v\d+\.\d+\.\d+(?:-[\w.-]+)?)\s*·/) || [])[1];
-const versions = { 'README.md': vReadme, 'CLAUDE.md 头部': vClaudeHead, 'CLAUDE.md 版本快讯': vClaudeNews, 'CONTEXT.md': vContext };
+const versions = { 'package.json': 'v' + JSON.parse(read('package.json')).version, 'README.md': vReadme, 'CLAUDE.md 头部': vClaudeHead, 'CLAUDE.md 版本快讯': vClaudeNews, 'CONTEXT.md': vContext };
 const missing = Object.entries(versions).filter(([, v]) => !v);
 if (missing.length) {
   bad('版本号可提取', `未匹配到版本号：${missing.map(([k]) => k).join(' / ')}`);
 } else {
   const uniq = [...new Set(Object.values(versions))];
-  if (uniq.length === 1) ok(`版本号四处一致（${uniq[0]}）`);
-  else bad('版本号四处一致', Object.entries(versions).map(([k, v]) => `${k}=${v}`).join(' · '));
+  if (uniq.length === 1) ok(`版本号五处一致（${uniq[0]}）`);
+  else bad('版本号五处一致', Object.entries(versions).map(([k, v]) => `${k}=${v}`).join(' · '));
 }
 
 // ② H 编号连续 + 与详情文件条目数一致
