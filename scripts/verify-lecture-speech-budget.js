@@ -15,21 +15,28 @@ const timing=assess('# 标题\n你好世界\n【练习】自行练习\n## 参考
 assert.equal(timing.bodyChars,4);assert.equal(timing.plannedSpeakingMinutes,70);
 assert.equal(assess('# 标题\n你好世界\n## 参考与出处\n这些出处文字不应计入口播',ready).bodyChars,4);
 assert.equal(assess('正文',build(design)).status,'unallocated');
-const candidate=require('../reports/cwc-lesson2-content-candidate-20261106.json');
-const actualDesign=candidate.targets.find(t=>t.type==='design_doc').content;
-const suggested=build(actualDesign);
+// Local QA fixture for the six activity types. Never treat it as production CWC evidence.
+const mixedDesign={inClass:{phases:[
+  {phase:'导入',duration:10,teacherActions:'回顾上节任务',studentActions:'回答提问'},
+  {phase:'讲解',duration:30,teacherActions:'讲解计算口径',studentActions:'比较结果'},
+  {phase:'演示',duration:20,teacherActions:'演示操作过程',studentActions:'观察并核查'},
+  {phase:'实训',duration:35,teacherActions:'巡视与指导',studentActions:'独立运行练习'},
+  {phase:'复核',duration:20,teacherActions:'点评结果',studentActions:'展示并修订'},
+  {phase:'小结',duration:5,teacherActions:'总结关键要求',studentActions:'提交记录'},
+]}};
+const suggested=build(mixedDesign);
 assert.equal(suggested.status,'ready');assert.equal(suggested.totalMinutes,120);
 assert.deepEqual(suggested.allocation.map(p=>p.speakingMinutes),[8,22,12,5,9,4]);
 assert.equal(suggested.speakingMinutes,60);assert.equal(suggested.targetChars,12000);
 assert.equal(suggested.planningSource,'machine_suggestion');assert.equal(suggested.teacherConfirmed,false);
 assert(suggested.allocation.every(p=>p.teacherActions&&p.studentActions&&p.rationale.includes('机器规划建议')&&p.speakingMinutes<p.minutes));
-const kept=build(actualDesign,{speakingByPhase:suggested.allocation.map(p=>p.speakingMinutes),planningSource:'machine_suggestion'});
+const kept=build(mixedDesign,{speakingByPhase:suggested.allocation.map(p=>p.speakingMinutes),planningSource:'machine_suggestion'});
 assert.equal(kept.planningSource,'machine_suggestion');assert.equal(kept.teacherConfirmed,false);
-const edited=build(actualDesign,{speakingByPhase:[7,20,10,5,8,3],planningSource:'teacher_adjusted'});
+const edited=build(mixedDesign,{speakingByPhase:[7,20,10,5,8,3],planningSource:'teacher_adjusted'});
 assert.equal(edited.speakingMinutes,53);assert.equal(edited.planningSource,'teacher_adjusted');assert.equal(edited.teacherConfirmed,false);
-const noActions=structuredClone(actualDesign);delete noActions.inClass.phases[0].teacherActions;
+const noActions=structuredClone(mixedDesign);delete noActions.inClass.phases[0].teacherActions;
 assert.equal(build(noActions).status,'missing');assert.equal(build(noActions).allocation[0].speakingMinutes,null);
 assert.equal(build(noActions).planningSource,'unresolved');
-const explicit=structuredClone(actualDesign);explicit.inClass.phases.forEach(p=>p.speakingMinutes=1);
+const explicit=structuredClone(mixedDesign);explicit.inClass.phases.forEach(p=>p.speakingMinutes=1);
 assert.equal(build(explicit).speakingMinutes,6);assert.equal(build(explicit).planningSource,'design_explicit');
 console.log('Lecture timing: explicit allocation, mixed activities, invalid/missing minutes, conflicts, body-only estimate PASS');

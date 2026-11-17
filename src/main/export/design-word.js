@@ -326,7 +326,7 @@ async function exportDesignWord({ courseName, design, outputPath, infographicPat
       ...arr(assess.components).map((c) => new TableRow({
         children: [
           cell(c.name, FONT.body, { width: 2200 }),
-          cell(`${c.weight}%`, FONT.body, { width: 1500, align: AlignmentType.CENTER }),
+          cell(c.weight == null || c.weight === '' ? '待教师确定' : `${c.weight}%`, FONT.body, { width: 1500, align: AlignmentType.CENTER }),
           cell(c.criteria || '—', FONT.body, { width: 5660 }),
         ],
       })),

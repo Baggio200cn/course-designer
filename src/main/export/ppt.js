@@ -159,147 +159,6 @@ function analyzePageCrowding(page) {
   };
 }
 
-// ── 讲者备注（2026-10-01 老师拍板 C：备注 = 讲稿里对应这一页的段落） ─────────────────────
-//   讲稿按课件页序生成，段首「## 第 N 页 · 《页标题》」（lesson.handlers 生成约定；source-contract.splitLectureSections
-//   是同一约定的唯一切分器，讲稿审计「页页对应 12/12」用的也是它）。按页认段：页标题相同（唯一）优先，其次按本节页号。
-//   这一页没有讲稿段 → 页上已有的 speakerNotes → 最后才是模板文字（去掉「围绕本页核心点展开讲解」这类空话）。
-//   备注不截断、不限行数（原来 900 / 1000 字截断 + 只留 12 行）。
-function cleanLectureBody(body) {
-  const lines = String(body || '').replace(/\r/g, '').replace(/\*\*/g, '').split('\n').map((l) => l.replace(/\s+$/, ''));
-  const out = [];
-  lines.forEach((l) => { if (l.trim() || (out.length && out[out.length - 1].trim())) out.push(l); });
-  while (out.length && !out[out.length - 1].trim()) out.pop();
-  return out.join('\n').trim();
-}
-
-/** 老格式讲稿（没有「## 第 N 页」段首）：按标题 / 空行粗分，供关键词匹配兜底（不截断） */
-function splitLectureScriptSections(lectureScript) {
-  const raw = String(lectureScript || '').trim();
-  if (!raw) return [];
-  const lines = raw.split(/\r?\n/);
-  const sections = [];
-  let current = null;
-
-  const pushCurrent = () => {
-    if (!current) return;
-    const body = current.body.join('\n').trim();
-    const title = String(current.title || '').trim();
-    if (!title && !body) return;
-    const text = `${title}\n${body}`.trim();
-    sections.push({ title: title || `讲稿片段${sections.length + 1}`, body, text, keywords: extractKeywords(text, 10) });
-  };
-
-  lines.forEach((line) => {
-    const trimmed = String(line || '').trim();
-    const isHeading = /^(#{1,6}\s*)/.test(trimmed)
-      || /^第.{0,10}[节课讲授设计]/.test(trimmed)
-      || /^(模块|单元|课时|知识点|任务)\s*[:：]/.test(trimmed)
-      || /^【.+】$/.test(trimmed);
-    if (isHeading) {
-      pushCurrent();
-      const heading = trimmed.replace(/^#{1,6}\s*/, '').replace(/^【|】$/g, '');
-      current = { title: heading, body: [] };
-      return;
-    }
-    if (!current) {
-      current = { title: '', body: [] };
-    }
-    current.body.push(trimmed);
-  });
-  pushCurrent();
-
-  if (sections.length > 0) return sections;
-  const chunks = raw.split(/\n\s*\n/).map((item) => item.trim()).filter(Boolean);
-  return chunks.map((chunk, idx) => ({ title: `讲稿片段${idx + 1}`, body: chunk, text: chunk, keywords: extractKeywords(chunk, 10) }));
-}
-
-function mapPageNoteFromSections(page, sections) {
-  if (!sections.length) return '';
-  const pageText = `${page.title || ''} ${page.subtitle || ''} ${page.summary || ''} ${(page.keyContent || []).join(' ')}`;
-  const pageTokens = extractKeywords(pageText, 12);
-  const pageNorm = normalizeForMatch(pageText);
-  let best = null;
-
-  sections.forEach((section) => {
-    let score = 0;
-    const titleNorm = normalizeForMatch(section.title);
-    const sectionNorm = normalizeForMatch(section.text);
-    if (titleNorm && pageNorm.includes(titleNorm)) score += 8;
-    if (pageNorm && sectionNorm.includes(normalizeForMatch(page.title))) score += 6;
-    const overlap = pageTokens.filter((token) => section.keywords.includes(token)).length;
-    score += Math.min(6, overlap * 2);
-    if (page.pageType === '课程导入' && /(导入|开场|情境|暖场)/.test(section.text)) score += 3;
-    if ((page.pageType === '总结' || page.pageType === '封底') && /(总结|复盘|作业|收尾)/.test(section.text)) score += 3;
-    if (!best || score > best.score) {
-      best = { score, section };
-    }
-  });
-
-  if (!best || best.score < 4) return '';
-  return best.section.text;
-}
-
-/** 讲稿 → 按页索引：{ pages:[{ n, title, text }], loose:[老格式分段] } */
-function buildLectureIndex(lectureScript) {
-  const raw = String(lectureScript || '').trim();
-  if (!raw) return null;
-  // 2026-10-04 专题讲义不按页：导出课件时讲者备注用页上自己的 speakerNotes，不再把讲稿按关键词硬切塞进备注
-  if (require('../../shared/lecture-format').isTopicLecture(raw)) return null;
-  const { splitLectureSections } = require('../services/source-contract.service');
-  const pages = splitLectureSections(raw).map((s) => ({ n: s.n, title: s.title || '', text: cleanLectureBody(s.body) })).filter((s) => s.text);
-  return { pages, loose: pages.length ? [] : splitLectureScriptSections(raw) };
-}
-
-const titleKey = (t) => String(t || '').replace(/（续）$/, '').replace(/[\s·•\-—|，,。.:：;；()（）《》「」"'“”]/g, '').toLowerCase();
-
-/** 这一页在讲稿里的段落：页标题唯一匹配 → 本节页号（_lecturePageNo）→ 老格式关键词匹配；都没有 → '' */
-function lectureNoteForPage(index, page) {
-  if (!index) return '';
-  if (index.pages.length) {
-    const key = titleKey(page.title);
-    const byTitle = key ? index.pages.filter((s) => s.title && titleKey(s.title) === key) : [];
-    if (byTitle.length === 1) return byTitle[0].text;
-    const no = Number(page._lecturePageNo) || 0;
-    const byNo = no ? index.pages.filter((s) => s.n === no) : [];
-    if (byNo.length === 1) return byNo[0].text;
-    return '';
-  }
-  return mapPageNoteFromSections(page, index.loose);
-}
-
-/** 讲稿段都没有时的模板备注：只写页上真有的内容，没有就不写那一行（不再出现「围绕本页核心点展开讲解」「突出概念与应用连接」） */
-function buildFallbackNote(page) {
-  const bullets = uniqueTexts(page.keyContent);
-  const goal = cleanText(page.narrativeGoal || page.summary);
-  const focus = cleanText(page.summary || page.subtitle);
-  const lines = [];
-  if (goal) lines.push(`【教学目标】${goal}`);
-  if (focus && focus !== goal) lines.push(`【讲解重点】${focus}`);
-  if (bullets.length) lines.push(`【课堂提示】${bullets.join('；')}`);
-  return lines.join('\n');
-}
-
-/** 一页的讲者备注（唯一入口）：讲稿段 → 页上 speakerNotes → 模板 */
-function resolveSpeakerNote(page, lectureIndexFor) {
-  const index = typeof lectureIndexFor === 'function' ? lectureIndexFor(page) : lectureIndexFor;
-  const fromLecture = lectureNoteForPage(index, page);
-  if (fromLecture) return { text: fromLecture, source: 'lecture' };
-  const own = String(page.speakerNotes || '').trim();
-  if (own) return { text: own, source: 'page' };
-  return { text: buildFallbackNote(page), source: 'template' };
-}
-
-function attachSpeakerNotes(slide, noteText) {
-  if (!noteText || typeof slide.addNotes !== 'function') return;
-  const note = String(noteText || '')
-    .split(/\r?\n/)
-    .map((line) => String(line || '').trim())
-    .filter(Boolean)
-    .join('\n');
-  if (!note) return;
-  slide.addNotes(note);
-}
-
 function buildQualityStats(items) {
   const list = toList(items);
   const crowded = list.filter((item) => item.crowding?.crowded);
@@ -432,8 +291,6 @@ function normalizePageList(pptPages) {
     .map(({ item, index, dropDiagram }) => ({
       id: item.id || `ppt-page-${index + 1}`,
       pageNumber: Number(item.pageNumber) || index + 1,
-      // 讲稿按「本节页号」分段：按节导出时调用方先把库里的本节页号记在 _lecturePageNo 再重排页码
-      _lecturePageNo: Number(item._lecturePageNo) || Number(item.pageNumber) || index + 1,
       _lessonNumber: Number(item._lessonNumber) || 0,
       _srcIndex: index,
       pageType: item.pageType || '内容页',
@@ -453,9 +310,6 @@ function normalizePageList(pptPages) {
       imagePath: dropDiagram ? '' : (item.imagePath || ''),
       imageUrl: dropDiagram ? '' : (item.imageUrl || ''),
       imageCaption: cleanText(item.imageCaption),
-      // 2026-10-01：原白名单漏了 speakerNotes（导出备注永远是模板）；imageSource 供流程图页单独排版（E）。
-      //   compositeImagePath / layoutType 仍故意不带：导出 = 底图 + 可编辑文字（F），AI 版式分发不在本批范围
-      speakerNotes: String(item.speakerNotes || ''),
       imageSource: dropDiagram ? '' : String(item.imageSource || ''),
     }));
 }
@@ -578,7 +432,6 @@ async function exportCoursePpt({
   notebook,
   framework,
   modules,
-  lectureScript,
   pptPages,
   templateBackground,
   templateKey,
@@ -590,8 +443,6 @@ async function exportCoursePpt({
   styleOverride,
   // 2026-10-01 成品保真：本节上下文（封面主标题 = 本节标题、副标题 = 第 N 节 · X 学时）
   lessonContext = null,
-  // 2026-10-01 讲者备注按页取讲稿：{ [节次]: 讲稿全文 }（整课合集时按页的 _lessonNumber 取各节讲稿；缺省用 lectureScript）
-  lectureByLesson = null,
   // 2026-10-01 成品回读体检结果写回这里（warn 级，不拦导出）：renderReport.findings = [{ level, code, where, detail }]
   renderReport = null,
 }) {
@@ -630,18 +481,6 @@ async function exportCoursePpt({
   pptx.lang = 'zh-CN';
 
 
-  // 讲者备注：讲稿按页索引（每份讲稿只切一次）
-  const lectureCache = new Map();
-  const indexOf = (script) => {
-    const key = String(script || '');
-    if (!lectureCache.has(key)) lectureCache.set(key, buildLectureIndex(key));
-    return lectureCache.get(key);
-  };
-  const lectureIndexFor = (page) => {
-    const ln = Number(page && page._lessonNumber) || 0;
-    const own = ln && lectureByLesson && typeof lectureByLesson === 'object' ? lectureByLesson[ln] : '';
-    return indexOf(own || lectureScript);
-  };
   const qualityCollector = [];
   const renderLog = [];
   const exportPages = normalizePageList(pptPages).map(p => {
@@ -649,7 +488,7 @@ async function exportCoursePpt({
     const cover = coverTexts(notebook, p, lessonContext);
     return { ...p, title: cover.title, subtitle: cover.subtitle, summary: p.summary || cover.meta };
   });
-  await require('./reference-slides').addReferenceSlides(pptx, exportPages, courseTheme, p => resolveSpeakerNote(p, lectureIndexFor).text, renderLog);
+  await require('./reference-slides').addReferenceSlides(pptx, exportPages, courseTheme, renderLog);
 
   // 2026-08-22 目标 pptx 正被 PowerPoint 打开时（EBUSY）自动改名另存，不再报错
   const writtenPath = await withLockFallback(outputPath, (p) => pptx.writeFile({ fileName: p }));
@@ -673,5 +512,5 @@ module.exports = {
   resolveExportStyle,
   TEMPLATE_STYLE,
   // 2026-10-01 成品保真：门禁 / 体检复用（纯函数）
-  _internals: { layoutPages, polishPageList, normalizePageList, pageRoute, coverTexts, resolveSpeakerNote, buildLectureIndex, lectureNoteForPage, pointArea, planCfg },
+  _internals: { layoutPages, polishPageList, normalizePageList, pageRoute, coverTexts, pointArea, planCfg },
 };

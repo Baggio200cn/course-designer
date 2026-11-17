@@ -1338,7 +1338,7 @@ function DesignTextView({ design }) {
               {components.map((c, i) => (
                 <tr key={i} style={i % 2 === 0 ? trEvenStyle : trOddStyle}>
                   <td style={{ ...tdStyle, fontWeight: 600 }}>{c.name}</td>
-                  <td style={tdCenterStyle}>{c.weight}%</td>
+                  <td style={tdCenterStyle}>{c.weight == null || c.weight === '' ? '待教师确定' : `${c.weight}%`}</td>
                   <td style={tdStyle}>{c.criteria || '—'}</td>
                 </tr>
               ))}

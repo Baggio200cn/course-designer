@@ -42,19 +42,30 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   await invokeHandlerWithEvent('t:probe', { __job: job }, 1);
   await invokeHandlerWithEvent('t:probe', null, 2);
   await invokeHandler('t:probe', 3);
-  ok(seen[0].__job === job && seen[0].__internal === true && !('__job' in seen[1]) && !('__job' in seen[2]), '② invokeHandlerWithEvent 只透传 __job（无单不造假字段）');
+  ok(seen[0].__job === job && seen[0].__internal === true && !('__job' in seen[1]) && !('__job' in seen[2]), '② invokeHandlerWithEvent 保留任务事件（无单不造假字段）');
+  HANDLERS.set('v2:generateDesign', async (event) => event);
+  const authorized = await invokeHandlerWithEvent('v2:generateDesign', { __internal: true, cwcAcceptanceCandidate: true });
+  const rejected = await invokeHandlerWithEvent('v2:generateDesign', { cwcAcceptanceCandidate: true });
+  const unrelated = await invokeHandlerWithEvent('t:probe', { __internal: true, cwcAcceptanceCandidate: true });
+  ok(authorized.cwcAcceptanceCandidate === true && rejected.cwcAcceptanceCandidate === undefined && unrelated === undefined &&
+    !('cwcAcceptanceCandidate' in seen.at(-1)), '② 候选事件只经指定通道透传，普通调用不能启用');
   const bs = read('src/main/ipc/v2/batch-step.handlers.js');
   ok(/invokeHandlerWithEvent\('v2:generatePptPlan', event, \{/.test(bs), '② 课件整节单：规划子步骤拿到同一张单');
   // 运行时：整节单里 generatePptPlan 收到 __job
   let gotJob = null;
   HANDLERS.set('v2:generatePptPlan', async (event) => { gotJob = event.__job; return { success: true, data: { pages: [{ pageNumber: 1, title: 'a', keyContent: ['x'] }] } }; });
-  HANDLERS.set('v2:confirmPptStage', async () => ({ success: true }));
+  let pptCandidate=null;
+  HANDLERS.set('v2:savePptStage', async (_event,p) => {
+    pptCandidate={id:2,type:'ppt_outline',stage:'ppt',confirmed:false,status:'draft',metadata:{lessonNumber:1},content:{pptPages:p.pptPages}};
+    return {success:true};
+  });
+  HANDLERS.set('v2:confirmPptStage', async () => {throw Error('批量不得代确认');});
   HANDLERS.set('v2:assessPptPagesQuality', async () => ({ success: true, data: { blocks: [] } }));
   const design = { id: 1, type: 'design_doc', stage: 'design', status: 'confirmed', confirmed: true, metadata: { lessonNumber: 1, topic: 't' } };
-  require(path.join(ROOT, 'src/main/ipc/v2/batch-step.handlers.js')).register({ handle: (ch, fn) => HANDLERS.set(ch, fn) }, () => ({ db: { getNotebookById: async () => ({ id: 9, name: 'n' }), listArtifacts: async () => [design] } }));
+  require(path.join(ROOT, 'src/main/ipc/v2/batch-step.handlers.js')).register({ handle: (ch, fn) => HANDLERS.set(ch, fn) }, () => ({ db: { getNotebookById: async () => ({ id: 9, name: 'n' }), listArtifacts: async () => [design,...(pptCandidate?[pptCandidate]:[])] } }));
   const progress = [];
   const r = await HANDLERS.get('v2:pptLessonBatchStep')({ __job: { setProgress: async (p) => { progress.push(p); } } }, { notebookId: 9, lessonNumber: 1 });
-  ok(r && r.success && r.data && r.data.ok === true && gotJob && typeof gotJob.setProgress === 'function' && progress.length >= 2, `② 整节单跑通：规划 handler 拿到 __job，单子收到 ${progress.length} 次进度`);
+  ok(r && r.success && r.data && r.data.ok === true && r.data.awaitingConfirm === true && !pptCandidate.confirmed && gotJob && typeof gotJob.setProgress === 'function' && progress.length >= 2, `② 整节单保存待确认候选：规划 handler 拿到 __job，单子收到 ${progress.length} 次进度`);
 
   // ③ 面板
   const bl = read('src/renderer/src/v2/BatchLessonPanel.jsx');

@@ -8,7 +8,7 @@
  *
  *   ① 格式（shared/lecture-format 唯一实现）：读者版整理 / 幂等 / 文末出处解析 / 体检
  *   ② 生成端（services/lecture-topic.service + prompts/lecture-topic.md）
- *   ③ 下游认格式：字数 / 确认校验 / 批量复核 / 引用核验 / 课件导出备注 / 开场句 / 自动修复
+ *   ③ 下游认格式：字数 / 确认校验 / 批量复核 / 引用核验 / 开场句 / 自动修复
  *   ④ 接线：生成入口一步出稿、正式稿不再 9 维审改、批量不代确认、对话改稿归文末、安全阀
  *   ⑤ 界面 3 步
  */
@@ -88,8 +88,6 @@ const rv = br.reviewLectureLesson(art(longR), { notebook: nb, allArtifacts: [] }
 ok(!rv.findings.some((f) => /no-page-structure|minutes-ledger/.test(f.code)) && !rv.findings.some((f) => /^CIT/.test(f.code)), `批量复核：不报「无页级骨架」；文末出处核验通过（${rv.findings.map((f) => f.code).join(',') || '无问题'}）`);
 const rvBad = br.reviewLectureLesson(art(longR.replace('验证不等于测试', '这一页先板书，验证不等于测试').replace('第630段', '第999段')), { notebook: nb, allArtifacts: [] });
 ok(rvBad.findings.some((f) => f.code === 'LEC-topic-audit') && rvBad.findings.some((f) => f.code === 'CIT2'), '批量复核：正文课堂指令 → LEC-topic-audit；文末出处假段号 → CIT2');
-const ppt = require(path.join(ROOT, 'src/main/export/ppt.js'));
-ok(ppt._internals.buildLectureIndex(longR) === null && ppt._internals.buildLectureIndex(OLD) !== null, '导出课件：专题讲义不再按关键词硬切塞进讲者备注（用页上自己的备注）；旧逐页稿照旧');
 const kg = require(path.join(ROOT, 'src/main/services/knowledge-graph.service.js'));
 ok(kg.usedOpenings([art(R)], 2).map((x) => x.opening).join() === '你好，我们从一个场景开始', '开场雷同检查（INV11）取正文第一句');
 const af = require(path.join(ROOT, 'src/main/services/lecture-autofix.service.js'));
@@ -107,7 +105,7 @@ ok(!af.validatePatchedScript(longR, longR.replace(/## 三、搬进政企项目[\
 
 console.log('④ 接线');
 const lh = read('src/main/ipc/v2/lesson.handlers.js');
-ok(/const lt = require\('\.\.\/\.\.\/services\/lecture-topic\.service'\);[\s\S]{0,400}还没有教学设计/.test(lh) && /lt\.finalize\(raw, \{ adultLearners, anchorText, designText, pptPages:\s*pptPagesArr \}\)/.test(lh) && /lectureFormat: 'topic'/.test(lh), '生成入口：专题讲义一步出稿（按教学设计，不要求逐页骨架）→ 整理成读者版 → 体检 → 落库');
+ok(/const preparation = await preparationService\.prepareAsync/.test(lh) && /if \(preparation\.blocking\.length\) return stop/.test(lh) && /lt\.finalize\(raw, \{ adultLearners, anchorText, designText, pptPages:\s*pptPagesArr \}\)/.test(lh) && /lectureFormat: 'topic'/.test(lh), '生成入口：先预审教学设计和课件依据 → 整理成读者版 → 体检 → 落库');
 // 2026-10-04 老师「现在就删」：逐页讲稿形式取消，旧链路与应急开关不许再出现
 const leftovers = [
   [/serializePptPagesForLecture|buildLectureEvidencePacks|injectEvidenceIntoSkeleton|reworkLectureScript|auditLectureScript|lecture-draft-parallel|reviewAndRevise|YUKE_LECTURE_FORMAT|lectureFormatOf/, lh, 'lesson.handlers'],

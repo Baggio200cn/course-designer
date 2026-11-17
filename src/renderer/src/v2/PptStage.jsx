@@ -2564,7 +2564,7 @@ export default function PptStage({
           配图确认弹窗一直写着"建议内容复核定稿后再配图（之后改稿会浪费已生成的图）"，
           版面顺序却把配图排在复核前，自相矛盾。现在：备料批量 → 文字复核定稿 → 配图 → 精修。 */}
       {!editMode && typeof api?.reviewStageBatchV2 === 'function' && _batchLessons.length >= 1 ? (
-        <StageSection step={2} stageKey="ppt" title="整课课件助手" subtitle="选课次、交代要求，再核对和保存修改">
+        <StageSection step={2} stageKey="ppt" title="整课课件复核" subtitle="选课次、告诉助手怎么改，再核对和保存">
           <div ref={pptAssistantRef}><BatchReviewPanel
             pptAssistantSession={pptAssistantSession}
             updatePptAssistantSession={updatePptAssistantSession}

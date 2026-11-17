@@ -70,12 +70,14 @@ function register(ipcMain, getDeps) {
   ipcMain.handle('v2:savePptStage', async (event, payload = {}) => {
     const { v2Runtime } = getDeps();
     // Phase-6 M2.2：IPC 来源即用户操作，注入 _userInitiated 让 runtime 自动加锁
-    return v2Runtime.savePptStage({ ...payload, _userInitiated: true });
+    return v2Runtime.savePptStage({ ...payload, _userInitiated: true,
+      pptBatchScope:event?.__internal===true?payload.pptBatchScope:undefined });
   });
 
   ipcMain.handle('v2:confirmPptStage', async (event, payload = {}) => {
     const { v2Runtime } = getDeps();
-    return v2Runtime.confirmPptStage({ ...payload, _userInitiated: true });
+    return v2Runtime.confirmPptStage({ ...payload, _userInitiated: true,
+      reviewedPptScope: event?.__internal === true ? event.cwcReviewedPptScope : undefined });
   });
 
   // 簇P0-3（Codex 第2轮 2026-06-07）：按节质量评估——批量流程用它把"占位/泛化/无锚点"

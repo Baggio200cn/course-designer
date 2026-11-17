@@ -104,7 +104,7 @@ GATE_OK=1
 # 2026-09-08 教训：老师在交互 shell 里 `set -a; . pg.env` 后再跑本脚本，YUKE_PG_URL 漏进门禁 → 测试服务器连上生产库
 #   （workerMode 变 external 挂断言，还往生产库写 YK-VERIFY-A 测试租户）。门禁一律钉死进程内 pglite，与外部环境无关。
 export YUKE_PG_URL='pglite://memory'
-node scripts/verify-web-server.js > /tmp/yuke-gate-web.log 2>&1 || GATE_OK=0
+YUKE_VERIFY_WORKBENCH_BROWSER=1 node scripts/verify-web-server.js > /tmp/yuke-gate-web.log 2>&1 || GATE_OK=0
 node scripts/verify-render-shim.js > /tmp/yuke-gate-render.log 2>&1 || GATE_OK=0
 # 批 1（2026-09-07）：账本改造的两道快门禁——db 调用全部 await（静态）+ JSON/PG 差分（进程内 pglite，不碰生产库）
 node scripts/verify-db-async.js > /tmp/yuke-gate-dbasync.log 2>&1 || GATE_OK=0

@@ -171,7 +171,7 @@ async function itemPayload(sx, stage, ln, { ppt = null, redo = false } = {}) {
 
 /**
  * 跑一个环节（样章 / 批量 / 重做共用）：进程内 v2:batchRun{stage, items, fix:true}（子断点 checkpoint.stages[stage]）→ 后处理：
- *   课件 / 讲稿：整节单已按原规则确认（讲稿未经审核留草稿）→ 已确认的打标，草稿打 pendingConfirm；
+ *   课件候选待人工确认；讲稿按现有审核结果确认或标记 pendingConfirm；
  *   设计 / 测验 / 作业 / 微课：reviewStageBatch → 只确认 ok → 打标；不是 ok 的打 pendingConfirm（零 confirm）。
  * @returns {{ ok:boolean, hard?:{code,error,missing?,noRetry}, done:number[], failed:Array, pending:Array, stopped?:boolean }}
  */
@@ -188,6 +188,7 @@ async function runStage(sx, stage, lessons, { redo = false } = {}) {
     pptCtx = { wf, refs: gate.refs, templateKey: wf.pptTemplateKey || await persistedPptTemplateKey(db, notebookId, 'reference') };
   }
   const items = [];
+  const awaitingConfirm = new Set();
   for (const ln of list) {
     const pl = await itemPayload(sx, stage, ln, { ppt: pptCtx, redo });
     if (pl && pl.__blocked) { out.failed.push({ lessonNumber: ln, stage, error: pl.__blocked }); continue; }
@@ -205,6 +206,7 @@ async function runStage(sx, stage, lessons, { redo = false } = {}) {
       return { ...out, ok: false, hard: { code, error: (r && r.error) || `${stage} 批量失败`, missing, noRetry: code === GATE_CODE } };
     }
     const d = r.data || {};
+    for (const ln of d.awaitingConfirm || []) awaitingConfirm.add(Number(ln));
     if (d.aborted) return { ...out, stopped: true };
     const want = new Set(items.map((i) => i.lessonNumber));
     out.done = (Array.isArray(d.done) ? d.done : []).map(Number).filter((n) => want.has(n));
@@ -228,7 +230,11 @@ async function runStage(sx, stage, lessons, { redo = false } = {}) {
       if (art.confirmed !== true) { await tag(db, art.id, sx, { pendingConfirm: true, reason: failedHere.error.slice(0, 200) }); out.pending.push({ lessonNumber: ln, stage, reason: failedHere.error }); }
       await markPost(ln); continue;
     }
-    if (REVIEW_THEN_CONFIRM.includes(stage)) {
+    if (stage === 'ppt' && awaitingConfirm.has(ln) && art.confirmed !== true) {
+      const reason = '课件候选已保存，等待审阅确认';
+      await tag(db, art.id, sx, { pendingConfirm: true, reason });
+      out.pending.push({ lessonNumber: ln, stage, reason });
+    } else if (REVIEW_THEN_CONFIRM.includes(stage)) {
       const it = review && review.get(ln);
       if (it && it.status === 'ok' && Number(it.artifactId) === Number(art.id)) {
         const spec = CONFIRM_SPEC[stage];

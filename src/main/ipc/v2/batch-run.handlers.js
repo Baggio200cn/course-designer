@@ -54,7 +54,7 @@ function normalizeResult(r) {
   if (r.success === false) return { ok: false, error: r.error || '失败', noRetry: Boolean(r.noRetry || r.code === 'BAD_REQUEST') };
   const d = r.data && typeof r.data === 'object' ? r.data : {};
   if (d.ok === false) return { ok: false, error: d.error || '失败', noRetry: Boolean(d.noRetry), warn: d.warn || '' };
-  return { ok: true, warn: d.warn || '' };
+  return { ok: true, warn: d.warn || '', ...(d.awaitingConfirm === true ? { awaitingConfirm: true } : {}) };
 }
 
 function summarizeFix(fr) {
@@ -203,8 +203,9 @@ function register(ipcMain, getDeps) {
     const spec = STAGE_SPEC[stage];
     if (!db || !spec || !(notebookId > 0)) return { success: false, error: '运行单参数无效' };
     const items = Array.isArray(payload.items) ? payload.items : [];
-    const cp = { done: [], lessonCp: {}, fixNotes: {}, ...((jb && jb.checkpoint) || {}) };
+    const cp = { done: [], awaitingConfirm: [], lessonCp: {}, fixNotes: {}, ...((jb && jb.checkpoint) || {}) };
     const doneSet = new Set((cp.done || []).map(Number));
+    const awaitingConfirm = new Set(cp.awaitingConfirm.map(Number));
     const ja = jobsApi();
     const ev = (type, lessonNumber, p) => { try { if (ja && typeof ja.runEvent === 'function') void ja.runEvent({ type, lessonNumber, payload: { stage, ...(p || {}) } }); } catch (_) { /* best-effort */ } };
     const shouldStop = () => Boolean(jb && typeof jb.isCancelled === 'function' && jb.isCancelled());
@@ -227,11 +228,15 @@ function register(ipcMain, getDeps) {
       const total = items.length;
       const active = s.active.slice().sort((a, b) => a - b);
       const text = active.length ? `正在做第 ${active.join('、')} 节 · 已完成 ${done.length}/${total}${failCount ? ` · 失败 ${failCount}` : ''}` : `已完成 ${done.length}/${total}${failCount ? ` · 失败 ${failCount}` : ''}`;
-      return { kind: 'batch', stage, step: done.length + failCount, total, text: s.pausedReason ? `批量已暂停：${s.pausedReason}` : text, pausedReason: s.pausedReason || '', pending: s.pending || [], doneCount: done.length, failCount, active, done, failed: s.failed, skipped: s.skipped, retry: s.retry || null, fixNotes: cp.fixNotes || {}, durations: (s.durations || []).slice(-20) };
+      return { kind: 'batch', stage, step: done.length + failCount, total, text: s.pausedReason ? `批量已暂停：${s.pausedReason}` : text, pausedReason: s.pausedReason || '', pending: s.pending || [], doneCount: done.length, failCount, active, done, awaitingConfirm: [...awaitingConfirm], failed: s.failed, skipped: s.skipped, retry: s.retry || null, fixNotes: cp.fixNotes || {}, durations: (s.durations || []).slice(-20) };
     };
     const flush = async () => { if (!jb || typeof jb.setProgress !== 'function') return; try { await jb.setProgress(progressOf()); } catch (_) { /* 进度写不上不阻断 */ } };
     const bump = () => { const now = Date.now(); if (now - last > 800) { last = now; void flush(); } else if (!pendingFlush) { pendingFlush = setTimeout(() => { pendingFlush = null; last = Date.now(); void flush(); }, 900); } };
-    const saveCp = async () => { if (jb && typeof jb.setCheckpoint === 'function') { try { await jb.setCheckpoint({ done: [...doneSet], lessonCp: cp.lessonCp, fixNotes: cp.fixNotes }); } catch (_) { /* 断点写不上：重领时这一节会重做（handler 可重入） */ } } };
+    const saveCp = async () => {
+      if (typeof jb?.setCheckpoint === 'function') {
+        await jb.setCheckpoint({ done: [...doneSet], awaitingConfirm: [...awaitingConfirm], lessonCp: cp.lessonCp, fixNotes: cp.fixNotes });
+      }
+    };
 
     // 每一节给子 handler 一个"子单"：进度写到运行单的文字里，断点存在本节名下（不覆盖运行单自己的进度 / 断点）
     const childEvent = (ln) => ({
@@ -263,7 +268,13 @@ function register(ipcMain, getDeps) {
         onEvent: (type, ln, p) => { ev(type, ln, p); bump(); },
         runItem: async (item) => {
           const ln = Number(item.lessonNumber);
-          if (payload.selectedDrafts) {
+          let recoveredLecture = stage === 'lecture' && Boolean(cp.lessonCp?.[ln]?.savedLessonId);
+          if (!recoveredLecture && stage === 'lecture' && payload.selectedDrafts && Number(jb?.attempt) > 1) {
+            const artifacts = await db.listArtifacts({ notebookId });
+            const lecture = require('../../services/lecture-context.service').latestLecture(artifacts, ln);
+            recoveredLecture = Number(jb?.id) > 0 && lecture?.metadata?.lectureDraftJobId === Number(jb.id);
+          }
+          if (payload.selectedDrafts && !recoveredLecture) {
             const check=await require('../../services/stage-selected-delivery.service').prepareSelectedDrafts(db,{
               notebookId,stage,selection:[{lessonNumber:ln,sourceVersion:item.sourceVersion}]});
             if (!check.items.length) return {ok:false,noRetry:true,error:check.skipped[0]?.reason || '本节版本已变化'};
@@ -282,11 +293,13 @@ function register(ipcMain, getDeps) {
           const res = normalizeResult(r);
           if (res.ok) {
             doneSet.add(ln);
-            if (payload.fix && spec.fix && !r?.data?.kept) {   // 不修改批量保留的教师成品
+            if (res.awaitingConfirm) awaitingConfirm.add(ln);
+            if (payload.fix && spec.fix && !r?.data?.kept &&
+                !(stage === 'ppt' && res.awaitingConfirm)) {   // 保留成品及已通过质检的课件候选
               try { const fr = await invokeHandler(spec.fix, { notebookId, lessonNumber: ln }); if (stopsBatch(fr) || stopsBatch(fr?.data)) res.error = fr.error || fr.data.error; cp.fixNotes = { ...(cp.fixNotes || {}), [ln]: summarizeFix(fr) }; ev('fix', ln, { ok: !(fr && fr.success === false), note: cp.fixNotes[ln] }); }
               catch (e) { if (stopsBatch(e)) res.error = e.message; cp.fixNotes = { ...(cp.fixNotes || {}), [ln]: '先修异常：' + String(e && e.message || e).slice(0, 60) }; ev('fix', ln, { ok: false, error: e.message }); }
             }
-            await saveCp();
+            try { await saveCp(); } catch (_) { /* Child handlers recover saved content by job or artifact. */ }
           }
           return res;
         },
@@ -296,7 +309,7 @@ function register(ipcMain, getDeps) {
     await flush();
     const status = state.pausedReason ? 'paused' : state.aborted ? 'cancelled' : (state.failed.length ? 'done_with_failures' : 'done');
     ev('finished', null, { status: state.pausedReason ? 'paused' : state.aborted ? 'cancelled' : (state.failed.length ? 'done_with_notes' : 'done'), done: [...doneSet].length, failed: state.failed.length, pending: state.pending, pausedReason: state.pausedReason });
-    return { success: true, data: { status, pausedReason: state.pausedReason, pending: state.pending, done: [...doneSet].sort((a, b) => a - b), failed: state.failed, skipped: state.skipped, aborted: state.aborted, fixNotes: cp.fixNotes || {} } };
+    return { success: true, data: { status, pausedReason: state.pausedReason, pending: state.pending, done: [...doneSet].sort((a, b) => a - b), awaitingConfirm: [...awaitingConfirm], failed: state.failed, skipped: state.skipped, aborted: state.aborted, fixNotes: cp.fixNotes || {} } };
   });
 }
 

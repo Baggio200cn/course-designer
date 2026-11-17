@@ -48,6 +48,8 @@ function register(ipcMain, getDeps) {
   // ── 生成 ───────────────────────────────────────────────────────────────
   ipcMain.handle('v2:generateDesign', async (event, payload = {}) => {
     const { db, ensureNotebookWorkspaceState } = getDeps();
+    const acceptanceCandidate = event?.__internal === true && event.cwcAcceptanceCandidate === true;
+    let candidateStage = 'prepare';
     try {
       if (!db) throw new Error('Database not initialized');
 
@@ -80,9 +82,13 @@ function register(ipcMain, getDeps) {
         return { success: false, error: '未配置有效的 AI 客户端' };
       }
 
+      const frozenNotebook = acceptanceCandidate
+        ? { ...notebook, knowledgeGraph: null, courseFacts: notebook.courseFacts?.confirmed === true
+          ? { ...notebook.courseFacts, lessons: [] } : null }
+        : notebook;
       const courseContext = {
         // 2026-08-21 本体 v2 一期（INV8）：课程级事实单点注入——考核框架/平台/身份只许引用
-        courseFactsText: (() => { try { return require('../../services/knowledge-graph.service').contextInjectionText(notebook, Number(payload.lessonMeta?.lessonNumber || payload.lessonNumber) || 0, { stage: 'design' }); } catch (_) { return ''; } })(),
+        courseFactsText: (() => { try { return require('../../services/knowledge-graph.service').contextInjectionText(frozenNotebook, Number(payload.lessonMeta?.lessonNumber || payload.lessonNumber) || 0, { stage: 'design' }); } catch (_) { return ''; } })(),
         // T7 修复（2026-05-17）：删硬编码兜底
         school: payload.school || notebook.school || '',
         totalHours: Number(payload.totalHours || notebook.totalHours) || 0,
@@ -147,6 +153,10 @@ function register(ipcMain, getDeps) {
         return { success: false, error: '本节主题（lessonMeta.topic）不能为空——请在前端选/填本节主题' };
       }
 
+      const courseMaterials = acceptanceCandidate
+        ? require('../../services/source-contract.service').mergeCourseMaterials(notebook.courseMaterials, await db.getWorkflowState(notebookId))
+        : Array.isArray(notebook.courseMaterials) ? notebook.courseMaterials : [];
+      candidateStage = 'normalize';
       const result = await designSvc.generate({
         teacherInstruction: String(payload.teacherInstruction || '').trim(),   // 2026-08-05 老师意见=硬约束
         aiClient,
@@ -154,18 +164,28 @@ function register(ipcMain, getDeps) {
         lessonMeta,
         scheduleData,
         courseContext,
+        ...(acceptanceCandidate ? { candidateAuthority: {
+          confirmedAssessment: frozenNotebook.courseFacts?.assessment || null,
+          historicalLessons: [...(notebook.courseFacts?.lessons || []), ...(notebook.knowledgeGraph?.lessons || []),
+            ...allArtifacts.filter(a => a.type === 'design_doc').map(a => ({
+              lessonNumber: _lessonNoOf(a), title: a.content?.lessonMeta?.topic || a.metadata?.topic,
+            }))],
+        } } : {}),
         // 2026-08-07（B 项）：教学设计接素材库。此前它**从没读过原始素材**——
         //   只吃语境档案 + 进度表行，导致"具体教学内容说明"之外的展开全靠 AI 自由发挥。
         //   老师原话：「每个环节除了调用上一个环节确认的内容外，还可以去自动调用
         //   老师们准备的素材库资料」。
-        courseMaterials: Array.isArray(notebook?.courseMaterials) ? notebook.courseMaterials : [],
+        courseMaterials,
       });
 
       if (!result.success) {
-        return result;
+        return acceptanceCandidate ? { success: false, diagnostic: result.diagnostic || designSvc.designFailure('prepare', result) } : result;
       }
 
       const lm = result.data.design.lessonMeta || lessonMeta;
+      if (acceptanceCandidate && Number(lm.lessonNumber) !== Number(lessonMeta.lessonNumber)) {
+        return { success: false, diagnostic: designSvc.designFailure('normalize', 'CWC_DESIGN_WRONG_LESSON') };
+      }
       const lineage = require('../../services/product-lineage.service');
       const schedulePart = { kind: 'design-schedule', lessonNumber: Number(lessonMeta.lessonNumber) || 0 };
       const generationLineage = lineage.capture({
@@ -180,7 +200,7 @@ function register(ipcMain, getDeps) {
       });
       if (generationLineage) result.data.design.generationLineage = generationLineage;
       // 去重不变式：该节已有未确认草稿 → 原地更新（不另建重复"第N节"）
-      const _draft = await _findDraftDesignByLesson(db, notebookId, lm.lessonNumber);
+      const _draft = acceptanceCandidate ? null : await _findDraftDesignByLesson(db, notebookId, lm.lessonNumber);
       const _artifactData = {
         notebookId,
         type: 'design_doc',
@@ -209,6 +229,7 @@ function register(ipcMain, getDeps) {
           methodsCount: result.data.design._stats?.methodsCount,
         },
       };
+      candidateStage = 'save';
       const artifact = (_draft && typeof db.updateArtifact === 'function')
         ? await db.updateArtifact(_draft.id, _artifactData)
         : await db.createArtifact(_artifactData);
@@ -224,7 +245,8 @@ function register(ipcMain, getDeps) {
       };
     } catch (error) {
       console.error('[v2:generateDesign] 异常：', error);
-      return { success: false, error: error.message };
+      return acceptanceCandidate ? { success: false, diagnostic: designSvc.designFailure(candidateStage, error) }
+        : { success: false, error: error.message };
     }
   });
 

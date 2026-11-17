@@ -2,7 +2,7 @@
 module.exports = async function ({ page, ipc, cookie, notebookId, ok, shot }) {
   await page.click('[data-testid="wb-lesson-1"]');
   await page.click('[data-testid="wb-product-ppt"]');
-  const open = page.getByRole('button', { name: '审阅与单项修订', exact: true });
+  const open = page.getByRole('button', { name: '和 AI 助手修改', exact: true });
   await open.click();
   const dialog = page.getByRole('dialog', { name: '问题审阅与单项修订' });
   await dialog.locator('.revision-location').first().waitFor();
@@ -10,13 +10,13 @@ module.exports = async function ({ page, ipc, cookie, notebookId, ok, shot }) {
   ok(Boolean(box && box.width > 600 && box.height > 400), '审阅弹窗可见且尺寸正常');
   const scope = { notebookId, stage: 'ppt', lessonNumber: 1 };
   const original = await ipc('v2:revisionRead', scope, cookie);
-  await dialog.locator('.revision-location').first().click();
   const editor = dialog.locator('.revision-editor');
-  const before = await editor.inputValue();
   const aiRoute = '**/api/ipc/v2%3ArevisionSuggest*';
+  await dialog.getByLabel('告诉助手想改哪里').fill('只改本处表达');
+  await dialog.locator('.revision-location').first().click();
+  const before = await editor.inputValue();
   await page.route(aiRoute, route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ __result: { success: true, data: { text: before + ' AI candidate', version: original.version } } }) }));
-  await dialog.getByLabel('修改要求（一次只处理一项）').fill('只改本处表达');
-  await dialog.getByRole('button', { name: 'AI 单项修订（生成候选稿）', exact: true }).click();
+  await dialog.getByRole('button', { name: '起草修改', exact: true }).click();
   await dialog.locator('[data-testid="revision-diff"]').waitFor();
   ok(await editor.inputValue() === before + ' AI candidate' && (await ipc('v2:revisionRead', scope, cookie)).version === original.version, 'AI响应经候选稿与差异区显示，不自动保存（界面桩；真实模型另验）');
   await page.unroute(aiRoute);
@@ -24,7 +24,7 @@ module.exports = async function ({ page, ipc, cookie, notebookId, ok, shot }) {
   await editor.click(); await page.keyboard.press('Control+End'); await page.keyboard.type(' / teacher revision');
   ok((await ipc('v2:revisionRead', scope, cookie)).version === original.version, '编辑候选文字没有写入正文');
   await dialog.getByRole('button', { name: '查看前后差异', exact: true }).click();
-  const accept = dialog.getByRole('button', { name: '确认差异并采用本处修改', exact: true });
+  const accept = dialog.getByRole('button', { name: '采用修改并保存', exact: true });
   await accept.scrollIntoViewIfNeeded();
   ok(await accept.evaluate(el => { const b = el.getBoundingClientRect(); const h = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return h === el || el.contains(h); }), '差异确认按钮真实命中、未被全屏层遮挡');
   await shot('seeded-revision-diff.png');
@@ -44,5 +44,13 @@ module.exports = async function ({ page, ipc, cookie, notebookId, ok, shot }) {
   await accept.click();
   await dialog.getByRole('alert').waitFor();
   ok(/正文已变化/.test(await dialog.getByRole('alert').textContent()), '第二窗口改稿后，旧候选稿被拒绝并提示刷新');
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByTestId('wb-tab-lesson').click();
+  await page.getByTestId('wb-lesson-1').click();
+  await page.getByTestId('wb-product-ppt').click();
+  await open.click();
+  await dialog.locator('.revision-location').first().click();
+  ok(await editor.inputValue() === before + ' other writer', '浏览器整页刷新后重新打开同一节，回读最后一次保存的课件文字');
   await dialog.getByRole('button', { name: '关闭', exact: true }).click();
 };

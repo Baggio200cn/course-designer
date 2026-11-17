@@ -3,7 +3,8 @@
  *
  * 老师问「批量课件还在生成中，刷新会受影响吗」——会：此前每一节分两步，"生成"是账本里的单（Worker 跑），
  * "确认落库"是浏览器收到结果后再发的一次调用。刷新 → 在跑的节后台跑完但没人认领，白烧；没开始的不启动。
- * 现在每一节 = 一张单，生成 + 落库 + 确认（+ 质检）全在服务器端完成，浏览器只投单：刷新 / 关页 / 断网都不丢，
+ * 现在每一节 = 一张单，生成与落库在服务器端完成，浏览器只投单：刷新 / 关页 / 断网都不丢，
+ * 课件、讲稿保存待确认候选，质检通过也不代替教师确认。
  * 任务台一节一行。四个环节各一张：课件 / 讲稿 / 测验 / 作业。
  *
  * 纪律：只用 invokeHandler 调**同一批** handler（不复制生成逻辑），与目标直达同一条路；结果形状对齐前端
@@ -44,7 +45,7 @@ const bad = (error) => ({ success: true, data: { ok: false, error: String(error 
 const good = (extra = {}) => ({ success: true, data: { ok: true, ...extra } });
 
 function register(ipcMain, getDeps) {
-  // ── 课件：规划 → 补图提示 → 确认 → 质检（与 V2App.handleBatchGeneratePptLesson 同序）──
+  // ── 课件：规划 → 保存未确认候选 → 质检；确认仍由教师完成 ──
   ipcMain.handle('v2:pptLessonBatchStep', async (event, payload = {}) => {
     const { db } = getDeps();
     try {
@@ -54,47 +55,88 @@ function register(ipcMain, getDeps) {
       const nb = await db.getNotebookById(notebookId);
       if (!nb) return { success: false, error: 'Notebook not found' };
       const courseName = String(payload.courseName || nb.name || '课程');
-      const existing = await require('../../services/ppt-page-writeback.service').outlineFor(db,notebookId,ln);
+      const wb = require('../../services/ppt-page-writeback.service');
+      const { version } = require('../../services/artifact-revision.service');
+      const existing = await wb.outlineFor(db,notebookId,ln);
       const explicitlyReworkingThisLesson = payload.reworkLessonNumber === ln;
-      if (!explicitlyReworkingThisLesson && existing && (existing.confirmed || (existing.content?.pptPages || existing.content?.pages || []).some(p=>p.imagePath || p.imageUrl))) {
+      if (!explicitlyReworkingThisLesson && existing && (existing.confirmed || (existing.content?.pptPages || existing.content?.pages || []).length)) {
         if (existing.dirty) return {success:true,data:{ok:false,noRetry:true,kept:true,error:'本节已有成品但上游已变化，请先复核；批量保留原课件'}};
-        return good({kept:true, artifactId:existing.id, warn:'本节已有确认课件或配图，批量保留'});
+        if (!isConfirmed(existing)) {
+          // A saved candidate can still have unresolved quality findings. A resumed
+          // batch must recheck it without silently turning yesterday's failure green.
+          const receipt={kept:true,artifactId:existing.id,awaitingConfirm:true};
+          try {
+            const qa=await invokeHandler('v2:assessPptPagesQuality',{pages:existing.content?.pptPages || existing.content?.pages || [],lessonNumber:ln});
+            if (!qa?.success || !Array.isArray(qa.data?.blocks)) throw Error(qa?.error || '质检未返回完整结果');
+            if (qa.data.blocks.length) return {success:true,data:{ok:false,noRetry:true,...receipt,error:`本节候选已保留，仍需修改：${qa.data.blocks.slice(0,2).join('；')}；未重新生成。`}};
+          } catch(e) {return {success:true,data:{ok:false,noRetry:true,...receipt,error:`本节候选已保留，质检未完成：${e.message}；未重新生成。`}};}
+        }
+        return good({kept:true, artifactId:existing.id, awaitingConfirm:!isConfirmed(existing), warn:isConfirmed(existing)?'本节已有确认课件，批量保留':'本节候选已保存，待老师审阅确认；批量不重复生成'});
       }
-      const design = await confirmedDesignFor(db, notebookId, ln);
-      if (!design) return { success: true, data: { ok: false, noRetry: true, error: `第${ln}节无已确认教学设计` } };
+      // Select the latest version before checking confirmation; never use an older
+      // confirmed design while its replacement is still awaiting teacher review.
+      const latestDesign = async () => (await db.listArtifacts({notebookId}))
+        .filter(a=>isLive(a) && a.type==='design_doc' && a.stage==='design' && lessonNumberOf(a)===ln)
+        .sort((a,b)=>require('./autopath.handlers').newerArtifact(a,b)?-1:1)[0] || null;
+      const design = await latestDesign();
+      if (!isConfirmed(design) || design.dirty) return { success: true, data: { ok: false, noRetry: true, error: `第${ln}节最新教学设计尚未确认或需要复核` } };
+      const designVersion = version(design), targetVersion = existing ? version(existing) : null;
+      const pin = event?.__internal === true ? event.cwcDesignPin : null;
+      if (pin && (Number(design.id) !== pin.id || designVersion !== pin.revision)) {
+        return { success: true, data: { ok: false, noRetry: true, error: '已审阅教学设计刚刚发生变化，尚未生成课件。' } };
+      }
       const lm = lessonMetaFromDesign(design);
       // 2026-09-29：版式模式与参考不在这里判定——v2:generatePptPlan 按库里的模式 / 已确认参考过单一闸门并决定注入哪些；
       //   页面传来的参考只作兼容（库里从未存过参考清单时才用）。
       const refs = Array.isArray(payload.externalReferences) ? payload.externalReferences : [];
       const say = async (text) => { const jb = event && event.__job; if (jb && typeof jb.setProgress === 'function') { try { await jb.setProgress({ step: 1, total: 3, text }); } catch (_) { /* ignore */ } } };
-      await say(`第 ${ln} 节：规划页面…`);
-      const plan = await invokeHandlerWithEvent('v2:generatePptPlan', event, {   // 2026-09-08 真进度条：规划的逐页进度写进这张单
+      const jb = event && event.__job;
+      const recovered = jb?.checkpoint?.pptBatchCandidate;
+      const candidate = recovered?.notebookId===notebookId && recovered?.lessonNumber===ln ? recovered : null;
+      if (!candidate && jb?.checkpoint?.pptBatchRequest?.lessonNumber===ln) return {success:true,data:{ok:false,noRetry:true,error:'上次课件生成在回执保存前中断，受理结果未确定；已停止自动重发，请先核查任务记录。'}};
+      if (candidate && (candidate.designVersion!==designVersion || candidate.targetVersion!==targetVersion)) return {success:true,data:{ok:false,noRetry:true,error:'已生成候选的教学设计或本节课件已变化，请先审阅，未重新调用模型。'}};
+      if (!candidate && typeof jb?.setCheckpoint==='function') await jb.setCheckpoint({pptBatchRequest:{notebookId,lessonNumber:ln}});
+      await say(`第 ${ln} 节：${candidate?'恢复已生成候选':'规划页面'}…`);
+      const plan = candidate ? {success:true,data:{pages:candidate.pages,textbookReceipt:candidate.textbookReceipt}} : await invokeHandlerWithEvent('v2:generatePptPlan', event, {   // 2026-09-08 真进度条：规划的逐页进度写进这张单
         notebookId, designId: design.id, courseName, prevPages: [], imageAspect: '16:9',
         imageQuality: payload.imageQuality || 'medium', templateKey: payload.templateKey || 'reference',
         mainAccentColor: payload.mainAccentColor || '', imageStylePreset: payload.imageStylePreset || 'flat', externalReferences: refs,
       });
       // 参考闸门拦截是确定性失败：noRetry（批量不退避重试 3 次），原话给老师
       if (plan && plan.success === false && (plan.code === GATE_CODE || plan.noRetry)) return { success: true, data: { ok: false, noRetry: true, code: plan.code, error: `第${ln}节未开工：${plan.error}` } };
-      if (!plan || !plan.success) return bad((plan && plan.error) || '大纲生成失败');
+      if (!plan || !plan.success) return {success:true,data:{ok:false,noRetry:true,error:(plan && plan.error) || '大纲生成失败，请核查任务后再决定是否重做'}};
       const tkr = (plan.data && plan.data.textbookReceipt) || null;
       const warnParts = [];
       if (tkr && !(tkr.matchedSegments > 0)) warnParts.push(`第${ln}节课件未引用到备课空间教材（${tkr.reason || '无对口素材'}），按教学设计生成`);
       const raw = plan.data && (Array.isArray(plan.data.pages) && plan.data.pages.length ? plan.data.pages : plan.data.pptPages);
       const pages = ensurePagePrompts(raw, courseName).map((p) => ({ ...p, _lessonNumber: ln }));
-      await say(`第 ${ln} 节：确认落库…`);
-      const c = await invokeHandler('v2:confirmPptStage', {
+      if (!pages.length) return {success:true,data:{ok:false,noRetry:true,error:'模型没有返回可保存的课件页，未修改原课件'}};
+      if (!candidate && typeof jb?.setCheckpoint==='function') await jb.setCheckpoint({pptBatchCandidate:{notebookId,lessonNumber:ln,designVersion,targetVersion,pages,textbookReceipt:tkr}});
+      const currentDesign = await latestDesign();
+      const currentTarget = await wb.outlineFor(db,notebookId,ln);
+      if (!currentDesign || version(currentDesign)!==designVersion || (currentTarget?version(currentTarget):null)!==targetVersion)
+        return {success:true,data:{ok:false,noRetry:true,error:'生成期间教学设计或本节课件已变化，已保留运行单候选，未覆盖老师的稿件。'}};
+      await say(`第 ${ln} 节：保存候选（未确认）…`);
+      const c = await invokeHandler('v2:savePptStage', {
         notebookId, pptPages: pages, templateKey: payload.templateKey || 'reference',
-        lessonContext: { lessonNumber: ln, topic: lm.topic, totalHours: (lm.theoryHours + lm.practiceHours) || undefined },
+        pptBatchScope:{notebookId,lessonNumber:ln,designId:Number(design.id),designVersion,artifactId:existing?Number(existing.id):null,targetVersion},
+        lessonContext: { ...lm, designId:design.id, totalHours: (lm.theoryHours + lm.practiceHours) || undefined },
       });
-      if (!c || !c.success) return bad((c && c.error) || '确认失败');
+      if (!c || !c.success) return {success:true,data:{ok:false,noRetry:true,error:`课件已生成但候选保存失败：${c?.error || '保存未完成'}；请恢复本任务，勿重复生成。`}};
+      const saved = await wb.outlineFor(db,notebookId,ln);
+      if (!saved || !(saved.content?.pptPages || saved.content?.pages || []).length) return {success:true,data:{ok:false,noRetry:true,error:'候选保存回执无法读回，请核查本节任务记录；未自动重发。'}};
+      const receipt = {awaitingConfirm:!isConfirmed(saved),artifactId:saved?.id,pages:pages.length,
+        ...(c.historySnapshot?{historySnapshot:c.historySnapshot}:{})};
+      await say(`第 ${ln} 节：候选质检…`);
       // 按节质量隔离（簇P0-3）：占位 / 泛化 / 无锚点的节判"需重试"，不算成功
       try {
-        const qa = await invokeHandler('v2:assessPptPagesQuality', { pages, lessonNumber: ln });
+        const qa = await invokeHandler('v2:assessPptPagesQuality', { pages:saved.content.pptPages || saved.content.pages, lessonNumber: ln });
         const blocks = (qa && qa.data && qa.data.blocks) || [];
-        if (qa && qa.success && blocks.length) return {success:true,data:{ok:false,noRetry:true,error:`质检未过需重试：${blocks.slice(0, 2).join('；')}${blocks.length > 2 ? ` 等${blocks.length}项` : ''}；请先在本节审阅，批量不会重做已保存课件。`}};
-      } catch (_) { /* 质检异常不阻断 */ }
-      return good({ warn: warnParts.join('；') || undefined, pages: pages.length });
-    } catch (e) { return { success: false, error: e.message }; }
+        if (!qa?.success || !Array.isArray(qa.data?.blocks)) throw Error(qa?.error || '质检未返回完整结果');
+        if (blocks.length) return {success:true,data:{ok:false,noRetry:true,...receipt,error:`候选已保存，质检发现：${blocks.slice(0, 2).join('；')}${blocks.length > 2 ? ` 等${blocks.length}项` : ''}；请在本节审阅修改，不会自动重做。`}};
+      } catch (e) { return {success:true,data:{ok:false,noRetry:true,...receipt,error:`候选已保存，质检未完成：${e.message}；请重新审阅，不会自动确认或重做。`}}; }
+      return good({ ...receipt, warn:[...warnParts,receipt.awaitingConfirm?'候选已保存，待老师审阅确认':'页面未改变，保留原确认状态'].join('；') });
+    } catch (e) { return { success: false, noRetry:true, error: e.message }; }
   });
 
   // ── 讲稿（2026-10-04 专题讲义）：一次出稿（生成端已落库 + 体检）→ 页面手动批量停在待确认（老师在批量复核「全部确认」）；
@@ -109,27 +151,29 @@ function register(ipcMain, getDeps) {
       if (!Number.isFinite(notebookId) || notebookId <= 0 || !(ln > 0)) return { success: false, error: 'notebookId / lessonMeta.lessonNumber 无效' };
       const jb = event && event.__job;
       const say = async (step, text) => { if (jb && typeof jb.setProgress === 'function') { try { await jb.setProgress({ step, total: 2, text }); } catch (_) { /* ignore */ } } };
-      // 断点：上一任已把草稿落库 → 只更新那份（lessonGenerateDraft 自己也认 checkpoint.savedLessonId）
-      let lessonId = Number(payload.lessonId) || (jb && jb.checkpoint && Number(jb.checkpoint.savedLessonId)) || 0;
       await say(1, `第 ${ln} 节：生成讲稿…`);
-      const dr = await invokeHandler('v2:lessonGenerateDraft', { notebookId, lessonMeta, referenceMaterials: [], ...(lessonId ? { lessonId } : {}) });
-      if (!dr || !dr.success) return bad((dr && dr.error) || '草稿生成失败');
-      // 先记断点再查长度：生成端已落库，失败重试要沿用同一份（否则每次重试多建一份讲稿）
-      lessonId = Number(dr.data && dr.data.lessonId) || lessonId;
-      if (lessonId && jb && typeof jb.setCheckpoint === 'function') { try { await jb.setCheckpoint({ savedLessonId: lessonId }); } catch (_) { /* ignore */ } }
+      // 由生成 handler 记录实际落库断点，恢复时按同一任务回读既有产物。
+      const dr = await invokeHandlerWithEvent('v2:lessonGenerateDraft', event, {
+        notebookId, lessonMeta, lessonId: payload.lessonId, preserveExisting: true,
+        preparationFingerprint: payload.preparationFingerprint, speechOptions: payload.speechOptions, frameworkNotes: payload.frameworkNotes,
+      });
+      if (!dr?.success) return { success: true, data: { ok: false, noRetry: Boolean(dr?.noRetry), code: dr?.code, error: dr?.error || '草稿生成失败' } };
+      const lessonId = Number(dr.data?.lessonId) || 0;
       const draftScript = String(dr.data && dr.data.draftScript || '');
-      if (draftScript.length < 200) return bad('讲稿过短');
+      if (!lessonId || draftScript.length < 200) {
+        return { success: true, data: { ok: false, noRetry: true, error: !lessonId ? '找不到已保存的讲稿版本' : '讲稿过短，已保留原稿，请在本节核对' } };
+      }
       const summary = (dr.data && dr.data.sourceReceipt && dr.data.sourceReceipt.summary) || '';
       if (payload.autoConfirm !== true) {
         await say(2, `第 ${ln} 节：已生成，待老师确认`);
-        return good({ lessonId, awaitingConfirm: true, summary });
+        return good({ lessonId, awaitingConfirm: true, ...(dr.data?.resumed ? { kept: true } : {}), summary });
       }
       // 课程会话托管（老师开启的全自动）：沿用整节单确认——体检有问题 v2:lessonConfirm 判 REVIEW_SKIPPED，留草稿给老师，不重试
       await say(2, `第 ${ln} 节：确认…`);
       const cf = await invokeHandler('v2:lessonConfirm', { notebookId, lessonId });
       if (!cf || !cf.success) {
         if (cf && cf.code === 'REVIEW_SKIPPED') return { success: true, data: { ok: false, noRetry: true, code: 'REVIEW_SKIPPED', lessonId, error: `已保存为草稿但未确认：自动核查未通过（${(cf.gate && cf.gate.skipReason) || ''}），请到单节页看一遍后再确认` } };
-        return bad((cf && cf.error) || '确认失败');
+        return { success: true, data: { ok: false, noRetry: true, code: cf?.code, lessonId, error: `讲稿已保存，确认未完成：${cf?.error || '请在本节核对'}` } };
       }
       return good({ lessonId, summary });
     } catch (e) { return { success: false, error: e.message }; }

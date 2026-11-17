@@ -42,7 +42,17 @@ async function invokeHandler(channel, ...args) {
 async function invokeHandlerWithEvent(channel, event, ...args) {
   const fn = HANDLERS.get(channel);
   if (typeof fn !== 'function') throw new Error(`[invokeHandler] 未注册的 channel：${channel}`);
-  return fn({ sender: null, __internal: true, channel, ...(event && event.__job ? { __job: event.__job } : {}) }, ...args);
+  const internal = event?.__internal === true;
+  return fn({
+    sender: null, __internal: true, channel,
+    ...(event && event.__job ? { __job: event.__job } : {}),
+    ...(internal && channel === 'v2:generateDesign' && event.cwcAcceptanceCandidate === true
+      ? { cwcAcceptanceCandidate: true } : {}),
+    ...(internal && channel === 'v2:pptLessonBatchStep' && event.cwcDesignPin
+      ? { cwcDesignPin: event.cwcDesignPin } : {}),
+    ...(internal && channel === 'v2:confirmPptStage' && event.cwcReviewedPptScope
+      ? { cwcReviewedPptScope: event.cwcReviewedPptScope } : {}),
+  }, ...args);
 }
 
 function hasHandler(channel) { return HANDLERS.has(channel); }

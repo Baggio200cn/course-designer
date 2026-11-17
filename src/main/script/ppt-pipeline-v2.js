@@ -513,6 +513,7 @@ async function generateOutline({
     systemPrompt,
     userPrompt,
     temperature: 0.2,
+    disableThinking: true,
     maxTokens: 2500,   // 大纲 JSON ~25 页 × 50 token ≈ 1500，给足缓冲
   });
 
@@ -710,7 +711,11 @@ async function generateVisualStoryboard({ aiClient, pages, courseName, lessonTop
       strict ? '\n### ⚠ 这是定点重排：上一轮这几页的 visual 没有落在本课世界里。每页必须逐字用到 1–3 个锚点词，写进 anchors 字段。' : '',
       libBlock ? `\n## 隐喻库参考（第一期精选——优先选用或化用；有更贴合本页概念的自创意象也欢迎）\n${libBlock}` : '',
     ].filter(Boolean).join('\n');
-    const raw = await aiClient.chatJson({ systemPrompt, userPrompt, temperature: 0.7, maxTokens: aiClient.purpose === 'visual_world' ? 6000 : 2000 });
+    const raw = await aiClient.chatJson({
+      systemPrompt, userPrompt, temperature: 0.7,
+      disableThinking: true,
+      maxTokens: aiClient.purpose === 'visual_world' ? 6000 : 2000,
+    });
     if (aiClient.lastMeta?.finishReason === 'length') throw new Error('视觉叙事板输出截断，未当作完整画面方案');
     const parsed = (raw && typeof raw === 'object') ? raw : JSON.parse(String(raw || '{}').replace(/^```(?:json)?/m, '').replace(/```$/m, ''));
     const board = Array.isArray(parsed?.board) ? parsed.board : null;
@@ -904,6 +909,7 @@ async function generateOnePageDetail({
     systemPrompt,
     userPrompt,
     temperature: 0.3,
+    disableThinking: true,
     maxTokens: 1500,
   });
 
