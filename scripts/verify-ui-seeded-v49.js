@@ -16,6 +16,7 @@
  * 前置：npm run build:web；缺 dist/浏览器 → skipped 并 exit 0（不算过）。
  */
 const fs = require('fs');
+const assert = require('node:assert/strict');
 const os = require('os');
 const path = require('path');
 const http = require('http');
@@ -543,12 +544,23 @@ async function main() {
     // this synthetic prerequisite before testing reference editing after reload.
     await ipc('v2:confirmDesign', { notebookId: nbId, artifactId: seedInfo.designArtifactId }, cookie);
     await page.click('[data-testid="wb-course-material"]');
-    const archiveDownload = page.getByTestId('lib-open').first();
-    const downloadEvent = page.waitForEvent('download', { timeout: 15000 });
-    await archiveDownload.click();
-    const archive = await downloadEvent;
+    await page.getByRole('button', { name: '4 查看变化', exact: true }).click();
+    const archivedLibrary = await ipc('v2:listCourseLibrary', { notebookId: nbId }, cookie);
+    const archivedWord = archivedLibrary.stages.flatMap(stage => stage.files)
+      .find(file => file.archived && /\.docx$/i.test(file.name));
+    assert(archivedWord, '种子课程应有真实归档的 Word 文件，不能用上传素材替代下载验收');
+    // Select the actual archived Word by its displayed filename, not shelf order:
+    // uploaded Markdown sources can legitimately precede the exported document.
+    const escapedWordName = archivedWord.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const archiveRow = page.locator('span[title]').filter({ hasText: new RegExp(`^${escapedWordName}$`) }).locator('..');
+    const archiveDownload = archiveRow.getByTestId('lib-open');
+    await archiveDownload.waitFor({ state: 'visible' });
+    const [archive] = await Promise.all([
+      page.waitForEvent('download', { timeout: 15000 }),
+      archiveDownload.click(),
+    ]);
     const downloaded = fs.readFileSync(await archive.path());
-    ok(archive.suggestedFilename().endsWith('.docx') && downloaded.subarray(0, 2).toString() === 'PK',
+    ok(archive.suggestedFilename() === archivedWord.name && downloaded.subarray(0, 2).toString() === 'PK',
       '教师从课程库真实下载 Word，返回完整文件容器');
     const receiptDeadline = Date.now() + 5000;
     let receipt;
