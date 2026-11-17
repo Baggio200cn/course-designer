@@ -539,10 +539,11 @@ async function main() {
       ok(ds9.indexOf('minHeight: 420') >= 0, '信息图容器有占位高度（img 重载不再塌陷引发页面抖动）');
     }
 
-    // F7 批量中同步查看（2026-08-25）：查看产物滚到单节精修锚点而非页面顶部
+    // 教学设计卡片按产物版本打开只读预览。
     {
       const ds = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/DesignStage.jsx'), 'utf8');
-      ok(ds.indexOf('id="design-refine"') >= 0 && ds.indexOf("getElementById('design-refine')") >= 0 && !/onSwitchLesson(item.id);s*window.scrollTo/.test(ds), '查看产物滚到精修区锚点（批量运行中可边跑边看已完成的节）');
+      ok(ds.includes('previewDesignArtifact(item)') && ds.includes('artifactId: item.id') &&
+        ds.includes('<DesignTextView design={artifactPreview.design} />'), '查看教学设计卡片按版本打开只读正文');
     }
 
     // F5 术语候选冷启动（2026-08-25 老师测试发现：新课在⓪标注时设计/进度表不存在→候选结构性为0）

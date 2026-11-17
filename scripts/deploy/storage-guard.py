@@ -172,19 +172,21 @@ def deployment_lock(path):
         os.close(fd)
 
 
-def inspect_and_prune(root, apply=False, free_reader=None, now=None, lock_path=LOCK):
+def inspect_and_prune(root, apply=False, free_reader=None, now=None, lock_path=LOCK, release_reserve=0):
     free_reader = free_reader or (lambda: shutil.disk_usage(root).free)
     now = now or time.time()
+    trigger = max(10 * GIB, release_reserve)
+    target = max(12 * GIB, release_reserve)
     result = {'at': dt.datetime.now(dt.timezone.utc).isoformat(), 'apply': apply,
               'status': 'checking', 'deleted': [], 'candidates': [], 'protected': [],
-              'triggerBytes': 10 * GIB, 'targetBytes': 12 * GIB}
+              'triggerBytes': trigger, 'targetBytes': target}
     try:
         root = safe_path(root)
         with deployment_lock(lock_path):
             available = free_reader()
             result['freeBeforeBytes'] = available
             result['freeAfterBytes'] = available
-            if available >= 10 * GIB:
+            if available >= trigger:
                 result['status'] = 'healthy'
                 return result
             result['alert'] = 'critical' if available < 5 * GIB else 'low-space'
@@ -217,7 +219,7 @@ def inspect_and_prune(root, apply=False, free_reader=None, now=None, lock_path=L
                 result['status'] = 'dry-run'
                 return result
             for p in candidates:
-                if available >= 12 * GIB:
+                if available >= target:
                     break
                 for state_path, expected in state_signatures.items():
                     if signature(state_path) != expected:
@@ -232,7 +234,7 @@ def inspect_and_prune(root, apply=False, free_reader=None, now=None, lock_path=L
                 result['deleted'].append({'name': p.name, 'bytes': signatures[p][2]})
                 available = free_reader()
                 result['freeAfterBytes'] = available
-            result['status'] = 'cleaned' if available >= 12 * GIB else 'insufficient'
+            result['status'] = 'cleaned' if available >= target else 'insufficient'
             if result['status'] == 'insufficient':
                 result['reason'] = 'Safe redundant backups exhausted; no course data/PG/incremental files deleted.'
     except (BlockingIOError, PermissionError) as e:
@@ -258,8 +260,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', default='/opt/yuke')
     parser.add_argument('--apply', action='store_true', help='Actually delete eligible redundant full backups')
+    parser.add_argument('--release-reserve-gib', type=int, default=0,
+                        help='One-time free-space target including the upcoming release backup')
     args = parser.parse_args()
-    result = inspect_and_prune(args.root, args.apply)
+    if args.release_reserve_gib < 0:
+        parser.error('--release-reserve-gib must be nonnegative')
+    result = inspect_and_prune(args.root, args.apply, release_reserve=args.release_reserve_gib * GIB)
     print(json.dumps(result, ensure_ascii=False), flush=True)
     try:
         write_receipt(args.root, result)
