@@ -117,6 +117,21 @@ export default function DesignStage({
   };
   // v4.3.3 新版：预览最大化（老师反馈）
   const [previewFs, setPreviewFs] = useState(false);
+  const [artifactPreview, setArtifactPreview] = useState(null);
+
+  async function previewDesignArtifact(item) {
+    const loading = { title: item.title || '教学设计正文' };
+    setArtifactPreview(loading);
+    try {
+      const res = await api.getDesignDataV2({ notebookId: selectedNotebookId, artifactId: item.id });
+      if (!res?.success || !res.data?.design || String(res.data.artifactId) !== String(item.id)) {
+        throw new Error(res?.error || '找不到这份教学设计正文');
+      }
+      setArtifactPreview(current => current === loading ? { ...loading, design: res.data.design } : current);
+    } catch (error) {
+      setArtifactPreview(current => current === loading ? { ...loading, error: error.message } : current);
+    }
+  }
   // 2026-05-15 P2-4：回收站状态
   const [recycleBin, setRecycleBin] = useState([]);
   const [showRecycleBin, setShowRecycleBin] = useState(false);
@@ -1184,13 +1199,8 @@ export default function DesignStage({
           hint="design_doc / design_infographic / design_export_word"
           onOpenFile={(storagePath) => api.openResource(storagePath)}
           onViewArtifact={(item) => {
-            // 教学设计 design_doc：直接载入编辑器查看（教学设计本来就是表单视图，无需独立 modal）
-            if (item.type === 'design_doc' && item.id && typeof onSwitchLesson === 'function') {
-              onSwitchLesson(item.id);
-              // 2026-08-25 F7 老师反馈「批量中已生成的文件不能同步查看」：内容其实加载进了
-              // 第③区单节精修，但这里滚到了页面顶部——顶部是批量面板，老师看到的画面没变化，
-              // 等于"点了没反应"。改为滚到精修区锚点，批量运行中也能边跑边看已完成的节。
-              setTimeout(() => { const el = document.getElementById('design-refine'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 120);
+            if (item.type === 'design_doc' && item.id) {
+              previewDesignArtifact(item);
             } else if (item.storagePath) {
               api.openResource(item.storagePath);
             }
@@ -1198,6 +1208,13 @@ export default function DesignStage({
           dt={dt}
         />
       </div>
+      {artifactPreview && (
+        <PreviewFullscreen title={artifactPreview.title} onClose={() => setArtifactPreview(null)}>
+          {artifactPreview.design ? <DesignTextView design={artifactPreview.design} />
+            : artifactPreview.error ? <p role="alert">{artifactPreview.error}</p>
+              : <p role="status">正在读取教学设计正文…</p>}
+        </PreviewFullscreen>
+      )}
       {/* v4.3.3 新版 · 最大化预览覆盖层（fullscreen 时显示，复用 DesignTextView） */}
       {previewFs && design && (
         <PreviewFullscreen
