@@ -60,7 +60,11 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
   // ── ③ 运行单本体 ──────────────────────────────────────────────
   const regs = new Map();
-  br.register({ handle: (ch, fn) => { regs.set(ch, fn); HANDLERS.set(ch, fn); } }, () => ({ db: { getNotebookById: async () => ({ id: 7, name: '漫剧课' }) } }));
+  const resumedLecture = { id: 761, type: 'lecture_final', stage: 'lecture', status: 'draft', metadata: { lessonNumber: 6, lectureDraftJobId: 46 } };
+  br.register({ handle: (ch, fn) => { regs.set(ch, fn); HANDLERS.set(ch, fn); } }, () => ({ db: {
+    getNotebookById: async () => ({ id: 7, name: '漫剧课' }),
+    listArtifacts: async () => [resumedLecture],
+  } }));
   const stepCalls = []; const fixCalls = [];
   HANDLERS.set('v2:quizLessonBatchStep', async (event, payload) => {
     stepCalls.push({ ln: payload.lessonNumber, topic: payload.topic, hasJob: Boolean(event.__job), cp: event.__job && event.__job.checkpoint });
@@ -88,6 +92,18 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   ok(r3.success === false, '③ 不认识的环节直接拒绝（只认白名单，不接受页面传的通道名）');
   ok(Object.values(br.STAGE_SPEC).every((s) => typeof s.channel === 'string') && br.STAGE_SPEC.design.channel === 'v2:generateDesign' && br.STAGE_SPEC.video.channel === 'v2:generateMicroVideo', '③ 六个环节的通道白名单（设计 / 微课直接调生成 handler）');
   ok(br.normalizeResult({ success: true, data: { ok: false, error: 'x', noRetry: true } }).noRetry === true && br.normalizeResult({ success: true, data: { artifactId: 1 } }).ok === true && br.normalizeResult({ success: false, error: 'y' }).ok === false, '③ 两种返回形状统一成 {ok,error,noRetry}');
+
+  const returnedLecture = [];
+  let repeatedFixes = 0;
+  HANDLERS.set('v2:lectureLessonBatchStep', async (event, payload) => {
+    returnedLecture.push([payload.lessonNumber, event.__job?.checkpoint?.savedLessonId || null]);
+    return { success: true, data: { ok: true, kept: true } };
+  });
+  HANDLERS.set('v2:lectureAutoFix', async () => { repeatedFixes++; return { success: true }; });
+  const lectureRun = await regs.get('v2:batchRun')({__job:{id:46,attempt:2,checkpoint:{lessonCp:{5:{savedLessonId:760}}}}},
+    {notebookId:7,stage:'lecture',selectedDrafts:true,fix:true,items:[5,6].map(lessonNumber=>({lessonNumber}))});
+  ok(lectureRun.data.done.join() === '5,6' && JSON.stringify(returnedLecture) === '[[5,760],[6,null]]' && repeatedFixes === 0,
+    '③ 已选讲稿恢复按已落库断点或任务号回读，避免因已有草稿跳过续领或再次 AI 修订');
 
   const introCalls=[];let introActive=0,introPeak=0,introStop=false;
   HANDLERS.set('v2:microPlannerBatchItem',async(event,payload)=>{

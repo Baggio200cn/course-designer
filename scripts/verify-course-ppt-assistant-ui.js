@@ -12,6 +12,7 @@ async function main() {
         import React, { useState } from 'react';
         import { createRoot } from 'react-dom/client';
         import CoursePptAssistant from './src/renderer/src/v2/workbench/CoursePptAssistant.jsx';
+        import BatchLessonPanel from './src/renderer/src/v2/BatchLessonPanel.jsx';
         import StageSection, { StageDivider } from './src/renderer/src/v2/StageSection.jsx';
         const api = Object.fromEntries(['revisionReadV2', 'revisionSuggestV2', 'revisionApplyV2']
           .map(name => [name, payload => window.rpc(name, payload)]));
@@ -29,7 +30,19 @@ async function main() {
             {shown && <CoursePptAssistant api={api} notebookId={21} items={items} session={session}
               updateSession={updateSession} onSaved={() => window.rpc('refresh', {})} />}</>;
         }
-        createRoot(document.getElementById('root')).render(<Fixture />);
+        const batchApi = {
+          batchRunStartV2: payload => window.rpc('batchStart', payload),
+          batchRunStatusV2: payload => window.rpc('batchStatus', payload),
+        };
+        function BatchFixture() {
+          window.__YUKE_WEB__ = true;
+          const [open, setOpen] = useState(null);
+          return <><BatchLessonPanel stageLabel="教学课件" notebookId={21} lessons={items.slice(0, 2)}
+            serverRun={{stage: 'ppt'}} api={batchApi} generateOne={() => { throw new Error('服务器续跑不应触发本地生成'); }}
+            onPreviewLesson={item => setOpen(item.lessonNumber)} />
+            {open && <div>第 {open} 节课件预览</div>}</>;
+        }
+        createRoot(document.getElementById('root')).render(location.pathname.endsWith('/batch') ? <BatchFixture /> : <Fixture />);
       `,
       resolveDir: path.resolve(__dirname, '..'),
       loader: 'jsx',
@@ -41,9 +54,19 @@ async function main() {
     const page = await browser.newPage({ viewport: { width: 1290, height: 900 } });
     const calls = [];
     let fail = true;
+    let resumed = false;
     await page.exposeFunction('rpc', (name, payload) => {
       calls.push({ name, payload });
       if (name === 'refresh') return;
+      if (name === 'batchStatus') return resumed ? { success: true, data: {
+        runId: 201, status: 'running', lessons: [2],
+        progress: { kind: 'batch', active: [2], total: 1, done: [], doneCount: 0, failCount: 0 },
+      } } : { success: true, data: {
+        runId: 200, status: 'failed', lessons: [1, 2],
+        progress: { kind: 'batch', done: [1], failed: [{ lessonNumber: 2, error: '处理已暂停' }],
+          awaitingConfirm: [1], total: 2, doneCount: 1, failCount: 1 },
+      } };
+      if (name === 'batchStart') { resumed = true; return { success: true, data: { runId: 201 } }; }
       const { lessonNumber } = payload;
       assert.equal(payload.notebookId, 21);
       assert.equal(payload.stage, 'ppt');
@@ -89,7 +112,21 @@ async function main() {
       changes: [{ path: ['pages', 0, 'title'], text: '修订后的title' }],
     }]);
     assert.equal(calls.filter(call => call.name === 'refresh').length, 1);
-    console.log('PASS: two-lesson drafting, failed-lesson retry, selected field save and refresh');
+    await page.route('https://batch-ui.test/**', route => route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' }));
+    await page.goto('https://batch-ui.test/batch');
+    const script = bundle.outputFiles.find(file => file.path.endsWith('.js')).text;
+    await page.addScriptTag({ content: script });
+    const candidate = page.getByRole('button', { name: '打开第 1 节候选' });
+    await candidate.click();
+    await page.getByText('第 1 节课件预览').waitFor();
+    await page.reload();
+    await page.addScriptTag({ content: script });
+    await candidate.click();
+    await page.getByText('第 1 节课件预览').waitFor();
+    await page.getByRole('button', { name: /继续上次批量.*1 节/ }).click();
+    await page.getByText('停止批量', { exact: false }).waitFor();
+    assert.deepEqual(calls.filter(call => call.name === 'batchStart').at(-1).payload.items.map(item => item.lessonNumber), [2]);
+    console.log('PASS: two-lesson drafting, failed-lesson retry, selected field save, saved candidate after browser reload, resume only unfinished lesson');
   } finally {
     await browser.close();
   }

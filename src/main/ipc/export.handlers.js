@@ -298,7 +298,7 @@ function register(ipcMain, getDeps) {
       }
       if (own.length) {
         // 2026-10-01 讲者备注按「本节页号」取讲稿段：重排页码前先记下库里的本节页号
-        publication.pptPages = own.map((p, i) => ({ ...p, _lecturePageNo: Number(p.pageNumber) || i + 1, pageNumber: i + 1 }));
+        publication.pptPages = own.map((p, i) => ({ ...p, pageNumber: i + 1 }));
         exportTopic = String(own[0]?.subtitle || '').split('·')[0].trim();
       } else {
         console.warn(`[ppt:exportCourse] ⛔ 第${exportLessonNumber}节在两个数据源都没有带标签的页面，拒绝导出（不再静默回退整课）`);
@@ -337,22 +337,12 @@ function register(ipcMain, getDeps) {
       console.warn('[ppt:exportCourse] 导出前质检门禁未运行：', e.message);
     }
     const mergedBlockingIssues = [...(publication.blockingIssues || []), ...gateBlocks];
-    // 2026-10-01 成品保真 C：封面用本节上下文、讲者备注用本节讲稿（唯一实现 ppt-export-context；按节导出以库里本节讲稿为准，
-    //   页面传来的 lectureScript 是讲稿阶段当前打开的那一节，可能不是这一节）。整课合集按页的 _lessonNumber 取各节讲稿。
     const ectx = require('../services/ppt-export-context.service');
     let lessonContext = null;
-    let lectureScriptForExport = publication.lectureScript;
-    let lectureByLesson = null;
-    try {
-      if (exportLessonNumber > 0) {
-        const lc = ectx.lessonContextOf(publication.outlineArtifact);
-        lessonContext = lc && (!lc.lessonNumber || lc.lessonNumber === exportLessonNumber) ? { ...lc, lessonNumber: exportLessonNumber, topic: lc.topic || exportTopic } : null;
-        const own = await ectx.lessonLectureScript(db, notebookId, exportLessonNumber);
-        if (own) lectureScriptForExport = own;
-      } else {
-        lectureByLesson = await ectx.lectureScriptsByLesson(db, notebookId, publication.pptPages);
-      }
-    } catch (e) { console.warn('[ppt:exportCourse] 本节上下文 / 讲稿读取失败（封面与备注回落旧来源）：', e.message); }
+    if (exportLessonNumber > 0) {
+      const lc = ectx.lessonContextOf(publication.outlineArtifact);
+      lessonContext = lc && (!lc.lessonNumber || lc.lessonNumber === exportLessonNumber) ? { ...lc, lessonNumber: exportLessonNumber, topic: lc.topic || exportTopic } : null;
+    }
     const renderReport = {};
     return exportRuntime.run({
       notebookId,
@@ -377,8 +367,6 @@ function register(ipcMain, getDeps) {
         notebook: publication.notebook,
         framework: publication.framework,
         modules: publication.modules,
-        lectureScript: lectureScriptForExport,
-        lectureByLesson,
         lessonContext,
         renderReport,
         pptOutline: publication.pptOutline,

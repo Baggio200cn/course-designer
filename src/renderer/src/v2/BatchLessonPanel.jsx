@@ -118,7 +118,7 @@ export default function BatchLessonPanel({
     // 终态
     const wasLive = s.live; s.live = false;
     setRunning(false); setStopping(false);
-    const r = { done: pg && Array.isArray(pg.done) ? pg.done : [], failed: pg && Array.isArray(pg.failed) ? pg.failed : [], skipped: pg && Array.isArray(pg.skipped) ? pg.skipped : [], aborted: d.status === 'cancelled' || !!pg?.pausedReason, pausedReason: pg?.pausedReason || '' };
+    const r = { done: pg && Array.isArray(pg.done) ? pg.done : [], failed: pg && Array.isArray(pg.failed) ? pg.failed : [], skipped: pg && Array.isArray(pg.skipped) ? pg.skipped : [], awaitingConfirm: pg?.awaitingConfirm || [], aborted: d.status === 'cancelled' || !!pg?.pausedReason, pausedReason: pg?.pausedReason || '' };
     if (pg && (wasLive || isNewRun)) setResult(r);
     if (wasLive && s.seenLive) {
       notifyDone(r);
@@ -597,10 +597,16 @@ export default function BatchLessonPanel({
       {result && !running ? (
         <div style={{ marginTop: 10, fontSize: 13 }}>
           {/* 全部完成提醒横幅 + 预览全部 */}
-          {result.done.length > 0 && !result.aborted && result.failed.length === 0 ? (
+          {result.awaitingConfirm?.length || (result.done.length > 0 && !result.aborted && result.failed.length === 0) ? (
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', background: '#ECFDF5', border: '1px solid #6EE7B7', borderRadius: 8, marginBottom: 8 }}>
-              <span style={{ fontSize: 15, fontWeight: 700, color: '#065F46' }}>🎉 批量完成！{stageLabel} 全部 {result.done.length} 节已生成</span>
-              {typeof onPreviewAll === 'function' ? (
+              <span style={{ fontSize: 15, fontWeight: 700, color: '#065F46' }}>
+                {result.awaitingConfirm?.length ? `第 ${result.awaitingConfirm.join('、')} 节已保存候选，待审阅确认`
+                  : `${stageLabel}批量处理完成 · ${result.done.length} 节`}
+              </span>
+              {result.awaitingConfirm?.length && canPreview && list.some(l => Number(l.lessonNumber) === Number(result.awaitingConfirm[0])) ? (
+                <button className="v2-btn v2-btn-primary v2-btn-xs" style={{ marginLeft: 'auto' }}
+                  onClick={() => onPreviewLesson(list.find(l => Number(l.lessonNumber) === Number(result.awaitingConfirm[0])))}>打开第 {result.awaitingConfirm[0]} 节候选</button>
+              ) : typeof onPreviewAll === 'function' ? (
                 <button className="v2-btn v2-btn-primary v2-btn-xs" style={{ marginLeft: 'auto' }} onClick={() => onPreviewAll()}>👁 预览全部</button>
               ) : null}
             </div>
@@ -611,7 +617,7 @@ export default function BatchLessonPanel({
               <span style={{ color: '#64748b' }}>（先修后产物转为待确认，请到②批量复核里看一眼再确认）</span>
             </div>
           ) : null}
-          <div style={{ color: '#166534' }}>✅ 完成 {result.done.length} 节{result.skipped.length ? ` · 跳过已完成 ${result.skipped.length} 节` : ''}{result.pausedReason ? '（模型调用异常，已暂停；检查配置后可继续，已完成的不重做）' : result.aborted ? '（已手动停止 —— 点上方 ▶ 继续批量 从停止处接着做，已完成的不重做）' : ''}{canPreview && result.done.length ? ' · 点上方节次卡片 👁 预览单节' : ''}</div>
+          <div style={{ color: '#166534' }}>{result.awaitingConfirm?.length ? '已处理' : '已完成'} {result.done.length} 节{result.skipped.length ? ` · 跳过已完成 ${result.skipped.length} 节` : ''}{result.pausedReason ? '（模型调用异常，已暂停；检查配置后可继续，已完成的不重做）' : result.aborted ? '（已手动停止 —— 点上方 ▶ 继续批量 从停止处接着做，已完成的不重做）' : ''}{canPreview && result.done.length ? ' · 点上方节次卡片 👁 预览单节' : ''}</div>
           <BatchCostBill bill={costBill} />
           {result.failed.length ? (
             <div style={{ marginTop: 6, padding: '8px 10px', background: '#FEF2F2', border: '1px solid #FCA5A5', borderRadius: 6 }}>

@@ -43,7 +43,8 @@ const { chromium } = require('playwright-core');
         artifacts={[{id:900,updatedAt:String(rev)}]} setAssistantStatus={()=>{}} dt={String} shorten={String} onRegisterActions={a=>window.actions=a}/></div></div>;
     }
     createRoot(document.getElementById('root')).render(<App/>);
-  `, resolveDir: path.resolve(__dirname, '..'), loader: 'jsx' }, bundle: true, write: false, loader: { '.png': 'dataurl' },
+  `, resolveDir: path.resolve(__dirname, '..'), loader: 'jsx' }, bundle: true, write: false, outdir: 'test-dist',
+    loader: { '.png': 'dataurl', '.webp': 'dataurl' },
     define: { 'process.env.NODE_ENV': '"production"' } });
   const browser = await chromium.launch({ executablePath: require('../src/server/browser-shim').findChromium(), headless: true });
   try {
@@ -52,7 +53,8 @@ const { chromium } = require('playwright-core');
     await page.route('http://lecture.test/**', r=>r.fulfill({contentType:'text/html',body:'<div id="root"></div>'}));
     await page.goto('http://lecture.test/');
     await page.addStyleTag({content:fs.readFileSync(path.resolve('src/renderer/src/v2/workbench/workbench.css'),'utf8')});
-    await page.addScriptTag({content:bundle.outputFiles[0].text});
+    for (const css of bundle.outputFiles.filter(file => file.path.endsWith('.css'))) await page.addStyleTag({content:css.text});
+    await page.addScriptTag({content:bundle.outputFiles.find(file => file.path.endsWith('.js')).text});
     const editor=page.getByRole('textbox',{name:'讲稿正文',exact:true});
     await editor.waitFor({state:'visible'});
     await page.waitForFunction(()=>document.querySelector('.v2-final-script-editor')?.value==='已在服务器保存的第一节正文');

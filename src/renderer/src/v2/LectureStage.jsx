@@ -781,10 +781,10 @@ export default function LectureStage({
       if (typeof window !== 'undefined' && window.__YUKE_WEB__ && typeof api.lectureLessonBatchStepV2 === 'function') {
         const r = await api.lectureLessonBatchStepV2({ notebookId: selectedNotebookId, lessonMeta, lessonId: lesson._existingId || undefined });
         await refreshLessons();
-        return r?.success ? (r.data || { ok: false, error: '空返回' }) : { ok: false, error: r?.error || '生成失败' };
+        return r?.success ? (r.data || { ok: false, error: '空返回' }) : { ok: false, noRetry: Boolean(r?.noRetry), error: r?.error || '生成失败' };
       }
-      const d = await api.lessonGenerateDraftV2({ notebookId: selectedNotebookId, lessonMeta, referenceMaterials: [] });
-      if (!d?.success) return { ok: false, error: d?.error || '草稿生成失败' };
+      const d = await api.lessonGenerateDraftV2({ notebookId: selectedNotebookId, lessonMeta, lessonId: lesson._existingId || undefined, preserveExisting: true });
+      if (!d?.success) return { ok: false, noRetry: Boolean(d?.noRetry), error: d?.error || '草稿生成失败' };
       const draftScript = String(d.data?.draftScript || '');
       if (draftScript.length < 200) return { ok: false, error: '草稿过短' };
       // 2026-10-04 专题讲义：生成端已落库 + 体检，停在待确认（老师审阅后确认，批量不代确认）

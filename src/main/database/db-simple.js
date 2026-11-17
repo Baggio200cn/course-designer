@@ -575,7 +575,7 @@ class DatabaseManager {
     return next;
   }
 
-  createArtifact(artifactData = {}) {
+  createArtifact(artifactData = {}, options = {}) {
     const allData = this._readData();
     allData.artifacts = Array.isArray(allData.artifacts) ? allData.artifacts : [];
     const now = new Date().toISOString();
@@ -631,6 +631,10 @@ class DatabaseManager {
     };
     // 2026-08-17 本体写入闸（P1 立法）：新建产物同样过宪法——hard 违反拒绝入库
     //   （此刻 item 尚未 push，allData.artifacts 即"除本次写入外的全部现役产物"）
+    if (item.type === 'lecture_final' && item.stage === 'lecture' && Object.hasOwn(options, 'expectedLatestLectureRevision')) {
+      require('../services/lecture-context.service').assertLatestLectureRevision(allData.artifacts, item, options.expectedLatestLectureRevision);
+    }
+    if (options.pptBatchScope) require('../services/ppt-batch-write-guard.service').assertPptBatchScope(allData.artifacts,item,options.pptBatchScope);
     require('../v2/ontology').enforceOnWrite(item, allData.artifacts);
     allData.artifacts.push(item);
     this._writeData(allData);
@@ -714,6 +718,7 @@ class DatabaseManager {
     };
     // 2026-08-17 本体写入闸（P1 立法）：hard 不变量违反=拒绝写入（抛错自带条款编号），
     //   soft=放行+响亮告警。规则唯一来源 = v2/ontology.js（系统宪法）。
+    if (options.pptBatchScope) require('../services/ppt-batch-write-guard.service').assertPptBatchScope(allData.artifacts,nextArtifact,options.pptBatchScope);
     require('../v2/ontology').enforceOnWrite(nextArtifact, allData.artifacts);
     allData.artifacts[index] = nextArtifact;
     if(stageScope && options.invalidateStageUnits){

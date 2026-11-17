@@ -173,11 +173,11 @@ async function generateDiagram({ aiClient, modules, courseName, diagramType = 'h
     const assessComps = design.assessment?.components || [];
     if (assessComps.length) {
       lines.push('', '### 考核组成（占比必须用真实 weight）');
-      const totalW = assessComps.reduce((s, c) => s + (Number(c.weight) || 0), 0);
-      assessComps.forEach((c, i) => {
-        lines.push(`- ${c.name || '?'}：**${c.weight || 0}%**${c.criteria || c.desc ? '（' + (c.criteria || c.desc).slice(0, 40) + '）' : ''}`);
+      const hasWeight = c => c.weight != null && c.weight !== '';
+      assessComps.forEach(c => {
+        lines.push(`- ${c.name || '?'}：${hasWeight(c) ? '**' + c.weight + '%**' : '权重待教师确定'}${c.criteria || c.desc ? '（' + (c.criteria || c.desc).slice(0, 40) + '）' : ''}`);
       });
-      lines.push(`- 合计：${totalW}%`);
+      if (assessComps.every(hasWeight)) lines.push(`- 合计：${assessComps.reduce((s, c) => s + Number(c.weight), 0)}%`);
     }
     if ((design.ideologicalElements || []).length) {
       lines.push('', '### 思政元素');

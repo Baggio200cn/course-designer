@@ -50,6 +50,36 @@ function req(method, p, { body, cookie, raw } = {}) {
 function cookieOf(res) { const sc = res.headers['set-cookie'] || []; return sc.map((s) => s.split(';')[0]).join('; '); }
 async function ipc(channel, args, cookie) { return req('POST', `/api/ipc/${encodeURIComponent(channel)}`, { body: { args }, cookie }); }
 
+async function verifyWorkbenchInBrowser() {
+  const { chromium } = require('playwright-core');
+  const { findChromium } = require('../src/server/browser-shim');
+  const browser = await chromium.launch({ executablePath: findChromium(), headless: true, args: ['--no-sandbox'] });
+  try {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(`${BASE}/login.html`, { waitUntil: 'domcontentloaded' });
+    await page.locator('#code').fill('YK-VERIFY-A');
+    await page.locator('#go').click();
+    // Single tenant sessions can restore the last opened course at login.
+    const course = page.getByRole('button', { name: /门禁·广播专用课/ });
+    const back = page.getByRole('button', { name: /我的课程/ });
+    try {
+      await course.or(back).first().waitFor({ state: 'visible', timeout: 18000 });
+      if (await back.isVisible()) await back.click();
+      await course.click();
+    } catch (error) {
+      throw new Error(`课程列表未打开：${page.url()} · ${(await page.locator('body').innerText()).slice(0, 600)} · ${errors.join(' | ')}`, { cause: error });
+    }
+    await page.getByTestId('wb-tab-lesson').click();
+    await page.getByText('教学设计 · 按节课', { exact: true }).waitFor({ state: 'visible' });
+    if (errors.length) throw new Error(errors.join(' | '));
+    ok(true, 'Chromium 登录、打开已有课程并进入课次制作，正文可见且无未捕获异常');
+  } finally {
+    await browser.close();
+  }
+}
+
 function msSrc0() { return fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/MaterialStage.jsx'), 'utf8'); }
 async function main() {
   const PORT=await new Promise((resolve,reject)=>{
@@ -567,6 +597,8 @@ async function main() {
     ok(!/约 20-60 秒/.test(msSrc) && /extractEta/.test(msSrc) && /extractSec/.test(msSrc), '提取按钮：写死的 20-60 秒已换成动态预计 + 真实已用秒数');
     // 2026-09-19 文案更新（事故：老师看着「仍在进行」干等 225 秒，其实单子在排队）：超时仍如实改口，并指向任务台的排队状态
     ok(/比预计久/.test(msSrc) && /「排队中」= 还没轮到执行/.test(msSrc), '超过预计时诚实改口（不假装仍在区间内），并指明「排队中」不是卡住');
+
+    if (process.env.YUKE_VERIFY_WORKBENCH_BROWSER === '1') await verifyWorkbenchInBrowser();
 
     // 2026-09-19 退出登录（老师：登过管理员码之后打开地址直接进管理员页，回不到邀请码登录页——界面上从来没有退出入口）
     {

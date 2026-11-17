@@ -2,7 +2,7 @@
 // Lecture context is scoped to current artifacts. Cached whole-course facts and
 // graph nodes have no source-version proof and must not become mandatory facts.
 const { isArtifactConfirmed } = require('../v2/contracts');
-const { getArtifactLessonNumber } = require('../v2/artifact-lesson');
+const { getArtifactLessonNumber, pickLatestArtifactByLesson } = require('../v2/artifact-lesson');
 const list = value => Array.isArray(value) ? value : [];
 function policy() {
   return require('fs').readFileSync(require('path').join(__dirname, '../../../prompts/lecture-context.md'), 'utf8').replace(/\r\n/g, '\n').trim();
@@ -13,6 +13,18 @@ function latest(artifacts, type, lessonNumber) {
     .sort((a, b) => Number(b.id) - Number(a.id))[0] || null;
 }
 function valid(artifact) { return Boolean(artifact && isArtifactConfirmed(artifact) && !artifact.dirty); }
+function latestLecture(artifacts, lessonNumber) {
+  const scoped = list(artifacts).filter(a => getArtifactLessonNumber(a) === Number(lessonNumber));
+  return pickLatestArtifactByLesson(scoped, 'lecture_final', 'lecture', lessonNumber);
+}
+function assertLatestLectureRevision(artifacts, item, expectedRevision) {
+  const scoped = list(artifacts).filter(a => Number(a?.notebookId) === Number(item.notebookId));
+  const current = latestLecture(scoped, getArtifactLessonNumber(item));
+  const revision = current && require('./artifact-revision.service').version(current);
+  if (revision !== expectedRevision) {
+    throw Object.assign(new Error('本节讲稿已保存或修改，已保留当前版本，请刷新后查看。'), { code: 'LECTURE_TARGET_CHANGED' });
+  }
+}
 function rowTitle(row) { return String(row?.content || row?.title || row?.topic || '').trim(); }
 function buildDetails({ notebook = {}, artifacts = [], lessonNumber }) {
   const ln = Number(lessonNumber) || 0;
@@ -89,4 +101,4 @@ function boundLecture(artifacts, payload, lessonNumber) {
   // currentScript/priorDraft may contain unsaved teacher edits of this exact base.
   return artifact;
 }
-module.exports = { build, buildDetails, latest, valid, evidenceText, bindingFor, boundLecture };
+module.exports = { build, buildDetails, latest, valid, latestLecture, assertLatestLectureRevision, evidenceText, bindingFor, boundLecture };

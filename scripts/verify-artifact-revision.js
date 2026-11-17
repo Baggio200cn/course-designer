@@ -33,6 +33,21 @@ async function run(db, name) {
     await assert.rejects(async () => db.updateArtifact(a.id, { content: { text: 'stale' } }, { expectedRevision: v }), /正文已变化/);
   }
   console.log(name + ': 8 stages; manual save, history, protected paths, cross-course and stale CAS passed');
+  const newLecture = { notebookId: nb.id, stage: 'lecture', type: 'lecture_final',
+    content: { finalScript: '候选讲稿' }, metadata: { lessonNumber: 11 } };
+  const contenders = await Promise.allSettled([1, 2].map(async attempt =>
+    db.createArtifact({ ...newLecture, title: '候选 ' + attempt }, { expectedLatestLectureRevision: null })));
+  assert.equal(contenders.filter(result => result.status === 'fulfilled').length, 1, 'two batches must not each create the missing lecture');
+  const rejected = contenders.find(result => result.status === 'rejected');
+  assert.equal(rejected?.reason.code, 'LECTURE_TARGET_CHANGED');
+  const created = contenders.find(result => result.status === 'fulfilled').value;
+  const baseline = await db.getArtifactById(created.id);
+  const priorVersion = svc.version(baseline);
+  await db.updateArtifact(created.id, { content: { finalScript: '老师已修改' } });
+  await assert.rejects(async () => db.createArtifact(newLecture, { expectedLatestLectureRevision: priorVersion }),
+    { code: 'LECTURE_TARGET_CHANGED' });
+  assert.equal((await db.getArtifactById(created.id)).content.finalScript, '老师已修改');
+  console.log(name + ': conditional lecture insert preserves concurrent and edited drafts');
   const a = await db.createArtifact({ notebookId: nb.id, stage: 'lecture', type: 'lecture_final', content: { finalScript: 'Read generation_time_seconds without changing its meaning.' }, metadata: { lessonNumber: 9 } });
   const p = { notebookId: nb.id, stage: 'lecture', lessonNumber: 9, artifactId: a.id, version: svc.version(a), path: ['finalScript'], instruction: 'Make this easier to read.' };
   const provider = require('../src/main/api/provider-config');

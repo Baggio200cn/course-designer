@@ -66,6 +66,16 @@ function latest(items, type, lessonNumber) {
   return list(items).filter(a => a.type === type && a.status !== 'deleted' && getArtifactLessonNumber(a) === Number(lessonNumber))
     .sort((a,b) => Number(b.id) - Number(a.id))[0] || null;
 }
+function scheduleTiming(artifacts, lessonNumber) {
+  const context = require('./lecture-context.service');
+  const schedule = context.latest(artifacts, 'schedule_table');
+  if (!context.valid(schedule)) return null;
+  const minutes = list(schedule.content?.schedule).find(row => Number(row.session) === Number(lessonNumber))?.durationMinutes;
+  return Number.isSafeInteger(minutes) && minutes > 0 ? { artifactId: schedule.id, minutes } : null;
+}
+function timingMismatch(timingBasis, budget) {
+  return timingBasis && budget.totalMinutes != null && Math.abs(budget.totalMinutes - timingBasis.minutes) > 0.01;
+}
 function buildPreparation({ notebook, artifacts, lessonNumber, speechOptions }, retrievedPages) {
   const ppt = latest(artifacts, 'ppt_outline', lessonNumber);
   const design = latest(artifacts, 'design_doc', lessonNumber);
@@ -79,7 +89,7 @@ function buildPreparation({ notebook, artifacts, lessonNumber, speechOptions }, 
   const outline = pages.map((p, i) => {
     const rawContent = p.keyContent || p.bullets;
     const content = (Array.isArray(rawContent) ? rawContent : rawContent ? [rawContent] : []).map(text).filter(Boolean);
-    const hits = retrievedPages ? retrievedPages[i] : Object.fromEntries(Object.keys(ROLES).map(role=>[role,retrieval.retrieveForLesson(materialsForRole(materials,role), pageQuery(p, 0), pageOptions(pages.length,role))]));
+    const hits = retrievedPages ? retrievedPages[i] || {} : Object.fromEntries(Object.keys(ROLES).map(role=>[role,retrieval.retrieveForLesson(materialsForRole(materials,role), pageQuery(p, 0), pageOptions(pages.length,role))]));
     const sources = collectSources(hits,materials), hasKnowledge=sources.some(s=>s.roles.includes('content'));
     return { pageNumber: Number(p.pageNumber) || i + 1, title: text(p.title) || `第${i+1}页`, content,
       speakingPlan: '结合全篇，首次实质讲解的术语、概念或方法用白话和有出处的例子讲清；前文已解释的只简短承接，不重复定义、步骤和类比。本页展开新应用、条件或易错点，再衔接下一页。',
@@ -87,15 +97,11 @@ function buildPreparation({ notebook, artifacts, lessonNumber, speechOptions }, 
       request: hasKnowledge ? '' : `请补充“${text(p.title) || content[0] || '本页主题'}”的概念定义、步骤或可核对实例（教材节选、操作手册正文或官方资料链接）；案例和边界约束不能代替缺失的知识正文。` };
   });
   const lectureContext = require('./lecture-context.service');
-  const schedule = lectureContext.latest(artifacts, 'schedule_table');
-  const scheduledMinutes = lectureContext.valid(schedule)
-    ? list(schedule.content?.schedule).find(row => Number(row.session) === Number(lessonNumber))?.durationMinutes : null;
-  const hasScheduledMinutes = Number.isSafeInteger(scheduledMinutes) && scheduledMinutes > 0;
-  const timingBasis = hasScheduledMinutes ? { artifactId: schedule.id, minutes: scheduledMinutes } : null;
+  const timingBasis = scheduleTiming(artifacts, lessonNumber);
   const sourceFingerprint = hash({ ...(timingBasis ? { timingBasis } : {}), courseFacts:notebook?.courseFacts || null, context:require('./lecture-context.service').build({notebook,artifacts,lessonNumber}), ppt: { id:ppt?.id, content:require('./product-lineage.service').withoutReceipts(ppt?.content), confirmed:ppt?.confirmed, dirty:ppt?.dirty }, design: { id:design?.id, content:require('./product-lineage.service').withoutReceipts(design?.content), confirmed:design?.confirmed, dirty:design?.dirty }, materials:materials.map(m => ({name:m.fileName,text:m.text,tags:library.deriveTags(m)})), dependencies:plan.dependencies,warnings:plan.warnings,evidence:outline.map(p=>({pageNumber:p.pageNumber,sources:p.sources})) });
   const speechBudget = require('./lecture-speech-budget.service').build(design?.content || {}, speechOptions);
-  if (hasScheduledMinutes && speechBudget.totalMinutes != null && Math.abs(speechBudget.totalMinutes - scheduledMinutes) > 0.01) {
-    blocking.push(`进度表指定本节 ${scheduledMinutes} 分钟，教学设计合计 ${speechBudget.totalMinutes} 分钟。请先修订并确认教学设计。`);
+  if (timingMismatch(timingBasis, speechBudget)) {
+    blocking.push(`进度表指定本节 ${timingBasis.minutes} 分钟，教学设计合计 ${speechBudget.totalMinutes} 分钟。请先修订并确认教学设计。`);
   }
   const contextDetails = lectureContext.buildDetails({notebook,artifacts,lessonNumber});
   const lineage = require('./lecture-lineage.service').capture({notebook, ppt, design, materials, outline,
@@ -114,8 +120,15 @@ function pageOptions(pageCount,role='content') {
 function prepare(args) { return buildPreparation(args); }
 async function prepareAsync(args) {
   const ppt = latest(args.artifacts, 'ppt_outline', args.lessonNumber);
+  const design = latest(args.artifacts, 'design_doc', args.lessonNumber);
   const pages = list(ppt?.content?.pptPages).length ? ppt.content.pptPages : list(ppt?.content?.pages);
   const materials = materialPlan(args.notebook,args.artifacts,args.lessonNumber).materials;
+  const valid = require('./lecture-context.service').valid;
+  const timingBasis = scheduleTiming(args.artifacts, args.lessonNumber);
+  if (!pages.length || !valid(ppt) || !valid(design) || !materialsForRole(materials, 'content').length ||
+      (timingBasis && timingMismatch(timingBasis, require('./lecture-speech-budget.service').build(design.content, args.speechOptions)))) {
+    return buildPreparation(args, []);
+  }
   const hits = new Array(pages.length);
   let next = 0;
   // Bound simultaneous query embeddings; the retrieval layer reuses stored material vectors

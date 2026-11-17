@@ -302,6 +302,23 @@ function normalizeDesign(parsed, ctx = {}) {
     approach: String(assessment.approach || '').trim() || '过程考核为主，终结性评价为辅',
     components,
   };
+  if (ctx.candidateAuthority) {
+    const confirmed = ctx.candidateAuthority.confirmedAssessment;
+    const approved = Array.isArray(confirmed?.components) ? confirmed.components.filter(c => c?.name) : [];
+    const qualitative = text => String(text || '').replace(/[（(][^（）()]*\d+(?:\.\d+)?\s*[%％][^（）()]*[）)]/g, '')
+      .replace(/(?:权重|占比|占|计分比例)\s*[:：]?\s*\d+(?:\.\d+)?\s*[%％]/g, '')
+      .replace(/\d+(?:\.\d+)?\s*[%％]/g, '').trim();
+    finalAssessment.approach = approved.length
+      ? confirmed.approach || '依据已确认的课程考核框架。'
+      : '依据课堂表现与任务产物进行评价。正式考核权重待教师确定。';
+    finalAssessment.components = approved.length ? approved.map(c => ({
+      name: c.name, criteria: c.criteria || '',
+      ...(c.weight != null && c.weight !== '' && Number.isFinite(Number(c.weight)) ? { weight: Number(c.weight) } : {}),
+    })) : (Array.isArray(assessment.components) ? assessment.components : []).filter(c => c?.name).slice(0, 5)
+      .map(c => ({ name: qualitative(c.name), criteria: qualitative(c.criteria) }))
+      .filter(c => c.name);
+    components = finalAssessment.components;
+  }
 
   // 思政元素
   const ideologicalElements = arr(safe.ideologicalElements, 6);
@@ -327,7 +344,8 @@ function normalizeDesign(parsed, ctx = {}) {
         teachingObjectives.skill.length +
         teachingObjectives.emotion.length,
       methodsCount: teachingMethods.length,
-      assessmentTotalWeight: components.reduce((s, c) => s + c.weight, 0),
+      assessmentTotalWeight: ctx.candidateAuthority && !components.some(c => c.weight != null)
+        ? null : components.reduce((s, c) => s + (c.weight ?? 0), 0),
       ideologicalCount: ideologicalElements.length,
       lessonTotalHours: lessonMeta.totalHours,
       lessonHoursWarnings: lessonMeta.hoursWarnings,
@@ -498,7 +516,41 @@ function buildScheduleHint(scheduleData, lessonNumber) {
   return '';
 }
 
-async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = null, courseContext = {}, notebook = null, teacherInstruction = '', courseMaterials = [] }) {
+function designFailure(stage, error, parseFailures = []) {
+  const message = String(error?.message || error?.error || error || '');
+  const known = /\b(?:MOMA_(?:UPSTREAM|RESPONSE|TRUNCATED)|TIMEOUT|NETWORK_ERROR|QUOTA_EXCEEDED|GENERATION_CANCELLED|CWC_DESIGN_WRONG_LESSON)\b/;
+  const code = String(error?.code || '').match(known)?.[0] || message.match(known)?.[0] || ({
+    boot: 'DESIGN_BOOT_FAILED', prepare: 'DESIGN_PREPARATION_FAILED', ai: 'DESIGN_PROVIDER_FAILED',
+    parse: 'DESIGN_JSON_INVALID', normalize: 'DESIGN_NORMALIZE_FAILED', save: 'DESIGN_SAVE_FAILED',
+    readback: 'DESIGN_READBACK_FAILED',
+  })[stage] || 'DESIGN_FAILED';
+  const diagnostic = { stage, code };
+  const status = Number(error?.statusCode || error?.status || message.match(/\bHTTP\s+(\d{3})\b/i)?.[1]);
+  if (Number.isInteger(status) && status >= 400 && status <= 599) diagnostic.httpStatus = status;
+  if (parseFailures.length) diagnostic.attempts = parseFailures.map(attempt => ({
+    attempt: Number(attempt.attempt) || 0,
+    responseChars: Number(attempt.chars) || 0,
+    truncated: attempt.finishReason === 'length',
+  }));
+  return diagnostic;
+}
+
+function refreshCourseTitles(value, scheduled, history = []) {
+  const titles = new Map(scheduled.map(r => [r.lesson, r.title]));
+  const known = new Set(titles.values());
+  const aliases = history.filter(Boolean).map(row => [String(row.title || '').trim(), titles.get(Number(row.session ?? row.lessonNumber))])
+    .filter(([before, after]) => before.length > 3 && after && !known.has(before))
+    .sort(([a], [b]) => b.length - a.length);
+  function replace(item) {
+    if (typeof item === 'string') return aliases.reduce((text, [before, after]) => text.replaceAll(before, after), item);
+    if (Array.isArray(item)) return item.map(replace);
+    if (item && typeof item === 'object') return Object.fromEntries(Object.entries(item).map(([key, part]) => [key, replace(part)]));
+    return item;
+  }
+  return replace(value);
+}
+
+async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = null, courseContext = {}, notebook = null, teacherInstruction = '', courseMaterials = [], candidateAuthority = null }) {
   if (!aiClient || typeof aiClient.chatJson !== 'function') {
     return { success: false, error: '未提供有效的 AI 客户端（缺少 chatJson 方法）' };
   }
@@ -522,7 +574,15 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
   // 2026-09-28：五段法仅限广纺织（school / 课程名 / course-profile 判定，见 shared/teaching-mode）
   const fivePhase = isFivePhaseCourse({ school: courseContext.school, courseName, domain: courseContext.domain, normPack: courseContext.normPack });
   // 五段课程沿用 design.md（逐字不变）；其它课程用 design-flexible.md（环节自拟，无五段模板）
-  const systemPrompt = loadPrompt(fivePhase ? 'design' : 'design-flexible');
+  const savedPrompt = loadPrompt(fivePhase ? 'design' : 'design-flexible');
+  const systemPrompt = candidateAuthority ? savedPrompt.split('\n')
+    .filter(line => !line.includes('weight 总和'))
+    .join('\n').replace(/"weight": \d+,\s*/g, '') : savedPrompt;
+  const scheduled = (scheduleData?.schedule || []).map(r => ({
+    lesson: Number(r.session), title: String(r.content || r.topic || r.title || '').trim(),
+  }));
+  const priorTitle = scheduled.find(r => r.lesson === Number(lessonMeta.lessonNumber) - 1)?.title;
+  const nextTitle = scheduled.find(r => r.lesson === Number(lessonMeta.lessonNumber) + 1)?.title;
   // T8 修复（2026-05-17）：1 学时 = N 分钟由老师按学校标准配置，无兜底（H14 反模板化）
   const minutesPerHour = Number(courseContext.minutesPerHour) || 0;
   if (minutesPerHour <= 0) {
@@ -662,8 +722,12 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
         '- inClass.phases 由你按本节内容与老师进度表指定的授课方式自拟 3-6 个教学环节，环节名自定、贴合本节真实活动；不要套用任何固定环节模板或单字动作前缀',
         `- 各环节时长加起来 = ${totalMin} 分钟（教学过程加起来 = 本节时长）`,
       ]),
-    '- 单段时长 ≤ 30 分钟（学生注意力极限，超过必须拆分）',
-    '- assessment.components 的 weight 总和必须 = 100',
+    candidateAuthority ? '- 教材或老师给出分段时间表时逐段采用；35 分钟的自主实操须包含教师巡视或中间检查。'
+      : '- 单段时长 ≤ 30 分钟（学生注意力极限，超过必须拆分）',
+    ...(candidateAuthority ? [
+      '- 课程考核权重只可由软件从已确认课程考核框架写入。输出 assessment.components 仅写 name 与可观察的定性 criteria。全文禁止设定、推断或举例任何考核占比、计分比例或权重数字。',
+      `- 课程衔接的唯一依据是已确认课表。上一节：${priorTitle || '无'}。下一节：${nextTitle || '无，本节作课程收束'}。旧教材、旧资料中的课程标题与衔接一律不用。若回顾上一节或预告下一节，逐字使用这里的标题。`,
+    ] : ['- assessment.components 的 weight 总和必须 = 100']),
     '- ideologicalElements 必须 2-4 条',
     `- preClass.tasks 是【本节】课前任务，不是整学期；postClass.homework 是【本节】课后`,
     '',
@@ -684,13 +748,15 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
       maxTokens: 12000,
     });
   } catch (e) {
-    return { success: false, error: `AI 调用失败：${e.message}` };
+    return { success: false, error: `AI 调用失败：${e.message}`,
+      ...(candidateAuthority ? { diagnostic: designFailure('ai', e) } : {}) };
   }
   if (!got.ok) {
-    return { success: false, error: got.error, raw: got.raw, parseAttempts: got.attempts, parseFailures: got.parseFailures };
+    return { success: false, error: got.error, raw: got.raw, parseAttempts: got.attempts, parseFailures: got.parseFailures,
+      ...(candidateAuthority ? { diagnostic: designFailure('parse', got.error, got.parseFailures) } : {}) };
   }
   const rawText = got.raw;
-  const parsed = got.parsed;
+  const parsed = candidateAuthority ? refreshCourseTitles(got.parsed, scheduled, candidateAuthority.historicalLessons) : got.parsed;
 
   const design = normalizeDesign(parsed, {
     textbook: courseContext.textbook,
@@ -699,7 +765,12 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
     // 吕老师反馈(2026-06)：逻辑闭环图"环节用时总数对不上"——把本节总分钟数传入，校正 5 段用时精确加总
     totalMin,
     fivePhase,   // 2026-09-28：非广纺织课程保留 AI 自拟环节，不再重排成 5 段
+    candidateAuthority,
   });
+  if (candidateAuthority && nextTitle) {
+    const next = `下一节课为《${nextTitle}》。`;
+    if (!design.postClass.feedback.includes(nextTitle)) design.postClass.feedback = [design.postClass.feedback, next].filter(Boolean).join('\n');
+  }
 
   // v4.3.3 Codex Round 10 P1.2：data.product 是新主路径 · design 保留作 legacy alias
   return { success: true, data: { product: design, design, supplied, raw: rawText, parseAttempts: got.attempts, parseFailures: got.parseFailures } };
@@ -937,6 +1008,8 @@ module.exports = {
 };
 
 module.exports.buildScheduleHint = buildScheduleHint;
+module.exports.designFailure = designFailure;
+module.exports.refreshCourseTitles = refreshCourseTitles;
 
 function projectCourseContext(content) {
   const resources = content?.courseResources || {};

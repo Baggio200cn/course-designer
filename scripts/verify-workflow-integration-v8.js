@@ -2694,7 +2694,7 @@ await test('行为 · 簇D lessonFacts 单一事实源（Codex②：学时/考�
   assert(/严禁改动|禁止.*编造/.test(block), 'facts 块应含禁编造提示');
   // 讲稿（2026-10-04 起专题讲义：生成入口注入课程级事实块，考核 / 平台 / 身份只许引用）+ 报告 已引用 facts
   const lec = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', 'lesson.handlers.js'), 'utf8');
-  assert(/const _ln = lessonMeta\.lessonNumber/.test(lec) && /courseFactsTextFor\(notebook, _ln, allArtifacts\)/.test(lec), '讲稿生成应按当前课次和同库产物注入课程级事实块');
+  assert(/const _ln = (?:Number\()?lessonMeta\.lessonNumber/.test(lec) && /courseFactsTextFor\(notebook, _ln, allArtifacts\)/.test(lec), '讲稿生成应按当前课次和同库产物注入课程级事实块');
   const rep = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'services', 'report.service.js'), 'utf8');
   assert(/buildFactsPromptBlock/.test(rep), '报告生成应注入权威事实块');
 });

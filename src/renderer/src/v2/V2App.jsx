@@ -3547,7 +3547,7 @@ export default function V2App() {
         ...phases.map((p, i) => `  第${i + 1}段 ${p.phase} · ${p.duration || '—'}`),
         '',
         '【考核维度】',
-        ...components.map((c) => `  ${c.name}：${c.weight}%`),
+        ...components.map((c) => `  ${c.name}：${c.weight == null || c.weight === '' ? '待教师确定' : c.weight + '%'}`),
         '',
         '【思政元素】',
         (d.ideologicalElements || []).join('；') || '—',

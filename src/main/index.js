@@ -759,6 +759,15 @@ async function upsertStageArtifact(notebookId, options = {}) {
           confirmedAt: options.confirmed ? new Date().toISOString() : null
         }
   };
+  // A newly saved batch candidate has just been rebound to the exact current
+  // design under the transactional pptBatchScope guard. Do not inherit the
+  // replaced draft's stale-source flag; this is still an unconfirmed draft.
+  // Ordinary editor saves deliberately keep their existing dirty semantics.
+  if (options.pptBatchScope && options.type === 'ppt_outline' && options.stage === 'ppt' && !options.confirmed) {
+    patch.dirty = false;
+    patch.dirtyReason = null;
+    patch.dirtyAt = null;
+  }
   // 2026-05-17 v4.2.0：metadata 透传（之前漏，导致 ppt_outline 无节课信息，confirm 学时验证误报）
   if (options.metadata && typeof options.metadata === 'object') {
     patch.metadata = options.metadata;
@@ -802,13 +811,14 @@ async function upsertStageArtifact(notebookId, options = {}) {
       for (const key of ['parentArtifactId', 'sourceArtifactIds', 'sourceRefs']) {
         if (!Object.prototype.hasOwnProperty.call(options, key)) delete updatePatch[key];
       }
-      artifact = await updateTrackedArtifact(refId, updatePatch);
-    } catch {
+      artifact = await updateTrackedArtifact(refId, updatePatch, options.pptBatchScope?{pptBatchScope:options.pptBatchScope}:{});
+    } catch (e) {
+      if(options.pptBatchScope)throw e;
       artifact = null;
     }
   }
   if (!artifact) {
-    artifact = await createTrackedArtifact(notebookId, patch);
+    artifact = await createTrackedArtifact(notebookId, patch, options.pptBatchScope?{pptBatchScope:options.pptBatchScope}:{});
   }
   if (refKey) {
     await db.upsertWorkflowState(notebookId, {
@@ -820,16 +830,16 @@ async function upsertStageArtifact(notebookId, options = {}) {
   return artifact;
 }
 
-async function createTrackedArtifact(notebookId, patch = {}) {
+async function createTrackedArtifact(notebookId, patch = {}, options = {}) {
   return artifactTracker
-    ? artifactTracker.create(notebookId, patch)
-    : await db.createArtifact({ notebookId, ...patch });
+    ? artifactTracker.create(notebookId, patch, options)
+    : await db.createArtifact({ notebookId, ...patch }, options);
 }
 
-async function updateTrackedArtifact(artifactId, patch = {}) {
+async function updateTrackedArtifact(artifactId, patch = {}, options = {}) {
   return artifactTracker
-    ? artifactTracker.update(artifactId, patch)
-    : await db.updateArtifact(artifactId, patch);
+    ? artifactTracker.update(artifactId, patch, options)
+    : await db.updateArtifact(artifactId, patch, options);
 }
 
 function summarizeLectureDrafts(drafts) {

@@ -6,7 +6,7 @@ const sharp = require('sharp');
 const { isContentDiagram } = require('../services/diagram-renderer.service');
 
 // Only layout geometry lives here. Palette, fonts, margins and image placement are teacher-confirmed.
-async function addReferenceSlides(pptx, pages, theme, notesFor = () => '', log = []) {
+async function addReferenceSlides(pptx, pages, theme, log = []) {
   themeTools.requireTheme(theme);
   const style = themeTools.exportStyle(theme);
   const margin = 13.333 * theme.marginPercent / 100;
@@ -95,7 +95,6 @@ async function addReferenceSlides(pptx, pages, theme, notesFor = () => '', log =
         slide.addImage({ ...imageInput, ...fitted, objectName: diagram ? 'yk-diagram' : 'yk-image' });
         if (caption) slide.addText(caption, { ...textOptions, objectName: 'yk-image-caption', x: box.x, y: fitted.y + fitted.h + .05, w: box.w, h: captionH - .05, align: 'center', fontFace: style.bodyFont, fontSize: 14, color: style.title });
       }
-      slide.addNotes(notesFor(page));
       log.push({ slideNo: log.length + 1, srcIndex: page._srcIndex, title: page.title, route: cover ? 'cover' : diagram ? 'diagram' : 'bullet', chunk: { index, count: chunks.length }, themeFingerprint: theme.fingerprint });
     });
   }

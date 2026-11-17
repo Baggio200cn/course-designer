@@ -627,7 +627,7 @@ class DatabaseManagerPg {
     return this._docs(q, `SELECT doc FROM artifacts WHERE tenant = $1 AND ${conds.join(' AND ')} ORDER BY seq`, p);
   }
 
-  async createArtifact(artifactData = {}) {
+  async createArtifact(artifactData = {}, options = {}) {
     const now = new Date().toISOString();
     const item = {
       id: Date.now() + Math.floor(Math.random() * 10000),
@@ -667,8 +667,22 @@ class DatabaseManagerPg {
       updatedAt: now
     };
     return this._tx(async (q) => {
+      const lectureWrite = item.type === 'lecture_final' && item.stage === 'lecture';
+      const pptSourceWrite = (item.type === 'ppt_outline' && item.stage === 'ppt') || (item.type === 'design_doc' && item.stage === 'design');
+      if ((lectureWrite || pptSourceWrite) && numOrNull(item.notebookId) !== null) {
+        // Missing targets have no artifact row to lock. Ordinary source/target
+        // writers take the same notebook lock as the guarded batch save.
+        await this._findById(q, 'notebooks', item.notebookId, true);
+      }
+      if (options.pptBatchScope) {
+        const rows=await this._docs(q,'SELECT doc FROM artifacts WHERE tenant=$1 AND notebook_id=$2 ORDER BY seq FOR UPDATE',[this.tenant,item.notebookId]);
+        require('../services/ppt-batch-write-guard.service').assertPptBatchScope(rows,item,options.pptBatchScope);
+      }
       // 本体写入闸：hard 违反抛错 → 事务里什么都没写
       const others = await this._artifactsForOntology(q, item);
+      if (lectureWrite && Object.hasOwn(options, 'expectedLatestLectureRevision')) {
+        require('../services/lecture-context.service').assertLatestLectureRevision(others, item, options.expectedLatestLectureRevision);
+      }
       require('../v2/ontology').enforceOnWrite(item, others);
       await this._insertWithRetry(q, 'artifacts', item.id, (aid) => {
         item.id = aid;
@@ -682,6 +696,13 @@ class DatabaseManagerPg {
     const result = await this._tx(async (q) => {
       const stageScope=options.stageUnitScope;
       const scopeBook=stageScope?await this._findById(q,'notebooks',stageScope.notebookId,true):null;
+      // Lock source and target in notebook -> artifact order, including normal
+      // editor saves, so a new design cannot slip between CAS and persistence.
+      if (!stageScope) {
+        const peek=await this._findById(q,'artifacts',artifactId);
+        if (peek && ((peek.type==='ppt_outline' && peek.stage==='ppt') || (peek.type==='design_doc' && peek.stage==='design')))
+          await this._findById(q,'notebooks',peek.notebookId,true);
+      }
       const current = await this._findById(q, 'artifacts', artifactId, true);
       if (!current) {
         throw new Error('Artifact not found');
@@ -744,6 +765,10 @@ class DatabaseManagerPg {
       };
       // 本体写入闸：hard 违反 → 抛错 → 事务回滚，内存磁盘都不动
       const others = await this._artifactsForOntology(q, nextArtifact);
+      if (options.pptBatchScope) {
+        const rows=await this._docs(q,'SELECT doc FROM artifacts WHERE tenant=$1 AND notebook_id=$2 ORDER BY seq FOR UPDATE',[this.tenant,current.notebookId]);
+        require('../services/ppt-batch-write-guard.service').assertPptBatchScope(rows,nextArtifact,options.pptBatchScope);
+      }
       require('../v2/ontology').enforceOnWrite(nextArtifact, others);
       await this._updateRow(q, 'artifacts', strictId(artifactId), this._artifactCols(nextArtifact));
       if(stageScope && options.invalidateStageUnits){

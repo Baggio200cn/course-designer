@@ -55,7 +55,7 @@ async function main() {
     const ppt = new PptxGenJS(); ppt.layout = 'LAYOUT_WIDE';
     const points = Array.from({ length: 12 }, (_, i) => `证据条目${i + 1}：必须保留原文的条件、单位与步骤，不能为了视觉效果删除内容。`);
     const pages = [{ title: '主题与内容保真', subtitle: '真实文字层', keyContent: points, imagePath, imageCaption: '图注：示例容器，仅作教学演示', _srcIndex: 0 }];
-    await addReferenceSlides(ppt, pages, dark, () => '备注依据', []);
+    await addReferenceSlides(ppt, pages, dark);
     const filename = path.join(tmp, layout + '.pptx'); await ppt.writeFile({ fileName: filename });
     const zip = await JSZip.loadAsync(fs.readFileSync(filename));
     const slides = await Promise.all(Object.keys(zip.files).filter(n => /^ppt\/slides\/slide\d+\.xml$/.test(n)).map(n => zip.file(n).async('string')));

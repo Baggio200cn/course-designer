@@ -25,7 +25,7 @@ class MomaCourseClient extends ArkCourseClient {
     const visual = this.purpose === 'visual_world';
     const body = { model, messages, max_tokens: maxTokens };
     // MoMA DeepSeek visual trial: low effort still returned reasoning tokens; scope only this tested model/purpose.
-    if ((visual || this.purpose === 'micro_planner') && model === 'deepseek-v4-pro-fy') body.reasoning_effort = 'low';
+    if (!options.disableThinking && (visual || this.purpose === 'micro_planner') && model === 'deepseek-v4-pro-fy') body.reasoning_effort = 'low';
     // CWC design diagnostic: this gateway accepts low and still reports reasoning tokens.
     // Bound generation thinking at the shared adapter; the independent judge is unchanged.
     if (model === 'kimi-k3' && this.purpose !== 'judge' && !visual) body.reasoning_effort = 'low';
@@ -33,6 +33,7 @@ class MomaCourseClient extends ArkCourseClient {
     // Omit the optional sampling knob for this exact gateway model; retain its default.
     if (model !== 'kimi-k3' && Number.isFinite(options.temperature)) body.temperature = options.temperature;
     if (options.responseFormat === true || options.responseFormat === 'json_object') body.response_format = { type: 'json_object' };
+    if (options.disableThinking && model === 'deepseek-v4-pro-fy') body.thinking = { type: 'disabled' };
     // This gateway/model combination is tested separately; never apply vendor flags to other models.
     if (structured && model === 'deepseek-v4-pro-fy') {
       body.thinking = { type: 'disabled' };
@@ -62,11 +63,11 @@ class MomaCourseClient extends ArkCourseClient {
     return content;
   }
 
-  async chatJson({ systemPrompt, userPrompt, maxTokens = 8000, temperature, responseFormat }) {
+  async chatJson({ systemPrompt, userPrompt, maxTokens = 8000, temperature, responseFormat, disableThinking }) {
     return this.request([
       { role: 'system', content: injectBaseline(systemPrompt) },
       { role: 'user', content: userPrompt },
-    ], maxTokens, this.endpointId, { temperature, responseFormat });
+    ], maxTokens, this.endpointId, { temperature, responseFormat, disableThinking });
   }
 
   async chatVision({ systemPrompt, userPrompt, imageData, imageDataList, imageFormat = 'png', maxTokens = 800 }) {

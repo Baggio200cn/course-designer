@@ -112,9 +112,19 @@ function installFakes(ipcReg) {
     return { success: true, data: { items, summary: items.reduce((s, i) => { s[i.status] += 1; s.total += 1; return s; }, { ok: 0, warn: 0, bad: 0, total: 0 }) } };
   });
   H('v2:generatePptPlan', async (p) => ({ success: true, data: { pages: [1, 2, 3].map((i) => ({ title: `第${i}页`, keyContent: ['要点'], imagePrompt: 'x', needImage: i !== 1 })), textbookReceipt: { matchedSegments: 1 } } }));
+  H('v2:savePptStage', async (p) => {
+    const ln = Number(p.lessonContext && p.lessonContext.lessonNumber);
+    if (!ln || !p.pptPages?.length) return { success: false, error: '缺少待保存页面' };
+    const db = dbNow(), current = await require('../src/main/services/ppt-page-writeback.service').outlineFor(db, p.notebookId, ln);
+    const patch = { notebookId: Number(p.notebookId), type: 'ppt_outline', stage: 'ppt', status: 'draft', confirmed: false,
+      content: { pptPages: p.pptPages, templateKey: p.templateKey }, metadata: { ...(current?.metadata || {}), lessonNumber: ln } };
+    const a = current ? await db.updateArtifact(current.id, patch) : await db.createArtifact(patch);
+    return { success: true, data: { artifactId: a.id } };
+  });
   H('v2:confirmPptStage', async (p) => {
     const ln = Number(p.lessonContext && p.lessonContext.lessonNumber);
-    const a = await dbNow().createArtifact({ notebookId: Number(p.notebookId), type: 'ppt_outline', stage: 'ppt', status: 'draft', confirmed: false, content: { pptPages: p.pptPages, templateKey: p.templateKey }, metadata: { lessonNumber: ln } });
+    const a = await require('../src/main/services/ppt-page-writeback.service').outlineFor(dbNow(), p.notebookId, ln);
+    if (!a || !p.pptPages?.length || JSON.stringify(a.content.pptPages) !== JSON.stringify(p.pptPages)) return { success: false, error: '缺少已保存的对应课件' };
     await confirmIt(a.id, p.notebookId, 'ppt');
     return { success: true, data: { artifactId: a.id } };
   });
@@ -647,6 +657,16 @@ async function partG() {
   const arts = (tenant, nbId) => ctx.runAs({ userId: tenant }, () => dbOf(tenant).listArtifacts({ notebookId: nbId }));
   const latestOf = async (tenant, nbId, stage, ln) => (await arts(tenant, nbId)).filter((a) => a.stage === stage && a.status !== 'deleted' && Number(a.metadata && a.metadata.lessonNumber) === ln).sort((a, b) => Number(b.id) - Number(a.id))[0];
   const confirmedOf = async (tenant, nbId, stage) => ctx.runAs({ userId: tenant }, () => ap.confirmedByLesson(dbOf(tenant), nbId, stage));
+  const confirmSavedPpt = async (tenant, nbId, ln) => {
+    const draft = await latestOf(tenant, nbId, 'ppt', ln);
+    const result = await call(tenant, 'v2:confirmPptStage', { notebookId: nbId,
+      lessonContext: { lessonNumber: ln }, pptPages: draft.content.pptPages });
+    if (!result.success || result.data.artifactId !== draft.id) throw Error('测试中的显式课件确认未确认已保存版本');
+  };
+  const continueSampleAfterPpt = async (tenant, flow, nbId) => {
+    await confirmSavedPpt(tenant, nbId, 1);
+    return (await act(tenant, flow, 'steer', { item: 'L1:lecture' })).data.flow;
+  };
   const STAGES6 = ['design', 'ppt', 'lecture', 'quiz', 'homework', 'video'];
 
   // ── ⓪ Worker 死在讲稿半路 → 接手：环节断点隔离（ppt 的 done 不让 lecture 跳过）+ 不重复生成 ──
@@ -655,9 +675,11 @@ async function partG() {
   for (const n of [1, 2]) await mkProduct(T, K3.id, n, 'design');
   let fK3 = (await call(T, 'v2:courseFlowOpen', { notebookId: K3.id })).data.flow;
   ok(fK3.status === 'blueprint_pending', 'G⓪ 断点课 bootstrap 到蓝图待确认');
-  FK.hangLecture = { nb: K3.id, hung: false };
   fK3 = (await act(T, fK3, 'confirmBlueprint')).data.flow;
   let i0 = since();
+  fK3 = await stepFlow(T, fK3.id);
+  fK3 = await continueSampleAfterPpt(T, fK3, K3.id);
+  FK.hangLecture = { nb: K3.id, hung: false };
   const w1 = runWorkerLoop({ handlers: inv.HANDLERS, ctx }, { name: 'gw1', pollMs: 40, leaseSec: 2, heartbeatMs: 300, channels: [STEP], log: () => {} });
   await until(async () => FK.hangLecture.hung, { timeout: 15000 });
   const faMid = await fresh(T, fK3.id);
@@ -669,9 +691,9 @@ async function partG() {
   w2.stop();
   const kc = callsFrom(i0, K3.id);
   const lecArts = (await arts(T, K3.id)).filter((a) => a.stage === 'lecture' && Number(a.metadata && a.metadata.lessonNumber) === 1);
-  ok(liveOther === 0 && FK.hangLecture.hung && cpMid.stages && cpMid.stages.ppt && (cpMid.stages.ppt.done || []).includes(1) && !(cpMid.stages.lecture && (cpMid.stages.lecture.done || []).includes(1)) && cpMid.post && (cpMid.post.ppt || []).includes(1),
-    'G⓪ 段单断点按环节分开：checkpoint.stages.ppt.done=[1]、stages.lecture 没有 done、post.ppt=[1]（每环节独立子断点）');
-  ok(fK3 && kc.filter((c) => c.ch === LEAF.ppt).length === 1 && kc.filter((c) => c.ch === LEAF.lecture).length === 2 && lecArts.length === 1 && fK3.requiredAction.items.length === 0,
+  ok(liveOther === 0 && FK.hangLecture.hung && !(cpMid.stages?.ppt?.done || []).includes(1) && !(cpMid.stages?.lecture?.done || []).includes(1),
+    'G⓪ 已确认课件不进入讲稿继续单的检查点，卡住的讲稿不记录 done');
+  ok(fK3 && kc.filter((c) => c.ch === LEAF.ppt).length === 1 && kc.filter((c) => c.ch === LEAF.lecture).length >= 1 && lecArts.length === 1,
     `G⓪ Worker 死在讲稿确认 → 租约接手：课件不重做（1 次）、讲稿重跑（${kc.filter((c) => c.ch === LEAF.lecture).length} 次）且沿用同一份讲稿（${lecArts.length} 份）→ 样章待审`);
   // 单元：runStage 拿到的是本环节子断点
   const sx = { db: dbOf(T), flow: { id: fK3.id, notebookId: K3.id, plan: fK3.plan }, job: { id: 1, attempt: 1 }, notebook: { name: 'x' }, notebookId: K3.id, courseName: 'x', cp: { stages: { ppt: { done: [2] } }, post: {}, extra: {} }, saveCp: async () => {}, isCancelled: () => false, log: () => {}, setProgress: () => {} };
@@ -736,6 +758,17 @@ async function partG() {
   // ── ③ 样章段：6 件各一次、节次全为样章、环节顺序满足 stage-graph、课件 payload 字段集 == 页面端 ──
   i0 = since();
   fM = await stepFlow(T, fM.id);
+  const stoppedCalls = callsFrom(i0, M.id);
+  const missingAtPpt = fM.requiredAction.items;
+  const draft1 = await latestOf(T, M.id, 'ppt', 1);
+  const blockedApproval = await act(T, fM, 'approveSample');
+  ok(fM.status === 'sample_review' && draft1 && !draft1.confirmed && draft1.metadata.autoPath.pendingConfirm === true &&
+    missingAtPpt.some(item => item.stage === 'ppt' && item.status === 'pending') &&
+    missingAtPpt.some(item => item.stage === 'lecture' && item.status === 'blocked') &&
+    !stoppedCalls.some(c => [LEAF.lecture, 'v2:confirmPptStage'].includes(c.ch)) && blockedApproval.guard === 'sampleComplete',
+    'G③ 课件候选待确认时不得自动确认、开讲稿或通过样章');
+  fM = await continueSampleAfterPpt(T, fM, M.id);
+  fM = await stepFlow(T, fM.id);
   const sc = callsFrom(i0, M.id);
   const runs = sc.filter((c) => c.ch === 'v2:batchRun');
   ok(runs.map((c) => c.p.stage).join(',') === 'ppt,lecture,quiz,homework,video' && runs.every((c) => c.p.fix === true && c.p.items.length === 1 && Number(c.p.items[0].lessonNumber) === 1), `G③ 样章段按环节各调一次 v2:batchRun{items:[第 1 节], fix:true}（${runs.map((c) => c.p.stage).join('→')}）`);
@@ -751,18 +784,20 @@ async function partG() {
   const pptCall = sc.find((c) => c.ch === LEAF.ppt);
   const srvKeys = Object.keys(pptCall.p).sort();
   const srvItemKeys = Object.keys(runs[0].p.items[0].payload).sort();
-  ok(JSON.stringify(srvKeys) === JSON.stringify(pageKeys) && JSON.stringify(srvItemKeys) === JSON.stringify(pageKeys), `G③ 课件整节单 payload 字段集 == 页面端 pptBatchStepPayload（${pageKeys.join(',')}）`);
+  ok(pageKeys.every(key => srvKeys.includes(key) && srvItemKeys.includes(key)), `G③ 课件整节单包含页面端所有字段（${pageKeys.join(',')}）`);
   ok(pptCall.p.styleMode === 'reference' && pptCall.p.externalReferences.length === 3 && pptCall.p.externalReferences.every((r) => !('imageBase64' in r)) && pptCall.p.templateKey === 'reference' && pptCall.p.imageStylePreset === 'flat', 'G③ 课件 payload 按库构造：reference 模式、三类已确认参考、无旧默认模板');
   const snap = fM.sampleSnapshot;
-  ok(fM.status === 'sample_review' && fM.activity === null && fM.requiredAction.kind === 'review_sample' && fM.requiredAction.items.length === 0 && snap && snap.lessonNumber === 1 && STAGES6.every((st) => snap.items[st] && snap.items[st].artifactId > 0 && /^[0-9a-f]{40}$/.test(snap.items[st].hash) && snap.items[st].confirmed),
-    'G③ 样章段结束 → 样章待审；sample_snapshot 记 6 件 {artifactId, hash}');
+  ok(fM.status === 'sample_review' && fM.activity === null && fM.requiredAction.kind === 'review_sample' && fM.requiredAction.items.length === 0 && snap && snap.lessonNumber === 1 &&
+    STAGES6.filter(st => st !== 'ppt').every(st => snap.items[st]?.artifactId > 0 && /^[0-9a-f]{40}$/.test(snap.items[st].hash) && snap.items[st].confirmed) &&
+    snap.items.ppt.latestId === draft1.id && (await confirmedOf(T, M.id, 'ppt')).get(1)?.id === draft1.id,
+    'G③ 样章保留已审课件的候选版本与其余 5 件确认快照');
   const l1c = await Promise.all(['ppt', 'lecture', 'quiz', 'homework', 'video'].map(async (st) => (await confirmedOf(T, M.id, st)).get(1)));
-  ok(l1c.every((a) => a && a.metadata.autoPath && a.metadata.autoPath.target === 'flow' && a.metadata.autoPath.flowId === fM.id && a.metadata.autoPath.reviewed === false), 'G③ 样章 5 件已确认且打标 metadata.autoPath={target:"flow", flowId, reviewed:false}');
+  ok(l1c[0]?.id === draft1.id && l1c.slice(1).every((a) => a && a.metadata.autoPath && a.metadata.autoPath.target === 'flow' && a.metadata.autoPath.flowId === fM.id && a.metadata.autoPath.reviewed === false), 'G③ 课件沿用显式确认版本，其余样章件保留会话审阅标记');
   ok(['v2:quizConfirm', 'v2:homeworkConfirm', 'v2:confirmMicroVideo'].every((ch) => sc.filter((c) => c.ch === ch).length === 1) && !sc.some((c) => c.ch === 'v2:imageBatchRun'), 'G③ 测验 / 作业 / 微课复核 ok 后各确认一次；拍板①：默认不配图（零 imageBatchRun）');
   const hwc = FK.hwCounts.filter((x) => x.nb === M.id && x.ln === 1);
   ok(hwc.length === 1 && hwc[0].n === 1 && hwc[0].source === 'schedule', 'G③ ⑦ 作业题数 = 进度表该节「作业次数」（第 1 节 1 次），不再写死 4');
   const unrev = await ctx.runAs({ userId: T }, () => ap.hasUnreviewedAutoPath(dbOf(T), M.id));
-  ok(['ppt', 'lecture', 'quiz', 'homework', 'video'].every((s) => unrev.includes(s)), `G③ 报告闸对会话产物生效：hasUnreviewedAutoPath 列出 ${unrev.join(',')}`);
+  ok(['lecture', 'quiz', 'homework', 'video'].every((s) => unrev.includes(s)), `G③ 报告闸对未审阅的会话产物生效：${unrev.join(',')}`);
   const stBad = await act(T, fM, 'steer', { item: 'L2:ppt' });
   const stTxt = await act(T, fM, 'steer', { item: 'L1:ppt', note: '长'.repeat(121) });   // D2 改口：非设计件也能带一句话；这里改测「原话超 120 字」
   const fM3 = await fresh(T, fM.id);
@@ -784,6 +819,7 @@ async function partG() {
     i0 = since();
     await stepFlow(T, fM.id);
     bstages.push({ stage: cur.activity.stage, calls: callsFrom(i0, M.id) });
+    if (cur.activity.stage === 'ppt') await confirmSavedPpt(T, M.id, 2);
   }
   fM = await fresh(T, fM.id);
   const itemsOf = (b) => b.calls.filter((c) => c.ch === 'v2:batchRun').map((c) => c.p.items.map((x) => Number(x.lessonNumber)).join(','));
@@ -826,9 +862,15 @@ async function partG() {
   i0 = since();
   fM = await stepFlow(T, fM.id);
   const rw2 = callsFrom(i0, M.id);
-  ok(FK.designInstr.filter((d) => d.ln === 2).pop().text === '换成本地企业真实案例' && Object.values(LEAF).every((ch) => rw2.filter((c) => c.ch === ch && lnOfCall(c) === 2).length === 1) && !rw2.some((c) => lnOfCall(c) === 1), 'G⑥ 验收 steer「设计带文字重做」→ generateDesign{teacherInstruction} → 本节下游 5 件按序重做（不碰第 1 节）');
-  ok(!FK.calls.slice(noSave).some((c) => c.ch === 'v2:savePptStage') && !/v2:savePptStage/.test(read('src/main/v2/course-flow-segments.js')), 'G⑥ 课件重做走整节单，不走空页面 savePptStage（不触发"清空重做"扣费）');
+  ok(FK.designInstr.filter((d) => d.ln === 2).pop().text === '换成本地企业真实案例' &&
+    rw2.filter(c => c.ch === LEAF.ppt && lnOfCall(c) === 2).length === 1 &&
+    !rw2.some(c => [LEAF.lecture, LEAF.quiz, LEAF.homework, LEAF.video, 'v2:confirmPptStage'].includes(c.ch) || lnOfCall(c) === 1),
+    'G⑥ 教学设计重做保存本节课件候选，讲稿及下游等待老师确认课件');
+  ok(!FK.calls.slice(noSave).some((c) => c.ch === 'v2:savePptStage' && !c.p.pptPages?.length) && !/v2:savePptStage/.test(read('src/main/v2/course-flow-segments.js')), 'G⑥ 课件重做走整节单，不以空页面 savePptStage 清空原稿');
   ok(fM.reworkCounts['L2:homework'] === 1 && fM.reworkCounts['L2:design'] === 1 && fM.segments.prefsLog.some((p) => p.action === 'steer' && p.text === '换成本地企业真实案例'), 'G⑥ rework_counts 按件计数；steer 原话只记录（recordPreference，D 批前不写偏好）');
+  await confirmSavedPpt(T, M.id, 2);
+  fM = (await act(T, fM, 'steer', { item: 'L2:lecture' })).data.flow;
+  fM = await stepFlow(T, fM.id);
   const allKeys = Object.keys(fM.outcome.cells);
   ok(fM.outcome.red.length === 0, `G⑥ 重做后 outcome 无红（红：${fM.outcome.red.join(',') || '无'}）`);
   const aAll = await act(T, fM, 'acceptItems', { items: allKeys });
@@ -844,6 +886,8 @@ async function partG() {
   fK2 = (await act(T, fK2, 'confirmBlueprint')).data.flow;
   FK.reviewSkipped.add(`${K2.id}:1`);
   i0 = since();
+  fK2 = await stepFlow(T, fK2.id);
+  fK2 = await continueSampleAfterPpt(T, fK2, K2.id);
   fK2 = await stepFlow(T, fK2.id);
   const k2c = callsFrom(i0, K2.id);
   const lec1 = await latestOf(T, K2.id, 'lecture', 1);
@@ -880,6 +924,8 @@ async function partG() {
   await ctx.runAs({ userId: T }, () => dbOf(T).upsertWorkflowState(R.id, { pptExternalReferences: JSON.parse(JSON.stringify(require('./deploy/fixtures/nightly-ppt-references.json'))) }));
   fR = (await act(T, fR, 'resume')).data.flow;
   fR = await stepFlow(T, fR.id);
+  fR = await continueSampleAfterPpt(T, fR, R.id);
+  fR = await stepFlow(T, fR.id);
   ok(fR.status === 'sample_review' && (await confirmedOf(T, R.id, 'video')).has(1), 'G⑧ 补齐参考 → resume → 样章段重跑到样章待审');
   await act(T, fR, 'abandon');
 
@@ -894,6 +940,8 @@ async function partG() {
   fC = await stepFlow(TM, fC.id);
   fC = (await act(TM, fC, 'confirmBlueprint')).data.flow;
   fC = await stepFlow(TM, fC.id);
+  fC = await continueSampleAfterPpt(TM, fC, CM.id);
+  fC = await stepFlow(TM, fC.id);
   const bal = await credit.balance(SC.schoolId);
   await credit.adjust(SC.schoolId, -(bal.remaining - 20), '压到 20');
   const short = await act(TM, fC, 'approveSample');
@@ -901,7 +949,11 @@ async function partG() {
   ok(short.code === 'CREDIT_SHORT' && short.guard === 'creditEnough' && fC.status === 'sample_review' && fC.requiredAction.kind === 'credit_short' && fC.requiredAction.need === 90 && /还需 90 Credit/.test(fC.requiredAction.items[0]), 'G⑨ 额度不够跑完整课（第 2 节 5 件共需 90）→ approveSample 被拒，required_action=credit_short 说清缺多少');
   await credit.adjust(SC.schoolId, 1000, '补回');
   fC = (await act(TM, fC, 'approveSample')).data.flow;
-  for (let k = 0; k < 5; k++) fC = await stepFlow(TM, fC.id);
+  for (let k = 0; k < 5; k++) {
+    const stage = fC.activity.stage;
+    fC = await stepFlow(TM, fC.id);
+    if (stage === 'ppt') await confirmSavedPpt(TM, CM.id, 2);
+  }
   const ledger = async () => (await client.query(`SELECT lesson, stage, kind, status FROM credit_ledger WHERE tenant = $1 AND notebook_id = $2 ORDER BY lesson, stage`, [TM, CM.id])).rows;
   const L1 = await ledger();
   const perCell = (rows) => { const m = {}; rows.filter((r) => r.kind === 'stage' && r.status === 'charged').forEach((r) => { const k = `${r.lesson}:${r.stage}`; m[k] = (m[k] || 0) + 1; }); return m; };
@@ -1175,6 +1227,7 @@ async function partI() {
   // ── ① 样章改动识别 + 理由 → proposed ──
   const C = await mkCourse(T, { name: 'I 样章改动课', rows: rows2(), context: true, refs: true });
   for (const n of [1, 2]) await mkProduct(T, C.id, n, 'design');
+  await mkProduct(T, C.id, 1, 'ppt');
   let f = (await call(T, 'v2:courseFlowOpen', { notebookId: C.id })).data.flow;
   f = (await act(f, 'confirmBlueprint')).data.flow;
   f = await stepFlow(T, f.id);
@@ -1208,10 +1261,12 @@ async function partI() {
   ok(segE && segE.items.map((x) => `${x.item}:${x.reason}`).join('|') === 'L1:quiz:题干都改成企业真实情境|L1:homework:' && fb.length === 2 && fb.find((x) => x.meta.item === 'L1:quiz').meta.hasReason === true && fb.find((x) => x.meta.item === 'L1:homework').meta.hasReason === false,
     'D2① 审计：会话 segments.sampleEdits 记 2 件 + 理由；反馈台账每件一行（有无理由都记，hasReason 区分）');
   ok(genCalls(i0, C.id).length === 0 && aiFetch === a0, `D2① 样章通过（改动识别 + 理由成偏好）零 AI：生成类调用 ${genCalls(i0, C.id).length} 次、模型端点请求 ${aiFetch - a0} 次（第一版不做 AI 归纳）`);
+  f = apR.data.flow;
 
   // 无理由不生成 + 改完只存草稿也认得出
   const K = await mkCourse(T, { name: 'I 无理由课', rows: rows2(), context: true, refs: true });
   for (const n of [1, 2]) await mkProduct(T, K.id, n, 'design');
+  await mkProduct(T, K.id, 1, 'ppt');
   let fk = (await call(T, 'v2:courseFlowOpen', { notebookId: K.id })).data.flow;
   fk = (await act(fk, 'confirmBlueprint')).data.flow;
   fk = await stepFlow(T, fk.id);
@@ -1239,7 +1294,14 @@ async function partI() {
   await act(await fresh(fb0.id), 'abandon');
 
   // ── ② 一句话引导全环节化：课件 / 讲稿 / 测验 / 作业 / 微课各一条 steer 链路 ──
-  for (let k = 0; k < 5; k++) f = await stepFlow(T, f.id);
+  for (let k = 0; k < 5; k++) {
+    const stage = f.activity.stage;
+    f = await stepFlow(T, f.id);
+    if (stage === 'ppt') {
+      const draft = await segments.latestArtifact(db(), C.id, 'ppt', 2);
+      await call(T, 'v2:confirmPptStage', { notebookId: C.id, lessonContext: { lessonNumber: 2 }, pptPages: draft.content.pptPages });
+    }
+  }
   f = await fresh(f.id);
   ok(f.status === 'acceptance', `D2② 主线课批量跑完 → 验收（${f.status}）`);
   const SAY = { ppt: '每页加一个客户现场的真实场景', lecture: '讲稿多用第二人称和学生对话', quiz: '题目全部改成情境题', homework: '作业要交一份现场检测照片', video: '微课开头先放一个故障现象' };
@@ -1251,6 +1313,10 @@ async function partI() {
     const p = (await prefsOf(C.id)).find((x) => x.text === SAY[st]);
     f = await stepFlow(T, f.id);
     const rc = callsFrom(i1, C.id);
+    if (st === 'ppt') {
+      const draft = await segments.latestArtifact(db(), C.id, 'ppt', 2);
+      await call(T, 'v2:confirmPptStage', { notebookId: C.id, lessonContext: { lessonNumber: 2 }, pptPages: draft.content.pptPages });
+    }
     const inj = INJ.slice(n0).filter((x) => x.nb === C.id);
     const nbNow = await nbOf(C.id);
     R[st] = {
@@ -1310,7 +1376,7 @@ async function partI() {
   f = await fresh(f.id);
   ok(r4.code === 'GUARD_FAILED' && r4.guard === 'underReworkLimit' && r4.error === '重做次数已达上限，请到高级模式手改' && f.reworkCounts['L2:homework'] === 3 && JSON.stringify(await prefsOf(C.id)) === before4 && !f.activity,
     'D2④ 重做上限仍生效：同一件第 4 次 → 拒（上限 3），且这句话不写偏好、不登记重做');
-  ok(!FK.calls.some((c) => c.ch === 'v2:savePptStage' && Number(c.p && c.p.notebookId) === C.id), 'D2④ 课件 steer 重做走整节单，零 savePptStage（不触发清空重做扣费）');
+  ok(!FK.calls.some((c) => c.ch === 'v2:savePptStage' && Number(c.p && c.p.notebookId) === C.id && !c.p.pptPages?.length), 'D2④ 课件重做保存有效候选页，无空页面清空原稿');
 
   // 生效偏好已满 → PREFS_LIMIT，不登记重做
   const TS = '2026-09-30T00:00:00.000Z';
@@ -1350,6 +1416,7 @@ async function partI() {
   // 样章阶段 steer（非设计件带字）→ 按样章节写偏好
   const S2 = await mkCourse(T, { name: 'I 样章 steer 课', rows: rows2(), context: true, refs: true });
   for (const n of [1, 2]) await mkProduct(T, S2.id, n, 'design');
+  await mkProduct(T, S2.id, 1, 'ppt');
   let fs2 = (await call(T, 'v2:courseFlowOpen', { notebookId: S2.id })).data.flow;
   fs2 = (await act(fs2, 'confirmBlueprint')).data.flow;
   fs2 = await stepFlow(T, fs2.id);

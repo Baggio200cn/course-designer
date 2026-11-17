@@ -46,7 +46,6 @@ const MUTATIONS = {
   split: [[`      keyContent: sp.pointItems(item.keyContent),`, `      keyContent: sp.pointItems(item.keyContent).flatMap((l) => (/[,，；;]/.test(l) && l.length > 34 ? l.split(/[,，；;]/).map((x) => x.trim()).filter(Boolean) : [l])).map((t) => (t.length > 38 ? t.slice(0, 37) + '…' : t)).slice(0, 4),`]],
   truncate: [[`      subtitle: cleanText(item.subtitle),`, `      subtitle: (() => { const t = cleanText(item.subtitle); return t.length > 20 ? t.slice(0, 19) + '…' : t; })(),`]],
   cover: [[`  return { title, subtitle, meta: meta.join('  ·  ') };`, `  return { title: cleanText(coverPage && coverPage.title) || title, subtitle, meta: [...meta, cleanText(notebook && notebook.softwareTools)].filter(Boolean).join('  ·  ') };`]],
-  notes: [[`  const fromLecture = lectureNoteForPage(index, page);`, `  const fromLecture = '';`]],
   diagram: [[`  if (pickFilePath(page.imagePath)) return sp.isDiagramImagePage(page) ? 'diagram' : 'fullbleed';`, `  if (pickFilePath(page.imagePath)) return 'fullbleed';`]],
 };
 if (CHILD && MUTATIONS[CHILD]) {
@@ -112,8 +111,7 @@ function coreL1({ slides, renderReport }) {
   // 每个原始页 i（i=0 是封面）→ 成品第 i+1 张
   srcItems.forEach((list, i) => { if (i === 0) return; const txt = normKey(shapesText(S(i + 1))); list.forEach((t) => { if (!txt.includes(normKey(t))) missing.push(`S${i + 1}:${t}`); }); });
   const allItems = slides.flatMap((s) => items(s).map((t) => t.split('\n')[0]));
-  const lectureSections = require(path.join(ROOT, 'src/main/services/source-contract.service.js')).splitLectureSections(L1.lecture);
-  const notesOk = slides.length === 15 && slides.every((s, i) => { const sec = lectureSections.find((x) => x.n === i + 1); return sec && s.notes.includes(`[P${i + 1}讲稿]`) && !/围绕本页核心点展开讲解/.test(s.notes); });
+  const notesOk = slides.length === 15 && slides.every(s => !s.notes);
   const cover = S(1);
   return {
     slideCount: slides.length,
@@ -168,7 +166,7 @@ async function partL1() {
   ok(c.noMissing, `库里每一条要点都在成品里${c.missing.length ? '；缺：' + c.missing.join('；') : ''}`);
   ok(c.coverTitle && c.coverSubtitle, '封面主标题 = 本节标题、副标题 = 「第 1 节 · 2 学时」（不再是「Claude开发课」）');
   ok(c.coverNoTools, '封面没有软件工具清单，元信息 ≤ 40 字');
-  ok(c.notesOk, '15 页讲者备注都是讲稿对应页的段落（含封面），没有「围绕本页核心点展开讲解」');
+  ok(c.notesOk, '15 页成品均没有逐页讲者备注，旧课件输入和讲稿不进入导出');
   ok(c.checkClean, `成品回读体检零提醒${c.findings.length ? '：' + c.findings.map((f) => f.where + f.detail).join('；') : ''}`);
   const s7 = r.slides.find((s) => s.no === 7);
   const head = s7.shapes.find((x) => x.name === 'yk-item-3');
@@ -444,12 +442,12 @@ async function partHandler() {
   if (!fp || !fs.existsSync(fp)) return;
   const slides = await rc.readPptxSlides(fp);
   ok(shape(slides[0], 'yk-cover-title') === L1.lessonContext.topic && shape(slides[0], 'yk-cover-subtitle') === '第 1 节 · 2 学时', '封面取课件绑定的本节上下文（topic / 节次 / 学时）');
-  ok(slides.length === 15 && slides.every((s, i) => s.notes.includes(`[P${i + 1}讲稿]`)) && !slides.some((s) => /第2节P/.test(s.notes)), '讲者备注取库里本节讲稿（不是页面传来的别节讲稿）');
+  ok(slides.length === 15 && slides.every(s => !s.notes), '按节导出的成品不写逐页备注或嵌入任何讲稿');
   ok(Array.isArray(r.data.renderCheck) && r.data.renderCheck.length === 0 && Array.isArray(r.data.renderCheckLines), '回传成品体检结果（renderCheck / renderCheckLines，本节零提醒）');
   const helper = read('src/renderer/src/v2/stage-helpers.js');
   ok(/export function pptExportDoneMessage/.test(helper) && /pptExportDoneMessage\(response\.data\)/.test(read('src/renderer/src/v2/V2App.jsx')), '页面导出完成提示列「第 N 页：…」（pptExportDoneMessage）');
   const aa = read('src/main/services/auto-archive.service.js'); const wbh = read('src/main/ipc/workbench.handlers.js');
-  ok(/ectx\.lessonContextOf\(artifact\)/.test(aa) && /lessonLectureScript/.test(aa) && /lessonContext: ectx\.lessonContextOf\(artifact\)/.test(wbh), '课程库归档 / 教师日志下载两条出 PPTX 的路同样取本节上下文 + 本节讲稿（同一份 ppt-export-context）');
+  ok(/ectx\.lessonContextOf\(artifact\)/.test(aa) && !/lessonLectureScript/.test(aa) && !/lessonLectureScript/.test(wbh) && /lessonContext: ectx\.lessonContextOf\(artifact\)/.test(wbh), '课程库归档和教师日志下载同样只取课件对应课次上下文');
 }
 
 /** 子进程：在变异下跑第 1 节导出，回核心判据 */
@@ -479,8 +477,6 @@ function partMutation() {
   ok(!t.error && !t.noEllipsis && (t.findings || []).some((f) => f.code === 'render-ellipsis'), `恢复副标题截断加「…」→「无…」判据挂、体检报 render-ellipsis${t.error ? '：' + t.error : ''}`);
   const cv = run('cover');
   ok(!cv.error && !cv.coverTitle && !cv.coverNoTools && (cv.findings || []).some((f) => f.code === 'cover-meta-long'), `封面塞回软件清单 / 标题回到「Claude开发课」→ 封面判据挂、体检报 cover-meta-long${cv.error ? '：' + cv.error : ''}`);
-  const n = run('notes');
-  ok(!n.error && !n.notesOk, `备注不取讲稿 → 「备注 = 讲稿段」判据挂${n.error ? '：' + n.error : ''}`);
   const d = run('diagram');
   ok(!d.error && d.diagramOk === false, `流程图页不单独排版 → 「标题条 + 整块流程图、无要点面板」判据挂${d.error ? '：' + d.error : ''}`);
 }
