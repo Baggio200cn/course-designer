@@ -22,8 +22,10 @@ function slimMaterial(m, { keepText = false } = {}) {
   return out;
 }
 function slimNotebook(nb) {
-  if (!nb || typeof nb !== 'object' || !Array.isArray(nb.courseMaterials)) return nb;
-  return { ...nb, courseMaterials: nb.courseMaterials.map((m) => slimMaterial(m)) };
+  if (!nb || typeof nb !== 'object') return nb;
+  const { courseMaterialVersions, ...slimmed } = nb;
+  if (Array.isArray(nb.courseMaterials)) slimmed.courseMaterials = nb.courseMaterials.map((m) => slimMaterial(m));
+  return slimmed;
 }
 
 /** 包 IPC 返回：{ success, data: { notebook } } 或 { success, data: notebook } */

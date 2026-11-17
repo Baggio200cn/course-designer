@@ -1,5 +1,6 @@
 'use strict';
 const crypto = require('crypto');
+const materialVersions = require('./material-version.service');
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
 function canonical(value) {
   if (Array.isArray(value)) return value.map(canonical);
@@ -16,14 +17,16 @@ function fingerprint(materials) {
   return crypto.createHash('sha256').update(JSON.stringify(canonical(source))).digest('hex');
 }
 const localQueues = new WeakMap();
-async function mutate(db, notebookId, transform) {
+async function mutate(db, notebookId, transform, beforeCommit = null) {
   if (!Number.isSafeInteger(notebookId) || notebookId <= 0) fail('BAD_ARGS', '素材保存参数无效。');
   const write = async () => {
     const nb = await db.getNotebookById(notebookId);
     if (!nb) fail('NOT_FOUND', '课程不存在。');
     const current = Array.isArray(nb.courseMaterials) ? nb.courseMaterials : [];
     const materials = transform(current);
-    await db.updateNotebook(notebookId, { courseMaterials: materials });
+    if (beforeCommit) await beforeCommit();
+    const courseMaterialVersions = materialVersions.appendVersions(nb.courseMaterialVersions, current, materials);
+    await db.updateNotebook(notebookId, { courseMaterials: materials, courseMaterialVersions });
     return { notebook: nb, materials, fingerprint: fingerprint(materials) };
   };
   if (db.kind === 'pg') return db._tx(async q => {
@@ -41,14 +44,18 @@ function withStorageDates(current, incoming) {
   const now = new Date().toISOString();
   return incoming.map(item => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
-    const { firstStoredAt, ...material } = item;
+    const { firstStoredAt, textOmitted, ...material } = item;
     if (material.id == null || material.id === '') return material;
     const prior = previous.get(material.id);
+    if (textOmitted || !Object.prototype.hasOwnProperty.call(material, 'text')) {
+      if (textOmitted && !prior) fail('MATERIAL_TEXT_MISSING', '素材原文尚未载入，请重新读取文件后保存。');
+      if (prior) material.text = prior.text;
+    }
     if (!prior) return { ...material, firstStoredAt: now };
     return prior.firstStoredAt ? { ...material, firstStoredAt: prior.firstStoredAt } : material;
   });
 }
-async function replace(db, notebookId, materials, expectedFingerprint) {
+async function replace(db, notebookId, materials, expectedFingerprint, beforeCommit = null) {
   if (!Array.isArray(materials)) fail('BAD_ARGS', '素材保存参数无效。');
   return mutate(db, notebookId, current => {
     // Legacy callers may initialize an empty pool, never replace an existing one blindly.
@@ -56,7 +63,7 @@ async function replace(db, notebookId, materials, expectedFingerprint) {
       fail('MATERIALS_CHANGED', '素材池已由其他页面更新。服务器内容未被覆盖，请保留本页修改，重新载入最新素材后再合并。');
     }
     return withStorageDates(current, materials);
-  });
+  }, beforeCommit);
 }
 async function append(db, notebookId, material) {
   if (!material || typeof material !== 'object' || Array.isArray(material)) fail('BAD_ARGS', '新增素材无效。');

@@ -25,6 +25,8 @@ const { isDeepStrictEqual } = require('node:util');
 // be overwritten by a stale whole-course form submission.
 function courseEditData(data, current = {}, { creating = false } = {}) {
   const patch = { ...data };
+  // Revision history is server-owned, even when a course form echoes old notebook data.
+  delete patch.courseMaterialVersions;
   if (creating && Array.isArray(patch.courseMaterials)) {
     patch.courseMaterials = materialWrite.initialize(patch.courseMaterials);
   }

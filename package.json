@@ -1,6 +1,6 @@
 {
   "name": "ai-course-designer",
-  "version": "5.0.0-rc.1",
+  "version": "5.0.0-edu.basic",
   "description": "驭课 Agent — 职业教育 8 阶段课程开发工作流（schedule → design → ppt → lecture → quiz → homework → video → report），版本号见 version 字段",
   "scripts": {
     "verify:visual-review": "node scripts/verify-ppt-visual-review.js && node scripts/verify-ppt-visual-review-ui.js",
@@ -34,6 +34,7 @@
     "verify:web": "node scripts/verify-web-server.js",
     "verify:ui-shell": "node scripts/verify-ui-shell-v49.js",
     "verify:ui-seeded": "node scripts/verify-ui-seeded-v49.js",
+    "verify:material-preparation-ui": "node scripts/verify-material-preparation-ui.js",
     "verify:ui-flow": "node scripts/verify-ui-flow-v1.js",
     "verify:db-async": "node scripts/verify-db-async.js",
     "verify:db-migration": "node scripts/verify-db-migration.js",

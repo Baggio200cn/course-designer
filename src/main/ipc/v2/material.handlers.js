@@ -33,6 +33,29 @@ function register(ipcMain, getDeps) {
   };
 
   // ── 素材池保存（老师在第 0 阶段上传/删除文件）────────────────────────────
+  ipcMain.handle('v2:draftMaterialClassification', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      const notebookId = Number(payload.notebookId);
+      if (!Number.isSafeInteger(notebookId) || notebookId <= 0) return { success: false, code: 'BAD_ARGS', error: '课程编号无效。' };
+      const notebook = await db.getNotebookById(notebookId);
+      if (!notebook) return { success: false, code: 'NOT_FOUND', error: '课程不存在或无权访问。' };
+      const classification = require('../../services/material-classification.service');
+      const context = classification.prepare(notebook, payload, await db.getArtifactsByNotebook(notebookId));
+      if (payload.preflightOnly === true) return { success: true, data: { scheduleFingerprint: context.scheduleFingerprint } };
+      const config = await resolveProviderConfig({ db, payload, purpose: 'course_context' });
+      const result = await classification.draft(createAiClientByConfig(config), context);
+      const latest = await db.getNotebookById(notebookId);
+      if (!latest || materialWrite.fingerprint(latest.courseMaterials) !== context.expectedFingerprint) {
+        return { success: false, code: 'MATERIALS_CHANGED', error: '起草期间素材已更新，请载入最新素材后重新分类。' };
+      }
+      classification.assertSchedule(await db.getArtifactsByNotebook(notebookId), context.scheduleFingerprint);
+      return { success: true, data: result };
+    } catch (error) {
+      return { success: false, code: error.code || 'CLASSIFICATION_FAILED', error: error.message };
+    }
+  });
+
   ipcMain.handle('v2:saveCourseMaterials', async (event, payload = {}) => {
     const { db, ensureNotebookWorkspaceState } = getDeps();
     try {
@@ -44,7 +67,10 @@ function register(ipcMain, getDeps) {
 
       if (!Array.isArray(payload.materials)) return { success: false, code: 'BAD_ARGS', error: '素材列表无效，未更改服务器内容。' };
       const materials = payload.materials;
-      const saved = await materialWrite.replace(db, notebookId, materials, payload.expectedFingerprint);
+      const beforeCommit = payload.expectedScheduleFingerprint == null ? null : async () => {
+        require('../../services/material-classification.service').assertSchedule(await db.getArtifactsByNotebook(notebookId), payload.expectedScheduleFingerprint);
+      };
+      const saved = await materialWrite.replace(db, notebookId, materials, payload.expectedFingerprint, beforeCommit);
       await scheduleIndexBuild(notebookId, materials);   // 2026-09-08 素材一变就补向量索引（Worker 里跑，不阻断保存）
       // 2026-08-27 老师反馈「完成此阶段，课程资料显示还是空」：素材此前只进 DB，
       //   磁盘 00-课程资料 从无副本 → 课程库按磁盘实况显示永远是空。
@@ -342,6 +368,11 @@ function register(ipcMain, getDeps) {
           context: artifact?.content || null,
           confirmed: Boolean(artifact?.confirmed),
           materialsFingerprint: materialWrite.fingerprint(nb.courseMaterials),
+          materialVersions: (Array.isArray(nb.courseMaterialVersions) ? nb.courseMaterialVersions : []).map(record => ({
+            key: record.key, revision: record.revision, recordedAt: record.recordedAt,
+            fileName: record.material?.fileName || record.material?.name || '素材',
+            ...(payload.includeMaterialVersions === true ? { material: record.material } : {}),
+          })),
           materials: (Array.isArray(nb.courseMaterials) ? nb.courseMaterials : []).map((m) => require('../../services/notebook-slim.service').slimMaterial(m, { keepText: true })),   // 2026-09-08 编辑页要正文，不要 segments（1.9 MB）
         },
       };
