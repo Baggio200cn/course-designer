@@ -10,15 +10,15 @@ function observe({ url, apiKey, body, result, error, ms, transport = {} }) {
   if (!tenant) return;
   try {
     const host = new URL(url).hostname;
-    const provider = host === 'www.mobileopentokenaccess.com' ? 'moma' : /(^|\.)volces\.com$/.test(host) ? 'ark' : 'other';
+    const provider = host === 'www.mobileopentokenaccess.com' ? 'moma' : /(^|\.)volces\.com$/.test(host) || host === 'openspeech.bytedance.com' ? 'ark' : 'other';
     const scope = ctx.currentScope() || {};
     const entry = { at: new Date().toISOString(), eventId: crypto.randomUUID(), tenant,
-      provider, targetHost: host, model: clean(body?.model),
+      provider, expectedProvider: clean(transport.expectedProvider), targetHost: host, model: clean(body?.model),
       channel: clean(scope.channel), notebookId: scope.notebookId ?? null, lessonNumber: scope.lessonNumber ?? null,
       jobId: scope.jobId ?? null, runId: clean(scope.runId), policyVersion: scope.momaPolicyVersion ?? null,
       codeVersion: clean(process.env.YUKE_BUILD_SHA || require('../../package.json').version),
       credentialFingerprint: apiKey ? crypto.createHash('sha256').update(String(apiKey)).digest('hex').slice(0, 16) : null,
-      status: error ? 'failed' : 'accepted', attempt: transport.attempt ?? null, httpStatus: transport.httpStatus ?? error?.status ?? null,
+      status: transport.blocked ? 'blocked' : error ? 'failed' : 'accepted', method: transport.method || 'POST', attempt: transport.attempt ?? null, httpStatus: transport.httpStatus ?? error?.status ?? null,
       headerRequestId: clean(transport.requestId), bodyRequestId: clean(result?.request_id || result?.requestId || error?.requestId),
       tokensIn: number(result?.usage?.prompt_tokens), tokensOut: number(result?.usage?.completion_tokens), ms,
       errorCode: error ? clean(error.code || error.status || 'ERROR') : null };

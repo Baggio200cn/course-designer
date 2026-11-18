@@ -24,14 +24,14 @@ function uniqueNonEmpty(items) {
 }
 
 async function requestJson(url, apiKey, { method = 'GET', body } = {}) {
-  const res = await fetch(url, {
+  const res = await require('../api/provider-boundary').fetchModel(url, {
     method,
     headers: {
       Authorization: `Bearer ${apiKey}`,
       'Content-Type': 'application/json'
     },
     body: body ? JSON.stringify(body) : undefined
-  });
+  }, 'ark');
 
   const raw = await res.text();
   if (!res.ok) {
@@ -402,6 +402,7 @@ class VideoGeneratorService {
             usedBaseURL = baseURL;
             break;
           } catch (error) {
+            if (error.retryable === false || /^PROVIDER_/.test(String(error.code || ''))) throw error;
             lastError = String(error?.message || '');
           }
         }

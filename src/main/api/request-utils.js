@@ -201,6 +201,12 @@ function _aiHealthMark(kind, ok, err) {
 function getAiHealth() { return JSON.parse(JSON.stringify(_aiHealth)); }
 
 async function postJsonWithRetry(url, apiKey, body, options = {}) {
+  let boundary;
+  try { boundary = await require('./provider-boundary').assertDestination(url, options.expectedProvider, { apiKey, body }); }
+  catch (error) {
+    if (!error.providerBoundaryRecorded) require('../../server/ai-request-audit').observe({ url, apiKey, body, error, ms: 0, transport: { blocked: true, expectedProvider: error.expectedProvider } });
+    throw error;
+  }
   // 2026-08-23 Phase-11 Web 版：配额闸 + 用量计费钩子（桌面版不设置这两个全局 → 零影响）。
   //   老师拍板：邀请码试用额度默认 ¥100，超出后请客户自填 key；这里是全部 AI 调用的单一咽喉。
   //   2026-09-11：闸可能是异步的（学校额度池在 Postgres 里查配图超额），这里 await——同步返回的旧闸 await 也等价。
@@ -213,9 +219,10 @@ async function postJsonWithRetry(url, apiKey, body, options = {}) {
   const _t0 = Date.now();
   const _kind = /images\/generations/.test(String(url)) ? 'image' : 'text';
   const transport = {};
+  transport.expectedProvider = boundary.expectedProvider;
   const auditAttempt = detail => { transport.recorded = true; require('../../server/ai-request-audit').observe({ url, apiKey, body, ...detail }); };
   try {
-    const result = await _postJsonWithRetryInner(url, apiKey, body, { ...options, transport, auditAttempt });
+    const result = await _postJsonWithRetryInner(url, apiKey, body, { ...options, transport, auditAttempt, boundary });
     require('../../server/moma-usage').observe(url, body, result, Date.now()-_t0);
     if (typeof global.__yukeUsageHook === 'function') {
       try {
@@ -259,7 +266,7 @@ async function _postJsonWithRetryInner(url, apiKey, body, options = {}) {
     // 秒停：发起前若已取消，立即快速失败（不再发 fetch）
     if (isGenerationCancelled() || options.signal?.aborted) throw makeCancelledError();
     const attemptStarted = Date.now();
-    if (options.transport) { for (const key of Object.keys(options.transport)) delete options.transport[key]; options.transport.attempt = attempt + 1; }
+    if (options.transport) { for (const key of Object.keys(options.transport)) delete options.transport[key]; options.transport.attempt = attempt + 1; options.transport.expectedProvider = options.boundary?.expectedProvider || null; }
     let response;
     let timedRaw;
     const ctrl = new AbortController();
@@ -277,7 +284,8 @@ async function _postJsonWithRetryInner(url, apiKey, body, options = {}) {
           ...headers
         },
         body: JSON.stringify(body),
-        signal: ctrl.signal
+        signal: ctrl.signal,
+        redirect: 'error'
       });
       if (options.transport) Object.assign(options.transport, { httpStatus: response.status,
         requestId: response.headers?.get?.('x-request-id') || response.headers?.get?.('x-tt-logid') || response.headers?.get?.('request-id') || null });

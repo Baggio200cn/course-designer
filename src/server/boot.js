@@ -99,6 +99,11 @@ function install({ adminCodes } = {}) {
   // trace 归因桥：让 src/main/api/trace.js 读到当前请求的 {channel, notebookId, lessonNumber}
   //   （未挂此全局的纯 node 脚本 → trace 的归因字段留空，其余照常记）
   global.__yukeScopeGetter = () => ctx.currentScope();
+  global.__yukeSelectedProvider = async () => {
+    const session = ctx.current();
+    if (!session?.userId) return null;
+    return String(await require('./moma-policy').readPinnedKey(shim.dbFor(session.userId), 'ai_provider', session) || '').trim().toLowerCase();
+  };
   // 2026-09-11 起为 async：学校额度池要查 Postgres。唯一调用方 request-utils.postJsonWithRetry 已 await（抛错语义不变）
   global.__yukeQuotaGate = async (info) => {
     const u = ctx.currentUserId(); if (!u) return;

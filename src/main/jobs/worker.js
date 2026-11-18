@@ -86,7 +86,7 @@ async function runOne(job, workerName, deps, { leaseSec = 90, heartbeatMs = 3000
     const work = jobAls.run({ id: job.id, tenant: job.tenant, channel: job.channel }, () => ctx.runAs(userCtx, () => {
       const sc = job.scope || {};
       // flowId：课程会话段单（2026-09-29）——段里子步骤记的运行事件据此带上 flow_id（boot.runEvent 读 scope）
-      if (typeof ctx.setScope === 'function') ctx.setScope({ channel: job.channel, notebookId: sc.notebookId || null, lessonNumber: sc.lessonNumber == null ? null : sc.lessonNumber, jobId: job.id, ...(sc.flowId ? { flowId: sc.flowId } : {}) });
+      if (typeof ctx.setScope === 'function') ctx.setScope({ channel: job.channel, notebookId: sc.notebookId || null, lessonNumber: sc.lessonNumber == null ? null : sc.lessonNumber, jobId: job.id, ...(sc.flowId ? { flowId: sc.flowId } : {}), ...(sc.providerPin ? { providerPin: sc.providerPin } : {}) });
       return fn(event, job.payload);
     }));
     const result = await Promise.race([work, deadline]);

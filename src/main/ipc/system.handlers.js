@@ -307,6 +307,7 @@ function register(ipcMain, getDeps) {
         }
       }
       if (provider === 'ai_provider' && session()?.userId) await policy.selectProvider(db,session(),apiKey);
+      else if (session()?.userId && /^ark(?:$|_)/.test(provider)) await policy.saveArkSetting(db,session(),provider,apiKey);
       else await db.saveApiKey(provider, apiKey);
       return { success: true };
     } catch (error) {

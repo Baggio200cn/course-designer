@@ -1456,7 +1456,7 @@ class DatabaseManager {
   momaAccountSettings(change) {
     const data = this._readData();
     const current = Object.fromEntries(Object.entries(data.settings || {}).filter(([k]) =>
-      k === 'moma_policy_history_v1' || k.startsWith('api_key_moma') || k.startsWith('api_key_ai_provider')));
+      k === 'moma_policy_history_v1' || k.startsWith('api_key_moma') || k.startsWith('api_key_ark') || k.startsWith('api_key_ai_provider')));
     if (change) {
       const patch = change(current);
       this._writeData({...data,settings:{...data.settings,...patch}});

@@ -8,6 +8,10 @@ const { postJsonWithRetry, isGenerationCancelled, makeCancelledError } = require
 // One explicit creation, followed by GETs only. Receipts retain task IDs on failure.
 async function generateMomaVideo({ db, app, prompt, notebookId, durationSec, withBgm,
   startFramePath, startFrameUrl, endFramePath, endFrameUrl, concat, split, ffmpegExists, expectedVideoModel }) {
+  if (await require('../api/provider-selection').selectedProvider(db) !== 'moma') {
+    throw Object.assign(new Error('服务商校验未通过：当前未选择 MoMA，本次未创建视频任务。'), { code: 'PROVIDER_ROUTE_BLOCKED', retryable: false });
+  }
+  await require('../api/provider-boundary').assertDestination(`${MOMA_BASE_URL}/videos`, 'moma');
   const apiKey = String(await db.getApiKey('moma') || '').trim();
   const model = String(await db.getApiKey('moma_model_video') || '').trim();
   if (!apiKey || !model) throw new Error('MoMA 视频密钥或模型未配置；未回退火山');
@@ -45,7 +49,7 @@ async function generateMomaVideo({ db, app, prompt, notebookId, durationSec, wit
         model, ratio: '16:9', resolution: '720p', camera_fixed: false,
         generate_audio: Boolean(withBgm), watermark: false,
         duration: durations[i], content: [{ type: 'text', text: prompts[i] }],
-      }, { retries: 0 }).catch(error => {
+      }, { retries: 0, expectedProvider: 'moma' }).catch(error => {
         if (error.status===403 && /券(?:余额|额度)不足/.test(String(error.detail))) {
           error.momaFirstCreateRejected = i === 0 && receipt.tasks.length === 0;
           receipt.rejection={phase:'create',segment:i+1,status:403,reason:'voucher_balance',requestId:error.requestId||null};
@@ -59,9 +63,9 @@ async function generateMomaVideo({ db, app, prompt, notebookId, durationSec, wit
       let done = false;
       for (let poll = 0; poll < 120; poll++) {
         checkCancel();
-        const r = await fetch(`${MOMA_BASE_URL}/videos/${task.id}`, {
+        const r = await require('../api/provider-boundary').fetchModel(`${MOMA_BASE_URL}/videos/${task.id}`, {
           headers: { Authorization: `Bearer ${apiKey}` }, redirect: 'error', signal: AbortSignal.timeout(30000),
-        });
+        }, 'moma');
         if (!r.ok) throw new Error(`MoMA视频查询HTTP ${r.status}，任务${task.id}已保留`);
         const state = await r.json(); task.status = state.status; task.usage = state.usage || null; save();
         if (state.status === 'completed') { require('../../server/moma-usage').videoOutcome(task); done = true; break; }
@@ -71,9 +75,9 @@ async function generateMomaVideo({ db, app, prompt, notebookId, durationSec, wit
       }
       if (!done) throw new Error(`MoMA视频仍在运行，任务${task.id}已保留，请勿重复创建`);
       checkCancel();
-      let media = await fetch(`${MOMA_BASE_URL}/videos/${task.id}/content`, {
+      let media = await require('../api/provider-boundary').fetchModel(`${MOMA_BASE_URL}/videos/${task.id}/content`, {
         headers: { Authorization: `Bearer ${apiKey}` }, redirect: 'manual', signal: AbortSignal.timeout(180000),
-      });
+      }, 'moma');
       if ([301,302,303,307,308].includes(media.status)) {
         const url = new URL(media.headers.get('location'), MOMA_BASE_URL);
         if (url.protocol !== 'https:') throw new Error('MoMA视频下载重定向不是HTTPS');

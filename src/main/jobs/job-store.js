@@ -42,10 +42,20 @@ async function enqueue({ tenant, channel, payload, idempotencyKey = null, scope 
     if (live.rows.length) return { job: row(live.rows[0]), reused: true };
   }
   try {
-    const r = await client.query(
-      'INSERT INTO jobs (tenant, channel, payload, idempotency_key, scope, max_attempts) VALUES ($1, $2, $3::jsonb, $4, $5::jsonb, $6) RETURNING *',
-      [tenant, channel, J(payload == null ? {} : payload), idempotencyKey, J(scope), Math.max(1, Number(maxAttempts) || 3)]);
-    return { job: row(r.rows[0]), reused: false };
+    return await client.transaction(async query => {
+      // Order profile capture against administrator settings changes. Concurrent
+      // enqueues may proceed; policy changes wait until this insert commits.
+      await query('LOCK TABLE jobs IN ROW EXCLUSIVE MODE');
+      const profiles = require('../../server/provider-profile');
+      const pin = profiles.fromSettings(await profiles.readSettings(query, tenant));
+      const trustedScope = scope && typeof scope === 'object' && !Array.isArray(scope) ? { ...scope } : {};
+      delete trustedScope.providerPin;
+      if (pin) trustedScope.providerPin = pin;
+      const r = await query(
+        'INSERT INTO jobs (tenant, channel, payload, idempotency_key, scope, max_attempts) VALUES ($1, $2, $3::jsonb, $4, $5::jsonb, $6) RETURNING *',
+        [tenant, channel, J(payload == null ? {} : payload), idempotencyKey, J(Object.keys(trustedScope).length ? trustedScope : null), Math.max(1, Number(maxAttempts) || 3)]);
+      return { job: row(r.rows[0]), reused: false };
+    });
   } catch (e) {
     if (e && e.code === '23505' && idempotencyKey) {
       const live = await client.query('SELECT * FROM jobs WHERE tenant = $1 AND idempotency_key = $2 AND status IN ($3, $4) ORDER BY id DESC LIMIT 1', [tenant, idempotencyKey, 'queued', 'running']);
