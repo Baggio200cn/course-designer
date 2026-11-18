@@ -183,7 +183,7 @@ async function saveArkSetting(db, session, key, value) {
   if (!/^ark(?:$|_)/.test(key) || typeof value !== 'string') throw Error('无效的火山模型配置');
   const actor = authority(session);
   if (actor.school && !actor.admin && /^ark_(?:endpoint|model)/.test(key)) throw Error('请由本校管理员设置模型');
-  return db.momaAccountSettings(() => {
+  return await db.momaAccountSettings(() => {
     const updates = {}; encodeSetting(updates, key, value); return updates;
   });
 }
