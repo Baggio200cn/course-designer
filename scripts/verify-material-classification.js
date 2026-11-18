@@ -22,6 +22,7 @@ async function main() {
   for (const invalid of [
     { ...good, text: '不得注入新正文' },
     { suggestions: [{ ...good.suggestions[0], materialId: 'm2' }] },
+    { suggestions: [{ ...good.suggestions[0], materialId: '教材.md' }] },
     { suggestions: [{ ...good.suggestions[0], purposes: ['invented'] }] },
     { suggestions: [{ ...good.suggestions[0], lessonScope: [2] }] },
     { suggestions: [{ ...good.suggestions[0], text: '替换原文' }] },
@@ -39,6 +40,8 @@ async function main() {
     const supplied = JSON.parse(request.userPrompt);
     assert.equal(supplied.materials.length, 1);
     assert.equal(supplied.materials[0].materialId, 'm1');
+    assert.equal(supplied.requiredOutput.suggestions[0].materialId, 'm1');
+    assert(!supplied.requiredOutput.suggestions.some(item => item.materialId === '教材.md'));
     assert(!request.userPrompt.includes('参考样式'), '未选素材不得传入模型');
     if (alterDuringCall) await writes.append(db, nb.id, { id: 'm3', fileName: '新.md', text: '并发素材' });
     return JSON.stringify(good);

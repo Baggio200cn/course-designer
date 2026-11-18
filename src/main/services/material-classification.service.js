@@ -85,13 +85,18 @@ async function draft(aiClient, context) {
     '风格参考只供形式参考，不能因文中出现某主题而当成该课事实依据。',
     '课次必须取已确认进度表给定编号；没有已确认课次时lessonScope必须为空。',
     '严格输出JSON，顶层只有suggestions数组，每份素材恰好一项。每项只有materialId、purposes、lessonScope、reason。',
-    'materialId原样引用给定编号，purposes为用途key数组，lessonScope为整数数组，reason不超过500字。'
+    'materialId必须逐字复制materials中的materialId。fileName只是供理解的名称，绝不能填入materialId。',
+    '按requiredOutput中的编号和顺序逐项填充purposes、lessonScope和reason，保留每个materialId原值。',
+    'purposes为用途key数组，lessonScope为整数数组，reason不超过500字。'
   ].join('\n');
   const userPrompt = JSON.stringify({ teacherRequest: context.request, allowedLessons: context.lessons,
     materials: context.selected.map(material => ({ materialId: material.id,
       fileName: material.fileName || material.name || '', kind: material.kind || '',
       currentPurposes: library.deriveTags(material), currentLessonScope: material.lessonScope || [],
-      excerpt: String(material.text || '').slice(0, 2000), excerptTruncated: String(material.text || '').length > 2000 })) });
+      excerpt: String(material.text || '').slice(0, 2000), excerptTruncated: String(material.text || '').length > 2000 })),
+    requiredOutput: { suggestions: context.selected.map(material => ({
+      materialId: material.id, purposes: [], lessonScope: [], reason: '请在这里填写分类依据',
+    })) } });
   const result = await aiClient.chatJson({ systemPrompt, userPrompt, temperature: 0.1, maxTokens: 5000, responseFormat: true });
   return validate(result, context);
 }
