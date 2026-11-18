@@ -28,6 +28,11 @@ import LectureChatPanel from './LectureChatPanel';   // v4.3.0 D6.3
 import { PreviewFullscreen, PreviewFullscreenToggle } from './PreviewFullscreen';
 // v4.3.3 功能5（老师反馈）· 讲稿朗读（周老师卡通 + 语速）
 import { LectureReader } from './LectureReader';
+import lectureNotes from '../../../shared/lecture-notes.js';
+
+const readableLecture = text => lectureNotes.teacherNoteParts(text).map((part, index) => part.teacherNote
+  ? <small key={index} style={{ fontSize: '0.8333em', color: '#666666', fontStyle: 'italic' }}>（教师提示：{part.text}）</small>
+  : <React.Fragment key={index}>{part.text}</React.Fragment>);
 
 const DEFAULT_LESSON = {
   lessonNumber: 1,
@@ -729,9 +734,9 @@ export default function LectureStage({
     const confirmPayload = { lessonId: currentLessonId };
     let res = await api.lessonConfirmV2(confirmPayload);
     if (!res?.success && res?.code === 'LECTURE_SOURCE_CHANGED' && binding?.artifactRevision && lecturePreparation?.sourceFingerprint) {
-      const go = window.confirm('课件或素材已更新。您是否已按最新素材预审核对这份正式稿的事实、页序和讲解内容，并同意采用当前依据？');
+      const go = window.confirm('课件或素材已更新。您是否已核对这篇讲稿的事实、知识点、案例和方法完整展开，讲述顺序连贯，并同意采用当前依据？不要求一页课件对应一个讲稿标题。');
       if (!go) { setFinalizeTip({ type: 'err', text: '请核对最新素材预审与正式稿后再确认。' }); return; }
-      confirmPayload.reviewedSource = { lectureRevision: binding.artifactRevision, sourceFingerprint: lecturePreparation.sourceFingerprint };
+      confirmPayload.reviewedSource = { lectureRevision: binding.artifactRevision, sourceFingerprint: lecturePreparation.sourceFingerprint, contentCoverageReviewed: true };
       res = await api.lessonConfirmV2(confirmPayload);
     }
     // v4.8 第③批（Codex P0-3）：未经 AI 审核的稿子，确认前老师要知情——不再静默过
@@ -1605,7 +1610,7 @@ export default function LectureStage({
               fontSize: 13, lineHeight: 1.7, fontFamily: 'inherit',
               maxHeight: 'calc(85vh - 120px)',
             }}>
-              {viewModal.content}
+              {readableLecture(viewModal.content)}
             </pre>
             <div style={{ marginTop: 12, display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8 }}>
               <button
@@ -1638,7 +1643,7 @@ export default function LectureStage({
             lineHeight: 1.85,
             color: '#1f2937',
             margin: 0,
-          }}>{lessonForm.finalScript}</pre>
+          }}>{readableLecture(lessonForm.finalScript)}</pre>
         </PreviewFullscreen>
       ) : null}
 

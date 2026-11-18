@@ -59,7 +59,7 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   ok(b2.min === 9 && b2.max === 9 && b2.teach === 2, '② 内容少的节：目标压到区间下限（9 页），不是模板 12 页');
 
   // ③ 审计
-  const pptPages = [{ pageNumber: 1, pageType: '封面', title: 'x' }, { pageNumber: 2, pageType: '知识讲解', title: '光电效应原理', speakerNotes: '〔来源：教材.md·第1段〕' }, { pageNumber: 3, pageType: '知识讲解', title: '轴线', keyContent: ['180 度轴线'], speakerNotes: '' }, { pageNumber: 4, pageType: '课堂练习', title: '越轴判断练习', speakerNotes: '〔来源：教材.md·第2段〕' }];
+  const pptPages = [{ pageNumber: 1, pageType: '封面', title: 'x' }, { pageNumber: 2, pageType: '知识讲解', title: '光电效应原理', summary: '〔来源：教材.md·第1段〕' }, { pageNumber: 3, pageType: '知识讲解', title: '轴线', keyContent: ['180 度轴线'], speakerNotes: '' }, { pageNumber: 4, pageType: '课堂练习', title: '越轴判断练习', summary: '〔来源：教材.md·第2段〕' }];
   const pr = sc.auditPptPages({ pages: pptPages, designContent: design, pageBudget: { min: 9, max: 12 } });
   ok(pr.keyPointsCovered === 3 && pr.keyPointsMissing.join(',') === '色温冷暖' && pr.contentPages === 3 && pr.citedPages === 2 && pr.citationRate === 0.67 && pr.inBudget === false && pr.pass === false, `③ 课件审计：知识点 3/4（缺色温）· 内容页出处 2/3 · 页数 4 不在预算 9–12 内`);
   ok(sc.MODES.balanced.minCitationRate === 0.6 && sc.DEFAULT_MODE === 'balanced' && sc.modeOf({}) === 'balanced' && sc.modeOf({ sourceMode: 'textbook' }) === 'textbook' && sc.modeOf({ sourceMode: 'x' }) === 'balanced', '③ 三档：默认均衡 60%（老师拍板），非法值回默认');

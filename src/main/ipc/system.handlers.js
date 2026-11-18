@@ -608,15 +608,15 @@ function register(ipcMain, getDeps) {
     }
   });
 
-  ipcMain.handle('system:readPptxContent', async (event, { base64, filePath, filename, maxChars }) => {
+  ipcMain.handle('system:readPptxContent', async (event, { base64, filePath, filename, maxChars, contentMode, includeVisualPages, reviewerImageText }) => {
     try {
       const buffer = payloadBuffer({ base64, filePath });
-      const { parsePptxBuffer, formatForStyleReference } = require('../services/pptx-parser.service');
-      const parsed = await parsePptxBuffer(buffer);
+      const { parsePptxBuffer, formatForStyleReference, formatForContentReference } = require('../services/pptx-parser.service');
+      const parsed = await parsePptxBuffer(buffer, { includeVisualPages, reviewerImageText });
       if (parsed.slideCount === 0) {
         return { success: false, error: '未提取到任何幻灯片（文件可能损坏或加密）' };
       }
-      const text = formatForStyleReference(parsed);
+      const text = contentMode === 'full' ? formatForContentReference(parsed) : formatForStyleReference(parsed);
       return {
         success: true,
         data: {
@@ -625,6 +625,8 @@ function register(ipcMain, getDeps) {
 …（已截断 ${L} 字）` : text; })(),
           slideCount: parsed.slideCount,
           totalChars: parsed.totalChars,
+          extractionEvidence: parsed.extractionEvidence,
+          ...(parsed.visualPreviews ? { visualPreviews: parsed.visualPreviews } : {}),
           filename: String(filename || 'PPT 文件'),
         },
       };
@@ -636,7 +638,7 @@ function register(ipcMain, getDeps) {
 
   // ── 参考资料：.docx 教案解析 ──────────────────────────────────────────────────
   // 接受 base64 编码的 .docx 文件内容，用 mammoth 提取纯文本
-  ipcMain.handle('system:readDocxContent', async (event, { base64, filePath, filename, maxChars }) => {
+  ipcMain.handle('system:readDocxContent', async (event, { base64, filePath, filename, maxChars, includeVisualPages }) => {
     try {
       const buffer = payloadBuffer({ base64, filePath });
       // mammoth 提取纯文本（忽略格式，只要文字）
@@ -651,9 +653,10 @@ function register(ipcMain, getDeps) {
       //   旧的 5000/8000 会把章节表整段截没，正是 F6「六个篇名丢失」的根因之一。
       const _LIMIT = Math.max(1000, Math.min(Number(maxChars) || 5000, 200000));
       const text = raw.length > _LIMIT ? raw.slice(0, _LIMIT) + `…（已截断至 ${_LIMIT} 字）` : raw;
+      const evidence = await require('../services/office-extraction-evidence').docxEvidence(buffer, raw, { includeVisualPages });
       return {
         success: true,
-        data: { text, charCount: text.length, filename: String(filename || '文档') }
+        data: { text, charCount: text.length, filename: String(filename || '文档'), ...evidence }
       };
     } catch (error) {
       return { success: false, error: `解析失败：${error.message}` };
@@ -748,6 +751,7 @@ function register(ipcMain, getDeps) {
         return { success: false, error: 'AI 未能从图片中识别出文字（图片可能模糊或无文字）' };
       }
       const finalText = text.length > 8000 ? text.slice(0, 8000) + '\n…（已截断 8000 字）' : text;
+      const { sha256 } = require('../services/office-extraction-evidence');
       return {
         success: true,
         data: {
@@ -755,6 +759,11 @@ function register(ipcMain, getDeps) {
           charCount: finalText.length,
           filename: String(filename || '图片'),
           ocrEndpoint: config.endpointId,
+          extractionEvidence: {
+            schemaVersion: 1, format: 'image', sourceSha256: sha256(Buffer.from(base64, 'base64')),
+            paragraphs: [{ locator: 'image:1/ocr:1', text: finalText, origin: 'ocr-model', textSha256: sha256(finalText), reviewed: false }],
+            coverage: { nativeText: 'not-applicable', imageUnderstanding: 'ocr-unreviewed', truncated: text.length > 8000 },
+          },
         },
       };
     } catch (error) {

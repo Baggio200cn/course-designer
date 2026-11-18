@@ -87,7 +87,7 @@ const NAME_HINTS = [
 function deriveTags(m) {
   if (!m || typeof m !== 'object') return [];
   const manual = Array.isArray(m.tags) ? m.tags.filter((t) => TAG_KEYS.includes(t)) : [];
-  if (manual.length) return manual;
+  if (Array.isArray(m.tags)) return manual;
   const byKind = KIND_TO_TAGS[String(m.kind || '')] || [];
   if (byKind.length) return byKind.slice();
   const name = String(m.fileName || '');
@@ -104,13 +104,14 @@ function deriveTags(m) {
  */
 function selectForPurpose(materials, purposes, opts = {}) {
   const list = (Array.isArray(materials) ? materials : []).filter((m) => m && String(m.text || '').trim());
+  const project = material => require('./material-use-projection.service').projectMaterialForUse(material, { lessonNumber: opts.lessonNumber });
   let want = [];
   if (typeof purposes === 'string') {
     want = STAGE_PURPOSE[purposes] || (TAG_KEYS.includes(purposes) ? [purposes] : []);
   } else if (Array.isArray(purposes)) {
     want = purposes;
   }
-  if (!want.length) return list.map((m) => ({ ...m, _tags: deriveTags(m) }));
+  if (!want.length) return list.map((m) => ({ ...project(m), _tags: deriveTags(m) }));
 
   const hit = [];
   const rest = [];
@@ -118,11 +119,13 @@ function selectForPurpose(materials, purposes, opts = {}) {
     const tags = deriveTags(m);
     const withTags = { ...m, _tags: tags };
     if (tags.some((t) => want.includes(t))) hit.push(withTags);
-    else rest.push(withTags);
+    // Only genuinely unclassified legacy materials may fall back. Explicit uses
+    // (including an empty teacher selection) never authorize another use.
+    else if (!tags.length && !Array.isArray(m.tags)) rest.push(withTags);
   }
   // 命中的按"标签匹配数"降序——匹配得越准越靠前
   hit.sort((a, b) => b._tags.filter((t) => want.includes(t)).length - a._tags.filter((t) => want.includes(t)).length);
-  return opts.strict ? hit : hit.concat(rest);
+  return (opts.strict ? hit : hit.concat(rest)).map(project);
 }
 
 /** 备课空间体检：告诉老师"你的素材库能撑起哪些阶段、哪些阶段还缺料"。零 AI 调用。 */

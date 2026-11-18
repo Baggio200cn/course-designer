@@ -3964,3 +3964,13 @@ textarea, input, select {
 .yk-basis-columns pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 300px; overflow-y: auto; font-family: inherit; line-height: 1.7; }
 .yk-basis-columns h5 { margin: 0; font-size: 15px; }
 @media (max-width: 800px) { .yk-basis-columns { grid-template-columns: 1fr; } }
+.yk-material-steps .v2-btn[aria-current="step"],
+.yk-material-steps .v2-btn[aria-current="step"]:hover,
+.v2-btn.yk-material-adopt:not(:disabled),
+.v2-btn.yk-material-adopt:not(:disabled):hover {
+  background: #24221f !important;
+  color: #fff !important;
+  border-color: #24221f !important;
+  font-weight: 700;
+  transition: none;
+}

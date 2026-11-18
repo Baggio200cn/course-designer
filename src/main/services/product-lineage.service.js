@@ -13,18 +13,21 @@ function canonical(v) {
 }
 const hash = v => crypto.createHash('sha256').update(JSON.stringify(canonical(v))).digest('hex');
 const label = m => String(m.fileName || m.kind || '教材');
-const materialHash = m => hash([label(m), String(m.text || ''), deriveTags(m).slice().sort(), m.sourceUrl || m.url || '']);
-function suppliedPassages(materials, passages) {
+const projection = require('./material-use-projection.service');
+const sourceMaterialHash = m => hash([label(m), String(m.text || ''), deriveTags(m).slice().sort(), m.sourceUrl || m.url || '']);
+const materialHash = m => projection.decisionVersion(m) ? hash([sourceMaterialHash(m), projection.decisionVersion(m)]) : sourceMaterialHash(m);
+function suppliedPassages(materials, passages, { lessonNumber } = {}) {
   const names = new Set(list(passages).map(p => p.source));
   const indexed = list(materials).filter(m => names.has(label(m))).map(m => ({
-    material: m, paragraphs: splitPassages(m.text),
+    material: m, paragraphs: splitPassages(projection.effectiveMaterialText(m, { lessonNumber })),
   }));
   return list(passages).map(p => {
     const matches = indexed.filter(({ material, paragraphs }) => label(material) === p.source && paragraphs[p.index - 1] === p.text);
     const material = matches.length === 1 ? matches[0].material : null;
     return { name: p.source, paragraph: p.index, passageHash: hash(p.text),
       materialId: material?.id == null ? null : String(material.id),
-      materialHash: material ? materialHash(material) : null };
+      materialHash: material ? materialHash(material) : null,
+      ...(material && projection.decisionVersion(material) ? { sourceMaterialHash: sourceMaterialHash(material), decisionVersion: projection.decisionVersion(material) } : {}) };
   });
 }
 function artifactRef(artifact, input, part) {
@@ -151,6 +154,12 @@ function filterForSave(content, { db, notebookId, lessonNumber, stage }) {
   }) };
 }
 
+function matchesUnnumberedMaterial(material, reference, lessonNumber) {
+  if (labelForMaterial(material) !== reference.name) return false;
+  try { return hash(splitPassages(projection.effectiveMaterialText(material, { lessonNumber }))[reference.paragraph - 1] || '') === reference.passageHash; }
+  catch (error) { if (projection.isDecisionError(error)) return false; throw error; }
+}
+
 function audit({ tenant, notebook, artifact, artifacts, stage, lessonNumber }) {
   const content = artifact?.content || {};
   const units = stage === 'design' ? [content] : stage === 'ppt' ? list(content.pptPages || content.pages) : stage === 'quiz' ? list(content.questions) : list(content.tasks);
@@ -176,7 +185,7 @@ function audit({ tenant, notebook, artifact, artifacts, stage, lessonNumber }) {
     for (const ref of receipt.materials) {
       if (!ref.materialHash) continue;
       const matches = list(notebook.courseMaterials).filter(m => ref.materialId == null
-        ? labelForMaterial(m) === ref.name && hash(splitPassages(m.text)[ref.paragraph - 1] || '') === ref.passageHash
+        ? matchesUnnumberedMaterial(m, ref, lessonNumber)
         : m.id != null && String(m.id) === ref.materialId);
       if (matches.length !== 1 || materialHash(matches[0]) !== ref.materialHash) {
         reasons.push({ kind: 'material', name: ref.name, paragraph: ref.paragraph });

@@ -934,7 +934,7 @@ async function handle(req, res) {
       catch (err) { json(res,400,{__error:err.message}); return; }
       if (galleryRoute) args=[galleryRoute.payload];
       const paidGallery = galleryRoute?.inline === false;
-      const resumableClassification = channel === 'v2:draftMaterialClassification';
+      const resumableClassification = ['v2:draftMaterialClassification', 'v2:draftMaterialUnderstanding'].includes(channel);
       const wantsWorker = JOBS_ENABLED && !galleryRoute?.inline && JOB_CHANNELS.has(channel) &&
         (paidGallery || resumableClassification || u.searchParams.get('inline') !== '1');
       const workerReady = wantsWorker && await workerAlive();
@@ -955,7 +955,7 @@ async function handle(req, res) {
         try { const why = await credit.precheck(channel, payload0, userCtx.userId); if (why) { json(res, 200, { __error: why, __code: 'QUOTA_EXCEEDED' }); return; } }
         catch (e) { console.warn('[credit] 预检失败（放行，执行时再拦）：' + e.message); }
         try {
-          const singleAttempt = ['v2:microPlannerChat','v2:stageUnitReview','v2:draftMaterialClassification'].includes(channel) || (channel==='v2:pptStoryboardPrompts' && (payload0.courseTeachingPlan===true || payload0.courseLessonMachineReview===true));
+          const singleAttempt = ['v2:microPlannerChat','v2:stageUnitReview','v2:draftMaterialClassification','v2:draftMaterialUnderstanding'].includes(channel) || (channel==='v2:pptStoryboardPrompts' && (payload0.courseTeachingPlan===true || payload0.courseLessonMachineReview===true));
           const { job, reused } = await jobStore.enqueue({ tenant: userCtx.userId, channel, payload: payload0, idempotencyKey: jobStore.idempotencyKeyFor(channel, payload0), scope: jobStore.scopeFor(payload0), ...(singleAttempt ? { maxAttempts: 1 } : {}), ...(resumableClassification ? { reuseCompleted: true } : {}) });
           json(res, 200, { __job: { id: job.id, status: job.status, channel, reused, createdAt: job.createdAt } });
         } catch (e) { json(res, 200, { __error: '登记任务失败：' + String(e && e.message || e) }); }

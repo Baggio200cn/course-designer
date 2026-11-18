@@ -4158,6 +4158,7 @@ export default function V2App() {
                 assistantStatus={assistantStatus}
                 busy={busy}
                 courseName={selectedNotebook?.name}
+                onOpenAffected={shellProps?.onOpenIssue}
                 // 2026-08-08 老师反馈：点「已确认」应直接进下一阶段，不要再上翻找模块。
                 //   selectStage 内部会重新加载上下文（进度表预填因此拿到刚确认的档案）。
                 // v4.8 第②批：确认后先问「这次要做什么」——全流程仍走 selectStage('schedule')，目标直达走自动铺路

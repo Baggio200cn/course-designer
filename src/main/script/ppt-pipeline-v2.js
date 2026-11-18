@@ -484,7 +484,7 @@ async function generateOutline({
         }
       }
     }
-  } catch (e) { console.warn('[ppt-pipeline-v2] 素材检索失败(不阻断)：' + e.message); }
+  } catch (e) { if (require('../services/material-use-projection.service').isDecisionError(e)) throw e; console.warn('[ppt-pipeline-v2] 素材检索失败(不阻断)：' + e.message); }
 
   // 2026-09-08 来源契约：页数由内容预算决定（知识点 / 重难点 / 实操步骤 / 有证据的知识点），不按学时套
   const _scB = require('../services/source-contract.service');
@@ -819,14 +819,14 @@ async function generateOnePageDetail({
       if (hit.ok && hit.passages.length) {
         suppliedMaterials.push(...hit.passages.map(p => ({ source: p.source, index: p.index, excerpt: String(p.text || p.content || '').slice(0, 400) })));
         pageMaterialBlock = tr.renderTextbookBlock(hit, { usage: 'ppt', phaseName: page.title || '本页' });
-        lineageMaterials = require('../services/product-lineage.service').suppliedPassages(courseMaterials, hit.passages);
+        lineageMaterials = require('../services/product-lineage.service').suppliedPassages(courseMaterials, hit.passages, { lessonNumber: Number(lessonNumber) || 0 });
         // 认领本页用到的段落——后续页不再重复注入同一案例（老师审计：惨案连出 3 页）
         if (usedPassageKeys instanceof Set) {
           hit.passages.forEach((p) => usedPassageKeys.add(`${p.source}#${p.index}`));
         }
       }
     }
-  } catch (_) { /* 检索失败不阻断生成 */ }
+  } catch (error) { if (require('../services/material-use-projection.service').isDecisionError(error)) throw error; /* 其它检索失败维持原行为 */ }
 
   const contextLines = [];
   if (courseContext.softwareTools) contextLines.push(`软件工具：${courseContext.softwareTools}`);

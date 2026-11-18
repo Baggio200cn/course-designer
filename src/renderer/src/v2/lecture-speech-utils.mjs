@@ -6,9 +6,10 @@
  *   - verify 脚本用 await import() 做真实行为单测（不再只字符串扫描）
  */
 
-// 去 markdown 标记，保留可朗读正文
+import lectureNotes from '../../../shared/lecture-notes.js';
+// 去 markdown 标记，保留可朗读正文，执行提示不朗读。
 export function cleanScriptForSpeech(text) {
-  return String(text || '')
+  return lectureNotes.stripTeacherNotes(text)
     .replace(/^#+\s*/gm, '')              // 标题井号
     .replace(/\*\*(.*?)\*\*/g, '$1')       // 加粗
     .replace(/^\s*[-•*]\s+/gm, '')         // 列表符号

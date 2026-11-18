@@ -20,6 +20,10 @@ const TYPE = 'course_context';
 const STAGE = 'material';
 
 function register(ipcMain, getDeps) {
+  ipcMain.handle('v2:getMaterialVisual', async (_event, payload = {}) => {
+    try { return { success: true, data: await require('../../services/material-visual-read.service').read(getDeps().db, payload) }; }
+    catch (error) { return { success: false, code: error.code || 'MATERIAL_VISUAL_UNAVAILABLE', error: '无法读取对应原图，请核对资料版本及访问权限。' }; }
+  });
   const pickNotebook = async (db, ensureState, notebookId) => {
     const nb = ensureState ? ensureState(await db.getNotebookById(notebookId)) : await db.getNotebookById(notebookId);
     return nb;
@@ -33,6 +37,41 @@ function register(ipcMain, getDeps) {
   };
 
   // ── 素材池保存（老师在第 0 阶段上传/删除文件）────────────────────────────
+  ipcMain.handle('v2:draftMaterialUnderstanding', async (event, payload = {}) => {
+    const { db } = getDeps();
+    try {
+      const notebookId = Number(payload.notebookId);
+      if (!Number.isSafeInteger(notebookId) || notebookId <= 0) return { success: false, code: 'BAD_ARGS', error: '课程编号无效。' };
+      const notebook = await db.getNotebookById(notebookId);
+      if (!notebook) return { success: false, code: 'NOT_FOUND', error: '课程不存在或无权访问。' };
+      const service = require('../../services/material-understanding.service');
+      const context = service.prepare(notebook, payload, await db.getArtifactsByNotebook(notebookId));
+      if (payload.preflightOnly === true) return { success: true, data: { scheduleFingerprint: context.scheduleFingerprint } };
+      const config = await resolveProviderConfig({ db, payload, purpose: 'course_context' });
+      let visionClient = null;
+      if (context.selected.some(item => item.coverage.unrecognizedImageText)) {
+        try {
+          const visionConfig = await resolveProviderConfig({ db, payload: {}, purpose: 'vision' });
+          if (visionConfig.provider === 'moma') visionClient = createAiClientByConfig(visionConfig);
+        } catch (_) { /* The draft records unread images instead of guessing or changing providers. */ }
+        await service.augmentVisual(context, visionClient, async progress => { await event?.__job?.setProgress?.(progress); });
+      }
+      const result = await service.draft(createAiClientByConfig(config), context, async progress => {
+        await event?.__job?.setProgress?.(progress);
+      });
+      return { success: true, data: await service.saveDraft(db, notebookId, result) };
+    } catch (error) {
+      return { success: false, code: error.code || 'UNDERSTANDING_FAILED', error: error.message };
+    }
+  });
+  ipcMain.handle('v2:adoptMaterialUnderstanding', async (_event, payload = {}) => {
+    try {
+      return { success: true, data: await require('../../services/material-understanding.service').adopt(getDeps().db, Number(payload.notebookId), payload) };
+    } catch (error) {
+      return { success: false, code: error.code || 'UNDERSTANDING_ADOPTION_FAILED', error: error.message };
+    }
+  });
+
   ipcMain.handle('v2:draftMaterialClassification', async (event, payload = {}) => {
     const { db } = getDeps();
     try {
@@ -361,12 +400,22 @@ function register(ipcMain, getDeps) {
       if (!nb) return { success: false, error: 'Notebook not found' };
 
       const artifact = await latestArtifact(db, notebookId);
+      const understandingArtifacts = await db.getArtifactsByNotebook(notebookId);
+      const understanding = understandingArtifacts.filter(item => item.type === 'material_understanding_draft' && item.status !== 'deleted')
+        .sort((left, right) => new Date(right.createdAt) - new Date(left.createdAt) || Number(right.id) - Number(left.id))[0];
+      const understandingCurrent = understanding?.content?.expectedFingerprint === materialWrite.fingerprint(nb.courseMaterials)
+        && understanding?.content?.scheduleFingerprint === require('../../services/material-classification.service').scheduleBasis(understandingArtifacts).scheduleFingerprint;
       return {
         success: true,
         data: {
           artifactId: artifact?.id || null,
           context: artifact?.content || null,
           confirmed: Boolean(artifact?.confirmed),
+          materialUnderstanding: {
+            latestDraft: understanding && !understanding.metadata?.adoption && understandingCurrent ? { ...understanding.content, draftId: understanding.id } : null,
+            staleDraft: Boolean(understanding && !understanding.metadata?.adoption && !understandingCurrent),
+            lastReview: understanding?.metadata?.adoption ? { ...understanding.metadata.adoption, arrangement: { ...understanding.content, draftId: understanding.id } } : null,
+          },
           materialsFingerprint: materialWrite.fingerprint(nb.courseMaterials),
           materialVersions: (Array.isArray(nb.courseMaterialVersions) ? nb.courseMaterialVersions : []).map(record => ({
             key: record.key, revision: record.revision, recordedAt: record.recordedAt,

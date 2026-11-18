@@ -17,7 +17,7 @@
 
 // 2026-08-10 Sprint C12 数据血缘：解析器版本号随素材落库——单机版没有云端重传兜底，
 //   不知道哪些素材是旧解析器读的，解析器就永远不敢升级。改动任何解析逻辑时 +1 此号。
-const PARSER_VERSION = '2026-08-10.1';
+const PARSER_VERSION = '2026-11-18.1';
 
 // 2026-08-27 B7（审计🟡②）：素材内容指纹——FNV-1a 32 位（确定性、零依赖、够去重语义）。
 //   同名同 hash=同一份；同名异 hash=老师更新了材料 → 明示下游产物基于旧版。
@@ -73,7 +73,7 @@ function pickParser(ext, api) {
  * parseBase64ToText — 按扩展名把 base64 内容解析成纯文本（走主进程解析器）。
  * readFileToText 与"课程库外部文件转入素材池"共用这一个分发，不复制第二份。
  */
-async function parseBase64ToText(fileName, base64, api, { maxChars = 60000, includeVisualPages = false } = {}) {
+async function parseBase64ToText(fileName, base64, api, { maxChars = 60000, includeVisualPages = false, contentMode = 'full' } = {}) {
   const ext = extOf(fileName);
   if (TEXT_EXT.includes(ext)) {
     const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
@@ -87,9 +87,9 @@ async function parseBase64ToText(fileName, base64, api, { maxChars = 60000, incl
   }
   const r = IMG_EXT.includes(ext)
     ? await call({ base64, filename: fileName })
-    : await call({ base64, filename: fileName, maxChars, includeVisualPages });
+    : await call({ base64, filename: fileName, maxChars, includeVisualPages, contentMode });
   if (!r?.success) return { ok: false, error: `「${fileName}」解析失败：${r?.error || '未知'}` };
-  return { ok: true, text: String(r.data?.text || ''), visualPages: r.data?.visualPages || null };
+  return { ok: true, text: String(r.data?.text || ''), visualPages: r.data?.visualPages || null, extractionEvidence: r.data?.extractionEvidence || null, visualPreviews: r.data?.visualPreviews || null };
 }
 
 /**
@@ -97,7 +97,7 @@ async function parseBase64ToText(fileName, base64, api, { maxChars = 60000, incl
  * @returns {Promise<{ok:boolean, text?:string, error?:string, skipped?:boolean}>}
  *   ok=false 时 error 是**给老师看的**说明，调用方直接展示即可，不要再自己编措辞。
  */
-async function readFileToText(file, api, { maxChars = 60000, includeVisualPages = false } = {}) {
+async function readFileToText(file, api, { maxChars = 60000, includeVisualPages = false, contentMode = 'full', preserveOriginal = false } = {}) {
   if (!file) return { ok: false, error: '空文件' };
   const ext = extOf(file.name);
 
@@ -121,15 +121,15 @@ async function readFileToText(file, api, { maxChars = 60000, includeVisualPages 
 
   const call = pickParser(ext, api);
   if (!call) return { ok: false, error: `不支持 .${ext}${String.fromCharCode(10, 10)}${SUPPORT_HINT}` };
-  const pl = await fileToParserPayload(file);
+  const pl = await fileToParserPayload(file, { preserveOriginal });
   if (!pl.ok) return { ok: false, error: pl.error };
   if (pl.filePath) {
-    const r = await call({ filePath: pl.filePath, filename: file.name, maxChars, includeVisualPages });
+    const r = await call({ filePath: pl.filePath, filename: file.name, maxChars, includeVisualPages, contentMode });
     if (!r?.success) return { ok: false, error: `「${file.name}」解析失败：${r?.error || '未知'}` };
-    return { ok: true, text: String(r.data?.text || ''), visualPages: r.data?.visualPages || null };
+    return { ok: true, text: String(r.data?.text || ''), sourcePath: pl.filePath, visualPages: r.data?.visualPages || null, extractionEvidence: r.data?.extractionEvidence || null, visualPreviews: r.data?.visualPreviews || null };
   }
   const base64 = pl.base64;
-  return parseBase64ToText(file.name, base64, api, { maxChars, includeVisualPages });
+  return parseBase64ToText(file.name, base64, api, { maxChars, includeVisualPages, contentMode });
 }
 
 /**
@@ -140,8 +140,8 @@ async function readFileToText(file, api, { maxChars = 60000, includeVisualPages 
  *     base64 膨胀 1.33 倍塞进 JSON 会撞 /api/ipc 的 50MB 请求上限。
  * @returns {Promise<{ok:true, base64?:string, filePath?:string}|{ok:false, error:string}>} error 是给老师看的原话
  */
-async function fileToParserPayload(file) {
-  if (file.size > 20 * 1024 * 1024) {
+async function fileToParserPayload(file, { preserveOriginal = false } = {}) {
+  if (file.size > 20 * 1024 * 1024 || (preserveOriginal && (file.path || (typeof window !== 'undefined' && window.__YUKE_WEB__)))) {
     let diskPath = String(file.path || '');
     // Web 版（2026-08-24）：浏览器出于安全设计不给磁盘路径 → 把原文件流式传到服务器
     //   （/api/upload 货运通道），拿到服务器路径后走与桌面版完全相同的 filePath 解析链。
@@ -271,7 +271,7 @@ async function ingestFiles(files, api, { maxChars = 60000, onProgress, includeVi
     if (typeof onProgress === 'function') onProgress({ index: i, total: list.length, name: file.name });
     let r;
     try {
-      r = await readFileToText(file, api, { maxChars, includeVisualPages });
+      r = await readFileToText(file, api, { maxChars, includeVisualPages, preserveOriginal: true });
     } catch (e) {
       r = { ok: false, error: `「${file.name}」读取异常：${e?.message || e}` };
     }
@@ -287,13 +287,16 @@ async function ingestFiles(files, api, { maxChars = 60000, onProgress, includeVi
       fileName: file.name,
       relPath: file.webkitRelativePath || '',
       // C12 血缘：原始文件磁盘路径（Electron File 自带）——解析器升级后可批量翻新存量素材
-      sourcePath: String(file.path || ''),
+      sourcePath: String(r.sourcePath || file.path || ''),
+      ...(r.sourcePath && r.extractionEvidence?.sourceSha256 ? { originalFilePath: r.sourcePath, originalFileSha256: r.extractionEvidence.sourceSha256 } : {}),
       parserVersion: PARSER_VERSION,
       contentHash: contentHashOf(text),   // B7：内容指纹
       kind: cls.kind,
       tags: cls.tags,
       autoTagged: cls.auto,
       text,
+      // Only textual, hashed evidence is persisted. Preview bytes stay in the explicit read response.
+      ...(r.extractionEvidence ? { extractionEvidence: r.extractionEvidence } : {}),
       chars: text.length,
       uploadedAt: new Date().toISOString(),
     });

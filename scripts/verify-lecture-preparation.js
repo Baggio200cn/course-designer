@@ -161,6 +161,13 @@ const wx=require('../src/main/services/web-extractor.service'),oldExtract=wx.ext
  assert.deepEqual(generated.metadata.lecturePreparation,originalPreparation);
  assert.equal(generated.metadata.lectureSourceReview.sourceFingerprint,currentPreparation.sourceFingerprint);
  assert.equal(calls.length,beforeStaleCalls);
+ generated.content.finalScript='## 从问题出发\n教师已经核对整篇论证。\n\n## 用依据作判断\n保留必要概念与限制。\n\n## 方法进入应用\n解释方法。\n\n## 收束\n回到开场。';
+ reviewSource.lectureRevision=context.bindingFor(generated).artifactRevision;
+ assert.equal((await handlers['v2:lessonConfirm']({}, {...reviewParams,reviewedSource:reviewSource})).code,'LECTURE_SOURCE_CHANGED','natural chapters need explicit content-coverage acknowledgement');
+ const naturalReview=await handlers['v2:lessonConfirm']({}, {...reviewParams,reviewedSource:{...reviewSource,contentCoverageReviewed:true}});
+ assert.equal(naturalReview.success,true,naturalReview.error);
+ assert.equal(generated.metadata.lectureSourceReview.coverageReview.structuralStatus,'needs_content_review');
+ assert.equal(generated.metadata.lectureSourceReview.coverageReview.kind,'teacher-review');
  generated.content.finalScript=reviewText;
  const count=calls.length;const stale=await handlers['v2:lessonGenerateDraft']({}, {notebookId:1,lessonMeta:{lessonNumber:2,theoryHours:1,practiceHours:1},preparationFingerprint:'stale'});assert.equal(stale.success,false);assert.equal(calls.length,count);
  const generate=handlers['v2:lessonGenerateDraft'];

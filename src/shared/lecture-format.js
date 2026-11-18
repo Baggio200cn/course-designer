@@ -4,7 +4,8 @@
  *
  * 2026-10-04 老师拍板：讲稿不再是「对着 PPT 逐页讲 + 课堂动作附栏 + 正文〔来源〕」，而是
  *   围绕一节核心内容展开的口播式专题报告（参考极客时间专栏文稿），老师能照着讲、学生课后能当文章读；
- *   来源统一放文末「参考与出处」，按板块归集，正文零标记；适用全部课程（含广纺织，老师明确同意）。
+ *   来源统一放文末「参考与出处」，按板块归集。2026-11-18：教师执行提示使用受控内联小字，
+ *   跳过提示后的正文仍须整篇通读；阅读章节不再强制一页课件一章。
  *
  * 生成端让 AI 在正文里就地标〔来源：文件·第N段〕（就地标最准），落库前 toReaderVersion 把标注移走、按「## 板块」归集到文末；
  * 下游（字数 / 开场句 / 引用核验 / 课件导出 / 确认校验）一律用这里的函数认格式，不各写一套正则。
@@ -17,10 +18,11 @@ const PAGE_MARK_RE = /(^|\n)\s*#{1,3}\s*第\s*\d+\s*页|【SLIDE-\d+】/;
 // 2026-10-04 第 1 节实测：AI 把给系统的话写进了正文「（注：所有引用标注已按要求插入，系统将自动归集至文末参考与出处板块）」——整行删
 const META_NOTE_RE = /^\s*[（(]?\s*注\s*[:：][^\n]*(引用|出处|来源|标注)|系统(将|会)自动(归集|移|整理|汇总)|(引用|出处|来源)标注已按要求/;
 const NL = '\n';
+const { teacherNoteParts, stripTeacherNotes, preserveTeacherNotes, auditTeacherNotes } = require('./lecture-notes');
 
 /** 文本是不是专题讲义格式（文末有「参考与出处」，或没有逐页 / 教师讲述标记且有 ## 小标题） */
 function isTopicLecture(text) {
-  const t = String(text || '');
+  const t = stripTeacherNotes(text);
   if (!t.trim()) return false;
   if (REF_HEAD_RE.test(t)) return true;
   return !/教师讲述/.test(t) && !PAGE_MARK_RE.test(t) && /^##\s+\S/m.test(t);
@@ -81,9 +83,10 @@ function parseCiteInner(inner) {
 
 /**
  * AI 原稿（正文带〔来源〕）→ 读者版：正文去掉全部标注，文末「## 参考与出处」按 ## 板块归集。
- * AI 自己写的「参考与出处」整节丢弃重建（以正文就地标注为准）。
+ * 已有来源说明不能因机器无法定位而丢失；认可条目归集，其余原文保留供人工回查。
  */
 function toReaderVersion(raw) {
+  if (teacherNoteParts(raw).some(part => part.teacherNote)) return preserveTeacherNotes(raw, toReaderVersion);
   const src = String(raw || '').replace(/\r\n/g, NL);
   const { body } = splitRefs(src);
   let section = '开场';
@@ -94,8 +97,10 @@ function toReaderVersion(raw) {
     if (!m.has(file)) m.set(file, []);
     m.get(file).push(...paras);
   };
-  // 幂等：已是读者版（老师改过再走一遍）时，原有文末出处保留并与新标注合并；AI 自写的非规范行（解析不出来的）丢弃
+  // Recognized references merge with inline citations. Unknown reference prose
+  // remains text, never an invented file/paragraph claim or a reason to delete it.
   for (const e of parseEndnotes(src)) add(e.section, e.file, e.paragraph ? [e.paragraph] : []);
+  const unparsedRefs = unparsedReferenceText(src);
   let inCode = false;
   const lines = body.split(NL).filter((line) => !META_NOTE_RE.test(line)).map((line) => {
     if (/^\s*```/.test(line)) { inCode = !inCode; return line; }
@@ -110,12 +115,13 @@ function toReaderVersion(raw) {
     return out.replace(/\s+$/, '');
   });
   const text = lines.join(NL).replace(/\n{3,}/g, NL + NL).trim();
-  if (!order.length) return text;
+  if (!order.length && !unparsedRefs) return text;
   const refLines = order.map((sec) => {
     const files = [...bySection.get(sec).entries()].map(([file, paras]) => (paras.length ? `${file} 第${compressParas(paras)}段` : file));
     return `- ${sec} —— ${files.join('；')}`;
   });
-  return [text, '', '---', '', `## ${REF_TITLE}`, '', ...refLines].join(NL);
+  return [text, '', '---', '', `## ${REF_TITLE}`, '', ...refLines,
+    ...(unparsedRefs ? [...(refLines.length ? [''] : []), unparsedRefs] : [])].join(NL);
 }
 
 /** 文末出处 → [{ section, file, paragraph }]（每个段号一条；课程级事实 paragraph=0） */
@@ -138,9 +144,23 @@ function parseEndnotes(text) {
   return out;
 }
 
+function unparsedReferenceText(text) {
+  const { refs } = splitRefs(text);
+  return String(refs || '').split(/\r?\n/).filter(line =>
+    !line.trim() || parseEndnotes(`## ${REF_TITLE}\n${line}`).length === 0).join(NL).trim();
+}
+function referenceAudit(text) {
+  const parsedEntries = parseEndnotes(text).length;
+  const unparsed = unparsedReferenceText(text);
+  const unlocatedParagraphs = unparsed ? unparsed.split(/\n\s*\n/).filter(part => part.trim()).length : 0;
+  return { parsedEntries, unlocatedParagraphs,
+    state: unlocatedParagraphs ? (parsedEntries ? 'partially_located' : 'unlocated') : parsedEntries ? 'located' : 'absent',
+    note: unlocatedParagraphs ? `文末${unlocatedParagraphs}段来源说明已保留，尚未机器定位，需人工回查；不表示无出处。` : '' };
+}
+
 /** 正文各 ## 板块 → [{ title, text }]（引用核验拿板块正文当上下文） */
 function sectionBodies(text) {
-  const { body } = splitRefs(text);
+  const { body } = splitRefs(stripTeacherNotes(text));
   const out = []; let cur = { title: '开场', lines: [] };
   for (const line of body.split(/\r?\n/)) {
     const h = line.match(/^##\s+(.+?)\s*$/);
@@ -153,7 +173,7 @@ function sectionBodies(text) {
 
 /** 正文（不含标题行、分隔线、文末出处） */
 function bodyOf(text) {
-  const { body } = splitRefs(text);
+  const { body } = splitRefs(stripTeacherNotes(text));
   return body.split(/\r?\n/).filter((l) => !/^\s*#/.test(l) && !/^\s*-{3,}\s*$/.test(l)).join(NL);
 }
 function bodyCharCount(text) { return bodyOf(text).replace(/\s+/g, '').length; }
@@ -210,7 +230,7 @@ function namedMethodsOf(designText) {
 }
 /** 讲稿正文里没按原名出现的方法步骤 → [{ name, steps, missing:[] }] */
 function missingMethodSteps(text, methods) {
-  const body = splitRefs(text).body.replace(/\s+/g, '');   // 含小标题：步骤名常写在 ### 第一步：… 里
+  const body = splitRefs(stripTeacherNotes(text)).body.replace(/\s+/g, '');   // 含小标题；执行备注不作为知识展开
   return (Array.isArray(methods) ? methods : []).map((m) => ({ name: m.name, steps: m.steps, missing: m.steps.filter((s) => !body.includes(s.replace(/\s+/g, ''))) }))
     .filter((m) => m.missing.length);
 }
@@ -224,6 +244,7 @@ function learnerProfileSentences(text) {
   return sentencesOf(bodyOf(text).replace(/```[\s\S]*?```/g, '')).filter((s) => LEARNER_PROFILE_RE.test(s));
 }
 function stripLearnerProfileTalk(text) {
+  if (teacherNoteParts(text).some(part => part.teacherNote)) return preserveTeacherNotes(text, stripLearnerProfileTalk);
   const t = String(text || '');
   const hm = t.match(REF_HEAD_RE);
   const body = hm ? t.slice(0, hm.index) : t;
@@ -268,6 +289,8 @@ function auditTopicLecture(text, { adultLearners = false, designText = '', ancho
   const t = String(text || '');
   const body = bodyOf(t).replace(/```[\s\S]*?```/g, '');   // 代码块原样引用素材，不算正文
   const issues = [];
+  const teacherNotes = auditTeacherNotes(t);
+  issues.push(...teacherNotes.issues);
   const inlineCites = (body.match(/〔来源：/g) || []).length;
   if (inlineCites) issues.push(`正文里还有 ${inlineCites} 处〔来源〕标注（应全部归到文末）`);
   const classroom = [];
@@ -293,11 +316,13 @@ function auditTopicLecture(text, { adultLearners = false, designText = '', ancho
   const exampleTerms = unanchoredExampleTerms(t, anchorText);
   if (exampleTerms.length) issues.push(`讲稿反复拿「${exampleTerms.slice(0, 3).map((x) => x.term).join('」「')}」举例，素材和教学设计里都没有——请换成素材里的例子`);
   const endnotes = parseEndnotes(t).length;
-  return { chars: bodyCharCount(t), sections, inlineCites, endnotes, classroom, studentAddress, anecdotes, reminders, learnerProfile, methodGaps, exampleTerms, issues };
+  return { chars: bodyCharCount(t), sections, inlineCites, endnotes, referenceAudit: referenceAudit(t), classroom, studentAddress, anecdotes, reminders, learnerProfile, methodGaps, exampleTerms, teacherNotes, issues };
 }
 
 module.exports = {
   REF_TITLE, isTopicLecture, splitRefs, parseCiteInner, toReaderVersion, parseEndnotes, sectionBodies,
   bodyOf, bodyCharCount, openingLine, auditTopicLecture, fabricationSuspects, sentencesOf, expandParas, compressParas,
   namedMethodsOf, missingMethodSteps, learnerProfileSentences, stripLearnerProfileTalk, unanchoredExampleTerms,
+  teacherNoteParts, stripTeacherNotes, preserveTeacherNotes, auditTeacherNotes,
+  unparsedReferenceText, referenceAudit,
 };

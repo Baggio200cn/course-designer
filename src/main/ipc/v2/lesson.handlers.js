@@ -1011,10 +1011,14 @@ function register(ipcMain, getDeps) {
         if (sourceReview) {
           const order = require('../../services/lecture-topic.service').auditPageOrder(artBefore.content.finalScript, preparation.outline);
           if (preparation.blocking.length || sourceReview.lectureRevision !== currentRevision ||
-              sourceReview.sourceFingerprint !== preparation.sourceFingerprint || order.status !== 'matched') {
+              sourceReview.sourceFingerprint !== preparation.sourceFingerprint ||
+              !(order.status === 'matched' || (order.status === 'needs_content_review' && sourceReview.contentCoverageReviewed === true))) {
             return { success: false, code: 'LECTURE_SOURCE_CHANGED', error: '课件依据、讲稿版本或页序未通过核对，请刷新后重新复核。' };
           }
-          reviewedPreparation = { scriptHash, sourceFingerprint: preparation.sourceFingerprint, lineage: preparation.lineage, reviewedAt: new Date().toISOString() };
+          reviewedPreparation = { scriptHash, sourceFingerprint: preparation.sourceFingerprint, lineage: preparation.lineage,
+            coverageReview: { kind: 'teacher-review', acknowledged: true, structuralStatus: order.status,
+              sourcePages: order.sourcePages || preparation.outline.map((page, index) => ({ pageNumber: page.pageNumber || index + 1, title: page.title })) },
+            reviewedAt: new Date().toISOString() };
         } else if (changed) {
           return { success: false, code: 'LECTURE_SOURCE_CHANGED', error: '讲稿依据已变化，请刷新素材预审并根据最新资料修订后再确认。' };
         }
