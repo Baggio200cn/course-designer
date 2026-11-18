@@ -542,8 +542,14 @@ async function main() {
       ok(ls7.status === 403, '软链接指向数据根之外 → 403（realpath 后再 inside，不被软链骗过）');
     }
 
-    // F4 确认不跳走（2026-08-25 老师测试反馈：知识层在确认按钮下方，自动跳转=劝人跳过）
-    ok(msSrc0().indexOf('确认后**不再自动跳转**') >= 0 && msSrc0().indexOf('知识层底部会出现') >= 0 && msSrc0().indexOf('进入 ① 教学进度表 →') < 0, '确认后留在原页；进入按钮统一在知识层底部（顶部无重复入口）');
+    // Confirmation keeps the teacher on the adopted-input view. Navigation is explicit.
+    const materialSource = msSrc0();
+    const confirmAction = materialSource.slice(materialSource.indexOf('const onConfirm ='),
+      materialSource.indexOf('const draftClassification ='));
+    ok(confirmAction.includes('setConfirmed(true)') && !/onContextConfirmed\s*\(/.test(confirmAction) &&
+      (materialSource.match(/onClick=\{onContextConfirmed\}/g) || []).length === 1 &&
+      !/onGoNextStage=\{onContextConfirmed\}/.test(materialSource),
+      '确认后留在原页；仅由明确的继续按钮进入教学进度表');
 
     // F11（2026-08-25 老师「批量未完成就弹下一阶段」）：生成/批量期间压制右下角浮标
     {
