@@ -109,14 +109,16 @@ node scripts/verify-render-shim.js > /tmp/yuke-gate-render.log 2>&1 || GATE_OK=0
 # 批 1（2026-09-07）：账本改造的两道快门禁——db 调用全部 await（静态）+ JSON/PG 差分（进程内 pglite，不碰生产库）
 node scripts/verify-db-async.js > /tmp/yuke-gate-dbasync.log 2>&1 || GATE_OK=0
 node scripts/verify-db-pg-parity.js > /tmp/yuke-gate-dbparity.log 2>&1 || GATE_OK=0
+npm run verify:provider-boundaries > /tmp/yuke-gate-provider.log 2>&1 || GATE_OK=0
 unset YUKE_PG_URL   # 之后 systemctl restart 用的是单元自己的 EnvironmentFile，与此无关，但别让它留在本进程
 if [ "$GATE_OK" != "1" ]; then
   say "✗ 门禁未过，部署终止（旧版继续运行）。摘要："
   tail -4 /tmp/yuke-gate-web.log; tail -4 /tmp/yuke-gate-render.log; tail -3 /tmp/yuke-gate-dbasync.log; tail -3 /tmp/yuke-gate-dbparity.log
+  tail -6 /tmp/yuke-gate-provider.log
   printf '{"prev": "%s", "new": "%s", "when": "%s", "result": "gate-failed"}\n' "$PREV" "$NEW" "$(date '+%F %T')" > "$STATE"
   exit 1
 fi
-say "✓ 门禁全绿（web + render + db-async + db-parity）"
+say "✓ 门禁全绿（web + render + db-async + db-parity + provider-isolation）"
 
 # 6) 重启 + 复查（批 2：Worker 单元存在就一起重启——两个进程必须跑同一版代码）
 systemctl restart yuke-web
