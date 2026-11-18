@@ -259,12 +259,13 @@ function finalize(raw, { adultLearners = false, anchorText = '', designText = ''
 /** 确认前的审核元数据：程序体检不代表语义正确，零告警也需教师审阅 */
 function qualityMetaOf(audit) {
   const hard = arr(audit && audit.issues);
+  const sourceNotice = audit?.referenceAudit?.note || '';
   return {
     reviewKind: 'topic-audit',
     reviewSkipped: true,
-    reviewSkipReason: hard.length ? `自动核查发现：${hard.join('；')}` : audit?.pageOrder?.status === 'needs_content_review'
+    reviewSkipReason: (hard.length ? `自动核查发现：${hard.join('；')}` : audit?.pageOrder?.status === 'needs_content_review'
       ? '讲稿按问题自然分章；请核对课件知识、案例及方法是否完整展开，程序未认定语义覆盖通过'
-      : '程序检查未发现问题，仍需教师核对事实、讲述顺序和通俗程度',
+      : '程序检查未发现问题，仍需教师核对事实、讲述顺序和通俗程度') + (sourceNotice ? '；' + sourceNotice : ''),
     topicAudit: audit || null,
   };
 }

@@ -36,7 +36,8 @@ const R = lf.toReaderVersion(RAW);
 const body = lf.splitRefs(R).body;
 ok(!/〔来源：01-/.test(body.replace(/```[\s\S]*?```/g, '')) && /verdictOf\(x\) \/\/ 〔来源：不该被处理〕/.test(body), '读者版：正文出处标注全部移走；代码块原样不动');
 ok(/^## 参考与出处$/m.test(R) && /- 一、开场：当客户说"AI 做的系统我不放心" —— 01-how-we-claude-code\.md 第1、5–7段；课程级事实/.test(R)
-  && /- 二、probe-based 验证 —— 01-how-we-claude-code\.md 第44、45段/.test(R) && !/AI 自己乱写/.test(R), '文末按板块归集（连续段号压成 5–7；AI 自写的出处节丢弃重建）');
+  && /- 二、probe-based 验证 —— 01-how-we-claude-code\.md 第44、45段/.test(R) && /AI 自己乱写/.test(R)
+  && lf.referenceAudit(R).unlocatedParagraphs === 1, '文末按板块归集；无法定位的原来源文字保留待核，不当作已验证出处，也不静默删除');
 ok(lf.toReaderVersion(R) === R && lf.toReaderVersion(lf.toReaderVersion(R)) === R, '幂等：老师改过再整理一遍，出处不丢、不重复');
 const notes = lf.parseEndnotes(R);
 ok(notes.filter((e) => e.file === '01-how-we-claude-code.md').map((e) => e.paragraph).join() === '1,5,6,7,44,45,630' && notes.find((e) => e.section === '二、probe-based 验证'), '文末出处解析：段号展开、板块标题带连字符也不切错');

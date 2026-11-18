@@ -83,7 +83,7 @@ function parseCiteInner(inner) {
 
 /**
  * AI 原稿（正文带〔来源〕）→ 读者版：正文去掉全部标注，文末「## 参考与出处」按 ## 板块归集。
- * AI 自己写的「参考与出处」整节丢弃重建（以正文就地标注为准）。
+ * 已有来源说明不能因机器无法定位而丢失；认可条目归集，其余原文保留供人工回查。
  */
 function toReaderVersion(raw) {
   if (teacherNoteParts(raw).some(part => part.teacherNote)) return preserveTeacherNotes(raw, toReaderVersion);
@@ -97,8 +97,10 @@ function toReaderVersion(raw) {
     if (!m.has(file)) m.set(file, []);
     m.get(file).push(...paras);
   };
-  // 幂等：已是读者版（老师改过再走一遍）时，原有文末出处保留并与新标注合并；AI 自写的非规范行（解析不出来的）丢弃
+  // Recognized references merge with inline citations. Unknown reference prose
+  // remains text, never an invented file/paragraph claim or a reason to delete it.
   for (const e of parseEndnotes(src)) add(e.section, e.file, e.paragraph ? [e.paragraph] : []);
+  const unparsedRefs = unparsedReferenceText(src);
   let inCode = false;
   const lines = body.split(NL).filter((line) => !META_NOTE_RE.test(line)).map((line) => {
     if (/^\s*```/.test(line)) { inCode = !inCode; return line; }
@@ -113,12 +115,13 @@ function toReaderVersion(raw) {
     return out.replace(/\s+$/, '');
   });
   const text = lines.join(NL).replace(/\n{3,}/g, NL + NL).trim();
-  if (!order.length) return text;
+  if (!order.length && !unparsedRefs) return text;
   const refLines = order.map((sec) => {
     const files = [...bySection.get(sec).entries()].map(([file, paras]) => (paras.length ? `${file} 第${compressParas(paras)}段` : file));
     return `- ${sec} —— ${files.join('；')}`;
   });
-  return [text, '', '---', '', `## ${REF_TITLE}`, '', ...refLines].join(NL);
+  return [text, '', '---', '', `## ${REF_TITLE}`, '', ...refLines,
+    ...(unparsedRefs ? [...(refLines.length ? [''] : []), unparsedRefs] : [])].join(NL);
 }
 
 /** 文末出处 → [{ section, file, paragraph }]（每个段号一条；课程级事实 paragraph=0） */
@@ -139,6 +142,20 @@ function parseEndnotes(text) {
     }
   }
   return out;
+}
+
+function unparsedReferenceText(text) {
+  const { refs } = splitRefs(text);
+  return String(refs || '').split(/\r?\n/).filter(line =>
+    !line.trim() || parseEndnotes(`## ${REF_TITLE}\n${line}`).length === 0).join(NL).trim();
+}
+function referenceAudit(text) {
+  const parsedEntries = parseEndnotes(text).length;
+  const unparsed = unparsedReferenceText(text);
+  const unlocatedParagraphs = unparsed ? unparsed.split(/\n\s*\n/).filter(part => part.trim()).length : 0;
+  return { parsedEntries, unlocatedParagraphs,
+    state: unlocatedParagraphs ? (parsedEntries ? 'partially_located' : 'unlocated') : parsedEntries ? 'located' : 'absent',
+    note: unlocatedParagraphs ? `文末${unlocatedParagraphs}段来源说明已保留，尚未机器定位，需人工回查；不表示无出处。` : '' };
 }
 
 /** 正文各 ## 板块 → [{ title, text }]（引用核验拿板块正文当上下文） */
@@ -299,7 +316,7 @@ function auditTopicLecture(text, { adultLearners = false, designText = '', ancho
   const exampleTerms = unanchoredExampleTerms(t, anchorText);
   if (exampleTerms.length) issues.push(`讲稿反复拿「${exampleTerms.slice(0, 3).map((x) => x.term).join('」「')}」举例，素材和教学设计里都没有——请换成素材里的例子`);
   const endnotes = parseEndnotes(t).length;
-  return { chars: bodyCharCount(t), sections, inlineCites, endnotes, classroom, studentAddress, anecdotes, reminders, learnerProfile, methodGaps, exampleTerms, teacherNotes, issues };
+  return { chars: bodyCharCount(t), sections, inlineCites, endnotes, referenceAudit: referenceAudit(t), classroom, studentAddress, anecdotes, reminders, learnerProfile, methodGaps, exampleTerms, teacherNotes, issues };
 }
 
 module.exports = {
@@ -307,4 +324,5 @@ module.exports = {
   bodyOf, bodyCharCount, openingLine, auditTopicLecture, fabricationSuspects, sentencesOf, expandParas, compressParas,
   namedMethodsOf, missingMethodSteps, learnerProfileSentences, stripLearnerProfileTalk, unanchoredExampleTerms,
   teacherNoteParts, stripTeacherNotes, preserveTeacherNotes, auditTeacherNotes,
+  unparsedReferenceText, referenceAudit,
 };

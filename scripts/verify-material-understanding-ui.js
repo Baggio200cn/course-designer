@@ -46,7 +46,7 @@ async function createComponentAssets(notebookId) {
     import MaterialStage from './src/renderer/src/v2/MaterialStage';
     import './src/renderer/src/v2/v2.css';
     const names = ['getCourseContextV2', 'draftMaterialUnderstandingV2', 'adoptMaterialUnderstandingV2',
-      'courseBasisStatusV2', 'courseBasisImpactV2', 'courseReviewOverviewV2'];
+      'courseBasisStatusV2', 'courseBasisImpactV2', 'courseReviewOverviewV2', 'getMaterialVisualV2'];
     const api = Object.fromEntries(names.map(name => [name, async payload => {
       const response = await fetch('/api/' + name, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
       return response.json();
@@ -90,7 +90,9 @@ async function main() {
       // Overclaim on purpose: the real service must retain these as teaching outputs.
       purposes: ['content', 'boundary'], lessonScope: material.allowedLessons.slice(0, 1),
       evidenceRole: 'primary-source', reason: '根据实际原文课次整理，知识仍需回原教材核对。',
-      citations: [material.chunks.find(chunk => chunk.excerpt.length > 12 && /本节|学员|教师|教学|课堂|交付/.test(chunk.excerpt)) || material.chunks[0]].filter(Boolean),
+      citations: [material.chunks.find(chunk => chunk.origin === 'ocr-model')
+        || material.chunks.find(chunk => chunk.excerpt.length > 12 && /本节|学员|教师|教学|课堂|交付/.test(chunk.excerpt))
+        || material.chunks[0]].filter(Boolean),
     })), conflicts: [] };
   } };
   const mockVision = { chatVision: async options => {
@@ -114,6 +116,7 @@ async function main() {
     getCourseContextV2: 'v2:getCourseContext', draftMaterialUnderstandingV2: 'v2:draftMaterialUnderstanding',
     adoptMaterialUnderstandingV2: 'v2:adoptMaterialUnderstanding', courseBasisStatusV2: 'v2:courseBasisStatus',
     courseBasisImpactV2: 'v2:courseBasisImpact', courseReviewOverviewV2: 'v2:courseReviewOverview',
+    getMaterialVisualV2: 'v2:getMaterialVisual',
   };
   const calls = [];
   const assets = await createComponentAssets(notebook.id);
@@ -173,6 +176,37 @@ async function main() {
       await page.getByLabel('尚未识别的图片文字').waitFor();
     }
     await screenshot('01-understanding');
+    // Verify one OCR citation against the real saved original-image IPC, not a mock image API.
+    const visualSuggestion = storedDraft.content.suggestions.find(item => item.citations.some(citation => citation.origin === 'ocr-model'));
+    assert(visualSuggestion, 'Actual verified images should leave an inspectable OCR citation');
+    const visualCitation = visualSuggestion.citations.find(citation => citation.origin === 'ocr-model');
+    const visualMaterial = materials.find(material => String(material.id) === String(visualSuggestion.materialId));
+    await page.getByText('查看逐份资料的用途和原文依据（18 份）', { exact: true }).click();
+    const visualArticle = page.getByRole('article').filter({ has: page.getByText(visualMaterial.fileName, { exact: true }) });
+    await visualArticle.getByText(/查看判断依据/).click();
+    const visualFigure = visualArticle.locator('figure').filter({ hasText: '图中文字由 AI 识别，尚待人工核对。' }).first();
+    const imageResponse = page.waitForResponse(response => response.url().endsWith('/api/getMaterialVisualV2'));
+    await visualFigure.getByRole('button', { name: '打开原文位置' }).click();
+    const imageResult = await (await imageResponse).json();
+    assert(imageResult.success, imageResult.error);
+    assert.equal(imageResult.data.imageSha256, visualCitation.imageSha256);
+    assert.equal(imageResult.data.sourceSha256, visualMaterial.originalFileSha256);
+    const shownImage = page.getByRole('dialog', { name: '查看资料原文位置' })
+      .getByAltText('这段AI识别文字对应的已保存原图');
+    await shownImage.waitFor();
+    await page.waitForFunction(() => document.querySelector('img[alt="这段AI识别文字对应的已保存原图"]')?.naturalWidth > 0);
+    assert.equal(await shownImage.evaluate(image => image.naturalWidth), imageResult.data.width);
+    await page.getByRole('dialog', { name: '查看资料原文位置' }).getByText('AI 识别文字，待老师核对', { exact: true }).waitFor();
+    const sourceBytes = fs.readFileSync(visualMaterial.originalFilePath);
+    assert.equal(sha256(sourceBytes), imageResult.data.sourceSha256);
+    const originalZip = await require('jszip').loadAsync(sourceBytes);
+    const originalVisual = visualMaterial.extractionEvidence.pages.flatMap(sourcePage => sourcePage.visuals)
+      .find(image => image.sha256 === imageResult.data.imageSha256);
+    const originalImageBytes = await originalZip.file(originalVisual.part).async('nodebuffer');
+    const responseImageBytes = Buffer.from(imageResult.data.dataUrl.split(',')[1], 'base64');
+    assert.equal(sha256(responseImageBytes), sha256(originalImageBytes));
+    await screenshot('03b-original-image');
+    await page.getByRole('dialog', { name: '查看资料原文位置' }).getByRole('button', { name: '关闭原文' }).click();
     assert.deepEqual((await db.getNotebookById(notebook.id)).courseMaterials, before.courseMaterials);
     assert(!calls.includes('adoptMaterialUnderstandingV2'));
 
@@ -193,7 +227,8 @@ async function main() {
     await screenshot('02-one-teacher-decision');
     const questions = page.getByLabel('需要老师决定的事项');
     await questions.getByText(/查看判断依据/).click();
-    await questions.getByRole('button', { name: '打开原文位置' }).first().click();
+    await questions.locator('figure').filter({ hasNotText: '图中文字由 AI 识别，尚待人工核对。' })
+      .first().getByRole('button', { name: '打开原文位置' }).click();
     const original = page.getByRole('dialog', { name: '查看资料原文位置' });
     await original.getByText('已定位到当前原文中的这处依据，高亮内容供你核对。').waitFor();
     assert((await original.locator('mark').innerText()).length > 0);
@@ -223,6 +258,10 @@ async function main() {
       productionParserAndIPC: true, productionUnderstandingAndAdoption: true,
       modelProvider: 'local-mock', modelBatches: modelCalls, visionStubCalls: visionCalls,
       actualVerifiedImageBytes: true, productionWrites: 0, errors };
+    receipt.originalImageDisplayedFromActualFile = true;
+    receipt.originalImageSourceSha256 = imageResult.data.sourceSha256;
+    receipt.originalImageSha256 = imageResult.data.imageSha256;
+    receipt.originalImageLabelledUnverifiedOcr = true;
     receipt.readingCoverage = storedDraft.content.coverage;
     receipt.nativeText = { characters: nativeCharacters, chunks: nativeChunks.length, everyChunkPresentedToModel: true };
     receipt.everyIndexedChunkPresentedToModel = true;
