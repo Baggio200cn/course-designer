@@ -1,3 +1,4 @@
+require('../ark-direct-authorization')('lyu-4lessons-deliverables.js');
 /**
  * lyu-4lessons-deliverables.js — 吕老师 4 节真实正式稿 · 并行生成测验+作业 · 输出可检查成品
  *

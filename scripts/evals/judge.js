@@ -535,6 +535,7 @@ async function judgeCall(client, result, cfg) {
           request: { system: req.system, user: userPrompt }, raw: String(raw || ''),
           error: String(e.message || e), responseModel: meta.model || null,
           finishReason: meta.finishReason || null, tokensIn: meta.tokensIn || 0, tokensOut: meta.tokensOut || 0 });
+        if (e.retryable === false || e.code === 'GENERATION_CANCELLED') break;
       }
     }
     lastErr.instrument = true;
@@ -575,8 +576,10 @@ async function main() {
   const products = listArg('products'); const ids = listArg('ids'); const split = arg('split', 'all');
   const twice = process.argv.includes('--twice'); const force = process.argv.includes('--force');
   const meta = JSON.parse(fs.readFileSync(path.join(RUN, 'meta.json'), 'utf8'));
-  const provider = meta.provider || 'ark';
+  const provider = meta.provider;
+  if (!provider) throw new Error('评测记录缺少明确服务商，不运行；请先核对原任务配置。');
   if (!['moma', 'ark'].includes(provider)) throw new Error('评测记录的服务商无效');
+  if (provider === 'ark') require('../ark-direct-authorization')('evals/judge.js');
   let ep = '';
   try { ep = fs.readFileSync(path.join(ROOT, '.claude/autopilot/judge-endpoint.txt'), 'utf8').trim(); } catch (_) { ep = ''; }
   let genEp = DEFAULT_TEXT_EP;

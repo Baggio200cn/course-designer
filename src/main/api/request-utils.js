@@ -212,8 +212,10 @@ async function postJsonWithRetry(url, apiKey, body, options = {}) {
   //   成功与失败都记（失败的 trace 比成功的更有诊断价值）。
   const _t0 = Date.now();
   const _kind = /images\/generations/.test(String(url)) ? 'image' : 'text';
+  const transport = {};
+  const auditAttempt = detail => { transport.recorded = true; require('../../server/ai-request-audit').observe({ url, apiKey, body, ...detail }); };
   try {
-    const result = await _postJsonWithRetryInner(url, apiKey, body, options);
+    const result = await _postJsonWithRetryInner(url, apiKey, body, { ...options, transport, auditAttempt });
     require('../../server/moma-usage').observe(url, body, result, Date.now()-_t0);
     if (typeof global.__yukeUsageHook === 'function') {
       try {
@@ -224,6 +226,7 @@ async function postJsonWithRetry(url, apiKey, body, options = {}) {
     _aiHealthMark(_kind, true);   // B6：成功清零连续失败计数
     return result;
   } catch (err) {
+    if (transport.attempt && !transport.recorded) auditAttempt({ error: err, ms: Date.now()-_t0, transport: { ...transport } });
     require('../../server/moma-usage').observe(url, body, null, Date.now()-_t0, err);
     try { require('./trace').record({ url, body, error: err, ms: Date.now() - _t0, ok: false, kind: _kind }); } catch (_) { /* 同上 */ }
     _aiHealthMark(_kind, false, err);   // B6：连续失败 ≥3 → 标记 degraded 并告警日志
@@ -255,6 +258,8 @@ async function _postJsonWithRetryInner(url, apiKey, body, options = {}) {
   for (let attempt = 0; attempt <= retries; attempt += 1) {
     // 秒停：发起前若已取消，立即快速失败（不再发 fetch）
     if (isGenerationCancelled() || options.signal?.aborted) throw makeCancelledError();
+    const attemptStarted = Date.now();
+    if (options.transport) { for (const key of Object.keys(options.transport)) delete options.transport[key]; options.transport.attempt = attempt + 1; }
     let response;
     let timedRaw;
     const ctrl = new AbortController();
@@ -274,8 +279,11 @@ async function _postJsonWithRetryInner(url, apiKey, body, options = {}) {
         body: JSON.stringify(body),
         signal: ctrl.signal
       });
+      if (options.transport) Object.assign(options.transport, { httpStatus: response.status,
+        requestId: response.headers?.get?.('x-request-id') || response.headers?.get?.('x-tt-logid') || response.headers?.get?.('request-id') || null });
       if (timeoutIncludesBody) timedRaw = await response.text();
     } catch (networkErr) {
+      options.auditAttempt?.({ error: networkErr, ms: Date.now()-attemptStarted, transport: { ...options.transport } });
       clearTimeout(timer);
       options.signal?.removeEventListener('abort', cancelScoped);
       _activeControllers.delete(ctrl);   // 用完移除，防泄漏
@@ -315,13 +323,19 @@ async function _postJsonWithRetryInner(url, apiKey, body, options = {}) {
     const raw = timeoutIncludesBody ? timedRaw : await response.text();
     if (response.ok) {
       try {
-        return raw ? JSON.parse(raw) : {};
+        const result = raw ? JSON.parse(raw) : {};
+        options.auditAttempt?.({ result, ms: Date.now()-attemptStarted, transport: { ...options.transport } });
+        return result;
       } catch {
-        throw new Error(`API 返回了非 JSON 响应：${String(raw || '').slice(0, 300)}`);
+        const error = new Error(`API 返回了非 JSON 响应：${String(raw || '').slice(0, 300)}`);
+        options.auditAttempt?.({ error, ms: Date.now()-attemptStarted, transport: { ...options.transport } });
+        throw error;
       }
     }
 
     const { detail, requestId } = extractApiDetail(raw);
+    const apiError = createApiError({ status: response.status, detail, requestId, retries: attempt });
+    options.auditAttempt?.({ error: apiError, ms: Date.now()-attemptStarted, transport: { ...options.transport } });
     const shouldRetry = retryStatuses.includes(response.status) && attempt < retries;
     if (shouldRetry) {
       // 2026-08-05 老师实测修复：
@@ -343,12 +357,7 @@ async function _postJsonWithRetryInner(url, apiKey, body, options = {}) {
       continue;
     }
 
-    throw createApiError({
-      status: response.status,
-      detail,
-      requestId,
-      retries: attempt
-    });
+    throw apiError;
   }
 
   // 重试耗尽且最后一次是网络错误（理论上上面已 throw，这里是兜底）

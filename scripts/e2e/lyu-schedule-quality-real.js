@@ -1,3 +1,4 @@
+require('../ark-direct-authorization')('lyu-schedule-quality-real.js');
 /**
  * lyu-schedule-quality-real.js — 充当老师：用真实课标真实生成进度表，核验视频 9-Bug 的章节质量
  *   B-LV-01 章节列无空/—   B-LV-02 无单字碎片   B-LV-03 章节号唯一(不重复)   B-LV-04 方法论主线贯穿

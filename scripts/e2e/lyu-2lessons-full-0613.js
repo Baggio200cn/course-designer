@@ -1,3 +1,4 @@
+require('../ark-direct-authorization')('lyu-2lessons-full-0613.js');
 'use strict';
 /**
  * lyu-2lessons-full-0613.js — 吕老师 2 节教学设计 docx → 8 阶段全流程真测（2026-06-13 委托）

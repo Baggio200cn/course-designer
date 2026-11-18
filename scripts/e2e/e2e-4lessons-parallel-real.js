@@ -1,3 +1,4 @@
+require('../ark-direct-authorization')('e2e-4lessons-parallel-real.js');
 /**
  * e2e-4lessons-parallel.js — 端到端 8 阶段 × 4 节课并行测试
  *

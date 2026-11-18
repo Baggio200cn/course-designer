@@ -5,13 +5,18 @@ const { injectBaseline } = require('../agent/platform-baseline');
 // Keep the native assistant message intact between tool turns, including reasoning_content.
 // Only the harness sees it; public conversations never expose reasoning or credentials.
 async function chatAgent(client, { messages, tools, toolChoice = 'auto', maxTokens, timeoutMs, signal }) {
-  const moma = client.purpose != null && client.baseURL.includes('mobileopentokenaccess.com');
+  const momaBase = require('./moma-config').MOMA_BASE_URL;
+  const moma = client.provider === 'moma' || client.baseURL === momaBase;
+  if (moma && client.baseURL !== momaBase) throw Object.assign(new Error('MoMA 助手的请求地址已变化，本次已阻止发送。'), { retryable: false });
   const body = { model: client.endpointId, messages: messages.map((m, i) => i === 0 && m.role === 'system'
     ? { ...m, content: injectBaseline(m.content) } : m), tools, tool_choice: toolChoice, max_tokens: maxTokens };
   if (moma && ['kimi-k3', 'deepseek-v4-pro-fy'].includes(client.endpointId)) body.reasoning_effort = 'low';
   else if (!moma && client.reasoningEffort) body.reasoning_effort = client.reasoningEffort;
-  const response = await postJsonWithRetry(`${client.baseURL}/chat/completions`, client.apiKey, body,
-    { retries: 0, timeoutMs, timeoutIncludesBody: true, signal });
+  let response;
+  try {
+    response = await postJsonWithRetry(`${client.baseURL}/chat/completions`, client.apiKey, body,
+      { retries: 0, timeoutMs, timeoutIncludesBody: true, signal });
+  } catch (error) { if (moma) error.retryable = false; throw error; }
   client._noteResponse(response, maxTokens);
   client.lastMeta.provider = moma ? 'moma' : 'ark';
   client.lastMeta.model = String(response.model || client.endpointId);

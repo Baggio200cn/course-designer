@@ -1,3 +1,4 @@
+require('../ark-direct-authorization')('lyu-r2-4tests-0613.js');
 'use strict';
 /**
  * lyu-r2-4tests-0613.js — 第二轮 4 项真测（2026-06-13 委托）

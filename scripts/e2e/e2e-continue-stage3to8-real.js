@@ -1,3 +1,4 @@
+require('../ark-direct-authorization')('e2e-continue-stage3to8-real.js');
 /**
  * e2e-continue-stage3to8.js — 接续运行 stage 3-8（复用已生成的 design）
  */

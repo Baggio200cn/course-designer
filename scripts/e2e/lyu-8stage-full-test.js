@@ -1,3 +1,4 @@
+require('../ark-direct-authorization')('lyu-8stage-full-test.js');
 /**
  * lyu-8stage-full-test.js — 充当吕老师：用真实课标 + 3 个真实讲稿素材，真实跑通 8 个阶段，
  *   每阶段输出成可审质量的文件。⚠ 大量真实豆包 API 调用（不计时间，只看质量）。

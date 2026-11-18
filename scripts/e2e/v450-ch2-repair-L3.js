@@ -1,3 +1,4 @@
+require('../ark-direct-authorization')('v450-ch2-repair-L3.js');
 'use strict';
 /**
  * v450-ch2-repair-L3.js — 第2章 L3 课件补救（首跑 P10-P13 四页空心被门禁拦截）

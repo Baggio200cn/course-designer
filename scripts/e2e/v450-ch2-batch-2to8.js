@@ -1,3 +1,4 @@
+require('../ark-direct-authorization')('v450-ch2-batch-2to8.js');
 'use strict';
 /**
  * v450-ch2-batch-2to8.js — 机器视觉第2章 · 阶段②-⑧ 批量真测（2026-07-13 v4.5.0 版本测试）
