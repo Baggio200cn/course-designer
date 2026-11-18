@@ -44,7 +44,7 @@ class ArkEmbeddingClient {
     const res = await postJsonWithRetry(`${this.baseURL}/embeddings/multimodal`, this.apiKey, {
       model: this.endpointId,
       input: [{ type: 'text', text: t }],
-    }, { retries: 2, timeoutMs: 60000 });
+    }, { retries: 2, timeoutMs: 60000, expectedProvider: 'ark' });
     const v = pickEmbedding(res);
     if (!v || !v.length) throw new Error('向量接口没有返回 embedding（响应形状：' + Object.keys(res || {}).join(',') + '）');
     return v;
@@ -55,7 +55,7 @@ class ArkEmbeddingClient {
     const res = await postJsonWithRetry(`${this.baseURL}/embeddings/multimodal`, this.apiKey, {
       model: this.endpointId,
       input: [{ type: 'image_url', image_url: { url } }],
-    }, { retries: 2, timeoutMs: 60000 });
+    }, { retries: 2, timeoutMs: 60000, expectedProvider: 'ark' });
     const v = pickEmbedding(res);
     if (!v || !v.length) throw new Error('向量接口没有返回 embedding');
     return v;

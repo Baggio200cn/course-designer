@@ -52,6 +52,9 @@ async function resolveProviderConfig({ payload = {}, db, purpose }) {
     config.visionEndpointId = String(await db?.getApiKey?.('moma_model_vision') || '').trim();
     return config;
   }
+  // Authenticated generation uses only the saved Ark profile, just as MoMA
+  // does. A stale browser payload cannot carry another provider's key/model.
+  if (account) payload = {};
   const model = normalizeModelName(
     payload.model || await db?.getApiKey?.('ark_model_text_default') || 'doubao_text'
   );

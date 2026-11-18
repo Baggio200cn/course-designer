@@ -36,8 +36,8 @@ function normalizeImageResponse(payload) {
   return { imageUrl: null, imageBase64: null };
 }
 
-async function postJson(url, apiKey, body, retries = 2) {
-  return postJsonWithRetry(url, apiKey, body, { retries });
+async function postJson(url, apiKey, body, retries = 2, expectedProvider = 'ark') {
+  return postJsonWithRetry(url, apiKey, body, { retries, expectedProvider });
 }
 
 function roundUpToStep(value, step = 64) {
@@ -239,13 +239,13 @@ class ImageGeneratorService {
         }
       }
       try {
-        response = await postJson(`${baseURL}/images/generations`, apiKey, body, 0);
+        response = await postJson(`${baseURL}/images/generations`, apiKey, body, 0, provider);
       } catch (imgErr) {
         if (refDataUri && /\b400\b/.test(String(imgErr.message)) && /(?:unsupported|not supported|不支持).{0,30}(?:reference|image|参考图)|(?:reference|image|参考图).{0,30}(?:unsupported|not supported|不支持)/i.test(String(imgErr.message))) {
           console.warn('[image-gen] 带参考图请求失败（' + String(imgErr.message || '').slice(0, 120)
             + '），去掉参考图回退纯文生图重试一次');
           delete body.image;
-          response = await postJson(`${baseURL}/images/generations`, apiKey, body, 0);
+          response = await postJson(`${baseURL}/images/generations`, apiKey, body, 0, provider);
         } else {
           throw imgErr;
         }

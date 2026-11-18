@@ -58,7 +58,8 @@ function scoreSite(url, siteName) {
   return { score, tags };
 }
 
-function postJson(apiKey, body, timeoutMs) {
+async function postJson(apiKey, body, timeoutMs) {
+  await require('../api/provider-boundary').assertDestination(`https://${ARK_HOST}${ARK_PATH}`, 'ark');
   return new Promise((resolve, reject) => {
     const payload = JSON.stringify(body);
     const req = https.request({

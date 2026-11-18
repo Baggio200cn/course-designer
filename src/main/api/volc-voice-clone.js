@@ -66,7 +66,8 @@ function buildSynthesisBody({ speakerId, text, speedRatio = 1.0, encoding = 'mp3
  * @param {number} [p.speedRatio]
  * @returns {Promise<{ success:boolean, audioBase64?:string, encoding?:string, error?:string, code?:number }>}
  */
-function synthesizeVoice({ apiKey, speakerId, text, speedRatio = 1.0 }) {
+async function synthesizeVoice({ apiKey, speakerId, text, speedRatio = 1.0 }) {
+  if (apiKey && speakerId && String(text || '').trim()) await require('./provider-boundary').assertDestination(`https://${TTS_HOST}${TTS_PATH}`, 'ark');
   return new Promise((resolve) => {
     if (!apiKey) return resolve({ success: false, error: '未配置声音复刻 API Key' });
     if (!speakerId) return resolve({ success: false, error: '未配置音色 ID（Speaker ID）' });

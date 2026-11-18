@@ -29,7 +29,7 @@ function extractJsonObject(text) {
 }
 
 async function postJson(url, apiKey, body) {
-  return postJsonWithRetry(url, apiKey, body, { retries: 2 });
+  return postJsonWithRetry(url, apiKey, body, { retries: 2, expectedProvider: 'ark' });
 }
 /** 2026-09-08：带推理档位发；老端点（如 doubao-1.5）不认这个参数就去掉重试一次，不让路由把旧端点弄挂 */
 async function postJsonWithEffort(url, apiKey, body, effort) {
@@ -49,7 +49,8 @@ async function postJsonWithEffort(url, apiKey, body, effort) {
 class ArkCourseClient {
   async chatAgent(options) { return require('./agent-chat').chatAgent(this, options); }
 
-  constructor({ apiKey, endpointId, baseURL = 'https://ark.cn-beijing.volces.com/api/v3', reasoningEffort = null }) {
+  constructor({ apiKey, endpointId, baseURL = 'https://ark.cn-beijing.volces.com/api/v3', reasoningEffort = null, provider = 'ark' }) {
+    Object.defineProperty(this, 'provider', { value: provider, enumerable: true });
     this.apiKey = apiKey;
     this.endpointId = endpointId;
     this.baseURL = baseURL;

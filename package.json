@@ -13,7 +13,7 @@
     "verify:e2e:mock": "node scripts/e2e/run-e2e-v8.js --dry-run --out-dir=./scripts/e2e/.test-out --lessons=1",
     "verify:delivery": "node scripts/verify-delivery-gate.js",
     "verify:preparation": "node scripts/verify-office-material-extraction.js && node scripts/verify-material-understanding.js && node scripts/verify-material-purpose-boundaries.js && node scripts/verify-material-preparation-ui.js && node scripts/verify-material-understanding-decisions.js && node scripts/verify-material-visual-read.cjs && node scripts/verify-material-visual-resume.cjs && node scripts/verify-material-visual-dialog.cjs && node scripts/verify-material-understanding-http.js && node scripts/verify-material-decision-lineage.cjs",
-    "verify:provider-boundaries": "node scripts/verify-moma-provider.js && node scripts/verify-moma-media.js && node scripts/verify-ai-request-audit.js && node scripts/verify-legacy-ark-authorization.js && node scripts/verify-judge-failure-evidence.js",
+    "verify:provider-boundaries": "node scripts/verify-provider-boundary-http.js && node scripts/verify-moma-policy.js && node scripts/verify-provider-boundaries.js && node scripts/verify-provider-reverse-audit.js && node scripts/verify-provider-snapshot.js && node scripts/verify-provider-job-pin.js && node scripts/verify-moma-provider.js && node scripts/verify-moma-media.js && node scripts/verify-ai-request-audit.js && node scripts/verify-legacy-ark-authorization.js && node scripts/verify-judge-failure-evidence.js",
     "verify:docs": "node scripts/verify-doc-consistency.js && node scripts/gen-knowledge-maps.js --check",
     "verify:hours": "node scripts/verify-schedule-hours-conservation.js",
     "verify:boot": "node scripts/verify-boot-hardening.js",

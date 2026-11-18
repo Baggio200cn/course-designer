@@ -32,7 +32,7 @@ function stateFrom(settings) {
   };
   const log = settings[META] || { version: 0, previous: [] };
   const models = Object.fromEntries(keys.map(k => [k, read('moma_model_'+k)]));
-  return { version: log.version, previous: log.previous || [], approvedSchool:log.approvedSchool || null, models, provider: read('ai_provider') || 'ark',
+  return { version: log.version, previous: log.previous || [], approvedSchool:log.approvedSchool || null, models, provider: read('ai_provider'),
     hasKey: !!read('moma'), hasJudgeKey: !!read('moma_judge_key') };
 }
 function encodeSetting(updates,key,value) {
@@ -165,14 +165,26 @@ async function selectProvider(db,session,value) {
 }
 // Inline requests (e.g. when no worker is available) also use one immutable snapshot
 // across their awaits. The Promise lives only in this request's AsyncLocalStorage.
-const requestSnapshot = Symbol('moma-model-snapshot');
+const requestSnapshot = Symbol('provider-model-snapshot');
 async function readPinnedKey(db,key,session) {
   if (!session?.userId || !session.scope?.channel || session.scope.channel.startsWith('settings:') ||
-      (key!=='ai_provider' && !/^moma(?:$|_)/.test(key))) return await db.getApiKey(key);
-  if (!session[requestSnapshot]) session[requestSnapshot] = Promise.resolve().then(async()=>await db.momaAccountSettings());
+      (key!=='ai_provider' && !/^(?:moma|ark)(?:$|_)/.test(key))) return await db.getApiKey(key);
+  if (!session[requestSnapshot]) session[requestSnapshot] = Promise.resolve().then(async()=>{
+    const settings = await db.momaAccountSettings();
+    require('./provider-profile').assertPin(session.scope?.providerPin, settings);
+    return settings;
+  });
   const settings=await session[requestSnapshot];
   session.scope.momaPolicyVersion = (settings[META] || {}).version || 0;
   const value=settings[rawKey(key)];
   return !value?null : settings[rawKey(key)+'_encrypted']?Buffer.from(value,'base64').toString('utf8'):value;
 }
-module.exports={authority, tenants, describe, apply, selectProvider, prepare, stateFrom, readPinnedKey, SECRETS};
+async function saveArkSetting(db, session, key, value) {
+  if (!/^ark(?:$|_)/.test(key) || typeof value !== 'string') throw Error('无效的火山模型配置');
+  const actor = authority(session);
+  if (actor.school && !actor.admin && /^ark_(?:endpoint|model)/.test(key)) throw Error('请由本校管理员设置模型');
+  return db.momaAccountSettings(() => {
+    const updates = {}; encodeSetting(updates, key, value); return updates;
+  });
+}
+module.exports={authority, tenants, describe, apply, selectProvider, prepare, stateFrom, readPinnedKey, saveArkSetting, SECRETS};

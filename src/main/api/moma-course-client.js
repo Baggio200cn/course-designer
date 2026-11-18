@@ -13,8 +13,7 @@ function responseFailure(message) {
 // Reuse domain methods, but keep the transport independent of Ark-only options.
 class MomaCourseClient extends ArkCourseClient {
   constructor({ apiKey, endpointId, purpose, visionEndpointId }) {
-    super({ apiKey, endpointId, baseURL: MOMA_BASE_URL });
-    Object.defineProperty(this, 'provider', { value: 'moma', enumerable: true });
+    super({ apiKey, endpointId, baseURL: MOMA_BASE_URL, provider: 'moma' });
     this.purpose = purpose;
     this.visionEndpointId = visionEndpointId || (purpose === 'vision' ? endpointId : '');
   }
@@ -48,7 +47,7 @@ class MomaCourseClient extends ArkCourseClient {
     let response;
     try {
       response = await postJsonWithRetry(`${this.baseURL}/chat/completions`, this.apiKey,
-        body, { retries: 0, timeoutMs: structured ? 120000 : visual ? 240000 : 300000, timeoutIncludesBody: true });
+        body, { retries: 0, expectedProvider: 'moma', timeoutMs: structured ? 120000 : visual ? 240000 : 300000, timeoutIncludesBody: true });
     } catch (error) {
       if (error.code === 'GENERATION_CANCELLED') throw error;
       error.message = `[MOMA_UPSTREAM] MoMA 模型 ${model} 调用未完成；请检查模型服务后再继续，批量不自动重试。${error.message}`;

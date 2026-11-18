@@ -3,7 +3,7 @@ const path = require('path');
 const { postJsonWithRetry } = require('../api/request-utils');
 
 async function postJson(url, apiKey, body) {
-  return postJsonWithRetry(url, apiKey, body, { retries: 2 });
+  return postJsonWithRetry(url, apiKey, body, { retries: 2, expectedProvider: 'ark' });
 }
 
 // ── 信息图布局规格（baoyu-infographic 思路） ────────────────────────────────
@@ -990,10 +990,10 @@ class InfographicCardService {
       return extractHtmlCode(await ai.chatJson({ systemPrompt: systemContent, userPrompt: prompt, maxTokens: 12000 }), { fivePhase });
     }
 
-    if (provider === 'ark') {
+    {
       const apiKey = await this.db.getApiKey('ark');
       const targetEndpoint =
-        endpointId ||
+        (!require('../../server/context').currentUserId() && endpointId) ||
         await this.db.getApiKey('ark_endpoint_text') ||
         await this.db.getApiKey('ark_endpoint') ||
         await this.db.getApiKey('ark_endpoint_text_deepseek');
@@ -1017,21 +1017,6 @@ class InfographicCardService {
       return extractHtmlCode(content, { fivePhase });
     }
 
-    const apiKey = await this.db.getApiKey('deepseek');
-    if (!apiKey) {
-      throw new Error('请先配置 Deepseek API Key');
-    }
-    const response = await postJson(`${this.deepseekBaseURL}/chat/completions`, apiKey, {
-      model: 'deepseek-chat',
-      messages: [
-        { role: 'system', content: require('../agent/platform-baseline').injectBaseline(systemContent) },
-        { role: 'user', content: prompt }
-      ],
-      temperature: 0.4,
-      max_tokens: 12000
-    });
-    const content = response.choices?.[0]?.message?.content || '';
-    return extractHtmlCode(content, { fivePhase });
   }
 
   async saveArtifacts({ html, pngBuffer, title, notebookId }) {
