@@ -1,3 +1,4 @@
+require('../ark-direct-authorization')('realtest-quality-2026-06-10.js');
 /**
  * realtest-quality-2026-06-10.js — 真机复测：3 课 PPT 渲染质量（真实出图 + 抠图）
  *

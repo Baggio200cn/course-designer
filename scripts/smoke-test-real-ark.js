@@ -1,3 +1,4 @@
+require('./ark-direct-authorization')('smoke-test-real-ark.js');
 /**
  * smoke-test-real-ark.js — 真实 ARK endpoint 烟雾测试（v4.3.3 D15）
  *

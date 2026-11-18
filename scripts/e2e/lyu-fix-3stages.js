@@ -1,3 +1,4 @@
+require('../ark-direct-authorization')('lyu-fix-3stages.js');
 /**
  * lyu-fix-3stages.js — 老师反馈 3 问修复后的真实重生成（充当吕老师）
  *   ① 进度表：学时拆分 bug 修复后重出（理论+实训+考核 === 总学时）

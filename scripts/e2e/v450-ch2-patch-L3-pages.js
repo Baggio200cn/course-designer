@@ -1,3 +1,4 @@
+require('../ark-direct-authorization')('v450-ch2-patch-L3-pages.js');
 'use strict';
 /**
  * v450-ch2-patch-L3-pages.js — L3 课件外科手术补页（只重生成空心页，页间隔 20s 避限流）

@@ -14,11 +14,21 @@ const values = { ark: 'ark-secret', ark_endpoint_text: 'ep-original', moma: 'mom
   moma_model_judge: 'deepseek-v4-pro-fy', moma_judge_key: 'judge-secret' };
 const db = { getApiKey: async key => values[key] };
 (async () => {
-  assert.equal((await resolveProviderConfig({ db })).endpointId, 'ep-original');
+  await assert.rejects(resolveProviderConfig({ db }), /尚未选择模型服务商/);
+  assert.equal((await resolveProviderConfig({ db, payload: { provider: 'ark' } })).endpointId, 'ep-original');
   const config = await resolveProviderConfig({ db, payload: { provider: 'moma' } });
   assert.equal(config.endpointId, 'kimi-k3');
   assert.equal(config.apiKey, 'moma-secret');
   const client = createAiClientByConfig(config);
+  const selection = require('../src/main/api/provider-selection');
+  await assert.rejects(selection.selectedProvider({ getApiKey: async () => '' }), /尚未选择模型服务商/);
+  const destinationTest = createAiClientByConfig(config);
+  destinationTest.baseURL = 'https://ark.cn-beijing.volces.com/api/v3';
+  const beforeDestination = calls.length;
+  await assert.rejects(destinationTest.chatJson({ systemPrompt: 'JSON', userPrompt: 'test' }), /MOMA_DESTINATION/);
+  assert.equal(calls.length, beforeDestination, 'changed destination must fail before any transport');
+  await assert.rejects(require('../src/main/api/agent-chat').chatAgent(destinationTest, { messages: [], maxTokens: 100 }), /请求地址已变化/);
+  assert.equal(calls.length, beforeDestination, 'tool chat must also reject changed MoMA destination before transport');
   response = { model: 'kimi-k3', choices: [{ message: { content: '{"ok":true}' }, finish_reason: 'stop' }],
     usage: { prompt_tokens: 8, completion_tokens: 10 } };
   assert.equal(await client.chatJson({ systemPrompt: 'JSON', userPrompt: 'test' }), '{"ok":true}');

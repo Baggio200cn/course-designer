@@ -1,3 +1,4 @@
+require('../ark-direct-authorization')('verify-l3-judge.js');
 /* L3 judge 校准（元 H9：对验证器的验证——judge 必须复现人肉判定才算上岗）
  * 三个已知答案样本（真 API × 3 次 judge 调用）：
  *   A 老师品质 fixture（锚定 0613 第1节真实 design，收尾对照 ref1 s16 风格）→ 应 pass、无漂移

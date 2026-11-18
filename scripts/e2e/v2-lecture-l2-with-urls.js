@@ -1,3 +1,4 @@
+require('../ark-direct-authorization')('v2-lecture-l2-with-urls.js');
 // L2 讲稿 v2: 接入 web-extractor 抓 URL + 增加字数到 8800+
 'use strict';
 const fs = require('fs');

@@ -1,3 +1,4 @@
+require('../ark-direct-authorization')('finish-docx.js');
 /**
  * finish-docx.js — 优化信息图（纯中文 + 自动裁切留白）后补写 4 个 Word：
  *   ① 进度表.docx（从已存 schedule.json，无需 API）
@@ -57,7 +58,7 @@ function htmlToPng(html, pngPath) {
 }
 
 (async () => {
-  const aiClient = new ArkCourseClient({ apiKey: '3cfb5c8c-4c94-43f7-895d-ec89fdb228cc', endpointId: TEXT_EP });
+  const aiClient = new ArkCourseClient({ apiKey: process.env.ARK_API_KEY || (() => { throw new Error('ARK_API_KEY 未配置'); })(), endpointId: TEXT_EP });
   const DatabaseManager = DBMod.DatabaseManager || DBMod;
   const db = new DatabaseManager();
   const infoSvc = new InfographicCardService(db, { getPath: () => TMP_UD });

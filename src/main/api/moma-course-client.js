@@ -14,11 +14,14 @@ function responseFailure(message) {
 class MomaCourseClient extends ArkCourseClient {
   constructor({ apiKey, endpointId, purpose, visionEndpointId }) {
     super({ apiKey, endpointId, baseURL: MOMA_BASE_URL });
+    Object.defineProperty(this, 'provider', { value: 'moma', enumerable: true });
     this.purpose = purpose;
     this.visionEndpointId = visionEndpointId || (purpose === 'vision' ? endpointId : '');
   }
 
   async request(messages, maxTokens, model = this.endpointId, options = {}) {
+    // Check before transport even if a caller mutated the inherited baseURL.
+    if (this.baseURL !== MOMA_BASE_URL) throw responseFailure('[MOMA_DESTINATION] MoMA 任务的请求地址已变化，本次已阻止发送。');
     const extraction = this.purpose === 'course_context';
     const schedule = this.purpose === 'schedule';
     const structured = extraction || schedule;

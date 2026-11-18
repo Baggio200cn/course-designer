@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+require('../ark-direct-authorization')('verify-course-context-real.js');
 /**
  * verify-course-context-real.js — Phase-10 第 0 阶段真实素材验收
  *

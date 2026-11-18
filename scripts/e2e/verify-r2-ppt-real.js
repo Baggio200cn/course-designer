@@ -1,3 +1,4 @@
+require('../ark-direct-authorization')('verify-r2-ppt-real.js');
 /* 第1+2轮修复的真 API 验证（H9：mock 不算数）
  * 数据源：0613 吕老师真测笔记本的真实 design_doc（第 1 节·开学安全教育）
  * 验证：①空心重试生效（门禁 0 block 或显式标记）②封面 subtitle 带本讲主题

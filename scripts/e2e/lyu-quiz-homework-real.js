@@ -1,3 +1,4 @@
+require('../ark-direct-authorization')('lyu-quiz-homework-real.js');
 /**
  * lyu-quiz-homework-real.js — 用吕老师真实正式稿素材，真实调用豆包 API
  *   并行测试「在线测验」+「课后作业」生成，验证 2026-05-31 两轮老师反馈是否解决：

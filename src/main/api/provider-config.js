@@ -40,8 +40,9 @@ function normalizeModelName(model) {
 async function resolveProviderConfig({ payload = {}, db, purpose }) {
   const savedProvider = await db?.getApiKey?.('ai_provider');
   const account = require('../../server/context').currentUserId();
-  const provider = String(savedProvider || (!account && payload.provider) || 'ark').trim().toLowerCase();
-  if (savedProvider && !['ark', 'moma'].includes(provider)) throw new Error('生成服务商配置无效，请重新选择');
+  const provider = String(savedProvider || (!account && payload.provider) || '').trim().toLowerCase();
+  if (!provider) throw new Error('尚未选择模型服务商，请先保存模型设置；本次未调用任何服务商。');
+  if (!['ark', 'moma'].includes(provider)) throw new Error('生成服务商配置无效，请重新选择');
   if (provider === 'moma') {
     // Legacy pages still send Ark model aliases: never reuse those credentials/model IDs.
     // Account requests always resolve their authorized saved profile.

@@ -19,6 +19,14 @@ async function main() {
     return true;
   });
   let calls = 0;
+  let deniedCalls = 0;
+  await assert.rejects(() => judge.judgeCall({ async chatJson() {
+    deniedCalls++; throw Object.assign(new Error('MoMA denied'), { status: 403, retryable: false });
+  } }, sample, { group: 'design', onlyId: 'J-readable' }), error => {
+    assert.equal(deniedCalls, 1);
+    assert.equal(error.judgeEvidence.attempts.length, 1);
+    return true;
+  });
   let retryCalls = 0;
   const recovered = await judge.judgeCall({ async chatJson() { return ++retryCalls === 1 ? '{bad' : '{"J-readable":{"checks":[]}}'; } }, sample, { group: 'design', onlyId: 'J-readable' });
   assert.equal(recovered.items[0].pass, true);

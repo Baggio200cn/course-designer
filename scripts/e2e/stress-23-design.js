@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+require('../ark-direct-authorization')('stress-23-design.js');
 /**
  * stress-23-design.js — 23 节教学设计真实压测（2026-08-05 老师需求）
  *
