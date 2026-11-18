@@ -13,8 +13,10 @@ function canonical(value) {
 }
 const hash = value => crypto.createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
 function material(m) {
+  const decisionVersion = require('./material-use-projection.service').decisionVersion(m);
   return { key: m.id == null ? `name:${m.fileName || ''}` : `id:${m.id}`, name: String(m.fileName || ''),
-    hash: hash({ text: m.text || '', tags: library.deriveTags(m).slice().sort(), url: m.sourceUrl || m.url || '' }) };
+    hash: hash({ text: m.text || '', tags: library.deriveTags(m).slice().sort(), url: m.sourceUrl || m.url || '', ...(decisionVersion ? { decisionVersion } : {}) }),
+    ...(decisionVersion ? { decisionVersion } : {}) };
 }
 function capture({ notebook, ppt, design, materials, outline, context, rules }) {
   const upstream = [[ppt, '结构顺序'], [design, '教学约束']].filter(([a]) => a).map(([a, relation]) => ({

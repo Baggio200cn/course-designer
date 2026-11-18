@@ -26,7 +26,7 @@ async function startFixtureServer() {
   });
   const assets = new Map(bundle.outputFiles.map(file => ['/' + path.basename(file.path), file.contents]));
   const server = http.createServer((request, response) => {
-    if (request.url === '/') {
+    if (request.url.split('?')[0] === '/') {
       response.setHeader('Content-Type', 'text/html;charset=utf-8');
       response.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><div id="root"></div><script src="/app.js"></script>');
       return;
@@ -120,6 +120,54 @@ async function verifyScheduleMismatch(page) {
     'Suggestions from different course schedules must not be merged');
 }
 
+async function verifyUnderstandingAndTeacherDecision(page, url) {
+  await page.goto(url + '/?understanding=1');
+  await page.getByRole('button', { name: '下一步：请助手理解资料' }).click();
+  await page.getByRole('button', { name: '请助手理解并整理资料' }).click();
+  await page.getByRole('button', { name: '查看需要我决定的 1 个事项' }).click();
+  const adopt = page.getByRole('button', { name: '确认这些安排，采用资料理解' });
+  assert.equal(await adopt.isDisabled(), true, 'Teacher decisions must not have an automatic default');
+  await page.getByText('查看判断依据（1 处原文）', { exact: true }).last().click();
+  await page.getByLabel('需要老师决定的事项').getByText('参考构图，不作为教材事实。', { exact: true }).waitFor();
+  await page.getByLabel('需要老师决定的事项').getByRole('button', { name: '打开原文位置' }).click();
+  const original = page.getByRole('dialog', { name: '查看资料原文位置' });
+  await original.getByText('已定位到当前原文中的这处依据，高亮内容供你核对。').waitFor();
+  assert.equal(await original.locator('mark').innerText(), '参考构图，不作为教材事实。');
+  await original.getByRole('button', { name: '关闭原文' }).click();
+  assert.equal(await page.getByText('internal-not-for-teacher', { exact: false }).count(), 0, 'Do not expose technical citation hashes');
+  assert.equal(await page.evaluate(() => window.materialQA.calls.filter(call => call.kind === 'understanding-adopt').length), 0);
+  await page.getByLabel('是，只参考版式', { exact: true }).check();
+  await adopt.click();
+  await page.getByText('资料安排和你的决定已保存，原文保留。已有课件、讲稿不会被自动改写。').waitFor();
+  const adopted = await page.evaluate(() => ({
+    text: window.materialQA.materials[0].text,
+    request: window.materialQA.calls.find(call => call.kind === 'understanding-adopt'),
+  }));
+  assert.equal(adopted.text, '课堂合成记录用于计算 P/N、C/P、T/P。');
+  assert.deepEqual(adopted.request.decisions, { 'style-decision': 'use_suggestion' });
+  await page.getByRole('button', { name: '查看已有成果是否需要复核' }).click();
+  await page.getByRole('button', { name: '检查课件和讲稿是否需要复核', exact: true }).click();
+  await page.getByText('第 4 页 · 指标计算 · 需要复核', { exact: true }).waitFor();
+  assert.equal(await page.getByText('第 2 页 · 学习目标', { exact: false }).count(), 0,
+    'An unchanged page must not be listed as requiring review');
+  await page.getByText('第 8 页 · 旧案例 · 缺少完整来源，暂不能判断影响', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '打开第 2 节课件核对', exact: true }).click();
+  assert.deepEqual(await page.evaluate(() => window.materialQA.calls.find(call => call.kind === 'open-affected')),
+    { kind: 'open-affected', product: 'ppt', lessonNumber: 2 });
+}
+
+async function verifyIncompleteReadingCannotBeAdopted(page, url) {
+  await page.goto(url + '/?understanding=1&partial=1');
+  await page.getByRole('button', { name: '下一步：请助手理解资料' }).click();
+  await page.getByRole('button', { name: '请助手理解并整理资料' }).click();
+  await page.getByRole('button', { name: '查看需要我决定的 1 个事项' }).click();
+  await page.getByLabel('是，只参考版式', { exact: true }).check();
+  await page.getByText('本轮尚未确认文字已完整读取，请重新理解后再采用。').waitFor();
+  assert.equal(await page.getByRole('button', { name: '确认这些安排，采用资料理解' }).isDisabled(), true,
+    'Choosing a teacher decision must not override unread native text');
+  assert.equal(await page.evaluate(() => window.materialQA.calls.filter(call => call.kind === 'understanding-adopt').length), 0);
+}
+
 async function main() {
   const executablePath = findChromium();
   assert(executablePath, 'Install Chrome/Edge/Chromium or set YUKE_CHROMIUM_PATH; this browser check did not run.');
@@ -139,8 +187,10 @@ async function main() {
     await verifyAutomaticBatches(page);
     await verifyFailedBatch(page);
     await verifyScheduleMismatch(page);
+    await verifyUnderstandingAndTeacherDecision(page, fixture.url);
+    await verifyIncompleteReadingCannotBeAdopted(page, fixture.url);
     assert.deepEqual(errors, [], 'The real teacher component must render without errors');
-    console.log('PASS material preparation UI: draft/adoption, exact history, source race, 43-file batches, failed batch and schedule mismatch');
+    console.log('PASS material preparation UI: draft/adoption, history, source race, batches, schedule mismatch and evidence-led teacher decision');
   } finally {
     try { if (browser) await browser.close(); }
     finally { if (server) await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }

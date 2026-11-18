@@ -116,9 +116,9 @@ async function generateHomeworkFromLecture({ aiClient, lessonMeta = {}, pptPages
         '使用规则：具体数据/案例/知识点**优先从上面取**，用到即标注〔来源：文件名·第N段〕；',
         '上面没有的**不许自己补**——编出来的会带着"有依据"的假象混进产物。',
       ].join(NL);
-      supplied = require('./product-lineage.service').suppliedPassages(courseMaterials, _hit.passages);
+      supplied = require('./product-lineage.service').suppliedPassages(courseMaterials, _hit.passages, { lessonNumber: Number(lessonMeta.lessonNumber) || 0 });
     }
-  } catch (e) { console.warn('[homework.service.js] 素材检索失败，按无素材继续：' + e.message); }
+  } catch (e) { if (require('./material-use-projection.service').isDecisionError(e)) throw e; console.warn('[homework.service.js] 素材检索失败，按无素材继续：' + e.message); }
 
   const userPrompt = [
     _materialBlock,

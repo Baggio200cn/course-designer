@@ -45,7 +45,10 @@ async function buildDesignEvidencePacks({ materials, designContent, topic, lesso
       const hit = await tr.retrieveForLessonAsync(materials, { topic: String(topic || ''), keyPoints: [it.text], lessonNumber: Number(lessonNumber) || 0 }, { purposes: ['content', 'example'], maxChars: Math.min(600, totalCap - chars), minPassages: 1, excludeKeys: used });
       if (hit && hit.ok && hit.passages.length) { packs.push({ ...it, passages: hit.passages }); chars += hit.chars || 0; hit.passages.forEach((x) => used.add(`${x.source}#${x.index}`)); }
       else packs.push({ ...it, passages: [] });
-    } catch (_) { packs.push({ ...it, passages: [] }); }
+    } catch (error) {
+      if (require('./material-use-projection.service').isDecisionError(error)) throw error;
+      packs.push({ ...it, passages: [] });
+    }
   }
   return { packs, stats: { items: items.length, itemsWithEvidence: packs.filter((p) => p.passages.length).length, chars } };
 }
@@ -57,7 +60,7 @@ function renderDesignEvidencePacks(packs) {
     lines.push(`### ${p.kind}：${p.text}`);
     for (const x of p.passages) lines.push(`【${x.source} · 第${x.index}段】${String(x.text).slice(0, 320)}`);
   }
-  lines.push('', '使用规则：讲授页的案例 / 数据只从对应知识点的证据里取，出处写进 speakerNotes `〔来源：文件名·第N段〕`；证据里没有的**宁可不写不要编**；证据与教学设计陈述冲突时以证据（素材原文）为准。');
+  lines.push('', '使用规则：讲授页的案例 / 数据只从对应知识点的证据里取，出处在 summary 末尾标注 `〔来源：文件名·第N段〕`；不生成逐页讲解备注；证据里没有的**宁可不写不要编**；证据与教学设计陈述冲突时以证据（素材原文）为准。');
   return lines.join(NL);
 }
 /**
@@ -100,15 +103,15 @@ function splitLectureSections(script) {
  * @returns {{ script, receipt }}
  */
 
-/** 课件审计：知识点覆盖（设计每个知识点在某页标题 / 要点里出现）+ 内容页引用率（speakerNotes 有出处） */
+/** Audit visible content and source labels; retired slide notes are not evidence. */
 function auditPptPages({ pages, designContent, contentTypes = ['知识讲解', '操作步骤', '验收标准', '课堂练习', '案例展示'], mode = DEFAULT_MODE, pageBudget = null }) {
   const list = Array.isArray(pages) ? pages : [];
   const d = designContent || {};
   const kps = [].concat(d.keyPoints || [], d.difficulties || []).map((k) => String(k || '')).filter(Boolean);
-  const pageText = list.map((p) => norm([p.title, p.subtitle, ...keyContentOf(p), p.summary, p.speakerNotes].join(' ')));
+  const pageText = list.map((p) => norm([p.title, p.subtitle, ...keyContentOf(p), p.summary].join(' ')));
   const kpCovered = kps.filter((k) => { const n = norm(k).slice(0, 12); return n && pageText.some((t) => t.includes(n)); });
   const content = list.filter((p) => contentTypes.includes(String(p.pageType || '')));
-  const cited = content.filter((p) => CITE_RE.test(String(p.speakerNotes || '')) || CITE_RE.test(String(p.summary || '')));
+  const cited = content.filter((p) => CITE_RE.test(String(p.summary || '')));
   const citationRate = content.length ? cited.length / content.length : 0;
   const receipt = {
     kind: 'ppt', mode, modeLabel: MODES[mode].label, pages: list.length,

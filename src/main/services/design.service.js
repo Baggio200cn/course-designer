@@ -670,7 +670,7 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
       lessonNumber: Number(lessonMeta.lessonNumber) || 0,   // 2026-10-03 老师拍板 A：别节编号素材不参与（设计是课件的上游，串节从这里开始）
     }, { maxChars: 2200, purposes: ['content', 'example'] });
     if (hit.ok && hit.passages.length) {
-      supplied = require('./product-lineage.service').suppliedPassages(courseMaterials, hit.passages);
+      supplied = require('./product-lineage.service').suppliedPassages(courseMaterials, hit.passages, { lessonNumber: Number(lessonMeta.lessonNumber) || 0 });
       const NL = String.fromCharCode(10);
       materialBlock = [
         '## 备课空间素材节选（本节相关，来自老师自己上传的资料）',
@@ -685,6 +685,7 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
       ].join(NL);
     }
   } catch (e) {
+    if (require('./material-use-projection.service').isDecisionError(e)) throw e;
     console.warn('[design.service] 素材检索失败，按无素材继续：' + e.message);
   }
 

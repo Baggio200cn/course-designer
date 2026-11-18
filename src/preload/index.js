@@ -145,6 +145,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // ── Phase-10 · ⓪ 课程资料（第 0 阶段）────────────────────────────────
   saveCourseMaterialsV2:  (payload) => ipcRenderer.invoke('v2:saveCourseMaterials', payload),
   draftMaterialClassificationV2: (payload) => ipcRenderer.invoke('v2:draftMaterialClassification', payload),
+  draftMaterialUnderstandingV2: (payload) => ipcRenderer.invoke('v2:draftMaterialUnderstanding', payload),
+  getMaterialVisualV2: (payload) => ipcRenderer.invoke('v2:getMaterialVisual', payload),
+  adoptMaterialUnderstandingV2: (payload) => ipcRenderer.invoke('v2:adoptMaterialUnderstanding', payload),
   // 2026-08-07 学校预设：建课时选一次，带出全套单位换算规则
   listSchoolPresetsV2:   () => ipcRenderer.invoke('v2:listSchoolPresets'),
   saveSchoolPresetV2:    (payload) => ipcRenderer.invoke('v2:saveSchoolPreset', payload),

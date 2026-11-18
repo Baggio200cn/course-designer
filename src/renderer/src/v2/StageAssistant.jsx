@@ -18,6 +18,10 @@ import zhouAvatar from '../assets/avatars/zhou.png';
 
 // 阶段 → { 老师 / 角色 / 头像 / 功能介绍 }
 export const STAGE_ASSISTANT = {
+  material: {
+    teacher: '刘老师', role: '备课资料指导员', avatar: liuAvatar,
+    intro: '我是负责备课资料的刘老师。你说明教学打算，我帮助阅读资料、区分用途、配对同一课次的课件与讲稿，并把有原文依据的疑问交给你决定。采用后保留原文与选择，资料变化时再检查相关成果。',
+  },
   // v4.3.3 会议决定（2026-05-31）：阶段头像映射 1→刘 / 2·3·4→小周 / 5·6·7→吕 / 8→刘。
   //   小周老师暂用 zhouAvatar 占位，待新头像图片到位后替换 zhou.png。
   schedule: {

@@ -221,7 +221,7 @@ function retrieveForLessonRaw(materials, q = {}, opts = {}) {
   // ══════════════════════════════════════════════════════════════════════
   const lib = require('./material-library.service');
   const purposes = opts.purposes || ['content'];
-  const list = materialsForLesson(lib.selectForPurpose(materials, purposes, { strict: !!opts.strict })
+  const list = materialsForLesson(lib.selectForPurpose(materials, purposes, { strict: !!opts.strict, lessonNumber: q.lessonNumber })
     .filter((m) => String(m.text || '').trim()), q.lessonNumber);   // 2026-10-03 别节编号文件不参与（老师拍板 A）
   if (!list.length) {
     return {
@@ -406,14 +406,14 @@ async function retrieveForLessonAsync(materials, q = {}, opts = {}) {
       if (embed) {
         const mi = require('./material-index.service');
         const lib = require('./material-library.service');
-        const list = materialsForLesson(lib.selectForPurpose(materials, opts.purposes || ['content'], { strict: !!opts.strict }).filter((m) => String(m.text || '').trim()), q.lessonNumber);
+        const list = materialsForLesson(lib.selectForPurpose(materials, opts.purposes || ['content'], { strict: !!opts.strict, lessonNumber: q.lessonNumber }).filter((m) => String(m.text || '').trim()), q.lessonNumber);
         const passages = mi.passagesOf(list, splitPassages);
         const queryText = [q.topic].concat(q.keyPoints || [], q.difficulties || [], [q.phaseName]).map((s) => String(s || '').trim()).filter(Boolean).join('；');
         const r = await mi.vectorScores({ db, embed, passages, queryText });
         vectorScores = r.scores; vecStat = r.stat;
       }
     }
-  } catch (e) { console.warn('[textbook-retrieval] 向量检索不可用，退回关键词：' + (e && e.message)); vectorScores = null; vecStat = null; }
+  } catch (e) { if (require('./material-use-projection.service').isDecisionError(e)) throw e; console.warn('[textbook-retrieval] 向量检索不可用，退回关键词：' + (e && e.message)); vectorScores = null; vecStat = null; }
   const out = retrieveForLesson(materials, q, vectorScores ? { ...opts, vectorScores } : opts);
   if (out.receipt && vecStat) out.receipt.vector = vecStat;
   return out;

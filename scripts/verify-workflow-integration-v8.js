@@ -3281,7 +3281,7 @@ await test('行为 · 缺环节时长时明确报不知道，绝不用常数顶�
 //   行为断言：给一个异步 db，解析结果里的 endpointId / apiKey / model 必须是字符串，不许是 Promise。
 await test('行为 · resolveProviderConfig 面对异步 db 解析出的是字符串，不是 Promise（线上 401 根因防回归）', async () => {
   const pc = require(path.resolve(__dirname, '..', 'src', 'main', 'api', 'provider-config.js'));
-  const asyncDb = { async getApiKey(k) { return ({ ark: 'sk-test', ark_endpoint_text: 'ep-text-123', ark_model_text_default: 'doubao_text' })[k] || null; } };
+  const asyncDb = { async getApiKey(k) { return ({ ai_provider: 'ark', ark: 'sk-test', ark_endpoint_text: 'ep-text-123', ark_model_text_default: 'doubao_text' })[k] || null; } };
   const cfg = await pc.resolveProviderConfig({ payload: {}, db: asyncDb });
   assert(cfg && typeof cfg.endpointId === 'string' && cfg.endpointId === 'ep-text-123', `endpointId 应为字符串 ep-text-123，实际 ${typeof cfg?.endpointId}：${String(cfg?.endpointId)}`);
   assert(typeof cfg.apiKey === 'string' && cfg.apiKey === 'sk-test', 'apiKey 应为字符串');
@@ -3540,7 +3540,7 @@ await test('行为 · selectForPurpose 命中的排前面，未打标的兜底�
   ];
   const loose = lib.selectForPurpose(ms, ['content']);
   assert(loose[0].fileName === '教材.docx', '命中标签的没排最前');
-  assert(loose.length === 3, '非 strict 应保留兜底素材');
+  assert(loose.length === 2 && !loose.some(m => m.kind === '课程标准'), '仅未分类素材可兜底；定边界不能变成正文依据');
   const strict = lib.selectForPurpose(ms, ['content'], { strict: true });
   assert(strict.length === 1, 'strict 未剔除不相关素材');
 });

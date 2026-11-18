@@ -3,20 +3,22 @@
  *
  * 方案：jszip 解压 + 提取 ppt/slides/slideN.xml 的 <a:t> 文本节点
  * 不引入新依赖（jszip 已在 node_modules）
- * 不解析图片/动画/版式，仅提取**纯文字**供 AI 学排版/详略
+ * 原生文字逐页保留；图片仅记录可回查证据，未进行 OCR 时绝不声称理解图片。
  */
 
 const JSZip = require('jszip');
+const path = require('path').posix;
+const evidence = require('./office-extraction-evidence');
 
 /**
  * 从 buffer 解析 .pptx，返回每页文字数组
  * @param {Buffer|Uint8Array} buffer
  * @returns {Promise<{ slides: string[], totalChars: number, slideCount: number }>}
  */
-async function parsePptxBuffer(buffer) {
+async function parsePptxBuffer(buffer, { includeVisualPages = false, reviewerImageText = [] } = {}) {
   const zip = await JSZip.loadAsync(buffer);
   // 提取所有 ppt/slides/slideN.xml（N 排序）
-  const slideFiles = Object.keys(zip.files)
+  let slideFiles = Object.keys(zip.files)
     .filter((p) => /^ppt\/slides\/slide(\d+)\.xml$/.test(p))
     .sort((a, b) => {
       const na = Number(a.match(/slide(\d+)\.xml$/)?.[1] || 0);
@@ -24,24 +26,35 @@ async function parsePptxBuffer(buffer) {
       return na - nb;
     });
 
-  const slides = [];
-  for (const fname of slideFiles) {
-    const xml = await zip.file(fname).async('string');
-    // 提取所有 <a:t>...</a:t> 文本（PowerPoint Text Run）
-    const texts = [];
-    const re = /<a:t(?:\s[^>]*)?>([\s\S]*?)<\/a:t>/g;
-    let m;
-    while ((m = re.exec(xml)) !== null) {
-      const text = m[1]
-        .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-        .replace(/&quot;/g, '"').replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
-        .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(parseInt(n, 10)));
-      if (text.trim()) texts.push(text.trim());
-    }
-    slides.push(texts.join(' · '));
+  let slideOrder = 'numeric-part-fallback';
+  const presentation = zip.file('ppt/presentation.xml'), presentationRels = zip.file('ppt/_rels/presentation.xml.rels');
+  if (presentation && presentationRels) {
+    const rels = evidence.relationships(await presentationRels.async('string'), 'ppt');
+    const ids = [...(await presentation.async('string')).matchAll(/<p:sldId\b[^>]*>/g)].map(m=>evidence.attributes(m[0])['r:id']);
+    slideFiles = ids.map(id => rels.get(id));
+    if (slideFiles.some(p=>!p || !zip.file(p) || !/^ppt\/slides\/[^/]+\.xml$/.test(p))) throw new Error('PPT 页面顺序引用不完整，不能可靠定位原页');
+    slideOrder = 'presentation-order';
   }
-  const totalChars = slides.reduce((s, t) => s + t.length, 0);
-  return { slides, totalChars, slideCount: slides.length };
+  const slides=[],pages=[],budget={remaining:evidence.MAX_EVIDENCE_CHARS},tableBudget={remaining:20000};
+  const preview=includeVisualPages?{remaining:evidence.MAX_PREVIEW_BYTES,pages:[]}:null;
+  let originalChars=0;
+  for(const [i,fname] of slideFiles.entries()) {
+    const xml=await zip.file(fname).async('string'),locator=`slide:${i+1}`;
+    const all=evidence.paragraphs(xml,locator+'/');
+    originalChars+=all.reduce((n,p)=>n+p.text.length,0);
+    const parts=evidence.boundParagraphs(all,budget),text=parts.map(p=>p.text).join('\n');
+    const relFile=zip.file(path.join(path.dirname(fname),'_rels',path.basename(fname)+'.rels'));
+    const rels=evidence.relationships(relFile?await relFile.async('string'):'',path.dirname(fname));
+    const visuals=await evidence.embeddedVisuals(zip,xml,rels,locator+'/',preview);
+    const tables=[...xml.matchAll(/<a:tbl\b[\s\S]*?<\/a:tbl>/g)].map((m,n)=>({locator:`${locator}/table:${n+1}`,origin:'native-table',rows:[...m[0].matchAll(/<a:tr\b[\s\S]*?<\/a:tr>/g)].map(r=>[...r[0].matchAll(/<a:tc\b[\s\S]*?<\/a:tc>/g)].map(c=>evidence.boundParagraphs(evidence.paragraphs(c[0],''),tableBudget).map(p=>p.text).join('\n'))),contentMayBeTruncated:tableBudget.remaining===0}));
+    slides.push(text);
+    pages.push({pageNumber:i+1,locator,part:fname,text,nativeText:text,textSha256:evidence.sha256(text),paragraphs:parts,tables,visuals,truncated:parts.length<all.length||parts.some(p=>p.truncated)});
+  }
+  const visuals=pages.flatMap(p=>p.visuals);
+  evidence.attachReviewerImageText(pages,reviewerImageText,evidence.sha256(buffer));
+  return {slides,totalChars:slides.reduce((n,s)=>n+s.length,0),slideCount:slides.length,
+    extractionEvidence:{schemaVersion:1,format:'pptx',sourceSha256:evidence.sha256(buffer),locatorScheme:'presentation-slide-and-native-paragraph',pages,coverage:evidence.coverage(originalChars,evidence.MAX_EVIDENCE_CHARS-budget.remaining,visuals,{slideOrder})},
+    ...(preview?{visualPreviews:{kind:'embedded-image-not-full-page',sampledImages:preview.pages.length,totalImages:visuals.length,pages:preview.pages}}:{})};
 }
 
 /**
@@ -62,4 +75,7 @@ function formatForStyleReference({ slides, slideCount, totalChars }) {
   return lines.join('\n');
 }
 
-module.exports = { parsePptxBuffer, formatForStyleReference };
+function formatForContentReference({slides,extractionEvidence}) {
+  return slides.map((s,i)=>`[第 ${i+1} 页 · slide:${i+1} · 原生文字]\n${s||'（本页没有可提取的原生文字，图片内容尚未识别）'}`+(extractionEvidence?.pages?.[i]?.imageText||[]).map(p=>`\n[${p.locator} · 人工补充图中文字 · 待核对]\n${p.text}`).join('')).join('\n\n');
+}
+module.exports = { parsePptxBuffer, formatForStyleReference, formatForContentReference };

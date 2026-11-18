@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 
 const changeNames = { added: '新增', changed: '已修改', removed: '已移出素材池' };
-export default function CourseBasisPanel({ notebookId, api, refreshKey }) {
+export default function CourseBasisPanel({ notebookId, api, refreshKey, onOpenAffected }) {
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -69,9 +69,15 @@ export default function CourseBasisPanel({ notebookId, api, refreshKey }) {
     const ticket = ++impactRequest.current;
     setImpact({ loading: true });
     try {
-      const r = await api.courseBasisImpactV2({ notebookId });
+      const [r, overview] = await Promise.all([
+        api.courseBasisImpactV2({ notebookId }),
+        api.courseReviewOverviewV2 ? api.courseReviewOverviewV2({ notebookId }) : Promise.resolve(null),
+      ]);
       if (!r?.success) throw new Error(r?.error || '读取依据关联失败');
-      if (alive.current && ticket === impactRequest.current) setImpact(r.data);
+      if (alive.current && ticket === impactRequest.current) setImpact({ ...r.data,
+        courseware: overview?.success ? overview.data.lessons.flatMap(lesson => lesson.items.filter(item => item.stage === 'ppt' && item.artifactId)) : [],
+        coursewareError: overview && !overview.success ? '课件关联暂未读到，请重试检查。' : '',
+      });
     } catch (e) { if (alive.current && ticket === impactRequest.current) setImpact({ error: e.message }); }
   };
   return <section className="v2-panel yk-basis-panel" aria-label="资料与规则版本">
@@ -134,16 +140,29 @@ export default function CourseBasisPanel({ notebookId, api, refreshKey }) {
         {data.history.length ? <ol>{data.history.map(item => <li key={item.revision}>第 {item.revision} 版 · {new Date(item.created_at).toLocaleString('zh-CN')}</li>)}</ol> : <p>旧课程不会自动补造历史版本。首次留档从现在开始。</p>}
       </details>
       <div className="yk-basis-actions">
-        <button className="v2-btn" onClick={checkImpact} disabled={busy || impact?.loading}>检查讲稿依据变化</button>
-        <span>目前先覆盖讲稿；不调用模型，不改动成果或确认状态。</span>
+        <button className="v2-btn" onClick={checkImpact} disabled={busy || impact?.loading}>检查课件和讲稿是否需要复核</button>
+        <span>对照已有来源记录，不改动成果或确认状态。</span>
       </div>
       {impact && <div aria-label="讲稿依据变化">
         {impact.loading ? <p role="status">正在对照生成时的依据…</p> : impact.error ? <p role="alert">{impact.error}</p> : <>
           <p>{impact.note}</p>
+          <h4>课件：哪些页需要回看</h4>
+          {impact.coursewareError && <p role="alert">{impact.coursewareError}</p>}
+          {!impact.courseware?.length && !impact.coursewareError && <p>尚无可对照的课件来源记录。</p>}
+          {(impact.courseware || []).map(item => <details key={item.artifactId} open={item.basisState !== 'unchanged'}>
+            <summary>第 {item.lessonNumber} 节课件 · {item.basisState === 'changed' ? '已记录依据有变化' : item.basisState === 'unchanged' ? '已记录依据未见变化' : '来源关系尚不完整'}</summary>
+            {(item.sourceUnits || []).filter(unit => unit.state !== 'unchanged').map((unit, index) => <div key={index}>
+              <strong>{unit.label} · {unit.state === 'changed' ? '需要复核' : '缺少完整来源，暂不能判断影响'}</strong>
+              <ul>{unit.reasons.map((reason, n) => <li key={n}>{reason.kind === 'material' ? `${reason.name} · 第 ${reason.paragraph} 段已变化` : reason.kind === 'rule' ? '采用的校本规则已变化' : '采用的上游成果已变化'}</li>)}</ul>
+            </div>)}
+            {onOpenAffected && <button className="v2-btn" onClick={() => onOpenAffected({ product: 'ppt', lessonNumber: item.lessonNumber })}>打开第 {item.lessonNumber} 节课件核对</button>}
+          </details>)}
+          <h4>讲稿：生成依据是否变化</h4>
           {!impact.items.length && <p>本课程尚无可对照的讲稿。</p>}
           {impact.items.map(item => <details key={item.artifactId} open={item.state !== 'unchanged'}>
             <summary>{item.title} · {{ unknown: '依据关联待补', changed: '依据已变化，需复核', unchanged: '已记录依据未见变化' }[item.state]}</summary>
             <ul>{item.reasons.map((reason, i) => <li key={i}>{reason}</li>)}</ul>
+            {onOpenAffected && <button className="v2-btn" onClick={() => onOpenAffected({ product: 'lecture', lessonNumber: item.lessonNumber })}>打开第 {item.lessonNumber} 节讲稿核对</button>}
             {item.state !== 'unknown' && <p>生成时记录 {item.pageCount} 页、{item.evidenceCount} 段候选原文。检索到原文不等于生成内容使用正确。</p>}
             <p>讲稿规则记录：{{ unknown: '旧成果未记录，无法追溯', unavailable: '当前上游待确认，暂不能比较', changed: '规则版本或内容已变化', unchanged: '已记录规则未见变化' }[item.rulesState]}</p>
             {item.rules && <details><summary>查看生成时所用讲稿规则</summary>
