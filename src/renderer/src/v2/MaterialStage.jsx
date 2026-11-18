@@ -1042,7 +1042,7 @@ export default function MaterialStage({
 
       {/* 2026-08-21 本体 v2 一期：知识层（标注素材 / 术语表确认 / 课程级事实）——一次性准备，全环节共用 */}
       <details style={{ marginTop: 12 }} className="v2-panel"><summary>术语与课程事实（按需核对）</summary>
-        <KnowledgePanel api={api} selectedNotebookId={selectedNotebookId} busy={busy} onGoNextStage={onContextConfirmed} />
+        <KnowledgePanel api={api} selectedNotebookId={selectedNotebookId} busy={busy} />
       </details>
       {confirmed && <button className="v2-btn v2-btn-primary" onClick={onContextConfirmed}>进入教学进度表</button>}
       </div>
