@@ -186,6 +186,7 @@ async function repairSuspects({ raw, suspects }) {
  *   之后的句子只删提醒那一小句（与课件 capReminderPoints 同一个 stripReminder），删完不成句的整句去掉；标题、代码块、文末出处不动。
  */
 function capReminders(script) {
+  if (lf.teacherNoteParts(script).some(part => part.teacherNote)) return lf.preserveTeacherNotes(script, capReminders);
   const { REMINDER_RE, stripReminder } = require('../../shared/ppt-design-alignment');
   // 只处理文末出处之前的正文；出处部分原样拼回（不重建，避免改动空行）
   const s0 = String(script || '');
@@ -210,12 +211,25 @@ function capReminders(script) {
 }
 
 /** Structural evidence only: matching headings does not establish semantic coverage. */
-function auditPageOrder(script, pptPages = []) {
+function auditPageOrder(script, pptPages = [], { legacyHeadingMode = false } = {}) {
   const normalize = s => str(s).normalize('NFKC').replace(/\s+/g, '').replace(/[：:，,。.!！?？、·—–\-「」『』“”"'（）()]/g, '');
   const expected = arr(pptPages).map(p => normalize(p && p.title)).filter(Boolean);
   if (!expected.length) return { status: 'not_checked', expected: 0, headings: 0, issues: [] };
-  const body = lf.splitRefs(String(script || '')).body.replace(/```[\s\S]*?```/g, '');
-  const headings = [...body.matchAll(/^##[\t ]+(.+?)[\t ]*#*[\t ]*\r?$/gm)].map(m => normalize(m[1]));
+  const body = lf.splitRefs(lf.stripTeacherNotes(script)).body.replace(/```[\s\S]*?```/g, '');
+  const explicitLegacy = legacyHeadingMode || /^##[\t ]+第\s*\d+\s*页/m.test(body);
+  const headings = [...body.matchAll(/^##[\t ]+(.+?)[\t ]*#*[\t ]*\r?$/gm)].map(m => normalize(explicitLegacy
+    ? m[1].replace(/^第\s*\d+\s*页\s*[·・:：—-]?\s*/, '').replace(/[（(]约\s*\d+\s*分钟[）)]\s*$/, '') : m[1]));
+  // Natural chapters are reading structure, not a slide-number index. Keep
+  // exact-title candidates for review without claiming semantic coverage.
+  const exactOrder = headings.length === expected.length && expected.every((title, index) => headings[index] === title);
+  if (!explicitLegacy && !exactOrder) {
+    const sections = lf.sectionBodies(script);
+    return { status: 'needs_content_review', expected: expected.length, headings: headings.length, issues: [],
+      coverageStatus: 'not_semantically_verified',
+      sourcePages: arr(pptPages).map((page, index) => ({ pageNumber: Number(page?.pageNumber) || index + 1, title: str(page?.title),
+        candidateSections: page?.title ? sections.filter(section => normalize(section.title + section.text).includes(normalize(page.title))).map(section => section.title) : [] })),
+      limitation: '自然分章不要求一页一章；精确文字命中仅是回查候选，关键概念、案例和方法是否完整展开仍需整篇复核' };
+  }
   const issues = [];
   const remaining = headings.slice();
   const missing = [];
@@ -236,7 +250,7 @@ function finalize(raw, { adultLearners = false, anchorText = '', designText = ''
   const audit = lf.auditTopicLecture(script, { adultLearners, designText, anchorText });
   audit.pageOrder = auditPageOrder(script, pptPages);
   audit.issues.push(...audit.pageOrder.issues);
-  const nums = unsupportedNumbers(script, anchorText);
+  const nums = unsupportedNumbers(lf.stripTeacherNotes(script), anchorText);
   audit.unsupportedNumbers = nums.map((x) => x.token);
   if (nums.length) audit.issues.push(`无据数字 ${nums.length} 处：${[...new Set(nums.map((x) => x.token))].slice(0, 6).join('、')}（素材 / 设计里找不到）`);
   return { script, audit };
@@ -248,7 +262,9 @@ function qualityMetaOf(audit) {
   return {
     reviewKind: 'topic-audit',
     reviewSkipped: true,
-    reviewSkipReason: hard.length ? `自动核查发现：${hard.join('；')}` : '程序检查未发现问题，仍需教师核对事实、页序和通俗程度',
+    reviewSkipReason: hard.length ? `自动核查发现：${hard.join('；')}` : audit?.pageOrder?.status === 'needs_content_review'
+      ? '讲稿按问题自然分章；请核对课件知识、案例及方法是否完整展开，程序未认定语义覆盖通过'
+      : '程序检查未发现问题，仍需教师核对事实、讲述顺序和通俗程度',
     topicAudit: audit || null,
   };
 }

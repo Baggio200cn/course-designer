@@ -797,12 +797,16 @@ function buildLectureInfoTable(notebook) {
 // 12.2 讲稿专用段落解析（区分讲述/动作/标题块）
 // ============================================================
 function lectureInlineRuns(text, options = {}) {
-  return String(text).split(/(\*\*[^*]+\*\*|`[^`]+`)/g).filter(Boolean).map(part => {
+  return require('../../shared/lecture-notes').teacherNoteParts(text).flatMap(segment => {
+    if (segment.teacherNote) return [new TextRun({ text: `（教师提示：${segment.text}）`, font: 'Microsoft YaHei',
+      size: 20, color: '666666', italics: true })];
+    return segment.text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).filter(Boolean).map(part => {
     const bold = part.startsWith('**') && part.endsWith('**');
     const code = part.startsWith('`') && part.endsWith('`');
-    return new TextRun({ font: 'Microsoft YaHei', size: 22, ...options,
+    return new TextRun({ font: 'Microsoft YaHei', size: 24, ...options,
       text: bold ? part.slice(2, -2) : code ? part.slice(1, -1) : part,
       ...(bold ? { bold: true } : {}), ...(code ? { font: 'Consolas' } : {}) });
+    });
   });
 }
 
@@ -973,7 +977,7 @@ async function exportLectureWord({ notebook, lectureTitle, lectureScript, mergeR
   const doc = new Document({
     styles: {
       default: {
-        document: { run: { font: 'Microsoft YaHei', size: 22 } }
+        document: { run: { font: 'Microsoft YaHei', size: 24 } }
       },
       paragraphStyles: [
         { id: 'Title', name: 'Title', basedOn: 'Normal', next: 'Normal', quickFormat: true,

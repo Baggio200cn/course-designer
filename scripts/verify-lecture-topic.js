@@ -53,7 +53,7 @@ const spA = lt.systemPromptOf({ title: 'T · 第 1 节 · 主题 · 课堂讲稿
 const spS = lt.systemPromptOf({ title: 'T', hours: 2, adultLearners: false });
 ok(/# T · 第 1 节 · 主题 · 课堂讲稿/.test(spA) && /6400/.test(spA) && /不用"同学们""同学"/.test(spA) && /"同学们"都可以/.test(spS) && !/\{\{/.test(spA), '提示词：标题 / 讲述预算（40分钟×160字，非120分钟全口播）/ 成人与学生两种称呼规则都填好，无残留占位符');
 const pm = read('prompts/lecture-topic.md');
-ok(/极客时间/.test(pm) && /按.*课件.*顺序|逐页框架/.test(pm) && /你不要自己写「参考与出处」/.test(pm) && /页码/.test(pm) && /课堂动作/.test(pm) && /小结/.test(pm) && /思考题/.test(pm), '提示词规则：极客时间文风 / PPT页序 / 出处就地标由系统归文末 / 禁页码与课堂指令 / 小结 + 思考题');
+ok(/极客时间/.test(pm) && /内容依赖/.test(pm) && /不要求标题数与页数相同/.test(pm) && /你不要自己写「参考与出处」/.test(pm) && /⟦教师提示：/.test(pm) && /正文不念页码/.test(pm), '提示词规则：连续讲演、内容依赖与自然分章；来源归文末，动作转内联小字');
 const bb = lt.designBackboneText({ teachingObjectives: { knowledge: ['k1'], skill: ['s1'], emotion: ['e1'] }, keyPoints: ['重点甲'], difficulties: ['难点乙'], postClass: { homework: ['作业丙'] } });
 ok(/知识目标：k1/.test(bb) && /技能目标：s1/.test(bb) && /素养目标：e1/.test(bb) && /重点甲/.test(bb) && /难点乙/.test(bb) && /作业丙/.test(bb), '教学设计骨架：三维目标 + 重点 + 难点 + 作业');
 const dg = lt.pptDigestText([{ pageType: '封面', title: '封面X' }, { pageType: '知识讲解', title: '契约规则', keyContent: ['a', 'b'] }]);
@@ -100,7 +100,7 @@ for (const topic of [false, true]) {
   ok(invalid.includes('讲述时间待补'), `autofix ${topic ? 'topic' : 'legacy'}: invalid budget stays unbudgeted`);
 }
 const ins = af.buildCombinedInstruction([{ code: 'LEC-topic-audit', detail: 'x' }, { code: 'narration-short', detail: 'y' }, { code: 'minutes-ledger', detail: 'z' }], { hours: 2, topic: true });
-ok(ins.fixableCount === 2 && /按课件顺序的通俗讲稿/.test(ins.instruction) && !/页级结构/.test(ins.instruction) && /板块/.test(ins.instruction), '自动修复：专题讲义换一套指令（按板块，不提页级结构；时长账这类页专属问题不修）');
+ok(ins.fixableCount === 2 && /连续展开/.test(ins.instruction) && !/页级结构/.test(ins.instruction) && /自然章节/.test(ins.instruction) && /⟦教师提示：/.test(ins.instruction), '自动修复：保留自然章节和内联执行提示；不恢复逐页结构');
 ok(!af.validatePatchedScript(longR, longR.replace(/## 三、搬进政企项目[\s\S]*?(?=## 小结)/, '')).ok, '自动修复拒收：板块变少');
 
 console.log('④ 接线');

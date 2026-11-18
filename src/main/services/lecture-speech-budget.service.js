@@ -59,7 +59,7 @@ function build(design = {}, options = {}) {
 }
 function assess(script, budget) {
   // Estimate body only; Markdown headings, teacher cues and source appendix are not spoken.
-  const body = String(script || '').split(/^#{1,6}\s*(?:出处|参考与出处|参考资料|来源|附录|备课核对)/m)[0]
+  const body = require('../../shared/lecture-format').stripTeacherNotes(script).split(/^#{1,6}\s*(?:出处|参考与出处|参考资料|来源|附录|备课核对)/m)[0]
     .split('\n').filter(l => !/^\s*#/.test(l) && !/^\s*[【\[](?:教师提示|换页|停顿|演示|练习|讨论)/.test(l)).join('\n');
   const chars = (body.match(/[\p{L}\p{N}]/gu) || []).length;
   const rate = budget?.rateCharsPerMinute;

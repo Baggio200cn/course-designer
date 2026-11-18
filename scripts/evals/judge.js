@@ -71,7 +71,7 @@ const COMMIT_SELECTION_PROMPT = BOUNDARY_PROMPT + '\n本次只抽取需核对依
 function productTextOf(result) {
   const g = gradeCtxOf(result);
   return result.case.product === 'design' ? renderDesign(g.design) : result.case.product === 'ppt' ? renderPages(g.pages)
-    : R('src/shared/lecture-format.js').splitRefs(String(g.lecture && g.lecture.finalScript || '')).body;
+    : R('src/shared/lecture-format.js').splitRefs(R('src/shared/lecture-format.js').stripTeacherNotes(String(g.lecture && g.lecture.finalScript || ''))).body;
 }
 /** 事实取题只读知识陈述区域；承诺取题仍须扫描目标/考核/作业等完整产物。 */
 function factPageEligible(page) {
