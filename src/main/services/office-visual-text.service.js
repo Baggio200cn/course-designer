@@ -26,12 +26,13 @@ async function readOfficeVisualText({ buffer, evidence, aiClient, maxPages = 3, 
       if(attemptedImages>=limit){warnings.push({code:'VISUAL_BUDGET',locator:image.locator,message:'本次图片识别额度已用完，该图片仍待识别。'});continue;}
       const file=zip.file(String(image.part||''));
       if(!file){warnings.push({code:'VISUAL_MISSING',locator:image.locator,message:'原件中找不到对应图片。'});continue;}
+      if(file._data?.uncompressedSize>4*1024*1024){warnings.push({code:'VISUAL_LIMIT',locator:image.locator,message:'该图超出本次识别大小范围，仍待核对。'});continue;}
       const bytes=await file.async('nodebuffer');
       if(sha256(bytes)!==image.sha256)throw new Error('原图哈希不匹配，停止识别');
       if(!/^image\/(png|jpeg|webp)$/.test(image.mime)||bytes.length>4*1024*1024||totalBytes+bytes.length>8*1024*1024){warnings.push({code:'VISUAL_LIMIT',locator:image.locator,message:'该图格式或大小超出本次识别范围，仍待核对。'});continue;}
       // No SVG/active content and no arbitrary file paths; only bytes of the verified archive part.
       let metadata;
-      try{metadata=await sharp(bytes).metadata();}catch(_){warnings.push({code:'VISUAL_UNREADABLE',locator:image.locator,message:'该图片无法解码，仍待核对。'});continue;}
+      try{metadata=await sharp(bytes,{limitInputPixels:25000000}).metadata();}catch(_){warnings.push({code:'VISUAL_UNREADABLE',locator:image.locator,message:'该图片无法解码，仍待核对。'});continue;}
       if(!metadata.width||!metadata.height||metadata.width*metadata.height>25000000){warnings.push({code:'VISUAL_LIMIT',locator:image.locator,message:'图片尺寸超出识别范围。'});continue;}
       attemptedImages++;totalBytes+=bytes.length;
       await onProgress({phase:'reading_image',message:`正在识别 ${image.locator} 的图表文字`,locator:image.locator});

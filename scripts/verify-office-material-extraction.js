@@ -66,6 +66,10 @@ async function main(){
  const corrupt=await distinctZip.generateAsync({type:'nodebuffer'}),corruptParsed=await parsePptxBuffer(corrupt);
  const degraded=await readOfficeVisualText({buffer:corrupt,evidence:corruptParsed.extractionEvidence,aiClient:vision});
  ok(degraded.paragraphs.length===1&&degraded.warnings.some(w=>w.code==='VISUAL_UNREADABLE'),'bad image does not discard the readable image result');
+ const oversizedZip=new JSZip();oversizedZip.file('ppt/media/large.png',Buffer.alloc(4*1024*1024+1));
+ const oversizedBytes=await oversizedZip.generateAsync({type:'nodebuffer',compression:'DEFLATE'}),beforeOversized=calls;
+ const oversized=await readOfficeVisualText({buffer:oversizedBytes,evidence:{format:'pptx',sourceSha256:sha256(oversizedBytes),pages:[{locator:'slide:1',text:'',visuals:[{locator:'slide:1/image:1',part:'ppt/media/large.png',sha256:'a'.repeat(64),mime:'image/png',textStatus:'pending-ocr'}]}]},aiClient:vision});
+ ok(calls===beforeOversized&&oversized.warnings.some(w=>w.code==='VISUAL_LIMIT'),'oversized ZIP image is rejected before decompression and model invocation');
  await assert.rejects(()=>readOfficeVisualText({buffer:Buffer.from('wrong'),evidence:parsed.extractionEvidence,aiClient:vision}));checks++;
  const service=require('../src/main/services/material-understanding.service'),writes=require('../src/main/services/course-material-write.service');
  const materials=[{...ingested.added[0],id:'office-original',fileName:'第1节图文资料.pptx'}];
