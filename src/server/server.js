@@ -935,10 +935,12 @@ async function handle(req, res) {
       if (galleryRoute) args=[galleryRoute.payload];
       const paidGallery = galleryRoute?.inline === false;
       const resumableClassification = ['v2:draftMaterialClassification', 'v2:draftMaterialUnderstanding'].includes(channel);
+      const resumableImprovement = channel === 'v2:runMaterialImprovementLesson';
+      const resumableIntakeAudit = channel === 'v2:runMaterialIntakeAudit';
       const wantsWorker = JOBS_ENABLED && !galleryRoute?.inline && JOB_CHANNELS.has(channel) &&
-        (paidGallery || resumableClassification || u.searchParams.get('inline') !== '1');
+        (paidGallery || resumableClassification || resumableImprovement || resumableIntakeAudit || u.searchParams.get('inline') !== '1');
       const workerReady = wantsWorker && await workerAlive();
-      if (resumableClassification && !workerReady) {
+      if ((resumableClassification || resumableImprovement || resumableIntakeAudit) && !workerReady) {
         json(res,503,{__error:'备课助手暂不可用，请稍后重试；本次未调用模型。'}); return;
       }
       if (wantsWorker && !workerReady && paidGallery) {
@@ -951,12 +953,22 @@ async function handle(req, res) {
           if (!preflight?.success) { json(res,200,{__result:preflight}); return; }
           payload0 = { ...payload0, preflightOnly: false, expectedScheduleFingerprint: preflight.data.scheduleFingerprint };
         }
+        if (resumableImprovement) {
+          const preflight = await ctx.runAs(userCtx, () => fn({}, { ...payload0, preflightOnly: true }));
+          if (!preflight?.success) { json(res,200,{__result:preflight}); return; }
+          payload0 = { ...payload0, preflightOnly: false };
+        }
+        if (resumableIntakeAudit) {
+          const preflight = await ctx.runAs(userCtx, () => fn({}, { ...payload0, preflightOnly: true }));
+          if (!preflight?.success || !preflight.data?.goal || !preflight.data?.modelReady || preflight.data?.status === 'needs-readable-source' || (preflight.data?.report && payload0.retry !== true)) { json(res,200,{__result:preflight}); return; }
+          payload0 = { ...payload0, preflightOnly: false };
+        }
         // 2026-09-11：学校额度不够 → 当场告诉老师，不登记一张注定失败的单（执行时计量层还会再拦一次）
         try { const why = await credit.precheck(channel, payload0, userCtx.userId); if (why) { json(res, 200, { __error: why, __code: 'QUOTA_EXCEEDED' }); return; } }
         catch (e) { console.warn('[credit] 预检失败（放行，执行时再拦）：' + e.message); }
         try {
-          const singleAttempt = ['v2:microPlannerChat','v2:stageUnitReview','v2:draftMaterialClassification','v2:draftMaterialUnderstanding'].includes(channel) || (channel==='v2:pptStoryboardPrompts' && (payload0.courseTeachingPlan===true || payload0.courseLessonMachineReview===true));
-          const { job, reused } = await jobStore.enqueue({ tenant: userCtx.userId, channel, payload: payload0, idempotencyKey: jobStore.idempotencyKeyFor(channel, payload0), scope: jobStore.scopeFor(payload0), ...(singleAttempt ? { maxAttempts: 1 } : {}), ...(resumableClassification ? { reuseCompleted: true } : {}) });
+          const singleAttempt = ['v2:microPlannerChat','v2:stageUnitReview','v2:draftMaterialClassification','v2:draftMaterialUnderstanding','v2:runMaterialImprovementLesson','v2:runMaterialIntakeAudit'].includes(channel) || (channel==='v2:pptStoryboardPrompts' && (payload0.courseTeachingPlan===true || payload0.courseLessonMachineReview===true));
+          const { job, reused } = await jobStore.enqueue({ tenant: userCtx.userId, channel, payload: payload0, idempotencyKey: jobStore.idempotencyKeyFor(channel, payload0), scope: jobStore.scopeFor(payload0), ...(singleAttempt ? { maxAttempts: 1 } : {}), ...((resumableClassification || resumableImprovement) ? { reuseCompleted: true } : {}) });
           json(res, 200, { __job: { id: job.id, status: job.status, channel, reused, createdAt: job.createdAt } });
         } catch (e) { json(res, 200, { __error: '登记任务失败：' + String(e && e.message || e) }); }
         return;

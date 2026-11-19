@@ -218,16 +218,17 @@ function validate(value, context) {
     if (source.chunks.length && !citations.length) fail('INVALID_UNDERSTANDING', '资料理解缺少实际原文依据。');
     if (!source.chunks.length && (item.purposes.length || item.lessonScope.length || item.evidenceRole !== 'unresolved')) fail('INVALID_UNDERSTANDING', '无法读取的资料只能列为待补。');
     const output = source.outputKind !== 'source';
+    const background = source.material.webProvenance?.classification === 'industry-context';
     const unresolved = !source.chunks.length || item.evidenceRole === 'unresolved';
-    const evidenceRole = unresolved ? 'unresolved' : output ? 'teaching-output' : item.evidenceRole;
-    const purposes = unresolved ? [] : output ? item.purposes.filter(tag => ['example', 'style'].includes(tag)) : item.purposes;
+    const evidenceRole = unresolved ? 'unresolved' : output ? 'teaching-output' : background ? 'external-background' : item.evidenceRole;
+    const purposes = unresolved ? [] : output || background ? item.purposes.filter(tag => ['example', 'style'].includes(tag)) : item.purposes;
     if (item.signals != null && (!Array.isArray(item.signals) || item.signals.length > 30)) fail('INVALID_UNDERSTANDING', '单份资料事实索引超出本包上限。');
     if (citations.length > 20) fail('INVALID_UNDERSTANDING', '单份资料引用超出本包上限。');
     const signals = (item.signals || []).map(signal => {
       if (!signal || !['duration','assessment','knowledge','scope','rule'].includes(signal.kind) || typeof signal.text !== 'string' || !signal.text.trim() || signal.text.length > 180 || !Array.isArray(signal.citations) || !signal.citations.length) fail('INVALID_UNDERSTANDING', '事实索引缺少有效类别或原文依据。');
       return { kind: signal.kind, text: signal.text, citations: signal.citations.map(raw => citation(raw, context, [String(item.materialId)])) };
     });
-    return { materialId: source.material.id, signals, purposes: !unresolved && output && !purposes.length ? ['example'] : purposes,
+    return { materialId: source.material.id, signals, purposes: !unresolved && (output || background) && !purposes.length ? ['example'] : purposes,
       lessonScope: item.lessonScope, reason: item.reason.trim(), evidenceRole, outputKind: source.outputKind, citations, coverage: source.coverage };
   });
   const conflicts = parsed.conflicts.map(item => {
@@ -301,6 +302,9 @@ async function draft(aiClient, context, onProgress = async () => {}) {
     if (++calls > 24) fail('MATERIAL_TASK_LIMIT', '本次完整理解超过24次调用上限，尚未生成可采用结论。');
     const input = { phase, teacherRequest: context.request, materials: selected.map(item => ({
       materialId: item.material.id, fileName: item.material.fileName || item.material.name || '',
+      sourceNature: item.material.webProvenance?.sourceNature || null,
+      sourceClassification: item.material.webProvenance?.classification || null,
+      statisticsVerified: item.material.webProvenance?.statisticsVerification?.verified === true,
       currentPurposes: library.deriveTags(item.material), outputKind: item.outputKind,
       allowedLessons: item.allowedLessons, coverage: item.coverage, chunks: item.chunks,
       ...(summaries.has(String(item.material.id)) ? { indexedSummary: summaries.get(String(item.material.id)).reason,

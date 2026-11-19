@@ -25,5 +25,5 @@ async function fetchPublicHtml(input,{lookup=dns.lookup,request,maxBytes=2*1024*
  }
  throw Error('网页跳转次数过多');
 }
-async function extract(input){const page=await fetchPublicHtml(input);const body=await require('./web-extractor.service')._internal.defuddleExtract(page.html,page.url);return {success:true,data:{...body,url:page.url}};}
+async function extract(input,options={}){const page=await fetchPublicHtml(input);const body=await require('./web-extractor.service')._internal.defuddleExtract(page.html,page.url,options);return {success:true,data:{...body,url:page.url,method:'public-http+defuddle'}};}
 module.exports={publicAddress,fetchPublicHtml,extract};

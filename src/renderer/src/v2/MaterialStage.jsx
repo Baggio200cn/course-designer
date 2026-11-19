@@ -27,6 +27,9 @@ import CourseBasisPanel from './CourseBasisPanel';
 import KnowledgePanel from './KnowledgePanel';   // 2026-08-21 本体 v2 一期：知识层
 import { mergeMaterialDraft } from './material-draft-merge.mjs';
 import MaterialUnderstandingPanel from './MaterialUnderstandingPanel';
+import MaterialImprovementPanel from './MaterialImprovementPanel';
+import WebMaterialIntake from './WebMaterialIntake';
+import MaterialIntakeAuditConversation from './MaterialIntakeAuditConversation';
 import MaterialOriginalDialog from './MaterialOriginalDialog';
 
 const MATERIAL_KINDS = ['课程标准', '人才培养方案', '专业教学进程表', '国家专业教学标准', '教材原文', '教材目录', '其他'];
@@ -117,6 +120,8 @@ export default function MaterialStage({
 }) {
   const [materials, setMaterials] = useState([]);
   const [preparationStep, setPreparationStep] = useState('add');
+  const [preparationGoal, setPreparationGoal] = useState(null);
+  const [webIntakeOpen, setWebIntakeOpen] = useState(false);
   const [previewMaterialId, setPreviewMaterialId] = useState(null);
   const [sourceFocus, setSourceFocus] = useState(null);
   const [savedUnderstanding, setSavedUnderstanding] = useState(null);
@@ -134,11 +139,15 @@ export default function MaterialStage({
   const versionRequest = React.useRef(0);
   useEffect(() => {
     ++versionRequest.current;
-    setPreparationStep('add'); setPreviewMaterialId(null); setMaterialVersions([]); setVersionMessage(''); setLoadingVersions(false);
+    setPreparationStep('add'); setPreparationGoal(null); setWebIntakeOpen(false); setPreviewMaterialId(null); setMaterialVersions([]); setVersionMessage(''); setLoadingVersions(false);
     setClassificationDraft(null); setClassificationMessage(''); setClassificationBusy(false); setClassificationIds(null);
     setSourceFocus(null); setSavedUnderstanding(null);
     return () => { ++versionRequest.current; };
   }, [selectedNotebookId]);
+  useEffect(() => {
+    if (preparationGoal == null && materials.length) setPreparationGoal(materials.some(item => item.materialUnderstanding?.outputKind === 'lecture'
+      || /讲稿|讲课稿|讲演稿|课堂讲述/.test(item.fileName || '') || /讲稿正文/.test(String(item.text || '').slice(0, 1600))) ? 'improve' : 'organize');
+  }, [materials, preparationGoal]);
   const materialSession = React.useRef(null);
   const materialDraft = React.useRef([]);
   const [saveFailed, setSaveFailed] = useState(false);
@@ -357,6 +366,14 @@ export default function MaterialStage({
         lines.push('   需要哪张图，把那一张单独拖进来即可（单张会做文字识别）');
       }
       if (failed.length) {
+        if (typeof api?.recordMaterialIntakeFailuresV2 === 'function') {
+          try {
+            const recorded = await api.recordMaterialIntakeFailuresV2({ notebookId: selectedNotebookId, failures: failed });
+            if (!recorded?.success) lines.push('解析问题尚未保存到助手记录，请保留本页提示。');
+          } catch {
+            lines.push('解析问题尚未保存到助手记录，请保留本页提示。');
+          }
+        }
         // 整批不中断：失败的逐条列出来，老师一眼知道哪几份没进来、为什么
         lines.push(`⚠ ${failed.length} 份没能读入：`);
         failed.slice(0, 6).forEach((f) => lines.push(`   · ${f.error}`));
@@ -369,6 +386,7 @@ export default function MaterialStage({
   // 2026-08-27 B3（老师反馈 F2）：上传链接——H13 走 web-extractor 单一咽喉抓正文，
   //   组装成与文件上传同构的素材对象，进 persistMaterials 同一收口（去重规则一致）。
   const ingestUrl = async () => {
+    if (typeof api?.normalizeWebMaterialV2 === 'function') { setWebIntakeOpen(true); return; }
     const url = window.prompt('粘贴网页链接（课程标准、教学资源页、行业文章等）：', 'https://');
     if (!url || !/^https?:\/\//i.test(url.trim())) { if (url) window.alert('链接要以 http:// 或 https:// 开头'); return; }
     setUploading(true);
@@ -646,15 +664,28 @@ export default function MaterialStage({
             ))}
           </nav>
           <p role="status" className="v2-hint">{materials.length} 份资料 · {understandingSupported ? '原文保留，由助手整理后再采用' : confirmed ? '课程依据已确认' : '课程依据待确认'}{saveFailed ? ' · 有资料尚未保存' : ''}</p>
+          {typeof api?.getMaterialIntakeAuditV2 === 'function' && <MaterialIntakeAuditConversation notebookId={selectedNotebookId} api={api}
+            fingerprint={materialSession.current?.fingerprint} settled={!uploading && !saveFailed && !materialSession.current?.pending}
+            onChanged={refreshAfterUnderstanding} onOpenMaterial={citation => setSourceFocus(citation)} onOrganize={() => { setPreparationStep('classify'); setPreparationGoal('organize'); }} />}
         </div>
 
         {understandingSupported && <div hidden={!['classify', 'adopt'].includes(preparationStep)}>
+          {typeof api?.planMaterialImprovementV2 === 'function' && <>
+            <div role="group" aria-label="这次备课想做什么" style={{ display: 'flex', gap: 8, margin: '12px 0' }}>
+              <button className={`v2-btn ${preparationGoal === 'improve' ? 'v2-btn-primary' : ''}`} onClick={() => setPreparationGoal('improve')}>把讲稿讲明白</button>
+              <button className={`v2-btn ${preparationGoal !== 'improve' ? 'v2-btn-primary' : ''}`} onClick={() => setPreparationGoal('organize')}>整理资料与用途</button>
+            </div>
+            <div hidden={preparationGoal !== 'improve'}><MaterialImprovementPanel notebookId={selectedNotebookId} api={api} materials={materials}
+              fingerprint={materialSession.current?.fingerprint} onOpenMaterial={citation => setSourceFocus(citation)} disabled={saveFailed || uploading || Boolean(materialSession.current?.pending)} /></div>
+          </>}
+          <div hidden={typeof api?.planMaterialImprovementV2 === 'function' && preparationGoal === 'improve'}>
           <MaterialUnderstandingPanel notebookId={selectedNotebookId} api={api} materials={materials}
             materialFingerprint={materialSession.current?.fingerprint} preparationStep={preparationStep}
             savedUnderstanding={savedUnderstanding} onOpenMaterial={citation => setSourceFocus(citation)}
             disabled={saveFailed || uploading || Boolean(materialSession.current?.pending)}
             onReview={() => setPreparationStep('adopt')} onAdopted={refreshAfterUnderstanding}
             onViewImpact={() => setPreparationStep('impact')} />
+          </div>
         </div>}
 
         <div hidden={preparationStep !== 'adopt'}>
@@ -798,6 +829,7 @@ export default function MaterialStage({
               把桌面上跟这门课有关的资料整个文件夹拖进来即可，系统会自动分类打标
             </span>
           </div>
+          {webIntakeOpen && <WebMaterialIntake notebookId={selectedNotebookId} api={api} onSaved={refreshAfterUnderstanding} onClose={() => setWebIntakeOpen(false)} />}
           {ingestTip ? (
             <div style={{
               marginTop: 8, padding: '8px 10px', borderRadius: 6, fontSize: 12, lineHeight: 1.8,
@@ -866,6 +898,8 @@ export default function MaterialStage({
                       }}>🗑 移除</button>
                   </div>
                   {previewMaterialId === m.id && <pre aria-label={`${m.fileName}原文`} style={{ maxHeight: 260, overflow: 'auto', whiteSpace: 'pre-wrap', background: '#F8FAFC', padding: 12 }}>{m.text || '这份资料未取得可读正文，请补充可读取的文件。'}</pre>}
+                  {m.materialIntakeReview?.excluded && <p role="status" style={{ color: '#7C4A16' }}>已按你的决定暂时排除，不用于后续生成；原件仍保留，可在上方备课助手中恢复。</p>}
+                  {m.webProvenance && <p style={{ color: '#475569' }}>网页来源：{m.webProvenance.sourceNature === 'primary' ? '原始发布' : '转载／译文'} · 课程：{m.webProvenance.course?.name || courseName} · {m.lessonScope?.length ? `第${m.lessonScope.join('、')}节` : '整课背景'} · 主题：{m.courseTags?.join('、') || '未指定'} · {m.webProvenance.sourceAcquisition === 'teacher-provided-snapshot' ? '老师提供快照，网页未读取，完整性未知 · ' : ''}统计未核验 · 版本{m.webProvenance.version}<br /><a href={m.webProvenance.sourceUrl} target="_blank" rel="noreferrer">查看来源页面</a>{m.webProvenance.officialOriginalUrl && <> · <a href={m.webProvenance.officialOriginalUrl} target="_blank" rel="noreferrer">官方原文链接</a></>}</p>}
                   {/* 用途标签：决定后面哪几个环节会检索这份素材。可多选。
                       没勾的会按 kind / 文件名自动推导；推不出就留空并列进"待补标"——
                       宁可让老师补，也不乱标（乱标会把无关素材注进讲稿，违反可溯源） */}
