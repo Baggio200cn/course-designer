@@ -960,7 +960,7 @@ async function handle(req, res) {
         }
         if (resumableIntakeAudit) {
           const preflight = await ctx.runAs(userCtx, () => fn({}, { ...payload0, preflightOnly: true }));
-          if (!preflight?.success || !preflight.data?.goal || !preflight.data?.modelReady || preflight.data?.status === 'needs-readable-source' || (preflight.data?.report && payload0.retry !== true)) { json(res,200,{__result:preflight}); return; }
+          if (!preflight?.success || !preflight.data?.goal || !preflight.data?.modelReady || preflight.data?.status === 'needs-readable-source' || (preflight.data?.report && preflight.data.report.state !== 'paused' && payload0.retry !== true)) { json(res,200,{__result:preflight}); return; }
           payload0 = { ...payload0, preflightOnly: false };
         }
         // 2026-09-11：学校额度不够 → 当场告诉老师，不登记一张注定失败的单（执行时计量层还会再拦一次）

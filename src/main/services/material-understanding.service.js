@@ -280,7 +280,7 @@ function finish(context, suggestions, conflicts) {
     suggestions, pairs, conflicts: conflicts.map((item, index) => ({ ...item, id: item.id || 'decision-' + (index + 1) })) };
 }
 
-async function draft(aiClient, context, onProgress = async () => {}) {
+async function draft(aiClient, context, onProgress = async () => {}, checkpoints = null) {
   if (typeof aiClient?.chatJson !== 'function') fail('MODEL_NOT_CONFIGURED', '请先配置备课助手模型。');
   let calls = 0;
   const indexed = new Map();
@@ -299,7 +299,7 @@ async function draft(aiClient, context, onProgress = async () => {}) {
     'reason不超过500字。conflict仅materialIds,question,citations，必须有真实依据。图片未识别时写待补，不能猜画面文字。'
   ].join('\n');
   async function call(selected, phase, summaries = new Map()) {
-    if (++calls > 24) fail('MATERIAL_TASK_LIMIT', '本次完整理解超过24次调用上限，尚未生成可采用结论。');
+    if (++calls > 24 && !checkpoints) fail('MATERIAL_TASK_LIMIT', '本次完整理解超过24次调用上限，尚未生成可采用结论。');
     const input = { phase, teacherRequest: context.request, materials: selected.map(item => ({
       materialId: item.material.id, fileName: item.material.fileName || item.material.name || '',
       sourceNature: item.material.webProvenance?.sourceNature || null,
@@ -311,8 +311,11 @@ async function draft(aiClient, context, onProgress = async () => {}) {
         signals: summaries.get(String(item.material.id)).signals || [] } : {})
     })), ...(phase === 'synthesis' ? { indexedConflicts: conflicts.filter(conflict => conflict.materialIds.some(id => selected.some(source => String(source.material.id) === String(id)))) } : {}) };
     if (phase === 'synthesis' && JSON.stringify(input).length > 24000) fail('MATERIAL_INDEX_TOO_LARGE', '全文索引超出本次汇总上限，请按课程范围继续处理；尚未生成可采用结论。');
-    const result = await aiClient.chatJson({ systemPrompt, userPrompt: JSON.stringify(input), responseFormat: true, temperature: 0.1, maxTokens: 12000 });
-    return validate(result, { ...context, selected });
+    const key = digest(systemPrompt + '\n' + JSON.stringify(input));
+    if (checkpoints?.values?.[key]) return checkpoints.values[key];
+    const result = validate(await aiClient.chatJson({ systemPrompt, userPrompt: JSON.stringify(input), responseFormat: true, temperature: 0.1, maxTokens: 12000 }), { ...context, selected });
+    if (checkpoints) { checkpoints.values[key] = result; await checkpoints.save(key, result); }
+    return result;
   }
   const batches = context.indexBatches || batchesOf(context.selected);
   let covered = 0;

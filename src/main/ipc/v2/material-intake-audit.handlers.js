@@ -10,7 +10,7 @@ function register(ipcMain, getDeps) {
       const { db } = getDeps();
       const state = await service.state(db, payload);
       if (payload.preflightOnly === true) return { success: true, data: state };
-      if (!state.goal || !state.modelReady || state.status === 'needs-readable-source' || (state.report && payload.retry !== true)) return { success: true, data: state };
+      if (!state.goal || !state.modelReady || state.status === 'needs-readable-source' || (state.report && state.report.state !== 'paused' && payload.retry !== true)) return { success: true, data: state };
       const { resolveProviderConfig, createAiClientByConfig } = require('../../api/provider-config');
       const config = await resolveProviderConfig({ db, payload: {}, purpose: 'course_context' });
       return { success: true, data: await service.run(db, payload, createAiClientByConfig(config), { jobId: event?.__job?.id || null,

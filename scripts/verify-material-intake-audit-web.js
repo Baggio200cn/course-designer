@@ -50,7 +50,7 @@ async function main() {
     await page.getByRole('button', { name: '检查模型配置并继续', exact: true }).click();
     await page.getByText(/已审核2份资料的可读文字/).waitFor({ timeout: 40000 });
     const first = (await ipc('v2:getMaterialIntakeAudit', { notebookId }, cookie)).data;
-    assert.equal(first.report.state, 'complete'); const count = calls(); assert.equal(count, 4);
+    assert.equal(first.report.state, 'complete'); const count = calls(); assert(count>=3&&count<=4,'identical group/global synthesis may reuse a checkpoint');
     await page.reload(); await page.getByRole('tab', { name: '备课空间', exact: true }).click();
     await page.getByText(/已审核2份资料的可读文字/).waitFor(); await pause(2200); assert.equal(calls(), count);
     await page.getByText('展开缺料、疑似无关、重复和来源建议', { exact: true }).click();
@@ -63,10 +63,14 @@ async function main() {
     await page.waitForTimeout(2200); assert.equal(calls(), count);
     current = (await ipc('v2:getCourseContext', { notebookId }, cookie)).data.materials;
     assert.equal(current.find(item => item.fileName === '必备课程资料.md').materialIntakeReview.excluded, false);
-    await page.locator('input[type=file]:not([webkitdirectory])').first().setInputFiles([{ name: '补充材料.md', mimeType: 'text/markdown', buffer: Buffer.from('补充客户问题记录方法：每个事实都需要回查原始证据的位置，当前没有新增正式验收数据。') }]);
-    await page.getByText(/已审核3份资料的可读文字/).waitFor({ timeout: 40000 });
+    const longText=Array.from({length:250},(_,n)=>'第'+n+'段补充客户问题记录方法：'+ '每个事实都需要回查原始证据的位置，当前没有新增正式验收数据。'.repeat(22)).join('\n\n');
+    await page.locator('input[type=file]:not([webkitdirectory])').first().setInputFiles([{ name: '补充材料.md', mimeType: 'text/markdown', buffer: Buffer.from(longText) }]);
+    await page.getByText(/后台会从已保存进度继续/).waitFor({timeout:40000});
+    await page.reload(); await page.getByRole('tab', { name: '备课空间', exact: true }).click();
+    await page.getByText(/已审核3份资料的可读文字/).waitFor({ timeout: 90000 });
     const next = (await ipc('v2:getMaterialIntakeAudit', { notebookId }, cookie)).data;
-    assert.notEqual(next.auditKey, first.auditKey); assert.equal(calls(), count + 4);
+    assert.notEqual(next.auditKey, first.auditKey); assert(calls()>count+12,'teacher UI must automatically finish more than one worker budget after reload');
+    assert.equal(next.report.coverage.coveredCharacters,next.report.coverage.totalCharacters);
     assert(next.report.links.length === 0 && next.search.publicSearchExecuted === false);
     assert.deepEqual(errors, []);
     console.log('PASS real ordinary teacher first upload+HTTP+PG+Worker: one goal question, no model/no AI task, automatic stable-source audit once, persistent refresh, content-based exclusion+restore without deletion/extra billing, new-source audit, honest no-search status. Mock model only.');
