@@ -3974,3 +3974,18 @@ textarea, input, select {
   font-weight: 700;
   transition: none;
 }
+
+
+/* Keep course planning and its assistant together on wide workbenches. */
+.v2-blueprint-jump { display: inline-block; margin: 0 0 10px; }
+.v2-blueprint-layout #schedule-blueprint-assistant { scroll-margin-top: 24px; }
+@media (min-width: 1200px) {
+  .wb-host .v2-stage-layout.v2-blueprint-layout,
+  .v2-stage-layout.v2-blueprint-layout {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) minmax(290px, 340px) !important;
+    align-items: start;
+  }
+  .wb-host .v2-blueprint-layout > .v2-stage-right { margin-top: 0; }
+  .v2-blueprint-jump { display: none; }
+}

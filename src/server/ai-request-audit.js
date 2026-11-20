@@ -5,7 +5,7 @@ const crypto = require('node:crypto');
 const ctx = require('./context');
 const clean = value => value == null ? null : String(value).replace(/[\r\n]/g, '').slice(0, 180);
 const number = value => Number.isFinite(value) && value >= 0 ? value : null;
-function observe({ url, apiKey, body, result, error, ms, transport = {} }) {
+function observe({ url, apiKey, body, result, error, ms, purpose, transport = {} }) {
   const tenant = ctx.currentUserId();
   if (!tenant) return;
   try {
@@ -20,6 +20,8 @@ function observe({ url, apiKey, body, result, error, ms, transport = {} }) {
       credentialFingerprint: apiKey ? crypto.createHash('sha256').update(String(apiKey)).digest('hex').slice(0, 16) : null,
       status: transport.blocked ? 'blocked' : error ? 'failed' : 'accepted', method: transport.method || 'POST', attempt: transport.attempt ?? null, httpStatus: transport.httpStatus ?? error?.status ?? null,
       headerRequestId: clean(transport.requestId), bodyRequestId: clean(result?.request_id || result?.requestId || error?.requestId),
+      purpose: clean(purpose), gatewayTraceId: clean(error?.gatewayTraceId), outputTokenLimit: number(body?.max_tokens),
+      requestBytes: body ? Buffer.byteLength(JSON.stringify(body)) : null,
       tokensIn: number(result?.usage?.prompt_tokens), tokensOut: number(result?.usage?.completion_tokens), ms,
       errorCode: error ? clean(error.code || error.status || 'ERROR') : null };
     fs.appendFileSync(path.join(ctx.userRoot(tenant), 'ai-request-events.jsonl'), JSON.stringify(entry) + '\n', { mode: 0o600 });

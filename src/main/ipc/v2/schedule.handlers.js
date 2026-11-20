@@ -42,6 +42,50 @@ function register(ipcMain, getDeps) {
         return { success: false, error: 'Notebook not found' };
       }
 
+      if (payload.blueprintRevision) {
+        const { artifactId, session, instruction, priorSuggestion } = payload.blueprintRevision;
+        if (typeof instruction !== 'string' || !instruction.trim() || instruction.length > 1800 || !Number.isSafeInteger(Number(session))) {
+          return { success: false, error: '请选择课次并描述要调整的内容（最多 1800 字）。' };
+        }
+        const artifact = await db.getArtifactById(Number(artifactId));
+        if (!artifact || artifact.type !== 'schedule_table' || Number(artifact.notebookId) !== notebookId || artifact.status === 'deleted') {
+          return { success: false, error: '请先保存本课的进度表，再请蓝图助手调整。' };
+        }
+        const row = artifact.content?.schedule?.find(item => Number(item.session) === Number(session));
+        if (!row) return { success: false, error: '进度表里找不到所选课次。' };
+        const config = await resolveProviderConfig({ db, purpose: 'schedule' });
+        if (config.provider !== 'moma' || !/^kimi(?:[-_]|$)/i.test(config.endpointId || '')) {
+          return { success: false, error: '蓝图助手需要设置中的 MoMA 教学进度表 Kimi 模型配置。' };
+        }
+        const handoffService = require('../../services/preparation-handoff.service');
+        const contexts = (await db.getArtifactsByNotebook(notebookId)).filter(a =>
+          a.type === 'course_context' && a.confirmed && a.status !== 'deleted')
+          .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
+        const handoff = handoffService.validateCurrent(contexts[0], notebook);
+        const input = { course: notebook.name, approvedBasis: handoff ? handoffService.toReference(handoff) : {
+          goal: contexts[0]?.content?.courseGoal || notebook.description || '',
+          chapters: (contexts[0]?.content?.chapters || []).map(c => ({ title: c.title, hours: c.hours }))
+        }, current: { content: row.content, method: row.method, hours: row.hours },
+          priorSuggestion: priorSuggestion ? {
+            content: String(priorSuggestion.content || '').slice(0, 1200),
+            method: String(priorSuggestion.method || '').slice(0, 1200)
+          } : null, instruction: instruction.trim() };
+        const raw = await createAiClientByConfig(config).chatJson({
+          systemPrompt: '为教师拟一节课的进度表修改。只调整所选课次的教学内容和授课方式。有 priorSuggestion 时按新意见修订这份未采用的建议，不把它当事实或已确认安排。保留时长、课次、已确认依据及知识边界。返回 JSON，只含 content、method、reason。若教师想改课时、课次或必学范围，保留原值并在 reason 解释需先核对方案。不得补造资料和结果。',
+          userPrompt: JSON.stringify(input), maxTokens: 2200, responseFormat: true
+        });
+        const proposal = typeof raw === 'string' ? JSON.parse(raw.trim().replace(/^\x60\x60\x60(?:json)?\s*/i, '').replace(/\s*\x60\x60\x60$/, '')) : raw;
+        if (!proposal || !['content', 'method', 'reason'].every(key => typeof proposal[key] === 'string' && proposal[key].trim() && proposal[key].length <= 1200)) {
+          return { success: false, error: '助手没有给出完整的修改建议，原进度表已保留。' };
+        }
+        const fresh = await db.getArtifactById(artifact.id);
+        if (!isDeepStrictEqual(fresh?.content, artifact.content)) return { success: false, error: '课表刚发生变化，请基于最新版本重新提出要求。' };
+        if (handoff) handoffService.validateCurrent(contexts[0], await db.getNotebookById(notebookId));
+        return { success: true, data: { session: Number(session), before: input.current,
+          after: { content: proposal.content.trim(), method: proposal.method.trim() }, reason: proposal.reason.trim(),
+          model: config.endpointId } };
+      }
+
       // 同一任务恢复/手动补图仅处理已保存正文，不再次收费生成文字。
       const resumeId = payload.illustrationOnly ? payload.artifactId : event?.__job?.checkpoint?.scheduleArtifactId;
       if (resumeId) {
