@@ -349,6 +349,10 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
+      if (payload.preparationHandoff) {
+        const artifact = await require('../../services/preparation-handoff.service').createDraft(db, Number(payload.notebookId), payload.preparationHandoff);
+        return { success: true, data: { artifact } };
+      }
       const artifactId = Number(payload.artifactId);
       if (!Number.isFinite(artifactId) || artifactId <= 0) return { success: false, error: 'artifactId 无效' };
       if (!payload.context || typeof payload.context !== 'object') return { success: false, error: 'context 无效' };
@@ -375,6 +379,13 @@ function register(ipcMain, getDeps) {
       const notebookId = Number(payload.notebookId);
       if (!Number.isFinite(artifactId) || artifactId <= 0) return { success: false, error: 'artifactId 无效' };
 
+      const draft = await db.getArtifactById(artifactId);
+      if (!draft || draft.type !== TYPE || Number(draft.notebookId) !== notebookId) {
+        return { success: false, error: '找不到本课的备课档案。' };
+      }
+      if (draft.content?.preparationHandoff) {
+        require('../../services/preparation-handoff.service').validateCurrent(draft, await db.getNotebookById(notebookId));
+      }
       const artifact = await db.updateArtifact(artifactId, { confirmed: true, status: 'confirmed' });
 
       // 上游 material 改 → 下游整链标 dirty（与其余阶段同款，v4.3.3 Codex #5 机制）

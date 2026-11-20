@@ -61,6 +61,12 @@ function register(ipcMain, getDeps) {
         return { success: false, error: '未配置有效的 AI 客户端（先在右上角"API 配置"里填）' };
       }
 
+      const prepHandoff = require('../../services/preparation-handoff.service');
+      const confirmedContext = (await db.getArtifactsByNotebook(notebookId))
+        .filter(a => a.type === 'course_context' && a.confirmed && a.status !== 'deleted')
+        .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
+      const handoff = prepHandoff.validateCurrent(confirmedContext, notebook);
+
       // 课程上下文：从 notebook 字段 + payload 合并
       const courseContext = {
         teacher: payload.teacher || notebook.teacher || '',
@@ -196,6 +202,17 @@ function register(ipcMain, getDeps) {
       courseContext.referenceText = [courseContext.referenceText, courseContext.rawMaterialsText]
         .filter((t) => String(t || '').trim())
         .join(String.fromCharCode(10, 10));
+
+      if (handoff) {
+        courseContext.className = handoff.audience;
+        courseContext.courseGoal = handoff.goal;
+        Object.assign(courseContext, { totalHours: 1, hoursPerSession: 1, minutesPerHour: handoff.minutes });
+        Object.assign(courseContext.units, { hoursPerSession: 1, minutesPerHour: handoff.minutes });
+        // Only the approved brief travels with this short-course draft. The
+        // archived article remains available for later source checks.
+        courseContext.referenceText = prepHandoff.toReference(handoff);
+        courseContext.rawMaterialsText = '';
+      }
 
       // 调用 service
       const result = await scheduleSvc.generate({

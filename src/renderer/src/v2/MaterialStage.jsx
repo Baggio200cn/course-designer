@@ -29,6 +29,7 @@ import { mergeMaterialDraft } from './material-draft-merge.mjs';
 import MaterialUnderstandingPanel from './MaterialUnderstandingPanel';
 import MaterialImprovementPanel from './MaterialImprovementPanel';
 import WebMaterialIntake from './WebMaterialIntake';
+import PreparationHandoffPanel from './PreparationHandoffPanel';
 import MaterialIntakeAuditConversation from './MaterialIntakeAuditConversation';
 import MaterialOriginalDialog from './MaterialOriginalDialog';
 
@@ -667,6 +668,11 @@ export default function MaterialStage({
           {typeof api?.getMaterialIntakeAuditV2 === 'function' && <MaterialIntakeAuditConversation notebookId={selectedNotebookId} api={api}
             fingerprint={materialSession.current?.fingerprint} settled={!uploading && !saveFailed && !materialSession.current?.pending}
             onChanged={refreshAfterUnderstanding} onOpenMaterial={citation => setSourceFocus(citation)} onOrganize={() => { setPreparationStep('classify'); setPreparationGoal('organize'); }} />}
+          {materials.length > 0 && materials.every(item => item.webProvenance) && typeof api?.saveCourseContextV2 === 'function' &&
+            <PreparationHandoffPanel key={selectedNotebookId + ":" + (artifactId || "")} api={api} notebookId={selectedNotebookId} initial={confirmed ? context?.preparationHandoff : null}
+              fingerprint={materialSession.current?.fingerprint} onChanged={refreshAfterUnderstanding}
+              disabled={uploading || saveFailed || Boolean(materialSession.current?.pending)} />}
+
         </div>
 
         {understandingSupported && <div hidden={!['classify', 'adopt'].includes(preparationStep)}>
