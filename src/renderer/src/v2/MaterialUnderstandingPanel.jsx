@@ -4,6 +4,7 @@ import AssistantStatusAvatar from './AssistantStatusAvatar';
 const roleNames = {
   'primary-source': '原始教学依据', 'teaching-output': '已有教学成果',
   'style-reference': '样式参考', unresolved: '用途待确认',
+  'external-background': '行业背景参考（统计尚未核验）',
 };
 const outputNames = { courseware: '课件', lecture: '讲稿', source: '原始资料', unknown: '待确认' };
 const purposeNames = { content: '讲内容', example: '举例子', boundary: '定边界', style: '学样式', outcome: '报成效' };

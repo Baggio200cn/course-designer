@@ -209,6 +209,11 @@ function validate(value, context) {
     const source = context.selected.find(row => String(row.material.id) === String(item.materialId));
     if (!source || seen.has(String(item.materialId))) fail('INVALID_UNDERSTANDING', '资料建议编号缺失或重复。');
     seen.add(String(item.materialId));
+    if (source.material.webProvenance?.classification === 'industry-context') {
+      item = { ...item, purposes: library.deriveTags(source.material).filter(tag => ['example', 'style'].includes(tag)),
+        lessonScope: source.allowedLessons, evidenceRole: source.chunks.length ? 'style-reference' : 'unresolved' };
+      if (!source.chunks.length) item = { ...item, purposes: [], lessonScope: [] };
+    }
     if (!Array.isArray(item.purposes) || item.purposes.some(tag => !tags.has(tag)) || new Set(item.purposes).size !== item.purposes.length
         || !Array.isArray(item.lessonScope) || item.lessonScope.some(number => !Number.isSafeInteger(number) || !source.allowedLessons.includes(number))
         || new Set(item.lessonScope).size !== item.lessonScope.length || typeof item.reason !== 'string' || !item.reason.trim() || item.reason.length > 500
@@ -218,16 +223,17 @@ function validate(value, context) {
     if (source.chunks.length && !citations.length) fail('INVALID_UNDERSTANDING', '资料理解缺少实际原文依据。');
     if (!source.chunks.length && (item.purposes.length || item.lessonScope.length || item.evidenceRole !== 'unresolved')) fail('INVALID_UNDERSTANDING', '无法读取的资料只能列为待补。');
     const output = source.outputKind !== 'source';
+    const background = source.material.webProvenance?.classification === 'industry-context';
     const unresolved = !source.chunks.length || item.evidenceRole === 'unresolved';
-    const evidenceRole = unresolved ? 'unresolved' : output ? 'teaching-output' : item.evidenceRole;
-    const purposes = unresolved ? [] : output ? item.purposes.filter(tag => ['example', 'style'].includes(tag)) : item.purposes;
+    const evidenceRole = unresolved ? 'unresolved' : output ? 'teaching-output' : background ? 'external-background' : item.evidenceRole;
+    const purposes = unresolved ? [] : output || background ? item.purposes.filter(tag => ['example', 'style'].includes(tag)) : item.purposes;
     if (item.signals != null && (!Array.isArray(item.signals) || item.signals.length > 30)) fail('INVALID_UNDERSTANDING', '单份资料事实索引超出本包上限。');
     if (citations.length > 20) fail('INVALID_UNDERSTANDING', '单份资料引用超出本包上限。');
     const signals = (item.signals || []).map(signal => {
       if (!signal || !['duration','assessment','knowledge','scope','rule'].includes(signal.kind) || typeof signal.text !== 'string' || !signal.text.trim() || signal.text.length > 180 || !Array.isArray(signal.citations) || !signal.citations.length) fail('INVALID_UNDERSTANDING', '事实索引缺少有效类别或原文依据。');
       return { kind: signal.kind, text: signal.text, citations: signal.citations.map(raw => citation(raw, context, [String(item.materialId)])) };
     });
-    return { materialId: source.material.id, signals, purposes: !unresolved && output && !purposes.length ? ['example'] : purposes,
+    return { materialId: source.material.id, signals, purposes: !unresolved && (output || background) && !purposes.length ? ['example'] : purposes,
       lessonScope: item.lessonScope, reason: item.reason.trim(), evidenceRole, outputKind: source.outputKind, citations, coverage: source.coverage };
   });
   const conflicts = parsed.conflicts.map(item => {
@@ -279,7 +285,42 @@ function finish(context, suggestions, conflicts) {
     suggestions, pairs, conflicts: conflicts.map((item, index) => ({ ...item, id: item.id || 'decision-' + (index + 1) })) };
 }
 
-async function draft(aiClient, context, onProgress = async () => {}) {
+// Only the model-facing index packet uses short references. The full
+// material id, position and hash stay in server memory for evidence validation.
+function compactIndexRequest(input) {
+  const references = [];
+  return {
+    references,
+    packet: { ...input, materials: input.materials.map(item => ({
+      ...item, chunks: item.chunks.map(chunk => {
+        references.push(chunk);
+        return { ref: references.length, excerpt: chunk.excerpt };
+      })
+    })) }
+  };
+}
+
+function restoreIndexReferences(raw, references) {
+  const value = typeof raw === 'string'
+    ? JSON.parse(raw.trim().replace(/^\x60\x60\x60(?:json)?\s*([\s\S]*?)\s*\x60\x60\x60$/i, '$1'))
+    : raw;
+  function restore(node) {
+    if (Array.isArray(node)) return node.map(restore);
+    if (!node || typeof node !== 'object') return node;
+    return Object.fromEntries(Object.entries(node).map(([key, item]) => {
+      if (key !== 'citations' || !Array.isArray(item)) return [key, restore(item)];
+      return [key, item.map(citation => {
+        const ref = citation?.ref;
+        const match = Number.isSafeInteger(ref) && references[ref - 1];
+        if (!match) fail('INVALID_UNDERSTANDING', '助手返回了无法核对的引文编号。');
+        return { materialId: match.materialId, locator: match.locator, chunkHash: match.chunkHash, excerpt: citation.excerpt };
+      })];
+    }));
+  }
+  return restore(value);
+}
+
+async function draft(aiClient, context, onProgress = async () => {}, checkpoints = null) {
   if (typeof aiClient?.chatJson !== 'function') fail('MODEL_NOT_CONFIGURED', '请先配置备课助手模型。');
   let calls = 0;
   const indexed = new Map();
@@ -298,17 +339,28 @@ async function draft(aiClient, context, onProgress = async () => {}) {
     'reason不超过500字。conflict仅materialIds,question,citations，必须有真实依据。图片未识别时写待补，不能猜画面文字。'
   ].join('\n');
   async function call(selected, phase, summaries = new Map()) {
-    if (++calls > 24) fail('MATERIAL_TASK_LIMIT', '本次完整理解超过24次调用上限，尚未生成可采用结论。');
+    if (++calls > 24 && !checkpoints) fail('MATERIAL_TASK_LIMIT', '本次完整理解超过24次调用上限，尚未生成可采用结论。');
     const input = { phase, teacherRequest: context.request, materials: selected.map(item => ({
       materialId: item.material.id, fileName: item.material.fileName || item.material.name || '',
+      sourceNature: item.material.webProvenance?.sourceNature || null,
+      sourceClassification: item.material.webProvenance?.classification || null,
+      statisticsVerified: item.material.webProvenance?.statisticsVerification?.verified === true,
       currentPurposes: library.deriveTags(item.material), outputKind: item.outputKind,
       allowedLessons: item.allowedLessons, coverage: item.coverage, chunks: item.chunks,
       ...(summaries.has(String(item.material.id)) ? { indexedSummary: summaries.get(String(item.material.id)).reason,
         signals: summaries.get(String(item.material.id)).signals || [] } : {})
     })), ...(phase === 'synthesis' ? { indexedConflicts: conflicts.filter(conflict => conflict.materialIds.some(id => selected.some(source => String(source.material.id) === String(id)))) } : {}) };
     if (phase === 'synthesis' && JSON.stringify(input).length > 24000) fail('MATERIAL_INDEX_TOO_LARGE', '全文索引超出本次汇总上限，请按课程范围继续处理；尚未生成可采用结论。');
-    const result = await aiClient.chatJson({ systemPrompt, userPrompt: JSON.stringify(input), responseFormat: true, temperature: 0.1, maxTokens: 12000 });
-    return validate(result, { ...context, selected });
+    const rawInput = JSON.stringify(input);
+    const compact = checkpoints && phase === 'index' && rawInput.length > 24000 ? compactIndexRequest(input) : null;
+    const prompt = compact ? systemPrompt + '\n本次索引的 chunks 使用整数 ref。每条 citations 只返回 ref（给定整数）和 excerpt（该条原文的连续摘录）。此格式替代前述引用格式。这是分段索引，不需要逐段复述。每份材料的 reason 限 100 字、citations 限 1 条、signals 限 4 条，每个 signal 只附 1 条引文。每条引文摘录限 80 字。优先提取明确时长、考核数字、适用边界和能核验的关键术语，合并重复表述；只列有直接冲突证据的 conflicts，每包最多 2 条。' : systemPrompt;
+    const userPrompt = compact ? JSON.stringify(compact.packet) : rawInput;
+    const key = digest(prompt + '\n' + userPrompt);
+    if (checkpoints?.values?.[key]) return checkpoints.values[key];
+    const raw = await aiClient.chatJson({ systemPrompt: prompt, userPrompt, responseFormat: true, temperature: 0.1, maxTokens: compact ? 4000 : 12000 });
+    const result = validate(compact ? restoreIndexReferences(raw, compact.references) : raw, { ...context, selected });
+    if (checkpoints) { checkpoints.values[key] = result; await checkpoints.save(key, result); }
+    return result;
   }
   const batches = context.indexBatches || batchesOf(context.selected);
   let covered = 0;

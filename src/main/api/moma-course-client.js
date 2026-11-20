@@ -47,7 +47,7 @@ class MomaCourseClient extends ArkCourseClient {
     let response;
     try {
       response = await postJsonWithRetry(`${this.baseURL}/chat/completions`, this.apiKey,
-        body, { retries: 0, expectedProvider: 'moma', timeoutMs: structured ? 120000 : visual ? 240000 : 300000, timeoutIncludesBody: true });
+        body, { retries: 0, expectedProvider: 'moma', purpose: this.purpose, timeoutMs: structured ? 120000 : visual ? 240000 : 300000, timeoutIncludesBody: true });
     } catch (error) {
       if (error.code === 'GENERATION_CANCELLED') throw error;
       error.message = `[MOMA_UPSTREAM] MoMA 模型 ${model} 调用未完成；请检查模型服务后再继续，批量不自动重试。${error.message}`;

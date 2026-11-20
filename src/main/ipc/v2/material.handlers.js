@@ -20,6 +20,9 @@ const TYPE = 'course_context';
 const STAGE = 'material';
 
 function register(ipcMain, getDeps) {
+  require('./material-improvement.handlers').register(ipcMain, getDeps);
+  require('./material-intake-audit.handlers').register(ipcMain, getDeps);
+  require('./normalized-web-material.handlers').register(ipcMain, getDeps, { onMaterialSaved: notebookId => scheduleIndexBuild(notebookId) });
   ipcMain.handle('v2:getMaterialVisual', async (_event, payload = {}) => {
     try { return { success: true, data: await require('../../services/material-visual-read.service').read(getDeps().db, payload) }; }
     catch (error) { return { success: false, code: error.code || 'MATERIAL_VISUAL_UNAVAILABLE', error: '无法读取对应原图，请核对资料版本及访问权限。' }; }
@@ -226,6 +229,7 @@ function register(ipcMain, getDeps) {
   //   素材保存后投一张单（幂等键 = 课 + 素材指纹），Worker 里逐段嵌入落库；检索时缺的段当场补（≤40 段）。
   const scheduleIndexBuild = async (notebookId, materials) => {
     try {
+      if (!await getDeps().db.getApiKey('ai_provider')) return null;
       const ja = global.__yukeJobs && global.__yukeJobs.enabled ? global.__yukeJobs : null;
       if (!ja) return null;
       // 2026-09-19：幂等键改为「一门课一张」（原来带素材指纹：老师每传一份文件指纹就变 → 同一门课并行好几张单，
@@ -345,6 +349,10 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
+      if (payload.preparationHandoff) {
+        const artifact = await require('../../services/preparation-handoff.service').createDraft(db, Number(payload.notebookId), payload.preparationHandoff);
+        return { success: true, data: { artifact } };
+      }
       const artifactId = Number(payload.artifactId);
       if (!Number.isFinite(artifactId) || artifactId <= 0) return { success: false, error: 'artifactId 无效' };
       if (!payload.context || typeof payload.context !== 'object') return { success: false, error: 'context 无效' };
@@ -371,6 +379,13 @@ function register(ipcMain, getDeps) {
       const notebookId = Number(payload.notebookId);
       if (!Number.isFinite(artifactId) || artifactId <= 0) return { success: false, error: 'artifactId 无效' };
 
+      const draft = await db.getArtifactById(artifactId);
+      if (!draft || draft.type !== TYPE || Number(draft.notebookId) !== notebookId) {
+        return { success: false, error: '找不到本课的备课档案。' };
+      }
+      if (draft.content?.preparationHandoff) {
+        require('../../services/preparation-handoff.service').validateCurrent(draft, await db.getNotebookById(notebookId));
+      }
       const artifact = await db.updateArtifact(artifactId, { confirmed: true, status: 'confirmed' });
 
       // 上游 material 改 → 下游整链标 dirty（与其余阶段同款，v4.3.3 Codex #5 机制）
@@ -504,20 +519,22 @@ function register(ipcMain, getDeps) {
       if (!/^https?:\/\//i.test(url)) return { success: false, error: '请粘贴 http(s) 链接' };
       const extractor = require('../../services/web-extractor.service');
       if (typeof extractor.extractFromUrl !== 'function') return { success: false, error: 'web-extractor 接口不可用' };
-      const res = await extractor.extractFromUrl(url);
+      const res = await extractor.extractFromUrl(url, payload.fullText === true ? { fullText: true, publicOnly: true } : {});
       // 2026-09-06 老师实测（课件参考区贴链接必报"没抓到正文"）：抽取器返回 { success, data: { text, title } }，
       //   这里一直读的是 res.text——形状对不上，从写出来那天起没通过过一条链接。抽取器自己的错误也要原样带出来。
       if (res && res.success === false) return { success: false, error: `这个链接没抓到正文：${res.error || '抽取器未说明原因'}——可换一个来源` };
       const body = (res && res.data) || res || {};
       const text = String(body.text || body.content || body.markdown || '').trim();
       if (!text) return { success: false, error: '这个链接没抓到正文（可能需要登录或是纯图片页），请换一个来源' };
-      const LIMIT = 12000;
+      const LIMIT = payload.fullText === true ? text.length : 12000;
       return {
         success: true,
         data: {
           title: String(body.title || '').slice(0, 120),
           text: text.length > LIMIT ? text.slice(0, LIMIT) + `…（已截断 ${LIMIT} 字）` : text,
           chars: text.length,
+          extraction: text.length > LIMIT ? { ...(body.extraction || {}), state: 'partial', truncated: true, limitChars: LIMIT } : body.extraction,
+          ...(payload.fullText === true ? { markdown: body.markdown || text } : {}),
         },
       };
     } catch (e) {

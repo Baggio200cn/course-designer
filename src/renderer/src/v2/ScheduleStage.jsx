@@ -13,6 +13,7 @@ import { scheduleFieldLabel } from './stage-helpers';   // 2026-09-26 B1
 import NumInput from './NumInput';   // 2026-08-06：统一数字输入（禁滚轮改值 / 无 stepper）
 import AssistantStatusAvatar from './AssistantStatusAvatar';
 import ArtifactPanel from './ArtifactPanel';
+import BlueprintAssistantPanel from './BlueprintAssistantPanel';
 // 老师反馈（2026-05-31）：进度表预览要像教学设计那样"完整文档式预览 + 可最大化"
 import { PreviewFullscreen, PreviewFullscreenToggle } from './PreviewFullscreen';
 
@@ -198,9 +199,19 @@ export default function ScheduleStage({
     await handleConfirmSchedule();
   };
 
+  const applyBlueprintRevision = suggestion => {
+    const row = rows.find(item => Number(item.session) === suggestion.session);
+    if (!row || scheduleState.dirty || ['content', 'method', 'hours'].some(key => row[key] !== suggestion.before[key])) return false;
+    const next = { ...schedule, schedule: rows.map(item => item === row ? { ...item, ...suggestion.after } : item) };
+    setScheduleState(prev => ({ ...prev, schedule: next, jsonText: JSON.stringify(next, null, 2), dirty: true }));
+    return true;
+  };
+
   return (
-    <section className="v2-stage-layout">
+    <section className="v2-stage-layout v2-blueprint-layout">
       <div className="v2-stage-center">
+        {api?.generateScheduleV2 && <a className="v2-blueprint-jump" href="#schedule-blueprint-assistant">跳到课程蓝图助手</a>}
+
         <div className="v2-panel">
           <div className="v2-panel-head">
             <h3>教学进度表</h3>
@@ -586,6 +597,9 @@ export default function ScheduleStage({
       </div>
 
       <div className="v2-stage-right">
+        {api?.generateScheduleV2 && <BlueprintAssistantPanel key={notebookId} api={api} notebookId={notebookId}
+          artifactId={scheduleState.artifactId} rows={rows} dirty={scheduleState.dirty} onApply={applyBlueprintRevision} />}
+
         <div className="v2-panel">
           <div className="v2-panel-head">
             <h3>表头信息</h3>

@@ -86,6 +86,10 @@ const NAME_HINTS = [
  */
 function deriveTags(m) {
   if (!m || typeof m !== 'object') return [];
+  if (m.materialIntakeReview?.excluded) return [];
+  // Adopted industry context is still an example/style reference. A later AI
+  // classification must not silently turn unverified statistics into curricula.
+  if (m.webProvenance?.classification === 'industry-context') return (Array.isArray(m.tags) ? m.tags : ['example']).filter(tag => ['example', 'style'].includes(tag));
   const manual = Array.isArray(m.tags) ? m.tags.filter((t) => TAG_KEYS.includes(t)) : [];
   if (Array.isArray(m.tags)) return manual;
   const byKind = KIND_TO_TAGS[String(m.kind || '')] || [];
@@ -103,7 +107,7 @@ function deriveTags(m) {
  * @returns {Array} 命中的排前面，未打标的排后面（都带 _tags 便于界面显示）
  */
 function selectForPurpose(materials, purposes, opts = {}) {
-  const list = (Array.isArray(materials) ? materials : []).filter((m) => m && String(m.text || '').trim());
+  const list = (Array.isArray(materials) ? materials : []).filter((m) => m && !m.materialIntakeReview?.excluded && String(m.text || '').trim());
   const project = material => require('./material-use-projection.service').projectMaterialForUse(material, { lessonNumber: opts.lessonNumber });
   let want = [];
   if (typeof purposes === 'string') {
@@ -130,7 +134,7 @@ function selectForPurpose(materials, purposes, opts = {}) {
 
 /** 备课空间体检：告诉老师"你的素材库能撑起哪些阶段、哪些阶段还缺料"。零 AI 调用。 */
 function auditLibrary(materials) {
-  const list = (Array.isArray(materials) ? materials : []).filter((m) => m && String(m.text || '').trim());
+  const list = (Array.isArray(materials) ? materials : []).filter((m) => m && !m.materialIntakeReview?.excluded && String(m.text || '').trim());
   const byTag = {};
   TAG_KEYS.forEach((k) => { byTag[k] = []; });
   const untagged = [];

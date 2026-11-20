@@ -49,7 +49,8 @@ function extractApiDetail(raw) {
   return {
     parsed,
     detail: String(detail || '').trim() || 'Unknown error',
-    requestId: String(requestId || '').trim()
+    requestId: String(requestId || '').trim(),
+    gatewayTraceId: String(detail).match(/\bTrace\s*ID[:：]\s*([a-z0-9_-]{1,100})(?![a-z0-9_-])/i)?.[1] || null
   };
 }
 
@@ -82,7 +83,9 @@ function buildApiErrorMessage({ status, detail, requestId, retries = 0 }) {
     message = `AI 服务当前繁忙（HTTP 429）${retrySuffix}，请稍后再试。`;
   } else if ([500, 502, 503, 504].includes(status)) {
     message = `AI 服务暂时不可用${retrySuffix}，请稍后再试。`;
-  } else if (status === 401 || status === 403) {
+  } else if (status === 403) {
+    message = '模型网关拒绝了本次请求（403），请用回执标识核查拒绝原因。';
+  } else if (status === 401) {
     message = `接口鉴权失败（${status}），请检查 API Key 和 Endpoint 配置。`;
   } else if (status === 404) {
     message = '接口地址或模型 Endpoint 不可用，请检查文本 Endpoint 配置。';
@@ -220,7 +223,7 @@ async function postJsonWithRetry(url, apiKey, body, options = {}) {
   const _kind = /images\/generations/.test(String(url)) ? 'image' : 'text';
   const transport = {};
   transport.expectedProvider = boundary.expectedProvider;
-  const auditAttempt = detail => { transport.recorded = true; require('../../server/ai-request-audit').observe({ url, apiKey, body, ...detail }); };
+  const auditAttempt = detail => { transport.recorded = true; require('../../server/ai-request-audit').observe({ url, apiKey, body, ...detail, purpose: options.purpose }); };
   try {
     const result = await _postJsonWithRetryInner(url, apiKey, body, { ...options, transport, auditAttempt, boundary });
     require('../../server/moma-usage').observe(url, body, result, Date.now()-_t0);
@@ -341,8 +344,9 @@ async function _postJsonWithRetryInner(url, apiKey, body, options = {}) {
       }
     }
 
-    const { detail, requestId } = extractApiDetail(raw);
+    const { detail, requestId, gatewayTraceId } = extractApiDetail(raw);
     const apiError = createApiError({ status: response.status, detail, requestId, retries: attempt });
+    apiError.gatewayTraceId = gatewayTraceId;
     options.auditAttempt?.({ error: apiError, ms: Date.now()-attemptStarted, transport: { ...options.transport } });
     const shouldRetry = retryStatuses.includes(response.status) && attempt < retries;
     if (shouldRetry) {
