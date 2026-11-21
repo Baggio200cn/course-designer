@@ -59,7 +59,15 @@ async function draft({ notebook, handoff, instruction, previousOutline, client }
   try {
     return validateDraft(raw, inputs);
   } catch (error) {
-    if (!['PRACTICE_BEFORE_TEACHING', 'PREREQUISITE_ORDER', 'REQUIRED_COVERAGE_MISSING'].includes(error.code)) throw error;
+    if (!['BLUEPRINT_EVIDENCE_MISSING', 'PRACTICE_BEFORE_TEACHING', 'PREREQUISITE_ORDER', 'REQUIRED_COVERAGE_MISSING'].includes(error.code)) throw error;
+    if (error.code === 'PRACTICE_BEFORE_TEACHING') {
+      const repaired = useLessonBuffer(raw, error);
+      if (repaired) {
+        try { return validateDraft(repaired, inputs); } catch (validation) {
+          if (!['PRACTICE_BEFORE_TEACHING', 'PREREQUISITE_ORDER', 'REQUIRED_COVERAGE_MISSING'].includes(validation.code)) throw validation;
+        }
+      }
+    }
     const failed = typeof raw === 'string' ? raw : JSON.stringify(raw);
     const repair = await client.chatJson({ ...request, userPrompt: JSON.stringify({
       ...JSON.parse(userPrompt), previousRejectedDraft: failed.slice(0, 10000), correction: error.message,
@@ -68,18 +76,49 @@ async function draft({ notebook, handoff, instruction, previousOutline, client }
   }
 }
 
+function parseDraft(raw) {
+  return typeof raw === 'string' ? JSON.parse(raw.trim().replace(/^\x60\x60\x60(?:json)?\s*/i, '').replace(/\s*\x60\x60\x60$/, '')) : raw;
+}
+
+function useLessonBuffer(raw, error) {
+  const result = structuredClone(parseDraft(raw));
+  const lesson = result.lessons[error.lesson - 1];
+  const point = result.points.find(item => item.id === error.pointId);
+  const minutes = Math.max(3, Math.floor(point.estimateMinutes / 3));
+  const bufferIndex = lesson.activities.findIndex(activity => activity.kind === 'buffer' &&
+    Number.isSafeInteger(activity.minutes) && activity.minutes >= minutes &&
+    Array.isArray(activity.pointIds) && !activity.pointIds.length);
+  if (bufferIndex < 0) return null;
+  const buffer = lesson.activities[bufferIndex];
+  buffer.minutes -= minutes;
+  lesson.activities.splice(error.activityIndex, 0, { kind: 'explain', minutes, pointIds: [point.id] });
+  lesson.activities = lesson.activities.filter(activity => activity !== buffer || buffer.minutes);
+  result.reason = '已从第 ' + error.lesson + ' 节机动时间划出 ' + minutes + ' 分钟，在练习前讲解「' + point.title + '」。' + result.reason;
+  return result;
+}
+
+function evidenceNumber(reference) {
+  const value = Array.isArray(reference)
+    ? (reference.length === 1 ? reference[0] : null)
+    : reference;
+  const number = value && typeof value === 'object' ? value.number : value;
+  return typeof number === 'string' && /^[1-9]\d*$/.test(number.trim()) ? Number(number) : number;
+}
+
 function validateDraft(raw, { notebook, materials, evidence, totalHours, hoursPerSession, minutesPerHour, totalMinutes, fixed }) {
-  const result = typeof raw === 'string' ? JSON.parse(raw.trim().replace(/^\x60\x60\x60(?:json)?\s*/i, '').replace(/\s*\x60\x60\x60$/, '')) : raw;
+  const result = parseDraft(raw);
   if (!Array.isArray(result?.points) || !Array.isArray(result.lessons) || !result.lessons.length || result.lessons.length > 100 ||
       typeof result.reason !== 'string' || !result.reason.trim()) throw Error('蓝图助手未返回完整方案，请重新起草。');
   if (fixed && (result.lessons.length !== fixed.length || fixed.some((minutes, index) => result.lessons[index]?.minutes !== minutes))) {
     throw Error('建议未满足学校的固定课次时长，请重新起草。');
   }
   const points = result.points.map(point => {
-    const reference = point?.sourceNumber;
-    const number = typeof reference === 'string' && /^[1-9]\d*$/.test(reference.trim()) ? Number(reference) : reference;
+    const number = evidenceNumber(point?.sourceNumber);
     const source = Number.isSafeInteger(number) && number > 0 ? evidence[number - 1]?.source : null;
-    if (!source) throw Error('有知识点缺少可核对的出处，请重新起草。');
+    if (!source) {
+      throw Object.assign(Error('有知识点的 sourceNumber 未匹配任何已给片段，请为每项填写 evidence 中有效的 number 整数。'),
+        { code: 'BLUEPRINT_EVIDENCE_MISSING' });
+    }
     return { ...point, sourceKind: 'material', disposition: 'required', source };
   });
   const rows = result.lessons.map((lesson, index) => {

@@ -12,6 +12,7 @@ async function main() {
   let wrongDuration = false;
   let badOrderOnce = false;
   let repairedOrder = false;
+  let useBuffer = false;
   config.createAiClientByConfig = () => ({
     chatJson: async ({ userPrompt }) => {
       calls++;
@@ -23,11 +24,17 @@ async function main() {
         if (wrongDuration) minutes[0]--;
         const points = ['原文定位', '提交核验结论'].map((title, i) => ({ id: 'point-' + i, title,
           objective: '学员能演示' + title, difficulty: 2, estimateMinutes: 20,
-          prerequisiteIds: i ? ['point-0'] : [], sourceNumber: i ? '1' : 1 }));
+          prerequisiteIds: i ? ['point-0'] : [], sourceNumber: i ? [{ number: '1' }] : 1 }));
         const lessons = minutes.map((m, i) => ({ title: points[i].title, minutes: m, activities: [
             { kind: 'explain', minutes: m - 10, pointIds: [points[i].id] },
             { kind: 'review', minutes: 10, pointIds: [points[i].id], evidence: '交一张核对单' },
           ] }));
+        if (useBuffer) {
+          const first = lessons[0].activities;
+          first[0].minutes -= 7;
+          first.reverse();
+          first.push({ kind: 'buffer', minutes: 7, pointIds: [] });
+        }
         if (badOrderOnce) { lessons[0].activities.reverse(); badOrderOnce = false; }
         if (turn.correction) {
           assert.match(turn.correction, /先安排讲解/);
@@ -80,6 +87,14 @@ async function main() {
   assert(fixed.success, fixed.error);
   assert(repairedOrder);
   assert.deepEqual(fixed.data.schedule.teachingPlan.lessons.map(item => item.minutes), [45, 45]);
+  useBuffer = true;
+  const beforeBuffer = calls;
+  const repaired = await start();
+  assert(repaired.success, repaired.error);
+  assert.equal(calls - beforeBuffer, 1);
+  assert.match(repaired.data.reason, /机动时间划出 6 分钟/);
+  assert.equal(repaired.data.schedule.teachingPlan.lessons[0].activities[0].kind, 'explain');
+  useBuffer = false;
   wrongDuration = true;
   assert.match((await start()).error, /固定课次时长/);
   wrongDuration = false;

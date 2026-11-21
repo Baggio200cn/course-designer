@@ -96,7 +96,7 @@ function confirmSchedule(confirmed, input) {
     }
     sessions.add(lesson.session);
     let lessonMinutes = 0;
-    const planned = lesson.activities.map(activity => {
+    const planned = lesson.activities.map((activity, plannedIndex) => {
       if (!activities.has(activity.kind) || !Number.isInteger(activity.minutes) || activity.minutes < 1 || !Array.isArray(activity.pointIds)) {
         fail('BAD_ACTIVITY', '活动类型、时长或知识点无效。');
       }
@@ -115,7 +115,11 @@ function confirmSchedule(confirmed, input) {
         seen.add(id);
         if (point.prerequisiteIds.some(id => !previouslyTaught.has(id))) fail('PREREQUISITE_ORDER', '请在更早的活动安排先修内容。');
         if (teaches) taught.add(id);
-        if (verifies && !previouslyTaught.has(id)) fail('PRACTICE_BEFORE_TEACHING', '请先安排讲解或示范，再安排验证。');
+        if (verifies && !previouslyTaught.has(id)) {
+          throw Object.assign(Error('请在第 ' + lesson.session + ' 节验证「' + point.title + '」(' + id + ') 前先安排讲解或示范。'), {
+            code: 'PRACTICE_BEFORE_TEACHING', lesson: lesson.session, pointId: id, activityIndex: plannedIndex,
+          });
+        }
         if (verifies) checked.add(id);
       }
       return { kind: activity.kind, minutes: activity.minutes, pointIds: [...activity.pointIds], evidence };
