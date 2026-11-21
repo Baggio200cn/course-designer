@@ -150,6 +150,8 @@ function register(ipcMain, getDeps) {
         console.warn('[v2:generateDesign] 读课程语境档案失败（回退表单字段）：', e.message);
       }
 
+      if (blueprint?.lesson.audience) courseContext.learnerProfile = blueprint.lesson.audience;
+
       // Phase-9.5：lessonMeta 必填（前端传来的本节信息）
       const lessonMeta = payload.lessonMeta || {};
       if (!lessonMeta.topic) {

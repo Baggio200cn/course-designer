@@ -14,7 +14,7 @@ function p(n,opts={}) {
 }
 async function run() {
   const db=Pg.fromTenant('synthetic-teaching-plan');
-  const {id:notebookId}=await db.createNotebook({name:book});
+  const {id:notebookId}=await db.createNotebook({name:book,learnerProfile:'初中一年级'});
   await db.updateNotebook(notebookId,{courseMaterials:[
     {fileName:'01-范围案例.md',tags:['content'],text:'识别范围卡中的未确认项：记录试点范围并核实缺失的决定。'},
     {fileName:'02-范围案例.md',tags:['content'],text:'识别范围卡中的未确认项：OTHER_LESSON_ONLY。'},
@@ -43,7 +43,7 @@ async function run() {
   let firstRound=true, calls=[],drawings=0;
   const client={purpose:'visual_world',chatJson:async({userPrompt})=>{
     if(userPrompt.startsWith('{')){
-      const u=JSON.parse(userPrompt);calls.push({stage:'purpose',nums:u.pages.map(p=>p.pageNumber)});
+      const u=JSON.parse(userPrompt);assert.equal(u.audience,'初中一年级');calls.push({stage:'purpose',nums:u.pages.map(p=>p.pageNumber)});
       assert.ok(!/OTHER_LESSON_ONLY|FOREIGN_EXPLICIT|STYLE_ONLY|FOREIGN_ANCHOR/.test(userPrompt));
       return {uses:u.pages.map(p=>{
         const row=p.evidence.find(e=>e.kind==='material' && e.name==='01-范围案例.md');
@@ -63,6 +63,7 @@ async function run() {
           teachingUnderstanding:'本页区分试点需求中有据可查的条目与待客户补充的条目。',teachingUse:'通过比较试点卡的已确认项与未确认项，辨认本页待确认信息。',evidenceIds:['D',row.id]};
       })};
     }
+    assert.match(userPrompt,/适用对象：初中一年级/);
     const lines=userPrompt.split('\n');
     const ctx=lines.filter(s=>s.startsWith('{"approvedDesignBasedPurposes"')).map(JSON.parse)[0];
     assert.ok(ctx);

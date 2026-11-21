@@ -39,7 +39,8 @@ async function draft({ notebook, handoff, instruction, previousOutline, client }
           ref.locator === source.locator && ref.chunkHash === source.chunkHash) ? [index + 1] : []);
       return sourceNumbers.length ? [{ question: choice.question, sourceNumbers }] : [];
     }));
-  const userPrompt = JSON.stringify({ title: notebook.name, audience: handoff?.audience || notebook.audience,
+  const audience = handoff?.audience || notebook.learnerProfile || notebook.audience;
+  const userPrompt = JSON.stringify({ title: notebook.name, audience,
     goal: handoff?.goal || notebook.description, boundaries: handoff?.boundaries, totalMinutes, fixedLessonMinutes: fixed,
     teacherRequest: instruction, teacherDecisions, previousUnapprovedOutline: previousOutline, evidence: provided });
   if (userPrompt.length > 32000) throw Error('这批材料需要先完成分批知识点提取，再按已汇总的依据排课。');
@@ -50,11 +51,12 @@ async function draft({ notebook, handoff, instruction, previousOutline, client }
       '知识点格式示例 {"id":"p1","title":"定位原文","objective":"指出原文证据","difficulty":2,"estimateMinutes":15,"prerequisiteIds":[],"sourceNumber":1}。示例的 1 只是格式示范，要根据真实依据选编号。',
       '认真覆盖教学目标和关键知识。lessons 按顺序给 title、minutes、activities；活动给 kind（explain、demonstrate、practice、review、buffer）、minutes、pointIds、evidence（练习或复核的学员提交物）。先讲解或示范每个知识点，再用同一个知识点 ID 练习或复核。练习或复核中不能首次出现任何知识点 ID。先修点在更早的活动中讲过。机动时间不得包含知识点 ID。活动时长守恒。',
       '活动结构示例 [{"kind":"explain","minutes":8,"pointIds":["p1"]},{"kind":"review","minutes":4,"pointIds":["p1"],"evidence":"提交一张核对单"}]。按课程实际时长和知识点调整。',
+      '按学员的学段和起点决定知识难度、表达、任务和验收。课名或目录只能界定范围，知识点需有实际内容依据。以本学段能独立完成的课堂任务说明学习目标。',
       '如果提供固定课次分钟数组，逐节保持一致。若只有总分钟，按教学需要划分课次数。不可编造素材事实。',
     ].join('\n'),
     userPrompt, maxTokens: 11000, responseFormat: true,
   };
-  const inputs = { notebook, materials, evidence, totalHours, hoursPerSession, minutesPerHour, totalMinutes, fixed };
+  const inputs = { notebook, materials, evidence, totalHours, hoursPerSession, minutesPerHour, totalMinutes, fixed, audience };
   const raw = await client.chatJson(request);
   try {
     return validateWithBuffer(raw, inputs);
@@ -191,7 +193,7 @@ function orderTeachingBlocks(lessons, points) {
   return { arranged, split };
 }
 
-function validateDraft(raw, { notebook, materials, evidence, totalHours, hoursPerSession, minutesPerHour, totalMinutes, fixed }) {
+function validateDraft(raw, { notebook, materials, evidence, totalHours, hoursPerSession, minutesPerHour, totalMinutes, fixed, audience }) {
   const result = parseDraft(raw);
   if (!Array.isArray(result?.points) || !Array.isArray(result.lessons) || !result.lessons.length || result.lessons.length > 100 ||
       typeof result.reason !== 'string' || !result.reason.trim()) throw Error('蓝图助手未返回完整方案，请重新起草。');
@@ -219,7 +221,7 @@ function validateDraft(raw, { notebook, materials, evidence, totalHours, hoursPe
   const schedule = { header: { courseName: notebook.name, totalHours, minutesPerHour, hoursPerSession: hoursPerSession || undefined }, schedule: rows };
   const { arranged, split } = orderTeachingBlocks(result.lessons, points);
   schedule.teachingPlan = bindToSchedule(materials, schedule, {
-    sourceFingerprint: fingerprint(materials), points, totalMinutes,
+    sourceFingerprint: fingerprint(materials), points, totalMinutes, audience,
     lessons: arranged.map((lesson, index) => ({ session: index + 1, minutes: lesson.minutes, activities: lesson.activities })),
   });
   const notice = split ? '已把同一讲解或示范环节中的先修内容排在前面，保持原活动总时长。' : '';

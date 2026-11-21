@@ -702,6 +702,9 @@ async function generateVisualStoryboard({ aiClient, pages, courseName, lessonTop
     ].filter(Boolean).join(' '));
     const userPrompt = [
       `## 课程：${courseName || ''} · 本节主题：${lessonTopic || ''}`,
+      (courseContext.audience || courseContext.learnerProfile)
+        ? '适用对象：' + (courseContext.audience || courseContext.learnerProfile) + '。说明画面怎样帮助这群学员理解本页内容，并按他们的阅读水平选择对象、细节和信息量。'
+        : '',
       `## 本节完整概览（用于前后衔接，当前组之外不要输出）`,
       ...overviewPages.map((p) => `${p.pageNumber || '?'}. 【${p.pageType || ''}】${p.title || ''}${vwOn ? `（${vwSvc.CLASS_LABEL[vwSvc.classifyPage(p)]}）` : ''}`),
       `## 本次仅输出页号：${pages.map(p => p.pageNumber).join('、')}` ,

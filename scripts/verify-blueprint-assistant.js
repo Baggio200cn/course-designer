@@ -24,6 +24,7 @@ async function main() {
       if (turn.evidence) {
         assert.deepEqual(turn.evidence.map(item => item.name), ['证据核对.md']);
         assert.equal(turn.totalMinutes, 90);
+        assert.equal(turn.audience, '初中一年级');
         const minutes = turn.fixedLessonMinutes || [35, 55];
         if (wrongDuration) minutes[0]--;
         const points = ['原文定位', '提交核验结论'].map((title, i) => ({ id: 'point-' + i, title,
@@ -97,7 +98,7 @@ async function main() {
   assert(reread.confirmed);
   assert.deepEqual(reread.content, saved.content);
   assert.equal((await db.getArtifactsByNotebook(course.id)).length, 1);
-  const plannerCourse = await db.createNotebook({ name: '自动拆课回归', totalHours: 2, minutesPerHour: 45, hoursPerSession: 1,
+  const plannerCourse = await db.createNotebook({ name: '自动拆课回归', learnerProfile: '初中一年级', totalHours: 2, minutesPerHour: 45, hoursPerSession: 1,
     courseMaterials: [
       { id: 'a', fileName: '证据核对.md', tags: ['content'], text: '定位原文后提交可以复核的结论。' },
       { id: 'b', fileName: '风格.md', tags: ['style'], text: '可用蓝色作标题。' },
@@ -161,11 +162,29 @@ async function main() {
   const accepted = await handlers.get('v2:saveSchedule')({}, { notebookId: plannerCourse.id, schedule: flexible.data.schedule });
   assert(accepted.success, accepted.error);
   assert.deepEqual(accepted.data.schedule.teachingPlan.lessons.map(item => item.minutes), [35, 55]);
+  const { draft } = require('../src/main/services/blueprint-draft.service');
+  for (const audience of ['小学五年级', '初中一年级', '高中一年级']) {
+    const result = await draft({ notebook: { ...plannerCourse, learnerProfile: '旧表单学情' },
+      handoff: { audience, goal: '按证据核对消息', minutes: 45, sources: [{ id: 'a' }] },
+      client: { async chatJson({ userPrompt }) {
+        assert.equal(JSON.parse(userPrompt).audience, audience);
+        return { reason: '学段传递回归', points: [{ id: 'p1', title: '核对原文', objective: '回查来源',
+          difficulty: 2, estimateMinutes: 20, sourceNumber: 1 }], lessons: [{ title: '消息核验', minutes: 45,
+          activities: [{ kind: 'explain', minutes: 20, pointIds: ['p1'] },
+            { kind: 'practice', minutes: 25, pointIds: ['p1'], evidence: '提交核对记录' }] }] };
+      } },
+    });
+    assert.equal(result.schedule.teachingPlan.audience, audience);
+  }
   const firstPlan = require('../src/main/ipc/v2/course-flow.handlers').defaultPlan({ firstLessonOnly: true });
   assert.deepEqual(firstPlan.batchStages, []);
   assert.deepEqual(firstPlan.stages, ['design', 'ppt', 'lecture', 'quiz', 'homework']);
   const approval = await handlers.get('v2:confirmSchedule')({}, { notebookId: plannerCourse.id, artifactId: accepted.data.artifactId });
   assert(approval.success, approval.error);
+  const { readLessonBlueprint } = require('../src/main/services/teaching-plan-contract.service');
+  const approvedBlueprint = readLessonBlueprint(await db.listArtifacts({ notebookId: plannerCourse.id }),
+    plannerCourse.courseMaterials, 1);
+  assert.equal(approvedBlueprint.lesson.audience, '初中一年级');
   const flow = require('../src/main/ipc/v2/course-flow.handlers');
   const initial = await flow.bootstrap(db, plannerCourse.id, firstPlan, {});
   assert.equal(initial.status, 'blueprint_pending');

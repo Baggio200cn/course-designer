@@ -502,7 +502,8 @@ function register(ipcMain, getDeps) {
           onProgress: async p => event?.__job?.setProgress?.({ text: `第${ln}节意象编排：第${p.group}/${p.totalGroups}组，已返回${p.completed}/${p.total}页；每组最多4页` }),
           courseName: notebook.name || '课程',
           lessonTopic: String(artifact?.content?.lessonContext?.topic || artifact?.metadata?.topic || ''),
-          courseContext,
+          courseContext: { ...courseContext, audience: require('../../services/teaching-plan-contract.service')
+            .readLessonBlueprint(arts, notebook.courseMaterials || [], ln)?.lesson.audience || notebook.learnerProfile },
           courseScenes: scenes.otherLessons(sceneLedger, ln),
           visualWorld: require('../../services/visual-world.service').worldForLesson(visualWorld, ln),
         });
@@ -661,7 +662,7 @@ function register(ipcMain, getDeps) {
         softwareTools: notebook?.softwareTools || '',
         jobTargets: notebook?.jobTargets || '',
         industryScenarios: notebook?.industryScenarios || '',
-        learnerProfile: notebook?.learnerProfile || '',
+        learnerProfile: blueprint?.lesson.audience || notebook?.learnerProfile || '',
         blueprintText,
         // 2026-08-21 本体 v2 一期（INV8）：课程级事实单点注入（考核/平台/身份只许引用）
         courseFactsText: [courseFactsText, blueprintText].filter(Boolean).join('\n\n'),
