@@ -19,6 +19,7 @@ const { isDeepStrictEqual } = require('node:util');
 const { dialog } = require('../../host/electron');
 const scheduleSvc = require('../../services/schedule.service');
 const teachingPlan = require('../../services/teaching-plan-contract.service');
+const { withNotebookLock } = require('../../services/course-material-write.service');
 const { resolveProviderConfig, createAiClientByConfig } = require('../../api/provider-config');
 const { exportScheduleWord } = require('../../export/schedule-word');
 const { renameInfo } = require('../../export/write-safe');
@@ -584,11 +585,8 @@ function register(ipcMain, getDeps) {
           confirmedAt: new Date().toISOString(),
         }, current ? { expectedRevision: version(current) } : undefined);
       };
-      const artifact = current?.content?.teachingPlan && db.kind === 'pg'
-        ? await db._tx(async query => {
-            await query('SELECT id FROM notebooks WHERE tenant=$1 AND id=$2 FOR UPDATE', [db.tenant, notebookId]);
-            return confirm();
-          })
+      const artifact = current?.content?.teachingPlan
+        ? await withNotebookLock(db, notebookId, confirm)
         : await confirm();
 
       // v4.3.3 Codex #5：上游 schedule 改 → 整条下游链全标 dirty
