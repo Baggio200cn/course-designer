@@ -35,7 +35,7 @@ const LESSON_FILES = [
   '服装产品传播-讲稿-第 9 节·三元聚焦——从大观园到网红店.docx',
 ];
 const OUT = 'C:/Users/Zhaol/Desktop/驭课_8阶段全流程测试_吕老师';
-const API_KEY = '3cfb5c8c-4c94-43f7-895d-ec89fdb228cc';
+const API_KEY = require('../dev-api-key').devApiKey();
 const ENDPOINT = 'ep-m-20260327105914-k629s';
 const COURSE = '服装产品传播';
 

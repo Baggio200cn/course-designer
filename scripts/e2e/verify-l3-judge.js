@@ -13,7 +13,7 @@ const R = (p) => require(path.resolve(__dirname, '../../', p));
 const { ArkCourseClient } = R('src/main/api/ark-course-client');
 const { judgePptLesson } = R('src/main/services/l3-judge.service');
 
-const API_KEY = '3cfb5c8c-4c94-43f7-895d-ec89fdb228cc';
+const API_KEY = require('../dev-api-key').devApiKey();
 const TEXT_EP = 'ep-20260429110329-cgh4p';
 // 判官去亲缘（范式审查 P1）：校准必须打在"实际在用的评审端点"上——
 // 与 gap-engine 同一份配置；缺失 → 回落生成端点（同源，与历史行为一致）

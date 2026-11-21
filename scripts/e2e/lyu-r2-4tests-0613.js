@@ -25,7 +25,7 @@ const { ArkCourseClient } = R('src/main/api/ark-course-client');
 const USER_DATA = 'C:/Users/Zhaol/AppData/Roaming/驭课 Agent';
 const OUT = 'C:/Users/Zhaol/Desktop/驭课吕老师真测-0613';
 const NB = 1781286944209;
-const API_KEY = '3cfb5c8c-4c94-43f7-895d-ec89fdb228cc';
+const API_KEY = require('../dev-api-key').devApiKey();
 const TEXT_EP = 'ep-20260429110329-cgh4p';
 const VISION_EP = 'ZXAtbS0yMDI2MDMyNzEwNTkxNC1rNjI5cw==';   // api_key_ark_endpoint_text 解码=多模态 ep-m
 const REF_PNG = path.resolve(__dirname, '../../.vid-analysis/ref-ppt/ref-p3.png');

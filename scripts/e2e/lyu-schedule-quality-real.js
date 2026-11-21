@@ -12,7 +12,7 @@ const { ArkCourseClient } = require(path.resolve(__dirname, '../../src/main/api/
 const svc = require(path.resolve(__dirname, '../../src/main/services/schedule.service'));
 
 const STD = 'C:/Users/Zhaol/Desktop/服装产品传播_课程标准_2026年5月更新测试稿件001.docx';
-const API_KEY = '3cfb5c8c-4c94-43f7-895d-ec89fdb228cc';
+const API_KEY = require('../dev-api-key').devApiKey();
 const ENDPOINT = 'ep-m-20260327105914-k629s';
 const OUT = path.resolve(__dirname, '.lyu-sched-out');
 
