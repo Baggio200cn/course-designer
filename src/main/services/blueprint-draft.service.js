@@ -57,22 +57,25 @@ async function draft({ notebook, handoff, instruction, previousOutline, client }
   const inputs = { notebook, materials, evidence, totalHours, hoursPerSession, minutesPerHour, totalMinutes, fixed };
   const raw = await client.chatJson(request);
   try {
-    return validateDraft(raw, inputs);
+    return validateWithBuffer(raw, inputs);
   } catch (error) {
     if (!['BLUEPRINT_EVIDENCE_MISSING', 'PRACTICE_BEFORE_TEACHING', 'PREREQUISITE_ORDER', 'REQUIRED_COVERAGE_MISSING'].includes(error.code)) throw error;
-    if (error.code === 'PRACTICE_BEFORE_TEACHING') {
-      const repaired = useLessonBuffer(raw, error);
-      if (repaired) {
-        try { return validateDraft(repaired, inputs); } catch (validation) {
-          if (!['PRACTICE_BEFORE_TEACHING', 'PREREQUISITE_ORDER', 'REQUIRED_COVERAGE_MISSING'].includes(validation.code)) throw validation;
-        }
-      }
-    }
     const failed = typeof raw === 'string' ? raw : JSON.stringify(raw);
     const repair = await client.chatJson({ ...request, userPrompt: JSON.stringify({
       ...JSON.parse(userPrompt), previousRejectedDraft: failed.slice(0, 10000), correction: error.message,
     }) });
-    return validateDraft(repair, inputs);
+    return validateWithBuffer(repair, inputs);
+  }
+}
+
+function validateWithBuffer(raw, inputs) {
+  try {
+    return validateDraft(raw, inputs);
+  } catch (error) {
+    if (error.code !== 'PRACTICE_BEFORE_TEACHING') throw error;
+    const repaired = useLessonBuffer(raw, error);
+    if (!repaired) throw error;
+    return validateDraft(repaired, inputs);
   }
 }
 
@@ -84,6 +87,9 @@ function useLessonBuffer(raw, error) {
   const result = structuredClone(parseDraft(raw));
   const lesson = result.lessons[error.lesson - 1];
   const point = result.points.find(item => item.id === error.pointId);
+  const practiceIndex = lesson.activities.findIndex(activity =>
+    ['practice', 'review'].includes(activity.kind) && activity.pointIds?.includes(point.id));
+  if (practiceIndex < 0) return null;
   const minutes = Math.max(3, Math.floor(point.estimateMinutes / 3));
   const bufferIndex = lesson.activities.findIndex(activity => activity.kind === 'buffer' &&
     Number.isSafeInteger(activity.minutes) && activity.minutes >= minutes &&
@@ -91,7 +97,7 @@ function useLessonBuffer(raw, error) {
   if (bufferIndex < 0) return null;
   const buffer = lesson.activities[bufferIndex];
   buffer.minutes -= minutes;
-  lesson.activities.splice(error.activityIndex, 0, { kind: 'explain', minutes, pointIds: [point.id] });
+  lesson.activities.splice(practiceIndex, 0, { kind: 'explain', minutes, pointIds: [point.id] });
   lesson.activities = lesson.activities.filter(activity => activity !== buffer || buffer.minutes);
   result.reason = '已从第 ' + error.lesson + ' 节机动时间划出 ' + minutes + ' 分钟，在练习前讲解「' + point.title + '」。' + result.reason;
   return result;
@@ -103,6 +109,41 @@ function evidenceNumber(reference) {
     : reference;
   const number = value && typeof value === 'object' ? value.number : value;
   return typeof number === 'string' && /^[1-9]\d*$/.test(number.trim()) ? Number(number) : number;
+}
+
+function orderTeachingBlocks(lessons, points) {
+  const prerequisites = new Map(points.map(point => [point.id, point.prerequisiteIds]));
+  const taught = new Set();
+  let split = false;
+  const arranged = lessons.map(lesson => ({
+    ...lesson,
+    activities: lesson.activities.flatMap(activity => {
+      if (activity?.kind === 'buffer' && activity.pointIds == null) return [{ ...activity, pointIds: [] }];
+      if (!['explain', 'demonstrate'].includes(activity?.kind) ||
+          !Array.isArray(activity.pointIds) || !Number.isSafeInteger(activity.minutes)) return [activity];
+      let remaining = activity.pointIds;
+      const layers = [];
+      const covered = new Set(taught);
+      while (remaining.length) {
+        const next = remaining.filter(id => {
+          const required = prerequisites.get(id);
+          return required == null || (Array.isArray(required) && required.every(key => covered.has(key) || !remaining.includes(key)));
+        });
+        if (!next.length) break;
+        layers.push(next);
+        next.forEach(id => covered.add(id));
+        remaining = remaining.filter(id => !next.includes(id));
+      }
+      activity.pointIds.forEach(id => taught.add(id));
+      if (remaining.length || layers.length < 2 || activity.minutes < layers.length) return [activity];
+      split = true;
+      const minutes = Math.floor(activity.minutes / layers.length);
+      return layers.map((pointIds, index) => ({
+        ...activity, pointIds, minutes: minutes + (index < activity.minutes % layers.length ? 1 : 0),
+      }));
+    }),
+  }));
+  return { arranged, split };
 }
 
 function validateDraft(raw, { notebook, materials, evidence, totalHours, hoursPerSession, minutesPerHour, totalMinutes, fixed }) {
@@ -131,11 +172,13 @@ function validateDraft(raw, { notebook, materials, evidence, totalHours, hoursPe
       hours: lesson.minutes / minutesPerHour, durationMinutes: lesson.minutes, method: '讲解、演练与复核', homework: 1 };
   });
   const schedule = { header: { courseName: notebook.name, totalHours, minutesPerHour, hoursPerSession: hoursPerSession || undefined }, schedule: rows };
+  const { arranged, split } = orderTeachingBlocks(result.lessons, points);
   schedule.teachingPlan = bindToSchedule(materials, schedule, {
     sourceFingerprint: fingerprint(materials), points, totalMinutes,
-    lessons: result.lessons.map((lesson, index) => ({ session: index + 1, minutes: lesson.minutes, activities: lesson.activities })),
+    lessons: arranged.map((lesson, index) => ({ session: index + 1, minutes: lesson.minutes, activities: lesson.activities })),
   });
-  return { schedule, reason: result.reason.trim().slice(0, 800) };
+  const notice = split ? '已把同一讲解或示范环节中的先修内容排在前面，保持原活动总时长。' : '';
+  return { schedule, reason: (notice + result.reason.trim()).slice(0, 800) };
 }
 
 module.exports = { draft };

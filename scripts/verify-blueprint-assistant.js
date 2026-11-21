@@ -13,6 +13,9 @@ async function main() {
   let badOrderOnce = false;
   let repairedOrder = false;
   let useBuffer = false;
+  let groupPrerequisites = false;
+  let wrongSourceOnce = false;
+  let groupedAndMissing = false;
   config.createAiClientByConfig = () => ({
     chatJson: async ({ userPrompt }) => {
       calls++;
@@ -35,9 +38,23 @@ async function main() {
           first.reverse();
           first.push({ kind: 'buffer', minutes: 7, pointIds: [] });
         }
+        if (groupPrerequisites) {
+          lessons[0].activities[0].pointIds = ['point-1', 'point-0'];
+          lessons[0].activities[0].minutes -= 5;
+          lessons[0].activities.push({ kind: 'buffer', minutes: 5 });
+        }
+        if (groupedAndMissing) {
+          points.push({ ...points[1], id: 'point-2', title: '回溯原文', prerequisiteIds: ['point-1'] });
+          lessons[0].activities = [
+            { kind: 'explain', minutes: 28, pointIds: ['point-0', 'point-1'] },
+            { kind: 'review', minutes: 10, pointIds: ['point-0', 'point-2'], evidence: '交一张核对单' },
+            { kind: 'buffer', minutes: 7, pointIds: [] },
+          ];
+        }
         if (badOrderOnce) { lessons[0].activities.reverse(); badOrderOnce = false; }
+        if (wrongSourceOnce) { points[0].sourceNumber = 0; wrongSourceOnce = false; }
         if (turn.correction) {
-          assert.match(turn.correction, /先安排讲解/);
+          assert.match(turn.correction, /先安排讲解|未匹配任何已给片段/);
           repairedOrder = true;
         }
         return { reason: '先看证据，再练习提交。', points, lessons };
@@ -94,7 +111,27 @@ async function main() {
   assert.equal(calls - beforeBuffer, 1);
   assert.match(repaired.data.reason, /机动时间划出 6 分钟/);
   assert.equal(repaired.data.schedule.teachingPlan.lessons[0].activities[0].kind, 'explain');
+  wrongSourceOnce = true;
+  const beforeCorrection = calls;
+  const corrected = await start();
+  assert(corrected.success, corrected.error);
+  assert.equal(calls - beforeCorrection, 2);
+  assert.match(corrected.data.reason, /机动时间划出 6 分钟/);
   useBuffer = false;
+  groupPrerequisites = true;
+  const grouped = await start();
+  assert(grouped.success, grouped.error);
+  const activities = grouped.data.schedule.teachingPlan.lessons[0].activities;
+  assert.deepEqual(activities.map(item => item.pointIds), [['point-0'], ['point-1'], ['point-0'], []]);
+  assert.deepEqual(activities.map(item => item.minutes), [15, 15, 10, 5]);
+  assert.equal(activities[2].evidence, '交一张核对单');
+  groupPrerequisites = false;
+  groupedAndMissing = true;
+  const combined = await start();
+  assert(combined.success, combined.error);
+  assert.deepEqual(combined.data.schedule.teachingPlan.lessons[0].activities.map(item => item.pointIds),
+    [['point-0'], ['point-1'], ['point-2'], ['point-0', 'point-2'], []]);
+  groupedAndMissing = false;
   wrongDuration = true;
   assert.match((await start()).error, /固定课次时长/);
   wrongDuration = false;
