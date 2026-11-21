@@ -176,9 +176,9 @@ function draftFromSelections(materials, schedule, input) {
     if (remaining < 0) fail('LESSON_OVERBOOKED', '第 ' + lesson.session + ' 节超出 ' + -remaining + ' 分钟，请调整课次或预计用时。');
     if (remaining > 0) lesson.activities.push({ kind: 'buffer', minutes: remaining, pointIds: [] });
   }
-  const audience = schedule.teachingPlan?.audience;
+  const { audience, boundaries } = schedule.teachingPlan || {};
   return { ...confirmed, ...confirmSchedule(confirmed, { lessons, totalMinutes: lessons.reduce((sum, lesson) => sum + lesson.minutes, 0) }),
-    ...(audience ? { audience } : {}) };
+    ...(audience ? { audience } : {}), ...(boundaries ? { boundaries } : {}) };
 }
 
 function bindToSchedule(materials, schedule, plan) {
@@ -190,7 +190,9 @@ function bindToSchedule(materials, schedule, plan) {
     fail('PLAN_SCHEDULE_MISMATCH', '知识点安排的课次与分钟须和教学进度表一致，请核对后重试。');
   }
   const audience = typeof plan.audience === 'string' ? plan.audience.trim().slice(0, 300) : '';
-  return { ...confirmed, ...confirmSchedule(confirmed, plan), ...(audience ? { audience } : {}) };
+  const boundaries = typeof plan.boundaries === 'string' ? plan.boundaries.trim().slice(0, 2000) : '';
+  return { ...confirmed, ...confirmSchedule(confirmed, plan), ...(audience ? { audience } : {}),
+    ...(boundaries ? { boundaries } : {}) };
 }
 
 function basisForLesson(plan, session) {
@@ -198,7 +200,7 @@ function basisForLesson(plan, session) {
   if (!lesson) return null;
   const ids = new Set(lesson.activities.flatMap(activity => activity.pointIds));
   return { minutes: lesson.minutes, activities: lesson.activities, points: plan.points.filter(point => ids.has(point.id)),
-    ...(plan.audience ? { audience: plan.audience } : {}) };
+    ...(plan.audience ? { audience: plan.audience } : {}), ...(plan.boundaries ? { boundaries: plan.boundaries } : {}) };
 }
 
 function latestBlueprint(artifacts) {

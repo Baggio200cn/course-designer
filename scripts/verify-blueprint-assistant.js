@@ -163,11 +163,13 @@ async function main() {
   assert(accepted.success, accepted.error);
   assert.deepEqual(accepted.data.schedule.teachingPlan.lessons.map(item => item.minutes), [35, 55]);
   const { draft } = require('../src/main/services/blueprint-draft.service');
+  const boundaries = '使用虚构校园消息，课堂展示采用平和的生活场景。';
   for (const audience of ['小学五年级', '初中一年级', '高中一年级']) {
     const result = await draft({ notebook: { ...plannerCourse, learnerProfile: '旧表单学情' },
-      handoff: { audience, goal: '按证据核对消息', minutes: 45, sources: [{ id: 'a' }] },
+      handoff: { audience, boundaries, goal: '按证据核对消息', minutes: 45, sources: [{ id: 'a' }] },
       client: { async chatJson({ userPrompt }) {
         assert.equal(JSON.parse(userPrompt).audience, audience);
+        assert.equal(JSON.parse(userPrompt).boundaries, boundaries);
         return { reason: '学段传递回归', points: [{ id: 'p1', title: '核对原文', objective: '回查来源',
           difficulty: 2, estimateMinutes: 20, sourceNumber: 1 }], lessons: [{ title: '消息核验', minutes: 45,
           activities: [{ kind: 'explain', minutes: 20, pointIds: ['p1'] },
@@ -175,6 +177,7 @@ async function main() {
       } },
     });
     assert.equal(result.schedule.teachingPlan.audience, audience);
+    assert.equal(result.schedule.teachingPlan.boundaries, boundaries);
   }
   const firstPlan = require('../src/main/ipc/v2/course-flow.handlers').defaultPlan({ firstLessonOnly: true });
   assert.deepEqual(firstPlan.batchStages, []);

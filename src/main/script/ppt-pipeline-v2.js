@@ -705,6 +705,7 @@ async function generateVisualStoryboard({ aiClient, pages, courseName, lessonTop
       (courseContext.audience || courseContext.learnerProfile)
         ? '适用对象：' + (courseContext.audience || courseContext.learnerProfile) + '。说明画面怎样帮助这群学员理解本页内容，并按他们的阅读水平选择对象、细节和信息量。'
         : '',
+      courseContext.boundaries ? '教师确认的内容边界，应用到画面、道具与选图说明：' + courseContext.boundaries : '',
       `## 本节完整概览（用于前后衔接，当前组之外不要输出）`,
       ...overviewPages.map((p) => `${p.pageNumber || '?'}. 【${p.pageType || ''}】${p.title || ''}${vwOn ? `（${vwSvc.CLASS_LABEL[vwSvc.classifyPage(p)]}）` : ''}`),
       `## 本次仅输出页号：${pages.map(p => p.pageNumber).join('、')}` ,
@@ -837,6 +838,7 @@ async function generateOnePageDetail({
   if (courseContext.softwareTools) contextLines.push(`软件工具：${courseContext.softwareTools}`);
   if (courseContext.jobTargets) contextLines.push(`岗位：${courseContext.jobTargets}`);
   if (courseContext.industryScenarios) contextLines.push(`行业场景：${courseContext.industryScenarios}`);
+  if (courseContext.boundaries) contextLines.push(`教师确认的内容边界：${courseContext.boundaries}`);
   if (courseContext.learnerProfile) contextLines.push(`学情：${courseContext.learnerProfile}`);
   // 2026-08-21 本体 v2 一期（INV8）：课程级事实（考核框架/平台/身份）只许引用不许自定义
   if (courseContext.courseFactsText) contextLines.push(courseContext.courseFactsText);

@@ -494,6 +494,9 @@ function register(ipcMain, getDeps) {
         const aiPages = imgPages.filter(p => vr.routePage(p) !== 'diagram');
         const aiClient = payload.checkOnly || !aiPages.length ? null : await createAiClient(payload, 'visual_world');
         if (!payload.checkOnly && aiPages.length && !aiClient) throw new Error('未配置视觉编排模型');
+        const lessonBasis = !payload.checkOnly && aiPages.length && !pausedReason
+          ? require('../../services/teaching-plan-contract.service').readLessonBlueprint(arts, notebook.courseMaterials || [], ln)?.lesson
+          : null;
         const { board, receipt } = payload.checkOnly || !aiPages.length || pausedReason ? { board: null, receipt: null } : await generateStoryboardAudited({
           aiClient,
           pages: aiPages,
@@ -502,8 +505,7 @@ function register(ipcMain, getDeps) {
           onProgress: async p => event?.__job?.setProgress?.({ text: `第${ln}节意象编排：第${p.group}/${p.totalGroups}组，已返回${p.completed}/${p.total}页；每组最多4页` }),
           courseName: notebook.name || '课程',
           lessonTopic: String(artifact?.content?.lessonContext?.topic || artifact?.metadata?.topic || ''),
-          courseContext: { ...courseContext, audience: require('../../services/teaching-plan-contract.service')
-            .readLessonBlueprint(arts, notebook.courseMaterials || [], ln)?.lesson.audience || notebook.learnerProfile },
+          courseContext: { ...courseContext, audience: lessonBasis?.audience || notebook.learnerProfile, boundaries: lessonBasis?.boundaries },
           courseScenes: scenes.otherLessons(sceneLedger, ln),
           visualWorld: require('../../services/visual-world.service').worldForLesson(visualWorld, ln),
         });
@@ -664,6 +666,7 @@ function register(ipcMain, getDeps) {
         industryScenarios: notebook?.industryScenarios || '',
         learnerProfile: blueprint?.lesson.audience || notebook?.learnerProfile || '',
         blueprintText,
+        boundaries: blueprint?.lesson.boundaries,
         // 2026-08-21 本体 v2 一期（INV8）：课程级事实单点注入（考核/平台/身份只许引用）
         courseFactsText: [courseFactsText, blueprintText].filter(Boolean).join('\n\n'),
       };
