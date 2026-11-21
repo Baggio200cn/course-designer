@@ -906,6 +906,10 @@ async function generateOnePageDetail({
     `- ✅ keyContent 每条都要是落到本节主题的**具体知识点/操作步骤/案例**，不是泛泛的教学动作描述。`,
     '',
     escalationNote,
+    suppliedMaterials.length ? [
+      '本页可用出处编号。只有直接采用并支持本页具体内容的片段才填入 sourceNumbers（整数数组），没有采用则返回空数组。',
+      ...suppliedMaterials.map(({source, index}, i) => (i + 1) + '：' + source + '·第' + index + '段'),
+    ].join('\n') : '',
     `请生成本页的完整 JSON 详情。其中 layoutType / accentColor / themeMode 三字段按 system prompt 的决策表填写：`,
     `  - layoutType：从 hero / two-column / image-bleed / diagram-center / quote / table / bullet-list 七选一`,
     `  - accentColor：采用已确认主题强调色 ${mainAccentColor}`,
@@ -1003,8 +1007,14 @@ async function generateOnePageDetail({
   if (usedImageMotifs instanceof Set && String(finalImagePrompt || '').trim()) {
     usedImageMotifs.add(String(finalImagePrompt).slice(0, 15));
   }
+  const citedPassages = Array.isArray(parsed.sourceNumbers) ? [...new Set(parsed.sourceNumbers)]
+    .filter(number => Number.isSafeInteger(number) && number > 0 && number <= suppliedMaterials.length)
+    .slice(0, 5).map(number => suppliedMaterials[number - 1]) : [];
+  const summary = [page.summary, ...citedPassages.map(({ source, index }) => `〔来源：${source}·第${index}段〕`)]
+    .filter(Boolean).join(' ');
   return {
     courseTheme,
+    ...(summary ? { summary } : {}),
     _lineageMaterials: lineageMaterials,
     referenceReceipt: { version: 1, themeSource: courseTheme?.sourceName || '', themeFingerprint: courseTheme?.fingerprint || '', themeRules: courseTheme ? { layout: courseTheme.layout, density: courseTheme.density, marginPercent: courseTheme.marginPercent } : null, materialSources: suppliedMaterials, designSection: sourceDesignSection, status: '待核对', unmet: suppliedMaterials.length ? ['引用准确性与专业正确性待人工核对'] : ['本页无独立素材命中；仅依据上游设计，事实仍需核对'] },
     pageType: String(page.pageType || parsed.pageType),
