@@ -10,6 +10,8 @@ async function main() {
   let calls = 0;
   config.resolveProviderConfig = async () => ({ provider: 'moma', endpointId: model, apiKey: 'fixture-key' });
   let wrongDuration = false;
+  let badOrderOnce = false;
+  let repairedOrder = false;
   config.createAiClientByConfig = () => ({
     chatJson: async ({ userPrompt }) => {
       calls++;
@@ -21,12 +23,17 @@ async function main() {
         if (wrongDuration) minutes[0]--;
         const points = ['原文定位', '提交核验结论'].map((title, i) => ({ id: 'point-' + i, title,
           objective: '学员能演示' + title, difficulty: 2, estimateMinutes: 20,
-          prerequisiteIds: i ? ['point-0'] : [], sourceNumber: 1 }));
-        return { reason: '先看证据，再练习提交。', points,
-          lessons: minutes.map((m, i) => ({ title: points[i].title, minutes: m, activities: [
+          prerequisiteIds: i ? ['point-0'] : [], sourceNumber: i ? '1' : 1 }));
+        const lessons = minutes.map((m, i) => ({ title: points[i].title, minutes: m, activities: [
             { kind: 'explain', minutes: m - 10, pointIds: [points[i].id] },
             { kind: 'review', minutes: 10, pointIds: [points[i].id], evidence: '交一张核对单' },
-          ] })) };
+          ] }));
+        if (badOrderOnce) { lessons[0].activities.reverse(); badOrderOnce = false; }
+        if (turn.correction) {
+          assert.match(turn.correction, /先安排讲解/);
+          repairedOrder = true;
+        }
+        return { reason: '先看证据，再练习提交。', points, lessons };
       }
       assert.equal(turn.current.hours, 1);
       assert.equal(turn.course, 'Blueprint QA');
@@ -68,8 +75,10 @@ async function main() {
   assert.match((await start()).error, /先在备课助手/);
   await db.createArtifact({ notebookId: plannerCourse.id, type: 'course_context', stage: 'material', confirmed: true,
     status: 'confirmed', content: { courseGoal: '标注原文并核验' } });
+  badOrderOnce = true;
   const fixed = await start();
   assert(fixed.success, fixed.error);
+  assert(repairedOrder);
   assert.deepEqual(fixed.data.schedule.teachingPlan.lessons.map(item => item.minutes), [45, 45]);
   wrongDuration = true;
   assert.match((await start()).error, /固定课次时长/);
