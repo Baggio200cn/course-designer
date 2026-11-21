@@ -73,6 +73,11 @@ function register(ipcMain, getDeps) {
         .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
       if (confirmedSchedule?.content) {
         scheduleData = confirmedSchedule.content;
+        if (scheduleData.teachingPlan) {
+          require('../../services/teaching-plan-contract.service').bindToSchedule(
+            notebook.courseMaterials || [], scheduleData, scheduleData.teachingPlan
+          );
+        }
       }
 
       // AI 客户端

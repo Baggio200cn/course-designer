@@ -485,6 +485,7 @@ function buildScheduleHint(scheduleData, lessonNumber) {
     //   同一个病晚一站再犯——教训是：**上游修好的字段，要沿着链路逐站确认有没有被消费**。
     const _n = Number(lessonNumber) || 0;
     const _row = (scheduleData.schedule || []).find((r) => Number(r?.session) === _n) || null;
+    const basis = require('./teaching-plan-contract.service').basisForLesson(scheduleData.teachingPlan, _n);
     const rowLines = [];
     if (_row) {
       rowLines.push('', `### 本节在老师进度表里的原始记录（第 ${_n} 次课）—— 这是本节内容的唯一依据`);
@@ -511,6 +512,7 @@ function buildScheduleHint(scheduleData, lessonNumber) {
       scheduleData.experimentTopics?.length ? `实训类目：${scheduleData.experimentTopics.join(' / ')}` : '',
       scheduleData.objective ? `进度表的整体目标：${scheduleData.objective}` : '',
       ...rowLines,
+      basis ? '## 老师确认的本节知识点、出处和验收安排\n' + JSON.stringify(basis) : '',
     ].filter(Boolean).join('\n');
   }
   return '';

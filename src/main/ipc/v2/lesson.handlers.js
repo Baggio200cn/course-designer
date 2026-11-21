@@ -641,6 +641,7 @@ function register(ipcMain, getDeps) {
         ? await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId))
         : await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
+      const sourceMaterials = notebook.courseMaterials || [];
       // 2026-09-09：内容素材参考是事实源，与备课空间素材同池（形式源不并入）。只在内存中合并，不写回库
       try {
         const _wf = typeof db.getWorkflowState === 'function' ? await db.getWorkflowState(notebookId) : null;
@@ -689,7 +690,7 @@ function register(ipcMain, getDeps) {
       if (lessonMinutesPerHour <= 0) {
         return stop('LECTURE_PREPARATION_BLOCKED', '笔记本未设置"1 学时分钟数"（minutesPerHour）。请在创建/编辑笔记本时填写学校标准（如 40 / 45 / 50）。');
       }
-      const preparation = await preparationService.prepareAsync({notebook,artifacts:allArtifacts,lessonNumber:Number(_ln),speechOptions:payload.speechOptions});
+      const preparation = await preparationService.prepareAsync({notebook,artifacts:allArtifacts,lessonNumber:_ln,sourceMaterials,speechOptions:payload.speechOptions});
       if (preparation.blocking.length) return stop('LECTURE_PREPARATION_BLOCKED', preparation.blocking.join('；'), { preparation });
       if (payload.preparationFingerprint && payload.preparationFingerprint !== preparation.sourceFingerprint)
         return stop('LECTURE_SOURCE_CHANGED', '本节课件或素材已变化，请刷新讲稿框架后再生成。');
@@ -820,6 +821,7 @@ function register(ipcMain, getDeps) {
         ? await ensureNotebookWorkspaceState(await db.getNotebookById(notebookId))
         : await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
+      const sourceMaterials = notebook.courseMaterials || [];
       // 2026-09-09：内容素材参考是事实源，与备课空间素材同池（形式源不并入）。只在内存中合并，不写回库
       try {
         const _wf = typeof db.getWorkflowState === 'function' ? await db.getWorkflowState(notebookId) : null;
@@ -837,7 +839,7 @@ function register(ipcMain, getDeps) {
       const lt = require('../../services/lecture-topic.service');
       const prepService = require('../../services/lecture-preparation.service');
       const _arts = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId }) : [];
-      const preparation = await prepService.prepareAsync({notebook,artifacts:_arts,lessonNumber:Number(lessonMeta.lessonNumber)});
+      const preparation = await prepService.prepareAsync({notebook,artifacts:_arts,lessonNumber:Number(lessonMeta.lessonNumber),sourceMaterials});
       if (preparation.blocking.length) return {success:false,error:preparation.blocking.join('；')};
       const previousLecture = require('../../services/lecture-context.service').boundLecture(_arts, payload, lessonMeta.lessonNumber);
       const savedPreparation = previousLecture?.metadata?.lecturePreparation;

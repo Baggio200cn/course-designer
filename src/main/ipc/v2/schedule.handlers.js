@@ -18,6 +18,7 @@ const path = require('path');
 const { isDeepStrictEqual } = require('node:util');
 const { dialog } = require('../../host/electron');
 const scheduleSvc = require('../../services/schedule.service');
+const teachingPlan = require('../../services/teaching-plan-contract.service');
 const { resolveProviderConfig, createAiClientByConfig } = require('../../api/provider-config');
 const { exportScheduleWord } = require('../../export/schedule-word');
 const { renameInfo } = require('../../export/write-safe');
@@ -62,10 +63,14 @@ function register(ipcMain, getDeps) {
           a.type === 'course_context' && a.confirmed && a.status !== 'deleted')
           .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
         const handoff = handoffService.validateCurrent(contexts[0], notebook);
+        const plan = artifact.content.teachingPlan;
+        const lessonBasis = plan && teachingPlan.basisForLesson(
+          teachingPlan.bindToSchedule(notebook.courseMaterials || [], artifact.content, plan), session
+        );
         const input = { course: notebook.name, approvedBasis: handoff ? handoffService.toReference(handoff) : {
           goal: contexts[0]?.content?.courseGoal || notebook.description || '',
           chapters: (contexts[0]?.content?.chapters || []).map(c => ({ title: c.title, hours: c.hours }))
-        }, current: { content: row.content, method: row.method, hours: row.hours },
+        }, lessonBasis, current: { content: row.content, method: row.method, hours: row.hours },
           priorSuggestion: priorSuggestion ? {
             content: String(priorSuggestion.content || '').slice(0, 1200),
             method: String(priorSuggestion.method || '').slice(0, 1200)
@@ -80,7 +85,11 @@ function register(ipcMain, getDeps) {
         }
         const fresh = await db.getArtifactById(artifact.id);
         if (!isDeepStrictEqual(fresh?.content, artifact.content)) return { success: false, error: '课表刚发生变化，请基于最新版本重新提出要求。' };
-        if (handoff) handoffService.validateCurrent(contexts[0], await db.getNotebookById(notebookId));
+        if (handoff || plan) {
+          const latestBook = await db.getNotebookById(notebookId);
+          if (handoff) handoffService.validateCurrent(contexts[0], latestBook);
+          if (plan) teachingPlan.bindToSchedule(latestBook.courseMaterials || [], artifact.content, plan);
+        }
         return { success: true, data: { session: Number(session), before: input.current,
           after: { content: proposal.content.trim(), method: proposal.method.trim() }, reason: proposal.reason.trim(),
           model: config.endpointId } };
@@ -413,13 +422,22 @@ function register(ipcMain, getDeps) {
         if (!current || current.type !== 'schedule_table' || Number(current.notebookId) !== notebookId || current.status === 'deleted') {
           return { success: false, error: '找不到本课程的教学进度表。' };
         }
+        const plan = schedule.teachingPlan ?? current.content?.teachingPlan;
+        if (plan) normalized.teachingPlan = teachingPlan.bindToSchedule(notebook.courseMaterials || [], normalized, plan);
         const metadata = { ...current.metadata };
         if (current.status === 'confirmed') {
-          try { metadata.scheduleBeforeEdit = scheduleSvc.normalizeFromUserEdit(current.content, ctx); }
+          try {
+            metadata.scheduleBeforeEdit = scheduleSvc.normalizeFromUserEdit(current.content, ctx);
+            if (current.content.teachingPlan) metadata.scheduleBeforeEdit.teachingPlan = current.content.teachingPlan;
+          }
           catch (_) { delete metadata.scheduleBeforeEdit; }
         }
-        artifact = await db.updateArtifact(artifactId, { content: normalized, status: 'draft', metadata });
+        const { version } = require('../../services/artifact-revision.service');
+        artifact = await db.updateArtifact(artifactId, {
+          content: normalized, status: 'draft', metadata, ...(plan ? { confirmed: false } : {}),
+        }, { expectedRevision: version(current) });
       } else {
+        if (schedule.teachingPlan) normalized.teachingPlan = teachingPlan.bindToSchedule(notebook.courseMaterials || [], normalized, schedule.teachingPlan);
         artifact = await db.createArtifact({
           notebookId,
           type: 'schedule_table',
@@ -541,7 +559,8 @@ function register(ipcMain, getDeps) {
         }
       }
 
-      if (homeworkLessons.length) {
+      const markHomework = async () => {
+        if (!homeworkLessons.length) return;
         const { getArtifactLessonNumber } = require('../../v2/artifact-lesson');
         const affected = (await db.listArtifacts({ notebookId })).filter(item =>
           item.status !== 'deleted' && (item.stage === 'report' ||
@@ -551,14 +570,26 @@ function register(ipcMain, getDeps) {
             dirty: true, dirtyReason: 'schedule-homework-count-changed', dirtyAt: new Date().toISOString(),
           }, { expectedRevision: version(item) });
         }
-      }
-
-      const artifact = await db.updateArtifact(artifactId, {
-        ...(scheduleBeforeEdit ? { metadata } : {}),
-        confirmed: true,
-        status: 'confirmed',
-        confirmedAt: new Date().toISOString(),
-      }, current ? { expectedRevision: version(current) } : undefined);
+      };
+      const confirm = async () => {
+        if (current?.content?.teachingPlan) {
+          const notebook = await db.getNotebookById(notebookId);
+          teachingPlan.bindToSchedule(notebook.courseMaterials || [], current.content, current.content.teachingPlan);
+        }
+        await markHomework();
+        return db.updateArtifact(artifactId, {
+          ...(scheduleBeforeEdit ? { metadata } : {}),
+          confirmed: true,
+          status: 'confirmed',
+          confirmedAt: new Date().toISOString(),
+        }, current ? { expectedRevision: version(current) } : undefined);
+      };
+      const artifact = current?.content?.teachingPlan && db.kind === 'pg'
+        ? await db._tx(async query => {
+            await query('SELECT id FROM notebooks WHERE tenant=$1 AND id=$2 FOR UPDATE', [db.tenant, notebookId]);
+            return confirm();
+          })
+        : await confirm();
 
       // v4.3.3 Codex #5：上游 schedule 改 → 整条下游链全标 dirty
       if (typeof db.markDownstreamDirty === 'function' && (scopedLessons === null || scopedLessons.length)) {
@@ -650,7 +681,9 @@ function register(ipcMain, getDeps) {
             hoursPerSession: Number(nb?.hoursPerSession) || Number(scheduleContent.header?.hoursPerSession) || 0,
             minutesPerHour: Number(nb?.minutesPerHour) || Number(scheduleContent.header?.minutesPerHour) || 0,  // T8
           };
+          const plan = scheduleContent.teachingPlan;
           scheduleContent = scheduleSvc.normalizeFromUserEdit(scheduleContent, ctx);
+          if (plan) scheduleContent.teachingPlan = plan;
         } catch (e) {
           console.warn('[v2:getScheduleData] T6 normalize 失败（回退原数据，不阻塞）:', e.message);
         }
