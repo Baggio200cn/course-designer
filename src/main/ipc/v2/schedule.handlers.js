@@ -577,7 +577,7 @@ function register(ipcMain, getDeps) {
           teachingPlan.bindToSchedule(notebook.courseMaterials || [], current.content, current.content.teachingPlan);
         }
         await markHomework();
-        return db.updateArtifact(artifactId, {
+        return await db.updateArtifact(artifactId, {
           ...(scheduleBeforeEdit ? { metadata } : {}),
           confirmed: true,
           status: 'confirmed',
