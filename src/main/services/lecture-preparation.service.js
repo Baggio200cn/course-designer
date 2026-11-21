@@ -76,12 +76,20 @@ function scheduleTiming(artifacts, lessonNumber) {
 function timingMismatch(timingBasis, budget) {
   return timingBasis && budget.totalMinutes != null && Math.abs(budget.totalMinutes - timingBasis.minutes) > 0.01;
 }
-function buildPreparation({ notebook, artifacts, lessonNumber, speechOptions }, retrievedPages) {
+function buildPreparation({ notebook, artifacts, lessonNumber, speechOptions, sourceMaterials = notebook?.courseMaterials || [] }, retrievedPages) {
   const ppt = latest(artifacts, 'ppt_outline', lessonNumber);
   const design = latest(artifacts, 'design_doc', lessonNumber);
   const pages = list(ppt?.content?.pptPages).length ? ppt.content.pptPages : list(ppt?.content?.pages);
   const plan=materialPlan(notebook,artifacts,lessonNumber), materials=plan.materials;
   const blocking = [];
+  const lectureContext = require('./lecture-context.service');
+  const schedule = lectureContext.latest(artifacts, 'schedule_table');
+  if (schedule?.content?.teachingPlan) {
+    try {
+      if (!lectureContext.valid(schedule)) throw Error('请重新确认含知识点安排的课程蓝图。');
+      require('./teaching-plan-contract.service').bindToSchedule(sourceMaterials, schedule.content, schedule.content.teachingPlan);
+    } catch (error) { blocking.push(error.message); }
+  }
   if (!ppt || !pages.length) blocking.push('本节还没有课件，请先生成并确认本节课件。');
   else if (!isArtifactConfirmed(ppt) || ppt.dirty) blocking.push('本节课件尚未确认或上游已变，请先审阅并重新确认课件。');
   if (!design || !isArtifactConfirmed(design) || design.dirty) blocking.push('本节教学设计尚未确认或需要复核。');
@@ -96,7 +104,6 @@ function buildPreparation({ notebook, artifacts, lessonNumber, speechOptions }, 
       sources, retrievalMode:Object.values(hits).some(h=>h.receipt?.mode==='hybrid')?'hybrid':'keyword', status: hasKnowledge ? 'retrieved' : 'missing',
       request: hasKnowledge ? '' : `请补充“${text(p.title) || content[0] || '本页主题'}”的概念定义、步骤或可核对实例（教材节选、操作手册正文或官方资料链接）；案例和边界约束不能代替缺失的知识正文。` };
   });
-  const lectureContext = require('./lecture-context.service');
   const timingBasis = scheduleTiming(artifacts, lessonNumber);
   const sourceFingerprint = hash({ ...(timingBasis ? { timingBasis } : {}), courseFacts:notebook?.courseFacts || null, context:require('./lecture-context.service').build({notebook,artifacts,lessonNumber}), ppt: { id:ppt?.id, content:require('./product-lineage.service').withoutReceipts(ppt?.content), confirmed:ppt?.confirmed, dirty:ppt?.dirty }, design: { id:design?.id, content:require('./product-lineage.service').withoutReceipts(design?.content), confirmed:design?.confirmed, dirty:design?.dirty }, materials:materials.map(m => ({name:m.fileName,text:m.text,tags:library.deriveTags(m)})), dependencies:plan.dependencies,warnings:plan.warnings,evidence:outline.map(p=>({pageNumber:p.pageNumber,sources:p.sources})) });
   const speechBudget = require('./lecture-speech-budget.service').build(design?.content || {}, speechOptions);
@@ -176,12 +183,13 @@ function render(preparation) {
 async function load(db, notebookId, lessonNumber) {
   const notebook = await db.getNotebookById(Number(notebookId));
   if (!notebook) throw new Error('课程不存在');
+  const sourceMaterials = notebook.courseMaterials || [];
   const artifacts = await db.listArtifacts({ notebookId:Number(notebookId) });
   if (typeof db.getWorkflowState === 'function') {
     const wf = await db.getWorkflowState(Number(notebookId));
     if (wf) notebook.courseMaterials = require('./source-contract.service').mergeCourseMaterials(notebook.courseMaterials, wf);
   }
-  return { notebook, artifacts, preparation:await prepareAsync({notebook,artifacts,lessonNumber}) };
+  return { notebook, artifacts, preparation:await prepareAsync({notebook,artifacts,lessonNumber,sourceMaterials}) };
 }
 // This receipt describes retrieval completeness, never semantic correctness.
 function retrievalReceipt(preparation) {

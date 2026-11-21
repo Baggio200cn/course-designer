@@ -36,6 +36,7 @@ function buildDetails({ notebook = {}, artifacts = [], lessonNumber }) {
   const schedule = latest(artifacts, 'schedule_table');
   const rows = valid(schedule) ? list(schedule.content?.schedule) : [];
   const current = rows.find(r => Number(r.session) === ln);
+  const teachingBasis = current && require('./teaching-plan-contract.service').basisForLesson(schedule.content.teachingPlan, ln);
   let linksText = '衔接待核对：没有有效的当前进度表课次记录。';
   if (current) {
     const links = [];
@@ -62,7 +63,12 @@ function buildDetails({ notebook = {}, artifacts = [], lessonNumber }) {
     adoptedRef: notebook.normPackRef ? { id: notebook.normPackRef.id, version: notebook.normPackRef.version } : null,
     contextPolicy, normText: norms, preferenceText: prefs,
   };
-  return { text: [contextPolicy.replace('{{LESSON_LINKS}}', () => linksText), norms, prefs].filter(Boolean).join('\n\n'), rules };
+  const teachingText = teachingBasis ? [
+    '## 老师确认的本节知识点、出处与验收活动',
+    JSON.stringify(teachingBasis),
+    '按活动计划讲解、示范、练习或复核。发现课件有遗漏时，说明应补讲的知识点和出处。',
+  ].join('\n') : '';
+  return { text: [contextPolicy.replace('{{LESSON_LINKS}}', () => linksText), teachingText, norms, prefs].filter(Boolean).join('\n\n'), rules };
 }
 function build(args) { return buildDetails(args).text; }
 // These sources have already passed preparation's role/dependency selection.

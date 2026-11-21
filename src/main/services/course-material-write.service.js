@@ -17,6 +17,14 @@ function fingerprint(materials) {
   return crypto.createHash('sha256').update(JSON.stringify(canonical(source))).digest('hex');
 }
 const localQueues = new WeakMap();
+async function withNotebookLock(db, notebookId, operation) {
+  if (db.kind !== 'pg') return operation();
+  return db._tx(async query => {
+    await query('SELECT id FROM notebooks WHERE tenant=$1 AND id=$2 FOR UPDATE', [db.tenant, notebookId]);
+    return operation();
+  });
+}
+
 async function mutate(db, notebookId, transform, beforeCommit = null) {
   if (!Number.isSafeInteger(notebookId) || notebookId <= 0) fail('BAD_ARGS', '素材保存参数无效。');
   const write = async () => {
@@ -29,10 +37,7 @@ async function mutate(db, notebookId, transform, beforeCommit = null) {
     await db.updateNotebook(notebookId, { courseMaterials: materials, courseMaterialVersions });
     return { notebook: nb, materials, fingerprint: fingerprint(materials) };
   };
-  if (db.kind === 'pg') return db._tx(async q => {
-    await q('SELECT id FROM notebooks WHERE tenant=$1 AND id=$2 FOR UPDATE', [db.tenant, notebookId]);
-    return write();
-  });
+  if (db.kind === 'pg') return withNotebookLock(db, notebookId, write);
   // Desktop store has no SQL transaction; serialize calls on its single store instance.
   const prior = localQueues.get(db) || Promise.resolve();
   const operation = prior.catch(() => {}).then(write);
@@ -70,4 +75,4 @@ async function append(db, notebookId, material) {
   // Long-running URL extraction must append to the pool at commit time.
   return mutate(db, notebookId, current => [...current, ...withStorageDates(current, [material])]);
 }
-module.exports = { fingerprint, replace, append, initialize: materials => withStorageDates([], materials) };
+module.exports = { fingerprint, replace, append, withNotebookLock, initialize: materials => withStorageDates([], materials) };
