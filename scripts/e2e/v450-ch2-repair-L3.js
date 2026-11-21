@@ -16,7 +16,7 @@ const { ArkCourseClient } = R('src/main/api/ark-course-client');
 
 const USER_DATA = 'C:/Users/Zhaol/AppData/Roaming/驭课 Agent';
 const OUT_DIR = 'C:/Users/Zhaol/Desktop/v4.5.0版本测试集/_产物暂存/3_教学课件PPT';
-const API_KEY = '3cfb5c8c-4c94-43f7-895d-ec89fdb228cc';
+const API_KEY = require('../dev-api-key').devApiKey();
 const TEXT_EP = 'ep-20260429110329-cgh4p';
 const COURSE = '机器视觉技术（第2章·光学与成像基础）';
 const L = { ln: 3, topic: '工业相机与传感器·实训三相机参数实操', theoryHours: 1, practiceHours: 1 };

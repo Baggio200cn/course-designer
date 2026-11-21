@@ -35,7 +35,7 @@ const { exportReportWord } = R('src/main/export/report-export');
 const USER_DATA = 'C:/Users/Zhaol/AppData/Roaming/驭课 Agent';
 const OUT = 'C:/Users/Zhaol/Desktop/驭课吕老师真测-0613';
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const API_KEY = '3cfb5c8c-4c94-43f7-895d-ec89fdb228cc';
+const API_KEY = require('../dev-api-key').devApiKey();
 const TEXT_EP = 'ep-20260429110329-cgh4p';   // 备用文本端点（主端点曾被 burst 保护）
 const COURSE = '服装产品传播';
 

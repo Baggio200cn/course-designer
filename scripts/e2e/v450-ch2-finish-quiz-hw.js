@@ -1,3 +1,4 @@
+require('../ark-direct-authorization')('v450-ch2-finish-quiz-hw.js');
 'use strict';
 /**
  * v450-ch2-finish-quiz-hw.js — 补齐 quiz_set/homework_set 落库（解锁 report 的最后两块）
@@ -17,7 +18,7 @@ const { exportHomeworkWord } = R('src/main/export/homework-word');
 const USER_DATA = 'C:/Users/Zhaol/AppData/Roaming/驭课 Agent';
 const QUIZ_DIR = 'C:/Users/Zhaol/Desktop/v4.5.0版本测试集/合格素材/5_在线测验';
 const HW_DIR = 'C:/Users/Zhaol/Desktop/v4.5.0版本测试集/合格素材/6_课后作业';
-const API_KEY = '3cfb5c8c-4c94-43f7-895d-ec89fdb228cc';
+const API_KEY = require('../dev-api-key').devApiKey();
 const TEXT_EP = 'ep-20260429110329-cgh4p';
 const COURSE = '机器视觉技术（第2章·光学与成像基础）';
 const TOPICS = {

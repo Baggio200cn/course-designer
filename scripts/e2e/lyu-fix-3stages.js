@@ -32,7 +32,7 @@ const SCRIPTS_DIR = 'C:/Users/Zhaol/Desktop/吕老师素材-解压/教学讲稿/
 const STD = 'C:/Users/Zhaol/Desktop/服装产品传播_课程标准_2026年5月更新测试稿件001.docx';
 const TMP_UD = 'C:/Users/Zhaol/AppData/Local/Temp/yk-test-userdata';
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const API_KEY = '3cfb5c8c-4c94-43f7-895d-ec89fdb228cc';
+const API_KEY = require('../dev-api-key').devApiKey();
 // 主文本端点 ep-m-...k629s 被账号级 burst 保护持续限流（30min 静默未解除）；
 // 改用备用文本端点 lecture_formal（已探针确认可用）继续真实生成。
 const TEXT_EP = 'ep-20260429110329-cgh4p';

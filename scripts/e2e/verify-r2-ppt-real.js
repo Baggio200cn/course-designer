@@ -13,7 +13,7 @@ const { ArkCourseClient } = R('src/main/api/ark-course-client');
 const { generatePptPlanV2 } = R('src/main/script/ppt-pipeline-v2');
 const gate = R('scripts/verify-delivery-gate');
 
-const API_KEY = '3cfb5c8c-4c94-43f7-895d-ec89fdb228cc';
+const API_KEY = require('../dev-api-key').devApiKey();
 const TEXT_EP = 'ep-20260429110329-cgh4p';
 const DB_PATH = 'C:/Users/Zhaol/AppData/Roaming/驭课 Agent/course-designer-data.json';
 const NB = 1781286944209, LESSON = 1;

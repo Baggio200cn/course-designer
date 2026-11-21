@@ -25,7 +25,7 @@ const SCRIPT_TXT = `${BASE}/04_课堂讲稿/_讲稿正文.txt`;
 const PPTX = `${BASE}/03_教学课件/门店陈列传播核心逻辑.pptx`;
 
 // 内置默认 Ark 配置（db-simple._defaultArkSettings · 交付测试用）
-const API_KEY = '3cfb5c8c-4c94-43f7-895d-ec89fdb228cc';
+const API_KEY = require('../dev-api-key').devApiKey();
 const ENDPOINT = 'ep-m-20260327105914-k629s';
 
 // 判断题干/解析是否真的来自本节讲稿核心内容（出现这些关键词即视为"贴合讲稿"）

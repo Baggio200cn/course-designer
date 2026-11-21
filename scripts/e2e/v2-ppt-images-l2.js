@@ -1,5 +1,6 @@
 // L2 PPT 配图生成（直接调 ARK images/generations）+ 重新导出 .pptx
 'use strict';
+require('../ark-direct-authorization')('v2-ppt-images-l2.js');
 const fs = require('fs');
 const path = require('path');
 const https = require('https');

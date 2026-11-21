@@ -9,8 +9,14 @@
  */
 'use strict';
 
-const apiKey = '3cfb5c8c-4c94-43f7-895d-ec89fdb228cc';
-const endpoint = 'ep-m-20260327105914-k629s';
+require('./ark-direct-authorization')('test-ark-fetch.js');
+
+const apiKey = String(process.env.YUKE_ARK_TEST_API_KEY || '').trim();
+const endpoint = String(process.env.YUKE_ARK_TEST_ENDPOINT || '').trim();
+if (!apiKey || !endpoint) {
+  console.error('请配置本次诊断专用的 YUKE_ARK_TEST_API_KEY 和 YUKE_ARK_TEST_ENDPOINT。');
+  process.exit(2);
+}
 const url = 'https://ark.cn-beijing.volces.com/api/v3/chat/completions';
 
 const concurrent = process.argv.includes('--concurrent');

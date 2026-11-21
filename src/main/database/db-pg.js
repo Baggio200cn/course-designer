@@ -158,27 +158,6 @@ class DatabaseManagerPg {
     throw new Error('[db-pg] _writeData 已不存在：数据已迁到 Postgres，请改用具体方法');
   }
 
-  // 2026-05-17 v4.2.0：内置默认 API 配置（与 db-simple 逐字一致）
-  _defaultArkSettings() {
-    const apiKey = '3cfb5c8c-4c94-43f7-895d-ec89fdb228cc';
-    const apiKeyB64 = Buffer.from(apiKey, 'utf8').toString('base64');
-    const ts = new Date().toISOString();
-    return {
-      api_key_ark: apiKeyB64,
-      api_key_ark_encrypted: true,
-      api_key_ark_updated_at: ts,
-      api_key_ark_endpoint_text: 'ep-m-20260327105914-k629s',
-      api_key_ark_endpoint_text_updated_at: ts,
-      api_key_ark_endpoint_lecture_formal: 'ep-20260429110329-cgh4p',
-      api_key_ark_endpoint_lecture_formal_updated_at: ts,
-      api_key_ark_endpoint_image: 'ep-20260302101322-8p5dc',
-      api_key_ark_endpoint_image_updated_at: ts,
-      api_key_ark_endpoint_video: 'ep-m-20260405031807-s6htf',
-      api_key_ark_endpoint_video_updated_at: ts,
-      api_key_ark_model_text_default: 'doubao_text',
-    };
-  }
-
   // ═══════════════════════════════════════════════════════════════
   //  内部：就绪（建表 + 首装种子）、事务、行读写
   // ═══════════════════════════════════════════════════════════════
@@ -202,7 +181,6 @@ class DatabaseManagerPg {
     const defaults = {
       app_version: '4.2.0',
       first_run: '1',
-      ...this._defaultArkSettings(),
     };
     await client.transaction(async (q) => {
       for (const [key, value] of Object.entries(defaults)) {

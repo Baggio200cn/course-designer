@@ -70,27 +70,6 @@ class DatabaseManager {
     this.initDatabase();
   }
 
-  // 2026-05-17 v4.2.0：内置默认 API 配置（火山引擎 Ark，老师装包即可用）
-  _defaultArkSettings() {
-    const apiKey = '3cfb5c8c-4c94-43f7-895d-ec89fdb228cc';
-    const apiKeyB64 = Buffer.from(apiKey, 'utf8').toString('base64');
-    const ts = new Date().toISOString();
-    return {
-      api_key_ark: apiKeyB64,
-      api_key_ark_encrypted: true,
-      api_key_ark_updated_at: ts,
-      api_key_ark_endpoint_text: 'ep-m-20260327105914-k629s',
-      api_key_ark_endpoint_text_updated_at: ts,
-      api_key_ark_endpoint_lecture_formal: 'ep-20260429110329-cgh4p',
-      api_key_ark_endpoint_lecture_formal_updated_at: ts,
-      api_key_ark_endpoint_image: 'ep-20260302101322-8p5dc',
-      api_key_ark_endpoint_image_updated_at: ts,
-      api_key_ark_endpoint_video: 'ep-m-20260405031807-s6htf',
-      api_key_ark_endpoint_video_updated_at: ts,
-      api_key_ark_model_text_default: 'doubao_text',
-    };
-  }
-
   // 鍒濆鍖栨暟鎹簱
   initDatabase() {
     if (!fs.existsSync(this.dbPath)) {
@@ -109,8 +88,6 @@ class DatabaseManager {
         settings: {
           app_version: '4.2.0',
           first_run: '1',
-          // 2026-05-17 v4.2.0：首装即注入老师可立刻测试的默认 API 配置
-          ...this._defaultArkSettings(),
         }
       };
       // D8b 加固（2026-07-14）：existsSync 在文件被杀软/云盘瞬时锁住时可能误报"不存在"。

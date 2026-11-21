@@ -31,7 +31,7 @@ const FILES = [
   '服装产品传播-讲稿-第 10 节·快闪店陈列设计方案.docx',
 ];
 const OUT_DIR = 'C:/Users/Zhaol/Desktop/吕老师4节-测验作业核验';
-const API_KEY = '3cfb5c8c-4c94-43f7-895d-ec89fdb228cc';
+const API_KEY = require('../dev-api-key').devApiKey();
 const ENDPOINT = 'ep-m-20260327105914-k629s';
 const COURSE = '服装产品传播';
 
