@@ -44,6 +44,36 @@ function register(ipcMain, getDeps) {
         return { success: false, error: 'Notebook not found' };
       }
 
+      if (payload.blueprintDraft) {
+        const { instruction = '', previousOutline = '' } = payload.blueprintDraft;
+        if (typeof instruction !== 'string' || instruction.length > 1800) throw Error('请把排课要求写在 1800 字以内。');
+        if (typeof previousOutline !== 'string' || previousOutline.length > 2400) throw Error('上一稿摘要超过长度，请重新读取蓝图。');
+        const prep = require('../../services/preparation-handoff.service');
+        const { version } = require('../../services/artifact-revision.service');
+        const writes = require('../../services/course-material-write.service');
+        const blueprintContext = async () => (await db.getArtifactsByNotebook(notebookId))
+          .filter(item => item.type === 'course_context' && item.confirmed && !item.dirty && item.status !== 'deleted')
+          .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt) || Number(b.id) - Number(a.id))[0];
+        const approved = await blueprintContext();
+        if (!approved) throw Error('请先在备课助手中确认用于排课的资料和目标。');
+        const handoff = prep.validateCurrent(approved, notebook);
+        const config = await resolveProviderConfig({ db, purpose: 'schedule' });
+        if (config.provider !== 'moma' || !/^kimi(?:[-_]|$)/i.test(config.endpointId || '') || !config.apiKey) {
+          throw Error('蓝图助手还没有可用的 Kimi 排课模型。请联系管理员开通。');
+        }
+        const result = await require('../../services/blueprint-draft.service').draft({
+          notebook, handoff, instruction: instruction.trim(), previousOutline, client: createAiClientByConfig(config),
+        });
+        const latest = await db.getNotebookById(notebookId);
+        const latestContext = await blueprintContext();
+        if (!latest || !latestContext || version(approved) !== version(latestContext) ||
+            writes.fingerprint(notebook.courseMaterials || []) !== writes.fingerprint(latest?.courseMaterials || []) ||
+            ['totalHours', 'hoursPerSession', 'minutesPerHour'].some(field => notebook[field] !== latest?.[field])) {
+          throw Error('起草时课程资料或课时已变化，请刷新并重新起草。');
+        }
+        return { success: true, data: result };
+      }
+
       if (payload.blueprintRevision) {
         const { artifactId, session, instruction, priorSuggestion } = payload.blueprintRevision;
         if (typeof instruction !== 'string' || !instruction.trim() || instruction.length > 1800 || !Number.isSafeInteger(Number(session))) {
@@ -645,9 +675,26 @@ function register(ipcMain, getDeps) {
     try {
       if (!db) throw new Error('Database not initialized');
 
-      const id = Number(notebookId);
+      const id = Number(notebookId?.notebookId ?? notebookId);
       if (!Number.isFinite(id) || id <= 0) {
         return { success: false, error: 'notebookId 无效' };
+      }
+      if (notebookId?.knowledgeCandidates === true) {
+        const notebook = await db.getNotebookById(id);
+        if (!notebook) return { success: false, error: '找不到本课程。' };
+        const materials = notebook.courseMaterials || [];
+        const draftIds = [...new Set(materials.map(material => Number(material.materialUnderstanding?.draftId)).filter(Number.isSafeInteger))];
+        const drafts = await Promise.all(draftIds.map(async draftId => await db.getArtifactById(draftId)));
+        return { success: true, data: teachingPlan.knowledgeCandidates(materials, drafts.filter(draft => Number(draft?.notebookId) === id)) };
+      }
+      if (notebookId?.knowledgeDraft) {
+        const notebook = await db.getNotebookById(id);
+        const artifact = await db.getArtifactById(Number(notebookId.artifactId));
+        if (!notebook || !artifact || artifact.type !== 'schedule_table' ||
+            Number(artifact.notebookId) !== id || artifact.status === 'deleted') {
+          return { success: false, error: '请先保存本课程的教学进度表。' };
+        }
+        return { success: true, data: teachingPlan.draftFromSelections(notebook.courseMaterials || [], artifact.content, notebookId.knowledgeDraft) };
       }
 
       // 取最新的 schedule_table artifact

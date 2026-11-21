@@ -24,11 +24,24 @@ async function read(db, p, snapshot = null) {
       title: a?.title || label, state: !a ? '尚未生成' : a.dirty ? '上游已改，需重新确认' : usable ? '已确认' : '待确认',
       content: usable ? a.content : null };
   });
+  let blueprint = null;
+  let blueprintError = '';
+  try {
+    blueprint = require('./teaching-plan-contract.service').readLessonBlueprint(artifacts, notebook.courseMaterials || [], lessonNumber);
+  } catch (error) {
+    if (!error.code) throw error;
+    blueprintError = error.message;
+  }
+  if (blueprint || blueprintError) {
+    sources.unshift({ type: 'schedule_table', label: '课程蓝图', id: blueprint?.artifact.id || null,
+      version: blueprint?.version || null, usable: Boolean(blueprint), title: '本节知识点与教学活动',
+      state: blueprintError || '已确认', content: blueprint?.lesson || null });
+  }
   const target = latest(inLesson.filter(a => a.type === 'video_prompt')) || null;
   const session = latest(inLesson.filter(a => a.type === 'micro_planner_session')) || null;
   const sourceVersion = hash(sources.map(({ type, id, version: v, usable }) => [type, id, v, usable]));
   const clip = latest(inLesson.filter(a=>a.type==='micro_planner_clip')) || null;
-  return { notebookId, lessonNumber, notebook, sources, target, session, sourceVersion, clip,
+  return { notebookId, lessonNumber, notebook, sources, target, session, sourceVersion, clip, blueprint, blueprintError,
     targetVersion: target ? version(target) : null };
 }
 function confirmedComposite(page, notebookId) {
@@ -99,6 +112,7 @@ async function chat(db, p, client, runtime = {}) {
   if ((p.sessionVersion || null) !== (before.session ? version(before.session) : null)) throw new Error('对话已更新，请刷新再继续');
   const message = text(p.message, '讨论要求', 4000);
   const mode = p.mode === 'plan' ? 'plan' : p.mode === 'agent' ? 'agent' : 'discuss';
+  if (before.blueprintError) throw new Error(before.blueprintError);
   if (mode === 'plan' && !before.sources.filter(s => ['ppt_outline', 'lecture_final'].includes(s.type)).every(s => s.usable)) throw new Error('请先确认本节课件与讲稿，再生成制作包');
   const durationSec = Number(p.durationSec) || 60;
   if (![30, 45, 60, 90].includes(durationSec)) throw new Error('片头时长无效');

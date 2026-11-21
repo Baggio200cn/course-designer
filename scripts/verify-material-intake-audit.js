@@ -43,7 +43,17 @@ async function main() {
   } };
   const before = await service.state(db, { notebookId: nb.id });
   assert(before.needsAudit);
+  const jobs = require('../src/main/jobs/job-store');
+  const { job } = await jobs.enqueue({ tenant: db.tenant, channel: 'v2:runMaterialIntakeAudit', payload: { notebookId: nb.id } });
+  await jobs.cancel(job.id, db.tenant);
+  await db.createArtifact({ notebookId: nb.id, type: service.REPORT, stage: 'material',
+    content: { auditKey: before.auditKey, state: 'running' }, metadata: { jobId: job.id } });
+  const interrupted = await service.state(db, { notebookId: nb.id });
+  assert.equal(interrupted.report.state, 'failed');
+  assert.equal(interrupted.report.jobId, job.id);
   await Promise.all([service.run(db, { notebookId: nb.id, auditKey: before.auditKey }, client), service.run(db, { notebookId: nb.id, auditKey: before.auditKey }, client)]);
+  assert.equal(calls, 0, 'terminal jobs with a running report require an explicit retry');
+  await Promise.all([service.run(db, { notebookId: nb.id, auditKey: before.auditKey, retry: true }, client), service.run(db, { notebookId: nb.id, auditKey: before.auditKey, retry: true }, client)]);
   const complete = await service.state(db, { notebookId: nb.id });
   assert.equal(complete.report.state, 'complete'); assert.equal(complete.report.irrelevant[0].materialId, 'irrelevant');
   assert(complete.report.irrelevant[0].citations[0].excerpt.includes('煎鱼'));
@@ -52,6 +62,16 @@ async function main() {
   assert(service.sourceLinks(pool).some(item => item.status === 'declared-original-not-read-not-verified'));
   assert.equal(complete.report.links[0].status, 'read-extracted-text-not-verified'); assert.equal(complete.report.links[0].verified, false);
   const count = calls;
+  const conflictIndex = complete.report.conflicts.findIndex(item => item.question.includes('120分钟'));
+  const selected = await service.decide(db, { notebookId: nb.id, reportId: complete.reportId,
+    action: 'choose-conflict-source', conflictIndex, materialId: 'relevant' });
+  assert.equal(selected.report.conflictSelections[conflictIndex], 'relevant');
+  assert.equal(selected.auditKey, before.auditKey);
+  assert.equal(calls, count);
+  const choices = (await db.getNotebookById(nb.id)).courseMaterials.find(item => item.id === 'relevant').teachingConflictChoices;
+  assert(Object.values(choices)[0].refs[0].chunkHash);
+  await assert.rejects(service.decide(db, { notebookId: nb.id, reportId: complete.reportId,
+    action: 'choose-conflict-source', conflictIndex, materialId: 'failed' }), { code: 'BAD_CONFLICT_SELECTION' });
   await service.run(db, { notebookId: nb.id, auditKey: before.auditKey }, client);
   await service.state(db, { notebookId: nb.id });
   assert.equal(calls, count, 'refresh and concurrent first audit never duplicate model charges');

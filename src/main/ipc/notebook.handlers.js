@@ -77,7 +77,19 @@ function register(ipcMain, getDeps) {
     const { db, ensureNotebookWorkspaceState } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
-      const notebook = await db.createNotebook(courseEditData(data, {}, { creating: true }));
+      const { rebuildFromId, ...input } = data || {};
+      if (rebuildFromId != null) {
+        const sourceId = Number(rebuildFromId);
+        const source = Number.isSafeInteger(sourceId) && sourceId > 0 ? await db.getNotebookById(sourceId) : null;
+        if (!source) throw Error('找不到可用于改造的课程。');
+        if (String(input.name || '').trim() === String(source.name || '').trim()) throw Error('请为改造版填写一个不同的课程名称。');
+        for (const key of ['totalHours', 'hoursPerSession', 'minutesPerHour', 'description', 'audience']) {
+          if (!input[key] && source[key]) input[key] = source[key];
+        }
+        input.courseMaterials = (source.courseMaterials || []).filter(item => !item.materialIntakeReview?.excluded && String(item.text || '').trim())
+          .map(({ id, fileName, text, tags, sourceUrl, webProvenance }) => ({ id, fileName, text, tags, sourceUrl, webProvenance }));
+      }
+      const notebook = await db.createNotebook(courseEditData(input, {}, { creating: true }));
       const hydrated = await ensureNotebookWorkspaceState(notebook);
       return { success: true, data: hydrated };
     } catch (error) {

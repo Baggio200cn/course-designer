@@ -325,6 +325,7 @@ async function generate({
   //   传入后会聚合每节产物 + 把每节摘要拼进 prompt hint
   lessonArtifacts = null,
   courseContext = {},
+  plannedLessons = null,
   // 2026-08-07（D 项）：老师实测数据（出勤率/提交率/及格率…）——教学效果唯一合法来源
   implementationData = null,
   // 2026-08-07（B 项）：备课空间素材（报成效/举例子类）
@@ -362,6 +363,11 @@ async function generate({
 
   // ── 把上游 artifact 拼成 hint 块 ──
   const hintBlocks = [];
+  if (plannedLessons?.length) {
+    hintBlocks.push('## 老师确认的课程蓝图（教学计划）\n'
+      + '此处是计划安排。以教师实施数据与现有实施证据核对，缺少证据的项目标待补。\n'
+      + JSON.stringify(plannedLessons));
+  }
 
   // v4.3.3 Codex Round 10 P2.3：多节抽样总览（如果传了 lessonArtifacts）
   if (lessonSummaries.length > 0) {

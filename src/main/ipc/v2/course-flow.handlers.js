@@ -56,10 +56,12 @@ const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 const nbIdOf = (p) => { const n = Number(p && p.notebookId); return Number.isFinite(n) && n > 0 ? n : 0; };
 
 function defaultPlan(args = {}) {
+  const firstLessonOnly = args.firstLessonOnly === true;
   return {
     v: 1,
-    stages: machine.DEFAULT_STAGES.slice(),
-    batchStages: machine.DEFAULT_BATCH_STAGES.slice(),
+    ...(firstLessonOnly ? { firstLessonOnly } : {}),
+    stages: firstLessonOnly ? machine.DEFAULT_STAGES.filter(stage => stage !== 'video') : machine.DEFAULT_STAGES.slice(),
+    batchStages: firstLessonOnly ? [] : machine.DEFAULT_BATCH_STAGES.slice(),
     maxReworkPerItem: machine.DEFAULT_MAX_REWORK,        // 老师拍板②
     withImages: args.withImages === true,                 // 老师拍板①：样章默认不配图（可勾选）
     intake: { noMaterials: args.noMaterials === true, specialRequirements: String(args.specialRequirements || '').slice(0, 2000) },
@@ -104,6 +106,14 @@ async function intakeCheck(db, notebookId, { plan = null, args = {} } = {}) {
 
 // ── bootstrap：现有课程按产物映射到等待态（activity 恒为 null）────────────────────
 async function bootstrap(db, notebookId, plan, args) {
+  if (plan.firstLessonOnly) {
+    const notebook = await db.getNotebookById(notebookId);
+    const basis = require('../../services/teaching-plan-contract.service')
+      .readLessonBlueprint(await db.listArtifacts({ notebookId }), notebook?.courseMaterials || [], 1);
+    if (!basis) throw new FlowError('BLUEPRINT_REQUIRED', '请先确认包含第一节知识点的课程蓝图。');
+    return { status: 'blueprint_pending', requiredAction: { kind: 'confirm_blueprint', items: [] },
+      sampleLesson: 1, reason: '课程蓝图已确认，等老师开始第一节' };
+  }
   const check = await intakeCheck(db, notebookId, { plan, args });
   const intakeState = { status: 'intake', requiredAction: check.ok ? { kind: 'submit_intake', items: [] } : { kind: 'intake_missing', items: check.missing }, sampleLesson: null, reason: '新课 / 蓝图没铺完 → 开课信息' };
   const rows = await ap.scheduleRows(db, notebookId);
@@ -133,9 +143,17 @@ async function computeFacts(db, tenant, flow, action, args) {
   const stages = Array.isArray(plan.stages) ? plan.stages : machine.DEFAULT_STAGES.slice();
   if (action === 'submitIntake') { const ic = await intakeCheck(db, nbId, { plan, args }); f.intakeOk = ic.ok; f._intake = ic; }
   if (action === 'confirmBlueprint') {
-    const rows = await ap.scheduleRows(db, nbId);
-    const d = await ap.confirmedByLesson(db, nbId, 'design');
-    f.blueprintReady = rows.length > 0 && rows.every((r) => d.has(Number(r.session)));
+    if (plan.firstLessonOnly) {
+      const notebook = await db.getNotebookById(nbId);
+      const basis = require('../../services/teaching-plan-contract.service')
+        .readLessonBlueprint(await db.listArtifacts({ notebookId: nbId }), notebook?.courseMaterials || [], 1);
+      f.blueprintReady = Boolean(basis) && Number(args.sampleLesson || flow.sampleLesson) === 1;
+      f._blueprintVersion = basis?.version;
+    } else {
+      const rows = await ap.scheduleRows(db, nbId);
+      const d = await ap.confirmedByLesson(db, nbId, 'design');
+      f.blueprintReady = rows.length > 0 && rows.every((r) => d.has(Number(r.session)));
+    }
   }
   if (action === 'approveSample') {
     const ln = Number(flow.sampleLesson);
@@ -331,12 +349,12 @@ function register(ipcMain, getDeps) {
       // B3 试点：只有白名单租户能新开会话、把课程标成 flowMode='flow'（服务器判，不信前端）
       const pilot = pilotOf(tenant);
       if (!pilot.allowed) return { success: false, code: 'FLOW_NOT_PILOT', noRetry: true, error: pilot.reason };
-      if (nbRow.flowMode !== 'flow') await db.updateNotebook(notebookId, { flowMode: 'flow' });
       const live = await flowStore.getLive(tenant, notebookId);
       if (live) return { success: true, data: { flow: live, reused: true, allowed: machine.allowedEvents(live) } };
       const args = obj(payload.args);
       const plan = defaultPlan(args);
       const b = await bootstrap(db, notebookId, plan, args);
+      if (nbRow.flowMode !== 'flow') await db.updateNotebook(notebookId, { flowMode: 'flow' });
       // B3：现有课程 bootstrap 直接落到验收 → 当场算一次 outcome（与 T11 同一个 computeOutcome），验收页才有红黄绿可看
       const outcome = b.status === 'acceptance' ? await segments.computeOutcome(db, { notebookId, plan, segments: {} }) : null;
       // D2：直接落样章待审 → 当场记样章快照（与 T05 同一个 snapshotSample），之后老师改了哪件才认得出
@@ -409,7 +427,7 @@ function register(ipcMain, getDeps) {
         const m = await manualRunLive(ja, flow.notebookId);
         if (m) return { success: false, code: 'MANUAL_RUN_LIVE', noRetry: true, error: `这门课有一个手动${m.channel === 'v2:batchRun' ? '批量' : '目标直达'}任务（#${m.id}）还在跑，会话先不开段；等它结束或先停掉`, data: { flow, run: m } };
       }
-      const { _estimate, _intake, _outcome, _sampleRed, ...factsOnly } = facts;   // eslint-disable-line no-unused-vars
+      const { _estimate, _intake, _outcome, _sampleRed, _blueprintVersion, ...factsOnly } = facts;   // eslint-disable-line no-unused-vars
       // D2 样章通过：服务器重算「改过的件」（不信前端的清单），随转移记进 segments.sampleEdits（审计），转移后逐条理由写提议
       let edits = null; let segsWithEdits = null;
       if (action === 'approveSample') {
@@ -449,13 +467,14 @@ function register(ipcMain, getDeps) {
       }
       let out;
       try {
+        if (_blueprintVersion) extraPatch.plan = { ...flow.plan, blueprintVersion: _blueprintVersion };
         out = await flowStore.applyTransition({ tenant, flowId, event: action, facts: factsOnly, args, expectedRev: rev, extraPatch });
       } catch (e) {
         if (steerWrite) { try { await prefsSvc.savePrefs(db, flow.notebookId, steerWrite.before); } catch (e2) { console.warn('[course-flow] steer 偏好回滚失败：' + e2.message); } }
         throw e;
       }
       // 蓝图确认：进度表与全部设计只翻 reviewed（老师看过蓝图 = 复核过；不翻 confirmed、不走 confirmX，下游不标脏）
-      if (action === 'confirmBlueprint') {
+      if (action === 'confirmBlueprint' && !flow.plan?.firstLessonOnly) {
         for (const st of ['schedule', 'design']) await invokeHandler('v2:autoPathMarkReviewed', { notebookId: flow.notebookId, stage: st });
         executed.push('markReviewed');
       }

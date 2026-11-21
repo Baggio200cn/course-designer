@@ -669,7 +669,7 @@ function Splash({ onDone }) {
   );
 }
 
-function HomeView({ notebooks, onSelect, onDelete, onCreateClick, onApiClick, onHelpClick, flowEntry }) {
+function HomeView({ notebooks, onSelect, onDelete, onCreateClick, onRebuildClick, onApiClick, onHelpClick, flowEntry }) {
   return (
     <main className="yk-home">
       <div className="yk-home-top">
@@ -677,7 +677,7 @@ function HomeView({ notebooks, onSelect, onDelete, onCreateClick, onApiClick, on
           <YkLogo size={34} />
           <h1>驭课 <span className="v2-title-agent">Agent</span> <span className="v2-title-version">{YK_APP_VER}</span> <span className="yk-build-stamp" title="本次构建时间——用于确认你打开的是不是最新代码">构建 {YK_BUILD}</span></h1>
         </div>
-        <HomeActions onHelp={onHelpClick} onApi={onApiClick} onCreate={onCreateClick} />
+        <HomeActions onHelp={onHelpClick} onApi={onApiClick} />
       </div>
       <section className="yk-home-hero">
         <h2>学校课程建设与更新工作台</h2>
@@ -687,8 +687,11 @@ function HomeView({ notebooks, onSelect, onDelete, onCreateClick, onApiClick, on
       <div className="yk-wall">
         <button className="yk-card yk-card-new" onClick={onCreateClick}>
           <span className="plus">＋</span>
-          <span>新建课程</span>
-          <span style={{ fontSize: 11 }}>从备课空间开始（资料可跳过）</span>
+          <span>我要开发一门新课</span>
+        </button>
+        <button className="yk-card yk-card-new" onClick={onRebuildClick}>
+          <span>我要改造一门已有课程</span>
+          <span style={{ fontSize: 11 }}>从已有课或旧课资料开始</span>
         </button>
         {notebooks.map((item) => {
           const p = ykProgress(item);
@@ -2965,7 +2968,7 @@ export default function V2App() {
       setAssistantStatus('进度表已保存（已规范化字段）。');
     }
     // F37：把最新复检结果交给调用方（ScheduleStage 用它决定"保存后是否继续确认解锁"）
-    return { contentCheck: freshCC, anchorCheck: freshAC };
+    return { contentCheck: freshCC, anchorCheck: freshAC, artifactId: res.data.artifactId, teachingPlan: Boolean(finalSchedule.teachingPlan) };
   };
   // 2026-08-06 硬门槛配套：按老师原始素材重排课次标题/篇名。确定性替换，不调 AI、不花 token。
   const handleRepairScheduleAnchoring = async () => {
@@ -2996,22 +2999,23 @@ export default function V2App() {
     // 素材内部冲突（如两份文件对同一篇叫法不同）必须让老师看见并自己定夺，不能系统替他选
     if (r.planWarnings?.length) window.alert(`⚠ 篇章信息需要你核对：\n\n${r.planWarnings.join('\n\n')}`);
   };
-  const handleConfirmSchedule = async () => {
-    if (!selectedNotebookId || !scheduleState.artifactId) return;
+  const handleConfirmSchedule = async (savedArtifactId, stayOnBlueprint = false) => {
+    const artifactId = Number(savedArtifactId) || scheduleState.artifactId;
+    if (!selectedNotebookId || !artifactId) return;
     // F39a（2026-08-27 老师实测）：已确认状态下再点按钮是"更新保存"，老师往往还在
     //   编辑本环节——此时跳去教学设计等于把人拽走。只有**首次确认**才自动切阶段。
     const wasConfirmed = !!scheduleState.confirmed;
-    const res = await api.confirmScheduleV2({ notebookId: selectedNotebookId, artifactId: scheduleState.artifactId });
+    const res = await api.confirmScheduleV2({ notebookId: selectedNotebookId, artifactId });
     if (!res?.success) { window.alert(`确认失败：${res?.error || '未知'}`); return; }
-    setScheduleState((prev) => ({ ...prev, confirmed: true }));
+    setScheduleState((prev) => ({ ...prev, confirmed: true, dirty: false }));
     // 2026-08-06 老师反馈：「教学进度表状态完成，但是没有自动切换到教学设计环节」。
     //   后端已在 confirm 时重算并持久化 unlockedStages（原来只有注释、没人调用）；
     //   这里拿回最新解锁列表立刻生效，再自动切到教学设计——确认的本意就是"我要往下走"，
     //   让老师自己再去点一次卡片是多余动作。
     if (res.data?.workflowState) setWorkflowState(res.data.workflowState);
-    if (wasConfirmed) {
+    if (wasConfirmed || stayOnBlueprint) {
       await loadNotebookContext(selectedNotebookId);
-      setAssistantStatus('✅ 进度表已更新并保持确认（留在本环节；要往下走请点左侧「教学设计」）。');
+      setAssistantStatus('课程蓝图已确认，可以开始制作第一节。');
       return;
     }
     const unlocked = arr(res.data?.unlockedStages);
@@ -4159,6 +4163,7 @@ export default function V2App() {
                 busy={busy}
                 courseName={selectedNotebook?.name}
                 onOpenAffected={shellProps?.onOpenIssue}
+                onOpenBlueprint={() => selectStage('schedule')}
                 // 2026-08-08 老师反馈：点「已确认」应直接进下一阶段，不要再上翻找模块。
                 //   selectStage 内部会重新加载上下文（进度表预填因此拿到刚确认的档案）。
                 // v4.8 第②批：确认后先问「这次要做什么」——全流程仍走 selectStage('schedule')，目标直达走自动铺路
@@ -4177,6 +4182,7 @@ export default function V2App() {
                 handleGenerateSchedule={handleGenerateSchedule}
                 handleSaveSchedule={handleSaveSchedule}
                 handleConfirmSchedule={handleConfirmSchedule}
+                onStartFirstLesson={flowEntry.pilot.allowed ? () => flowEntry.open(selectedNotebookId, { firstLessonOnly: true }) : null}
                 handleRepairScheduleAnchoring={handleRepairScheduleAnchoring}
                 handleExportScheduleWord={handleExportScheduleWord}
                 artifacts={scheduleArtifacts}
@@ -4293,7 +4299,7 @@ export default function V2App() {
       {selectedNotebookId ? <FlowAdvancedBanner entry={flowEntry} /> : null}
 
       {!selectedNotebookId ? (
-        <HomeView notebooks={notebooks} onSelect={setSelectedNotebookId} onDelete={deleteNotebookAction} onCreateClick={() => setShowCreate(true)} onApiClick={() => { loadApiForm(); setShowApi(true); }} onHelpClick={() => setShowHelp(true)} flowEntry={flowEntry} />
+        <HomeView notebooks={notebooks} onSelect={setSelectedNotebookId} onDelete={deleteNotebookAction} onCreateClick={() => setShowCreate('new')} onRebuildClick={() => setShowCreate('rebuild')} onApiClick={() => { loadApiForm(); setShowApi(true); }} onHelpClick={() => setShowHelp(true)} flowEntry={flowEntry} />
       ) : contextReadyId !== selectedNotebookId ? (
         <main className="v2-main" aria-busy={!contextLoadError} data-testid="course-context-loading">
           <p role={contextLoadError ? 'alert' : 'status'}>{contextLoadError || '正在加载课程资料与确认状态…'}</p>
@@ -4420,7 +4426,8 @@ export default function V2App() {
       ) : null}
 
       {/* 建课弹窗（2026-08-06 打不了字 → createPortal + .v2-modal-mask；2026-08-08 瘦身；F100 并发守卫）全部在 shell/CreateCourseModal.jsx */}
-      <CreateCourseModal api={api} open={showCreate} onClose={() => setShowCreate(false)} onCreated={onCourseCreated} flowPilot={Boolean(flowEntry.pilot.allowed)} />
+      <CreateCourseModal key={String(showCreate)} api={api} open={Boolean(showCreate)} onClose={() => setShowCreate(false)}
+        onCreated={onCourseCreated} rebuild={showCreate === 'rebuild'} courses={notebooks} flowPilot={Boolean(flowEntry.pilot.allowed)} />
 
       {showEditCtx ? (
         <div className="v2-modal-mask">

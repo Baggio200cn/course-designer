@@ -47,6 +47,23 @@ async function main() {
   const reread = await db.getArtifactById(artifactId);
   assert.equal(reread.status, 'confirmed');
   assert.equal(reread.content.teachingPlan.points[0].source.chunkHash, source.chunkHash);
+  const microPlanner = require('../src/main/services/micro-planner.service');
+  const asVideoSource = await microPlanner.read(db, { notebookId: book.id, lessonNumber: 2 });
+  assert.equal(asVideoSource.sources.find(item => item.type === 'schedule_table').id, artifactId);
+  assert.equal(asVideoSource.blueprint.lesson.activities[0].evidence, '填写任务交接台账');
+  const courseBlueprint = require('../src/main/services/teaching-plan-contract.service').readCourseBlueprint([reread], stored);
+  assert.equal(courseBlueprint.plan.lessons.length, 2);
+  let reportPrompt = '';
+  const report = await require('../src/main/services/report.service').generate({
+    aiClient: { chatJson: async ({ userPrompt }) => { reportPrompt = userPrompt; return '{"courseName":"教学安排回归课"}'; } },
+    courseName: book.name,
+    scheduleData: reread.content,
+    plannedLessons: courseBlueprint.plan.lessons,
+  });
+  assert(report.success, report.error);
+  assert.match(reportPrompt, /老师确认的课程蓝图（教学计划）/);
+  assert.match(reportPrompt, /缺少证据的项目标待补/);
+  assert.match(reportPrompt, /填写任务交接台账/);
   assert.deepEqual((await handlers.get('v2:getScheduleData')({}, book.id)).data.schedule.teachingPlan, reread.content.teachingPlan);
   assert.match(buildScheduleHint(reread.content, 2), /填写任务交接台账/);
   assert.doesNotMatch(buildScheduleHint(reread.content, 1), /填写任务交接台账/);
@@ -67,6 +84,35 @@ async function main() {
     notebook: await db.getNotebookById(book.id), artifacts: lessonArtifacts, lessonNumber: 2,
   });
   assert(preparation.blocking.some(message => /资料已变更/.test(message)));
+  const outdatedVideo = await microPlanner.read(db, { notebookId: book.id, lessonNumber: 2 });
+  assert.match(outdatedVideo.blueprintError, /确认最新课程蓝图/);
+  assert.notEqual(outdatedVideo.sourceVersion, asVideoSource.sourceVersion);
+  const auditContent = { suggestions: [{ materialId: stored[0].id, lessonScope: [2], signals: [
+    { kind: 'knowledge', text: '观察交接证据', citations: [source] },
+    { kind: 'knowledge', text: '虚构引用', citations: [{ ...source, chunkHash: 'mismatch' }] },
+    { kind: 'duration', text: '时间', citations: [source] },
+  ] }] };
+  const draft = await db.createArtifact({ notebookId: book.id, type: 'material_understanding_draft', stage: 'material',
+    content: auditContent, metadata: { adoption: { review: true } } });
+  await db.updateNotebook(book.id, { courseMaterials: [{ ...stored[0], materialUnderstanding: { draftId: draft.id } }] });
+  const loadCandidates = () => handlers.get('v2:getScheduleData')({}, { notebookId: book.id, knowledgeCandidates: true });
+  const result = await loadCandidates();
+  assert.deepEqual(result.data.candidates.map(candidate => candidate.title), ['观察交接证据']);
+  const selection = { sourceFingerprint: result.data.sourceFingerprint, points: [{
+    ...result.data.candidates[0], sourceKind: 'material', disposition: 'required',
+    difficulty: 3, estimateMinutes: 12, session: 2, objective: '标注交接证据的出处', evidence: '提交证据核对单',
+  }] };
+  const previewChoices = () => handlers.get('v2:getScheduleData')({}, { notebookId: book.id, artifactId, knowledgeDraft: selection });
+  const preview = await previewChoices();
+  assert.equal(preview.success, true, preview.error);
+  assert.equal(preview.data.lessons.find(lesson => lesson.session === 2).activities[1].evidence, '提交证据核对单');
+  assert.equal((await db.getArtifactById(artifactId)).content.teachingPlan.points[0].title, reread.content.teachingPlan.points[0].title);
+  selection.points[0].estimateMinutes = 1000;
+  assert.match((await previewChoices()).error, /超出/);
+  selection.points[0].estimateMinutes = 12;
+  await db.updateNotebook(book.id, { courseMaterials: [{ ...stored[0], tags: ['example'], materialUnderstanding: { draftId: draft.id } }] });
+  assert.deepEqual((await loadCandidates()).data.candidates, []);
+  assert.match((await previewChoices()).error, /备课资料已变更/);
 }
 
 main().then(() => console.log('PASS teaching plan: source snapshot, schedule alignment, lesson basis, legacy save, stale confirm.'))

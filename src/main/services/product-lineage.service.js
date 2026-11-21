@@ -91,9 +91,13 @@ function read(receipt, { tenant, notebookId, lessonNumber, stage, unit }) {
 }
 
 function isCourseReference(ref) {
-  return ['design-schedule', 'design-context'].includes(ref.part.kind);
+  return ['design-schedule', 'design-context', 'blueprint-lesson'].includes(ref.part.kind);
 }
 function currentRef(artifacts, ref) {
+  if (ref.part.kind === 'blueprint-lesson') {
+    const blueprint = require('./teaching-plan-contract.service').latestBlueprint(artifacts);
+    return require('../v2/contracts').isArtifactConfirmed(blueprint) && !blueprint.dirty ? blueprint : null;
+  }
   if (ref.part.kind === 'design-context') {
     return artifacts.filter(a => a.type === 'course_context' && a.confirmed === true && a.status !== 'deleted')
       .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
@@ -106,6 +110,9 @@ function currentRef(artifacts, ref) {
     && getArtifactLessonNumber(a) === ref.lessonNumber).sort((a, b) => Number(b.id) - Number(a.id))[0];
 }
 function projectedInput(artifact, part) {
+  if (part.kind === 'blueprint-lesson') {
+    return require('./teaching-plan-contract.service').basisForLesson(artifact.content?.teachingPlan, part.lessonNumber);
+  }
   if (part.kind === 'design-context') {
     return require('./design.service').projectCourseContext(artifact.content);
   }

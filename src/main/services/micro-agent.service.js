@@ -38,7 +38,8 @@ async function run({ state, message, durationSec, currentPlan, client, mode, dra
     lessonNumber: state.lessonNumber, durationSec, skillCatalog: SKILLS, teacherPreferences: kit.preferences, draft: work, allowedEdit: kit.scope, turnRoute: kit.turn.route,
     task: mode === 'plan' ? '本次明确要求完整制作包，按本节来源完成候选' : '自然对话；只执行老师本条消息要求的工作',
     directionChoices: saved.directions?.sourceVersion===state.sourceVersion && saved.directions.targetVersion===state.targetVersion ? saved.directions.options : null,
-    sourceSummary: state.sources.map(({ content, ...rest }) => rest), sampleStyle: sampleStyle || null }) },
+    sourceSummary: state.sources.map(({ content, ...rest }) => rest), confirmedBlueprint: state.blueprint?.lesson || null,
+    sampleStyle: sampleStyle || null }) },
     ...(saved.messages || []).slice(-24).map(m => ({ role: m.role, content: String(m.text).slice(0, 10000) })), { role: 'user', content: message }];
   const budget = kit.turn.writable ? LIMITS : {...LIMITS, modelCalls:5,toolCalls:12,outputTokens:10000};
   const controller = new AbortController(), started = Date.now(), events = [], calls = [];

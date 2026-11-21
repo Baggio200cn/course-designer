@@ -40,15 +40,17 @@ export const NOTEBOOK_FORM = {
 
 const urlWantsFlow = () => { try { return new URLSearchParams(window.location.search).get('flow') === '1'; } catch (_) { return false; } };
 
-export default function CreateCourseModal({ api, open, onClose, onCreated, flowPilot = false }) {
+export default function CreateCourseModal({ api, open, onClose, onCreated, flowPilot = false, rebuild = false, courses = [] }) {
   const [createForm, setCreateForm] = useState(NOTEBOOK_FORM);
   const [useFlow, setUseFlow] = useState(urlWantsFlow);
   const creatingRef = useRef(false);
   const [creating, setCreating] = useState(false);
+  const [sourceId, setSourceId] = useState('');
 
   const createNotebook = async () => {
     // 2026-08-08 快建：只验课程名。教师/班级/学时等必填校验已移到进度表生成处
-    const payload = { ...createForm, name: String(createForm.name || '').trim() };
+    const payload = { ...createForm, name: String(createForm.name || '').trim(),
+      ...(rebuild && sourceId ? { rebuildFromId: Number(sourceId) } : {}) };
     if (!payload.name) { window.alert('请填写课程名称'); return; }
     if (creatingRef.current) return;
     creatingRef.current = true;
@@ -64,7 +66,8 @@ export default function CreateCourseModal({ api, open, onClose, onCreated, flowP
     }
     onClose();
     setCreateForm(NOTEBOOK_FORM);
-    try { await onCreated(response, { flow: Boolean(flowPilot && useFlow) }); }
+    setSourceId('');
+    try { await onCreated(response, { flow: Boolean(!rebuild && flowPilot && useFlow) }); }
     finally { creatingRef.current = false; setCreating(false); }
   };
 
@@ -73,10 +76,21 @@ export default function CreateCourseModal({ api, open, onClose, onCreated, flowP
     <div className="v2-modal-mask v2-modal-mask--top">
       <div className="v2-modal v2-modal--sm">
         <div className="v2-panel-head">
-          <h3>新建课程</h3>
+          <h3>{rebuild ? '改造一门已有课程' : '开发一门新课'}</h3>
           <button className="v2-btn v2-btn-xs" onClick={onClose}>关闭</button>
         </div>
         {/* 快建：只填课程名，其余信息进入备课空间后再补（AI 会从你上传的文件回填大半） */}
+        {rebuild && <label className="v2-label">从哪里取旧课资料
+          <select value={sourceId} onChange={event => {
+            const id = event.target.value;
+            setSourceId(id);
+            const source = courses.find(course => Number(course.id) === Number(id));
+            if (source) setCreateForm(current => ({ ...current, name: source.name + '（改造版）' }));
+          }}>
+            <option value="">进入备课后上传已有资料</option>
+            {courses.map(course => <option key={course.id} value={course.id}>{course.name}</option>)}
+          </select>
+        </label>}
         <label className="v2-label">课程名称</label>
         <input
           autoFocus
@@ -89,11 +103,11 @@ export default function CreateCourseModal({ api, open, onClose, onCreated, flowP
           创建后直接进入「⓪ 教师备课空间」：把这门课的资料整个文件夹拖进去，
           AI 自动分类打标并回填课程信息，你只补空白。
         </div>
-        {flowPilot ? (
-          <label className="flow-create-opt" data-testid="flow-create-opt">
+        {flowPilot && !rebuild ? (
+          <details><summary>其他制作方式</summary><label className="flow-create-opt" data-testid="flow-create-opt">
             <input type="checkbox" checked={useFlow} onChange={(e) => setUseFlow(e.target.checked)} />
             用「课程会话」来做这门课（试点：开课一次问清 → 蓝图 → 样章 → 验收；随时可切回高级模式）
-          </label>
+          </label></details>
         ) : null}
         <div className="v2-inline-actions v2-field-top-gap">
           <button

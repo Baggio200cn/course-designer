@@ -114,6 +114,24 @@ async function importEsm(rel) {
   r = await plan({ externalReferences: [REF('content', true, { digest: '页面里的旧副本' })] });
   ok(r.success === true && aiCount === 2 && pipeCalls.length === 1, '③ FDE · 三类齐 → 放行（正文/视觉客户端各1次、管线1次）');
   ok(JSON.stringify(pipeCalls[0].externalReferences) === JSON.stringify(ALL3()), '③ 注入管线的参考以库为准（页面传来的旧副本不用），reference 模式风格参考照注入');
+  const blueprint = { id: 71, stage: 'schedule', type: 'schedule_table', status: 'confirmed', confirmed: true,
+    content: { schedule: [{ session: 1, durationMinutes: 90 }], teachingPlan: {
+      sourceFingerprint: require('../src/main/services/course-material-write.service').fingerprint(FDE.courseMaterials || []),
+      totalMinutes: 90,
+      points: [{ id: 'trace', title: '核实操作证据', objective: '指出操作依据', disposition: 'required',
+        difficulty: 1, estimateMinutes: 30, sourceKind: 'teacher-design', sourceNote: '教师实训示例' }],
+      lessons: [{ session: 1, minutes: 90, activities: [
+        { kind: 'explain', minutes: 35, pointIds: ['trace'] },
+        { kind: 'practice', minutes: 55, pointIds: ['trace'], evidence: '操作记录' },
+      ] }],
+    } },
+  };
+  DB = makeDb(FDE, { pptExternalReferences: ALL3() }, [blueprint]); reset();
+  r = await plan({});
+  ok(r.success && /核实操作证据/.test(pipeCalls[0].courseContext.blueprintText), '③ 课件管线读取本节确认版蓝图');
+  DB = makeDb(FDE, { pptExternalReferences: ALL3() }, [{ ...blueprint, status: 'draft', confirmed: false }]); reset();
+  r = await plan({});
+  ok(!r.success && /确认最新课程蓝图/.test(r.error) && aiCount === 0, '③ 蓝图待确认时课件在建模型客户端前拦截');
   DB = makeDb(FDE, { pptStyleMode: 'gnfz', pptStyleModeExplicit: true, pptExternalReferences: [REF('style'), REF('content')] }); reset();
   r = await plan({});
   ok(r.success === false && aiCount === 0, '③ 历史显式 gnfz 缺参考同样拒绝，不收费');

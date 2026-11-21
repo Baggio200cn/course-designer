@@ -356,6 +356,7 @@ async function generateOutline({
   courseTheme = null,
   externalReferences = [],   // 2026-05-15 v4.1.4：老师上传的外部参考 PPT/素材
   courseMaterials = [],      // 2026-08-09 Sprint C1：备课空间素材（审计 N-3：此前全流程唯一读不到素材的阶段）
+  blueprintText = '',
 }) {
   if (!aiClient || typeof aiClient.chatJson !== 'function') {
     throw new Error('未提供有效的 AI 客户端');
@@ -495,6 +496,7 @@ async function generateOutline({
       ...flexPhases.map((x) => `${x.index}. \`${x.key}\` = ${x.name}${x.duration ? `（${x.duration}）` : ''}`)].join('\n')
     : '';
   const userPrompt = [
+    blueprintText,
     courseTheme ? `## 老师确认的视觉主题\n${JSON.stringify(courseTheme)}` : '',
     `## 课程信息`,
     `- 课程名：${courseName || '未命名课程'}`,
@@ -1112,6 +1114,7 @@ async function generatePptPlanV2(params) {
     lectureSections, lectureSectionSummary,
     externalReferences, courseTheme,
     courseMaterials,                     // Sprint C1：大纲级素材检索
+    blueprintText: courseContext.blueprintText,
   });
   // 秒停：大纲阶段被取消 → 直接中止
   if (isGenerationCancelled()) throw makeCancelledError();

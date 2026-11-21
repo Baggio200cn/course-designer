@@ -5,12 +5,14 @@
 import React from 'react';
 import AccountChip from './AccountChip';
 
-export default function HomeActions({ onHelp, onApi, onCreate }) {
+export default function HomeActions({ onHelp, onApi }) {
   return (
     <div className="v2-inline-actions">
       <button className="v2-btn v2-btn-secondary" onClick={onHelp} title="使用指南 / API 配置指南 / 常见问题">❓ 帮助</button>
-      <button className="v2-btn v2-btn-secondary" onClick={onApi}>API 配置</button>
-      <button className="v2-btn v2-btn-primary" onClick={onCreate}>＋ 新建课程</button>
+      <details>
+        <summary>更多</summary>
+        <button className="v2-btn v2-btn-secondary" onClick={onApi}>模型配置</button>
+      </details>
       <AccountChip />
     </div>
   );

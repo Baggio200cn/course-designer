@@ -69,7 +69,20 @@ function register(ipcMain, getDeps) {
         ? payload.lessonNumbers.map((n) => Number(n)).filter((n) => Number.isFinite(n) && n > 0)
         : [];
       let lessonArtifacts = null;
-      const reportLessonNumber = Number(payload.lessonNumber) > 0 ? Number(payload.lessonNumber) : undefined;
+      const reportLessonNumber = selectedLessonNumbers.length === 1 ? selectedLessonNumbers[0]
+        : Number(payload.lessonNumber) > 0 ? Number(payload.lessonNumber) : undefined;
+      const blueprintService = require('../../services/teaching-plan-contract.service');
+      const scheduleArtifacts = await db.listArtifacts({ notebookId, type: 'schedule_table', stage: 'schedule' });
+      const blueprint = blueprintService.readCourseBlueprint(scheduleArtifacts, notebook.courseMaterials || []);
+      const reportSessions = selectedLessonNumbers.length ? [...new Set(selectedLessonNumbers)]
+        : reportLessonNumber ? [reportLessonNumber] : blueprint?.plan.lessons.map(lesson => lesson.session) || [];
+      const plannedLessons = blueprint ? reportSessions.map(session => {
+        const lesson = blueprintService.basisForLesson(blueprint.plan, session);
+        if (!lesson) throw new Error('课程蓝图未安排第 ' + session + ' 节，请重新选择报告课次。');
+        return { session, ...lesson, points: lesson.points.map(({ source, ...point }) => ({
+          ...point, source: source && { materialId: source.materialId, locator: source.locator, usage: source.usage },
+        })) };
+      }) : null;
 
       let scheduleData = null, designData = null, pptData = null, lectureData = null,
           quizData = null, homeworkData = null, microVideoData = null;
@@ -115,6 +128,10 @@ function register(ipcMain, getDeps) {
         upstreamArtifactIds = upstream.ids;
       }
 
+      if (blueprint) {
+        scheduleData = blueprint.artifact.content;
+        upstreamArtifactIds = [...new Set([...upstreamArtifactIds, blueprint.artifact.id])];
+      }
       const config = await resolveProviderConfig({ payload, db });
       const aiClient = createAiClientByConfig(config);
       if (!aiClient) {
@@ -160,9 +177,11 @@ function register(ipcMain, getDeps) {
         lessonArtifacts,
         courseContext,
         dossier,
+        plannedLessons,
       });
 
       if (!result.success) return result;
+      await blueprintService.assertBlueprintUnchanged(db, notebookId, null, blueprint);
       // dossier 随报告落库（导出三格式据此渲染矩阵/示例/附录；AI patch 不许改它）
       if (dossier) result.data.report.dossier = dossier;
 
@@ -184,6 +203,7 @@ function register(ipcMain, getDeps) {
           // 留存详细血缘类型映射，便于未来诊断
           upstreamArtifactIds,
           upstreamArtifactTypes: upstreamTypeMap,
+          ...(blueprint ? { blueprintBinding: { artifactId: blueprint.artifact.id, version: blueprint.version, sessions: reportSessions } } : {}),
         },
       });
 

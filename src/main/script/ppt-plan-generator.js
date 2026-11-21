@@ -193,6 +193,7 @@ async function generatePptPlan(params) {
     // Phase-7.6 R5：跨阶段上下文（来自 buildPptContext，包含讲稿章节摘要）
     lectureSections = [],          // [{ heading, keyPoints }, ...]
     lectureSectionSummary = '',     // 紧凑字符串版本
+    blueprintText = '',
   } = params;
 
   if (!aiClient || typeof aiClient.chatJson !== 'function') {
@@ -230,6 +231,7 @@ async function generatePptPlan(params) {
     `- 课时数：${totalHours} 学时`,
     `- 教学模块：${modulesSummary}`,
     '',
+    blueprintText,
     sectionAnchorBlock,                // R5：注入讲稿章节锚点（PPT 页面必须对应到具体章节）
     '',
     `## 正式讲稿`,

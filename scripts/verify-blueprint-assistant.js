@@ -4,14 +4,30 @@ const assert = require('node:assert/strict');
 const Db = require('../src/main/database/db-pg');
 const pg = require('../src/main/database/pg/client');
 const config = require('../src/main/api/provider-config');
+require('../src/main/services/auto-archive.service').archiveConfirmedArtifact = async () => ({ ok: true });
 async function main() {
   let model = 'deepseek-v4-pro-fy';
   let calls = 0;
-  config.resolveProviderConfig = async () => ({ provider: 'moma', endpointId: model });
+  config.resolveProviderConfig = async () => ({ provider: 'moma', endpointId: model, apiKey: 'fixture-key' });
+  let wrongDuration = false;
   config.createAiClientByConfig = () => ({
     chatJson: async ({ userPrompt }) => {
       calls++;
       const turn = JSON.parse(userPrompt);
+      if (turn.evidence) {
+        assert.deepEqual(turn.evidence.map(item => item.name), ['证据核对.md']);
+        assert.equal(turn.totalMinutes, 90);
+        const minutes = turn.fixedLessonMinutes || [35, 55];
+        if (wrongDuration) minutes[0]--;
+        const points = ['原文定位', '提交核验结论'].map((title, i) => ({ id: 'point-' + i, title,
+          objective: '学员能演示' + title, difficulty: 2, estimateMinutes: 20,
+          prerequisiteIds: i ? ['point-0'] : [], sourceNumber: 1 }));
+        return { reason: '先看证据，再练习提交。', points,
+          lessons: minutes.map((m, i) => ({ title: points[i].title, minutes: m, activities: [
+            { kind: 'explain', minutes: m - 10, pointIds: [points[i].id] },
+            { kind: 'review', minutes: 10, pointIds: [points[i].id], evidence: '交一张核对单' },
+          ] })) };
+      }
       assert.equal(turn.current.hours, 1);
       assert.equal(turn.course, 'Blueprint QA');
       if (calls === 2) assert.equal(turn.priorSuggestion.content, '独立练习后做同伴反馈');
@@ -43,6 +59,56 @@ async function main() {
   assert(reread.confirmed);
   assert.deepEqual(reread.content, saved.content);
   assert.equal((await db.getArtifactsByNotebook(course.id)).length, 1);
+  const plannerCourse = await db.createNotebook({ name: '自动拆课回归', totalHours: 2, minutesPerHour: 45, hoursPerSession: 1,
+    courseMaterials: [
+      { id: 'a', fileName: '证据核对.md', tags: ['content'], text: '定位原文后提交可以复核的结论。' },
+      { id: 'b', fileName: '风格.md', tags: ['style'], text: '可用蓝色作标题。' },
+    ] });
+  const start = () => handlers.get('v2:generateSchedule')({}, { notebookId: plannerCourse.id, blueprintDraft: { instruction: '留出动手时间' } });
+  assert.match((await start()).error, /先在备课助手/);
+  await db.createArtifact({ notebookId: plannerCourse.id, type: 'course_context', stage: 'material', confirmed: true,
+    status: 'confirmed', content: { courseGoal: '标注原文并核验' } });
+  const fixed = await start();
+  assert(fixed.success, fixed.error);
+  assert.deepEqual(fixed.data.schedule.teachingPlan.lessons.map(item => item.minutes), [45, 45]);
+  wrongDuration = true;
+  assert.match((await start()).error, /固定课次时长/);
+  wrongDuration = false;
+  await db.updateNotebook(plannerCourse.id, { hoursPerSession: 0 });
+  const flexible = await start();
+  assert(flexible.success, flexible.error);
+  assert.deepEqual(flexible.data.schedule.schedule.map(item => item.durationMinutes), [35, 55]);
+  assert.equal((await db.listArtifacts({ notebookId: plannerCourse.id })).filter(item => item.type === 'schedule_table').length, 0);
+  const accepted = await handlers.get('v2:saveSchedule')({}, { notebookId: plannerCourse.id, schedule: flexible.data.schedule });
+  assert(accepted.success, accepted.error);
+  assert.deepEqual(accepted.data.schedule.teachingPlan.lessons.map(item => item.minutes), [35, 55]);
+  const firstPlan = require('../src/main/ipc/v2/course-flow.handlers').defaultPlan({ firstLessonOnly: true });
+  assert.deepEqual(firstPlan.batchStages, []);
+  assert.deepEqual(firstPlan.stages, ['design', 'ppt', 'lecture', 'quiz', 'homework']);
+  const approval = await handlers.get('v2:confirmSchedule')({}, { notebookId: plannerCourse.id, artifactId: accepted.data.artifactId });
+  assert(approval.success, approval.error);
+  const flow = require('../src/main/ipc/v2/course-flow.handlers');
+  const initial = await flow.bootstrap(db, plannerCourse.id, firstPlan, {});
+  assert.equal(initial.status, 'blueprint_pending');
+  assert.equal(initial.sampleLesson, 1);
+  const sample = await flow.computeFacts(db, db.tenant, { notebookId: plannerCourse.id, plan: firstPlan, sampleLesson: 1 }, 'confirmBlueprint', { sampleLesson: 1 });
+  assert.equal(sample.blueprintReady, true);
+  assert(sample._blueprintVersion);
+  assert.equal((await db.listArtifacts({ notebookId: plannerCourse.id })).filter(item => item.type === 'design_doc').length, 0);
+  const exportService = require('../src/main/services/first-lesson-export.service');
+  await assert.rejects(exportService.prepare(db, plannerCourse.id), /请先确认第一节/);
+  const specs = require('../src/main/services/auto-archive.service').STAGE_EXPORT;
+  for (const stage of firstPlan.stages) {
+    for (const lessonNumber of [1, 2]) await db.createArtifact({ notebookId: plannerCourse.id, stage, type: specs[stage].type,
+      status: 'confirmed', confirmed: true, metadata: { lessonNumber }, content: { sample: lessonNumber,
+        ...(stage === 'lecture' ? { finalScript: '学员用课上提供的资料定位原文，再按交接标准完成核对记录。'.repeat(5) } : {}),
+      } });
+  }
+  const delivery = await exportService.prepare(db, plannerCourse.id);
+  assert.equal(delivery.artifacts.length, 5);
+  assert(delivery.artifacts.every(artifact => artifact.metadata.lessonNumber === 1 && artifact.content.sample === 1));
+  await db.updateArtifact(delivery.artifacts[1].id, { dirty: true });
+  await assert.rejects(exportService.prepare(db, plannerCourse.id), /教学课件/);
 }
 main().then(() => console.log('PASS blueprint: Kimi route guard, cross-course rejection, follow-up proposals, no confirmed schedule overwrite. Simulated model.'))
   .catch(err => { console.error(err); process.exitCode = 1; }).finally(() => pg.closeAll());

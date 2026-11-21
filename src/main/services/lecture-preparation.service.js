@@ -68,7 +68,7 @@ function latest(items, type, lessonNumber) {
 }
 function scheduleTiming(artifacts, lessonNumber) {
   const context = require('./lecture-context.service');
-  const schedule = context.latest(artifacts, 'schedule_table');
+  const schedule = require('./teaching-plan-contract.service').latestBlueprint(artifacts) || context.latest(artifacts, 'schedule_table');
   if (!context.valid(schedule)) return null;
   const minutes = list(schedule.content?.schedule).find(row => Number(row.session) === Number(lessonNumber))?.durationMinutes;
   return Number.isSafeInteger(minutes) && minutes > 0 ? { artifactId: schedule.id, minutes } : null;
@@ -83,13 +83,10 @@ function buildPreparation({ notebook, artifacts, lessonNumber, speechOptions, so
   const plan=materialPlan(notebook,artifacts,lessonNumber), materials=plan.materials;
   const blocking = [];
   const lectureContext = require('./lecture-context.service');
-  const schedule = lectureContext.latest(artifacts, 'schedule_table');
-  if (schedule?.content?.teachingPlan) {
-    try {
-      if (!lectureContext.valid(schedule)) throw Error('请重新确认含知识点安排的课程蓝图。');
-      require('./teaching-plan-contract.service').bindToSchedule(sourceMaterials, schedule.content, schedule.content.teachingPlan);
-    } catch (error) { blocking.push(error.message); }
-  }
+  let blueprint;
+  try {
+    blueprint = require('./teaching-plan-contract.service').readLessonBlueprint(artifacts, sourceMaterials, lessonNumber);
+  } catch (error) { blocking.push(error.message); }
   if (!ppt || !pages.length) blocking.push('本节还没有课件，请先生成并确认本节课件。');
   else if (!isArtifactConfirmed(ppt) || ppt.dirty) blocking.push('本节课件尚未确认或上游已变，请先审阅并重新确认课件。');
   if (!design || !isArtifactConfirmed(design) || design.dirty) blocking.push('本节教学设计尚未确认或需要复核。');
@@ -105,7 +102,7 @@ function buildPreparation({ notebook, artifacts, lessonNumber, speechOptions, so
       request: hasKnowledge ? '' : `请补充“${text(p.title) || content[0] || '本页主题'}”的概念定义、步骤或可核对实例（教材节选、操作手册正文或官方资料链接）；案例和边界约束不能代替缺失的知识正文。` };
   });
   const timingBasis = scheduleTiming(artifacts, lessonNumber);
-  const sourceFingerprint = hash({ ...(timingBasis ? { timingBasis } : {}), courseFacts:notebook?.courseFacts || null, context:require('./lecture-context.service').build({notebook,artifacts,lessonNumber}), ppt: { id:ppt?.id, content:require('./product-lineage.service').withoutReceipts(ppt?.content), confirmed:ppt?.confirmed, dirty:ppt?.dirty }, design: { id:design?.id, content:require('./product-lineage.service').withoutReceipts(design?.content), confirmed:design?.confirmed, dirty:design?.dirty }, materials:materials.map(m => ({name:m.fileName,text:m.text,tags:library.deriveTags(m)})), dependencies:plan.dependencies,warnings:plan.warnings,evidence:outline.map(p=>({pageNumber:p.pageNumber,sources:p.sources})) });
+  const sourceFingerprint = hash({ ...(timingBasis ? { timingBasis } : {}), ...(blueprint ? { blueprintVersion: blueprint.version } : {}), courseFacts:notebook?.courseFacts || null, context:require('./lecture-context.service').build({notebook,artifacts,lessonNumber}), ppt: { id:ppt?.id, content:require('./product-lineage.service').withoutReceipts(ppt?.content), confirmed:ppt?.confirmed, dirty:ppt?.dirty }, design: { id:design?.id, content:require('./product-lineage.service').withoutReceipts(design?.content), confirmed:design?.confirmed, dirty:design?.dirty }, materials:materials.map(m => ({name:m.fileName,text:m.text,tags:library.deriveTags(m)})), dependencies:plan.dependencies,warnings:plan.warnings,evidence:outline.map(p=>({pageNumber:p.pageNumber,sources:p.sources})) });
   const speechBudget = require('./lecture-speech-budget.service').build(design?.content || {}, speechOptions);
   if (timingMismatch(timingBasis, speechBudget)) {
     blocking.push(`进度表指定本节 ${timingBasis.minutes} 分钟，教学设计合计 ${speechBudget.totalMinutes} 分钟。请先修订并确认教学设计。`);
@@ -113,6 +110,9 @@ function buildPreparation({ notebook, artifacts, lessonNumber, speechOptions, so
   const contextDetails = lectureContext.buildDetails({notebook,artifacts,lessonNumber});
   const lineage = require('./lecture-lineage.service').capture({notebook, ppt, design, materials, outline,
     context:contextDetails.text, rules:contextDetails.rules});
+  if (lineage && blueprint) lineage.blueprint = {
+    artifactId: blueprint.artifact.id, version: blueprint.version, pointIds: blueprint.lesson.points.map(point => point.id),
+  };
   return { lessonNumber:Number(lessonNumber), sourceFingerprint, speechBudget, lineage, pptArtifactId:ppt?.id || null, materialCount:materials.length, materialRoles:Object.fromEntries(Object.keys(ROLES).map(r=>[r,materials.filter(m=>library.deriveTags(m).includes(r)).length])), dependencies:plan.dependencies,sourceWarnings:plan.warnings, blocking, outline,
     gaps:outline.filter(p => p.status === 'missing'), note:'段落命中仅表示检索到候选依据，不代表知识正确性已通过。未命中页必须补料或在草稿保留待补说明。' };
 }

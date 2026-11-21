@@ -592,7 +592,6 @@ function register(ipcMain, getDeps) {
       }
 
       const courseName = payload.courseName || notebook?.name || '课程';
-      const aiClient = await createAiClient(payload);
       // P6 严重 bug 修复（2026-05-18）：design.handlers 保存时 metadata 是空对象，
       //   lessonMeta 数据全部在 content.lessonMeta。
       //   原代码只读 targetDesign.metadata → 拿到 {} → lessonTotalHours=0 →
@@ -625,6 +624,11 @@ function register(ipcMain, getDeps) {
         ? lessonTotalHours
         : (Number(payload.totalHours) || 1);
       // 注：v4.3.0 起，totalHours 不再用 notebook.totalHours 兜底（曾经导致单节 PPT 误跑整门课规划）
+      const blueprintService = require('../../services/teaching-plan-contract.service');
+      const scheduleArtifacts = notebookId ? await db.listArtifacts({ notebookId, type: 'schedule_table', stage: 'schedule' }) : [];
+      const blueprint = blueprintService.readLessonBlueprint(scheduleArtifacts, notebook?.courseMaterials || [], lessonMeta.lessonNumber);
+      const blueprintText = blueprint ? '【老师确认的本节蓝图】\n' + JSON.stringify(blueprint.lesson) : '';
+      const aiClient = await createAiClient(payload);
 
       if (targetDesign) {
         console.log(`[v2:generatePptPlan] 🎯 基于设计模式：第 ${lessonMeta.lessonNumber} 节·${lessonMeta.topic}（${totalHours} 学时） 来源=design`);
@@ -650,13 +654,17 @@ function register(ipcMain, getDeps) {
 
       // 2026-05-15 问题二重构：默认走 V2 双阶段 pipeline（payload.usePptV1=true 可回退旧路径）
       const usePptV1 = payload.usePptV1 === true;
+      const courseFactsText = require('../../services/knowledge-graph.service').contextInjectionText(
+        notebook || {}, Number(lessonMeta.lessonNumber) || 0, { stage: 'ppt', prefsLessonNumber: Number(lessonMeta.lessonNumber) || 0 }
+      );
       const courseContextForPpt = {
         softwareTools: notebook?.softwareTools || '',
         jobTargets: notebook?.jobTargets || '',
         industryScenarios: notebook?.industryScenarios || '',
         learnerProfile: notebook?.learnerProfile || '',
+        blueprintText,
         // 2026-08-21 本体 v2 一期（INV8）：课程级事实单点注入（考核/平台/身份只许引用）
-        courseFactsText: (() => { try { return require('../../services/knowledge-graph.service').contextInjectionText(notebook, Number(payload?.lessonNumber || payload?.lessonContext?.lessonNumber || payload?.lessonMeta?.lessonNumber) || 0, { stage: 'ppt', prefsLessonNumber: Number(lessonMeta && lessonMeta.lessonNumber) || 0 }); } catch (_) { return ''; } })(),   // D2：按节偏好用设计里的节次（payload 走 designId 时不带节次）
+        courseFactsText: [courseFactsText, blueprintText].filter(Boolean).join('\n\n'),
       };
 
       // G8（2026-07-04）：下节预告素材——从真实上游取下一讲标题，取不到就不注入（来源与顺序见 ppt-export-context.nextLessonTopicOf）
@@ -678,6 +686,7 @@ function register(ipcMain, getDeps) {
           imageQuality: String(payload.imageQuality || 'low'),
           lectureSections: pptCtx.lectureSections || [],
           lectureSectionSummary: pptCtx.lectureSectionSummary || '',
+          blueprintText,
         });
         pages = r.pages; rawPlan = r.rawPlan; pageCount = r.pageCount;
         if (rawPlan) rawPlan.textbookReceipt = r.textbookReceipt || null;   // v4.8 第③批（P1-4）：回执随 rawPlan 出去
@@ -774,6 +783,8 @@ function register(ipcMain, getDeps) {
         if (flipped.length) console.log(`[v2:generatePptPlan] diagram 页自动设为需要配图：${flipped.join('、')}`);
       } catch (e) { console.warn('[v2:generatePptPlan] diagram 页自动配图标记失败（放行）：' + e.message); }
 
+      await blueprintService.assertBlueprintUnchanged(db, notebookId, lessonMeta.lessonNumber, blueprint);
+
       // 2026-05-16 v4.2.0 Phase A'：PPT 绑定到 design（主流程）或 lecture（兼容老数据）
       //   下次进 PPT 阶段 → session 仍指向同一节课的 design / lecture
       if (notebookId && typeof db.updateSessionContext === 'function') {
@@ -790,14 +801,17 @@ function register(ipcMain, getDeps) {
       }
 
       const lineage = require('../../services/product-lineage.service');
+      const blueprintRef = blueprint && lineage.artifactRef(blueprint.artifact, blueprint.lesson, {
+        kind: 'blueprint-lesson', lessonNumber: Number(lessonMeta.lessonNumber), version: blueprint.version,
+      });
       pages = pages.map(page => {
         const { _lineageDesignParts, _lineageMaterials, ...unit } = page;
-        if (!targetDesign || !_lineageDesignParts?.length || unit._designFix?.length || unit._generateError || unit._hollow) return unit;
-        const sections = _lineageDesignParts.filter(s => s.key !== 'lessonMeta');
+        if ((!blueprintRef && (!targetDesign || !_lineageDesignParts?.length)) || unit._designFix?.length || unit._generateError || unit._hollow) return unit;
+        const sections = (_lineageDesignParts || []).filter(s => s.key !== 'lessonMeta');
         const part = { kind: 'design-section', sections };
-        const ref = lineage.artifactRef(targetDesign, lineage.projectedInput(targetDesign, part), part);
+        const ref = targetDesign && sections.length ? lineage.artifactRef(targetDesign, lineage.projectedInput(targetDesign, part), part) : null;
         const receipt = lineage.capture({ db, notebookId, lessonNumber: lessonMeta.lessonNumber, stage: 'ppt', unit,
-          references: sections.length ? [ref] : [], materials: _lineageMaterials, incomplete: sections.length !== _lineageDesignParts.length });
+          references: [blueprintRef, ref], materials: _lineageMaterials, incomplete: !sections.length || sections.length !== _lineageDesignParts.length });
         return receipt ? { ...unit, generationLineage: receipt } : unit;
       });
       return {

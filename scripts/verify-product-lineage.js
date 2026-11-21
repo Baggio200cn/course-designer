@@ -106,6 +106,8 @@ async function verifyLecturePrerequisites() {
   const handlers = {};
   const originals = [];
   let currentLecture;
+  let currentBlueprint;
+  let changeBlueprintDuringGeneration = false;
   let savedQuiz;
   let savedHomework;
   const dirtyCalls = [];
@@ -117,13 +119,19 @@ async function verifyLecturePrerequisites() {
     for (const [stage, method] of services) {
       const service = require(`../src/main/services/${stage}.service`);
       originals.push([service, method, service[method]]);
-      service[method] = async ({ lectureScript }) => {
+      service[method] = async ({ lectureScript, courseFactsText }) => {
         calls.push([stage, lectureScript]);
-        return { success: true, quizSet: { questions: [] }, homeworkSet: { tasks: [] } };
+        if (currentBlueprint) {
+          assert.match(courseFactsText, /老师确认的本节蓝图/);
+          assert.match(courseFactsText, /检查交接依据/);
+        }
+        if (changeBlueprintDuringGeneration) currentBlueprint = { ...currentBlueprint, confirmed: false, status: 'draft' };
+        return { success: true, quizSet: { questions: currentBlueprint ? [{ ...question }] : [] },
+          homeworkSet: { tasks: currentBlueprint ? [{ ...task }] : [] }, supplied: [] };
       };
       require(`../src/main/ipc/v2/${stage}.handlers`).register({
         handle: (channel, fn) => { handlers[channel] = fn; },
-      }, () => ({ db: { ...db, listArtifacts: async () => [ppt, currentLecture, quiz, homework], getNotebookById: async () => notebook,
+      }, () => ({ db: { ...db, listArtifacts: async () => [ppt, currentLecture, quiz, homework, currentBlueprint].filter(Boolean), getNotebookById: async () => notebook,
         markDownstreamDirty: async (...args) => { dirtyCalls.push(args); },
         updateArtifact: async (id, patch, options) => {
           const current = stage === 'quiz' ? (savedQuiz || quiz) : (savedHomework || homework);
@@ -150,6 +158,37 @@ async function verifyLecturePrerequisites() {
     currentLecture = { ...lecture, content: { ...lecture.content, draftScript: '待审正文' } };
     for (const [stage] of services) assert.equal((await handlers[`v2:${stage}Generate`]({}, args)).success, true);
     assert.deepEqual(calls, [['quiz', lecture.content.finalScript], ['homework', lecture.content.finalScript]]);
+    const confirmedBlueprint = { id: 90, notebookId: notebook.id, stage: 'schedule', type: 'schedule_table',
+      status: 'confirmed', confirmed: true, content: {
+        schedule: [{ session: 1, durationMinutes: 45, homework: 1 }],
+        teachingPlan: { sourceFingerprint: require('../src/main/services/course-material-write.service').fingerprint(notebook.courseMaterials || []),
+          totalMinutes: 45, points: [{ id: 'handoff', title: '检查交接依据', objective: '指出交接依据',
+            disposition: 'required', difficulty: 1, estimateMinutes: 30, sourceKind: 'teacher-design', sourceNote: '教师示例' }],
+          lessons: [{ session: 1, minutes: 45, activities: [
+            { kind: 'explain', minutes: 20, pointIds: ['handoff'] },
+            { kind: 'practice', minutes: 25, pointIds: ['handoff'], evidence: '交接卡' },
+          ] }],
+        },
+      } };
+    const contract = require('../src/main/services/teaching-plan-contract.service');
+    confirmedBlueprint.content.teachingPlan = contract.bindToSchedule(
+      notebook.courseMaterials || [], confirmedBlueprint.content, confirmedBlueprint.content.teachingPlan
+    );
+    for (const [stage] of services) {
+      currentBlueprint = confirmedBlueprint;
+      const result = await handlers[`v2:${stage}Generate`]({}, args);
+      assert.equal(result.success, true, result.error);
+      const unit = stage === 'quiz' ? result.data.quizSet.questions[0] : result.data.homeworkSet.tasks[0];
+      const ref = unit.generationLineage.references.find(item => item.part.kind === 'blueprint-lesson');
+      assert.equal(ref.id, currentBlueprint.id);
+      assert.equal(ref.part.version, version(currentBlueprint));
+    }
+    changeBlueprintDuringGeneration = true;
+    const raced = await handlers['v2:quizGenerate']({}, args);
+    assert.equal(raced.success, false);
+    assert.match(raced.error, /确认最新课程蓝图|蓝图已变化/);
+    changeBlueprintDuringGeneration = false;
+    currentBlueprint = undefined;
     const script = (context, exit) => '## 导入\n' + context + '\n## 退出测验\n' + exit;
     currentLecture = { ...lecture, content: { finalScript: script('原导入', '原退出题依据') } };
     const manualQuestion = { ...question, stem: '请从原文找依据' };
@@ -213,6 +252,7 @@ async function verifyLecturePrerequisites() {
     }
     console.log('PASS quiz save: reviewed sources are scoped, signed, and track only the bound slide and lecture section.');
     console.log('PASS quiz/homework: reject draft, dirty and blank lecture; use confirmed final text.');
+    console.log('PASS quiz/homework: include the same confirmed lesson blueprint and reject a change during generation.');
   } finally {
     provider.resolveProviderConfig = originalResolve;
     provider.createAiClientByConfig = originalClient;

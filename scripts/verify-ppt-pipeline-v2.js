@@ -16,6 +16,20 @@ const path = require('path');
 const pipe = require(path.resolve(__dirname, '..', 'src/main/script/ppt-pipeline-v2.js'));
 const { generatePptPlanV2, generateOutline, generateOnePageDetail, _internal } = pipe;
 const { _sliceLectureBySection, withConcurrency } = _internal;
+const courseTheme = {
+  confirmed: true, background: '#FFFFFF', textColor: '#182831', accentColor: '#146D58',
+  titleFont: 'Arial', bodyFont: 'Arial', density: '适中', layout: '先标题后正文',
+  marginPercent: 8, contentLayout: 'side-by-side',
+};
+function storyboardFixture(userPrompt) {
+  const pages = userPrompt.match(/本次仅输出页号：([\d、]+)/)?.[1].split('、') || [];
+  return JSON.stringify({ board: pages.map(page => ({ page: Number(page), visual: '教学画面 ' + page })) });
+}
+const detailPoints = [
+  '先从一条完整传播记录中标出发出消息的组织与接收消息的人群。',
+  '再按真实投放渠道和预期效果填写表格，用可查的记录支撑判断。',
+  '资料没有说明受众变化时保留疑问，并列出可以继续查证的入口。',
+];
 
 const SAMPLE_LECTURE = `
 【开场导入】
@@ -130,7 +144,8 @@ function runCases() {
       let outlineCalls = 0;
       let detailCalls = 0;
       const aiClient = {
-        async chatJson({ systemPrompt }) {
+        async chatJson({ systemPrompt, userPrompt }) {
+          if (systemPrompt.includes('视觉叙事板生成器')) return storyboardFixture(userPrompt);
           if (systemPrompt.includes('大纲规划专家')) {
             outlineCalls++;
             return JSON.stringify({
@@ -143,7 +158,7 @@ function runCases() {
           } else {
             detailCalls++;
             return JSON.stringify({
-              pageType: '知识讲解', title: 'X', keyContent: ['a'], speakerNotes: '...',
+              pageType: '知识讲解', title: 'X', keyContent: detailPoints, speakerNotes: '...',
               dataPoint: '', caseExample: '', interactionPrompt: '',
               imagePrompt: '专业教学场景示意图，内容主体清晰，构图饱满',
               needImage: true,
@@ -152,7 +167,7 @@ function runCases() {
         },
       };
       const r = await generatePptPlanV2({
-        aiClient, lectureScript: SAMPLE_LECTURE, courseName: '时尚传播', totalHours: 2,
+        aiClient, courseTheme, lectureScript: SAMPLE_LECTURE, courseName: '时尚传播', totalHours: 2,
         modules: [], lectureSections: [{ heading: '开场导入' }, { heading: '模块 1：5W 框架认识' }],
         concurrency: 3,
         skipDynamicExercise: true,   // 此测试只验证大纲+详情链路，不验证练习页
@@ -166,7 +181,8 @@ function runCases() {
     {
       let detailCallCount = 0;
       const aiClient = {
-        async chatJson({ systemPrompt }) {
+        async chatJson({ systemPrompt, userPrompt }) {
+          if (systemPrompt.includes('视觉叙事板生成器')) return storyboardFixture(userPrompt);
           if (systemPrompt.includes('大纲规划专家')) {
             return JSON.stringify({
               pages: [
@@ -178,14 +194,14 @@ function runCases() {
           detailCallCount++;
           if (detailCallCount === 1) throw new Error('mock：第一页详情失败');
           return JSON.stringify({
-            pageType: '案例', title: 'B', keyContent: ['x'], speakerNotes: '...',
+            pageType: '案例', title: 'B', keyContent: detailPoints, speakerNotes: '...',
             dataPoint: '', caseExample: '', interactionPrompt: '',
             imagePrompt: '案例教学场景图', needImage: true,
           });
         },
       };
       const r = await generatePptPlanV2({
-        aiClient, lectureScript: SAMPLE_LECTURE, courseName: '时尚传播', totalHours: 2,
+        aiClient, courseTheme, lectureScript: SAMPLE_LECTURE, courseName: '时尚传播', totalHours: 2,
         modules: [], concurrency: 2,
         skipDynamicExercise: true,
       });
@@ -197,19 +213,20 @@ function runCases() {
     // ⑦ prevPages 配图保留
     {
       const aiClient = {
-        async chatJson({ systemPrompt }) {
+        async chatJson({ systemPrompt, userPrompt }) {
+          if (systemPrompt.includes('视觉叙事板生成器')) return storyboardFixture(userPrompt);
           if (systemPrompt.includes('大纲规划专家')) {
             return JSON.stringify({ pages: [{ pageType: '知识讲解', title: 'X', sourceSection: '开场导入' }] });
           }
           return JSON.stringify({
-            pageType: '知识讲解', title: 'X', keyContent: [], speakerNotes: '',
+            pageType: '知识讲解', title: 'X', keyContent: detailPoints, speakerNotes: '',
             dataPoint: '', caseExample: '', interactionPrompt: '',
             imagePrompt: '新提示词内容长度足够', needImage: true,
           });
         },
       };
       const r = await generatePptPlanV2({
-        aiClient, lectureScript: SAMPLE_LECTURE, courseName: '时尚传播', totalHours: 1,
+        aiClient, courseTheme, lectureScript: SAMPLE_LECTURE, courseName: '时尚传播', totalHours: 1,
         modules: [],
         prevPages: [{ imageDataUri: 'data:image/png;base64,xxx', imagePrompt: '老师手工选的图' }],
         skipDynamicExercise: true,

@@ -41,7 +41,10 @@ export default function WorkspaceTopbar({
       </div>
       <div className="v2-topbar-actions">
         <button type="button" className="v2-btn v2-btn-secondary" onClick={onHelp} title="使用指南 / 常见问题">❓ 帮助</button>
-        <button type="button" className="v2-btn v2-btn-secondary" onClick={onSettings} title="AI 模型与账号设置（试用期不用填）">⚙ 设置</button>
+        <details>
+          <summary>更多</summary>
+          <button type="button" className="v2-btn v2-btn-secondary" onClick={onSettings}>模型配置</button>
+        </details>
         <button
           type="button"
           className={`v2-btn v2-btn-secondary${drawerOpen ? ' v48-on' : ''}`}

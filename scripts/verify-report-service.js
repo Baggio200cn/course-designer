@@ -7,7 +7,7 @@
  *   2. 老师手填区（implementationOutcomes 5 项 + reflectionAndImprovement 4 项）
  *      —— 即使 AI 杜撰，normalize 也要强制清空
  *   3. inClassPhases 必须 5 段，按 REQUIRED_PHASES 顺序
- *   4. school 默认"广州纺校"
+ *   4. 学校名称缺失时留空
  */
 
 const path = require('path');
@@ -89,9 +89,9 @@ function test(name, fn) {
   // ── 契约组 3：基本元信息默认值 ──────────────────────────────
   console.log('\n▸ 契约组 3：基本元信息');
 
-  await test('school 默认广州纺校', () => {
+  await test('学校名称缺失时留空', () => {
     const r = normalizeReport({});
-    if (r.school !== '广州纺校') throw new Error(`实际：${r.school}`);
+    if (r.school !== '') throw new Error(`实际：${r.school}`);
   });
 
   await test('school 来自 ctx 时尊重 ctx', () => {
