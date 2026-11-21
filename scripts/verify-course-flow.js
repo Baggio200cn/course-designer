@@ -111,7 +111,7 @@ function installFakes(ipcReg) {
     const items = res.items.map((it) => { const st = FK.reviewStatus[`${nb}:${stage}:${it.lessonNumber}`] || 'ok'; return { ...it, status: st, blockCount: st === 'bad' ? 1 : 0, warnCount: st === 'warn' ? 1 : 0 }; });
     return { success: true, data: { items, summary: items.reduce((s, i) => { s[i.status] += 1; s.total += 1; return s; }, { ok: 0, warn: 0, bad: 0, total: 0 }) } };
   });
-  H('v2:generatePptPlan', async (p) => ({ success: true, data: { pages: [1, 2, 3].map((i) => ({ title: `第${i}页`, keyContent: ['要点'], imagePrompt: 'x', needImage: i !== 1 })), textbookReceipt: { matchedSegments: 1 } } }));
+  H('v2:generatePptPlan', async (p) => ({ success: true, data: { pages: [1, 2, 3].map((i) => ({ title: `第${i}页`, keyContent: ['核对消息发布者及时间', '用独立来源交叉核对事实'], imagePrompt: 'x', needImage: i !== 1 })), textbookReceipt: { matchedSegments: 1 } } }));
   H('v2:savePptStage', async (p) => {
     const ln = Number(p.lessonContext && p.lessonContext.lessonNumber);
     if (!ln || !p.pptPages?.length) return { success: false, error: '缺少待保存页面' };
@@ -703,6 +703,31 @@ async function partG() {
     callsFrom(firstCalls, firstCourse.id).every(c => lnOfCall(c) <= 1) &&
     !(await arts(T, firstCourse.id)).some(a => a.type !== 'schedule_table' && Number(a.metadata?.lessonNumber) > 1),
     '教师确认第一节课件后续跑五件，第二节没有生成，导出只读取第一节确认版');
+
+  const pack = await ctx.runAs({ userId: T }, () =>
+    require('../src/main/services/first-lesson-export.service').render(firstDb, firstCourse.id));
+  try {
+    const JSZip = require('jszip');
+    const expectedParts = new Map([
+      ['教学设计.docx', 'word/document.xml'],
+      ['教学课件.pptx', 'ppt/slides/slide1.xml'],
+      ['课堂讲稿.docx', 'word/document.xml'],
+      ['在线测验.html', null],
+      ['课后作业.docx', 'word/document.xml'],
+    ]);
+    const opened = [];
+    for (const file of pack.files) {
+      const contents = await fs.promises.readFile(file.path);
+      const part = expectedParts.get(file.name);
+      if (part ? (await JSZip.loadAsync(contents)).file(part) :
+        expectedParts.has(file.name) && /<html\b/i.test(contents.toString('utf8'))) opened.push(file.name);
+    }
+    ok(opened.length === expectedParts.size && new Set(opened).size === expectedParts.size,
+      '首课导出实跑：五件文件均可读，课件存在第一页');
+  } finally {
+    await pack.cleanup();
+  }
+
 
   // ── ⓪ Worker 死在讲稿半路 → 接手：环节断点隔离（ppt 的 done 不让 lecture 跳过）+ 不重复生成 ──
   const liveOther = (await client.query(`SELECT count(*)::int AS n FROM jobs WHERE channel = $1 AND status IN ('queued', 'running')`, [STEP])).rows[0].n;
