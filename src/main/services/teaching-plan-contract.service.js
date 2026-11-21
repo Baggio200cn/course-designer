@@ -131,7 +131,13 @@ function confirmSchedule(confirmed, input) {
   if (courseMinutes !== input.totalMinutes) fail('COURSE_DURATION_UNBALANCED', '课次合计与整课时长不一致。');
   const missing = confirmed.points.filter(point => point.disposition === 'required' &&
     (!taught.has(point.id) || !checked.has(point.id)));
-  if (missing.length) fail('REQUIRED_COVERAGE_MISSING', '这些必学点缺讲解、示范或验收安排：' + missing.map(p => p.title).join('、'));
+  if (missing.length) {
+    throw Object.assign(Error('这些必学点缺讲解、示范或验收安排：' + missing.map(p => p.title).join('、')), {
+      code: 'REQUIRED_COVERAGE_MISSING',
+      missingInstruction: missing.filter(point => !taught.has(point.id)).map(point => point.id),
+      missingVerification: missing.filter(point => !checked.has(point.id)).map(point => point.id),
+    });
+  }
   return { sourceFingerprint: confirmed.sourceFingerprint, totalMinutes: courseMinutes, lessons };
 }
 

@@ -72,11 +72,23 @@ function validateWithBuffer(raw, inputs) {
   try {
     return validateDraft(raw, inputs);
   } catch (error) {
+    if (error.code === 'REQUIRED_COVERAGE_MISSING') return finishVerification(raw, inputs, error);
     if (error.code !== 'PRACTICE_BEFORE_TEACHING') throw error;
-    const repaired = useLessonBuffer(raw, error);
-    if (!repaired) throw error;
-    return validateDraft(repaired, inputs);
+    const candidate = useLessonBuffer(raw, error);
+    if (!candidate) throw error;
+    try {
+      return validateDraft(candidate, inputs);
+    } catch (remaining) {
+      return finishVerification(candidate, inputs, remaining);
+    }
   }
+}
+
+function finishVerification(raw, inputs, error) {
+  if (error.code !== 'REQUIRED_COVERAGE_MISSING' || error.missingInstruction.length) throw error;
+  const completed = addVerificationFromBuffer(raw, error.missingVerification);
+  if (!completed) throw error;
+  return validateDraft(completed, inputs);
 }
 
 function parseDraft(raw) {
@@ -101,6 +113,39 @@ function useLessonBuffer(raw, error) {
   lesson.activities = lesson.activities.filter(activity => activity !== buffer || buffer.minutes);
   result.reason = '已从第 ' + error.lesson + ' 节机动时间划出 ' + minutes + ' 分钟，在练习前讲解「' + point.title + '」。' + result.reason;
   return result;
+}
+
+function addVerificationFromBuffer(raw, pointIds) {
+  const draft = structuredClone(parseDraft(raw));
+  const byId = new Map(draft.points.map(point => [point.id, point]));
+  const uncovered = new Set(pointIds);
+  const taught = new Set();
+  const checks = [];
+  // A short exit check uses spare minutes and keeps existing exercises and assessments intact.
+  for (const [index, lesson] of draft.lessons.entries()) {
+    for (const activity of lesson.activities) {
+      if (['explain', 'demonstrate'].includes(activity.kind)) activity.pointIds.forEach(id => taught.add(id));
+    }
+    const buffer = lesson.activities.find(activity => activity.kind === 'buffer' && activity.minutes >= 2);
+    if (!buffer) continue;
+    let used = false;
+    for (const id of uncovered) {
+      if (buffer.minutes < 2) break;
+      if (!taught.has(id)) continue;
+      const point = byId.get(id);
+      const evidence = `提交「${point.title}」的课堂核验记录，简要展示结果并说明可复核的依据。`;
+      lesson.activities.push({ kind: 'review', minutes: 2, pointIds: [id], evidence });
+      buffer.minutes -= 2;
+      used = true;
+      uncovered.delete(id);
+      checks.push(`第 ${index + 1} 节「${point.title}」`);
+    }
+    if (used && buffer.minutes === 0) lesson.activities = lesson.activities.filter(activity => activity !== buffer);
+    if (!uncovered.size) break;
+  }
+  if (uncovered.size) return null;
+  draft.reason = '已用机动时间为 ' + checks.join('、') + ' 各补 2 分钟课堂核验。' + draft.reason;
+  return draft;
 }
 
 function evidenceNumber(reference) {

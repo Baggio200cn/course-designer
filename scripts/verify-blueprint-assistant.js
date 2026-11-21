@@ -16,6 +16,7 @@ async function main() {
   let groupPrerequisites = false;
   let wrongSourceOnce = false;
   let groupedAndMissing = false;
+  let verificationGap = false;
   config.createAiClientByConfig = () => ({
     chatJson: async ({ userPrompt }) => {
       calls++;
@@ -50,6 +51,12 @@ async function main() {
             { kind: 'review', minutes: 10, pointIds: ['point-0', 'point-2'], evidence: '交一张核对单' },
             { kind: 'buffer', minutes: 7, pointIds: [] },
           ];
+        }
+        if (verificationGap) {
+          points.push({ ...points[0], id: 'point-2', title: '查验依据' });
+          lessons[0].activities[0].pointIds.push('point-2');
+          lessons[0].activities[0].minutes -= 5;
+          lessons[0].activities.push({ kind: 'buffer', minutes: 5, pointIds: [] });
         }
         if (badOrderOnce) { lessons[0].activities.reverse(); badOrderOnce = false; }
         if (wrongSourceOnce) { points[0].sourceNumber = 0; wrongSourceOnce = false; }
@@ -132,6 +139,17 @@ async function main() {
   assert.deepEqual(combined.data.schedule.teachingPlan.lessons[0].activities.map(item => item.pointIds),
     [['point-0'], ['point-1'], ['point-2'], ['point-0', 'point-2'], []]);
   groupedAndMissing = false;
+  verificationGap = true;
+  const beforeCheck = calls;
+  const completed = await start();
+  assert(completed.success, completed.error);
+  const checked = completed.data.schedule.teachingPlan.lessons[0];
+  assert.equal(calls - beforeCheck, 1);
+  assert.deepEqual(checked.activities.map(item => item.minutes), [30, 10, 3, 2]);
+  assert.deepEqual(checked.activities[3].pointIds, ['point-2']);
+  assert.match(checked.activities[3].evidence, /查验依据/);
+  assert.match(completed.data.reason, /补 2 分钟课堂核验/);
+  verificationGap = false;
   wrongDuration = true;
   assert.match((await start()).error, /固定课次时长/);
   wrongDuration = false;
