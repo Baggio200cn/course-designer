@@ -32,7 +32,7 @@ async function main() {
     await course.or(back).first().waitFor(); if (await back.isVisible()) await back.click(); await course.click();
     await page.getByRole('button', { name: '备课空间', exact: true }).or(page.getByRole('tab', { name: '备课空间', exact: true })).first().click();
     await page.getByText('资料清单与原文核对', { exact: true }).click();
-    await page.locator('input[type=file]:not([webkitdirectory])').first().setInputFiles([
+    await page.locator('.yk-conversation-legacy-tools input[type=file]:not([webkitdirectory])').first().setInputFiles([
       { name: '烹饪笔记.md', mimeType: 'text/markdown', buffer: Buffer.from('客户问题需要记录证据位置，核对AI项目资料，并由客户确认验收标准后再交付。') },
       { name: '必备课程资料.md', mimeType: 'text/markdown', buffer: Buffer.from('这里只介绍如何煎鱼、如何控制油温和烘焙饼干，不涉及AI客户项目。') },
     ]);
@@ -76,7 +76,7 @@ async function main() {
     current = (await ipc('v2:getCourseContext', { notebookId }, cookie)).data.materials;
     assert.equal(current.find(item => item.fileName === '必备课程资料.md').materialIntakeReview.excluded, false);
     const longText=Array.from({length:250},(_,n)=>'第'+n+'段补充客户问题记录方法：'+ '每个事实都需要回查原始证据的位置，当前没有新增正式验收数据。'.repeat(22)).join('\n\n');
-    await page.locator('input[type=file]:not([webkitdirectory])').first().setInputFiles([{ name: '补充材料.md', mimeType: 'text/markdown', buffer: Buffer.from(longText) }]);
+    await page.locator('.yk-conversation-legacy-tools input[type=file]:not([webkitdirectory])').first().setInputFiles([{ name: '补充材料.md', mimeType: 'text/markdown', buffer: Buffer.from(longText) }]);
     await page.getByText(/正在对照课程目标分课次阅读资料|本轮已保存审核进度/).waitFor({timeout:40000});
     await page.reload(); await page.getByRole('button', { name: '备课空间', exact: true }).or(page.getByRole('tab', { name: '备课空间', exact: true })).first().click();
     await page.getByText('资料清单与原文核对', { exact: true }).click();
