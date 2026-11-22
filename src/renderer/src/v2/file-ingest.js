@@ -182,9 +182,10 @@ async function fileToParserPayload(file, { preserveOriginal = false } = {}) {
  *
  * @returns {Promise<{files: File[], skippedImages: string[]}>}
  */
-async function expandDataTransfer(dataTransfer) {
+async function expandDataTransfer(dataTransfer, { includeFolderImages = false } = {}) {
   const files = [];
   const skippedImages = [];
+  const fallback = Array.from(dataTransfer?.files || []);
 
   const readDir = (dirEntry) => new Promise((resolve) => {
     const reader = dirEntry.createReader();
@@ -201,9 +202,12 @@ async function expandDataTransfer(dataTransfer) {
   const walk = async (entry, fromFolder) => {
     if (!entry) return;
     if (entry.isFile) {
-      if (fromFolder && IMG_EXT.includes(extOf(entry.name))) { skippedImages.push(entry.name); return; }
+      if (fromFolder && !includeFolderImages && IMG_EXT.includes(extOf(entry.name))) { skippedImages.push(entry.name); return; }
       const f = await toFile(entry);
-      if (f) files.push(f);
+      if (f) {
+        if (fromFolder && includeFolderImages) Object.defineProperty(f, 'yukeRelativePath', { value: entry.fullPath.replace(/^\//, '') });
+        files.push(f);
+      }
     } else if (entry.isDirectory) {
       const children = await readDir(entry);
       for (const child of children) await walk(child, true);
@@ -218,9 +222,7 @@ async function expandDataTransfer(dataTransfer) {
   for (const entry of entries) await walk(entry, false);
 
   // 兜底：个别环境 webkitGetAsEntry 不可用时退回 dataTransfer.files（拿不到文件夹内容）
-  if (!files.length && !skippedImages.length && dataTransfer?.files?.length) {
-    files.push(...Array.from(dataTransfer.files));
-  }
+  if (!files.length && !skippedImages.length) files.push(...fallback);
   return { files, skippedImages };
 }
 

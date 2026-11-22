@@ -25,7 +25,7 @@ const MARKERS = [
 ];
 // 明确排除：读状态 / 取消 / 保存 / 纯确定性的，即使正文里碰到标记也不进（例如只是 typeof 判断）
 const EXCLUDE = new Set(['v2:autoPathStatus', 'v2:autoPathCancel', 'v2:autoPathPlan', 'v2:autoPathStart', 'v2:autoPathRun', 'system:getAiHealth',
-  'v2:batchRun', 'v2:batchRunStart', 'v2:batchRunStatus', 'v2:batchRunCancel',
+  'v2:batchRun', 'v2:batchRunStart', 'v2:batchRunStatus', 'v2:batchRunCancel', 'v2:readPreparationSource',
   'v2:imageBatchRun', 'v2:imageBatchRunStart', 'v2:imageBatchRunStatus', 'v2:imageBatchRunCancel',   // 2026-09-27 配图运行单同上   // 2026-09-27 批量运行单：由 batchRunStart 登记（同目标直达），不走 HTTP 自动投单
   'v2:courseFlowGet', 'v2:courseFlowOpen', 'v2:courseFlowIntakeCheck', 'v2:courseFlowAct', 'v2:courseFlowTimeline', 'v2:courseFlowStep', 'v2:normPackList', 'v2:normPackApply', 'v2:normPackUpgrade', 'v2:teacherPrefsList', 'v2:teacherPrefsSave',   // 2026-09-30 D1 老师偏好：秒级读写、零 AI；2026-09-30 C3 学校规范包：秒级读写、零 AI；2026-09-29 课程会话：秒级读写（Act 会进程内调确认类 handler，扫描器会误判为长通道）；段单 Step 由 Act / 自愈登记，不经 HTTP 自动投单
   'v2:openSearchForGap', 'infocard:getTemplate', 'infocard:saveTemplate', 'workspace:getNotebookRoot']);   // 误报：只是提到名字或是打开外链/读模板

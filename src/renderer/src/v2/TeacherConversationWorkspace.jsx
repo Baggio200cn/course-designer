@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import PreparationSourceReading, { SourceLink } from './PreparationSourceReading';
 import './teacher-conversation.css';
 
 const phaseLabels = { prep: '备课助手', blueprint: '课程蓝图助手' };
@@ -34,6 +35,12 @@ function Preparation({ draft, result, onAdopt, adoptExercise, confirmed }) {
         : '总学时与每学时分钟数待确认'}</p>
       {draft.boundaries && <p>{draft.boundaries}</p>}
     </section>
+    {result?.catalog && <section className="yk-conversation-card"><h3>同时覆盖小学、初中、高中的课程</h3>
+      {result.catalog.map((row, index) => <details key={index}><summary>{row.code} · {row.title}</summary>
+        <p><SourceLink {...row}>{row.name}</SourceLink> · {row.locator}</p><blockquote>{row.excerpt}</blockquote>
+      </details>)}
+      {!result.catalog.length && <p>已读目录没有对应条目。</p>}
+    </section>}
     {result?.sources?.length > 0 && <section className="yk-conversation-card"><h3>用于本轮讨论的资料</h3><ul>
       {result.sources.map(source => <li key={source.id}>{source.name}</li>)}</ul></section>}
     {(result?.points || draft.knowledgePoints)?.length > 0 && <section className="yk-conversation-card"><h3>知识点与出处</h3>
@@ -56,6 +63,10 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState('');
   const [exerciseTurn, setExerciseTurn] = useState(null);
+  const [readingPanel, setReadingPanel] = useState(null);
+  const [readingRevision, setReadingRevision] = useState(0);
+  const readingChanged = useCallback(() => setReadingRevision(value => value + 1), []);
+  const useReading = phase === 'prep' && window.__YUKE_WEB__ && typeof api?.startPreparationSourcesV2 === 'function';
   const active = useRef(true);
   const chat = useRef(null);
   const base = { notebookId, phase };
@@ -88,7 +99,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
     refresh();
     const timer = working ? setInterval(refresh, 3000) : null;
     return () => { alive = false; if (timer) clearInterval(timer); };
-  }, [api, notebookId, phase, attachmentRevision, working]);
+  }, [api, notebookId, phase, attachmentRevision, readingRevision, working]);
   useEffect(() => {
     if (chat.current) chat.current.scrollTop = chat.current.scrollHeight;
   }, [state, busy]);
@@ -146,7 +157,8 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
       <form className="yk-conversation-compose" onSubmit={event => { event.preventDefault(); send(message); }}>
         <textarea aria-label="给助手的消息" value={message} maxLength={1800} onChange={event => setMessage(event.target.value)}
           placeholder={phase === 'prep' ? '例如：面向初中，2 学时，每学时 45 分钟' : '例如：第一节给小组练习留 20 分钟'} />
-        <div>{attachment}<button className="v2-btn v2-btn-primary" disabled={!state || !message.trim() || busy || working || !phaseReady} type="submit">发送</button></div>
+        <div>{useReading ? <PreparationSourceReading api={api} notebookId={notebookId} panel={readingPanel} onChange={readingChanged} /> : attachment}
+          <button className="v2-btn v2-btn-primary" disabled={!state || !message.trim() || busy || working || !phaseReady} type="submit">发送</button></div>
       </form>
     </section>
     <section className="yk-conversation-pane yk-conversation-result" aria-label="本轮交付">
@@ -157,6 +169,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
         </select>}
       </header>
       <div className="yk-conversation-scroll">
+        {useReading && <div ref={setReadingPanel} />}
         {useConfirmed && <p className="yk-conversation-state">已确认 · 版本 {state.confirmed.id}</p>}
         {!useConfirmed && result && <p className="yk-conversation-state">{current.confirmedId ? '历史确认稿' : current.current ? '待教师确认' : '依据已变化，请重新起草'}</p>}
         {phase === 'prep' && draft ? <Preparation draft={draft} result={result} confirmed={useConfirmed}
