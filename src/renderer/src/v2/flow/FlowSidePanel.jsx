@@ -32,6 +32,23 @@ export default function FlowSidePanel({ api, flow, estimate, act, busy, currentP
   const [err, setErr] = useState('');
   const [prefsBump, setPrefsBump] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState('');
+  async function downloadFirstLesson() {
+    setDownloading(true);
+    setDownloadError('');
+    try {
+      const response = await fetch(`${window.__YUKE_WEB__.base}/api/export/first-lesson?nb=${flow.notebookId}`);
+      if (!response.ok) throw Error((await response.json()).__error || '请稍后再下载。');
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = '第一节配套材料.zip';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (error) { setDownloadError(error.message); }
+    finally { setDownloading(false); }
+  }
   const withReason = edits.filter((e) => String(why[e.item] || '').trim());
   const approve = async () => {
     setErr('');
@@ -88,9 +105,18 @@ export default function FlowSidePanel({ api, flow, estimate, act, busy, currentP
       <SteerBox api={api} notebookId={flow.notebookId} items={items} defaultItem={defaultItem} busy={busy || running} onSubmit={(args) => act('steer', args)} onPrefsChanged={() => setPrefsBump((n) => n + 1)} />
       <PrefsPanel api={api} notebookId={flow.notebookId} refreshKey={`${flow.rev}:${prefsBump}`} compact />
       <div className="flow-side-foot">
-        <button type="button" className="wb-btn primary" disabled={busy || running || flow.status !== 'sample_review'} onClick={openApprove} data-testid="flow-approve">
+        {flow.plan?.firstLessonOnly ? <>
+          {problems.length > 0 && <button type="button" className="wb-btn primary"
+            disabled={busy || running || flow.status !== 'sample_review'} onClick={() => act('continueSample')}>继续制作剩余材料</button>}
+          {window.__YUKE_WEB__?.base && <button type="button" className="wb-btn"
+            disabled={busy || running || downloading || flow.status !== 'sample_review'} onClick={downloadFirstLesson}>
+            {downloading ? '正在打包…' : '下载第一节配套材料'}
+          </button>}
+          {downloadError && <p role="alert">{downloadError}</p>}
+        </>
+        : <button type="button" className="wb-btn primary" disabled={busy || running || flow.status !== 'sample_review'} onClick={openApprove} data-testid="flow-approve">
           样章通过 → 开始批量（预计 {need} Credit）
-        </button>
+        </button>}
         <button type="button" className="wb-btn quiet sm" disabled={busy || running} onClick={() => act('backToBlueprint')} data-testid="flow-back-bp">退回蓝图</button>
       </div>
       {approving ? (

@@ -64,6 +64,7 @@ function compare(saved, current) {
   }
   for (const [key, after] of now) if (!old.has(key)) reasons.push(`事实依据候选：新增 ${after.name}，尚未用于此稿。`);
   if (saved.contextHash !== current.contextHash) reasons.push('讲稿的课次衔接、规则或教师偏好发生变化。');
+  if (saved.blueprint?.version !== current.blueprint?.version) reasons.push('已确认的课程蓝图版本已变化，请复核本节知识点与验收安排。');
   if (validRules(saved) && validRules(current) && saved.rulesHash !== current.rulesHash) reasons.push('生成时采用的规则版本或实际注入规则已变化。');
   if (saved.courseFactsHash !== current.courseFactsHash) reasons.push('课程事实档案已变化，需要结合原始素材复核讲稿。');
   return { state: reasons.length ? 'changed' : 'unchanged', reasons };

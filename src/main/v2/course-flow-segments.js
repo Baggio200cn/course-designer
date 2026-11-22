@@ -401,10 +401,29 @@ async function runLessonChain(sx, ln, stages, { redo = false, withImages = false
   const problems = [];
   for (const st of stages) {
     if (sx.isCancelled()) return { stopped: true, problems };
+    if (sx.flow.plan?.firstLessonOnly) {
+      try {
+        await require('../services/teaching-plan-contract.service').assertBlueprintUnchanged(sx.db, sx.notebookId, ln,
+          { version: sx.flow.plan.blueprintVersion });
+      } catch (error) {
+        return { hard: { error: error.message, noRetry: true, blueprintChanged: true }, problems };
+      }
+    }
     const confirmed = await confirmedMaps(sx.db, sx.notebookId, planStages);
-    if (!redo && confirmed[st] && confirmed[st].has(ln)) { sx.log('flow.stage.skip', { stage: st, lessonNumber: ln, reason: '已确认（从产物推出）' }); continue; }
+    const confirmedItem = confirmed[st]?.get(ln);
+    if (!redo && confirmedItem && (!sx.flow.plan?.firstLessonOnly || !confirmedItem.dirty)) {
+      sx.log('flow.stage.skip', { stage: st, lessonNumber: ln, reason: '已确认（从产物推出）' });
+      continue;
+    }
     const miss = upstreamMissing(st, ln, planStages, confirmed);
     if (miss.length) { problems.push({ lessonNumber: ln, stage: st, status: 'blocked', reason: `上游 ${miss.join('、')} 还没确认` }); continue; }
+    if (!redo && sx.flow.plan?.firstLessonOnly) {
+      const existing = await latestArtifact(sx.db, sx.notebookId, st, ln);
+      if (existing && !existing.dirty && !existing.confirmed && existing.metadata?.autoPath?.pendingConfirm === true) {
+        problems.push({ lessonNumber: ln, stage: st, status: 'pending', reason: '这份草稿已保存，请先审阅并确认。' });
+        continue;
+      }
+    }
     const r = await runStage(sx, st, [ln], { redo });
     if (r.stopped) return { stopped: true, problems };
     if (!r.ok) return { hard: r.hard, problems };
@@ -421,7 +440,8 @@ function hardFail(hard) {
   const isRefs = hard && hard.code === GATE_CODE;
   return {
     ok: false, noRetry: Boolean(hard && hard.noRetry), error: (hard && hard.error) || '段失败',
-    patch: isRefs ? { requiredAction: { kind: 'fix_refs', items: (hard.missing && hard.missing.length ? hard.missing : [hard.error]), error: hard.error } } : {},
+    patch: isRefs ? { requiredAction: { kind: 'fix_refs', items: (hard.missing && hard.missing.length ? hard.missing : [hard.error]), error: hard.error } }
+      : hard?.blueprintChanged ? { requiredAction: { kind: 'review_blueprint', items: [], error: hard.error } } : {},
   };
 }
 
@@ -429,7 +449,26 @@ async function sampleSegment(sctx) {
   const sx = await makeSx(sctx);
   const ln = Number(sx.flow.sampleLesson);
   if (!(ln > 0)) return { ok: false, noRetry: true, error: '还没选样章节次' };
-  const stages = orderedStages(planStagesOf(sx.flow)).filter((s) => s !== 'design');   // 设计已在蓝图段铺好
+  const first = sx.flow.plan?.firstLessonOnly;
+  if (first) {
+    try {
+      await require('../services/teaching-plan-contract.service').assertBlueprintUnchanged(sx.db, sx.notebookId, ln,
+        { version: sx.flow.plan.blueprintVersion });
+    } catch (error) { return hardFail({ error: error.message, noRetry: true, blueprintChanged: true }); }
+    const existing = await latestArtifact(sx.db, sx.notebookId, 'design', ln);
+    if (!existing?.confirmed || existing.dirty) {
+      if (existing && !existing.dirty && existing.metadata?.autoPath?.pendingConfirm === true) {
+        return { ok: true, summary: '教学设计草稿已保存', patch: { requiredActionItems: [
+          { lessonNumber: ln, stage: 'design', status: 'pending', reason: '请先审阅并确认教学设计。' },
+        ] } };
+      }
+      const design = await redoDesign(sx, ln, '');
+      if (!design.ok) return { ok: true, summary: '教学设计待处理', patch: { requiredActionItems: [
+        { lessonNumber: ln, stage: 'design', status: design.pending ? 'pending' : 'failed', reason: design.error },
+      ] } };
+    }
+  }
+  const stages = orderedStages(planStagesOf(sx.flow)).filter(s => s !== 'design');
   const r = await runLessonChain(sx, ln, stages, { withImages: Boolean(sx.flow.plan && sx.flow.plan.withImages === true) });
   if (r.stopped) return { ok: false, error: 'cancelled' };
   if (r.hard) return hardFail(r.hard);

@@ -16,7 +16,7 @@ const STATES = Object.freeze(['intake', 'blueprint_pending', 'sample_running', '
 const TERMINAL = Object.freeze(['done', 'abandoned']);   // 与 schema 的 course_flows_live 部分唯一索引一致
 /** 会话"托管中"：同课手动批量 / 目标直达互斥（paused / failed / intake 让出给高级模式） */
 const HOSTING_STATES = Object.freeze(['blueprint_pending', 'sample_running', 'sample_review', 'batch_running', 'acceptance']);
-const TEACHER_EVENTS = Object.freeze(['submitIntake', 'reviseBlueprint', 'confirmBlueprint', 'steer', 'approveSample', 'backToBlueprint', 'pause', 'resume', 'abandon', 'reopen', 'acceptItems', 'finish']);
+const TEACHER_EVENTS = Object.freeze(['submitIntake', 'reviseBlueprint', 'confirmBlueprint', 'continueSample', 'steer', 'approveSample', 'backToBlueprint', 'pause', 'resume', 'abandon', 'reopen', 'acceptItems', 'finish']);
 const INTERNAL_EVENTS = Object.freeze(['segmentDone', 'segmentFailed']);   // 只由段单（Worker）/ 自愈触发，v2:courseFlowAct 不接
 const EVENTS = Object.freeze([...TEACHER_EVENTS, ...INTERNAL_EVENTS]);
 const SEGMENT_KINDS = Object.freeze(['blueprint_gen', 'blueprint_revise', 'sample', 'batch', 'rework']);
@@ -50,6 +50,7 @@ const GUARDS = {
     msg: '这一件已达重做上限（或没指明要重做哪一件）',
   },
   planHasBatch: { pure: (flow) => batchStagesOf(flow).length > 0, msg: '会话计划里没有要批量生成的环节' },
+  firstLessonOnly: { pure: flow => flow.plan?.firstLessonOnly === true, msg: '请在首课制作中继续。' },
   hasNextStage: { pure: (flow) => stageIndexOf(flow) + 1 < batchStagesOf(flow).length, msg: '已是最后一个环节' },
   isLastStage: { pure: (flow) => stageIndexOf(flow) + 1 >= batchStagesOf(flow).length, msg: '还有下一个环节' },
   hasResumeTo: { pure: (flow) => STATES.includes(flow.resumeTo) && !TERMINAL.includes(flow.resumeTo) && !['paused', 'failed'].includes(flow.resumeTo), msg: '不知道从哪一步继续（resume_to 缺失）' },
@@ -83,6 +84,8 @@ const TRANSITIONS = Object.freeze([
     effects: [], desc: '蓝图段结束 → 等老师确认蓝图' },
   { id: 'T05', from: ['sample_running'], event: 'segmentDone', segment: ['sample'], to: 'sample_review', activity: null, required: { kind: 'review_sample', items: [] },
     effects: [{ kind: 'snapshotSample' }], desc: '样章段结束 → 记 sample_snapshot 哈希，等老师审样章' },
+  { id: 'T22', from: ['sample_review'], event: 'continueSample', guards: ['noSegment', 'firstLessonOnly'], to: 'sample_running', activity: seg('sample'), required: null,
+    effects: [], desc: '首课已有候选确认后继续生成剩余材料' },
   { id: 'T06', from: ['sample_review'], event: 'steer', guards: ['noSegment', 'underReworkLimit'], to: 'sample_review', activity: seg('rework'), required: null, countRework: true,
     effects: [{ kind: 'recordPreference' }], desc: '样章一句话改：按节偏好 + 重做该件' },
   { id: 'T07', from: ['sample_review'], event: 'segmentDone', segment: ['rework'], to: 'sample_review', activity: null, required: { kind: 'review_sample', items: [] },
@@ -92,6 +95,8 @@ const TRANSITIONS = Object.freeze([
     effects: [{ kind: 'proposePrefs' }], desc: '样章通过：理由写成偏好提议；登记批量第 1 段' },
   { id: 'T09', from: ['sample_review'], event: 'backToBlueprint', guards: ['noSegment'], to: 'blueprint_pending', activity: null, required: { kind: 'confirm_blueprint', items: [] },
     effects: [], desc: '退回蓝图' },
+  { id: 'T23', from: ['failed'], event: 'backToBlueprint', guards: ['noSegment', 'firstLessonOnly'], to: 'blueprint_pending',
+    activity: null, clearResume: true, required: { kind: 'confirm_blueprint', items: [] }, effects: [], desc: '首课中断后返回蓝图' },
   { id: 'T10', from: ['batch_running'], event: 'segmentDone', segment: ['batch'], guards: ['hasNextStage'], to: 'batch_running',
     cursor: (flow) => ({ ...(flow.cursor || {}), stageIndex: stageIndexOf(flow) + 1 }), activity: seg('batch', (flow) => batchStagesOf(flow)[stageIndexOf(flow) + 1]), required: null,
     effects: [], desc: '环节段结束且还有下一环节 → 自接续（cursor+1）' },

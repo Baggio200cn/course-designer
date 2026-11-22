@@ -33,10 +33,11 @@ function buildDetails({ notebook = {}, artifacts = [], lessonNumber }) {
   if (!ln || !valid(design) || !valid(ppt)) return { text: '', rules: null };
   // Do not fall back to an older confirmed schedule when its latest replacement
   // is dirty/unconfirmed. A missing neighbour means unknown, not course completion.
-  const schedule = latest(artifacts, 'schedule_table');
+  const plan = require('./teaching-plan-contract.service');
+  const schedule = plan.latestBlueprint(artifacts) || latest(artifacts, 'schedule_table');
   const rows = valid(schedule) ? list(schedule.content?.schedule) : [];
   const current = rows.find(r => Number(r.session) === ln);
-  const teachingBasis = current && require('./teaching-plan-contract.service').basisForLesson(schedule.content.teachingPlan, ln);
+  const teachingBasis = current && plan.basisForLesson(schedule.content.teachingPlan, ln);
   let linksText = '衔接待核对：没有有效的当前进度表课次记录。';
   if (current) {
     const links = [];

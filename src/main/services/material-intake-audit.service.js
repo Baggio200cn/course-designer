@@ -79,15 +79,20 @@ async function modelStatus(db) {
     return { ready: Boolean(config.apiKey && config.endpointId), provider: config.provider };
   } catch (_) { return { ready: false, provider: null }; }
 }
-async function state(db, payload) {
-  const c = await context(db, Number(payload.notebookId));
-  const model = await modelStatus(db);
-  const report = c.artifacts.filter(item => item.type === REPORT && item.content?.auditKey === c.auditKey).sort(newest)[0];
+async function reportStatus(db, report) {
   let status = report?.content?.state || 'pending';
   if (status === 'running' && report.metadata?.jobId) {
     const job = await require('../jobs/job-store').get(report.metadata.jobId, db.tenant);
     if (job && ['done', 'failed', 'cancelled'].includes(job.status)) status = 'failed';
   }
+  return status;
+}
+
+async function state(db, payload) {
+  const c = await context(db, Number(payload.notebookId));
+  const model = await modelStatus(db);
+  const report = c.artifacts.filter(item => item.type === REPORT && item.content?.auditKey === c.auditKey).sort(newest)[0];
+  const status = await reportStatus(db, report);
   const readable = c.pool.some(item => String(item.text || '').trim());
   const { checkpoint: privateCheckpoint, ...publicReport } = report?.content || {};
   return { auditKey: c.auditKey, fingerprint: c.fingerprint, goal: c.goal, audience: c.audience, sourceCount: c.pool.length,
@@ -97,7 +102,8 @@ async function state(db, payload) {
     needsAudit: Boolean(c.goal && readable && model.ready && (!report || status === 'paused')), reportId: report?.id || null,
     continuation: report ? Number(report.content.progress?.completedCalls || 0) : 0,
     report: report ? { ...publicReport, links: (report.content.links || []).filter(link => !c.pool.some(item => String(item.id) === String(link.materialId) && item.materialIntakeReview?.excluded)),
-      state: status, reportId: report.id, decisions: report.metadata?.decisions || {} } : null,
+      state: status, reportId: report.id, jobId: report.metadata?.jobId || null,
+      decisions: report.metadata?.decisions || {}, conflictSelections: report.metadata?.conflictSelections || {} } : null,
     search: { mode: 'saved-source-links-only', publicSearchExecuted: false, message: '本轮未调用公开搜索；只推荐课程资料中已有来源链接。新的公开检索工具尚待配置和启用，不会由模型编造链接。' },
     exclusions: c.pool.filter(item => item.materialIntakeReview?.excluded).map(item => ({ materialId: item.id, name: item.fileName })) };
 }
@@ -161,7 +167,8 @@ async function run(db, payload, client, hooks = {}) {
     c = await context(db, id);
     if (payload.auditKey !== c.auditKey) fail('AUDIT_SOURCE_CHANGED', '资料刚有变化，请按新版本审核。');
     const prior = c.artifacts.filter(item => item.type === REPORT && item.content?.auditKey === c.auditKey).sort(newest)[0];
-    if (prior && prior.content.state !== 'paused' && (payload.retry !== true || prior.content.state === 'complete' || prior.content.state === 'running')) return true;
+    const status = await reportStatus(db, prior);
+    if (prior && status !== 'paused' && (payload.retry !== true || status !== 'failed')) return true;
     if (prior) {
       record = { ...prior, content: { ...prior.content, state: 'running' }, metadata: { ...prior.metadata, jobId: hooks.jobId || null } };
       await db.updateArtifact(record.id, { content: record.content, metadata: record.metadata });
@@ -235,6 +242,35 @@ async function decide(db, payload) {
     const c = await context(db, id);
     const report = c.artifacts.find(item => item.type === REPORT && Number(item.id) === Number(payload.reportId) && item.content.auditKey === c.auditKey);
     if (!report || report.content.state !== 'complete') fail('AUDIT_SOURCE_CHANGED', '当前资料的审核报告已变化，请重新载入。');
+    if (payload.action === 'choose-conflict-source') {
+      const conflicts = report.content.conflicts || [];
+      const item = Number.isSafeInteger(payload.conflictIndex) ? conflicts[payload.conflictIndex] : null;
+      const materialId = String(payload.materialId);
+      if (!item?.citations?.some(ref => String(ref.materialId) === materialId) ||
+          !c.pool.some(material => String(material.id) === materialId && !material.materialIntakeReview?.excluded)) {
+        fail('BAD_CONFLICT_SELECTION', '请从这条冲突当前可用的来源中选择。');
+      }
+      if (report.metadata?.conflictSelections?.[payload.conflictIndex] === materialId) {
+        return await state(db, { notebookId: id });
+      }
+      const key = report.id + ':' + payload.conflictIndex;
+      const next = c.pool.map(material => {
+        const existing = material.teachingConflictChoices || {};
+        if (String(material.id) === materialId) {
+          const refs = item.citations.filter(ref => String(ref.materialId) === materialId)
+            .map(ref => ({ locator: ref.locator, chunkHash: ref.chunkHash }));
+          return { ...material, teachingConflictChoices: { ...existing, [key]: { question: item.question, refs } } };
+        }
+        if (!Object.hasOwn(existing, key)) return material;
+        const choices = { ...existing };
+        delete choices[key];
+        return { ...material, teachingConflictChoices: choices };
+      });
+      await writes.replace(db, id, next, writes.fingerprint(c.pool));
+      await db.updateArtifact(report.id, { metadata: { ...report.metadata,
+        conflictSelections: { ...report.metadata?.conflictSelections, [payload.conflictIndex]: materialId } } });
+      return await state(db, { notebookId: id });
+    }
     if (!['exclude', 'keep', 'restore'].includes(payload.action)) fail('BAD_DECISION', '请选择保留、暂时排除或恢复。');
     const material = c.pool.find(item => String(item.id) === String(payload.materialId));
     if (!material) fail('NOT_FOUND', '这份资料已不在当前课程中。');

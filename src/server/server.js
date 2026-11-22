@@ -1079,6 +1079,29 @@ async function handle(req, res) {
     //   依赖）流式打包直出，不落临时文件。
     // 2026-08-26 F29：下载前体量预告——目录遍历求文件数与总字节，前端 confirm 告知
     // 2026-10-04 老师：课程库「交付包」zip = 设计 / 课件 / 讲稿 / 测验 / 作业 / 微课提示词 + 当前课件正在用的配图（唯一清单 export-pack.packEntries）
+    if (p === '/api/export/first-lesson' && req.method === 'GET') {
+      const notebookId = Number(u.searchParams.get('nb'));
+      if (!Number.isSafeInteger(notebookId) || notebookId < 1) {
+        json(res, 400, { __error: '课程编号无效。' }); return;
+      }
+      try {
+        const archive = require('archiver')('zip', { store: true });
+        const pack = await ctx.runAs(userCtx, () =>
+          require('../main/services/first-lesson-export.service').render(shim.dbFor(sess.userId), notebookId));
+        if (res.destroyed) { await pack.cleanup(); return; }
+        res.once('close', () => { void pack.cleanup().catch(error => console.warn('[first-lesson-export] cleanup:', error.code)); });
+        archive.on('error', error => res.destroy(error));
+        res.writeHead(200, { 'Content-Type': 'application/zip', 'Cache-Control': 'no-store',
+          'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent('第一节配套材料.zip')}` });
+        archive.pipe(res);
+        for (const file of pack.files) archive.file(file.path, { name: file.name });
+        await archive.finalize();
+      } catch (error) {
+        if (res.headersSent) res.destroy(error);
+        else json(res, 409, { __error: '第一节暂时无法下载。' + error.message });
+      }
+      return;
+    }
     if (p === '/api/export/pack-info' || p === '/api/export/pack') {
       const relq = String(u.searchParams.get('rel') || '').replace(/\\/g, '/');
       const nbId = Number(u.searchParams.get('nb')) || 0;

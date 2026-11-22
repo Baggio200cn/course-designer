@@ -117,20 +117,18 @@ function register(ipcMain, getDeps) {
         ? pptArtifact.metadata
         : (pptArtifact.content?.lessonMeta || {});
 
+      const notebook = await db.getNotebookById(notebookId);
+      const materials = Array.isArray(notebook?.courseMaterials) ? notebook.courseMaterials : [];
+      const blueprintService = require('../../services/teaching-plan-contract.service');
+      const blueprint = blueprintService.readLessonBlueprint(items, materials, lessonNumber);
+      const facts = require('../../services/knowledge-graph.service').contextInjectionText(
+        notebook || {}, lessonNumber, { stage: 'quiz', prefsLessonNumber: lessonNumber }
+      );
       const aiClient = await createAiClient(payload);
       const result = await generateQuizFromPpt({
-        // 2026-08-07（B 项）：素材库透传。
-        //   ⚠ 本 handler 上文只有 notebookId 没有 notebook 对象——第一版盲注入
-        //   `notebook?.courseMaterials` 直接 ReferenceError（可选链不保护未声明变量），
-        //   门禁的 db 契约断言逮不到渲染前的作用域错，靠人工核对调用点抓到。就地取库。
-        courseMaterials: await (async () => {
-          try {
-            const nb = await db.getNotebookById(notebookId);
-            return Array.isArray(nb && nb.courseMaterials) ? nb.courseMaterials : [];
-          } catch (_) { return []; }
-        })(),
+        courseMaterials: materials,
         // 2026-08-21 本体 v2 一期（INV8）：课程级事实块（平台/考核/身份只许引用）
-        courseFactsText: await (async () => { try { const nb = await db.getNotebookById(notebookId); return require('../../services/knowledge-graph.service').contextInjectionText(nb, Number(lessonMeta?.lessonNumber) || 0, { stage: 'quiz', prefsLessonNumber: lessonNumber }); } catch (_) { return ''; } })(),   // D2：按节偏好用本次出题的节次（课件 metadata 里常不带节次）
+        courseFactsText: [facts, blueprint ? '【老师确认的本节蓝图】\n' + JSON.stringify(blueprint.lesson) : ''].filter(Boolean).join('\n\n'),
         aiClient,
         lessonMeta,
         pptPages,
@@ -138,8 +136,12 @@ function register(ipcMain, getDeps) {
         options: payload.options || {},
       });
       if (!result.success) return result;
+      await blueprintService.assertBlueprintUnchanged(db, notebookId, lessonNumber, blueprint);
 
       const lineage = require('../../services/product-lineage.service');
+      const blueprintRef = blueprint && lineage.artifactRef(blueprint.artifact, blueprint.lesson, {
+        kind: 'blueprint-lesson', lessonNumber, version: blueprint.version,
+      });
       const lectureRef = lectureArtifact && (lectureArtifact.content?.finalScript || lectureArtifact.content?.draftScript)
         ? lineage.artifactRef(lectureArtifact, lineage.projectedInput(lectureArtifact, { kind: 'quiz-lecture' }), { kind: 'quiz-lecture' }) : null;
       for (const unit of result.quizSet.questions) {
@@ -147,7 +149,7 @@ function register(ipcMain, getDeps) {
         const part = page > 0 && pptPages.filter(p => Number(p.pageNumber) === page).length === 1
           ? { kind: 'quiz-page', number: page } : { kind: 'quiz-context' };
         const receipt = lineage.capture({ db, notebookId, lessonNumber, stage: 'quiz', unit, materials: result.supplied,
-          references: [lectureRef, lineage.artifactRef(pptArtifact, lineage.projectedInput(pptArtifact, part), part)] });
+          references: [blueprintRef, lectureRef, lineage.artifactRef(pptArtifact, lineage.projectedInput(pptArtifact, part), part)] });
         if (receipt) unit.generationLineage = receipt;
       }
       return { success: true, data: { quizSet: result.quizSet } };

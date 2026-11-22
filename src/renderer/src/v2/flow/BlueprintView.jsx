@@ -58,6 +58,13 @@ export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSche
     const r = await act('confirmBlueprint', { sampleLesson: sample });
     if (!r?.success) setErr(r?.error || '没确认上');
   };
+  if (flow.plan?.firstLessonOnly) return <section className="flow-screen flow-blueprint">
+    <h2>制作第一节课</h2>
+    <p>按老师已确认的课时和知识点安排制作第一节。可在制作页面查看并确认各份草稿。</p>
+    {err && <p role="alert">{err}</p>}
+    <button type="button" className="wb-btn primary" disabled={busy || running || !data.rows.some(row => Number(row.session) === 1)}
+      onClick={confirm}>开始制作第一节</button>
+  </section>;
   return (
     <section className="flow-screen flow-blueprint" data-testid="flow-blueprint">
       <header className="flow-screen-head">

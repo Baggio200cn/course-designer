@@ -111,7 +111,7 @@ function installFakes(ipcReg) {
     const items = res.items.map((it) => { const st = FK.reviewStatus[`${nb}:${stage}:${it.lessonNumber}`] || 'ok'; return { ...it, status: st, blockCount: st === 'bad' ? 1 : 0, warnCount: st === 'warn' ? 1 : 0 }; });
     return { success: true, data: { items, summary: items.reduce((s, i) => { s[i.status] += 1; s.total += 1; return s; }, { ok: 0, warn: 0, bad: 0, total: 0 }) } };
   });
-  H('v2:generatePptPlan', async (p) => ({ success: true, data: { pages: [1, 2, 3].map((i) => ({ title: `第${i}页`, keyContent: ['要点'], imagePrompt: 'x', needImage: i !== 1 })), textbookReceipt: { matchedSegments: 1 } } }));
+  H('v2:generatePptPlan', async (p) => ({ success: true, data: { pages: [1, 2, 3].map((i) => ({ title: `第${i}页`, keyContent: ['核对消息发布者及时间', '用独立来源交叉核对事实'], imagePrompt: 'x', needImage: i !== 1 })), textbookReceipt: { matchedSegments: 1 } } }));
   H('v2:savePptStage', async (p) => {
     const ln = Number(p.lessonContext && p.lessonContext.lessonNumber);
     if (!ln || !p.pptPages?.length) return { success: false, error: '缺少待保存页面' };
@@ -239,7 +239,7 @@ const rows3 = [1, 2, 3].map((n) => ({ session: n, content: '主题' + n, week: n
 function flowFixture(t, from) {
   const act = t.segment ? { kind: t.segment[0], stage: 'ppt', jobId: 1 } : ((t.guards || []).includes('segmentActive') ? { kind: 'batch', stage: 'ppt', jobId: 1 } : null);
   return {
-    id: 1, status: from, activity: act, plan: { batchStages: ['ppt', 'lecture'], maxReworkPerItem: 3 }, sampleLesson: 1, reworkCounts: {},
+    id: 1, status: from, activity: act, plan: { batchStages: ['ppt', 'lecture'], maxReworkPerItem: 3, firstLessonOnly: ['T22', 'T23'].includes(t.id) }, sampleLesson: 1, reworkCounts: {},
     cursor: t.id === 'T11' ? { stageIndex: 1 } : (t.id === 'T17' ? { stageIndex: 0, resumeActivity: { kind: 'batch', stage: 'ppt' } } : { stageIndex: 0 }),
     resumeTo: t.id === 'T17' ? 'batch_running' : null, rev: 5,
   };
@@ -250,7 +250,7 @@ function deepFreeze(o) { if (o && typeof o === 'object' && !Object.isFrozen(o)) 
 async function partA() {
   console.log('\n═══ A 段 · 状态机（纯函数）═══\n');
   const T = machine.TRANSITIONS;
-  ok(T.length === 20 && machine.pairCount() === 37, `转移表 ${T.length} 条规则 / 展开 ${machine.pairCount()} 个（状态, 动作）对（方案 §2.2 逐行）`);
+  ok(T.length === 22 && machine.pairCount() === 39, `转移表 ${T.length} 条规则 / 展开 ${machine.pairCount()} 个（状态, 动作）对（含首课续跑和回蓝图）`);
   // ① 合法全过
   const bad = [];
   for (const t of T) for (const from of t.from) {
@@ -668,6 +668,66 @@ async function partG() {
     return (await act(tenant, flow, 'steer', { item: 'L1:lecture' })).data.flow;
   };
   const STAGES6 = ['design', 'ppt', 'lecture', 'quiz', 'homework', 'video'];
+
+  const firstCourse = await mkCourse(T, { name: '首课闭环回归', rows: rows2(), context: true, refs: true });
+  const firstDb = dbOf(T);
+  await ctx.runAs({ userId: T }, async () => {
+    const book = await firstDb.getNotebookById(firstCourse.id);
+    const schedule = (await firstDb.listArtifacts({ notebookId: firstCourse.id })).find(item => item.type === 'schedule_table');
+    const rows = schedule.content.schedule.map(row => ({ ...row, durationMinutes: 90 }));
+    const point = { id: 'evidence', title: '核对证据', objective: '在核对单标注来源', difficulty: 2,
+      estimateMinutes: 30, disposition: 'required', sourceKind: 'teacher-design', sourceNote: '回归课活动安排' };
+    const plan = {
+      sourceFingerprint: require('../src/main/services/course-material-write.service').fingerprint(book.courseMaterials || []),
+      totalMinutes: 180, points: [point],
+      lessons: rows.map(row => ({ session: row.session, minutes: 90, activities: [
+        { kind: 'explain', minutes: 60, pointIds: [point.id] },
+        { kind: 'review', minutes: 30, pointIds: [point.id], evidence: '填写核对单' },
+      ] })),
+    };
+    await firstDb.updateArtifact(schedule.id, { content: { ...schedule.content, schedule: rows, teachingPlan: plan } });
+  });
+  const firstCalls = since();
+  const firstOpen = await call(T, 'v2:courseFlowOpen', { notebookId: firstCourse.id, args: { firstLessonOnly: true } });
+  ok(firstOpen.success && firstOpen.data.flow.status === 'blueprint_pending', '首课直接读取确认版蓝图，尚无全课设计亦可进入');
+  const started = await act(T, firstOpen.data.flow, 'confirmBlueprint', { sampleLesson: 1 });
+  let firstFlow = await stepFlow(T, started.data.flow.id);
+  ok(firstFlow.status === 'sample_review' && firstFlow.plan.blueprintVersion && !firstFlow.plan.batchStages.length,
+    '首课等待审阅，任务固定蓝图版本，不登记整课批量');
+  await confirmSavedPpt(T, firstCourse.id, 1);
+  const continued = await act(T, firstFlow, 'continueSample', {});
+  firstFlow = await stepFlow(T, continued.data.flow.id);
+  const firstDeliverable = await ctx.runAs({ userId: T }, () =>
+    require('../src/main/services/first-lesson-export.service').prepare(firstDb, firstCourse.id));
+  ok(firstFlow.status === 'sample_review' && firstDeliverable.artifacts.length === 5 &&
+    callsFrom(firstCalls, firstCourse.id).every(c => lnOfCall(c) <= 1) &&
+    !(await arts(T, firstCourse.id)).some(a => a.type !== 'schedule_table' && Number(a.metadata?.lessonNumber) > 1),
+    '教师确认第一节课件后续跑五件，第二节没有生成，导出只读取第一节确认版');
+
+  const pack = await ctx.runAs({ userId: T }, () =>
+    require('../src/main/services/first-lesson-export.service').render(firstDb, firstCourse.id));
+  try {
+    const JSZip = require('jszip');
+    const expectedParts = new Map([
+      ['教学设计.docx', 'word/document.xml'],
+      ['教学课件.pptx', 'ppt/slides/slide1.xml'],
+      ['课堂讲稿.docx', 'word/document.xml'],
+      ['在线测验.html', null],
+      ['课后作业.docx', 'word/document.xml'],
+    ]);
+    const opened = [];
+    for (const file of pack.files) {
+      const contents = await fs.promises.readFile(file.path);
+      const part = expectedParts.get(file.name);
+      if (part ? (await JSZip.loadAsync(contents)).file(part) :
+        expectedParts.has(file.name) && /<html\b/i.test(contents.toString('utf8'))) opened.push(file.name);
+    }
+    ok(opened.length === expectedParts.size && new Set(opened).size === expectedParts.size,
+      '首课导出实跑：五件文件均可读，课件存在第一页');
+  } finally {
+    await pack.cleanup();
+  }
+
 
   // ── ⓪ Worker 死在讲稿半路 → 接手：环节断点隔离（ppt 的 done 不让 lecture 跳过）+ 不重复生成 ──
   const liveOther = (await client.query(`SELECT count(*)::int AS n FROM jobs WHERE channel = $1 AND status IN ('queued', 'running')`, [STEP])).rows[0].n;

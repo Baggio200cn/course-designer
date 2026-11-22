@@ -15,15 +15,19 @@ import SampleReview from './SampleReview';
 import AcceptanceBoard from './AcceptanceBoard';
 import FlowModal from './FlowModal';
 import PrefsPanel,{PrefsRewriteHost} from './PrefsPanel';
+import SupportContact from '../SupportContact';
 import { STEPS, stepOf, screenOf, REQUIRED_ACTION_TEXT, activityText, actionItemText } from './flow-labels';
 import './flow.css';
 
-function RequiredAction({ flow, onGoRefs, act, busy }) {
+function RequiredAction({ flow, onGoRefs, onGoSchedule, act, busy }) {
   const ra = flow.requiredAction;
   if (!ra || !ra.kind) return null;
   const items = Array.isArray(ra.items) ? ra.items : [];
   const stopped = flow.status === 'paused' || flow.status === 'failed';
-  const text = REQUIRED_ACTION_TEXT[ra.kind] || '等你处理';
+  const text = ra.kind === 'review_blueprint' ? '课程蓝图已变化。请返回核对，已保存的材料仍在。' : REQUIRED_ACTION_TEXT[ra.kind] || '等你处理';
+  const failedSegment = Array.isArray(flow.segments?.log)
+    ? flow.segments.log.findLast(item => item.ok === false)
+    : null;
   return (
     <div className={`flow-ra is-${ra.kind}`} data-testid="flow-ra" data-kind={ra.kind}>
       <div className="flow-ra-text" data-testid="flow-ra-text">{text}</div>
@@ -32,8 +36,13 @@ function RequiredAction({ flow, onGoRefs, act, busy }) {
       ) : null}
       <div className="flow-actions">
         {ra.kind === 'fix_refs' ? <button type="button" className="wb-btn primary sm" onClick={onGoRefs} data-testid="flow-go-refs">去补课件参考</button> : null}
-        {stopped ? <button type="button" className="wb-btn sm" disabled={busy} onClick={() => act('resume')} data-testid="flow-resume">继续</button> : null}
+        {ra.kind === 'review_blueprint' ? <button type="button" className="wb-btn primary sm" disabled={busy} onClick={async () => {
+          const result = await act('backToBlueprint');
+          if (result?.success) onGoSchedule();
+        }}>回课程蓝图</button> : null}
+        {stopped && ra.kind !== 'review_blueprint' ? <button type="button" className="wb-btn sm" disabled={busy} onClick={() => act('resume')} data-testid="flow-resume">继续</button> : null}
       </div>
+      {flow.status === 'failed' && <SupportContact issue="课程制作中断" jobId={failedSegment?.jobId} />}
     </div>
   );
 }
@@ -79,6 +88,8 @@ export default function CourseFlowShell({ api, entry, workbench }) {
   const [abandoning, setAbandoning] = useState(false);
   if (!flow) return <div className="flow-root" data-testid="flow-root"><div className="flow-hint">读取课程会话…</div></div>;
   const step = stepOf(flow);
+  const first = flow.plan?.firstLessonOnly;
+  const steps = first ? [{ n: 1, title: '备课' }, { n: 2, title: '确认蓝图' }, { n: 3, title: '完成第一节' }] : STEPS;
   const screen = screenOf(flow);
   const busy = Boolean(cf.acting);
   const unlocked = (spRef.current && spRef.current.unlocked) || [];
@@ -95,20 +106,21 @@ export default function CourseFlowShell({ api, entry, workbench }) {
   return (
     <PrefsRewriteHost key={flow.notebookId} notebookId={flow.notebookId} api={api}><div className="flow-root" data-testid="flow-root" data-status={flow.status} data-screen={screen} data-step={step}>
       <div className="flow-bar">
-        <strong className="flow-bar-title" data-testid="flow-step">课程会话 · 第 {step}/4 步</strong>
+        <strong className="flow-bar-title" data-testid="flow-step">课程会话 · 第 {step}/{steps.length} 步</strong>
         <ol className="flow-steps">
-          {STEPS.map((s) => <li key={s.n} className={s.n < step ? 'is-done' : (s.n === step ? 'is-cur' : '')}>{s.n}. {s.title}</li>)}
+          {steps.map((s) => <li key={s.n} className={s.n < step ? 'is-done' : (s.n === step ? 'is-cur' : '')}>{s.n}. {s.title}</li>)}
         </ol>
         <span className="flow-bar-right">
           {flow.activity ? <button type="button" className="wb-btn sm" disabled={busy} onClick={() => cf.act('pause')} data-testid="flow-pause">暂停</button> : null}
           {flow.status !== 'done' ? <button type="button" className="wb-btn quiet sm" disabled={busy} onClick={() => setAbandoning(true)} data-testid="flow-abandon">放弃会话</button> : null}
-          <button type="button" className="wb-btn sm" onClick={goAdvanced} data-testid="flow-advanced">高级模式</button>
+          {first ? <details><summary>更多</summary><button type="button" className="wb-btn sm" onClick={goAdvanced}>课程工作台</button></details>
+            : <button type="button" className="wb-btn sm" onClick={goAdvanced} data-testid="flow-advanced">高级模式</button>}
         </span>
       </div>
       {cf.notice ? <div className="flow-notice" data-testid="flow-notice">{cf.notice}</div> : null}
       {cf.error ? <div className="flow-error">{cf.error}</div> : null}
       {flow.activity ? <div className="flow-running" data-testid="flow-running" data-kind={flow.activity.kind}><i className="flow-spin" aria-hidden="true" />{activityText(flow.activity)}<small>（在后台跑，可以关掉页面）</small></div> : null}
-      <RequiredAction flow={flow} onGoRefs={goRefs} act={cf.act} busy={busy} />
+      <RequiredAction flow={flow} onGoRefs={goRefs} onGoSchedule={goSchedule} act={cf.act} busy={busy} />
       <div className="flow-body">
         {screen === 'intake' ? <IntakeWizard api={api} flow={flow} act={cf.act} busy={busy} workbench={workbench} onGoRefs={goRefs} onGoSchedule={goSchedule} /> : null}
         {screen === 'blueprint' ? <BlueprintView api={api} flow={flow} act={cf.act} busy={busy} onGoRefs={goRefs} onGoSchedule={goSchedule} refsUnlocked={unlocked.includes('ppt')} /> : null}

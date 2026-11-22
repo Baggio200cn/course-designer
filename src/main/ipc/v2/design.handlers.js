@@ -68,16 +68,14 @@ function register(ipcMain, getDeps) {
       // 取上游 schedule artifact 作为参考（已 confirmed）
       let scheduleData = null;
       const allArtifacts = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId }) : [];
-      const confirmedSchedule = allArtifacts
+      const blueprintService = require('../../services/teaching-plan-contract.service');
+      const blueprint = blueprintService.readLessonBlueprint(allArtifacts, notebook.courseMaterials || [],
+        payload.lessonMeta?.lessonNumber || payload.lessonNumber);
+      const confirmedSchedule = blueprint?.artifact || allArtifacts
         .filter((a) => a.type === 'schedule_table' && a.stage === 'schedule' && a.confirmed && a.status !== 'deleted')
         .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
       if (confirmedSchedule?.content) {
         scheduleData = confirmedSchedule.content;
-        if (scheduleData.teachingPlan) {
-          require('../../services/teaching-plan-contract.service').bindToSchedule(
-            notebook.courseMaterials || [], scheduleData, scheduleData.teachingPlan
-          );
-        }
       }
 
       // AI 客户端
@@ -152,6 +150,8 @@ function register(ipcMain, getDeps) {
         console.warn('[v2:generateDesign] 读课程语境档案失败（回退表单字段）：', e.message);
       }
 
+      if (blueprint?.lesson.audience) courseContext.learnerProfile = blueprint.lesson.audience;
+
       // Phase-9.5：lessonMeta 必填（前端传来的本节信息）
       const lessonMeta = payload.lessonMeta || {};
       if (!lessonMeta.topic) {
@@ -192,11 +192,15 @@ function register(ipcMain, getDeps) {
         return { success: false, diagnostic: designSvc.designFailure('normalize', 'CWC_DESIGN_WRONG_LESSON') };
       }
       const lineage = require('../../services/product-lineage.service');
+      await blueprintService.assertBlueprintUnchanged(db, notebookId, lm.lessonNumber, blueprint);
       const schedulePart = { kind: 'design-schedule', lessonNumber: Number(lessonMeta.lessonNumber) || 0 };
       const generationLineage = lineage.capture({
         db, notebookId, lessonNumber: lm.lessonNumber, stage: 'design', unit: result.data.design,
         references: [
           scheduleData && lineage.artifactRef(confirmedSchedule, designSvc.buildScheduleHint(scheduleData, schedulePart.lessonNumber), schedulePart),
+          blueprint && lineage.artifactRef(blueprint.artifact, blueprint.lesson, {
+            kind: 'blueprint-lesson', lessonNumber: Number(lm.lessonNumber), version: blueprint.version,
+          }),
           contextArtifact?.content && lineage.artifactRef(contextArtifact,
             designSvc.projectCourseContext(contextArtifact.content), { kind: 'design-context' }),
         ],

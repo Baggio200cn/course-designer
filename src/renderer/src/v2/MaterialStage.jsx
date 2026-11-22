@@ -118,6 +118,7 @@ export default function MaterialStage({
   courseName = '',
   onContextConfirmed,
   onOpenAffected,
+  onOpenBlueprint,
 }) {
   const [materials, setMaterials] = useState([]);
   const [preparationStep, setPreparationStep] = useState('add');
@@ -667,11 +668,12 @@ export default function MaterialStage({
           <p role="status" className="v2-hint">{materials.length} 份资料 · {understandingSupported ? '原文保留，由助手整理后再采用' : confirmed ? '课程依据已确认' : '课程依据待确认'}{saveFailed ? ' · 有资料尚未保存' : ''}</p>
           {typeof api?.getMaterialIntakeAuditV2 === 'function' && <MaterialIntakeAuditConversation notebookId={selectedNotebookId} api={api}
             fingerprint={materialSession.current?.fingerprint} settled={!uploading && !saveFailed && !materialSession.current?.pending}
-            onChanged={refreshAfterUnderstanding} onOpenMaterial={citation => setSourceFocus(citation)} onOrganize={() => { setPreparationStep('classify'); setPreparationGoal('organize'); }} />}
-          {materials.length > 0 && materials.every(item => item.webProvenance) && typeof api?.saveCourseContextV2 === 'function' &&
-            <PreparationHandoffPanel key={selectedNotebookId + ":" + (artifactId || "")} api={api} notebookId={selectedNotebookId} initial={confirmed ? context?.preparationHandoff : null}
-              fingerprint={materialSession.current?.fingerprint} onChanged={refreshAfterUnderstanding}
-              disabled={uploading || saveFailed || Boolean(materialSession.current?.pending)} />}
+            onChanged={refreshAfterUnderstanding} onOpenMaterial={citation => setSourceFocus(citation)}>
+            {materials.length > 0 && typeof api?.saveCourseContextV2 === 'function' &&
+              <PreparationHandoffPanel key={selectedNotebookId + ":" + (artifactId || "")} api={api} notebookId={selectedNotebookId} initial={confirmed ? context?.preparationHandoff : null}
+                fingerprint={materialSession.current?.fingerprint} onChanged={refreshAfterUnderstanding} onOpenBlueprint={onOpenBlueprint}
+                disabled={uploading || saveFailed || Boolean(materialSession.current?.pending)} />}
+          </MaterialIntakeAuditConversation>}
 
         </div>
 

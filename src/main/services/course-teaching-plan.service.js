@@ -103,9 +103,12 @@ async function lessonContext(db,notebookId,ln,allowDraft=false) {
     }).filter(m=>{const scope=visual.explicitLessons(m.lessonScope,m.text);return !scope.length||scope.includes(ln);});
   const materials=materialsForLesson(selectForPurpose(scopedMaterials,['content','example'],{strict:true}),ln);
   const refs=wf?.pptExternalReferences||[];
-  return {book,outline,design,pages,display,world,worldHash:visual.worldFingerprint(wf?.visualWorld||{}),planningReadiness,
+  const blueprint = require('./teaching-plan-contract.service').readLessonBlueprint(arts, book.courseMaterials || [], ln);
+  const audience = blueprint?.lesson.audience || book.learnerProfile || '';
+  const boundaries = blueprint?.lesson.boundaries || '';
+  return {book,outline,design,pages,display,audience,boundaries,world,worldHash:visual.worldFingerprint(wf?.visualWorld||{}),planningReadiness,
     imageStyleRef:refs.find(r=>r?.purpose==='imageStyle' && r.confirmed===true),theme:resolveReferenceTheme(refs),
-    sourceSetHash:hash([design.id,version(design),design.content,design.confirmed,design.dirty,design.status,outline.id,outline.dirty,
+    sourceSetHash:hash([audience,boundaries,design.id,version(design),design.content,design.confirmed,design.dirty,design.status,outline.id,outline.dirty,
       planningReadiness.issues.map(i=>[i.stage,i.code]),materials.map(m=>[m.id,m.fileName,m.text,m.tags,m.lessonScope])]),materials,
     topic:outline.metadata?.topic || outline.content?.lessonContext?.topic || design.content?.lessonMeta?.topic || '',
     other:scenes.otherLessons(scenes.sceneMap(arts),ln)};
@@ -201,7 +204,7 @@ async function runLesson(db,bookId,ln,ids,makeClient,progress,boardFn,allowDraft
       const group=targets.slice(i,i+4);
       await progress({lessonNumber:ln,group:i/4+1,totalGroups:Math.ceil(targets.length/4),planned:summary.planned});
       try {
-        const raw=await client.chatJson({systemPrompt,userPrompt:JSON.stringify({course:c.book.name,lesson:ln,topic:c.topic,sourceStatus:c.planningReadiness.ready?'ready':'pending',
+        const raw=await client.chatJson({systemPrompt,userPrompt:JSON.stringify({course:c.book.name,lesson:ln,topic:c.topic,audience:c.audience,boundaries:c.boundaries,sourceStatus:c.planningReadiness.ready?'ready':'pending',
           pages:group.map(({p,evidence})=>({pageNumber:p.pageNumber,title:p.title,content:review.pageContent(p).slice(0,1200),
             route:pageRoutePolicy(p).route,routePolicy:pageRoutePolicy(p),style:styleForPage(c,p),evidence}))}),maxTokens:6000});
         if(client.lastMeta?.finishReason==='length')throw Error('教学理解输出被截断，请只重试未完成页');
@@ -211,7 +214,7 @@ async function runLesson(db,bookId,ln,ids,makeClient,progress,boardFn,allowDraft
           style:styleForPage(c,group.find(i=>pageNo(i.p)===n).p),evidence:u.evidence,needsTeacher:u.needsTeacher}]));
         const overview=c.pages.map(p=>isSystemPlaceholder(p.imagePrompt,c.book.name,p)?{...p,imagePrompt:''}:p);
         const result=forBoard.length?await boardFn({aiClient:client,pages:forBoard.map(x=>x.p),overviewPages:overview,
-          courseName:c.book.name,lessonTopic:c.topic,courseContext:{pageTeachingUses:intents},courseScenes:c.other,
+          courseName:c.book.name,lessonTopic:c.topic,courseContext:{audience:c.audience,boundaries:c.boundaries,pageTeachingUses:intents},courseScenes:c.other,
           visualWorld:c.world,allowPartial:true}):{board:new Map()};
         const fresh=await lessonContext(db,bookId,ln,allowDraft), changes=new Map();
         for(const item of group) {

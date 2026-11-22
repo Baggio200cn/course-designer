@@ -14,6 +14,8 @@ import NumInput from './NumInput';   // 2026-08-06：统一数字输入（禁滚
 import AssistantStatusAvatar from './AssistantStatusAvatar';
 import ArtifactPanel from './ArtifactPanel';
 import BlueprintAssistantPanel from './BlueprintAssistantPanel';
+import BlueprintKnowledgePanel from './BlueprintKnowledgePanel';
+import BlueprintDraftPanel from './BlueprintDraftPanel';
 // 老师反馈（2026-05-31）：进度表预览要像教学设计那样"完整文档式预览 + 可最大化"
 import { PreviewFullscreen, PreviewFullscreenToggle } from './PreviewFullscreen';
 
@@ -26,6 +28,7 @@ export default function ScheduleStage({
   handleGenerateSchedule,
   handleSaveSchedule,
   handleConfirmSchedule,
+  onStartFirstLesson,
   handleRepairScheduleAnchoring,   // 2026-08-06 硬门槛：按原始素材重排课次标题/篇名
   handleExportScheduleWord,
   artifacts,
@@ -196,7 +199,7 @@ export default function ScheduleStage({
       showInline('error', '已保存，但课次标题/篇名仍与素材对不上，暂未确认解锁——请继续改，或点红条里的【按原标题重排】', 8000);
       return;
     }
-    await handleConfirmSchedule();
+    await handleConfirmSchedule(saved.artifactId, saved.teachingPlan);
   };
 
   const applyBlueprintRevision = suggestion => {
@@ -211,6 +214,24 @@ export default function ScheduleStage({
     <section className="v2-stage-layout v2-blueprint-layout">
       <div className="v2-stage-center">
         {api?.generateScheduleV2 && <a className="v2-blueprint-jump" href="#schedule-blueprint-assistant">跳到课程蓝图助手</a>}
+        {api?.generateScheduleV2 && <BlueprintDraftPanel key={'draft:' + notebookId} api={api} notebookId={notebookId}
+          dirty={scheduleState.dirty || busy} onApply={next => setScheduleState(prev => ({
+            ...prev, schedule: next, jsonText: JSON.stringify(next, null, 2), dirty: true,
+          }))} />}
+        {onStartFirstLesson && schedule?.teachingPlan && scheduleState.confirmed && !scheduleState.dirty && <button
+          type="button" className="v2-btn v2-btn-primary" disabled={busy} onClick={async () => {
+            try {
+              const response = await onStartFirstLesson();
+              if (!response?.success) throw Error(response?.error || '首课制作暂未打开。');
+            } catch (error) { showInline('error', error.message, 8000); }
+          }}>进入第一节制作</button>}
+        {api?.getScheduleDataV2 && <BlueprintKnowledgePanel key={notebookId} api={api}
+          notebookId={notebookId} artifactId={scheduleState.artifactId} rows={rows}
+          plan={schedule?.teachingPlan} dirty={scheduleState.dirty || busy}
+          onApply={teachingPlan => setScheduleState(prev => {
+            const next = { ...prev.schedule, teachingPlan };
+            return { ...prev, schedule: next, jsonText: JSON.stringify(next, null, 2), dirty: true };
+          })} />}
 
         <div className="v2-panel">
           <div className="v2-panel-head">

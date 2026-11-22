@@ -3,6 +3,9 @@
 const { fingerprint } = require('./course-material-write.service');
 const { chunksOf } = require('./material-understanding.service');
 const { deriveTags } = require('./material-library.service');
+const { createHash } = require('node:crypto');
+const { isArtifactConfirmed } = require('../v2/contracts');
+const { version } = require('./artifact-revision.service');
 
 const dispositions = new Set(['required', 'optional', 'advanced', 'deferred', 'excluded']);
 const activities = new Set(['explain', 'demonstrate', 'practice', 'review', 'buffer']);
@@ -93,7 +96,7 @@ function confirmSchedule(confirmed, input) {
     }
     sessions.add(lesson.session);
     let lessonMinutes = 0;
-    const planned = lesson.activities.map(activity => {
+    const planned = lesson.activities.map((activity, plannedIndex) => {
       if (!activities.has(activity.kind) || !Number.isInteger(activity.minutes) || activity.minutes < 1 || !Array.isArray(activity.pointIds)) {
         fail('BAD_ACTIVITY', '活动类型、时长或知识点无效。');
       }
@@ -112,7 +115,11 @@ function confirmSchedule(confirmed, input) {
         seen.add(id);
         if (point.prerequisiteIds.some(id => !previouslyTaught.has(id))) fail('PREREQUISITE_ORDER', '请在更早的活动安排先修内容。');
         if (teaches) taught.add(id);
-        if (verifies && !previouslyTaught.has(id)) fail('PRACTICE_BEFORE_TEACHING', '请先安排讲解或示范，再安排验证。');
+        if (verifies && !previouslyTaught.has(id)) {
+          throw Object.assign(Error('请在第 ' + lesson.session + ' 节验证「' + point.title + '」(' + id + ') 前先安排讲解或示范。'), {
+            code: 'PRACTICE_BEFORE_TEACHING', lesson: lesson.session, pointId: id, activityIndex: plannedIndex,
+          });
+        }
         if (verifies) checked.add(id);
       }
       return { kind: activity.kind, minutes: activity.minutes, pointIds: [...activity.pointIds], evidence };
@@ -124,8 +131,54 @@ function confirmSchedule(confirmed, input) {
   if (courseMinutes !== input.totalMinutes) fail('COURSE_DURATION_UNBALANCED', '课次合计与整课时长不一致。');
   const missing = confirmed.points.filter(point => point.disposition === 'required' &&
     (!taught.has(point.id) || !checked.has(point.id)));
-  if (missing.length) fail('REQUIRED_COVERAGE_MISSING', '这些必学点缺讲解、示范或验收安排：' + missing.map(p => p.title).join('、'));
+  if (missing.length) {
+    throw Object.assign(Error('这些必学点缺讲解、示范或验收安排：' + missing.map(p => p.title).join('、')), {
+      code: 'REQUIRED_COVERAGE_MISSING',
+      missingInstruction: missing.filter(point => !taught.has(point.id)).map(point => point.id),
+      missingVerification: missing.filter(point => !checked.has(point.id)).map(point => point.id),
+    });
+  }
   return { sourceFingerprint: confirmed.sourceFingerprint, totalMinutes: courseMinutes, lessons };
+}
+
+function draftFromSelections(materials, schedule, input) {
+  const confirmed = confirmPoints(materials, input);
+  const placements = new Map(input.points.map(row => [row.id, row]));
+  const byId = new Map(confirmed.points.map(point => [point.id, point]));
+  const ordered = new Set();
+  function add(point) {
+    if (ordered.has(point)) return;
+    point.prerequisiteIds.forEach(id => add(byId.get(id)));
+    ordered.add(point);
+  }
+  confirmed.points.forEach(add);
+  const lessons = (schedule.schedule || []).map(row => ({
+    session: Number(row.session),
+    minutes: Number(row.durationMinutes ?? Number(row.hours) * Number(schedule.header?.minutesPerHour)),
+    activities: [],
+  }));
+  const bySession = new Map(lessons.map(lesson => [lesson.session, lesson]));
+  for (const point of ordered) {
+    const placement = placements.get(point.id);
+    if (['deferred', 'excluded'].includes(point.disposition)) continue;
+    if (!placement.session && point.disposition !== 'required') continue;
+    const lesson = bySession.get(placement.session);
+    if (!lesson) fail('MISSING_POINT_SESSION', '请为「' + point.title + '」选择课次。');
+    if (point.estimateMinutes < 2) fail('BAD_POINT_ESTIMATE', '「' + point.title + '」的讲解和核验合计至少需要 2 分钟。');
+    const checkMinutes = Math.max(1, Math.floor(point.estimateMinutes / 3));
+    lesson.activities.push(
+      { kind: 'explain', minutes: point.estimateMinutes - checkMinutes, pointIds: [point.id] },
+      { kind: 'review', minutes: checkMinutes, pointIds: [point.id], evidence: placement.evidence },
+    );
+  }
+  for (const lesson of lessons) {
+    const remaining = lesson.minutes - lesson.activities.reduce((sum, activity) => sum + activity.minutes, 0);
+    if (remaining < 0) fail('LESSON_OVERBOOKED', '第 ' + lesson.session + ' 节超出 ' + -remaining + ' 分钟，请调整课次或预计用时。');
+    if (remaining > 0) lesson.activities.push({ kind: 'buffer', minutes: remaining, pointIds: [] });
+  }
+  const { audience, boundaries } = schedule.teachingPlan || {};
+  return { ...confirmed, ...confirmSchedule(confirmed, { lessons, totalMinutes: lessons.reduce((sum, lesson) => sum + lesson.minutes, 0) }),
+    ...(audience ? { audience } : {}), ...(boundaries ? { boundaries } : {}) };
 }
 
 function bindToSchedule(materials, schedule, plan) {
@@ -136,14 +189,80 @@ function bindToSchedule(materials, schedule, plan) {
         Number(row.durationMinutes ?? Number(row.hours) * Number(schedule.header?.minutesPerHour)) !== plan.lessons[index]?.minutes)) {
     fail('PLAN_SCHEDULE_MISMATCH', '知识点安排的课次与分钟须和教学进度表一致，请核对后重试。');
   }
-  return { ...confirmed, ...confirmSchedule(confirmed, plan) };
+  const audience = typeof plan.audience === 'string' ? plan.audience.trim().slice(0, 300) : '';
+  const boundaries = typeof plan.boundaries === 'string' ? plan.boundaries.trim().slice(0, 2000) : '';
+  return { ...confirmed, ...confirmSchedule(confirmed, plan), ...(audience ? { audience } : {}),
+    ...(boundaries ? { boundaries } : {}) };
 }
 
 function basisForLesson(plan, session) {
   const lesson = plan?.lessons?.find(row => row.session === Number(session));
   if (!lesson) return null;
   const ids = new Set(lesson.activities.flatMap(activity => activity.pointIds));
-  return { activities: lesson.activities, points: plan.points.filter(point => ids.has(point.id)) };
+  return { minutes: lesson.minutes, activities: lesson.activities, points: plan.points.filter(point => ids.has(point.id)),
+    ...(plan.audience ? { audience: plan.audience } : {}), ...(plan.boundaries ? { boundaries: plan.boundaries } : {}) };
 }
 
-module.exports = { confirmPoints, confirmSchedule, bindToSchedule, basisForLesson };
+function latestBlueprint(artifacts) {
+  return artifacts.filter(item => item.type === 'schedule_table' && item.stage === 'schedule' && item.status !== 'deleted')
+    .sort((a, b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0) ||
+      Number(b.id) - Number(a.id))[0];
+}
+
+function readCourseBlueprint(artifacts, materials) {
+  if (!artifacts.some(item => item.type === 'schedule_table' && item.status !== 'deleted' && item.content?.teachingPlan)) return null;
+  const artifact = latestBlueprint(artifacts);
+  if (!isArtifactConfirmed(artifact) || artifact.dirty || !artifact.content?.teachingPlan) {
+    fail('BLUEPRINT_NOT_CONFIRMED', '请先确认最新课程蓝图及知识点安排。');
+  }
+  const plan = bindToSchedule(materials, artifact.content, artifact.content.teachingPlan);
+  return { artifact, version: version(artifact), plan };
+}
+
+function readLessonBlueprint(artifacts, materials, lessonNumber) {
+  const blueprint = readCourseBlueprint(artifacts, materials);
+  if (!blueprint) return null;
+  const lesson = basisForLesson(blueprint.plan, lessonNumber);
+  if (!lesson) fail('MISSING_BLUEPRINT_LESSON', '最新课程蓝图没有本节的知识点安排。');
+  return { artifact: blueprint.artifact, version: blueprint.version, lesson };
+}
+
+async function assertBlueprintUnchanged(db, notebookId, lessonNumber, expected) {
+  if (!expected) return;
+  const artifacts = await db.listArtifacts({ notebookId });
+  const notebook = await db.getNotebookById(notebookId);
+  const current = lessonNumber == null
+    ? readCourseBlueprint(artifacts, notebook?.courseMaterials || [])
+    : readLessonBlueprint(artifacts, notebook?.courseMaterials || [], lessonNumber);
+  if (current?.version !== expected.version) fail('BLUEPRINT_CHANGED', '生成期间课程蓝图已变化，请按最新确认版重新生成。');
+}
+
+function knowledgeCandidates(materials, drafts) {
+  const adopted = new Map(drafts.filter(draft => draft.type === 'material_understanding_draft' &&
+    draft.status !== 'deleted' && draft.metadata?.adoption).map(draft => [Number(draft.id), draft]));
+  const candidates = new Map();
+  for (const material of materials) {
+    if (!deriveTags(material).includes('content')) continue;
+    const draft = adopted.get(Number(material.materialUnderstanding?.draftId));
+    const suggestion = draft?.content?.suggestions?.find(item => String(item.materialId) === String(material.id));
+    const signals = suggestion?.signals?.filter(signal => signal.kind === 'knowledge') || [];
+    if (!signals.length) continue;
+    const { chunks } = chunksOf(material);
+    const excluded = new Set((material.materialUnderstanding?.exclusions || []).map(ref => ref.chunkHash));
+    for (const signal of signals) {
+      const title = String(signal.text || '').trim();
+      if (!title || title.length > 180) continue;
+      const references = signal.citations || [];
+      const source = chunks.find(chunk => !excluded.has(chunk.chunkHash) &&
+        references.some(ref => String(ref.materialId) === String(material.id) &&
+          ref.locator === chunk.locator && ref.chunkHash === chunk.chunkHash &&
+          ref.excerpt && chunk.excerpt.includes(ref.excerpt)));
+      if (!source) continue;
+      const id = createHash('sha256').update(JSON.stringify([String(material.id), source.locator, source.chunkHash, title])).digest('hex');
+      candidates.set(id, { id, title, source, sourceName: material.fileName || '', suggestedLessons: suggestion.lessonScope || [] });
+    }
+  }
+  return { sourceFingerprint: fingerprint(materials), candidates: [...candidates.values()] };
+}
+
+module.exports = { confirmPoints, confirmSchedule, draftFromSelections, bindToSchedule, basisForLesson, knowledgeCandidates, latestBlueprint, readCourseBlueprint, readLessonBlueprint, assertBlueprintUnchanged };

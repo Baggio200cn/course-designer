@@ -84,20 +84,16 @@ function register(ipcMain, getDeps) {
       const tc = await resolveHomeworkTaskCount(db, notebookId, lessonNumber, payload.options || {});
       if (!tc.ok) return { success: false, code: tc.code, noRetry: true, error: tc.error };
 
+      const notebook = await db.getNotebookById(notebookId);
+      const materials = Array.isArray(notebook?.courseMaterials) ? notebook.courseMaterials : [];
+      const blueprintService = require('../../services/teaching-plan-contract.service');
+      const blueprint = blueprintService.readLessonBlueprint(items, materials, lessonNumber);
+      const facts = require('../../services/knowledge-graph.service').contextInjectionText(notebook || {}, lessonNumber, { stage: 'homework' });
       const aiClient = await createAiClient(payload);
       const result = await generateHomeworkFromLecture({
-        // 2026-08-07（B 项）：素材库透传。
-        //   ⚠ 本 handler 上文只有 notebookId 没有 notebook 对象——第一版盲注入
-        //   `notebook?.courseMaterials` 直接 ReferenceError（可选链不保护未声明变量），
-        //   门禁的 db 契约断言逮不到渲染前的作用域错，靠人工核对调用点抓到。就地取库。
-        courseMaterials: await (async () => {
-          try {
-            const nb = await db.getNotebookById(notebookId);
-            return Array.isArray(nb && nb.courseMaterials) ? nb.courseMaterials : [];
-          } catch (_) { return []; }
-        })(),
+        courseMaterials: materials,
         // 2026-08-21 本体 v2 一期（INV8）：课程级事实块（平台/考核/身份只许引用）
-        courseFactsText: await (async () => { try { const nb = await db.getNotebookById(notebookId); return require('../../services/knowledge-graph.service').contextInjectionText(nb, Number(lessonMeta?.lessonNumber) || 0, { stage: 'homework' }); } catch (_) { return ''; } })(),
+        courseFactsText: [facts, blueprint ? '【老师确认的本节蓝图】\n' + JSON.stringify(blueprint.lesson) : ''].filter(Boolean).join('\n\n'),
         aiClient,
         lessonMeta,
         pptPages,
@@ -105,10 +101,14 @@ function register(ipcMain, getDeps) {
         options: { ...(payload.options || {}), taskCount: tc.taskCount },
       });
       if (!result.success) return result;
+      await blueprintService.assertBlueprintUnchanged(db, notebookId, lessonNumber, blueprint);
       const lineage = require('../../services/product-lineage.service');
       const refs = [[lectureArtifact, 'homework-lecture-excerpt'], [pptArtifact, 'homework-context']].filter(([artifact, kind]) =>
         artifact && (kind === 'homework-context' ? pptPages.length : artifact.content?.finalScript || artifact.content?.draftScript))
         .map(([artifact, kind]) => lineage.artifactRef(artifact, lineage.projectedInput(artifact, { kind }), { kind }));
+      if (blueprint) refs.push(lineage.artifactRef(blueprint.artifact, blueprint.lesson, {
+        kind: 'blueprint-lesson', lessonNumber, version: blueprint.version,
+      }));
       for (const unit of result.homeworkSet.tasks) {
         const receipt = lineage.capture({ db, notebookId, lessonNumber, stage: 'homework', unit, references: refs, materials: result.supplied });
         if (receipt) unit.generationLineage = receipt;

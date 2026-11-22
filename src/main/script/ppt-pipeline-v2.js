@@ -356,6 +356,7 @@ async function generateOutline({
   courseTheme = null,
   externalReferences = [],   // 2026-05-15 v4.1.4：老师上传的外部参考 PPT/素材
   courseMaterials = [],      // 2026-08-09 Sprint C1：备课空间素材（审计 N-3：此前全流程唯一读不到素材的阶段）
+  blueprintText = '',
 }) {
   if (!aiClient || typeof aiClient.chatJson !== 'function') {
     throw new Error('未提供有效的 AI 客户端');
@@ -495,6 +496,7 @@ async function generateOutline({
       ...flexPhases.map((x) => `${x.index}. \`${x.key}\` = ${x.name}${x.duration ? `（${x.duration}）` : ''}`)].join('\n')
     : '';
   const userPrompt = [
+    blueprintText,
     courseTheme ? `## 老师确认的视觉主题\n${JSON.stringify(courseTheme)}` : '',
     `## 课程信息`,
     `- 课程名：${courseName || '未命名课程'}`,
@@ -700,6 +702,10 @@ async function generateVisualStoryboard({ aiClient, pages, courseName, lessonTop
     ].filter(Boolean).join(' '));
     const userPrompt = [
       `## 课程：${courseName || ''} · 本节主题：${lessonTopic || ''}`,
+      (courseContext.audience || courseContext.learnerProfile)
+        ? '适用对象：' + (courseContext.audience || courseContext.learnerProfile) + '。说明画面怎样帮助这群学员理解本页内容，并按他们的阅读水平选择对象、细节和信息量。'
+        : '',
+      courseContext.boundaries ? '教师确认的内容边界，应用到画面、道具与选图说明：' + courseContext.boundaries : '',
       `## 本节完整概览（用于前后衔接，当前组之外不要输出）`,
       ...overviewPages.map((p) => `${p.pageNumber || '?'}. 【${p.pageType || ''}】${p.title || ''}${vwOn ? `（${vwSvc.CLASS_LABEL[vwSvc.classifyPage(p)]}）` : ''}`),
       `## 本次仅输出页号：${pages.map(p => p.pageNumber).join('、')}` ,
@@ -832,6 +838,7 @@ async function generateOnePageDetail({
   if (courseContext.softwareTools) contextLines.push(`软件工具：${courseContext.softwareTools}`);
   if (courseContext.jobTargets) contextLines.push(`岗位：${courseContext.jobTargets}`);
   if (courseContext.industryScenarios) contextLines.push(`行业场景：${courseContext.industryScenarios}`);
+  if (courseContext.boundaries) contextLines.push(`教师确认的内容边界：${courseContext.boundaries}`);
   if (courseContext.learnerProfile) contextLines.push(`学情：${courseContext.learnerProfile}`);
   // 2026-08-21 本体 v2 一期（INV8）：课程级事实（考核框架/平台/身份）只许引用不许自定义
   if (courseContext.courseFactsText) contextLines.push(courseContext.courseFactsText);
@@ -899,6 +906,10 @@ async function generateOnePageDetail({
     `- ✅ keyContent 每条都要是落到本节主题的**具体知识点/操作步骤/案例**，不是泛泛的教学动作描述。`,
     '',
     escalationNote,
+    suppliedMaterials.length ? [
+      '本页可用出处编号。只有直接采用并支持本页具体内容的片段才填入 sourceNumbers（整数数组），没有采用则返回空数组。',
+      ...suppliedMaterials.map(({source, index}, i) => (i + 1) + '：' + source + '·第' + index + '段'),
+    ].join('\n') : '',
     `请生成本页的完整 JSON 详情。其中 layoutType / accentColor / themeMode 三字段按 system prompt 的决策表填写：`,
     `  - layoutType：从 hero / two-column / image-bleed / diagram-center / quote / table / bullet-list 七选一`,
     `  - accentColor：采用已确认主题强调色 ${mainAccentColor}`,
@@ -996,8 +1007,14 @@ async function generateOnePageDetail({
   if (usedImageMotifs instanceof Set && String(finalImagePrompt || '').trim()) {
     usedImageMotifs.add(String(finalImagePrompt).slice(0, 15));
   }
+  const citedPassages = Array.isArray(parsed.sourceNumbers) ? [...new Set(parsed.sourceNumbers)]
+    .filter(number => Number.isSafeInteger(number) && number > 0 && number <= suppliedMaterials.length)
+    .slice(0, 5).map(number => suppliedMaterials[number - 1]) : [];
+  const summary = [page.summary, ...citedPassages.map(({ source, index }) => `〔来源：${source}·第${index}段〕`)]
+    .filter(Boolean).join(' ');
   return {
     courseTheme,
+    ...(summary ? { summary } : {}),
     _lineageMaterials: lineageMaterials,
     referenceReceipt: { version: 1, themeSource: courseTheme?.sourceName || '', themeFingerprint: courseTheme?.fingerprint || '', themeRules: courseTheme ? { layout: courseTheme.layout, density: courseTheme.density, marginPercent: courseTheme.marginPercent } : null, materialSources: suppliedMaterials, designSection: sourceDesignSection, status: '待核对', unmet: suppliedMaterials.length ? ['引用准确性与专业正确性待人工核对'] : ['本页无独立素材命中；仅依据上游设计，事实仍需核对'] },
     pageType: String(page.pageType || parsed.pageType),
@@ -1112,6 +1129,7 @@ async function generatePptPlanV2(params) {
     lectureSections, lectureSectionSummary,
     externalReferences, courseTheme,
     courseMaterials,                     // Sprint C1：大纲级素材检索
+    blueprintText: courseContext.blueprintText,
   });
   // 秒停：大纲阶段被取消 → 直接中止
   if (isGenerationCancelled()) throw makeCancelledError();

@@ -2468,7 +2468,7 @@ await test('源 · ScheduleStage 默认只读预览 + 预览/编辑/JSON 三态 
   //   保存成功后还要按**保存后最新复检**（stillBlocked）决定是否确认解锁。
   assert(/const saved = await doSaveJson\(\)[\s\S]{0,80}if \(!saved\.ok\) return/.test(src),
     '「保存并确认」未串成"存失败即 return、不解锁"');
-  assert(/stillBlocked[\s\S]{0,600}await handleConfirmSchedule\(\)/.test(src),
+  assert(/if \(stillBlocked\)\s*\{[^}]*return;\s*\}\s*await handleConfirmSchedule\(saved\.artifactId, saved\.teachingPlan\)/.test(src),
     '保存后未按最新复检结果决定是否确认解锁（F37）');
   assert(/就地保存反馈（成功\/失败\/保存中）/.test(src), '保存按钮旁缺就地反馈（编辑时反馈滚出视野→看着没反应）');
   // 老师反馈（2026-05-31）：打开旧导出文件(已移动/删除)时给友好提示, 不弹 Windows 原生"找不到文件"框
@@ -3876,7 +3876,10 @@ await test('源 · quiz/homework/micro-video/report 四个服务都接了素材�
 await test('源 · handler 透传不得引用作用域外变量（quiz/homework 曾盲注入 notebook 崩溃）', () => {
   ['quiz', 'homework'].forEach((n) => {
     const s = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2', n + '.handlers.js'), 'utf8');
-    assert(/db\.getNotebookById\(notebookId\)/.test(s.slice(s.indexOf('courseMaterials:') - 600, s.indexOf('courseMaterials:') + 400)),
+    const load = s.indexOf('const notebook = await db.getNotebookById(notebookId);');
+    const select = s.indexOf('const materials = Array.isArray(notebook?.courseMaterials) ? notebook.courseMaterials : [];');
+    const pass = s.indexOf('courseMaterials: materials,');
+    assert(load >= 0 && load < select && select < pass,
       `${n}.handlers 的素材透传未就地取库 —— notebook 不在作用域，可选链不保护未声明变量`);
   });
 });

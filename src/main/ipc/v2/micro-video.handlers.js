@@ -51,6 +51,9 @@ function register(ipcMain, getDeps) {
           .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
       }
       if (confirmedPpt?.content) pptOutline = confirmedPpt.content;
+      const lessonNumber = _ln || require('../../v2/artifact-lesson').getArtifactLessonNumber(confirmedPpt);
+      const blueprintService = require('../../services/teaching-plan-contract.service');
+      const blueprint = blueprintService.readLessonBlueprint(allArtifacts, notebook.courseMaterials || [], lessonNumber);
 
       const config = await resolveProviderConfig({ payload, db });
       const aiClient = createAiClientByConfig(config);
@@ -64,7 +67,10 @@ function register(ipcMain, getDeps) {
         audience: notebook.audience || notebook.className || '',
         industryScenarios: notebook.industryScenarios || '',
         // 2026-08-21 本体 v2 一期（INV8）：课程级事实单点注入
-        courseFactsText: (() => { try { return require('../../services/knowledge-graph.service').contextInjectionText(notebook, _ln || 0, { stage: 'video' }); } catch (_) { return ''; } })(),
+        courseFactsText: [
+          require('../../services/knowledge-graph.service').contextInjectionText(notebook, lessonNumber || 0, { stage: 'video' }),
+          blueprint ? '【老师确认的本节蓝图】\n' + JSON.stringify(blueprint.lesson) : '',
+        ].filter(Boolean).join('\n\n'),
       };
 
       const result = await microVideoSvc.generate({
@@ -79,6 +85,7 @@ function register(ipcMain, getDeps) {
       });
 
       if (!result.success) return result;
+      await blueprintService.assertBlueprintUnchanged(db, notebookId, lessonNumber, blueprint);
 
       const artifact = await db.createArtifact({
         notebookId,
@@ -93,7 +100,8 @@ function register(ipcMain, getDeps) {
           phase: 'phase-9',
           // 簇B-3（2026-06-07）：批量按节生成时写入 lessonNumber，
           //   供前端批量面板「done」判定 + 导出 Word 节次标注（-Ln）按节落地。
-          ...(_ln ? { lessonNumber: _ln } : {}),
+          ...(lessonNumber ? { lessonNumber } : {}),
+          ...(blueprint ? { blueprintBinding: { artifactId: blueprint.artifact.id, version: blueprint.version } } : {}),
           shotCount: result.data.microVideo._stats?.shotCount,
           totalDuration: result.data.microVideo._stats?.totalDurationFromShots,
           durationInRange: result.data.microVideo._stats?.durationInRange,

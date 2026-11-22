@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 
-export default function PreparationHandoffPanel({ api, notebookId, fingerprint, onChanged, disabled, initial }) {
+export default function PreparationHandoffPanel({ api, notebookId, fingerprint, onChanged, onOpenBlueprint, disabled, initial }) {
   const [audience, setAudience] = useState(initial?.audience || '');
   const [goal, setGoal] = useState(initial?.goal || '');
   const [minutes, setMinutes] = useState(String(initial?.minutes || 45));
   const [boundaries, setBoundaries] = useState(initial?.boundaries || '');
   const [busy, setBusy] = useState(false);
+  const [approvedFingerprint, setApprovedFingerprint] = useState(initial?.fingerprint);
   const [notice, setNotice] = useState(initial?.fingerprint === fingerprint ? '备课交接已确认。到「课程蓝图」即可起草这一节。' : initial ? '资料已变更，请重新核对并确认。' : '');
 
   async function confirm() {
@@ -18,6 +19,7 @@ export default function PreparationHandoffPanel({ api, notebookId, fingerprint, 
       if (!saved?.success) throw Error(saved?.error || '备课交接暂未保存。');
       const result = await api.confirmCourseContextV2({ notebookId, artifactId: saved.data.artifact.id });
       if (!result?.success) throw Error(result?.error || '备课交接暂未确认。');
+      setApprovedFingerprint(fingerprint);
       setNotice('备课交接已确认。到「课程蓝图」即可起草这一节。');
       await onChanged?.();
     } catch (error) {
@@ -41,5 +43,7 @@ export default function PreparationHandoffPanel({ api, notebookId, fingerprint, 
       {busy ? '正在确认备课交接…' : '确认备课交接'}
     </button>
     {notice && <p role="status">{notice}</p>}
+    {approvedFingerprint === fingerprint && approvedFingerprint && onOpenBlueprint && <button
+      type="button" className="v2-btn v2-btn-primary" onClick={onOpenBlueprint}>查看课程蓝图</button>}
   </details>;
 }
