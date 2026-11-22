@@ -1,5 +1,6 @@
 'use strict';
 const service = require('../../services/material-intake-audit.service');
+const conversation = require('../../services/teacher-conversation.service');
 function register(ipcMain, getDeps) {
   const wrap = action => async (_event, payload = {}) => { try { return { success: true, data: await action(getDeps().db, payload) }; } catch (error) { return { success: false, code: error.code || 'INTAKE_AUDIT_FAILED', error: error.message }; } };
   ipcMain.handle('v2:getMaterialIntakeAudit', wrap(service.state));
@@ -18,5 +19,15 @@ function register(ipcMain, getDeps) {
     } catch (error) { return { success: false, code: error.code || 'INTAKE_AUDIT_FAILED', error: error.message }; }
   });
   ipcMain.handle('v2:decideMaterialIntakeAudit', wrap(service.decide));
+  ipcMain.handle('v2:getTeacherConversation', wrap(conversation.read));
+  ipcMain.handle('v2:sendTeacherConversation', async (event, payload = {}) => {
+    try {
+      const dependencies = require('../../api/provider-config');
+      return { success: true, data: await conversation.turn(getDeps().db, payload, event, dependencies) };
+    } catch (error) {
+      return { success: false, code: error.code || 'CONVERSATION_FAILED', error: error.message };
+    }
+  });
+  ipcMain.handle('v2:confirmTeacherConversation', wrap(conversation.confirm));
 }
 module.exports = { register };

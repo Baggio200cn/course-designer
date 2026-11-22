@@ -1,0 +1,173 @@
+import React, { useEffect, useRef, useState } from 'react';
+import './teacher-conversation.css';
+
+const phaseLabels = { prep: '备课助手', blueprint: '课程蓝图助手' };
+const activityNames = { explain: '讲解', demonstrate: '示范', practice: '练习', review: '复核', buffer: '机动' };
+function Schedule({ schedule }) {
+  const plan = schedule.teachingPlan || {};
+  const points = new Map((plan.points || []).map(point => [point.id, point]));
+  return <>
+    <p className="yk-conversation-muted">{schedule.schedule.length} 节 · {plan.totalMinutes || schedule.schedule.reduce((sum, row) => sum + Number(row.durationMinutes || 0), 0)} 分钟</p>
+    {schedule.schedule.map((row, index) => <details key={row.session} className="yk-conversation-card" open={index === 0}>
+      <summary>第 {row.session} 节 · {row.content} · {row.durationMinutes} 分钟</summary>
+      {(plan.lessons?.[index]?.activities || []).map((item, activityIndex) => <div key={activityIndex}>
+        <b>{activityNames[item.kind] || item.kind} · {item.minutes} 分钟</b>
+        {(item.pointIds || []).map(id => <details key={id}>
+          <summary>{points.get(id)?.title}</summary>
+          <blockquote>{points.get(id)?.source?.excerpt}</blockquote>
+        </details>)}
+        {item.evidence && <p>学员交付：{item.evidence}</p>}
+      </div>)}
+    </details>)}
+    {plan.visualDirection && <section className="yk-conversation-card"><h3>整门课的视觉参考</h3><p>{plan.visualDirection}</p></section>}
+  </>;
+}
+
+function Preparation({ draft, result, onAdopt, adoptExercise, confirmed }) {
+  const exercise = confirmed ? draft.exercise : result?.candidate;
+  return <>
+    <section className="yk-conversation-card">
+      <h3>课程对象与目标</h3>
+      <p>{draft.audience || '授课对象待确认'}</p><p>{draft.goal || '学习目标待确认'}</p>
+      <p>{draft.totalHours && draft.minutesPerHour
+        ? draft.totalHours + ' 学时 · 每学时 ' + draft.minutesPerHour + ' 分钟'
+        : '总学时与每学时分钟数待确认'}</p>
+      {draft.boundaries && <p>{draft.boundaries}</p>}
+    </section>
+    {result?.sources?.length > 0 && <section className="yk-conversation-card"><h3>用于本轮讨论的资料</h3><ul>
+      {result.sources.map(source => <li key={source.id}>{source.name}</li>)}</ul></section>}
+    {(result?.points || draft.knowledgePoints)?.length > 0 && <section className="yk-conversation-card"><h3>知识点与出处</h3>
+      {(result?.points || draft.knowledgePoints).map((point, index) => <details key={index}><summary>{point.title}</summary>
+        <blockquote>{point.excerpt || point.source?.excerpt}</blockquote></details>)}
+    </section>}
+    {result?.questions?.length > 0 && <section className="yk-conversation-card"><h3>请老师确认</h3><ul>
+      {result.questions.map(question => <li key={question}>{question}</li>)}</ul></section>}
+    {exercise && <section className="yk-conversation-card"><h3>{confirmed ? '已采用课堂练习' : '补料候选'}</h3>
+      <details><summary>{exercise.title}</summary><p style={{ whiteSpace: 'pre-wrap' }}>{exercise.text}</p><blockquote>{exercise.source.excerpt}</blockquote></details>
+      {!confirmed && <label><input type="checkbox" checked={adoptExercise} onChange={e => onAdopt(e.target.checked)} /> 采用这份练习</label>}
+    </section>}
+  </>;
+}
+
+export default function TeacherConversationWorkspace({ api, notebookId, phase, attachment, attachmentRevision, onNext }) {
+  const [state, setState] = useState(null);
+  const [message, setMessage] = useState('');
+  const [selected, setSelected] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const [error, setError] = useState('');
+  const [exerciseTurn, setExerciseTurn] = useState(null);
+  const active = useRef(true);
+  const chat = useRef(null);
+  const base = { notebookId, phase };
+  const teacher = phaseLabels[phase];
+  const latest = state?.turns.at(-1);
+  const working = latest?.status === 'running';
+  const current = selected == null ? state?.turns.findLast(turn => turn.status === 'ready') : state?.turns.find(turn => turn.id === selected);
+  const result = current?.result;
+  const confirmed = current?.confirmedId != null && current.confirmedId === state?.confirmed?.id;
+  const useConfirmed = state?.confirmed && (confirmed || !current);
+  const draft = useConfirmed ? state.confirmed.content.preparationHandoff : result?.draft;
+  const schedule = useConfirmed ? state.confirmed.content : result?.schedule;
+  const allowConfirm = !busy && !working && !confirmed && current?.current && current?.id === latest?.id &&
+    (phase === 'prep' ? draft?.goal && draft?.audience && draft?.boundaries && draft.totalHours > 0 && draft.minutesPerHour > 0 : schedule);
+  const phaseReady = phase === 'prep' || state?.prepReady;
+
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+  useEffect(() => {
+    let alive = true;
+    const refresh = async () => {
+      try {
+        const r = await api.getTeacherConversationV2({ notebookId, phase });
+        if (!r?.success) throw Error(r?.error || '对话暂未读取，请刷新。');
+        if (alive) { setState(r.data); setError(''); }
+      } catch (e) { if (alive) setError(e.message); }
+    };
+    refresh();
+    const timer = working ? setInterval(refresh, 3000) : null;
+    return () => { alive = false; if (timer) clearInterval(timer); };
+  }, [api, notebookId, phase, attachmentRevision, working]);
+  useEffect(() => {
+    if (chat.current) chat.current.scrollTop = chat.current.scrollHeight;
+  }, [state, busy]);
+
+  const send = async (text, retry) => {
+    if (!state || !text.trim() || busy || !phaseReady) return;
+    setBusy('send'); setError(''); setSelected(null);
+    try {
+      const response = await api.sendTeacherConversationV2({
+        ...base, message: text, key: retry?.key || crypto.randomUUID(), expectedRevision: state.revision, expectedStamp: state.stamp,
+      });
+      if (!response?.success) throw Error(response?.error || '本轮未完成，请重试。');
+      if (active.current) { setState(response.data); setMessage(''); }
+    } catch (e) {
+      if (active.current) {
+        setError(e.message);
+        const reread = await api.getTeacherConversationV2(base).catch(() => null);
+        if (active.current && reread?.success) setState(reread.data);
+      }
+    } finally { if (active.current) setBusy(null); }
+  };
+
+  const approve = async () => {
+    if (!allowConfirm) return;
+    setBusy('confirm'); setError('');
+    try {
+      const response = await api.confirmTeacherConversationV2({ ...base, turnId: current.id, expectedStamp: state.stamp,
+        adoptExercise: exerciseTurn === current.id });
+      if (!response?.success) throw Error(response?.error || '确认未完成，请重试。');
+      if (active.current) setState(response.data);
+    } catch (e) { if (active.current) setError(e.message); }
+    finally { if (active.current) setBusy(null); }
+  };
+
+  return <div className="yk-conversation-grid">
+    <section className="yk-conversation-pane" aria-label={teacher}>
+      <header><h2>{teacher}</h2></header>
+      <div className="yk-conversation-scroll" ref={chat} role="log" aria-label="对话">
+        {state?.turns.length === 0 && <p className="assistant-bubble">{phase === 'prep'
+          ? '先把资料和这次想教的内容发给我。我们一起核对授课对象、学习目标、课时和知识点。'
+          : phaseReady ? '我会根据确认的备课稿起草课表。你也可以直接告诉我想怎么排。' : '先到备课空间确认备课稿，再回来排课。'}</p>}
+        {state?.turns.map(turn => <React.Fragment key={turn.id}>
+          <p className="teacher-bubble">{turn.message}</p>
+          {turn.result?.reply && <p className="assistant-bubble">{turn.result.reply}</p>}
+          {turn.status === 'failed' && <div className="assistant-bubble">
+            <p>{turn.error} 上一份交付仍可查看。</p>
+            {turn === latest && turn.current && <button className="v2-btn" disabled={busy} onClick={() => send(turn.message, turn)}>重试这轮</button>}
+            {turn.jobId && <small>任务 #{turn.jobId}</small>}
+          </div>}
+        </React.Fragment>)}
+        {busy === 'send' && message.trim() && latest?.message !== message && <p className="teacher-bubble">{message}</p>}
+        {(busy === 'send' || working) && <p role="status" className="assistant-bubble">正在处理这轮，右侧保留上一份交付。</p>}
+      </div>
+      {error && <p role="alert" className="yk-conversation-error">{error}</p>}
+      <form className="yk-conversation-compose" onSubmit={event => { event.preventDefault(); send(message); }}>
+        <textarea aria-label="给助手的消息" value={message} maxLength={1800} onChange={event => setMessage(event.target.value)}
+          placeholder={phase === 'prep' ? '例如：面向初中，2 学时，每学时 45 分钟' : '例如：第一节给小组练习留 20 分钟'} />
+        <div>{attachment}<button className="v2-btn v2-btn-primary" disabled={!state || !message.trim() || busy || working || !phaseReady} type="submit">发送</button></div>
+      </form>
+    </section>
+    <section className="yk-conversation-pane yk-conversation-result" aria-label="本轮交付">
+      <header><h2>{phase === 'prep' ? '备课稿' : '教学进度表'}</h2>
+        {state?.turns.some(turn => turn.result) && <select aria-label="查看各轮交付" value={selected ?? ''} onChange={e => setSelected(e.target.value ? Number(e.target.value) : null)}>
+          <option value="">最新交付</option>
+          {state.turns.filter(turn => turn.result).map((turn, i) => <option key={turn.id} value={turn.id}>第 {i + 1} 轮{turn.confirmedId ? ' · 确认稿' : ''}</option>)}
+        </select>}
+      </header>
+      <div className="yk-conversation-scroll">
+        {useConfirmed && <p className="yk-conversation-state">已确认 · 版本 {state.confirmed.id}</p>}
+        {!useConfirmed && result && <p className="yk-conversation-state">{current.confirmedId ? '历史确认稿' : current.current ? '待教师确认' : '依据已变化，请重新起草'}</p>}
+        {phase === 'prep' && draft ? <Preparation draft={draft} result={result} confirmed={useConfirmed}
+          adoptExercise={exerciseTurn === current?.id} onAdopt={on => setExerciseTurn(on ? current.id : null)} /> : schedule?.schedule?.length ?
+          <Schedule schedule={schedule} /> : <p className="yk-conversation-muted">发送要求后，这里会显示交付稿。</p>}
+      </div>
+      <footer>
+        {allowConfirm && <button className="v2-btn v2-btn-primary" onClick={approve}>{phase === 'prep' ? '确认备课稿' : '确认蓝图'}</button>}
+        {useConfirmed && onNext && (phase === 'blueprint' || state.prepReady) &&
+          <button className="v2-btn v2-btn-primary" onClick={onNext}>{phase === 'prep' ? '交给课程蓝图' : '进入课次制作'}</button>}
+      </footer>
+    </section>
+  </div>;
+}

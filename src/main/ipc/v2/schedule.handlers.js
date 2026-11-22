@@ -61,8 +61,9 @@ function register(ipcMain, getDeps) {
         if (config.provider !== 'moma' || !/^kimi(?:[-_]|$)/i.test(config.endpointId || '') || !config.apiKey) {
           throw Error('蓝图助手还没有可用的 Kimi 排课模型。请联系管理员开通。');
         }
+        const client = createAiClientByConfig(config);
         const result = await require('../../services/blueprint-draft.service').draft({
-          notebook, handoff, instruction: instruction.trim(), previousOutline, client: createAiClientByConfig(config),
+          notebook, handoff, instruction: instruction.trim(), previousOutline, client,
         });
         const latest = await db.getNotebookById(notebookId);
         const latestContext = await blueprintContext();
@@ -71,7 +72,9 @@ function register(ipcMain, getDeps) {
             ['totalHours', 'hoursPerSession', 'minutesPerHour'].some(field => notebook[field] !== latest?.[field])) {
           throw Error('起草时课程资料或课时已变化，请刷新并重新起草。');
         }
-        return { success: true, data: result };
+        return { success: true, data: { ...result, model: {
+          provider: config.provider, requested: config.endpointId, returned: client?.lastMeta?.model || null,
+        } } };
       }
 
       if (payload.blueprintRevision) {

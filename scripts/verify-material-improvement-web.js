@@ -51,7 +51,8 @@ async function main() {
     await course.click();
     console.log('teacher opened course');
     async function openPanel() {
-      await page.getByRole('tab', { name: '备课空间', exact: true }).click();
+      await page.getByRole('button', { name: '备课空间', exact: true }).or(page.getByRole('tab', { name: '备课空间', exact: true })).first().click();
+      await page.getByText('资料清单与原文核对', { exact: true }).click();
       await page.getByRole('button', { name: '2 助手理解', exact: true }).click();
       await page.getByRole('heading', { name: '🧺 和备课助手一起把课讲明白', exact: true }).waitFor();
     }

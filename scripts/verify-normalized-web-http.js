@@ -42,7 +42,8 @@ async function main() {
     await page.goto(base + '/login.html'); await page.locator('#code').fill('YK-WEB-A'); await page.locator('#go').click();
     const course = page.getByRole('button', { name: /网页标准化教师验收/ }), back = page.getByRole('button', { name: /我的课程/ });
     await course.or(back).first().waitFor(); if (await back.isVisible()) await back.click(); await course.click();
-    await page.getByRole('tab', { name: '备课空间', exact: true }).click();
+    await page.getByRole('button', { name: '备课空间', exact: true }).or(page.getByRole('tab', { name: '备课空间', exact: true })).first().click();
+    await page.getByText('资料清单与原文核对', { exact: true }).click();
     await page.getByRole('button', { name: '🔗 上传链接', exact: true }).click();
     await page.getByLabel('网页链接', { exact: true }).fill('https://example.com/translation');
     await page.getByText('补充原文、课程主题和适用课次（可选）', { exact: true }).click();
@@ -68,7 +69,8 @@ async function main() {
     assert.equal((await ipc('v2:getNormalizedWebMaterial', { notebookId }, b)).__result.code, 'NOT_FOUND');
     const forbidden = await waitResult(await ipc('v2:normalizeWebMaterial', { notebookId, url: 'http://169.254.169.254/' }, a), a);
     assert.equal(forbidden.code, 'BAD_URL');
-    await page.reload(); await page.getByRole('tab', { name: '备课空间', exact: true }).click();
+    await page.reload(); await page.getByRole('button', { name: '备课空间', exact: true }).or(page.getByRole('tab', { name: '备课空间', exact: true })).first().click();
+    await page.getByText('资料清单与原文核对', { exact: true }).click();
     await page.getByRole('button', { name: '2 助手理解', exact: true }).click();
     await page.getByText('按需查看原文，或手动调整资料用途', { exact: true }).click();
     await page.getByText(/网页来源：转载／译文.*网页标准化教师验收.*智能体协作/).waitFor();
@@ -91,7 +93,8 @@ async function main() {
     await page.getByRole('button', { name: '这份网页资料已采用', exact: true }).waitFor();
     const snapshotAfter = (await ipc('v2:getCourseContext', { notebookId }, a)).__result.data.materials;
     assert.equal(snapshotAfter.length, 3); assert.equal(snapshotAfter.find(item => item.webProvenance?.sourceAcquisition === 'teacher-provided-snapshot').webProvenance.extraction.networkRead, false);
-    await page.reload(); await page.getByRole('tab', { name: '备课空间', exact: true }).click();
+    await page.reload(); await page.getByRole('button', { name: '备课空间', exact: true }).or(page.getByRole('tab', { name: '备课空间', exact: true })).first().click();
+    await page.getByText('资料清单与原文核对', { exact: true }).click();
     await page.getByRole('button', { name: '🔗 上传链接', exact: true }).click();
     await page.getByRole('heading', { name: '普通教师粘贴的公开转载快照', exact: true }).waitFor();
     await page.getByText(/老师提供的正文快照.*系统未读取来源网页，完整性未知/).waitFor();
