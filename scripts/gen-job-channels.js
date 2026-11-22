@@ -30,7 +30,7 @@ const EXCLUDE = new Set(['v2:autoPathStatus', 'v2:autoPathCancel', 'v2:autoPathP
   'v2:courseFlowGet', 'v2:courseFlowOpen', 'v2:courseFlowIntakeCheck', 'v2:courseFlowAct', 'v2:courseFlowTimeline', 'v2:courseFlowStep', 'v2:normPackList', 'v2:normPackApply', 'v2:normPackUpgrade', 'v2:teacherPrefsList', 'v2:teacherPrefsSave',   // 2026-09-30 D1 老师偏好：秒级读写、零 AI；2026-09-30 C3 学校规范包：秒级读写、零 AI；2026-09-29 课程会话：秒级读写（Act 会进程内调确认类 handler，扫描器会误判为长通道）；段单 Step 由 Act / 自愈登记，不经 HTTP 自动投单
   'v2:openSearchForGap', 'infocard:getTemplate', 'infocard:saveTemplate', 'workspace:getNotebookRoot']);   // 误报：只是提到名字或是打开外链/读模板
 // 明确包含：目标直达本身是多步编排，必须作为一张单跑在 Worker 里
-const INCLUDE = new Set(['v2:quizLessonBatchStep', 'v2:homeworkLessonBatchStep']);   // 2026-09-08 批量整节：由 setStepImpl 工厂生成，handle 体里看不到 invokeHandler 标记，显式包含   // 目标直达：v2:autoPathStart 在 API 进程里自己登记 v2:autoPathRun 这张单（handler 内做前置检查），不经 HTTP 层
+const INCLUDE = new Set(['v2:quizLessonBatchStep', 'v2:homeworkLessonBatchStep', 'v2:sendTeacherConversation']);
 
 function walk(dir, out = []) { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const p = path.join(dir, e.name); if (e.isDirectory()) walk(p, out); else if (e.name.endsWith('.js')) out.push(p); } return out; }
 

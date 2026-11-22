@@ -98,7 +98,8 @@ function confirmSchedule(confirmed, input) {
     let lessonMinutes = 0;
     const planned = lesson.activities.map((activity, plannedIndex) => {
       if (!activities.has(activity.kind) || !Number.isInteger(activity.minutes) || activity.minutes < 1 || !Array.isArray(activity.pointIds)) {
-        fail('BAD_ACTIVITY', '活动类型、时长或知识点无效。');
+        fail('BAD_ACTIVITY', '第 ' + lesson.session + ' 节第 ' + (plannedIndex + 1) +
+          ' 项活动需使用标准类型、正整数分钟和知识点编号数组。');
       }
       if (activity.kind === 'buffer' && activity.pointIds.length) fail('BAD_ACTIVITY', '机动时间不能计作知识点覆盖。');
       lessonMinutes += activity.minutes;
@@ -176,9 +177,9 @@ function draftFromSelections(materials, schedule, input) {
     if (remaining < 0) fail('LESSON_OVERBOOKED', '第 ' + lesson.session + ' 节超出 ' + -remaining + ' 分钟，请调整课次或预计用时。');
     if (remaining > 0) lesson.activities.push({ kind: 'buffer', minutes: remaining, pointIds: [] });
   }
-  const { audience, boundaries } = schedule.teachingPlan || {};
+  const { audience, boundaries, visualDirection } = schedule.teachingPlan || {};
   return { ...confirmed, ...confirmSchedule(confirmed, { lessons, totalMinutes: lessons.reduce((sum, lesson) => sum + lesson.minutes, 0) }),
-    ...(audience ? { audience } : {}), ...(boundaries ? { boundaries } : {}) };
+    ...(audience ? { audience } : {}), ...(boundaries ? { boundaries } : {}), ...(visualDirection ? { visualDirection } : {}) };
 }
 
 function bindToSchedule(materials, schedule, plan) {
@@ -191,8 +192,9 @@ function bindToSchedule(materials, schedule, plan) {
   }
   const audience = typeof plan.audience === 'string' ? plan.audience.trim().slice(0, 300) : '';
   const boundaries = typeof plan.boundaries === 'string' ? plan.boundaries.trim().slice(0, 2000) : '';
+  const visualDirection = typeof plan.visualDirection === 'string' ? plan.visualDirection.trim().slice(0, 500) : '';
   return { ...confirmed, ...confirmSchedule(confirmed, plan), ...(audience ? { audience } : {}),
-    ...(boundaries ? { boundaries } : {}) };
+    ...(boundaries ? { boundaries } : {}), ...(visualDirection ? { visualDirection } : {}) };
 }
 
 function basisForLesson(plan, session) {
@@ -200,7 +202,8 @@ function basisForLesson(plan, session) {
   if (!lesson) return null;
   const ids = new Set(lesson.activities.flatMap(activity => activity.pointIds));
   return { minutes: lesson.minutes, activities: lesson.activities, points: plan.points.filter(point => ids.has(point.id)),
-    ...(plan.audience ? { audience: plan.audience } : {}), ...(plan.boundaries ? { boundaries: plan.boundaries } : {}) };
+    ...(plan.audience ? { audience: plan.audience } : {}), ...(plan.boundaries ? { boundaries: plan.boundaries } : {}),
+    ...(plan.visualDirection ? { visualDirection: plan.visualDirection } : {}) };
 }
 
 function latestBlueprint(artifacts) {

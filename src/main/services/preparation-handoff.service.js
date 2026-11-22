@@ -15,7 +15,13 @@ async function createDraft(db, notebookId, input) {
   const goal = required(input.goal, '课程目标', 2000);
   const boundaries = required(input.boundaries, '资料边界与待补项', 2000);
   const minutes = Number(input.minutes);
-  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 240) throw Error('分享课时长须为 1–240 分钟。');
+  const courseMode = input.planMode === 'course';
+  const totalHours = courseMode ? Number(input.totalHours) : 1;
+  const minutesPerHour = courseMode ? Number(input.minutesPerHour) : minutes;
+  const hoursPerSession = courseMode ? Number(input.hoursPerSession || 0) : 1;
+  if (![totalHours, minutesPerHour, hoursPerSession].every(Number.isSafeInteger) ||
+    totalHours < 1 || totalHours > 300 || minutesPerHour < 1 || minutesPerHour > 240 ||
+    hoursPerSession < 0 || hoursPerSession > totalHours) throw Error('请核对总学时、每学时分钟数和每节学时。');
   return db._tx(async query => {
     await query('SELECT id FROM notebooks WHERE tenant=$1 AND id=$2 FOR UPDATE', [db.tenant, notebookId]);
     const book = await db.getNotebookById(notebookId);
@@ -24,6 +30,17 @@ async function createDraft(db, notebookId, input) {
     if (writes.fingerprint(materials) !== input.expectedFingerprint) throw Error('资料已变化，请刷新并重新核对。');
     const active = materials.filter(m => !m.materialIntakeReview?.excluded && String(m.text || '').trim());
     if (!active.length) throw Error('请先采用至少一份能打开的备课资料。');
+    const findSource = citation => {
+      if (typeof citation?.excerpt !== 'string' || !citation.excerpt.trim()) throw Error('请核对当前资料的原文出处。');
+      const material = active.find(item => String(item.id) === String(citation.materialId));
+      const source = material && require('./material-understanding.service').chunksOf(material).chunks.find(item =>
+        item.locator === citation.locator && item.excerpt.startsWith(citation.excerpt));
+      if (!source) throw Error('有知识点的出处已经改变，请重新核对。');
+      return source;
+    };
+    const knowledgePoints = (input.knowledgePoints || []).map(point => ({
+      title: required(point.title, '知识点名称', 160), source: findSource(point),
+    }));
     const sources = active.map(m => ({
       id: m.id, name: m.fileName, tags: m.tags || [], url: m.sourceUrl || null,
       background: m.webProvenance?.classification === 'industry-context',
@@ -32,12 +49,16 @@ async function createDraft(db, notebookId, input) {
     }));
     const prior = (await db.getArtifactsByNotebook(notebookId)).find(item => item.type === TYPE && item.content?.preparationHandoff && !item.confirmed && item.status === 'draft');
     const content = {
-      courseName: book.name, courseGoal: goal, totalHours: 1,
-      chapters: [{ no: 1, title: book.name, hours: 1 }],
-      preparationHandoff: { audience, goal, boundaries, minutes, sources, fingerprint: input.expectedFingerprint }
+      courseName: book.name, courseGoal: goal, totalHours,
+      ...(courseMode ? {} : { chapters: [{ no: 1, title: book.name, hours: 1 }] }),
+      preparationHandoff: { audience, goal, boundaries, minutes: totalHours * minutesPerHour,
+        ...(courseMode ? { planMode: 'course', totalHours, minutesPerHour, hoursPerSession } : {}),
+        sources, fingerprint: input.expectedFingerprint, ...(knowledgePoints.length ? { knowledgePoints } : {}),
+        ...(input.exercise ? { exercise: { title: required(input.exercise.title, '练习名称', 140),
+          text: required(input.exercise.text, '练习内容', 2600), source: findSource(input.exercise.source) } } : {}) }
     };
     return prior ? await db.updateArtifact(prior.id, { content }) : await db.createArtifact({
-      notebookId, type: TYPE, stage: 'material', title: '单节课备课交接', content, confirmed: false, status: 'draft'
+      notebookId, type: TYPE, stage: 'material', title: courseMode ? '整门课备课交接' : '单节课备课交接', content, confirmed: false, status: 'draft'
     });
   });
 }
@@ -52,8 +73,9 @@ function validateCurrent(artifact, book) {
 
 function toReference(handoff) {
   return [
-    '【教师确认的单节课备课交接】', '对象：' + handoff.audience, '目标：' + handoff.goal,
-    '按一节课起草，合计 ' + handoff.minutes + ' 分钟。', '资料边界及待补：' + handoff.boundaries,
+    '【教师确认的备课交接】', '对象：' + handoff.audience, '目标：' + handoff.goal,
+    (handoff.planMode === 'course' ? '按整门课排课，合计 ' : '按一节课起草，合计 ') + handoff.minutes + ' 分钟。', '资料边界及待补：' + handoff.boundaries,
+    ...(handoff.exercise ? ['采用的课堂练习：' + handoff.exercise.title, handoff.exercise.text] : []),
     ...handoff.sources.map(source => source.name + (source.background ? '（仅作行业背景。' +
       (source.completeness !== 'complete' ? '正文完整性待核。' : '') +
       (!source.statisticsVerified ? '统计口径待核，不引用具体数值。' : '') + '）' : '（采用的备课资料）'))

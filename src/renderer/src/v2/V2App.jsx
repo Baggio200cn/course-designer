@@ -26,6 +26,7 @@ import VideoStage from './VideoStage';            // legacy
 // v4.3.3 七阶段工作流
 import MaterialStage from './MaterialStage';   // Phase-10：⓪ 课程资料（第 0 阶段）
 import ScheduleStage from './ScheduleStage';
+import TeacherConversationWorkspace from './TeacherConversationWorkspace';
 import DesignStage from './DesignStage';
 import MicroVideoStage from './MicroVideoStage';
 import ReportStage from './ReportStage';
@@ -3994,6 +3995,8 @@ export default function V2App() {
 
   const { wbPptRefsMode, wbLesson, wbRegister, shellProps } = useWorkbench({ api, selectedNotebookId, selectedNotebook, lessonFirst, currentStage, unlockedStages, workflowState, stageArtifacts, artifactIsConfirmed, STAGE_PRIMARY_ARTIFACTS, STAGE_TITLE_MAP, scheduleState, designLessons, designState, switchDesignLesson, setPptState, pptState, videoArtifacts, microVideoBatchLessons, setMicroVideoState, microVideoState, reportState, setAssistantStatus, selectStage, handleConfirmSchedule, handleExportScheduleWord, handleGenerateSchedule, handleConfirmDesign, handleExportDesignWord, generateOneDesign, handleConfirmPpt, handleExportPpt, handleBatchGeneratePptLesson, handleConfirmMicroVideo, handleBatchGenerateMicroVideoLesson, handleMicroVideoChatPatch, handleConfirmReport, handleExportReport, handleGenerateReport, busyKey, panelBatchRunning, loadNotebookContext, setGoalPicker, arr, assistantStatus });   // 批 4：按节工作台全部接线在 workbench/useWorkbench.js
   const flowEntry = useFlowEntry({ api, notebookId: selectedNotebookId, notebook: selectedNotebook });   // B3：课程会话入口判定全在 flow/useFlowEntry.js
+  const teacherConversationAvailable = typeof api?.getTeacherConversationV2 === 'function';
+  const conversationStage = teacherConversationAvailable && ['material', 'schedule'].includes(currentStage);
 
   if (!isDesktop) {
     return <div className="v2-shell"><main className="v2-home"><div className="v2-placeholder">请在 Electron 桌面环境中运行。</div></main></div>;
@@ -4163,6 +4166,7 @@ export default function V2App() {
                 busy={busy}
                 courseName={selectedNotebook?.name}
                 onOpenAffected={shellProps?.onOpenIssue}
+                conversation={conversationStage}
                 onOpenBlueprint={() => selectStage('schedule')}
                 // 2026-08-08 老师反馈：点「已确认」应直接进下一阶段，不要再上翻找模块。
                 //   selectStage 内部会重新加载上下文（进度表预填因此拿到刚确认的档案）。
@@ -4173,6 +4177,11 @@ export default function V2App() {
 
             {/* Phase-9：起点阶段 schedule */}
             {currentStage === 'schedule' ? (
+              <>
+              {conversationStage && <TeacherConversationWorkspace key={selectedNotebookId + ':blueprint'} api={api}
+                notebookId={selectedNotebookId} phase="blueprint" onNext={() => goNextStage('design')} />}
+              <details className="yk-conversation-legacy-tools" open={conversationStage ? undefined : true}>
+              <summary hidden={!conversationStage}>查看课表原表与导出</summary>
               <ScheduleStage
                 notebookId={selectedNotebookId}
                 scheduleState={scheduleState}
@@ -4190,6 +4199,8 @@ export default function V2App() {
                 api={api}
                 courseName={selectedNotebook?.name}
               />
+              </details>
+              </>
             ) : null}
 
             {/* Phase-9：design */}
@@ -4296,14 +4307,23 @@ export default function V2App() {
         onToggleDrawer={toggleExpertMode}
       />
       )}
-      {selectedNotebookId ? <FlowAdvancedBanner entry={flowEntry} /> : null}
+      {selectedNotebookId && !conversationStage ? <FlowAdvancedBanner entry={flowEntry} /> : null}
 
       {!selectedNotebookId ? (
-        <HomeView notebooks={notebooks} onSelect={setSelectedNotebookId} onDelete={deleteNotebookAction} onCreateClick={() => setShowCreate('new')} onRebuildClick={() => setShowCreate('rebuild')} onApiClick={() => { loadApiForm(); setShowApi(true); }} onHelpClick={() => setShowHelp(true)} flowEntry={flowEntry} />
+        <HomeView notebooks={notebooks} onSelect={setSelectedNotebookId} onDelete={deleteNotebookAction} onCreateClick={() => setShowCreate('new')} onRebuildClick={() => setShowCreate('rebuild')} onApiClick={() => { loadApiForm(); setShowApi(true); }} onHelpClick={() => setShowHelp(true)} flowEntry={teacherConversationAvailable ? null : flowEntry} />
       ) : contextReadyId !== selectedNotebookId ? (
         <main className="v2-main" aria-busy={!contextLoadError} data-testid="course-context-loading">
           <p role={contextLoadError ? 'alert' : 'status'}>{contextLoadError || '正在加载课程资料与确认状态…'}</p>
           {contextLoadError && <button type="button" onClick={() => loadNotebookContext(selectedNotebookId)}>重新加载课程</button>}
+        </main>
+      ) : conversationStage ? (
+        <main className="yk-conversation-shell">
+          <nav className="yk-conversation-navigation" aria-label="课程准备">
+            <button className="v2-btn" aria-current={currentStage === 'material' ? 'step' : undefined} onClick={() => selectStage('material')}>备课空间</button>
+            <button className="v2-btn" aria-current={currentStage === 'schedule' ? 'step' : undefined} onClick={() => selectStage('schedule')}>课程蓝图</button>
+            {unlockedStages.includes('design') && <button className="v2-btn" onClick={() => selectStage('design')}>课次制作</button>}
+          </nav>
+          {stageNodes}
         </main>
       ) : flowEntry.view === 'flow' ? (
         <CourseFlowShell api={api} entry={flowEntry} workbench={{ shellProps, stageNodes }} />
@@ -4427,7 +4447,7 @@ export default function V2App() {
 
       {/* 建课弹窗（2026-08-06 打不了字 → createPortal + .v2-modal-mask；2026-08-08 瘦身；F100 并发守卫）全部在 shell/CreateCourseModal.jsx */}
       <CreateCourseModal key={String(showCreate)} api={api} open={Boolean(showCreate)} onClose={() => setShowCreate(false)}
-        onCreated={onCourseCreated} rebuild={showCreate === 'rebuild'} courses={notebooks} flowPilot={Boolean(flowEntry.pilot.allowed)} />
+        onCreated={onCourseCreated} rebuild={showCreate === 'rebuild'} courses={notebooks} flowPilot={!teacherConversationAvailable && Boolean(flowEntry.pilot.allowed)} />
 
       {showEditCtx ? (
         <div className="v2-modal-mask">

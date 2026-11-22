@@ -30,7 +30,8 @@ async function main() {
     await page.goto(base + '/login.html'); await page.locator('#code').fill('YK-INTAKE-A'); await page.locator('#go').click();
     const course = page.getByRole('button', { name: /首轮上传教师验收/ }), back = page.getByRole('button', { name: /我的课程/ });
     await course.or(back).first().waitFor(); if (await back.isVisible()) await back.click(); await course.click();
-    await page.getByRole('tab', { name: '备课空间', exact: true }).click();
+    await page.getByRole('button', { name: '备课空间', exact: true }).or(page.getByRole('tab', { name: '备课空间', exact: true })).first().click();
+    await page.getByText('资料清单与原文核对', { exact: true }).click();
     await page.locator('input[type=file]:not([webkitdirectory])').first().setInputFiles([
       { name: '烹饪笔记.md', mimeType: 'text/markdown', buffer: Buffer.from('客户问题需要记录证据位置，核对AI项目资料，并由客户确认验收标准后再交付。') },
       { name: '必备课程资料.md', mimeType: 'text/markdown', buffer: Buffer.from('这里只介绍如何煎鱼、如何控制油温和烘焙饼干，不涉及AI客户项目。') },
@@ -58,7 +59,8 @@ async function main() {
     await page.getByText(/已审核2份资料的可读文字/).waitFor({ timeout: 40000 });
     const first = (await ipc('v2:getMaterialIntakeAudit', { notebookId }, cookie)).data;
     assert.equal(first.report.state, 'complete'); const count = calls(); assert(count>=3&&count<=4,'identical group/global synthesis may reuse a checkpoint');
-    await page.reload(); await page.getByRole('tab', { name: '备课空间', exact: true }).click();
+    await page.reload(); await page.getByRole('button', { name: '备课空间', exact: true }).or(page.getByRole('tab', { name: '备课空间', exact: true })).first().click();
+    await page.getByText('资料清单与原文核对', { exact: true }).click();
     await page.getByText(/已审核2份资料的可读文字/).waitFor(); await pause(2200); assert.equal(calls(), count);
     await page.getByText('展开缺料、疑似无关、重复和来源建议', { exact: true }).click();
     const decision = page.waitForResponse(response => decodeURIComponent(response.url()).includes('v2:decideMaterialIntakeAudit'));
@@ -76,7 +78,8 @@ async function main() {
     const longText=Array.from({length:250},(_,n)=>'第'+n+'段补充客户问题记录方法：'+ '每个事实都需要回查原始证据的位置，当前没有新增正式验收数据。'.repeat(22)).join('\n\n');
     await page.locator('input[type=file]:not([webkitdirectory])').first().setInputFiles([{ name: '补充材料.md', mimeType: 'text/markdown', buffer: Buffer.from(longText) }]);
     await page.getByText(/正在对照课程目标分课次阅读资料|本轮已保存审核进度/).waitFor({timeout:40000});
-    await page.reload(); await page.getByRole('tab', { name: '备课空间', exact: true }).click();
+    await page.reload(); await page.getByRole('button', { name: '备课空间', exact: true }).or(page.getByRole('tab', { name: '备课空间', exact: true })).first().click();
+    await page.getByText('资料清单与原文核对', { exact: true }).click();
     await page.getByText(/已审核3份资料的可读文字/).waitFor({ timeout: 90000 });
     const next = (await ipc('v2:getMaterialIntakeAudit', { notebookId }, cookie)).data;
     assert.notEqual(next.auditKey, first.auditKey); assert(calls()>count+12,'teacher UI must automatically finish more than one worker budget after reload');

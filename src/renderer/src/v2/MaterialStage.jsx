@@ -31,6 +31,7 @@ import MaterialImprovementPanel from './MaterialImprovementPanel';
 import WebMaterialIntake from './WebMaterialIntake';
 import PreparationHandoffPanel from './PreparationHandoffPanel';
 import MaterialIntakeAuditConversation from './MaterialIntakeAuditConversation';
+import TeacherConversationWorkspace from './TeacherConversationWorkspace';
 import MaterialOriginalDialog from './MaterialOriginalDialog';
 
 const MATERIAL_KINDS = ['课程标准', '人才培养方案', '专业教学进程表', '国家专业教学标准', '教材原文', '教材目录', '其他'];
@@ -119,9 +120,11 @@ export default function MaterialStage({
   onContextConfirmed,
   onOpenAffected,
   onOpenBlueprint,
+  conversation = false,
 }) {
   const [materials, setMaterials] = useState([]);
   const [preparationStep, setPreparationStep] = useState('add');
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [preparationGoal, setPreparationGoal] = useState(null);
   const [webIntakeOpen, setWebIntakeOpen] = useState(false);
   const [previewMaterialId, setPreviewMaterialId] = useState(null);
@@ -627,6 +630,15 @@ export default function MaterialStage({
     setBasisRefreshKey(value => value + 1);
   };
 
+  const teacherConversation = conversation ? <div className="yk-conversation-shell">
+    <TeacherConversationWorkspace key={selectedNotebookId + ':prep'} api={api} notebookId={selectedNotebookId} phase="prep"
+      attachmentRevision={materialSession.current?.fingerprint} onNext={onOpenBlueprint}
+      attachment={<div className="yk-conversation-attachment">
+        <label className="v2-btn">添加资料<input type="file" multiple onChange={onPick} disabled={uploading} /></label>
+        {ingestTip && <small role="status">{ingestTip}</small>}
+      </div>} />
+  </div> : null;
+
   return (
     // 方案A（老师拍板）：整个备课空间页面都是投放区——文件/文件夹丢到**任何位置**都进素材池，
     // 课程库上会盖灰罩提示"成品区不收上传"。误投从机制上不可能发生。
@@ -637,8 +649,12 @@ export default function MaterialStage({
       <style>{'.v2-stage-layout [hidden]{display:none!important}'}</style>
       {sourceFocus && <MaterialOriginalDialog material={materials.find(material => String(material.id) === String(sourceFocus.materialId))}
           citation={sourceFocus} api={api} notebookId={selectedNotebookId} onClose={() => setSourceFocus(null)} />}
+      {teacherConversation}
+      <details className="yk-conversation-legacy-tools" open={conversation ? toolsOpen : true}
+        onToggle={event => { if (conversation) setToolsOpen(event.currentTarget.open); }}>
+      <summary hidden={!conversation}>资料清单与原文核对</summary>
       {/* v4.8（老师建议）：右栏课程库下沉到中栏下方，只突出中栏——容器由横排改纵排 */}
-      <div className="v48-below">
+      {(!conversation || toolsOpen) && <div className="v48-below">
       <div
         className="v2-stage-center"
         style={{
@@ -1154,7 +1170,8 @@ export default function MaterialStage({
           onImportToPool={(m) => persistMaterials([...materials, m])}
         />
       </div>
-      </div>
+      </div>}
+      </details>
     </section>
   );
 }

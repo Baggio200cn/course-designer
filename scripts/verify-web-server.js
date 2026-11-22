@@ -71,7 +71,7 @@ async function verifyWorkbenchInBrowser() {
     } catch (error) {
       throw new Error(`课程列表未打开：${page.url()} · ${(await page.locator('body').innerText()).slice(0, 600)} · ${errors.join(' | ')}`, { cause: error });
     }
-    await page.getByTestId('wb-tab-lesson').click();
+    await page.getByRole('button', { name: '课次制作', exact: true }).or(page.getByTestId('wb-tab-lesson')).first().click();
     await page.getByText('教学设计 · 按节课', { exact: true }).waitFor({ state: 'visible' });
     if (errors.length) throw new Error(errors.join(' | '));
     ok(true, 'Chromium 登录、打开已有课程并进入课次制作，正文可见且无未捕获异常');
