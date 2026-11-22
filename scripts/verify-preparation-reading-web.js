@@ -10,6 +10,7 @@ const { findChromium } = require('../src/server/browser-shim');
 const JSZip = require('jszip');
 const sharp = require('sharp');
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const catalogName = '新版国防教育课程清单-小初高优化版.docx';
 
 async function fixtureDocx(folder) {
   const zip = new JSZip();
@@ -19,6 +20,7 @@ async function fixtureDocx(folder) {
   zip.file('word/document.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
     + p('课程目录') + p('备课组审议稿') + '<w:tbl>'
     + row(['编号','课程名称','小学','初中','高中']) + row(['C02','信息辨识','✓','✓','']) + row(['C03','安全习惯','✓','✓','✓'])
+    + row(['F03','灾害避险与应急报告','✓','✓','✓'])
     + '</w:tbl></w:body></w:document>');
   const file = path.join(folder, '课程目录.docx');
   await fs.writeFile(file, await zip.generateAsync({ type: 'nodebuffer' }));
@@ -33,7 +35,7 @@ async function main() {
   });
   const live = Boolean(process.env.YUKE_PREP_READ_KEY);
   const docx = process.env.YUKE_PREP_READ_DOCX || await fixtureDocx(data);
-  const expected = process.env.YUKE_PREP_READ_DOCX ? ['C03','F02','F03','F04'] : ['C03'];
+  const expected = process.env.YUKE_PREP_READ_DOCX ? ['C03','F02','F03','F04'] : ['C03','F03'];
   const folder = path.join(data, '混合材料'), nested = path.join(folder, '图片');
   await fs.mkdir(nested, { recursive: true });
   await fs.writeFile(path.join(folder, '课堂说明.md'), '讨论时先记录出处，比较发布范围，再用课堂表格提交核对结论。');
@@ -84,9 +86,9 @@ async function main() {
     await course.click();
     await page.getByRole('button', { name: '备课空间', exact: true }).or(page.getByRole('tab', { name: '备课空间', exact: true })).first().click();
     await page.getByText('先把资料和这次想教的内容发给我。', { exact: false }).waitFor();
-    await page.getByLabel('添加文件或图片').setInputFiles({ name: path.basename(docx),
+    await page.getByLabel('添加文件或图片').setInputFiles({ name: catalogName,
       mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: await fs.readFile(docx) });
-    await page.getByLabel('资料读取进度').getByText(path.basename(docx), { exact: false }).waitFor({ timeout: 15000 });
+    await page.getByLabel('资料读取进度').getByText(catalogName, { exact: false }).waitFor({ timeout: 15000 });
     const directoryFiles = [];
     for (const filename of ['课堂说明.md', ...(!live ? ['可重试.md'] : []), '图片/开放公告.png']) {
       directoryFiles.push({ name: path.basename(filename), relative: '混合材料/' + filename,
@@ -139,9 +141,40 @@ async function main() {
     const result = page.getByLabel('本轮交付');
     const codes = (await result.locator('summary').allTextContents()).map(text => text.match(/^([A-Z]\d{2}) ·/)?.[1]).filter(Boolean);
     assert.deepEqual(codes, expected);
+    const message = page.getByLabel('给助手的消息');
+    const send = async text => {
+      await message.fill(text);
+      await page.getByRole('button', { name: '发送', exact: true }).click();
+      await page.waitForFunction(() => document.querySelector('textarea[aria-label="给助手的消息"]')?.value === '', null, { timeout: 140000 });
+    };
+    await send('选择F03作为测试课程，授课对象是小学，初中，高中，现在只有目录，希望你帮助提供更多的素材，你可以提供链接给我，我先审核一下；学习目标，你可以从目录材料中寻找，单节课为1学时，学时长度为45分钟；我要求你生成1个进度表，3个教学设计，3节课件；');
+    await result.getByRole('heading', { name: '各学段学习目标草案' }).waitFor();
+    await send('我已经选择了，其他的事项需要你去帮助我去做');
+    await send('确认将《新版国防教育课程清单-小初高优化版.docx》用于课程内容，并补充 F03 具体需要的素材内容，请你调动搜索能力去查相关素材链接，让我先审核；课程名称为灾害避险与应急报告，学习目标请你根据目录的整体内容自己来设置，然后让我来确认；');
+    await page.reload();
+    if (await back.isVisible()) { await back.click(); await course.click(); }
+    await page.getByRole('button', { name: '备课空间', exact: true }).or(page.getByRole('tab', { name: '备课空间', exact: true })).first().click();
+    await result.getByRole('heading', { name: '已选课程' }).waitFor();
+    assert.match(await result.innerText(), /F03.*灾害避险与应急报告/);
+    assert.match(await result.innerText(), /1 份进度表、3 份教学设计、3 节课件/);
+    assert.match(await result.innerText(), /小学、初中、高中.*45 分钟/);
+    const supplement = result.locator('.yk-conversation-card').filter({ has: page.getByRole('heading', { name: '补充来源待审核' }) });
+    await supplement.locator('summary').first().click();
+    const href = await supplement.getByRole('link', { name: '打开原文' }).first().getAttribute('href');
+    assert.match(href, /^https:/);
+    await supplement.getByRole('checkbox').first().check();
+    await page.getByRole('button', { name: '确认备课稿' }).click();
+    await page.getByRole('button', { name: '交给课程蓝图' }).click();
+    await page.getByRole('heading', { name: '课程蓝图助手' }).waitFor();
+    await send('请根据确认的备课稿生成教学进度表，按小学、初中、高中依次各一节。');
+    await result.getByText('3 节 · 135 分钟', { exact: true }).waitFor({ timeout: 10000 });
+    const blueprint = await ipc('v2:getTeacherConversation', { notebookId, phase: 'blueprint' });
+    const output = blueprint.data.turns.at(-1).result.schedule;
+    assert.deepEqual(output.schedule.map(row => row.durationMinutes), [45,45,45]);
+    assert.deepEqual(output.teachingPlan.gradePlans.map(item => item.level), ['小学','初中','高中']);
     assert.deepEqual(pageErrors, []);
     console.log(JSON.stringify({ model: live ? 'real' : 'synthetic', sources: rows.map(row => ({ name: row.name, read: row.completed, total: row.total })),
-      candidates: codes, data }));
+      candidates: codes, f03: { lessonMinutes: output.schedule.map(row => row.durationMinutes), source: href }, data }));
   } catch (error) { console.error(logs, JSON.stringify({ browserReceipts, pageErrors })); throw error; }
   finally { if (browser) await browser.close(); sub.kill(); }
 }

@@ -10,6 +10,7 @@ async function main() {
   await db.saveApiKey('ai_provider', 'moma');
   await db.saveApiKey('moma', live ? process.env.YUKE_PREP_READ_KEY : 'fixture-value');
   await db.saveApiKey('moma_model_course_context', 'kimi-k3');
+  await db.saveApiKey('moma_model_schedule', 'kimi-k3');
   await db.saveApiKey('moma_model_vision', process.env.YUKE_PREP_READ_VISION || 'DoubaoSeed20Lite-auto-c');
   delete process.env.YUKE_PREP_READ_KEY;
   if (live) {
@@ -33,7 +34,14 @@ async function main() {
   if (!live) {
     let failed = false;
     const mock = async ({ userPrompt }) => {
-      const { fragments, file } = JSON.parse(userPrompt);
+      const input = JSON.parse(userPrompt);
+      const { fragments, file } = input;
+      if (input.levels) return { goals: input.levels.map(level => ({ level, goal: level + '学员能完成一项适龄避险演练并复述报告要点。' })) };
+      if (input.gradePlans) return { reason: '按学段组织', points: [{ id: 'p', title: '避险与报告演练',
+        objective: '完成报告', difficulty: 2, estimateMinutes: 15, sourceNumber: 1 }],
+        lessons: input.gradePlans.map(row => ({ title: row.level + '模拟演练', minutes: 45,
+          activities: [{ kind: 'explain', minutes: 15, pointIds: ['p'] },
+            { kind: 'practice', minutes: 30, pointIds: ['p'], evidence: '提交模拟报告' }] })) };
       if (file === '可重试.md' && fragments.some(fragment => fragment.text.includes('第二批')) && !failed) {
         failed = true; throw Error('验收注入：第二批读取中断');
       }
@@ -46,6 +54,10 @@ async function main() {
     require('../../src/main/services/web-extractor.service').extractFromUrl = async url => ({
       success: true, data: { url, text: '行业公开网页用于练习核对文字与出处。', extraction: { state: 'complete' } },
     });
+    require('../../src/main/services/preparation-public-search.service').search = async () => [{
+      id: 'fixture-official', title: '学校避险与报告示例', url: 'https://example.org/emergency',
+      publisher: '验收来源', excerpt: '课堂上先观察风险，根据老师指引演练撤离，再按演练流程提交模拟报告。', readAt: new Date().toISOString(),
+    }];
   }
   require('../../src/server/server');
 }
