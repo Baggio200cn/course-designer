@@ -3,6 +3,8 @@ const fs = require('node:fs'), path = require('node:path');
 const provider = require('../../src/main/api/provider-config');
 provider.createAiClientByConfig = () => ({ chatJson: async ({ userPrompt }) => {
   const input = JSON.parse(userPrompt);
+  if (Array.isArray(input.fragments)) return { summary: '已读取素材。',
+    refs: [{ n: input.fragments[0].n, quote: input.fragments[0].text.slice(0, 60) }] };
   fs.appendFileSync(path.join(process.env.YUKE_DATA_ROOT, 'intake-mock-calls.jsonl'), JSON.stringify({ phase: input.phase || 'audit' }) + '\n');
   await new Promise(resolve => setTimeout(resolve, 250));
   if (input.phase) return { suggestions: input.materials.map(item => ({ materialId: item.materialId, purposes: item.chunks.length ? ['content'] : [],
