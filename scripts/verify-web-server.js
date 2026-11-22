@@ -298,6 +298,14 @@ async function main() {
             else covered.push(mk.ch+'·delegated');
             return;
           }
+          if (mk.ch === 'v2:confirmTeacherConversation') {
+            const delegated = fs.readFileSync(path.join(ROOT, 'src/main/services/teacher-conversation.service.js'), 'utf8');
+            const prep = /'prep\.confirm': async[\s\S]*?await call\('v2:confirmCourseContext'/.test(delegated);
+            const blueprint = /'blueprint\.confirm': async[\s\S]*?await call\('v2:confirmSchedule'/.test(delegated);
+            if (n !== 0 || !body.includes('wrap(conversation.confirm)') || !prep || !blueprint) bad.push(mk.ch + '(委托链异常)');
+            else covered.push(mk.ch + '·delegated');
+            return;
+          }
           if (VIA_RUNTIME.has(mk.ch)) { if (n !== 0 || !/v2Runtime\.confirm/.test(body)) bad.push(`${mk.ch}(runtime:${n})`); else covered.push(mk.ch + '·runtime'); return; }
           if (n !== 1) bad.push(`${mk.ch}(${n})`); else covered.push(mk.ch);
         });
