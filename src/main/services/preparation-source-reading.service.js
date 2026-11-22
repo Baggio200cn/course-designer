@@ -366,12 +366,19 @@ function chunkText(locator, text) {
   return (text.match(/[\s\S]{1,800}/g) || []).map((excerpt, index) => ({ locator: locator + ' · 段 ' + (index + 1), excerpt }));
 }
 
-function catalogAnswer(artifacts, message) {
-  if (!/(?:目录|课程|条目)/.test(message) || !/(?:小初高|三个学段|三学段|小学.{0,12}初中.{0,12}高中)/.test(message)) return null;
+function catalogEntries(artifacts) {
   const sources = artifacts.filter(item => item.type === TYPE && item.content.state === 'ready' && item.content.catalog?.length);
-  if (!sources.length) return null;
-  return sources.flatMap(({ content }) => content.catalog.filter(row => row.levels.length === 3)
-    .map(row => ({ code: row.code, title: row.title, locator: row.locator, excerpt: row.excerpt, name: content.name, filePath: content.filePath })));
+  return sources.flatMap(({ content }) => content.catalog.map(row => ({ code: row.code, title: row.title,
+    locator: row.locator, excerpt: row.excerpt, levels: row.levels, materialId: content.materialId,
+    name: content.name, filePath: content.filePath })));
 }
 
-module.exports = { CHANNEL, TYPE, start, retry, run, list, catalogOf, catalogAnswer };
+function catalogAnswer(artifacts, message) {
+  if (/\b[A-Z]\d{2}\b/i.test(message) || /选定|我选|确认将|采用|补充|生成|教学设计|学习目标|素材链接/.test(message)) return null;
+  if (!/查|列出|找出|筛选|哪些/.test(message) || !/(?:目录|课程|条目)/.test(message) ||
+      !/(?:小初高|三个学段|三学段|小学.{0,12}初中.{0,12}高中)/.test(message)) return null;
+  const entries = catalogEntries(artifacts);
+  return entries.length ? entries.filter(row => row.levels.length === 3) : null;
+}
+
+module.exports = { CHANNEL, TYPE, start, retry, run, list, catalogOf, catalogAnswer, catalogEntries };

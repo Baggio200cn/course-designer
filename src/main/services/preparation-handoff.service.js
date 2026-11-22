@@ -41,6 +41,32 @@ async function createDraft(db, notebookId, input) {
     const knowledgePoints = (input.knowledgePoints || []).map(point => ({
       title: required(point.title, '知识点名称', 160), source: findSource(point),
     }));
+    let plan;
+    if (input.plan) {
+      const candidate = input.plan;
+      const course = require('./preparation-source-reading.service').catalogEntries(await db.getArtifactsByNotebook(notebookId))
+        .find(row => row.materialId === candidate.course?.materialId && row.code === candidate.course?.code && row.locator === candidate.course?.locator);
+      const scope = active.find(material => material.id === candidate.selectionId && material.selection?.originalId === course?.materialId &&
+        material.selection?.locator === course?.locator && material.text === course?.excerpt);
+      const goals = Array.isArray(candidate.goals) ? candidate.goals.map(row => ({
+        level: required(row.level, '学段', 12), goal: required(row.goal, '学段目标', 280),
+      })) : [];
+      if (!course || !scope || !goals.length || new Set(goals.map(row => row.level)).size !== goals.length ||
+          goals.some(row => !course.levels.includes(row.level)) || goals.length * hoursPerSession !== totalHours) throw Error('备课学段、课时或目录依据已变化，请重新核对。');
+      const deliverables = Object.fromEntries(['schedule', 'design', 'ppt'].flatMap(key => {
+        const count = candidate.deliverables?.[key];
+        return Number.isSafeInteger(count) && count > 0 && count <= 100 ? [[key, count]] : [];
+      }));
+      if (['design', 'ppt'].some(key => deliverables[key] && deliverables[key] !== goals.length)) throw Error('交付数量与学段安排不一致。');
+      const supplements = (Array.isArray(candidate.supplements) ? candidate.supplements : []).slice(0, 12).map(source => {
+        const entry = active.find(material => material.id === source.materialId && material.sourceUrl === source.url &&
+          material.webProvenance?.classification === 'teacher-adopted-supplement' && material.text === source.excerpt);
+        if (!entry) throw Error('补充来源无法回查，请重新核对。');
+        return { ...source, title: entry.fileName, excerpt: entry.text };
+      });
+      const { filePath, ...row } = course;
+      plan = { course: row, selectionId: scope.id, goals, deliverables, supplements };
+    }
     const sources = active.map(m => ({
       id: m.id, name: m.fileName, tags: m.tags || [], url: m.sourceUrl || null,
       background: m.webProvenance?.classification === 'industry-context',
@@ -49,11 +75,11 @@ async function createDraft(db, notebookId, input) {
     }));
     const prior = (await db.getArtifactsByNotebook(notebookId)).find(item => item.type === TYPE && item.content?.preparationHandoff && !item.confirmed && item.status === 'draft');
     const content = {
-      courseName: book.name, courseGoal: goal, totalHours,
+      courseName: plan?.course.title || book.name, courseGoal: goal, totalHours,
       ...(courseMode ? {} : { chapters: [{ no: 1, title: book.name, hours: 1 }] }),
       preparationHandoff: { audience, goal, boundaries, minutes: totalHours * minutesPerHour,
         ...(courseMode ? { planMode: 'course', totalHours, minutesPerHour, hoursPerSession } : {}),
-        sources, fingerprint: input.expectedFingerprint, ...(knowledgePoints.length ? { knowledgePoints } : {}),
+        sources, fingerprint: input.expectedFingerprint, ...(plan ? { plan } : {}), ...(knowledgePoints.length ? { knowledgePoints } : {}),
         ...(input.exercise ? { exercise: { title: required(input.exercise.title, '练习名称', 140),
           text: required(input.exercise.text, '练习内容', 2600), source: findSource(input.exercise.source) } } : {}) }
     };

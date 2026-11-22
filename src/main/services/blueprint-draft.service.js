@@ -22,9 +22,11 @@ async function draft({ notebook, handoff, instruction, previousOutline, client }
   if (fixed?.length > 100) throw Error('课次超过当前可预览范围，请按教学单元起草。');
 
   const approvedIds = handoff ? new Set(handoff.sources.filter(source => !source.background).map(source => String(source.id))) : null;
+  const plan = handoff?.plan;
+  const planIds = plan && new Set([plan.selectionId, ...plan.supplements.map(item => item.materialId)]);
   const evidence = [];
   for (const material of materials) {
-    if ((approvedIds && !approvedIds.has(String(material.id))) || material.materialIntakeReview?.excluded ||
+    if ((approvedIds && !approvedIds.has(String(material.id))) || (planIds && !planIds.has(material.id)) || material.materialIntakeReview?.excluded ||
         material.webProvenance?.classification === 'industry-context' || !deriveTags(material).includes('content')) continue;
     const excluded = new Set((material.materialUnderstanding?.exclusions || []).map(item => item.chunkHash));
     for (const source of chunksOf(material).chunks) {
@@ -46,7 +48,8 @@ async function draft({ notebook, handoff, instruction, previousOutline, client }
     evidence.findIndex(({ source }) => String(source.materialId) === String(point.source.materialId) &&
       source.locator === point.source.locator && source.chunkHash === point.source.chunkHash) + 1 }));
   if (requiredPoints.some(point => point.sourceNumber < 1)) throw Error('有已确认知识点的原文不可用，请回到备课稿核对出处。');
-  const userPrompt = JSON.stringify({ title: notebook.name, audience,
+  const userPrompt = JSON.stringify({ title: plan?.course.title || notebook.name, audience,
+    gradePlans: plan?.goals, deliverables: plan?.deliverables,
     goal: handoff?.goal || notebook.description, boundaries, totalMinutes, fixedLessonMinutes: fixed, teacherExercise: handoff?.exercise,
     teacherRequest: instruction, teacherDecisions, requiredPoints, previousUnapprovedOutline: previousOutline, evidence: provided });
   if (userPrompt.length > 32000) throw Error('这批材料需要先完成分批知识点提取，再按已汇总的依据排课。');
@@ -59,12 +62,13 @@ async function draft({ notebook, handoff, instruction, previousOutline, client }
       '认真覆盖教学目标和关键知识。lessons 按顺序给 title、minutes、activities；活动给 kind（explain、demonstrate、practice、review、buffer）、minutes、pointIds、evidence（练习或复核的学员提交物）。先讲解或示范每个知识点，再用同一个知识点 ID 练习或复核。练习或复核中不能首次出现任何知识点 ID。先修点在更早的活动中讲过。机动时间不得包含知识点 ID。活动时长守恒。',
       '活动结构示例 [{"kind":"explain","minutes":8,"pointIds":["p1"]},{"kind":"review","minutes":4,"pointIds":["p1"],"evidence":"提交一张核对单"}]。kind 必须使用上述五种英文值；minutes 必须是正整数；每项活动都必须返回 pointIds 数组（机动时间为 []）。按课程实际时长和知识点调整。',
       '将教师确认的内容边界应用到知识点、案例、课堂活动和验收措辞。',
+      '有 gradePlans 时按数组顺序每个学段安排一节，标题写出对应学段。目录行仅作范围依据，实际应对知识须依据教师采用的原文。每个学段按自己的目标设计活动。',
       '按学员的学段和起点决定知识难度、表达、任务和验收。课名或目录只能界定范围，知识点需有实际内容依据。以本学段能独立完成的课堂任务说明学习目标。',
       '如果提供固定课次分钟数组，逐节保持一致。若只有总分钟，按教学需要划分课次数。不可编造素材事实。',
     ].join('\n'),
     userPrompt, maxTokens: 11000, responseFormat: true,
   };
-  const inputs = { notebook, materials, evidence, totalHours, hoursPerSession, minutesPerHour, totalMinutes, fixed, audience, boundaries, requiredPoints };
+  const inputs = { notebook, materials, evidence, totalHours, hoursPerSession, minutesPerHour, totalMinutes, fixed, audience, boundaries, requiredPoints, plan };
   const raw = await client.chatJson(request);
   try {
     return validateWithBuffer(raw, inputs);
@@ -203,7 +207,7 @@ function orderTeachingBlocks(lessons, points) {
   return { arranged, split };
 }
 
-function validateDraft(raw, { notebook, materials, evidence, totalHours, hoursPerSession, minutesPerHour, totalMinutes, fixed, audience, boundaries, requiredPoints }) {
+function validateDraft(raw, { notebook, materials, evidence, totalHours, hoursPerSession, minutesPerHour, totalMinutes, fixed, audience, boundaries, requiredPoints, plan }) {
   const result = parseDraft(raw);
   if (!Array.isArray(result?.points) || !Array.isArray(result.lessons) || !result.lessons.length || result.lessons.length > 100 ||
       typeof result.reason !== 'string' || !result.reason.trim()) throw Error('蓝图助手未返回完整方案，请重新起草。');
@@ -225,7 +229,9 @@ function validateDraft(raw, { notebook, materials, evidence, totalHours, hoursPe
         !lesson.activities.some(activity => Array.isArray(activity?.pointIds) && activity.pointIds.length)) {
       throw Error('第 ' + (index + 1) + ' 节缺少完整的教学安排。');
     }
-    return { session: index + 1, week: index + 1, chapter: String(index + 1), content: lesson.title.trim(),
+    const level = plan?.goals[index]?.level;
+    const title = lesson.title.trim();
+    return { session: index + 1, week: index + 1, chapter: String(index + 1), content: level && !title.startsWith(level) ? level + ' · ' + title : title,
       hours: lesson.minutes / minutesPerHour, durationMinutes: lesson.minutes, method: '讲解、演练与复核', homework: 1 };
   });
   if ((requiredPoints || []).some(required => !result.points.some(point =>
@@ -233,10 +239,11 @@ function validateDraft(raw, { notebook, materials, evidence, totalHours, hoursPe
     throw Object.assign(Error('蓝图遗漏了备课确认的知识点或改动了出处，请严格按 requiredPoints 的题名与来源编号重新排。'),
       { code: 'BLUEPRINT_CONFIRMED_POINTS_MISSING' });
   }
-  const schedule = { header: { courseName: notebook.name, totalHours, minutesPerHour, hoursPerSession: hoursPerSession || undefined }, schedule: rows };
+  const schedule = { header: { courseName: plan?.course.title || notebook.name, totalHours, minutesPerHour, hoursPerSession: hoursPerSession || undefined }, schedule: rows };
   const { arranged, split } = orderTeachingBlocks(result.lessons, points);
   schedule.teachingPlan = bindToSchedule(materials, schedule, {
     sourceFingerprint: fingerprint(materials), points, totalMinutes, audience, boundaries, visualDirection: result.visualDirection,
+    gradePlans: plan?.goals,
     lessons: arranged.map((lesson, index) => ({ session: index + 1, minutes: lesson.minutes, activities: lesson.activities })),
   });
   const notice = split ? '已把同一讲解或示范环节中的先修内容排在前面，保持原活动总时长。' : '';

@@ -24,12 +24,39 @@ function Schedule({ schedule }) {
   </>;
 }
 
-function Preparation({ draft, result, onAdopt, adoptExercise, confirmed }) {
+function Preparation({ draft, result, onAdopt, adoptExercise, confirmed, onSelectCourse, selectedSources, onSelectSource }) {
   const exercise = confirmed ? draft.exercise : result?.candidate;
+  const work = confirmed ? draft.plan : result?.work;
+  const decisions = work?.deliverables;
+  const sources = work?.supplements || [];
   return <>
+    {work?.course && <section className="yk-conversation-card">
+      <h3>已选课程</h3>
+      <p><b>{work.course.code} · {work.course.title}</b></p>
+      <p>{draft.audience}{draft.hoursPerSession > 0 && draft.minutesPerHour > 0 &&
+        ' · 每节 ' + draft.hoursPerSession * draft.minutesPerHour + ' 分钟'}</p>
+      <details><summary>{work.directoryUse || confirmed ? '已采用目录作为范围依据' : '目录范围依据待确认'}</summary>
+        <p><SourceLink {...work.course}>{work.course.name}</SourceLink> · {work.course.locator}</p><blockquote>{work.course.excerpt}</blockquote>
+      </details>
+      {decisions && Object.keys(decisions).length > 0 && <p>交付要求 · {[
+        decisions.schedule && decisions.schedule + ' 份进度表', decisions.design && decisions.design + ' 份教学设计',
+        decisions.ppt && decisions.ppt + ' 节课件',
+      ].filter(Boolean).join('、')}</p>}
+    </section>}
+    {work?.goals?.length > 0 && <section className="yk-conversation-card"><h3>{confirmed ? '已确认的学习目标' : '各学段学习目标草案'}</h3>
+      {work.goals.map(item => <p key={item.level}><b>{item.level} </b>{item.goal}</p>)}
+    </section>}
+    {sources.length > 0 && <section className="yk-conversation-card"><h3>{confirmed ? '已采用的补充来源' : '补充来源待审核'}</h3>
+      {sources.map(source => <details key={source.id}><summary>{source.title}</summary>
+        <p>{source.publisher} · <SourceLink sourceUrl={source.url}>打开原文</SourceLink></p>
+        <blockquote>{source.excerpt}</blockquote>
+        {!confirmed && <label><input type="checkbox" checked={selectedSources.includes(source.id)}
+          onChange={event => onSelectSource(source.id, event.target.checked)} /> 采用这条来源的原文摘录</label>}
+      </details>)}
+    </section>}
     <section className="yk-conversation-card">
       <h3>课程对象与目标</h3>
-      <p>{draft.audience || '授课对象待确认'}</p><p>{draft.goal || '学习目标待确认'}</p>
+      <p>{draft.audience || '授课对象待确认'}</p>{!work?.goals?.length && <p>{draft.goal || '学习目标待确认'}</p>}
       <p>{draft.totalHours && draft.minutesPerHour
         ? draft.totalHours + ' 学时 · 每学时 ' + draft.minutesPerHour + ' 分钟'
         : '总学时与每学时分钟数待确认'}</p>
@@ -38,6 +65,7 @@ function Preparation({ draft, result, onAdopt, adoptExercise, confirmed }) {
     {result?.catalog && <section className="yk-conversation-card"><h3>同时覆盖小学、初中、高中的课程</h3>
       {result.catalog.map((row, index) => <details key={index}><summary>{row.code} · {row.title}</summary>
         <p><SourceLink {...row}>{row.name}</SourceLink> · {row.locator}</p><blockquote>{row.excerpt}</blockquote>
+        {onSelectCourse && <button type="button" className="v2-btn" onClick={() => onSelectCourse(row)}>选用 {row.code}</button>}
       </details>)}
       {!result.catalog.length && <p>已读目录没有对应条目。</p>}
     </section>}
@@ -63,6 +91,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState('');
   const [exerciseTurn, setExerciseTurn] = useState(null);
+  const [selectedSources, setSelectedSources] = useState([]);
   const [readingPanel, setReadingPanel] = useState(null);
   const [readingRevision, setReadingRevision] = useState(0);
   const readingChanged = useCallback(() => setReadingRevision(value => value + 1), []);
@@ -80,7 +109,8 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
   const draft = useConfirmed ? state.confirmed.content.preparationHandoff : result?.draft;
   const schedule = useConfirmed ? state.confirmed.content : result?.schedule;
   const allowConfirm = !busy && !working && !confirmed && current?.current && current?.id === latest?.id &&
-    (phase === 'prep' ? draft?.goal && draft?.audience && draft?.boundaries && draft.totalHours > 0 && draft.minutesPerHour > 0 : schedule);
+    (phase === 'prep' ? draft?.goal && draft?.audience && draft?.boundaries && draft.totalHours > 0 && draft.minutesPerHour > 0 &&
+      (!result?.work || (result.work.directoryUse && result.work.levels.length * draft.hoursPerSession === draft.totalHours)) : schedule);
   const phaseReady = phase === 'prep' || state?.prepReady;
 
   useEffect(() => {
@@ -127,7 +157,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
     setBusy('confirm'); setError('');
     try {
       const response = await api.confirmTeacherConversationV2({ ...base, turnId: current.id, expectedStamp: state.stamp,
-        adoptExercise: exerciseTurn === current.id });
+        adoptExercise: exerciseTurn === current.id, supplementIds: selectedSources });
       if (!response?.success) throw Error(response?.error || '确认未完成，请重试。');
       if (active.current) setState(response.data);
     } catch (e) { if (active.current) setError(e.message); }
@@ -173,6 +203,9 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
         {useConfirmed && <p className="yk-conversation-state">已确认 · 版本 {state.confirmed.id}</p>}
         {!useConfirmed && result && <p className="yk-conversation-state">{current.confirmedId ? '历史确认稿' : current.current ? '待教师确认' : '依据已变化，请重新起草'}</p>}
         {phase === 'prep' && draft ? <Preparation draft={draft} result={result} confirmed={useConfirmed}
+          onSelectCourse={!confirmed && !busy && !working ? row => send('选择 ' + row.code + '《' + row.title + '》' + row.name) : null}
+          selectedSources={selectedSources} onSelectSource={(id, checked) => setSelectedSources(prior =>
+            checked ? [...new Set([...prior, id])] : prior.filter(value => value !== id))}
           adoptExercise={exerciseTurn === current?.id} onAdopt={on => setExerciseTurn(on ? current.id : null)} /> : schedule?.schedule?.length ?
           <Schedule schedule={schedule} /> : <p className="yk-conversation-muted">发送要求后，这里会显示交付稿。</p>}
       </div>

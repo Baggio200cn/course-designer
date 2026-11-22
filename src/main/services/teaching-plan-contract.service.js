@@ -193,16 +193,21 @@ function bindToSchedule(materials, schedule, plan) {
   const audience = typeof plan.audience === 'string' ? plan.audience.trim().slice(0, 300) : '';
   const boundaries = typeof plan.boundaries === 'string' ? plan.boundaries.trim().slice(0, 2000) : '';
   const visualDirection = typeof plan.visualDirection === 'string' ? plan.visualDirection.trim().slice(0, 500) : '';
+  const gradePlans = Array.isArray(plan.gradePlans) && plan.gradePlans.length === rows.length &&
+    plan.gradePlans.every(item => ['小学', '初中', '高中'].includes(item?.level) && typeof item.goal === 'string' && item.goal.length <= 280)
+    ? plan.gradePlans.map(({ level, goal }) => ({ level, goal })) : null;
   return { ...confirmed, ...confirmSchedule(confirmed, plan), ...(audience ? { audience } : {}),
-    ...(boundaries ? { boundaries } : {}), ...(visualDirection ? { visualDirection } : {}) };
+    ...(boundaries ? { boundaries } : {}), ...(visualDirection ? { visualDirection } : {}), ...(gradePlans ? { gradePlans } : {}) };
 }
 
 function basisForLesson(plan, session) {
   const lesson = plan?.lessons?.find(row => row.session === Number(session));
   if (!lesson) return null;
   const ids = new Set(lesson.activities.flatMap(activity => activity.pointIds));
+  const grade = plan.gradePlans?.[plan.lessons.indexOf(lesson)];
   return { minutes: lesson.minutes, activities: lesson.activities, points: plan.points.filter(point => ids.has(point.id)),
-    ...(plan.audience ? { audience: plan.audience } : {}), ...(plan.boundaries ? { boundaries: plan.boundaries } : {}),
+    ...(grade ? { audience: grade.level, gradeGoal: grade.goal } : plan.audience ? { audience: plan.audience } : {}),
+    ...(plan.boundaries ? { boundaries: plan.boundaries } : {}),
     ...(plan.visualDirection ? { visualDirection: plan.visualDirection } : {}) };
 }
 
