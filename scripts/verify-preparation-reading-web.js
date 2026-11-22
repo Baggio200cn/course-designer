@@ -172,6 +172,34 @@ async function main() {
     const output = blueprint.data.turns.at(-1).result.schedule;
     assert.deepEqual(output.schedule.map(row => row.durationMinutes), [45,45,45]);
     assert.deepEqual(output.teachingPlan.gradePlans.map(item => item.level), ['小学','初中','高中']);
+    const draft = (await ipc('v2:courseReviewOverview', { notebookId })).data.reusePreview;
+    assert.equal(draft.state, 'draft');
+    assert.deepEqual(draft.lessons.map(item => [item.grade, item.minutes]), [['小学',45],['初中',45],['高中',45]]);
+    await page.getByRole('button', { name: '确认蓝图', exact: true }).click();
+    await page.getByText(/^已确认 · 版本 /).waitFor({ timeout: 15000 });
+    const overview = await ipc('v2:courseReviewOverview', { notebookId });
+    const reuse = overview.data.reusePreview;
+    assert.equal(reuse.state, 'confirmed');
+    assert.equal(reuse.record.kind, '教学进度表');
+    assert(reuse.lessons.every(lesson => lesson.checks.length > 0 && lesson.points.length > 0));
+
+    await page.getByRole('button', { name: '成果与共享', exact: true }).or(page.getByTestId('wb-course-review')).first().click();
+    await page.getByRole('button', { name: '教研组复用草案', exact: true }).click();
+    const team = page.getByRole('region', { name: '教研组复用草案' });
+    await team.getByRole('heading', { name: '试用前要避开的坑' }).waitFor();
+    assert.equal(await team.locator('article').count(), 3);
+    await page.getByRole('button', { name: '学校知识图谱预览', exact: true }).click();
+    const map = page.getByRole('region', { name: '学校知识图谱预览' });
+    await map.locator('summary').first().click();
+    assert.equal(await map.getByRole('listitem').count(), 3);
+    if (process.env.YUKE_PREP_REUSE_OUTPUT) {
+      const outputDir = process.env.YUKE_PREP_REUSE_OUTPUT;
+      await fs.mkdir(outputDir, { recursive: true });
+      await fs.writeFile(path.join(outputDir, 'f03-reuse.json'), JSON.stringify({ model: live ? 'real' : 'synthetic', source: href, ...reuse }, null, 2));
+      await map.screenshot({ path: path.join(outputDir, 'f03-school-map.png') });
+      await page.getByRole('button', { name: '教研组复用草案', exact: true }).click();
+      await team.screenshot({ path: path.join(outputDir, 'f03-team-reuse.png') });
+    }
     assert.deepEqual(pageErrors, []);
     console.log(JSON.stringify({ model: live ? 'real' : 'synthetic', sources: rows.map(row => ({ name: row.name, read: row.completed, total: row.total })),
       candidates: codes, f03: { lessonMinutes: output.schedule.map(row => row.durationMinutes), source: href }, data }));

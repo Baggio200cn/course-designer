@@ -1,0 +1,7 @@
+.course-review-dialog .reuse-preview > header { display: block; padding: 0; border: 0; }
+.reuse-preview > h4 { margin: 20px 0 8px; }
+.reuse-preview h5 { font-size: 16px; margin: 0 0 6px; }
+.reuse-preview > details { margin: 16px 0 10px; }
+.reuse-path { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr)); align-items: stretch; gap: 12px; }
+.reuse-evidence-gap { color: #8c4819; font-size: 0.85em; font-weight: 600; }
+.course-review-dialog .reuse-preview > header p { margin: 4px 0; }
