@@ -91,6 +91,32 @@ async function main() {
   assert.equal((await confirm('blueprint', fresh)).code, 'CONVERSATION_CHANGED');
   const boundary = require('../src/main/services/teacher-conversation.service');
   await assert.rejects(boundary.read(other, basis('prep')), { code: 'NOT_FOUND' });
+  const longSource = await db.createNotebook({ name: '长对话夹具', courseMaterials: [
+    ...Array.from({ length: 32 }, (_, i) => ({ id: 'extra-' + i, fileName: '辅助资料' + i + '.md',
+      tags: ['content'], text: '这里保存课堂资料和两张参考图。' })),
+    { id: 'late', fileName: '深处的原文.md', tags: ['content'],
+      text: '背景介绍。'.repeat(1600) + '\n\n' + '戊辰潮汛口令是本轮资料检索标记。' },
+  ] });
+  const longPayload = { notebookId: longSource.id, phase: 'prep' };
+  let longState = await boundary.read(db, longPayload);
+  const testClient = { async chatJson({ userPrompt }) {
+    const request = JSON.parse(userPrompt);
+    if (request.teacher.includes('最后核对')) {
+      assert(request.relatedEarlierRequests.some(turn => turn.includes('戊辰潮汛口令')));
+      const hit = request.evidence.find(item => item.id === 'late')?.passages.find(item => /戊辰潮汛口令/.test(item.excerpt));
+      assert(hit);
+      return { reply: '已找到教材末尾的检索标记。', points: [{ title: '末尾依据', sourceNumber: hit.sourceNumber }] };
+    }
+    return { reply: '已记下。' };
+  } };
+  for (const [index, message] of ['记住戊辰潮汛口令', '分组活动', '讨论顺序', '准备白板',
+    '课堂导入', '交作业', '最后核对戊辰潮汛口令'].entries()) {
+    longState = await boundary.turn(db, { ...longPayload, key: 'long-turn-' + index, message,
+      expectedRevision: longState.revision, expectedStamp: longState.stamp }, {}, {
+      resolveProviderConfig: async () => ({ provider: 'moma', apiKey: 'synthetic' }), createAiClientByConfig: () => testClient,
+    });
+  }
+  assert.equal(longState.turns.at(-1).result.points[0].materialId, 'late');
   console.log('PASS teacher conversation: confirmed prerequisites, source-backed prep, whole-course teaching plan, multi-turn retry, replay, revision conflict, tenant isolation and downstream read.');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => pg.closeAll());

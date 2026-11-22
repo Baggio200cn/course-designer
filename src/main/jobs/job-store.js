@@ -47,7 +47,7 @@ async function enqueue({ tenant, channel, payload, idempotencyKey = null, scope 
       // enqueues may proceed; policy changes wait until this insert commits.
       await query('LOCK TABLE jobs IN ROW EXCLUSIVE MODE');
       const profiles = require('../../server/provider-profile');
-      const pin = profiles.fromSettings(await profiles.readSettings(query, tenant));
+      const pin = profiles.fromSettings(await profiles.readSettings(query, tenant), tenant);
       const trustedScope = scope && typeof scope === 'object' && !Array.isArray(scope) ? { ...scope } : {};
       delete trustedScope.providerPin;
       if (pin) trustedScope.providerPin = pin;

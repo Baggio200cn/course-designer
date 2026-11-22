@@ -153,6 +153,12 @@ async function computeFacts(db, tenant, flow, action, args) {
       const rows = await ap.scheduleRows(db, nbId);
       const d = await ap.confirmedByLesson(db, nbId, 'design');
       f.blueprintReady = rows.length > 0 && rows.every((r) => d.has(Number(r.session)));
+      if (f.blueprintReady) {
+        const notebook = await db.getNotebookById(nbId);
+        const basis = require('../../services/teaching-plan-contract.service')
+          .readCourseBlueprint(await db.listArtifacts({ notebookId: nbId }), notebook?.courseMaterials || []);
+        f._blueprintVersion = basis?.version;
+      }
     }
   }
   if (action === 'approveSample') {

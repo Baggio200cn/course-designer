@@ -24,6 +24,11 @@ say() { echo "[$(date '+%F %T')] $*"; }
 
 cd "$APP" || { say "✗ 找不到 $APP"; exit 1; }
 PREV="$(git rev-parse --short HEAD)"
+LIVE_COMMIT="$(curl -fsS -m 5 "http://127.0.0.1:$PORT/yuke/healthz" |
+  python3 -c 'import json, sys; print(json.load(sys.stdin).get("commit", ""))' 2>/dev/null || true)"
+if [[ "$LIVE_COMMIT" =~ ^[a-f0-9]{6,40}$ ]] && git cat-file -e "$LIVE_COMMIT^{commit}" 2>/dev/null; then
+  PREV="$LIVE_COMMIT"
+fi
 
 MODE="${1:-deploy}"
 if [ "$MODE" = "--rollback" ]; then
@@ -96,8 +101,12 @@ say "代码：$PREV → $NEW"
 npm install --ignore-scripts --no-audit --no-fund 2>&1 | tail -2 || { say "✗ npm install 失败，部署终止（旧版继续运行）"; exit 1; }
 
 # 4) 服务器端构建前端（老师"后台更新、前端刷新即可"的关键一环）
+mkdir -p "$APP/dist" || exit 1
+WEB_CANDIDATE="$(mktemp -d "$APP/dist/.web-candidate.XXXXXX")" || exit 1
+trap 'rm -rf -- "$WEB_CANDIDATE"' EXIT
+export YUKE_WEB_DIST="$WEB_CANDIDATE"
 npm run build:web 2>&1 | tail -2 || { say "✗ 前端构建失败，部署终止（旧版继续运行）"; exit 1; }
-[ -f dist/web/index.html ] || { say "✗ 构建产物缺失，部署终止"; exit 1; }
+[ -f "$WEB_CANDIDATE/index.html" ] || { say "✗ 构建产物缺失，部署终止"; exit 1; }
 
 # 5) 快速门禁（升级原则2：门禁绿是底线；红了旧版继续跑，绝不带病上线）
 GATE_OK=1
@@ -123,11 +132,25 @@ fi
 say "✓ 门禁全绿（web + render + db-async + db-parity + provider-isolation + material-foundation）"
 
 # 6) 重启 + 复查（批 2：Worker 单元存在就一起重启——两个进程必须跑同一版代码）
+unset YUKE_WEB_DIST
+WEB_LIVE="$APP/dist/web"
+WEB_PREV="$APP/dist/.web-previous"
+if [ -e "$WEB_PREV" ]; then
+  rm -rf -- "$WEB_PREV" || exit 1
+fi
+if [ -d "$WEB_LIVE" ]; then
+  mv -T -- "$WEB_LIVE" "$WEB_PREV" || exit 1
+fi
+if ! mv -T -- "$WEB_CANDIDATE" "$WEB_LIVE"; then
+  [ ! -d "$WEB_PREV" ] || mv -T -- "$WEB_PREV" "$WEB_LIVE"
+  say "✗ 无法切换前端目录，部署终止"
+  exit 1
+fi
 systemctl restart yuke-web
 if systemctl list-unit-files yuke-worker.service >/dev/null 2>&1 && systemctl is-enabled yuke-worker >/dev/null 2>&1; then systemctl restart yuke-worker && say "✓ yuke-worker 已重启"; fi
 sleep 8
 HZ="$(curl -s -m 10 "http://127.0.0.1:$PORT/yuke/healthz" || true)"
-if echo "$HZ" | grep -q '"ok":true'; then
+if printf '%s' "$HZ" | python3 -c 'import json, sys; h=json.load(sys.stdin); sys.exit(not (h.get("ok") is True and h.get("commit") == sys.argv[1]))' "$NEW" 2>/dev/null; then
   say "✓ 上线成功：$HZ"
   printf '{"prev": "%s", "new": "%s", "when": "%s", "result": "ok"}\n' "$PREV" "$NEW" "$(date '+%F %T')" > "$STATE"
 else

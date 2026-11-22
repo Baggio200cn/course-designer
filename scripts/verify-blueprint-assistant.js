@@ -179,6 +179,33 @@ async function main() {
     assert.equal(result.schedule.teachingPlan.audience, audience);
     assert.equal(result.schedule.teachingPlan.boundaries, boundaries);
   }
+  const longSource = { id: 'long-source', fileName: '完整教材.md', tags: ['content'],
+    text: Array.from({ length: 95 }, (_, index) =>
+      '第 ' + (index + 1) + ' 段\n\n' + '原始课例与完整说明。'.repeat(78)).join('\n\n') };
+  const { chunks } = require('../src/main/services/material-understanding.service').chunksOf(longSource);
+  const lateSource = chunks.at(-1);
+  let longCalls = 0;
+  const longDraft = await draft({ notebook: { ...plannerCourse, courseMaterials: [longSource] },
+    handoff: { audience: '教师', goal: '核对教材依据', minutes: 45, sources: [{ id: longSource.id }],
+      knowledgePoints: [{ title: '跨页核对', source: lateSource }] },
+    client: { async chatJson({ userPrompt }) {
+      longCalls += 1;
+      assert(userPrompt.length <= 32000);
+      const packet = JSON.parse(userPrompt);
+      assert.equal(packet.evidence.find(item => item.number === chunks.length)?.excerpt, lateSource.excerpt);
+      const shown = new Set(packet.evidence.map(item => item.number));
+      const omitted = chunks.findIndex((_, index) => !shown.has(index + 1)) + 1;
+      assert(omitted > 0);
+      return { reason: '教师确认的依据位于教材末尾', points: [{ id: 'p1', title: '跨页核对', objective: '回查原文',
+        difficulty: 2, estimateMinutes: 20, sourceNumber: longCalls === 1 ? omitted : chunks.length }],
+        lessons: [{ title: '跨页核对', minutes: 45, activities: [
+          { kind: 'explain', minutes: 20, pointIds: ['p1'] },
+          { kind: 'practice', minutes: 25, pointIds: ['p1'], evidence: '提交核对记录' },
+        ] }] };
+    } },
+  });
+  assert.equal(longCalls, 2);
+  assert.equal(longDraft.schedule.teachingPlan.points[0].source.locator, lateSource.locator);
   const firstPlan = require('../src/main/ipc/v2/course-flow.handlers').defaultPlan({ firstLessonOnly: true });
   assert.deepEqual(firstPlan.batchStages, []);
   assert.deepEqual(firstPlan.stages, ['design', 'ppt', 'lecture', 'quiz', 'homework']);
@@ -208,6 +235,22 @@ async function main() {
   const delivery = await exportService.prepare(db, plannerCourse.id);
   assert.equal(delivery.artifacts.length, 5);
   assert(delivery.artifacts.every(artifact => artifact.metadata.lessonNumber === 1 && artifact.content.sample === 1));
+  const runHandlers = new Map();
+  require('../src/main/ipc/v2/batch-run.handlers').register({
+    handle: (name, callback) => runHandlers.set(name, callback),
+  }, () => ({ db }));
+  const blueprintArtifact = approvedBlueprint.artifact;
+  await db.updateArtifact(blueprintArtifact.id, { dirty: true });
+  const stopped = await runHandlers.get('v2:batchRun')({ __job: { checkpoint: { done: [1] } } }, {
+    notebookId: plannerCourse.id, stage: 'quiz', blueprintVersion: approvedBlueprint.version,
+    items: [1, 2, 3].map(lessonNumber => ({ lessonNumber })),
+  });
+  assert.equal(stopped.data.status, 'paused');
+  assert.match(stopped.data.pausedReason, /确认最新课程蓝图/);
+  assert.deepEqual(stopped.data.done, [1]);
+  assert.deepEqual(stopped.data.pending, [3]);
+  assert.equal((await db.getArtifactById(delivery.artifacts[3].id)).confirmed, true);
+  await db.updateArtifact(blueprintArtifact.id, { dirty: false });
   await db.updateArtifact(delivery.artifacts[1].id, { dirty: true });
   await assert.rejects(exportService.prepare(db, plannerCourse.id), /教学课件/);
 }

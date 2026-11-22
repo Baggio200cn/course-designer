@@ -26,7 +26,7 @@ module.exports = defineConfig({
   },
   root: './src/renderer',
   base: BASE + '/',
-  build: { outDir: '../../dist/web', emptyOutDir: true,
+  build: { outDir: process.env.YUKE_WEB_DIST || '../../dist/web', emptyOutDir: true,
     commonjsOptions: { include: [/node_modules/, /reference-theme\.js$/, /ppt-visual-review\.js$/, /lesson-visual-plan\.js$/, /batch-lesson-context\.js$/, /image-order-policy\.js$/, /diagram-renderer\.service\.js$/, /slide-point-plan\.js$/, /lecture-notes\.js$/] },
   },
 });

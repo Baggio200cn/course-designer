@@ -1439,7 +1439,7 @@ class DatabaseManagerPg {
   }
 
   async saveApiKey(provider, apiKey) {
-    const encoded = Buffer.from(apiKey).toString('base64');
+    const encoded = require('./credential-vault').encode(apiKey, this.tenant, 'api_key_' + provider);
     await this._tx(async (q) => {
       await this._setSetting(q, `api_key_${provider}`, encoded);
       await this._setSetting(q, `api_key_${provider}_encrypted`, true);
@@ -1451,10 +1451,8 @@ class DatabaseManagerPg {
     await this._ready();
     const encoded = await this._getSettingRaw(`api_key_${provider}`);
     if (!encoded) return null;
-    if (await this._getSettingRaw(`api_key_${provider}_encrypted`)) {
-      return Buffer.from(encoded, 'base64').toString('utf8');
-    }
-    return encoded;
+    return require('./credential-vault').decode(encoded, await this._getSettingRaw(`api_key_${provider}_encrypted`),
+      this.tenant, 'api_key_' + provider);
   }
 
   async saveSetting(key, value) {

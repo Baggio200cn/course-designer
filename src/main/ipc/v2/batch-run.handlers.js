@@ -20,10 +20,29 @@ const { invokeHandler, invokeHandlerWithEvent } = require('../_invoke');
 const { checkPptReferenceGate } = require('../../services/ppt-reference-gate.service');   // 2026-09-29 课件参考闸门
 const flowStore = require('../../jobs/flow-store');   // 2026-09-29 课程会话 B1：同课同环节被会话托管时不接手动批量
 const { stopsBatch } = require('../../../shared/ai-failure-policy');
+const { assertBlueprintUnchanged, readCourseBlueprint, withBlueprintVersion } = require('../../services/teaching-plan-contract.service');
 
 const RUN_CHANNEL = 'v2:batchRun';
 const jobsApi = () => (global.__yukeJobs && global.__yukeJobs.enabled ? global.__yukeJobs : null);
 const LESSON_CONCURRENCY = Math.max(1, Number(process.env.YUKE_LESSON_CONCURRENCY) || 4);
+
+async function currentBlueprintVersion(db, notebookId) {
+  const notebook = await db.getNotebookById(notebookId);
+  return readCourseBlueprint(await db.listArtifacts({ notebookId }), notebook?.courseMaterials || [])?.version;
+}
+
+async function checkBatchBlueprint(db, notebookId, lessonNumber, version) {
+  if (!version) return null;
+  try {
+    await assertBlueprintUnchanged(db, notebookId, lessonNumber, { version });
+    return null;
+  } catch (error) {
+    if (!['BLUEPRINT_CHANGED', 'BLUEPRINT_NOT_CONFIRMED', 'MISSING_BLUEPRINT_LESSON',
+      'STALE_SOURCES', 'MISSING_SOURCE', 'CITATION_CHANGED', 'CITATION_EXCLUDED',
+      'SOURCE_PURPOSE_MISMATCH'].includes(error.code)) throw error;
+    return { ok: false, noRetry: true, blueprintChanged: true, error: error.message };
+  }
+}
 
 // 每个环节：一节用哪个通道、生成后 AI 先修用哪个通道。只允许这张表里的通道（不接受页面传任意通道名）。
 const STAGE_SPEC = {
@@ -87,8 +106,9 @@ async function scheduleBatch(items, { concurrency = 1, hooks }) {
         if (shouldStop() || state.pausedReason) { state.aborted = true; res = null; break; }
         hooks.onEvent('lesson.start', ln, { attempt });
         try { res = await hooks.runItem(item, attempt); } catch (e) { res = { ok: false, error: (e && e.message) || String(e) }; }
-        if (stopsBatch(res)) {
+        if (stopsBatch(res) || res.blueprintChanged) {
           state.pausedReason = String(res.error); state.aborted = true; res.noRetry = true;
+          if (res.blueprintChanged) state.reviewBlueprint = true;
           hooks.onEvent('batch.paused', ln, { error: state.pausedReason });
         }
         if (res.ok || res.noRetry) break;
@@ -157,16 +177,17 @@ function register(ipcMain, getDeps) {
       const running = await ja.latest({ notebookId, channel: RUN_CHANNEL, live: true, stage });
       if (running && selectedDrafts) return {success:false,error:'本环节已有批次运行，请先查看该批进度。'};
       if (running) return { success: true, data: { runId: running.id, reused: true, ...(stage==='micro_intro'?{skipped:running.payload?.skipped||[]}: {}) } };
+      const blueprintVersion = await currentBlueprintVersion(getDeps().db, notebookId);
       const { job, reused } = await ja.enqueue({
         channel: RUN_CHANNEL,
-        payload: { notebookId, stage, items: uniq, ...(skipped.length?{skipped}:{}), ...(selectedDrafts?{selectedDrafts:true}:{}), fix: Boolean(!selectedDrafts && payload.fix && spec.fix), concurrency, courseName: String(payload.courseName || '') },
+        payload: { notebookId, stage, items: uniq, ...(blueprintVersion ? { blueprintVersion } : {}), ...(skipped.length?{skipped}:{}), ...(selectedDrafts?{selectedDrafts:true}:{}), fix: Boolean(!selectedDrafts && payload.fix && spec.fix), concurrency, courseName: String(payload.courseName || '') },
         idempotencyKey: `batchrun:${notebookId}:${stage}`,
         scope: { notebookId, lessonNumber: null, stage },
         maxAttempts: stage === 'micro_intro' ? 1 : 3, // 片头付费调用不自动重试；老师只重新选择未完成项。
       });
       if (selectedDrafts && reused) return {success:false,error:'已有运行单，请刷新后核对正在处理的课次。'};
       return { success: true, data: { runId: job.id, reused,...(stage==='micro_intro'||selectedDrafts?{skipped:job.payload?.skipped||skipped}:{}) } };
-    } catch (e) { return { success: false, error: e.message }; }
+    } catch (e) { return { success: false, code: e.code, error: e.message }; }
   });
 
   // ── 看这一批：本课本环节最新一张运行单（任何设备打开都一样）──────────────
@@ -228,7 +249,7 @@ function register(ipcMain, getDeps) {
       const total = items.length;
       const active = s.active.slice().sort((a, b) => a - b);
       const text = active.length ? `正在做第 ${active.join('、')} 节 · 已完成 ${done.length}/${total}${failCount ? ` · 失败 ${failCount}` : ''}` : `已完成 ${done.length}/${total}${failCount ? ` · 失败 ${failCount}` : ''}`;
-      return { kind: 'batch', stage, step: done.length + failCount, total, text: s.pausedReason ? `批量已暂停：${s.pausedReason}` : text, pausedReason: s.pausedReason || '', pending: s.pending || [], doneCount: done.length, failCount, active, done, awaitingConfirm: [...awaitingConfirm], failed: s.failed, skipped: s.skipped, retry: s.retry || null, fixNotes: cp.fixNotes || {}, durations: (s.durations || []).slice(-20) };
+      return { kind: 'batch', stage, step: done.length + failCount, total, text: s.pausedReason ? `批量已暂停：${s.pausedReason}` : text, pausedReason: s.pausedReason || '', reviewBlueprint: Boolean(s.reviewBlueprint), pending: s.pending || [], doneCount: done.length, failCount, active, done, awaitingConfirm: [...awaitingConfirm], failed: s.failed, skipped: s.skipped, retry: s.retry || null, fixNotes: cp.fixNotes || {}, durations: (s.durations || []).slice(-20) };
     };
     const flush = async () => { if (!jb || typeof jb.setProgress !== 'function') return; try { await jb.setProgress(progressOf()); } catch (_) { /* 进度写不上不阻断 */ } };
     const bump = () => { const now = Date.now(); if (now - last > 800) { last = now; void flush(); } else if (!pendingFlush) { pendingFlush = setTimeout(() => { pendingFlush = null; last = Date.now(); void flush(); }, 900); } };
@@ -268,6 +289,8 @@ function register(ipcMain, getDeps) {
         onEvent: (type, ln, p) => { ev(type, ln, p); bump(); },
         runItem: async (item) => {
           const ln = Number(item.lessonNumber);
+          const validity = await checkBatchBlueprint(db, notebookId, ln, payload.blueprintVersion);
+          if (validity) return validity;
           let recoveredLecture = stage === 'lecture' && Boolean(cp.lessonCp?.[ln]?.savedLessonId);
           if (!recoveredLecture && stage === 'lecture' && payload.selectedDrafts && Number(jb?.attempt) > 1) {
             const artifacts = await db.listArtifacts({ notebookId });
@@ -284,13 +307,17 @@ function register(ipcMain, getDeps) {
             let lessonForm = null;
             try { lessonForm = buildDesign(ln); } catch (e) { return { ok: false, noRetry: true, error: e.message }; }
             if (!lessonForm || !lessonForm.topic) return { ok: false, noRetry: true, error: `进度表里找不到第 ${ln} 次课或缺主题` };
-            r = await invokeHandler(spec.channel, { notebookId, courseName, lessonMeta: lessonForm });
+            r = await withBlueprintVersion(payload.blueprintVersion,
+              () => invokeHandler(spec.channel, { notebookId, courseName, lessonMeta: lessonForm }));
           } else {
             const pl = { ...(item.payload || {}), notebookId, lessonNumber: ln };
             if (!pl.courseName || pl.courseName === '课程') pl.courseName = courseName;   // 页面有时拿不到课程名：用服务器上的真名
-            r = await invokeHandlerWithEvent(spec.channel, childEvent(ln), pl);
+            r = await withBlueprintVersion(payload.blueprintVersion,
+              () => invokeHandlerWithEvent(spec.channel, childEvent(ln), pl));
           }
           const res = normalizeResult(r);
+          const postCheck = await checkBatchBlueprint(db, notebookId, ln, payload.blueprintVersion);
+          if (postCheck) return postCheck;
           if (res.ok) {
             doneSet.add(ln);
             if (res.awaitingConfirm) awaitingConfirm.add(ln);
@@ -309,7 +336,7 @@ function register(ipcMain, getDeps) {
     await flush();
     const status = state.pausedReason ? 'paused' : state.aborted ? 'cancelled' : (state.failed.length ? 'done_with_failures' : 'done');
     ev('finished', null, { status: state.pausedReason ? 'paused' : state.aborted ? 'cancelled' : (state.failed.length ? 'done_with_notes' : 'done'), done: [...doneSet].length, failed: state.failed.length, pending: state.pending, pausedReason: state.pausedReason });
-    return { success: true, data: { status, pausedReason: state.pausedReason, pending: state.pending, done: [...doneSet].sort((a, b) => a - b), awaitingConfirm: [...awaitingConfirm], failed: state.failed, skipped: state.skipped, aborted: state.aborted, fixNotes: cp.fixNotes || {} } };
+    return { success: true, data: { status, pausedReason: state.pausedReason, ...(state.reviewBlueprint ? { reviewBlueprint: true } : {}), pending: state.pending, done: [...doneSet].sort((a, b) => a - b), awaitingConfirm: [...awaitingConfirm], failed: state.failed, skipped: state.skipped, aborted: state.aborted, fixNotes: cp.fixNotes || {} } };
   });
 }
 

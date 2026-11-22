@@ -118,7 +118,7 @@ export default function BatchLessonPanel({
     // 终态
     const wasLive = s.live; s.live = false;
     setRunning(false); setStopping(false);
-    const r = { done: pg && Array.isArray(pg.done) ? pg.done : [], failed: pg && Array.isArray(pg.failed) ? pg.failed : [], skipped: pg && Array.isArray(pg.skipped) ? pg.skipped : [], awaitingConfirm: pg?.awaitingConfirm || [], aborted: d.status === 'cancelled' || !!pg?.pausedReason, pausedReason: pg?.pausedReason || '' };
+    const r = { done: pg && Array.isArray(pg.done) ? pg.done : [], failed: pg && Array.isArray(pg.failed) ? pg.failed : [], skipped: pg && Array.isArray(pg.skipped) ? pg.skipped : [], awaitingConfirm: pg?.awaitingConfirm || [], aborted: d.status === 'cancelled' || !!pg?.pausedReason, pausedReason: pg?.pausedReason || '', reviewBlueprint: pg?.reviewBlueprint === true };
     if (pg && (wasLive || isNewRun)) setResult(r);
     if (wasLive && s.seenLive) {
       notifyDone(r);
@@ -617,7 +617,7 @@ export default function BatchLessonPanel({
               <span style={{ color: '#64748b' }}>（先修后产物转为待确认，请到②批量复核里看一眼再确认）</span>
             </div>
           ) : null}
-          <div style={{ color: '#166534' }}>{result.awaitingConfirm?.length ? '已处理' : '已完成'} {result.done.length} 节{result.skipped.length ? ` · 跳过已完成 ${result.skipped.length} 节` : ''}{result.pausedReason ? '（模型调用异常，已暂停；检查配置后可继续，已完成的不重做）' : result.aborted ? '（已手动停止 —— 点上方 ▶ 继续批量 从停止处接着做，已完成的不重做）' : ''}{canPreview && result.done.length ? ' · 点上方节次卡片 👁 预览单节' : ''}</div>
+          <div style={{ color: '#166534' }}>{result.awaitingConfirm?.length ? '已处理' : '已完成'} {result.done.length} 节{result.skipped.length ? ` · 跳过已完成 ${result.skipped.length} 节` : ''}{result.reviewBlueprint ? '（蓝图或资料已变化，已保存的成果可以打开。请先核对课程蓝图，再选受影响课次重新生成。）' : result.pausedReason ? '（模型调用异常，已暂停；检查配置后可继续，已完成的不重做）' : result.aborted ? '（已手动停止 —— 点上方 ▶ 继续批量 从停止处接着做，已完成的不重做）' : ''}{canPreview && result.done.length ? ' · 点上方节次卡片 👁 预览单节' : ''}</div>
           <BatchCostBill bill={costBill} />
           {result.failed.length ? (
             <div style={{ marginTop: 6, padding: '8px 10px', background: '#FEF2F2', border: '1px solid #FCA5A5', borderRadius: 6 }}>

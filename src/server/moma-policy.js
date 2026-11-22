@@ -3,6 +3,7 @@ const crypto = require('node:crypto');
 const ctx = require('./context');
 const credit = require('./credit');
 const pg = require('../main/database/pg/client');
+const credentials = require('../main/database/credential-vault');
 const { keys, cleanId, catalog } = require('../main/api/moma-catalog');
 const META = 'moma_policy_history_v1';
 const SECRETS = ['moma', 'moma_judge_key'];
@@ -24,19 +25,19 @@ function tenants(actor, scope) {
   const members = credit.accountsOf(actor.school).filter(x => !x.disabled);
   return [...new Set(members.map(m => m.tenant).filter(t => ctx.invitesOfAccount(t).every(i => i.schoolId === actor.school)))].sort();
 }
-function stateFrom(settings) {
+function stateFrom(settings, tenant) {
   const read = key => {
     const value = settings[rawKey(key)];
     if (!value) return '';
-    return settings[rawKey(key)+'_encrypted'] ? Buffer.from(value,'base64').toString('utf8') : String(value);
+    return credentials.decode(value, settings[rawKey(key)+'_encrypted'], tenant, rawKey(key));
   };
   const log = settings[META] || { version: 0, previous: [] };
   const models = Object.fromEntries(keys.map(k => [k, read('moma_model_'+k)]));
   return { version: log.version, previous: log.previous || [], approvedSchool:log.approvedSchool || null, models, provider: read('ai_provider'),
     hasKey: !!read('moma'), hasJudgeKey: !!read('moma_judge_key') };
 }
-function encodeSetting(updates,key,value) {
-  updates[rawKey(key)] = Buffer.from(value,'utf8').toString('base64');
+function encodeSetting(updates,key,value,tenant) {
+  updates[rawKey(key)] = credentials.encode(value,tenant,rawKey(key),process.env.YUKE_PG_URL ? process.env : {});
   updates[rawKey(key)+'_encrypted'] = true;
   updates[rawKey(key)+'_updated_at'] = new Date().toISOString();
 }
@@ -50,7 +51,7 @@ async function pgRows(q,t) {
 async function snapshots(ids, db) {
   if (process.env.YUKE_PG_URL) {
     await pg.ensureSchema();
-    return Promise.all(ids.map(async t=>[t,stateFrom(await pgRows(pg.query,t))]));
+    return Promise.all(ids.map(async t=>[t,stateFrom(await pgRows(pg.query,t),t)]));
   }
   if (ids.length !== 1) throw Error('学校批量授权需要 PostgreSQL 后端');
   return [[ids[0],stateFrom(await db.momaAccountSettings())]];
@@ -67,7 +68,7 @@ async function describe(db, session, scope = 'account') {
   return { ...rest, canManage: !actor.school || actor.admin, schoolAdmin:actor.admin, scope, count:ids.length, stamp:stamp(states),
     canRollback:states.every(([,s])=>s.previous.length), catalog:{...directory, notices:relevant} };
 }
-function prepare(state, actor, payload, scope) {
+function prepare(state, actor, payload, scope, tenant = actor.user) {
   const updates = {};
   const previous = state.previous.slice();
   let models = state.models;
@@ -94,12 +95,12 @@ function prepare(state, actor, payload, scope) {
     if (scope==='school') approvedSchool=actor.school;
   }
   if (state.provider === 'moma' && !models.text) throw Error('启用中的 MoMA 必须保留文字模型');
-  for (const k of keys) encodeSetting(updates,'moma_model_'+k,models[k]||'');
+  for (const k of keys) encodeSetting(updates,'moma_model_'+k,models[k]||'',tenant);
   const secrets = payload.secrets || {};
   if (scope === 'school' && Object.keys(secrets).length) throw Error('学校批量配置只分发模型，请在本账号单独填写密钥');
   for (const [k,v] of Object.entries(secrets)) {
     if (!SECRETS.includes(k) || typeof v!=='string' || !v.trim() || v.length>4096 || /[\r\n\0]/.test(v)) throw Error('密钥无效');
-    encodeSetting(updates,k,v.trim());
+    encodeSetting(updates,k,v.trim(),tenant);
   }
   updates[META] = { version:state.version+1, previous:previous.slice(-5), appliedAt:new Date().toISOString(),
     approvedSchool };
@@ -123,14 +124,14 @@ async function apply(db,session,payload) {
   if (payload?.authorized!==true || !['apply','rollback'].includes(payload.action)) throw Error('请先授权本次模型配置变更');
   const check = rows => {
     if (payload.stamp!==stamp(rows)) throw Error('配置或学校成员已变化，请刷新后重新预览');
-    return rows.map(([t,s])=>[t,prepare(s,actor,payload,scope)]);
+    return rows.map(([t,s])=>[t,prepare(s,actor,payload,scope,t)]);
   };
   if(process.env.YUKE_PG_URL) {
     await pg.ensureSchema();
     await pg.transaction(async q=>{
       await lockIdle(q,ids);
       const rows=[];
-      for(const t of ids) rows.push([t,stateFrom(await pgRows(q,t))]);
+      for(const t of ids) rows.push([t,stateFrom(await pgRows(q,t),t)]);
       for(const [t,upd] of check(rows)) await writePg(q,t,upd);
     });
   } else {
@@ -159,8 +160,8 @@ async function selectProvider(db,session,value) {
   await pg.ensureSchema();
   await pg.transaction(async q=>{
     await lockIdle(q,[actor.user]);
-    allowed(stateFrom(await pgRows(q,actor.user)));
-    const changes={}; encodeSetting(changes,'ai_provider',value); await writePg(q,actor.user,changes);
+    allowed(stateFrom(await pgRows(q,actor.user),actor.user));
+    const changes={}; encodeSetting(changes,'ai_provider',value,actor.user); await writePg(q,actor.user,changes);
   });
 }
 // Inline requests (e.g. when no worker is available) also use one immutable snapshot
@@ -171,20 +172,20 @@ async function readPinnedKey(db,key,session) {
       (key!=='ai_provider' && !/^(?:moma|ark)(?:$|_)/.test(key))) return await db.getApiKey(key);
   if (!session[requestSnapshot]) session[requestSnapshot] = Promise.resolve().then(async()=>{
     const settings = await db.momaAccountSettings();
-    require('./provider-profile').assertPin(session.scope?.providerPin, settings);
+    require('./provider-profile').assertPin(session.scope?.providerPin, settings, session.userId);
     return settings;
   });
   const settings=await session[requestSnapshot];
   session.scope.momaPolicyVersion = (settings[META] || {}).version || 0;
   const value=settings[rawKey(key)];
-  return !value?null : settings[rawKey(key)+'_encrypted']?Buffer.from(value,'base64').toString('utf8'):value;
+  return !value ? null : credentials.decode(value, settings[rawKey(key)+'_encrypted'], session.userId, rawKey(key));
 }
 async function saveArkSetting(db, session, key, value) {
   if (!/^ark(?:$|_)/.test(key) || typeof value !== 'string') throw Error('无效的火山模型配置');
   const actor = authority(session);
   if (actor.school && !actor.admin && /^ark_(?:endpoint|model)/.test(key)) throw Error('请由本校管理员设置模型');
   return await db.momaAccountSettings(() => {
-    const updates = {}; encodeSetting(updates, key, value); return updates;
+    const updates = {}; encodeSetting(updates, key, value, actor.user); return updates;
   });
 }
 module.exports={authority, tenants, describe, apply, selectProvider, prepare, stateFrom, readPinnedKey, saveArkSetting, SECRETS};

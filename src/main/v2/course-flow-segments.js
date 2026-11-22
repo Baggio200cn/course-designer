@@ -199,6 +199,7 @@ async function runStage(sx, stage, lessons, { redo = false } = {}) {
     sx.log('flow.stage.start', { stage, lessons: items.map((i) => i.lessonNumber), redo });
     const r = await invokeHandlerWithEvent('v2:batchRun', childEvent(sx, 'stages', stage), {
       notebookId, stage, items, fix: true, concurrency: Math.min(LESSON_CONCURRENCY, items.length), courseName: sx.courseName,
+      blueprintVersion: sx.flow.plan?.blueprintVersion,
     });
     if (!r || r.success === false) {
       const code = (r && r.code) || '';
@@ -206,6 +207,9 @@ async function runStage(sx, stage, lessons, { redo = false } = {}) {
       return { ...out, ok: false, hard: { code, error: (r && r.error) || `${stage} 批量失败`, missing, noRetry: code === GATE_CODE } };
     }
     const d = r.data || {};
+    if (d.reviewBlueprint) {
+      return { ...out, ok: false, hard: { error: d.pausedReason, noRetry: true, blueprintChanged: true } };
+    }
     for (const ln of d.awaitingConfirm || []) awaitingConfirm.add(Number(ln));
     if (d.aborted) return { ...out, stopped: true };
     const want = new Set(items.map((i) => i.lessonNumber));
@@ -401,7 +405,7 @@ async function runLessonChain(sx, ln, stages, { redo = false, withImages = false
   const problems = [];
   for (const st of stages) {
     if (sx.isCancelled()) return { stopped: true, problems };
-    if (sx.flow.plan?.firstLessonOnly) {
+    if (sx.flow.plan?.blueprintVersion) {
       try {
         await require('../services/teaching-plan-contract.service').assertBlueprintUnchanged(sx.db, sx.notebookId, ln,
           { version: sx.flow.plan.blueprintVersion });

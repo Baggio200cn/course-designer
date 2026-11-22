@@ -4,12 +4,24 @@ const { fingerprint } = require('./course-material-write.service');
 const { chunksOf } = require('./material-understanding.service');
 const { deriveTags } = require('./material-library.service');
 const { createHash } = require('node:crypto');
+const { AsyncLocalStorage } = require('node:async_hooks');
 const { isArtifactConfirmed } = require('../v2/contracts');
 const { version } = require('./artifact-revision.service');
 
 const dispositions = new Set(['required', 'optional', 'advanced', 'deferred', 'excluded']);
 const activities = new Set(['explain', 'demonstrate', 'practice', 'review', 'buffer']);
 const fail = (code, message) => { throw Object.assign(new Error(message), { code }); };
+const blueprintPin = new AsyncLocalStorage();
+
+function withBlueprintVersion(expectedVersion, run) {
+  return expectedVersion ? blueprintPin.run(expectedVersion, run) : run();
+}
+
+function checkVersion(currentVersion, expectedVersion) {
+  if (expectedVersion && currentVersion !== expectedVersion) {
+    fail('BLUEPRINT_CHANGED', '生成期间课程蓝图已变化，请按最新确认版重新生成。');
+  }
+}
 
 function requiredText(value, limit, field) {
   if (typeof value !== 'string' || !value.trim() || value.length > limit) {
@@ -213,13 +225,19 @@ function latestBlueprint(artifacts) {
 }
 
 function readCourseBlueprint(artifacts, materials) {
-  if (!artifacts.some(item => item.type === 'schedule_table' && item.status !== 'deleted' && item.content?.teachingPlan)) return null;
+  const expectedVersion = blueprintPin.getStore();
+  if (!artifacts.some(item => item.type === 'schedule_table' && item.status !== 'deleted' && item.content?.teachingPlan)) {
+    checkVersion(null, expectedVersion);
+    return null;
+  }
   const artifact = latestBlueprint(artifacts);
   if (!isArtifactConfirmed(artifact) || artifact.dirty || !artifact.content?.teachingPlan) {
     fail('BLUEPRINT_NOT_CONFIRMED', '请先确认最新课程蓝图及知识点安排。');
   }
+  const actualVersion = version(artifact);
+  checkVersion(actualVersion, expectedVersion);
   const plan = bindToSchedule(materials, artifact.content, artifact.content.teachingPlan);
-  return { artifact, version: version(artifact), plan };
+  return { artifact, version: actualVersion, plan };
 }
 
 function readLessonBlueprint(artifacts, materials, lessonNumber) {
@@ -237,7 +255,7 @@ async function assertBlueprintUnchanged(db, notebookId, lessonNumber, expected) 
   const current = lessonNumber == null
     ? readCourseBlueprint(artifacts, notebook?.courseMaterials || [])
     : readLessonBlueprint(artifacts, notebook?.courseMaterials || [], lessonNumber);
-  if (current?.version !== expected.version) fail('BLUEPRINT_CHANGED', '生成期间课程蓝图已变化，请按最新确认版重新生成。');
+  checkVersion(current?.version, expected.version);
 }
 
 function knowledgeCandidates(materials, drafts) {
@@ -268,4 +286,4 @@ function knowledgeCandidates(materials, drafts) {
   return { sourceFingerprint: fingerprint(materials), candidates: [...candidates.values()] };
 }
 
-module.exports = { confirmPoints, confirmSchedule, draftFromSelections, bindToSchedule, basisForLesson, knowledgeCandidates, latestBlueprint, readCourseBlueprint, readLessonBlueprint, assertBlueprintUnchanged };
+module.exports = { confirmPoints, confirmSchedule, draftFromSelections, bindToSchedule, basisForLesson, knowledgeCandidates, latestBlueprint, readCourseBlueprint, readLessonBlueprint, assertBlueprintUnchanged, withBlueprintVersion };
