@@ -45,7 +45,7 @@ function register(ipcMain, getDeps) {
       }
 
       if (payload.blueprintDraft) {
-        const { instruction = '', previousOutline = '' } = payload.blueprintDraft;
+        const { instruction = '', previousOutline = '', screenshotText } = payload.blueprintDraft;
         if (typeof instruction !== 'string' || instruction.length > 1800) throw Error('请把排课要求写在 1800 字以内。');
         if (typeof previousOutline !== 'string' || previousOutline.length > 2400) throw Error('上一稿摘要超过长度，请重新读取蓝图。');
         const prep = require('../../services/preparation-handoff.service');
@@ -63,7 +63,7 @@ function register(ipcMain, getDeps) {
         }
         const client = createAiClientByConfig(config);
         const result = await require('../../services/blueprint-draft.service').draft({
-          notebook, handoff, instruction: instruction.trim(), previousOutline, client,
+          notebook, handoff, instruction: instruction.trim(), previousOutline, screenshotText: require('../../services/conversation-screenshot.service').clean(screenshotText), client,
         });
         const latest = await db.getNotebookById(notebookId);
         const latestContext = await blueprintContext();

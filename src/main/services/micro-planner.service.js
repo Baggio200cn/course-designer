@@ -111,6 +111,8 @@ async function chat(db, p, client, runtime = {}) {
   if (p.sourceVersion !== before.sourceVersion) throw new Error('课件或讲稿已变化，请刷新来源后再讨论');
   if ((p.sessionVersion || null) !== (before.session ? version(before.session) : null)) throw new Error('对话已更新，请刷新再继续');
   const message = text(p.message, '讨论要求', 4000);
+  const newScreenshot = require('./conversation-screenshot.service').clean(p.screenshotText);
+  const screenshotText = newScreenshot || before.session?.content?.messages?.findLast(row => row.screenshotText)?.screenshotText;
   const mode = p.mode === 'plan' ? 'plan' : p.mode === 'agent' ? 'agent' : 'discuss';
   if (before.blueprintError) throw new Error(before.blueprintError);
   if (mode === 'plan' && !before.sources.filter(s => ['ppt_outline', 'lecture_final'].includes(s.type)).every(s => s.usable)) throw new Error('请先确认本节课件与讲稿，再生成制作包');
@@ -126,7 +128,7 @@ async function chat(db, p, client, runtime = {}) {
   const fs = require('fs'), path = require('path');
   const systemPrompt = require('../agent/prompt-assembler').assemble([{ meta: { type: 'product_default', id: 'micro-intro-planner', priority: 50, source: 'prompts/micro-intro-planner.md', lifetime: 'task', scope: 'global' },
     content: fs.readFileSync(path.join(__dirname, '../../../prompts/micro-intro-planner.md'), 'utf8') }]);
-  return client.chatJson({ systemPrompt, userPrompt: JSON.stringify({ mode, durationSec, course: before.notebook.name, lessonNumber: before.lessonNumber, sources, currentPlan, history, message }), maxTokens: mode === 'plan' ? 12000 : 4000, temperature: 0.3, responseFormat: true });
+  return client.chatJson({ systemPrompt, userPrompt: JSON.stringify({ mode, durationSec, course: before.notebook.name, lessonNumber: before.lessonNumber, sources, currentPlan, history, screenshotObservation: screenshotText, message }), maxTokens: mode === 'plan' ? 12000 : 4000, temperature: 0.3, responseFormat: true });
   };
   const previousProposal = before.session?.content?.proposal;
   const reusableProposal = previousProposal && previousProposal.sourceVersion === before.sourceVersion && previousProposal.targetVersion === before.targetVersion && !previousProposal.appliedArtifactId ? previousProposal : null;
@@ -134,7 +136,7 @@ async function chat(db, p, client, runtime = {}) {
   const currentPlan = p.draftPlan ? validatePlan(p.draftPlan, before, reusableProposal.plan.durationSec)
     : reusableProposal?.plan || (!before.target?.dirty && before.target?.content?._introPackage?.sourceVersion === before.sourceVersion ? before.target.content._introPackage : null);
   // Real clients use the bounded native tool loop. The legacy JSON contract remains for older test adapters.
-  const agentResult = typeof client.chatAgent === 'function' ? await require('./micro-agent.service').run({ state: before, message, durationSec, currentPlan, client, mode, runtime, validatePlan, sampleStyle: p.sampleStyle }) : null;
+  const agentResult = typeof client.chatAgent === 'function' ? await require('./micro-agent.service').run({ state: before, message, durationSec, currentPlan, client, mode, runtime, validatePlan, screenshotText, sampleStyle: p.sampleStyle }) : null;
   const raw = agentResult ? { reply:agentResult.reply, plan:agentResult.draft.plan } : await legacyRequest();
   if (client.lastMeta?.finishReason === 'length') throw new Error('策划回复被截断，未作为完整方案保存');
   const data = typeof raw === 'string' ? JSON.parse(raw.trim().replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '')) : raw;
@@ -145,7 +147,7 @@ async function chat(db, p, client, runtime = {}) {
   if (now.sourceVersion !== before.sourceVersion || now.targetVersion !== before.targetVersion || (now.session ? version(now.session) : null) !== (before.session ? version(before.session) : null)) throw new Error('讨论期间来源或方案已变化，未写入旧版本候选，请刷新');
   const proposal = plan ? { id: crypto.randomUUID(), plan, sourceVersion: now.sourceVersion, targetVersion: now.targetVersion, ...(p.batchRequestId ? { batchRequestId: p.batchRequestId } : {}),
     provider: client.lastMeta?.provider || '', model: client.lastMeta?.model || client.endpointId || '', createdAt: new Date().toISOString() } : agentResult?.edited ? null : reusableProposal || null;
-  const content = { messages: [...(before.session?.content?.messages || []), { role: 'user', text: message },
+  const content = { messages: [...(before.session?.content?.messages || []), { role: 'user', text: message, ...(newScreenshot ? { screenshotText: newScreenshot } : {}) },
     { role: 'assistant', text: reply, ...(agentResult?.edited ? { result: { id: agentResult.draft.id, plan: agentResult.draft.plan, draft: agentResult.draft } } : plan ? { result: proposal } : {}),
       ...(agentResult ? { actions: agentResult.receipt.events.filter(e => e.phase === 'action' || e.phase === 'warning').map(e => e.text) } : {}) }].slice(-80), proposal,
     directions: agentResult?.directions || before.session?.content?.directions || null,

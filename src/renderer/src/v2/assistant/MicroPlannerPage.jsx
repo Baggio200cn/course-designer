@@ -1,3 +1,4 @@
+import { ScreenshotAttachment, ScreenshotObservation, useConversationScreenshot } from '../ConversationScreenshot';
 import { reviewShot } from '../../../../shared/micro-shot-review';
 import React, { useEffect, useRef, useState } from 'react';
 import { westie } from './WorkflowRole';
@@ -17,6 +18,7 @@ function ChatText({text}) {
 }
 
 export default function MicroPlannerPage({ context, api = window.electronAPI, onSaved, onSelectLesson }) {
+  const screenshot = useConversationScreenshot(api);
   const [state, setState] = useState(null), [message, setMessage] = useState('');
   const [duration, setDuration] = useState(60), [busy, setBusy] = useState(''), [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState(''), [receipt, setReceipt] = useState('');
@@ -39,7 +41,7 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
     } catch (e) { if (seq === request.current) setError(e.message); }
   };
   useEffect(() => {
-    ++request.current; operating.current = false; edited.current = false;
+    ++request.current; operating.current = false; edited.current = false; screenshot.clear();
     activeRequest.current = null; activeJob.current = null; recovering.current = false; setRun(null); setStatusDelayed(false);
     const focused=pendingEdit.current;
     const useFocused=focused && focused.notebookId===context?.notebookId && focused.lessonNumber===Number(context?.lessonNumber);
@@ -120,7 +122,9 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
   const canPlan = ['ppt_outline', 'lecture_final'].every(type => state?.sources?.some(x => x.type === type && x.usable));
   const confirmed = Boolean(!candidate && !partial && state?.target?.confirmed && !state.target.stale && !state.target.dirty);
   const send = async override => {
-    const outgoing=typeof override==='string' ? override : message.trim();
+    const attach = typeof override !== 'string' && screenshot.image;
+    const outgoing = (typeof override === 'string' ? override : message.trim()) ||
+      (attach ? '先说明截图中可见的信息，结合本节课程提出片头画面或口播建议。' : '');
     if (operating.current || !outgoing || !state) return;
     if (typeof override==='string') setMessage(outgoing);
     followChat.current=true;
@@ -129,14 +133,16 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
     operating.current = true; setBusy('reply'); setError(''); setReceipt(''); setHistoryResult(null); setShowBatch(false); setEditing(false);
     try {
       // A message may be conversation, source lookup, partial writing, or a full package.
+      const screenshotText = attach ? await screenshot.read(ctx.notebookId) : undefined;
+      if (seq !== request.current) return;
       const r = await api.microPlannerChatV2({ ...ctx, mode: 'agent', requestId: activeRequest.current, durationSec: duration,
-        message: outgoing, sourceVersion: state.sourceVersion, sessionVersion: state.sessionVersion,
+        message: outgoing, screenshotText, sourceVersion: state.sourceVersion, sessionVersion: state.sessionVersion,
         ...(candidate && !staleCandidate ? { draftPlan: state.proposal.plan } : {}) });
       if (seq !== request.current) return;
       if (!r?.success) throw new Error(r?.error || '回复未完成，请稍后再试');
       const keepLocal = edited.current && r.data.receipt?.outcome !== 'draft_updated' && candidate && r.data.proposal?.id === state.proposal.id;
       if (!keepLocal) edited.current = false;
-      setState(keepLocal ? { ...r.data, proposal: state.proposal } : r.data); setMessage('');
+      setState(keepLocal ? { ...r.data, proposal: state.proposal } : r.data); setMessage(''); if (attach) screenshot.clear();
       if (r.data.receipt?.outcome === 'draft_updated') setReceipt('本轮改动已保存，可在右侧查看。');
       else if (r.data.receipt?.route==='directions') setReceipt('开场备选已保存到右侧，当前制作包保持原样。');
       else if (r.data.receipt) setReceipt(keepLocal ? '对话已保存。您手动编辑的内容仍待保存。' : '本轮对话已保存，片头稿未改动。');
@@ -221,11 +227,13 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
           </section>
           <div className="mp-compose">
             <label className="mp-sr-only" htmlFor="mp-message">这次想怎么做</label>
-            <textarea ref={composer} id="mp-message" rows={2} value={busy==='reply'?'':message} maxLength={4000} disabled={Boolean(busy)} onChange={e => setMessage(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} placeholder="直接聊天，例如：开头换成一个提问，口播再自然一点。"/>
-            <div className="mp-compose-actions"><label>片头 <select aria-label="片头时长" value={duration} disabled={Boolean(busy)} onChange={e => setDuration(Number(e.target.value))}>{[30,45,60,90].map(n => <option key={n} value={n}>{n}秒</option>)}</select></label><small>Enter 发送 · Shift+Enter 换行</small><button className="mp-primary" onClick={send} disabled={Boolean(busy) || !message.trim()}>发送</button></div>
+            <textarea ref={composer} id="mp-message" rows={2} value={busy==='reply'?'':message} maxLength={4000} disabled={Boolean(busy)} onPaste={screenshot.paste} onChange={e => setMessage(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} placeholder="直接聊天，例如：开头换成一个提问，口播再自然一点。"/>
+            <ScreenshotAttachment screenshot={screenshot} disabled={Boolean(busy)} />
+            <div className="mp-compose-actions"><label>片头 <select aria-label="片头时长" value={duration} disabled={Boolean(busy)} onChange={e => setDuration(Number(e.target.value))}>{[30,45,60,90].map(n => <option key={n} value={n}>{n}秒</option>)}</select></label><small>Enter 发送 · Shift+Enter 换行</small><button className="mp-primary" onClick={send} disabled={Boolean(busy) || (!message.trim() && !screenshot.image)}>发送</button></div>
           </div>
         </aside>
         <section className="mp-result" ref={resultRef} aria-label="微课片头工作区">
+          <ScreenshotObservation text={state?.messages?.findLast(row => row.screenshotText)?.screenshotText} />
           <div className="mp-result-head"><h3>{showBatch ? '批量制作与下载' : historyResult ? '以前这轮的结果' : '当前片头包'}</h3>
             {showBatch || historyResult ? <button onClick={() => { setShowBatch(false); setHistoryResult(null); }}>返回最新结果</button> : candidate && <button disabled={Boolean(busy) || staleCandidate} onClick={() => setEditing(v => !v)}>{editing ? '完成手动编辑' : '手动编辑'}</button>}</div>
           <div hidden={showBatch}>

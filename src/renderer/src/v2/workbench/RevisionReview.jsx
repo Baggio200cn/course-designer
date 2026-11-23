@@ -2,13 +2,16 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import WorkflowRole from '../assistant/WorkflowRole.jsx';
 import { PRODUCT_NAME } from './lesson-matrix.js';
+import { ScreenshotAttachment, ScreenshotObservation, useConversationScreenshot } from '../ConversationScreenshot';
 import './revision-review.css';
 
 const labels = { pages: '课件页', pptPages: '课件页', pageTitle: '页标题', title: '标题', subtitle: '副标题', keyContent: '要点', content: '正文', text: '文字', speakerNotes: '讲者备注', notes: '备注', finalScript: '正式讲稿', script: '讲稿', objectives: '教学目标', knowledge: '知识', skills: '技能', attitude: '素养', phases: '教学环节', teacherActivity: '教师活动', studentActivity: '学生活动', schedule: '进度表', questions: '题目', assignments: '作业', description: '说明', answer: '答案', explanation: '解析', storyboard: '分镜', narration: '口播', summary: '总结', keyPoints: '重点', difficulties: '难点' };
 const location = path => path.map(x => typeof x === 'number' ? `第${x + 1}项` : labels[x] || x).join(' › ');
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-export default function RevisionReview({ api, notebookId, stage, lessonNumber, onSaved, disabled, refreshToken, openRequested, onOpenHandled }) {
+export default function RevisionReview({ api, notebookId, stage, lessonNumber, onSaved, disabled, refreshToken, openRequested, initialChat, onOpenHandled }) {
+  const screenshot = useConversationScreenshot(api);
+  const [observed, setObserved] = useState('');
   const [data, setData] = useState(null);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState('');
@@ -31,7 +34,7 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
   }
   async function refresh() {
     setBusy(true); setError('');
-    try { setData(await call('revisionReadV2')); setSelected(null); setPreview(false); setAnswer(null); }
+    try { setData(await call('revisionReadV2')); setSelected(null); setPreview(false); setAnswer(null); setObserved(''); }
     catch (e) { setError(e.message); setData(null); }
     finally { setBusy(false); }
   }
@@ -51,6 +54,10 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
   }, [open, busy]);
   useEffect(() => {
     if (!openRequested || disabled) return;
+    if (initialChat) {
+      screenshot.attach(initialChat.file);
+      setInstruction(initialChat.message);
+    }
     onOpenHandled?.();
     if (!open) { setOpen(true); refresh(); }
   }, [openRequested, disabled]);
@@ -82,13 +89,20 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
     if (!teacherGroups.has(category)) teacherGroups.set(category, []);
     teacherGroups.get(category).push(finding);
   }
-  async function draftLesson() {
+  async function screenshotInput() {
+    const screenshotText = screenshot.image ? await screenshot.read(notebookId) : observed;
+    if (screenshotText) setObserved(screenshotText);
+    return screenshotText || undefined;
+  }
+
+  async function draftLesson(fromScreenshot = false) {
     setBusy(true); setError(''); setSaved(''); setPreview(false); setProposal(null);
     try {
       const result = await call('revisionSuggestV2', {
-        mode: wholeLesson ? 'whole' : 'findings', instruction: instruction.trim() || '请核对本节列出的全部问题，拟好修改供我确认。',
+        screenshotText: await screenshotInput(), mode: fromScreenshot ? 'screenshot' : wholeLesson ? 'whole' : 'findings',
+        ...(fromScreenshot ? { pageNumber, itemNumber: numberedItem } : {}), instruction: instruction.trim() || '请核对本节列出的全部问题，拟好修改供我确认。',
       });
-      setProposal(result);
+      setProposal(result); if (screenshot.image) screenshot.clear();
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
 
@@ -114,15 +128,19 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
           <div><strong>修改已保存</strong><p>{saved} 请回到当前环节检查正文，再点页面右下角的确认按钮。</p></div>
           <button type="button" className="revision-primary" disabled={busy} onClick={() => setOpen(false)}>返回正文</button>
         </div>}
-        <label>告诉助手想怎么改，或想核对什么<textarea rows={3} value={instruction} disabled={busy}
+        <div className="revision-columns">
+          <aside>
+            <label>告诉助手想怎么改，或想核对什么<textarea rows={3} value={instruction} disabled={busy} onPaste={screenshot.paste}
           placeholder="例如：把第 6 页的计算示例讲得更明白，保留公式。"
           onChange={e => { setInstruction(e.target.value); setQuery(''); setError(''); setPreview(false); setProposal(null); }} /></label>
-        <button className="wb-btn" disabled={busy || !data || !instruction.trim()} onClick={async () => {
+            <ScreenshotAttachment screenshot={screenshot} disabled={busy} />
+            <button className="wb-btn" disabled={busy || !data || !instruction.trim()} onClick={async () => {
           if (wholeLesson) { await draftLesson(); return; }
           const target = scoped
             ? (matching.find(f => field && same(f.path, field.path)) || (matching.length === 1 ? matching[0] : null))
             : field;
           if (!target) {
+            if (screenshot.image || observed) { await draftLesson(true); return; }
             setQuery('');
             setError(matching.length ? '请从下方列表选一下要改的文字，再点「起草修改」。' : '找不到这个位置，请核对页码或题号。');
             return;
@@ -131,23 +149,23 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
           if (previousDraft === undefined) choose(target);
           setBusy(true); setError('');
           try {
-            const result = await call('revisionSuggestV2', { path: target.path, instruction, previousDraft });
-            setDraft(result.text); setPreview(true);
+            const result = await call('revisionSuggestV2', { path: target.path, instruction, previousDraft, screenshotText: await screenshotInput() });
+            setDraft(result.text); setPreview(true); if (screenshot.image) screenshot.clear();
           } catch (e) { setError(e.message); } finally { setBusy(false); }
-        }}>{busy ? '正在处理…' : wholeLesson ? '起草整节修订' : '起草修改'}</button>
-        <button type="button" className="wb-btn" disabled={busy || !data || !instruction.trim()} onClick={async () => {
+            }}>{busy ? '正在处理…' : wholeLesson ? '起草整节修订' : '起草修改'}</button>
+            <button type="button" className="wb-btn" disabled={busy || !data || (!instruction.trim() && !screenshot.image)} onClick={async () => {
           setBusy(true); setError('');
           try {
-            const response = await call('revisionSuggestV2', { mode: 'question', path: field?.path, instruction: instruction.trim(), previousAnswer: answer?.reply });
-            setAnswer({ question: instruction.trim(), reply: response.reply });
+            const question = instruction.trim() || '请说明截图里能看清什么，结合本环节指出需要核对的地方。';
+            const response = await call('revisionSuggestV2', { mode: 'question', path: field?.path, instruction: question,
+              screenshotText: await screenshotInput(), previousAnswer: answer?.reply });
+            setAnswer({ question, reply: response.reply }); if (screenshot.image) screenshot.clear();
           } catch (e) { setError(e.message); } finally { setBusy(false); }
-        }}>先问助手</button>
-        {answer && <section className="revision-saved" aria-label="助手答复"><div><strong>{answer.question}</strong><p>{answer.reply}</p></div></section>}
-        {teacherGroups.size > 0 && !wholeLesson && <button type="button" className="wb-btn"
-          disabled={busy || !data} onClick={draftLesson}>先处理本节全部问题</button>}
-        {busy && <p role="status">正在处理，请稍候。</p>}
-        <div className="revision-columns">
-          <aside>
+            }}>先问助手</button>
+            {teacherGroups.size > 0 && !wholeLesson && <button type="button" className="wb-btn"
+          disabled={busy || !data} onClick={() => draftLesson()}>先处理本节全部问题</button>}
+            {busy && <p role="status">正在处理，请稍候。</p>}
+
             <button className="wb-btn sm" disabled={busy} onClick={refresh}>重新检查已保存正文</button>
             <label>查找正文<input value={query} onChange={e => setQuery(e.target.value)} placeholder="输入问题中的词句或页标题" /></label>
             <details>
@@ -172,7 +190,10 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
               {records.map((finding, i) => <p key={i}>{finding.where} · {finding.detail}</p>)}
             </details>}
           </aside>
-          <main>{proposal ? <div data-testid="revision-batch-diff">
+          <main>
+            <ScreenshotObservation text={observed} />
+            {answer && <section className="revision-saved" aria-label="助手答复"><div><strong>{answer.question}</strong><p>{answer.reply}</p></div></section>}
+            {proposal ? <div data-testid="revision-batch-diff">
             <h3>{proposal.changes.length ? `整节修订建议 · ${proposal.changes.length} 处` : '本轮没有可直接采用的修改'}</h3>
             {proposal.changes.map(change => <article key={JSON.stringify(change.path)}>
               <h4>{location(change.path)}</h4>

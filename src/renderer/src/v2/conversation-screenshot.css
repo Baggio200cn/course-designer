@@ -1,0 +1,6 @@
+.conversation-screenshot { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0; }
+.conversation-screenshot button { font:inherit; border:1px solid #c9d5ce; background:#fff; color:#23463b; border-radius:7px; padding:5px 9px; cursor:pointer; }
+.conversation-screenshot button:disabled { opacity:.6; cursor:default; }
+.conversation-screenshot img { max-width:148px; max-height:70px; object-fit:contain; border:1px solid #c9d5ce; border-radius:5px; }
+.conversation-observation { margin:10px 0; max-width:100%; }
+.conversation-observation pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:250px; overflow:auto; font:inherit; }

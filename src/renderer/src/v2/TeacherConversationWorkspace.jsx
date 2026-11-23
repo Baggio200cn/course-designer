@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import PreparationSourceReading, { SourceLink } from './PreparationSourceReading';
+import { ScreenshotAttachment, ScreenshotObservation, useConversationScreenshot } from './ConversationScreenshot';
 import './teacher-conversation.css';
 
 const phaseLabels = { prep: '备课助手', blueprint: '课程蓝图助手' };
@@ -87,6 +88,7 @@ function Preparation({ draft, result, onAdopt, adoptExercise, confirmed, onSelec
 export default function TeacherConversationWorkspace({ api, notebookId, phase, attachment, attachmentRevision, onNext }) {
   const [state, setState] = useState(null);
   const [message, setMessage] = useState('');
+  const screenshot = useConversationScreenshot(api);
   const [selected, setSelected] = useState(null);
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState('');
@@ -134,15 +136,18 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
     if (chat.current) chat.current.scrollTop = chat.current.scrollHeight;
   }, [state, busy]);
 
-  const send = async (text, retry) => {
-    if (!state || !text.trim() || busy || !phaseReady) return;
+  const send = async (text, retry, includeImage = false) => {
+    const attach = includeImage && screenshot.image;
+    const outgoing = text.trim() || (attach ? '先说明截图里能看清什么，再结合当前课程整理一份可审阅的草案。' : '');
+    if (!state || !outgoing || busy || !phaseReady) return;
     setBusy('send'); setError(''); setSelected(null);
     try {
+      const screenshotText = retry?.screenshotText || (attach ? await screenshot.read(notebookId) : undefined);
       const response = await api.sendTeacherConversationV2({
-        ...base, message: text, key: retry?.key || crypto.randomUUID(), expectedRevision: state.revision, expectedStamp: state.stamp,
+        ...base, message: outgoing, screenshotText, key: retry?.key || crypto.randomUUID(), expectedRevision: state.revision, expectedStamp: state.stamp,
       });
       if (!response?.success) throw Error(response?.error || '本轮未完成，请重试。');
-      if (active.current) { setState(response.data); setMessage(''); }
+      if (active.current) { setState(response.data); setMessage(''); if (attach) screenshot.clear(); }
     } catch (e) {
       if (active.current) {
         setError(e.message);
@@ -172,7 +177,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
           ? '先把资料和这次想教的内容发给我。我们一起核对授课对象、学习目标、课时和知识点。'
           : phaseReady ? '我会根据确认的备课稿起草课表。你也可以直接告诉我想怎么排。' : '先到备课空间确认备课稿，再回来排课。'}</p>}
         {state?.turns.map(turn => <React.Fragment key={turn.id}>
-          <p className="teacher-bubble">{turn.message}</p>
+          <p className="teacher-bubble">{turn.message}{turn.screenshotText && <small> · 截图</small>}</p>
           {turn.result?.reply && <p className="assistant-bubble">{turn.result.reply}</p>}
           {turn.status === 'failed' && <div className="assistant-bubble">
             <p>{turn.error} 上一份交付仍可查看。</p>
@@ -184,11 +189,12 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
         {(busy === 'send' || working) && <p role="status" className="assistant-bubble">正在处理这轮，右侧保留上一份交付。</p>}
       </div>
       {error && <p role="alert" className="yk-conversation-error">{error}</p>}
-      <form className="yk-conversation-compose" onSubmit={event => { event.preventDefault(); send(message); }}>
-        <textarea aria-label="给助手的消息" value={message} maxLength={1800} onChange={event => setMessage(event.target.value)}
+      <form className="yk-conversation-compose" onSubmit={event => { event.preventDefault(); send(message, null, true); }}>
+        <textarea aria-label="给助手的消息" value={message} maxLength={1800} onPaste={busy ? undefined : screenshot.paste} onChange={event => setMessage(event.target.value)}
           placeholder={phase === 'prep' ? '例如：面向初中，2 学时，每学时 45 分钟' : '例如：第一节给小组练习留 20 分钟'} />
+        <ScreenshotAttachment screenshot={screenshot} disabled={Boolean(busy) || working} />
         <div>{useReading ? <PreparationSourceReading api={api} notebookId={notebookId} panel={readingPanel} onChange={readingChanged} /> : attachment}
-          <button className="v2-btn v2-btn-primary" disabled={!state || !message.trim() || busy || working || !phaseReady} type="submit">发送</button></div>
+          <button className="v2-btn v2-btn-primary" disabled={!state || (!message.trim() && !screenshot.image) || busy || working || !phaseReady} type="submit">发送</button></div>
       </form>
     </section>
     <section className="yk-conversation-pane yk-conversation-result" aria-label="本轮交付">
@@ -200,6 +206,9 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
       </header>
       <div className="yk-conversation-scroll">
         {useReading && <div ref={setReadingPanel} />}
+        <ScreenshotObservation text={current?.screenshotText || (selected == null
+          ? state?.turns.findLast(turn => turn.status === 'ready' && turn.current && turn.screenshotText)?.screenshotText : null)} />
+        {result?.materialDraft && <section className="yk-conversation-card"><h3>素材草案</h3><p style={{ whiteSpace: 'pre-wrap' }}>{result.materialDraft}</p></section>}
         {useConfirmed && <p className="yk-conversation-state">已确认 · 版本 {state.confirmed.id}</p>}
         {!useConfirmed && result && <p className="yk-conversation-state">{current.confirmedId ? '历史确认稿' : current.current ? '待教师确认' : '依据已变化，请重新起草'}</p>}
         {phase === 'prep' && draft ? <Preparation draft={draft} result={result} confirmed={useConfirmed}

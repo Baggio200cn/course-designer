@@ -13,6 +13,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { PRODUCTS, PRODUCT_NAME, STATE_LABEL } from './lesson-matrix.js';
 import TaskConsole from './TaskConsole.jsx';
 import RevisionReview from './RevisionReview.jsx';
+import { clipboardScreenshot } from '../ConversationScreenshot';
 import StageUnitStudio,{UNIT_STAGES} from './StageUnitStudio.jsx';
 import ReadingSplit from './ReadingSplit.jsx';
 import WorkflowRole from '../assistant/WorkflowRole.jsx';
@@ -150,11 +151,17 @@ export default function LessonWorkbench({
             </div>
           ) : <div className="wb-ptabs" />}
           <div className="wb-pane">
-            {revisionReview && !hostFallback ? <RevisionReview key={`${revisionReview.notebookId}-${revisionReview.stage}-${revisionReview.lessonNumber}`} {...revisionReview} disabled={busy} openRequested={Boolean(assistantTarget && assistantTarget.notebookId === revisionReview.notebookId && assistantTarget.product === product && Number(assistantTarget.lessonNumber) === Number(lesson))} onOpenHandled={() => setAssistantTarget(null)} /> : null}
+            {revisionReview && !hostFallback ? <RevisionReview key={`${revisionReview.notebookId}-${revisionReview.stage}-${revisionReview.lessonNumber}`} {...revisionReview} disabled={busy} openRequested={Boolean(assistantTarget && assistantTarget.notebookId === revisionReview.notebookId && assistantTarget.product === product && Number(assistantTarget.lessonNumber) === Number(lesson))} initialChat={assistantTarget?.file ? assistantTarget : null} onOpenHandled={() => setAssistantTarget(null)} /> : null}
             {/* 2026-09-08 老师「没有必要存在在这个环节中」：没有 AI 改稿通道的环节不显示这一栏（此前灰着占一行） */}
             {onChat ? <div className="wb-chat" data-testid="wb-chat">
               <span className="wb-who">让 AI 改</span>
-              <input value={chatText} disabled={!onChat || chatBusy} placeholder={onChat ? (chatHint || '说一句你想怎么改，例如：第 4 页的例子换成学校食堂的燃气账') : (chatHint || '这个环节直接在下面的结果里改')} onChange={(e) => setChatText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && onChat && chatText.trim()) { onChat(chatText.trim()); setChatText(''); } }} />
+              <input value={chatText} disabled={!onChat || chatBusy} placeholder={onChat ? (chatHint || '说一句你想怎么改，例如：第 4 页的例子换成学校食堂的燃气账') : (chatHint || '这个环节直接在下面的结果里改')} onChange={(e) => setChatText(e.target.value)} onPaste={event => {
+                if (!revisionReview || typeof revisionReview.api?.readImageContent !== 'function') return;
+                const file = clipboardScreenshot(event);
+                if (!file) return;
+                event.preventDefault();
+                setAssistantTarget({ notebookId: revisionReview.notebookId, product, lessonNumber: lesson, file, message: chatText });
+              }} onKeyDown={(e) => { if (e.key === 'Enter' && onChat && chatText.trim()) { onChat(chatText.trim()); setChatText(''); } }} />
               <button type="button" className="wb-btn sm" data-testid="wb-chat-send" disabled={!onChat || chatBusy || !chatText.trim()} onClick={() => { if (onChat && chatText.trim()) { onChat(chatText.trim()); setChatText(''); } }}>{chatBusy ? '改稿中…' : '发送'}</button>
             </div> : null}
             {chatReply ? <div className="wb-reply"><b>AI：</b>{chatReply}</div> : null}

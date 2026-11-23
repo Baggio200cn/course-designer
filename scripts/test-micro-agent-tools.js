@@ -66,5 +66,14 @@ module.exports = async function testMicroAgent() {
   const waiting=updates.filter(x=>x.phase==='model').at(-1);
   assert.equal(waiting.text,'正在等待 Kimi 回复'); assert(waiting.events.some(e=>e.phase==='action' && e.text==='已查阅本节讲稿原文片段')); assert(waiting.events.some(e=>e.text==='本节讲稿中未找到检索词'));
   assert(!JSON.stringify(updates).includes('先区分猜测、证据')); assert.equal(updates.at(-1).phase,'saving');
+  const shotEvidence = '图中展示两张卡：课堂题和提交物。';
+  await run({state,message:'这张图能用作开场吗？',screenshotText:shotEvidence,durationSec:60,mode:'agent',validatePlan,client:{
+    lastMeta:{tokensOut:3},chatAgent:async ({messages})=>{
+      assert.match(messages[0].content,/截图识别为待核对/);
+      assert.equal(JSON.parse(messages[1].content).screenshotObservation,shotEvidence);
+      assert.equal(messages.at(-1).content,'这张图能用作开场吗？');
+      return {role:'assistant',content:'可以给老师一个开场参考。'};
+    }
+  }});
   console.log('Native agent: scoped sources, evidence, exact edits, role redirect with no writes and pre-call cancellation PASS');
 };

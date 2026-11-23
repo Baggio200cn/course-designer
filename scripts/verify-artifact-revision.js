@@ -94,6 +94,15 @@ async function run(db, name) {
     assert.equal(exact.success, true, JSON.stringify(exact));
     assert.deepEqual(exact.data.changes.map(({ text }) => text), ['本节考核项目及权重见第 15 页。']);
     assert.deepEqual(exact.data.pending, []);
+    raw = { changes: [{ id: 0, text: '更新时间字段 generation_time_seconds' }], pending: [] };
+    const screenshotText = '图中注明生成时间，保留脚注的字段名。';
+    const screenshotDraft = await call('Suggest', { ...batch, mode: 'screenshot', pageNumber: 17, screenshotText });
+    assert(screenshotDraft.success, screenshotDraft.error);
+    assert.equal(lastInput.screenshotObservation, screenshotText);
+    assert.equal(lastInput.fields.length, 1);
+    assert.equal(lastInput.fields[0].pageNumber, 17);
+    assert.deepEqual(screenshotDraft.data.changes[0].path, ['pages', 2, 'dataPoint']);
+    assert.equal(svc.version(await db.getArtifactById(ppt.id)), batch.version);
     const decorated = '【P14 dataPoint】修改前：旧文 → 修改后：新文';
     raw = { changes: [{ id: 0, text: decorated }], pending: [] };
     assert.match((await call('Suggest', batch)).error, /候选稿含修改说明/);
