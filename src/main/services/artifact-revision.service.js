@@ -20,7 +20,7 @@ function replace(a, path, text) {
   return content;
 }
 async function read(db, p) {
-  if (!TYPES[p.stage]) throw new Error('不支持的教学环节');
+  if (!Object.hasOwn(TYPES, p.stage)) throw new Error('不支持的教学环节');
   const notebook = await db.getNotebookById(Number(p.notebookId));
   if (!notebook) throw new Error('课程不存在或无权访问');
   const artifacts = (await db.getArtifactsByNotebook(Number(p.notebookId))).filter(a => a.status !== 'deleted');

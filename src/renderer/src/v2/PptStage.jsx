@@ -1,3 +1,4 @@
+import { ScreenshotAttachment, ScreenshotObservation, useConversationScreenshot } from './ConversationScreenshot';
 import SlideGifTool from './SlideGifTool';
 import visualReview from '../../../shared/ppt-visual-review';
 import ReferenceSlide from './ReferenceSlide';
@@ -27,6 +28,8 @@ import { poolCandidates, usedPoolKeys, usedKey, changeRefPurpose, REF_PURPOSE_LA
 ───────────────────────────────────────────── */
 function PerPageRegenerate({ api, currentPage, updateCurrentPage, mainAccentColor, notebookId }) {
   const [instruction, setInstruction] = React.useState('');
+  const screenshot = useConversationScreenshot(api);
+  const [screenshotText, setScreenshotText] = React.useState('');
   const [referenceImage, setReferenceImage] = React.useState(null);  // { name, base64, desc }
   const [busy, setBusy] = React.useState(false);
   const [status, setStatus] = React.useState('');
@@ -60,7 +63,7 @@ function PerPageRegenerate({ api, currentPage, updateCurrentPage, mainAccentColo
   };
 
   const onRegenerate = async () => {
-    if (!instruction.trim() && !referenceImage) {
+    if (!instruction.trim() && !referenceImage && !screenshot.image) {
       window.alert('请输入修改指令，或上传参考图');
       return;
     }
@@ -71,11 +74,14 @@ function PerPageRegenerate({ api, currentPage, updateCurrentPage, mainAccentColo
     setBusy(true);
     setStatus('AI 重生中…');
     try {
+      const observed = screenshot.image ? await screenshot.read(notebookId) : screenshotText;
+      if (observed) setScreenshotText(observed);
       const res = await api.regeneratePptPageV2({
         notebookId,
         page: currentPage,
         instruction: instruction.trim(),
         referenceImageDesc: referenceImage?.desc || '',
+        screenshotText: observed || undefined,
         mainAccentColor,
       });
       if (!res?.success) {
@@ -88,7 +94,7 @@ function PerPageRegenerate({ api, currentPage, updateCurrentPage, mainAccentColo
         return;
       }
       // 用新页字段覆盖当前页
-      updateCurrentPage(newPage);
+      updateCurrentPage(newPage); if (screenshot.image) screenshot.clear();
       setStatus('✅ 已重生，预览已更新');
       setInstruction('');
       setReferenceImage(null);
@@ -122,6 +128,7 @@ function PerPageRegenerate({ api, currentPage, updateCurrentPage, mainAccentColo
       <textarea
         rows={4}
         value={instruction}
+        onPaste={busy ? undefined : screenshot.paste}
         onChange={(e) => setInstruction(e.target.value)}
         placeholder="自然语言告诉 AI 怎么改这一页。可以包含：文字怎么改、配图怎么改、排版换成什么样、配色调整……"
         style={{ width: '100%', fontFamily: 'inherit', fontSize: 13 }}
@@ -152,6 +159,8 @@ function PerPageRegenerate({ api, currentPage, updateCurrentPage, mainAccentColo
           <span style={{ fontSize: 11, color: '#94a3b8' }}>（可选，AI 会按参考图调整 imagePrompt）</span>
         )}
       </div>
+      <ScreenshotAttachment screenshot={screenshot} disabled={busy} />
+      <ScreenshotObservation text={screenshotText} />
       {/* 2026-08-11 两个"上传参考图"入口混淆根治（老师连续两次误会现场）：
           此处旧通道只把图解读成文字改提示词，图本身不进生成模型 */}
       <div style={{ fontSize: 11, color: '#B45309', marginTop: 4, lineHeight: 1.6 }}>
@@ -162,7 +171,7 @@ function PerPageRegenerate({ api, currentPage, updateCurrentPage, mainAccentColo
         type="button"
         className="v2-btn v2-btn-primary"
         onClick={onRegenerate}
-        disabled={busy || (!instruction.trim() && !referenceImage)}
+        disabled={busy || (!instruction.trim() && !referenceImage && !screenshot.image)}
         style={{ marginTop: 10, width: '100%' }}
       >
         {busy ? '🤖 AI 重生中…' : '🤖 用提示词重生此页'}
@@ -1666,7 +1675,7 @@ export default function PptStage({
             <div className="v2-section-divider" style={{ marginTop: 18 }}>
               <span>✏️ 用提示词重生此页（自然语言指令）</span>
             </div>
-            <PerPageRegenerate
+            <PerPageRegenerate key={[pptState.notebookId, viewLessonNumber, currentPage.pageNumber].join(":")}
               api={api}
               currentPage={currentPage}
               updateCurrentPage={updateCurrentPage}

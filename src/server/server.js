@@ -937,7 +937,8 @@ async function handle(req, res) {
       const resumableClassification = ['v2:draftMaterialClassification', 'v2:draftMaterialUnderstanding'].includes(channel);
       const resumableImprovement = channel === 'v2:runMaterialImprovementLesson';
       const resumableIntakeAudit = channel === 'v2:runMaterialIntakeAudit';
-      const wantsWorker = JOBS_ENABLED && !galleryRoute?.inline && JOB_CHANNELS.has(channel) &&
+      const conversationOcr = channel === 'v2:readImageOcr' && args[0]?.mode === 'conversation';
+      const wantsWorker = JOBS_ENABLED && !conversationOcr && !galleryRoute?.inline && JOB_CHANNELS.has(channel) &&
         (paidGallery || resumableClassification || resumableImprovement || resumableIntakeAudit || u.searchParams.get('inline') !== '1');
       const workerReady = wantsWorker && await workerAlive();
       if ((resumableClassification || resumableImprovement || resumableIntakeAudit) && !workerReady) {

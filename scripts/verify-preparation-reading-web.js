@@ -166,12 +166,67 @@ async function main() {
     await page.getByRole('button', { name: '确认备课稿' }).click();
     await page.getByRole('button', { name: '交给课程蓝图' }).click();
     await page.getByRole('heading', { name: '课程蓝图助手' }).waitFor();
+    const clipboardImage = await fs.readFile(path.join(nested, '开放公告.png'));
+    await message.evaluate((input, bytes) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File([Uint8Array.from(bytes)], 'screenshot.png', { type: 'image/png' }));
+      input.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    }, [...clipboardImage]);
+    await page.getByRole('img', { name: '待发送的截图' }).waitFor();
+    if (!live) {
+      await page.route(url => /\/api\/ipc\/v2(?::|%3A)readImageOcr/i.test(url.pathname), route =>
+        route.fulfill({ json: { __result: { success: false, error: '模拟截图暂未识别' } } }), { times: 1 });
+      await message.fill('请根据截图修改教学进度表');
+      await page.getByRole('button', { name: '发送', exact: true }).click();
+      await page.getByRole('alert').filter({ hasText: '模拟截图暂未识别' }).waitFor();
+      assert.equal(await message.inputValue(), '请根据截图修改教学进度表');
+      await page.getByRole('img', { name: '待发送的截图' }).waitFor();
+    }
     await send('请根据确认的备课稿生成教学进度表，按小学、初中、高中依次各一节。');
     await result.getByText('3 节 · 135 分钟', { exact: true }).waitFor({ timeout: 10000 });
     const blueprint = await ipc('v2:getTeacherConversation', { notebookId, phase: 'blueprint' });
+    assert(blueprint.data.turns.at(-1).screenshotText, 'persist the screenshot observation with the teacher turn');
+    await result.getByText('查看截图识别结果（待核对）', { exact: true }).click();
+    assert.match(await result.locator('.conversation-observation pre').innerText(), /图书馆|LIBRARY/i);
+    await page.reload();
+    if (await back.isVisible()) { await back.click(); await course.click(); }
+    await page.getByRole('button', { name: '课程蓝图', exact: true }).or(page.getByRole('tab', { name: '课程蓝图', exact: true })).first().click();
+    await result.getByText('查看截图识别结果（待核对）', { exact: true }).waitFor();
+    if (process.env.YUKE_PREP_REUSE_OUTPUT) {
+      await fs.mkdir(process.env.YUKE_PREP_REUSE_OUTPUT, { recursive: true });
+      await page.locator('.yk-conversation-grid').screenshot({ path: path.join(process.env.YUKE_PREP_REUSE_OUTPUT, 'blueprint-screenshot-conversation.png') });
+    }
     const output = blueprint.data.turns.at(-1).result.schedule;
     assert.deepEqual(output.schedule.map(row => row.durationMinutes), [45,45,45]);
     assert.deepEqual(output.teachingPlan.gradePlans.map(item => item.level), ['小学','初中','高中']);
+    const draft = (await ipc('v2:courseReviewOverview', { notebookId })).data.reusePreview;
+    assert.equal(draft.state, 'draft');
+    assert.deepEqual(draft.lessons.map(item => [item.grade, item.minutes]), [['小学',45],['初中',45],['高中',45]]);
+    await page.getByRole('button', { name: '确认蓝图', exact: true }).click();
+    await page.getByText(/^已确认 · 版本 /).waitFor({ timeout: 15000 });
+    const overview = await ipc('v2:courseReviewOverview', { notebookId });
+    const reuse = overview.data.reusePreview;
+    assert.equal(reuse.state, 'confirmed');
+    assert.equal(reuse.record.kind, '教学进度表');
+    assert(reuse.lessons.every(lesson => lesson.checks.length > 0 && lesson.points.length > 0));
+
+    await page.getByRole('button', { name: '成果与共享', exact: true }).or(page.getByTestId('wb-course-review')).first().click();
+    await page.getByRole('button', { name: '教研组复用草案', exact: true }).click();
+    const team = page.getByRole('region', { name: '教研组复用草案' });
+    await team.getByRole('heading', { name: '试用前要避开的坑' }).waitFor();
+    assert.equal(await team.locator('article').count(), 3);
+    await page.getByRole('button', { name: '学校知识图谱预览', exact: true }).click();
+    const map = page.getByRole('region', { name: '学校知识图谱预览' });
+    await map.locator('summary').first().click();
+    assert.equal(await map.getByRole('listitem').count(), 3);
+    if (process.env.YUKE_PREP_REUSE_OUTPUT) {
+      const outputDir = process.env.YUKE_PREP_REUSE_OUTPUT;
+      await fs.mkdir(outputDir, { recursive: true });
+      await fs.writeFile(path.join(outputDir, 'f03-reuse.json'), JSON.stringify({ model: live ? 'real' : 'synthetic', source: href, ...reuse }, null, 2));
+      await map.screenshot({ path: path.join(outputDir, 'f03-school-map.png') });
+      await page.getByRole('button', { name: '教研组复用草案', exact: true }).click();
+      await team.screenshot({ path: path.join(outputDir, 'f03-team-reuse.png') });
+    }
     assert.deepEqual(pageErrors, []);
     console.log(JSON.stringify({ model: live ? 'real' : 'synthetic', sources: rows.map(row => ({ name: row.name, read: row.completed, total: row.total })),
       candidates: codes, f03: { lessonMinutes: output.schedule.map(row => row.durationMinutes), source: href }, data }));

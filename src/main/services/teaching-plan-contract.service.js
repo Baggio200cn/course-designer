@@ -60,7 +60,7 @@ function confirmPoints(materials, input) {
       fail('CITATION_EXCLUDED', '该段包含尚未采用的冲突依据，请选择其他已确认片段。');
     }
     return { ...point, sourceKind: row.sourceKind, source: { materialId, locator: cited.locator, chunkHash: cited.chunkHash,
-      excerpt: cited.excerpt, usage } };
+      excerpt: cited.excerpt, usage, ...(material.selection?.code ? { scopeOnly: true } : {}) } };
   });
   if (!points.some(point => point.disposition === 'required')) fail('NO_REQUIRED_POINTS', '请确认本课至少一项必学知识点。');
   const byId = new Map(points.map(p => [p.id, p]));

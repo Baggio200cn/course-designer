@@ -716,11 +716,16 @@ function register(ipcMain, getDeps) {
   // ── v4.3.0 D6.4（2026-05-18）：图片 OCR（复用多模态文本 endpoint，无需新模型）─
   //   走 ARK chatVision（doubao-seed-2.0-pro 多模态 ep-m-...）
   //   prompt：「逐字提取所有文字，保留段落/列表结构，纯文本输出」
-  ipcMain.handle('v2:readImageOcr', async (event, { base64, filename }) => {
+  ipcMain.handle('v2:readImageOcr', async (event, { base64, filename, notebookId, mode } = {}) => {
     try {
       if (!base64) return { success: false, error: '图片内容为空' };
       const { db } = getDeps();
       const { resolveProviderConfig, createAiClientByConfig } = require('../api/provider-config');
+      if (mode === 'conversation') {
+        const data = await require('../services/conversation-screenshot.service')
+          .recognize(db, notebookId, base64, resolveProviderConfig, createAiClientByConfig);
+        return { success: true, data };
+      }
       const config = await resolveProviderConfig({ payload: {}, db });
       if (!config?.apiKey || !config?.endpointId) {
         return { success: false, error: 'API Key 或文本类 Endpoint 未配置（设置 → API 配置）' };

@@ -55,9 +55,10 @@ async function run(db, name) {
   let raw = { text: 'Read the duration.' };
   provider.resolveProviderConfig = async () => ({});
   let responses = [];
-  let modelCalls = 0;
-  provider.createAiClientByConfig = () => ({ chatJson: async () => {
+  let modelCalls = 0, lastInput;
+  provider.createAiClientByConfig = () => ({ chatJson: async ({ userPrompt }) => {
     modelCalls++;
+    lastInput = JSON.parse(userPrompt);
     return responses.length ? responses.shift() : raw;
   } });
   try {
@@ -65,6 +66,16 @@ async function run(db, name) {
     raw = { text: 'Read generation_time_seconds (seconds).' };
     assert.equal((await call('Suggest', p)).success, true);
     assert.equal(svc.version(await db.getArtifactById(a.id)), p.version, 'AI candidate must not save');
+    raw = { reply: '这是一条需要核对原文的说明。' };
+    const answer = await call('Suggest', { ...p, path: undefined, mode: 'question',
+      instruction: '这处的教学依据是什么？', previousAnswer: '上一轮在核对文字含义。' });
+    assert.equal(answer.data.reply, raw.reply);
+    assert.equal(lastInput.previousAnswer, '上一轮在核对文字含义。');
+    assert.equal(lastInput.blueprintEvidence.state, 'legacy');
+    assert.equal(svc.version(await db.getArtifactById(a.id)), p.version, 'read-only question must not write');
+    raw = { text: 'Inspect generation_time_seconds (seconds).' };
+    await call('Suggest', { ...p, previousDraft: 'Read generation_time_seconds (seconds).' });
+    assert.equal(lastInput.previousDraft, 'Read generation_time_seconds (seconds).');
     raw = { text: null }; assert.equal((await call('Suggest', p)).success, false);
     raw = '{bad JSON'; assert.equal((await call('Suggest', p)).success, false);
     const ppt = await db.createArtifact({ notebookId: nb.id, stage: 'ppt', type: 'ppt_outline',
@@ -83,6 +94,15 @@ async function run(db, name) {
     assert.equal(exact.success, true, JSON.stringify(exact));
     assert.deepEqual(exact.data.changes.map(({ text }) => text), ['本节考核项目及权重见第 15 页。']);
     assert.deepEqual(exact.data.pending, []);
+    raw = { changes: [{ id: 0, text: '更新时间字段 generation_time_seconds' }], pending: [] };
+    const screenshotText = '图中注明生成时间，保留脚注的字段名。';
+    const screenshotDraft = await call('Suggest', { ...batch, mode: 'screenshot', pageNumber: 17, screenshotText });
+    assert(screenshotDraft.success, screenshotDraft.error);
+    assert.equal(lastInput.screenshotObservation, screenshotText);
+    assert.equal(lastInput.fields.length, 1);
+    assert.equal(lastInput.fields[0].pageNumber, 17);
+    assert.deepEqual(screenshotDraft.data.changes[0].path, ['pages', 2, 'dataPoint']);
+    assert.equal(svc.version(await db.getArtifactById(ppt.id)), batch.version);
     const decorated = '【P14 dataPoint】修改前：旧文 → 修改后：新文';
     raw = { changes: [{ id: 0, text: decorated }], pending: [] };
     assert.match((await call('Suggest', batch)).error, /候选稿含修改说明/);

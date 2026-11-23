@@ -27,6 +27,7 @@ import VideoStage from './VideoStage';            // legacy
 import MaterialStage from './MaterialStage';   // Phase-10：⓪ 课程资料（第 0 阶段）
 import ScheduleStage from './ScheduleStage';
 import TeacherConversationWorkspace from './TeacherConversationWorkspace';
+import CourseReviewOverview from './workbench/CourseReviewOverview';
 import DesignStage from './DesignStage';
 import MicroVideoStage from './MicroVideoStage';
 import ReportStage from './ReportStage';
@@ -3996,6 +3997,7 @@ export default function V2App() {
   const { wbPptRefsMode, wbLesson, wbRegister, shellProps } = useWorkbench({ api, selectedNotebookId, selectedNotebook, lessonFirst, currentStage, unlockedStages, workflowState, stageArtifacts, artifactIsConfirmed, STAGE_PRIMARY_ARTIFACTS, STAGE_TITLE_MAP, scheduleState, designLessons, designState, switchDesignLesson, setPptState, pptState, videoArtifacts, microVideoBatchLessons, setMicroVideoState, microVideoState, reportState, setAssistantStatus, selectStage, handleConfirmSchedule, handleExportScheduleWord, handleGenerateSchedule, handleConfirmDesign, handleExportDesignWord, generateOneDesign, handleConfirmPpt, handleExportPpt, handleBatchGeneratePptLesson, handleConfirmMicroVideo, handleBatchGenerateMicroVideoLesson, handleMicroVideoChatPatch, handleConfirmReport, handleExportReport, handleGenerateReport, busyKey, panelBatchRunning, loadNotebookContext, setGoalPicker, arr, assistantStatus });   // 批 4：按节工作台全部接线在 workbench/useWorkbench.js
   const flowEntry = useFlowEntry({ api, notebookId: selectedNotebookId, notebook: selectedNotebook });   // B3：课程会话入口判定全在 flow/useFlowEntry.js
   const teacherConversationAvailable = typeof api?.getTeacherConversationV2 === 'function';
+  const [conversationReview, setConversationReview] = useState(null);
   const conversationStage = teacherConversationAvailable && ['material', 'schedule'].includes(currentStage);
 
   if (!isDesktop) {
@@ -4322,8 +4324,14 @@ export default function V2App() {
             <button className="v2-btn" aria-current={currentStage === 'material' ? 'step' : undefined} onClick={() => selectStage('material')}>备课空间</button>
             <button className="v2-btn" aria-current={currentStage === 'schedule' ? 'step' : undefined} onClick={() => selectStage('schedule')}>课程蓝图</button>
             {unlockedStages.includes('design') && <button className="v2-btn" onClick={() => selectStage('design')}>课次制作</button>}
+            {typeof api.courseReviewOverviewV2 === 'function' && <button className="v2-btn" type="button" onClick={() => setConversationReview(selectedNotebookId)}>成果与共享</button>}
           </nav>
           {stageNodes}
+          {conversationReview === selectedNotebookId && <CourseReviewOverview api={api} notebookId={selectedNotebookId}
+            initialView="assets" onClose={() => setConversationReview(null)} onOpen={item => {
+              setConversationReview(null);
+              shellProps.onOpenIssue?.(item);
+            }} />}
         </main>
       ) : flowEntry.view === 'flow' ? (
         <CourseFlowShell api={api} entry={flowEntry} workbench={{ shellProps, stageNodes }} />

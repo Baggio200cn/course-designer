@@ -104,7 +104,7 @@ function project(notebook, artifacts, workflow, tenant) {
       canOpen: Boolean(current), access: 'course-only' };
   });
   return { notebookId: Number(notebook.id), name: notebook.name, observedAt: new Date().toISOString(), mode: 'read-only', course, lessons,
-    inventory, inventoryTotal: saved.length,
+    inventory, inventoryTotal: saved.length, reusePreview: require('./teaching-reuse-preview.service').preview(notebook, artifacts),
     unboundCount: artifacts.filter(a => perLesson.includes(a.stage) && a.type === TYPES[a.stage] && a.status !== 'deleted' && !positive(getArtifactLessonNumber(a))).length,
     note: '状态来自已保存记录。已确认只表示老师已确认该成果，独立质量验收另有结论。课件、测验和作业展示有记录的生成输入及变化。测验页码是模型给出的定位候选，来源记录仍需教学核对。' };
 }

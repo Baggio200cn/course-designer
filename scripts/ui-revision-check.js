@@ -12,7 +12,7 @@ module.exports = async function ({ page, ipc, cookie, notebookId, ok, shot }) {
   const original = await ipc('v2:revisionRead', scope, cookie);
   const editor = dialog.locator('.revision-editor');
   const aiRoute = '**/api/ipc/v2%3ArevisionSuggest*';
-  await dialog.getByLabel('告诉助手想改哪里').fill('只改本处表达');
+  await dialog.getByLabel('告诉助手想怎么改，或想核对什么').fill('只改本处表达');
   await dialog.locator('.revision-location').first().click();
   const before = await editor.inputValue();
   await page.route(aiRoute, route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ __result: { success: true, data: { text: before + ' AI candidate', version: original.version } } }) }));

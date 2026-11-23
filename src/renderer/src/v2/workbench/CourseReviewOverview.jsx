@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import SchoolAssetLibrary from './SchoolAssetLibrary';
+import TeachingReusePreview from './TeachingReusePreview';
 import CourseDeliveryHistory from './CourseDeliveryHistory';
 import './course-review-overview.css';
 
@@ -142,6 +143,8 @@ export default function CourseReviewOverview({ api, notebookId, onClose, onOpen,
         <button type="button" className="wb-btn" aria-pressed={view === 'assets'} onClick={() => changeView('assets')}>本课成果清单</button>
         <button type="button" className="wb-btn" aria-pressed={view === 'school'} onClick={() => changeView('school')}>校本共享库</button>
         <button type="button" className="wb-btn" aria-pressed={view === 'delivery'} onClick={() => changeView('delivery')}>导出与交付记录</button>
+        <button type="button" className="wb-btn" aria-pressed={view === 'team'} onClick={() => changeView('team')}>教研组复用草案</button>
+        <button type="button" className="wb-btn" aria-pressed={view === 'school-map'} onClick={() => changeView('school-map')}>学校知识图谱预览</button>
         {view === 'review' && <label><input type="checkbox" checked={onlyAttention} onChange={e => setOnlyAttention(e.target.checked)} />只看待处理</label>}
         {(view === 'review' || view === 'assets') && <button type="button" className="wb-btn" disabled={busy} onClick={() => setReload(x => x + 1)}>刷新已保存状态</button>}
         {data && (view === 'review' || view === 'assets') && <span>读取于 {new Date(data.observedAt).toLocaleTimeString()}</span>}
@@ -150,7 +153,7 @@ export default function CourseReviewOverview({ api, notebookId, onClose, onOpen,
         {busy && <p role="status">正在核对课程记录…</p>}
         {error && <p role="alert">{error}。请刷新重试。</p>}
         {data && <>{(view === 'review' || view === 'assets') && <details className="course-review-note"><summary>这些状态代表什么？</summary><p>{data.note}</p></details>}
-          {view === 'delivery' ? <CourseDeliveryHistory key={notebookId} api={api} notebookId={notebookId} leaveGuard={leaveGuard} /> : view === 'school' ? <SchoolAssetLibrary key={notebookId} api={api} notebookId={notebookId} inventory={data.inventory || []} leaveGuard={leaveGuard} /> : view === 'assets' ? <section aria-label="本课成果清单">
+          {view === 'team' || view === 'school-map' ? <TeachingReusePreview data={data.reusePreview} view={view} onOpen={onOpen} /> : view === 'delivery' ? <CourseDeliveryHistory key={notebookId} api={api} notebookId={notebookId} leaveGuard={leaveGuard} /> : view === 'school' ? <SchoolAssetLibrary key={notebookId} api={api} notebookId={notebookId} inventory={data.inventory || []} leaveGuard={leaveGuard} /> : view === 'assets' ? <section aria-label="本课成果清单">
             <p>共 {data.inventoryTotal || 0} 份已保存记录。仅在本课程权限内查看，尚未发布到学校共享库，也不代表已经交付。</p>
             <p>同一成果可能被原位修改；下方是当前保存状态，不是完整历史版本档案。</p>
             {(data.inventoryTotal || 0) > (data.inventory || []).length && <p>本页显示最近 {data.inventory.length} 份；更早记录仍保留在原课程中。</p>}

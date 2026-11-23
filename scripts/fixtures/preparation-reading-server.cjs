@@ -37,11 +37,14 @@ async function main() {
       const input = JSON.parse(userPrompt);
       const { fragments, file } = input;
       if (input.levels) return { goals: input.levels.map(level => ({ level, goal: level + '学员能完成一项适龄避险演练并复述报告要点。' })) };
-      if (input.gradePlans) return { reason: '按学段组织', points: [{ id: 'p', title: '避险与报告演练',
+      if (input.gradePlans) {
+        if (input.screenshotObservation && !input.screenshotObservation.includes('图书馆')) throw Error('排课未收到独立的截图观察数据');
+        return { reason: '按学段组织', points: [{ id: 'p', title: '避险与报告演练',
         objective: '完成报告', difficulty: 2, estimateMinutes: 15, sourceNumber: 1 }],
         lessons: input.gradePlans.map(row => ({ title: row.level + '模拟演练', minutes: 45,
           activities: [{ kind: 'explain', minutes: 15, pointIds: ['p'] },
             { kind: 'practice', minutes: 30, pointIds: ['p'], evidence: '提交模拟报告' }] })) };
+      }
       if (file === '可重试.md' && fragments.some(fragment => fragment.text.includes('第二批')) && !failed) {
         failed = true; throw Error('验收注入：第二批读取中断');
       }
