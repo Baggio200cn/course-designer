@@ -57,8 +57,8 @@ function confirmPoints(materials, input) {
     if (!indexes.has(materialId)) indexes.set(materialId, chunksOf(material).chunks);
     const cited = indexes.get(materialId).find(c => c.locator === source.locator && c.chunkHash === source.chunkHash);
     if (!cited) fail('CITATION_CHANGED', '该知识点的出处无法按当前资料版本定位。');
-    if (evidenceKind({ excerpt: cited.excerpt, url: material.sourceUrl || material.webProvenance?.sourceUrl }) === 'video-page') {
-      fail('VIDEO_SOURCE_UNREAD', '「' + point.title + '」只有视频网页信息。请在备课空间补充文字依据，再起草蓝图。');
+    if (['video-page', 'image-page'].includes(evidenceKind({ excerpt: cited.excerpt, url: material.sourceUrl || material.webProvenance?.sourceUrl }))) {
+      fail('VIDEO_SOURCE_UNREAD', '「' + point.title + '」的来源缺少文字正文。请在备课空间补充文字依据，再起草蓝图。');
     }
     if (material.materialUnderstanding?.exclusions?.some(item => item.locator === cited.locator && item.chunkHash === cited.chunkHash)) {
       fail('CITATION_EXCLUDED', '该段包含尚未采用的冲突依据，请选择其他已确认片段。');
