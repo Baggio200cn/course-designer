@@ -51,8 +51,8 @@ async function main() {
   require('../src/main/ipc/v2/schedule.handlers').register(ipc, deps);
   const basis = phase => ({ notebookId: notebook.id, phase });
   const read = async phase => (await send('getTeacherConversation', basis(phase))).data;
-  const submit = async (phase, key, message, previous) => {
-    const result = await send('sendTeacherConversation', { ...basis(phase), key, message, expectedRevision: previous.revision, expectedStamp: previous.stamp });
+  const submit = async (phase, key, message, previous, extra = {}) => {
+    const result = await send('sendTeacherConversation', { ...basis(phase), key, message, expectedRevision: previous.revision, expectedStamp: previous.stamp, ...extra });
     assert(result.success, result.error);
     return result.data;
   };
@@ -85,10 +85,25 @@ async function main() {
   assert.equal(source.lesson.visualDirection, '用两份公告对照与时间轴。');
   assert.equal(source.lesson.points[0].title, '定位原文');
   const fresh = await submit('blueprint', 'blue-revise-02', '保留两节课', await read('blueprint'));
+  const beforeQuestion = calls;
+  const reply = await submit('blueprint', 'blue-evidence-01',
+    '你这个是什么意思，素材文本内容就是这些吗？知识点在哪里？', fresh, { screenshotText: '图中有课次、活动和所引用的片段。' });
+  assert.equal(calls, beforeQuestion, 'checking sources does not regenerate the schedule');
+  const answer = reply.turns.at(-1);
+  assert.equal(answer.status, 'ready');
+  assert.equal(answer.result.evidenceQuestion, true);
+  assert.match(answer.result.reply, /知识点与依据/);
+  assert.equal(answer.result.schedule.teachingPlan.totalMinutes, 90);
+  assert.equal(answer.screenshotText, '图中有课次、活动和所引用的片段。');
+  const evidence = require('../src/shared/blueprint-evidence');
+  const footer = '国家应急广播 >科普动画 遇雷电天气时的应急避险技巧 国家应急广播网版权所有，未经书面授权禁止使用';
+  assert.equal(evidence.evidenceKind({excerpt:footer}), 'video-page');
+  assert.equal(evidence.evidenceKind({excerpt:'编号：F03；课程名称：试点课；小学：✓'}), 'catalog');
+  assert.equal(evidence.evidenceKind({excerpt:'原文给出具体教学要点。版权所有。'}), 'excerpt');
   await require('../src/main/services/course-material-write.service').append(db, notebook.id, {
     id: 'new', fileName: '补充资料.md', tags: ['content'], text: '课后需填一份独立核对单。',
   });
-  assert.equal((await confirm('blueprint', fresh)).code, 'CONVERSATION_CHANGED');
+  assert.equal((await confirm('blueprint', reply)).code, 'CONVERSATION_CHANGED');
   const boundary = require('../src/main/services/teacher-conversation.service');
   await assert.rejects(boundary.read(other, basis('prep')), { code: 'NOT_FOUND' });
   console.log('PASS teacher conversation: confirmed prerequisites, source-backed prep, whole-course teaching plan, multi-turn retry, replay, revision conflict, tenant isolation and downstream read.');

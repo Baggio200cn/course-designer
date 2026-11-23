@@ -3,6 +3,7 @@
 const { fingerprint } = require('./course-material-write.service');
 const { deriveTags } = require('./material-library.service');
 const { chunksOf } = require('./material-understanding.service');
+const { evidenceKind, videoUrl } = require('../../shared/blueprint-evidence');
 const { bindToSchedule } = require('./teaching-plan-contract.service');
 
 async function draft({ notebook, handoff, instruction, previousOutline, screenshotText, client }) {
@@ -26,14 +27,15 @@ async function draft({ notebook, handoff, instruction, previousOutline, screensh
   const planIds = plan && new Set([plan.selectionId, ...plan.supplements.map(item => item.materialId)]);
   const evidence = [];
   for (const material of materials) {
+    if (videoUrl(material.sourceUrl || material.webProvenance?.sourceUrl)) continue;
     if ((approvedIds && !approvedIds.has(String(material.id))) || (planIds && !planIds.has(material.id)) || material.materialIntakeReview?.excluded ||
         material.webProvenance?.classification === 'industry-context' || !deriveTags(material).includes('content')) continue;
     const excluded = new Set((material.materialUnderstanding?.exclusions || []).map(item => item.chunkHash));
     for (const source of chunksOf(material).chunks) {
-      if (!excluded.has(source.chunkHash)) evidence.push({ source, name: material.fileName });
+      if (!excluded.has(source.chunkHash) && evidenceKind(source) !== 'video-page') evidence.push({ source, name: material.fileName });
     }
   }
-  if (!evidence.length) throw Error('请先在备课助手中采用至少一份用于讲授的可读资料。');
+  if (!evidence.length) throw Error('请先在备课助手中采用至少一份可核对的文字资料。视频标题和版权信息不能作为讲授依据。');
   const provided = evidence.map(({ source, name }, index) => ({ number: index + 1, name, excerpt: source.excerpt }));
   const teacherDecisions = materials.filter(material => !material.materialIntakeReview?.excluded).flatMap(material =>
     Object.values(material.teachingConflictChoices || {}).flatMap(choice => {

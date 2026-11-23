@@ -7,6 +7,7 @@ const { append, withNotebookLock } = require('./course-material-write.service');
 const { chunksOf } = require('./material-understanding.service');
 const { invokeHandler } = require('../ipc/_invoke');
 const web = require('./normalized-web-material.service');
+const { videoUrl, evidenceKind } = require('../../shared/blueprint-evidence');
 const TYPE = 'preparation_source_reading';
 const CHANNEL = 'v2:readPreparationSource';
 const IMAGE = /\.(png|jpe?g|webp)$/i;
@@ -89,6 +90,7 @@ async function start(db, payload, queue) {
   let inputs;
   if (payload.sourceUrl) {
     const url = web.canonicalUrl(payload.sourceUrl);
+    if (videoUrl(url)) throw Error('这个链接是视频页面。请换成有正文的网页，或上传已有字幕或文字稿。');
     inputs = [{ key: 'url:' + url, sourceUrl: url, name: url }];
   } else if (payload.filePath) {
     const name = clean(payload.name, 300);
@@ -167,9 +169,11 @@ async function parseSource(db, notebookId, data) {
       issues: ['使用教师提供的正文快照，网页完整性尚未核对。'],
       webProvenance: { sourceUrl: data.sourceUrl, sourceAcquisition: 'teacher-provided-snapshot',
         classification: 'industry-context', extraction: { state: 'unknown', networkRead: false } } };
+    if (videoUrl(data.sourceUrl)) throw Error('这个链接是视频页面。请补充字幕或有正文的网页。');
     const response = await require('./web-extractor.service').extractFromUrl(data.sourceUrl, { publicOnly: true, fullText: true });
     if (!response?.success) throw Error(response?.error || '网页正文读取失败。');
     const body = response.data;
+    if (evidenceKind({ excerpt: body.text, url: body.url || data.sourceUrl }) === 'video-page') throw Error('网页只提供视频信息，请补充字幕或有正文的网页。');
     return { text: String(body.markdown || body.text || ''), accessedAt: new Date().toISOString(),
       sourceUrl: data.sourceUrl, webProvenance: { sourceUrl: data.sourceUrl, resolvedUrl: body.url,
         sourceAcquisition: 'public-web-extraction', classification: 'industry-context', extraction: body.extraction },

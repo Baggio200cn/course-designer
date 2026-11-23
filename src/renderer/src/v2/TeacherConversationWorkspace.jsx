@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import PreparationSourceReading, { SourceLink } from './PreparationSourceReading';
 import { ScreenshotAttachment, ScreenshotObservation, useConversationScreenshot } from './ConversationScreenshot';
+import blueprintEvidence from '../../../shared/blueprint-evidence';
 import './teacher-conversation.css';
 
+const { evidenceKind, evidenceLabels } = blueprintEvidence;
 const phaseLabels = { prep: '备课助手', blueprint: '课程蓝图助手' };
 const activityNames = { explain: '讲解', demonstrate: '示范', practice: '练习', review: '复核', buffer: '机动' };
 function Schedule({ schedule }) {
@@ -10,14 +12,23 @@ function Schedule({ schedule }) {
   const points = new Map((plan.points || []).map(point => [point.id, point]));
   return <>
     <p className="yk-conversation-muted">{schedule.schedule.length} 节 · {plan.totalMinutes || schedule.schedule.reduce((sum, row) => sum + Number(row.durationMinutes || 0), 0)} 分钟</p>
+    {points.size > 0 && <section className="yk-conversation-card" aria-label="知识点与依据">
+      <h3>知识点与依据（{points.size} 项）</h3>
+      {[...points.values()].map(point => {
+        const kind = evidenceKind(point.source);
+        return <details key={point.id}>
+          <summary>{point.title} · {evidenceLabels[kind]}</summary>
+          {point.objective && <p>{point.objective}</p>}
+          {kind === 'excerpt' && <blockquote>{point.source.excerpt}</blockquote>}
+          {kind === 'video-page' && <p>请补充可核验的字幕、转写稿或权威文字资料。</p>}
+        </details>;
+      })}
+    </section>}
     {schedule.schedule.map((row, index) => <details key={row.session} className="yk-conversation-card" open={index === 0}>
       <summary>第 {row.session} 节 · {row.content} · {row.durationMinutes} 分钟</summary>
       {(plan.lessons?.[index]?.activities || []).map((item, activityIndex) => <div key={activityIndex}>
         <b>{activityNames[item.kind] || item.kind} · {item.minutes} 分钟</b>
-        {(item.pointIds || []).map(id => <details key={id}>
-          <summary>{points.get(id)?.title}</summary>
-          <blockquote>{points.get(id)?.source?.excerpt}</blockquote>
-        </details>)}
+        {(item.pointIds || []).map(id => <p key={id}>{points.get(id)?.title}</p>)}
         {item.evidence && <p>学员交付：{item.evidence}</p>}
       </div>)}
     </details>)}
@@ -110,7 +121,8 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
   const useConfirmed = state?.confirmed && (confirmed || !current);
   const draft = useConfirmed ? state.confirmed.content.preparationHandoff : result?.draft;
   const schedule = useConfirmed ? state.confirmed.content : result?.schedule;
-  const allowConfirm = !busy && !working && !confirmed && current?.current && current?.id === latest?.id &&
+  const unreadVideo = schedule?.teachingPlan?.points?.some(point => evidenceKind(point.source) === 'video-page');
+  const allowConfirm = !unreadVideo && !busy && !working && !confirmed && current?.current && current?.id === latest?.id &&
     (phase === 'prep' ? draft?.goal && draft?.audience && draft?.boundaries && draft.totalHours > 0 && draft.minutesPerHour > 0 &&
       (!result?.work || (result.work.directoryUse && result.work.levels.length * draft.hoursPerSession === draft.totalHours)) : schedule);
   const phaseReady = phase === 'prep' || state?.prepReady;
@@ -180,13 +192,13 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
           <p className="teacher-bubble">{turn.message}{turn.screenshotText && <small> · 截图</small>}</p>
           {turn.result?.reply && <p className="assistant-bubble">{turn.result.reply}</p>}
           {turn.status === 'failed' && <div className="assistant-bubble">
-            <p>{turn.error} 上一份交付仍可查看。</p>
+            <p>{turn.error} {current ? '上一份交付仍可查看。' : '可在修正要求后重试。'}</p>
             {turn === latest && turn.current && <button className="v2-btn" disabled={busy} onClick={() => send(turn.message, turn)}>重试这轮</button>}
             {turn.jobId && <small>任务 #{turn.jobId}</small>}
           </div>}
         </React.Fragment>)}
         {busy === 'send' && message.trim() && latest?.message !== message && <p className="teacher-bubble">{message}</p>}
-        {(busy === 'send' || working) && <p role="status" className="assistant-bubble">正在处理这轮，右侧保留上一份交付。</p>}
+        {(busy === 'send' || working) && <p role="status" className="assistant-bubble">{screenshot.reading ? '正在识别截图…' : current ? '正在处理这轮，右侧保留上一份交付。' : '正在处理这轮…'}</p>}
       </div>
       {error && <p role="alert" className="yk-conversation-error">{error}</p>}
       <form className="yk-conversation-compose" onSubmit={event => { event.preventDefault(); send(message, null, true); }}>
@@ -219,6 +231,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
           <Schedule schedule={schedule} /> : <p className="yk-conversation-muted">发送要求后，这里会显示交付稿。</p>}
       </div>
       <footer>
+        {unreadVideo && <p role="status">有知识点只引用了视频网页。请回备课空间补足文字依据，再确认蓝图。</p>}
         {allowConfirm && <button className="v2-btn v2-btn-primary" onClick={approve}>{phase === 'prep' ? '确认备课稿' : '确认蓝图'}</button>}
         {useConfirmed && onNext && (phase === 'blueprint' || state.prepReady) &&
           <button className="v2-btn v2-btn-primary" onClick={onNext}>{phase === 'prep' ? '交给课程蓝图' : '进入课次制作'}</button>}

@@ -3,6 +3,7 @@
 const { fingerprint } = require('./course-material-write.service');
 const { chunksOf } = require('./material-understanding.service');
 const { deriveTags } = require('./material-library.service');
+const { evidenceKind } = require('../../shared/blueprint-evidence');
 const { createHash } = require('node:crypto');
 const { isArtifactConfirmed } = require('../v2/contracts');
 const { version } = require('./artifact-revision.service');
@@ -56,6 +57,9 @@ function confirmPoints(materials, input) {
     if (!indexes.has(materialId)) indexes.set(materialId, chunksOf(material).chunks);
     const cited = indexes.get(materialId).find(c => c.locator === source.locator && c.chunkHash === source.chunkHash);
     if (!cited) fail('CITATION_CHANGED', '该知识点的出处无法按当前资料版本定位。');
+    if (evidenceKind({ excerpt: cited.excerpt, url: material.sourceUrl || material.webProvenance?.sourceUrl }) === 'video-page') {
+      fail('VIDEO_SOURCE_UNREAD', '「' + point.title + '」只有视频网页信息。请在备课空间补充文字依据，再起草蓝图。');
+    }
     if (material.materialUnderstanding?.exclusions?.some(item => item.locator === cited.locator && item.chunkHash === cited.chunkHash)) {
       fail('CITATION_EXCLUDED', '该段包含尚未采用的冲突依据，请选择其他已确认片段。');
     }
