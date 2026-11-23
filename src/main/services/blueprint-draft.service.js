@@ -3,7 +3,7 @@
 const { fingerprint } = require('./course-material-write.service');
 const { deriveTags } = require('./material-library.service');
 const { chunksOf } = require('./material-understanding.service');
-const { evidenceKind, videoUrl } = require('../../shared/blueprint-evidence');
+const { evidenceKind, nonTextUrl } = require('../../shared/blueprint-evidence');
 const { bindToSchedule } = require('./teaching-plan-contract.service');
 
 async function draft({ notebook, handoff, instruction, previousOutline, screenshotText, client }) {
@@ -27,7 +27,7 @@ async function draft({ notebook, handoff, instruction, previousOutline, screensh
   const planIds = plan && new Set([plan.selectionId, ...plan.supplements.map(item => item.materialId)]);
   const evidence = [];
   for (const material of materials) {
-    if (videoUrl(material.sourceUrl || material.webProvenance?.sourceUrl)) continue;
+    if (nonTextUrl(material.sourceUrl || material.webProvenance?.sourceUrl)) continue;
     if ((approvedIds && !approvedIds.has(String(material.id))) || (planIds && !planIds.has(material.id)) || material.materialIntakeReview?.excluded ||
         material.webProvenance?.classification === 'industry-context' || !deriveTags(material).includes('content')) continue;
     const excluded = new Set((material.materialUnderstanding?.exclusions || []).map(item => item.chunkHash));

@@ -9,8 +9,17 @@ function videoUrl(value) {
   } catch (_) { return false; }
 }
 
+function nonTextUrl(value) {
+  if (videoUrl(value)) return true;
+  try {
+    const url = new URL(value);
+    return /(^|\.)cneb\.gov\.cn$/i.test(url.hostname) && /\/shushuoyingji\//i.test(url.pathname);
+  } catch (_) { return false; }
+}
+
 function evidenceKind(source) {
   if (videoUrl(source?.url || source?.sourceUrl)) return 'video-page';
+  if (nonTextUrl(source?.url || source?.sourceUrl)) return 'image-page';
   if (!source?.excerpt) return 'none';
   const excerpt = source.excerpt.trim();
   const footer = /(国家应急广播网版权所有|未经书面授权禁止使用|授权联系电话|网上传播视听节目许可证号|京ICP备)/u.exec(excerpt);
@@ -22,9 +31,10 @@ function evidenceKind(source) {
 
 const evidenceLabels = Object.freeze({
   'video-page': '视频正文未读取 · 当前只有标题与版权信息',
+  'image-page': '图解正文未读取 · 需要可核对的文字资料',
   catalog: '目录只说明选题与适用学段',
   excerpt: '已有文字片段 · 需核对能否支撑本知识点',
   none: '教学依据待补充',
 });
 
-module.exports = { evidenceKind, evidenceLabels, videoUrl };
+module.exports = { evidenceKind, evidenceLabels, videoUrl, nonTextUrl };
