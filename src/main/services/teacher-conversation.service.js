@@ -7,6 +7,7 @@ const { chunksOf } = require('./material-understanding.service');
 const { invokeHandler } = require('../ipc/_invoke');
 
 const screenshot = require('./conversation-screenshot.service');
+const { evidenceKind } = require('../../shared/blueprint-evidence');
 const TYPE = 'teacher_conversation_turn';
 const phaseInfo = { prep: { stage: 'material', name: '备课' }, blueprint: { stage: 'schedule', name: '课程蓝图' } };
 const toolkits = {
@@ -131,7 +132,9 @@ async function preparation(c, message, previous, dependencies) {
   };
   if (work) {
     const count = workService.sessionCount(work);
-    let supplements = work.supplements || [];
+    const previousSupplements = work.supplements || [];
+    let supplements = previousSupplements.filter(source => evidenceKind(source) === 'excerpt');
+    if (supplements.length !== previousSupplements.length) { work.supplements = supplements; work.search = null; }
     if (work.needsSearch && (!work.search || (!supplements.length && /搜索|素材链接|重试/.test(message)))) {
       const search = dependencies.searchPreparationSources || require('./preparation-public-search.service').search;
       supplements = await search(work.course.title).catch(() => []);
@@ -256,9 +259,28 @@ async function call(channel, payload) {
   return result.data;
 }
 
+function queryBlueprintEvidence(message, schedule) {
+  if (!/(知识点.{0,10}(在哪|哪里|有哪些|是什|怎么找)|素材.{0,14}(就是这些|有哪|是什)|版权页|视频.{0,6}(正文|字幕|转写)|出处.{0,10}(在哪|哪里)|依据.{0,12}(在哪|是什么|够不够))/u.test(message) ||
+      /(?:请|帮我|我要|麻烦|需要你|请你).{0,10}(?:修改|重排|重做|改成|调整|重新生成)|(?:改成|调整为|重排|重新排课|重新起草)/u.test(message)) return null;
+  const points = schedule?.teachingPlan?.points;
+  if (!points?.length) return { reply: '当前还没有可核对的知识点清单。请先确认备课资料，再起草课程蓝图。', evidenceQuestion: true };
+  const types = points.map(point => evidenceKind(point.source));
+  const videos = types.filter(kind => kind === 'video-page').length;
+  const catalog = types.filter(kind => kind === 'catalog').length;
+  const reply = [
+    '目前排进蓝图的 ' + points.length + ' 项知识点列在右栏「知识点与依据」，点开可看学习目标和对应片段。',
+    videos ? '其中 ' + videos + ' 项只挂到了视频标题和版权信息，驭课还没有读到这些视频的正文，不能用这些片段证明具体动作或规范。' : '',
+    catalog ? '另有 ' + catalog + ' 项只引用了目录，目录只能说明选题和适用学段。' : '',
+    videos ? '需要补充官方字幕、经授权的转写稿，或相应的权威文字资料，再复核这些知识点。' : '',
+  ].filter(Boolean).join('');
+  return { reply, evidenceQuestion: true, schedule };
+}
+
 async function blueprint(c, message, previous, { id, screenshotText }) {
   if (!c.prep) fail('PREPARATION_REQUIRED', '请先确认备课稿，再与蓝图助手排课。');
   const current = previous?.schedule || c.schedule?.content;
+  const explanation = queryBlueprintEvidence(message, current);
+  if (explanation) return explanation;
   const previousOutline = current?.schedule?.map((row, index) => {
     const lesson = current.teachingPlan?.lessons?.[index];
     return [row.session, row.content, row.durationMinutes,
@@ -279,7 +301,7 @@ const registered = {
       const workService = require('./preparation-work.service');
       if (!work.directoryUse || !work.goals?.length || !workService.sessionCount(work) ||
         workService.sessionCount(work) !== work.levels.length) fail('PREPARATION_INCOMPLETE', '请先确认目录用途，并核对各学段目标和课次数。');
-      const approved = (work.supplements || []).filter(source => choices.supplementIds.includes(source.id));
+      const approved = (work.supplements || []).filter(source => choices.supplementIds.includes(source.id) && evidenceKind(source) === 'excerpt');
       const current = c.notebook.courseMaterials || [];
       const scopeMaterial = current.find(material => material.id === work.course.materialId && !material.materialIntakeReview?.excluded);
       if (!scopeMaterial) fail('CONVERSATION_CHANGED', '目录已变化，请重新选择。');

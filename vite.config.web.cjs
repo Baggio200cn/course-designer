@@ -27,6 +27,6 @@ module.exports = defineConfig({
   root: './src/renderer',
   base: BASE + '/',
   build: { outDir: '../../dist/web', emptyOutDir: true,
-    commonjsOptions: { include: [/node_modules/, /reference-theme\.js$/, /ppt-visual-review\.js$/, /lesson-visual-plan\.js$/, /batch-lesson-context\.js$/, /image-order-policy\.js$/, /diagram-renderer\.service\.js$/, /slide-point-plan\.js$/, /lecture-notes\.js$/] },
+    commonjsOptions: { include: [/node_modules/, /reference-theme\.js$/, /ppt-visual-review\.js$/, /lesson-visual-plan\.js$/, /blueprint-evidence\.js$/, /batch-lesson-context\.js$/, /image-order-policy\.js$/, /diagram-renderer\.service\.js$/, /slide-point-plan\.js$/, /lecture-notes\.js$/] },
   },
 });

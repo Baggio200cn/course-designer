@@ -34,6 +34,8 @@ function selections(payload) {
   if (!['primary', 'reprint'].includes(sourceNature)) fail('BAD_SOURCE_NATURE', '请选择原始发布或转载／译文来源。');
   return { lessonScope: [...new Set(lessonScope)].sort((a, b) => a - b), courseTags, tags, sourceNature };
 }
+const { evidenceKind, videoUrl } = require('../../shared/blueprint-evidence');
+
 async function preview(db, payload, extractor = require('./web-extractor.service')) {
   const notebookId = Number(payload.notebookId);
   const book = await load(db, notebookId);
@@ -45,6 +47,7 @@ async function preview(db, payload, extractor = require('./web-extractor.service
   // All network access remains in the existing public-only extractor. It pins
   // public DNS destinations and checks every redirect; no browser/Jina fallback.
   const snapshot = payload.importMode === 'teacher-snapshot';
+  if (!snapshot && videoUrl(url)) fail('VIDEO_SOURCE_UNREAD', '请导入有正文的网页，或粘贴可用的字幕和文字稿。');
   if (payload.providedText != null && !snapshot) fail('BAD_IMPORT_MODE', '粘贴正文需要明确选择正文快照导入方式。');
   if (payload.importMode && !['teacher-snapshot', 'public-web'].includes(payload.importMode)) fail('BAD_IMPORT_MODE', '网页导入方式无效。');
   if (snapshot && (typeof payload.providedText !== 'string' || !payload.providedText.trim())) fail('EMPTY_SOURCE', '请粘贴需要保存的正文快照。');
@@ -55,6 +58,7 @@ async function preview(db, payload, extractor = require('./web-extractor.service
   if (!response?.success) fail('EXTRACTION_FAILED', response?.error || '网页正文未读取成功，请换公开来源或上传原文。');
   const body = response.data || {};
   const text = String(body.markdown || body.text || '').trim();
+  if (!snapshot && evidenceKind({ excerpt: text, url: body.url || url }) === 'video-page') fail('VIDEO_SOURCE_UNREAD', '该页是视频页面，请导入有正文的网页。');
   if (!text) fail('EMPTY_SOURCE', '没有读取到网页主文，尚未保存资料。');
   if (text.length > 500000) fail('SOURCE_TOO_LARGE', '提取结果超过全文保存容量，请上传所需章节；本次未静默截断。');
   const extraction = body.extraction || { scope: 'extracted-main-body', state: 'unknown', truncated: null, verifiedAgainstOriginalPublication: false };
