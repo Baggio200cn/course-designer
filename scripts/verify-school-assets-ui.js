@@ -6,6 +6,8 @@ const assert = require('assert/strict');
 const { chromium } = require('playwright-core');
 const ROOT = path.resolve(__dirname, '..');
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'yuke-school-assets-ui-'));
+// Snap Chromium and Node see different /tmp directories on the acceptance server.
+const downloadsPath = process.platform === 'linux' ? fs.mkdtempSync(path.join(os.homedir(), 'yuke-school-ui-downloads-')) : undefined;
 const PORT = 10200 + Math.floor(Math.random() * 300), BASE = `http://127.0.0.1:${PORT}/yuke`;
 let server, browser, logs = '';
 const errors = [];
@@ -18,14 +20,29 @@ async function login(code) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
   const page = await context.newPage(); page.on('pageerror', e => errors.push(e.message));
   await page.goto(BASE + '/login.html'); await page.fill('#code', code); await page.click('#go');
-  await page.locator('.yk-home-hero, [data-testid="wb-root"]').first().waitFor();
+  try {
+    await page.locator('.yk-home-hero, [data-testid="wb-root"]')
+      .or(page.getByRole('button', { name: '成果与共享', exact: true })).first().waitFor();
+  } catch (error) {
+    await page.screenshot({ path: path.join(DATA, code + '-login-failure.png') });
+    const visible = (await page.locator('body').innerText()).replaceAll(code, '[测试账号]').trim().slice(0, 240);
+    throw new Error('教师首页未加载。' + new URL(page.url()).pathname + '，界面文字：' + visible, { cause: error });
+  }
   return page;
 }
 async function library(page) {
-  await page.waitForSelector('.yk-card:not(.yk-card-new), [data-testid="wb-root"]');
-  if (!(await page.getByTestId('wb-root').count())) await page.locator('.yk-card:not(.yk-card-new)').first().click();
-  await page.getByTestId('wb-course-review').click();
-  await page.getByRole('dialog', { name: '变更与验收', exact: true }).getByRole('button', { name: '校本共享库', exact: true }).click();
+  const direct = page.getByRole('button', { name: '成果与共享', exact: true });
+  try {
+    await page.locator('.yk-card:not(.yk-card-new), [data-testid="wb-root"]').or(direct).first().waitFor();
+  } catch (error) {
+    const courses = await ipc(page, 'notebook:getAll', null);
+    throw new Error('打开校本库前未找到课程卡片。课程接口返回 ' +
+      JSON.stringify({ success: courses?.success, count: courses?.data?.length, error: courses?.error }), { cause: error });
+  }
+  const cards = page.locator('.yk-card:not(.yk-card-new)');
+  if (await cards.first().isVisible()) await cards.first().click();
+  await direct.or(page.getByTestId('wb-course-review')).first().click();
+  await page.getByTestId('course-review-overview').getByRole('button', { name: '校本共享库', exact: true }).click();
   return page.getByRole('region', { name: '校本共享库', exact: true });
 }
 async function main() {
@@ -61,7 +78,7 @@ async function main() {
   let up = false;
   for (let i = 0; i < 60; i++) { try { up = (await fetch(BASE + '/healthz', { signal: AbortSignal.timeout(1000) })).ok; } catch (_) {} if (up) break; await new Promise(r => setTimeout(r, 500)); }
   assert(up, 'temporary server starts');
-  browser = await chromium.launch({ executablePath: require('../src/server/browser-shim').findChromium(), headless: true });
+  browser = await chromium.launch({ executablePath: require('../src/server/browser-shim').findChromium(), headless: true, downloadsPath });
   const admin = await login('SHARE-ADMIN'); await admin.goto(BASE + '/admin');
   await admin.locator('#teaching-auth summary').click();
   await admin.locator('#ta-summary').filter({ hasText: '0 个学校共享库' }).waitFor();
@@ -93,7 +110,7 @@ async function main() {
   await fields.selectOption(await fields.locator('option').filter({ hasText: '可共享的合成类比正文' }).getAttribute('value'));
   await lib.getByLabel('成果标题', { exact: true }).fill('合成类比共享');
   await lib.getByLabel('适用范围与局限', { exact: true }).fill('仅用于软件隔离验证，不作为真实课程依据。');
-  const teacherDialog = teacher.getByRole('dialog', { name: '变更与验收', exact: true });
+  const teacherDialog = teacher.getByTestId('course-review-overview');
   async function keepDraft(page, action) {
     const prompt = page.waitForEvent('dialog'), click = action();
     const ask = await prompt;
@@ -104,7 +121,7 @@ async function main() {
   await keepDraft(teacher, () => teacher.keyboard.press('Escape'));
   assert.equal(await lib.getByLabel('成果标题', { exact: true }).inputValue(), '合成类比共享');
   assert(await lib.getByRole('button', { name: '提交校内审核', exact: true }).isDisabled());
-  await lib.getByLabel('我已核对上述文字，有权提交给本校审核与共享。', { exact: true }).check();
+  await lib.getByLabel('我已核对标题、用途和正文，完成脱敏，并有权提交给本校审核与共享。', { exact: true }).check();
   await lib.getByRole('button', { name: '提交校内审核', exact: true }).click();
   await lib.getByRole('article', { name: '共享成果：合成类比共享' }).waitFor();
   const peerLib = await library(peer);
@@ -170,13 +187,21 @@ async function main() {
   await peerLib.getByRole('button', { name: '刷新共享库', exact: true }).click();
   await peerLib.getByRole('alert').waitFor();
   await peer.screenshot({ path: path.join(DATA, 'school-access-revoked.png') });
-  await peer.getByRole('dialog', { name: '变更与验收', exact: true }).getByRole('button', { name: '关闭', exact: true }).click();
+  await peer.getByTestId('course-review-overview').getByRole('button', { name: '关闭', exact: true }).click();
   // Raw API fixture edits above simulate another tab; establish a fresh page
   // before testing a new concurrent edit against that page's loaded version.
   await peer.reload();
-  await peer.getByTestId('wb-root').waitFor();
-  await peer.getByTestId('wb-tab-course').click();
-  await peer.getByTestId('wb-course-material').click();
+  const materials = peer.getByText('资料清单与原文核对', { exact: true });
+  const workbench = peer.getByTestId('wb-root');
+  await materials.or(workbench).first().waitFor();
+  if (await materials.isVisible()) await materials.click();
+  else {
+    await peer.getByTestId('wb-tab-course').click();
+    await peer.getByTestId('wb-course-material').click();
+  }
+  await peer.getByRole('button', { name: /^2 (助手理解|核对用途)$/ }).click();
+  const manual = peer.getByText('按需查看原文，或手动调整资料用途', { exact: true });
+  if (await manual.isVisible()) await manual.click();
   const row = peer.locator('li').filter({ has: peer.locator('select') }).filter({ hasText: '老师调整参考名称' }).first();
   try { await row.locator('select').waitFor({ timeout: 10000 }); }
   catch (error) {
@@ -260,4 +285,5 @@ async function main() {
 }
 main().catch(e => { console.error(e); console.error(logs.slice(-5000)); process.exitCode = 1; }).finally(async () => {
   if (browser) await browser.close(); if (server) server.kill(); fs.writeFileSync(path.join(DATA, 'server.log'), logs);
+  if (downloadsPath) fs.rmSync(downloadsPath, { recursive: true, force: true });
 });

@@ -87,12 +87,12 @@ function Library({ api, notebookId, organizationId, inventory, leaveGuard }) {
         {sourceLoading && <p role="status">读取可选择的文字…</p>}
         {options && <><label>只提交这段文字<select aria-label="只提交这段文字" value={field} onChange={e => { setField(e.target.value); setConsent(false); }}><option value="">请选择段落</option>{options.fields.map((f, i) => <option key={i} value={i}>{i + 1}. {f.label} · {f.text.slice(0, 42)}</option>)}</select></label>
           {selected && <div className="school-assets-text" aria-label="待提交原文">{selected.text}</div>}
-          <label>成果标题<input maxLength={160} value={title} onChange={e => setTitle(e.target.value)} /></label>
-          <label>适用范围与局限<textarea aria-label="适用范围与局限" maxLength={2000} rows={3} value={purpose} onChange={e => setPurpose(e.target.value)} placeholder="说明适用的课程、学生与使用条件，以及不能据此推断的内容。" /></label>
-          <label className="school-assets-consent"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />我已核对上述文字，有权提交给本校审核与共享。</label>
+          <label>成果标题<input maxLength={160} value={title} onChange={e => { setTitle(e.target.value); setConsent(false); }} /></label>
+          <label>适用范围与局限<textarea aria-label="适用范围与局限" maxLength={2000} rows={3} value={purpose} onChange={e => { setPurpose(e.target.value); setConsent(false); }} placeholder="说明适用的课程、学生与使用条件，以及不能据此推断的内容。" /></label>
+          <label className="school-assets-consent"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />我已核对标题、用途和正文，完成脱敏，并有权提交给本校审核与共享。</label>
           <p>提交的是此刻的文字副本，原课程以后修改不会自动覆盖它。共享记录保留至提交后三个月，到期不再开放。</p>
           <button className="wb-btn" type="button" disabled={!selected || !title.trim() || !purpose.trim() || !consent} onClick={() => act(async () => {
-            await result(api.schoolAssetSubmitV2({ organizationId, notebookId, artifactId: Number(artifactId), fingerprint: options.fingerprint, path: selected.path, title, purpose, sharingConfirmed: consent }));
+            await result(api.schoolAssetSubmitV2({ organizationId, notebookId, artifactId: Number(artifactId), fingerprint: options.fingerprint, path: selected.path, title, purpose, sharingConfirmed: consent, redactionConfirmed: consent }));
             if (live.current) { setArtifactId(''); setOptions(null); setTitle(''); setPurpose(''); setConsent(false); }
           }, '已提交校内审核。审核通过后，本校获授权老师才能看到。')}>提交校内审核</button>
         </>}

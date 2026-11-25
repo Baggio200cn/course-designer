@@ -1,6 +1,13 @@
 'use strict';
 // Disposable real database transactions; no private courses or model calls.
-process.env.YUKE_PG_URL = 'pglite://memory';
+if (process.env.YUKE_ISOLATED_SCHOOL_DB === '1') {
+  const url = new URL(process.env.YUKE_PG_URL);
+  if (url.pathname !== '/yuke_school_test' || !url.searchParams.get('host')?.startsWith('/tmp/yuke-school-db-')) {
+    throw Error('学校试点回归仅允许使用专用临时数据库');
+  }
+} else {
+  process.env.YUKE_PG_URL = 'pglite://memory';
+}
 const assert = require('assert/strict');
 const pg = require('../src/main/database/pg/client');
 const Pg = require('../src/main/database/db-pg');
@@ -17,14 +24,18 @@ async function main() {
   await rejects(() => service.list(outsider, { organizationId: 'school-a' }), 'FORBIDDEN');
   await rejects(() => service.provisionMember('platform-admin', { organizationId: 'school-a', tenant: teacher.tenant, role: 'admin', active: true, expectedRevision: 0 }), 'CHANGED');
   const nb = await teacher.createNotebook({ name: '私有课程', school: '共享测试学校' });
-  const a = await teacher.createArtifact({ notebookId: nb.id, type: 'lecture_final', stage: 'lecture', metadata: { lessonNumber: 1 }, content: { finalScript: '这是隔离测试使用的完整讲稿正文，不属于真实教师课程资料。'.repeat(8), text: '可以共享的教学类比。', privateNote: '不提交的私人段落', metadata: { secret: 'NEVER_SHARE' } }, confirmed: true, status: 'confirmed' });
+  const a = await teacher.createArtifact({ notebookId: nb.id, type: 'lecture_final', stage: 'lecture', metadata: { lessonNumber: 1 }, content: { finalScript: '这是隔离测试使用的完整讲稿正文，不属于真实教师课程资料。'.repeat(8) + ' 学号：SYNTHETIC2026', text: '可以共享的教学类比。', privateNote: '不提交的私人段落', metadata: { secret: 'NEVER_SHARE' } }, confirmed: true, status: 'confirmed' });
   const opts = await service.sourceOptions(teacher, { notebookId: nb.id, artifactId: a.id });
   assert(!JSON.stringify(opts).includes('NEVER_SHARE')); checks++;
   await rejects(() => service.sourceOptions(outsider, { notebookId: nb.id, artifactId: a.id }), 'NOT_FOUND');
-  const p = { organizationId: 'school-a', notebookId: nb.id, artifactId: a.id, fingerprint: opts.fingerprint, path: ['text'], title: '教学类比', purpose: '适用于入门解释；不代替专业定义。', sharingConfirmed: true };
+  const p = { organizationId: 'school-a', notebookId: nb.id, artifactId: a.id, fingerprint: opts.fingerprint, path: ['text'], title: '教学类比', purpose: '适用于入门解释；不代替专业定义。', sharingConfirmed: true, redactionConfirmed: true };
   await rejects(() => service.submit(teacher, { ...p, sharingConfirmed: false }), 'CONSENT_REQUIRED');
+  await rejects(() => service.submit(teacher, { ...p, redactionConfirmed: false }), 'REDACTION_REQUIRED');
+  await rejects(() => service.submit(teacher, { ...p, purpose: '学号：SYNTHETIC2026' }), 'REDACTION_REQUIRED');
+  await rejects(() => service.submit(teacher, { ...p, title: '学生姓名：虚构测试名' }), 'REDACTION_REQUIRED');
   await rejects(() => service.submit(teacher, { ...p, fingerprint: 'stale' }), 'CHANGED');
   await rejects(() => service.submit(teacher, { ...p, path: ['metadata', 'secret'] }), 'BAD_ARGS');
+  await rejects(() => service.submit(teacher, { ...p, path: ['finalScript'] }), 'REDACTION_REQUIRED');
   const submission = await service.submit(teacher, p);
   assert.equal((await service.list(peer, { organizationId: 'school-a' })).items.length, 0); checks++;
   const r = (await service.list(reviewer, { organizationId: 'school-a' })).items[0];
@@ -99,8 +110,13 @@ async function main() {
   assert(![...handlers.keys()].some(key => /provision/i.test(key))); checks++;
   const denied = await handlers.get('v2:schoolAssetList')(null, { organizationId: 'school-a', tenant: reviewer.tenant, role: 'admin' });
   assert.equal(denied.code, 'FORBIDDEN'); checks++;
-  const events = (await pg.query('SELECT action FROM teaching_authorization_events')).rows;
+  const events = (await pg.query('SELECT actor,action,doc FROM teaching_authorization_events')).rows;
   assert(events.some(e => e.action === 'asset-reviewed')); checks++;
+  const approved = events.filter(e => e.action === 'asset-reviewed' && e.doc?.after === 'approved');
+  const submitted = events.filter(e => e.action === 'asset-submitted');
+  assert.equal(submitted.length,1); assert.equal(submitted[0].actor,teacher.tenant);
+  assert.equal(submitted[0].doc.redactionConfirmed,true); assert.equal(submitted[0].doc.sharingConfirmed,true);
+  assert(approved.some(e => e.actor===reviewer.tenant)); checks++;
   console.log(`PASS school assets: ${checks} checks; selected excerpt, explicit memberships, review separation, revocation, expiry; no AI calls.`);
 }
 main().catch(e => { console.error(e); process.exitCode = 1; }).finally(() => pg.closeAll());

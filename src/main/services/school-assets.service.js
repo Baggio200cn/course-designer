@@ -96,6 +96,7 @@ async function submit(db, p) {
   if (!positive(p.notebookId) || !positive(p.artifactId)) fail('BAD_ARGS', '请选择本课的一份成果。');
   const title = text(p.title, '成果标题', 160), purpose = text(p.purpose, '适用范围与局限', 2000);
   if (p.sharingConfirmed !== true) fail('CONSENT_REQUIRED', '请确认有权将所选文字提交本校共享审核。');
+  if (p.redactionConfirmed !== true) fail('REDACTION_REQUIRED', '请先核对标题、用途和正文，移除个人识别信息后再提交。');
   await ensure();
   return pg.transaction(async q => {
     await member(q, p.organizationId, tenant, roles, true);
@@ -107,6 +108,10 @@ async function submit(db, p) {
     const selected = fields(a.content).find(f => JSON.stringify(f.path) === JSON.stringify(p.path));
     if (!selected) fail('BAD_ARGS', '请选择可分享的正文段落。');
     const content = text(selected.text, '提交文字', 50000);
+    const shareableFields = [title, purpose, content];
+    const identifiable = /(?:学生姓名|学生手机号|学号|身份证号(?:码)?)[：:=]\s*(?!已脱敏|已隐去|匿名|\*|【已删除】)[\p{L}\d]{2,}|(?<!\d)1[3-9]\d{9}(?!\d)|(?<!\d)\d{17}[\dXx](?!\w)/u;
+    if (shareableFields.some(value => identifiable.test(value.normalize('NFKC'))))
+      fail('REDACTION_REQUIRED', '所选标题、用途或正文仍含疑似个人识别信息。请在原成果中脱敏并重新确认，或选择其他段落。');
     const doc = { title, purpose, content, source: { artifactId: a.id, notebookId: p.notebookId, stage: a.stage, path: selected.path, fingerprint: version(a) }, provenance: 'teacher-reviewed-artifact-excerpt', contentHash: hash(content) };
     // No indefinite retention exception: three calendar months, clamped to month end.
     const now = new Date(), expiry = new Date(now);
@@ -114,7 +119,7 @@ async function submit(db, p) {
     const last = new Date(Date.UTC(expiry.getUTCFullYear(), expiry.getUTCMonth() + 1, 0)).getUTCDate(); expiry.setUTCDate(Math.min(day, last));
     const id = crypto.randomUUID();
     await q('INSERT INTO school_asset_candidates(id,organization_id,author,status,doc,expires_at) VALUES ($1,$2,$3,$4,$5::jsonb,$6)', [id, p.organizationId, tenant, 'pending', JSON.stringify(doc), expiry.toISOString()]);
-    await audit(q, p.organizationId, tenant, 'asset-submitted', { id, contentHash: doc.contentHash, sourceFingerprint: doc.source.fingerprint });
+    await audit(q, p.organizationId, tenant, 'asset-submitted', { id, contentHash: doc.contentHash, sourceFingerprint: doc.source.fingerprint, redactionConfirmed: true, sharingConfirmed: true, reviewedFieldsHash: hash(shareableFields) });
     return { id, revision: 1, status: 'pending' };
   });
 }
