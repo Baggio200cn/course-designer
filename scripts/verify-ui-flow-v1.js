@@ -86,6 +86,8 @@ function staticChecks() {
   const NOT_RA = new Set([...machine.SEGMENT_KINDS, ...require(path.join(ROOT, 'src/main/services/teacher-prefs.service.js')).SOURCE_KINDS, 'flow', 'markReviewed', 'snapshotSample', 'computeOutcome', 'proposePrefs', 'recordPreference', 'unlockReport', 'cancelSegments', 'enqueueSegment']);
   const src = ['src/main/v2/course-flow-machine.js', 'src/main/v2/course-flow-segments.js', 'src/main/ipc/v2/course-flow.handlers.js'].map(read).join('\n');
   const kinds = [...new Set((src.match(/kind: '([a-z_]+)'/g) || []).map((m) => m.slice(7, -1)))].filter((k) => !NOT_RA.has(k));
+  const inlineMessage = /ra\.kind === 'review_blueprint' \? '([^']+)'/.exec(read(dir + '/CourseFlowShell.jsx'));
+  if (inlineMessage && inlineMessage[1].includes('已保存')) have.add('review_blueprint');
   const lack = kinds.filter((k) => !have.has(k));
   ok(kinds.length >= 8 && lack.length === 0, `等待态文案覆盖后端写出的 ${kinds.length} 种 required_action.kind（${kinds.join(' / ')}；缺：${lack.join(',') || '无'}）`);
   // D2（2026-09-30）
@@ -293,6 +295,24 @@ async function main() {
     await page.waitForSelector('.yk-splash', { state: 'detached', timeout: 15000 }).catch(() => {});
     await home();
 
+    // Modern browsers enter preparation from the course card itself. Exercise
+    // the compatibility workflow below with the pre-conversation bridge.
+    if (await page.evaluate(() => typeof window.electronAPI?.getTeacherConversationV2 === 'function')) {
+      const card = page.locator('button.yk-card').filter({hasText:'会话·卡片入口课'});
+      await card.click();
+      await page.getByRole('log', { name:'对话' }).waitFor();
+      ok(true, '当前课程卡片打开备课助手');
+      await page.route('**/api-bridge.js*', async route => {
+        const response = await route.fetch();
+        const original = await response.text();
+        const legacy = original.replace(/^\s*getTeacherConversationV2:\s*[^\n]+,\s*$/m, '');
+        if (original === legacy) throw Error('预期的教师对话接口未找到');
+        await route.fulfill({ response, body:legacy });
+      });
+      await page.goto(ORIGIN + BASE + '/', {waitUntil:'domcontentloaded'});
+      await page.waitForSelector('[data-testid="wb-root"]', {timeout:20000});
+      await home();
+    }
     // ── 首页卡片入口：没有会话的课 →「用课程会话继续」→ 进会话（开课信息）──
     await page.waitForSelector(`[data-testid="flow-card-${S.E}"]`, { timeout: 15000 });
     ok(/用课程会话继续/.test(await page.textContent(`[data-testid="flow-card-${S.E}"]`)) && /课程会话 →/.test(await page.textContent(`[data-testid="flow-card-${S.A}"]`)), '试点账号首页卡片：没会话的课「用课程会话继续」、已有会话的课「课程会话 →」（白名单结论来自服务器）');
@@ -565,6 +585,23 @@ async function main() {
     await page.keyboard.type('题目全部改成情境题', { delay: 15 });
     ok(await hit('[data-testid="flow-steer-modal"] [data-testid="flow-steer-submit"]') === 'ok', '验收「重做…」弹窗里的「按这句话重做」elementFromPoint 命中');
     const pAccSteer = actResp();
+    // Force the polling order which previously unmounted the open correction.
+    // The preference write, subsequent promotion, and database read stay real.
+    const failureRead = '**/api/ipc/*courseFlowGet';
+    let stoppedFrame = false;
+    const deliverStopped = async route => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const flow = body.__result?.data?.flow;
+      if (Number(flow?.notebookId) === Number(S.D)) {
+        flow.status = 'failed';
+        flow.outcome = null;
+        flow.activity = null;
+        stoppedFrame = true;
+      }
+      await route.fulfill({response, json:body});
+    };
+    await page.route(failureRead, deliverStopped);
     await page.click('[data-testid="flow-steer-modal"] [data-testid="flow-steer-submit"]');
     const accSteer = await pAccSteer;
     const asp = accSteer && accSteer.data && accSteer.data.steerPref;
@@ -574,10 +611,17 @@ async function main() {
     ok(await page.locator('[data-testid="flow-steer-modal"]').count() === 1 && await hit('[data-testid="flow-steer-modal"] [data-testid="flow-steer-promote"]') === 'ok', '写成偏好后弹窗不关，给「升为全课」（命中）');
     await page.click('[data-testid="flow-steer-modal"] [data-testid="flow-steer-promote"]');
     await page.waitForSelector('[data-testid="flow-steer-modal"] [data-testid="flow-steer-course"]', { timeout: 10000 }).catch(() => {});
+    ok(stoppedFrame && await page.getByTestId('flow-root').getAttribute('data-screen') === 'stopped', '后台先返回失败且没有验收快照，原意见仍可升为全课');
+    await page.unroute(failureRead, deliverStopped);
     const plD = await ipcRaw('v2:teacherPrefsList', { notebookId: S.D }, cookie);
     const dNow = plD && plD.success && asp && plD.data.prefs.items.find((x) => x.id === asp.id);
     ok(dNow && dNow.lessonScope === null && dNow.stages.join() === 'quiz', '真点「升为全课」→ 库里 lessonScope=null（之后各节测验都带上；不重做其它节）');
-    await page.click('[data-testid="flow-steer-modal-close"]').catch(() => {});
+    await page.click('[data-testid="flow-steer-modal-close"]');
+    await openCard('会话·卡片入口课');
+    const otherPrefs = await ipcRaw('v2:teacherPrefsList', {notebookId:S.E}, cookie);
+    ok(await page.getByTestId('flow-steer-modal').count() === 0 &&
+      otherPrefs.success && !otherPrefs.data.prefs.items.some(item => item.id === asp.id),
+      '切换到另一门课后，之前的修改弹窗和已保存偏好不会串课');
 
     ok(errors.length === 0, `全程无未捕获 JS 错误${errors.length ? '（' + errors.slice(0, 3).join(' | ') + '）' : ''}`);
     await bctx.close();

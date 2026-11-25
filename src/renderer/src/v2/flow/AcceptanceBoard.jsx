@@ -38,14 +38,15 @@ function BatchProgress({ flow }) {
   );
 }
 
-export default function AcceptanceBoard({ api, flow, act, busy, onDrill }) {
-  const oc = flow.outcome;
+export default function AcceptanceBoard({ api, flow, act, busy, onDrill, correction, onCorrection }) {
+  const oc = flow.outcome || correction?.outcome;
   const [mode, setMode] = useState('issues');
-  const [steerFor, setSteerFor] = useState('');
+  const steerFor = correction?.item || '';
+  const setSteerFor = item => onCorrection(item ? { notebookId: flow.notebookId, item, outcome: oc } : null);
   const [msg, setMsg] = useState('');
   const [prefsBump, setPrefsBump] = useState(0);
   const running = Boolean(flow.activity);
-  if (flow.status === 'batch_running' || (!oc && running)) {
+  if (!steerFor && (flow.status === 'batch_running' || (!oc && running))) {
     return (
       <section className="flow-screen flow-accept" data-testid="flow-accept">
         <header className="flow-screen-head"><h2>整课生成中</h2><p>一个环节一段，跑完自动接下一段；可以关掉页面，回来接着看。</p></header>

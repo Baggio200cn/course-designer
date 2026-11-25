@@ -86,11 +86,13 @@ export default function CourseFlowShell({ api, entry, workbench }) {
   const spRef = useRef(null);
   spRef.current = workbench && workbench.shellProps;
   const [abandoning, setAbandoning] = useState(false);
+  const [openCorrection, setOpenCorrection] = useState(null);
   if (!flow) return <div className="flow-root" data-testid="flow-root"><div className="flow-hint">读取课程会话…</div></div>;
   const step = stepOf(flow);
   const first = flow.plan?.firstLessonOnly;
   const steps = first ? [{ n: 1, title: '备课' }, { n: 2, title: '确认蓝图' }, { n: 3, title: '完成第一节' }] : STEPS;
   const screen = screenOf(flow);
+  const correction = openCorrection?.notebookId === flow.notebookId ? openCorrection : null;
   const busy = Boolean(cf.acting);
   const unlocked = (spRef.current && spRef.current.unlocked) || [];
   const goAdvanced = () => entry.setAdvanced(true);
@@ -125,7 +127,7 @@ export default function CourseFlowShell({ api, entry, workbench }) {
         {screen === 'intake' ? <IntakeWizard api={api} flow={flow} act={cf.act} busy={busy} workbench={workbench} onGoRefs={goRefs} onGoSchedule={goSchedule} /> : null}
         {screen === 'blueprint' ? <BlueprintView api={api} flow={flow} act={cf.act} busy={busy} onGoRefs={goRefs} onGoSchedule={goSchedule} refsUnlocked={unlocked.includes('ppt')} /> : null}
         {screen === 'sample' ? <SampleReview api={api} flow={flow} estimate={cf.estimate} act={cf.act} busy={busy} workbench={workbench} sampleEdits={cf.sampleEdits} onRefresh={cf.refresh} /> : null}
-        {screen === 'acceptance' ? <AcceptanceBoard api={api} flow={flow} act={cf.act} busy={busy} onDrill={drill} /> : null}
+        {screen === 'acceptance' || correction ? <AcceptanceBoard key={flow.notebookId} api={api} flow={flow} act={cf.act} busy={busy} onDrill={drill} correction={correction} onCorrection={setOpenCorrection} /> : null}
         {screen === 'stopped' ? (
           <section className="flow-screen" data-testid="flow-stopped">
             <header className="flow-screen-head"><h2>{flow.status === 'paused' ? '已暂停' : '这一段没跑完'}</h2><p>处理好上面的事，点「继续」从停下的地方接着跑；已经做好的件不会重做。</p></header>
