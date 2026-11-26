@@ -69,6 +69,20 @@ function queryTerms(title) {
     Array.from({ length: word.length - 1 }, (_, i) => word.slice(i, i + 2))))].slice(0, 24);
 }
 
+function relevantExcerpt(topic, source) {
+  if (!source?.excerpt) return false;
+  const focus = String(topic).split(/——|—/u).filter(Boolean).at(-1) || String(topic);
+  const body = source.excerpt.replace(/\s+/g, '');
+  const reference = TEXT_REFERENCE_PAGES.find(hit=>hit.url === source.url);
+  if (reference?.aliases?.some(alias=>topic.includes(alias)) && reference.section?.some(term=>body.includes(term))) return true;
+  if (reference?.topics?.some(term=>topic.includes(term) && body.includes(term))) return true;
+  const generic = new Set(['制作','如何','进行','有关','关于','相关','内容','资料','素材','课程','教育','学习','学生','学校','工作','发展','要求','信息','应急','措施','方法','知识','需要','了解','加强']);
+  const terms = queryTerms(focus).filter(term=>!generic.has(term));
+  if (!terms.length) return false;
+  return terms.some(term=>term.length>=3 && body.includes(term)) ||
+    terms.filter(term=>body.includes(term)).length >= Math.min(2,terms.length);
+}
+
 function candidates(page, publisher, terms) {
   const site = new URL(page.url).hostname;
   return [...page.html.matchAll(/<a(\s[^>]+)>([\s\S]*?)<\/a>/gi)].flatMap(match => {
@@ -136,7 +150,7 @@ async function search(title, { load = fetchPublicHtml, focused = false, existing
       (!shortlist.length && indexes.length && indexes.every(item => item.status === 'rejected'))) {
     throw Object.assign(new Error('文字检索来源暂时无法读取，可重试本项。'), { code: 'PREPARATION_SEARCH_UNAVAILABLE' });
   }
-  return checked.flatMap(item => item.status === 'fulfilled' && item.value ? [item.value] : []).slice(0, 4);
+  return checked.flatMap(item => item.status === 'fulfilled' && item.value && relevantExcerpt(title,item.value) ? [item.value] : []).slice(0, 4);
 }
 
-module.exports = { search };
+module.exports = { search, relevantExcerpt };

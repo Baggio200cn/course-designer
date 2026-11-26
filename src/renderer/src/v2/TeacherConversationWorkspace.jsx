@@ -58,6 +58,7 @@ function SearchCandidates({ work, selected, onSelect, disabled }) {
         return <details key={id} open>
           <summary>{source.title}</summary>
           <p>{source.publisher} · <SourceLink sourceUrl={source.url}>打开原文</SourceLink></p>
+          {/预案|工作方案/.test(source.title) && <p>预案原文供教师核对。请按学段选择适合学生的内容，区分学生与工作人员的职责。</p>}
           <blockquote style={{ whiteSpace: 'pre-line' }}>{source.excerpt}</blockquote>
           {!disabled && <label><input type="checkbox" checked={selected.includes(id)}
             onChange={event => onSelect(id, event.target.checked)} /> 采用这条文字资料</label>}

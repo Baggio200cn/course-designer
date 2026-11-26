@@ -1,17 +1,25 @@
 'use strict';
 
 const { evidenceKind } = require('../../shared/blueprint-evidence');
+const { relevantExcerpt } = require('./preparation-public-search.service');
 const searchWord = /web|联网|搜集|搜索|重搜|查找|检索|找出来/iu;
 const wantsSearch = message => searchWord.test(message) && !/(?:不要|不用|无需|停止|取消)(?:再|继续)?(?:搜索|搜集|检索|查找)/u.test(message) &&
   (/资料|素材|截图|网页|正文|链接|文字/u.test(message) || /(?:重新|再次|再|继续)(?:搜索|检索|搜集)|重搜/u.test(message));
 
 function screenshotTopics(text) {
   const topics = [];
-  for (const line of String(text || '').split(/\r?\n/u)) {
-    const match = line.trim().match(/^(?:[-*]\s*)?(?:[▼▶▽▷▾▸]|\d{1,2}[.、)）]|(?=[^·・]{4,85}\s*[·・]\s*(?:可读|已读|完成|待读)))\s*(.+?)(?:\s*[·・]\s*(?:可读|已读|完成|待读).*|\s*$)/u);
-    const label = match?.[1]?.trim().replace(/^\*\*(.+)\*\*$/u, '$1');
-    if (label && /版权|联系|备案|许可|paragraph:|展开状态|折叠状态|查看原件|截图完整可见内容/u.test(label)) continue;
-    if (label?.length >= 4 && label.length <= 85 && !topics.includes(label)) topics.push(label);
+  const raw = String(text || '');
+  const right = raw.match(/(?:^|\n)[^\n]{0,20}(?:右半区|右侧(?:结果|内容|面板|区域)|右栏(?:结果|内容|区域))[^\n]{0,65}(?:\n|$)/u);
+  const region = right ? raw.slice(right.index + right[0].length) : raw;
+  for (const line of region.split(/\r?\n/u)) {
+    let row = line.trim().replace(/^(?:[-*]\s*)?(?:\d{1,2}[.、)）]\s*)?/u,'').trim();
+    if (/^(?:[^：:]{0,15}(?:文本|说明|提示|按钮|卡片|颜色|布局|文字)[:：]|paragraph\s*:\s*\d)/iu.test(row)) continue;
+    const marked = /[▼▶▽▷▾▸]|[·・]\s*(?:可读|已读|待读)|(?:材料|素材|资料|子?条目)(?:名称|标题)?[:：]/u.test(row);
+    if (!marked && (right || !/^\s*(?:[-*]\s*)?\d{1,2}[.、)）]/u.test(line))) continue;
+    row = row.replace(/^(?:[^：:]{0,14}(?:子?条目|材料|资料|素材)(?:名称|标题)?[:：]\s*)?/u,'')
+      .replace(/^[▼▶▽▷▾▸]\s*/u,'').split(/\s*[·・]\s*(?:可读|已读|完成|待读)/u)[0].replace(/^\*\*(.+)\*\*$/u,'$1').trim();
+    if (/版权|备案|许可|paragraph:|展开状态|折叠状态|原件|目录行|课程清单|目录作为|截图|已选课程|已记录|已确认|课程名称|课程定位|待核对|待确认|请|我要求|[.](?:docx?|pptx?|xlsx?|pdf)\b/iu.test(row)) continue;
+    if (row.length >= 4 && row.length <= 85 && !topics.includes(row)) topics.push(row);
   }
   return topics;
 }
@@ -59,7 +67,7 @@ async function searchRequest(search, { courseTitle, teacher, screenshot, current
     const candidates = result.status === 'fulfilled' && Array.isArray(result.value) ? result.value : [];
     const excludedKinds = [...new Set(candidates.map(evidenceKind).filter(kind => kind !== 'excerpt'))];
     const sourceIds = [...new Set(candidates
-      .filter(source => evidenceKind(source) === 'excerpt' && source.url && source.id &&
+      .filter(source => evidenceKind(source) === 'excerpt' && source.url && source.id && relevantExcerpt(title,source) &&
         !existing.some(old=>(old.url || old.sourceUrl)===source.url &&
           (old.excerpt || old.text || '').replace(/\s+/g,'').includes(source.excerpt.replace(/\s+/g,'')))).slice(0, requested.length ? 2 : 4)
       .map(source => { if (!sourceById.has(source.id)) sourceById.set(source.id, source); return source.id; }))];

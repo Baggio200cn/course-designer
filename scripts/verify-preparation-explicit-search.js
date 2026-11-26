@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const {wantsSearch,screenshotTopics,searchRequest}=require('../src/main/services/preparation-search-request.service');
 const {evidenceKind}=require('../src/shared/blueprint-evidence');
 const {search}=require('../src/main/services/preparation-public-search.service');
-const make=(i)=>({url:'https://test.example/'+i,id:'id-'+i,excerpt:'这段可读的材料记录课堂练习如何安排。'+i,title:'文字'+i});
+const make=(i)=>({url:'https://test.example/'+i,id:'id-'+i,excerpt:'制作防灾地图时标注疏散路线，应急食品储备按来源建议核对清单。'+i,title:'文字'+i});
 async function main(){
  const message='我要求把截图中涉及的素材，要求你利用web搜索能力，全部找出来，然后放入右边框中，以文本的形式输出，让我先来审核';
  assert.ok(wantsSearch(message));assert.ok(wantsSearch('请重新搜索'));assert.ok(!wantsSearch('不用再搜索相关资料'));
@@ -19,6 +19,11 @@ async function main(){
  const current={...options,teacher:exact,currentScreenshot:true},fromImage=[];
  await searchRequest(async q=>{fromImage.push(q);return [make(4)]},current);
  assert.deepEqual(fromImage,screenshotTopics(shot));
+ const actual='#### 左半区（对话区，从上至下排序）\n1. 绿底文本：我已经选择了，其他的事项需要你去帮助我去做\n#### 右半区（内容输出区，从上至下排序）\n2. 下拉条目：▼ 已选目录行 F03·灾害避险与应急报告·可读内容已处理·1/1个片段 查看原件\n4. 展开条目：▶ 新版国防教育课程清单-小初高优化版.docx·可读内容已处理·456/456个片段\n5. 下拉条目：▼ 查看截图识别结果 (待核对)\n1. 条目标注说明：(展开状态, 带向下三角标识)\n - 下拉子条目：▼ 地质灾害的防范措施——制作防灾地图·可读内容已处理·1/1个片段\n8. 卡片区域【已选课程】可见内容：';
+ const irrelevant={...make(8),title:'安徽优化财政教育投入结构',excerpt:'安徽优化财政教育投入结构，加快推进教育强省建设。'};
+ const fromActual=await searchRequest(async()=>[irrelevant,make(4)],{...current,screenshot:actual});
+ assert.deepEqual(fromActual.topics.map(row=>row.title),['地质灾害的防范措施——制作防灾地图']);
+ assert.deepEqual(fromActual.sources.map(row=>row.id),['id-4']);
  const fallback=await searchRequest(async()=>[make(4)],{...current,screenshot:'图片模糊'});
  assert.deepEqual(fallback.topics.map(x=>x.title),['目录课程']);assert.match(fallback.note,/未读到明确条目/);
  const full=await searchRequest(async()=>[old],{courseTitle:'目录课程',teacher:'请继续搜索',previous:{sources:[old],topics:[{title:'防灾地图',status:'ready',sourceIds:[old.id]}]}});
