@@ -205,6 +205,10 @@ async function main() {
     assert.deepEqual(draft.lessons.map(item => [item.grade, item.minutes]), [['小学',45],['初中',45],['高中',45]]);
     await page.getByRole('button', { name: '确认蓝图', exact: true }).click();
     await page.getByText(/^已确认 · 版本 /).waitFor({ timeout: 15000 });
+    await page.getByText('查看课表原表与导出', { exact: true }).click();
+    assert.equal(await page.getByRole('heading', { name: '课程蓝图助手', exact: true }).count(), 1);
+    assert.equal(await page.getByPlaceholder(/告诉助手怎么改|保留时长/).count(), 0);
+    await page.getByRole('button', { name: /导出 Word/ }).first().waitFor();
     const overview = await ipc('v2:courseReviewOverview', { notebookId });
     const reuse = overview.data.reusePreview;
     assert.equal(reuse.state, 'confirmed');

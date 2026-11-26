@@ -16,10 +16,12 @@ import ArtifactPanel from './ArtifactPanel';
 import BlueprintAssistantPanel from './BlueprintAssistantPanel';
 import BlueprintKnowledgePanel from './BlueprintKnowledgePanel';
 import BlueprintDraftPanel from './BlueprintDraftPanel';
+import WorkflowRole from './assistant/WorkflowRole';
 // 老师反馈（2026-05-31）：进度表预览要像教学设计那样"完整文档式预览 + 可最大化"
 import { PreviewFullscreen, PreviewFullscreenToggle } from './PreviewFullscreen';
 
 export default function ScheduleStage({
+  conversationActive = false,
   notebookId,
   scheduleState,
   setScheduleState,
@@ -213,8 +215,8 @@ export default function ScheduleStage({
   return (
     <section className="v2-stage-layout v2-blueprint-layout">
       <div className="v2-stage-center">
-        {api?.generateScheduleV2 && <a className="v2-blueprint-jump" href="#schedule-blueprint-assistant">跳到课程蓝图助手</a>}
-        {api?.generateScheduleV2 && <BlueprintDraftPanel key={'draft:' + notebookId} api={api} notebookId={notebookId}
+        {!conversationActive && rows.length > 0 && api?.generateScheduleV2 && <a className="v2-blueprint-jump" href="#schedule-blueprint-assistant">跳到课程蓝图助手</a>}
+        {!conversationActive && !rows.length && api?.generateScheduleV2 && <BlueprintDraftPanel key={'draft:' + notebookId} api={api} notebookId={notebookId}
           dirty={scheduleState.dirty || busy} onApply={next => setScheduleState(prev => ({
             ...prev, schedule: next, jsonText: JSON.stringify(next, null, 2), dirty: true,
           }))} />}
@@ -349,8 +351,8 @@ export default function ScheduleStage({
             </div>
           </div>
           <div className="v2-inline-actions v2-field-top-gap">
-            {/* 重新生成时需要二次确认，避免覆盖老师手改的内容 */}
-            <button
+            {/* 对话工作区统一处理起草和修改。 */}
+            {!conversationActive && <button
               className="v2-btn v2-btn-primary"
               onClick={() => {
                 if (schedule && !window.confirm(
@@ -362,8 +364,8 @@ export default function ScheduleStage({
               }}
               disabled={busy}
             >
-              {schedule ? '🔄 重新生成进度表' : '✨ 生成进度表'}
-            </button>
+              <WorkflowRole role="schedule" size={20} /> {schedule ? '重新生成进度表' : '生成进度表'}
+            </button>}
             {/* 2026-08-06 老师反馈：「保存确认合成一个按钮」。
                 合并语义 = 先写库（doSaveJson），成功后再确认解锁下游（handleConfirmSchedule）。
                 2026-08-27 F37（老师实测死锁）：被标题门槛拦住时按钮此前整颗禁用——
@@ -618,7 +620,7 @@ export default function ScheduleStage({
       </div>
 
       <div className="v2-stage-right">
-        {api?.generateScheduleV2 && <BlueprintAssistantPanel key={notebookId} api={api} notebookId={notebookId}
+        {!conversationActive && rows.length > 0 && api?.generateScheduleV2 && <BlueprintAssistantPanel key={notebookId} api={api} notebookId={notebookId}
           artifactId={scheduleState.artifactId} rows={rows} dirty={scheduleState.dirty} onApply={applyBlueprintRevision} />}
 
         <div className="v2-panel">

@@ -8,6 +8,7 @@
  * 纯展示；不新增 IPC。
  */
 import React from 'react';
+import WorkflowRole from '../assistant/WorkflowRole';
 
 // "这一步做什么"——每个环节一句人话（老师视角，不出现内部术语）
 export const STAGE_ONE_LINER = {
@@ -66,7 +67,7 @@ export default function StageHeader({
   card,
   counts,
   generating = false,
-  avatarSrc,
+  avatarRole,
   avatarName,
   onAssistant,
   showForceUnlock = false,
@@ -102,15 +103,14 @@ export default function StageHeader({
           <button type="button" className="v2-btn v2-btn-secondary v48-shead-import" data-testid="v48-import-btn" onClick={onImportReplace}
             title="手上已有课件 / 教案 / 讲稿？导入替代 AI 生成（第④批 · 导入替代生成）">📎 已有文件？导入替代生成</button>
         ) : null}
-        {avatarSrc ? (
-          <img
-            src={avatarSrc}
-            className="v48-shead-avatar"
-            alt={avatarName || ''}
-            title={`${avatarName || '助手'}·点我看本环节功能介绍`}
-            draggable={false}
-            onClick={onAssistant}
-          />
+        {avatarRole ? (
+          <button type="button" className="v48-shead-avatar"
+            aria-label={`查看${avatarName || '助手'}的功能介绍`}
+            title={`${avatarName || '助手'} · 查看本环节功能介绍`}
+            style={{ padding: 0, display: 'grid', placeItems: 'center', background: 'white' }}
+            onClick={onAssistant}>
+            <WorkflowRole role={avatarRole} size={36} />
+          </button>
         ) : null}
       </div>
 

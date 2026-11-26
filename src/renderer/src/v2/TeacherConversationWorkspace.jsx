@@ -5,6 +5,7 @@ import blueprintEvidence from '../../../shared/blueprint-evidence';
 import './teacher-conversation.css';
 
 const { evidenceKind, evidenceLabels } = blueprintEvidence;
+import WorkflowRole from './assistant/WorkflowRole';
 const phaseLabels = { prep: '备课助手', blueprint: '课程蓝图助手' };
 const activityNames = { explain: '讲解', demonstrate: '示范', practice: '练习', review: '复核', buffer: '机动' };
 function Schedule({ schedule }) {
@@ -128,7 +129,7 @@ function Preparation({ draft, result, onAdopt, adoptExercise, confirmed, onSelec
   </>;
 }
 
-export default function TeacherConversationWorkspace({ api, notebookId, phase, attachment, attachmentRevision, onNext }) {
+export default function TeacherConversationWorkspace({ api, notebookId, phase, attachment, attachmentRevision, onNext, onConfirmed }) {
   const [state, setState] = useState(null);
   const [message, setMessage] = useState('');
   const screenshot = useConversationScreenshot(api);
@@ -212,13 +213,14 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
         adoptExercise: exerciseTurn === current.id, supplementIds: selectedSources });
       if (!response?.success) throw Error(response?.error || '确认未完成，请重试。');
       if (active.current) setState(response.data);
+      if (active.current) await onConfirmed?.();
     } catch (e) { if (active.current) setError(e.message); }
     finally { if (active.current) setBusy(null); }
   };
 
   return <div className="yk-conversation-grid">
     <section className="yk-conversation-pane" aria-label={teacher}>
-      <header><h2>{teacher}</h2></header>
+      <header><h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}><WorkflowRole role={phase === 'prep' ? 'material' : 'schedule'} />{teacher}</h2></header>
       <div className="yk-conversation-scroll" ref={chat} role="log" aria-label="对话">
         {state?.turns.length === 0 && <p className="assistant-bubble">{phase === 'prep'
           ? '先把资料和这次想教的内容发给我。我们一起核对授课对象、学习目标、课时和知识点。'

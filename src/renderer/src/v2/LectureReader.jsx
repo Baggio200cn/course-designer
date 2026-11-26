@@ -1,7 +1,7 @@
 /**
  * LectureReader.jsx — v4.3.3 功能5（老师反馈 2026-05-29）
  *
- * 讲稿正式稿确认后，点"周老师朗读"试听讲稿节奏。
+ * 讲稿正式稿确认后，点"讲稿朗读"试听讲稿节奏。
  *
  * 技术：浏览器原生 Web Speech API（SpeechSynthesis），Electron 内置 Chromium 支持，
  *       离线、免费、零依赖。rate 参数控语速。
@@ -12,14 +12,14 @@
  */
 'use strict';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import zhouAvatar from '../assets/avatars/zhou.png';
+import WorkflowRole from './assistant/WorkflowRole';
 // v4.3.3 Codex 审计R2：分段算法抽到纯工具（可真实单测），含超长句硬切保证 ≤ maxLen
 import { cleanScriptForSpeech, splitScriptIntoChunks } from './lecture-speech-utils.mjs';
 
 // 中文讲课语速档位（参考周老师真人录音节奏）
 const SPEED_PRESETS = [
   { label: '慢速·细讲', rate: 0.75 },
-  { label: '标准·周老师', rate: 0.9 },
+  { label: '标准语速', rate: 0.9 },
   { label: '稍快', rate: 1.1 },
 ];
 
@@ -153,8 +153,8 @@ export function LectureReader({ open, script, onClose, api }) {
       <div className="v2-reader-card" onClick={(e) => e.stopPropagation()}>
         <button className="v2-assistant-close" onClick={closeAll} aria-label="关闭">✕</button>
         <div className="v2-reader-head">
-          <img src={zhouAvatar} alt="周老师" className="v2-assistant-avatar" draggable={false} />
-          <div className="v2-assistant-name">为您朗读</div>
+          <WorkflowRole role="lecture" size={64} className="v2-assistant-avatar" />
+          <div className="v2-assistant-name">讲稿朗读</div>
         </div>
 
         {!supported ? (
