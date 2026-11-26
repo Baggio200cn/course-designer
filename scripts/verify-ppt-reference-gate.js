@@ -252,7 +252,7 @@ async function importEsm(rel) {
     const seg = pst.slice(pst.indexOf('const onUploadRef = async'), pst.indexOf('const onUploadImageRef = async'));
     ok(seg.length > 0 && /readFileToText\(file, api, \{ maxChars: 200000, includeVisualPages:/.test(seg) && /content\.slice\(0, 8000\)/.test(seg) && /_scanText: fullText/.test(seg) && /_refUploading/.test(seg), '⑦ onUploadRef 走 readFileToText；完整内容原文保留、风格解读取预览；上传中有进度提示');
     ok(!/String\.fromCharCode\((b|byte)\)/.test(code(pst)) && !/\bbtoa\(/.test(code(pst)) && !/\.arrayBuffer\(\)/.test(code(pst)), '⑦ PptStage 源码不再含整文件 base64 拼串（含页级参考图那一处，改用 FileReader 一次转码）');
-    ok(/data-testid="ppt-ref-uploading"/.test(pst), '⑦ 文档类参考上传中显示进度（沿用 _refUploading 风格）');
+    ok(/pptState\._refUploading && <span role="status"[^\n]+ppt-ref-uploading/.test(pst), '⑦ 文档类参考上传中显示进度（沿用 _refUploading 风格）');
     // 全渲染端：整文件转码只许 file-ingest 一处；图片路径白名单（已压缩或小图）
     const walk = (dir, out = []) => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const p = path.join(dir, e.name); if (e.isDirectory()) walk(p, out); else if (/\.(js|jsx)$/.test(e.name)) out.push(p); } return out; };
     const WHITELIST = { 'src/renderer/src/v2/file-ingest.js': 1, 'src/renderer/src/v2/PptStage.jsx': 1, 'src/renderer/src/v2/ReportStage.jsx': 1, 'src/renderer/src/v2/V2App.jsx': 1 };

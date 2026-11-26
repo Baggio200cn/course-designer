@@ -1818,7 +1818,7 @@ export default function PptStage({
       setPptState((prev) => ({
         ...prev,
         externalReferences: [...(prev.externalReferences || []), e],
-        _pasteRef: '',
+        _pasteRef: prev._editingRid ? prev._pasteRef : '',
       }));
       analyzeEntry(rid, e);
       // 2026-08-08 老师拍板「链接识别清单」：内容素材里检测到网址 → 列清单让老师勾选，
@@ -1925,7 +1925,7 @@ export default function PptStage({
       const big = file.size > 20 * 1024 * 1024;
       setPptState((prev) => ({ ...prev, _refUploading: big ? `正在上传「${file.name}」（${mb} MB，大文件走服务器通道，可能要几十秒到几分钟，别关页面）…` : `正在读取「${file.name}」（${mb} MB）…` }));
       try {
-        const r = await readFileToText(file, api, { maxChars: 200000, includeVisualPages: purposeArg === 'style' });
+        const r = await readFileToText(file, api, { maxChars: 200000, includeVisualPages: purposeArg === 'style', contentMode: purposeArg === 'style' ? 'style' : 'full' });
         if (!r.ok) { window.alert(`参考文件没有加上：${r.error}`); return; }
         let content = String(r.text || '');
         if (!content.trim() && !r.visualPages?.pages?.length) { window.alert(`「${file.name}」里没读到文字（扫描件 / 纯图片课件请改传文字版，或截图到「配图风格」）`); return; }
@@ -2028,7 +2028,7 @@ export default function PptStage({
         //   卡片上留「载入编辑框」按钮排队。
         if (typeof target === 'string') {
           setPptState((prev) => (
-            prev._editingRid && prev._editingRid !== target
+            (prev._refTab || 'style') !== (refObj.purpose || 'content') || (prev._editingRid && prev._editingRid !== target) || (!prev._editingRid && prev._pasteRef?.trim())
               ? prev
               : { ...prev, _pasteRef: data.digest || '', _editingRid: target }
           ));
@@ -2175,7 +2175,14 @@ export default function PptStage({
             <button
               key={t}
               data-testid={`ppt-reftab-${t}`}
-              onClick={() => setPptState(prev => ({ ...prev, _refTab: t }))}
+              onClick={() => setPptState(prev => {
+                const active = prev._refTab || 'style';
+                if (active === t) return prev;
+                const drafts = { ...prev._referenceTabDrafts, [active]: {
+                  _editingRid: prev._editingRid, _pasteRef: prev._pasteRef, _referenceEditDraft: prev._referenceEditDraft,
+                } };
+                return { ...prev, _refTab: t, _referenceTabDrafts: drafts, _editingRid: null, _pasteRef: '', _referenceEditDraft: null, ...drafts[t] };
+              })}
               style={{
                 padding: '6px 14px',
                 background: refTab === t ? tabMeta[t].bg : 'transparent',
@@ -2197,6 +2204,20 @@ export default function PptStage({
 
         <div style={{ padding: '6px 10px', marginBottom: 8, fontSize: 11, background: tabMeta[refTab].bg, color: tabMeta[refTab].color, borderRadius: 4 }}>
           💡 {tabMeta[refTab].tip}
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 10 }}>
+          {refTab === 'imageStyle' ? (
+            <label className="v2-btn v2-btn-secondary" style={{ cursor: 'pointer' }}>
+              上传参考图并解析
+              <input type="file" accept="image/png,image/jpeg,image/webp" data-testid="ppt-imageref-input" style={{ display: 'none' }} onChange={onUploadImageRef} />
+            </label>
+          ) : (
+            <label className="v2-btn v2-btn-secondary" style={{ cursor: 'pointer' }}>
+              {refTab === 'style' ? '上传 PPT 或风格文件并解析' : '上传文本或文档并解析'}
+              <input type="file" accept=".ppt,.pptx,.docx,.pdf,.txt,.md,.csv,.json" data-testid="ppt-ref-file-input" style={{ display: 'none' }} onChange={e => onUploadRef(e, currentPurpose)} />
+            </label>
+          )}
+          {pptState._refUploading && <span role="status" data-testid={refTab === 'imageStyle' ? 'ppt-imageref-uploading' : 'ppt-ref-uploading'}>{pptState._refUploading}</span>}
         </div>
 
         {/* 2026-08-08 版式模式开关（老师拍板）：
@@ -2287,15 +2308,7 @@ export default function PptStage({
 
         {/* 上传区：图片 tab 走图片上传；编辑中时所有 tab 都显示编辑框；
             标准版式模式下风格 tab 关闭上传 */}
-        {refTab === 'imageStyle' && !editingRef ? (
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <label className="v2-btn v2-btn-secondary" style={{ cursor: 'pointer' }}>
-              🖼 上传参考图（.png/.jpg/.webp）
-              <input type="file" accept="image/*" data-testid="ppt-imageref-input" style={{ display: 'none' }} onChange={onUploadImageRef} />
-            </label>
-            {pptState._refUploading ? <span data-testid="ppt-imageref-uploading" style={{ fontSize: 12, color: '#B45309' }}>⏳ {pptState._refUploading}</span> : <span style={{ fontSize: 11, color: '#94A3B8' }}>不超过 {REF_IMAGE_MAX_MB} MB；大图会先在浏览器里缩到 1600px 再传，几秒即可；选完会立刻出现在下方并自动解读</span>}
-          </span>
-        ) : (
+        {(refTab !== 'imageStyle' || editingRef) && (
           <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
             <div style={{ flex: '1 1 320px', minWidth: 280 }}>
               <textarea
@@ -2336,13 +2349,6 @@ export default function PptStage({
                 </button>
               )}
             </div>
-            {!editingRef ? (
-              <label className="v2-btn v2-btn-secondary" style={{ alignSelf: 'flex-start', cursor: 'pointer' }}>
-                📎 上传文件
-                <input type="file" accept=".docx,.pptx,.pdf,.txt,.md,.csv,.json" data-testid="ppt-ref-file-input" style={{ display: 'none' }} onChange={(e) => onUploadRef(e, currentPurpose)} />
-              </label>
-            ) : null}
-            {!editingRef && pptState._refUploading ? <span data-testid="ppt-ref-uploading" style={{ fontSize: 12, color: '#B45309', alignSelf: 'center' }}>⏳ {pptState._refUploading}</span> : null}
           </div>
         )}
 

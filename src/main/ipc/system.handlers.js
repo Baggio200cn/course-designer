@@ -611,7 +611,15 @@ function register(ipcMain, getDeps) {
 
   ipcMain.handle('system:readPptxContent', async (event, { base64, filePath, filename, maxChars, contentMode, includeVisualPages, reviewerImageText }) => {
     try {
-      const buffer = payloadBuffer({ base64, filePath });
+      let buffer = payloadBuffer({ base64, filePath });
+      const extension = path.extname(filename || '').toLowerCase() === '.ppt' ? 'ppt' : 'pptx';
+      const converter = require('../services/presentation-converter');
+      if (contentMode === 'style' && includeVisualPages && converter.available()) {
+        const data = await converter.readPresentationStyle(buffer, extension);
+        const limit = Math.max(1000, Math.min(Number(maxChars) || 8000, 200000));
+        return { success: true, data: { ...data, text: data.text.slice(0, limit), totalChars: data.text.length, filename } };
+      }
+      if (extension === 'ppt') buffer = await converter.convertPresentation(buffer, extension, 'pptx');
       const { parsePptxBuffer, formatForStyleReference, formatForContentReference } = require('../services/pptx-parser.service');
       const parsed = await parsePptxBuffer(buffer, { includeVisualPages, reviewerImageText });
       if (parsed.slideCount === 0) {
