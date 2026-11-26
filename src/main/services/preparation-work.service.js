@@ -17,6 +17,9 @@ function applyTeacherRequest(work, message, catalog) {
       next.goals = [];
       next.supplements = [];
       next.search = null;
+      next.searchTopics = [];
+      next.searchSeen = [];
+      next.searchNote = '';
       next.directoryUse = false;
     }
   }

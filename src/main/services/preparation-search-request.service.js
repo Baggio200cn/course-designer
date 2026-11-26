@@ -1,0 +1,78 @@
+'use strict';
+
+const { evidenceKind } = require('../../shared/blueprint-evidence');
+const searchWord = /web|联网|搜集|搜索|重搜|查找|检索|找出来/iu;
+const wantsSearch = message => searchWord.test(message) && !/(?:不要|不用|无需|停止|取消)(?:再|继续)?(?:搜索|搜集|检索|查找)/u.test(message) &&
+  (/资料|素材|截图|网页|正文|链接|文字/u.test(message) || /(?:重新|再次|再|继续)(?:搜索|检索|搜集)|重搜/u.test(message));
+
+function screenshotTopics(text) {
+  const topics = [];
+  for (const line of String(text || '').split(/\r?\n/u)) {
+    const match = line.trim().match(/^(?:[-*]\s*)?(?:[▼▶▽▷▾▸]|\d{1,2}[.、)）]|(?=[^·・]{4,85}\s*[·・]\s*(?:可读|已读|完成|待读)))\s*(.+?)(?:\s*[·・]\s*(?:可读|已读|完成|待读).*|\s*$)/u);
+    const label = match?.[1]?.trim().replace(/^\*\*(.+)\*\*$/u, '$1');
+    if (label && /版权|联系|备案|许可|paragraph:|展开状态|折叠状态|查看原件|截图完整可见内容/u.test(label)) continue;
+    if (label?.length >= 4 && label.length <= 85 && !topics.includes(label)) topics.push(label);
+  }
+  return topics;
+}
+
+async function searchRequest(search, { courseTitle, teacher, screenshot, previous, adopted = [] }) {
+  const useScreenshot = Boolean(screenshot && /截图|图片|图中/u.test(teacher));
+  const requested = useScreenshot ? screenshotTopics(screenshot) : [];
+  const retry = /重试|继续搜/u.test(teacher) && previous?.topics?.some(topic=>topic.status!=='ready');
+  const previousTopics = retry ? new Map(previous.topics.map(topic => [topic.title, topic])) : new Map();
+  if (useScreenshot && !requested.length && !retry) {
+    return { status: 'unresolved', topics: [], sources: [], note: '截图里没有读到可单独搜索的条目，请贴清楚的目录截图，或直接列出要补的主题。' };
+  }
+  const named = [...teacher.matchAll(/[《「“]([^》」”]{2,80})[》」”]/gu)].map(m=>m[1]).filter(s=>!/[.](?:docx?|pdf|pptx?)$/i.test(s));
+  if (!named.length && !useScreenshot) {
+    const subject=teacher.match(/(?:搜索|查找|检索|搜集)(?:一下)?(?:关于)?([^，。；;！？]{2,45}?)(?:相关的?|的)?(?:文字|文本)?(?:素材|资料|正文|链接)/u)?.[1]?.trim();
+    if (subject && !/^(?:相关|更多|一些|相关的|新的|需要的|公开|权威|补充|这些|全部|文字|文本|相关文字)+$/u.test(subject)) named.push(subject);
+  }
+  const previousTitles=previous?.topics?.map(t=>t.title) || [];
+  const topics = requested.length ? requested : retry ? [...previousTopics.keys()] : named.length ? [...new Set(named)] :
+    /继续搜|重搜|重新搜/.test(teacher) && previousTitles.length ? previousTitles : [courseTitle];
+  const previousSources = new Map((previous?.sources || []).filter(source => evidenceKind(source) === 'excerpt')
+    .map(source => [source.id, source]));
+  const retained = new Map(topics.flatMap(title => {
+    const topic = previousTopics.get(title);
+    return topic?.status === 'ready' && topic.sourceIds?.length &&
+      topic.sourceIds.every(id => previousSources.has(id)) ? [[title, topic]] : [];
+  }));
+  const outstanding = topics.filter(title => !retained.has(title));
+  const unseen = outstanding.filter(title => !previousTopics.has(title) || previousTopics.get(title).status === 'pending');
+  const pending = (/继续搜/u.test(teacher) && unseen.length ? unseen : outstanding).slice(0, 8);
+  const existing=[...(previous?.sources || []),...adopted];
+  const rows = await Promise.allSettled(pending.map(topic => search(topic, { focused: topic !== courseTitle, existing })));
+  const outcomes = new Map(pending.map((title, index) => [title, rows[index]]));
+  const sourceById = new Map();
+  const results = topics.map(title => {
+    const saved = retained.get(title);
+    if (saved) {
+      for (const id of saved.sourceIds) if (!sourceById.has(id)) sourceById.set(id, previousSources.get(id));
+      return saved;
+    }
+    const result = outcomes.get(title);
+    if (!result) {
+      const previousTopic = previousTopics.get(title);
+      if (previousTopic?.status === 'failed' || previousTopic?.status === 'empty') return previousTopic;
+      return { title, sourceIds: [], status: 'pending' };
+    }
+    const candidates = result.status === 'fulfilled' && Array.isArray(result.value) ? result.value : [];
+    const excludedKinds = [...new Set(candidates.map(evidenceKind).filter(kind => kind !== 'excerpt'))];
+    const sourceIds = [...new Set(candidates
+      .filter(source => evidenceKind(source) === 'excerpt' && source.url && source.id &&
+        !existing.some(old=>(old.url || old.sourceUrl)===source.url &&
+          (old.excerpt || old.text || '').replace(/\s+/g,'').includes(source.excerpt.replace(/\s+/g,'')))).slice(0, requested.length ? 2 : 4)
+      .map(source => { if (!sourceById.has(source.id)) sourceById.set(source.id, source); return source.id; }))];
+    return { title, sourceIds, status: sourceIds.length ? 'ready' : result.status === 'rejected' ? 'failed' : 'empty',
+      ...(excludedKinds.length ? { excludedKinds } : {}) };
+  });
+  const remaining = results.filter(row => row.status === 'pending').length;
+  const status = results.every(row => row.status === 'ready') ? 'ready' : remaining || sourceById.size ? 'partial' : 'empty';
+  return { status, topics: results, sources: [...sourceById.values()],
+    ...(remaining ? { note: '本轮已处理一批，还有 ' + remaining + ' 项待搜索，可发送「继续搜索」接着查。' } :
+      !sourceById.size && results.every(r=>r.status==='empty') ? { note:'已重新查找，本轮没有新增的可核验正文。已采用资料保留，可改用更具体的主题再查。' } : {}) };
+}
+
+module.exports = { wantsSearch, screenshotTopics, searchRequest };
