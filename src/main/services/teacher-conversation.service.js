@@ -86,6 +86,8 @@ function relevance(value, terms) {
   return terms.filter(term => text.includes(term)).length;
 }
 
+const { wantsSearch, searchRequest } = require('./preparation-search-request.service');
+
 function preparationEvidence(notebook, message, previous) {
   const pool = (notebook.courseMaterials || []).filter(m => !m.materialIntakeReview?.excluded);
   const terms = keywords(message);
@@ -124,7 +126,7 @@ async function preparation(c, message, previous, dependencies) {
     return { reply: '资料还在逐项读取，右栏会显示每份的进度。读完后可以继续核对目录与正文。',
       draft: base, points: previous?.points || [], candidate: previous?.candidate || null };
   }
-  const catalog = dependencies.newScreenshot ? null : reading.catalogAnswer(c.artifacts, message);
+  const catalog = dependencies.newScreenshot || (work && wantsSearch(message)) ? null : reading.catalogAnswer(c.artifacts, message);
   if (catalog) return {
     reply: (catalog.length ? '在已读目录的整行学段标记中找到 ' + catalog.length + ' 条同时覆盖小学、初中和高中的课程。请在右栏核对原表并选一门。' : '已读目录中没有同时标记小学、初中和高中的条目。')
       + (sourceRows.some(item => item.state === 'failed') ? ' 此结果只覆盖已读资料，未读成功的资料可在右栏重试。' : ''),
@@ -135,19 +137,27 @@ async function preparation(c, message, previous, dependencies) {
     const previousSupplements = work.supplements || [];
     let supplements = previousSupplements.filter(source => evidenceKind(source) === 'excerpt');
     if (supplements.length !== previousSupplements.length) { work.supplements = supplements; work.search = null; }
-    if (work.needsSearch && (!work.search || (!supplements.length && /搜索|素材链接|重试/.test(message)))) {
+    const explicitlyRequested = wantsSearch(message);
+    const continueSearch = /^(?:请)?(?:继续搜索|重试搜索|重试未找到的素材)[。！]?$/u.test(message) && work.searchTopics?.length;
+    if (explicitlyRequested || continueSearch || (work.needsSearch && (!work.search || (!supplements.length && /搜索|素材链接|重试/.test(message))))) {
       const search = dependencies.searchPreparationSources || require('./preparation-public-search.service').search;
-      supplements = await search(work.course.title).catch(() => []);
+      const result = await searchRequest(search, { courseTitle: work.course.title, teacher: message, screenshot: screenshotText, currentScreenshot: Boolean(dependencies.newScreenshot),
+        previous: { topics: work.searchTopics, sources: supplements }, adopted: [...(c.notebook.courseMaterials || []), ...(work.searchSeen || [])] });
+      work.searchSeen = [...new Map([...(work.searchSeen || []),...supplements,...result.sources]
+        .map(({url,excerpt})=>[JSON.stringify([url,excerpt]),{url,excerpt}])).values()];
+      supplements = result.sources;
       work.supplements = supplements;
-      work.search = supplements.length ? 'ready' : 'empty';
+      work.search = result.status;
+      work.searchTopics = result.topics;
+      work.searchNote = result.note;
     }
     const draft = { ...base, audience: work.levels.join('、'), hoursPerSession: work.hoursPerSession || null,
       minutesPerHour: work.minutesPerHour || null, totalHours: count && work.hoursPerSession ? count * work.hoursPerSession : null,
       boundaries: '目录用于确定课程范围和学段。具体教学内容以老师核准的补充来源为依据，课堂采用适龄、平和的模拟活动。' };
     let model = null;
-    let modelReply = '', materialDraft = previous?.materialDraft || '';
-    const reviseGoals = Boolean(dependencies.newScreenshot) || !work.goals.length || /(?:重拟|改|调整|设置|重新起草).{0,12}(?:学习)?目标|学习目标.{0,35}(?:自己|设置)/.test(message);
-    {
+    let modelReply = '', materialDraft = explicitlyRequested || continueSearch ? '' : previous?.materialDraft || '';
+    const reviseGoals = (!explicitlyRequested && Boolean(dependencies.newScreenshot)) || !work.goals.length || /(?:重拟|改|调整|设置|重新起草).{0,12}(?:学习)?目标|学习目标.{0,35}(?:自己|设置)/.test(message);
+    if (!explicitlyRequested || reviseGoals) {
       try {
         const cfg = await dependencies.resolveProviderConfig({ db: dependencies.db, purpose: 'course_context' });
         const client = dependencies.createAiClientByConfig(cfg);
@@ -175,7 +185,7 @@ async function preparation(c, message, previous, dependencies) {
         }
         if (reviseGoals && goals.length) work.goals = goals;
         modelReply = clean(answer?.reply, 500);
-        if (screenshotText) materialDraft = clean(answer?.materialDraft, 5000) || materialDraft;
+        if (screenshotText && !explicitlyRequested && !continueSearch) materialDraft = clean(answer?.materialDraft, 5000) || materialDraft;
         model = { provider: cfg.provider, requested: cfg.endpointId, returned: client.lastMeta?.model || null,
           requestId: client.lastMeta?.requestId || null };
       } catch (error) {
@@ -190,7 +200,11 @@ async function preparation(c, message, previous, dependencies) {
     if (!work.hoursPerSession || !work.minutesPerHour) questions.push('请补充每节学时和每学时分钟数。');
     if (!work.goals.length) questions.push('目标草案尚未完整返回。你的要求已保存，可发「重新起草学习目标」。');
     if (work.search === 'empty') questions.push('本轮在公开来源中暂未核验到匹配正文，可重试搜索或添加已知网址。');
-    return { reply: modelReply || '已记录 ' + work.course.code + '《' + work.course.title + '》以及本轮要求。' +
+    const topicCount = work.searchTopics?.length || 0;
+    const covered = work.searchTopics?.filter(item => item.status === 'ready').length || 0;
+    const searchReply = explicitlyRequested || continueSearch ? work.searchNote || ('本轮按 ' + topicCount + ' 项查找文字依据，' +
+      covered + ' 项有可审阅正文，另有 ' + (topicCount - covered) + ' 项待补。右栏可逐项查看、选择。') : '';
+    return { reply: searchReply || modelReply || '已记录 ' + work.course.code + '《' + work.course.title + '》以及本轮要求。' +
       (work.goals.length ? '请看右侧各学段目标草案。' : '你的选择与课时会保留。') +
       (supplements.length ? '请勾选你认可的补充来源。' : ''), draft, work, questions, model, materialDraft, points: [] };
   }
@@ -322,8 +336,12 @@ const registered = {
         .filter(material => material.id !== selectionId && !approvedMaterials.some(source => source.id === material.id));
       const saved = await replace(choices.db, id, [...updated, scope, ...approvedMaterials], c.basis);
       expectedFingerprint = saved.fingerprint;
+      const priorPlan = c.prep?.content?.preparationHandoff?.plan;
+      const prior = priorPlan?.selectionId === selectionId ? (priorPlan.supplements || []).filter(source =>
+        evidenceKind(source) === 'excerpt' && current.some(m=>m.id===source.materialId && !m.materialIntakeReview?.excluded)) : [];
       plan = { course: selected, selectionId, goals: work.goals, deliverables: work.deliverables,
-        supplements: approved.map(source => ({ ...source, materialId: 'prep_reference_' + source.id })) };
+        supplements: [...new Map([...prior,...approved.map(source => ({ ...source, materialId: 'prep_reference_' + source.id }))]
+          .map(source=>[source.materialId,source])).values()] };
     }
     const saved = await call('v2:saveCourseContext', { notebookId: id,
       preparationHandoff: { ...draft, planMode: 'course', expectedFingerprint, plan, knowledgePoints: item.content.result.points,

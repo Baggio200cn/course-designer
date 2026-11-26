@@ -36,6 +36,38 @@ function Schedule({ schedule }) {
   </>;
 }
 
+function SearchCandidates({ work, selected, onSelect, disabled }) {
+  const groups = work?.searchTopics;
+  if (!groups?.length && !work?.searchNote) return null;
+  const sources = new Map((work?.supplements || []).map(source => [source.id, source]));
+  const ready = groups?.filter(topic => topic.status === 'ready').length || 0;
+  return <section className="yk-conversation-card" aria-label="本轮文字补料">
+    <h3>本轮文字补料</h3>
+    {work.searchNote && <p>{work.searchNote}</p>}
+    {!!groups?.length && <p>{ready}/{groups.length} 项有可审阅正文</p>}
+    {groups?.map(topic => <article key={topic.title}>
+      <h4>{topic.title}</h4>
+      {!topic.sourceIds.length && <p>{topic.status === 'pending' ? '待搜索。' :
+        topic.status === 'failed' ? '本项搜索失败，可重试。' : '未核验到相关文字正文，待补。'}</p>}
+      {topic.excludedKinds?.includes('video-page') && <p>发现视频线索，未取得可核验的文字正文。</p>}
+      {topic.excludedKinds?.includes('image-page') && <p>发现图解线索，仍需可核验的文字正文。</p>}
+      {topic.excludedKinds?.includes('catalog') && <p>发现目录线索，仅用于核对课程范围。</p>}
+      {topic.sourceIds.map(id => {
+        const source = sources.get(id);
+        if (!source) return null;
+        return <details key={id} open>
+          <summary>{source.title}</summary>
+          <p>{source.publisher} · <SourceLink sourceUrl={source.url}>打开原文</SourceLink></p>
+          {/预案|工作方案/.test(source.title) && <p>预案原文供教师核对。请按学段选择适合学生的内容，区分学生与工作人员的职责。</p>}
+          <blockquote style={{ whiteSpace: 'pre-line' }}>{source.excerpt}</blockquote>
+          {!disabled && <label><input type="checkbox" checked={selected.includes(id)}
+            onChange={event => onSelect(id, event.target.checked)} /> 采用这条文字资料</label>}
+        </details>;
+      })}
+    </article>)}
+  </section>;
+}
+
 function Preparation({ draft, result, onAdopt, adoptExercise, confirmed, onSelectCourse, selectedSources, onSelectSource }) {
   const exercise = confirmed ? draft.exercise : result?.candidate;
   const work = confirmed ? draft.plan : result?.work;
@@ -58,7 +90,7 @@ function Preparation({ draft, result, onAdopt, adoptExercise, confirmed, onSelec
     {work?.goals?.length > 0 && <section className="yk-conversation-card"><h3>{confirmed ? '已确认的学习目标' : '各学段学习目标草案'}</h3>
       {work.goals.map(item => <p key={item.level}><b>{item.level} </b>{item.goal}</p>)}
     </section>}
-    {sources.length > 0 && <section className="yk-conversation-card"><h3>{confirmed ? '已采用的补充来源' : '补充来源待审核'}</h3>
+    {sources.length > 0 && !result?.work?.searchTopics?.length && <section className="yk-conversation-card"><h3>{confirmed ? '已采用的补充来源' : '补充来源待审核'}</h3>
       {sources.map(source => <details key={source.id}><summary>{source.title}</summary>
         <p>{source.publisher} · <SourceLink sourceUrl={source.url}>打开原文</SourceLink></p>
         <blockquote>{source.excerpt}</blockquote>
@@ -121,6 +153,9 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
   const useConfirmed = state?.confirmed && (confirmed || !current);
   const draft = useConfirmed ? state.confirmed.content.preparationHandoff : result?.draft;
   const schedule = useConfirmed ? state.confirmed.content : result?.schedule;
+  const searchWork = phase === 'prep' && !useConfirmed ? result?.work : null;
+  const selectSource = (id, checked) => setSelectedSources(prior =>
+    checked ? [...new Set([...prior, id])] : prior.filter(value => value !== id));
   const unreadVideo = schedule?.teachingPlan?.points?.some(point => evidenceKind(point.source) === 'video-page');
   const allowConfirm = !unreadVideo && !busy && !working && !confirmed && current?.current && current?.id === latest?.id &&
     (phase === 'prep' ? draft?.goal && draft?.audience && draft?.boundaries && draft.totalHours > 0 && draft.minutesPerHour > 0 &&
@@ -217,7 +252,10 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
         </select>}
       </header>
       <div className="yk-conversation-scroll">
-        {useReading && <div ref={setReadingPanel} />}
+        <SearchCandidates work={searchWork} selected={selectedSources} onSelect={selectSource} disabled={Boolean(busy) || working} />
+        {useReading && (searchWork?.searchTopics?.length ? <details>
+          <summary>查看历史资料与读取进度</summary><div ref={setReadingPanel} />
+        </details> : <div ref={setReadingPanel} />)}
         <ScreenshotObservation text={current?.screenshotText || (selected == null
           ? state?.turns.findLast(turn => turn.status === 'ready' && turn.current && turn.screenshotText)?.screenshotText : null)} />
         {result?.materialDraft && <section className="yk-conversation-card"><h3>素材草案</h3><p style={{ whiteSpace: 'pre-wrap' }}>{result.materialDraft}</p></section>}
@@ -225,8 +263,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
         {!useConfirmed && result && <p className="yk-conversation-state">{current.confirmedId ? '历史确认稿' : current.current ? '待教师确认' : '依据已变化，请重新起草'}</p>}
         {phase === 'prep' && draft ? <Preparation draft={draft} result={result} confirmed={useConfirmed}
           onSelectCourse={!confirmed && !busy && !working ? row => send('选择 ' + row.code + '《' + row.title + '》' + row.name) : null}
-          selectedSources={selectedSources} onSelectSource={(id, checked) => setSelectedSources(prior =>
-            checked ? [...new Set([...prior, id])] : prior.filter(value => value !== id))}
+          selectedSources={selectedSources} onSelectSource={selectSource}
           adoptExercise={exerciseTurn === current?.id} onAdopt={on => setExerciseTurn(on ? current.id : null)} /> : schedule?.schedule?.length ?
           <Schedule schedule={schedule} /> : <p className="yk-conversation-muted">发送要求后，这里会显示交付稿。</p>}
       </div>
