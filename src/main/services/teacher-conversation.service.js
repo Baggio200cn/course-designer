@@ -141,7 +141,7 @@ async function preparation(c, message, previous, dependencies) {
     const continueSearch = /^(?:请)?(?:继续搜索|重试搜索|重试未找到的素材)[。！]?$/u.test(message) && work.searchTopics?.length;
     if (explicitlyRequested || continueSearch || (work.needsSearch && (!work.search || (!supplements.length && /搜索|素材链接|重试/.test(message))))) {
       const search = dependencies.searchPreparationSources || require('./preparation-public-search.service').search;
-      const result = await searchRequest(search, { courseTitle: work.course.title, teacher: message, screenshot: screenshotText,
+      const result = await searchRequest(search, { courseTitle: work.course.title, teacher: message, screenshot: screenshotText, currentScreenshot: Boolean(dependencies.newScreenshot),
         previous: { topics: work.searchTopics, sources: supplements }, adopted: [...(c.notebook.courseMaterials || []), ...(work.searchSeen || [])] });
       work.searchSeen = [...new Map([...(work.searchSeen || []),...supplements,...result.sources]
         .map(({url,excerpt})=>[JSON.stringify([url,excerpt]),{url,excerpt}])).values()];

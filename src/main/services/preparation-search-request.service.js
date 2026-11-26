@@ -16,14 +16,12 @@ function screenshotTopics(text) {
   return topics;
 }
 
-async function searchRequest(search, { courseTitle, teacher, screenshot, previous, adopted = [] }) {
-  const useScreenshot = Boolean(screenshot && /截图|图片|图中/u.test(teacher));
+async function searchRequest(search, { courseTitle, teacher, screenshot, currentScreenshot = false, previous, adopted = [] }) {
+  const useScreenshot = Boolean(screenshot && (currentScreenshot || /截图|图片|图中/u.test(teacher)));
   const requested = useScreenshot ? screenshotTopics(screenshot) : [];
   const retry = /重试|继续搜/u.test(teacher) && previous?.topics?.some(topic=>topic.status!=='ready');
   const previousTopics = retry ? new Map(previous.topics.map(topic => [topic.title, topic])) : new Map();
-  if (useScreenshot && !requested.length && !retry) {
-    return { status: 'unresolved', topics: [], sources: [], note: '截图里没有读到可单独搜索的条目，请贴清楚的目录截图，或直接列出要补的主题。' };
-  }
+  const fallback = (currentScreenshot || useScreenshot) && !requested.length;
   const named = [...teacher.matchAll(/[《「“]([^》」”]{2,80})[》」”]/gu)].map(m=>m[1]).filter(s=>!/[.](?:docx?|pdf|pptx?)$/i.test(s));
   if (!named.length && !useScreenshot) {
     const subject=teacher.match(/(?:搜索|查找|检索|搜集)(?:一下)?(?:关于)?([^，。；;！？]{2,45}?)(?:相关的?|的)?(?:文字|文本)?(?:素材|资料|正文|链接)/u)?.[1]?.trim();
@@ -31,7 +29,7 @@ async function searchRequest(search, { courseTitle, teacher, screenshot, previou
   }
   const previousTitles=previous?.topics?.map(t=>t.title) || [];
   const topics = requested.length ? requested : retry ? [...previousTopics.keys()] : named.length ? [...new Set(named)] :
-    /继续搜|重搜|重新搜/.test(teacher) && previousTitles.length ? previousTitles : [courseTitle];
+    (fallback || /继续搜|重搜|重新搜/.test(teacher)) && previousTitles.length ? previousTitles : [courseTitle];
   const previousSources = new Map((previous?.sources || []).filter(source => evidenceKind(source) === 'excerpt')
     .map(source => [source.id, source]));
   const retained = new Map(topics.flatMap(title => {
@@ -70,9 +68,11 @@ async function searchRequest(search, { courseTitle, teacher, screenshot, previou
   });
   const remaining = results.filter(row => row.status === 'pending').length;
   const status = results.every(row => row.status === 'ready') ? 'ready' : remaining || sourceById.size ? 'partial' : 'empty';
-  return { status, topics: results, sources: [...sourceById.values()],
-    ...(remaining ? { note: '本轮已处理一批，还有 ' + remaining + ' 项待搜索，可发送「继续搜索」接着查。' } :
-      !sourceById.size && results.every(r=>r.status==='empty') ? { note:'已重新查找，本轮没有新增的可核验正文。已采用资料保留，可改用更具体的主题再查。' } : {}) };
+  const notes=[];
+  if (fallback) notes.push('截图中未读到明确条目，本轮按「'+topics.join('、')+'」查找文字资料。');
+  if (remaining) notes.push('本轮已处理一批，还有 ' + remaining + ' 项待搜索，可发送「继续搜索」接着查。');
+  else if (!sourceById.size && results.every(r=>r.status==='empty')) notes.push('已重新查找，本轮没有新增的可核验正文。已采用资料保留，可改用更具体的主题再查。');
+  return { status, topics: results, sources: [...sourceById.values()], ...(notes.length ? {note:notes.join('')} : {}) };
 }
 
 module.exports = { wantsSearch, screenshotTopics, searchRequest };

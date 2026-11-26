@@ -14,6 +14,13 @@ async function main(){
  const attempted=[];const options={courseTitle:'目录课程',teacher:message,screenshot:shot,previous:{topics:[],sources:[old]}};
  const result=await searchRequest(async(q,o)=>{attempted.push(q);assert.equal(o.existing[0].id,old.id);return [old,vid,footer,make(4)]},options);
  assert.equal(attempted.length,2);assert.deepEqual(result.sources.map(x=>x.id),['id-4']);
+ const exact='这些片段的素材内容不够，需要你重新进行搜集和整理，然后我们来审核';
+ assert.ok(wantsSearch(exact));
+ const current={...options,teacher:exact,currentScreenshot:true},fromImage=[];
+ await searchRequest(async q=>{fromImage.push(q);return [make(4)]},current);
+ assert.deepEqual(fromImage,screenshotTopics(shot));
+ const fallback=await searchRequest(async()=>[make(4)],{...current,screenshot:'图片模糊'});
+ assert.deepEqual(fallback.topics.map(x=>x.title),['目录课程']);assert.match(fallback.note,/未读到明确条目/);
  const full=await searchRequest(async()=>[old],{courseTitle:'目录课程',teacher:'请继续搜索',previous:{sources:[old],topics:[{title:'防灾地图',status:'ready',sourceIds:[old.id]}]}});
  assert.equal(full.sources.length,0);assert.match(full.note,/没有新增/);
  let looked='';await searchRequest(async q=>{looked=q;return []},{courseTitle:'目录课程',teacher:'帮我搜索雷电预警的文字资料'});assert.equal(looked,'雷电预警');
