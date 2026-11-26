@@ -27,9 +27,37 @@ function screenshotTopics(text) {
   return topics;
 }
 
-async function searchRequest(search, { courseTitle, teacher, screenshot, currentScreenshot = false, previous, adopted = [] }) {
+// Resolve a teacher's reference to learning points against this notebook's latest blueprint.
+function blueprintSearchScope(artifacts, courseTitle, teacher, currentScreenshot) {
+  if (!/知识点/u.test(teacher)) return null;
+  const count = teacher.match(/([0-9]+|[一二两三四五六七八九十])\s*(?:个|项|条)?\s*知识点/u)?.[1];
+  const expected = Number(count) || ({一:1,二:2,两:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9,十:10})[count] || null;
+  if (!expected && !/蓝图|缺口|待补/u.test(teacher)) return null;
+  const latest = artifacts.flatMap(item => {
+    const schedule = item.type === 'schedule_table' ? item.content :
+      item.type === 'teacher_conversation_turn' && item.content?.phase === 'blueprint' &&
+      item.content.status === 'ready' ? item.content.result?.schedule : null;
+    if (!schedule || schedule.header?.courseName !== courseTitle) return [];
+    return [{ schedule, id: item.id, time: new Date(item.updatedAt || item.createdAt || 0).getTime() }];
+  }).sort((a,b) => b.time - a.time || b.id - a.id)[0];
+  const points = (latest?.schedule.teachingPlan?.points || []).filter(point =>
+    point.title?.trim() && !['deferred','excluded'].includes(point.disposition));
+  const gaps = points.filter(point => evidenceKind(point.source) !== 'excerpt');
+  const names = points.map(point => point.title.trim());
+  const visible = currentScreenshot ? screenshotTopics(currentScreenshot) : [];
+  const matched = names.filter(name => visible.some(row => row.includes(name)));
+  let identified = names;
+  if (expected && matched.length === expected) identified = matched;
+  else if (expected && names.length > expected) identified = gaps.length === expected ? gaps.map(p => p.title.trim()) : matched;
+  else if (!expected && /缺口|待补/u.test(teacher)) identified = gaps.map(p => p.title.trim());
+  const titles = [...new Set(identified)];
+  const pointIds = Object.fromEntries(titles.map(title => [title, points.filter(p => p.title.trim() === title).map(p => p.id).filter(Boolean)]));
+  return { titles, pointIds, expected, missing: Math.max(0,(expected || 0) - titles.length), artifactId: latest?.id || null };
+}
+
+async function searchRequest(search, { courseTitle, teacher, screenshot, currentScreenshot = false, previous, adopted = [], blueprintScope }) {
   const useScreenshot = Boolean(screenshot && (currentScreenshot || /截图|图片|图中/u.test(teacher)));
-  const requested = useScreenshot ? screenshotTopics(screenshot) : [];
+  const requested = blueprintScope ? blueprintScope.titles : useScreenshot ? screenshotTopics(screenshot) : [];
   const retry = /重试|继续搜/u.test(teacher) && previous?.topics?.some(topic=>topic.status!=='ready');
   const previousTopics = retry ? new Map(previous.topics.map(topic => [topic.title, topic])) : new Map();
   const fallback = (currentScreenshot || useScreenshot) && !requested.length;
@@ -40,7 +68,7 @@ async function searchRequest(search, { courseTitle, teacher, screenshot, current
     if (subject && !filler.test(subject)) named.push(subject);
   }
   const previousTitles=previous?.topics?.map(t=>t.title) || [];
-  const topics = requested.length ? requested : retry ? [...previousTopics.keys()] : named.length ? [...new Set(named)] :
+  const topics = blueprintScope ? requested : requested.length ? requested : retry ? [...previousTopics.keys()] : named.length ? [...new Set(named)] :
     (fallback || /继续搜|重搜|重新搜/.test(teacher)) && previousTitles.length ? previousTitles : [courseTitle];
   const previousSources = new Map((previous?.sources || []).filter(source => evidenceKind(source) === 'excerpt')
     .map(source => [source.id, source]));
@@ -79,12 +107,19 @@ async function searchRequest(search, { courseTitle, teacher, screenshot, current
       ...(excludedKinds.length ? { excludedKinds } : {}) };
   });
   const remaining = results.filter(row => row.status === 'pending').length;
-  const status = results.every(row => row.status === 'ready') ? 'ready' : remaining || sourceById.size ? 'partial' : 'empty';
+  const status = !results.length ? 'empty' : blueprintScope?.missing ? (sourceById.size ? 'partial' : 'empty') : results.every(row => row.status === 'ready') ? 'ready' : remaining || sourceById.size ? 'partial' : 'empty';
   const notes=[];
-  if (fallback) notes.push('截图中未读到明确条目，本轮按「'+topics.join('、')+'」查找文字资料。');
+  if (blueprintScope) {
+    const ready = results.filter(row => row.status === 'ready').length;
+    notes.push('从本课蓝图定位到 ' + topics.length + ' 项知识点，' + ready + ' 项有本轮可审阅正文。');
+    if (blueprintScope.missing) notes.push('老师提到 ' + blueprintScope.expected + ' 项，另有 ' + blueprintScope.missing + ' 项尚无法对应名称，待补。可贴出对应蓝图页或补充名称。');
+    else if (!topics.length) notes.push('尚未定位需补料的具体知识点，可补充名称。');
+  } else if (fallback) notes.push('截图中未读到明确条目，本轮按「'+topics.join('、')+'」查找文字资料。');
   if (remaining) notes.push('本轮已处理一批，还有 ' + remaining + ' 项待搜索，可发送「继续搜索」接着查。');
-  else if (!sourceById.size && results.every(r=>r.status==='empty')) notes.push('已重新查找，本轮没有新增的可核验正文。已采用资料保留，可改用更具体的主题再查。');
-  return { status, topics: results, sources: [...sourceById.values()], ...(notes.length ? {note:notes.join('')} : {}) };
+  else if (results.length && !sourceById.size && results.every(r=>r.status==='empty')) notes.push('已重新查找，本轮没有新增的可核验正文。已采用资料保留，可改用更具体的主题再查。');
+  const mappedTopics = blueprintScope ? results.map(row => ({ ...row, blueprintArtifactId: blueprintScope.artifactId,
+    pointIds: blueprintScope.pointIds[row.title] || [] })) : results;
+  return { status, topics: mappedTopics, sources: [...sourceById.values()], ...(notes.length ? {note:notes.join('')} : {}) };
 }
 
-module.exports = { wantsSearch, screenshotTopics, searchRequest };
+module.exports = { wantsSearch, screenshotTopics, blueprintSearchScope, searchRequest };

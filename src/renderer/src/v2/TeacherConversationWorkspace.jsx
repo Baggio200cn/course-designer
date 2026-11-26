@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import PreparationSourceReading, { SourceLink } from './PreparationSourceReading';
 import { ScreenshotAttachment, ScreenshotObservation, useConversationScreenshot } from './ConversationScreenshot';
 import blueprintEvidence from '../../../shared/blueprint-evidence';
@@ -41,6 +41,8 @@ function SearchCandidates({ work, selected, onSelect, disabled }) {
   const groups = work?.searchTopics;
   if (!groups?.length && !work?.searchNote) return null;
   const sources = new Map((work?.supplements || []).map(source => [source.id, source]));
+  const shown = new Set((groups || []).flatMap(topic => topic.sourceIds));
+  const earlier = [...sources.values()].filter(source => !shown.has(source.id));
   const ready = groups?.filter(topic => topic.status === 'ready').length || 0;
   return <section className="yk-conversation-card" aria-label="本轮文字补料">
     <h3>本轮文字补料</h3>
@@ -53,20 +55,23 @@ function SearchCandidates({ work, selected, onSelect, disabled }) {
       {topic.excludedKinds?.includes('video-page') && <p>发现视频线索，未取得可核验的文字正文。</p>}
       {topic.excludedKinds?.includes('image-page') && <p>发现图解线索，仍需可核验的文字正文。</p>}
       {topic.excludedKinds?.includes('catalog') && <p>发现目录线索，仅用于核对课程范围。</p>}
-      {topic.sourceIds.map(id => {
-        const source = sources.get(id);
-        if (!source) return null;
-        return <details key={id} open>
+      {topic.sourceIds.map(id => sources.has(id) && renderSource(sources.get(id)))}
+    </article>)}
+    {earlier.length > 0 && <details><summary>此前可审阅的文字资料（{earlier.length}）</summary>
+      {earlier.map(renderSource)}
+    </details>}
+  </section>;
+
+  function renderSource(source) {
+    return <details key={source.id} open>
           <summary>{source.title}</summary>
           <p>{source.publisher} · <SourceLink sourceUrl={source.url}>打开原文</SourceLink></p>
           {/预案|工作方案/.test(source.title) && <p>预案原文供教师核对。请按学段选择适合学生的内容，区分学生与工作人员的职责。</p>}
           <blockquote style={{ whiteSpace: 'pre-line' }}>{source.excerpt}</blockquote>
-          {!disabled && <label><input type="checkbox" checked={selected.includes(id)}
-            onChange={event => onSelect(id, event.target.checked)} /> 采用这条文字资料</label>}
+          {!disabled && <label><input type="checkbox" checked={selected.includes(source.id)}
+            onChange={event => onSelect(source.id, event.target.checked)} /> 采用这条文字资料</label>}
         </details>;
-      })}
-    </article>)}
-  </section>;
+  }
 }
 
 function Preparation({ draft, result, onAdopt, adoptExercise, confirmed, onSelectCourse, selectedSources, onSelectSource }) {
@@ -91,7 +96,7 @@ function Preparation({ draft, result, onAdopt, adoptExercise, confirmed, onSelec
     {work?.goals?.length > 0 && <section className="yk-conversation-card"><h3>{confirmed ? '已确认的学习目标' : '各学段学习目标草案'}</h3>
       {work.goals.map(item => <p key={item.level}><b>{item.level} </b>{item.goal}</p>)}
     </section>}
-    {sources.length > 0 && !result?.work?.searchTopics?.length && <section className="yk-conversation-card"><h3>{confirmed ? '已采用的补充来源' : '补充来源待审核'}</h3>
+    {sources.length > 0 && (confirmed || (!result?.work?.searchTopics?.length && !result?.work?.searchNote)) && <section className="yk-conversation-card"><h3>{confirmed ? '已采用的补充来源' : '补充来源待审核'}</h3>
       {sources.map(source => <details key={source.id}><summary>{source.title}</summary>
         <p>{source.publisher} · <SourceLink sourceUrl={source.url}>打开原文</SourceLink></p>
         <blockquote>{source.excerpt}</blockquote>
@@ -144,6 +149,8 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
   const useReading = phase === 'prep' && window.__YUKE_WEB__ && typeof api?.startPreparationSourcesV2 === 'function';
   const active = useRef(true);
   const chat = useRef(null);
+  const resultBody = useRef(null);
+  const lastDelivery = useRef(null);
   const base = { notebookId, phase };
   const teacher = phaseLabels[phase];
   const latest = state?.turns.at(-1);
@@ -162,6 +169,18 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
     (phase === 'prep' ? draft?.goal && draft?.audience && draft?.boundaries && draft.totalHours > 0 && draft.minutesPerHour > 0 &&
       (!result?.work || (result.work.directoryUse && result.work.levels.length * draft.hoursPerSession === draft.totalHours)) : schedule);
   const phaseReady = phase === 'prep' || state?.prepReady;
+  const delivery = !state ? null : JSON.stringify([notebookId, phase, current?.id, useConfirmed ? state.confirmed.id : null]);
+  useLayoutEffect(() => {
+    if (!delivery) return;
+    const previous = lastDelivery.current;
+    lastDelivery.current = delivery;
+    const body = resultBody.current;
+    if (previous === null || previous === delivery || !body) return;
+    body.scrollTop = 0;
+    const panel = body.parentElement;
+    const top = panel.getBoundingClientRect().top;
+    if (top < 64 || top >= window.innerHeight) panel.scrollIntoView({ block: 'start', behavior: 'instant' });
+  }, [delivery]);
 
   useEffect(() => {
     active.current = true;
@@ -253,7 +272,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
           {state.turns.filter(turn => turn.result).map((turn, i) => <option key={turn.id} value={turn.id}>第 {i + 1} 轮{turn.confirmedId ? ' · 确认稿' : ''}</option>)}
         </select>}
       </header>
-      <div className="yk-conversation-scroll">
+      <div className="yk-conversation-scroll" ref={resultBody}>
         <SearchCandidates work={searchWork} selected={selectedSources} onSelect={selectSource} disabled={Boolean(busy) || working} />
         {useReading && (searchWork?.searchTopics?.length ? <details>
           <summary>查看历史资料与读取进度</summary><div ref={setReadingPanel} />
