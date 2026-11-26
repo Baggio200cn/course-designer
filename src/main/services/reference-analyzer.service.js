@@ -105,7 +105,12 @@ async function analyzeReference({ purpose, content, visualPages, imageBase64, im
     if (typeof aiClient.chatVision !== 'function') throw new Error('当前端点不支持参考页面视觉输入，请配置图片理解模型');
     if (pages.some(p => !/^data:image\/(png|jpeg);base64,/.test(p.dataUrl || ''))) throw new Error('参考页图格式无效');
     if (pages.reduce((n, p) => n + p.dataUrl.length, 0) > 12 * 1024 * 1024) throw new Error('参考页图超过 12MB，请降低页面分辨率');
-    rawText = await aiClient.chatVision({ systemPrompt, userPrompt: `${ctxLine}参考共 ${visualPages.totalPages} 页；本次实际查看第 ${pages.map(p => p.pageNumber).join('、')} 页，未查看的页不可推断。以下为辅助文本（不能替代页面视觉）：\n${String(content || '').slice(0, 8000)}`, imageDataList: pages.map(p => p.dataUrl), maxTokens: 2400 });
+    rawText = await aiClient.chatVision({
+      systemPrompt,
+      userPrompt: `${ctxLine}请依据随消息附上的实际幻灯片页图解读风格。参考共 ${visualPages.totalPages} 页，图片依次对应第 ${pages.map(p => p.pageNumber).join('、')} 页。逐图核对配色、字体、布局与留白，按 schema 返回；无法从图中判断的项目留给教师核对。`,
+      imageDataList: pages.map(p => p.dataUrl),
+      maxTokens: 2400,
+    });
   } else if (p === 'imageStyle') {
     if (!imageBase64) throw new Error('analyzeReference(imageStyle): 缺少 imageBase64');
     if (typeof aiClient.chatVision !== 'function') {
