@@ -1469,23 +1469,19 @@ console.log('\n【27】v4.3.3 老师反馈·功能4 阶段卡卡通老师助手'
 await test('功能4 · StageAssistant 组件存在 + 3 张头像就位', () => {
   const comp = path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'StageAssistant.jsx');
   assert(fs.existsSync(comp), 'StageAssistant.jsx 不存在');
-  ['liu', 'lyu', 'zhou'].forEach((k) => {
-    const p = path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'assets', 'avatars', `${k}.png`);
-    assert(fs.existsSync(p), `头像 avatars/${k}.png 不存在`);
-  });
+  const root = path.dirname(comp);
+  for (const file of ['assistant/assets/workflow-roles.webp', 'assistant/assets/jojo-westie.webp', '../assets/blueprint-assistant.png']) {
+    assert(fs.existsSync(path.resolve(root, file)), `缺少已采用的阶段标志 ${file}`);
+  }
 });
 
-await test('功能4 · 三角色映射（会议 2026-05-31 调整：1→刘 / 2·3·4→小周 / 5·6·7→吕 / 8→刘）', () => {
-  const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'StageAssistant.jsx'), 'utf8');
-  // 进度表 → 刘老师；教学设计/课件/讲稿 → 小周老师（暂用 zhouAvatar 占位）
-  assert(/schedule:[\s\S]{0,80}liuAvatar/.test(src), 'schedule 未映射到刘老师');
-  ['design', 'ppt', 'lecture'].forEach((s) => {
-    assert(new RegExp(`${s}:[\\s\\S]{0,80}zhouAvatar`).test(src), `${s} 未映射到小周老师(zhouAvatar)`);
-  });
-  ['quiz', 'homework', 'video'].forEach((s) => {
-    assert(new RegExp(`${s}:[\\s\\S]{0,80}lyuAvatar`).test(src), `${s} 未映射到吕老师`);
-  });
-  assert(/report:[\s\S]{0,80}liuAvatar/.test(src), 'report 未映射到刘老师');
+await test('功能4 · 全部教学阶段有各自的介绍及标志', () => {
+  const dir = path.resolve(__dirname, '../src/renderer/src/v2');
+  const intro = fs.readFileSync(path.join(dir, 'StageAssistant.jsx'), 'utf8');
+  const role = fs.readFileSync(path.join(dir, 'assistant/WorkflowRole.jsx'), 'utf8');
+  for (const stage of ['material', 'schedule', 'design', 'ppt', 'lecture', 'quiz', 'homework', 'video', 'report']) {
+    assert(intro.includes(stage + ': {') && role.includes(stage), `缺少 ${stage} 的阶段介绍或标志`);
+  }
 });
 
 await test('功能4 · 环节头挂头像按钮 + 弹 StageAssistant（v4.8 起头像在 StageHeader，不在九宫格）', () => {
@@ -1507,7 +1503,7 @@ await test('功能5 · LectureReader 组件存在 + 从 .mjs 工具引入分段�
   assert(fs.existsSync(comp), 'LectureReader.jsx 不存在');
   const src = fs.readFileSync(comp, 'utf8');
   assert(/SpeechSynthesisUtterance/.test(src), 'LectureReader 未用 Web Speech API');
-  assert(/zhouAvatar/.test(src), 'LectureReader 未用周老师头像');
+  assert(src.includes('<WorkflowRole role="lecture"'), '朗读面板应采用讲稿标志');
   // Codex R2：分段算法抽到 lecture-speech-utils.mjs，LectureReader 从中 import
   assert(/from '\.\/lecture-speech-utils\.mjs'/.test(src), 'LectureReader 未从 .mjs 工具引入');
 });
@@ -1522,14 +1518,14 @@ await test('功能5 · lecture-speech-utils.mjs 导出 cleanScriptForSpeech / sp
   assert(/export function hardSplit/.test(src), '.mjs 未导出 hardSplit（超长句硬切）');
 });
 
-await test('功能5 · LectureStage 加"周老师朗读"按钮 + 渲染 LectureReader', () => {
+await test('功能5 · LectureStage 加"讲稿朗读"按钮 + 渲染 LectureReader', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'LectureStage.jsx'), 'utf8');
-  assert(/周老师朗读/.test(src), 'LectureStage 缺"周老师朗读"按钮');
+  assert(/讲稿朗读/.test(src), 'LectureStage 缺"讲稿朗读"按钮');
   assert(/setReaderOpen\(true\)/.test(src), '朗读按钮未触发 setReaderOpen');
   assert(/<LectureReader\s/.test(src), '未渲染 LectureReader');
   // 仅 finalScript 存在时显示朗读按钮
-  assert(/lessonForm\.finalScript \? \(\s*<button[\s\S]{0,200}周老师朗读/.test(src)
-       || /finalScript[\s\S]{0,300}周老师朗读/.test(src),
+  assert(/lessonForm\.finalScript \? \(\s*<button[\s\S]{0,200}讲稿朗读/.test(src)
+       || /finalScript[\s\S]{0,300}讲稿朗读/.test(src),
     '朗读按钮未限定 finalScript 存在时显示');
 });
 
@@ -1545,7 +1541,7 @@ await test('功能5+ · confirmed 节次经只读 modal 即可朗读（不必解
 
 await test('功能5 · 语速默认档参考周老师真人录音（0.9× 标准档）', () => {
   const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'LectureReader.jsx'), 'utf8');
-  assert(/标准·周老师/.test(src), '缺"标准·周老师"语速档');
+  assert(/标准语速/.test(src), '缺"标准语速"语速档');
   assert(/useState\(0\.9\)/.test(src), '默认语速未设为 0.9×（周老师参考档）');
 });
 
@@ -1727,7 +1723,7 @@ await test('AssistantAvatar · 组件存在且按状态文案推断 4 态', () =
   assert(/deriveAssistantState/.test(src), '缺 deriveAssistantState 状态推断');
   assert(/'idle'/.test(src) && /'busy'/.test(src) && /'done'/.test(src) && /'error'/.test(src),
     '未覆盖 idle/busy/done/error 4 态');
-  assert(/stageAssistantAvatar/.test(src), '未复用 StageAssistant 的阶段老师头像映射');
+  assert(/<WorkflowRole role=\{stage\}/.test(src), '状态行应使用当前阶段的统一标志');
 });
 
 await test('AssistantAvatar · 8 个活跃阶段都换成头像组件（不再裸 🤖 字符串）', () => {
@@ -2163,13 +2159,11 @@ await test('findPptForLesson 行为 · 节次号找不到时用本节讲稿主�
   assert(exact && exact.id === 3, '节次号精确匹配应优先（第11节→id=3）');
 });
 
-await test('阶段头像映射 · 1→刘 / 2·3·4→小周 / 5·6·7→吕 / 8→刘（会议 2026-05-31）', () => {
-  const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'StageAssistant.jsx'), 'utf8');
-  assert(/schedule: \{[\s\S]{0,80}teacher: '刘老师'[\s\S]{0,40}avatar: liuAvatar/.test(src), 'schedule(1) 应为刘老师/liu');
-  assert(/design: \{[\s\S]{0,80}teacher: '小周老师'[\s\S]{0,40}avatar: zhouAvatar/.test(src), 'design(2) 应为小周老师/zhou');
-  assert(/ppt: \{[\s\S]{0,80}teacher: '小周老师'[\s\S]{0,40}avatar: zhouAvatar/.test(src), 'ppt(3) 应为小周老师/zhou');
-  assert(/lecture: \{[\s\S]{0,80}teacher: '小周老师'[\s\S]{0,40}avatar: zhouAvatar/.test(src), 'lecture(4) 应为小周老师/zhou');
-  assert(/report: \{[\s\S]{0,80}teacher: '刘老师'[\s\S]{0,40}avatar: liuAvatar/.test(src), 'report(8) 应为刘老师/liu');
+await test('阶段标志 · 环节头和介绍弹窗共用相同角色', () => {
+  const dir = path.resolve(__dirname, '../src/renderer/src/v2');
+  const intro = fs.readFileSync(path.join(dir, 'StageAssistant.jsx'), 'utf8');
+  const header = fs.readFileSync(path.join(dir, 'shell/StageHeader.jsx'), 'utf8');
+  assert(intro.includes('<WorkflowRole role={stage}') && header.includes('<WorkflowRole role={avatarRole}'), '环节身份标志未保持一致');
 });
 
 await test('讲稿朗读 · 已移除"小周老师声音测试"（合成声）UI', () => {

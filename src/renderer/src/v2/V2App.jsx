@@ -16,7 +16,7 @@ import { CourseCostChip } from './usage-cost';   // P1 本课程累计 AI 花费
 // v4.3.3 新版 · 应用 logo（绿底金马·驭字）— 由 scripts/icon/rebuild-icons.js 生成
 import logoSrc from '../assets/logo.png';
 // v4.3.3 功能4（老师反馈）· 阶段卡卡通老师助手（刘/吕/周）
-import { StageAssistant, stageAssistantAvatar, stageAssistantTeacher } from './StageAssistant';
+import { StageAssistant, stageAssistantTeacher } from './StageAssistant';
 // P1.1d 删除（2026-05-17）：FrameworkStage / WorkflowPauseModal 整 v3 framework + Agent 自动模式下线
 // import FrameworkStage from './FrameworkStage';   // 已删
 // import WorkflowPauseModal from './WorkflowPauseModal';  // 已删
@@ -4181,10 +4181,12 @@ export default function V2App() {
             {currentStage === 'schedule' ? (
               <>
               {conversationStage && <TeacherConversationWorkspace key={selectedNotebookId + ':blueprint'} api={api}
-                notebookId={selectedNotebookId} phase="blueprint" onNext={() => goNextStage('design')} />}
+                notebookId={selectedNotebookId} phase="blueprint" onConfirmed={() => loadNotebookContext(selectedNotebookId)} onNext={() => goNextStage('design')} />}
+              {(!conversationStage || scheduleState.schedule) &&
               <details className="yk-conversation-legacy-tools" open={conversationStage ? undefined : true}>
               <summary hidden={!conversationStage}>查看课表原表与导出</summary>
               <ScheduleStage
+                conversationActive={conversationStage}
                 notebookId={selectedNotebookId}
                 scheduleState={scheduleState}
                 setScheduleState={setScheduleState}
@@ -4201,7 +4203,7 @@ export default function V2App() {
                 api={api}
                 courseName={selectedNotebook?.name}
               />
-              </details>
+              </details>}
               </>
             ) : null}
 
@@ -4376,7 +4378,7 @@ export default function V2App() {
               card={currentStageCard}
               counts={stageCounts[currentStage]}
               generating={busy && String(busyKey).startsWith(currentStage)}
-              avatarSrc={stageAssistantAvatar(currentStage)}
+              avatarRole={currentStage}
               avatarName={stageAssistantTeacher(currentStage)}
               onAssistant={() => setAssistantStage(currentStage)}
               showForceUnlock={(() => {

@@ -1148,14 +1148,14 @@ export default function LectureStage({
                   label="最大化阅读"
                 />
               ) : null}
-              {/* v4.3.3 功能5（老师反馈）· 周老师朗读试听（Web Speech API，语速可调）*/}
+              {/* v4.3.3 功能5（老师反馈）· 讲稿朗读试听（Web Speech API，语速可调）*/}
               {lessonForm.finalScript ? (
                 <button
                   type="button"
                   className="v2-reader-trigger"
                   onClick={() => { setReaderScript(lessonForm.finalScript); setReaderOpen(true); }}
-                  title="周老师按真人语速朗读正式稿，帮你打磨课堂节奏"
-                >🔊 周老师朗读</button>
+                  title="试听正式讲稿，检查课堂节奏"
+                >🔊 讲稿朗读</button>
               ) : null}
             </div>
           </div>
@@ -1617,8 +1617,8 @@ export default function LectureStage({
                 type="button"
                 className="v2-reader-trigger"
                 onClick={() => { setReaderScript(viewModal.content); setReaderOpen(true); }}
-                title="周老师按真人语速朗读这份讲稿（不改动确认状态）"
-              >🔊 周老师朗读</button>
+                title="试听这份讲稿，保留当前确认状态"
+              >🔊 讲稿朗读</button>
               <button
                 className="v2-btn v2-btn-secondary"
                 onClick={() => navigator.clipboard?.writeText(viewModal.content)}
@@ -1647,7 +1647,7 @@ export default function LectureStage({
         </PreviewFullscreen>
       ) : null}
 
-      {/* v4.3.3 功能5：周老师朗读讲稿正式稿（Web Speech API + 语速可调） */}
+      {/* v4.3.3 功能5：讲稿朗读讲稿正式稿（Web Speech API + 语速可调） */}
       <LectureReader
         open={readerOpen}
         script={readerScript}

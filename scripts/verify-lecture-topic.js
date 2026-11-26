@@ -134,7 +134,7 @@ console.log('⑤ 界面 3 步');
 const ls = read('src/renderer/src/v2/LectureStage.jsx');
 const steps = [...ls.matchAll(/step=\{(\d)\}[^>]*\stitle="([^"]+)"/g)].map((m) => `${m[1]}${m[2]}`);
 ok(steps.join('|') === '1生成|2审阅修改|3确认与导出', `讲稿阶段 3 步：${steps.join(' → ')}`);
-ok(!/补充教学素材/.test(ls) && !/fetchUrl|onUploadFile/.test(ls) && /data-testid="lecture-topic-audit"/.test(ls) && /用自己的稿替换/.test(ls) && /💬 AI 对话修改/.test(ls) && /周老师朗读/.test(ls),
+ok(!/补充教学素材/.test(ls) && !/fetchUrl|onUploadFile/.test(ls) && /data-testid="lecture-topic-audit"/.test(ls) && /用自己的稿替换/.test(ls) && /💬 AI 对话修改/.test(ls) && /讲稿朗读/.test(ls),
   '删「补充教学素材」；正文上方显示自动核查；保留 AI 对话修改 / 用自己的稿替换 / 朗读');
 
 // ═══ ⑥ 禁编造（2026-10-04 部署 3150994 后第 1 节讲稿实测原文 fixtures/lecture-topic/fde-l1-round1.md，老师拍板 1–5 全修）═══
