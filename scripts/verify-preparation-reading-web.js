@@ -150,7 +150,14 @@ async function main() {
     await send('选择F03作为测试课程，授课对象是小学，初中，高中，现在只有目录，希望你帮助提供更多的素材，你可以提供链接给我，我先审核一下；学习目标，你可以从目录材料中寻找，单节课为1学时，学时长度为45分钟；我要求你生成1个进度表，3个教学设计，3节课件；');
     await result.getByRole('heading', { name: '各学段学习目标草案' }).waitFor();
     await send('我已经选择了，其他的事项需要你去帮助我去做');
+    const deliveryBody = result.locator('.yk-conversation-scroll').first();
+    await deliveryBody.evaluate(node => {
+      node.style.maxHeight = '160px';
+      node.scrollTop = node.scrollHeight;
+      if (node.scrollTop <= 0) throw Error('未能模拟老师正在阅读右栏底部');
+    });
     await send('确认将《新版国防教育课程清单-小初高优化版.docx》用于课程内容，并补充 F03 具体需要的素材内容，请你调动搜索能力去查相关素材链接，让我先审核；课程名称为灾害避险与应急报告，学习目标请你根据目录的整体内容自己来设置，然后让我来确认；');
+    assert.equal(await deliveryBody.evaluate(node => node.scrollTop), 0, '新交付应自动显示右栏开头');
     await page.reload();
     if (await back.isVisible()) { await back.click(); await course.click(); }
     await page.getByRole('button', { name: '备课空间', exact: true }).or(page.getByRole('tab', { name: '备课空间', exact: true })).first().click();

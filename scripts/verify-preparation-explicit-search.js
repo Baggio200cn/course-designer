@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {wantsSearch,screenshotTopics,searchRequest}=require('../src/main/services/preparation-search-request.service');
+const {wantsSearch,screenshotTopics,blueprintSearchScope,searchRequest}=require('../src/main/services/preparation-search-request.service');
 const {evidenceKind}=require('../src/shared/blueprint-evidence');
 const {search}=require('../src/main/services/preparation-public-search.service');
 const make=(i)=>({url:'https://test.example/'+i,id:'id-'+i,excerpt:'制作防灾地图时标注疏散路线，应急食品储备按来源建议核对清单。'+i,title:'文字'+i});
@@ -30,6 +30,40 @@ async function main(){
  assert.equal(fallbackTopic,'灾害避险与应急报告');
  const fallback=await searchRequest(async()=>[make(4)],{...current,screenshot:'图片模糊'});
  assert.deepEqual(fallback.topics.map(x=>x.title),['目录课程']);assert.match(fallback.note,/未读到明确条目/);
+ // Timeline: current course has a draft but the last OCR belongs to an older, single material.
+ const courseTitle='灾害避险与应急报告', teacher='保留F03，请针对截图里这6个知识点，按缺口重新搜集权威文字正文，找不到依据的请标为待补';
+ const titles=['应急食品如何储备','识别值班记录','认识登记表格','填写事件日期','比较回执编号','核对目录范围'];
+ const points=titles.map((title,i)=>({title,id:'point-'+i,disposition:'required',source:{excerpt:'仅目录',scopeOnly:true}}));
+ const artifact={id:21,type:'teacher_conversation_turn',content:{phase:'blueprint',status:'ready',
+   result:{schedule:{header:{courseName:courseTitle},teachingPlan:{points}}}}};
+ const other={id:99,type:'schedule_table',content:{header:{courseName:'另一门课'},teachingPlan:{points:[{id:'wrong',title:'跨课资料'}]}}};
+ const lookup=async artifacts=>{
+   const scope=blueprintSearchScope(artifacts,courseTitle,teacher,null);
+   const queries=[];
+   const outcome=await searchRequest(async q=>{queries.push(q);return q===titles[0]?[make(11)]:[]},
+     {courseTitle,teacher,screenshot:actual,blueprintScope:scope,previous:{topics:[],sources:[old]},adopted:[old]});
+   return {queries,outcome};
+ };
+ const six=await lookup([artifact,other]);
+ assert.deepEqual(six.queries,titles);
+ assert.deepEqual(six.outcome.topics.map(r=>r.pointIds[0]),points.map(p=>p.id));
+ assert.deepEqual(six.outcome.topics.map(r=>r.status),['ready','empty','empty','empty','empty','empty']);
+ assert.ok(six.outcome.topics.every(r=>r.blueprintArtifactId===21));
+ const fewer=await lookup([{...artifact,type:'schedule_table',content:{header:{courseName:courseTitle},teachingPlan:{points:points.slice(0,2)}}}]);
+ assert.deepEqual(fewer.queries,titles.slice(0,2));assert.match(fewer.outcome.note,/另有 4 项/);
+ const missing=await lookup([other]);
+ assert.deepEqual(missing.queries,[]);assert.equal(missing.outcome.status,'empty');assert.match(missing.outcome.note,/另有 6 项/);
+ const {retainedCandidates}=require('../src/main/services/preparation-work.service');
+ const course={code:'F03',materialId:'book',locator:'table:3',excerpt:'exact row'};
+ const previousWork={course,supplements:[old,make(5),make(6),make(7),vid,footer]};
+ const oldTurn={content:{status:'ready',result:{work:previousWork}}};
+ const selected={course,supplements:[]};
+ const ctx={turns:[oldTurn,{content:{phase:'prep',status:'ready',result:{work:selected}}}],artifacts:[],notebook:{courseMaterials:[]}};
+ assert.equal(retainedCandidates(ctx,selected).length,4);
+ ctx.artifacts.push({content:{preparationHandoff:{plan:{selectionId:'prep_scope_book_F03',supplements:[make(6)]}}}});
+ ctx.notebook.courseMaterials.push({id:'prep_reference_id-7',sourceUrl:make(7).url,materialIntakeReview:{excluded:true}});
+ assert.deepEqual(retainedCandidates(ctx,selected).map(s=>s.id),[old.id,make(5).id]);
+ assert.deepEqual(retainedCandidates(ctx,{course:{...course,locator:'other row'}}),[]);
  const full=await searchRequest(async()=>[old],{courseTitle:'目录课程',teacher:'请继续搜索',previous:{sources:[old],topics:[{title:'防灾地图',status:'ready',sourceIds:[old.id]}]}});
  assert.equal(full.sources.length,0);assert.match(full.note,/没有新增/);
  let looked='';await searchRequest(async q=>{looked=q;return []},{courseTitle:'目录课程',teacher:'帮我搜索雷电预警的文字资料'});assert.equal(looked,'雷电预警');

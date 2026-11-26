@@ -86,7 +86,7 @@ function relevance(value, terms) {
   return terms.filter(term => text.includes(term)).length;
 }
 
-const { wantsSearch, searchRequest } = require('./preparation-search-request.service');
+const { wantsSearch, searchRequest, blueprintSearchScope } = require('./preparation-search-request.service');
 
 function preparationEvidence(notebook, message, previous) {
   const pool = (notebook.courseMaterials || []).filter(m => !m.materialIntakeReview?.excluded);
@@ -135,17 +135,18 @@ async function preparation(c, message, previous, dependencies) {
   if (work) {
     const count = workService.sessionCount(work);
     const previousSupplements = work.supplements || [];
-    let supplements = previousSupplements.filter(source => evidenceKind(source) === 'excerpt');
+    let supplements = workService.retainedCandidates(c, work);
     if (supplements.length !== previousSupplements.length) { work.supplements = supplements; work.search = null; }
     const explicitlyRequested = wantsSearch(message);
     const continueSearch = /^(?:请)?(?:继续搜索|重试搜索|重试未找到的素材)[。！]?$/u.test(message) && work.searchTopics?.length;
     if (explicitlyRequested || continueSearch || (work.needsSearch && (!work.search || (!supplements.length && /搜索|素材链接|重试/.test(message))))) {
       const search = dependencies.searchPreparationSources || require('./preparation-public-search.service').search;
       const result = await searchRequest(search, { courseTitle: work.course.title, teacher: message, screenshot: screenshotText, currentScreenshot: Boolean(dependencies.newScreenshot),
+        blueprintScope: blueprintSearchScope(c.artifacts, work.course.title, message, dependencies.newScreenshot ? screenshotText : null),
         previous: { topics: work.searchTopics, sources: supplements }, adopted: [...(c.notebook.courseMaterials || []), ...(work.searchSeen || [])] });
       work.searchSeen = [...new Map([...(work.searchSeen || []),...supplements,...result.sources]
         .map(({url,excerpt})=>[JSON.stringify([url,excerpt]),{url,excerpt}])).values()];
-      supplements = result.sources;
+      supplements = [...new Map([...supplements, ...result.sources].map(source => [source.id, source])).values()];
       work.supplements = supplements;
       work.search = result.status;
       work.searchTopics = result.topics;

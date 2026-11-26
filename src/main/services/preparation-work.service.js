@@ -59,6 +59,35 @@ function collect(c, teacher, previous) {
   return work;
 }
 
+function retainedCandidates(context, work) {
+  const { evidenceKind } = require('../../shared/blueprint-evidence');
+  const allowed = new Map(), adoptedIds = new Set(), denied = new Set();
+  const materials = context.notebook.courseMaterials || [];
+  const referenceId = source => source?.materialId || 'prep_reference_' + source?.id;
+  const materialById = new Map(materials.map(m => [String(m.id), m]));
+  for (const item of context.artifacts) {
+    const plan = item.content?.preparationHandoff?.plan;
+    if (plan?.selectionId === 'prep_scope_' + work.course.materialId + '_' + work.course.code)
+      for (const source of plan.supplements || []) adoptedIds.add(referenceId(source));
+  }
+  for (const material of materials) if (material.materialIntakeReview?.excluded) {
+    denied.add(material.sourceUrl || material.webProvenance?.sourceUrl);
+  }
+  for (const turn of context.turns) {
+    const prior = turn.content?.result?.work, course = prior?.course;
+    if (turn.content?.status !== 'ready' || !course || course.code !== work.course.code ||
+        course.materialId !== work.course.materialId || course.locator !== work.course.locator ||
+        course.excerpt !== work.course.excerpt) continue;
+    for (const source of prior.supplements || []) allowed.set(source.id,source);
+  }
+  for (const source of work.supplements || []) allowed.set(source.id,source);
+  return [...allowed.values()].filter(source => {
+    if (!source.id || !source.url || denied.has(source.url) || evidenceKind(source) !== 'excerpt') return false;
+    const id = referenceId(source), current = materialById.get(id);
+    return !current?.materialIntakeReview?.excluded && (!adoptedIds.has(id) || !!current);
+  });
+}
+
 function sessionCount(work) {
   const { schedule, design, ppt } = work.deliverables || {};
   if (design && ppt && design !== ppt) return null;
@@ -74,4 +103,4 @@ function goalRows(work, values) {
   return rows.every(row => row.goal) ? rows : [];
 }
 
-module.exports = { collect, sessionCount, goalRows };
+module.exports = { collect, retainedCandidates, sessionCount, goalRows };
