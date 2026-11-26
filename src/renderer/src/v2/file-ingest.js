@@ -17,7 +17,7 @@
 
 // 2026-08-10 Sprint C12 数据血缘：解析器版本号随素材落库——单机版没有云端重传兜底，
 //   不知道哪些素材是旧解析器读的，解析器就永远不敢升级。改动任何解析逻辑时 +1 此号。
-const PARSER_VERSION = '2026-11-18.1';
+const PARSER_VERSION = '2026-11-26.1';
 
 // 2026-08-27 B7（审计🟡②）：素材内容指纹——FNV-1a 32 位（确定性、零依赖、够去重语义）。
 //   同名同 hash=同一份；同名异 hash=老师更新了材料 → 明示下游产物基于旧版。
@@ -34,12 +34,12 @@ const IMG_EXT = ['png', 'jpg', 'jpeg', 'webp'];
 
 const SUPPORT_HINT = [
   '当前支持：',
-  '· 文档：.docx / .pdf / .pptx / .epub（电子教材）',
+  '· 文档：.docx / .pdf / .ppt / .pptx / .epub（电子教材）',
   '· 表格：.xlsx / .xls / .csv',
   '· 文本：.txt / .md / .json / .html / .xml',
   '· 图片：.png / .jpg / .webp（AI 识别文字）',
   '',
-  '（.doc / .ppt 老格式请先另存为 .docx / .pptx）',
+  '（.doc 老格式请先另存为 .docx）',
 ].join(String.fromCharCode(10));
 
 function stripMarkup(raw) {
@@ -62,7 +62,7 @@ function extOf(name) {
 /** 扩展名 → 主进程解析器。所有入口（base64 / 磁盘路径）共用这一张分发表。 */
 function pickParser(ext, api) {
   return ext === 'pdf' ? api?.readPdfContent
-    : ext === 'pptx' ? api?.readPptxContent
+    : ['ppt', 'pptx'].includes(ext) ? api?.readPptxContent
       : ext === 'docx' ? api?.readDocxContent
         : ext === 'epub' ? api?.readEpubContent   // 2026-08-10 C9：电子教材基本格式
           : (ext === 'xlsx' || ext === 'xls') ? api?.readXlsxContent

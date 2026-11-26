@@ -71,6 +71,15 @@ else
     && good "依赖库已就绪" || warn "部分依赖库安装失败（若 chromium 能启动可忽略）"
 fi
 
+say "1c/5 PowerPoint 参考文件成像（离线、隔离运行）"
+if [ "$PM" = apt ]; then
+  apt-get install -y --no-install-recommends libreoffice-impress bubblewrap util-linux \
+    && good "PowerPoint 转换器已就绪" || bad "PowerPoint 转换器安装失败"
+else
+  $PM install -y libreoffice-impress bubblewrap util-linux \
+    && good "PowerPoint 转换器已就绪" || bad "PowerPoint 转换器安装失败"
+fi
+
 # ── 2. 基础中文字体（思源黑体 / 思源宋体）─────────────────────────────────
 say "2/5 基础中文字体（思源黑体 + 思源宋体，SIL OFL 开源可商用）"
 if [ "$PM" = apt ]; then

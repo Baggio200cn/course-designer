@@ -72,6 +72,21 @@ async function main() {
     }
   }
   console.log('PASS: actual PPTX dark/gold colors, fonts, editable text, both teacher-selected layouts, all text retained');
+  const converter = require('../src/main/services/presentation-converter');
+  if (converter.available()) {
+    const pptx = fs.readFileSync(path.join(tmp, 'stacked.pptx'));
+    const oldPpt = await converter.convertPresentation(pptx, 'pptx', 'ppt');
+    assert.equal(oldPpt.subarray(0, 8).toString('hex'), 'd0cf11e0a1b11ae1');
+    for (const [extension, buffer] of [['pptx', pptx], ['ppt', oldPpt]]) {
+      const result = await converter.readPresentationStyle(buffer, extension);
+      assert(result.text.includes('主题与内容保真'));
+      assert.equal(result.visualPages.pages.length, Math.min(6, result.slideCount));
+      assert(result.visualPages.pages.every(p => p.dataUrl.startsWith('data:image/png;base64,')));
+      await analyzeReference({ purpose: 'style', content: result.text, visualPages: result.visualPages, aiClient });
+      assert.equal(calls.at(-1).kind, 'vision');
+    }
+    console.log('PASS: isolated LibreOffice rendered both PPT and PPTX; vision received actual slide images');
+  }
   await require('./verify-slide-image-proportions')(tmp, theme);
 
   // Validate the supplied PDF locally without transmitting it to a model.

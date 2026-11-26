@@ -32,8 +32,12 @@ async function main() {
     };
   }
   if (!live) {
+    await db.saveApiKey('moma_model_text', 'kimi-k3');
     let failed = false;
+    const referenceTheme = require('../deploy/fixtures/nightly-ppt-references.json')[0].courseTheme;
     const mock = async ({ userPrompt }) => {
+      if (userPrompt.includes('REF-TXT-319')) return JSON.stringify({ digest: '文本解读 REF-TXT-319' });
+      if (userPrompt.includes('REF-PPT-208')) return JSON.stringify({ digest: '课件解读 REF-PPT-208', courseTheme: referenceTheme });
       const input = JSON.parse(userPrompt);
       const { fragments, file } = input;
       if (input.levels) return { goals: input.levels.map(level => ({ level, goal: level + '学员能完成一项适龄避险演练并复述报告要点。' })) };
@@ -53,7 +57,11 @@ async function main() {
         summary: '已逐段读取。', refs: [{ n: 1, quote: fragments[0].text.slice(0, 55) }] };
     };
     provider.createAiClientByConfig = () => ({ chatJson: mock,
-      chatVision: async () => '图书馆开放公告，周三开放，周四整理。标题和日期以原图为准。' });
+      chatVision: async ({ userPrompt, imageData, imageDataList }) => {
+        if (userPrompt?.includes('REF-PPT-208') && imageDataList?.length) return JSON.stringify({ digest: '课件解读 REF-PPT-208', courseTheme: referenceTheme });
+        if (userPrompt?.includes('配图视觉风格') && Buffer.from(imageData || '', 'base64').length > 100) return JSON.stringify({ digest: '配图解读 REF-IMG-472', directive: '保留图中标题层次' });
+        return '图书馆开放公告，周三开放，周四整理。标题和日期以原图为准。';
+      } });
     require('../../src/main/services/web-extractor.service').extractFromUrl = async url => ({
       success: true, data: { url, text: '行业公开网页用于练习核对文字与出处。', extraction: { state: 'complete' } },
     });

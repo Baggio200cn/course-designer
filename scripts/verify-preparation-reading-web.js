@@ -89,6 +89,11 @@ async function main() {
     await page.getByRole('button', { name: '课程参考与视觉世界' }).click();
     const editor = page.getByRole('dialog', { name: '课程参考与视觉世界' });
     await editor.getByTestId('ppt-refs-only').waitFor();
+    if (process.env.YUKE_VERIFY_REFERENCE_UPLOAD_ONLY === '1' && !live) {
+      await verifyReferenceFileUploads(page, editor, nested);
+      assert.deepEqual(pageErrors, []);
+      return;
+    }
     await editor.getByTestId('visual-world-text').fill('校园公告栏｜实物');
     await editor.getByTestId('visual-world-save').click();
     await editor.getByTestId('visual-world-tip').filter({ hasText: '已保存' }).waitFor();
@@ -249,10 +254,63 @@ async function main() {
       await page.getByRole('button', { name: '教研组复用草案', exact: true }).click();
       await team.screenshot({ path: path.join(outputDir, 'f03-team-reuse.png') });
     }
+    if (!live) {
+      await page.getByTestId('course-review-overview').getByRole('button', { name: '关闭', exact: true }).click();
+      await page.getByRole('button', { name: '备课空间', exact: true }).or(page.getByRole('tab', { name: '备课空间', exact: true })).first().click();
+      await page.getByRole('button', { name: '课程参考与视觉世界' }).click();
+      await verifyReferenceFileUploads(page, editor, nested);
+    }
     assert.deepEqual(pageErrors, []);
     console.log(JSON.stringify({ model: live ? 'real' : 'synthetic', sources: rows.map(row => ({ name: row.name, read: row.completed, total: row.total })),
       candidates: codes, f03: { lessonMinutes: output.schedule.map(row => row.durationMinutes), source: href }, data }));
   } catch (error) { console.error(logs, JSON.stringify({ browserReceipts, pageErrors })); throw error; }
   finally { if (browser) await browser.close(); sub.kill(); }
+}
+async function verifyReferenceFileUploads(page, editor, imageFolder) {
+  const handleDialog = dialog => dialog.type() === 'confirm' ? dialog.accept() : dialog.dismiss();
+  page.on('dialog', handleDialog);
+  const ppt = new (require('pptxgenjs'))();
+  ppt.addSlide().addText('REF-PPT-208', { x: 1, y: 1, w: 4, h: 1 });
+  const samples = [
+    { tab: 'style', input: 'ppt-ref-file-input', name: '排版示例.pptx', marker: 'REF-PPT-208',
+      mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', buffer: await ppt.write({ outputType: 'nodebuffer' }) },
+    { tab: 'content', input: 'ppt-ref-file-input', name: '教学原文.txt', marker: 'REF-TXT-319',
+      mimeType: 'text/plain', buffer: Buffer.from('原文标识 REF-TXT-319，用于核对公告线索。') },
+    { tab: 'imageStyle', input: 'ppt-imageref-input', name: '示例图.png', marker: 'REF-IMG-472',
+      mimeType: 'image/png', buffer: await fs.readFile(path.join(imageFolder, '开放公告.png')) },
+  ];
+  for (const sample of samples) {
+    await editor.getByTestId('ppt-reftab-' + sample.tab).click();
+    const label = editor.locator('label').filter({ has: page.getByTestId(sample.input) });
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), label.click()]);
+    await chooser.setFiles({ name: sample.name, mimeType: sample.mimeType, buffer: sample.buffer });
+    const card = editor.getByTestId('ppt-ref-card').filter({ hasText: sample.name });
+    await card.getByText(sample.marker, { exact: false }).first().waitFor({ timeout: 45000 });
+    assert(await label.isVisible(), sample.tab + ' 解读待确认时仍可以继续上传');
+  }
+  for (const sample of samples) {
+    await editor.getByTestId('ppt-reftab-' + sample.tab).click();
+    const card = editor.getByTestId('ppt-ref-card').filter({ hasText: sample.name });
+    const load = card.getByRole('button', { name: /载入编辑框/ });
+    if (await load.isVisible()) {
+      await load.click();
+    }
+    const draft = editor.getByPlaceholder('解读内容——可修改、在末尾追加你的要求');
+    assert((await draft.inputValue()).includes(sample.marker));
+    await draft.fill((await draft.inputValue()) + '；教师复核后采用');
+    await editor.getByRole('button', { name: /确认为正式参考/ }).click();
+    await card.getByText('已确认的解读（生成时注入）：', { exact: true }).waitFor();
+  }
+  await editor.getByRole('button', { name: '关闭', exact: true }).click();
+  await page.getByRole('button', { name: '课程参考与视觉世界' }).click();
+  for (const sample of samples) {
+    await editor.getByTestId('ppt-reftab-' + sample.tab).click();
+    const card = editor.getByTestId('ppt-ref-card').filter({ hasText: sample.name });
+    await card.getByText('已确认的解读（生成时注入）：', { exact: true }).waitFor();
+    assert((await card.innerText()).includes(sample.marker));
+    assert((await card.innerText()).includes('教师复核后采用'));
+  }
+  console.log('PASS real file chooser + PPTX/TXT/PNG parsing, editable review, subsequent upload and confirmed readback (synthetic model)');
+  page.off('dialog', handleDialog);
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1; });
