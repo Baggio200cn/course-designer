@@ -156,7 +156,13 @@ function sharedIndexLoader() {
   const pages = new Map();
   return (url, options) => {
     if (!indexUrls.has(url)) return fetchPublicHtml(url,options);
-    if (!pages.has(url)) pages.set(url,fetchPublicHtml(url,options));
+    if (!pages.has(url)) {
+      const pending = fetchPublicHtml(url, options).catch(error => {
+        pages.delete(url);
+        throw error;
+      });
+      pages.set(url, pending);
+    }
     return pages.get(url);
   };
 }
