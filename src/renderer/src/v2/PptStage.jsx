@@ -19,6 +19,7 @@ import { pptBatchStepPayload, pptStyleModeOf } from './workbench/batch-step';   
 import { PreviewFullscreen, PreviewFullscreenToggle } from './PreviewFullscreen';
 import { applyPptViewLesson } from './workbench/active-lesson.mjs';   // 2026-10-02 当前节唯一判定：切节时选中页一起收回本节
 import { readFileToText, IMG_EXT } from './file-ingest';   // 2026-09-29：参考文件读取走唯一实现（>20MB 走 /api/upload 货运通道）
+import VisualSampleReviewPanel from './workbench/VisualSampleReviewPanel';
 import VisualWorldPanel from './workbench/VisualWorldPanel';   // 2026-09-08 本课视觉世界（配图取材锚点库）
 import { poolCandidates, usedPoolKeys, usedKey, changeRefPurpose, REF_PURPOSE_LABEL } from './workbench/ref-purpose';   // 2026-09-30 参考改用途 / 已选用按用途 / 未标用途候选
 
@@ -393,8 +394,8 @@ export default function PptStage({
     (async () => {
       if (!selectedNotebookId || typeof api?.getCourseContextV2 !== 'function') return;
       try {
-        const r = await api.getCourseContextV2({ notebookId: selectedNotebookId });
-        if (alive && r?.success) setPoolMaterials(Array.isArray(r.data.materials) ? r.data.materials : []);
+        const r = await api.getCourseContextV2({ notebookId: selectedNotebookId, includeCurrentRevisions: true });
+        if (alive && r?.success) setPoolMaterials((r.data.materials || []).map(m => ({ ...m, materialRevision: r.data.currentMaterialRevisions?.[m.id] })));
       } catch (_) { /* 池子读不到不影响手动上传 */ }
     })();
     return () => { alive = false; };
@@ -1924,12 +1925,13 @@ export default function PptStage({
       const big = file.size > 20 * 1024 * 1024;
       setPptState((prev) => ({ ...prev, _refUploading: big ? `正在上传「${file.name}」（${mb} MB，大文件走服务器通道，可能要几十秒到几分钟，别关页面）…` : `正在读取「${file.name}」（${mb} MB）…` }));
       try {
-        const r = await readFileToText(file, api, { maxChars: 60000, includeVisualPages: purposeArg === 'style' });
+        const r = await readFileToText(file, api, { maxChars: 200000, includeVisualPages: purposeArg === 'style' });
         if (!r.ok) { window.alert(`参考文件没有加上：${r.error}`); return; }
         let content = String(r.text || '');
         if (!content.trim() && !r.visualPages?.pages?.length) { window.alert(`「${file.name}」里没读到文字（扫描件 / 纯图片课件请改传文字版，或截图到「配图风格」）`); return; }
         const fullText = content;
-        if (content.length > 8000) content = content.slice(0, 8000) + '…（已截断 8000 字）';
+        if (purposeArg !== 'style' && /…（已截断[^）]*）\s*$/.test(content)) throw new Error('解析结果只包含部分原文。请将文件按章节拆分后上传，以保存完整出处。');
+        if (purposeArg === 'style') content = content.slice(0, 8000);
         // 2026-08-08：上传即自动解读（老师反馈的统一工作流）；链接扫描用未截断全文
         addAndAutoAnalyze({ kind: 'file', filename: file.name, content, _scanText: fullText, visualPages: r.visualPages, purpose: purposeArg || 'content' });
       } catch (err) {
@@ -2000,7 +2002,7 @@ export default function PptStage({
         const res = await api.analyzeReferenceV2({
           notebookId: selectedNotebookId || pptState.notebookId,   // 2026-09-08 老师「解读时长很长」：带课程号 → 这张单进任务台，看得到用时
           purpose: refObj.purpose,
-          content: refObj.content,
+          content: String(refObj.content || '').slice(0, 8000),
           visualPages: refObj.visualPages,
           imageBase64: refObj.imageBase64,
           imageFormat: refObj.imageFormat || 'png',
@@ -2138,8 +2140,8 @@ export default function PptStage({
 
     const tabMeta = {
       style:      { color: '#1E40AF', bg: '#DBEAFE', line: '#2563EB', label: '🎨 风格参考', tip: '传一份你喜欢的示例 PPT / 设计案例，AI 学版面布局、文字详略、配色，但绝不抄文字内容' },
-      content:    { color: '#166534', bg: '#DCFCE7', line: '#15803D', label: '📊 内容素材', tip: '传行业数据 / 真实案例 / 学情资料，AI 可引用其中真实数字、品牌、事实。确认后对课件、讲稿、测验、作业都生效（风格参考与配图风格只管课件）' },
-      imageStyle: { color: '#9A3412', bg: '#FFEDD5', line: '#EA580C', label: '🖼 配图风格', tip: '传一张你喜欢的参考图，助手读懂它的色调/构图/质感，整门课配图都向它看齐' },
+      content:    { color: '#166534', bg: '#DCFCE7', line: '#15803D', label: '📊 内容素材', tip: '优先选用备课空间已有正文。请核对出处和用途，再在课程蓝图中指定它支持的知识点。' },
+      imageStyle: { color: '#9A3412', bg: '#FFEDD5', line: '#EA580C', label: '🖼 配图风格', tip: '图片参考决定色调、构图和表现方式。请在下方视觉世界中指定各课次要呈现的对象和场景。' },
     };
 
     return (
@@ -2147,8 +2149,8 @@ export default function PptStage({
         {/* 2026-08-08 指示词与新流程对齐（老师核对）：③按钮已删，
             流程终点 = 确认为正式参考；批量生成在下方多节批量面板。 */}
         <div className="v2-panel-head">
-          <h3>📚 参考借鉴（推荐先用，让 AI 学你认可的风格与内容质量）</h3>
-          <span className="v2-hint">上传/选用 → 解读自动进编辑框 → 改完点「确认为正式参考」→ 去下方批量生成</span>
+          <h3>课程参考</h3>
+          <span className="v2-hint">选用材料后，可编辑助手的解读，再点「确认为正式参考」。</span>
         </div>
 
         {/* 2026-08-10 老师四问审计：参考图传了但没确认→生成时被静默忽略，老师以为"模仿权重低"。
@@ -2228,7 +2230,9 @@ export default function PptStage({
               </div>
             );
           }
-          const used = usedPoolKeys(refs);   // 已选用按 (用途, 文件名) 判：同一份素材可作风格参考、内容素材各选一次
+          const used = usedPoolKeys(refs);
+          const isPoolUsed = (m, purpose) => used.has(usedKey(m.fileName, purpose, m.id, m.materialRevision))
+            || (poolMaterials.filter(x => x.fileName === m.fileName).length === 1 && used.has(usedKey(m.fileName, purpose)));   // 已选用按 (用途, 文件名) 判：同一份素材可作风格参考、内容素材各选一次
           const otherTab = refTab === 'style' ? 'content' : 'style';
           const nTagged = pool.filter((x) => !x.untagged).length;
           const nUntagged = pool.length - nTagged;
@@ -2248,13 +2252,13 @@ export default function PptStage({
                     {untagged ? '未标用途' : `用途：${tagLabels.join(' / ')}`}
                   </span>
                   <span className="v2-hint" style={{ fontSize: 11, flexShrink: 0 }}>{m.chars} 字</span>
-                  {used.has(usedKey(m.fileName, otherTab)) ? <span style={{ fontSize: 11, color: '#64748B', flexShrink: 0 }}>（已作{REF_PURPOSE_LABEL[otherTab]}）</span> : null}
-                  {used.has(usedKey(m.fileName, refTab)) ? (
+                  {isPoolUsed(m, otherTab) ? <span style={{ fontSize: 11, color: '#64748B', flexShrink: 0 }}>（已作{REF_PURPOSE_LABEL[otherTab]}）</span> : null}
+                  {isPoolUsed(m, refTab) ? (
                     <span style={{ fontSize: 11, color: '#16A34A', flexShrink: 0 }}>✓ 已选用</span>
                   ) : (
                     <button className="v2-btn v2-btn-xs" style={{ flexShrink: 0 }} data-testid="ppt-pool-use"
                       onClick={() => addAndAutoAnalyze({
-                        kind: 'pool', filename: m.fileName,
+                        kind: 'pool', filename: m.fileName, ...(m.materialRevision ? { materialId: m.id, materialRevision: m.materialRevision } : {}),
                         content: String(m.text || '').slice(0, 8000),
                         _scanText: String(m.text || ''),   // 链接扫描用全文（截断会漏掉排后面的链接）
                         purpose: refTab,
@@ -2506,7 +2510,7 @@ export default function PptStage({
             「✓已确认采纳」即完成，批量生产自动注入全部已确认参考。 */}
         <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px dashed #CBD5E1', fontSize: 12.5 }}>
           {confirmedCount > 0
-            ? <span style={{ color: '#16A34A', fontWeight: 600 }}>✅ 已确认 {confirmedCount} 份参考；视觉主题齐全后才能生成。{refsMode === 'only' ? '点右下角「去课次 → 课件生成」，' : '去下方「多节批量」开跑，'}参考会自动注入每一节。</span>
+            ? <span style={{ color: '#16A34A', fontWeight: 600 }}>✅ 已确认 {confirmedCount} 份参考；视觉主题齐全后才能生成。{refsMode === 'only' ? '返回课程继续制作，' : '去下方「多节批量」开跑，'}参考会自动注入每一节。</span>
             : <span style={{ color: '#94A3B8' }}>尚未确认参考，请先确认主题和素材再生成。</span>}
           {pptState._refPurposeNote ? <div data-testid="ppt-ref-purpose-note" style={{ marginTop: 6, color: /^⚠/.test(pptState._refPurposeNote) ? '#B45309' : '#1E40AF' }}>{pptState._refPurposeNote}</div> : null}
         </div>
@@ -2531,6 +2535,7 @@ export default function PptStage({
     <div className="ppt-stage-root">
       {renderStatusBar()}
       {renderPipelineProgress()}
+      <VisualSampleReviewPanel template={template} toLocalImgSrc={toLocalImgSrc} api={api} notebookId={selectedNotebookId || pptState?.notebookId} />
       {renderProgressBar()}
       {/* ══ ① 备料与批量 ══ 参考素材 + 一次做完多节 ══
           编辑态不分段：那时老师在改某一页，分段标题反而挡路 */}

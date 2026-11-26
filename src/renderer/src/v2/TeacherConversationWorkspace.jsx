@@ -1,3 +1,4 @@
+import VisualSampleReviewPanel from './workbench/VisualSampleReviewPanel';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import PreparationSourceReading, { SourceLink } from './PreparationSourceReading';
 import { ScreenshotAttachment, ScreenshotObservation, useConversationScreenshot } from './ConversationScreenshot';
@@ -295,7 +296,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
           onSelectCourse={!confirmed && !busy && !working ? row => send('选择 ' + row.code + '《' + row.title + '》' + row.name) : null}
           selectedSources={selectedSources} onSelectSource={selectSource}
           adoptExercise={exerciseTurn === current?.id} onAdopt={on => setExerciseTurn(on ? current.id : null)} /> : schedule?.schedule?.length ?
-          <Schedule schedule={schedule} /> : <p className="yk-conversation-muted">发送要求后，这里会显示交付稿。</p>}
+          <><Schedule schedule={schedule} />{selected == null && <VisualSampleReviewPanel api={api} notebookId={notebookId} mode="direction" revision={state?.confirmed?.id || current?.id} />}</> : <p className="yk-conversation-muted">发送要求后，这里会显示交付稿。</p>}
       </div>
       <footer>
         {unreadVideo && <p role="status">有知识点只引用了视频网页。请回备课空间补足文字依据，再确认蓝图。</p>}

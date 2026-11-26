@@ -97,7 +97,7 @@ export default function CourseFlowShell({ api, entry, workbench }) {
   const unlocked = (spRef.current && spRef.current.unlocked) || [];
   const goAdvanced = () => entry.setAdvanced(true);
   const goCourseItem = (key) => { goAdvanced(); setTimeout(() => { const sp = spRef.current; if (sp) sp.onSelectCourseItem(key);  }, 0); };
-  const goRefs = () => goCourseItem('pptRefs');
+  const goRefs = () => spRef.current?.onSelectCourseItem('pptRefs');
   const goSchedule = () => goCourseItem('schedule');
   const drill = (ln, stage) => {
     goAdvanced();
@@ -125,7 +125,7 @@ export default function CourseFlowShell({ api, entry, workbench }) {
       <RequiredAction flow={flow} onGoRefs={goRefs} onGoSchedule={goSchedule} act={cf.act} busy={busy} />
       <div className="flow-body">
         {screen === 'intake' ? <IntakeWizard api={api} flow={flow} act={cf.act} busy={busy} workbench={workbench} onGoRefs={goRefs} onGoSchedule={goSchedule} /> : null}
-        {screen === 'blueprint' ? <BlueprintView api={api} flow={flow} act={cf.act} busy={busy} onGoRefs={goRefs} onGoSchedule={goSchedule} refsUnlocked={unlocked.includes('ppt')} /> : null}
+        {screen === 'blueprint' ? <BlueprintView referenceRevision={workbench?.referenceRevision} api={api} flow={flow} act={cf.act} busy={busy} onGoRefs={goRefs} onGoSchedule={goSchedule} /> : null}
         {screen === 'sample' ? <SampleReview api={api} flow={flow} estimate={cf.estimate} act={cf.act} busy={busy} workbench={workbench} sampleEdits={cf.sampleEdits} onRefresh={cf.refresh} /> : null}
         {screen === 'acceptance' || correction ? <AcceptanceBoard key={flow.notebookId} api={api} flow={flow} act={cf.act} busy={busy} onDrill={drill} correction={correction} onCorrection={setOpenCorrection} /> : null}
         {screen === 'stopped' ? (

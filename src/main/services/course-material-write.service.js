@@ -25,7 +25,7 @@ async function withNotebookLock(db, notebookId, operation) {
   });
 }
 
-async function mutate(db, notebookId, transform, beforeCommit = null) {
+async function mutate(db, notebookId, transform, beforeCommit = null, afterWrite = null) {
   if (!Number.isSafeInteger(notebookId) || notebookId <= 0) fail('BAD_ARGS', '素材保存参数无效。');
   const write = async () => {
     const nb = await db.getNotebookById(notebookId);
@@ -35,6 +35,7 @@ async function mutate(db, notebookId, transform, beforeCommit = null) {
     if (beforeCommit) await beforeCommit();
     const courseMaterialVersions = materialVersions.appendVersions(nb.courseMaterialVersions, current, materials);
     await db.updateNotebook(notebookId, { courseMaterials: materials, courseMaterialVersions });
+    if (afterWrite) await afterWrite();
     return { notebook: nb, materials, fingerprint: fingerprint(materials) };
   };
   if (db.kind === 'pg') return withNotebookLock(db, notebookId, write);
@@ -75,4 +76,4 @@ async function append(db, notebookId, material) {
   // Long-running URL extraction must append to the pool at commit time.
   return mutate(db, notebookId, current => [...current, ...withStorageDates(current, [material])]);
 }
-module.exports = { fingerprint, replace, append, withNotebookLock, initialize: materials => withStorageDates([], materials) };
+module.exports = { mutate, fingerprint, replace, append, withNotebookLock, initialize: materials => withStorageDates([], materials) };

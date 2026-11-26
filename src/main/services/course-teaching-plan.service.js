@@ -96,11 +96,8 @@ async function lessonContext(db,notebookId,ln,allowDraft=false) {
     throw Error('本节缺少可用于起草的教学设计正文或课件页面，请先补齐上游内容。');
   const display=await attachPptPageImages({listArtifacts:async ({type})=>arts.filter(a=>a.type===type)},notebookId,pages,ln);
   const world=visual.worldForLesson(wf?.visualWorld||{},ln);
-  const scopedMaterials=mergeCourseMaterials(book.courseMaterials,wf).map(m=>{
-      if(!m._fromPptRef)return m;
-      const ref=wf?.pptExternalReferences?.find(r=>(r.filename||'课件参考素材')===m.fileName && r.confirmed && (r.purpose||'content')==='content');
-      return {...m,tags:['content'],lessonScope:ref?.lessonScope};
-    }).filter(m=>{const scope=visual.explicitLessons(m.lessonScope,m.text);return !scope.length||scope.includes(ln);});
+  const scopedMaterials=mergeCourseMaterials(book.courseMaterials,wf)
+    .filter(m=>{const scope=visual.explicitLessons(m.lessonScope,m.text);return !scope.length||scope.includes(ln);});
   const materials=materialsForLesson(selectForPurpose(scopedMaterials,['content','example'],{strict:true}),ln);
   const refs=wf?.pptExternalReferences||[];
   const blueprint = require('./teaching-plan-contract.service').readLessonBlueprint(arts, book.courseMaterials || [], ln);

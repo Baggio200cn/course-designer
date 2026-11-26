@@ -22,9 +22,12 @@ const purposeTagsOf = (m) => (Array.isArray(m && m.tags) ? m.tags.filter((t) => 
 const tagLabelsOf = (m) => purposeTagsOf(m).map((t) => TAG_LABEL[t] || t);
 
 /** 已选用的键：同一份素材按用途分开算 */
-function usedKey(filename, purpose) { return `${purpose || 'content'}|${String(filename || '')}`; }
+function usedKey(filename, purpose, id, revision) {
+  const identity = id != null ? JSON.stringify([String(id), revision || '']) : String(filename || '');
+  return `${purpose || 'content'}|${identity}`;
+}
 function usedPoolKeys(refs) {
-  return new Set((Array.isArray(refs) ? refs : []).filter((r) => r && r.kind === 'pool').map((r) => usedKey(r.filename, purposeOf(r))));
+  return new Set((Array.isArray(refs) ? refs : []).filter((r) => r && r.kind === 'pool').map((r) => usedKey(r.filename, purposeOf(r), r.materialId, r.materialRevision)));
 }
 
 /**
@@ -32,7 +35,7 @@ function usedPoolKeys(refs) {
  * @returns {Array<{ m, untagged: boolean, tagLabels: string[] }>} 对口的在前，未标用途的在后（仅内容页签有）
  */
 function poolCandidates(materials, refTab) {
-  const list = Array.isArray(materials) ? materials.filter((m) => m && typeof m === 'object') : [];
+  const list = Array.isArray(materials) ? materials.filter((m) => m && typeof m === 'object' && !m.materialIntakeReview?.excluded) : [];
   if (refTab === 'imageStyle') return [];   // 素材池只存文本，配图风格走图片上传
   const want = refTab === 'style' ? ['style'] : ['example', 'content'];
   const hit = []; const untagged = [];
@@ -49,6 +52,7 @@ function poolCandidates(materials, refTab) {
 function sameSource(a, b) {
   if (!a || !b || a === b) return false;
   if (String(a.kind || '') !== String(b.kind || '')) return false;
+  if (a.materialId != null || b.materialId != null) return a.materialId != null && b.materialId != null && String(a.materialId) === String(b.materialId) && a.materialRevision === b.materialRevision;
   if (a.kind === 'text' || !(a.filename || a.sourceUrl)) return false;   // 粘贴文本没有来源名，不判重
   return String(a.filename || '') === String(b.filename || '') && String(a.sourceUrl || '') === String(b.sourceUrl || '');
 }

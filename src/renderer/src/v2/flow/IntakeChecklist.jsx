@@ -48,7 +48,7 @@ function HoursFields({ api, notebookId, onSaved }) {
   );
 }
 
-export default function IntakeChecklist({ api, notebookId, check, noMaterials, onNoMaterials, onRecheck, workbench, onGoRefs, onGoSchedule, refsUnlocked, scheduleUnlocked }) {
+export default function IntakeChecklist({ api, notebookId, check, noMaterials, onNoMaterials, onRecheck, workbench, onGoRefs, onGoSchedule, scheduleUnlocked }) {
   const [open, setOpen] = useState('');
   const items = (check && Array.isArray(check.items)) ? check.items.filter((i) => i.key !== 'special') : [];
   useEffect(() => {   // 首个没齐的必填项默认展开
@@ -113,8 +113,8 @@ export default function IntakeChecklist({ api, notebookId, check, noMaterials, o
                   </>
                 ) : null}
                 {it.key === 'pptRefs' ? (
-                  <button type="button" className="wb-btn sm" onClick={onGoRefs} disabled={!refsUnlocked} data-testid="flow-go-refs-intake">
-                    {refsUnlocked ? '去补课件参考' : '课件参考在第一节教学设计确认后开放'}
+                  <button type="button" className="wb-btn sm" onClick={onGoRefs} data-testid="flow-go-refs-intake">
+                    编辑课程参考与视觉世界
                   </button>
                 ) : null}
                 {it.key === 'homework' && (it.missing || []).length ? (

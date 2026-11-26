@@ -87,7 +87,8 @@ async function main() {
     await page.waitForSelector('.yk-home-hero', { timeout: 30000 });
     ok(true, '登录后落到「我的课程」首页');
 
-    await page.getByRole('button', { name: 'API 配置', exact: true }).click();
+    await page.locator('summary').filter({hasText: '更多'}).first().click();
+    await page.getByRole('button', { name: '模型配置', exact: true }).click();
     ok(await page.locator('.v2-modal input').first().getAttribute('type') === 'password', '火山密钥默认隐藏');
     await page.getByRole('tab', { name: 'MoMA', exact: true }).click();
     await page.waitForFunction(() => document.getElementById('moma_model_text')?.value === 'kimi-k3');
@@ -125,7 +126,14 @@ async function main() {
     await page.getByRole('button', { name: '← 返回', exact: true }).click();
 
     // 2. 建课 → 按节工作台
-    await page.click('.yk-card-new');
+    // The conversation workspace is tested separately. Exercise the older workbench with its corresponding bridge.
+    await page.route('**/api-bridge.js*', async route => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace(/^\s*getTeacherConversationV2:\s*[^\n]+,\s*$/m, '');
+      await route.fulfill({response, body});
+    });
+    await page.reload();
+    await page.locator('.yk-card-new').first().click();
     await page.waitForSelector('.v2-modal input', { timeout: 10000 });
     await page.fill('.v2-modal input', '真点课程');
     await page.locator('.v2-modal button.v2-btn-primary').click();
@@ -137,11 +145,11 @@ async function main() {
     const pillDisp = async () => page.evaluate(() => { let e = document.getElementById('yuke-job-pill'); if (!e) { e = document.createElement('div'); e.id = 'yuke-job-pill'; document.body.appendChild(e); } e.style.display = 'block'; return getComputedStyle(e).display; });
     ok((await pillDisp()) === 'none', '按节工作台里批 2 的任务浮标藏起（任务台已接管，不再报两个时间）');
     ok(await page.locator('[data-testid="wb-course-material"][aria-current="true"]').count() === 1, '课程标签左栏当前项 = 备课资料');
-    ok(await page.locator('[data-testid="wb-course-pptRefs"][data-locked="true"]').count() === 1, '课程栏新增「课件参考」（整门课共用）；课件未解锁时锁定');
-    ok(await page.locator('[data-testid="wb-course-pptRefs"] .wb-dot[data-state="done"]').count() === 0, '2026-09-26 B7：新课课件参考不是绿点（锁着时绝不显示已确认）');
+    ok(await page.locator('[data-testid="wb-course-pptRefs"][data-locked="false"]').count() === 1, '课程栏新增「课件参考」（整门课共用）；课件未解锁时也可编辑');
+    ok(await page.locator('[data-testid="wb-course-pptRefs"] .wb-dot[data-state="done"]').count() === 0, '2026-09-26 B7：新课课件参考不是绿点（未确认时显示待选）');
     const pptSrc = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/PptStage.jsx'), 'utf8');
     ok(/async function shrinkImageForRef\(file\)/.test(pptSrc) && /REF_IMAGE_MAX_EDGE = 1600/.test(pptSrc) && /const shr = await shrinkImageForRef\(file\);/.test(pptSrc) && (pptSrc.match(/shrinkImageForRef\(file\)/g) || []).length >= 2, '参考图浏览器端先缩到 1600px 再传（课程级 + 页级两处上传都走）');
-    ok(/refsMode === 'only' \? '点右下角「去课次 → 课件生成」，' : '去下方「多节批量」开跑，'/.test(pptSrc), '完成提示按显示模式指路（课程级视图指右下角按钮）');
+    ok(/refsMode === 'only' \? '返回课程继续制作，' : '去下方「多节批量」开跑，'/.test(pptSrc), '完成提示按显示模式指路（课程参考编辑器指向返回课程）');
     ok((pptSrc.match(/analyzeReferenceV2\(\{\s*notebookId: selectedNotebookId \|\| pptState\.notebookId/g) || []).length === 2 && /const \[refsTick, setRefsTick\]/.test(pptSrc) && /解读中…\$\{r\._t0/.test(pptSrc), '参考解读：单带课程号（进任务台）+ 条目显示已用秒数');
     const lm = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/workbench/lesson-matrix.js'), 'utf8');
     ok(/'v2:analyzeReference': '参考解读'/.test(lm) && /'v2:buildMaterialIndex': '素材向量索引'/.test(lm), '任务台：参考解读 / 素材向量索引 有中文标签');

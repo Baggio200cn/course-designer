@@ -81,14 +81,17 @@ async function checkPptReferenceGate(db, notebookId, { notebook = null, wf, payl
   const nb = notebook || (typeof db.getNotebookById === 'function' ? await db.getNotebookById(nbId) : null) || {};
   const mode = tm.resolvePptStyleMode(w, nb);
   const dbRefs = w && Array.isArray(w.pptExternalReferences) ? w.pptExternalReferences : null;
-  const verdict = evaluatePptReferenceGate({ mode, refs: dbRefs || [] });
+  const sourceContract = require('./source-contract.service');
+  const refs = sourceContract.resolvePoolReferences(refsForGeneration(mode, dbRefs, payloadRefs), nb.courseMaterials);
+  const usableRefs = refs.filter(r => purposeOf(r) !== 'content' || String(r.content || '').trim());
+  const verdict = evaluatePptReferenceGate({ mode, refs: dbRefs ? usableRefs : [] });
   return {
     ...verdict,
     applicable: true,
     courseTheme: rt.resolveReferenceTheme(dbRefs || []),
     defaultMode: tm.defaultPptStyleMode(nb),
     explicit: Boolean(w && w.pptStyleModeExplicit === true),
-    refs: refsForGeneration(mode, dbRefs, payloadRefs),
+    refs: usableRefs,
   };
 }
 

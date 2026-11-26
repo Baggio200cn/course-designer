@@ -1,3 +1,4 @@
+import VisualSampleReviewPanel from '../workbench/VisualSampleReviewPanel';
 /**
  * BlueprintView.jsx — 第 2 步 · 课程蓝图（2026-09-29 课程会话重构 B3）
  *
@@ -29,7 +30,7 @@ export async function loadBlueprint(api, notebookId) {
   return { rows, designs, schedule: sch };
 }
 
-export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSchedule, refsUnlocked }) {
+export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSchedule, referenceRevision }) {
   const notebookId = flow.notebookId;
   const [data, setData] = useState({ rows: [], designs: new Map(), loaded: false });
   const [check, setCheck] = useState(null);
@@ -40,7 +41,7 @@ export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSche
     try { const d = await loadBlueprint(api, notebookId); setData({ ...d, loaded: true }); } catch (e) { setErr(`读取蓝图失败：${e.message}`); }
     try { const c = await api.courseFlowIntakeCheckV2({ notebookId, flowId: flow.id }); if (c?.success) setCheck(c.data); } catch (_) { /* 待补项读不到不影响蓝图 */ }
   }, [api, notebookId, flow.id]);
-  useEffect(() => { reload(); }, [reload, flow.rev]);
+  useEffect(() => { reload(); }, [reload, flow.rev, referenceRevision]);
   const lessons = data.rows.map((r) => Number(r.session));
   useEffect(() => { if (!(sample > 0) && lessons.length) setSample(Number(flow.sampleLesson) || Math.min(...lessons)); }, [lessons.join(','), flow.sampleLesson]);   // eslint-disable-line react-hooks/exhaustive-deps
   const problems = useMemo(() => {
@@ -60,6 +61,7 @@ export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSche
   };
   if (flow.plan?.firstLessonOnly) return <section className="flow-screen flow-blueprint">
     <h2>制作第一节课</h2>
+    <VisualSampleReviewPanel api={api} notebookId={flow.notebookId} mode="direction" revision={flow.rev} />
     <p>按老师已确认的课时和知识点安排制作第一节。可在制作页面查看并确认各份草稿。</p>
     {err && <p role="alert">{err}</p>}
     <button type="button" className="wb-btn primary" disabled={busy || running || !data.rows.some(row => Number(row.session) === 1)}
@@ -72,12 +74,13 @@ export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSche
         <p>每节的目标、环节与分钟、授课方式都能直接改（离开卡片自动保存）；想让 AI 改，就一句话。看完点「确认蓝图，开始样章」。</p>
       </header>
       {err ? <div className="flow-error" data-testid="flow-bp-err">{err}</div> : null}
+      <VisualSampleReviewPanel api={api} notebookId={flow.notebookId} mode="direction" revision={flow.rev} />
       {todo.length ? (
         <div className="flow-todo" data-testid="flow-bp-todo">
           <strong>开样章前要补：</strong>
           <ul className="flow-list">{todo.map((i) => <li key={i.key}>{i.label}：{(i.missing || []).join('；')}</li>)}</ul>
           <span className="flow-actions">
-            {todo.some((i) => i.key === 'pptRefs') ? <button type="button" className="wb-btn sm" onClick={onGoRefs} disabled={!refsUnlocked} data-testid="flow-go-refs-bp">去补课件参考</button> : null}
+            {todo.some((i) => i.key === 'pptRefs') ? <button type="button" className="wb-btn sm" onClick={onGoRefs} data-testid="flow-go-refs-bp">去补课件参考</button> : null}
             {todo.some((i) => i.key === 'homework') ? <button type="button" className="wb-btn sm" onClick={onGoSchedule}>去进度表补作业次数</button> : null}
           </span>
         </div>

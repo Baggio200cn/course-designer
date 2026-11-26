@@ -34,11 +34,7 @@ async function load(db,p) {
 function dataset(book,arts,wf) {
   if(!book)throw Error('课程不存在或无权访问');
   const schedule=latest(arts,'schedule',0),rows=Array.isArray(schedule?.content?.schedule)?schedule.content.schedule:[];
-  const merged=mergeCourseMaterials(book.courseMaterials,wf).map(m=>{
-    if(!m._fromPptRef)return m;
-    const ref=(wf?.pptExternalReferences||[]).find(r=>r.confirmed && (r.purpose||'content')==='content' && (r.filename||'课件参考素材')===m.fileName);
-    return {...m,tags:['content'],lessonScope:ref?.lessonScope};
-  });
+  const merged=mergeCourseMaterials(book.courseMaterials,wf);
   const materials=selectForPurpose(merged,['content','example'],{strict:true});
   return {book,arts,wf,schedule,rows,materials};
 }

@@ -432,6 +432,9 @@ function register(ipcMain, getDeps) {
             lastReview: understanding?.metadata?.adoption ? { ...understanding.metadata.adoption, arrangement: { ...understanding.content, draftId: understanding.id } } : null,
           },
           materialsFingerprint: materialWrite.fingerprint(nb.courseMaterials),
+          ...(payload.includeCurrentRevisions === true ? { currentMaterialRevisions: Object.fromEntries(
+            (nb.courseMaterials || []).filter(m => m?.id != null).map(m => [m.id, require('../../services/material-version.service').materialRevision(m)])
+          ) } : {}),
           materialVersions: (Array.isArray(nb.courseMaterialVersions) ? nb.courseMaterialVersions : []).map(record => ({
             key: record.key, revision: record.revision, recordedAt: record.recordedAt,
             fileName: record.material?.fileName || record.material?.name || '素材',

@@ -114,6 +114,18 @@ function register(ipcMain, getDeps) {
         return {success:false,noRetry:true,error:'本页上一笔生图订单仍待核对，请先核对平台订单'};
       }
     }
+    if (payload.notebookId && db?.getWorkflowState) {
+      try {
+        const visual = require('../../services/visual-sample-review.service');
+        const notebookId=Number(payload.notebookId);
+        let direction;
+        if (payload.batchVisualReview) direction=(await visual.allowBatch(db,notebookId,[payload.page],payload.visualReceipts))?.direction;
+        else if ((await db.getWorkflowState(notebookId))?.visualSampleReview) {
+          direction=(await visual.review(db,notebookId,{action:'read'})).direction;
+        }
+        if(direction) payload = {...payload,globalImageStyle:[direction,payload.globalImageStyle].filter(Boolean).join('\n')};
+      } catch(e) { return {success:false,noRetry:true,error:e.message}; }
+    }
     return v2Runtime.generatePptPageCandidates(payload);
   });
 
@@ -310,7 +322,7 @@ function register(ipcMain, getDeps) {
         patch.pptExternalReferences = refs; count = refs.length;
       }
       if (hasMode) Object.assign(patch, pptStyleModePatch(payload, typeof db.getWorkflowState === 'function' ? await db.getWorkflowState(notebookId) : null));
-      if (Object.keys(patch).length) await db.upsertWorkflowState(notebookId, patch);
+      if (Object.keys(patch).length) await require('../../services/course-reference-write.service').saveCourseReferences(db, notebookId, patch);
       return { success: true, data: { count, ...(hasMode ? { gate: gateView(await checkPptReferenceGate(db, notebookId)) } : {}), ...(Array.isArray(payload.externalReferences) ? { counts: confirmedCounts(patch.pptExternalReferences) } : {}) } };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -380,6 +392,7 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      if (payload.visualReview) return {success:true,data:await require('../../services/visual-sample-review.service').review(db,notebookId,payload.visualReview)};
       const vwSvc = require('../../services/visual-world.service');
       const wf = await db.getWorkflowState(notebookId);
       const prev = wf && wf.visualWorld ? vwSvc.normalizeWorld(wf.visualWorld) : { anchors: [], mode: 'auto' };

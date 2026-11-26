@@ -419,7 +419,10 @@ async function generateOutline({
       //   此前没解读就回退原文 1500 字，参考 PPT 里的案例 / 数据会渗进正文。内容素材参考仍给正文。
       const isForm = (r.purpose || 'content') === 'style' || r.purpose === 'imageStyle';
       const ts = r.templateSuggestion && typeof r.templateSuggestion === 'object' ? r.templateSuggestion : null;
-      const body = confirmedDigest
+      const sourceText = String(r.content || '');
+      const excerpt = String(r.sourceEvidence?.excerpt || '').trim();
+      const factualText = excerpt && sourceText.includes(excerpt) ? excerpt : sourceText.slice(0, 1500);
+      const body = !isForm ? (factualText || '原文待补，不能据此编写事实或数据。') : confirmedDigest
         ? `（老师已确认的解读结论，请据此对齐）${confirmedDigest}`
         : isForm
           ? (ts ? `（未解读；版式建议：${ts.templateKey || ''} ${ts.accentColor || ''} ${String(ts.reason || '').slice(0, 120)}）` : '（未解读：仅作版式 / 详略参考，不提供任何文字内容）')

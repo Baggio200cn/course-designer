@@ -145,13 +145,14 @@ function register(ipcMain, getDeps) {
       const seen = new Set(); pages = pages.filter((p) => (seen.has(pageKey(p)) ? false : (seen.add(pageKey(p)), true)));
       if (!pages.length) return { success: false, error: '没有要配图的页面' };
       if (pages.length > MAX_PAGES) return { success: false, error: `一次最多 ${MAX_PAGES} 页，请按节分批` };
+      const visualApproval=await require('../../services/visual-sample-review.service').allowBatch(getDeps().db,notebookId,pages,base.visualReceipts);
       const refs = (await getDeps().db.getWorkflowState(notebookId))?.pptExternalReferences || [];
       const themeTools = require('../../../shared/reference-theme');
       themeTools.requireTheme(themeTools.resolveReferenceTheme(refs));
       const { job, reused } = await ja.enqueue({
         channel: RUN_CHANNEL,
         payload: {
-          notebookId, pages, templateKey: String(base.templateKey || ''), template: base.template && typeof base.template === 'object' ? base.template : null,
+          notebookId, pages, visualReceipts:visualApproval?.receipts, templateKey: String(base.templateKey || ''), template: base.template && typeof base.template === 'object' ? base.template : null,
           courseName: String(base.courseName || ''), globalImageStyle: String(base.globalImageStyle || ''), scope: base.scope || null,
           resumedFrom: payload.resumeRunId ? Number(payload.resumeRunId) : null,
         },
@@ -205,6 +206,8 @@ function register(ipcMain, getDeps) {
       try { pages=await require('../../services/lesson-visual-review-save').gateStoredPages(db,notebookId,pages,{skipExisting:payload.scope?.skipExisting!==false}); }
       catch(e) {return {success:false,error:e.message};}
     }
+    try { await require('../../services/visual-sample-review.service').allowBatch(db,notebookId,pages,payload.visualReceipts); }
+    catch(e) { return { success:false,error:e.message }; }
     const cp = { donePageIds: [], ...((jb && jb.checkpoint) || {}) };
     const doneSet = new Set(completedKeys(cp, pages));
     const ja = jobsApi();
@@ -235,7 +238,7 @@ function register(ipcMain, getDeps) {
         onEvent: (type, page, p) => { ev(type, page, p); bump(); },
         runPage: async (page) => {
           const r = await invokeHandlerWithEvent('v2:generatePptPageCandidates', childEvent(), {
-            notebookId, templateKey: payload.templateKey, courseName, page, globalImageStyle: payload.globalImageStyle || '',
+            notebookId, templateKey: payload.templateKey, courseName, page, batchVisualReview:true,visualReceipts:payload.visualReceipts,globalImageStyle:payload.globalImageStyle,
           });
           if (!r || !r.success) return { ok: false, error: (r && r.error) || '出图失败' };
           const got = (r.data && r.data.page) || {};
