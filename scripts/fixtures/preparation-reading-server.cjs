@@ -57,10 +57,13 @@ async function main() {
     require('../../src/main/services/web-extractor.service').extractFromUrl = async url => ({
       success: true, data: { url, text: '行业公开网页用于练习核对文字与出处。', extraction: { state: 'complete' } },
     });
-    require('../../src/main/services/preparation-public-search.service').search = async () => [{
-      id: 'fixture-official', title: '学校避险与报告示例', url: 'https://example.org/emergency',
-      publisher: '验收来源', excerpt: '课堂上先观察风险，根据老师指引演练撤离，再按演练流程提交模拟报告。', readAt: new Date().toISOString(),
-    }];
+    const passages = [
+      { id: 'fixture-official', title: '校园灾害避险演练', excerpt: '校园灾害避险演练开始前，各组先阅读教师提供的情境卡，标记集合地点与活动范围。' },
+      { id: 'fixture-report', title: '灾害避险与应急报告练习', excerpt: '灾害避险练习结束后，各组填写模拟报告，核对记录中的地点、时间和观察到的情况。' },
+    ];
+    require('../../src/main/services/preparation-public-search.service').search = async (_topic, { existing = [] } = {}) =>
+      passages.filter(item => !existing.some(old => old.id === item.id)).slice(0, 1)
+        .map(item => ({ ...item, url: 'https://example.org/' + item.id, publisher: '验收来源', readAt: new Date().toISOString() }));
   }
   require('../../src/server/server');
 }

@@ -158,8 +158,9 @@ async function main() {
     assert.match(await result.innerText(), /F03.*灾害避险与应急报告/);
     assert.match(await result.innerText(), /1 份进度表、3 份教学设计、3 节课件/);
     assert.match(await result.innerText(), /小学、初中、高中.*45 分钟/);
-    const supplement = result.locator('.yk-conversation-card').filter({ has: page.getByRole('heading', { name: '补充来源待审核' }) });
-    await supplement.locator('summary').first().click();
+    const supplement = result.getByRole('region', { name: '本轮文字补料' });
+    await supplement.getByRole('checkbox').first().waitFor();
+    assert.match(await supplement.locator('blockquote').first().innerText(), /\S{8}/u);
     const href = await supplement.getByRole('link', { name: '打开原文' }).first().getAttribute('href');
     assert.match(href, /^https:/);
     await supplement.getByRole('checkbox').first().check();

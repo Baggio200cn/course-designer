@@ -9,14 +9,17 @@ const wantsSearch = message => searchWord.test(message) && !/(?:不要|不用|�
 function screenshotTopics(text) {
   const topics = [];
   const raw = String(text || '');
-  const right = raw.match(/(?:^|\n)[^\n]{0,20}(?:右半区|右侧(?:结果|内容|面板|区域)|右栏(?:结果|内容|区域))[^\n]{0,65}(?:\n|$)/u);
+  const right = raw.match(/(?:^|\n)\s*(?:#{1,6}\s*)?(?:右半区|右边栏|右侧|右栏)(?=[（(【：:\s]|结果|内容|面板|区域)[^\n]{0,65}(?:\n|$)/u);
   const region = right ? raw.slice(right.index + right[0].length) : raw;
+  const hasReadingRows = /[·・]\s*(?:可读内容已处理|已读内容|待读内容)/u.test(region);
   for (const line of region.split(/\r?\n/u)) {
     let row = line.trim().replace(/^(?:[-*]\s*)?(?:\d{1,2}[.、)）]\s*)?/u,'').trim();
     if (/^(?:[^：:]{0,15}(?:文本|说明|提示|按钮|卡片|颜色|布局|文字)[:：]|paragraph\s*:\s*\d)/iu.test(row)) continue;
     const marked = /[▼▶▽▷▾▸]|[·・]\s*(?:可读|已读|待读)|(?:材料|素材|资料|子?条目)(?:名称|标题)?[:：]/u.test(row);
+    if (right && hasReadingRows && !/[·・]\s*(?:可读|已读|待读)/u.test(row)) continue;
     if (!marked && (right || !/^\s*(?:[-*]\s*)?\d{1,2}[.、)）]/u.test(line))) continue;
-    row = row.replace(/^(?:[^：:]{0,14}(?:子?条目|材料|资料|素材)(?:名称|标题)?[:：]\s*)?/u,'')
+    row = row.replace(/^[^▼▶▽▷▾▸]{0,45}[:：]\s*(?=[▼▶▽▷▾▸])/u,'')
+      .replace(/^(?:[^：:]{0,14}(?:子?条目|材料|资料|素材)(?:名称|标题)?[:：]\s*)?/u,'')
       .replace(/^[▼▶▽▷▾▸]\s*/u,'').split(/\s*[·・]\s*(?:可读|已读|完成|待读)/u)[0].replace(/^\*\*(.+)\*\*$/u,'$1').trim();
     if (/版权|备案|许可|paragraph:|展开状态|折叠状态|原件|目录行|课程清单|目录作为|截图|已选课程|已记录|已确认|课程名称|课程定位|待核对|待确认|请|我要求|[.](?:docx?|pptx?|xlsx?|pdf)\b/iu.test(row)) continue;
     if (row.length >= 4 && row.length <= 85 && !topics.includes(row)) topics.push(row);
@@ -33,7 +36,8 @@ async function searchRequest(search, { courseTitle, teacher, screenshot, current
   const named = [...teacher.matchAll(/[《「“]([^》」”]{2,80})[》」”]/gu)].map(m=>m[1]).filter(s=>!/[.](?:docx?|pdf|pptx?)$/i.test(s));
   if (!named.length && !useScreenshot) {
     const subject=teacher.match(/(?:搜索|查找|检索|搜集)(?:一下)?(?:关于)?([^，。；;！？]{2,45}?)(?:相关的?|的)?(?:文字|文本)?(?:素材|资料|正文|链接)/u)?.[1]?.trim();
-    if (subject && !/^(?:相关|更多|一些|相关的|新的|需要的|公开|权威|补充|这些|全部|文字|文本|相关文字)+$/u.test(subject)) named.push(subject);
+    const filler=/^(?:的|来|去|帮我|帮忙|能力|功能|工具|查找?|找|搜集|搜索|出|下|相关|更多|一些|新的|需要的|公开|权威|补充|这些|全部|文字|文本)+$/u;
+    if (subject && !filler.test(subject)) named.push(subject);
   }
   const previousTitles=previous?.topics?.map(t=>t.title) || [];
   const topics = requested.length ? requested : retry ? [...previousTopics.keys()] : named.length ? [...new Set(named)] :
