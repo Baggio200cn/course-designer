@@ -58,7 +58,7 @@ async function main() {
       success: true, data: { url, text: '行业公开网页用于练习核对文字与出处。', extraction: { state: 'complete' } },
     });
     const passages = [
-      { id: 'fixture-official', title: '校园灾害避险演练', excerpt: '校园灾害避险演练开始前，各组先阅读教师提供的情境卡，标记集合地点与活动范围。' },
+      { id: 'fixture-official', title: '校园灾害避险演练', excerpt: '校园灾害避险与应急报告演练开始前，各组先阅读校园情境卡，找出集合地点，并向教师报告所处位置。' },
       { id: 'fixture-report', title: '灾害避险与应急报告练习', excerpt: '灾害避险练习结束后，各组填写模拟报告，核对记录中的地点、时间和观察到的情况。' },
     ];
     require('../../src/main/services/preparation-public-search.service').search = async (_topic, { existing = [] } = {}) =>

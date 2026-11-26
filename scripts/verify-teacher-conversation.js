@@ -106,6 +106,22 @@ async function main() {
   assert.equal((await confirm('blueprint', reply)).code, 'CONVERSATION_CHANGED');
   const boundary = require('../src/main/services/teacher-conversation.service');
   await assert.rejects(boundary.read(other, basis('prep')), { code: 'NOT_FOUND' });
+  const book = await db.createNotebook({name: '多来源勾选', courseMaterials: [{id: 'toc', fileName: '目录', text: '测试课目录'}]});
+  const course = {materialId: 'toc', code: 'T01', title: '公告核对', locator: '第一行', excerpt: '公告核对测试课', levels: ['初中']};
+  await db.createArtifact({notebookId: book.id, type: require('../src/main/services/preparation-source-reading.service').TYPE,
+    stage: 'material', title: '读取目录', content: {state: 'ready', catalog: [course], materialId: 'toc'}});
+  const supplements = Array.from({length: 15}, (_, index) => ({id: 'source-' + index, title: '练习资料 ' + index,
+    excerpt: '核对通知的发布主体与日期，并将判断依据逐条写入课堂记录。', url: 'https://example.org/source/' + index}));
+  const payload = {notebookId: book.id, phase: 'prep'};
+  const {stamp} = await boundary.read(db, payload);
+  const savedTurn = await db.createArtifact({notebookId: book.id, type: 'teacher_conversation_turn', stage: 'material', title: '教师选用素材',
+    content: {phase: 'prep', status: 'ready', stamp, startedAt: new Date().toISOString(), result: {
+      draft: {audience: '初中', goal: '核对公告', boundaries: '仅用于模拟', totalHours: 1, minutesPerHour: 45, hoursPerSession: 1},
+      work: {course, directoryUse: true, levels: course.levels, goals: [{level: '初中', goal: '核对原文'}], deliverables: {schedule: 1}, supplements}
+    }}});
+  const selected = supplements.slice(1).map(row => row.id);
+  const receipt = await boundary.confirm(db, {...payload, turnId: savedTurn.id, expectedStamp: stamp, supplementIds: selected});
+  assert.deepEqual(receipt.confirmed.content.preparationHandoff.plan.supplements.map(row => row.id), selected);
   console.log('PASS teacher conversation: confirmed prerequisites, source-backed prep, whole-course teaching plan, multi-turn retry, replay, revision conflict, tenant isolation and downstream read.');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => pg.closeAll());

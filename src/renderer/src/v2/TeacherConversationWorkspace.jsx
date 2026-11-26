@@ -50,24 +50,33 @@ function SearchCandidates({ work, selected, onSelect, disabled }) {
     {!!groups?.length && <p>{ready}/{groups.length} 项有可审阅正文</p>}
     {groups?.map(topic => <article key={topic.title}>
       <h4>{topic.title}</h4>
+      {topic.sourceIds.length > 0 && <p>可核对 {new Set(topic.sourceIds.map(id => sources.get(id)?.url).filter(Boolean)).size} 个原文页面</p>}
       {!topic.sourceIds.length && <p>{topic.status === 'pending' ? '待搜索。' :
         topic.status === 'failed' ? '本项搜索失败，可重试。' : '未核验到相关文字正文，待补。'}</p>}
       {topic.excludedKinds?.includes('video-page') && <p>发现视频线索，未取得可核验的文字正文。</p>}
       {topic.excludedKinds?.includes('image-page') && <p>发现图解线索，仍需可核验的文字正文。</p>}
       {topic.excludedKinds?.includes('catalog') && <p>发现目录线索，仅用于核对课程范围。</p>}
-      {topic.sourceIds.map(id => sources.has(id) && renderSource(sources.get(id)))}
+      {topic.sourceIds.map(id => sources.has(id) && renderSource(sources.get(id),
+        topic.historicalSourceIds?.includes(id) ? '此前已找到' : '本轮找到',
+        topic.exampleSourceIds?.includes(id) ? '情境示例' : ''))}
+      {!!topic.relatedReadings?.length && <details><summary>可继续查阅的课程背景材料</summary>
+        <p>以下原文与课程有关，这一知识点的具体依据仍待补充。</p>
+        {topic.relatedReadings.map(source => <div key={source.url}><SourceLink sourceUrl={source.url}>{source.title}</SourceLink>
+          <blockquote>{source.excerpt}</blockquote></div>)}
+      </details>}
     </article>)}
     {earlier.length > 0 && <details><summary>此前可审阅的文字资料（{earlier.length}）</summary>
-      {earlier.map(renderSource)}
+      {earlier.map(source => renderSource(source, '此前已找到'))}
     </details>}
   </section>;
 
-  function renderSource(source) {
+  function renderSource(source, origin, kind) {
     return <details key={source.id} open>
           <summary>{source.title}</summary>
-          <p>{source.publisher} · <SourceLink sourceUrl={source.url}>打开原文</SourceLink></p>
+          <p>{origin}{kind && ' · ' + kind} · {source.publisher} · <SourceLink sourceUrl={source.url}>打开原文</SourceLink></p>
           {/预案|工作方案/.test(source.title) && <p>预案原文供教师核对。请按学段选择适合学生的内容，区分学生与工作人员的职责。</p>}
           <blockquote style={{ whiteSpace: 'pre-line' }}>{source.excerpt}</blockquote>
+          {source.useNote && <p>使用说明：{source.useNote}</p>}
           {!disabled && <label><input type="checkbox" checked={selected.includes(source.id)}
             onChange={event => onSelect(source.id, event.target.checked)} /> 采用这条文字资料</label>}
         </details>;

@@ -1,7 +1,7 @@
 'use strict';
 
 const { evidenceKind } = require('../../shared/blueprint-evidence');
-const { relevantExcerpt } = require('./preparation-public-search.service');
+const { search:publicSearch, relevantExcerpt, sharedIndexLoader } = require('./preparation-public-search.service');
 const searchWord = /web|联网|搜集|搜索|重搜|查找|检索|找出来/iu;
 const wantsSearch = message => searchWord.test(message) && !/(?:不要|不用|无需|停止|取消)(?:再|继续)?(?:搜索|搜集|检索|查找)/u.test(message) &&
   (/资料|素材|截图|网页|正文|链接|文字/u.test(message) || /(?:重新|再次|再|继续)(?:搜索|检索|搜集)|重搜/u.test(message));
@@ -52,10 +52,11 @@ function blueprintSearchScope(artifacts, courseTitle, teacher, currentScreenshot
   else if (!expected && /缺口|待补/u.test(teacher)) identified = gaps.map(p => p.title.trim());
   const titles = [...new Set(identified)];
   const pointIds = Object.fromEntries(titles.map(title => [title, points.filter(p => p.title.trim() === title).map(p => p.id).filter(Boolean)]));
-  return { titles, pointIds, expected, missing: Math.max(0,(expected || 0) - titles.length), artifactId: latest?.id || null };
+  const objectives = Object.fromEntries(titles.map(title => [title, points.filter(p=>p.title.trim()===title).map(p=>p.objective||'').join(' ').slice(0,600)]));
+  return { titles, pointIds, objectives, expected, missing: Math.max(0,(expected || 0) - titles.length), artifactId: latest?.id || null };
 }
 
-async function searchRequest(search, { courseTitle, teacher, screenshot, currentScreenshot = false, previous, adopted = [], blueprintScope }) {
+async function searchRequest(search, { courseTitle, teacher, screenshot, currentScreenshot = false, previous, adopted = [], blueprintScope, findCourseReferences = search === publicSearch ? publicSearch : null }) {
   const useScreenshot = Boolean(screenshot && (currentScreenshot || /截图|图片|图中/u.test(teacher)));
   const requested = blueprintScope ? blueprintScope.titles : useScreenshot ? screenshotTopics(screenshot) : [];
   const retry = /重试|继续搜/u.test(teacher) && previous?.topics?.some(topic=>topic.status!=='ready');
@@ -81,7 +82,10 @@ async function searchRequest(search, { courseTitle, teacher, screenshot, current
   const unseen = outstanding.filter(title => !previousTopics.has(title) || previousTopics.get(title).status === 'pending');
   const pending = (/继续搜/u.test(teacher) && unseen.length ? unseen : outstanding).slice(0, 8);
   const existing=[...(previous?.sources || []),...adopted];
-  const rows = await Promise.allSettled(pending.map(topic => search(topic, { focused: topic !== courseTitle, existing })));
+  const traces = new Map();
+  const load = sharedIndexLoader();
+  const rows = await Promise.allSettled(pending.map(topic => search(topic, { focused: topic !== courseTitle, existing, load, courseTitle, objective:blueprintScope?.objectives?.[topic] || '',
+    observe: trace => traces.set(topic,trace) })));
   const outcomes = new Map(pending.map((title, index) => [title, rows[index]]));
   const sourceById = new Map();
   const results = topics.map(title => {
@@ -99,24 +103,40 @@ async function searchRequest(search, { courseTitle, teacher, screenshot, current
     const candidates = result.status === 'fulfilled' && Array.isArray(result.value) ? result.value : [];
     const excludedKinds = [...new Set(candidates.map(evidenceKind).filter(kind => kind !== 'excerpt'))];
     const sourceIds = [...new Set(candidates
-      .filter(source => evidenceKind(source) === 'excerpt' && source.url && source.id && relevantExcerpt(title,source) &&
+      .filter(source => evidenceKind(source) === 'excerpt' && source.url && source.id && (source.supportRole === 'example' || relevantExcerpt(title,source,courseTitle)) &&
         !existing.some(old=>(old.url || old.sourceUrl)===source.url &&
-          (old.excerpt || old.text || '').replace(/\s+/g,'').includes(source.excerpt.replace(/\s+/g,'')))).slice(0, requested.length ? 2 : 4)
+          (old.excerpt || old.text || '').replace(/\s+/g,'').includes(source.excerpt.replace(/\s+/g,'')))).slice(0, 6)
       .map(source => { if (!sourceById.has(source.id)) sourceById.set(source.id, source); return source.id; }))];
-    return { title, sourceIds, status: sourceIds.length ? 'ready' : result.status === 'rejected' ? 'failed' : 'empty',
+    const historicalSourceIds = blueprintScope ? [...previousSources.values()].filter(source =>
+      relevantExcerpt(title, source,courseTitle) && !sourceIds.includes(source.id)).map(source => source.id) : [];
+    return { title, ...(traces.has(title) ? { retrieval: traces.get(title) } : {}), sourceIds: [...sourceIds, ...historicalSourceIds], newSourceIds: sourceIds, historicalSourceIds,
+      exampleSourceIds: sourceIds.filter(id => candidates.some(source=>source.id===id && source.supportRole==='example')),
+      status: sourceIds.length || historicalSourceIds.length ? 'ready' : result.status === 'rejected' ? 'failed' : 'empty',
       ...(excludedKinds.length ? { excludedKinds } : {}) };
   });
+  // Course-level readings can help a teacher refine a missing topic. They are not selectable as direct evidence for it.
+  const missingRows = results.filter(row => row.status === 'empty');
+  if (blueprintScope && missingRows.length && findCourseReferences) {
+    let contextReadings;
+    try {
+      contextReadings = await findCourseReferences(courseTitle,{focused:false,courseTitle,load});
+    } catch { contextReadings = []; }
+    const related = contextReadings.filter(source => source.url && evidenceKind(source)==='excerpt')
+      .slice(0,3).map(({title,url,excerpt,publisher,useNote}) => ({title,url,excerpt,publisher,useNote}));
+    for (const row of missingRows) row.relatedReadings = related;
+  }
   const remaining = results.filter(row => row.status === 'pending').length;
-  const status = !results.length ? 'empty' : blueprintScope?.missing ? (sourceById.size ? 'partial' : 'empty') : results.every(row => row.status === 'ready') ? 'ready' : remaining || sourceById.size ? 'partial' : 'empty';
+  const status = !results.length ? 'empty' : blueprintScope?.missing ? (sourceById.size ? 'partial' : 'empty') : results.every(row => row.status === 'ready') ? 'ready' : remaining || results.some(row=>row.status==='ready') ? 'partial' : 'empty';
   const notes=[];
   if (blueprintScope) {
     const ready = results.filter(row => row.status === 'ready').length;
-    notes.push('从本课蓝图定位到 ' + topics.length + ' 项知识点，' + ready + ' 项有本轮可审阅正文。');
+    const withNew = results.filter(row=>row.newSourceIds?.length).length;
+    notes.push('已按本课蓝图核对 ' + topics.length + ' 项知识点，' + withNew + ' 项有新正文，共 ' + ready + ' 项有可审阅文字依据。');
     if (blueprintScope.missing) notes.push('老师提到 ' + blueprintScope.expected + ' 项，另有 ' + blueprintScope.missing + ' 项尚无法对应名称，待补。可贴出对应蓝图页或补充名称。');
     else if (!topics.length) notes.push('尚未定位需补料的具体知识点，可补充名称。');
   } else if (fallback) notes.push('截图中未读到明确条目，本轮按「'+topics.join('、')+'」查找文字资料。');
   if (remaining) notes.push('本轮已处理一批，还有 ' + remaining + ' 项待搜索，可发送「继续搜索」接着查。');
-  else if (results.length && !sourceById.size && results.every(r=>r.status==='empty')) notes.push('已重新查找，本轮没有新增的可核验正文。已采用资料保留，可改用更具体的主题再查。');
+  else if (results.length && !sourceById.size && results.every(r=>r.status==='empty')) notes.push('在本轮可访问来源中未找到新增的可核验正文。已采用资料保留，可改用更具体的主题再查。');
   const mappedTopics = blueprintScope ? results.map(row => ({ ...row, blueprintArtifactId: blueprintScope.artifactId,
     pointIds: blueprintScope.pointIds[row.title] || [] })) : results;
   return { status, topics: mappedTopics, sources: [...sourceById.values()], ...(notes.length ? {note:notes.join('')} : {}) };

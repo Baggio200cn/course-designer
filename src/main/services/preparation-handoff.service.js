@@ -58,7 +58,7 @@ async function createDraft(db, notebookId, input) {
         return Number.isSafeInteger(count) && count > 0 && count <= 100 ? [[key, count]] : [];
       }));
       if (['design', 'ppt'].some(key => deliverables[key] && deliverables[key] !== goals.length)) throw Error('交付数量与学段安排不一致。');
-      const supplements = (Array.isArray(candidate.supplements) ? candidate.supplements : []).slice(0, 12).map(source => {
+      const supplements = (Array.isArray(candidate.supplements) ? candidate.supplements : []).map(source => {
         const entry = active.find(material => material.id === source.materialId && material.sourceUrl === source.url &&
           material.webProvenance?.classification === 'teacher-adopted-supplement' && material.text === source.excerpt);
         if (!entry) throw Error('补充来源无法回查，请重新核对。');

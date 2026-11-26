@@ -316,7 +316,7 @@ const registered = {
       const workService = require('./preparation-work.service');
       if (!work.directoryUse || !work.goals?.length || !workService.sessionCount(work) ||
         workService.sessionCount(work) !== work.levels.length) fail('PREPARATION_INCOMPLETE', '请先确认目录用途，并核对各学段目标和课次数。');
-      const approved = (work.supplements || []).filter(source => choices.supplementIds.includes(source.id) && evidenceKind(source) === 'excerpt');
+      const approved = (work.supplements || []).filter(source => choices.supplementIds.has(source.id) && evidenceKind(source) === 'excerpt');
       const current = c.notebook.courseMaterials || [];
       const scopeMaterial = current.find(material => material.id === work.course.materialId && !material.materialIntakeReview?.excluded);
       if (!scopeMaterial) fail('CONVERSATION_CHANGED', '目录已变化，请重新选择。');
@@ -432,7 +432,7 @@ async function confirm(db, payload) {
   const name = phase === 'prep' ? 'prep.confirm' : 'blueprint.confirm';
     const execute = tool(phase, name);
     const confirmedId = await execute(c, item, id, { db, adoptExercise: payload.adoptExercise === true,
-      supplementIds: (Array.isArray(payload.supplementIds) ? payload.supplementIds : []).filter(id => typeof id === 'string').slice(0, 12) });
+      supplementIds: new Set(Array.isArray(payload.supplementIds) ? payload.supplementIds : []) });
     await db.updateArtifact(item.id, { content: { ...item.content, confirmedId },
       metadata: { ...item.metadata, confirmation: { tool: name, actor: db.tenant || null, at: new Date().toISOString(), confirmedId } } });
     return present(await context(db, id, phase), phase);
