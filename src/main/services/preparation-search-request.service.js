@@ -29,15 +29,17 @@ function screenshotTopics(text) {
 
 // Resolve a teacher's reference to learning points against this notebook's latest blueprint.
 function blueprintSearchScope(artifacts, courseTitle, teacher, currentScreenshot) {
-  if (!/知识点/u.test(teacher)) return null;
+  const shortage = /缺(?:少|乏)?(?:.{0,5})?(?:素材|材料|资料|依据|正文)|(?:素材|材料|资料|依据|正文).{0,5}(?:不足|不够|缺失|待补)|缺口|待补/u.test(teacher);
+  const blueprintFeedback = /蓝图|教学进度表/u.test(teacher) && shortage;
+  if (!blueprintFeedback && !/知识点/u.test(teacher)) return null;
   const count = teacher.match(/([0-9]+|[一二两三四五六七八九十])\s*(?:个|项|条)?\s*知识点/u)?.[1];
   const expected = Number(count) || ({一:1,二:2,两:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9,十:10})[count] || null;
-  if (!expected && !/蓝图|缺口|待补/u.test(teacher)) return null;
+  if (!expected && !blueprintFeedback && !/蓝图|缺口|待补/u.test(teacher)) return null;
   const latest = artifacts.flatMap(item => {
     const schedule = item.type === 'schedule_table' ? item.content :
       item.type === 'teacher_conversation_turn' && item.content?.phase === 'blueprint' &&
       item.content.status === 'ready' ? item.content.result?.schedule : null;
-    if (!schedule || schedule.header?.courseName !== courseTitle) return [];
+    if (!schedule?.teachingPlan?.points?.length || schedule.header?.courseName !== courseTitle) return [];
     return [{ schedule, id: item.id, time: new Date(item.updatedAt || item.createdAt || 0).getTime() }];
   }).sort((a,b) => b.time - a.time || b.id - a.id)[0];
   const points = (latest?.schedule.teachingPlan?.points || []).filter(point =>
@@ -49,11 +51,13 @@ function blueprintSearchScope(artifacts, courseTitle, teacher, currentScreenshot
   let identified = names;
   if (expected && matched.length === expected) identified = matched;
   else if (expected && names.length > expected) identified = gaps.length === expected ? gaps.map(p => p.title.trim()) : matched;
-  else if (!expected && /缺口|待补/u.test(teacher)) identified = gaps.map(p => p.title.trim());
+  else if (!expected && shortage && gaps.length) identified = gaps.map(p => p.title.trim());
+  // Attached text may still be too thin to teach the point. Respect the teacher's request for additional evidence.
+  const reviewingText = !expected && shortage && !gaps.length && names.length > 0;
   const titles = [...new Set(identified)];
   const pointIds = Object.fromEntries(titles.map(title => [title, points.filter(p => p.title.trim() === title).map(p => p.id).filter(Boolean)]));
   const objectives = Object.fromEntries(titles.map(title => [title, points.filter(p=>p.title.trim()===title).map(p=>p.objective||'').join(' ').slice(0,600)]));
-  return { titles, pointIds, objectives, expected, missing: Math.max(0,(expected || 0) - titles.length), artifactId: latest?.id || null };
+  return { titles, pointIds, objectives, expected, reviewingText, missing: Math.max(0,(expected || 0) - titles.length), artifactId: latest?.id || null };
 }
 
 async function searchRequest(search, { courseTitle, teacher, screenshot, currentScreenshot = false, previous, adopted = [], blueprintScope, findCourseReferences = search === publicSearch ? publicSearch : null }) {
@@ -92,7 +96,7 @@ async function searchRequest(search, { courseTitle, teacher, screenshot, current
     const saved = retained.get(title);
     if (saved) {
       for (const id of saved.sourceIds) if (!sourceById.has(id)) sourceById.set(id, previousSources.get(id));
-      return saved;
+      return { ...saved, historicalSourceIds: saved.sourceIds, newSourceIds: [] };
     }
     const result = outcomes.get(title);
     if (!result) {
@@ -107,10 +111,14 @@ async function searchRequest(search, { courseTitle, teacher, screenshot, current
         !existing.some(old=>(old.url || old.sourceUrl)===source.url &&
           (old.excerpt || old.text || '').replace(/\s+/g,'').includes(source.excerpt.replace(/\s+/g,'')))).slice(0, 6)
       .map(source => { if (!sourceById.has(source.id)) sourceById.set(source.id, source); return source.id; }))];
+    const priorTopic = previous?.topics?.find(row => row.title === title && blueprintScope?.artifactId &&
+      row.blueprintArtifactId === blueprintScope.artifactId && row.pointIds?.some(id => blueprintScope.pointIds[title]?.includes(id)));
     const historicalSourceIds = blueprintScope ? [...previousSources.values()].filter(source =>
-      relevantExcerpt(title, source,courseTitle) && !sourceIds.includes(source.id)).map(source => source.id) : [];
+      (priorTopic?.sourceIds?.includes(source.id) || relevantExcerpt(title, source,courseTitle)) && !sourceIds.includes(source.id))
+      .map(source => source.id) : [];
     return { title, ...(traces.has(title) ? { retrieval: traces.get(title) } : {}), sourceIds: [...sourceIds, ...historicalSourceIds], newSourceIds: sourceIds, historicalSourceIds,
-      exampleSourceIds: sourceIds.filter(id => candidates.some(source=>source.id===id && source.supportRole==='example')),
+      exampleSourceIds: [...sourceIds.filter(id => candidates.some(source=>source.id===id && source.supportRole==='example')),
+        ...historicalSourceIds.filter(id => priorTopic?.exampleSourceIds?.includes(id))],
       status: sourceIds.length || historicalSourceIds.length ? 'ready' : result.status === 'rejected' ? 'failed' : 'empty',
       ...(excludedKinds.length ? { excludedKinds } : {}) };
   });
@@ -132,6 +140,7 @@ async function searchRequest(search, { courseTitle, teacher, screenshot, current
     const ready = results.filter(row => row.status === 'ready').length;
     const withNew = results.filter(row=>row.newSourceIds?.length).length;
     notes.push('已按本课蓝图核对 ' + topics.length + ' 项知识点，' + withNew + ' 项有新正文，共 ' + ready + ' 项有可审阅文字依据。');
+    if (blueprintScope.reviewingText) notes.push('现有片段仍需核对教学深度，已按你的反馈逐项寻找补充正文。');
     if (blueprintScope.missing) notes.push('老师提到 ' + blueprintScope.expected + ' 项，另有 ' + blueprintScope.missing + ' 项尚无法对应名称，待补。可贴出对应蓝图页或补充名称。');
     else if (!topics.length) notes.push('尚未定位需补料的具体知识点，可补充名称。');
   } else if (fallback) notes.push('截图中未读到明确条目，本轮按「'+topics.join('、')+'」查找文字资料。');
