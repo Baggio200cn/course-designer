@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { fileToParserPayload } from './file-ingest';
 import './conversation-screenshot.css';
 
 const accepted = /^(?:image\/(?:png|jpeg|webp))$/;
@@ -54,13 +55,9 @@ export function useConversationScreenshot(api) {
     running.current = true;
     setReading(true);
     try {
-      const data = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result).split(',')[1]);
-        reader.onerror = () => reject(Error('截图读取失败，请重新粘贴。'));
-        reader.readAsDataURL(image.file);
-      });
-      const result = await api.readImageContent({ base64: data, filename: defaultName(image.file.type),
+      const payload = await fileToParserPayload(image.file);
+      if (!payload.ok || !payload.base64) throw Error(payload.error || '截图读取失败，请重新粘贴。');
+      const result = await api.readImageContent({ base64: payload.base64, filename: defaultName(image.file.type),
         notebookId, mode: 'conversation' });
       const text = result?.data?.text;
       if (!result?.success || !text?.trim()) throw Error(result?.error || '截图未能识别，请换一张清晰的截图后重试。');

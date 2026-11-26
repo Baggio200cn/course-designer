@@ -203,3 +203,5 @@
 ⚠️ **字段名 `designIntent`（不是 `evaluation`）**——这是 2026-05-15 v4.1.4 重命名
 ⚠️ 每个 phase 的 teacherActions / studentActions / designIntent **必须满足上方密度铁律**
 ⚠️ 字段名严格按 schema，不允许擅自改名或加字段
+
+设计课堂活动时，说明学生使用哪一项已采用正文或图示，以及这项材料怎样帮助完成本节目标。缺失的正文列为待补。

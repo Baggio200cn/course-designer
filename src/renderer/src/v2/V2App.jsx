@@ -26,6 +26,7 @@ import VideoStage from './VideoStage';            // legacy
 // v4.3.3 七阶段工作流
 import MaterialStage from './MaterialStage';   // Phase-10：⓪ 课程资料（第 0 阶段）
 import ScheduleStage from './ScheduleStage';
+import FlowReferenceModal from './flow/FlowModal';
 import TeacherConversationWorkspace from './TeacherConversationWorkspace';
 import CourseReviewOverview from './workbench/CourseReviewOverview';
 import DesignStage from './DesignStage';
@@ -2488,6 +2489,9 @@ export default function V2App() {
         return;
       }
     }
+    const sampleCheck = await api.saveVisualWorldV2({notebookId:selectedNotebookId,
+      visualReview:{action:'preflight',pages:pagesToGenerate.map(p=>({_lessonNumber:p._lessonNumber}))}});
+    if (!sampleCheck?.success) throw new Error(sampleCheck?.error || '批量配图审样记录不可用。');
     // F52a：新一轮批量开始前复位控制开关
     batchImageCtlRef.current = { pause: false, stop: false };
     setBatchImagePaused(false);
@@ -2544,7 +2548,7 @@ export default function V2App() {
           notebookId: selectedNotebookId,
           templateKey: pptState.templateKey,
           courseName: selectedNotebook?.name || '课程',
-          page: normalizedPage,
+          batchVisualReview:true,visualReceipts:sampleCheck.data?.receipts,page: normalizedPage,
           // 2026-06 配图借鉴：批量配图统一注入老师确认的「配图风格参考」
           globalImageStyle: (arr(pptStateRef.current?.externalReferences).find((r) => (r.purpose === 'imageStyle') && r.confirmed)?.imageStyleDirective) || ''
         });
@@ -3994,7 +3998,11 @@ export default function V2App() {
 
   // v4.3.3 D14（2026-05-18）：handleSaveRawJson 已删除（v3 framework raw JSON 编辑器入口，UI 早已下线，无 JSX 引用此函数）
 
-  const { wbPptRefsMode, wbLesson, wbRegister, shellProps } = useWorkbench({ api, selectedNotebookId, selectedNotebook, lessonFirst, currentStage, unlockedStages, workflowState, stageArtifacts, artifactIsConfirmed, STAGE_PRIMARY_ARTIFACTS, STAGE_TITLE_MAP, scheduleState, designLessons, designState, switchDesignLesson, setPptState, pptState, videoArtifacts, microVideoBatchLessons, setMicroVideoState, microVideoState, reportState, setAssistantStatus, selectStage, handleConfirmSchedule, handleExportScheduleWord, handleGenerateSchedule, handleConfirmDesign, handleExportDesignWord, generateOneDesign, handleConfirmPpt, handleExportPpt, handleBatchGeneratePptLesson, handleConfirmMicroVideo, handleBatchGenerateMicroVideoLesson, handleMicroVideoChatPatch, handleConfirmReport, handleExportReport, handleGenerateReport, busyKey, panelBatchRunning, loadNotebookContext, setGoalPicker, arr, assistantStatus });   // 批 4：按节工作台全部接线在 workbench/useWorkbench.js
+  const [referenceCourse, setReferenceCourse] = useState(null);
+  const [referenceRevision, setReferenceRevision] = useState(0);
+  const openReferences = () => setReferenceCourse(selectedNotebookId);
+  const referencesOpen = Boolean(selectedNotebookId && referenceCourse === selectedNotebookId);
+  const { wbPptRefsMode, wbLesson, wbRegister, shellProps } = useWorkbench({ openReferences, api, selectedNotebookId, selectedNotebook, lessonFirst, currentStage, unlockedStages, workflowState, stageArtifacts, artifactIsConfirmed, STAGE_PRIMARY_ARTIFACTS, STAGE_TITLE_MAP, scheduleState, designLessons, designState, switchDesignLesson, setPptState, pptState, videoArtifacts, microVideoBatchLessons, setMicroVideoState, microVideoState, reportState, setAssistantStatus, selectStage, handleConfirmSchedule, handleExportScheduleWord, handleGenerateSchedule, handleConfirmDesign, handleExportDesignWord, generateOneDesign, handleConfirmPpt, handleExportPpt, handleBatchGeneratePptLesson, handleConfirmMicroVideo, handleBatchGenerateMicroVideoLesson, handleMicroVideoChatPatch, handleConfirmReport, handleExportReport, handleGenerateReport, busyKey, panelBatchRunning, loadNotebookContext, setGoalPicker, arr, assistantStatus });   // 批 4：按节工作台全部接线在 workbench/useWorkbench.js
   const flowEntry = useFlowEntry({ api, notebookId: selectedNotebookId, notebook: selectedNotebook });   // B3：课程会话入口判定全在 flow/useFlowEntry.js
   const teacherConversationAvailable = typeof api?.getTeacherConversationV2 === 'function';
   const [conversationReview, setConversationReview] = useState(null);
@@ -4018,45 +4026,9 @@ export default function V2App() {
       stageDurations={workflowState?.stageDurations} stageTitles={STAGE_TITLE_MAP} dt={dt} onClose={toggleExpertMode}
     />
   );
-  const stageNodes = (
-    <>
-            {currentStage === 'ppt' && arr(currentRuntimeMeta.quality?.errors).length > 0 ? (
-              <div style={{ margin: '10px 0', padding: '10px 14px', borderRadius: 8, background: '#FEF2F2', border: '1px solid #FCA5A5', color: '#991B1B', fontSize: 13 }}>
-                <strong>⛔ 有 {arr(currentRuntimeMeta.quality.errors).length} 个问题会拦住导出：</strong>
-                <ul style={{ margin: '6px 0 0 18px', lineHeight: 1.7 }}>
-                  {arr(currentRuntimeMeta.quality.errors).map((item, index) => <li key={`qe-${index}`}>{item}</li>)}
-                </ul>
-              </div>
-            ) : null}
-
-            {/* P1.1d 删除（2026-05-17）：currentStage === 'framework' 渲染段 → v3 framework 已下线
-                老 notebook 的 currentStage='framework' 已在前面行 1131 矫正为 'schedule'，本段为死代码 */}
-
-            {currentStage === 'lecture' ? (
-              <LectureStage
-                key={selectedNotebookId}
-                selectedNotebookId={selectedNotebookId}
-                api={api}
-                assistantStatus={assistantStatus}
-                setAssistantStatus={setAssistantStatus}
-                busy={busy}
-                courseName={selectedNotebook?.name || ''}
-                totalCourseHours={Number(selectedNotebook?.totalHours) || 0}
-                scheduleData={scheduleState?.schedule || null}
-                designData={designState?.design || null}
-                artifacts={lectureArtifacts}
-                dt={dt}
-                shorten={shorten}
-                onArtifactsRefresh={() => loadNotebookContext(selectedNotebookId)}
-                onGoNextStage={goNextStage}
-                preferredLessonNumber={lessonFirst ? wbLesson : 0}
-                onRegisterActions={wbRegister('lecture')}
-              />
-            ) : null}
-
-            {currentStage === 'ppt' ? (
+  const renderPptStage = mode => (
               <PptStage
-                refsMode={wbPptRefsMode}
+                refsMode={mode}
                 pptState={pptState}
                 setPptState={setPptState}
                 assistantStatus={assistantStatus}
@@ -4120,6 +4092,45 @@ export default function V2App() {
                 shorten={shorten}
                 templates={{}}
               />
+  );
+  const stageNodes = (
+    <>
+            {currentStage === 'ppt' && arr(currentRuntimeMeta.quality?.errors).length > 0 ? (
+              <div style={{ margin: '10px 0', padding: '10px 14px', borderRadius: 8, background: '#FEF2F2', border: '1px solid #FCA5A5', color: '#991B1B', fontSize: 13 }}>
+                <strong>⛔ 有 {arr(currentRuntimeMeta.quality.errors).length} 个问题会拦住导出：</strong>
+                <ul style={{ margin: '6px 0 0 18px', lineHeight: 1.7 }}>
+                  {arr(currentRuntimeMeta.quality.errors).map((item, index) => <li key={`qe-${index}`}>{item}</li>)}
+                </ul>
+              </div>
+            ) : null}
+
+            {/* P1.1d 删除（2026-05-17）：currentStage === 'framework' 渲染段 → v3 framework 已下线
+                老 notebook 的 currentStage='framework' 已在前面行 1131 矫正为 'schedule'，本段为死代码 */}
+
+            {currentStage === 'lecture' ? (
+              <LectureStage
+                key={selectedNotebookId}
+                selectedNotebookId={selectedNotebookId}
+                api={api}
+                assistantStatus={assistantStatus}
+                setAssistantStatus={setAssistantStatus}
+                busy={busy}
+                courseName={selectedNotebook?.name || ''}
+                totalCourseHours={Number(selectedNotebook?.totalHours) || 0}
+                scheduleData={scheduleState?.schedule || null}
+                designData={designState?.design || null}
+                artifacts={lectureArtifacts}
+                dt={dt}
+                shorten={shorten}
+                onArtifactsRefresh={() => loadNotebookContext(selectedNotebookId)}
+                onGoNextStage={goNextStage}
+                preferredLessonNumber={lessonFirst ? wbLesson : 0}
+                onRegisterActions={wbRegister('lecture')}
+              />
+            ) : null}
+
+            {currentStage === 'ppt' && !referencesOpen ? (
+              renderPptStage(wbPptRefsMode)
             ) : null}
 
             {/* v4.3.3 阶段 quiz：在线测验 */}
@@ -4311,6 +4322,9 @@ export default function V2App() {
         onToggleDrawer={toggleExpertMode}
       />
       )}
+      {referencesOpen && contextReadyId === selectedNotebookId && <FlowReferenceModal wide title="课程参考与视觉世界" testid="course-reference-editor" onClose={() => { setReferenceCourse(null); setReferenceRevision(n => n + 1); }}>
+        {renderPptStage('only')}
+      </FlowReferenceModal>}
       {selectedNotebookId && !conversationStage ? <FlowAdvancedBanner entry={flowEntry} /> : null}
 
       {!selectedNotebookId ? (
@@ -4325,6 +4339,7 @@ export default function V2App() {
           <nav className="yk-conversation-navigation" aria-label="课程准备">
             <button className="v2-btn" aria-current={currentStage === 'material' ? 'step' : undefined} onClick={() => selectStage('material')}>备课空间</button>
             <button className="v2-btn" aria-current={currentStage === 'schedule' ? 'step' : undefined} onClick={() => selectStage('schedule')}>课程蓝图</button>
+            <button className="v2-btn" onClick={openReferences}>课程参考与视觉世界</button>
             {unlockedStages.includes('design') && <button className="v2-btn" onClick={() => selectStage('design')}>课次制作</button>}
             {typeof api.courseReviewOverviewV2 === 'function' && <button className="v2-btn" type="button" onClick={() => setConversationReview(selectedNotebookId)}>成果与共享</button>}
           </nav>
@@ -4336,7 +4351,7 @@ export default function V2App() {
             }} />}
         </main>
       ) : flowEntry.view === 'flow' ? (
-        <CourseFlowShell api={api} entry={flowEntry} workbench={{ shellProps, stageNodes }} />
+        <CourseFlowShell api={api} entry={flowEntry} workbench={{ shellProps, stageNodes, referenceRevision }} />
       ) : lessonFirst ? (
         <>
           <LessonWorkbench {...shellProps}>{stageNodes}</LessonWorkbench>

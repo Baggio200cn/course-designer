@@ -1067,9 +1067,11 @@ function normalizePptStagePayload(payload = {}) {
         kind: String(r.kind || 'text'),
         purpose: String(r.purpose || 'content'),
         filename: String(r.filename || ''),
+        ...(r.materialId != null && String(r.materialId) ? { materialId: String(r.materialId),
+          materialRevision: String(r.materialRevision || '') } : {}),
         sourceUrl: String(r.sourceUrl || ''),
         digest: String(r.digest || '').slice(0, 4000),
-        content: String(r.content || '').slice(0, 8000),
+        content: (r.purpose || 'content') === 'content' ? String(r.content || '') : String(r.content || '').slice(0, 8000),
         imageStyleDirective: String(r.imageStyleDirective || ''),
         // 2026-08-10 图生图：参考图原件落盘路径（小字符串，可持久化；imageBase64 仍不入库）
         imageFilePath: String(r.imageFilePath || ''),
@@ -1252,7 +1254,10 @@ async function buildPptStageBundle(notebookId) {
   pptData.styleMode = pptData.styleModeDefault;
   try {
     const wf = await ensureWorkflowStateForNotebook(notebookId);
-    pptData.externalReferences = Array.isArray(wf?.pptExternalReferences) ? wf.pptExternalReferences : [];
+    const refs = Array.isArray(wf?.pptExternalReferences) ? wf.pptExternalReferences : [];
+    pptData.externalReferences = refs.some(r => r?.materialId != null)
+      ? require('./services/source-contract.service').readReferencesForEditing(refs, await db.getNotebookById(notebookId))
+      : refs;
     // F61（2026-08-27 老师「其他学校板块为什么反黑回广纺织」）：styleMode 此前不在持久化
     //   白名单——保存/刷新即丢，前端默认值打回 gnfz。与 2026-08-08 参考清零同族事故。
     // 2026-09-29：老师显式选过优先，否则按判定（存量无 explicit 标记的 'gnfz' 视为默认写入）

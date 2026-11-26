@@ -777,8 +777,7 @@ function createV2Runtime(deps = {}) {
           // 2026-08-08 外部参考持久化：单份存 workflowState（不随每节产物重复落盘）。
           //   null = 本次调用没带该字段（如批量确认）→ 跳过不清空。
           if (Array.isArray(normalized.externalReferences)) {
-            try { await db.upsertWorkflowState(notebookId, { pptExternalReferences: normalized.externalReferences }); }
-            catch (e) { console.warn('[savePptStage] 参考持久化失败：' + e.message); }
+            await require('../services/course-reference-write.service').saveCourseReferences(db, notebookId, { pptExternalReferences: normalized.externalReferences });
           }
           // F61（2026-08-27 老师「其他学校板块反黑回广纺织」）：styleMode/imageStylePreset
           //   入持久化白名单——此前保存即丢，前端默认值打回 gnfz。未带字段时跳过不覆盖。
@@ -981,8 +980,7 @@ function createV2Runtime(deps = {}) {
           await keepServerImagesOnSave(payload, normalized, 'confirmPptStage');   // 2026-10-01 与 save 同一保护（页面确认也带着内存里的旧页）
           // 2026-08-08 外部参考持久化（与 save 同规则），产物内容不重复携带
           if (Array.isArray(normalized.externalReferences)) {
-            try { await db.upsertWorkflowState(notebookId, { pptExternalReferences: normalized.externalReferences }); }
-            catch (e) { console.warn('[confirmPptStage] 参考持久化失败：' + e.message); }
+            await require('../services/course-reference-write.service').saveCourseReferences(db, notebookId, { pptExternalReferences: normalized.externalReferences });
           }
           // F61：confirm 路径同样持久化 styleMode/imageStylePreset（与 save 同规则）
           try {

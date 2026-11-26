@@ -93,7 +93,7 @@ async function intakeCheck(db, notebookId, { plan = null, args = {} } = {}) {
   //   B3（2026-09-29）改为「待补项」不拦开课：参考区（课程 → 课件参考）要等第一节教学设计确认、课件环节解锁后才能进，
   //   开课就拦 = 新课永远过不了开课（死锁）。真正的闸在样章课件前（段失败 → required_action=fix_refs，给「去补课件参考」直达）。
   const gate = await checkPptReferenceGate(db, notebookId, { notebook: nb });
-  items.push({ key: 'pptRefs', label: '课件参考三类', ok: gate.ok, blocking: false, mode: gate.mode, missing: gate.ok ? [] : [gate.error], hint: gate.ok ? '' : '生成样章课件前要补齐（蓝图确认前可先去「课程 → 课件参考」补）' });
+  items.push({ key: 'pptRefs', label: '课程参考', ok: gate.ok, blocking: false, mode: gate.mode, missing: gate.ok ? [] : [gate.error], hint: gate.ok ? '' : '从开课起可编辑。备课正文可按用途选入；生成样章前请确认版式、内容与配图参考。' });
   // ⑤ 进度表「作业次数」（B3：老师拍板⑦之后缺了样章作业必挡，提前按节列出；待补项，不拦开课——进度表还没生成时查不了）
   const hw = homeworkBlockers(rows);
   items.push({ key: 'homework', label: '进度表「作业次数」', ok: !hw.length, blocking: false, missing: hw, hint: hw.length ? '到「课程 → 教学进度表」每节填上作业次数（1–6）' : (scheduleDone ? '' : '进度表生成后再查') });

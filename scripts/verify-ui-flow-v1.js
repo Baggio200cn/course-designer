@@ -326,6 +326,12 @@ async function main() {
     await page.waitForSelector('[data-testid="flow-root"][data-screen="intake"] [data-testid="flow-intake-list"]', { timeout: 20000 });
     ok(await page.locator('[data-testid="flow-start"]').isDisabled(), '开课信息缺项时「开始排课」禁用');
     ok(/开课信息还缺/.test(await page.textContent('[data-testid="flow-ra-text"]')), '等待态文案对齐 required_action.kind=intake_missing');
+    await page.getByTestId('flow-special').fill('保留这段尚未提交的教师说明');
+    await page.getByTestId('flow-intake-toggle-pptRefs').click();
+    await page.getByTestId('flow-go-refs-intake').click();
+    await page.getByTestId('course-reference-editor').getByTestId('ppt-refs-only').waitFor();
+    await page.getByTestId('course-reference-editor-close').click();
+    ok(await page.getByTestId('flow-special').inputValue() === '保留这段尚未提交的教师说明', '开课时打开课程参考并返回，保留未提交的开课要求');
     await page.click('[data-testid="flow-intake-toggle-materials"]');
     await page.waitForSelector('[data-testid="flow-nomat"]', { timeout: 10000 });
     await page.click('[data-testid="flow-nomat"]');
@@ -393,8 +399,8 @@ async function main() {
     ok(!(await page.locator('[data-testid="flow-go-refs-bp"]').isDisabled()) && await hit('[data-testid="flow-go-refs-bp"]') === 'ok', '蓝图「开样章前要补」：缺课件参考 →「去补课件参考」可点（命中）');
     await page.click('[data-testid="flow-go-refs-bp"]');
     await page.waitForSelector('[data-testid="ppt-refs-only"]', { timeout: 20000 });
-    ok(await page.locator('[data-testid="flow-adv-banner"]').count() === 1 && await page.locator('[data-testid="flow-root"]').count() === 0, '直达「课程 → 课件参考」（现有参考借鉴区组件），顶部横幅「课程会话托管中 · 回到会话」');
-    await page.click('[data-testid="flow-back-to-flow"]');
+    ok(await page.getByRole('dialog', {name: '课程参考与视觉世界'}).isVisible() && await page.locator('[data-testid="flow-root"]').count() === 1, '从蓝图打开课程参考编辑器，保留当前会话');
+    await page.click('[data-testid="course-reference-editor-close"]');
     await page.waitForSelector('[data-testid="flow-root"][data-screen="blueprint"]', { timeout: 15000 });
     const pAct = actResp();
     await page.click('[data-testid="flow-bp-confirm"]');
@@ -407,7 +413,7 @@ async function main() {
     await page.click('[data-testid="flow-go-refs"]');
     await page.waitForSelector('[data-testid="ppt-refs-only"]', { timeout: 20000 });
     ok(true, 'fix_refs「去补课件参考」→ 参考借鉴区');
-    await page.click('[data-testid="flow-back-to-flow"]');
+    await page.click('[data-testid="course-reference-editor-close"]');
     await page.waitForSelector('[data-testid="flow-root"][data-screen="stopped"]', { timeout: 15000 });
     ok(await page.locator('[data-testid="flow-resume"]').count() === 1, '中断屏给「继续」（补齐参考后 resume 续跑）');
 

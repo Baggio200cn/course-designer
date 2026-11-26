@@ -84,6 +84,7 @@ async function importEsm(rel) {
     return {
       st,
       getNotebookById: async () => notebook,
+      updateNotebook: async (id, patch) => { notebook = { ...notebook, ...patch }; },
       getModulesByNotebook: async () => [],
       listArtifacts: async (q = {}) => [design, ...extraArts].filter((a) => (!q.type || a.type === q.type) && (!q.stage || a.stage === q.stage)),
       getSessionContext: async () => ({}), updateSessionContext: async () => {},
@@ -249,7 +250,7 @@ async function importEsm(rel) {
   {
     const pst = read('src/renderer/src/v2/PptStage.jsx');
     const seg = pst.slice(pst.indexOf('const onUploadRef = async'), pst.indexOf('const onUploadImageRef = async'));
-    ok(seg.length > 0 && /readFileToText\(file, api, \{ maxChars: 60000, includeVisualPages:/.test(seg) && /content\.slice\(0, 8000\)/.test(seg) && /_scanText: fullText/.test(seg) && /_refUploading/.test(seg), '⑦ onUploadRef 走 readFileToText；正文仍截 8000 字、链接扫描用全文；上传中有进度提示');
+    ok(seg.length > 0 && /readFileToText\(file, api, \{ maxChars: 200000, includeVisualPages:/.test(seg) && /content\.slice\(0, 8000\)/.test(seg) && /_scanText: fullText/.test(seg) && /_refUploading/.test(seg), '⑦ onUploadRef 走 readFileToText；完整内容原文保留、风格解读取预览；上传中有进度提示');
     ok(!/String\.fromCharCode\((b|byte)\)/.test(code(pst)) && !/\bbtoa\(/.test(code(pst)) && !/\.arrayBuffer\(\)/.test(code(pst)), '⑦ PptStage 源码不再含整文件 base64 拼串（含页级参考图那一处，改用 FileReader 一次转码）');
     ok(/data-testid="ppt-ref-uploading"/.test(pst), '⑦ 文档类参考上传中显示进度（沿用 _refUploading 风格）');
     // 全渲染端：整文件转码只许 file-ingest 一处；图片路径白名单（已压缩或小图）
@@ -364,7 +365,7 @@ async function importEsm(rel) {
     ok(i0 > 0 && /purpose: String\(r\.purpose \|\| 'content'\)/.test(norm) && /confirmed: r\.confirmed === true/.test(norm), '⑧ 真实落库清洗（normalizePptStagePayload）保留 purpose 与 confirmed——改用途能原样入库');
     // 接线：PptStage 只调 ref-purpose；旧的「按文件名判已选用」与自写标签过滤已删；横幅取 filename
     const pst = read('src/renderer/src/v2/PptStage.jsx');
-    ok(/import \{[^}]*changeRefPurpose[^}]*\} from '\.\/workbench\/ref-purpose'/.test(pst) && /const pool = poolCandidates\(poolMaterials, refTab\)/.test(pst) && /const used = usedPoolKeys\(refs\)/.test(pst) && /used\.has\(usedKey\(m\.fileName, refTab\)\)/.test(pst),
+    ok(/import \{[^}]*changeRefPurpose[^}]*\} from '\.\/workbench\/ref-purpose'/.test(pst) && /const pool = poolCandidates\(poolMaterials, refTab\)/.test(pst) && /const used = usedPoolKeys\(refs\)/.test(pst) && /isPoolUsed\(m, refTab\)/.test(pst),
       '⑧ PptStage：候选 / 已选用都走 ref-purpose（同一套规则）');
     ok(!/usedNames/.test(code(pst)) && !/m\.tags\.some\(\(t\) => wantTags\.includes\(t\)\)/.test(code(pst)), '⑧ 旧「按文件名判已选用」与页面自写标签过滤已删');
     ok(/changeRefPurpose\(prev\.externalReferences \|\| \[\], \(_, i\) => i === idx, to\)/.test(pst) && /if \(res\.ok\) refsDirtyRef\.current \+= 1/.test(pst) && /data-testid=\{`ppt-ref-purpose-to-\$\{to\}`\}/.test(pst) && /data-testid="ppt-ref-purpose-note"/.test(pst),

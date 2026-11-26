@@ -1,0 +1,48 @@
+'use strict';
+process.env.YUKE_PG_URL = 'pglite://memory';
+const assert = require('node:assert/strict');
+const Db = require('../src/main/database/db-pg');
+const pg = require('../src/main/database/pg/client');
+const { materialRevision } = require('../src/main/services/material-version.service');
+const writes = require('../src/main/services/course-material-write.service');
+const { saveCourseReferences } = require('../src/main/services/course-reference-write.service');
+const { mergeCourseMaterials, resolvePoolReferences } = require('../src/main/services/source-contract.service');
+
+async function main() {
+  const db = Db.fromTenant('course-reference-integration');
+  const { id } = await db.createNotebook({ name: '课程参考双向绑定回归' });
+  const full = '课程依据与可核对的学习活动。'.repeat(1400) + '最后一段独有的核查点';
+  const direct = { _rid: 'first', kind: 'text', purpose: 'content', filename: '同名材料', content: full, confirmed: false };
+  const uploaded = { ...direct, _rid: 'second', kind: 'file', content: full + '第二份附录' };
+  const save = refs => saveCourseReferences(db, id, { pptExternalReferences: refs });
+  await save([direct, uploaded]);
+  const drafts = (await db.getWorkflowState(id)).pptExternalReferences;
+  assert.equal(drafts[0].content, full);
+  assert.equal(drafts[1].content, uploaded.content);
+  assert.equal(((await db.getNotebookById(id)).courseMaterials || []).length, 0);
+  await save(drafts.map(r => ({...r, confirmed:true})));
+  let notebook = await db.getNotebookById(id);
+  const confirmed = (await db.getWorkflowState(id)).pptExternalReferences;
+  assert.equal(notebook.courseMaterials.length, 2);
+  assert.notEqual(confirmed[0].materialId, confirmed[1].materialId);
+  assert.equal(confirmed[0].content.length, 0);
+  assert.equal(notebook.courseMaterials[0].text, full);
+  assert.equal(materialRevision(notebook.courseMaterials[0]), confirmed[0].materialRevision);
+  assert.equal(resolvePoolReferences(confirmed, notebook.courseMaterials)[1].content, uploaded.content);
+  await save(confirmed);
+  assert.equal((await db.getNotebookById(id)).courseMaterialVersions.length, 2);
+  const old = confirmed[0];
+  const current = notebook.courseMaterials.map((m,i) => i === 0 ? {...m,text:m.text+'第二版核查点'} : m);
+  await writes.replace(db,id,current,writes.fingerprint(notebook.courseMaterials));
+  await assert.rejects(save(confirmed), {code:'REFERENCE_SOURCE_CHANGED'});
+  notebook = await db.getNotebookById(id);
+  assert(notebook.courseMaterialVersions.some(v => v.revision === old.materialRevision && v.material.text === full));
+  assert.equal(require('../src/main/services/source-contract.service').readReferencesForEditing([old], notebook)[0].content,full);
+  const renewed = {...old, kind:'pool', materialRevision: materialRevision(current[0])};
+  await save([renewed,confirmed[1]]);
+  const workflow = await db.getWorkflowState(id);
+  assert.equal(resolvePoolReferences(workflow.pptExternalReferences,current)[0].content,current[0].text);
+  assert.equal(mergeCourseMaterials(current,workflow).length,2);
+  console.log(JSON.stringify({passed:true, draftChars:full.length,persistedPreviewChars:old.content.length, sourceRevisions:notebook.courseMaterialVersions.length, duplicatedNames:2, changedSourceBlocked:true, historicalTextRecovered:true, reselectedCurrentVersion:true}));
+}
+main().catch(err=>{console.error(err);process.exitCode=1;}).finally(()=>pg.closeAll());

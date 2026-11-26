@@ -18,9 +18,8 @@ export default function IntakeWizard({ api, flow, act, busy, workbench, onGoRefs
     const r = await api.courseFlowIntakeCheckV2({ notebookId, flowId: flow.id, args: { noMaterials: nm } }).catch((e) => ({ success: false, error: e.message }));
     if (r?.success) { setCheck(r.data); setErr(''); } else setErr(r?.error || '开课检查失败');
   }, [api, notebookId, flow.id, noMaterials]);
-  useEffect(() => { recheck(); }, [notebookId]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { recheck(); }, [notebookId, workbench?.referenceRevision]);   // eslint-disable-line react-hooks/exhaustive-deps
   const onNoMaterials = (v) => { setNoMaterials(v); recheck(v); };
-  const unlocked = (workbench && workbench.shellProps && workbench.shellProps.unlocked) || [];
   const blocking = check ? check.missing || [] : [];
   const canStart = Boolean(check && check.ok) && !flow.activity && !busy;
   const start = async () => {
@@ -36,7 +35,7 @@ export default function IntakeWizard({ api, flow, act, busy, workbench, onGoRefs
       {err ? <div className="flow-error" data-testid="flow-intake-err">{err}</div> : null}
       {check ? (
         <IntakeChecklist api={api} notebookId={notebookId} check={check} noMaterials={noMaterials} onNoMaterials={onNoMaterials} onRecheck={() => recheck()}
-          workbench={workbench} onGoRefs={onGoRefs} onGoSchedule={onGoSchedule} refsUnlocked={unlocked.includes('ppt')} scheduleUnlocked={Boolean(check.scheduleDone)} />
+          workbench={workbench} onGoRefs={onGoRefs} onGoSchedule={onGoSchedule} scheduleUnlocked={Boolean(check.scheduleDone)} />
       ) : <div className="flow-hint">正在检查开课信息…</div>}
       <label className="flow-field flow-field--block">
         <span>特殊要求（可选）</span>

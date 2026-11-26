@@ -86,6 +86,16 @@ async function main() {
     await course.click();
     await page.getByRole('button', { name: '备课空间', exact: true }).or(page.getByRole('tab', { name: '备课空间', exact: true })).first().click();
     await page.getByText('先把资料和这次想教的内容发给我。', { exact: false }).waitFor();
+    await page.getByRole('button', { name: '课程参考与视觉世界' }).click();
+    const editor = page.getByRole('dialog', { name: '课程参考与视觉世界' });
+    await editor.getByTestId('ppt-refs-only').waitFor();
+    await editor.getByTestId('visual-world-text').fill('校园公告栏｜实物');
+    await editor.getByTestId('visual-world-save').click();
+    await editor.getByTestId('visual-world-tip').filter({ hasText: '已保存' }).waitFor();
+    await editor.getByRole('button', { name: '关闭', exact: true }).click();
+    await page.getByRole('button', { name: '课程参考与视觉世界' }).click();
+    await page.waitForFunction(() => document.querySelector('[data-testid="visual-world-text"]')?.value.includes('校园公告栏'));
+    await editor.getByRole('button', { name: '关闭', exact: true }).click();
     await page.getByLabel('添加文件或图片').setInputFiles({ name: catalogName,
       mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: await fs.readFile(docx) });
     await page.getByLabel('资料读取进度').getByText(catalogName, { exact: false }).waitFor({ timeout: 15000 });

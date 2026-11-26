@@ -74,15 +74,15 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
     { _rid: 'e', purpose: 'content', confirmed: true, filename: '抓取失败.html', content: '', digest: '我可以在你的课件里引用的要点共 12 条，含分镜提示词模板与机位构图规范。' },
   ] };
   const asMat = sc.refsAsMaterials(wfRefs);
-  ok(asMat.length === 2 && asMat[0].fileName === '行业数据.html' && asMat[1].fileName === '抓取失败.html' && asMat[1].text.includes('12 条') && asMat[0].kind === '课件参考·内容素材', `③-c 只有已确认的 content 转成素材（形式源 style/imageStyle 与未确认的不进），正文抓不到时用解读兜底（${asMat.length} 条）`);
+  ok(asMat.length === 1 && asMat[0].fileName === '行业数据.html', '只采纳有原文的正式内容素材');
   const mergedM = sc.mergeCourseMaterials([{ fileName: '教材.md', text: '原有' }, { fileName: '行业数据.html', text: '同名已在备课空间' }], wfRefs);
-  ok(mergedM.length === 3 && mergedM[1].text === '同名已在备课空间' && mergedM[2].fileName === '抓取失败.html', '③-c 并池：备课空间优先、同名不重复并入');
-  ok(sc.mergeCourseMaterials([{ fileName: 'a' }], null).length === 1 && sc.mergeCourseMaterials(null, wfRefs).length === 2, '③-c 空值安全');
+  ok(mergedM.length === 3 && mergedM[2].text === asMat[0].text, '同名不同正文保留独立来源');
+  ok(sc.mergeCourseMaterials([{ fileName: 'a' }], null).length === 1 && sc.mergeCourseMaterials(null, wfRefs).length === 1, '空值安全');
   {
     const lh2 = read('src/main/ipc/v2/lesson.handlers.js'), qh = read('src/main/ipc/v2/quiz.handlers.js'), hh = read('src/main/ipc/v2/homework.handlers.js');
     const wired = [lh2, qh, hh].filter((f) => /mergeCourseMaterials\(notebook\.courseMaterials, _wf\)/.test(f)).length;
     ok(wired === 3 && (lh2.match(/mergeCourseMaterials/g) || []).length === 2, `③-c 讲稿（草稿 + 正式稿）/ 测验 / 作业三处都并池（${wired}/3）`);
-    ok(/确认后对课件、讲稿、测验、作业都生效/.test(read('src/renderer/src/v2/PptStage.jsx')), '③-c 界面写明内容素材的作用域（避免老师以为只管课件）');
+    ok(/课程蓝图中指定它支持的知识点/.test(read('src/renderer/src/v2/PptStage.jsx')), '③-c 界面写明内容素材的作用域（避免老师以为只管课件）');
   }
 
   // ④ 接线

@@ -28,6 +28,7 @@ function confirmPoints(materials, input) {
     if (!material.materialIntakeReview?.excluded) pool.set(String(material.id), material);
   }
   const indexes = new Map();
+  const revisions = new Map();
   const known = new Set();
   const points = input.points.map(row => {
     const id = requiredText(row.id, 100, '知识点编号');
@@ -63,7 +64,12 @@ function confirmPoints(materials, input) {
     if (material.materialUnderstanding?.exclusions?.some(item => item.locator === cited.locator && item.chunkHash === cited.chunkHash)) {
       fail('CITATION_EXCLUDED', '该段包含尚未采用的冲突依据，请选择其他已确认片段。');
     }
-    return { ...point, sourceKind: row.sourceKind, source: { materialId, locator: cited.locator, chunkHash: cited.chunkHash,
+    if (!revisions.has(materialId)) revisions.set(materialId, require('./material-version.service').materialRevision(material));
+    const materialRevision = revisions.get(materialId);
+    if (source.materialRevision && source.materialRevision !== materialRevision) {
+      fail('CITATION_CHANGED', '资料版本已变化，请核对知识点的出处后重新确认。');
+    }
+    return { ...point, sourceKind: row.sourceKind, source: { materialId, materialRevision, locator: cited.locator, chunkHash: cited.chunkHash,
       excerpt: cited.excerpt, usage, ...(material.selection?.code ? { scopeOnly: true } : {}) } };
   });
   if (!points.some(point => point.disposition === 'required')) fail('NO_REQUIRED_POINTS', '请确认本课至少一项必学知识点。');

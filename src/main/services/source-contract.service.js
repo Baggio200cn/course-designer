@@ -130,24 +130,67 @@ function auditPptPages({ pages, designContent, contentTypes = ['知识讲解', '
 //   都只读 notebook.courseMaterials，作用域被 UI 位置绑死了。按来源契约，风格 / 配图风格是形式源
 //   （只对课件有意义），而**内容素材是事实源**，与备课空间素材同级，应对所有内容生成环节生效。
 /** 已确认的内容素材参考 → material 形状（可直接并进 courseMaterials，走同一套证据包与来源标注） */
+function resolvePoolReferences(refs, materials) {
+  const byId = new Map((materials || []).filter(m => m?.id != null).map(m => [String(m.id), m]));
+  return (refs || []).map(ref => {
+    if (!ref || (ref.purpose || 'content') !== 'content') return ref;
+    if (ref.materialId == null) {
+      if (ref.kind !== 'pool') return ref;
+      const candidates = (materials || []).filter(m => m && !m.materialIntakeReview?.excluded && (m.fileName || m.name) === ref.filename &&
+        ref.content && String(m.text || '').startsWith(ref.content));
+      if (candidates.length !== 1 || candidates[0].id == null) return ref;
+      const original = candidates[0];
+      return { ...ref, materialId: original.id, materialRevision: require('./material-version.service').materialRevision(original), content: original.text };
+    }
+    const material = byId.get(String(ref.materialId));
+    const valid = material && !material.materialIntakeReview?.excluded && ref.materialRevision &&
+      require('./material-version.service').materialRevision(material) === ref.materialRevision;
+    if (!valid) {
+      if (ref.confirmed) throw Object.assign(new Error('内容参考「' + (ref.filename || '素材') + '」的原文已变化或移除，请在课程参考重新选用当前版本。'), { code: 'REFERENCE_SOURCE_CHANGED' });
+      return ref;
+    }
+    return { ...ref, content: String(material.text || ''), filename: material.fileName || material.name || ref.filename };
+  });
+}
+
+// Re-open confirmed references for editing, including an archived original if a newer source exists.
+function readReferencesForEditing(refs, notebook) {
+  const current = new Map((notebook?.courseMaterials || []).filter(m => m?.id != null).map(m => [String(m.id), m]));
+  return (refs || []).map(ref => {
+    if (ref?.materialId == null || !ref.materialRevision) return ref;
+    const original = current.get(String(ref.materialId));
+    const version = original && require('./material-version.service').materialRevision(original);
+    const archived = version !== ref.materialRevision && (notebook?.courseMaterialVersions || []).find(v =>
+      v.key === 'id:' + ref.materialId && v.revision === ref.materialRevision);
+    return { ...ref, content: String((version === ref.materialRevision ? original : archived?.material)?.text || '') };
+  });
+}
+
 function refsAsMaterials(workflowState) {
   const refs = workflowState && Array.isArray(workflowState.pptExternalReferences) ? workflowState.pptExternalReferences : [];
   const out = [];
   for (const r of refs) {
     if (!r || !r.confirmed) continue;
     if ((r.purpose || 'content') !== 'content') continue;   // 形式源（style / imageStyle）不贡献事实
-    const text = String(r.content || '').trim() || String(r.digest || '').trim();   // 原文优先；抓不到正文时用解读兜底
+    if (r.materialId != null) continue;
+    const text = String(r.content || '').trim();
     if (text.length < 20) continue;
     const name = String(r.filename || '').trim() || '课件参考素材';
-    out.push({ id: `ref:${r._rid || name}`, fileName: name, name, kind: '课件参考·内容素材', text, chars: text.length, _fromPptRef: true });
+    out.push({ id: `ref:${r._rid || name}`, fileName: name, name, kind: '课件参考·内容素材', text, chars: text.length, tags: ['content'],
+      ...(r.sourceUrl ? { sourceUrl: r.sourceUrl } : {}), ...(r.lessonScope ? {lessonScope: r.lessonScope} : {}), _fromPptRef: true });
   }
   return out;
 }
-/** 课程素材池 = 备课空间素材 + 已确认的内容素材参考（按 fileName 去重，备课空间优先） */
+/** 课程素材池 = 备课空间素材 + 已确认的内容素材参考（引用按唯一编号绑定，独立上传保留来源） */
 function mergeCourseMaterials(courseMaterials, workflowState) {
   const base = Array.isArray(courseMaterials) ? courseMaterials : [];
-  const seen = new Set(base.map((m) => String((m && (m.fileName || m.name)) || '').trim()).filter(Boolean));
-  return base.concat(refsAsMaterials(workflowState).filter((m) => !seen.has(m.fileName)));
+  const refs = resolvePoolReferences(workflowState?.pptExternalReferences, base);
+  const seen = new Set(base.filter(Boolean).map(m => m.id != null ? String(m.id) : ''));
+  return base.concat(refsAsMaterials({ pptExternalReferences: refs }).filter(ref => {
+    if (seen.has(ref.id)) return false;
+    seen.add(ref.id);
+    return !base.some(m => m && (m.fileName || m.name) === ref.fileName && String(m.text || '').trim() === ref.text);
+  }));
 }
 
 // ── 定点返工（第 3 步）──────────────────────────────────────────────────
@@ -157,4 +200,4 @@ function mergeCourseMaterials(courseMaterials, workflowState) {
  */
 
 // 2026-10-04 逐页讲稿形式取消：讲稿的按页证据包 / 骨架注入 / 按页审计 / 定点返工四个函数随旧链路删除；splitLectureSections 保留（导出课件读旧逐页讲稿数据）
-module.exports = { refsAsMaterials, mergeCourseMaterials, MODES, DEFAULT_MODE, enabled, modeOf, buildDesignEvidencePacks, renderDesignEvidencePacks, contentPageBudget, auditPptPages, splitLectureSections, EVIDENCE_RULES };
+module.exports = { readReferencesForEditing, resolvePoolReferences, refsAsMaterials, mergeCourseMaterials, MODES, DEFAULT_MODE, enabled, modeOf, buildDesignEvidencePacks, renderDesignEvidencePacks, contentPageBudget, auditPptPages, splitLectureSections, EVIDENCE_RULES };

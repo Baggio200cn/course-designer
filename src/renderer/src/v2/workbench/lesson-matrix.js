@@ -40,6 +40,9 @@ export const CHANNEL_PRODUCT = {
   'v2:buildVisualWorld': 'ppt', 'v2:adoptWebMaterial': 'material', 'v2:extractWebText': 'material', 'v2:readImageOcr': 'material', 'v2:searchGapCandidates': 'material', 'v2:generateFrameworkInfographic': 'design',
 };
 export const CHANNEL_LABEL = {
+  'v2:draftMaterialClassification': '素材用途分类', 'v2:draftMaterialUnderstanding': '素材解读',
+  'v2:normalizeWebMaterial': '整理网页正文', 'v2:runMaterialImprovementLesson': '逐课补充资料',
+  'v2:runMaterialIntakeAudit': '备课资料审核', 'v2:sendTeacherConversation': '教师与助手对话',
   'v2:generateSlideGif': '课件动图制作', 'v2:lectureAddSource': '讲稿补充资料',
   'v2:microPlannerChat': '微课片头策划',
   'v2:microPlannerBatchItem': '微课片头候选',

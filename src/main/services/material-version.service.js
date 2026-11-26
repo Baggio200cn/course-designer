@@ -16,6 +16,7 @@ function canonical(value) {
 }
 
 const revision = value => crypto.createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
+const materialRevision = material => revision(snapshot(material));
 
 function entries(materials) {
   const occurrences = new Map();
@@ -46,4 +47,4 @@ function appendVersions(saved, before, after, recordedAt = new Date().toISOStrin
   return records;
 }
 
-module.exports = { appendVersions, revision };
+module.exports = { appendVersions, revision, materialRevision };

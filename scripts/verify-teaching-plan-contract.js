@@ -53,6 +53,12 @@ async function main() {
   assert.equal(asVideoSource.blueprint.lesson.activities[0].evidence, '填写任务交接台账');
   const courseBlueprint = require('../src/main/services/teaching-plan-contract.service').readCourseBlueprint([reread], stored);
   assert.equal(courseBlueprint.plan.lessons.length, 2);
+  const rev = require('../src/main/services/material-version.service').materialRevision(stored[0]);
+  assert.equal(reread.content.teachingPlan.points[0].source.materialRevision, rev);
+  assert.equal(asVideoSource.blueprint.lesson.points[0].source.materialRevision, rev);
+  const legacy = JSON.parse(JSON.stringify(reread));
+  delete legacy.content.teachingPlan.points[0].source.materialRevision;
+  assert.equal(require('../src/main/services/teaching-plan-contract.service').readCourseBlueprint([legacy], stored).plan.points[0].source.materialRevision, rev);
   let reportPrompt = '';
   const report = await require('../src/main/services/report.service').generate({
     aiClient: { chatJson: async ({ userPrompt }) => { reportPrompt = userPrompt; return '{"courseName":"教学安排回归课"}'; } },
