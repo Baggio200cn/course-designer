@@ -24,6 +24,10 @@ async function main(){
  const fromActual=await searchRequest(async()=>[irrelevant,make(4)],{...current,screenshot:actual});
  assert.deepEqual(fromActual.topics.map(row=>row.title),['地质灾害的防范措施——制作防灾地图']);
  assert.deepEqual(fromActual.sources.map(row=>row.id),['id-4']);
+ const alternate='#### 左栏（对话气泡区，从上至下全部可见文本）：\n1. 我已经选择了，其他的事项需要你去帮助我去做\n#### 右栏（内容展示区，从上至下可见文本）：\n2. 折叠项（带向右三角标识）：▶ 新版国防教育课程清单.docx·可读内容已处理·456/456 个片段\n▼ 地质灾害的防范措施——制作防灾地图·可读内容已处理·1/1 个片段\n7. 绿色文本标题：待教师确认';
+ assert.deepEqual(screenshotTopics(alternate),fromActual.topics.map(row=>row.title));
+ let fallbackTopic='';await searchRequest(async q=>{fallbackTopic=q;return []},{courseTitle:'灾害避险与应急报告',teacher:'请你调动搜索能力去查相关素材链接'});
+ assert.equal(fallbackTopic,'灾害避险与应急报告');
  const fallback=await searchRequest(async()=>[make(4)],{...current,screenshot:'图片模糊'});
  assert.deepEqual(fallback.topics.map(x=>x.title),['目录课程']);assert.match(fallback.note,/未读到明确条目/);
  const full=await searchRequest(async()=>[old],{courseTitle:'目录课程',teacher:'请继续搜索',previous:{sources:[old],topics:[{title:'防灾地图',status:'ready',sourceIds:[old.id]}]}});
