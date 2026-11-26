@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const {wantsSearch,screenshotTopics,blueprintSearchScope,searchRequest}=require('../src/main/services/preparation-search-request.service');
 const {evidenceKind}=require('../src/shared/blueprint-evidence');
 const {search}=require('../src/main/services/preparation-public-search.service');
-const make=(i)=>({url:'https://test.example/'+i,id:'id-'+i,excerpt:'制作防灾地图时标注疏散路线，应急食品储备按来源建议核对清单。'+i,title:'文字'+i});
+const make=(i)=>({url:'https://test.example/'+i,id:'id-'+i,excerpt:'制作防灾地图时标注疏散路线，应急食品储备按来源建议核对清单。'+i,title:'防灾文字'+i});
 async function main(){
  const message='我要求把截图中涉及的素材，要求你利用web搜索能力，全部找出来，然后放入右边框中，以文本的形式输出，让我先来审核';
  assert.ok(wantsSearch(message));assert.ok(wantsSearch('请重新搜索'));assert.ok(!wantsSearch('不用再搜索相关资料'));
@@ -65,13 +65,30 @@ async function main(){
  assert.deepEqual(retainedCandidates(ctx,selected).map(s=>s.id),[old.id,make(5).id]);
  assert.deepEqual(retainedCandidates(ctx,{course:{...course,locator:'other row'}}),[]);
  const full=await searchRequest(async()=>[old],{courseTitle:'目录课程',teacher:'请继续搜索',previous:{sources:[old],topics:[{title:'防灾地图',status:'ready',sourceIds:[old.id]}]}});
- assert.equal(full.sources.length,0);assert.match(full.note,/没有新增/);
+ assert.equal(full.sources.length,0);assert.match(full.note,/未找到新增/);
  let looked='';await searchRequest(async q=>{looked=q;return []},{courseTitle:'目录课程',teacher:'帮我搜索雷电预警的文字资料'});assert.equal(looked,'雷电预警');
  const existing=Array.from({length:4},(_,i)=>({url:'https://www.mem.gov.cn/test/'+i+'.html',excerpt:'防汛演练的老师和学生需要了解现场分工与流程，并且在课堂活动后共同复盘。'}));
  const load=async url=>{const page=url.includes('/test/');
  const links=Array.from({length:6},(_,i)=>'<a href="https://www.mem.gov.cn/test/'+i+'.html">校园防汛演练'+i+'</a>').join('');
  return {url,html:page?'<html><head><title>校园防汛演练</title></head><body><article><p>'+existing[0].excerpt+'</p></article></body></html>':links}};
  const got=await search('防汛演练',{load,existing});assert.ok(got.some(i=>i.url.endsWith('/4.html')));assert.ok(!got.some(i=>existing.some(e=>e.url===i.url)));
+ const urls=[];const indexed='https://example.gov.cn/guides/2026/fire.html';
+ const authorityLoad=async url=>{
+   urls.push(url);
+   if(url.startsWith('https://sousuo.www.gov.cn/')) return {url,html:JSON.stringify({code:200,searchVO:{catMap:{policy:{listVO:[
+     {url:indexed,title:'校园防汛演练预案'},{url:'https://example.com/fake.html',title:'校园防汛演练'}]}}}})};
+   if(url===indexed)return {url,html:'<html><head><title>校园防汛演练预案</title></head><body><article><p>学校进行防汛演练时，需要用班级名单提前登记参加人数，演练结束后再核对名单。</p></article></body></html>'};
+   return {url,html:'<a href="/ref.html">学校防汛演练</a>'};
+ };
+ const discovered=await search('校园防汛演练',{load:authorityLoad,focused:true});
+ assert.ok(urls.some(url=>url.startsWith('https://sousuo.www.gov.cn/')));
+ assert.ok(discovered.some(s=>s.url===indexed&&s.excerpt.includes('班级名单')));
+ assert.ok(!urls.some(url=>url==='https://example.com/fake.html'));
+ const historyOnly=await searchRequest(async()=>[],{courseTitle,teacher,blueprintScope:blueprintSearchScope([artifact],courseTitle,teacher,null),previous:{sources:[old]}});
+ assert.deepEqual(historyOnly.topics[0].newSourceIds,[]);assert.deepEqual(historyOnly.topics[0].historicalSourceIds,[old.id]);
+ const {relevantExcerpt}=require('../src/main/services/preparation-public-search.service');
+ assert.equal(relevantExcerpt('应急报告方案与复核',{title:'基金会管理条例',url:'https://www.gov.cn/test',excerpt:'登记管理机关审查基金会年度工作报告，做好信息核查和管理。'},courseTitle),false);
+ assert.equal(relevantExcerpt('避险方案设计',{title:'教育发展规划',url:'https://www.gov.cn/test',excerpt:'高质量实施教育工程，加强学校对学生的教育，制定方案并落实。'},courseTitle),false);
  console.log('PASS explicit re-search, screenshot topics, failed/duplicate sources, fifth fresh result');
 }
 main().catch(error=>{console.error(error);process.exitCode=1});
