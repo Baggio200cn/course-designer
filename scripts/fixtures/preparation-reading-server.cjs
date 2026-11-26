@@ -58,7 +58,7 @@ async function main() {
     };
     provider.createAiClientByConfig = () => ({ chatJson: mock,
       chatVision: async ({ userPrompt, imageData, imageDataList }) => {
-        if (userPrompt?.includes('REF-PPT-208') && imageDataList?.length) return JSON.stringify({ digest: '课件解读 REF-PPT-208', courseTheme: referenceTheme });
+        if (userPrompt?.includes('实际幻灯片页图') && imageDataList?.every(page => page.startsWith('data:image/png;base64,')) && imageDataList.length) return JSON.stringify({ digest: '课件解读 REF-PPT-208', courseTheme: referenceTheme });
         if (userPrompt?.includes('配图视觉风格') && Buffer.from(imageData || '', 'base64').length > 100) return JSON.stringify({ digest: '配图解读 REF-IMG-472', directive: '保留图中标题层次' });
         return '图书馆开放公告，周三开放，周四整理。标题和日期以原图为准。';
       } });

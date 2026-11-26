@@ -37,6 +37,7 @@ async function main() {
   const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aJZ8AAAAASUVORK5CYII=';
   const analyzed = await analyzeReference({ purpose: 'style', content: '辅助文字', visualPages: { totalPages: 25, pages: [1, 6, 11, 15, 20, 25].map(pageNumber => ({ pageNumber, dataUrl: pixel })) }, aiClient });
   assert.equal(calls[0].kind, 'vision'); assert.equal(calls[0].imageDataList.length, 6);
+  assert(!calls[0].userPrompt.includes('辅助文字'), 'visual style is interpreted from rendered slides, independent of their transcript');
   assert.deepEqual(analyzed.visualEvidence.sampledPages, [1, 6, 11, 15, 20, 25]);
   const textOnly = await analyzeReference({ purpose: 'style', content: '只有文字，没有页面图', aiClient });
   assert.equal(textOnly.visualEvidence.method, 'text-only');
