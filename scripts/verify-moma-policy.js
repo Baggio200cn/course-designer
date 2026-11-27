@@ -32,12 +32,12 @@ async function run() {
   await assert.rejects(cmd(teacher,'account',{models:{text:'other'}}),/教师/);
   await assert.rejects(cmd(admin,'school',{models:{text:'unqualified-model'}}),/验证/);
   fs.writeFileSync(path.join(tmp,'moma-qualified-models.json'),JSON.stringify([{slot:'text',model:'candidate-model',reviewedOn:'2026-10-27',evaluationReceipt:'fixture-abc'}]));
-  fs.writeFileSync(path.join(tmp,'moma-model-notices.json'),JSON.stringify([{slot:'text',kind:'retiring',model:'kimi-k3',replacement:'candidate-model',source:'https://www.mobileopentokenaccess.com/maas/portal/algorithmShop',effectiveOn:'2026-12-01',observedOn:'2026-10-27'}]));
+  fs.writeFileSync(path.join(tmp,'moma-model-notices.json'),JSON.stringify([{slot:'text',kind:'retiring',model:directory.profile.text,replacement:'candidate-model',source:'https://www.mobileopentokenaccess.com/maas/portal/algorithmShop',effectiveOn:'2026-12-01',observedOn:'2026-10-27'}]));
   assert.equal((await policy.describe(null,admin,'school')).catalog.notices.length,1);
   await assert.rejects(cmd(admin,'school',{stamp:'stale',models:directory.profile}),/刷新/);
   const job=await require('../src/main/jobs/job-store').enqueue({tenant:'teacher-A',channel:'v2:quizGenerate',payload:{}});
   await assert.rejects(cmd(admin,'school',{models:{text:'candidate-model'}}),/运行任务/);
-  assert.equal((await policy.describe(null,teacher)).models.text,'kimi-k3');
+  assert.equal((await policy.describe(null,teacher)).models.text,directory.profile.text);
   await pg.query("UPDATE jobs SET status='done' WHERE id=$1",[job.job.id]);
   const inlineDb=require('../src/main/database/db-pg').fromTenant(teacher.userId);
   const request={userId:teacher.userId,scope:{channel:'course:inline'}};
@@ -45,9 +45,9 @@ async function run() {
   const before=(await policy.describe(null,admin,'school')).stamp;
   const applied=await cmd(admin,'school',{models:{text:'candidate-model'}});assert.notEqual(applied.stamp,before);
   assert.equal((await policy.describe(null,teacher)).models.text,'candidate-model');
-  assert.equal(await policy.readPinnedKey(inlineDb,'moma_model_text',request),'kimi-k3');
+  assert.equal(await policy.readPinnedKey(inlineDb,'moma_model_text',request),directory.profile.text);
   assert.equal(await policy.readPinnedKey(inlineDb,'moma_model_text',{...teacher,scope:{channel:'next'}}),'candidate-model');
-  await cmd(admin,'school',{action:'rollback'}); assert.equal((await policy.describe(null,teacher)).models.text,'kimi-k3');
+  await cmd(admin,'school',{action:'rollback'}); assert.equal((await policy.describe(null,teacher)).models.text,directory.profile.text);
   const base='https://www.mobileopentokenaccess.com/maas/ai/aiFactoryServer/v1/apis/1/v1';
   ctx.runAs(teacher,()=>{ctx.setScope({channel:'test',lessonNumber:1});usage.observe(base+'/chat/completions',{model:'kimi-k3'},{usage:{prompt_tokens:5,completion_tokens:2}},100);
     usage.observe(base+'/videos',{model:'video-model',duration:15},{id:'video-task'},800);usage.videoOutcome({id:'video-task',seconds:15,status:'completed'});

@@ -796,8 +796,11 @@ export default function V2App() {
   const [importReplace, setImportReplace] = useState(false);
   // v4.3.3 Codex Round 4 #1：单一来源契约（IPC 拉 contracts.js 内容）
   const [stageContracts, setStageContracts] = useState(null);
+  const [arkFormReady, setArkFormReady] = useState(false);
   const [apiForm, setApiForm] = useState(API_FORM);
-  const [apiProviderTab, setApiProviderTab] = useState('ark');
+  const [selectedProviderTab, setApiProviderTab] = useState(null);
+  const [configuredProvider, setConfiguredProvider] = useState(null);
+  const apiProviderTab = selectedProviderTab ?? configuredProvider;
   const [assistantStatus, setAssistantStatus] = useState('请选择一个笔记本，先完成 V2 阶段冒烟。');
   // F83：本次上下文加载失败项（空＝全部成功）。用于顶部横幅提示 + 重载入口。
   const [ctxLoadFails, setCtxLoadFails] = useState([]);
@@ -1059,7 +1062,11 @@ export default function V2App() {
     return nextId;
   };
 
-  const loadApiForm = async () => {
+  useEffect(() => {
+    if (!showApi || apiProviderTab !== 'ark') return;
+    let active = true;
+    setArkFormReady(false);
+    const load = async () => {
     // B6：增加 ark_endpoint_lecture_formal（正式稿专用）字段加载
     const [arkRes, textRes, imageRes, imageFallbackRes, videoRes, lectureFormalRes, voiceKeyRes, voiceSpeakerRes] = await Promise.all([
       api.getApiKey('ark'),
@@ -1072,6 +1079,8 @@ export default function V2App() {
       api.getApiKey('voice_clone_api_key'),
       api.getApiKey('voice_clone_speaker_id'),
     ]);
+    if (!active) return;
+    if ([arkRes,textRes,imageRes,imageFallbackRes,videoRes,lectureFormalRes,voiceKeyRes,voiceSpeakerRes].some(r => !r?.success)) throw Error('火山引擎配置读取失败，请重新打开设置。');
     setApiForm({
       ark: arkRes?.success ? String(arkRes.data || '') : '',
       arkTextEndpoint: textRes?.success ? String(textRes.data || '') : '',
@@ -1083,7 +1092,11 @@ export default function V2App() {
       voiceCloneApiKey: voiceKeyRes?.success ? String(voiceKeyRes.data || '') : '',
       voiceCloneSpeakerId: voiceSpeakerRes?.success ? String(voiceSpeakerRes.data || '') : '',
     });
-  };
+    setArkFormReady(true);
+    };
+    load().catch(e => { if (active) window.alert(e.message); });
+    return () => { active = false; };
+  }, [showApi, apiProviderTab, api]);
 
   const updateStageRuntimeMeta = (stage, data) => {
     if (!stage) return;
@@ -1430,7 +1443,6 @@ export default function V2App() {
   useEffect(() => {
     if (!isDesktop) return;
     loadNotebookList();
-    loadApiForm();
     // v4.3.3 Codex Round 4 #1：mount 时拉契约常量，让 STAGE_ORDER/PRIMARY_TYPE/TITLE 来自后端
     if (typeof api.getStageContractsV2 === 'function') {
       api.getStageContractsV2().then((res) => {
@@ -3907,7 +3919,9 @@ export default function V2App() {
   };
 
   const saveApiFormAction = async () => {
-    await Promise.all([
+    if (!arkFormReady) return;
+    try {
+    const results = await Promise.all([
       api.saveApiKey('ark', apiForm.ark.trim()),
       api.saveApiKey('ark_endpoint_text', apiForm.arkTextEndpoint.trim()),
       // B6：正式稿专用 endpoint（可选；空字符串也保存以便清空）
@@ -3919,8 +3933,10 @@ export default function V2App() {
       api.saveApiKey('voice_clone_api_key', (apiForm.voiceCloneApiKey || '').trim()),
       api.saveApiKey('voice_clone_speaker_id', (apiForm.voiceCloneSpeakerId || '').trim()),
     ]);
+    if (results.some(r => !r?.success)) throw Error('部分字段保存失败，请核对后重试。');
     setShowApi(false);
-    setAssistantStatus('API 配置已保存。');
+    setAssistantStatus('火山引擎配置已保存。');
+    } catch (e) { window.alert(e.message); }
   };
 
   // v4.8：课程库 zip 下载——原内联在左栏「素材与工作区」按钮里（F29 体量预告），原样搬成函数供右栏抽屉调用
@@ -4321,7 +4337,7 @@ export default function V2App() {
         notebook={selectedNotebook}
         onBack={() => { if (!guardLeaveBatch()) return; setSelectedNotebookId(null); refreshNotebookCards(); }}
         onHelp={() => setShowHelp(true)}
-        onSettings={() => { loadApiForm(); setShowApi(true); }}
+        onSettings={() => { setApiProviderTab(null); setShowApi(true); }}
         drawerOpen={expertMode}
         onToggleDrawer={toggleExpertMode}
       />
@@ -4334,7 +4350,7 @@ export default function V2App() {
       {selectedNotebookId && !conversationStage ? <FlowAdvancedBanner entry={flowEntry} /> : null}
 
       {!selectedNotebookId ? (
-        <HomeView notebooks={notebooks} onSelect={setSelectedNotebookId} onDelete={deleteNotebookAction} onCreateClick={() => setShowCreate('new')} onRebuildClick={() => setShowCreate('rebuild')} onApiClick={() => { loadApiForm(); setShowApi(true); }} onHelpClick={() => setShowHelp(true)} flowEntry={teacherConversationAvailable ? null : flowEntry} />
+        <HomeView notebooks={notebooks} onSelect={setSelectedNotebookId} onDelete={deleteNotebookAction} onCreateClick={() => setShowCreate('new')} onRebuildClick={() => setShowCreate('rebuild')} onApiClick={() => { setApiProviderTab(null); setShowApi(true); }} onHelpClick={() => setShowHelp(true)} flowEntry={teacherConversationAvailable ? null : flowEntry} />
       ) : contextReadyId !== selectedNotebookId ? (
         <main className="v2-main" aria-busy={!contextLoadError} data-testid="course-context-loading">
           <p role={contextLoadError ? 'alert' : 'status'}>{contextLoadError || '正在加载课程资料与确认状态…'}</p>
@@ -4710,11 +4726,11 @@ export default function V2App() {
               <button className="v2-btn" role="tab" aria-selected={apiProviderTab === 'ark'} onClick={() => setApiProviderTab('ark')}>火山引擎</button>
               <button className="v2-btn" role="tab" aria-selected={apiProviderTab === 'moma'} onClick={() => setApiProviderTab('moma')}>MoMA</button>
             </div>
-            <ProviderSelector api={api} />
-            {apiProviderTab === 'moma' ? <MomaApiSettings api={api} /> : <>
+            <ProviderSelector api={api} onProvider={setConfiguredProvider} />
+            {!apiProviderTab ? <p>请选择要编辑的服务商。</p> : apiProviderTab === 'moma' ? <MomaApiSettings api={api} /> : <>
             <div className="v2-status-box">
               <span>填写说明</span>
-              <strong>API Key 用于身份鉴权，3 个 Endpoint 分别决定文本生成、图片生成、视频生成调用到哪个模型端点。</strong>
+              <strong>这里填写火山引擎 API Key 和 ep- 接入点。MoMA 的推理、评测与配图请在「MoMA」页配置。</strong>
             </div>
             <label className="v2-label">1. API Key</label>
             <p className="v2-field-note">老师只需要填写平台分配的密钥。系统会在调用文本、图片、视频能力时统一使用这个 Key 做鉴权。</p>
@@ -4775,7 +4791,7 @@ export default function V2App() {
             />
 
             <div className="v2-inline-actions">
-              <button className="v2-btn v2-btn-primary" onClick={saveApiFormAction}>保存设置</button>
+              <button className="v2-btn v2-btn-primary" disabled={!arkFormReady} onClick={saveApiFormAction}>保存火山引擎配置</button>
             </div>
             </>}
           </div>

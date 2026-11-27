@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 
-export default function ProviderSelector({ api }) {
+export default function ProviderSelector({ api, onProvider }) {
   const [current, setCurrent] = useState('');
   const [choice, setChoice] = useState('ark');
   const [busy, setBusy] = useState(false);
@@ -9,16 +9,16 @@ export default function ProviderSelector({ api }) {
     let active = true;
     api.getApiKey('ai_provider').then(result => {
       if (!result?.success) throw new Error('无法读取生成服务商');
-      if (active) { const value = result.data || 'ark'; setCurrent(value); setChoice(value); setMessage(''); }
+      if (active) { const value = result.data || 'ark'; onProvider?.(value); setCurrent(value); setChoice(value); setMessage(''); }
     }).catch(error => { if (active) setMessage(error.message); });
     return () => { active = false; };
-  }, [api]);
+  }, [api,onProvider]);
   const apply = async () => {
     setBusy(true);
     try {
       const result = await api.saveApiKey('ai_provider', choice);
       if (!result?.success) throw new Error(result?.error || '切换失败');
-      setCurrent(choice);
+      onProvider?.(choice); setCurrent(choice);
       setMessage(`已启用${choice === 'moma' ? 'MoMA' : '火山引擎'}，当前账号后续生成任务使用此服务商。`);
     } catch (error) { setMessage(error.message); }
     finally { setBusy(false); }
