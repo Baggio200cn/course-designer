@@ -41,6 +41,28 @@ global.fetch = async (url, options) => {
   const image = await new ImageGeneratorService(db, app).generateImage({ promptFinal: 'circle', notebookId: 1 });
   assert.equal(image.provider, 'moma');
   assert.equal(requests[0].body.model, 'seedream-test');
+  const {generateSample} = require('../src/main/services/visual-world-sample.service');
+  const candidate = {id:'candidate-1',effectiveMode:'course',visualWorld:{mode:'course',anchors:[
+    {term:'课表',knowledgePoint:'安排课时',grounding:'direct',why:'查看课次安排',evidence:'本班课表记录课次和地点。'}]}};
+  const beforeSample = requests.length;
+  values.ai_provider = 'ark';
+  await assert.rejects(generateSample({db, notebook:{id:1}, candidate}), /moma/);
+  assert.equal(requests.length, beforeSample);
+  values.ai_provider = 'moma';
+  const sharp = require('sharp');
+  const fixture = path.join(tmp, 'sample.png');
+  await sharp({create:{width:1200,height:700,channels:3,background:'#446699'}}).png().toFile(fixture);
+  const sample = await generateSample({db, notebook:{id:1}, candidate, imageGenerator:{async generateImage(input) {
+    assert.equal(input.onlyProvider, 'moma'); assert.equal(input.taskId, candidate.id);
+    assert.match(input.promptFinal, /课表/);
+    return {provider:'moma',resourceId:3,imagePath:fixture,endpointId:'test-image',createdAt:new Date().toISOString()};
+  }}});
+  assert.equal(sample.candidateId, candidate.id); assert.equal(sample.mode, 'course');
+  assert.equal(sample.knowledgePoint, '安排课时'); assert.equal(sample.resourceId, 3);
+  assert.equal((await sharp(Buffer.from(sample.dataUrl.split(',')[1],'base64')).metadata()).width,960);
+  await assert.rejects(generateSample({db, notebook:{id:1}, candidate, imageGenerator:{async generateImage() {
+    throw Error('The request targeted an endpoint that is currently closed or temporarily unavailable. Request id: closed-fixture');
+  }}}), /MoMA 图片端点当前关闭或暂不可用.*closed-fixture/);
   const { generateMomaVideo } = require('../src/main/services/moma-video.service');
   const worker = require('../src/main/jobs/worker');
   let jobId = 7;

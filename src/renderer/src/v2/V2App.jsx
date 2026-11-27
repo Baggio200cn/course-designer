@@ -4000,6 +4000,8 @@ export default function V2App() {
 
   const [referenceCourse, setReferenceCourse] = useState(null);
   const [referenceRevision, setReferenceRevision] = useState(0);
+  const referenceFinish = useRef(null);
+  const returnFromReferences = () => { setReferenceCourse(null); setReferenceRevision(n => n + 1); };
   const openReferences = () => setReferenceCourse(selectedNotebookId);
   const referencesOpen = Boolean(selectedNotebookId && referenceCourse === selectedNotebookId);
   const { wbPptRefsMode, wbLesson, wbRegister, shellProps } = useWorkbench({ openReferences, api, selectedNotebookId, selectedNotebook, lessonFirst, currentStage, unlockedStages, workflowState, stageArtifacts, artifactIsConfirmed, STAGE_PRIMARY_ARTIFACTS, STAGE_TITLE_MAP, scheduleState, designLessons, designState, switchDesignLesson, setPptState, pptState, videoArtifacts, microVideoBatchLessons, setMicroVideoState, microVideoState, reportState, setAssistantStatus, selectStage, handleConfirmSchedule, handleExportScheduleWord, handleGenerateSchedule, handleConfirmDesign, handleExportDesignWord, generateOneDesign, handleConfirmPpt, handleExportPpt, handleBatchGeneratePptLesson, handleConfirmMicroVideo, handleBatchGenerateMicroVideoLesson, handleMicroVideoChatPatch, handleConfirmReport, handleExportReport, handleGenerateReport, busyKey, panelBatchRunning, loadNotebookContext, setGoalPicker, arr, assistantStatus });   // 批 4：按节工作台全部接线在 workbench/useWorkbench.js
@@ -4029,6 +4031,8 @@ export default function V2App() {
   const renderPptStage = mode => (
               <PptStage
                 refsMode={mode}
+                referenceFinish={referencesOpen && mode === 'only' ? referenceFinish : null}
+                onReferenceReturn={referencesOpen && mode === 'only' ? returnFromReferences : null}
                 pptState={pptState}
                 setPptState={setPptState}
                 assistantStatus={assistantStatus}
@@ -4322,7 +4326,9 @@ export default function V2App() {
         onToggleDrawer={toggleExpertMode}
       />
       )}
-      {referencesOpen && contextReadyId === selectedNotebookId && <FlowReferenceModal wide expandable title="课程参考与视觉世界" testid="course-reference-editor" onClose={() => { setReferenceCourse(null); setReferenceRevision(n => n + 1); }}>
+      {referencesOpen && contextReadyId === selectedNotebookId && <FlowReferenceModal wide expandable title="课程参考与视觉世界" testid="course-reference-editor" onClose={async () => {
+        if (!await referenceFinish.current?.() && window.confirm('暂时无法保存并返回。仍要关闭并放弃未保存的编辑吗？')) returnFromReferences();
+      }}>
         {renderPptStage('only')}
       </FlowReferenceModal>}
       {selectedNotebookId && !conversationStage ? <FlowAdvancedBanner entry={flowEntry} /> : null}

@@ -186,8 +186,9 @@ class ImageGeneratorService {
     throw new Error(`No image returned for prompt: ${String(prompt || '').slice(0, 80)}`);
   }
 
-  async generateImage({ promptFinal, model, sceneType, notebookId, taskId, size, referenceImage, retries = 2 }) {
+  async generateImage({ promptFinal, model, sceneType, notebookId, taskId, size, referenceImage, retries = 2, onlyProvider }) {
     const provider = await require('../api/provider-selection').selectedProvider(this.db);
+    if (onlyProvider && provider !== onlyProvider) throw new Error('当前图片服务商与本任务要求不符，请配置 ' + onlyProvider + ' 后再生成。');
     const isMoma = provider === 'moma';
     const apiKey = isMoma ? await this.db.getApiKey('moma') : await this.getApiKey();
     if (!apiKey) {
