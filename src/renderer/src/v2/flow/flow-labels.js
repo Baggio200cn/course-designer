@@ -35,7 +35,7 @@ export function screenOf(flow) {
 export const REQUIRED_ACTION_TEXT = {
   intake_missing: '开课信息还缺几项——就地补齐后点「开始排课」',
   submit_intake: '开课信息已齐——点「开始排课」，AI 先铺进度表和每节教学设计',
-  confirm_blueprint: '课程蓝图已铺好——逐节看一眼目标、环节、授课方式，改完点「确认蓝图，制作所选课次」',
+  confirm_blueprint: '先勾选课次，生成教学设计。哪一节的设计已确认，就可以在那一节继续制作课件、讲稿等材料。',
   review_sample: '所选课次的教学材料已生成，逐份查看，不满意一句话改；满意就点「确认这节课，制作其余课次」',
   accept: '整课已生成——默认只看红黄：红项要重做或去高级模式改，黄项看过后一键确认',
   fix_refs: '课件参考还缺——点「去补课件参考」补齐并确认为正式参考，再回来点「继续」',

@@ -43,7 +43,6 @@ export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSche
   const [check, setCheck] = useState(null);
   const [allText, setAllText] = useState('');
   const [selection, setSelection] = useState(null);
-  const [sample, setSample] = useState(Number(flow.sampleLesson) || 0);
   const [err, setErr] = useState('');
   const reload = useCallback(async () => {
     try { const d = await loadBlueprint(api, notebookId); setData({ ...d, loaded: true }); } catch (e) { setErr(`读取蓝图失败：${e.message}`); }
@@ -51,7 +50,6 @@ export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSche
   }, [api, notebookId, flow.id]);
   useEffect(() => { reload(); }, [reload, flow.rev, referenceRevision]);
   const lessons = data.rows.map((r) => Number(r.session));
-  useEffect(() => { if (!(sample > 0) && lessons.length) setSample(Number(flow.sampleLesson) || Math.min(...lessons)); }, [lessons.join(','), flow.sampleLesson]);   // eslint-disable-line react-hooks/exhaustive-deps
   const problems = useMemo(() => {
     const m = new Map();
     const items = (flow.requiredAction && Array.isArray(flow.requiredAction.items)) ? flow.requiredAction.items : [];
@@ -73,10 +71,12 @@ export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSche
   };
   const running = Boolean(flow.activity);
   const revise = (text, lessonNumbers) => act('reviseBlueprint', { text, lessonNumbers });
-  const confirm = async () => {
+  const startLesson = async lessonNumber => {
     setErr('');
-    const r = await act('confirmBlueprint', { sampleLesson: sample });
-    if (!r?.success) setErr(r?.error || '没确认上');
+    try {
+      const result = await act('confirmBlueprint', { sampleLesson: lessonNumber });
+      if (!result?.success) throw new Error(result?.error || '未能开始制作本节配套材料。');
+    } catch (error) { setErr(error.message); }
   };
   const [confirmingEdits, setConfirmingEdits] = useState(false);
   const cards = (<><div className="flow-cards" data-testid="flow-bp-cards">
@@ -88,6 +88,9 @@ export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSche
           <div className="flow-actions">
             {data.schedule?.content?.teachingPlan && <LessonSourceReview api={api} notebookId={notebookId} artifactId={data.schedule.id} session={Number(row.session)} onSaved={reload} busy={busy || running} />}
             {!flow.plan?.firstLessonOnly && problems.has(Number(row.session)) && <button type="button" className="wb-btn sm" disabled={busy || running || !!data.editVersion} onClick={() => generate([Number(row.session)])}>重新生成本节</button>}
+            {!flow.plan?.firstLessonOnly && designReady(Number(row.session)) && <button type="button" className="wb-btn primary"
+              disabled={busy || running || !!data.editVersion} onClick={() => startLesson(Number(row.session))}
+              data-testid={`flow-bp-continue-${row.session}`}>制作第 {row.session} 节的配套材料</button>}
           </div></div>
         ))}
       </div>
@@ -109,7 +112,7 @@ export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSche
     {cards}
     {err && <p role="alert">{err}</p>}
     <button type="button" className="wb-btn primary" disabled={busy || running || !!data.editVersion || !data.rows.some(row => Number(row.session) === 1)}
-      onClick={confirm}>开始制作第一节</button>
+      onClick={() => startLesson(1)}>开始制作第一节</button>
   </section>;
   return (
     <section className="flow-screen flow-blueprint" data-testid="flow-blueprint">
@@ -143,17 +146,6 @@ export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSche
         {running && <span role="status">正在处理课次，完成后可在各节卡片查看。</span>}
       </div>
       {cards}
-      <div className="flow-actions flow-actions--sticky">
-        <label className="flow-field flow-field--inline">
-          <span>继续制作第</span>
-          <select value={sample || ''} onChange={(e) => setSample(Number(e.target.value))} data-testid="flow-bp-sample">
-            {lessons.map((ln) => <option key={ln} value={ln}>{ln}</option>)}
-          </select>
-          <span>节</span>
-        </label>
-        <button type="button" className="wb-btn primary" disabled={busy || running || !!data.editVersion || !designReady(sample) || !(sample > 0)} onClick={confirm} data-testid="flow-bp-confirm">确认蓝图，制作所选课次</button>
-        <span className="flow-hint">{running ? '' : (designReady(sample) ? '将按本节已确认的教学设计制作配套材料。' : '请先生成并确认这一节的教学设计。')}</span>
-      </div>
     </section>
   );
 }
