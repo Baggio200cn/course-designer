@@ -46,7 +46,7 @@ module.exports = async function verifyCourseImageReviewWiring(browser,{guided=fa
           if (window.holdPlan) await new Promise(resolve=>{window.releasePlan=resolve;});
           const updated = args.pageKeys.map(key=>{
             const p=pages.find(row=>row._lessonNumber===key.lessonNumber && row.id===key.pageId);
-            const next=visual.makeReview({...p,imagePrompt:p._lessonNumber===3 && p.id==='p2'?'在档案柜门前用红色编号排列三种独立的证据卷宗，手写序号对应材料等级':p._lessonNumber===3?'把本班课程的第三节任务卡放到实训桌上，以不同的区域标注三种资料归类条件':'桌面展开任务卡，对照标注的条件'}, {world:{anchors:source.anchors.map(a=>({...a,lessonNumbers:[p._lessonNumber]}))},
+            const next=visual.makeReview({...p,imagePrompt:p._lessonNumber===3 && p.id==='p2'?'玻璃柜中摆放分隔收纳的任务卡，旁边依次放置卷宗和说明书，突出证据归档的位置':p._lessonNumber===3?'把本班课程的第三节任务卡放到实训桌上，以不同的区域标注三种资料归类条件':'桌面展开任务卡，对照标注的条件'}, {world:{anchors:source.anchors.map(a=>({...a,lessonNumbers:[p._lessonNumber]}))},
               lessonNumber:p._lessonNumber,fingerprint:'fixture-source'});
             next.visualReview.teachingUse='通过任务卡上的注明条件，区分可采用的资料。';
             next.visualReview.teachingUnderstanding='学生根据任务卡判断资料能否使用。';

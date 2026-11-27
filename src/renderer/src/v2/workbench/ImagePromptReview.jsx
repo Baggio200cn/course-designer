@@ -238,6 +238,7 @@ export default function ImagePromptReview({state,setState,onReorder,onSave,onClo
   async function createSample(p) {
     if (busy || actionLock.current || lessonOf(p)!==single) throw Error('当前课次正在处理，请稍后再试。');
     actionLock.current=true;
+    setState(s=>s && {...s,_saving:true});
     const updatePage=page=>setState(s=>{
       if(!s || Number(s.opts?.lessonNumber)!==single) return s;
       const merge=list=>list.map(old=>keyOf(old)===keyOf(page)?{...old,...page}:old);
@@ -254,7 +255,7 @@ export default function ImagePromptReview({state,setState,onReorder,onSave,onClo
       const result=await api.pptStoryboardPromptsV2({...args,courseGalleryAction:'generate',revision:target.revision,acceptCharge:review.routePage(target)==='ai'});
       if (!result?.success || !result.data?.page) throw Error(result?.error || '尚未取得样页，请刷新审样记录核对。');
       updatePage(result.data.page);
-    } finally {actionLock.current=false;}
+    } finally {actionLock.current=false;setState(s=>s && {...s,_saving:false});}
   }
   function adopt(p,proposal,newRoute) {
     update(p,x=>{
@@ -381,7 +382,7 @@ export default function ImagePromptReview({state,setState,onReorder,onSave,onClo
       </article>;
     })}</main></>}
     </section></div>
-    {!resultsOnly && <footer className="ipr-foot">{!readOnly && <><p role="status" data-testid="visual-generation-readiness">{busy?'正在处理本次操作…':blockedUpstream?'请先复核本节上游资料，其他课次可独立审阅。':dirty.has(active)?'本节有未保存的核对结果。':ready(activePages)?'本节画面方案已核对。生成后仍需审阅实际图片。':overview&&!invalid.length&&!changed.length&&!pendingPages.length&&included(activePages).length?'逐页审阅已完成，请核对本节汇总后确认生成。':included(activePages).length?`本节还有${waiting}页待核对，可处理例外或跳过。`:'本节没有需要生成的页面。'}</p>
+    {!resultsOnly && <footer className="ipr-foot">{!readOnly && <><p role="status" data-testid="visual-generation-readiness">{busy?'正在处理本次操作…':blockedUpstream?'请先复核本节上游资料，其他课次可独立审阅。':dirty.has(active)?'本节有未保存的核对结果。':ready(activePages)?'本节画面方案已核对。生成后仍需审阅实际图片。':single&&samplePending?'请先在本页预览并采用本学段的一张样页，再开始本节配图。':overview&&!invalid.length&&!changed.length&&!pendingPages.length&&included(activePages).length?'逐页审阅已完成，请核对本节汇总后确认生成。':included(activePages).length?`本节还有${waiting}页待核对，可处理例外或跳过。`:'本节没有需要生成的页面。'}</p>
       <div className="ipr-actions"><button className="v2-btn" disabled={busy} onClick={()=>saveLesson()}>只保存本节修改</button>
         {single && !summaryReady ? (pendingPages.length>0 && !blockedUpstream && !state.error &&
           <button className="v2-btn v2-btn-primary" disabled={busy} onClick={()=>{setOverview(false);focus(pendingPages[0]);}}>核对待处理页（{pendingPages.length}）</button>) :
@@ -390,7 +391,7 @@ export default function ImagePromptReview({state,setState,onReorder,onSave,onClo
         <details><summary>分步保存与生成</summary><div className="ipr-actions">
         <button className="v2-btn" disabled={busy || !changed.length || !onMachineReview} onClick={checkChanges}>① 同意修改，更新提示词（{changed.length}页）</button>
         <button className="v2-btn" disabled={busy || blockedUpstream || !!state.error || !activePages.length || invalid.length>0 || changed.length>0} onClick={approveLesson} title={blockedUpstream?readiness.get(active)?.message:invalid.length?`请先处理${invalid.length}页例外`:`确认整节 ${included(activePages).length} 页的方案，已跳过的页面不会生成`}>② 确认本节配图方案</button>
-        <button className="v2-btn" disabled={busy || !savedReady.includes(active)} onClick={()=>prepareGenerate([active])}>生成本节已核对页</button>
+        <button className="v2-btn" disabled={busy || (single && samplePending) || !savedReady.includes(active)} onClick={()=>prepareGenerate([active])}>生成本节已核对页</button>
         </div></details>
       </div></>}
       {!readOnly && <p>本次生成 {tally.ai} 张 AI 配图（按当前模型实际用量计费），{tally.diagram} 张代码图；跳过 {activePages.filter(isOmitted).length} 页。请先查看本节汇总，再确认生成。</p>}
@@ -400,7 +401,7 @@ export default function ImagePromptReview({state,setState,onReorder,onSave,onClo
       </div>}
       {pay && <div className="ipr-charge" role="group" aria-label="确认生成"><span>第{pay.selected.join('、')}节：预计新生成 {pay.ai} 张 AI 配图{pay.ai?'，按学校模型配置计费':''}；{pay.diagram} 张代码图，跳过 {pay.skipped} 页。</span>
         <button className="v2-btn" disabled={busy} onClick={()=>setPay(null)}>返回核对</button>
-        <button className="v2-btn v2-btn-primary" disabled={busy||pay.selected.some(n=>!savedReady.includes(n))} onClick={()=>{const selected=pay.selected;setPay(null);void onSave(true,{lessonNumbers:selected});}}>{pay.ai?'确认计费并生成':'确认渲染代码图'}</button>
+        <button className="v2-btn v2-btn-primary" disabled={busy||(single && samplePending)||pay.selected.some(n=>!savedReady.includes(n))} onClick={()=>{const selected=pay.selected;setPay(null);void onSave(true,{lessonNumbers:selected});}}>{pay.ai?'确认计费并生成':'确认渲染代码图'}</button>
       </div>}
     </footer>}
   </section></div>,document.body);
