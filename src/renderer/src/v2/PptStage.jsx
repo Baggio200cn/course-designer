@@ -5,6 +5,7 @@ import ReferenceSlide from './ReferenceSlide';
 import CourseImageGallery from './CourseImageGallery';
 import ReferenceReceipt from './ReferenceReceipt';
 import referenceTheme from '../../../shared/reference-theme';
+import blueprintEvidence from '../../../shared/blueprint-evidence';
 import ReferenceThemeEditor from './ReferenceThemeEditor';
 import React from 'react';
 import { pendingBatch, clearPending } from './workbench/batch-guard';   // 2026-09-20 批量中断续跑提示
@@ -2070,13 +2071,16 @@ export default function PptStage({
     /** 编辑框确认 → 成为正式参考；风格参考只留一份（确认新的自动替换旧的）。
      *  「跟随参考」模式下确认风格参考时，顺带把解析出的模板+主色套用到渲染层——
      *  这就是老师说的"同意就吸纳"。 */
-    const confirmEditing = () => {
-      const rid = pptState._editingRid;
-      if (!rid) return;
-      const text = (pptState._pasteRef || '').trim();
+    const sourceText = r => r?.content || poolMaterials.find(m => r?.materialId && String(m.id) === String(r.materialId) && m.materialRevision === r.materialRevision)?.text || r?.sourceEvidence?.excerpt || '';
+    const sourceKind = r => blueprintEvidence.evidenceKind({excerpt: sourceText(r), sourceUrl: r?.sourceUrl});
+    const confirmReference = (targetRef, index, useEditor) => {
+      if (!targetRef || index < 0) return;
+      const rid = targetRef._rid;
+      const text = String((useEditor ? pptState._pasteRef : targetRef.digest) || '').trim();
       if (!text) { window.alert('解读内容为空——先在编辑框里写好再确认'); return; }
-      const targetRef = editingRef;
-      if (!targetRef) return;
+      if ((targetRef.purpose || 'content') === 'content' && sourceKind(targetRef) !== 'excerpt') {
+        window.alert('这份参考缺少教学正文。请先添加可核对的文字来源。'); return;
+      }
       // 2026-08-10 图生图补落盘：老参考（落盘功能上线前上传的）确认时若内存里还有
       //   base64 但没有 filePath，就补存一次——老师重新点一遍确认即可启用图生图
       if (targetRef?.kind === 'image' && targetRef.imageBase64 && !targetRef.imageFilePath
@@ -2098,8 +2102,8 @@ export default function PptStage({
       refsDirtyRef.current += 1;
       setPptState((prev) => ({
         ...prev,
-        externalReferences: (prev.externalReferences || []).map((r) => {
-          if (r._rid === rid) return { ...r, digest: text, courseTheme: targetRef.courseTheme, sourceEvidence: targetRef.sourceEvidence, confirmed: true, status: 'confirmed' };
+        externalReferences: (prev.externalReferences || []).map((r, i) => {
+          if (rid ? r._rid === rid : i === index) return { ...r, digest: text, courseTheme: targetRef.courseTheme, sourceEvidence: targetRef.sourceEvidence, confirmed: true, status: 'confirmed' };
           // 老师拍板：风格参考只收录 1 份——确认新的，旧的自动退回"待确认"
           // 2026-08-11 方案A配套：配图风格参考同规则（此前多份并存只有第一份生效，换参考无声失败）
           if ((purpose === 'style' || purpose === 'imageStyle') && r.purpose === purpose && r.confirmed) {
@@ -2108,9 +2112,7 @@ export default function PptStage({
           return r;
         }),
         ...(applyTemplate ? { templateKey: 'reference', mainAccentColor: ts.accentColor, _styleAppliedNote: '已采用老师确认的课程视觉主题' } : {}),
-        _pasteRef: '',
-        _editingRid: null,
-        _referenceEditDraft: null,
+        ...(useEditor ? { _pasteRef: '', _editingRid: null, _referenceEditDraft: null } : {}),
       }));
     };
     const cancelEditing = () => setPptState((prev) => ({ ...prev, _pasteRef: '', _editingRid: null, _referenceEditDraft: null }));
@@ -2338,7 +2340,7 @@ export default function PptStage({
               </details>}
               {editingRef ? (
                 <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
-                  <button className="v2-btn v2-btn-primary v2-btn-xs" onClick={confirmEditing}>
+                  <button className="v2-btn v2-btn-primary v2-btn-xs" onClick={() => confirmReference(editingRef, refs.findIndex(r => r._rid === editingRef._rid), true)}>
                     ✓ 确认为正式参考
                   </button>
                   <button className="v2-btn v2-btn-xs" onClick={cancelEditing}>✕ 放弃编辑</button>
@@ -2428,6 +2430,9 @@ export default function PptStage({
               .filter(({ r }) => (r.purpose || 'content') === refTab)
               .sort((a, b) => Number(!!a.r.confirmed) - Number(!!b.r.confirmed))
               .map(({ r, i }) => {
+              const isContent = (r.purpose || 'content') === 'content';
+              const activeDraft = !!r._rid && editingRef?._rid === r._rid;
+              const kind = isContent ? sourceKind(r) : null;
               const statusBadge = r.confirmed
                 ? { t: '✓ 已确认采纳', c: '#166534', b: '#DCFCE7' }
                 : r.status === 'analyzing' ? { t: `🤖 解读中…${r._t0 ? ' ' + Math.max(0, Math.round((refsTick - r._t0) / 1000)) + 's' : ''}`, c: '#92400E', b: '#FEF3C7' }
@@ -2479,7 +2484,7 @@ export default function PptStage({
                       <span style={{ fontSize: 20 }}>🧑‍🏫</span>
                       <div style={{ flex: 1 }}>
                         <div style={{ fontSize: 11, color: r.confirmed ? '#166534' : '#9A3412', marginBottom: 3 }}>
-                          {r.confirmed ? '已确认的解读（生成时注入）：' : '解读完成——在上方编辑框修改并确认：'}
+                          {r.confirmed ? '已确认的解读（生成时注入）：' : isContent ? '助手解读' : '解读完成——在上方编辑框修改并确认：'}
                         </div>
                         <div style={{
                           fontSize: 12.5, lineHeight: 1.6, color: '#374151', padding: 8, borderRadius: 6,
@@ -2492,13 +2497,23 @@ export default function PptStage({
                         {r.purpose === 'imageStyle' && r.imageStyleDirective ? (
                           <div style={{ fontSize: 11, color: '#9A3412', marginTop: 4 }}>出图风格指令：<code style={{ background: '#FFF7ED', padding: '1px 5px', borderRadius: 4 }}>{r.imageStyleDirective}</code></div>
                         ) : null}
-                        <div style={{ marginTop: 6, display: 'flex', gap: 8 }}>
+                        {isContent && <details>
+                          <summary>查看原文与出处</summary>
+                          <p>{r.sourceUrl || r.filename || '粘贴的文本'}</p>
+                          <div style={{whiteSpace:'pre-wrap', maxHeight:240, overflow:'auto'}}>{sourceText(r) || '原文暂不可用'}</div>
+                        </details>}
+                        {isContent && !r.confirmed && kind !== 'excerpt' && <p>{blueprintEvidence.evidenceLabels[kind]}。请补充可核对的正文。</p>}
+                        {isContent && activeDraft && <textarea aria-label="在卡片中修改解读" rows={4} value={pptState._pasteRef || ''}
+                          onChange={e => setPptState(prev => ({ ...prev, _pasteRef:e.target.value }))} />}
+                        <div style={{ marginTop: 6, display: 'flex', gap: 8, flexWrap:'wrap' }}>
+                          {isContent && (!r.confirmed || activeDraft) && <button type="button" className="v2-btn v2-btn-primary v2-btn-xs" disabled={kind !== 'excerpt'}
+                            onClick={() => confirmReference(activeDraft ? editingRef : r, i, activeDraft)}>确认加入内容素材</button>}
                           {pptState._editingRid && r._rid === pptState._editingRid ? (
-                            <span style={{ fontSize: 12, color: '#92400E' }}>✎ 编辑中——见上方编辑框</span>
+                            <span style={{ fontSize: 12, color: '#92400E' }}>{isContent ? '编辑中' : '✎ 编辑中——见上方编辑框'}</span>
                           ) : (
                             <button className="v2-btn v2-btn-xs" style={{ background: '#FEF3C7', color: '#92400E', border: '1px solid #F59E0B' }}
                               onClick={() => loadToEditor(r, i)}>
-                              {r.confirmed ? '✎ 重新编辑' : '✎ 载入编辑框'}
+                              {r.confirmed ? '✎ 重新编辑' : isContent ? '修改解读' : '✎ 载入编辑框'}
                             </button>
                           )}
                         </div>

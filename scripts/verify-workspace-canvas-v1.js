@@ -286,7 +286,7 @@ console.log('B10. 参考解读：自动进编辑框 → 改/补要求 → 确认
     '解读完成自动填进上方编辑框（不再让老师复制粘贴）');
   ok(/prev\._editingRid && prev\._editingRid !== target/.test(p10),
     '编辑框被占用时不抢（排队靠卡片"载入编辑框"）');
-  ok(/confirmEditing/.test(p10) && /确认为正式参考/.test(p10), '编辑框内确认成为正式参考');
+  ok(/confirmReference/.test(p10) && /确认为正式参考/.test(p10), '编辑框内确认成为正式参考');
   // 2026-08-11 方案A配套升级：单份制扩展到配图风格参考（style/imageStyle 各自单份）
   ok(/\(purpose === 'style' \|\| purpose === 'imageStyle'\) && r\.purpose === purpose && r\.confirmed/.test(p10),
     '风格/配图参考各只保留一份（确认新的自动替换旧的——老师拍板）');
