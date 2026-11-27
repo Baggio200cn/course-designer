@@ -28,7 +28,7 @@ export default function FlowSidePanel({ api, flow, estimate, act, busy, currentP
   const edits = Array.isArray(sampleEdits) ? sampleEdits : [];
   const [approving, setApproving] = useState(false);
   const [reason, setReason] = useState('');
-  const [why, setWhy] = useState({});   // { 'L1:quiz': '理由' }——本地草稿，样章通过时一起交
+  const [why, setWhy] = useState({});   // { 'L1:quiz': '理由' }——本地草稿，示范课通过时一起交
   const [err, setErr] = useState('');
   const [prefsBump, setPrefsBump] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
@@ -65,7 +65,7 @@ export default function FlowSidePanel({ api, flow, estimate, act, busy, currentP
   return (
     <aside className="flow-side" data-testid="flow-side">
       <div className="flow-side-head">
-        <strong>样章 · 第 {ln} 节</strong>
+        <strong>第 {ln} 节 · 教学材料审核</strong>
         <span className="flow-hint">{running ? '生成中，左边随时可以看已出来的件' : (flow.status === 'sample_review' ? '待你审：翻一翻左边 6 个页签' : '')}</span>
       </div>
       {problems.length ? (
@@ -115,13 +115,13 @@ export default function FlowSidePanel({ api, flow, estimate, act, busy, currentP
           {downloadError && <p role="alert">{downloadError}</p>}
         </>
         : <button type="button" className="wb-btn primary" disabled={busy || running || flow.status !== 'sample_review'} onClick={openApprove} data-testid="flow-approve">
-          样章通过 → 开始批量（预计 {need} Credit）
+          确认这节课，制作其余课次（预计 {need} Credit）
         </button>}
         <button type="button" className="wb-btn quiet sm" disabled={busy || running} onClick={() => act('backToBlueprint')} data-testid="flow-back-bp">退回蓝图</button>
       </div>
       {approving ? (
-        <FlowModal title="样章通过，开始整课批量" onClose={() => setApproving(false)} testid="flow-approve-modal">
-          <p className="flow-p">其余各节按样章的做法逐环节生成（课件 → 讲稿 → 测验 → 作业 → 微课），一段一段在后台跑，可以关掉页面。</p>
+        <FlowModal title="确认这节课，开始制作其余课次" onClose={() => setApproving(false)} testid="flow-approve-modal">
+          <p className="flow-p">其余各节按示范课的做法逐环节生成（课件 → 讲稿 → 测验 → 作业 → 微课），一段一段在后台跑，可以关掉页面。</p>
           <p className="flow-p" data-testid="flow-estimate">预计 <b>{need}</b> Credit{estimate && estimate.metered ? `（学校剩余 ${estimate.remaining} Credit）` : '（本服务器未启用 Credit 计量，不扣费）'}{estimate && estimate.metered && !estimate.ok ? ' —— 不够，后端会拦下并写明还差多少' : ''}</p>
           <p className="flow-p" data-testid="flow-approve-edits">你改过 {edits.length} 件，写了理由的 {withReason.length} 条会记成偏好提议（在偏好面板「采纳」后，之后的生成才带上）；没写理由的只记下改过，不生成偏好。</p>
           <label className="flow-field flow-field--block">

@@ -270,7 +270,15 @@ const has5 = (p) => Boolean(p) && same(p.diagram, DIAGRAM()) && p.imageCaption =
 async function partRoundTrip() {
   console.log('\n③ 真 boot：保存 → 读回 → 确认 → 导出');
   const nb = Number((await dbq((db) => db.createNotebook({ name: '服装缝制基础', school: '某职业技术学院', totalHours: 4, minutesPerHour: 45 }))).id);
-  await call('v2:savePptReferences', { notebookId: nb, externalReferences: require('./deploy/fixtures/nightly-ppt-references.json') });
+  const fixture = require('./deploy/fixtures/nightly-ppt-references.json');
+  const referenceCourse = Number((await dbq(db => db.createNotebook({name:'多份参考回读测试'}))).id);
+  const refs = [...Array.from({length: 27}, (_, i) => ({ _rid: 'body-'+i, purpose:'content', confirmed:true, content:'第'+i+'份参考正文' })), ...fixture];
+  const saved = await call('v2:savePptReferences', { notebookId: referenceCourse, externalReferences: refs });
+  const stored = await dbq(db => db.getWorkflowState(referenceCourse));
+  ok(saved.success && saved.data.count === refs.length && stored.pptExternalReferences.length === refs.length, '超过20份参考仍全部持久保存');
+  const gate = await dbq(db => require('../src/main/services/ppt-reference-gate.service').checkPptReferenceGate(db,referenceCourse));
+  ok(gate.ok && gate.refs.some(r => r.purpose === 'imageStyle' && r.confirmed), '重新读取后仍识别列表末尾的已确认配图风格');
+  await call('v2:savePptReferences', { notebookId: nb, externalReferences: fixture });
   const LC = { lessonNumber: 1, topic: '平缝基础', totalHours: 2 };
   let r = await call('v2:savePptStage', { notebookId: nb, pptPages: LESSON(), lessonContext: LC, templateKey: 'pro_minimalist' });
   let s = await storedPages(nb, 1);
@@ -402,7 +410,14 @@ async function partCompositeStale() {
 
   // 真 boot
   const nb = Number((await dbq((db) => db.createNotebook({ name: '服装缝制基础二', school: '某职业技术学院', totalHours: 4, minutesPerHour: 45 }))).id);
-  await call('v2:savePptReferences', { notebookId: nb, externalReferences: require('./deploy/fixtures/nightly-ppt-references.json') });
+  const fixture = require('./deploy/fixtures/nightly-ppt-references.json');
+  const referenceCourse = Number((await dbq(db => db.createNotebook({name:'多份参考回读测试'}))).id);
+  const refs = [...Array.from({length: 27}, (_, i) => ({ _rid: 'body-'+i, purpose:'content', confirmed:true, content:'第'+i+'份参考正文' })), ...fixture];
+  const saved = await call('v2:savePptReferences', { notebookId: referenceCourse, externalReferences: refs });
+  const stored = await dbq(db => db.getWorkflowState(referenceCourse));
+  ok(saved.success && saved.data.count === refs.length && stored.pptExternalReferences.length === refs.length, '超过20份参考仍全部持久保存');
+  const gate = await dbq(db => require('../src/main/services/ppt-reference-gate.service').checkPptReferenceGate(db,referenceCourse));
+  ok(gate.ok && gate.refs.some(r => r.purpose === 'imageStyle' && r.confirmed), '重新读取后仍识别列表末尾的已确认配图风格');
   const LC = { lessonNumber: 1, topic: '平缝基础', totalHours: 2 };
   const P = () => [
     { id: 'ppt-page-1', pageNumber: 1, pageType: '封面', title: '第1节 平缝基础', subtitle: '服装缝制', summary: 's', keyContent: ['认识平缝机', '完成直线缝'], imagePrompt: '服装实训室', needImage: true, sourceSection: 'lessonMeta', layoutType: 'hero' },

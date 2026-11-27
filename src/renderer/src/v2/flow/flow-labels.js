@@ -10,7 +10,7 @@
 export const STEPS = [
   { n: 1, key: 'intake', title: '开课信息' },
   { n: 2, key: 'blueprint', title: '课程蓝图' },
-  { n: 3, key: 'sample', title: '样章' },
+  { n: 3, key: 'sample', title: '先做一节课' },
   { n: 4, key: 'acceptance', title: '整课与验收' },
 ];
 
@@ -35,8 +35,8 @@ export function screenOf(flow) {
 export const REQUIRED_ACTION_TEXT = {
   intake_missing: '开课信息还缺几项——就地补齐后点「开始排课」',
   submit_intake: '开课信息已齐——点「开始排课」，AI 先铺进度表和每节教学设计',
-  confirm_blueprint: '课程蓝图已铺好——逐节看一眼目标、环节、授课方式，改完点「确认蓝图，开始样章」',
-  review_sample: '样章已生成——翻一翻 6 件，不满意一句话改；满意就点「样章通过 → 开始批量」',
+  confirm_blueprint: '课程蓝图已铺好——逐节看一眼目标、环节、授课方式，改完点「确认蓝图，制作所选课次」',
+  review_sample: '所选课次的教学材料已生成，逐份查看，不满意一句话改；满意就点「确认这节课，制作其余课次」',
   accept: '整课已生成——默认只看红黄：红项要重做或去高级模式改，黄项看过后一键确认',
   fix_refs: '课件参考还缺——点「去补课件参考」补齐并确认为正式参考，再回来点「继续」',
   credit_short: '学校 Credit 不够跑完整课——请联系学校管理员购买加油包',
@@ -53,7 +53,7 @@ export function activityText(activity) {
   switch (activity.kind) {
     case 'blueprint_gen': return 'AI 正在铺进度表和每节教学设计…';
     case 'blueprint_revise': return 'AI 正在按你的话改教学设计…';
-    case 'sample': return 'AI 正在生成样章 6 件（课件 → 讲稿 → 测验 → 作业 → 微课）…';
+    case 'sample': return 'AI 正在生成所选课次的教学材料（课件 → 讲稿 → 测验 → 作业 → 微课）…';
     case 'batch': return `AI 正在整课生成：${stageName(activity.stage)}…`;
     case 'rework': return `AI 正在重做${activity.args && activity.args.item ? `（${itemLabel(activity.args.item)}）` : ''}…`;
     default: return 'AI 正在处理…';
