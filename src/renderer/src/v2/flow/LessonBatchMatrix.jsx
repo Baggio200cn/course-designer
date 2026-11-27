@@ -11,7 +11,7 @@ function duration(from,to) {
   return s<60?s+'秒':Math.floor(s/60)+'分'+s%60+'秒';
 }
 
-export default function LessonBatchMatrix({api,notebookId,rows=[],onClose,onSaved,initialSelection=[]}) {
+export default function LessonBatchMatrix({api,notebookId,rows=[],onClose,onSaved,onOpenCourseware,initialSelection=[]}) {
   const [data,setData]=useState(null),[error,setError]=useState(''),[sending,setSending]=useState(false);
   const [clock,setClock]=useState(Date.now);
   const offset=useRef(0);
@@ -78,6 +78,11 @@ export default function LessonBatchMatrix({api,notebookId,rows=[],onClose,onSave
       {r.cells.map(c=>{const rec=data.cells?.[key(c)],failed=rec?.state==='failed';
         const inFlight=live && ['queued','running'].includes(rec?.state);
         return <td key={c.stage}>{inFlight?<span>{rec.reason}</span>:c.state==='ready'?check([c],'可制作'):<span>{c.reason}</span>}
+        {c.stage==='ppt' && ['draft','confirmed'].includes(c.state) && onOpenCourseware && <div className="flow-material-actions">
+          <button type="button" onClick={()=>onOpenCourseware(c.lessonNumber,'preview')}>预览课件</button>
+          <button type="button" onClick={()=>onOpenCourseware(c.lessonNumber,'edit')}>修改文稿</button>
+          <button type="button" onClick={()=>onOpenCourseware(c.lessonNumber,'visual')}>审样与配图</button>
+        </div>}
         {rec?.state==='waiting' && <div>{rec.reason}</div>}
         {failed && <div>{rec.reason?.includes('[MOMA_TRUNCATED]') ? <>
           <p>模型达到单次输出上限，本项未生成完整草稿。{live ? '本批结束后可单独重试。' : '可以单独重试本项。'}</p>

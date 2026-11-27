@@ -8,6 +8,7 @@ import referenceTheme from '../../../shared/reference-theme';
 import blueprintEvidence from '../../../shared/blueprint-evidence';
 import ReferenceThemeEditor from './ReferenceThemeEditor';
 import React from 'react';
+import { MaterialEntryContext } from './flow/material-entry-context';
 import { pendingBatch, clearPending } from './workbench/batch-guard';   // 2026-09-20 批量中断续跑提示
 import AssistantStatusAvatar from './AssistantStatusAvatar';
 import BatchLessonPanel from './BatchLessonPanel';   // 簇B-3：多节批量面板
@@ -279,6 +280,9 @@ export default function PptStage({
   artifacts,
   shorten,
 }) {
+  const materialEntry = React.useContext(MaterialEntryContext);
+  const focusedEntry = materialEntry === 'preview' || materialEntry === 'visual';
+  const visualEntry = materialEntry === 'visual';
   const pages   = Array.isArray(pptState.pptPages) ? pptState.pptPages : [];
   // 2026-09-29：版式模式只读后端结论（老师显式选过的 / 按学校判定的），不再 `|| 'gnfz'` 把所有学校当广纺织
   const pptMode = pptStyleModeOf(pptState);
@@ -714,7 +718,7 @@ export default function PptStage({
         const ds = Array.isArray(pptState.confirmedDesigns) ? pptState.confirmedDesigns : [];
         const done = Array.isArray(pptState.confirmedPptLessonNumbers) ? pptState.confirmedPptLessonNumbers.map(Number) : [];
         const allDone = ds.length > 0 && ds.every((d) => done.includes(Number(d.lessonNumber)));
-        return allDone ? (
+        return allDone && !focusedEntry ? (
           <div style={{
             flexBasis: '100%', marginTop: 6, padding: '8px 14px', borderRadius: 8, fontSize: 13,
             background: '#ECFDF5', border: '1px solid #34D399', color: '#065F46', fontWeight: 600,
@@ -920,7 +924,7 @@ export default function PptStage({
         {/* 2026-08-12 工作流重排（老师拍板）：重做级操作（AI规划/清空）收进折叠区，
             与流程级操作（批量配图/确认/导出）分离——老师曾把「AI 规划页面」误当精修流程步骤。
             正确心智模型：批量生成时规划已做过；这里的重规划=整节推倒重来。 */}
-        {!busy ? (
+        {!busy && !focusedEntry ? (
         <details style={{ display: 'inline-block', position: 'relative' }}>
           <summary className="v2-btn" style={{ background: '#FFF7ED', color: '#9A3412', border: '1px solid #FDBA74', listStyle: 'none', cursor: 'pointer' }}>⚠ 重做本节 ▾</summary>
           <div style={{ position: 'absolute', zIndex: 40, marginTop: 4, padding: 10, background: '#fff', border: '1px solid #FDBA74', borderRadius: 8, boxShadow: '0 8px 20px rgba(0,0,0,.12)', display: 'flex', flexDirection: 'column', gap: 8, minWidth: 300 }}>
@@ -1313,13 +1317,22 @@ export default function PptStage({
   //     ① 📋 信息卡片：标题大字 + 要点列表 + 标签（默认推荐）
   //     ② 📊 列表表格：紧凑表格一行一页，扫完 N 页快
   //     ③ 🖼 视觉预览：原 16:9 缩略图（看真实 PPT 视觉效果）
-  const [gridViewMode, setGridViewMode] = React.useState('cards');   // 'cards' | 'list' | 'preview'
+  const [gridViewMode, setGridViewMode] = React.useState(() => focusedEntry ? 'preview' : 'cards');   // 'cards' | 'list' | 'preview'
   // v4.3.3 新版：PPT 网格最大化预览（老师反馈撑满窗口）
   const [pptPreviewFs, setPptPreviewFs] = React.useState(false);
   const galleryOpener = React.useRef(null);
   const pptPreviewRef = React.useRef(null);
   const pptAssistantRef = React.useRef(null);
   const [scrollToLesson, setScrollToLesson] = React.useState(null);
+  React.useEffect(() => {
+    if (!focusedEntry) return;
+    setEditMode(false);
+    setGridViewMode('preview');
+    setPptPreviewFs(false);
+  }, [materialEntry, viewLessonNumber, selectedNotebookId]);
+  const [samplePageId, setSamplePageId] = React.useState('');
+  const samplePage = visiblePages.find(page => String(page.id) === samplePageId) || visiblePages[0];
+
   React.useEffect(() => {
     if (scrollToLesson && Number(viewLessonNumber) === scrollToLesson && visiblePages.length && pptPreviewRef.current) {
       pptPreviewRef.current.scrollIntoView({ block: 'start' });
@@ -2591,14 +2604,31 @@ export default function PptStage({
   if (refsMode === 'only') return <div data-testid="ppt-refs-only">{renderExternalReferences()}<VisualWorldPanel api={api} notebookId={selectedNotebookId || pptState?.notebookId} saveDraftRef={referenceFinish} saveReferences={saveReferenceDraft} onReturn={onReferenceReturn} /></div>;
 
   return (
-    <div className="ppt-stage-root">
+    <div className="ppt-stage-root" data-material-entry={focusedEntry ? materialEntry : undefined}>
+      {focusedEntry && <header style={{ padding: '16px 20px' }}>
+        <h2 style={{ margin: '0 0 6px' }}>{visualEntry ? '视觉审核与配图' : '课件页面预览'}</h2>
+        <p style={{ margin: 0 }}>{visualEntry
+          ? '先选择一页制作样页，查看完整画面后确认样页，再为本节或其他课次配图。'
+          : '查看当前课次的页面，点击缩略图放大；需要修改文字时可切换信息卡片。'}</p>
+      </header>}
       {renderStatusBar()}
-      {renderPipelineProgress()}
-      <VisualSampleReviewPanel template={template} toLocalImgSrc={toLocalImgSrc} api={api} notebookId={selectedNotebookId || pptState?.notebookId} />
+      {!focusedEntry && renderPipelineProgress()}
+      {visualEntry && !editMode && <section aria-label="制作配图样页" style={{ padding: '12px 20px' }}>
+        <label>选择本节样页 <select aria-label="选择本节样页" value={samplePage?.id ?? ''}
+          onChange={event => setSamplePageId(event.target.value)} disabled={!visiblePages.length}>
+          {visiblePages.map(page => <option key={page.id} value={page.id}>P{page.pageNumber} · {page.title || '未命名'}</option>)}
+        </select></label>{' '}
+        <button className="v2-btn" disabled={!samplePage || busy || batchProgress.running}
+          onClick={() => enterEdit(samplePage.id)}>制作或修改样页</button>
+        {!visiblePages.length && <p role="status">当前课次还没有可用页面，请先完成本节课件内容。</p>}
+      </section>}
+      {(!focusedEntry || visualEntry) && !editMode && <VisualSampleReviewPanel template={template} toLocalImgSrc={toLocalImgSrc} api={api}
+        revision={pages.map(page => `${page.id}:${page.imagePath || page.imageUrl || ''}`).join('|')}
+        notebookId={selectedNotebookId || pptState?.notebookId} />}
       {renderProgressBar()}
       {/* ══ ① 备料与批量 ══ 参考素材 + 一次做完多节 ══
           编辑态不分段：那时老师在改某一页，分段标题反而挡路 */}
-      {!editMode ? (
+      {!focusedEntry && !editMode ? (
         <StageSection
           step={1}
           stageKey="ppt"
@@ -2636,7 +2666,7 @@ export default function PptStage({
       {/* ══ ② 批量复核 ══ 2026-08-08 接入；F53b（2026-08-27 老师）：复核挪到配图**前**——
           配图确认弹窗一直写着"建议内容复核定稿后再配图（之后改稿会浪费已生成的图）"，
           版面顺序却把配图排在复核前，自相矛盾。现在：备料批量 → 文字复核定稿 → 配图 → 精修。 */}
-      {!editMode && typeof api?.reviewStageBatchV2 === 'function' && _batchLessons.length >= 1 ? (
+      {!focusedEntry && !editMode && typeof api?.reviewStageBatchV2 === 'function' && _batchLessons.length >= 1 ? (
         <StageSection step={2} stageKey="ppt" title="整课课件复核" subtitle="选课次、告诉助手怎么改，再核对和保存">
           <div ref={pptAssistantRef}><BatchReviewPanel
             pptAssistantSession={pptAssistantSession}
@@ -2663,7 +2693,10 @@ export default function PptStage({
             api={api} toLocalImgSrc={toLocalImgSrc} onPageChanged={page=>setPptState(prev=>({...prev,
               pptPages:(prev.pptPages || []).map((p,i)=>galleryLesson(p,i)===Number(page._lessonNumber) && String(p.id ?? p.pageId)===String(page.id ?? page.pageId)
                 ? {...p,imageUrl:page.imageUrl,imagePath:page.imagePath,cutoutImagePath:page.cutoutImagePath,compositeImagePath:page.compositeImagePath,imagePrompt:page.imagePrompt,visualReview:page.visualReview} : p)}))}/>}
-      {!editMode ? (
+      {visualEntry && !editMode && <section aria-label="批量配图" style={{ padding: '16px 20px' }}>
+        <h3>样页确认后的批量配图</h3>{renderImageWorkbench()}
+      </section>}
+      {!focusedEntry && !editMode ? (
         <StageSection
           step={3}
           stageKey="ppt"
@@ -2675,7 +2708,9 @@ export default function PptStage({
       ) : null}
 
       {/* ══ ④ 单节精修 ══ 逐页改这一节的课件 ══ */}
-      {editMode ? renderEditor() : (
+      {editMode ? renderEditor() : focusedEntry ? (
+        <section aria-label="当前课次页面" ref={pptPreviewRef}>{renderGrid()}</section>
+      ) : (
         <StageSection
           step={4}
           stageKey="ppt"
