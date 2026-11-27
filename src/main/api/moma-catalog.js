@@ -12,7 +12,7 @@ const SLOTS = {
 const PROFILE = {
   course_context: 'deepseek-v4-pro-fy', schedule: 'deepseek-v4-pro-fy', visual_world: 'deepseek-v4-pro-fy',
   micro_planner: 'kimi-k3', text: 'kimi-k3', lecture_formal: 'kimi-k3', vision: 'DoubaoSeed20Lite-auto-c',
-  image: 'doubao-seedream-5-0-260128', video: 'doubao-seedance-2-0-260128', judge: 'deepseek-v4-pro-fy',
+  image: 'seedream-5.0-lite', video: 'doubao-seedance-2-0-260128', judge: 'deepseek-v4-pro-fy',
 };
 const keys = Object.keys(SLOTS);
 const cleanId = s => typeof s === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,119}$/.test(s);
