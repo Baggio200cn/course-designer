@@ -1,0 +1,60 @@
+'use strict';
+const assert=require('node:assert/strict');
+const path=require('node:path');
+const {build}=require('esbuild');
+const {chromium}=require('playwright-core');
+async function main(){
+  const bundle=await build({stdin:{resolveDir:path.join(__dirname,'..'),loader:'jsx',contents:`
+    import React,{useContext,useState} from 'react';
+    import {createRoot} from 'react-dom/client';
+    import SampleReview from './src/renderer/src/v2/flow/SampleReview';
+    import Entry from './src/renderer/src/v2/flow/material-entry-context';
+    const lessons=[1,2].map(n=>({lessonNumber:n,title:'可核对的课次 '+n,products:{design:'done',ppt:'done'}}));
+    window.reads=[];window.writes=[];
+    const api={
+      batchRunStatusV2:async()=>({success:true,data:{status:'idle',rows:lessons.map(l=>({...l,cells:[{lessonNumber:l.lessonNumber,stage:'ppt',state:'draft',reason:'待审核'}]}))}}),
+      batchRunStartV2:async p=>{window.writes.push(p);throw Error('进入已有稿件不应生成');},
+      revisionReadV2:async scope=>{window.reads.push(scope);return {success:true,data:{artifactId:scope.lessonNumber,version:'r1',fields:[{path:['title'],text:'第'+scope.lessonNumber+'课原稿'}]}};}
+    };
+    function LessonStage({lesson}){
+      const mode=useContext(Entry);
+      return <section aria-label={'课件内容'+lesson} data-entry={mode} data-lesson={lesson}>{'工作台课次 '+lesson}</section>;
+    }
+    function Host(){
+      const [lesson,changeLesson]=useState(1);
+      const shellProps={lessons,lesson,tab:'lesson',product:'ppt',unlocked:['ppt'],onSelectLesson:changeLesson,onSelectProduct:()=>{},actions:{}};
+      return <SampleReview api={api} flow={{notebookId:7,sampleLesson:1,plan:{blueprintApproval:{artifactId:19}}}}
+        act={()=>{}} workbench={{shellProps,stageNodes:<LessonStage lesson={lesson}/>}}/>;
+    }
+    createRoot(document.getElementById('app')).render(<Host/>);
+  `},bundle:true,write:false,outfile:'app.js',loader:{'.css':'empty','.png':'dataurl','.webp':'dataurl','.svg':'dataurl'},
+    define:{'process.env.NODE_ENV':'"production"'}});
+  const browser=await chromium.launch({executablePath:require('../src/server/browser-shim').findChromium(),headless:true});
+  try{
+    const page=await browser.newPage(),errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.setContent('<main id="app"></main>');
+    await page.addScriptTag({content:bundle.outputFiles[0].text});
+    async function fromSecondLesson(label){
+      await page.getByRole('button',{name:'批量制作',exact:true}).click();
+      const section=page.getByRole('region',{name:'批量制作课次材料'});
+      await section.getByRole('row').filter({hasText:'第2节'}).getByRole('button',{name:label,exact:true}).click();
+      await section.waitFor({state:'detached'});
+    }
+    const assistant=page.getByRole('heading',{name:/AI 助手/});
+    await fromSecondLesson('预览课件');
+    await page.locator('[data-entry="preview"][data-lesson="2"]').waitFor();
+    assert.equal(await assistant.count(),0,'预览应直接显示当前课件');
+    await fromSecondLesson('修改文稿');
+    await assistant.waitFor();
+    await page.waitForFunction(()=>window.reads.some(x=>x.notebookId===7 && x.lessonNumber===2 && x.stage==='ppt'));
+    await fromSecondLesson('审样与配图');
+    await page.locator('[data-entry="visual"][data-lesson="2"]').waitFor();
+    assert.equal(await assistant.count(),0);
+    assert.deepEqual(await page.evaluate(()=>window.writes),[]);
+    assert.deepEqual(errors,[]);
+    console.log('PASS SampleReview + LessonBatchMatrix: lesson 2 preview, edit, visual; no implicit generation');
+  }finally{await browser.close();}
+}
+main().catch(e=>{console.error(e);process.exitCode=1;});
+

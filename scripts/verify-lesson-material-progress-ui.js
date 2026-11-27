@@ -9,7 +9,8 @@ async function main(){
     import Matrix from './src/renderer/src/v2/flow/LessonBatchMatrix.jsx';
     const get=()=>fetch('/job').then(r=>r.json());
     const api={batchRunStatusV2:get,batchRunStartV2:p=>fetch('/submit',{method:'POST',body:JSON.stringify(p)}).then(r=>r.json())};
-    createRoot(document.querySelector('main')).render(<Matrix api={api} notebookId={7}/>);
+    window.opened=[];
+    createRoot(document.querySelector('main')).render(<Matrix api={api} notebookId={7} onOpenCourseware={(lesson,mode)=>window.opened.push([lesson,mode])}/>);
   `},bundle:true,write:false,define:{'process.env.NODE_ENV':'"production"'}});
   const browser=await chromium.launch({executablePath:require('../src/server/browser-shim').findChromium(),headless:true});
   try{
@@ -37,6 +38,15 @@ async function main(){
     data.cells['2:ppt']={state:'draft',reason:'已生成'};
     Object.assign(data.rows[1].cells[0],{state:'draft',reason:'已有草稿，待审核'});
     await page.getByText(/本批处理结束.*已完成 1\/2/).waitFor();
+    const second=page.getByRole('row').filter({hasText:'第2节'});
+    for(const label of ['预览课件','修改文稿','审样与配图'])await second.getByRole('button',{name:label}).click();
+    assert.deepEqual(await page.evaluate(()=>window.opened),[[2,'preview'],[2,'edit'],[2,'visual']]);
+    assert.equal(await page.getByRole('row').filter({hasText:'第1节'}).getByRole('button',{name:'修改文稿'}).count(),0);
+    Object.assign(data.rows[1].cells[0],{state:'confirmed',reason:'已确认'});
+    await page.getByRole('button',{name:'刷新进度'}).click();
+    await second.getByText('已确认',{exact:true}).waitFor();
+    await second.getByRole('button',{name:'预览课件'}).click();
+    assert.deepEqual(await page.evaluate(()=>window.opened.at(-1)),[2,'preview']);
     assert.equal(await page.getByRole('button',{name:'重试此项'}).count(),1);
     await page.getByRole('button',{name:'重试此项'}).click();
     await page.waitForFunction(()=>!!document.querySelector('table'));
