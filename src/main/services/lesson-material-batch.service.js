@@ -88,10 +88,21 @@ async function generate(db, notebookId, c, child) {
   const r=await invokeHandlerWithEvent(channels[c.stage],child,p);
   if(!r?.success || r.data?.ok===false) throw Error(r?.error||r?.data?.error||'生成失败');
 }
+function recoverChildCheckpoints(previous,items,flowId) {
+  const resume={};
+  if (!previous || previous.payload?.flowId!==flowId || !previous.checkpoint?.child) return resume;
+  for (const c of items) {
+    const id=key(c), prior=previous.payload.items.find(it=>key(it)===id);
+    const receipt=previous.checkpoint.cells?.[id];
+    if (prior?.sourceVersion===c.sourceVersion && previous.checkpoint.child[id] && ['failed','running'].includes(receipt?.state))
+      resume[id]=previous.checkpoint.child[id];
+  }
+  return resume;
+}
 async function run(db,event,p, guard) {
   const job=event?.__job;
   if(!job) throw Error('请从服务器任务队列启动');
-  const receipt={...(job.checkpoint?.cells || {})}, childCp={...(job.checkpoint?.child || {})};
+  const receipt={...(job.checkpoint?.cells || {})}, childCp={...p.resume,...(job.checkpoint?.child || {})};
   const save=async()=>{await job.setCheckpoint({cells:receipt,child:childCp});await job.setProgress({kind:'lesson_materials',cells:receipt,total:p.items.length,step:Object.values(receipt).filter(r=>r.state!=='running').length});};
   for(const c of p.items) {
     if(job.isCancelled?.()) break;
@@ -116,5 +127,5 @@ async function run(db,event,p, guard) {
   }
   return {success:true,data:{cells:receipt}};
 }
-module.exports={overview,select,run,makeRows};
+module.exports={overview,select,run,makeRows,recoverChildCheckpoints};
 

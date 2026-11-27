@@ -144,7 +144,9 @@ function register(ipcMain, getDeps) {
         const flow = await materialFlow(ja, notebookId, getDeps().db);
         const rows = await materialBatch().overview(getDeps().db, notebookId);
         const items = materialBatch().select(rows, payload.selection);
-        const {job,reused} = await ja.enqueue({channel:RUN_CHANNEL,payload:{stage,notebookId,flowId:flow.id,items},
+        const previous=await ja.latest({notebookId,channel:RUN_CHANNEL,stage});
+        const resume=materialBatch().recoverChildCheckpoints(previous,items,flow.id);
+        const {job,reused} = await ja.enqueue({channel:RUN_CHANNEL,payload:{stage,notebookId,flowId:flow.id,items,resume},
           idempotencyKey:'batchrun:'+notebookId+':'+stage,scope:{notebookId,stage},maxAttempts:2});
         if (reused) throw Error('本课已有材料批次运行，请查看进度。');
         return {success:true,data:{runId:job.id}};

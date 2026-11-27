@@ -734,6 +734,13 @@ async function partG() {
   ok(adopted.success && workspace.success && !workspace.data.job && workspace.data.flow.status === 'sample_review' &&
     workspace.data.flow.sampleLesson === 1 && !(await readFlow()).liveJobs.length,
     '老师明确确认教学设计后打开材料制作台，零生成任务');
+  const liveMaterial = (await store.enqueue({tenant:T,channel:'v2:batchRun',payload:{},scope:{notebookId:approvalCourse.id,stage:'lesson_materials'}})).job;
+  const busyBack = await act(T,workspace.data.flow,'returnToDesign');
+  const busySummary = await act(T,workspace.data.flow,'openAcceptance');
+  ok(busyBack.code === 'MATERIALS_RUNNING' && busySummary.code === 'MATERIALS_RUNNING' &&
+    busySummary.data.jobId === liveMaterial.id && (await store.get(liveMaterial.id,T)).status === 'queued',
+    '材料批次在途时提示原任务编号并保留任务');
+  await store.cancel(liveMaterial.id,T);
   const returned = await act(T,workspace.data.flow,'returnToDesign');
   const reentered = await act(T,returned.data.flow,'openMaterialsWorkspace',{sampleLesson:1});
   const summary = await act(T,reentered.data.flow,'openAcceptance');

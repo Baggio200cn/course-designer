@@ -198,6 +198,8 @@ async function seed(cookie) {
   S.Dvideo = await seedVideo(cookie, S.D, 1, { confirm: false, tag: '（重做稿）' });   // 第 1 节微课更新的一份草稿：复核 warn 未确认 → 黄且待确认
   // E 首页卡片入口：还没有会话
   S.E = await mkCourse(cookie, '会话·卡片入口课');
+  S.H = await mkCourse(cookie, '教师入口·已确认蓝图');
+  await seedSchedule(cookie, S.H, true);
   // F 开课选包（C3）：没选学校预设 / 规范包，学时已填（每学时 45，选 cmri-fde 后必须保持 45）
   //   D 前拍板②：规范包按可见性列——F 的学校是中国移动人工智能研究室，才看得到 cmri-fde（看不到广纺织包）
   S.F = await mkCourse(cookie, '会话·选包课', { preset: false, school: '中国移动人工智能研究室' });
@@ -305,6 +307,16 @@ async function main() {
       await card.click();
       await page.getByRole('log', { name:'对话' }).waitFor();
       ok(true, '当前课程卡片打开备课助手');
+      await home();
+      await page.locator('button.yk-card').filter({hasText:'教师入口·已确认蓝图'}).click();
+      await page.getByRole('navigation',{name:'课程准备'}).getByRole('button',{name:'课程蓝图',exact:true}).click();
+      await page.getByRole('button',{name:'进入教学设计',exact:true}).click();
+      await page.getByTestId('flow-design').waitFor();
+      const normalApproval=(await flowOf(S.H)).plan.blueprintApproval;
+      await page.reload({waitUntil:'domcontentloaded'});
+      await page.getByTestId('flow-design').waitFor();
+      ok(normalApproval?.version && await page.getByRole('checkbox',{name:'选择第 2 节',exact:true}).isVisible(), '默认教师课程卡进入蓝图，真实会话确认版本后刷新保持教学设计、可选第二节');
+      await home();
       await page.route('**/api-bridge.js*', async route => {
         const response = await route.fetch();
         const original = await response.text();

@@ -1,7 +1,7 @@
 'use strict';
 
 const assert=require('node:assert/strict');
-const {overview,select,run}=require('../src/main/services/lesson-material-batch.service');
+const {overview,select,run,recoverChildCheckpoints}=require('../src/main/services/lesson-material-batch.service');
 const {wrapIpcMain}=require('../src/main/ipc/_invoke');
 const rows=[1,2,3].map(session=>({session,content:'课次 '+session}));
 const art=(id,type,stage,lessonNumber,confirmed=true)=>({id,type,stage,confirmed,status:confirmed?'confirmed':'draft',metadata:{lessonNumber},content:{}});
@@ -21,6 +21,10 @@ async function main(){
   assert.throws(()=>select(all,[{...cell(1,'ppt'),sourceVersion:'stale'}]),/已变化/);
   assert.throws(()=>select(all,[cell(1,'ppt'),cell(1,'ppt')]),/重复/);
   const p={notebookId:1,items:select(all,[cell(1,'ppt'),cell(2,'ppt')])};
+  const oldJob={payload:{...p,flowId:9},checkpoint:{cells:{'1:ppt':{state:'failed'}},child:{'1:ppt':{pptBatchCandidate:{pages:[1]}}}}};
+  assert.deepEqual(recoverChildCheckpoints(oldJob,[cell(1,'ppt')],9),oldJob.checkpoint.child);
+  assert.deepEqual(recoverChildCheckpoints(oldJob,[{...cell(1,'ppt'),sourceVersion:'other'}],9),{});
+  assert.deepEqual(recoverChildCheckpoints(oldJob,[cell(1,'ppt')],8),{});
   const calls=[];let fail=true;
   wrapIpcMain({handle(){}}).handle('v2:pptLessonBatchStep',async (_e,req)=>{
     assert.equal(req.autoConfirm,false);calls.push(req.lessonNumber);

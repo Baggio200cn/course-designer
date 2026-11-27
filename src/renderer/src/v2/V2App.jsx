@@ -4026,16 +4026,7 @@ export default function V2App() {
   const [conversationReview, setConversationReview] = useState(null);
   const enterDesignFromBlueprint = async confirmed => {
     if (typeof api?.courseFlowOpenV2 !== 'function') return goNextStage('design');
-    if (!confirmed?.id || !confirmed?.version) throw Error('请重新读取已确认蓝图后进入教学设计。');
-    const opened = await flowEntry.open(selectedNotebookId, { teacherBlueprint: { artifactId:confirmed.id, version:confirmed.version } });
-    if (!opened?.success) throw Error(opened?.error || '教学设计工作台未打开，请重试。');
-    const flow = opened.data.flow;
-    if (flow.plan?.blueprintApproval?.version !== confirmed.version) {
-      const result = await api.courseFlowActV2({ flowId:flow.id, rev:flow.rev, action:'approveCourseBlueprint',
-        args:{artifactId:confirmed.id, version:confirmed.version, courseDesign:true} });
-      if (!result?.success) throw Error(result?.error || '蓝图未交给教学设计，请重试。');
-    }
-    await flowEntry.cf.refresh();
+    await flowEntry.enterDesignFromBlueprint(confirmed);
     await selectStage('design');
   };
   const conversationStage = teacherConversationAvailable && ['material', 'schedule'].includes(currentStage);
