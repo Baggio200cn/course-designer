@@ -31,7 +31,7 @@ export async function loadBlueprint(api, notebookId) {
   return { rows, designs, schedule: sch, editVersion: sch?.metadata?.lessonEditPending ? editVersion : null, version: editVersion };
 }
 
-export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSchedule, referenceRevision }) {
+export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSchedule, onViewConfirmed, referenceRevision }) {
   const notebookId = flow.notebookId;
   const [data, setData] = useState({ rows: [], designs: new Map(), loaded: false });
   const [check, setCheck] = useState(null);
@@ -99,6 +99,7 @@ export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSche
     <section className="flow-screen" data-testid="flow-design">
       <header className="flow-screen-head"><h2>教学设计</h2>
         <p>勾选要制作的课次。教学设计会采用已确认的课程蓝图。</p>
+        {onViewConfirmed && <button type="button" className="wb-btn sm" disabled={busy || editing} onClick={onViewConfirmed}>查看已确认蓝图</button>}
         <button type="button" className="wb-btn sm" disabled={busy || running || editing} onClick={() => handoff('reopenCourseBlueprint')}>返回课程蓝图</button>
       </header>
       {err && <p className="flow-error" role="alert">{err}</p>}

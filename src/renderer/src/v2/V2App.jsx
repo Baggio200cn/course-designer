@@ -4024,10 +4024,22 @@ export default function V2App() {
   const flowEntry = useFlowEntry({ api, notebookId: selectedNotebookId, notebook: selectedNotebook });   // B3：课程会话入口判定全在 flow/useFlowEntry.js
   const teacherConversationAvailable = typeof api?.getTeacherConversationV2 === 'function';
   const [conversationReview, setConversationReview] = useState(null);
+  const [viewingBlueprint, setViewingBlueprint] = useState(null);
   const showCourseFlow = flowEntry.view === 'flow';
+  const viewConfirmedBlueprint = async () => {
+    await loadNotebookContext(selectedNotebookId);
+    await selectStage('schedule');
+    setViewingBlueprint(selectedNotebookId);
+  };
   const enterDesignFromBlueprint = async confirmed => {
     if (typeof api?.courseFlowOpenV2 !== 'function') return goNextStage('design');
+    if (showCourseFlow && flowEntry.flow?.plan?.blueprintApproval?.version === confirmed?.version) {
+      setViewingBlueprint(null);
+      await selectStage('design');
+      return;
+    }
     await flowEntry.enterDesignFromBlueprint(confirmed);
+    setViewingBlueprint(null);
     await selectStage('design');
   };
   const conversationStage = teacherConversationAvailable && ['material', 'schedule'].includes(currentStage);
@@ -4362,7 +4374,7 @@ export default function V2App() {
           <p role={contextLoadError ? 'alert' : 'status'}>{contextLoadError || '正在加载课程资料与确认状态…'}</p>
           {contextLoadError && <button type="button" onClick={() => loadNotebookContext(selectedNotebookId)}>重新加载课程</button>}
         </main>
-      ) : conversationStage && !(showCourseFlow && Object.hasOwn(flowEntry.flow?.plan || {}, 'blueprintApproval')) ? (
+      ) : conversationStage && (viewingBlueprint === selectedNotebookId || !(showCourseFlow && Object.hasOwn(flowEntry.flow?.plan || {}, 'blueprintApproval'))) ? (
         <main className="yk-conversation-shell">
           <nav className="yk-conversation-navigation" aria-label="课程准备">
             <button className="v2-btn" aria-current={currentStage === 'material' ? 'step' : undefined} onClick={() => selectStage('material')}>备课空间</button>
@@ -4379,7 +4391,7 @@ export default function V2App() {
             }} />}
         </main>
       ) : showCourseFlow ? (
-        <CourseFlowShell api={api} entry={flowEntry} workbench={{ shellProps, stageNodes, referenceRevision }} />
+        <CourseFlowShell api={api} entry={flowEntry} workbench={{ shellProps, stageNodes, referenceRevision, viewConfirmedBlueprint: teacherConversationAvailable ? viewConfirmedBlueprint : null }} />
       ) : lessonFirst ? (
         <>
           <LessonWorkbench {...shellProps}>{stageNodes}</LessonWorkbench>
