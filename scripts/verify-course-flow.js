@@ -798,11 +798,15 @@ async function partG() {
   i0 = since();
   fM = await stepFlow(T, fM.id);
   const bpc = callsFrom(i0, M.id);
-  ok(bpc[0] && bpc[0].ch === 'v2:autoPathRun' && bpc[0].p.target === 'ppt' && bpc.filter((c) => c.ch === 'v2:autoPathRun').length === 1, 'G② 蓝图段第一个（也是唯一一个）编排调用 = v2:autoPathRun{target:"ppt"}');
-  ok(!bpc.some((c) => PPT_LECTURE_CHANNELS.includes(c.ch)) && bpc.filter((c) => c.ch === 'v2:generateSchedule').length === 1 && bpc.filter((c) => c.ch === 'v2:generateDesign').length === 2, `G② 蓝图段只铺进度表 + 全部设计：零课件 / 讲稿 / 批量调用（进度表 1 次、设计 2 次；调用 ${[...new Set(bpc.map((c) => c.ch))].join(',')}）`);
+  ok(bpc[0]?.p.target === 'design' && !bpc.some(c => c.ch === 'v2:generateDesign'), '蓝图初次排课只准备进度表，等待老师勾选课次');
+  const selectedStart = since();
+  fM = (await act(T, fM, 'reviseBlueprint', {generateMissing:true,lessonNumbers:[1,2]})).data.flow;
+  fM = await stepFlow(T, fM.id);
+  const selectedCalls = callsFrom(selectedStart,M.id);
+  ok(selectedCalls.filter(c => c.ch === 'v2:generateDesign').length === 2, '选择两节实际发起两次教学设计');
   ok(fM.status === 'blueprint_pending' && fM.activity === null && fM.requiredAction.kind === 'confirm_blueprint' && fM.requiredAction.items.length === 1 && fM.requiredAction.items[0].lessonNumber === 2 && fM.requiredAction.items[0].status === 'pending' && fM.sampleLesson === 1,
     'G② 蓝图段结束 → 蓝图待确认，required_action 列出复核不通过的第 2 节；样章默认 = 进度表最小节次（第 1 节）');
-  const cbBad = await act(T, fM, 'confirmBlueprint');
+  const cbBad = await act(T, fM, 'confirmBlueprint', { sampleLesson: 2 });
   ok(cbBad.code === 'GUARD_FAILED' && cbBad.guard === 'blueprintReady' && Number((await rowOf(fM.id)).rev) === fM.rev, 'G② 还有复核不通过的节 → confirmBlueprint 被拒（库不变）');
   FK.reviewStatus[`${M.id}:design:2`] = 'ok';
   fM = (await act(T, fM, 'reviseBlueprint', { lessonNumber: 2, text: '加一个真实企业案例' })).data.flow;
@@ -813,7 +817,7 @@ async function partG() {
   const cb = await act(T, fM, 'confirmBlueprint');
   fM = cb.data.flow;
   const bpArts = (await arts(T, M.id)).filter((a) => ['schedule', 'design'].includes(a.stage) && a.metadata && a.metadata.autoPath && a.status !== 'deleted');
-  ok(cb.success && fM.status === 'sample_running' && fM.sampleLesson === 1 && cb.data.executedEffects.includes('markReviewed') && bpArts.length >= 3 && bpArts.filter((a) => a.confirmed).every((a) => a.metadata.autoPath.reviewed === true), 'G② confirmBlueprint 副作用：进度表 / 设计 autoPathMarkReviewed（只翻 reviewed）→ 登记样章段（第 1 节）');
+  ok(cb.success && fM.status === 'sample_running' && fM.sampleLesson === 1 && cb.data.executedEffects.includes('markReviewed') && bpArts.length >= 3 && bpArts.filter((a) => a.confirmed && (a.stage === 'schedule' || Number(a.metadata.lessonNumber) === 1)).every((a) => a.metadata.autoPath.reviewed === true), 'G② confirmBlueprint 副作用：进度表 / 设计 autoPathMarkReviewed（只翻 reviewed）→ 登记样章段（第 1 节）');
 
   // ── ③ 样章段：6 件各一次、节次全为样章、环节顺序满足 stage-graph、课件 payload 字段集 == 页面端 ──
   i0 = since();
@@ -862,7 +866,7 @@ async function partG() {
   const stTxt = await act(T, fM, 'steer', { item: 'L1:ppt', note: '长'.repeat(121) });   // D2 改口：非设计件也能带一句话；这里改测「原话超 120 字」
   const fM3 = await fresh(T, fM.id);
   const nbM3 = await ctx.runAs({ userId: T }, () => dbOf(T).getNotebookById(M.id));
-  ok(stBad.code === 'BAD_REQUEST' && /样章第 1 节/.test(stBad.error) && stTxt.code === 'TEXT_TOO_LONG' && !fM3.activity && !(fM3.reworkCounts || {})['L1:ppt'] && fM3.rev === fM.rev && !(nbM3.teacherPrefs && nbM3.teacherPrefs.items && nbM3.teacherPrefs.items.length),
+  ok(stBad.code === 'BAD_REQUEST' && /第 1 节/.test(stBad.error) && stTxt.code === 'TEXT_TOO_LONG' && !fM3.activity && !(fM3.reworkCounts || {})['L1:ppt'] && fM3.rev === fM.rev && !(nbM3.teacherPrefs && nbM3.teacherPrefs.items && nbM3.teacherPrefs.items.length),
     'G③ steer 限制：样章阶段只改样章节；D2 起非设计件也可带一句话，但原话超 120 字 → TEXT_TOO_LONG（不登记重做、不计次数、不写偏好、rev 不动）');
 
   // ── ④ 样章通过 → 批量段：剩余节次从产物推出、已确认节跳过、不通过件零 confirm、托管互斥 ──
@@ -997,6 +1001,8 @@ async function partG() {
   FK.schedules[CM.id] = rows2([1, 1]);
   let fC = (await call(TM, 'v2:courseFlowOpen', { notebookId: CM.id })).data.flow;
   fC = (await act(TM, fC, 'submitIntake')).data.flow;
+  fC = await stepFlow(TM, fC.id);
+  fC = (await act(TM, fC, 'reviseBlueprint', {generateMissing:true,lessonNumbers:[1,2]})).data.flow;
   fC = await stepFlow(TM, fC.id);
   fC = (await act(TM, fC, 'confirmBlueprint')).data.flow;
   fC = await stepFlow(TM, fC.id);

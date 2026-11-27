@@ -2,7 +2,8 @@
 
 const { isDeepStrictEqual } = require('node:util');
 const { version } = require('./artifact-revision.service');
-const { latestBlueprint, basisForLesson } = require('./teaching-plan-contract.service');
+const { latestBlueprint } = require('./teaching-plan-contract.service');
+const { reviewedLesson } = require('./blueprint-source-review.service');
 const { withNotebookLock } = require('./course-material-write.service');
 
 const textLimits = { content: 8000, method: 1200, goal: 280, keyPoints: 2000, difficulties: 2000 };
@@ -22,7 +23,7 @@ async function editLesson(db, { notebookId, artifactId, lessonEdit }) {
     const lesson = plan?.lessons?.find(l => Number(l.session) === session);
     const grade = plan?.gradePlans?.[index];
     const result = (artifact, row, updatedPlan, changed) => {
-      const basis = updatedPlan ? basisForLesson(updatedPlan, session) : null;
+      const basis = updatedPlan ? reviewedLesson(artifact, session) : null;
       return { artifactId, version: version(artifact), row, changed,
         lessonPlan: basis && { ...basis, ...Object.fromEntries(['goal','keyPoints','difficulties'].filter(k => row[k]).map(k => [k,row[k]])) } };
     };

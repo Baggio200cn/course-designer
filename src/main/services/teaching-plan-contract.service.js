@@ -220,7 +220,7 @@ function basisForLesson(plan, session) {
   if (!lesson) return null;
   const ids = new Set(lesson.activities.flatMap(activity => activity.pointIds));
   const grade = plan.gradePlans?.[plan.lessons.indexOf(lesson)];
-  return { minutes: lesson.minutes, activities: lesson.activities, points: plan.points.filter(point => ids.has(point.id)),
+  return { minutes: lesson.minutes, activities: lesson.activities, points: plan.lessonSourcePoints?.[lesson.session] || plan.points.filter(point => ids.has(point.id)),
     ...(lesson.goal ? { goal: lesson.goal } : {}), ...(lesson.keyPoints ? { keyPoints: lesson.keyPoints } : {}),
     ...(lesson.difficulties ? { difficulties: lesson.difficulties } : {}),
     ...(grade ? { audience: grade.level, gradeGoal: grade.goal } : plan.audience ? { audience: plan.audience } : {}),
@@ -240,11 +240,19 @@ function readCourseBlueprint(artifacts, materials) {
   if (!isArtifactConfirmed(artifact) || artifact.dirty || !artifact.content?.teachingPlan) {
     fail('BLUEPRINT_NOT_CONFIRMED', '请先确认最新课程蓝图及知识点安排。');
   }
-  const plan = bindToSchedule(materials, artifact.content, artifact.content.teachingPlan);
+  const plan = require('./blueprint-source-review.service').validateCourse(artifact,materials);
   return { artifact, version: version(artifact), plan };
 }
 
 function readLessonBlueprint(artifacts, materials, lessonNumber) {
+  const latest = latestBlueprint(artifacts);
+  const original = latest?.content?.teachingPlan;
+  if (original && isArtifactConfirmed(latest) && !latest.dirty &&
+      (latest.metadata?.lessonSourceReviews || original.sourceFingerprint !== fingerprint(materials))) {
+    const reviews = require('./blueprint-source-review.service');
+    const lesson = reviews.readVerifiedLesson(latest,materials,Number(lessonNumber));
+    return {artifact:latest,version:reviews.lessonVersion(latest,Number(lessonNumber)),lesson};
+  }
   const blueprint = readCourseBlueprint(artifacts, materials);
   if (!blueprint) return null;
   const lesson = basisForLesson(blueprint.plan, lessonNumber);

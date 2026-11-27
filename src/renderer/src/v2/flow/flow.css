@@ -207,3 +207,6 @@
 .lesson-blueprint-sheet textarea, .lesson-blueprint-sheet input { box-sizing: border-box; width: 100%; padding: .45rem; font: inherit; }
 .lesson-blueprint-sheet input[type=number] { max-width: 8rem; }
 .lesson-blueprint-sheet .flow-actions { position: sticky; bottom: 0; background: white; padding-block: .5rem; }
+
+.flow-lesson-choice { min-width: 0; display: flex; flex-direction: column; gap: .5rem; }
+.flow-lesson-check { display: inline-flex; gap: .4rem; align-items: center; }
