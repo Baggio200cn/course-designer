@@ -1,0 +1,48 @@
+'use strict';
+const assert=require('node:assert/strict');
+const path=require('node:path');
+const {build}=require('esbuild');
+const {chromium}=require('playwright-core');
+async function main(){
+  const script=await build({stdin:{resolveDir:path.join(__dirname,'..'),loader:'jsx',contents:`
+    import React from 'react';import {createRoot} from 'react-dom/client';
+    import Matrix from './src/renderer/src/v2/flow/LessonBatchMatrix.jsx';
+    const get=()=>fetch('/job').then(r=>r.json());
+    const api={batchRunStatusV2:get,batchRunStartV2:p=>fetch('/submit',{method:'POST',body:JSON.stringify(p)}).then(r=>r.json())};
+    createRoot(document.querySelector('main')).render(<Matrix api={api} notebookId={7}/>);
+  `},bundle:true,write:false,define:{'process.env.NODE_ENV':'"production"'}});
+  const browser=await chromium.launch({executablePath:require('../src/server/browser-shim').findChromium(),headless:true});
+  try{
+    const page=await browser.newPage(), submissions=[];
+    const rowCells=n=>({lessonNumber:n,topic:'测试课',cells:[{lessonNumber:n,stage:'ppt',state:'ready',reason:'可制作',sourceVersion:'r1'}]});
+    const now=new Date().toISOString(),data={rows:[rowCells(1),rowCells(2)],cells:{},status:'queued',runId:1917,total:2,
+      counts:{completed:0,queued:2},createdAt:new Date(Date.now()-75000).toISOString(),serverNow:now};
+    for(let n=1;n<=2;n++)data.cells[n+':ppt']={state:'queued',reason:'已排队'};
+    await page.route('http://matrix.test/**',async route=>{
+      const pathname=new URL(route.request().url()).pathname;
+      if(pathname==='/job')return route.fulfill({json:{success:true,data}});
+      if(pathname==='/submit'){submissions.push(route.request().postDataJSON());return route.fulfill({json:{success:true,data:{runId:1918}}});}
+      return route.fulfill({contentType:'text/html',body:'<main></main><script src="/matrix.js"></script>'});
+    });
+    await page.route('**/matrix.js',r=>r.fulfill({contentType:'application/javascript',body:script.outputFiles[0].text}));
+    await page.goto('http://matrix.test/');
+    await page.getByText(/任务 #1917.*已排队/).waitFor();
+    await page.getByText(/提交后耗时 1分/).waitFor();
+    data.status='running';data.counts={completed:0,queued:1,running:1};
+    data.cells['1:ppt']={state:'running',reason:'第1节正在规划页面'};
+    await page.reload();
+    await page.getByText('第1节正在规划页面').waitFor();
+    data.status='done';data.finishedAt=now;data.counts={completed:1,failed:1};
+    data.cells['1:ppt']={state:'failed',reason:'试验超时'};
+    data.cells['2:ppt']={state:'draft',reason:'已生成'};
+    Object.assign(data.rows[1].cells[0],{state:'draft',reason:'已有草稿，待审核'});
+    await page.getByText(/本批处理结束.*已完成 1\/2/).waitFor();
+    assert.equal(await page.getByRole('button',{name:'重试此项'}).count(),1);
+    await page.getByRole('button',{name:'重试此项'}).click();
+    await page.waitForFunction(()=>!!document.querySelector('table'));
+    assert.deepEqual(submissions[0].selection,[{lessonNumber:1,stage:'ppt',sourceVersion:'r1'}]);
+    console.log('PASS Chromium: queued/running, refresh, elapsed, mixed terminal, single retry');
+  }finally{await browser.close();}
+}
+main().catch(e=>{console.error(e);process.exitCode=1;});
+
