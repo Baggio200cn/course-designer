@@ -298,11 +298,11 @@ async function verifyReferenceFileUploads(page, editor, imageFolder) {
   for (const sample of samples) {
     await editor.getByTestId('ppt-reftab-' + sample.tab).click();
     const card = editor.getByTestId('ppt-ref-card').filter({ hasText: sample.name });
-    const load = card.getByRole('button', { name: /载入编辑框/ });
+    const load = card.getByRole('button', { name: /载入编辑框|修改解读/ });
     if (await load.isVisible()) {
       await load.click();
     }
-    const draft = editor.getByPlaceholder('解读内容——可修改、在末尾追加你的要求');
+    const draft = sample.tab === 'content' ? card.getByRole('textbox',{name:'在卡片中修改解读'}) : editor.getByPlaceholder('解读内容——可修改、在末尾追加你的要求');
     assert((await draft.inputValue()).includes(sample.marker));
     await draft.fill((await draft.inputValue()) + '；教师复核后采用');
     if (sample.tab === 'style') {
@@ -313,7 +313,11 @@ async function verifyReferenceFileUploads(page, editor, imageFolder) {
       await editor.getByRole('button', { name: '退出全屏', exact: true }).click();
       assert((await draft.inputValue()).includes('教师复核后采用'));
     }
-    await editor.getByRole('button', { name: /确认为正式参考/ }).click();
+    if (sample.tab === 'content') {
+      await card.getByText('查看原文与出处').click();
+      assert((await card.innerText()).includes('原文标识 REF-TXT-319'));
+      await card.getByRole('button',{name:'确认加入内容素材'}).click();
+    } else await editor.getByRole('button', { name: /确认为正式参考/ }).click();
     await card.getByText('已确认的解读（生成时注入）：', { exact: true }).waitFor();
   }
   await editor.getByRole('button', { name: '关闭', exact: true }).click();
