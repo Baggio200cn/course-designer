@@ -51,8 +51,8 @@ export const stageName = (s) => STAGE_NAME[s] || s || '';
 export function activityText(activity) {
   if (!activity) return '';
   switch (activity.kind) {
-    case 'blueprint_gen': return 'AI 正在铺进度表和每节教学设计…';
-    case 'blueprint_revise': return 'AI 正在按你的话改教学设计…';
+    case 'blueprint_gen': return '正在准备教学进度表…';
+    case 'blueprint_revise': return activity.args?.generateMissing ? '正在生成所选课次的教学设计…' : '正在修改教学设计…';
     case 'sample': return 'AI 正在生成所选课次的教学材料（课件 → 讲稿 → 测验 → 作业 → 微课）…';
     case 'batch': return `AI 正在整课生成：${stageName(activity.stage)}…`;
     case 'rework': return `AI 正在重做${activity.args && activity.args.item ? `（${itemLabel(activity.args.item)}）` : ''}…`;

@@ -350,10 +350,10 @@ async function blueprintProblems(db, notebookId) {
   const out = [];
   for (const r of rows) {
     const ln = Number(r.session);
-    if (d.has(ln)) continue;
+    if (d.has(ln) && !d.get(ln).dirty && d.get(ln).status !== 'review_needed') continue;
     const draft = await latestArtifact(db, notebookId, 'design', ln);
     const why = draft && draft.metadata && draft.metadata.autoPath && draft.metadata.autoPath.reason;
-    out.push({ lessonNumber: ln, stage: 'design', status: draft ? 'pending' : 'missing', reason: why ? `复核未过（${why}）` : (draft ? '未确认' : '没生成出来') });
+    out.push({ lessonNumber: ln, stage: 'design', status: draft ? 'pending' : 'missing', reason: why ? `复核未过（${why}）` : (draft ? '未确认' : '尚未生成') });
   }
   return { rows, items: out };
 }
@@ -361,7 +361,7 @@ async function blueprintProblems(db, notebookId) {
 // ── 段体 ────────────────────────────────────────────────────────────────────
 async function blueprintGen(sctx) {
   const sx = await makeSx(sctx);
-  const r = await invokeHandlerWithEvent('v2:autoPathRun', childEvent(sx, 'extra', 'autopath'), { notebookId: sx.notebookId, target: 'ppt' });
+  const r = await invokeHandlerWithEvent('v2:autoPathRun', childEvent(sx, 'extra', 'autopath'), { notebookId: sx.notebookId, target: 'design' });
   if (!r || r.success === false) return { ok: false, error: `蓝图铺路失败：${(r && r.error) || (r && r.data && r.data.error) || '未知'}` };
   const { rows, items: raw } = await blueprintProblems(sx.db, sx.notebookId);
   // 铺路没生成出来的节：把目标直达记下的失败原因带给老师（原来只说"没生成出来"）
@@ -382,17 +382,33 @@ async function blueprintRevise(sctx) {
   const args = (sctx.activity && sctx.activity.args) || {};
   let lessons = (Array.isArray(args.lessonNumbers) ? args.lessonNumbers : (args.lessonNumber ? [args.lessonNumber] : [])).map(Number).filter((n) => n > 0);
   if (!lessons.length) lessons = (await blueprintProblems(sx.db, sx.notebookId)).items.map((x) => x.lessonNumber);
-  const notes = [];
+  const failures = { ...(sx.cp.extra?.lessonFailures || {}) };
   const done = new Set(((sx.cp.extra || {}).revised || []).map(Number));
+  const existing = args.generateMissing ? await ap().confirmedByLesson(sx.db, sx.notebookId, 'design') : new Map();
   for (const ln of lessons) {
     if (done.has(ln)) continue;
     if (sx.isCancelled()) return { ok: false, error: 'cancelled' };
-    const r = await redoDesign(sx, ln, args.text);
-    if (!r.ok) notes.push(r.error);
-    done.add(ln); sx.cp.extra = { ...(sx.cp.extra || {}), revised: [...done] }; await sx.saveCp();
+    try {
+      const design = existing.get(ln);
+      if (design && !design.dirty && design.status !== 'review_needed') {
+        const nb = await sx.db.getNotebookById(sx.notebookId);
+        require('../services/teaching-plan-contract.service').readLessonBlueprint(await sx.db.listArtifacts({ notebookId: sx.notebookId }), nb?.courseMaterials || [], ln);
+      } else {
+        const result = await redoDesign(sx, ln, args.text);
+        if (!result.ok) failures[ln] = result.error;
+      }
+    } catch (error) { failures[ln] = error.message; }
+    done.add(ln);
+    sx.cp.extra = { ...(sx.cp.extra || {}), revised: [...done], lessonFailures: failures };
+    await sx.saveCp();
   }
   const { items } = await blueprintProblems(sx.db, sx.notebookId);
-  return { ok: true, summary: `改了第 ${lessons.join('、')} 节${notes.length ? '；' + notes.join('；') : ''}`, patch: { requiredActionItems: items } };
+  for (const [id, reason] of Object.entries(failures)) {
+    const entry = items.find(item => item.lessonNumber === Number(id));
+    if (entry) entry.reason = reason;
+    else items.push({ lessonNumber: Number(id), stage: 'design', status: 'failed', reason });
+  }
+  return { ok: true, summary: `本轮处理 ${lessons.length} 节，${Object.keys(failures).length} 节待处理`, patch: { requiredActionItems: items } };
 }
 
 /** 样章 / 重做共用：对一节按环节顺序跑 stages（上游没确认的环节判受阻并说清，不硬跑） */

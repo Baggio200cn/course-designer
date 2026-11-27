@@ -424,6 +424,10 @@ function register(ipcMain, getDeps) {
         const data = await require('../../services/schedule-lesson-edit.service').editLesson(db, { notebookId, artifactId, lessonEdit: payload.lessonEdit });
         return { success: true, data };
       }
+      if (payload.sourceReview) {
+        const data = await require('../../services/blueprint-source-review.service').reviewSources(db, { notebookId, artifactId, sourceReview: payload.sourceReview });
+        return { success: true, data };
+      }
       if (!schedule || typeof schedule !== 'object') {
         return { success: false, error: 'schedule 内容为空或非对象' };
       }
@@ -617,7 +621,7 @@ function register(ipcMain, getDeps) {
       const confirm = async () => {
         if (current?.content?.teachingPlan) {
           const notebook = await db.getNotebookById(notebookId);
-          teachingPlan.bindToSchedule(notebook.courseMaterials || [], current.content, current.content.teachingPlan);
+          require('../../services/blueprint-source-review.service').validateCourse(current,notebook.courseMaterials || []);
         }
         await markHomework();
         if (lessonEditPending && (scopedLessons === null || scopedLessons.length)) {

@@ -152,7 +152,13 @@ async function computeFacts(db, tenant, flow, action, args) {
     } else {
       const rows = await ap.scheduleRows(db, nbId);
       const d = await ap.confirmedByLesson(db, nbId, 'design');
-      f.blueprintReady = rows.length > 0 && rows.every((r) => d.has(Number(r.session)));
+      const ln = Number(args.sampleLesson || flow.sampleLesson);
+      const design = d.get(ln);
+      f.blueprintReady = rows.some(row => Number(row.session) === ln) && !!design && !design.dirty && design.status !== 'review_needed';
+      if (f.blueprintReady) {
+        const notebook = await db.getNotebookById(nbId);
+        require('../../services/teaching-plan-contract.service').readLessonBlueprint(await db.listArtifacts({ notebookId: nbId }), notebook?.courseMaterials || [], ln);
+      }
     }
   }
   if (action === 'approveSample') {
@@ -184,7 +190,7 @@ function extraPatchFor(flow, action, args, ctx = null) {
     out.plan = plan;
   }
   if (action === 'confirmBlueprint' && Number(args.sampleLesson) > 0) out.sampleLesson = Number(args.sampleLesson);
-  if (action === 'reviseBlueprint') out.activityArgs = { text: String(args.text || '').slice(0, 1000), lessonNumbers: (Array.isArray(args.lessonNumbers) ? args.lessonNumbers : (args.lessonNumber ? [args.lessonNumber] : [])).map(Number).filter((n) => n > 0) };
+  if (action === 'reviseBlueprint') out.activityArgs = { ...(args.generateMissing === true ? { generateMissing: true } : {}), text: String(args.text || '').slice(0, 1000), lessonNumbers: (Array.isArray(args.lessonNumbers) ? args.lessonNumbers : (args.lessonNumber ? [args.lessonNumber] : [])).map(Number).filter((n) => n > 0) };
   if (action === 'steer') out.activityArgs = { item: String(args.item || ''), text: String((ctx && ctx.steerText) || '').slice(0, 1000) };   // D2：设计重做的 teacherInstruction = 与偏好同一句
   // proposePrefs / recordPreference：老师原话记进 flow.segments.prefsLog（审计留痕；偏好本身在 notebook.teacherPrefs，见 D1 / D2）
   const own = String(action === 'steer' && args.note !== undefined ? args.note : (args.reason || args.text || '')).trim();
@@ -390,6 +396,13 @@ function register(ipcMain, getDeps) {
       if (!flow) return { success: false, code: 'NOT_FOUND', error: '会话不存在（或不属于本账号）' };
       if (flow.rev !== rev) return errOut(new FlowError('REV_CONFLICT', '会话已被别处更新，请刷新后再操作', { flow }));
       const { db } = getDeps();
+      if (action === 'reviseBlueprint' && args.generateMissing === true) {
+        const valid = new Set((await ap.scheduleRows(db, flow.notebookId)).map(row => Number(row.session)));
+        if (!Array.isArray(args.lessonNumbers) || !args.lessonNumbers.length || args.lessonNumbers.some(n => !Number.isSafeInteger(n) || !valid.has(n))) {
+          return { success: false, code: 'BAD_REQUEST', error: '请勾选当前进度表中的课次。' };
+        }
+        args.lessonNumbers = [...new Set(args.lessonNumbers)];
+      }
       // 样章节默认 = 进度表最小节次（从数据推出，老师可改）
       if (action === 'confirmBlueprint' && !(Number(args.sampleLesson) > 0) && !(Number(flow.sampleLesson) > 0)) {
         const rows = await ap.scheduleRows(db, flow.notebookId);
@@ -475,7 +488,7 @@ function register(ipcMain, getDeps) {
       }
       // 蓝图确认：进度表与全部设计只翻 reviewed（老师看过蓝图 = 复核过；不翻 confirmed、不走 confirmX，下游不标脏）
       if (action === 'confirmBlueprint' && !flow.plan?.firstLessonOnly) {
-        for (const st of ['schedule', 'design']) await invokeHandler('v2:autoPathMarkReviewed', { notebookId: flow.notebookId, stage: st });
+        for (const st of ['schedule', 'design']) await invokeHandler('v2:autoPathMarkReviewed', { notebookId: flow.notebookId, stage: st, ...(st === 'design' ? { lessonNumber: Number(args.sampleLesson || flow.sampleLesson) } : {}) });
         executed.push('markReviewed');
       }
       let report = null;

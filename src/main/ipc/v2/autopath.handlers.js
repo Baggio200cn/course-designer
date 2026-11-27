@@ -21,7 +21,7 @@ const { checkPptReferenceGate, persistedPptTemplateKey, GATE_CODE } = require('.
 const { hoursBlockers, lessonHoursMissingText } = require('../../v2/intake-blockers');   // 2026-09-29 缺项文案唯一出处（课程会话开课检查同源）
 const flowStore = require('../../jobs/flow-store');   // 2026-09-29 课程会话 B1：同课被会话托管时不接目标直达
 
-const ALLOWED_TARGETS = ['ppt', 'lecture', 'quiz', 'homework', 'video'];
+const ALLOWED_TARGETS = ['design', 'ppt', 'lecture', 'quiz', 'homework', 'video'];
 // 粗估：每节调用次数 / 分钟（写进 UI 的"预计"，不是承诺）
 const EST = { schedule: { calls: 1, minutes: 1.0 }, design: { calls: 1, minutes: 0.8 }, ppt: { calls: 1, minutes: 1.5 }, lecture: { calls: 3, minutes: 2.0 } };
 const JOBS = new Map();   // notebookId → job（JSON 账本模式的进程内旧路；Postgres 模式走 global.__yukeJobs 的 jobs 表）

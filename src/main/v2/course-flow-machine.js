@@ -55,7 +55,7 @@ const GUARDS = {
   isLastStage: { pure: (flow) => stageIndexOf(flow) + 1 >= batchStagesOf(flow).length, msg: '还有下一个环节' },
   hasResumeTo: { pure: (flow) => STATES.includes(flow.resumeTo) && !TERMINAL.includes(flow.resumeTo) && !['paused', 'failed'].includes(flow.resumeTo), msg: '不知道从哪一步继续（resume_to 缺失）' },
   intakeOk: { fact: true, msg: '开课信息还没齐（见缺项清单）' },
-  blueprintReady: { fact: true, msg: '进度表与每节教学设计还没全部确认（复核不通过的节要逐节处理）' },
+  blueprintReady: { fact: true, msg: '请先完成并确认所选课次的教学设计。' },
   sampleComplete: { fact: true, msg: '这节课的教学材料还未齐全' },
   failuresHandled: { fact: true, msg: '这节课还有待修改的材料' },
   creditEnough: { fact: true, msg: '学校额度不够跑完整课' },

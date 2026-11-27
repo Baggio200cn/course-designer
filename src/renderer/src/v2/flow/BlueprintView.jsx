@@ -8,6 +8,7 @@ import VisualSampleReviewPanel from '../workbench/VisualSampleReviewPanel';
  * 开样章前的待补项（课件参考三类 / 进度表作业次数）从开课检查同一个通道读，给直达按钮——样章课件会在参考闸门处停下（fix_refs）。
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import LessonSourceReview from './LessonSourceReview';
 import BlueprintLessonCard from './BlueprintLessonCard';
 import { actionItemText } from './flow-labels';
 
@@ -41,6 +42,7 @@ export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSche
   const [data, setData] = useState({ rows: [], designs: new Map(), loaded: false });
   const [check, setCheck] = useState(null);
   const [allText, setAllText] = useState('');
+  const [selection, setSelection] = useState(null);
   const [sample, setSample] = useState(Number(flow.sampleLesson) || 0);
   const [err, setErr] = useState('');
   const reload = useCallback(async () => {
@@ -57,7 +59,18 @@ export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSche
     return m;
   }, [flow.requiredAction]);
   const todo = check ? (check.items || []).filter((i) => i.blocking === false && !i.ok) : [];
-  const allConfirmed = lessons.length > 0 && lessons.every((ln) => isConfirmed(data.designs.get(ln)));
+  const selected = selection === null ? lessons.slice(0, 1) : lessons.filter(ln => selection.includes(ln));
+  const designReady = ln => {
+    const design = data.designs.get(ln);
+    return isConfirmed(design) && !design.dirty && design.status !== 'review_needed';
+  };
+  const generate = async lessonNumbers => {
+    setErr('');
+    try {
+      const result = await act('reviseBlueprint', { lessonNumbers, generateMissing: true });
+      if (!result?.success) throw new Error(result?.error || '未能开始制作，请重试。');
+    } catch (error) { setErr(error.message); }
+  };
   const running = Boolean(flow.activity);
   const revise = (text, lessonNumbers) => act('reviseBlueprint', { text, lessonNumbers });
   const confirm = async () => {
@@ -68,8 +81,14 @@ export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSche
   const [confirmingEdits, setConfirmingEdits] = useState(false);
   const cards = (<><div className="flow-cards" data-testid="flow-bp-cards">
         {data.rows.map((row) => (
-          <BlueprintLessonCard key={row.session} api={api} notebookId={notebookId} artifactId={data.schedule?.id} row={row} design={data.designs.get(Number(row.session)) || null}
+          <div key={row.session} className="flow-lesson-choice">
+            {!flow.plan?.firstLessonOnly && <label className="flow-lesson-check"><input type="checkbox" aria-label={`选择第 ${row.session} 节`} checked={selected.includes(Number(row.session))} onChange={e => setSelection(e.target.checked ? [...selected, Number(row.session)] : selected.filter(n => n !== Number(row.session)))} /> 选择第 {row.session} 节</label>}
+          <BlueprintLessonCard api={api} notebookId={notebookId} artifactId={data.schedule?.id} row={row} design={data.designs.get(Number(row.session)) || null}
             problem={problems.get(Number(row.session)) || ''} busy={busy || running} onRevise={revise} onSaved={reload} />
+          <div className="flow-actions">
+            {data.schedule?.content?.teachingPlan && <LessonSourceReview api={api} notebookId={notebookId} artifactId={data.schedule.id} session={Number(row.session)} onSaved={reload} busy={busy || running} />}
+            {!flow.plan?.firstLessonOnly && problems.has(Number(row.session)) && <button type="button" className="wb-btn sm" disabled={busy || running || !!data.editVersion} onClick={() => generate([Number(row.session)])}>重新生成本节</button>}
+          </div></div>
         ))}
       </div>
       {data.editVersion && <div className="flow-actions">
@@ -115,17 +134,25 @@ export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSche
         <button type="button" className="wb-btn sm" disabled={busy || running || !allText.trim() || !lessons.length} onClick={async () => { const r = await revise(allText.trim(), lessons); if (r && r.success) setAllText(''); else if (r) setErr(r.error || '没登记上'); }} data-testid="flow-bp-say-all-go">改全部</button>
       </div>
       {!data.loaded ? <div className="flow-hint">读取蓝图…</div> : (!lessons.length ? <div className="flow-hint">{running ? 'AI 正在排进度表…' : '还没有进度表'}</div> : null)}
+      <div className="flow-actions">
+        <label><input type="checkbox" aria-label="全选" checked={lessons.length > 0 && selected.length === lessons.length}
+          ref={el => { if (el) el.indeterminate = selected.length > 0 && selected.length < lessons.length; }}
+          onChange={e => setSelection(e.target.checked ? lessons : [])} /> 全选</label>
+        <button type="button" className="wb-btn primary" disabled={busy || running || !!data.editVersion || !selected.length}
+          onClick={() => generate(selected)}>生成所选 {selected.length} 节的教学设计</button>
+        {running && <span role="status">正在处理课次，完成后可在各节卡片查看。</span>}
+      </div>
       {cards}
       <div className="flow-actions flow-actions--sticky">
         <label className="flow-field flow-field--inline">
-          <span>先制作第</span>
+          <span>继续制作第</span>
           <select value={sample || ''} onChange={(e) => setSample(Number(e.target.value))} data-testid="flow-bp-sample">
             {lessons.map((ln) => <option key={ln} value={ln}>{ln}</option>)}
           </select>
           <span>节</span>
         </label>
-        <button type="button" className="wb-btn primary" disabled={busy || running || !!data.editVersion || !allConfirmed || !(sample > 0)} onClick={confirm} data-testid="flow-bp-confirm">确认蓝图，制作所选课次</button>
-        <span className="flow-hint">{running ? '' : (allConfirmed ? '先生成这节课的教学材料，供你审核内容。' : '请先确认每节课的教学设计。生成失败的课次可以单独重试。')}</span>
+        <button type="button" className="wb-btn primary" disabled={busy || running || !!data.editVersion || !designReady(sample) || !(sample > 0)} onClick={confirm} data-testid="flow-bp-confirm">确认蓝图，制作所选课次</button>
+        <span className="flow-hint">{running ? '' : (designReady(sample) ? '将按本节已确认的教学设计制作配套材料。' : '请先生成并确认这一节的教学设计。')}</span>
       </div>
     </section>
   );
