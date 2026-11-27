@@ -1,13 +1,5 @@
-/**
- * BlueprintLessonCard.jsx — 课程蓝图里的一节（2026-09-29 课程会话重构 B3）
- *
- * 行级小组件：教学目标（知识 / 技能 / 素养）、教学环节名与分钟、授课方式。本地草稿，失焦才提交——
- *   提交走现有 v2:saveDesign（原地更新这一份）→ v2:confirmDesign（老师亲手改过即老师确认，与高级模式「保存 → 确认」同一对 handler）。
- * 「一句话改这节」= v2:courseFlowAct reviseBlueprint{text, lessonNumbers:[本节]}（AI 带着这句话重做本节设计，复核通过才自动确认）。
- */
 import React, { useEffect, useMemo, useState } from 'react';
 
-import LessonBlueprintEditor from './LessonBlueprintEditor';
 
 const OBJ_KEYS = [['knowledge', '知识'], ['skill', '技能'], ['emotion', '素养']];
 const SEP = /[；;\n]+/;
@@ -55,40 +47,47 @@ export function applyDraft(design, draft) {
   return d;
 }
 
-export default function BlueprintLessonCard({ api, notebookId, artifactId, row, design, problem, busy, onRevise, onSaved }) {
+export default function BlueprintLessonCard({ api, notebookId, row, design, problem, busy, onSaved, onContinue, onEditing }) {
   const ln = Number(row.session);
   const base = useMemo(() => draftOf(design && design.content), [design]);
   const [draft, setDraft] = useState(base);
   const [tip, setTip] = useState('');
-  const [text, setText] = useState('');
-  useEffect(() => { setDraft(base); }, [base]);
+  const [saving, setSaving] = useState(false);
   const dirty = JSON.stringify(draft) !== JSON.stringify(base);
-  const commit = async () => {
-    if (!design || !dirty) return;
-    setTip('保存中…');
-    const next = applyDraft(design.content, draft);
-    const s = await api.saveDesignV2({ notebookId, artifactId: design.id, design: next }).catch((e) => ({ success: false, error: e.message }));
-    if (!s?.success) { setTip(`保存失败：${s?.error || '未知'}`); return; }
-    const c = await api.confirmDesignV2({ notebookId, artifactId: design.id }).catch((e) => ({ success: false, error: e.message }));
-    setTip(c?.success ? '✅ 已保存并确认' : `已保存，确认失败：${c?.error || '未知'}`);
-    if (onSaved) onSaved();
+  const ready = design?.confirmed && ['confirmed','exported'].includes(design.status) && !design.dirty;
+  useEffect(() => { setDraft(base); }, [base]);
+  useEffect(() => { onEditing?.(dirty || saving); return () => onEditing?.(false); }, [dirty, saving, onEditing]);
+  const save = async confirm => {
+    if (!design || saving || busy) return;
+    setSaving(true);
+    setTip('');
+    try {
+      if (dirty) {
+        const r = await api.saveDesignV2({ notebookId, artifactId: design.id, design: applyDraft(design.content, draft) });
+        if (!r?.success) throw Error(r?.error || '保存失败');
+      }
+      if (confirm) {
+        const r = await api.confirmDesignV2({ notebookId, artifactId: design.id });
+        if (!r?.success) throw Error(r?.error || '确认失败');
+      }
+      await onSaved?.();
+      setTip(confirm ? '老师已确认本节教学设计' : '草稿已保存');
+    } catch (e) { setTip(e.message || '操作失败，请重试'); }
+    finally { setSaving(false); }
   };
-  // 失焦：焦点离开整张卡片才提交（卡片内部换输入框不提交）
-  const onBlurCard = (e) => { if (!e.currentTarget.contains(e.relatedTarget)) commit(); };
   const total = draft.phases.reduce((s, p) => s + (Number(p.minutes) || 0), 0);
   const topic = row.content || row.topic || (design && design.content && design.content.lessonMeta && design.content.lessonMeta.topic) || '';
   return (
-    <article className={`flow-card${problem ? ' has-problem' : ''}`} data-testid={`flow-bp-card-${ln}`} data-lesson={ln} onBlur={onBlurCard}>
+    <article className={`flow-card${problem ? ' has-problem' : ''}`} data-testid={`flow-bp-card-${ln}`} data-lesson={ln}>
       <header className="flow-card-head">
         <span className="flow-card-n">第 {ln} 节</span>
         <strong className="flow-card-title" title={topic}>{topic || '（进度表没写主题）'}</strong>
         <span className="flow-card-meta">{row.hours ? `${row.hours} 学时` : '缺学时'}{row.homework ? ` · 作业 ${row.homework} 次` : ' · 缺作业次数'}</span>
-        {design ? <span className={`flow-badge ${design.confirmed ? 'is-ok' : 'is-todo'}`}>{design.confirmed ? '设计已确认' : '设计待处理'}</span> : <span className="flow-badge is-missing">教学设计尚未生成</span>}
+        {design ? <span className={`flow-badge ${ready ? 'is-ok' : 'is-todo'}`}>{ready ? '设计已确认' : '设计待确认'}</span> : <span className="flow-badge is-missing">教学设计尚未生成</span>}
       </header>
-      <LessonBlueprintEditor api={api} notebookId={notebookId} artifactId={artifactId} session={ln} busy={busy} onSaved={onSaved} />
       {problem ? <div className="flow-card-problem" data-testid={`flow-bp-problem-${ln}`}>{problem}</div> : null}
       {design ? (
-        <div className="flow-card-body">
+        <fieldset className="flow-card-body" disabled={busy || saving}>
           <div className="flow-card-sec">
             <div className="flow-card-sub">教学目标</div>
             {OBJ_KEYS.map(([k, label]) => (
@@ -113,14 +112,14 @@ export default function BlueprintLessonCard({ api, notebookId, artifactId, row, 
             <input value={draft.methods} onChange={(e) => setDraft((p) => ({ ...p, methods: e.target.value }))} data-testid={`flow-bp-methods-${ln}`} placeholder="如：讲授法、案例教学、任务驱动" />
           </label>
           <div className="flow-card-foot">
-            <span className="flow-hint" data-testid={`flow-bp-tip-${ln}`}>{dirty ? '有改动，离开这张卡片自动保存' : tip}</span>
+            <span className="flow-hint" role="status" data-testid={`flow-bp-tip-${ln}`}>{tip || (dirty ? '有未保存的修改' : '')}</span>
+            {dirty && <button type="button" className="wb-btn sm" onClick={() => setDraft(base)}>撤销修改</button>}
+            {dirty && <button type="button" className="wb-btn sm" onClick={() => save(false)}>保存草稿</button>}
+            {(!ready || dirty) && <button type="button" className="wb-btn primary" onClick={() => save(true)}>确认本节教学设计</button>}
+            {ready && !dirty && <button type="button" className="wb-btn primary" onClick={() => onContinue(ln)} data-testid={`flow-bp-continue-${ln}`}>进入第 {ln} 节配套材料</button>}
           </div>
-        </div>
+        </fieldset>
       ) : null}
-      <div className="flow-card-say">
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="一句话改这节，例如：实操环节改成小组对比两家门店陈列" data-testid={`flow-bp-say-${ln}`} />
-        <button type="button" className="wb-btn sm" disabled={busy || !text.trim()} onClick={async () => { const r = await onRevise(text.trim(), [ln]); if (r && r.success) setText(''); }} data-testid={`flow-bp-say-go-${ln}`}>改这节</button>
-      </div>
     </article>
   );
 }

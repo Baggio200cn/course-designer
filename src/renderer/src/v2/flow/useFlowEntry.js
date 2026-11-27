@@ -46,5 +46,19 @@ export function useFlowEntry({ api, notebookId, notebook }) {
     return r;
   }, [api, notebookId, cf]);
 
-  return { pilot, view, hosted, flow: cf.flow, cf, advanced, setAdvanced, open };
+  const enterDesignFromBlueprint = useCallback(async confirmed => {
+    if (!confirmed?.id || !confirmed?.version) throw Error('请重新读取已确认蓝图后进入教学设计。');
+    const identity = { artifactId:confirmed.id, version:confirmed.version };
+    const openedFlow = await open(notebookId, { teacherBlueprint:identity });
+    if (!openedFlow?.success) throw Error(openedFlow?.error || '教学设计工作台未打开，请重试。');
+    const flow = openedFlow.data.flow;
+    if (flow.plan?.blueprintApproval?.version !== confirmed.version) {
+      const result = await api.courseFlowActV2({ flowId:flow.id, rev:flow.rev, action:'approveCourseBlueprint',
+        args:{...identity, courseDesign:true} });
+      if (!result?.success) throw Error(result?.error || '蓝图未交给教学设计，请重试。');
+    }
+    await cf.refresh();
+  }, [api,notebookId,open,cf]);
+
+  return { pilot, view, hosted, flow: cf.flow, cf, advanced, setAdvanced, open, enterDesignFromBlueprint };
 }

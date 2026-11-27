@@ -321,7 +321,7 @@ async function runImages(sx, ln) {
 }
 
 /** 教学设计重做（蓝图一句话改 / steer 设计）：generateDesign{teacherInstruction} → 复核 → 只确认 ok → 打标 */
-async function redoDesign(sx, ln, instruction) {
+async function redoDesign(sx, ln, instruction, { draftOnly = false } = {}) {
   const { db, notebookId } = sx;
   const rows = await ap().scheduleRows(db, notebookId);
   const row = rows.find((r) => Number(r.session) === Number(ln));
@@ -336,6 +336,10 @@ async function redoDesign(sx, ln, instruction) {
   if (!it || it.status !== 'ok') {
     await tag(db, artifactId, sx, { pendingConfirm: true, reason: it ? `复核 ${it.status}` : '复核没有结论' });
     return { ok: false, pending: true, error: `第 ${ln} 节教学设计复核未过（${it ? it.status : '无结论'}），没有自动确认` };
+  }
+  if (draftOnly) {
+    await tag(db, artifactId, sx, { pendingConfirm: true });
+    return { ok: true, pending: true, artifactId };
   }
   const c = await invokeHandler('v2:confirmDesign', { notebookId, artifactId });
   if (!c || !c.success) { await tag(db, artifactId, sx, { pendingConfirm: true, reason: '确认失败' }); return { ok: false, error: `确认失败：${(c && c.error) || '未知'}` }; }
@@ -394,7 +398,11 @@ async function blueprintRevise(sctx) {
         const nb = await sx.db.getNotebookById(sx.notebookId);
         require('../services/teaching-plan-contract.service').readLessonBlueprint(await sx.db.listArtifacts({ notebookId: sx.notebookId }), nb?.courseMaterials || [], ln);
       } else {
-        const result = await redoDesign(sx, ln, args.text);
+        const approval = sx.flow.plan?.blueprintApproval;
+        if (approval && !(await require('../services/course-blueprint-approval.service').effectiveFlow(sx.db,sx.flow)).plan?.blueprintApproval) {
+          throw Error('课程蓝图已经变更，请重新确认后生成教学设计。');
+        }
+        const result = await redoDesign(sx, ln, args.text, {draftOnly:Boolean(approval)});
         if (!result.ok) failures[ln] = result.error;
       }
     } catch (error) { failures[ln] = error.message; }

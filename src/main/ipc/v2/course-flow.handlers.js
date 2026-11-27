@@ -37,6 +37,7 @@ const feedback = require('../../services/teacher-feedback-store.service');
 const { invokeHandler } = require('../_invoke');
 
 const { FlowError } = flowStore;
+const blueprintApproval = require('../../services/course-blueprint-approval.service');
 
 function need() {
   const ja = global.__yukeJobs && global.__yukeJobs.enabled ? global.__yukeJobs : null;
@@ -121,7 +122,13 @@ async function bootstrap(db, notebookId, plan, args) {
   const lessons = rows.map((r) => Number(r.session));
   const by = {};
   for (const st of plan.stages) by[st] = await ap.confirmedByLesson(db, notebookId, st);
-  if (!by.design || !lessons.every((ln) => by.design.has(ln))) return intakeState;
+  if (!by.design || !lessons.every((ln) => by.design.has(ln))) {
+    const latest = require('../../services/teaching-plan-contract.service').latestBlueprint(await db.listArtifacts({notebookId}));
+    if (latest?.content?.teachingPlan && latest.confirmed && !latest.dirty) {
+      return {status:'blueprint_pending',requiredAction:{kind:'confirm_blueprint',items:[]},sampleLesson:null,reason:'已有整课蓝图，等教师核准后进入教学设计'};
+    }
+    return intakeState;
+  }
   const complete = lessons.filter((ln) => plan.stages.every((st) => by[st] && by[st].has(ln)));
   const picked = Number(args.sampleLesson) > 0 ? Number(args.sampleLesson) : null;
   if (complete.length === lessons.length) return { status: 'acceptance', requiredAction: { kind: 'accept', items: [] }, sampleLesson: picked || complete[0] || null, reason: '每节 6 件都已确认 → 验收' };
@@ -142,8 +149,8 @@ async function computeFacts(db, tenant, flow, action, args) {
   const plan = flow.plan || defaultPlan();
   const stages = Array.isArray(plan.stages) ? plan.stages : machine.DEFAULT_STAGES.slice();
   if (action === 'submitIntake') { const ic = await intakeCheck(db, nbId, { plan, args }); f.intakeOk = ic.ok; f._intake = ic; }
-  if (action === 'confirmBlueprint') {
-    if (plan.firstLessonOnly) {
+  if (action === 'confirmBlueprint' || action === 'openMaterialsWorkspace') {
+    if (plan.firstLessonOnly && action === 'confirmBlueprint') {
       const notebook = await db.getNotebookById(nbId);
       const basis = require('../../services/teaching-plan-contract.service')
         .readLessonBlueprint(await db.listArtifacts({ notebookId: nbId }), notebook?.courseMaterials || [], 1);
@@ -189,7 +196,7 @@ function extraPatchFor(flow, action, args, ctx = null) {
     plan.intake = { ...obj(plan.intake), ...(args.noMaterials !== undefined ? { noMaterials: args.noMaterials === true } : {}), ...(args.specialRequirements !== undefined ? { specialRequirements: String(args.specialRequirements || '').slice(0, 2000) } : {}) };
     out.plan = plan;
   }
-  if (action === 'confirmBlueprint' && Number(args.sampleLesson) > 0) out.sampleLesson = Number(args.sampleLesson);
+  if (['confirmBlueprint','openMaterialsWorkspace'].includes(action) && Number(args.sampleLesson) > 0) out.sampleLesson = Number(args.sampleLesson);
   if (action === 'reviseBlueprint') out.activityArgs = { ...(args.generateMissing === true ? { generateMissing: true } : {}), text: String(args.text || '').slice(0, 1000), lessonNumbers: (Array.isArray(args.lessonNumbers) ? args.lessonNumbers : (args.lessonNumber ? [args.lessonNumber] : [])).map(Number).filter((n) => n > 0) };
   if (action === 'steer') out.activityArgs = { item: String(args.item || ''), text: String((ctx && ctx.steerText) || '').slice(0, 1000) };   // D2：设计重做的 teacherInstruction = 与偏好同一句
   // proposePrefs / recordPreference：老师原话记进 flow.segments.prefsLog（审计留痕；偏好本身在 notebook.teacherPrefs，见 D1 / D2）
@@ -315,6 +322,7 @@ function register(ipcMain, getDeps) {
       }
       let flow = flowId ? await flowStore.get(flowId, tenant) : await flowStore.latest(tenant, notebookId);
       if (!flow) return { success: true, data: { flow: null, pilot } };
+      flow = await blueprintApproval.effectiveFlow(getDeps().db,flow);
       let healed = null;
       if (flow.activity && machine.HOSTING_STATES.includes(flow.status)) {
         const h = await flowStore.heal(tenant, flow.id);
@@ -354,12 +362,14 @@ function register(ipcMain, getDeps) {
       if (!nbRow) return { success: false, code: 'NOT_FOUND', error: '课程不存在' };
       // B3 试点：只有白名单租户能新开会话、把课程标成 flowMode='flow'（服务器判，不信前端）
       const pilot = pilotOf(tenant);
-      if (!pilot.allowed) return { success: false, code: 'FLOW_NOT_PILOT', noRetry: true, error: pilot.reason };
+      const directEntry = payload.args?.teacherBlueprint;
+      if (directEntry) await blueprintApproval.validateEntry(db,notebookId,directEntry);
+      if (!pilot.allowed && !directEntry) return { success: false, code: 'FLOW_NOT_PILOT', noRetry: true, error: pilot.reason };
       const live = await flowStore.getLive(tenant, notebookId);
-      if (live) return { success: true, data: { flow: live, reused: true, allowed: machine.allowedEvents(live) } };
+      if (live) return { success: true, data: { flow: await blueprintApproval.effectiveFlow(db,live), reused: true, allowed: machine.allowedEvents(live) } };
       const args = obj(payload.args);
       const plan = defaultPlan(args);
-      const b = await bootstrap(db, notebookId, plan, args);
+      const b = directEntry ? {status:'blueprint_pending',requiredAction:{kind:'confirm_blueprint',items:[]},sampleLesson:null,reason:'对话蓝图交给教学设计'} : await bootstrap(db, notebookId, plan, args);
       if (nbRow.flowMode !== 'flow') await db.updateNotebook(notebookId, { flowMode: 'flow' });
       // B3：现有课程 bootstrap 直接落到验收 → 当场算一次 outcome（与 T11 同一个 computeOutcome），验收页才有红黄绿可看
       const outcome = b.status === 'acceptance' ? await segments.computeOutcome(db, { notebookId, plan, segments: {} }) : null;
@@ -396,6 +406,24 @@ function register(ipcMain, getDeps) {
       if (!flow) return { success: false, code: 'NOT_FOUND', error: '会话不存在（或不属于本账号）' };
       if (flow.rev !== rev) return errOut(new FlowError('REV_CONFLICT', '会话已被别处更新，请刷新后再操作', { flow }));
       const { db } = getDeps();
+      if (['returnToDesign','openAcceptance'].includes(action) && !Object.hasOwn(flow.plan || {}, 'blueprintApproval')) {
+        return errOut(new FlowError('BAD_TRANSITION','该入口仅适用于教师分阶段确认的制作流程。'));
+      }
+      if (['returnToDesign','openAcceptance'].includes(action)) {
+        const job = await ja.latest({notebookId:flow.notebookId,channel:'v2:batchRun',stage:'lesson_materials',live:true});
+        if (job) return {success:false,code:'MATERIALS_RUNNING',error:'课次材料任务 #' + job.id + ' 仍在制作，请在当前工作台查看进度，完成后再切换。',data:{jobId:job.id}};
+      }
+      if (action === 'approveCourseBlueprint' || action === 'reopenCourseBlueprint') {
+        const out = await blueprintApproval.act(db,tenant,flow,action,args,rev);
+        return {success:true,data:{flow:out.flow,job:null,transition:{rule:out.transition.rule,from:out.transition.from,to:out.transition.to},allowed:machine.allowedEvents(out.flow)}};
+      }
+      if (action === 'openMaterialsWorkspace' || (['reviseBlueprint','confirmBlueprint'].includes(action) && !flow.plan?.firstLessonOnly)) {
+        const latest = require('../../services/teaching-plan-contract.service').latestBlueprint(await db.listArtifacts({notebookId:flow.notebookId}));
+        if ((action === 'openMaterialsWorkspace' || latest?.content?.teachingPlan || Object.hasOwn(flow.plan || {}, 'blueprintApproval')) &&
+            !(await blueprintApproval.effectiveFlow(db,flow)).plan?.blueprintApproval) {
+          return errOut(new FlowError('BLUEPRINT_APPROVAL_REQUIRED','请先在课程蓝图中核准当前版本，再进行教学设计。'));
+        }
+      }
       if (action === 'reviseBlueprint' && args.generateMissing === true) {
         const valid = new Set((await ap.scheduleRows(db, flow.notebookId)).map(row => Number(row.session)));
         if (!Array.isArray(args.lessonNumbers) || !args.lessonNumbers.length || args.lessonNumbers.some(n => !Number.isSafeInteger(n) || !valid.has(n))) {

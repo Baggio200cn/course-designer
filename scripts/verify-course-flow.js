@@ -250,7 +250,7 @@ function deepFreeze(o) { if (o && typeof o === 'object' && !Object.isFrozen(o)) 
 async function partA() {
   console.log('\n═══ A 段 · 状态机（纯函数）═══\n');
   const T = machine.TRANSITIONS;
-  ok(T.length === 22 && machine.pairCount() === 39, `转移表 ${T.length} 条规则 / 展开 ${machine.pairCount()} 个（状态, 动作）对（含首课续跑和回蓝图）`);
+  ok(T.length === 27 && machine.pairCount() === 45, `转移表 ${T.length} 条规则 / 展开 ${machine.pairCount()} 个（状态, 动作）对（含首课续跑和回蓝图）`);
   // ① 合法全过
   const bad = [];
   for (const t of T) for (const from of t.from) {
@@ -279,7 +279,7 @@ async function partA() {
     const r = machine.transition(flowFixture(t, t.from[0]), t.event, { ...ALL_FACTS, [g]: false }, { item: 'L1:ppt', sampleLesson: 1 });
     if (r.ok || r.code !== 'GUARD_FAILED' || r.guard !== g) gBad.push(`${t.id}/${g}`);
   }
-  ok(gBad.length === 0 && gCount === 7, `事实守卫逐条置假 → GUARD_FAILED 且点名守卫（${gCount} 条；失败：${gBad.join(', ') || '无'}）`);
+  ok(gBad.length === 0 && gCount === 8, `事实守卫逐条置假 → GUARD_FAILED 且点名守卫（${gCount} 条；失败：${gBad.join(', ') || '无'}）`);
   const f0 = deepFreeze({ id: 1, status: 'intake', activity: null, plan: {}, cursor: null, reworkCounts: {}, rev: 0 });
   const r1 = machine.transition(f0, 'submitIntake', { intakeOk: true }, { now: 'N' });
   const r2 = machine.transition(f0, 'submitIntake', { intakeOk: true }, { now: 'N' });
@@ -687,6 +687,66 @@ async function partG() {
     };
     await firstDb.updateArtifact(schedule.id, { content: { ...schedule.content, schedule: rows, teachingPlan: plan } });
   });
+  const approvalCourse = await mkCourse(T, { name: '蓝图独立核准验收', rows: rows2(), context: true, refs: true });
+  const scheduleFor = async id => (await arts(T,id)).find(a => a.type === 'schedule_table');
+  const template = await scheduleFor(firstCourse.id);
+  const initial = await scheduleFor(approvalCourse.id);
+  const savePlan = async content => ctx.runAs({userId:T}, () => firstDb.updateArtifact(initial.id,{content}));
+  const book = await ctx.runAs({userId:T}, () => firstDb.getNotebookById(approvalCourse.id));
+  const originalContent = {...template.content, teachingPlan:{...template.content.teachingPlan,
+    sourceFingerprint:require('../src/main/services/course-material-write.service').fingerprint(book.courseMaterials || [])}};
+  await savePlan(originalContent);
+  const stamp = a => require('../src/main/services/artifact-revision.service').version(a);
+  const opened = (await call(T,'v2:courseFlowOpen',{notebookId:approvalCourse.id})).data.flow;
+  const approvalArgs = {artifactId:initial.id,version:stamp(await scheduleFor(approvalCourse.id))};
+  const denied = await act(T,opened,'reviseBlueprint',{generateMissing:true,lessonNumbers:[1]});
+  const wrong = await act(T,opened,'approveCourseBlueprint',{...approvalArgs,version:'stale'});
+  const approved = await act(T,opened,'approveCourseBlueprint',approvalArgs);
+  const readFlow = async () => (await call(T,'v2:courseFlowGet',{flowId:opened.id})).data;
+  const refreshed = await readFlow();
+  ok(opened.status === 'blueprint_pending' && denied.code === 'BLUEPRINT_APPROVAL_REQUIRED' &&
+    wrong.code === 'BLUEPRINT_CHANGED' && approved.success && approved.data.job === null && refreshed.liveJobs.length === 0 &&
+    refreshed.flow.plan.blueprintApproval.version === approvalArgs.version && refreshed.flow.plan.blueprintApproval.totalMinutes === 180,
+    '零教学设计可独立核准，拒绝过期版本与提前生成，刷新恢复确认且不产生任务');
+  const reopened = await act(T,refreshed.flow,'reopenCourseBlueprint');
+  ok(reopened.success && !(await readFlow()).flow.plan.blueprintApproval, '返回修改蓝图持久化清除核准');
+  await act(T,reopened.data.flow,'approveCourseBlueprint',approvalArgs);
+  await savePlan({...originalContent, teachingPlan:{...originalContent.teachingPlan,totalMinutes:1}});
+  const invalidated = await readFlow();
+  const badMinutes = await act(T,invalidated.flow,'approveCourseBlueprint',{...approvalArgs,version:stamp(await scheduleFor(approvalCourse.id))});
+  ok(!invalidated.flow.plan.blueprintApproval && invalidated.flow.requiredAction.kind === 'confirm_blueprint' &&
+    !badMinutes.success && invalidated.liveJobs.length === 0, '上游蓝图改动重新核准；课时不平衡阻断确认');
+  const unsupported = {...originalContent.teachingPlan.points[0],sourceKind:'material',source:{materialId:'missing'}};
+  await savePlan({...originalContent,teachingPlan:{...originalContent.teachingPlan,points:[unsupported]}});
+  const rejected = await act(T,invalidated.flow,'approveCourseBlueprint',{...approvalArgs,version:stamp(await scheduleFor(approvalCourse.id))});
+  ok(!rejected.success && !(await readFlow()).flow.plan.blueprintApproval,'缺少可核验知识点依据不进入教学设计');
+  await savePlan(originalContent);
+  const newlyApproved = await act(T,invalidated.flow,'approveCourseBlueprint',{...approvalArgs,version:stamp(await scheduleFor(approvalCourse.id))});
+  const generateOne = await act(T,newlyApproved.data.flow,'reviseBlueprint',{generateMissing:true,lessonNumbers:[1]});
+  await stepFlow(T,generateOne.data.flow.id);
+  const afterDesign = (await readFlow()).flow;
+  const draft = await latestOf(T,approvalCourse.id,'design',1);
+  const early = await act(T,afterDesign,'openMaterialsWorkspace',{sampleLesson:1});
+  ok(draft && !draft.confirmed && !early.success && !(await latestOf(T,approvalCourse.id,'design',2)),
+    '仅生成所选课次的教学设计候选；教师未确认不能进入制作');
+  const adopted = await call(T,'v2:confirmDesign',{notebookId:approvalCourse.id,artifactId:draft.id});
+  const workspace = await act(T,afterDesign,'openMaterialsWorkspace',{sampleLesson:1});
+  ok(adopted.success && workspace.success && !workspace.data.job && workspace.data.flow.status === 'sample_review' &&
+    workspace.data.flow.sampleLesson === 1 && !(await readFlow()).liveJobs.length,
+    '老师明确确认教学设计后打开材料制作台，零生成任务');
+  const liveMaterial = (await store.enqueue({tenant:T,channel:'v2:batchRun',payload:{},scope:{notebookId:approvalCourse.id,stage:'lesson_materials'}})).job;
+  const busyBack = await act(T,workspace.data.flow,'returnToDesign');
+  const busySummary = await act(T,workspace.data.flow,'openAcceptance');
+  ok(busyBack.code === 'MATERIALS_RUNNING' && busySummary.code === 'MATERIALS_RUNNING' &&
+    busySummary.data.jobId === liveMaterial.id && (await store.get(liveMaterial.id,T)).status === 'queued',
+    '材料批次在途时提示原任务编号并保留任务');
+  await store.cancel(liveMaterial.id,T);
+  const returned = await act(T,workspace.data.flow,'returnToDesign');
+  const reentered = await act(T,returned.data.flow,'openMaterialsWorkspace',{sampleLesson:1});
+  const summary = await act(T,reentered.data.flow,'openAcceptance');
+  ok(returned.data.flow.plan.blueprintApproval && returned.data.flow.status === 'blueprint_pending' &&
+    summary.data.flow.status === 'acceptance' && !summary.data.job && summary.data.flow.outcome && !(await readFlow()).liveJobs.length,
+    '返回教学设计、查看汇总都保留审批，无隐藏批量任务');
   const firstCalls = since();
   const firstOpen = await call(T, 'v2:courseFlowOpen', { notebookId: firstCourse.id, args: { firstLessonOnly: true } });
   ok(firstOpen.success && firstOpen.data.flow.status === 'blueprint_pending', '首课直接读取确认版蓝图，尚无全课设计亦可进入');

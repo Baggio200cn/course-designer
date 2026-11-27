@@ -242,7 +242,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
         adoptExercise: exerciseTurn === current.id, supplementIds: selectedSources });
       if (!response?.success) throw Error(response?.error || '确认未完成，请重试。');
       if (active.current) setState(response.data);
-      if (active.current) await onConfirmed?.();
+      if (active.current) await onConfirmed?.(response.data?.confirmed);
     } catch (e) { if (active.current) setError(e.message); }
     finally { if (active.current) setBusy(null); }
   };
@@ -302,7 +302,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
         {unreadVideo && <p role="status">有知识点只引用了视频网页。请回备课空间补足文字依据，再确认蓝图。</p>}
         {allowConfirm && <button className="v2-btn v2-btn-primary" onClick={approve}>{phase === 'prep' ? '确认备课稿' : '确认蓝图'}</button>}
         {useConfirmed && onNext && (phase === 'blueprint' || state.prepReady) &&
-          <button className="v2-btn v2-btn-primary" onClick={onNext}>{phase === 'prep' ? '交给课程蓝图' : '进入课次制作'}</button>}
+          <button className="v2-btn v2-btn-primary" disabled={!!busy} onClick={async () => { setBusy('next'); setError(''); try { await onNext(state.confirmed); } catch (e) { if (active.current) setError(e.message); } finally { if (active.current) setBusy(null); } }}>{phase === 'prep' ? '交给课程蓝图' : '进入教学设计'}</button>}
       </footer>
     </section>
   </div>;

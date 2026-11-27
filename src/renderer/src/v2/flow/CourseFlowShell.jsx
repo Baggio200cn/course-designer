@@ -24,7 +24,11 @@ function RequiredAction({ flow, onGoRefs, onGoSchedule, act, busy }) {
   if (!ra || !ra.kind) return null;
   const items = Array.isArray(ra.items) ? ra.items : [];
   const stopped = flow.status === 'paused' || flow.status === 'failed';
-  const text = ra.kind === 'review_blueprint' ? '课程蓝图已变化。请返回核对，已保存的材料仍在。' : REQUIRED_ACTION_TEXT[ra.kind] || '等你处理';
+  const workspaceText = flow.plan?.blueprintApproval && ({
+    review_sample: '选择本节材料，与助手讨论，或点击「批量制作」选择多个课次和材料。',
+    accept: '查看各节成果与待完成项，核对后交付。'
+  })[ra.kind];
+  const text = workspaceText || (ra.kind === 'review_blueprint' ? '课程蓝图已变化。请返回核对，已保存的材料仍在。' : (flow.plan?.blueprintApproval && ra.kind === 'confirm_blueprint' ? '勾选课次后，生成对应的教学设计。' : REQUIRED_ACTION_TEXT[ra.kind]) || '等你处理');
   const failedSegment = Array.isArray(flow.segments?.log)
     ? flow.segments.log.findLast(item => item.ok === false)
     : null;
@@ -90,7 +94,7 @@ export default function CourseFlowShell({ api, entry, workbench }) {
   if (!flow) return <div className="flow-root" data-testid="flow-root"><div className="flow-hint">读取课程会话…</div></div>;
   const step = stepOf(flow);
   const first = flow.plan?.firstLessonOnly;
-  const steps = first ? [{ n: 1, title: '备课' }, { n: 2, title: '确认蓝图' }, { n: 3, title: '完成第一节' }] : STEPS;
+  const steps = STEPS;
   const screen = screenOf(flow);
   const correction = openCorrection?.notebookId === flow.notebookId ? openCorrection : null;
   const busy = Boolean(cf.acting);
@@ -125,7 +129,7 @@ export default function CourseFlowShell({ api, entry, workbench }) {
       <RequiredAction flow={flow} onGoRefs={goRefs} onGoSchedule={goSchedule} act={cf.act} busy={busy} />
       <div className="flow-body">
         {screen === 'intake' ? <IntakeWizard api={api} flow={flow} act={cf.act} busy={busy} workbench={workbench} onGoRefs={goRefs} onGoSchedule={goSchedule} /> : null}
-        {screen === 'blueprint' ? <BlueprintView referenceRevision={workbench?.referenceRevision} api={api} flow={flow} act={cf.act} busy={busy} onGoRefs={goRefs} onGoSchedule={goSchedule} /> : null}
+        {(screen === 'blueprint' || screen === 'design') ? <BlueprintView referenceRevision={workbench?.referenceRevision} api={api} flow={flow} act={cf.act} busy={busy} onGoRefs={goRefs} onGoSchedule={goSchedule} /> : null}
         {screen === 'sample' ? <SampleReview api={api} flow={flow} estimate={cf.estimate} act={cf.act} busy={busy} workbench={workbench} sampleEdits={cf.sampleEdits} onRefresh={cf.refresh} /> : null}
         {screen === 'acceptance' || correction ? <AcceptanceBoard key={flow.notebookId} api={api} flow={flow} act={cf.act} busy={busy} onDrill={drill} correction={correction} onCorrection={setOpenCorrection} /> : null}
         {screen === 'stopped' ? (

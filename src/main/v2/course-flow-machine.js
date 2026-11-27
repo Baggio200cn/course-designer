@@ -16,7 +16,7 @@ const STATES = Object.freeze(['intake', 'blueprint_pending', 'sample_running', '
 const TERMINAL = Object.freeze(['done', 'abandoned']);   // 与 schema 的 course_flows_live 部分唯一索引一致
 /** 会话"托管中"：同课手动批量 / 目标直达互斥（paused / failed / intake 让出给高级模式） */
 const HOSTING_STATES = Object.freeze(['blueprint_pending', 'sample_running', 'sample_review', 'batch_running', 'acceptance']);
-const TEACHER_EVENTS = Object.freeze(['submitIntake', 'reviseBlueprint', 'confirmBlueprint', 'continueSample', 'steer', 'approveSample', 'backToBlueprint', 'pause', 'resume', 'abandon', 'reopen', 'acceptItems', 'finish']);
+const TEACHER_EVENTS = Object.freeze(['submitIntake', 'reviseBlueprint', 'approveCourseBlueprint', 'reopenCourseBlueprint', 'openMaterialsWorkspace', 'returnToDesign', 'openAcceptance', 'confirmBlueprint', 'continueSample', 'steer', 'approveSample', 'backToBlueprint', 'pause', 'resume', 'abandon', 'reopen', 'acceptItems', 'finish']);
 const INTERNAL_EVENTS = Object.freeze(['segmentDone', 'segmentFailed']);   // 只由段单（Worker）/ 自愈触发，v2:courseFlowAct 不接
 const EVENTS = Object.freeze([...TEACHER_EVENTS, ...INTERNAL_EVENTS]);
 const SEGMENT_KINDS = Object.freeze(['blueprint_gen', 'blueprint_revise', 'sample', 'batch', 'rework']);
@@ -78,6 +78,16 @@ const TRANSITIONS = Object.freeze([
     effects: [], desc: '开课信息齐 → 蓝图段：进程内 v2:autoPathRun{target:ppt}（只铺进度表 + 全部设计）' },
   { id: 'T02', from: ['blueprint_pending'], event: 'reviseBlueprint', guards: ['noSegment'], to: 'blueprint_pending', activity: seg('blueprint_revise'), required: null,
     effects: [], desc: '一句话改蓝图：generateDesign{teacherInstruction} → confirmDesign' },
+  { id: 'T24', from: ['intake','blueprint_pending'], event: 'approveCourseBlueprint', guards: ['noSegment'], to: 'blueprint_pending', activity: null,
+    required: { kind: 'design_lessons', items: [] }, effects: [], desc: '教师核准整课蓝图，进入教学设计' },
+  { id: 'T25', from: ['blueprint_pending'], event: 'reopenCourseBlueprint', guards: ['noSegment'], to: 'blueprint_pending', activity: null,
+    required: { kind: 'confirm_blueprint', items: [] }, effects: [], desc: '返回蓝图编辑，重新核准后制作' },
+  { id: 'T26', from: ['blueprint_pending'], event: 'openMaterialsWorkspace', guards: ['noSegment', 'sampleLessonSet', 'blueprintReady'], to: 'sample_review',
+    activity: null, required: { kind: 'review_sample', items: [] }, effects: [], desc: '打开已确认设计的课次制作台，等教师选择制作内容' },
+  { id: 'T27', from: ['sample_review'], event: 'returnToDesign', guards: ['noSegment'], to: 'blueprint_pending',
+    activity: null, required: { kind: 'design_lessons', items: [] }, effects: [], desc: '返回教学设计' },
+  { id: 'T28', from: ['sample_review'], event: 'openAcceptance', guards: ['noSegment'], to: 'acceptance',
+    activity: null, required: {kind:'accept',items:[]}, effects: [{kind:'computeOutcome'}], desc: '查看全课成果与缺项' },
   { id: 'T03', from: ['blueprint_pending'], event: 'confirmBlueprint', guards: ['noSegment', 'sampleLessonSet', 'blueprintReady'], to: 'sample_running', activity: seg('sample'), required: null,
     effects: [{ kind: 'markReviewed', scope: 'blueprint' }], desc: '蓝图确认：autoPathMarkReviewed；登记样章段' },
   { id: 'T04', from: ['blueprint_pending'], event: 'segmentDone', segment: ['blueprint_gen', 'blueprint_revise'], to: 'blueprint_pending', activity: null, required: { kind: 'confirm_blueprint', items: [] },

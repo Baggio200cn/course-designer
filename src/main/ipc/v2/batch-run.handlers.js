@@ -23,6 +23,14 @@ const { stopsBatch } = require('../../../shared/ai-failure-policy');
 
 const RUN_CHANNEL = 'v2:batchRun';
 const jobsApi = () => (global.__yukeJobs && global.__yukeJobs.enabled ? global.__yukeJobs : null);
+const materialBatch = () => require('../../services/lesson-material-batch.service');
+async function materialFlow(ja, notebookId, db) {
+  const flow = await flowStore.getLive(ja?.tenant?.(), notebookId);
+  if (!flow || flow.status !== 'sample_review' || flow.activity) throw Error('请先确认课程蓝图并进入课次材料制作。');
+  if (!flow.plan?.blueprintApproval) throw Error('请先核准当前课程蓝图并进入材料制作。');
+  await require('../../services/course-blueprint-approval.service').validateEntry(db,notebookId,flow.plan.blueprintApproval);
+  return flow;
+}
 const LESSON_CONCURRENCY = Math.max(1, Number(process.env.YUKE_LESSON_CONCURRENCY) || 4);
 
 // 每个环节：一节用哪个通道、生成后 AI 先修用哪个通道。只允许这张表里的通道（不接受页面传任意通道名）。
@@ -132,6 +140,17 @@ function register(ipcMain, getDeps) {
       const stage = String(payload.stage || '');
       const spec = STAGE_SPEC[stage];
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      if (stage === 'lesson_materials') {
+        const flow = await materialFlow(ja, notebookId, getDeps().db);
+        const rows = await materialBatch().overview(getDeps().db, notebookId);
+        const items = materialBatch().select(rows, payload.selection);
+        const previous=await ja.latest({notebookId,channel:RUN_CHANNEL,stage});
+        const resume=materialBatch().recoverChildCheckpoints(previous,items,flow.id);
+        const {job,reused} = await ja.enqueue({channel:RUN_CHANNEL,payload:{stage,notebookId,flowId:flow.id,items,resume},
+          idempotencyKey:'batchrun:'+notebookId+':'+stage,scope:{notebookId,stage},maxAttempts:2});
+        if (reused) throw Error('本课已有材料批次运行，请查看进度。');
+        return {success:true,data:{runId:job.id}};
+      }
       if (!spec) return { success: false, error: `不支持的批量环节：${stage}` };
       let items = (Array.isArray(payload.items) ? payload.items : [])
         .map((it) => ({ lessonNumber: Number(it && it.lessonNumber), payload: (it && it.payload && typeof it.payload === 'object') ? it.payload : {} }))
@@ -176,6 +195,10 @@ function register(ipcMain, getDeps) {
       if (!ja) return { success: true, data: { status: 'unsupported' } };
       const notebookId = Number(payload.notebookId); const stage = String(payload.stage || '');
       const j = await ja.latest({ notebookId, channel: RUN_CHANNEL, stage });
+      if (stage === 'lesson_materials') {
+        const rows = await materialBatch().overview(getDeps().db, notebookId);
+        return {success:true,data:{rows,runId:j?.id,status:j?.status||'idle',cells:j?.progress?.cells||{},error:j?.error||''}};
+      }
       if (!j) return { success: true, data: { status: 'idle' } };
       const items = (j.payload && Array.isArray(j.payload.items)) ? j.payload.items.map((it) => Number(it.lessonNumber)) : [];
       return { success: true, data: { runId: j.id, status: j.status, progress: j.progress || null, error: j.error || '', lessons: items, skipped:j.payload?.skipped||[], fix: Boolean(j.payload && j.payload.fix), createdAt: j.createdAt, startedAt: j.startedAt, finishedAt: j.finishedAt, cancelRequested: j.cancelRequested } };
@@ -200,6 +223,12 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     const jb = event && event.__job;
     const notebookId = Number(payload.notebookId); const stage = String(payload.stage || '');
+    if (stage === 'lesson_materials') {
+      return materialBatch().run(db,event,payload,async () => {
+        const flow=await materialFlow(jobsApi(),notebookId,db);
+        if (flow.id !== payload.flowId) throw Error('课程会话已变化，请刷新后重新选择');
+      });
+    }
     const spec = STAGE_SPEC[stage];
     if (!db || !spec || !(notebookId > 0)) return { success: false, error: '运行单参数无效' };
     const items = Array.isArray(payload.items) ? payload.items : [];

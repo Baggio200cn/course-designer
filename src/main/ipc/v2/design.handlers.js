@@ -468,7 +468,10 @@ function register(ipcMain, getDeps) {
 
       let artifact;
       if (artifactId && db.updateArtifact) {
-        artifact = await db.updateArtifact(artifactId, { content: design, status: 'draft' });
+        const existing = await db.getArtifactById(artifactId);
+        if (!existing || Number(existing.notebookId) !== notebookId || existing.type !== 'design_doc' || existing.status === 'deleted') throw Error('请选择本课程的教学设计。');
+        artifact = await db.updateArtifact(artifactId, {content:design,status:'draft',confirmed:false},
+          {expectedRevision:payload.expectedVersion || require('../../services/artifact-revision.service').version(existing)});
       } else {
         // 去重不变式：未带 artifactId 的保存（如"生成信息图"前的自动落库），
         //   若该节已有未确认草稿 → 原地更新，避免再造一份重复"第N节"（老师测试发现的 bug）。
@@ -524,11 +527,13 @@ function register(ipcMain, getDeps) {
         return { success: false, error: 'db.updateArtifact 不存在' };
       }
 
+      const existing = await db.getArtifactById(artifactId);
+      if (!existing || Number(existing.notebookId) !== notebookId || existing.type !== 'design_doc' || existing.status === 'deleted') throw Error('请选择本课程的教学设计。');
       await db.updateArtifact(artifactId, {
         confirmed: true,
         status: 'confirmed',
         confirmedAt: new Date().toISOString(),
-      },payload.stageUnitScope?{expectedRevision:payload.stageUnitScope.version,stageUnitScope:payload.stageUnitScope,invalidateStageUnits:true}:{});
+      },payload.stageUnitScope?{expectedRevision:payload.stageUnitScope.version,stageUnitScope:payload.stageUnitScope,invalidateStageUnits:true}:{expectedRevision:payload.expectedVersion || require('../../services/artifact-revision.service').version(existing)});
       // 2026-08-22 老师「第二轮测试后课件面板出现两组 10 节」：确认即顶旧——同节更早的设计进回收站（可恢复）
       let superseded = [];
       if(!payload.stageUnitScope)try { superseded = require('../../services/design-dedupe.service').dedupeNotebookDesigns(db, notebookId, { keepId: artifactId }); } catch (e) { console.warn('[v2:confirmDesign] 顶旧失败（不阻断确认）：' + e.message); }

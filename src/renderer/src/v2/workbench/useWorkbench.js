@@ -215,6 +215,7 @@ export function useWorkbench(d) {
     if (regSig.current[key] !== sig) { regSig.current[key] = sig; setRegTick((t) => t + 1); }
   };
   const shellProps = {
+    onMaterialsSaved: () => loadNotebookContext(selectedNotebookId),
     courseReview: { api, notebookId: selectedNotebookId },
     revisionReview: !['material', 'video'].includes(currentStage) ? { api, notebookId: selectedNotebookId, stage: currentStage, lessonNumber: wbLesson, refreshToken: arr(stageArtifacts?.[currentStage]).map(a => `${a.id}:${a.updatedAt}`).join('|'), onSaved: () => loadNotebookContext(selectedNotebookId) } : null,
     notebook: selectedNotebook, lessons: lessonMatrix, courseStates: wbCourseStates,

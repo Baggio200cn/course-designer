@@ -5,11 +5,13 @@
  * 右：FlowSidePanel（你改过的件 + 理由 / 一句话改 / 老师偏好面板 / 样章通过）。
  * 不新增任何生成入口：样章各件的生成与重做只走课程会话的段（v2:courseFlowAct），工作台自己的「生成 ▾」在高级模式里用。
  */
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import LessonWorkbench from '../workbench/LessonWorkbench';
+import RevisionReview from '../workbench/RevisionReview';
+import LessonBatchMatrix from './LessonBatchMatrix';
 import FlowSidePanel from './FlowSidePanel';
 
-export default function SampleReview({ api, flow, estimate, act, busy, workbench, sampleEdits = null, onRefresh }) {
+function LegacySampleReview({ api, flow, estimate, act, busy, workbench, sampleEdits = null, onRefresh }) {
   const ln = Number(flow.sampleLesson);
   const sp = workbench && workbench.shellProps;
   const has = Boolean(sp && sp.lessons && sp.lessons.some((l) => Number(l.lessonNumber) === ln));
@@ -37,4 +39,57 @@ export default function SampleReview({ api, flow, estimate, act, busy, workbench
       </div>
     </section>
   );
+}
+
+const materials = [['ppt','课件'],['lecture','讲稿'],['quiz','在线测验'],['homework','课后作业'],['video','教学视频任务包']];
+
+function MaterialsWorkspace({ api, flow, act, busy, workbench, onRefresh }) {
+  const sp = workbench?.shellProps;
+  const rows = sp?.lessons || [];
+  const [lesson, setLesson] = useState(Number(flow.sampleLesson) || 1);
+  const [stage, setStage] = useState('ppt');
+  const [batch, setBatch] = useState(null);
+  const active = rows.find(row => Number(row.lessonNumber) === lesson);
+  const title = materials.find(([key]) => key === stage)[1];
+  const ready = sp?.tab === 'lesson' && sp.product === stage && !sp.hostFallback && Number(sp.lesson) === lesson;
+  const eligible = active?.products?.design === 'done';
+  useEffect(() => {
+    if (active && Number(sp.lesson) !== lesson) sp.onSelectLesson(lesson);
+  }, [lesson, Boolean(active)]);
+  useEffect(() => {
+    if (active && sp.unlocked?.includes(stage) && !ready && Number(sp.lesson) === lesson) sp.onSelectProduct(stage);
+  }, [lesson, stage, sp?.lesson, Boolean(active), sp?.unlocked?.includes(stage)]);
+  async function reload() {
+    await sp?.onMaterialsSaved?.();
+    await onRefresh?.();
+  }
+  const actions = sp?.actions || {};
+  const preview = <div data-testid="material-result">
+    <h3>第 {lesson} 节 · {title}</h3>
+    {ready ? workbench.stageNodes : <p>{eligible ? '可在制作清单中查看本项的制作条件和进度。' : '请先确认本节教学设计。'}</p>}
+    {ready && <div className="flow-material-actions">
+      {actions.confirm && <button type="button" disabled={busy || sp.busy || !actions.canConfirm} onClick={actions.confirm}>{actions.confirmLabel || '确认本项'}</button>}
+      {actions.exportWord && <button type="button" disabled={busy || sp.busy} onClick={actions.exportWord}>导出{actions.exportLabel}</button>}
+      {actions.exportItems?.map(item => <button type="button" key={item.label} disabled={busy || sp.busy} onClick={item.run}>导出{item.label}</button>)}
+    </div>}
+  </div>;
+  return <section className="flow-screen" data-testid="flow-sample">
+    <div className="flow-material-actions">
+      <label>当前课次 <select value={lesson} onChange={e => setLesson(Number(e.target.value))}>
+        {rows.map(row => <option key={row.lessonNumber} value={row.lessonNumber}>第 {row.lessonNumber} 节 · {row.title || row.topic}</option>)}
+      </select></label>
+      <button type="button" onClick={() => setBatch({})}>批量制作</button>
+    </div>
+    <nav className="flow-material-actions" aria-label="课次材料">{materials.map(([key,label]) =>
+      <button type="button" key={key} aria-pressed={stage === key} onClick={() => setStage(key)}>{label}</button>)}</nav>
+    <button type="button" disabled={!eligible || busy} onClick={() => setBatch({initialSelection:[{lessonNumber:lesson,stage}]})}>制作本节{title}</button>
+    {batch && <LessonBatchMatrix api={api} notebookId={flow.notebookId} rows={rows} {...batch} onClose={() => setBatch(null)} onSaved={reload}/>}
+    {stage === 'video' && ready ? preview : <RevisionReview key={lesson + ':' + stage} embedded api={api} notebookId={flow.notebookId} stage={stage} lessonNumber={lesson} onSaved={reload} refreshToken={ready ? sp.revisionReview?.refreshToken : undefined}>{preview}</RevisionReview>}
+    <div className="flow-material-actions"><button type="button" disabled={busy} onClick={() => act('returnToDesign')}>返回教学设计</button>
+      <button type="button" disabled={busy} onClick={() => act('openAcceptance')}>查看整课汇总与交付</button></div>
+  </section>;
+}
+
+export default function SampleReview(props) {
+  return props.flow.plan?.blueprintApproval ? <MaterialsWorkspace {...props}/> : <LegacySampleReview {...props}/>;
 }
