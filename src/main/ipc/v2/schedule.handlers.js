@@ -420,6 +420,10 @@ function register(ipcMain, getDeps) {
       if (!Number.isFinite(notebookId) || notebookId <= 0) {
         return { success: false, error: 'notebookId 无效' };
       }
+      if (payload.lessonEdit) {
+        const data = await require('../../services/schedule-lesson-edit.service').editLesson(db, { notebookId, artifactId, lessonEdit: payload.lessonEdit });
+        return { success: true, data };
+      }
       if (!schedule || typeof schedule !== 'object') {
         return { success: false, error: 'schedule 内容为空或非对象' };
       }
@@ -568,8 +572,9 @@ function register(ipcMain, getDeps) {
       if (typeof db.getArtifactById === 'function' && (!current || current.type !== 'schedule_table' || Number(current.notebookId) !== notebookId || current.status === 'deleted')) {
         return { success: false, error: '找不到本课程的教学进度表。' };
       }
-      const { scheduleBeforeEdit, ...metadata } = current?.metadata || {};
+      const { scheduleBeforeEdit, lessonEditPending, ...metadata } = current?.metadata || {};
       const { version } = require('../../services/artifact-revision.service');
+      if (payload.version && (!current || payload.version !== version(current))) throw Error('进度表已变化，请刷新并审核最新版本后确认。');
       // Normalization regenerates audit timestamps, independent of teacher edits.
       const scheduleForComparison = ({ _stats, _fabricationAudit, _importAudit, ...value }) => ({
         ...value,
@@ -593,6 +598,10 @@ function register(ipcMain, getDeps) {
         }
       }
 
+      if (scopedLessons === null && lessonEditPending && scheduleBeforeEdit) {
+        const { changedLessonNumbers } = require('../../services/schedule-lesson-edit.service');
+        scopedLessons = changedLessonNumbers(scheduleBeforeEdit, current.content);
+      }
       const markHomework = async () => {
         if (!homeworkLessons.length) return;
         const { getArtifactLessonNumber } = require('../../v2/artifact-lesson');
@@ -611,19 +620,22 @@ function register(ipcMain, getDeps) {
           teachingPlan.bindToSchedule(notebook.courseMaterials || [], current.content, current.content.teachingPlan);
         }
         await markHomework();
+        if (lessonEditPending && (scopedLessons === null || scopedLessons.length)) {
+          await db.markDownstreamDirty(notebookId, 'schedule', 'schedule-confirmed', scopedLessons);
+        }
         return await db.updateArtifact(artifactId, {
-          ...(scheduleBeforeEdit ? { metadata } : {}),
+          ...(scheduleBeforeEdit || lessonEditPending ? { metadata } : {}),
           confirmed: true,
           status: 'confirmed',
           confirmedAt: new Date().toISOString(),
         }, current ? { expectedRevision: version(current) } : undefined);
       };
-      const artifact = current?.content?.teachingPlan
+      const artifact = current?.content?.teachingPlan || lessonEditPending
         ? await withNotebookLock(db, notebookId, confirm)
         : await confirm();
 
       // v4.3.3 Codex #5：上游 schedule 改 → 整条下游链全标 dirty
-      if (typeof db.markDownstreamDirty === 'function' && (scopedLessons === null || scopedLessons.length)) {
+      if (!lessonEditPending && typeof db.markDownstreamDirty === 'function' && (scopedLessons === null || scopedLessons.length)) {
         try { await db.markDownstreamDirty(notebookId, 'schedule', 'schedule-confirmed', scopedLessons); } catch (_) {}
       }
 
