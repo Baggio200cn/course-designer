@@ -382,7 +382,7 @@ async function main() {
     await page.waitForSelector('[data-testid="flow-root"][data-screen="blueprint"] [data-testid="flow-bp-card-1"]', { timeout: 20000 });
     const cards = await page.locator('[data-testid="flow-bp-cards"] .flow-card').count();
     ok(cards === ROWS.length, `蓝图卡片数 ${cards} = 进度表节数 ${ROWS.length}`);
-    ok(/第 2\/4 步/.test(await page.textContent('[data-testid="flow-step"]')) && /课程蓝图已铺好/.test(await page.textContent('[data-testid="flow-ra-text"]')), '顶栏第 2/4 步；等待态文案对齐 confirm_blueprint');
+    ok(/第 2\/4 步/.test(await page.textContent('[data-testid="flow-step"]')) && /在那一节继续制作/.test(await page.textContent('[data-testid="flow-ra-text"]')), '顶栏第 2/4 步；提示老师在已确认设计的课次继续制作');
     const NEW_OBJ = '能说出三种光电检测方法的适用场景';
     const objSel = '[data-testid="flow-bp-obj-knowledge-1"]';
     await page.click(objSel);
