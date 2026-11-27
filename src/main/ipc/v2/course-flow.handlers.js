@@ -63,7 +63,7 @@ function defaultPlan(args = {}) {
     stages: firstLessonOnly ? machine.DEFAULT_STAGES.filter(stage => stage !== 'video') : machine.DEFAULT_STAGES.slice(),
     batchStages: firstLessonOnly ? [] : machine.DEFAULT_BATCH_STAGES.slice(),
     maxReworkPerItem: machine.DEFAULT_MAX_REWORK,        // 老师拍板②
-    withImages: args.withImages === true,                 // 老师拍板①：样章默认不配图（可勾选）
+    withImages: args.withImages === true,                 // 老师拍板①：示范课默认不配图（可勾选）
     intake: { noMaterials: args.noMaterials === true, specialRequirements: String(args.specialRequirements || '').slice(0, 2000) },
   };
 }
@@ -93,7 +93,7 @@ async function intakeCheck(db, notebookId, { plan = null, args = {} } = {}) {
   //   B3（2026-09-29）改为「待补项」不拦开课：参考区（课程 → 课件参考）要等第一节教学设计确认、课件环节解锁后才能进，
   //   开课就拦 = 新课永远过不了开课（死锁）。真正的闸在样章课件前（段失败 → required_action=fix_refs，给「去补课件参考」直达）。
   const gate = await checkPptReferenceGate(db, notebookId, { notebook: nb });
-  items.push({ key: 'pptRefs', label: '课程参考', ok: gate.ok, blocking: false, mode: gate.mode, missing: gate.ok ? [] : [gate.error], hint: gate.ok ? '' : '从开课起可编辑。备课正文可按用途选入；生成样章前请确认版式、内容与配图参考。' });
+  items.push({ key: 'pptRefs', label: '课程参考', ok: gate.ok, blocking: false, mode: gate.mode, missing: gate.ok ? [] : [gate.error], hint: gate.ok ? '' : '从开课起可编辑。备课正文可按用途选入；生成示范课前请确认版式、内容与配图参考。' });
   // ⑤ 进度表「作业次数」（B3：老师拍板⑦之后缺了样章作业必挡，提前按节列出；待补项，不拦开课——进度表还没生成时查不了）
   const hw = homeworkBlockers(rows);
   items.push({ key: 'homework', label: '进度表「作业次数」', ok: !hw.length, blocking: false, missing: hw, hint: hw.length ? '到「课程 → 教学进度表」每节填上作业次数（1–6）' : (scheduleDone ? '' : '进度表生成后再查') });
@@ -125,7 +125,7 @@ async function bootstrap(db, notebookId, plan, args) {
   const complete = lessons.filter((ln) => plan.stages.every((st) => by[st] && by[st].has(ln)));
   const picked = Number(args.sampleLesson) > 0 ? Number(args.sampleLesson) : null;
   if (complete.length === lessons.length) return { status: 'acceptance', requiredAction: { kind: 'accept', items: [] }, sampleLesson: picked || complete[0] || null, reason: '每节 6 件都已确认 → 验收' };
-  if (complete.length) { const s = picked && complete.includes(picked) ? picked : complete[0]; return { status: 'sample_review', requiredAction: { kind: 'review_sample', items: [] }, sampleLesson: s, reason: `第 ${s} 节 6 件已齐 → 样章待审` }; }
+  if (complete.length) { const s = picked && complete.includes(picked) ? picked : complete[0]; return { status: 'sample_review', requiredAction: { kind: 'review_sample', items: [] }, sampleLesson: s, reason: `第 ${s} 节 6 件已齐 → 示范课待审` }; }
   return { status: 'blueprint_pending', requiredAction: { kind: 'confirm_blueprint', items: [] }, sampleLesson: picked, reason: '进度表与每节设计已确认 → 蓝图待确认' };
 }
 
@@ -198,12 +198,12 @@ function extraPatchFor(flow, action, args, ctx = null) {
   } else if (segs0) out.segments = segs0;
   return out;
 }
-/** steer 参数校验：要指明哪一件；样章阶段只改样章节。D2 起任何环节都可以带一句话（写成按节偏好） */
+/** steer 参数校验：要指明哪一件；示范课阶段只改示范课节。D2 起任何环节都可以带一句话（写成按节偏好） */
 function steerProblem(flow, args) {
   const it = outcomeLib.parseKey(args && args.item);
   const stages = (flow.plan && Array.isArray(flow.plan.stages)) ? flow.plan.stages : machine.DEFAULT_STAGES;
   if (!it || !stages.includes(it.stage)) return '没指明要重做哪一件（item 形如 L3:ppt）';
-  if (flow.status === 'sample_review' && it.lessonNumber !== Number(flow.sampleLesson)) return `样章阶段只能重做样章第 ${flow.sampleLesson} 节的件`;
+  if (flow.status === 'sample_review' && it.lessonNumber !== Number(flow.sampleLesson)) return `示范课阶段只能重做示范课第 ${flow.sampleLesson} 节的件`;
   return null;
 }
 const REWORK_LIMIT_TEXT = '重做次数已达上限，请到高级模式手改';
@@ -416,7 +416,7 @@ function register(ipcMain, getDeps) {
         if (preview.guard === 'creditEnough' && facts._estimate) {
           // 额度不够：把缺多少写进 required_action（credit_short），状态不动
           const est = facts._estimate;
-          const ra = { kind: 'credit_short', items: [`跑完整课还需 ${est.need} Credit，学校当前剩余 ${Math.max(0, Number(est.remaining) || 0)} Credit——请联系学校管理员购买加油包后再点「样章通过」`], need: est.need, remaining: est.remaining };
+          const ra = { kind: 'credit_short', items: [`跑完整课还需 ${est.need} Credit，学校当前剩余 ${Math.max(0, Number(est.remaining) || 0)} Credit——请联系学校管理员购买加油包后再点「示范课通过」`], need: est.need, remaining: est.remaining };
           try { out.data = { ...(out.data || {}), flow: await flowStore.setRequiredAction({ tenant, flowId, expectedRev: rev, requiredAction: ra }), estimate: est }; } catch (e) { out.data = { ...(out.data || {}), estimate: est }; }
           out.code = 'CREDIT_SHORT';
           out.error = ra.items[0];

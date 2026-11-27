@@ -73,7 +73,7 @@ export function FlowCardAction({ entry, item, onEnter }) {
     onEnter(item.id);
   };
   return (
-    <span className="yk-card-flow" role="button" tabIndex={0} data-testid={`flow-card-${item.id}`} title="一门课 = 一个托管会话：开课一次问清 → 蓝图 → 样章 → 验收"
+    <span className="yk-card-flow" role="button" tabIndex={0} data-testid={`flow-card-${item.id}`} title="一门课 = 一个托管会话：开课一次问清 → 蓝图 → 示范课 → 验收"
       onClick={go} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(e); } }}>
       {inFlow ? '课程会话 →' : '用课程会话继续'}
     </span>

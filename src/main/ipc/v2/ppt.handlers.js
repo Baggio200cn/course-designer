@@ -329,6 +329,7 @@ function register(ipcMain, getDeps) {
       let count = null;
       if (Array.isArray(payload.externalReferences)) {
         const refs = normalizePptStagePayload({ externalReferences: payload.externalReferences }).externalReferences || [];
+        if (refs.length !== payload.externalReferences.length) throw Error('参考列表含无效条目，本次未保存。');
         patch.pptExternalReferences = refs; count = refs.length;
       }
       if (hasMode) Object.assign(patch, pptStyleModePatch(payload, typeof db.getWorkflowState === 'function' ? await db.getWorkflowState(notebookId) : null));

@@ -71,13 +71,13 @@ export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSche
     <section className="flow-screen flow-blueprint" data-testid="flow-blueprint">
       <header className="flow-screen-head">
         <h2>课程蓝图 · {lessons.length} 节</h2>
-        <p>每节的目标、环节与分钟、授课方式都能直接改（离开卡片自动保存）；想让 AI 改，就一句话。看完点「确认蓝图，开始样章」。</p>
+        <p>每节的目标、环节与分钟、授课方式都能直接改（离开卡片自动保存）；想让 AI 改，就一句话。看完点「确认蓝图，制作所选课次」。</p>
       </header>
       {err ? <div className="flow-error" data-testid="flow-bp-err">{err}</div> : null}
       <VisualSampleReviewPanel api={api} notebookId={flow.notebookId} mode="direction" revision={flow.rev} />
       {todo.length ? (
         <div className="flow-todo" data-testid="flow-bp-todo">
-          <strong>开样章前要补：</strong>
+          <strong>制作这节课前还需补充</strong>
           <ul className="flow-list">{todo.map((i) => <li key={i.key}>{i.label}：{(i.missing || []).join('；')}</li>)}</ul>
           <span className="flow-actions">
             {todo.some((i) => i.key === 'pptRefs') ? <button type="button" className="wb-btn sm" onClick={onGoRefs} data-testid="flow-go-refs-bp">去补课件参考</button> : null}
@@ -98,14 +98,14 @@ export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSche
       </div>
       <div className="flow-actions flow-actions--sticky">
         <label className="flow-field flow-field--inline">
-          <span>样章用第</span>
+          <span>先制作第</span>
           <select value={sample || ''} onChange={(e) => setSample(Number(e.target.value))} data-testid="flow-bp-sample">
             {lessons.map((ln) => <option key={ln} value={ln}>{ln}</option>)}
           </select>
           <span>节</span>
         </label>
-        <button type="button" className="wb-btn primary" disabled={busy || running || !allConfirmed || !(sample > 0)} onClick={confirm} data-testid="flow-bp-confirm">确认蓝图，开始样章</button>
-        <span className="flow-hint">{running ? '' : (allConfirmed ? '样章默认不配图（先看内容）' : '还有节的教学设计没确认——改好或一句话重做后再确认')}</span>
+        <button type="button" className="wb-btn primary" disabled={busy || running || !allConfirmed || !(sample > 0)} onClick={confirm} data-testid="flow-bp-confirm">确认蓝图，制作所选课次</button>
+        <span className="flow-hint">{running ? '' : (allConfirmed ? '先生成这节课的教学材料，供你审核内容。' : '请先确认每节课的教学设计。生成失败的课次可以单独重试。')}</span>
       </div>
     </section>
   );

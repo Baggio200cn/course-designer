@@ -1062,7 +1062,7 @@ function normalizePptStagePayload(payload = {}) {
   //   生成时已是空指令——"没被采用"的真相是"已丢失"）。白名单收窄清洗；
   //   imageBase64 不持久化（多 MB 大字段），重启后配图参考保留生效所需的 directive。
   const externalReferences = Array.isArray(payload.externalReferences)
-    ? payload.externalReferences.slice(0, 20).map((r) => (r && typeof r === 'object' ? {
+    ? payload.externalReferences.map((r) => (r && typeof r === 'object' ? {
         _rid: String(r._rid || ''),
         kind: String(r.kind || 'text'),
         purpose: String(r.purpose || 'content'),

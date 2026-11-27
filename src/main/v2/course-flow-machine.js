@@ -25,7 +25,7 @@ const DEFAULT_BATCH_STAGES = Object.freeze(['ppt', 'lecture', 'quiz', 'homework'
 const DEFAULT_MAX_REWORK = 3;   // 老师拍板②：每件重做上限 3
 
 const STATUS_LABEL = Object.freeze({
-  intake: '开课信息', blueprint_pending: '课程蓝图待确认', sample_running: '样章生成中', sample_review: '样章待审', batch_running: '整课生成中',
+  intake: '开课信息', blueprint_pending: '课程蓝图待确认', sample_running: '正在制作所选课次', sample_review: '所选课次待审核', batch_running: '整课生成中',
   acceptance: '验收', done: '已完成', paused: '已暂停', failed: '中断', abandoned: '已放弃',
 });
 
@@ -44,7 +44,7 @@ const maxReworkOf = (flow) => {
 const GUARDS = {
   noSegment: { pure: (flow) => !flow.activity, msg: '有一段正在跑，等它结束或先暂停' },
   segmentActive: { pure: (flow) => Boolean(flow.activity), msg: '当前没有在跑的段，不需要暂停' },
-  sampleLessonSet: { pure: (flow, args) => Number(flow.sampleLesson) > 0 || Number(args && args.sampleLesson) > 0, msg: '还没选样章节次' },
+  sampleLessonSet: { pure: (flow, args) => Number(flow.sampleLesson) > 0 || Number(args && args.sampleLesson) > 0, msg: '请先选择要制作的课次' },
   underReworkLimit: {
     pure: (flow, args) => { const k = itemKeyOf(args); if (!k) return false; return (Number((flow.reworkCounts || {})[k]) || 0) < maxReworkOf(flow); },
     msg: '这一件已达重做上限（或没指明要重做哪一件）',
@@ -56,8 +56,8 @@ const GUARDS = {
   hasResumeTo: { pure: (flow) => STATES.includes(flow.resumeTo) && !TERMINAL.includes(flow.resumeTo) && !['paused', 'failed'].includes(flow.resumeTo), msg: '不知道从哪一步继续（resume_to 缺失）' },
   intakeOk: { fact: true, msg: '开课信息还没齐（见缺项清单）' },
   blueprintReady: { fact: true, msg: '进度表与每节教学设计还没全部确认（复核不通过的节要逐节处理）' },
-  sampleComplete: { fact: true, msg: '样章 6 件还没齐' },
-  failuresHandled: { fact: true, msg: '样章还有不通过项没处理' },
+  sampleComplete: { fact: true, msg: '这节课的教学材料还未齐全' },
+  failuresHandled: { fact: true, msg: '这节课还有待修改的材料' },
   creditEnough: { fact: true, msg: '学校额度不够跑完整课' },
   selectedNoRed: { fact: true, msg: '所选件里还有红项（未确认 / 需重看 / 复核不通过）' },
   allReviewedNoRed: { fact: true, msg: '还有红项或未复核的件，不能结束验收' },
