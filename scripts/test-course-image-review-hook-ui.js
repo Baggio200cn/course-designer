@@ -32,6 +32,8 @@ module.exports = async function verifyCourseImageReviewWiring(browser,{guided=fa
           const p=pages.find(p=>p._lessonNumber===args.lessonNumber && p.id===args.pageId);
           if(p.revision!==args.revision) throw Error('样页版本不匹配');
           window.sampleCalls.push(args);
+          if(args.courseGalleryAction==='generate' && window.holdSample)
+            await new Promise(resolve=>{window.releaseSample=resolve;});
           if(args.courseGalleryAction==='save'){
             p.visualReview.confirmed=true;p.visualReview.semanticStatus='teacher_reviewed';p.visualReview.reviewedSnapshot=visual.snapshot(p);p.revision='sample-saved';
           }else if(args.courseGalleryAction==='generate'){
@@ -96,6 +98,7 @@ module.exports = async function verifyCourseImageReviewWiring(browser,{guided=fa
         }
         throw Error('Unexpected API in review fixture');
       }};
+      window.changeServerSample=change=>{pages=pages.map(p=>p._lessonNumber===3 && p.id==='p1'?{...p,revision:p.revision+'-server',...(change?{imagePrompt:p.imagePrompt+'，示例放在左侧展台。'}:{})}:p);};
       window.enableSamples=()=>{pages.push({...third,id:'p2',pageNumber:2,title:'第三节练习'});window.sampleCalls=[];let approved=false;
         api.saveVisualWorldV2=async({visualReview:input})=>{
           const target=pages.find(p=>p._lessonNumber===3 && p.id==='p1');
@@ -278,13 +281,27 @@ module.exports = async function verifyCourseImageReviewWiring(browser,{guided=fa
     assert.equal(await button('确认本节并生成 1 张 AI 配图').isEnabled(),true);
     assert.equal((await calls()).generations.length,1,'opening a ready summary never submits a new generation');
     await button('关闭').click();
-    await page.evaluate(()=>window.enableSamples());
+    await page.route('**/api/jobs?*',async route=>{
+      const q=new URL(route.request().url()).searchParams;
+      const jobs=q.get('lessonNumber')==='3' && q.get('samplePageId')==='p1' ? [{id:1920,status:'done',result:{success:false},failure:{code:'ENDPOINT_UNAVAILABLE',message:'图片模型端点已关闭或暂不可用',httpStatus:400,requestId:'req-safe-1920'}}] : [];
+      await route.fulfill({json:{jobs}});
+    });
+    await page.evaluate(()=>{window.__YUKE_WEB__={base:'https://example.test'};window.enableSamples();});
     await button('单节第三节').click();
     await page.getByRole('heading',{name:'高中 · 样页待确认'}).waitFor();
+    await page.getByRole('alert').filter({hasText:/1920.*生成失败.*端点已关闭.*HTTP 400.*req-safe-1920/}).waitFor();
     const run=button('确认本节并生成 2 张 AI 配图');
     await button('确认本页方案，生成一张计费样页').waitFor({timeout:2000}).catch(async e=>{throw Error(await page.locator('.ipr-dialog').innerText());});
     assert.equal(await run.isEnabled(),false,'缺样页禁止开始整节');
+    await page.evaluate(()=>window.changeServerSample(true));
     await button('确认本页方案，生成一张计费样页').click();
+    await page.getByRole('alert').filter({hasText:/本页已刷新.*画面提示词/}).waitFor();
+    assert.equal(await page.evaluate(()=>window.sampleCalls.length),0,'服务端更换画面只能刷新，不可下单');
+    await page.evaluate(()=>{window.changeServerSample(false);window.holdSample=true;});
+    await button('确认本页方案，生成一张计费样页').click();
+    await page.getByRole('status').filter({hasText:/等待成图.*已用 [1-9]/}).waitFor();
+    assert.equal((await page.evaluate(()=>window.sampleCalls)).filter(c=>c.courseGalleryAction==='generate').length,1);
+    await page.evaluate(()=>window.releaseSample());
     const adopt=button('采用此页作为高中样页');
     await adopt.waitFor();await page.waitForFunction(()=>document.querySelector('[data-testid="reference-slide"] img')?.naturalWidth>0);
     assert.deepEqual((await page.evaluate(()=>window.sampleCalls)).map(c=>[c.courseGalleryAction,c.lessonNumber,c.pageId]),[['save',3,'p1'],['generate',3,'p1']]);

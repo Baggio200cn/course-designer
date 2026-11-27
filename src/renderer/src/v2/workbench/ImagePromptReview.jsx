@@ -235,7 +235,7 @@ export default function ImagePromptReview({state,setState,onReorder,onSave,onClo
     try {await onSave(true,{lessonNumbers:[active],items:next,confirmAndGenerate:true});}
     finally {actionLock.current=false;}
   }
-  async function createSample(p) {
+  async function createSample(p, report) {
     if (busy || actionLock.current || lessonOf(p)!==single) throw Error('当前课次正在处理，请稍后再试。');
     actionLock.current=true;
     setState(s=>s && {...s,_saving:true});
@@ -244,17 +244,68 @@ export default function ImagePromptReview({state,setState,onReorder,onSave,onClo
       const merge=list=>list.map(old=>keyOf(old)===keyOf(page)?{...old,...page}:old);
       return {...s,error:'',items:merge(s.items).filter(x=>!(x.imagePath||x.imageUrl)),referencePages:merge(s.referencePages)};
     });
+    const readPage=async()=>{
+      const result=await api.pptStoryboardPromptsV2({notebookId,courseGallery:true});
+      if(!result?.success) throw Error(result?.error||'本页版本暂时无法读取。');
+      const lesson=result.data.lessons.find(l=>Number(l.lessonNumber)===single);
+      const page=lesson?.pages.find(row=>String(row.id)===String(p.id));
+      if(!page)throw Error('本页已经移出本节课件，请核对新的页清单。');
+      return page;
+    };
+    const hasImage=page=>Boolean(page.imagePath||page.imageUrl||page.cutoutImagePath);
+    const orderKey=JSON.stringify(['yuke-sample-order',notebookId,single,p.id]);
+    const mark=value=>{try{if(value)sessionStorage.setItem(orderKey,value);else sessionStorage.removeItem(orderKey);}catch{}};
+    const unresolved=page=>{
+      const status=page.visualReview?.generationOrder?.status;
+      if (['rejected','reconciled'].includes(status)) {mark(null);return false;}
+      if (['pending','unknown'].includes(status)) return true;
+      try{return Boolean(sessionStorage.getItem(orderKey));}catch{return false;}
+    };
+    let submitted=false;
     try {
       const args={notebookId,lessonNumber:single,pageId:p.id};
-      const saved=await api.pptStoryboardPromptsV2({...args,courseGalleryAction:'save',revision:p.revision,
+      const fresh=await readPage();
+      if(hasImage(fresh)){updatePage(fresh);mark(null);return fresh;}
+      if(unresolved(fresh))throw Error('上一笔样页订单仍待核实。请刷新审样记录查看成图，或在本页订单记录中核对。');
+      function visibleFields(page) {
+        return {...draftOf(page),标题:page.title,教学内容:review.snapshot({...page,imagePrompt:'',visualReview:{}}),
+          配图方式:review.routePage(page),素材依据:JSON.stringify([page.visualReview?.sources,page.visualReview?.teachingPlan?.sourceFingerprint,page.visualReview?.worldFingerprint]),
+          人工决定:JSON.stringify(page.visualReview?.lessonDecision)};
+      }
+      function ensureSame(expected,actual) {
+        if(actual.revision===expected.revision)return;
+        const previous=visibleFields(expected),latest=visibleFields(actual);
+        const changed=Object.keys(latest).filter(k=>previous[k]!==latest[k]);
+        if(changed.length){updatePage(actual);throw Error('本页已刷新，请核对后再生成。'+changed.map(k=>(fieldNames[k]||k)+'：原为「'+(previous[k]||'空')+'」，现为「'+(latest[k]||'空')+'」').join('；'));}
+      }
+      ensureSame(p,fresh);
+      report('正在保存教师核对的本页方案');
+      const saved=await api.pptStoryboardPromptsV2({...args,courseGalleryAction:'save',revision:fresh.revision,
         imagePrompt:p.imagePrompt||'',teachingUse:p.visualReview?.teachingUse||'',reviewed:true});
       const target=saved?.data?.page;
       if(!saved?.success || !target) throw Error(saved?.error||'未能确认本页方案。');
       updatePage(target);
       if(review.routePage(target)!==review.routePage(p) || !review.isReviewed(target)) throw Error('本页方案已变化，请核对后再生成。');
-      const result=await api.pptStoryboardPromptsV2({...args,courseGalleryAction:'generate',revision:target.revision,acceptCharge:review.routePage(target)==='ai'});
-      if (!result?.success || !result.data?.page) throw Error(result?.error || '尚未取得样页，请刷新审样记录核对。');
-      updatePage(result.data.page);
+      const checked=await readPage();
+      if(hasImage(checked)){updatePage(checked);mark(null);return checked;}
+      ensureSame(target,checked);
+      if(unresolved(checked) || !review.isReviewed(checked)) throw Error('本页订单或核对状态已变化，请刷新审样记录。');
+      report('已提交本页生成请求，正在等待成图');
+      mark('submitted');submitted=true;
+      const result=await api.pptStoryboardPromptsV2({...args,courseGalleryAction:'generate',revision:checked.revision,acceptCharge:review.routePage(checked)==='ai'});
+      if (!result?.success || !result.data?.page || !hasImage(result.data.page)) throw Error(result?.error || '尚未收到可预览的本页图片。');
+      mark(null);updatePage(result.data.page);return result.data.page;
+    } catch(e) {
+      if(submitted){
+        report('正在核对服务器上的本页结果');
+        const latest=await readPage().catch(()=>null);
+        if(latest){updatePage(latest);if(hasImage(latest)){mark(null);return latest;}unresolved(latest);}
+      }
+      if(/已变[化更]|重新打开预检|请刷新总览/.test(e.message) && !e.message.startsWith('本页已刷新')){
+        const latest=await readPage().catch(()=>null);
+        if(latest){updatePage(latest);if(!['pending','unknown'].includes(latest.visualReview?.generationOrder?.status))mark(null);}
+      }
+      throw e;
     } finally {actionLock.current=false;setState(s=>s && {...s,_saving:false});}
   }
   function adopt(p,proposal,newRoute) {
@@ -309,7 +360,7 @@ export default function ImagePromptReview({state,setState,onReorder,onSave,onClo
       referencePages={references} toLocalImgSrc={toLocalImgSrc} onResume={onResume} localProgress={state._saving?localProgress:null}
       onStarted={submittedRun=>setState(s=>s && {...s,submittedRun})}/>}
     {!resultsOnly && single>0 && api?.saveVisualWorldV2 && <VisualSampleReviewPanel api={api} notebookId={notebookId} lessonNumber={single}
-      template={template} toLocalImgSrc={toLocalImgSrc} onGateChange={setSamplePending} onCreateSample={createSample}
+      template={template} toLocalImgSrc={toLocalImgSrc} onGateChange={setSamplePending} onCreateSample={createSample} historyPages={activePages}
       samplePages={included(activePages).filter(p=>!blockedUpstream && !pendingKeys.has(keyOf(p)) && !held(p))} />}
     {!resultsOnly && <><div className="ipr-tools">
       <strong>{active?`第${active}节 · ${lessonInfo(active)?.topic || (readOnly?'已有课件对照':'配图计划')}`:nums.length?'选择要审阅的课次':'正在读取课次与页面清单'}</strong>

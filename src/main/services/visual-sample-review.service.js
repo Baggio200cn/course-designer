@@ -74,13 +74,18 @@ async function read(db, notebookId) {
   const direction = directionCurrent && typeof previous?.direction==='string' ? previous.direction : '';
 
   const outlines = scenes.activeOutlines(active);
-  const choices = [];
+  const choices = [], failedSamples=[];
   const cached = {listArtifacts:async({type})=>active.filter(item=>item.type===type)};
   for(const {lesson,level} of audiences){
     const outline=outlines.get(lesson);
     if (!outline || outline.dirty) continue;
     const pages=await attachPptPageImages(cached,notebookId,scenes.pagesOf(outline),lesson);
     for(const page of pages){
+      const order=page.visualReview?.generationOrder;
+      if(['rejected','unknown'].includes(order?.status)) failedSamples.push({lesson,level,pageId:page.id,pageNumber:page.pageNumber,title:page.title,
+        orderId:order.id,status:order.status,finishedAt:order.finishedAt || null,failure:order.failure || {
+          code:order.status==='unknown'?'RESULT_UNCONFIRMED':'REQUEST_REJECTED',
+          message:order.status==='unknown'?'上一次生成结果待核对，请先查看平台订单。':'上一次请求已被拒绝，请核对配置后再手动重试。'}});
       const image=page.cutoutImagePath || page.imagePath || page.imageUrl;
       if (!image || page.id==null) continue;
       const imageVersions=active.filter(a=>a.type==='ppt_page_image' && (a.parentArtifactId===outline.id || Number(a.content?.lessonNumber)===lesson) &&
@@ -93,7 +98,7 @@ async function read(db, notebookId) {
   const approved=Object.fromEntries(levels.map(level=>[level,choices.some(c=>c.level===level && [c.key,c.legacyKey].includes(current?.samples?.[level]))]));
   return {applicable:true,binding,confirmedBlueprint:schedule.type==='schedule_table' && schedule.confirmed===true && !schedule.dirty,suggested:direction || (typeof previous?.direction==='string' ? previous.direction : '') || plan.visualDirection || '',
     directionBinding,directionNeedsConfirmation:!direction,
-    reviewVersion:digest(previous || null),direction,levels,audiences,choices,approved,previous,world:wf.visualWorld,references:wf.pptExternalReferences};
+    reviewVersion:digest(previous || null),direction,levels,audiences,choices,failedSamples,approved,previous,world:wf.visualWorld,references:wf.pptExternalReferences};
 }
 function present(state) {
   const {previous,world,references,...display}=state;

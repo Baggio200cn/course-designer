@@ -40,6 +40,10 @@ global.fetch = async (url, options) => {
   const { ImageGeneratorService } = require('../src/main/services/image-generator.service');
   const image = await new ImageGeneratorService(db, app).generateImage({ promptFinal: 'circle', notebookId: 1 });
   assert.equal(image.provider, 'moma');
+  // seedream50lite.pdf (API v10.8): request endpoint and request model are exact;
+  // the response's Doubao-Seedream-5.0-Lite label is not the request model ID.
+  assert.equal(requests[0].url, 'https://www.mobileopentokenaccess.com/maas/ai/aiFactoryServer/v1/apis/1/v1/images/generations');
+  assert.equal(requests[0].options.retries, 0, 'image submission must not be automatically duplicated');
   assert.deepEqual(requests[0].body, { model: 'seedream-5.0-lite', prompt: requests[0].body.prompt, style: 'vivid', size: '2K', quality: 'standard', n: 1 });
   const {generateSample} = require('../src/main/services/visual-world-sample.service');
   const candidate = {id:'candidate-1',effectiveMode:'course',visualWorld:{mode:'course',anchors:[
