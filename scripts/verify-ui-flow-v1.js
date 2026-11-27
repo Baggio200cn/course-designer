@@ -31,6 +31,7 @@ const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'yuke-ui-flow-v1-data-'));
 const BASE = '/yuke';
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 const CODE = 'YK-UI-FLOW';
+const NONPILOT = 'YK-ORDINARY-TEACHER';
 const V2APP_BEFORE = 5071;   // B3 开工时 V2App.jsx 行数（F101：只降不升）
 
 let pass = 0, fail = 0;
@@ -214,6 +215,55 @@ async function seed(cookie) {
   return S;
 }
 
+async function verifyNonPilotHandoff(browser) {
+  const login=await req('POST','/api/login',{body:{code:NONPILOT}});
+  const cookie=cookieOf(login);
+  const pilot=await ipc('v2:courseFlowGet',{pilot:true},cookie);
+  if(pilot.pilot.allowed) throw Error('非试点回归必须使用未在试点名单的老师账号');
+  const name='非试点教师首次交接';
+  const notebookId=await mkCourse(cookie,name);
+  await seedSchedule(cookie,notebookId,true);
+  await seedDesign(cookie,notebookId,2);
+  if((await ipc('v2:courseFlowGet',{notebookId},cookie)).flow) throw Error('测试课应在首点之前没有课程会话');
+  const context=await browser.newContext();
+  try {
+    await context.request.post(ORIGIN+BASE+'/api/login',{data:{code:NONPILOT}});
+    const page=await context.newPage();
+    await page.goto(ORIGIN+BASE+'/');
+    await page.locator('.yk-back').waitFor();
+    const navigation=page.getByRole('button',{name:'课程蓝图',exact:true}).or(page.getByTestId('wb-tab-blueprint')).first();
+    await navigation.click();
+    const go=page.getByRole('button',{name:'进入教学设计',exact:true});
+    let oldReply, releaseOld, finishOld, dispatchedOld=false;
+    const mayDeliver=new Promise(resolve=>{releaseOld=resolve;});
+    const oldFinished=new Promise(resolve=>{finishOld=resolve;});
+    const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+    await page.route('**/*courseFlowOpen*',async route=>{
+      const response=await route.fetch();
+      oldReply=await ipcRaw('v2:courseFlowGet',{notebookId,withEstimate:true},cookie);
+      if(oldReply?.data?.flow?.rev!==0 || oldReply.data.flow.plan?.blueprintApproval) throw Error('首点测试未获取到未经核准的初始服务端版本');
+      await route.fulfill({response});
+    });
+    await page.route('**/*courseFlowGet*',async route=>{
+      if(oldReply && !dispatchedOld && route.request().postDataJSON()?.args?.[0]?.notebookId==notebookId){
+        dispatchedOld=true;
+        await Promise.race([mayDeliver,delay(5000)]);
+        await route.fulfill({json:{__result:oldReply}});
+        finishOld(true);
+      }else await route.continue();
+    });
+    const approval=page.waitForResponse(r=>r.url().includes('courseFlowAct') && r.request().method()==='POST');
+    await go.click(); await approval;
+    await delay(100);
+    releaseOld();
+    if(!await Promise.race([oldFinished,delay(4000).then(()=>false)])) throw Error('测试未取得服务器真实的旧版本回读，不能验证乱序恢复');
+    await page.getByTestId('flow-design').waitFor({timeout:6500});
+    await page.getByRole('checkbox',{name:'选择第 2 节',exact:true}).waitFor();
+    const flow=(await ipc('v2:courseFlowGet',{notebookId},cookie)).flow;
+    ok(Boolean(flow.plan.blueprintApproval?.version),'非试点老师首次点击进入教学设计时，服务器核准和浏览器分栏同步，无需刷新或等轮询');
+  } finally {await context.close();}
+}
+
 async function main() {
   console.log('═══ verify-ui-flow-v1 · 课程会话三屏真点门禁 ═══');
   staticChecks();
@@ -223,7 +273,7 @@ async function main() {
   if (!exe || !chromium) { console.log('  ⚠ skipped：本机没有 chrome/edge 或 playwright-core。本门禁没有真跑，不算通过。'); process.exit(fail ? 1 : 0); }
   console.log(`\n— 真点 — data=${DATA} port=${PORT} out=${OUT}`);
   fs.mkdirSync(OUT, { recursive: true });
-  fs.writeFileSync(path.join(DATA, 'invites.json'), JSON.stringify({ [CODE]: { name: '会话真点', quotaCNY: 100, createdAt: new Date().toISOString(), disabled: false } }, null, 2));
+  fs.writeFileSync(path.join(DATA, 'invites.json'), JSON.stringify({ [NONPILOT]:{name:'普通教师',quotaCNY:0,disabled:false}, [CODE]: { name: '会话真点', quotaCNY: 100, createdAt: new Date().toISOString(), disabled: false } }, null, 2));
   // Seed an explicit membership in the isolated database used by the browser test.
   const bootstrap = `(async () => {
     const schools = require('./src/main/services/school-assets.service');
@@ -235,11 +285,11 @@ async function main() {
     });
     require('./src/server/server');
   })().catch(error => { console.error(error); process.exit(1); });`;
-  const child = spawn(process.execPath, ['-e', bootstrap], { cwd: ROOT, env: { ...process.env, YUKE_DATA_ROOT: DATA, YUKE_PG_URL: 'pglite://memory', YUKE_PORT: String(PORT), YUKE_FLOW_PILOT: '*', YUKE_WORKER_POLL_MS: '500' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, ['-e', bootstrap], { cwd: ROOT, env: { ...process.env, YUKE_DATA_ROOT: DATA, YUKE_PG_URL: 'pglite://memory', YUKE_PORT: String(PORT), YUKE_FLOW_PILOT: require('../src/server/context').accountIdOf(CODE,{}), YUKE_WORKER_POLL_MS: '500' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let logs = ''; child.stdout.on('data', (d) => { logs += d; }); child.stderr.on('data', (d) => { logs += d; });
   const deadline = Date.now() + 60000; let up = false;
   while (Date.now() < deadline) { try { const r = await req('GET', '/healthz'); if (r.status === 200) { up = true; break; } } catch (_) { /* wait */ } await new Promise((r) => setTimeout(r, 400)); }
-  ok(up, '服务器起来了（pglite + 进程内 Worker，试点白名单 *）');
+  ok(up, '服务器起来了（pglite + 进程内 Worker，指定兼容账号在试点名单，普通教师未开试点）');
   if (!up) { console.log(logs.slice(-1500)); child.kill(); process.exit(1); }
 
   let browser;
@@ -256,6 +306,7 @@ async function main() {
     const flowOf = async (nb) => (await ipc('v2:courseFlowGet', { notebookId: nb }, cookie)).flow;
 
     browser = await chromium.launch({ executablePath: exe, headless: true, args: ['--no-sandbox'] });
+    await verifyNonPilotHandoff(browser);
     await require('./test-pref-rewrite-continuity')(browser);
     ok(true,'后台结束批量时保留偏好弹窗和草稿，保存归本课，切换课程关闭编辑器');
     const bctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' });

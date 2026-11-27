@@ -20,39 +20,65 @@ export function useCourseFlow(api, notebookId, { enabled = true } = {}) {
   const timer = useRef(null);
   const alive = useRef(true);
 
+  const owner = useRef(notebookId);
+  owner.current = notebookId;
+  const serial = useRef(0);
+  const sameCourse = flow => flow && Number(flow.notebookId) === Number(owner.current);
+
+  // The action response is committed before any older GET can update the visible stage.
+  const acceptServerFlow = useCallback(data => {
+    const flow = data?.flow;
+    if (!alive.current || !sameCourse(flow)) return false;
+    const previous = flowRef.current;
+    if (previous && Number(previous.id) === Number(flow.id) && Number(previous.rev) > Number(flow.rev)) return false;
+    serial.current++;
+    flowRef.current = flow;
+    setState(s => ({...s, loading:false, flow, allowed:data.allowed || [], error:''}));
+    return true;
+  }, []);
+
   const refresh = useCallback(async () => {
-    if (!enabled || !notebookId || typeof api?.courseFlowGetV2 !== 'function') { setState((s) => ({ ...s, loading: false })); return null; }
+    if (!enabled || !notebookId || Number(owner.current) !== Number(notebookId) || typeof api?.courseFlowGetV2 !== 'function') return null;
+    const request = ++serial.current;
+    const current = () => alive.current && Number(owner.current) === Number(notebookId) && request === serial.current;
     try {
       const r = await api.courseFlowGetV2({ notebookId, withEstimate: true });
-      if (!alive.current) return null;
+      if (!current()) return sameCourse(flowRef.current) ? flowRef.current : null;
       if (r?.success) {
         const d = r.data || {};
+        const previous = flowRef.current;
+        if (d.flow && !sameCourse(d.flow)) return null;
+        if (d.flow && previous && Number(previous.id) === Number(d.flow.id) && Number(previous.rev) > Number(d.flow.rev)) return previous;
         flowRef.current = d.flow || null;
         setState({ loading: false, flow: d.flow || null, allowed: d.allowed || [], liveJobs: d.liveJobs || [], estimate: d.estimate || null, sampleEdits: Array.isArray(d.sampleEdits) ? d.sampleEdits : null, error: '' });
         return d.flow || null;
       }
       setState((s) => ({ ...s, loading: false, error: r?.code === 'NO_SERVER_FLOW' ? '' : (r?.error || '读取课程会话失败') }));
     } catch (e) {
-      if (alive.current) setState((s) => ({ ...s, loading: false, error: `读取课程会话失败：${e.message}` }));
+      if (current()) setState((s) => ({ ...s, loading: false, error: '读取课程会话失败：' + e.message }));
     }
     return null;
   }, [api, notebookId, enabled]);
 
   useEffect(() => {
     alive.current = true;
-    flowRef.current = null;
-    setState({ loading: Boolean(enabled && notebookId), flow: null, allowed: [], liveJobs: [], estimate: null, sampleEdits: null, error: '' });
-    if (!enabled || !notebookId) return () => { alive.current = false; };
+    let polling = true;
+    if (!sameCourse(flowRef.current)) {
+      flowRef.current = null;
+      setState({ loading: Boolean(enabled && notebookId), flow: null, allowed: [], liveJobs: [], estimate: null, sampleEdits: null, error: '' });
+    }
     const loop = async () => {
       const f = await refresh();
-      if (!alive.current) return;
+      if (!polling) return;
       clearTimeout(timer.current);
       timer.current = setTimeout(loop, f && f.activity ? POLL_RUNNING_MS : POLL_IDLE_MS);
     };
-    loop();
     let off = null;
-    try { if (typeof api?.onJobUpdate === 'function') off = api.onJobUpdate(() => { clearTimeout(timer.current); timer.current = setTimeout(loop, 300); }); } catch (_) { /* 桌面版无推送：靠轮询 */ }
-    return () => { alive.current = false; clearTimeout(timer.current); if (off) off(); };
+    if (enabled && notebookId) {
+      loop();
+      try { if (typeof api?.onJobUpdate === 'function') off = api.onJobUpdate(() => { clearTimeout(timer.current); timer.current = setTimeout(loop, 300); }); } catch (_) { /* 桌面版无推送：靠轮询 */ }
+    }
+    return () => { polling = false; alive.current = false; serial.current++; clearTimeout(timer.current); if (off) off(); };
   }, [refresh, enabled, notebookId, api]);
 
   const act = useCallback(async (action, args = {}) => {
@@ -69,10 +95,7 @@ export function useCourseFlow(api, notebookId, { enabled = true } = {}) {
           r = await api.courseFlowActV2({ flowId: fresh.id, rev: fresh.rev, action, args });
         }
       }
-      if (r?.success && r.data?.flow) {
-        flowRef.current = r.data.flow;
-        setState((s) => ({ ...s, flow: r.data.flow, allowed: r.data.allowed || s.allowed }));
-      }
+      if (r?.success) acceptServerFlow(r.data);
       await refresh();
       return r || { success: false, error: '无响应' };
     } catch (e) {
@@ -80,7 +103,7 @@ export function useCourseFlow(api, notebookId, { enabled = true } = {}) {
     } finally {
       if (alive.current) setActing('');
     }
-  }, [api, refresh]);
+  }, [api, refresh, acceptServerFlow]);
 
-  return { ...state, notice, setNotice, acting, refresh, act };
+  return { ...state, flow:sameCourse(state.flow) ? state.flow : null, notice, setNotice, acting, refresh, act, acceptServerFlow };
 }
