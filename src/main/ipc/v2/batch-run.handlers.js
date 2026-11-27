@@ -197,7 +197,7 @@ function register(ipcMain, getDeps) {
       const j = await ja.latest({ notebookId, channel: RUN_CHANNEL, stage });
       if (stage === 'lesson_materials') {
         const rows = await materialBatch().overview(getDeps().db, notebookId);
-        return {success:true,data:{rows,runId:j?.id,status:j?.status||'idle',cells:j?.progress?.cells||{},error:j?.error||''}};
+        return {success:true,data:{rows,...materialBatch().runStatus(j)}};
       }
       if (!j) return { success: true, data: { status: 'idle' } };
       const items = (j.payload && Array.isArray(j.payload.items)) ? j.payload.items.map((it) => Number(it.lessonNumber)) : [];

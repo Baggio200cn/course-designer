@@ -768,7 +768,7 @@ function register(ipcMain, getDeps) {
           if (notebookId && typeof db.getWorkflowState === 'function') {
             const wf0 = await db.getWorkflowState(notebookId);
             sourceMode = require('../../services/source-contract.service').modeOf(wf0);
-            visualWorld = await ensureVisualWorld(db, notebookId, wf0, { notebook: await db.getNotebookById(notebookId), designContent });
+            if (!payload.textDraftOnly) visualWorld = await ensureVisualWorld(db, notebookId, wf0, { notebook: await db.getNotebookById(notebookId), designContent });
           }
         } catch (e) { console.warn('[v2:generatePptPlan] 视觉世界读取失败（按旧规则取材）：' + e.message); }
         const r = await generatePptPlanV2({
@@ -789,7 +789,8 @@ function register(ipcMain, getDeps) {
           externalReferences: refGate.refs,   // 2026-09-29：库为准（库里从未存过参考清单才用 payload 兼容），按模式过滤
           sourceMode,
           visualWorld,
-          storyboardAiClient: await createAiClient(payload, 'visual_world'),
+          textDraftOnly: payload.textDraftOnly === true,
+          storyboardAiClient: payload.textDraftOnly ? null : await createAiClient(payload, 'visual_world'),
           courseScenes: scenes.otherLessons(scenes.sceneMap(await db.listArtifacts({notebookId, type:'ppt_outline', stage:'ppt'})), lessonMeta?.lessonNumber),
           // 2026-10-01 步骤页版式迁进学校规范包：页型 → 默认版式按本课程的规范包（课程快照优先 → 内置判定），只经 teaching-mode 门面
           pptLayoutByPageType: pptLayoutByPageType(notebook || {}),
@@ -836,6 +837,7 @@ function register(ipcMain, getDeps) {
       // 2026-10-03 第二批「课件对照教学设计」AI 审查（唯一实现 ppt-design-review.service）：非五段课程每节 1 次，只报不改（记到页 _designReview，批量复核列出）
       try {
         if (designContent && !require('../../../shared/teaching-mode').designUsesFivePhase(designContent)) {
+          await event?.__job?.setProgress?.({ text: `第 ${lessonMeta.lessonNumber} 节：${pages.length} 页正文已生成，正在逐页对照教学设计，完成后保存草稿` });
           const issues = await require('../../services/ppt-design-review.service').reviewPagesAgainstDesign({ aiClient, designContent, pages, lessonMeta, learners: String((notebook && notebook.learnerProfile) || '') });
           if (issues.length) console.log(`[v2:generatePptPlan] 课件对照设计审查：${issues.length} 处提醒（${issues.map((i) => `P${i.page}`).join('、')}）`);
         }
