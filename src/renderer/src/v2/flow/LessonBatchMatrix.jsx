@@ -79,7 +79,10 @@ export default function LessonBatchMatrix({api,notebookId,rows=[],onClose,onSave
         const inFlight=live && ['queued','running'].includes(rec?.state);
         return <td key={c.stage}>{inFlight?<span>{rec.reason}</span>:c.state==='ready'?check([c],'可制作'):<span>{c.reason}</span>}
         {rec?.state==='waiting' && <div>{rec.reason}</div>}
-        {failed && <div>{rec.reason} {c.state==='ready' && <button type="button" disabled={live||sending} onClick={()=>start([c])}>重试此项</button>}</div>}
+        {failed && <div>{rec.reason?.includes('[MOMA_TRUNCATED]') ? <>
+          <p>模型达到单次输出上限，本项未生成完整草稿。{live ? '本批结束后可单独重试。' : '可以单独重试本项。'}</p>
+          <details><summary>查看模型回执</summary>{rec.reason}</details>
+        </> : rec.reason} {c.state==='ready' && <button type="button" disabled={live||sending} onClick={()=>start([c])}>重试此项</button>}</div>}
         </td>;})}</tr>)}</tbody></table></div>
     {!data&&!error&&<p role="status">正在读取各课次版本…</p>}
     {data?.error&&<p role="alert">{data.error}</p>}
