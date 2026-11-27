@@ -98,8 +98,8 @@ function MaterialsWorkspace({ api, flow, act, busy, workbench, onRefresh }) {
           <button type="button" key={key} aria-pressed={currentEntry === key} onClick={() => setEntry(key)}>{label}</button>)}
       </nav> : <button type="button" disabled={!eligible || busy} onClick={() => setBatch({initialSelection:[{lessonNumber:lesson,stage}]})}>制作本节{title}</button>}
       {currentEntry === 'preview' || currentEntry === 'visual' || (stage === 'video' && ready) ? preview :
-        <RevisionReview key={lesson + ':' + stage} embedded api={api} notebookId={flow.notebookId} stage={stage} lessonNumber={lesson} onSaved={reload} refreshToken={ready ? sp.revisionReview?.refreshToken : undefined}>
-          {currentEntry === 'edit' ? <p>选择左侧要修改的页标题或正文。</p> : preview}
+        <RevisionReview key={lesson + ':' + stage} embedded lessonTranscript={currentEntry === 'edit'} api={api} notebookId={flow.notebookId} stage={stage} lessonNumber={lesson} onSaved={reload} refreshToken={ready ? sp.revisionReview?.refreshToken : undefined}>
+          {currentEntry === 'edit' ? null : preview}
         </RevisionReview>}
     </>}
     <div className="flow-material-actions"><button type="button" disabled={busy} onClick={() => act('returnToDesign')}>返回教学设计</button>

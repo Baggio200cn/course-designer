@@ -169,7 +169,9 @@ function register(ipcMain, getDeps) {
       const ja = jobsApi();
       if (!ja) return { success: true, data: { status: 'unsupported' } };
       const notebookId = Number(payload.notebookId);
-      const j = await ja.latest({ notebookId, channel: RUN_CHANNEL });
+      const j = payload.runId ? await ja.get(Number(payload.runId)) : await ja.latest({ notebookId, channel: RUN_CHANNEL });
+      if (payload.runId && (!j || j.channel!==RUN_CHANNEL || Number(j.payload?.notebookId)!==notebookId))
+        return {success:false,error:'未找到本课程的配图任务。'};
       if (!j) return { success: true, data: { status: 'idle' } };
       const total = j.payload && Array.isArray(j.payload.pages) ? j.payload.pages.length : 0;
       const doneIds = (j.checkpoint && j.checkpoint.donePageIds) || [];

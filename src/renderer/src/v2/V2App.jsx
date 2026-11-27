@@ -2442,21 +2442,19 @@ export default function V2App() {
     }
     if (opts.resumeRunId) {   // 2026-09-27：服务器配图续跑——按上一张运行单的原页清单接着画（不再退化成"补缺"）
       const sr = await startServerImageRun(api, { notebookId: selectedNotebookId, resumeRunId: opts.resumeRunId });
-      if (sr.handled) { if (sr.error) setAssistantStatus('⚠ ' + sr.error); else { setBatchProgress({ current: 0, total: sr.total, running: true, server: true }); setAssistantStatus(`☁ 已交给服务器接着配图（${sr.total} 张）：关掉页面、合上电脑都不影响`); } return; }
+      if (sr.handled) { if (sr.error) { setAssistantStatus('⚠ ' + sr.error); if(opts._fromReview) throw Error(sr.error); } else { setBatchProgress({ current: 0, total: sr.total, running: true, server: true }); setAssistantStatus(`☁ 已交给服务器接着配图（${sr.total} 张）：关掉页面、合上电脑都不影响`); } return sr; }
+      if(opts._fromReview) throw Error('服务器配图任务暂时不可用，请稍后重试。');
     }
     const allPages = arr(pptStateRef.current.pptPages);
     const coverPage = allPages.find((p) => p.pageType === '封面') || allPages[0];
-    // 2026-08-08 方案A（老师拍板）：配图放在内容复核定稿后按节做——支持只配当前节，
-    //   动手前给成本预估（9 节全量 ≈ 上百张图、20-30 分钟，不该无预告地开跑）。
     const lessonFilter = Number(opts.lessonNumber) || 0;
-    // 2026-08-20 老师反馈「9节课要一节一节点配图」：补缺模式——只给还没有图的页生成，
-    //   已配图的节/页跳过（不重烧已花的生图钱）。全部节一键补缺 = 批量文本后的标准第二步。
     const skipExisting = opts.replaceExisting !== true;
     const pagesToGenerate = (opts.approvedPages || allPages).filter((p) => visualReview.isBatchImageTarget(p)
       && (!lessonFilter || Number(p._lessonNumber) === lessonFilter)
       && (!opts.replaceExisting || Number(p._lessonNumber)>1)
       && (!skipExisting || !String(p.imagePath || p.imageUrl || '').trim()));
     if (pagesToGenerate.length === 0) {
+      if (!opts._confirmedPrompts && lessonFilter && allPages.some(p=>Number(p._lessonNumber)===lessonFilter)) { await openImageReview(opts,[]); return; }
       if (opts._confirmedPrompts) throw new Error('所选课次已经没有缺图页，请重新打开预检。');
       window.alert(skipExisting
         ? '全部节的「需要配图」页面都已有图——没有缺图页，无需补缺。'
@@ -2498,7 +2496,7 @@ export default function V2App() {
         if (sr.error) { setAssistantStatus('⚠ ' + sr.error); throw new Error(sr.error); }
         setBatchProgress({ current: 0, total: sr.total, running: true, server: true });
         setAssistantStatus(`☁ 已交给服务器配图（${sr.total} 张${sr.reused ? '，接着上一批在跑的' : ''}）：关掉页面、合上电脑都不影响，回来打开课件页就能看到进度`);
-        return;
+        return sr;
       }
     }
     const sampleCheck = await api.saveVisualWorldV2({notebookId:selectedNotebookId,
@@ -2666,6 +2664,7 @@ export default function V2App() {
       setAssistantStatus(`🎉 批量配图完成！${succeededCount}/${pagesToGenerate.length} 页全部成功`);
     }
     try { const m = await archiveTouchedLessons(api, selectedNotebookId, pagesToGenerate, succeededCount); if (m) setAssistantStatus(m); } catch (_) { /* ignore */ }   // 2026-09-09 配图后按节重新归档
+    return {total:n,remaining:n-succeededCount,status:succeededCount===n?'done':succeededCount?'partial':'failed',progress:{doneCount:succeededCount,failCount:failedList.length},error:failedList[0]?.error};
   };
 
   // 2026-08-22 老师「第9节配图生成到 P1 就停了」：时间线与"批量进行中被 Ctrl+R 刷新/关窗"吻合（渲染层循环一刷新就静默死掉，
@@ -4471,6 +4470,8 @@ export default function V2App() {
 
       {/* F52b（2026-08-27 老师）：批量配图提示词预检——先看/改每页提示词，保存后按新内容生成 */}
       {imagePromptPreview ? <ImagePromptReview state={imagePromptPreview} setState={setImagePromptPreview}
+        api={api} notebookId={selectedNotebookId} latestRun={imageRun} localProgress={batchProgress} toLocalImgSrc={toLocalImgSrc}
+        onResume={async runId=>handleBatchGenerateImages({resumeRunId:runId,_fromReview:true})}
         onReorder={reorderImagePrompts} onMachineReview={reviewImageChanges} onPause={pauseImagePlan} onSave={applyImagePromptPreview} onClose={closeImagePreview} /> : null}
 
       {/* v4.3.3 功能4：阶段卡卡通老师助手对话框 */}

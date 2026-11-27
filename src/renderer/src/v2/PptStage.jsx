@@ -2689,7 +2689,7 @@ export default function PptStage({
       ) : null}
 
       {/* ══ ③ 批量配图 ══ 2026-08-12 老师拍板：顶栏工作台解散归位；F53b 移到复核后 */}
-      {!editMode && <CourseImageGallery key={selectedNotebookId} openAtRef={galleryOpener} notebookId={Number(selectedNotebookId || pptState.notebookId)}
+      {!editMode && <CourseImageGallery template={template} key={selectedNotebookId} openAtRef={galleryOpener} notebookId={Number(selectedNotebookId || pptState.notebookId)}
             api={api} toLocalImgSrc={toLocalImgSrc} onPageChanged={page=>setPptState(prev=>({...prev,
               pptPages:(prev.pptPages || []).map((p,i)=>galleryLesson(p,i)===Number(page._lessonNumber) && String(p.id ?? p.pageId)===String(page.id ?? page.pageId)
                 ? {...p,imageUrl:page.imageUrl,imagePath:page.imagePath,cutoutImagePath:page.cutoutImagePath,compositeImagePath:page.compositeImagePath,imagePrompt:page.imagePrompt,visualReview:page.visualReview} : p)}))}/>}
