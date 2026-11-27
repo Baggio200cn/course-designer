@@ -7,7 +7,7 @@ export default function ReferenceSlide({ page, template, toLocalImgSrc, compact 
   if (!t) return <section data-testid="reference-slide-unconfirmed"><p role="status">视觉主题尚未确认。以下显示原有文字，不套默认模板；请到「课件参考」核对主题后再导出。</p><h3>{page.title}</h3><p>{page.subtitle}</p>{points.filter(Boolean).map((p,i) => <p key={i}>{typeof p === 'string' ? p : p.text || p.title}</p>)}</section>;
   const image = page.cutoutImagePath || page.imagePath || page.imageUrl;
   const diagram = page.imageSource === 'diagram' || page.layoutType === 'diagram-center';
-  const aspect = imageSize?.src === image ? imageSize.aspect : 1;
+  const aspect = imageSize && imageSize.src === image ? imageSize.aspect : 1;
   const imageShare = Math.min(.55, Math.max(.38, aspect * .4));
   return <div data-testid="reference-slide" style={{ background: t.background, color: t.textColor, padding: `${t.marginPercent}%`, fontFamily: t.bodyFont, aspectRatio: '16 / 9', boxSizing: 'border-box', minHeight: compact ? 0 : 180, overflow: compact ? 'hidden' : 'auto', ...(compact ? { position: 'absolute', inset: 0, height: '100%' } : {}) }}>
     {page._compositeStale && <p data-testid="ppt-composite-stale" role="status">文字已改，合成图将按新文字重画</p>}

@@ -9,7 +9,23 @@ const labels = { pages: '课件页', pptPages: '课件页', pageTitle: '页标�
 const location = path => path.map(x => typeof x === 'number' ? `第${x + 1}项` : labels[x] || x).join(' › ');
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-export default function RevisionReview({ api, notebookId, stage, lessonNumber, onSaved, disabled, refreshToken, openRequested, initialChat, onOpenHandled, embedded = false, children }) {
+const slideTextLabels = { title:'标题', pageTitle:'标题', subtitle:'副标题', keyContent:'要点', content:'正文', text:'正文', body:'正文', bullets:'要点', summary:'小结', dataPoint:'数据', caseExample:'示例', interactionPrompt:'课堂提问', speakerNotes:'讲者备注', notes:'备注' };
+
+function slideParagraphs(fields) {
+  const pages = new Map();
+  for (const f of fields || []) {
+    const i = f.path.findIndex(key => key === 'pages' || key === 'pptPages');
+    const index = i >= 0 ? f.path[i+1] : f.path[0];
+    if (!Number.isInteger(index)) continue;
+    const n = Number(f.pageNumber) || index + 1;
+    if (!pages.has(n)) pages.set(n, []);
+    const label = slideTextLabels[f.path[i >= 0 ? i+2 : 1]];
+    if (label && f.text.trim()) pages.get(n).push({ ...f, label });
+  }
+  return [...pages].sort(([a],[b]) => a-b);
+}
+
+export default function RevisionReview({ api, notebookId, stage, lessonNumber, onSaved, disabled, refreshToken, openRequested, initialChat, onOpenHandled, embedded = false, lessonTranscript = false, children }) {
   const screenshot = useConversationScreenshot(api);
   const [observed, setObserved] = useState('');
   const [data, setData] = useState(null);
@@ -77,6 +93,7 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
   });
   const wholeLesson = !scoped && /全部|所有问题|整节|逐项/.test(instruction);
   const filtered = matching.filter(f => !query || (location(f.path) + f.text).toLowerCase().includes(query.trim().toLowerCase()));
+  const transcript = lessonTranscript ? slideParagraphs(data?.fields) : [];
   const findings = data?.findings || [];
   const teacherGroups = new Map();
   const records = [];
@@ -162,7 +179,7 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
             {busy && <p role="status">正在处理，请稍候。</p>}
 
             <button className="wb-btn sm" disabled={busy} onClick={refresh}>重新检查已保存正文</button>
-            <label>查找正文<input value={query} onChange={e => setQuery(e.target.value)} placeholder="输入问题中的词句或页标题" /></label>
+            {!lessonTranscript && <label>查找正文<input value={query} onChange={e => setQuery(e.target.value)} placeholder="输入问题中的词句或页标题" /></label>}
             <details>
               <summary>查看本环节使用的蓝图依据</summary>
               {data?.evidence?.state === 'ready' ? <>
@@ -174,9 +191,9 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
                 {data.evidence.lessons?.map(lesson => <p key={lesson.session}>第 {lesson.session} 节 · {lesson.level || ''} {lesson.minutes} 分钟</p>)}
               </> : <p>{data?.evidence?.reason || '当前课程没有已确认的结构化蓝图。'}</p>}
             </details>
-            <h3>{pageNumber ? `第 ${pageNumber} 页可修改的文字` : numberedItem ? `第 ${numberedItem} 项可修改的文字` : '正文位置'}</h3>
+            {!lessonTranscript && <><h3>{pageNumber ? `第 ${pageNumber} 页可修改的文字` : numberedItem ? `第 ${numberedItem} 项可修改的文字` : '正文位置'}</h3>
             {data && !filtered.length && <p>没有找到符合条件的正文。</p>}
-            <nav aria-label="正文位置">{filtered.map(f => <button key={JSON.stringify(f.path)} className="revision-location" aria-pressed={same(selected, f.path)} disabled={busy} onClick={() => choose(f)}><b>{location(f.path)}</b><small>{f.text.slice(0, 90) || '（空白）'}</small></button>)}</nav>
+            <nav aria-label="正文位置">{filtered.map(f => <button key={JSON.stringify(f.path)} className="revision-location" aria-pressed={same(selected, f.path)} disabled={busy} onClick={() => choose(f)}><b>{location(f.path)}</b><small>{f.text.slice(0, 90) || '（空白）'}</small></button>)}</nav></>}
             {[...teacherGroups].map(([category, group]) => <details key={category}>
               <summary>{category}</summary>
               {group.map((finding, i) => <p key={i}>{finding.where} · {finding.detail}</p>)}
@@ -204,6 +221,18 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
             <button className="wb-btn" disabled={busy || draft === field.text} onClick={() => setPreview(true)}>查看前后差异</button>
             {preview && <div data-testid="revision-diff"><h3>请核对本处修改</h3><div className="revision-diff"><section><b>修改前</b><pre>{field.text}</pre></section><section><b>修改后</b><pre>{draft}</pre></section></div></div>}
           </> : embedded ? children : <p>从左侧选择要修改的正文。问题提醒不会自动替你改稿。</p>}
+          {lessonTranscript && <section aria-label="本节逐页文稿" className="slide-transcript">
+            <h3>第 {lessonNumber} 节 · 逐页文稿</h3>
+            {!data && !error && <p role="status">正在读取文稿…</p>}
+            {data && !transcript.length && <p role="status">当前课件没有可读取的逐页文稿。</p>}
+            {transcript.map(([n, paragraphs]) => <article key={n}>
+              <h4>第 {n} 页</h4>
+              {paragraphs.map(f => <button key={JSON.stringify(f.path)} type="button" disabled={busy} aria-pressed={same(selected, f.path)}
+                onClick={e => { choose(f); setProposal(null); e.currentTarget.closest('main')?.scrollTo({top:0}); }}>
+                <small>{f.label}</small>{f.text}
+              </button>)}
+            </article>)}
+          </section>}
           <details><summary>本份正文修订记录（可找回原文字）</summary>{(data?.history || []).slice().reverse().map((h, i) => <article key={i}><b>{h.at} · {location(h.path)}</b><pre>{h.before}</pre><p>修改后：</p><pre>{h.after}</pre></article>)}</details>
           </main>
         </div>

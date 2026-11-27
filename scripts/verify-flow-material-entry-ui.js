@@ -14,7 +14,10 @@ async function main(){
     const api={
       batchRunStatusV2:async()=>({success:true,data:{status:'idle',rows:lessons.map(l=>({...l,cells:[{lessonNumber:l.lessonNumber,stage:'ppt',state:'draft',reason:'待审核'}]}))}}),
       batchRunStartV2:async p=>{window.writes.push(p);throw Error('进入已有稿件不应生成');},
-      revisionReadV2:async scope=>{window.reads.push(scope);return {success:true,data:{artifactId:scope.lessonNumber,version:'r1',fields:[{path:['title'],text:'第'+scope.lessonNumber+'课原稿'}]}};}
+      revisionReadV2:async scope=>{window.reads.push(scope);return {success:true,data:{artifactId:scope.lessonNumber,version:'r1',fields:[
+        {path:['pages',0,'title'],pageNumber:1,text:'第一张课件标题'},
+        {path:['pages',1,'keyContent',0],pageNumber:2,text:'第二页完整正文'},
+      ]}};}
     };
     function LessonStage({lesson}){
       const mode=useContext(Entry);
@@ -48,6 +51,12 @@ async function main(){
     await fromSecondLesson('修改文稿');
     await assistant.waitFor();
     await page.waitForFunction(()=>window.reads.some(x=>x.notebookId===7 && x.lessonNumber===2 && x.stage==='ppt'));
+    const transcript=page.getByRole('region',{name:'本节逐页文稿'});
+    await transcript.getByText('第一张课件标题').waitFor();
+    await transcript.getByText('第二页完整正文').click();
+    assert.equal(await page.locator('textarea.revision-editor').inputValue(),'第二页完整正文');
+    assert.equal(await page.locator('aside').getByText('第二页完整正文').count(),0);
+    assert.equal(await transcript.locator('article').count(),2);
     await fromSecondLesson('审样与配图');
     await page.locator('[data-entry="visual"][data-lesson="2"]').waitFor();
     assert.equal(await assistant.count(),0);

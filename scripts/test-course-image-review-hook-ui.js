@@ -35,7 +35,7 @@ module.exports = async function verifyCourseImageReviewWiring(browser,{guided=fa
           if (window.holdPlan) await new Promise(resolve=>{window.releasePlan=resolve;});
           const updated = args.pageKeys.map(key=>{
             const p=pages.find(row=>row._lessonNumber===key.lessonNumber && row.id===key.pageId);
-            const next=visual.makeReview({...p,imagePrompt:'桌面展开任务卡，对照标注的条件'}, {world:source,
+            const next=visual.makeReview({...p,imagePrompt:p._lessonNumber===3?'把本班课程的第三节任务卡放到实训桌上，以不同的区域标注三种资料归类条件':'桌面展开任务卡，对照标注的条件'}, {world:{anchors:source.anchors.map(a=>({...a,lessonNumbers:[p._lessonNumber]}))},
               lessonNumber:p._lessonNumber,fingerprint:'fixture-source'});
             next.visualReview.teachingUse='通过任务卡上的注明条件，区分可采用的资料。';
             next.visualReview.teachingUnderstanding='学生根据任务卡判断资料能否使用。';
@@ -88,13 +88,17 @@ module.exports = async function verifyCourseImageReviewWiring(browser,{guided=fa
       window.firstIntact=()=>JSON.stringify(pages[0])===originalFirst;
       function Screen() {
         const [ppt,setPpt]=useState({pptPages:pages});
+        const [job,setJob]=useState(null);
+        window.setImageJob=(j,complete=false)=>{if(complete)pages=pages.map(p=>p._lessonNumber===2 && p.id==='p1'?{...p,imageUrl:'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='}:p);setJob(j);};
         const ref=useRef(ppt);
         const r=useCourseImageReview({api,notebookId:'fixture-notebook',pptStateRef:ref,setPptState:setPpt,
-          generate:async opts=>{calls.generations.push(opts);}});
+          generate:async opts=>{calls.generations.push(opts);return {runId:81,total:opts.approvedPages.length};}});
         return <><button onClick={()=>r.open({skipExisting:true},pages.filter(p=>p._lessonNumber!==3))}>补齐第二与第四节</button>
+          <button onClick={()=>r.open({skipExisting:true,lessonNumber:2},pages.filter(p=>p._lessonNumber===2))}>单节第二节</button>
           <button onClick={()=>r.open({skipExisting:true,lessonNumber:3},pages.filter(p=>p._lessonNumber===3))}>单节第三节</button>
           <button onClick={()=>r.open({skipExisting:true},pages)}>继续全课规划</button>
-          {r.state && <Panel state={r.state} setState={r.setState} onReorder={r.reorder}
+          {r.state && <Panel state={r.state} setState={r.setState} onReorder={r.reorder} api={api} notebookId="fixture-notebook" latestRun={job}
+            onResume={async id=>{calls.resume=id;return {runId:82,total:1};}}
             onPause={r.pause} onClose={r.close} onSave={r.save} onMachineReview={r.machineReview}/>}</>;
       }
       createRoot(document.querySelector('#root')).render(<Screen/>);
@@ -109,9 +113,10 @@ module.exports = async function verifyCourseImageReviewWiring(browser,{guided=fa
     const button = name => page.getByRole('button',{name});
     const calls = () => page.evaluate(()=>window.wiringCalls);
     if(guided) {
-      await button('补齐第二与第四节').click();
-      await button(/第2节/).click();
-      await page.getByLabel('P1教学理解').waitFor();
+      await button('单节第二节').click();
+      await page.getByTestId('visual-page-1').waitFor();
+      assert.equal(await page.getByLabel('P1教学理解').isVisible(),false);
+      await button('核对待处理页（2）').click();
       await button('AI 复核本页修改').click();
       await page.getByText('强化来源对照').first().waitFor();
       assert.equal((await calls()).machine[0].repairExceptions,true);
@@ -121,9 +126,9 @@ module.exports = async function verifyCourseImageReviewWiring(browser,{guided=fa
       await page.evaluate(()=>{window.failNextSave=true;});
       await button('接受并下一页').click();
       await page.getByRole('alert').waitFor();
-      assert.equal(await page.getByLabel('P1教学理解').isVisible(),true,'failed save must stay on current page');
+      assert.equal(await page.getByTestId('visual-page-1').isVisible(),true,'failed save must stay on current page');
       await button('接受并下一页').click();
-      await page.getByLabel('P2教学理解').waitFor();
+      await page.getByTestId('visual-page-2').waitFor();
       assert.equal((await calls()).saves.at(-1).reviewPages.find(p=>p.pageId==='p1').lessonDecision.action,'accept');
       await button('本页不生成，下一页').click();
       await page.getByRole('heading',{name:'本节配图汇总'}).waitFor();
@@ -137,7 +142,19 @@ module.exports = async function verifyCourseImageReviewWiring(browser,{guided=fa
       assert.equal((await calls()).generations.length,0,'failed confirmation cannot submit paid call');
       await button('保留当前方案，继续核对').click();
       await generate.click();
-      await page.getByRole('dialog').waitFor({state:'detached'});
+      await page.getByText(/已排队.*任务 #81/).waitFor();
+      const bounds=await page.getByRole('dialog').boundingBox();
+      assert.equal(bounds.width,1380);assert.equal(bounds.height,920);
+      await page.evaluate(()=>window.setImageJob({runId:81,scope:{lessonNumber:2},status:'running',total:1,progress:{doneCount:0,active:1}}));
+      await page.getByText(/正在处理 1 页/).waitFor();
+      await page.evaluate(()=>window.setImageJob({runId:81,scope:{lessonNumber:2},status:'failed',total:1,remaining:1,error:'测试网络中断',progress:{doneCount:0,failCount:1}}));
+      await button('重试未完成页（1）').click();
+      assert.equal((await calls()).resume,undefined);
+      await button('确认继续未完成页').click();
+      assert.equal((await calls()).resume,81);
+      await page.evaluate(()=>window.setImageJob({runId:82,scope:{lessonNumber:2},status:'done',total:1,remaining:0,progress:{doneCount:1}},true));
+      await page.getByRole('img',{name:'P1 资料可信度'}).waitFor();
+      assert.equal(await page.getByRole('dialog').isVisible(),true);
       const result=(await calls()).generations;
       assert.equal(result.length,1);
       assert.deepEqual(result[0].approvedPages.map(p=>[p.id,p.revision]),[['p1','confirmed']],'dispatch only server-confirmed revision, exclude omitted page');
@@ -234,7 +251,10 @@ module.exports = async function verifyCourseImageReviewWiring(browser,{guided=fa
     await button('单节第三节').click();
     await page.getByRole('heading',{name:'第3节配图审阅'}).waitFor();
     assert.equal(await page.getByRole('navigation',{name:'选择审阅课次'}).count(),0);
-    assert.equal(await page.getByLabel('P1教学理解').isVisible(),true);
+    assert.equal(await page.getByLabel('P1教学理解').isVisible(),false);
+    await page.getByRole('heading',{name:'本节配图汇总'}).waitFor({timeout:5000});
+    assert.equal(await button('确认本节并生成 1 张 AI 配图').isEnabled(),true);
+    assert.equal((await calls()).generations.length,1,'opening a ready summary never submits a new generation');
     console.log('PASS: production hook + dialog auto-plan exact missing pages, first lesson read-only, independent upstream blockers, separate scoped save and paid action, graceful pause before next lesson');
   } finally {
     await page.close();

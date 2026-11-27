@@ -41,3 +41,7 @@
 .flow-material-actions button[aria-pressed=true] { background:#243f38; color:white; }
 
 .revision-controls{min-width:0;border:0;padding:0;margin:0;}
+.slide-transcript article { margin:12px 0; padding:12px 16px; background:white; border:1px solid #d7ded8; border-radius:8px; }
+.slide-transcript h4 { margin:0 0 8px; }
+.slide-transcript article button { display:block; width:100%; text-align:left; color:inherit; background:transparent; font:inherit; white-space:pre-wrap; overflow-wrap:anywhere; padding:6px 8px; border:1px solid transparent; border-radius:4px; cursor:pointer; }
+.slide-transcript article button:hover,.slide-transcript article button[aria-pressed=true] { background:#f1f6f3; border-color:#bacdc2; }

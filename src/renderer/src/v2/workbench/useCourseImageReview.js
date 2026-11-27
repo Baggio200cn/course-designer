@@ -108,8 +108,12 @@ export function useCourseImageReview({api,notebookId,pptStateRef,setPptState,gen
       if (start) {
         const chosen=persisted.filter(p=>!p.visualReview?.omitFromBatch && visual.routePage(p)!=='none');
         if (!chosen.length || chosen.some(p=>visual.generationIssue(p) || !p.visualReview?.lessonApproval)) throw new Error('请先保存本节确认，再开始生成。');
-        await generate({...state.opts,_confirmedPrompts:true,approvedPages:chosen});
-        if (token===session.current) close();
+        const run=await generate({...state.opts,_confirmedPrompts:true,approvedPages:chosen});
+        if (token===session.current) {
+          if (state.opts.lessonNumber) setState(s=>s && {...s,submittedRun:run?.runId?{...run,status:'queued'}:run,
+            notice:run?.runId?'已提交配图任务。':'制作请求已处理。'});
+          else close();
+        }
       }
       return true;
     } catch(e) {
