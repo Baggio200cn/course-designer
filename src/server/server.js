@@ -502,6 +502,16 @@ async function handle(req, res) {
       try {
         if (p === '/api/jobs' && req.method === 'GET') {
           const nb = u.searchParams.get('notebookId'); const st = u.searchParams.get('status'); const lim = u.searchParams.get('limit');
+          if (u.searchParams.has('samplePageId')) {
+            const jobs=await jobStore.list({tenant:sess.userId,notebookId:Number(nb),limit:1,
+              samplePage:{lesson:Number(u.searchParams.get('lessonNumber')),pageId:u.searchParams.get('samplePageId')}});
+            const sampleJobs=jobs.map(job=>{
+              const failed=job.status==='failed' || job.result?.success===false;
+              const failure=failed ? require('../main/services/course-scene-editor.service').failureReceipt(new Error(job.result?.error||job.error||''),false) : null;
+              return {id:job.id,status:job.status,createdAt:job.createdAt,result:{success:job.result?.success},failure};
+            });
+            json(res,200,{jobs:sampleJobs});return;
+          }
           // 2026-09-19：带上全平台队列事实（排队几张 / 是否停摆）——任务台据此告诉老师"在排队"还是"执行服务异常"，不再干等
           json(res, 200, { jobs: await jobStore.list({ tenant: sess.userId, notebookId: nb ? Number(nb) : null, status: st || null, limit: lim ? Number(lim) : 50 }), queue: await queueState() }); return;
         }
@@ -968,7 +978,7 @@ async function handle(req, res) {
         try { const why = await credit.precheck(channel, payload0, userCtx.userId); if (why) { json(res, 200, { __error: why, __code: 'QUOTA_EXCEEDED' }); return; } }
         catch (e) { console.warn('[credit] 预检失败（放行，执行时再拦）：' + e.message); }
         try {
-          const singleAttempt = ['v2:microPlannerChat','v2:stageUnitReview','v2:draftMaterialClassification','v2:draftMaterialUnderstanding','v2:runMaterialImprovementLesson','v2:runMaterialIntakeAudit'].includes(channel) || (channel==='v2:pptStoryboardPrompts' && (payload0.courseTeachingPlan===true || payload0.courseLessonMachineReview===true));
+          const singleAttempt = ['v2:microPlannerChat','v2:stageUnitReview','v2:draftMaterialClassification','v2:draftMaterialUnderstanding','v2:runMaterialImprovementLesson','v2:runMaterialIntakeAudit'].includes(channel) || (channel==='v2:pptStoryboardPrompts' && (payload0.courseTeachingPlan===true || payload0.courseLessonMachineReview===true || payload0.courseGalleryAction==='generate'));
           const { job, reused } = await jobStore.enqueue({ tenant: userCtx.userId, channel, payload: payload0, idempotencyKey: jobStore.idempotencyKeyFor(channel, payload0), scope: jobStore.scopeFor(payload0), ...(singleAttempt ? { maxAttempts: 1 } : {}), ...((resumableClassification || resumableImprovement) ? { reuseCompleted: true } : {}) });
           json(res, 200, { __job: { id: job.id, status: job.status, channel, reused, createdAt: job.createdAt } });
         } catch (e) { json(res, 200, { __error: '登记任务失败：' + String(e && e.message || e) }); }

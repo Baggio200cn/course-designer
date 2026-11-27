@@ -73,9 +73,15 @@ async function get(id, tenant = null) {
   return row(r.rows[0]);
 }
 
-async function list({ tenant, notebookId = null, status = null, limit = 50 } = {}) {
+async function list({ tenant, notebookId = null, status = null, samplePage = null, limit = 50 } = {}) {
   const conds = ['tenant = $1']; const params = [tenant];
   if (notebookId != null) { params.push(Number(notebookId)); conds.push(`(scope->>'notebookId')::numeric = $${params.length}`); }
+  if (samplePage) {
+    if (!Number.isSafeInteger(notebookId) || !Number.isSafeInteger(samplePage.lesson) || samplePage.lesson<1 || !samplePage.pageId) throw Error('请选择有效课次和页面');
+    params.push(String(samplePage.lesson),String(samplePage.pageId));
+    conds.push("channel='v2:pptStoryboardPrompts' AND payload->>'courseGalleryAction'='generate'",
+      `payload->>'lessonNumber'=$${params.length-1}`,`payload->>'pageId'=$${params.length}`);
+  }
   if (status) { params.push(String(status)); conds.push(`status = $${params.length}`); }
   params.push(Math.min(500, Math.max(1, Number(limit) || 50)));
   // 2026-09-08 老师「刷新 15 s」真凶：任务台每 15 s 轮询 /api/jobs?limit=20，列表把每张单的完整 result / payload

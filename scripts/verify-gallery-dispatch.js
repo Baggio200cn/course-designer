@@ -58,6 +58,15 @@ async function run() {
   assert.equal(clear.data.__result.data.page.visualReview.generationOrder.status,'reconciled');
   assert.equal((await jobs.list({tenant:'course-A'})).length,2);
   assert.equal((await jobs.get(backlog.job.id,'course-A')).status,'queued');
+  assert.equal(persisted.maxAttempts,1,'single-page paid job must not replay automatically');
+  await pg.query("UPDATE jobs SET status='done', result=$2::jsonb WHERE id=$1",[persisted.id,JSON.stringify({
+    success:false,error:'HTTP 400 endpoint currently closed. request_id: safe-1920 token=sk-private-fixture'})]);
+  const history=async(ln,session=cookie)=>(await fetch(base+'/api/jobs?'+new URLSearchParams({notebookId,lessonNumber:ln,samplePageId:'p1'}),{headers:{cookie:session}})).json();
+  const receipt=(await history(1)).jobs[0];
+  assert.equal(receipt.id,persisted.id);assert.equal(receipt.status,'done');assert.equal(receipt.result.success,false);
+  assert.equal(receipt.failure.code,'ENDPOINT_UNAVAILABLE');assert.equal(receipt.failure.httpStatus,400);
+  assert.equal(receipt.failure.requestId,'safe-1920');assert.ok(!JSON.stringify(receipt).includes('sk-private-fixture'));
+  assert.deepEqual((await history(2)).jobs,[]);assert.deepEqual((await history(1,other)).jobs,[]);
   console.log('Gallery HTTP/PG: read, save, and reconciliation stayed inline with a backlog; malformed/cross-tenant requests rejected; real generation still queued and checked consent.');
 }
 run().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{

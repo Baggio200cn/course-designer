@@ -129,6 +129,11 @@ function fakeDb(outlines) {
   const originals=db.arts.flatMap(a=>a.content.pptPages.map(p=>({...p,_lessonNumber:a.metadata.lessonNumber})));
   const wrongStart=await regs.get('v2:imageBatchRunStart')({}, {notebookId:7,pages:originals,scope:{lessonPreflight:true,lessonNumber:2}});
   ok(!wrongStart.success && /课次不一致/.test(wrongStart.error),'④ 单节入队前拒绝混入其他课次');
+  const oldSample=await store.enqueue({tenant:T,channel:'v2:pptStoryboardPrompts',payload:{notebookId:7,lessonNumber:2,pageId:'p1',courseGalleryAction:'generate'},scope:{notebookId:7,lessonNumber:2}});
+  await client.query("UPDATE jobs SET status='done', result=$2::jsonb WHERE id=$1",[oldSample.job.id,JSON.stringify({success:false,error:'HTTP 400 endpoint closed'})]);
+  const sampleRows=await store.list({tenant:T,notebookId:7,samplePage:{lesson:2,pageId:'p1'},limit:1});
+  ok(sampleRows[0]?.result?.success===false && sampleRows[0]?.result.error==='HTTP 400 endpoint closed','④ 单页历史按业务结果展示失败，保留供应商错误');
+  ok(!(await store.list({tenant:T,notebookId:7,samplePage:{lesson:1,pageId:'p1'}})).length,'④ 同页号其他课次不可串入单页历史');
   const protectedOrder=await regs.get('v2:imageBatchRunStart')({}, {notebookId:7,pages:originals,scope:{protectExisting:true,skipExisting:true}});
   ok(!protectedOrder.success && /没有要配图/.test(protectedOrder.error),'④ 普通整课配图从服务端实物状态保护已有图');
   const replacement=await regs.get('v2:imageBatchRunStart')({}, {notebookId:7,pages:originals,scope:{protectExisting:true,skipExisting:false}});

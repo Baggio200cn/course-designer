@@ -8,6 +8,28 @@ const { attachPptPageImages } = require('../v2/ppt-page-image-resolver');
 const { downstreamStages } = require('../v2/stage-graph');
 const inflight = new Set();
 
+// Persist a bounded, non-sensitive failure receipt, never the raw provider body.
+function failureReceipt(error, ambiguous) {
+  const raw=String(error?.message || '');
+  const status=Number(/\b(400|401|403|404|422|429|500|502|503|504)\b/.exec(raw)?.[1]) || null;
+  let code=ambiguous?'RESULT_UNCONFIRMED':'REQUEST_REJECTED';
+  let message=ambiguous?'本页生成结果尚未核实，请核对平台订单后再决定是否重试。':'图片服务拒绝本次请求，请核对模型配置和请求参数后再试。';
+  if(/endpoint.*(?:closed|temporarily unavailable)/i.test(raw)) {
+    code='ENDPOINT_UNAVAILABLE';message='图片模型端点已关闭或暂不可用，请管理员核对配置或等待服务恢复后重试。';
+  } else if(/余额不足|券额不足|配额不足|insufficient.*(?:quota|credit|balance)/i.test(raw)) {
+    code='QUOTA_REJECTED';message='图片服务返回额度不足，请核对本次调用账户和模型可用额度。';
+  } else if(status===401 || status===403) {
+    code='ACCESS_REJECTED';message='图片服务拒绝访问，请管理员核对该模型的调用权限。';
+  } else if(status===429) {
+    code='RATE_LIMITED';message='图片服务限制了本次请求，请稍后再手动重试。';
+  } else if(/内容审核拦截/.test(raw)) {
+    code='CONTENT_REJECTED';message='图片服务拦截了本页内容，请修改画面方案后重试。';
+  }
+  if(ambiguous && code!=='RESULT_UNCONFIRMED') message+=' 本次订单结果仍待核对，请先查看平台订单，不能直接重复提交。';
+  const requestId=/request[ _-]?id[\s:：=]+([a-z0-9_-]{6,128})(?![a-z0-9_-])/i.exec(raw)?.[1];
+  return {code,message,...(status?{httpStatus:status}:{}),...(requestId?{requestId}:{})};
+}
+
 const changed = () => new Error('本页、来源或画面已变化，请刷新总览再操作');
 async function target(db,p) {
   const arts = await db.listArtifacts({notebookId:Number(p.notebookId),type:'ppt_outline',stage:'ppt'});
@@ -119,7 +141,7 @@ async function editCourseImage(db,p,generate) {
     const fresh = await target(db,p);
     if (fresh.revision === claimedRevision) {
       const ambiguous=route==='ai' && !/(?:\b(?:400|401|403|404|422|429)\b|余额不足|券额不足|配额不足|内容审核拦截)/i.test(e.message);
-      await writePage(db,fresh,{...fresh.page,visualReview:{...fresh.page.visualReview,generationOrder:{...order,status:ambiguous?'unknown':'rejected'}}});
+      await writePage(db,fresh,{...fresh.page,visualReview:{...fresh.page.visualReview,generationOrder:{...order,status:ambiguous?'unknown':'rejected',finishedAt:Date.now(),failure:failureReceipt(e,ambiguous)}}});
       if (ambiguous) throw new Error('本页生成未返回可核实的结果，旧图保留。请核对平台订单，系统不会自动再下单。'+e.message);
     }
     throw e;
@@ -131,4 +153,4 @@ async function editCourseImage(db,p,generate) {
   await writePage(db,fresh,next,true);
   return {page:toClient(fresh,next)};
 }
-module.exports = {editCourseImage};
+module.exports = {editCourseImage,failureReceipt};
