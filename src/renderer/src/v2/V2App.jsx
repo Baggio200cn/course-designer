@@ -4024,6 +4024,7 @@ export default function V2App() {
   const flowEntry = useFlowEntry({ api, notebookId: selectedNotebookId, notebook: selectedNotebook });   // B3：课程会话入口判定全在 flow/useFlowEntry.js
   const teacherConversationAvailable = typeof api?.getTeacherConversationV2 === 'function';
   const [conversationReview, setConversationReview] = useState(null);
+  const showCourseFlow = flowEntry.view === 'flow';
   const enterDesignFromBlueprint = async confirmed => {
     if (typeof api?.courseFlowOpenV2 !== 'function') return goNextStage('design');
     await flowEntry.enterDesignFromBlueprint(confirmed);
@@ -4361,9 +4362,7 @@ export default function V2App() {
           <p role={contextLoadError ? 'alert' : 'status'}>{contextLoadError || '正在加载课程资料与确认状态…'}</p>
           {contextLoadError && <button type="button" onClick={() => loadNotebookContext(selectedNotebookId)}>重新加载课程</button>}
         </main>
-      ) : flowEntry.view === 'flow' && Object.hasOwn(flowEntry.flow?.plan || {}, 'blueprintApproval') ? (
-        <CourseFlowShell api={api} entry={flowEntry} workbench={{ shellProps, stageNodes, referenceRevision }} />
-      ) : conversationStage ? (
+      ) : conversationStage && !(showCourseFlow && Object.hasOwn(flowEntry.flow?.plan || {}, 'blueprintApproval')) ? (
         <main className="yk-conversation-shell">
           <nav className="yk-conversation-navigation" aria-label="课程准备">
             <button className="v2-btn" aria-current={currentStage === 'material' ? 'step' : undefined} onClick={() => selectStage('material')}>备课空间</button>
@@ -4379,7 +4378,7 @@ export default function V2App() {
               shellProps.onOpenIssue?.(item);
             }} />}
         </main>
-      ) : flowEntry.view === 'flow' ? (
+      ) : showCourseFlow ? (
         <CourseFlowShell api={api} entry={flowEntry} workbench={{ shellProps, stageNodes, referenceRevision }} />
       ) : lessonFirst ? (
         <>

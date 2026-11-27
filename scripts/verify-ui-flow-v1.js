@@ -309,7 +309,8 @@ async function main() {
       ok(true, '当前课程卡片打开备课助手');
       await home();
       await page.locator('button.yk-card').filter({hasText:'教师入口·已确认蓝图'}).click();
-      await page.getByRole('navigation',{name:'课程准备'}).getByRole('button',{name:'课程蓝图',exact:true}).click();
+      const nav=page.getByRole('navigation',{name:'课程准备'}).getByRole('button',{name:'课程蓝图',exact:true});
+      await nav.or(page.getByTestId('wb-tab-blueprint')).first().click();
       await page.getByRole('button',{name:'进入教学设计',exact:true}).click();
       await page.getByTestId('flow-design').waitFor();
       const normalApproval=(await flowOf(S.H)).plan.blueprintApproval;
