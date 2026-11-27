@@ -25,7 +25,7 @@ export function useFlowEntry({ api, notebookId, notebook }) {
   }, [api]);
 
   const [opened, setOpened] = useState(() => new Set());
-  const enabled = Boolean(notebookId) && (pilot.allowed || (notebook && notebook.flowMode === 'flow') || opened.has(Number(notebookId)));
+  const enabled = Boolean(notebookId) && (typeof api?.getTeacherConversationV2 === 'function' || pilot.allowed || notebook?.flowMode === 'flow' || opened.has(Number(notebookId)));
   const cf = useCourseFlow(api, notebookId, { enabled });
 
   const [advanced, setAdvancedState] = useState(false);
@@ -41,7 +41,7 @@ export function useFlowEntry({ api, notebookId, notebook }) {
     if (r?.success) {
       writeAdvanced(Number(id), false);
       setOpened((prev) => new Set(prev).add(Number(id)));
-      if (Number(id) === Number(notebookId)) { setAdvancedState(false); cf.refresh(); }
+      if (Number(id) === Number(notebookId)) { setAdvancedState(false); cf.acceptServerFlow(r.data); }
     }
     return r;
   }, [api, notebookId, cf]);
@@ -56,6 +56,7 @@ export function useFlowEntry({ api, notebookId, notebook }) {
       const result = await api.courseFlowActV2({ flowId:flow.id, rev:flow.rev, action:'approveCourseBlueprint',
         args:{...identity, courseDesign:true} });
       if (!result?.success) throw Error(result?.error || '蓝图未交给教学设计，请重试。');
+      cf.acceptServerFlow(result.data);
     }
     await cf.refresh();
   }, [api,notebookId,open,cf]);
