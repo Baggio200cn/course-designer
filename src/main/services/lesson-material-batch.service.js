@@ -49,7 +49,8 @@ function makeRows(schedule, artifacts, notebook) {
 async function overview(db, notebookId) {
   const notebook=await db.getNotebookById(notebookId);
   if (!notebook) throw Error('课程不存在或无权访问');
-  const [schedule,artifacts]=await Promise.all([scheduleRows(db,notebookId),db.listArtifacts({notebookId})]);
+  const schedule = await scheduleRows(db, notebookId);
+  const artifacts = await db.listArtifacts({ notebookId });
   return makeRows(schedule,artifacts,notebook);
 }
 function select(rows, selection) {
