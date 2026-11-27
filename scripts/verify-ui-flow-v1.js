@@ -234,24 +234,23 @@ async function verifyNonPilotHandoff(browser) {
     const navigation=page.getByRole('button',{name:'课程蓝图',exact:true}).or(page.getByTestId('wb-tab-blueprint')).first();
     await navigation.click();
     const go=page.getByRole('button',{name:'进入教学设计',exact:true});
-    let captureOld, releaseOld, finishOld;
-    const oldCaptured=new Promise(resolve=>{captureOld=resolve;});
+    let oldReply, releaseOld, finishOld, dispatchedOld=false;
     const mayDeliver=new Promise(resolve=>{releaseOld=resolve;});
     const oldFinished=new Promise(resolve=>{finishOld=resolve;});
     const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-    await page.route('**/*courseFlowGet*',async route=>{
+    await page.route('**/*courseFlowOpen*',async route=>{
       const response=await route.fetch();
-      const data=(await response.json()).__result?.data;
-      if(Number(data?.flow?.notebookId)===notebookId && data.flow.rev===0 && !data.flow.plan?.blueprintApproval){
-        captureOld(true);
-        await Promise.race([mayDeliver,delay(5000)]);
-        await route.fulfill({response});
-        finishOld(true);
-      } else await route.fulfill({response});
+      oldReply=await ipcRaw('v2:courseFlowGet',{notebookId,withEstimate:true},cookie);
+      if(oldReply?.data?.flow?.rev!==0 || oldReply.data.flow.plan?.blueprintApproval) throw Error('首点测试未获取到未经核准的初始服务端版本');
+      await route.fulfill({response});
     });
-    await page.route('**/*courseFlowAct*',async route=>{
-      await Promise.race([oldCaptured,delay(2500)]);
-      await route.continue();
+    await page.route('**/*courseFlowGet*',async route=>{
+      if(oldReply && !dispatchedOld && route.request().postDataJSON()?.args?.[0]?.notebookId==notebookId){
+        dispatchedOld=true;
+        await Promise.race([mayDeliver,delay(5000)]);
+        await route.fulfill({json:{__result:oldReply}});
+        finishOld(true);
+      }else await route.continue();
     });
     const approval=page.waitForResponse(r=>r.url().includes('courseFlowAct') && r.request().method()==='POST');
     await go.click(); await approval;
