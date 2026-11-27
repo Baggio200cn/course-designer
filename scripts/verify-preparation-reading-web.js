@@ -284,6 +284,13 @@ async function verifyReferenceFileUploads(page, editor, imageFolder) {
     const label = editor.locator('label').filter({ has: page.getByTestId(sample.input) });
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), label.click()]);
     await chooser.setFiles({ name: sample.name, mimeType: sample.mimeType, buffer: sample.buffer });
+    if (sample.tab === 'style') {
+      await editor.getByRole('button', { name: '全屏', exact: true }).click();
+      assert(await editor.evaluate(el => {
+        const box = el.getBoundingClientRect();
+        return box.left === 0 && box.top === 0 && Math.abs(box.width - innerWidth) <= 1 && Math.abs(box.height - innerHeight) <= 1;
+      }), '参考工作区铺满窗口');
+    }
     const card = editor.getByTestId('ppt-ref-card').filter({ hasText: sample.name });
     await card.getByText(sample.marker, { exact: false }).first().waitFor({ timeout: 45000 });
     assert(await label.isVisible(), sample.tab + ' 解读待确认时仍可以继续上传');
@@ -298,6 +305,14 @@ async function verifyReferenceFileUploads(page, editor, imageFolder) {
     const draft = editor.getByPlaceholder('解读内容——可修改、在末尾追加你的要求');
     assert((await draft.inputValue()).includes(sample.marker));
     await draft.fill((await draft.inputValue()) + '；教师复核后采用');
+    if (sample.tab === 'style') {
+      await page.keyboard.press('Escape');
+      await editor.getByRole('button', { name: '全屏', exact: true }).waitFor();
+      assert((await draft.inputValue()).includes('教师复核后采用'));
+      await editor.getByRole('button', { name: '全屏', exact: true }).click();
+      await editor.getByRole('button', { name: '退出全屏', exact: true }).click();
+      assert((await draft.inputValue()).includes('教师复核后采用'));
+    }
     await editor.getByRole('button', { name: /确认为正式参考/ }).click();
     await card.getByText('已确认的解读（生成时注入）：', { exact: true }).waitFor();
   }

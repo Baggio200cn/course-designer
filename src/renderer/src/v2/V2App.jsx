@@ -4322,7 +4322,7 @@ export default function V2App() {
         onToggleDrawer={toggleExpertMode}
       />
       )}
-      {referencesOpen && contextReadyId === selectedNotebookId && <FlowReferenceModal wide title="课程参考与视觉世界" testid="course-reference-editor" onClose={() => { setReferenceCourse(null); setReferenceRevision(n => n + 1); }}>
+      {referencesOpen && contextReadyId === selectedNotebookId && <FlowReferenceModal wide expandable title="课程参考与视觉世界" testid="course-reference-editor" onClose={() => { setReferenceCourse(null); setReferenceRevision(n => n + 1); }}>
         {renderPptStage('only')}
       </FlowReferenceModal>}
       {selectedNotebookId && !conversationStage ? <FlowAdvancedBanner entry={flowEntry} /> : null}
