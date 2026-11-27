@@ -313,6 +313,16 @@ function register(ipcMain, getDeps) {
       // 2026-09-29：老师点版式模式切换时即刻落库（带 styleModeExplicit）——此前只随整页保存/确认落库，
       //   服务器闸门按库判定，切完立刻点生成会读到旧模式。只传 styleMode 时不要求 externalReferences。
       const hasMode = payload.styleMode !== undefined;
+      if (payload.readEditorDraft === true) {
+        const state = await db.getWorkflowState(notebookId);
+        return {success:true,data:{draft:state?.referenceEditorDraft || null}};
+      }
+      if (payload.editorDraft !== undefined) {
+        const draft = payload.editorDraft;
+        if (!draft || !['style','content','imageStyle'].includes(draft.tab) || JSON.stringify(draft).length > 1000000) throw Error('课程参考编辑草稿无效或过长');
+        await db.upsertWorkflowState(notebookId,{referenceEditorDraft:draft});
+        return {success:true};
+      }
       if (hasMode && !isPptStyleMode(payload.styleMode)) return { success: false, error: 'styleMode 只能是 gnfz / reference' };
       if (!Array.isArray(payload.externalReferences) && !hasMode) return { success: false, error: 'externalReferences 必须是数组' };
       const patch = {};
@@ -399,17 +409,29 @@ function register(ipcMain, getDeps) {
       // 2026-10-01 锚点保存校验：含品牌 / 课程 / 学校名、引号、英文的新条目拒收并说明原因；存量不静默删，标黄提示改名
       const actx = vwSvc.anchorCtxOf(typeof db.getNotebookById === 'function' ? await db.getNotebookById(notebookId) : null);
       if (payload.checkOnly === true) {   // 面板读取时只查不写：库里存量的不合格条目
-        return { success: true, data: { visualWorld: prev, effectiveMode: vwSvc.effectiveMode(prev), fingerprint: vwSvc.worldFingerprint(prev), candidate: wf?.visualWorldCandidate || null, history: wf?.visualWorldHistory || [], rejected: [], flagged: vwSvc.anchorIssues(prev.anchors, actx) } };
+        return { success: true, data: { visualWorld: prev, effectiveMode: vwSvc.effectiveMode(prev), fingerprint: vwSvc.worldFingerprint(prev), candidate: wf?.visualWorldCandidate || null, draft:wf?.visualWorldDraft || null, history: wf?.visualWorldHistory || [], rejected: [], flagged: vwSvc.anchorIssues(prev.anchors, actx) } };
       }
       if (payload.expectedHash && payload.expectedHash !== vwSvc.worldFingerprint(prev)) return { success: false, error: '锚点库已被修改，请先重新读取，未覆盖现有内容' };
+      if (payload.draftOnly === true) {
+        const draft = payload.draft;
+        if (!draft || !Object.hasOwn(vwSvc.MODES,draft.mode) || typeof draft.text !== 'string' || draft.text.length > 20000) throw Error('视觉世界草稿格式无效或超过字数上限');
+        const saved = {mode:draft.mode,text:draft.text,updatedAt:new Date().toISOString()};
+        await db.upsertWorkflowState(notebookId,{visualWorldDraft:saved},{visualWorld:wf?.visualWorld,visualWorldDraft:wf?.visualWorldDraft});
+        return {success:true,data:{draft:saved}};
+      }
       const candidate = payload.candidateId ? wf?.visualWorldCandidate : null;
       if (payload.candidateId && (!candidate || candidate.id !== payload.candidateId || candidate.baseHash !== vwSvc.worldFingerprint(prev))) return { success: false, error: '候选已过期，请重新读取或重新推理；原库保留' };
+      if (candidate && (!candidate.sample?.id || payload.sampleId !== candidate.sample.id || candidate.sample.candidateId !== candidate.id)) throw Error('请先预览本次示例图，再确认采用；历史无样图候选请重新提炼');
+      if (candidate && payload.mode !== candidate.visualWorld.mode) throw Error('当前档位与示例图不同，请按新档位重新提炼');
+      if (candidate && (payload.teacherNotes ?? '') !== (candidate.teacherNotes ?? '')) throw Error('取材要求已经修改，请重新提炼并预览示例图');
       const incoming = candidate ? candidate.visualWorld.anchors : Array.isArray(payload.anchors) ? payload.anchors : prev.anchors;
       const screened = vwSvc.screenTeacherAnchors({ incoming, prev: prev.anchors, ctx: actx });
       if (screened.rejected.length) return { success: false, error: '有锚点未通过保存检查，原库保留', data: { rejected: screened.rejected } };
-      const next = vwSvc.normalizeWorld({ anchors: screened.anchors, mode: payload.mode || prev.mode, source: candidate ? 'ai-reviewed' : 'teacher', updatedAt: new Date().toISOString() });
+      const next = vwSvc.normalizeWorld({ ...(candidate?.visualWorld || prev), anchors: screened.anchors, mode: payload.mode || prev.mode, source: candidate ? 'ai-reviewed' : 'teacher', updatedAt: new Date().toISOString() });
       const history = prev.anchors.length ? [prev, ...(wf?.visualWorldHistory || [])].slice(0, 5) : (wf?.visualWorldHistory || []);
-      await db.upsertWorkflowState(notebookId, { visualWorld: next, visualWorldHistory: history, visualWorldCandidate: null }, { visualWorld: wf?.visualWorld, visualWorldCandidate: wf?.visualWorldCandidate });
+      const approval = candidate ? {candidateId:candidate.id,sampleId:candidate.sample.id,sampleResourceId:candidate.sample.resourceId,mode:next.mode,
+        effectiveMode:vwSvc.effectiveMode(next),worldFingerprint:vwSvc.worldFingerprint(next),approvedAt:next.updatedAt} : null;
+      await db.upsertWorkflowState(notebookId, { visualWorld: next, visualWorldHistory: history, visualWorldCandidate: null,visualWorldDraft:null,visualWorldApproval:approval }, { visualWorld: wf?.visualWorld, visualWorldCandidate: wf?.visualWorldCandidate,visualWorldDraft:wf?.visualWorldDraft });
       return { success: true, data: { visualWorld: next, effectiveMode: vwSvc.effectiveMode(next), rejected: [], flagged: screened.flagged } };
     } catch (e) { return { success: false, error: e.message }; }
   });
@@ -430,20 +452,46 @@ function register(ipcMain, getDeps) {
       const refSubjects = [].concat(...refs.map((r) => (r.structured && Array.isArray(r.structured.subjects)) ? r.structured.subjects : [])).filter((s) => !vwSvc.looksLikePerson(s));   // 2026-09-27 C4-b
       const seed = vwSvc.seedAnchors({ notebook, courseContext: ctxArt && ctxArt.content, designs, refs });
       const prev = vwSvc.normalizeWorld(wf?.visualWorld);
+      const mode = payload.mode ?? prev.mode;
+      const teacherNotes = payload.teacherNotes ?? '';
+      if (typeof teacherNotes !== 'string' || teacherNotes.length > 20000) throw Error('取材要求超过范围，请缩短后重试');
+      if (!Object.hasOwn(vwSvc.MODES,mode)) throw Error('请选择有效的取材档位');
+      if (payload.expectedHash && payload.expectedHash !== vwSvc.worldFingerprint(prev)) throw Error('视觉世界已变更，请重新读取');
+      const savePreview = async (candidate) => {
+        if (await event?.__job?.isCancelled?.()) throw Error('任务已取消，原库保留');
+        try {
+          candidate.sample = await require('../../services/visual-world-sample.service').generateSample({db,notebook,candidate,references:refs,
+            onProgress:async text => event?.__job?.setProgress?.({text})});
+          delete candidate.sampleError;
+        } catch (error) {
+          candidate.sampleError = String(error.message || '示例图生成失败').slice(0,400);
+        }
+        if (await event?.__job?.isCancelled?.()) throw Error('任务已取消，原库保留');
+        const draft = {mode:candidate.visualWorld.mode,text:candidate.teacherNotes,updatedAt:new Date().toISOString()};
+        await db.upsertWorkflowState(notebookId, {visualWorldCandidate:candidate,visualWorldDraft:draft},
+          {visualWorld:wf?.visualWorld,visualWorldCandidate:wf?.visualWorldCandidate,visualWorldDraft:wf?.visualWorldDraft});
+        await event?.__job?.setProgress?.({text:candidate.sampleError ? '配图建议已保存，可单独重试示例图' : '示例图已就绪，请预览后确认'});
+        return {success:true,data:{candidate,draft,visualWorld:prev,effectiveMode:vwSvc.effectiveMode(prev),applied:false}};
+      };
+      if (payload.retrySample) {
+        const prior = wf?.visualWorldCandidate;
+        if (!prior || prior.id !== payload.candidateId || prior.baseHash !== vwSvc.worldFingerprint(prev) || prior.visualWorld.mode !== mode || prior.teacherNotes !== teacherNotes) throw Error('候选或取材要求已变更，请重新提炼');
+        if (prior.sample?.id) return {success:true,data:{candidate:prior,visualWorld:prev,effectiveMode:vwSvc.effectiveMode(prev),applied:false}};
+        return await savePreview({...prior});
+      }
+      const blueprintSvc = require('../../services/teaching-plan-contract.service');
+      const blueprintArt = blueprintSvc.latestBlueprint(arts);
+      const blueprint = blueprintArt && !blueprintArt.dirty && require('../../v2/contracts').isArtifactConfirmed(blueprintArt) ? blueprintArt.content?.teachingPlan : null;
       await event?.__job?.setProgress?.({ text: '正在跨素材推理课程视觉锚点，原库保留，结果将先供审阅' });
       const aiClient = await createAiClient(payload, 'visual_world');
-      const ai = await vwSvc.extractWithAi({ aiClient, notebook, courseContext: ctxArt && ctxArt.content, designs, refSubjects, onProgress: async ({group,groups}) => { if (await event?.__job?.isCancelled?.()) throw new Error('任务已取消，原库保留'); await event?.__job?.setProgress?.({ text: `视觉推理第${group}/${groups}组；全部成功后供审阅，原库保留` }); } });
+      const ai = await vwSvc.extractWithAi({ aiClient, notebook, mode, teacherNotes, blueprint, courseContext: ctxArt && ctxArt.content, designs, refSubjects, onProgress: async ({group,groups}) => { if (await event?.__job?.isCancelled?.()) throw new Error('任务已取消，原库保留'); await event?.__job?.setProgress?.({ text: `视觉推理第${group}/${groups}组；全部成功后供审阅，原库保留` }); } });
       const teacherKept = payload.replace === false ? prev.anchors.filter(a => a.from === 'teacher') : [];
-      const next = vwSvc.normalizeWorld({ anchors: teacherKept.concat(ai), mode: prev.mode, source: 'ai-candidate', updatedAt: new Date().toISOString() });
+      const next = vwSvc.normalizeWorld({ anchors: teacherKept.concat(ai), mode, ...ai.recommendation, source: 'ai-candidate', updatedAt: new Date().toISOString() });
       const candidate = { id: require('crypto').randomUUID(), baseHash: vwSvc.worldFingerprint(prev), visualWorld: next,
-        receipt: ai.receipt, createdAt: next.updatedAt };
-      if (await event?.__job?.isCancelled?.()) return { success:false, error:'任务已取消，未保存候选，原库保留' };
-      // Paid generation creates a reviewable candidate, never replaces the active library.
-      const fresh = await db.getWorkflowState(notebookId);
-      if (vwSvc.worldFingerprint(fresh?.visualWorld) !== candidate.baseHash) return { success: false, error: '推理期间锚点库已修改，未覆盖；请重新读取', data: { candidate } };
-      await db.upsertWorkflowState(notebookId, { visualWorldCandidate: candidate }, { visualWorld: wf?.visualWorld, visualWorldCandidate: wf?.visualWorldCandidate });
-      await event?.__job?.setProgress?.({ text: `候选${next.anchors.length}个，等待老师确认；原库${prev.anchors.length}个保留` });
-      return { success: true, data: { candidate, visualWorld: prev, effectiveMode: vwSvc.effectiveMode(prev), aiCount: ai.length, seedCount: seed.length, applied: false } };
+        effectiveMode:vwSvc.effectiveMode(next),teacherNotes, receipt: ai.receipt, createdAt: next.updatedAt };
+      const review = await savePreview(candidate);
+      Object.assign(review.data,{aiCount:ai.length,seedCount:seed.length});
+      return review;
     } catch (e) { return { success: false, error: e.message }; }
   });
 

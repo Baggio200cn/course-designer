@@ -235,6 +235,7 @@ function fileToBase64(file) {
   });
 }
 export default function PptStage({
+  referenceFinish, onReferenceReturn,
   refsMode = 'all',              // 2026-09-08 老师选①：'all' 旧壳原样 / 'only' 只显示参考借鉴区（课程 → 课件参考）/ 'hide' 节级页签不显示
   pptState,
   setPptState,
@@ -362,6 +363,42 @@ export default function PptStage({
   React.useEffect(() => { if (!anyAnalyzing) return undefined; const t = setInterval(() => setRefsTick(Date.now()), 1000); return () => clearInterval(t); }, [anyAnalyzing]);
   const refsDirtyRef = React.useRef(0);
   const refsSaveQueue = React.useRef(Promise.resolve());
+  const [editorDraftReady,setEditorDraftReady] = React.useState(false);
+  React.useEffect(() => {
+    if (!onReferenceReturn || !selectedNotebookId) return;
+    let active = true;
+    setEditorDraftReady(false);
+    api.savePptReferencesV2({notebookId:selectedNotebookId,readEditorDraft:true}).then(r => {
+      if (!active) return;
+      if (!r?.success) throw Error(r?.error || '读取草稿失败');
+      const draft = r.data?.draft;
+      if (draft) {
+        const tabs = {};
+        for (const key of ['style','content','imageStyle']) {
+          const old = draft.tabs?.[key];
+          if (old) tabs[key] = {_pasteRef:String(old._pasteRef || ''),_editingRid:old._editingRid || null,_referenceEditDraft:old._referenceEditDraft || null};
+        }
+        setPptState(prev => ({...prev,_refTab:draft.tab,_referenceTabDrafts:tabs,...tabs[draft.tab]}));
+      }
+      setEditorDraftReady(true);
+    }).catch(err => { if (active) setPptState(prev => ({...prev,_referenceSaveStatus:err.message})); });
+    return () => { active=false; };
+  },[selectedNotebookId,!!onReferenceReturn]);
+  const saveReferenceDraft = async () => {
+    if (!editorDraftReady) throw Error('参考草稿尚未读取完，请稍后重试。');
+    if (anyAnalyzing || pptState._refUploading || pptState._urlBusy || pptState._linkFetching) throw Error('参考资料正在解析，请稍后保存。');
+    const lastSave = await refsSaveQueue.current;
+    if (lastSave?.success === false) {
+      const externalReferences = (pptState.externalReferences || []).map(({imageBase64,visualPages,...ref}) => ref);
+      const retry = await api.savePptReferencesV2({notebookId:selectedNotebookId,externalReferences});
+      if (!retry?.success) throw Error(retry?.error || '参考尚未保存');
+      refsSaveQueue.current = Promise.resolve(retry);
+    }
+    const tab = pptState._refTab || 'style';
+    const tabs = {...pptState._referenceTabDrafts,[tab]:{_pasteRef:pptState._pasteRef || '',_editingRid:pptState._editingRid || null,_referenceEditDraft:pptState._referenceEditDraft || null}};
+    const res = await api.savePptReferencesV2({notebookId:selectedNotebookId,editorDraft:{tab,tabs}});
+    if (!res?.success) throw Error(res?.error || '参考编辑保存失败');
+  };
   React.useEffect(() => {
     if (!refsDirtyRef.current) return;
     refsDirtyRef.current = 0;
@@ -369,8 +406,8 @@ export default function PptStage({
     if (!nb || typeof api?.savePptReferencesV2 !== 'function') return;
     const list = (pptState.externalReferences || []).map(({ imageBase64, visualPages, ...r }) => r);   // base64 不上传：库里本来就不存
     refsSaveQueue.current = refsSaveQueue.current.catch(() => {}).then(() => api.savePptReferencesV2({ notebookId: nb, externalReferences: list }))
-      .then((r) => { setPptState(prev => Number(prev.notebookId) === nb ? ({ ...prev, _referenceSaveStatus: r?.success ? '参考及主题已保存到服务器' : '参考保存失败：' + (r?.error || '未知错误') }) : prev); })
-      .catch((e) => setPptState(prev => Number(prev.notebookId) === nb ? ({ ...prev, _referenceSaveStatus: '参考保存失败：' + e.message }) : prev));
+      .then((r) => { setPptState(prev => Number(prev.notebookId) === nb ? ({ ...prev, _referenceSaveStatus: r?.success ? '参考及主题已保存到服务器' : '参考保存失败：' + (r?.error || '未知错误') }) : prev); return r; })
+      .catch((e) => { setPptState(prev => Number(prev.notebookId) === nb ? ({ ...prev, _referenceSaveStatus: '参考保存失败：' + e.message }) : prev); return {success:false,error:e.message}; });
   }, [pptState.externalReferences]);   // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => {
     if (typeof api?.onPptProgress !== 'function') return;
@@ -2551,7 +2588,7 @@ export default function PptStage({
     .sort((a, b) => a.lessonNumber - b.lessonNumber);
 
   // 2026-09-08 老师选①：参考借鉴是课程级（存 workflowState，注入每一节）——按节工作台把它搬到「课程 → 课件参考」，这里只渲染它
-  if (refsMode === 'only') return <div data-testid="ppt-refs-only">{renderExternalReferences()}<VisualWorldPanel api={api} notebookId={selectedNotebookId || pptState?.notebookId} /></div>;
+  if (refsMode === 'only') return <div data-testid="ppt-refs-only">{renderExternalReferences()}<VisualWorldPanel api={api} notebookId={selectedNotebookId || pptState?.notebookId} saveDraftRef={referenceFinish} saveReferences={saveReferenceDraft} onReturn={onReferenceReturn} /></div>;
 
   return (
     <div className="ppt-stage-root">

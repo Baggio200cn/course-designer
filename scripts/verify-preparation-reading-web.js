@@ -320,8 +320,13 @@ async function verifyReferenceFileUploads(page, editor, imageFolder) {
     } else await editor.getByRole('button', { name: /确认为正式参考/ }).click();
     await card.getByText('已确认的解读（生成时注入）：', { exact: true }).waitFor();
   }
-  await editor.getByRole('button', { name: '关闭', exact: true }).click();
+  await editor.getByTestId('visual-world-mode').selectOption('analogy');
+  await editor.getByTestId('visual-world-text').fill('校园公告栏｜实物');
+  await editor.getByRole('button', { name: '保存并返回课程' }).click();
   await page.getByRole('button', { name: '课程参考与视觉世界' }).click();
+  await editor.getByTestId('visual-world-mode').locator('option:checked').filter({hasText:'类比讲解'}).waitFor({state:'attached'});
+  assert.equal(await editor.getByTestId('visual-world-text').inputValue(), '校园公告栏｜实物');
+  assert.equal(await editor.getByTestId('visual-world-apply').count(),0);
   for (const sample of samples) {
     await editor.getByTestId('ppt-reftab-' + sample.tab).click();
     const card = editor.getByTestId('ppt-ref-card').filter({ hasText: sample.name });
