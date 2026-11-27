@@ -28,6 +28,17 @@ module.exports = async function verifyCourseImageReviewWiring(browser,{guided=fa
       for(let j=0;j<100;j++) pages.push({...blank,id:'p'+(Math.floor(j/5)+1),_lessonNumber:5+j%5,pageNumber:Math.floor(j/5)+1,title:'很长的连续页面标题'.repeat(12)});
       const result = data => ({success:true,data});
       const api = {async pptStoryboardPromptsV2(args) {
+        if(args.courseGalleryAction){
+          const p=pages.find(p=>p._lessonNumber===args.lessonNumber && p.id===args.pageId);
+          if(p.revision!==args.revision) throw Error('样页版本不匹配');
+          window.sampleCalls.push(args);
+          if(args.courseGalleryAction==='save'){
+            p.visualReview.confirmed=true;p.visualReview.semanticStatus='teacher_reviewed';p.visualReview.reviewedSnapshot=visual.snapshot(p);p.revision='sample-saved';
+          }else if(args.courseGalleryAction==='generate'){
+            if (args.acceptCharge!==true) throw Error('没有明确计费确认');
+            p.imageUrl='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';p.revision='sample-image';
+          }return result({page:p});
+        }
         if (args.courseGallery) return result({lessons:[...new Set(pages.map(p=>p._lessonNumber))].map(n=>({lessonNumber:n,pages:pages.filter(p=>p._lessonNumber===n),topic:'课次测试'+n,
           planningReadiness:n===4?{ready:false,message:'本节教学设计自课件生成后已变化',nextStage:'design'}:{ready:true}}))});
         if (args.courseTeachingPlan) {
@@ -35,7 +46,7 @@ module.exports = async function verifyCourseImageReviewWiring(browser,{guided=fa
           if (window.holdPlan) await new Promise(resolve=>{window.releasePlan=resolve;});
           const updated = args.pageKeys.map(key=>{
             const p=pages.find(row=>row._lessonNumber===key.lessonNumber && row.id===key.pageId);
-            const next=visual.makeReview({...p,imagePrompt:p._lessonNumber===3?'把本班课程的第三节任务卡放到实训桌上，以不同的区域标注三种资料归类条件':'桌面展开任务卡，对照标注的条件'}, {world:{anchors:source.anchors.map(a=>({...a,lessonNumbers:[p._lessonNumber]}))},
+            const next=visual.makeReview({...p,imagePrompt:p._lessonNumber===3 && p.id==='p2'?'玻璃柜中摆放分隔收纳的任务卡，旁边依次放置卷宗和说明书，突出证据归档的位置':p._lessonNumber===3?'把本班课程的第三节任务卡放到实训桌上，以不同的区域标注三种资料归类条件':'桌面展开任务卡，对照标注的条件'}, {world:{anchors:source.anchors.map(a=>({...a,lessonNumbers:[p._lessonNumber]}))},
               lessonNumber:p._lessonNumber,fingerprint:'fixture-source'});
             next.visualReview.teachingUse='通过任务卡上的注明条件，区分可采用的资料。';
             next.visualReview.teachingUnderstanding='学生根据任务卡判断资料能否使用。';
@@ -85,6 +96,16 @@ module.exports = async function verifyCourseImageReviewWiring(browser,{guided=fa
         }
         throw Error('Unexpected API in review fixture');
       }};
+      window.enableSamples=()=>{pages.push({...third,id:'p2',pageNumber:2,title:'第三节练习'});window.sampleCalls=[];let approved=false;
+        api.saveVisualWorldV2=async({visualReview:input})=>{
+          const target=pages.find(p=>p._lessonNumber===3 && p.id==='p1');
+          if(input.action==='sample'){if(!target.imageUrl || input.key!=='sample3')throw Error('缺样页');approved=true;}
+          else if(input.action!=='read')throw Error('不应重复确认视觉方向');
+          return result({applicable:true,confirmedBlueprint:true,direction:'按学段真实情境',levels:['小学','初中','高中'],
+            audiences:[{lesson:1,level:'小学'},{lesson:2,level:'初中'},{lesson:3,level:'高中'}],approved:{高中:approved},reviewVersion:'sampleVersion',binding:'b',
+            choices:target.imageUrl?[{key:'sample3',lesson:3,level:'高中',pageNumber:1,title:target.title,page:target}]:[]});
+        };
+      };
       window.firstIntact=()=>JSON.stringify(pages[0])===originalFirst;
       function Screen() {
         const [ppt,setPpt]=useState({pptPages:pages});
@@ -97,7 +118,7 @@ module.exports = async function verifyCourseImageReviewWiring(browser,{guided=fa
           <button onClick={()=>r.open({skipExisting:true,lessonNumber:2},pages.filter(p=>p._lessonNumber===2))}>单节第二节</button>
           <button onClick={()=>r.open({skipExisting:true,lessonNumber:3},pages.filter(p=>p._lessonNumber===3))}>单节第三节</button>
           <button onClick={()=>r.open({skipExisting:true},pages)}>继续全课规划</button>
-          {r.state && <Panel state={r.state} setState={r.setState} onReorder={r.reorder} api={api} notebookId="fixture-notebook" latestRun={job}
+          {r.state && <Panel state={r.state} setState={r.setState} onReorder={r.reorder} api={api} notebookId="fixture-notebook" latestRun={job} template={{courseTheme:{background:"white",marginPercent:3}}} toLocalImgSrc={x=>x}
             onResume={async id=>{calls.resume=id;return {runId:82,total:1};}}
             onPause={r.pause} onClose={r.close} onSave={r.save} onMachineReview={r.machineReview}/>}</>;
       }
@@ -218,6 +239,7 @@ module.exports = async function verifyCourseImageReviewWiring(browser,{guided=fa
     await page.getByRole('dialog').waitFor({state:'detached'});
     audit=await calls();
     assert.equal(audit.generations.length,1);
+    assert.equal(audit.generations[0].lessonNumber,2,'全课弹窗只选第二节，生成范围应是第二节');
     assert.deepEqual(audit.generations[0].approvedPages.map(p=>[p._lessonNumber,p.id,p.revision]),[[2,'p1','confirmed']]);
     assert.equal(await page.evaluate(()=>window.firstIntact()),true);
     await button('补齐第二与第四节').click();
@@ -255,6 +277,23 @@ module.exports = async function verifyCourseImageReviewWiring(browser,{guided=fa
     await page.getByRole('heading',{name:'本节配图汇总'}).waitFor({timeout:5000});
     assert.equal(await button('确认本节并生成 1 张 AI 配图').isEnabled(),true);
     assert.equal((await calls()).generations.length,1,'opening a ready summary never submits a new generation');
+    await button('关闭').click();
+    await page.evaluate(()=>window.enableSamples());
+    await button('单节第三节').click();
+    await page.getByRole('heading',{name:'高中 · 样页待确认'}).waitFor();
+    const run=button('确认本节并生成 2 张 AI 配图');
+    await button('确认本页方案，生成一张计费样页').waitFor({timeout:2000}).catch(async e=>{throw Error(await page.locator('.ipr-dialog').innerText());});
+    assert.equal(await run.isEnabled(),false,'缺样页禁止开始整节');
+    await button('确认本页方案，生成一张计费样页').click();
+    const adopt=button('采用此页作为高中样页');
+    await adopt.waitFor();await page.waitForFunction(()=>document.querySelector('[data-testid="reference-slide"] img')?.naturalWidth>0);
+    assert.deepEqual((await page.evaluate(()=>window.sampleCalls)).map(c=>[c.courseGalleryAction,c.lessonNumber,c.pageId]),[['save',3,'p1'],['generate',3,'p1']]);
+    assert.equal(await button('确认本节并生成 1 张 AI 配图').isEnabled(),false,'生成样页后仍需教师采用');
+    await adopt.click();await page.getByRole('heading',{name:'高中 · 已有确认样页'}).waitFor();
+    await button('确认本节并生成 1 张 AI 配图').click();
+    const last=(await calls()).generations.at(-1);
+    assert.equal(last.lessonNumber,3);assert.deepEqual(last.approvedPages.map(p=>p.id),['p2'],'样页不重复下单');
+    console.log('PASS: 在本节生成一张样页，实际预览后教师采用，仅提交其余本节页');
     console.log('PASS: production hook + dialog auto-plan exact missing pages, first lesson read-only, independent upstream blockers, separate scoped save and paid action, graceful pause before next lesson');
   } finally {
     await page.close();

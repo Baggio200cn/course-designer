@@ -13,7 +13,7 @@ const {chromium} = require('playwright-core');
       {id:'b',_lessonNumber:2,pageNumber:1,title:'第二节测试页',keyContent:['第二节内容'],needImage:true,imageUrl:img}];
     window.calls=[];
     const api={saveVisualWorldV2:async args=>{window.calls.push(args.visualReview.action);return {success:true,data:{applicable:true,
-      direction:'课堂实物',confirmedBlueprint:true,reviewVersion:'v1',binding:{},levels:['高中'],approved:{},
+      direction:'课堂实物',confirmedBlueprint:true,reviewVersion:'v1',binding:{},levels:['小学','高中'],audiences:[{lesson:1,level:'小学'},{lesson:2,level:'高中'}],approved:{},
       choices:[{key:'b',level:'高中',lesson:2,pageNumber:1,title:'第二节测试页',page:pages[1]}]}}},
       pptStoryboardPromptsV2:async()=>({success:true,data:{lessons:[{lessonNumber:2,pages:[pages[1]]}]}})};
     function App(){const [mode,setMode]=React.useState('preview');
@@ -47,6 +47,8 @@ const {chromium} = require('playwright-core');
     await page.getByRole('dialog').getByRole('button',{name:'关闭',exact:true}).click();
     await page.getByRole('button',{name:'入口视觉',exact:true}).click();
     await page.getByRole('region',{name:'按学段审样页'}).waitFor();
+    assert.equal(await page.getByRole('heading',{name:/小学 ·/}).count(),0);
+    assert.equal(await page.getByRole('button',{name:/全部节补缺配图|重配其他课次/}).count(),0);
     assert.equal(await page.getByText('重做本节',{exact:false}).count(),0);
     await page.getByRole('button',{name:'采用此页作为高中样页'}).click();
     assert.ok((await page.evaluate(()=>window.calls)).includes('sample'));

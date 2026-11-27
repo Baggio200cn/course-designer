@@ -103,6 +103,7 @@ async function editCourseImage(db,p,generate) {
   }
   if (route==='ai' && p.acceptCharge!==true) throw new Error('请确认仅本页发起一次计费生图');
   require('../../shared/reference-theme').requireTheme(require('../../shared/reference-theme').resolveReferenceTheme(t.refs));
+  const direction=(await require('./visual-sample-review.service').review(db,Number(p.notebookId),{action:'read'})).direction;
   const id=randomUUID(), order={id,status:'pending',startedAt:Date.now()};
   const claimed={...t.page,visualReview:{...checked.visualReview,generationOrder:order}};
   await writePage(db,t,claimed);
@@ -111,7 +112,7 @@ async function editCourseImage(db,p,generate) {
   inflight.add(id);
   try {
     const r = await generate({notebookId:Number(p.notebookId),lessonNumber:t.ln,courseGalleryCandidate:true,[gate.claimedGalleryOrder]:true,
-      page:{...checked,_lessonNumber:t.ln},globalImageStyle:t.refs.find(x=>x.purpose==='imageStyle' && x.confirmed)?.imageStyleDirective || ''});
+      page:{...checked,_lessonNumber:t.ln},globalImageStyle:[direction,t.refs.find(x=>x.purpose==='imageStyle' && x.confirmed)?.imageStyleDirective].filter(Boolean).join('\n')});
     if (!r?.success || !(r?.data?.page?.imagePath || r?.data?.page?.imageUrl)) throw new Error(r?.error || '模型未返回可用图片');
     got = r.data.page;
   } catch(e) {

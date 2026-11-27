@@ -2448,13 +2448,13 @@ export default function V2App() {
     const allPages = arr(pptStateRef.current.pptPages);
     const coverPage = allPages.find((p) => p.pageType === '封面') || allPages[0];
     const lessonFilter = Number(opts.lessonNumber) || 0;
+    if (lessonFilter && !opts._confirmedPrompts) { await openImageReview(opts,[]); return; }
     const skipExisting = opts.replaceExisting !== true;
     const pagesToGenerate = (opts.approvedPages || allPages).filter((p) => visualReview.isBatchImageTarget(p)
       && (!lessonFilter || Number(p._lessonNumber) === lessonFilter)
       && (!opts.replaceExisting || Number(p._lessonNumber)>1)
       && (!skipExisting || !String(p.imagePath || p.imageUrl || '').trim()));
     if (pagesToGenerate.length === 0) {
-      if (!opts._confirmedPrompts && lessonFilter && allPages.some(p=>Number(p._lessonNumber)===lessonFilter)) { await openImageReview(opts,[]); return; }
       if (opts._confirmedPrompts) throw new Error('所选课次已经没有缺图页，请重新打开预检。');
       window.alert(skipExisting
         ? '全部节的「需要配图」页面都已有图——没有缺图页，无需补缺。'
@@ -4470,7 +4470,7 @@ export default function V2App() {
 
       {/* F52b（2026-08-27 老师）：批量配图提示词预检——先看/改每页提示词，保存后按新内容生成 */}
       {imagePromptPreview ? <ImagePromptReview state={imagePromptPreview} setState={setImagePromptPreview}
-        api={api} notebookId={selectedNotebookId} latestRun={imageRun} localProgress={batchProgress} toLocalImgSrc={toLocalImgSrc}
+        api={api} notebookId={selectedNotebookId} template={referenceTheme.templateFromRefs(pptState.externalReferences)} latestRun={imageRun} localProgress={batchProgress} toLocalImgSrc={toLocalImgSrc}
         onResume={async runId=>handleBatchGenerateImages({resumeRunId:runId,_fromReview:true})}
         onReorder={reorderImagePrompts} onMachineReview={reviewImageChanges} onPause={pauseImagePlan} onSave={applyImagePromptPreview} onClose={closeImagePreview} /> : null}
 
