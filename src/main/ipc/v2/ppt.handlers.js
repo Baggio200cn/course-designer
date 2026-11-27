@@ -837,6 +837,7 @@ function register(ipcMain, getDeps) {
       // 2026-10-03 第二批「课件对照教学设计」AI 审查（唯一实现 ppt-design-review.service）：非五段课程每节 1 次，只报不改（记到页 _designReview，批量复核列出）
       try {
         if (designContent && !require('../../../shared/teaching-mode').designUsesFivePhase(designContent)) {
+          await event?.__job?.setProgress?.({ text: `第 ${lessonMeta.lessonNumber} 节：${pages.length} 页正文已生成，正在逐页对照教学设计，完成后保存草稿` });
           const issues = await require('../../services/ppt-design-review.service').reviewPagesAgainstDesign({ aiClient, designContent, pages, lessonMeta, learners: String((notebook && notebook.learnerProfile) || '') });
           if (issues.length) console.log(`[v2:generatePptPlan] 课件对照设计审查：${issues.length} 处提醒（${issues.map((i) => `P${i.page}`).join('、')}）`);
         }
