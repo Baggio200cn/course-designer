@@ -199,3 +199,11 @@
 .np-review-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 8px; }
 .np-review-values pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; margin: 4px 0; }
 @media (max-width: 700px) { .np-review-values { grid-template-columns: 1fr; } }
+
+.lesson-blueprint-sheet { overflow-y: auto; padding: 0 1.25rem 1.25rem; }
+.lesson-blueprint-sheet > div { margin-block: .65rem; }
+.lesson-blueprint-sheet p { white-space: pre-wrap; overflow-wrap: anywhere; margin-block: .25rem; }
+.lesson-blueprint-sheet label { display: grid; gap: .25rem; }
+.lesson-blueprint-sheet textarea, .lesson-blueprint-sheet input { box-sizing: border-box; width: 100%; padding: .45rem; font: inherit; }
+.lesson-blueprint-sheet input[type=number] { max-width: 8rem; }
+.lesson-blueprint-sheet .flow-actions { position: sticky; bottom: 0; background: white; padding-block: .5rem; }

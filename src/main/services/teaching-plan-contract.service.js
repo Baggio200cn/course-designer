@@ -206,7 +206,12 @@ function bindToSchedule(materials, schedule, plan) {
   const gradePlans = Array.isArray(plan.gradePlans) && plan.gradePlans.length === rows.length &&
     plan.gradePlans.every(item => ['小学', '初中', '高中'].includes(item?.level) && typeof item.goal === 'string' && item.goal.length <= 280)
     ? plan.gradePlans.map(({ level, goal }) => ({ level, goal })) : null;
-  return { ...confirmed, ...confirmSchedule(confirmed, plan), ...(audience ? { audience } : {}),
+  const scheduled = confirmSchedule(confirmed, plan);
+  scheduled.lessons = scheduled.lessons.map((lesson, i) => ({
+    ...lesson,
+    ...Object.fromEntries(['goal','keyPoints','difficulties'].filter(k => typeof rows[i]?.[k] === 'string' && rows[i][k].trim()).map(k => [k, rows[i][k].trim()])),
+  }));
+  return { ...confirmed, ...scheduled, ...(audience ? { audience } : {}),
     ...(boundaries ? { boundaries } : {}), ...(visualDirection ? { visualDirection } : {}), ...(gradePlans ? { gradePlans } : {}) };
 }
 
@@ -216,6 +221,8 @@ function basisForLesson(plan, session) {
   const ids = new Set(lesson.activities.flatMap(activity => activity.pointIds));
   const grade = plan.gradePlans?.[plan.lessons.indexOf(lesson)];
   return { minutes: lesson.minutes, activities: lesson.activities, points: plan.points.filter(point => ids.has(point.id)),
+    ...(lesson.goal ? { goal: lesson.goal } : {}), ...(lesson.keyPoints ? { keyPoints: lesson.keyPoints } : {}),
+    ...(lesson.difficulties ? { difficulties: lesson.difficulties } : {}),
     ...(grade ? { audience: grade.level, gradeGoal: grade.goal } : plan.audience ? { audience: plan.audience } : {}),
     ...(plan.boundaries ? { boundaries: plan.boundaries } : {}),
     ...(plan.visualDirection ? { visualDirection: plan.visualDirection } : {}) };

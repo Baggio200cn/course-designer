@@ -7,6 +7,8 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 
+import LessonBlueprintEditor from './LessonBlueprintEditor';
+
 const OBJ_KEYS = [['knowledge', '知识'], ['skill', '技能'], ['emotion', '素养']];
 const SEP = /[；;\n]+/;
 
@@ -53,7 +55,7 @@ export function applyDraft(design, draft) {
   return d;
 }
 
-export default function BlueprintLessonCard({ api, notebookId, row, design, problem, busy, onRevise, onSaved }) {
+export default function BlueprintLessonCard({ api, notebookId, artifactId, row, design, problem, busy, onRevise, onSaved }) {
   const ln = Number(row.session);
   const base = useMemo(() => draftOf(design && design.content), [design]);
   const [draft, setDraft] = useState(base);
@@ -81,8 +83,9 @@ export default function BlueprintLessonCard({ api, notebookId, row, design, prob
         <span className="flow-card-n">第 {ln} 节</span>
         <strong className="flow-card-title" title={topic}>{topic || '（进度表没写主题）'}</strong>
         <span className="flow-card-meta">{row.hours ? `${row.hours} 学时` : '缺学时'}{row.homework ? ` · 作业 ${row.homework} 次` : ' · 缺作业次数'}</span>
-        {design ? <span className={`flow-badge ${design.confirmed ? 'is-ok' : 'is-todo'}`}>{design.confirmed ? '设计已确认' : '设计待处理'}</span> : <span className="flow-badge is-missing">没有设计</span>}
+        {design ? <span className={`flow-badge ${design.confirmed ? 'is-ok' : 'is-todo'}`}>{design.confirmed ? '设计已确认' : '设计待处理'}</span> : <span className="flow-badge is-missing">教学设计尚未生成</span>}
       </header>
+      <LessonBlueprintEditor api={api} notebookId={notebookId} artifactId={artifactId} session={ln} busy={busy} onSaved={onSaved} />
       {problem ? <div className="flow-card-problem" data-testid={`flow-bp-problem-${ln}`}>{problem}</div> : null}
       {design ? (
         <div className="flow-card-body">

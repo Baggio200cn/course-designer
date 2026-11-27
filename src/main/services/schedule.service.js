@@ -673,6 +673,7 @@ function normalizeSchedule(parsed, ctx = {}) {
         chapterTitle,                 // F6：章节名（篇名），素材没有则为 '' —— 空是合法值，勿兜底编造
         chapterDisplay,               // T4 + T6：UI 原样显示（'一（实训）'）
         content: String(row?.content || '').trim() || `[第 ${i + 1} 行内容缺失，请补充]`,
+        ...Object.fromEntries(['goal','keyPoints','difficulties'].filter(k => typeof row?.[k] === 'string' && row[k].trim()).map(k => [k, row[k].trim()])),
         hours: Number(row?.hours) || hoursPerSession || 0,   // T7：禁止硬编码兜底 4，上层校验
         method: String(row?.method || '讲授').trim(),
         homework: Number(row?.homework) || 0,
