@@ -326,8 +326,8 @@ async function main() {
         await route.fulfill({ response, body:legacy });
       });
       await page.goto(ORIGIN + BASE + '/', {waitUntil:'domcontentloaded'});
-      await page.waitForSelector('[data-testid="wb-root"]', {timeout:20000});
-      await home();
+      await page.locator('.yk-wall').or(page.getByTestId('wb-root')).first().waitFor({timeout:20000});
+      if (!await page.locator('.yk-wall').isVisible()) await home();
     }
     // ── 首页卡片入口：没有会话的课 →「用课程会话继续」→ 进会话（开课信息）──
     await page.waitForSelector(`[data-testid="flow-card-${S.E}"]`, { timeout: 15000 });
