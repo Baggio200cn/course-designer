@@ -1867,10 +1867,10 @@ export default function PptStage({
       }));
     };
     /** 抓取勾选的链接：逐条串行（同时打十个请求容易被目标站拒），每条抓到即进解读流 */
-    const fetchSelectedLinks = async () => {
+    const fetchSelectedLinks = async (onlyUrl) => {
       const scan = pptState._linkScan;
       if (!scan) return;
-      const picked = scan.links.filter((l) => l.checked && l.status !== 'ok');
+      const picked = onlyUrl ? scan.links.filter(l => l.url === onlyUrl && l.status === 'fail') : scan.links.filter((l) => l.checked && l.status !== 'ok');
       if (!picked.length) { window.alert('先勾选要抓取的链接（建议只勾本节课要用的几条）'); return; }
       if (typeof api.extractWebTextV2 !== 'function') { window.alert('请重启 Electron 让网址解析功能生效'); return; }
       setPptState((prev) => ({ ...prev, _linkFetching: true }));
@@ -1878,7 +1878,7 @@ export default function PptStage({
         for (const link of picked) {
           setLinkStatus(link.url, { status: 'fetching', error: '' });
           try {
-            const r = await api.extractWebTextV2({ url: link.url });
+            const r = await api.extractWebTextV2({ url: link.url, fullText: true });
             if (r?.success) {
               setLinkStatus(link.url, { status: 'ok' });
               addAndAutoAnalyze({
@@ -1901,7 +1901,7 @@ export default function PptStage({
       if (typeof api.extractWebTextV2 !== 'function') { window.alert('请重启 Electron 让网址解析功能生效'); return; }
       setPptState((prev) => ({ ...prev, _urlBusy: true }));
       try {
-        const r = await api.extractWebTextV2({ url });
+        const r = await api.extractWebTextV2({ url, fullText: true });
         if (!r?.success) { window.alert('网址解析失败：' + (r?.error || '未知')); return; }
         setPptState((prev) => ({ ...prev, _urlRef: '' }));
         addAndAutoAnalyze({
@@ -2379,7 +2379,7 @@ export default function PptStage({
                 🔎 从「{pptState._linkScan.source}」识别出 {pptState._linkScan.links.length} 条链接
                 —— 勾选本节课要用的几条抓正文（建议 2-3 条）
               </span>
-              <button className="v2-btn v2-btn-primary v2-btn-xs" onClick={fetchSelectedLinks} disabled={!!pptState._linkFetching}>
+              <button className="v2-btn v2-btn-primary v2-btn-xs" onClick={() => fetchSelectedLinks()} disabled={!!pptState._linkFetching}>
                 {pptState._linkFetching ? '⏳ 抓取中…' : `抓取选中（${pptState._linkScan.links.filter((l) => l.checked && l.status !== 'ok').length}）`}
               </button>
               <button className="v2-btn v2-btn-xs" onClick={() => setPptState((prev) => ({ ...prev, _linkScan: null }))}>收起清单</button>
@@ -2407,8 +2407,9 @@ export default function PptStage({
                     {l.label}
                   </span>
                   {l.status === 'fail' ? (
-                    <span style={{ flexShrink: 0, fontSize: 11, color: '#B91C1C', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={l.error}>
+                    <span style={{ fontSize: 11, color: '#B91C1C', maxWidth: 300, overflowWrap: 'anywhere' }} title={l.error}>
                       {l.error}
+                      <button type="button" className="v2-btn v2-btn-xs" disabled={!!pptState._linkFetching} onClick={() => fetchSelectedLinks(l.url)}>重试此链接</button>
                     </span>
                   ) : null}
                 </label>
