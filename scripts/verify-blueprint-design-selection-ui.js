@@ -29,7 +29,7 @@ async function main() {
       }
     };
     function TestCourse(){
-      const [flow,setFlow]=useState({id:'test-flow',notebookId:7,rev:1,plan:{},requiredAction:{items:[]}});
+      const [flow,setFlow]=useState({id:'test-flow',notebookId:7,rev:1,sampleLesson:2,plan:{firstLessonOnly:!!window.testFirstLesson},requiredAction:{items:[]}});
       const act=async(action,args)=>{
         calls.push({action,args});
         for(const lesson of args.lessonNumbers||[]){
@@ -51,13 +51,17 @@ async function main() {
     const card=n=>page.getByTestId('flow-bp-card-'+n);
     const box=n=>page.getByRole('checkbox',{name:'选择第 '+n+' 节',exact:true});
     const submit=n=>page.getByRole('button',{name:'生成所选 '+n+' 节的教学设计',exact:true});
+    const makeMaterials=(scope,n)=>scope.getByRole('button',{name:'制作第 '+n+' 节的配套材料',exact:true});
     await card(3).waitFor();
     assert(await box(1).isChecked());
+    assert.equal(await page.getByTestId('flow-bp-sample').count(),0);
+    assert.equal(await page.getByRole('button',{name:/制作第 \d+ 节的配套材料/}).count(),0);
     await submit(1).click();
     await card(1).getByText('设计已确认',{exact:true}).waitFor();
     await box(1).uncheck();assert(await submit(0).isDisabled());
     await box(2).check();await box(3).check();await submit(2).click();
     await card(3).getByText('设计已确认',{exact:true}).waitFor();
+    await makeMaterials(page,3).waitFor();assert.equal(await makeMaterials(page,2).count(),0);
     await page.getByRole('checkbox',{name:'全选',exact:true}).check();await submit(3).click();
     const lesson=page.locator('.flow-lesson-choice').filter({has:card(2)});
     await lesson.getByRole('button',{name:'核对变更',exact:true}).click();
@@ -71,7 +75,14 @@ async function main() {
     assert.deepEqual(receipt.calls.map(c=>c.args.lessonNumbers),[[1],[2,3],[1,2,3],[2]]);
     assert(receipt.calls.every(c=>c.action==='reviseBlueprint' && c.args.generateMissing===true));
     assert.deepEqual(receipt.reviews.map(r=>[r.action,r.session]),[['preview',2],['apply',2]]);
-    console.log('PASS: Chromium selected [1], [2,3], all [1,2,3], reviewed changed evidence for lesson 2, and retried only [2].');
+    await makeMaterials(lesson,2).click();
+    assert.deepEqual(await page.evaluate(()=>window.receipt.calls.at(-1)),{action:'confirmBlueprint',args:{sampleLesson:2}});
+    const first=await browser.newPage();
+    await first.setContent('<div id="root"></div>');await first.evaluate(()=>{window.testFirstLesson=true;});
+    await first.addScriptTag({content:bundle.outputFiles[0].text});
+    await first.getByRole('button',{name:'开始制作第一节',exact:true}).click();
+    assert.deepEqual(await first.evaluate(()=>window.receipt.calls.at(-1)),{action:'confirmBlueprint',args:{sampleLesson:1}});
+    console.log('PASS: Chromium selected, reviewed and retried designs; only confirmed lessons offer production, lesson 2 dispatches 2, first-lesson mode dispatches 1.');
   } finally {await browser.close();}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

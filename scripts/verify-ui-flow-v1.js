@@ -403,7 +403,7 @@ async function main() {
     await page.click('[data-testid="course-reference-editor-close"]');
     await page.waitForSelector('[data-testid="flow-root"][data-screen="blueprint"]', { timeout: 15000 });
     const pAct = actResp();
-    await page.click('[data-testid="flow-bp-confirm"]');
+    await page.getByRole('button',{name:'制作第 1 节的配套材料',exact:true}).click();
     const confirmRes = await pAct;
     ok(confirmRes && confirmRes.success && confirmRes.data.transition.to === 'sample_running' && confirmRes.data.flow.activity && confirmRes.data.flow.activity.kind === 'sample', `确认蓝图 → sample_running（登记样章段 #${confirmRes && confirmRes.data && confirmRes.data.job && confirmRes.data.job.id}）`);
     await page.waitForSelector('[data-testid="flow-ra"][data-kind="fix_refs"]', { timeout: 40000 }).catch(() => {});
