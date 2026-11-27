@@ -1,10 +1,10 @@
 import React, {useEffect, useRef, useState} from 'react';
 
 const LABELS = {
-  course_context:'资料抽取 · 独立 Model ID', schedule:'教学进度表 · 独立 Model ID',
-  visual_world:'视觉世界与配图规划 · 独立 Model ID', micro_planner:'微课片头助手 · 独立 Model ID',
-  text:'教学文字生成 · Model ID', lecture_formal:'正式讲稿 · Model ID', vision:'图片理解 · Model ID',
-  image:'图片生成 · Seedream', video:'视频生成 · Seedance 2.0', judge:'独立评测 · 候选 Model ID',
+  course_context:'备课助手与资料抽取 · Model ID', schedule:'课程蓝图与教学进度表 · Model ID',
+  visual_world:'视觉世界与配图规划 · 独立 Model ID', micro_planner:'教学视频任务包策划 · Model ID',
+  text:'教学设计、课件文案、测验与作业 · Model ID', lecture_formal:'正式讲稿 · Model ID', vision:'图片理解 · Model ID',
+  image:'图片生成 · Seedream', video:'视频生成 · Seedance 2.0', judge:'独立评测 · Model ID',
 };
 async function unwrap(call) {
   const r=await call;
@@ -74,7 +74,7 @@ export default function MomaApiSettings({api}) {
       placeholder={(i?snapshot.hasJudgeKey:snapshot.hasKey)?'••••••••（已保存，留空保留）':'尚未填写'}
       onChange={e=>{const value=e.target.value;setSecrets(s=>{const n={...s};if(value)n[key]=value;else delete n[key];return n;});authorize(false);}}/></label>)}
     {snapshot.canManage && <button disabled={busy} className="v2-btn" onClick={()=>{setValues({...snapshot.catalog.profile});authorize(false);setMessage('已载入推荐方案，请核对后授权保存。');}}>载入推荐模型方案</button>}
-    <details open><summary>各用途模型</summary>
+    <details open><summary>各用途模型</summary><p>下方填写 MoMA 模型 ID。保存仅更新 MoMA 配置。</p>
       {Object.entries(LABELS).map(([key,label])=><label className="v2-label" key={key} htmlFor={'moma_model_'+key}>{label}
         <input id={'moma_model_'+key} disabled={busy || !snapshot.canManage} value={values[key]||''} placeholder="尚未设置" onChange={e=>edit(key,e.target.value.trim())}/></label>)}
     </details>

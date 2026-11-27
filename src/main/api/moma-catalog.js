@@ -6,13 +6,13 @@ const path = require('node:path');
 const MARKET = 'https://www.mobileopentokenaccess.com/maas/portal/algorithmShop';
 const SLOTS = {
   course_context: '资料抽取', schedule: '教学进度表', visual_world: '视觉世界与配图规划',
-  micro_planner: '微课助手', text: '教学文字生成', lecture_formal: '正式讲稿',
+  micro_planner: '教学视频任务包策划', text: '教学文字生成', lecture_formal: '正式讲稿',
   vision: '图片理解', image: '图片生成', video: '视频生成', judge: '独立评判候选',
 };
 const PROFILE = {
-  course_context: 'deepseek-v4-pro-fy', schedule: 'deepseek-v4-pro-fy', visual_world: 'deepseek-v4-pro-fy',
-  micro_planner: 'kimi-k3', text: 'kimi-k3', lecture_formal: 'kimi-k3', vision: 'DoubaoSeed20Lite-auto-c',
-  image: 'seedream-5.0-lite', video: 'doubao-seedance-2-0-260128', judge: 'deepseek-v4-pro-fy',
+  course_context: 'kimi-k3', schedule: 'kimi-k3', visual_world: 'kimi-k3',
+  micro_planner: 'kimi-k3', text: 'deepseek-v4-pro-fy', lecture_formal: 'deepseek-v4-pro-fy', vision: 'DoubaoSeed20Lite-auto-c',
+  image: 'seedream-5.0-lite', video: 'doubao-seedance-2-0-260128', judge: 'DoubaoSeed20Lite-auto-c',
 };
 const keys = Object.keys(SLOTS);
 const cleanId = s => typeof s === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,119}$/.test(s);
@@ -42,6 +42,6 @@ function catalog(dataRoot) {
       && dateOnly(r.reviewedOn) && r.reviewedOn<=new Date().toISOString().slice(0,10) && typeof r.evaluationReceipt==='string' && /^[a-zA-Z0-9._-]{1,140}$/.test(r.evaluationReceipt))
       .map(({slot,model,reviewedOn,evaluationReceipt})=>({slot,model,reviewedOn,evaluationReceipt}));
   } catch { /* An unavailable qualification file cannot authorize any new model. */ }
-  return { slots: SLOTS, profile: PROFILE, qualified, source: MARKET, reviewedOn: '2026-11-04', ...loadNotices(dataRoot) };
+  return { slots: SLOTS, profile: PROFILE, qualified, source: MARKET, reviewedOn: '2026-11-27', ...loadNotices(dataRoot) };
 }
 module.exports = { keys, cleanId, catalog, PROFILE, SLOTS };
