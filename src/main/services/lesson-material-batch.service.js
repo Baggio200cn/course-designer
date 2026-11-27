@@ -81,6 +81,7 @@ async function generate(db, notebookId, c, child) {
     if(!after.session?.content?.proposal?.plan) throw Error('未读回完整的视频任务包候选，请检查本节对话');
     return;
   }
+  if (c.stage === 'ppt') p.textDraftOnly = true;
   if(c.stage==='lecture'){
     const design=await require('../ipc/v2/batch-step.handlers').confirmedDesignFor(db,notebookId,c.lessonNumber);
     if(!design) throw Error('本节教学设计尚未确认');
@@ -95,10 +96,32 @@ function recoverChildCheckpoints(previous,items,flowId) {
   for (const c of items) {
     const id=key(c), prior=previous.payload.items.find(it=>key(it)===id);
     const receipt=previous.checkpoint.cells?.[id];
+    const child=previous.checkpoint.child[id];
+    // A provider length stop has a definitive response and no complete candidate.
+    // Only an explicit new teacher submission may send the request again.
+    if (c.stage==='ppt' && receipt?.state==='failed' && /\[MOMA_TRUNCATED\]/.test(receipt.reason || '') &&
+        child?.pptBatchRequest && Object.keys(child).length===1) continue;
     if (prior?.sourceVersion===c.sourceVersion && previous.checkpoint.child[id] && ['failed','running'].includes(receipt?.state))
       resume[id]=previous.checkpoint.child[id];
   }
   return resume;
+}
+function runStatus(j) {
+  if (!j) return {status:'idle',cells:{}};
+  const cells = {...j.checkpoint?.cells,...j.progress?.cells,...j.result?.data?.cells};
+  const items = j.payload?.items || [];
+  const terminated = ['done','failed','cancelled'].includes(j.status);
+  const counts = {completed:0,failed:0,waiting:0,running:0,queued:0};
+  for (const item of items) {
+    const id=key(item);
+    let rec=cells[id] || {state:'queued',reason:'已排队'};
+    if (terminated && ['queued','running'].includes(rec.state)) rec={...rec,state:'waiting',reason:'任务已结束，此项未完成'};
+    cells[id]=rec;
+    if (['confirmed','draft'].includes(rec.state)) counts.completed++;
+    else if (Object.hasOwn(counts,rec.state)) counts[rec.state]++;
+  }
+  return {runId:j.id,status:j.status,cells,total:items.length,counts,createdAt:j.createdAt,startedAt:j.startedAt,
+    finishedAt:j.finishedAt,serverNow:new Date().toISOString(),error:j.error || j.result?.error || ''};
 }
 async function run(db,event,p, guard) {
   const job=event?.__job;
@@ -117,16 +140,22 @@ async function run(db,event,p, guard) {
       } else if(prior && !childCp[id]) {
         receipt[id]={state:'failed',reason:'上次请求中断，请核对任务记录后单项重试'};
       } else {
-        receipt[id]={state:'running',reason:'制作中'};await save();
-        const child={__job:{id:job.id,attempt:job.attempt,checkpoint:childCp[id],isCancelled:()=>job.isCancelled?.(),setProgress:async()=>{},
+        receipt[id]={state:'running',reason:'正在生成'+names[c.stage],startedAt:prior?.startedAt || new Date().toISOString()};await save();
+        const startedAt=receipt[id].startedAt;
+        const child={__job:{id:job.id,attempt:job.attempt,checkpoint:childCp[id],isCancelled:()=>job.isCancelled?.(),setProgress:async info=>{
+          if (receipt[id]?.state!=='running') return;
+          const text=String(info?.text || info?.message || '').trim().slice(0,300);
+          if (text) receipt[id]={...receipt[id],reason:text};
+          await job.setProgress({kind:'lesson_materials',cells:receipt,total:p.items.length});
+        },
           setCheckpoint:async cp=>{childCp[id]={...childCp[id],...cp};await save();}}};
         await generate(db,p.notebookId,c,child);
-        receipt[id]={state:'draft',reason:'草稿已生成，待审核'};
+        receipt[id]={state:'draft',reason:'草稿已生成，待审核',startedAt,finishedAt:new Date().toISOString()};
       }
-    } catch(e) { receipt[id]={state:'failed',reason:e.message}; }
+    } catch(e) { receipt[id]={...receipt[id],state:'failed',reason:e.message,finishedAt:new Date().toISOString()}; }
     await save();
   }
   return {success:true,data:{cells:receipt}};
 }
-module.exports={overview,select,run,makeRows,recoverChildCheckpoints};
+module.exports={overview,select,run,makeRows,recoverChildCheckpoints,runStatus};
 

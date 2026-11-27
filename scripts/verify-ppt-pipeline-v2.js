@@ -141,11 +141,12 @@ function runCases() {
 
     // ⑤ 主入口（大纲 + 详情联动）
     {
+      let storyboardCalls = 0;
       let outlineCalls = 0;
       let detailCalls = 0;
       const aiClient = {
         async chatJson({ systemPrompt, userPrompt }) {
-          if (systemPrompt.includes('视觉叙事板生成器')) return storyboardFixture(userPrompt);
+          if (systemPrompt.includes('视觉叙事板生成器')) { storyboardCalls++; return storyboardFixture(userPrompt); }
           if (systemPrompt.includes('大纲规划专家')) {
             outlineCalls++;
             return JSON.stringify({
@@ -169,11 +170,11 @@ function runCases() {
       const r = await generatePptPlanV2({
         aiClient, courseTheme, lectureScript: SAMPLE_LECTURE, courseName: '时尚传播', totalHours: 2,
         modules: [], lectureSections: [{ heading: '开场导入' }, { heading: '模块 1：5W 框架认识' }],
-        concurrency: 3,
+        concurrency: 3, textDraftOnly: true,
         skipDynamicExercise: true,   // 此测试只验证大纲+详情链路，不验证练习页
       });
-      if (r.pages.length === 3 && outlineCalls === 1 && detailCalls === 3 && r.pipeline === 'v2-two-stage') {
-        pass(`⑤ 主入口：1 次大纲 + 3 次详情 = 3 页（${r.pipeline}）`);
+      if (storyboardCalls === 0 && r.pages.length === 3 && outlineCalls === 1 && detailCalls === 3 && r.pipeline === 'v2-two-stage') {
+        pass(`⑤ 主入口：零视觉分镜调用，1 次大纲 + 3 次详情 = 3 页（${r.pipeline}）`);
       } else fail('⑤', `pages=${r.pages.length} outline=${outlineCalls} detail=${detailCalls}`);
     }
 

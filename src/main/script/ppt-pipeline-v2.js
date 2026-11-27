@@ -1074,6 +1074,7 @@ async function generatePptPlanV2(params) {
     onProgress = null,          // 2026-05-15 P2-5：进度回调 (event) => void
     sourceMode = null,          // 2026-09-08 来源契约三档（课程设置里选；null=均衡）
     storyboardAiClient = null,
+    textDraftOnly = false,
     courseScenes = [],
     visualWorld = null,         // 2026-09-08 本课视觉世界（配图取材锚点库；null=旧规则）
     adultLearners = false,      // 2026-10-04 学员是成年在职人员（handler 用 teaching-mode.isAdultLearners 判；讲者备注不称「同学们」）
@@ -1161,8 +1162,10 @@ async function generatePptPlanV2(params) {
   // ── 阶段 1.5：视觉叙事板（方案A · 2026-08-27 老师拍板）────────────────
   //   整节一次编排"每页一个意象"——并发逐页生成互相看不见，只有这里能查重和排节奏。
   //   两种版式模式（广纺织/跟随参考）共用：意象决定"画什么"，模板决定"什么风格"。
-  console.log('[ppt-pipeline-v2] 阶段 1.5：生成视觉叙事板…');
-  const { board: storyboard, receipt: visualReceipt } = await generateStoryboardAudited({
+  // Text drafts go straight from outline to page copy. Visual planning has its own teacher review.
+  const { board: storyboard, receipt: visualReceipt } = textDraftOnly
+    ? { board: null, receipt: null }
+    : await generateStoryboardAudited({
     courseScenes,
     aiClient: storyboardAiClient || aiClient,
     pages: outline.pages.map((p, i) => ({ pageNumber: p.pageNumber || i + 1, pageType: p.pageType, title: p.title, visualSourceContent: sectionSlices[p.sourceDesignSection || p.sourceSection] || p.keyContent || p.summary || '' })),

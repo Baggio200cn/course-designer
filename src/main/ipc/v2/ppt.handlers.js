@@ -768,7 +768,7 @@ function register(ipcMain, getDeps) {
           if (notebookId && typeof db.getWorkflowState === 'function') {
             const wf0 = await db.getWorkflowState(notebookId);
             sourceMode = require('../../services/source-contract.service').modeOf(wf0);
-            visualWorld = await ensureVisualWorld(db, notebookId, wf0, { notebook: await db.getNotebookById(notebookId), designContent });
+            if (!payload.textDraftOnly) visualWorld = await ensureVisualWorld(db, notebookId, wf0, { notebook: await db.getNotebookById(notebookId), designContent });
           }
         } catch (e) { console.warn('[v2:generatePptPlan] 视觉世界读取失败（按旧规则取材）：' + e.message); }
         const r = await generatePptPlanV2({
@@ -789,7 +789,8 @@ function register(ipcMain, getDeps) {
           externalReferences: refGate.refs,   // 2026-09-29：库为准（库里从未存过参考清单才用 payload 兼容），按模式过滤
           sourceMode,
           visualWorld,
-          storyboardAiClient: await createAiClient(payload, 'visual_world'),
+          textDraftOnly: payload.textDraftOnly === true,
+          storyboardAiClient: payload.textDraftOnly ? null : await createAiClient(payload, 'visual_world'),
           courseScenes: scenes.otherLessons(scenes.sceneMap(await db.listArtifacts({notebookId, type:'ppt_outline', stage:'ppt'})), lessonMeta?.lessonNumber),
           // 2026-10-01 步骤页版式迁进学校规范包：页型 → 默认版式按本课程的规范包（课程快照优先 → 内置判定），只经 teaching-mode 门面
           pptLayoutByPageType: pptLayoutByPageType(notebook || {}),

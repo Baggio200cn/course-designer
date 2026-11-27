@@ -98,7 +98,7 @@ function register(ipcMain, getDeps) {
       if (!candidate && typeof jb?.setCheckpoint==='function') await jb.setCheckpoint({pptBatchRequest:{notebookId,lessonNumber:ln}});
       await say(`第 ${ln} 节：${candidate?'恢复已生成候选':'规划页面'}…`);
       const plan = candidate ? {success:true,data:{pages:candidate.pages,textbookReceipt:candidate.textbookReceipt}} : await invokeHandlerWithEvent('v2:generatePptPlan', event, {   // 2026-09-08 真进度条：规划的逐页进度写进这张单
-        notebookId, designId: design.id, courseName, prevPages: [], imageAspect: '16:9',
+        notebookId, designId: design.id, courseName, textDraftOnly: payload.textDraftOnly === true, prevPages: [], imageAspect: '16:9',
         imageQuality: payload.imageQuality || 'medium', templateKey: payload.templateKey || 'reference',
         mainAccentColor: payload.mainAccentColor || '', imageStylePreset: payload.imageStylePreset || 'flat', externalReferences: refs,
       });
