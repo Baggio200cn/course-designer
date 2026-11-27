@@ -295,7 +295,7 @@ export default function PptStage({
   // 2026-06-10 按节视图：多节合并时，可只看/只编"当前选中的那一节"。viewLessonNumber=null → 看全部。
   //   用"顺序+每节页数累加偏移"定位（buildPptStageBundle 按节顺序聚合 lessonList），不依赖 _lessonNumber 字段是否存活。
   const lessonList = Array.isArray(pptState.lessonList) ? pptState.lessonList : [];
-  const viewLessonNumber = pptState.viewLessonNumber || null;
+  const viewLessonNumber = pptState.viewLessonNumber || (visualEntry && pptState.lessonContext?.lessonNumber) || null;
   // 2026-09-08 老师「第 2 节确认完，上面还显示第 1 节」：左栏选的节（viewLessonNumber，由工作台写入）与「选目标节」下拉
   //   （targetDesignId / targetLessonId）是两个状态；批量跑完目标节停在最后一节，左栏却停在第 1 节。现在左栏一变，目标节跟着变。
   React.useEffect(() => {
@@ -1039,7 +1039,7 @@ export default function PptStage({
         <button
           className="v2-btn ppt-btn-green"
           onClick={() => handleBatchGenerateImages(viewLessonNumber ? { lessonNumber: viewLessonNumber } : {})}
-          disabled={batchProgress.running || busy || pages.length === 0}
+          disabled={batchProgress.running || busy || pages.length === 0 || (visualEntry && !viewLessonNumber)}
           title="先调用文字模型规划本节，确认方案和数量后才会生成图片"
         >
           {batchProgress.running
@@ -1048,7 +1048,7 @@ export default function PptStage({
         </button>
         {/* 2026-08-20 老师反馈「9节课要一节一节点」：全部节一键补缺——只给缺图页生成，
             不管当前选中哪个目标节，也不重烧已配好的页。批量文本后的标准第二步。 */}
-        {(() => {
+        {!visualEntry && (() => {
           const _all = Array.isArray(pptState.pptPages) ? pptState.pptPages : [];
           const _missingAll = _all.filter((p) => visualReview.isBatchImageTarget(p) && !String(p.imagePath || p.imageUrl || '').trim()).length;
           return (
@@ -1063,7 +1063,7 @@ export default function PptStage({
           );
         })()}
         {/* 2026-09-20 录屏实测：批量配图由页面端逐页登记，关页面 / 电脑休眠会让剩下的页停掉——回来时如实提示并一键续跑 */}
-        {(() => {
+        {!visualEntry && (() => {
           if (batchProgress.running) return null;
           // 2026-09-27：服务器配图被停 / 出错 → 按原页清单续跑（任何设备都看得到）
           if (imageRunResume && !batchProgress.running) {
@@ -1089,7 +1089,7 @@ export default function PptStage({
         })()}
         {/* 2026-09-08 老师「锚点库改好了，想批量重新生成配图」：跨全部节重出——左栏选了节时上面那颗只管当前节，
             这颗走同一条路（预检弹窗 → 「AI 重排」按新锚点重写提示词 → 保存并生成），已有图会被替换。 */}
-        {(() => {
+        {!visualEntry && (() => {
           const _all = Array.isArray(pptState.pptPages) ? pptState.pptPages : [];
           const _need = _all.filter((p) => p.needImage && Number(p._lessonNumber)>1).length;
           return (
@@ -2608,7 +2608,7 @@ export default function PptStage({
       {focusedEntry && <header style={{ padding: '16px 20px' }}>
         <h2 style={{ margin: '0 0 6px' }}>{visualEntry ? '视觉审核与配图' : '课件页面预览'}</h2>
         <p style={{ margin: 0 }}>{visualEntry
-          ? '先选择一页制作样页，查看完整画面后确认样页，再为本节或其他课次配图。'
+          ? '先选择一页制作样页，查看完整画面后确认样页，再为本节配图。'
           : '查看当前课次的页面，点击缩略图放大；需要修改文字时可切换信息卡片。'}</p>
       </header>}
       {renderStatusBar()}
@@ -2622,7 +2622,7 @@ export default function PptStage({
           onClick={() => enterEdit(samplePage.id)}>制作或修改样页</button>
         {!visiblePages.length && <p role="status">当前课次还没有可用页面，请先完成本节课件内容。</p>}
       </section>}
-      {(!focusedEntry || visualEntry) && !editMode && <VisualSampleReviewPanel template={template} toLocalImgSrc={toLocalImgSrc} api={api}
+      {(!focusedEntry || visualEntry) && !editMode && <VisualSampleReviewPanel lessonNumber={visualEntry ? viewLessonNumber : null} template={template} toLocalImgSrc={toLocalImgSrc} api={api}
         revision={pages.map(page => `${page.id}:${page.imagePath || page.imageUrl || ''}`).join('|')}
         notebookId={selectedNotebookId || pptState?.notebookId} />}
       {renderProgressBar()}

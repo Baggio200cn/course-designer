@@ -93,7 +93,7 @@ function fakeDb(outlines) {
   const regs = new Map();
   ib.register({ handle: (ch, fn) => { regs.set(ch, fn); HANDLERS.set(ch, fn); } }, () => ({ db, app: { getPath: () => tmp } }));
   const genCalls = []; const archived = [];
-  HANDLERS.set('v2:generatePptPageCandidates', async (event, payload) => { genCalls.push({ id: payload.page.id, course: payload.courseName, style: payload.globalImageStyle, job: Boolean(event.__job) }); return { success: true, data: { page: { imagePath: imgA, imageUrl: '' } } }; });
+  HANDLERS.set('v2:generatePptPageCandidates', async (event, payload) => { genCalls.push({ lesson:payload.lessonNumber, id: payload.page.id, course: payload.courseName, style: payload.globalImageStyle, job: Boolean(event.__job) }); return { success: true, data: { page: { imagePath: imgA, imageUrl: '' } } }; });
   HANDLERS.set('v2:archivePptLessons', async (event, payload) => { archived.push(payload.lessons.join(',')); return { success: true, data: { failed: [] } }; });
   const runEvs = []; global.__yukeJobs = { enabled: true, runEvent: async (e) => { runEvs.push(e); return true; } };
   let cp = { donePageIds: ['p0'] };   // 重领前已画完的一页
@@ -107,6 +107,9 @@ function fakeDb(outlines) {
   sc.compositeOnServer = originalComposite;
   ok(compositeThemes.length === 3 && compositeThemes.every(t => t?.courseTheme?.background === '#FFFFFF' && t?.courseTheme?.accentColor === '#465566'), '③ 批量合成忽略旧蓝色模板参数，三页均使用数据库已确认主题');
   ok(r1.success && r1.data.done === 4 && genCalls.length === 3 && !genCalls.some((c) => c.id === 'p0') && genCalls.every((c) => c.course === '漫剧课' && c.style === '暖色扁平' && c.job), '③ 逐页调现有出图 handler（重领前画完的跳过；课程名缺省用服务器上的真名、带配图风格）');
+  ok(genCalls.every(c=>c.lesson===(c.id==='q1'?2:1)),'③ Worker逐页调用显式绑定课次');
+  const wrongWorker=await regs.get(ib.RUN_CHANNEL)({}, {notebookId:7,pages:[pages[1]],scope:{lessonNumber:2}});
+  ok(!wrongWorker.success && /课次不一致/.test(wrongWorker.error) && genCalls.length===3,'③ Worker拒绝其他课次的页，未调用生成');
   const l1 = db.arts[0].content.pptPages;
   ok(l1[0].imagePath === imgA && l1[1].imagePath === imgA && l1[1].imagePrompt === '分镜工程表' && l1[0].title === '封面' && db.arts[1].content.pptPages[0].imagePath === imgA, '③ 写回该节课件：只改配图字段，文字不动；同一节两页并发写回都在（不丢页）');
   ok(db.arts[0].confirmed === true && db.updates.every((u) => Object.keys(u.patch).join() === 'content'), '③ 写回不动确认状态');
@@ -124,11 +127,14 @@ function fakeDb(outlines) {
   const T = 'TI';
   global.__yukeJobs = { enabled: true, enqueue: (o) => store.enqueue({ tenant: T, ...o }), latest: (o) => store.latest({ tenant: T, ...o }), cancel: (id) => store.cancel(id, T), get: (id) => store.get(id, T) };
   const originals=db.arts.flatMap(a=>a.content.pptPages.map(p=>({...p,_lessonNumber:a.metadata.lessonNumber})));
+  const wrongStart=await regs.get('v2:imageBatchRunStart')({}, {notebookId:7,pages:originals,scope:{lessonPreflight:true,lessonNumber:2}});
+  ok(!wrongStart.success && /课次不一致/.test(wrongStart.error),'④ 单节入队前拒绝混入其他课次');
   const protectedOrder=await regs.get('v2:imageBatchRunStart')({}, {notebookId:7,pages:originals,scope:{protectExisting:true,skipExisting:true}});
   ok(!protectedOrder.success && /没有要配图/.test(protectedOrder.error),'④ 普通整课配图从服务端实物状态保护已有图');
   const replacement=await regs.get('v2:imageBatchRunStart')({}, {notebookId:7,pages:originals,scope:{protectExisting:true,skipExisting:false}});
   const replacementJob=await store.get(replacement.data.runId,T);
   ok(replacementJob.payload.pages.length===1 && replacementJob.payload.pages[0]._lessonNumber===2,'④ 明确整课重配也保留第1节，仅替换第2节');
+  ok(replacementJob.scope.lessonNumber===2 && replacementJob.payload.scope.lessonNumber===2,"④ 单个实际课次同时写入运行单和工作任务范围");
   const firstClaim=await store.claim('worker-before-crash',{channels:[ib.RUN_CHANNEL]});
   await client.query("UPDATE jobs SET lease_until=now()-interval '1 minute' WHERE id=$1",[replacementJob.id]);
   const secondClaim=await store.claim('replacement-worker',{channels:[ib.RUN_CHANNEL]});

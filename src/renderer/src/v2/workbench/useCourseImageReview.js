@@ -74,7 +74,7 @@ export function useCourseImageReview({api,notebookId,pptStateRef,setPptState,gen
       const referencePages=data.lessons.flatMap(l=>l.pages);
       const firstIsReference=!opts.lessonNumber && referencePages.some(p=>Number(p._lessonNumber)===1 && (p.imagePath||p.imageUrl));
       const keys=new Set(candidates.map(pageKey));
-      const items=referencePages.filter(p=>keys.has(pageKey(p)) && visual.isBatchImageTarget(p) && (!firstIsReference || Number(p._lessonNumber)!==1) &&
+      const items=referencePages.filter(p=>(opts.lessonNumber ? Number(p._lessonNumber)===Number(opts.lessonNumber) : keys.has(pageKey(p))) && visual.isBatchImageTarget(p) && (!firstIsReference || Number(p._lessonNumber)!==1) &&
         ((!p.imageUrl && !p.imagePath) || (opts.replaceExisting && p._lessonNumber>1)));
       setState({opts,items,referencePages,lessonsInfo:data.lessons,_regen:Boolean(opts.lessonNumber)});
       if (opts.lessonNumber) await plan(items,token,{lessonsInfo:data.lessons,lessonNumber:opts.lessonNumber,missingOnly:true});
@@ -108,7 +108,10 @@ export function useCourseImageReview({api,notebookId,pptStateRef,setPptState,gen
       if (start) {
         const chosen=persisted.filter(p=>!p.visualReview?.omitFromBatch && visual.routePage(p)!=='none');
         if (!chosen.length || chosen.some(p=>visual.generationIssue(p) || !p.visualReview?.lessonApproval)) throw new Error('请先保存本节确认，再开始生成。');
-        const run=await generate({...state.opts,_confirmedPrompts:true,approvedPages:chosen});
+        const lessons=[...new Set(chosen.map(p=>Number(p._lessonNumber)))];
+        const lessonNumber=lessons.length===1 ? lessons[0] : null;
+        if (state.opts.lessonNumber && Number(state.opts.lessonNumber)!==lessonNumber) throw Error('所选页面超出本节范围，请重新打开本节。');
+        const run=await generate({...state.opts,lessonNumber,_confirmedPrompts:true,approvedPages:chosen});
         if (token===session.current) {
           if (state.opts.lessonNumber) setState(s=>s && {...s,submittedRun:run?.runId?{...run,status:'queued'}:run,
             notice:run?.runId?'已提交配图任务。':'制作请求已处理。'});

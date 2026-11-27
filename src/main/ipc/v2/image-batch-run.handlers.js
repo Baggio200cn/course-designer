@@ -34,6 +34,18 @@ const sleep = (ms, shouldStop) => new Promise((resolve) => {
   tick();
 });
 function cleanPage(p) { const o = { ...(p || {}) }; for (const k of HEAVY) delete o[k]; return o; }
+function scopePages(pages, scope) {
+  const lesson = Number(scope?.lessonNumber) || 0;
+  return pages.map(page => {
+    const tagged = Number(page._lessonNumber) || Number(page.lessonNumber) || 0;
+    if (lesson && tagged && tagged !== lesson || Number(page.lessonNumber) && tagged !== Number(page.lessonNumber))
+      throw Error('提交的配图页与所选课次不一致，请重新打开本节。');
+    if (tagged) return {...page, _lessonNumber:tagged};
+    if (scope?.lessonPreflight && lesson) return {...page, _lessonNumber:lesson};
+    if (scope?.lessonPreflight || lesson) throw Error('配图页缺少已核对的课次，请重新打开本节。');
+    return page;
+  });
+}
 function pageKey(p) { return Number(p._lessonNumber) > 0 ? `${Number(p._lessonNumber)}:${p.id}` : String(p.id); }
 function completedKeys(checkpoint, pages) {
   const ids = (checkpoint?.donePageIds || []).map(String);
@@ -113,7 +125,7 @@ function register(ipcMain, getDeps) {
         pages = (Array.isArray(base.pages) ? base.pages : []).filter((p) => !done.has(pageKey(p)));
         if (!pages.length) return { success: false, error: '上次的配图已经全部完成，没有要续的' };
       }
-      pages = pages.filter((p) => p && p.id != null).map(cleanPage);
+      pages = scopePages(pages.filter((p) => p && p.id != null).map(cleanPage), base.scope);
       if (base.scope?.lessonPreflight) {
         const {confirmedGenerationPages}=require('../../services/lesson-visual-review-save');
         pages=await confirmedGenerationPages(getDeps().db,notebookId,pages,base.scope);
@@ -149,15 +161,17 @@ function register(ipcMain, getDeps) {
       const refs = (await getDeps().db.getWorkflowState(notebookId))?.pptExternalReferences || [];
       const themeTools = require('../../../shared/reference-theme');
       themeTools.requireTheme(themeTools.resolveReferenceTheme(refs));
+      const lessons = [...new Set(pages.map(p => Number(p._lessonNumber)))];
+      const lessonNumber = lessons.length === 1 && lessons[0] > 0 ? lessons[0] : null;
       const { job, reused } = await ja.enqueue({
         channel: RUN_CHANNEL,
         payload: {
           notebookId, pages, visualReceipts:visualApproval?.receipts, templateKey: String(base.templateKey || ''), template: base.template && typeof base.template === 'object' ? base.template : null,
-          courseName: String(base.courseName || ''), globalImageStyle: String(base.globalImageStyle || ''), scope: base.scope || null,
+          courseName: String(base.courseName || ''), globalImageStyle: String(base.globalImageStyle || ''), scope: {...base.scope, lessonNumber},
           resumedFrom: payload.resumeRunId ? Number(payload.resumeRunId) : null,
         },
         idempotencyKey: `imagerun:${notebookId}`,
-        scope: { notebookId, lessonNumber: null, stage: 'images' },
+        scope: { notebookId, lessonNumber, stage: 'images' },
         maxAttempts: 1,
       });
       return { success: true, data: { runId: job.id, reused, total: pages.length } };
@@ -200,6 +214,7 @@ function register(ipcMain, getDeps) {
     const notebookId = Number(payload.notebookId);
     if (!db || !(notebookId > 0)) return { success: false, error: '配图运行单参数无效' };
     let pages = Array.isArray(payload.pages) ? payload.pages : [];
+    try { pages = scopePages(pages, payload.scope); } catch (e) { return {success:false,error:e.message}; }
     if (payload.scope?.lessonPreflight) {
       const {confirmedGenerationPages}=require('../../services/lesson-visual-review-save');
       try { pages=await confirmedGenerationPages(db,notebookId,pages,payload.scope); }
@@ -240,7 +255,7 @@ function register(ipcMain, getDeps) {
         onEvent: (type, page, p) => { ev(type, page, p); bump(); },
         runPage: async (page) => {
           const r = await invokeHandlerWithEvent('v2:generatePptPageCandidates', childEvent(), {
-            notebookId, templateKey: payload.templateKey, courseName, page, batchVisualReview:true,visualReceipts:payload.visualReceipts,globalImageStyle:payload.globalImageStyle,
+            notebookId, lessonNumber:Number(page._lessonNumber) || null, templateKey: payload.templateKey, courseName, page, batchVisualReview:true,visualReceipts:payload.visualReceipts,globalImageStyle:payload.globalImageStyle,
           });
           if (!r || !r.success) return { ok: false, error: (r && r.error) || '出图失败' };
           const got = (r.data && r.data.page) || {};
