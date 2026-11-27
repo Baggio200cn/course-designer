@@ -226,6 +226,14 @@ async function main() {
     assert.equal(draft.state, 'draft');
     assert.deepEqual(draft.lessons.map(item => [item.grade, item.minutes]), [['小学',45],['初中',45],['高中',45]]);
     await page.getByRole('button', { name: '确认蓝图', exact: true }).click();
+    await page.getByTestId('flow-design').waitFor({timeout:20000});
+    const flowAfterApproval=(await ipc('v2:courseFlowGet',{notebookId})).data.flow;
+    assert(flowAfterApproval.plan.blueprintApproval.version);
+    assert.equal(flowAfterApproval.activity,null);
+    await page.getByRole('button',{name:'查看已确认蓝图',exact:true}).click();
+    const flowAfterPreview=(await ipc('v2:courseFlowGet',{notebookId})).data.flow;
+    assert.equal(flowAfterPreview.plan.blueprintApproval.version,flowAfterApproval.plan.blueprintApproval.version);
+    assert.equal(flowAfterPreview.rev,flowAfterApproval.rev,'read-only preview must not reopen or invalidate the course blueprint');
     await page.getByText(/^已确认 · 版本 /).waitFor({ timeout: 15000 });
     await page.getByText('查看课表原表与导出', { exact: true }).click();
     assert.equal(await page.getByRole('heading', { name: '课程蓝图助手', exact: true }).count(), 1);

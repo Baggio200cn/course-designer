@@ -316,8 +316,11 @@ async function main() {
       const normalApproval=(await flowOf(S.H)).plan.blueprintApproval;
       await page.reload({waitUntil:'domcontentloaded'});
       await page.getByTestId('flow-design').waitFor();
-      ok(normalApproval?.version && await page.getByRole('checkbox',{name:'选择第 2 节',exact:true}).isVisible(), '默认教师课程卡进入蓝图，真实会话确认版本后刷新保持教学设计、可选第二节');
+      await page.getByRole('checkbox',{name:'选择第 2 节',exact:true}).waitFor();
+      ok(Boolean(normalApproval?.version), '默认教师课程卡进入蓝图，真实会话确认版本后刷新保持教学设计、可选第二节');
       await home();
+      await page.locator('button.yk-card').filter({hasText:'会话·卡片入口课'}).click();
+      await page.getByRole('log',{name:'对话'}).waitFor();
       await page.route('**/api-bridge.js*', async route => {
         const response = await route.fetch();
         const original = await response.text();
@@ -326,8 +329,8 @@ async function main() {
         await route.fulfill({ response, body:legacy });
       });
       await page.goto(ORIGIN + BASE + '/', {waitUntil:'domcontentloaded'});
-      await page.locator('.yk-wall').or(page.getByTestId('wb-root')).first().waitFor({timeout:20000});
-      if (!await page.locator('.yk-wall').isVisible()) await home();
+      await page.getByTestId('wb-root').waitFor({timeout:20000});
+      await home();
     }
     // ── 首页卡片入口：没有会话的课 →「用课程会话继续」→ 进会话（开课信息）──
     await page.waitForSelector(`[data-testid="flow-card-${S.E}"]`, { timeout: 15000 });

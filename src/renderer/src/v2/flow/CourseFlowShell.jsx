@@ -129,7 +129,7 @@ export default function CourseFlowShell({ api, entry, workbench }) {
       <RequiredAction flow={flow} onGoRefs={goRefs} onGoSchedule={goSchedule} act={cf.act} busy={busy} />
       <div className="flow-body">
         {screen === 'intake' ? <IntakeWizard api={api} flow={flow} act={cf.act} busy={busy} workbench={workbench} onGoRefs={goRefs} onGoSchedule={goSchedule} /> : null}
-        {(screen === 'blueprint' || screen === 'design') ? <BlueprintView referenceRevision={workbench?.referenceRevision} api={api} flow={flow} act={cf.act} busy={busy} onGoRefs={goRefs} onGoSchedule={goSchedule} /> : null}
+        {(screen === 'blueprint' || screen === 'design') ? <BlueprintView onViewConfirmed={workbench?.viewConfirmedBlueprint} referenceRevision={workbench?.referenceRevision} api={api} flow={flow} act={cf.act} busy={busy} onGoRefs={goRefs} onGoSchedule={goSchedule} /> : null}
         {screen === 'sample' ? <SampleReview api={api} flow={flow} estimate={cf.estimate} act={cf.act} busy={busy} workbench={workbench} sampleEdits={cf.sampleEdits} onRefresh={cf.refresh} /> : null}
         {screen === 'acceptance' || correction ? <AcceptanceBoard key={flow.notebookId} api={api} flow={flow} act={cf.act} busy={busy} onDrill={drill} correction={correction} onCorrection={setOpenCorrection} /> : null}
         {screen === 'stopped' ? (
