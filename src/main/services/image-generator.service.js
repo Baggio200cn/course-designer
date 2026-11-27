@@ -213,7 +213,9 @@ class ImageGeneratorService {
         //   彻底修法（单一卡点）：所有 T2I 出图一律强制"纯画面、禁止任何文字"，文字内容交给 PPT 真实文本框 / HTML 渲染。
         prompt: enforceNoTextInImage(String(promptFinal || '').trim())
       };
-      if (normalizedSize) {
+      if (isMoma && endpointId === 'seedream-5.0-lite') {
+        Object.assign(body, { style: 'vivid', size: '2K', quality: 'standard', n: 1 });
+      } else if (normalizedSize) {
         body.size = normalizedSize;
       }
       // ── 2026-08-10 图生图（老师批准）：seedream 4.x 的 images/generations 原生支持

@@ -22,7 +22,7 @@ require.cache[transport] = { id: transport, filename: transport, loaded: true, e
     return { data: [{ b64_json: Buffer.from('test-image').toString('base64') }] };
   },
 } };
-const values = { ai_provider: 'moma', moma: 'private-test-key', moma_model_image: 'seedream-test', moma_model_video: 'seedance-test' };
+const values = { ai_provider: 'moma', moma: 'private-test-key', moma_model_image: 'seedream-5.0-lite', moma_model_video: 'seedance-test' };
 const db = { getApiKey: async key => values[key], createResource: async data => ({ id: 1, ...data }) };
 const app = { getPath: () => tmp };
 const originalFetch = global.fetch;
@@ -40,7 +40,7 @@ global.fetch = async (url, options) => {
   const { ImageGeneratorService } = require('../src/main/services/image-generator.service');
   const image = await new ImageGeneratorService(db, app).generateImage({ promptFinal: 'circle', notebookId: 1 });
   assert.equal(image.provider, 'moma');
-  assert.equal(requests[0].body.model, 'seedream-test');
+  assert.deepEqual(requests[0].body, { model: 'seedream-5.0-lite', prompt: requests[0].body.prompt, style: 'vivid', size: '2K', quality: 'standard', n: 1 });
   const {generateSample} = require('../src/main/services/visual-world-sample.service');
   const candidate = {id:'candidate-1',effectiveMode:'course',visualWorld:{mode:'course',anchors:[
     {term:'课表',knowledgePoint:'安排课时',grounding:'direct',why:'查看课次安排',evidence:'本班课表记录课次和地点。'}]}};
