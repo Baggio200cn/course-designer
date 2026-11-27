@@ -9,7 +9,7 @@ const labels = { pages: '课件页', pptPages: '课件页', pageTitle: '页标�
 const location = path => path.map(x => typeof x === 'number' ? `第${x + 1}项` : labels[x] || x).join(' › ');
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-export default function RevisionReview({ api, notebookId, stage, lessonNumber, onSaved, disabled, refreshToken, openRequested, initialChat, onOpenHandled }) {
+export default function RevisionReview({ api, notebookId, stage, lessonNumber, onSaved, disabled, refreshToken, openRequested, initialChat, onOpenHandled, embedded = false, children }) {
   const screenshot = useConversationScreenshot(api);
   const [observed, setObserved] = useState('');
   const [data, setData] = useState(null);
@@ -61,7 +61,7 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
     onOpenHandled?.();
     if (!open) { setOpen(true); refresh(); }
   }, [openRequested, disabled]);
-  if (!api?.revisionReadV2) return null;
+  if (!api?.revisionReadV2) return embedded ? <div>{children}</div> : null;
   const choose = f => { setSelected(f.path); setDraft(f.text); setPreview(false); setSaved(''); setAnswer(null); };
   const page = instruction.match(/(?:第\s*(\d+)\s*页|\bP(\d+)\b)/i);
   const item = instruction.match(/第\s*(\d+)\s*(题|项作业)/);
@@ -114,22 +114,17 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
       await refresh(); await onSaved?.();
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
-  return <>
-    <div className="revision-banner" data-testid="revision-banner">
-      <span>{data ? (teacherGroups.size ? `${teacherGroups.size} 类事项需复核` : data.checked ? '当前程序检查未发现问题，仍需老师审阅' : '本环节需人工审阅') : error || '正在读取审阅提醒…'}</span>
-      <button type="button" className="wb-btn sm" disabled={disabled || busy} onClick={() => { setOpen(true); refresh(); }}><WorkflowRole role={stage} size={24} /> 和 AI 助手修改</button>
-    </div>
-    {open && createPortal(<div className="v2-modal-mask revision-mask">
-      <section className="revision-dialog" role="dialog" aria-modal="true" aria-label="问题审阅与单项修订">
-        <header><h2><WorkflowRole role={stage} size={36} /> {roleName} AI 助手</h2><button className="wb-btn" disabled={busy} onClick={() => setOpen(false)}>关闭</button></header>
+  const workspace = (
+      <section className={embedded ? "revision-dialog revision-inline" : "revision-dialog"} role={embedded ? "region" : "dialog"} aria-modal={embedded ? undefined : true} aria-label="问题审阅与单项修订">
+        <header><h2><WorkflowRole role={stage} size={36} /> {roleName} AI 助手</h2>{!embedded && <button className="wb-btn" disabled={busy} onClick={() => setOpen(false)}>关闭</button>}</header>
         <p>告诉助手想怎么改。核对修改前后，再决定是否采用。</p>
         {error && <p role="alert" className="revision-error">{error}</p>}
         {saved && <div className="revision-saved" role="status">
           <div><strong>修改已保存</strong><p>{saved} 请回到当前环节检查正文，再点页面右下角的确认按钮。</p></div>
-          <button type="button" className="revision-primary" disabled={busy} onClick={() => setOpen(false)}>返回正文</button>
+          <button type="button" className="revision-primary" disabled={busy} onClick={() => embedded ? setSaved('') : setOpen(false)}>返回正文</button>
         </div>}
         <div className="revision-columns">
-          <aside>
+          <aside><fieldset disabled={embedded && disabled} className="revision-controls">
             <label>告诉助手想怎么改，或想核对什么<textarea rows={3} value={instruction} disabled={busy} onPaste={screenshot.paste}
           placeholder="例如：把第 6 页的计算示例讲得更明白，保留公式。"
           onChange={e => { setInstruction(e.target.value); setQuery(''); setError(''); setPreview(false); setProposal(null); }} /></label>
@@ -189,7 +184,7 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
             {records.length > 0 && <details><summary>后台检查记录</summary>
               {records.map((finding, i) => <p key={i}>{finding.where} · {finding.detail}</p>)}
             </details>}
-          </aside>
+          </fieldset></aside>
           <main>
             <ScreenshotObservation text={observed} />
             {answer && <section className="revision-saved" aria-label="助手答复"><div><strong>{answer.question}</strong><p>{answer.reply}</p></div></section>}
@@ -208,20 +203,29 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
             <label>候选文字（可手动修改）<textarea className="revision-editor" value={draft} disabled={busy} onChange={e => { setDraft(e.target.value); setPreview(false); }} /></label>
             <button className="wb-btn" disabled={busy || draft === field.text} onClick={() => setPreview(true)}>查看前后差异</button>
             {preview && <div data-testid="revision-diff"><h3>请核对本处修改</h3><div className="revision-diff"><section><b>修改前</b><pre>{field.text}</pre></section><section><b>修改后</b><pre>{draft}</pre></section></div></div>}
-          </> : <p>从左侧选择要修改的正文。问题提醒不会自动替你改稿。</p>}
+          </> : embedded ? children : <p>从左侧选择要修改的正文。问题提醒不会自动替你改稿。</p>}
           <details><summary>本份正文修订记录（可找回原文字）</summary>{(data?.history || []).slice().reverse().map((h, i) => <article key={i}><b>{h.at} · {location(h.path)}</b><pre>{h.before}</pre><p>修改后：</p><pre>{h.after}</pre></article>)}</details>
           </main>
         </div>
         {(proposal?.changes.length || (!proposal && preview && field && draft !== field.text)) ? (
           <footer className="revision-actions">
             <span>采用后请返回正文复核并重新确认。</span>
-            <button type="button" className="revision-primary" disabled={busy}
+            <button type="button" className="revision-primary" disabled={busy || disabled}
               onClick={() => applyChanges(proposal
                 ? { changes: proposal.changes.map(({ path, text }) => ({ path, text })) }
                 : { path: selected, text: draft })}>{busy ? '保存中…' : proposal ? '采用整节修改并保存' : '采用修改并保存'}</button>
           </footer>
         ) : null}
       </section>
+  );
+  if (embedded) return workspace;
+  return <>
+    <div className="revision-banner" data-testid="revision-banner">
+      <span>{data ? (teacherGroups.size ? `${teacherGroups.size} 类事项需复核` : data.checked ? '当前程序检查未发现问题，仍需老师审阅' : '本环节需人工审阅') : error || '正在读取审阅提醒…'}</span>
+      <button type="button" className="wb-btn sm" disabled={disabled || busy} onClick={() => { setOpen(true); refresh(); }}><WorkflowRole role={stage} size={24} /> 和 AI 助手修改</button>
+    </div>
+    {open && createPortal(<div className="v2-modal-mask revision-mask">
+      {workspace}
     </div>, document.body)}
   </>;
 }

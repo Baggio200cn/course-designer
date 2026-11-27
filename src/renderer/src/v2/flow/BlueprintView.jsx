@@ -1,19 +1,13 @@
 import VisualSampleReviewPanel from '../workbench/VisualSampleReviewPanel';
-/**
- * BlueprintView.jsx — 第 2 步 · 课程蓝图（2026-09-29 课程会话重构 B3）
- *
- * 一张卡片 = 进度表一节（卡片数恒等于进度表节数，门禁断言）。数据只读现有产物（artifact:list：最新进度表 + 每节最新一份教学设计，已确认优先）。
- * 「一句话改全部」= reviseBlueprint{text, lessonNumbers: 全部节}；「确认蓝图，开始样章」= confirmBlueprint{sampleLesson}
- *   （后端守卫：进度表与每节设计都已确认；复核不通过的节要逐节处理）。
- * 开样章前的待补项（课件参考三类 / 进度表作业次数）从开课检查同一个通道读，给直达按钮——样章课件会在参考闸门处停下（fix_refs）。
- */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import LessonSourceReview from './LessonSourceReview';
+import LessonBlueprintEditor from './LessonBlueprintEditor';
+import RevisionReview from '../workbench/RevisionReview';
 import BlueprintLessonCard from './BlueprintLessonCard';
 import { actionItemText } from './flow-labels';
 
 const lnOf = (a) => Number((a && a.metadata && a.metadata.lessonNumber) || (a && a.content && a.content.lessonMeta && a.content.lessonMeta.lessonNumber)) || 0;
-const tOf = (a) => new Date((a && (a.createdAt || a.updatedAt)) || 0).getTime() || 0;
+const tOf = (a) => new Date((a && (a.updatedAt || a.createdAt)) || 0).getTime() || 0;
 const isConfirmed = (a) => a && a.confirmed === true && ['confirmed', 'exported', 'review_needed'].includes(String(a.status || ''));
 
 export async function loadBlueprint(api, notebookId) {
@@ -25,23 +19,24 @@ export async function loadBlueprint(api, notebookId) {
   for (const a of list.filter((x) => x.type === 'design_doc' && x.stage === 'design')) {
     const ln = lnOf(a); if (!ln) continue;
     const cur = designs.get(ln);
-    const better = !cur || (isConfirmed(a) && !isConfirmed(cur)) || (isConfirmed(a) === isConfirmed(cur) && tOf(a) > tOf(cur));
+    const better = !cur || tOf(a) > tOf(cur) || (tOf(a) === tOf(cur) && Number(a.id) > Number(cur.id));
     if (better) designs.set(ln, a);
   }
   let editVersion;
-  if (sch?.metadata?.lessonEditPending && rows.length) {
+  if (sch && rows.length) {
     const read = await api.saveScheduleV2({ notebookId, artifactId: sch.id, lessonEdit: { session: Number(rows[0].session), readOnly: true } });
     if (!read?.success) throw new Error(read?.error || '读取已修改的进度表失败');
     editVersion = read.data.version;
   }
-  return { rows, designs, schedule: sch, editVersion };
+  return { rows, designs, schedule: sch, editVersion: sch?.metadata?.lessonEditPending ? editVersion : null, version: editVersion };
 }
 
 export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSchedule, referenceRevision }) {
   const notebookId = flow.notebookId;
   const [data, setData] = useState({ rows: [], designs: new Map(), loaded: false });
   const [check, setCheck] = useState(null);
-  const [allText, setAllText] = useState('');
+  const [activeLesson, setActiveLesson] = useState(null);
+  const [editing, setEditing] = useState(false);
   const [selection, setSelection] = useState(null);
   const [err, setErr] = useState('');
   const reload = useCallback(async () => {
@@ -57,11 +52,11 @@ export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSche
     return m;
   }, [flow.requiredAction]);
   const todo = check ? (check.items || []).filter((i) => i.blocking === false && !i.ok) : [];
-  const selected = selection === null ? lessons.slice(0, 1) : lessons.filter(ln => selection.includes(ln));
-  const designReady = ln => {
-    const design = data.designs.get(ln);
-    return isConfirmed(design) && !design.dirty && design.status !== 'review_needed';
-  };
+  const available = flow.plan?.firstLessonOnly ? lessons.filter(ln => ln === 1) : lessons;
+  const selected = selection === null ? available.slice(0, 1) : available.filter(ln => selection.includes(ln));
+  const active = available.includes(activeLesson) ? activeLesson : available[0];
+  const currentRow = data.rows.find(row => Number(row.session) === active);
+  const design = data.designs.get(active);
   const generate = async lessonNumbers => {
     setErr('');
     try {
@@ -70,58 +65,43 @@ export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSche
     } catch (error) { setErr(error.message); }
   };
   const running = Boolean(flow.activity);
-  const revise = (text, lessonNumbers) => act('reviseBlueprint', { text, lessonNumbers });
   const startLesson = async lessonNumber => {
     setErr('');
     try {
-      const result = await act('confirmBlueprint', { sampleLesson: lessonNumber });
+      const result = await act('openMaterialsWorkspace', { sampleLesson: lessonNumber });
       if (!result?.success) throw new Error(result?.error || '未能开始制作本节配套材料。');
     } catch (error) { setErr(error.message); }
   };
-  const [confirmingEdits, setConfirmingEdits] = useState(false);
-  const cards = (<><div className="flow-cards" data-testid="flow-bp-cards">
-        {data.rows.map((row) => (
-          <div key={row.session} className="flow-lesson-choice">
-            {!flow.plan?.firstLessonOnly && <label className="flow-lesson-check"><input type="checkbox" aria-label={`选择第 ${row.session} 节`} checked={selected.includes(Number(row.session))} onChange={e => setSelection(e.target.checked ? [...selected, Number(row.session)] : selected.filter(n => n !== Number(row.session)))} /> 选择第 {row.session} 节</label>}
-          <BlueprintLessonCard api={api} notebookId={notebookId} artifactId={data.schedule?.id} row={row} design={data.designs.get(Number(row.session)) || null}
-            problem={problems.get(Number(row.session)) || ''} busy={busy || running} onRevise={revise} onSaved={reload} />
-          <div className="flow-actions">
-            {data.schedule?.content?.teachingPlan && <LessonSourceReview api={api} notebookId={notebookId} artifactId={data.schedule.id} session={Number(row.session)} onSaved={reload} busy={busy || running} />}
-            {!flow.plan?.firstLessonOnly && problems.has(Number(row.session)) && <button type="button" className="wb-btn sm" disabled={busy || running || !!data.editVersion} onClick={() => generate([Number(row.session)])}>重新生成本节</button>}
-            {!flow.plan?.firstLessonOnly && designReady(Number(row.session)) && <button type="button" className="wb-btn primary"
-              disabled={busy || running || !!data.editVersion} onClick={() => startLesson(Number(row.session))}
-              data-testid={`flow-bp-continue-${row.session}`}>制作第 {row.session} 节的配套材料</button>}
-          </div></div>
-        ))}
-      </div>
-      {data.editVersion && <div className="flow-actions">
-        <span>逐节修改已保存。核对各节安排后，请确认这份教学进度表。</span>
-        <button type="button" className="wb-btn" disabled={confirmingEdits || busy || running} onClick={async () => {
-          setConfirmingEdits(true); setErr('');
-          try {
-            const result = await api.confirmScheduleV2({ notebookId, artifactId: data.schedule.id, version: data.editVersion });
-            if (!result?.success) throw new Error(result?.error || '确认失败');
-            await reload();
-          } catch (e) { setErr(e.message); } finally { setConfirmingEdits(false); }
-        }}>确认修改后的进度表</button>
-      </div>}</>);
-  if (flow.plan?.firstLessonOnly) return <section className="flow-screen flow-blueprint">
-    <h2>制作第一节课</h2>
-    <VisualSampleReviewPanel api={api} notebookId={flow.notebookId} mode="direction" revision={flow.rev} />
-    <p>按老师已确认的课时和知识点安排制作第一节。可在制作页面查看并确认各份草稿。</p>
-    {cards}
-    {err && <p role="alert">{err}</p>}
-    <button type="button" className="wb-btn primary" disabled={busy || running || !!data.editVersion || !data.rows.some(row => Number(row.session) === 1)}
-      onClick={() => startLesson(1)}>开始制作第一节</button>
+  const handoff = async (action, args = {}) => {
+    setErr('');
+    try {
+      const result = await act(action, args);
+      if (!result?.success) throw new Error(result?.error || '操作未完成，请重试。');
+    } catch (error) { setErr(error.message); }
+  };
+  if (!flow.plan?.blueprintApproval) return <section className="flow-screen flow-blueprint" data-testid="flow-blueprint">
+    <header className="flow-screen-head"><h2>课程蓝图 · {lessons.length} 节</h2>
+      <p>逐节核对知识点、资料出处和教学安排。确认后进入教学设计，选择要制作的课次。</p></header>
+    <VisualSampleReviewPanel api={api} notebookId={notebookId} mode="direction" revision={flow.rev} />
+    <div className="flow-cards" data-testid="flow-bp-cards">
+      {data.rows.map(row => <article key={row.session} className="flow-card" data-testid={`flow-bp-card-${row.session}`}>
+        <h3>第 {row.session} 节 · {row.content || row.topic}</h3>
+        <LessonBlueprintEditor api={api} notebookId={notebookId} artifactId={data.schedule.id} session={Number(row.session)} busy={busy || running} onSaved={reload} />
+        {data.schedule.content?.teachingPlan && <LessonSourceReview api={api} notebookId={notebookId} artifactId={data.schedule.id} session={Number(row.session)} onSaved={reload} busy={busy || running} />}
+      </article>)}
+    </div>
+    {!lessons.length && <p>{data.loaded ? '请先完成教学进度表。' : '正在读取课程蓝图…'}</p>}
+    {err && <p className="flow-error" role="alert">{err}</p>}
+    <button type="button" className="wb-btn primary" disabled={busy || running || !data.version}
+      onClick={() => handoff('approveCourseBlueprint', { artifactId: data.schedule.id, version: data.version })}>确认整门课蓝图，进入教学设计</button>
   </section>;
   return (
-    <section className="flow-screen flow-blueprint" data-testid="flow-blueprint">
-      <header className="flow-screen-head">
-        <h2>课程蓝图 · {lessons.length} 节</h2>
-        <p>点「预览本节蓝图」查看这节课教什么、怎样安排时间。点「手动编辑」修改，改好后点「保存本节蓝图」。</p>
+    <section className="flow-screen" data-testid="flow-design">
+      <header className="flow-screen-head"><h2>教学设计</h2>
+        <p>勾选要制作的课次。教学设计会采用已确认的课程蓝图。</p>
+        <button type="button" className="wb-btn sm" disabled={busy || running || editing} onClick={() => handoff('reopenCourseBlueprint')}>返回课程蓝图</button>
       </header>
-      {err ? <div className="flow-error" data-testid="flow-bp-err">{err}</div> : null}
-      <VisualSampleReviewPanel api={api} notebookId={flow.notebookId} mode="direction" revision={flow.rev} />
+      {err && <p className="flow-error" role="alert">{err}</p>}
       {todo.length ? (
         <div className="flow-todo" data-testid="flow-bp-todo">
           <strong>制作这节课前还需补充</strong>
@@ -132,20 +112,36 @@ export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSche
           </span>
         </div>
       ) : null}
-      <div className="flow-say-all">
-        <input value={allText} onChange={(e) => setAllText(e.target.value)} placeholder="一句话改全部节，例如：每节都加一个本地企业的真实案例" data-testid="flow-bp-say-all" />
-        <button type="button" className="wb-btn sm" disabled={busy || running || !allText.trim() || !lessons.length} onClick={async () => { const r = await revise(allText.trim(), lessons); if (r && r.success) setAllText(''); else if (r) setErr(r.error || '没登记上'); }} data-testid="flow-bp-say-all-go">改全部</button>
-      </div>
       {!data.loaded ? <div className="flow-hint">读取蓝图…</div> : (!lessons.length ? <div className="flow-hint">{running ? 'AI 正在排进度表…' : '还没有进度表'}</div> : null)}
       <div className="flow-actions">
-        <label><input type="checkbox" aria-label="全选" checked={lessons.length > 0 && selected.length === lessons.length}
-          ref={el => { if (el) el.indeterminate = selected.length > 0 && selected.length < lessons.length; }}
-          onChange={e => setSelection(e.target.checked ? lessons : [])} /> 全选</label>
-        <button type="button" className="wb-btn primary" disabled={busy || running || !!data.editVersion || !selected.length}
+        <label><input type="checkbox" aria-label="全选" checked={available.length > 0 && selected.length === available.length}
+          ref={el => { if (el) el.indeterminate = selected.length > 0 && selected.length < available.length; }}
+          onChange={e => setSelection(e.target.checked ? available : [])} /> 全选</label>
+        <button type="button" className="wb-btn primary" disabled={busy || running || !!data.editVersion || !selected.length || editing}
           onClick={() => generate(selected)}>生成所选 {selected.length} 节的教学设计</button>
         {running && <span role="status">正在处理课次，完成后可在各节卡片查看。</span>}
       </div>
-      {cards}
+      <div className="flow-cards" data-testid="flow-design-cards">
+        {data.rows.filter(row => available.includes(Number(row.session))).map(row => {
+          const ln = Number(row.session), item = data.designs.get(ln);
+          const ready = isConfirmed(item) && !item.dirty && item.status !== 'review_needed';
+          return <div key={ln} className="flow-card flow-lesson-choice" data-testid={`design-choice-${ln}`}>
+            <label className="flow-lesson-check"><input type="checkbox" aria-label={`选择第 ${ln} 节`} checked={selected.includes(ln)}
+              onChange={e => setSelection(e.target.checked ? [...selected, ln] : selected.filter(n => n !== ln))} />
+              第 {ln} 节 · {row.content || row.topic}</label>
+            <span>{ready ? '设计已确认' : item ? '设计待确认' : '教学设计尚未生成'}</span>
+            <button type="button" className="wb-btn sm" aria-pressed={active===ln} disabled={editing && active!==ln}
+              onClick={() => setActiveLesson(ln)}>查看第 {ln} 节教学设计</button>
+            {problems.has(ln) && <><span role="status">{problems.get(ln)}</span>
+              <button type="button" className="wb-btn sm" disabled={busy || running || editing} onClick={() => generate([ln])}>重新生成本节</button></>}
+          </div>;
+        })}
+      </div>
+      {currentRow && <RevisionReview key={`${notebookId}:${active}`} embedded api={api} notebookId={notebookId}
+        stage="design" lessonNumber={active} refreshToken={`${flow.rev}:${design?.updatedAt || design?.id || ''}`} disabled={busy || running || editing || !design} onSaved={reload}>
+        <BlueprintLessonCard api={api} notebookId={notebookId} row={currentRow} design={design} problem={problems.get(active)}
+          busy={busy || running} onEditing={setEditing} onContinue={startLesson} onSaved={reload} />
+      </RevisionReview>}
     </section>
   );
 }

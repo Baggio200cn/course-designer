@@ -8,20 +8,22 @@
  *   fix_refs / credit_short / segment_failed / resume）——门禁 verify-ui-flow-v1 静态比对后端会写出的每一种 kind 都有文案。
  */
 export const STEPS = [
-  { n: 1, key: 'intake', title: '开课信息' },
+  { n: 1, key: 'intake', title: '备课资料' },
   { n: 2, key: 'blueprint', title: '课程蓝图' },
-  { n: 3, key: 'sample', title: '先做一节课' },
-  { n: 4, key: 'acceptance', title: '整课与验收' },
+  { n: 3, key: 'design', title: '教学设计' },
+  { n: 4, key: 'sample', title: '课次材料制作' },
+  { n: 5, key: 'acceptance', title: '整课汇总与交付' },
 ];
 
 const STEP_OF_STATUS = {
-  intake: 1, blueprint_pending: 2, sample_running: 3, sample_review: 3, batch_running: 4, acceptance: 4, done: 4,
+  intake: 1, blueprint_pending: 2, sample_running: 4, sample_review: 4, batch_running: 5, acceptance: 5, done: 5,
 };
 
 /** 当前在第几步（paused / failed 看 resume_to） */
 export function stepOf(flow) {
   if (!flow) return 1;
   const st = (flow.status === 'paused' || flow.status === 'failed') ? flow.resumeTo : flow.status;
+  if (st === 'blueprint_pending' && flow.plan?.blueprintApproval) return 3;
   return STEP_OF_STATUS[st] || 1;
 }
 
@@ -29,13 +31,15 @@ export function stepOf(flow) {
 export function screenOf(flow) {
   if (!flow) return 'none';
   if (flow.status === 'paused' || flow.status === 'failed') return 'stopped';
-  return ({ 1: 'intake', 2: 'blueprint', 3: 'sample', 4: 'acceptance' })[stepOf(flow)] || 'intake';
+  return ({ 1: 'intake', 2: 'blueprint', 3: 'design', 4: 'sample', 5: 'acceptance' })[stepOf(flow)] || 'intake';
 }
 
 export const REQUIRED_ACTION_TEXT = {
   intake_missing: '开课信息还缺几项——就地补齐后点「开始排课」',
-  submit_intake: '开课信息已齐——点「开始排课」，AI 先铺进度表和每节教学设计',
-  confirm_blueprint: '先勾选课次，生成教学设计。哪一节的设计已确认，就可以在那一节继续制作课件、讲稿等材料。',
+  submit_intake: '开课信息已齐——点「开始排课」，先安排整门课的课次',
+  confirm_blueprint: '请核对各节安排，再确认整门课蓝图。',
+  design_lessons: '选择要起草的课次，核对教学设计后逐节确认。',
+  review_materials: '选择课次与材料，核对并导出本节成果。',
   review_sample: '所选课次的教学材料已生成，逐份查看，不满意一句话改；满意就点「确认这节课，制作其余课次」',
   accept: '整课已生成——默认只看红黄：红项要重做或去高级模式改，黄项看过后一键确认',
   fix_refs: '课件参考还缺——点「去补课件参考」补齐并确认为正式参考，再回来点「继续」',

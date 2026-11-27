@@ -4024,6 +4024,20 @@ export default function V2App() {
   const flowEntry = useFlowEntry({ api, notebookId: selectedNotebookId, notebook: selectedNotebook });   // B3：课程会话入口判定全在 flow/useFlowEntry.js
   const teacherConversationAvailable = typeof api?.getTeacherConversationV2 === 'function';
   const [conversationReview, setConversationReview] = useState(null);
+  const enterDesignFromBlueprint = async confirmed => {
+    if (typeof api?.courseFlowOpenV2 !== 'function') return goNextStage('design');
+    if (!confirmed?.id || !confirmed?.version) throw Error('请重新读取已确认蓝图后进入教学设计。');
+    const opened = await flowEntry.open(selectedNotebookId, { teacherBlueprint: { artifactId:confirmed.id, version:confirmed.version } });
+    if (!opened?.success) throw Error(opened?.error || '教学设计工作台未打开，请重试。');
+    const flow = opened.data.flow;
+    if (flow.plan?.blueprintApproval?.version !== confirmed.version) {
+      const result = await api.courseFlowActV2({ flowId:flow.id, rev:flow.rev, action:'approveCourseBlueprint',
+        args:{artifactId:confirmed.id, version:confirmed.version, courseDesign:true} });
+      if (!result?.success) throw Error(result?.error || '蓝图未交给教学设计，请重试。');
+    }
+    await flowEntry.cf.refresh();
+    await selectStage('design');
+  };
   const conversationStage = teacherConversationAvailable && ['material', 'schedule'].includes(currentStage);
 
   if (!isDesktop) {
@@ -4212,7 +4226,7 @@ export default function V2App() {
             {currentStage === 'schedule' ? (
               <>
               {conversationStage && <TeacherConversationWorkspace key={selectedNotebookId + ':blueprint'} api={api}
-                notebookId={selectedNotebookId} phase="blueprint" onConfirmed={() => loadNotebookContext(selectedNotebookId)} onNext={() => goNextStage('design')} />}
+                notebookId={selectedNotebookId} phase="blueprint" onConfirmed={enterDesignFromBlueprint} onNext={enterDesignFromBlueprint} />}
               {(!conversationStage || scheduleState.schedule) &&
               <details className="yk-conversation-legacy-tools" open={conversationStage ? undefined : true}>
               <summary hidden={!conversationStage}>查看课表原表与导出</summary>
@@ -4356,6 +4370,8 @@ export default function V2App() {
           <p role={contextLoadError ? 'alert' : 'status'}>{contextLoadError || '正在加载课程资料与确认状态…'}</p>
           {contextLoadError && <button type="button" onClick={() => loadNotebookContext(selectedNotebookId)}>重新加载课程</button>}
         </main>
+      ) : flowEntry.view === 'flow' && Object.hasOwn(flowEntry.flow?.plan || {}, 'blueprintApproval') ? (
+        <CourseFlowShell api={api} entry={flowEntry} workbench={{ shellProps, stageNodes, referenceRevision }} />
       ) : conversationStage ? (
         <main className="yk-conversation-shell">
           <nav className="yk-conversation-navigation" aria-label="课程准备">

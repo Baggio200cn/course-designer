@@ -47,7 +47,7 @@ async function main() {
       import View from './src/renderer/src/v2/flow/BlueprintView.jsx';
       createRoot(document.getElementById('root')).render(<View api={window.electronAPI}
         flow={{notebookId:${nb.id},id:'browser-fixture',plan:{firstLessonOnly:location.search==='?first'}}} busy={false} />);
-    `,loader:'jsx',resolveDir:root},bundle:true,write:false,define:{'process.env.NODE_ENV':'"production"'}});
+    `,loader:'jsx',resolveDir:root},bundle:true,write:false,loader:{'.css':'empty','.webp':'dataurl','.png':'dataurl'},define:{'process.env.NODE_ENV':'"production"'}});
     const page=await ctx.newPage();
     const url=base+'/__lesson_blueprint_browser_test';
     await page.route(url+'**',r=>r.fulfill({contentType:'text/html',body:'<meta charset=utf-8><div id=root></div><script src="./api-bridge.js"></script>'}));
@@ -59,7 +59,8 @@ async function main() {
     const card=page.getByTestId('flow-bp-card-1'), second=page.getByTestId('flow-bp-card-2');
     const dialog=page.getByRole('dialog',{name:'第 1 节课的蓝图'});
     const click=(scope,name)=>scope.getByRole('button',{name,exact:true}).click();
-    await card.getByText('教学设计尚未生成').waitFor();
+    await card.waitFor();
+    assert.equal(await page.getByRole('checkbox',{name:'选择第 1 节',exact:true}).count(),0);
     await click(card,'预览本节蓝图');
     await dialog.getByText(rows[0].content,{exact:true}).waitFor();
     await click(dialog,'全屏'); await click(dialog,'退出全屏');
@@ -72,10 +73,10 @@ async function main() {
     await dialog.getByLabel('课次主题').fill(topic);
     await dialog.getByLabel('教学目标').fill('能圈出两个日期并解释各自的含义');
     await click(dialog,'保存本节蓝图');
-    await card.getByText(topic,{exact:true}).waitFor();
-    await second.getByText(rows[1].content,{exact:true}).waitFor();
+    await card.getByRole('heading',{name:'第 1 节 · '+topic}).waitFor();
+    await second.getByRole('heading',{name:'第 2 节 · '+rows[1].content}).waitFor();
     await load(true);
-    await page.getByRole('heading',{name:'制作第一节课'}).waitFor();
+    await page.getByRole('button',{name:'确认整门课蓝图，进入教学设计'}).waitFor();
     await click(card,'预览本节蓝图');
     await dialog.getByText(topic,{exact:true}).waitFor();
     await dialog.getByText('能圈出两个日期并解释各自的含义',{exact:true}).waitFor();

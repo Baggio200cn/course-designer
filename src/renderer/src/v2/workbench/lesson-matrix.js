@@ -15,9 +15,9 @@ export const PRODUCTS = [
   ['design', '教学设计'],
   ['ppt', '课件'],
   ['lecture', '讲稿'],
-  ['quiz', '测验'],
-  ['homework', '作业'],
-  ['video', '微课片头'],
+  ['quiz', '在线测验'],
+  ['homework', '课后作业'],
+  ['video', '教学视频任务包'],
 ];
 export const PRODUCT_NAME = Object.fromEntries(PRODUCTS);
 

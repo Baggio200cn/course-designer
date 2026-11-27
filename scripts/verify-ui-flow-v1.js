@@ -7,7 +7,7 @@
  * 再用 Playwright 真鼠标键盘点，关键按钮用 document.elementFromPoint 命中测试（不是 input.value 赋值）。
  * 覆盖方案 §5 B3 判据：
  *   开课：缺项时「开始排课」禁用、真键入学时 / 分钟后可点；首页卡片「用课程会话继续」进会话
- *   蓝图：卡片数 = 进度表节数；真键入改一节目标、失焦后库里更新；「去补课件参考」可点直达参考区；确认后进 sample_running；
+ *   蓝图：卡片数 = 进度表节数；真键入改一节目标、保存草稿并显式确认后库里更新；「去补课件参考」可点直达参考区；确认后进 sample_running；
  *         样章段被参考闸门拦下 → fix_refs 等待态文案 + 「去补课件参考」可点（真 Worker 真闸门，零 AI）
  *   样章：6 页签可切、有内容；「样章通过」弹窗挂 body 且 .v2-modal-mask；刷新后停同一屏；SteerBox 真键入提交后 activity=rework
  *   验收：「只看红黄」行数 = red + yellow；红项无可点「通过」；黄项「我看过了，全部确认」生效（库里 reviewed）
@@ -124,8 +124,11 @@ async function mkCourse(cookie, name, { hours = true, preset = true, school = '�
   const nb = await ipc('notebook:create', { name, school, className: '光电 25 级', teacher: '真点老师', ...(preset ? { schoolPresetId: 'sp_ui_flow' } : {}), ...(hours ? { totalHours: 4, hoursPerSession: 2, minutesPerHour: 45 } : {}) }, cookie);
   return Number(nb.id);
 }
-async function seedSchedule(cookie, nb) {
-  const sch = await ipc('v2:saveSchedule', { notebookId: nb, schedule: { header: { totalHours: 4, hoursPerSession: 2 }, schedule: ROWS } }, cookie);
+async function seedSchedule(cookie, nb, withPlan=false) {
+  const point={id:'review',title:'核对检测方案',objective:'说明选择检测方法的依据',difficulty:2,estimateMinutes:30,disposition:'required',sourceKind:'teacher-design',sourceNote:'教师设计的方案核对活动'};
+  const teachingPlan = withPlan ? {sourceFingerprint:require('../src/main/services/course-material-write.service').fingerprint([]),
+    totalMinutes:180,points:[point],lessons:ROWS.map(r=>({session:r.session,minutes:90,activities:[{kind:'explain',minutes:60,pointIds:['review']},{kind:'review',minutes:30,pointIds:['review'],evidence:'填写核对单'}]}))} : undefined;
+  const sch = await ipc('v2:saveSchedule', { notebookId: nb, schedule: { header: { totalHours: 4, hoursPerSession: 2,minutesPerHour:45 },schedule:ROWS.map(r=>({...r,durationMinutes:90})),teachingPlan } }, cookie);
   const id = Number((sch && (sch.artifactId || (sch.artifact && sch.artifact.id))) || 0);
   await ipc('v2:confirmSchedule', { notebookId: nb, artifactId: id }, cookie);
 }
@@ -176,7 +179,7 @@ async function seed(cookie) {
   S.A = await mkCourse(cookie, '会话·开课课', { hours: false });
   // B 蓝图待确认：进度表 2 节 + 两节设计已确认（非广纺织、课件参考没传 → 样章课件会被参考闸门拦）
   S.B = await mkCourse(cookie, '会话·蓝图课');
-  await seedSchedule(cookie, S.B); for (const n of [1, 2]) await seedDesign(cookie, S.B, n);
+  await seedSchedule(cookie, S.B,true); for (const n of [1, 2]) await seedDesign(cookie, S.B, n);
   // C 样章待审：第 1 节 6 件齐，第 2 节只有设计
   S.C = await mkCourse(cookie, '会话·样章课');
   await seedSchedule(cookie, S.C); for (const n of [1, 2]) await seedDesign(cookie, S.C, n);
@@ -319,7 +322,7 @@ async function main() {
     ok(await hit(`[data-testid="flow-card-${S.E}"]`) === 'ok', '卡片入口 elementFromPoint 命中');
     await page.click(`[data-testid="flow-card-${S.E}"]`);
     await page.waitForSelector('[data-testid="flow-root"][data-screen="intake"]', { timeout: 20000 });
-    ok(/第 1\/4 步/.test(await page.textContent('[data-testid="flow-step"]')) && (await flowOf(S.E)).status === 'intake', '点「用课程会话继续」→ v2:courseFlowOpen → 顶栏「课程会话 · 第 1/4 步」开课信息');
+    ok(/第 1\/5 步/.test(await page.textContent('[data-testid="flow-step"]')) && (await flowOf(S.E)).status === 'intake', '点「用课程会话继续」→ v2:courseFlowOpen → 顶栏「课程会话 · 第 1/5 步」开课信息');
 
     // ── 开课：缺项禁用 → 勾无素材 → 真键入学时三项 → 可点 ──
     await openCard('会话·开课课');
@@ -382,40 +385,52 @@ async function main() {
     await page.waitForSelector('[data-testid="flow-root"][data-screen="blueprint"] [data-testid="flow-bp-card-1"]', { timeout: 20000 });
     const cards = await page.locator('[data-testid="flow-bp-cards"] .flow-card').count();
     ok(cards === ROWS.length, `蓝图卡片数 ${cards} = 进度表节数 ${ROWS.length}`);
-    ok(/第 2\/4 步/.test(await page.textContent('[data-testid="flow-step"]')) && /在那一节继续制作/.test(await page.textContent('[data-testid="flow-ra-text"]')), '顶栏第 2/4 步；提示老师在已确认设计的课次继续制作');
+    ok(/第 2\/5 步/.test(await page.getByTestId('flow-step').innerText()), '蓝图是整门课程规划的第 2 步');
+    ok(await page.getByRole('checkbox',{name:/选择第/}).count() === 0 && await page.getByRole('button',{name:/生成所选|制作第 .* 节的配套材料/}).count() === 0, '蓝图仅供整课核对，无选课或生产入口');
+    await noHScroll('课程蓝图');
+    await shot('flow-2-blueprint.png');
+    const designIds = async () => (await ipc('artifact:list',{notebookId:S.B},cookie)).filter(a=>a.type==='design_doc').map(a=>a.id).sort();
+    const designsBefore = await designIds(), approveRequest = actResp();
+    await page.getByRole('button',{name:'确认整门课蓝图，进入教学设计',exact:true}).click();
+    const approval = await approveRequest;
+    ok(approval?.success && approval.data.flow.plan.blueprintApproval.version && !approval.data.job, '确认整门课蓝图，服务器冻结版本并返回独立教学设计阶段');
+    await page.getByTestId('flow-design').waitFor();
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.waitForSelector('[data-testid="flow-root"][data-screen="design"]');
+    ok(JSON.stringify(await designIds()) === JSON.stringify(designsBefore) && (await flowOf(S.B)).plan.blueprintApproval.version === approval.data.flow.plan.blueprintApproval.version, '刷新仍在教学设计，确认动作未生成设计或更换确认版本');
+    ok(/第 3\/5 步/.test(await page.getByTestId('flow-step').innerText()) && await page.getByRole('checkbox',{name:'选择第 1 节',exact:true}).isVisible(),'独立教学设计页可以选择课次');
     const NEW_OBJ = '能说出三种光电检测方法的适用场景';
     const objSel = '[data-testid="flow-bp-obj-knowledge-1"]';
     await page.click(objSel);
     await page.keyboard.press('Control+A');
     await page.keyboard.type(NEW_OBJ, { delay: 15 });
-    await page.click('[data-testid="flow-blueprint"] .flow-screen-head h2');   // 焦点离开卡片 → 提交
-    await page.waitForFunction(() => /已保存/.test(document.querySelector('[data-testid="flow-bp-tip-1"]')?.textContent || ''), null, { timeout: 20000 }).catch(() => {});
+    await page.getByRole('button',{name:'保存草稿',exact:true}).click();
+    await page.getByRole('button',{name:'确认本节教学设计',exact:true}).waitFor();
+    const draftDesign = (await ipc('artifact:list',{notebookId:S.B},cookie)).find(a=>a.type==='design_doc' && Number(a.metadata.lessonNumber)===1 && a.status==='draft');
+    ok(draftDesign && !draftDesign.confirmed, '手动保存教学设计不代替教师确认');
+    await page.getByRole('button',{name:'确认本节教学设计',exact:true}).click();
+    await page.getByRole('button',{name:'进入第 1 节配套材料',exact:true}).waitFor();
     const arts = await ipc('artifact:list', { notebookId: S.B }, cookie);
     const d1 = arts.filter((a) => a.type === 'design_doc' && a.status !== 'deleted' && Number(a.metadata && a.metadata.lessonNumber) === 1).sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0))[0];
-    ok(d1 && d1.content.teachingObjectives.knowledge[0] === NEW_OBJ && d1.confirmed === true && d1.status === 'confirmed', `真键入改第 1 节知识目标，失焦后库里更新（v2:saveDesign → v2:confirmDesign，仍已确认）：${d1 && d1.content.teachingObjectives.knowledge[0]}`);
-    await noHScroll('课程蓝图');
-    await shot('flow-2-blueprint.png');
+    ok(d1 && d1.content.teachingObjectives.knowledge[0] === NEW_OBJ && d1.confirmed === true && d1.status === 'confirmed', `真键入改第 1 节知识目标，保存草稿并显式确认后库里更新（v2:saveDesign → v2:confirmDesign，仍已确认）：${d1 && d1.content.teachingObjectives.knowledge[0]}`);
+    await noHScroll('教学设计');
+    await shot('flow-3-design.png');
     await page.waitForSelector('[data-testid="flow-go-refs-bp"]', { timeout: 10000 });
     ok(!(await page.locator('[data-testid="flow-go-refs-bp"]').isDisabled()) && await hit('[data-testid="flow-go-refs-bp"]') === 'ok', '蓝图「开样章前要补」：缺课件参考 →「去补课件参考」可点（命中）');
     await page.click('[data-testid="flow-go-refs-bp"]');
     await page.waitForSelector('[data-testid="ppt-refs-only"]', { timeout: 20000 });
     ok(await page.getByRole('dialog', {name: '课程参考与视觉世界'}).isVisible() && await page.locator('[data-testid="flow-root"]').count() === 1, '从蓝图打开课程参考编辑器，保留当前会话');
     await page.click('[data-testid="course-reference-editor-close"]');
-    await page.waitForSelector('[data-testid="flow-root"][data-screen="blueprint"]', { timeout: 15000 });
+    await page.waitForSelector('[data-testid="flow-root"][data-screen="design"]', { timeout: 15000 });
     const pAct = actResp();
-    await page.getByRole('button',{name:'制作第 1 节的配套材料',exact:true}).click();
+    await page.getByRole('button',{name:'进入第 1 节配套材料',exact:true}).click();
     const confirmRes = await pAct;
-    ok(confirmRes && confirmRes.success && confirmRes.data.transition.to === 'sample_running' && confirmRes.data.flow.activity && confirmRes.data.flow.activity.kind === 'sample', `确认蓝图 → sample_running（登记样章段 #${confirmRes && confirmRes.data && confirmRes.data.job && confirmRes.data.job.id}）`);
-    await page.waitForSelector('[data-testid="flow-ra"][data-kind="fix_refs"]', { timeout: 40000 }).catch(() => {});
-    const fB = await flowOf(S.B);
-    ok(fB.status === 'failed' && fB.requiredAction.kind === 'fix_refs' && /课件参考还缺/.test(await page.textContent('[data-testid="flow-ra-text"]').catch(() => '')), `真 Worker 跑样章段 → 参考闸门拦下（零 AI）→ ${fB.status} / required_action=${fB.requiredAction && fB.requiredAction.kind}，等待态文案对齐 fix_refs`);
-    ok(await hit('[data-testid="flow-go-refs"]') === 'ok', '缺参考时「去补课件参考」可点（elementFromPoint 命中）');
-    await page.click('[data-testid="flow-go-refs"]');
-    await page.waitForSelector('[data-testid="ppt-refs-only"]', { timeout: 20000 });
-    ok(true, 'fix_refs「去补课件参考」→ 参考借鉴区');
-    await page.click('[data-testid="course-reference-editor-close"]');
-    await page.waitForSelector('[data-testid="flow-root"][data-screen="stopped"]', { timeout: 15000 });
-    ok(await page.locator('[data-testid="flow-resume"]').count() === 1, '中断屏给「继续」（补齐参考后 resume 续跑）');
+    ok(confirmRes?.success && confirmRes.data.flow.status==='sample_review' && !confirmRes.data.job, '进入已确认课次的配套材料页，无自动制作任务');
+    await page.getByRole('button',{name:'批量制作',exact:true}).click();
+    const matrix=page.getByRole('region',{name:'批量制作课次材料'});
+    await matrix.getByRole('checkbox',{name:'全选可制作项'}).waitFor();
+    ok(await matrix.getByRole('button',{name:'生成所选 0 项'}).isDisabled(), '批量制作需先选课次及产物，教师仅打开清单不会启动制作');
+    await matrix.getByRole('button',{name:'返回材料工作台'}).click();
 
     // ── 样章：6 页签可切有内容；弹窗挂 body；刷新停同一屏；高级模式来回切；SteerBox → rework ──
     await openCard('会话·样章课');
@@ -451,7 +466,7 @@ async function main() {
     await page.waitForSelector('[data-testid="flow-adv-banner"]', { timeout: 10000 });
     const advOk = await page.locator('[data-testid="wb-root"], [data-testid="v48-rail"]').count() > 0 && await page.locator('[data-testid="flow-root"]').count() === 0;
     const ls = await page.evaluate((id) => { try { return window.localStorage.getItem(`yk:flow:${id}`); } catch (_) { return 'ERR'; } }, S.C);
-    ok(advOk && ls === 'advanced' && /第 3 步/.test(await page.textContent('[data-testid="flow-adv-banner"]')), `高级模式 = 视图切换：原工作台渲染 + 横幅「课程会话托管中：第 3 步」，localStorage yk:flow:${S.C}=${ls}`);
+    ok(advOk && ls === 'advanced' && /第 4 步/.test(await page.textContent('[data-testid="flow-adv-banner"]')), `高级模式 = 视图切换：原工作台渲染 + 横幅「课程会话托管中：第 4 步」，localStorage yk:flow:${S.C}=${ls}`);
     await page.click('[data-testid="flow-back-to-flow"]');
     await page.waitForSelector('[data-testid="flow-root"][data-screen="sample"]', { timeout: 15000 });
     ok(await page.locator('[data-testid="flow-adv-banner"]').count() === 0, '「回到会话」→ 三屏回来，横幅消失');

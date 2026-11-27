@@ -1,0 +1,120 @@
+'use strict';
+
+const { STAGE_PRIMARY_TYPE, isArtifactConfirmed } = require('../v2/contracts');
+const { getArtifactLessonNumber } = require('../v2/artifact-lesson');
+const { version } = require('./artifact-revision.service');
+const { readLessonBlueprint } = require('./teaching-plan-contract.service');
+const { newerArtifact, scheduleRows } = require('../ipc/v2/autopath.handlers');
+const { lessonMetaFromDesign } = require('../ipc/v2/batch-step.handlers');
+const { invokeHandlerWithEvent } = require('../ipc/_invoke');
+
+const required = { ppt:['design'], lecture:['design','ppt'], quiz:['design','ppt','lecture'], homework:['design','lecture'], video:['design','ppt','lecture'] };
+const names = { design:'教学设计', ppt:'课件', lecture:'讲稿', quiz:'在线测验', homework:'课后作业', video:'教学视频任务包' };
+const channels = { ppt:'v2:pptLessonBatchStep',lecture:'v2:lectureLessonBatchStep',quiz:'v2:quizLessonBatchStep',homework:'v2:homeworkLessonBatchStep' };
+const key = c => c.lessonNumber + ':' + c.stage;
+const usable = a => isArtifactConfirmed(a) && !a.dirty && a.status !== 'review_needed';
+
+function makeRows(schedule, artifacts, notebook) {
+  const byLesson = new Map();
+  for (const a of artifacts) {
+    if (!a || a.status === 'deleted') continue;
+    const n = getArtifactLessonNumber(a) || (schedule.length === 1 ? Number(schedule[0].session) : null);
+    const k = n + ':' + a.type;
+    if (!byLesson.has(k) || newerArtifact(a,byLesson.get(k))) byLesson.set(k,a);
+  }
+  return schedule.map(row => {
+    const lessonNumber=Number(row.session), find=type=>byLesson.get(lessonNumber+':'+type);
+    let blueprint, blueprintError;
+    try { blueprint = readLessonBlueprint(artifacts, notebook.courseMaterials || [],lessonNumber); }
+    catch (e) { blueprintError=e.message; }
+    if (!blueprint) blueprintError=blueprintError || '请先确认含教学依据的本节蓝图';
+    const cells = Object.keys(required).map(stage => {
+      const target=find(STAGE_PRIMARY_TYPE[stage]);
+      const videoDraft=stage==='video' && find('micro_planner_session')?.content?.proposal?.plan;
+      const deps=required[stage].map(s=>find(STAGE_PRIMARY_TYPE[s]));
+      const missing=required[stage].filter((s,i)=>!usable(deps[i])).map(s=>names[s]);
+      const sourceVersion=JSON.stringify([blueprint?.version || null, ...deps.map(a=>a ? [a.id,version(a)]:null)]);
+      let state='ready',reason='可制作';
+      if (target || videoDraft) {
+        state=usable(target)?'confirmed':'draft';
+        reason=state==='confirmed'?'已确认':target?.dirty?'已有稿件，需复核':'已有草稿，待审核';
+      } else if (blueprintError || missing.length) {
+        state='waiting'; reason=blueprintError || ('待确认'+missing.join('、'));
+      }
+      return {lessonNumber,stage,state,reason,sourceVersion};
+    });
+    return {lessonNumber,topic:String(row.topic||row.content||''),cells};
+  });
+}
+async function overview(db, notebookId) {
+  const notebook=await db.getNotebookById(notebookId);
+  if (!notebook) throw Error('课程不存在或无权访问');
+  const [schedule,artifacts]=await Promise.all([scheduleRows(db,notebookId),db.listArtifacts({notebookId})]);
+  return makeRows(schedule,artifacts,notebook);
+}
+function select(rows, selection) {
+  if (!Array.isArray(selection) || !selection.length || selection.length>1000) throw Error('请选择1至1000个制作项');
+  const candidates=new Map(rows.flatMap(r=>r.cells).map(c=>[key(c),c]));
+  const seen=new Set();
+  return selection.map(input=>{
+    const c=input && candidates.get(key(input));
+    if (!c || seen.has(key(c))) throw Error('课次或材料选择无效或重复');
+    seen.add(key(c));
+    if (c.state!=='ready' || c.sourceVersion!==input.sourceVersion) throw Error('第'+c.lessonNumber+'节'+names[c.stage]+'已变化，请刷新后选择。'+c.reason);
+    return {lessonNumber:c.lessonNumber,stage:c.stage,sourceVersion:c.sourceVersion};
+  });
+}
+async function generate(db, notebookId, c, child) {
+  const p={notebookId,lessonNumber:c.lessonNumber,autoConfirm:false};
+  if(c.stage==='video'){
+    const planner=require('./micro-planner.service');
+    const before=await planner.read(db,p);
+    if(before.session?.content?.draft?.id || before.session?.content?.proposal?.plan) throw Error('本节已有策划草稿，请审阅');
+    const provider=require('../api/provider-config');
+    const cfg=await provider.resolveProviderConfig({db,payload:{notebookId},purpose:'micro_planner'});
+    const client=provider.createAiClientByConfig(cfg);
+    if(!client) throw Error('请配置视频任务包策划模型');
+    await planner.chat(db,{...p,mode:'plan',sourceVersion:before.sourceVersion,sessionVersion:before.session?version(before.session):null,
+      message:'按本节已确认的知识点、课件和讲稿，生成可审核的教学视频制作任务包，包含分镜、口播、素材来源与制作说明。'},client,require('./micro-agent-runtime').runtime(child));
+    const after=await planner.read(db,p);
+    if(!after.session?.content?.proposal?.plan) throw Error('未读回完整的视频任务包候选，请检查本节对话');
+    return;
+  }
+  if(c.stage==='lecture'){
+    const design=await require('../ipc/v2/batch-step.handlers').confirmedDesignFor(db,notebookId,c.lessonNumber);
+    if(!design) throw Error('本节教学设计尚未确认');
+    p.lessonMeta=lessonMetaFromDesign(design);
+  }
+  const r=await invokeHandlerWithEvent(channels[c.stage],child,p);
+  if(!r?.success || r.data?.ok===false) throw Error(r?.error||r?.data?.error||'生成失败');
+}
+async function run(db,event,p, guard) {
+  const job=event?.__job;
+  if(!job) throw Error('请从服务器任务队列启动');
+  const receipt={...(job.checkpoint?.cells || {})}, childCp={...(job.checkpoint?.child || {})};
+  const save=async()=>{await job.setCheckpoint({cells:receipt,child:childCp});await job.setProgress({kind:'lesson_materials',cells:receipt,total:p.items.length,step:Object.values(receipt).filter(r=>r.state!=='running').length});};
+  for(const c of p.items) {
+    if(job.isCancelled?.()) break;
+    const id=key(c), prior=receipt[id];
+    if(prior && prior.state!=='running') continue;
+    try {
+      await guard();
+      const rows=await overview(db,p.notebookId), current=rows.find(r=>r.lessonNumber===c.lessonNumber)?.cells.find(x=>x.stage===c.stage);
+      if(!current || current.state!=='ready' || current.sourceVersion!==c.sourceVersion) {
+        receipt[id]={state:current?.state==='ready'?'waiting':current?.state||'waiting',reason:current?.sourceVersion!==c.sourceVersion?'上游已变化，请重新核对':current.reason};
+      } else if(prior && !childCp[id]) {
+        receipt[id]={state:'failed',reason:'上次请求中断，请核对任务记录后单项重试'};
+      } else {
+        receipt[id]={state:'running',reason:'制作中'};await save();
+        const child={__job:{id:job.id,attempt:job.attempt,checkpoint:childCp[id],isCancelled:()=>job.isCancelled?.(),setProgress:async()=>{},
+          setCheckpoint:async cp=>{childCp[id]={...childCp[id],...cp};await save();}}};
+        await generate(db,p.notebookId,c,child);
+        receipt[id]={state:'draft',reason:'草稿已生成，待审核'};
+      }
+    } catch(e) { receipt[id]={state:'failed',reason:e.message}; }
+    await save();
+  }
+  return {success:true,data:{cells:receipt}};
+}
+module.exports={overview,select,run,makeRows};
+
