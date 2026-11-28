@@ -50,7 +50,7 @@ global.fetch = async (url, options) => {
     {term:'课表',knowledgePoint:'安排课时',grounding:'direct',why:'查看课次安排',evidence:'本班课表记录课次和地点。'}]}};
   const beforeSample = requests.length;
   values.ai_provider = 'ark';
-  await assert.rejects(generateSample({db, notebook:{id:1}, candidate}), /moma/);
+  await assert.rejects(generateSample({db, notebook:{id:1}, candidate}), /Ark API Key/);
   assert.equal(requests.length, beforeSample);
   values.ai_provider = 'moma';
   const sharp = require('sharp');
@@ -67,6 +67,16 @@ global.fetch = async (url, options) => {
   await assert.rejects(generateSample({db, notebook:{id:1}, candidate, imageGenerator:{async generateImage() {
     throw Error('The request targeted an endpoint that is currently closed or temporarily unavailable. Request id: closed-fixture');
   }}}), /MoMA 图片端点当前关闭或暂不可用.*closed-fixture/);
+  values.ai_provider='ark';
+  values.ark_endpoint_image='ep-configured';
+  values.ark_endpoint_structure_image='ep-old';
+  assert.equal(await new ImageGeneratorService(db,app).getEndpointByModel('seedream'),'ep-configured');
+  const arkSample=await generateSample({db,notebook:{id:1},candidate,imageGenerator:{async generateImage(input){
+    assert.equal(input.onlyProvider,'ark');
+    return {provider:'ark',resourceId:4,imagePath:fixture,endpointId:'ep-configured'};
+  }}});
+  assert.equal(arkSample.model,'ep-configured');
+  values.ai_provider='moma';
   const { generateMomaVideo } = require('../src/main/services/moma-video.service');
   const worker = require('../src/main/jobs/worker');
   let jobId = 7;

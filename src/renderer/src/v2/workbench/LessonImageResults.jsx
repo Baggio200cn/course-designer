@@ -1,4 +1,5 @@
 import React,{useEffect,useState} from 'react';
+import ImageGenerationReceipt from './ImageGenerationReceipt';
 
 const live = run => ['queued','running'].includes(run?.status);
 export default function LessonImageResults({api,notebookId,lessonNumber,run,referencePages,toLocalImgSrc,onResume,onStarted,localProgress}) {
@@ -44,7 +45,7 @@ export default function LessonImageResults({api,notebookId,lessonNumber,run,refe
     {reason && <p role="alert">{reason} <button type="button" onClick={()=>setRev(v=>v+1)}>重新读取结果</button></p>}
     {!!pages.length && <div className="ipr-result-pictures">{pages.map(p=><figure key={String(p.id)}>
       <img src={toLocalImgSrc?toLocalImgSrc(p.imagePath||p.imageUrl):p.imageUrl||p.imagePath} alt={'P'+p.pageNumber+' '+(p.title||'课件配图')}/>
-      <figcaption>P{p.pageNumber} · {p.title}</figcaption></figure>)}</div>}
+      <figcaption>P{p.pageNumber} · {p.title} <ImageGenerationReceipt page={p}/></figcaption></figure>)}</div>}
   </section>;
 }
 

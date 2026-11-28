@@ -1430,8 +1430,8 @@ class DatabaseManagerPg {
         const active = await q("SELECT 1 FROM jobs WHERE tenant=$1 AND status IN ('queued','running') LIMIT 1",[this.tenant]);
         if (active.rows.length) throw Error('目标账号有排队或运行任务，请在批次结束后再应用');
       }
-      const rows = await q('SELECT key,value FROM settings WHERE tenant=$1 AND (key=$2 OR LEFT(key,12)=$3 OR LEFT(key,19)=$4 OR LEFT(key,11)=$5)',
-        [this.tenant,'moma_policy_history_v1','api_key_moma','api_key_ai_provider','api_key_ark']);
+      const rows = await q('SELECT key,value FROM settings WHERE tenant=$1 AND (key=$2 OR LEFT(key,12)=$3 OR LEFT(key,19)=$4 OR LEFT(key,11)=$5 OR LEFT(key,19)=$6)',
+        [this.tenant,'moma_policy_history_v1','api_key_moma','api_key_ai_provider','api_key_ark','api_key_voice_clone']);
       const current = Object.fromEntries(rows.rows.map(row => [row.key,row.value]));
       if (change) for (const [key,value] of Object.entries(change(current))) await this._setSetting(q,key,value);
       return current;

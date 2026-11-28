@@ -24,18 +24,20 @@ async function generateSample({ db, notebook, candidate, references = [], onProg
     anchor.grounding === 'association' ? '类比关系：' + anchor.mapping + '。适用边界：' + anchor.limitation : '根据教学依据直接展示主体，保留真实对象之间的关系。',
     style && '已确认画风：' + String(style.imageStyleDirective || style.digest || '').slice(0, 650),
   ].filter(Boolean).join('\n');
-  await onProgress?.('正在用 MoMA 生成一张供审核的配图示例…');
+  const provider = await require('../api/provider-selection').selectedProvider(db);
+  const label = provider === 'ark' ? '火山引擎' : 'MoMA';
+  await onProgress?.('正在用' + label + '生成一张供审核的配图示例…');
   const generator = imageGenerator || new ImageGeneratorService(db, app);
   let image;
   try {
-    image = await generator.generateImage({ onlyProvider: 'moma', model: 'seedream', notebookId: notebook.id,
+    image = await generator.generateImage({ onlyProvider: provider, model: 'seedream', notebookId: notebook.id,
       sceneType: 'visual-world-sample', promptFinal: prompt, taskId: candidate.id, size: '2560x1440' });
   } catch (error) {
     if (!/endpoint that is currently closed or temporarily unavailable/i.test(error.message)) throw error;
     const request = /Request id:\s*([\w-]+)/i.exec(error.message)?.[1];
-    throw new Error('MoMA 图片端点当前关闭或暂不可用，请管理员核实图片模型，恢复后可重试示例图。' + (request ? '服务商请求号：' + request : ''));
+    throw new Error(label + ' 图片端点当前关闭或暂不可用，请管理员核实图片模型，恢复后可重试示例图。' + (request ? '服务商请求号：' + request : ''));
   }
-  if (image.provider !== 'moma' || !image.imagePath || !image.resourceId) {
+  if (image.provider !== provider || !image.imagePath || !image.resourceId) {
     throw new Error('示例图未保存到课程资源库，请重试。');
   }
   const preview = await sharp(image.imagePath, { limitInputPixels: 25000000 })

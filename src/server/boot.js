@@ -102,6 +102,8 @@ function install({ adminCodes } = {}) {
   global.__yukeSelectedProvider = async () => {
     const session = ctx.current();
     if (!session?.userId) return null;
+    const checking = require('../main/api/verify-model-connection').verificationProvider();
+    if (checking) return checking;
     return String(await require('./moma-policy').readPinnedKey(shim.dbFor(session.userId), 'ai_provider', session) || '').trim().toLowerCase();
   };
   // 2026-09-11 起为 async：学校额度池要查 Postgres。唯一调用方 request-utils.postJsonWithRetry 已 await（抛错语义不变）

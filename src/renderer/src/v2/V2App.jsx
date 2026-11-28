@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ImagePromptReview from './workbench/ImagePromptReview';
 import imageOrderPolicy from '../../../shared/image-order-policy';
 import visualReview from '../../../shared/ppt-visual-review';
+import ArkApiSettings from './components/ArkApiSettings';
 import MomaApiSettings from './components/MomaApiSettings';
 import ProviderSelector from './components/ProviderSelector';
 import MomaNotice from './components/MomaNotice';
@@ -82,16 +83,6 @@ const api = window.electronAPI;
 //   PPT 只有骨架（每页几个要点），只看 PPT 写 12000 字逐字稿，多出来的只能是水——
 //   这就是老师说的"拼凑感"的机械来源。教材原文是讲稿阶段唯一合法的知识来源。
 
-const API_FORM = {
-  ark: '',
-  arkTextEndpoint: '',
-  arkLectureFormalEndpoint: '',  // B6：正式稿专用 endpoint（可选）
-  arkImageEndpoint: '',
-  arkVideoEndpoint: '',
-  // v4.3.3 功能5+：声音复刻（周老师真声朗读）
-  voiceCloneApiKey: '',
-  voiceCloneSpeakerId: ''
-};
 
 // P1.1d 删除（2026-05-17）：Agent 自动模式整套已下线，ENABLE_AGENT_UI 永久 false
 // 所有 ENABLE_AGENT_UI 包住的 Block 会被 dead code 消除
@@ -796,8 +787,6 @@ export default function V2App() {
   const [importReplace, setImportReplace] = useState(false);
   // v4.3.3 Codex Round 4 #1：单一来源契约（IPC 拉 contracts.js 内容）
   const [stageContracts, setStageContracts] = useState(null);
-  const [arkFormReady, setArkFormReady] = useState(false);
-  const [apiForm, setApiForm] = useState(API_FORM);
   const [selectedProviderTab, setApiProviderTab] = useState(null);
   const [configuredProvider, setConfiguredProvider] = useState(null);
   const apiProviderTab = selectedProviderTab ?? configuredProvider;
@@ -1061,42 +1050,6 @@ export default function V2App() {
     setSelectedNotebookId(nextId);
     return nextId;
   };
-
-  useEffect(() => {
-    if (!showApi || apiProviderTab !== 'ark') return;
-    let active = true;
-    setArkFormReady(false);
-    const load = async () => {
-    // B6：增加 ark_endpoint_lecture_formal（正式稿专用）字段加载
-    const [arkRes, textRes, imageRes, imageFallbackRes, videoRes, lectureFormalRes, voiceKeyRes, voiceSpeakerRes] = await Promise.all([
-      api.getApiKey('ark'),
-      api.getApiKey('ark_endpoint_text'),
-      api.getApiKey('ark_endpoint_image'),
-      api.getApiKey('ark_endpoint'),
-      api.getApiKey('ark_endpoint_video_t2v'),
-      api.getApiKey('ark_endpoint_lecture_formal'),
-      // v4.3.3 功能5+：声音复刻凭证
-      api.getApiKey('voice_clone_api_key'),
-      api.getApiKey('voice_clone_speaker_id'),
-    ]);
-    if (!active) return;
-    if ([arkRes,textRes,imageRes,imageFallbackRes,videoRes,lectureFormalRes,voiceKeyRes,voiceSpeakerRes].some(r => !r?.success)) throw Error('火山引擎配置读取失败，请重新打开设置。');
-    setApiForm({
-      ark: arkRes?.success ? String(arkRes.data || '') : '',
-      arkTextEndpoint: textRes?.success ? String(textRes.data || '') : '',
-      arkImageEndpoint: imageRes?.success
-        ? String(imageRes.data || imageFallbackRes?.data || '')
-        : String(imageFallbackRes?.data || ''),
-      arkVideoEndpoint: videoRes?.success ? String(videoRes.data || '') : '',
-      arkLectureFormalEndpoint: lectureFormalRes?.success ? String(lectureFormalRes.data || '') : '',
-      voiceCloneApiKey: voiceKeyRes?.success ? String(voiceKeyRes.data || '') : '',
-      voiceCloneSpeakerId: voiceSpeakerRes?.success ? String(voiceSpeakerRes.data || '') : '',
-    });
-    setArkFormReady(true);
-    };
-    load().catch(e => { if (active) window.alert(e.message); });
-    return () => { active = false; };
-  }, [showApi, apiProviderTab, api]);
 
   const updateStageRuntimeMeta = (stage, data) => {
     if (!stage) return;
@@ -3917,26 +3870,7 @@ export default function V2App() {
     if (selectedNotebookId === item.id) setSelectedNotebookId(null);
   };
 
-  const saveApiFormAction = async () => {
-    if (!arkFormReady) return;
-    try {
-    const results = await Promise.all([
-      api.saveApiKey('ark', apiForm.ark.trim()),
-      api.saveApiKey('ark_endpoint_text', apiForm.arkTextEndpoint.trim()),
-      // B6：正式稿专用 endpoint（可选；空字符串也保存以便清空）
-      api.saveApiKey('ark_endpoint_lecture_formal', (apiForm.arkLectureFormalEndpoint || '').trim()),
-      api.saveApiKey('ark_endpoint_image', apiForm.arkImageEndpoint.trim()),
-      api.saveApiKey('ark_endpoint', apiForm.arkImageEndpoint.trim()),
-      api.saveApiKey('ark_endpoint_video_t2v', apiForm.arkVideoEndpoint.trim()),
-      // v4.3.3 功能5+：声音复刻凭证（周老师真声朗读）
-      api.saveApiKey('voice_clone_api_key', (apiForm.voiceCloneApiKey || '').trim()),
-      api.saveApiKey('voice_clone_speaker_id', (apiForm.voiceCloneSpeakerId || '').trim()),
-    ]);
-    if (results.some(r => !r?.success)) throw Error('部分字段保存失败，请核对后重试。');
-    setShowApi(false);
-    setAssistantStatus('火山引擎配置已保存。');
-    } catch (e) { window.alert(e.message); }
-  };
+
 
   // v4.8：课程库 zip 下载——原内联在左栏「素材与工作区」按钮里（F29 体量预告），原样搬成函数供右栏抽屉调用
   const downloadCourseZip = async (sub = '') => {   // 2026-09-09 老师「只要 6 个课件为什么 166 个文件」：sub='03-教学课件' 只打课件子目录
@@ -4746,73 +4680,7 @@ export default function V2App() {
               <button className="v2-btn" role="tab" aria-selected={apiProviderTab === 'moma'} onClick={() => setApiProviderTab('moma')}>MoMA</button>
             </div>
             <ProviderSelector api={api} onProvider={setConfiguredProvider} />
-            {!apiProviderTab ? <p>请选择要编辑的服务商。</p> : apiProviderTab === 'moma' ? <MomaApiSettings api={api} /> : <>
-            <div className="v2-status-box">
-              <span>填写说明</span>
-              <strong>这里填写火山引擎 API Key 和 ep- 接入点。MoMA 的推理、评测与配图请在「MoMA」页配置。</strong>
-            </div>
-            <label className="v2-label">1. API Key</label>
-            <p className="v2-field-note">老师只需要填写平台分配的密钥。系统会在调用文本、图片、视频能力时统一使用这个 Key 做鉴权。</p>
-            <input
-              type="password" autoComplete="off"
-              value={apiForm.ark}
-              placeholder="例如：sk-... 或平台分配的 API Key"
-              onChange={(e) => setApiForm((prev) => ({ ...prev, ark: e.target.value }))}
-            />
-            <label className="v2-label">2. 文本类 Endpoint</label>
-            <p className="v2-field-note">用于教学框架、讲稿草稿、PPT 文案、信息图文案、Vision 审核等文本生成任务。一般填写 `ep-...` 形式的多模态文本模型端点（如 doubao-seed-2.0-pro）。</p>
-            <input
-              value={apiForm.arkTextEndpoint}
-              placeholder="例如：ep-xxxxxxxx-text"
-              onChange={(e) => setApiForm((prev) => ({ ...prev, arkTextEndpoint: e.target.value }))}
-            />
-            <label className="v2-label">2.1 正式稿专用 Endpoint <span style={{ fontWeight: 'normal', color: '#888' }}>(可选)</span></label>
-            <p className="v2-field-note">
-              专门用于<strong>正式讲演稿生成</strong>这一项任务。建议填写更快/更便宜的非 reasoning 文本模型（如 <code>doubao-1.5-pro-32k</code>），避免 reasoning model 推理过慢或触发 burst 限流。
-              <br/>
-              <strong>留空时</strong>：所有文本任务（含正式稿）共用上方「2. 文本类 Endpoint」。
-            </p>
-            <input
-              value={apiForm.arkLectureFormalEndpoint || ''}
-              placeholder="可选，例如：ep-xxxxxxxx（doubao-1.5-pro 等）"
-              onChange={(e) => setApiForm((prev) => ({ ...prev, arkLectureFormalEndpoint: e.target.value }))}
-            />
-            <label className="v2-label">3. 图片生成 Endpoint</label>
-            <p className="v2-field-note">用于信息图、PPT 配图候选图等图片生成任务。一般填写支持图像生成的 `ep-...` 端点。</p>
-            <input
-              value={apiForm.arkImageEndpoint}
-              placeholder="例如：ep-xxxxxxxx-image"
-              onChange={(e) => setApiForm((prev) => ({ ...prev, arkImageEndpoint: e.target.value }))}
-            />
-            <label className="v2-label">4. 视频类 Endpoint</label>
-            <p className="v2-field-note">用于视频生成或视频桥接相关能力。一般填写支持视频任务的 `ep-...` 端点。</p>
-            <input
-              value={apiForm.arkVideoEndpoint}
-              placeholder="例如：ep-xxxxxxxx-video"
-              onChange={(e) => setApiForm((prev) => ({ ...prev, arkVideoEndpoint: e.target.value }))}
-            />
-
-            {/* v4.3.3 功能5+：声音复刻（周老师真声朗读讲稿选段）*/}
-            <label className="v2-label" style={{ marginTop: 16 }}>5. 声音复刻 · API Key（讲稿"真声朗读"用，可选）</label>
-            <p className="v2-field-note">火山引擎「语音技术 → 声音复刻」控制台 →「API 调用」里的 x-api-key（UUID）。不填则讲稿朗读只用系统音色。</p>
-            <input
-              type="password" autoComplete="off"
-              value={apiForm.voiceCloneApiKey}
-              placeholder="例如：1c85da94-96d8-43e2-aedf-..."
-              onChange={(e) => setApiForm((prev) => ({ ...prev, voiceCloneApiKey: e.target.value }))}
-            />
-            <label className="v2-label" style={{ marginTop: 12 }}>6. 声音复刻 · 音色 ID（Speaker ID）</label>
-            <p className="v2-field-note">声音复刻控制台训练后得到的音色 ID（S_ 开头）。例如周老师音色 S_xxxxxxx。</p>
-            <input
-              value={apiForm.voiceCloneSpeakerId}
-              placeholder="例如：S_zxFSBjj42"
-              onChange={(e) => setApiForm((prev) => ({ ...prev, voiceCloneSpeakerId: e.target.value }))}
-            />
-
-            <div className="v2-inline-actions">
-              <button className="v2-btn v2-btn-primary" disabled={!arkFormReady} onClick={saveApiFormAction}>保存火山引擎配置</button>
-            </div>
-            </>}
+            {!apiProviderTab ? <p>请选择要编辑的服务商。</p> : apiProviderTab === 'moma' ? <MomaApiSettings api={api} /> : <ArkApiSettings api={api} />}
           </div>
         </div>
       ) : null}

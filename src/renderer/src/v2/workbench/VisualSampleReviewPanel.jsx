@@ -1,4 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
+import ImageGenerationReceipt from './ImageGenerationReceipt';
 import ReferenceSlide from '../ReferenceSlide';
 
 function previewUrl(image) {
@@ -92,7 +93,7 @@ export default function VisualSampleReviewPanel({api,notebookId,mode='samples',r
       job.status==='queued'?'正在排队':job.status==='running'?'服务器正在执行':job.result?.success===true?'样页任务已返回，请预览图片':'等待服务器回执'}{live && job.createdAt && ' · 已用 '+Math.max(0,Math.floor((Date.now()-Date.parse(job.createdAt))/1000))+' 秒'}</p>}
     {progress && <p role="status">{progress} · 已用 {elapsed} 秒</p>}
     {preview && !data?.choices?.some(c=>c.lesson===lessonNumber && String(c.page?.id)===String(preview.id)) &&
-      <ReferenceSlide page={preview} template={template} toLocalImgSrc={toLocalImgSrc}/>}
+      <><ReferenceSlide page={preview} template={template} toLocalImgSrc={toLocalImgSrc}/><ImageGenerationReceipt page={preview}/></>}
     {error && <p role="alert">{error}</p>}
     <button type="button" disabled={busy} onClick={()=>{setHistoryRevision(n=>n+1);request({action:'read'});}}>刷新审样记录</button>
     {data?.applicable && (mode==='direction' ? <>
@@ -124,6 +125,7 @@ export default function VisualSampleReviewPanel({api,notebookId,mode='samples',r
               if(event.target.tagName==='IMG') setSeen(old=>({...old,[page.key]:false}));
             }}>
               <ReferenceSlide page={page.page} template={template} toLocalImgSrc={toLocalImgSrc} />
+              <ImageGenerationReceipt page={page.page}/>
               {seen[page.key]===false && <p role="alert">样页图片未能打开，请检查原件后刷新。</p>}
             </div>
             <button type="button" disabled={busy||!data.direction||!data.confirmedBlueprint||!seen[page.key]}

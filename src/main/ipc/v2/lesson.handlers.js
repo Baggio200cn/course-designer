@@ -45,8 +45,7 @@ function pickPptForLesson(items, lessonNumber) {
 const { isFivePhaseCourse, isAdultLearners } = require('../../../shared/teaching-mode');
 
 async function pickAiClient(payload, db) {
-  const purpose = await require('../../api/provider-selection').selectedProvider(db) === 'moma' ? 'lecture_formal' : undefined;
-  const config = await resolveProviderConfig({ payload, db, purpose });
+  const config = await resolveProviderConfig({ payload, db, purpose: 'lecture_formal' });
   return createAiClientByConfig(config);
 }
 

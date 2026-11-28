@@ -52,7 +52,7 @@ async function resolveHomeworkTaskCount(db, notebookId, lessonNumber, options = 
 function register(ipcMain, getDeps) {
   async function createAiClient(payload) {
     const { db } = getDeps();
-    const config = await resolveProviderConfig({ payload, db });
+    const config = await resolveProviderConfig({ payload, db, purpose: 'teaching_text' });
     return createAiClientByConfig(config);
   }
 
@@ -149,7 +149,7 @@ function register(ipcMain, getDeps) {
       const { instruction, fixableCount, skipped } = autofix.buildHomeworkCombinedInstruction(before.findings, { hours });
       if (!fixableCount) return { success: true, data: { nothingToFix: true, before: before.findings, skipped, lessonNumber } };
 
-      const aiClient = createAiClientByConfig(await resolveProviderConfig({ payload, db }));
+      const aiClient = createAiClientByConfig(await resolveProviderConfig({ payload, db, purpose: 'teaching_text' }));
       if (!aiClient) return { success: false, error: '未配置 AI 客户端' };
       const beforeTasks = artifact.content?.tasks || [];
       let parsed;

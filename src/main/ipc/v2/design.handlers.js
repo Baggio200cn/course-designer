@@ -79,7 +79,7 @@ function register(ipcMain, getDeps) {
       }
 
       // AI 客户端
-      const config = await resolveProviderConfig({ payload, db });
+      const config = await resolveProviderConfig({ payload, db, purpose: 'teaching_text' });
       const aiClient = createAiClientByConfig(config);
       if (!aiClient) {
         return { success: false, error: '未配置有效的 AI 客户端' };
@@ -276,7 +276,7 @@ function register(ipcMain, getDeps) {
       const rawText = String(payload.rawText || '').trim();
       if (rawText.length < 50) return { success: false, error: '教学设计正文过短（<50 字），请确认上传/粘贴内容完整' };
 
-      const config = await resolveProviderConfig({ payload, db });
+      const config = await resolveProviderConfig({ payload, db, purpose: 'teaching_text' });
       const aiClient = createAiClientByConfig(config);
       if (!aiClient) return { success: false, error: '未配置有效的 AI 客户端' };
 

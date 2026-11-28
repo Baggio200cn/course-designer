@@ -55,7 +55,7 @@ function register(ipcMain, getDeps) {
       if (context.selected.some(item => item.coverage.unrecognizedImageText)) {
         try {
           const visionConfig = await resolveProviderConfig({ db, payload: {}, purpose: 'vision' });
-          if (visionConfig.provider === 'moma') visionClient = createAiClientByConfig(visionConfig);
+          visionClient = createAiClientByConfig(visionConfig);
         } catch (_) { /* The draft records unread images instead of guessing or changing providers. */ }
         await service.augmentVisual(context, visionClient, async progress => { await event?.__job?.setProgress?.(progress); });
       }

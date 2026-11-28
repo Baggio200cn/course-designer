@@ -58,7 +58,7 @@ async function garbleScoreCandidates(candidates, deps = {}) {
       ai = createAiClientByConfig(await resolveProviderConfig({ db, purpose: 'vision' }));
     } else {
       const apiKey = db.getApiKey && await db.getApiKey('ark');
-      const endpoint = db.getApiKey && (await db.getApiKey('ark_endpoint_text') || await db.getApiKey('ark_endpoint'));
+      const endpoint = db.getApiKey && (await db.getApiKey('ark_endpoint_purpose_vision') || await db.getApiKey('ark_endpoint_text') || await db.getApiKey('ark_endpoint'));
       if (!apiKey || !endpoint) return neutral;
       ai = new ArkClient({ apiKey, endpointId: endpoint });
     }

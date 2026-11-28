@@ -273,7 +273,10 @@ function register(ipcMain, getDeps) {
   const policy = require('../../server/moma-policy');
   const session = () => require('../../server/context').current();
   for (const [channel, run] of Object.entries({
+    'system:verifyModelConnection': (args) => require('../api/verify-model-connection').verifyModelConnection(getDeps().db,args.provider),
     'settings:momaPolicy': (args) => policy.describe(getDeps().db, session(), args.scope),
+    'settings:arkProfile': () => require('../../server/ark-settings').settings(getDeps().db, session()),
+    'settings:applyArkProfile': (args) => require('../../server/ark-settings').settings(getDeps().db, session(), args),
     'settings:applyMomaPolicy': (args) => policy.apply(getDeps().db, session(), args),
     'settings:momaUsage': (args) => require('../../server/moma-usage').report(session(), args),
   })) {

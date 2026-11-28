@@ -47,7 +47,7 @@ const designLineage = require('../../services/ppt-source-lineage.service');
  * @param {Function} getDeps
  */
 function register(ipcMain, getDeps) {
-  async function createAiClient(payload, purpose) {
+  async function createAiClient(payload, purpose = 'teaching_text') {
     const { db } = getDeps();
     const config = await resolveProviderConfig({ payload, db, purpose });
     const client = createAiClientByConfig(config);
@@ -145,7 +145,7 @@ function register(ipcMain, getDeps) {
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
       const notebook = await db.getNotebookById(notebookId);
       if (!notebook) return { success: false, error: 'Notebook not found' };
-      const config = await resolveProviderConfig({ payload, db });
+      const config = await resolveProviderConfig({ payload, db, purpose: 'teaching_text' });
       const aiClient = createAiClientByConfig(config);
       const courseContext = {
         industryScenarios: notebook.industryScenarios || '',

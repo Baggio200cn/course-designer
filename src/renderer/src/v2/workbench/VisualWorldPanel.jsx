@@ -132,7 +132,7 @@ export default function VisualWorldPanel({ api, notebookId, saveDraftRef, saveRe
         {candidate.sample?.dataUrl ? <figure>
           <img key={candidate.sample.id} src={candidate.sample.dataUrl} alt={candidate.sample.term || '取材建议示例图'}
             style={{ maxWidth:'100%', maxHeight:420 }} onLoad={() => setViewed(candidate.sample.id)} />
-          <figcaption>{candidate.sample.term} · {candidate.sample.why}</figcaption>
+          <figcaption>{candidate.sample.term} · {candidate.sample.why}{candidate.sample.provider && candidate.sample.model && <small> · {candidate.sample.provider === 'ark' ? '火山引擎' : 'MoMA'} · {candidate.sample.model}</small>}</figcaption>
         </figure> : <div role="status">
           <p>{candidate.sampleError?.message || (typeof candidate.sampleError === 'string' ? candidate.sampleError : '此方案尚无示例图。')}</p>
           <button type="button" className="v2-btn" disabled={!!busy || vw.mode !== candidate.visualWorld.mode || text !== (candidate.teacherNotes || '')} onClick={() => build(true)}>仅重试示例图</button>

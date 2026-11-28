@@ -24,6 +24,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   saveApiKey: (provider, apiKey) => ipcRenderer.invoke('settings:saveApiKey', { provider, apiKey }),
   getMomaPolicy: (args) => ipcRenderer.invoke('settings:momaPolicy', args),
+  getArkProfile: () => ipcRenderer.invoke('settings:arkProfile'),
+  applyArkProfile: (args) => ipcRenderer.invoke('settings:applyArkProfile', args),
+  verifyModelConnection: (args) => ipcRenderer.invoke('system:verifyModelConnection', args),
   applyMomaPolicy: (args) => ipcRenderer.invoke('settings:applyMomaPolicy', args),
   getMomaUsage: (args) => ipcRenderer.invoke('settings:momaUsage', args),
   getApiKey: (provider) => ipcRenderer.invoke('settings:getApiKey', provider),
