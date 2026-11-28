@@ -1,3 +1,4 @@
+import {readMaterialLocation, rememberMaterialLocation} from './material-location';
 import VisualSampleReviewPanel from '../workbench/VisualSampleReviewPanel';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import LessonSourceReview from './LessonSourceReview';
@@ -35,7 +36,8 @@ export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSche
   const notebookId = flow.notebookId;
   const [data, setData] = useState({ rows: [], designs: new Map(), loaded: false });
   const [check, setCheck] = useState(null);
-  const [activeLesson, setActiveLesson] = useState(null);
+  const [previous] = useState(() => readMaterialLocation(flow));
+  const [activeLesson, setActiveLesson] = useState(previous?.lesson || Number(flow.sampleLesson) || null);
   const [editing, setEditing] = useState(false);
   const [selection, setSelection] = useState(null);
   const [err, setErr] = useState('');
@@ -68,6 +70,8 @@ export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSche
   const startLesson = async lessonNumber => {
     setErr('');
     try {
+      const saved = previous?.lesson === lessonNumber ? previous : {lesson:lessonNumber, stage:'ppt', entry:null};
+      rememberMaterialLocation(flow, saved);
       const result = await act('openMaterialsWorkspace', { sampleLesson: lessonNumber });
       if (!result?.success) throw new Error(result?.error || '未能开始制作本节配套材料。');
     } catch (error) { setErr(error.message); }
@@ -99,6 +103,8 @@ export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSche
     <section className="flow-screen" data-testid="flow-design">
       <header className="flow-screen-head"><h2>教学设计</h2>
         <p>勾选要制作的课次。教学设计会采用已确认的课程蓝图。</p>
+        {(previous || Number(flow.sampleLesson) > 0) && <button type="button" className="wb-btn primary sm" disabled={busy || running || editing}
+          onClick={() => startLesson(previous?.lesson || Number(flow.sampleLesson))}>返回第 {previous?.lesson || flow.sampleLesson} 节材料制作</button>}
         {onViewConfirmed && <button type="button" className="wb-btn sm" disabled={busy || editing} onClick={onViewConfirmed}>查看已确认蓝图</button>}
         <button type="button" className="wb-btn sm" disabled={busy || running || editing} onClick={() => handoff('reopenCourseBlueprint')}>返回课程蓝图</button>
       </header>

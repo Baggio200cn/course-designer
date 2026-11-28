@@ -141,6 +141,17 @@ function mergeStoredImageFields(pages, storedByLesson, lessonOf = () => 0) {
     let touched = false;
     // ① 合成图是否因文字变化作废：按同节同 id 认库里那一页（标题变了也是这一页）
     const sameId = pick(ln, (x) => norm(x.id) === norm(p.id));
+    // Gallery candidates belong to the server. A save from an older tab must neither erase
+    // the current candidate nor reinstate one the teacher already adopted or discarded.
+    if (sameId?.editDraft) p.editDraft = sameId.editDraft;
+    else delete p.editDraft;
+    if (sameId?.teacherLayout && (!p.teacherLayout || p.teacherLayout.revision !== sameId.teacherLayout.revision)) {
+      for (const field of [...IMAGE_FIELDS,'imagePrompt','needImage','teacherLayout','extraIllustration']) {
+        if (sameId[field] !== undefined) p[field] = sameId[field];
+        else delete p[field];
+      }
+      touched = true;
+    }
     const stale = applyCompositeStale(p, sameId);   // 作废不计入返回数（返回数 = 从库里补了配图的页数）
     // ② 以服务器为准补配图字段（同一页才补；作废了的合成图不补回）
     const s = pick(ln, (x) => samePageForImage(p, x));
@@ -202,6 +213,9 @@ function pptPagesContentEqual(a, b) {
     const q = y[i] || {};
     if (Boolean(p && p.needImage) !== Boolean(q.needImage)) return false;
     if (JSON.stringify((p && p.diagram) || null) !== JSON.stringify(q.diagram || null)) return false;
+    for (const field of ['teacherLayout','extraIllustration']) {
+      if (!require('util').isDeepStrictEqual(p?.[field] || null, q[field] || null)) return false;
+    }
     return CONFIRM_KEEP_FIELDS.every((k) => k === 'animationMetadata'
       ? require('util').isDeepStrictEqual((p && p[k]) || null, q[k] || null)
       : textOf(p && p[k]) === textOf(q[k]));

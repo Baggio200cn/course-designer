@@ -976,6 +976,13 @@ function createV2Runtime(deps = {}) {
           // 2026-08-10（老师实测「确认 PPT 阶段失败：Notebook not found」）：报错必须带上下文
           //   ——裸 not found 没法排障；带上收到的 id 一眼看出是"陈旧 id"还是"库读不到"
           if (!notebook) throw new Error(`Notebook not found（收到 notebookId=${payload.notebookId}，请切换课程后重试；若反复出现请反馈）`);
+          let saved;
+          if (payload.savedLessonNumber != null) {
+            saved = await require('../services/saved-lesson-ppt.service').savedLessonPpt(db, notebookId, payload.savedLessonNumber);
+            // The teacher reviewed stored pages. Never write browser snapshots over adopted artwork.
+            payload = {notebookId, ...saved.outline.content, lessonContext:saved.lessonContext, pptPages:saved.pages};
+            delete payload.externalReferences;
+          }
           const normalized = normalizePptStagePayload(payload);
           await keepServerImagesOnSave(payload, normalized, 'confirmPptStage');   // 2026-10-01 与 save 同一保护（页面确认也带着内存里的旧页）
           // 2026-08-08 外部参考持久化（与 save 同规则），产物内容不重复携带
@@ -1107,6 +1114,7 @@ function createV2Runtime(deps = {}) {
 
           const outlineArtifact = await upsertStageArtifact(notebookId, {
             refKey: 'pptOutlineId',
+            ...(saved ? {savedOutline:saved.outline} : {}),
             ...(reviewedPptScope ? { pptBatchScope: { ...reviewedPptScope, confirmOnly: true } } : {}),
             // 2026-06-07：按节持久化——传 lessonNumber 后，每节得各自的 ppt_outline，
             //   批量给 N 节生成不再互相覆盖（修"批量 3 个 PPT 零完成痕迹"）。
@@ -1116,7 +1124,10 @@ function createV2Runtime(deps = {}) {
             title: confirmLessonNumber > 0
               ? `${notebook.name || '课程'}-第${confirmLessonNumber}节-PPT页级框架`
               : `${notebook.name || '课程'}-PPT页级框架`,
-            content: normalized,
+            content: saved ? {...saved.outline.content, ...normalized, pptPages: saved.pages.map((page,index) => {
+              const {_lessonNumber, ...storedPage} = page;
+              return {...storedPage, ...normalized.pptPages[index]};
+            })} : normalized,
             format: 'json',
             status: 'confirmed',
             confirmed: true,

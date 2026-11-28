@@ -803,6 +803,9 @@ async function upsertStageArtifact(notebookId, options = {}) {
   const refId = lessonNo > 0
     ? perLessonTargetId                                  // 按节：命中则更新，未命中=null→下面 create 新
     : (refKey ? workflow?.currentArtifactRefs?.[refKey] : null);
+  if (options.savedOutline && Number(options.savedOutline.id) !== Number(refId)) {
+    throw Error('本节课件已更新，请重新预览后确认。');
+  }
   if (refId) {
     try {
       // Save/confirm callers commonly omit lineage. Omission preserves the
@@ -811,9 +814,12 @@ async function upsertStageArtifact(notebookId, options = {}) {
       for (const key of ['parentArtifactId', 'sourceArtifactIds', 'sourceRefs']) {
         if (!Object.prototype.hasOwnProperty.call(options, key)) delete updatePatch[key];
       }
-      artifact = await updateTrackedArtifact(refId, updatePatch, options.pptBatchScope?{pptBatchScope:options.pptBatchScope}:{});
+      const writeOptions = options.savedOutline
+        ? {expectedRevision:require('./services/artifact-revision.service').version(options.savedOutline)}
+        : options.pptBatchScope ? {pptBatchScope:options.pptBatchScope} : {};
+      artifact = await updateTrackedArtifact(refId, updatePatch, writeOptions);
     } catch (e) {
-      if(options.pptBatchScope)throw e;
+      if(options.pptBatchScope || options.savedOutline)throw e;
       artifact = null;
     }
   }
@@ -890,7 +896,7 @@ async function buildLectureStageBundle(notebookId) {
       .filter(Boolean)
       .join('\n\n=== 节课分隔 ===\n\n');
     const totalLessonHours = sortedLessons.reduce(
-      (s, a) => s + (Number(a.metadata?.theoryHours) || 0) + (Number(a.metadata?.practiceHours) || 0),
+      (s, [,a]) => s + (Number(a.metadata?.theoryHours) || 0) + (Number(a.metadata?.practiceHours) || 0),
       0
     );
     // 吕老师0609视频修复：按节口播字数明细——质检按"每节自己的学时"校验并点名，
@@ -958,7 +964,7 @@ function normalizePptPage(page = {}, index = 0) {
   const dropBadType = (key, v) => console.warn(`[normalizePptPage] P${index + 1} ${key} 类型不对（${Array.isArray(v) ? 'array' : typeof v}），已丢弃`);
   const isPlainObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
   // diagram：步骤页 / diagram-center 版式的结构化流程图数据（diagram-renderer 代码渲染出图、数字条数一致、L3 判官都读它）
-  for (const k of ['referenceReceipt', 'courseTheme', 'generationLineage']) if (isPlainObject(page[k])) extras[k] = page[k];
+  for (const k of ['referenceReceipt', 'courseTheme', 'generationLineage', 'teacherLayout', 'extraIllustration']) if (isPlainObject(page[k])) extras[k] = page[k];
   if (page.visualReview != null) { if (isPlainObject(page.visualReview)) extras.visualReview = page.visualReview; else dropBadType('visualReview', page.visualReview); }
   if (page.diagram != null) { if (isPlainObject(page.diagram)) extras.diagram = page.diagram; else dropBadType('diagram', page.diagram); }
   // imageCaption：配图图注（合成层叠真字体）；compositeImagePath：合成整页图（导出优先嵌入、预览显示）；
@@ -974,13 +980,13 @@ function normalizePptPage(page = {}, index = 0) {
   // _compositeStale：文字改了、旧合成图已作废（ppt-page-writeback.applyCompositeStale 写；前端显示「文字已改，合成图将按新文字重画」）
   if (page._compositeStale != null) { if (isPlainObject(page._compositeStale)) extras._compositeStale = page._compositeStale; else dropBadType('_compositeStale', page._compositeStale); }
   // 2026-10-01 老师拍板 E：imageSource='diagram'（配图是 diagram 代码渲染的流程图，导出 / 合成图单独排版）；D：_needImageAuto（自动需要配图只判一次的标记）
-  if (page.imageSource === 'diagram') extras.imageSource = 'diagram';
+  if (['diagram','ai'].includes(page.imageSource)) extras.imageSource = page.imageSource;
   if (page.imageProvider) extras.imageProvider = page.imageProvider;
   if (page.imageEndpointId) extras.imageEndpointId = page.imageEndpointId;
   if (page._needImageAuto === 'diagram') extras._needImageAuto = 'diagram';
   // D：带合法 diagram 的步骤页 / 路线图页自动 needImage=true（判定唯一入口 diagram-renderer.applyDiagramNeedImage → diagramRenderDecision）
   return applyDiagramNeedImage({
-    id: String(page.id || `ppt-page-${index + 1}`),
+    id: String(page._sourcePageId || page.id || `ppt-page-${index + 1}`),
     pageKey: String(page.pageKey || page.id || `ppt-page-${index + 1}`),
     pageNumber: Number(page.pageNumber) || index + 1,
     pageType: String(page.pageType || '内容页'),
@@ -1178,25 +1184,21 @@ async function buildPptStageBundle(notebookId) {
   //   旧 BUG：只读 1 份 PPT artifact，把单节 16 页当成整门 72 学时（建议 30-40 页）→ 误报"页数偏少"
   //   新逻辑：聚合所有 per-lesson PPT 的 pages 算总数
   const allPptArtifacts = await db.listArtifacts({ notebookId, stage: 'ppt' }) || [];
-  const perLessonPpts = allPptArtifacts.filter((a) =>
-    a.type === 'ppt_outline' && Number(a.metadata?.lessonNumber) > 0
-  );
+  const {activeOutlines, pagesOf} = require('./services/course-scene-plan.service');
+  const perLessonPpts = [...activeOutlines(allPptArtifacts).entries()];
 
   let pptData;
   if (perLessonPpts.length > 0) {
     // ── per-lesson 聚合模式 ──
-    const sortedPpts = perLessonPpts
-      .slice()
-      .sort((a, b) => (Number(a.metadata?.lessonNumber) || 0) - (Number(b.metadata?.lessonNumber) || 0));
+    const sortedPpts = perLessonPpts.sort(([a],[b]) => a-b);
     const aggregatedPages = [];
     const lessonList = [];   // 供前端"按节视图"选择器：[{lessonNumber, topic, pageCount}]
-    for (const a of sortedPpts) {
-      const ln = Number(a.metadata?.lessonNumber) || 0;
+    for (const [ln,a] of sortedPpts) {
       const topic = a.metadata?.topic || a.metadata?.lessonTopic || '';
-      const rawPages = Array.isArray(a.content?.pages) ? a.content.pages : (Array.isArray(a.content?.pptPages) ? a.content.pptPages : []);
+      const rawPages = pagesOf(a);
       // 2026-06-10 修配图断链：必须先 normalize（补全 id/pageNumber，旧数据常为空），
       //   再按 节次+页号/pageId 回贴独立 ppt_page_image —— 否则拿 undefined 主键匹配不到任何图。
-      const normalized = rawPages.map((p, i) => normalizePptPage(p, aggregatedPages.length + i));
+      const normalized = rawPages.map((p, i) => normalizePptPage(p, i));
       const pages = await attachPptPageImages(db, notebookId, normalized, ln);
       // 每页打节次标签（_lessonNumber），前端按节过滤"只看/只编这一节"
       pages.forEach((p) => aggregatedPages.push({ ...p, _lessonNumber: ln }));
@@ -1206,13 +1208,13 @@ async function buildPptStageBundle(notebookId) {
       (s, a) => s + (Number(a.metadata?.theoryHours) || 0) + (Number(a.metadata?.practiceHours) || 0),
       0
     );
-    const confirmedPpts = sortedPpts.filter((a) => a.confirmed === true);
+    const confirmedPpts = sortedPpts.map(([,a]) => a).filter(a => a.confirmed === true);
     const confirmedHours = confirmedPpts.reduce(
       (s, a) => s + (Number(a.metadata?.theoryHours) || 0) + (Number(a.metadata?.practiceHours) || 0),
       0
     );
     pptData = {
-      templateKey: String(sortedPpts[0]?.content?.templateKey || 'reference'),
+      templateKey: String(sortedPpts[0]?.[1].content?.templateKey || 'reference'),
       pptOutline: '',
       pptPages: aggregatedPages,
       selectedPageId: aggregatedPages[0]?.id || '',

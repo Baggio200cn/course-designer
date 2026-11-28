@@ -135,6 +135,7 @@ async function editCourseImage(db,p,generate,onProgress=()=>{}) {
       if(draft.requiresImage && !draft.imageReady) throw Error('请先生成并查看候选图。');
       const next={...draft.previewPage,teacherLayout:{...draft.previewPage.teacherLayout}};
       delete next.teacherLayout.imagePlaceholder;
+      next.teacherLayout.revision = draft.id;
       const theme=require('../../shared/reference-theme');
       const layout=require('../../shared/teacher-slide-layout').buildTeacherSlide(next,theme.requireTheme(theme.resolveReferenceTheme(t.refs)));
       if(layout.error) throw Error(layout.error);

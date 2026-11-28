@@ -32,6 +32,7 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 // ── 故意不收的字段（台账）：生成端会写、但不该落库。新增条目必须写理由。──
 const DROPPED = {
+  editDraft: '单页候选由图库操作写入，普通保存从服务器合并，禁止客户端凭旧页面改写候选',
   _lessonNumber: '读侧按产物 metadata.lessonNumber 现打的视图标签；保存 / 确认靠原始 payload 上的标签做反污染过滤与按节拆分，落库会把陈旧标签写进单节产物（2026-08 聚合污染同族）',
   _hollow: '管线内空心页标记，只在本次生成计 failedCount（批量判需重试）；落库后无人读',
   _lineageMaterials: '管线内素材输入，生成 handler 转成签名凭据后从响应中删除',
@@ -300,6 +301,22 @@ async function partRoundTrip() {
   ok(exported.length === 1, `导出走到写文件这一步${exported.length ? '' : '（实际：' + JSON.stringify(ex).slice(0, 160) + '）'}`);
   ok(got.length === 3 && has5(got[2]) && got[1].compositeImagePath === '/srv/comp/p2.png', '交给导出器的页带 diagram / 图注 / 合成图（导出优先嵌合成图）');
 
+  // The page assistant writes independently while an older preview tab remains open.
+  const layout = {fontScale:1.2,imagePlacement:'right',revision:'approved-image-2'};
+  const extra = {imagePath:'/srv/img/extra-p2.png',provider:'ark'};
+  await dbq(async db => {
+    const art=s.art;
+    const updated=s.pages.map((p,i) => i===1 ? {...p,teacherLayout:layout,extraIllustration:extra,editDraft:{id:'candidate-next'}} : p);
+    await db.updateArtifact(art.id,{content:{...art.content,pages:LESSON(),pptPages:updated}});
+  });
+  const readArt=await call('v2:getPptStageData',nb);
+  ok(same(readArt.data.pptData.pptPages[1].extraIllustration,extra) && same(readArt.data.pptData.pptPages[1].teacherLayout,layout),'重新进入课件按当前 pptPages 回读已采用的附图和版式');
+  const staleSave=await call('v2:savePptStage',{notebookId:nb,pptPages:back,lessonContext:LC});
+  const afterSave=await storedPages(nb,1);
+  ok(staleSave.success && same(afterSave.pages[1].extraIllustration,extra) && same(afterSave.pages[1].teacherLayout,layout) && afterSave.pages[1].editDraft?.id==='candidate-next','旧标签页再次保存保留服务器的正式版和待审候选');
+  const staleConfirm=await call('v2:confirmPptStage',{notebookId:nb,pptPages:back,lessonContext:LC});
+  const afterConfirm=await storedPages(nb,1);
+  ok(staleConfirm.success && same(afterConfirm.pages[1].extraIllustration,extra) && afterConfirm.pages[1].editDraft?.id==='candidate-next','旧页确认后采用的插图与未采用的候选仍分别保存');
   console.log('\n③b 坏类型 diagram 走保存');
   const badPages = LESSON().map((p, i) => (i === 2 ? { ...p, diagram: 'flowchart: 裁片→平缝→锁边→熨烫' } : p));
   r = await call('v2:savePptStage', { notebookId: nb, pptPages: badPages, lessonContext: LC, templateKey: 'pro_minimalist' });
@@ -523,6 +540,10 @@ function partMutation() {
   partStatic();
   bootServer();
   const nb = await partRoundTrip();
+  if (process.argv.includes('--artwork-roundtrip')) {
+    console.log(`真实保存、读取、确认及导出处理器：${pass}/${pass+fail} 通过`);
+    process.exit(fail ? 1 : 0);
+  }
   await partVisualReview(nb);
   await partConsumers(nb);
   await partRegenerate(nb);
