@@ -26,7 +26,7 @@ const jobsApi = () => (global.__yukeJobs && global.__yukeJobs.enabled ? global._
 const materialBatch = () => require('../../services/lesson-material-batch.service');
 async function materialFlow(ja, notebookId, db) {
   const flow = await flowStore.getLive(ja?.tenant?.(), notebookId);
-  if (!flow || flow.status !== 'sample_review' || flow.activity) throw Error('请先确认课程蓝图并进入课次材料制作。');
+  if (!flow || !['blueprint_pending','sample_review','acceptance'].includes(flow.status) || flow.activity) throw Error('请先确认课程蓝图并进入课次材料制作。');
   if (!flow.plan?.blueprintApproval) throw Error('请先核准当前课程蓝图并进入材料制作。');
   await require('../../services/course-blueprint-approval.service').validateEntry(db,notebookId,flow.plan.blueprintApproval);
   return flow;

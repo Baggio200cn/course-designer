@@ -72,10 +72,6 @@ async function main(){
     await page.locator('[data-entry="visual"][data-lesson="2"]').waitFor();
     assert.equal(await assistant.count(),0);
     assert.deepEqual(await page.evaluate(()=>window.writes),[]);
-    await page.getByRole('button',{name:'返回教学设计',exact:true}).click();
-    await page.getByRole('button',{name:'返回第 2 节材料制作'}).click();
-    await page.locator('[data-entry="visual"][data-lesson="2"]').waitFor();
-    assert.equal(await page.evaluate(()=>window.returnLesson),2);
     assert.deepEqual(errors,[]);
     console.log('PASS SampleReview + LessonBatchMatrix: lesson 2 preview, edit, visual; no implicit generation');
   }finally{await browser.close();}

@@ -39,14 +39,14 @@ export default function IntakeWizard({ api, flow, act, busy, workbench, onGoRefs
       ) : <div className="flow-hint">正在检查开课信息…</div>}
       <label className="flow-field flow-field--block">
         <span>特殊要求（可选）</span>
-        <textarea rows={2} value={special} onChange={(e) => setSpecial(e.target.value)} placeholder="例如：每节都要有一个本地企业案例；第 3 节安排实训室上课" data-testid="flow-special" />
+        <textarea rows={2} readOnly={flow.status !== 'intake'} value={special} onChange={(e) => setSpecial(e.target.value)} placeholder="例如：每节都要有一个本地企业案例；第 3 节安排实训室上课" data-testid="flow-special" />
       </label>
-      <div className="flow-actions">
+      {flow.status === 'intake' && <div className="flow-actions">
         <button type="button" className="wb-btn primary" disabled={!canStart} onClick={start} data-testid="flow-start">开始排课</button>
         <span className="flow-hint" data-testid="flow-start-why">
           {!check ? '' : (blocking.length ? `还缺 ${blocking.length} 项：${blocking[0]}${blocking.length > 1 ? ' …' : ''}` : (check.todo && check.todo.length ? `可以开始了；另有 ${check.todo.length} 项待补（不拦排课）` : '齐了，可以开始'))}
         </span>
-      </div>
+      </div>}
     </section>
   );
 }

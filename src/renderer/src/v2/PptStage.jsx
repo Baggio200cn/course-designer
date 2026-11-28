@@ -8,7 +8,7 @@ import referenceTheme from '../../../shared/reference-theme';
 import blueprintEvidence from '../../../shared/blueprint-evidence';
 import ReferenceThemeEditor from './ReferenceThemeEditor';
 import React from 'react';
-import { MaterialEntryContext } from './flow/material-entry-context';
+import { MaterialEntryContext, MaterialGalleryContext } from './flow/material-entry-context';
 import { pendingBatch, clearPending } from './workbench/batch-guard';   // 2026-09-20 批量中断续跑提示
 import AssistantStatusAvatar from './AssistantStatusAvatar';
 import BatchLessonPanel from './BatchLessonPanel';   // 簇B-3：多节批量面板
@@ -1320,7 +1320,9 @@ export default function PptStage({
   const [gridViewMode, setGridViewMode] = React.useState(() => focusedEntry ? 'preview' : 'cards');   // 'cards' | 'list' | 'preview'
   // v4.3.3 新版：PPT 网格最大化预览（老师反馈撑满窗口）
   const [pptPreviewFs, setPptPreviewFs] = React.useState(false);
-  const galleryOpener = React.useRef(null);
+  const localGalleryOpener = React.useRef(null);
+  const galleryControls = React.useContext(MaterialGalleryContext);
+  const galleryOpener = galleryControls?.opener || localGalleryOpener;
   const pptPreviewRef = React.useRef(null);
   const pptAssistantRef = React.useRef(null);
   const [scrollToLesson, setScrollToLesson] = React.useState(null);
@@ -2689,7 +2691,7 @@ export default function PptStage({
       ) : null}
 
       {/* ══ ③ 批量配图 ══ 2026-08-12 老师拍板：顶栏工作台解散归位；F53b 移到复核后 */}
-      {!editMode && <CourseImageGallery template={template} key={selectedNotebookId} openAtRef={galleryOpener} notebookId={Number(selectedNotebookId || pptState.notebookId)}
+      {!editMode && <CourseImageGallery template={template} key={selectedNotebookId} openAtRef={galleryOpener} onClose={galleryControls?.onClose} notebookId={Number(selectedNotebookId || pptState.notebookId)}
             api={api} toLocalImgSrc={toLocalImgSrc} onPageChanged={page=>setPptState(prev=>({...prev,
               pptPages:(prev.pptPages || []).map((p,i)=>galleryLesson(p,i)===Number(page._lessonNumber) && String(p._sourcePageId || p.id || p.pageId)===String(page.id ?? page.pageId)
                 ? {...p,...page,id:p.id} : p)}))}/>}

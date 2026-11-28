@@ -25,13 +25,20 @@ async function verify() {
   const first = await makeOutline(1,'观察图书标签');
   await makeOutline(2,'独立的第二节');
   const html = await require('esbuild').build({stdin:{resolveDir:process.cwd(),loader:'jsx',contents:
-    "import React from 'react';import {createRoot} from 'react-dom/client';import Actions from './src/renderer/src/v2/flow/SavedPptActions';function A(){const [done,set]=React.useState(false);return <Actions api={window.electronAPI} notebookId={"+nb.id+"} lesson={1} confirmed={done} onConfirmed={()=>set(true)}/>;}createRoot(document.querySelector('main')).render(<A/>);"},bundle:true,write:false,define:{'process.env.NODE_ENV':'"production"'}});
+    `import React from 'react';import {createRoot} from 'react-dom/client';
+     import Actions from './src/renderer/src/v2/flow/SavedPptActions';import Gallery from './src/renderer/src/v2/CourseImageGallery';
+     function A(){const [done,set]=React.useState(Boolean(window.confirmed)),[tick,update]=React.useState(0),opener=React.useRef();
+       return <><Actions api={window.electronAPI} notebookId={${nb.id}} lesson={1} confirmed={done} onConfirmed={()=>set(true)}
+         reviewRevision={tick} onReview={p=>opener.current.open({...p,_lessonNumber:1})}/>
+         <Gallery api={window.electronAPI} notebookId={${nb.id}} openAtRef={opener} onClose={()=>update(v=>v+1)}/></>;}
+     createRoot(document.querySelector('main')).render(<A/>);`},bundle:true,outdir:'out',write:false,define:{'process.env.NODE_ENV':'"production"'}});
   browser = await require('playwright-core').chromium.launch({executablePath:require('../src/server/browser-shim').findChromium(),args:['--no-sandbox']});
   const tab = await browser.newPage();
   await tab.request.post(base+'/api/login',{data:{code:'teacher'}});
   await tab.route(base+'/actions-fixture',r=>r.fulfill({contentType:'text/html',body:'<main></main><script src="api-bridge.js"></script>'}));
   await tab.goto(base+'/actions-fixture');
-  await tab.addScriptTag({content:html.outputFiles[0].text});
+  const mount=()=>tab.addScriptTag({content:html.outputFiles.find(f=>f.path.endsWith('.js')).text});
+  await mount();
   const actions=[];
   tab.on('request',r=>{if(r.url().includes('/api/ipc/')) actions.push(decodeURIComponent(r.url().split('/').pop()));});
   await tab.getByRole('button',{name:'确认课件',exact:true}).click();
@@ -50,11 +57,57 @@ async function verify() {
   assert(slide.includes('观察图书标签') && slide.includes('yk-extra-image'));
   assert(!slide.includes('独立的第二节'));
   assert((await db.getArtifactById(first.id)).confirmed,'export keeps the confirmed artifact');
+  const stored=await db.getArtifactById(first.id);
+  const original=stored.content.pptPages[0];
+  const candidateFile=path.join(folder,'new-illustration.png');
+  const newBytes=await require('sharp')({create:{width:120,height:90,channels:3,background:'#ff9328'}}).png().toBuffer();
+  fs.writeFileSync(candidateFile,newBytes);
+  const {draftSourceVersion}=require('../src/main/services/course-scene-editor.service');
+  const fingerprint=require('../src/main/services/visual-world.service').worldFingerprint({});
+  const refs=(await db.getWorkflowState(nb.id)).pptExternalReferences;
+  const secondPage={...original,id:'p2',pageNumber:2,title:'第二页查找书签',extraIllustration:undefined};
+  const makeDraft=(page,target)=>{
+    const previewPage={...page,teacherLayout:{imagePlacement:'right'},...(target==='extra'?{extraIllustration:{imagePath:candidateFile}}:{imagePath:candidateFile,imageSource:'ai',needImage:true})};
+    return {...page,editDraft:{id:'draft-'+page.id,sourceVersion:draftSourceVersion(stored,page,refs,fingerprint),imageTarget:target,
+      imageReady:true,requiresImage:true,previewPage,messages:[]}};
+  };
+  const raw=[makeDraft(original,'extra'),makeDraft(secondPage,'main')];
+  const write=pages=>db.updateArtifact(first.id,{content:{...stored.content,pptPages:pages}});
+  const request={notebookId:nb.id,savedLessonNumber:1};
+  await write([raw[0],{...raw[1],editDraft:{...raw[1].editDraft,imageReady:false,order:{status:'pending'}}}]);
+  const attempt=await tab.request.post(base+'/api/ipc/v2:confirmPptStage',{data:{args:[request]}});
+  assert.match(JSON.stringify(await attempt.json()),/P2.*仍在生成/);
+  const afterFailure=await db.getArtifactById(first.id);
+  assert.equal(afterFailure.content.pptPages[0].editDraft.id,'draft-p1','no partial adoption');
+  await write(raw);
+  await tab.reload();await tab.evaluate(()=>{window.confirmed=true;});await mount();
+  await tab.getByRole('button',{name:/审阅 P1/}).waitFor();
+  await tab.getByRole('button',{name:'确认课件',exact:true}).click();
+  await tab.waitForFunction(()=>/已确认|未完成/.test(document.querySelector('[role=status]')?.innerText));
+  assert.match(await getResult(),/已确认/);
+  const adopted=await db.getArtifactById(first.id);
+  assert(adopted.confirmed);
+  assert.equal(adopted.content.pptPages[0].extraIllustration.imagePath,candidateFile);
+  assert.equal(adopted.content.pptPages[1].imagePath,candidateFile);
+  assert(adopted.content.pptPages.every(p=>!p.editDraft));
+  await tab.getByRole('button',{name:'导出PPTX 课件'}).click();
+  const link=tab.getByRole('link',{name:'下载 PPTX 文件'});await link.waitFor();
+  const file2=await tab.request.get(new URL(await link.getAttribute('href'),base).href);
+  const confirmedZip=await require('jszip').loadAsync(await file2.body());
+  for (const [n,role] of [[1,'extra'],[2,'main']]) {
+    const xml=await confirmedZip.file('ppt/slides/slide'+n+'.xml').async('string');
+    const picture=xml.match(/<p:pic>[\s\S]*?<\/p:pic>/g).find(pic=>pic.includes('yk-'+role+'-image'));
+    const id=picture.match(/r:embed="([^"]+)"/)[1];
+    const rels=await confirmedZip.file('ppt/slides/_rels/slide'+n+'.xml.rels').async('string');
+    const rel=rels.match(/<Relationship\s[^>]+>/g).find(r=>r.includes('Id="'+id+'"'));
+    const part=path.posix.join('ppt/slides',rel.match(/Target="([^"]+)"/)[1]);
+    assert.deepEqual(await confirmedZip.file(part).async('nodebuffer'),newBytes,'P'+n+' exact candidate embedded');
+  }
   assert(!actions.includes('v2:savePptStage'),'export must not submit browser pages');
   console.log('PASS real Chromium/HTTP/PG: lesson confirmed, adopted artwork exported, scoped download returns readable PPTX and confirmation survives export.');
 }
 verify().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{
   if(browser)await browser.close();
-  if(server)await new Promise(resolve=>server.close(resolve));
+  if(server)await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});
   await pg.closeAll();fs.rmSync(root,{recursive:true,force:true});
-});
+}).then(()=>process.exit(process.exitCode || 0));

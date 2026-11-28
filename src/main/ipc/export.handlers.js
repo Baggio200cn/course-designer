@@ -274,8 +274,15 @@ function register(ipcMain, getDeps) {
     const { db, exportRuntime, createTrackedArtifact, buildPptPublicationBundle } = getDeps();
     const notebookId = Number(payload.notebookId);
     if (!db) return { success: false, error: 'Database not initialized' };
+    const lessonReview = require('../services/saved-lesson-ppt.service');
+    if (payload.exportCurrentVersion !== true && payload.savedLessonNumber == null) {
+      const pending = await lessonReview.pendingReview(db,notebookId,Number(payload.exportLessonNumber));
+      if (pending.length) return lessonReview.reviewRequired(pending);
+    }
     if (payload.savedLessonNumber != null) {
-      const saved = await require('../services/saved-lesson-ppt.service').savedLessonPpt(db,notebookId,payload.savedLessonNumber);
+      const saved = await lessonReview.savedLessonPpt(db,notebookId,payload.savedLessonNumber);
+      const pending = lessonReview.pendingPages(saved.outline,payload.savedLessonNumber);
+      if (pending.length && payload.exportCurrentVersion !== true) return lessonReview.reviewRequired(pending);
       payload = {notebookId, exportLessonNumber:saved.lessonContext.lessonNumber, pptPages:saved.pages,
         pptOutline:saved.outline.content?.pptOutline, templateKey:saved.outline.content?.templateKey};
     }

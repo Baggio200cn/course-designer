@@ -67,6 +67,16 @@ function register(ipcMain, getDeps) {
     return require('../../services/notebook-slim.service').slimResult(await v2Runtime.getPptStageData(notebookId));   // 2026-09-08 瘦身：素材全文不随 stage data 出去
   });
 
+  ipcMain.handle('v2:pendingPptPageReviews', async (_event,payload={}) => {
+    const {db} = getDeps();
+    const notebookId=Number(payload.notebookId), lesson=Number(payload.lessonNumber);
+    if (!(Number.isSafeInteger(notebookId) && notebookId>0 && Number.isSafeInteger(lesson) && lesson>0)) {
+      throw Error('请选择要查看的课程和课次。');
+    }
+    const pendingPages=await require('../../services/saved-lesson-ppt.service').pendingReview(db,notebookId,lesson);
+    return {success:true,data:{pendingPages}};
+  });
+
   ipcMain.handle('v2:savePptStage', async (event, payload = {}) => {
     const { v2Runtime } = getDeps();
     // Phase-6 M2.2：IPC 来源即用户操作，注入 _userInitiated 让 runtime 自动加锁
@@ -75,7 +85,14 @@ function register(ipcMain, getDeps) {
   });
 
   ipcMain.handle('v2:confirmPptStage', async (event, payload = {}) => {
-    const { v2Runtime } = getDeps();
+    const {db,v2Runtime} = getDeps();
+    const review = require('../../services/saved-lesson-ppt.service');
+    const pending = await review.pendingReview(db,Number(payload.notebookId),payload.savedLessonNumber || payload.lessonContext?.lessonNumber);
+    if (pending.length && !payload.savedLessonNumber) {
+      const lesson=Number(payload.lessonContext?.lessonNumber);
+      if (!lesson || event?.__internal) return review.reviewRequired(pending);
+      payload={...payload,savedLessonNumber:lesson};
+    }
     return v2Runtime.confirmPptStage({ ...payload, _userInitiated: true,
       reviewedPptScope: event?.__internal === true ? event.cwcReviewedPptScope : undefined });
   });
