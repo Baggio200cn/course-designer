@@ -11,7 +11,7 @@ const newest = (a,b) => new Date(b.updatedAt||b.createdAt||0)-new Date(a.updated
 function samplePageEvidence(page) {
   const fields=['id','pageNumber','pageType','title','subtitle','summary','keyContent','visualSourceContent','dataPoint','caseExample',
     'interactionPrompt','diagram','table','chart','layoutType','themeMode','backgroundColor','accentColor','textColor','needImage',
-    'imagePrompt','imagePath','imageUrl','imageCaption','imageSource','cutoutMode','cutoutImagePath','compositeImagePath','imageVersion','imageHash'];
+    'imagePrompt','imagePath','imageUrl','imageCaption','imageSource','cutoutMode','cutoutImagePath','compositeImagePath','imageVersion','imageHash','teacherLayout','extraIllustration'];
   const visible=Object.fromEntries(fields.filter(key=>page[key]!==undefined).map(key=>[key,page[key]]));
   const r=page.visualReview || {};
   // Review timestamps, receipts, confirmations and batch decisions do not change

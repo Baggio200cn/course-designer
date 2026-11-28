@@ -235,17 +235,18 @@ class ImageGeneratorService {
           // 2026-08-11 模仿强度增强（老师方案A配套）→ 2026-08-14 内容隔离升级：
           //   老师实测"严格参照"导致内容泄漏——参考图里的 MEMORY ENGINE 装置、数据面板、
           //   英文标题被原样搬进厨房场景。风格迁移必须与内容隔离：只学画法，不搬物体。
-          body.prompt += '\n画风参照参考图：只学习其线条、配色、笔触与质感。'
+          body.prompt += referenceImage.purpose==='edit' ? '\n以输入原图为编辑对象，保留老师没有要求修改的对象、画风和构图。' : '\n画风参照参考图：只学习其线条、配色、笔触与质感。'
             + '但画面内容只能来自上文的场景描述——严禁把参考图中的任何物体、装置、图标、'
             + '文字、标题、数据面板搬进画面；参考图里出现的文字元素一律不得出现在生成图中。';
         } catch (refErr) {
+          if (referenceImage.purpose==='edit') throw refErr;
           console.warn('[image-gen] 参考图读取失败，回退纯文生图：' + refErr.message);
         }
       }
       try {
         response = await postJson(`${baseURL}/images/generations`, apiKey, body, 0, provider);
       } catch (imgErr) {
-        if (refDataUri && /\b400\b/.test(String(imgErr.message)) && /(?:unsupported|not supported|不支持).{0,30}(?:reference|image|参考图)|(?:reference|image|参考图).{0,30}(?:unsupported|not supported|不支持)/i.test(String(imgErr.message))) {
+        if (referenceImage?.purpose!=='edit' && refDataUri && /\b400\b/.test(String(imgErr.message)) && /(?:unsupported|not supported|不支持).{0,30}(?:reference|image|参考图)|(?:reference|image|参考图).{0,30}(?:unsupported|not supported|不支持)/i.test(String(imgErr.message))) {
           console.warn('[image-gen] 带参考图请求失败（' + String(imgErr.message || '').slice(0, 120)
             + '），去掉参考图回退纯文生图重试一次');
           delete body.image;

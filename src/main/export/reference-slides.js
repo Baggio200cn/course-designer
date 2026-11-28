@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 const fs = require('fs');
 const themeTools = require('../../shared/reference-theme');
 const sp = require('../../shared/slide-point-plan');
@@ -12,6 +12,10 @@ async function addReferenceSlides(pptx, pages, theme, log = []) {
   const margin = 13.333 * theme.marginPercent / 100;
   const verticalMargin = 7.5 * theme.marginPercent / 100;
   for (const page of pages) {
+    if (page.teacherLayout || page.extraIllustration) {
+      await require('./teacher-layout-slide').addTeacherLayoutSlides(pptx,page,theme,style,log);
+      continue;
+    }
     const animation = page.animatedImagePath === page.imagePath ? page.animatedImagePath : '';
     const path = String(animation || page.cutoutImagePath || page.imagePath || '');
     const hasImage = path && fs.existsSync(path);

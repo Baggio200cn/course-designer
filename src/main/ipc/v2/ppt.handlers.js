@@ -524,7 +524,7 @@ function register(ipcMain, getDeps) {
       }
       if (payload.courseGalleryAction) {
         const {editCourseImage} = require('../../services/course-scene-editor.service');
-        const result = await editCourseImage(db, payload, p => getDeps().v2Runtime.generatePptPageCandidates(p));
+        const result = await editCourseImage(db, payload, p => getDeps().v2Runtime.generatePptPageCandidates(p), text => event?.__job?.setProgress?.({text}));
         return {success:true, data:result};
       }
       if (!lessons.length) return { success:false, error:'缺 lessons' };
