@@ -8,8 +8,8 @@ const sections = [
 ];
 const advisory = /只(?:是)?(?:讨论|聊聊|问问|分析|给建议)|你觉得|你认为|你怎么看|怎么样|要不要|是否|能否|可否|如何修改|怎么改|合适吗|好不好|如果.*(?:改|写)|(?:改|写|做).{0,24}会怎样/;
 const hold = /(?:先别|暂不|不要|不用|不必|请勿|别|不)(?:先|直接|实际|动手|真的|替我|帮我)?(?:动稿|改稿|修改|动笔|改|写入|保存|更新|生成|写|做|动)/;
-const directive = /^(?:(?:现在|先|请你|请|帮我|替我|麻烦|那就|再|只需要|只要|只|仅|一起|直接|给我|为我)\s*)*(?:第[一二三四五六七八九十零\d]+(?:个)?镜|改|把|将|替换|调整|重写|重做|写|生成|制作|补|整理|整合|采用|使用|用|基于|根据|按|结合|完善|缩短|压缩|扩写)/;
-const action = /改|调整|替换|写|缩短|压缩|生成|整理|整合|制作|重做|完善/;
+const directive = /^(?:(?:现在|先|请你|请|帮我|替我|麻烦|那就|再|只需要|只要|只|仅|一起|直接|给我|为我)\s*)*(?:第[一二三四五六七八九十零\d]+(?:个)?镜|全片|整段口播|全部口播|每(?:一|个)?镜|各(?:个)?镜|逐镜|口播|修改|改|把|将|替换|调整|重写|重做|写|生成|制作|补|整理|整合|采用|使用|用|基于|根据|按|结合|完善|优化|润色|精简|缩短|压缩|扩写)/;
+const action = /改|调整|替换|写|缩短|压缩|生成|整理|整合|制作|重做|完善|优化|润色|精简/;
 const pack = /(?:整理|生成|写|制作|整合|重做|重写|完善)(?:为|成|出|一|个|份|套|版|完整|全套|的|本节|本课|[0-9]+秒|分钟|教师|口播|微课)*(?:制作包|完整包|片头包|完整方案|整套片头)|(?:生成|制作|重做).{0,8}[0-9]+秒片头(?!的)/;
 const shotNumber = /(?:第\s*([一二三四五六七八九十零\d]+)\s*(?:个)?\s*镜(?:头)?|镜头\s*([一二三四五六七八九十零\d]+))/g;
 const decision = (route, scope = null) => ({route, scope, writable: Boolean(scope || route === 'package')});
@@ -42,8 +42,26 @@ function turnPolicy(message, draft, mode, choices) {
     const lookup = /讲稿|课件|教学设计|资料/.test(plain) && /有吗|有哪些|有没有|确认了|能看到|在吗|齐了吗/.test(plain);
     return decision(lookup ? 'source_lookup' : 'discussion');
   }
-  const matches = [...command.matchAll(shotNumber)].map(m => m[1] || m[2]);
+  const targets=clauses.filter(c=>!hold.test(c) && !/^(?:保留|保持)|不变$/.test(c)).join('，');
+  const matches = [...targets.matchAll(shotNumber)].map(m => m[1] || m[2]);
   const section = sections.find(([, re]) => re.test(command))?.[0];
+  const ids = [...new Set(matches.map(n => Number(n) || numerals.indexOf(n)))];
+  const partOfPack = /(?:制作包|片头包|整包)(?:中|里)?的?(?:口播|台词|旁白|画面|分镜|提示词|标题)/.test(command);
+  const spoken = /口播|旁白|台词/;
+  const requestedNarration = clauses.some(c=>spoken.test(c) && !hold.test(c) && !/^保留/.test(c));
+  const globallyWorded = /全片|全部(?:的)?(?:镜头|口播)|所有(?:的)?镜头|每(?:一|个|一个)?镜|逐镜|各(?:个)?镜/.test(targets) ||
+    /每句/.test(targets) && /^(?:请|帮我|麻烦|你|直接|先|把|将|本节|本片|这段|整个|的|教师|老师|片头包)*(?:口播|台词|旁白)(?:都|全部|整体|重新|再|稍微)*(?:改|调整|压缩|润色)/.test(targets);
+  const wholeNarration = globallyWorded && !/(?:只|仅)(?:把|将|要|需|改|修改|限)?第/.test(targets);
+  const narrationOnly = requestedNarration && !/第一句|首句|末句|最后一句|第.{1,3}个字/.test(command) &&
+    !clauses.some(c => !hold.test(c) && !/保留|不变|保持|不动/.test(c) && /画面|提示词|字幕|时长/.test(c) && action.test(c));
+  if (draft.plan && narrationOnly && (!pack.test(command) || partOfPack) && !/(?:除|跳过|略过|除了|以外)|第[一二三四五六七八九十零\d]+[至到、\-~]/.test(plain) &&
+      !clauses.some(c=>(hold.test(c) || /保留|不变/.test(c)) && !/时长|画面|顺序|数量/.test(c) &&
+        (spoken.test(c) || /镜头|第.{1,3}镜/.test(c))) &&
+      (wholeNarration || ids.length>1 || (!ids.length && !/开头|首镜|末镜|结尾|最后一镜|第一段|其中|某[一几]|这[一几]镜|那[一几]镜|第.{1,3}句|[头前后末]\s*[两三四五\d]+\s*镜/.test(plain)))) {
+    if (ids.some(id=>!draft.plan.shots.some(s=>s.id===id))) return decision('clarify');
+    const shotIds=!wholeNarration && ids.length ? ids : draft.plan.shots.map(s=>s.id);
+    return decision('narrations',{tool:'patch_narrations',shotIds});
+  }
   if (matches.length) {
     const id = Number(matches[0]) || numerals.indexOf(matches[0]);
     const field = { narration:'narration', prompts:'prompt', storyboard:'visual' }[section];
@@ -51,7 +69,6 @@ function turnPolicy(message, draft, mode, choices) {
       /第一句|末句|最后一句|第.{1,3}个字/.test(command)) return decision('clarify');
     return decision('shot', { tool:draft.plan ? 'patch_plan' : 'write_shot', shotId:id, field });
   }
-  const partOfPack = /(?:制作包|片头包|整包)(?:中|里)?的?(?:口播|台词|旁白|画面|分镜|提示词|标题)/.test(command);
   if (pack.test(command) && !partOfPack) {
     const preservePack = clauses.some(c => hold.test(c) && /整包|制作包|整套|方案/.test(c));
     return decision(preservePack ? 'clarify' : 'package');

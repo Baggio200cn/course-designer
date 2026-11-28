@@ -35,6 +35,7 @@ const tools = [
       shots: { type: 'array', minItems: 2, maxItems: 15, items: { type: 'object', properties: { seconds: { type: 'integer' }, method: str('制作方式', { enum: ['teacher', 'slide', 'ai', 'jojo'] }), visual: str('画面'), narration: str('口播'), prompt: str('AI或JOJO需提示词，其余空串'), sources: { type: 'array', items: { type: 'string' } }, review: str('专业核对事项') }, required: ['seconds', 'method', 'visual', 'narration', 'sources', 'review'], additionalProperties: false } } }, required: ['title', 'goal', 'shots'], additionalProperties: false },
     evidence: { type: 'array', items: { type: 'object', properties: { sourceId: str('来源ID'), evidenceId: str('从本来源 read_source 返回的 evidenceOptions 原样选择一个编号，服务端据此写入对应原文') }, required: ['sourceId', 'evidenceId'], additionalProperties: false } }
   }, ['plan', 'evidence']),
+  def('patch_narrations','逐镜填写老师指定范围内的新口播。每镜一条，保留时长和画面。',{revisions:{type:'array',items:{type:'object',properties:{shotId:{type:'integer'},text:str('本镜完整口播')},required:['shotId','text'],additionalProperties:false}}},['revisions']),
   def('patch_plan', '仅修改当前完整包的一个字段，保留其他镜头；oldText必须匹配现有内容', {
     shotId: { type: 'integer', description: '镜头编号；标题/教学用途时不填' }, field: str('字段', { enum: ['title', 'goal', 'narration', 'visual', 'prompt', 'review'] }), oldText: str('待替换字段原文'), text: str('字段最新文字')
   }, ['field', 'oldText', 'text']),
@@ -97,7 +98,7 @@ function createTools({ state, durationSec, draft, preferences, teacherMessages, 
   const bound = scope ? Object.fromEntries(Object.entries(scope).filter(([key]) => key !== 'tool')) : {};
   if (scope?.tool === 'patch_plan') bound.oldText = draft.plan.shots.find(s=>s.id===scope.shotId)[scope.field];
   const availableTools = () => tools.filter(t=>canUse(t.function.name)).map(t=>{
-    if (t.function.name !== scope?.tool) return t;
+    if (t.function.name !== scope?.tool || scope.tool === 'patch_narrations') return t;
     return def(scope.tool, '写入老师本轮指定的位置。仅提供新的文字，位置和原文已由系统绑定。', {text:str('老师要求的新文字')}, ['text']);
   });
   const diff = [];
@@ -250,6 +251,28 @@ function createTools({ state, durationSec, draft, preferences, teacherMessages, 
         fitNarration(plan.shots);
         if (draft.shotDrafts) draft.adoptedShots=Object.fromEntries(Object.entries(draft.shotDrafts).filter(([,s])=>Object.keys(s.adopted||{}).length));
         draft.plan = plan; draft.sections = planSections(plan); draft.evidence = evidence; delete draft.pendingShot; delete draft.shotDrafts; noteChange('完整制作包'); return check();
+      }
+      case 'patch_narrations': {
+        const ids=scope.shotIds, rows=a.revisions;
+        if (!Array.isArray(rows) || rows.length!==ids.length || new Set(rows.map(r=>r?.shotId)).size!==ids.length ||
+            rows.some(r=>!ids.includes(r?.shotId) || Object.keys(r).some(k=>!['shotId','text'].includes(k)))) throw Error('请按指定镜头各提供一条口播：'+ids.join('、'));
+        const copy=structuredClone(draft.plan), changed=[];
+        for (const row of rows) {
+          const shot=copy.shots.find(s=>s.id===row.shotId);
+          const text=checked(row.text,3000,'口播');
+          checkDemoNumbers(text);
+          if (text!==shot.narration) changed.push({id:shot.id,before:shot.narration,after:text});
+          shot.narration=text;
+        }
+        const valid=validatePlan(copy,state,copy.durationSec);
+        if (changed.length) {
+          draft.plan=valid; draft.sections=planSections(valid);
+          for (const c of changed) {
+            if(draft.adoptedShots?.[c.id]?.adopted) delete draft.adoptedShots[c.id].adopted.narration;
+            noteChange('第'+c.id+'镜口播',c.before,c.after);
+          }
+        }
+        writeHandled=true; return check();
       }
       case 'patch_plan': {
         if (!draft.plan) throw Error('尚无完整包，请使用write_section编辑局部草稿');

@@ -7,7 +7,7 @@ const {build}=require('esbuild'),{chromium}=require('playwright-core');
  import React,{useState} from 'react';import{createRoot}from'react-dom/client';
  import Stage from './src/renderer/src/v2/MicroVideoStage';
  function Root(){const[n,setN]=useState(1);return <><button onClick={()=>setN(2)}>切换第2节</button><Stage notebookId={7} lessonNumber={n} courseName="浏览器测试课" onSelectLesson={setN} onSaved={()=>window.applied++}/></>}
- createRoot(document.getElementById('root')).render(<React.StrictMode><Root/></React.StrictMode>);`,resolveDir:path.resolve(__dirname,'..'),loader:'jsx'},bundle:true,write:false,loader:{'.webp':'dataurl','.css':'empty'},define:{'process.env.NODE_ENV':'"development"'}});
+ createRoot(document.getElementById('root')).render(<React.StrictMode><Root/></React.StrictMode>);`,resolveDir:path.resolve(__dirname,'..'),loader:'jsx'},bundle:true,write:false,loader:{'.png':'dataurl','.webp':'dataurl','.css':'empty'},define:{'process.env.NODE_ENV':'"development"'}});
  const browser=await chromium.launch({executablePath:require('../src/server/browser-shim').findChromium(),headless:true});
  try{
  const ctx=await browser.newContext({viewport:{width:1400,height:850},acceptDownloads:true}),errors=[];
