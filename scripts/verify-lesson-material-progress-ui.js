@@ -9,13 +9,14 @@ async function main(){
     import Matrix from './src/renderer/src/v2/flow/LessonBatchMatrix.jsx';
     const get=()=>fetch('/job').then(r=>r.json());
     const api={batchRunStatusV2:get,batchRunStartV2:p=>fetch('/submit',{method:'POST',body:JSON.stringify(p)}).then(r=>r.json())};
-    window.opened=[];
-    createRoot(document.querySelector('main')).render(<Matrix api={api} notebookId={7} onOpenCourseware={(lesson,mode)=>window.opened.push([lesson,mode])}/>);
+    window.opened=[];window.openedLectures=[];
+    createRoot(document.querySelector('main')).render(<Matrix api={api} notebookId={7} onOpenCourseware={(lesson,mode)=>window.opened.push([lesson,mode])} onOpenLecture={lesson=>window.openedLectures.push(lesson)}/>);
   `},bundle:true,write:false,define:{'process.env.NODE_ENV':'"production"'}});
   const browser=await chromium.launch({executablePath:require('../src/server/browser-shim').findChromium(),headless:true});
   try{
     const page=await browser.newPage(), submissions=[];
-    const rowCells=n=>({lessonNumber:n,topic:'测试课',cells:[{lessonNumber:n,stage:'ppt',state:'ready',reason:'可制作',sourceVersion:'r1'}]});
+    const rowCells=n=>({lessonNumber:n,topic:'测试课',cells:[{lessonNumber:n,stage:'ppt',state:'ready',reason:'可制作',sourceVersion:'r1'},
+      {lessonNumber:n,stage:'lecture',state:'waiting',reason:'待确认课件',sourceVersion:'lecture-r1'}]});
     const now=new Date().toISOString(),data={rows:[rowCells(1),rowCells(2)],cells:{},status:'queued',runId:1917,total:2,
       counts:{completed:0,queued:2},createdAt:new Date(Date.now()-75000).toISOString(),serverNow:now};
     for(let n=1;n<=2;n++)data.cells[n+':ppt']={state:'queued',reason:'已排队'};
@@ -47,11 +48,23 @@ async function main(){
     await second.getByText('已确认',{exact:true}).waitFor();
     await second.getByRole('button',{name:'预览课件'}).click();
     assert.deepEqual(await page.evaluate(()=>window.opened.at(-1)),[2,'preview']);
+    assert.equal(await page.getByRole('button',{name:'打开讲稿'}).count(),0,'没有讲稿的课次不能显示空入口');
+    Object.assign(data.rows[1].cells[1],{state:'draft',reason:'已有草稿，待审核'});
+    await page.getByRole('button',{name:'刷新进度'}).click();
+    await second.getByRole('button',{name:'打开讲稿'}).click();
+    assert.deepEqual(await page.evaluate(()=>window.openedLectures),[2]);
+    await page.reload();
+    await page.getByRole('row').filter({hasText:'第2节'}).getByRole('button',{name:'打开讲稿'}).click();
+    assert.deepEqual(await page.evaluate(()=>window.openedLectures),[2],'刷新后仍能打开对应草稿');
+    Object.assign(data.rows[1].cells[1],{state:'confirmed',reason:'已确认'});
+    await page.getByRole('button',{name:'刷新进度'}).click();
+    await page.getByRole('row').filter({hasText:'第2节'}).getByRole('button',{name:'打开讲稿'}).click();
+    assert.deepEqual(await page.evaluate(()=>window.openedLectures),[2,2],'已确认稿同样进入对应课次');
     assert.equal(await page.getByRole('button',{name:'重试此项'}).count(),1);
     await page.getByRole('button',{name:'重试此项'}).click();
     await page.waitForFunction(()=>!!document.querySelector('table'));
     assert.deepEqual(submissions[0].selection,[{lessonNumber:1,stage:'ppt',sourceVersion:'r1'}]);
-    console.log('PASS Chromium: queued/running, refresh, elapsed, mixed terminal, single retry');
+    console.log('PASS Chromium: queued/running, refresh, elapsed, mixed terminal, single retry, draft/confirmed lecture opens exact lesson after refresh');
   }finally{await browser.close();}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

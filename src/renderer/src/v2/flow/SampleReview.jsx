@@ -64,6 +64,13 @@ function MaterialsWorkspace({ api, flow, act, busy, workbench, onRefresh }) {
     setEntry(view);
     setBatch(null);
   }
+  function openLecture(number) {
+    setLesson(Number(number));
+    setStage('lecture');
+    setEntry(null);
+    setBatch(null);
+    reload();
+  }
   const active = rows.find(row => Number(row.lessonNumber) === lesson);
   const title = materials.find(([key]) => key === stage)[1];
   const ready = sp?.tab === 'lesson' && sp.product === stage && !sp.hostFallback && Number(sp.lesson) === lesson;
@@ -83,8 +90,8 @@ function MaterialsWorkspace({ api, flow, act, busy, workbench, onRefresh }) {
   const actions = sp?.actions || {};
   const preview = <div data-testid="material-result">
     <h3>第 {lesson} 节 · {title}</h3>
-    {ready ? <MaterialGalleryContext.Provider value={galleryControls}><MaterialEntryContext.Provider value={currentEntry}>{workbench.stageNodes}</MaterialEntryContext.Provider></MaterialGalleryContext.Provider> : <p>{eligible ? '可在制作清单中查看本项的制作条件和进度。' : '请先确认本节教学设计。'}</p>}
-    {ready && <div className="flow-material-actions">
+    {ready ? <MaterialGalleryContext.Provider value={galleryControls}><MaterialEntryContext.Provider key={flow.notebookId + ':' + lesson + ':' + stage} value={stage === 'lecture' ? 'lecture-conversation' : currentEntry}>{workbench.stageNodes}</MaterialEntryContext.Provider></MaterialGalleryContext.Provider> : <p>{eligible ? '可在制作清单中查看本项的制作条件和进度。' : '请先确认本节教学设计。'}</p>}
+    {ready && stage !== 'lecture' && <div className="flow-material-actions">
       {stage === 'ppt' ? <SavedPptActions key={flow.notebookId + ':' + lesson} api={api} notebookId={flow.notebookId} lesson={lesson} confirmed={active?.products?.ppt === 'done'} busy={busy || sp.busy} onConfirmed={reload} reviewRevision={reviewRevision} onReview={p=>gallery.current?.open({...p,_lessonNumber:lesson})}/> : <>
       {actions.confirm && <button type="button" disabled={busy || sp.busy || !actions.canConfirm} onClick={actions.confirm}>{actions.confirmLabel || '确认本项'}</button>}
       {actions.exportWord && <button type="button" disabled={busy || sp.busy} onClick={actions.exportWord}>导出{actions.exportLabel}</button>}
@@ -101,12 +108,12 @@ function MaterialsWorkspace({ api, flow, act, busy, workbench, onRefresh }) {
     </div>
     <nav className="flow-material-actions" aria-label="课次材料">{materials.map(([key,label]) =>
       <button type="button" key={key} aria-pressed={stage === key} onClick={() => { setStage(key); setEntry(null); setBatch(null); }}>{label}</button>)}</nav>
-    {batch ? <LessonBatchMatrix api={api} notebookId={flow.notebookId} rows={rows} {...batch} onClose={() => setBatch(null)} onSaved={reload} onOpenCourseware={openCourseware}/> : <>
+    {batch ? <LessonBatchMatrix api={api} notebookId={flow.notebookId} rows={rows} {...batch} onClose={() => setBatch(null)} onSaved={reload} onOpenCourseware={openCourseware} onOpenLecture={openLecture}/> : <>
       {hasCourseware ? <nav className="flow-material-actions" aria-label="本节课件操作">
         {[['preview','预览课件'],['edit','修改文稿'],['visual','审样与配图']].map(([key,label]) =>
           <button type="button" key={key} aria-pressed={currentEntry === key} onClick={() => setEntry(key)}>{label}</button>)}
-      </nav> : <button type="button" disabled={!eligible || busy} onClick={() => setBatch({initialSelection:[{lessonNumber:lesson,stage}]})}>制作本节{title}</button>}
-      {currentEntry === 'preview' || currentEntry === 'visual' || (stage === 'video' && ready) ? preview :
+      </nav> : stage === 'lecture' ? null : <button type="button" disabled={!eligible || busy} onClick={() => setBatch({initialSelection:[{lessonNumber:lesson,stage}]})}>制作本节{title}</button>}
+      {stage === 'lecture' || currentEntry === 'preview' || currentEntry === 'visual' || (stage === 'video' && ready) ? preview :
         <RevisionReview key={lesson + ':' + stage} embedded lessonTranscript={currentEntry === 'edit'} api={api} notebookId={flow.notebookId} stage={stage} lessonNumber={lesson} onSaved={reload} refreshToken={ready ? sp.revisionReview?.refreshToken : undefined}>
           {currentEntry === 'edit' ? null : preview}
         </RevisionReview>}

@@ -23,6 +23,8 @@ import BatchReviewPanel from './BatchReviewPanel';   // 2026-08-20 ②批量复�
 import StageSection from './StageSection';
 import TextbookCoveragePanel from './TextbookCoveragePanel';   // 2026-08-06：教材支撑度审计（方案 A · L0-L3）
 import LecturePreparationPanel from './LecturePreparationPanel';
+import MaterialEntryContext from './flow/material-entry-context';
+import LectureConversationWorkspace from './LectureConversationWorkspace';
 import LectureChatPanel from './LectureChatPanel';   // v4.3.0 D6.3
 // v4.3.3 新版 · 预览全屏（讲稿正式稿大屏阅读模式）
 import { PreviewFullscreen, PreviewFullscreenToggle } from './PreviewFullscreen';
@@ -195,6 +197,7 @@ export default function LectureStage({
 }) {
   // ── 节课列表 + 当前编辑节课 ─────────────────────────────────────
   // v4.3.3 新版：讲稿最大化预览
+  const conversationView = React.useContext(MaterialEntryContext) === 'lecture-conversation';
   const [lecturePreviewFs, setLecturePreviewFs] = useState(false);
   // 2026-08-10 老师反馈「AI辅助对话框被挤在右边，不能完全预览」：常驻右栏三列加起来超过窗宽，
   //   对话框被顶出屏外。改为默认收起的悬浮抽屉——不占版面，点「AI 改稿」按钮从右侧浮出。
@@ -738,14 +741,16 @@ export default function LectureStage({
   //   ③ 导出同理先自动保存；空稿导出只有封面 → 导出前显式拦截提示。
   const [finalizeTip, setFinalizeTip] = useState(null);   // { type:'ok'|'err'|'busy', text }
   const ensureSavedBeforeFinalize = async (reason) => {
-    const saveRes = await autoSaveDraft(lessonForm, reason);
+    if (conversationView && lessonForm.finalScript) return {success:true, data:{sourceBinding:lessonForm.sourceBinding}};
+    const snapshot = conversationView ? { ...lessonForm, finalScript:lessonForm.draftScript } : lessonForm;
+    const saveRes = await autoSaveDraft(snapshot, reason);
     if (!saveRes?.success) {
       setFinalizeTip({ type: 'err', text: `⚠ 自动保存失败：${saveRes?.error || '未知'}——已中止，请先排查再${reason}` });
       return false;
     }
     return saveRes;
   };
-  const hasFinalScript = Boolean(String(lessonForm.finalScript || '').trim());
+  const hasFinalScript = Boolean(String(lessonForm.finalScript || (conversationView && lessonForm.draftScript) || '').trim());
   const canConfirm = Boolean(currentLessonId) && hasFinalScript && !loading && !lessonLoadError
     && saveStatus?.type !== 'busy' && saveStatus?.type !== 'err';
   const onConfirm = async () => {
@@ -759,12 +764,17 @@ export default function LectureStage({
     const saved = await ensureSavedBeforeFinalize('确认');
     if (!saved) return;
     const binding = saved.data?.sourceBinding;
-    const confirmPayload = { lessonId: currentLessonId };
+    const confirmPayload = { lessonId: currentLessonId, notebookId:selectedNotebookId, expectedRevision:conversationView ? binding?.artifactRevision : undefined };
     let res = await api.lessonConfirmV2(confirmPayload);
-    if (!res?.success && res?.code === 'LECTURE_SOURCE_CHANGED' && binding?.artifactRevision && lecturePreparation?.sourceFingerprint) {
+    let preparation = lecturePreparation;
+    if (!res?.success && res?.code === 'LECTURE_SOURCE_CHANGED' && conversationView && !preparation && api.lecturePrepareV2) {
+      const result = await api.lecturePrepareV2({notebookId:selectedNotebookId, lessonNumber:lessonForm.lessonNumber});
+      if (result?.success) preparation = result.data;
+    }
+    if (!res?.success && res?.code === 'LECTURE_SOURCE_CHANGED' && binding?.artifactRevision && preparation?.sourceFingerprint) {
       const go = window.confirm('课件或素材已更新。您是否已核对这篇讲稿的事实、知识点、案例和方法完整展开，讲述顺序连贯，并同意采用当前依据？不要求一页课件对应一个讲稿标题。');
       if (!go) { setFinalizeTip({ type: 'err', text: '请核对最新素材预审与正式稿后再确认。' }); return; }
-      confirmPayload.reviewedSource = { lectureRevision: binding.artifactRevision, sourceFingerprint: lecturePreparation.sourceFingerprint, contentCoverageReviewed: true };
+      confirmPayload.reviewedSource = { lectureRevision: binding.artifactRevision, sourceFingerprint: preparation.sourceFingerprint, contentCoverageReviewed: true };
       res = await api.lessonConfirmV2(confirmPayload);
     }
     // v4.8 第③批（Codex P0-3）：未经 AI 审核的稿子，确认前老师要知情——不再静默过
@@ -774,7 +784,9 @@ export default function LectureStage({
       res = await api.lessonConfirmV2({ ...confirmPayload, acknowledgeSkippedReview: true });
     }
     if (!res?.success) { setFinalizeTip({ type: 'err', text: `确认失败：${res?.error || '未知'}` }); return; }
+    if (conversationView) await loadLesson(currentLessonId);
     await refreshLessons();
+    onArtifactsRefresh?.();
     setFinalizeTip({ type: 'ok', text: '✅ 已保存并确认本节讲稿（下游测验/视频/报告可引用了）' });
     setAssistantStatus('✅ 本节讲稿已确认');
   };
@@ -787,7 +799,7 @@ export default function LectureStage({
     }
     setFinalizeTip({ type: 'busy', text: '正在保存并导出 Word…' });
     if (!(await ensureSavedBeforeFinalize('导出'))) return;
-    const res = await api.lessonExportWordV2({ lessonId: currentLessonId });
+    const res = await api.lessonExportWordV2({ lessonId: currentLessonId, ...(conversationView ? { notebookId:selectedNotebookId, requireConfirmed:true, expectedRevision:lessonForm.sourceBinding?.artifactRevision } : {}) });
     if (res?.cancelled) { setFinalizeTip({ type: 'ok', text: '已取消导出' }); return; }
     if (!res?.success) { setFinalizeTip({ type: 'err', text: `导出失败：${res?.error || '未知'}` }); return; }
     setFinalizeTip({ type: 'ok', text: `✅ 已导出：${res.data?.filePath || ''}` });
@@ -842,22 +854,27 @@ export default function LectureStage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preferredLessonNumber, lessons]);
   // 批 4：外壳的「让 AI 改」——与 LectureChatPanel 同一通道，改完立即自动保存
-  const wbChatPatch = async (instruction) => {
+  const wbChatPatch = async (instruction, history = [], mode = 'edit') => {
     const currentScript = lessonForm.finalScript || lessonForm.draftScript || '';
     if (!currentLessonId || !currentScript) throw new Error('这一节还没有讲稿正文，先生成或导入');
     const res = await api.lessonChatPatchV2({
       notebookId: selectedNotebookId,
       lessonMeta: { lessonNumber: lessonForm.lessonNumber, topic: lessonForm.topic, chapter: lessonForm.chapter, theoryHours: lessonForm.theoryHours, practiceHours: lessonForm.practiceHours, weekRange: lessonForm.weekRange },
-      currentScript, instruction, attachments: [], sourceBinding:lessonForm.sourceBinding,
+      currentScript, instruction, history, mode, attachments: [], sourceBinding:lessonForm.sourceBinding,
     });
     if (!res?.success) throw new Error(res?.error || 'AI 改稿失败');
+    if (mode === 'question') return res.data.reply;
     const newScript = String(res.data?.newScript || '');
     if (newScript.length < 200) throw new Error('AI 返回的讲稿过短，未采用');
     const nextForm = { ...lessonForm, finalScript: newScript, _patchSourceBinding:res.data?.sourceBinding, qualityMeta:res.data?.qualityMeta||{reviewSkipped:true,reviewSkipReason:'对话修订后需教师重新审阅'} };
-    setLessonForm(nextForm); setFormStamp((x) => x + 1);
     const saved = await autoSaveDraft(nextForm, 'AI 改稿');
-    if (!saved?.success) throw new Error(`AI 修改已显示但未保存：${saved?.error || '保存失败'}，请保留正文并重试。`);
-    return `已按「${instruction}」改好并自动保存，看一眼没问题就点「确认」。`;
+    const sameLesson = selectionRef.current.notebookId === selectedNotebookId && selectionRef.current.lessonNumber === preferredLessonNumber;
+    if (saved?.success && sameLesson) {
+      setLessonForm({ ...nextForm, confirmed:false, _patchSourceBinding:null, sourceBinding:saved.data?.sourceBinding });
+      setFormStamp((x) => x + 1);
+    }
+    if (!saved?.success) throw new Error(`本次修改未保存：${saved?.error || '保存失败'}，请核对最新稿后重试。`);
+    return '修改已保存，右侧已更新本节讲稿全文。';
   };
   // 批量源 = 已确认 PPT（携带 lessonMeta）；done 取已确认讲稿；按节去重（取最新 PPT）
   const _batchLessons = (() => {
@@ -875,7 +892,7 @@ export default function LectureStage({
       const existing = (lessons || []).find((l) => Number(l.lessonNumber) === ln);
       return {
         lessonNumber: ln, topic: m.topic || p.title || '', _meta: m,
-        _existingId: existing?.id || null, done: !!(existing && existing.confirmed),
+        pptConfirmed: Boolean(p.confirmed), _existingId: existing?.id || null, done: !!(existing && existing.confirmed),
       };
     }).sort((a, b) => a.lessonNumber - b.lessonNumber);
   })();
@@ -897,6 +914,30 @@ export default function LectureStage({
     });
   });
 
+  if (conversationView) {
+    const number = Number(preferredLessonNumber || lessonForm.lessonNumber);
+    const selected = _batchLessons.find(row => Number(row.lessonNumber) === number);
+    const showingCurrent = number === Number(lessonForm.lessonNumber);
+    const body = showingCurrent ? lessonForm.finalScript || lessonForm.draftScript || '' : '';
+    return <LectureConversationWorkspace key={selectedNotebookId + ':' + number}
+      title={'第 ' + number + ' 节 · ' + ((showingCurrent && lessonForm.topic) || selected?.topic || '课堂讲稿')}
+      script={body} renderScript={readableLecture} confirmed={showingCurrent && Boolean(lessonForm.confirmed)}
+      loading={loading} busy={busy || genBusy} canGenerate={Boolean(selected?.pptConfirmed) && !lessonLoadError}
+      quality={showingCurrent ? lessonForm.qualityMeta : null}
+      message={lessonLoadError || pptLoadError || finalizeTip?.text || (saveStatus?.type === 'err' ? saveStatus.text : '')}
+      canConfirm={showingCurrent && canConfirm}
+      onGenerate={async () => {
+        const result = await generateOneLecture(selected);
+        setReviewToken(value => value + 1);
+        if (!result?.ok) throw new Error(result?.error || '讲稿未生成');
+        await refreshLessons();
+        onArtifactsRefresh?.();
+      }}
+      onTurn={(mode, instruction, history) => { setFinalizeTip(null); return wbChatPatch(instruction, history, mode); }}
+      onConfirm={onConfirm} onExport={onExportWord}
+      recovery={<RetainedLectures api={api} notebookId={selectedNotebookId} lessonNumber={number} revision={artifactRevision + ':' + reviewToken}/>}
+    />;
+  }
   return (
     <section className="v2-stage-layout" data-lesson={lessonForm.lessonNumber} data-lesson-id={currentLessonId || ""} style={{ display: 'flex', flexDirection: 'row', alignItems: 'stretch', minHeight: 'calc(100vh - 200px)' }}>
       <div className="v2-stage-center" style={{ flex: '1 1 auto', minWidth: 560, overflow: 'auto' }}>
@@ -1613,7 +1654,7 @@ export default function LectureStage({
           if (saveRes?.success) {
             setAssistantStatus(`✅ AI 修改已应用 · 自动保存为草稿（${newScript.length} 字）`);
           } else {
-            setAssistantStatus(`AI 修改已显示但未保存：${saveRes?.error || '未知'}`);
+            setAssistantStatus(`本次修改未保存：${saveRes?.error || '未知'}`);
             throw new Error(saveRes?.error || 'AI 修改未能保存，请保留正文并重试');
           }
         }}

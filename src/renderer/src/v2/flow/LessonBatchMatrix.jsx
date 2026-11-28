@@ -11,7 +11,7 @@ function duration(from,to) {
   return s<60?s+'秒':Math.floor(s/60)+'分'+s%60+'秒';
 }
 
-export default function LessonBatchMatrix({api,notebookId,rows=[],onClose,onSaved,onOpenCourseware,initialSelection=[]}) {
+export default function LessonBatchMatrix({api,notebookId,rows=[],onClose,onSaved,onOpenCourseware,onOpenLecture,initialSelection=[]}) {
   const [data,setData]=useState(null),[error,setError]=useState(''),[sending,setSending]=useState(false);
   const [clock,setClock]=useState(Date.now);
   const offset=useRef(0);
@@ -82,6 +82,9 @@ export default function LessonBatchMatrix({api,notebookId,rows=[],onClose,onSave
           <button type="button" onClick={()=>onOpenCourseware(c.lessonNumber,'preview')}>预览课件</button>
           <button type="button" onClick={()=>onOpenCourseware(c.lessonNumber,'edit')}>修改文稿</button>
           <button type="button" onClick={()=>onOpenCourseware(c.lessonNumber,'visual')}>审样与配图</button>
+        </div>}
+        {c.stage==='lecture' && ['draft','confirmed'].includes(c.state) && onOpenLecture && <div className="flow-material-actions">
+          <button type="button" onClick={()=>onOpenLecture(c.lessonNumber)}>打开讲稿</button>
         </div>}
         {rec?.state==='waiting' && <div>{rec.reason}</div>}
         {failed && <div>{rec.reason?.includes('[MOMA_TRUNCATED]') ? <>
