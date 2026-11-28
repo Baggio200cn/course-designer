@@ -6,6 +6,10 @@ const LIMITS = Object.freeze({ modelCalls: 8, toolCalls: 24, outputTokens: 24000
 const { turnPolicy } = require('./micro-turn-policy');
 const confirmEdit = /^(?:可以|确认|可以采用|采用|同意|好的|好)[。！!\s]*$/;
 const retryEdit = /^(?:还是|刚才|仍然)?(?:没有|没|未)(?:有)?改(?:过来|好|动|上|到)?(?:呀|啊|呢|哦|吧|吗)?[。！!？?\s]*$/;
+const syncNarration = /^(?:请|麻烦)?(?:你)?(?:帮我)?(?:把|将)(?:你|您)?(?:刚才|刚刚|已经|之前)?(?:更新|改好|修改|调整)(?:过|好|完)?的(?:口播|旁白|台词)(?:部分|内容)?(?:同步更新|同步|写入|保存|应用|更新)(?:到|进|至)?(?:右侧|当前|本节|这份)?(?:片头包|制作包)?(?:草稿|草案)(?:中|里)?[。！!\s]*$/;
+function resumesEdit(message) {
+  return confirmEdit.test(message) || retryEdit.test(message) || syncNarration.test(message);
+}
 function planKey(plan) {
   // PG jsonb reorders object keys. Browser drafts may use schema order for identical data.
   const canonical=JSON.stringify(plan,(key,value)=>value && typeof value==='object' && !Array.isArray(value)
@@ -14,7 +18,7 @@ function planKey(plan) {
 }
 const multipleChoices = /二选一|[AＡ]\s*[.、：:）)].*?[BＢ]\s*[.、：:）)]|(?:方案|选项|版本)[一1].*?(?:方案|选项|版本)[二2]/s;
 function narrationFollowup(saved,work,state,message) {
-  if (!(confirmEdit.test(message) || retryEdit.test(message)) || !work.plan) return null;
+  if (!resumesEdit(message) || !work.plan) return null;
   const pending=saved.receipt?.pendingEdit;
   if (pending) return pending.sourceVersion===state.sourceVersion && pending.targetVersion===state.targetVersion &&
     pending.planKey===planKey(work.plan) ? pending.instruction : null;
@@ -25,7 +29,7 @@ function narrationFollowup(saved,work,state,message) {
   while(i>=1 && history[i].role==='assistant' && !history[i].result && history[i-1].role==='user'){
     const prior=String(history[i-1].text || '').trim();
     if(multipleChoices.test(history[i].text)) return null;
-    if(!confirmEdit.test(prior) && !retryEdit.test(prior)){
+    if(!resumesEdit(prior)){
       const anchor=history.slice(0,i-1).reverse().find(m=>m.role==='assistant' && m.result)?.result;
       if (!anchor || anchor.id!==work.id || planKey(anchor.plan || null)!==planKey(work.plan)) return null;
       return turnPolicy(prior,work,'agent',null).route==='narrations' ? prior : null;
@@ -62,7 +66,7 @@ async function run({ state, message, durationSec, currentPlan, client, mode, dra
     return {reply:work.plan?'右侧可以按本节时间轴预演，或先试看前15秒。需要AI示意视频时，核对提示词后再启动计费生成。':'先起草本节片头包，就能在右侧按镜头试看。',draft:work,edited:false,preferences:saved.preferences||{},receipt:{route:'preview',outcome:'answered',calls:[],toolCount:0,tokensOut:0,events:[],skills:[]}};
   }
   const followup=narrationFollowup(saved,work,state,message.trim());
-  if (!followup && mode!=='plan' && (confirmEdit.test(message.trim()) || retryEdit.test(message.trim()))) {
+  if (!followup && mode!=='plan' && resumesEdit(message.trim())) {
     return {reply:'当前稿件已保留。请告诉我修改哪几镜的哪部分，例如“把全片口播改成适合小学生的问答，保留画面和时长”。',draft:work,edited:false,preferences:saved.preferences||{},receipt:{route:'clarify',outcome:'needs_clarification',events:[],calls:[],toolCount:0,tokensOut:0,skills:[]}};
   }
   const teacherMessages = [...(saved.messages || []).filter(m => m.role === 'user').map(m => m.text), followup || message];
