@@ -150,6 +150,31 @@ const BasicInfoFields = React.memo(function BasicInfoFields({
   );
 });
 
+function RetainedLectures({ api, notebookId, lessonNumber, revision }) {
+  const [result, setResult] = useState(null);
+  useEffect(() => {
+    let active = true;
+    if (notebookId && lessonNumber && api?.listArtifacts) {
+      Promise.resolve(api.listArtifacts({ notebookId, stage: 'lecture', type: 'lecture_recovery_candidate' }))
+        .then(response => {
+          if (!response?.success) throw new Error(response?.error || '请稍后重试');
+          const rows = response.data.filter(row => row.status !== 'deleted' &&
+            Number(row.metadata?.lessonNumber) === Number(lessonNumber));
+          if (active) setResult({ notebookId, lessonNumber, rows });
+        })
+        .catch(error => { if (active) setResult({ notebookId, lessonNumber, error: error.message }); });
+    }
+    return () => { active = false; };
+  }, [api, notebookId, lessonNumber, revision]);
+  if (result?.notebookId !== notebookId || result?.lessonNumber !== lessonNumber) return null;
+  if (result.error) return <p role="status">读取待复核讲稿失败。{result.error}</p>;
+  return result.rows.map(row => <details key={row.id}>
+    <summary>查看第 {lessonNumber} 节保留的待复核讲稿 · #{row.id}</summary>
+    <p>生成期间有变更，请对照当前资料审阅。{row.metadata.changedSources?.join('、')}</p>
+    <textarea aria-label="待复核讲稿全文" readOnly rows={14} style={{width:'100%'}} value={row.content?.finalScript || row.content?.draftScript || ''}/>
+  </details>);
+}
+
 export default function LectureStage({
   selectedNotebookId,
   api,
@@ -489,8 +514,10 @@ export default function LectureStage({
         frameworkNotes:lecturePreparation?.frameworkNotes||'',
       });
       if (!res?.success) {
-        window.alert(`生成失败：${res?.error || '未知'}\n\n常见原因：\n  · API Key 未配置\n  · AI 模型超时\n  · lessonMeta 缺学时 / notebook 缺 minutesPerHour`);
-        setAssistantStatus(`❌ 生成失败：${res?.error || '未知'}`);
+        const message = res?.error || '生成失败，请查看任务记录';
+        setAssistantStatus(message);
+        if (res?.data?.recoveryCandidateId) setReviewToken(t => t + 1);
+        else window.alert(message);
         return;
       }
       const draftScript = String(res.data?.draftScript || '');
@@ -525,12 +552,13 @@ export default function LectureStage({
             ? ` · 已自动引用备课空间素材 ${tkr.passages} 段（${tkr.chars} 字）`
             : ` · ⚠ 备课空间素材未命中本节主题${tkr.reason ? `（${tkr.reason}）` : ''}`)
         : '';
-      // D8：立即静默保存
-      const saveRes = await autoSaveDraft(nextForm, 'AI 生成讲稿');
-      if (saveRes?.success) {
-        setAssistantStatus(`✅ 讲稿已生成${filterMsg}${tkrMsg}（${draftScript.length} 字）· 已自动保存为草稿（lesson #${saveRes.data?.lessonId || currentLessonId}）。可点「💬 AI 对话修改」修改，或到「确认与导出」点「确认本节讲稿」定稿。`);
+      if (nextForm._lessonId) {
+        setCurrentLessonId(nextForm._lessonId);
+        await refreshLessons();
+        setAssistantStatus(`讲稿已保存为草稿（${draftScript.length} 字）${filterMsg}${tkrMsg}，可在本节查看和修改。`);
       } else {
-        setAssistantStatus(`✅ 讲稿已生成${filterMsg}${tkrMsg}（${draftScript.length} 字）· ⚠ 自动保存失败：${saveRes?.error || '未知'}——请先复制正文备份，再到「确认与导出」点「确认本节讲稿」重试保存`);
+        const saved = await autoSaveDraft(nextForm, 'AI 生成讲稿');
+        setAssistantStatus(saved?.success ? '讲稿草稿已保存。' : `保存失败，请复制正文备份。${saved?.error || ''}`);
       }
       // F77b：返回稿子本身——串联质检直接用它，绕开 setLessonForm 的异步刷新（闭包陷阱）
       return String(draftScript || '');
@@ -872,6 +900,7 @@ export default function LectureStage({
   return (
     <section className="v2-stage-layout" data-lesson={lessonForm.lessonNumber} data-lesson-id={currentLessonId || ""} style={{ display: 'flex', flexDirection: 'row', alignItems: 'stretch', minHeight: 'calc(100vh - 200px)' }}>
       <div className="v2-stage-center" style={{ flex: '1 1 auto', minWidth: 560, overflow: 'auto' }}>
+        <RetainedLectures api={api} notebookId={selectedNotebookId} lessonNumber={lessonForm.lessonNumber} revision={artifactRevision + ':' + reviewToken}/>
         {/* ══ ① 备料与批量 ══ 这一步要做多少、做哪些、料够不够 ══ */}
         <StageSection
           step={1}

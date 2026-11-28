@@ -157,7 +157,12 @@ function register(ipcMain, getDeps) {
         notebookId, lessonMeta, lessonId: payload.lessonId, preserveExisting: true,
         preparationFingerprint: payload.preparationFingerprint, speechOptions: payload.speechOptions, frameworkNotes: payload.frameworkNotes,
       });
-      if (!dr?.success) return { success: true, data: { ok: false, noRetry: Boolean(dr?.noRetry), code: dr?.code, error: dr?.error || '草稿生成失败' } };
+      if (!dr?.success) {
+        const recovery = dr?.data?.recoveryCandidateId ? {
+          recoveryCandidateId:dr.data.recoveryCandidateId, changedSources:dr.data.changedSources,
+        } : {};
+        return { success:true, data:{ ok:false, noRetry:Boolean(dr?.noRetry), code:dr?.code, error:dr?.error || '草稿生成失败', ...recovery } };
+      }
       const lessonId = Number(dr.data?.lessonId) || 0;
       const draftScript = String(dr.data && dr.data.draftScript || '');
       if (!lessonId || draftScript.length < 200) {
