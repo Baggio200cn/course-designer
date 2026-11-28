@@ -223,7 +223,9 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
               <p role="status">{statusDelayed ? '状态暂时未更新，正在重新连接' : run?.cancelRequested ? '正在停止本轮调用' : run?.status === 'queued' ? '已排队，等待助手开始' : run?.status === 'done' ? '正在读取本轮结果' : ['failed','cancelled'].includes(run?.status) ? '正在读取本轮结束信息' : run?.progress?.text || (run?.id ? '正在准备本节资料' : '已发送，正在连接助手')}</p>
               {run?.progress?.events?.some(e=>['action','warning'].includes(e.phase)) && <ul aria-label="本轮最近操作">{run.progress.events.filter(e=>['action','warning'].includes(e.phase)).slice(-3).map((e,i)=><li key={i}>{e.text}</li>)}</ul>}
               <small aria-live="off">已用 {elapsed} 秒</small> <button onClick={stop} disabled={!run?.id || run.cancelRequested}>停止本轮</button></article></>}
-            {error && <p className="mp-error" role="alert">{error}</p>}
+            {error && <p className="mp-error" role="alert">{/证据必须逐字出现|引用编号无效/.test(error)
+              ? '这次引用的文字未能与本节原文对应，片头包未更新。请重新发送本轮要求。'
+              : error}</p>}
           </section>
           <div className="mp-compose">
             <label className="mp-sr-only" htmlFor="mp-message">这次想怎么做</label>

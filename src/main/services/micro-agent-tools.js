@@ -33,7 +33,7 @@ const tools = [
   def('set_plan', '基于已读来源保存完整候选包；并非确认。shots时长合计等于所选时长，每个sourceId须有原文证据', {
     plan: { type: 'object', properties: { title: str('标题'), goal: str('教学用途'), teacherTasks: { type: 'array', items: { type: 'string' } },
       shots: { type: 'array', minItems: 2, maxItems: 15, items: { type: 'object', properties: { seconds: { type: 'integer' }, method: str('制作方式', { enum: ['teacher', 'slide', 'ai', 'jojo'] }), visual: str('画面'), narration: str('口播'), prompt: str('AI或JOJO需提示词，其余空串'), sources: { type: 'array', items: { type: 'string' } }, review: str('专业核对事项') }, required: ['seconds', 'method', 'visual', 'narration', 'sources', 'review'], additionalProperties: false } } }, required: ['title', 'goal', 'shots'], additionalProperties: false },
-    evidence: { type: 'array', items: { type: 'object', properties: { sourceId: str('来源ID'), quote: str('从read_source读到的连续原文，至少8字') }, required: ['sourceId', 'quote'], additionalProperties: false } }
+    evidence: { type: 'array', items: { type: 'object', properties: { sourceId: str('来源ID'), evidenceId: str('从本来源 read_source 返回的 evidenceOptions 原样选择一个编号，服务端据此写入对应原文') }, required: ['sourceId', 'evidenceId'], additionalProperties: false } }
   }, ['plan', 'evidence']),
   def('patch_plan', '仅修改当前完整包的一个字段，保留其他镜头；oldText必须匹配现有内容', {
     shotId: { type: 'integer', description: '镜头编号；标题/教学用途时不填' }, field: str('字段', { enum: ['title', 'goal', 'narration', 'visual', 'prompt', 'review'] }), oldText: str('待替换字段原文'), text: str('字段最新文字')
@@ -43,6 +43,24 @@ const tools = [
 // Split on sentence ends, keeping punctuation and all untouched text, including spaces.
 const sentences = text => String(text).match(/[^。！？!?]+(?:[。！？!?]+[”」’"]*|$)/gu)?.filter(s=>s.trim()) || [];
 function body(source) { return fields(source.content).map(f => `${f.label}: ${f.text}`).join('\n'); }
+// Slice only content values visible inside this specific read, excluding generated field labels.
+function quoteOptions(content, offset, length, query) {
+  const options = [];
+  let cursor = 0;
+  for (const field of fields(content)) {
+    const start = cursor + field.label.length + 2;
+    cursor = start + field.text.length + 1;
+    const from = Math.max(start, offset), to = Math.min(cursor - 1, offset + length);
+    if (to <= from) continue;
+    const visible = field.text.slice(from - start, to - start);
+    for (const match of visible.matchAll(/[^。！？\n]{1,150}[。！？]?/gu)) {
+      const quote = match[0].trim();
+      if ([...quote].length >= 8 && !options.includes(quote)) options.push(quote);
+    }
+  }
+  if (query) options.sort((a,b) => Number(b.includes(query)) - Number(a.includes(query)));
+  return options.slice(0, 12);
+}
 function checked(value, max, label) {
   if (typeof value !== 'string' || !value.trim() || value.length > max) throw Error(`${label}必须为非空文字，最多${max}字`);
   return value.trim();
@@ -54,6 +72,22 @@ function createTools({ state, durationSec, draft, preferences, teacherMessages, 
   const {turnPolicy, allowed} = require('./micro-turn-policy');
   const readIds = new Set(), readExcerpts = new Map(), events = [], changes = [], loaded = new Set();
   const readPages=new Set();
+  const evidenceById = new Map();
+  function selectEvidence(s, quote) {
+    const sourceId = String(s.id);
+    // Located in the current request's table only. Include short digest so it can be copied reliably.
+    const evidenceId = 'E' + crypto.createHash('sha256').update(JSON.stringify([sourceId,s.version,quote])).digest('hex').slice(0,12);
+    evidenceById.set(evidenceId,{sourceId,version:s.version,quote});
+    return {evidenceId,quote};
+  }
+  function invalidEvidence(id) {
+    const options = [...evidenceById].filter(([,e]) => e.sourceId === String(id)).slice(-12)
+      .map(([evidenceId,e]) => ({evidenceId,quote:e.quote}));
+    const error = Error('来源 '+String(id).slice(0,60)+' 的证据必须逐字出现在本轮实际读到的来源摘录里。请按教学内容选择该来源返回的证据编号。');
+    error.recovery = {sourceId:String(id).slice(0,60),evidenceOptions:options,
+      next:options.length ? '从以上选项选择能支持镜头的证据，或按关键词续读再选。' : '请先 read_source 读取该来源的具体教学内容。'};
+    return error;
+  }
   const stored=state.session?.content?.directions;
   const choices=stored && stored.sourceVersion===state.sourceVersion && stored.targetVersion===state.targetVersion ? stored : null;
   const message=teacherMessages.at(-1), turn=turnPolicy(message,draft,mode,choices), scope=turn.scope;
@@ -149,7 +183,7 @@ function createTools({ state, durationSec, draft, preferences, teacherMessages, 
         let content = s.content;
         if (a.page != null) {
           if (s.type !== 'ppt_outline' || !Number.isSafeInteger(a.page) || a.page < 1) throw Error('页码只适用于本节课件');
-          const pages = Array.isArray(content.pptPages) ? content.pptPages : [];
+          const pages = Array.isArray(content.pptPages) ? content.pptPages : (Array.isArray(content.pages) ? content.pages : []);
           content = pages.find((entry,i)=>Number(entry?.pageNumber ?? i+1) === a.page);
           if (!content) return { id:s.id, page:a.page, found:false };
         }
@@ -159,7 +193,8 @@ function createTools({ state, durationSec, draft, preferences, teacherMessages, 
         const excerpt = all.slice(offset, offset + 12000); readIds.add(String(s.id));
         if (a.page && excerpt) readPages.add(a.page);
         readExcerpts.set(String(s.id), [...(readExcerpts.get(String(s.id)) || []), excerpt]);
-        return { id: s.id, label: s.label, page:a.page, version: s.version, offset, nextOffset: offset + excerpt.length, totalChars: all.length, truncated: offset + excerpt.length < all.length, excerpt };
+        const evidenceOptions = quoteOptions(content,offset,excerpt.length,a.query).map(quote => selectEvidence(s,quote));
+        return { id: s.id, label: s.label, page:a.page, evidenceOptions, version: s.version, offset, nextOffset: offset + excerpt.length, totalChars: all.length, truncated: offset + excerpt.length < all.length, excerpt };
       }
       case 'load_skill': {
         if (!Object.hasOwn(SKILLS, a.name)) throw Error('未知技能');
@@ -200,8 +235,14 @@ function createTools({ state, durationSec, draft, preferences, teacherMessages, 
         }
         if (!Array.isArray(a.evidence) || a.evidence.length > 15) throw Error('缺少原文证据');
         const evidence = a.evidence.map(e => {
-          const s = source(e.sourceId), quote = checked(e.quote, 1000, '证据');
-          if (!s || quote.length < 8 || !(readExcerpts.get(String(s.id)) || []).some(t => t.includes(quote))) throw Error('证据必须逐字出现在本轮实际读到的来源摘录里');
+          const s = source(e?.sourceId);
+          if (!s) throw invalidEvidence(e?.sourceId);
+          const selected = evidenceById.get(e.evidenceId);
+          if (e.evidenceId != null && (!selected || selected.sourceId !== String(s.id) || selected.version !== s.version ||
+              (e.quote != null && e.quote !== selected.quote))) throw invalidEvidence(s.id);
+          // Older clients can submit a literal quote. It must still be verbatim in this source's read window.
+          const quote = selected?.quote || (typeof e.quote === 'string' ? e.quote.trim() : '');
+          if ([...quote].length < 8 || quote.length > 1000 || !(readExcerpts.get(String(s.id)) || []).some(t => t.includes(quote))) throw invalidEvidence(s.id);
           return { sourceId: String(s.id), label: s.label, quote, version: s.version };
         });
         if (plan.shots.some(s => s.sources.some(id => !evidence.some(e => e.sourceId === id)))) throw Error('每个引用来源都需要原文证据');
