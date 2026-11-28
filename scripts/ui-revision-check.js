@@ -16,7 +16,12 @@ module.exports = async function ({ page, ipc, cookie, notebookId, ok, shot }) {
   await dialog.locator('.revision-location').first().click();
   const before = await editor.inputValue();
   await page.route(aiRoute, route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ __result: { success: true, data: { text: before + ' AI candidate', version: original.version } } }) }));
+  await page.route('**/api/ipc/v2%3AunderstandTeacherRequest*', route => route.fulfill({json:{__result:{success:true,data:{kind:'edit',reply:'我理解您希望仅修改选中的表达。'}}}}));
   await dialog.getByRole('button', { name: '起草修改', exact: true }).click();
+  const acceptUnderstanding=dialog.getByRole('button',{name:'理解正确，更新草稿'});
+  await acceptUnderstanding.waitFor();
+  ok(await editor.inputValue() === before,'老师认可理解之前保留原稿');
+  await acceptUnderstanding.click();
   await dialog.locator('[data-testid="revision-diff"]').waitFor();
   ok(await editor.inputValue() === before + ' AI candidate' && (await ipc('v2:revisionRead', scope, cookie)).version === original.version, 'AI响应经候选稿与差异区显示，不自动保存（界面桩；真实模型另验）');
   await page.unroute(aiRoute);

@@ -32,6 +32,7 @@ function screenshotUrl(file) {
 function PageEditor({page,api,notebookId,template,toLocalImgSrc,invoke,busy,message,onUnsaved,onRefresh}) {
   const draft=page.editDraft;
   const [original,setOriginal]=useState(false),[text,setText]=useState(''),[intent,setIntent]=useState('auto');
+  const [readError,setReadError]=useState('');
   const [elapsed,setElapsed]=useState(0);
   const screenshot=useConversationScreenshot(api),input=useRef(null),transcript=useRef(null),sending=useRef(false);
   const status=draft?.order?.status, held=status==='pending'||status==='unknown';
@@ -62,7 +63,10 @@ function PageEditor({page,api,notebookId,template,toLocalImgSrc,invoke,busy,mess
   async function propose(understood) {
     if(sending.current || busy || (!text.trim() && !screenshot.image))return;
     if(typeof understood!=='string'){
-      const observation=screenshot.image ? await screenshot.read(notebookId) : '';
+      setReadError('');
+      let observation;
+      try { observation=screenshot.image ? await screenshot.read(notebookId) : ''; }
+      catch(error){setReadError(error.message);return;}
       return dialogue.review(text.trim()||'请根据截图修改本页。',{title:page.title,body:page.keyContent,prompt:form.prompt,use:form.use,observation},summary=>propose(summary));
     }
     sending.current=true;
@@ -82,7 +86,7 @@ function PageEditor({page,api,notebookId,template,toLocalImgSrc,invoke,busy,mess
         {draft?.messages?.map((m,i)=><p key={i} className={m.role==='user'?'cg-user':'cg-reply'}>{m.content}</p>)}
         {draft?.reply && !draft.messages?.some(m=>m.role==='assistant' && m.content===draft.reply) && <p className="cg-reply">{draft.reply}</p>}
       </div>
-      {dialogue.panel}
+      {readError && <p role="alert">{readError}</p>}{dialogue.panel}
       <div className="cg-quick" aria-label="本页修改方式">
         <button disabled={!!busy||held} aria-pressed={intent==='layout'} onClick={()=>choose('layout','调整本页排版，让文字更清楚。')}>调整排版</button>
         {(hasImage||diagram) && <button disabled={!!busy||held} aria-pressed={intent==='replace'} onClick={()=>choose('replace','替换本页配图，保留教学正文。')}>{page.extraIllustration?'修改附加插图':'修改这张图'}</button>}

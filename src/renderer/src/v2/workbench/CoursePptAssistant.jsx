@@ -56,7 +56,7 @@ export default function CoursePptAssistant({ api, notebookId, items, onPreview, 
           const source = await request('revisionReadV2', { lessonNumber });
           if (Number(source.artifactId) !== Number(lesson.artifactId)) throw new Error('课件版本已变化，请刷新清单后重试。');
           const scope = { lessonNumber, artifactId: source.artifactId, version: source.version };
-          const result = await request('revisionSuggestV2', { ...scope, mode: 'findings', instruction: usedInstruction });
+          const result = await request('revisionSuggestV2', { ...scope, mode: 'findings', instruction: usedInstruction+'\n已确认的理解：'+understood });
           update(lessonNumber, { ...result, scope, instruction: usedInstruction,
             state: result.changes.length ? 'ready' : result.pending.length ? 'pending' : 'clear',
             checked: [] });

@@ -7,7 +7,7 @@ const {build}=require('esbuild'),{chromium}=require('playwright-core');
  import visual from './src/shared/ppt-visual-review';
  const pages=[1,2,3].map(n=>({id:'p1',pageNumber:1,_lessonNumber:n,title:['试点范围卡','证据对照表','故障日志'][n-1],revision:'r1',keyContent:['本页真实教学内容'+n],imagePrompt:'画面'+n,needImage:true,
  imagePath:n===3?'':'/fixture/'+n,visualReview:{sources:[{term:'试验',sourceName:'课堂案例',evidence:'证据摘录'}],teachingUse:'核对本节证据',route:'ai',...(n===1?{teachingPlan:{sourceFingerprint:'old'}}:{})}}));
- const api={readImageContent(){},async pptStoryboardPromptsV2(p){window.calls.push(p);
+ const api={understandTeacherRequestV2:async()=>({success:true,data:{kind:"edit",reply:"我理解需要修改本页配图。"}}),readImageContent:async()=>({success:true,data:{text:"截图中的示例图"}}),async pptStoryboardPromptsV2(p){window.calls.push(p);
  if(p.courseGallery)return {success:true,data:{lessons:pages.map(x=>({lessonNumber:x._lessonNumber,topic:x.title,pages:[x]}))}};
  const x=pages.find(y=>y._lessonNumber===p.lessonNumber);if(p.revision!==x.revision)throw Error('stale revision');
  if(p.courseGalleryAction==='proposeEdit'){
@@ -53,7 +53,7 @@ if(p.courseGalleryAction==='reviewSources')return {success:true,data:{sourceProp
     const data=new DataTransfer();data.items.add(new File(['PNG'],'目标.png',{type:'image/png'}));
     el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true}));
   });
-  await page.getByAltText('待发送的截图').waitFor();await click('发送给助手');await page.getByText('已按本页拟定修改',{exact:true}).waitFor();
+  await page.getByAltText('待发送的截图').waitFor();await click('发送给助手');await click('理解正确，更新草稿');await page.getByText('已按本页拟定修改',{exact:true}).waitFor();
   const proposal=await page.evaluate(()=>window.calls.find(x=>x.courseGalleryAction==='proposeEdit'));
   assert.match(proposal.screenshot,/^data:image\/png;base64,/);assert.equal(proposal.intent,'replace');assert.equal(proposal.lessonNumber,2);
   await click('原页');assert.equal(await page.locator('.cg-art img').getAttribute('src'),'https://test.invalid/fixture/2');
@@ -67,7 +67,7 @@ if(p.courseGalleryAction==='reviewSources')return {success:true,data:{sourceProp
   await click('原页');assert.equal(await page.locator('.cg-art img').getAttribute('src'),'https://test.invalid/fixture/2');
   await click('修改后');await click('采用到本页');await page.getByText('已采用并保存到本页。').waitFor();
   await click('重新读取本页');assert.equal(await page.locator('.cg-art img').getAttribute('src'),'https://test.invalid/fixture/candidate');
-  await click('下一页');await click('为本页加图');await click('发送给助手');await click('放弃候选');await page.getByText('已放弃本页候选。').waitFor();
+  await click('下一页');await click('为本页加图');await click('发送给助手');await click('理解正确，更新草稿');await click('放弃候选');await page.getByText('已放弃本页候选。').waitFor();
   await click('上一页');await click('上一页');await page.getByText('查看本页依据与画面描述').click();
   await click('核对最新规划依据');await page.getByLabel('本节已确认设计 · 第1节').check();
   assert.equal(await page.getByRole('button',{name:'保存当前稿与所选依据'}).isEnabled(),false);

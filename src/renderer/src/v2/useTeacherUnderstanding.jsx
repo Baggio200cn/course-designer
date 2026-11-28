@@ -26,6 +26,7 @@ export default function useTeacherUnderstanding(api,scope,version,input) {
         return;
       }
       append(data.data.reply,'助手');
+      if(data.data.kind==='answer' && previous) setPending({...previous,input});
       if(data.data.kind==='edit')setPending({key,input,execute,summary:data.data.reply});
     } catch(e){if(seq===serial.current)append(e.message,'驭课');}
     finally{if(seq===serial.current){lock.current=false;setWorking(false);}}
@@ -35,6 +36,7 @@ export default function useTeacherUnderstanding(api,scope,version,input) {
     lock.current=true;setWorking(true);
     const seq=serial.current;
     try{await pending.execute(pending.summary);if(seq===serial.current)setPending(null);}
+    catch(error){if(seq===serial.current)setTurns(rows=>[...rows,{role:'驭课',text:error.message}]);}
     finally{if(seq===serial.current){lock.current=false;setWorking(false);}}
   }
   const panel=<div aria-live="polite">{turns.map((t,i)=><p key={i}><strong>{t.role}　</strong>{t.text}</p>)}
