@@ -1,3 +1,4 @@
+import useTeacherUnderstanding from '../useTeacherUnderstanding';
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import WorkflowRole from '../assistant/WorkflowRole.jsx';
@@ -43,6 +44,7 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
   const scope = { notebookId, stage, lessonNumber };
   const roleName = PRODUCT_NAME[stage] || ({ schedule: '教学进度表', report: '教学实施报告' })[stage] || '课程';
   const field = data?.fields.find(f => same(f.path, selected));
+  const dialogue=useTeacherUnderstanding(api,scope,[data?.version,data?.artifactId,selected],instruction);
   async function call(method, extra = {}) {
     const result = await api[method]({ ...scope, ...(method === 'revisionReadV2' ? {} : { artifactId: data?.artifactId, version: data?.version }), ...extra });
     if (!result?.success) throw new Error(result?.error || '请求失败，请重试');
@@ -112,12 +114,13 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
     return screenshotText || undefined;
   }
 
-  async function draftLesson(fromScreenshot = false) {
+  async function draftLesson(fromScreenshot = false,understood) {
+    if(!understood) return dialogue.review(instruction.trim() || '核对本节全部问题并提出修改。',{fields:data?.fields,screenshot:await screenshotInput()},summary=>draftLesson(fromScreenshot,summary));
     setBusy(true); setError(''); setSaved(''); setPreview(false); setProposal(null);
     try {
       const result = await call('revisionSuggestV2', {
         screenshotText: await screenshotInput(), mode: fromScreenshot ? 'screenshot' : wholeLesson ? 'whole' : 'findings',
-        ...(fromScreenshot ? { pageNumber, itemNumber: numberedItem } : {}), instruction: instruction.trim() || '请核对本节列出的全部问题，拟好修改供我确认。',
+        ...(fromScreenshot ? { pageNumber, itemNumber: numberedItem } : {}), instruction: (instruction.trim() || '请核对本节列出的全部问题，拟好修改供我确认。')+'\n已确认的理解：'+understood,
       });
       setProposal(result); if (screenshot.image) screenshot.clear();
     } catch (e) { setError(e.message); } finally { setBusy(false); }
@@ -145,14 +148,17 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
             <label>告诉助手想怎么改，或想核对什么<textarea rows={3} value={instruction} disabled={busy} onPaste={screenshot.paste}
           placeholder="例如：把第 6 页的计算示例讲得更明白，保留公式。"
           onChange={e => { setInstruction(e.target.value); setQuery(''); setError(''); setPreview(false); setProposal(null); }} /></label>
+            {dialogue.panel}
             <ScreenshotAttachment screenshot={screenshot} disabled={busy} />
             <button className="wb-btn" disabled={busy || !data || !instruction.trim()} onClick={async () => {
-          if (wholeLesson) { await draftLesson(); return; }
+          const observation=await screenshotInput();
+          await dialogue.review(instruction,{fields:data.fields,observation},async summary=>{
+          if (wholeLesson) { await draftLesson(false,summary); return; }
           const target = scoped
             ? (matching.find(f => field && same(f.path, field.path)) || (matching.length === 1 ? matching[0] : null))
             : field;
           if (!target) {
-            if (screenshot.image || observed) { await draftLesson(true); return; }
+            if (screenshot.image || observed) { await draftLesson(true,summary); return; }
             setQuery('');
             setError(matching.length ? '请从下方列表选一下要改的文字，再点「起草修改」。' : '找不到这个位置，请核对页码或题号。');
             return;
@@ -161,9 +167,10 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
           if (previousDraft === undefined) choose(target);
           setBusy(true); setError('');
           try {
-            const result = await call('revisionSuggestV2', { path: target.path, instruction, previousDraft, screenshotText: await screenshotInput() });
+            const result = await call('revisionSuggestV2', { path: target.path, instruction:instruction+'\n已确认的理解：'+summary, previousDraft, screenshotText: await screenshotInput() });
             setDraft(result.text); setPreview(true); if (screenshot.image) screenshot.clear();
           } catch (e) { setError(e.message); } finally { setBusy(false); }
+          });
             }}>{busy ? '正在处理…' : wholeLesson ? '起草整节修订' : '起草修改'}</button>
             <button type="button" className="wb-btn" disabled={busy || !data || (!instruction.trim() && !screenshot.image)} onClick={async () => {
           setBusy(true); setError('');

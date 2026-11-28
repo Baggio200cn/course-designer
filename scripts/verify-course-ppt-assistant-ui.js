@@ -16,6 +16,7 @@ async function main() {
         import StageSection, { StageDivider } from './src/renderer/src/v2/StageSection.jsx';
         const api = Object.fromEntries(['revisionReadV2', 'revisionSuggestV2', 'revisionApplyV2']
           .map(name => [name, payload => window.rpc(name, payload)]));
+        api.understandTeacherRequestV2=async()=>({success:true,data:{kind:"edit",reply:"我理解您希望按所选课次核对并起草修改。"}});
         const items = [
           { lessonNumber: 1, artifactId: 41, status: 'warn' },
           { lessonNumber: 2, artifactId: 42, status: 'warn' },
@@ -47,7 +48,7 @@ async function main() {
       resolveDir: path.resolve(__dirname, '..'),
       loader: 'jsx',
     },
-    bundle: true, write: false, outfile: 'test.js', loader: { '.webp': 'dataurl' },
+    bundle: true, write: false, outfile: 'test.js', loader: { '.webp': 'dataurl', '.png': 'dataurl' },
   });
   const browser = await chromium.launch({ executablePath: require('../src/server/browser-shim').findChromium(), headless: true });
   try {
@@ -84,10 +85,12 @@ async function main() {
     await page.getByText('课件预览区', { exact: true }).waitFor();
     await page.getByRole('button', { name: '选择全部' }).click();
     await page.getByRole('button', { name: '起草所选 2 节' }).click();
+    await page.getByRole('button',{name:'理解正确，更新草稿'}).click();
     await page.getByText('起草失败', { exact: true }).waitFor();
     assert.equal(calls.filter(call => call.name === 'revisionApplyV2').length, 0);
     await page.getByRole('button', { name: '查看结果' }).nth(1).click();
     await page.getByRole('button', { name: '重新起草本节' }).click();
+    await page.getByRole('button',{name:'理解正确，更新草稿'}).click();
     await page.getByText('仍需老师核对').waitFor();
     assert.deepEqual(calls.filter(call => call.name === 'revisionSuggestV2').map(call => call.payload.lessonNumber), [1, 2, 2]);
     await page.getByRole('button', { name: '切换课件视图' }).click();
@@ -95,6 +98,7 @@ async function main() {
     await page.getByText('仍需老师核对').waitFor();
     await page.getByRole('textbox', { name: '告诉助手本节怎么处理' }).fill('保留评价维度，去掉未经确认的评分比例');
     await page.getByRole('button', { name: '按我的意见重新起草本节' }).click();
+    await page.getByRole('button',{name:'理解正确，更新草稿'}).click();
     await page.getByText('仍需老师核对').waitFor();
     const followup = calls.filter(call => call.name === 'revisionSuggestV2').at(-1).payload;
     assert.equal(followup.lessonNumber, 2);
@@ -102,6 +106,7 @@ async function main() {
     fail = true;
     await page.getByRole('textbox', { name: '告诉助手本节怎么处理' }).fill('再核对一次');
     await page.getByRole('button', { name: '按我的意见重新起草本节' }).click();
+    await page.getByRole('button',{name:'理解正确，更新草稿'}).click();
     await page.getByRole('alert').filter({ hasText: '上次结果已保留' }).waitFor();
     await page.getByText(/修订后的title/).waitFor();
     await page.getByRole('checkbox', { name: '采用这处修改' }).first().check();

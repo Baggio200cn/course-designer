@@ -157,6 +157,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getNormalizedWebMaterialV2: (payload) => ipcRenderer.invoke('v2:getNormalizedWebMaterial', payload),
   adoptNormalizedWebMaterialV2: (payload) => ipcRenderer.invoke('v2:adoptNormalizedWebMaterial', payload),
   getMaterialIntakeAuditV2: (payload) => ipcRenderer.invoke('v2:getMaterialIntakeAudit', payload),
+  understandTeacherRequestV2: (payload) => ipcRenderer.invoke('v2:understandTeacherRequest', payload),
   getTeacherConversationV2: (payload) => ipcRenderer.invoke('v2:getTeacherConversation', payload),
   getPreparationSourcesV2: (payload) => ipcRenderer.invoke('v2:getPreparationSources', payload),
   startPreparationSourcesV2: (payload) => ipcRenderer.invoke('v2:startPreparationSources', payload),

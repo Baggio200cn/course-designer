@@ -1,7 +1,7 @@
 import React,{useState} from 'react';
 import { METHOD_LABELS } from './micro-package';
-export default function IntroPlanView({ plan, stale, notice = '制作包已保存到服务器。继续修改可在左侧与 JOJO 讨论。' }) {
-  const [tab,setTab]=useState('分镜');
+export default function IntroPlanView({ plan, stale, initialTab = '分镜', notice = '制作包已保存到服务器。继续修改可在左侧与 JOJO 讨论。' }) {
+  const [tab,setTab]=useState(initialTab);
   return <section className="v2-panel" aria-label="已保存微课片头"><h3>{plan.title} · {plan.durationSec}秒</h3><p>{plan.goal}</p>
     {notice && <p>{notice}</p>}
     {stale && <p role="status" className="mp-error">上游内容已变化，请重新讨论并核对方案后再确认。</p>}

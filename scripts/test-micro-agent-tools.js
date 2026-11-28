@@ -105,6 +105,25 @@ module.exports = async function testMicroAgent() {
   await assert.rejects(narrationKit.execute('patch_narrations',{revisions:[revisions[0]]}),/各提供/);
   await assert.rejects(narrationKit.execute('patch_narrations',{revisions:[revisions[0],revisions[0]]}),/各提供/);
   assert(!narrationKit.edited);
+  {
+    const {converse}=require('../src/main/services/micro-understanding.service');
+    const targets=work.plan.shots.map(({id})=>({id,field:'visual'}));
+    const checkedClient=value=>({chatAgent:async()=>({content:JSON.stringify(value)})});
+    const staged={state:{...state,session:{content:{draft:work}}},message:'请调整画面',currentPlan:work.plan,
+      durationSec:60,validatePlan,client:checkedClient({kind:'edit',reply:'我理解是只调整画面。',targets})};
+    const first=await converse(staged);
+    assert(!first.edited);assert.deepEqual(first.draft,work);
+    const pending=first.receipt.understanding;
+    const withPending={...staged,state:{...state,session:{content:{draft:work,receipt:first.receipt}}}};
+    await assert.rejects(converse(withPending,'expired'),/已变化/);
+    const answer=await converse({...withPending,client:checkedClient({kind:'answer',reply:'当前两镜。'})});
+    assert(!answer.edited);assert.equal(answer.receipt.understanding.id,pending.id);
+    const patch=targets.map(t=>({...t,value:'新的画面'+t.id}));
+    await assert.rejects(converse({...withPending,client:checkedClient({edits:[{...patch[0],field:'narration'},patch[1]]})},pending.id),/范围不符/);
+    const amended=await converse({...withPending,client:checkedClient({edits:patch})},pending.id);
+    assert(amended.edited);assert.deepEqual(amended.draft.plan.shots.map(s=>s.narration),work.plan.shots.map(s=>s.narration));
+    assert.deepEqual(amended.draft.plan.shots.map(s=>s.visual),patch.map(e=>e.value));
+  }
   const prior={role:'assistant',text:'右侧草稿',result:{id:work.id,plan:work.plan}};
   const waitingHistory=[prior,{role:'user',text:rewrite},{role:'assistant',text:'保留时长，将口播改为教师提问，是否继续？'}];
   const retryHistory=[...waitingHistory,{role:'user',text:'可以'},{role:'assistant',text:'我已经更新了口播。',actions:['已查阅教师口播方法']}];

@@ -1,3 +1,4 @@
+import useTeacherUnderstanding from './useTeacherUnderstanding';
 import VisualSampleReviewPanel from './workbench/VisualSampleReviewPanel';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import PreparationSourceReading, { SourceLink } from './PreparationSourceReading';
@@ -213,15 +214,20 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
     if (chat.current) chat.current.scrollTop = chat.current.scrollHeight;
   }, [state, busy]);
 
-  const send = async (text, retry, includeImage = false) => {
+  const dialogue=useTeacherUnderstanding(api,{notebookId,stage:phase},[state?.revision,state?.stamp],message);
+  const send = async (text, retry, includeImage = false, understood) => {
     const attach = includeImage && screenshot.image;
     const outgoing = text.trim() || (attach ? '先说明截图里能看清什么，再结合当前课程整理一份可审阅的草案。' : '');
     if (!state || !outgoing || busy || !phaseReady) return;
     setBusy('send'); setError(''); setSelected(null);
     try {
       const screenshotText = retry?.screenshotText || (attach ? await screenshot.read(notebookId) : undefined);
+      if (!understood) {
+        await dialogue.review(outgoing,{current:latest?.result, screenshotText},summary=>send(text,retry,includeImage,summary));
+        return;
+      }
       const response = await api.sendTeacherConversationV2({
-        ...base, message: outgoing, screenshotText, key: retry?.key || crypto.randomUUID(), expectedRevision: state.revision, expectedStamp: state.stamp,
+        ...base, message: outgoing+'\n已确认的理解：'+understood, screenshotText, key: retry?.key || crypto.randomUUID(), expectedRevision: state.revision, expectedStamp: state.stamp,
       });
       if (!response?.success) throw Error(response?.error || '本轮未完成，请重试。');
       if (active.current) { setState(response.data); setMessage(''); if (attach) screenshot.clear(); }
@@ -267,6 +273,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
         {(busy === 'send' || working) && <p role="status" className="assistant-bubble">{screenshot.reading ? '正在识别截图…' : current ? '正在处理这轮，右侧保留上一份交付。' : '正在处理这轮…'}</p>}
       </div>
       {error && <p role="alert" className="yk-conversation-error">{error}</p>}
+      {dialogue.panel}
       <form className="yk-conversation-compose" onSubmit={event => { event.preventDefault(); send(message, null, true); }}>
         <textarea aria-label="给助手的消息" value={message} maxLength={1800} onPaste={busy ? undefined : screenshot.paste} onChange={event => setMessage(event.target.value)}
           placeholder={phase === 'prep' ? '例如：面向初中，2 学时，每学时 45 分钟' : '例如：第一节给小组练习留 20 分钟'} />

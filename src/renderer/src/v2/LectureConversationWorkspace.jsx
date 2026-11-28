@@ -1,11 +1,11 @@
+import useTeacherUnderstanding from './useTeacherUnderstanding';
 import React, { useEffect, useRef, useState } from 'react';
 import './lecture-conversation-workspace.css';
 
-export default function LectureConversationWorkspace({ title, script, confirmed, busy, loading, canConfirm,
+export default function LectureConversationWorkspace({ api,notebookId,lessonNumber,title, script, confirmed, busy, loading, canConfirm,
   canGenerate, onGenerate, onTurn, onConfirm, onExport, quality, message, recovery, renderScript }) {
   const [turns, setTurns] = useState([]);
   const [input, setInput] = useState('');
-  const [mode, setMode] = useState('edit');
   const [working, setWorking] = useState('');
   const [error, setError] = useState('');
   const lock = useRef(false);
@@ -27,21 +27,22 @@ export default function LectureConversationWorkspace({ title, script, confirmed,
     catch (e) { setError(e.message || '请求失败，请重试'); }
     finally { lock.current = false; setWorking(''); }
   }
+  const dialogue=useTeacherUnderstanding(api,{notebookId,lessonNumber,stage:'lecture'},script,input);
   function send(event) {
     event.preventDefault();
     const instruction = input.trim();
     if (!instruction || !script) return;
-    run(mode === 'edit' ? '正在修改讲稿…' : '正在阅读讲稿并答复…', async () => {
+    dialogue.review(instruction,script,summary=>run('正在修改讲稿…', async () => {
       setTurns(previous => [...previous, { role:'user', text:instruction }]);
       setInput('');
       try {
-        const reply = await onTurn(mode, instruction, turns);
+        const reply = await onTurn('edit', instruction+'\n已确认的理解：'+summary, turns);
         setTurns(previous => [...previous, { role:'assistant', text:reply }]);
       } catch (e) {
         setInput(instruction);
         throw e;
       }
-    });
+    }));
   }
   const timing = quality?.speechTiming;
   const concerns = [...new Set([...(quality?.topicAudit?.issues || []), ...(quality?.issues || [])])];
@@ -56,12 +57,10 @@ export default function LectureConversationWorkspace({ title, script, confirmed,
           {working && <p role="status">{working}</p>}
         </div>
         {script && <form onSubmit={send}>
-          <label>对话方式 <select value={mode} disabled={locked} onChange={event => setMode(event.target.value)}>
-            <option value="edit">修改讲稿</option><option value="question">讨论讲稿</option>
-          </select></label>
+          {dialogue.panel}
           <textarea aria-label="给讲稿助手的消息" rows={4} value={input} maxLength={4000}
-            onChange={event => setInput(event.target.value)} placeholder={mode === 'edit' ? '例如，把第二部分改成师生问答，保留原来的例子。' : '例如，这节课哪些内容需要多留一点讲解时间？'}/>
-          <button type="submit" disabled={locked || !input.trim()}>发送</button>
+            onChange={event => setInput(event.target.value)} placeholder={'可以提问，也可以告诉助手希望怎么改。'}/>
+          <button type="submit" disabled={locked || dialogue.working || !input.trim()}>发送</button>
         </form>}
         {!script && <button type="button" disabled={locked || !canGenerate}
           onClick={() => run('正在生成草稿…', onGenerate)}>生成讲稿草稿</button>}

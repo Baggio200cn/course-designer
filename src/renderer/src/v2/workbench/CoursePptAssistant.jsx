@@ -1,3 +1,4 @@
+import useTeacherUnderstanding from '../useTeacherUnderstanding';
 import React, { useState } from 'react';
 import WorkflowRole from '../assistant/WorkflowRole.jsx';
 import './course-ppt-assistant.css';
@@ -36,7 +37,9 @@ export default function CoursePptAssistant({ api, notebookId, items, onPreview, 
     return reply.data;
   }
 
-  async function draft(lessons, retry = false, teacherDecision = '') {
+  const dialogue=useTeacherUnderstanding(api,{notebookId,stage:'ppt'},[selected,active,items.map(x=>[x.artifactId,x.version])],[instruction,decision].join('|'));
+  async function draft(lessons, retry = false, teacherDecision = '',understood) {
+    if(!understood) return dialogue.review(teacherDecision || instruction.trim() || task,lessons,summary=>draft(lessons,retry,teacherDecision,summary));
     setBusy(true);
     setCompleted(0);
     setMessage('');
@@ -48,12 +51,12 @@ export default function CoursePptAssistant({ api, notebookId, items, onPreview, 
         const baseInstruction = (retry && prior?.instruction) || instruction.trim() || task;
         const usedInstruction = teacherDecision
           ? `${baseInstruction}\n老师补充的处理意见：${teacherDecision}` : baseInstruction;
-        update(lessonNumber, { state: 'drafting', instruction: usedInstruction });
+        update(lessonNumber, { state: 'drafting', instruction: usedInstruction+'\n已确认的理解：'+understood });
         try {
           const source = await request('revisionReadV2', { lessonNumber });
           if (Number(source.artifactId) !== Number(lesson.artifactId)) throw new Error('课件版本已变化，请刷新清单后重试。');
           const scope = { lessonNumber, artifactId: source.artifactId, version: source.version };
-          const result = await request('revisionSuggestV2', { ...scope, mode: 'findings', instruction: usedInstruction });
+          const result = await request('revisionSuggestV2', { ...scope, mode: 'findings', instruction: usedInstruction+'\n已确认的理解：'+understood });
           update(lessonNumber, { ...result, scope, instruction: usedInstruction,
             state: result.changes.length ? 'ready' : result.pending.length ? 'pending' : 'clear',
             checked: [] });
@@ -113,7 +116,7 @@ export default function CoursePptAssistant({ api, notebookId, items, onPreview, 
         <textarea id="course-ppt-instruction" rows={5} placeholder={task} value={instruction}
           disabled={busy || disabled} onChange={event => setInstruction(event.target.value)} />
         <button className="v2-btn v2-btn-primary" disabled={busy || disabled || !targets.length}
-          onClick={() => draft(targets)}>起草所选 {targets.length} 节</button>
+          onClick={() => draft(targets)}>起草所选 {targets.length} 节</button>{dialogue.panel}
         <p role="status">{busy ? `正在处理… 已起草或检查 ${completed} 节` : '请在右侧核对候选修改后再采用。'}</p>
       </div>
       <div className="course-ppt-result">

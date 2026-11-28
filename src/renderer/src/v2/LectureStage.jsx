@@ -919,7 +919,7 @@ export default function LectureStage({
     const selected = _batchLessons.find(row => Number(row.lessonNumber) === number);
     const showingCurrent = number === Number(lessonForm.lessonNumber);
     const body = showingCurrent ? lessonForm.finalScript || lessonForm.draftScript || '' : '';
-    return <LectureConversationWorkspace key={selectedNotebookId + ':' + number}
+    return <LectureConversationWorkspace api={api} notebookId={selectedNotebookId} lessonNumber={number} key={selectedNotebookId + ':' + number}
       title={'第 ' + number + ' 节 · ' + ((showingCurrent && lessonForm.topic) || selected?.topic || '课堂讲稿')}
       script={body} renderScript={readableLecture} confirmed={showingCurrent && Boolean(lessonForm.confirmed)}
       loading={loading} busy={busy || genBusy} canGenerate={Boolean(selected?.pptConfirmed) && !lessonLoadError}

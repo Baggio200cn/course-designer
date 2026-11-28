@@ -1,3 +1,4 @@
+import useTeacherUnderstanding from './useTeacherUnderstanding';
 import React, { useState } from 'react';
 import assistantLogo from '../assets/blueprint-assistant.png';
 
@@ -10,14 +11,16 @@ export default function BlueprintAssistantPanel({ api, notebookId, artifactId, r
   const chosen = session || String(rows[0]?.session || '');
   const ready = Boolean(artifactId && chosen && !dirty);
 
-  async function request(event) {
-    event.preventDefault();
+  const dialogue=useTeacherUnderstanding(api,{notebookId,stage:'blueprint',lessonNumber:Number(chosen)},rows,instruction);
+  async function request(event,understood) {
+    event?.preventDefault();
     if (!ready || !instruction.trim() || pending) return;
+    if(!understood) return dialogue.review(instruction,rows,summary=>request(null,summary));
     setPending(true);
     setMessage('');
     try {
       const result = await api.generateScheduleV2({
-        notebookId, blueprintRevision: { artifactId, session: Number(chosen), instruction: instruction.trim(), priorSuggestion: proposal?.after }
+        notebookId, blueprintRevision: { artifactId, session: Number(chosen), instruction: instruction.trim()+'\n已确认的理解：'+understood, priorSuggestion: proposal?.after }
       });
       if (!result?.success) throw Error(result?.error || '这次建议未返回，请稍后再试。');
       setProposal(result.data);
@@ -41,6 +44,7 @@ export default function BlueprintAssistantPanel({ api, notebookId, artifactId, r
       <img src={assistantLogo} alt="" width="48" height="48" style={{ objectFit: 'contain', background: '#fff8ef', borderRadius: 12 }} />
       <div><h3 style={{ margin: 0 }}>课程蓝图助手</h3><p style={{ margin: 0 }}>逐节商量进度表</p></div>
     </div>
+    {dialogue.panel}
     <form onSubmit={request}>
       <label style={{ display: 'block', marginBottom: 8 }}>要调整哪一节
         <select value={chosen} disabled={!ready || pending} style={{ width: '100%' }}

@@ -137,12 +137,12 @@ async function chat(db, p, client, runtime = {}) {
   const currentPlan = p.draftPlan ? validatePlan(p.draftPlan, before, reusableProposal.plan.durationSec)
     : reusableProposal?.plan || (!before.target?.dirty && before.target?.content?._introPackage?.sourceVersion === before.sourceVersion ? before.target.content._introPackage : null);
   // Real clients use the bounded native tool loop. The legacy JSON contract remains for older test adapters.
-  const agentResult = typeof client.chatAgent === 'function' ? await require('./micro-agent.service').run({ state: before, message, durationSec, currentPlan, client, mode, runtime, validatePlan, screenshotText, sampleStyle: p.sampleStyle }) : null;
+  const agentResult = mode==='agent' && p.dialogueVersion===2 ? await require('./micro-understanding.service').converse({state:before,message,durationSec,currentPlan,client,mode,runtime,validatePlan,screenshotText},p.approvalId,p.reviewNarration) : typeof client.chatAgent === 'function' ? await require('./micro-agent.service').run({ state: before, message, durationSec, currentPlan, client, mode, runtime, validatePlan, screenshotText, sampleStyle: p.sampleStyle }) : null;
   const raw = agentResult ? { reply:agentResult.reply, plan:agentResult.draft.plan } : await legacyRequest();
   if (client.lastMeta?.finishReason === 'length') throw new Error('策划回复被截断，未作为完整方案保存');
   const data = typeof raw === 'string' ? JSON.parse(raw.trim().replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '')) : raw;
   const reply = text(data?.reply, '策划回复', 10000);
-  const plan = agentResult ? (agentResult.edited && data.plan ? validatePlan(data.plan, before, durationSec) : null) : mode === 'plan' ? validatePlan(data.plan, before, durationSec) : null;
+  const plan = agentResult ? (agentResult.edited && data.plan ? validatePlan(data.plan, before, agentResult?.receipt.route==='scoped_edit' ? currentPlan.durationSec : durationSec) : null) : mode === 'plan' ? validatePlan(data.plan, before, durationSec) : null;
   if (await runtime.cancelled?.()) throw require('../api/request-utils').makeCancelledError();
   const now = await read(db, p);
   if (now.sourceVersion !== before.sourceVersion || now.targetVersion !== before.targetVersion || (now.session ? version(now.session) : null) !== (before.session ? version(before.session) : null)) throw new Error('讨论期间来源或方案已变化，未写入旧版本候选，请刷新');

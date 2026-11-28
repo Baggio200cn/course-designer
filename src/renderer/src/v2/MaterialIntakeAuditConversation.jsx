@@ -1,3 +1,4 @@
+import useTeacherUnderstanding from './useTeacherUnderstanding';
 import React, { useEffect, useRef, useState } from 'react';
 import SupportContact from './SupportContact';
 
@@ -22,7 +23,9 @@ export default function MaterialIntakeAuditConversation({ notebookId, api, finge
   };
   useEffect(() => { if (!settled || !state?.needsAudit || busy || attempted.current.has(state.auditKey + ':' + (state.continuation || 0))) return undefined; const timer = setTimeout(() => run(), 1500); return () => clearTimeout(timer); }, [settled, state?.auditKey, state?.needsAudit, state?.continuation, busy]);
   useEffect(() => { if (state?.report?.state !== 'running') return undefined; const ticket = epoch.current; const timer = setInterval(() => load(ticket).catch(failure => { if (ticket === epoch.current) setError(failure.message); }), 4000); return () => clearInterval(timer); }, [state?.report?.state, state?.auditKey]);
-  const saveGoal = async () => {
+  const dialogue=useTeacherUnderstanding(api,{notebookId,stage:'prep'},state?.auditKey,goal);
+  const saveGoal = async understood => {
+    if(typeof understood!=='string') return dialogue.review(goal,{question:state?.coreQuestion},summary=>saveGoal(summary));
     const ticket = epoch.current; setBusy(true); setError('');
     try { const response = await api.setMaterialIntakeGoalV2({ notebookId, goal }); if (ticket !== epoch.current) return; if (!response?.success) throw Error(response?.error); setState(response.data); }
     catch (failure) { if (ticket === epoch.current) setError(failure.message); }
@@ -39,6 +42,7 @@ export default function MaterialIntakeAuditConversation({ notebookId, api, finge
   const report = state.report;
   return <section aria-label="备课助手首轮资料体检" style={{ marginTop: 12, padding: '12px 16px', background: '#F4F7F2', borderRadius: 12 }}>
     <strong>🧺 备课助手</strong>
+    {dialogue.panel}
     {state.needGoal ? <><p>{state.coreQuestion}</p><input aria-label="回答备课助手的课程目标问题" value={goal} maxLength={2000} onChange={event => setGoal(event.target.value)} style={{ width: '100%' }} /><button className="v2-btn v2-btn-primary" disabled={busy || !goal.trim()} onClick={saveGoal}>告诉助手，开始审阅</button></>
       : busy || report?.state === 'running' ? <p role="status">我正在对照课程目标分课次阅读资料。{report?.progress ? `已完成 ${report.progress.completedGroups}/${report.progress.totalGroups} 组，进度已保存。` : '正在建立资料索引。'}</p>
         : state.status === 'needs-readable-source' ? <p>尚未完成AI审核：还没有可读正文。请先重新上传可读取的文件或补充原文；解析失败不代表课程内容不存在。</p>

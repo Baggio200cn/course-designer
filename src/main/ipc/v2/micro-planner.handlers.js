@@ -32,7 +32,7 @@ function register(ipcMain, getDeps) {
     const config = await resolveProviderConfig({ payload: { notebookId: p.notebookId }, db, purpose: 'micro_planner' });
     const client = createAiClientByConfig(config);
     if (!client) throw new Error('请先配置策划模型');
-    return planner.chat(db, { ...p, mode: 'agent', sampleStyle: undefined, batchRequestId: undefined }, client, agentRuntime.runtime(event));
+    return planner.chat(db, { ...p, mode: 'agent', dialogueVersion: 2, sampleStyle: undefined, batchRequestId: undefined }, client, agentRuntime.runtime(event));
   }));
   ipcMain.handle('v2:microPlannerApply', wrap(async ({ db, syncWorkflowStageAvailability }, p) => {
     const result = await planner.apply(db, p);

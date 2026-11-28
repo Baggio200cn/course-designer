@@ -121,7 +121,7 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
   const draft = historyResult?.draft || state?.draft;
   const canPlan = ['ppt_outline', 'lecture_final'].every(type => state?.sources?.some(x => x.type === type && x.usable));
   const confirmed = Boolean(!candidate && !partial && state?.target?.confirmed && !state.target.stale && !state.target.dirty);
-  const send = async override => {
+  const send = async (override,approvalId,reviewNarration=false) => {
     const attach = typeof override !== 'string' && screenshot.image;
     const outgoing = (typeof override === 'string' ? override : message.trim()) ||
       (attach ? '先说明截图中可见的信息，结合本节课程提出片头画面或口播建议。' : '');
@@ -135,7 +135,7 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
       // A message may be conversation, source lookup, partial writing, or a full package.
       const screenshotText = attach ? await screenshot.read(ctx.notebookId) : undefined;
       if (seq !== request.current) return;
-      const r = await api.microPlannerChatV2({ ...ctx, mode: 'agent', requestId: activeRequest.current, durationSec: duration,
+      const r = await api.microPlannerChatV2({ ...ctx, mode: 'agent', dialogueVersion:2, approvalId, reviewNarration, requestId: activeRequest.current, durationSec: duration,
         message: outgoing, screenshotText, sourceVersion: state.sourceVersion, sessionVersion: state.sessionVersion,
         ...(candidate && !staleCandidate ? { draftPlan: state.proposal.plan } : {}) });
       if (seq !== request.current) return;
@@ -148,6 +148,7 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
         const changed = (r.data.proposal?.plan?.shots || []).filter(shot => previous.has(shot.id) && previous.get(shot.id) !== shot.narration);
         setReceipt(changed.length ? '口播已保存：镜头 ' + changed.map(shot => shot.id).join('、') + '。可在右侧「口播」查看。' : '本轮改动已保存，可在右侧查看。');
       }
+      else if (r.data.receipt?.understanding) setReceipt('请核对左侧的理解，或继续补充要求。');
       else if (r.data.receipt?.route==='directions') setReceipt('开场备选已保存到右侧，当前制作包保持原样。');
       else if (r.data.receipt) setReceipt(keepLocal ? '对话已保存。您手动编辑的内容仍待保存。' : '本轮对话已保存，片头稿未改动。');
     } catch (e) {
@@ -225,7 +226,7 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
       <ReadingSplit className="mp-columns" kind="dialogue">
         <aside className="mp-dialogue" aria-label="JOJO 助手对话">
           <section className="mp-messages" ref={messagesRef} onScroll={e=>{const el=e.currentTarget;followChat.current=el.scrollHeight-el.scrollTop-el.clientHeight<45;}} aria-label="策划对话" aria-live="polite">
-            <article className="assistant mp-welcome"><Speaker/><p>{canPlan ? '本节课件和讲稿已连接。想怎样开场？告诉我您的想法，只问或讨论时不会动稿；告诉我改哪里，右边就显示改动，满意后再确认。' : '我们可以先聊开场。请先确认本节课件与讲稿，我才能据此写完整片头包。'}</p></article>
+            <article className="assistant mp-welcome"><Speaker/><p>{canPlan ? '您可以直接提问。需要改稿时，我会先说明准备改哪里；您同意后，右边会显示新稿供您核对。' : '我们可以先聊开场。请先确认本节课件与讲稿，我才能据此写完整片头包。'}</p></article>
             {state.messages.map((m,i) => <article key={i} className={m.role}><Speaker teacher={m.role==='user'}/><>{m.role === 'assistant' && m.text.length > 480 ? <details><summary>{m.text.split('\n')[0].slice(0,100)} · 展开完整回复</summary><ChatText text={m.text}/></details> : <ChatText text={m.text}/>}</>{m.role === 'assistant' && !m.result && m.actions && /(?:已更新|已经.{0,24}更新了|已修改|已经.{0,24}修改了).{0,24}(?:口播|片头包)/.test(m.text) && <p>本轮记录中没有新稿，右栏保留此前版本。</p>}{m.actions?.length > 0 && <details><summary>本轮实际操作</summary><ul>{m.actions.map((a,j) => <li key={j}>{a}</li>)}</ul></details>}{m.result && <button className="mp-result-link" onClick={() => { setHistoryResult([state.proposal?.id, state.draft?.id].includes(m.result.id) ? null : m.result); setEditing(false); setShowBatch(false); }}>{m.result.plan ? '查看这轮片头包' : '查看这轮草稿'}</button>}</article>)}
             {busy === 'reply' && <><article className="user"><Speaker teacher/><p>{message}</p></article><article className="assistant mp-working" aria-label="JOJO 本轮工作状态"><Speaker/>
               <p role="status">{statusDelayed ? '状态暂时未更新，正在重新连接' : run?.cancelRequested ? '正在停止本轮调用' : run?.status === 'queued' ? '已排队，等待助手开始' : run?.status === 'done' ? '正在读取本轮结果' : ['failed','cancelled'].includes(run?.status) ? '正在读取本轮结束信息' : run?.progress?.text || (run?.id ? '正在准备本节资料' : '已发送，正在连接助手')}</p>
@@ -236,6 +237,7 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
               : error}</p>}
           </section>
           <div className="mp-compose">
+            {state.receipt?.understanding && <button type="button" className="mp-primary" disabled={Boolean(busy) || !!edited.current || !!message.trim()} onClick={()=>send('理解正确，按此更新草稿',state.receipt.understanding.id)}>理解正确，更新草稿</button>}
             <label className="mp-sr-only" htmlFor="mp-message">这次想怎么做</label>
             <textarea ref={composer} id="mp-message" rows={2} value={busy==='reply'?'':message} maxLength={4000} disabled={Boolean(busy)} onPaste={screenshot.paste} onChange={e => setMessage(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} placeholder="直接聊天，例如：开头换成一个提问，口播再自然一点。"/>
             <ScreenshotAttachment screenshot={screenshot} disabled={Boolean(busy)} />
@@ -248,7 +250,7 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
             {showBatch || historyResult ? <button onClick={() => { setShowBatch(false); setHistoryResult(null); }}>返回最新结果</button> : candidate && <button disabled={Boolean(busy) || staleCandidate} onClick={() => setEditing(v => !v)}>{editing ? '完成手动编辑' : '手动编辑'}</button>}</div>
           <div hidden={showBatch}>
             {!plan && !draft?.id && !legacyText && !state.directions && <div className="mp-empty"><img src={westie} alt=""/><p>从一句想法开始。<br/>备选方向、口播与分镜将出现在这里。</p></div>}
-            {state.canApplyReviewedNarration && !historyResult && <button className="mp-primary" disabled={!!busy || !!edited.current} onClick={()=>send('采用聊天中的口播，写入右侧草稿')}>采用这版口播并更新草稿</button>}
+            {state.canApplyReviewedNarration && !historyResult && <button className="mp-primary" disabled={!!busy || !!edited.current} onClick={()=>send('采用聊天中的口播，写入右侧草稿',undefined,true)}>采用这版口播并更新草稿</button>}
             {legacyText && !historyResult && <section><h4>之前聊过的片头稿</h4><details><summary>浏览聊天中的原稿</summary><p style={{whiteSpace:'pre-wrap'}}>{legacyText}</p></details><button disabled={!!busy} onClick={()=>send('请根据上面最近的交付包和本节已确认资料，整理成完整制作包，供我逐项浏览。')}>把这份稿整理到工作区</button></section>}
             {state.directions && !historyResult && <details className="mp-choices" key={JSON.stringify(state.directions.options)} open={['directions','direction_edit'].includes(state.receipt?.route) || (!plan && !draft?.id)}><summary>本轮开场备选 · {state.directions.options.length}种{state.directions.page ? ' · 取材于课件第'+state.directions.page+'页' : ''}</summary>{state.directions.revision && <div className="mp-revision" aria-label="本轮首句修改"><strong>已采用第 {state.directions.revision.number} 版 · 第一镜口播</strong><p>原句：{state.directions.revision.before}</p><p>改为：{state.directions.revision.after}</p></div>}<div>{state.directions.options.map(o=><article key={o.number}><b>{o.number} · {o.title}</b><p>{o.opening}</p><small>{o.why}</small><br/><button disabled={!!busy || !!edited.current} onClick={()=>send('采用第'+o.number+'种，只改第一镜口播。')}>用这个方向写第一镜</button></article>)}</div></details>}
             {!plan && draft?.id && <MicroDraftView draft={draft}/>}
@@ -261,7 +263,7 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
             {currentStale && !candidate && !partial && !historyResult && savedPlan && state?.sources?.every(source => source.usable) &&
               <button disabled={Boolean(busy)} onClick={() => save(true, true)}>已核对新版资料，沿用并确认片头包</button>}
             {plan && !historyResult && !currentStale && <MicroClipPreview key={[state.notebookId,state.lessonNumber,state.sessionVersion,state.clip?.key].join('/')} state={state} plan={plan} api={api} disabled={!!busy||edited.current} focus={state.receipt?.route==='preview'}/>}
-            {plan && !(editing && candidate && !historyResult) && <IntroPlanView plan={plan} stale={false} notice=""/>}
+            {plan && !(editing && candidate && !historyResult) && <IntroPlanView key={historyResult?.id || draft?.id || 'plan'} initialTab={state.receipt?.fields?.includes('visual')?'分镜':state.receipt?.fields?.includes('narration')?'口播':state.receipt?.fields?.includes('prompt')?'提示词':'分镜'} plan={plan} stale={false} notice=""/>}
             {plan && <details className="mp-review"><summary>逐镜试读、字幕与拍摄核对</summary><p>按每秒约3–4个朗读单位粗估，不含停顿；术语、数字请按实际口播试读。</p>{plan.shots.map(reviewShot).map(s=><article key={s.id}><b>镜头{s.id} · {s.method} · 预留{s.seconds}秒</b><p>试读估计 {s.min}–{s.max} 秒{s.tight?' · 可能偏紧，建议精简后试读':''}</p><p>字幕草稿：<span>{s.subtitle}</span></p><p>拍摄前核对：{s.review}</p></article>)}</details>}
             {draft?.evidence?.length > 0 && <details className="mp-review"><summary>所用来源原文（仍需专业核对）</summary>{draft.evidence.map((e,i) => <p key={i}>{e.label}：{e.quote}</p>)}</details>}
             {plan && editing && candidate && !historyResult && <section aria-label="制作包编辑"><h3>{plan.title} · {plan.durationSec}秒</h3><p>{plan.goal}</p>{plan.shots.map(s => <article className="mp-shot" key={s.id}><h4>镜头{s.id} · {s.seconds}秒 · {METHOD_LABELS[s.method]}</h4>

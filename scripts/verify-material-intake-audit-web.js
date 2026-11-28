@@ -27,6 +27,8 @@ async function main() {
     const notebookId = created.data.id;
     browser = await chromium.launch({ executablePath: findChromium(), headless: true, args: ['--no-sandbox'] });
     const page = await browser.newPage(), errors = []; page.on('pageerror', error => errors.push(error.message));
+    await page.route(url => decodeURIComponent(url.pathname).endsWith('/v2:understandTeacherRequest'), route =>
+      route.fulfill({ json: { __result: { success: true, data: { kind: 'edit', reply: '我理解您希望根据本轮要求整理本课材料。' } } } }));
     await page.goto(base + '/login.html'); await page.locator('#code').fill('YK-INTAKE-A'); await page.locator('#go').click();
     const course = page.getByRole('button', { name: /首轮上传教师验收/ }), back = page.getByRole('button', { name: /我的课程/ });
     await course.or(back).first().waitFor(); if (await back.isVisible()) await back.click(); await course.click();
@@ -40,6 +42,7 @@ async function main() {
     await page.getByText(question, { exact: true }).waitFor(); assert.equal(calls(), 0);
     await page.getByLabel('回答备课助手的课程目标问题', { exact: true }).fill('客户经理学会核对AI项目资料，找到客户验收标准。');
     await page.getByRole('button', { name: '告诉助手，开始审阅', exact: true }).click();
+      await page.getByRole('button', {name:'理解正确，更新草稿'}).click();
     await page.getByText(/AI 审核需要管理员开通/).waitFor();
     await page.getByText('联系管理员', { exact: true }).click();
     assert.equal(await page.getByRole('link', { name: /拨打/ }).getAttribute('href'), 'tel:19129910199');

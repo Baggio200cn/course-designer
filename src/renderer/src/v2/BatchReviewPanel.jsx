@@ -1,3 +1,4 @@
+import useTeacherUnderstanding from './useTeacherUnderstanding';
 /**
  * BatchReviewPanel — 批量复核面板（2026-08-05 老师需求）
  *
@@ -61,6 +62,7 @@ export default function BatchReviewPanel({
   const [pickedReasons, setPickedReasons] = useState([]);
   const [note, setNote] = useState('');
   const [instruction, setInstruction] = useState('');
+  const dialogue=useTeacherUnderstanding(api,{notebookId,stage},rejecting?.artifactId,instruction);
   const [exporting, setExporting] = useState(false);
   const [wsRoot, setWsRoot] = useState('');
   const [dbPath, setDbPath] = useState('');   // 2026-08-06：数据库真实路径，排障用
@@ -501,13 +503,13 @@ ${r.data.root}`); }
               <button className="v2-btn v2-btn-primary" onClick={() => submitReject(rejecting)}>
                 记录不满意
               </button>
+              {dialogue.panel}
               {typeof onRegenerateWithInstruction === 'function' ? (
                 <button className="v2-btn" disabled={!instruction.trim()}
                   onClick={async () => {
                     const it = rejecting;
                     const ins = instruction.trim();
-                    await submitReject(it);
-                    onRegenerateWithInstruction(it, ins);
+                    await dialogue.review(ins,it,async summary=>{await submitReject(it);await onRegenerateWithInstruction(it, ins+'\n已确认的理解：'+summary);});
                   }}>
                   记录并按我的要求重生成
                 </button>

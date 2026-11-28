@@ -1,3 +1,4 @@
+import useTeacherUnderstanding from './useTeacherUnderstanding.jsx';
 import { ScreenshotAttachment, ScreenshotObservation, useConversationScreenshot } from './ConversationScreenshot';
 import SlideGifTool from './SlideGifTool';
 import visualReview from '../../../shared/ppt-visual-review';
@@ -65,7 +66,9 @@ function PerPageRegenerate({ api, currentPage, updateCurrentPage, mainAccentColo
     });
   };
 
-  const onRegenerate = async () => {
+  const dialogue = useTeacherUnderstanding(api, { notebookId, stage: 'ppt', pageNumber: currentPage.pageNumber },
+    [currentPage.title, currentPage.keyContent, referenceImage?.name, screenshot.image?.name], instruction);
+  const onRegenerate = async (summary) => {
     if (!instruction.trim() && !referenceImage && !screenshot.image) {
       window.alert('请输入修改指令，或上传参考图');
       return;
@@ -79,10 +82,16 @@ function PerPageRegenerate({ api, currentPage, updateCurrentPage, mainAccentColo
     try {
       const observed = screenshot.image ? await screenshot.read(notebookId) : screenshotText;
       if (observed) setScreenshotText(observed);
+      if (typeof summary !== 'string') {
+        await dialogue.review(instruction.trim() || '请根据参考图修改本页', {
+          title: currentPage.title, content: currentPage.keyContent, screenshotText: observed, reference: referenceImage?.desc
+        }, onRegenerate);
+        return;
+      }
       const res = await api.regeneratePptPageV2({
         notebookId,
         page: currentPage,
-        instruction: instruction.trim(),
+        instruction: instruction.trim() + '\n已确认的理解：' + summary,
         referenceImageDesc: referenceImage?.desc || '',
         screenshotText: observed || undefined,
         mainAccentColor,
@@ -128,6 +137,7 @@ function PerPageRegenerate({ api, currentPage, updateCurrentPage, mainAccentColo
         ))}
       </div>
 
+      {dialogue.panel}
       <textarea
         rows={4}
         value={instruction}
