@@ -1,3 +1,4 @@
+import useTeacherUnderstanding from './useTeacherUnderstanding';
 /**
  * LectureChatPanel.jsx — 讲稿辅助对话框（v4.3.0 D6.3）
  *
@@ -97,7 +98,8 @@ export default function LectureChatPanel({
   };
 
   // 发送指令 + attachments 给 AI，返回 patched script
-  const handleSend = async () => {
+  const dialogue=useTeacherUnderstanding(api,{notebookId,stage:'lecture',lessonNumber:lessonMeta?.lessonNumber},[currentScript,attachments.map(a=>a.name)],instruction);
+  const handleSend = async understood => {
     if (!instruction.trim() && attachments.length === 0) {
       window.alert('请输入指令或上传素材');
       return;
@@ -111,6 +113,9 @@ export default function LectureChatPanel({
       return;
     }
     setBusy(true);
+    if(typeof understood!=='string'){
+      setBusy(false);return dialogue.review(instruction.trim()||'结合补充材料修改本节讲稿',{currentScript,attachments:attachments.map(a=>a.name)},summary=>handleSend(summary));
+    }
     const beforeLength = currentScript.length;
     showFeedback('info', '🤖 AI 正在按你的指令修改讲稿...');
     try {
@@ -119,7 +124,7 @@ export default function LectureChatPanel({
         sourceBinding,
         lessonMeta,
         currentScript,
-        instruction: instruction.trim(),
+        instruction: instruction.trim()+"\n已确认的理解："+understood,
         attachments,
       });
       if (!res?.success) throw new Error(res?.error || 'AI patch 失败');
@@ -150,7 +155,7 @@ export default function LectureChatPanel({
   const feedbackColor = feedback?.type === 'success' ? '#166534' : feedback?.type === 'error' ? '#991B1B' : '#1E40AF';
 
   return (
-    <aside style={{
+    <>{dialogue.panel}    <aside style={{
       width, flexShrink: 0,
       borderLeft: '1px solid #E5E7EB',
       background: '#F9FAFB',
@@ -250,5 +255,6 @@ export default function LectureChatPanel({
         </div>
       ) : null}
     </aside>
+    </>
   );
 }

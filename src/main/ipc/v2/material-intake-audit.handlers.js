@@ -20,6 +20,7 @@ function register(ipcMain, getDeps) {
     } catch (error) { return { success: false, code: error.code || 'INTAKE_AUDIT_FAILED', error: error.message }; }
   });
   ipcMain.handle('v2:decideMaterialIntakeAudit', wrap(service.decide));
+  ipcMain.handle('v2:understandTeacherRequest', wrap(require('../../services/teacher-understanding.service').understand));
   ipcMain.handle('v2:getTeacherConversation', wrap(conversation.read));
   ipcMain.handle('v2:getPreparationSources', wrap((db, payload) => reading.list(db, Number(payload.notebookId))));
   ipcMain.handle('v2:startPreparationSources', wrap((db, payload) => reading.start(db, payload, global.__yukeJobs)));

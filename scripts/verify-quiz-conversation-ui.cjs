@@ -28,6 +28,7 @@ async function main() {
         const summary = q => ({ id:q.id, type:q.type, stage:q.stage, metadata:q.metadata, lessonNumber:q.metadata.lessonNumber, confirmed:q.confirmed, status:q.status, updatedAt:q.updatedAt, topic:'观察记录', totalQuestions:q.content.questions.length });
         window.calls = [];
         const api = {
+    understandTeacherRequestV2:p=>p.instruction.includes('？') ? ok({kind:'answer',reply:'可以把第一题改成课堂情境。'}) : ok({kind:'edit',reply:'我理解您希望按建议修改第一项，其余保留。'}),
           quizListV2: async () => ok({quizzes: load() ? [summary(load())] : []}),
           quizGetV2: async () => ok(details()),
           quizLessonBatchStepV2: async p => {
@@ -91,23 +92,25 @@ async function main() {
     const mode=workspace.getByRole('combobox');
     const message=workspace.getByRole('textbox');
     const send=workspace.getByRole('button',{name:'发送'});
-    await mode.selectOption('question');
     await message.fill('第一题可以怎样改？');
     await send.click();
     await workspace.getByText('可以把第一题改成课堂情境。',{exact:false}).waitFor();
     assert.equal(await body.innerText(),original);
-    await mode.selectOption('edit');
     await message.fill('按刚才的建议，只改第一题');
     await send.click();
+    const apply=workspace.getByRole('button',{name:'理解正确，更新草稿'});
+    await apply.waitFor();
+    assert.equal(await body.innerText(),original);
+    await apply.click();
     await body.getByText('学生观察树叶时，先记录什么？',{exact:false}).waitFor();
     await body.getByText('第二题应当保留。',{exact:false}).waitFor();
     let calls=await page.evaluate(()=>window.calls);
     assert.equal(calls.find(([name])=>name==='generate')[1].lessonNumber,2);
     const edits=calls.filter(([name])=>name==='turn');
-    assert.equal(edits.length,2);
-    assert.equal(edits[1][1].expectedRevision,'v1');
-    assert.equal(edits[1][1].quizId,72);
-    assert.ok(JSON.stringify(edits[1][1].history).includes('可以把第一题改成课堂情境。'));
+    assert.equal(edits.length,1);
+    assert.equal(edits[0][1].expectedRevision,'v1');
+    assert.equal(edits[0][1].quizId,72);
+    assert.match(edits[0][1].instruction,/其余保留/);
     await page.reload();
     await body.getByText('学生观察树叶时，先记录什么？',{exact:false}).waitFor();
     const confirm=workspace.getByRole('button',{name:'确认并保存正式测验'});

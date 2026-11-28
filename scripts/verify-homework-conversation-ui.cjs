@@ -15,6 +15,7 @@ async function main(){
   let homework, seq=0;
   const events=[];
   const api={
+    understandTeacherRequestV2:p=>p.instruction.includes('？') ? ok({kind:'answer',reply:'可以把第一项作业改为分组记录。'}) : ok({kind:'edit',reply:'我理解您希望按建议修改第一项，其余保留。'}),
     listArtifacts:()=>ok([]),
     homeworkListV2:()=>ok({homeworks:homework?[{...homework,lessonNumber,totalTasks:tasks.length}]:[]}),
     homeworkGetV2:()=>ok({homework,version:'r'+seq}),
@@ -27,7 +28,7 @@ async function main(){
     homeworkConversationV2:p=>{
       assert.equal(p.expectedRevision,'r1');
       if(p.mode==='question')return ok({reply:'可以把第一项作业改为分组记录。'});
-      assert.match(JSON.stringify(p.history),/可以把第一项作业改为分组记录/);
+      assert.match(p.instruction,/其余保留/);
       homework.content.tasks[0].description='两人一组，记录树叶的颜色。';
       seq++;
       return ok({homework,version:'r'+seq,reply:'已修改第一项作业。'});
@@ -73,12 +74,14 @@ async function main(){
     assert.equal(await page.getByTestId('legacy-homework').count(),0);
     const original=await preview.innerText();
     const modes=workspace.getByRole('combobox'),box=workspace.getByRole('textbox'),send=workspace.getByRole('button',{name:'发送'});
-    await modes.selectOption('question');
     await box.fill('第一项可以怎么调整？');await send.click();
-    await workspace.getByText('可以把第一项作业改为分组记录。').waitFor();
+    await workspace.getByText('可以把第一项作业改为分组记录。',{exact:false}).waitFor();
     assert.equal(await preview.innerText(),original);
-    await modes.selectOption('edit');
     await box.fill('按刚才的建议只改第一项');await send.click();
+    const apply=workspace.getByRole('button',{name:'理解正确，更新草稿'});
+    await apply.waitFor();
+    assert.equal(await preview.innerText(),original);
+    await apply.click();
     await preview.getByText('两人一组，记录树叶的颜色。',{exact:false}).waitFor();
     await page.reload();
     await preview.getByText('两人一组，记录树叶的颜色。',{exact:false}).waitFor();

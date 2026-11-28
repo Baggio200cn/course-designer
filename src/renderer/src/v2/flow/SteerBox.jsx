@@ -1,3 +1,4 @@
+import useTeacherUnderstanding from '../useTeacherUnderstanding';
 /**
  * SteerBox.jsx — 「不满意，一句话改」（2026-09-29 课程会话重构 B3 → 2026-09-30 D2 全环节化）
  *
@@ -24,7 +25,9 @@ export default function SteerBox({ api, notebookId, items = [], defaultItem = ''
   useEffect(() => { if (defaultItem && !text.trim() && !reasons.length) setItem(defaultItem); }, [defaultItem]);   // eslint-disable-line react-hooks/exhaustive-deps
   const cur = item || defaultItem;
   const toggle = (code) => setReasons((prev) => (prev.includes(code) ? prev.filter((x) => x !== code) : [...prev, code]));
-  const submit = async () => {
+  const dialogue=useTeacherUnderstanding(api,{notebookId,stage:'report'},[cur,reasons],text);
+  const submit = async understood => {
+    if(typeof understood!=='string') return dialogue.review(text.trim()||'根据已选择的问题重做',{item:itemLabel(cur),reasons},summary=>submit(summary));
     if (!cur) { setMsg('先选要改哪一件'); return; }
     setMsg(''); setMade(null);
     const r = await onSubmit({ item: cur, note: text.trim(), reasons });
@@ -46,6 +49,7 @@ export default function SteerBox({ api, notebookId, items = [], defaultItem = ''
   };
   return (
     <div className={`flow-steer${compact ? ' is-compact' : ''}`} data-testid="flow-steer">
+      {dialogue.panel}
       <div className="flow-steer-head">不满意？一句话改</div>
       {items.length > 1 ? (
         <select value={cur} onChange={(e) => setItem(e.target.value)} data-testid="flow-steer-item" aria-label="要改哪一件">

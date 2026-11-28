@@ -1,3 +1,4 @@
+import useTeacherUnderstanding from './useTeacherUnderstanding';
 import React, { useEffect, useRef, useState } from 'react';
 import './lecture-conversation-workspace.css';
 
@@ -14,7 +15,6 @@ export default function AssessmentConversationWorkspace({ api, notebookId, lesso
   const [problem,setProblem] = useState('');
   const [message,setMessage] = useState('');
   const [working,setWorking] = useState('');
-  const [mode,setMode] = useState('edit');
   const [instruction,setInstruction] = useState('');
   const [turns,setTurns] = useState([]);
   const lock = useRef(false);
@@ -60,19 +60,22 @@ export default function AssessmentConversationWorkspace({ api, notebookId, lesso
     await refresh();
     onSaved?.();
   }
+  const dialogue=useTeacherUnderstanding(api,{notebookId,lessonNumber,stage},record?.version,instruction);
   async function turn(event) {
     event.preventDefault();
     const text=instruction.trim();
     if (!text || !artifact) return;
-    await run(mode==='edit' ? '正在修改'+label+'…' : '正在阅读'+label+'…', async () => {
-      const result=dataOf(await api[config.converse]({...payload,mode,instruction:text,history:turns.slice(-12)}));
-      if (mode==='edit') {
+    await dialogue.review(text,items,async summary=>{
+    await run('正在修改'+label+'…', async () => {
+      const result=dataOf(await api[config.converse]({...payload,mode:'edit',instruction:text+'\n已确认的理解：'+summary,history:turns.slice(-12)}));
+      {
         await refresh();
         if (preview.current) preview.current.scrollTop=0;
         onSaved?.();
       }
       setTurns(previous => [...previous,{role:'user',text},{role:'assistant',text:result.reply}]);
       setInstruction('');
+    });
     });
   }
   const disabled=loading || Boolean(working);
@@ -84,9 +87,9 @@ export default function AssessmentConversationWorkspace({ api, notebookId, lesso
           {working && <p role="status">{working}</p>}
         </div>
         {artifact ? <form onSubmit={turn}>
-          <label>对话方式 <select value={mode} disabled={disabled} onChange={event=>setMode(event.target.value)}><option value="edit">修改{label}</option><option value="question">讨论{label}</option></select></label>
-          <textarea aria-label={"给"+assistant+"的消息"} rows={4} maxLength={4000} placeholder={mode==='edit'?config.editHint:config.questionHint} value={instruction} onChange={event=>setInstruction(event.target.value)}/>
-          <button disabled={disabled || !instruction.trim()}>发送</button>
+          {dialogue.panel}
+          <textarea aria-label={"给"+assistant+"的消息"} rows={4} maxLength={4000} placeholder={config.editHint} value={instruction} onChange={event=>setInstruction(event.target.value)}/>
+          <button disabled={disabled || dialogue.working || !instruction.trim()}>发送</button>
         </form> : !problem && <button type="button" disabled={disabled} onClick={()=>run('正在生成'+label+'草稿…',generate)}>生成{label}草稿</button>}
       </section>
       <section className="lc-pane lc-output" aria-label={"整份"+label+"预览"}><header><h3>第 {lessonNumber} 节 · {title}</h3>{artifact && <span>{confirmed?'正式'+label:'草稿'} · 共 {items.length} {unit}</span>}</header>

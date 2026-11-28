@@ -1,3 +1,4 @@
+import useTeacherUnderstanding from './useTeacherUnderstanding';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import visual from '../../../shared/ppt-visual-review';
@@ -28,7 +29,7 @@ function screenshotUrl(file) {
   });
 }
 
-function PageEditor({page,api,template,toLocalImgSrc,invoke,busy,message,onUnsaved,onRefresh}) {
+function PageEditor({page,api,notebookId,template,toLocalImgSrc,invoke,busy,message,onUnsaved,onRefresh}) {
   const draft=page.editDraft;
   const [original,setOriginal]=useState(false),[text,setText]=useState(''),[intent,setIntent]=useState('auto');
   const [elapsed,setElapsed]=useState(0);
@@ -57,11 +58,16 @@ function PageEditor({page,api,template,toLocalImgSrc,invoke,busy,message,onUnsav
     lastExample.current=example;
     input.current?.focus();
   }
-  async function propose() {
+  const dialogue=useTeacherUnderstanding(api,{notebookId,stage:'ppt',lessonNumber:page._lessonNumber},[page.pageNumber,page.revision],text);
+  async function propose(understood) {
     if(sending.current || busy || (!text.trim() && !screenshot.image))return;
+    if(typeof understood!=='string'){
+      const observation=screenshot.image ? await screenshot.read(notebookId) : '';
+      return dialogue.review(text.trim()||'请根据截图修改本页。',{title:page.title,body:page.keyContent,prompt:form.prompt,use:form.use,observation},summary=>propose(summary));
+    }
     sending.current=true;
     try {
-      const r=await invoke('proposeEdit',async()=>({instruction:text.trim()||'请根据截图提出本页修改建议。',intent,
+      const r=await invoke('proposeEdit',async()=>({instruction:(text.trim()||'请根据截图提出本页修改建议。')+'\n已确认的理解：'+understood,intent,
         ...(screenshot.image?{screenshot:await screenshotUrl(screenshot.image.file)}:{})}));
       if(r?.page){setText('');screenshot.clear();setIntent('auto');setOriginal(false);}
     } finally{sending.current=false;}
@@ -76,6 +82,7 @@ function PageEditor({page,api,template,toLocalImgSrc,invoke,busy,message,onUnsav
         {draft?.messages?.map((m,i)=><p key={i} className={m.role==='user'?'cg-user':'cg-reply'}>{m.content}</p>)}
         {draft?.reply && !draft.messages?.some(m=>m.role==='assistant' && m.content===draft.reply) && <p className="cg-reply">{draft.reply}</p>}
       </div>
+      {dialogue.panel}
       <div className="cg-quick" aria-label="本页修改方式">
         <button disabled={!!busy||held} aria-pressed={intent==='layout'} onClick={()=>choose('layout','调整本页排版，让文字更清楚。')}>调整排版</button>
         {(hasImage||diagram) && <button disabled={!!busy||held} aria-pressed={intent==='replace'} onClick={()=>choose('replace','替换本页配图，保留教学正文。')}>{page.extraIllustration?'修改附加插图':'修改这张图'}</button>}
@@ -177,7 +184,7 @@ export default function CourseImageGallery({api,notebookId,toLocalImgSrc=asUrl,o
             <Picture page={p} toLocalImgSrc={toLocalImgSrc}/><b>P{p.pageNumber} · {p.title}</b><small>{kind(p)}</small></button>)}</div></section>)}</div>:<>
         <nav aria-label="页面导航"><button disabled={!!busy} onClick={()=>select(null)}>← 全部缩略图</button><button disabled={!!busy||index<=0} onClick={()=>select(pages[index-1])}>上一页</button>
           <button disabled={!!busy||index>=pages.length-1} onClick={()=>select(pages[index+1])}>下一页</button><button disabled={!!busy} onClick={refresh}>重新读取本页</button></nav>
-        <PageEditor key={key} page={current} api={api} template={template} toLocalImgSrc={toLocalImgSrc} invoke={invoke} busy={busy} message={msg} onUnsaved={markUnsaved} onRefresh={refresh}/>
+        <PageEditor notebookId={notebookId} key={key} page={current} api={api} template={template} toLocalImgSrc={toLocalImgSrc} invoke={invoke} busy={busy} message={msg} onUnsaved={markUnsaved} onRefresh={refresh}/>
       </>}
     </dialog>,document.body)}</>;
 }

@@ -67,6 +67,8 @@ async function main() {
       const value = await response.json().catch(() => ({}));
       browserReceipts.push(value.__result || { status: response.status(), saved: Boolean(value.path), error: value.error });
     });
+    await page.route(url => decodeURIComponent(url.pathname).endsWith('/v2:understandTeacherRequest'), route =>
+      route.fulfill({ json: { __result: { success: true, data: { kind: 'edit', reply: '我理解您希望根据本轮要求整理本课材料。' } } } }));
     await page.goto(base + '/login.html');
     await page.locator('#code').fill('YK-PREP-READ');
     await page.locator('#go').click();
@@ -152,6 +154,7 @@ async function main() {
     await page.getByLabel('资料读取进度').getByText(/开放公告\.png · 可读内容已处理/).waitFor();
     await page.getByLabel('给助手的消息').fill('请查看目录，找出同时覆盖小初高的课程。');
     await page.getByRole('button', { name: '发送', exact: true }).click();
+      await page.getByRole('button', {name:'理解正确，更新草稿'}).click();
     await page.getByRole('heading', { name: '同时覆盖小学、初中、高中的课程' }).waitFor({ timeout: 45000 });
     const result = page.getByLabel('本轮交付');
     const codes = (await result.locator('summary').allTextContents()).map(text => text.match(/^([A-Z]\d{2}) ·/)?.[1]).filter(Boolean);
@@ -160,6 +163,7 @@ async function main() {
     const send = async text => {
       await message.fill(text);
       await page.getByRole('button', { name: '发送', exact: true }).click();
+      await page.getByRole('button', {name:'理解正确，更新草稿'}).click();
       await page.waitForFunction(() => document.querySelector('textarea[aria-label="给助手的消息"]')?.value === '', null, { timeout: 140000 });
     };
     await send('选择F03作为测试课程，授课对象是小学，初中，高中，现在只有目录，希望你帮助提供更多的素材，你可以提供链接给我，我先审核一下；学习目标，你可以从目录材料中寻找，单节课为1学时，学时长度为45分钟；我要求你生成1个进度表，3个教学设计，3节课件；');
