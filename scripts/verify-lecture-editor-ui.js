@@ -9,13 +9,22 @@ const { chromium } = require('playwright-core');
   const bundle = await build({ stdin: { contents: `
     import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
     import LectureStage from './src/renderer/src/v2/LectureStage';
+    import MaterialEntryContext from './src/renderer/src/v2/flow/material-entry-context';
+    const conversation=location.search==='?conversation';
     const lesson = (id,n,text) => ({id,metadata:{lessonNumber:n,topic:'课程'+n,theoryHours:2,practiceHours:0},content:{draftScript:text,finalScript:text},confirmed:false,updatedAt:'v1'});
     window.store = {101:lesson(101,1,'已在服务器保存的第一节正文'),102:lesson(102,2,'第二节正文')};
     window.store[101].content.qualityMeta={reviewSkipped:false,topicAudit:{issues:[]}};
+    if(conversation)delete window.store[101];
     window.saves=[];window.confirms=0;window.failSave=false;window.failGet=false;window.getDelay=0;
     const api={
+      listArtifacts:async()=>({success:true,data:[]}),
+      lessonChatPatchV2:async p=>{
+        (window.turns ||= []).push(p);
+        return p.mode==='question'?{success:true,data:{reply:'可从例子开始。'}}:{success:true,data:{newScript:'本轮课堂例子。'.repeat(50),sourceBinding:p.sourceBinding}};
+      },
+      lessonExportWordV2:async p=>{window.exported=p;return {success:true,data:{filePath:'第一节.docx'}};},
       lessonListV2:async()=>({success:true,data:{lessons:Object.values(window.store).map(l=>({id:l.id,...l.metadata,updatedAt:l.updatedAt})),usedHours:4}}),
-      lessonGetV2:async({lessonId})=>{const l=structuredClone(window.store[lessonId]);const fail=window.failGet;await new Promise(r=>setTimeout(r,window.getDelay));return fail?{success:false,error:'连接中断'}:{success:true,data:{lesson:l}};},
+      lessonGetV2:async({lessonId})=>{const l=structuredClone(window.store[lessonId]);const fail=window.failGet;await new Promise(r=>setTimeout(r,window.getDelay));return fail?{success:false,error:'连接中断'}:{success:true,data:{lesson:l,sourceBinding:conversation?{artifactRevision:l.updatedAt}:undefined}};},
       getLectureBootstrapV2:async()=>{await new Promise(r=>setTimeout(r,75));return {success:true,data:{pptOptions:[1,2].map(n=>({id:n,title:'课件'+n,confirmed:true,lessonMeta:{lessonNumber:n,topic:'课件'+n}})),defaultPptId:2,lessonMeta:{lessonNumber:2,topic:'第二节的预填信息'}}};},
       lessonSaveV2:async(p)=>{
         window.saves.push(p);
@@ -30,17 +39,18 @@ const { chromium } = require('playwright-core');
         window.confirms++;(window.confirmPayloads ||= []).push(structuredClone(p));
         if(!p.reviewedSource)return {success:false,code:'LECTURE_SOURCE_CHANGED',error:'依据已变'};
         if(!p.acknowledgeSkippedReview)return {success:false,code:'REVIEW_SKIPPED',error:'尚无独立语义审核'};
+        if(conversation){window.store[101].confirmed=true;window.store[101].updatedAt='confirmed-1';}
         return {success:true};
       },
       reviewStageBatchV2:async()=>({success:true,data:{items:[]}}),
       getWorkspaceRootV2:async()=>({success:true,data:{root:'/test'}}),
-      lectureLessonBatchStepV2:async()=>{window.store[101].content.finalScript='重新生成后已落库的新正文';window.store[101].updatedAt='v2';return {success:true,data:{ok:true}};}
+      lectureLessonBatchStepV2:async()=>{if(!window.store[101])window.store[101]=lesson(101,1,'第一节新草稿');window.store[101].content.finalScript='重新生成后已落库的新正文';window.store[101].updatedAt='v2';return {success:true,data:{ok:true}};}
     };
     window.__YUKE_WEB__={base:'/test'};window.__yukeLessonFirst=true;
     localStorage.setItem('v2:section:lecture:2','0');
     function App(){const [n,setN]=useState(1),[rev,setRev]=useState(1);window.selectLesson=setN;window.refreshArtifacts=()=>setRev(x=>x+1);
-      return <div className="wb-root"><div className="wb-host"><LectureStage selectedNotebookId={7} api={api} preferredLessonNumber={n}
-        artifacts={[{id:900,updatedAt:String(rev)}]} setAssistantStatus={()=>{}} dt={String} shorten={String} onRegisterActions={a=>window.actions=a}/></div></div>;
+      return <div className="wb-root"><div className="wb-host"><MaterialEntryContext.Provider value={conversation?'lecture-conversation':null}><LectureStage selectedNotebookId={7} api={api} preferredLessonNumber={n}
+        artifacts={[{id:900,updatedAt:String(rev)}]} setAssistantStatus={()=>{}} dt={String} shorten={String} onRegisterActions={a=>window.actions=a}/></MaterialEntryContext.Provider></div></div>;
     }
     createRoot(document.getElementById('root')).render(<App/>);
   `, resolveDir: path.resolve(__dirname, '..'), loader: 'jsx' }, bundle: true, write: false, outdir: 'test-dist',
@@ -142,6 +152,33 @@ const { chromium } = require('playwright-core');
     assert.equal(styles.color,'rgb(102, 102, 102)');
     assert.equal(styles.style,'italic');
     assert(!(await preview.textContent()).includes('⟦'));
+    await page.goto('http://lecture.test/?conversation');
+    await page.addScriptTag({content:bundle.outputFiles.find(file => file.path.endsWith('.js')).text});
+    const workspace=page.getByTestId('lecture-conversation-workspace');
+    const body=workspace.getByTestId('lecture-transcript');
+    await workspace.getByRole('button',{name:'生成讲稿草稿'}).click();
+    await body.getByText('重新生成后已落库的新正文').waitFor();
+    const send=workspace.getByRole('button',{name:'发送'});
+    const input=workspace.getByRole('textbox',{name:'给讲稿助手的消息'});
+    await workspace.getByRole('combobox').selectOption('question');
+    await input.fill('第一段可以怎样讲？');
+    await send.click();
+    await workspace.getByText('可从例子开始。').waitFor();
+    assert.equal(await body.innerText(),'重新生成后已落库的新正文');
+    await workspace.getByRole('combobox').selectOption('edit');
+    await input.fill('照刚才的建议改开头');
+    await send.click();
+    await page.waitForFunction(()=>document.querySelector('[data-testid="lecture-transcript"]').textContent.includes('本轮课堂例子'));
+    const turns=await page.evaluate(()=>window.turns);
+    assert.equal(turns.length,2);
+    assert.ok(turns[1].history.some(t=>t.text==='可从例子开始。'));
+    const download=workspace.getByRole('button',{name:'导出 Word'});
+    assert.equal(await download.isDisabled(),true);
+    await workspace.getByRole('button',{name:'确认并保存正式稿'}).click();
+    await workspace.getByRole('button',{name:'已保存正式稿'}).waitFor();
+    await download.click();
+    await page.waitForFunction(()=>window.exported?.lessonId===101 && window.exported?.requireConfirmed===true);
+    console.log('PASS course lecture conversation: generate one, discuss, revise, preview, confirm and export');
     assert.deepEqual(errors,[]);
     fs.mkdirSync('output/playwright',{recursive:true});
     await page.screenshot({path:'output/playwright/lecture-editor-saved.png',fullPage:true});

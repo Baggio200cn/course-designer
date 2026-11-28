@@ -96,10 +96,14 @@ const wx=require('../src/main/services/web-extractor.service'),oldExtract=wx.ext
  assert.deepEqual(generated.metadata.lecturePreparation.lineage,p.lineage,'dialogue retains original generation provenance');
  // Execute the actual workbench patch callback, including autosave and response metadata.
  const ui=fs.readFileSync(path.join(__dirname,'../src/renderer/src/v2/LectureStage.jsx'),'utf8');
- const callback=ui.match(/const wbChatPatch = (async \(instruction\) => \{[\s\S]*?\n  \});/)[1];
+ const callback=ui.match(/const wbChatPatch = (async \(instruction,[^)]*\) => \{[\s\S]*?\n  \});/)[1];
  let uiSaved,uiForm;
- const wbPatch=new Function('lessonForm','currentLessonId','selectedNotebookId','api','setLessonForm','setFormStamp','autoSaveDraft',`return (${callback});`)({finalScript:result.data.finalScript,lessonNumber:2},99,1,{lessonChatPatchV2:async()=>patch},v=>{uiForm=v},()=>{},async v=>{uiSaved=v;return {success:true}});
+ const wbPatch=new Function('lessonForm','currentLessonId','selectedNotebookId','api','setLessonForm','setFormStamp','autoSaveDraft','selectionRef','preferredLessonNumber',`return (${callback});`)({finalScript:result.data.finalScript,lessonNumber:2},99,1,{lessonChatPatchV2:async()=>patch},v=>{uiForm=v},()=>{},async v=>{uiSaved=v;return {success:true}}, {current:{notebookId:1,lessonNumber:2}},2);
  await wbPatch('只改首段');assert.equal(uiForm.finalScript,patch.data.newScript);assert.deepEqual(uiSaved.qualityMeta,patch.data.qualityMeta,'workbench patch must save returned quality metadata');
+ const question=await handlers['v2:lessonChatPatch']({}, {notebookId:1,lessonMeta:{lessonNumber:2},sourceBinding:context.bindingFor(generated),currentScript:generated.content.finalScript,instruction:'刚才的例子适合吗？',mode:'question',history:[{role:'assistant', text:'我们正在讨论最后的例子'}]});
+ assert(question.success,question.error);assert.equal(typeof question.data.reply,'string');assert(!question.data.newScript);
+ assert(calls.at(-1).userPrompt.includes('我们正在讨论最后的例子'));
+ assert.equal(JSON.parse(calls.at(-1).userPrompt).script,generated.content.finalScript);
  const invalidations=[];
  db.markDownstreamDirty=async(...args)=>{invalidations.push(args);return {affected:0}};
  const save=await handlers['v2:lessonSave']({}, {notebookId:1,lessonId:99,lessonMeta:{lessonNumber:2},sourceBinding:patch.data.sourceBinding,content:{finalScript:patch.data.newScript+'\n老师修订',qualityMeta:patch.data.qualityMeta}});assert(save.success,save.error);assert.equal(generated.confirmed,false);assert.equal(generated.metadata.lecturePreparation.sourceFingerprint,p.sourceFingerprint);
