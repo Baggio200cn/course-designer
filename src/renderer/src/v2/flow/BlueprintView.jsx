@@ -107,6 +107,7 @@ export default function BlueprintView({ api, flow, screen, navigate, act, busy, 
   return (
     <section className="flow-screen" data-testid="flow-design">
       <header className="flow-screen-head"><h2>教学设计</h2>
+        {onViewConfirmed && <button type="button" className="wb-btn sm" disabled={busy || editing} onClick={onViewConfirmed}>查看已确认蓝图</button>}
         <p>勾选要制作的课次。教学设计会采用已确认的课程蓝图。</p>
       </header>
       {err && <p className="flow-error" role="alert">{err}</p>}
