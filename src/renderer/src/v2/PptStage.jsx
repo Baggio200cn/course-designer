@@ -1535,7 +1535,7 @@ export default function PptStage({
                 key={page.id}
                 className="ppt-thumb-card"
                 aria-label={`放大 P${page.pageNumber} ${page.title || ''}`}
-                onClick={() => galleryOpener.current?.open({...page,_lessonNumber:galleryLesson(page,pages.indexOf(page))})}
+                onClick={() => galleryOpener.current?.open({...page,id:page._sourcePageId || page.id,_lessonNumber:galleryLesson(page,pages.indexOf(page))})}
                 style={{ '--accent': accent }}
               >
                 <div className="ppt-thumb-preview" style={{ position: 'relative', overflow: 'hidden' }}>
@@ -2691,8 +2691,8 @@ export default function PptStage({
       {/* ══ ③ 批量配图 ══ 2026-08-12 老师拍板：顶栏工作台解散归位；F53b 移到复核后 */}
       {!editMode && <CourseImageGallery template={template} key={selectedNotebookId} openAtRef={galleryOpener} notebookId={Number(selectedNotebookId || pptState.notebookId)}
             api={api} toLocalImgSrc={toLocalImgSrc} onPageChanged={page=>setPptState(prev=>({...prev,
-              pptPages:(prev.pptPages || []).map((p,i)=>galleryLesson(p,i)===Number(page._lessonNumber) && String(p.id ?? p.pageId)===String(page.id ?? page.pageId)
-                ? {...p,imageUrl:page.imageUrl,imagePath:page.imagePath,cutoutImagePath:page.cutoutImagePath,compositeImagePath:page.compositeImagePath,imagePrompt:page.imagePrompt,visualReview:page.visualReview} : p)}))}/>}
+              pptPages:(prev.pptPages || []).map((p,i)=>galleryLesson(p,i)===Number(page._lessonNumber) && String(p._sourcePageId || p.id || p.pageId)===String(page.id ?? page.pageId)
+                ? {...p,...page,id:p.id} : p)}))}/>}
       {visualEntry && !editMode && <section aria-label="批量配图" style={{ padding: '16px 20px' }}>
         <h3>样页确认后的批量配图</h3>{renderImageWorkbench()}
       </section>}

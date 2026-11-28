@@ -311,13 +311,17 @@ function readLectureStageCache(notebookId) {
  */
 function deduplicatePptPageIds(pages) {
   const seen = new Set();
+  const seenInLesson = new Set();
   return arr(pages).map((page, index) => {
     const id = String(page?.id || '');
+    const lessonKey = JSON.stringify([Number(page?._lessonNumber) || 0,id]);
+    const otherLesson = Boolean(page?._lessonNumber && id && seen.has(id) && !seenInLesson.has(lessonKey));
+    seenInLesson.add(lessonKey);
     if (!id || seen.has(id)) {
       // 生成一个稳定的唯一 ID（不依赖时间戳，避免每次渲染都不同）
       const newId = `ppt-dedup-${index + 1}-${(id || 'noId').slice(-8)}`;
       seen.add(newId);
-      return { ...page, id: newId };
+      return { ...page, id: newId, ...(otherLesson ? {_sourcePageId:id} : {}) };
     }
     seen.add(id);
     return page;

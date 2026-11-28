@@ -274,6 +274,11 @@ function register(ipcMain, getDeps) {
     const { db, exportRuntime, createTrackedArtifact, buildPptPublicationBundle } = getDeps();
     const notebookId = Number(payload.notebookId);
     if (!db) return { success: false, error: 'Database not initialized' };
+    if (payload.savedLessonNumber != null) {
+      const saved = await require('../services/saved-lesson-ppt.service').savedLessonPpt(db,notebookId,payload.savedLessonNumber);
+      payload = {notebookId, exportLessonNumber:saved.lessonContext.lessonNumber, pptPages:saved.pages,
+        pptOutline:saved.outline.content?.pptOutline, templateKey:saved.outline.content?.templateKey};
+    }
     const publication = await buildPptPublicationBundle(notebookId, payload);
     // 2026-08-08 按节导出（老师实测：导出成 163 页全课程合集，误以为配图全丢）。
     //   renderer 传 exportLessonNumber（当前按节视图的节次）→ 只导这一节；

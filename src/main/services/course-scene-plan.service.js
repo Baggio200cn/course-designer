@@ -10,8 +10,8 @@ function activeOutlines(artifacts) {
     const n = Number(a.metadata?.lessonNumber || a.content?.lessonContext?.lessonNumber || a.content?.lessonMeta?.lessonNumber);
     if (a.type!=='ppt_outline' || a.status==='deleted' || !n) continue;
     const prev=selected.get(n);
-    if (!prev || new Date(a.createdAt || a.updatedAt || 0)>new Date(prev.createdAt || prev.updatedAt || 0) ||
-      (a.createdAt===prev.createdAt && a.updatedAt===prev.updatedAt && Number(a.id)>Number(prev.id))) selected.set(n,a);
+    const created = row => new Date(row.createdAt || row.updatedAt || 0).getTime();
+    if (!prev || created(a)>created(prev) || (created(a)===created(prev) && Number(a.id)>Number(prev.id))) selected.set(n,a);
   }
   return selected;
 }
