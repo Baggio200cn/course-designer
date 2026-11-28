@@ -280,6 +280,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   forceUnlockNextStageV2: (payload) => ipcRenderer.invoke('v2:forceUnlockNextStage', payload),
 
   // ═══ ⑤ 在线测验（v4.3.3 新增） ═══
+  quizConversationV2: (payload) => ipcRenderer.invoke('v2:quizConversation', payload),
   quizGenerateV2: (payload) => ipcRenderer.invoke('v2:quizGenerate', payload),
   quizSaveV2: (payload) => ipcRenderer.invoke('v2:quizSave', payload),
   quizConfirmV2: (payload) => ipcRenderer.invoke('v2:quizConfirm', payload),
@@ -293,6 +294,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   homeworkSaveV2: (payload) => ipcRenderer.invoke('v2:homeworkSave', payload),
   homeworkConfirmV2: (payload) => ipcRenderer.invoke('v2:homeworkConfirm', payload),
   homeworkListV2: (notebookId) => ipcRenderer.invoke('v2:homeworkList', notebookId),
+  homeworkConversationV2: (payload) => ipcRenderer.invoke('v2:homeworkConversation', payload),
   homeworkGetV2: (payload) => ipcRenderer.invoke('v2:homeworkGet', payload),
   // v4.3.3 老师反馈（2026-05-31）：导出作业 Word（version: student 学生版 / teacher 教师版）
   homeworkExportWordV2: (payload) => ipcRenderer.invoke('v2:homeworkExportWord', payload),

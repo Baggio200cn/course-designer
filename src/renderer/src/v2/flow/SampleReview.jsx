@@ -8,6 +8,8 @@
 import React, { useEffect, useState } from 'react';
 import LessonWorkbench from '../workbench/LessonWorkbench';
 import RevisionReview from '../workbench/RevisionReview';
+import HomeworkConversationWorkspace from '../HomeworkConversationWorkspace';
+import QuizConversationWorkspace from '../QuizConversationWorkspace';
 import SavedPptActions from './SavedPptActions';
 import LessonBatchMatrix from './LessonBatchMatrix';
 import MaterialEntryContext, {MaterialGalleryContext} from './material-entry-context';
@@ -64,9 +66,9 @@ function MaterialsWorkspace({ api, flow, act, busy, workbench, onRefresh }) {
     setEntry(view);
     setBatch(null);
   }
-  function openLecture(number) {
+  function openMaterial(number, nextStage) {
     setLesson(Number(number));
-    setStage('lecture');
+    setStage(nextStage);
     setEntry(null);
     setBatch(null);
     reload();
@@ -108,7 +110,13 @@ function MaterialsWorkspace({ api, flow, act, busy, workbench, onRefresh }) {
     </div>
     <nav className="flow-material-actions" aria-label="课次材料">{materials.map(([key,label]) =>
       <button type="button" key={key} aria-pressed={stage === key} onClick={() => { setStage(key); setEntry(null); setBatch(null); }}>{label}</button>)}</nav>
-    {batch ? <LessonBatchMatrix api={api} notebookId={flow.notebookId} rows={rows} {...batch} onClose={() => setBatch(null)} onSaved={reload} onOpenCourseware={openCourseware} onOpenLecture={openLecture}/> : <>
+    {batch ? <LessonBatchMatrix api={api} notebookId={flow.notebookId} rows={rows} {...batch} onClose={() => setBatch(null)} onSaved={reload} onOpenCourseware={openCourseware} onOpenLecture={n => openMaterial(n, 'lecture')} onOpenQuiz={n => openMaterial(n, 'quiz')} onOpenHomework={n => openMaterial(n, 'homework')}/> : stage === 'homework' ? (
+      <HomeworkConversationWorkspace key={flow.notebookId + ':' + lesson} api={api} notebookId={flow.notebookId}
+        lessonNumber={lesson} onSaved={reload}/>
+    ) : stage === 'quiz' ? (
+      <QuizConversationWorkspace key={flow.notebookId + ':' + lesson} api={api} notebookId={flow.notebookId}
+        lessonNumber={lesson} onSaved={reload}/>
+    ) : <>
       {hasCourseware ? <nav className="flow-material-actions" aria-label="本节课件操作">
         {[['preview','预览课件'],['edit','修改文稿'],['visual','审样与配图']].map(([key,label]) =>
           <button type="button" key={key} aria-pressed={currentEntry === key} onClick={() => setEntry(key)}>{label}</button>)}

@@ -23,7 +23,8 @@ const { isArtifactConfirmed } = require('../../v2/contracts');
 // v4.3.3 Bug1 真根因修复（codex 审计 2026-05-29 · 问题4）：
 //   课后作业找讲稿/PPT 同样改用统一多来源节次解析 + 鲁棒回退，
 //   不再只读 metadata.lessonNumber（否则 createArtifact 没存 metadata 时报"本节尚无讲稿"）。
-const { pickLatestArtifactByLesson } = require('../../v2/artifact-lesson');
+const { version: artifactVersion } = require('../../services/artifact-revision.service');
+const { getArtifactLessonNumber, pickLatestArtifactByLesson } = require('../../v2/artifact-lesson');
 // v4.3.3 老师反馈（2026-05-31）：复用测验侧的"主题兜底找 PPT"，处理讲稿/PPT 编号不一致
 const { findPptForLesson } = require('./quiz.handlers');
 
@@ -47,6 +48,14 @@ async function resolveHomeworkTaskCount(db, notebookId, lessonNumber, options = 
   const n = homeworkCountOfRow(row);
   if (n > 0) return { ok: true, taskCount: n, source: 'schedule' };
   return { ok: false, code: 'HOMEWORK_COUNT_MISSING', error: homeworkCountMissingText(Number(lessonNumber)) };
+}
+
+function matchHomework(items, payload) {
+  const homework = items.find(item => Number(item.id) === Number(payload.homeworkId) && item.type === 'homework_set' && item.stage === 'homework' && item.status !== 'deleted');
+  if (!homework || (payload.notebookId && Number(homework.notebookId) !== Number(payload.notebookId)) ||
+      (payload.lessonNumber && getArtifactLessonNumber(homework) !== Number(payload.lessonNumber))) throw Error('找不到本节作业，请重新打开。');
+  if (payload.expectedRevision && artifactVersion(homework) !== payload.expectedRevision) throw Error('作业已更新，请重新读取后再操作。');
+  return homework;
 }
 
 function register(ipcMain, getDeps) {
@@ -186,7 +195,7 @@ function register(ipcMain, getDeps) {
     }
   });
 
-  ipcMain.handle('v2:homeworkSave', async (event, payload = {}) => {
+  const saveHomework = async (event, payload = {}) => {
     const { db, syncWorkflowStageAvailability } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
@@ -269,17 +278,64 @@ function register(ipcMain, getDeps) {
       console.error('[v2:homeworkSave]', e);
       return { success: false, error: e.message };
     }
+  };
+  ipcMain.handle('v2:homeworkSave', saveHomework);
+  ipcMain.handle('v2:homeworkConversation', async (event, payload = {}) => {
+    try {
+      const { db } = getDeps();
+      const notebookId = Number(payload.notebookId), lessonNumber = Number(payload.lessonNumber);
+      if (!notebookId || !lessonNumber || !payload.expectedRevision) throw Error('请重新打开本节作业。');
+      const items = await db.listArtifacts({ notebookId });
+      const homework = matchHomework(items, payload);
+      const lecture = pickLatestByLessonAndType(items, lessonNumber, 'lecture_final', 'lecture');
+      const ppt = findPptForLesson(items, lessonNumber);
+      const instruction = String(payload.instruction || '').trim();
+      if (!instruction || instruction.length > 4000) throw Error('请输入 1 至 4000 字的要求。');
+      const editing = payload.mode === 'edit';
+      if (!editing && payload.mode !== 'question') throw Error('请选择讨论或改题。');
+      if (editing && (!isArtifactConfirmed(lecture) || lecture.dirty)) throw Error('请先确认本节讲稿，再修改作业。');
+      const service = require('../../services/homework-conversation.service');
+      const tasks = homework.content.tasks;
+      const request = service.makeRequest({ editing, tasks, lecture, ppt, instruction, history:payload.history });
+      const ai = await createAiClient(payload);
+      const raw = await ai.chatJson(request);
+      if (ai.lastMeta?.finishReason === 'length') throw Error('助手回复超出长度，当前作业已保留。');
+      const response = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      const reply = String(response?.reply || '').trim();
+      if (!reply) throw Error('助手没有返回有效答复，请重试。');
+      if (editing) {
+        const updated = service.applyChanges(tasks, response.changes);
+        const current = await db.listArtifacts({ notebookId });
+        matchHomework(current, payload);
+        const latestLecture = pickLatestByLessonAndType(current, lessonNumber, 'lecture_final', 'lecture');
+        const latestPpt = findPptForLesson(current, lessonNumber);
+        if (!latestLecture || artifactVersion(lecture) !== artifactVersion(latestLecture) || (ppt && artifactVersion(ppt)) !== (latestPpt && artifactVersion(latestPpt))) throw Error('讲稿或课件已更新，请重新核对后再改题。');
+        const lineage = require('../../services/product-lineage.service');
+        const references = [[lecture,{kind:'homework-lecture-excerpt'}],[ppt,{kind:'homework-context'}]].filter(([artifact]) => artifact).map(([artifact,part]) =>
+          lineage.artifactRef(artifact, lineage.projectedInput(artifact,part),part));
+        for (const {number} of response.changes) {
+          const unit = updated[number-1];
+          const receipt = lineage.capture({db,notebookId,lessonNumber,stage:'homework',unit,references,origin:'teacher-conversation'});
+          if (receipt) unit.generationLineage = receipt;
+        }
+        const minutes = updated.reduce((sum,t)=>sum+(Number(t.estimatedMinutes)||0),0);
+        const saved = await saveHomework(event, { notebookId, homeworkId:homework.id, expectedRevision:payload.expectedRevision,
+          metadata:{ ...homework.metadata, lessonNumber }, content:{ ...homework.content, tasks:updated, metadata:{ ...homework.content.metadata, totalEstimatedMinutes:minutes, estimatedHours:Math.round(minutes/6)/10 } } });
+        if (!saved.success) return saved;
+      }
+      return { success:true, data:{reply} };
+    } catch (error) { return { success:false, error:error.message }; }
   });
-
   ipcMain.handle('v2:homeworkConfirm', async (event, payload = {}) => {
     const { db, syncWorkflowStageAvailability } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
       const homeworkId = Number(payload.homeworkId);
       if (!Number.isFinite(homeworkId) || homeworkId <= 0) return { success: false, error: 'homeworkId 无效' };
+      if (payload.expectedRevision) matchHomework(await db.listArtifacts({notebookId:Number(payload.notebookId)}), payload);
       const updated = await db.updateArtifact(homeworkId, {
         confirmed: true, status: 'confirmed', confirmedAt: new Date().toISOString(),
-      },payload.stageUnitScope?{expectedRevision:payload.stageUnitScope.version,stageUnitScope:payload.stageUnitScope,invalidateStageUnits:true}:{});
+      },payload.stageUnitScope?{expectedRevision:payload.stageUnitScope.version,stageUnitScope:payload.stageUnitScope,invalidateStageUnits:true}:payload.expectedRevision ? {expectedRevision:payload.expectedRevision} : {});
       const notebookId = Number(updated?.notebookId || payload.notebookId);
       if (Number.isFinite(notebookId) && notebookId > 0) {
         // 2026-08-08 确认即归档：成品自动写进备课空间对应阶段文件夹（失败不阻断确认，
@@ -342,10 +398,9 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const homeworkId = Number(payload.homeworkId);
       if (!Number.isFinite(homeworkId) || homeworkId <= 0) return { success: false, error: 'homeworkId 无效' };
-      const items = await db.listArtifacts({});
-      const target = items.find((a) => Number(a.id) === homeworkId);
-      if (!target) return { success: false, error: '未找到该 homework_set' };
-      return { success: true, data: { homework: target } };
+      const items = await db.listArtifacts(payload.notebookId ? {notebookId:Number(payload.notebookId)} : {});
+      const target = matchHomework(items, payload);
+      return { success:true, data:{homework:target, version:artifactVersion(target)} };
     } catch (e) {
       console.error('[v2:homeworkGet]', e);
       return { success: false, error: e.message };
@@ -372,7 +427,11 @@ function register(ipcMain, getDeps) {
       }
       // codex 第2轮复审（2026-05-31）：优先用前端传来的"当前在编内容"导出，绝不通过 Save 改源 artifact
       //   （Save 会撤销确认）。无 content 时才回退 DB 已存内容。
-      const homeworkSet = (payload.content && Array.isArray(payload.content.tasks))
+      if (payload.requireConfirmed) {
+        hwArtifact = matchHomework(items, payload);
+        if (!isArtifactConfirmed(hwArtifact) || hwArtifact.dirty) throw Error('请先确认本节作业。');
+      }
+      const homeworkSet = (!payload.requireConfirmed && payload.content && Array.isArray(payload.content.tasks))
         ? payload.content
         : (hwArtifact?.content || {});
       if (!Array.isArray(homeworkSet.tasks) || homeworkSet.tasks.length === 0) {

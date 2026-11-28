@@ -10,6 +10,7 @@ export default function LectureConversationWorkspace({ title, script, confirmed,
   const [error, setError] = useState('');
   const lock = useRef(false);
   const thread = useRef(null);
+  const reminder = useRef(null);
   const preview = useRef(null);
   const locked = busy || loading || Boolean(working);
   useEffect(() => {
@@ -79,9 +80,20 @@ export default function LectureConversationWorkspace({ title, script, confirmed,
     <footer className="lc-footer">
       <p role="status">{error || message}</p>
       <button type="button" disabled={locked || !canConfirm || confirmed}
-        onClick={() => run('正在确认…', onConfirm)}>{confirmed ? '已保存正式稿' : '确认并保存正式稿'}</button>
+        onClick={() => reminder.current?.showModal()}>{confirmed ? '已保存正式稿' : '确认并保存正式稿'}</button>
       <button type="button" disabled={locked || !confirmed || !script}
         onClick={() => run('正在导出…', onExport)}>导出 Word</button>
     </footer>
+    <dialog ref={reminder} aria-label="驭课提醒" className="lc-reminder">
+      <h3>驭课提醒</h3>
+      <p>将当前讲稿保存为本节正式稿吗？保存后即可导出 Word。</p>
+      <form method="dialog">
+        <button type="submit" autoFocus>返回修改</button>
+        <button type="button" disabled={locked || !canConfirm || confirmed} onClick={() => {
+          reminder.current.close();
+          run('正在保存正式稿…', onConfirm);
+        }}>保存正式稿</button>
+      </form>
+    </dialog>
   </section>;
 }
