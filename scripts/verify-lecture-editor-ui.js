@@ -38,7 +38,7 @@ const { chromium } = require('playwright-core');
       lessonConfirmV2:async(p)=>{
         window.confirms++;(window.confirmPayloads ||= []).push(structuredClone(p));
         if(!p.reviewedSource)return {success:false,code:'LECTURE_SOURCE_CHANGED',error:'依据已变'};
-        if(!p.acknowledgeSkippedReview)return {success:false,code:'REVIEW_SKIPPED',error:'尚无独立语义审核'};
+        if(!p.teacherFinalized && !p.acknowledgeSkippedReview)return {success:false,code:'REVIEW_SKIPPED',error:'尚无独立语义审核'};
         if(conversation){window.store[101].confirmed=true;window.store[101].updatedAt='confirmed-1';}
         return {success:true};
       },
@@ -175,7 +175,13 @@ const { chromium } = require('playwright-core');
     const download=workspace.getByRole('button',{name:'导出 Word'});
     assert.equal(await download.isDisabled(),true);
     await workspace.getByRole('button',{name:'确认并保存正式稿'}).click();
+    const reminder=workspace.getByRole('dialog',{name:'驭课提醒'});
+    await reminder.getByRole('button',{name:'返回修改'}).click();
+    assert.equal(await page.evaluate(()=>window.confirms),0);
+    await workspace.getByRole('button',{name:'确认并保存正式稿'}).click();
+    await reminder.getByRole('button',{name:'保存正式稿',exact:true}).click();
     await workspace.getByRole('button',{name:'已保存正式稿'}).waitFor();
+    assert.ok(await page.evaluate(()=>window.confirmPayloads.every(p=>p.teacherFinalized)));
     await download.click();
     await page.waitForFunction(()=>window.exported?.lessonId===101 && window.exported?.requireConfirmed===true);
     console.log('PASS course lecture conversation: generate one, discuss, revise, preview, confirm and export');

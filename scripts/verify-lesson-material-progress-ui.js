@@ -9,8 +9,8 @@ async function main(){
     import Matrix from './src/renderer/src/v2/flow/LessonBatchMatrix.jsx';
     const get=()=>fetch('/job').then(r=>r.json());
     const api={batchRunStatusV2:get,batchRunStartV2:p=>fetch('/submit',{method:'POST',body:JSON.stringify(p)}).then(r=>r.json())};
-    window.opened=[];window.openedLectures=[];
-    createRoot(document.querySelector('main')).render(<Matrix api={api} notebookId={7} onOpenCourseware={(lesson,mode)=>window.opened.push([lesson,mode])} onOpenLecture={lesson=>window.openedLectures.push(lesson)}/>);
+    window.opened=[];window.openedLectures=[];window.openedQuizzes=[];window.openedHomeworks=[];
+    createRoot(document.querySelector('main')).render(<Matrix api={api} notebookId={7} onOpenCourseware={(lesson,mode)=>window.opened.push([lesson,mode])} onOpenLecture={lesson=>window.openedLectures.push(lesson)} onOpenQuiz={lesson=>window.openedQuizzes.push(lesson)} onOpenHomework={lesson=>window.openedHomeworks.push(lesson)}/>);
   `},bundle:true,write:false,define:{'process.env.NODE_ENV':'"production"'}});
   const browser=await chromium.launch({executablePath:require('../src/server/browser-shim').findChromium(),headless:true});
   try{
@@ -60,10 +60,46 @@ async function main(){
     await page.getByRole('button',{name:'刷新进度'}).click();
     await page.getByRole('row').filter({hasText:'第2节'}).getByRole('button',{name:'打开讲稿'}).click();
     assert.deepEqual(await page.evaluate(()=>window.openedLectures),[2,2],'已确认稿同样进入对应课次');
+    assert.equal(await second.getByRole('button',{name:'打开测验'}).count(),0);
+    const quiz={lessonNumber:2,stage:'quiz',state:'ready',sourceVersion:'quiz-r1'};
+    data.rows[1].cells.push(quiz);
+    await page.getByRole('button',{name:'刷新进度'}).click();
+    await second.getByRole('checkbox',{name:'可制作'}).check();
+    await Promise.all([
+      page.waitForResponse(r=>new URL(r.url()).pathname==='/submit'),
+      page.getByRole('button',{name:'生成所选 1 项'}).click()
+    ]);
+    assert.deepEqual(submissions[0].selection,[{lessonNumber:2,stage:'quiz',sourceVersion:'quiz-r1'}]);
+    Object.assign(quiz,{state:'draft',reason:'待确认'});
+    await page.reload();
+    await second.getByRole('button',{name:'打开测验'}).click();
+    assert.deepEqual(await page.evaluate(()=>window.openedQuizzes),[2]);
+    Object.assign(quiz,{state:'confirmed',reason:'已确认'});
+    await page.getByRole('button',{name:'刷新进度'}).click();
+    await second.getByRole('button',{name:'打开测验'}).click();
+    assert.deepEqual(await page.evaluate(()=>window.openedQuizzes),[2,2]);
+    assert.equal(await second.getByRole('button',{name:'打开作业'}).count(),0);
+    const homework={lessonNumber:2,stage:'homework',state:'ready',sourceVersion:'hw-r1'};
+    data.rows[1].cells.push(homework);
+    await page.getByRole('button',{name:'刷新进度'}).click();
+    await second.getByRole('checkbox',{name:'可制作'}).check();
+    await Promise.all([
+      page.waitForResponse(r=>new URL(r.url()).pathname==='/submit'),
+      page.getByRole('button',{name:'生成所选 1 项'}).click()
+    ]);
+    assert.deepEqual(submissions[1].selection,[{lessonNumber:2,stage:'homework',sourceVersion:'hw-r1'}]);
+    Object.assign(homework,{state:'draft',reason:'待确认'});
+    await page.reload();
+    await second.getByRole('button',{name:'打开作业'}).click();
+    assert.deepEqual(await page.evaluate(()=>window.openedHomeworks),[2]);
+    Object.assign(homework,{state:'confirmed',reason:'已确认'});
+    await page.getByRole('button',{name:'刷新进度'}).click();
+    await second.getByRole('button',{name:'打开作业'}).click();
+    assert.deepEqual(await page.evaluate(()=>window.openedHomeworks),[2,2]);
     assert.equal(await page.getByRole('button',{name:'重试此项'}).count(),1);
     await page.getByRole('button',{name:'重试此项'}).click();
     await page.waitForFunction(()=>!!document.querySelector('table'));
-    assert.deepEqual(submissions[0].selection,[{lessonNumber:1,stage:'ppt',sourceVersion:'r1'}]);
+    assert.deepEqual(submissions[2].selection,[{lessonNumber:1,stage:'ppt',sourceVersion:'r1'}]);
     console.log('PASS Chromium: queued/running, refresh, elapsed, mixed terminal, single retry, draft/confirmed lecture opens exact lesson after refresh');
   }finally{await browser.close();}
 }

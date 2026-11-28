@@ -764,7 +764,7 @@ export default function LectureStage({
     const saved = await ensureSavedBeforeFinalize('确认');
     if (!saved) return;
     const binding = saved.data?.sourceBinding;
-    const confirmPayload = { lessonId: currentLessonId, notebookId:selectedNotebookId, expectedRevision:conversationView ? binding?.artifactRevision : undefined };
+    const confirmPayload = { lessonId: currentLessonId, notebookId:selectedNotebookId, ...(conversationView ? { teacherFinalized:true, expectedRevision:binding?.artifactRevision } : {}) };
     let res = await api.lessonConfirmV2(confirmPayload);
     let preparation = lecturePreparation;
     if (!res?.success && res?.code === 'LECTURE_SOURCE_CHANGED' && conversationView && !preparation && api.lecturePrepareV2) {

@@ -74,6 +74,15 @@ function quizTitleOf(lessonNumber, questions) {
   return `第 ${lessonNumber} 节·在线测验（${(Array.isArray(questions) ? questions : []).length} 题）`;
 }
 
+const { version: artifactVersion } = require('../../services/artifact-revision.service');
+function matchQuiz(items, payload) {
+  const quiz = items.find(item => Number(item.id) === Number(payload.quizId) && item.type === 'quiz_set' && item.stage === 'quiz' && item.status !== 'deleted');
+  if (!quiz || (payload.notebookId && Number(quiz.notebookId) !== Number(payload.notebookId)) ||
+      (payload.lessonNumber && getArtifactLessonNumber(quiz) !== Number(payload.lessonNumber))) throw Error('找不到本节测验，请重新打开。');
+  if (payload.expectedRevision && artifactVersion(quiz) !== payload.expectedRevision) throw Error('测验已更新，请重新读取后再操作。');
+  return quiz;
+}
+
 function register(ipcMain, getDeps) {
   async function createAiClient(payload) {
     const { db } = getDeps();
@@ -228,7 +237,7 @@ function register(ipcMain, getDeps) {
     }
   });
 
-  ipcMain.handle('v2:quizSave', async (event, payload = {}) => {
+  const saveQuiz = async (event, payload = {}) => {
     const { db, syncWorkflowStageAvailability } = getDeps();
     try {
       if (!db) throw new Error('Database not initialized');
@@ -313,6 +322,52 @@ function register(ipcMain, getDeps) {
       console.error('[v2:quizSave]', e);
       return { success: false, error: e.message };
     }
+  };
+  ipcMain.handle('v2:quizSave', saveQuiz);
+  ipcMain.handle('v2:quizConversation', async (event, payload = {}) => {
+    try {
+      const { db } = getDeps();
+      const notebookId = Number(payload.notebookId), lessonNumber = Number(payload.lessonNumber);
+      if (!notebookId || !lessonNumber || !payload.expectedRevision) throw Error('请重新打开本节测验。');
+      const items = await db.listArtifacts({ notebookId });
+      const quiz = matchQuiz(items, payload);
+      const lecture = pickLatestLectureByLesson(items, lessonNumber);
+      const ppt = findPptForLesson(items, lessonNumber);
+      const instruction = String(payload.instruction || '').trim();
+      if (!instruction || instruction.length > 4000) throw Error('请输入 1 至 4000 字的要求。');
+      const editing = payload.mode === 'edit';
+      if (!editing && payload.mode !== 'question') throw Error('请选择讨论或改题。');
+      if (editing && [lecture,ppt].some(item => !isArtifactConfirmed(item) || item.dirty)) throw Error('请先确认本节讲稿和课件，再修改测验。');
+      const service = require('../../services/quiz-conversation.service');
+      const questions = quiz.content.questions;
+      const request = service.makeRequest({ editing, questions, lecture, ppt, instruction, history:payload.history });
+      const ai = await createAiClient(payload);
+      const raw = await ai.chatJson(request);
+      if (ai.lastMeta?.finishReason === 'length') throw Error('助手回复超出长度，当前测验已保留。');
+      const response = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      const reply = String(response?.reply || '').trim();
+      if (!reply) throw Error('助手没有返回有效答复，请重试。');
+      if (editing) {
+        const updated = service.applyChanges(questions, response.changes);
+        const current = await db.listArtifacts({ notebookId });
+        matchQuiz(current, payload);
+        const latestLecture = pickLatestLectureByLesson(current, lessonNumber);
+        const latestPpt = findPptForLesson(current, lessonNumber);
+        if (!latestLecture || !latestPpt || artifactVersion(lecture) !== artifactVersion(latestLecture) || artifactVersion(ppt) !== artifactVersion(latestPpt)) throw Error('讲稿或课件已更新，请重新核对后再改题。');
+        const lineage = require('../../services/product-lineage.service');
+        const references = [[lecture,{kind:'quiz-lecture'}],[ppt,{kind:'quiz-context'}]].map(([artifact,part]) =>
+          lineage.artifactRef(artifact, lineage.projectedInput(artifact,part),part));
+        for (const {number} of response.changes) {
+          const unit = updated[number-1];
+          const receipt = lineage.capture({db,notebookId,lessonNumber,stage:'quiz',unit,references,origin:'teacher-conversation'});
+          if (receipt) unit.generationLineage = receipt;
+        }
+        const saved = await saveQuiz(event, { notebookId, quizId:quiz.id, expectedRevision:payload.expectedRevision,
+          metadata:{ ...quiz.metadata, lessonNumber }, content:{ ...quiz.content, questions:updated } });
+        if (!saved.success) return saved;
+      }
+      return { success:true, data:{reply} };
+    } catch (error) { return { success:false, error:error.message }; }
   });
 
   // ── 确认（解锁下游 video / report） ─────────────────────
@@ -322,9 +377,10 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const quizId = Number(payload.quizId);
       if (!Number.isFinite(quizId) || quizId <= 0) return { success: false, error: 'quizId 无效' };
+      if (payload.expectedRevision) matchQuiz(await db.listArtifacts({notebookId:Number(payload.notebookId)}), payload);
       const updated = await db.updateArtifact(quizId, {
         confirmed: true, status: 'confirmed', confirmedAt: new Date().toISOString(),
-      },payload.stageUnitScope?{expectedRevision:payload.stageUnitScope.version,stageUnitScope:payload.stageUnitScope,invalidateStageUnits:true}:{});
+      },payload.stageUnitScope?{expectedRevision:payload.stageUnitScope.version,stageUnitScope:payload.stageUnitScope,invalidateStageUnits:true}:payload.expectedRevision ? {expectedRevision:payload.expectedRevision} : {});
       const notebookId = Number(updated?.notebookId || payload.notebookId);
       if (Number.isFinite(notebookId) && notebookId > 0) {
         // 2026-08-08 确认即归档：成品自动写进备课空间对应阶段文件夹（失败不阻断确认，
@@ -367,7 +423,7 @@ function register(ipcMain, getDeps) {
           id: a.id,
           type: a.type, stage: a.stage, status: a.status, dirty: a.dirty === true,
           metadata: { ...a.metadata, lessonNumber: require('../../v2/artifact-lesson').getArtifactLessonNumber(a) },
-          lessonNumber: Number(a.metadata?.lessonNumber) || 0,
+          lessonNumber: getArtifactLessonNumber(a),
           topic: a.metadata?.topic || '',
           totalQuestions: (a.content?.questions || []).length,
           confirmed: isArtifactConfirmed(a),
@@ -388,10 +444,10 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const quizId = Number(payload.quizId);
       if (!Number.isFinite(quizId) || quizId <= 0) return { success: false, error: 'quizId 无效' };
-      const items = await db.listArtifacts({});
-      const target = items.find((a) => Number(a.id) === quizId);
+      const items = await db.listArtifacts(payload.notebookId ? {notebookId:Number(payload.notebookId)} : {});
+      const target = matchQuiz(items, payload);
       if (!target) return { success: false, error: '未找到该 quiz_set' };
-      return { success: true, data: { quiz: target } };
+      return { success: true, data: { quiz: target, version:artifactVersion(target) } };
     } catch (e) {
       console.error('[v2:quizGet]', e);
       return { success: false, error: e.message };
@@ -418,7 +474,11 @@ function register(ipcMain, getDeps) {
       }
       // codex 第2轮复审（2026-05-31）：优先用前端传来的"当前在编内容"导出，绝不通过 Save 改源 artifact
       //   （Save 会撤销确认）。无 content 时才回退 DB 已存内容。
-      const quizSet = (payload.content && Array.isArray(payload.content.questions))
+      if (payload.requireConfirmed) {
+        quizArtifact = matchQuiz(items, payload);
+        if (!isArtifactConfirmed(quizArtifact) || quizArtifact.dirty) throw Error('请先确认当前版本的测验，再导出。');
+      }
+      const quizSet = (!payload.requireConfirmed && payload.content && Array.isArray(payload.content.questions))
         ? payload.content
         : (quizArtifact?.content || {});
       const questions = Array.isArray(quizSet.questions) ? quizSet.questions : [];

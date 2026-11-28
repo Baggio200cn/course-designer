@@ -1065,7 +1065,7 @@ function register(ipcMain, getDeps) {
           return { success: false, code: 'LECTURE_SOURCE_CHANGED', error: '讲稿依据已变化，请刷新素材预审并根据最新资料修订后再确认。' };
         }
       }
-      const gate = require('../../services/review.service').reviewGate(artBefore && artBefore.content ? artBefore.content.qualityMeta : null);
+      const gate = payload.teacherFinalized === true ? { gate:'teacher', basis:'teacher-confirmation' } : require('../../services/review.service').reviewGate(artBefore && artBefore.content ? artBefore.content.qualityMeta : null);
       if (gate.gate === 'acknowledge' && payload.acknowledgeSkippedReview !== true) {
         return { success: false, code: 'REVIEW_SKIPPED', gate, error: `本稿未经 AI 审核（${gate.skipReason}）。确认前请知情：先看一遍正文，再点「仍要确认」。` };
       }

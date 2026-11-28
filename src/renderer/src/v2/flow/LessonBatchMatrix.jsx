@@ -11,7 +11,7 @@ function duration(from,to) {
   return s<60?s+'秒':Math.floor(s/60)+'分'+s%60+'秒';
 }
 
-export default function LessonBatchMatrix({api,notebookId,rows=[],onClose,onSaved,onOpenCourseware,onOpenLecture,initialSelection=[]}) {
+export default function LessonBatchMatrix({api,notebookId,rows=[],onClose,onSaved,onOpenCourseware,onOpenLecture,onOpenQuiz,onOpenHomework,initialSelection=[]}) {
   const [data,setData]=useState(null),[error,setError]=useState(''),[sending,setSending]=useState(false);
   const [clock,setClock]=useState(Date.now);
   const offset=useRef(0);
@@ -85,6 +85,12 @@ export default function LessonBatchMatrix({api,notebookId,rows=[],onClose,onSave
         </div>}
         {c.stage==='lecture' && ['draft','confirmed'].includes(c.state) && onOpenLecture && <div className="flow-material-actions">
           <button type="button" onClick={()=>onOpenLecture(c.lessonNumber)}>打开讲稿</button>
+        </div>}
+        {c.stage==='quiz' && ['draft','confirmed'].includes(c.state) && onOpenQuiz && <div className="flow-material-actions">
+          <button type="button" onClick={()=>onOpenQuiz(c.lessonNumber)}>打开测验</button>
+        </div>}
+        {c.stage==='homework' && ['draft','confirmed'].includes(c.state) && onOpenHomework && <div className="flow-material-actions">
+          <button type="button" onClick={()=>onOpenHomework(c.lessonNumber)}>打开作业</button>
         </div>}
         {rec?.state==='waiting' && <div>{rec.reason}</div>}
         {failed && <div>{rec.reason?.includes('[MOMA_TRUNCATED]') ? <>
