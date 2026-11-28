@@ -39,6 +39,21 @@ module.exports = async function testMicroAgent() {
   await assert.rejects(full.execute('set_plan',{plan,evidence}),/先读取/);
   await full.execute('read_source',{id:'11'});await full.execute('read_source',{id:'12'});
   await assert.rejects(full.execute('set_plan',{plan,evidence:[{sourceId:'11',quote:'不是来自材料的这段文字'}]}),/逐字/);
+  const optionsBySource = await Promise.all(['11','12'].map(id => full.execute('read_source',{id})));
+  const byId = optionsBySource.map(({id,excerpt,evidenceOptions}) => {
+    assert(evidenceOptions.length && evidenceOptions.every(option => excerpt.includes(option.quote)));
+    return {sourceId:String(id),evidenceId:evidenceOptions[0].evidenceId};
+  });
+  const failure = {sourceId:'12',evidenceId:byId[0].evidenceId};
+  await assert.rejects(full.execute('set_plan',{plan,evidence:[byId[0],failure]}),error =>
+    error.recovery?.sourceId === '12' && error.recovery.evidenceOptions.every(e=>optionsBySource[1].excerpt.includes(e.quote)));
+  await assert.rejects(full.execute('set_plan',{plan,evidence:[byId[0],{...byId[1],quote:'模型改写的假引文'}]}),/逐字/);
+  await full.execute('set_plan',{plan,evidence:byId});
+  assert.deepEqual(work.evidence.map(e=>e.quote),optionsBySource.map(r=>r.evidenceOptions[0].quote));
+  const scoped=kit({sections:{}},'起草本节完整制作包');
+  await scoped.execute('read_source',{id:'11',offset:optionsBySource[0].totalChars-3});
+  await scoped.execute('read_source',{id:'12'});
+  await assert.rejects(scoped.execute('set_plan',{plan,evidence:byId}),/逐字/);
   await full.execute('set_plan',{plan,evidence});full.finalize();
   const old = structuredClone(work.plan), edit = kit(work,'只把第一个镜头的口播改成一个问题');
   for (const question of ['你觉得第一镜改成提问怎么样？','从课件给我两个开场方向，先别改。','如果用订餐举例讲如何问清需求，你觉得合适吗？','好的','不要生成制作包，只讨论。']) {
@@ -56,6 +71,27 @@ module.exports = async function testMicroAgent() {
   old.shots[0].narration='为什么？';assert.deepEqual(edit.finalize().plan,old);
   state.session={content:{draft:work,preferences:{},messages:[]}};
   const fn=(name,args)=>({id:name,type:'function',function:{name,arguments:JSON.stringify(args)}});
+  let attempts=0;
+  const recovered = await run({state:{...state,session:null},message:'请起草完整的60秒片头制作包。',durationSec:60,mode:'plan',validatePlan,client:{
+    endpointId:'fixture',lastMeta:{tokensOut:3},chatAgent:async ({messages})=>{
+      const reads=JSON.parse(messages[1].content).packageSourceReads;
+      const items=reads.map(r=>({sourceId:String(r.id),evidenceId:r.evidenceOptions[0].evidenceId}));
+      if (++attempts===1) {
+        items[1].evidenceId=items[0].evidenceId;
+        return {role:'assistant',tool_calls:[fn('set_plan',{plan,evidence:items})]};
+      }
+      if (attempts===2) {
+        const feedback=JSON.parse(messages.at(-1).content).recovery;
+        assert.equal(feedback.sourceId,items[1].sourceId);
+        items[1].evidenceId=feedback.evidenceOptions[0].evidenceId;
+        return {role:'assistant',tool_calls:[fn('set_plan',{plan,evidence:items})]};
+      }
+      return {role:'assistant',content:'请审阅。'};
+    }
+  }});
+  assert.equal(attempts,3);
+  assert.equal(recovered.draft.evidence.length,2);
+  assert(recovered.draft.evidence.every(e=>state.sources.some(s=>String(s.id)===e.sourceId && JSON.stringify(s.content).includes(e.quote))));
   const fake = async calls => run({state,message:'订午餐',durationSec:60,currentPlan:work.plan,mode:'agent',validatePlan,client:{endpointId:'fixture',lastMeta:{tokensOut:10},chatAgent:async()=>calls.shift()}});
   const redirected=await fake([{role:'assistant',tool_calls:[fn('remember_preference',{key:'午餐',quote:'订午餐'}),fn('redirect_to_lesson',{})]}]);
   assert.equal(redirected.receipt.outcome,'off_topic');assert(!redirected.edited);assert.deepEqual(redirected.preferences,{});assert.deepEqual(redirected.draft,work);

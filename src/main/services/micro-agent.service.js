@@ -81,6 +81,19 @@ async function run({ state, message, durationSec, currentPlan, client, mode, dra
       messages[1].content = JSON.stringify(workspace);
       await report('action', data.found === false ? '本节课件未找到指定页' : '已核对'+label);
     }
+    if (kit.turn.route === 'package') {
+      const workspace = JSON.parse(messages[1].content);
+      workspace.packageSourceReads = [];
+      for (const item of state.sources.filter(s => s.usable && ['lecture_final','ppt_outline'].includes(s.type))) {
+        const prior = workspace.verifiedLookup;
+        if (prior?.tool === 'read_source' && prior.data.id === item.id && prior.data.excerpt) continue;
+        await checkCancel();
+        workspace.packageSourceReads.push(await kit.execute('read_source',{id:String(item.id)}));
+        toolCount++;
+        await report('action','已查阅本节'+item.label+'并列出可引用原文');
+      }
+      messages[1].content = JSON.stringify(workspace);
+    }
     for (let step = 0; step < budget.modelCalls; step++) {
       await checkCancel();
       if (tokens >= budget.outputTokens || JSON.stringify(messages).length > LIMITS.contextChars) throw Error('本轮达到调用/上下文预算，已有草稿保留；请缩小本轮任务');
@@ -129,7 +142,7 @@ async function run({ state, message, durationSec, currentPlan, client, mode, dra
         } catch (e) {
           const key = JSON.stringify([name, call.function?.arguments]);
           if (repeated.has(key)) throw Error(`工具重复失败，已停止：${e.message}`);
-          requiredTool=null; repeated.add(key); result = { ok: false, error: e.message }; await report('warning', '本次操作未完成，正在将原因返回给助手');
+          requiredTool=null; repeated.add(key); result = { ok: false, error: e.message, ...(e.recovery ? { recovery:e.recovery } : {}) }; await report('warning', '本次操作未完成，正在将原因返回给助手');
         }
         messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(result) });
       }
