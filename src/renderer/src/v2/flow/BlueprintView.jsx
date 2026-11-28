@@ -32,7 +32,7 @@ export async function loadBlueprint(api, notebookId) {
   return { rows, designs, schedule: sch, editVersion: sch?.metadata?.lessonEditPending ? editVersion : null, version: editVersion };
 }
 
-export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSchedule, onViewConfirmed, referenceRevision }) {
+export default function BlueprintView({ api, flow, screen, navigate, act, busy, onGoRefs, onGoSchedule, onViewConfirmed, referenceRevision }) {
   const notebookId = flow.notebookId;
   const [data, setData] = useState({ rows: [], designs: new Map(), loaded: false });
   const [check, setCheck] = useState(null);
@@ -83,7 +83,11 @@ export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSche
       if (!result?.success) throw new Error(result?.error || '操作未完成，请重试。');
     } catch (error) { setErr(error.message); }
   };
-  if (!flow.plan?.blueprintApproval) return <section className="flow-screen flow-blueprint" data-testid="flow-blueprint">
+  if (screen==='design' && !flow.plan?.blueprintApproval) return <section className="flow-screen" data-testid="flow-design">
+    <h2>教学设计</h2><p>确认课程蓝图后，就可以按课次制作教学设计。</p>
+    <button type="button" onClick={() => navigate(2)}>去确认课程蓝图</button>
+  </section>;
+  if (screen==='blueprint' || !flow.plan?.blueprintApproval) return <section className="flow-screen flow-blueprint" data-testid="flow-blueprint">
     <header className="flow-screen-head"><h2>课程蓝图 · {lessons.length} 节</h2>
       <p>逐节核对知识点、资料出处和教学安排。确认后进入教学设计，选择要制作的课次。</p></header>
     <VisualSampleReviewPanel api={api} notebookId={notebookId} mode="direction" revision={flow.rev} />
@@ -96,17 +100,14 @@ export default function BlueprintView({ api, flow, act, busy, onGoRefs, onGoSche
     </div>
     {!lessons.length && <p>{data.loaded ? '请先完成教学进度表。' : '正在读取课程蓝图…'}</p>}
     {err && <p className="flow-error" role="alert">{err}</p>}
+    {flow.plan?.blueprintApproval ? <button type="button" className="wb-btn sm" disabled={busy || running} onClick={()=>handoff('reopenCourseBlueprint')}>重新编辑课程蓝图</button> :
     <button type="button" className="wb-btn primary" disabled={busy || running || !data.version}
-      onClick={() => handoff('approveCourseBlueprint', { artifactId: data.schedule.id, version: data.version })}>确认整门课蓝图，进入教学设计</button>
+      onClick={() => handoff('approveCourseBlueprint', { artifactId: data.schedule.id, version: data.version })}>确认整门课蓝图，进入教学设计</button>}
   </section>;
   return (
     <section className="flow-screen" data-testid="flow-design">
       <header className="flow-screen-head"><h2>教学设计</h2>
         <p>勾选要制作的课次。教学设计会采用已确认的课程蓝图。</p>
-        {(previous || Number(flow.sampleLesson) > 0) && <button type="button" className="wb-btn primary sm" disabled={busy || running || editing}
-          onClick={() => startLesson(previous?.lesson || Number(flow.sampleLesson))}>返回第 {previous?.lesson || flow.sampleLesson} 节材料制作</button>}
-        {onViewConfirmed && <button type="button" className="wb-btn sm" disabled={busy || editing} onClick={onViewConfirmed}>查看已确认蓝图</button>}
-        <button type="button" className="wb-btn sm" disabled={busy || running || editing} onClick={() => handoff('reopenCourseBlueprint')}>返回课程蓝图</button>
       </header>
       {err && <p className="flow-error" role="alert">{err}</p>}
       {todo.length ? (

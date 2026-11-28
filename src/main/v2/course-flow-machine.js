@@ -76,17 +76,17 @@ const ABANDONABLE = STATES.filter((s) => s !== 'abandoned');   // 方案：「�
 const TRANSITIONS = Object.freeze([
   { id: 'T01', from: ['intake'], event: 'submitIntake', guards: ['intakeOk'], to: 'blueprint_pending', activity: seg('blueprint_gen'), required: null,
     effects: [], desc: '开课信息齐 → 蓝图段：进程内 v2:autoPathRun{target:ppt}（只铺进度表 + 全部设计）' },
-  { id: 'T02', from: ['blueprint_pending'], event: 'reviseBlueprint', guards: ['noSegment'], to: 'blueprint_pending', activity: seg('blueprint_revise'), required: null,
+  { id: 'T02', phasedFrom: ['sample_review','acceptance'], from: ['blueprint_pending'], event: 'reviseBlueprint', guards: ['noSegment'], to: 'blueprint_pending', activity: seg('blueprint_revise'), required: null,
     effects: [], desc: '一句话改蓝图：generateDesign{teacherInstruction} → confirmDesign' },
-  { id: 'T24', from: ['intake','blueprint_pending'], event: 'approveCourseBlueprint', guards: ['noSegment'], to: 'blueprint_pending', activity: null,
+  { id: 'T24', phasedFrom: ['sample_review','acceptance'], from: ['intake','blueprint_pending'], event: 'approveCourseBlueprint', guards: ['noSegment'], to: 'blueprint_pending', activity: null,
     required: { kind: 'design_lessons', items: [] }, effects: [], desc: '教师核准整课蓝图，进入教学设计' },
-  { id: 'T25', from: ['blueprint_pending'], event: 'reopenCourseBlueprint', guards: ['noSegment'], to: 'blueprint_pending', activity: null,
+  { id: 'T25', phasedFrom: ['sample_review','acceptance'], from: ['blueprint_pending'], event: 'reopenCourseBlueprint', guards: ['noSegment'], to: 'blueprint_pending', activity: null,
     required: { kind: 'confirm_blueprint', items: [] }, effects: [], desc: '返回蓝图编辑，重新核准后制作' },
-  { id: 'T26', from: ['blueprint_pending'], event: 'openMaterialsWorkspace', guards: ['noSegment', 'sampleLessonSet', 'blueprintReady'], to: 'sample_review',
+  { id: 'T26', phasedFrom: ['sample_review','acceptance'], from: ['blueprint_pending'], event: 'openMaterialsWorkspace', guards: ['noSegment', 'sampleLessonSet', 'blueprintReady'], to: 'sample_review',
     activity: null, required: { kind: 'review_sample', items: [] }, effects: [], desc: '打开已确认设计的课次制作台，等教师选择制作内容' },
   { id: 'T27', from: ['sample_review'], event: 'returnToDesign', guards: ['noSegment'], to: 'blueprint_pending',
     activity: null, required: { kind: 'design_lessons', items: [] }, effects: [], desc: '返回教学设计' },
-  { id: 'T28', from: ['sample_review'], event: 'openAcceptance', guards: ['noSegment'], to: 'acceptance',
+  { id: 'T28', phasedFrom: ['blueprint_pending'], from: ['sample_review'], event: 'openAcceptance', guards: ['noSegment'], to: 'acceptance',
     activity: null, required: {kind:'accept',items:[]}, effects: [{kind:'computeOutcome'}], desc: '查看全课成果与缺项' },
   { id: 'T03', from: ['blueprint_pending'], event: 'confirmBlueprint', guards: ['noSegment', 'sampleLessonSet', 'blueprintReady'], to: 'sample_running', activity: seg('sample'), required: null,
     effects: [{ kind: 'markReviewed', scope: 'blueprint' }], desc: '蓝图确认：autoPathMarkReviewed；登记样章段' },
@@ -136,7 +136,8 @@ function fail(code, error, extra = {}) { return { ok: false, code, error, ...ext
 
 function candidatesFor(flow, event) {
   const st = flow && flow.status;
-  return TRANSITIONS.filter((t) => t.event === event && t.from.includes(st));
+  const phased = Object.hasOwn(flow?.plan || {}, 'blueprintApproval') && !flow.plan.firstLessonOnly;
+  return TRANSITIONS.filter(t => t.event === event && (t.from.includes(st) || (phased && t.phasedFrom?.includes(st))));
 }
 
 function checkGuard(name, flow, facts, args) {

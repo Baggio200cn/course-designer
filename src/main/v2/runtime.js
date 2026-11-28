@@ -978,16 +978,13 @@ function createV2Runtime(deps = {}) {
           if (!notebook) throw new Error(`Notebook not found（收到 notebookId=${payload.notebookId}，请切换课程后重试；若反复出现请反馈）`);
           let saved;
           if (payload.savedLessonNumber != null) {
-            saved = await require('../services/saved-lesson-ppt.service').savedLessonPpt(db, notebookId, payload.savedLessonNumber);
-            const review = require('../services/saved-lesson-ppt.service');
-            const pending = review.pendingPages(saved.outline,payload.savedLessonNumber);
-            if (pending.length) throw Error(review.reviewRequired(pending).error);
+            saved = await require('../services/saved-lesson-ppt.service').prepareLessonConfirmation(db, notebookId, payload.savedLessonNumber);
             // The teacher reviewed stored pages. Never write browser snapshots over adopted artwork.
             payload = {notebookId, ...saved.outline.content, lessonContext:saved.lessonContext, pptPages:saved.pages};
             delete payload.externalReferences;
           }
           const normalized = normalizePptStagePayload(payload);
-          await keepServerImagesOnSave(payload, normalized, 'confirmPptStage');   // 2026-10-01 与 save 同一保护（页面确认也带着内存里的旧页）
+          if (!saved) await keepServerImagesOnSave(payload, normalized, 'confirmPptStage');   // 2026-10-01 与 save 同一保护（页面确认也带着内存里的旧页）
           // 2026-08-08 外部参考持久化（与 save 同规则），产物内容不重复携带
           if (Array.isArray(normalized.externalReferences)) {
             await require('../services/course-reference-write.service').saveCourseReferences(db, notebookId, { pptExternalReferences: normalized.externalReferences });

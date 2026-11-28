@@ -91,11 +91,26 @@ export default function CourseFlowShell({ api, entry, workbench }) {
   spRef.current = workbench && workbench.shellProps;
   const [abandoning, setAbandoning] = useState(false);
   const [openCorrection, setOpenCorrection] = useState(null);
+  const [view,setView] = useState(null);
   if (!flow) return <div className="flow-root" data-testid="flow-root"><div className="flow-hint">读取课程会话…</div></div>;
-  const step = stepOf(flow);
+  const workflowStep = stepOf(flow);
   const first = flow.plan?.firstLessonOnly;
   const steps = STEPS;
-  const screen = screenOf(flow);
+  const viewKey = flow.notebookId + ':' + flow.id + ':' + flow.status + ':' + workflowStep;
+  const selected = view?.key === viewKey ? view.step : null;
+  const step = selected || workflowStep;
+  const screen = selected ? STEPS[step-1].key : screenOf(flow);
+  function navigate(n) {
+    setOpenCorrection(null);
+    setView({key:viewKey, step:n});
+  }
+  async function act(action,args) {
+    const result = await cf.act(action,args);
+    if (result?.success && ['submitIntake','approveCourseBlueprint','reopenCourseBlueprint','openMaterialsWorkspace','finish'].includes(action)) {
+      setView(null);
+    }
+    return result;
+  }
   const correction = openCorrection?.notebookId === flow.notebookId ? openCorrection : null;
   const busy = Boolean(cf.acting);
   const unlocked = (spRef.current && spRef.current.unlocked) || [];
@@ -113,8 +128,8 @@ export default function CourseFlowShell({ api, entry, workbench }) {
     <PrefsRewriteHost key={flow.notebookId} notebookId={flow.notebookId} api={api}><div className="flow-root" data-testid="flow-root" data-status={flow.status} data-screen={screen} data-step={step}>
       <div className="flow-bar">
         <strong className="flow-bar-title" data-testid="flow-step">课程会话 · 第 {step}/{steps.length} 步</strong>
-        <ol className="flow-steps">
-          {steps.map((s) => <li key={s.n} className={s.n < step ? 'is-done' : (s.n === step ? 'is-cur' : '')}>{s.n}. {s.title}</li>)}
+        <ol className="flow-steps" aria-label="课程阶段">
+          {steps.map((s) => <li key={s.n} className={s.n === step ? 'is-cur' : s.n < workflowStep ? 'is-done' : ''}><button type="button" aria-label={s.title} aria-current={s.n === step ? 'page' : undefined} onClick={() => navigate(s.n)}>{s.n}. {s.title}</button></li>)}
         </ol>
         <span className="flow-bar-right">
           {flow.activity ? <button type="button" className="wb-btn sm" disabled={busy} onClick={() => cf.act('pause')} data-testid="flow-pause">暂停</button> : null}
@@ -126,12 +141,12 @@ export default function CourseFlowShell({ api, entry, workbench }) {
       {cf.notice ? <div className="flow-notice" data-testid="flow-notice">{cf.notice}</div> : null}
       {cf.error ? <div className="flow-error">{cf.error}</div> : null}
       {flow.activity ? <div className="flow-running" data-testid="flow-running" data-kind={flow.activity.kind}><i className="flow-spin" aria-hidden="true" />{activityText(flow.activity)}<small>（在后台跑，可以关掉页面）</small></div> : null}
-      <RequiredAction flow={flow} onGoRefs={goRefs} onGoSchedule={goSchedule} act={cf.act} busy={busy} />
-      <div className="flow-body">
-        {screen === 'intake' ? <IntakeWizard api={api} flow={flow} act={cf.act} busy={busy} workbench={workbench} onGoRefs={goRefs} onGoSchedule={goSchedule} /> : null}
-        {(screen === 'blueprint' || screen === 'design') ? <BlueprintView onViewConfirmed={workbench?.viewConfirmedBlueprint} referenceRevision={workbench?.referenceRevision} api={api} flow={flow} act={cf.act} busy={busy} onGoRefs={goRefs} onGoSchedule={goSchedule} /> : null}
-        {screen === 'sample' ? <SampleReview api={api} flow={flow} estimate={cf.estimate} act={cf.act} busy={busy} workbench={workbench} sampleEdits={cf.sampleEdits} onRefresh={cf.refresh} /> : null}
-        {screen === 'acceptance' || correction ? <AcceptanceBoard key={flow.notebookId} api={api} flow={flow} act={cf.act} busy={busy} onDrill={drill} correction={correction} onCorrection={setOpenCorrection} /> : null}
+      {(screen === screenOf(flow) || screenOf(flow) === 'stopped') && <RequiredAction flow={flow} onGoRefs={goRefs} onGoSchedule={goSchedule} act={act} busy={busy} />}
+      <div className="flow-body" key={screen}>
+        {screen === 'intake' ? <IntakeWizard api={api} flow={flow} act={act} busy={busy} workbench={workbench} onGoRefs={goRefs} onGoSchedule={goSchedule} /> : null}
+        {(screen === 'blueprint' || screen === 'design') ? <BlueprintView screen={screen} navigate={navigate} onViewConfirmed={workbench?.viewConfirmedBlueprint} referenceRevision={workbench?.referenceRevision} api={api} flow={flow} act={act} busy={busy} onGoRefs={goRefs} onGoSchedule={goSchedule} /> : null}
+        {screen === 'sample' ? <SampleReview api={api} flow={flow} estimate={cf.estimate} act={act} busy={busy} workbench={workbench} sampleEdits={cf.sampleEdits} onRefresh={cf.refresh} /> : null}
+        {screen === 'acceptance' || correction ? <AcceptanceBoard key={flow.notebookId} api={api} flow={flow} act={act} busy={busy} onDrill={drill} correction={correction} onCorrection={setOpenCorrection} /> : null}
         {screen === 'stopped' ? (
           <section className="flow-screen" data-testid="flow-stopped">
             <header className="flow-screen-head"><h2>{flow.status === 'paused' ? '已暂停' : '这一段没跑完'}</h2><p>处理好上面的事，点「继续」从停下的地方接着跑；已经做好的件不会重做。</p></header>

@@ -9,7 +9,7 @@
  * 页尾：老师偏好面板（D1 · PrefsPanel）——提议在这里采纳 / 改写 / 丢弃，生效的偏好随时停用。
  * D2：「重做…」弹窗里的一句话 = 这一节这一件的生效偏好 + 重做（任何环节）；写成偏好后弹窗不关，给「升为全课」。整课生成中的进度页也挂偏好面板（样章通过时的提议可边跑边采纳）。
  */
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { PRODUCTS, PRODUCT_NAME } from '../workbench/lesson-matrix.js';
 import SteerBox from './SteerBox';
 import FlowModal from './FlowModal';
@@ -39,7 +39,28 @@ function BatchProgress({ flow }) {
 }
 
 export default function AcceptanceBoard({ api, flow, act, busy, onDrill, correction, onCorrection }) {
-  const oc = flow.outcome || correction?.outcome;
+  const phased = Object.hasOwn(flow.plan || {}, 'blueprintApproval') && !flow.plan.firstLessonOnly;
+  const [snapshot,setSnapshot] = useState(null);
+  const [readError,setReadError] = useState('');
+  const [loading,setLoading] = useState(false);
+  const [refreshKey,setRefreshKey] = useState(0);
+  useEffect(()=>{
+    if (!phased || !api.courseFlowOutcomeV2) return;
+    let active = true;
+    setLoading(true); setReadError('');
+    (async()=>{
+      const r = await api.courseFlowOutcomeV2({flowId:flow.id});
+      if (!r?.success) throw Error(r?.error || '无法读取本课材料。');
+      if (active) setSnapshot({id:flow.id,outcome:r.data.outcome});
+    })().catch(error=>{if (active) setReadError(error.message);})
+      .finally(()=>{if (active) setLoading(false);});
+    return ()=>{active=false;};
+  },[api,phased,flow.id,flow.rev,refreshKey]);
+  const oc = (phased && snapshot?.id === flow.id ? snapshot.outcome : flow.outcome) || correction?.outcome;
+  const refresh = phased && <button type="button" disabled={loading} onClick={()=>setRefreshKey(n=>n+1)}>{loading?'正在读取汇总…':'刷新汇总'}</button>;
+  const inspecting = phased && !['acceptance','done'].includes(flow.status);
+  const readOnly = inspecting || (phased && flow.status === 'done');
+
   const [mode, setMode] = useState('issues');
   const steerFor = correction?.item || '';
   const setSteerFor = item => onCorrection(item ? { notebookId: flow.notebookId, item, outcome: oc } : null);
@@ -55,7 +76,7 @@ export default function AcceptanceBoard({ api, flow, act, busy, onDrill, correct
       </section>
     );
   }
-  if (!oc) return <section className="flow-screen" data-testid="flow-accept"><div className="flow-hint">还没有验收结果</div></section>;
+  if (!oc) return <section className="flow-screen" data-testid="flow-accept"><div className="flow-hint">{readError || (loading ? '正在读取课次材料…' : '还没有验收结果')}</div>{refresh}</section>;
   const cells = oc.cells || {};
   const issueKeys = [...(oc.red || []), ...(oc.yellow || [])];
   const unreviewedGreen = (oc.unreviewed || []).filter((k) => cells[k] && cells[k].color === 'green');
@@ -73,21 +94,29 @@ export default function AcceptanceBoard({ api, flow, act, busy, onDrill, correct
   return (
     <section className="flow-screen flow-accept" data-testid="flow-accept">
       <header className="flow-screen-head">
-        <h2>{flow.status === 'done' ? '验收已完成' : '验收'}</h2>
+        <h2>{flow.status === 'done' ? '验收已完成' : inspecting ? '整课汇总与交付' : '验收'}</h2>
         <p data-testid="flow-acc-summary">共 {oc.summary.total} 件：<span className="c-red">红 {oc.summary.red}</span> · <span className="c-yellow">黄 {oc.summary.yellow}</span> · <span className="c-green">绿 {oc.summary.green}</span>{oc.summary.unreviewed ? ` · 还没看过 ${oc.summary.unreviewed}` : ''}</p>
       </header>
+      {refresh}
+      {readError && <p role="alert">{readError}</p>}
+      {inspecting && <div className="flow-actions">
+        {['sample_review','blueprint_pending'].includes(flow.status) && flow.plan.blueprintApproval ?
+          <button type="button" disabled={busy || running || loading} onClick={async()=>{
+            const r=await act('openAcceptance'); if(!r?.success) setMsg(r?.error || '无法进入验收。');
+          }}>开始验收本课材料</button> : <p>可以先查看各课次材料的完成情况。</p>}
+      </div>}
       <div className="flow-acc-bar">
         <span className="flow-seg" role="tablist">
           <button type="button" role="tab" aria-selected={mode === 'issues'} onClick={() => setMode('issues')} data-testid="flow-acc-issues">只看红黄（{issueKeys.length}）</button>
           <button type="button" role="tab" aria-selected={mode === 'all'} onClick={() => setMode('all')} data-testid="flow-acc-all">看全部（节 × 产物）</button>
         </span>
-        <span className="flow-acc-actions">
-          <button type="button" className="wb-btn sm" disabled={busy || running || !yellowTodo.length} onClick={() => accept(yellowTodo, '黄项确认')} data-testid="flow-acc-yellow-all">我看过了，全部确认（黄 {yellowTodo.length}）</button>
-          {unreviewedGreen.length ? <button type="button" className="wb-btn quiet sm" disabled={busy || running} onClick={() => accept(unreviewedGreen, '绿项')} data-testid="flow-acc-green-all">绿项我也看过了（{unreviewedGreen.length}）</button> : null}
+        {!inspecting && <span className="flow-acc-actions">
+          <button type="button" className="wb-btn sm" disabled={busy || running || readOnly || !yellowTodo.length} onClick={() => accept(yellowTodo, '黄项确认')} data-testid="flow-acc-yellow-all">我看过了，全部确认（黄 {yellowTodo.length}）</button>
+          {unreviewedGreen.length ? <button type="button" className="wb-btn quiet sm" disabled={busy || running || readOnly} onClick={() => accept(unreviewedGreen, '绿项')} data-testid="flow-acc-green-all">绿项我也看过了（{unreviewedGreen.length}）</button> : null}
           {flow.status === 'done'
             ? <button type="button" className="wb-btn sm" disabled={busy} onClick={() => act('reopen')} data-testid="flow-acc-reopen">重开验收</button>
             : <button type="button" className="wb-btn primary sm" disabled={busy || running || !finishable} onClick={async () => { const r = await act('finish'); if (!r || !r.success) setMsg((r && r.error) || '没结束上'); }} data-testid="flow-acc-finish" title={finishable ? '' : '还有红项或没看过的件'}>结束验收</button>}
-        </span>
+        </span>}
       </div>
       {msg ? <div className="flow-msg" data-testid="flow-acc-msg">{msg}</div> : null}
       {running ? <div className="flow-running">正在重做……完成后这里自动刷新</div> : null}
@@ -105,8 +134,8 @@ export default function AcceptanceBoard({ api, flow, act, busy, onDrill, correct
                     <td><span className={`flow-badge is-${c.color}`}>{COLOR_TEXT[c.color]}</span>{c.color === 'yellow' && c.reviewed && !c.pendingConfirm ? <small className="flow-seen"> 已看过</small> : (c.pendingConfirm ? <small className="flow-seen"> 待确认</small> : null)}</td>
                     <td className="flow-reason">{(c.reasons || []).join('；')}</td>
                     <td className="flow-ops">
-                      {c.color === 'yellow' && !(c.reviewed && !c.pendingConfirm) ? <button type="button" className="wb-btn sm" disabled={busy || running} onClick={() => accept([k], itemLabel(k))} data-testid="flow-acc-pass">通过</button> : null}
-                      <button type="button" className="wb-btn quiet sm" disabled={busy || running} onClick={() => setSteerFor(k)} data-testid="flow-acc-steer">重做…</button>
+                      {c.color === 'yellow' && !(c.reviewed && !c.pendingConfirm) ? <button type="button" className="wb-btn sm" disabled={busy || running || readOnly} onClick={() => accept([k], itemLabel(k))} data-testid="flow-acc-pass">通过</button> : null}
+                      <button type="button" className="wb-btn quiet sm" disabled={busy || running || readOnly} onClick={() => setSteerFor(k)} data-testid="flow-acc-steer">重做…</button>
                       <button type="button" className="wb-btn quiet sm" onClick={() => onDrill(c.lessonNumber, c.stage)} data-testid="flow-acc-drill">去高级模式看</button>
                     </td>
                   </tr>
@@ -126,7 +155,7 @@ export default function AcceptanceBoard({ api, flow, act, busy, onDrill, correct
                   const k = `L${ln}:${s}`; const c = cells[k] || {};
                   return (
                     <td key={s}>
-                      <button type="button" className={`flow-cell is-${c.color || 'none'}`} title={(c.reasons || []).join('；') || '通过'} onClick={() => (c.color === 'green' ? onDrill(ln, s) : setSteerFor(k))} data-testid={`flow-cell-${k}`}>
+                      <button type="button" className={`flow-cell is-${c.color || 'none'}`} title={(c.reasons || []).join('；') || '通过'} onClick={() => (c.color === 'green' || readOnly ? onDrill(ln, s) : setSteerFor(k))} data-testid={`flow-cell-${k}`}>
                         {COLOR_TEXT[c.color] || '—'}{c.color === 'green' && !c.reviewed ? ' ·未看' : ''}
                       </button>
                     </td>

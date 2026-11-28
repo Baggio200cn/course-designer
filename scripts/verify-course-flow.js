@@ -747,6 +747,21 @@ async function partG() {
   ok(returned.data.flow.plan.blueprintApproval && returned.data.flow.status === 'blueprint_pending' &&
     summary.data.flow.status === 'acceptance' && !summary.data.job && summary.data.flow.outcome && !(await readFlow()).liveJobs.length,
     '返回教学设计、查看汇总都保留审批，无隐藏批量任务');
+  const snapshot = await call(T,'v2:courseFlowOutcome',{flowId:opened.id});
+  const outRead = await readFlow();
+  ok(snapshot.success && snapshot.data.outcome.summary.total>0 && outRead.flow.rev===summary.data.flow.rev &&
+    !(await call('other-tenant','v2:courseFlowOutcome',{flowId:opened.id})).success && outRead.liveJobs.length===0,
+    '跨阶段读取最新整课汇总不排单、不修改版本，其他租户不可读');
+  const materialsAgain=await act(T,outRead.flow,'openMaterialsWorkspace',{sampleLesson:1});
+  const materialSnapshot=await call(T,'v2:courseFlowOutcome',{flowId:opened.id});
+  const missingDesign=await act(T,materialsAgain.data.flow,'openMaterialsWorkspace',{sampleLesson:2});
+  ok(materialsAgain.success && materialsAgain.data.flow.status==='sample_review' && !materialsAgain.data.job &&
+    materialSnapshot.success && !missingDesign.success && (await readFlow()).flow.rev===materialsAgain.data.flow.rev,
+    '从验收打开已确认设计的课次；制作阶段亦可看汇总，未确认课次仍受保护');
+  const fromMaterials=await act(T,materialsAgain.data.flow,'reviseBlueprint',{lessonNumbers:[2],generateMissing:true});
+  ok(fromMaterials.success && fromMaterials.data.flow.status==='blueprint_pending' && fromMaterials.data.job,
+    '材料制作期间返回教学设计并明确要求生成时，正常登记设计任务');
+  await stepFlow(T,opened.id);
   const firstCalls = since();
   const firstOpen = await call(T, 'v2:courseFlowOpen', { notebookId: firstCourse.id, args: { firstLessonOnly: true } });
   ok(firstOpen.success && firstOpen.data.flow.status === 'blueprint_pending', '首课直接读取确认版蓝图，尚无全课设计亦可进入');

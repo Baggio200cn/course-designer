@@ -81,6 +81,20 @@ function editedReview(t,p) {
   }
   return next;
 }
+function draftSourceVersion(outline, joinedPage, refs, fingerprint) {
+  const styleRefs=refs.filter(r=>r.confirmed && ['style','imageStyle'].includes(r.purpose))
+    .map(r=>[r._rid,r.digest,r.courseTheme,r.imageStyleDirective]);
+  return pageRevision(outline,{page:joinedPage,styleRefs},fingerprint);
+}
+function adoptedPage(draft, refs) {
+  const next={...draft.previewPage,teacherLayout:{...draft.previewPage.teacherLayout}};
+  delete next.teacherLayout.imagePlaceholder;
+  next.teacherLayout.revision = draft.id;
+  const theme=require('../../shared/reference-theme');
+  const layout=require('../../shared/teacher-slide-layout').buildTeacherSlide(next,theme.requireTheme(theme.resolveReferenceTheme(refs)));
+  if(layout.error) throw Error(layout.error);
+  return next;
+}
 async function editCourseImage(db,p,generate,onProgress=()=>{}) {
   if (!p.pageId || !p.revision) throw changed();
   const plans=require('./course-teaching-plan.service');
@@ -113,9 +127,7 @@ async function editCourseImage(db,p,generate,onProgress=()=>{}) {
     const assistant=require('./page-illustration-assistant');
     const original=assistant.cleanPage(t.page);
     const [joined]=await attachPptPageImages(db,Number(p.notebookId),[original],t.ln);
-    const styleRefs=t.refs.filter(r=>r.confirmed && ['style','imageStyle'].includes(r.purpose))
-      .map(r=>[r._rid,r.digest,r.courseTheme,r.imageStyleDirective]);
-    const sourceVersion=pageRevision(t.art,{page:joined,styleRefs},t.fingerprint);
+    const sourceVersion=draftSourceVersion(t.art,joined,t.refs,t.fingerprint);
     async function save(current,next,invalidate=false) {
       await writePage(db,current,next,invalidate);
       return {page:toClient(current,next)};
@@ -133,12 +145,7 @@ async function editCourseImage(db,p,generate,onProgress=()=>{}) {
     if(draft.clarification) throw Error('请先回答助手的问题，补全本页修改方案。');
     if(action==='adoptEdit') {
       if(draft.requiresImage && !draft.imageReady) throw Error('请先生成并查看候选图。');
-      const next={...draft.previewPage,teacherLayout:{...draft.previewPage.teacherLayout}};
-      delete next.teacherLayout.imagePlaceholder;
-      next.teacherLayout.revision = draft.id;
-      const theme=require('../../shared/reference-theme');
-      const layout=require('../../shared/teacher-slide-layout').buildTeacherSlide(next,theme.requireTheme(theme.resolveReferenceTheme(t.refs)));
-      if(layout.error) throw Error(layout.error);
+      const next=adoptedPage(draft,t.refs);
       return save(t,next,true);
     }
     if(!draft.requiresImage || draft.imageReady || p.acceptCharge!==true) throw Error('请确认只生成本页的一张候选图。');
@@ -220,4 +227,4 @@ async function editCourseImage(db,p,generate,onProgress=()=>{}) {
   await writePage(db,fresh,next,true);
   return {page:toClient(fresh,next)};
 }
-module.exports = {editCourseImage,failureReceipt};
+module.exports = {editCourseImage,failureReceipt,draftSourceVersion,adoptedPage};

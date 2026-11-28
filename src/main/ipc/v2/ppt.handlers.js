@@ -88,7 +88,11 @@ function register(ipcMain, getDeps) {
     const {db,v2Runtime} = getDeps();
     const review = require('../../services/saved-lesson-ppt.service');
     const pending = await review.pendingReview(db,Number(payload.notebookId),payload.savedLessonNumber || payload.lessonContext?.lessonNumber);
-    if (pending.length) return review.reviewRequired(pending);
+    if (pending.length && !payload.savedLessonNumber) {
+      const lesson=Number(payload.lessonContext?.lessonNumber);
+      if (!lesson || event?.__internal) return review.reviewRequired(pending);
+      payload={...payload,savedLessonNumber:lesson};
+    }
     return v2Runtime.confirmPptStage({ ...payload, _userInitiated: true,
       reviewedPptScope: event?.__internal === true ? event.cwcReviewedPptScope : undefined });
   });

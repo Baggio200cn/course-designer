@@ -310,6 +310,16 @@ const EXECUTED_EFFECTS = new Set(['cancelSegments', 'enqueueSegment', 'markRevie
 const segLog = (flow, entry) => { const segs = { ...(flow.segments || {}) }; segs.log = [...(Array.isArray(segs.log) ? segs.log : []), { at: new Date().toISOString(), ...entry }].slice(-60); return segs; };
 
 function register(ipcMain, getDeps) {
+  ipcMain.handle('v2:courseFlowOutcome', async (_event,payload={}) => {
+    try {
+      const {tenant}=need();
+      const flow=await flowStore.get(Number(payload.flowId),tenant);
+      if (!flow) return {success:false,code:'NOT_FOUND',error:'会话不存在（或不属于本账号）'};
+      // Reading a delivery snapshot must not update the flow revision, enqueue work, or mark artifacts reviewed.
+      const outcome=await segments.computeOutcome(getDeps().db,flow);
+      return {success:true,data:{flowId:flow.id,rev:flow.rev,outcome}};
+    } catch (e) { return errOut(e); }
+  });
   ipcMain.handle('v2:courseFlowGet', async (event, payload = {}) => {
     try {
       const { tenant } = need();
@@ -409,9 +419,15 @@ function register(ipcMain, getDeps) {
       if (['returnToDesign','openAcceptance'].includes(action) && !Object.hasOwn(flow.plan || {}, 'blueprintApproval')) {
         return errOut(new FlowError('BAD_TRANSITION','该入口仅适用于教师分阶段确认的制作流程。'));
       }
-      if (['returnToDesign','openAcceptance'].includes(action)) {
+      const phased = Object.hasOwn(flow.plan || {}, 'blueprintApproval') && !flow.plan.firstLessonOnly;
+      const changingWork = phased && ['reopenCourseBlueprint','approveCourseBlueprint','reviseBlueprint','acceptItems','finish','steer'].includes(action);
+      if (changingWork || ['returnToDesign','openAcceptance'].includes(action)) {
         const job = await ja.latest({notebookId:flow.notebookId,channel:'v2:batchRun',stage:'lesson_materials',live:true});
         if (job) return {success:false,code:'MATERIALS_RUNNING',error:'课次材料任务 #' + job.id + ' 仍在制作，请在当前工作台查看进度，完成后再切换。',data:{jobId:job.id}};
+      }
+      if (phased && ['reviseBlueprint','openMaterialsWorkspace','openAcceptance','steer','acceptItems','finish'].includes(action)) {
+        if (!flow.plan.blueprintApproval) return errOut(new FlowError('BLUEPRINT_APPROVAL_REQUIRED','请先核准当前课程蓝图。'));
+        await blueprintApproval.validateEntry(db,flow.notebookId,flow.plan.blueprintApproval);
       }
       if (action === 'approveCourseBlueprint' || action === 'reopenCourseBlueprint') {
         const out = await blueprintApproval.act(db,tenant,flow,action,args,rev);

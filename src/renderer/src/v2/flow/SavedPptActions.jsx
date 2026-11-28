@@ -30,7 +30,8 @@ export default function SavedPptActions({api, notebookId, lesson, confirmed, bus
       if (response?.code==='PPT_REVIEW_PENDING') setReviews(response.pendingPages);
       if (!response?.success) throw Error(response?.error || '服务器未返回成功结果，请重试。');
       if (action === 'confirm') {
-        setNotice(`第 ${lesson} 节课件已确认。`);
+        setReviews([]);
+        setNotice(`第 ${lesson} 节课件已确认，已生成的配图已保存到课件。`);
         try { await onConfirmed?.(); }
         catch { setNotice(`第 ${lesson} 节课件已确认。页面状态暂未刷新，请重新打开查看。`); }
       } else if (response.data?.filePath) {
@@ -48,11 +49,11 @@ export default function SavedPptActions({api, notebookId, lesson, confirmed, bus
   const done = confirmed && !reviews.length;
   return <>
     {reviews.length>0 && <div aria-label="本节待审配图">
-      <b>还有 {reviews.length} 页配图修改待审阅</b>
-      <p>逐页采用或放弃修改后，再确认本节课件。</p>
+      <b>有 {reviews.length} 页配图修改待确认</b>
+      <p>点击「确认课件」会一并采用本节已生成的新图。也可以先查看或调整。</p>
       {reviews.map(p=><button type="button" key={p.id} onClick={()=>onReview?.(p)}>审阅 P{p.pageNumber} · {p.title}（{p.state}）</button>)}
     </div>}
-    <button type="button" onClick={() => run('confirm')} disabled={busy || !!pending || done || reviews.length>0}>{done?'课件已确认':'确认课件'}</button>
+    <button type="button" onClick={() => run('confirm')} disabled={busy || !!pending || done}>{done?'课件已确认':'确认课件'}</button>
     <button type="button" onClick={() => run('export',reviews.length>0)} disabled={busy || !!pending}>{reviews.length?'仅导出当前已采用版本':'导出PPTX 课件'}</button>
     <span role="status" aria-live="polite">{notice}</span>
     {download && <a href={download.url} download={download.name}>下载 PPTX 文件</a>}

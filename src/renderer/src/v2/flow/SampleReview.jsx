@@ -58,14 +58,6 @@ function MaterialsWorkspace({ api, flow, act, busy, workbench, onRefresh }) {
   const [batch, setBatch] = useState(null);
   const [entry, setEntry] = useState(previous?.entry || null);
   useEffect(() => { rememberMaterialLocation(flow, {lesson, stage, entry}); }, [flow.notebookId, flow.id, lesson, stage, entry]);
-  const [navigationError, setNavigationError] = useState('');
-  async function goTo(action) {
-    setNavigationError('');
-    try {
-      const result = await act(action);
-      if (!result?.success) throw new Error(result?.error || '未能切换页面，请重试。');
-    } catch (error) { setNavigationError(error.message); }
-  }
   function openCourseware(number, view) {
     setLesson(Number(number));
     setStage('ppt');
@@ -119,12 +111,12 @@ function MaterialsWorkspace({ api, flow, act, busy, workbench, onRefresh }) {
           {currentEntry === 'edit' ? null : preview}
         </RevisionReview>}
     </>}
-    <div className="flow-material-actions"><button type="button" disabled={busy} onClick={() => goTo('returnToDesign')}>返回教学设计</button>
-      <button type="button" disabled={busy} onClick={() => goTo('openAcceptance')}>查看整课汇总与交付</button></div>
-    {navigationError && <p role="alert">{navigationError}</p>}
   </section>;
 }
 
 export default function SampleReview(props) {
+  if (!props.flow.plan?.blueprintApproval && !['sample_review','sample_running'].includes(props.flow.status)) return <section className="flow-screen" data-testid="flow-sample">
+    <h2>课次材料制作</h2><p>确认课程蓝图和本节教学设计后，即可制作课件、讲稿等材料。</p>
+  </section>;
   return props.flow.plan?.blueprintApproval ? <MaterialsWorkspace {...props}/> : <LegacySampleReview {...props}/>;
 }

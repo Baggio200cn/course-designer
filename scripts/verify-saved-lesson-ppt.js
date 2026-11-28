@@ -59,29 +59,50 @@ async function verify() {
   assert((await db.getArtifactById(first.id)).confirmed,'export keeps the confirmed artifact');
   const stored=await db.getArtifactById(first.id);
   const original=stored.content.pptPages[0];
-  await db.updateArtifact(first.id,{content:{...stored.content,pptPages:[{...original,editDraft:{
-    id:'draft1',imageReady:true,requiresImage:true,previewPage:{...original,title:'UNADOPTED'},messages:[]}}]}});
+  const candidateFile=path.join(folder,'new-illustration.png');
+  const newBytes=await require('sharp')({create:{width:120,height:90,channels:3,background:'#ff9328'}}).png().toBuffer();
+  fs.writeFileSync(candidateFile,newBytes);
+  const {draftSourceVersion}=require('../src/main/services/course-scene-editor.service');
+  const fingerprint=require('../src/main/services/visual-world.service').worldFingerprint({});
+  const refs=(await db.getWorkflowState(nb.id)).pptExternalReferences;
+  const secondPage={...original,id:'p2',pageNumber:2,title:'第二页查找书签',extraIllustration:undefined};
+  const makeDraft=(page,target)=>{
+    const previewPage={...page,teacherLayout:{imagePlacement:'right'},...(target==='extra'?{extraIllustration:{imagePath:candidateFile}}:{imagePath:candidateFile,imageSource:'ai',needImage:true})};
+    return {...page,editDraft:{id:'draft-'+page.id,sourceVersion:draftSourceVersion(stored,page,refs,fingerprint),imageTarget:target,
+      imageReady:true,requiresImage:true,previewPage,messages:[]}};
+  };
+  const raw=[makeDraft(original,'extra'),makeDraft(secondPage,'main')];
+  const write=pages=>db.updateArtifact(first.id,{content:{...stored.content,pptPages:pages}});
   const request={notebookId:nb.id,savedLessonNumber:1};
-  for (const [channel,payload] of [['v2:confirmPptStage',request],['ppt:exportCourse',request],
-    ['v2:confirmPptStage',{notebookId:nb.id,lessonContext:{lessonNumber:1}}],['ppt:exportCourse',{notebookId:nb.id,exportLessonNumber:1}]]) {
-    const r=await tab.request.post(base+'/api/ipc/'+channel,{data:{args:[payload]}});
-    assert.equal((await r.json()).__result.code,'PPT_REVIEW_PENDING');
-  }
+  await write([raw[0],{...raw[1],editDraft:{...raw[1].editDraft,imageReady:false,order:{status:'pending'}}}]);
+  const attempt=await tab.request.post(base+'/api/ipc/v2:confirmPptStage',{data:{args:[request]}});
+  assert.match(JSON.stringify(await attempt.json()),/P2.*仍在生成/);
+  const afterFailure=await db.getArtifactById(first.id);
+  assert.equal(afterFailure.content.pptPages[0].editDraft.id,'draft-p1','no partial adoption');
+  await write(raw);
   await tab.reload();await tab.evaluate(()=>{window.confirmed=true;});await mount();
-  const review=tab.getByRole('button',{name:/审阅 P1/});
-  await review.waitFor();assert(await tab.getByRole('button',{name:'确认课件',exact:true}).isDisabled());
-  await tab.getByRole('button',{name:'仅导出当前已采用版本'}).click();
-  await tab.getByRole('link',{name:'下载 PPTX 文件'}).waitFor();
-  const current=await tab.request.get(new URL(await tab.getByRole('link').getAttribute('href'),base).href);
-  const currentZip=await require('jszip').loadAsync(await current.body());
-  const currentXml=await currentZip.file('ppt/slides/slide1.xml').async('string');
-  assert(currentXml.includes('观察图书标签') && !currentXml.includes('UNADOPTED'));
-  await review.click();
-  await tab.getByRole('button',{name:'放弃候选',exact:true}).click();
-  await tab.getByText('已放弃本页候选。').waitFor();
-  await tab.getByRole('button',{name:'关闭',exact:true}).click();
-  await review.waitFor({state:'detached'});
-  assert(await tab.getByRole('button',{name:'课件已确认'}).isDisabled());
+  await tab.getByRole('button',{name:/审阅 P1/}).waitFor();
+  await tab.getByRole('button',{name:'确认课件',exact:true}).click();
+  await tab.waitForFunction(()=>/已确认|未完成/.test(document.querySelector('[role=status]')?.innerText));
+  assert.match(await getResult(),/已确认/);
+  const adopted=await db.getArtifactById(first.id);
+  assert(adopted.confirmed);
+  assert.equal(adopted.content.pptPages[0].extraIllustration.imagePath,candidateFile);
+  assert.equal(adopted.content.pptPages[1].imagePath,candidateFile);
+  assert(adopted.content.pptPages.every(p=>!p.editDraft));
+  await tab.getByRole('button',{name:'导出PPTX 课件'}).click();
+  const link=tab.getByRole('link',{name:'下载 PPTX 文件'});await link.waitFor();
+  const file2=await tab.request.get(new URL(await link.getAttribute('href'),base).href);
+  const confirmedZip=await require('jszip').loadAsync(await file2.body());
+  for (const [n,role] of [[1,'extra'],[2,'main']]) {
+    const xml=await confirmedZip.file('ppt/slides/slide'+n+'.xml').async('string');
+    const picture=xml.match(/<p:pic>[\s\S]*?<\/p:pic>/g).find(pic=>pic.includes('yk-'+role+'-image'));
+    const id=picture.match(/r:embed="([^"]+)"/)[1];
+    const rels=await confirmedZip.file('ppt/slides/_rels/slide'+n+'.xml.rels').async('string');
+    const rel=rels.match(/<Relationship\s[^>]+>/g).find(r=>r.includes('Id="'+id+'"'));
+    const part=path.posix.join('ppt/slides',rel.match(/Target="([^"]+)"/)[1]);
+    assert.deepEqual(await confirmedZip.file(part).async('nodebuffer'),newBytes,'P'+n+' exact candidate embedded');
+  }
   assert(!actions.includes('v2:savePptStage'),'export must not submit browser pages');
   console.log('PASS real Chromium/HTTP/PG: lesson confirmed, adopted artwork exported, scoped download returns readable PPTX and confirmation survives export.');
 }
