@@ -68,6 +68,7 @@ function publicState(s) {
     currentPlan: s.target?.content || null,
     messages: s.session?.content?.messages || [], proposal: s.session?.content?.proposal || null,
     draft: s.session?.content?.draft || null, preferences: s.session?.content?.preferences || {}, receipt: s.session?.content?.receipt || null,
+    canApplyReviewedNarration: Boolean(require('./micro-agent.service').reviewedNarration(s)),
     clip: require('./micro-preview-clip').describe(s), slideCards,
     directions: s.session?.content?.directions?.sourceVersion===s.sourceVersion && s.session.content.directions.targetVersion===s.targetVersion ? s.session.content.directions : null,
     sessionVersion: s.session ? version(s.session) : null };

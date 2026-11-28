@@ -121,6 +121,17 @@ module.exports = async function testMicroAgent() {
     expected.shots.forEach((shot,i)=>{shot.narration=revisions[i].text});
     assert.deepEqual(result.draft.plan,expected);
   }
+  const savedDraft={...work,id:'reviewed-test',sourceVersion:state.sourceVersion,targetVersion:state.targetVersion};
+  const quoted=work.plan.shots.map((shot,i)=>'【镜头'+shot.id+'（'+shot.seconds+'秒）】'+revisions[i].text).join('\n');
+  const sync='你修改的口播稿符合要求，请同步更新到右边的片头草稿里';
+  const history=[{...prior,result:{id:savedDraft.id,plan:work.plan}},{role:'user',text:rewrite},{role:'assistant',text:quoted},
+    ...retryHistory.slice(-2),{role:'user',text:sync},{role:'assistant',text:'本轮没有写入稿件，右侧仍显示原文。'}];
+  for(const message of [sync,'采用聊天中的口播，写入右侧草稿']){
+    const applied=await run({state:{...state,session:{content:{draft:savedDraft,messages:history}}},message,currentPlan:work.plan,
+      mode:'agent',durationSec:60,validatePlan,client:{chatAgent:()=>{throw Error('采用原稿不应重新生成')}}});
+    assert.deepEqual(applied.draft.plan.shots.map(s=>s.narration),revisions.map(r=>r.text));
+    assert.equal(applied.receipt.calls.length,0);
+  }
   let typedAttempts=0;
   const fallback=await runNarration(rewrite,[],{chatAgent:async(params)=>{
     if(!typedAttempts++) throw Object.assign(Error('output'),{code:'AGENT_OUTPUT_LIMIT'});

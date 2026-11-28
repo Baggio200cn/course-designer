@@ -6,9 +6,11 @@ const LIMITS = Object.freeze({ modelCalls: 8, toolCalls: 24, outputTokens: 24000
 const { turnPolicy } = require('./micro-turn-policy');
 const confirmEdit = /^(?:可以|确认|可以采用|采用|同意|好的|好)[。！!\s]*$/;
 const retryEdit = /^(?:还是|刚才|仍然)?(?:没有|没|未)(?:有)?改(?:过来|好|动|上|到)?(?:呀|啊|呢|哦|吧|吗)?[。！!？?\s]*$/;
-const syncNarration = /^(?:请|麻烦)?(?:你)?(?:帮我)?(?:把|将)(?:你|您)?(?:刚才|刚刚|已经|之前)?(?:更新|改好|修改|调整)(?:过|好|完)?的(?:口播|旁白|台词)(?:部分|内容)?(?:同步更新|同步|写入|保存|应用|更新)(?:到|进|至)?(?:右侧|当前|本节|这份)?(?:片头包|制作包)?(?:草稿|草案)(?:中|里)?[。！!\s]*$/;
 function resumesEdit(message) {
-  return confirmEdit.test(message) || retryEdit.test(message) || syncNarration.test(message);
+  if (confirmEdit.test(message) || retryEdit.test(message)) return true;
+  if (/不要|不用|先别|暂不|如果|是否|改成|改为|换成|替换为|重写|[？?]|吗/.test(message)) return false;
+  return /口播|旁白|台词/.test(message) && /同步|写入|应用到|采用|保存到/.test(message) &&
+    /草稿|片头稿|右边|右侧|工作区/.test(message);
 }
 function planKey(plan) {
   // PG jsonb reorders object keys. Browser drafts may use schema order for identical data.
@@ -35,6 +37,26 @@ function narrationFollowup(saved,work,state,message) {
       return turnPolicy(prior,work,'agent',null).route==='narrations' ? prior : null;
     }
     i-=2;
+  }
+  return null;
+}
+function reviewedNarration(state) {
+  const saved=state.session?.content, draft=saved?.draft;
+  if (!draft?.plan || draft.sourceVersion!==state.sourceVersion || draft.targetVersion!==state.targetVersion) return null;
+  const history=saved.messages || [];
+  for (let i=history.length-1;i>0;i-=2) {
+    const assistant=history[i], teacher=history[i-1];
+    if (assistant.role!=='assistant' || teacher.role!=='user' || assistant.result || multipleChoices.test(assistant.text)) return null;
+    if (resumesEdit(teacher.text)) continue;
+    const turn=turnPolicy(teacher.text,draft,'agent',null);
+    if (turn.route!=='narrations') return null;
+    const anchor=history.slice(0,i-1).reverse().find(m=>m.role==='assistant' && m.result)?.result;
+    if (anchor?.id!==draft.id || planKey(anchor.plan)!==planKey(draft.plan)) return null;
+    const rows=[...assistant.text.matchAll(/^【镜头\s*(\d+)[（(](\d+)秒[）)]】[ \t]*(\S[^\r\n]*)$/gm)];
+    const ids=turn.scope.shotIds;
+    if (rows.length!==ids.length || !rows.every((r,n)=>Number(r[1])===ids[n] &&
+      Number(r[2])===draft.plan.shots.find(s=>s.id===ids[n])?.seconds)) return null;
+    return {instruction:teacher.text,revisions:rows.map(r=>({shotId:Number(r[1]),text:r[3].trim()}))};
   }
   return null;
 }
@@ -65,7 +87,9 @@ async function run({ state, message, durationSec, currentPlan, client, mode, dra
       !/(?:交付包|制作包|教学包|脚本|修改)/.test(message)) {
     return {reply:work.plan?'右侧可以按本节时间轴预演，或先试看前15秒。需要AI示意视频时，核对提示词后再启动计费生成。':'先起草本节片头包，就能在右侧按镜头试看。',draft:work,edited:false,preferences:saved.preferences||{},receipt:{route:'preview',outcome:'answered',calls:[],toolCount:0,tokensOut:0,events:[],skills:[]}};
   }
-  const followup=narrationFollowup(saved,work,state,message.trim());
+  const approved=mode!=='plan' && resumesEdit(message.trim()) && reviewedNarration(state);
+  const candidate=approved && planKey(saved.draft.plan)===planKey(work.plan) ? approved : null;
+  const followup=candidate?.instruction || narrationFollowup(saved,work,state,message.trim());
   if (!followup && mode!=='plan' && resumesEdit(message.trim())) {
     return {reply:'当前稿件已保留。请告诉我修改哪几镜的哪部分，例如“把全片口播改成适合小学生的问答，保留画面和时长”。',draft:work,edited:false,preferences:saved.preferences||{},receipt:{route:'clarify',outcome:'needs_clarification',events:[],calls:[],toolCount:0,tokensOut:0,skills:[]}};
   }
@@ -141,7 +165,13 @@ async function run({ state, message, durationSec, currentPlan, client, mode, dra
       }
       messages[1].content = JSON.stringify(workspace);
     }
-    if (kit.turn.route==='narrations') {
+    if (candidate && kit.turn.route==='narrations') {
+      await checkCancel();
+      await kit.execute('patch_narrations',{revisions:candidate.revisions});
+      toolCount++;
+      reply='已将聊天中确认的口播写入右侧草稿。';
+      await report('action',reply);
+    } else if (kit.turn.route==='narrations') {
       const workspace=JSON.parse(messages[1].content);
       const scoped=[{role:'system',content:'你是驭课教师口播编辑。仅输出 JSON 对象 {"revisions":[{"shotId":1,"text":"新口播"}]}。每个指定镜头各一条完整可直接朗读的口播。遵守教师点名的原句、语气与逐句要求，适配该镜秒数，保留已确认的事实。不写分析和其他字段。'},
         {role:'user',content:JSON.stringify({instruction:followup||message,shots:workspace.draft.shots,lesson:state.lessonNumber,
@@ -252,4 +282,4 @@ async function run({ state, message, durationSec, currentPlan, client, mode, dra
   } catch (e) { if (timedOut) throw Error('本轮已达到4分钟上限，已有草稿保留'); throw e; }
   finally { clearInterval(interval); }
 }
-module.exports = { run, LIMITS };
+module.exports = { run, LIMITS, reviewedNarration };
