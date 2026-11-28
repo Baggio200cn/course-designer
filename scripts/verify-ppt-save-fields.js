@@ -316,7 +316,7 @@ async function partRoundTrip() {
   ok(staleSave.success && same(afterSave.pages[1].extraIllustration,extra) && same(afterSave.pages[1].teacherLayout,layout) && afterSave.pages[1].editDraft?.id==='candidate-next','旧标签页再次保存保留服务器的正式版和待审候选');
   const staleConfirm=await call('v2:confirmPptStage',{notebookId:nb,pptPages:back,lessonContext:LC});
   const afterConfirm=await storedPages(nb,1);
-  ok(staleConfirm.success && same(afterConfirm.pages[1].extraIllustration,extra) && afterConfirm.pages[1].editDraft?.id==='candidate-next','旧页确认后采用的插图与未采用的候选仍分别保存');
+  ok(!staleConfirm.success && same(afterConfirm.pages[1].extraIllustration,extra) && afterConfirm.pages[1].editDraft?.id==='candidate-next','旧页无法确认缺少版本和预览的候选，已采用插图和待处理记录都保留');
   console.log('\n③b 坏类型 diagram 走保存');
   const badPages = LESSON().map((p, i) => (i === 2 ? { ...p, diagram: 'flowchart: 裁片→平缝→锁边→熨烫' } : p));
   r = await call('v2:savePptStage', { notebookId: nb, pptPages: badPages, lessonContext: LC, templateKey: 'pro_minimalist' });
@@ -544,6 +544,11 @@ function partMutation() {
     console.log(`真实保存、读取、确认及导出处理器：${pass}/${pass+fail} 通过`);
     process.exit(fail ? 1 : 0);
   }
+  await dbq(async db => {
+    await db.saveApiKey('ai_provider','ark');
+    await db.saveApiKey('ark','savefields-fake-key');
+    await db.saveApiKey('ark_endpoint_text','ep-savefields');
+  });
   await partVisualReview(nb);
   await partConsumers(nb);
   await partRegenerate(nb);
