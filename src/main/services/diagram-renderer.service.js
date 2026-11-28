@@ -251,6 +251,7 @@ function isContentDiagram(diagram) {
 const PHOTO_LAYOUTS = new Set(['image-bleed']);
 function diagramRenderDecision(page) {
   const p = page && typeof page === 'object' ? page : {};
+  if (p.teacherLayout?.primaryImageReplacedDiagram) return {render:false,reason:'教师已采用替换结构图的插图'};
   const d = p.diagram;
   if (!isContentDiagram(d)) {
     if (d && typeof d === 'object' && d.diagramType) {

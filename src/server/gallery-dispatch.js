@@ -49,6 +49,20 @@ function galleryDispatch(channel,args) {
     expectFields(p,allowed);
     return {inline:true,payload:pick(p,allowed)};
   }
+  const actions = {
+    proposeEdit:['instruction','screenshot','intent'], generateEdit:['draftId','acceptCharge'],
+    adoptEdit:['draftId'], discardEdit:['draftId']
+  };
+  if (Object.hasOwn(actions,action)) {
+    const fields = [...common,...actions[action]];
+    expectFields(p,fields);
+    if (typeof p.revision!=='string' || !p.pageId || !Number.isSafeInteger(Number(p.lessonNumber)) || Number(p.lessonNumber)<1) throw Error('无效的本页编辑请求');
+    if (action==='proposeEdit') {
+      if (p.instruction && (typeof p.instruction!=='string' || p.instruction.length>2000)) throw Error('请将本次修改要求限制在2000字内');
+      if (p.screenshot && (typeof p.screenshot!=='string' || p.screenshot.length>5592436)) throw Error('截图不得超过4 MB');
+    } else if (typeof p.draftId!=='string' || !p.draftId) throw Error('缺少本页候选版本');
+    return {inline:action==='adoptEdit'||action==='discardEdit',payload:pick(p,fields)};
+  }
   expectFields(p,[...common,...legacy]);
   if (!['save','reconcile','generate'].includes(action)) throw Error('未知的总览操作');
   if (action!=='generate' && p.acceptCharge===true) throw Error('保存或核对操作不可请求计费');

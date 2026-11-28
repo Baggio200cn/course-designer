@@ -978,7 +978,7 @@ async function handle(req, res) {
         try { const why = await credit.precheck(channel, payload0, userCtx.userId); if (why) { json(res, 200, { __error: why, __code: 'QUOTA_EXCEEDED' }); return; } }
         catch (e) { console.warn('[credit] 预检失败（放行，执行时再拦）：' + e.message); }
         try {
-          const singleAttempt = ['v2:microPlannerChat','v2:stageUnitReview','v2:draftMaterialClassification','v2:draftMaterialUnderstanding','v2:runMaterialImprovementLesson','v2:runMaterialIntakeAudit'].includes(channel) || (channel==='v2:pptStoryboardPrompts' && (payload0.courseTeachingPlan===true || payload0.courseLessonMachineReview===true || payload0.courseGalleryAction==='generate'));
+          const singleAttempt = ['v2:microPlannerChat','v2:stageUnitReview','v2:draftMaterialClassification','v2:draftMaterialUnderstanding','v2:runMaterialImprovementLesson','v2:runMaterialIntakeAudit'].includes(channel) || (channel==='v2:pptStoryboardPrompts' && (payload0.courseTeachingPlan===true || payload0.courseLessonMachineReview===true || ['generate','proposeEdit','generateEdit'].includes(payload0.courseGalleryAction)));
           const { job, reused } = await jobStore.enqueue({ tenant: userCtx.userId, channel, payload: payload0, idempotencyKey: jobStore.idempotencyKeyFor(channel, payload0), scope: jobStore.scopeFor(payload0), ...(singleAttempt ? { maxAttempts: 1 } : {}), ...((resumableClassification || resumableImprovement) ? { reuseCompleted: true } : {}) });
           json(res, 200, { __job: { id: job.id, status: job.status, channel, reused, createdAt: job.createdAt } });
         } catch (e) { json(res, 200, { __error: '登记任务失败：' + String(e && e.message || e) }); }

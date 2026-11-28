@@ -81,16 +81,26 @@ function editedReview(t,p) {
   }
   return next;
 }
-async function editCourseImage(db,p,generate) {
+async function editCourseImage(db,p,generate,onProgress=()=>{}) {
   if (!p.pageId || !p.revision) throw changed();
   const plans=require('./course-teaching-plan.service');
   if(p.courseGalleryAction==='reviewSources') return {sourceProposal:await plans.inspectBinding(db,p)};
   if(p.courseGalleryAction==='rebind') return await plans.rebind(db,p);
-  if(p.courseGalleryAction==='generate' || (p.courseGalleryAction==='save' && p.reviewed===true)) await plans.assertTeachingPlanSources(db,Number(p.notebookId),Number(p.lessonNumber),[p.pageId]);
+  if(['generate','generateEdit','adoptEdit'].includes(p.courseGalleryAction) || (p.courseGalleryAction==='save' && p.reviewed===true)) await plans.assertTeachingPlanSources(db,Number(p.notebookId),Number(p.lessonNumber),[p.pageId]);
   const t = await target(db,p);
   if (t.revision!==p.revision) throw changed();
   // Keep this record in the actual artifact so an HTTP resend / worker restart cannot place the same order.
+  const draft = t.page.editDraft;
+  const draftOrder = draft?.order;
   const prior = t.page.visualReview?.generationOrder;
+  const action=p.courseGalleryAction;
+  if (['pending','unknown'].includes(draftOrder?.status)) {
+    if(action!=='reconcile' || p.confirmedNoActiveOrder!==true) throw Error('已有本页候选图任务，请查看任务进度或核对平台订单。');
+    if(inflight.has(draftOrder.id) || (draftOrder.status==='pending' && Date.now()-draftOrder.startedAt<900000)) throw Error('候选图仍可能在生成，请稍后刷新。');
+    const next={...t.page,editDraft:{...draft,order:{...draftOrder,status:'reconciled',reconciledAt:Date.now()}}};
+    await writePage(db,t,next);
+    return {page:toClient(t,next)};
+  }
   if (p.courseGalleryAction==='reconcile') {
     if (!prior || !['pending','unknown'].includes(prior.status) || p.confirmedNoActiveOrder!==true) throw new Error('请先核对平台订单，确认没有在途任务');
     if (inflight.has(prior.id) || (prior.status==='pending' && Date.now()-Number(prior.startedAt)<15*60*1000)) throw new Error('本页任务仍可能在运行，尚不能解除');
@@ -99,6 +109,61 @@ async function editCourseImage(db,p,generate) {
     return {page:toClient(t,next)};
   }
   if (['pending','unknown'].includes(prior?.status)) throw new Error('本页上一笔请求仍待核对，请先查平台记录，不会自动重发');
+  if (['proposeEdit','generateEdit','adoptEdit','discardEdit'].includes(action)) {
+    const assistant=require('./page-illustration-assistant');
+    const original=assistant.cleanPage(t.page);
+    const [joined]=await attachPptPageImages(db,Number(p.notebookId),[original],t.ln);
+    const styleRefs=t.refs.filter(r=>r.confirmed && ['style','imageStyle'].includes(r.purpose))
+      .map(r=>[r._rid,r.digest,r.courseTheme,r.imageStyleDirective]);
+    const sourceVersion=pageRevision(t.art,{page:joined,styleRefs},t.fingerprint);
+    async function save(current,next,invalidate=false) {
+      await writePage(db,current,next,invalidate);
+      return {page:toClient(current,next)};
+    }
+    if(action!=='proposeEdit' && (!draft || draft.id!==p.draftId)) throw changed();
+    if(action==='discardEdit') return save(t,original);
+    if(draft && draft.sourceVersion!==sourceVersion) throw Error('本页已更新，请放弃旧建议后重新修改。');
+    if(action==='proposeEdit') {
+      await onProgress('正在结合本页内容与已确认风格拟定修改方案');
+      const candidate=await assistant.propose(db,p,t,{...joined,editDraft:draft},sourceVersion);
+      const fresh=await target(db,p);
+      if(fresh.revision!==t.revision) throw changed();
+      return save(fresh,{...fresh.page,editDraft:candidate});
+    }
+    if(draft.clarification) throw Error('请先回答助手的问题，补全本页修改方案。');
+    if(action==='adoptEdit') {
+      if(draft.requiresImage && !draft.imageReady) throw Error('请先生成并查看候选图。');
+      const next={...draft.previewPage,teacherLayout:{...draft.previewPage.teacherLayout}};
+      delete next.teacherLayout.imagePlaceholder;
+      const theme=require('../../shared/reference-theme');
+      const layout=require('../../shared/teacher-slide-layout').buildTeacherSlide(next,theme.requireTheme(theme.resolveReferenceTheme(t.refs)));
+      if(layout.error) throw Error(layout.error);
+      return save(t,next,true);
+    }
+    if(!draft.requiresImage || draft.imageReady || p.acceptCharge!==true) throw Error('请确认只生成本页的一张候选图。');
+    const inputs=await assistant.checkImageInputs(db,p,t,joined,draft);
+    const order={id:randomUUID(),status:'pending',startedAt:Date.now()};
+    const claimedDraft={...draft,order};
+    const claimed={...t.page,editDraft:claimedDraft};
+    await writePage(db,t,claimed);
+    inflight.add(order.id);
+    try {
+      await onProgress('正在生成本页候选图，完成后可对照原页预览');
+      const image=await assistant.draw(db,p,t,joined,claimedDraft,inputs);
+      const fresh=await target(db,p);
+      if(fresh.page.editDraft?.order?.id!==order.id) throw changed();
+      return await save(fresh,{...fresh.page,editDraft:assistant.finishImage(claimedDraft,image)});
+    } catch(error) {
+      const fresh=await target(db,p);
+      if(fresh.page.editDraft?.order?.id===order.id && fresh.page.editDraft.order.status==='pending') {
+        const ambiguous=!/(?:\b(?:400|401|403|404|422|429)\b|余额不足|券额不足|配额不足|内容审核拦截)/i.test(error.message);
+        const failure=failureReceipt(error,ambiguous);
+        await writePage(db,fresh,{...fresh.page,editDraft:{...claimedDraft,order:{...order,status:ambiguous?'unknown':'rejected',finishedAt:Date.now(),failure}}});
+        throw Error(failure.message);
+      }
+      throw error;
+    } finally {inflight.delete(order.id);}
+  }
   if (p.courseGalleryAction==='save') {
     const managed=require('./lesson-visual-review-save');
     if (managed.isManaged(t.page)) {
