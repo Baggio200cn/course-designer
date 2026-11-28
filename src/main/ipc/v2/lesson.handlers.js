@@ -579,37 +579,37 @@ function register(ipcMain, getDeps) {
         id:'lecture-chat-patch',type:'product_default',priority:60,source:'prompts/lecture-chat-patch.md',lifetime:'single_call',scope:'lecture'
       },content:fs.readFileSync(path.join(__dirname,'../../../../prompts/lecture-chat-patch.md'),'utf8')}, require('../../services/lecture-topic.service').policyFragment()]);
 
-      const userPromptParts = [
-        `## 老师指令\n${instruction || '（仅提供素材，无具体指令 → 请把素材里的真实数据 / 案例融入讲稿合适位置）'}`,
-        '',
-      ];
-      if (history.length) userPromptParts.push('## 此前对话（供理解本轮指令）', JSON.stringify(history));
-      if (attachments.length > 0) {
-        userPromptParts.push('## 老师新上传的素材');
-        attachments.forEach((a, i) => {
-          userPromptParts.push(`### 素材 ${i + 1}：${a.name}（类型：${a.kind || 'text'}）`);
-          userPromptParts.push(String(a.content || ''));
-          userPromptParts.push('');
-        });
-      }
-      userPromptParts.push('## 当前讲稿（按上面指令 patch）');
-      userPromptParts.push(currentScript);
-      userPromptParts.push(prepService.render(preparation));
-      userPromptParts.push(courseFactsTextFor(preparedNotebook, lessonMeta.lessonNumber, lectureArtifacts));
-      if (savedPreparation?.frameworkNotes) {
-        userPromptParts.push('## 老师已保存的讲述框架要求（偏好，不作为事实依据）\n' + String(savedPreparation.frameworkNotes));
-      }
-      const userPrompt = userPromptParts.join('\n');
+      const userPrompt = JSON.stringify({
+        teacherRequest:instruction || '把补充材料融入相关段落，保留其真实来源和性质。',
+        recentConversation:history,
+        referenceOnly:{
+          preparation:prepService.render(preparation),
+          courseContext:courseFactsTextFor(preparedNotebook, lessonMeta.lessonNumber, lectureArtifacts),
+          teacherPreferences:savedPreparation?.frameworkNotes || '',
+          attachments:attachments.map(a => ({name:a.name, kind:a.kind || 'text', content:String(a.content || '')}))
+        },
+        currentLecture:currentScript
+      });
       if (userPrompt.length > 100000) return {success:false,error:'当前讲稿与补充资料超过单次修订容量，请分节处理；系统未截断素材。'};
 
       let newScript = '';
       try {
-        newScript = await aiClient.chatJson({
-          systemPrompt, userPrompt,
-          temperature: 0.3,   // patch 时低 temp，避免发挥过度
-          maxTokens: 14000,
-          asText: true,
-        });
+        const { leakedSections } = require('../../services/lecture-revision-output');
+        let correction = '';
+        for (let attempt = 0; attempt < 2; attempt++) {
+          newScript = await aiClient.chatJson({
+            systemPrompt:systemPrompt + correction, userPrompt, temperature:0.3, maxTokens:14000, asText:true
+          });
+          if (aiClient.lastMeta?.finishReason === 'length') {
+            return {success:false, code:'LECTURE_REVISION_TRUNCATED', error:'模型返回的改稿被截断，本轮未保存，原稿已保留。'};
+          }
+          const leaked = leakedSections(currentScript, newScript);
+          if (!leaked.length) break;
+          if (attempt === 1) {
+            return {success:false, code:'LECTURE_REVISION_CONTEXT_LEAK', error:'模型把备课记录写进了讲稿，重新修订后仍未通过检查。本轮未保存，原稿已保留。'};
+          }
+          correction = '\n重新按原始稿件修订。上一次输出夹带了仅供核对的资料索引或内部栏目。仅输出 currentLecture 修订后的完整讲稿，保留原教师正文和参考与出处。';
+        }
       } catch (e) {
         return { success: false, error: `AI patch 失败：${e.message}` };
       }

@@ -34,8 +34,8 @@ const wx=require('../src/main/services/web-extractor.service'),oldExtract=wx.ext
  assert.equal((await handlers['v2:lectureAddSource']({}, {notebookId:1,lessonNumber:2,action:'save',text:'资料'})).success,false);
  assert((await handlers['v2:lectureAddSource']({}, {notebookId:1,lessonNumber:2,action:'save',text:'补充素材',name:'教材',teacherReviewed:true})).success);assert.equal(saved.courseMaterials.at(-1).fileName,'第2课-教材');assert.deepEqual(saved.courseMaterials.at(-1).tags,['content']);wx.extractPublicFromUrl=oldExtract;
  // Exercise the actual generation handler, without network or payment.
- const pc=require('../src/main/api/provider-config'),sel=require('../src/main/api/provider-selection');let calls=[],duringCall=null;
- pc.resolveProviderConfig=async()=>({});pc.createAiClientByConfig=()=>({chatJson:async args=>{calls.push(args);if(duringCall)duringCall();return '# 测试课程 · 第 2 节 · 模型选型 · 课堂讲稿\n## 一、模型选型\n'+ '我去年参与过某公司项目。'+'先固定输入再比较结果。'.repeat(40)+'\n## 二、误差分析\n偶然波动与系统偏差需要区分。\n## 三、量子隧穿\n【待补素材】请补充相关教材。\n## 小结\n比较前先核对输入。\n## 思考题\n为何固定输入？';}});sel.selectedProvider=async()=> 'moma';
+ const pc=require('../src/main/api/provider-config'),sel=require('../src/main/api/provider-selection');let calls=[],duringCall=null,revisionMock=null;
+ pc.resolveProviderConfig=async()=>({});pc.createAiClientByConfig=()=>revisionMock || ({chatJson:async args=>{calls.push(args);if(duringCall)duringCall();return '# 测试课程 · 第 2 节 · 模型选型 · 课堂讲稿\n## 一、模型选型\n'+ '我去年参与过某公司项目。'+'先固定输入再比较结果。'.repeat(40)+'\n## 二、误差分析\n偶然波动与系统偏差需要区分。\n## 三、量子隧穿\n【待补素材】请补充相关教材。\n## 小结\n比较前先核对输入。\n## 思考题\n为何固定输入？';}});sel.selectedProvider=async()=> 'moma';
  require('../src/main/ipc/v2/lesson.handlers').register(ipc,()=>({db}));
  const speechOptions={rateCharsPerMinute:200,speakingByPhase:[60]};
  const frameworkNotes='先结合来源中的项目解释，再给出生活类比及局限。';
@@ -104,6 +104,33 @@ const wx=require('../src/main/services/web-extractor.service'),oldExtract=wx.ext
  assert(question.success,question.error);assert.equal(typeof question.data.reply,'string');assert(!question.data.newScript);
  assert(calls.at(-1).userPrompt.includes('我们正在讨论最后的例子'));
  assert.equal(JSON.parse(calls.at(-1).userPrompt).script,generated.content.finalScript);
+ // A complete response must contain only the revised document, with its references intact.
+ const revisionCheck=require('../src/main/services/lecture-revision-output');
+ const reserved=['讲授时间与字数测算','讲稿框架与逐页来源','唯一来源段落字典','当前课次衔接记录'];
+ for (const label of reserved) assert.deepEqual(revisionCheck.leakedSections('原讲稿','## 六、'+label+'（内部附录）'),[label]);
+ const authorExample='## 讲授时间与字数测算\n今天用讲授时间与字数测算来核对这篇文章。';
+ assert.deepEqual(revisionCheck.leakedSections(authorExample,authorExample+'\n我们会结合当前课次衔接记录来分析。'),[]);
+ const patchArgs={notebookId:1,lessonMeta:{lessonNumber:2},sourceBinding:context.bindingFor(generated),
+   currentScript:generated.content.finalScript,instruction:'请通俗讲解本节重点'};
+ const badReply=patchArgs.currentScript+'\n## 当前课次衔接记录\n# 附录';
+ let attempt=0;
+ revisionMock=({chatJson:async args=>{
+   const fields=JSON.parse(args.userPrompt);
+   assert.equal(fields.currentLecture,patchArgs.currentScript);
+   assert(fields.referenceOnly.preparation.includes('唯一来源段落字典'));
+   return ++attempt===1?badReply:patchArgs.currentScript;
+ }});
+ const repaired=await handlers['v2:lessonChatPatch']({},patchArgs);
+ assert(repaired.success,repaired.error);assert.equal(attempt,2);
+ assert(!repaired.data.newScript.includes('当前课次衔接记录'));
+ attempt=0;
+ revisionMock=({chatJson:async()=>{attempt++;return badReply;}});
+ const rejected=await handlers['v2:lessonChatPatch']({},patchArgs);
+ assert.equal(rejected.code,'LECTURE_REVISION_CONTEXT_LEAK');assert.equal(attempt,2);assert(!rejected.data);
+ revisionMock=({lastMeta:{finishReason:'length'},chatJson:async()=>patchArgs.currentScript});
+ assert.equal((await handlers['v2:lessonChatPatch']({},patchArgs)).code,'LECTURE_REVISION_TRUNCATED');
+ assert.equal(generated.content.finalScript,patchArgs.currentScript);assert.equal(generated.confirmed,false);
+ revisionMock=null;
  const invalidations=[];
  db.markDownstreamDirty=async(...args)=>{invalidations.push(args);return {affected:0}};
  const save=await handlers['v2:lessonSave']({}, {notebookId:1,lessonId:99,lessonMeta:{lessonNumber:2},sourceBinding:patch.data.sourceBinding,content:{finalScript:patch.data.newScript+'\n老师修订',qualityMeta:patch.data.qualityMeta}});assert(save.success,save.error);assert.equal(generated.confirmed,false);assert.equal(generated.metadata.lecturePreparation.sourceFingerprint,p.sourceFingerprint);
