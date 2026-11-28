@@ -979,6 +979,9 @@ function createV2Runtime(deps = {}) {
           let saved;
           if (payload.savedLessonNumber != null) {
             saved = await require('../services/saved-lesson-ppt.service').savedLessonPpt(db, notebookId, payload.savedLessonNumber);
+            const review = require('../services/saved-lesson-ppt.service');
+            const pending = review.pendingPages(saved.outline,payload.savedLessonNumber);
+            if (pending.length) throw Error(review.reviewRequired(pending).error);
             // The teacher reviewed stored pages. Never write browser snapshots over adopted artwork.
             payload = {notebookId, ...saved.outline.content, lessonContext:saved.lessonContext, pptPages:saved.pages};
             delete payload.externalReferences;

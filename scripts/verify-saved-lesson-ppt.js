@@ -25,13 +25,20 @@ async function verify() {
   const first = await makeOutline(1,'观察图书标签');
   await makeOutline(2,'独立的第二节');
   const html = await require('esbuild').build({stdin:{resolveDir:process.cwd(),loader:'jsx',contents:
-    "import React from 'react';import {createRoot} from 'react-dom/client';import Actions from './src/renderer/src/v2/flow/SavedPptActions';function A(){const [done,set]=React.useState(false);return <Actions api={window.electronAPI} notebookId={"+nb.id+"} lesson={1} confirmed={done} onConfirmed={()=>set(true)}/>;}createRoot(document.querySelector('main')).render(<A/>);"},bundle:true,write:false,define:{'process.env.NODE_ENV':'"production"'}});
+    `import React from 'react';import {createRoot} from 'react-dom/client';
+     import Actions from './src/renderer/src/v2/flow/SavedPptActions';import Gallery from './src/renderer/src/v2/CourseImageGallery';
+     function A(){const [done,set]=React.useState(Boolean(window.confirmed)),[tick,update]=React.useState(0),opener=React.useRef();
+       return <><Actions api={window.electronAPI} notebookId={${nb.id}} lesson={1} confirmed={done} onConfirmed={()=>set(true)}
+         reviewRevision={tick} onReview={p=>opener.current.open({...p,_lessonNumber:1})}/>
+         <Gallery api={window.electronAPI} notebookId={${nb.id}} openAtRef={opener} onClose={()=>update(v=>v+1)}/></>;}
+     createRoot(document.querySelector('main')).render(<A/>);`},bundle:true,outdir:'out',write:false,define:{'process.env.NODE_ENV':'"production"'}});
   browser = await require('playwright-core').chromium.launch({executablePath:require('../src/server/browser-shim').findChromium(),args:['--no-sandbox']});
   const tab = await browser.newPage();
   await tab.request.post(base+'/api/login',{data:{code:'teacher'}});
   await tab.route(base+'/actions-fixture',r=>r.fulfill({contentType:'text/html',body:'<main></main><script src="api-bridge.js"></script>'}));
   await tab.goto(base+'/actions-fixture');
-  await tab.addScriptTag({content:html.outputFiles[0].text});
+  const mount=()=>tab.addScriptTag({content:html.outputFiles.find(f=>f.path.endsWith('.js')).text});
+  await mount();
   const actions=[];
   tab.on('request',r=>{if(r.url().includes('/api/ipc/')) actions.push(decodeURIComponent(r.url().split('/').pop()));});
   await tab.getByRole('button',{name:'确认课件',exact:true}).click();
@@ -50,6 +57,31 @@ async function verify() {
   assert(slide.includes('观察图书标签') && slide.includes('yk-extra-image'));
   assert(!slide.includes('独立的第二节'));
   assert((await db.getArtifactById(first.id)).confirmed,'export keeps the confirmed artifact');
+  const stored=await db.getArtifactById(first.id);
+  const original=stored.content.pptPages[0];
+  await db.updateArtifact(first.id,{content:{...stored.content,pptPages:[{...original,editDraft:{
+    id:'draft1',imageReady:true,requiresImage:true,previewPage:{...original,title:'UNADOPTED'},messages:[]}}]}});
+  const request={notebookId:nb.id,savedLessonNumber:1};
+  for (const [channel,payload] of [['v2:confirmPptStage',request],['ppt:exportCourse',request],
+    ['v2:confirmPptStage',{notebookId:nb.id,lessonContext:{lessonNumber:1}}],['ppt:exportCourse',{notebookId:nb.id,exportLessonNumber:1}]]) {
+    const r=await tab.request.post(base+'/api/ipc/'+channel,{data:{args:[payload]}});
+    assert.equal((await r.json()).__result.code,'PPT_REVIEW_PENDING');
+  }
+  await tab.reload();await tab.evaluate(()=>{window.confirmed=true;});await mount();
+  const review=tab.getByRole('button',{name:/审阅 P1/});
+  await review.waitFor();assert(await tab.getByRole('button',{name:'确认课件',exact:true}).isDisabled());
+  await tab.getByRole('button',{name:'仅导出当前已采用版本'}).click();
+  await tab.getByRole('link',{name:'下载 PPTX 文件'}).waitFor();
+  const current=await tab.request.get(new URL(await tab.getByRole('link').getAttribute('href'),base).href);
+  const currentZip=await require('jszip').loadAsync(await current.body());
+  const currentXml=await currentZip.file('ppt/slides/slide1.xml').async('string');
+  assert(currentXml.includes('观察图书标签') && !currentXml.includes('UNADOPTED'));
+  await review.click();
+  await tab.getByRole('button',{name:'放弃候选',exact:true}).click();
+  await tab.getByText('已放弃本页候选。').waitFor();
+  await tab.getByRole('button',{name:'关闭',exact:true}).click();
+  await review.waitFor({state:'detached'});
+  assert(await tab.getByRole('button',{name:'课件已确认'}).isDisabled());
   assert(!actions.includes('v2:savePptStage'),'export must not submit browser pages');
   console.log('PASS real Chromium/HTTP/PG: lesson confirmed, adopted artwork exported, scoped download returns readable PPTX and confirmation survives export.');
 }

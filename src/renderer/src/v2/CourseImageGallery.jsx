@@ -118,7 +118,7 @@ function PageEditor({page,api,template,toLocalImgSrc,invoke,busy,message,onUnsav
   </div>;
 }
 
-export default function CourseImageGallery({api,notebookId,toLocalImgSrc=asUrl,onPageChanged,openAtRef,template}) {
+export default function CourseImageGallery({api,notebookId,toLocalImgSrc=asUrl,onPageChanged,onClose,openAtRef,template}) {
   const [open,setOpen]=useState(false),[full,setFull]=useState(true),[lessons,setLessons]=useState([]),[key,setKey]=useState(null);
   const [busy,setBusy]=useState(''),[msg,setMsg]=useState('');
   const dlg=useRef(null),launch=useRef(null),ticket=useRef(0),locked=useRef(false),unsaved=useRef(false);
@@ -126,7 +126,7 @@ export default function CourseImageGallery({api,notebookId,toLocalImgSrc=asUrl,o
   const leave=()=>!unsaved.current || window.confirm('放弃本页尚未发送的消息？');
   const markUnsaved=React.useCallback(value=>{unsaved.current=value;},[]);
   const select=p=>{if(locked.current||!leave())return;setKey(p?pageKey(p):null);setMsg('');};
-  const close=()=>{if(locked.current||!leave())return;++ticket.current;setOpen(false);setKey(null);launch.current?.focus();};
+  const close=()=>{if(locked.current||!leave())return;++ticket.current;setOpen(false);setKey(null);launch.current?.focus();onClose?.();};
   useEffect(()=>{if(open)dlg.current?.showModal();},[open]);
   useEffect(()=>()=>{++ticket.current;},[]);
   async function read(){const r=await api.pptStoryboardPromptsV2({notebookId,courseGallery:true});if(!r?.success)throw Error(r?.error||'整课配图读取失败');return r.data.lessons;}

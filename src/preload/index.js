@@ -240,6 +240,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getInfographicOptionsV2: (payload) => ipcRenderer.invoke('v2:getInfographicOptions', payload || {}),
 
   // ═══ ③ PPT 课件 ═══
+  pendingPptPageReviews: (payload) => ipcRenderer.invoke('v2:pendingPptPageReviews', payload),
   getPptStageDataV2: (notebookId) => ipcRenderer.invoke('v2:getPptStageData', notebookId),
   savePptStageV2: (payload) => ipcRenderer.invoke('v2:savePptStage', payload),
   confirmPptStageV2: (payload) => ipcRenderer.invoke('v2:confirmPptStage', payload),

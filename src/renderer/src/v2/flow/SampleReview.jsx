@@ -10,7 +10,7 @@ import LessonWorkbench from '../workbench/LessonWorkbench';
 import RevisionReview from '../workbench/RevisionReview';
 import SavedPptActions from './SavedPptActions';
 import LessonBatchMatrix from './LessonBatchMatrix';
-import MaterialEntryContext from './material-entry-context';
+import MaterialEntryContext, {MaterialGalleryContext} from './material-entry-context';
 import {readMaterialLocation, rememberMaterialLocation} from './material-location';
 import FlowSidePanel from './FlowSidePanel';
 
@@ -52,6 +52,9 @@ function MaterialsWorkspace({ api, flow, act, busy, workbench, onRefresh }) {
   const [previous] = useState(() => readMaterialLocation(flow));
   const [lesson, setLesson] = useState(previous?.lesson || Number(flow.sampleLesson) || 1);
   const [stage, setStage] = useState(previous?.stage || 'ppt');
+  const gallery = React.useRef(null);
+  const [reviewRevision,setReviewRevision] = useState(0);
+  const galleryControls = React.useMemo(()=>({opener:gallery, onClose:()=>setReviewRevision(x=>x+1)}),[]);
   const [batch, setBatch] = useState(null);
   const [entry, setEntry] = useState(previous?.entry || null);
   useEffect(() => { rememberMaterialLocation(flow, {lesson, stage, entry}); }, [flow.notebookId, flow.id, lesson, stage, entry]);
@@ -88,9 +91,9 @@ function MaterialsWorkspace({ api, flow, act, busy, workbench, onRefresh }) {
   const actions = sp?.actions || {};
   const preview = <div data-testid="material-result">
     <h3>第 {lesson} 节 · {title}</h3>
-    {ready ? <MaterialEntryContext.Provider value={currentEntry}>{workbench.stageNodes}</MaterialEntryContext.Provider> : <p>{eligible ? '可在制作清单中查看本项的制作条件和进度。' : '请先确认本节教学设计。'}</p>}
+    {ready ? <MaterialGalleryContext.Provider value={galleryControls}><MaterialEntryContext.Provider value={currentEntry}>{workbench.stageNodes}</MaterialEntryContext.Provider></MaterialGalleryContext.Provider> : <p>{eligible ? '可在制作清单中查看本项的制作条件和进度。' : '请先确认本节教学设计。'}</p>}
     {ready && <div className="flow-material-actions">
-      {stage === 'ppt' ? <SavedPptActions key={flow.notebookId + ':' + lesson} api={api} notebookId={flow.notebookId} lesson={lesson} confirmed={active?.products?.ppt === 'done'} busy={busy || sp.busy} onConfirmed={reload}/> : <>
+      {stage === 'ppt' ? <SavedPptActions key={flow.notebookId + ':' + lesson} api={api} notebookId={flow.notebookId} lesson={lesson} confirmed={active?.products?.ppt === 'done'} busy={busy || sp.busy} onConfirmed={reload} reviewRevision={reviewRevision} onReview={p=>gallery.current?.open({...p,_lessonNumber:lesson})}/> : <>
       {actions.confirm && <button type="button" disabled={busy || sp.busy || !actions.canConfirm} onClick={actions.confirm}>{actions.confirmLabel || '确认本项'}</button>}
       {actions.exportWord && <button type="button" disabled={busy || sp.busy} onClick={actions.exportWord}>导出{actions.exportLabel}</button>}
       {actions.exportItems?.map(item => <button type="button" key={item.label} disabled={busy || sp.busy} onClick={item.run}>导出{item.label}</button>)}
