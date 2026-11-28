@@ -37,10 +37,12 @@ async function main() {
       }
     };
     function TestCourse(){
+      const [screen,setScreen]=useState(null);
       const [flow,setFlow]=useState({id:'test-flow',notebookId:7,rev:1,sampleLesson:2,plan:{firstLessonOnly:!!window.testFirstLesson},requiredAction:{items:[]}});
       const act=async(action,args)=>{
         calls.push({action,args});
         if(action==='approveCourseBlueprint'||action==='reopenCourseBlueprint'){
+          setScreen(null);
           const approval=action==='approveCourseBlueprint'?{artifactId:args.artifactId,version:args.version}:null;
           setFlow(f=>({...f,rev:f.rev+1,plan:{...f.plan,blueprintApproval:approval}}));
           return {success:true};
@@ -52,7 +54,7 @@ async function main() {
         const issues=args.lessonNumbers?.includes(2)&&!reviewed?[{lessonNumber:2,status:'failed',stage:'design',reason:'资料变更需核对'}]:[];
         setFlow(f=>({...f,rev:f.rev+1,requiredAction:{items:issues}}));return {success:true};
       };
-      return <View api={api} flow={flow} act={act} busy={false}/>;
+      return <><button onClick={()=>setScreen('blueprint')}>课程蓝图</button><View api={api} flow={flow} screen={screen} navigate={()=>setScreen('blueprint')} act={act} busy={false}/></>;
     }
     createRoot(document.getElementById('root')).render(<TestCourse/>);
   `},bundle:true,write:false,loader:{'.css':'empty','.webp':'dataurl','.png':'dataurl'},define:{'process.env.NODE_ENV':'"production"'}});
@@ -89,7 +91,8 @@ async function main() {
     await makeMaterials(page,3).waitFor();assert.equal(await makeMaterials(page,2).count(),0);
     await page.getByRole('checkbox',{name:'全选',exact:true}).check();await submit(3).click();
     const lesson=page.getByTestId('design-choice-2');
-    await page.getByRole('button',{name:'返回课程蓝图',exact:true}).click();
+    await page.getByRole('button',{name:'课程蓝图',exact:true}).click();
+    await page.getByRole('button',{name:'重新编辑课程蓝图',exact:true}).click();
     await card(2).getByRole('button',{name:'核对变更',exact:true}).click();
     const modal=page.getByRole('dialog',{name:'第 2 节 · 核对资料变更'});
     const apply=modal.getByRole('button',{name:'确认本节依据',exact:true});

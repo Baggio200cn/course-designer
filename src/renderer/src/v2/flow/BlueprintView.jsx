@@ -37,7 +37,7 @@ export default function BlueprintView({ api, flow, screen, navigate, act, busy, 
   const [data, setData] = useState({ rows: [], designs: new Map(), loaded: false });
   const [check, setCheck] = useState(null);
   const [previous] = useState(() => readMaterialLocation(flow));
-  const [activeLesson, setActiveLesson] = useState(previous?.lesson || Number(flow.sampleLesson) || null);
+  const [activeLesson, setActiveLesson] = useState(previous?.lesson || null);
   const [editing, setEditing] = useState(false);
   const [selection, setSelection] = useState(null);
   const [err, setErr] = useState('');
