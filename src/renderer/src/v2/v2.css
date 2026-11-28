@@ -3544,7 +3544,8 @@ textarea, input, select {
   padding: 14px 28px;
 }
 .yk-home-top .brand { display: flex; align-items: center; gap: 10px; }
-.yk-home-top .brand img { width: 34px; height: 34px; border-radius: 9px; }
+.yk-home-top .brand .yk-brand-lockup, .v2-brand .yk-brand-lockup { width: clamp(102px, 11vw, 150px); height: auto; border-radius: 0; vertical-align: middle; }
+.yk-splash .yk-brand-lockup { width: min(78vw, 440px); height: auto; }
 .yk-home-top .brand h1 { font-size: 18px; margin: 0; color: var(--yk-ink); }
 .yk-home-hero { padding: 34px 28px 6px; max-width: 1180px; margin: 0 auto; }
 .yk-home-hero h2 { font-size: 24px; margin: 0 0 6px; color: var(--yk-ink); }

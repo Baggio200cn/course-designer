@@ -15,7 +15,6 @@ import NumInput from './NumInput';
 import { CourseCostChip } from './usage-cost';   // P1 本课程累计 AI 花费（仅 Web 显示）   // 2026-08-06：统一数字输入（禁滚轮改值 / 无 stepper）
 // 2026-08-07：建课时选学校预设，一次带出周/次课/学时/分钟的换算规则（刘老师建议）
 // v4.3.3 新版 · 应用 logo（绿底金马·驭字）— 由 scripts/icon/rebuild-icons.js 生成
-import logoSrc from '../assets/logo.png';
 // v4.3.3 功能4（老师反馈）· 阶段卡卡通老师助手（刘/吕/周）
 import { StageAssistant, stageAssistantTeacher } from './StageAssistant';
 // P1.1d 删除（2026-05-17）：FrameworkStage / WorkflowPauseModal 整 v3 framework + Agent 自动模式下线
@@ -620,15 +619,8 @@ function ykProgress(nb) {
   return { done, total: STAGES.length, pct: Math.round((done / STAGES.length) * 100) };
 }
 
-// v4.5.0 品牌标识 A · 缰绳环 + 前进箭头（抽象·现代·可动画；语义：执缰驾驭课程 + 向前推进）
-function YkLogo({ size = 30, radius = 24, stroke = '#5BC5EE', badge = '#0F2A44' }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 100 100" aria-hidden="true">
-      {badge && <rect width="100" height="100" rx={radius} fill={badge} />}
-      <circle cx="42" cy="46" r="22" fill="none" stroke={stroke} strokeWidth="6.5" />
-      <path d="M58 60 L82 34 M82 34 L71 36 M82 34 L80 46" fill="none" stroke={stroke} strokeWidth="6.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
+function YkLogo({ light = false }) {
+  return <img className="yk-brand-lockup" src={'./brand/yuke-harness' + (light ? '-white' : '') + '.png'} alt="驭课 Harness 整课开发系统" />;
 }
 
 // 定位介绍只展示一次；日常进入直接开始工作，减少动态效果时跳过。
@@ -639,7 +631,7 @@ function shouldShowIntroduction() {
   try { return !window.matchMedia('(prefers-reduced-motion: reduce)').matches && !localStorage.getItem('yk:asset-introduction-seen'); }
   catch (_) { return false; }
 }
-if (typeof document !== 'undefined') document.title = `驭课 Agent ${YK_APP_VER}`;
+if (typeof document !== 'undefined') document.title = `驭课 Harness · 整课开发系统 ${YK_APP_VER}`;
 function Splash({ onDone }) {
   const [leaving, setLeaving] = React.useState(false);
   React.useEffect(() => {
@@ -654,13 +646,7 @@ function Splash({ onDone }) {
   }, [leaving, onDone]);
   return (
     <div className={`yk-splash is-introduction ${leaving ? 'is-leaving' : ''}`} onClick={() => setLeaving(true)}>
-      <svg className="yk-splash-mark" width="120" height="120" viewBox="0 0 100 100" aria-hidden="true">
-        <circle className="d1" cx="42" cy="46" r="26" fill="none" stroke="#5BC5EE" strokeWidth="5" strokeLinecap="round" style={{ '--l': 164 }} />
-        <path className="d2" d="M60 62 L86 30" fill="none" stroke="#5BC5EE" strokeWidth="5" strokeLinecap="round" style={{ '--l': 44 }} />
-        <path className="d2" d="M86 30 L74 32 M86 30 L84 42" fill="none" stroke="#5BC5EE" strokeWidth="5" strokeLinecap="round" style={{ '--l': 20 }} />
-        <circle className="sp" cx="42" cy="46" r="5" fill="#5BC5EE" />
-      </svg>
-      <div className="yk-splash-word">驭课 <span>Agent</span></div>
+      <YkLogo light />
       <div className="yk-splash-tag">{YK_POSITIONING}</div>
       <button className="yk-splash-skip" onClick={() => setLeaving(true)}>进入工作台</button>
     </div>
@@ -672,8 +658,7 @@ function HomeView({ notebooks, onSelect, onDelete, onCreateClick, onRebuildClick
     <main className="yk-home">
       <div className="yk-home-top">
         <div className="brand">
-          <YkLogo size={34} />
-          <h1>驭课 <span className="v2-title-agent">Agent</span> <span className="v2-title-version">{YK_APP_VER}</span> <span className="yk-build-stamp" title="本次构建时间——用于确认你打开的是不是最新代码">构建 {YK_BUILD}</span></h1>
+          <h1><YkLogo /> <span className="v2-title-version">{YK_APP_VER}</span> <span className="yk-build-stamp" title="本次构建时间——用于确认你打开的是不是最新代码">构建 {YK_BUILD}</span></h1>
         </div>
         <HomeActions onHelp={onHelpClick} onApi={onApiClick} />
       </div>
@@ -4285,7 +4270,7 @@ export default function V2App() {
       {/* v4.5.0：首页有自己的顶栏（yk-home-top），仅工作区显示 shell 顶栏——修 v4.4.0 双顶栏 */}
       {selectedNotebookId && (
       <WorkspaceTopbar
-        logo={<YkLogo size={30} />}
+        logo={<YkLogo />}
         appVer={YK_APP_VER}
         build={YK_BUILD}
         commit={(typeof window !== 'undefined' && window.__YUKE_WEB__ && window.__YUKE_WEB__.commit) || ''}

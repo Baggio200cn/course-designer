@@ -59,6 +59,17 @@ async function verifyWorkbenchInBrowser() {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(`${BASE}/login.html`, { waitUntil: 'domcontentloaded' });
+    async function checkBrand(selector) {
+      const logo = page.locator(selector);
+      await logo.waitFor({state:'visible'});
+      const intact = await logo.evaluate(async img => {
+        await img.decode();
+        const rect = img.getBoundingClientRect();
+        return rect.width > 90 && Math.abs(rect.width / rect.height - img.naturalWidth / img.naturalHeight) < .08;
+      });
+      ok(intact, '品牌横标已加载且保留原始比例 ' + selector);
+    }
+    await checkBrand('h1 img[alt="驭课 Harness 整课开发系统"]');
     await page.locator('#code').fill('YK-VERIFY-A');
     await page.locator('#go').click();
     // Single tenant sessions can restore the last opened course at login.
@@ -67,7 +78,9 @@ async function verifyWorkbenchInBrowser() {
     try {
       await course.or(back).first().waitFor({ state: 'visible', timeout: 18000 });
       if (await back.isVisible()) await back.click();
+      await checkBrand('.yk-home-top .yk-brand-lockup');
       await course.click();
+      await checkBrand('.v2-brand .yk-brand-lockup');
     } catch (error) {
       throw new Error(`课程列表未打开：${page.url()} · ${(await page.locator('body').innerText()).slice(0, 600)} · ${errors.join(' | ')}`, { cause: error });
     }

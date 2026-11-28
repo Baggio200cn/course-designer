@@ -134,7 +134,7 @@ async function handleApi({ p, u, req, res, sess, json }) {
   json(res, 200, { tenant, days, ...(await failuresOf(tenant, days)) }); return true;
 }
 
-const ADMIN_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>驭课 · 账号控制台</title>
+const ADMIN_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="./brand/yuke-symbol.png" type="image/png"><title>驭课 · 账号控制台</title>
 <style>
 :root{--ink:#1B2430;--muted:#6B7280;--rule:#E5E7EB;--paper:#F7F8F5;--acc:#0E7C86;--acc2:#E4622A}
 body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.6 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
@@ -154,7 +154,7 @@ tr.row{cursor:pointer}tr.row:hover td{background:#F0F7F7}
 .kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.kv div{background:#fafaf8;border-radius:6px;padding:8px 10px}.kv b{display:block;font-size:18px}.kv span{font-size:11px;color:var(--muted)}
 .err{color:#B42318}
 </style></head><body><div class="wrap">
-<h1>账号控制台 <small>平台管理员 · 每个账号的访问、用量、失败</small></h1>
+<img src="./brand/yuke-harness.png" alt="驭课 Harness 整课开发系统" style="display:block;width:min(100%,170px);height:auto;margin-bottom:12px"><h1>账号控制台 <small>平台管理员 · 每个账号的访问、用量、失败</small></h1>
 <div class="bar"><label>时间窗 <select id="days"><option value="1">1 天</option><option value="7" selected>7 天</option><option value="30">30 天</option><option value="90">90 天</option></select></label><button class="p" id="reload">刷新</button><span class="note" id="meta"></span></div>
 <div class="note" style="margin-bottom:10px">IP 只用于账号安全与排障，列表遮最后一段，点开账号可见完整地址与城市（离线库，不外传）；保留 <span id="ret">90</span> 天；每次查看都会留痕。校园网常共用出口，IP ≠ 人。</div>
 <div id="brute"></div>
@@ -214,6 +214,6 @@ document.getElementById('reload').onclick=function(){load();loadStorage();loadEv
 ${require('./teaching-authorization-ui').script}
 </script></div></body></html>`;
 
-const NOT_ADMIN_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>驭课</title></head><body style="font-family:system-ui;max-width:520px;margin:80px auto;color:#333"><h2>需要平台管理员账号</h2><p>这个页面只对平台管理员开放。学校管理员请用 <code>/school</code>。</p></body></html>`;
+const NOT_ADMIN_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><link rel="icon" href="./brand/yuke-symbol.png" type="image/png"><title>驭课</title></head><body style="font-family:system-ui;max-width:520px;margin:80px auto;color:#333"><h2>需要平台管理员账号</h2><p>这个页面只对平台管理员开放。学校管理员请用 <code>/school</code>。</p></body></html>`;
 
 module.exports = { handleApi, overview, usageOf, failuresOf, listAccounts, stageOf, maskCode, ADMIN_HTML, NOT_ADMIN_HTML };
