@@ -120,6 +120,8 @@ class ImageGeneratorService {
       seedream: ['ark_endpoint_structure_image', 'ark_endpoint_seedream', 'ark_endpoint_glm'],
       doubao_image: ['ark_endpoint_generic_image', 'ark_endpoint_doubao_image', 'ark_endpoint_doubao']
     };
+    const configured = await this.db.getApiKey('ark_endpoint_image');
+    if (configured) return configured;
     const aliasKeys = aliases[modelName] || [];
     for (const key of aliasKeys) {
       const value = await this.db.getApiKey(key);
@@ -127,7 +129,6 @@ class ImageGeneratorService {
     }
 
     return (
-      await this.db.getApiKey('ark_endpoint_image') ||
       await this.db.getApiKey(`ark_endpoint_${modelName}_image`) ||
       await this.db.getApiKey(`ark_endpoint_${modelName}`) ||
       await this.db.getApiKey('ark_endpoint') ||

@@ -10,7 +10,7 @@
  *      （2026-09-27 起只在运行单在跑时生效；2026-10-01 起常开，「同一页」判定见下方）
  */
 // 2026-10-01：imageSource（配图来源，diagram = 代码渲染流程图）与图同组写回 / 补回——图换了来源标记跟着换
-const IMAGE_FIELDS = ['imagePath', 'imageUrl', 'compositeImagePath', 'imageSource', 'animatedImagePath', 'animationPosterPath', 'animationMetadata', 'cutoutImagePath'];
+const IMAGE_FIELDS = ['imageProvider', 'imageEndpointId', 'imagePath', 'imageUrl', 'compositeImagePath', 'imageSource', 'animatedImagePath', 'animationPosterPath', 'animationMetadata', 'cutoutImagePath'];
 function clearMismatchedAnimation(page) {
   if (!page || !page.animatedImagePath || norm(page.animatedImagePath) === norm(page.imagePath)) return;
   page.animatedImagePath = ''; page.animationPosterPath = ''; page.animationMetadata = null;
@@ -47,6 +47,10 @@ async function patchPptPage(db, { notebookId, lessonNumber, pageId, pageNumber =
     if (idx < 0) return { ok: false, reason: '课件里找不到这一页（可能已重新生成）' };
     const clean = {};
     for (const k of [...IMAGE_FIELDS, 'imagePrompt']) if (patch[k] !== undefined) clean[k] = patch[k];
+    if ((Object.hasOwn(clean,'imagePath') && clean.imagePath !== pages[idx].imagePath) || (clean.imageUrl && clean.imageUrl !== pages[idx].imageUrl)) {
+      clean.imageProvider ||= '';
+      clean.imageEndpointId ||= '';
+    }
     if (((Object.hasOwn(clean, 'imagePath') && clean.imagePath !== pages[idx].imagePath) || (clean.imageUrl && clean.imageUrl !== pages[idx].imageUrl)) && !Object.hasOwn(clean, 'animatedImagePath')) {
       clean.animatedImagePath = ''; clean.animationPosterPath = ''; clean.animationMetadata = null;
     }
@@ -146,6 +150,9 @@ function mergeStoredImageFields(pages, storedByLesson, lessonOf = () => 0) {
         for (const k of IMAGE_FIELDS) if (norm(s[k]) && !(stale && k === 'compositeImagePath')) { p[k] = s[k]; touched = true; }
       } else if (!stale && inImg && inImg === norm(s.imagePath) && !norm(p.compositeImagePath) && norm(s.compositeImagePath)) {
         p.compositeImagePath = s.compositeImagePath; touched = true;
+      }
+      if ((inImg && inImg === norm(s.imagePath)) || (!inImg && inUrl && inUrl === norm(s.imageUrl))) {
+        for (const key of ['imageProvider','imageEndpointId']) if (s[key] && !p[key]) { p[key] = s[key]; touched = true; }
       }
       if (inImg && inImg === norm(s.imagePath) && norm(s.animatedImagePath)) {
         for (const k of ['animatedImagePath', 'animationPosterPath', 'animationMetadata']) if (!p[k] && s[k]) { p[k] = s[k]; touched = true; }

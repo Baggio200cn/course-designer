@@ -93,7 +93,7 @@ function fakeDb(outlines) {
   const regs = new Map();
   ib.register({ handle: (ch, fn) => { regs.set(ch, fn); HANDLERS.set(ch, fn); } }, () => ({ db, app: { getPath: () => tmp } }));
   const genCalls = []; const archived = [];
-  HANDLERS.set('v2:generatePptPageCandidates', async (event, payload) => { genCalls.push({ lesson:payload.lessonNumber, id: payload.page.id, course: payload.courseName, style: payload.globalImageStyle, job: Boolean(event.__job) }); return { success: true, data: { page: { imagePath: imgA, imageUrl: '' } } }; });
+  HANDLERS.set('v2:generatePptPageCandidates', async (event, payload) => { genCalls.push({ lesson:payload.lessonNumber, id: payload.page.id, course: payload.courseName, style: payload.globalImageStyle, job: Boolean(event.__job) }); return { success: true, data: { page: { imagePath: imgA, imageUrl: '', imageProvider:'ark',imageEndpointId:'ep-batch-test' } } }; });
   HANDLERS.set('v2:archivePptLessons', async (event, payload) => { archived.push(payload.lessons.join(',')); return { success: true, data: { failed: [] } }; });
   const runEvs = []; global.__yukeJobs = { enabled: true, runEvent: async (e) => { runEvs.push(e); return true; } };
   let cp = { donePageIds: ['p0'] };   // 重领前已画完的一页
@@ -112,6 +112,7 @@ function fakeDb(outlines) {
   ok(!wrongWorker.success && /课次不一致/.test(wrongWorker.error) && genCalls.length===3,'③ Worker拒绝其他课次的页，未调用生成');
   const l1 = db.arts[0].content.pptPages;
   ok(l1[0].imagePath === imgA && l1[1].imagePath === imgA && l1[1].imagePrompt === '分镜工程表' && l1[0].title === '封面' && db.arts[1].content.pptPages[0].imagePath === imgA, '③ 写回该节课件：只改配图字段，文字不动；同一节两页并发写回都在（不丢页）');
+  ok(l1.every(p=>p.imageProvider==='ark' && p.imageEndpointId==='ep-batch-test'),'③ 批量逐页保存本次真实调用的服务商和接入点');
   ok(db.arts[0].confirmed === true && db.updates.every((u) => Object.keys(u.patch).join() === 'content'), '③ 写回不动确认状态');
   ok(cp.pageKeyVersion === 2 && cp.donePageIds.includes('1:p1') && cp.donePageIds.includes('2:q1') && cp.donePageIds.includes('1:p0'), '③ 每画完一页写含课次的断点（兼容旧断点、跨课次同页码不混淆）');
   ok(archived.join('|') === '1,2', '③ 跑完按节重新归档课程库（涉及第 1、2 节）');

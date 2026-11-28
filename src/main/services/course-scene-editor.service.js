@@ -149,6 +149,7 @@ async function editCourseImage(db,p,generate) {
   const fresh=await target(db,p);
   if (fresh.revision!==claimedRevision) throw changed();
   const next={...fresh.page,imagePath:got.imagePath||'',imageUrl:got.imageUrl||'',imageSource:got.imageSource||'',imageModel:got.imageModel||'',
+    imageProvider:got.imageProvider||'',imageEndpointId:got.imageEndpointId||'',
     cutoutImagePath:got.cutoutImagePath||'',compositeImagePath:'',visualReview:{...checked.visualReview,imageStatus:'not_assessed',generationOrder:{id,status:'completed'}}};
   await writePage(db,fresh,next,true);
   return {page:toClient(fresh,next)};

@@ -975,6 +975,8 @@ function normalizePptPage(page = {}, index = 0) {
   if (page._compositeStale != null) { if (isPlainObject(page._compositeStale)) extras._compositeStale = page._compositeStale; else dropBadType('_compositeStale', page._compositeStale); }
   // 2026-10-01 老师拍板 E：imageSource='diagram'（配图是 diagram 代码渲染的流程图，导出 / 合成图单独排版）；D：_needImageAuto（自动需要配图只判一次的标记）
   if (page.imageSource === 'diagram') extras.imageSource = 'diagram';
+  if (page.imageProvider) extras.imageProvider = page.imageProvider;
+  if (page.imageEndpointId) extras.imageEndpointId = page.imageEndpointId;
   if (page._needImageAuto === 'diagram') extras._needImageAuto = 'diagram';
   // D：带合法 diagram 的步骤页 / 路线图页自动 needImage=true（判定唯一入口 diagram-renderer.applyDiagramNeedImage → diagramRenderDecision）
   return applyDiagramNeedImage({
@@ -1147,6 +1149,8 @@ async function upsertPptPageImageArtifacts(notebookId, pptPages, options = {}) {
           imagePrompt: page.imagePrompt || '',
           imagePath: page.imagePath || '',
           imageUrl: page.imageUrl || '',
+          imageProvider: page.imageProvider || '',
+          imageEndpointId: page.imageEndpointId || '',
           imageModel: page.imageModel || PPT_FIXED_IMAGE_MODEL,
           imageSource: page.imageSource === 'diagram' ? 'diagram' : '',
           taskId: getPptPageTaskId(notebookId, page.id)

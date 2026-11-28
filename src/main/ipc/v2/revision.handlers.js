@@ -151,7 +151,8 @@ function register(ipcMain, getDeps) {
       return { changes: exact.before === exact.text ? [] : [exact], pending: [], version: p.version };
     }
     const { resolveProviderConfig, createAiClientByConfig } = require('../../api/provider-config');
-    const config = await resolveProviderConfig({ payload: { notebookId: p.notebookId }, db });
+    const purpose = p.stage === 'lecture' ? 'lecture_formal' : 'teaching_text';
+    const config = await resolveProviderConfig({ payload: { notebookId: p.notebookId }, db, purpose });
     const client = createAiClientByConfig(config);
     if (!client) throw new Error('尚未配置生成模型');
     if (question) {

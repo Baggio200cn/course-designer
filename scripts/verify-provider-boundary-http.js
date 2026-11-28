@@ -33,6 +33,11 @@ async function main() {
     assert(a && b, 'ordinary teacher sessions');
     for (const [cookie, provider, host] of [[a, 'moma', 'www.mobileopentokenaccess.com'], [b, 'ark', 'ark.cn-beijing.volces.com']]) {
       assert.equal((await ipc('fixture:providerSetup', { provider }, cookie)).bootHookInstalled, true, 'real boot installed account resolver');
+      const probeProvider = provider === 'ark' ? 'moma' : 'ark';
+      const probe = await ipc('system:verifyModelConnection', {provider:probeProvider}, cookie);
+      assert.equal(probe.success,true,probe.error);
+      assert.equal(probe.data.provider,probeProvider);
+      assert.equal(probe.data.endpointId,probeProvider==='ark'?'ep-fixture':'kimi-k3');
       const before = calls().length;
       const normal = await ipc('fixture:providerRequest', { provider: provider === 'moma' ? 'ark' : 'moma', apiKey: 'forged-browser-secret', scope: { providerPin: { provider: 'forged' } } }, cookie);
       assert.equal(normal.selected, provider); assert.deepEqual(typeof normal.result === 'string' ? JSON.parse(normal.result) : normal.result, { ok: true });

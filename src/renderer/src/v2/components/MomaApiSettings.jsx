@@ -1,11 +1,8 @@
 import React, {useEffect, useRef, useState} from 'react';
+import {taskLabels} from './model-task-labels';
+import ModelConnectionCheck from './ModelConnectionCheck';
 
-const LABELS = {
-  course_context:'备课助手与资料抽取 · Model ID', schedule:'课程蓝图与教学进度表 · Model ID',
-  visual_world:'视觉世界与配图规划 · 独立 Model ID', micro_planner:'教学视频任务包策划 · Model ID',
-  text:'教学设计、课件文案、测验与作业 · Model ID', lecture_formal:'正式讲稿 · Model ID', vision:'图片理解 · Model ID',
-  image:'图片生成 · Seedream', video:'视频生成 · Seedance 2.0', judge:'独立评测 · Model ID',
-};
+const LABELS=Object.fromEntries(Object.entries(taskLabels).map(([slot,label])=>[slot,label+' · Model ID']));
 async function unwrap(call) {
   const r=await call;
   if(!r?.success) throw Error(r?.error || '读取失败，请刷新后重试');
@@ -76,7 +73,9 @@ export default function MomaApiSettings({api}) {
     {snapshot.canManage && <button disabled={busy} className="v2-btn" onClick={()=>{setValues({...snapshot.catalog.profile});authorize(false);setMessage('已载入推荐方案，请核对后授权保存。');}}>载入推荐模型方案</button>}
     <details open><summary>各用途模型</summary><p>下方填写 MoMA 模型 ID。保存仅更新 MoMA 配置。</p>
       {Object.entries(LABELS).map(([key,label])=><label className="v2-label" key={key} htmlFor={'moma_model_'+key}>{label}
-        <input id={'moma_model_'+key} disabled={busy || !snapshot.canManage} value={values[key]||''} placeholder="尚未设置" onChange={e=>edit(key,e.target.value.trim())}/></label>)}
+        <input id={'moma_model_'+key} disabled={busy || !snapshot.canManage} value={values[key]||''}
+          placeholder={key==='lecture_formal' && values.text?'沿用教学文稿 · '+values.text:snapshot.purposeDefaults?.[key]?'默认 · '+snapshot.purposeDefaults[key]:'尚未配置'}
+          onChange={e=>edit(key,e.target.value.trim())}/></label>)}
     </details>
     <details><summary>模型目录与变更通知{snapshot.catalog.notices.length ? '（'+snapshot.catalog.notices.length+' 条）':''}</summary><p>推荐目录核对日期 {snapshot.catalog.reviewedOn}。<a href={snapshot.catalog.source} target="_blank" rel="noreferrer">MoMA 模型广场</a>。{snapshot.catalog.status}。</p>
       {(snapshot.catalog.qualified||[]).map(r=><p key={r.slot+r.model}>{LABELS[r.slot]} · {r.model} · 验证日期 {r.reviewedOn} · 记录 {r.evaluationReceipt}</p>)}
@@ -89,6 +88,8 @@ export default function MomaApiSettings({api}) {
     <div><button className="v2-btn v2-btn-primary" disabled={!authorized||busy} onClick={()=>save('apply')}>保存 MoMA 配置</button>
       {snapshot.canManage && snapshot.canRollback && <button className="v2-btn" disabled={!authorized||busy} onClick={()=>save('rollback')}>回退到各账号上一版模型</button>}</div>
     {message && <p role="status" aria-live="polite">{message}</p>}
+    {scope==='account' && <ModelConnectionCheck key={snapshot.stamp} api={api} provider="moma"
+      disabled={busy||!snapshot.hasKey||!snapshot.models.text||changed.length>0||Object.keys(secrets).length>0}/>}
     <UsageReport api={api} scope={scope}/>
     </>}
   </section>;

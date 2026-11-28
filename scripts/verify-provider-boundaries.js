@@ -18,7 +18,7 @@ const calls = []; let quota = 0, status = 200;
 global.__yukeSelectedProvider = async () => ctx.current()?.selected ?? null;
 global.__yukeQuotaGate = async () => { quota++; };
 global.fetch = async (url, options) => {
-  calls.push({ url: String(url), redirect: options.redirect });
+  calls.push({ url: String(url), redirect: options.redirect, model: JSON.parse(options.body || "{}").model });
   return new Response(JSON.stringify(status === 200 ? { usage: { prompt_tokens: 2, completion_tokens: 1 },
     choices: [{ message: { content: '{"ok":true}' }, finish_reason: 'stop' }] } : { error: { message: 'declined' } }), { status });
 };
@@ -38,6 +38,29 @@ async function blocked(selected, fn, code = 'PROVIDER_ROUTE_BLOCKED') {
       await run(selected, () => postJsonWithRetry(base + '/chat/completions', 'SYNTHETIC_PRIVATE_KEY', { model: 'fixture' }, { retries: 0, expectedProvider: selected }));
       assert.equal(calls.at(-1).redirect, 'error');
     }
+    await run('ark', async () => {
+      const {resolveProviderConfig, createAiClientByConfig} = require('../src/main/api/provider-config');
+      const saved = {ai_provider:'ark', ark:'SYNTHETIC_PRIVATE_KEY', ark_endpoint_text:'ep-default',
+        ark_endpoint_lecture_formal:'ep-formal', ark_endpoint_purpose_vision:'ep-vision'};
+      const db = {getApiKey: async key => saved[key]};
+      for (const purpose of ['course_context','schedule','teaching_text','micro_planner','visual_world']) {
+        assert.equal((await resolveProviderConfig({db,purpose})).endpointId,'ep-default');
+        saved['ark_endpoint_purpose_'+purpose] = 'ep-' + purpose;
+        const client = createAiClientByConfig(await resolveProviderConfig({db,purpose}));
+        await client.chatJson({systemPrompt:'fixture',userPrompt:'fixture'});
+        assert.equal(calls.at(-1).model,'ep-'+purpose);
+        assert.equal(calls.at(-1).url,ARK+'/chat/completions');
+      }
+      const formal = createAiClientByConfig(await resolveProviderConfig({db,purpose:'lecture_formal'}));
+      await formal.chatJson({systemPrompt:'fixture',userPrompt:'fixture'});
+      assert.equal(calls.at(-1).model,'ep-formal');
+      await formal.chatVision({systemPrompt:'fixture',userPrompt:'fixture',imageData:'YQ=='});
+      assert.equal(calls.at(-1).model,'ep-vision');
+      delete saved.ark_endpoint_purpose_vision;
+      const legacy = createAiClientByConfig(await resolveProviderConfig({db,purpose:'teaching_text'}));
+      await legacy.chatVision({systemPrompt:'fixture',userPrompt:'fixture',imageData:'YQ=='});
+      assert.equal(calls.at(-1).model,'ep-default');
+    });
     await blocked('moma', () => postJsonWithRetry(ARK + '/chat/completions', 'SYNTHETIC_PRIVATE_KEY', {}, { retries: 2 }));
     await blocked('ark', () => postJsonWithRetry(MOMA_BASE_URL + '/chat/completions', 'SYNTHETIC_PRIVATE_KEY', {}, { retries: 2 }));
     await blocked('', () => postJsonWithRetry(ARK + '/chat/completions', 'SYNTHETIC_PRIVATE_KEY', {}), 'PROVIDER_NOT_CONFIGURED');

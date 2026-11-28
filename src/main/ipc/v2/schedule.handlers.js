@@ -25,6 +25,11 @@ const { exportScheduleWord } = require('../../export/schedule-word');
 const { renameInfo } = require('../../export/write-safe');
 const { generateIllustration, readIllustration } = require('../../services/schedule-illustration.service');
 
+function hasBlueprintModel(config) {
+  return Boolean(config.apiKey && config.endpointId && (config.provider === 'ark' ||
+    (config.provider === 'moma' && /^kimi(?:[-_]|$)/i.test(config.endpointId))));
+}
+
 function register(ipcMain, getDeps) {
   // ── 生成 ───────────────────────────────────────────────────────────────
   ipcMain.handle('v2:generateSchedule', async (event, payload = {}) => {
@@ -58,8 +63,8 @@ function register(ipcMain, getDeps) {
         if (!approved) throw Error('请先在备课助手中确认用于排课的资料和目标。');
         const handoff = prep.validateCurrent(approved, notebook);
         const config = await resolveProviderConfig({ db, purpose: 'schedule' });
-        if (config.provider !== 'moma' || !/^kimi(?:[-_]|$)/i.test(config.endpointId || '') || !config.apiKey) {
-          throw Error('蓝图助手还没有可用的 Kimi 排课模型。请联系管理员开通。');
+        if (!hasBlueprintModel(config)) {
+          throw Error('请在当前服务商配置课程蓝图模型。MoMA 蓝图使用 Kimi。');
         }
         const client = createAiClientByConfig(config);
         const result = await require('../../services/blueprint-draft.service').draft({
@@ -89,8 +94,8 @@ function register(ipcMain, getDeps) {
         const row = artifact.content?.schedule?.find(item => Number(item.session) === Number(session));
         if (!row) return { success: false, error: '进度表里找不到所选课次。' };
         const config = await resolveProviderConfig({ db, purpose: 'schedule' });
-        if (config.provider !== 'moma' || !/^kimi(?:[-_]|$)/i.test(config.endpointId || '')) {
-          return { success: false, error: '蓝图助手需要设置中的 MoMA 教学进度表 Kimi 模型配置。' };
+        if (!hasBlueprintModel(config)) {
+          return { success: false, error: '请在当前服务商配置课程蓝图模型。MoMA 蓝图使用 Kimi。' };
         }
         const handoffService = require('../../services/preparation-handoff.service');
         const contexts = (await db.getArtifactsByNotebook(notebookId)).filter(a =>

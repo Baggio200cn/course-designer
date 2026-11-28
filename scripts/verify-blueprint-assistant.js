@@ -7,8 +7,9 @@ const config = require('../src/main/api/provider-config');
 require('../src/main/services/auto-archive.service').archiveConfirmedArtifact = async () => ({ ok: true });
 async function main() {
   let model = 'deepseek-v4-pro-fy';
+  let provider = 'moma';
   let calls = 0;
-  config.resolveProviderConfig = async () => ({ provider: 'moma', endpointId: model, apiKey: 'fixture-key' });
+  config.resolveProviderConfig = async () => ({ provider, endpointId: model, apiKey: 'fixture-key' });
   let wrongDuration = false;
   let badOrderOnce = false;
   let repairedOrder = false;
@@ -89,8 +90,11 @@ async function main() {
   assert.equal(calls, 0);
   const first = await invoke(course.id, '补充同伴反馈');
   assert(first.success, first.error);
+  provider = 'ark';
+  model = 'ep-blueprint-fixture';
   const second = await invoke(course.id, '限时一分钟', first.data.after);
   assert(second.success, second.error);
+  assert.equal(second.data.model,model);
   assert.equal(second.data.after.content, '独立练习后做一分钟同伴反馈');
   assert.equal(second.data.before.hours, 1);
   assert.equal(calls, 2);
@@ -110,6 +114,8 @@ async function main() {
   badOrderOnce = true;
   const fixed = await start();
   assert(fixed.success, fixed.error);
+  assert.equal(fixed.data.model.provider,'ark');
+  assert.equal(fixed.data.model.requested,model);
   assert(repairedOrder);
   assert.deepEqual(fixed.data.schedule.teachingPlan.lessons.map(item => item.minutes), [45, 45]);
   useBuffer = true;

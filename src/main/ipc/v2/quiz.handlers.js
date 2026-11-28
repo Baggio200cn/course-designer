@@ -77,7 +77,7 @@ function quizTitleOf(lessonNumber, questions) {
 function register(ipcMain, getDeps) {
   async function createAiClient(payload) {
     const { db } = getDeps();
-    const config = await resolveProviderConfig({ payload, db });
+    const config = await resolveProviderConfig({ payload, db, purpose: 'teaching_text' });
     return createAiClientByConfig(config);
   }
 
@@ -189,7 +189,7 @@ function register(ipcMain, getDeps) {
       const { instruction, fixableCount, skipped } = autofix.buildQuizCombinedInstruction(before.findings);
       if (!fixableCount) return { success: true, data: { nothingToFix: true, before: before.findings, skipped, lessonNumber } };
 
-      const aiClient = createAiClientByConfig(await resolveProviderConfig({ payload, db }));
+      const aiClient = createAiClientByConfig(await resolveProviderConfig({ payload, db, purpose: 'teaching_text' }));
       if (!aiClient) return { success: false, error: '未配置 AI 客户端' };
       const beforeQs = artifact.content?.questions || [];
       let parsed;

@@ -64,7 +64,8 @@ async function describe(db, session, scope = 'account') {
   const {previous,...rest} = self;
   const directory = catalog(ctx.DATA_ROOT);
   const relevant = directory.notices.filter(n => n.kind === 'new' || states.some(([,s])=>s.models[n.slot]===n.model));
-  return { ...rest, canManage: !actor.school || actor.admin, schoolAdmin:actor.admin, scope, count:ids.length, stamp:stamp(states),
+  return { ...rest, purposeDefaults:require('../main/api/moma-config').PURPOSE_DEFAULTS,
+    canManage: !actor.school || actor.admin, schoolAdmin:actor.admin, scope, count:ids.length, stamp:stamp(states),
     canRollback:states.every(([,s])=>s.previous.length), catalog:{...directory, notices:relevant} };
 }
 function prepare(state, actor, payload, scope) {
@@ -187,4 +188,4 @@ async function saveArkSetting(db, session, key, value) {
     const updates = {}; encodeSetting(updates, key, value); return updates;
   });
 }
-module.exports={authority, tenants, describe, apply, selectProvider, prepare, stateFrom, readPinnedKey, saveArkSetting, SECRETS};
+module.exports={authority, tenants, describe, apply, selectProvider, prepare, stateFrom, readPinnedKey, saveArkSetting, encodeSetting, SECRETS};

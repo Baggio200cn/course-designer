@@ -1495,6 +1495,9 @@ function createV2Runtime(deps = {}) {
               cutoutMode: Boolean(page.cutoutMode),
               cutoutImagePath: cutoutImagePath || '',
               imageModel: selected.model || PPT_FIXED_IMAGE_MODEL,
+              imageProvider: selected.isDiagram ? '' : selected.provider || '',
+              imageEndpointId: selected.isDiagram ? '' : selected.endpointId || '',
+              imageSource: selected.isDiagram ? 'diagram' : '',
               taskId,
               candidateCount: successResults.length,
               selectedVersionId: selected.version?.id || null
@@ -1529,6 +1532,8 @@ function createV2Runtime(deps = {}) {
                   cutoutMode: Boolean(page.cutoutMode),
                   cutoutImagePath: cutoutImagePath || '',
                   imageModel: selected.model || PPT_FIXED_IMAGE_MODEL,
+                  imageProvider: selected.isDiagram ? '' : selected.provider || '',
+                  imageEndpointId: selected.isDiagram ? '' : selected.endpointId || '',
                   // 2026-10-01 老师拍板 E：配图来源——diagram 代码渲染的流程图记 'diagram'（导出 / 合成图单独排版：标题条 + 整块流程图、不叠要点面板）；
                   //   文生图显式写 ''（前端按字段合并，删键盖不掉旧标记）
                   imageSource: selected.isDiagram ? 'diagram' : '',

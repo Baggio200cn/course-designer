@@ -49,10 +49,11 @@ async function postJsonWithEffort(url, apiKey, body, effort) {
 class ArkCourseClient {
   async chatAgent(options) { return require('./agent-chat').chatAgent(this, options); }
 
-  constructor({ apiKey, endpointId, baseURL = 'https://ark.cn-beijing.volces.com/api/v3', reasoningEffort = null, provider = 'ark' }) {
+  constructor({ apiKey, endpointId, visionEndpointId, baseURL = 'https://ark.cn-beijing.volces.com/api/v3', reasoningEffort = null, provider = 'ark' }) {
     Object.defineProperty(this, 'provider', { value: provider, enumerable: true });
     this.apiKey = apiKey;
     this.endpointId = endpointId;
+    this.visionEndpointId = visionEndpointId || endpointId;
     this.baseURL = baseURL;
     // 2026-09-08 推理档位（Ark reasoning_effort：minimal/low/medium/high）；null = 不发，模型默认
     this.reasoningEffort = /^(minimal|low|medium|high)$/.test(String(reasoningEffort || '')) ? String(reasoningEffort) : null;
@@ -120,6 +121,8 @@ class ArkCourseClient {
     const content = choice?.message?.content || '';
     const usage = response?.usage || {};
     this.lastMeta = {
+      model: response?.model || null,
+      provider: this.provider,
       finishReason: String(choice.finish_reason || ''),
       tokensIn: Number(usage.prompt_tokens) || 0,
       tokensOut: Number(usage.completion_tokens) || 0,
@@ -151,7 +154,7 @@ class ArkCourseClient {
     // 兼容 base64 / data URL 两种输入
 
     const response = await postJsonWithEffort(`${this.baseURL}/chat/completions`, this.apiKey, {
-      model: this.endpointId,
+      model: this.visionEndpointId,
       messages: [
         { role: 'system', content: injectBaseline(systemPrompt) },
         {
@@ -165,7 +168,7 @@ class ArkCourseClient {
       temperature,
       max_tokens: maxTokens
     }, this.reasoningEffort);
-    return response?.choices?.[0]?.message?.content || '';
+    return this._noteResponse(response, maxTokens);
   }
 
   async generateSceneOutlines({ requirementsText, courseInfo, styleCard }) {

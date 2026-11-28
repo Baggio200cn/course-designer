@@ -142,6 +142,7 @@ async function resolveProviderConfig({ payload = {}, db, purpose }) {
     model,
     endpointId,
     apiKey,
+    visionEndpointId: String(await db?.getApiKey?.('ark_endpoint_purpose_vision') || await db?.getApiKey?.('ark_endpoint_text') || endpointId).trim(),
     reasoningEffort: route.effort,
     _route: route,
     // B5：把命中来源也返回出去，调用方需要诊断时可以打日志
@@ -160,6 +161,7 @@ function createAiClientByConfig(config) {
   return new ArkCourseClient({
     apiKey: config.apiKey,
     endpointId: config.endpointId,
+    visionEndpointId: config.visionEndpointId,
     reasoningEffort: config.reasoningEffort || null,   // 2026-09-08 按用途的推理档位（extract=minimal，其余不发）
   });
 }
