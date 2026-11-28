@@ -143,11 +143,19 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
       const keepLocal = edited.current && r.data.receipt?.outcome !== 'draft_updated' && candidate && r.data.proposal?.id === state.proposal.id;
       if (!keepLocal) edited.current = false;
       setState(keepLocal ? { ...r.data, proposal: state.proposal } : r.data); setMessage(''); if (attach) screenshot.clear();
-      if (r.data.receipt?.outcome === 'draft_updated') setReceipt('本轮改动已保存，可在右侧查看。');
+      if (r.data.receipt?.outcome === 'draft_updated') {
+        const previous = new Map((state.proposal?.plan?.shots || savedPlan?.shots || []).map(shot => [shot.id, shot.narration]));
+        const changed = (r.data.proposal?.plan?.shots || []).filter(shot => previous.has(shot.id) && previous.get(shot.id) !== shot.narration);
+        setReceipt(changed.length ? '口播已保存：镜头 ' + changed.map(shot => shot.id).join('、') + '。可在右侧「口播」查看。' : '本轮改动已保存，可在右侧查看。');
+      }
       else if (r.data.receipt?.route==='directions') setReceipt('开场备选已保存到右侧，当前制作包保持原样。');
       else if (r.data.receipt) setReceipt(keepLocal ? '对话已保存。您手动编辑的内容仍待保存。' : '本轮对话已保存，片头稿未改动。');
-    } catch (e) { if (seq === request.current) setError(e.message); }
-    finally { if (seq === request.current) { operating.current = false; setBusy(''); } }
+    } catch (e) {
+      if (seq === request.current) {
+        setError(e.message);
+        setReceipt('本轮未取得已保存的新稿，请核对右侧当前版本。');
+      }
+    } finally { if (seq === request.current) { operating.current = false; setBusy(''); } }
   };
   const stop = async () => {
     if (!run?.id || !api.microPlannerCancelV2) return;
@@ -218,7 +226,7 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
         <aside className="mp-dialogue" aria-label="JOJO 助手对话">
           <section className="mp-messages" ref={messagesRef} onScroll={e=>{const el=e.currentTarget;followChat.current=el.scrollHeight-el.scrollTop-el.clientHeight<45;}} aria-label="策划对话" aria-live="polite">
             <article className="assistant mp-welcome"><Speaker/><p>{canPlan ? '本节课件和讲稿已连接。想怎样开场？告诉我您的想法，只问或讨论时不会动稿；告诉我改哪里，右边就显示改动，满意后再确认。' : '我们可以先聊开场。请先确认本节课件与讲稿，我才能据此写完整片头包。'}</p></article>
-            {state.messages.map((m,i) => <article key={i} className={m.role}><Speaker teacher={m.role==='user'}/><>{m.role === 'assistant' && m.text.length > 480 ? <details><summary>{m.text.split('\n')[0].slice(0,100)} · 展开完整回复</summary><ChatText text={m.text}/></details> : <ChatText text={m.text}/>}</>{m.actions?.length > 0 && <details><summary>本轮实际操作</summary><ul>{m.actions.map((a,j) => <li key={j}>{a}</li>)}</ul></details>}{m.result && <button className="mp-result-link" onClick={() => { setHistoryResult([state.proposal?.id, state.draft?.id].includes(m.result.id) ? null : m.result); setEditing(false); setShowBatch(false); }}>{m.result.plan ? '查看这轮片头包' : '查看这轮草稿'}</button>}</article>)}
+            {state.messages.map((m,i) => <article key={i} className={m.role}><Speaker teacher={m.role==='user'}/><>{m.role === 'assistant' && m.text.length > 480 ? <details><summary>{m.text.split('\n')[0].slice(0,100)} · 展开完整回复</summary><ChatText text={m.text}/></details> : <ChatText text={m.text}/>}</>{m.role === 'assistant' && !m.result && m.actions && /(?:已更新|已经.{0,24}更新了|已修改|已经.{0,24}修改了).{0,24}(?:口播|片头包)/.test(m.text) && <p>本轮记录中没有新稿，右栏保留此前版本。</p>}{m.actions?.length > 0 && <details><summary>本轮实际操作</summary><ul>{m.actions.map((a,j) => <li key={j}>{a}</li>)}</ul></details>}{m.result && <button className="mp-result-link" onClick={() => { setHistoryResult([state.proposal?.id, state.draft?.id].includes(m.result.id) ? null : m.result); setEditing(false); setShowBatch(false); }}>{m.result.plan ? '查看这轮片头包' : '查看这轮草稿'}</button>}</article>)}
             {busy === 'reply' && <><article className="user"><Speaker teacher/><p>{message}</p></article><article className="assistant mp-working" aria-label="JOJO 本轮工作状态"><Speaker/>
               <p role="status">{statusDelayed ? '状态暂时未更新，正在重新连接' : run?.cancelRequested ? '正在停止本轮调用' : run?.status === 'queued' ? '已排队，等待助手开始' : run?.status === 'done' ? '正在读取本轮结果' : ['failed','cancelled'].includes(run?.status) ? '正在读取本轮结束信息' : run?.progress?.text || (run?.id ? '正在准备本节资料' : '已发送，正在连接助手')}</p>
               {run?.progress?.events?.some(e=>['action','warning'].includes(e.phase)) && <ul aria-label="本轮最近操作">{run.progress.events.filter(e=>['action','warning'].includes(e.phase)).slice(-3).map((e,i)=><li key={i}>{e.text}</li>)}</ul>}
@@ -265,7 +273,7 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
           <div hidden={!showBatch}><MicroPlannerBatch notebookId={context.notebookId} api={api} revision={state.targetVersion} expanded={showBatch} onSelectLesson={openBatchLesson}/></div>
         </section>
       </ReadingSplit>
-      <footer className="mp-footer" aria-label="方案保存与输出"><div className="mp-footer-state" role="status">{receipt || (edited.current ? '手动修改尚未保存' : confirmed ? '本节已确认' : latestPlan ? '对话与本轮结果已保存，等待您确认' : '每轮回复会自动保存')}<small>制作包含口播、逐镜首尾参考图与提示词；不会自动上传或生成视频。</small></div>
+      <footer className="mp-footer" aria-label="方案保存与输出"><div className="mp-footer-state" role="status">{receipt || (edited.current ? '手动修改尚未保存' : confirmed ? '本节已确认' : latestPlan ? '右侧为当前片头包，等待您确认' : '每轮回复会自动保存')}<small>制作包含口播、逐镜首尾参考图与提示词；不会自动上传或生成视频。</small></div>
         <div className="mp-actions">
           {candidate && <button disabled={Boolean(busy) || currentStale || Boolean(historyResult)} onClick={() => save(false)}>保存草稿</button>}
           {partial && <button disabled={Boolean(busy) || Boolean(historyResult)} onClick={() => downloadDraft(state.draft)}>下载当前草稿</button>}

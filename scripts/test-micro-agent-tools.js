@@ -92,6 +92,53 @@ module.exports = async function testMicroAgent() {
   assert.equal(attempts,3);
   assert.equal(recovered.draft.evidence.length,2);
   assert(recovered.draft.evidence.every(e=>state.sources.some(s=>String(s.id)===e.sourceId && JSON.stringify(s.content).includes(e.quote))));
+  const rewrite='每一镜口播都改成小学老师向同学提问的说法，镜头与时长不变。';
+  const narrationKit=kit(structuredClone(work),rewrite);
+  assert.deepEqual(narrationKit.scope,{tool:'patch_narrations',shotIds:[1,2]});
+  assert.deepEqual(kit(work,'只把第二镜口播改成提问，每句短一些。').scope,{tool:'patch_plan',shotId:2,field:'narration'});
+  const threeShots={...work,plan:{...work.plan,shots:[...work.plan.shots,{...work.plan.shots[1],id:3}]}};
+  assert.deepEqual(kit(threeShots,'请把口播改成老师向学生提问。镜头1改成“你看到了什么？”，镜头3口播短一些，每句一句话，时长保持不变。').scope.shotIds,[1,2,3]);
+  assert.deepEqual(kit(threeShots,'调整镜头1和镜头3口播，保留时长。').scope.shotIds,[1,3]);
+  assert(!kit(work,'把第一镜口播改成提问，第二镜画面改成教室。').turn.writable);
+  assert(!kit(work,'所有镜头的口播如何修改？').turn.writable);
+  const revisions=work.plan.shots.map(shot=>({shotId:shot.id,text:'同学们，第'+shot.id+'镜有什么依据？'}));
+  await assert.rejects(narrationKit.execute('patch_narrations',{revisions:[revisions[0]]}),/各提供/);
+  await assert.rejects(narrationKit.execute('patch_narrations',{revisions:[revisions[0],revisions[0]]}),/各提供/);
+  assert(!narrationKit.edited);
+  const prior={role:'assistant',text:'右侧草稿',result:{id:work.id,plan:work.plan}};
+  const waitingHistory=[prior,{role:'user',text:rewrite},{role:'assistant',text:'保留时长，将口播改为教师提问，是否继续？'}];
+  const retryHistory=[...waitingHistory,{role:'user',text:'可以'},{role:'assistant',text:'我已经更新了口播。',actions:['已查阅教师口播方法']}];
+  const runNarration=(message,messages,client,receipt)=>run({state:{...state,session:{content:{draft:work,messages,receipt}}},message,currentPlan:work.plan,durationSec:60,mode:'agent',validatePlan,client});
+  const patchClient={chatAgent:async({jsonObject})=>{
+    assert.equal(jsonObject,true);
+    return {role:'assistant',content:JSON.stringify({revisions})};
+  }};
+  for(const [message,history] of [[rewrite,[]],['可以',waitingHistory],['没改过来呀',retryHistory]]){
+    const result=await runNarration(message,history,patchClient);
+    assert.equal(result.receipt.route,'narrations');assert.equal(result.receipt.calls.length,1);
+    assert.deepEqual(result.draft.diff.map(c=>c.after),revisions.map(r=>r.text));
+    const expected=structuredClone(work.plan);
+    expected.shots.forEach((shot,i)=>{shot.narration=revisions[i].text});
+    assert.deepEqual(result.draft.plan,expected);
+  }
+  let typedAttempts=0;
+  const fallback=await runNarration(rewrite,[],{chatAgent:async(params)=>{
+    if(!typedAttempts++) throw Object.assign(Error('output'),{code:'AGENT_OUTPUT_LIMIT'});
+    return patchClient.chatAgent(params);
+  }});
+  assert(fallback.edited && typedAttempts===2 && fallback.receipt.calls.length===2);
+  const skipClient={chatAgent:()=>{throw Error('缺少唯一确认目标时不应调用模型')}};
+  for(const history of [[],[...waitingHistory,{role:'user',text:'换个话题'},{role:'assistant',text:'好'}],
+      [{...prior,result:{...prior.result,id:'older'}},...waitingHistory.slice(1)], [...waitingHistory.slice(0,-1),{role:'assistant',text:'方案一或方案二？'}]]) {
+    const result=await runNarration('可以',history,skipClient);
+    assert(!result.edited);assert.equal(result.receipt.route,'clarify');
+  }
+  const advisory=await runNarration('全片口播如何修改？',[],{chatAgent:async()=>({role:'assistant',content:'可以用简短的问题引入课堂。'})});
+  assert(advisory.receipt.pendingEdit);
+  assert((await runNarration('可以',[],patchClient,advisory.receipt)).edited);
+  assert(!(await runNarration('可以',[],skipClient,{pendingEdit:{...advisory.receipt.pendingEdit,sourceVersion:'过期'}})).edited);
+  const dishonest=await runNarration('你觉得这段开头怎么样？',[],{chatAgent:async()=>({role:'assistant',content:'已经按照你的要求更新了口播。'})});
+  assert(!dishonest.edited);assert.match(dishonest.reply,/没有写入/);
   const fake = async calls => run({state,message:'订午餐',durationSec:60,currentPlan:work.plan,mode:'agent',validatePlan,client:{endpointId:'fixture',lastMeta:{tokensOut:10},chatAgent:async()=>calls.shift()}});
   const redirected=await fake([{role:'assistant',tool_calls:[fn('remember_preference',{key:'午餐',quote:'订午餐'}),fn('redirect_to_lesson',{})]}]);
   assert.equal(redirected.receipt.outcome,'off_topic');assert(!redirected.edited);assert.deepEqual(redirected.preferences,{});assert.deepEqual(redirected.draft,work);
