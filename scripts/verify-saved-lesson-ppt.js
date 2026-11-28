@@ -108,6 +108,6 @@ async function verify() {
 }
 verify().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{
   if(browser)await browser.close();
-  if(server)await new Promise(resolve=>server.close(resolve));
+  if(server)await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});
   await pg.closeAll();fs.rmSync(root,{recursive:true,force:true});
-});
+}).then(()=>process.exit(process.exitCode || 0));
