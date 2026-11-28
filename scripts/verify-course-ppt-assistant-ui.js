@@ -48,7 +48,7 @@ async function main() {
       resolveDir: path.resolve(__dirname, '..'),
       loader: 'jsx',
     },
-    bundle: true, write: false, outfile: 'test.js', loader: { '.webp': 'dataurl' },
+    bundle: true, write: false, outfile: 'test.js', loader: { '.webp': 'dataurl', '.png': 'dataurl' },
   });
   const browser = await chromium.launch({ executablePath: require('../src/server/browser-shim').findChromium(), headless: true });
   try {
