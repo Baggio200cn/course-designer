@@ -102,7 +102,11 @@ function buildPreparation({ notebook, artifacts, lessonNumber, speechOptions, so
       request: hasKnowledge ? '' : `请补充“${text(p.title) || content[0] || '本页主题'}”的概念定义、步骤或可核对实例（教材节选、操作手册正文或官方资料链接）；案例和边界约束不能代替缺失的知识正文。` };
   });
   const timingBasis = scheduleTiming(artifacts, lessonNumber);
-  const sourceFingerprint = hash({ ...(timingBasis ? { timingBasis } : {}), ...(blueprint ? { blueprintVersion: blueprint.version } : {}), courseFacts:notebook?.courseFacts || null, context:require('./lecture-context.service').build({notebook,artifacts,lessonNumber}), ppt: { id:ppt?.id, content:require('./product-lineage.service').withoutReceipts(ppt?.content), confirmed:ppt?.confirmed, dirty:ppt?.dirty }, design: { id:design?.id, content:require('./product-lineage.service').withoutReceipts(design?.content), confirmed:design?.confirmed, dirty:design?.dirty }, materials:materials.map(m => ({name:m.fileName,text:m.text,tags:library.deriveTags(m)})), dependencies:plan.dependencies,warnings:plan.warnings,evidence:outline.map(p=>({pageNumber:p.pageNumber,sources:p.sources})) });
+  const basis = { ...(timingBasis ? { timingBasis } : {}), ...(blueprint ? { blueprintVersion: blueprint.version } : {}), courseFacts:notebook?.courseFacts || null, context:require('./lecture-context.service').build({notebook,artifacts,lessonNumber}), ppt: { id:ppt?.id, content:require('./product-lineage.service').withoutReceipts(ppt?.content), confirmed:ppt?.confirmed, dirty:ppt?.dirty }, design: { id:design?.id, content:require('./product-lineage.service').withoutReceipts(design?.content), confirmed:design?.confirmed, dirty:design?.dirty }, materials:materials.map(m => ({name:m.fileName,text:m.text,tags:library.deriveTags(m)})), dependencies:plan.dependencies,warnings:plan.warnings};
+  const evidence = outline.map(p => ({ pageNumber:p.pageNumber, sources:p.sources }));
+  // Persist the exact evidence separately. Retrieval ordering can vary without any teacher edit.
+  const legacySourceFingerprint = hash({ ...basis, evidence });
+  const evidenceFingerprint = hash(evidence);
   const speechBudget = require('./lecture-speech-budget.service').build(design?.content || {}, speechOptions);
   if (timingMismatch(timingBasis, speechBudget)) {
     blocking.push(`进度表指定本节 ${timingBasis.minutes} 分钟，教学设计合计 ${speechBudget.totalMinutes} 分钟。请先修订并确认教学设计。`);
@@ -113,7 +117,19 @@ function buildPreparation({ notebook, artifacts, lessonNumber, speechOptions, so
   if (lineage && blueprint) lineage.blueprint = {
     artifactId: blueprint.artifact.id, version: blueprint.version, pointIds: blueprint.lesson.points.map(point => point.id),
   };
-  return { lessonNumber:Number(lessonNumber), sourceFingerprint, speechBudget, lineage, pptArtifactId:ppt?.id || null, materialCount:materials.length, materialRoles:Object.fromEntries(Object.keys(ROLES).map(r=>[r,materials.filter(m=>library.deriveTags(m).includes(r)).length])), dependencies:plan.dependencies,sourceWarnings:plan.warnings, blocking, outline,
+  const sourceVersions = {
+    timingBasis: hash([timingBasis, notebook?.minutesPerHour]),
+    blueprintVersion: hash(blueprint ? [blueprint.artifact.id, blueprint.version] : null),
+    courseFacts: lineage.courseFactsHash,
+    context: hash([notebook?.name, lineage.contextHash, lineage.rulesHash]),
+    ppt: hash(lineage.upstream.find(a => a.type === 'ppt_outline') || null),
+    design: hash(lineage.upstream.find(a => a.type === 'design_doc') || null),
+    materials: hash(lineage.materials.map(m => JSON.stringify([m.key, m.name, m.hash])).sort()),
+    dependencies: hash(plan.dependencies.map(d => JSON.stringify(d)).sort()),
+    warnings: hash(plan.warnings.map(w => JSON.stringify(w)).sort()),
+  };
+  const sourceFingerprint = hash(sourceVersions);
+  return { lessonNumber:Number(lessonNumber), sourceFingerprint, sourceVersions, evidenceFingerprint, legacySourceFingerprint, speechBudget, lineage, pptArtifactId:ppt?.id || null, materialCount:materials.length, materialRoles:Object.fromEntries(Object.keys(ROLES).map(r=>[r,materials.filter(m=>library.deriveTags(m).includes(r)).length])), dependencies:plan.dependencies,sourceWarnings:plan.warnings, blocking, outline,
     gaps:outline.filter(p => p.status === 'missing'), note:'段落命中仅表示检索到候选依据，不代表知识正确性已通过。未命中页必须补料或在草稿保留待补说明。' };
 }
 function pageQuery(page, lessonNumber) {
@@ -148,8 +164,7 @@ async function prepareAsync(args) {
     }
   }
   await Promise.all(Array.from({length:Math.min(2,pages.length)}, () => worker()));
-  // Fingerprint the actual selected passages as well as sources, so a changed semantic
-  // selection cannot quietly replace the evidence previously shown in preflight.
+  // Each generation retains the exact per-page passages supplied to its prompt.
   return buildPreparation(args, hits);
 }
 function render(preparation) {
@@ -180,16 +195,18 @@ function render(preparation) {
   ].join('\n\n');
 }
 
-async function load(db, notebookId, lessonNumber) {
-  const notebook = await db.getNotebookById(Number(notebookId));
-  if (!notebook) throw new Error('课程不存在');
+async function load(db, notebookId, lessonNumber, { snapshotOnly = false, speechOptions } = {}) {
+  const stored = await db.getNotebookById(Number(notebookId));
+  if (!stored) throw new Error('课程不存在');
+  const notebook = { ...stored };
   const sourceMaterials = notebook.courseMaterials || [];
   const artifacts = await db.listArtifacts({ notebookId:Number(notebookId) });
   if (typeof db.getWorkflowState === 'function') {
     const wf = await db.getWorkflowState(Number(notebookId));
     if (wf) notebook.courseMaterials = require('./source-contract.service').mergeCourseMaterials(notebook.courseMaterials, wf);
   }
-  return { notebook, artifacts, preparation:await prepareAsync({notebook,artifacts,lessonNumber,sourceMaterials}) };
+  const inputs = { notebook, artifacts, lessonNumber, sourceMaterials, speechOptions };
+  return { notebook, artifacts, preparation:snapshotOnly ? buildPreparation(inputs, []) : await prepareAsync(inputs) };
 }
 // This receipt describes retrieval completeness, never semantic correctness.
 function retrievalReceipt(preparation) {
@@ -212,4 +229,7 @@ function retrievalReceipt(preparation) {
     sourceFingerprint:preparation.sourceFingerprint,
   };
 }
-module.exports = { prepare, prepareAsync, render, load, latest, retrievalReceipt };
+function matchesFingerprint(preparation, recorded) {
+  return Boolean(recorded && (recorded === preparation.sourceFingerprint || recorded === preparation.legacySourceFingerprint));
+}
+module.exports = { matchesFingerprint, prepare, prepareAsync, render, load, latest, retrievalReceipt };
