@@ -113,7 +113,7 @@ module.exports = async function testMicroAgent() {
     assert.equal(jsonObject,true);
     return {role:'assistant',content:JSON.stringify({revisions})};
   }};
-  for(const [message,history] of [[rewrite,[]],['可以',waitingHistory],['没改过来呀',retryHistory]]){
+  for(const [message,history] of [[rewrite,[]],['可以',waitingHistory],['没改过来呀',retryHistory],['请把你更新的口播部分同步更新到片头包草稿里',retryHistory]]){
     const result=await runNarration(message,history,patchClient);
     assert.equal(result.receipt.route,'narrations');assert.equal(result.receipt.calls.length,1);
     assert.deepEqual(result.draft.diff.map(c=>c.after),revisions.map(r=>r.text));
