@@ -114,6 +114,8 @@ async function seed(cookie) {
   const lessonId = Number(sv && sv.lessonId);
   if (!lessonId) throw new Error('lessonSave 没回 lessonId：' + JSON.stringify(sv).slice(0, 200));
   await ipc('v2:lessonConfirm', { notebookId, lessonId }, cookie);
+  const lectureBundle = await ipc('v2:getLectureStageData', notebookId, cookie);
+  if (!lectureBundle.lectureData?.artifacts?.some(a => a.id === lessonId && a.confirmed)) throw Error('工作台未读回已确认讲稿');
   return { notebookId, scheduleArtifactId, designArtifactId, lessonId };
 }
 
@@ -230,7 +232,7 @@ async function main() {
       await firstThumb.click();
       const gallery = page.getByRole('dialog', {name:'本页配图'});
       await gallery.waitFor({timeout:15000});
-      await gallery.getByRole('heading',{name:firstTitle,exact:false}).waitFor();
+      await gallery.getByLabel('整页预览').getByRole('heading',{name:firstTitle,exact:true}).waitFor();
       // This seeded cover explicitly has needImage:false; its detail must show evidence without offering paid generation.
       ok(await gallery.getByRole('heading',{name:'取材依据'}).isVisible() &&
         await gallery.getByRole('button',{name:'仅生成这张配图'}).count()===0,
