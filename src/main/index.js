@@ -896,7 +896,7 @@ async function buildLectureStageBundle(notebookId) {
       .filter(Boolean)
       .join('\n\n=== 节课分隔 ===\n\n');
     const totalLessonHours = sortedLessons.reduce(
-      (s, [,a]) => s + (Number(a.metadata?.theoryHours) || 0) + (Number(a.metadata?.practiceHours) || 0),
+      (s, a) => s + (Number(a.metadata?.theoryHours) || 0) + (Number(a.metadata?.practiceHours) || 0),
       0
     );
     // 吕老师0609视频修复：按节口播字数明细——质检按"每节自己的学时"校验并点名，
