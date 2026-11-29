@@ -868,12 +868,16 @@ export default function LectureStage({
     if (newScript.length < 200) throw new Error('AI 返回的讲稿过短，未采用');
     const nextForm = { ...lessonForm, finalScript: newScript, _patchSourceBinding:res.data?.sourceBinding, qualityMeta:res.data?.qualityMeta||{reviewSkipped:true,reviewSkipReason:'对话修订后需教师重新审阅'} };
     const saved = await autoSaveDraft(nextForm, 'AI 改稿');
+    if (!saved?.success) throw new Error(`本次修改未保存：${saved?.error || '保存失败'}，请核对最新稿后重试。`);
+    const readback = await api.lessonGetV2({lessonId:currentLessonId});
+    const latest = readback?.data?.lesson;
+    if (!readback?.success || latest?.id !== currentLessonId || latest?.content?.finalScript !== newScript)
+      throw new Error('未读回本次修改的讲稿，请重新读取本节后核对。');
     const sameLesson = selectionRef.current.notebookId === selectedNotebookId && selectionRef.current.lessonNumber === preferredLessonNumber;
-    if (saved?.success && sameLesson) {
-      setLessonForm({ ...nextForm, confirmed:false, _patchSourceBinding:null, sourceBinding:saved.data?.sourceBinding });
+    if (sameLesson) {
+      setLessonForm({ ...nextForm, finalScript:latest.content.finalScript, confirmed:false, _patchSourceBinding:null, sourceBinding:saved.data?.sourceBinding });
       setFormStamp((x) => x + 1);
     }
-    if (!saved?.success) throw new Error(`本次修改未保存：${saved?.error || '保存失败'}，请核对最新稿后重试。`);
     return '修改已保存，右侧已更新本节讲稿全文。';
   };
   // 批量源 = 已确认 PPT（携带 lessonMeta）；done 取已确认讲稿；按节去重（取最新 PPT）

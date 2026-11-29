@@ -2,13 +2,15 @@ import React,{useEffect,useRef,useState} from 'react';
 
 // Only the acceptance button can run the stage-specific edit. The normal send path is read-only.
 export default function useTeacherUnderstanding(api,scope,version,input) {
+  const scopeKey=JSON.stringify(scope);
   const key=JSON.stringify([scope,version]);
   const live=useRef({}),serial=useRef(0),lock=useRef(false);
   const [turns,setTurns]=useState([]),[pending,setPending]=useState(null),[working,setWorking]=useState(false);
   live.current={key,input};
-  useEffect(()=>{serial.current++;lock.current=false;setWorking(false);setTurns([]);setPending(null);
+  useEffect(()=>{serial.current++;lock.current=false;setWorking(false);setPending(null);
     return ()=>{serial.current++;};
   },[key]);
+  useEffect(()=>{setTurns([]);},[scopeKey]);
   async function review(instruction,context,execute){
     if(lock.current || !instruction?.trim()) return;
     const previous=pending?.key===key ? pending : null;
@@ -19,7 +21,7 @@ export default function useTeacherUnderstanding(api,scope,version,input) {
     try {
       const data=await api.understandTeacherRequestV2({...scope,instruction,context:(typeof context==='string'?context:JSON.stringify(context)||'').slice(0,20000),
         pending:previous?.summary,history:JSON.stringify(turns.slice(-6))});
-      if(seq!==serial.current || live.current.key!==key) return;
+      if(seq!==serial.current || live.current.key!==key || live.current.input!==input) return;
       if(!data?.success) throw Error(data?.error||'未取得助手的理解，请重试。');
       if(data.data.kind==='approve' && previous){
         await previous.execute(previous.summary);

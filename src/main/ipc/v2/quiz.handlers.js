@@ -365,6 +365,12 @@ function register(ipcMain, getDeps) {
         const saved = await saveQuiz(event, { notebookId, quizId:quiz.id, expectedRevision:payload.expectedRevision,
           metadata:{ ...quiz.metadata, lessonNumber }, content:{ ...quiz.content, questions:updated } });
         if (!saved.success) return saved;
+        const persisted = await db.getArtifactById(quiz.id);
+        const expected = lineage.filterForSave({ questions:updated }, {db, notebookId, lessonNumber, stage:'quiz'});
+        if (!persisted || persisted.confirmed || !require('node:util').isDeepStrictEqual(
+          persisted.content?.questions, JSON.parse(JSON.stringify(expected.questions))))
+          throw Error('未读回本次修改的完整草稿，请核对最新内容。');
+        return { success:true, data:{ reply, artifactId:persisted.id, version:artifactVersion(persisted) } };
       }
       return { success:true, data:{reply} };
     } catch (error) { return { success:false, error:error.message }; }

@@ -31,7 +31,7 @@ async function main(){
       assert.match(p.instruction,/其余保留/);
       homework.content.tasks[0].description='两人一组，记录树叶的颜色。';
       seq++;
-      return ok({homework,version:'r'+seq,reply:'已修改第一项作业。'});
+      return ok({homework,artifactId:homework.id,version:'r'+seq,reply:'已修改第一项作业。'});
     },
     homeworkConfirmV2:p=>{
       assert.equal(p.expectedRevision,'r2');

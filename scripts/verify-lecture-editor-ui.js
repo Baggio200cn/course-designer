@@ -18,6 +18,8 @@ const { chromium } = require('playwright-core');
     window.saves=[];window.confirms=0;window.failSave=false;window.failGet=false;window.getDelay=0;
     const api={
       listArtifacts:async()=>({success:true,data:[]}),
+      understandTeacherRequestV2:async p=>({success:true,data:p.instruction.includes('？')
+        ? {kind:'answer',reply:'可从例子开始。'} : {kind:'edit',reply:'我理解您希望改开头，保留其余讲稿。'}}),
       lessonChatPatchV2:async p=>{
         (window.turns ||= []).push(p);
         return p.mode==='question'?{success:true,data:{reply:'可从例子开始。'}}:{success:true,data:{newScript:'本轮课堂例子。'.repeat(50),sourceBinding:p.sourceBinding}};
@@ -160,18 +162,20 @@ const { chromium } = require('playwright-core');
     await body.getByText('重新生成后已落库的新正文').waitFor();
     const send=workspace.getByRole('button',{name:'发送'});
     const input=workspace.getByRole('textbox',{name:'给讲稿助手的消息'});
-    await workspace.getByRole('combobox').selectOption('question');
     await input.fill('第一段可以怎样讲？');
     await send.click();
     await workspace.getByText('可从例子开始。').waitFor();
     assert.equal(await body.innerText(),'重新生成后已落库的新正文');
-    await workspace.getByRole('combobox').selectOption('edit');
     await input.fill('照刚才的建议改开头');
     await send.click();
+    await workspace.getByRole('button',{name:'理解正确，更新草稿'}).waitFor();
+    assert.equal(await page.evaluate(()=>window.turns?.length||0),0);
+    assert.equal(await body.innerText(),'重新生成后已落库的新正文');
+    await workspace.getByRole('button',{name:'理解正确，更新草稿'}).click();
     await page.waitForFunction(()=>document.querySelector('[data-testid="lecture-transcript"]').textContent.includes('本轮课堂例子'));
     const turns=await page.evaluate(()=>window.turns);
-    assert.equal(turns.length,2);
-    assert.ok(turns[1].history.some(t=>t.text==='可从例子开始。'));
+    assert.equal(turns.length,1);
+    assert.match(turns[0].instruction,/保留其余讲稿/);
     const download=workspace.getByRole('button',{name:'导出 Word'});
     assert.equal(await download.isDisabled(),true);
     await workspace.getByRole('button',{name:'确认并保存正式稿'}).click();

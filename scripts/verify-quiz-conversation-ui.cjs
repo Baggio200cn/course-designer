@@ -42,7 +42,7 @@ async function main() {
             const quiz=load();
             quiz.content.questions[0].stem='学生观察树叶时，先记录什么？';
             quiz.version='v2'; save(quiz);
-            return ok({ ...details(), reply:'已修改第一题。' });
+            return ok({ ...details(), artifactId:72, reply:'已修改第一题。' });
           },
           quizConfirmV2: async p => {
             window.calls.push(['confirm',p]); const quiz=load();

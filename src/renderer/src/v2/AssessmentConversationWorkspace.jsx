@@ -69,7 +69,11 @@ export default function AssessmentConversationWorkspace({ api, notebookId, lesso
     await run('正在修改'+label+'…', async () => {
       const result=dataOf(await api[config.converse]({...payload,mode:'edit',instruction:text+'\n已确认的理解：'+summary,history:turns.slice(-12)}));
       {
-        await refresh();
+        const fresh=await read();
+        setRecord(fresh);
+        if (!fresh || fresh[stage]?.id!==result.artifactId || fresh.version!==result.version)
+          throw Error('本节草稿已变化，请核对最新内容后继续。');
+        setProblem('');
         if (preview.current) preview.current.scrollTop=0;
         onSaved?.();
       }

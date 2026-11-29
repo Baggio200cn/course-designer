@@ -122,7 +122,10 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
         screenshotText: await screenshotInput(), mode: fromScreenshot ? 'screenshot' : wholeLesson ? 'whole' : 'findings',
         ...(fromScreenshot ? { pageNumber, itemNumber: numberedItem } : {}), instruction: (instruction.trim() || '请核对本节列出的全部问题，拟好修改供我确认。')+'\n已确认的理解：'+understood,
       });
-      setProposal(result); if (screenshot.image) screenshot.clear();
+      if (embedded && ['design','ppt'].includes(stage) && result.changes?.length && !result.pending?.length) {
+        await applyChanges({changes:result.changes.map(({path,text})=>({path,text}))});
+      } else setProposal(result);
+      if (screenshot.image) screenshot.clear();
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
 
@@ -130,8 +133,14 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
     setBusy(true); setError('');
     try {
       const result = await call('revisionApplyV2', payload);
+      const fresh=await call('revisionReadV2');
+      setData(fresh); setSelected(null); setPreview(false); setAnswer(null); setObserved('');
+      const expected=payload.changes || [payload];
+      if (fresh.artifactId!==data.artifactId || fresh.version===data.version ||
+          !expected.every(change=>fresh.fields.some(field=>same(field.path,change.path) && field.text===change.text)))
+        throw Error('未读回本次修改的完整正文，请核对当前版本。');
       setSaved(result.message); setProposal(null);
-      await refresh(); await onSaved?.();
+      await onSaved?.();
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
   const workspace = (
@@ -168,7 +177,10 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
           setBusy(true); setError('');
           try {
             const result = await call('revisionSuggestV2', { path: target.path, instruction:instruction+'\n已确认的理解：'+summary, previousDraft, screenshotText: await screenshotInput() });
-            setDraft(result.text); setPreview(true); if (screenshot.image) screenshot.clear();
+            if (embedded && ['design','ppt'].includes(stage)) {
+              await applyChanges({path:target.path,text:result.text});
+            } else { setDraft(result.text); setPreview(true); }
+            if (screenshot.image) screenshot.clear();
           } catch (e) { setError(e.message); } finally { setBusy(false); }
           });
             }}>{busy ? '正在处理…' : wholeLesson ? '起草整节修订' : '起草修改'}</button>

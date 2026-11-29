@@ -322,6 +322,12 @@ function register(ipcMain, getDeps) {
         const saved = await saveHomework(event, { notebookId, homeworkId:homework.id, expectedRevision:payload.expectedRevision,
           metadata:{ ...homework.metadata, lessonNumber }, content:{ ...homework.content, tasks:updated, metadata:{ ...homework.content.metadata, totalEstimatedMinutes:minutes, estimatedHours:Math.round(minutes/6)/10 } } });
         if (!saved.success) return saved;
+        const persisted = await db.getArtifactById(homework.id);
+        const expected = lineage.filterForSave({ tasks:updated }, {db, notebookId, lessonNumber, stage:'homework'});
+        if (!persisted || persisted.confirmed || !require('node:util').isDeepStrictEqual(
+          persisted.content?.tasks, JSON.parse(JSON.stringify(expected.tasks))))
+          throw Error('未读回本次修改的完整草稿，请核对最新内容。');
+        return { success:true, data:{ reply, artifactId:persisted.id, version:artifactVersion(persisted) } };
       }
       return { success:true, data:{reply} };
     } catch (error) { return { success:false, error:error.message }; }

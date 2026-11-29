@@ -155,7 +155,11 @@ async function chat(db, p, client, runtime = {}) {
     ...(agentResult ? { draft: agentResult.edited ? agentResult.draft : before.session?.content?.draft || null, preferences: agentResult.preferences, receipt: agentResult.receipt } : {}) };
   if (now.session) await db.updateArtifact(now.session.id, { content }, { expectedRevision: version(now.session) });
   else await db.createArtifact({ notebookId: now.notebookId, type: 'micro_planner_session', stage: 'video', title: `第${now.lessonNumber}节微课策划对话`, content, confirmed: false, status: 'draft', metadata: { lessonNumber: now.lessonNumber } });
-  return publicState(await read(db, p));
+  const persisted = await read(db, p);
+  if (agentResult?.edited && (!persisted.session || persisted.session.content?.draft?.id !== agentResult.draft.id ||
+      (proposal && persisted.session.content?.proposal?.id !== proposal.id)))
+    throw Error('未读回本轮修改的片头草稿，请重新读取后核对。');
+  return publicState(persisted);
 }
 async function apply(db, p) {
   const s = await read(db, p), proposal = s.session?.content?.proposal;
