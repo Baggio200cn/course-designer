@@ -395,7 +395,8 @@ async function turn(db, payload, event, dependencies) {
     const previous = c.turns.findLast(item => item.content.status === 'ready' && item.content.stamp === c.stamp);
     const screenshotText = prior?.content.screenshotText || suppliedScreenshot;
     const content = { key, phase, message, ...(screenshotText ? { screenshotText } : {}), stamp: c.stamp, status: 'running', startedAt: prior?.content.startedAt || new Date().toISOString() };
-    const metadata = { tool: name, jobId, tenant: db.tenant || null, attempt: (prior?.metadata?.attempt || 0) + 1 };
+    const resumeJobId = prior?.content.stamp === c.stamp && prior.metadata?.jobId !== jobId ? prior.metadata?.jobId : null;
+    const metadata = { tool: name, jobId, resumeJobId, tenant: db.tenant || null, attempt: (prior?.metadata?.attempt || 0) + 1 };
     const item = prior ? await db.updateArtifact(prior.id, { content, metadata }) : await db.createArtifact({
       notebookId: id, stage: phaseInfo[phase].stage, type: TYPE, title: phaseInfo[phase].name + '对话', status: 'draft', content, metadata,
     });

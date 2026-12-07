@@ -75,9 +75,12 @@ function register(ipcMain, getDeps) {
         const checkpoint = job && (await jobs.get(job.id, job.tenant))?.checkpoint;
         let saved = checkpoint?.blueprintReading;
         if (job && !saved) {
-          const previous = (await jobs.list({ tenant: job.tenant, notebookId, status: 'failed', limit: 15 }))
-            .find(item => item.channel === job.channel && item.id < job.id);
-          if (previous) saved = (await jobs.get(previous.id, job.tenant))?.checkpoint?.blueprintReading;
+          const turn = artifacts.find(item => item.metadata?.jobId === job.id && item.metadata?.tool === 'blueprint.draft');
+          const priorId = turn?.metadata?.resumeJobId;
+          if (priorId) {
+            const previous = await jobs.get(priorId, job.tenant);
+            if (previous?.channel === job.channel && Number(previous.scope?.notebookId) === notebookId) saved = previous.checkpoint?.blueprintReading;
+          }
         }
         const reading = { model: [config.provider, config.endpointId], existing: audit?.content?.existing || [], cache: saved || {},
           progress: job && (progress => jobs.setProgress(job.id, progress)),
