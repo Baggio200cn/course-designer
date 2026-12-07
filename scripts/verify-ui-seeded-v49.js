@@ -234,7 +234,7 @@ async function main() {
       await gallery.waitFor({timeout:15000});
       await gallery.getByLabel('整页预览').getByRole('heading',{name:firstTitle,exact:true}).waitFor();
       // This seeded cover explicitly has needImage:false; its detail must show evidence without offering paid generation.
-      ok(await gallery.getByRole('heading',{name:'取材依据'}).isVisible() &&
+      ok(await gallery.getByText('查看本页依据与画面描述',{exact:true}).isVisible() && await gallery.getByRole('button',{name:'为本页加图',exact:true}).isVisible() &&
         await gallery.getByRole('button',{name:'仅生成这张配图'}).count()===0,
         '视觉预览缩略图直接打开选定页和取材依据，无需配图的页不会出现付费生图');
       await gallery.getByRole('button',{name:'关闭',exact:true}).click();
