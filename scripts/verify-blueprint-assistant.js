@@ -206,7 +206,7 @@ async function main() {
   await assert.rejects(excerptRequired(mandatoryRows, [], [], async () => ({ quotes: [] })), /回查原文/);
   const cache = {};
   const generated = [];
-  let interrupt = true;
+  let failuresAtThree = 2;
   let invalidOutline = true;
   const routeRequests = [];
   const progress = [];
@@ -239,7 +239,7 @@ async function main() {
       }
       const i = request.session - 1;
       generated.push(request.session);
-      if (interrupt && i === 3) { interrupt = false; throw Error('模拟中断'); }
+      const firstAttempt = generated.filter(session => session === i + 1).length === 1;
       const required = request.requiredPoints[0];
       if (i === 8) assert.equal(request.evidence.find(item => item.number === required.sourceNumber).excerpt, pinnedSource.excerpt);
       if (i === 7) assert.equal(request.evidence.find(item => item.number === request.teacherDecisions[0].sourceNumbers[0]).excerpt, selectedSource.excerpt);
@@ -247,17 +247,25 @@ async function main() {
       if (i === 3) assert(request.teachingUses.some(item => item.use === '实作'));
       const point = { id: 'local', title: required?.title || '能力核对' + i, objective: '提交一份可以回查的记录',
         difficulty: 2, estimateMinutes: 25, prerequisiteIds: [], sourceNumber: required?.sourceNumber || request.evidence[0].number };
-      return { reason: '保留本课原文', points: [point], lessons: [{ title: request.lesson.title, minutes: 120, activities: [
+      const response = { reason: '保留本课原文', points: [point], lessons: [{ title: request.lesson.title, minutes: 120, activities: [
         { kind: 'explain', minutes: 45, pointIds: [point.id] },
         { kind: 'practice', minutes: 75, pointIds: [point.id], evidence: '提交原文与记录' },
       ] }] };
+      if (i === 2 && failuresAtThree-- > 0) point.difficulty = 6;
+      if (i === 3 && firstAttempt) point.sourceNumber = -1;
+      if (i === 4 && firstAttempt) response.lessons[0].minutes = 60;
+      if (i === 5 && firstAttempt) point.prerequisiteIds = [point.id];
+      if (i === 6 && firstAttempt) response.lessons[0].activities[0].pointIds = [];
+      if (i === 7 && firstAttempt) point.estimateMinutes = 0;
+      if (i === 8 && firstAttempt) point.title = '遗漏已确认知识点';
+      return response;
     } },
   });
-  await assert.rejects(runLong, /模拟中断/);
+  await assert.rejects(runLong, /第 3 节.*BAD_POINT_ESTIMATE.*difficulty/);
   const courseDraft = await runLong();
   assert.equal(routeRequests.length, 2);
   assert(progress.some(text => text.includes('资料分配第')) && progress.some(text => text.includes('回查第 4 节')));
-  assert.deepEqual(generated, [1,2,3,4,4,5,6,7,8,9]);
+  assert.deepEqual(generated, [1,2,3,3,3,4,4,5,5,6,6,7,7,8,8,9,9]);
   assert.deepEqual(courseDraft.schedule.teachingPlan.lessons.map(item => item.minutes), Array(9).fill(120));
   assert.equal(courseDraft.schedule.teachingPlan.points.at(-1).source.chunkHash, pinnedSource.chunkHash);
   const firstPlan = require('../src/main/ipc/v2/course-flow.handlers').defaultPlan({ firstLessonOnly: true });

@@ -38,11 +38,13 @@ function confirmPoints(materials, input) {
     const point = { id, title: requiredText(row.title, 200, '知识点'), objective: requiredText(row.objective, 600, '学习目标'),
       disposition: row.disposition, difficulty: row.difficulty, estimateMinutes: row.estimateMinutes,
       prerequisiteIds: row.prerequisiteIds || [], reason: row.disposition === 'required' ? '' : requiredText(row.reason, 600, '取舍理由') };
-    if (!Number.isInteger(point.difficulty) || point.difficulty < 1 || point.difficulty > 5 ||
-        !Number.isInteger(point.estimateMinutes) || point.estimateMinutes < 1 ||
-        !Array.isArray(point.prerequisiteIds) || new Set(point.prerequisiteIds).size !== point.prerequisiteIds.length) {
-      fail('BAD_POINT_ESTIMATE', '请给出有效的难度、预计分钟和先修点。');
+    const invalidEstimate = [];
+    if (!Number.isInteger(point.difficulty) || point.difficulty < 1 || point.difficulty > 5) invalidEstimate.push('difficulty 须为 1–5 的整数');
+    if (!Number.isInteger(point.estimateMinutes) || point.estimateMinutes < 1) invalidEstimate.push('estimateMinutes 须为正整数');
+    if (!Array.isArray(point.prerequisiteIds) || new Set(point.prerequisiteIds).size !== point.prerequisiteIds.length) {
+      invalidEstimate.push('prerequisiteIds 须为无重复编号的数组');
     }
+    if (invalidEstimate.length) fail('BAD_POINT_ESTIMATE', '知识点「' + id + '」的 ' + invalidEstimate.join('，') + '。');
     if (row.sourceKind === 'teacher-design') {
       return { ...point, sourceKind: row.sourceKind, source: null, sourceNote: requiredText(row.sourceNote, 600, '教师设计说明') };
     }

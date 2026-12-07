@@ -291,14 +291,39 @@ async function stagedDraft({ cards, request, promptFields, evidence, choices, re
     if (!basis.length) throw Error('第 ' + (i + 1) + ' 节缺少可定位的原文依据。');
     const fields = { ...local, evidence: basis };
     const result = await cached('lesson', fields, async () => {
-      const value = await ask(request.systemPrompt + ' 本轮只写指定的一节。sourceNumber 使用本轮给定的原始编号。知识点可附 additionalSourceNumbers 数组引用共同支撑它的其他片段。', fields);
+      const userPrompt = JSON.stringify(fields);
+      if (userPrompt.length > BLUEPRINT_PROMPT_LIMIT) throw Error('第 ' + (i + 1) + ' 节的原文依据超过输入范围。');
       const allowed = new Set(basis.map(row => row.number));
-      if (value?.lessons?.length !== 1 || !Array.isArray(value.points) || !value.points.length ||
-          value.points.some(point => !allowed.has(Number(point.sourceNumber)) ||
-            (point.additionalSourceNumbers || []).some(n => !allowed.has(n)))) throw Error('第 ' + (i + 1) + ' 节返回了未经回查的引用。');
-      validateWithBuffer(value, { ...inputs, fixed: [inputs.fixed[i]], totalMinutes: inputs.fixed[i],
-        requiredPoints, plan: undefined });
-      return value;
+      const instruction = request.systemPrompt + ' 本轮只写指定的一节。sourceNumber 和 additionalSourceNumbers 只能引用本轮原始编号。difficulty 为 1 至 5 的整数，estimateMinutes 为正整数，prerequisiteIds 为不重复的本节知识点编号数组。';
+      let feedback = '';
+      for (let attempt = 0; attempt < 2; attempt++) {
+        let responseReceived = false;
+        try {
+          const raw = await client.chatJson({ ...request, userPrompt, systemPrompt: instruction + feedback });
+          responseReceived = true;
+          const value = parseDraft(raw);
+          if (!Array.isArray(value?.lessons) || value.lessons.length !== 1 || !Array.isArray(value.points) || !value.points.length) {
+            throw Error('lessons 须包含本节一项，points 须为非空数组。');
+          }
+          for (const [index, point] of value.points.entries()) {
+            const extra = point?.additionalSourceNumbers ?? [];
+            if (!allowed.has(evidenceNumber(point?.sourceNumber)) || !Array.isArray(extra) || extra.some(n => !allowed.has(n))) {
+              throw Error('points[' + index + '] 的 sourceNumber 或 additionalSourceNumbers 未对应本节原文编号。');
+            }
+          }
+          const checked = validateWithBuffer(value, { ...inputs, fixed: [inputs.fixed[i]], totalMinutes: inputs.fixed[i],
+            requiredPoints, plan: undefined });
+          // Carry deterministic activity repairs into the combined schedule and saved checkpoint.
+          return { ...value, lessons: [{ ...value.lessons[0], activities: checked.schedule.teachingPlan.lessons[0].activities }] };
+        } catch (error) {
+          if (!responseReceived && !(error instanceof SyntaxError)) throw error;
+          const detail = error instanceof SyntaxError ? 'JSON 无法解析' : error.message.slice(0, 550).replace(/。$/, '');
+          const diagnostic = '第 ' + (i + 1) + ' 节校验失败（' + (error.code || 'LESSON_STRUCTURE') + '）：' + detail;
+          if (attempt === 1) throw Error(diagnostic + '。已保留完成的课次，可点「重试这轮」继续。');
+          await reading.progress?.({ text: diagnostic + '。正在重新生成本节。', step: i, total: assignments.length });
+          feedback = '\n上一次本节回复未通过校验：' + detail + '。请据原要求重新输出完整的本节 JSON，保持指定课时、已确认知识点及出处。';
+        }
+      }
     });
     const prefix = 's' + (i + 1) + '-';
     const lesson = result.lessons[0];
