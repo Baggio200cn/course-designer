@@ -153,7 +153,22 @@ async function stagedDraft({ cards, request, promptFields, evidence, choices, re
   const ask = async (systemPrompt, fields) => {
     const userPrompt = JSON.stringify(fields);
     if (userPrompt.length > BLUEPRINT_PROMPT_LIMIT) throw Error('本批排课要求超出输入范围，尚未写入蓝图。');
-    return parseDraft(await client.chatJson({ ...request, systemPrompt, userPrompt }));
+    const options = { ...request, systemPrompt, userPrompt };
+    const raw = await client.chatJson(options);
+    try {
+      return parseDraft(raw);
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      await reading.progress?.({ text: '模型返回的结构不完整，正在重新获取当前步骤；已整理的依据已保留。' });
+      const retry = await client.chatJson({ ...options, systemPrompt: systemPrompt +
+        '\n上一份响应无法解析。请从头输出一个完整、紧凑的 JSON 对象，使用双引号，闭合所有数组和对象，只输出所需字段。' });
+      try {
+        return parseDraft(retry);
+      } catch (second) {
+        if (!(second instanceof SyntaxError)) throw second;
+        throw Error('蓝图助手连续两次收到无法解析的结构化回复。已保存完成的步骤，请点「重试这轮」继续。');
+      }
+    }
   };
   // Route compact topic names first. Resolve only the references assigned to each lesson.
   const topics = cards.map((card, i) => ({ id: i, title: card.title }));

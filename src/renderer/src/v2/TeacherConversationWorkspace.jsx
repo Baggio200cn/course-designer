@@ -244,12 +244,12 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
     setBusy('send'); setError(''); setSelected(null);
     try {
       const screenshotText = retry?.screenshotText || (attach ? await screenshot.read(notebookId) : undefined);
-      if (!understood) {
+      if (!retry && !understood) {
         await dialogue.review(outgoing,{current:latest?.result, screenshotText},summary=>send(text,retry,includeImage,summary));
         return;
       }
       const response = await api.sendTeacherConversationV2({
-        ...base, message: outgoing+'\n已确认的理解：'+understood, screenshotText, key: retry?.key || crypto.randomUUID(), expectedRevision: state.revision, expectedStamp: state.stamp,
+        ...base, message: retry ? retry.message : outgoing+'\n已确认的理解：'+understood, screenshotText, key: retry?.key || crypto.randomUUID(), expectedRevision: state.revision, expectedStamp: state.stamp,
       });
       if (!response?.success) throw Error(response?.error || '本轮未完成，请重试。');
       if (active.current) { setState(response.data); setMessage(''); if (attach) screenshot.clear(); }

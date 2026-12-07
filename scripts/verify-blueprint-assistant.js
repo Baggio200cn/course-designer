@@ -207,6 +207,7 @@ async function main() {
   const cache = {};
   const generated = [];
   let interrupt = true;
+  let invalidOutline = true;
   const runLong = () => draft({
     reading: { cache, save: (key, value) => { cache[key] = value; } },
     notebook: { name: '九节课长资料回归', courseMaterials: longMaterials },
@@ -219,6 +220,7 @@ async function main() {
         return { cards: request.passages.map(row => ({ title: row.name, refs: [row.index] })) };
       }
       if (request.materials) {
+        if (invalidOutline) { invalidOutline = false; return '{"lessons":['; }
         assert.deepEqual(request.fixedLessonMinutes, Array(9).fill(120));
         assert.equal(request.totalMinutes, 1080);
         return { lessons: longMaterials.map(item => ({ title: item.fileName, objective: '核对依据' })) };
