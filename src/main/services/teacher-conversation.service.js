@@ -48,7 +48,7 @@ function present(c, phase) {
     turns: history.map(({ id, content, metadata }) => ({
       id, key: content.key, message: content.message, screenshotText: content.screenshotText || null, status: content.status,
       result: content.result || null, error: content.error || null, jobId: metadata?.jobId || null,
-      current: content.stamp === c.stamp, confirmedId: content.confirmedId || null,
+      progress: content.progress || null, current: content.stamp === c.stamp, confirmedId: content.confirmedId || null,
     })),
   };
 }
@@ -59,6 +59,9 @@ async function read(db, payload) {
   const last = c.turns.at(-1);
   if (last?.content.status === 'running' && last.metadata?.jobId) {
     const job = await require('../jobs/job-store').get(last.metadata.jobId, db.tenant);
+    if (job?.status === 'running' && job.progress?.text) {
+      c.turns[c.turns.length - 1] = { ...last, content: { ...last.content, progress: job.progress.text } };
+    }
     if (job && ['failed', 'cancelled', 'done'].includes(job.status)) {
       c.turns[c.turns.length - 1] = { ...last, content: { ...last.content, status: 'failed', error: '上一轮中断，已保留交付，请重试。' } };
     }

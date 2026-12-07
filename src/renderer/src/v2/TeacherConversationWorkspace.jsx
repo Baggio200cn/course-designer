@@ -13,6 +13,15 @@ const activityNames = { explain: '讲解', demonstrate: '示范', practice: '练
 function Schedule({ schedule }) {
   const plan = schedule.teachingPlan || {};
   const points = new Map((plan.points || []).map(point => [point.id, point]));
+  const materialUses = new Map();
+  for (const point of points.values()) {
+    const sessions = (plan.lessons || []).filter(lesson => lesson.activities.some(activity =>
+      activity.pointIds?.includes(point.id))).map(lesson => lesson.session);
+    for (const source of [point.source, ...(point.additionalSources || [])].filter(Boolean)) {
+      if (!materialUses.has(source.materialId)) materialUses.set(source.materialId, { name: source.name || source.materialId, points: new Map() });
+      materialUses.get(source.materialId).points.set(point.id, { title: point.title, sessions });
+    }
+  }
   return <>
     <p className="yk-conversation-muted">{schedule.schedule.length} 节 · {plan.totalMinutes || schedule.schedule.reduce((sum, row) => sum + Number(row.durationMinutes || 0), 0)} 分钟</p>
     {points.size > 0 && <section className="yk-conversation-card" aria-label="知识点与依据">
@@ -22,11 +31,24 @@ function Schedule({ schedule }) {
         return <details key={point.id}>
           <summary>{point.title} · {evidenceLabels[kind]}</summary>
           {point.objective && <p>{point.objective}</p>}
-          {kind === 'excerpt' && <blockquote>{point.source.excerpt}</blockquote>}
+          {[point.source, ...(point.additionalSources || [])].filter(Boolean).map(ref =>
+            <div key={JSON.stringify([ref.materialId, ref.locator, ref.chunkHash])}>
+              <small>{ref.name || ref.materialId} · {ref.locator}</small>
+              {evidenceKind(ref) === 'excerpt' && <blockquote>{ref.excerpt}</blockquote>}
+            </div>)}
           {kind === 'video-page' && <p>请补充可核验的字幕、转写稿或权威文字资料。</p>}
         </details>;
       })}
     </section>}
+    {materialUses.size > 0 && <details className="yk-conversation-card">
+      <summary>按原素材查看使用位置</summary>
+      {[...materialUses.entries()].map(([id, material]) => <details key={id}>
+        <summary>{material.name}</summary>
+        {[...material.points.entries()].map(([pointId, item]) => <p key={pointId}>
+          {item.title} · {item.sessions.map(session => '第 ' + session + ' 节').join('、') || '尚未排课'}
+        </p>)}
+      </details>)}
+    </details>}
     {schedule.schedule.map((row, index) => <details key={row.session} className="yk-conversation-card" open={index === 0}>
       <summary>第 {row.session} 节 · {row.content} · {row.durationMinutes} 分钟</summary>
       {(plan.lessons?.[index]?.activities || []).map((item, activityIndex) => <div key={activityIndex}>
@@ -270,7 +292,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
           </div>}
         </React.Fragment>)}
         {busy === 'send' && message.trim() && latest?.message !== message && <p className="teacher-bubble">{message}</p>}
-        {(busy === 'send' || working) && <p role="status" className="assistant-bubble">{screenshot.reading ? '正在识别截图…' : current ? '正在处理这轮，右侧保留上一份交付。' : '正在处理这轮…'}</p>}
+        {(busy === 'send' || working) && <p role="status" className="assistant-bubble">{screenshot.reading ? '正在识别截图…' : latest?.progress || (current ? '正在处理这轮，右侧保留上一份交付。' : '正在处理这轮…')}</p>}
       </div>
       {error && <p role="alert" className="yk-conversation-error">{error}</p>}
       {dialogue.panel}
