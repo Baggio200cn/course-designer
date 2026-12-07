@@ -208,8 +208,10 @@ async function main() {
   const generated = [];
   let interrupt = true;
   let invalidOutline = true;
+  const routeRequests = [];
+  const progress = [];
   const runLong = () => draft({
-    reading: { cache, save: (key, value) => { cache[key] = value; } },
+    reading: { cache, progress: event => progress.push(event.text), save: (key, value) => { cache[key] = value; } },
     notebook: { name: '九节课长资料回归', courseMaterials: longMaterials },
     handoff: { planMode: 'course', totalHours: 18, hoursPerSession: 2, minutesPerHour: 60,
       sources: longMaterials.map(({ id }) => ({ id })), knowledgePoints: [{ title: '期末回查', source: pinnedSource }] },
@@ -225,10 +227,16 @@ async function main() {
         assert.equal(request.totalMinutes, 1080);
         return { lessons: longMaterials.map(item => ({ title: item.fileName, objective: '核对依据' })) };
       }
-      if (request.entries) return { sessions: request.entries.map(title => {
-        const session = title === '期末回查' ? 9 : title === '采用哪条原文？' ? 8 : longMaterials.findIndex(item => item.fileName === title) + 1;
-        return session === 2 ? [{ session, use: '引入' }, { session: 4, use: '实作' }] : [{ session, use: '教学' }];
-      }) };
+      if (request.entries) {
+        const routes = request.entries.map(({ id, title }) => {
+          const session = title === '期末回查' ? 9 : title === '采用哪条原文？' ? 8 : longMaterials.findIndex(item => item.fileName === title) + 1;
+          return { id, uses: session === 2 ? [{ session, use: '引入' }, { session: 4, use: '实作' }] : [{ session, use: '教学' }] };
+        });
+        routeRequests.push(routes.map(r => r.id));
+        if (routeRequests.length === 1) return { routes: [...routes.slice(1).reverse(), routes[1], { id: 'unrelated', uses: [] }] };
+        assert.deepEqual(routeRequests[1], routeRequests[0].slice(0, 2));
+        return { routes: routes.reverse() };
+      }
       const i = request.session - 1;
       generated.push(request.session);
       if (interrupt && i === 3) { interrupt = false; throw Error('模拟中断'); }
@@ -247,6 +255,8 @@ async function main() {
   });
   await assert.rejects(runLong, /模拟中断/);
   const courseDraft = await runLong();
+  assert.equal(routeRequests.length, 2);
+  assert(progress.some(text => text.includes('资料分配第')) && progress.some(text => text.includes('回查第 4 节')));
   assert.deepEqual(generated, [1,2,3,4,4,5,6,7,8,9]);
   assert.deepEqual(courseDraft.schedule.teachingPlan.lessons.map(item => item.minutes), Array(9).fill(120));
   assert.equal(courseDraft.schedule.teachingPlan.points.at(-1).source.chunkHash, pinnedSource.chunkHash);
