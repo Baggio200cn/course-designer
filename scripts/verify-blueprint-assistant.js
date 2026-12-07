@@ -185,6 +185,45 @@ async function main() {
     assert.equal(result.schedule.teachingPlan.audience, audience);
     assert.equal(result.schedule.teachingPlan.boundaries, boundaries);
   }
+  const { chunksOf } = require('../src/main/services/material-understanding.service');
+  const longMaterials = Array.from({ length: 9 }, (_, i) => ({
+    id: 'lesson-' + (i + 1), fileName: '教材第' + (i + 1) + '节.md', tags: ['content'],
+    text: ['学习目标：核对第' + (i + 1) + '节任务及出处。',
+      ...Array.from({ length: 130 }, (_, j) => '第' + (i + 1) + '节练习说明' + j + '。' + '核对候选结论、字段及所采用的原文。'.repeat(16)),
+      '教师确认的期末回查原句' + (i + 1)].join('\n\n'),
+  }));
+  const pinnedSource = chunksOf(longMaterials[8]).chunks.at(-1);
+  const selectedSource = chunksOf(longMaterials[7]).chunks.at(-1);
+  longMaterials[7].teachingConflictChoices = { choice: { question: '采用哪条原文？', refs: [selectedSource] } };
+  const courseDraft = await draft({
+    notebook: { name: '九节课长资料回归', courseMaterials: longMaterials },
+    handoff: { planMode: 'course', totalHours: 18, hoursPerSession: 2, minutesPerHour: 60,
+      sources: longMaterials.map(({ id }) => ({ id })), knowledgePoints: [{ title: '期末回查', source: pinnedSource }] },
+    client: { async chatJson({ userPrompt }) {
+      assert(userPrompt.length <= 32000);
+      const request = JSON.parse(userPrompt);
+      assert.deepEqual(request.fixedLessonMinutes, Array(9).fill(120));
+      assert.equal(request.totalMinutes, 1080);
+      const required = request.requiredPoints[0];
+      assert.equal(request.evidence[required.sourceNumber - 1].excerpt, pinnedSource.excerpt);
+      const decision = request.teacherDecisions[0].sourceNumbers[0];
+      assert.equal(request.evidence[decision - 1].excerpt, selectedSource.excerpt);
+      const points = longMaterials.map((material, i) => {
+        const evidence = request.evidence.find(item => item.name === material.fileName && item.excerpt.includes('学习目标'));
+        assert(evidence, 'Must include a goal excerpt from ' + material.fileName);
+        return { id: 'long-' + i, title: i === 8 ? required.title : '能力核对' + (i + 1), objective: '提交一份可以回查的记录',
+          difficulty: 2, estimateMinutes: 25, prerequisiteIds: [], sourceNumber: i === 8 ? required.sourceNumber : evidence.number };
+      });
+      return { reason: '保留九节各自的原文。', points, lessons: points.map((point, i) => ({
+        title: longMaterials[i].fileName, minutes: 120, activities: [
+          { kind: 'explain', minutes: 45, pointIds: [point.id] },
+          { kind: 'practice', minutes: 75, pointIds: [point.id], evidence: '提交原文与记录' },
+        ],
+      })) };
+    } },
+  });
+  assert.deepEqual(courseDraft.schedule.teachingPlan.lessons.map(item => item.minutes), Array(9).fill(120));
+  assert.equal(courseDraft.schedule.teachingPlan.points.at(-1).source.chunkHash, pinnedSource.chunkHash);
   const firstPlan = require('../src/main/ipc/v2/course-flow.handlers').defaultPlan({ firstLessonOnly: true });
   assert.deepEqual(firstPlan.batchStages, []);
   assert.deepEqual(firstPlan.stages, ['design', 'ppt', 'lecture', 'quiz', 'homework']);
