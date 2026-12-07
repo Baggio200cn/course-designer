@@ -47,30 +47,35 @@ function confirmPoints(materials, input) {
       return { ...point, sourceKind: row.sourceKind, source: null, sourceNote: requiredText(row.sourceNote, 600, '教师设计说明') };
     }
     if (row.sourceKind !== 'material') fail('BAD_SOURCE_KIND', '请注明这是引用资料还是教师设计。');
-    const source = row.source || {};
-    const materialId = String(source.materialId);
-    const material = pool.get(materialId);
-    if (!material) fail('MISSING_SOURCE', '该知识点的来源已移除或排除。');
-    const usage = deriveTags(material).includes('content') ? 'content' : 'background';
-    if (point.disposition === 'required' && usage !== 'content') {
-      fail('SOURCE_PURPOSE_MISMATCH', '必学知识点须引用已选作教学内容的资料，或注明教师设计。');
-    }
-    if (!indexes.has(materialId)) indexes.set(materialId, chunksOf(material).chunks);
-    const cited = indexes.get(materialId).find(c => c.locator === source.locator && c.chunkHash === source.chunkHash);
-    if (!cited) fail('CITATION_CHANGED', '该知识点的出处无法按当前资料版本定位。');
-    if (['video-page', 'image-page'].includes(evidenceKind({ excerpt: cited.excerpt, url: material.sourceUrl || material.webProvenance?.sourceUrl }))) {
-      fail('VIDEO_SOURCE_UNREAD', '「' + point.title + '」的来源缺少文字正文。请在备课空间补充文字依据，再起草蓝图。');
-    }
-    if (material.materialUnderstanding?.exclusions?.some(item => item.locator === cited.locator && item.chunkHash === cited.chunkHash)) {
-      fail('CITATION_EXCLUDED', '该段包含尚未采用的冲突依据，请选择其他已确认片段。');
-    }
-    if (!revisions.has(materialId)) revisions.set(materialId, require('./material-version.service').materialRevision(material));
-    const materialRevision = revisions.get(materialId);
-    if (source.materialRevision && source.materialRevision !== materialRevision) {
-      fail('CITATION_CHANGED', '资料版本已变化，请核对知识点的出处后重新确认。');
-    }
-    return { ...point, sourceKind: row.sourceKind, source: { materialId, materialRevision, locator: cited.locator, chunkHash: cited.chunkHash,
-      excerpt: cited.excerpt, usage, ...(material.selection?.code ? { scopeOnly: true } : {}) } };
+    const resolve = source => {
+      const materialId = String(source.materialId);
+      const material = pool.get(materialId);
+      if (!material) fail('MISSING_SOURCE', '该知识点的来源已移除或排除。');
+      const usage = deriveTags(material).includes('content') ? 'content' : 'background';
+      if (point.disposition === 'required' && usage !== 'content') {
+        fail('SOURCE_PURPOSE_MISMATCH', '必学知识点须引用已选作教学内容的资料，或注明教师设计。');
+      }
+      if (!indexes.has(materialId)) indexes.set(materialId, chunksOf(material).chunks);
+      const cited = indexes.get(materialId).find(c => c.locator === source.locator && c.chunkHash === source.chunkHash);
+      if (!cited) fail('CITATION_CHANGED', '该知识点的出处无法按当前资料版本定位。');
+      if (['video-page', 'image-page'].includes(evidenceKind({ excerpt: cited.excerpt, url: material.sourceUrl || material.webProvenance?.sourceUrl }))) {
+        fail('VIDEO_SOURCE_UNREAD', '「' + point.title + '」的来源缺少文字正文。请在备课空间补充文字依据，再起草蓝图。');
+      }
+      if (material.materialUnderstanding?.exclusions?.some(item => item.locator === cited.locator && item.chunkHash === cited.chunkHash)) {
+        fail('CITATION_EXCLUDED', '该段包含尚未采用的冲突依据，请选择其他已确认片段。');
+      }
+      if (!revisions.has(materialId)) revisions.set(materialId, require('./material-version.service').materialRevision(material));
+      const materialRevision = revisions.get(materialId);
+      if (source.materialRevision && source.materialRevision !== materialRevision) {
+        fail('CITATION_CHANGED', '资料版本已变化，请核对知识点的出处后重新确认。');
+      }
+      return { materialId, materialRevision, name: material.fileName || material.name || materialId,
+        locator: cited.locator, chunkHash: cited.chunkHash, excerpt: cited.excerpt, usage,
+        ...(material.selection?.code ? { scopeOnly: true } : {}) };
+    };
+    const source = resolve(row.source || {});
+    const additionalSources = (row.additionalSources || []).map(resolve);
+    return { ...point, sourceKind: row.sourceKind, source, ...(additionalSources.length ? { additionalSources } : {}) };
   });
   if (!points.some(point => point.disposition === 'required')) fail('NO_REQUIRED_POINTS', '请确认本课至少一项必学知识点。');
   const byId = new Map(points.map(p => [p.id, p]));

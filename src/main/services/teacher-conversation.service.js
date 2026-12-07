@@ -48,7 +48,7 @@ function present(c, phase) {
     turns: history.map(({ id, content, metadata }) => ({
       id, key: content.key, message: content.message, screenshotText: content.screenshotText || null, status: content.status,
       result: content.result || null, error: content.error || null, jobId: metadata?.jobId || null,
-      current: content.stamp === c.stamp, confirmedId: content.confirmedId || null,
+      progress: content.progress || null, current: content.stamp === c.stamp, confirmedId: content.confirmedId || null,
     })),
   };
 }
@@ -59,6 +59,9 @@ async function read(db, payload) {
   const last = c.turns.at(-1);
   if (last?.content.status === 'running' && last.metadata?.jobId) {
     const job = await require('../jobs/job-store').get(last.metadata.jobId, db.tenant);
+    if (job?.status === 'running' && job.progress?.text) {
+      c.turns[c.turns.length - 1] = { ...last, content: { ...last.content, progress: job.progress.text } };
+    }
     if (job && ['failed', 'cancelled', 'done'].includes(job.status)) {
       c.turns[c.turns.length - 1] = { ...last, content: { ...last.content, status: 'failed', error: '上一轮中断，已保留交付，请重试。' } };
     }
@@ -392,7 +395,8 @@ async function turn(db, payload, event, dependencies) {
     const previous = c.turns.findLast(item => item.content.status === 'ready' && item.content.stamp === c.stamp);
     const screenshotText = prior?.content.screenshotText || suppliedScreenshot;
     const content = { key, phase, message, ...(screenshotText ? { screenshotText } : {}), stamp: c.stamp, status: 'running', startedAt: prior?.content.startedAt || new Date().toISOString() };
-    const metadata = { tool: name, jobId, tenant: db.tenant || null, attempt: (prior?.metadata?.attempt || 0) + 1 };
+    const resumeJobId = prior?.content.stamp === c.stamp && prior.metadata?.jobId !== jobId ? prior.metadata?.jobId : null;
+    const metadata = { tool: name, jobId, resumeJobId, tenant: db.tenant || null, attempt: (prior?.metadata?.attempt || 0) + 1 };
     const item = prior ? await db.updateArtifact(prior.id, { content, metadata }) : await db.createArtifact({
       notebookId: id, stage: phaseInfo[phase].stage, type: TYPE, title: phaseInfo[phase].name + '对话', status: 'draft', content, metadata,
     });

@@ -67,7 +67,29 @@ function register(ipcMain, getDeps) {
           throw Error('请在当前服务商配置课程蓝图模型。MoMA 蓝图使用 Kimi。');
         }
         const client = createAiClientByConfig(config);
+        const artifacts = await db.getArtifactsByNotebook(notebookId);
+        const audit = artifacts.filter(item => item.type === 'material_intake_audit' && item.status !== 'deleted' &&
+          item.content?.state === 'complete').sort((a, b) => Number(b.id) - Number(a.id))[0];
+        const job = require('../../jobs/worker').currentJob();
+        const jobs = require('../../jobs/job-store');
+        const checkpoint = job && (await jobs.get(job.id, job.tenant))?.checkpoint;
+        let saved = checkpoint?.blueprintReading;
+        if (job && !saved) {
+          const turn = artifacts.find(item => item.metadata?.jobId === job.id && item.metadata?.tool === 'blueprint.draft');
+          const priorId = turn?.metadata?.resumeJobId;
+          if (priorId) {
+            const previous = await jobs.get(priorId, job.tenant);
+            if (previous?.channel === job.channel && Number(previous.scope?.notebookId) === notebookId) saved = previous.checkpoint?.blueprintReading;
+          }
+        }
+        const reading = { model: [config.provider, config.endpointId], existing: audit?.content?.existing || [], cache: saved || {},
+          progress: job && (progress => jobs.setProgress(job.id, progress)),
+          save: job && (async (key, value) => {
+            reading.cache[key] = value;
+            await jobs.setCheckpoint(job.id, { blueprintReading: reading.cache });
+          }) };
         const result = await require('../../services/blueprint-draft.service').draft({
+          reading,
           notebook, handoff, instruction: instruction.trim(), previousOutline, screenshotText: require('../../services/conversation-screenshot.service').clean(screenshotText), client,
         });
         const latest = await db.getNotebookById(notebookId);

@@ -185,6 +185,69 @@ async function main() {
     assert.equal(result.schedule.teachingPlan.audience, audience);
     assert.equal(result.schedule.teachingPlan.boundaries, boundaries);
   }
+  const { chunksOf } = require('../src/main/services/material-understanding.service');
+  const longMaterials = Array.from({ length: 9 }, (_, i) => ({
+    id: 'lesson-' + (i + 1), fileName: '教材第' + (i + 1) + '节.md', tags: ['content'],
+    text: ['学习目标：核对第' + (i + 1) + '节任务及出处。',
+      ...Array.from({ length: 130 }, (_, j) => '第' + (i + 1) + '节练习说明' + j + '。' + '核对候选结论、字段及所采用的原文。'.repeat(16)),
+      '教师确认的期末回查原句' + (i + 1)].join('\n\n'),
+  }));
+  const pinnedSource = chunksOf(longMaterials[8]).chunks.at(-1);
+  const selectedSource = chunksOf(longMaterials[7]).chunks.at(-1);
+  longMaterials[7].teachingConflictChoices = { choice: { question: '采用哪条原文？', refs: [selectedSource] } };
+  const { excerptRequired } = require('../src/main/services/blueprint-reading.service');
+  const mandatoryRows = Array.from({ length: 50 }, (_, i) => ({ number: i + 1, excerpt: '长'.repeat(780) + '必须核实现场记录' }));
+  assert(JSON.stringify(mandatoryRows).length > 32000);
+  const condensed = await excerptRequired(mandatoryRows, [], [], async (_system, fields) => {
+    assert(JSON.stringify(fields).length < 32000);
+    return { quotes: fields.evidence.map(row => ({ number: row.number, excerpt: '必须核实现场记录' })) };
+  });
+  assert.deepEqual(condensed.map(row => row.number), mandatoryRows.map(row => row.number));
+  await assert.rejects(excerptRequired(mandatoryRows, [], [], async () => ({ quotes: [] })), /回查原文/);
+  const cache = {};
+  const generated = [];
+  let interrupt = true;
+  const runLong = () => draft({
+    reading: { cache, save: (key, value) => { cache[key] = value; } },
+    notebook: { name: '九节课长资料回归', courseMaterials: longMaterials },
+    handoff: { planMode: 'course', totalHours: 18, hoursPerSession: 2, minutesPerHour: 60,
+      sources: longMaterials.map(({ id }) => ({ id })), knowledgePoints: [{ title: '期末回查', source: pinnedSource }] },
+    client: { async chatJson({ userPrompt }) {
+      assert(userPrompt.length <= 32000);
+      const request = JSON.parse(userPrompt);
+      if (request.passages) {
+        return { cards: request.passages.map(row => ({ title: row.name, refs: [row.index] })) };
+      }
+      if (request.materials) {
+        assert.deepEqual(request.fixedLessonMinutes, Array(9).fill(120));
+        assert.equal(request.totalMinutes, 1080);
+        return { lessons: longMaterials.map(item => ({ title: item.fileName, objective: '核对依据' })) };
+      }
+      if (request.entries) return { sessions: request.entries.map(title => {
+        const session = title === '期末回查' ? 9 : title === '采用哪条原文？' ? 8 : longMaterials.findIndex(item => item.fileName === title) + 1;
+        return session === 2 ? [{ session, use: '引入' }, { session: 4, use: '实作' }] : [{ session, use: '教学' }];
+      }) };
+      const i = request.session - 1;
+      generated.push(request.session);
+      if (interrupt && i === 3) { interrupt = false; throw Error('模拟中断'); }
+      const required = request.requiredPoints[0];
+      if (i === 8) assert.equal(request.evidence.find(item => item.number === required.sourceNumber).excerpt, pinnedSource.excerpt);
+      if (i === 7) assert.equal(request.evidence.find(item => item.number === request.teacherDecisions[0].sourceNumbers[0]).excerpt, selectedSource.excerpt);
+      assert(request.evidence.every(item => item.name === longMaterials[i].fileName || (i === 3 && item.name === longMaterials[1].fileName)));
+      if (i === 3) assert(request.teachingUses.some(item => item.use === '实作'));
+      const point = { id: 'local', title: required?.title || '能力核对' + i, objective: '提交一份可以回查的记录',
+        difficulty: 2, estimateMinutes: 25, prerequisiteIds: [], sourceNumber: required?.sourceNumber || request.evidence[0].number };
+      return { reason: '保留本课原文', points: [point], lessons: [{ title: request.lesson.title, minutes: 120, activities: [
+        { kind: 'explain', minutes: 45, pointIds: [point.id] },
+        { kind: 'practice', minutes: 75, pointIds: [point.id], evidence: '提交原文与记录' },
+      ] }] };
+    } },
+  });
+  await assert.rejects(runLong, /模拟中断/);
+  const courseDraft = await runLong();
+  assert.deepEqual(generated, [1,2,3,4,4,5,6,7,8,9]);
+  assert.deepEqual(courseDraft.schedule.teachingPlan.lessons.map(item => item.minutes), Array(9).fill(120));
+  assert.equal(courseDraft.schedule.teachingPlan.points.at(-1).source.chunkHash, pinnedSource.chunkHash);
   const firstPlan = require('../src/main/ipc/v2/course-flow.handlers').defaultPlan({ firstLessonOnly: true });
   assert.deepEqual(firstPlan.batchStages, []);
   assert.deepEqual(firstPlan.stages, ['design', 'ppt', 'lecture', 'quiz', 'homework']);

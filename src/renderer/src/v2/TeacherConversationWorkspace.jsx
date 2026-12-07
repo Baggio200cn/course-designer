@@ -13,6 +13,15 @@ const activityNames = { explain: '讲解', demonstrate: '示范', practice: '练
 function Schedule({ schedule }) {
   const plan = schedule.teachingPlan || {};
   const points = new Map((plan.points || []).map(point => [point.id, point]));
+  const materialUses = new Map();
+  for (const point of points.values()) {
+    const sessions = (plan.lessons || []).filter(lesson => lesson.activities.some(activity =>
+      activity.pointIds?.includes(point.id))).map(lesson => lesson.session);
+    for (const source of [point.source, ...(point.additionalSources || [])].filter(Boolean)) {
+      if (!materialUses.has(source.materialId)) materialUses.set(source.materialId, { name: source.name || source.materialId, points: new Map() });
+      materialUses.get(source.materialId).points.set(point.id, { title: point.title, sessions });
+    }
+  }
   return <>
     <p className="yk-conversation-muted">{schedule.schedule.length} 节 · {plan.totalMinutes || schedule.schedule.reduce((sum, row) => sum + Number(row.durationMinutes || 0), 0)} 分钟</p>
     {points.size > 0 && <section className="yk-conversation-card" aria-label="知识点与依据">
@@ -22,11 +31,24 @@ function Schedule({ schedule }) {
         return <details key={point.id}>
           <summary>{point.title} · {evidenceLabels[kind]}</summary>
           {point.objective && <p>{point.objective}</p>}
-          {kind === 'excerpt' && <blockquote>{point.source.excerpt}</blockquote>}
+          {[point.source, ...(point.additionalSources || [])].filter(Boolean).map(ref =>
+            <div key={JSON.stringify([ref.materialId, ref.locator, ref.chunkHash])}>
+              <small>{ref.name || ref.materialId} · {ref.locator}</small>
+              {evidenceKind(ref) === 'excerpt' && <blockquote>{ref.excerpt}</blockquote>}
+            </div>)}
           {kind === 'video-page' && <p>请补充可核验的字幕、转写稿或权威文字资料。</p>}
         </details>;
       })}
     </section>}
+    {materialUses.size > 0 && <details className="yk-conversation-card">
+      <summary>按原素材查看使用位置</summary>
+      {[...materialUses.entries()].map(([id, material]) => <details key={id}>
+        <summary>{material.name}</summary>
+        {[...material.points.entries()].map(([pointId, item]) => <p key={pointId}>
+          {item.title} · {item.sessions.map(session => '第 ' + session + ' 节').join('、') || '尚未排课'}
+        </p>)}
+      </details>)}
+    </details>}
     {schedule.schedule.map((row, index) => <details key={row.session} className="yk-conversation-card" open={index === 0}>
       <summary>第 {row.session} 节 · {row.content} · {row.durationMinutes} 分钟</summary>
       {(plan.lessons?.[index]?.activities || []).map((item, activityIndex) => <div key={activityIndex}>
@@ -207,9 +229,9 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
       } catch (e) { if (alive) setError(e.message); }
     };
     refresh();
-    const timer = working ? setInterval(refresh, 3000) : null;
+    const timer = working || busy === 'send' ? setInterval(refresh, 3000) : null;
     return () => { alive = false; if (timer) clearInterval(timer); };
-  }, [api, notebookId, phase, attachmentRevision, readingRevision, working]);
+  }, [api, notebookId, phase, attachmentRevision, readingRevision, working, busy]);
   useEffect(() => {
     if (chat.current) chat.current.scrollTop = chat.current.scrollHeight;
   }, [state, busy]);
@@ -259,18 +281,18 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
       <div className="yk-conversation-scroll" ref={chat} role="log" aria-label="对话">
         {state?.turns.length === 0 && <p className="assistant-bubble">{phase === 'prep'
           ? '先把资料和这次想教的内容发给我。我们一起核对授课对象、学习目标、课时和知识点。'
-          : phaseReady ? '我会根据确认的备课稿起草课表。你也可以直接告诉我想怎么排。' : '先到备课空间确认备课稿，再回来排课。'}</p>}
+          : phaseReady ? '请告诉我课次安排或要保留的练习。长资料会分批整理，逐节起草后，你可以在右侧核对整课蓝图。' : '请先在备课空间确认使用的资料、课程目标和课时，再生成蓝图。'}</p>}
         {state?.turns.map(turn => <React.Fragment key={turn.id}>
           <p className="teacher-bubble">{turn.message}{turn.screenshotText && <small> · 截图</small>}</p>
           {turn.result?.reply && <p className="assistant-bubble">{turn.result.reply}</p>}
           {turn.status === 'failed' && <div className="assistant-bubble">
-            <p>{turn.error} {current ? '上一份交付仍可查看。' : '可在修正要求后重试。'}</p>
+            <p>{turn.error} {current ? '上一份交付仍可查看。' : phase === 'blueprint' ? '如果只是生成中断，可点「重试这轮」继续。' : '可在修正要求后重试。'}</p>
             {turn === latest && turn.current && <button className="v2-btn" disabled={busy} onClick={() => send(turn.message, turn)}>重试这轮</button>}
             {turn.jobId && <small>任务 #{turn.jobId}</small>}
           </div>}
         </React.Fragment>)}
         {busy === 'send' && message.trim() && latest?.message !== message && <p className="teacher-bubble">{message}</p>}
-        {(busy === 'send' || working) && <p role="status" className="assistant-bubble">{screenshot.reading ? '正在识别截图…' : current ? '正在处理这轮，右侧保留上一份交付。' : '正在处理这轮…'}</p>}
+        {(busy === 'send' || working) && <p role="status" className="assistant-bubble">{screenshot.reading ? '正在识别截图…' : latest?.progress || (current ? '正在处理这轮，右侧保留上一份交付。' : '正在处理这轮…')}</p>}
       </div>
       {error && <p role="alert" className="yk-conversation-error">{error}</p>}
       {dialogue.panel}
