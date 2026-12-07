@@ -149,6 +149,62 @@ async function draft({ notebook, handoff, instruction, previousOutline, screensh
   }
 }
 
+async function assignEvidence(entries, lessons, assignments, ask, reading) {
+  const routeKey = require('node:crypto').createHash('sha256').update(JSON.stringify([
+    'blueprint-route-by-id-v1', reading.model, lessons, entries,
+  ])).digest('hex');
+  const saved = { ...(reading.cache?.[routeKey] || {}) };
+  const identified = entries.map(entry => ({ ...entry, key: entry.kind + '-' + entry.id }));
+  const packetSize = 16;
+  const total = Math.ceil(entries.length / packetSize);
+  for (let start = 0; start < identified.length; start += packetSize) {
+    const position = '资料分配第 ' + (Math.floor(start / packetSize) + 1) + '/' + total + ' 批';
+    const pending = identified.slice(start, start + packetSize).filter(entry => !saved[entry.key]);
+    let diagnosis = '';
+    const read = async batch => {
+      if (!batch.length) return;
+      await reading.progress?.({ text: position + '，已分配 ' + Object.keys(saved).length + '/' + entries.length + ' 条',
+        step: Object.keys(saved).length, total: entries.length });
+      const result = await ask('为每个 id 选择适合的课次和具体用途，可用于多节。只返回 JSON {"routes":[{"id":"输入中的原始id","uses":[{"session":1,"use":"课堂实作"}]}]}。每个输入 id 恰好出现一次。',
+        { lessons, entries: batch.map(({ key: id, title }) => ({ id, title })) });
+      const rows = Array.isArray(result?.routes) ? result.routes : [];
+      const expected = new Set(batch.map(e => e.key));
+      const matched = new Map(), duplicates = new Set();
+      let extras = 0;
+      for (const row of rows) {
+        if (!expected.has(row?.id)) { extras++; continue; }
+        if (matched.has(row.id)) duplicates.add(row.id);
+        matched.set(row.id, row.uses);
+      }
+      for (const [id, uses] of matched) {
+        if (duplicates.has(id) || !Array.isArray(uses) || !uses.length || uses.length > lessons.length ||
+            uses.some(v => !Number.isInteger(v?.session) || !assignments[v.session - 1] || typeof v.use !== 'string' || !v.use.trim() || v.use.length > 100) ||
+            new Set(uses.map(v => v.session)).size !== uses.length) continue;
+        saved[id] = uses.map(({ session, use }) => ({ session, use }));
+      }
+      diagnosis = Array.isArray(result?.routes) ? '返回 ' + rows.length + ' 条，重复编号 ' + duplicates.size + ' 个，范围外编号 ' + extras + ' 个' : '响应缺少 routes 数组';
+      if (batch.some(e => !saved[e.key]) || extras) console.warn('[blueprint-route]', position, diagnosis);
+      await reading.save?.(routeKey, { ...saved });
+    };
+    try {
+      await read(pending);
+      const missing = pending.filter(entry => !saved[entry.key]);
+      for (let offset = 0; offset < missing.length; offset += 4) await read(missing.slice(offset, offset + 4));
+    } catch (e) {
+      throw Error(position + '未完成：' + e.message);
+    }
+    const unresolved = pending.filter(entry => !saved[entry.key]);
+    if (unresolved.length) throw Error(position + '仍有 ' + unresolved.length + ' 条依据未核对（' + diagnosis + '）。已保存有效分配，请重试这轮。');
+  }
+  for (const entry of identified) {
+    for (const { session, use } of saved[entry.key]) {
+      const slot = assignments[session - 1];
+      slot[entry.kind].push(entry.id);
+      slot.uses.push({ title: entry.title, use });
+    }
+  }
+}
+
 async function stagedDraft({ cards, request, promptFields, evidence, choices, required, inputs, client, reading }) {
   const ask = async (systemPrompt, fields) => {
     const userPrompt = JSON.stringify(fields);
@@ -203,25 +259,7 @@ async function stagedDraft({ cards, request, promptFields, evidence, choices, re
       return { lessons: value.lessons.map(({ title, objective }) => ({ title, objective })) };
     });
   }
-  for (let start = 0; start < entries.length; start += 40) {
-    const batch = entries.slice(start, start + 40);
-    const fields = { lessons: outline.lessons, entries: batch.map(item => item.title) };
-    const uses = await cached('route', fields, async () => {
-      const route = await ask('逐条分配本批依据，可用于多节。返回 JSON {"sessions":[[{"session":1,"use":"引入"}],[{"session":2,"use":"实作"},{"session":3,"use":"考核"}]]}，外层与条目一一对应，use写该节具体用途。确保全课程每节都有可支撑的资料。', fields);
-      if (!Array.isArray(route?.sessions) || route.sessions.length !== batch.length) throw Error('资料与课次分配数量不符。');
-      return route.sessions.map(group => {
-        if (!Array.isArray(group) || !group.length || group.length > assignments.length ||
-            group.some(v => !Number.isInteger(v?.session) || !assignments[v.session-1] || typeof v.use !== 'string' || !v.use.trim() || v.use.length > 100) ||
-            new Set(group.map(v => v.session)).size !== group.length) throw Error('排课依据缺少有效的课次或用途。');
-        return group;
-      });
-    });
-    batch.forEach((entry, i) => uses[i].forEach(({ session, use }) => {
-      const slot = assignments[session - 1];
-      slot[entry.kind].push(entry.id);
-      slot.uses.push({ title: entry.title, use });
-    }));
-  }
+  await assignEvidence(entries, outline.lessons, assignments, ask, reading);
   const combined = { reason: '已按整课目标安排课次，并逐节回查资料原文。', lessons: [], points: [] };
   const lookup = new Map(evidence.map((item, i) => [item, i + 1]));
   for (const [i, slot] of assignments.entries()) {
