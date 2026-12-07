@@ -19,12 +19,14 @@ async function main() {
   }] });
   let failNext = false;
   let calls = 0;
+  let incompletePrep = false;
   providers.resolveProviderConfig = async ({ purpose }) => {
     assert(['course_context','schedule'].includes(purpose));
     return { provider: 'moma', endpointId: 'kimi-k3', apiKey: 'synthetic' };
   };
   providers.createAiClientByConfig = () => ({ chatJson: async ({ userPrompt }) => {
     calls++;
+    if (incompletePrep) return '{"reply":';
     if (failNext) { failNext = false; throw Error('模拟服务超时'); }
     const value = JSON.parse(userPrompt);
     if (value.teacher) return {
@@ -122,6 +124,15 @@ async function main() {
   const selected = supplements.slice(1).map(row => row.id);
   const receipt = await boundary.confirm(db, {...payload, turnId: savedTurn.id, expectedStamp: stamp, supplementIds: selected});
   assert.deepEqual(receipt.confirmed.content.preparationHandoff.plan.supplements.map(row => row.id), selected);
+  const prepBeforeError = await read('prep');
+  incompletePrep = true;
+  const failedPrep = await submit('prep', 'prep-incomplete-json', '仅核对第1节的资料来源', prepBeforeError);
+  assert.equal(failedPrep.turns.at(-1).status, 'failed');
+  assert.match(failedPrep.turns.at(-1).error, /未返回可读取的完整草稿/);
+  assert.equal(failedPrep.confirmed.id, prepBeforeError.confirmed.id);
+  incompletePrep = false;
+  const retriedPrep = await submit('prep', 'prep-incomplete-json', '仅核对第1节的资料来源', failedPrep);
+  assert.equal(retriedPrep.turns.at(-1).status, 'ready');
   console.log('PASS teacher conversation: confirmed prerequisites, source-backed prep, whole-course teaching plan, multi-turn retry, replay, revision conflict, tenant isolation and downstream read.');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => pg.closeAll());

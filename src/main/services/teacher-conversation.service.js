@@ -238,7 +238,17 @@ async function preparation(c, message, previous, dependencies) {
     userPrompt: JSON.stringify({ current: base, teacher: message, screenshotObservation: screenshotText, previousMaterialDraft: previous?.materialDraft, recent, relatedEarlierRequests, evidence, readIndex,
       readingFailures: sourceRows.filter(item => item.state === 'failed').map(item => item.name).slice(0, 30) }),
   });
-  if (typeof response === 'string') response = JSON.parse(response.trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, ''));
+  if (client.lastMeta?.finishReason === 'length') {
+    fail('PREP_RESPONSE_TRUNCATED', '备课模型的本轮输出达到长度上限，无法保存完整草稿。请缩小本轮范围后重试。');
+  }
+  if (typeof response === 'string') {
+    try {
+      response = JSON.parse(response.trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, ''));
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      fail('INVALID_RESPONSE', '备课模型未返回可读取的完整草稿。已保存的备课内容可继续查看，请重试本轮。');
+    }
+  }
   const reply = clean(response?.reply, 1500);
   if (!reply) fail('INVALID_RESPONSE', '助手这轮没有返回完整结果，请重试。');
   const citeOf = item => {
