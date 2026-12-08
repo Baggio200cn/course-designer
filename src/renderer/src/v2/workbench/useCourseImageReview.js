@@ -77,7 +77,7 @@ export function useCourseImageReview({api,notebookId,pptStateRef,setPptState,gen
       const items=referencePages.filter(p=>(opts.lessonNumber ? Number(p._lessonNumber)===Number(opts.lessonNumber) : keys.has(pageKey(p))) && visual.isBatchImageTarget(p) && (!firstIsReference || Number(p._lessonNumber)!==1) &&
         ((!p.imageUrl && !p.imagePath) || (opts.replaceExisting && p._lessonNumber>1)));
       setState({opts,items,referencePages,lessonsInfo:data.lessons,_regen:Boolean(opts.lessonNumber)});
-      if (opts.lessonNumber) await plan(items,token,{lessonsInfo:data.lessons,lessonNumber:opts.lessonNumber,missingOnly:true});
+      if (opts.lessonNumber) await plan(referencePages,token,{lessonsInfo:data.lessons,lessonNumber:opts.lessonNumber,missingOnly:true});
     } catch(e) {
       if (token===session.current) setState(s=>s && {...s,_regen:false,error:message(e)});
     }

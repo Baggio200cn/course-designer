@@ -111,7 +111,14 @@ function PageEditor({page,api,notebookId,template,toLocalImgSrc,invoke,busy,mess
       </div>
       <div className="cg-canvas"><div className="cg-art"><ReferenceSlide key={showCandidate?'candidate':'original'} page={showCandidate?draft.previewPage:page}
         template={template} toLocalImgSrc={toLocalImgSrc}/></div></div>
-      {!hasImage && !draft && <p className="cg-hint">本页尚未配图，可让助手为本页加图。</p>}
+      <details className="cg-hint"><summary>对照教学内容与画面</summary>
+        <p>本页正文：{visual.pageContent(page)}</p>
+        <p>学生看完应能：{page.visualReview?.teachingUse || '待与老师讨论'}</p>
+        <p>表现方式：{visual.imageStatus(page)} · {page.visualReview?.teachingPlan?.reason || '理由待核对'}</p>
+        {page.visualReview?.teachingPlan?.alternative && <p>可选画面：{page.visualReview.teachingPlan.alternative.scene}。看图后请学生判断：{page.visualReview.teachingPlan.alternative.learningCheck}</p>}
+        {((showCandidate && draft?.imagePrompt) || page.imagePrompt) && <p>画面方案：{(showCandidate && draft?.imagePrompt) || page.imagePrompt}</p>}
+      </details>
+      {!hasImage && !draft && !diagram && <p className="cg-hint">本页尚未配图，可让助手为本页加图。</p>}
       <div className="cg-actions">
         {(busy || status==='pending') && <p role="status">{busy || '正在生成候选图'} · 已等待 {elapsed} 秒</p>}
         {message && <p role="status">{message}</p>}

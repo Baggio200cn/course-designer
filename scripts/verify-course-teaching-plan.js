@@ -87,7 +87,11 @@ async function run() {
   const initial=(await gallery(db,notebookId)).lessons[0].pages;
   assert.ok(isSystemPlaceholder(initial[0].imagePrompt,book,initial[0]));
   const a=await call([1,2,3,4,5,6,7,8,9,10]);
-  assert.equal(a.lessons[0].planned,4);
+  assert.equal(a.lessons[0].planned,5);
+  const textOnly=a.pages.find(p=>p.id==='p8');
+  assert.equal(textOnly.visualReview.teachingPlan.route,'none');
+  assert.equal(textOnly.needImage,false);
+  assert.ok(textOnly.visualReview.teachingPlan.evidence.length);
   assert.ok(a.pages.find(p=>p.id==='p5')._planIssue);
   const head=a.pages.find(p=>p.id==='p1');
   assert.match(head.imagePrompt,/两栏托盘/);assert.doesNotMatch(head.imagePrompt,/扁平插画/);

@@ -1136,7 +1136,7 @@ export default function PptStage({
             {/* 2026-08-12：数字必须带语境——按节视图数当前节，总览态标明"全部节合计" */}
             {viewLessonNumber ? `第${viewLessonNumber}节 ` : `全部已生成节合计 `}
             {totalCount} 页
-            {['已配图', '结构图或表格', '无需配图', '待审配图方案', '待生成'].map(status =>
+            {['已配图', '结构图或表格', '有结构方案，待渲染', '无需配图', '待审配图方案', '待生成'].map(status =>
               (status === '已配图' || imageCounts[status]) ? <span key={status} style={{ marginLeft: 8 }}>{imageCounts[status] || 0} {status}</span> : null
             )}
           </span>

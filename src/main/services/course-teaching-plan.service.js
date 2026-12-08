@@ -155,8 +155,10 @@ function parseUses(raw,pages) {
     const exemption=proposed.route!=='ai' && supportedException(proposed.exception,proposed.route,evidence,target.p.title+' '+review.pageContent(target.p));
     const route=policy.locked ? policy.route : exemption ? proposed.route : 'ai';
     const needsDrawablePurpose=route==='ai' && proposed.route!=='ai';
-    const reason=policy.locked || needsDrawablePurpose ? policy.reason : exemption ? proposed.exception.risk.trim() : clip(proposed.reason,400);
-    results.set(n,{route,teachingUnderstanding:understanding,teachingUse:text,evidence,needsDrawablePurpose,
+    const reason=policy.locked && proposed.route===policy.route && proposed.reason?.trim() ? clip(proposed.reason,400) : policy.locked || needsDrawablePurpose ? policy.reason : exemption ? proposed.exception.risk.trim() : clip(proposed.reason,400);
+    const suggested=proposed.alternative;
+    const alternative=route==='none' && ['ai','diagram'].includes(suggested?.route) && evidence.some(e=>e.id===suggested.evidenceId) && suggested.scene?.trim?.() && suggested.learningCheck?.trim?.() ? {route:suggested.route,evidenceId:suggested.evidenceId,scene:clip(suggested.scene,900),learningCheck:clip(suggested.learningCheck,400)} : null;
+    results.set(n,{route,alternative,teachingUnderstanding:understanding,teachingUse:text,evidence,needsDrawablePurpose,
       needsTeacher:proposed.needsTeacher===true||!evidence.some(e=>e.kind!=='design'),reason});
   }
   return results;
@@ -185,7 +187,7 @@ async function runLesson(db,bookId,ln,ids,makeClient,progress,boardFn,allowDraft
     const matches=c.pages.filter(p=>idOf(p)===id),p=matches[0];
     if(matches.length!==1){issue(id,'页不存在或标识重复');continue;}
     const shown=c.display.find(x=>idOf(x)===id)||p;
-    if(!review.isBatchImageTarget(p)){summary.protectedPages++;continue;}
+    // A text page still needs a reviewable teaching rationale. Generation eligibility is checked separately.
     const evidence=evidenceFor(c,p,ln), fingerprint=contextFingerprint(c,p,evidence);
     const prior=p.visualReview?.teachingPlan, stale=!!prior && prior.sourceFingerprint!==fingerprint;
     if(protectedReason(shown,stale)){
@@ -232,7 +234,7 @@ async function runLesson(db,bookId,ln,ids,makeClient,progress,boardFn,allowDraft
           const inherited=oldPrompt && (!p.visualReview?.teachingPlan || p.visualReview.teachingPlan.retainedPriorPrompt) && !isSystemPlaceholder(oldPrompt,c.book.name,p);
           const visualPrompt=route==='ai'?(inherited?oldPrompt:b.visual):'';
           if(route==='ai' && isSystemPlaceholder(visualPrompt,c.book.name,p)){issue(idOf(p),'模型返回了通用占位词');continue;}
-          const next=review.makeReview(p,{world:fresh.world,lessonNumber:ln,fingerprint:fresh.worldHash,board:route==='ai'?{...b,visual:visualPrompt}:undefined,reordering:actual!=='diagram'});
+          const next=review.makeReview(p,{world:fresh.world,lessonNumber:ln,fingerprint:fresh.worldHash,board:route==='ai'?{...b,visual:visualPrompt}:undefined,reordering:actual!=='diagram' && actual!=='none'});
           if(use.needsDrawablePurpose && !b?.teachingUse?.trim()){
             issue(idOf(p),'模型未解释图片如何帮助学习本页内容，请重新规划该页');continue;
           }
@@ -244,7 +246,7 @@ async function runLesson(db,bookId,ln,ids,makeClient,progress,boardFn,allowDraft
           next.visualReview.lessonApproval=null;next.visualReview.lessonDecision=null;next.visualReview.omitFromBatch=false;
           next.visualReview.teachingPlan={version:2,routePolicy:2,sourceFingerprint:item.fingerprint,lessonNumber:ln,designId:fresh.design.id,
             style:styleForPage(fresh,p),draftOnly:!fresh.planningReadiness.ready,sourceStatus:fresh.planningReadiness.ready?'ready':'pending',
-            evidence:use.evidence,route,reason:use.reason,authoredBy:'model',planFingerprint:stamp(next),needsTeacher:use.needsTeacher||route!=='ai',
+            evidence:use.evidence,route,alternative:use.alternative,reason:use.reason,authoredBy:'model',planFingerprint:stamp(next),needsTeacher:use.needsTeacher||route!=='ai',
             ...(inherited&&route==='ai'?{retainedPriorPrompt:true,proposedVisual:b.visual}:{}),...(inherited&&route!=='ai'?{priorPrompt:oldPrompt}:{})};
           changes.set(idOf(p),next);
         }

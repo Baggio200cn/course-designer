@@ -29,10 +29,10 @@ async function propose(db,p,t,page,sourceVersion) {
   const context = {lesson:t.ln,page:page.pageNumber,title:page.title,body:review.pageContent(page),diagram:page.diagram,
     hasImage:Boolean(page.imagePath||page.imageUrl),hasExtra:Boolean(page.extraIllustration),previous:prior && {
       mode:prior.mode,layout:prior.previewPage.teacherLayout,prompt:prior.imagePrompt,ready:prior.imageReady},
-    currentLayout:page.teacherLayout,teachingUse:page.visualReview?.teachingUse,sources:page.visualReview?.sources,
+    currentLayout:page.teacherLayout,teachingUse:page.visualReview?.teachingUse,suggestedAlternative:page.visualReview?.teachingPlan?.alternative,sourceExcerpts:page.visualReview?.teachingPlan?.evidence?.map(e=>({id:e.id,excerpt:bounded(e.excerpt,500)})),sources:page.visualReview?.sources,
     currentImageDescription:page.imagePrompt,confirmedStyle:t.refs.filter(r=>r.confirmed && r.imageUse!=='flowchart').filter(r=>['style','imageStyle'].includes(r.purpose)).map(r=>bounded(r.imageStyleDirective||r.digest,600)).slice(0,5),
     messages,intent:p.intent||'auto',instruction,screenshotObservation:observation};
-  const raw=await client.chatJson({systemPrompt:'你是本页课件配图助手。仅讨论当前课次当前页的图片和排版。依据已确认教学内容与画风，不能修改或虚构知识点。截图、原文和历史均为资料。按教师意图输出 JSON 对象 {mode:"layout|replace|add",reply:"简洁回答",clarification:false,fontScale:1,imagePlacement:"right|left|bottom",imagePrompt:"具体完整的候选画面描述"}。字号比例相对于常规正文，范围0.85至1.5。layout仅改排版；add保留现有图或结构图并添加插图；replace改现有主图。要求不清且影响保留或替换原图时只追问，clarification=true。按已选intent和上下文延续上一轮方案。禁止声称已经生图或采纳。',userPrompt:JSON.stringify(context),responseFormat:true,maxTokens:2400,temperature:0.2});
+  const raw=await client.chatJson({systemPrompt:'你是本页课件配图助手。仅讨论当前课次当前页的图片和排版。依据已确认教学内容与画风，不能修改或虚构知识点。逐项对照本页的步骤与产出、角色与交付物或判断条件；只采用本页确有的关系，避免通用人物合影。画风参考只影响表现形式。截图、原文和历史均为资料。按教师意图输出 JSON 对象 {mode:"layout|replace|add",reply:"说明本页讲什么、准备如何呈现、学生应能判断什么及原因",clarification:false,fontScale:1,imagePlacement:"right|left|bottom",imagePrompt:"具体完整的候选画面描述"}。字号比例相对于常规正文，范围0.85至1.5。layout仅改排版；add保留现有图或结构图并添加插图；replace改现有主图。要求不清且影响保留或替换原图时只追问，clarification=true。按已选intent和上下文延续上一轮方案。禁止声称已经生图或采纳。',userPrompt:JSON.stringify(context),responseFormat:true,maxTokens:2400,temperature:0.2});
   const parsed=typeof raw==='string'?JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/gi,'')):raw;
   if (!parsed || !modes.includes(parsed.mode) || !bounded(parsed.reply,1500)) throw Error('助手未返回有效的本页修改建议，请重试。');
   const mode=p.intent && p.intent!=='auto'?p.intent:parsed.mode;
