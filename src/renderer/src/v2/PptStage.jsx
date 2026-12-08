@@ -300,7 +300,7 @@ export default function PptStage({
   const askRefGate = async () => {
     const nb = Number(pptState.notebookId) || Number(selectedNotebookId);
     if (!nb || typeof api?.pptReferenceGateV2 !== 'function') return null;
-    try { const r = await api.pptReferenceGateV2({ notebookId: nb }); return r?.success ? r.data : null; } catch (_) { return null; }
+    try { const r = await api.pptReferenceGateV2({ notebookId: nb, textDraftOnly: true }); return r?.success ? r.data : null; } catch (_) { return null; }
   };
   // 2026-06-10 按节视图：多节合并时，可只看/只编"当前选中的那一节"。viewLessonNumber=null → 看全部。
   //   用"顺序+每节页数累加偏移"定位（buildPptStageBundle 按节顺序聚合 lessonList），不依赖 _lessonNumber 字段是否存活。

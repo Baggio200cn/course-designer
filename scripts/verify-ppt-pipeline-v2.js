@@ -168,7 +168,7 @@ function runCases() {
         },
       };
       const r = await generatePptPlanV2({
-        aiClient, courseTheme, lectureScript: SAMPLE_LECTURE, courseName: '时尚传播', totalHours: 2,
+        aiClient, lectureScript: SAMPLE_LECTURE, courseName: '时尚传播', totalHours: 2,
         modules: [], lectureSections: [{ heading: '开场导入' }, { heading: '模块 1：5W 框架认识' }],
         concurrency: 3, textDraftOnly: true,
         skipDynamicExercise: true,   // 此测试只验证大纲+详情链路，不验证练习页

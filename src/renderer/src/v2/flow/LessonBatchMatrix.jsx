@@ -11,7 +11,7 @@ function duration(from,to) {
   return s<60?s+'秒':Math.floor(s/60)+'分'+s%60+'秒';
 }
 
-export default function LessonBatchMatrix({api,notebookId,rows=[],onClose,onSaved,onOpenCourseware,onOpenLecture,onOpenQuiz,onOpenHomework,initialSelection=[]}) {
+export default function LessonBatchMatrix({api,notebookId,rows=[],onOpenReferences,onClose,onSaved,onOpenCourseware,onOpenLecture,onOpenQuiz,onOpenHomework,initialSelection=[]}) {
   const [data,setData]=useState(null),[error,setError]=useState(''),[sending,setSending]=useState(false);
   const [clock,setClock]=useState(Date.now);
   const offset=useRef(0);
@@ -67,7 +67,8 @@ export default function LessonBatchMatrix({api,notebookId,rows=[],onClose,onSave
   };
   return <section className="cf-material-matrix" aria-label="批量制作课次材料">
     <h3>选择课次和材料</h3>
-    <p>每项根据本节已确认的教学设计制作。课件先生成页面草稿，本节配图示例通过后再批量配图。教学视频生成制作任务包。</p>
+    {onOpenReferences && <button type="button" onClick={onOpenReferences}>选择学校版式参考（可选）</button>}
+    <p>课件先按本节已确认的教学设计生成文字稿，可逐页预览和修改。学校版式模板可选；配图在确认方案、审过样图后单独制作。教学视频生成制作任务包。</p>
     {error && <p role="alert">{error}</p>}
     {data?.runId && <div><p role="status">任务 #{data.runId} · {runLabel[data.status]||data.status} · 已完成 {data.counts?.completed||0}/{data.total} 项
       {' · 排队 '+(data.counts?.queued||0)+' · 进行中 '+(data.counts?.running||0)+' · 待处理 '+(data.counts?.waiting||0)+' · 失败 '+(data.counts?.failed||0)}</p>

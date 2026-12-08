@@ -1080,7 +1080,8 @@ async function generatePptPlanV2(params) {
     adultLearners = false,      // 2026-10-04 学员是成年在职人员（handler 用 teaching-mode.isAdultLearners 判；讲者备注不称「同学们」）
     pptLayoutByPageType: layoutByPageTypeParam = null,   // 2026-10-01 规范包 ppt.layoutByPageType（handler 按课程取）；null = 按设计标记取内置包
   } = params;
-  const courseTheme = rt.requireTheme(params.courseTheme || rt.resolveReferenceTheme(externalReferences));
+  const selectedTheme = params.courseTheme || rt.resolveReferenceTheme(externalReferences);
+  const courseTheme = textDraftOnly === true && !selectedTheme ? null : rt.requireTheme(selectedTheme);
   // Content references participate in the same per-page retrieval as preparation materials.
   // Style references are never admitted as factual sources.
   const pageMaterials = [...courseMaterials];
@@ -1156,7 +1157,7 @@ async function generatePptPlanV2(params) {
 
   // 2026-06-08（C 主题配色）：按【本节主题】选主色——安全课沉稳蓝/国风文化朱红/档案青绿…，
   //   不再整门课一个固定粉。lessonMeta.topic 优先，回退课程名关键词。
-  const mainAccentColor = courseTheme.accentColor;
+  const mainAccentColor = courseTheme?.accentColor || '';
   console.log(`[ppt-pipeline-v2] 本节主色：${mainAccentColor}（主题：${lessonMeta?.topic || courseName}）`);
 
   // ── 阶段 1.5：视觉叙事板（方案A · 2026-08-27 老师拍板）────────────────

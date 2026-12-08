@@ -72,7 +72,7 @@ function refsForGeneration(mode, dbRefs, payloadRefs) {
  * @returns {{ ok, applicable, mode, defaultMode, explicit, missing, missingLabels, error, code?, refs }}
  *   applicable=false：环境没有 workflowState 存储（只出现在门禁的假库里）——无从读参考，闸门不适用。
  */
-async function checkPptReferenceGate(db, notebookId, { notebook = null, wf, payloadRefs = null } = {}) {
+async function checkPptReferenceGate(db, notebookId, { notebook = null, wf, payloadRefs = null, textDraftOnly = false } = {}) {
   const nbId = Number(notebookId);
   if (!db || !(nbId > 0) || typeof db.getWorkflowState !== 'function') {
     return { ok: true, applicable: false, mode: null, defaultMode: null, explicit: false, missing: [], missingLabels: [], error: '', refs: Array.isArray(payloadRefs) ? payloadRefs : [] };
@@ -84,14 +84,16 @@ async function checkPptReferenceGate(db, notebookId, { notebook = null, wf, payl
   const sourceContract = require('./source-contract.service');
   const refs = sourceContract.resolvePoolReferences(refsForGeneration(mode, dbRefs, payloadRefs), nb.courseMaterials);
   const usableRefs = refs.filter(r => purposeOf(r) !== 'content' || String(r.content || '').trim());
-  const verdict = evaluatePptReferenceGate({ mode, refs: dbRefs ? usableRefs : [] });
+  const verdict = textDraftOnly === true
+    ? { ok: true, mode, missing: [], missingLabels: [], error: '' }
+    : evaluatePptReferenceGate({ mode, refs: dbRefs ? usableRefs : [] });
   return {
     ...verdict,
     applicable: true,
     courseTheme: rt.resolveReferenceTheme(dbRefs || []),
     defaultMode: tm.defaultPptStyleMode(nb),
     explicit: Boolean(w && w.pptStyleModeExplicit === true),
-    refs: usableRefs,
+    refs: textDraftOnly === true ? usableRefs.filter(ref => ref.confirmed === true) : usableRefs,
   };
 }
 

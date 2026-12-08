@@ -2021,7 +2021,7 @@ export default function V2App() {
       // 2026-09-08 Web 模式一节一张单（生成 + 确认 + 质检在服务器端，刷新不丢）；桌面 / 无接口时 null → 走下面老路
       const stepped = await pptBatchStepWeb(api, { notebookId: selectedNotebookId, lessonNumber: ln, courseName: selectedNotebook?.name, pptState: pptStateRef.current });
       if (stepped) return stepped;
-      const planRes = await api.generatePptPlanV2({
+      const planRes = await api.generatePptPlanV2({ textDraftOnly: true,
         notebookId: selectedNotebookId,
         designId: design.designId,
         courseName: selectedNotebook?.name || '课程',
@@ -2111,7 +2111,7 @@ export default function V2App() {
         ? `AI 正在基于已确认讲稿规划 PPT 页面结构…（v4.1.x 兼容）`
         : `AI 正在按最新会话上下文规划 PPT 页面结构…`);
     try {
-      const response = await api.generatePptPlanV2({
+      const response = await api.generatePptPlanV2({ textDraftOnly: true,
         notebookId: selectedNotebookId,
         // v4.2.0 design-first：传 designId（优先）
         designId: targetDesignId,
@@ -4313,7 +4313,7 @@ export default function V2App() {
             }} />}
         </main>
       ) : showCourseFlow ? (
-        <CourseFlowShell api={api} entry={flowEntry} workbench={{ shellProps, stageNodes, referenceRevision, viewConfirmedBlueprint: teacherConversationAvailable ? viewConfirmedBlueprint : null }} />
+        <CourseFlowShell api={api} entry={flowEntry} workbench={{ shellProps, stageNodes, referenceRevision, openReferences, viewConfirmedBlueprint: teacherConversationAvailable ? viewConfirmedBlueprint : null }} />
       ) : lessonFirst ? (
         <>
           <LessonWorkbench {...shellProps}>{stageNodes}</LessonWorkbench>

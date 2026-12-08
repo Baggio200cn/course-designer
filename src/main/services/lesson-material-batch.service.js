@@ -88,7 +88,7 @@ async function generate(db, notebookId, c, child) {
     p.lessonMeta=lessonMetaFromDesign(design);
   }
   const r=await invokeHandlerWithEvent(channels[c.stage],child,p);
-  if(!r?.success || r.data?.ok===false) throw Error(r?.error||r?.data?.error||'生成失败');
+  if(!r?.success || r.data?.ok===false) throw Object.assign(Error(r?.error||r?.data?.error||'生成失败'), {code:r?.data?.code});
 }
 function recoverChildCheckpoints(previous,items,flowId) {
   const resume={};
@@ -99,7 +99,9 @@ function recoverChildCheckpoints(previous,items,flowId) {
     const child=previous.checkpoint.child[id];
     // A provider length stop has a definitive response and no complete candidate.
     // Only an explicit new teacher submission may send the request again.
-    if (c.stage==='ppt' && receipt?.state==='failed' && /\[MOMA_TRUNCATED\]/.test(receipt.reason || '') &&
+    const beforeModel = receipt?.code === 'PPT_REFS_MISSING' || receipt?.code === 'PPT_THEME_MISSING' ||
+      receipt?.reason?.startsWith('第' + c.lessonNumber + '节未开工：「其他学校参考」模式需先确认：');
+    if (c.stage==='ppt' && receipt?.state==='failed' && (beforeModel || /\[MOMA_TRUNCATED\]/.test(receipt.reason || '')) &&
         child?.pptBatchRequest && Object.keys(child).length===1) continue;
     if (prior?.sourceVersion===c.sourceVersion && previous.checkpoint.child[id] && ['failed','running'].includes(receipt?.state))
       resume[id]=previous.checkpoint.child[id];
@@ -152,7 +154,7 @@ async function run(db,event,p, guard) {
         await generate(db,p.notebookId,c,child);
         receipt[id]={state:'draft',reason:'草稿已生成，待审核',startedAt,finishedAt:new Date().toISOString()};
       }
-    } catch(e) { receipt[id]={...receipt[id],state:'failed',reason:e.message,finishedAt:new Date().toISOString()}; }
+    } catch(e) { receipt[id]={...receipt[id],state:'failed',reason:e.message,...(e.code ? {code:e.code} : {}),finishedAt:new Date().toISOString()}; }
     await save();
   }
   return {success:true,data:{cells:receipt}};

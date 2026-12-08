@@ -110,7 +110,7 @@ function MaterialsWorkspace({ api, flow, act, busy, workbench, onRefresh }) {
     </div>
     <nav className="flow-material-actions" aria-label="课次材料">{materials.map(([key,label]) =>
       <button type="button" key={key} aria-pressed={stage === key} onClick={() => { setStage(key); setEntry(null); setBatch(null); }}>{label}</button>)}</nav>
-    {batch ? <LessonBatchMatrix api={api} notebookId={flow.notebookId} rows={rows} {...batch} onClose={() => setBatch(null)} onSaved={reload} onOpenCourseware={openCourseware} onOpenLecture={n => openMaterial(n, 'lecture')} onOpenQuiz={n => openMaterial(n, 'quiz')} onOpenHomework={n => openMaterial(n, 'homework')}/> : stage === 'homework' ? (
+    {batch ? <LessonBatchMatrix onOpenReferences={workbench?.openReferences} api={api} notebookId={flow.notebookId} rows={rows} {...batch} onClose={() => setBatch(null)} onSaved={reload} onOpenCourseware={openCourseware} onOpenLecture={n => openMaterial(n, 'lecture')} onOpenQuiz={n => openMaterial(n, 'quiz')} onOpenHomework={n => openMaterial(n, 'homework')}/> : stage === 'homework' ? (
       <HomeworkConversationWorkspace key={flow.notebookId + ':' + lesson} api={api} notebookId={flow.notebookId}
         lessonNumber={lesson} onSaved={reload}/>
     ) : stage === 'quiz' ? (
