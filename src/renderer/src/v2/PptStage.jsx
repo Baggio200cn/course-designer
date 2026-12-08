@@ -2,6 +2,7 @@ import useTeacherUnderstanding from './useTeacherUnderstanding.jsx';
 import { ScreenshotAttachment, ScreenshotObservation, useConversationScreenshot } from './ConversationScreenshot';
 import SlideGifTool from './SlideGifTool';
 import visualReview from '../../../shared/ppt-visual-review';
+import imageReference from '../../../shared/image-reference';
 import ReferenceSlide from './ReferenceSlide';
 import CourseImageGallery from './CourseImageGallery';
 import ReferenceReceipt from './ReferenceReceipt';
@@ -373,6 +374,7 @@ export default function PptStage({
   // 2026-09-08 老师「课件参考历史记录为 0」：参考此前只在保存/确认课件时随包落库，只确认参考不生成课件 → 刷新即丢。
   //   现在参考清单一变（加 / 删 / 解读 / 确认）就单独落库；从库里回读不算变化，不会把空列表写回去。
   // 2026-09-08 「解读中」要显示已用秒数：有条目在解读时每秒重绘一次（没有就不跑）
+  const [referencePreviewPage,setReferencePreviewPage] = React.useState(0);
   const [uploadImageUse,setUploadImageUse] = React.useState('creative');
   const [refsTick, setRefsTick] = React.useState(Date.now());
   const anyAnalyzing = (pptState.externalReferences || []).some((r) => r && r.status === 'analyzing');
@@ -2161,11 +2163,14 @@ export default function PptStage({
       if (purpose === 'style' && referenceTheme.themeErrors(targetRef?.courseTheme).length) { window.alert(referenceTheme.themeErrors(targetRef?.courseTheme).join('；')); return; }
       const ts = targetRef?.courseTheme;
       const applyTemplate = purpose === 'style';
+      const creative = purpose === 'imageStyle' && targetRef.imageUse !== 'flowchart';
+      const strength = targetRef.styleStrength || 'standard';
+      const directive = text !== targetRef.digest ? text : targetRef.imageStyleDirective || text;
       refsDirtyRef.current += 1;
       setPptState((prev) => ({
         ...prev,
         externalReferences: (prev.externalReferences || []).map((r, i) => {
-          if (rid ? r._rid === rid : i === index) return { ...r, digest: text, imageStyleDirective: purpose === 'imageStyle' && text !== targetRef.digest ? text : r.imageStyleDirective, courseTheme: targetRef.courseTheme, sourceEvidence: targetRef.sourceEvidence, confirmed: true, status: 'confirmed' };
+          if (rid ? r._rid === rid : i === index) return { ...r, digest: text, ...(creative ? {styleStrength:strength, imageStyleDirective:imageReference.weightedStyle(directive,strength)} : {}), courseTheme: targetRef.courseTheme, sourceEvidence: targetRef.sourceEvidence, confirmed: true, status: 'confirmed' };
           // 老师拍板：风格参考只收录 1 份——确认新的，旧的自动退回"待确认"
           // 2026-08-11 方案A配套：配图风格参考同规则（此前多份并存只有第一份生效，换参考无声失败）
           if ((purpose === 'style' || purpose === 'imageStyle') && r.purpose === purpose && r.confirmed && (purpose !== 'imageStyle' || (r.imageUse || 'creative') === (targetRef.imageUse || 'creative'))) {
@@ -2266,6 +2271,11 @@ export default function PptStage({
           ))}
         </div>
 
+        {refTab==='style' && <details><summary>逐页预览参考 PPT 版式</summary>
+          <p>{template?.courseTheme ? '当前采用：'+(styleRefs.find(r=>r.confirmed)?.filename || '已确认的参考 PPT') : '请先上传参考 PPT、核对版式解读并确认采用。'}</p>
+          {visiblePages.length ? <><label>预览课件页 <select value={Math.min(referencePreviewPage,visiblePages.length-1)} onChange={e=>setReferencePreviewPage(Number(e.target.value))}>{visiblePages.map((p,i)=><option key={p.id || i} value={i}>{p._lessonNumber ? '第'+p._lessonNumber+'节 · ' : ''}P{p.pageNumber || i+1} · {p.title}</option>)}</select></label>
+          <SlidePreview page={visiblePages[Math.min(referencePreviewPage,visiblePages.length-1)]} template={template} toLocalImgSrc={toLocalImgSrc}/></> : <p>生成本节课件文字稿后，可在这里逐页预览。</p>}
+        </details>}
         <div style={{ padding: '6px 10px', marginBottom: 8, fontSize: 11, background: tabMeta[refTab].bg, color: tabMeta[refTab].color, borderRadius: 4 }}>
           💡 {tabMeta[refTab].tip}
         </div>
@@ -2516,6 +2526,7 @@ export default function PptStage({
                       if (r._rid && pptState._editingRid === r._rid) cancelEditing();
                       updateRefAt(i, {imageUse, confirmed:false, status:'pending', digest:'', imageStyleDirective:'', flowStyle:null});
                     }}><option value="creative">创意示意图</option><option value="flowchart">流程图</option></select></label>}
+                    {r.purpose === 'imageStyle' && r.imageUse !== 'flowchart' && <label>画风借鉴程度 <select disabled={r.status==='analyzing'} value={r.styleStrength || 'standard'} onChange={event=>updateRefAt(i,{styleStrength:event.target.value,confirmed:false,status:r.digest?'analyzed':'pending'})}>{Object.entries(imageReference.strengthLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>}
                     {r.imageUse === 'flowchart' && r.flowStyle && Object.entries({direction:[['horizontal','横向排列'],['vertical','纵向排列']],nodeShape:[['rounded','圆角节点'],['square','直角节点']],arrow:[['solid','实线箭头'],['dashed','虚线箭头']]}).map(([key, choices]) => <select key={key} aria-label={choices.map(c=>c[1]).join('或')} value={r.flowStyle[key]} disabled={r.status === 'analyzing'} onChange={event=>{
                       const flowStyle = {...r.flowStyle,[key]:event.target.value};
                       const digest = [flowStyle.direction === 'horizontal' ? '横向排列':'纵向排列',flowStyle.nodeShape === 'rounded' ? '圆角节点':'直角节点',flowStyle.arrow === 'solid' ? '实线箭头':'虚线箭头'].join('、');

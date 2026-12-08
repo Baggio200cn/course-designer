@@ -76,7 +76,7 @@ export default function VisualWorldPanel({ api, notebookId, saveDraftRef, saveRe
       if (!r?.success) throw new Error(r?.error || '未知错误');
       if (activeNotebook.current !== notebookId) return;
       setCandidate(r.data.candidate); setRejected([]);
-      setTip(r.data.candidate.sample?.dataUrl ? '建议与示例图已就绪，请核对后决定是否采用。' : '文字建议已保存。示例图尚未生成，可单独重试。');
+      setTip(r.data.candidate.sample?.dataUrl ? '建议与示例图已就绪，请核对后决定是否采用。' : r.data.candidate.effectiveMode === 'analogy' && !r.data.candidate.sampleError ? '请先核对下面的类比讲解，再决定是否生成示例图。' : '文字建议已保存。示例图尚未生成，可单独重试。');
     } catch (e) { if (activeNotebook.current === notebookId) setTip(`AI推理失败：${e.message}。原锚点库和当前编辑内容均保留。`); }
     finally { if (activeNotebook.current === notebookId) setBusy(''); }
   };
@@ -98,6 +98,10 @@ export default function VisualWorldPanel({ api, notebookId, saveDraftRef, saveRe
     return () => { if (saveDraftRef) saveDraftRef.current = null; };
   });
   const incoming = candidate?.visualWorld?.anchors || [];
+  const isAnalogy = candidate?.effectiveMode === 'analogy';
+  const complete = a => a.grounding==='association' && a.mapping?.trim() && a.limitation?.trim();
+  const example = candidate?.sample ? incoming.find(a=>a.term===candidate.sample.term) : incoming.find(complete);
+  const validExample = !isAnalogy || (example && complete(example));
   const added = incoming.filter(a => !vw.anchors.some(old => old.term === a.term));
   const removed = vw.anchors.filter(a => !incoming.some(next => next.term === a.term));
   if (!canUse) return null;
@@ -129,13 +133,18 @@ export default function VisualWorldPanel({ api, notebookId, saveDraftRef, saveRe
         <h4>待审阅候选：{incoming.length}个 · 原库：{vw.anchors.length}个</h4>
         <strong>本次档位：{modeLabel(candidate.visualWorld.mode)}</strong>
         {candidate.visualWorld.recommendationReason && <p>推荐{modeLabel(candidate.visualWorld.recommendedMode)}：{candidate.visualWorld.recommendationReason}</p>}
+        {isAnalogy && <section><h4>{candidate.sample ? '这张示例图讲什么' : '准备画什么'}</h4>
+          {validExample ? <><p>用「{example.term}」解释「{example.knowledgePoint}」</p><p>对应关系：{example.mapping}</p><p>类比到哪里为止：{example.limitation}</p></> : <p role="status">当前示例缺少可核对的类比。请调整取材要求，再点「按此档位提炼配图建议」。</p>}
+          <p>本批含 {incoming.filter(complete).length} 条完整类比，{incoming.filter(a=>a.grounding==='direct').length} 条原文直观展示。</p>
+        </section>}
+        {candidate.sample?.dataUrl && <p>{candidate.sample.styleReference ? '本图采用：'+candidate.sample.styleReference.filename+' · '+({light:'轻度借鉴',standard:'标准借鉴',close:'紧贴画风'}[candidate.sample.styleReference.strength] || '已确认画风') : Object.hasOwn(candidate.sample,'styleReference') ? '本图未使用创意参考图' : '历史样图未记录画风来源'}</p>}
         {candidate.sample?.dataUrl ? <figure>
           <img key={candidate.sample.id} src={candidate.sample.dataUrl} alt={candidate.sample.term || '取材建议示例图'}
             style={{ maxWidth:'100%', maxHeight:420 }} onLoad={() => setViewed(candidate.sample.id)} />
           <figcaption>{candidate.sample.term} · {candidate.sample.why}{candidate.sample.provider && candidate.sample.model && <small> · {candidate.sample.provider === 'ark' ? '火山引擎' : 'MoMA'} · {candidate.sample.model}</small>}</figcaption>
         </figure> : <div role="status">
           <p>{candidate.sampleError?.message || (typeof candidate.sampleError === 'string' ? candidate.sampleError : '此方案尚无示例图。')}</p>
-          <button type="button" className="v2-btn" disabled={!!busy || vw.mode !== candidate.visualWorld.mode || text !== (candidate.teacherNotes || '')} onClick={() => build(true)}>仅重试示例图</button>
+          <button type="button" className="v2-btn" disabled={!!busy || !validExample || vw.mode !== candidate.visualWorld.mode || text !== (candidate.teacherNotes || '')} onClick={() => build(true)}>{isAnalogy && !candidate.sampleError ? '按这个类比生成一张示例图' : '仅重试示例图'}</button>
         </div>}
         <p>新增 {added.length} 个，移除 {removed.length} 个。确认采用前，后续配图继续使用原库。</p>
         <p>参与素材 {candidate.receipt?.materialSources ?? '—'} 份；输入来源 {candidate.receipt?.inputSources ?? '—'} 个（节选 {candidate.receipt?.excerptedSources ?? '—'} 个）；引用来源 {candidate.receipt?.citedSources ?? '—'} 个；需查看过滤项 {candidate.receipt?.rejected?.length || 0} 条。节选覆盖不等于全文读完。</p>
@@ -145,11 +154,11 @@ export default function VisualWorldPanel({ api, notebookId, saveDraftRef, saveRe
             <strong>{a.term} · {a.kind} · {a.grounding === 'association' ? '课程内联想（待审）' : '直接取材（待审）'}</strong>
             <div>来源：{a.sourceName || a.sourceId} · 引文：{a.evidence}</div><div>配图用途：{a.why}</div><div>适用范围：{a.lessonNumbers?.length ? `第${a.lessonNumbers.join("、")}节` : "来源未标课次，使用时仍需核对是否适合本节"}</div>
             {a.knowledgePoint && <div>知识点：{a.knowledgePoint}</div>}
-            {a.mapping && <div>类比对应：{a.mapping}</div>}{a.limitation && <div>类比边界：{a.limitation}</div>}
+            {a.grounding === 'association' ? <><div>类比对应：{a.mapping || '缺少说明，请重新提炼'}</div><div>类比边界：{a.limitation || '缺少说明，请重新提炼'}</div></> : <div>本项直接展示原文对象，无需类比。</div>}
           </div>)}
         </div>
         {!!candidate.receipt?.rejected?.length && <details><summary>未纳入候选的条目及原因</summary>{candidate.receipt.rejected.map((a,i) => <div key={i}>{a.term}：{a.reason}</div>)}</details>}
-        <button type="button" className="v2-btn primary" disabled={!!busy || !viewed || viewed !== candidate.sample?.id || vw.mode !== candidate.visualWorld.mode || (candidate.teacherNotes != null && text !== candidate.teacherNotes)} data-testid="visual-world-apply" onClick={() => { if (window.confirm('确认采用这份配图建议和示例图？')) save(true); }}>确认采用本次方案</button>
+        <button type="button" className="v2-btn primary" disabled={!!busy || !validExample || !viewed || viewed !== candidate.sample?.id || vw.mode !== candidate.visualWorld.mode || (candidate.teacherNotes != null && text !== candidate.teacherNotes)} data-testid="visual-world-apply" onClick={() => { if (window.confirm('确认采用这份配图建议和示例图？')) save(true); }}>确认采用本次方案</button>
       </div>}
       {rejected.length ? (
         <div role="alert" data-testid="visual-world-rejected" style={{ marginTop: 8, padding: '8px 10px', borderRadius: 8, background: '#FEF2F2', border: '1px solid #FCA5A5', color: '#991B1B', fontSize: 12 }}>

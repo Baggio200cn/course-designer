@@ -11,7 +11,9 @@ async function generateSample({ db, notebook, candidate, references = [], onProg
   const grounded = anchors.filter(a => a.enabled !== false && a.knowledgePoint && a.evidence && a.why);
   // The first representative page shows how the selected sourcing policy changes the illustration.
   const grounding = effective === 'course' ? 'direct' : 'association';
-  const anchor = grounded.find(a => a.grounding === grounding) || grounded[0];
+  const analogy = grounded.find(a => a.grounding === 'association' && a.mapping?.trim() && a.limitation?.trim());
+  if (effective === 'analogy' && !analogy) throw new Error('没有完整的类比方案，请重新提炼对应关系和类比边界。');
+  const anchor = grounding === 'association' && analogy ? analogy : grounded.find(a=>a.grounding==='direct');
   if (!anchor) throw new Error('没有带知识点和原文依据的候选可用于示例图');
   const style = references.find(r => r.confirmed && r.purpose === 'imageStyle' && r.imageUse !== 'flowchart');
   const prompt = [
@@ -44,7 +46,8 @@ async function generateSample({ db, notebook, candidate, references = [], onProg
     .resize({ width: 960, withoutEnlargement: true }).webp({ quality: 76 }).toBuffer();
   return { id: crypto.randomUUID(), candidateId: candidate.id, mode, effectiveMode: effective, resourceId: image.resourceId,
     provider: image.provider, model: image.endpointId, createdAt: image.createdAt,
-    term: anchor.term, knowledgePoint: anchor.knowledgePoint, why: anchor.why, lessonNumbers: anchor.lessonNumbers || [],
+    styleReference:style ? {filename:style.filename || style.name, strength:style.styleStrength || null, directive:style.imageStyleDirective || style.digest} : null,
+    grounding:anchor.grounding,mapping:anchor.mapping,limitation:anchor.limitation,term: anchor.term, knowledgePoint: anchor.knowledgePoint, why: anchor.why, lessonNumbers: anchor.lessonNumbers || [],
     dataUrl: 'data:image/webp;base64,' + preview.toString('base64') };
 }
 
