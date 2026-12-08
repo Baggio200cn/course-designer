@@ -21,6 +21,8 @@ export default function VisualWorldPanel({ api, notebookId, saveDraftRef, saveRe
   const [savedText, setSavedText] = useState('');
   const [savedMode, setSavedMode] = useState('auto');
   const [fingerprint, setFingerprint] = useState('');
+  const [selection,setSelection] = useState('');
+  const [difficulty,setDifficulty] = useState('');
   const [candidate, setCandidate] = useState(null);
   const [viewed, setViewed] = useState('');
   const [busy, setBusy] = useState('');
@@ -43,7 +45,7 @@ export default function VisualWorldPanel({ api, notebookId, saveDraftRef, saveRe
       if (token !== generation.current) return false;
       const w = r.data.visualWorld || { anchors: [], mode: 'auto' };
       setVw({ ...w,mode:r.data.draft?.mode || r.data.candidate?.visualWorld?.mode || w.mode }); setText(r.data.draft?.text ?? r.data.candidate?.teacherNotes ?? format(w.anchors)); setSavedText(format(w.anchors)); setSavedMode(w.mode);
-      setFingerprint(r.data.fingerprint || ''); setCandidate(r.data.candidate || null);
+      setFingerprint(r.data.fingerprint || ''); setCandidate(r.data.candidate || null); setSelection(r.data.candidate?.sample?.term || ''); setDifficulty('');
       setFlagged(r.data.flagged || []); setRejected([]);
       if (notify) setTip(`已重新读取 ${w.anchors.length} 个已保存锚点 · 生效档位：${modeLabel(r.data.effectiveMode)}。此按钮不调用 AI。`);
       return true;
@@ -69,14 +71,14 @@ export default function VisualWorldPanel({ api, notebookId, saveDraftRef, saveRe
     } catch (e) { if (activeNotebook.current === notebookId) setTip(`保存失败：${e.message}`); }
     finally { if (activeNotebook.current === notebookId) setBusy(''); }
   };
-  const build = async (retrySample = false) => {
-    setBusy('build'); setTip('AI正在分组推理（最多6组，每组最多4分钟）；请查看下方任务进度。只生成候选，不替换原库。');
+  const build = async (retrySample = false, supplementTerm = '') => {
+    setBusy('build'); setTip(supplementTerm ? '正在为所选难点补提类比…' : retrySample ? '正在生成所选样图…' : 'AI正在分组推理（最多6组，每组最多4分钟）；请查看下方任务进度。只生成候选，不替换原库。');
     try {
-      const r = await api.buildVisualWorldV2({ notebookId, replace: true, mode:vw.mode, expectedHash:fingerprint, teacherNotes:text, ...(retrySample ? {retrySample:true,candidateId:candidate.id} : {}) });
+      const r = await api.buildVisualWorldV2({ notebookId, replace: true, mode:vw.mode, expectedHash:fingerprint, teacherNotes:text, ...(retrySample ? {retrySample:true,sampleTerm:selection,candidateId:candidate.id} : supplementTerm ? {supplementTerm,candidateId:candidate.id} : {}) });
       if (!r?.success) throw new Error(r?.error || '未知错误');
       if (activeNotebook.current !== notebookId) return;
-      setCandidate(r.data.candidate); setRejected([]);
-      setTip(r.data.candidate.sample?.dataUrl ? '建议与示例图已就绪，请核对后决定是否采用。' : r.data.candidate.effectiveMode === 'analogy' && !r.data.candidate.sampleError ? '请先核对下面的类比讲解，再决定是否生成示例图。' : '文字建议已保存。示例图尚未生成，可单独重试。');
+      setCandidate(r.data.candidate); setRejected([]); setSelection(r.data.selectedTerm || (retrySample ? selection : r.data.candidate.sample?.term) || ''); setDifficulty('');
+      setTip(r.data.candidate.sampleError || (r.data.selectedTerm ? '类比建议已保存，请核对画面和讲解目的。' : r.data.candidate.sample?.dataUrl ? '建议与示例图已就绪，请核对后决定是否采用。' : r.data.candidate.effectiveMode !== 'course' ? '请先核对下面的类比讲解，再决定是否生成示例图。' : '文字建议已保存。示例图尚未生成，可单独重试。'));
     } catch (e) { if (activeNotebook.current === notebookId) setTip(`AI推理失败：${e.message}。原锚点库和当前编辑内容均保留。`); }
     finally { if (activeNotebook.current === notebookId) setBusy(''); }
   };
@@ -100,8 +102,13 @@ export default function VisualWorldPanel({ api, notebookId, saveDraftRef, saveRe
   const incoming = candidate?.visualWorld?.anchors || [];
   const isAnalogy = candidate?.effectiveMode === 'analogy';
   const complete = a => a.grounding==='association' && a.mapping?.trim() && a.limitation?.trim();
-  const example = candidate?.sample ? incoming.find(a=>a.term===candidate.sample.term) : incoming.find(complete);
-  const validExample = !isAnalogy || (example && complete(example));
+  const choose = isAnalogy || candidate?.effectiveMode === 'balanced';
+  const direct = incoming.filter(a=>a.grounding==='direct');
+  const analogies = incoming.filter(complete);
+  const example = incoming.find(a=>a.term===selection);
+  const validExample = !choose || !!example && (!isAnalogy || complete(example));
+  const stale = !!busy || vw.mode !== candidate?.visualWorld.mode || text !== (candidate?.teacherNotes || '');
+  const rejectedAnalogies = (candidate?.receipt?.rejected || []).filter(a=>a.grounding==='association');
   const added = incoming.filter(a => !vw.anchors.some(old => old.term === a.term));
   const removed = vw.anchors.filter(a => !incoming.some(next => next.term === a.term));
   if (!canUse) return null;
@@ -133,9 +140,14 @@ export default function VisualWorldPanel({ api, notebookId, saveDraftRef, saveRe
         <h4>待审阅候选：{incoming.length}个 · 原库：{vw.anchors.length}个</h4>
         <strong>本次档位：{modeLabel(candidate.visualWorld.mode)}</strong>
         {candidate.visualWorld.recommendationReason && <p>推荐{modeLabel(candidate.visualWorld.recommendedMode)}：{candidate.visualWorld.recommendationReason}</p>}
-        {isAnalogy && <section><h4>{candidate.sample ? '这张示例图讲什么' : '准备画什么'}</h4>
-          {validExample ? <><p>用「{example.term}」解释「{example.knowledgePoint}」</p><p>对应关系：{example.mapping}</p><p>类比到哪里为止：{example.limitation}</p></> : <p role="status">当前示例缺少可核对的类比。请调整取材要求，再点「按此档位提炼配图建议」。</p>}
-          <p>本批含 {incoming.filter(complete).length} 条完整类比，{incoming.filter(a=>a.grounding==='direct').length} 条原文直观展示。</p>
+        {choose && <section>
+          <p>筛选后保留 {direct.length} 条直接取材、{analogies.length} 条完整类比。</p>
+          {!analogies.length && <p role="status">{rejectedAnalogies.length ? '类比未通过筛选：'+[...new Set(rejectedAnalogies.map(a=>a.reason))].join('、') : candidate.receipt?.rejected?.some(a=>!a.grounding) ? '历史筛选记录未标注被过滤的取材类型，无法确定哪些是类比。' : '本轮没有留下带完整对应关系和适用边界的类比。'} 请选择一个学生较难理解的知识点。</p>}
+          <label>选一个难点 <select value={difficulty} onChange={e=>setDifficulty(e.target.value)}><option value="">选择知识点</option>{direct.map(a=><option key={a.term} value={a.term}>{a.knowledgePoint} · {a.term}</option>)}</select></label>
+          <button type="button" disabled={stale || !difficulty} onClick={()=>build(false,difficulty)}>为这个难点补提类比</button>
+          <p><label>样图方案 <select value={selection} onChange={e=>setSelection(e.target.value)}><option value="">选择准备画的内容</option>{(isAnalogy ? analogies : [...analogies,...direct]).map(a=><option key={a.term} value={a.term}>{complete(a)?'类比':'直接展示'} · {a.term}</option>)}</select></label></p>
+          {example && <><p>准备画什么：{example.scene || example.term}</p><p>要讲明白什么：{example.knowledgePoint} · {example.why}</p>{complete(example) && <><p>对应关系：{example.mapping}</p><p>类比边界：{example.limitation}</p></>}</>}
+          <button type="button" disabled={stale || !validExample || selection===candidate.sample?.term} onClick={()=>build(true)}>按所选方案生成一张样图</button>
         </section>}
         {candidate.sample?.dataUrl && <p>{candidate.sample.styleReference ? '本图采用：'+candidate.sample.styleReference.filename+' · '+({light:'轻度借鉴',standard:'标准借鉴',close:'紧贴画风'}[candidate.sample.styleReference.strength] || '已确认画风') : Object.hasOwn(candidate.sample,'styleReference') ? '本图未使用创意参考图' : '历史样图未记录画风来源'}</p>}
         {candidate.sample?.dataUrl ? <figure>
@@ -144,7 +156,7 @@ export default function VisualWorldPanel({ api, notebookId, saveDraftRef, saveRe
           <figcaption>{candidate.sample.term} · {candidate.sample.why}{candidate.sample.provider && candidate.sample.model && <small> · {candidate.sample.provider === 'ark' ? '火山引擎' : 'MoMA'} · {candidate.sample.model}</small>}</figcaption>
         </figure> : <div role="status">
           <p>{candidate.sampleError?.message || (typeof candidate.sampleError === 'string' ? candidate.sampleError : '此方案尚无示例图。')}</p>
-          <button type="button" className="v2-btn" disabled={!!busy || !validExample || vw.mode !== candidate.visualWorld.mode || text !== (candidate.teacherNotes || '')} onClick={() => build(true)}>{isAnalogy && !candidate.sampleError ? '按这个类比生成一张示例图' : '仅重试示例图'}</button>
+          <button hidden={choose} type="button" className="v2-btn" disabled={!!busy || !validExample || vw.mode !== candidate.visualWorld.mode || text !== (candidate.teacherNotes || '')} onClick={() => build(true)}>{isAnalogy && !candidate.sampleError ? '按这个类比生成一张示例图' : '仅重试示例图'}</button>
         </div>}
         <p>新增 {added.length} 个，移除 {removed.length} 个。确认采用前，后续配图继续使用原库。</p>
         <p>参与素材 {candidate.receipt?.materialSources ?? '—'} 份；输入来源 {candidate.receipt?.inputSources ?? '—'} 个（节选 {candidate.receipt?.excerptedSources ?? '—'} 个）；引用来源 {candidate.receipt?.citedSources ?? '—'} 个；需查看过滤项 {candidate.receipt?.rejected?.length || 0} 条。节选覆盖不等于全文读完。</p>
@@ -158,7 +170,7 @@ export default function VisualWorldPanel({ api, notebookId, saveDraftRef, saveRe
           </div>)}
         </div>
         {!!candidate.receipt?.rejected?.length && <details><summary>未纳入候选的条目及原因</summary>{candidate.receipt.rejected.map((a,i) => <div key={i}>{a.term}：{a.reason}</div>)}</details>}
-        <button type="button" className="v2-btn primary" disabled={!!busy || !validExample || !viewed || viewed !== candidate.sample?.id || vw.mode !== candidate.visualWorld.mode || (candidate.teacherNotes != null && text !== candidate.teacherNotes)} data-testid="visual-world-apply" onClick={() => { if (window.confirm('确认采用这份配图建议和示例图？')) save(true); }}>确认采用本次方案</button>
+        <button type="button" className="v2-btn primary" disabled={!!busy || !validExample || (choose && selection !== candidate.sample?.term) || !viewed || viewed !== candidate.sample?.id || vw.mode !== candidate.visualWorld.mode || (candidate.teacherNotes != null && text !== candidate.teacherNotes)} data-testid="visual-world-apply" onClick={() => { if (window.confirm('确认采用这份配图建议和示例图？')) save(true); }}>确认采用本次方案</button>
       </div>}
       {rejected.length ? (
         <div role="alert" data-testid="visual-world-rejected" style={{ marginTop: 8, padding: '8px 10px', borderRadius: 8, background: '#FEF2F2', border: '1px solid #FCA5A5', color: '#991B1B', fontSize: 12 }}>

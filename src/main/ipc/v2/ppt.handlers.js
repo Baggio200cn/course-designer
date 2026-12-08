@@ -426,8 +426,13 @@ function register(ipcMain, getDeps) {
       const prev = wf && wf.visualWorld ? vwSvc.normalizeWorld(wf.visualWorld) : { anchors: [], mode: 'auto' };
       // 2026-10-01 锚点保存校验：含品牌 / 课程 / 学校名、引号、英文的新条目拒收并说明原因；存量不静默删，标黄提示改名
       const actx = vwSvc.anchorCtxOf(typeof db.getNotebookById === 'function' ? await db.getNotebookById(notebookId) : null);
+      let storedCandidate = wf?.visualWorldCandidate;
+      if (storedCandidate?.visualWorld.anchors.some(a=>a.sourceId==='Bundefined' || a.sourceName?.includes('第undefined节'))) {
+        const art = require('../../services/teaching-plan-contract.service').latestBlueprint(await db.listArtifacts({notebookId}));
+        storedCandidate = vwSvc.repairCandidate(storedCandidate,art && !art.dirty && require('../../v2/contracts').isArtifactConfirmed(art) ? art.content?.teachingPlan : null);
+      }
       if (payload.checkOnly === true) {   // 面板读取时只查不写：库里存量的不合格条目
-        return { success: true, data: { visualWorld: prev, effectiveMode: vwSvc.effectiveMode(prev), fingerprint: vwSvc.worldFingerprint(prev), candidate: wf?.visualWorldCandidate || null, draft:wf?.visualWorldDraft || null, history: wf?.visualWorldHistory || [], rejected: [], flagged: vwSvc.anchorIssues(prev.anchors, actx) } };
+        return { success: true, data: { visualWorld: prev, effectiveMode: vwSvc.effectiveMode(prev), fingerprint: vwSvc.worldFingerprint(prev), candidate: storedCandidate || null, draft:wf?.visualWorldDraft || null, history: wf?.visualWorldHistory || [], rejected: [], flagged: vwSvc.anchorIssues(prev.anchors, actx) } };
       }
       if (payload.expectedHash && payload.expectedHash !== vwSvc.worldFingerprint(prev)) return { success: false, error: '锚点库已被修改，请先重新读取，未覆盖现有内容' };
       if (payload.draftOnly === true) {
@@ -437,7 +442,7 @@ function register(ipcMain, getDeps) {
         await db.upsertWorkflowState(notebookId,{visualWorldDraft:saved},{visualWorld:wf?.visualWorld,visualWorldDraft:wf?.visualWorldDraft});
         return {success:true,data:{draft:saved}};
       }
-      const candidate = payload.candidateId ? wf?.visualWorldCandidate : null;
+      const candidate = payload.candidateId ? storedCandidate : null;
       if (payload.candidateId && (!candidate || candidate.id !== payload.candidateId || candidate.baseHash !== vwSvc.worldFingerprint(prev))) return { success: false, error: '候选已过期，请重新读取或重新推理；原库保留' };
       if (candidate && (!candidate.sample?.id || payload.sampleId !== candidate.sample.id || candidate.sample.candidateId !== candidate.id)) throw Error('请先预览本次示例图，再确认采用；历史无样图候选请重新提炼');
       if (candidate?.effectiveMode === 'analogy') {
@@ -479,10 +484,13 @@ function register(ipcMain, getDeps) {
       if (typeof teacherNotes !== 'string' || teacherNotes.length > 20000) throw Error('取材要求超过范围，请缩短后重试');
       if (!Object.hasOwn(vwSvc.MODES,mode)) throw Error('请选择有效的取材档位');
       if (payload.expectedHash && payload.expectedHash !== vwSvc.worldFingerprint(prev)) throw Error('视觉世界已变更，请重新读取');
+      const blueprintSvc = require('../../services/teaching-plan-contract.service');
+      const blueprintArt = blueprintSvc.latestBlueprint(arts);
+      const blueprint = blueprintArt && !blueprintArt.dirty && require('../../v2/contracts').isArtifactConfirmed(blueprintArt) ? blueprintArt.content?.teachingPlan : null;
       const savePreview = async (candidate) => {
         if (await event?.__job?.isCancelled?.()) throw Error('任务已取消，原库保留');
         try {
-          if (candidate.effectiveMode !== 'analogy' || payload.retrySample) candidate.sample = await require('../../services/visual-world-sample.service').generateSample({db,notebook,candidate,references:refs,
+          if (candidate.effectiveMode === 'course' || payload.retrySample) candidate.sample = await require('../../services/visual-world-sample.service').generateSample({db,notebook,candidate,sampleTerm:payload.sampleTerm,references:refs,
             onProgress:async text => event?.__job?.setProgress?.({text})});
           delete candidate.sampleError;
         } catch (error) {
@@ -495,15 +503,20 @@ function register(ipcMain, getDeps) {
         await event?.__job?.setProgress?.({text:candidate.sampleError ? '配图建议已保存，可单独重试示例图' : candidate.sample ? '示例图已就绪，请预览后确认' : '请先核对类比方案，再生成示例图'});
         return {success:true,data:{candidate,draft,visualWorld:prev,effectiveMode:vwSvc.effectiveMode(prev),applied:false}};
       };
-      if (payload.retrySample) {
-        const prior = wf?.visualWorldCandidate;
+      if (payload.retrySample || payload.supplementTerm) {
+        const prior = vwSvc.repairCandidate(wf?.visualWorldCandidate,blueprint);
         if (!prior || prior.id !== payload.candidateId || prior.baseHash !== vwSvc.worldFingerprint(prev) || prior.visualWorld.mode !== mode || prior.teacherNotes !== teacherNotes) throw Error('候选或取材要求已变更，请重新提炼');
-        if (prior.sample?.id) return {success:true,data:{candidate:prior,visualWorld:prev,effectiveMode:vwSvc.effectiveMode(prev),applied:false}};
+        if (payload.supplementTerm) {
+          if (!['balanced','analogy'].includes(prior.effectiveMode) || payload.retrySample) throw Error('请选择类比取材档位');
+          const anchor = await vwSvc.proposeAnalogy(await createAiClient(payload,'visual_world'),prior,payload.supplementTerm,notebook);
+          const review = await savePreview({...prior,visualWorld:{...prior.visualWorld,anchors:[...prior.visualWorld.anchors,anchor]}});
+          review.data.selectedTerm = anchor.term;
+          return review;
+        }
+        if (prior.effectiveMode !== 'course' && !prior.visualWorld.anchors.some(a => a.term===payload.sampleTerm && (prior.effectiveMode!=='analogy' || a.grounding==='association'))) throw Error('请先选择要生成样图的方案');
+        if (prior.sample?.id && (!payload.sampleTerm || prior.sample.term===payload.sampleTerm)) return {success:true,data:{candidate:prior,visualWorld:prev,effectiveMode:vwSvc.effectiveMode(prev),applied:false}};
         return await savePreview({...prior});
       }
-      const blueprintSvc = require('../../services/teaching-plan-contract.service');
-      const blueprintArt = blueprintSvc.latestBlueprint(arts);
-      const blueprint = blueprintArt && !blueprintArt.dirty && require('../../v2/contracts').isArtifactConfirmed(blueprintArt) ? blueprintArt.content?.teachingPlan : null;
       await event?.__job?.setProgress?.({ text: '正在跨素材推理课程视觉锚点，原库保留，结果将先供审阅' });
       const aiClient = await createAiClient(payload, 'visual_world');
       const ai = await vwSvc.extractWithAi({ aiClient, notebook, mode, teacherNotes, blueprint, courseContext: ctxArt && ctxArt.content, designs, refSubjects, onProgress: async ({group,groups}) => { if (await event?.__job?.isCancelled?.()) throw new Error('任务已取消，原库保留'); await event?.__job?.setProgress?.({ text: `视觉推理第${group}/${groups}组；全部成功后供审阅，原库保留` }); } });

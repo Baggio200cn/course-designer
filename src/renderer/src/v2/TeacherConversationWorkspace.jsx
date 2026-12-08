@@ -174,6 +174,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
   const [selected, setSelected] = useState(null);
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState('');
+  const [readError, setReadError] = useState('');
   const [exerciseTurn, setExerciseTurn] = useState(null);
   const [selectedSources, setSelectedSources] = useState([]);
   const [readingPanel, setReadingPanel] = useState(null);
@@ -225,8 +226,8 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
       try {
         const r = await api.getTeacherConversationV2({ notebookId, phase });
         if (!r?.success) throw Error(r?.error || '对话暂未读取，请刷新。');
-        if (alive) { setState(r.data); setError(''); }
-      } catch (e) { if (alive) setError(e.message); }
+        if (alive) { setState(r.data); setReadError(''); }
+      } catch (e) { if (alive) setReadError(e.message); }
     };
     refresh();
     const timer = working || busy === 'send' ? setInterval(refresh, 3000) : null;
@@ -294,7 +295,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
         {busy === 'send' && message.trim() && latest?.message !== message && <p className="teacher-bubble">{message}</p>}
         {(busy === 'send' || working) && <p role="status" className="assistant-bubble">{screenshot.reading ? '正在识别截图…' : latest?.progress || (current ? '正在处理这轮，右侧保留上一份交付。' : '正在处理这轮…')}</p>}
       </div>
-      {error && <p role="alert" className="yk-conversation-error">{error}</p>}
+      {(error || readError) && <p role="alert" className="yk-conversation-error">{error || readError}</p>}
       {dialogue.panel}
       <form className="yk-conversation-compose" onSubmit={event => { event.preventDefault(); send(message, null, true); }}>
         <textarea aria-label="给助手的消息" value={message} maxLength={1800} onPaste={busy ? undefined : screenshot.paste} onChange={event => setMessage(event.target.value)}

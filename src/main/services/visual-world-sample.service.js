@@ -5,7 +5,7 @@ const sharp = require('sharp');
 const { ImageGeneratorService } = require('./image-generator.service');
 const { app } = require('../host/electron');
 
-async function generateSample({ db, notebook, candidate, references = [], onProgress, imageGenerator }) {
+async function generateSample({ db, notebook, candidate, sampleTerm, references = [], onProgress, imageGenerator }) {
   const { anchors, mode } = candidate.visualWorld;
   const effective = candidate.effectiveMode;
   const grounded = anchors.filter(a => a.enabled !== false && a.knowledgePoint && a.evidence && a.why);
@@ -13,7 +13,7 @@ async function generateSample({ db, notebook, candidate, references = [], onProg
   const grounding = effective === 'course' ? 'direct' : 'association';
   const analogy = grounded.find(a => a.grounding === 'association' && a.mapping?.trim() && a.limitation?.trim());
   if (effective === 'analogy' && !analogy) throw new Error('没有完整的类比方案，请重新提炼对应关系和类比边界。');
-  const anchor = grounding === 'association' && analogy ? analogy : grounded.find(a=>a.grounding==='direct');
+  const anchor = sampleTerm ? grounded.find(a=>a.term===sampleTerm && (effective!=='analogy' || a.grounding==='association' && a.mapping && a.limitation)) : grounding === 'association' && analogy ? analogy : grounded.find(a=>a.grounding==='direct');
   if (!anchor) throw new Error('没有带知识点和原文依据的候选可用于示例图');
   const style = references.find(r => r.confirmed && r.purpose === 'imageStyle' && r.imageUse !== 'flowchart');
   const prompt = [
@@ -21,6 +21,7 @@ async function generateSample({ db, notebook, candidate, references = [], onProg
     '课程：' + notebook.name,
     '知识点：' + anchor.knowledgePoint,
     '画面主体：' + anchor.term,
+    anchor.scene || '',
     '说明目的：' + anchor.why,
     '教学依据：' + anchor.evidence,
     anchor.grounding === 'association' ? '类比关系：' + anchor.mapping + '。适用边界：' + anchor.limitation : '根据教学依据直接展示主体，保留真实对象之间的关系。',
