@@ -81,6 +81,9 @@ function buildPreparation({ notebook, artifacts, lessonNumber, speechOptions, so
   const design = latest(artifacts, 'design_doc', lessonNumber);
   const pages = list(ppt?.content?.pptPages).length ? ppt.content.pptPages : list(ppt?.content?.pages);
   const plan=materialPlan(notebook,artifacts,lessonNumber), materials=plan.materials;
+  const pptVersion = hash([ppt?.id,require('./product-lineage.service').withoutReceipts(ppt?.content)]);
+  const supplements = list(artifacts).filter(a => a.type === 'lecture_page_source' && a.status !== 'deleted' &&
+    getArtifactLessonNumber(a) === Number(lessonNumber) && a.content?.pptVersion === pptVersion);
   const blocking = [];
   const lectureContext = require('./lecture-context.service');
   let blueprint;
@@ -90,12 +93,17 @@ function buildPreparation({ notebook, artifacts, lessonNumber, speechOptions, so
   if (!ppt || !pages.length) blocking.push('本节还没有课件，请先生成并确认本节课件。');
   else if (!isArtifactConfirmed(ppt) || ppt.dirty) blocking.push('本节课件尚未确认或上游已变，请先审阅并重新确认课件。');
   if (!design || !isArtifactConfirmed(design) || design.dirty) blocking.push('本节教学设计尚未确认或需要复核。');
-  if (!materials.some(m=>library.deriveTags(m).includes('content'))) blocking.push('本节缺少“讲内容”素材，请上传教材正文、操作说明或经核对的链接正文，并标记“讲内容”。');
+  if (!materials.some(m=>library.deriveTags(m).includes('content')) && !supplements.some(a=>a.content.role==='content')) blocking.push('本节缺少“讲内容”素材，请上传教材正文、操作说明或经核对的链接正文，并标记“讲内容”。');
   const outline = pages.map((p, i) => {
     const rawContent = p.keyContent || p.bullets;
     const content = (Array.isArray(rawContent) ? rawContent : rawContent ? [rawContent] : []).map(text).filter(Boolean);
     const hits = retrievedPages ? retrievedPages[i] || {} : Object.fromEntries(Object.keys(ROLES).map(role=>[role,retrieval.retrieveForLesson(materialsForRole(materials,role), pageQuery(p, 0), pageOptions(pages.length,role))]));
-    const sources = collectSources(hits,materials), hasKnowledge=sources.some(s=>s.roles.includes('content'));
+    const sources = collectSources(hits,materials);
+    for (const {content:source} of supplements.filter(a=>a.content.pageNumber === (Number(p.pageNumber) || i+1))) {
+      sources.push({source:source.name,index:1,text:source.text,roles:[source.role],sourceDeclaration:source.url || source.name,
+        evidenceNature:source.nature + '。教师选定用途：' + source.use});
+    }
+    const hasKnowledge = sources.some(s=>s.roles.includes('content'));
     return { pageNumber: Number(p.pageNumber) || i + 1, title: text(p.title) || `第${i+1}页`, content,
       speakingPlan: '结合全篇，首次实质讲解的术语、概念或方法用白话和有出处的例子讲清；前文已解释的只简短承接，不重复定义、步骤和类比。本页展开新应用、条件或易错点，再衔接下一页。',
       sources, retrievalMode:Object.values(hits).some(h=>h.receipt?.mode==='hybrid')?'hybrid':'keyword', status: hasKnowledge ? 'retrieved' : 'missing',
@@ -128,8 +136,11 @@ function buildPreparation({ notebook, artifacts, lessonNumber, speechOptions, so
     dependencies: hash(plan.dependencies.map(d => JSON.stringify(d)).sort()),
     warnings: hash(plan.warnings.map(w => JSON.stringify(w)).sort()),
   };
+  if (supplements.length) sourceVersions.lectureSources = hash(supplements.map(a=>[a.id,a.content]).sort((a,b)=>a[0]-b[0]));
   const sourceFingerprint = hash(sourceVersions);
-  return { lessonNumber:Number(lessonNumber), sourceFingerprint, sourceVersions, evidenceFingerprint, legacySourceFingerprint, speechBudget, lineage, pptArtifactId:ppt?.id || null, materialCount:materials.length, materialRoles:Object.fromEntries(Object.keys(ROLES).map(r=>[r,materials.filter(m=>library.deriveTags(m).includes(r)).length])), dependencies:plan.dependencies,sourceWarnings:plan.warnings, blocking, outline,
+  const approval = latest(artifacts,'lecture_framework_approval',lessonNumber)?.content;
+  const approvedFramework = approval?.fingerprint === sourceFingerprint ? approval : null;
+  return { lessonNumber:Number(lessonNumber), pptVersion, approvedFramework, sourceFingerprint, sourceVersions, evidenceFingerprint, legacySourceFingerprint, speechBudget, lineage, pptArtifactId:ppt?.id || null, materialCount:materials.length, materialRoles:Object.fromEntries(Object.keys(ROLES).map(r=>[r,materials.filter(m=>library.deriveTags(m).includes(r)).length])), dependencies:plan.dependencies,sourceWarnings:plan.warnings, blocking, outline,
     gaps:outline.filter(p => p.status === 'missing'), note:'段落命中仅表示检索到候选依据，不代表知识正确性已通过。未命中页必须补料或在草稿保留待补说明。' };
 }
 function pageQuery(page, lessonNumber) {

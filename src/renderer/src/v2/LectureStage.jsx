@@ -939,6 +939,7 @@ export default function LectureStage({
       }}
       onTurn={(mode, instruction, history) => { setFinalizeTip(null); return wbChatPatch(instruction, history, mode); }}
       onConfirm={onConfirm} onExport={onExportWord}
+      preparationPanel={<details><summary>参考素材</summary><LecturePreparationPanel api={api} notebookId={selectedNotebookId} lessonNumber={number} disabled={busy||genBusy} onPrepared={setLecturePreparation}/></details>}
       recovery={<RetainedLectures api={api} notebookId={selectedNotebookId} lessonNumber={number} revision={artifactRevision + ':' + reviewToken}/>}
     />;
   }

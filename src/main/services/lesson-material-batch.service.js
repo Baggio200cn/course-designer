@@ -51,7 +51,22 @@ async function overview(db, notebookId) {
   if (!notebook) throw Error('课程不存在或无权访问');
   const schedule = await scheduleRows(db, notebookId);
   const artifacts = await db.listArtifacts({ notebookId });
-  return makeRows(schedule,artifacts,notebook);
+  const rows = makeRows(schedule,artifacts,notebook);
+  const prep=require('./lecture-preparation.service');
+  for(const row of rows) {
+    const cell=row.cells.find(c=>c.stage==='lecture' && c.state==='ready');
+    if(!cell)continue;
+    const approval=prep.latest(artifacts,'lecture_framework_approval',row.lessonNumber);
+    if(approval) {
+      const loaded=await prep.load(db,notebookId,row.lessonNumber,{snapshotOnly:true});
+      if(loaded.preparation.approvedFramework && !loaded.preparation.blocking.length) {
+        cell.sourceVersion=JSON.stringify([cell.sourceVersion,approval.id,approval.content.fingerprint]);
+        continue;
+      }
+    }
+    cell.state='waiting';cell.reason='请在本节讲稿的「参考素材」核对逐页依据并确认框架';
+  }
+  return rows;
 }
 function select(rows, selection) {
   if (!Array.isArray(selection) || !selection.length || selection.length>1000) throw Error('请选择1至1000个制作项');

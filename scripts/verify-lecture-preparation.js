@@ -8,7 +8,7 @@ const nb={id:1,name:'测试课程',minutesPerHour:60,courseMaterials:[
 const arts=[{id:21,type:'ppt_outline',stage:'ppt',status:'confirmed',confirmed:true,metadata:{lessonNumber:2},content:{pptPages:[{pageNumber:1,title:'模型选型',keyContent:['固定测试输入']},{pageNumber:2,title:'误差分析',keyContent:['偶然波动']},{pageNumber:3,title:'量子隧穿',keyContent:['量子隧穿']}]}},{id:22,type:'design_doc',stage:'design',status:'confirmed',confirmed:true,metadata:{lessonNumber:2},content:{keyPoints:['模型选型'],inClass:{phases:[{phase:'讲解与讨论',duration:'120 分钟'}]}}}];
 assert.equal(prep.latest([...arts,{...arts[0],id:20,updatedAt:'2099-01-01'}],'ppt_outline',2).id,21);
 assert.equal(prep.prepare({notebook:nb,artifacts:arts.map(a=>a.type==='ppt_outline'?{...a,content:{pptPages:[{title:'模型选型',keyContent:'固定测试输入'}]}}:a),lessonNumber:2}).outline[0].content[0],'固定测试输入');
-const p=prep.prepare({notebook:nb,artifacts:arts,lessonNumber:2});
+let p=prep.prepare({notebook:nb,artifacts:arts,lessonNumber:2});
 assert.equal(prep.prepare({notebook:structuredClone(nb),artifacts:structuredClone(arts),lessonNumber:2}).sourceFingerprint,p.sourceFingerprint,'identical persisted inputs produce an identical fingerprint');
 assert.notEqual(prep.prepare({notebook:nb,artifacts:arts.map(a=>({...a,id:a.id+100})),lessonNumber:2}).sourceFingerprint,p.sourceFingerprint,'replacing upstream artifact versions must change provenance even when their text matches');
 assert.equal(p.blocking.length,0);assert.equal(p.materialCount,1);assert.deepEqual(p.outline.map(x=>x.pageNumber),[1,2,3]);assert.equal(p.gaps.length,1);assert.equal(p.gaps[0].title,'量子隧穿');assert(!/STYLE_ONLY|OTHER_LESSON/.test(prep.render(p)));assert(prep.render(p).includes('待补素材'));
@@ -32,7 +32,11 @@ const wx=require('../src/main/services/web-extractor.service'),oldExtract=wx.ext
 (async()=>{
  const preview=await handlers['v2:lectureAddSource']({}, {notebookId:1,lessonNumber:2,action:'parse',url:'https://example.com/doc'});assert(preview.success);assert.equal(writes,0);
  assert.equal((await handlers['v2:lectureAddSource']({}, {notebookId:1,lessonNumber:2,action:'save',text:'资料'})).success,false);
- assert((await handlers['v2:lectureAddSource']({}, {notebookId:1,lessonNumber:2,action:'save',text:'补充素材',name:'教材',teacherReviewed:true})).success);assert.equal(saved.courseMaterials.at(-1).fileName,'第2课-教材');assert.deepEqual(saved.courseMaterials.at(-1).tags,['content']);wx.extractPublicFromUrl=oldExtract;
+ const candidateSource={pptVersion:p.pptVersion,pageNumber:3,name:'教材',text:'补充素材：核对教材定义。',url:'',role:'content',nature:'已核对真实来源',use:'补充第三页定义'};
+ db.getArtifactById=async id=>id===18?{id,notebookId:1,type:'lecture_source_candidate',metadata:{lessonNumber:2},content:{source:candidateSource}}:null;
+ const adopted = await handlers['v2:lectureAddSource']({}, {notebookId:1,lessonNumber:2,action:'save',candidateId:18,text:'补充素材：核对教材定义。',name:'教材',teacherReviewed:true,pptVersion:p.pptVersion,pageNumber:3,use:'补充第三页定义',role:'content',nature:'已核对真实来源'});
+ assert(adopted.success,adopted.error);assert.equal(saved.type,'lecture_page_source');assert.equal(writes,0); const localSource={...saved,id:23};
+ wx.extractPublicFromUrl=oldExtract;
  // Exercise the actual generation handler, without network or payment.
  const pc=require('../src/main/api/provider-config'),sel=require('../src/main/api/provider-selection');let calls=[],duringCall=null,revisionMock=null;
  pc.resolveProviderConfig=async()=>({});pc.createAiClientByConfig=()=>revisionMock || ({chatJson:async args=>{calls.push(args);if(duringCall)duringCall();return '# 测试课程 · 第 2 节 · 模型选型 · 课堂讲稿\n## 一、模型选型\n'+ '我去年参与过某公司项目。'+'先固定输入再比较结果。'.repeat(40)+'\n## 二、误差分析\n偶然波动与系统偏差需要区分。\n## 三、量子隧穿\n【待补素材】请补充相关教材。\n## 小结\n比较前先核对输入。\n## 思考题\n为何固定输入？';}});sel.selectedProvider=async()=> 'moma';
@@ -69,6 +73,13 @@ const wx=require('../src/main/services/web-extractor.service'),oldExtract=wx.ext
  let retrievedAfterGeneration=0;
  duringCall=()=>{retrieval.retrieveForLessonAsync=async()=>{retrievedAfterGeneration++;throw Error('secondary retrieval unavailable');};};
  retrieval.retrieveForLessonAsync=retrieveBeforePreflight;
+ const beforeApproval=await handlers['v2:lessonGenerateDraft']({}, {notebookId:1,lessonMeta:{lessonNumber:2,theoryHours:1,practiceHours:1,topic:'模型选型'}});
+ assert.equal(beforeApproval.success,false);assert.equal(calls.length,0);
+ arts.push(localSource);
+ p=await prep.prepareAsync({notebook:nb,artifacts:arts,lessonNumber:2});
+ assert.equal(p.gaps.length,0);assert.equal(p.outline[2].sources.at(-1).text,localSource.content.text);
+ const approval=await handlers['v2:lectureAddSource']({}, {notebookId:1,lessonNumber:2,action:'confirmFramework',fingerprint:p.sourceFingerprint,evidenceFingerprint:p.evidenceFingerprint,notes:frameworkNotes});
+ assert(approval.success,approval.error);arts.push({...saved,id:24});
  const result=await handlers['v2:lessonGenerateDraft']({}, {notebookId:1,lessonMeta:{lessonNumber:2,theoryHours:1,practiceHours:1,topic:'模型选型'},preparationFingerprint:p.sourceFingerprint,speechOptions,frameworkNotes});
  assert.equal(retrievedAfterGeneration,0,'saving the generated text must never repeat semantic retrieval');
  duringCall=null;
@@ -98,7 +109,7 @@ const wx=require('../src/main/services/web-extractor.service'),oldExtract=wx.ext
  const ui=fs.readFileSync(path.join(__dirname,'../src/renderer/src/v2/LectureStage.jsx'),'utf8');
  const callback=ui.match(/const wbChatPatch = (async \(instruction,[^)]*\) => \{[\s\S]*?\n  \});/)[1];
  let uiSaved,uiForm;
- const wbPatch=new Function('lessonForm','currentLessonId','selectedNotebookId','api','setLessonForm','setFormStamp','autoSaveDraft','selectionRef','preferredLessonNumber',`return (${callback});`)({finalScript:result.data.finalScript,lessonNumber:2},99,1,{lessonChatPatchV2:async()=>patch},v=>{uiForm=v},()=>{},async v=>{uiSaved=v;return {success:true}}, {current:{notebookId:1,lessonNumber:2}},2);
+ const wbPatch=new Function('lessonForm','currentLessonId','selectedNotebookId','api','setLessonForm','setFormStamp','autoSaveDraft','selectionRef','preferredLessonNumber',`return (${callback});`)({finalScript:result.data.finalScript,lessonNumber:2},99,1,{lessonChatPatchV2:async()=>patch,lessonGetV2:async()=>({success:true,data:{lesson:{id:99,content:{finalScript:uiSaved.finalScript}}}})},v=>{uiForm=v},()=>{},async v=>{uiSaved=v;return {success:true}}, {current:{notebookId:1,lessonNumber:2}},2);
  await wbPatch('只改首段');assert.equal(uiForm.finalScript,patch.data.newScript);assert.deepEqual(uiSaved.qualityMeta,patch.data.qualityMeta,'workbench patch must save returned quality metadata');
  const question=await handlers['v2:lessonChatPatch']({}, {notebookId:1,lessonMeta:{lessonNumber:2},sourceBinding:context.bindingFor(generated),currentScript:generated.content.finalScript,instruction:'刚才的例子适合吗？',mode:'question',history:[{role:'assistant', text:'我们正在讨论最后的例子'}]});
  assert(question.success,question.error);assert.equal(typeof question.data.reply,'string');assert(!question.data.newScript);
@@ -239,7 +250,7 @@ const wx=require('../src/main/services/web-extractor.service'),oldExtract=wx.ext
  assert.equal(staleSource.code,'LECTURE_SOURCE_CHANGED');
  assert.equal(staleSource.noRetry,true);
  assert.equal(staleSource.data.recoveryCandidateId,candidateRows[1].id);
- assert.deepEqual(staleSource.data.changedSources,['课件']);
+ assert.deepEqual(staleSource.data.changedSources,['本节补充素材','课件']);
  assert.equal(candidateRows[1].confirmed,false);
  assert(candidateRows[1].content.finalScript.includes('模型选型'));
  assert(candidateRows[1].metadata.lecturePreparation.lineage.evidence.length);

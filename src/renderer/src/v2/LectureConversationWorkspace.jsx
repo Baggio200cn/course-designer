@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import './lecture-conversation-workspace.css';
 
 export default function LectureConversationWorkspace({ api,notebookId,lessonNumber,title, script, confirmed, busy, loading, canConfirm,
-  canGenerate, onGenerate, onTurn, onConfirm, onExport, quality, message, recovery, renderScript }) {
+  canGenerate, onGenerate, onTurn, onConfirm, onExport, quality, message, recovery, preparationPanel, renderScript }) {
   const [turns, setTurns] = useState([]);
   const [input, setInput] = useState('');
   const [working, setWorking] = useState('');
@@ -73,6 +73,7 @@ export default function LectureConversationWorkspace({ api,notebookId,lessonNumb
         </article>
         {concerns.length > 0 && <details><summary>审阅提醒（{concerns.length}）</summary>
           <ul>{concerns.map((issue,index) => <li key={index}>{typeof issue === 'string' ? issue : issue.detail || issue.message || issue.title || '请核对本节内容'}</li>)}</ul></details>}
+        {preparationPanel}
         {recovery}
       </section>
     </div>

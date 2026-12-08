@@ -67,7 +67,7 @@ export default function LessonBatchMatrix({api,notebookId,rows=[],onOpenReferenc
   };
   return <section className="cf-material-matrix" aria-label="批量制作课次材料">
     <h3>选择课次和材料</h3>
-    {onOpenReferences && <button type="button" onClick={onOpenReferences}>选择学校版式参考（可选）</button>}
+    {onOpenReferences && <><button type="button" onClick={() => onOpenReferences('style')}>参考 PPT（可选）</button><button type="button" onClick={() => onOpenReferences('imageStyle')}>参考图片（可选）</button></>}
     <p>课件先按本节已确认的教学设计生成文字稿，可逐页预览和修改。学校版式模板可选；配图在确认方案、审过样图后单独制作。教学视频生成制作任务包。</p>
     {error && <p role="alert">{error}</p>}
     {data?.runId && <div><p role="status">任务 #{data.runId} · {runLabel[data.status]||data.status} · 已完成 {data.counts?.completed||0}/{data.total} 项
@@ -84,7 +84,7 @@ export default function LessonBatchMatrix({api,notebookId,rows=[],onOpenReferenc
           <button type="button" onClick={()=>onOpenCourseware(c.lessonNumber,'edit')}>修改文稿</button>
           <button type="button" onClick={()=>onOpenCourseware(c.lessonNumber,'visual')}>审样与配图</button>
         </div>}
-        {c.stage==='lecture' && ['draft','confirmed'].includes(c.state) && onOpenLecture && <div className="flow-material-actions">
+        {c.stage==='lecture' && (['draft','confirmed'].includes(c.state) || c.reason?.includes('参考素材')) && onOpenLecture && <div className="flow-material-actions">
           <button type="button" onClick={()=>onOpenLecture(c.lessonNumber)}>打开讲稿</button>
         </div>}
         {c.stage==='quiz' && ['draft','confirmed'].includes(c.state) && onOpenQuiz && <div className="flow-material-actions">

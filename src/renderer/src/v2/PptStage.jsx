@@ -247,6 +247,7 @@ function fileToBase64(file) {
 }
 export default function PptStage({
   referenceFinish, onReferenceReturn,
+  visualReferenceTab = null,
   refsMode = 'all',              // 2026-09-08 老师选①：'all' 旧壳原样 / 'only' 只显示参考借鉴区（课程 → 课件参考）/ 'hide' 节级页签不显示
   pptState,
   setPptState,
@@ -392,7 +393,8 @@ export default function PptStage({
           const old = draft.tabs?.[key];
           if (old) tabs[key] = {_pasteRef:String(old._pasteRef || ''),_editingRid:old._editingRid || null,_referenceEditDraft:old._referenceEditDraft || null};
         }
-        setPptState(prev => ({...prev,_refTab:draft.tab,_referenceTabDrafts:tabs,...tabs[draft.tab]}));
+        const tab = visualReferenceTab || draft.tab;
+        setPptState(prev => ({...prev,_refTab:tab,_referenceTabDrafts:tabs,_editingRid:null,_pasteRef:'',_referenceEditDraft:null,...tabs[tab]}));
       }
       setEditorDraftReady(true);
     }).catch(err => { if (active) setPptState(prev => ({...prev,_referenceSaveStatus:err.message})); });
@@ -599,8 +601,11 @@ export default function PptStage({
   //   出现在按节操作语境里是双重混淆（老师误以为要对 67 页做操作）
   const statPages    = viewLessonNumber ? visiblePages : pages;
   const totalCount   = statPages.length;
-  const doneCount    = statPages.filter(p => !p.needImage || Boolean(p.imagePath || p.imageUrl)).length;
-  const missingCount = totalCount - doneCount;
+  const imageCounts = statPages.reduce((counts, page) => {
+    const status = visualReview.imageStatus(page);
+    counts[status] = (counts[status] || 0) + 1;
+    return counts;
+  }, {});
 
   // 进入单页编辑
   const enterEdit = (pageId) => {
@@ -1128,8 +1133,9 @@ export default function PptStage({
             {/* 2026-08-12：数字必须带语境——按节视图数当前节，总览态标明"全部节合计" */}
             {viewLessonNumber ? `第${viewLessonNumber}节 ` : `全部已生成节合计 `}
             {totalCount} 页
-            <span style={{ color: '#16a34a', marginLeft: 8 }}>{doneCount} 已配图</span>
-            {missingCount > 0 && <span style={{ color: '#f59e0b', marginLeft: 8 }}>{missingCount} 待配图</span>}
+            {['已配图', '结构图或表格', '无需配图', '待审配图方案', '待生成'].map(status =>
+              (status === '已配图' || imageCounts[status]) ? <span key={status} style={{ marginLeft: 8 }}>{imageCounts[status] || 0} {status}</span> : null
+            )}
           </span>
         )}
         {/* 助手状态/完成横幅已上移到 renderStatusBar（常驻条），此处不再重复 */}
@@ -1432,7 +1438,7 @@ export default function PptStage({
           {viewSwitch}
           <div style={{ flex: 1, minHeight: 'min(70vh, 560px)', overflowY: 'auto', padding: 20, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12, alignContent: 'start' }}>
             {visiblePages.map(page => {
-              const hasImg = Boolean(page.imagePath || page.imageUrl);
+              const imageStatus = visualReview.imageStatus(page);
               const keyPoints = Array.isArray(page.keyContent)
                 ? page.keyContent.filter(Boolean).slice(0, 5)
                 : String(page.keyContent || '').split('\n').filter(Boolean).slice(0, 5);
@@ -1457,9 +1463,7 @@ export default function PptStage({
                     <span style={{ color: '#64748B' }}>{page.pageType || '内容页'}</span>
                     {page.layoutType ? <span style={{ background: '#F1F5F9', color: '#475569', padding: '2px 6px', borderRadius: 3, fontSize: 10 }}>{page.layoutType}</span> : null}
                     <span style={{ marginLeft: 'auto' }}>
-                      {hasImg ? <span style={{ color: '#16A34A', fontSize: 11 }}>✓ 已配图</span>
-                              : page.needImage ? <span style={{ color: '#F59E0B', fontSize: 11 }}>⏳ 待配图</span>
-                              : <span style={{ color: '#94A3B8', fontSize: 11 }}>无需配图</span>}
+                      <span>{imageStatus}</span>
                     </span>
                   </div>
                   {/* 标题 */}
@@ -1500,7 +1504,7 @@ export default function PptStage({
               </thead>
               <tbody>
                 {visiblePages.map(page => {
-                  const hasImg = Boolean(page.imagePath || page.imageUrl);
+                  const imageStatus = visualReview.imageStatus(page);
                   const ptCount = Array.isArray(page.keyContent) ? page.keyContent.filter(Boolean).length : (page.keyContent || '').split('\n').filter(Boolean).length;
                   return (
                     <tr
@@ -1519,9 +1523,7 @@ export default function PptStage({
                       <td style={{ padding: '8px 10px', color: '#475569', fontSize: 12 }}>{ptCount} 条</td>
                       <td style={{ padding: '8px 10px' }}>{page.layoutType ? <span style={{ background: '#F1F5F9', color: '#475569', padding: '2px 6px', borderRadius: 3, fontSize: 10 }}>{page.layoutType}</span> : <span style={{ color: '#CBD5E1' }}>—</span>}</td>
                       <td style={{ padding: '8px 10px', fontSize: 12 }}>
-                        {hasImg ? <span style={{ color: '#16A34A' }}>✓</span>
-                                : page.needImage ? <span style={{ color: '#F59E0B' }}>⏳</span>
-                                : <span style={{ color: '#94A3B8' }}>—</span>}
+                        {imageStatus}
                       </td>
                     </tr>
                   );
@@ -1541,7 +1543,7 @@ export default function PptStage({
         {viewSwitch}
         <div className="ppt-grid">
           {visiblePages.map(page => {
-            const hasImg = Boolean(page.imagePath || page.imageUrl);
+            const imageStatus = visualReview.imageStatus(page);
             return (
               <button
                 key={page.id}
@@ -1557,11 +1559,7 @@ export default function PptStage({
                   <span className="ppt-thumb-title">P{page.pageNumber} · {page.title || '未命名'}</span>
                   <span className="ppt-thumb-meta">
                     {page.pageType || '内容页'}
-                    {hasImg
-                      ? <span className="ppt-badge ppt-badge-done">✓ 已配图</span>
-                      : page.needImage
-                        ? <span className="ppt-badge ppt-badge-pending">待配图</span>
-                        : null}
+                    <span className="ppt-badge">{imageStatus}</span>
                   </span>
                 </div>
               </button>
@@ -2200,7 +2198,7 @@ export default function PptStage({
     const refTab = pptState._refTab || 'style';
     const currentPurpose = refTab;
     const tabRefs = refTab === 'style' ? styleRefs : refTab === 'content' ? contentRefs : imageRefs;
-    const confirmedCount = refs.filter(r => r.confirmed).length;
+    const confirmedCount = refs.filter(r => r.confirmed && (!visualReferenceTab || ['style','imageStyle'].includes(r.purpose))).length;
 
     const tabMeta = {
       style:      { color: '#1E40AF', bg: '#DBEAFE', line: '#2563EB', label: '🎨 风格参考', tip: '传一份你喜欢的示例 PPT / 设计案例，AI 学版面布局、文字详略、配色，但绝不抄文字内容' },
@@ -2220,7 +2218,7 @@ export default function PptStage({
         {/* 2026-08-10 老师四问审计：参考图传了但没确认→生成时被静默忽略，老师以为"模仿权重低"。
             未确认的参考必须显性亮出来，不许静默。 */}
         {(() => {
-          const pending = (pptState.externalReferences || []).filter((r) => !r.confirmed);
+          const pending = (pptState.externalReferences || []).filter((r) => !r.confirmed && (!visualReferenceTab || ['style','imageStyle'].includes(r.purpose)));
           return pending.length ? (
             <div data-testid="ppt-refs-pending" style={{
               margin: '0 0 10px', padding: '8px 12px', borderRadius: 6, fontSize: 13,
@@ -2235,7 +2233,7 @@ export default function PptStage({
 
         {/* tab 切换 */}
         <div style={{ display: 'flex', gap: 4, marginBottom: 10, borderBottom: '1px solid #E2E8F0' }}>
-          {['style', 'content', 'imageStyle'].map((t) => (
+          {(visualReferenceTab ? ['style','imageStyle'] : ['style', 'content', 'imageStyle']).map((t) => (
             <button
               key={t}
               data-testid={`ppt-reftab-${t}`}
@@ -2261,7 +2259,7 @@ export default function PptStage({
                 const list = t === 'style' ? styleRefs : t === 'content' ? contentRefs : imageRefs;
                 const c = list.filter((r) => r.confirmed).length;
                 const pend = list.length - c;
-                return `${tabMeta[t].label}（已确认 ${c}${pend > 0 ? ` · ${pend} 份待确认` : ''}）`;
+                return `${visualReferenceTab ? (t === "style" ? "参考 PPT" : "参考图片") : tabMeta[t].label}（已确认 ${c}${pend > 0 ? ` · ${pend} 份待确认` : ''}）`;
               })()}</button>
           ))}
         </div>
@@ -2353,7 +2351,7 @@ export default function PptStage({
                   )}
                 </div>
               ))}
-              <div style={{ marginTop: 4, fontSize: 11.5, color: '#64748B' }}>用途标错了？{tagHint}已选成{REF_PURPOSE_LABEL[refTab]}的，也可以在下方列表里点「改为：{REF_PURPOSE_LABEL[otherTab]}」。</div>
+              <div hidden={Boolean(visualReferenceTab)} style={{ marginTop: 4, fontSize: 11.5, color: '#64748B' }}>用途标错了？{tagHint}已选成{REF_PURPOSE_LABEL[refTab]}的，也可以在下方列表里点「改为：{REF_PURPOSE_LABEL[otherTab]}」。</div>
             </div>
           );
         })()}
@@ -2519,7 +2517,7 @@ export default function PptStage({
                       </button>
                     ) : null}
                     {/* 2026-09-30 改用途（草稿 / 已确认都可）：风格参考 ⇄ 内容素材；配图风格是图片，不参与文本互转 */}
-                    {r.kind !== 'image' && ['style', 'content'].includes(r.purpose || 'content') ? (() => {
+                    {!visualReferenceTab && r.kind !== 'image' && ['style', 'content'].includes(r.purpose || 'content') ? (() => {
                       const to = (r.purpose || 'content') === 'style' ? 'content' : 'style';
                       return (
                         <button className="v2-btn v2-btn-xs" data-testid={`ppt-ref-purpose-to-${to}`} disabled={r.status === 'analyzing'}
