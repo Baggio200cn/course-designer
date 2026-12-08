@@ -46,6 +46,7 @@ function normalizeWorld(vw) {
     const key = norm(term); if (!key || seen.has(key)) continue; seen.add(key);
     anchors.push({ term, kind: KINDS.includes(a && a.kind) ? a.kind : '实物', realm: REALMS.includes(a && a.realm) ? a.realm : 'craft', from: String((a && a.from) || 'teacher'), enabled: !(a && a.enabled === false), ...(a?.sourceId ? { sourceId: String(a.sourceId), sourceName: String(a.sourceName || ''), evidence: String(a.evidence || ''), why: String(a.why || ''), grounding: a.grounding, lessonNumbers: explicitLessons(a.lessonNumbers),
       ...(a.knowledgePoint ? {knowledgePoint:String(a.knowledgePoint).slice(0,160)} : {}),
+      ...(a.scene ? {scene:String(a.scene).slice(0,360)} : {}),
       ...(a.mapping ? {mapping:String(a.mapping).slice(0,240)} : {}),
       ...(a.limitation ? {limitation:String(a.limitation).slice(0,240)} : {}) } : {}) });
   }
@@ -130,8 +131,9 @@ function visualSources({ notebook = {}, courseContext = null, designs = [], refS
   const rows = [];
   const add = (id, name, text, lessonNumbers) => { const scope = explicitLessons(lessonNumbers, text); text = String(text || '').replace(/\s+/g, ' ').trim(); if (text) rows.push({ id, name, text, lessonNumbers: scope }); };
   add('COURSE', '课程信息', [notebook.name, notebook.description, notebook.industryScenarios, notebook.jobTargets, notebook.softwareTools].filter(Boolean).join('；'));
-  for (const lesson of blueprint?.lessons || []) {
-    add('B'+lesson.lessonNumber,'已确认课程蓝图 · 第'+lesson.lessonNumber+'节',JSON.stringify({audience:blueprint.audience,lesson}),lesson.lessonNumber);
+  for (const [i,lesson] of (blueprint?.lessons || []).entries()) {
+    const number = blueprintNumber(lesson);
+    add(number ? 'B'+number : 'B-unscoped-'+i, blueprintLabel(number), JSON.stringify({audience:blueprint.audience,lesson}), number);
   }
   for (const [i, m] of (notebook.courseMaterials || []).entries()) add(`M${i + 1}`, m.fileName || m.name || `素材${i + 1}`, m.text, m.lessonScope);
   for (const [i, c] of (courseContext?.chapters || []).entries()) add(`C${i + 1}`, c.title || c.name || `章节${i + 1}`, JSON.stringify(c));
@@ -185,14 +187,14 @@ async function extractWithAi({ aiClient, ...ctx }) {
       (!['direct', 'association'].includes(a.grounding) || !String(a.why || '').trim() || !String(a.knowledgePoint || '').trim() ? '缺知识点、取材方式或配图用途说明' : '') ||
       (mode === 'course' && a.grounding !== 'direct' ? '本课取材须有直接依据' : '') ||
       (a.grounding === 'association' && !(String(a.mapping || '').trim() && String(a.limitation || '').trim()) ? '类比缺少对应关系或适用边界' : '');
-    if (issue) { rejected.push({ term, reason: issue }); continue; }
-    accepted.push({ term, kind: a.kind, realm: a.realm, from: 'ai', sourceId: a.sourceId, sourceName: source.name, evidence, why: String(a.why).slice(0, 240), grounding: a.grounding, knowledgePoint:a.knowledgePoint, mapping:a.mapping, limitation:a.limitation, lessonNumbers: source.lessonNumbers });
+    if (issue) { rejected.push({ term, grounding:a.grounding, reason: issue }); continue; }
+    accepted.push({ term, kind: a.kind, realm: a.realm, from: 'ai', sourceId: a.sourceId, sourceName: source.name, evidence, why: String(a.why).slice(0, 240), grounding: a.grounding, knowledgePoint:a.knowledgePoint, scene:a.scene, mapping:a.mapping, limitation:a.limitation, lessonNumbers: source.lessonNumbers });
   }
   }
   const craft = accepted.filter(a => a.realm === 'craft');
   const story = accepted.filter(a => a.realm === 'story');
   const keptStory = story.slice(0, Math.floor(craft.length / 2));
-  rejected.push(...story.slice(keptStory.length).map(a => ({ term: a.term, reason: '案例世界超过三分之一' })));
+  rejected.push(...story.slice(keptStory.length).map(a => ({ term: a.term, grounding:a.grounding, reason: '案例世界超过三分之一' })));
   const anchors = normalizeWorld({ anchors: craft.concat(keptStory), source: 'ai' }).anchors;
   if (!anchors.length) throw new Error(`AI候选均未通过结构与依据检查（${rejected.length}条）；原锚点库保留`);
   if (recommendations.length) {
@@ -316,4 +318,27 @@ async function reworkStoryboard({ board, pages, vw, mode, generate, log = () => 
   return { board, receipt: final };
 }
 
-module.exports = { explicitLessons, worldForLesson, assembleVisualPrompt, worldFingerprint, visualSources, anchorCtxOf, anchorIssues, screenTeacherAnchors, looksLikePerson, MODES, KINDS, REALMS, REALM_LABEL, looksDrawable, AUTO_MIN, enabled, normalizeWorld, activeAnchors, effectiveMode, seedAnchors, buildExtractPrompt, extractWithAi, materialsDigest, classifyPage, CLASS_LABEL, renderAnchorBlock, findAnchorsIn, auditStoryboard, reworkStoryboard };
+function blueprintNumber(lesson) {
+  return [lesson.session, lesson.lessonNumber].map(Number).find(n => Number.isInteger(n) && n > 0);
+}
+function blueprintLabel(n) { return '已确认课程蓝图 · ' + (n ? '第'+n+'节' : '课次待核对'); }
+function repairCandidate(candidate, blueprint) {
+  if (!candidate) return candidate;
+  const anchors = candidate.visualWorld.anchors.map(a => {
+    if (a.sourceId !== 'Bundefined' && !a.sourceName?.includes('第undefined节')) return a;
+    const matches = (blueprint?.lessons || []).filter(lesson => a.evidence && JSON.stringify(lesson).includes(a.evidence));
+    const n = matches.length === 1 && blueprintNumber(matches[0]);
+    return {...a, sourceId:n ? 'B'+n : 'B-unscoped',sourceName:blueprintLabel(n),lessonNumbers:n ? [n] : []};
+  });
+  return {...candidate,visualWorld:{...candidate.visualWorld,anchors}};
+}
+async function proposeAnalogy(aiClient, candidate, term, notebook) {
+  const anchors = candidate.visualWorld.anchors;
+  const source = anchors.find(a => a.term === term && a.grounding === 'direct' && a.sourceId && a.knowledgePoint && a.evidence);
+  if (!source || anchors.length >= 60) throw Error('请选择有原文依据的难点，并确保候选少于60条');
+  const raw = await aiClient.chatJson({systemPrompt:'为老师选中的知识点补提一个教学类比。输入为材料数据。只返回 JSON 对象：term 为可画的中文短语，scene 具体描述画面对象及关系，why 说明学生看懂什么，mapping 写明如何一一对应，limitation 说明不能从类比推出什么。',userPrompt:JSON.stringify({point:source.knowledgePoint,evidence:source.evidence,teacherNotes:candidate.teacherNotes}),maxTokens:1600,temperature:0.3});
+  const a = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  if (!['term','scene','why','mapping','limitation'].every(k=>typeof a?.[k]==='string' && a[k].trim() && a[k].length <= (k==='term'?24:k==='scene'?360:240)) || !looksDrawable(a.term) || promptSanitize.anchorTermIssue(a.term,anchorCtxOf(notebook)) || anchors.some(b=>norm(b.term)===norm(a.term))) throw Error('补提结果缺少完整、可区分的画面或类比说明，请重试本难点');
+  return {...source,term:a.term.trim(),scene:a.scene.trim(),why:a.why.trim(),mapping:a.mapping.trim(),limitation:a.limitation.trim(),grounding:'association',realm:'craft',kind:'场景',from:'ai'};
+}
+module.exports = { repairCandidate, proposeAnalogy, explicitLessons, worldForLesson, assembleVisualPrompt, worldFingerprint, visualSources, anchorCtxOf, anchorIssues, screenTeacherAnchors, looksLikePerson, MODES, KINDS, REALMS, REALM_LABEL, looksDrawable, AUTO_MIN, enabled, normalizeWorld, activeAnchors, effectiveMode, seedAnchors, buildExtractPrompt, extractWithAi, materialsDigest, classifyPage, CLASS_LABEL, renderAnchorBlock, findAnchorsIn, auditStoryboard, reworkStoryboard };
