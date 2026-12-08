@@ -308,7 +308,7 @@ class ImageGeneratorService {
    *   不调文生图，中文 100% 清晰、零乱码。返回结构与 generateImage 对齐，便于 PPT 管线统一消费。
    * @param {Object} p { diagram, renderHtmlToPngBuffer(注入Electron离屏渲染), notebookId, taskId, sceneType }
    */
-  async renderDiagram({ diagram, courseTheme, renderHtmlToPngBuffer, notebookId, taskId, sceneType = 'ppt' }) {
+  async renderDiagram({ diagram, courseTheme, flowStyle, renderHtmlToPngBuffer, notebookId, taskId, sceneType = 'ppt' }) {
     if (typeof renderHtmlToPngBuffer !== 'function') {
       throw new Error('renderDiagram: 未注入 renderHtmlToPngBuffer（Electron 离屏渲染），无法渲染内容图');
     }
@@ -316,7 +316,7 @@ class ImageGeneratorService {
     // 2026-10-01 老师拍板 E：课件页（ppt）流程图不画自带标题（页顶已有标题条），并按内容高度渲染——
     //   原来固定 1280×840，4 步流程只占上 60%，下方大片留白；renderHtmlToPngBuffer 取 max(给定高度, 内容高度)，给一个很小的下限即按内容裁。
     const isPpt = sceneType === 'ppt';
-    const html = buildDiagramHtml(diagram, { showTitle: !isPpt, courseTheme });
+    const html = buildDiagramHtml(diagram, { showTitle: !isPpt, courseTheme, flowStyle });
     const pngBuffer = await renderHtmlToPngBuffer(html, 1280, isPpt ? 240 : 840);
     const saved = await this.saveImageToDisk({
       imageBase64: Buffer.from(pngBuffer).toString('base64'),

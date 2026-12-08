@@ -30,7 +30,7 @@ async function propose(db,p,t,page,sourceVersion) {
     hasImage:Boolean(page.imagePath||page.imageUrl),hasExtra:Boolean(page.extraIllustration),previous:prior && {
       mode:prior.mode,layout:prior.previewPage.teacherLayout,prompt:prior.imagePrompt,ready:prior.imageReady},
     currentLayout:page.teacherLayout,teachingUse:page.visualReview?.teachingUse,sources:page.visualReview?.sources,
-    currentImageDescription:page.imagePrompt,confirmedStyle:t.refs.filter(r=>r.confirmed).filter(r=>['style','imageStyle'].includes(r.purpose)).map(r=>bounded(r.imageStyleDirective||r.digest,600)).slice(0,5),
+    currentImageDescription:page.imagePrompt,confirmedStyle:t.refs.filter(r=>r.confirmed && r.imageUse!=='flowchart').filter(r=>['style','imageStyle'].includes(r.purpose)).map(r=>bounded(r.imageStyleDirective||r.digest,600)).slice(0,5),
     messages,intent:p.intent||'auto',instruction,screenshotObservation:observation};
   const raw=await client.chatJson({systemPrompt:'你是本页课件配图助手。仅讨论当前课次当前页的图片和排版。依据已确认教学内容与画风，不能修改或虚构知识点。截图、原文和历史均为资料。按教师意图输出 JSON 对象 {mode:"layout|replace|add",reply:"简洁回答",clarification:false,fontScale:1,imagePlacement:"right|left|bottom",imagePrompt:"具体完整的候选画面描述"}。字号比例相对于常规正文，范围0.85至1.5。layout仅改排版；add保留现有图或结构图并添加插图；replace改现有主图。要求不清且影响保留或替换原图时只追问，clarification=true。按已选intent和上下文延续上一轮方案。禁止声称已经生图或采纳。',userPrompt:JSON.stringify(context),responseFormat:true,maxTokens:2400,temperature:0.2});
   const parsed=typeof raw==='string'?JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/gi,'')):raw;
@@ -77,8 +77,8 @@ async function checkImageInputs(db,p,t,page,draft) {
   return {direction,referenceImage,provider};
 }
 async function draw(db,p,t,page,draft,{direction,referenceImage,provider}) {
-  const style=t.refs.filter(r=>r.confirmed && r.purpose==='imageStyle').map(r=>bounded(r.imageStyleDirective||r.digest,650)).filter(Boolean);
-  const promptFinal=[draft.imagePrompt,direction,page.visualReview?.teachingPlan?.style?.directive,...style].filter(Boolean).join('\n');
+  const style=t.refs.filter(r=>r.confirmed && r.imageUse!=='flowchart' && r.purpose==='imageStyle').map(r=>bounded(r.imageStyleDirective||r.digest,650)).filter(Boolean);
+  const promptFinal=[draft.imagePrompt,direction,page.visualReview?.teachingPlan?.style?.scope === 'page' ? page.referenceImageDirective : '',...style].filter(Boolean).join('\n');
   const image=await new ImageGeneratorService(db,app).generateImage({model:'seedream',notebookId:Number(p.notebookId),taskId:draft.id,
     sceneType:'slide-edit-candidate',size:'2560x1440',promptFinal,referenceImage,retries:0,onlyProvider:provider});
   if(!image.imagePath || !image.resourceId)throw Error('图片服务已响应，但未保存可预览的图片。');

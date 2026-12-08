@@ -373,6 +373,7 @@ export default function PptStage({
   // 2026-09-08 老师「课件参考历史记录为 0」：参考此前只在保存/确认课件时随包落库，只确认参考不生成课件 → 刷新即丢。
   //   现在参考清单一变（加 / 删 / 解读 / 确认）就单独落库；从库里回读不算变化，不会把空列表写回去。
   // 2026-09-08 「解读中」要显示已用秒数：有条目在解读时每秒重绘一次（没有就不跑）
+  const [uploadImageUse,setUploadImageUse] = React.useState('creative');
   const [refsTick, setRefsTick] = React.useState(Date.now());
   const anyAnalyzing = (pptState.externalReferences || []).some((r) => r && r.status === 'analyzing');
   React.useEffect(() => { if (!anyAnalyzing) return undefined; const t = setInterval(() => setRefsTick(Date.now()), 1000); return () => clearInterval(t); }, [anyAnalyzing]);
@@ -2025,7 +2026,7 @@ export default function PptStage({
           else if (sv) console.warn('[ref-image] 参考图落盘失败（图生图不可用，仅文字风格生效）：', sv?.error);
         } catch (err2) { console.warn('[ref-image] 参考图落盘异常：', err2.message); }
         // 2026-08-08：配图风格与其他两个 tab 同一工作流——上传即自动解读
-        addAndAutoAnalyze({ kind: 'image', filename: file.name, imageBase64, imageFormat, imageFilePath, purpose: 'imageStyle' });
+        addAndAutoAnalyze({ kind: 'image', filename: file.name, imageBase64, imageFormat, imageFilePath, imageUse:uploadImageUse, purpose: 'imageStyle' });
       } catch (err) {
         window.alert(`图片读取失败：${err.message}`);
       } finally {
@@ -2062,10 +2063,10 @@ export default function PptStage({
       try {
         const res = await api.analyzeReferenceV2({
           notebookId: selectedNotebookId || pptState.notebookId,   // 2026-09-08 老师「解读时长很长」：带课程号 → 这张单进任务台，看得到用时
-          purpose: refObj.purpose,
+          purpose: refObj.purpose, imageUse: refObj.imageUse,
           content: String(refObj.content || '').slice(0, 8000),
           visualPages: refObj.visualPages,
-          imageBase64: refObj.imageBase64,
+          imageBase64: refObj.imageBase64 || (refObj.imageFilePath ? (await api.readFileAsBase64V2(refObj.imageFilePath))?.data?.replace(/^data:[^,]+,/, '') : undefined),
           imageFormat: refObj.imageFormat || 'png',
           courseName: courseNameForRef,
         });
@@ -2077,6 +2078,7 @@ export default function PptStage({
         apply({
           status: 'analyzed',
           digest: data.digest || '',
+          flowStyle: data.structured?.flowStyle,
           imageStyleDirective: data.structured?.directive || '',
           // 「跟随参考」模式用：解析出的最接近模板 + 主色（确认时套用到渲染层）
           courseTheme: referenceTheme.normalizeTheme(data.structured?.courseTheme),
@@ -2163,10 +2165,10 @@ export default function PptStage({
       setPptState((prev) => ({
         ...prev,
         externalReferences: (prev.externalReferences || []).map((r, i) => {
-          if (rid ? r._rid === rid : i === index) return { ...r, digest: text, courseTheme: targetRef.courseTheme, sourceEvidence: targetRef.sourceEvidence, confirmed: true, status: 'confirmed' };
+          if (rid ? r._rid === rid : i === index) return { ...r, digest: text, imageStyleDirective: purpose === 'imageStyle' && text !== targetRef.digest ? text : r.imageStyleDirective, courseTheme: targetRef.courseTheme, sourceEvidence: targetRef.sourceEvidence, confirmed: true, status: 'confirmed' };
           // 老师拍板：风格参考只收录 1 份——确认新的，旧的自动退回"待确认"
           // 2026-08-11 方案A配套：配图风格参考同规则（此前多份并存只有第一份生效，换参考无声失败）
-          if ((purpose === 'style' || purpose === 'imageStyle') && r.purpose === purpose && r.confirmed) {
+          if ((purpose === 'style' || purpose === 'imageStyle') && r.purpose === purpose && r.confirmed && (purpose !== 'imageStyle' || (r.imageUse || 'creative') === (targetRef.imageUse || 'creative'))) {
             return { ...r, confirmed: false, status: 'analyzed' };
           }
           return r;
@@ -2203,7 +2205,7 @@ export default function PptStage({
     const tabMeta = {
       style:      { color: '#1E40AF', bg: '#DBEAFE', line: '#2563EB', label: '🎨 风格参考', tip: '传一份你喜欢的示例 PPT / 设计案例，AI 学版面布局、文字详略、配色，但绝不抄文字内容' },
       content:    { color: '#166534', bg: '#DCFCE7', line: '#15803D', label: '📊 内容素材', tip: '优先选用备课空间已有正文。请核对出处和用途，再在课程蓝图中指定它支持的知识点。' },
-      imageStyle: { color: '#9A3412', bg: '#FFEDD5', line: '#EA580C', label: '🖼 配图风格', tip: '图片参考决定色调、构图和表现方式。请在下方视觉世界中指定各课次要呈现的对象和场景。' },
+      imageStyle: { color: '#9A3412', bg: '#FFEDD5', line: '#EA580C', label: '🖼 配图风格', tip: '为每张参考图片选择用途，核对解读后确认采用。创意示意图借鉴画风，流程图借鉴节点和箭头。' },
     };
 
     return (
@@ -2268,6 +2270,7 @@ export default function PptStage({
           💡 {tabMeta[refTab].tip}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 10 }}>
+          {refTab === 'imageStyle' && <label>新图片用途 <select value={uploadImageUse} onChange={event=>setUploadImageUse(event.target.value)}><option value="creative">创意示意图</option><option value="flowchart">流程图</option></select></label>}
           {refTab === 'imageStyle' ? (
             <label className="v2-btn v2-btn-secondary" style={{ cursor: 'pointer' }}>
               上传参考图并解析
@@ -2377,6 +2380,7 @@ export default function PptStage({
                 rows={editingRef ? 6 : 3}
                 value={pptState._pasteRef || ''}
                 onChange={(e) => setPptState((prev) => ({ ...prev, _pasteRef: e.target.value }))}
+                readOnly={editingRef?.imageUse === 'flowchart'}
                 placeholder={editingRef
                   ? '解读内容——可修改、在末尾追加你的要求'
                   : refTab === 'style' ? '粘贴你欣赏的示例 PPT 大纲 / 教材排版样例…' : '粘贴行业数据 / 真实品牌案例 / 学情报告…'}
@@ -2507,6 +2511,17 @@ export default function PptStage({
                           : r.kind === 'pool' ? `📦 备课空间：${r.filename || '素材'}`
                             : r.kind === 'file' ? `📎 ${r.filename || '文件'}` : '📝 粘贴文本'}
                     </span>
+                    {r.purpose === 'imageStyle' && <label>参考用途 <select disabled={r.status === 'analyzing'} value={r.imageUse || 'creative'} onChange={event => {
+                      const imageUse = event.target.value;
+                      if (r._rid && pptState._editingRid === r._rid) cancelEditing();
+                      updateRefAt(i, {imageUse, confirmed:false, status:'pending', digest:'', imageStyleDirective:'', flowStyle:null});
+                    }}><option value="creative">创意示意图</option><option value="flowchart">流程图</option></select></label>}
+                    {r.imageUse === 'flowchart' && r.flowStyle && Object.entries({direction:[['horizontal','横向排列'],['vertical','纵向排列']],nodeShape:[['rounded','圆角节点'],['square','直角节点']],arrow:[['solid','实线箭头'],['dashed','虚线箭头']]}).map(([key, choices]) => <select key={key} aria-label={choices.map(c=>c[1]).join('或')} value={r.flowStyle[key]} disabled={r.status === 'analyzing'} onChange={event=>{
+                      const flowStyle = {...r.flowStyle,[key]:event.target.value};
+                      const digest = [flowStyle.direction === 'horizontal' ? '横向排列':'纵向排列',flowStyle.nodeShape === 'rounded' ? '圆角节点':'直角节点',flowStyle.arrow === 'solid' ? '实线箭头':'虚线箭头'].join('、');
+                      if (r._rid && pptState._editingRid === r._rid) cancelEditing();
+                      updateRefAt(i,{flowStyle,digest,imageStyleDirective:digest,confirmed:false,status:'analyzed'});
+                    }}>{choices.map(([val,label])=><option key={val} value={val}>{label}</option>)}</select>)}
                     {r.kind !== 'image' ? <span style={{ fontSize: 11, color: '#94A3B8' }}>（{(r.content || '').length} 字）</span> : null}
                     <span style={{ fontSize: 11, padding: '1px 8px', borderRadius: 10, color: statusBadge.c, background: statusBadge.b }}>{statusBadge.t}</span>
                     <span style={{ flex: 1 }} />
@@ -2531,7 +2546,7 @@ export default function PptStage({
                   </div>
 
                   {r.kind === 'image' ? (
-                    <img src={`data:image/${r.imageFormat || 'png'};base64,${r.imageBase64}`} alt="参考图"
+                    <img src={r.imageBase64 ? `data:image/${r.imageFormat || 'png'};base64,${r.imageBase64}` : toLocalImgSrc(r.imageFilePath)} alt="参考图"
                       style={{ maxHeight: 120, marginTop: 8, borderRadius: 6, border: '1px solid #E2E8F0' }} />
                   ) : null}
 

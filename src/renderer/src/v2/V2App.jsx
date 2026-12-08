@@ -2211,7 +2211,7 @@ export default function V2App() {
         //   批量/pipeline 路径不带标志，diagram 页仍走代码渲染防中文乱码——两不误。
         respectImagePrompt: true,
         // 2026-06 配图借鉴：老师确认的「配图风格参考」directive 整门课统一注入
-        globalImageStyle: (arr(pptStateRef.current?.externalReferences).find((r) => (r.purpose === 'imageStyle') && r.confirmed)?.imageStyleDirective) || ''
+        globalImageStyle: (arr(pptStateRef.current?.externalReferences).find((r) => (r.purpose === 'imageStyle' && r.imageUse !== 'flowchart') && r.confirmed)?.imageStyleDirective) || ''
       });
       if (!response?.success) {
         window.alert(`生成候选图失败：${response?.error || '未知错误'}`);
@@ -2332,7 +2332,7 @@ export default function V2App() {
         courseName: selectedNotebook?.name || '课程',
         page: normalizedPage,
         // 2026-06 配图借鉴：封面也注入老师确认的「配图风格参考」
-        globalImageStyle: (arr(pptStateRef.current?.externalReferences).find((r) => (r.purpose === 'imageStyle') && r.confirmed)?.imageStyleDirective) || ''
+        globalImageStyle: (arr(pptStateRef.current?.externalReferences).find((r) => (r.purpose === 'imageStyle' && r.imageUse !== 'flowchart') && r.confirmed)?.imageStyleDirective) || ''
       });
       if (!response?.success) {
         window.alert(`封面配图失败：${response?.error || '未知错误'}`);
@@ -2430,7 +2430,7 @@ export default function V2App() {
       const sr = await startServerImageRun(api, {
         notebookId: selectedNotebookId, courseName: selectedNotebook?.name || '', templateKey: _tk,
         template: referenceTheme.templateFromRefs(pptStateRef.current.externalReferences),
-        globalImageStyle: (arr(pptStateRef.current?.externalReferences).find((r) => (r.purpose === 'imageStyle') && r.confirmed)?.imageStyleDirective) || '',
+        globalImageStyle: (arr(pptStateRef.current?.externalReferences).find((r) => (r.purpose === 'imageStyle' && r.imageUse !== 'flowchart') && r.confirmed)?.imageStyleDirective) || '',
         pages: pagesToGenerate.map((p) => normalizeBatchImagePage(p, { courseName: selectedNotebook?.name || '课程', template: currentTemplate, imageQuality: pptState.imageQuality })),
         scope: { lessonNumber: lessonFilter || null, skipExisting, protectExisting:true, lessonPreflight:true },
       });
@@ -2502,7 +2502,7 @@ export default function V2App() {
           courseName: selectedNotebook?.name || '课程',
           batchVisualReview:true,visualReceipts:sampleCheck.data?.receipts,page: normalizedPage,
           // 2026-06 配图借鉴：批量配图统一注入老师确认的「配图风格参考」
-          globalImageStyle: (arr(pptStateRef.current?.externalReferences).find((r) => (r.purpose === 'imageStyle') && r.confirmed)?.imageStyleDirective) || ''
+          globalImageStyle: (arr(pptStateRef.current?.externalReferences).find((r) => (r.purpose === 'imageStyle' && r.imageUse !== 'flowchart') && r.confirmed)?.imageStyleDirective) || ''
         });
         const { RETRYABLE, pauseReason } = imageOrderPolicy;
         // F62a：失败先核对服务端落库——生图 40-105s 长尾常被网关超时掐断，服务端其实已

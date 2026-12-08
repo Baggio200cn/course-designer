@@ -467,7 +467,7 @@ function register(ipcMain, getDeps) {
       const ctxArt = arts.filter((a) => a && a.type === 'course_context').sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))[0];
       const designs = designLineage.currentDesigns(arts).filter(designLineage.isUsableDesign);
       const refs = (wf && Array.isArray(wf.pptExternalReferences)) ? wf.pptExternalReferences.filter((r) => r && r.confirmed) : [];
-      const refSubjects = [].concat(...refs.map((r) => (r.structured && Array.isArray(r.structured.subjects)) ? r.structured.subjects : [])).filter((s) => !vwSvc.looksLikePerson(s));   // 2026-09-27 C4-b
+      const refSubjects = [].concat(...refs.filter(r=>r.purpose !== 'imageStyle').map((r) => (r.structured && Array.isArray(r.structured.subjects)) ? r.structured.subjects : [])).filter((s) => !vwSvc.looksLikePerson(s));   // 2026-09-27 C4-b
       const seed = vwSvc.seedAnchors({ notebook, courseContext: ctxArt && ctxArt.content, designs, refs });
       const prev = vwSvc.normalizeWorld(wf?.visualWorld);
       const mode = payload.mode ?? prev.mode;

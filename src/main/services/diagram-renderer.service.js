@@ -105,22 +105,26 @@ function mindmapBody({ title, center, branches = [], accentColor }) {
 }
 
 /* ── 流程图（纵向步骤 + 箭头，SVG）── */
-function flowchartBody({ title, steps = [], accentColor }) {
+function flowchartBody({ title, steps = [], accentColor }, style) {
   const list = (Array.isArray(steps) ? steps : []).slice(0, 8);
   const a = /^#[0-9a-fA-F]{6}$/.test(String(accentColor || '')) ? accentColor : PALETTE[0];
+  if (style?.direction === 'horizontal') {
+    const cards = list.map((s,i) => '<div style="flex:1;min-width:0;border:2px solid '+a+';border-radius:'+(style.nodeShape==='square'?0:12)+'px;padding:12px;overflow-wrap:anywhere"><strong>'+ (i+1)+'. '+esc(s.title||s)+'</strong><p>'+esc(s.desc||'')+'</p></div>').join('<span style="align-self:center;border-top:2px '+(style.arrow==='dashed'?'dashed':'solid')+' '+a+'">▸</span>');
+    return (title ? '<div class="dttl">'+esc(title)+'</div>':'')+'<div style="display:flex;align-items:stretch;gap:4px">'+cards+'</div>';
+  }
   const boxW = 760, boxH = 76, gap = 34, x0 = (1216 - boxW) / 2;
   const H = 24 + list.length * (boxH + gap);
   const parts = [`<svg width="1216" height="${Math.max(120, H)}" viewBox="0 0 1216 ${Math.max(120, H)}" xmlns="http://www.w3.org/2000/svg" font-family='inherit'>`];
   list.forEach((s, i) => {
     const y = 12 + i * (boxH + gap);
-    parts.push(`<rect x="${x0}" y="${y}" width="${boxW}" height="${boxH}" rx="12" fill="var(--diagram-bg)" stroke="${a}" stroke-width="2"/>`);
+    parts.push(`<rect x="${x0}" y="${y}" width="${boxW}" height="${boxH}" rx="${style?.nodeShape==='square'?0:12}" fill="var(--diagram-bg)" stroke="${a}" stroke-width="2"/>`);
     parts.push(`<circle cx="${x0 + 34}" cy="${y + boxH / 2}" r="20" fill="${a}"/>`);
     parts.push(`<text x="${x0 + 34}" y="${y + boxH / 2 + 7}" fill="var(--diagram-bg)" font-size="20" font-weight="800" text-anchor="middle">${i + 1}</text>`);
     parts.push(`<text x="${x0 + 70}" y="${y + (s.desc ? 30 : boxH / 2 + 7)}" fill="var(--diagram-text)" font-size="18" font-weight="700">${esc(clip(s.title || s, 26))}</text>`);
     if (s.desc) parts.push(`<text x="${x0 + 70}" y="${y + 54}" fill="var(--diagram-text)" font-size="14">${esc(clip(s.desc, 42))}</text>`);
     if (i < list.length - 1) {
       const ay = y + boxH, ay2 = y + boxH + gap;
-      parts.push(`<line x1="608" y1="${ay}" x2="608" y2="${ay2 - 6}" stroke="${a}" stroke-width="2.5"/>`);
+      parts.push(`<line x1="608" y1="${ay}" x2="608" y2="${ay2 - 6}" stroke="${a}" stroke-width="2.5" ${style?.arrow==='dashed'?'stroke-dasharray="5 4"':''}/>`);
       parts.push(`<path d="M608,${ay2} l-6,-10 l12,0 z" fill="${a}"/>`);
     }
   });
@@ -212,7 +216,7 @@ function buildDiagramHtml(diagram, opts = {}) {
   const type = NORMALIZE_TYPE[String(d.diagramType || '').toLowerCase()] || 'cards';
   let body;
   if (type === 'mindmap') body = mindmapBody(d);
-  else if (type === 'flowchart') body = flowchartBody(d);
+  else if (type === 'flowchart') body = flowchartBody(d, opts.flowStyle);
   else if (type === 'compare') body = compareBody(d);
   else if (type === 'checklist') body = checklistBody(d);
   else if (type === 'table') body = tableBody(d);

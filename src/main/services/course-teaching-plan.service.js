@@ -70,6 +70,11 @@ function styleForPage(c,p) {
   // A reference image contributes style only. Its subjects must not become evidence about this page.
   const theme=c.theme;
   const sanitize=directive=>sanitizeImageStyle(String(directive||'').trim(),{school:c.book.school,courseName:c.book.name,courseNames:[c.book.name]}).text||'';
+  if (review.routePage(p)==='diagram') {
+    const flow = require('./diagram-renderer.service').NORMALIZE_TYPE[String(p.diagram?.diagramType || '').toLowerCase()] === 'flowchart' && c.flowRef;
+    const directive = flow ? require('../../shared/image-reference').describeFlow(flow.flowStyle) : '';
+    return {scope:flow?'course':'none',sourceName:flow?.filename || '',directive,flowStyle:flow?.flowStyle || null,fingerprint:hash([flow?._rid,directive,theme?.fingerprint]),usesReferenceImage:false};
+  }
   const pagePath=String(p.referenceImagePath||'').trim();
   let stat=null;
   if(pagePath && !p.disableRefImage){try{stat=fs.statSync(pagePath);}catch{/* Runtime falls back to the course directive when the file is absent. */}}
@@ -104,7 +109,7 @@ async function lessonContext(db,notebookId,ln,allowDraft=false) {
   const audience = blueprint?.lesson.audience || book.learnerProfile || '';
   const boundaries = blueprint?.lesson.boundaries || '';
   return {book,outline,design,pages,display,audience,boundaries,world,worldHash:visual.worldFingerprint(wf?.visualWorld||{}),planningReadiness,
-    imageStyleRef:refs.find(r=>r?.purpose==='imageStyle' && r.confirmed===true),theme:resolveReferenceTheme(refs),
+    flowRef:refs.find(r=>r?.purpose==='imageStyle' && r.imageUse==='flowchart' && r.confirmed===true),imageStyleRef:refs.find(r=>r?.purpose==='imageStyle' && r.imageUse!=='flowchart' && r.confirmed===true),theme:resolveReferenceTheme(refs),
     sourceSetHash:hash([audience,boundaries,design.id,version(design),design.content,design.confirmed,design.dirty,design.status,outline.id,outline.dirty,
       planningReadiness.issues.map(i=>[i.stage,i.code]),materials.map(m=>[m.id,m.fileName,m.text,m.tags,m.lessonScope])]),materials,
     topic:outline.metadata?.topic || outline.content?.lessonContext?.topic || design.content?.lessonMeta?.topic || '',

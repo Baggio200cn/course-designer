@@ -13,7 +13,7 @@ async function generateSample({ db, notebook, candidate, references = [], onProg
   const grounding = effective === 'course' ? 'direct' : 'association';
   const anchor = grounded.find(a => a.grounding === grounding) || grounded[0];
   if (!anchor) throw new Error('没有带知识点和原文依据的候选可用于示例图');
-  const style = references.find(r => r.confirmed && r.purpose === 'imageStyle');
+  const style = references.find(r => r.confirmed && r.purpose === 'imageStyle' && r.imageUse !== 'flowchart');
   const prompt = [
     '为学校课程制作一张教师审稿用的教学插图，横版16:9。画面只展示一个教学瞬间，主体关系清楚。',
     '课程：' + notebook.name,

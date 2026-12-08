@@ -400,7 +400,7 @@ async function generateOutline({
   //   人在环的意义就是"没点确认的不生效"（配图三条生成路径早已只认 confirmed，此处对齐）。
   let externalRefBlock = '';
   const confirmedRefs = Array.isArray(externalReferences)
-    ? externalReferences.filter((r) => r && r.confirmed)
+    ? externalReferences.filter((r) => r && r.confirmed && r.purpose !== 'imageStyle')
     : [];
   if (confirmedRefs.length > 0) {
     const refLines = confirmedRefs.map((r, i) => {
