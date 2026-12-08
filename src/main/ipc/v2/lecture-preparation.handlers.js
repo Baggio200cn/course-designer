@@ -15,7 +15,7 @@ function register(ipcMain, getDeps) {
     try {
       if (!(Number(payload.notebookId)>0) || !(Number(payload.lessonNumber)>0)) throw new Error('请选择课程与课次');
       const result = await preparation.load(getDeps().db, payload.notebookId, payload.lessonNumber);
-      return { success:true, data:{...result.preparation,sourceChoices:sourceChoices(result.notebook).map(({key,name})=>({key,name}))} };
+      return { success:true, data:{...result.preparation,coverChoices:await require('../../services/lecture-cover.service').choices(getDeps().db,payload.notebookId,payload.lessonNumber),sourceChoices:sourceChoices(result.notebook).map(({key,name})=>({key,name}))} };
     } catch(e) { return {success:false,error:e.message}; }
   });
   // URL extraction is preview only. A second explicit teacher action saves reviewed text.
@@ -60,11 +60,13 @@ function register(ipcMain, getDeps) {
         return {success:true,data:{reply,candidateId:candidate.id}};
       }
       if (payload.action === 'confirmFramework') {
-        const {preparation:p} = await preparation.load(db,notebookId,lessonNumber);
+        const {preparation:p} = await preparation.load(db,notebookId,lessonNumber,{speechOptions:payload.speechOptions});
         if (p.blocking.length || p.gaps.length) throw Error([...p.blocking,...p.gaps.map(g=>'P'+g.pageNumber+' 待补充讲述依据')].join('；'));
         if (p.sourceFingerprint !== payload.fingerprint || p.evidenceFingerprint !== payload.evidenceFingerprint) throw Error('讲稿依据已变化，请重新预审。');
+        const cover=await require('../../services/lecture-cover.service').capture(db,notebookId,lessonNumber,payload.coverPage || 1);
+        if(payload.coverPage && !cover)throw Error('该页配图已变化，请重新预览。');
         await db.createArtifact({notebookId,stage:'lecture',type:'lecture_framework_approval',metadata:{lessonNumber},
-          title:'第'+lessonNumber+'节讲稿框架',content:{fingerprint:p.sourceFingerprint, evidenceFingerprint:p.evidenceFingerprint,notes:String(payload.notes||'').slice(0,4000),outline:p.outline}});
+          title:'第'+lessonNumber+'节讲稿框架',content:{cover,speechOptions:payload.speechOptions || null,fingerprint:p.sourceFingerprint, evidenceFingerprint:p.evidenceFingerprint,notes:String(payload.notes||'').slice(0,4000),outline:p.outline}});
         return {success:true,data:{saved:true}};
       }
       if (payload.action !== 'save' || payload.teacherReviewed !== true) throw new Error('请先阅读并确认补充材料正文');
@@ -79,7 +81,7 @@ function register(ipcMain, getDeps) {
       if (role==='content' && nature !== '已核对真实来源') throw Error('知识正文需要可核对的真实来源。合成或待核实材料可作为明确标注的案例。');
       const candidate = await db.getArtifactById(Number(payload.candidateId));
       if (!candidate || candidate.type!=='lecture_source_candidate' || candidate.status==='deleted' || Number(candidate.notebookId)!==notebookId ||
-          Number(candidate.metadata?.lessonNumber)!==lessonNumber || JSON.stringify(candidateOf(payload),Object.keys(candidateOf(payload)).sort())!==JSON.stringify(candidate.content?.source,Object.keys(candidateOf(payload)).sort())) throw Error('素材或用途已变化，请先和助手核对当前版本。');
+          Number(candidate.metadata?.lessonNumber)!==lessonNumber || !require('node:util').isDeepStrictEqual(candidateOf(payload),candidate.content?.source)) throw Error('素材或用途已变化，请先和助手核对当前版本。');
       const existing = (await db.listArtifacts({notebookId,type:'lecture_page_source'})).find(a=>a.type==='lecture_page_source' && a.status!=='deleted' && a.content?.candidateId===candidate.id);
       if(existing)return {success:true,data:{saved:true,lessonNumber,name}};
       const content = {...candidate.content.source,candidateId:candidate.id};

@@ -64,7 +64,7 @@ function collectSources(hits, materials) {
 }
 function latest(items, type, lessonNumber) {
   return list(items).filter(a => a.type === type && a.status !== 'deleted' && getArtifactLessonNumber(a) === Number(lessonNumber))
-    .sort((a,b) => Number(b.id) - Number(a.id))[0] || null;
+    .sort((a,b) => (Date.parse(b.createdAt)||0) - (Date.parse(a.createdAt)||0) || Number(b.id) - Number(a.id))[0] || null;
 }
 function scheduleTiming(artifacts, lessonNumber) {
   const context = require('./lecture-context.service');

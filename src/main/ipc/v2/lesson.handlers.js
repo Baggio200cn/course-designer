@@ -739,7 +739,8 @@ function register(ipcMain, getDeps) {
       preparation.outline = preparation.approvedFramework.outline;
       preparation.gaps = preparation.outline.filter(p=>p.status==='missing');
       preparation.evidenceFingerprint = preparation.approvedFramework.evidenceFingerprint;
-      payload = {...payload, frameworkNotes:preparation.approvedFramework.notes};
+      payload = {...payload, frameworkNotes:preparation.approvedFramework.notes, speechOptions:preparation.approvedFramework.speechOptions || payload.speechOptions};
+      preparation.speechBudget=require('../../services/lecture-speech-budget.service').build(designData || {},payload.speechOptions);
       const lessonContextText = courseFactsTextFor(notebook, _ln, allArtifacts);
 
       const lt = require('../../services/lecture-topic.service');
@@ -792,7 +793,7 @@ function register(ipcMain, getDeps) {
         const meta = {
           lessonNumber: Number(lessonMeta.lessonNumber) || 1, topic: String(lessonMeta.topic || ''), chapter: String(lessonMeta.chapter || ''),
           theoryHours: Number(lessonMeta.theoryHours) || 0, practiceHours: Number(lessonMeta.practiceHours) || 0, weekRange: String(lessonMeta.weekRange || ''),
-          phase: 'phase-9', source: 'v2:lessonGenerateDraft(topic)', lectureFormat: 'topic', sourceReceipt, lecturePreparation: {sourceFingerprint:preparation.sourceFingerprint,sourceVersions:preparation.sourceVersions,evidenceFingerprint:preparation.evidenceFingerprint,lineage:preparation.lineage,pptArtifactId:preparation.pptArtifactId,speechOptions:payload.speechOptions || null,speechBudget:preparation.speechBudget,frameworkNotes:String(payload.frameworkNotes || ''),pageOrder:preparation.outline.map(p=>({pageNumber:p.pageNumber,title:p.title}))},
+          lectureCover:preparation.approvedFramework.cover || null, phase: 'phase-9', source: 'v2:lessonGenerateDraft(topic)', lectureFormat: 'topic', sourceReceipt, lecturePreparation: {sourceFingerprint:preparation.sourceFingerprint,sourceVersions:preparation.sourceVersions,evidenceFingerprint:preparation.evidenceFingerprint,lineage:preparation.lineage,pptArtifactId:preparation.pptArtifactId,speechOptions:payload.speechOptions || null,speechBudget:preparation.speechBudget,frameworkNotes:String(payload.frameworkNotes || ''),pageOrder:preparation.outline.map(p=>({pageNumber:p.pageNumber,title:p.title}))},
           ...(savedJobId ? { lectureDraftJobId: savedJobId } : {}),
         };
         const artTitle = `第 ${meta.lessonNumber} 节·${meta.topic || '未命名'}（${meta.theoryHours + meta.practiceHours}学时）`;
@@ -1078,7 +1079,7 @@ function register(ipcMain, getDeps) {
         confirmed: true,
         status: 'confirmed',
         confirmedAt: new Date().toISOString(),
-        metadata: { ...((artBefore && artBefore.metadata) || {}), ...(sourceReview ? { lectureSourceReview: reviewedPreparation } : {}), lectureCover:await require('../../services/lecture-cover.service').capture(db,artBefore.notebookId,artBefore.metadata?.lessonNumber) || null, reviewGate: { ...gate, acknowledged: gate.gate === 'acknowledge', at: new Date().toISOString() } },
+        metadata: { ...((artBefore && artBefore.metadata) || {}), ...(sourceReview ? { lectureSourceReview: reviewedPreparation } : {}), lectureCover:artBefore.metadata?.lectureCover !== undefined ? artBefore.metadata.lectureCover : await require('../../services/lecture-cover.service').capture(db,artBefore.notebookId,artBefore.metadata?.lessonNumber) || null, reviewGate: { ...gate, acknowledged: gate.gate === 'acknowledge', at: new Date().toISOString() } },
       },payload.stageUnitScope?{expectedRevision:payload.stageUnitScope.version,stageUnitScope:payload.stageUnitScope,invalidateStageUnits:true}:(sourceReview || payload.expectedRevision)?{expectedRevision:currentRevision}:{});
       // D9.1（2026-05-18）：per-lesson confirm 后必须触发 stage 解锁重新计算
       //   旧 BUG：只翻 artifact.confirmed，但 workflowState.unlockedStages 不更新 → 下游永远等不到信号

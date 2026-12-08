@@ -75,6 +75,10 @@ const wx=require('../src/main/services/web-extractor.service'),oldExtract=wx.ext
  retrieval.retrieveForLessonAsync=retrieveBeforePreflight;
  const beforeApproval=await handlers['v2:lessonGenerateDraft']({}, {notebookId:1,lessonMeta:{lessonNumber:2,theoryHours:1,practiceHours:1,topic:'模型选型'}});
  assert.equal(beforeApproval.success,false);assert.equal(calls.length,0);
+ const synthetic={...localSource,id:25,content:{...localSource.content,pageNumber:1,role:'example',nature:'合成示例',text:'测试构造的例子'}};
+ const mixed=prep.prepare({notebook:nb,artifacts:[...arts,localSource,synthetic],lessonNumber:2});
+ assert(mixed.outline[0].sources.some(s=>s.evidenceNature.includes('合成示例') && s.roles[0]==='example'));
+ assert(!mixed.outline[1].sources.some(s=>s.text==='测试构造的例子'));
  arts.push(localSource);
  p=await prep.prepareAsync({notebook:nb,artifacts:arts,lessonNumber:2});
  assert.equal(p.gaps.length,0);assert.equal(p.outline[2].sources.at(-1).text,localSource.content.text);
@@ -299,6 +303,13 @@ const wx=require('../src/main/services/web-extractor.service'),oldExtract=wx.ext
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'yuke-lecture-')), img=path.join(temp,'cover.png'),out=path.join(temp,'speech.docx');
  try{await require('sharp')({create:{width:800,height:400,channels:3,background:'#eeeeee'}}).png().toFile(img);
  arts[0].content.pptPages[0].imagePath=img;const cover=require('../src/main/services/lecture-cover.service');assert.equal(await cover.resolve(db,1,2),img);assert.equal(await cover.resolve(db,1,3),'');
+ const missingCover={metadata:{lectureCover:null}};
+ assert.equal(await cover.resolve(db,1,2,missingCover),'');
+ arts[0].content.pptPages[1].imagePath=img;
+ const choice=await cover.capture(db,1,2,2);assert.equal(choice.pageNumber,2);assert.equal(choice.pptId,21);
+ assert.equal(await cover.resolve(db,1,2,{metadata:{lectureCover:choice}}),img);
+ assert.equal(await cover.resolve(db,1,3,{metadata:{lectureCover:choice}}),'');
+ delete arts[0].content.pptPages[1].imagePath;
  await require('../src/main/export/word').exportLectureWord({notebook:nb,lectureTitle:'模型选型演讲稿',lectureScript:result.data.finalScript,coverImagePath:img,outputPath:out});
  const zip=await require('jszip').loadAsync(fs.readFileSync(out));const xml=await zip.file('word/document.xml').async('string');assert(xml.includes('讲稿正文'));assert(xml.includes('pageBreakBefore'));assert(Object.keys(zip.files).some(n=>n.startsWith('word/media/')&&n.endsWith('.png')));const match=xml.match(/<wp:extent cx="(\d+)" cy="(\d+)"/);assert(match);assert.equal(Number(match[1])/Number(match[2]),2);
  }finally{fs.rmSync(temp,{recursive:true,force:true});}

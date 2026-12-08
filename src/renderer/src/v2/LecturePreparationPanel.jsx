@@ -7,6 +7,7 @@ export default function LecturePreparationPanel({api, notebookId, lessonNumber, 
   const [notes,setNotes]=useState(''), [name,setName]=useState(''), [body,setBody]=useState(''), [url,setUrl]=useState('');
   const [reviewed,setReviewed]=useState(false), [tip,setTip]=useState('');
   const [speechOptions,setSpeechOptions]=useState({rateCharsPerMinute:200,speakingByPhase:[]});
+  const [coverPage,setCoverPage]=useState(0);
   const [pageNumber,setPageNumber]=useState(''), [role,setRole]=useState('content'), [nature,setNature]=useState('性质待核实'), [use,setUse]=useState('');
   const [question,setQuestion]=useState(''), [discussion,setDiscussion]=useState(null);
   const sourceKey=JSON.stringify([notebookId,lessonNumber,data?.pptVersion,pageNumber,name,url,body,use,role,nature]);
@@ -24,13 +25,13 @@ export default function LecturePreparationPanel({api, notebookId, lessonNumber, 
   const confirmFramework=async()=>{
     const id=++request.current;setBusy(true);setError('');
     try {
-      const r=await api.lectureAddSourceV2({notebookId,lessonNumber,action:'confirmFramework',fingerprint:data.sourceFingerprint,evidenceFingerprint:data.evidenceFingerprint,notes});
+      const r=await api.lectureAddSourceV2({notebookId,lessonNumber,action:'confirmFramework',fingerprint:data.sourceFingerprint,evidenceFingerprint:data.evidenceFingerprint,notes,coverPage,speechOptions});
       if(id!==request.current)return;
       if(!r?.success)throw Error(r?.error||'未能确认框架');
       setTip('本节讲稿框架已确认，可以生成草稿。');await refresh();
     }catch(e){if(id===request.current)setError(e.message);}finally{if(id===request.current)setBusy(false);}
   };
-  useEffect(()=>{request.current++;setData(null);setDiscussion(null);setQuestion('');setPageNumber('');setRole('content');setNature('性质待核实');setUse('');setSpeechOptions({rateCharsPerMinute:200,speakingByPhase:[]});setNotes('');setBody('');setName('');setUrl('');setReviewed(false);setError('');setTip('');setBusy(false);onPrepared(null);return()=>{request.current++;};},[notebookId,lessonNumber]);
+  useEffect(()=>{request.current++;setData(null);setCoverPage(0);setDiscussion(null);setQuestion('');setPageNumber('');setRole('content');setNature('性质待核实');setUse('');setSpeechOptions({rateCharsPerMinute:200,speakingByPhase:[]});setNotes('');setBody('');setName('');setUrl('');setReviewed(false);setError('');setTip('');setBusy(false);onPrepared(null);return()=>{request.current++;};},[notebookId,lessonNumber]);
   const refresh=async()=>{
     const id=++request.current;setBusy(true);setError('');
     try{const r=await api.lecturePrepareV2({notebookId,lessonNumber});if(id!==request.current)return;
@@ -95,12 +96,18 @@ export default function LecturePreparationPanel({api, notebookId, lessonNumber, 
         {p.request&&<p style={{color:'#b42318'}}>{p.request}</p>}
         {p.sources.map((s,i)=><details key={i}><summary>{s.roles?.map(r=>({content:'知识正文',example:'案例素材',boundary:'边界约束'}[r]||r)).join(' / ')} · {s.source} · 第{s.index}段</summary>{s.sourceDeclaration&&<p style={{whiteSpace:'pre-wrap'}}>来源声明：{s.sourceDeclaration}</p>}<p className="v2-hint">{s.evidenceNature}</p><p style={{whiteSpace:'pre-wrap'}}>{s.text}</p></details>)}
       </details>)}</div>
+      <label>正式讲稿封面 <select value={coverPage} onChange={e=>setCoverPage(Number(e.target.value))}><option value={0}>{data.coverChoices?.some(c=>c.pageNumber===1)?'采用本节课件首页图':'封面图待选'}</option>{data.coverChoices?.map(c=><option key={c.pageNumber} value={c.pageNumber}>P{c.pageNumber} {c.title}</option>)}</select></label>
       <label className="v2-label">框架调整 / 希望怎样讲给初学者</label>
       <textarea value={notes} rows={3} maxLength={4000} placeholder="例如：术语先用白话解释，再结合素材中的例子，保留 PPT 顺序。" onChange={e=>{setNotes(e.target.value);onPrepared({...data,frameworkNotes:e.target.value,speechOptions});}}/>
     </>}
     <details style={{marginTop:12}}><summary>补充本页参考素材</summary>
       <p className="v2-hint">链接先解析成正文供您核对；选定对应课件页和讲述用途后采用。</p>
-      <label>从课程素材选用 <select value="" disabled={locked} onChange={e=>selectSource(e.target.value)}><option value="">选择已采用的素材</option>{data?.sourceChoices?.map(m=><option key={m.key} value={m.key}>{m.name}</option>)}</select></label>
+      <div className="lecture-source-columns">
+        <div>      <label>和助手讨论这份材料 <textarea value={question} onChange={e=>setQuestion(e.target.value)} placeholder="例如，这个案例可以支持第几步操作？"/></label>
+      <button type="button" disabled={locked||!pageNumber||!body.trim()} onClick={discuss}>{currentDiscussion?'继续讨论':'请助手解读'}</button>
+      {currentDiscussion&&<p style={{whiteSpace:'pre-wrap'}}>{currentDiscussion}</p>}
+</div>
+        <div><label>从课程素材选用 <select value="" disabled={locked} onChange={e=>selectSource(e.target.value)}><option value="">选择已采用的素材</option>{data?.sourceChoices?.map(m=><option key={m.key} value={m.key}>{m.name}</option>)}</select></label>
       <input aria-label="资料链接" placeholder="https://…" value={url} onChange={e=>{setUrl(e.target.value);setReviewed(false);}}/>
       <button className="v2-btn" disabled={locked||!url.trim()} onClick={parse}>解析链接正文</button>
       <label className="v2-btn">上传文件<input type="file" disabled={locked} onChange={upload} style={{display:'none'}}/></label>
@@ -110,11 +117,9 @@ export default function LecturePreparationPanel({api, notebookId, lessonNumber, 
       <input aria-label="拟使用范围" placeholder="用哪段内容说明什么" value={use} onChange={e=>{setUse(e.target.value);setReviewed(false);}}/>
       <input aria-label="资料名称" placeholder="资料名称" value={name} onChange={e=>{setName(e.target.value);setReviewed(false);}}/>
       <textarea aria-label="待核对资料正文" rows={7} value={body} placeholder="也可以直接粘贴教材、操作说明或案例正文。" onChange={e=>{setBody(e.target.value);setReviewed(false);}}/>
-      <label>和助手讨论这份材料 <textarea value={question} onChange={e=>setQuestion(e.target.value)} placeholder="例如，这个案例可以支持第几步操作？"/></label>
-      <button type="button" disabled={locked||!pageNumber||!body.trim()} onClick={discuss}>{currentDiscussion?'继续讨论':'请助手解读'}</button>
-      {currentDiscussion&&<p style={{whiteSpace:'pre-wrap'}}>{currentDiscussion}</p>}
       <label><input type="checkbox" checked={reviewed} onChange={e=>setReviewed(e.target.checked)}/>我已阅读并核对以上正文，同意作为本节内容素材</label>
-      <button className="v2-btn" disabled={locked||!currentDiscussion||!reviewed||!body.trim()||!pageNumber||!use.trim()} onClick={save}>采用到本页</button>
+      <button className="v2-btn" disabled={locked||!currentDiscussion||!reviewed||!body.trim()||!pageNumber||!use.trim()} onClick={save}>采用到本页</button></div>
+      </div>
     </details>
     {data && <button type="button" className="v2-btn" disabled={locked||!!data.blocking.length||!!data.gaps.length} onClick={confirmFramework}>确认本节讲稿框架</button>}
   </section>;

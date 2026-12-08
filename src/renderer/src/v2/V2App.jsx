@@ -4080,6 +4080,7 @@ export default function V2App() {
 
             {currentStage === 'lecture' ? (
               <LectureStage
+                toLocalImgSrc={toLocalImgSrc}
                 key={selectedNotebookId}
                 selectedNotebookId={selectedNotebookId}
                 api={api}
