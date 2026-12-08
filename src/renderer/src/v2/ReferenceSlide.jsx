@@ -5,7 +5,7 @@ export default function ReferenceSlide({ page, template, toLocalImgSrc, compact 
   if (!page) return <p>选择一个页面查看预览。</p>;
   const t = template?.courseTheme;
   const points = Array.isArray(page.keyContent) ? page.keyContent : String(page.keyContent || '').split('\n');
-  if (!t) return <section data-testid="reference-slide-unconfirmed"><p role="status">视觉主题尚未确认。以下显示原有文字，不套默认模板；请到「课件参考」核对主题后再导出。</p><h3>{page.title}</h3><p>{page.subtitle}</p>{points.filter(Boolean).map((p,i) => <p key={i}>{typeof p === 'string' ? p : p.text || p.title}</p>)}</section>;
+  if (!t) return <section data-testid="reference-slide-unconfirmed"><p role="status">课件文字稿 · 可在「修改文稿」中逐页调整。</p><h3>{page.title}</h3><p>{page.subtitle}</p>{points.filter(Boolean).map((p,i) => <p key={i}>{typeof p === 'string' ? p : p.text || p.title}</p>)}</section>;
   if(page.teacherLayout || page.extraIllustration) return <TeacherLayoutSlide page={page} theme={t} toLocalImgSrc={toLocalImgSrc} compact={compact}/>;
   const image = page.cutoutImagePath || page.imagePath || page.imageUrl;
   const diagram = page.imageSource === 'diagram' || page.layoutType === 'diagram-center';

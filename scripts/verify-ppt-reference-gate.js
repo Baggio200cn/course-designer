@@ -127,6 +127,13 @@ async function importEsm(rel) {
       ] }],
     } },
   };
+  DB = makeDb(FDE, { pptExternalReferences: [] }, [blueprint]); reset();
+  r = await plan({ textDraftOnly: true });
+  ok(r.success && pipeCalls[0]?.textDraftOnly && !pipeCalls[0]?.storyboardAiClient && !pipeCalls[0]?.courseTheme &&
+    /核实操作证据/.test(pipeCalls[0]?.courseContext.blueprintText), '③ 无外部参考的文字稿沿用确认蓝图且无配图规划调用');
+  DB = makeDb(FDE, { pptExternalReferences: ALL3() }, [blueprint]); reset();
+  r = await plan({ textDraftOnly: true });
+  ok(r.success && pipeCalls[0]?.courseTheme?.confirmed && pipeCalls[0]?.externalReferences.length === 3, '③ 文字稿保留已确认版式和内容参考');
   DB = makeDb(FDE, { pptExternalReferences: ALL3() }, [blueprint]); reset();
   r = await plan({});
   ok(r.success && /核实操作证据/.test(pipeCalls[0].courseContext.blueprintText), '③ 课件管线读取本节确认版蓝图');

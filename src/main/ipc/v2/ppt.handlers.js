@@ -358,9 +358,9 @@ function register(ipcMain, getDeps) {
   // 2026-09-29 只读：本课课件参考闸门结论（前端批量开跑前的一次性校验调这里，与服务器生成入口同一条规则，不再自写一套）
   function gateView(g) { return { ok: g.ok, applicable: g.applicable, mode: g.mode, defaultMode: g.defaultMode, explicit: g.explicit, missing: g.missing, missingLabels: g.missingLabels, error: g.error }; }
   // 2026-09-30 参考可改用途：只读通道多带三类已确认计数（从库里的参考清单数；闸门结论本身形状不变——金样冻结）
-  async function gateViewWithCounts(db, notebookId) {
+  async function gateViewWithCounts(db, notebookId, textDraftOnly) {
     const wf = typeof db.getWorkflowState === 'function' ? await db.getWorkflowState(notebookId) : null;
-    return { ...gateView(await checkPptReferenceGate(db, notebookId, { wf })), counts: confirmedCounts(wf && wf.pptExternalReferences) };
+    return { ...gateView(await checkPptReferenceGate(db, notebookId, { wf, textDraftOnly })), counts: confirmedCounts(wf && wf.pptExternalReferences) };
   }
   ipcMain.handle('v2:pptReferenceGate', async (event, payload = {}) => {
     const { db } = getDeps();
@@ -368,7 +368,7 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
-      return { success: true, data: await gateViewWithCounts(db, notebookId) };
+      return { success: true, data: await gateViewWithCounts(db, notebookId, payload.textDraftOnly === true) };
     } catch (e) { return { success: false, error: e.message }; }
   });
 
@@ -617,7 +617,7 @@ function register(ipcMain, getDeps) {
       const notebook = notebookId ? await db.getNotebookById(notebookId) : null;
       // 2026-09-29 服务器端单一闸门（老师实测「课件参考没确认完，课件就开工了」）：单节 / 一节一张单 / 批量运行单 /
       //   目标直达都经这里。模式与参考从库里读；「其他学校参考」三类缺任一 → 直接返回，不建 AI 客户端、不扣费。
-      const refGate = await checkPptReferenceGate(db, notebookId, { notebook, payloadRefs: payload.externalReferences });
+      const refGate = await checkPptReferenceGate(db, notebookId, { notebook, payloadRefs: payload.externalReferences, textDraftOnly: payload.textDraftOnly === true });
       if (!refGate.ok) {
         console.warn(`[v2:generatePptPlan] 参考闸门拦截（notebook=${notebookId}，缺 ${refGate.missingLabels.join('、')}）`);
         return { success: false, code: refGate.code, noRetry: true, error: refGate.error, data: { missing: refGate.missing } };
@@ -735,7 +735,7 @@ function register(ipcMain, getDeps) {
       }
 
       // 2026-05-15 问题二重构：默认走 V2 双阶段 pipeline（payload.usePptV1=true 可回退旧路径）
-      const usePptV1 = payload.usePptV1 === true;
+      const usePptV1 = payload.usePptV1 === true && payload.textDraftOnly !== true;
       const courseFactsText = require('../../services/knowledge-graph.service').contextInjectionText(
         notebook || {}, Number(lessonMeta.lessonNumber) || 0, { stage: 'ppt', prefsLessonNumber: Number(lessonMeta.lessonNumber) || 0 }
       );

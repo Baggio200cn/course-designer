@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import visual from '../../../shared/ppt-visual-review';
 import GallerySourceBinding from './GallerySourceBinding';
+import { fileToParserPayload } from './file-ingest';
 import ReferenceSlide from './ReferenceSlide';
 import { ScreenshotAttachment, useConversationScreenshot } from './ConversationScreenshot';
 import './course-image-gallery.css';
@@ -20,13 +21,10 @@ function Picture({page,toLocalImgSrc}) {
   return value && !broken ? <img src={toLocalImgSrc(value)} alt={page.title || '课件配图'} loading="lazy" onError={()=>setBroken(true)}/>
     : <span className="cg-empty">{broken?'图片未能加载':'尚未配图'}</span>;
 }
-function screenshotUrl(file) {
-  return new Promise((resolve,reject)=>{
-    const reader=new FileReader();
-    reader.onerror=()=>reject(Error('无法读取截图，请重新添加。'));
-    reader.onload=()=>resolve(reader.result);
-    reader.readAsDataURL(file);
-  });
+async function screenshotUrl(file) {
+  const payload = await fileToParserPayload(file);
+  if (!payload.base64) throw Error('无法读取截图，请重新添加。');
+  return 'data:' + file.type + ';base64,' + payload.base64;
 }
 
 function PageEditor({page,api,notebookId,template,toLocalImgSrc,invoke,busy,message,onUnsaved,onRefresh}) {

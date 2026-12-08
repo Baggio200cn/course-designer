@@ -26,7 +26,7 @@ export async function pptBatchPreflight(pptState, lessons, api) {
   const nb = Number(st.notebookId);
   if (nb && typeof api?.pptReferenceGateV2 === 'function') {
     try {
-      const g = await api.pptReferenceGateV2({ notebookId: nb });
+      const g = await api.pptReferenceGateV2({ notebookId: nb, textDraftOnly: true });
       if (g?.success && g.data && g.data.ok === false) return { ok: false, error: g.data.error };
     } catch (_) { /* 问不到就交给服务器生成入口的同一闸门兜底 */ }
   }
@@ -40,7 +40,7 @@ export async function pptBatchPreflight(pptState, lessons, api) {
 export function pptBatchStepPayload({ notebookId, lessonNumber, courseName, pptState }) {
   const st = pptState || {};
   return {
-    notebookId, lessonNumber, courseName: courseName || '课程',
+    notebookId, lessonNumber, textDraftOnly: true, courseName: courseName || '课程',
     templateKey: st.templateKey || 'reference', imageQuality: st.imageQuality || 'medium', mainAccentColor: st.mainAccentColor || '',
     imageStylePreset: st.imageStylePreset || 'flat', styleMode: pptStyleModeOf(st),
     externalReferences: (st.externalReferences || []).map(({ imageBase64, visualPages, ...x }) => x),   // base64 不上传：服务器端本来就不存
