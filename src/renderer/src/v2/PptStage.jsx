@@ -2594,8 +2594,8 @@ export default function PptStage({
             「✓已确认采纳」即完成，批量生产自动注入全部已确认参考。 */}
         <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px dashed #CBD5E1', fontSize: 12.5 }}>
           {confirmedCount > 0
-            ? <span style={{ color: '#16A34A', fontWeight: 600 }}>✅ 已确认 {confirmedCount} 份参考；视觉主题齐全后才能生成。{refsMode === 'only' ? '返回课程继续制作，' : '去下方「多节批量」开跑，'}参考会自动注入每一节。</span>
-            : <span style={{ color: '#94A3B8' }}>尚未确认参考，请先确认主题和素材再生成。</span>}
+            ? <span style={{ color: '#16A34A', fontWeight: 600 }}>已确认 {confirmedCount} 份参考。可返回课程制作文字稿，配图时再核对画面与风格。</span>
+            : <span style={{ color: '#94A3B8' }}>学校版式参考可选。可直接返回课程，按已确认的教学设计制作文字稿。</span>}
           {pptState._refPurposeNote ? <div data-testid="ppt-ref-purpose-note" style={{ marginTop: 6, color: /^⚠/.test(pptState._refPurposeNote) ? '#B45309' : '#1E40AF' }}>{pptState._refPurposeNote}</div> : null}
         </div>
       </div>
