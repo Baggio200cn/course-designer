@@ -60,7 +60,7 @@ const STAGE_EXPORT = {
         lectureTitle: c.title || c.topic || `第${lessonNumber}节课堂讲稿`,
         sourceArtifact: artifact,
         lectureScript: c.script || c.lectureScript || c.finalScript || c.content || c,
-        coverImagePath: await require('./lecture-cover.service').resolve(db, artifact.notebookId || nb.id, lessonNumber),
+        coverImagePath: await require('./lecture-cover.service').resolve(db, artifact.notebookId || nb.id, lessonNumber, artifact),
         outputPath,
       });
     },

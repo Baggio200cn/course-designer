@@ -1702,9 +1702,8 @@ await test('VoiceClone · preload 暴露 synthesizeLectureVoiceV2', () => {
 });
 
 await test('VoiceClone · API 配置面板含声音复刻两个字段', () => {
-  const src = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'V2App.jsx'), 'utf8');
-  assert(/voice_clone_api_key/.test(src) && /voice_clone_speaker_id/.test(src),
-    'V2App 未保存/读取声音复刻凭据');
+  const src = fs.readFileSync(path.resolve(__dirname,'../src/renderer/src/v2/components/ArkApiSettings.jsx'),'utf8');
+  assert(src.includes("keyInput('voiceKey'") && src.includes("endpoint('speaker'") && src.includes('api.getArkProfile()') && src.includes('api.applyArkProfile('), '声音配置面板缺少凭据、音色、读回或保存入口');
 });
 
 await test('VoiceClone · LectureReader 选段试听走真声合成（混合模式）', () => {
@@ -1936,10 +1935,11 @@ await test('codex3轮#1 · quiz/homework 保存后调 syncWorkflowStageAvailabil
   const ipc = path.resolve(__dirname, '..', 'src', 'main', 'ipc', 'v2');
   const quizH = fs.readFileSync(path.resolve(ipc, 'quiz.handlers.js'), 'utf8');
   const hwH = fs.readFileSync(path.resolve(ipc, 'homework.handlers.js'), 'utf8');
-  assert(/v2:quizSave[\s\S]{0,200}syncWorkflowStageAvailability/.test(quizH) && /syncWorkflowStageAvailability\(notebookId, \{ preferredStage: 'quiz' \}\)/.test(quizH),
-    'quizSave 未在保存后调 syncWorkflowStageAvailability 重算');
-  assert(/syncWorkflowStageAvailability\(notebookId, \{ preferredStage: 'homework' \}\)/.test(hwH),
-    'homeworkSave 未在保存后调 syncWorkflowStageAvailability 重算');
+  for(const [stage,src,fn] of [['quiz',quizH,'saveQuiz'],['homework',hwH,'saveHomework']]){
+    const start=src.indexOf('const '+fn+' = async');
+    const end=src.indexOf("ipcMain.handle('v2:"+stage+"Save', "+fn+")",start);
+    assert(start>=0 && end>start && src.slice(start,end).includes("await syncWorkflowStageAvailability(notebookId, { preferredStage: '"+stage+"' })"),stage+' 保存后需重算解锁');
+  }
 });
 
 await test('codex3轮#2/#3 · 详情加载 loadSeq 守卫 + 重新生成强制新建（autoSave idArg）', () => {

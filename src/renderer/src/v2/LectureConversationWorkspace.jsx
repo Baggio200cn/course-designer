@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import './lecture-conversation-workspace.css';
 
 export default function LectureConversationWorkspace({ api,notebookId,lessonNumber,title, script, confirmed, busy, loading, canConfirm,
-  canGenerate, onGenerate, onTurn, onConfirm, onExport, quality, message, recovery, renderScript }) {
+  canGenerate, onGenerate, onTurn, onConfirm, onExport, quality, message, recovery, preparationPanel, cover, toLocalImgSrc, renderScript }) {
   const [turns, setTurns] = useState([]);
   const [input, setInput] = useState('');
   const [working, setWorking] = useState('');
@@ -47,6 +47,7 @@ export default function LectureConversationWorkspace({ api,notebookId,lessonNumb
   const timing = quality?.speechTiming;
   const concerns = [...new Set([...(quality?.topicAudit?.issues || []), ...(quality?.issues || [])])];
   return <section className="lc-workspace" data-testid="lecture-conversation-workspace">
+    {preparationPanel}
     <div className="lc-split">
       <section className="lc-pane lc-assistant" aria-label="讲稿助手">
         <h3>讲稿助手</h3>
@@ -69,6 +70,7 @@ export default function LectureConversationWorkspace({ api,notebookId,lessonNumb
         <header><h3>{title}</h3>{script && <span>{confirmed ? '正式稿' : '草稿'}</span>}</header>
         {timing?.estimatedSpeakingMinutes != null && <small>预计讲授 {timing.estimatedSpeakingMinutes} 分钟{timing.plannedSpeakingMinutes != null ? ' / 计划 ' + timing.plannedSpeakingMinutes + ' 分钟' : ''}</small>}
         <article ref={preview} data-testid="lecture-transcript" tabIndex={0}>
+          {confirmed && (cover?.imagePath && toLocalImgSrc ? <figure><img style={{maxWidth:'100%',maxHeight:220}} src={toLocalImgSrc(cover.imagePath)} alt="正式讲稿封面"/><figcaption>本节课件 P{cover.pageNumber} · {cover.title}</figcaption></figure> : cover===null ? <p>封面图待选</p> : null)}
           {script ? renderScript(script) : (loading ? '正在读取本节讲稿…' : canGenerate ? '草稿生成后在这里预览。' : '请先确认本节课件。')}
         </article>
         {concerns.length > 0 && <details><summary>审阅提醒（{concerns.length}）</summary>

@@ -22,3 +22,7 @@
 .lc-reminder::backdrop { background:#18252166; }
 .lc-reminder h3 { margin:0; }
 .lc-reminder form { display:flex; justify-content:flex-end; gap:8px; }
+
+.lecture-source-columns {display:grid;grid-template-columns:minmax(220px, .8fr) minmax(0, 1.7fr);gap:16px}
+.lecture-source-columns > div {display:grid;align-content:start;gap:8px;min-width:0}
+@media(max-width:760px){.lecture-source-columns{grid-template-columns:1fr}}

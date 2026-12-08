@@ -106,6 +106,7 @@ function MaterialsWorkspace({ api, flow, act, busy, workbench, onRefresh }) {
       <label>当前课次 <select value={lesson} onChange={e => { setLesson(Number(e.target.value)); setEntry(null); }}>
         {rows.map(row => <option key={row.lessonNumber} value={row.lessonNumber}>第 {row.lessonNumber} 节 · {row.title || row.topic}</option>)}
       </select></label>
+      {stage === 'ppt' && !batch && workbench?.openReferences && <><button type="button" onClick={() => workbench.openReferences('style')}>参考 PPT</button><button type="button" onClick={() => workbench.openReferences('imageStyle')}>参考图片</button></>}
       <button type="button" onClick={() => setBatch({})}>批量制作</button>
     </div>
     <nav className="flow-material-actions" aria-label="课次材料">{materials.map(([key,label]) =>

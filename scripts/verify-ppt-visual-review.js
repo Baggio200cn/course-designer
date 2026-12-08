@@ -40,3 +40,14 @@ const normalized=box.normalize(ai,1);
 assert.equal(JSON.stringify(normalized.visualReview),JSON.stringify(ai.visualReview));
 assert.equal(r.generationIssue(normalized),'');
 console.log('Visual review: 14 AI + 1 code, skipped/invalid cleared, no fallback, source/scope evidence, review invalidation, normalization passed.');
+
+const levels = require('../src/shared/ppt-visual-review');
+const cwcRoutes = ['ai','none','none','diagram','none','ai','ai','diagram','ai','ai','ai'];
+const cwcPages = cwcRoutes.map((route,i)=>route==='diagram'?{...code,needImage:i===3}:{needImage:route==='ai'});
+const statuses = cwcPages.map(levels.imageStatus);
+assert.equal(statuses.filter(s=>s==='已配图').length,0);
+assert.equal(statuses.filter(s=>s==='结构图或表格').length,2);
+assert.equal(statuses.filter(s=>s==='无需配图').length,3);
+assert.equal(statuses.filter(s=>s==='待审配图方案').length,6);
+assert.equal(levels.imageStatus({needImage:true,editDraft:{previewPage:{imagePath:'candidate.png'}}}),'待审配图方案');
+assert.equal(levels.imageStatus({extraIllustration:{imagePath:'adopted.png'}}),'已配图');

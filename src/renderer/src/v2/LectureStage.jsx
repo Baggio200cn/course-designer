@@ -178,6 +178,7 @@ function RetainedLectures({ api, notebookId, lessonNumber, revision }) {
 }
 
 export default function LectureStage({
+  toLocalImgSrc,
   selectedNotebookId,
   api,
   assistantStatus,
@@ -399,6 +400,7 @@ export default function LectureStage({
           // 2026-09-26 台账 B9：原来这里没带 qualityMeta / referenceFilterAudit，
           //   点确认前的 autoSaveDraft 把 content 整体写回 → 库里的审核元数据被抹成 undefined → lessonConfirm 读到 null → 弹「本稿未经 AI 审核」
           qualityMeta: l.content?.qualityMeta || null,
+          lectureCover:l.metadata?.lectureCover,
           sourceBinding: res.data?.sourceBinding || null,
           referenceFilterAudit: l.content?.referenceFilterAudit || null,
           confirmed: l.confirmed,
@@ -925,7 +927,7 @@ export default function LectureStage({
     const body = showingCurrent ? lessonForm.finalScript || lessonForm.draftScript || '' : '';
     return <LectureConversationWorkspace api={api} notebookId={selectedNotebookId} lessonNumber={number} key={selectedNotebookId + ':' + number}
       title={'第 ' + number + ' 节 · ' + ((showingCurrent && lessonForm.topic) || selected?.topic || '课堂讲稿')}
-      script={body} renderScript={readableLecture} confirmed={showingCurrent && Boolean(lessonForm.confirmed)}
+      cover={showingCurrent && lessonForm.lectureCover} toLocalImgSrc={toLocalImgSrc} script={body} renderScript={readableLecture} confirmed={showingCurrent && Boolean(lessonForm.confirmed)}
       loading={loading} busy={busy || genBusy} canGenerate={Boolean(selected?.pptConfirmed) && !lessonLoadError}
       quality={showingCurrent ? lessonForm.qualityMeta : null}
       message={lessonLoadError || pptLoadError || finalizeTip?.text || (saveStatus?.type === 'err' ? saveStatus.text : '')}
@@ -939,6 +941,7 @@ export default function LectureStage({
       }}
       onTurn={(mode, instruction, history) => { setFinalizeTip(null); return wbChatPatch(instruction, history, mode); }}
       onConfirm={onConfirm} onExport={onExportWord}
+      preparationPanel={<details><summary>参考素材</summary><LecturePreparationPanel api={api} notebookId={selectedNotebookId} lessonNumber={number} disabled={busy||genBusy} onPrepared={setLecturePreparation}/></details>}
       recovery={<RetainedLectures api={api} notebookId={selectedNotebookId} lessonNumber={number} revision={artifactRevision + ':' + reviewToken}/>}
     />;
   }

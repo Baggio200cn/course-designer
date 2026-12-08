@@ -17,6 +17,15 @@ function routePage(p) {
   if (!p.needImage) return 'none';
   return 'ai';
 }
+function imageStatus(page) {
+  const hasFile = img => [img?.imagePath,img?.imageUrl,img?.cutoutImagePath].some(value=>typeof value === 'string' && value.trim());
+  if (hasFile(page.extraIllustration) || (page.imageSource !== 'diagram' && hasFile(page))) return '已配图';
+  if (page.imageSource === 'diagram' && hasFile(page)) return '结构图或表格';
+  const route = routePage(page);
+  if (route === 'diagram') return '结构图或表格';
+  if (route === 'none') return '无需配图';
+  return route === 'ai' && isReviewed(page) ? '待生成' : '待审配图方案';
+}
 function clearNonAiPrompt(p) {
   return ['diagram', 'pending'].includes(routePage(p)) ? { ...p, imagePrompt: '' } : p;
 }
@@ -77,4 +86,4 @@ function generationIssue(p) {
 function counts(pages) {
   return pages.reduce((r,p)=>{ const route=routePage(p);r[route]=(r[route]||0)+1;if(route!=='none' && (route==='pending'||!isReviewed(p)))r.pendingReview++;return r; },{ai:0,diagram:0,pending:0,none:0,pendingReview:0});
 }
-module.exports={isBatchImageTarget,pageContent,snapshot,routePage,clearNonAiPrompt,applyReviewedAiRoute,makeReview,isReviewed,generationIssue,counts};
+module.exports={imageStatus,isBatchImageTarget,pageContent,snapshot,routePage,clearNonAiPrompt,applyReviewedAiRoute,makeReview,isReviewed,generationIssue,counts};

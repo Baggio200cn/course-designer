@@ -55,8 +55,11 @@ async function attachPptPageImages(db, notebookId, pages, lessonNumber = 0) {
   //   还可由 parentArtifactId → ppt_outline.metadata.lessonNumber 反查——确认路径曾把
   //   content.lessonNumber 抹掉（写侧已修），历史数据靠这条反查自愈，老师不用重新配图。
   const parentLn = new Map();
+  const activeIds = new Map();
   try {
-    (await db.listArtifacts({ notebookId, type: 'ppt_outline', stage: 'ppt' }) || []).forEach((o) => {
+    const outlines=await db.listArtifacts({ notebookId, type:'ppt_outline',stage:'ppt' }) || [];
+    for(const [ln,a] of require('../services/course-scene-plan.service').activeOutlines(outlines)) activeIds.set(ln,Number(a.id));
+    outlines.forEach((o) => {
       const oln = Number(o && o.metadata && o.metadata.lessonNumber) || 0;
       if (o && o.id && oln) parentLn.set(Number(o.id), oln);
     });
@@ -72,6 +75,8 @@ async function attachPptPageImages(db, notebookId, pages, lessonNumber = 0) {
     const imageUrl = String(c.imageUrl || '').trim();
     if (!imagePath && !imageUrl) continue;
     const imgLn = Number(c.lessonNumber) || parentLn.get(Number(a.parentArtifactId)) || 0;
+    const parent=Number(a.parentArtifactId);
+    if (parent && parentLn.get(parent)===imgLn && activeIds.has(imgLn) && activeIds.get(imgLn)!==parent) continue;
     const rec = {
       imagePath,
       imageUrl,
