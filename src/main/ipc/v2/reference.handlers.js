@@ -30,7 +30,7 @@ function register(ipcMain, getDeps) {
         return { success: false, error: '未配置可用的 API Key / 文本 Endpoint，无法解读参考' };
       }
       const result = await analyzeReference({
-        purpose,
+        purpose, imageUse: payload.imageUse,
         content: payload.content,
         visualPages: payload.visualPages,
         imageBase64: payload.imageBase64,

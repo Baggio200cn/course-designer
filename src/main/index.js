@@ -1080,6 +1080,7 @@ function normalizePptStagePayload(payload = {}) {
         sourceUrl: String(r.sourceUrl || ''),
         digest: String(r.digest || '').slice(0, 4000),
         content: (r.purpose || 'content') === 'content' ? String(r.content || '') : String(r.content || '').slice(0, 8000),
+        ...(r.purpose === 'imageStyle' ? {imageUse:r.imageUse === 'flowchart' ? 'flowchart' : 'creative', flowStyle:r.imageUse === 'flowchart' ? require('../shared/image-reference').flowStyle(r.flowStyle) : undefined} : {}),
         imageStyleDirective: String(r.imageStyleDirective || ''),
         // 2026-08-10 图生图：参考图原件落盘路径（小字符串，可持久化；imageBase64 仍不入库）
         imageFilePath: String(r.imageFilePath || ''),

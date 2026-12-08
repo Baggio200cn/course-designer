@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import diagramRenderer from '../../../main/services/diagram-renderer.service';
 import TeacherLayoutSlide from './TeacherLayoutSlide';
 export default function ReferenceSlide({ page, template, toLocalImgSrc, compact = false }) {
   const [imageSize, setImageSize] = useState(null);
@@ -19,7 +20,7 @@ export default function ReferenceSlide({ page, template, toLocalImgSrc, compact 
     {page.summary && page.summary !== page.subtitle && <p>{page.summary}</p>}
     <div style={{ display: 'grid', gridTemplateColumns: image && !diagram && t.contentLayout === 'side-by-side' ? `minmax(0, ${1 - imageShare}fr) minmax(0, ${imageShare}fr)` : '1fr', gap: 16, alignItems: 'center' }}>
       <div>{points.filter(Boolean).map((p,i) => <p key={i}>{typeof p === 'string' ? p : p.text || p.title}</p>)}</div>
-      {image ? <figure style={{ margin: 0, minWidth: 0, textAlign: 'center' }}><img src={toLocalImgSrc(image)} onLoad={e => { const img = e.currentTarget; if (img.naturalWidth && img.naturalHeight) setImageSize({ src: image, aspect: img.naturalWidth / img.naturalHeight }); }} alt={page.imageCaption || page.title} style={{ display: 'block', margin: '0 auto', width: 'auto', height: 'auto', maxWidth: '100%', objectFit: 'contain', maxHeight: 400 }} />{page.imageCaption && <figcaption>{page.imageCaption}</figcaption>}</figure> : page.needImage ? <p>待配图；当前仅预览主题与文字</p> : null}
+      {image ? <figure style={{ margin: 0, minWidth: 0, textAlign: 'center' }}><img src={toLocalImgSrc(image)} onLoad={e => { const img = e.currentTarget; if (img.naturalWidth && img.naturalHeight) setImageSize({ src: image, aspect: img.naturalWidth / img.naturalHeight }); }} alt={page.imageCaption || page.title} style={{ display: 'block', margin: '0 auto', width: 'auto', height: 'auto', maxWidth: '100%', objectFit: 'contain', maxHeight: 400 }} />{page.imageCaption && <figcaption>{page.imageCaption}</figcaption>}</figure> : page.visualReview?.teachingPlan?.style?.flowStyle && diagramRenderer.diagramRenderDecision(page).render ? <iframe title={page.title + '流程图预览'} sandbox="" style={{width:'100%',border:0,height:240}} srcDoc={diagramRenderer.buildDiagramHtml(page.diagram,{courseTheme:t,showTitle:false,flowStyle:page.visualReview.teachingPlan.style.flowStyle})}/> : page.needImage ? <p>待配图；当前仅预览主题与文字</p> : null}
     </div>
   </div>;
 }

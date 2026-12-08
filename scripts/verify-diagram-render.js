@@ -357,6 +357,16 @@ function partMutation() {
   partRules();
   bootServer();
   const out = await partRealRender();
+  const refs = await dbq(async db => (await db.getWorkflowState(out.nb)).pptExternalReferences);
+  const creative = {purpose:'imageStyle',kind:'image',_rid:'creative',filename:'creative.png',confirmed:true,imageStyleDirective:'冷色留白'};
+  const flow = {...creative,_rid:'flow',filename:'flow.png',imageUse:'flowchart',flowStyle:{direction:'horizontal',nodeShape:'square',arrow:'dashed'},imageStyleDirective:'横向直角虚线'};
+  const saveRefs = await call('v2:savePptReferences',{notebookId:out.nb,externalReferences:[flow,creative,...refs.filter(r=>r.purpose!=='imageStyle')]});
+  const restored = await dbq(async db=>(await db.getWorkflowState(out.nb)).pptExternalReferences);
+  ok(saveRefs.success && restored.find(r=>r._rid==='creative')?.imageUse==='creative' && restored.find(r=>r._rid==='flow')?.flowStyle?.arrow==='dashed','两种用途独立保存、旧参考按创意图读回');
+  const styled = await genImage(out.nb,need(GZ_STEP()));
+  ok(styled.r.success && styled.r.data.referenceUsed?.name==='flow.png' && styled.t2iCalls===0 && fs.existsSync(styled.page.imagePath),'已确认流程参考只走结构渲染，返回本页流程参考名和 PNG');
+  const photo = await genImage(out.nb,need({...GZ_STEP(),layoutType:'image-bleed'}));
+  ok(photo.r.success && photo.r.data.referenceUsed?.name==='creative.png' && photo.t2iCalls>0,'创意图使用已确认创意参考，跳过排在首位的流程图');
   await partFallback(out.nb);
   const w = await partWorker();
   await partNeedImageStatus(out.nb);

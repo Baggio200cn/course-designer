@@ -87,7 +87,7 @@ function fallbackDigest(purpose, parsed) {
  * @param {object} input.aiClient        ArkCourseClient 实例（含 chatJson / chatVision）
  * @returns {Promise<{ purpose, digest, structured, raw }>}
  */
-async function analyzeReference({ purpose, content, visualPages, imageBase64, imageFormat = 'png', courseName, aiClient }) {
+async function analyzeReference({ purpose, imageUse, content, visualPages, imageBase64, imageFormat = 'png', courseName, aiClient }) {
   const p = String(purpose || '').trim();
   if (!PROMPT_BY_PURPOSE[p]) {
     throw new Error(`未知的参考解读类型 purpose=${purpose}（应为 style/content/imageStyle）`);
@@ -96,7 +96,8 @@ async function analyzeReference({ purpose, content, visualPages, imageBase64, im
     throw new Error('analyzeReference: 缺少可用的 aiClient（请先配置 API Key + 文本 Endpoint）');
   }
 
-  const systemPrompt = loadPrompt(PROMPT_BY_PURPOSE[p]);
+  const flow = p === 'imageStyle' && imageUse === 'flowchart';
+  const systemPrompt = flow ? '观察参考图的排布与连接样式。只输出 JSON，direction 选 horizontal 或 vertical，nodeShape 选 rounded 或 square，arrow 选 solid 或 dashed。不提取图中文字、角色、步骤或事实。' : loadPrompt(PROMPT_BY_PURPOSE[p]);
   const ctxLine = courseName ? `## 当前课程（仅作上下文参考）\n${String(courseName).slice(0, 60)}\n\n` : '';
 
   let rawText;
@@ -149,6 +150,11 @@ async function analyzeReference({ purpose, content, visualPages, imageBase64, im
     throw new Error(`解读结果解析失败：${e.message}`);
   }
 
+  if (flow) {
+    if (!['horizontal','vertical'].includes(parsed?.direction) || !['rounded','square'].includes(parsed?.nodeShape) || !['dashed','solid'].includes(parsed?.arrow)) throw new Error('流程图样式解读不完整，请重新解读');
+    const { flowStyle, describeFlow } = require('../../shared/image-reference');
+    return { purpose:p, digest:describeFlow(parsed), structured:{ flowStyle:flowStyle(parsed), directive:describeFlow(parsed) } };
+  }
   const digest = String(parsed.digest || '').trim() || fallbackDigest(p, parsed);
   return {
     purpose: p,

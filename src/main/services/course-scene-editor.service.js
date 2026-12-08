@@ -83,7 +83,7 @@ function editedReview(t,p) {
 }
 function draftSourceVersion(outline, joinedPage, refs, fingerprint) {
   const styleRefs=refs.filter(r=>r.confirmed && ['style','imageStyle'].includes(r.purpose))
-    .map(r=>[r._rid,r.digest,r.courseTheme,r.imageStyleDirective]);
+    .map(r=>[r._rid,r.digest,r.courseTheme,r.imageStyleDirective,r.imageUse,r.flowStyle]);
   return pageRevision(outline,{page:joinedPage,styleRefs},fingerprint);
 }
 function adoptedPage(draft, refs) {
@@ -207,7 +207,7 @@ async function editCourseImage(db,p,generate,onProgress=()=>{}) {
   inflight.add(id);
   try {
     const r = await generate({notebookId:Number(p.notebookId),lessonNumber:t.ln,courseGalleryCandidate:true,[gate.claimedGalleryOrder]:true,
-      page:{...checked,_lessonNumber:t.ln},globalImageStyle:[direction,t.refs.find(x=>x.purpose==='imageStyle' && x.confirmed)?.imageStyleDirective].filter(Boolean).join('\n')});
+      page:{...checked,_lessonNumber:t.ln},globalImageStyle:[direction,t.refs.find(x=>x.purpose==='imageStyle' && x.imageUse!=='flowchart' && x.confirmed)?.imageStyleDirective].filter(Boolean).join('\n')});
     if (!r?.success || !(r?.data?.page?.imagePath || r?.data?.page?.imageUrl)) throw new Error(r?.error || '模型未返回可用图片');
     got = r.data.page;
   } catch(e) {
