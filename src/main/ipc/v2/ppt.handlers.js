@@ -440,6 +440,10 @@ function register(ipcMain, getDeps) {
       const candidate = payload.candidateId ? wf?.visualWorldCandidate : null;
       if (payload.candidateId && (!candidate || candidate.id !== payload.candidateId || candidate.baseHash !== vwSvc.worldFingerprint(prev))) return { success: false, error: '候选已过期，请重新读取或重新推理；原库保留' };
       if (candidate && (!candidate.sample?.id || payload.sampleId !== candidate.sample.id || candidate.sample.candidateId !== candidate.id)) throw Error('请先预览本次示例图，再确认采用；历史无样图候选请重新提炼');
+      if (candidate?.effectiveMode === 'analogy') {
+        const anchor = candidate.visualWorld.anchors.find(a=>a.term===candidate.sample.term);
+        if (anchor?.grounding!=='association' || !anchor.mapping?.trim() || !anchor.limitation?.trim()) throw Error('原示例没有完整的类比说明，请重新提炼后审核。');
+      }
       if (candidate && payload.mode !== candidate.visualWorld.mode) throw Error('当前档位与示例图不同，请按新档位重新提炼');
       if (candidate && (payload.teacherNotes ?? '') !== (candidate.teacherNotes ?? '')) throw Error('取材要求已经修改，请重新提炼并预览示例图');
       const incoming = candidate ? candidate.visualWorld.anchors : Array.isArray(payload.anchors) ? payload.anchors : prev.anchors;
@@ -478,7 +482,7 @@ function register(ipcMain, getDeps) {
       const savePreview = async (candidate) => {
         if (await event?.__job?.isCancelled?.()) throw Error('任务已取消，原库保留');
         try {
-          candidate.sample = await require('../../services/visual-world-sample.service').generateSample({db,notebook,candidate,references:refs,
+          if (candidate.effectiveMode !== 'analogy' || payload.retrySample) candidate.sample = await require('../../services/visual-world-sample.service').generateSample({db,notebook,candidate,references:refs,
             onProgress:async text => event?.__job?.setProgress?.({text})});
           delete candidate.sampleError;
         } catch (error) {
@@ -488,7 +492,7 @@ function register(ipcMain, getDeps) {
         const draft = {mode:candidate.visualWorld.mode,text:candidate.teacherNotes,updatedAt:new Date().toISOString()};
         await db.upsertWorkflowState(notebookId, {visualWorldCandidate:candidate,visualWorldDraft:draft},
           {visualWorld:wf?.visualWorld,visualWorldCandidate:wf?.visualWorldCandidate,visualWorldDraft:wf?.visualWorldDraft});
-        await event?.__job?.setProgress?.({text:candidate.sampleError ? '配图建议已保存，可单独重试示例图' : '示例图已就绪，请预览后确认'});
+        await event?.__job?.setProgress?.({text:candidate.sampleError ? '配图建议已保存，可单独重试示例图' : candidate.sample ? '示例图已就绪，请预览后确认' : '请先核对类比方案，再生成示例图'});
         return {success:true,data:{candidate,draft,visualWorld:prev,effectiveMode:vwSvc.effectiveMode(prev),applied:false}};
       };
       if (payload.retrySample) {
