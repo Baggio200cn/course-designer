@@ -365,6 +365,15 @@ function partMutation() {
   ok(saveRefs.success && restored.find(r=>r._rid==='creative')?.imageUse==='creative' && restored.find(r=>r._rid==='flow')?.flowStyle?.arrow==='dashed','两种用途独立保存、旧参考按创意图读回');
   const styled = await genImage(out.nb,need(GZ_STEP()));
   ok(styled.r.success && styled.r.data.referenceUsed?.name==='flow.png' && styled.t2iCalls===0 && fs.existsSync(styled.page.imagePath),'已确认流程参考只走结构渲染，返回本页流程参考名和 PNG');
+  if (styled.r.success) {
+    const deck = new (require('pptxgenjs'))();
+    deck.layout = 'LAYOUT_WIDE';
+    const theme = require('../src/shared/reference-theme').resolveReferenceTheme(restored);
+    await require('../src/main/export/reference-slides').addReferenceSlides(deck,[styled.page],theme,[]);
+    const zip = await require('jszip').loadAsync(await deck.write({outputType:'nodebuffer'}));
+    const assets = await Promise.all(zip.file(/^ppt\/media\/.+\.png$/i).map(entry=>entry.async('nodebuffer')));
+    ok(assets.some(bytes=>bytes.equals(fs.readFileSync(styled.page.imagePath))),'PPTX 内嵌的流程图与本页预览 PNG 逐字节一致');
+  }
   const photo = await genImage(out.nb,need({...GZ_STEP(),layoutType:'image-bleed'}));
   ok(photo.r.success && photo.r.data.referenceUsed?.name==='creative.png' && photo.t2iCalls>0,'创意图使用已确认创意参考，跳过排在首位的流程图');
   await partFallback(out.nb);

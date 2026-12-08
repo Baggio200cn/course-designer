@@ -2832,7 +2832,7 @@ await test('行为 · 配图借鉴注入：buildPptLockedPrompt 支持 globalIma
   // 2026-08-11 文图双注入升级：透传保留（effectiveImageStyle 回落分支），但页级参考启用时
   //   由页级解读文字替换全局指令（防止"全局朋克涂鸦文字 vs 页级白底手绘图"打架）
   const rt = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'main', 'v2', 'runtime.js'), 'utf8');
-  assert(/savedRefs.find\(r => r.purpose === 'imageStyle' && r.confirmed\)/.test(rt), 'runtime 从数据库读取确认的配图风格');
+  assert(rt.includes("const creativeRef = savedRefs.find(r => r?.purpose === 'imageStyle' && r.imageUse !== 'flowchart' && r.confirmed)"), 'runtime 只从已确认的创意示意图读取全局画风');
   assert(/globalImageStyle:\s*effectiveImageStyle/.test(rt), 'runtime 应按参考作用域选择有效风格指令（页级优先）');
 });
 

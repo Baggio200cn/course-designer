@@ -373,6 +373,7 @@ export default function PptStage({
   // 2026-09-08 老师「课件参考历史记录为 0」：参考此前只在保存/确认课件时随包落库，只确认参考不生成课件 → 刷新即丢。
   //   现在参考清单一变（加 / 删 / 解读 / 确认）就单独落库；从库里回读不算变化，不会把空列表写回去。
   // 2026-09-08 「解读中」要显示已用秒数：有条目在解读时每秒重绘一次（没有就不跑）
+  const [uploadImageUse,setUploadImageUse] = React.useState('creative');
   const [refsTick, setRefsTick] = React.useState(Date.now());
   const anyAnalyzing = (pptState.externalReferences || []).some((r) => r && r.status === 'analyzing');
   React.useEffect(() => { if (!anyAnalyzing) return undefined; const t = setInterval(() => setRefsTick(Date.now()), 1000); return () => clearInterval(t); }, [anyAnalyzing]);
@@ -2025,7 +2026,7 @@ export default function PptStage({
           else if (sv) console.warn('[ref-image] 参考图落盘失败（图生图不可用，仅文字风格生效）：', sv?.error);
         } catch (err2) { console.warn('[ref-image] 参考图落盘异常：', err2.message); }
         // 2026-08-08：配图风格与其他两个 tab 同一工作流——上传即自动解读
-        addAndAutoAnalyze({ kind: 'image', filename: file.name, imageBase64, imageFormat, imageFilePath, purpose: 'imageStyle' });
+        addAndAutoAnalyze({ kind: 'image', filename: file.name, imageBase64, imageFormat, imageFilePath, imageUse:uploadImageUse, purpose: 'imageStyle' });
       } catch (err) {
         window.alert(`图片读取失败：${err.message}`);
       } finally {
@@ -2269,6 +2270,7 @@ export default function PptStage({
           💡 {tabMeta[refTab].tip}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 10 }}>
+          {refTab === 'imageStyle' && <label>新图片用途 <select value={uploadImageUse} onChange={event=>setUploadImageUse(event.target.value)}><option value="creative">创意示意图</option><option value="flowchart">流程图</option></select></label>}
           {refTab === 'imageStyle' ? (
             <label className="v2-btn v2-btn-secondary" style={{ cursor: 'pointer' }}>
               上传参考图并解析

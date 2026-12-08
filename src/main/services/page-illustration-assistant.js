@@ -78,7 +78,7 @@ async function checkImageInputs(db,p,t,page,draft) {
 }
 async function draw(db,p,t,page,draft,{direction,referenceImage,provider}) {
   const style=t.refs.filter(r=>r.confirmed && r.imageUse!=='flowchart' && r.purpose==='imageStyle').map(r=>bounded(r.imageStyleDirective||r.digest,650)).filter(Boolean);
-  const promptFinal=[draft.imagePrompt,direction,page.visualReview?.teachingPlan?.style?.directive,...style].filter(Boolean).join('\n');
+  const promptFinal=[draft.imagePrompt,direction,page.visualReview?.teachingPlan?.style?.scope === 'page' ? page.referenceImageDirective : '',...style].filter(Boolean).join('\n');
   const image=await new ImageGeneratorService(db,app).generateImage({model:'seedream',notebookId:Number(p.notebookId),taskId:draft.id,
     sceneType:'slide-edit-candidate',size:'2560x1440',promptFinal,referenceImage,retries:0,onlyProvider:provider});
   if(!image.imagePath || !image.resourceId)throw Error('图片服务已响应，但未保存可预览的图片。');

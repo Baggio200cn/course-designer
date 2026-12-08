@@ -102,6 +102,7 @@ function seedAnchors({ notebook = {}, courseContext = null, designs = [], refs =
   for (const t of [].concat(cc.equipment || [], cc.tools || [])) push(t, '工具', '语境档案');
   for (const ch of Array.isArray(cc.chapters) ? cc.chapters : []) for (const p of Array.isArray(ch && ch.practiceItems) ? ch.practiceItems : []) push(p, '实物', '语境档案');
   for (const r of Array.isArray(refs) ? refs : []) {
+    if (r?.purpose === 'imageStyle') continue; // 画风与流程版式不提供教学事实。
     const subs = r && r.structured && Array.isArray(r.structured.subjects) ? r.structured.subjects : [];
     for (const s of subs) if (!looksLikePerson(s)) push(s, '实物', '参考图');   // 2026-09-27 C4-b：参考图只学画风与实物，人物 / 角色不进锚点
   }
