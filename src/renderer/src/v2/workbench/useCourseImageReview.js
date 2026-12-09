@@ -73,9 +73,9 @@ export function useCourseImageReview({api,notebookId,pptStateRef,setPptState,gen
       if (token!==session.current) return;
       const referencePages=data.lessons.flatMap(l=>l.pages);
       const firstIsReference=!opts.lessonNumber && referencePages.some(p=>Number(p._lessonNumber)===1 && (p.imagePath||p.imageUrl));
-      const keys=new Set(candidates.map(pageKey));
-      const items=referencePages.filter(p=>(opts.lessonNumber ? Number(p._lessonNumber)===Number(opts.lessonNumber) : keys.has(pageKey(p))) && visual.isBatchImageTarget(p) && (!firstIsReference || Number(p._lessonNumber)!==1) &&
-        ((!p.imageUrl && !p.imagePath) || (opts.replaceExisting && p._lessonNumber>1)));
+      const keys=candidates ? new Set(candidates.map(pageKey)) : null;
+      const items=referencePages.filter(p=>(opts.lessonNumber ? Number(p._lessonNumber)===Number(opts.lessonNumber) : !keys || keys.has(pageKey(p))) && visual.isBatchImageTarget(p) && (!firstIsReference || Number(p._lessonNumber)!==1) &&
+        ((!p.imageUrl && !p.imagePath && !p.cutoutImagePath && !p.extraIllustration?.imagePath && !p.extraIllustration?.imageUrl) || (opts.replaceExisting && p._lessonNumber>1)));
       setState({opts,items,referencePages,lessonsInfo:data.lessons,_regen:Boolean(opts.lessonNumber)});
       if (opts.lessonNumber) await plan(referencePages,token,{lessonsInfo:data.lessons,lessonNumber:opts.lessonNumber,missingOnly:true});
     } catch(e) {

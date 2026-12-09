@@ -2390,7 +2390,7 @@ export default function V2App() {
     const allPages = arr(pptStateRef.current.pptPages);
     const coverPage = allPages.find((p) => p.pageType === '封面') || allPages[0];
     const lessonFilter = Number(opts.lessonNumber) || 0;
-    if (lessonFilter && !opts._confirmedPrompts) { await openImageReview(opts,[]); return; }
+    if (!opts._confirmedPrompts) { await openImageReview(opts); return; }
     const skipExisting = opts.replaceExisting !== true;
     const pagesToGenerate = (opts.approvedPages || allPages).filter((p) => visualReview.isBatchImageTarget(p)
       && (!lessonFilter || Number(p._lessonNumber) === lessonFilter)
@@ -2406,10 +2406,7 @@ export default function V2App() {
     // F52b（2026-08-27 老师「先显示机器配图的提示词，可手动编辑保存后按新内容生成」）：
     //   未经预检的调用先弹提示词清单——每页场景描述可改，保存写回 imagePrompt，
     //   面板里点「开始生成」带 _confirmedPrompts 重入本函数才真正开跑。
-    if (!opts._confirmedPrompts) {
-      await openImageReview(opts,pagesToGenerate);
-      return;
-    }
+
     const blocked=pagesToGenerate.find(p=>visualReview.generationIssue(p));
     if (blocked) throw new Error(`P${blocked.pageNumber}：${visualReview.generationIssue(blocked)}`);
     const n = pagesToGenerate.length;
@@ -4325,7 +4322,7 @@ export default function V2App() {
             }} />}
         </main>
       ) : showCourseFlow ? (
-        <CourseFlowShell api={api} entry={flowEntry} workbench={{ shellProps, stageNodes, referenceRevision, openReferences, viewConfirmedBlueprint: teacherConversationAvailable ? viewConfirmedBlueprint : null }} />
+        <CourseFlowShell api={api} entry={flowEntry} workbench={{ shellProps, stageNodes, referenceRevision, openReferences, openBatchImages:()=>handleBatchGenerateImages({skipExisting:true}), viewConfirmedBlueprint: teacherConversationAvailable ? viewConfirmedBlueprint : null }} />
       ) : lessonFirst ? (
         <>
           <LessonWorkbench {...shellProps}>{stageNodes}</LessonWorkbench>

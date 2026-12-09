@@ -38,8 +38,9 @@ function galleryDispatch(channel,args) {
     return {inline:false,payload:pick(p,fields)};
   }
   if (Object.hasOwn(p,'courseLessonMachineReview')) {
-    const fields=['notebookId','courseLessonMachineReview','lessonNumber','reviewPages'];
+    const fields=['notebookId','courseLessonMachineReview','lessonNumber','reviewPages','repairExceptions'];
     expectFields(p,fields);
+    if(Object.hasOwn(p,'repairExceptions') && typeof p.repairExceptions!=='boolean') throw Error('复核请求的 repairExceptions 必须为布尔值');
     if(p.courseLessonMachineReview!==true || !Array.isArray(p.reviewPages))throw Error('请选择需机器复核的页');
     return {inline:false,payload:pick(p,fields)};
   }
