@@ -38,6 +38,14 @@ const {version}=require('../src/main/services/artifact-revision.service');
   assert.ok(outline.content.pptPages[0].visualReview.teacherReceipt);
   assert.equal((await read()).approved['本课'],true);
   assert.deepEqual(await allowBatch(db,7,[{_lessonNumber:2}],receipt.receipts),receipt);
+  // A historical page image for another lesson may point at the sample outline.
+  arts.push({id:90,type:'ppt_page_image',parentArtifactId:2,createdAt:1,content:{lessonNumber:3,pageNumber:1,imagePath:'/lesson3.png'}});
+  assert.deepEqual(await allowBatch(db,7,[{_lessonNumber:2}],receipt.receipts),receipt);
+  const oldKey=(await read()).choices[0].priorKey;
+  wf.visualSampleReview.samples['本课']=oldKey;
+  assert.equal((await read()).approved['本课'],true);
+  arts.pop();
+  wf.visualSampleReview.samples['本课']=initial.choices[0].key;
   const stored=outline.content.pptPages[0];
   stored.keyContent=['实际教学内容变化'];
   assert.equal((await read()).approved['本课'],false);

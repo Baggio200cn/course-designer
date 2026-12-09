@@ -1218,6 +1218,12 @@ function createV2Runtime(deps = {}) {
             if (!current) throw new Error('本页已选不配图，请先修改并确认本页方案');
             payload={...payload,page:current};
           }
+          const requestedLesson = Number(payload.lessonNumber || payload.page?._lessonNumber || payload.page?.lessonNumber);
+          const outlineArtifact = requestedLesson
+            ? require('../services/course-scene-plan.service').activeOutlines(await db.listArtifacts({notebookId,type:'ppt_outline',stage:'ppt'})).get(requestedLesson)
+            : await resolveArtifactByRefOrLatest(notebookId, 'pptOutlineId', 'ppt_outline', 'ppt');
+          if (requestedLesson && !outlineArtifact) throw Error(`第${requestedLesson}节缺少可用的课件版本，请重新打开课件。`);
+          const imgLessonNumber = requestedLesson || Number(outlineArtifact?.metadata?.lessonNumber) || 0;
           const rawPage = normalizePptPage(payload.page || {}, 0);
           const visualIssue = require('../../shared/ppt-visual-review').generationIssue(rawPage);
           if (visualIssue) throw new Error(visualIssue);
@@ -1480,14 +1486,6 @@ function createV2Runtime(deps = {}) {
               else { console.warn(`[v2:ppt抠图] P${page.pageNumber || '?'} 去背景失败(用原图)：${r.error}`); }
             } catch (e) { console.warn('[v2:ppt抠图] 异常(用原图)：', e.message); }
           }
-          const outlineArtifact = await resolveArtifactByRefOrLatest(notebookId, 'pptOutlineId', 'ppt_outline', 'ppt');
-          // 2026-08-08 节次前置解析：existing 查找也要带节次——否则给第2节配图会
-          //   按 pageId 找到并**覆盖**第1节的同号图（页 id 每节都从 ppt-page-1 起）
-          const imgLessonNumber = Number(payload?.lessonNumber)
-            || Number(payload?.page?._lessonNumber)
-            || Number(payload?.page?.lessonNumber)
-            || Number(outlineArtifact?.metadata?.lessonNumber)
-            || 0;
           const existing = await findPptPageImageArtifact(notebookId, page.id, imgLessonNumber);
           const imageArtifactPatch = {
             notebookId,

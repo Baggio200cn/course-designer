@@ -227,6 +227,17 @@ async function partRealRender() {
   ok(!bootLogs.some((l) => /未注入 renderHtmlToPngBuffer/.test(l)), '启动时没有「未注入 renderHtmlToPngBuffer」告警（运行时注入存在）');
   const nb = await newCourse('服装产品传播', GZ_SCHOOL, [need(GZ_ROUTE()), need(GZ_STEP()), need(GZ_TABLE())]);
   if (CHILD) return { nb };
+  const sourcePage=need(GZ_STEP());
+  const first=(await dbq(db=>db.listArtifacts({notebookId:nb,type:'ppt_outline'})))[0];
+  for(const ln of [2,3,4]){
+    const other=await dbq(db=>db.createArtifact({notebookId:nb,type:'ppt_outline',stage:'ppt',metadata:{lessonNumber:ln},content:{pptPages:[sourcePage]}}));
+    await dbq(db=>db.upsertWorkflowState(nb,{currentArtifactRefs:{pptOutlineId:first.id}}));
+    const generated=await genImage(nb,sourcePage,{lessonNumber:ln});
+    ok(generated.r.success,'同页号按指定课次生成 '+ln+' '+(generated.r.error||''));
+    const images=await dbq(db=>db.listArtifacts({notebookId:nb,type:'ppt_page_image'}));
+    const matches=images.filter(a=>Number(a.content?.lessonNumber)===ln);
+    ok(matches.length===1 && Number(matches[0].parentArtifactId)===Number(other.id),'图片唯一且归属本节 '+ln);
+  }
   await partNoChromium(nb);
   if (!CHROME) { skipped('本机没有 chrome / chromium——真渲染未验（服务器部署后必须补跑本门禁）'); return { nb }; }
   console.log(`  （chromium = ${CHROME}）`);

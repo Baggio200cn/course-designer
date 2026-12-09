@@ -88,14 +88,19 @@ async function read(db, notebookId) {
           message:order.status==='unknown'?'上一次生成结果待核对，请先查看平台订单。':'上一次请求已被拒绝，请核对配置后再手动重试。'}});
       const image=page.cutoutImagePath || page.imagePath || page.imageUrl;
       if (!image || page.id==null) continue;
-      const imageVersions=active.filter(a=>a.type==='ppt_page_image' && (a.parentArtifactId===outline.id || Number(a.content?.lessonNumber)===lesson) &&
-        Number(a.content?.pageNumber)===Number(page.pageNumber)).map(a=>[a.id,a.updatedAt||a.createdAt]);
+      const pageImages=active.filter(a=>a.type==='ppt_page_image' && Number(a.content?.pageNumber)===Number(page.pageNumber));
+      const versions=rows=>rows.map(a=>[a.id,a.updatedAt||a.createdAt]);
+      const imageVersions=versions(pageImages.filter(a=>Number(a.content?.lessonNumber)
+        ? Number(a.content.lessonNumber)===lesson : Number(a.parentArtifactId)===Number(outline.id)));
       const legacyKey=digest([binding,level,lesson,outline.id,page,image,imageVersions]);
-      const key=digest(canonical([binding,level,lesson,outline.id,samplePageEvidence(page),image,imageVersions]));
-      choices.push({key,legacyKey,level,lesson,pageNumber:page.pageNumber,title:page.title,image,page});
+      const sampleKey=versions=>digest(canonical([binding,level,lesson,outline.id,samplePageEvidence(page),image,versions]));
+      const key=sampleKey(imageVersions);
+      // Validate already-issued receipts against their original inputs as well.
+      const priorKey=sampleKey(versions(pageImages.filter(a=>a.parentArtifactId===outline.id || Number(a.content?.lessonNumber)===lesson)));
+      choices.push({key,legacyKey,priorKey,level,lesson,pageNumber:page.pageNumber,title:page.title,image,page});
     }
   }
-  const approved=Object.fromEntries(levels.map(level=>[level,choices.some(c=>c.level===level && [c.key,c.legacyKey].includes(current?.samples?.[level]))]));
+  const approved=Object.fromEntries(levels.map(level=>[level,choices.some(c=>c.level===level && [c.key,c.legacyKey,c.priorKey].includes(current?.samples?.[level]))]));
   return {applicable:true,binding,confirmedBlueprint:schedule.type==='schedule_table' && schedule.confirmed===true && !schedule.dirty,suggested:direction || (typeof previous?.direction==='string' ? previous.direction : '') || plan.visualDirection || '',
     directionBinding,directionNeedsConfirmation:!direction,
     reviewVersion:digest(previous || null),direction,levels,audiences,choices,failedSamples,approved,previous,world:wf.visualWorld,references:wf.pptExternalReferences};

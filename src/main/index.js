@@ -1124,9 +1124,11 @@ async function findPptPageImageArtifact(notebookId, pageId, lessonNumber = 0) {
   if (!hits.length) return null;
   const ln = Number(lessonNumber) || 0;
   if (!ln) return hits[0];
-  return hits.find((a) => Number(asPlainObject(a.content).lessonNumber) === ln)
-    || hits.find((a) => !Number(asPlainObject(a.content).lessonNumber))
-    || null;
+  const exact = hits.find(a => Number(a.content?.lessonNumber) === ln);
+  if (exact) return exact;
+  const outlines = await db.listArtifacts({notebookId,type:'ppt_outline',stage:'ppt'});
+  const parent = require('./services/course-scene-plan.service').activeOutlines(outlines).get(ln);
+  return parent && hits.find(a => !Number(a.content?.lessonNumber) && Number(a.parentArtifactId) === Number(parent.id)) || null;
 }
 
 async function upsertPptPageImageArtifacts(notebookId, pptPages, options = {}) {
