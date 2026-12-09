@@ -3450,7 +3450,7 @@ const fakeDb = {
           ok(read('src/renderer/src/v2/PptStage.jsx').includes('⏸ 暂停') && read('src/renderer/src/v2/PptStage.jsx').includes('⏹ 停止'),
           'F52a：进度条旁暂停/继续/停止按钮');
           const preflight=read('src/renderer/src/v2/workbench/useCourseImageReview.js');
-          ok(va52.includes('await openImageReview(opts,pagesToGenerate)') && preflight.includes('courseLessonReviewSave:true')
+          ok(va52.includes('await openImageReview(opts)') && preflight.includes('courseLessonReviewSave:true')
             && preflight.includes('await generate({...state.opts,_confirmedPrompts:true,approvedPages:chosen})')
             && read('scripts/verify-ppt-visual-review-ui.js').includes('test-course-image-review-hook-ui'),
           'F52b：批量配图按节打开预检，草案保存和精确页提交分开，浏览器覆盖两步');
@@ -3546,8 +3546,8 @@ const fakeDb = {
       }
       const ps36 = read('src/renderer/src/v2/PptStage.jsx');
       ok(/全部节补缺配图/.test(ps36) && /handleBatchGenerateImages\(\{ skipExisting: true \}\)/.test(ps36)
-        && /缺 \$\{_missingAll\} 页/.test(ps36),
-        '②工作台常驻「全部节补缺配图」按钮（带全局缺图数，不受目标节选择影响）');
+        && ps36.includes("选择课次"),
+        '②工作台常驻「全部节补缺配图」按钮（进入全课选择，不受当前课次影响）');
 
       // ═══ 2026-08-20 INV2 现行案（批量配图保存 112 页被宪法拦截）═══════════
       const rt37 = read('src/main/v2/runtime.js');

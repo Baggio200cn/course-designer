@@ -1067,16 +1067,14 @@ export default function PptStage({
         {/* 2026-08-20 老师反馈「9节课要一节一节点」：全部节一键补缺——只给缺图页生成，
             不管当前选中哪个目标节，也不重烧已配好的页。批量文本后的标准第二步。 */}
         {!visualEntry && (() => {
-          const _all = Array.isArray(pptState.pptPages) ? pptState.pptPages : [];
-          const _missingAll = _all.filter((p) => visualReview.isBatchImageTarget(p) && !String(p.imagePath || p.imageUrl || '').trim()).length;
           return (
             <button
               className="v2-btn ppt-btn-green"
               onClick={() => handleBatchGenerateImages({ skipExisting: true })}
-              disabled={batchProgress.running || busy || _missingAll === 0}
+              disabled={batchProgress.running || busy}
               title="先按节调用文字模型准备缺图页，参考第1节已有图片。确认课次及数量后才提交生图。"
             >
-              🖼🖼 全部节补缺配图{_missingAll > 0 ? `（缺 ${_missingAll} 页）` : '（无缺图）'}
+              🖼🖼 全部节补缺配图（选择课次）
             </button>
           );
         })()}

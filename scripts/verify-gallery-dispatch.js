@@ -9,6 +9,14 @@ const pg=require('../src/main/database/pg/client');
 const db=require('../src/main/database/db-pg').fromTenant('course-A');
 let server;
 async function run() {
+  const {galleryDispatch}=require('../src/server/gallery-dispatch');
+  const review={notebookId:1,lessonNumber:2,courseLessonMachineReview:true,reviewPages:[{pageId:'p1'}]};
+  for(const repairExceptions of [true,false]){
+    const dispatched=galleryDispatch('v2:pptStoryboardPrompts',[{...review,repairExceptions}]);
+    assert.equal(dispatched.inline,false);
+    assert.equal(dispatched.payload.repairExceptions,repairExceptions);
+  }
+  assert.throws(()=>galleryDispatch('v2:pptStoryboardPrompts',[{...review,repairExceptions:'yes'}]),/repairExceptions/);
   const ctx=require('../src/server/context');
   ctx.saveInvites({'course-A':{name:'测试老师'},'course-B':{name:'其他账号'}});
   server=require('../src/server/server').server;

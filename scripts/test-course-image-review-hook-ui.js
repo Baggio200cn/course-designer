@@ -111,7 +111,7 @@ module.exports = async function verifyCourseImageReviewWiring(browser,{guided=fa
       };
       window.firstIntact=()=>JSON.stringify(pages[0])===originalFirst;
       function Screen() {
-        const [ppt,setPpt]=useState({pptPages:pages});
+        const [ppt,setPpt]=useState({pptPages:pages.filter(p=>p._lessonNumber===2)});
         const [job,setJob]=useState(null);
         window.setImageJob=(j,complete=false)=>{if(complete)pages=pages.map(p=>p._lessonNumber===2 && p.id==='p1'?{...p,imageUrl:'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='}:p);setJob(j);};
         const ref=useRef(ppt);
@@ -120,7 +120,7 @@ module.exports = async function verifyCourseImageReviewWiring(browser,{guided=fa
         return <><button onClick={()=>r.open({skipExisting:true},pages.filter(p=>p._lessonNumber!==3))}>补齐第二与第四节</button>
           <button onClick={()=>r.open({skipExisting:true,lessonNumber:2},pages.filter(p=>p._lessonNumber===2))}>单节第二节</button>
           <button onClick={()=>r.open({skipExisting:true,lessonNumber:3},pages.filter(p=>p._lessonNumber===3))}>单节第三节</button>
-          <button onClick={()=>r.open({skipExisting:true},pages)}>继续全课规划</button>
+          <button onClick={()=>r.open({skipExisting:true})}>继续全课规划</button>
           {r.state && <Panel state={r.state} setState={r.setState} onReorder={r.reorder} api={api} notebookId="fixture-notebook" latestRun={job} template={{courseTheme:{background:"white",marginPercent:3}}} toLocalImgSrc={x=>x}
             onResume={async id=>{calls.resume=id;return {runId:82,total:1};}}
             onPause={r.pause} onClose={r.close} onSave={r.save} onMachineReview={r.machineReview}/>}</>;

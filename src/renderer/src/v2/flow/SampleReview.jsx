@@ -108,6 +108,7 @@ function MaterialsWorkspace({ api, flow, act, busy, workbench, onRefresh }) {
       </select></label>
       {stage === 'ppt' && !batch && workbench?.openReferences && <><button type="button" onClick={() => workbench.openReferences('style')}>参考 PPT</button><button type="button" onClick={() => workbench.openReferences('imageStyle')}>参考图片</button></>}
       <button type="button" onClick={() => setBatch({})}>批量制作</button>
+      {stage === 'ppt' && workbench?.openBatchImages && <button type="button" onClick={workbench.openBatchImages}>跨课次补缺配图</button>}
     </div>
     <nav className="flow-material-actions" aria-label="课次材料">{materials.map(([key,label]) =>
       <button type="button" key={key} aria-pressed={stage === key} onClick={() => { setStage(key); setEntry(null); setBatch(null); }}>{label}</button>)}</nav>
