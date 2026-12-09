@@ -246,6 +246,18 @@ async function partRealRender() {
   const gt = await genImage(nb, need(GZ_TABLE()));
   const ct = await pngCheck(gt.page.imagePath);
   ok(gt.r.success && isRenderPng(gt.page.imagePath) && gt.t2iCalls === 0 && ct.width === 1280 && ct.nonWhite > 0.03, `验收标准（table + compare）→ 代码渲染 PNG（${ct.width}×${ct.height}，非白 ${((ct.nonWhite || 0) * 100).toFixed(1)}%）`);
+  const sourcePage=need(GZ_STEP());
+  const scopedNotebook=await newCourse('跨课次同页号', GZ_SCHOOL, [sourcePage]);
+  const first=(await dbq(db=>db.listArtifacts({notebookId:scopedNotebook,type:'ppt_outline'})))[0];
+  for(const ln of [2,3,4]){
+    const other=await dbq(db=>db.createArtifact({notebookId:scopedNotebook,type:'ppt_outline',stage:'ppt',metadata:{lessonNumber:ln},content:{pptPages:[sourcePage]}}));
+    await dbq(db=>db.upsertWorkflowState(scopedNotebook,{currentArtifactRefs:{pptOutlineId:first.id}}));
+    const generated=await genImage(scopedNotebook,sourcePage,{lessonNumber:ln});
+    ok(generated.r.success,'同页号按指定课次生成 '+ln+' '+(generated.r.error||''));
+    const images=await dbq(db=>db.listArtifacts({notebookId:scopedNotebook,type:'ppt_page_image'}));
+    const matches=images.filter(a=>Number(a.content?.lessonNumber)===ln);
+    ok(matches.length===1 && Number(matches[0].parentArtifactId)===Number(other.id),'图片唯一且归属本节 '+ln);
+  }
   return { nb, stepPng: g.page.imagePath, routePng: gr.page.imagePath, tablePng: gt.page.imagePath };
 }
 
