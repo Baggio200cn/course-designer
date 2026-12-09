@@ -16,6 +16,7 @@ async function addReferenceSlides(pptx, pages, theme, log = []) {
       await require('./teacher-layout-slide').addTeacherLayoutSlides(pptx,page,theme,style,log);
       continue;
     }
+    const columnTable = require('../../shared/slide-table')(page);
     const animation = page.animatedImagePath === page.imagePath ? page.animatedImagePath : '';
     const path = String(animation || page.cutoutImagePath || page.imagePath || '');
     const hasImage = path && fs.existsSync(path);
@@ -49,7 +50,8 @@ async function addReferenceSlides(pptx, pages, theme, log = []) {
     const boxes = hasImage ? sp.imageTextBoxes(area, { stacked, diagram, imageAspect: imageSize.width / imageSize.height, textHeight: naturalTextHeight, gap: .25 }) : { text: area };
     // Side columns keep the measured text width, including a deliberate gutter.
     if (hasImage && !stacked) { boxes.text.w = width; boxes.image.x = margin + width + .35; boxes.image.w = fullWidth - width - .35; }
-    const bodyHeight = diagram ? area.h : boxes.text.h;
+    const tableHeight = columnTable ? Math.min(area.h * .52,(columnTable.rows.length+1)*.45) : 0;
+    const bodyHeight = (diagram ? area.h : boxes.text.h) - tableHeight;
     if (bodyHeight < .4) throw new Error('本页标题或摘要过长，请拆分后导出，不能裁掉正文。');
     const cfg = { w: width * 72, h: bodyHeight * 72, size: 22, minSize: 16, lineHeight: 1.25, gapRatio: .45, maxCols: 1 };
     const plan = sp.planPoints(items, cfg);
@@ -62,7 +64,11 @@ async function addReferenceSlides(pptx, pages, theme, log = []) {
       slide.addText(String(page.title || '') + (index ? '（续）' : ''), { ...textOptions, objectName: cover ? 'yk-cover-title' : 'yk-title', x: margin, y: verticalMargin, w: fullWidth, h: titleHeight, fontFace: style.titleFont, fontSize: 28, color: style.accent });
       if (subtitle) slide.addText(subtitle, { ...textOptions, objectName: cover ? 'yk-cover-subtitle' : 'yk-subtitle', x: margin, y: verticalMargin + titleHeight + .18, w: fullWidth, h: subtitleHeight, fontFace: style.bodyFont, fontSize: 18, color: style.title });
       if (summary) slide.addText(summary, { ...textOptions, objectName: cover ? 'yk-cover-meta' : 'yk-lead', x: margin, y: bodyY - summaryHeight, w: width, h: summaryHeight, fontFace: style.bodyFont, fontSize: 16, color: style.title });
-      let cursor = bodyY;
+      if (columnTable) {
+        slide.addTable([columnTable.headers.map(text=>({text,options:{bold:true}})),...columnTable.rows],
+          {x:margin,y:bodyY,w:fullWidth,h:tableHeight-.08,fontFace:style.bodyFont,fontSize:14,color:style.title,autoPage:false,margin:.03});
+      }
+      let cursor = bodyY + tableHeight;
       for (let i = 0; i < chunk.items.length; i++) {
         const item = chunk.items[i];
         const h = sp.itemHeight(item, chunk.size, width * 72, cfg) / 72;

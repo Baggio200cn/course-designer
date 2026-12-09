@@ -21,8 +21,9 @@ function imageStatus(page) {
   const hasFile = img => [img?.imagePath,img?.imageUrl,img?.cutoutImagePath].some(value=>typeof value === 'string' && value.trim());
   if (hasFile(page.extraIllustration) || (page.imageSource !== 'diagram' && hasFile(page))) return '已配图';
   if (page.imageSource === 'diagram' && hasFile(page)) return '结构图或表格';
+  if (require('./slide-table')(page)) return '结构图或表格';
   const route = routePage(page);
-  if (route === 'diagram') return '结构图或表格';
+  if (route === 'diagram') return '有结构方案，待渲染';
   if (route === 'none') return '无需配图';
   return route === 'ai' && isReviewed(page) ? '待生成' : '待审配图方案';
 }
