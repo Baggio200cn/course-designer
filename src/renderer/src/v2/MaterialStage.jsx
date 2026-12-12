@@ -631,7 +631,7 @@ export default function MaterialStage({
   };
 
   const teacherConversation = conversation ? <div className="yk-conversation-shell">
-    <TeacherConversationWorkspace key={selectedNotebookId + ':prep'} api={api} notebookId={selectedNotebookId} phase="prep"
+    <TeacherConversationWorkspace key={selectedNotebookId + ':prep'} api={api} notebookId={selectedNotebookId} phase="prep" materials={materials} onConfirmed={refreshAfterUnderstanding}
       attachmentRevision={materialSession.current?.fingerprint} onNext={onOpenBlueprint}
       attachment={<div className="yk-conversation-attachment">
         <label className="v2-btn">添加资料<input type="file" multiple onChange={onPick} disabled={uploading} /></label>

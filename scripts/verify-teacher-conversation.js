@@ -122,6 +122,23 @@ async function main() {
   const selected = supplements.slice(1).map(row => row.id);
   const receipt = await boundary.confirm(db, {...payload, turnId: savedTurn.id, expectedStamp: stamp, supplementIds: selected});
   assert.deepEqual(receipt.confirmed.content.preparationHandoff.plan.supplements.map(row => row.id), selected);
+  let attempts=0;
+  providers.createAiClientByConfig=()=>({chatJson:async()=>{
+    attempts++;
+    if(attempts===1) return {reply:'已完成'};
+    return {cards:['规格','任务','复验','交付'].map(title=>({title,purpose:'填写并核对'+title,fields:[
+      {label:'任务',guide:'记录要完成的工作'},{label:'证据',guide:'填写实际观察结果'}]})),supplements:[{kind:'建议',title:'核对时间',text:'用活动起止时间核对本节课的总分钟数。'}]};
+  }});
+  const packet=await submit('prep','create-cards-01','生成4张卡片模板并添加建议',await read('prep'));
+  assert.equal(attempts,2);
+  assert.equal(packet.turns.at(-1).result.resources.length,5);
+  const saved=await confirm('prep',packet);
+  assert(saved.success,saved.error);
+  const stored=(await db.getNotebookById(notebook.id)).courseMaterials;
+  assert.equal(stored.filter(m=>m.generatedPrepKind==='模板' && m.text.includes('填写提示')).length,4);
+  assert(stored.find(m=>m.id==='original').text.includes('定位原文'));
+  assert.equal((await read('prep')).turns.at(-1).result.resources[4].title,'核对时间');
+  console.log('PASS absent template repair, confirm and reload four cards, advice and original');
   console.log('PASS teacher conversation: confirmed prerequisites, source-backed prep, whole-course teaching plan, multi-turn retry, replay, revision conflict, tenant isolation and downstream read.');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => pg.closeAll());
