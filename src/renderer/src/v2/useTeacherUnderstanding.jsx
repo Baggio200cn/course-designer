@@ -51,7 +51,12 @@ export default function useTeacherUnderstanding(api,scope,version,input,setInput
       setPreview({key,kind:data.data.kind,text:data.data.reply,receipt:data.data.contextReceipt});
       if(data.data.kind==='answer' && previous) setPending({...previous,input:emptyInput});
       if(data.data.kind==='edit')setPending({key,input:emptyInput,execute,summary:data.data.reply,handoffKey:data.data.handoffKey});
-    } catch(e){if(seq===serial.current)append(e.message,'驭课');}
+    } catch(e){
+      if(seq===serial.current){
+        if(previous) setPending(previous);
+        append(e.message,'驭课');
+      }
+    }
     finally{if(seq===serial.current){lock.current=false;setWorking(false);}}
   }
   async function accept(){
@@ -71,6 +76,8 @@ export default function useTeacherUnderstanding(api,scope,version,input,setInput
   const receipt=visible?.receipt;
   const contextDetails=receipt && <details><summary>本轮依据与模型用量</summary>
     {(receipt.sources || []).map(s=><p key={s.id}>{s.label} · 已确认 · 版本 {s.version.slice(0,8)}</p>)}
+    {receipt.passageLocations?.length>0 && <details><summary>查看本轮教材出处</summary><ul>
+      {receipt.passageLocations.map((s,i)=><li key={i}>{s.name} · {s.locator}</li>)}</ul></details>}
     <p>备课资料摘录 {receipt.excerptCount} 条 · 本轮输入 {receipt.inputTokens ?? '未返回'} tokens · 输出 {receipt.outputTokens ?? '未返回'} tokens</p>
     <p>本次输出上限 {receipt.outputLimit} tokens。模型窗口容量待核实。</p></details>;
   const panel=<div>{transcript}{contextDetails}{progress}{action}</div>;
