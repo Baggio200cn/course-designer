@@ -1,4 +1,3 @@
-import WorkflowRole from './assistant/WorkflowRole';
 import React,{useEffect,useRef,useState} from 'react';
 
 // Only the acceptance button can run the stage-specific edit. The normal send path is read-only.
@@ -47,7 +46,7 @@ export default function useTeacherUnderstanding(api,scope,version,input) {
   const canAccept=pending?.key===key && pending.input===input;
   const visible=preview?.key===key ? preview : null;
   const transcript=<div className="yk-understanding-log" aria-live="polite">{turns.map((t,i)=><p key={i}>
-    {t.role!=='老师' && <WorkflowRole role={scope.stage==='prep'?'material':scope.stage==='blueprint'?'schedule':scope.stage} size={24}/>} <strong>{t.role}　</strong>{t.text}</p>)}</div>;
+    <strong>{t.role}　</strong>{t.text}</p>)}</div>;
   const action=canAccept && <button type="button" disabled={working} onClick={accept}>理解正确，更新草稿</button>;
   const progress=working && <p role="status">正在处理本轮要求…</p>;
   const panel=<div>{transcript}{progress}{action}</div>;
