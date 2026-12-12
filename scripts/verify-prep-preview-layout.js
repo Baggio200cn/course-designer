@@ -1,0 +1,50 @@
+const assert = require('node:assert/strict');
+const {buildSync} = require('esbuild');
+const {chromium} = require('playwright-core');
+const fixture = `
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import Workspace from './src/renderer/src/v2/TeacherConversationWorkspace';
+let state={turns:[],revision:1,stamp:'prep1'};
+const wait=()=>new Promise(r=>setTimeout(r,350));
+window.writes=0;
+const api={
+  getTeacherConversationV2:async()=>({success:true,data:state}),
+  understandTeacherRequestV2:async()=>{await wait();return {success:true,data:{kind:'edit',reply:'分配四学时，再整理五项能力和两课大纲。'}}},
+  sendTeacherConversationV2:async()=>{window.writes++;await wait();state={...state,revision:2,turns:[{id:1,current:true,status:'ready',message:'拆分学时',result:{reply:'初稿已整理',materialDraft:'第1课和第2课的大纲初稿',draft:{goal:'梳理知识',audience:'教师',boundaries:'两课',totalHours:4,minutesPerHour:60}}}]};return {success:true,data:state}}
+};
+createRoot(document.querySelector('main')).render(<Workspace api={api} phase="prep" notebookId={1}/>);
+`;
+(async()=>{
+  const files=buildSync({stdin:{contents:fixture,loader:'jsx',resolveDir:process.cwd()},outdir:'out',bundle:true,write:false,loader:{'.webp':'dataurl','.png':'dataurl'} }).outputFiles;
+  const browser=await chromium.launch(process.env.CHROME_BIN?{executablePath:process.env.CHROME_BIN}:process.platform==='win32'?{channel:'msedge'}:{executablePath:'/usr/bin/chromium'});
+  try{
+    const page=await browser.newPage({viewport:{width:1280,height:800}});
+    await page.route('http://localhost/**',route=>{
+      const name=new URL(route.request().url()).pathname;
+      if(name==='/')return route.fulfill({contentType:'text/html;charset=utf-8',body:'<link rel="stylesheet" href="/app.css"><main></main><script src="/app.js"></script>'});
+      const ext=name.split('.').pop();
+      return route.fulfill({contentType:ext==='js'?'text/javascript':'text/css',body:files.find(f=>f.path.endsWith('.'+ext)).text});
+    });
+    await page.goto('http://localhost/');
+    const right=page.getByRole('region',{name:'本轮交付'});
+    const input=page.getByRole('textbox',{name:'给助手的消息'});
+    await input.fill('请拆分两课的学时和五项能力');
+    await page.getByRole('button',{name:'发送',exact:true}).click();
+    await right.getByRole('status').waitFor();
+    await right.getByRole('heading',{name:'助手对本轮要求的理解'}).waitFor();
+    assert.equal(await page.evaluate(()=>window.writes),0);
+    const divider=page.getByRole('separator');
+    await divider.focus();await page.keyboard.press('ArrowRight');
+    assert.equal(await divider.getAttribute('aria-valuenow'),'47');
+    const bounds=await divider.boundingBox();
+    await page.mouse.move(bounds.x+4,bounds.y+12);await page.mouse.down();await page.mouse.move(bounds.x+90,bounds.y+12);await page.mouse.up();
+    assert(Number(await divider.getAttribute('aria-valuenow'))>47);
+    await right.getByRole('button',{name:'理解正确，更新草稿'}).click();
+    await right.getByText('第1课和第2课的大纲初稿').waitFor();
+    assert.equal(await page.evaluate(()=>window.writes),1);
+    const confirm=right.getByRole('button',{name:'确认备课稿'});
+    assert((await confirm.boundingBox()).y<800);
+    console.log('PASS prep: progress, understanding preview, teacher approval, delivered draft, keyboard and pointer resize.');
+  } finally {await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

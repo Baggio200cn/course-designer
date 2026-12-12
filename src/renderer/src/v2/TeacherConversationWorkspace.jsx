@@ -183,6 +183,13 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
   const useReading = phase === 'prep' && window.__YUKE_WEB__ && typeof api?.startPreparationSourcesV2 === 'function';
   const active = useRef(true);
   const chat = useRef(null);
+  const grid = useRef(null);
+  const [split,setSplit]=useState(45);
+  const prep=phase==='prep';
+  function resize(event){
+    const box=grid.current.getBoundingClientRect();
+    setSplit(Math.max(27,Math.min(70,Math.round((event.clientX-box.left)/box.width*100))));
+  }
   const resultBody = useRef(null);
   const lastDelivery = useRef(null);
   const base = { notebookId, phase };
@@ -213,7 +220,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
     body.scrollTop = 0;
     const panel = body.parentElement;
     const top = panel.getBoundingClientRect().top;
-    if (top < 64 || top >= window.innerHeight) panel.scrollIntoView({ block: 'start', behavior: 'instant' });
+    if (!prep && (top < 64 || top >= window.innerHeight)) panel.scrollIntoView({ block: 'start', behavior: 'instant' });
   }, [delivery]);
 
   useEffect(() => {
@@ -238,6 +245,15 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
   }, [state, busy]);
 
   const dialogue=useTeacherUnderstanding(api,{notebookId,stage:phase},[state?.revision,state?.stamp],message);
+  const preview=prep && selected==null && dialogue.preview;
+  const status=working ? latest?.progress || '正在生成备课稿…' : busy==='send' ?
+    screenshot.reading ? '正在读取截图…' : dialogue.working ? '正在处理本轮要求…' : '正在提交本轮要求…' : '';
+  useLayoutEffect(()=>{
+    if(prep && chat.current) chat.current.scrollTop=chat.current.scrollHeight;
+  },[prep,dialogue.turns,status]);
+  useLayoutEffect(()=>{
+    if(preview && resultBody.current) resultBody.current.scrollTop=0;
+  },[preview]);
   const send = async (text, retry, includeImage = false, understood) => {
     const attach = includeImage && screenshot.image;
     const outgoing = text.trim() || (attach ? '先说明截图里能看清什么，再结合当前课程整理一份可审阅的草案。' : '');
@@ -253,7 +269,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
         ...base, message: retry ? retry.message : outgoing+'\n已确认的理解：'+understood, screenshotText, key: retry?.key || crypto.randomUUID(), expectedRevision: state.revision, expectedStamp: state.stamp,
       });
       if (!response?.success) throw Error(response?.error || '本轮未完成，请重试。');
-      if (active.current) { setState(response.data); setMessage(''); if (attach) screenshot.clear(); }
+      if (active.current) { dialogue.clearPreview(); setState(response.data); setMessage(''); if (attach) screenshot.clear(); }
     } catch (e) {
       if (active.current) {
         setError(e.message);
@@ -276,7 +292,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
     finally { if (active.current) setBusy(null); }
   };
 
-  return <div className="yk-conversation-grid">
+  return <div ref={grid} className={"yk-conversation-grid"+(prep?" yk-prep-workspace":"")} style={prep?{"--prep-left":split+"%"}:undefined}>
     <section className="yk-conversation-pane" aria-label={teacher}>
       <header><h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}><WorkflowRole role={phase === 'prep' ? 'material' : 'schedule'} />{teacher}</h2></header>
       <div className="yk-conversation-scroll" ref={chat} role="log" aria-label="对话">
@@ -285,7 +301,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
           : phaseReady ? '请告诉我课次安排或要保留的练习。长资料会分批整理，逐节起草后，你可以在右侧核对整课蓝图。' : '请先在备课空间确认使用的资料、课程目标和课时，再生成蓝图。'}</p>}
         {state?.turns.map(turn => <React.Fragment key={turn.id}>
           <p className="teacher-bubble">{turn.message}{turn.screenshotText && <small> · 截图</small>}</p>
-          {turn.result?.reply && <p className="assistant-bubble">{turn.result.reply}</p>}
+          {turn.result?.reply && <p className="assistant-bubble">{prep && <WorkflowRole role="material" size={28}/>} {turn.result.reply}</p>}
           {turn.status === 'failed' && <div className="assistant-bubble">
             <p>{turn.error} {current ? '上一份交付仍可查看。' : phase === 'blueprint' ? '如果只是生成中断，可点「重试这轮」继续。' : '可在修正要求后重试。'}</p>
             {turn === latest && turn.current && <button className="v2-btn" disabled={busy} onClick={() => send(turn.message, turn)}>重试这轮</button>}
@@ -294,9 +310,11 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
         </React.Fragment>)}
         {busy === 'send' && message.trim() && latest?.message !== message && <p className="teacher-bubble">{message}</p>}
         {(busy === 'send' || working) && <p role="status" className="assistant-bubble">{screenshot.reading ? '正在识别截图…' : latest?.progress || (current ? '正在处理这轮，右侧保留上一份交付。' : '正在处理这轮…')}</p>}
+        {prep && dialogue.turns.map((t,i)=><div key={i} className={t.role==='老师'?'teacher-bubble':'assistant-bubble'}>
+          {t.role!=='老师' && <WorkflowRole role="material" size={28}/>} <strong>{t.role}</strong><div>{t.text}</div></div>)}
       </div>
       {(error || readError) && <p role="alert" className="yk-conversation-error">{error || readError}</p>}
-      {dialogue.panel}
+      {!prep && dialogue.panel}
       <form className="yk-conversation-compose" onSubmit={event => { event.preventDefault(); send(message, null, true); }}>
         <textarea aria-label="给助手的消息" value={message} maxLength={1800} onPaste={busy ? undefined : screenshot.paste} onChange={event => setMessage(event.target.value)}
           placeholder={phase === 'prep' ? '例如：面向初中，2 学时，每学时 45 分钟' : '例如：第一节给小组练习留 20 分钟'} />
@@ -305,6 +323,10 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
           <button className="v2-btn v2-btn-primary" disabled={!state || (!message.trim() && !screenshot.image) || busy || working || !phaseReady} type="submit">发送</button></div>
       </form>
     </section>
+    {prep && <div className="yk-prep-divider" role="separator" aria-orientation="vertical" aria-label="调整对话与预览宽度" aria-valuemin={27} aria-valuemax={70} aria-valuenow={split} tabIndex={0}
+      onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);resize(e);}}
+      onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))resize(e);}}
+      onKeyDown={e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();setSplit(e.key==='Home'?27:e.key==='End'?70:Math.max(27,Math.min(70,split+(e.key==='ArrowLeft'?-2:2))));}}}/>}
     <section className="yk-conversation-pane yk-conversation-result" aria-label="本轮交付">
       <header><h2>{phase === 'prep' ? '备课稿' : '教学进度表'}</h2>
         {state?.turns.some(turn => turn.result) && <select aria-label="查看各轮交付" value={selected ?? ''} onChange={e => setSelected(e.target.value ? Number(e.target.value) : null)}>
@@ -313,6 +335,10 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
         </select>}
       </header>
       <div className="yk-conversation-scroll" ref={resultBody}>
+        {prep && status && <p role="status" className="yk-prep-progress">{status}</p>}
+        {preview && <section className="yk-prep-preview" aria-label="本轮预览"><h3>{preview.kind==='edit'?'助手对本轮要求的理解':'本轮回复'}</h3><p>{preview.text}</p>
+          {dialogue.pendingSummary && dialogue.pendingSummary!==preview.text && <p><strong>待采用的要求</strong><br/>{dialogue.pendingSummary}</p>}
+          {dialogue.canAccept && <button className="v2-btn v2-btn-primary" disabled={!!busy||working||dialogue.working} onClick={dialogue.accept}>理解正确，更新草稿</button>}</section>}
         <SearchCandidates work={searchWork} selected={selectedSources} onSelect={selectSource} disabled={Boolean(busy) || working} />
         {useReading && (searchWork?.searchTopics?.length ? <details>
           <summary>查看历史资料与读取进度</summary><div ref={setReadingPanel} />
@@ -326,11 +352,11 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
           onSelectCourse={!confirmed && !busy && !working ? row => send('选择 ' + row.code + '《' + row.title + '》' + row.name) : null}
           selectedSources={selectedSources} onSelectSource={selectSource}
           adoptExercise={exerciseTurn === current?.id} onAdopt={on => setExerciseTurn(on ? current.id : null)} /> : schedule?.schedule?.length ?
-          <><Schedule schedule={schedule} />{selected == null && <VisualSampleReviewPanel api={api} notebookId={notebookId} mode="direction" revision={state?.confirmed?.id || current?.id} />}</> : <p className="yk-conversation-muted">发送要求后，这里会显示交付稿。</p>}
+          <><Schedule schedule={schedule} />{selected == null && <VisualSampleReviewPanel api={api} notebookId={notebookId} mode="direction" revision={state?.confirmed?.id || current?.id} />}</> : !preview && <p className="yk-conversation-muted">发送要求后，这里会显示交付稿。</p>}
       </div>
       <footer>
         {unreadVideo && <p role="status">有知识点只引用了视频网页。请回备课空间补足文字依据，再确认蓝图。</p>}
-        {allowConfirm && <button className="v2-btn v2-btn-primary" onClick={approve}>{phase === 'prep' ? '确认备课稿' : '确认蓝图'}</button>}
+        {allowConfirm && !(preview && dialogue.pendingSummary) && <button className="v2-btn v2-btn-primary" onClick={approve}>{phase === 'prep' ? '确认备课稿' : '确认蓝图'}</button>}
         {useConfirmed && onNext && (phase === 'blueprint' || state.prepReady) &&
           <button className="v2-btn v2-btn-primary" disabled={!!busy} onClick={async () => { setBusy('next'); setError(''); try { await onNext(state.confirmed); } catch (e) { if (active.current) setError(e.message); } finally { if (active.current) setBusy(null); } }}>{phase === 'prep' ? '交给课程蓝图' : '进入教学设计'}</button>}
       </footer>
