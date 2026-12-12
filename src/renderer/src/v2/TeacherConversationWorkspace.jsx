@@ -261,7 +261,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
     try {
       const screenshotText = retry?.screenshotText || (attach ? await screenshot.read(notebookId) : undefined);
       if (!retry && !understood) {
-        await dialogue.review(outgoing,{current:latest?.result, screenshotText},summary=>send(text,retry,includeImage,summary));
+        await dialogue.review(outgoing,{screenshotText,current:current?.result || state.confirmed?.content?.preparationHandoff, recentRequest:current?.message},summary=>send(text,retry,includeImage,summary));
         return;
       }
       const response = await api.sendTeacherConversationV2({
@@ -338,13 +338,14 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
         {preview && <section className="yk-prep-preview" aria-label="本轮预览"><h3>{preview.kind==='edit'?'助手对本轮要求的理解':'本轮回复'}</h3><p>{preview.text}</p>
           {dialogue.pendingSummary && dialogue.pendingSummary!==preview.text && <p><strong>待采用的要求</strong><br/>{dialogue.pendingSummary}</p>}
           {dialogue.canAccept && <button className="v2-btn v2-btn-primary" disabled={!!busy||working||dialogue.working} onClick={dialogue.accept}>理解正确，更新草稿</button>}</section>}
+        {prep && !preview && (result?.materialDraft || (useConfirmed && draft?.materialDraft)) && <section className="yk-conversation-card"><h3>本轮备课内容</h3><p style={{whiteSpace:'pre-wrap'}}>{result?.materialDraft || draft.materialDraft}</p></section>}
+        <details key={preview ? 'focus' : current?.id} open={!(prep && (preview || result?.materialDraft || draft?.materialDraft))}>
+          <summary>{prep?'查看完整备课稿与资料':'查看蓝图与资料'}</summary>
         <SearchCandidates work={searchWork} selected={selectedSources} onSelect={selectSource} disabled={Boolean(busy) || working} />
         {useReading && (searchWork?.searchTopics?.length ? <details>
           <summary>查看历史资料与读取进度</summary><div ref={setReadingPanel} />
         </details> : <div ref={setReadingPanel} />)}
-        <ScreenshotObservation text={current?.screenshotText || (selected == null
-          ? state?.turns.findLast(turn => turn.status === 'ready' && turn.current && turn.screenshotText)?.screenshotText : null)} />
-        {result?.materialDraft && <section className="yk-conversation-card"><h3>素材草案</h3><p style={{ whiteSpace: 'pre-wrap' }}>{result.materialDraft}</p></section>}
+        {!prep && <ScreenshotObservation text={current?.screenshotText || (selected==null && state?.turns.findLast(turn=>turn.status==='ready' && turn.current && turn.screenshotText)?.screenshotText)}/>}
         {useConfirmed && <p className="yk-conversation-state">已确认 · 版本 {state.confirmed.id}</p>}
         {!useConfirmed && result && <p className="yk-conversation-state">{current.confirmedId ? '历史确认稿' : current.current ? '待教师确认' : '依据已变化，请重新起草'}</p>}
         {phase === 'prep' && draft ? <Preparation draft={draft} result={result} confirmed={useConfirmed}
@@ -352,6 +353,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
           selectedSources={selectedSources} onSelectSource={selectSource}
           adoptExercise={exerciseTurn === current?.id} onAdopt={on => setExerciseTurn(on ? current.id : null)} /> : schedule?.schedule?.length ?
           <><Schedule schedule={schedule} />{selected == null && <VisualSampleReviewPanel api={api} notebookId={notebookId} mode="direction" revision={state?.confirmed?.id || current?.id} />}</> : !preview && <p className="yk-conversation-muted">发送要求后，这里会显示交付稿。</p>}
+        </details>
       </div>
       <footer>
         {unreadVideo && <p role="status">有知识点只引用了视频网页。请回备课空间补足文字依据，再确认蓝图。</p>}
