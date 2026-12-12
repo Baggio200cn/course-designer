@@ -4,7 +4,7 @@ const {version} = require('./artifact-revision.service');
 const {fingerprint} = require('./course-material-write.service');
 
 const routes = {
-  prep: [], material: [], blueprint: ['course_context'], schedule: ['course_context'],
+  prep: ['course_context'], material: ['course_context'], blueprint: ['course_context'], schedule: ['course_context'],
   design: ['course_context','schedule_table'], ppt: ['course_context','schedule_table','design_doc'],
   lecture: ['course_context','schedule_table','design_doc','ppt_outline'],
   quiz: ['course_context','schedule_table','lecture_final'], homework: ['course_context','schedule_table','lecture_final'],
