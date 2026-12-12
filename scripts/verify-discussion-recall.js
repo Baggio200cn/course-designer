@@ -30,5 +30,19 @@ const {understand}=require('../src/main/services/teacher-understanding.service')
    return {content:JSON.stringify({kind:'answer',reply:'已确认共四学时。第一课用范围卡，第二课用审阅回单。'})};
  }})});
  assert.equal(calls,2);assert.equal(corrected.kind,'answer');assert.match(corrected.reply,/范围卡/);
+ for(const stage of require('../src/main/services/teacher-dialogue-policy').stages){
+   await understand(reopened,{notebookId:nb.id,lessonNumber:2,stage,instruction:'请核查审阅回单的教材出处'},
+     {resolveProviderConfig:async()=>({}),createAiClientByConfig:()=>({chatAgent:async q=>{
+       const input=JSON.parse(q.messages[1].content);
+       assert.match(JSON.stringify(input.passages),/第2课用审阅回单复验/,stage);
+       return {content:JSON.stringify({kind:'answer',reply:'第2课教材有记录。'})};
+     }})});
+ }
+ await understand(reopened,{notebookId:nb.id,lessonNumber:1,stage:'ppt',instruction:'请核查审阅回单'},
+   {resolveProviderConfig:async()=>({}),createAiClientByConfig:()=>({chatAgent:async q=>{
+     assert.equal(JSON.parse(q.messages[1].content).passages.length,0,'other lesson must stay out');
+     return {content:JSON.stringify({kind:'answer',reply:'本节未查到依据。'})};
+   }})});
+ console.log('PASS all stage evidence lookup and cross-lesson isolation');
  console.log('PASS reload without client history: earlier draft, discussion, confirmed preparation and textbook');
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>require('../src/main/database/pg/client').closeAll());
