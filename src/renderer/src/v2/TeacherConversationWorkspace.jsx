@@ -337,7 +337,10 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
         {status && <p role="status" className="yk-prep-progress">{status}</p>}
         {preview && <section className="yk-prep-preview" aria-label="本轮预览"><h3>{preview.kind==='edit'?'助手对本轮要求的理解':'本轮回复'}</h3><p>{preview.text}</p>
           {dialogue.pendingSummary && dialogue.pendingSummary!==preview.text && <p><strong>待采用的要求</strong><br/>{dialogue.pendingSummary}</p>}
-          {dialogue.canAccept && <button className="v2-btn v2-btn-primary" disabled={!!busy||working||dialogue.working} onClick={dialogue.accept}>理解正确，更新草稿</button>}</section>}
+          {dialogue.contextDetails}{dialogue.canAccept && <button className="v2-btn v2-btn-primary" disabled={!!busy||working||dialogue.working} onClick={dialogue.accept}>理解正确，更新草稿</button>}</section>}
+         {confirmed && current?.handoff && <details><summary>已确认的环节交接</summary>
+          <p>交给{current.handoff.nextStage==='blueprint'?'课程蓝图':'教学设计'} · 确认版本 {current.handoff.targetVersion.slice(0,8)}</p>
+          {current.handoff.upstream && <p>依据备课稿版本 {current.handoff.upstream.version.slice(0,8)}</p>}</details>}
         {prep && !preview && (result?.materialDraft || (useConfirmed && draft?.materialDraft)) && <section className="yk-conversation-card"><h3>本轮备课内容</h3><p style={{whiteSpace:'pre-wrap'}}>{result?.materialDraft || draft.materialDraft}</p></section>}
         <details key={preview ? 'focus' : current?.id} open={!(prep && (preview || result?.materialDraft || draft?.materialDraft))}>
           <summary>{prep?'查看完整备课稿与资料':'查看蓝图与资料'}</summary>

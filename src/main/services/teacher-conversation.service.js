@@ -48,7 +48,7 @@ function present(c, phase) {
     turns: history.map(({ id, content, metadata }) => ({
       id, key: content.key, message: content.message, screenshotText: content.screenshotText || null, status: content.status,
       result: content.result || null, error: content.error || null, jobId: metadata?.jobId || null,
-      progress: content.progress || null, current: content.stamp === c.stamp, confirmedId: content.confirmedId || null,
+      progress: content.progress || null, current: content.stamp === c.stamp, confirmedId: content.confirmedId || null, handoff: metadata?.confirmation?.handoff || null,
     })),
   };
 }
@@ -437,8 +437,12 @@ async function confirm(db, payload) {
     const execute = tool(phase, name);
     const confirmedId = await execute(c, item, id, { db, adoptExercise: payload.adoptExercise === true,
       supplementIds: new Set(Array.isArray(payload.supplementIds) ? payload.supplementIds : []) });
+    const target=await db.getArtifactById(confirmedId);
+    const handoff={courseId:id,stage:phase,targetId:confirmedId,targetVersion:version(target),
+      sourceTurn:item.id,upstream:phase==='blueprint' && c.prep ? {id:c.prep.id,version:version(c.prep)} : null,
+      nextStage:phase==='prep'?'blueprint':'design',approval:'confirmed'};
     await db.updateArtifact(item.id, { content: { ...item.content, confirmedId },
-      metadata: { ...item.metadata, confirmation: { tool: name, actor: db.tenant || null, at: new Date().toISOString(), confirmedId } } });
+      metadata: { ...item.metadata, confirmation: { tool: name, actor: db.tenant || null, at: new Date().toISOString(), confirmedId, handoff } } });
     return present(await context(db, id, phase), phase);
   });
 }
