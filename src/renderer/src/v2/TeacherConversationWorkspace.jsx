@@ -253,22 +253,26 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, m
   useLayoutEffect(()=>{
     if(preview && resultBody.current) resultBody.current.scrollTop=0;
   },[preview]);
-  const send = async (text, retry, includeImage = false, understood) => {
+  const missingTemplates = prep && current?.status === 'ready' && !result?.resources?.length &&
+    /卡片模[版板]/.test(current.message) && !result?.materialDraft;
+  const recoverable = missingTemplates && current.message.includes('\n已确认的理解：');
+  const restoreTemplates = () => send(current.message, null, false, undefined, current);
+  const send = async (text, retry, includeImage = false, understood, restore) => {
     const attach = includeImage && screenshot.image;
     const outgoing = text.trim() || (attach ? '先说明截图里能看清什么，再结合当前课程整理一份可审阅的草案。' : '');
     if (!state || !outgoing || busy || !phaseReady) return;
     setBusy('send'); setError(''); setSelected(null);
     try {
       const screenshotText = retry?.screenshotText || (attach ? await screenshot.read(notebookId) : undefined);
-      if (!retry && !understood) {
+      if (!restore && !retry && !understood) {
         await dialogue.review(outgoing,{screenshotText,current:prep ? (current?.result || draft) : schedule, recentRequest:current?.message},summary=>send(text,retry,includeImage,summary));
         return;
       }
       const response = await api.sendTeacherConversationV2({
-        ...base, message: retry ? retry.message : outgoing+'\n已确认的理解：'+understood, screenshotText, key: retry?.key || crypto.randomUUID(), expectedRevision: state.revision, expectedStamp: state.stamp,
+        ...base, message: restore ? restore.message : retry ? retry.message : outgoing+'\n已确认的理解：'+understood, screenshotText, key: restore ? 'restore-templates-'+restore.id+'-'+state.revision : retry?.key || crypto.randomUUID(), expectedRevision: state.revision, expectedStamp: state.stamp,
       });
       if (!response?.success) throw Error(response?.error || '本轮未完成，请重试。');
-      if (active.current) { dialogue.clearPreview(); setState(response.data); setMessage(draftText => draftText === text ? '' : draftText); if (attach) screenshot.clear(); }
+      if (active.current) { dialogue.clearPreview(); setState(response.data); setMessage(draftText => draftText === (restore ? message : text) ? '' : draftText); if (attach) screenshot.clear(); }
     } catch (e) {
       if (active.current) {
         setError(e.message);
@@ -314,7 +318,10 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, m
       </div>
       {(error || readError) && <p role="alert" className="yk-conversation-error">{error || readError}</p>}
 
-      <form className="yk-conversation-compose" onSubmit={event => { event.preventDefault(); send(message, null, true); }}>
+      <form className="yk-conversation-compose" onSubmit={event => { event.preventDefault();
+        if (recoverable && current.id === latest?.id && !dialogue.pendingSummary && !dialogue.turns.length &&
+            !screenshot.image && /^(可以|同意|确认生成|开始生成)[。！!]?$/u.test(message.trim())) restoreTemplates();
+        else send(message, null, true); }}>
         <textarea aria-label="给助手的消息" value={message} maxLength={1800} onPaste={busy ? undefined : screenshot.paste} onChange={event => setMessage(event.target.value)}
           placeholder={phase === 'prep' ? '例如：面向初中，2 学时，每学时 45 分钟' : '例如：第一节给小组练习留 20 分钟'} />
         <ScreenshotAttachment showPicker={!prep} screenshot={screenshot} disabled={Boolean(busy) || working} />
@@ -343,9 +350,9 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, m
           {current.handoff.upstream && <p>依据备课稿版本 {current.handoff.upstream.version.slice(0,8)}</p>}</details>}
         {prep && result?.resources?.length > 0 && <section className="yk-conversation-card"><h3>本轮生成的模板与素材</h3>
           {result.resources.map((r,i)=><details key={i}><summary>{r.kind} · {r.title}</summary><p style={{whiteSpace:'pre-wrap'}}>{r.text}</p></details>)}</section>}
-        {prep && !result?.resources?.length && /卡片模[版板]/.test(current?.message || '') && !result?.materialDraft &&
+        {missingTemplates &&
           <section className="yk-conversation-card"><p>这轮记录中没有保存模板正文。</p><button type="button" className="v2-btn" disabled={busy || working}
-            onClick={()=>send(current.message)}>重新准备模板</button></section>}
+            onClick={()=>recoverable ? restoreTemplates() : send(current.message)}>{recoverable ? '按已确认要求生成模板' : '重新准备模板'}</button></section>}
         {prep && materials.length>0 && <section className="yk-conversation-card"><h3>备课素材预览</h3>
           {materials.map(m=><details key={m.id}><summary>{m.generatedPrepKind || (m.webProvenance?'补充来源':'原素材')} · {m.fileName}</summary>
             <p style={{whiteSpace:'pre-wrap',maxHeight:340,overflow:'auto'}}>{m.text || '此资料尚无可读取的正文。'}</p></details>)}</section>}
