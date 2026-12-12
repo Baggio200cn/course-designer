@@ -4,7 +4,7 @@ const {understand}=require('../src/main/services/teacher-understanding.service')
 const {formatShares}=require('../src/main/services/prep-focus.service');
 (async()=>{
  const courseMaterials=['实操 45 分钟，本课共 120 分钟。','实操时间待定，本课共 60 分钟。','其他课程实操 100 分钟'].map((text,i)=>({id:i+1,fileName:'课'+(i+1),text,tags:['content'],materialIntakeReview:{excluded:i===2}}));
- const db={getNotebookById:async()=>({courseMaterials})};
+ const db={listArtifacts:async()=>[],createArtifact:async()=>{},getNotebookById:async()=>({courseMaterials})};
  const provider={resolveProviderConfig:async()=>({}),createAiClientByConfig:()=>({chatAgent:async req=>{
    const input=JSON.parse(req.messages[1].content);
    assert.equal(input.passages.length,2);assert(input.history.includes('实操占比'));
