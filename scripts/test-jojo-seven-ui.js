@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const planner=require('../src/main/services/micro-planner.service');
 module.exports=async function seven({page,click,button,send,input}) {
   const artifacts=['design_doc','ppt_outline','lecture_final'].map((type,i)=>({id:i+1,type,confirmed:true,status:'confirmed',metadata:{lessonNumber:2},content:{text:'学生对照原文填写一张观察记录卡。',pptPages:[{pageNumber:4,title:'观察记录卡',keyContent:['先观察，再记录。']}]}}));
-  const db={getNotebookById:async()=>({name:'课堂测试'}),getArtifactsByNotebook:async()=>artifacts,
+  const db={getNotebookById:async()=>({name:'课堂测试'}),getArtifactsByNotebook:async()=>artifacts,listArtifacts:async({type})=>artifacts.filter(a=>a.type===type),
     createArtifact:async item=>{const a={...item,id:100+artifacts.length,createdAt:new Date().toISOString()};artifacts.push(a);return a;},
     updateArtifact:async(id,patch)=>Object.assign(artifacts.find(a=>a.id===id),patch,{updatedAt:new Date().toISOString()})};
   const call=(name,args)=>({id:name,type:'function',function:{name,arguments:JSON.stringify(args)}});
