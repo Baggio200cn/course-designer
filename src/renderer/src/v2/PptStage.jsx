@@ -31,7 +31,7 @@ import { poolCandidates, usedPoolKeys, usedKey, changeRefPurpose, REF_PURPOSE_LA
    PerPageRegenerate — 2026-05-16 v4.1.4 Phase 2
    自然语言提示词重生 + 参考图上传
 ───────────────────────────────────────────── */
-function PerPageRegenerate({ api, currentPage, updateCurrentPage, mainAccentColor, notebookId }) {
+function PerPageRegenerate({ api, lessonNumber, currentPage, updateCurrentPage, mainAccentColor, notebookId }) {
   const [instruction, setInstruction] = React.useState('');
   const screenshot = useConversationScreenshot(api);
   const [screenshotText, setScreenshotText] = React.useState('');
@@ -67,7 +67,7 @@ function PerPageRegenerate({ api, currentPage, updateCurrentPage, mainAccentColo
     });
   };
 
-  const dialogue = useTeacherUnderstanding(api, { notebookId, stage: 'ppt', pageNumber: currentPage.pageNumber },
+  const dialogue = useTeacherUnderstanding(api, { notebookId, stage: 'ppt', lessonNumber, pageNumber: currentPage.pageNumber },
     [currentPage.title, currentPage.keyContent, referenceImage?.name, screenshot.image?.name], instruction);
   const onRegenerate = async (summary) => {
     if (!instruction.trim() && !referenceImage && !screenshot.image) {
@@ -1740,6 +1740,7 @@ export default function PptStage({
             </div>
             <PerPageRegenerate key={[pptState.notebookId, viewLessonNumber, currentPage.pageNumber].join(":")}
               api={api}
+              lessonNumber={currentPage._lessonNumber || viewLessonNumber || undefined}
               currentPage={currentPage}
               updateCurrentPage={updateCurrentPage}
               mainAccentColor={template?.courseTheme?.accentColor || ''}
