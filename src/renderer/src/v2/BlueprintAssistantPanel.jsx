@@ -11,7 +11,7 @@ export default function BlueprintAssistantPanel({ api, notebookId, artifactId, r
   const chosen = session || String(rows[0]?.session || '');
   const ready = Boolean(artifactId && chosen && !dirty);
 
-  const dialogue=useTeacherUnderstanding(api,{notebookId,stage:'blueprint',lessonNumber:Number(chosen)},rows,instruction);
+  const dialogue=useTeacherUnderstanding(api,{notebookId,stage:'blueprint',lessonNumber:Number(chosen)},rows,instruction, setInstruction);
   async function request(event,understood) {
     event?.preventDefault();
     if (!ready || !instruction.trim() || pending) return;

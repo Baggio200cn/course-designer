@@ -243,7 +243,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
     if (chat.current) chat.current.scrollTop = chat.current.scrollHeight;
   }, [state, busy]);
 
-  const dialogue=useTeacherUnderstanding(api,{notebookId,stage:phase},[state?.revision,state?.stamp],message);
+  const dialogue=useTeacherUnderstanding(api,{notebookId,stage:phase},[state?.revision,state?.stamp],message, setMessage);
   const preview=selected==null && dialogue.preview;
   const status=working ? latest?.progress || (prep?'正在生成备课稿…':'正在生成课程蓝图…') : busy==='send' ?
     screenshot.reading ? '正在读取截图…' : dialogue.working ? '正在处理本轮要求…' : '正在提交本轮要求…' : '';
@@ -317,7 +317,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
       <form className="yk-conversation-compose" onSubmit={event => { event.preventDefault(); send(message, null, true); }}>
         <textarea aria-label="给助手的消息" value={message} maxLength={1800} onPaste={busy ? undefined : screenshot.paste} onChange={event => setMessage(event.target.value)}
           placeholder={phase === 'prep' ? '例如：面向初中，2 学时，每学时 45 分钟' : '例如：第一节给小组练习留 20 分钟'} />
-        <ScreenshotAttachment screenshot={screenshot} disabled={Boolean(busy) || working} />
+        <ScreenshotAttachment showPicker={!prep} screenshot={screenshot} disabled={Boolean(busy) || working} />
         <div>{useReading ? <PreparationSourceReading api={api} notebookId={notebookId} panel={readingPanel} onChange={readingChanged} /> : attachment}
           <button className="v2-btn v2-btn-primary" disabled={!state || (!message.trim() && !screenshot.image) || busy || working || !phaseReady} type="submit">发送</button></div>
       </form>

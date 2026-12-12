@@ -72,12 +72,12 @@ export function useConversationScreenshot(api) {
   return { image, error, reading, fileInput, supported, attach, paste, clear, read };
 }
 
-export function ScreenshotAttachment({ screenshot, disabled }) {
-  if (!screenshot.supported) return null;
+export function ScreenshotAttachment({ screenshot, disabled, showPicker = true }) {
+  if (!screenshot.supported || (!showPicker && !screenshot.image && !screenshot.error && !screenshot.reading)) return null;
   return <div className="conversation-screenshot">
     <input hidden type="file" ref={screenshot.fileInput} aria-label="选择对话截图" accept="image/png,image/jpeg,image/webp"
       onChange={event => { screenshot.attach(event.target.files[0]); event.target.value = ''; }} />
-    <button type="button" disabled={disabled} onClick={() => screenshot.fileInput.current?.click()}>添加截图</button>
+    {showPicker && <button type="button" disabled={disabled} onClick={() => screenshot.fileInput.current?.click()}>添加截图</button>}
     {screenshot.image && <>
       <img src={screenshot.image.url} alt="待发送的截图" />
       <button type="button" disabled={disabled} onClick={screenshot.clear}>移除此图</button>

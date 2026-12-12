@@ -45,7 +45,7 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
   const scope = { notebookId, stage, lessonNumber };
   const roleName = PRODUCT_NAME[stage] || ({ schedule: '教学进度表', report: '教学实施报告' })[stage] || '课程';
   const field = data?.fields.find(f => same(f.path, selected));
-  const dialogue=useTeacherUnderstanding(api,scope,[data?.version,data?.artifactId,selected],instruction);
+  const dialogue=useTeacherUnderstanding(api,scope,[data?.version,data?.artifactId,selected],instruction, setInstruction);
   async function call(method, extra = {}) {
     const result = await api[method]({ ...scope, ...(method === 'revisionReadV2' ? {} : { artifactId: data?.artifactId, version: data?.version }), ...extra });
     if (!result?.success) throw new Error(result?.error || '请求失败，请重试');

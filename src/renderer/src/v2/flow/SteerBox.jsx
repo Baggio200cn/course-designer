@@ -26,7 +26,7 @@ export default function SteerBox({ api, notebookId, items = [], defaultItem = ''
   const cur = item || defaultItem;
   const toggle = (code) => setReasons((prev) => (prev.includes(code) ? prev.filter((x) => x !== code) : [...prev, code]));
   const lessonItem = /^L(\d+):([a-z]+)$/.exec(cur);
-  const dialogue=useTeacherUnderstanding(api,{notebookId,stage:lessonItem?.[2] || 'report',lessonNumber:Number(lessonItem?.[1]) || undefined},[cur,reasons],text);
+  const dialogue=useTeacherUnderstanding(api,{notebookId,stage:lessonItem?.[2] || 'report',lessonNumber:Number(lessonItem?.[1]) || undefined},[cur,reasons],text, setText);
   const submit = async understood => {
     if(typeof understood!=='string') return dialogue.review(text.trim()||'根据已选择的问题重做',{item:itemLabel(cur),reasons},summary=>submit(summary));
     if (!cur) { setMsg('先选要改哪一件'); return; }

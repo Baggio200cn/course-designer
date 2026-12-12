@@ -7,7 +7,7 @@ const records=[
   {id:3,type:'design_doc',confirmed:true,metadata:{lessonNumber:1},content:{objective:'核对范围'}},
   {id:4,type:'design_doc',confirmed:true,metadata:{lessonNumber:2},content:{objective:'其他课次'}},
 ];
-const db={getNotebookById:async()=>({courseMaterials:[]}),listArtifacts:async({type})=>records.filter(a=>a.type===type)};
+const db={createArtifact:async()=>{},getNotebookById:async()=>({courseMaterials:[]}),listArtifacts:async({type})=>records.filter(a=>a.type===type)};
 const scope={notebookId:8,stage:'ppt',lessonNumber:1,instruction:'按要求调整本页'};
 let calls=0;
 const provider={resolveProviderConfig:async()=>({}),createAiClientByConfig:()=>({lastMeta:{tokensIn:122,tokensOut:19},chatAgent:async ({messages})=>{

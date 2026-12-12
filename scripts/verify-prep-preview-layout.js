@@ -10,7 +10,11 @@ const wait=()=>new Promise(r=>setTimeout(r,350));
 window.writes=0;
 const api={
   getTeacherConversationV2:async()=>({success:true,data:state}),
-  understandTeacherRequestV2:async()=>{await wait();return {success:true,data:{kind:'edit',reply:'分配四学时，再整理五项能力和两课大纲。'}}},
+  readImageContent:async()=>({success:true,data:{text:'图中文字'}}),
+  understandTeacherRequestV2:async p=>{await wait();
+    if(p.instruction==='重试问题')return {success:false,error:'连接失败，请重试'};
+    if(p.instruction==='边界在哪里')return {success:true,data:{kind:'answer',reply:'已确认的边界在备课稿中'}};
+    return {success:true,data:{kind:'edit',reply:'分配四学时，再整理五项能力和两课大纲。'}}},
   sendTeacherConversationV2:async()=>{window.writes++;await wait();state={...state,revision:2,turns:[{id:1,current:true,status:'ready',message:'拆分学时',result:{reply:'初稿已整理',materialDraft:'第1课和第2课的大纲初稿',draft:{goal:'梳理知识',audience:'教师',boundaries:'两课',totalHours:4,minutesPerHour:60}}}]};return {success:true,data:state}}
 };
 createRoot(document.querySelector('main')).render(<Workspace api={api} phase="prep" notebookId={1}/>);
@@ -29,11 +33,21 @@ createRoot(document.querySelector('main')).render(<Workspace api={api} phase="pr
     await page.goto('http://localhost/');
     const right=page.getByRole('region',{name:'本轮交付'});
     const input=page.getByRole('textbox',{name:'给助手的消息'});
+    const send=page.getByRole('button',{name:'发送',exact:true});
+    assert.equal(await page.getByRole('button',{name:'添加截图'}).count(),0);
+    await input.fill('边界在哪里');await send.click();
+    await right.getByText('已确认的边界在备课稿中').waitFor();
+    assert.equal(await input.inputValue(),'');
+    await page.getByText('边界在哪里',{exact:true}).waitFor();
+    await input.fill('重试问题');await send.click();
+    await page.getByText('连接失败，请重试',{exact:false}).waitFor();
+    assert.equal(await input.inputValue(),'重试问题');
     await input.fill('请拆分两课的学时和五项能力');
     await page.getByRole('button',{name:'发送',exact:true}).click();
     await right.getByRole('status').waitFor();
     await right.getByRole('heading',{name:'助手对本轮要求的理解'}).waitFor();
     assert.equal(await page.evaluate(()=>window.writes),0);
+    assert.equal(await input.inputValue(),'');
     const divider=page.getByRole('separator');
     await divider.focus();await page.keyboard.press('ArrowRight');
     assert.equal(await divider.getAttribute('aria-valuenow'),'47');

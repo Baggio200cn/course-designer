@@ -62,7 +62,7 @@ export default function AssessmentConversationWorkspace({ api, notebookId, lesso
     await refresh();
     onSaved?.();
   }
-  const dialogue=useTeacherUnderstanding(api,{notebookId,lessonNumber,stage},record?.version,instruction);
+  const dialogue=useTeacherUnderstanding(api,{notebookId,lessonNumber,stage},record?.version,instruction, setInstruction);
   async function turn(event) {
     event.preventDefault();
     const text=instruction.trim();
