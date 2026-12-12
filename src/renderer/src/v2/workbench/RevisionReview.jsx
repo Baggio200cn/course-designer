@@ -162,7 +162,7 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
             <ScreenshotAttachment screenshot={screenshot} disabled={busy} />
             <button className="wb-btn" disabled={busy || !data || !instruction.trim()} onClick={async () => {
           const observation=await screenshotInput();
-          await dialogue.review(instruction,{fields:data.fields,observation},async summary=>{
+          await dialogue.review(instruction,{selectedField:data.fields.find(f=>JSON.stringify(f.path)===JSON.stringify(selected)),fields:scoped?matching:data.fields,observation},async summary=>{
           if (wholeLesson) { await draftLesson(false,summary); return; }
           const target = scoped
             ? (matching.find(f => field && same(f.path, field.path)) || (matching.length === 1 ? matching[0] : null))

@@ -44,9 +44,12 @@ async function converse(args, approvalId, reviewNarration) {
   const draft=saved.draft || {sections:{},revision:0};
   const pending=saved.receipt?.understanding;
   const reviewed=reviewNarration === true ? reviewedNarration(state) : null;
+  const {focusContext}=await import('../../shared/teacher-context.mjs');
+  const history=(saved.messages||[]).slice(-10).map(m=>({role:m.role,text:m.text.slice(-4000)}));
+  const recent=history.slice(-4).map(m=>m.text).join('\n');
   const context={lesson:state.lessonNumber,course:state.notebook.name,plan,partial:plan?undefined:draft.sections,
-    sources:state.sources.filter(s=>s.usable).map(s=>({label:s.label,excerpt:fields(s.content||{}).map(f=>f.text).join('\n').slice(0,5000)})),
-    history:(saved.messages||[]).slice(-10).map(m=>({role:m.role,text:m.text.slice(0,4000)})),
+    sources:state.sources.filter(s=>s.usable).map(s=>({label:s.label,excerpt:focusContext(fields(s.content||{}).map(f=>f.text).join('\n'),message,recent,5000)})),
+    history,
     screenshotObservation:args.screenshotText,request:message,pending:pending?.summary};
   const replyOnly=(reply,understanding)=>({draft,reply,edited:false,preferences:saved.preferences||{},
     receipt:{route:'understanding',outcome:understanding?'awaiting_teacher':'answered',events:[],understanding}});

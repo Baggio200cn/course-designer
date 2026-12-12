@@ -261,7 +261,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
     try {
       const screenshotText = retry?.screenshotText || (attach ? await screenshot.read(notebookId) : undefined);
       if (!retry && !understood) {
-        await dialogue.review(outgoing,{screenshotText,current:current?.result || state.confirmed?.content?.preparationHandoff, recentRequest:current?.message},summary=>send(text,retry,includeImage,summary));
+        await dialogue.review(outgoing,{screenshotText,current:prep ? (current?.result || draft) : schedule, recentRequest:current?.message},summary=>send(text,retry,includeImage,summary));
         return;
       }
       const response = await api.sendTeacherConversationV2({

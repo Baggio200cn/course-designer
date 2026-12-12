@@ -1,3 +1,4 @@
+import { focusContext } from '../../../shared/teacher-context.mjs';
 import React,{useEffect,useRef,useState} from 'react';
 
 // Only the acceptance button can run the stage-specific edit. The normal send path is read-only.
@@ -20,8 +21,9 @@ export default function useTeacherUnderstanding(api,scope,version,input) {
     const append=(text,role)=>setTurns(rows=>[...rows.slice(-15),{role,text}]);
     append(instruction,'老师');
     try {
-      const data=await api.understandTeacherRequestV2({...scope,instruction,context:(typeof context==='string'?context:JSON.stringify(context)||'').slice(0,20000),
-        pending:previous?.summary,history:JSON.stringify(turns.slice(-6))});
+      const history=turns.slice(-6).map(t=>t.role+'：'+t.text.slice(-1000)).join('\n');
+      const data=await api.understandTeacherRequestV2({...scope,instruction,context:focusContext(context,instruction,history,20000,scope.stage),
+        pending:previous?.summary,history});
       if(seq!==serial.current || live.current.key!==key || live.current.input!==input) return;
       if(!data?.success) throw Error(data?.error||'未取得助手的理解，请重试。');
       if(data.data.kind==='approve' && previous){
