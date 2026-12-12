@@ -268,7 +268,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
         ...base, message: retry ? retry.message : outgoing+'\n已确认的理解：'+understood, screenshotText, key: retry?.key || crypto.randomUUID(), expectedRevision: state.revision, expectedStamp: state.stamp,
       });
       if (!response?.success) throw Error(response?.error || '本轮未完成，请重试。');
-      if (active.current) { dialogue.clearPreview(); setState(response.data); setMessage(''); if (attach) screenshot.clear(); }
+      if (active.current) { dialogue.clearPreview(); setState(response.data); setMessage(draftText => draftText === text ? '' : draftText); if (attach) screenshot.clear(); }
     } catch (e) {
       if (active.current) {
         setError(e.message);
